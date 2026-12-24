@@ -10,6 +10,7 @@
 // `show`: `tabs`, or `windows`: the original's order, one window after another with Back, its texts the player's game settings.
 // `windows` are asked from the top; another order is a line moved. A window has its `steps` side by side, a `title` (what the
 // review calls it), what it says when a pick is `missing`, and its `size`: OpenMW's layouts, a quarter larger as our text is.
+// `ways`: a menu before the window, a button each: `pick` is its steps, `build(..)` a form that makes one's own (chargen_class.ron). Out: the steps at once.
 // `Host(..)` names a game setting, `Text(..)` a Fluent message. `blank: true`: a new character starts without the default.
 // `suggest: true`: under the field a button puts in a name of that people. The original has none; without it a pad alone does not get
 // past the first window. `words`: the buttons and the headings over what a pick gives; one left out is ours.
@@ -25,7 +26,7 @@
     (id: "review", title: "chargen-step-review", kind: review),
     (id: "name", title: "chargen-step-name", kind: text, source: Some(Host("name")), default: Some("Varen"), required: true),
   ], show: tabs, words: {
-    "next": Host("sNext"), "ok": Host("sOK"), "back": Host("sBack"),
+    "next": Host("sNext"), "ok": Host("sOK"), "back": Host("sBack"), "cancel": Host("sCancel"), "written": Host("sInputMenu1"),
     "race_skills": Host("sBonusSkillTitle"), "race_powers": Host("sRaceMenu7"),
     "specialization": Host("sChooseClassMenu1"), "attributes": Host("sChooseClassMenu2"), "major": Host("sChooseClassMenu3"), "minor": Host("sChooseClassMenu4"),
     "sign_abilities": Host("sBirthsignmenu1"), "sign_powers": Host("sPowers"), "sign_spells": Host("sBirthsignmenu2"),
@@ -37,7 +38,10 @@
       (id: "head", title: Some(Host("sRaceMenu3"))),
       (id: "hair", title: Some(Host("sRaceMenu4"))),
     ], size: Some((800, 541))),
-    (id: "class", title: Host("sClass"), steps: [(id: "class")], size: Some((614, 395))),
+    (id: "class", title: Host("sClass"), steps: [(id: "class")], ways: [
+      (title: Host("sClassChoiceMenu2"), way: pick, size: Some((614, 395))),
+      (title: Host("sClassChoiceMenu3"), way: build("class_form")),
+    ]),
     (id: "birthsign", title: Host("sBirthSign"), steps: [(id: "birthsign")], size: Some((659, 473))),
     (id: "review", title: Text("chargen-step-review"), steps: [(id: "review")], size: Some((676, 535))),
   ], grants: [

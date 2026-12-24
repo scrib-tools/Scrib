@@ -15,7 +15,7 @@ use crate::chargen_screen::looks_tests::{app_over, db, flow_file};
 use crate::chargen_screen::{ChargenConfirmed, OpenChargen};
 
 /// The records of the looks tests with a second class and sign, a few settings, and `edit` over the flow's file.
-fn records(edit: impl Fn(String) -> String) -> Arc<RecordDb> {
+pub(crate) fn records(edit: impl Fn(String) -> String) -> Arc<RecordDb> {
     let braid = Bodypart {
         id: "marsh_hair_reed".into(),
         race: "Marsh Folk".into(),
@@ -28,11 +28,13 @@ fn records(edit: impl Fn(String) -> String) -> Arc<RecordDb> {
     let data = ClassData { flags: ClassFlags::PLAYABLE, ..ClassData::default() };
     db.define(src, RecordId::new("weaver"), Class { id: "weaver".into(), name: "Weaver".into(), data, ..Class::default() }).unwrap();
     db.define(src, RecordId::new("the kettle"), Birthsign { id: "the kettle".into(), name: "The Kettle".into(), ..Birthsign::default() }).unwrap();
-    for (id, words) in [("sNext", "Onward"), ("sOK", "So be it"), ("sBack", "Return"), ("sName", "Called"), ("sNotifyMessage37", "Say a name."), ("sRaceMenu5", "People")] {
+    for (id, words) in [("sNext", "Onward"), ("sOK", "So be it"), ("sBack", "Return"), ("sName", "Called"), ("sNotifyMessage37", "Say a name."), ("sRaceMenu5", "People"), ("sCustomClassName", "Wayfarer")] {
         db.define(src, RecordId::new(id), GameSetting { id: id.into(), value: GameSettingValue::String(words.into()), ..GameSetting::default() }).unwrap();
     }
-    let outcome = apply_record_file(db, src, &edit(flow_file()), RecordFormat::Ron).unwrap();
-    assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+    for file in [flow_file(), mw_base::GAME.text("records/chargen_class.ron")] {
+        let outcome = apply_record_file(db, src, &edit(file), RecordFormat::Ron).unwrap();
+        assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+    }
     shared
 }
 
@@ -49,32 +51,39 @@ fn windows() -> (App, Entity) {
     open(|t| t, Some(ChargenShow::Windows))
 }
 
-fn send(app: &mut App, screen: Entity, intent: ChargenWindowsIntent) {
+pub(crate) fn send(app: &mut App, screen: Entity, intent: ChargenWindowsIntent) {
     let window = shown(app, screen).window;
     app.world_mut().write_message(ChargenWindowsEvent { screen, window, intent });
     app.update();
 }
 
-fn shown(app: &App, screen: Entity) -> ChargenWindowsModel {
+pub(crate) fn shown(app: &App, screen: Entity) -> ChargenWindowsModel {
     app.world().get::<ChargenWindowsScreen>(screen).expect("the windows").model.clone()
 }
 
-fn done(app: &mut App, screen: Entity) -> String {
+pub(crate) fn done(app: &mut App, screen: Entity) -> String {
     send(app, screen, ChargenWindowsIntent::Done);
     shown(app, screen).window
 }
 
-fn back(app: &mut App, screen: Entity) -> String {
+pub(crate) fn back(app: &mut App, screen: Entity) -> String {
     send(app, screen, ChargenWindowsIntent::Back);
     shown(app, screen).window
 }
 
-fn type_name(app: &mut App, screen: Entity, name: &str) {
+pub(crate) fn type_name(app: &mut App, screen: Entity, name: &str) {
     send(app, screen, ChargenWindowsIntent::Text { part: 0, value: name.into() });
 }
 
+/// From the class's menu to its list.
+fn list(app: &mut App, screen: Entity) {
+    assert_eq!(shown(app, screen).window, "class", "the menu first");
+    send(app, screen, ChargenWindowsIntent::Open { part: 0, link: 0 });
+    assert_eq!(shown(app, screen).window, "class/0");
+}
+
 /// Clicks the option `name` of part `part`, as the player does.
-fn pick(app: &mut App, screen: Entity, part: usize, name: &str) {
+pub(crate) fn pick(app: &mut App, screen: Entity, part: usize, name: &str) {
     let ChargenWindowPart::List { options, .. } = shown(app, screen).parts[part].clone() else { panic!("a list") };
     let option = options.iter().position(|o| o == name).unwrap_or_else(|| panic!("no {name} in {options:?}"));
     let intent = app.world_mut().get_mut::<ChargenWindowsScreen>(screen).unwrap().activate(ChargenWindowsPart::Item(part, option), true);
@@ -93,7 +102,7 @@ fn picks(app: &App, screen: Entity) -> Vec<String> {
     shown(app, screen).parts.into_iter().map(of).collect()
 }
 
-fn confirmed(app: &mut App) -> Vec<PlayerIdentity> {
+pub(crate) fn confirmed(app: &mut App) -> Vec<PlayerIdentity> {
     app.world_mut().resource_mut::<Messages<ChargenConfirmed>>().drain().map(|c| c.identity).collect()
 }
 
@@ -122,22 +131,28 @@ fn the_shipped_file_opens_the_tabs_and_one_word_in_it_the_windows() {
     let (app, screen) = open(|t| t, None);
     assert!(app.world().get::<ChargenScreen>(screen).is_some() && app.world().get::<ChargenWindowsScreen>(screen).is_none());
     let edit = |t: String| {
-        assert!(t.contains("show: tabs,"), "the line the file's comment names");
         t.replace("show: tabs,", "show: windows,")
     };
+    assert!(flow_file().contains("show: tabs,"), "the line the file's comment names");
     let (mut app, screen) = open(edit, None);
     assert_eq!(shown(&app, screen).window, "name");
-    // Another order is a line moved: the sign asked before the class.
+    // Another order is a line moved: the sign asked before the race.
     let moved = |t: String| {
-        let line = |id: &str| t.lines().find(|l| l.trim_start().starts_with(&format!("(id: \"{id}\", title: Host("))).unwrap().trim_end().to_owned();
-        let (class, sign) = (line("class"), line("birthsign"));
-        edit(t.replace(&class, "<class>").replace(&sign, &class).replace("<class>", &sign))
+        let sign = t.lines().find(|l| l.trim_start().starts_with("(id: \"birthsign\", title: Host(")).unwrap_or_default().trim_end().to_owned();
+        if sign.is_empty() { t } else { edit(t.replace(&sign, "").replace("    (id: \"race\", title: Host(", &format!("{sign}\n    (id: \"race\", title: Host("))) }
     };
     type_name(&mut app, screen, "Ash");
-    assert_eq!([done(&mut app, screen), done(&mut app, screen), done(&mut app, screen)], ["race", "class", "birthsign"]);
+    assert_eq!([done(&mut app, screen), done(&mut app, screen)], ["race", "class"]);
+    list(&mut app, screen);
+    assert_eq!(done(&mut app, screen), "birthsign");
     let (mut app, screen) = open(moved, None);
     type_name(&mut app, screen, "Ash");
-    assert_eq!([done(&mut app, screen), done(&mut app, screen), done(&mut app, screen)], ["race", "birthsign", "class"]);
+    assert_eq!([done(&mut app, screen), done(&mut app, screen), done(&mut app, screen)], ["birthsign", "race", "class"]);
+    // The menu is the file's too: without its lines the list opens at once.
+    let no_ways = |t: String| t.replace("ways: [", "ways: [], /*").replace("    ]),\n    (id: \"birthsign\"", "*/),\n    (id: \"birthsign\"");
+    let (mut app, screen) = open(no_ways, Some(ChargenShow::Windows));
+    type_name(&mut app, screen, "Ash");
+    assert_eq!([done(&mut app, screen), done(&mut app, screen), done(&mut app, screen)], ["race", "class", "birthsign"]);
     // Windows nobody could finish: the tabs.
     let (app, screen) = open(|t| edit(t).replace("(id: \"class\")]", "(id: \"guild\")]"), None);
     assert!(app.world().get::<ChargenScreen>(screen).is_some());
@@ -162,16 +177,18 @@ fn the_windows_make_the_same_character_as_the_tabs() {
     assert_eq!(race.parts.len(), 4, "race, sex, face, hair");
     pick(&mut app, screen, 0, "Marsh Folk");
     assert_eq!(done(&mut app, screen), "class");
+    list(&mut app, screen);
     pick(&mut app, screen, 0, "Weaver");
     assert_eq!(picks(&app, screen), ["Weaver"]);
     // Back keeps what was picked, all the way.
-    assert_eq!([back(&mut app, screen), back(&mut app, screen)], ["race", "name"]);
+    assert_eq!([back(&mut app, screen), back(&mut app, screen), back(&mut app, screen)], ["class", "race", "name"]);
     assert_eq!(picks(&app, screen), ["Ash"]);
     assert_eq!(done(&mut app, screen), "race");
     assert_eq!(picks(&app, screen)[0], "Marsh Folk");
     pick(&mut app, screen, 0, "Hill Folk");
     pick(&mut app, screen, 1, "chargen-sex-female");
     assert_eq!(done(&mut app, screen), "class");
+    list(&mut app, screen);
     assert_eq!(picks(&app, screen), ["Weaver"]);
     assert_eq!(done(&mut app, screen), "birthsign");
     pick(&mut app, screen, 0, "The Kettle");
@@ -262,9 +279,9 @@ fn the_review_leads_to_what_is_missing() {
     // The class starts without a pick, its window moved behind the review's place: nobody passed it.
     let (mut app, screen) = open(|t| t.replace("steps: [(id: \"birthsign\")]", "steps: [(id: \"birthsign\", blank: true)]"), Some(ChargenShow::Windows));
     type_name(&mut app, screen, "Ash");
-    for window in ["race", "class", "birthsign"] {
-        assert_eq!(done(&mut app, screen), window);
-    }
+    assert_eq!([done(&mut app, screen), done(&mut app, screen)], ["race", "class"]);
+    list(&mut app, screen);
+    assert_eq!(done(&mut app, screen), "birthsign");
     assert_eq!(done(&mut app, screen), "birthsign", "its own Done asks for it");
     assert_eq!(shown(&app, screen).notice, "chargen-note-missing chargen-step-birthsign", "a window without words of its own for it");
     pick(&mut app, screen, 0, "The Kettle");
@@ -287,6 +304,7 @@ fn the_review_leads_to_what_is_missing() {
     app.world_mut().get_mut::<ChargenHost>(screen).unwrap().choices.set("class", "tinker");
     assert_eq!(done(&mut app, screen), "class");
     assert_eq!(shown(&app, screen).notice, "chargen-note-missing chargen-step-class");
+    list(&mut app, screen);
     pick(&mut app, screen, 0, "Weaver");
     assert_eq!(done(&mut app, screen), "review");
     send(&mut app, screen, ChargenWindowsIntent::Done);
@@ -311,6 +329,7 @@ fn a_window_says_what_its_pick_gives() {
     type_name(&mut app, screen, "Ash");
     done(&mut app, screen);
     done(&mut app, screen);
+    list(&mut app, screen);
     done(&mut app, screen);
     let ChargenWindowPart::List { options, .. } = shown(&app, screen).parts[0].clone() else { panic!("the signs") };
     let sign = options.into_iter().find(|o| o != "The Kettle").expect("the test records' sign");

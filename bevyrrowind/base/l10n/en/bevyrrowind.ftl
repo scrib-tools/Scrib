@@ -634,6 +634,9 @@ chargen-window-missing = Something is still to choose here.
 chargen-back = Back
 chargen-next = Next
 chargen-ok = OK
+chargen-cancel = Cancel
+# A class of one's own that could not be kept: the character is not the one that was made.
+chargen-class-lost = Your class could not be saved. You start as someone else.
 chargen-text-hint = Type a name, or take a suggested one. Suggestions follow your race and sex.
 chargen-suggest = Suggest a name
 chargen-sex-female = Female

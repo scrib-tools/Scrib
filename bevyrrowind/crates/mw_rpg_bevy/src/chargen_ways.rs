@@ -1,0 +1,322 @@
+//! The ways to a window's pick (`sf_rpg::chargen::ChargenWay`), over [`crate::chargen_windows`]: a menu, then the window's list or
+//! a form whose fields open a chooser. Which ways there are, their words and the form's fields are the flow's files
+//! (`base/records/chargen.ron`, `chargen_class.ron`).
+//!
+//! - **Every entry to the window is the menu**, also from a review.
+//! - **A form keeps what is in it** while the creation is open.
+//! - **What a form makes** is a class today ([`class_of`]): the pick becomes [`DRAFT`] when one leaves the form.
+//! - **A long text** is a button that opens a window with the text alone.
+//!
+//! Ported from `OpenMW` @ `00c983a732bc910914db6693f82f9d4a0664ba89` (GPL-3.0), `apps/openmw/mwgui/`: `class.cpp`
+//! (`ClassChoiceDialog`, `CreateClassDialog`, `Select*Dialog`, `DescriptionDialog`), `charactercreation.cpp` (`onClassChoice`,
+//! `onCreateClassDialogDone`, `onCreateClassDialogBack`: Back takes the class too).
+//!
+//! Ours, not the original's: OK without a name says what is missing (there: nothing happens), and Back without one takes no
+//! class; the Back action closes the description, which keeps what was typed.
+
+use std::collections::BTreeMap;
+
+use bevy_log::warn;
+use mw_rpg::checks::stat_name;
+use sf_records::{RecordDb, RecordId};
+use sf_rpg::chargen::{ChargenFlow, ChargenForm, ChargenWalk, ChargenWindow, FieldKind, FormField, FormValues, StepKind, StepSource, WalkStep, Way, WindowText};
+use sf_ui::Localizer;
+use sf_ui_screens::{ChargenWindowPart, ChargenWindowsIntent, ChargenWindowsModel, ChargenWindowsPart};
+use tes3::esp::Class;
+
+use crate::chargen_made::{DRAFT, class_of};
+use crate::chargen_screen::{ChargenHost, Lacking, SPECIALIZATION_NAMES};
+use crate::chargen_windows::{done_word, notice, text, word};
+use crate::stats::MwStats;
+
+/// Where in the ways of the open window the player is, and what they filled in.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Ways {
+    way: Option<usize>,
+    /// The field of the form and its place that a chooser is open for.
+    asking: Option<(usize, usize)>,
+    /// The button the last closed window was opened with.
+    from: Option<ChargenWindowsPart>,
+    forms: BTreeMap<String, (ChargenForm, FormValues)>,
+    /// The class of their own.
+    pub(crate) made: Option<Class>,
+}
+
+/// What a window with ways shows.
+enum View<'a> {
+    /// The window's steps, by a way or because it has none.
+    Steps,
+    Menu,
+    Form(&'a str),
+    /// A chooser or a long text: the form, the field, its place.
+    Field(&'a str, usize, usize),
+}
+
+/// What became of an ask.
+pub(crate) enum Answer {
+    /// It is the window's own, as without ways.
+    Unasked,
+    Done(Option<WalkStep>),
+}
+
+impl Ways {
+    /// Fills the forms of the flow, and takes the ways out of it that lead nowhere, each said once.
+    pub(crate) fn open(stats: &MwStats, l: Option<&Localizer>, flow: &mut ChargenFlow) -> Self {
+        let mut forms = BTreeMap::new();
+        let makes_class = |flow: &ChargenFlow, window: &ChargenWindow| {
+            let step = window.steps.first().and_then(|s| flow.step(&s.id));
+            matches!(step.map(|i| &flow.steps[i].source), Some(Some(StepSource::Host(h))) if h == "class")
+        };
+        let can: Vec<bool> = flow.windows.iter().map(|w| makes_class(flow, w)).collect();
+        for (window, can) in flow.windows.iter_mut().zip(can) {
+            let id = &window.id;
+            window.ways.retain(|way| {
+                let filled = match (&way.way, way.way.problem(&stats.db)) {
+                    (_, Some(problem)) => Err(problem),
+                    (Way::Pick, None) => return true,
+                    (Way::Build(_), None) if !can => Err("nothing can be made for its first step".to_owned()),
+                    (Way::Build(form), None) => fill(stats, l, form),
+                };
+                match (filled, &way.way) {
+                    (Ok(filled), Way::Build(form)) => _ = forms.insert(form.clone(), filled),
+                    (Err(problem), _) => {
+                        warn!("chargen: a way of the window {id:?} is left out: {problem}");
+                        return false;
+                    }
+                    _ => {}
+                }
+                true
+            });
+        }
+        Self { forms, ..Self::default() }
+    }
+
+    /// Another window is open, or this one anew: its menu.
+    pub(crate) fn leave(&mut self) {
+        (self.way, self.asking, self.from) = (None, None, None);
+    }
+
+    fn view<'a>(&self, window: &'a ChargenWindow) -> View<'a> {
+        if window.ways.is_empty() {
+            return View::Steps;
+        }
+        match (self.way.and_then(|w| window.ways.get(w)).map(|w| &w.way), self.asking) {
+            (None, _) => View::Menu,
+            (Some(Way::Pick), _) => View::Steps,
+            (Some(Way::Build(form)), None) => View::Form(form),
+            (Some(Way::Build(form)), Some((field, place))) => View::Field(form, field, place),
+        }
+    }
+
+    /// The id of the window that is shown: the flow's, its way's, the chooser's.
+    pub(crate) fn id(&self, window: &ChargenWindow) -> String {
+        let way = self.way.unwrap_or_default();
+        match self.view(window) {
+            View::Steps if self.way.is_none() || window.ways.is_empty() => window.id.clone(),
+            View::Menu => window.id.clone(),
+            View::Steps | View::Form(_) => format!("{}/{way}", window.id),
+            View::Field(_, field, place) => format!("{}/{way}/{field}.{place}", window.id),
+        }
+    }
+
+    /// The size the window's steps are shown in: the way's own.
+    pub(crate) fn size(&self, window: &ChargenWindow) -> Option<(u16, u16)> {
+        self.way.and_then(|w| window.ways.get(w)).map_or(window.size, |way| way.size)
+    }
+
+    /// The window's steps are shown by a way: there is a menu to go back to.
+    pub(crate) fn picking(&self) -> bool {
+        self.way.is_some()
+    }
+
+    /// Up one level.
+    fn close(&mut self) {
+        if let Some((field, place)) = self.asking.take() {
+            self.from = Some(ChargenWindowsPart::Item(field, place));
+        } else if let Some(way) = self.way.take() {
+            self.from = Some(ChargenWindowsPart::Item(0, way));
+        }
+    }
+}
+
+/// The form `id` as it opens first; an error: nothing can be made of it.
+fn fill(stats: &MwStats, l: Option<&Localizer>, id: &str) -> Result<(ChargenForm, FormValues), String> {
+    let form = stats.db.get::<ChargenForm>(&RecordId::new(id)).ok_or_else(|| format!("no form {id:?}"))?.clone();
+    let values = FormValues::first(&form, |t| text(&stats.db, l, t, ""));
+    for field in &form.fields {
+        let FieldKind::Pick { source, first } = &field.kind else { continue };
+        let groups = groups(stats, source);
+        if let Some(value) = first.iter().find(|v| place_of(&groups, v).is_none()) {
+            return Err(format!("the form {id:?}: {value:?} is no pick of {:?}", field.id));
+        }
+    }
+    class_of(&values).map_err(|e| format!("the form {id:?}: {e}"))?;
+    Ok((form, values))
+}
+
+/// A list by its headings: a title (empty: none), ids and names.
+type Groups = Vec<(String, Vec<(String, String)>)>;
+
+/// What a field picks from. The skills stand under their specialization, by name.
+fn groups(stats: &MwStats, source: &StepSource) -> Groups {
+    let StepSource::Host(provider) = source else { return Vec::new() };
+    let db = &stats.db;
+    let named = |id: &str| (id.to_owned(), stat_name(db, id).unwrap_or_else(|| id.to_owned()));
+    let special = |i: usize| crate::dialogue::gmst_text(db, SPECIALIZATION_NAMES[i], SPECIALIZATION_NAMES[i]);
+    match provider.as_str() {
+        "specialization" => vec![(String::new(), mw_stats::SPECIALIZATIONS.iter().enumerate().map(|(i, id)| ((*id).to_owned(), special(i))).collect())],
+        "attribute" => vec![(String::new(), mw_stats::ATTRIBUTES.iter().map(|id| named(id)).collect())],
+        "skill" => {
+            let of = |s| {
+                let mut skills: Vec<_> = mw_stats::SKILLS.iter().zip(&stats.table.skills).filter(|(_, info)| info.specialization == s).map(|(id, _)| named(id)).collect();
+                skills.sort_by(|a, b| a.1.cmp(&b.1));
+                (special(s), skills)
+            };
+            (0..SPECIALIZATION_NAMES.len()).map(of).filter(|g| !g.1.is_empty()).collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// Group and place of the value `id`.
+fn place_of(groups: &Groups, id: &str) -> Option<(usize, usize)> {
+    groups.iter().enumerate().find_map(|(g, (_, items))| Some((g, items.iter().position(|(i, _)| i.eq_ignore_ascii_case(id))?)))
+}
+
+/// An ask in the open window: the menu, a form and a chooser are answered here, the window's own steps are not.
+pub(crate) fn answer(host: &mut ChargenHost, stats: &MwStats, window: usize, intent: &ChargenWindowsIntent) -> Answer {
+    use ChargenWindowsIntent::{Back, Done, Open, Text};
+    let shown = host.flow.windows[window].clone();
+    match (host.ways.view(&shown), intent) {
+        (View::Steps, Back) if host.ways.picking() => host.ways.close(),
+        // A class of their own, or nothing, is no line of the list.
+        (View::Steps, Done) if host.ways.picking() => {
+            let unlisted = |i: &usize| host.flow.steps[*i].required && host.flow.steps[*i].kind == StepKind::PickOne && host.picked(*i).is_none();
+            let Some(step) = shown.steps.iter().filter_map(|s| host.flow.step(&s.id)).find(unlisted) else { return Answer::Unasked };
+            host.refused = Some(Lacking::Step(step));
+        }
+        (View::Steps, _) | (View::Menu, Back) => return Answer::Unasked,
+        (View::Menu, Open { link, .. }) if *link < shown.ways.len() => (host.ways.way, host.ways.from) = (Some(*link), None),
+        (View::Form(form), intent) => return Answer::Done(in_form(host, window, form, intent)),
+        (View::Field(form, field, place), Open { part, link }) => {
+            if let Some((form, values)) = host.ways.forms.get_mut(form)
+                && let Some(FormField { id, kind: FieldKind::Pick { source, .. }, .. }) = form.fields.get(field)
+                && let Some((value, _)) = groups(stats, source).get(*part).and_then(|g| g.1.get(*link))
+            {
+                values.set(form, id, place, value);
+                host.ways.close();
+            }
+        }
+        (View::Field(form, field, place), Text { value, .. }) => write(host, form, field, place, value),
+        (View::Field(..), Back | Done) => host.ways.close(),
+        _ => {}
+    }
+    Answer::Done(None)
+}
+
+/// Puts `value` into a field of a form.
+fn write(host: &mut ChargenHost, form: &str, field: usize, place: usize, value: &str) {
+    if let Some((form, values)) = host.ways.forms.get_mut(form)
+        && let Some(id) = form.fields.get(field).map(|f| &f.id)
+    {
+        values.set(form, id, place, value);
+    }
+}
+
+/// An ask in the form itself; its parts are its fields.
+fn in_form(host: &mut ChargenHost, window: usize, form: &str, intent: &ChargenWindowsIntent) -> Option<WalkStep> {
+    let (record, values) = host.ways.forms.get(form)?;
+    let missing = values.missing(record).first().and_then(|id| record.fields.iter().position(|f| f.id == *id));
+    match (intent, missing) {
+        (ChargenWindowsIntent::Text { part, value }, _) => write(host, form, *part, 0, value),
+        (ChargenWindowsIntent::Open { part, link }, _) => (host.ways.asking, host.ways.from) = (Some((*part, *link)), None),
+        (ChargenWindowsIntent::Done, Some(field)) => host.refused = Some(Lacking::Field(field)),
+        (ChargenWindowsIntent::Done | ChargenWindowsIntent::Back, None) => {
+            match class_of(values) {
+                Ok(class) => {
+                    host.ways.made = Some(class);
+                    let step = host.asked(window, 0)?;
+                    host.choices.set(host.flow.steps[step].id.clone(), DRAFT);
+                }
+                Err(e) => warn!("chargen: no class of one's own: {e}"),
+            }
+            if *intent == ChargenWindowsIntent::Done {
+                return host.walk.as_mut().map(ChargenWalk::done);
+            }
+            host.ways.close();
+        }
+        (ChargenWindowsIntent::Back, Some(_)) => host.ways.close(),
+        _ => {}
+    }
+    None
+}
+
+/// What a refused Done of a form says is missing.
+pub(crate) fn missing_field(host: &ChargenHost, db: &RecordDb, l: Option<&Localizer>, window: usize, field: usize) -> Option<String> {
+    let View::Form(form) = host.ways.view(&host.flow.windows[window]) else { return None };
+    host.ways.forms.get(form)?.0.fields.get(field).map(|f| titled(db, l, f.title.as_ref()))
+}
+
+/// A text of a file; without one nothing, without its game setting the setting's name.
+fn titled(db: &RecordDb, l: Option<&Localizer>, title: Option<&WindowText>) -> String {
+    title.map_or_else(String::new, |t| text(db, l, t, if let WindowText::Host(setting) = t { setting } else { "" }))
+}
+
+/// The menu, form or chooser that is open; `None`: the window's own steps are.
+pub(crate) fn model(host: &ChargenHost, stats: &MwStats, l: Option<&Localizer>, window: usize) -> Option<ChargenWindowsModel> {
+    let db = &stats.db;
+    let shown = &host.flow.windows[window];
+    let back = || Some(word(db, l, &host.flow, "back", "chargen-back"));
+    let buttons = |title, labels, marked, under| ChargenWindowPart::Buttons { title, labels, marked, under };
+    let empty = ChargenWindowsModel { window: host.ways.id(shown), start: host.ways.from, notice: notice(db, l, host, window), ..ChargenWindowsModel::default() };
+    Some(match host.ways.view(shown) {
+        View::Steps => return None,
+        View::Menu => {
+            let labels = shown.ways.iter().map(|w| titled(db, l, Some(&w.title))).collect();
+            let back = back().filter(|_| window > 0);
+            ChargenWindowsModel { size: shown.size.map(|(w, h)| [w, h]), parts: vec![buttons(String::new(), labels, None, false)], back, ..empty }
+        }
+        View::Form(form) => {
+            let (form, values) = host.ways.forms.get(form)?;
+            let part = |f: &FormField| {
+                let title = titled(db, l, f.title.as_ref());
+                match &f.kind {
+                    FieldKind::Text { long: false, .. } => ChargenWindowPart::Text { title, value: values.one(&f.id).unwrap_or_default().to_owned(), suggest: None, long: false },
+                    FieldKind::Text { long: true, .. } => buttons(String::new(), vec![title], None, f.under),
+                    FieldKind::Pick { source, .. } => {
+                        let groups = groups(stats, source);
+                        let name = |id: &String| place_of(&groups, id).map_or_else(|| id.clone(), |(g, i)| groups[g].1[i].1.clone());
+                        buttons(title, values.all(&f.id).iter().map(name).collect(), None, f.under)
+                    }
+                }
+            };
+            let size = host.ways.size(shown).map(|(w, h)| [w, h]);
+            ChargenWindowsModel { size, parts: form.fields.iter().map(part).collect(), back: back(), done: Some(done_word(db, l, host)), ..empty }
+        }
+        View::Field(form, field, place) => {
+            let (form, values) = host.ways.forms.get(form)?;
+            let field = form.fields.get(field)?;
+            let asks = titled(db, l, field.asks.as_ref().or(field.title.as_ref()));
+            let value = values.all(&field.id).get(place).cloned().unwrap_or_default();
+            match &field.kind {
+                FieldKind::Text { long, .. } => {
+                    let parts = vec![ChargenWindowPart::Text { title: asks, value, suggest: None, long: *long }];
+                    ChargenWindowsModel { parts, done: Some(word(db, l, &host.flow, "written", "chargen-ok")), ..empty }
+                }
+                FieldKind::Pick { source, .. } => {
+                    let groups = groups(stats, source);
+                    let now = place_of(&groups, &value);
+                    let part = |(g, (title, items)): (usize, (String, Vec<(String, String)>))| {
+                        buttons(title, items.into_iter().map(|i| i.1).collect(), now.filter(|n| n.0 == g).map(|n| n.1), false)
+                    };
+                    let cancel = Some(word(db, l, &host.flow, "cancel", "chargen-cancel"));
+                    ChargenWindowsModel { detail: asks, parts: groups.into_iter().enumerate().map(part).collect(), back: cancel, ..empty }
+                }
+            }
+        }
+    })
+}
+
+#[cfg(test)]
+#[path = "chargen_ways_tests.rs"]
+mod tests;

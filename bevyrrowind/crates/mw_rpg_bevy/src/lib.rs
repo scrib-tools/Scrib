@@ -18,6 +18,7 @@ pub mod chargen;
 pub mod chargen_figure;
 pub mod chargen_made;
 pub mod chargen_screen;
+mod chargen_ways;
 mod chargen_windows;
 pub mod container_door;
 pub mod created;

@@ -26,6 +26,9 @@ use sf_ui_screens::{ChargenBody, ChargenIntent, ChargenOptionView, ChargenScreen
 use tes3::esp::{Birthsign, Class, ClassFlags, Npc, NpcFlags, Race, RaceFlags, Spell};
 
 use crate::chargen::{NEW_GAME_FLOW, PlayerIdentity, identity_of, look_of};
+use crate::chargen_made::{DRAFT, with_class};
+use crate::chargen_ways::Ways;
+use crate::created::CreatedRecords;
 use crate::stats::MwStats;
 
 /// The creation screen's id.
@@ -75,6 +78,8 @@ pub struct ChargenHost {
     pub(crate) walk: Option<ChargenWalk>,
     /// What the last Done of a window found missing.
     pub(crate) refused: Option<Lacking>,
+    /// The windows' ways to a pick.
+    pub(crate) ways: Ways,
 }
 
 /// Why the windows' picks are no character yet.
@@ -82,6 +87,8 @@ pub struct ChargenHost {
 pub(crate) enum Lacking {
     /// This step of the flow.
     Step(usize),
+    /// This field of the open form.
+    Field(usize),
     /// Something no step says.
     Unknown,
 }
@@ -121,6 +128,11 @@ impl ChargenHost {
         self.flow.windows.get(window)?.steps.iter().filter_map(|s| self.flow.step(&s.id)).nth(part)
     }
 
+    /// `stats` with the class of their own, if they made one.
+    fn with_made(&self, stats: &MwStats) -> MwStats {
+        self.ways.made.as_ref().map_or_else(|| stats.clone(), |class| with_class(stats, class))
+    }
+
     pub(crate) fn pick(&mut self, step: usize, option: usize) {
         if let Some((pick, _)) = self.options.get(step).and_then(|o| o.get(option)) {
             self.choices.set(self.flow.steps[step].id.clone(), pick.clone());
@@ -144,10 +156,14 @@ impl ChargenHost {
         self.options[step].iter().position(|(id, _)| RecordId::new(id) == pick)
     }
 
-    /// The step's pick as the player reads it.
-    pub(crate) fn picked_name(&self, step: usize) -> Option<String> {
-        match self.flow.steps[step].kind {
-            StepKind::PickOne => self.picked(step).map(|p| self.options[step][p].1.name.clone()),
+    /// The step's pick as the player reads it. A class of one's own is in no list.
+    pub(crate) fn picked_name(&self, db: &RecordDb, step: usize) -> Option<String> {
+        let asked = &self.flow.steps[step];
+        match asked.kind {
+            StepKind::PickOne => self.picked(step).map(|p| self.options[step][p].1.name.clone()).or_else(|| match &asked.source {
+                Some(StepSource::Host(provider)) if provider == "class" => db.get::<Class>(&RecordId::new(self.choices.get(&asked.id)?)).map(|c| c.name.clone()),
+                _ => None,
+            }),
             _ => self.choices.get(&self.flow.steps[step].id).map(str::to_owned),
         }
     }
@@ -268,7 +284,7 @@ fn open(world: &mut World) {
     let asks: Vec<OpenChargen> = world.resource_mut::<Messages<OpenChargen>>().drain().collect();
     let Some(ask) = asks.last().copied() else { return };
     let Some(stats) = world.get_resource::<MwStats>().cloned() else { return };
-    let Some(flow) = stats.db.get::<ChargenFlow>(&RecordId::new(NEW_GAME_FLOW)).cloned() else {
+    let Some(mut flow) = stats.db.get::<ChargenFlow>(&RecordId::new(NEW_GAME_FLOW)).cloned() else {
         warn!("chargen: no {NEW_GAME_FLOW:?} flow record");
         return;
     };
@@ -283,8 +299,15 @@ fn open(world: &mut World) {
     let walk = (show_as == ChargenShow::Windows).then(|| ChargenWalk::chained(flow.windows.len()));
     let choices = picks_of(&flow, show_as, identity.as_ref());
     let l = world.get_resource::<UiLocalizer>().map(|l| &l.0);
-    let options = flow.steps.iter().map(|s| options_of(&stats.db, l, s.source.as_ref())).collect();
-    let host = ChargenHost { flow, choices, options, new_game: ask.new_game, suggested: 0, character: None, walk, refused: None };
+    let ways = if walk.is_some() { Ways::open(&stats, l, &mut flow) } else { Ways::default() };
+    let mut options: Vec<_> = flow.steps.iter().map(|s| options_of(&stats.db, l, s.source.as_ref())).collect();
+    // A class of the player's own is nobody else's to pick (`charactercreation.cpp`: it never enters the lists).
+    if let Some(created) = world.get_resource::<CreatedRecords>() {
+        for offered in &mut options {
+            offered.retain(|(id, _)| !created.is_made(&RecordId::new(id)));
+        }
+    }
+    let host = ChargenHost { flow, choices, options, new_game: ask.new_game, suggested: 0, character: None, walk, refused: None, ways };
     let root = world.spawn(UiScreenRoot(CHARGEN.into())).id();
     show(world, &stats, root, host);
     let pushed = world.resource_scope(|world, mut stack: Mut<ScreenStackRes>| stack.0.push(&world.resource::<UiRegistryRes>().0, CHARGEN).map(|_| ()));
@@ -296,6 +319,7 @@ fn open(world: &mut World) {
 
 /// Puts `host` on `root` with the screen of its picks: the tabs, or the window that is open.
 pub(crate) fn show(world: &mut World, stats: &MwStats, root: Entity, mut host: ChargenHost) {
+    let stats = &host.with_made(stats);
     host.follow_picks(&stats.db, world.get_resource::<UiLocalizer>().map(|l| &l.0));
     if let Some(window) = host.window() {
         let model = crate::chargen_windows::model(world, stats, &host, window);
@@ -318,13 +342,15 @@ pub(crate) fn show(world: &mut World, stats: &MwStats, root: Entity, mut host: C
 
 /// The picks → [`ChargenConfirmed`], and the screen closes. `false`: they are no character.
 pub(crate) fn confirm(world: &mut World, stats: &MwStats, host: &ChargenHost) -> bool {
+    let stats = &host.with_made(stats);
     match identity_of(&stats.db, &host.flow, &host.choices) {
         Ok(mut identity) => {
             let name = identity.name.trim().to_owned();
             identity.name = name;
             info!("chargen: confirmed {}", crate::chargen::describe(&identity));
             world.resource_mut::<ScreenStackRes>().0.close(CHARGEN);
-            world.write_message(ChargenConfirmed { identity, new_game: host.new_game, made: None });
+            let made = host.ways.made.clone().filter(|_| identity.class == RecordId::new(DRAFT));
+            world.write_message(ChargenConfirmed { identity, new_game: host.new_game, made });
             true
         }
         Err(e) => {
@@ -380,7 +406,7 @@ fn model(world: &mut World, stats: &MwStats, host: &ChargenHost) -> ChargenScree
         .iter()
         .enumerate()
         .filter(|(_, s)| s.kind != StepKind::Review)
-        .map(|(i, s)| format!("{}: {}", tr(l, &s.title), host.picked_name(i).unwrap_or_else(|| "-".to_owned())))
+        .map(|(i, s)| format!("{}: {}", tr(l, &s.title), host.picked_name(&stats.db, i).unwrap_or_else(|| "-".to_owned())))
         .collect::<Vec<_>>()
         .join("\n");
     let tabs = host
@@ -571,9 +597,12 @@ fn class_text(db: &RecordDb, l: Option<&Localizer>, class: &Class) -> String {
     )
 }
 
+/// The game settings that name [`mw_stats::SPECIALIZATIONS`].
+pub(crate) const SPECIALIZATION_NAMES: [&str; 3] = ["sSpecializationCombat", "sSpecializationMagic", "sSpecializationStealth"];
+
 /// The name of the class's specialization, a game setting; empty without one.
 pub(crate) fn specialization_of(db: &RecordDb, class: &Class) -> Vec<String> {
-    let id = usize::try_from(class.data.specialization as i32).ok().and_then(|i| ["sSpecializationCombat", "sSpecializationMagic", "sSpecializationStealth"].get(i));
+    let id = usize::try_from(class.data.specialization as i32).ok().and_then(|i| SPECIALIZATION_NAMES.get(i));
     id.map(|id| crate::dialogue::gmst_text(db, id, "")).filter(|name| !name.is_empty()).into_iter().collect()
 }
 
