@@ -128,7 +128,8 @@ SOFTWARE.
 - Ported into: `superfargoth/crates/sf_rpg/src/chargen/walk.rs` (the order of windows, for any list of them), `questions.rs` (the
   walk through questions) and `build.rs` (values that change places) beside it,
   `bevyrrowind/crates/mw_rpg_bevy/src/chargen_windows.rs`, `chargen_ways.rs`, `chargen_questions.rs` (and its tests: the table of
-  results) beside it, `bevyrrowind/base/records/chargen.ron` and `chargen_questions.ron` (that table as data).
+  results) beside it, `bevyrrowind/base/records/chargen.ron` and `chargen_questions.ron` (that table as data);
+  `superfargoth/crates/sf_ui/src/turn.rs` (the slider that turns the figure, `race.cpp`).
 
 ## OpenMW (eating an ingredient)
 

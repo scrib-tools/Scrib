@@ -84,7 +84,14 @@ fn list(app: &mut App, screen: Entity) {
 
 /// Clicks the option `name` of part `part`, as the player does.
 pub(crate) fn pick(app: &mut App, screen: Entity, part: usize, name: &str) {
-    let ChargenWindowPart::List { options, .. } = shown(app, screen).parts[part].clone() else { panic!("a list") };
+    let options = match shown(app, screen).parts[part].clone() {
+        ChargenWindowPart::List { options, .. } => options,
+        ChargenWindowPart::Stepper { options, .. } => {
+            let option = options.iter().position(|o| o == name).unwrap_or_else(|| panic!("no {name} in {options:?}"));
+            return send(app, screen, ChargenWindowsIntent::Pick { part, option });
+        }
+        _ => panic!("a list"),
+    };
     let option = options.iter().position(|o| o == name).unwrap_or_else(|| panic!("no {name} in {options:?}"));
     let intent = app.world_mut().get_mut::<ChargenWindowsScreen>(screen).unwrap().activate(ChargenWindowsPart::Item(part, option), true);
     if let Some(intent) = intent {
@@ -94,7 +101,8 @@ pub(crate) fn pick(app: &mut App, screen: Entity, part: usize, name: &str) {
 
 fn picks(app: &App, screen: Entity) -> Vec<String> {
     let of = |part| match part {
-        ChargenWindowPart::List { options, picked, .. } => picked.map_or_else(|| "-".to_owned(), |p: usize| options[p].clone()),
+        ChargenWindowPart::Lines { text, .. } => text,
+        ChargenWindowPart::List { options, picked, .. } | ChargenWindowPart::Stepper { options, picked, .. } => picked.map_or_else(|| "-".to_owned(), |p: usize| options[p].clone()),
         ChargenWindowPart::Text { value, .. } => value,
         ChargenWindowPart::Buttons { labels, .. } => labels.join(", "),
         ChargenWindowPart::Links(links) => links.into_iter().map(|l| l.value).collect::<Vec<_>>().join(", "),
@@ -174,7 +182,7 @@ fn the_windows_make_the_same_character_as_the_tabs() {
     let race = shown(&app, screen);
     assert_eq!(race.back.as_deref(), Some("Return"));
     assert!(matches!(&race.parts[0], ChargenWindowPart::List { title, .. } if title == "People"));
-    assert_eq!(race.parts.len(), 4, "race, sex, face, hair");
+    assert_eq!(race.parts.len(), 6, "race, sex, face, hair, powers, skills");
     pick(&mut app, screen, 0, "Marsh Folk");
     assert_eq!(done(&mut app, screen), "class");
     list(&mut app, screen);
@@ -339,4 +347,34 @@ fn a_window_says_what_its_pick_gives() {
     assert!(detail.starts_with("chargen-gives\n"), "no such setting here: the fallback's heading, then the spells");
     pick(&mut app, screen, 0, "The Kettle");
     assert_eq!(shown(&app, screen).detail, "", "a sign without spells has no heading");
+}
+
+/// The race window as the original has it: what stands where, and another race or sex begins at the first face and hair.
+#[test]
+fn another_race_or_sex_takes_the_first_face_and_hair() {
+    let (mut app, screen) = windows();
+    type_name(&mut app, screen, "Ash");
+    assert_eq!(done(&mut app, screen), "race");
+    let model = shown(&app, screen);
+    let figure = model.figure.clone().expect("the figure's column");
+    assert_eq!((figure.turned, figure.shown, model.detail.as_str()), (600, false, ""), "no bodies in this test");
+    let under = |p: &ChargenWindowPart| if let ChargenWindowPart::Lines { under, .. } = p { Some(*under) } else { None };
+    assert_eq!(model.parts.iter().filter_map(under).collect::<Vec<_>>(), [true, false], "powers under the races, skills beside");
+    assert_eq!(model.parts.iter().filter(|p| matches!(p, ChargenWindowPart::Stepper { .. })).count(), 3);
+    // Two faces of one body: the second stays with the same sex and race, and goes with another sex.
+    let at = |app: &App, part: usize| match &shown(app, screen).parts[part] {
+        ChargenWindowPart::Stepper { options, picked, .. } | ChargenWindowPart::List { options, picked, .. } => (options.len(), picked.unwrap()),
+        _ => panic!("a list"),
+    };
+    for changed in [1, 0] {
+        let before = at(&app, changed).1;
+        assert!(at(&app, 2).0 > 1, "a second face");
+        send(&mut app, screen, ChargenWindowsIntent::Pick { part: 2, option: 1 });
+        send(&mut app, screen, ChargenWindowsIntent::Pick { part: changed, option: before });
+        assert_eq!(at(&app, 2).1, 1, "the same again changes nothing");
+        let option = (before + 1) % at(&app, changed).0;
+        send(&mut app, screen, ChargenWindowsIntent::Pick { part: changed, option });
+        assert_eq!((at(&app, 2).1, at(&app, 3).1), (0, 0), "part {changed}");
+        send(&mut app, screen, ChargenWindowsIntent::Pick { part: changed, option: before });
+    }
 }

@@ -198,8 +198,13 @@ Each is one commit, green, with the tabs untouched and default. Sizes are the pl
    (decided by the agents, the owner to confirm); a class that the player's data lacks is said in the menu and not taken (there it is taken unchecked); no picture and no
    voice yet (piece 5; the voice's name is already in `Question::voice`). *Not checked:* real questions and the texts of `sClassChoiceMenu1`,
    `sMessageQuestionAnswer1`-`3` in real data, and any look.
-4. **Race window as it was.** Portrait body, arrows, skills and powers panels, turning. `chargen_figure.rs` has no turning today: a yaw on the figure, by slider and
-   wheel. *Tests:* wrap, race change resets to the first part (the tabs keep one that fits), angle at 0, 500, 600, 999.
+4. **Race window as it was (built).** *As built (2026-12-24):* a window's `layout: portrait(title, turned, under)` and a step's `stepper: true` (any window, any
+   list) in `chargen.ron`; screen `sf_ui_screens/src/chargen_figure.rs` (picture, slider, stepper line), `ChargenWindowPart::{Stepper, Lines}`; numbers `sf_ui/src/turn.rs`,
+   `ui.turn.page` and `ui.turn.stick`. The screen keeps the slider's place (`ChargenWindowsScreen::turned`), `mw_rpg_bevy/src/chargen_figure.rs` turns the body, not the
+   root (camera and lights go with the root), and has a figure only while the open window shows one. Shot: `inv.framing` slot `chargen_window_race`. A pick of another race
+   or sex: `ChargenHost::pick_anew`; the tabs keep a part that fits. *Focus:* it begins in the races; left leads to the slider, down through the lines, up from the slider back.
+   *Other than the original:* the line says the pick too ("Male", a number); no tilt of 6 degrees; our own shot and light of the head; a pad has no buttons of its own for sex,
+   face and hair; the skills are text without tooltips. *Not checked:* the figure's camera and light while it turns (only the body's yaw is tested), real data, any look.
 5. **Pictures, sound, small texts.** Class and sign pictures, question voice, effect lines under a sign, tooltips, the review's columns in full.
    *Tests:* picture path and fallback, review groups for one character.
 

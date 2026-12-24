@@ -400,3 +400,25 @@ fn confirm_before_the_name_was_asked_leads_to_it() {
     let mut view = app.world_mut().get_mut::<ChargenScreen>(screen).unwrap();
     assert_eq!(view.activate(ChargenPart::Confirm), Some(ChargenIntent::Confirm));
 }
+
+/// In windows the figure is there while its window is open, and gone with it.
+#[test]
+fn the_windows_have_the_figure_only_where_it_is_shown() {
+    use crate::chargen_windows::tests::{back, done, records, type_name};
+    let (mut app, avatar) = app_over(records(|file| file));
+    app.world_mut().despawn(avatar);
+    app.insert_resource(names(db(&[])));
+    app.world_mut().write_message(OpenChargen { new_game: true, show: Some(ChargenShow::Windows) });
+    app.update();
+    let screen = app.world_mut().query_filtered::<Entity, With<ChargenHost>>().single(app.world()).unwrap();
+    type_name(&mut app, screen, "Ash");
+    let mut there = Vec::new();
+    for step in [None, Some(true), Some(true), Some(false), Some(false)] {
+        let window = step.map(|on| if on { done(&mut app, screen) } else { back(&mut app, screen) });
+        app.update();
+        app.update();
+        there.push((window.unwrap_or_default(), figures(&mut app).len()));
+    }
+    let wanted = [("", 0), ("race", 1), ("class", 0), ("race", 1), ("name", 0)].map(|(w, n)| (w.to_owned(), n));
+    assert_eq!(there, wanted);
+}

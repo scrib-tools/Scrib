@@ -142,6 +142,21 @@ impl ChargenHost {
         }
     }
 
+    /// [`Self::pick`] in a window: another race or sex takes the first head and hair of its own (`OpenMW` `race.cpp` `recountParts`), where
+    /// the tabs keep one that fits.
+    pub(crate) fn pick_anew(&mut self, step: usize, option: usize) {
+        let before = self.picked(step);
+        self.pick(step, option);
+        let provider = |s: &ChargenStep| if let Some(StepSource::Host(provider)) = &s.source { provider.clone() } else { String::new() };
+        let whose = provider(&self.flow.steps[step]);
+        if before == self.picked(step) || !["race", "sex"].contains(&whose.as_str()) {
+            return;
+        }
+        for look in self.flow.steps.iter().filter(|s| look_of(&provider(s)).is_some()) {
+            self.choices.0.remove(&look.id);
+        }
+    }
+
     /// Another name for the text step `step`, from the people of the race and sex picked.
     pub(crate) fn suggest(&mut self, db: &RecordDb, step: usize) {
         let Some(id) = self.flow.steps.get(step).map(|s| s.id.clone()) else { return };

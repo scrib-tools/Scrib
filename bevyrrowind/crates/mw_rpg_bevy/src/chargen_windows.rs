@@ -5,7 +5,8 @@
 //! Ported from `OpenMW` @ `00c983a732bc910914db6693f82f9d4a0664ba89` (GPL-3.0), `apps/openmw/mwgui/`: the order and what
 //! Back and OK do (`charactercreation.cpp`, in [`sf_rpg::chargen::walk`]), an empty name (`textinput.cpp` `onOkClicked`),
 //! what a window says about a pick (`race.cpp` `updateSkills` and `updateSpellPowers`, `class.cpp` `PickClassDialog::updateStats`,
-//! `birth.cpp` `updateSpells`), the buttons `sNext`, `sOK`, `sBack`.
+//! `birth.cpp` `updateSpells`), the race window (`race.cpp`: the figure and where it is turned on opening, sex, face and hair by arrows,
+//! another race or sex takes the first face and hair, `recountParts`), the buttons `sNext`, `sOK`, `sBack`.
 //!
 //! Ours, not the original's: the Back action (Escape, a pad's B) is the Back button, and on the first window it leaves the
 //! creation; a name of blanks only is an empty one; the button that suggests a name (the original has none, and a pad alone
@@ -14,10 +15,10 @@
 use bevy_ecs::prelude::*;
 use bevy_log::{info, warn};
 use sf_records::{RecordDb, RecordId};
-use sf_rpg::chargen::{ChargenFlow, ChargenWalk, StepKind, StepSource, WalkStep, WindowText};
+use sf_rpg::chargen::{ChargenFlow, ChargenWalk, StepKind, StepSource, WalkStep, WindowLayout, WindowText};
 use sf_ui::Localizer;
 use sf_ui_bevy::{ScreenStackRes, UiLocalizer};
-use sf_ui_screens::{ChargenLink, ChargenWindowPart, ChargenWindowsEvent, ChargenWindowsIntent, ChargenWindowsModel};
+use sf_ui_screens::{ChargenFigure, ChargenLink, ChargenWindowPart, ChargenWindowsEvent, ChargenWindowsIntent, ChargenWindowsModel};
 use tes3::esp::{Birthsign, Class, Race, Spell, SpellType};
 
 use crate::chargen_screen::{
@@ -45,7 +46,7 @@ pub(crate) fn host(world: &mut World) {
         let step = match event.intent {
             ChargenWindowsIntent::Pick { part, option } => {
                 let Some(step) = host.asked(window, part) else { continue };
-                host.pick(step, option);
+                host.pick_anew(step, option);
                 None
             }
             ChargenWindowsIntent::Text { part, value } => {
@@ -159,6 +160,7 @@ pub(crate) fn model(world: &mut World, stats: &MwStats, host: &ChargenHost, wind
     let steps: Vec<usize> = shown.steps.iter().filter_map(|s| host.flow.step(&s.id)).collect();
     let reviews = steps.iter().any(|i| host.flow.steps[*i].kind == StepKind::Review);
     let sheet = if reviews { preview_of(world, stats, host) } else { None };
+    let bodies = world.contains_resource::<sf_character_bevy::Characters>();
     let l = world.get_resource::<UiLocalizer>().map(|l| &l.0);
     if let Some(model) = crate::chargen_ways::model(host, stats, l, window) {
         return model;
@@ -175,18 +177,33 @@ pub(crate) fn model(world: &mut World, stats: &MwStats, host: &ChargenHost, wind
             suggest: offers(i).then(|| tr(l, "chargen-suggest")),
             long: false,
         },
-        StepKind::PickOne => ChargenWindowPart::List { title: called(i), options: host.options[i].iter().map(|o| o.1.name.clone()).collect(), picked: host.picked(i) },
+        StepKind::PickOne => {
+            let (title, options, picked) = (called(i), host.options[i].iter().map(|o| o.1.name.clone()).collect(), host.picked(i));
+            let stepper = shown.steps.iter().any(|s| s.stepper && s.id == host.flow.steps[i].id);
+            if stepper { ChargenWindowPart::Stepper { title, options, picked } } else { ChargenWindowPart::List { title, options, picked } }
+        }
         StepKind::Review => ChargenWindowPart::Links(links(db, l, host, window)),
     });
-    let parts = parts.collect();
+    let mut parts: Vec<ChargenWindowPart> = parts.collect();
+    let mut figure = None;
+    if let WindowLayout::Portrait { title, turned, under } = &shown.layout {
+        figure = Some(ChargenFigure { title: title.as_ref().map(|t| text(db, l, t, "")).unwrap_or_default(), shown: bodies, turned: *turned });
+        let given = steps.iter().flat_map(|&i| gives(db, l, host, i));
+        let (below, beside): (Vec<_>, Vec<_>) = given.partition(|g| under.iter().any(|u| u == g.name));
+        let first = below.len();
+        // Those beside stand under each other in a column of their own.
+        parts.extend(below.into_iter().chain(beside).enumerate().map(|(n, g)| ChargenWindowPart::Lines { title: g.title, text: g.lines.join("\n"), under: n != first }));
+    }
     let detail = match sheet {
         Some((_, sheet, spells)) => numbers_text(l, stats, &sheet, &spells),
+        None if figure.is_some() => String::new(),
         None => steps.iter().filter(|i| host.picked(**i).is_some()).map(|&i| about(db, l, host, i)).filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n\n"),
     };
     ChargenWindowsModel {
         window: host.ways.id(shown),
         size: host.ways.size(shown).map(|(w, h)| [w, h]),
         parts,
+        figure,
         start: None,
         detail,
         notice: notice(db, l, host, window),
@@ -205,12 +222,25 @@ fn links(db: &RecordDb, l: Option<&Localizer>, host: &ChargenHost, window: usize
     host.flow.windows[..window].iter().map(line).collect()
 }
 
-/// What the pick of the step `i` gives, under the headings of the original's window; its description is in none of them.
+/// What the pick of the step `i` gives, in one text.
 fn about(db: &RecordDb, l: Option<&Localizer>, host: &ChargenHost, i: usize) -> String {
+    let block = |g: Gives| (!g.lines.is_empty()).then(|| format!("{}\n{}", g.title, g.lines.join("\n")));
+    gives(db, l, host, i).into_iter().filter_map(block).collect::<Vec<_>>().join("\n\n")
+}
+
+/// One heading over what a pick gives; `name` is the flow's file's for it.
+struct Gives {
+    name: &'static str,
+    title: String,
+    lines: Vec<String>,
+}
+
+/// What the pick of the step `i` gives, under the headings of the original's window; its description is in none of them.
+fn gives(db: &RecordDb, l: Option<&Localizer>, host: &ChargenHost, i: usize) -> Vec<Gives> {
     let step = &host.flow.steps[i];
-    let (Some(StepSource::Host(provider)), Some(pick)) = (&step.source, host.choices.get(&step.id)) else { return String::new() };
+    let (Some(StepSource::Host(provider)), Some(pick)) = (&step.source, host.choices.get(&step.id)) else { return Vec::new() };
     let pick = RecordId::new(pick);
-    let block = |name: &str, key: &str, lines: Vec<String>| (!lines.is_empty()).then(|| format!("{}\n{}", word(db, l, &host.flow, name, key), lines.join("\n")));
+    let block = |name: &'static str, key: &str, lines: Vec<String>| Gives { name, title: word(db, l, &host.flow, name, key), lines };
     let ids = |spells: &[String]| spells.iter().map(|s| RecordId::new(s)).collect::<Vec<_>>();
     let blocks = match provider.as_str() {
         "race" => db.get::<Race>(&pick).map(|r| {
@@ -231,11 +261,11 @@ fn about(db: &RecordDb, l: Option<&Localizer>, host: &ChargenHost, i: usize) -> 
                 let ids: Vec<RecordId> = ids(&b.spells).into_iter().filter(|id| db.get::<Spell>(id).is_some_and(|s| s.data.spell_type == kind)).collect();
                 spell_names(db, ids.iter())
             };
-            kinds.map(|(kind, name)| block(name, "chargen-gives", of(kind))).to_vec()
+            kinds.map(|(kind, name)| block(name, "chargen-gives", of(kind))).into()
         }),
         _ => None,
     };
-    blocks.unwrap_or_default().into_iter().flatten().collect::<Vec<_>>().join("\n\n")
+    blocks.unwrap_or_default()
 }
 
 /// Why the flow's windows cannot be shown, said once per opening; the tabs open instead.
