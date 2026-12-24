@@ -338,9 +338,14 @@ saves-refused-other = This save can't be loaded: { $error }
 saves-default-name = Day { $day } - { $date } { $month } { $hour } { $half }
 saves-am = a.m.
 saves-pm = p.m.
-saves-level = Level { $level }
+## The chosen save's facts: each name stands before its value.
+saves-fact-character = Character
+saves-fact-level = Level
+saves-fact-date = Date
+saves-fact-played = Time played
+saves-fact-saved = Saved
 saves-played = Played { $time }
-saves-stamp = Saved { $date } UTC
+saves-stamp = { $date } UTC
 saves-duration-hour = { $n } h
 saves-duration-minute = { $n } min
 saves-duration-second = { $n } s

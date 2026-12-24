@@ -37,6 +37,8 @@ use crate::{
     SweetSpotFeel, SweetSpotModel, SweetSpotScreen, TradeScreen,
 };
 
+pub mod amounts;
+
 /// A name of 60 letters and spaces.
 pub const LONG_NAME: &str = "The weathered lantern of the seventh keeper at Harrow Bridge";
 /// One word of 30 letters, which cannot wrap at a space.
@@ -772,7 +774,8 @@ fn saveload(w: &mut World, long: bool, mode: SaveLoadMode) -> Entity {
     let save = |i: usize, title: &str| {
         let mut save = SaveEntryView::new(format!("00000{i}-manual"), i as u64, name(long, i, title));
         save.reason_label = pick(long, "Quicksave", LONG_BUTTON);
-        save.subtitle = pick(long, "Harbour, 2 h 10 min", LONG_NAME);
+        save.subtitle = pick(long, "Day 3, evening", LONG_NAME);
+        save.facts = [("Character", "Wanderer"), ("Level", "4"), ("Time played", "2 h 10 min")].map(|(n, v)| (pick(long, n, LONG_BUTTON), pick(long, v, LONG_NAME))).into();
         save
     };
     let mut entries: Vec<_> = (0..12).map(|i| save(i, "Tower")).collect();
