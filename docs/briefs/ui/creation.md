@@ -32,5 +32,51 @@ Branch `claude/ui-creation`. Order: `docs/briefs/lanes/UI-PASS.md` on `claude/or
 ## Asked of `menu`
 Nothing yet.
 
+## The build plan (read from the code on 2026-12-24; nothing of it is built or compiled)
+Read for slices 1 and 2 only: `chargen_screen.rs`, `chargen_figure.rs`, `kit.rs` in `sf_ui_screens`, `chargen_screen.rs` and the `gives` part of `chargen_windows.rs` in `mw_rpg_bevy`.
+The test files, `widgets.rs` and `ui-style.md` by grep. Reading all of it whole costs an agent its room before the first edit.
+
+**Model** (`sf_ui_screens`). Out: `heading`, `preview`, `ChargenBody::Review(String)`. In:
+- `ChargenOptionView { name, text, picture: Option<Handle<Image>>, facts: Vec<ChargenFacts> }`, `ChargenFacts { title, lines: Vec<(String, String)> }` (words, value: "Long Blade", "+5").
+- `ChargenTab` + `question`, `answer`. `ChargenBody::Review { rows: Vec<{ label, value, tab }>, facts }`. `ChargenScreenModel` + `next_label` ("Go on").
+- `sf_ui_screens::chargen_screen` is a public module: new types need no line in `lib.rs`.
+
+**Behaviour**
+- `navigate` returns the intent: coming onto an option that is not the pick picks it. Up from "Go on" goes to the pick, else it would pick the last one. Left and right change the step.
+- `activate(part, click)`, `click` from `InputFocusVisible` as in `on_chargen_windows_part`: Enter on the pick, or the second click on it, goes on; a first click on a pick only focuses it.
+- Enter in the field goes on; on the last step it moves to "Begin" and does not confirm: a letter of the same frame is in the field only at the frame's end.
+- "Go on" on the last step is Confirm, `must_see` before it, disabled while not `ready`.
+- A click into the field after "Suggest a name" is taken back by the sync (it follows `screen.focus`): an observer for `PointerPress` on the field sets the focus.
+
+**Drawing**
+- Steps: a container of width 100 % in `head`, per step `kit::tab` as a column with a second child `small_text`. Columns 3 : 4 : 4 (list and foot, body, chosen one). The columns stay on every step, so the body does not jump.
+- Right on the name step: the typed name as title. Facts: a wrapping line of columns; `ScrollPosition` back to the top with another choice.
+- `kit::row` gives its value no room to shrink: in the review the value's node needs `flex_shrink: 1`, `min_width: 0` and `breaks_words`.
+- BG-386: always `colors.text`; the state is a class (`selected`, by `role::ROW` and `role::TAB`), written only when it differs. Do not use the names `sf-chargen-option.picked` and `sf-chargen-tab.selected`: `theme.css` draws them its own way.
+- Picture: `width: 100 %`, `max_width` = 2 x its pixels, `aspect_ratio`, hidden until its size is known. `open.rs` wakes the drawing only on a change, so while `AssetServer` says it loads, the sync marks
+  the screen changed, and stops when it is there or failed (`tests_idle.rs`). Keep the size once read: an image for the graphics card alone gives up its data after it is drawn.
+
+**Turning.** `turn_by_stick` and `on_chargen_wheel` are registered already and `Open::ChargenWindows` has no condition of its own: widen their queries to both screens (one `SystemParam`). Dragging: an entity
+observer for `PointerDrag` where the figure's node is spawned, so again no line in `lib.rs`. The slider stops at its ends; this screen has none and goes round. The host's `turn` reads either screen.
+The scroll stick moves a long text without anything to press before the list (`sf_ui_bevy/src/scroll.rs` `scroll_areas`), so a pad can read the right column.
+
+**Host** (`mw_rpg_bevy`)
+- `ChargenStep` + `question: Option<String>` (Fluent id, else the title) and `pictures: Vec<String>`, the files to try in order, the first that is there: class `["textures/levelup/{id}.dds", "textures/levelup/warrior.dds"]`,
+  sign `["textures/{picture}.dds"]` (`{picture}`: what the record names, without its ending). So neither path nor fallback is in Rust. Whether a file is there: `mw_assets::SharedVfs`, `reading.rs:141`.
+- Facts of an option: `gives` in `chargen_windows.rs`, asked for a pick instead of the host's; then `race_text`, `class_text`, `line` and `paragraphs` go. Load pictures only for the tabs.
+- Numbers as facts for the review; `numbers_text` of the windows is made from them (its tests want "Sneak  45").
+- Fluent: questions, "Go on", headings for the numbers; `chargen-heading` and `chargen-note-ready` go.
+- Questions: What people do you come from? Are you a man or a woman? Which face is yours? How do you wear your hair? What is your trade? Under which sign were you born? Is all of this right? What is your name?
+
+## This breaks the test players: for the lanes that own the files
+"Begin" is only on the last step then, but five scripts press `chargen-confirm` twice from the first: `bevyrrowind/base/playtests/m1.ron`, `m3.ron`, `quests/m2.ron`, and twice in `bevyrrowind/apps/bevyrrowind/tests/made_up_install.rs`.
+Theirs, or the coordination's word that this lane may: instead of the first `chargen-confirm`, seven times `(do: "press", with: Key("ui.tab_next"), limit: 600)` (check the action's name), then `chargen-confirm` as now. Walking down to the button would pick
+the last of the list on the way. Without this the change must not go into `claude/ui`.
+
+## How other games do it
+No page was read: `eip.gg` and `gamerant.com` are outside this cloud session's allowed network. Whoever has the network adds the lines, or the owner allows the two hosts in the session's settings.
+
 ## State
-Slice 1 not begun; the design is written.
+2026-12-24: the code is read and the plan above written. **Slices 1 and 2 are not begun: no code, no pictures (before or after), no test, no clippy run.** The run used up its room on reading, and the first build of the
+picture tool had not ended. The list "What is wrong today" is still from the code alone.
+Next, with a fresh agent: the "before" pictures (`docs/briefs/ui/pictures.md`), then slices 1 and 2 as one change (the host does not compile without the other half), a commit when both compile.
