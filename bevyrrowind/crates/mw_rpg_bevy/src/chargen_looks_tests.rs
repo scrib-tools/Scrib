@@ -102,8 +102,10 @@ fn pick(app: &mut App, screen: Entity, step: &str, option: usize) {
     let tab = tab(app, screen, step);
     let mut view = app.world_mut().get_mut::<ChargenScreen>(screen).unwrap();
     view.open_tab(tab);
-    let intent = view.activate(ChargenPart::Option(option)).expect("an entry of the tab");
-    send(app, screen, intent);
+    // Already the pick: nothing to say.
+    if let Some(intent) = view.activate(ChargenPart::Option(option), true) {
+        send(app, screen, intent);
+    }
 }
 
 /// The step's names on the screen and the picked one's record.
@@ -163,7 +165,7 @@ fn names(db: Arc<RecordDb>) -> sf_character_bevy::Characters {
 impl sf_character::CharacterSource for Names {
     fn recipe(&self, _: &str, _: &RecordId, state: &sf_character::CharacterState) -> Result<sf_character::CharacterRecipe, sf_character::CharacterError> {
         let person = state.person.clone().expect("the picks");
-        let path = |p: &str| sf_vfs::VfsPath::new(p).unwrap();
+        let path = |p: &str| VfsPath::new(p).unwrap();
         Ok(sf_character::CharacterRecipe {
             skeleton: path("a.nif"),
             rig: sf_character::RigRef::Profile(path("a.nif")),
@@ -179,7 +181,7 @@ impl sf_character::CharacterSource for Names {
             first_person: None,
         })
     }
-    fn rig_maps(&self) -> Vec<(sf_vfs::VfsPath, sf_character::RigMap)> {
+    fn rig_maps(&self) -> Vec<(VfsPath, sf_character::RigMap)> {
         Vec::new()
     }
 }
@@ -194,7 +196,7 @@ impl sf_character_bevy::CharacterContent for Names {
     fn slots(&self) -> &sf_character::SlotRegistry {
         self.0.slots()
     }
-    fn cooked(&self, _: &sf_vfs::VfsPath) -> Result<sf_model::Cooked, String> {
+    fn cooked(&self, _: &VfsPath) -> Result<sf_model::Cooked, String> {
         Err("no models".into())
     }
     fn animation(&self, _: &sf_character::CharacterRecipe) -> Result<sf_anim_bevy::AnimAsset, String> {
@@ -376,8 +378,8 @@ fn the_name_is_asked_last_and_enter_goes_on_to_confirm() {
         view.step_tab(true);
     }
     assert_eq!((view.tab(), view.focus()), (last, Some(ChargenPart::Text)));
-    view.activate(ChargenPart::Text);
-    assert_eq!(view.activate(ChargenPart::Confirm), Some(ChargenIntent::Confirm));
+    view.activate(ChargenPart::Text, false);
+    assert_eq!(view.activate(ChargenPart::Confirm, false), Some(ChargenIntent::Confirm));
     send(&mut app, screen, ChargenIntent::Text { tab: last, value: "Tamsin".into() });
     send(&mut app, screen, ChargenIntent::Confirm);
     let made: Vec<ChargenConfirmed> = app.world_mut().resource_mut::<Messages<ChargenConfirmed>>().drain().collect();
@@ -393,12 +395,12 @@ fn confirm_before_the_name_was_asked_leads_to_it() {
     let mut view = app.world_mut().get_mut::<ChargenScreen>(screen).unwrap();
     assert!(view.model.ready);
     assert_eq!(view.model.tabs.iter().map(|t| t.must_see).collect::<Vec<_>>(), (0..view.model.tabs.len()).map(|i| i == name).collect::<Vec<_>>(), "nothing else");
-    assert_eq!(view.activate(ChargenPart::Confirm), None);
+    assert_eq!(view.activate(ChargenPart::Confirm, false), None);
     assert_eq!((view.tab(), view.focus()), (name, Some(ChargenPart::Text)));
     // A pick and its new model later it is still asked.
     pick(&mut app, screen, "race", 1);
     let mut view = app.world_mut().get_mut::<ChargenScreen>(screen).unwrap();
-    assert_eq!(view.activate(ChargenPart::Confirm), Some(ChargenIntent::Confirm));
+    assert_eq!(view.activate(ChargenPart::Confirm, false), Some(ChargenIntent::Confirm));
 }
 
 /// In windows the figure is there while its window is open, and gone with it.

@@ -2,7 +2,7 @@
 //! whose charge is short; choosing one spends the gem on it. Off with [`crate::cast::souls::ENABLED`], as filling gems is.
 //!
 //! - **The door** ([`RechargeDoor`], asked by `item_use`): not while someone fights the player, not with an empty gem.
-//! - **The list** is `sf_ui_screens::sheet_screen` rows, read from the bag each frame; the world waits.
+//! - **The list** is `sf_ui_screens::list_screen` rows, read from the bag each frame; the world waits.
 //! - **Request in, event out:** [`RechargeRequest`] names two stacks, the host looks at both again, rolls, and answers
 //!   with [`Recharged`]. Won or lost the gem is spent and Enchant is trained ([`mw_effects::recharged`]).
 //! - **The next gem:** the window goes on with another that holds the same soul, and closes when there is none.
@@ -28,7 +28,8 @@ use sf_rpg::{ItemStack, PlayerId, StackId};
 use sf_stats_bevy::sf_stats::{CauseKind, StatOp, StatOwner};
 use sf_stats_bevy::{StatCommand, StatTick, Stats};
 use sf_ui_bevy::{ScreenStackRes, Toasts, UiLocalizer, UiRegistryRes, UiScreenRoot};
-use sf_ui_screens::{InventoryOutcome, ScreenSystems, SheetRow, SheetRowChosen, SheetScreen, SheetScreenModel, SheetSectionView};
+use sf_ui_inventory::InventoryData;
+use sf_ui_screens::{DetailBlock, DetailLine, InventoryOutcome, ListDetail, ListGroup, ListPicture, ListRow, ListRowChosen, ListScreen, ListScreenModel, ScreenSystems};
 use tes3::esp::Creature;
 
 use crate::cast::items::{charge_of, item_name, magic_of, spend_charge};
@@ -36,8 +37,9 @@ use crate::cast::readied::Readied;
 use crate::cast::souls::SoulSettings;
 use crate::dialogue::{Rpg, gmst_text};
 use crate::inventory::ItemRecords;
+use crate::inventory_ui::carry_info;
 use crate::item_magic::ItemMagic;
-use crate::magic_window::{number, say};
+use crate::magic_window::{charge_text, number, say};
 use crate::stats::MwStats;
 use crate::window_work::{WindowWork, came};
 use crate::worn::Enchantments;
@@ -95,7 +97,7 @@ pub fn add(app: &mut App) {
         .add_message::<RechargeOpen>()
         .add_message::<RechargeRequest>()
         .add_message::<Recharged>()
-        .add_message::<SheetRowChosen>()
+        .add_message::<ListRowChosen>()
         .add_message::<PlaySound>()
         .add_message::<StatCommand>();
     app.add_systems(
@@ -119,7 +121,7 @@ fn at_work(
     (records, magic, readied): (Option<Res<ItemRecords>>, Option<Res<Enchantments>>, Option<Res<Readied>>),
     session: Res<Session>,
     mut asks: MessageReader<RechargeOpen>,
-    mut chosen: MessageReader<SheetRowChosen>,
+    mut chosen: MessageReader<ListRowChosen>,
     mut requests: MessageReader<RechargeRequest>,
     mut done: MessageReader<Recharged>,
 ) -> bool {
@@ -179,7 +181,7 @@ fn open(
     }
     match stack.0.push(&registry.0, RECHARGE) {
         Ok(_) => {
-            commands.spawn((UiScreenRoot(RECHARGE.into()), SheetScreen::default()));
+            commands.spawn((UiScreenRoot(RECHARGE.into()), ListScreen::default()));
             session.gem = Some(ask.gem);
         }
         Err(e) => warn!("recharge window: {e:?}"),
@@ -187,7 +189,7 @@ fn open(
 }
 
 /// A chosen row → [`RechargeRequest`].
-fn pick(mut chosen: MessageReader<SheetRowChosen>, session: Res<Session>, mut out: MessageWriter<RechargeRequest>) {
+fn pick(mut chosen: MessageReader<ListRowChosen>, session: Res<Session>, mut out: MessageWriter<RechargeRequest>) {
     for row in chosen.read().filter(|m| m.screen.as_str() == RECHARGE) {
         if let (Some(gem), Ok(item)) = (session.gem, row.key.parse()) {
             out.write(RechargeRequest { player: PlayerId::HOST, gem, item: StackId(item) });
@@ -305,7 +307,7 @@ fn refresh(
     localizer: Option<Res<UiLocalizer>>,
     mut session: ResMut<Session>,
     mut stack: ResMut<ScreenStackRes>,
-    mut screens: Query<(&UiScreenRoot, &mut SheetScreen)>,
+    mut screens: Query<(&UiScreenRoot, &mut ListScreen)>,
 ) {
     if session.gem.is_none() && !stack.0.is_open(RECHARGE) {
         return;
@@ -318,22 +320,46 @@ fn refresh(
         return;
     };
     let (db, l) = (&*records.0, localizer.as_deref().map(|l| &l.0));
+    let picture = |item: &RecordId| Some(ListPicture::of(&carry_info(db, &InventoryData::default(), item)));
+    let whose = db.get::<Creature>(creature).map(|c| c.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| creature.to_string());
+    let spent = DetailLine {
+        picture: picture(&gem.item),
+        name: crate::inventory_ui::item_info(db, &gem.item).name,
+        value: say(l, "recharge-gems-left", &[("count", gem.count.into())]),
+        about: say(l, "recharge-soul", &[("soul", whose.into()), ("size", soul.into())]),
+        ..DetailLine::default()
+    };
+    let spent = DetailBlock { title: say(l, "recharge-gem", &[]), lines: vec![spent] };
     let short = |s: &ItemStack| {
         let kind = magic_of(db, &table.0, &s.item)?;
         let left = charge_of(kind, &s.attrs).filter(|left| *left < kind.max_charge)?;
-        let name = item_name(db, &s.item).unwrap_or_else(|| s.item.to_string());
-        let detail = magic.of(s).unwrap_or_default();
-        Some(SheetRow { name, value: crate::magic_window::charge_text(l, left, kind.max_charge), detail, key: s.id.0.to_string(), ..SheetRow::default() })
+        let value = charge_text(l, left, kind.max_charge);
+        let charge = DetailLine {
+            name: say(l, "magic-fact-charge", &[]),
+            value: value.clone(),
+            fraction: Some((left / kind.max_charge).clamp(0.0, 1.0)),
+            ..DetailLine::default()
+        };
+        let (notes, effects) = magic.detail(s).unwrap_or_default();
+        let blocks = vec![DetailBlock { title: String::new(), lines: vec![charge] }, spent.clone(), effects];
+        Some(ListRow {
+            key: s.id.0.to_string(),
+            picture: picture(&s.item),
+            name: item_name(db, &s.item).unwrap_or_else(|| s.item.to_string()),
+            value,
+            detail: ListDetail { over: String::new(), notes, blocks },
+            ..ListRow::default()
+        })
     };
-    let rows: Vec<SheetRow> = bag.stacks().iter().filter_map(short).collect();
-    let whose = db.get::<Creature>(creature).map(|c| c.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| creature.to_string());
-    let gem_name = crate::inventory_ui::item_info(db, &gem.item).name;
-    let mut about = say(l, "recharge-about", &[("gem", gem_name.into()), ("soul", whose.into()), ("size", soul.into()), ("count", gem.count.into())]);
-    if rows.is_empty() {
-        about = format!("{about}\n{}", say(l, "recharge-none", &[]));
-    }
-    let columns = if rows.is_empty() { Vec::new() } else { vec![vec![SheetSectionView { title: say(l, "recharge-items", &[]), rows }]] };
-    let model = SheetScreenModel { heading: say(l, "recharge-title", &[]), about, columns };
+    let rows = bag.stacks().iter().filter_map(short).collect();
+    let model = ListScreenModel {
+        title: say(l, "recharge-title", &[]),
+        about: say(l, "recharge-about", &[]),
+        groups: vec![ListGroup { title: say(l, "recharge-items", &[]), value_title: say(l, "magic-fact-charge", &[]), rows }],
+        empty: say(l, "recharge-none", &[]),
+        rest: ListDetail { blocks: vec![spent.clone()], ..ListDetail::default() },
+        act: say(l, "recharge-act", &[]),
+    };
     for (_, mut screen) in screens.iter_mut().filter(|(root, _)| root.0.as_str() == RECHARGE) {
         if screen.model != model {
             screen.model = model.clone();

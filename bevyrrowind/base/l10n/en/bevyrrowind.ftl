@@ -62,7 +62,7 @@ dialogue-check-odds = { $stat }: { $band } { $percent }%
 dialogue-interjection = { $skill } - { $text }
 # How much the speaker likes you, beside its bar under the name (the words of sf_ui_screens ScreenLabels).
 dialogue-standing = { $value }/{ $highest }
-dialogue-persuasion-odds = [{ $percent }%] { $label }
+dialogue-persuasion-odds = { $percent } %
 dialogue-subtitle = { $name }: { $text }
 dialogue-item-added = { $item } has been added to your inventory.
 dialogue-item-added-many = { $count } { $item } have been added to your inventory.
@@ -199,6 +199,10 @@ set-autosave-rest = Autosave on Rest
 set-autosave-rest-desc = Saves when you finish resting or waiting.
 set-autosave-exit = Save on Quit
 set-autosave-exit-desc = Saves when you quit or go back to the main menu.
+set-hud-arrange = Arrange the HUD
+set-hud-arrange-desc = Move the parts of the HUD, make them larger or smaller, or hide them.
+set-stuck = I am stuck
+set-stuck-desc = Puts you on the nearest free ground. Not in a fight, seated or climbing.
 set-prepare-again = Prepare the world again
 set-prepare-again-desc = The game closes and starts again on the screen that prepares the world. There you can have it all looked over: what is missing, or was made from files that have changed since, is made anew; the rest is kept. You can also stop, or start without it: what is prepared now stays usable.
 load-player-unread = This version cannot read your character's name and race. They stay in your saves.
@@ -398,9 +402,7 @@ pause-character = Character
 pause-magic = Magic
 pause-journal = Journal
 pause-rest = Rest / Wait
-pause-hud-layout = HUD layout
-pause-stuck = I am stuck
-pause-confirm-stuck = Move to the nearest free ground?
+stuck-not-now = Not now. Stand up, climb down or end the fight first.
 stuck-no-place = No free ground found near here.
 pause-confirm-main-menu = Return to the main menu? Unsaved progress will be lost.
 pause-confirm-main-menu-saves = Return to the main menu? Your game is saved first.
@@ -637,10 +639,17 @@ chargen-step-class = Class
 chargen-step-birthsign = Birthsign
 chargen-step-review = Review
 # The creation screen (mw_rpg_bevy::chargen_screen). Records' own names and descriptions are shown as they are.
-chargen-heading = Who are you?
+chargen-question-race = What people do you come from?
+chargen-question-sex = Are you a man or a woman?
+chargen-question-head = Which face is yours?
+chargen-question-hair = How do you wear your hair?
+chargen-question-class = What is your trade?
+chargen-question-birthsign = Under which sign were you born?
+chargen-question-review = Is all of this right?
+chargen-question-name = What is your name?
+chargen-go-on = Go on
 chargen-confirm = Begin
 chargen-confirm-change = Become this character
-chargen-note-ready = Change anything, in any order.
 chargen-note-missing = Still to choose:
 # The creation's windows, where the player's game has no text of its own for it.
 chargen-window-missing = Something is still to choose here.
@@ -669,6 +678,8 @@ chargen-minor = Minor skills
 chargen-health = Health
 chargen-magicka = Magicka
 chargen-fatigue = Fatigue
+chargen-pools = Body and mind
+chargen-start-attributes = Attributes
 chargen-best-skills = Best skills
 chargen-spells = Spells and powers
 
@@ -734,7 +745,11 @@ character-detail-changed = { $value } now, { $base } without effects
 # Recharging with a soul gem (mw_rpg_bevy::recharge)
 recharge-title = Recharge an item
 recharge-items = Items short of charge
-recharge-about = { $gem } with the soul of { $soul }, size { $size }. You have { $count }.
+recharge-about = Every try spends one gem.
+recharge-act = Recharge
+recharge-gem = Gem in use
+recharge-soul = Soul of { $soul }, size { $size }
+recharge-gems-left = { $count } left
 recharge-none = None of your items is short of charge.
 recharge-done = { $item } got { $points ->
     [one] { $points } point
@@ -816,6 +831,11 @@ item-magic-constant = Works while worn
 item-magic-charge = { $how }, charge { $charge }
 
 # The list services (mw_rpg_bevy dialogue/service_list_screen.rs)
+service-train-act = Learn
+service-train-note = Training takes { $n } hours.
+service-travel-act = Travel
+service-repair-act = Repair
+service-spells-act = Buy
 service-repair-empty = You have nothing that needs repair.
 service-repair-done = { $entry } repaired for { $price }.
 service-spells-empty = This person has nothing more to teach you.
@@ -831,19 +851,27 @@ map-not-baked = This map has not been drawn yet. Close the game and run: bevyrro
 # Brewing (alchemy_screen.rs). The refusals and the results use the game's own words where its data has them.
 alchemy-title = Brew a potion
 alchemy-ingredients = Your ingredients
+alchemy-matches = Go with your choice
+alchemy-others = Other ingredients
+alchemy-slots = In the mortar
+alchemy-add = Add
+alchemy-remove = Take out
 alchemy-no-ingredients = You carry no other ingredients.
 alchemy-slot-empty = Empty
-alchemy-count = × { $count }
+alchemy-count = { $count }
 alchemy-potion = Potion
 alchemy-no-effects = Choose ingredients that have an effect in common.
 alchemy-too-weak = You are not skilled enough for these.
-alchemy-effect-hidden = ?
-alchemy-chance = Chance: { $chance }%
+alchemy-effect-shared = Also in your choice
+alchemy-effects-hidden = { $count ->
+    [one] One effect you cannot tell yet
+   *[other] { $count } effects you cannot tell yet
+}
+alchemy-chance = { $chance }%
 alchemy-name = Name
 alchemy-name-unknown = Unknown potion
 alchemy-amount = Brew { $count } of { $most }
 alchemy-brew = Brew
-alchemy-close = Close
 alchemy-made = Made { $made } of { $tried }.
 alchemy-made-none = The brew failed. The ingredients are used up.
 alchemy-no-mortar = You need a mortar and pestle.
@@ -856,15 +884,15 @@ alchemy-refuse-combat = You can't brew while enemies are fighting you
 
 # Repairing one's own gear (self_repair_screen.rs). The game's own words come first where its data has them.
 self-repair-title = Repair
-self-repair-about = Choose a piece to repair it. Every try takes one use of the tool.
+self-repair-about = Every try takes one use of the tool.
 self-repair-pieces = Damaged gear
+self-repair-fact-condition = Condition
 self-repair-condition = { $condition } / { $best }
 self-repair-tool = Tool in use
 self-repair-tool-none = None
 self-repair-tool-state = { $uses-word }: { $uses }, { $quality-word }: { $quality }
 self-repair-uses = Uses
 self-repair-quality = Quality
-self-repair-close = Close
 self-repair-mended = { $item }: { $result } (+{ $points })
 self-repair-missed = { $item }: { $result }
 self-repair-success = Repair successful.
@@ -936,6 +964,8 @@ legend-auto = Try your luck
 # screen above).
 dialogue-goodbye = Goodbye
 dialogue-journal-updated = Your journal has been updated.
+journal-empty = Nothing written yet.
+journal-none = Nothing here yet.
 journal-tab-journal = Journal
 journal-tab-quests = Quests
 journal-tab-topics = Topics
@@ -1017,6 +1047,11 @@ service-confirm-buy = Buy { $entry } for { $price }?
 service-bought = { $entry } bought for { $price }.
 service-too-expensive = Too expensive
 service-hours = { $n } h
+service-travel-time = Travel time
+service-level = Level
+service-level-change = { $from } to { $to }
+service-condition = Condition
+service-gold-left = Gold left
 service-empty = Nothing on offer.
 service-close = Close
 

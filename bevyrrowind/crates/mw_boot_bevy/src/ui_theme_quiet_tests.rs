@@ -72,17 +72,17 @@ fn quiet_draws_no_original_picture_and_the_base_has_them_back() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app(&loaded(dir.path()), Some("morrowind"));
     let root = app.world_mut().query_filtered::<Entity, With<UiScreenRoot>>().single(app.world()).unwrap();
-    let pictured = ["sf-journal-book", "sf-reading-book", "sf-reading-scroll", "sf-pause sf-window", "sf-options-rows sf-box", "sf-message-box-panel"]
+    let pictured = ["sf-journal-spread", "sf-reading-book", "sf-reading-scroll", "sf-pause sf-window", "sf-options-rows sf-box", "sf-message-box-panel"]
         .map(|c| part(&mut app, root, c, false));
     let [journal, book, scroll, ..] = pictured;
     let buttons = ["sf-options-back sf-framed", "sf-message-box-button", "sf-inventory-cell equipped"].map(|c| part(&mut app, root, c, true));
     let drawn: Vec<Entity> = pictured.into_iter().chain(buttons).collect();
-    let boxes = [journal, book, scroll, part(&mut app, journal, "sf-reader-page", false), part(&mut app, book, "sf-reader-page", false), part(&mut app, scroll, "sf-reader-scroll", false)];
+    let boxes = [part(&mut app, journal, "sf-reader-page", false), part(&mut app, book, "sf-reader-page", false), part(&mut app, scroll, "sf-reader-scroll", false)];
     let all = |app: &App| drawn.iter().all(|e| picture(app, *e).is_some());
     until(&mut app, "the base's pictures", all);
     let before: Vec<_> = drawn.iter().map(|e| picture(&app, *e)).collect();
     let sizes = boxes.map(|b| inner(&app, b));
-    assert_eq!(sizes[3..], [(360.0, 480.0), (360.0, 480.0), (615.0, 352.0)]);
+    assert_eq!(sizes, [(360.0, 480.0), (360.0, 480.0), (615.0, 352.0)]);
 
     pick(&mut app, "quiet");
     until(&mut app, "no picture", |app| drawn.iter().all(|e| picture(app, *e).is_none()));

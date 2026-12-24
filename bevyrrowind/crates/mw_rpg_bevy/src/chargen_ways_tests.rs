@@ -9,8 +9,8 @@ use mw_game_core::player::HOST_KEY;
 use sf_rpg::chargen::ChargenShow;
 use sf_ui_bevy::Toasts;
 use sf_ui_screens::ChargenWindowsPart::{Done as DoneButton, Field, Item};
-use sf_ui_screens::{ChargenWindowsPart, ChargenWindowsScreen};
-use tes3::esp::{Race, RaceData, RaceFlags, Skill, SkillData, SkillId};
+use sf_ui_screens::{ChargenBody, ChargenIntent, ChargenScreen, ChargenScreenEvent, ChargenWindowsPart, ChargenWindowsScreen};
+use tes3::esp::{Birthsign, Race, RaceData, RaceFlags, Skill, SkillData, SkillId};
 
 use super::*;
 use crate::chargen::tests::stat;
@@ -320,4 +320,60 @@ fn the_form_and_the_menu_are_the_files() {
         let (app, screen) = at_menu(|t| t.replace(was, broken));
         assert_eq!(labels(&app, screen, 0).len(), 1, "{broken}");
     }
+}
+
+/// The full screen of a new game over the same records.
+fn full_screen() -> (App, Entity) {
+    let (mut app, _) = app_over(people(|file| file));
+    app.world_mut().write_message(OpenChargen { new_game: true, show: Some(ChargenShow::Tabs) });
+    app.update();
+    let screen = app.world_mut().query_filtered::<Entity, With<ChargenHost>>().single(app.world()).unwrap();
+    (app, screen)
+}
+
+/// What a pick gives stands beside it with its values, the pick in the line of steps, and all of it in the review.
+#[test]
+fn the_full_chargen_screen_says_what_a_pick_gives_and_what_was_answered() {
+    let (mut app, screen) = full_screen();
+    let model = |app: &App| app.world().get::<ChargenScreen>(screen).unwrap().model.clone();
+    let race = |app: &App| app.world().get::<ChargenHost>(screen).unwrap().flow.step("race").unwrap();
+    let ChargenBody::Options { options, .. } = model(&app).tabs[race(&app)].body.clone() else { panic!("a list") };
+    let at = options.iter().position(|o| o.name == "Reed Kin").unwrap();
+    let facts: Vec<(&str, &[(String, String)])> = options[at].facts.iter().map(|f| (f.title.as_str(), f.lines.as_slice())).collect();
+    let lines = [("Longblade".to_owned(), "+5".to_owned()), ("Sneak".to_owned(), "+10".to_owned())];
+    assert_eq!(facts, [("chargen-skills", &lines[..])], "no heading over nothing");
+
+    let intent = ChargenIntent::Pick { tab: race(&app), option: at };
+    app.world_mut().write_message(ChargenScreenEvent { screen, intent });
+    app.update();
+    let shown = model(&app);
+    assert_eq!((shown.tabs[race(&app)].answer.as_str(), shown.tabs[race(&app)].question.as_str()), ("Reed Kin", "chargen-question-race"));
+    let Some(ChargenBody::Review { rows, facts }) = shown.tabs.iter().map(|t| &t.body).find(|b| matches!(b, ChargenBody::Review { .. })) else { panic!("a review") };
+    assert_eq!(rows.len() + 1, shown.tabs.len(), "every step but itself");
+    assert!(rows.iter().any(|r| r.value == "Reed Kin" && r.tab == race(&app)), "{rows:?}");
+    let sneak = facts.iter().flat_map(|f| &f.lines).find(|(words, _)| words == "Sneak").expect("one of the best skills");
+    assert!(sneak.1.parse::<f32>().unwrap() >= 15.0, "{sneak:?}");
+    assert!(shown.note.is_empty() && shown.ready, "{}", shown.note);
+}
+
+/// The flow's file says where a picture is and what stands in for it; the first that is there is taken.
+#[test]
+fn a_chargen_picture_is_the_first_file_of_the_flow_that_is_there() {
+    let mut db = people(|file| file);
+    let edit = Arc::get_mut(&mut db).unwrap();
+    let src = edit.add_source("signs", &[]);
+    let sign = Birthsign { id: "the ladle".into(), name: "The Ladle".into(), texture: r"Signs\Ladle.tga".into(), ..Birthsign::default() };
+    edit.define(src, RecordId::new("the ladle"), sign).unwrap();
+    let flow = db.get::<ChargenFlow>(&RecordId::new("new_game")).unwrap();
+    let file = |step: &str, id: &str, there: &[&str]| {
+        let step = &flow.steps[flow.step(step).unwrap()];
+        crate::chargen_screen::picture_file(&db, step, id, |f| there.contains(&f))
+    };
+    let (own, other) = ("textures/levelup/weaver.dds", "textures/levelup/warrior.dds");
+    assert_eq!(file("class", "weaver", &[other, own]).as_deref(), Some(own));
+    assert_eq!(file("class", "weaver", &[other]).as_deref(), Some(other), "the stand-in of the file");
+    assert_eq!(file("class", "weaver", &[]), None);
+    assert_eq!(file("birthsign", "the ladle", &["textures/Signs/Ladle.dds"]).as_deref(), Some("textures/Signs/Ladle.dds"));
+    assert_eq!(file("birthsign", "the kettle", &["textures/.dds"]), None, "a sign without a picture");
+    assert_eq!(file("race", "reed kin", &[own, other]), None, "a step without pictures");
 }

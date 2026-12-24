@@ -479,7 +479,10 @@ impl ParleyMeasure<'_> {
                 RemSize::default(),
             )
             .ok()?;
-        Some(flattened_lines(paragraph, &self.block))
+        // A named font that is not registered yet shapes to nothing, without an error: lines of no height.
+        let blank = self.block.buffer().lines().all(|l| l.metrics().line_height <= 0.0);
+        let words = paragraph.inlines.iter().any(|i| matches!(i, Inline::Text { text, .. } if !text.trim().is_empty()));
+        (!(blank && words)).then(|| flattened_lines(paragraph, &self.block))
     }
 }
 

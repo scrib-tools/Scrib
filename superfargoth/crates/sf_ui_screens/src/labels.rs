@@ -24,6 +24,9 @@ pub struct ScreenLabels {
     /// `journal-track`, `journal-untrack`: the button of an open quest.
     pub track: String,
     pub untrack: String,
+    /// `journal-empty`, `journal-none`: a diary without an entry, a list without a row.
+    pub journal_empty: String,
+    pub journal_none: String,
     /// `journal-tracked`: the followed quest's row (`{quest}` replaced).
     pub tracked: String,
     /// `book-prev`, `book-next`
@@ -106,7 +109,7 @@ pub struct ScreenLabels {
     /// `pause-title`: the pause menu's heading.
     pub pause_title: String,
     /// `pause-resume`, `pause-level-up`, `pause-character`, `pause-magic`, `pause-journal`, `pause-rest`, `pause-save`, `pause-load`, `pause-options`,
-    /// `pause-hud-layout`, `pause-main-menu`, `pause-quit`: its entries.
+    /// `pause-main-menu`, `pause-quit`: its entries.
     pub resume: String,
     pub pause_level_up: String,
     pub pause_character: String,
@@ -116,10 +119,6 @@ pub struct ScreenLabels {
     pub pause_save: String,
     pub pause_load: String,
     pub options: String,
-    pub pause_hud_layout: String,
-    /// `pause-stuck`, `pause-confirm-stuck`: the way out for a player who cannot move on, and its question.
-    pub pause_stuck: String,
-    pub confirm_stuck: String,
     pub main_menu: String,
     pub quit: String,
     /// `pause-confirm-quit`, `pause-no`: the question before quitting.
@@ -162,6 +161,7 @@ pub struct ScreenLabels {
 }
 
 impl Default for ScreenLabels {
+    #[allow(clippy::too_many_lines)] // one line per word
     fn default() -> Self {
         let s = |t: &str| t.to_owned();
         Self {
@@ -177,6 +177,8 @@ impl Default for ScreenLabels {
             all: s("All"),
             track: s("Track this quest"),
             untrack: s("Stop tracking"),
+            journal_empty: s("Nothing written yet."),
+            journal_none: s("Nothing here yet."),
             tracked: s("{quest} (tracked)"),
             prev: s("<"),
             next: s(">"),
@@ -237,9 +239,6 @@ impl Default for ScreenLabels {
             pause_save: s("Save game"),
             pause_load: s("Load game"),
             options: s("Options"),
-            pause_hud_layout: s("HUD layout"),
-            pause_stuck: s("I am stuck"),
-            confirm_stuck: s("Move to the nearest free ground?"),
             main_menu: s("Main menu"),
             quit: s("Quit"),
             confirm_quit: s("Quit the game? Unsaved progress will be lost."),

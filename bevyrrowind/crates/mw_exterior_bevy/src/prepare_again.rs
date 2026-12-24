@@ -144,6 +144,6 @@ mod tests {
     fn every_action_of_the_game_has_a_reader() {
         let rows = mw_rpg_bevy::player_options::registry();
         let actions: Vec<_> = rows.settings().filter(|d| d.def.kind == SettingKind::Action).map(|d| d.id.as_str()).collect();
-        assert_eq!(actions, [ACTION]);
+        assert_eq!(actions, [crate::pause_menu::HUD_LAYOUT, crate::pause_menu::STUCK, ACTION]);
     }
 }
