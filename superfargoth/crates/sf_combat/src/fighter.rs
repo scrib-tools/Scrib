@@ -159,6 +159,10 @@ pub struct FightState {
     /// The trunk's bend toward the swing's target ([`crate::lean`]).
     #[serde(default)]
     pub lean: crate::Lean,
+    /// The host's: a hit takes no health off this fighter, so none kills it ("god mode"). The rest of the hit stays.
+    /// Never saved.
+    #[serde(skip)]
+    pub keeps_health: bool,
 }
 
 /// A launcher being loaded again ([`crate::DrawDef::reload`]): the draw's classes may not start anything while the

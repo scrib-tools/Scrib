@@ -255,6 +255,8 @@ pub(crate) struct PerformerPlugin;
 
 impl Plugin for PerformerPlugin {
     fn build(&self, app: &mut App) {
+        // A slot use goes on without thinking: who sits down sits. An errand's asks are only written down.
+        app.configure_sets(FixedUpdate, (HostSystems::Activity, HostSystems::Lamp, HostSystems::Gesture).in_set(sf_ai_bevy::AiThinkSystems));
         app.configure_sets(
             FixedUpdate,
             (HostSystems::Activity, HostSystems::Slot, HostSystems::Lamp, HostSystems::Errand, HostSystems::Gesture)

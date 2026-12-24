@@ -505,7 +505,7 @@ pub fn add_errands(app: &mut App) {
         FixedUpdate,
         (
             crate::errand::start_errands.run_if(on_message::<crate::errand::StartErrand>),
-            crate::errand::drive_errands.run_if(any_with_component::<crate::errand::WalkerErrand>),
+            crate::errand::drive_errands.in_set(sf_ai_bevy::AiThinkSystems).run_if(any_with_component::<crate::errand::WalkerErrand>),
         )
             .chain()
             .in_set(HostSystems::Errand),
@@ -563,6 +563,7 @@ fn add_activities(app: &mut App) {
             FixedUpdate,
             // LF-3: what a `Do` window's actors are at, before the directives serve it.
             crate::doing::decide
+                .in_set(sf_ai_bevy::AiThinkSystems)
                 .run_if(resource_exists::<sf_interaction_bevy::InteractionClaims>)
                 .run_if(resource_exists::<sf_ai_bevy::AiDirectives>)
                 .run_if(resource_exists::<sf_sky_bevy::GameClock>)
@@ -1549,7 +1550,7 @@ pub fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
             crate::follow_ends::settle_ends.after(crate::directive_drive::drive_directives),
             // MA2d2: the directive stack's serving directive, between the reactions and the wander.
             crate::directive_drive::drive_directives
-                .in_set(ControllerSystems::Drive)
+                .in_set(sf_ai_bevy::AiThinkSystems).in_set(ControllerSystems::Drive)
                 .after(NavSystems::Publish)
                 .after(crate::reaction::ReactionSystems::React)
                 .before(drive)
@@ -1562,22 +1563,23 @@ pub fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
                 .in_set(HostSystems::Lamp),
             (crate::post::attend, drive)
                 .chain()
-                .in_set(ControllerSystems::Drive)
+                .in_set(sf_ai_bevy::AiThinkSystems).in_set(ControllerSystems::Drive)
                 .after(NavSystems::Publish)
                 .after(crate::reaction::ReactionSystems::React)
                 .after(HostSystems::Gesture)
                 .before(NavSystems::Corridor),
             apply_held_intent
-                .in_set(ControllerSystems::Drive)
+                .in_set(sf_ai_bevy::AiThinkSystems).in_set(ControllerSystems::Drive)
                 .after(NavSystems::Corridor)
                 .before(crate::reaction::ReactionSystems::Apply),
             crate::follow::face_leaders
-                .in_set(ControllerSystems::Drive)
+                .in_set(sf_ai_bevy::AiThinkSystems).in_set(ControllerSystems::Drive)
                 .after(apply_held_intent)
                 .before(crate::reaction::ReactionSystems::Apply),
             // AI14f: a closed swing door on the path: stand clear, open, pass, release (after the
             // corridor and the held intents, whose walk it overrides while it waits).
             crate::door_pass::drive_door_passes
+                .in_set(sf_ai_bevy::AiThinkSystems)
                 .run_if(resource_exists::<sf_interaction_bevy::InteractionClaims>)
                 .in_set(ControllerSystems::Drive)
                 .after(apply_held_intent)
@@ -1588,6 +1590,7 @@ pub fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
     .add_systems(
         FixedUpdate,
         crate::door_pass::fighters_make_way
+            .in_set(sf_ai_bevy::AiThinkSystems)
             .run_if(resource_exists::<sf_interaction_bevy::DoorSweeps>)
             .after(sf_ai_bevy::AiFighterSystems)
             .after(sf_ai_bevy::chase::chase_targets),

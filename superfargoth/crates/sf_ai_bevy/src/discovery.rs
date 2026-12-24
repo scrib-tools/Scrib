@@ -505,7 +505,7 @@ pub(crate) fn add(app: &mut App) {
         .init_resource::<AiEdgeBacklog>()
         .init_resource::<AiDirectives>()
         .add_message::<AiNoticed>()
-        .configure_sets(FixedUpdate, AiDiscoverySystems.after(AiConcernSystems));
+        .configure_sets(FixedUpdate, AiDiscoverySystems.in_set(crate::AiThinkSystems).after(AiConcernSystems));
     let _ = app.add_tunable(&SIGHT_RADIUS_M).bind_resource(|c: &mut AiDiscoverConfig, v| c.0.sight_radius_m = v);
     let _ = app.add_tunable(&ROOM_RADIUS_M).bind_resource(|c: &mut AiDiscoverConfig, v| c.0.room_radius_m = v);
     let _ = app.add_tunable(&PLACE_RADIUS_M).bind_resource(|c: &mut AiDiscoverConfig, v| c.0.place_radius_m = v);

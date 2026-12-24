@@ -68,7 +68,7 @@ pub fn notice_cue(noticed: &AiNoticed, feeds: &ConcernFeeds, tick: DialogueTick)
 /// Registers the cue step (called by [`crate::AiConcernPlugin`]).
 pub(crate) fn add(app: &mut App) {
     app.add_message::<BarkCue>()
-        .configure_sets(FixedUpdate, AiBarkSystems.after(AiDiscoverySystems))
+        .configure_sets(FixedUpdate, AiBarkSystems.in_set(crate::AiThinkSystems).after(AiDiscoverySystems))
         .add_systems(FixedUpdate, cue_notices.in_set(AiBarkSystems).in_set(crate::rest::NoticeStage));
 }
 

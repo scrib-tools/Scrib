@@ -1,5 +1,8 @@
 # Row 4 plan: ROADMAP 1.13, rest of the dev console
 
+**State, 2026-12-24:** slices 1 to 5 are built (`set x to y`, names from files with COE and TWF, fog, god mode, AI off). Left: slice 6,
+wireframe in the framework. Sections 1 to 4 describe the code before that.
+
 Written by reading only, 2026-12-24. Removed with this folder when the lane is done.
 
 Paths: `C` = superfargoth/crates/sf_console/src/lib.rs, `CB` = superfargoth/crates/sf_console_bevy/src, `G` = bevyrrowind/crates/mw_devtools_bevy/src/console.rs. "NV" = not verified. Nothing was compiled or run.

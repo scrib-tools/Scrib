@@ -597,3 +597,42 @@ fn a_walk_held_up_before_a_tile_being_built_gives_up_as_ever() {
     let exec = app.world().get::<AiExecutor>(walker).unwrap();
     assert_eq!(exec.last_path(), PathState::Failed(PathFailure::NoProgress));
 }
+
+#[test]
+fn ai_off_stops_a_walker_within_a_tick_and_on_it_goes_on_and_a_dead_one_stays_dead() {
+    let mut app = build_room_app();
+    if !app.is_plugin_added::<AiPlugin>() {
+        app.add_plugins(AiPlugin::default());
+    }
+    let goal = loc(13.5, 0.0, 8.0);
+    let (walker, ..) = spawn_patrol_actor(&mut app, &goal, wpos(13.5, 0.0, 14.0));
+    let at = |app: &App| xyz(app.world().get::<Mover>(walker).unwrap().loco.position);
+    let steer = |app: &App| app.world().get::<MoveIntent>(walker).unwrap().0.desired_velocity.length();
+    let ticks = |app: &mut App, n: usize| (0..n).for_each(|_| app.update());
+    let turn = |app: &mut App, on: bool| {
+        app.world_mut().write_message(RunAi(on));
+        app.update();
+        app.update();
+    };
+    ticks(&mut app, 60);
+    assert!(steer(&app) > 0.0, "it walks");
+    turn(&mut app, false);
+    assert!(steer(&app) <= 0.0, "nothing steers it");
+    ticks(&mut app, 60);
+    let stood = at(&app);
+    ticks(&mut app, 120);
+    // A settling centimeter or two; walking, it would be meters.
+    assert!(steer(&app) <= 0.0 && at(&app).distance(stood) < 0.05, "it stands: {stood} then {}", at(&app));
+    turn(&mut app, true);
+    ticks(&mut app, 60);
+    assert!(at(&app).distance(stood) > 0.3, "it goes on");
+    // Death's own marker: neither turn touches it.
+    app.world_mut().entity_mut(walker).insert(sf_controller_bevy::Held);
+    ticks(&mut app, 2);
+    let lies = at(&app);
+    turn(&mut app, false);
+    turn(&mut app, true);
+    ticks(&mut app, 60);
+    assert!(app.world().get::<sf_controller_bevy::Held>(walker).is_some() && app.world().get::<sf_controller_bevy::Dormant>(walker).is_some());
+    assert!(at(&app).distance(lies) < 0.01);
+}

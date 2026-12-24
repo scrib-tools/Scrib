@@ -1032,6 +1032,24 @@ fn a_killing_hit_reports_its_credit_and_packet_then_the_death_naming_the_killer(
     assert_eq!(died, CombatEvent::Died { who: d, killer: Some(a) });
 }
 
+#[test]
+fn a_killing_hit_on_a_fighter_that_keeps_its_health_is_no_death() {
+    let run = |keeps: bool| {
+        let mut w = World::duel(1.0);
+        w.actors[1].fighter.vitals.health.cur = 5.0;
+        w.actors[1].fight.keeps_health = keeps;
+        w.press(ActionClass::Light);
+        for _ in 0..60 {
+            w.idle();
+        }
+        let died = w.log.iter().filter(|(_, e)| matches!(e, CombatEvent::Died { .. })).count();
+        let CombatEvent::HitLanded { tier, damage, .. } = w.log[0].1 else { panic!("{:?}", w.log) };
+        (w.landings().len(), died, w.actors[1].fighter.vitals.health.cur, tier == Tier::Death, damage.total() >= 5.0)
+    };
+    assert_eq!(run(true), (1, 0, 5.0, false, true), "the hit lands and tells its damage");
+    assert_eq!(run(false), (1, 1, 0.0, true, true));
+}
+
 // ---------------------------------------------------------------------------------------------
 // A partner's swings on the player through its own `Command` (C2a; the fixture presses Light on a beat:
 // first at 15 ticks, then every 90, while the player is within 2 m)
