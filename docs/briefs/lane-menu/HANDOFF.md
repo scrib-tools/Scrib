@@ -38,7 +38,8 @@ State 2026-12-23 11:15 UTC, main up to batch 6 (c18271e3e) merged in: slices 1 t
   - Not checked for c: that the window exits while the worker thread still runs (products are written whole); keys, pad and mouse in a real window (the headless test presses Enter only).
   - **d is built**: the row `setup.again` (`base/ui/options.ron`), generic action rows in `sf_ui_screens/src/options.rs`, `mw_exterior_bevy/src/prepare_again.rs`. Main menu's Options only, in a run without a command. A damaged
     product file is not noticed by a bake (`Store::contains` looks for the file only). Not seen running: the real restart of the program.
-  - When `night/batch8-more` comes in: `bake::run` gets `full` and `ground` beside `progress`, and an early return "nothing to do"; "Prepare again" must pass `full: true`. `load_content` returns a struct.
+  - `main` with batches 8 and 9 is merged in (2026-12-24): the bake runs its parts side by side, so the bar has five stages (`places` and `distance` are many parts each), resolved
+    as on `claude/together` (`prepare.rs` `side_by_side`, `sf_bake` `Chain::unless`). "Prepare again" passes `full: true`. The screens are lines in `base/records/screens.ron`.
     The shipped-records test reads `bake.rs` for `phase("..")` and `progress.begin("..")` and fails when a phase has no stage.
   - The review of c6206f9f6 found two things, both repaired: a folder without its archives is told, not refused (`expects` in the record, `SetupRun::lacking`), and in character creation Confirm leads to
     a name never asked for (`ChargenTab::must_see`). Not tried on an install with unpacked archives. Its later points, open:

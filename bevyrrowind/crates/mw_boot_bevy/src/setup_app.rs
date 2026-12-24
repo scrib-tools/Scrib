@@ -15,7 +15,7 @@ use sf_ui_screens::{SetupDriver, SetupEvent, SetupPlugin, SetupScreen, SfScreens
 use sf_vfs::{DirSource, Vfs};
 
 use crate::first_start::FOLDER_STEP;
-use crate::{Result, ui_theme};
+use crate::{Result, ui_screens, ui_theme};
 
 /// The screen's record (`records/screens.ron`).
 const SCREEN: &str = "setup";
