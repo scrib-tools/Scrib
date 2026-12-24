@@ -733,7 +733,11 @@ character-detail-changed = { $value } now, { $base } without effects
 # Recharging with a soul gem (mw_rpg_bevy::recharge)
 recharge-title = Recharge an item
 recharge-items = Items short of charge
-recharge-about = { $gem } with the soul of { $soul }, size { $size }. You have { $count }.
+recharge-about = Every try spends one gem.
+recharge-act = Recharge
+recharge-gem = Gem in use
+recharge-soul = Soul of { $soul }, size { $size }
+recharge-gems-left = { $count } left
 recharge-none = None of your items is short of charge.
 recharge-done = { $item } got { $points ->
     [one] { $points } point
@@ -835,19 +839,27 @@ map-not-baked = This map has not been drawn yet. Close the game and run: bevyrro
 # Brewing (alchemy_screen.rs). The refusals and the results use the game's own words where its data has them.
 alchemy-title = Brew a potion
 alchemy-ingredients = Your ingredients
+alchemy-matches = Go with your choice
+alchemy-others = Other ingredients
+alchemy-slots = In the mortar
+alchemy-add = Add
+alchemy-remove = Take out
 alchemy-no-ingredients = You carry no other ingredients.
 alchemy-slot-empty = Empty
-alchemy-count = × { $count }
+alchemy-count = { $count }
 alchemy-potion = Potion
 alchemy-no-effects = Choose ingredients that have an effect in common.
 alchemy-too-weak = You are not skilled enough for these.
-alchemy-effect-hidden = ?
-alchemy-chance = Chance: { $chance }%
+alchemy-effect-shared = Also in your choice
+alchemy-effects-hidden = { $count ->
+    [one] One effect you cannot tell yet
+   *[other] { $count } effects you cannot tell yet
+}
+alchemy-chance = { $chance }%
 alchemy-name = Name
 alchemy-name-unknown = Unknown potion
 alchemy-amount = Brew { $count } of { $most }
 alchemy-brew = Brew
-alchemy-close = Close
 alchemy-made = Made { $made } of { $tried }.
 alchemy-made-none = The brew failed. The ingredients are used up.
 alchemy-no-mortar = You need a mortar and pestle.
@@ -860,15 +872,15 @@ alchemy-refuse-combat = You can't brew while enemies are fighting you
 
 # Repairing one's own gear (self_repair_screen.rs). The game's own words come first where its data has them.
 self-repair-title = Repair
-self-repair-about = Choose a piece to repair it. Every try takes one use of the tool.
+self-repair-about = Every try takes one use of the tool.
 self-repair-pieces = Damaged gear
+self-repair-fact-condition = Condition
 self-repair-condition = { $condition } / { $best }
 self-repair-tool = Tool in use
 self-repair-tool-none = None
 self-repair-tool-state = { $uses-word }: { $uses }, { $quality-word }: { $quality }
 self-repair-uses = Uses
 self-repair-quality = Quality
-self-repair-close = Close
 self-repair-mended = { $item }: { $result } (+{ $points })
 self-repair-missed = { $item }: { $result }
 self-repair-success = Repair successful.
