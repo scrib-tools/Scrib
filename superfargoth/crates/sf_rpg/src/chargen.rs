@@ -10,8 +10,12 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use sf_records::{RecordDb, RecordError};
 
+pub mod build;
+pub mod questions;
 pub mod walk;
 
+pub use build::{ChargenForm, FORM_RECORD, FieldKind, FormField, FormValues};
+pub use questions::{Asking, QUESTIONS_RECORD, Question, QuestionSource, Questionnaire};
 pub use walk::{ChargenWalk, WalkStep};
 
 /// The record kind of [`ChargenFlow`].
@@ -261,9 +265,11 @@ impl ChargenChoices {
     }
 }
 
-/// Registers [`FLOW_RECORD`] with `db`.
+/// Registers [`FLOW_RECORD`], [`FORM_RECORD`] and [`QUESTIONS_RECORD`] with `db`.
 pub fn register_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
-    db.register_serde::<ChargenFlow>(FLOW_RECORD)
+    db.register_serde::<ChargenFlow>(FLOW_RECORD)?;
+    db.register_serde::<ChargenForm>(FORM_RECORD)?;
+    db.register_serde::<Questionnaire>(QUESTIONS_RECORD)
 }
 
 #[cfg(test)]
