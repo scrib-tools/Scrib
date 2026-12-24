@@ -110,7 +110,7 @@ below). Hit-stop never freezes the cues (Smash: effects run through hitlag).
 | `.weight.light` / `.heavy` / `.unarmed` | x | 0.5-2 | 0.8 / 1.3 / 0.7 | Guess (Avowed per-weapon tuning) |
 | `.guarded_scale` | x | 0-1 | 0.8 | Reference: Smash 4 1.1.0 shield x0.8 |
 | `.stop_max_s` | s | 0-0.5 | 0.15 | Smash cap 0.5 s is fighting-game scale; ours Guess |
-| `.trauma.small` / `.medium` / `.large` (attacker) | 0-1 | 0-1 | 0.10 / 0.18 / 0.30 | Bevy example adds 0.4 per event; Guess |
+| `.trauma.small` / `.medium` / `.large` (attacker) | 0-1 | 0-1 | 0.16 / 0.18 / 0.30 | Bevy example adds 0.4 per event; Guess. Peak = trauma² x 2 deg yaw and pitch, 3 deg roll: 0.051 / 0.065 / 0.18 deg (small was 0.10, 0.02 deg, under a pixel, until 2026-12-24). Kick and rumble of a tier scale with it |
 | `.trauma.defender_scale` | x | 0-3 | 1.5 | Guess (being hit reads stronger) |
 | `.kick.deg` / `.kick.s` (1P attacker, Medium; tier scales as trauma) | deg; s | 0-5; 0-0.5 | 1.2 / 0.12 | Guess |
 | `.rumble.strong` / `.weak` / `.s` (Medium) | 0-1; s | 0-1; 0-0.5 | 0.4 / 0.25 / 0.12 | Guess |

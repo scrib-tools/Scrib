@@ -137,7 +137,7 @@ fn hit_feel_overrides_reach_the_cue() {
     };
     let shipped = felt(&mut app)[0].feel;
     assert_eq!(shipped, app.world().resource::<CombatData>().movesets.feel.feel(MEDIUM, Tier::Small, FLESH));
-    assert!((shipped.trauma_attacker - 0.10).abs() < 1e-6 && (shipped.stop_s - 0.045).abs() < 1e-6, "no shipped value changed: {shipped:?}");
+    assert!((shipped.trauma_attacker - 0.16).abs() < 1e-6 && (shipped.stop_s - 0.045).abs() < 1e-6, "the declared numbers: {shipped:?}");
     set(&mut app, "combat.feel.trauma.small", Value::Float(0.5));
     set(&mut app, "combat.feel.stop.small", Value::Float(0.2));
     frames(&mut app, 2);

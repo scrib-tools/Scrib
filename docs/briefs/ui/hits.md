@@ -31,11 +31,10 @@ The owner, after the cave fight: "it also lacks feedback: we don't have a lot of
 | The struck body gives | The upper body gives, by the side the blow came from, yours and a foe's; a creature's joints jerk; in first person your view tilts | yes | `combat.flinch.enabled` |
 | A lower or higher foe | Body and blade lean toward it | yes | `combat.lean.enabled` |
 | Bar over the foe | The part a blow took lights up at once, pale and a little taller than the bar, for 0.6 s, then drains. A miss, a guarded blow or one that took nothing lights nothing. The bar itself still shows whom you swing at | yes | `combat.hud.taken.enabled` |
+| Camera shake of a light hit | About 0.05 degrees, a good pixel for a tenth of a second (was 0.02); still less than a medium one. A light hit's view kick (first person, 0.7 to 1.1 degrees) and rumble grow with it | yes | the shake setting in the options; `combat.feel.trauma.small` |
 
 Spells, splashes and used objects also know particles; nobody asked for those, so they stay off (`fx.spells.enabled`, `fx.water.enabled`,
 `fx.uses.enabled`; the last on in `level-touch-lab`).
-
-Not built yet: a light hit's shake. This row stays as in the first table.
 
 ## Requests to lane `menu`
 - `theme.css` (morrowind, quiet): a rule with a token of its own for `#sf-enemy-target-taken` and `#sf-enemy-boss-taken` (`background-color`), the

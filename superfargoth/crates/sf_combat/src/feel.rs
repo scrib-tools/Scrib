@@ -72,7 +72,10 @@ pub const STOP_MAX: Def<f32> = def!(float "combat.feel.stop_max_s" = 0.15)
     .unit(Unit::Seconds)
     .help("Longest hit-stop hold, after the weight and guard scales")
     .net(Net::Gameplay);
-pub const TRAUMA_SMALL: Def<f32> = def!(float "combat.feel.trauma.small" = 0.10)
+// Guess, in degrees: the shake peaks at trauma² x 2 degrees of yaw and pitch, 3 of roll (`sf_camera::ShakeParams`). 0.10 was 0.02 and
+// 0.03 degrees: half a pixel of 1440 over a 60 degree view, not to be seen. 0.16 is 0.051 and 0.077: a good pixel, for 0.1 s
+// (it decays 1.6 per second). Medium 0.18 is 0.065 and 0.097, Large 0.30 is 0.18 and 0.27.
+pub const TRAUMA_SMALL: Def<f32> = def!(float "combat.feel.trauma.small" = 0.16)
     .range(0.0, 1.0)
     .help("Camera trauma a Small hit adds for the attacking player")
     .net(Net::Presentation);
@@ -653,5 +656,25 @@ mod thud_tests {
         assert!(full.strong > light.strong && light.strong > 0.0);
         assert_eq!((t.thud(0.0), ThudTuning { on: false, ..t }.thud(1.0)), (None, None));
         assert!(t.landing(6.0) == 0.0 && t.landing(t.fall_mps) >= 0.5 && t.landing(99.0) > 0.99);
+    }
+
+    /// A light hit's shake: less than a medium one's, scaled by the player's shake strength and gone with the shake off.
+    #[test]
+    fn a_light_hits_shake_is_the_least_and_follows_the_comfort_settings() {
+        use sf_camera::{ComfortSettings, ShakeParams, TraumaShake};
+        let peak = |trauma: f32, comfort: &ComfortSettings| {
+            let mut shake = TraumaShake::new(1);
+            shake.add(trauma);
+            (0..20).map(|_| shake.update(&ShakeParams::default(), comfort, 1.0 / 60.0).to_axis_angle().1.to_degrees()).fold(0.0, f32::max)
+        };
+        let t = FeelTuning::default().trauma;
+        let on = ComfortSettings::default();
+        let (light, medium) = (peak(t[0], &on), peak(t[1], &on));
+        println!("measurement: light {light} degrees, medium {medium}, before 2026-12-24 {}", peak(0.10, &on));
+        assert!(0.0 < light && light < medium, "{light} {medium}");
+        let half = peak(t[0], &ComfortSettings { shake_strength: 0.5, ..on });
+        assert!((half / light - 0.5).abs() < 0.05, "{half} of {light}");
+        assert!(peak(t[0], &ComfortSettings { shake: false, ..on }).abs() < 1e-9);
+        assert!(peak(t[0], &ComfortSettings { shake_strength: 0.0, ..on }).abs() < 1e-9);
     }
 }
