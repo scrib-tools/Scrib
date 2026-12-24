@@ -32,7 +32,11 @@ level by `sf_level_bevy::points`; prompt: `sf_ui_screens`' HUD, styled by `sf_ui
 - `superfargoth/crates/sf_sample`: a library and a thin `main`, so that tests build the same app.
 - Its content is `base/` in the crate (`base/sample` beside a shipped exe).
 - The character is a grey capsule with a box for a face: the repo has no licensed humanoid.
-- No floating origin, no streaming: one small level at the origin.
+- No streaming: one small level at the origin. The level stands under a worldspace's root (`sf_world_bevy::WorldspacePlugin`), built by the engine's
+  level host; its floating origin stays at the root's middle, so all places are plain world metres. The characters, the items and the camera are outside
+  the root, on the shared render layer; the camera, the sun and a lit lamp have both layers. `big_space` does the transforms, not Bevy's `TransformPlugin`.
+- A `dynamic` box of a level is a prop: the character pushes it by walking into it, and one with `interact` is used where it is now. Where a prop
+  went is in no save, and a new game does not put it back.
 - Keys are the ones the other game in this repo uses (WASD, Space, Left Shift sprint, Caps Lock walk, mouse, wheel; pad
   sticks, South, East; E and pad West use). The window holds the cursor while it has the focus.
 
@@ -205,8 +209,8 @@ Benchmark (decided by the agents, owner to confirm):
 - The window does not wait for the screen (`AutoNoVsync`) nor sleep behind another one.
 - Without `--bench` no plugin, system or resource of it is there.
 - **No numbers yet:** only the owner's laptop can measure. Known: the way goes on in real time, so a slow machine draws fewer frames of the
-  same way; a key pressed meanwhile still reaches the game; every object is drawn with a mesh and a material of its own (`src/view.rs`
-  `draw_level`), and that is part of what is measured.
+  same way; a key pressed meanwhile still reaches the game; every object is drawn with a mesh of its own, and those of one colour share a material (`sf_level_bevy::place`; a lamp
+  has its own), and that is part of what is measured.
 - Tests: `tests/it/bench.rs`; the format's: `sf_level/src/repeat_tests.rs`.
 
 ## What a modder edits (`superfargoth/crates/sf_sample/base/`)
@@ -239,7 +243,7 @@ One more benchmark, box, lamp, door, item, container, loot list, person, job, cr
 ## Slices
 
 1. **Start** (built, awaiting the owner's look). Tests: `cargo test -p sf_sample`.
-2. **An object to use** (built, awaiting the owner's look): the lamp. `dynamic` props are still to do.
+2. **An object to use** (built, awaiting the owner's look): the lamp. `dynamic` props: built 2026-12-24, seen by nobody; no level of ours has one yet.
 3. **A door** (built, awaiting the owner's look).
 4. **An item** (built, awaiting the owner's look): pick up, hold, put down, a list of what one has.
 5. **A person to talk to** (built, awaiting the owner's look): greeting, topics, choices that take, give and are remembered.
@@ -264,13 +268,13 @@ Found only in the game part, so every new game writes it again. Numbers stay (ot
 2. **Bindings: gone,** `sf_player_bevy` (`src/lib.rs:40`, `:69`, `Rebind` `:104`) and `sf_ui_bevy::bind_action`. What stays a game's own is its list of actions and default keys
    (`mw_controls_bevy/src/lib.rs:73` `Control`; here `src/controls.rs:18`, `controls.toml`). Keys that are not the body's: 24.
 3. **Level host: the engine has it** (`sf_level_bevy/src/place.rs`, `LevelHost`: meshes, the metre grid, colliders, doors, dynamic props, greybox land under a worldspace root;
-   the other game uses it). Still a game's own: a land's water and terrain (`mw_exterior_bevy/src/level/{land,terrain}.rs`). The sample does not use the host yet (`src/lib.rs` `collide`,
-   `src/view.rs` `draw_level`, where dynamic props stand still): it has no worldspace root.
+   the other game uses it). Still a game's own: a land's water and terrain (`mw_exterior_bevy/src/level/{land,terrain}.rs`). The sample
+   uses it since 2026-12-24 (`src/lib.rs` `build`).
 4. **Movement feel as tunables:** the framework's speeds and gravity are plain defaults; the game part has constants (`mw_player_bevy/src/feel.rs:19`; here `src/tunables.rs:84`).
 5. **Capsule feed:** the engine feeds only `Mover`s; bodies push, and doors stop for, an action-driven character only if the host writes its `CharacterCapsule`
-   (`mw_walkers_bevy/src/physics.rs:602` `action_capsules`; here `src/doors.rs:33`, the same few lines).
+   (`mw_walkers_bevy/src/physics.rs:602` `action_capsules`; here `src/doors.rs` `capsule`, the same few lines).
 6. **Slot times without clips:** the base move rules name clips; with none, the host must invent their lengths (here `src/fight.rs:99` `SlotTime`). The weapon's path has a reader (`SocketTracks::from_ron`).
-7. **Focus query:** what a player faces (`mw_player_bevy/src/lib.rs:1503` `update_focus`, a camera ray; here `src/usable.rs:102` `aim`, by facing), and key to gesture to command
+7. **Focus query:** what a player faces (`mw_player_bevy/src/lib.rs:1503` `update_focus`, a camera ray; here `src/usable.rs` `aim`, by facing), and key to gesture to command
    (`mw_interaction_bevy/src/input.rs:129` `latch`, `:397` `commands`; here `aim`, `press`).
 8. **Base vocabulary:** the engine's own state tags (`lit`, `door.open`) are named by each host before its records compile (`mw_interaction/src/data.rs:31`, `:107`; here `src/usable.rs:78`).
 9. **Item host:** an item's record, taking it from the world into an `Inventory`, putting it back (`mw_rpg_bevy/src/inventory.rs:302` `apply_takes`, tied to Morrowind's records, gold and crime marks;

@@ -9,6 +9,7 @@ mod death;
 mod door;
 mod fight;
 mod guide;
+mod host;
 mod items;
 mod job;
 mod menu;
@@ -71,7 +72,7 @@ impl Run {
         if menu {
             game = game.with_menu();
         }
-        app.add_plugins((styles, MinimalPlugins, TransformPlugin, InputPlugin))
+        app.add_plugins((styles, MinimalPlugins, InputPlugin))
             .add_plugins((AssetPlugin::default(), window, ImagePlugin::default(), TextureAtlasPlugin, TextPlugin, PickingPlugin, InteractionPlugin, UiPlugin))
             .add_plugins((game, HudPlugin))
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / f64::from(TICK_HZ))));

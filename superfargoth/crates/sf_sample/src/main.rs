@@ -63,7 +63,7 @@ fn run() -> Result<AppExit, Box<dyn Error>> {
     if level.is_none() {
         game = game.with_menu();
     }
-    Ok(App::new().add_plugins((styles, DefaultPlugins.set(window), game, ViewPlugin)).run())
+    Ok(App::new().add_plugins((styles, DefaultPlugins.set(window).disable::<TransformPlugin>(), game, ViewPlugin)).run())
 }
 
 fn main() -> ExitCode {

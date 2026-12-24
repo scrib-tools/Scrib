@@ -1,30 +1,26 @@
-//! What the window shows: the level's meshes, a grey character, the engine's sky and sun.
+//! What the window shows beside the level, which the engine draws (`sf_level_bevy`): grey characters, the engine's sky and sun.
 
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 use sf_camera_bevy::PlayerCamera;
-use sf_coords::WorldPos;
 use sf_diag_bevy::DiagScenario;
 use sf_level::{MeshData, Shape};
-use sf_interaction_bevy::{DoorPivot, Doors, Lights};
 use sf_sky_bevy::{GameClock, SkyCamera, SkyPlugin, sf_sky::{RenderPath, SkySettings}};
 
 use sf_ui::Layer;
 use sf_ui_bevy::ScreenStackRes;
-use sf_world::PlacementId;
-use sf_world_bevy::ActiveWorldspace;
+use sf_world_bevy::{ActiveWorldspace, WorldspaceRegistry};
 
-use crate::usable::Usables;
 use crate::people::Standing;
-use crate::{ActiveLevel, Blade, Creature, Feel, Figure, HudPlugin, Look, Player};
+use crate::{ActiveLevel, Blade, Creature, Feel, Figure, HudPlugin, LampPlugin, Look, Player};
 
 /// The hour of a level that names none.
 const DEFAULT_HOUR: f64 = 12.0; // tunables: const (a level's own `hour` replaces it)
 const SUMMER_DAY: f64 = 172.0; // tunables: const (the sky's date; a level format field if one is ever needed)
 
-/// Draws the sample. Needs [`crate::Content::styles`], `DefaultPlugins` and [`crate::SamplePlugin`], added before it.
+/// Draws the sample. Needs [`crate::Content::styles`], `DefaultPlugins` without its `TransformPlugin` and [`crate::SamplePlugin`], added before it.
 pub struct ViewPlugin;
 
 impl Plugin for ViewPlugin {
@@ -33,10 +29,10 @@ impl Plugin for ViewPlugin {
         let hour = app.world().resource::<ActiveLevel>().0.hour.unwrap_or(DEFAULT_HOUR);
         let mut clock = GameClock::at(SUMMER_DAY, hour, settings.calendar.day_ms());
         clock.paused = true;
-        app.add_plugins((HudPlugin, SkyPlugin { settings, clock, render_path: RenderPath::Raster }))
-            .add_systems(PostStartup, (draw_level, sky_camera))
-            .add_systems(Update, draw_lights.run_if(resource_changed::<Lights>.or_else(resource_changed::<Feel>)))
-            .add_systems(Update, (draw_player.run_if(resource_changed::<Feel>.or_else(any_match_filter::<Added<Figure>>)), hang_doors, draw_items, draw_people, draw_creatures, draw_blades, hold_cursor));
+        app.add_plugins((HudPlugin, LampPlugin, SkyPlugin { settings, clock, render_path: RenderPath::Raster }))
+            .add_systems(PostStartup, sky_camera)
+            .add_systems(Update, sky_lights)
+            .add_systems(Update, (draw_player.run_if(resource_changed::<Feel>.or_else(any_match_filter::<Added<Figure>>)), draw_items, draw_people, draw_creatures, draw_blades, hold_cursor));
         if app.world().contains_resource::<DiagScenario>() {
             crate::bench::add_view(app);
         }
@@ -67,59 +63,19 @@ fn draw_items(mut commands: Commands, items: Query<(Entity, &Look), Added<Look>>
 #[derive(Component)]
 struct Skin;
 
-/// A drawn object the player can use.
-#[derive(Component)]
-struct Drawn(PlacementId);
-
-fn draw_level(mut commands: Commands, level: Res<ActiveLevel>, usables: Res<Usables>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
-    for (i, object) in level.0.objects.iter().enumerate() {
-        let mut drawn = commands.spawn((
-            Name::new(object.name.clone().unwrap_or_else(|| format!("object {i}"))),
-            Mesh3d(meshes.add(mesh(&object.shape))),
-            grey(&mut materials, object.material.srgb()),
-            Transform::from_translation(object.at).with_rotation(object.rotation()),
-        ));
-        if let Some(u) = usables.0.iter().find(|u| u.object == Some(i)) {
-            drawn.insert(Drawn(u.placement));
-        }
-    }
-}
-
-/// A light that is on glows in its object's colour and lights what is round it.
-fn draw_lights(
-    mut commands: Commands,
-    lights: Res<Lights>,
-    feel: Res<Feel>,
-    drawn: Query<(Entity, &Drawn, &MeshMaterial3d<StandardMaterial>, &Transform)>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-) {
-    for (entity, Drawn(placement), material, at) in &drawn {
-        let Some(light) = lights.get(*placement) else { continue };
-        let Some(mut look) = materials.get_mut(&material.0) else { continue };
-        // Unlit: full colour whatever the hour's exposure.
-        look.unlit = light.state.lit;
-        let color = look.base_color;
-        commands.entity(entity).despawn_children();
-        if light.state.lit {
-            let intensity = feel.lamp_lumens * light.light.intensity;
-            let place = Transform::from_translation(at.rotation.inverse() * (light.at - at.translation));
-            commands.entity(entity).with_child((PointLight { color, intensity, range: light.light.radius_m, ..default() }, place));
-        }
-    }
-}
-
-/// A drawn object that is a door turns with it.
-fn hang_doors(mut commands: Commands, doors: Res<Doors>, active: Res<ActiveWorldspace>, drawn: Query<(Entity, &Drawn), Without<DoorPivot>>) {
-    let Some(worldspace) = &active.0 else { return };
-    for (entity, &Drawn(id)) in &drawn {
-        let Some(door) = doors.get(id) else { continue };
-        commands.entity(entity).insert(DoorPivot { worldspace: worldspace.clone(), id, origin: WorldPos::ORIGIN, doorway: door.doorway });
-    }
-}
-
-fn sky_camera(mut commands: Commands, cameras: Query<Entity, With<PlayerCamera>>) {
+/// The level is on its worldspace's own layer, the characters and the items on the shared one: the camera sees both.
+fn sky_camera(mut commands: Commands, registry: Res<WorldspaceRegistry>, active: Res<ActiveWorldspace>, cameras: Query<Entity, With<PlayerCamera>>) {
+    let layers = active.0.as_ref().map(|ws| registry.camera_layers(ws)).unwrap_or_default();
     for camera in &cameras {
-        commands.entity(camera).insert((Camera3d::default(), SkyCamera::default()));
+        commands.entity(camera).insert((Camera3d::default(), SkyCamera::default(), layers.clone()));
+    }
+}
+
+/// The sun and the moon light both layers too.
+fn sky_lights(mut commands: Commands, registry: Res<WorldspaceRegistry>, active: Res<ActiveWorldspace>, lights: Query<Entity, Added<DirectionalLight>>) {
+    let Some(entry) = active.0.as_ref().and_then(|ws| registry.get(ws)) else { return };
+    for light in &lights {
+        commands.entity(light).insert(entry.layers().sky_light());
     }
 }
 
