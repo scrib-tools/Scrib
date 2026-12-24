@@ -113,6 +113,7 @@ sf_nav_bevy.workspace = true
 sf_nav_recast.workspace = true
 sf_physics.workspace = true
 sf_physics_bevy.workspace = true
+sf_menu_bevy.workspace = true
 sf_player_bevy.workspace = true
 sf_records.workspace = true
 sf_render_order_bevy.workspace = true

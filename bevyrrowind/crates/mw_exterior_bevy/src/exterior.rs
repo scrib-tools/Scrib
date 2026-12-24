@@ -953,6 +953,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     crate::intro::add(&mut app, options.start_in_main_menu, &options.movies);
     // Its loading screen while the world builds (`loading_screen.rs`; release start only).
     crate::loading_screen::add(&mut app, options.start_in_main_menu);
+    app.insert_resource(crate::loading_screen::pictures(vfs.clone()));
     // ROADMAP 2.5: quicksave / quickload (`saves.rs`; after the RPG host, the overlay and the keymap).
     mw_saves_bevy::add(&mut app);
     sf_save_bevy::SaveAppExt::on_load_reset(&mut app, mw_interaction_bevy::object_states::forget_restored);

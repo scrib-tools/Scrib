@@ -13,6 +13,7 @@ mod guide;
 mod host;
 mod items;
 mod job;
+mod loading;
 mod menu;
 mod options;
 mod playtest;
@@ -64,9 +65,14 @@ impl Run {
 
     /// As [`Self::built`], with the number the program starts with.
     fn numbered(content: Content, folder: Option<&std::path::Path>, menu: bool, more: impl FnOnce(&mut App), seed: u64) -> Self {
+        Self::made(content, folder, menu, more, |game| game.seeded(seed))
+    }
+
+    /// As [`Self::built`], with what the program asks of the game before that.
+    fn made(content: Content, folder: Option<&std::path::Path>, menu: bool, more: impl FnOnce(&mut App), asks: impl FnOnce(SamplePlugin) -> SamplePlugin) -> Self {
         let mut app = App::new();
         let (styles, window) = (content.styles(), content.window());
-        let mut game = SamplePlugin::new(content).expect("the files are sound").seeded(seed);
+        let mut game = asks(SamplePlugin::new(content).expect("the files are sound"));
         if let Some(folder) = folder {
             game = game.saving_in(folder);
         }

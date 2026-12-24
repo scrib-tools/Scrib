@@ -247,6 +247,7 @@ Benchmark (decided by the agents, owner to confirm):
 | `assets/records/ui.ron`, `assets/ui/theme.css` | the screens of the HUD, the list, the talk, the death and the menus, the theme; its colours |
 | `assets/records/options.ron` | the rows of the options: one more is a row named after a tunable, and its words |
 | `assets/controls.toml` | keys and pad buttons, saving and loading too, and the windows' own (`[ui]`); what a reset brings back |
+| `assets/loading/` | pictures for the loading screen (png, tga, bmp, dds), one at random; the sample brings none |
 | `assets/animation/slots.ron` | how long each move's clip lasts while there are no clips |
 
 One more benchmark, box, lamp, door, item, container, loot list, person, job, creature, moveset, topic, choice, kind or level: a file (a choice with a new answer is two records). Files are read at the start, not while it runs.
@@ -326,7 +327,8 @@ Found only in the game part, so every new game writes it again. Numbers stay (ot
 26. **Measuring while one plays:** the performance panel, the feature-switch panel and the console's `ab` and `sweep` (`mw_devtools_bevy/src/perf_panel.rs`, `features_panel_ui.rs`, `perf/console_ab.rs`), nearly free of
     Morrowind. The engine has the parts (`sf_diag_bevy`, `sf_tunables_bevy` `FeatureSwitches`); the sample has only `--bench`.
 27. **Swimming and breath:** `sf_water` has the rules; switching a body to swimming, its stroke and drowning are the game's (`mw_environment_bevy/src/swim.rs:299` `swim_bodies`, `:427`, `breath.rs:186`). None here.
-28. **Loading screen host:** opening the engine's `LoadingScreen` for the phase, its progress, silence behind it (`mw_exterior_bevy/src/loading_screen.rs:127`, `:174`, `:66`). None here.
+28. **Loading screen host: gone,** `sf_menu_bevy/src/loading.rs` (`LoadingScreenPlugin`: a picture out of a folder, progress, silence behind it), and both games use it. When loading ends is the
+    game's, or `ends_when_drawn` for a world that is whole from the start (`src/lib.rs`).
 29. **Graphics presets:** the engine has the mechanism (`PresetsPlugin`); the page of levels, a pick and the kept level at the start are the game's (`mw_exterior_bevy/src/graphics_page.rs:97`, `:217`, `:166`,
     `quality_presets.rs:172`). None here.
 30. **People who live:** the engine has the orders (`sf_ai_bevy` `AiDirectives`); what makes one walk, sit and work is the game's (`mw_walkers_bevy/src/directive_drive.rs`, `slot_use.rs`, `activity.rs`,

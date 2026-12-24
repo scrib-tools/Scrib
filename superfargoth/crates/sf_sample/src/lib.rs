@@ -41,6 +41,7 @@ use sf_combat::HurtShape;
 use sf_combat_bevy::Combatant;
 use sf_level::{Level, Shape};
 use sf_level_bevy::place::{self, LevelHost, PlacedAs};
+use sf_menu_bevy::loading::LoadingScreenPlugin;
 use sf_physics_bevy::{Physics, PhysicsPlugin, PhysicsSystems};
 use sf_tunables_bevy::{Tunables, TunablesPlugin};
 use sf_ui_bevy::{UiKeymap, UiLocalizer, UiRegistryRes};
@@ -75,6 +76,7 @@ pub struct SamplePlugin {
     parts: Mutex<Option<Parts>>,
     saves: Option<PathBuf>,
     menu: bool,
+    loading: bool,
     seed: u64,
 }
 
@@ -94,7 +96,7 @@ impl SamplePlugin {
         let loot = Loot::read(&content.records, &known)?;
         items::check(&content.level, &content.records, &content.items, &people, fights.creatures(), &loot)?;
         let lines = Lines::read(&content.records, &known, &content.strings)?;
-        Ok(Self { parts: Mutex::new(Some((content, keymap, people, lines, jobs, fights, loot))), saves: None, menu: false, seed: 0 })
+        Ok(Self { parts: Mutex::new(Some((content, keymap, people, lines, jobs, fights, loot))), saves: None, menu: false, loading: false, seed: 0 })
     }
 
     /// Saves go below `folder`, those of a mod's game in a place of their own there; without one the game saves nothing.
@@ -115,6 +117,12 @@ impl SamplePlugin {
     pub fn with_menu(self) -> Self {
         Self { menu: true, ..self }
     }
+
+    /// Begins behind the loading screen, until the level can be drawn whole. Needs [`HudPlugin`]. A benchmark has its own warm-up.
+    #[must_use]
+    pub fn with_loading(self) -> Self {
+        Self { loading: true, ..self }
+    }
 }
 
 impl Plugin for SamplePlugin {
@@ -127,8 +135,14 @@ impl Plugin for SamplePlugin {
         // Measured, it is the same game for everyone: no saves, so no options kept beside them and no main menu, and the same chances.
         let benchmark = content.benchmark.take();
         let (saves, seed) = if benchmark.is_some() { (None, 0) } else { (self.saves.as_ref(), self.seed) };
+        let first = if self.menu && saves.is_some() { AppPhase::Frontend } else { AppPhase::InGame };
+        let loading = self.loading && benchmark.is_none();
+        if loading {
+            sf_menu_bevy::loading::ends_when_drawn(app, first);
+            app.add_plugins(LoadingScreenPlugin).insert_resource(content.pictures());
+        }
         app.add_plugins((
-            AppPhasePlugin { after_boot: if self.menu && saves.is_some() { AppPhase::Frontend } else { AppPhase::InGame } },
+            AppPhasePlugin { after_boot: if loading { AppPhase::Loading } else { first } },
             TunablesPlugin,
             WorldspacePlugin,
             EnhancedInputPlugin,

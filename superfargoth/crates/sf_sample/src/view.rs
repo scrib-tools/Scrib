@@ -8,7 +8,7 @@ use sf_diag_bevy::DiagScenario;
 use sf_level::{MeshData, Shape};
 use sf_sky_bevy::{GameClock, SkyCamera, SkyPlugin, sf_sky::{RenderPath, SkySettings}};
 
-use sf_world_bevy::{ActiveWorldspace, WorldspaceRegistry};
+use sf_world_bevy::{ActiveWorldspace, RevealGatePlugin, WorldspaceRegistry};
 
 use crate::people::Standing;
 use crate::{ActiveLevel, Blade, Creature, Feel, Figure, HudPlugin, LampPlugin, Look, Player};
@@ -26,7 +26,7 @@ impl Plugin for ViewPlugin {
         let hour = app.world().resource::<ActiveLevel>().0.hour.unwrap_or(DEFAULT_HOUR);
         let mut clock = GameClock::at(SUMMER_DAY, hour, settings.calendar.day_ms());
         clock.paused = true;
-        app.add_plugins((HudPlugin, LampPlugin, SkyPlugin { settings, clock, render_path: RenderPath::Raster }))
+        app.add_plugins((HudPlugin, LampPlugin, RevealGatePlugin, SkyPlugin { settings, clock, render_path: RenderPath::Raster }))
             .add_systems(PostStartup, sky_camera)
             .add_systems(Update, sky_lights)
             .add_systems(Update, (draw_player.run_if(resource_changed::<Feel>.or_else(any_match_filter::<Added<Figure>>)), draw_items, draw_people, draw_creatures, draw_blades));

@@ -9,12 +9,13 @@ use std::sync::Arc;
 use bevy::window::WindowPlugin;
 use sf_base::BaseFolder;
 use sf_level::Level;
+use sf_menu_bevy::loading::LoadingPictures;
 use sf_mods::{ContentAdapter, LoadedProfile, ModId, ModRepository, NativeRecords, Profile, Severity, load_profile};
 use sf_records::RecordDb;
 use sf_rpg::rules::{RULE_RECORD, RuleDef};
 use sf_tunables::presets::TunableRecord;
 use sf_ui::{Localizer, UiRegistry};
-use sf_ui_css::UiCssSourcePlugin;
+use sf_ui_css::{CONTENT_SOURCE, UiCssSourcePlugin};
 use sf_vfs::{Vfs, VfsPath};
 
 use crate::bench::Benchmark;
@@ -34,6 +35,8 @@ const LOCALE: &str = "en";
 const MOVESETS: &str = "combat/";
 /// Every file here says how one with a moveset picks its moves.
 const TACTICS: &str = "tactics/";
+/// Every image here may stand on the loading screen; the sample brings none, a mod can.
+const PICTURES: &str = "loading/";
 
 /// Everything the sample reads from disk.
 pub struct Content {
@@ -229,6 +232,11 @@ impl Content {
     #[must_use]
     pub fn window(&self) -> WindowPlugin {
         self.benchmark.as_ref().map(Benchmark::window).unwrap_or_default()
+    }
+
+    /// The loading screen's pictures.
+    pub(crate) fn pictures(&self) -> LoadingPictures {
+        LoadingPictures::new(Arc::clone(&self.vfs), PICTURES).from_source(CONTENT_SOURCE)
     }
 
     /// Where the HUD's stylesheet is read from. Add it before Bevy's asset plugin.
