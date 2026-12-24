@@ -26,6 +26,8 @@ Read this first. It wins over the lane's order, its prompt and CONTRIBUTING.md w
 5. **A lane is never without work** (owner, 2026-12-24, 17:39: "make sure we are always filling all the lanes"). When your own rows are READY, wait for CI or a review, or your pull request says
    `lane DONE`, do not end and do not wait: take the first free row of `docs/briefs/lanes/NEXT.md` on this branch, as it says there. Between two slices look at your pull request: repairs for
    version 1 come first. End only when your room runs out: then push, write the state down, so that the next run goes on at once.
+   **Say that you are at work** (2026-12-24, 18:58; two runs of one lane built the same slice): the 60-minute check comes first; if you go on, your first act on the branch, before you read or build anything more, is an
+   empty commit `At work: <your lane> [skip ci]`, pushed. Refused, or a commit `At work:` younger than 60 minutes that is not yours: another run has the branch, end at once.
 6. **One CI run per finished slice** (2026-12-23, 12:15). All lanes share about five runs at a time, a run takes 35 to 50 minutes, and most were cancelled by the
    next push before they ended, so finished work waited behind them.
    - Still push after every commit that compiles, but put `[skip ci]` at the end of the message of the last commit in the push. No run starts, and one that is running goes on.
