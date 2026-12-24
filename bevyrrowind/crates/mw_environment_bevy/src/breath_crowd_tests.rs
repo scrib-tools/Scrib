@@ -22,7 +22,8 @@ use sf_world_bevy::ActiveWorldspace;
 use super::{Breath, BreathGmsts, BreathSettings, add, breathe};
 use crate::counts::runs;
 use crate::float::tests::{exterior, lake};
-use crate::swim::InWater;
+use sf_swim_bevy::SwimSystems;
+use sf_swim_bevy::swim::InWater;
 use crate::water::Water;
 
 const HZ: f64 = 64.0;
@@ -123,7 +124,7 @@ fn who_is_in_the_water_breathes_as_if_everybody_were_asked() {
         list.0.clear();
         list.0.extend(movers.iter().chain(bodies.iter()));
     };
-    all.add_systems(FixedUpdate, everybody.after(crate::swim::swim).before(breathe));
+    all.add_systems(FixedUpdate, everybody.after(SwimSystems::Swim).before(breathe));
     let flooded = |level| {
         let (room, world) = crate::water::flooded_interior("a cellar", level);
         (ActiveWorldspace(Some(room)), Water { world, time: 0.0 })

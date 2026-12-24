@@ -305,6 +305,7 @@ sf_stats = { path = "superfargoth/crates/sf_stats", version = "0.1.0" }
 sf_stats_bevy = { path = "superfargoth/crates/sf_stats_bevy", version = "0.1.0" }
 sf_surface = { path = "superfargoth/crates/sf_surface", version = "0.1.0" }
 sf_surface_bevy = { path = "superfargoth/crates/sf_surface_bevy", version = "0.1.0" }
+sf_swim_bevy = { path = "superfargoth/crates/sf_swim_bevy", version = "0.1.0" }
 sf_terrain = { path = "superfargoth/crates/sf_terrain", version = "0.1.0", features = ["bake"] }
 sf_terrain_bevy = { path = "superfargoth/crates/sf_terrain_bevy", version = "0.1.0" }
 sf_texview_bevy = { path = "superfargoth/crates/sf_texview_bevy", version = "0.1.0" }

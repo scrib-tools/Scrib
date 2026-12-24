@@ -8,12 +8,18 @@ Swimming (FL-5c) and floating bodies (buoyancy BY-6) on the water's CPU twin. Ov
 for that step (`superfargoth/crates/sf_water/src/query.rs`, `DueWaves`). Where the shore field has faded the swell to nothing (on land)
 neither the twin nor the shore waves are asked, so a crowd in a town costs no waves. `WorldspaceWater::wave_steps` counts them.
 
-**What people on land cost:** `swim` leaves the bodies that touch water in `InWater` (`mw_environment_bevy/src/swim.rs`); the breath rule
-runs only while somebody is in it or holds a `Breath` (`breath.rs`, `anybody_in_water`). No sheet is looked up for Water Walking or Swift Swim while none anywhere has one running (`swim.rs`, `BodyEffects`).
+**What people on land cost:** `swim` leaves the bodies that touch water in `InWater` (`sf_swim_bevy/src/swim.rs`); the breath rule
+runs only while somebody is in it or holds a `Breath` (`mw_environment_bevy/src/breath.rs`, `anybody_in_water`). No sheet is looked up for Water Walking or Swift Swim while none anywhere has one running (`swim.rs`, `BodyEffects`).
 
 ## How it works
 
-**Swimming (FL-5c, 2026-11-26):** `mw_environment_bevy/src/swim.rs`, `FixedUpdate` in `ControllerSystems::Drive`
+**Whose it is (2026-12-24):** the swim systems are the engine's, `sf_swim_bevy::SwimPlugin<W>`; the breath system is still the game's.
+A game hands in: its water (`SwimWater`: the query, and which worldspace; none is dry), its step ordered before `SwimSystems::Swim`;
+the effect keys that change swimming (`SwimEffects`, none by default: then no sheet is read); `SheetElsewhere(entity)` on a body whose
+sheet is neither on it nor on a child. Morrowind's side is `mw_environment_bevy/src/swim.rs`: `Water` with the exterior to fall back on,
+`SwiftSwim` and `WaterWalking`, the player's link to the `PlayerCharacter` (two observers), `fSwimHeightScale`.
+
+**Swimming (FL-5c, 2026-11-26):** `sf_swim_bevy/src/swim.rs`, `FixedUpdate` in `ControllerSystems::Drive`
 after the water's `step`: every awake `Mover` not in `Fly` (NPCs, creatures; system `swim`) and every
 `sf_action_bevy::ActionBody` not in `Fly` (the player; system `swim_bodies`, before `ActionSystems::Move`, logs
 `swim: body ... starts / stops swimming` only on entering or leaving the water, `swim.rs` `transition`) asks `WaterQuery::immersion` for its capsule in the active
@@ -27,8 +33,8 @@ the drift and the intent stays relative to the water. Wading (WD-1, swimming.md 
 flying), and the mover keeps `1 - water_drag` of a walker's intended horizontal speed (`mover.rs`, after
 `motion.goals`; not on a water floor, not swimming or traversing; the current and root-motion windows unscaled). One rule for every body in the query: sea, flooded interiors (IP-1, IP-2), lab levels with `water` (WL-1, as a flooded interior), guide lakes
 and rivers. Morrowind's `fSwimHeightScale` (0.9) sets `swim.enter_fraction` at the `Mod` layer at start (`water.rs`
-`WaterInputs::build`); a swimmer floats at 0.75 of its height (`MoverParams::swim_depth`), above the 0.6 exit; one
-below that top with no vertical intent floats up to it at `move.swim.rise_mps` (`MoverParams::swim_rise`, SW-2), never past it. Strokes move at `move.swim.speed_scale` 0.5 of the land gait (`MoverParams::swim_speed_scale`, OpenMW `fSwimRunBase`, SW-3; the rise and the current unscaled), times `1 + 0.01 x` the running Swift Swim magnitude (`mw_environment_bevy/src/swim.rs` `swim` and `swim_bodies`, SW-12; a magnitude stat of the game's effect table, EF-W). `Fly`
+`WaterInputs::build`, `swim.rs` `add`); a swimmer floats at 0.75 of its height (`MoverParams::swim_depth`), above the 0.6 exit; one
+below that top with no vertical intent floats up to it at `move.swim.rise_mps` (`MoverParams::swim_rise`, SW-2), never past it. Strokes move at `move.swim.speed_scale` 0.5 of the land gait (`MoverParams::swim_speed_scale`, OpenMW `fSwimRunBase`, SW-3; the rise and the current unscaled), times `1 + 0.01 x` the running Swift Swim magnitude (`sf_swim_bevy/src/swim.rs` `swim` and `swim_bodies`, SW-12; a magnitude stat of the game's effect table, EF-W). `Fly`
 movers (pure-swimmer creature scaffold, noclip) are skipped. Water Walking (WW-1, WW-2): a non-flying body with a running
 `WaterWalking` effect gets `Locomotion::water_floor` (`sf_water::swim::walk_floor`, none deeper than `(enter_fraction + 1)` x
 its height) each tick in `swim`/`swim_bodies`; the mover stands it on the surface as one more ground hit and lifts a swimmer

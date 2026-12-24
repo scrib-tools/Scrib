@@ -1,0 +1,38 @@
+[package]
+name = "sf_swim_bevy"
+description = "Swimming on the host's water for superfargoth (swimming.md): each fixed tick sf_water's pure swim rule on the movers and action bodies, with the effects and sheets the host names"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Minimal Bevy (ARCHITECTURE §8b rule 6): the rules are Bevy-free (`sf_water::swim`), the bodies move in
+# `sf_controller` and `sf_action`; this crate only runs the rules on them.
+[lib]
+doctest = false
+
+[dependencies]
+bevy_app = { workspace = true, features = ["std"] }
+bevy_ecs = { workspace = true, features = ["std"] }
+bevy_log.workspace = true
+glam.workspace = true
+# Action bodies (a player's) the water makes swim and carries.
+sf_action_bevy.workspace = true
+# Movers the water makes swim and carries.
+sf_controller_bevy.workspace = true
+sf_coords.workspace = true
+# The sheet's running effects that change swimming.
+sf_effects_bevy.workspace = true
+sf_tunables_bevy.workspace = true
+sf_water.workspace = true
+sf_world.workspace = true
+sf_world_bevy.workspace = true
+workspace-hack.workspace = true
+
+[dev-dependencies]
+# Headless app tests: manual fixed time, sheets on a made-up table, a made-up lake's body id.
+bevy_time = { workspace = true, features = ["std"] }
+sf_records.workspace = true
+sf_stats_bevy.workspace = true
+
+[lints]
+workspace = true

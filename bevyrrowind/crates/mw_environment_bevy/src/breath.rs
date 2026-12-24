@@ -1,7 +1,7 @@
 //! Breath and drowning (SW-8, `swimming.md` "Breath and drowning"): each fixed tick, every awake,
 //! non-flying [`Mover`] and every [`ActionBody`] that is the player or an NPC and is in the water asks the CPU water
 //! query whether its capsule is submerged and runs the pure breath rule (`sf_water::breath`, SW-7).
-//! Who is in the water is [`crate::swim::InWater`], this tick's: nobody else can be submerged, whatever `swim.breath.submerged_fraction`
+//! Who is in the water is [`sf_swim_bevy::swim::InWater`], this tick's: nobody else can be submerged, whatever `swim.breath.submerged_fraction`
 //! says (`breath::submerged` asks for a depth over 0). With nobody there and nobody holding a [`Breath`] nothing runs
 //! ([`anybody_in_water`]).
 //! A body gets a [`Breath`] the first tick it is submerged and loses it once its breath is full again
@@ -44,7 +44,9 @@ pub use sf_water::breath::TUNABLES;
 use sf_world::WorldspaceId;
 use sf_world_bevy::ActiveWorldspace;
 
-use crate::swim::InWater;
+use sf_swim_bevy::SwimSystems;
+use sf_swim_bevy::swim::{InWater, capsule};
+
 use crate::water::Water;
 
 #[cfg(test)]
@@ -114,8 +116,7 @@ pub(crate) fn add(app: &mut App, gmsts: BreathGmsts) {
     app.add_systems(
         FixedUpdate,
         breathe
-            .after(crate::swim::swim)
-            .after(crate::swim::swim_bodies)
+            .after(SwimSystems::Swim)
             .before(ControllerSystems::Step)
             .before(StatSystems::Apply)
             .run_if(anybody_in_water),
@@ -217,7 +218,7 @@ fn breathe(
         if matches!(loco.mode, MoverMode::Fly { .. }) {
             continue;
         }
-        let immersion = water.world.immersion(ws, crate::swim::capsule(loco.position, params));
+        let immersion = water.world.immersion(ws, capsule(loco.position, params));
         let submerged = breath::submerged(&immersion, params.height, p);
         if held.is_none() && !submerged {
             continue;

@@ -77,6 +77,8 @@ sf_fx = { workspace = true, features = ["bevy"] }
 sf_physics_bevy = { workspace = true, features = ["ragdoll"] }
 sf_records.workspace = true
 sf_sky_bevy.workspace = true
+# The swim systems (`swim`); the breath rule reads who is in the water (`breath`).
+sf_swim_bevy.workspace = true
 sf_terrain_bevy.workspace = true
 # Drowning damage as stat commands (`breath`, SW-8); already in the app's graph.
 sf_stats_bevy.workspace = true

@@ -1,6 +1,6 @@
-//! What Water Walking and Swift Swim cost who has neither, counted, and that a body gets the same floor and stroke as when every sheet is
-//! looked up on every tick. The effects run through the real pipeline and the game's effect table; the people and the lake are made up and
-//! nothing steps them.
+//! What walking on water and a faster swim cost who has neither, counted, and that a body gets the same floor and stroke as when every sheet is
+//! looked up on every tick. The effects run through the real pipeline; they, the people and the lake are made up and
+//! nothing steps the bodies.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -11,7 +11,6 @@ use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::prelude::*;
 use bevy_time::{Fixed, Time, TimePlugin, TimeUpdateStrategy};
 use glam::Vec3;
-use mw_game_core::player::{HOST_KEY, PlayerBody, PlayerCharacter};
 use sf_action_bevy::{ActionBody, ActionSystems};
 use sf_controller_bevy::{ControllerSystems, Dormant, Locomotion, Mover, MoverMode, MoverParams, SWIM_SPEED_SCALE};
 use sf_coords::WorldPos;
@@ -20,11 +19,12 @@ use sf_effects_bevy::{EffectCommand, EffectTableRes, Effects, SfEffectsPlugin};
 use sf_stats_bevy::sf_stats::{ActorKey, Inputs, Settle, Sheet, StatDef, StatKind, StatOwner, StatTable, TestModel};
 use sf_stats_bevy::{SfStatsPlugin, StatRules, StatTableRes, Stats};
 use sf_tunables_bevy::TunablesPlugin;
+use sf_world::WorldspaceId;
 use sf_world_bevy::ActiveWorldspace;
 
-use super::{SwimSpeedSettings, WaterWalkEffect, add};
-use crate::float::tests::{exterior, lake};
-use crate::water::Water;
+use super::{SwimPlugin, SwimSpeedSettings};
+use crate::SheetElsewhere;
+use crate::testing::{Water, effect_table, fins, island, keys, lake, pond_skater, warm_socks};
 
 const HZ: f64 = 64.0;
 
@@ -45,23 +45,28 @@ pub(super) fn looks(looked: Option<&Looked>, nobody: bool) -> bool {
     nobody
 }
 
-/// Stats, effects and the swim rule over the lake (its surface at 0, 100 m square), in the game's order: the action bodies move first.
-fn app(always: bool) -> App {
+/// Stats, effects and the swim rule over the lake (its surface at 0, 100 m square), in the order of a game whose action bodies move first.
+pub(super) fn app(always: bool) -> App {
     let frame = Duration::from_secs_f64(1.0 / HZ);
     let def = |key: &str| StatDef { key: key.into(), kind: StatKind::Value { min: 0.0, cap: None }, group: "test".into(), public: false, label: String::new() };
     let mut app = App::new();
     app.add_plugins((TimePlugin, TunablesPlugin, SfStatsPlugin, SfEffectsPlugin))
         .insert_resource(TimeUpdateStrategy::ManualDuration(frame))
         .insert_resource(Time::<Fixed>::from_duration(frame))
-        .insert_resource(StatTableRes(Arc::new(StatTable::new(vec![def("swiftswim"), def("waterwalking")], &[]).expect("table builds"))))
+        .insert_resource(StatTableRes(Arc::new(StatTable::new(vec![def("fins"), def("pond_skater"), def("warm_socks")], &[]).expect("table builds"))))
         .insert_resource(StatRules(Arc::new(TestModel::default().rules())))
-        .insert_resource(EffectTableRes(Arc::new(mw_effects::MwEffects::from_records(std::iter::empty()).table().clone())))
-        .insert_resource(ActiveWorldspace(Some(exterior())))
-        .insert_resource(Water { world: lake(&exterior()), time: 0.0 })
+        .insert_resource(EffectTableRes(Arc::new(effect_table())))
+        .insert_resource(ActiveWorldspace(Some(island())))
+        .insert_resource(lake())
+        .insert_resource(keys())
         .insert_resource(Looked { always, ..Looked::default() })
         .configure_sets(FixedUpdate, ControllerSystems::Drive.after(ActionSystems::Move));
-    add(&mut app, None);
+    app.add_plugins(SwimPlugin::<Water>::default());
     app
+}
+
+pub(super) fn place(app: &mut App, ws: Option<WorldspaceId>) {
+    app.insert_resource(ActiveWorldspace(ws));
 }
 
 fn owner(n: u32) -> StatOwner {
@@ -76,16 +81,19 @@ fn sheet(app: &App, n: u32) -> (Stats, Effects) {
     (Stats::new(owner(n), sheet, inputs), Effects::new(owner(n)))
 }
 
-/// Person `n` with their feet at `y`: by `n`, a mover, an action body, or a mover with the sheet on a child; 0 is the player, whose sheet is
+/// Person `n` with their feet at `y`: by `n`, a mover, an action body, or a mover with the sheet on a child; the sheet of 0 is
 /// apart. Their body and who has the sheet.
-fn spawn(app: &mut App, n: u32, y: f32) -> [Entity; 2] {
+pub(super) fn spawn(app: &mut App, n: u32, y: f32) -> [Entity; 2] {
     let at = WorldPos::ORIGIN.offset(Vec3::Y * y);
     let (sheet, params) = (sheet(app, n), MoverParams::default());
     let action = || ActionBody::new(Locomotion::new(at, 0.0), params, WorldPos::ORIGIN);
     let mover = || Mover::new(at, 0.0, params, WorldPos::ORIGIN);
     let world = app.world_mut();
     match n {
-        0 => [world.spawn((action(), PlayerBody)).id(), world.spawn((PlayerCharacter { key: HOST_KEY }, sheet)).id()],
+        0 => {
+            let sheet = world.spawn(sheet).id();
+            [world.spawn((action(), SheetElsewhere(sheet))).id(), sheet]
+        }
         _ if n % 4 == 1 => [world.spawn((action(), sheet)).id(); 2],
         _ if n % 4 == 2 => {
             let body = world.spawn(mover()).id();
@@ -96,7 +104,7 @@ fn spawn(app: &mut App, n: u32, y: f32) -> [Entity; 2] {
 }
 
 /// A potion of `effect` for person `n`.
-fn drink(app: &mut App, n: u32, effect: EffectKey, magnitude: f32, duration: f32) {
+pub(super) fn drink(app: &mut App, n: u32, effect: EffectKey, magnitude: f32, duration: f32) {
     let entry = EffectEntry { effect, arg: None, range: Range::OnSelf, area: 0.0, duration, magnitude: (magnitude, magnitude) };
     let op = EffectOp::Inflict {
         source: SourceRef { record: "test_potion".into(), item: None },
@@ -109,7 +117,7 @@ fn drink(app: &mut App, n: u32, effect: EffectKey, magnitude: f32, duration: f32
     app.world_mut().write_message(EffectCommand::new(owner(n), vec![op]));
 }
 
-fn looked(app: &mut App, updates: u32) -> u32 {
+pub(super) fn looked(app: &mut App, updates: u32) -> u32 {
     app.world_mut().resource_mut::<Looked>().count = AtomicU32::new(0);
     for _ in 0..updates {
         app.update();
@@ -117,7 +125,7 @@ fn looked(app: &mut App, updates: u32) -> u32 {
     app.world().resource::<Looked>().count.load(Ordering::Relaxed)
 }
 
-fn loco(app: &mut App, e: Entity, change: impl FnOnce(&mut Locomotion)) {
+pub(super) fn loco(app: &mut App, e: Entity, change: impl FnOnce(&mut Locomotion)) {
     if let Some(mut m) = app.world_mut().get_mut::<Mover>(e) {
         change(&mut m.loco);
     } else if let Some(mut b) = app.world_mut().get_mut::<ActionBody>(e) {
@@ -126,7 +134,7 @@ fn loco(app: &mut App, e: Entity, change: impl FnOnce(&mut Locomotion)) {
 }
 
 /// The stroke share and the water floor of `e`, bit for bit.
-fn made(app: &App, e: Entity) -> Option<(u32, Option<u64>)> {
+pub(super) fn made(app: &App, e: Entity) -> Option<(u32, Option<u64>)> {
     let (l, p) = match (app.world().get::<Mover>(e), app.world().get::<ActionBody>(e)) {
         (Some(m), _) => (&m.loco, &m.params),
         (None, Some(b)) => (&b.loco, &b.params),
@@ -135,18 +143,18 @@ fn made(app: &App, e: Entity) -> Option<(u32, Option<u64>)> {
     Some((p.swim_speed_scale.to_bits(), l.water_floor.map(|f| f.height.to_bits())))
 }
 
-/// Fifty people on land, the player among them, some with another effect on them: a hundred ticks, no sheet looked up. While a flying one has Swift
-/// Swim every body is, once a tick, and it gets its stroke; after it ends, or who has it is gone, none again.
+/// Fifty people on land, one with the sheet apart among them, some with another effect on them: a hundred ticks, no sheet looked up. While a flying one is faster
+/// every body is, once a tick, and it gets its stroke; after it ends, or who has it is gone, none again.
 #[test]
 fn a_crowd_without_such_a_spell_is_not_looked_up() {
     let mut app = app(false);
     let people: Vec<_> = (0..50).map(|n| spawn(&mut app, n, 0.5)).collect();
     app.update();
     for n in 0..10 {
-        drink(&mut app, n, EffectKey::new("WaterBreathing"), 1.0, 1.0);
+        drink(&mut app, n, warm_socks(), 1.0, 1.0);
     }
     assert_eq!(looked(&mut app, 100), 0, "nobody has one");
-    let (swift, base) = (SwimSpeedSettings::default().swift_swim, SWIM_SPEED_SCALE.default_value());
+    let (swift, base) = (fins(), SWIM_SPEED_SCALE.default_value());
     let share = |app: &App, e| f32::from_bits(made(app, e).expect("a body").0);
     for n in [0, 1, 2, 3] {
         let [body, sheet] = people[n as usize];
@@ -159,10 +167,10 @@ fn a_crowd_without_such_a_spell_is_not_looked_up() {
         looked(&mut app, 60);
         assert_eq!(looked(&mut app, 100), 0, "it ended");
         assert_eq!(share(&app, body).to_bits(), base.to_bits());
-        drink(&mut app, n, WaterWalkEffect::default().0, 0.0, 100.0);
+        drink(&mut app, n, pond_skater(), 0.0, 100.0);
         app.update();
         app.update();
-        assert!(looked(&mut app, 10) == 500, "Water Walking for long");
+        assert!(looked(&mut app, 10) == 500, "walking on water for long");
         app.world_mut().entity_mut(sheet).remove::<Effects>();
         app.update();
         assert_eq!(looked(&mut app, 100), 0, "the sheet is gone");
@@ -174,7 +182,7 @@ fn a_crowd_without_such_a_spell_is_not_looked_up() {
 fn a_lasting_spell_outlives_its_place_being_parked() {
     let mut app = app(false);
     let people: Vec<_> = (1..4).map(|n| spawn(&mut app, n, 0.0)).collect();
-    let walk = WaterWalkEffect::default().0;
+    let walk = pond_skater();
     let park = |app: &mut App, away: bool| {
         for e in people.iter().flatten() {
             let mut e = app.world_mut().entity_mut(*e);
@@ -207,7 +215,7 @@ fn floors_and_strokes_are_those_of_looking_everybody_up() {
         seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         (seed >> 16) % n
     };
-    let (walk, swift) = (WaterWalkEffect::default().0, SwimSpeedSettings::default().swift_swim);
+    let (walk, swift) = (pond_skater(), fins());
     let (mut floors, mut strokes) = (0, 0);
     for tick in 0..4000 {
         let (n, what, y) = (roll(12), roll(60), [0.5, 0.0, -0.3, -1.4, -4.0][roll(5) as usize]);
@@ -217,7 +225,7 @@ fn floors_and_strokes_are_those_of_looking_everybody_up() {
             match what {
                 0..2 => drink(app, n, walk.clone(), 0.0, duration),
                 2..4 => drink(app, n, swift.clone(), magnitude, duration),
-                4 => drink(app, n, EffectKey::new("WaterBreathing"), 1.0, duration),
+                4 => drink(app, n, warm_socks(), 1.0, duration),
                 5..9 => loco(app, body, |l| l.position = WorldPos::ORIGIN.offset(Vec3::Y * y)),
                 9 => loco(app, body, |l| l.mode = MoverMode::Fly { hover: None }),
                 10..12 => loco(app, body, |l| l.mode = MoverMode::Ground),

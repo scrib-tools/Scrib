@@ -15,6 +15,8 @@ look-pitch steering at the surface, the Athletics speed formula, instant breath 
 
 ## Today (from code, 2026-11-27)
 
+- **Since 2026-12-24 the swim systems are `sf_swim_bevy`** (`SwimPlugin<W: SwimWater>`, `SwimEffects`, `SheetElsewhere`); the game's
+  `mw_environment_bevy/src/swim.rs` only hands in its water, effects, sheets and setting. Line numbers below are from before.
 - Rule `sf_water/src/swim.rs` (`medium`, `:119`) and game systems `mw_environment_bevy/src/swim.rs` (`swim` `:100` for
   `Mover`s, `swim_bodies` `:122` for `ActionBody`s, the player's): `Ground` <-> `Swim { surface }`, `loco.current`.
   `surface` is the water height **above the feet** at the step's start (`sf_controller/src/mover.rs:224-228`).

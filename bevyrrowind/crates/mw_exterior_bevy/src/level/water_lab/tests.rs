@@ -83,7 +83,7 @@ fn press_n(app: &mut App) {
 }
 
 fn running(app: &App, player: Entity) -> bool {
-    let key = WaterWalkEffect::default().0;
+    let key = water_walking();
     app.world().get::<Effects>(player).expect("effects").active.sources().iter().flat_map(|s| &s.effects).any(|a| a.effect == key)
 }
 

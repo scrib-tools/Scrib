@@ -5674,6 +5674,7 @@ dependencies = [
  "sf_records",
  "sf_sky_bevy",
  "sf_stats_bevy",
+ "sf_swim_bevy",
  "sf_terrain_bevy",
  "sf_tunables_bevy",
  "sf_vfs",
@@ -10455,6 +10456,28 @@ dependencies = [
  "sf_weather_bevy",
  "sf_wind_bevy",
  "wesl",
+ "workspace-hack",
+]
+
+[[package]]
+name = "sf_swim_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "bevy_log",
+ "bevy_time",
+ "glam 0.33.12",
+ "sf_action_bevy",
+ "sf_controller_bevy",
+ "sf_coords",
+ "sf_effects_bevy",
+ "sf_records",
+ "sf_stats_bevy",
+ "sf_tunables_bevy",
+ "sf_water",
+ "sf_world",
+ "sf_world_bevy",
  "workspace-hack",
 ]
 
