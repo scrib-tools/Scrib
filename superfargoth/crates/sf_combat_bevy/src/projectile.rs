@@ -214,9 +214,9 @@ pub(crate) fn launch(
     ended.write_batch(out.into_iter().map(|ended| ProjectileEnded { ended, hit: None, reached: Vec::new() }));
 }
 
-/// The probe names a body only where it can move.
+/// `GroundHit::body` names a body only where it can move, `struck` every one.
 fn world_hit(h: GroundHit) -> WorldHit {
-    WorldHit { distance: h.distance, normal: h.normal, surface: h.surface.0, on_mover: h.body.is_some() }
+    WorldHit { distance: h.distance, normal: h.normal, surface: h.surface.0, on_mover: h.body.is_some(), body: h.struck.map(|b| b.0) }
 }
 
 /// One tick of every flight.

@@ -29,7 +29,7 @@ fn bolt(token: u64, z: f32, speed: f32) -> Launch {
 fn wall_at(wall: f32) -> impl Fn(WorldPos, Vec3, f32, f32) -> Option<WorldHit> {
     move |from, dir, len, r| {
         let d = (wall - r - WorldPos::ORIGIN.delta_f32(from).z) / dir.z;
-        (dir.z > 0.0 && (0.0..=len).contains(&d)).then_some(WorldHit { distance: d, normal: Vec3::NEG_Z, surface: 4, on_mover: true })
+        (dir.z > 0.0 && (0.0..=len).contains(&d)).then_some(WorldHit { distance: d, normal: Vec3::NEG_Z, surface: 4, on_mover: true, body: Some(7) })
     }
 }
 

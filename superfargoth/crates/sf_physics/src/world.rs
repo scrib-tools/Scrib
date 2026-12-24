@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use glam::{IVec3, Quat, Vec3};
 use rapier3d::dynamics::{LockedAxes, RigidBody, RigidBodyActivation, RigidBodyBuilder, RigidBodyHandle, RigidBodySet, RigidBodyType, SoftBodySet, SoftBodyTearEvent};
-use rapier3d::geometry::{ColliderBuilder, ColliderHandle, ColliderSet, CollisionEvent, ContactPair, SharedShape};
+use rapier3d::geometry::{ColliderBuilder, ColliderHandle, ColliderSet, CollisionEvent, ContactPair, InteractionGroups, SharedShape};
 use rapier3d::math::Pose;
 use rapier3d::parry::mass_properties::MassProperties;
 use rapier3d::pipeline::{ActiveEvents, ActiveHooks, EventHandler, PairFilterContext, PhysicsHooks, PhysicsWorld as Engine};
@@ -36,6 +36,11 @@ impl Local {
     fn shifted(self, d: Vec3) -> Self {
         Self { pos: self.pos - d, rot: self.rot }
     }
+
+    /// `place`, given in this pose's frame, in the engine frame.
+    pub(crate) fn then(self, place: Self) -> Self {
+        Self { pos: self.pos + self.rot * place.pos, rot: (self.rot * place.rot).normalize() }
+    }
 }
 
 pub(crate) struct Live {
@@ -60,6 +65,17 @@ pub(crate) struct Live {
     /// The mass a grab decides carry or drag by (a ragdoll limb: the whole ragdoll).
     pub mode_mass: Option<f32>,
     seen: u64,
+    /// What it rides ([`crate::ride`]).
+    pub riding: Option<crate::ride::Riding>,
+    /// What rides it.
+    pub riders: Vec<BodyId>,
+}
+
+impl Live {
+    /// The pose between the last two steps.
+    pub(crate) fn between(&self, alpha: f32) -> Local {
+        Local { pos: self.prev.pos.lerp(self.curr.pos, alpha), rot: self.prev.rot.slerp(self.curr.rot, alpha) }
+    }
 }
 
 struct Slot {
@@ -172,6 +188,8 @@ pub struct PhysicsWorld {
     settling: Vec<BodyId>,
     /// Collider pairs that never touch (a held item and its holder).
     excluded: Vec<(ColliderHandle, ColliderHandle)>,
+    /// Poses of riders written so far ([`Self::rides_moved`]).
+    pub(crate) rides_moved: u64,
 }
 
 impl PhysicsWorld {
@@ -197,6 +215,7 @@ impl PhysicsWorld {
             query_all: false,
             floor: None,
             excluded: Vec::new(),
+            rides_moved: 0,
         }
     }
 
@@ -252,7 +271,7 @@ impl PhysicsWorld {
         slot.live.as_ref()
     }
 
-    fn live_mut(&mut self, id: BodyId) -> Option<&mut Live> {
+    pub(crate) fn live_mut(&mut self, id: BodyId) -> Option<&mut Live> {
         let slot = self.slots.get_mut(id.index as usize)?;
         if slot.generation != id.generation {
             return None;
@@ -350,6 +369,8 @@ impl PhysicsWorld {
             undisturbed: desc.kind == (BodyKind::Dynamic { asleep: true }),
             mode_mass: None,
             seen: 0,
+            riding: None,
+            riders: Vec::new(),
         });
         self.len += 1;
         self.queries_dirty = true;
@@ -376,6 +397,7 @@ impl PhysicsWorld {
                 self.disturb(other);
             }
         }
+        self.end_rides_of(id);
         self.engine.remove_body(live);
         // Its scaled mesh copy goes once no other body holds it (RG-P5b: the cache stays bounded by the live bodies).
         if let Some(l) = self.live(id)
@@ -447,9 +469,8 @@ impl PhysicsWorld {
     /// fixed-step overstep fraction (`Time<Fixed>::overstep_fraction`).
     pub fn pose_at(&self, id: BodyId, alpha: f32) -> Option<WorldTransform> {
         let l = self.live(id)?;
-        let pos = l.prev.pos.lerp(l.curr.pos, alpha);
-        let rotation = l.prev.rot.slerp(l.curr.rot, alpha);
-        Some(WorldTransform { pos: self.to_world(pos), rotation, scale: l.scale })
+        let at = l.riding.and_then(|r| self.riding_at(r, alpha)).unwrap_or_else(|| l.between(alpha));
+        Some(WorldTransform { pos: self.to_world(at.pos), rotation: at.rot, scale: l.scale })
     }
 
     /// Linear and angular velocity.
@@ -472,13 +493,17 @@ impl PhysicsWorld {
         l.prev = local;
         l.curr = local;
         l.rest = local;
-        let handle = l.handle;
-        if let Some(rb) = self.engine.bodies.get_mut(handle) {
-            rb.set_position(Pose::from_parts(local.pos, local.rot), false);
-            self.query_pending.extend_from_slice(rb.colliders());
-        }
-        self.queries_dirty = true;
+        self.place_in_engine(id, Pose::from_parts(local.pos, local.rot));
+        self.carry_riders(id);
         true
+    }
+
+    /// Puts the engine's body at `pose` without waking it.
+    pub(crate) fn place_in_engine(&mut self, id: BodyId, pose: Pose) {
+        let Some(rb) = self.handle(id).and_then(|h| self.engine.bodies.get_mut(h)) else { return };
+        rb.set_position(pose, false);
+        self.query_pending.extend_from_slice(rb.colliders());
+        self.queries_dirty = true;
     }
 
     /// Sets a dynamic body's velocities (waking it).
@@ -496,8 +521,9 @@ impl PhysicsWorld {
     }
 
     /// Makes a [`BodyKind::Held`] body an awake dynamic one (grabbed, or
-    /// impulsed by a script or spell); false for any other body.
+    /// impulsed by a script or spell); false for any other body. One that rides ([`Self::ride`]) rides no more.
     pub fn release(&mut self, id: BodyId) -> bool {
+        self.end_ride(id);
         let Some(l) = self.live_mut(id).filter(|l| l.kind == BodyKind::Held) else {
             return false;
         };
@@ -857,6 +883,10 @@ impl PhysicsWorld {
         let Some(l) = self.live_mut(id) else { return };
         l.prev = l.curr;
         l.curr = pose;
+        if l.prev != pose && !l.riders.is_empty() {
+            self.carry_riders(id);
+        }
+        let Some(l) = self.live_mut(id) else { return };
         if !matches!(l.kind, BodyKind::Dynamic { .. }) {
             return;
         }
@@ -925,6 +955,7 @@ impl PhysicsWorld {
             rb.set_angvel(Vec3::ZERO, false);
         }
         self.awake.retain(|&i| i != id.index);
+        self.carry_riders(id);
         self.begin_settle(id);
         self.events.push(PhysicsEvent::FellOut(id));
     }
@@ -1198,16 +1229,20 @@ impl PhysicsWorld {
 
     /// Moves a body to another layer (contacts and queries).
     pub fn set_layer(&mut self, id: BodyId, layer: Layer) -> bool {
-        let colliders = self.colliders_of(id);
         let Some(l) = self.live_mut(id) else { return false };
         l.layer = layer;
-        for c in colliders {
+        let groups = if l.riding.is_some() { crate::ride::rider_groups(layer) } else { layer.groups() };
+        self.set_groups(id, groups);
+        true
+    }
+
+    pub(crate) fn set_groups(&mut self, id: BodyId, groups: InteractionGroups) {
+        for c in self.colliders_of(id) {
             if let Some(col) = self.engine.colliders.get_mut(c) {
-                col.set_collision_groups(layer.groups());
+                col.set_collision_groups(groups);
             }
         }
         self.queries_dirty = true;
-        true
     }
 
     /// While grabbed: at least `extra_iterations` extra solver iterations,

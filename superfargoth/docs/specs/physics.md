@@ -257,6 +257,15 @@ the robe census: [archive](archive/physics-history.md#cloth-lattice).
   placement"): overlay written, pivot reparented, its new cell's unload deactivates it.
 - **Rolling resistance** (rapier has none): awake `DEBRIS`/`PROP` in contact lose 20 rad/s² of angular
   speed; items get `ITEM_DAMPING` (0.1 linear, 1.5 angular).
+- **Riders** (2026-12-24, decided by the agents, owner to confirm): an item can ride another placement (what sticks in a door, a
+  crate, a lift). The overlay word `physics.rides` (`sf_physics_bevy/src/rides.rs` `Ride`) holds the host's id, whether that was
+  spawned in play, and the item's place in the host's frame. The body is `Held`, on `DEBRIS`, and rides in the core
+  (`sf_physics/src/ride.rs`, `PhysicsWorld::ride`), not in a Bevy system: the step and every teleport write the riders of the body
+  that moved, so nothing needs an order between systems and a host at rest costs nothing. No joint: a joint would let the item push
+  the host and lag behind it. No contacts, by a collision group only queries meet, so the focus ray still finds it. Drawn from the
+  host's interpolated pose. Host not loaded: held where it is. Host broken, taken, removed or hidden: the word goes, it falls. Why
+  the spawned flag: a spawned placement that is gone leaves no trace in the overlay, an authored one a removal. A host that rides
+  itself carries nothing.
 
 ### Queries: `PhysicsProbe`
 

@@ -105,6 +105,13 @@ attacker as `Contact.attacker` (stand-in `Fighter` if the owner is gone, like En
   - Limits: in the real game every wall is `default`, so there nothing bounces yet; where the word could come from: plan `arrows-stick-and-sound-plan-2026-12-23.md` D. A sweep
     reads the surface of triangle meshes only (`sf_physics/src/probe.rs` `surface_near`): a loose thing or a level's `dynamic` box is `default` to a projectile, whatever it is made of.
 
+- **Stick, on what moves** (2026-12-24, decided by the agents, owner to confirm): the engine's half only. The item rides what it
+  hit (physics.md "Riders"). `WorldHit::body` and `Ended::body` carry the body struck, also one that never moves (a crate that can
+  break); `Rest::of(.., carried)` lets a thing stick in what moves if the host app can carry it. Still to do in `shot_stick.rs`
+  (which says `false`: it falls as before): read the body's pose on the tick of the hit (`Stopping::stop`; the model may load
+  later, and the door swings on), `PhysicsStreaming::ride_on`, write the word before `spawn_live`, behind
+  `mw.combat.ranged.stick.movers.enabled`; then the scene. With the switch on every placement struck is a host, walls too: which
+  one can break is then no question, and one at rest costs nothing.
 - **Stick, in a body** (2026-12-24, decided by the agents, owner to confirm): the engine's half, headless only. `sf_combat/src/lodge.rs`, `sf_combat_bevy/src/lodge.rs`.
   - *Data*: `impact: (body: (depth_m: 0.12))`. A struct and not an option, so a record needs no `Some(...)` and can get more words; left out = nothing stays, as before.
   - *Where*: `Ended.touch` is the point and the direction in the body's own frame at the moment of touch: its hit is accepted a tick or more later and the body has moved on.

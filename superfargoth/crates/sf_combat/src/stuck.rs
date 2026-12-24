@@ -68,14 +68,14 @@ impl Flung {
 }
 
 impl Rest {
-    /// What `impacts` leave of a flight of `radius` that `ended` on `surface`, with `roll` in 0..1 for [`Impacts::keep`]. `None`:
-    /// nothing, or something else than the world ended it.
+    /// What `impacts` leave of a flight of `radius` that `ended` on `surface`, with `roll` in 0..1 for [`Impacts::keep`]. `carried`:
+    /// what it hit takes along what sticks in it, so that stays also in what moves. `None`: nothing, or something else than the world ended it.
     #[must_use]
-    pub fn of(impacts: &Impacts, ended: &Ended, radius: f32, surface: &str, roll: f32) -> Option<Self> {
+    pub fn of(impacts: &Impacts, ended: &Ended, radius: f32, surface: &str, roll: f32, carried: bool) -> Option<Self> {
         if ended.end != End::World {
             return None;
         }
-        let (tip, how) = match impacts.on(surface, ended.on_mover, roll) {
+        let (tip, how) = match impacts.on(surface, ended.on_mover && !carried, roll) {
             Impact::Vanish | Impact::Break => return None,
             Impact::Drop => (ended.at, Leaves::Falls),
             Impact::Stick { depth_m } => (ended.at.offset(ended.dir * depth_m - ended.normal * radius), Leaves::Stuck),

@@ -55,11 +55,14 @@ mod proxies_tests;
 mod platform_tests;
 #[cfg(all(test, feature = "controller"))]
 mod capsule_tests;
+mod rides;
 pub mod stream;
 #[cfg(test)]
 mod kinematic_tests;
 #[cfg(test)]
 mod motion_tests;
+#[cfg(test)]
+mod rides_tests;
 #[cfg(test)]
 mod tests;
 
@@ -75,6 +78,7 @@ pub use sf_physics;
 pub use ragdoll::{LYING_REST_GET_UP, Ragdoll, RagdollConfig, RagdollFailed, RagdollGotUp,RagdollLoader, RagdollAtRest, RagdollMode, RagdollSource, RagdollStats, Ragdolls, clip_root_body, FrameQuery, move_frame, world_frame};
 #[cfg(any(feature = "ragdoll", feature = "controller"))]
 pub use sf_ragdoll;
+pub use rides::{RIDES_STATE_OWNER, Ride};
 pub use stream::{
     BodyLoader, CollisionReady, ItemBase, ItemBody, ItemContent, ItemMotion, ItemPivot, KinematicPlacements, PhysicsBodySource, PhysicsHook, PhysicsShapeSource,
     PhysicsStreaming, SMALL_STATE_OWNER, STATE_OWNER, STATE_VERSION, ShapeLoader, hook_items, hook_physics,
@@ -280,7 +284,7 @@ impl Plugin for PhysicsPlugin {
             .add_systems(
                 Update,
                 (
-                    (sync_active, stream::apply_inserts, stream::terrain_chunks)
+                    (sync_active, stream::apply_inserts, rides::settle.run_if(rides::asks), stream::terrain_chunks)
                         .chain()
                         .in_set(PhysicsSystems::Stream)
                         .after(StreamingSystems::Drive),

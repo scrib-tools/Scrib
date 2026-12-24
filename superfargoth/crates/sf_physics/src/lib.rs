@@ -27,6 +27,7 @@ mod near;
 mod pontoons;
 mod push;
 mod probe;
+mod ride;
 mod shape;
 mod world;
 
@@ -43,6 +44,7 @@ pub use near::NearCount;
 pub use pontoons::{Pontoon, PontoonParams};
 pub use probe::PhysicsProbe;
 pub use cook::{BodyShape, BodySource, FitSettings, PartShape, ShapePart};
+pub use ride::Place;
 pub use shape::{HeightShape, MeshShape, ShapeRef};
 
 #[cfg(feature = "bake")]
@@ -71,6 +73,8 @@ mod ground_velocity_tests;
 mod probe_contacts_tests;
 #[cfg(test)]
 mod overlap_tests;
+#[cfg(test)]
+mod ride_tests;
 #[cfg(test)]
 mod near_tests;
 #[cfg(test)]

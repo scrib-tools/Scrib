@@ -269,6 +269,7 @@ impl Field {
             end: End::World,
             surface: 0,
             on_mover: false,
+            body: None,
             touch: None,
         };
         more(&mut spent, &mut ended);

@@ -19,6 +19,8 @@
 //! loads it there next time; activation reads the overlay too, for cells
 //! whose visuals stayed loaded.
 //!
+//! An item can ride another placement instead of lying in the world: [`crate::rides`].
+//!
 //! Terrain: the active worldspace's R0 cells are covered with heightfield
 //! chunks sampled from `TerrainHeightsMap` on the task pool; a chunk whose
 //! heights aren't resident yet is retried when the map changes.
@@ -42,6 +44,7 @@ use sf_terrain_bevy::sf_terrain::{TerrainHeights, WorldRect};
 use sf_world::{IndexedPlacement, Level, Location, Partition, Placement, PlacementId, PlacementOverlay, RecordRef, ResetClass, Scheduler, WorldspaceId};
 use sf_world_bevy::{ActivateCx, ActiveWorldspace, LoadedModel, OverlayReset, PlacementSpawner, PlacementSpawners, Rehomed, SpawnCx, Streaming, WorldOverlay};
 
+use crate::rides::{RIDES_STATE_OWNER, Ride, Rides};
 use crate::{Physics, PhysicsSettings, PhysicsStats};
 
 /// Loads a model's `collision.cook` shape (the app's bake store). Called on
@@ -177,7 +180,7 @@ const BODY: &str = "body:";
 /// Shape cache key prefix of `support.cook` meshes.
 const SUPPORT: &str = "support:";
 
-type Key = (WorldspaceId, PlacementId);
+pub(crate) type Key = (WorldspaceId, PlacementId);
 type Chunks = Vec<(IVec2, Option<Arc<HeightShape>>)>;
 
 enum ShapeState {
@@ -195,6 +198,8 @@ struct Pending {
     motion: Option<ItemMotion>,
     /// The overlay says it counts as small ([`SMALL_STATE_OWNER`]).
     small: bool,
+    /// What it rides ([`crate::rides`]).
+    ride: Option<Ride>,
 }
 
 /// Streamed placements whose static body is inserted `Kinematic` instead of
@@ -232,7 +237,8 @@ pub struct PhysicsStreaming {
     shapes: HashMap<String, ShapeState>,
     /// Scaled copies being built, by model + scale.
     scaling: HashMap<String, Task<()>>,
-    placed: HashMap<Key, BodyId>,
+    pub(crate) placed: HashMap<Key, BodyId>,
+    pub(crate) rides: Rides,
     /// Items in the world: the pose they went in at (moved = differs).
     items: HashMap<Key, WorldTransform>,
     /// Their placements (coverage freezes write the overlay).
@@ -321,7 +327,9 @@ impl PhysicsStreaming {
     /// Lists a body the host inserted itself for a placement streaming does not place (its own
     /// spawn path, tests): [`Self::body`] finds it.
     pub fn insert_placed(&mut self, worldspace: &WorldspaceId, id: PlacementId, body: BodyId) {
-        self.placed.insert((worldspace.clone(), id), body);
+        let key = (worldspace.clone(), id);
+        self.rides.came_by_hand(&key);
+        self.placed.insert(key, body);
     }
 
     /// Whether static collision around `pos` is still streaming in (the
@@ -437,7 +445,7 @@ impl PlacementSpawner for PhysicsHook {
         }
         let key = (cx.worldspace.clone(), p.id);
         remove_placed(world, &key);
-        let (mut motion, mut small) = (None, false);
+        let (mut motion, mut small, mut ride) = (None, false, None);
         if item && let Some(overlay) = world.get_resource::<WorldOverlay>() {
             // Visuals that stayed loaded carry the transform from before a move.
             let overlay = overlay.0.read().expect("overlay lock");
@@ -451,6 +459,7 @@ impl PlacementSpawner for PhysicsHook {
             }
             motion = overlay.state(p.id, STATE_OWNER).and_then(ItemMotion::decode).filter(|m| !m.asleep);
             small = overlay.state(p.id, SMALL_STATE_OWNER).is_some();
+            ride = overlay.state(p.id, RIDES_STATE_OWNER).and_then(Ride::decode);
         }
         let support = !item
             && world.get_resource::<PhysicsBodySource>().is_some_and(|b| b.supports.is_some() && b.items.is_support(cx.worldspace, &p));
@@ -465,7 +474,7 @@ impl PlacementSpawner for PhysicsHook {
             if item {
                 s.item_cells.insert(key.clone(), cx.cell);
             }
-            s.pending.insert(key.clone(), Pending { shape, placement: p, radius: placement.radius, item, motion, small });
+            s.pending.insert(key.clone(), Pending { shape, placement: p, radius: placement.radius, item, motion, small, ride });
             s.order.push_back(key);
         }
     }
@@ -494,6 +503,8 @@ fn persist_item(world: &mut World, key: &Key, placement: &Placement) {
 struct Moved {
     pose: WorldTransform,
     motion: ItemMotion,
+    /// It rode something until somebody took hold of it.
+    let_go: bool,
 }
 
 /// The pose and motion of an item that moved since it went in.
@@ -505,9 +516,13 @@ fn moved_item(world: &World, key: &Key) -> Option<Moved> {
     if !has_moved(inserted, pose) {
         return None;
     }
+    let rides = s.rides.contains(key);
+    if rides && w.kind(id) == Some(BodyKind::Held) {
+        return Some(Moved { pose, motion: ItemMotion { asleep: true, ..ItemMotion::DROPPED }, let_go: false });
+    }
     let asleep = w.is_sleeping(id).unwrap_or(true);
     let (linear, angular) = w.velocity(id).unwrap_or_default();
-    Some(Moved { pose, motion: ItemMotion { asleep, linear, angular } })
+    Some(Moved { pose, motion: ItemMotion { asleep, linear, angular }, let_go: rides })
 }
 
 /// Moved = more than 1 mm or 1 mrad from the pose it went in at (physics.md "Streaming").
@@ -531,6 +546,9 @@ fn stamp_ms(world: &World, key: &Key) -> Option<u64> {
 fn write_moved(overlay: &mut PlacementOverlay, placement: &Placement, key: &Key, moved: Moved, born_ms: Option<u64>) {
     overlay.move_to(placement, &Location { worldspace: key.0.clone(), pos: moved.pose.pos }, moved.pose.rotation);
     overlay.set_state(placement.id, STATE_OWNER, moved.motion.encode());
+    if moved.let_go {
+        overlay.clear_state(placement.id, RIDES_STATE_OWNER);
+    }
     if let Some(born) = born_ms {
         let class = overlay.delta(placement.id).map_or(ResetClass::Broken, |d| d.class);
         overlay.mark_change(placement.id, class, born);
@@ -600,6 +618,7 @@ pub(crate) fn coverage(world: &mut World) {
             return;
         }
         s.coverage_s = 0.0;
+        s.rides.ask_again();
     }
     note_moves(world);
     rehome_items(world);
@@ -638,7 +657,8 @@ fn note_moves(world: &mut World) {
         .filter(|&(key, _)| !s.moved_ms.contains_key(key))
         .filter(|&(key, &inserted)| {
             let (Some(&id), Some(w)) = (s.placed.get(key), physics.worlds.get(&key.0)) else { return false };
-            w.is_sleeping(id) == Some(false) && w.pose(id).is_some_and(|pose| has_moved(inserted, pose))
+            let stirs = w.is_sleeping(id) == Some(false) || w.host(id).is_some();
+            stirs && w.pose(id).is_some_and(|pose| has_moved(inserted, pose))
         })
         .map(|(key, _)| key.clone())
         .collect();
@@ -737,6 +757,7 @@ fn remove_placed(world: &mut World, key: &Key) {
     s.moved_ms.remove(key);
     s.item_cells.remove(key);
     let Some(id) = s.placed.remove(key) else { return };
+    s.rides.left(key);
     if let Some(mut physics) = world.get_resource_mut::<Physics>()
         && let Some(w) = physics.worlds.get_mut(&key.0)
     {
@@ -874,6 +895,7 @@ pub(crate) fn apply_inserts(
             continue;
         };
         let Some(pending) = s.pending.get(&key) else { continue };
+        let mut loose = Layer::DEBRIS;
         match s.shapes.get(&pending.shape) {
             Some(ShapeState::Ready(shape)) => {
                 let (desc, item) = match shape.clone() {
@@ -886,11 +908,17 @@ pub(crate) fn apply_inserts(
                         let p = &pending.placement;
                         let Some(content) = bodies.as_ref().map(|b| b.items.clone()) else { continue };
                         let ItemBody { mass, hold } = content.item_body(&key.0, p, body.volume);
-                        let layer = if pending.small { Layer::DEBRIS } else { item_layer(&settings, mass, &body, p.transform.scale) };
+                        let own = if pending.small { Layer::DEBRIS } else { item_layer(&settings, mass, &body, p.transform.scale) };
+                        if pending.ride.is_some() {
+                            loose = own;
+                        }
+                        let layer = if pending.ride.is_some() { Layer::DEBRIS } else { own };
                         let shape = ShapeRef::Body(body);
                         // An item that left moving comes back moving, never held
                         // (`hold` is for resting items).
-                        let desc = if pending.motion.is_some() {
+                        let desc = if pending.ride.is_some() {
+                            BodyDesc::held(p.transform, shape, layer, mass)
+                        } else if pending.motion.is_some() {
                             BodyDesc { ccd: true, kind: BodyKind::Dynamic { asleep: false }, ..BodyDesc::item(p.transform, shape, layer, mass) }
                         } else if hold {
                             BodyDesc::held(p.transform, shape, layer, mass)
@@ -924,7 +952,8 @@ pub(crate) fn apply_inserts(
                 let removed = s.pending.remove(&key);
                 let t = Instant::now();
                 let id = physics.insert(&key.0, &desc);
-                if let Some(m) = removed.as_ref().and_then(|p| p.motion)
+                let ride = removed.as_ref().and_then(|p| p.ride);
+                if let Some(m) = removed.as_ref().and_then(|p| p.motion).filter(|_| ride.is_none())
                     && let Some(w) = physics.world_mut(&key.0)
                 {
                     w.set_velocity(id, m.linear, m.angular);
@@ -941,6 +970,13 @@ pub(crate) fn apply_inserts(
                     if let Some(p) = removed {
                         s.item_placements.insert(key.clone(), p.placement);
                     }
+                }
+                if let Some(w) = physics.world_mut(&key.0) {
+                    if let Some(ride) = ride {
+                        let host = s.placed.get(&(key.0.clone(), ride.host)).copied();
+                        s.rides.came(&key, ride, loose, w, id, host);
+                    }
+                    s.rides.host_came(&key, w, id, &s.placed);
                 }
                 s.placed.insert(key, id);
                 stats.inserts += 1;
@@ -1055,8 +1091,13 @@ pub(crate) fn follow_held(
             continue;
         }
         let key = (pivot.worldspace.clone(), pivot.id);
-        let Some(pose) = streaming.placed.get(&key).and_then(|id| held.0.get(id)) else { continue };
-        set_pivot(pivot, pose, &mut t);
+        let Some(id) = streaming.placed.get(&key) else { continue };
+        let rides = || {
+            let w = physics.worlds.get(&key.0)?;
+            Some(w.place_on_host(*id)?.on(held.0.get(&w.host(*id)?)?))
+        };
+        let Some(pose) = held.0.get(id).copied().or_else(rides) else { continue };
+        set_pivot(pivot, &pose, &mut t);
     }
 }
 
@@ -1214,7 +1255,7 @@ mod pinned_tests {
         };
         let mut overlay = PlacementOverlay::default();
         placement.id = overlay.spawn(ws.clone(), placement.clone());
-        let moved = || Moved { pose: WorldTransform::IDENTITY, motion: ItemMotion::DROPPED };
+        let moved = || Moved { pose: WorldTransform::IDENTITY, motion: ItemMotion::DROPPED, let_go: false };
         write_moved(&mut overlay, &placement, &(ws.clone(), placement.id), moved(), Some(5));
         assert_eq!(overlay.delta(placement.id), None);
         placement.id = PlacementId(9);

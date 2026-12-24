@@ -99,7 +99,7 @@ impl Default for Impacts {
 
 impl Impacts {
     /// What happens on `surface`, with `roll` in 0..1 for [`Self::keep`]. Nothing stays in what moves away from under it
-    /// (`on_mover`): there it falls. Off that it bounces as off anything.
+    /// (`on_mover`: it moves, and the host cannot carry the thing along): there it falls. Off that it bounces as off anything.
     #[must_use]
     pub fn on(&self, surface: &str, on_mover: bool, roll: f32) -> Impact {
         let named = self.surfaces.iter().find(|(name, _)| name.eq_ignore_ascii_case(surface)).map(|(_, i)| *i);
@@ -193,6 +193,8 @@ pub struct WorldHit {
     pub surface: u16,
     /// It can move: a door, a loose thing.
     pub on_mover: bool,
+    /// The host's name of what it hit, if it has one; carried, not read.
+    pub body: Option<u64>,
 }
 
 /// What ended a flight.
@@ -239,6 +241,8 @@ pub struct Ended {
     pub surface: u16,
     /// [`WorldHit::on_mover`].
     pub on_mover: bool,
+    /// [`WorldHit::body`].
+    pub body: Option<u64>,
     /// For [`End::Character`].
     pub touch: Option<Touch>,
 }
@@ -348,8 +352,8 @@ fn ended(id: ProjectileId, p: &Projectile, end: End, world: Option<WorldHit>) ->
     let dir = p.vel.normalize_or_zero();
     let burst_m = if matches!(end, End::Character(_) | End::World) { p.burst_m } else { 0.0 };
     let normal = world.and_then(|h| h.normal.try_normalize()).unwrap_or(-dir);
-    let (surface, on_mover) = world.map_or((0, false), |h| (h.surface, h.on_mover));
-    Ended { id, token: p.token, owner: p.owner, at: p.pos, dir, speed: p.vel.length(), normal, burst_m, end, surface, on_mover, touch: None }
+    let (surface, on_mover, body) = world.map_or((0, false, None), |h| (h.surface, h.on_mover, h.body));
+    Ended { id, token: p.token, owner: p.owner, at: p.pos, dir, speed: p.vel.length(), normal, burst_m, end, surface, on_mover, body, touch: None }
 }
 
 /// The share of the way from `p0` to `p1` (relative to the feet) at which a sphere of `radius` first touches `hurt`

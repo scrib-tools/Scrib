@@ -124,12 +124,16 @@ pub struct GroundHit {
     /// only, like the velocities.
     #[serde(skip)]
     pub base_pose: Option<WorldTransform>,
+    /// The body hit, also one that never moves ([`Self::body`] names only those that can): what a thing that stays in the surface
+    /// hangs on. `None` for ground without one. Runtime only.
+    #[serde(skip)]
+    pub struck: Option<GroundBody>,
 }
 
 impl GroundHit {
     /// A hit on static ground: no body, no velocity.
     pub fn new(point: WorldPos, normal: Vec3, distance: f32, surface: SurfaceId) -> Self {
-        Self { point, normal, distance, surface, body: None, velocity: Vec3::ZERO, angular_velocity: Vec3::ZERO, base_pose: None }
+        Self { point, normal, distance, surface, body: None, velocity: Vec3::ZERO, angular_velocity: Vec3::ZERO, base_pose: None, struck: None }
     }
 
     /// The same hit on `body`, moving with point velocity `velocity` (m/s) and

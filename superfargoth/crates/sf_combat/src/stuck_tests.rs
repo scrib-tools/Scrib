@@ -18,7 +18,7 @@ fn dart() -> Impacts {
 /// A flight along `dir` that a surface facing `normal` stopped at the origin.
 fn ended(dir: Vec3, normal: Vec3) -> Ended {
     let (id, owner) = (ProjectileId(3), CharacterId(1));
-    Ended { id, token: 9, owner, at: WorldPos::ORIGIN, dir: dir.normalize(), speed: SPEED, normal, burst_m: 0.0, end: End::World, surface: 0, on_mover: false, touch: None }
+    Ended { id, token: 9, owner, at: WorldPos::ORIGIN, dir: dir.normalize(), speed: SPEED, normal, burst_m: 0.0, end: End::World, surface: 0, on_mover: false, body: None, touch: None }
 }
 
 fn tip(rest: &Rest) -> Vec3 {
@@ -28,14 +28,17 @@ fn tip(rest: &Rest) -> Vec3 {
 #[test]
 fn the_surface_what_moves_and_the_share_decide_what_is_left() {
     let ended = ended(Vec3::Z, Vec3::NEG_Z);
-    let stuck = |e: &Ended, surface: &str, keep: f32| Rest::of(&Impacts { keep, ..dart() }, e, RADIUS, surface, 0.5).map(|r| r.how == Leaves::Stuck);
+    let stuck = |e: &Ended, surface: &str, keep: f32| Rest::of(&Impacts { keep, ..dart() }, e, RADIUS, surface, 0.5, false).map(|r| r.how == Leaves::Stuck);
     assert_eq!(stuck(&ended, "plain", 1.0), Some(true));
     assert_eq!(stuck(&ended, "ZorpStuff", 1.0), None, "to pieces, in any case of the name");
     assert_eq!(stuck(&ended, "wobblefoam", 1.0), Some(false));
-    assert_eq!(stuck(&Ended { on_mover: true, ..ended }, "plain", 1.0), Some(false), "a door moves away from under it");
+    let on_door = Ended { on_mover: true, ..ended };
+    assert_eq!(stuck(&on_door, "plain", 1.0), Some(false), "a door moves away from under it");
+    let carried = Rest::of(&dart(), &on_door, RADIUS, "plain", 0.5, true).unwrap();
+    assert_eq!(carried, Rest::of(&dart(), &ended, RADIUS, "plain", 0.5, false).unwrap(), "one that takes it along holds it as a wall does");
     assert_eq!(stuck(&ended, "plain", 0.0), None, "none is kept");
     assert_eq!((stuck(&ended, "plain", 0.4), stuck(&ended, "plain", 0.6)), (None, Some(true)), "a roll of a half");
-    assert_eq!(Rest::of(&Impacts::default(), &ended, RADIUS, "plain", 0.0), None, "a record that says nothing leaves nothing");
+    assert_eq!(Rest::of(&Impacts::default(), &ended, RADIUS, "plain", 0.0, false), None, "a record that says nothing leaves nothing");
     for end in [End::Expired, End::Cleared, End::Character(CharacterId(4))] {
         assert_eq!(stuck(&Ended { end, ..ended }, "plain", 1.0), None, "{end:?}");
     }
@@ -48,7 +51,7 @@ fn the_tip_is_in_the_surface_at_any_angle() {
     for degrees in [0.0_f32, 30.0, 60.0, 85.0, 89.0] {
         let (sin, cos) = degrees.to_radians().sin_cos();
         let ended = ended(Vec3::new(sin, 0.0, cos), Vec3::NEG_Z);
-        let rest = Rest::of(&dart(), &ended, RADIUS, "plain", 0.0).unwrap();
+        let rest = Rest::of(&dart(), &ended, RADIUS, "plain", 0.0, false).unwrap();
         let at = tip(&rest);
         // The wall is `RADIUS` ahead of the sphere's centre.
         assert!((at.z - RADIUS - DEPTH * cos).abs() < 1e-4 && at.z > RADIUS, "{degrees}: {at}");
@@ -61,14 +64,14 @@ fn the_tip_is_in_the_surface_at_any_angle() {
 /// What falls is not in what it hit.
 #[test]
 fn what_falls_starts_outside() {
-    let rest = Rest::of(&dart(), &ended(Vec3::Z, Vec3::NEG_Z), RADIUS, "wobblefoam", 0.0).unwrap();
+    let rest = Rest::of(&dart(), &ended(Vec3::Z, Vec3::NEG_Z), RADIUS, "wobblefoam", 0.0, false).unwrap();
     assert_eq!(tip(&rest), Vec3::ZERO);
 }
 
 /// What the surface `normal` makes of a flight along `dir`.
 fn flung(dir: Vec3, normal: Vec3, off: f32, along: f32, spin: f32) -> Flung {
     let impacts = Impacts { default: Impact::Bounce { off, along, spin }, ..Impacts::default() };
-    let rest = Rest::of(&impacts, &ended(dir, normal), RADIUS, "plain", 0.0).unwrap();
+    let rest = Rest::of(&impacts, &ended(dir, normal), RADIUS, "plain", 0.0, false).unwrap();
     assert_eq!((tip(&rest), rest.dir), (Vec3::ZERO, dir.normalize()), "from where it touched, as it flew");
     let Leaves::Flung(flung) = rest.how else { panic!("{:?}", rest.how) };
     flung
@@ -133,7 +136,7 @@ fn what_bounces_starts_outside_however_broad_it_is() {
         let bounds = [Vec3::new(-half, -half, -front), Vec3::new(half, half, 0.1)];
         for dir in [Vec3::Z, Vec3::new(1.0, 0.3, 0.4), Vec3::new(1.0, 0.0, 0.01)] {
             let impacts = Impacts { default: Impact::Bounce { off: 0.2, along: 0.5, spin: 0.1 }, ..Impacts::default() };
-            let rest = Rest::of(&impacts, &ended(dir, Vec3::NEG_Z), RADIUS, "plain", 0.0).unwrap();
+            let rest = Rest::of(&impacts, &ended(dir, Vec3::NEG_Z), RADIUS, "plain", 0.0, false).unwrap();
             // Models face -Z.
             let rotation = Quat::from_rotation_arc(Vec3::NEG_Z, rest.dir);
             let at = WorldPos::ORIGIN.delta_f32(rest.placed(front, bounds, rotation));
@@ -154,7 +157,7 @@ fn a_bounce_breaks_by_its_share_and_knows_no_mover() {
     let impacts = Impacts { keep: 0.5, surfaces, ..dart() };
     assert_eq!([impacts.on("Zorpstuff", true, 0.49), impacts.on("zorpstuff", false, 0.49)], [bounce; 2]);
     assert_eq!(impacts.on("zorpstuff", false, 0.5), Impact::Break);
-    let how = |surface: &str| Rest::of(&impacts, &ended(Vec3::Z, Vec3::NEG_Z), RADIUS, surface, 0.0).unwrap().how;
+    let how = |surface: &str| Rest::of(&impacts, &ended(Vec3::Z, Vec3::NEG_Z), RADIUS, surface, 0.0, false).unwrap().how;
     assert!(matches!(how("zorpstuff"), Leaves::Flung(_)) && how("plain") == Leaves::Stuck);
 }
 

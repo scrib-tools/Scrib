@@ -225,7 +225,7 @@ impl Stopping<'_, '_> {
             return;
         }
         let surface = self.surfaces.as_ref().map_or(SurfaceNames::DEFAULT, |s| s.0.name(SurfaceId(ended.surface)));
-        let Some(rest) = Rest::of(&spent.impact, ended, spent.radius, surface, spill_draw(ended.token, 0, 0)) else { return };
+        let Some(rest) = Rest::of(&spent.impact, ended, spent.radius, surface, spill_draw(ended.token, 0, 0), false) else { return };
         let (Some(piece), Some(worldspace)) = (spent.piece, self.active.as_ref().and_then(|a| a.0.clone())) else { return };
         if self.settings.handoff() > 0 && self.looks.iter().any(|l| l.token == ended.token) {
             self.held.hold(ended.token);

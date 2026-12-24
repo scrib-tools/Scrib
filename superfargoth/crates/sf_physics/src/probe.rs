@@ -187,7 +187,7 @@ impl PhysicsProbe<'_> {
             normal = -normal;
         }
         let body = w.id_of_collider(collider)?;
-        let hit = GroundHit::new(w.to_world(point), normal, distance, surface);
+        let hit = GroundHit { struck: Some(body.into()), ..GroundHit::new(w.to_world(point), normal, distance, surface) };
         // A moving body's hit carries its pose at the cast: the ride follows the pose delta (IN11c2b).
         let moving = |(v, angular)| {
             let hit = hit.on_body(body.into(), v, angular);

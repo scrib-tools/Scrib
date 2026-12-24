@@ -85,6 +85,13 @@ squares, 8 m each way (`mw_delirium/src/sim.rs` `FLOOR_HALF_M`; 50 m cost 5.7 ms
 triangles around its pelvis (`PhysicsWorld::static_triangles`, `sf_physics/src/near.rs`: fixed `Layer::WORLD` bodies in a box, 3 m
 each way and up/down), asked again once the pelvis is half a patch away; on it a takeover's floor is the ground under the pelvis.
 
+**Riders:** an item can ride another placement, body and drawn (`sf_physics/src/ride.rs` `PhysicsWorld::ride`; streaming and
+save: `sf_physics_bevy/src/rides.rs`). To put one in: `PhysicsStreaming::ride_on(physics, overlay, worldspace, body, pose)` gives
+the `Ride`; write it as the item's `physics.rides` blob before it loads. Held, on `DEBRIS`, no contacts, seen by queries; written
+only when its host moves (`PhysicsWorld::rides_moved` counts). Host not loaded: it waits; host gone or hidden: it falls and the word
+goes; grabbed or given an impulse: it rides no more. `GroundHit::struck` names the body a cast hit also when that never moves
+(`body` only one that can). No game code writes the word yet.
+
 ## Bevy features used
 
 `FixedUpdate`, `Time<Fixed>`, observers (`let_go_on_remove`), messages (`CharacterFellOut`, `RagdollGotUp`). Rapier is the
