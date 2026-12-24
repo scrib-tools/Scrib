@@ -13,7 +13,7 @@
 //!   `Movesets::feel`, again after a saved file. A row that cannot be is one error in the log, the others count.
 //! - **Particles** ([`show_hits`], `FixedUpdate` after `CombatSystems::Apply`; superfargoth `particles.md` "Who asks"): each
 //!   `HitLanded` asks once for the effect its row names (`vfx`), at the contact, along attacker to defender. Hit feel off
-//!   changes nothing here. A guarded hit meets the weapon the defender has in hand, given or its record's own
+//!   changes nothing here; `fx.hits.enabled` off: nobody asks. A guarded hit meets the weapon the defender has in hand, given or its record's own
 //!   ([`crate::defense::weapon_in_hand`]): its type's word ([`crate::defense::type_word`]) is the row's material; bare hands: the body's.
 //! - Not yet: the attacker's weight class from its weapon record (`Outcome.feel`) waits for a
 //!   gameplay equipment source for the player and the dummies (the sheet's `defaults.feel` holds:
@@ -37,7 +37,8 @@ use sf_combat::feel::FLESH;
 use sf_combat::sounds::{WeaponSoundDef, WeaponSounds};
 use sf_combat::{GuardResult, HitFeelRowDef, HitFeelTable};
 use sf_combat_bevy::{CombatData, CombatSystems, Combatant, HitFeelCue, HitLanded, HitMaterial, StruckMaterial};
-use sf_fx::{EffectDef, FxPlace, FxRequest, NOTHING, PlayFx};
+use sf_console_bevy::sf_tunables_bevy::TunablesAppExt;
+use sf_fx::{EffectDef, FX_HITS, FxPlace, FxRequest, NOTHING, PlayFx};
 use sf_records::{RecordDb, RecordId};
 
 /// The armour slots a hit may meet (the shield answers a block instead).
@@ -152,13 +153,32 @@ pub(crate) fn wake_on_hits(app: &mut App) {
     app.configure_sets(FixedUpdate, HitSystems.after(CombatSystems::Apply).run_if(on_message::<HitLanded>.or_eager(on_message::<HitFeelCue>)));
 }
 
+/// Bound live from `fx.hits.enabled`: whether blows ask for effects, on bodies and on the world ([`crate::surface_fx`]).
+#[derive(Resource)]
+pub(crate) struct HitsShow(pub bool);
+
+impl Default for HitsShow {
+    fn default() -> Self {
+        Self(FX_HITS.default_value())
+    }
+}
+
+/// Its switch, once.
+pub(crate) fn add_switch(app: &mut App) {
+    if !app.world().contains_resource::<HitsShow>() {
+        app.init_resource::<HitsShow>();
+        let _ = app.add_tunable(&FX_HITS).bind_resource(|s: &mut HitsShow, v| s.0 = v);
+    }
+}
+
 pub(crate) fn add(app: &mut App, db: Option<Arc<RecordDb>>) {
     crate::blow_sounds::add(app, db.is_some());
     if let Some(db) = db {
+        add_switch(app);
         app.add_message::<FxRequest>()
             .insert_resource(HitFeelRecords { rules: EquipRules::from_db(&db), db })
             .add_systems(Update, (dress_materials.after(crate::poise::redress_on_change), load_rows))
-            .add_systems(FixedUpdate, show_hits.in_set(HitSystems).after(CombatSystems::Apply));
+            .add_systems(FixedUpdate, show_hits.in_set(HitSystems).after(CombatSystems::Apply).run_if(|on: Res<HitsShow>| on.0));
     }
 }
 

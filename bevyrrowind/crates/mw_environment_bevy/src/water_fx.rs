@@ -1,6 +1,7 @@
 //! Splashes (superfargoth `docs/specs/particles.md` "Who asks"): one where a thing, a corpse or a person falls into water, at the
 //! surface, as large as the energy of the fall (`sf.fx.water`, `base/records/water_fx.ron`, read from the live records at every
-//! request). Presentation only: it asks (`sf_fx::FxRequest`) and nothing reads it back. Asks for nothing while `fx.enabled` is off.
+//! request). Presentation only: it asks (`sf_fx::FxRequest`) and nothing reads it back. Asks for nothing while `fx.enabled` or
+//! `fx.water.enabled` (off in the game) is off.
 //!
 //! What counts is the speed downward, the lesser of its own and that against the surface: a wave that washes over something at rest is
 //! the shore's business, and what sinks with a falling swell meets it slowly.
@@ -27,7 +28,7 @@ use sf_action_bevy::{ActionBody, ActionSystems};
 use sf_buoyancy_bevy::{BuoyancySystems, EnteredWater, FloatBody, Floater};
 use sf_controller_bevy::{ControllerSystems, Dormant, Locomotion, Mover, MoverMode, MoverParams};
 use sf_coords::WorldPos;
-use sf_fx::{FX_ENABLED, FxPlace, FxRequest, PlayFx, WaterFx, fall_energy_j};
+use sf_fx::{FX_ENABLED, FX_WATER, FxPlace, FxRequest, PlayFx, WaterFx, fall_energy_j};
 use sf_physics_bevy::Physics;
 use sf_physics_bevy::sf_physics::PhysicsWorld;
 use sf_records::RecordDb;
@@ -91,13 +92,14 @@ impl Plugin for WaterFxPlugin {
                 .run_if(drawn)
                 .run_if(resource_exists::<Water>),
         );
+        let _on = app.add_tunable(&FX_WATER);
         let _again = app.add_tunable(&AGAIN_AFTER_S).bind_resource(|s: &mut WaterFxSettings, v| s.again_after_s = v);
     }
 }
 
-/// `fx.enabled`, which who draws the effects registers: without that nobody would answer.
+/// `fx.water.enabled`, and `fx.enabled`, which who draws the effects registers: without that nobody would answer.
 fn drawn(tunables: Option<Res<Tunables>>) -> bool {
-    tunables.is_some_and(|t| t.id_of(&FX_ENABLED).is_ok_and(|id| t.read(id)))
+    tunables.is_some_and(|t| [&FX_ENABLED, &FX_WATER].iter().all(|def| t.id_of(*def).is_ok_and(|id| t.read(id))))
 }
 
 /// Asks for splashes.

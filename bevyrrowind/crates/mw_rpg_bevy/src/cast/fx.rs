@@ -11,7 +11,8 @@
 //!   file says.
 //! - **Hit**: at the middle of the body, once per effect and tick, for what was cast ([`is_cast`]): no potion, no ability.
 //!
-//! Presentation only: it asks (`sf_fx::FxRequest`) and nothing reads it back. Drawn while `fx.enabled` is on.
+//! Presentation only: it asks (`sf_fx::FxRequest`) and nothing reads it back. It asks while `fx.spells.enabled` is on
+//! (off in the game), drawn while `fx.enabled` is too.
 
 use std::collections::BTreeSet;
 
@@ -35,9 +36,10 @@ use sf_controller_bevy::Mover;
 use sf_coords::WorldPos;
 use sf_effects_bevy::sf_effects::{CastFailReason, EffectEntry, EffectEvent, EffectKey, SourceClass};
 use sf_effects_bevy::{EffectIndex, EffectMessage, EffectSystems, SourceTableRes};
-use sf_fx::{FxPlace, FxRequest, PlayFx, SpellFx, SpellPart};
+use sf_fx::{FX_SPELLS, FxPlace, FxRequest, PlayFx, SpellFx, SpellPart};
 use sf_records::RecordId;
 use sf_stats_bevy::sf_stats::StatOwner;
+use sf_tunables_bevy::TunablesAppExt;
 use sf_world_bevy::{ActiveWorldspace, WorldPosOf};
 
 use super::bolt_look::{BoltLook, NO_COLOUR, colour};
@@ -47,12 +49,23 @@ use crate::flight_look::{FlightLook, NewLooks};
 use crate::stats::MwStats;
 use crate::worn::Enchantments;
 
+/// Bound live from `fx.spells.enabled`.
+#[derive(Resource)]
+struct SpellsShow(bool);
+
+/// Fixed tick: what asks, while spells may.
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+struct Shows;
+
 /// Registers the requests ([`super::add`] calls it).
 pub(super) fn add(app: &mut App) {
+    app.insert_resource(SpellsShow(FX_SPELLS.default_value()));
+    let _ = app.add_tunable(&FX_SPELLS).bind_resource(|s: &mut SpellsShow, v| s.0 = v);
     app.add_message::<FxRequest>()
-        .add_systems(FixedUpdate, cast_and_hit.after(EffectSystems::Out))
-        .add_systems(FixedUpdate, trail.after(NewLooks))
-        .add_systems(FixedUpdate, burst.after(CombatSystems::Delivery).before(land));
+        .configure_sets(FixedUpdate, Shows.run_if(|on: Res<SpellsShow>| on.0))
+        .add_systems(FixedUpdate, cast_and_hit.in_set(Shows).after(EffectSystems::Out))
+        .add_systems(FixedUpdate, trail.in_set(Shows).after(NewLooks))
+        .add_systems(FixedUpdate, burst.in_set(Shows).after(CombatSystems::Delivery).before(land));
 }
 
 /// What was cast at someone, by hand or from an item, and not drunk, worn or born with.

@@ -8,7 +8,7 @@ use std::time::Duration;
 use bevy::time::TimeUpdateStrategy;
 use mw_fx_bevy::GameFxPlugin;
 use mw_mods::base_record_db;
-use sf_fx_bevy::sf_fx::{FX_ENABLED, FX_MAX_INSTANCES, FX_MAX_PARTICLES, KIND, Library};
+use sf_fx_bevy::sf_fx::{FX_ENABLED, FX_HITS, FX_MAX_INSTANCES, FX_MAX_PARTICLES, FX_SPELLS, FX_USES, FX_WATER, KIND, Library};
 use sf_records::{RecordFormat, apply_record_file};
 use sf_scenekit_bevy::sf_scenekit::Kit;
 use sf_scenekit_bevy::{KitActions, ScenekitPlugin};
@@ -232,7 +232,8 @@ fn the_scene_turns_the_effects_on_and_the_panel_binds() {
     let scene = &scenes[scenes.find("name: \"level-particles\"").expect("the scene")..];
     let scene = &scene[..scene.find("\n        ),").expect("its end")];
     assert!(scene.contains("level: \"particles\"") && scene.contains("\"fx.enabled=true\"") && scene.contains("\"FX-1\""));
-    assert!(!FX_ENABLED.default_value(), "off in the game");
+    assert!(FX_ENABLED.default_value() && FX_HITS.default_value(), "the owner asked for the blows'");
+    assert!([FX_SPELLS, FX_WATER, FX_USES].iter().all(|d| !d.default_value()), "nobody has seen the others");
     let kit: Kit = crate::level::kit::find(LEVEL).expect("the kit parses").expect("the level has a kit");
     let mut app = show(&level());
     app.add_plugins(ScenekitPlugin);

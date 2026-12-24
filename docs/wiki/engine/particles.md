@@ -3,7 +3,8 @@
 ## What it does
 
 A file in a `records/fx/` folder is a particle effect; gameplay asks for it by its id, the GPU simulates and draws it. Presentation
-only: nothing in the game reads it back. Built and wired, **off** (`fx.enabled`). Spells, weapon hits on bodies and on the world, and falls into water ask for effects.
+only: nothing in the game reads it back. On (`fx.enabled`), and with it the bursts of blows (`fx.hits.enabled`: bodies, guards, walls, breakables). Spells, falls into water and
+used objects ask too, each **off** by a switch of its own.
 
 ## How it works
 
@@ -16,7 +17,7 @@ only: nothing in the game reads it back. Built and wired, **off** (`fx.enabled`)
   requests are answered in the order sent. A crate that asks depends on `sf_fx` with the feature `bevy`, not on `sf_fx_bevy`, and
   calls `add_message::<FxRequest>()` itself (harmless twice). Written before `FxSystems::Run` (`PostUpdate`) it plays in the same frame.
 - **Pool.** `take` (`superfargoth/crates/sf_fx_bevy/src/pool.rs:365`) starts one instance per emitter, `show` moves, lights and feeds it. Over
-  `fx.max_instances` or `fx.max_particles` the smallest and farthest go.
+  `fx.max_instances` or `fx.max_particles` the smallest and farthest go. Both rest while nothing is asked for and nothing runs (`with_nothing_alive_nothing_runs`).
 - **Eye, wind.** The camera is `sf_view_bevy::GameView` under a `WorldspaceRoot`; the wind is `WindField`, which the exterior keeps.
 
 ### Spells
@@ -37,7 +38,7 @@ Tint: the magic effect's colour. The first entry of the spell speaks for cast, t
 ### Weapon hits
 
 `show_hits` (`bevyrrowind/crates/mw_player_bevy/src/hit_feel.rs:161`) asks once per `HitLanded`, at the contact, along attacker to
-defender, hit feel on or off. The effect is the `vfx` of the matching `sf.combat.hit_feel` row (`base/records/hit_feel.ron`; by weapon
+defender, hit feel on or off, while `fx.hits.enabled` is on. The effect is the `vfx` of the matching `sf.combat.hit_feel` row (`base/records/hit_feel.ron`; by weapon
 weight, tier, material); an id that is no effect is warned of at load and asks for nothing.
 
 - **People**: `flesh` (also clothing), `light_armor`, `medium_armor`, `heavy_armor`: one worn slot picked per hit, the
@@ -51,13 +52,14 @@ weight, tier, material); an id that is no effect is warned of at load and asks f
 `look` (`superfargoth/crates/sf_combat_bevy/src/swing_world.rs`) casts one ray a tick from the body's axis to the blade's tip while a hit row
 is open: the first static or terrain it meets is one `SwingMetWorld` per swing, unless the swing landed on a body. It only reads the fight.
 `bevyrrowind/crates/mw_player_bevy/src/surface_fx.rs` plays the surface's `sf.fx.surface` `hit` there, along the normal (`base/records/surface_fx.ron`;
-none: `default`'s, a faint puff), only while `fx.enabled` is on. Names and ids: `SurfaceNames` (`superfargoth/crates/sf_controller/src/probe.rs`), in the
+none: `default`'s, a faint puff) and the cues of its `sf.combat.surface_sound` (`blow_sounds.ron`), on whoever swung. The ray runs while
+either is on: `fx.enabled` and `fx.hits.enabled`, or `combat.sound.enabled`. Names and ids: `SurfaceNames` (`superfargoth/crates/sf_controller/src/probe.rs`), in the
 resource `Surfaces`; a level's object says `surface: "stone"`. A blow on a breakable (`BlowLanded`) plays the record of its material's name instead
 ([interaction.md](interaction.md) "What a blow looks and sounds like").
 
 ### Splashes
 
-`WaterFxPlugin` (`bevyrrowind/crates/mw_environment_bevy/src/water_fx.rs`) asks once per fall into water, at the surface, upward, only while `fx.enabled` is on.
+`WaterFxPlugin` (`bevyrrowind/crates/mw_environment_bevy/src/water_fx.rs`) asks once per fall into water, at the surface, upward, only while `fx.enabled` and `fx.water.enabled` are on.
 Which effect and how large: the record `sf.fx.water` `default` (`base/records/water_fx.ron`), by the energy ½mv² of the fall: the
 highest step reached, its size the fourth root of energy over `from_j` (`WaterFx::splash`, `superfargoth/crates/sf_fx/src/water.rs`).
 
@@ -72,7 +74,8 @@ highest step reached, its size the fourth root of energy over `from_j` (`WaterFx
 
 ## Switches and counters
 
-`fx.enabled` (false), `fx.amount`, `fx.distance_scale`, `fx.max_instances`, `fx.max_particles`, `fx.anchor_reach_m`, `fx.sky_fill`
+`fx.enabled` (true, all of them), who may ask: `fx.hits.enabled` (true), `fx.spells.enabled`, `fx.water.enabled`, `fx.uses.enabled` (a used
+object's `effect`) (false), `fx.amount`, `fx.distance_scale`, `fx.max_instances`, `fx.max_particles`, `fx.anchor_reach_m`, `fx.sky_fill`
 (`superfargoth/crates/sf_fx/src/settings.rs:6`). Counter: `FxStats`, on the panel of
 `scene level-particles` (FX-1): a stand for every loaded effect, a new file's too (`bevyrrowind/crates/mw_exterior_bevy/src/level/effects.rs`).
 

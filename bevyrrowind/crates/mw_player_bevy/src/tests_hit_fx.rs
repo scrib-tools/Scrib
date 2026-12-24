@@ -24,6 +24,7 @@ pub(crate) fn records(text: &str) -> Arc<RecordDb> {
     let mut db = RecordDb::new();
     sf_fx::register_kinds(&mut db).unwrap();
     db.register_serde::<sf_combat::HitFeelRowDef>(sf_combat::HIT_FEEL_KIND).unwrap();
+    db.register_serde::<sf_combat::sounds::SurfaceSoundDef>(sf_combat::sounds::SURFACE_SOUND_KIND).unwrap();
     db.register_serde::<sf_combat::sounds::WeaponSoundDef>(sf_combat::sounds::WEAPON_SOUND_KIND).unwrap();
     sf_audio_bevy::sf_audio::register_kinds(&mut db).unwrap();
     db.register::<tes3::esp::Weapon>("WEAP").unwrap();
@@ -97,6 +98,20 @@ fn feel_row_picks_the_effect() {
     assert!(!app.world().resource::<HitFeelSettings>().enabled);
     let two = asked(&mut app);
     assert_eq!((hits.len(), two.len(), two[0].effect.as_str()), (2, 1, "hit_metal"), "hit feel off hides no effect");
+}
+
+/// `fx.hits.enabled` off: the blow lands and shows nothing; on again, the next one does.
+#[test]
+fn switched_off_a_blow_shows_nothing() {
+    use sf_console_bevy::sf_tunables_bevy::Value;
+    let (mut app, _, npc) = fight();
+    for (on, n) in [(false, 0), (true, 1)] {
+        set(&mut app, "fx.hits.enabled", Value::Bool(on));
+        frames(&mut app, 2);
+        assert_eq!((strike(&mut app, npc, 1, 6).len(), asked(&mut app).len()), (1, n), "{on}");
+        frames(&mut app, 60);
+        app.world_mut().resource_mut::<Log>().hits.clear();
+    }
 }
 
 /// Sets a tunable as a mod or the console does.

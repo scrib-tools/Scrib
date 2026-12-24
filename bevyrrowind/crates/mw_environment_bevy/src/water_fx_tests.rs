@@ -31,7 +31,7 @@ fn records(text: &str) -> Arc<RecordDb> {
     Arc::new(db)
 }
 
-/// `app` with splashes, `fx.enabled` on.
+/// `app` with splashes, `fx.enabled` and `fx.water.enabled` on.
 fn asking(app: &mut App) {
     app.add_plugins(WaterFxPlugin(Some(records(RECORDS)))).init_resource::<Seen>().add_systems(Last, |mut asked: MessageReader<FxRequest>, mut entered: MessageReader<EnteredWater>, mut seen: ResMut<Seen>| {
         seen.0.extend(asked.read().map(|r| if let FxRequest::Play(p) = r { p.clone() } else { panic!("a splash ends by itself") }));
@@ -39,6 +39,7 @@ fn asking(app: &mut App) {
     });
     let _on = app.add_tunable(&FX_ENABLED);
     tune(app, &FX_ENABLED, true);
+    tune(app, &FX_WATER, true);
 }
 
 fn tune<T: sf_tunables_bevy::sf_tunables::Type + Sync>(app: &mut App, def: &Def<T>, value: T) {

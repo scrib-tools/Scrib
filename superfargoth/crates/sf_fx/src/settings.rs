@@ -3,8 +3,32 @@
 use sf_tunables::{AnyDef, Def, Group, Source, Unit, def};
 
 /// `fx.enabled`.
-pub const FX_ENABLED: Def<bool> = def!(bool "fx.enabled" = false)
-    .help("Particle effects from the effect files (off until the owner passed their look and their cost)")
+pub const FX_ENABLED: Def<bool> = def!(bool "fx.enabled" = true)
+    .help("Particle effects from the effect files: all of them. Who may ask has a switch each: fx.hits, fx.spells, fx.water, fx.uses (.enabled)")
+    .source(Source::Owner("2026-12-24: a player must know when a blow hit"))
+    .group(Group::Effects);
+
+/// `fx.hits.enabled`.
+pub const FX_HITS: Def<bool> = def!(bool "fx.hits.enabled" = true)
+    .help("Particle effects: blows, on a body, a guard, a wall and what can break")
+    .source(Source::Owner("2026-12-24: a player must know when a blow hit"))
+    .group(Group::Effects);
+
+/// `fx.spells.enabled`.
+pub const FX_SPELLS: Def<bool> = def!(bool "fx.spells.enabled" = false)
+    .help("Particle effects: spells, their cast, trail, burst and hit (off until the owner passed their look and their cost)")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
+/// `fx.water.enabled`.
+pub const FX_WATER: Def<bool> = def!(bool "fx.water.enabled" = false)
+    .help("Particle effects: splashes of what falls into water (off until the owner passed their look and their cost)")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
+/// `fx.uses.enabled`.
+pub const FX_USES: Def<bool> = def!(bool "fx.uses.enabled" = false)
+    .help("Particle effects: what an object shows when it is used (off until the owner passed their look and their cost)")
     .source(Source::Guess)
     .group(Group::Effects);
 
@@ -57,4 +81,4 @@ pub const FX_SKY_FILL: Def<f32> = def!(float "fx.sky_fill" = 0.25)
     .group(Group::Effects);
 
 /// This crate's tunables.
-pub const TUNABLES: &[&dyn AnyDef] = &[&FX_ENABLED, &FX_AMOUNT, &FX_DISTANCE_SCALE, &FX_MAX_INSTANCES, &FX_MAX_PARTICLES, &FX_ANCHOR_REACH_M, &FX_SKY_FILL];
+pub const TUNABLES: &[&dyn AnyDef] = &[&FX_ENABLED, &FX_HITS, &FX_SPELLS, &FX_WATER, &FX_USES, &FX_AMOUNT, &FX_DISTANCE_SCALE, &FX_MAX_INSTANCES, &FX_MAX_PARTICLES, &FX_ANCHOR_REACH_M, &FX_SKY_FILL];

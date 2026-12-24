@@ -5,6 +5,8 @@
 // `sf.combat.weapon_sound`: by the weapon in hand (the words of `combat/weapon_classes.ron`; bare hands and creatures: `none`). `swing`: as
 // the blade starts to move; `hit`: on top of what is struck (`hit_feel.ron` `sound`). Left out: the row without a weapon; []: silent.
 // A miss is the swing alone.
+// `sf.combat.surface_sound`: by the surface a swing meets instead of a body, its name as in `surface_fx.ron`; one without a record here:
+// `default`, which every wall, tree and ground of the game is so far.
 //
 // Sounds: "Weapon Swish" (OpenMW 1ae3e4ac, apps/openmw/mwmechanics/character.cpp 3097, there at pitch 0.75 to 1.15 by the strength of the
 // blow), "Hand To Hand Hit" and "Hand To Hand Hit 2" (mwmechanics/combat.cpp 527), "Light / Medium / Heavy Armor Hit" (142-148, a shield's
@@ -28,6 +30,12 @@
   define(kind: "sf.audio.cue", id: "blow_guard_wood", value: (sounds: ["Item Weapon Blunt Down", "Item Weapon Spear Down"], pitch: (0.95, 1.1), volume: (0.9, 1.0))),
   define(kind: "sf.audio.cue", id: "blow_guard_bare", value: (sounds: ["Light Armor Hit"], pitch: (1.05, 1.2), volume: (0.6, 0.75))),
 
+  // A wall: a dull knock, the blade or its edge on what does not give.
+  define(kind: "sf.audio.cue", id: "blow_wall", value: (sounds: ["Item Weapon Blunt Down"], pitch: (0.75, 0.88), volume: (0.7, 0.85))),
+  define(kind: "sf.audio.cue", id: "blow_wall_stone", value: (sounds: ["Item Weapon Longblade Down", "Item Weapon Shortblade Down"], pitch: (1.12, 1.3), volume: (0.75, 0.9))),
+  define(kind: "sf.audio.cue", id: "blow_wall_wood", value: (sounds: ["Item Weapon Blunt Down", "Item Weapon Spear Down"], pitch: (0.82, 0.95), volume: (0.8, 0.95))),
+  define(kind: "sf.audio.cue", id: "blow_wall_metal", value: (sounds: ["Item Armor Heavy Down"], pitch: (0.95, 1.1), volume: (0.75, 0.9))),
+
   define(kind: "sf.combat.weapon_sound", id: "any", value: (swing: ["blow_swing_medium"], hit: [])),
   define(kind: "sf.combat.weapon_sound", id: "none", value: (weapon: "none", swing: ["blow_swing_light"], hit: ["blow_fist"])),
   define(kind: "sf.combat.weapon_sound", id: "short_blade_1h", value: (weapon: "short_blade_1h", swing: ["blow_swing_light"])),
@@ -37,4 +45,9 @@
   define(kind: "sf.combat.weapon_sound", id: "blunt_2h_wide", value: (weapon: "blunt_2h_wide", swing: ["blow_swing_heavy"], hit: ["blow_thud"])),
   define(kind: "sf.combat.weapon_sound", id: "axe_1h", value: (weapon: "axe_1h", hit: ["blow_thud"])),
   define(kind: "sf.combat.weapon_sound", id: "axe_2h", value: (weapon: "axe_2h", swing: ["blow_swing_heavy"], hit: ["blow_thud"])),
+
+  define(kind: "sf.combat.surface_sound", id: "default", value: (hit: ["blow_wall"])),
+  define(kind: "sf.combat.surface_sound", id: "stone", value: (hit: ["blow_wall_stone"])),
+  define(kind: "sf.combat.surface_sound", id: "wood", value: (hit: ["blow_wall_wood"])),
+  define(kind: "sf.combat.surface_sound", id: "metal", value: (hit: ["blow_wall_metal"])),
 ]

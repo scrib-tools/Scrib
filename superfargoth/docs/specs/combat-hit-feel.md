@@ -172,7 +172,12 @@ Owner: a player must know when a blow hit. Layers, as shipped audio middleware d
 
 `combat.sound.enabled`, `combat.sound.swing.enabled` (both on). The game: `mw_player_bevy/src/blow_sounds.rs`, rows in
 `base/records/{hit_feel,blow_sounds}.ron`; a guarded blow plays the row of the weapon it met, bare hands `guard`, never the wound. Ranges and
-the choice of sounds are Guesses, not heard yet. Not built: a wall or an object struck.
+the choice of sounds are Guesses, not heard yet.
+
+- **Wall**: `sf.combat.surface_sound`, a row per surface name, `default` for the rest; once a swing, on whoever swung
+  (`mw_player_bevy/src/surface_fx.rs`). A breakable sounds by its own material instead (`mw_audio_bevy/src/impacts.rs`).
+
+**Seen** (2026-12-24): the bursts of blows are on, `fx.hits.enabled` ([particles](particles.md)).
 
 ## Flinch (BG-195, 2026-12-24)
 

@@ -17,6 +17,8 @@ mod settings;
 
 #[cfg(test)]
 mod app_tests;
+#[cfg(test)]
+mod idle_tests;
 
 use bevy_app::{App, Plugin, PostUpdate};
 use bevy_camera::visibility::VisibilitySystems;
@@ -93,5 +95,9 @@ fn add(app: &mut App) {
                 .before(VisibilitySystems::VisibilityPropagate)
                 .before(EffectSystems::CompileEffects),
         )
-        .add_systems(PostUpdate, ((pool::take, pool::show).chain().in_set(FxSystems::Run), pool::births.after(EffectSystems::TickSpawners)));
+        .add_systems(PostUpdate, (
+                // Both rest while nothing is asked for and nothing runs.
+                (pool::take.run_if(pool::asked), pool::show.run_if(pool::runs)).chain().in_set(FxSystems::Run),
+                pool::births.after(EffectSystems::TickSpawners),
+            ));
 }

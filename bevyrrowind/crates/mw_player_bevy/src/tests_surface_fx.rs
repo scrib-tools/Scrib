@@ -1,7 +1,9 @@
 //! What a swing at the world asks to be drawn (`surface_fx`), headless, through the game's fight: the player's sword against walls of
-//! a made-up level, with the shipped records and rows of a saved file. Nothing is drawn here.
+//! a made-up level, with the shipped records and rows of a saved file. Nothing is drawn here. And what it sounds like.
 
 use bevy_app::Last;
+use sf_audio_bevy::{PlaySound, SoundAt};
+use sf_combat_bevy::swing_world::SwingMetWorld;
 use sf_combat_bevy::swing_path::{BladeSwept, SwingPathPlugin, SwingPathSystems};
 use sf_combat_bevy::{Combatant, HitLanded};
 use sf_console_bevy::sf_tunables_bevy::{SetBy, SetTunable, TunablesAppExt, TunablesPlugin};
@@ -24,12 +26,18 @@ const WALL_Z: f32 = 0.8;
 #[derive(Resource, Default)]
 struct Asked(Vec<PlayFx>);
 
+#[derive(Resource, Default)]
+struct Heard(Vec<PlaySound>);
+
 /// The shipped effects and surfaces with `text` on top.
 fn records(text: &str) -> Arc<RecordDb> {
     let mut db = RecordDb::new();
     sf_fx::register_kinds(&mut db).unwrap();
+    sf_audio_bevy::sf_audio::register_kinds(&mut db).unwrap();
+    db.register_serde::<sf_combat::sounds::WeaponSoundDef>(sf_combat::sounds::WEAPON_SOUND_KIND).unwrap();
+    db.register_serde::<sf_combat::sounds::SurfaceSoundDef>(sf_combat::sounds::SURFACE_SOUND_KIND).unwrap();
     let source = db.add_source("base", &[]);
-    for text in [&mw_base::GAME.text("records/surface_fx.ron"), text] {
+    for text in [&mw_base::GAME.text("records/surface_fx.ron"), &mw_base::GAME.text("records/blow_sounds.ron"), text] {
         assert!(apply_record_file(&mut db, source, text, RecordFormat::Ron).unwrap().errors.is_empty(), "{text}");
     }
     Arc::new(db)
@@ -62,6 +70,7 @@ fn armed_with(level: &str, text: &str, with: bool, more: impl FnOnce(&mut App)) 
             surface_fx::add::<Statics>(app, Some(records(text)));
         }
         more(app);
+        app.add_message::<PlaySound>().init_resource::<Heard>().add_systems(Last, |mut m: MessageReader<PlaySound>, mut h: ResMut<Heard>| h.0.extend(m.read().cloned()));
         app.init_resource::<Asked>().add_systems(Last, |mut m: MessageReader<FxRequest>, mut asked: ResMut<Asked>| {
             asked.0.extend(m.read().map(|r| match r {
                 FxRequest::Play(p) => p.clone(),
@@ -76,8 +85,19 @@ fn armed_with(level: &str, text: &str, with: bool, more: impl FnOnce(&mut App)) 
 }
 
 fn enable(app: &mut App, on: bool) {
-    app.world_mut().write_message(SetTunable::new("fx.enabled", if on { "true" } else { "false" }, SetBy::Console));
+    switch(app, "fx.enabled", on);
+}
+
+fn switch(app: &mut App, name: &str, on: bool) {
+    app.world_mut().write_message(SetTunable::new(name, if on { "true" } else { "false" }, SetBy::Console));
     frames(app, 2);
+}
+
+/// What was heard since the last time, all of it on `who`.
+fn heard(app: &mut App, who: Entity) -> Vec<String> {
+    let heard = std::mem::take(&mut app.world_mut().resource_mut::<Heard>().0);
+    assert!(heard.iter().all(|p| p.at == SoundAt::Entity(who)), "{heard:?}");
+    heard.iter().map(|p| p.cue.as_str().to_owned()).collect()
 }
 
 /// `n` light swings, a second each, at nobody: what was asked for.
@@ -127,10 +147,55 @@ fn once_a_swing_and_only_while_effects_are_on() {
     assert_eq!(ids(&swing(&mut app, 1)), ["hit_stone"], "on again, nothing left over");
 }
 
+/// Sound and dust by the wall's name, once a swing; each has a switch of its own, and with neither nobody looks for a wall.
+#[test]
+fn a_wall_sounds_like_its_surface_and_each_switch_is_its_own() {
+    #[derive(Resource, Default)]
+    struct Met(usize);
+    let goo = r#"[define(kind: "sf.combat.surface_sound", id: "zorpstuff", value: (hit: ["squelch", "drip"])), define(kind: "sf.combat.surface_sound", id: "hush", value: (hit: []))]"#;
+    for (words, cues) in [
+        (r#"surface: "stone""#, &["blow_wall_stone"][..]),
+        (r#"surface: "wood""#, &["blow_wall_wood"]),
+        (r#"surface: "metal""#, &["blow_wall_metal"]),
+        ("", &["blow_wall"]),
+        (r#"surface: "zorpstuff""#, &["squelch", "drip"]),
+        (r#"surface: "hush""#, &[]),
+        (r#"surface: "no_record""#, &["blow_wall"]),
+    ] {
+        let (mut app, player) = armed(&wall(words), goo, true);
+        assert_eq!(swing(&mut app, 1).len(), 1, "{words}");
+        assert_eq!(heard(&mut app, player), cues, "{words}");
+    }
+    let (mut app, player) = armed(&wall(r#"surface: "stone""#), "[]", true);
+    app.init_resource::<Met>().add_systems(Last, |mut m: MessageReader<SwingMetWorld>, mut met: ResMut<Met>| met.0 += m.read().count());
+    let told = |app: &mut App| {
+        app.world_mut().resource_mut::<Met>().0 = 0;
+        let seen = swing(app, 1).len();
+        (seen, heard(app, player).len(), app.world().resource::<Met>().0)
+    };
+    assert_eq!(told(&mut app), (1, 1, 1));
+    switch(&mut app, "fx.hits.enabled", false);
+    assert_eq!(told(&mut app), (0, 1, 1), "no dust");
+    switch(&mut app, "combat.sound.enabled", false);
+    assert_eq!(told(&mut app), (0, 0, 0), "neither: nobody looks");
+    switch(&mut app, "fx.hits.enabled", true);
+    assert_eq!(told(&mut app), (1, 0, 1), "no sound");
+}
+
+/// Every cue a surface names is there.
+#[test]
+fn shipped_surfaces_name_shipped_cues() {
+    let db = records("[]");
+    let named: Vec<_> = db.iter::<sf_combat::sounds::SurfaceSoundDef>().flat_map(|(_, r)| r.hit.clone()).collect();
+    assert!(named.len() >= 4);
+    assert!(named.iter().all(|c| db.get::<sf_audio_bevy::sf_audio::CueDef>(&RecordId::new(c)).is_some()), "{named:?}");
+}
+
 #[test]
 fn a_swing_in_the_air_meets_nothing() {
-    let (mut app, _) = armed(&level(""), "[]", true);
+    let (mut app, player) = armed(&level(""), "[]", true);
     assert_eq!(ids(&swing(&mut app, 2)), [""; 0]);
+    assert_eq!(heard(&mut app, player), [""; 0]);
 }
 
 /// A saved file is taken at the next blow.
@@ -238,6 +303,7 @@ fn a_blow_on_a_breakable_shows_what_it_is_made_of_and_not_the_wall_it_is_too() {
     ] {
         let mut app = before_a_crate(material, 1000.0, goo);
         let asked = swing(&mut app, 2);
+        assert!(app.world().resource::<Heard>().0.is_empty(), "its own sound is `impacts`', not the wall's");
         assert_eq!(ids(&asked), [effect; 2], "{material:?}");
         assert!(asked[0].dir.distance(Vec3::NEG_Z) < 1e-2, "{asked:?}");
     }

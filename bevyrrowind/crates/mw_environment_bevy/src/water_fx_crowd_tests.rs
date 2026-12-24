@@ -60,6 +60,7 @@ fn app() -> App {
         });
     let _on = app.add_tunable(&FX_ENABLED);
     crate::shadow_tunables::set_layer(&mut app.world_mut().resource_mut::<Tunables>(), &FX_ENABLED, true, SetBy::User, "test");
+    crate::shadow_tunables::set_layer(&mut app.world_mut().resource_mut::<Tunables>(), &FX_WATER, true, SetBy::User, "test");
     app.update();
     app
 }

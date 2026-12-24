@@ -1,5 +1,5 @@
 // The splash where something or somebody falls into water (`sf.fx.water`, superfargoth/docs/specs/particles.md "Who asks"): one record,
-// `default`. A dev build takes a saved file at the next splash. Drawn while `fx.enabled` is on; every number is a Guess until the owner looked.
+// `default`. A dev build takes a saved file at the next splash. Drawn while `fx.enabled` and `fx.water.enabled` are on; every number is a Guess until the owner looked.
 //
 // `splash`: one step per effect, in any order. The energy of the fall is mass x speed x speed / 2 (kg, m/s, joules): a 0.5 kg bottle
 // from 1 m brings 5, a person who jumps in from 1 m 700. The highest `from_j` it reaches plays, under the lowest nothing does.

@@ -348,6 +348,18 @@ fn eye<'a>(eyes: &'a Eyes) -> Option<(Entity, Option<&'a AmbientLight>)> {
     eyes.iter().max_by_key(|(_, camera, _)| camera.is_active).map(|(e, _, ambient)| (e, ambient))
 }
 
+/// Whether [`take`] has something to do: a request, something that runs, or a setting (switched off, everything goes).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub(crate) fn asked(mut requests: MessageReader<FxRequest>, pool: Res<Pool>, settings: Res<FxSettings>) -> bool {
+    requests.read().count() > 0 || !pool.runs.is_empty() || settings.is_changed()
+}
+
+/// Whether [`show`] has something to do: something that runs, or a count that is no longer true.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub(crate) fn runs(pool: Res<Pool>, stats: Res<FxStats>) -> bool {
+    !pool.runs.is_empty() || (stats.running, stats.idle) != (0, pool.idle.len())
+}
+
 /// What the requests are answered from.
 #[derive(SystemParam)]
 pub(crate) struct Around<'w, 's> {
@@ -567,7 +579,6 @@ pub(crate) fn show(
             commands.entity(entity).insert((cell, transform));
         }
     }
-    compiling.ask(waits);
     for path in failed {
         if pool.said.insert(path.clone()) {
             error!("particle effects: the picture {path} cannot be read; what needs it is not shown");
@@ -593,6 +604,8 @@ pub(crate) fn show(
         }
     }
     pool.idle.extend(done);
+    // Nothing left: this rests, and nobody would take the question back.
+    compiling.ask(waits && !pool.runs.is_empty());
     stats.set_if_neq(FxStats { running: pool.runs.len(), idle: pool.idle.len(), particles: pool.runs.iter().map(|r| r.emission.alive()).sum() });
 }
 

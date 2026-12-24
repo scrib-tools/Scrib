@@ -276,8 +276,8 @@ mod tests {
     #[test]
     fn the_sparring_kit_loads_and_every_tunable_exists() {
         let mut app = lab();
-        // The drawing plugin's, which the game always has.
-        let _ = sf_tunables_bevy::TunablesAppExt::add_tunable(&mut app, &sf_fx_bevy::sf_fx::FX_ENABLED);
+        // The player's plugin's, which the game always has.
+        let _ = sf_tunables_bevy::TunablesAppExt::add_tunable(&mut app, &sf_fx_bevy::sf_fx::FX_HITS);
         let kit = &app.world().resource::<ActiveKit>().kit;
         let tunables = app.world().resource::<sf_tunables_bevy::Tunables>();
         let actions = app.world().resource::<sf_scenekit_bevy::KitActions>();

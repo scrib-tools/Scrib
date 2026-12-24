@@ -14,6 +14,7 @@ use sf_coords::WorldPos;
 use sf_effects_bevy::sf_effects::{CastFailReason, CastModel, CastPlan, CastQuery, EffectOp, EffectRules, InstanceFlags, RollSeed, SourceClass};
 use sf_effects_bevy::{EffectCommand, EffectRulesRes, Effects, SourceTableRes};
 use sf_fx::{FxPlace, FxRequest, PlayFx, SpellFx};
+use sf_tunables_bevy::{SetBy, SetTunable};
 use sf_records::{RecordDb, RecordFormat, RecordId, apply_record_file};
 
 use super::bolt_look::BoltLook;
@@ -39,8 +40,14 @@ impl Rig {
                 FxRequest::Stop(_) => panic!("everything a spell plays ends by itself"),
             }));
         });
+        rig.show(true);
         rig.save(DEFAULTS);
         rig
+    }
+
+    fn show(&mut self, on: bool) {
+        self.app.world_mut().write_message(SetTunable::new("fx.spells.enabled", if on { "true" } else { "false" }, SetBy::Console));
+        self.ticks(2);
     }
 
     /// The live records with `text` on top, as after a saved file.
@@ -115,6 +122,17 @@ fn cast_trail_burst_ask_once() {
 }
 
 /// Three entries on the rat, the widest 20 feet: one burst of that size, one hit.
+/// Off in the game, although the effects themselves are on: nobody asked for them yet.
+#[test]
+fn spells_show_nothing_until_their_switch_is_on() {
+    assert!(!sf_fx::FX_SPELLS.default_value());
+    let mut rig = Rig::asking(&COMET, forward(0.0) * 10.0);
+    rig.show(false);
+    assert_eq!(rig.shown(), [""; 0]);
+    rig.show(true);
+    assert!(!rig.shown().is_empty());
+}
+
 #[test]
 fn an_area_is_the_bursts_size() {
     let mut rig = Rig::asking(&COMET, forward(0.0) * 10.0);

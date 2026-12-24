@@ -1,5 +1,5 @@
 // The particles of a spell (`sf.fx.spell`, superfargoth/docs/specs/particles.md "Who asks"). A dev build takes a saved file at the next
-// cast. Drawn while `fx.enabled` is on; every choice is a Guess until the owner looked.
+// cast. Drawn while `fx.enabled` and `fx.spells.enabled` are on; every choice is a Guess until the owner looked.
 //
 // `cast` at the caster's hand; `trail` behind the bolt; `burst` where the bolt strikes a body or the world, as large as the spell's
 // area; `hit` on whoever takes the effect. Each names a file's effect in `fx/`. Left out: `default`'s. "none": nothing.

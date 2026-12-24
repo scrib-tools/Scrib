@@ -1,6 +1,7 @@
 //! What a weapon sounds like in a fight, as data (`docs/specs/combat-hit-feel.md` "Sounds"): record kind [`WEAPON_SOUND_KIND`], one
 //! per word the host has for a weapon. A swing plays `swing` as the blade starts to move; a blow that lands plays `hit` on top of
-//! what was struck ([`crate::feel::FeelPatch::sound`]). A miss is the swing alone. Presentation: nothing of the fight reads it.
+//! what was struck ([`crate::feel::FeelPatch::sound`]). A miss is the swing alone. A wall it meets instead has a [`SurfaceSoundDef`].
+//! Presentation: nothing of the fight reads it.
 
 use std::collections::BTreeMap;
 
@@ -68,6 +69,16 @@ pub struct WeaponSoundDef {
     pub swing: Option<Vec<String>>,
     #[serde(default)]
     pub hit: Option<Vec<String>>,
+}
+
+/// The record kind of a [`SurfaceSoundDef`]; the record id is the surface's name, `default` every surface without one.
+pub const SURFACE_SOUND_KIND: &str = "sf.combat.surface_sound";
+
+/// What a weapon's swing sounds like where it meets one surface: cues, played at once; an empty list is silent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SurfaceSoundDef {
+    pub hit: Vec<String>,
 }
 
 /// The rows by weapon.

@@ -1,5 +1,5 @@
 // What a weapon's swing throws up where it meets a wall, a tree or a rock (`sf.fx.surface`, superfargoth/docs/specs/particles.md "Who
-// asks"): one record per surface, by its name. A dev build takes a saved file at the next blow. Drawn while `fx.enabled` is on; every
+// asks"): one record per surface, by its name. A dev build takes a saved file at the next blow. Drawn while `fx.enabled` and `fx.hits.enabled` are on; every
 // choice is a Guess until the owner looked.
 //
 // A blow on something that can break (a swing, an arrow, a throw) takes the record named by what the thing is made of: the `material` of

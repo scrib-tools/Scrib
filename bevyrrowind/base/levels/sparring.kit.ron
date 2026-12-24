@@ -13,7 +13,7 @@ Kit(
       Toggle( id: "hit_feel", label: "Hit feel", tunable: "combat.feel.enabled" ),
       Toggle( id: "blow_sounds", label: "Blows are heard", tunable: "combat.sound.enabled" ),
       Toggle( id: "swing_sounds", label: "Swings are heard", tunable: "combat.sound.swing.enabled" ),
-      Toggle( id: "particles", label: "Particle effects", tunable: "fx.enabled" ),
+      Toggle( id: "particles", label: "Blows are seen: blood, sparks, dust", tunable: "fx.hits.enabled" ),
       Choice( id: "clips", label: "Sword clips", action: "clips", options: ["Morrowind retimed", "Morrowind raw"] ),
       Readout( id: "view", label: "View (Tab)", action: "view" ),
       Toggle( id: "hit_shapes", label: "Hit shapes and blade trail (O)", action: "hit_shapes" ),
