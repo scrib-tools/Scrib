@@ -17,12 +17,13 @@ use crate::hash::{self, salt};
 use crate::map::ClimateRaster;
 use crate::records::{BoltTerms, CloudTerms, FogTerms, Lightning, SurfaceRates};
 use crate::state::{Blend, CHANNELS, CLOUDS, CUES, FOG, PRECIP, SKY, WIND, WeatherState};
+use crate::storm::Storms;
 use crate::strike::{StrikeLand, StrikePoint};
 
 /// Strike rates are capped here (the thinning bound of the schedule), per game hour.
 pub const LIGHTNING_CAP_PER_HOUR: f32 = 120.0;
 /// Candidate strikes are drawn per bucket of this many game hours.
-const LIGHTNING_BUCKET_HOURS: f64 = 1.0 / 30.0;
+pub(crate) const LIGHTNING_BUCKET_HOURS: f64 = 1.0 / 30.0;
 /// A frame step longer than this (sleep, time skip) reports no strikes.
 const LIGHTNING_MAX_SPAN_HOURS: f64 = 1.0;
 /// Default width of the region border blend, meters.
@@ -120,7 +121,7 @@ impl LightningStrike {
 
     /// Seen from `camera` (world X, Z): its azimuth and distance.
     #[allow(clippy::cast_possible_truncation)]
-    fn seen_from(&mut self, at: DVec2, camera: DVec2) {
+    pub(crate) fn seen_from(&mut self, at: DVec2, camera: DVec2) {
         let d = at - camera;
         self.pos = Some(at);
         self.azimuth = d.y.atan2(d.x) as f32;
@@ -638,18 +639,18 @@ fn strikes(book: &WeatherBook, state: &WeatherState, climate: ClimateIx, weight:
 
 /// The thunder of the strike `seed`.
 #[allow(clippy::cast_possible_truncation)]
-fn thunder(l: &Lightning, seed: u64) -> Option<RecordId> {
+pub(crate) fn thunder(l: &Lightning, seed: u64) -> Option<RecordId> {
     (!l.thunder.is_empty()).then(|| l.thunder[(hash::mix(seed ^ 4) % l.thunder.len() as u64) as usize].clone())
 }
 
 /// The cloud base of a blend, meters (cloud channel).
-fn cloud_base(book: &WeatherBook, blend: &[(PresetIx, [f32; CHANNELS])]) -> f32 {
+pub(crate) fn cloud_base(book: &WeatherBook, blend: &[(PresetIx, [f32; CHANNELS])]) -> f32 {
     let (sum, weight) = blend.iter().fold((0.0, 0.0), |(s, n), (p, w)| (s + book.p(*p).record.clouds.base * w[CLOUDS], n + w[CLOUDS]));
     if weight > 0.0 { sum / weight } else { 0.0 }
 }
 
 /// Poisson-distributed count with mean `lambda` by CDF inversion (capped at 63).
-fn poisson(lambda: f64, u: f64) -> u64 {
+pub(crate) fn poisson(lambda: f64, u: f64) -> u64 {
     let mut p = (-lambda).exp();
     let mut cdf = p;
     let mut k = 0;
@@ -724,6 +725,7 @@ pub fn called_strike(
 /// camera's own frame). Each strike's azimuth and distance are from `camera`.
 /// With a `ground` it seeks the highest place around its spot ([`crate::strike`]);
 /// where none lies under the cloud it stays at its spot, inside the cloud.
+/// Patches of travelling weather have their own ([`crate::storm`]); the climates strike as far as patches leave them room.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss, clippy::many_single_char_names, clippy::too_many_arguments)]
 pub fn world_strikes(
     book: &WeatherBook,
@@ -745,6 +747,8 @@ pub fn world_strikes(
     let n = (2.0 * WORLD_STRIKE_RADIUS_M / WORLD_STRIKE_CELL_M) as i64 + 1;
     let first = (from / LIGHTNING_BUCKET_HOURS).floor() as i64;
     let last = (to / LIGHTNING_BUCKET_HOURS).floor() as i64;
+    let storms = Storms::new(book, state, raster, from, to);
+    storms.strikes(ground, camera, from, to, out);
     for iz in 0..n {
         for ix in 0..n {
             let (cx, cz) = (c0.x as i64 + ix, c0.y as i64 + iz);
@@ -769,7 +773,9 @@ pub fn world_strikes(
                     let blend = state.blend(book, climate, time);
                     let (rate, heaviest) = strike_rate(book, &blend);
                     let Some(p) = heaviest else { continue };
-                    if hash::unit(hash::mix(h ^ 1)) * cap >= f64::from(rate * weight) {
+                    // The shares under patches are asked last: most candidates have fallen away by then.
+                    let kept = hash::unit(hash::mix(h ^ 1)) * cap;
+                    if kept >= f64::from(rate * weight) || kept >= f64::from(rate * weight * storms.room(pos, time)) {
                         continue;
                     }
                     let l = book.p(p).record.lightning.as_ref().expect("heaviest has lightning");

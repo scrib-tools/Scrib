@@ -328,3 +328,52 @@ fn a_resolved_map_waits_until_its_patches_have_moved() {
     // The clouds' own window makes the patch's weight steeper than it is.
     assert!(behind < 4.0 / 256.0, "{behind} behind");
 }
+
+/// Who stands in a storm that drifts is in a whole storm: its strikes come at its preset's rate, all inside it, and go
+/// where it goes. The climates' own lightning does not add to it.
+#[test]
+#[allow(clippy::cast_precision_loss)]
+fn a_storm_that_drifts_brings_its_own_lightning() {
+    let (b, r) = island();
+    let s = WeatherState::new(5);
+    let storm = b.patch_rows().find(|row| b.patch_preset(*row) == b.preset(&id("thunder"))).unwrap();
+    let per_hour = f64::from(b.preset_record(b.preset(&id("thunder")).unwrap()).lightning.as_ref().unwrap().per_hour);
+    let run = |s: &WeatherState, from: f64, to: f64| {
+        let mut out = Vec::new();
+        world_strikes(&b, s, &r, &StrikeGround::default(), DVec2::ZERO, from, to, &mut out);
+        out
+    };
+    let (mut struck, mut storm_hours) = (0_usize, 0.0);
+    let storms: Vec<_> = s.patches_between(&b, 0.0, 400.0 * DAY).into_iter().filter(|e| e.row == storm).collect();
+    assert!(storms.len() > 20, "{} storms", storms.len());
+    for e in &storms {
+        // Its height, in steps of a quarter hour, with no other storm out.
+        let (from, to) = (e.mid - 0.5, e.mid + 0.5);
+        if s.patches_between(&b, from, to).iter().filter(|e| e.row == storm).count() > 1 {
+            continue;
+        }
+        for i in 0..4 {
+            let t = from + 0.25 * f64::from(i);
+            let some = run(&s, t, t + 0.25);
+            for st in &some {
+                let away = st.pos.unwrap().distance(e.at(st.time).centre);
+                assert!(away <= f64::from(e.at(st.time).reach()), "{away} m from the storm's centre");
+                assert!(st.thunder.is_some() && b.patch_preset(st.climate).is_none(), "it names the climate it falls in");
+            }
+            struck += some.len();
+        }
+        assert_eq!(run(&s, from, to).len(), (0..4).map(|i| run(&s, from + 0.25 * f64::from(i), from + 0.25 * f64::from(i + 1)).len()).sum::<usize>());
+        storm_hours += 1.0;
+    }
+    let rate = struck as f64 / storm_hours;
+    println!("{rate:.1} strikes an hour per storm, its preset says {per_hour}; {storm_hours} storms");
+    assert!((0.6..1.2).contains(&(rate / per_hour)), "{rate} of {per_hour}");
+
+    // Weather a script holds keeps the storm's lightning away with the storm.
+    let e = storms[0];
+    let mut held = s.clone();
+    for c in ["west", "east", "north"] {
+        held.force(&id(c), &id("clear"), e.birth() - 5.0, Some(0.1), Some(1.0e4));
+    }
+    assert!(run(&held, e.mid - 0.5, e.mid + 0.5).is_empty());
+}

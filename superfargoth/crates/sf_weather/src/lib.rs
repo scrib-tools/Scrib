@@ -36,6 +36,7 @@ pub mod bolt;
 mod records;
 mod regime;
 mod state;
+mod storm;
 pub mod strike;
 
 /// The term types' crates, for adapters that build presets from cloud
