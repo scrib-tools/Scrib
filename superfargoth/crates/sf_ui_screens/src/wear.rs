@@ -172,6 +172,13 @@ pub struct WearState {
     pub(crate) body: crate::wear_drag::BodyPlaces,
 }
 
+impl WearState {
+    /// A slot is hovered and not chosen yet, or the long list glides.
+    pub(crate) fn waits(&self) -> bool {
+        self.hover.is_some() || self.all.glide.is_some()
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Aim {
     #[default]
@@ -749,8 +756,9 @@ pub(crate) fn sync_wear(
 ) {
     let (colors, labels, style, stack) = (&*looks.0, &*looks.1, &*looks.2, &*looks.3);
     let (server, localizer) = (server.as_deref(), localizer.as_deref());
-    for (root, screen_root, mut screen, mut parts) in &mut screens {
-        let (screen, parts) = (&mut *screen, &mut *parts);
+    for (root, screen_root, mut held_screen, mut parts) in &mut screens {
+        // Its slot, row and answers settle and are drawn right here; only a new focus is told on, below.
+        let (screen, parts) = (held_screen.bypass_change_detection(), &mut *parts);
         let height = computed.get(root).map_or(0.0, |n| n.size().y * n.inverse_scale_factor());
         if height <= 0.0 || screen.layout != InventoryLayout::Wear {
             continue;
@@ -858,7 +866,8 @@ pub(crate) fn sync_wear(
         let frame_was = parts.items.frame_at();
         let cell = parts.items.bind(&mut commands, &mut nodes, images.as_deref_mut(), server, colors, &frame, &screen.view, None);
 
-        if parts.reported != Some(now) {
+        let told_on = parts.reported != Some(now);
+        if told_on {
             if let Some((slot, _)) = parts.reported {
                 // content: code (an action the screen reports; what it plays is its `ui.feel` row)
                 let mut event = UiFeelEvent::new("inventory.focus", parts.items.focus_frame());
@@ -921,6 +930,9 @@ pub(crate) fn sync_wear(
             && focus.get() != Some(wanted)
         {
             focus.set(wanted, FocusCause::Navigated);
+        }
+        if told_on {
+            held_screen.set_changed();
         }
     }
 }

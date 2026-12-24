@@ -45,8 +45,8 @@ use sf_ui_bevy::{
 
 use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
-use crate::open::Open;
 use crate::legend::{LegendLabels, Words, words};
+use crate::open::{self, New, Open, Told};
 use crate::widgets::{
     ScreenColors, centred_window, classes, panel_as, part, part_with, relabel, role, set_disabled,
     show, spawn_button,
@@ -99,9 +99,21 @@ impl<R: JournalSource> Plugin for JournalUiPlugin<R> {
         app.add_message::<JournalSeenChanged>()
             .add_message::<TrackAsked>()
             .add_observer(on_journal_button)
-            .add_systems(Update, spawn_journal.in_set(ScreenSystems::Spawn).in_set(Open::Journal))
-            .add_systems(Update, journal_input.in_set(ScreenSystems::Input).in_set(Open::Journal))
-            .add_systems(Update, (wrap_tabs, layout_journal::<R>).chain().in_set(ScreenSystems::Sync).in_set(Open::Journal));
+            .add_systems(Update, spawn_journal.in_set(ScreenSystems::Spawn).in_set(New::Journal))
+            .add_systems(Update, journal_input.in_set(ScreenSystems::Input).in_set(Told::Journal))
+            .add_systems(
+                Update,
+                (wrap_tabs, layout_journal::<R>).chain().in_set(ScreenSystems::Sync).in_set(Open::Journal).run_if(
+                    open::moved::<JournalUi, Or<(Changed<JournalUi>, Added<JournalParts>)>>.or_else(
+                        any_with_component::<JournalUi>.and_then(
+                            open::laid_out::<JournalUi>
+                                .or_else(resource_exists_and_changed::<R>)
+                                .or_else(resource_changed::<RichTextTheme>)
+                                .or_else(measures_again),
+                        ),
+                    ),
+                ),
+            );
     }
 }
 
@@ -674,6 +686,11 @@ pub(crate) fn wrap_tabs(settings: Res<UiSettings>, rows: Query<(Entity, &Childre
     }
 }
 
+/// Run condition: a book was measured while its fonts were loading, or the sheet writes its texts differently now.
+fn measures_again(books: Query<&JournalParts>, sheets: SheetFonts) -> bool {
+    books.iter().any(|parts| parts.made_for.as_ref().is_none_or(|made| made.sheet != sheets.of(parts.bodies[0])))
+}
+
 /// Re-paginates on a new page size, scale, preset, theme or game data; applies intents (they
 /// need the game data); draws the visible spread; syncs the index.
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
@@ -707,7 +724,8 @@ pub(crate) fn layout_journal<R: JournalSource>(
         2
     };
     for (entity, mut ui, mut parts) in &mut journals {
-        let ui = &mut *ui;
+        // What was asked is taken and laid out right here: no change that anyone waits for.
+        let ui = ui.bypass_change_detection();
         let parts = &mut *parts;
         let as_book = ui.layout == JournalLayout::Book;
         // The book's left body is not laid out while a list lies on it.
