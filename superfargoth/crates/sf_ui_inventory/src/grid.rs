@@ -207,12 +207,23 @@ impl InventoryGrid {
 
     /// Whether the player sees the cell of view index `index`: at least half of its row is inside the viewport. The rows
     /// kept bound above and below it ([`VirtualList::DEFAULT_OVERSCAN`]) are clipped, so a bound cell alone says nothing.
-    #[allow(clippy::cast_precision_loss)] // row counts are far below 2^24
     pub fn shows(&self, index: usize) -> bool {
-        let (extent, viewport) = (self.nav.row_extent(), self.nav.viewport());
+        let inside = self.inside(index);
+        inside > 0.0 && inside >= 0.5 * self.nav.row_extent().min(self.nav.viewport())
+    }
+
+    /// Whether any part of the cell of view index `index` is inside the viewport: enough to be pointed at and named,
+    /// where [`Self::shows`] asks for enough to act on without pointing.
+    pub fn peeks(&self, index: usize) -> bool {
+        self.inside(index) > 0.0
+    }
+
+    /// How much of the height of `index`'s row is inside the viewport.
+    #[allow(clippy::cast_precision_loss)] // row counts are far below 2^24
+    fn inside(&self, index: usize) -> f32 {
+        let extent = self.nav.row_extent();
         let top = (index / self.columns) as f32 * extent - self.nav.scroll();
-        let inside = (top + extent).min(viewport) - top.max(0.0);
-        inside > 0.0 && inside >= 0.5 * extent.min(viewport)
+        (top + extent).min(self.nav.viewport()) - top.max(0.0)
     }
 
     /// The rows to show this frame: re-chunks after any change to the list (rows, tab,
