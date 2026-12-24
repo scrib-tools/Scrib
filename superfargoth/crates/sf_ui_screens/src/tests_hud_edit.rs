@@ -365,7 +365,7 @@ fn a_drag_follows_the_pointer_at_every_scale() {
 #[test]
 fn a_press_picks_and_a_shaking_hand_moves_nothing() {
     let (mut app, mut mouse) = with_mouse(1.0, 1.5);
-    for id in ["hud.compass", "hud.bars", "hud.toasts"] {
+    for id in ["hud.compass", "hud.bars", "hud.subtitles"] {
         mouse.drag(&mut app, id, Vec2::new(1.0, 1.0));
         mouse.release(&mut app);
         assert_eq!(screen(&mut app).picked(), id);
@@ -441,10 +441,11 @@ fn a_drag_near_the_middle_the_edge_or_the_grid_lines_up() {
     for ui_scale in [1.0, 1.5] {
         let (mut app, mut mouse) = with_mouse(1.0, ui_scale);
         let compass = drawn(&mut app, "hud.compass");
-        // 5 px beside the middle, at a height where nothing else is near.
-        let to = Vec2::new(960.0 + 5.0 - compass.center().x, 400.0 - compass.center().y);
+        // 3 px beside the middle, at a height where nothing else is near: nearer to it than its edge is to the crosshair's.
+        let to = Vec2::new(960.0 + 3.0 - compass.center().x, 0.0);
         mouse.drag(&mut app, "hud.compass", to);
-        assert!((drawn(&mut app, "hud.compass").center().x - 960.0).abs() <= 1.0, "{ui_scale}: the middle");
+        let now = drawn(&mut app, "hud.compass");
+        assert!((now.center().x - 960.0).abs() <= 1.0, "{ui_scale}: the middle, {now:?} from {compass:?}");
         mouse.release(&mut app);
         let safe = 1080.0 * sf_ui::hud_layout::HUD_SAFE_PCT.default_value() / 100.0;
         let now = drawn(&mut app, "hud.compass");

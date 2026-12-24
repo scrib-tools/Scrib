@@ -399,6 +399,8 @@ pub(crate) trait Lines: Resource<Mutability = Mutable> {
     const COLUMN: &'static str;
     const LINE: &'static str;
     const PART: &'static str;
+    /// How wide a line may get, in percent of the screen's width: a share of the column's own would wrap a moved one.
+    const WIDEST: f32;
     fn lines(&self) -> &Toasts;
     fn lines_mut(&mut self) -> &mut Toasts;
     fn view(id: ToastId) -> Self::View;
@@ -413,6 +415,8 @@ impl Lines for Toasts {
     const COLUMN: &'static str = "sf-toasts";
     const LINE: &'static str = "sf-toast";
     const PART: &'static str = "hud.toasts";
+    // tunables: const (layout: two long ones at the largest text still fit under each other)
+    const WIDEST: f32 = 60.0;
     fn lines(&self) -> &Toasts {
         self
     }
@@ -433,8 +437,7 @@ impl Lines for Toasts {
             low(node);
         } else {
             (node.left, node.top, node.bottom) = (Val::Percent(HUD_EDGE_PERCENT), Val::Percent(HUD_EDGE_PERCENT), Val::Auto);
-            // Never as far as the middle, where one looks.
-            node.width = Val::Percent(34.0);
+            node.width = Val::Auto;
             node.align_items = AlignItems::FlexStart;
         }
     }
@@ -446,6 +449,8 @@ impl Lines for Subtitles {
     const COLUMN: &'static str = "sf-subtitles";
     const LINE: &'static str = "sf-subtitle";
     const PART: &'static str = "hud.subtitles";
+    // tunables: const (layout: inside the screen's edges)
+    const WIDEST: f32 = 88.0;
     fn lines(&self) -> &Toasts {
         &self.0
     }
@@ -643,7 +648,7 @@ pub(crate) fn sync_lines<L: Lines>(
                 L::view(toast.id),
                 Node {
                     padding: UiRect::axes(Val::Px(12.0), Val::Px(4.0)),
-                    max_width: Val::Percent(92.0),
+                    max_width: Val::Vw(L::WIDEST),
                     ..Node::default()
                 },
                 BackgroundColor(faded(colors.toast_background, opacity)),
@@ -652,6 +657,8 @@ pub(crate) fn sync_lines<L: Lines>(
                     Text::new(L::label(toast)),
                     font.clone(),
                     TextColor(faded(colors.text, opacity)),
+                    // A word wider than the line breaks instead of leaving the plate.
+                    TextLayout::linebreak(bevy_text::LineBreak::WordOrCharacter),
                     Pickable::IGNORE,
                 )],
             ));

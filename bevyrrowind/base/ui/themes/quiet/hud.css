@@ -21,6 +21,12 @@
     color: var(--mw-normal);
 }
 
+/* Room for the mark of the picked one, in every row, so none moves. */
+.sf-hud-prompt-row {
+    padding-left: 12px;
+    padding-right: 12px;
+}
+
 /* The row a release of the key picks: the focus. */
 .sf-hud-prompt-row.highlight {
     color: var(--quiet-accent);
@@ -34,6 +40,10 @@
 
 #sf-message-box-panel {
     background-color: rgb(8, 8, 12);
+}
+
+#sf-message-box-button {
+    min-height: 40px;
 }
 
 #sf-message-box-button:hover {
