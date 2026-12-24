@@ -43,7 +43,7 @@ use sf_ui_bevy::{ScreenStackRes, UiRegistryRes, UiScreenRoot};
 use sf_ui_inventory::{InventoryData, InventoryTab, InventoryView, ItemCatalog, ItemInfo, StatDef};
 use sf_ui_screens::{
     ContainerEvent, ContainerIntent, ContainerScreen, InventoryEvent, InventoryGridStyle, InventoryIntent, InventoryLayout,
-    InventoryScreen, ScreenSystems, TradeScreen,
+    InventoryScreen, ScreenSystems,
 };
 use sf_stage_bevy::StageShot;
 use mw_actors::equip::{self, WeightClass};
@@ -686,8 +686,8 @@ pub fn feed_capacity(
     }
 }
 
-/// The windows [`centre_inventory`] centres (the trade window too: `dialogue/trade_screen.rs`).
-type CentredWindow = Or<(With<InventoryScreen>, With<ContainerScreen>, With<TradeScreen>)>;
+/// The windows [`centre_inventory`] centres.
+type CentredWindow = Or<(With<InventoryScreen>, With<ContainerScreen>)>;
 
 /// Centres the window once the stock screen gave its root the panel `Node` (it replaces the
 /// spawn's): absolute at the middle, offset by half the panel's fixed size.

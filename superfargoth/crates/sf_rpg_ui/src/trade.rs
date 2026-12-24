@@ -1,7 +1,7 @@
 //! The trade screen's view-model (services.md "Screens"): the container screen's two
 //! [`InventoryView`] panes (provider stock, player items), a price column from the host's
 //! quotes, and the deal bar (staged lines per side, totals, gold, balance, haggle stepper,
-//! Accept, Cancel).
+//! Accept).
 //!
 //! The view never changes a session: every input yields at most one [`ServiceRequest`] the
 //! host applies on its tick (net-ready: the same requests travel from a co-op guest). The
@@ -12,8 +12,8 @@
 //! Input (after the container screen): A or a click stages the focused stack whole (or
 //! unstages the focused bar line whole), X asks how many first, a drag onto the bar or the
 //! other pane stages, a bar line dragged back to its pane unstages. LB/RB pick a pane, the
-//! bar has its own focus (lines, the offer stepper, Accept, Cancel). B closes the count
-//! dialog, then drops a drag, then leaves the bar, then cancels the trade.
+//! bar has its own focus (lines, the offer stepper, Accept). B closes the count
+//! dialog, then drops a drag, then leaves the bar for a pane with something in it, then cancels the trade.
 //!
 //! Currency stacks are hidden from both panes (money moves only through the balance) and
 //! a stack the host did not price is greyed (the provider does not trade it), never staged.
@@ -163,7 +163,6 @@ pub enum TradeFocus {
     /// The haggle stepper on the balance.
     Offer,
     Accept,
-    Cancel,
 }
 
 /// What a drag holds.
@@ -783,16 +782,30 @@ impl TradeView {
         }
     }
 
-    /// Focus a pane (its row focus is kept).
+    /// Hover: focuses a bar line.
+    pub fn focus_line(&mut self, line: u32) {
+        if self.line(line).is_some() {
+            self.focus = TradeFocus::Line(line);
+        }
+    }
+
+    /// Whether a pane has anything to trade, or to refuse: more than currency.
+    pub fn has_rows(&self, pane: TradePane) -> bool {
+        self.pane(pane).rows().iter().any(|(_, r)| r.stack.item != self.currency)
+    }
+
+    /// Focus a pane (its row focus is kept); an empty one does not take it.
     pub fn focus_pane(&mut self, pane: TradePane) {
+        if !self.has_rows(pane) {
+            return;
+        }
         self.focus = TradeFocus::Pane(pane);
         self.last_pane = pane;
     }
 
-    /// The bar's focusable items in order: buy lines, sell lines, the offer stepper, Accept,
-    /// Cancel.
+    /// The bar's focusable items in order: buy lines, sell lines, the offer stepper, Accept.
     pub fn bar_items(&self) -> Vec<TradeFocus> {
-        let mut items: Vec<TradeFocus> = Vec::with_capacity(self.lines.len() + 3);
+        let mut items: Vec<TradeFocus> = Vec::with_capacity(self.lines.len() + 2);
         for side in [Side::Buy, Side::Sell] {
             items.extend(
                 self.lines
@@ -806,7 +819,6 @@ impl TradeView {
             items.push(TradeFocus::Offer);
         }
         items.push(TradeFocus::Accept);
-        items.push(TradeFocus::Cancel);
         items
     }
 
@@ -850,7 +862,6 @@ impl TradeView {
             TradeFocus::Line(line) => self.activate_line(line),
             TradeFocus::Offer => None,
             TradeFocus::Accept => self.accept(),
-            TradeFocus::Cancel => self.cancel(),
         }
     }
 
@@ -907,7 +918,11 @@ impl TradeView {
                     if matches!(self.focus, TradeFocus::Pane(_)) {
                         return self.cancel();
                     }
-                    self.focus = TradeFocus::Pane(self.last_pane);
+                    let last = self.last_pane;
+                    match [last, last.other()].into_iter().find(|p| self.has_rows(*p)) {
+                        Some(pane) => self.focus_pane(pane),
+                        None => return self.cancel(),
+                    }
                 }
             }
         }

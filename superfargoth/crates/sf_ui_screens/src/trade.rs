@@ -1,61 +1,63 @@
-//! The trade (barter) screen (services.md "Screens"), over `sf_rpg_ui`'s [`TradeView`]: the
-//! provider's stock on the left, the player's items on the right, the deal bar between them
-//! (staged lines per side, totals, both purses, the balance with the haggle stepper, Accept,
-//! Cancel). It reuses the inventory screen's tooltip, quantity dialog and drag ghost
-//! (`crate::inventory` shared parts), so a theme styles them alike; its own parts are
-//! `sf-trade-*`.
+//! The trade (barter) screen (services.md "Screens"), over `sf_rpg_ui`'s [`TradeView`], full screen and quiet (ui-style.md):
+//! the provider's stock at the left, the player's items at the right, each with its purse in the heading. Between them, at the top,
+//! the focused item in a fixed share of the height, so that nothing under it moves; below, the deal: what is bought and
+//! what is sold with their totals (this list scrolls), and never scrolled away the balance with the haggle stepper, the
+//! gold left, what stops the deal, Accept. It reuses the inventory screen's quantity dialog and drag ghost
+//! (`crate::inventory` shared parts).
 //!
-//! The panes are lists with a price column rather than icon grids: every row shows the
-//! pieces not staged yet and the host's whole-stack quote, and a stack the provider does not
-//! trade is greyed with the reason in its price column. Currency never shows (money moves
-//! only through the balance).
+//! Every pane row shows the pieces not staged yet and the host's whole-stack quote. A stack the provider does not trade,
+//! or that is wholly in the deal, stays as dead text that can be focused and says so in the place of its price. Currency
+//! never shows (money moves only through the balance).
 //!
 //! The screen sends intents only: every input yields at most one `ServiceRequest`, written
 //! as a [`ServiceScreenEvent`]; the host applies it on its tick, answers with service events
 //! (`screen.view.apply_event`), re-syncs the panes after item events and re-sends the price
 //! columns (`screen.view.set_prices`).
 //!
-//! Input: the d-pad moves up and down a list and sideways between a pane and the deal bar,
+//! Input: the d-pad moves up and down a list and sideways between a pane and the deal,
 //! LB/RB pick the provider or the player pane, A (or a click) stages the focused stack whole
 //! or unstages the focused line whole, X asks how many first, Y accepts, LS resets the offer,
-//! RS jumps to the bar, B closes the count dialog, then drops a drag, then leaves the bar,
-//! then cancels the trade (the screen closes itself once the view is closed). On the offer
-//! stepper, left/right step the balance by 1 and LB/RB by 10% of the deal. With a mouse:
-//! hover focuses a row, click stages, drag a row onto the bar or the other pane to stage it,
-//! drag a bar line back onto its pane to unstage it.
+//! RS jumps to the deal, B closes the count dialog, then drops a drag, then leaves the deal,
+//! then cancels the trade (the screen closes itself once the view is closed); there is no Cancel button. On the offer
+//! stepper, right makes the shown sum larger by 1 and left smaller, RB and LB by 10% of the deal. With a mouse:
+//! hover focuses a row or a line, click stages, drag a row onto the deal or the other pane to stage it,
+//! drag a line back onto its pane to unstage it.
 
 use std::collections::HashMap;
 
-use bevy_color::Color;
+use bevy_asset::AssetServer;
 use bevy_ecs::prelude::*;
 use bevy_input_focus::{FocusCause, InputFocus};
-use bevy_math::CompassOctant;
+use bevy_math::{CompassOctant, Vec2};
 use bevy_picking::Pickable;
 use bevy_picking::events::{
     PointerDrag, PointerDragDrop, PointerDragEnd, PointerDragStart, PointerOver,
 };
-use bevy_text::TextColor;
+use bevy_picking::pointer::{PointerId, PointerLocation};
 use bevy_ui::prelude::*;
-use bevy_ui::{ComputedNode, ScrollPosition, UiGlobalTransform};
-use bevy_ui_widgets::{Activate, ScrollArea};
+use bevy_ui::ScrollPosition;
+use bevy_ui_widgets::Activate;
 use sf_rpg::service::{ServiceRequest, Side, TradeRefusal};
 use sf_rpg::{Holder, RecordId, StackId};
 use sf_rpg_ui::{
     BarLine, DealBar, DealProblem, DropTarget, Held, RowBlock, TradeFocus, TradeNav, TradePane,
-    TradeRow, TradeToast, TradeView,
+    TradeToast, TradeView,
 };
 use sf_ui_bevy::{
-    ScreenStackRes, UiAction, UiActionEvent, UiFocusable, UiHandlesBack, UiNavEvent, UiOwnsFocus,
+    RichImages, ScreenStackRes, UiAction, UiActionEvent, UiHandlesBack, UiNavEvent, UiOwnsFocus,
     UiScreenRoot,
 };
+use sf_ui_inventory::{ItemInfo, PictureSubject};
 
-use crate::inventory::{SplitDialog, Tooltip, move_ghost, spawn_ghost};
+use crate::inventory::{ItemPicture, PictureRank, SplitDialog, move_ghost, spawn_ghost};
 use crate::keyed::KeyedChildren;
+use crate::kit::{self, GAP, Row};
 use crate::labels::ScreenLabels;
 use crate::legend::{LegendLabels, Words, words};
+use crate::list_screen::{DetailBlock, DetailLine, ListDetail, ListPicture, Painter, picture_row, write_detail};
 use crate::widgets::{
-    ScreenColors, StatBar, classes, label, label_in, panel_as, part, part_as, relabel, role,
-    set_disabled, show, spawn_button, spawn_framed_button, text_px, WINDOW_MAX_HEIGHT, WINDOW_MAX_WIDTH, breaks_words,
+    ScreenColors, StatBar, breaks_words, classes, label, part, part_as, relabel, role, set_disabled, set_label, show,
+    spawn_button, spawn_framed_button, text_px,
 };
 use crate::{is_target, screen_of};
 
@@ -86,29 +88,29 @@ pub struct ServiceScreenEvent {
 pub struct ServiceLabels {
     /// Localized text by label key.
     pub texts: HashMap<RecordId, String>,
-    /// Column headings: `service-item`, `-count`, `-price`.
-    pub item: String,
-    pub count: String,
+    /// The trade screen's title.
+    pub trade_title: String,
     pub price: String,
-    /// Deal bar side headings.
+    /// The headings over the two sides of a deal.
     pub buying: String,
     pub selling: String,
-    /// Price column of a stack the provider does not trade.
+    /// Under them while nothing is staged.
+    pub nothing_chosen: String,
+    /// A stack of several (`{name}`, `{n}` replaced).
+    pub several: String,
+    /// In the place of the price: a stack the provider does not trade.
     pub not_traded: String,
-    /// Count column of a stack wholly on the bar.
+    /// In the place of the price: a stack wholly in the deal.
     pub all_staged: String,
-    pub buy_total: String,
-    pub sell_total: String,
     pub your_gold: String,
-    pub merchant_gold: String,
+    /// The money of one side (`{n}` replaced).
+    pub purse: String,
     /// The provider's money when it has no limit.
     pub unlimited: String,
     /// Balance lines (`{n}` replaced).
     pub you_pay: String,
     pub you_receive: String,
     pub even: String,
-    /// The player's gold after the deal (`{n}` replaced).
-    pub after: String,
     pub reset_offer: String,
     pub accept: String,
     pub cancel: String,
@@ -133,7 +135,7 @@ pub struct ServiceLabels {
     pub level_change: String,
     /// List screen: how whole a piece is.
     pub condition: String,
-    /// List screen: the player's gold after the purchase.
+    /// The player's gold after the purchase or the deal.
     pub gold_left: String,
     pub no_entries: String,
     pub close: String,
@@ -144,22 +146,20 @@ impl Default for ServiceLabels {
         let s = |t: &str| t.to_owned();
         Self {
             texts: HashMap::new(),
-            item: s("Item"),
-            count: s("Count"),
+            trade_title: s("Barter"),
             price: s("Price"),
             buying: s("Buying"),
             selling: s("Selling"),
+            nothing_chosen: s("Nothing chosen yet."),
+            several: s("{name} ({n})"),
             not_traded: s("not traded"),
-            all_staged: s("on the bar"),
-            buy_total: s("Buy"),
-            sell_total: s("Sell"),
+            all_staged: s("in the deal"),
             your_gold: s("Your gold"),
-            merchant_gold: s("Merchant"),
-            unlimited: s("plenty"),
+            purse: s("{n} gold"),
+            unlimited: s("Plenty of gold"),
             you_pay: s("You pay {n}"),
             you_receive: s("You receive {n}"),
             even: s("Even trade"),
-            after: s("Gold after: {n}"),
             reset_offer: s("Reset"),
             accept: s("Accept"),
             cancel: s("Cancel"),
@@ -202,6 +202,13 @@ fn with_n(template: &str, n: impl std::fmt::Display) -> String {
 // ---------------------------------------------------------------- the screen
 
 const PANES: [TradePane; 2] = [TradePane::Provider, TradePane::Player];
+/// The share of the height the focused item has in the middle column; the deal has the rest.
+const ABOUT: f32 = 0.28; // tunables: const (layout grid)
+/// The least height of the focused item and of the deal. Only a small window with large text comes under their sum: there the whole
+/// middle column scrolls.
+const LEAST: [f32; 2] = [80.0, 264.0]; // tunables: const (layout grid)
+/// The largest side of the focused item's picture (as in `list_screen.rs`).
+const PICTURE: f32 = 192.0; // tunables: const (layout grid)
 
 fn pane_index(pane: TradePane) -> usize {
     match pane {
@@ -219,9 +226,13 @@ pub struct TradeScreen {
     pub view: TradeView,
     /// The provider's display name (its pane's heading).
     pub title: String,
-    /// Display names of stats (the catalog's `StatDef` labels, localized) for the tooltip.
+    /// Display names of stats (the catalog's `StatDef` labels, localized) for the focused item.
     pub stat_labels: Vec<(RecordId, String)>,
+    /// The item last focused in a pane: it stays in sight while the focus is in the deal.
+    about: Option<(TradePane, StackId)>,
     close_sent: bool,
+    /// Where the mouse stood when a key or the pad last moved the focus: rows that scroll under it there don't take it.
+    still: Option<Vec2>,
 }
 
 impl TradeScreen {
@@ -230,7 +241,9 @@ impl TradeScreen {
             view,
             title: String::new(),
             stat_labels: Vec::new(),
+            about: None,
             close_sent: false,
+            still: None,
         }
     }
 
@@ -275,34 +288,103 @@ pub enum TradeButton {
     OfferMore,
     OfferReset,
     Accept,
-    Cancel,
     CountLess,
     CountMore,
     CountOk,
     CountCancel,
 }
 
-/// What a pane row shows: its trade state, name, focused, held.
-type RowState = (TradeRow, String, bool, bool);
-/// What a bar line shows: the line, its item name, focused, held.
-type LineState = (BarLine, String, bool, bool);
 /// What a line stages, its price left out.
 type Staged = (Side, Holder, StackId, u32);
+
+/// What a row of a pane or a line of the deal says.
+#[derive(Clone, Debug, PartialEq)]
+struct Shown {
+    name: String,
+    value: String,
+    /// It cannot be staged: dead text.
+    off: bool,
+    held: bool,
+    picture: Option<ListPicture>,
+}
+
+/// The entities of a row of a pane or a line of the deal, and what they say.
+#[derive(Debug)]
+struct Drawn {
+    row: Row,
+    picture: Option<Entity>,
+    seen: Option<Shown>,
+}
+
+impl Drawn {
+    fn spawn(
+        commands: &mut Commands,
+        list: Entity,
+        name: &'static str,
+        picture: Option<&ListPicture>,
+        painter: &mut Painter,
+        colors: &ScreenColors,
+    ) -> Self {
+        let (row, picture) = picture_row(commands, list, name, picture, painter, colors);
+        // The name takes what the price leaves: sized by its own words it ends up letter under letter.
+        commands.entity(row.label).entry::<Node>().and_modify(|mut node| {
+            node.flex_grow = 1.0;
+            node.flex_basis = Val::Px(0.0);
+        });
+        // Words may stand here, not only a price: in a very narrow column they wrap.
+        commands.entity(row.value).insert(breaks_words()).entry::<Node>().and_modify(|mut node| {
+            node.flex_shrink = 1.0;
+            node.min_width = Val::Px(0.0);
+        });
+        Self { row, picture, seen: None }
+    }
+
+    /// Writes what changed, in place.
+    fn write(&mut self, commands: &mut Commands, name: &'static str, now: Shown, painter: &mut Painter, colors: &ScreenColors) {
+        if self.seen.as_ref() == Some(&now) {
+            return;
+        }
+        let (color, quiet) = if now.off { (colors.unavailable, colors.unavailable) } else { (colors.text, colors.muted) };
+        commands.entity(self.row.button).insert(classes(name, &[(role::ROW, true), ("disabled", now.off), ("held", now.held)]));
+        set_label(commands, self.row.label, now.name.clone(), color);
+        set_label(commands, self.row.value, now.value.clone(), quiet);
+        if let (Some(node), Some(picture)) = (self.picture, &now.picture)
+            && self.seen.as_ref().is_some_and(|s| s.picture != now.picture)
+        {
+            painter.write(commands, node, picture);
+        }
+        self.seen = Some(now);
+    }
+}
 
 #[derive(Debug)]
 struct PaneParts {
     root: Entity,
     title: Entity,
+    gold: Entity,
+    /// Said while the pane has no row.
+    empty: Entity,
+    list: Entity,
     rows: KeyedChildren<StackId>,
-    shown: HashMap<StackId, RowState>,
-    /// (active, title) shown now.
-    seen: Option<(bool, String)>,
+    drawn: HashMap<StackId, Drawn>,
 }
 
+/// One side of the deal: its heading with the total, its lines. Hidden while it has none.
 #[derive(Debug)]
 struct BarSide {
+    root: Entity,
+    total: Entity,
+    list: Entity,
     lines: KeyedChildren<u32>,
-    shown: HashMap<u32, LineState>,
+    drawn: HashMap<u32, Drawn>,
+}
+
+/// The place of the focused item.
+#[derive(Debug)]
+struct AboutParts {
+    picture: Entity,
+    words: Entity,
+    seen: Option<(String, PictureSubject, ListDetail)>,
 }
 
 /// The screen's parts and what they show.
@@ -310,22 +392,20 @@ struct BarSide {
 pub struct TradeParts {
     panes: [PaneParts; 2],
     bar: Entity,
+    about: AboutParts,
     /// Buy lines, then sell lines.
     sides: [BarSide; 2],
-    totals: Entity,
-    gold: Entity,
-    offer_row: Entity,
+    nothing: Entity,
+    /// `-`, `+`, Reset: only with a provider who haggles.
+    stepper: [Entity; 3],
     offer: Entity,
-    after: Entity,
+    gold_left: Row,
     note: Entity,
     accept: Entity,
-    cancel: Entity,
-    /// The deal bar and whether an accept is pending, as shown.
+    /// The deal and whether an accept is pending, as shown.
     seen: Option<(DealBar, bool)>,
     /// The toast shown and what was staged when it was raised (cleared when that changes).
     toast: Option<(String, Vec<Staged>)>,
-    note_seen: String,
-    tooltip: Tooltip,
     count: SplitDialog,
     ghost: Entity,
 }
@@ -346,25 +426,56 @@ impl TradeParts {
         self.panes[pane_index(pane)].rows.iter().map(|(k, e)| (*k, e))
     }
 
-    /// The deal-bar widget (a drop target).
+    /// The middle column (a drop target).
     pub fn bar(&self) -> Entity {
         self.bar
     }
 
-    /// The bar entry of session line `line`.
+    /// The deal's entry of session line `line`.
     pub fn line_of(&self, line: u32) -> Option<Entity> {
         self.sides.iter().find_map(|s| s.lines.get(&line))
     }
 
-    pub fn totals(&self) -> Entity {
-        self.totals
+    /// The total over the lines of `side`.
+    pub fn total(&self, side: Side) -> Entity {
+        self.sides[pane_index(TradePane::of_side(side))].total
+    }
+
+    /// The lines of `side` with their heading; hidden while there are none.
+    pub fn side(&self, side: Side) -> Entity {
+        self.sides[pane_index(TradePane::of_side(side))].root
+    }
+
+    /// Said while nothing is staged.
+    pub fn nothing(&self) -> Entity {
+        self.nothing
+    }
+
+    /// The money in the heading of `pane`.
+    pub fn purse(&self, pane: TradePane) -> Entity {
+        self.panes[pane_index(pane)].gold
+    }
+
+    /// The player's gold after the deal.
+    pub fn gold_left(&self) -> Entity {
+        self.gold_left.value
+    }
+
+    /// What is said of the focused item.
+    pub fn about(&self) -> Entity {
+        self.about.words
+    }
+
+    /// `-`, `+`, Reset.
+    pub fn stepper(&self) -> [Entity; 3] {
+        self.stepper
     }
 
     pub fn offer(&self) -> Entity {
         self.offer
     }
 
-    /// The problem or toast line on the bar.
+    /// The problem or toast line under the deal.
     pub fn note(&self) -> Entity {
         self.note
     }
@@ -373,153 +484,74 @@ impl TradeParts {
         self.accept
     }
 
-    pub fn cancel(&self) -> Entity {
-        self.cancel
-    }
-
-    pub fn tooltip(&self) -> Entity {
-        self.tooltip.root
-    }
-
     pub fn count_dialog(&self) -> Entity {
         self.count.root
     }
 }
 
-/// A column's node: the name column grows, the others keep a fixed width.
-fn column(grow: bool) -> Node {
-    if grow {
-        Node {
-            flex_grow: 1.0,
-            ..Node::default()
-        }
-    } else {
-        Node {
-            width: text_px(72.0),
-            flex_shrink: 0.0,
-            ..Node::default()
-        }
-    }
+/// A line with one text at the left and one at the right, set in like the rows under it.
+fn heading(commands: &mut Commands, parent: Entity, name: &'static str) -> Entity {
+    let node = Node {
+        flex_shrink: 0.0,
+        // A long name has the line to itself.
+        flex_wrap: FlexWrap::Wrap,
+        justify_content: JustifyContent::SpaceBetween,
+        align_items: AlignItems::Center,
+        column_gap: text_px(GAP[2]),
+        margin: UiRect::bottom(text_px(GAP[0])),
+        padding: UiRect::horizontal(text_px(GAP[1] * 2.0)),
+        ..Node::default()
+    };
+    commands.spawn((part(name), node, ChildOf(parent))).id()
 }
 
-/// A scrolling list node under `parent`.
-fn spawn_list(commands: &mut Commands, parent: Entity, name: &'static str) -> Entity {
-    commands
-        .spawn((
-            part_as(name, role::BOX),
-            Node {
-                flex_direction: FlexDirection::Column,
-                row_gap: Val::Px(2.0),
-                flex_grow: 1.0,
-                flex_basis: Val::Px(0.0),
-                min_height: Val::Px(0.0),
-                overflow: Overflow::scroll_y(),
-                ..Node::default()
-            },
-            ScrollPosition::default(),
-            ScrollArea,
-            ChildOf(parent),
-        ))
-        .id()
+/// A column of `share` of its parent, whose own children keep their places.
+fn column(commands: &mut Commands, parent: Entity, name: &'static str, share: f32) -> Entity {
+    let node = Node {
+        flex_direction: FlexDirection::Column,
+        flex_grow: share,
+        flex_basis: Val::Px(0.0),
+        min_width: Val::Px(0.0),
+        min_height: Val::Px(0.0),
+        ..Node::default()
+    };
+    commands.spawn((part(name), node, ChildOf(parent))).id()
 }
 
-fn spawn_pane(
-    commands: &mut Commands,
-    parent: Entity,
-    pane: TradePane,
-    labels: &ServiceLabels,
-    colors: &ScreenColors,
-) -> PaneParts {
-    let root = commands
-        .spawn((
-            part("sf-trade-pane"),
-            Node {
-                flex_grow: 1.0,
-                flex_basis: Val::Px(0.0),
-                min_height: Val::Px(0.0),
-                flex_direction: FlexDirection::Column,
-                row_gap: Val::Px(4.0),
-                ..Node::default()
-            },
-            TradePaneRoot(pane),
-            ChildOf(parent),
-        ))
+fn spawn_pane(commands: &mut Commands, parent: Entity, pane: TradePane, labels: &ScreenLabels, colors: &ScreenColors) -> PaneParts {
+    let root = column(commands, parent, "sf-trade-pane", 1.0);
+    commands.entity(root).insert(TradePaneRoot(pane));
+    let head = heading(commands, root, "sf-trade-pane-head");
+    let title = commands.spawn((label("sf-trade-pane-title", "", colors), breaks_words(), ChildOf(head))).id();
+    let gold = commands.spawn((label("sf-trade-pane-gold", "", colors), ChildOf(head))).insert(Node { flex_shrink: 0.0, ..Node::default() }).id();
+    let empty = kit::group(commands, root, "sf-trade-empty", labels.inventory_empty.clone(), colors);
+    let list = kit::list(commands, root, "sf-trade-list", 1.0);
+    PaneParts { root, title, gold, empty, list, rows: KeyedChildren::new(list), drawn: HashMap::new() }
+}
+
+fn spawn_side(commands: &mut Commands, parent: Entity, [name, list]: [&'static str; 2], title: &str, colors: &ScreenColors) -> BarSide {
+    let node = Node { display: Display::None, flex_direction: FlexDirection::Column, flex_shrink: 0.0, margin: UiRect::top(text_px(GAP[2])), ..Node::default() };
+    let root = commands.spawn((part(name), node, ChildOf(parent))).id();
+    let head = heading(commands, root, "sf-trade-side-head");
+    commands.spawn((kit::small_text("sf-trade-side-title", title, colors), ChildOf(head)));
+    let total = commands.spawn((kit::small_text("sf-trade-side-total", "", colors), ChildOf(head))).id();
+    let node = Node { flex_direction: FlexDirection::Column, flex_shrink: 0.0, ..Node::default() };
+    let list = commands.spawn((part(list), node, ChildOf(root))).id();
+    BarSide { root, total, list, lines: KeyedChildren::new(list), drawn: HashMap::new() }
+}
+
+/// The focused item's place: its picture, and its words in a list of their own.
+fn spawn_about(commands: &mut Commands, bar: Entity, colors: &ScreenColors) -> AboutParts {
+    let node = Node { flex_grow: ABOUT, flex_shrink: 0.0, flex_basis: Val::Px(0.0), min_height: text_px(LEAST[0]), column_gap: text_px(GAP[2]), ..Node::default() };
+    let root = commands.spawn((part("sf-trade-about"), node, ChildOf(bar))).id();
+    let words = kit::list(commands, root, "sf-trade-about-words", 1.0);
+    let node = Node { display: Display::None, height: Val::Percent(100.0), max_height: text_px(PICTURE), aspect_ratio: Some(1.0), flex_shrink: 0.0, ..Node::default() };
+    let picture = commands
+        .spawn((part_as("sf-trade-picture", role::CELL), node, BackgroundColor(colors.cell), ImageNode::default(), Pickable::IGNORE, ChildOf(root)))
         .id();
-    let title = commands
-        .spawn((label("sf-trade-pane-title", "", colors), ChildOf(root)))
-        .id();
-    let header = commands
-        .spawn((
-            part("sf-trade-header"),
-            Node {
-                column_gap: Val::Px(8.0),
-                padding: UiRect::horizontal(Val::Px(6.0)),
-                ..Node::default()
-            },
-            ChildOf(root),
-        ))
-        .id();
-    for (name, text, grow) in [
-        ("sf-trade-header-name", &labels.item, true),
-        ("sf-trade-header-count", &labels.count, false),
-        ("sf-trade-header-price", &labels.price, false),
-    ] {
-        commands.spawn((
-            label_in(name, text.clone(), colors.muted, colors),
-            column(grow),
-            breaks_words(),
-            ChildOf(header),
-        ));
-    }
-    let list = spawn_list(commands, root, "sf-trade-list");
-    PaneParts {
-        root,
-        title,
-        rows: KeyedChildren::new(list),
-        shown: HashMap::new(),
-        seen: None,
-    }
+    AboutParts { picture, words, seen: None }
 }
 
-/// A focusable row (pane row or bar line) with the fallback look.
-fn row_node(colors: &ScreenColors, name: &'static str) -> impl Bundle {
-    (
-        part(name),
-        Node {
-            column_gap: Val::Px(8.0),
-            padding: UiRect::axes(Val::Px(6.0), Val::Px(2.0)),
-            align_items: AlignItems::Center,
-            flex_shrink: 0.0,
-            ..Node::default()
-        },
-        BackgroundColor(colors.cell),
-        bevy_ui_widgets::Button,
-        UiFocusable,
-    )
-}
-
-/// Redraws a row's three columns (the row entity stays).
-fn draw_columns(
-    commands: &mut Commands,
-    row: Entity,
-    names: [&'static str; 3],
-    texts: [String; 3],
-    color: Color,
-    colors: &ScreenColors,
-) {
-    commands.entity(row).despawn_related::<Children>();
-    for (i, (name, text)) in names.into_iter().zip(texts).enumerate() {
-        commands.spawn((
-            label_in(name, text, color, colors),
-            column(i == 0),
-            breaks_words(),
-            Pickable::IGNORE,
-            ChildOf(row),
-        ));
-    }
-}
-
-#[allow(clippy::too_many_lines)]
 pub(crate) fn spawn_trade(
     mut commands: Commands,
     colors: Res<ScreenColors>,
@@ -529,136 +561,59 @@ pub(crate) fn spawn_trade(
 ) {
     let colors = &*colors;
     for root in &roots {
-        commands.entity(root).insert(panel_as(
-            "sf-trade",
-            role::WINDOW,
-            Node {
-                flex_direction: FlexDirection::Column,
-                padding: UiRect::all(Val::Px(12.0)),
-                row_gap: Val::Px(8.0),
-                width: text_px(1100.0),
-                height: text_px(600.0),
-                max_width: WINDOW_MAX_WIDTH,
-                max_height: WINDOW_MAX_HEIGHT,
-                ..Node::default()
-            },
-            colors,
-        ));
-        let row = commands
-            .spawn((
-                part("sf-trade-panes"),
-                Node {
-                    flex_grow: 1.0,
-                    min_height: Val::Px(0.0),
-                    column_gap: Val::Px(12.0),
-                    ..Node::default()
-                },
-                ChildOf(root),
-            ))
-            .id();
-        // Children in spawn order: provider pane, deal bar, player pane.
-        let provider = spawn_pane(&mut commands, row, TradePane::Provider, &service, colors);
-        let bar = commands
-            .spawn((
-                part("sf-trade-bar"),
-                Node {
-                    width: text_px(320.0),
-                    flex_shrink: 0.0,
-                    min_height: Val::Px(0.0),
-                    flex_direction: FlexDirection::Column,
-                    row_gap: Val::Px(4.0),
-                    ..Node::default()
-                },
-                TradeBarRoot,
-                ChildOf(row),
-            ))
-            .id();
-        let sides = [
-            ("sf-trade-bar-buy-title", &service.buying, "sf-trade-bar-buy"),
-            ("sf-trade-bar-sell-title", &service.selling, "sf-trade-bar-sell"),
-        ]
-        .map(|(title, text, list)| {
-            commands.spawn((label(title, text.clone(), colors), ChildOf(bar)));
-            BarSide {
-                lines: KeyedChildren::new(spawn_list(&mut commands, bar, list)),
-                shown: HashMap::new(),
-            }
+        let body = kit::full_screen(&mut commands, root, "sf-trade", service.trade_title.clone(), colors).body;
+        // Children in spawn order: provider pane, the middle, player pane.
+        let provider = spawn_pane(&mut commands, body, TradePane::Provider, &labels, colors);
+        let bar = kit::list(&mut commands, body, "sf-trade-bar", 1.0);
+        commands.entity(bar).insert(TradeBarRoot);
+        let about = spawn_about(&mut commands, bar, colors);
+        let deal = column(&mut commands, bar, "sf-trade-deal", 1.0 - ABOUT);
+        commands.entity(deal).entry::<Node>().and_modify(|mut node| {
+            node.flex_shrink = 0.0;
+            node.min_height = text_px(LEAST[1]);
         });
-        let totals = commands
-            .spawn((label("sf-trade-totals", "", colors), ChildOf(bar)))
-            .id();
-        let gold = commands
-            .spawn((label("sf-trade-gold", "", colors), ChildOf(bar)))
-            .id();
-        let offer_row = commands
-            .spawn((
-                part("sf-trade-offer-row"),
-                Node {
-                    column_gap: Val::Px(4.0),
-                    align_items: AlignItems::Center,
-                    display: Display::None,
-                    ..Node::default()
-                },
-                ChildOf(bar),
-            ))
-            .id();
-        let mut offer = Entity::PLACEHOLDER;
-        for (name, text, kind) in [
-            ("sf-trade-offer-less", "-".to_owned(), TradeButton::OfferLess),
-            ("sf-trade-offer", String::new(), TradeButton::Offer),
-            ("sf-trade-offer-more", "+".to_owned(), TradeButton::OfferMore),
-            ("sf-trade-offer-reset", service.reset_offer.clone(), TradeButton::OfferReset),
-        ] {
-            // Reset is a framed button; the -/+ steppers and the offer itself are bare.
-            let (e, _) = if kind == TradeButton::OfferReset {
-                spawn_framed_button(&mut commands, Some(offer_row), name, text, colors)
-            } else {
-                spawn_button(&mut commands, Some(offer_row), name, text, colors)
-            };
-            commands.entity(e).insert(kind);
-            if kind == TradeButton::Offer {
-                offer = e;
-            }
-        }
-        let after = commands
-            .spawn((label("sf-trade-after", "", colors), ChildOf(bar)))
-            .id();
-        let note = commands
-            .spawn((
-                label_in("sf-trade-note", "", colors.bar_fill, colors),
-                ChildOf(bar),
-            ))
-            .id();
-        let buttons = commands
-            .spawn((
-                part("sf-trade-buttons"),
-                Node {
-                    column_gap: Val::Px(8.0),
-                    justify_content: JustifyContent::FlexEnd,
-                    ..Node::default()
-                },
-                ChildOf(bar),
-            ))
-            .id();
-        let (accept, _) = spawn_framed_button(
-            &mut commands,
-            Some(buttons),
-            "sf-trade-accept",
-            service.accept.clone(),
-            colors,
-        );
-        commands.entity(accept).insert(TradeButton::Accept);
-        let (cancel, _) = spawn_framed_button(
-            &mut commands,
-            Some(buttons),
-            "sf-trade-cancel",
-            service.cancel.clone(),
-            colors,
-        );
-        commands.entity(cancel).insert(TradeButton::Cancel);
-        let player = spawn_pane(&mut commands, row, TradePane::Player, &service, colors);
+        let lines = kit::list(&mut commands, deal, "sf-trade-lines", 1.0);
+        let nothing = kit::group(&mut commands, lines, "sf-trade-nothing", service.nothing_chosen.clone(), colors);
+        let sides = [
+            (["sf-trade-buy", "sf-trade-buy-lines"], &service.buying),
+            (["sf-trade-sell", "sf-trade-sell-lines"], &service.selling),
+        ]
+        .map(|(names, title)| spawn_side(&mut commands, lines, names, title, colors));
 
-        let tooltip = Tooltip::spawn(&mut commands, root, colors);
+        let node = Node { flex_direction: FlexDirection::Column, flex_shrink: 0.0, row_gap: text_px(GAP[1]), margin: UiRect::top(text_px(GAP[2])), ..Node::default() };
+        let foot = commands.spawn((part("sf-trade-foot"), node, ChildOf(deal))).id();
+        let node = Node { column_gap: text_px(GAP[1]), align_items: AlignItems::Center, ..Node::default() };
+        let line = commands.spawn((part("sf-trade-offer-row"), node, ChildOf(foot))).id();
+        let less = spawn_framed_button(&mut commands, Some(line), "sf-trade-offer-less", "-", colors).0;
+        let (offer, words) = spawn_button(&mut commands, Some(line), "sf-trade-offer", "", colors);
+        let more = spawn_framed_button(&mut commands, Some(line), "sf-trade-offer-more", "+", colors).0;
+        let reset = spawn_framed_button(&mut commands, Some(line), "sf-trade-offer-reset", service.reset_offer.clone(), colors).0;
+        // The balance takes what the buttons leave, so they stay in place whatever it says.
+        commands.entity(offer).entry::<Node>().and_modify(|mut node| {
+            node.flex_grow = 1.0;
+            node.flex_shrink = 1.0;
+            node.flex_basis = Val::Px(0.0);
+            node.min_width = Val::Px(0.0);
+        });
+        commands.entity(words).insert(Pickable::IGNORE);
+        let gold_left = fact(&mut commands, foot, "sf-trade-gold-left", service.gold_left.clone(), colors);
+        // Its room is there without words, so nothing moves when it speaks.
+        let node = Node { flex_shrink: 0.0, min_height: text_px(GAP[2] + GAP[0]), padding: UiRect::horizontal(text_px(GAP[1] * 2.0)), ..Node::default() };
+        let room = commands.spawn((part("sf-trade-note-room"), node, ChildOf(foot))).id();
+        let note = commands.spawn((label("sf-trade-note", "", colors), breaks_words(), ChildOf(room))).id();
+        let accept = spawn_framed_button(&mut commands, Some(foot), "sf-trade-accept", service.accept.clone(), colors).0;
+        commands.entity(accept).entry::<Node>().and_modify(|mut node| node.align_self = AlignSelf::End);
+        for (button, kind) in [
+            (less, TradeButton::OfferLess),
+            (offer, TradeButton::Offer),
+            (more, TradeButton::OfferMore),
+            (reset, TradeButton::OfferReset),
+            (accept, TradeButton::Accept),
+        ] {
+            commands.entity(button).insert(kind);
+        }
+        let player = spawn_pane(&mut commands, body, TradePane::Player, &labels, colors);
+
         let count = SplitDialog::spawn(
             &mut commands,
             root,
@@ -676,23 +631,28 @@ pub(crate) fn spawn_trade(
         commands.entity(root).insert(TradeParts {
             panes: [provider, player],
             bar,
+            about,
             sides,
-            totals,
-            gold,
-            offer_row,
+            nothing,
+            stepper: [less, more, reset],
             offer,
-            after,
+            gold_left,
             note,
             accept,
-            cancel,
             seen: None,
             toast: None,
-            note_seen: String::new(),
-            tooltip,
             count,
             ghost,
         });
     }
+}
+
+/// A line of the foot, which is no list: `text` at the left, a value at the right.
+fn fact(commands: &mut Commands, parent: Entity, name: &'static str, text: String, colors: &ScreenColors) -> Row {
+    let line = heading(commands, parent, name);
+    let words = commands.spawn((label("sf-trade-fact", text, colors), breaks_words(), ChildOf(line))).id();
+    let value = commands.spawn((label("sf-trade-fact-value", "", colors), ChildOf(line))).insert(Node { flex_shrink: 0.0, ..Node::default() }).id();
+    Row { button: line, label: words, value }
 }
 
 /// The display name of a pane stack (the item id when the pane no longer has it).
@@ -754,7 +714,27 @@ fn problem_text(problem: Option<DealProblem>, labels: &ServiceLabels) -> String 
     }
 }
 
-/// The view → both panes, the deal bar, the tooltip, the count dialog and `InputFocus`.
+/// `name`, and how many there are when more than one.
+fn counted(name: &str, n: u32, labels: &ServiceLabels) -> String {
+    if n > 1 { with_n(&labels.several, n).replace("{name}", name) } else { name.to_owned() }
+}
+
+/// What is said of the focused item: its line, what it weighs and is worth, its numbers.
+fn detail_of(info: &ItemInfo, stats: &[(RecordId, String)], labels: &ScreenLabels) -> ListDetail {
+    let line = |name: &str, value: String| DetailLine { name: name.to_owned(), value, ..DetailLine::default() };
+    let mut lines = vec![line(&labels.weight, info.weight.to_string()), line(&labels.value, info.value.to_string())];
+    lines.extend(info.stats.iter().map(|(id, value)| {
+        let name = stats.iter().find(|(stat, _)| stat == id).map_or(id.as_str(), |(_, name)| name.as_str());
+        line(name, value.to_string())
+    }));
+    ListDetail {
+        notes: info.line.iter().flat_map(|l| l.lines()).map(str::to_owned).collect(),
+        blocks: vec![DetailBlock { lines, ..DetailBlock::default() }],
+        ..ListDetail::default()
+    }
+}
+
+/// The view → both panes, the focused item, the deal, the count dialog and `InputFocus`.
 /// Writes only what changed.
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(crate) fn sync_trade(
@@ -763,15 +743,15 @@ pub(crate) fn sync_trade(
     labels: Res<ScreenLabels>,
     service: Res<ServiceLabels>,
     stack: Res<ScreenStackRes>,
-    geometry: Query<(&ComputedNode, &UiGlobalTransform)>,
-    mut screens: Query<(Entity, &UiScreenRoot, &mut TradeScreen, &mut TradeParts)>,
+    (mut images, server): (Option<ResMut<RichImages>>, Option<Res<AssetServer>>),
+    mut screens: Query<(&UiScreenRoot, &mut TradeScreen, &mut TradeParts)>,
     mut nodes: Query<&mut Node>,
     mut bars: Query<&mut StatBar>,
     mut focus: ResMut<InputFocus>,
 ) {
     let colors = &*colors;
     let service = &*service;
-    for (root_entity, root, mut screen, mut parts) in &mut screens {
+    for (root, mut screen, mut parts) in &mut screens {
         // The focus and the toast are taken and drawn right here: no change that anyone waits for.
         let screen = screen.bypass_change_detection();
         let parts = &mut *parts;
@@ -779,171 +759,120 @@ pub(crate) fn sync_trade(
         settle_focus(view);
         let focus_now = view.focus();
         let held = view.held();
+        let deal = view.deal();
+        let mut painter = Painter { images: images.as_deref_mut(), server: server.as_deref() };
+        let mut shown = |entity: Entity, on: bool| {
+            if let Ok(mut node) = nodes.get_mut(entity) {
+                show(&mut node, on);
+            }
+        };
 
         for pane in PANES {
             let p = &mut parts.panes[pane_index(pane)];
-            let is_active = focus_now == TradeFocus::Pane(pane);
-            let title = match pane {
-                TradePane::Provider => screen.title.clone(),
-                TradePane::Player => labels.inventory.clone(),
+            let (title, gold) = match pane {
+                TradePane::Provider => (&screen.title, deal.merchant_gold.map_or_else(|| service.unlimited.clone(), |g| with_n(&service.purse, g))),
+                TradePane::Player => (&labels.inventory, with_n(&service.purse, deal.player_gold)),
             };
-            let key = (is_active, title);
-            if p.seen.as_ref() != Some(&key) {
-                commands
-                    .entity(p.root)
-                    .insert(classes("sf-trade-pane", &[("active", is_active)]));
-                let color = if is_active { colors.new } else { colors.text };
-                commands
-                    .entity(p.title)
-                    .insert((Text::new(key.1.clone()), TextColor(color)));
-                p.seen = Some(key);
-            }
+            set_label(&mut commands, p.title, title.clone(), colors.text);
+            set_label(&mut commands, p.gold, gold, colors.text);
 
             let rows = view.rows(pane);
-            let focused = view.pane(pane).focus();
-            p.rows
-                .sync(&mut commands, rows.iter().map(|r| r.stack), |commands, stack| {
-                    commands
-                        .spawn((
-                            row_node(colors, "sf-trade-row"),
-                            TradeRowPart {
-                                pane,
-                                stack: *stack,
-                            },
-                        ))
-                        .id()
-                });
-            p.shown.retain(|k, _| rows.iter().any(|r| r.stack == *k));
+            let info = |stack: StackId| view.pane(pane).row(stack).map(|r| &r.info);
+            let (list, drawn) = (p.list, &mut p.drawn);
+            p.rows.sync(&mut commands, rows.iter().map(|r| r.stack), |commands, stack| {
+                let picture = info(*stack).map(ListPicture::of);
+                let made = Drawn::spawn(commands, list, "sf-trade-row", picture.as_ref(), &mut painter, colors);
+                let button = made.row.button;
+                commands.entity(button).insert(TradeRowPart { pane, stack: *stack });
+                drawn.insert(*stack, made);
+                button
+            });
+            p.drawn.retain(|k, _| rows.iter().any(|r| r.stack == *k));
             for row in &rows {
-                let Some(entity) = p.rows.get(&row.stack) else {
-                    continue;
+                let (Some(drawn), Some(info)) = (p.drawn.get_mut(&row.stack), info(row.stack)) else { continue };
+                let now = Shown {
+                    name: counted(&info.name, row.available, service),
+                    value: match (row.blocked, row.price) {
+                        (Some(RowBlock::NotTraded), _) | (_, None) => service.not_traded.clone(),
+                        (Some(RowBlock::AllStaged), _) => service.all_staged.clone(),
+                        (None, Some(price)) => price.to_string(),
+                    },
+                    off: row.blocked.is_some(),
+                    held: held == Some(Held::Stack { pane, stack: row.stack }),
+                    picture: Some(ListPicture::of(info)),
                 };
-                let name = view
-                    .pane(pane)
-                    .row(row.stack)
-                    .map(|r| r.info.name.clone())
-                    .unwrap_or_default();
-                let is_focused = is_active && focused == Some(row.stack);
-                let is_held = held
-                    == Some(Held::Stack {
-                        pane,
-                        stack: row.stack,
-                    });
-                let state: RowState = (*row, name, is_focused, is_held);
-                if p.shown.get(&row.stack) == Some(&state) {
-                    continue;
-                }
-                let blocked = row.blocked.is_some();
-                commands.entity(entity).insert(classes(
-                    "sf-trade-row",
-                    &[("blocked", blocked), ("focused", is_focused), ("held", is_held)],
-                ));
-                let count = if row.blocked == Some(RowBlock::AllStaged) {
-                    service.all_staged.clone()
-                } else {
-                    row.available.to_string()
-                };
-                let price = match (row.blocked, row.price) {
-                    (Some(RowBlock::NotTraded), _) | (_, None) => service.not_traded.clone(),
-                    (_, Some(price)) => price.to_string(),
-                };
-                let color = if blocked {
-                    colors.unavailable
-                } else {
-                    colors.text
-                };
-                draw_columns(
-                    &mut commands,
-                    entity,
-                    ["sf-trade-row-name", "sf-trade-row-count", "sf-trade-row-price"],
-                    [state.1.clone(), count, price],
-                    color,
-                    colors,
-                );
-                p.shown.insert(row.stack, state);
+                drawn.write(&mut commands, "sf-trade-row", now, &mut painter, colors);
             }
+            shown(p.empty, rows.is_empty());
         }
 
-        // The deal bar.
-        let deal = view.deal();
-        for (s, lines) in [(0, &deal.buy), (1, &deal.sell)] {
-            let side = &mut parts.sides[s];
-            side.lines
-                .sync(&mut commands, lines.iter().map(|l| l.line), |commands, line| {
-                    commands
-                        .spawn((row_node(colors, "sf-trade-line"), TradeLinePart(*line)))
-                        .id()
-                });
-            side.shown.retain(|k, _| lines.iter().any(|l| l.line == *k));
+        // The focused item; the last one while the focus is in the deal.
+        if let Some(at) = view.focused_stack() {
+            screen.about = Some(at);
+        }
+        let info = screen.about.and_then(|(pane, stack)| view.pane(pane).row(stack)).map(|r| &r.info);
+        let about = info.map(|info| (info.name.clone(), PictureSubject::of(info), detail_of(info, &screen.stat_labels, &labels)));
+        if parts.about.seen != about {
+            commands.entity(parts.about.words).despawn_children().insert(ScrollPosition::default());
+            if let Some((name, picture, detail)) = &about {
+                write_detail(&mut commands, parts.about.words, (name, None), detail, &mut painter, colors);
+                commands.entity(parts.about.picture).insert(ItemPicture { item: Some(picture.clone()), icon: None, rank: PictureRank::Focused });
+            }
+            // Only a model gives a large picture; an icon is never enlarged.
+            shown(parts.about.picture, about.as_ref().is_some_and(|(_, picture, _)| picture.model.is_some()));
+            parts.about.seen = about;
+        }
+
+        // The deal.
+        for (side, lines, total) in [(0, &deal.buy, deal.buy_total), (1, &deal.sell, deal.sell_total)] {
+            let side = &mut parts.sides[side];
+            let info = |line: &BarLine| view.pane(TradePane::of_side(line.side)).row(line.stack).map(|r| &r.info);
+            let (list, drawn) = (side.list, &mut side.drawn);
+            side.lines.sync(&mut commands, lines.iter().map(|l| l.line), |commands, key| {
+                let picture = lines.iter().find(|l| l.line == *key).and_then(info).map(ListPicture::of);
+                let made = Drawn::spawn(commands, list, "sf-trade-line", picture.as_ref(), &mut painter, colors);
+                let button = made.row.button;
+                commands.entity(button).insert(TradeLinePart(*key));
+                drawn.insert(*key, made);
+                button
+            });
+            side.drawn.retain(|k, _| lines.iter().any(|l| l.line == *k));
             for line in lines {
-                let Some(entity) = side.lines.get(&line.line) else {
-                    continue;
-                };
+                let Some(drawn) = side.drawn.get_mut(&line.line) else { continue };
                 let name = stack_name(view, TradePane::of_side(line.side), line.stack, &line.item);
-                let is_focused = focus_now == TradeFocus::Line(line.line);
-                let is_held = held == Some(Held::Line(line.line));
-                let state: LineState = (line.clone(), name, is_focused, is_held);
-                if side.shown.get(&line.line) == Some(&state) {
-                    continue;
-                }
-                commands.entity(entity).insert(classes(
-                    "sf-trade-line",
-                    &[
-                        ("buy", line.side == Side::Buy),
-                        ("focused", is_focused),
-                        ("held", is_held),
-                    ],
-                ));
-                draw_columns(
-                    &mut commands,
-                    entity,
-                    ["sf-trade-line-name", "sf-trade-line-count", "sf-trade-line-price"],
-                    [state.1.clone(), line.count.to_string(), line.price.to_string()],
-                    colors.text,
-                    colors,
-                );
-                side.shown.insert(line.line, state);
+                let now = Shown {
+                    name: counted(&name, line.count, service),
+                    value: line.price.to_string(),
+                    off: false,
+                    held: held == Some(Held::Line(line.line)),
+                    picture: info(line).map(ListPicture::of),
+                };
+                drawn.write(&mut commands, "sf-trade-line", now, &mut painter, colors);
             }
+            set_label(&mut commands, side.total, total.to_string(), colors.muted);
+            shown(side.root, !lines.is_empty());
         }
+        shown(parts.nothing, deal.buy.is_empty() && deal.sell.is_empty());
 
-        let accepting = view.is_accepting();
-        let deal_key = (deal.clone(), accepting);
+        let deal_key = (deal.clone(), view.is_accepting());
         if parts.seen.as_ref() != Some(&deal_key) {
-            commands.entity(parts.totals).insert(Text::new(format!(
-                "{} {}   {} {}",
-                service.buy_total, deal.buy_total, service.sell_total, deal.sell_total
-            )));
-            let merchant = deal
-                .merchant_gold
-                .map_or_else(|| service.unlimited.clone(), |g| g.to_string());
-            commands.entity(parts.gold).insert(Text::new(format!(
-                "{} {}   {} {merchant}",
-                service.your_gold, deal.player_gold, service.merchant_gold
-            )));
-            if let Ok(mut node) = nodes.get_mut(parts.offer_row) {
-                show(&mut node, deal.haggle);
+            for button in parts.stepper {
+                shown(button, deal.haggle);
             }
-            commands
-                .entity(parts.offer)
-                .insert(classes("sf-trade-offer", &[("haggled", deal.haggled)]));
-            let offer_color = if deal.haggled { colors.new } else { colors.text };
-            relabel(
-                &mut commands,
-                parts.offer,
-                balance_text(deal.balance, service),
-                offer_color,
-            );
-            let after = if deal.buy.is_empty() && deal.sell.is_empty() {
-                String::new()
-            } else {
-                with_n(&service.after, deal.player_after)
-            };
-            commands.entity(parts.after).insert(Text::new(after));
-            let disabled = deal.problem.is_some() || accepting;
-            set_disabled(&mut commands, parts.accept, disabled);
-            commands
-                .entity(parts.accept)
-                .insert(classes("sf-trade-accept sf-framed", &[("disabled", disabled)]));
+            // Without a stepper the balance is a text, nothing to press.
+            commands.entity(parts.offer).insert(if deal.haggle { Pickable::default() } else { Pickable::IGNORE });
+            relabel(&mut commands, parts.offer, balance_text(deal.balance, service), colors.text);
+            // What one cannot pay leaves nothing to count: the line under it says so.
+            let left = if deal.player_after < 0 { String::new() } else { deal.player_after.to_string() };
+            set_label(&mut commands, parts.gold_left.value, left, colors.text);
+            let accept_off = deal.problem.is_some() || deal_key.1;
+            for (button, name, off) in [(parts.stepper[2], "sf-trade-offer-reset", !deal.haggled), (parts.accept, "sf-trade-accept", accept_off)] {
+                set_disabled(&mut commands, button, off);
+                commands.entity(button).insert(classes(name, &[(role::FRAMED, true), ("disabled", off)]));
+                let color = if off { colors.unavailable } else { colors.text };
+                let words = if button == parts.accept { &service.accept } else { &service.reset_offer };
+                relabel(&mut commands, button, words.clone(), color);
+            }
             parts.seen = Some(deal_key);
         }
 
@@ -954,36 +883,8 @@ pub(crate) fn sync_trade(
         } else if parts.toast.as_ref().is_some_and(|(_, at)| !staged_now().eq(at.iter().copied())) {
             parts.toast = None;
         }
-        let note = parts
-            .toast
-            .as_ref()
-            .map_or_else(|| problem_text(deal.problem, service), |(t, _)| t.clone());
-        if parts.note_seen != note {
-            commands.entity(parts.note).insert(Text::new(note.clone()));
-            parts.note_seen = note;
-        }
-
-        // The tooltip over the focused pane row.
-        let tip_pane = match focus_now {
-            TradeFocus::Pane(pane) if view.count_dialog().is_none() => Some(pane),
-            _ => None,
-        };
-        let tip = tip_pane.and_then(|pane| {
-            let (_, stack) = view.focused_stack()?;
-            Some((parts.panes[pane_index(pane)].rows.get(&stack)?, stack))
-        });
-        parts.tooltip.sync(
-            &mut commands,
-            &mut nodes,
-            &geometry,
-            root_entity,
-            tip,
-            view.pane(tip_pane.unwrap_or(TradePane::Provider)),
-            None,
-            &screen.stat_labels,
-            &labels,
-            colors,
-        );
+        let note = parts.toast.as_ref().map_or_else(|| problem_text(deal.problem, service), |(t, _)| t.clone());
+        set_label(&mut commands, parts.note, note, colors.text);
 
         parts.count.sync(
             &mut commands,
@@ -1008,16 +909,21 @@ pub(crate) fn sync_trade(
                         .and_then(|(_, s)| parts.panes[pane_index(pane)].rows.get(&s)),
                     TradeFocus::Line(line) => parts.line_of(line),
                     TradeFocus::Offer => Some(parts.offer),
-                    TradeFocus::Accept => Some(parts.accept),
-                    TradeFocus::Cancel => Some(parts.cancel),
+                    TradeFocus::Accept => None,
                 }
             }
-            .unwrap_or(parts.cancel);
+            .unwrap_or(parts.accept);
             if focus.get() != Some(wanted) {
                 focus.set(wanted, FocusCause::Navigated);
             }
         }
     }
+}
+
+/// `n` steps of the offer stepper as the view counts them (more for the player): a step up makes the sum shown larger,
+/// so it is worse for the player when they pay.
+fn offer_steps<T: std::ops::Neg<Output = T>>(view: &TradeView, n: T) -> T {
+    if view.deal().merchant_offer < 0 { -n } else { n }
 }
 
 /// A d-pad direction as the view's navigation (`None`: nothing to do).
@@ -1043,7 +949,7 @@ fn direction_nav(view: &TradeView, direction: CompassOctant) -> Option<TradeNav>
     }
     let right = step > 0;
     Some(match view.focus() {
-        TradeFocus::Offer => TradeNav::Step(step),
+        TradeFocus::Offer => TradeNav::Step(offer_steps(view, step)),
         // From a pane towards the middle: the deal bar.
         TradeFocus::Pane(TradePane::Provider) if right => TradeNav::Bar,
         TradeFocus::Pane(TradePane::Player) if !right => TradeNav::Bar,
@@ -1079,32 +985,35 @@ impl TradeScreen {
             TradeFocus::Pane(_) | TradeFocus::Line(_) => pieces > 0,
             TradeFocus::Offer => false,
             TradeFocus::Accept => accepts,
-            TradeFocus::Cancel => true,
         };
         let offer = focus == TradeFocus::Offer;
+        let to = |pane: TradePane| !offer && focus != TradeFocus::Pane(pane) && view.has_rows(pane);
+        // From the deal Back goes to a pane first, where there is one to go to.
+        let cancels = in_pane || !PANES.iter().any(|p| view.has_rows(*p));
         let theirs = if self.title.is_empty() { &own.previous } else { &self.title };
         words([
             (selects, UiAction::Confirm, &own.select),
             (offer, UiAction::TabPrev, &own.less),
             (offer, UiAction::TabNext, &own.more),
-            (!offer && focus != TradeFocus::Pane(TradePane::Provider), UiAction::TabPrev, theirs),
-            (!offer && focus != TradeFocus::Pane(TradePane::Player), UiAction::TabNext, &labels.inventory),
+            (to(TradePane::Provider), UiAction::TabPrev, theirs),
+            (to(TradePane::Player), UiAction::TabNext, &labels.inventory),
             (pieces > 1, UiAction::Context1, &service.how_many),
             (accepts, UiAction::Context2, &service.accept),
             (deal.haggle && deal.haggled, UiAction::Context3, &service.reset_offer),
             (in_pane, UiAction::Context4, &own.deal),
-            // From the bar Back goes to the pane first.
-            (true, UiAction::Back, if in_pane { &service.cancel } else { &labels.back }),
+            (true, UiAction::Back, if cancels { &service.cancel } else { &labels.back }),
         ])
     }
 }
 
 /// A UI action as the view's navigation. Confirm arrives as `Activate` on the focused part.
 fn action_nav(view: &TradeView, action: UiAction) -> Option<TradeNav> {
-    let stepping = view.count_dialog().is_some() || view.focus() == TradeFocus::Offer;
+    let counting = view.count_dialog().is_some();
+    let stepping = counting || view.focus() == TradeFocus::Offer;
+    let steps = |n: i32| TradeNav::StepBig(if counting { n } else { offer_steps(view, n) });
     Some(match action {
-        UiAction::TabPrev if stepping => TradeNav::StepBig(-1),
-        UiAction::TabNext if stepping => TradeNav::StepBig(1),
+        UiAction::TabPrev if stepping => steps(-1),
+        UiAction::TabNext if stepping => steps(1),
         UiAction::TabPrev => TradeNav::Pane(TradePane::Provider),
         UiAction::TabNext => TradeNav::Pane(TradePane::Player),
         UiAction::Context1 => TradeNav::Quantity,
@@ -1136,10 +1045,14 @@ pub(crate) fn trade_input(
     mut stack: ResMut<ScreenStackRes>,
     mut screens: Query<(Entity, &UiScreenRoot, &mut TradeScreen)>,
     mut out: MessageWriter<ServiceScreenEvent>,
+    pointers: Query<(&PointerId, &PointerLocation)>,
 ) {
     let navs: Vec<UiNavEvent> = navs.read().cloned().collect();
     let actions: Vec<UiActionEvent> = actions.read().cloned().collect();
     for (entity, root, mut screen) in &mut screens {
+        if navs.iter().any(|n| n.screen == root.0) || actions.iter().any(|a| a.screen == root.0) {
+            screen.still = pointers.iter().find(|(id, _)| id.is_mouse()).and_then(|(_, at)| at.location()).map(|l| l.position);
+        }
         let view = &mut screen.view;
         let mut requests = Vec::new();
         for nav in navs.iter().filter(|n| n.screen == root.0) {
@@ -1162,7 +1075,7 @@ pub(crate) fn trade_input(
     }
 }
 
-/// A button of the bar or the count dialog.
+/// A button of the deal or the count dialog.
 fn press(view: &mut TradeView, button: TradeButton) -> Option<ServiceRequest> {
     let counting = view.count_dialog().is_some();
     match (button, counting) {
@@ -1173,17 +1086,16 @@ fn press(view: &mut TradeView, button: TradeButton) -> Option<ServiceRequest> {
             view.close_count();
             None
         }
-        (TradeButton::OfferLess, false) => view.step_offer(-1),
-        (TradeButton::OfferMore, false) => view.step_offer(1),
+        (TradeButton::OfferLess, false) => view.step_offer(offer_steps(view, -1)),
+        (TradeButton::OfferMore, false) => view.step_offer(offer_steps(view, 1)),
         (TradeButton::OfferReset, false) => view.reset_offer(),
         (TradeButton::Accept, false) => view.accept(),
-        (TradeButton::Cancel, false) => view.cancel(),
         // The count dialog is modal; the balance itself and stray count buttons do nothing.
         _ => None,
     }
 }
 
-/// A row, a bar line or a button activated (A, Enter, click).
+/// A row, a line of the deal or a button activated (A, Enter, click).
 pub(crate) fn on_trade_activate(
     activate: On<Activate>,
     rows: Query<&TradeRowPart>,
@@ -1219,28 +1131,42 @@ pub(crate) fn on_trade_activate(
     }
 }
 
-/// Hover focuses a pane row.
+/// Hover focuses a row or a line of the deal (not one that scrolls under a mouse at rest).
 pub(crate) fn on_trade_over(
     over: On<PointerOver>,
     rows: Query<&TradeRowPart>,
+    lines: Query<&TradeLinePart>,
     parents: Query<&ChildOf>,
     mut screens: Query<&mut TradeScreen>,
 ) {
-    let Ok(row) = rows.get(over.entity).copied() else {
+    let (row, line) = (rows.get(over.entity).ok().copied(), lines.get(over.entity).ok().copied());
+    if row.is_none() && line.is_none() {
         return;
-    };
+    }
     let Some(root) = screen_of(over.entity, &parents, |e| screens.contains(e)) else {
         return;
     };
-    if let Ok(mut screen) = screens.get_mut(root)
-        && screen.view.count_dialog().is_none()
-        && screen.view.focused_stack() != Some((row.pane, row.stack))
-    {
-        screen.view.focus_row(row.pane, row.stack);
+    let Ok(mut screen) = screens.get_mut(root) else {
+        return;
+    };
+    let view = &screen.view;
+    let there = match (row, line) {
+        (Some(row), _) => view.focused_stack() == Some((row.pane, row.stack)),
+        (_, Some(TradeLinePart(line))) => view.focus() == TradeFocus::Line(line),
+        _ => true,
+    };
+    if there || view.count_dialog().is_some() || screen.still == Some(over.pointer.position) {
+        return;
+    }
+    screen.still = None;
+    match (row, line) {
+        (Some(row), _) => screen.view.focus_row(row.pane, row.stack),
+        (_, Some(TradeLinePart(line))) => screen.view.focus_line(line),
+        _ => {}
     }
 }
 
-/// Drag start on a row or a bar line: held, and its ghost shows.
+/// Drag start on a row or a line of the deal: held, and its ghost shows.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn on_trade_drag_start(
     start: On<PointerDragStart>,

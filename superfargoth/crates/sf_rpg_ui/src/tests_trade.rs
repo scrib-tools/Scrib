@@ -243,7 +243,7 @@ fn offer_stepper_keeps_the_deal_direction() {
     let mut f = fx();
     quote(&mut f.view, vec![line(Side::Sell, player(), f.sword, "sword", 1, 30)], 30, 30);
     let bal = |balance| Some(ServiceRequest::SetBalance { session: S, balance });
-    assert_eq!(f.view.bar_items(), vec![TradeFocus::Line(0), TradeFocus::Offer, TradeFocus::Accept, TradeFocus::Cancel]);
+    assert_eq!(f.view.bar_items(), vec![TradeFocus::Line(0), TradeFocus::Offer, TradeFocus::Accept]);
     f.view.nav(TradeNav::Bar);
     f.view.nav(TradeNav::Move(1));
     assert_eq!(f.view.focus(), TradeFocus::Offer);
@@ -267,7 +267,7 @@ fn offer_stepper_keeps_the_deal_direction() {
 fn haggle_off_hides_the_stepper() {
     let mut f = fx_with(false, MerchantMoney::Pool(200));
     quote(&mut f.view, vec![line(Side::Sell, player(), f.sword, "sword", 1, 30)], 30, 30);
-    assert_eq!(f.view.bar_items(), vec![TradeFocus::Line(0), TradeFocus::Accept, TradeFocus::Cancel]);
+    assert_eq!(f.view.bar_items(), vec![TradeFocus::Line(0), TradeFocus::Accept]);
     assert!(!f.view.deal().haggle);
     assert_eq!(f.view.set_offer(40), None);
     assert_eq!(f.view.nav(TradeNav::ResetOffer), None);
@@ -334,6 +334,19 @@ fn back_closes_dialog_then_drag_then_bar_then_trade() {
     assert_eq!(f.view.cancel(), None);
 }
 
+/// Nothing on either side: no pane takes the focus, and Back leaves from the bar at once.
+#[test]
+fn back_leaves_an_empty_trade_from_the_bar() {
+    let mut f = fx();
+    for pane in [TradePane::Provider, TradePane::Player] {
+        f.view.sync(pane, &Loadout::new(), &f.table, &Catalog);
+    }
+    f.view.nav(TradeNav::Bar);
+    f.view.nav(TradeNav::Pane(TradePane::Player));
+    assert_eq!(f.view.focus(), TradeFocus::Accept);
+    assert_eq!(f.view.nav(TradeNav::Back), Some(ServiceRequest::Cancel { session: S }));
+}
+
 #[test]
 fn bar_lists_buys_then_sells_and_survives_requotes() {
     let mut f = fx();
@@ -348,7 +361,7 @@ fn bar_lists_buys_then_sells_and_survives_requotes() {
     );
     assert_eq!(
         f.view.bar_items(),
-        vec![TradeFocus::Line(1), TradeFocus::Line(0), TradeFocus::Offer, TradeFocus::Accept, TradeFocus::Cancel]
+        vec![TradeFocus::Line(1), TradeFocus::Line(0), TradeFocus::Offer, TradeFocus::Accept]
     );
     f.view.nav(TradeNav::Bar);
     assert_eq!(f.view.focus(), TradeFocus::Line(1));
@@ -364,7 +377,7 @@ fn bar_lists_buys_then_sells_and_survives_requotes() {
     assert_eq!(f.view.focus(), TradeFocus::Line(0));
     assert!(f.view.count_dialog().is_none());
     f.view.nav(TradeNav::Move(10));
-    assert_eq!(f.view.focus(), TradeFocus::Cancel);
+    assert_eq!(f.view.focus(), TradeFocus::Accept);
 }
 
 #[test]

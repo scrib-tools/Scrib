@@ -227,6 +227,8 @@ fn a_trade_names_what_each_part_of_it_does() {
     ui.tap(GamepadButton::RightThumb);
     let list = line(&mut ui);
     assert!(!says(&list, "The deal") && says(&list, "Trader") && says(&list, "BBack"), "{list:?}");
+    ui.tap(GamepadButton::East);
+    assert!(says(&line(&mut ui), "BCancel"), "from a pane Back leaves");
     assert!(ui.world().get::<TradeScreen>(root).is_some());
 }
 

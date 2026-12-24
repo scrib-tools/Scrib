@@ -13,7 +13,7 @@ use sf_map::{MapLayer, MapLayerId, MapParams, PinId, Rect2};
 use sf_rpg::barks::BarkUrgency;
 use sf_rpg::replies::{REPLY_IGNORE, ReplyOffer, ReplyOption};
 use sf_rpg::rules::{DialogueTick, LineRef};
-use sf_rpg::service::{Currency, EntryDetail, EntryId, EntryState, LabelRef, MerchantMoney, ServiceEntry, ServiceKind, SessionId, TradeConfig};
+use sf_rpg::service::{Currency, EntryDetail, EntryId, EntryState, LabelRef, MerchantMoney, ServiceEntry, ServiceEventKind, ServiceKind, SessionId, Side, TradeConfig, TradeLine};
 use sf_rpg::{Attrs, Deadline, RecordId};
 use sf_rpg_ui::{ActionId, ActionOption, Alphabet, DialogueAction, DialogueFocus, Standing, JournalScreen, JournalSeen, ReplyPanel, ServiceListView, TradePane, TradeView};
 use sf_ui::setup::{SetupNow, SetupPlace, SetupReason, SetupWhy};
@@ -437,13 +437,26 @@ fn container(w: &mut World, long: bool) -> Entity {
 }
 
 fn trade(w: &mut World, long: bool) -> Entity {
-    let bag = bag(w, long);
+    let mut bag = bag(w, long);
+    let _ = bag.loadout.add(id("gold"), 100, Attrs::new());
     let config = TradeConfig { currency: Currency { item: id("gold") }, haggle: true };
     let mut view = TradeView::new(SessionId(4), DemoContainer::default().view(&bag), bag.view(), &config, MerchantMoney::Pool(500));
     for (pane, price) in [(TradePane::Provider, 10), (TradePane::Player, 5)] {
         let stacks: Vec<_> = view.pane(pane).rows().iter().map(|(k, _)| *k).collect();
-        view.set_prices(pane, stacks.into_iter().map(|s| (s, Some(price))));
+        // The last thing of each side is not traded.
+        let last = stacks.last().copied();
+        view.set_prices(pane, stacks.into_iter().map(|s| (s, (Some(s) != last).then_some(price))));
     }
+    // One thing bought whole, one sold.
+    let mut lines = Vec::new();
+    for (side, price) in [(Side::Buy, 10), (Side::Sell, 5)] {
+        let pane = TradePane::of_side(side);
+        let Some(stack) = view.shown(pane).get(1).copied() else { continue };
+        let Some(row) = view.pane(pane).row(stack) else { continue };
+        let (item, count) = (row.stack.item.clone(), row.stack.count);
+        lines.push(TradeLine { side, source: view.pane(pane).holder(), stack, item, attrs: Attrs::new(), count, price });
+    }
+    view.apply_event(&ServiceEventKind::TradeQuoted { session: SessionId(4), lines, merchant_offer: -5, balance: -5 });
     open(w, "container", TradeScreen::new(view).with_title(pick(long, "Trader", LONG_NAME)))
 }
 
