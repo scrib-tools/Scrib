@@ -375,9 +375,9 @@ fn dialogue_syncs_entries_topics_and_choices_by_key() {
 /// More topics than fit: a mark at the list's edge says so and follows it; with few there is none.
 #[test]
 fn a_long_list_of_topics_shows_that_there_is_more() {
-    for (case, more) in [("dialogue empty", false), ("dialogue fifty", true)] {
+    for (case, more) in [("dialogue empty", false), ("dialogue persuade", false), ("dialogue", false), ("dialogue fifty", true)] {
         let mut ui = Ui::new();
-        let open = demo::sizes::amounts::AMOUNTS.iter().find(|c| c.name == case).expect("the demo has it").open;
+        let open = [demo::sizes::WINDOWS, demo::sizes::VIEWS, demo::sizes::MENUS, demo::sizes::SMALL, demo::sizes::amounts::AMOUNTS].into_iter().flatten().find(|c| c.name == case).expect("the demo has it").open;
         open(ui.world_mut(), false);
         ui.frames(5);
         let world = ui.world_mut();

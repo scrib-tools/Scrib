@@ -23,6 +23,8 @@ Drawn and without a fault: no topics, fifty topics, quick replies open and picke
 2. The old look (theme `morrowind`) not drawn.
 3. Whether the person really stands in the clear middle: needs the game, first and third person.
 4. A very long single word in a quick reply is not broken, it runs out of the plate.
+5. The wheel can scroll a list of `kit::row` past its last row into nothing: Bevy counts a text that may break inside a word (`breaks_words`) far taller than it is
+   (`ComputedNode::content_size`, 410 px for rows of 160). Found while drawing the mark, which measures the rows themselves. Of all lists, so for `menu`.
 
 ## State
 In `claude/ui` since 25 December, about 04:30 Bangkok. Green here: all of `sf_ui_screens` (361) and the `dialogue` tests of `mw_rpg_bevy` (284), both after

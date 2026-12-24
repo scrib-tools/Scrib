@@ -5,7 +5,7 @@ use bevy_ecs::prelude::*;
 use bevy_math::BVec2;
 use bevy_picking::Pickable;
 use bevy_ui::prelude::*;
-use bevy_ui::{ComputedNode, IgnoreScroll};
+use bevy_ui::{ComputedNode, IgnoreScroll, UiGlobalTransform};
 
 use crate::widgets::{ScreenColors, part, show};
 
@@ -33,10 +33,14 @@ pub(crate) fn moved(marks: Query<&ChildOf, With<ScrollMark>>, lists: Query<(), C
     marks.iter().any(|list| lists.contains(list.parent()))
 }
 
-pub(crate) fn sync(mut marks: Query<(&ChildOf, &mut Node), With<ScrollMark>>, lists: Query<&ComputedNode>) {
+/// The list is as long as its parts reach. Its own `content_size` is not asked: a text that may break inside a word reports far more height than it has.
+pub(crate) fn sync(mut marks: Query<(&ChildOf, &mut Node), With<ScrollMark>>, lists: Query<&Children>, places: Query<(&ComputedNode, &UiGlobalTransform), Without<ScrollMark>>) {
     for (list, mut node) in &mut marks {
-        let Ok(list) = lists.get(list.parent()) else { continue };
-        let place = place(list.size().y, list.content_size().y, list.scroll_position.y);
+        let (Ok(parts), Ok((list, at))) = (lists.get(list.parent()), places.get(list.parent())) else { continue };
+        let top = at.translation.y - list.size().y / 2.0;
+        let ends = places.iter_many(parts).filter(|(part, _)| part.size().y > 0.0).map(|(part, at)| at.translation.y + part.size().y / 2.0);
+        let whole = ends.fold(top, f32::max) - top + list.scroll_position.y;
+        let place = place(list.size().y, whole, list.scroll_position.y);
         show(&mut node, place.is_some());
         let Some([top, height]) = place else { continue };
         let (top, height) = (Val::Percent(top), Val::Percent(height));

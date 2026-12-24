@@ -245,7 +245,9 @@ fn faded(color: Color, alpha: f32) -> Color {
 }
 
 /// The width a letter of a key's name gets, so that the answers stand under each other whatever their keys are called.
-const KEY_LETTER: f32 = 11.0; // tunables: const (layout, about half the text size)
+const KEY_LETTER: f32 = 13.0; // tunables: const (layout, no letter of a key's name is wider)
+/// The width a key and its answer share, so that the plate stays within a reading width.
+const ROW_WORDS: f32 = 590.0; // tunables: const (layout)
 
 /// What all rows of a panel share.
 #[derive(Clone, Copy)]
@@ -276,8 +278,11 @@ fn spawn_row(commands: &mut Commands, rows: Entity, shown: &ShownRow, look: RowL
         .id();
     let color = if *too_far || passed { colors.muted } else { colors.text };
     #[expect(clippy::cast_precision_loss, reason = "a few letters")]
-    let keys = Node { flex_shrink: 0.0, min_width: text_px(look.keys as f32 * KEY_LETTER), ..Node::default() };
+    let keys = look.keys as f32 * KEY_LETTER;
+    // The words wrap at a width of their own: shrunk to the plate's, they broke again by a part of a pixel and stood out of it.
+    let words = Node { flex_shrink: 0.0, max_width: text_px((ROW_WORDS - keys).max(ROW_WORDS / 2.0)), ..Node::default() };
+    let keys = Node { flex_shrink: 0.0, min_width: text_px(keys), ..Node::default() };
     commands.spawn((label_in("sf-glyph", glyph, color, colors), ChildOf(row))).insert(keys);
     // Broken between words only: a text that may break anywhere is measured one letter wide here.
-    commands.spawn((label_in("sf-hud-replies-label", text, color, colors), ChildOf(row)));
+    commands.spawn((label_in("sf-hud-replies-label", text, color, colors), ChildOf(row))).insert(words);
 }
