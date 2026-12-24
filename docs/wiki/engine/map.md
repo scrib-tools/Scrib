@@ -34,7 +34,7 @@ when something supplies it, the names of the places the player discovered, the p
   map: a toast says so. No bake: it opens with a line saying what to run.
 - **In the hands** (`map.hand.enabled`, live, off): `toggle` asks `HeldPages::take` ([ui-and-menus](ui-and-menus.md) "A page in the
   hands") for the page record `map` (`object_use.ron`, beside its use `map.read`) and puts the same screen on that page's camera.
-  The arrow shows the player's look, not the camera's own way (the camera faces the sheet). Weapon drawn, something carried, swimming, falling, another object use, no body: the whole screen, as with the switch off. The screen takes the mouse
+  The arrow shows the player's look, not the camera's own way (the camera faces the sheet). Weapon drawn, something carried, swimming, falling, another object use, no body: the whole screen, as with the switch off. A second menu over it puts it away (`Ended::Covered`). The screen takes the mouse
   only from what it is drawn on (`map_screen.rs` `is_on`). Nobody has seen it yet (2026-12-23).
 - **Saves**: section `sf/map` (`sf_map/src/save.rs`; registered in `mw_saves_bevy` `register`): per player the grid, places, applied
   records, pins, last stamp. `forget_map` (`on_load_reset`) empties `MapRevealRes`, `MapExplorers`, `MapMarks` before a load and before

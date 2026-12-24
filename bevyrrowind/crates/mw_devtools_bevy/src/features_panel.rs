@@ -42,6 +42,8 @@ use bevy_ui_widgets::Activate;
 use bevy_window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 use bevy_color::Color;
 use mw_game_core::player::PlayerMode;
+use mw_rpg_bevy::dialogue::menu_has_keyboard;
+use sf_scenekit_bevy::paused_after;
 use sf_tunables_bevy::{
     Category, FeatureSwitches, FeatureToggled, Id, PeelTunable, SetBy, TunableSystems, Tunables, TunablesAppExt,
 };
@@ -90,6 +92,8 @@ struct PanelState {
     note_dirty: bool,
     /// `PlayerMode::paused` before the panel opened.
     saved_paused: Option<bool>,
+    /// A menu was open when the panel opened.
+    menu_then: bool,
     /// The cursor before the panel opened, when there is no player to restore it.
     saved_cursor: Option<(bool, CursorGrabMode)>,
 }
@@ -126,6 +130,7 @@ impl Plugin for FeaturesPanelPlugin {
                 note: String::new(),
                 note_dirty: false,
                 saved_paused: None,
+                menu_then: false,
                 saved_cursor: None,
             })
             .add_message::<FeatureToggled>()
@@ -135,7 +140,7 @@ impl Plugin for FeaturesPanelPlugin {
             .add_systems(PreUpdate, live.run_if(is_open).before(TunableSystems::Apply))
             .add_systems(
                 Update,
-                (apply_open.run_if(resource_changed::<FeaturesPanel>), refresh.run_if(is_open)).chain(),
+                (menu_has_keyboard.pipe(apply_open).run_if(resource_changed::<FeaturesPanel>), refresh.run_if(is_open)).chain(),
             );
     }
 }
@@ -160,6 +165,7 @@ fn read_look(tunables: &Tunables, ids: LookIds) -> Look {
 /// Spawns or despawns the tree; suspends the player's controls and frees the cursor while open.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn apply_open(
+    In(menu): In<bool>,
     mut commands: Commands,
     panel: Res<FeaturesPanel>,
     mut state: ResMut<PanelState>,
@@ -181,6 +187,7 @@ fn apply_open(
         state.note_dirty = true;
         if let Some(mut mode) = mode {
             state.saved_paused = Some(mode.paused);
+            state.menu_then = menu;
             mode.paused = true;
         }
         if let Ok(mut cursor) = cursors.single_mut() {
@@ -195,7 +202,7 @@ fn apply_open(
         let saved_cursor = state.saved_cursor.take();
         match (mode, state.saved_paused.take()) {
             // The player grabs the cursor again on its own edge.
-            (Some(mut mode), Some(paused)) => mode.paused = paused,
+            (Some(mut mode), Some(paused)) => mode.paused = paused_after(paused, state.menu_then, menu),
             _ => {
                 if let (Ok(mut cursor), Some((visible, grab_mode))) = (cursors.single_mut(), saved_cursor) {
                     cursor.visible = visible;

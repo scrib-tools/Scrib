@@ -121,6 +121,45 @@ fn a_mod_changes_one_entry() {
     assert_eq!(often(&tables, "tools", 1, 50), BTreeMap::from([("drill".to_owned(), 50)]));
 }
 
+/// Weight 0 takes an entry out of a list however it picks: the next best is given in its place.
+#[test]
+fn weight_0_is_as_if_it_were_not_there() {
+    let more = r#"[
+      patch(kind: "sf.rpg.loot", id: "best", set: {"entries.drill.weight": 0}),
+      patch(kind: "sf.rpg.loot", id: "chest", set: {"entries.pearls.weight": 0}),
+    ]"#;
+    let (tables, issues) = load(&[LISTS, more]);
+    assert_eq!(issues, []);
+    assert_eq!(often(&tables, "best", 10, 20), BTreeMap::from([("saw".to_owned(), 20)]));
+    assert_eq!(often(&tables, "chest", 1, 20).get("pearl"), None);
+}
+
+/// A mod that closes a ring loses its own entry, whichever list was defined first, also when another mod touched the lists after it.
+#[test]
+fn a_ring_costs_the_one_who_closed_it() {
+    let base = r#"[
+      define(kind: "sf.rpg.loot", id: "inner", value: (entries: { "saw": (item: "saw") })),
+      define(kind: "sf.rpg.loot", id: "outer", value: (entries: { "in": (list: "inner") })),
+    ]"#;
+    let ring = r#"[patch(kind: "sf.rpg.loot", id: "inner", merge: {"entries": {"out": (list: "outer")}})]"#;
+    let after = r#"[patch(kind: "sf.rpg.loot", id: "inner", set: {"entries.saw.weight": 5}), patch(kind: "sf.rpg.loot", id: "outer", set: {"rolls": (2, 2)})]"#;
+    let (tables, issues) = load(&[base, ring, after]);
+    let told: Vec<_> = issues.iter().map(|i| (i.id.as_str(), i.by.as_str())).collect();
+    assert_eq!(told, [("inner", "mod1")], "{issues:#?}");
+    assert_eq!(draw(&tables, "outer", 1, "", 1), BTreeMap::from([("saw".to_owned(), 2)]));
+}
+
+/// A list that asks for more draws than one opening takes is named, and gives what it has by then.
+#[test]
+fn a_list_too_large_to_draw_is_named() {
+    let big = r#"[patch(kind: "sf.rpg.loot", id: "chest", set: {"entries.tool.count": (3000, 3000)})]"#;
+    let (tables, issues) = load(&[LISTS, big]);
+    assert!(matches!(&issues[..], [one] if one.id.as_str() == "chest" && one.by == "mod1"), "{issues:#?}");
+    let got = draw(&tables, "chest", 1, "", 1);
+    let tools: u32 = ["rake", "saw"].iter().filter_map(|t| got.get(*t)).sum();
+    assert!((2000..3000).contains(&tools) && got["pearl"] >= 2, "{got:?}");
+}
+
 #[test]
 fn what_is_wrong_is_left_out_and_named() {
     let wrong = r#"[
@@ -155,7 +194,18 @@ fn a_draw_ends() {
         })
         .collect();
     let (tables, issues) = load(&[&format!("[{}]", lists.concat())]);
-    assert_eq!(issues, []);
+    // Named once, at the innermost list that is too large, not at each one around it.
+    let told: Vec<String> = issues.iter().map(ToString::to_string).collect();
+    assert!(matches!(&told[..], [one] if one.contains("`l10`: may take ")), "{told:#?}");
     let got = draw(&tables, "l0", 1, "", 1);
     assert!(got["pearl"] > 0, "{got:?}");
+}
+
+/// A host can see what the lists ask, each fact once, and only what they ask.
+#[test]
+fn the_facts_the_lists_ask_for_are_told() {
+    let tables = tables();
+    let asked: Vec<_> = tables.asks().into_iter().map(|(list, key)| (list.as_str(), tables.facts().text(key))).collect();
+    assert_eq!(asked.len(), 2, "{asked:?}");
+    assert!(asked.contains(&("chest", "player.level")) && asked.contains(&("chest", "world.place")), "{asked:?}");
 }

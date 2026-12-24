@@ -273,7 +273,7 @@ fn a_revision_moves_with_the_content_only() {
     let mut world = WorldRpg::default();
     let mut seen = Vec::new();
     let mut moved = |world: &WorldRpg| {
-        let now = (world.quests.revision(), world.journal.revision());
+        let now = (world.quests.revision(), world.journal.revision(), world.topics.revision());
         let new = !seen.contains(&now);
         seen.push(now);
         new
@@ -283,8 +283,15 @@ fn a_revision_moves_with_the_content_only() {
     world.apply(stage(10, None)).unwrap();
     assert!(moved(&world));
     world.apply(stage(10, None)).unwrap();
+    assert!(!moved(&world), "the same stage again");
     world.apply(RpgCommand::AddTopic(id("t"))).unwrap();
-    assert!(!moved(&world), "the same stage again, a topic");
+    assert!(moved(&world), "a topic");
+    let hear = |source| RpgCommand::HearLine { topic: id("t"), line: HeardLine { source: id(source), speaker: "Ann".into(), text: "Rain.".into() } };
+    world.apply(hear("one")).unwrap();
+    assert!(moved(&world), "a line under it");
+    world.apply(RpgCommand::AddTopic(id("t"))).unwrap();
+    world.apply(hear("one")).unwrap();
+    assert!(!moved(&world), "the topic and the line again");
     world.apply(stage(10, Some(draft("q10", 1)))).unwrap();
     assert!(moved(&world), "an entry");
     let copy = world.clone();

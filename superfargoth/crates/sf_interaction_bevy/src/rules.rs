@@ -113,7 +113,13 @@ pub(crate) fn build(app: &mut App) {
             FixedUpdate,
             (RuleSystems, FireSystems, DestroySystems::Damage).chain().after(InteractionSystems::Apply),
         )
-        .add_systems(FixedUpdate, (gather, step, route).chain().in_set(RuleSystems));
+        .add_systems(FixedUpdate, (gather, step, route).chain().in_set(RuleSystems).run_if(any_cause));
+}
+
+/// Run condition: a cause came or waits, or a state could run out. Only [`step`] writes what [`route`] reads.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub(crate) fn any_cause(mut causes: MessageReader<RuleCause>, queue: Res<InteractionRuleQueue>, states: Res<InteractionObjectStates>) -> bool {
+    causes.read().count() > 0 || !queue.0.is_empty() || !states.0.is_empty()
 }
 
 /// The placement's host-owned tags now set.
