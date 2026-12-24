@@ -63,6 +63,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_scatter_bevy", sf_scatter_bevy::tunables::TUNABLES),
     ("sf_scenekit", sf_scenekit_bevy::sf_scenekit::TUNABLES),
     ("sf_terrain_bevy", sf_terrain_bevy::TUNABLES),
+    ("sf_bake", sf_bake::TUNABLES),
     ("sf_shore", sf_shore::TUNABLES),
     ("sf_terrain::ground_shapes", sf_terrain_bevy::GROUND_SHAPE_TUNABLES),
     ("sf_surface_bevy", sf_surface_bevy::TUNABLES),
@@ -463,6 +464,15 @@ mod tests {
         assert!(run_overrides(&["select.gate".into()], &[], false, None).unwrap_err().contains("expected name=value"));
         let bad = temp("bad", "not toml = = 1\n");
         assert!(run_overrides(&[], &[bad], false, None).is_err());
+    }
+
+    /// `bevyrrowind bake --set bake.chains_at_once=1`: one chain after another.
+    #[test]
+    fn a_bake_takes_how_many_chains_run_at_once() {
+        let store = |args: &[String]| store_with(&run_overrides(args, &[], true, None).unwrap());
+        let at_once = |args: &[String]| store(args).map(|s| s.read(s.id_of(&sf_bake::CHAINS_AT_ONCE).unwrap()));
+        assert_eq!(at_once(&[]), Ok(sf_bake::CHAINS_AT_ONCE.default_value()));
+        assert_eq!(at_once(&["bake.chains_at_once=1".into()]), Ok(1));
     }
 
     /// `bevyrrowind bake --set` reaches the link bake, and a misspelt name stops it.

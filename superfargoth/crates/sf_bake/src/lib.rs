@@ -22,6 +22,7 @@
 //! through [`Inputs`], and steps hold whatever handles they need to read
 //! domain data. Spec: `docs/specs/bake.md`.
 
+mod chains;
 mod decoded;
 mod digest;
 mod early;
@@ -31,6 +32,7 @@ mod memo;
 mod pin;
 mod store;
 
+pub use chains::{CHAINS_AT_ONCE, Chain, ChainTime, ChainTimes, TUNABLES, run_chains};
 pub use decoded::{DecodeStats, Decoded, ProductSource};
 pub use digest::Digest;
 pub use finish::{Finish, FolderFile, InputStamp, Leftovers, Look, folder_files, hash_file};
@@ -38,10 +40,10 @@ pub use memo::{FileHashMemo, StatKey};
 pub use pin::NoInputs;
 pub use store::{GcReport, Manifest, ObjectTail, Store};
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 use std::time::{Duration, Instant};
 
 use digest::KeyHasher;
@@ -178,17 +180,17 @@ pub struct RunCx<'a> {
 
 /// Reads products by digest, from any thread ([`RunCx::product_reader`]). It records nothing: ask only for
 /// digests this run got from [`RunCx::product_digest`], or the product has a dependency no trace knows.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct ProductReader<'a> {
     store: &'a Store,
-    pins: &'a [Pin],
+    pins: Vec<Arc<Pin>>,
 }
 
 impl ProductReader<'_> {
     pub fn get(&self, digest: &Digest) -> Result<Vec<u8>, BakeError> {
         // A digest names the bytes, so any store that has them will do: a pinned product is in its pin's alone.
         let has = |s: &&Store| s.contains(digest);
-        let pinned = || self.pins.iter().map(Pin::store).find(has);
+        let pinned = || self.pins.iter().map(|pin| pin.store()).find(has);
         let own = self.pins.is_empty() || has(&self.store);
         Ok(if own { self.store } else { pinned().unwrap_or(self.store) }.get(digest)?)
     }
@@ -198,7 +200,7 @@ impl<'a> RunCx<'a> {
     /// For a step over many products: record each with [`RunCx::product_digest`], then read them in parallel
     /// here. Both together record what [`RunCx::product`] does.
     pub fn product_reader(&self) -> ProductReader<'a> {
-        ProductReader { store: &self.baker.store, pins: &self.baker.pins }
+        ProductReader { store: &self.baker.store, pins: self.baker.pins() }
     }
 
     /// A file's bytes. When this build had to read the file to hash it (a cold bake), these are the bytes it hashed,
@@ -449,16 +451,21 @@ struct Graph {
 
 /// Runs steps against a store. One `Baker` per bake session (per profile);
 /// it remembers what it resolved, so each product is planned once.
+///
+/// A clone is another handle on the same session (steps, results, counters, shared copies), so that chains of steps can
+/// run side by side, each on a thread of its own outside the rayon pool ([`run_chains`]). A chain starts only after those whose products
+/// or steps it reads have ended: a product asked for before its step is registered fails for the whole session.
+#[derive(Clone)]
 pub struct Baker {
     store: Store,
     inputs: Arc<dyn Inputs>,
-    steps: HashMap<&'static str, Arc<dyn Step>>,
-    pins: Vec<Pin>,
-    resolved: Mutex<HashMap<ProductKey, Arc<Slot>>>,
-    stats: Mutex<BTreeMap<&'static str, StepStats>>,
+    steps: Arc<RwLock<HashMap<&'static str, Arc<dyn Step>>>>,
+    pins: Arc<RwLock<Vec<Arc<Pin>>>>,
+    resolved: Arc<Mutex<HashMap<ProductKey, Arc<Slot>>>>,
+    stats: Arc<Mutex<BTreeMap<&'static str, StepStats>>>,
     /// Bytes all [`Handover`]s hold now.
-    handed: AtomicU64,
-    shared: decoded::Shared,
+    handed: Arc<AtomicU64>,
+    shared: Arc<decoded::Shared>,
 }
 
 impl Baker {
@@ -466,18 +473,18 @@ impl Baker {
         Self {
             store,
             inputs,
-            steps: HashMap::new(),
-            pins: Vec::new(),
-            resolved: Mutex::new(HashMap::new()),
-            stats: Mutex::new(BTreeMap::new()),
-            handed: AtomicU64::new(0),
-            shared: decoded::Shared::default(),
+            steps: Arc::default(),
+            pins: Arc::default(),
+            resolved: Arc::default(),
+            stats: Arc::default(),
+            handed: Arc::default(),
+            shared: Arc::default(),
         }
     }
 
     /// Registers a step; replaces any step with the same id.
     pub fn register(&mut self, step: impl Step) -> &mut Self {
-        self.steps.insert(step.id(), Arc::new(step));
+        self.steps.write().unwrap_or_else(PoisonError::into_inner).insert(step.id(), Arc::new(step));
         self
     }
 
@@ -495,10 +502,22 @@ impl Baker {
     /// step, [`BakeError::is_failure`]) gets one more try once everything else is done (BG-487).
     pub fn bake(&self, keys: &[ProductKey]) -> BakeReport {
         let start = Instant::now();
-        self.schedule(keys);
-        let again: Vec<ProductKey> = keys.iter().filter(|k| self.resolve(k, &[]).is_err_and(|e| e.is_io())).cloned().collect();
+        // What this call met: what it planned, and what its failures name behind that (dynamic reads, earlier calls).
+        let mut met: HashSet<ProductKey> = self.schedule(keys).into_iter().collect();
+        let mut again = Vec::new();
+        for key in keys {
+            let Err(e) = self.resolve(key, &[]) else { continue };
+            if e.is_io() {
+                again.push(key.clone());
+                let mut e = &e;
+                while let BakeError::Dependency { key, source } = e {
+                    met.insert(key.clone());
+                    e = source;
+                }
+            }
+        }
         if !again.is_empty() {
-            self.forget_store_failures();
+            self.forget_store_failures(&met);
             self.schedule(&again);
         }
         let products = keys
@@ -511,11 +530,12 @@ impl Baker {
         BakeReport { products, steps: self.step_stats(), elapsed: start.elapsed() }
     }
 
-    /// Drops what this session knows of products the store failed, and of those whose object is no longer in it.
-    fn forget_store_failures(&self) {
-        self.resolved.lock().unwrap_or_else(PoisonError::into_inner).retain(|_, slot| match slot.done.get() {
+    /// Drops what this session knows of `met` that the store failed, and of products whose object is no longer in it. Not
+    /// other failures: a chain beside this one would get a try more or less, by chance.
+    fn forget_store_failures(&self, met: &HashSet<ProductKey>) {
+        self.resolved.lock().unwrap_or_else(PoisonError::into_inner).retain(|key, slot| match slot.done.get() {
             Some(Ok((digest, _))) => self.store.contains(digest),
-            Some(Err(e)) => !e.is_io(),
+            Some(Err(e)) => !(e.is_io() && met.contains(key)),
             None => true,
         });
     }
@@ -569,7 +589,7 @@ impl Baker {
     }
 
     fn step(&self, key: &ProductKey) -> Result<Arc<dyn Step>, BakeError> {
-        self.steps.get(key.step.as_str()).cloned().ok_or_else(|| BakeError::UnknownStep(key.step.clone()))
+        self.steps.read().unwrap_or_else(PoisonError::into_inner).get(key.step.as_str()).cloned().ok_or_else(|| BakeError::UnknownStep(key.step.clone()))
     }
 
     fn slot(&self, key: &ProductKey) -> Arc<Slot> {
@@ -581,7 +601,8 @@ impl Baker {
     /// its planned dependencies finished (a dependency-counting scheduler, as
     /// in cargo's job queue), so no product waits on another. Products left
     /// over (a planned cycle) are resolved inline, where cycles are reported.
-    fn schedule(&self, roots: &[ProductKey]) {
+    /// Returns every product it planned.
+    fn schedule(&self, roots: &[ProductKey]) -> Vec<ProductKey> {
         let graph = self.discover(roots);
         // Listed before the first one starts: a node freed by a running one is started there, never here a second time.
         let ready: Vec<usize> = (0..graph.keys.len()).filter(|&i| graph.pending[i].load(Ordering::Acquire) == 0).collect();
@@ -597,6 +618,7 @@ impl Baker {
                 let _ = self.resolve(key, &[]);
             }
         }
+        graph.keys
     }
 
     /// Plans every unfinished product reachable from `roots` through planned
@@ -876,3 +898,7 @@ mod pin_tests;
 mod tests;
 #[cfg(test)]
 mod handover_tests;
+#[cfg(test)]
+mod side_by_side_tests;
+#[cfg(test)]
+mod store_layout_tests;

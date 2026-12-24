@@ -2,7 +2,8 @@
 //! reads, in one digest.
 //!
 //! What goes in: the profile fingerprint (every loose file and archive by size and date, the mods, their order and texture
-//! settings, the generated layers), the install's folders and ini, the running executable, every tunable's value, the ground
+//! settings, the generated layers), the install's folders and ini, the running executable, every tunable's value
+//! (but `sf_bake`'s own, which change no product), the ground
 //! texture size the chosen graphics preset loads, and the animation libraries' folders. They are listed whole, not by the manifest's files: `rest_from` takes are read straight from
 //! the folder (`anim.rs` `rest_reference`). The user data folder and the profile's name show in the fingerprint; the
 //! environment names folders only ([`crate::sources::LIBRARY_ENV`]), which are here by what they resolve to.
@@ -41,7 +42,8 @@ pub fn stamp(
     s.digest("profile", &fingerprint).digest("executable", &executable);
     s.text("install", &install.root.to_string_lossy()).text("data files", &install.data_files.to_string_lossy());
     s.file("ini", &install.root.join("Morrowind.ini"))?;
-    let mut values: Vec<(&str, String)> = tunables.iter().map(|(_, t)| (t.name(), format!("{:?}", t.value()))).collect();
+    let read = |name: &str| !sf_bake::TUNABLES.iter().any(|d| d.name() == name);
+    let mut values: Vec<(&str, String)> = tunables.iter().filter(|(_, t)| read(t.name())).map(|(_, t)| (t.name(), format!("{:?}", t.value()))).collect();
     values.sort_unstable();
     for (name, value) in values {
         s.text(name, &value);
@@ -141,6 +143,7 @@ mod tests {
             let mut tunables = Tunables::default();
             tunables.register(Spec::float("made.up", 1.0)).unwrap();
             tunables.register_def(&sf_terrain::LAYERS_BAKE_FLOOR_PX).unwrap();
+            tunables.register_def(&sf_bake::CHAINS_AT_ONCE).unwrap();
             let product = Store::open(dir.path().join("store")).unwrap().put(b"a product", false).unwrap();
             Self { dir, install, fingerprint: Digest::of(b"files"), executable: Digest::of(b"build 1"), tunables, texture_cap: Some(1024), product }
         }
@@ -176,6 +179,9 @@ mod tests {
         let id = w.tunables.id("made.up").unwrap();
         w.tunables.set_text(id, "2").unwrap();
         w.looks_once("a changed tunable");
+        let chains = w.tunables.id("bake.chains_at_once").unwrap();
+        w.tunables.set_text(chains, "1").unwrap();
+        assert!(!w.bake(false, false), "how many chains run at once changes no product");
         for lower in [Some(256), Some(512), Some(1024)] {
             w.texture_cap = lower;
             assert!(!w.bake(false, false), "{lower:?}: the same ground");

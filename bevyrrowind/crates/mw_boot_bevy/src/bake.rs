@@ -4,13 +4,13 @@
 //! saves the profile manifest the viewer and streaming load from.
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use mw_bake::{BakeSummary, VfsInputs, world};
 use mw_install::MorrowindInstall;
 use mw_world::MwTerrainSource;
-use sf_bake::Store;
+use sf_bake::{CHAINS_AT_ONCE, Chain, Store, run_chains};
 
 use crate::Result;
 
@@ -87,85 +87,132 @@ pub fn run(
     );
     let prepared = prepare.elapsed();
 
-    let mut baker = mw_bake::model_baker(store.clone(), inputs.clone());
+    let baker = mw_bake::model_baker(store.clone(), inputs.clone());
     // Meshes + LODs, and each model's static collision source (bake-adapter.md).
     let mut keys = mw_bake::model_keys(&paths);
     keys.extend(mw_bake::collision::collision_keys(&paths));
     let report = baker.bake(&keys);
-    let exterior = world::bake_exterior(&mut baker, &db, terrain, layers, &paths, ground);
-    // Navmeshes (nav.md "Bake"): after the collision cook and the terrain, which the tiles read.
     let nav_setup = mw_bake::nav::NavSetup::new(&vfs, tunables)?;
-    let nav = mw_bake::nav::bake_nav(&mut baker, &db, &paths, nav_setup);
-    // Furniture interactable defs (interaction-adapter.md "Defs from the census"): census models measured.
-    let interact = mw_bake::interact::bake_interact(&mut baker, &db);
-    // Lamp emitters (local-shadows.md 3.7, BG-119): where each lamp model lights from, its enclosure.
-    let lamps = mw_bake::lamps::bake_lamp_emitters(&mut baker, &db);
-    // Animation (bake-adapter.md "Animation"): skeletons, clips and graphs of every actor.
-    let (anim, rig_keys) = bake_actors(&mut baker, &db, &vfs, &anim_sources);
-    // Item bodies and the settle test of placed items (physics-adapter.md "Items").
-    let bodies = mw_bake::body::bake_bodies(&baker, &db, &paths);
-    let items = mw_bake::body::check_items(&mut baker, &db);
-    // Legacy scripts (scripting-adapter.md, M5 W2): MWScript -> Luau modules + bytecode, coverage report.
-    let scripts = mw_bake::script::bake_scripts(&mut baker, &store, &db);
-    // Albedo de-lighting (bake.md "De-lighting"): roles per model, de-lit BC7 KTX2 per texture, the layer's index.
-    let delight = mw_bake::delight::bake_delight(&mut baker, &vfs, &paths, mw_bake::delight::DEFAULT_STRENGTH, &textures);
-    // Texture cook (textures.md §5): every other referenced texture as BCn KTX2, after de-light (it skips de-lit ones).
-    let cook = mw_bake::cook::bake_cook(&mut baker, &vfs, &delight, &textures);
-    // Static scene (static-scene.md, scene-runtime-plan.md §3.3): one `scene.cells` table per
-    // exterior cell, then the geometry of every chain they name. After the terrain (each cell's
-    // land minimum) and the de-light (per-texture alpha classes): `bake_scene` refuses otherwise.
+    let at_once = tunables.id_of(&CHAINS_AT_ONCE).map_or(CHAINS_AT_ONCE.default_value(), |id| tunables.read(id)) as usize;
     let ext = [world::exterior()];
-    let scene = mw_bake::scene::bake_scene(&mut baker, &db, &ext);
-    let chains = scene.as_ref().ok().map(|_| mw_bake::scene::bake_chains(&baker, &ext));
-    // Texture demand (textures.md §6, S3b): UV density per model + clusters per cell, after the cook (companions).
-    let demand = mw_bake::demand::bake_demand(&mut baker, &ext);
-    // Pipeline warm-up catalog (pipeline-warmup.md §7, W4a): the distinct specimens of the cooked
-    // models and rigs, after the texture bake (alpha classes, companions).
-    let catalog_models = mw_bake::catalog::catalog_models(&db, &paths, &rig_keys);
-    let catalog = mw_bake::catalog::bake_catalog(&mut baker, mw_bake::catalog::MwCatalogSource::new(catalog_models));
+    // Chains side by side (bake.md "Execution"), each after those it names, on its own handle of the one baker; listed in the
+    // order one after another takes. What a chain hands on lies in a cell of its own; nothing is printed before all ended.
+    let (exterior, nav, interact, lamps, actors) = (OnceLock::new(), OnceLock::new(), OnceLock::new(), OnceLock::new(), OnceLock::new());
+    let (items, scripts, images, still, catalog) = (OnceLock::new(), OnceLock::new(), OnceLock::new(), OnceLock::new(), OnceLock::new());
+    let (_, before) = run_chains(at_once, vec![
+        Chain::new("ground", &[], || {
+            let _ = exterior.set(world::bake_exterior(&mut baker.clone(), &db, terrain, layers, &paths, ground));
+        }),
+        // Navmeshes (nav.md "Bake"): after the terrain, which the tiles read (and the collision cook above).
+        Chain::new("nav", &["ground"], || {
+            let _ = nav.set(mw_bake::nav::bake_nav(&mut baker.clone(), &db, &paths, nav_setup));
+        }),
+        Chain::new("actors", &[], || {
+            let mut baker = baker.clone();
+            // Furniture interactable defs (interaction-adapter.md "Defs from the census"): census models measured.
+            let _ = interact.set(mw_bake::interact::bake_interact(&mut baker, &db));
+            // Lamp emitters (local-shadows.md 3.7, BG-119): where each lamp model lights from, its enclosure.
+            let _ = lamps.set(mw_bake::lamps::bake_lamp_emitters(&mut baker, &db));
+            // Animation (bake-adapter.md "Animation"): skeletons, clips and graphs of every actor.
+            let _ = actors.set(bake_actors(&mut baker, &db, &vfs, &anim_sources));
+        }),
+        // Item bodies and the settle test of placed items (physics-adapter.md "Items"): on the index's pages and the terrain.
+        Chain::new("items", &["ground"], || {
+            let bodies = mw_bake::body::bake_bodies(&baker, &db, &paths);
+            let _ = items.set((bodies, mw_bake::body::check_items(&mut baker.clone(), &db)));
+        }),
+        // Legacy scripts (scripting-adapter.md, M5 W2): MWScript -> Luau modules + bytecode, coverage report.
+        Chain::new("scripts", &[], || {
+            let _ = scripts.set(mw_bake::script::bake_scripts(&mut baker.clone(), &store, &db));
+        }),
+        // After the ground for the memory alone: the layer arrays and 4096² textures would not fit beside each other.
+        Chain::new("textures", &["ground"], || {
+            let mut baker = baker.clone();
+            // Albedo de-lighting (bake.md "De-lighting"): roles per model, de-lit BC7 KTX2 per texture, the layer's index.
+            let delight = mw_bake::delight::bake_delight(&mut baker, &vfs, &paths, mw_bake::delight::DEFAULT_STRENGTH, &textures);
+            // Texture cook (textures.md §5): every other referenced texture as BCn KTX2, after de-light (it skips de-lit ones).
+            let cook = mw_bake::cook::bake_cook(&mut baker, &vfs, &delight, &textures);
+            let _ = images.set((delight, cook));
+        }),
+        // Static scene (static-scene.md, scene-runtime-plan.md §3.3): one `scene.cells` table per
+        // exterior cell, then the geometry of every chain they name. After the terrain (each cell's
+        // land minimum) and the de-light (per-texture alpha classes): `bake_scene` refuses otherwise.
+        Chain::new("scene", &["ground", "textures"], || {
+            let mut baker = baker.clone();
+            let scene = mw_bake::scene::bake_scene(&mut baker, &db, &ext);
+            let chains = scene.as_ref().ok().map(|_| mw_bake::scene::bake_chains(&baker, &ext));
+            // Texture demand (textures.md §6, S3b): UV density per model + clusters per cell, after the cook (companions). It
+            // drops the shared decoded models: no other chain here reads them.
+            let _ = still.set((scene, chains, mw_bake::demand::bake_demand(&mut baker, &ext)));
+        }),
+        // Pipeline warm-up catalog (pipeline-warmup.md §7, W4a): the distinct specimens of the cooked
+        // models and rigs, after the texture bake (alpha classes, companions).
+        Chain::new("catalog", &["actors", "textures"], || {
+            let models = mw_bake::catalog::catalog_models(&db, &paths, &actors.get().expect("the actors ended").rig_keys);
+            let _ = catalog.set(mw_bake::catalog::bake_catalog(&mut baker.clone(), mw_bake::catalog::MwCatalogSource::new(models)));
+        }),
+    ]);
+    let (exterior, nav, interact, lamps, actors) = (ended(exterior), ended(nav), ended(interact), ended(lamps), ended(actors));
+    let ((bodies, items), scripts, (delight, cook)) = (ended(items), ended(scripts), ended(images));
+    let ((scene, chains, demand), catalog) = (ended(still), ended(catalog));
+    print_actors(&actors);
+    finishing.left.passing.extend(actors.unread);
+    let anim = actors.anim;
     // The point from which the game may start (`mw_bake::early`): what follows it runs without. `run` saves again at its end.
     let fingerprint = sf_bake::Digest(fingerprint);
     let profile_changed = store.profile_fingerprint(&profile) != Some(fingerprint);
     inputs.save()?;
     let _may_start = mw_bake::early::may_start(&baker, &profile, &[sf_rockgen::bake::LIBRARY_STEP])?;
-    // Far field (far-field.md): L1-L3 proxies and impostors over the exterior.
-    let far = mw_bake::far::bake_far(&mut baker, &db, &[world::exterior()]);
-    // Rock variant libraries (rockgen.md "When generation runs", RG-2b): every class at the tunables' defaults.
-    let rocks = bake_rock_libraries(&mut baker);
-    // The world map (map.md "Map bake"): its own Baker over the products above, so no other step's key moves; a map that
-    // cannot bake is reported, never a failed bake (the game starts without one).
+    // What the map and the waters read: neither the far field nor the rocks, which the end adds.
     let mut manifest = baker.manifest();
-    let map = map_part(&db, &store, &store, &manifest, inputs.clone(), None, &mut finishing.left);
-    if let Some(m) = &map {
-        manifest.merge(m);
-    }
-    // The world's running waters on the baked ground and what stands on it (water-adapter.md): solved once, kept beside the
-    // store for the game.
-    let waters = Instant::now();
-    mw_bake::water::register(&mut baker, &db, nav.world.clone());
-    let baker = Arc::new(baker);
     let unsolid: Arc<std::sync::Mutex<Vec<String>>> = Arc::default();
-    let solids = |ws: &str| {
-        let unsolid = unsolid.clone();
-        sf_water::solids::baked(baker.clone(), sf_world::WorldspaceId::new(ws), move |e| {
-            eprintln!("what stands in the water, {e}; left out");
-            unsolid.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(e);
-        })
-    };
-    let terrain = |ws: &str| sf_terrain::bake::BakedTerrain::new(store.clone(), &manifest, sf_world::WorldspaceId::new(ws));
-    sf_water::network::world::solve_ahead(&db, store.root(), terrain, solids, |id, a| {
-        finishing.left.passing.extend(a.trouble.iter().map(|t| format!("water {id}: {t}")));
-        match &a.network {
-            Ok(n) => println!(
-                "water {id}: {} cells, {}, at rest: {}, {:.2} m3/s in, {:.2?} out, {} falls, left out {:?} ({:.1?} so far)",
-                n.cells().count(), if a.loaded { "kept" } else { "solved" }, n.rest.settled, n.rest.inflow, n.rest.outflow, n.falls().len(), n.dropped, waters.elapsed()
-            ),
-            Err(e) => {
-                eprintln!("water {id}: no water, {e:?}; the world keeps its own");
-                finishing.left.lasting.push(format!("water {id}: no water, {e:?}"));
+    let (far, rocks) = (OnceLock::new(), OnceLock::new());
+    let (_, behind) = run_chains(at_once, vec![
+        // Far field (far-field.md): L1-L3 proxies and impostors over the exterior. It drops the shared decoded models at its
+        // end: the other chain has none.
+        Chain::new("far", &[], || {
+            let _ = far.set(mw_bake::far::bake_far(&mut baker.clone(), &db, &ext));
+        }),
+        // The one chain here that prints, as it goes.
+        Chain::new("rocks, map, water", &[], || {
+            // Rock variant libraries (rockgen.md "When generation runs", RG-2b): every class at the tunables' defaults.
+            let _ = rocks.set(bake_rock_libraries(&mut baker.clone()));
+            // The world map (map.md "Map bake"): its own Baker over the products above, so no other step's key moves; a map that
+            // cannot bake is reported, never a failed bake (the game starts without one).
+            let map = map_part(&db, &store, &store, &manifest, inputs.clone(), None, &mut finishing.left);
+            if let Some(m) = &map {
+                manifest.merge(m);
             }
-        }
-    });
+            // The world's running waters on the baked ground and what stands on it (water-adapter.md): solved once, kept beside the
+            // store for the game.
+            let waters = Instant::now();
+            let mut baker = baker.clone();
+            mw_bake::water::register(&mut baker, &db, nav.world.clone());
+            let baker = Arc::new(baker);
+            let solids = |ws: &str| {
+                let unsolid = unsolid.clone();
+                sf_water::solids::baked(baker.clone(), sf_world::WorldspaceId::new(ws), move |e| {
+                    eprintln!("what stands in the water, {e}; left out");
+                    unsolid.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(e);
+                })
+            };
+            let terrain = |ws: &str| sf_terrain::bake::BakedTerrain::new(store.clone(), &manifest, sf_world::WorldspaceId::new(ws));
+            sf_water::network::world::solve_ahead(&db, store.root(), terrain, solids, |id, a| {
+                finishing.left.passing.extend(a.trouble.iter().map(|t| format!("water {id}: {t}")));
+                match &a.network {
+                    Ok(n) => println!(
+                        "water {id}: {} cells, {}, at rest: {}, {:.2} m3/s in, {:.2?} out, {} falls, left out {:?} ({:.1?} so far)",
+                        n.cells().count(), if a.loaded { "kept" } else { "solved" }, n.rest.settled, n.rest.inflow, n.rest.outflow, n.falls().len(), n.dropped, waters.elapsed()
+                    ),
+                    Err(e) => {
+                        eprintln!("water {id}: no water, {e:?}; the world keeps its own");
+                        finishing.left.lasting.push(format!("water {id}: no water, {e:?}"));
+                    }
+                }
+            });
+        }),
+    ]);
+    let (far, rocks) = (ended(far), ended(rocks));
     // What failed without failing the bake: a step's refusal comes again with the same inputs, the disk's may not.
     finishing.left.products(&baker);
     let refused: Vec<String> = baker.failures().into_iter().filter(|(k, _)| k.step == sf_water::solids::STEP).map(|(k, _)| format!("{}: ", k.subject)).collect();
@@ -297,6 +344,7 @@ pub fn run(
     }
     let fingerprint_hex = fingerprint.hex();
     println!("profile fingerprint {} ({})", &fingerprint_hex[..12], if profile_changed { "changed since the last bake" } else { "unchanged" });
+    println!("side by side, at most {at_once} at once (seconds; these overlap): models {:.1} s; then {before}; then {behind}", report.elapsed.as_secs_f64());
     println!(
         "load content {loaded:.2?}, prepare sources {prepared:.2?}, models {:.2?}, save memo + manifest {saved:.2?} ({} products), total {:.2?}",
         report.elapsed,
@@ -494,28 +542,46 @@ fn print_rest_cooks(manifest: &sf_bake::Manifest, store: &Store, models: &std::c
     }
 }
 
-/// The animation bake's line (bake-adapter.md "Animation") and its first failures.
+/// What [`bake_actors`] made; [`print_actors`] and [`print_animation`] say it.
+struct Actors {
+    anim: mw_bake::anim::AnimBakeReport,
+    rig_keys: Vec<sf_bake::ProductKey>,
+    bodies: usize,
+    rig_failures: Vec<(sf_bake::ProductKey, Arc<sf_bake::BakeError>)>,
+    ragdolls: mw_bake::ragdoll::RagdollReport,
+    unread: Vec<String>,
+}
+
+/// What a chain put into its cell.
+fn ended<T>(cell: OnceLock<T>) -> T {
+    cell.into_inner().expect("every chain ended, or its panic went on")
+}
+
 /// Actor animation, then creature bodies cooked for their rig (`mesh.rig`,
-/// character.md "Node-animated creatures"; failures named).
+/// character.md "Node-animated creatures"). Prints nothing: it runs beside others.
 fn bake_actors(
     baker: &mut sf_bake::Baker,
     db: &Arc<sf_records::RecordDb>,
     vfs: &Arc<sf_vfs::Vfs>,
     anim_sources: &mw_bake::sources::AnimSources,
-) -> (mw_bake::anim::AnimBakeReport, Vec<sf_bake::ProductKey>) {
+) -> Actors {
     let sets = mw_bake::anim::actor_sets(db, vfs);
     let anim = mw_bake::anim::bake_animation(baker, &sets, anim_sources);
     let rig_keys = sets.body_rig_keys();
     let mut keys = rig_keys.clone();
     keys.extend(held_rest_keys(db, vfs));
     let report = baker.bake(&keys);
-    let failures: Vec<_> = report.failures().collect();
-    println!("creature rigs: {} bodies, {} failed", sets.bodies.len(), failures.len());
-    for (key, error) in failures.iter().take(10) {
+    let rig_failures = report.failures().map(|(k, e)| (k.clone(), e.clone())).collect();
+    Actors { anim, rig_keys, bodies: sets.bodies.len(), rig_failures, ragdolls: mw_bake::ragdoll::bake_ragdolls(baker, &sets), unread: sets.unread }
+}
+
+/// The creature rigs' line with their first failures, then the ragdolls.
+fn print_actors(a: &Actors) {
+    println!("creature rigs: {} bodies, {} failed", a.bodies, a.rig_failures.len());
+    for (key, error) in a.rig_failures.iter().take(10) {
         eprintln!("  failed: {key}: {error}");
     }
-    print_ragdolls(&mw_bake::ragdoll::bake_ragdolls(baker, &sets));
-    (anim, rig_keys)
+    print_ragdolls(&a.ragdolls);
 }
 
 /// The `ragdoll.cook` census (physics-adapter.md "Ragdolls"); every row with
@@ -556,6 +622,7 @@ fn held_rest_keys(db: &sf_records::RecordDb, vfs: &sf_vfs::Vfs) -> Vec<sf_bake::
     models.iter().map(|m| sf_bake::ProductKey::new(sf_model::steps::MeshRestStep::ID, m.as_str())).collect()
 }
 
+/// The animation bake's line (bake-adapter.md "Animation") and its first failures.
 fn print_animation(anim: &mw_bake::anim::AnimBakeReport) {
     println!(
         "animation: {} actor sets, {} files, {} group clips, {} graphs; phase 1 {:.2?}, phase 2 {:.2?}",

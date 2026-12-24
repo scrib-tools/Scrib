@@ -203,6 +203,8 @@ pub fn cooked_models<'a>(
 }
 
 #[cfg(test)]
+mod chains_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 
