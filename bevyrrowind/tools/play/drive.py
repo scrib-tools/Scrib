@@ -278,6 +278,9 @@ def arrived(goal, floor, near):
     return flat_dist(at, goal) <= near and abs(at[1] - floor[1]) < 2
 
 
+ledge = {}  # where a way ended short of its goal, and how often
+
+
 def walk(goal, near=1.2, seconds=120, run=True):
     """Walks to a point in world metres with W and the mouse. True when it stands within `near` metres (flat)."""
     end, stuck, held = time.time() + seconds, 0, None  # held: where it last got stuck
@@ -305,6 +308,11 @@ def walk(goal, near=1.2, seconds=120, run=True):
                 if flat_dist(at, feet()) < .05:
                     halted, stuck = True, stuck + 1 if held and flat_dist(held, at) < 1.5 else 1
                     held = at
+                    if any(t.startswith('Open ') for t in words()):  # a closed door in the way: open it, out of its leaf's swing
+                        press('KeyE')
+                        press('KeyS', ms=600)
+                        time.sleep(1)
+                        break
                     side = 'KeyA' if stuck % 2 else 'KeyD'
                     ex('send_keys', keys=['KeyS', side] if stuck > 2 else [side], duration_ms=350)
                     time.sleep(.45)
@@ -314,12 +322,16 @@ def walk(goal, near=1.2, seconds=120, run=True):
             if halted:
                 break  # ask for the way again from here
         if not halted and flat_dist(began, feet()) < .05 and not arrived(goal, way[-1], near):
-            # A way that ends under the player's feet, short of the goal: no key was pressed. Straight on, with a jump, 8 times at most.
+            # A way that ends under the player's feet, short of the goal: no key was pressed. On with a jump, 8 times at most: straight,
+            # then to the sides, as one looks for the way down from a ledge. Counted over the calls: `fight` walks in pieces of 2 s.
             stuck += 1
+            at = tuple(round(v / 3) for v in began)
+            ledge[at] = n = ledge.get(at, 0) + 1
             print(time.strftime('%T'), 'the way ends here, short of the goal:', [round(v, 2) for v in (*began, *goal)], flush=True)
-            look([goal[0], camera()[0][1], goal[2]])
-            ex('send_keys', keys=['KeyW', 'Space'], duration_ms=600)
-            time.sleep(.7)
+            a = math.atan2(goal[0] - began[0], began[2] - goal[2]) + math.radians((0, -110, 110, -55, 55)[(n - 1) % 5])
+            look([began[0] + 9 * math.sin(a), camera()[0][1], began[2] - 9 * math.cos(a)])
+            ex('send_keys', keys=['KeyW', 'Space'], duration_ms=900)
+            time.sleep(1)
     return arrived(goal, route(goal)[0][-1], near)
 
 

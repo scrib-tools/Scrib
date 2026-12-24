@@ -1,6 +1,7 @@
 # hits.py: what a blow plays and shows (docs/briefs/ui/hits.md), in the sparring level: at four surfaces, into the air, at a bare dummy, on a
 # held guard. Prints for each blow the cues of the log and the bursts that appear beside it; no verdict on the look or the sound.
 #   python bevyrrowind/tools/play/hits.py            the level, about a minute
+#   python bevyrrowind/tools/play/hits.py post       only the blows at the post of wood
 #   python bevyrrowind/tools/play/hits.py <log>      only the sounds of the blows of a log that is there
 import re, sys, threading, time
 from collections import Counter
@@ -65,7 +66,7 @@ def swing(n=2, gap=.9):
         time.sleep(gap)
 
 
-def main():
+def main(only=''):
     from sitting import opens, to
     opens('level-sparring')
     console('set mw.combat.sparring.enabled false')
@@ -73,8 +74,10 @@ def main():
     threading.Thread(target=watch, args=(stop_,), daemon=True).start()
     key('KeyF')
     for name, stand, aim in (('metal', (-4, 10.1), (-4, 1.2, 9)), ('unnamed', (-6, 10.1), (-6, 1.2, 9)), ('air', (-10, 12), (-14, 1.4, 14)),
-                             ('dummy', (-4.9, 2), (-6, 1.3, 2)), ('wood post', (2.3, 1.9), (1.5, 1.2, 1))):
-        to(*stand, near=.45)  # closer costs half a minute of small steps
+                             ('dummy', (-4.9, 2), (-6, 1.3, 2)), ('wood post', (1.5, 1.9), (1.5, 1.2, 1))):
+        if only not in name:
+            continue
+        to(*stand, near=.2 if 'post' in name else .45)  # closer costs half a minute of small steps; the post is thin
         look(aim)
         press('KeyW', ms=80)
         since = time.time()
@@ -85,6 +88,9 @@ def main():
             time.sleep(.55 if i == 0 else .08)
             ex('screenshot', path=str(OUT / f"shots/hits-{name.replace(' ', '-')}-{i}.png"))
         time.sleep(.4)
+    if only:
+        stop_.set()
+        return stop()
     to(0, 2.3, near=.45)
     console('set mw.combat.sparring.enabled true')
     look([0, 1.3, 1])
@@ -107,9 +113,9 @@ def main():
 
 
 if __name__ == '__main__':
-    if len(sys.argv) > 1:
+    if len(sys.argv) > 1 and sys.argv[1] != 'post':
         count = Counter((re.sub(r'.*? on .*?: [\d.]+ ', 'hit ', l) if ' hit: ' in l else l.split(':')[0], ' '.join(sorted(c))) for _, l, c, _ in table(lines(sys.argv[1])))
         for (what, c), n in count.most_common():
             print(n, what, '|', c or 'NO SOUND')
     else:
-        main()
+        main(*sys.argv[1:])
