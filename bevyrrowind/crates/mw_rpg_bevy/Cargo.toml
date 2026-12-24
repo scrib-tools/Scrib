@@ -88,6 +88,7 @@ sf_anim_bevy.workspace = true
 # A bone's place for a framing; already in the graph through every Bevy crate.
 bevy_math.workspace = true
 # The content's calendar the `MWScript` date globals follow (`services::sync_clock`).
+sf_app_bevy.workspace = true
 sf_calendar = { workspace = true, features = ["bevy"] }
 # The exchanges' hearing ray on the physics probe (`dialogue::exchanges`, DQ-45c: `GroundProbe`,
 # `ProbeQuery`); Bevy-free, already in the graph through `sf_physics_bevy`.

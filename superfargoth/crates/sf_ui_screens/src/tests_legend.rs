@@ -179,25 +179,32 @@ fn a_slider_row_has_no_select_and_one_page_no_page_buttons() {
 fn a_count_dialog_offers_only_yes_and_no() {
     let inventory = DemoInventory::new(12);
     let (mut ui, root) = on_pad(demo::DemoContainer::default().screen(&inventory));
-    assert!(says(&line(&mut ui), "Take all"));
+    // The panes' keys are in the screen's own footer.
+    let footer = |ui: &mut Ui| {
+        assert!(line(ui).is_empty(), "no second legend");
+        loot::footer(ui, root)
+    };
+    assert!(says(&footer(&mut ui), "Take all"));
     let several = {
         let screen = ui.world().get::<ContainerScreen>(root).unwrap();
         screen.container.rows().iter().find(|(_, r)| r.stack.count > 1).map(|(k, _)| *k).unwrap()
     };
     ui.world_mut().get_mut::<ContainerScreen>(root).unwrap().container.set_focus(Some(several));
-    assert!(says(&line(&mut ui), "How many?"));
+    assert!(says(&footer(&mut ui), "How many?"));
     ui.tap(GamepadButton::West);
     assert_eq!(line(&mut ui), ["AOK", "BCancel"]);
+    assert!(loot::footer(&ui, root).is_empty(), "the panes' keys do nothing now");
     ui.tap(GamepadButton::East);
-    assert!(says(&line(&mut ui), "Take all"), "back in the panes");
+    assert!(says(&footer(&mut ui), "Take all"), "back in the panes");
 }
 
 #[test]
 fn an_empty_container_has_no_take_all() {
     let inventory = DemoInventory::new(12);
     let screen = demo::DemoContainer { loadout: sf_rpg::Loadout::new() }.screen(&inventory);
-    let (mut ui, _) = on_pad(screen);
-    let list = line(&mut ui);
+    let (mut ui, root) = on_pad(screen);
+    ui.frames(3);
+    let list = loot::footer(&ui, root);
     assert!(!says(&list, "Take all") && says(&list, "Back"), "{list:?}");
 }
 
@@ -333,7 +340,12 @@ fn every_stock_screen_names_its_buttons() {
     for (name, back, open) in STOCK {
         let mut ui = legend_ui(Device::Gamepad);
         open(&mut ui);
-        let list = line(&mut ui);
+        let mut list = line(&mut ui);
+        // The container names them in its own footer, not twice.
+        if let Some(root) = ui.world_mut().query_filtered::<Entity, With<ContainerScreen>>().iter(ui.world()).next() {
+            assert!(list.is_empty(), "{name}: {list:?}");
+            list = loot::footer(&ui, root);
+        }
         println!("{name}: {list:?}");
         assert!(!list.is_empty(), "{name} names nothing");
         assert_eq!(list.iter().any(|h| h.starts_with('B')), *back, "{name}: {list:?}");

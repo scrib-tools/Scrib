@@ -410,13 +410,18 @@ fn inventory_count(w: &mut World, long: bool) -> Entity {
     open(w, "inventory", screen)
 }
 
-fn full_view(w: &mut World, long: bool, layout: InventoryLayout) -> Entity {
+/// The bag's records: tabs, and which number and facts a category shows.
+fn bag_data() -> InventoryData {
     let mut db = RecordDb::new();
     sf_ui_inventory::register_kinds(&mut db).expect("the bag's kinds register");
     let source = db.add_source("demo", &[]);
     let outcome = apply_record_file(&mut db, source, TABS, RecordFormat::Ron).expect("the bag's records parse");
     assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
-    let data = InventoryData::from_db(&db);
+    InventoryData::from_db(&db)
+}
+
+fn full_view(w: &mut World, long: bool, layout: InventoryLayout) -> Entity {
+    let data = bag_data();
     let bag = bag(w, long);
     let mut view = bag.view();
     view.set_tabs(data.tabs.clone());
@@ -437,7 +442,7 @@ fn wear(w: &mut World, long: bool) -> Entity {
 fn container(w: &mut World, long: bool) -> Entity {
     let bag = bag(w, long);
     let chest = DemoContainer::default();
-    let screen = chest.screen(&bag).with_title(pick(long, "Old chest", LONG_NAME));
+    let screen = chest.screen(&bag).with_data(bag_data()).with_title(pick(long, "Old chest", LONG_NAME));
     w.insert_resource(bag);
     w.insert_resource(chest);
     open(w, "container", screen)
@@ -767,7 +772,8 @@ fn saveload(w: &mut World, long: bool, mode: SaveLoadMode) -> Entity {
     let save = |i: usize, title: &str| {
         let mut save = SaveEntryView::new(format!("00000{i}-manual"), i as u64, name(long, i, title));
         save.reason_label = pick(long, "Quicksave", LONG_BUTTON);
-        save.subtitle = pick(long, "Harbour, 2 h 10 min", LONG_NAME);
+        save.subtitle = pick(long, "Day 3, evening", LONG_NAME);
+        save.facts = [("Character", "Wanderer"), ("Level", "4"), ("Time played", "2 h 10 min")].map(|(n, v)| (pick(long, n, LONG_BUTTON), pick(long, v, LONG_NAME))).into();
         save
     };
     let mut entries: Vec<_> = (0..12).map(|i| save(i, "Tower")).collect();
