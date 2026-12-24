@@ -25,8 +25,8 @@ use rayon::prelude::*;
 
 use crate::filter::Declared;
 use crate::scatter_fields::{FieldSample, Fields, Suitability, hat};
-use crate::scatter_rocks::{RockCandidate, RockGround, RockKey, RockRules};
-use crate::scatter_species::{Layer, SizeLaw, Species as SpeciesRow, SpeciesFile};
+use crate::scatter_rocks::{RockCandidate, RockGround, RockKey, RockRules, tier_at};
+use crate::scatter_species::{Layer, RockContext, SizeLaw, Species as SpeciesRow, SpeciesFile};
 use crate::scatter_stand::{StandClass, StandMap, StandRules};
 use crate::water::GuideWater;
 
@@ -1488,7 +1488,8 @@ impl WaterMask {
 // `t = u / size^p`, so the cut keeps, per group, the `round(budget x n_g / n)` instances of smallest entry (ties by key): each group keeps its
 // share of the full set, large instances first, and a larger budget keeps a superset (the budgets nest exactly,
 // the smallest cut first; gaps are left open, nothing re-competes, LOD-style). Above the full count every instance
-// is kept. The cut runs at load on the kept set (`--set scatter.budget=N` needs no rebuild).
+// is kept. The cut runs at load on the kept set (`--set scatter.budget=N` needs no rebuild). Rocks with size tiers go
+// by whole groups ([`budget_cut_load`]).
 
 /// Salt of the budget rank stream in the scatter seed's hash space.
 // tunables: const (hash salt, not a value)
@@ -1614,7 +1615,7 @@ pub struct FocusCut {
 /// budgets nest at a fixed focus. No focus or a radius at most 0: [`budget_cut_layers`]' cut, nothing inside.
 #[must_use]
 pub fn budget_cut_focus(seed: u64, w: &LayerWinners, budget: f64, size_priority: f64, focus: Option<Focus>) -> FocusCut {
-    cut_eligible(seed, w, budget, size_priority, focus, None)
+    cut_eligible(seed, w, budget, size_priority, focus, None, None)
 }
 
 /// The stand cap of pass 10 (spec "Design" 10, WG-E2q): per tile of edge `tile_m` (by position), at most
@@ -1656,16 +1657,48 @@ pub fn stand_cap(seed: u64, plants: &[Candidate], stand: Stand) -> Vec<bool> {
 /// The whole load cut of pass 10 from the load [`Params`]: the [`stand_cap`] first (`tile_m`,
 /// `canopy_stems_per_ha_max`; inside the full radius too), then [`budget_cut_focus`] on its survivors (`budget`,
 /// `size_priority`, `focus` with `full_radius_m`). A capped instance is never kept, nor counted inside or in `n`.
+///
+/// `rocks` (the bake's species file and ground): the rocks of a context with size tiers are cut by whole groups, in
+/// the order of their leading rocks, up to the first one the rocks' share has no room for; a group that reaches into
+/// the full radius stays whole. A tier with `keep` is never cut: such a rock is taken off the budget first, like those
+/// inside the radius, even past the budget, and stands alone where its group is cut. Without `rocks`, and in a context
+/// without tiers, every rock is cut by itself.
 #[must_use]
-pub fn budget_cut_load(w: &LayerWinners, prm: &Params) -> FocusCut {
+pub fn budget_cut_load(w: &LayerWinners, prm: &Params, rocks: Option<(&SpeciesFile, &dyn RockGround)>) -> FocusCut {
     let focus = prm.focus.map(|at| Focus { at, radius_m: prm.full_radius_m });
     let stand = Stand { tile_m: prm.tile_m, stems_per_ha_max: prm.canopy_stems_per_ha_max };
     let capped = stand_cap(prm.seed, &w.plants, stand);
-    cut_eligible(prm.seed, w, prm.budget, prm.size_priority, focus, Some(&capped))
+    cut_eligible(prm.seed, w, prm.budget, prm.size_priority, focus, Some(&capped), rocks)
+}
+
+/// Per rock: the rock whose rank and size speak for it, its group's leading one (offspring 0, or the largest left when
+/// the competition took that), itself in a context without tiers; and whether its tier is never cut.
+fn rock_groups(w: &LayerWinners, rocks: Option<(&SpeciesFile, &dyn RockGround)>) -> (Vec<usize>, Vec<bool>) {
+    let (mut lead, mut keep): (Vec<usize>, _) = ((0..w.rocks.len()).collect(), vec![false; w.rocks.len()]);
+    let Some((file, ground)) = rocks else { return (lead, keep) };
+    let mut leads: BTreeMap<(RockContext, (i32, i32), u32), usize> = BTreeMap::new();
+    let group = |c: &RockCandidate| (c.key.context, c.key.tile, c.key.parent);
+    let tiers = |c: &RockCandidate| file.rocks.get(&c.key.context).map_or(&[][..], |r| &r.tiers);
+    // Whether `a` leads before `b`: offspring 0 first, then size, then key (whatever the input order).
+    let before = |a: &RockCandidate, b: &RockCandidate| {
+        let first = |c: &RockCandidate| c.key.offspring == 0;
+        first(a).cmp(&first(b)).then(a.size_m.total_cmp(&b.size_m)).then(b.key.cmp(&a.key)).is_gt()
+    };
+    for (i, c) in w.rocks.iter().enumerate().filter(|(_, c)| !tiers(c).is_empty()) {
+        let l = leads.entry(group(c)).or_insert(i);
+        if before(c, &w.rocks[*l]) {
+            *l = i;
+        }
+    }
+    for (i, c) in w.rocks.iter().enumerate().filter(|(_, c)| !tiers(c).is_empty()) {
+        lead[i] = leads[&group(c)];
+        keep[i] = tiers(c).iter().any(|t| t.keep) && tier_at(file, ground, c).is_some_and(|t| tiers(c)[t].keep);
+    }
+    (lead, keep)
 }
 
 /// [`budget_cut_focus`] over the rocks and the `plants_eligible` plants only (every plant when `None`): the others
-/// are neither kept nor counted in `n`, inside or the groups' shares.
+/// are neither kept nor counted in `n`, inside or the groups' shares. `rocks` as in [`budget_cut_load`].
 // Counts of instances: far under 2^52.
 #[allow(clippy::cast_precision_loss)]
 fn cut_eligible(
@@ -1675,61 +1708,63 @@ fn cut_eligible(
     size_priority: f64,
     focus: Option<Focus>,
     plants_eligible: Option<&[bool]>,
+    rocks: Option<(&SpeciesFile, &dyn RockGround)>,
 ) -> FocusCut {
     let nr = w.rocks.len();
+    let (lead, always) = rock_groups(w, rocks);
     // `idx[j]`: the index (rocks, then plants) of eligible instance `j`.
     let idx: Vec<usize> = (0..nr)
         .chain((0..w.plants.len()).filter(|&i| plants_eligible.is_none_or(|e| e[i])).map(|i| nr + i))
         .collect();
-    let n = idx.len();
-    let entries: Vec<(u8, f64, usize)> = idx
-        .iter()
-        .enumerate()
-        .map(|(j, &i)| {
-            if i < nr {
-                let c = &w.rocks[i];
-                (0, budget_entry(rock_budget_rank(seed, &c.key), c.size_m, size_priority), j)
-            } else {
-                let c = &w.plants[i - nr];
-                (layer_group(c.key.layer), budget_entry(budget_rank(seed, &c.key), c.size_m, size_priority), j)
-            }
-        })
-        .collect();
-    let tie = |a: usize, b: usize| {
-        let (a, b) = (idx[a], idx[b]);
-        if a < nr { w.rocks[a].key.cmp(&w.rocks[b].key) } else { w.plants[a - nr].key.cmp(&w.plants[b - nr].key) }
+    let near = |p: [f64; 2]| {
+        focus.is_some_and(|f| f.radius_m > 0.0 && (p[0] - f.at[0]).powi(2) + (p[1] - f.at[1]).powi(2) <= f.radius_m * f.radius_m)
     };
+    // Per leading rock: a rock of its group lies inside the radius.
+    let mut reaches = vec![false; nr];
+    for (c, &l) in w.rocks.iter().zip(&lead) {
+        reaches[l] |= near(c.pos);
+    }
     let mut inside = [0usize; 4];
-    let kept = match focus.filter(|f| f.radius_m > 0.0) {
-        None => cut_groups(n, budget, entries, &tie),
-        Some(f) => {
-            let r2 = f.radius_m * f.radius_m;
-            let pos = |j: usize| if idx[j] < nr { w.rocks[idx[j]].pos } else { w.plants[idx[j] - nr].pos };
-            let near = |p: [f64; 2]| (p[0] - f.at[0]).powi(2) + (p[1] - f.at[1]).powi(2) <= r2;
-            let mut keep = vec![false; n];
-            // The outside set, renumbered 0.. (`out[k]` its index in `entries`' numbering).
-            let mut out = Vec::new();
-            let mut out_entries = Vec::new();
-            for (g, e, j) in entries {
-                if near(pos(j)) {
-                    keep[j] = true;
-                    inside[usize::from(g)] += 1;
-                } else {
-                    out_entries.push((g, e, out.len()));
-                    out.push(j);
-                }
-            }
-            let remainder = (budget - inside.iter().sum::<usize>() as f64).max(0.0);
-            let cut = cut_groups(out.len(), remainder, out_entries, &|a, b| tie(out[a], out[b]));
-            for (k, c) in cut.into_iter().enumerate() {
-                keep[out[k]] |= c;
-            }
-            keep
+    // Kept whatever the budget says, and taken off it; the rest compete, renumbered 0.. (`out[k]` its index).
+    let mut keep = vec![false; nr + w.plants.len()];
+    let (mut out, mut entries) = (Vec::new(), Vec::new());
+    for &i in &idx {
+        let (g, pos, entry, held) = if i < nr {
+            // One entry for a whole group, so its rocks follow each other in the order.
+            let l = &w.rocks[lead[i]];
+            let entry = budget_entry(rock_budget_rank(seed, &l.key), l.size_m, size_priority);
+            (0, w.rocks[i].pos, entry, always[i] || reaches[lead[i]])
+        } else {
+            let c = &w.plants[i - nr];
+            (layer_group(c.key.layer), c.pos, budget_entry(budget_rank(seed, &c.key), c.size_m, size_priority), false)
+        };
+        let near = near(pos);
+        inside[usize::from(g)] += usize::from(near);
+        if near || held {
+            keep[i] = true;
+        } else {
+            entries.push((g, entry, out.len()));
+            out.push(i);
+        }
+    }
+    let tie = |a: usize, b: usize| {
+        let (a, b) = (out[a], out[b]);
+        if a < nr {
+            let key = |i: usize| (w.rocks[lead[i]].key, w.rocks[i].key);
+            key(a).cmp(&key(b))
+        } else {
+            w.plants[a - nr].key.cmp(&w.plants[b - nr].key)
         }
     };
-    let mut keep = vec![false; nr + w.plants.len()];
-    for (j, k) in kept.into_iter().enumerate() {
-        keep[idx[j]] = k;
+    let remainder = (budget - (idx.len() - out.len()) as f64).max(0.0);
+    let cut = cut_groups(out.len(), remainder, entries, &tie);
+    // The share ends inside one group at most: that one goes.
+    let mut torn = vec![false; nr];
+    for (&i, _) in out.iter().zip(&cut).filter(|&(&i, k)| i < nr && !k) {
+        torn[lead[i]] = true;
+    }
+    for (&i, k) in out.iter().zip(cut) {
+        keep[i] = k && !(i < nr && torn[lead[i]]);
     }
     let plants = keep.split_off(nr);
     FocusCut { rocks: keep, plants, inside }

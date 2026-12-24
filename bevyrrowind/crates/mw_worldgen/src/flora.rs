@@ -57,7 +57,7 @@ use sf_worldgen::guide::Guide;
 use sf_worldgen::reach::VALID_FILE;
 use sf_worldgen::roads::RoadNetwork;
 use sf_worldgen::scatter::{CandidateKey, CandidateRules, CanopyTargets, LayerWinners, Params, RockLayer, WaterMask, budget_cut_load};
-use sf_worldgen::scatter_rocks::RockRules;
+use sf_worldgen::scatter_rocks::{RockGround, RockRules};
 use sf_worldgen::scatter_calib::{self, Calibration};
 use sf_worldgen::scatter_product::{self, InputsHash};
 use sf_worldgen::scatter_fields::{Fields, GridFields, Suitability};
@@ -984,7 +984,7 @@ pub fn winners(
 
 /// The load half of a pass on a kept set ([`budget_cut_load`]): the stand cap per tile (`prm.canopy_stems_per_ha_max`,
 /// WG-E2q), then the budget (four groups; with `prm.focus`, every survivor within `prm.full_radius_m` of it placed and
-/// one remainder outside, WG-E2p), then the pose; the kept rocks' mesh and pose with `rock` ([`rocks::place_rock`];
+/// one remainder outside, WG-E2p; tiered rocks by whole groups), then the pose; the kept rocks' mesh and pose with `rock` ([`rocks::place_rock`];
 /// without it a kept set's rocks place nothing). Returns (plants, rocks, full count per budget group).
 #[must_use]
 pub fn place(learned: &Learned, world: &World<'_>, rock: Option<&rocks::Rocks<'_>>, prm: &Params, won: &LayerWinners) -> Placed {
@@ -992,7 +992,7 @@ pub fn place(learned: &Learned, world: &World<'_>, rock: Option<&rocks::Rocks<'_
     for c in &won.plants {
         full[1 + c.key.layer as usize] += 1;
     }
-    let cut = budget_cut_load(won, prm);
+    let cut = budget_cut_load(won, prm, rock.map(|r| (&learned.file, r.ground as &dyn RockGround)));
     let plants =
         won.plants.iter().zip(cut.plants).filter(|(_, k)| *k).filter_map(|(c, _)| pose(learned, world, prm.seed, c)).collect();
     let placed_rocks = rock.map_or_else(Vec::new, |r| {

@@ -17,7 +17,7 @@ use crate::scatter::{Candidate, CandidateKey, CandidateRules, CanopyTargets, Lay
 use crate::scatter_calib::{self, Calibration};
 use crate::scatter_fields::{Fields, GridFields, Suitability};
 use crate::scatter_product::{self, InputsHash};
-use crate::scatter_rocks::{RockCandidate, RockGround, RockKey, RockRules, RockValues, normal_of, norm3, pick, tilted};
+use crate::scatter_rocks::{RockCandidate, RockGround, RockKey, RockRules, RockValues, normal_of, norm3, pick, tier_at, tilted};
 use crate::scatter_species::{Layer, RockContext, RockEntry, SpeciesFile};
 use crate::scatter_stand::StandRules;
 use crate::sites::clearings::{ClearingValues, Clearings};
@@ -321,13 +321,10 @@ fn measure(f: &Folder, won: &LayerWinners, cal: &Calibration, exclude: Option<&E
         let mut s: Vec<f64> = won.rocks.iter().filter(|r| r.key.context == context).map(|r| r.size_m).collect();
         let size_m = [0.1, 0.5, 0.9, 0.99, 1.0].map(|q| r3(super::quantile(&mut s, q)));
         let mut tiers = Vec::new();
-        if let Some(row) = f.file.rocks.get(&context).filter(|r| !r.tiers.is_empty()) {
+        if let Some(row) = f.file.rocks.get(&context) {
             tiers = vec![0; row.tiers.len()];
-            for r in won.rocks.iter().filter(|r| r.key.context == context) {
-                let unit = f.geology.unit_at(r.source[0], r.source[1]).and_then(|u| f.file.rock_units.get(u));
-                if let Some(t) = row.tier_of(r.size_m / unit.map_or(1.0, |u| u.size_scale)) {
-                    tiers[t] += 1;
-                }
+            for t in won.rocks.iter().filter(|r| r.key.context == context).filter_map(|r| tier_at(&f.file, f, r)) {
+                tiers[t] += 1;
             }
         }
         out.rocks.insert(name.into(), RockStats { count: s.len(), per_ha: r3(s.len() as f64 / out.land_ha.max(1e-9)), size_m, tiers });
@@ -466,7 +463,7 @@ pub struct Rock {
 pub struct CutCounts {
     /// In the product.
     pub baked: [usize; 4],
-    /// Left by the stand cap and `scatter.budget`.
+    /// Left by the stand cap and `scatter.budget`; the rocks of a `keep` tier always.
     pub kept: [usize; 4],
     /// Of those kept, the ones within the full radius of the focus, kept whatever the budget says.
     pub inside: [usize; 4],
@@ -581,7 +578,7 @@ impl WorldScatter {
     /// Everything `prm`'s load values keep (stand cap, full radius, `scatter.budget`), posed, and the counts of that cut.
     #[must_use]
     pub fn place(&self, prm: &Params) -> (Vec<Plant>, Vec<Rock>, CutCounts) {
-        let cut = budget_cut_load(&self.won, prm);
+        let cut = budget_cut_load(&self.won, prm, Some((&self.folder.file, &self.folder)));
         let rocks = cut.rocks.iter().filter(|k| **k).count();
         let mut n = CutCounts { baked: [self.won.rocks.len(), 0, 0, 0], kept: [rocks, 0, 0, 0], inside: cut.inside };
         for (c, k) in self.won.plants.iter().zip(&cut.plants) {

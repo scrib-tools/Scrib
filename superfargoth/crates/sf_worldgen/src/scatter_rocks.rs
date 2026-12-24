@@ -630,6 +630,15 @@ impl RockRules<'_> {
     }
 }
 
+/// The size tier of rock `c` ([`RockRow::tier_of`]), its unit read at its source as [`pick`] does; `None` in a context
+/// without tiers.
+#[must_use]
+pub fn tier_at(file: &SpeciesFile, ground: &dyn RockGround, c: &RockCandidate) -> Option<usize> {
+    let row = file.rocks.get(&c.key.context).filter(|r| !r.tiers.is_empty())?;
+    let unit = ground.unit(c.source[0], c.source[1]).and_then(|u| file.rock_units.get(u));
+    row.tier_of(c.size_m / unit.map_or(1.0, |u| u.size_scale))
+}
+
 /// The mesh and pose of one kept rock (spec "Mesh pick", "Pose"; slice WG-E3e), drawn at load.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RockPick<'a> {

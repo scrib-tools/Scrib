@@ -24,6 +24,7 @@
 //!   stones round it. Each has `size_m = [min, max]` (checked in the columns `size_min_m` and `size_max_m`); a
 //!   follower also `count_mean`, `ring = [near, far]` (the gap between the edges of the two rocks, in radii of the
 //!   leading one) and `downslope` (the share of the stones above it that lie below it instead). Tiers may not overlap.
+//!   `keep = true` on any tier: the placement budget never cuts its rocks, at whatever count.
 //!   `[rocks.outcrop]` may have `hat_slope_deg`: the slopes a leading rock and its group stand on.
 //! - `[rock_units."<unit>"]`: one rock unit (a geology unit name of the adapter): optional `field_stone_per_ha`,
 //!   `rockfall`, `size_scale` (every size of the unit's rocks times this), and per context (`talus`, `outcrop`, `field`) a list of weighted entries,
@@ -454,7 +455,7 @@ pub enum RockContext {
 }
 
 /// One size class of a rock group (`[[rocks.<context>.tier]]`), every value resolved.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct RockTier {
     /// Longest axis, smallest and largest, m.
     pub size_m: [f64; 2],
@@ -464,6 +465,21 @@ pub struct RockTier {
     pub ring: [f64; 2],
     /// Share of the stones above the leading rock that lie below it instead.
     pub downslope: f64,
+    /// Never cut by the placement budget (`scatter::budget_cut_load`).
+    pub keep: bool,
+}
+
+/// As [`RockRow`]'s: a tier the budget may cut prints as it did before one could be kept.
+impl std::fmt::Debug for RockTier {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let Self { size_m, count_mean, ring, downslope, keep } = self;
+        let mut d = f.debug_struct("RockTier");
+        d.field("size_m", size_m).field("count_mean", count_mean).field("ring", ring).field("downslope", downslope);
+        if *keep {
+            d.field("keep", keep);
+        }
+        d.finish()
+    }
 }
 
 /// The row of one rock context: its size range (longest axis), sink and up blend, every value resolved.
@@ -799,6 +815,8 @@ struct RawTier {
     ring: Option<[f64; 2]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     downslope: Option<f64>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    keep: bool,
 }
 
 impl RawTier {
@@ -809,6 +827,7 @@ impl RawTier {
             count_mean: has("count_mean").then_some(t.count_mean),
             ring: has("ring").then_some(t.ring),
             downslope: has("downslope").then_some(t.downslope),
+            keep: t.keep,
         }
     }
 }
@@ -1131,7 +1150,7 @@ fn rock_tiers(owner: &str, raw: &[RawTier], columns: &BTreeMap<String, ColumnDec
                     "scatter species: {owner} is the group's one leading rock: no ring, no downslope, count_mean 1 or left out"
                 )));
             }
-            tiers.push(RockTier { size_m, count_mean: 1.0, ring: [0.0; 2], downslope: 0.0 });
+            tiers.push(RockTier { size_m, count_mean: 1.0, ring: [0.0; 2], downslope: 0.0, keep: t.keep });
             continue;
         };
         if size_m[1] >= above.size_m[0] {
@@ -1154,6 +1173,7 @@ fn rock_tiers(owner: &str, raw: &[RawTier], columns: &BTreeMap<String, ColumnDec
             count_mean: rock_value(&owner, "count_mean", t.count_mean, columns, declared)?,
             ring,
             downslope: rock_value(&owner, "downslope", t.downslope, columns, declared)?,
+            keep: t.keep,
         });
     }
     Ok(tiers)
