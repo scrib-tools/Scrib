@@ -108,7 +108,7 @@ use sf_action::{
 };
 use sf_action_bevy::{
     ActionBody, ActionCharacter, ActionInputPlugin, ActionRules, ActionSystems, AwaitingGround, PhysicsHandBack, PlayerAction, PlayerControls,
-    PlayerId, PlayerInput, SfActionPlugin,
+    PlayerId, SfActionPlugin,
 };
 use sf_anim::{Clip, Skeleton};
 use sf_camera::Look;
@@ -123,7 +123,7 @@ use sf_controller_bevy::{AvoidObstacle, Mover};
 use sf_coords::{WorldPos, WorldTransform};
 use sf_physics::{BodyId, Layer, PhysicsWorld};
 use sf_physics_bevy::{Physics, PhysicsStreaming};
-use sf_player_bevy::{CursorHold, Hearing, MoveInputs, Rebind, spawn_camera_controls, spawn_player_controls};
+use sf_player_bevy::{CursorHold, Hearing, MoveInputs, PlayerSpawn, Rebind, spawn_camera_controls, spawn_player_controls, view_of};
 use sf_records::{RecordDb, RecordId};
 use sf_script::Handle as ScriptHandle;
 use sf_script_bevy::{ScriptPlacements, ScriptSlot};
@@ -697,17 +697,20 @@ fn spawn_body(
     let half = params.height / 2.0;
     let measures =
         CharacterParams { gravity: params.gravity, height: params.height, radius: params.radius, ..CharacterParams::default() };
-    let character = ActionCharacter::new(PLAYER_CHARACTER, ActionState::new(RuleKey::of("loco")), measures);
-    let body = ActionBody::new(Locomotion::new(feet, yaw), params, from_grid(&cell, &Transform::IDENTITY));
-    let player = PlayerId::new(0).expect("player 0 is valid");
+    let spawn = PlayerSpawn {
+        character: PLAYER_CHARACTER,
+        player: PlayerId::new(0).expect("player 0 is valid"),
+        state: ActionState::new(RuleKey::of("loco")),
+        measures,
+        mover: params,
+        at: (feet, yaw),
+        frame: from_grid(&cell, &Transform::IDENTITY),
+    };
     let id = commands
         .spawn((
             Name::new("player"),
             PlayerBody,
-            character,
-            body,
-            PlayerControls,
-            PlayerInput::new(player),
+            spawn.bundle(),
             AvoidObstacle { position: feet, velocity: Vec3::ZERO, radius: params.radius },
             // With the feed: one entry, a bundle has at most 15.
             (
@@ -829,9 +832,7 @@ fn apply_mode(
                 feet = drop_in(physics.world(&here.worldspace), here.pos);
             }
             let body = spawn_body(&mut commands, &visual, &keymap.0, (feet, look.yaw), parent.parent(), characters.is_some());
-            let mut camera = PlayerCamera::new(body);
-            camera.set_look(look);
-            commands.entity(cam).insert(camera);
+            commands.entity(cam).insert(view_of(body, look));
             mode.body = Some(body);
             mode.last_ground = None;
             spot.0 = Some((feet, look.yaw));

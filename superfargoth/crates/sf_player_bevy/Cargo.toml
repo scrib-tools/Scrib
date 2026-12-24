@@ -15,8 +15,12 @@ bevy_ecs = { workspace = true, features = ["std"] }
 bevy_enhanced_input.workspace = true
 bevy_time = { workspace = true, features = ["std"] }
 bevy_window = { workspace = true, features = ["std"] }
+sf_action.workspace = true
 sf_action_bevy.workspace = true
+sf_camera.workspace = true
 sf_camera_bevy.workspace = true
+sf_controller.workspace = true
+sf_coords.workspace = true
 sf_ui.workspace = true
 sf_ui_bevy.workspace = true
 workspace-hack.workspace = true
@@ -26,9 +30,6 @@ bevy_app = { workspace = true, features = ["std"] }
 bevy_input = { workspace = true, features = ["std", "bevy_reflect", "keyboard", "mouse", "gamepad"] }
 bevy_math = { workspace = true, features = ["std"] }
 bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
-sf_action.workspace = true
-sf_controller.workspace = true
-sf_coords.workspace = true
 
 [lints]
 workspace = true

@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use bevy_time::TimeUpdateStrategy;
 use bevy_window::{CursorGrabMode, CursorOptions, PrimaryWindow, Window};
+use sf_action_bevy::PlayerInput;
 use sf_controller::{CollisionMesh, GroundHit, GroundProbe, MoverMode, ProbeQuery, StaticShape, StaticWorld, SurfaceId, SurfaceNames};
 use sf_controller_bevy::Surfaces;
 use sf_coords::WorldTransform;

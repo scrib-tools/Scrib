@@ -9791,6 +9791,7 @@ dependencies = [
  "bevy_window",
  "sf_action",
  "sf_action_bevy",
+ "sf_camera",
  "sf_camera_bevy",
  "sf_controller",
  "sf_coords",

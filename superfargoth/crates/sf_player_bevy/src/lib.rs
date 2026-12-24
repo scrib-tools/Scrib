@@ -6,6 +6,8 @@
 //! and whatever it adds between or after them ([`sf_ui_bevy::bind_action`]), calls it for a new body and hands it to
 //! [`Rebind`], so a key bound anew works at once, the additions included.
 //!
+//! Its body and the view of it: [`PlayerSpawn`], [`view_of`].
+//!
 //! And what a screen does to the game under it: [`Standstill`], [`Hearing`], [`CursorHold`], [`MenuCursor`].
 
 use bevy_ecs::prelude::*;
@@ -16,10 +18,12 @@ use sf_camera_bevy::{CameraAction, LookDevice, spawn_camera_actions};
 use sf_ui::{ActionRef, Keymap};
 use sf_ui_bevy::{UiKeymap, bind_action, is_vertical_axis};
 
+mod body;
 mod pause;
 #[cfg(test)]
 mod tests;
 
+pub use body::{PlayerSpawn, view_of};
 pub use pause::{CursorHold, GAMEPLAY_GRAB, Hearing, MenuCursor, Standstill};
 
 /// The keymap actions that feed [`PlayerAction::Stick`]: four keys and a stick. One the keymap doesn't have binds nothing.

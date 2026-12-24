@@ -217,8 +217,9 @@ One more box, lamp, door, item, container, loot list, person, job, creature, mov
 
 Found only in the game part, so every new game writes it again. Most useful first.
 
-1. **Player host:** spawning a playable character and tying body, input and camera together
-   (`bevyrrowind/crates/mw_player_bevy/src/lib.rs:535`; here `src/player.rs`).
+1. **Player host:** the body's components and its camera are the engine's since 2026-12-24, and both games use them
+   (`sf_player_bevy::PlayerSpawn`, `view_of`). Still each game's: where it starts, its looks, and what becomes of the old body on a load or
+   a death (`bevyrrowind/crates/mw_player_bevy/src/lib.rs` `spawn_body`, `respawn_on_load`; here `src/player.rs` `Entrance`).
 2. **Bindings:** the glue is the engine's since 2026-12-24, and both games use it: `sf_ui_bevy::bind_action` (a keymap action's
    inputs and its hold / toggle onto an action), `sf_player_bevy` (the player's and the camera's actions by the keymap action the
    game names for each, all of them anew when the keymap changes). Each game still has its own list of gameplay actions and their

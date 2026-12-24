@@ -4,15 +4,14 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use sf_action::{ActionState, CharacterId, PlayerId, RuleKey};
-use sf_action_bevy::{ActionBody, ActionCharacter, PlayerControls, PlayerInput};
 use sf_camera_bevy::PlayerCamera;
 use sf_combat_bevy::CombatData;
-use sf_controller::Locomotion;
 use sf_coords::WorldPos;
 use sf_death_bevy::DeathCycle;
 use sf_interaction_bevy::InteractionSettings;
 use sf_level::{Level, Spawn};
 use sf_physics_bevy::PhysicsFocus;
+use sf_player_bevy::{PlayerSpawn, view_of};
 use sf_ui_bevy::UiKeymap;
 
 use crate::fight::{self, Cast, Figure};
@@ -65,10 +64,16 @@ impl Entrance<'_, '_> {
             .spawn((
                 Player,
                 Name::new("player"),
-                ActionCharacter::new(CharacterId(1), state, params),
-                ActionBody::new(Locomotion::new(at, yaw), mover, WorldPos::ORIGIN),
-                PlayerInput::new(PlayerId::new(1).expect("one is a player")),
-                PlayerControls,
+                PlayerSpawn {
+                    character: CharacterId(1),
+                    player: PlayerId::new(1).expect("one is a player"),
+                    state,
+                    measures: params,
+                    mover,
+                    at: (at, yaw),
+                    frame: WorldPos::ORIGIN,
+                }
+                .bundle(),
                 usable::user(&self.settings),
                 DeathCycle,
                 place,
@@ -84,9 +89,8 @@ impl Entrance<'_, '_> {
         }
         controls::spawn(&mut self.commands, &self.controls.0, body);
         // A fresh one too: it cuts to the new place.
-        let mut camera = PlayerCamera::new(body);
+        let mut camera = view_of(body, sf_camera::Look::new(yaw, 0.0));
         camera.params.orbit.distance.normal = self.feel.distance;
-        camera.set_look(sf_camera::Look::new(yaw, 0.0));
         if let Ok(mut old) = self.cameras.single_mut() {
             *old = camera;
         } else {

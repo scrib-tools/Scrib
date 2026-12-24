@@ -11,9 +11,9 @@ use bevy_time::{Time, TimeUpdateStrategy, Virtual};
 use bevy_transform::components::Transform;
 use bevy_window::{CursorGrabMode, CursorOptions, PrimaryWindow, Window};
 use sf_action::{ActionClass, ActionState, CharacterId, CharacterParams, RuleKey};
-use sf_action_bevy::{ActionBody, ActionCharacter, ActionInputPlugin, PlayerId, PlayerInput, SfActionPlugin};
+use sf_action_bevy::{ActionBody, ActionCharacter, ActionInputPlugin, PlayerId, SfActionPlugin};
 use sf_camera_bevy::SfCameraPlugin;
-use sf_controller::{GroundHit, GroundProbe, Locomotion, MoverParams, ProbeQuery};
+use sf_controller::{GroundHit, GroundProbe, MoverParams, ProbeQuery};
 use sf_coords::WorldPos;
 use sf_ui::{ActionDef, Device, PressMode};
 
@@ -99,10 +99,16 @@ impl Run {
             .world_mut()
             .spawn((
                 Sailor,
-                ActionCharacter::new(CharacterId(1), ActionState::new(RuleKey::of("loco")), CharacterParams::default()),
-                ActionBody::new(Locomotion::new(WorldPos::ORIGIN, 0.0), MoverParams::default(), WorldPos::ORIGIN),
-                PlayerInput::new(PlayerId::new(0).expect("a player")),
-                PlayerControls,
+                PlayerSpawn {
+                    character: CharacterId(1),
+                    player: PlayerId::new(0).expect("a player"),
+                    state: ActionState::new(RuleKey::of("loco")),
+                    measures: CharacterParams::default(),
+                    mover: MoverParams::default(),
+                    at: (WorldPos::ORIGIN, 0.0),
+                    frame: WorldPos::ORIGIN,
+                }
+                .bundle(),
                 Transform::default(),
             ))
             .id();
@@ -363,4 +369,26 @@ fn a_pad_hides_the_cursor_of_a_menu_until_the_menu_goes() {
     assert_eq!(run.cursor(window), FREE, "the menu closed to a panel");
     run.want(|w| w.steers = true);
     assert_eq!(run.cursor(window), HELD);
+}
+
+#[test]
+fn a_body_stands_where_it_was_put_and_the_view_follows_it() {
+    let at = WorldPos::from_f64(bevy_math::DVec3::new(70_000.0, 3.0, -5.0));
+    let mut world = World::new();
+    let spawn = PlayerSpawn {
+        character: CharacterId(7),
+        player: PlayerId::new(2).expect("a player"),
+        state: ActionState::new(RuleKey::of("rest")),
+        measures: CharacterParams::default(),
+        mover: MoverParams::default(),
+        at: (at, 1.0),
+        frame: at,
+    };
+    let body = world.spawn(spawn.bundle()).id();
+    let moved = world.get::<ActionBody>(body).expect("a body");
+    assert_eq!((moved.loco.position, moved.loco.motion.yaw, moved.frame_origin), (at, 1.0, at));
+    assert!(world.get::<PlayerControls>(body).is_some());
+    let look = sf_camera::Look::new(1.0, 0.25);
+    let view = view_of(body, look);
+    assert_eq!((view.follow, view.look()), (body, look));
 }
