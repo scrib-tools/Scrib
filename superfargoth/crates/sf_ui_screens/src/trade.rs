@@ -573,21 +573,21 @@ pub(crate) fn spawn_trade(
             node.flex_shrink = 0.0;
             node.min_height = text_px(LEAST[1]);
         });
-        let lines = kit::list(&mut commands, deal, "sf-trade-lines", 1.0);
-        let nothing = kit::group(&mut commands, lines, "sf-trade-nothing", service.nothing_chosen.clone(), colors);
+        let listed = kit::list(&mut commands, deal, "sf-trade-lines", 1.0);
+        let nothing = kit::group(&mut commands, listed, "sf-trade-nothing", service.nothing_chosen.clone(), colors);
         let sides = [
             (["sf-trade-buy", "sf-trade-buy-lines"], &service.buying),
             (["sf-trade-sell", "sf-trade-sell-lines"], &service.selling),
         ]
-        .map(|(names, title)| spawn_side(&mut commands, lines, names, title, colors));
+        .map(|(names, title)| spawn_side(&mut commands, listed, names, title, colors));
 
         let node = Node { flex_direction: FlexDirection::Column, flex_shrink: 0.0, row_gap: text_px(GAP[1]), margin: UiRect::top(text_px(GAP[2])), ..Node::default() };
         let foot = commands.spawn((part("sf-trade-foot"), node, ChildOf(deal))).id();
         let node = Node { column_gap: text_px(GAP[1]), align_items: AlignItems::Center, ..Node::default() };
-        let line = commands.spawn((part("sf-trade-offer-row"), node, ChildOf(foot))).id();
-        let less = spawn_button(&mut commands, Some(line), "sf-trade-offer-less", "-", colors).0;
-        let (offer, words) = spawn_button(&mut commands, Some(line), "sf-trade-offer", "", colors);
-        let more = spawn_button(&mut commands, Some(line), "sf-trade-offer-more", "+", colors).0;
+        let balance = commands.spawn((part("sf-trade-offer-row"), node, ChildOf(foot))).id();
+        let fewer = spawn_button(&mut commands, Some(balance), "sf-trade-offer-less", "-", colors).0;
+        let (offer, words) = spawn_button(&mut commands, Some(balance), "sf-trade-offer", "", colors);
+        let more = spawn_button(&mut commands, Some(balance), "sf-trade-offer-more", "+", colors).0;
         // The balance takes what the buttons leave, so they stay in place whatever it says.
         commands.entity(offer).entry::<Node>().and_modify(|mut node| {
             node.flex_grow = 1.0;
@@ -601,7 +601,7 @@ pub(crate) fn spawn_trade(
         // Its room is there without words, so nothing moves when it speaks.
         let node = Node { flex_shrink: 0.0, min_height: text_px(GAP[2] + GAP[0]), padding: UiRect::horizontal(text_px(GAP[1] * 2.0)), ..Node::default() };
         let room = commands.spawn((part("sf-trade-note-room"), node, ChildOf(foot))).id();
-        let note = commands.spawn((label("sf-trade-note", "", colors), breaks_words(), ChildOf(room))).id();
+        let said = commands.spawn((label("sf-trade-note", "", colors), breaks_words(), ChildOf(room))).id();
         let node = Node { justify_content: JustifyContent::SpaceBetween, column_gap: text_px(GAP[1]), ..Node::default() };
         let acts = commands.spawn((part("sf-trade-buttons"), node, ChildOf(foot))).id();
         let reset = spawn_framed_button(&mut commands, Some(acts), "sf-trade-offer-reset", service.reset_offer.clone(), colors).0;
@@ -609,7 +609,7 @@ pub(crate) fn spawn_trade(
         // At the right also while Reset is hidden.
         commands.entity(accept).entry::<Node>().and_modify(|mut node| node.margin = UiRect::left(Val::Auto));
         for (button, kind) in [
-            (less, TradeButton::OfferLess),
+            (fewer, TradeButton::OfferLess),
             (offer, TradeButton::Offer),
             (more, TradeButton::OfferMore),
             (reset, TradeButton::OfferReset),
@@ -639,10 +639,10 @@ pub(crate) fn spawn_trade(
             about,
             sides,
             nothing,
-            stepper: [less, more, reset],
+            stepper: [fewer, more, reset],
             offer,
             gold_left,
-            note,
+            note: said,
             accept,
             seen: None,
             toast: None,
