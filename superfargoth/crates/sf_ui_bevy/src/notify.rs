@@ -10,20 +10,25 @@
 //! - [`Toasts`] wraps `sf_ui::ToastQueue`, ticked on real time (it keeps
 //!   counting while the game is paused) and drawn in one `#sf-toasts`
 //!   column on the Notification layer, oldest first; opacity follows the
-//!   fades (none with the reduce-motion setting).
+//!   fades (none with the reduce-motion setting). In play the column stands
+//!   at the upper left; over a full screen, whose title is there, at the
+//!   lower middle ([`ScreenOverPlay`]).
+//! - [`Subtitles`] are what people say, with a queue, a column (`#sf-subtitles`,
+//!   lower middle) and a HUD part of their own. None shows over a full screen.
 //!
 //! Parts carry `Name`s and [`UiPart`]s for theme sheets; text uses the
 //! [`RichTextTheme`] body face at the player's text scale.
 
 use bevy_picking::Pickable;
 use bevy_color::{Alpha, Color};
+use bevy_ecs::component::Mutable;
 use bevy_ecs::prelude::*;
 use bevy_text::{TextColor, TextLayout, TextSpan};
 use bevy_time::{Real, Time};
 use bevy_ui::prelude::*;
 use bevy_ui_widgets::{Activate, Button};
 use sf_ui::{
-    MessageBox, MessageBoxChoice, MessageBoxId, MessageBoxQueue, RunStyle, ScreenId, ToastConfig,
+    MessageBox, MessageBoxChoice, MessageBoxId, MessageBoxQueue, RunStyle, ScreenId, Toast, ToastConfig,
     ToastId, ToastQueue,
 };
 
@@ -218,13 +223,16 @@ fn spawn_message_box(
         TextLayout::justify(bevy_text::Justify::Center),
         ChildOf(panel),
     ));
+    // Two answers side by side; more of them under each other, all as wide as the widest.
+    let few = shown.buttons.len() <= 2;
     let row = commands
         .spawn((
             part("sf-message-box-buttons"),
             Node {
-                flex_direction: FlexDirection::Row,
-                flex_wrap: FlexWrap::Wrap,
+                flex_direction: if few { FlexDirection::Row } else { FlexDirection::Column },
                 justify_content: JustifyContent::Center,
+                align_items: AlignItems::Stretch,
+                max_width: Val::Percent(100.0),
                 column_gap: Val::Px(12.0),
                 row_gap: Val::Px(8.0),
                 ..Node::default()
@@ -236,7 +244,11 @@ fn spawn_message_box(
         let mut button = commands.spawn((
             part("sf-message-box-button"),
             Node {
-                padding: UiRect::axes(Val::Px(12.0), Val::Px(6.0)),
+                padding: UiRect::axes(Val::Px(24.0), Val::Px(6.0)),
+                // As high as a row of the shared parts, and more with a larger text.
+                min_height: Val::Rem(40.0 / bevy_text::DEFAULT_REM_SIZE_PX),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
                 ..Node::default()
             },
             Button,
@@ -329,24 +341,150 @@ impl Toasts {
     }
 }
 
-/// The toast column.
-#[derive(Component, Clone, Copy, Debug)]
+/// What people say, as text. Push with [`Subtitles::push`]; a line that waited too long is dropped, and one said again is
+/// not counted, only shown longer.
+#[derive(Resource, Debug)]
+pub struct Subtitles(Toasts);
+
+impl Default for Subtitles {
+    fn default() -> Self {
+        // Two people at once are as many as one can read; a third line takes the place of the oldest.
+        Self(Toasts::new(ToastConfig { max_visible: 2, max_queued: 2, ..ToastConfig::default() }))
+    }
+}
+
+impl Subtitles {
+    pub fn push(&mut self, text: impl Into<String>) -> ToastId {
+        self.0.push(text)
+    }
+
+    pub fn queue(&self) -> &ToastQueue {
+        self.0.queue()
+    }
+
+    pub fn config(&self) -> &ToastConfig {
+        self.0.config()
+    }
+
+    pub fn set_config(&mut self, config: ToastConfig) {
+        self.0.set_config(config);
+    }
+}
+
+/// Written by the game: a full screen lies over play. Notices then leave the upper left, where its title stands, and
+/// nobody's subtitle is drawn over it. The HUD's own edit mode is no such screen: it shows the parts where play has them.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ScreenOverPlay(pub bool);
+
+/// The column of the notices.
+#[derive(Component, Clone, Copy, Debug, Default)]
 pub struct ToastStack;
 
-/// One drawn toast.
+/// The column of the subtitles.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct SubtitleStack;
+
+/// One drawn notice.
 #[derive(Component, Clone, Copy, Debug)]
 pub struct ToastView(pub ToastId);
 
-/// Run condition of [`tick_toasts`] and [`sync_toasts`], asked before both: a toast is up, one came or went, or the column
-/// is not there yet.
-pub(crate) fn toasts_live(toasts: Res<Toasts>, mut seen: Local<Option<u64>>) -> bool {
-    let version = Some(toasts.queue.version());
-    std::mem::replace(&mut *seen, version) != version || !toasts.queue.visible().is_empty()
+/// One drawn subtitle.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct SubtitleView(pub ToastId);
+
+/// Timed lines with a column of their own: the notices and the subtitles.
+pub(crate) trait Lines: Resource<Mutability = Mutable> {
+    type Stack: Component + Default;
+    type View: Component;
+    const COLUMN: &'static str;
+    const LINE: &'static str;
+    const PART: &'static str;
+    fn lines(&self) -> &Toasts;
+    fn lines_mut(&mut self) -> &mut Toasts;
+    fn view(id: ToastId) -> Self::View;
+    fn id(view: &Self::View) -> ToastId;
+    fn label(toast: &Toast) -> String;
+    fn place(node: &mut Node, screen_over: bool);
 }
 
-/// Something under the toasts, or their column, that changed its place or its size.
+impl Lines for Toasts {
+    type Stack = ToastStack;
+    type View = ToastView;
+    const COLUMN: &'static str = "sf-toasts";
+    const LINE: &'static str = "sf-toast";
+    const PART: &'static str = "hud.toasts";
+    fn lines(&self) -> &Toasts {
+        self
+    }
+    fn lines_mut(&mut self) -> &mut Toasts {
+        self
+    }
+    fn view(id: ToastId) -> ToastView {
+        ToastView(id)
+    }
+    fn id(view: &ToastView) -> ToastId {
+        view.0
+    }
+    fn label(toast: &Toast) -> String {
+        toast.label()
+    }
+    fn place(node: &mut Node, screen_over: bool) {
+        if screen_over {
+            low(node);
+        } else {
+            (node.left, node.top, node.bottom) = (Val::Percent(HUD_EDGE_PERCENT), Val::Percent(HUD_EDGE_PERCENT), Val::Auto);
+            // Never as far as the middle, where one looks.
+            (node.width, node.max_width) = (Val::Auto, Val::Percent(34.0));
+            node.align_items = AlignItems::FlexStart;
+        }
+    }
+}
+
+impl Lines for Subtitles {
+    type Stack = SubtitleStack;
+    type View = SubtitleView;
+    const COLUMN: &'static str = "sf-subtitles";
+    const LINE: &'static str = "sf-subtitle";
+    const PART: &'static str = "hud.subtitles";
+    fn lines(&self) -> &Toasts {
+        &self.0
+    }
+    fn lines_mut(&mut self) -> &mut Toasts {
+        &mut self.0
+    }
+    fn view(id: ToastId) -> SubtitleView {
+        SubtitleView(id)
+    }
+    fn id(view: &SubtitleView) -> ToastId {
+        view.0
+    }
+    fn label(toast: &Toast) -> String {
+        toast.text.clone()
+    }
+    fn place(node: &mut Node, screen_over: bool) {
+        low(node);
+        node.display = if screen_over { Display::None } else { Display::Flex };
+    }
+}
+
+/// The lower middle, over the line of keys of a screen.
+fn low(node: &mut Node) {
+    (node.left, node.top, node.bottom) = (Val::Auto, Val::Auto, Val::Percent(TOAST_BOTTOM_PERCENT));
+    (node.width, node.max_width) = (Val::Percent(100.0), Val::Auto);
+    node.align_items = AlignItems::Center;
+}
+
+/// Run condition of [`tick_lines`] and [`sync_lines`], asked before both: a line is up, one came or went, or the column
+/// is not there yet.
+pub(crate) fn lines_live<L: Lines>(lines: Res<L>, mut seen: Local<Option<u64>>) -> bool {
+    let queue = &lines.lines().queue;
+    let version = Some(queue.version());
+    std::mem::replace(&mut *seen, version) != version || !queue.visible().is_empty()
+}
+
+/// Something under a column, or a column, that changed its place or its size.
 type Moved = (
-    Or<(With<UnderToasts>, With<ToastStack>)>,
+    Or<(With<UnderToasts>, With<ToastStack>, With<SubtitleStack>)>,
     Or<(
         Changed<ComputedNode>,
         Changed<UiGlobalTransform>,
@@ -355,60 +493,68 @@ type Moved = (
     )>,
 );
 
-/// Run condition of [`lift_toasts`]: the toasts did something (which they do each frame one is up), or [`Moved`]. The column
-/// also follows with no toast up, since it comes down only then.
-pub(crate) fn column_moved(
-    toasts: Res<Toasts>,
+/// Run condition of [`lift_lines`]: the lines did something (which they do each frame one is up), or [`Moved`]. The column
+/// also follows with no line up, since it comes down only then.
+pub(crate) fn column_moved<L: Lines>(
+    lines: Res<L>,
+    over: Res<ScreenOverPlay>,
     moved: Query<(), Moved>,
     mut gone: RemovedComponents<UnderToasts>,
     mut unshaped: RemovedComponents<HudShaped>,
 ) -> bool {
     // All of them are read: no `||`.
-    (gone.read().count() > 0) | (unshaped.read().count() > 0) | toasts.is_changed() | !moved.is_empty()
+    (gone.read().count() > 0) | (unshaped.read().count() > 0) | lines.is_changed() | over.is_changed() | !moved.is_empty()
 }
 
-/// Advances toasts on real time.
-pub(crate) fn tick_toasts(
+/// Advances lines on real time.
+pub(crate) fn tick_lines<L: Lines>(
     time: Res<Time<Real>>,
     settings: Option<Res<UiSettings>>,
-    mut toasts: ResMut<Toasts>,
+    mut lines: ResMut<L>,
 ) {
     let reduce = settings.is_some_and(|s| s.reduce_motion);
-    let config = if reduce {
-        toasts.config.without_fades()
-    } else {
-        toasts.config
-    };
-    toasts.queue.config = config;
-    toasts.queue.tick(time.delta_secs());
+    let lines = lines.lines_mut();
+    lines.queue.config = if reduce { lines.config.without_fades() } else { lines.config };
+    lines.queue.tick(time.delta_secs());
 }
 
-/// On a bottom-centre node: while it is shown, the toast column stands above it instead of over it
+/// Moves the columns when a full screen opens over play and when the last one closes.
+pub(crate) fn place_column<L: Lines>(over: Res<ScreenOverPlay>, mut stacks: Query<&mut Node, With<L::Stack>>) {
+    for mut node in &mut stacks {
+        L::place(&mut node, over.0);
+    }
+}
+
+/// On a bottom-centre node: while it is shown, a column at the lower middle stands above it instead of over it
 /// (a reply panel, a minigame's key line).
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct UnderToasts;
 
-/// The toast column's height above the bottom of the screen with nothing under it.
+/// How far from the screen's edges the HUD's parts at its corners stand, in percent: the edge of a full screen.
+// tunables: const (layout, `ui-style.md` "The grid of a full screen")
+pub const HUD_EDGE_PERCENT: f32 = 6.0;
+/// The height of a column at the lower middle above the bottom of the screen with nothing under it.
 // tunables: const (layout, with the column's node)
 const TOAST_BOTTOM_PERCENT: f32 = 12.0;
-/// The gap between a node under the toasts and the column.
+/// The gap between a node under a column and the column.
 // tunables: const (layout, the column's own row gap)
 const TOAST_GAP: f32 = 6.0;
 
-/// Raises the toast column above the shown [`UnderToasts`] nodes, from last frame's layout. It comes
-/// down only once no toast is up, so a line being read never drops. A column the player moved stays there, and a node the
+/// Raises a column at the lower middle above the shown [`UnderToasts`] nodes, from last frame's layout. It comes
+/// down only once no line is up, so a line being read never drops. A column the player moved stays there, and a node the
 /// player moved lifts nothing.
 #[allow(clippy::type_complexity)]
-pub(crate) fn lift_toasts(
-    toasts: Res<Toasts>,
-    under: Query<(&ComputedNode, &UiGlobalTransform, Option<&HudShaped>), (With<UnderToasts>, Without<ToastStack>)>,
-    mut stacks: Query<(&mut Node, &ComputedUiRenderTargetInfo, Option<&HudShaped>), With<ToastStack>>,
+pub(crate) fn lift_lines<L: Lines>(
+    lines: Res<L>,
+    under: Query<(&ComputedNode, &UiGlobalTransform, Option<&HudShaped>), (With<UnderToasts>, Without<L::Stack>)>,
+    mut stacks: Query<(&mut Node, &ComputedUiRenderTargetInfo, Option<&HudShaped>), With<L::Stack>>,
 ) {
     let moved = |shaped: Option<&HudShaped>| shaped.is_some_and(HudShaped::moved);
     for (mut node, target, shaped) in &mut stacks {
         let height = target.physical_size().as_vec2().y;
         let scale = target.scale_factor();
-        if height <= 0.0 || scale <= 0.0 || moved(shaped) {
+        // `Auto`: it hangs from the top.
+        if height <= 0.0 || scale <= 0.0 || node.bottom == Val::Auto || moved(shaped) {
             continue;
         }
         let top = under
@@ -423,46 +569,47 @@ pub(crate) fn lift_toasts(
         };
         let want = if top > base { Val::Px(top) } else { Val::Percent(TOAST_BOTTOM_PERCENT) };
         let lower = top.max(base) < lifted;
-        if node.bottom != want && (!lower || toasts.queue.visible().is_empty()) {
+        if node.bottom != want && (!lower || lines.lines().queue.visible().is_empty()) {
             node.bottom = want;
         }
     }
 }
 
-/// Spawns, relabels and despawns toast nodes, and fades them.
+/// Spawns, relabels and despawns the nodes of the lines, and fades them.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
-pub(crate) fn sync_toasts(
+pub(crate) fn sync_lines<L: Lines>(
     mut commands: Commands,
-    toasts: Res<Toasts>,
+    lines: Res<L>,
+    over: Res<ScreenOverPlay>,
     theme: Res<RichTextTheme>,
     colors: Res<NotifyColors>,
-    stacks: Query<Entity, With<ToastStack>>,
-    mut views: Query<(Entity, &ToastView, &mut BackgroundColor, &Children)>,
+    stacks: Query<Entity, With<L::Stack>>,
+    mut views: Query<(Entity, &L::View, &mut BackgroundColor, &Children)>,
     mut texts: Query<(&mut Text, &mut TextColor), Without<TextSpan>>,
     mut seen: Local<Option<u64>>,
 ) {
-    let queue = &toasts.queue;
+    let queue = &lines.lines().queue;
     let config = queue.config;
+    let faded = |color: Color, opacity: f32| color.with_alpha(color.alpha() * opacity);
     let changed = *seen != Some(queue.version());
     *seen = Some(queue.version());
     if changed {
         let column = stacks.iter().next().unwrap_or_else(|| {
+            let mut node = Node {
+                position_type: PositionType::Absolute,
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(6.0),
+                ..Node::default()
+            };
+            L::place(&mut node, over.0);
             commands
                 .spawn((
-                    part("sf-toasts"),
-                    ToastStack,
+                    part(L::COLUMN),
+                    L::Stack::default(),
                     // Under no screen's root: without this no sheet reaches it, and its text keeps the engine's own font.
                     UiStyleRoot,
-                    HudPart::new("hud.toasts"),
-                    Node {
-                        position_type: PositionType::Absolute,
-                        width: Val::Percent(100.0),
-                        bottom: Val::Percent(TOAST_BOTTOM_PERCENT),
-                        flex_direction: FlexDirection::Column,
-                        align_items: AlignItems::Center,
-                        row_gap: Val::Px(6.0),
-                        ..Node::default()
-                    },
+                    HudPart::new(L::PART),
+                    node,
                     GlobalZIndex(TOAST_Z),
                     // Over every menu, and nothing to press: the menu under it gets the pointer.
                     Pickable::IGNORE,
@@ -470,14 +617,15 @@ pub(crate) fn sync_toasts(
                 .id()
         });
         for (entity, view, _, children) in &views {
-            match queue.visible().iter().find(|t| t.id == view.0) {
+            match queue.visible().iter().find(|t| t.id == L::id(view)) {
                 None => commands.entity(entity).despawn(),
                 Some(toast) => {
+                    let label = L::label(toast);
                     for child in children {
                         if let Ok((mut text, _)) = texts.get_mut(*child)
-                            && text.0 != toast.label()
+                            && text.0 != label
                         {
-                            text.0 = toast.label();
+                            text.0.clone_from(&label);
                         }
                     }
                 }
@@ -485,45 +633,39 @@ pub(crate) fn sync_toasts(
         }
         let font = text_font(&theme);
         for toast in queue.visible() {
-            if views.iter().any(|(_, v, ..)| v.0 == toast.id) {
+            if views.iter().any(|(_, v, ..)| L::id(v) == toast.id) {
                 continue;
             }
             let opacity = toast.opacity(&config);
             commands.spawn((
-                part("sf-toast"),
+                part(L::LINE),
                 Pickable::IGNORE,
-                ToastView(toast.id),
+                L::view(toast.id),
                 Node {
                     padding: UiRect::axes(Val::Px(12.0), Val::Px(4.0)),
                     max_width: Val::Vw(92.0),
                     ..Node::default()
                 },
-                BackgroundColor(
-                    colors
-                        .toast_background
-                        .with_alpha(colors.toast_background.alpha() * opacity),
-                ),
+                BackgroundColor(faded(colors.toast_background, opacity)),
                 ChildOf(column),
                 children![(
-                    Text::new(toast.label()),
+                    Text::new(L::label(toast)),
                     font.clone(),
-                    TextColor(colors.text.with_alpha(colors.text.alpha() * opacity)),
+                    TextColor(faded(colors.text, opacity)),
                     Pickable::IGNORE,
                 )],
             ));
         }
     }
     for (_, view, mut background, children) in &mut views {
-        let Some(toast) = queue.visible().iter().find(|t| t.id == view.0) else {
+        let Some(toast) = queue.visible().iter().find(|t| t.id == L::id(view)) else {
             continue;
         };
         let opacity = toast.opacity(&config);
-        background.0 = colors
-            .toast_background
-            .with_alpha(colors.toast_background.alpha() * opacity);
+        background.0 = faded(colors.toast_background, opacity);
         for child in children {
             if let Ok((_, mut color)) = texts.get_mut(*child) {
-                color.0 = colors.text.with_alpha(colors.text.alpha() * opacity);
+                color.0 = faded(colors.text, opacity);
             }
         }
     }

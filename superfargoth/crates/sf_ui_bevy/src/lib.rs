@@ -36,7 +36,7 @@
 //!   [`ReaderEvent`]s.
 //! - **Fallback fonts** ([`font_fallback`]): a sign the text's font lacks comes from [`FallbackFonts`].
 //! - **Notifications** ([`notify`]): modal [`MessageBoxes`] answered as [`MessageBoxAnswer`]
-//!   messages, and timed [`Toasts`].
+//!   messages, and timed [`Toasts`] and [`Subtitles`].
 
 pub mod actions;
 pub mod device;
@@ -101,7 +101,7 @@ pub use keybinds::{UiRebindEvent, UiRebinder, ui_input_open};
 pub use nav::{NavRepeat, UiDefaultFocus, UiFocusable, UiNavEvent, UiOwnsFocus, held_direction};
 pub use notify::{
     MESSAGE_BOX_Z, MessageBoxAnswer, MessageBoxButton, MessageBoxConfig, MessageBoxView,
-    MessageBoxes, NotifyColors, TOAST_Z, ToastStack, ToastView, Toasts, UnderToasts,
+    MessageBoxes, NotifyColors, HUD_EDGE_PERCENT, ScreenOverPlay, SubtitleStack, SubtitleView, Subtitles, TOAST_Z, ToastStack, ToastView, Toasts, UnderToasts,
 };
 pub use display::DisplaySettingsPlugin;
 pub use page::{Page, PageAim, PagePoint, PagePointer, PageSettings, PageSurface, PageSystems, Pages, UiPagePlugin};
@@ -399,6 +399,8 @@ impl Plugin for UiTextPlugin {
             .init_resource::<MessageBoxConfig>()
             .init_resource::<NotifyColors>()
             .init_resource::<Toasts>()
+            .init_resource::<Subtitles>()
+            .init_resource::<ScreenOverPlay>()
             .add_message::<ReaderEvent>()
             .add_message::<MessageBoxAnswer>()
             .add_message::<UiActionEvent>()
@@ -431,10 +433,11 @@ impl Plugin for UiTextPlugin {
                         .chain()
                         .run_if(reader::readers_moved),
                     notify::sync_message_box.run_if(resource_changed::<MessageBoxes>),
-                    (notify::tick_toasts, notify::sync_toasts)
-                        .chain()
-                        .run_if(notify::toasts_live),
-                    notify::lift_toasts.run_if(notify::column_moved),
+                    (notify::place_column::<Toasts>, notify::place_column::<Subtitles>).run_if(resource_changed::<ScreenOverPlay>),
+                    (notify::tick_lines::<Toasts>, notify::sync_lines::<Toasts>).chain().run_if(notify::lines_live::<Toasts>),
+                    (notify::tick_lines::<Subtitles>, notify::sync_lines::<Subtitles>).chain().run_if(notify::lines_live::<Subtitles>),
+                    notify::lift_lines::<Toasts>.run_if(notify::column_moved::<Toasts>),
+                    notify::lift_lines::<Subtitles>.run_if(notify::column_moved::<Subtitles>),
                 )
                     .chain()
                     .in_set(UiTextSystems::Draw),

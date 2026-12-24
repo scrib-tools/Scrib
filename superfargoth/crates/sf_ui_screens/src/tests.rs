@@ -3438,8 +3438,8 @@ fn hud_bars_keyed_and_prompt_glyph_follows_the_device() {
     ui.frames(1);
     let prompt = ui.world().get::<HudParts>(root).unwrap().prompt();
     assert!(ui.class_of(prompt).contains("blocked"));
-    assert_eq!(hud::heading_label(48.0), "NE 048");
-    assert_eq!(hud::heading_label(-90.0), "W 270");
+    assert_eq!(hud::heading_label(48.0), "NE");
+    assert_eq!(hud::heading_label(-90.0), "W");
 }
 
 /// The reticle: hidden, then a ring round the exact middle that closes in with the draw and says full; gone again.

@@ -151,9 +151,9 @@ fn a_press_starts_the_actions_until_it_ends() {
 
 /// The column stands above what is under it although no toast is up, comes down with it, and rests in between.
 #[test]
-fn the_toast_column_follows_what_is_under_it() {
+fn the_subtitle_column_follows_what_is_under_it() {
     let (mut app, ours) = (app(), ours());
-    let bottom = |app: &mut App| app.world_mut().query_filtered::<&Node, With<ToastStack>>().single(app.world()).unwrap().bottom;
+    let bottom = |app: &mut App| app.world_mut().query_filtered::<&Node, With<SubtitleStack>>().single(app.world()).unwrap().bottom;
     let low = bottom(&mut app);
     let panel = Node { position_type: PositionType::Absolute, bottom: px(0), width: px(200), height: px(400), ..default() };
     let under = app.world_mut().spawn((UnderToasts, panel)).id();
@@ -161,15 +161,37 @@ fn the_toast_column_follows_what_is_under_it() {
     assert_eq!(bottom(&mut app), px(406));
     assert_eq!(started(&mut app, &ours), []);
 
-    app.world_mut().resource_mut::<Toasts>().push("A line.");
+    app.world_mut().resource_mut::<Subtitles>().push("A line.");
     app.update();
-    assert!(has(&started(&mut app, &ours), type_of(notify::sync_toasts)));
+    assert!(has(&started(&mut app, &ours), type_of(notify::sync_lines::<Subtitles>)));
     app.world_mut().despawn(under);
     frames(&mut app, 2);
     assert_eq!(bottom(&mut app), px(406), "a line that is read never drops");
     frames(&mut app, 300);
     assert_eq!(bottom(&mut app), low);
-    assert_eq!(app.world_mut().query::<&ToastView>().iter(app.world()).count(), 0);
+    assert_eq!(app.world_mut().query::<&SubtitleView>().iter(app.world()).count(), 0);
+    assert_eq!(started(&mut app, &ours), []);
+}
+
+/// Over a full screen nobody's subtitle shows, and the notices leave the place of its title; both are back in play.
+#[test]
+fn a_full_screen_moves_the_notices_and_hides_the_subtitles() {
+    let (mut app, ours) = (app(), ours());
+    app.world_mut().resource_mut::<Toasts>().push("Taken");
+    app.world_mut().resource_mut::<Subtitles>().push("A line.");
+    frames(&mut app, 2);
+    let notices = |app: &mut App| app.world_mut().query_filtered::<&Node, With<ToastStack>>().single(app.world()).unwrap().clone();
+    let speech = |app: &mut App| app.world_mut().query_filtered::<&Node, With<SubtitleStack>>().single(app.world()).unwrap().display;
+    let play = notices(&mut app);
+    assert_eq!((play.top, play.bottom, speech(&mut app)), (percent(6), Val::Auto, Display::Flex));
+    app.insert_resource(crate::ScreenOverPlay(true));
+    frames(&mut app, 2);
+    let over = notices(&mut app);
+    assert_eq!((over.top, over.bottom, speech(&mut app)), (Val::Auto, percent(12), Display::None));
+    app.insert_resource(crate::ScreenOverPlay(false));
+    frames(&mut app, 2);
+    assert_eq!((notices(&mut app), speech(&mut app)), (play, Display::Flex));
+    frames(&mut app, 400);
     assert_eq!(started(&mut app, &ours), []);
 }
 
