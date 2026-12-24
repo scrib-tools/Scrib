@@ -27,6 +27,14 @@ pub(crate) fn app(content: &Dir) -> App {
 }
 
 fn app_from(source: AssetSourceBuilder, assets: AssetPlugin) -> App {
+    let mut app = unfinished(source, assets);
+    app.add_plugins((sf_ui_bevy::HudLayoutPlugin, sf_ui_bevy::text_size::TextSizePlugin));
+    app.finish();
+    app
+}
+
+/// Before `finish`, for a test that brings more plugins.
+fn unfinished(source: AssetSourceBuilder, assets: AssetPlugin) -> App {
     let mut app = App::new();
     app.add_plugins(UiCssSourcePlugin::new(source))
     .insert_resource(PickingSettings {
@@ -45,13 +53,10 @@ fn app_from(source: AssetSourceBuilder, assets: AssetPlugin) -> App {
         TextPlugin,
         (InputPlugin, PickingPlugin, InteractionPlugin, UiPlugin),
         UiCssPlugin,
-        sf_ui_bevy::HudLayoutPlugin,
-        sf_ui_bevy::text_size::TextSizePlugin,
     ))
     .init_resource::<ManualTextureViews>()
     .init_resource::<InputFocus>()
     .init_resource::<InputFocusVisible>();
-    app.finish();
     app
 }
 
@@ -266,10 +271,9 @@ fn a_notice_is_in_the_sheets_font() {
          :root { font-family: \"Plain\"; font-size: 23px; }",
     );
     content.insert_asset(Path::new("ui/a/plain.ttf"), bevy::text::DEFAULT_FONT_DATA.to_vec());
-    let mut app = app(&content);
-    if !app.is_plugin_added::<sf_ui_bevy::UiTextPlugin>() {
-        app.add_plugins(sf_ui_bevy::UiTextPlugin);
-    }
+    let mut app = unfinished(source(&content), AssetPlugin::default());
+    app.add_plugins(sf_ui_bevy::UiTextPlugin);
+    app.finish();
     app.insert_resource(mods(&[("a", "ui/a/style.css")]));
     app.world_mut().resource_mut::<sf_ui_bevy::Toasts>().push("The bell rings");
     let styled = |app: &mut App| {

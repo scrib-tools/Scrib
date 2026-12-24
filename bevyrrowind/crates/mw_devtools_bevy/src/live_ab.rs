@@ -818,9 +818,6 @@ fn overlay(
         }
         return;
     }
-    if nothing {
-        return;
-    }
     if !state.help {
         let out = scene.map_or_else(|| recent.unwrap_or_default().to_owned(), |scene| scene_line(&scene.name, recent));
         if *last != out {
