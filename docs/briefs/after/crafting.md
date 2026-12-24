@@ -1,7 +1,7 @@
 # After version 1: making things (branch `claude/after-crafting`)
 
 State 2026-12-24, fifth session: **the order's rows 1 to 4 are built**, nothing here is half done. `main` at batch 12 is in; merges clean with main 01880ee3e.
-The lane goes on with a row of `NEXT.md` (its branch `claude/after-<row>` begins with `Claim: screens`). Order: the top of `docs/briefs/lanes/screens.md` on `claude/orders`. Spec: `superfargoth/docs/specs/crafting.md`.
+The lane goes on with the row `swim-host`: branch `claude/after-swim-host`, `docs/briefs/after/swim-host.md` there. Order: the top of `docs/briefs/lanes/screens.md` on `claude/orders`. Spec: `superfargoth/docs/specs/crafting.md`.
 
 ## What works
 - `sf_crafting` (Bevy-free): traits, ways, outcomes, powers and pages as text records; `Making::mix`, `Staged`, `Pot`, `Notebook`.
