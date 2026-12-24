@@ -2,6 +2,12 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-24 Batch 9, preparing the game's data: the slowest steps are made fast, no product is made twice, one damaged file costs only itself, and walking tiles nobody uses are left out (#35, #24, #17). Not timed on a cold start yet.
+- 2026-12-24 Batch 9, the game: walking tiles the preparation left out are built during play and people wait for them (#24); loose things collide with all their parts (#24); a merchant who refuses stolen goods says why (BG-144, #24). Headless.
+- 2026-12-24 Batch 9, saves and quests: save lists tell manual, quick and damaged saves apart, the Display page chooses the monitor, a dropped scripted item keeps what its script remembers, a carried item's script hears its use (#27). Headless.
+- 2026-12-24 Batch 9, off until the owner's look: the map as a sheet in both hands (`map.hand.enabled`, #21), word of what a quest did (DJ-18, #27), spells made of words and soul trap (`magic.words.enabled`, `magic.souls.enabled`, #25), the sneak eye (`ui.stealth.enabled`, #19).
+- 2026-12-24 Batch 9: closed menus, death, the dressing view, unchanged people and far water cost nothing while they are not in use (#17, #25). Not measured alone.
+- 2026-12-24 Batch 9: `bevyrrowind playtest quests` plays a folder of quest files in one start, jumps between places and writes its frame times (#30).
 - 2026-12-24 Loading a save shows the loading picture, its bar and what is left to prepare; it was black for about ten seconds (BG-536). Seen in the game.
 - 2026-12-23 Somebody who sees you hit another person attacks you only if they are the kind who would (BG-491). What the player aims at is the engine's code (BG-418). 17 forgotten settings show in the console's list. Headless.
 - 2026-12-23 Every screen of the game (which layer, does the world wait) is a line in `base/records/screens.ron`; a mod changes or adds one (BG-401). Headless.
