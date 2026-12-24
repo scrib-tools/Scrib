@@ -6,14 +6,14 @@
 // share 1, mesh share 0); weight 1 is the map's water. Inputs (`sf_water_bevy::LevelMapInput`, M3 the shore
 // window) overwrite whole texels in ascending priority after the default.
 //
-// Two entry points in one module, so their bindings are disjoint: `compose_default` at 0-7 and
-// `shift_level` at 8-12 (the toroidal copy-shift of a level's texels when the eye moves, `LevelMapLayout::toroidal_shift`).
+// A world texel keeps its texture address while it is in a level's window (`map_address`), so a move of the eye
+// writes only the strips that enter.
 
 import super::water_common::{WaterParams, shore_at, shore_slope};
 
 struct LevelMapUniform {
-    // Per level: render-space XZ of the low corner of local texel (0, 0), its texel size in metres, its side
-    // in metres (`texels * texel size`). 14 = the `water.level_map.levels` maximum (`MAX_LEVELS`).
+    // Per level: render-space XZ of the low corner of local texel (0, 0), its texel size in metres, and the texture
+    // address of local texel (0, 0) as x + 4096 z (`map_address`). 14 = the `water.level_map.levels` maximum (`MAX_LEVELS`).
     origins: array<vec4<f32>, 14>,
     // (levels, texels, finest m, sea level render-space Y)
     shape: vec4<f32>,
@@ -24,15 +24,18 @@ struct LevelMapStrip {
     job: vec4<u32>,
 }
 
-struct LevelMapShift {
-    // (level, delta x texels, delta z texels, 0): the level's origin moved by delta (`LevelMapLayout::shift`).
-    job: vec4<i32>,
-}
-
 // Render-space XZ of local texel `texel`'s centre at `level` (a local cell, not yet wrapped).
 fn texel_centre(map: LevelMapUniform, level: u32, texel: vec2<u32>) -> vec2<f32> {
     let o = map.origins[level];
     return o.xy + (vec2<f32>(texel) + 0.5) * o.z;
+}
+
+// The texture address of local texel `cell` (`0..n` on both axes) of the level with uniform row `origin`: its world
+// texel coordinates modulo `n` (`LevelMapLayout::address`).
+fn map_address(cell: vec2<i32>, origin: vec4<f32>, n: i32) -> vec2<i32> {
+    let packed = i32(origin.w);
+    let c = cell + vec2<i32>(packed & 4095, packed >> 12u);
+    return select(c, c - n, c >= vec2<i32>(n));
 }
 
 // Ground height relative to the sea level at render-space `xz`: the sea's shore field (`shore-sim.md`
@@ -68,30 +71,7 @@ fn compose_default(@builtin(global_invocation_id) id: vec3<u32>) {
     if (axis == 0u) { texel = vec2<u32>(along, id.y); } else { texel = vec2<u32>(id.y, along); }
     let xz = texel_centre(map, level, texel);
     let ground = level_map_ground(water, shore_tex, shore_smp, bed_tex, xz);
-    let cell = vec2<i32>(i32(texel.x), i32(texel.y));
+    let cell = map_address(vec2<i32>(texel), map.origins[level], i32(n));
     textureStore(map_a, cell, i32(level), vec4<f32>(0.0, ground, 0.0, 0.0));
     textureStore(map_b, cell, i32(level), vec4<f32>(0.0, 0.0, 0.0, 1.0));
-}
-
-@group(0) @binding(8) var<uniform> shift: LevelMapShift;
-@group(0) @binding(9) var shift_src_a: texture_2d<f32>;
-@group(0) @binding(10) var shift_dst_a: texture_storage_2d_array<rgba32float, write>;
-@group(0) @binding(11) var shift_src_b: texture_2d<f32>;
-@group(0) @binding(12) var shift_dst_b: texture_storage_2d_array<rgba16float, write>;
-
-// Moves a level's stored texels toroidally when its origin moved by `job.yz`: the texel now at `cell`
-// is the one from `cell + job.yz` (wrapped), `LevelMapLayout::toroidal_shift` read the other way round.
-// `job.x` is the level layer; the sources are a copy of that one layer (a texture cannot be sampled
-// and written in one pass). |delta| < texels; a move of a whole side or more refreshes the level whole.
-@compute @workgroup_size(8, 8, 1)
-fn shift_level(@builtin(global_invocation_id) id: vec3<u32>) {
-    let n = i32(textureDimensions(shift_src_a).x);
-    let level = shift.job.x;
-    if (id.x >= u32(n) || id.y >= u32(n)) { return; }
-    let cell = vec2<i32>(i32(id.x), i32(id.y));
-    let from_cell = (cell + shift.job.yz + vec2<i32>(n)) % vec2<i32>(n);
-    let a = textureLoad(shift_src_a, from_cell, 0);
-    let b = textureLoad(shift_src_b, from_cell, 0);
-    textureStore(shift_dst_a, cell, level, a);
-    textureStore(shift_dst_b, cell, level, b);
 }

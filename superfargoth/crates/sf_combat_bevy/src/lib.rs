@@ -186,7 +186,7 @@ pub struct TrailRecord {
 
 /// A whiff as one log line: who swung what, who stood nearest and why the row landed on no one.
 #[must_use]
-pub fn whiff_line(attacker: &str, mov: &str, hit: u8, defender: &str, reason: sf_combat::WhiffReason) -> String {
+pub fn whiff_line(attacker: &str, mov: &str, hit: u8, defender: &str, reason: sf_combat::WhiffReason, blade: bevy_math::Vec3) -> String {
     use sf_combat::WhiffReason;
     let why = match reason {
         WhiffReason::OutOfReach { dist, reach } => format!("out of reach ({dist:.2} m away, the blade reaches {reach:.2} m)"),
@@ -194,7 +194,13 @@ pub fn whiff_line(attacker: &str, mov: &str, hit: u8, defender: &str, reason: sf
         WhiffReason::Gap { gap, shape: None } => format!("{:.0} mm beside the body", gap * 1000.0),
         WhiffReason::Gap { gap, shape: Some(s) } => format!("{:.0} mm beside limb {s}", gap * 1000.0),
     };
-    format!("combat whiff: {attacker} {mov} hit {hit} missed {defender}: {why}")
+    let at = if matches!(reason, WhiffReason::OutOfReach { .. }) {
+        String::new()
+    } else {
+        let (side, depth) = (if blade.x < 0.0 { "right" } else { "left" }, if blade.z < 0.0 { "short" } else { "beyond" });
+        format!("; the blade {:.2} m over its feet, {:.2} m {depth}, {:.2} m to the {side}", blade.y, blade.z.abs(), blade.x.abs())
+    };
+    format!("combat whiff: {attacker} {mov} hit {hit} missed {defender}: {why}{at}")
 }
 
 /// A swing as it begins, for its log line: where the foe stands then, which a hit or whiff line can no longer tell.
@@ -203,6 +209,8 @@ struct Begun {
     mov: sf_action::RuleKey,
     foe: CharacterId,
     dist_m: f32,
+    /// The foe's feet over the swinger's, m.
+    up_m: f32,
     /// How far the foe stands beside the way the swinger faces, degrees (0..=180).
     off_deg: f32,
     locked: bool,
@@ -220,11 +228,11 @@ impl Begun {
         let foe = lock.or_else(|| others().min_by(|a, b| flat(a).length().total_cmp(&flat(b).length())))?;
         let to = flat(foe);
         let ahead = bevy_math::Vec2::new(u.body.yaw.sin(), u.body.yaw.cos());
-        Some(Self { who: u.fighter.id, mov: u.action.mov, foe: foe.fighter.id, dist_m: to.length(), off_deg: ahead.angle_to(to).to_degrees().abs(), locked: lock.is_some() })
+        Some(Self { who: u.fighter.id, mov: u.action.mov, foe: foe.fighter.id, dist_m: to.length(), up_m: foe.body.pos.y - u.body.pos.y, off_deg: ahead.angle_to(to).to_degrees().abs(), locked: lock.is_some() })
     }
 
     fn line(&self, who: &str, mov: &str, foe: &str) -> String {
-        format!("combat swing: {who} {mov} at {foe}, {:.2} m away, {:.0} degrees off{}", self.dist_m, self.off_deg, if self.locked { ", locked on" } else { "" })
+        format!("combat swing: {who} {mov} at {foe}, {:.2} m away, {:+.2} m up, {:.0} degrees off{}", self.dist_m, self.up_m, self.off_deg, if self.locked { ", locked on" } else { "" })
     }
 }
 
@@ -494,9 +502,9 @@ fn step<R: CombatRules + Resource>(
                     released.write(ShotReleased { who, mov, hit, strength });
                 }
             }
-            CombatEvent::Whiff { attacker, defender, move_key, hit, reason } => {
+            CombatEvent::Whiff { attacker, defender, move_key, hit, reason, blade } => {
                 if let (Some(&a), Some(&d)) = (ids.get(&attacker), ids.get(&defender)) {
-                    bevy_log::info!("{}", whiff_line(&name(a), &move_name(move_key), hit, &name(d), reason));
+                    bevy_log::info!("{}", whiff_line(&name(a), &move_name(move_key), hit, &name(d), reason, blade));
                 }
             }
             CombatEvent::Evaded { .. } | CombatEvent::Missed { .. } => {}

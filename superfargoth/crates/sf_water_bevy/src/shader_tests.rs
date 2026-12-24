@@ -1539,17 +1539,15 @@ fn rayengine_foam_matches_its_twin() {
     }
 }
 
-/// M2: the level map's two entry points (`compose_default`, `shift_level`) share one module with
-/// disjoint bindings (0-7 and 8-12); each Rust layout matches the shader's globals at its bindings.
+/// M2: the level map's `compose_default` matches its Rust layout at every binding.
 #[test]
-fn the_level_map_passes_match_their_rust_layouts() {
+fn the_level_map_pass_matches_its_rust_layout() {
     use bevy_render::render_resource::BindingType;
     let wgsl = compile("sf_water_bevy::shaders::water_level_map", &[]).expect("compiles");
     let parsed = naga::front::wgsl::parse_str(&wgsl).expect("parses");
     let names: Vec<(&str, naga::ShaderStage)> = parsed.entry_points.iter().map(|e| (e.name.as_str(), e.stage)).collect();
     assert!(names.contains(&("compose_default", naga::ShaderStage::Compute)), "compose_default entry: {names:?}");
-    assert!(names.contains(&("shift_level", naga::ShaderStage::Compute)), "shift_level entry: {names:?}");
-    let layouts = [crate::level_map::default_layout(), crate::level_map::shift_layout()];
+    let layouts = [crate::level_map::default_layout()];
     for layout in &layouts {
         for entry in &layout.entries {
             let (_, g) = parsed
@@ -1573,8 +1571,7 @@ fn the_level_map_passes_match_their_rust_layouts() {
         }
     }
     let bindings: Vec<u32> = layouts.iter().flat_map(|l| l.entries.iter().map(|e| e.binding)).collect();
-    assert_eq!(bindings.len(), 13, "two disjoint layouts cover the module's bindings");
-    assert!(bindings.contains(&0) && bindings.contains(&12));
+    assert_eq!(bindings, (0..8).collect::<Vec<u32>>(), "the layout covers the module's bindings");
 }
 
 /// M4 (`water-seams.md` "2. The draw"): the clipmap draws the water level map. The material binds its

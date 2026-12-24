@@ -8,8 +8,9 @@ The map that rehosts level, ground, flow, foam and sea share as inputs of one wa
 
 The map's GPU half (M2, `sf_water_bevy/src/level_map.rs` + `water_level_map.wesl`) owns the channel A/B array textures
 (level, ground, weight, body index; flow, foam, sea share), composes the sea default (weight 0, ground from the shore
-field until C2's terrain height) over dirty strips before the water pass, shifts each moved level toroidally through a
-copied layer, and runs `LevelMapInput` passes in ascending priority (`LevelMapInputs`, `add_level_map_input`; `LevelMapPrepare`
+field until C2's terrain height) over dirty strips before the water pass, keeps every other
+texel where it is (its address is its world texel modulo the side, `LevelMapLayout::address`, packed in `origins[l].w`,
+read by the shaders' `map_address`), and runs `LevelMapInput` passes in ascending priority (`LevelMapInputs`, `add_level_map_input`; `LevelMapPrepare`
 hands an input the map uniform's binding and the pipeline cache). An input says when it writes (`LevelMapRefresh`): `Live`
 (the shore window) every frame, `Strips` (the rest bodies, `rest.rs` priority 10) only over the strips the sea default rewrites
 (`still_strips`: entered by the eye's move, or left by a live input), so a still camera away from a shore window composes

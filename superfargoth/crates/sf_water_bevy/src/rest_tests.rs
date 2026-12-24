@@ -258,8 +258,8 @@ fn the_rest_input_reads_the_network_like_the_cpu_and_dilates_one_texel() {
     let (map_b, map_b_view) = map_texture(&device, wgpu::TextureFormat::Rgba16Float);
     seed_default(&queue, &map_a, &map_b);
     run_rest(&device, &queue, &pipeline, &map_uniform, &water, (&shore.1, &sampler, &bed.1), &gpu, [0.0; 3], (&map_a_view, &map_b_view), &still_strips(&layout, true, eye, eye, Vec::new()));
-    let a = read_map(&device, &queue, &map_a, 16);
-    let b = read_map(&device, &queue, &map_b, 8);
+    let a = map_uniform.local_order(&read_map(&device, &queue, &map_a, 16), 16);
+    let b = map_uniform.local_order(&read_map(&device, &queue, &map_b, 8), 8);
 
     let (mut covered, mut dilated, mut default) = (0, 0, 0);
     for level in 0..LEVELS {
@@ -391,8 +391,8 @@ fn the_rest_input_reads_guide_bodies_like_the_query() {
         .flat_map(|level| [(0, 5), (5, 11), (16, TEXELS - 16)].map(|(start, count)| Strip { level, axis: if level % 2 == 0 { Axis::X } else { Axis::Z }, start, count }))
         .collect();
     run_rest(&device, &queue, &pipeline, &map_uniform, &water, (&shore.1, &sampler, &bed.1), &gpu, [0.0; 3], (&map_a_view, &map_b_view), &pieces);
-    let a = read_map(&device, &queue, &map_a, 16);
-    let b = read_map(&device, &queue, &map_b, 8);
+    let a = map_uniform.local_order(&read_map(&device, &queue, &map_a, 16), 16);
+    let b = map_uniform.local_order(&read_map(&device, &queue, &map_b, 8), 8);
 
     // Render order: the lake and the river (same priority, id order); the body index is their place in it.
     let index_of = |id: &str| bodies.bodies().iter().position(|x| x.id == id).expect("in the list") as f32;

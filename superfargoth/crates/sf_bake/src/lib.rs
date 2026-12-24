@@ -292,7 +292,7 @@ impl<'a> RunCx<'a> {
     /// product. An object the store compressed is read whole.
     pub fn product_tail(&mut self, step: &str, subject: &str) -> Result<ObjectTail, BakeError> {
         let digest = self.product_digest(step, subject)?;
-        Ok(self.baker.store_of(step).tail(&digest)?)
+        self.baker.tail(step, subject, &digest)
     }
 
     fn fingerprint(&mut self, input: &Input) -> Result<Digest, BakeError> {

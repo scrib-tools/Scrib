@@ -302,3 +302,27 @@ fn sheets_mirror_nothing_beside_a_river_that_does() {
     assert!(of(tile).reflection.y > 0.0 && of(tile).reflection.z == 2.0, "{}", of(tile).reflection);
     assert_eq!((of(sheets[0]).reflection.truncate(), of(sheets[0]).reflection.w), (Vec3::ZERO, 1.0), "the second bounce stays");
 }
+
+/// A river the ocean's own surface draws (its tiles hidden, their water in the level map) stays water for the visibility gate: its
+/// box is there above the sea's. With no ocean shown nothing draws it, and a hidden level pool never counts.
+#[test]
+fn a_hidden_river_tile_stays_in_the_gate_while_the_ocean_draws_it() {
+    use sf_water::{LevelPoint, WaterLevels};
+    let (mut world, mut schedule) = world();
+    let levels = std::sync::Arc::new(WaterLevels::gather([LevelPoint { at: Vec3::new(5.0, 0.0, 0.0), area: 100.0 }], 4.0));
+    let mesh = world.resource_mut::<Assets<Mesh>>().add(ribbon(10.0, 10.0, 0.0, 0.0));
+    let at = |x: f32| Transform::from_xyz(x, 40.0, 0.0);
+    world.spawn((WaterMeshSurface::sloping(mesh.clone(), WaterLook::default(), levels), at(0.0), GlobalTransform::from(at(0.0)), InheritedVisibility::HIDDEN));
+    world.spawn((WaterMeshSurface::still(mesh, WaterLook::default()), at(60.0), GlobalTransform::from(at(60.0)), InheritedVisibility::HIDDEN));
+    world.spawn((OceanSurface, bevy_camera::visibility::Visibility::Inherited, InheritedVisibility::VISIBLE));
+    let eye = Vec3::new(30.0, 120.0, 0.0);
+    let camera = world.spawn((WaterCamera, GlobalTransform::from_translation(eye), frustum(eye, Vec3::NEG_Y))).id();
+    let mut raised = |shown: bool| {
+        world.resource_mut::<WaterFrame>().enabled = shown;
+        // Twice: the first run gives the tiles their bounds.
+        schedule.run(&mut world);
+        schedule.run(&mut world);
+        world.get::<WaterGate>(camera).expect("gated").boxes.iter().filter(|[_, hi]| hi.y > 40.0).count()
+    };
+    assert_eq!((raised(true), raised(false)), (1, 0));
+}

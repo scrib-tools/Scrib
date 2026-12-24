@@ -1,9 +1,9 @@
 {
   "about": "Per-crate ratchet of tools/tunables-census.mjs --check: a crate's T count may only go down. Rewrite with --update-baseline only when counts went down (a migration slice).",
   "totals": {
-    "rows": 4549,
+    "rows": 4552,
     "T": 1173,
-    "C": 2658,
+    "C": 2661,
     "?": 718
   },
   "crates": {
@@ -1119,6 +1119,12 @@
       "C": 14,
       "tunables": []
     },
+    "sf_held_page_bevy": {
+      "T": 0,
+      "?": 0,
+      "C": 1,
+      "tunables": []
+    },
     "sf_ids": {
       "T": 1,
       "?": 4,
@@ -1130,7 +1136,7 @@
     "sf_interaction": {
       "T": 0,
       "?": 5,
-      "C": 134,
+      "C": 135,
       "tunables": []
     },
     "sf_interaction_bevy": {
@@ -2016,7 +2022,7 @@
     "sf_water_bevy": {
       "T": 15,
       "?": 25,
-      "C": 107,
+      "C": 108,
       "tunables": [
         "src/lib.rs ClipmapSettings.displacement_range",
         "src/lib.rs ClipmapSettings.quads",

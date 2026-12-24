@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, PoisonError};
 
 use crate::handover::Handover;
-use crate::{BakeError, Baker, Digest, Inputs, Manifest, Outcome, ProductKey, Store};
+use crate::{BakeError, Baker, Digest, Inputs, Manifest, ObjectTail, Outcome, ProductKey, Store};
 
 /// The products of `steps`, as a finished bake left them.
 #[derive(Debug)]
@@ -18,6 +18,10 @@ impl Pin {
     pub(crate) fn store(&self) -> &Store {
         &self.store
     }
+}
+
+fn lost(step: &str, subject: &str, e: &std::io::Error) -> BakeError {
+    std::io::Error::new(e.kind(), format!("{step}({subject}) of the finished bake: {e}")).into()
 }
 
 impl Baker {
@@ -56,18 +60,16 @@ impl Baker {
         Some(pin.products.products.get(key).copied().ok_or_else(|| BakeError::NotInBake(key.clone())))
     }
 
-    /// The store that holds the products of `step`.
-    pub(crate) fn store_of(&self, step: &str) -> &Store {
-        self.pin_of(step).map_or(&self.store, |pin| &pin.store)
-    }
-
     /// The bytes of a resolved product, from the store that holds it.
     pub(crate) fn read(&self, step: &str, subject: &str, digest: &Digest) -> Result<Vec<u8>, BakeError> {
         let Some(pin) = self.pin_of(step) else { return Ok(self.store.get(digest)?) };
-        pin.store.get(digest).map_err(|e| {
-            let why = format!("{step}({subject}) of the finished bake: {e}");
-            std::io::Error::new(e.kind(), why).into()
-        })
+        pin.store.get(digest).map_err(|e| lost(step, subject, &e))
+    }
+
+    /// The end of a resolved product, from the store that holds it.
+    pub(crate) fn tail(&self, step: &str, subject: &str, digest: &Digest) -> Result<ObjectTail, BakeError> {
+        let Some(pin) = self.pin_of(step) else { return Ok(self.store.tail(digest)?) };
+        pin.store.tail(digest).map_err(|e| lost(step, subject, &e))
     }
 
     /// [`Baker::product`] on the calling thread alone, whatever it needs with

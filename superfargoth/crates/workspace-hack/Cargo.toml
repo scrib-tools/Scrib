@@ -24,7 +24,7 @@ bevy_animation = { version = "0.20", default-features = false, features = ["bevy
 bevy_app = { version = "0.20", features = ["reflect_auto_register"] }
 bevy_asset = { version = "0.20", default-features = false, features = ["multi_threaded"] }
 bevy_audio = { version = "0.20", default-features = false, features = ["mp3", "vorbis", "wav"] }
-bevy_camera = { version = "0.20" }
+bevy_camera = { path = "../../vendor/bevy_camera" }
 bevy_clipboard = { version = "0.20", default-features = false, features = ["system_clipboard", "wayland"] }
 bevy_core_pipeline = { path = "../../vendor/bevy_core_pipeline", default-features = false, features = ["tonemapping_luts", "webgl"] }
 bevy_curve = { version = "0.20", features = ["bevy_reflect", "serialize"] }
@@ -36,7 +36,7 @@ bevy_image = { version = "0.20", features = ["bmp", "dds", "hdr", "ktx2", "png",
 bevy_input = { version = "0.20", features = ["gamepad", "gestures", "keyboard", "mouse", "touch"] }
 bevy_input_focus = { version = "0.20", features = ["bevy_picking"] }
 bevy_internal = { version = "0.20", default-features = false, features = ["async_executor", "bevy_anti_alias", "bevy_clipboard", "bevy_curve", "bevy_gilrs", "bevy_gizmos_render", "bevy_gltf", "bevy_input_focus", "bevy_log", "bevy_mikktspace", "bevy_pbr", "bevy_post_process", "bevy_scene", "bevy_state", "bevy_ui_render", "bevy_ui_widgets", "bmp", "custom_cursor", "dds", "default_font", "gamepad", "gltf_animation", "hdr", "keyboard", "mesh_picking", "morph_animation", "mouse", "multi_threaded", "png", "reflect_auto_register", "smaa_luts", "sprite_picking", "sysinfo_plugin", "tga", "tonemapping_luts", "touch", "ui_picking", "vorbis", "wayland", "webgl", "x11", "zstd_rust"] }
-bevy_light = { version = "0.20", features = ["bevy_gizmos", "experimental_pbr_pcss", "webgl"] }
+bevy_light = { path = "../../vendor/bevy_light", features = ["bevy_gizmos", "experimental_pbr_pcss", "webgl"] }
 bevy_math = { version = "0.20", features = ["approx", "bevy_reflect", "nostd-libm", "serialize"] }
 bevy_mesh = { version = "0.20", features = ["bevy_mikktspace", "morph", "serialize"] }
 bevy_pbr = { path = "../../vendor/bevy_pbr", default-features = false, features = ["bevy_gltf", "dfg_lut", "experimental_pbr_pcss", "pbr_clustered_decals", "pbr_light_textures", "webgl"] }
