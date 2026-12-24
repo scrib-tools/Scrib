@@ -61,7 +61,7 @@ frame's order. `Rate` or `PerMetre` at `World` without a key: refused, logged. `
 - **Over budget** the lowest `size / distance` goes at once, then the oldest.
 - **Reload**: what runs takes new numbers; another asset: a new instance.
 
-Tunables (`Group::Effects`, Live, `Guess`): `fx.enabled` false (master; the level sets it), `fx.amount` 1, `fx.distance_scale` 1,
+Tunables (`Group::Effects`, Live, `Guess`): `fx.enabled` true (master; owner 2026-12-24), `fx.hits.enabled` true, `fx.spells` / `fx.water` / `fx.uses` `.enabled` false, `fx.amount` 1, `fx.distance_scale` 1,
 `fx.max_instances` 64, `fx.max_particles` 20000, `fx.anchor_reach_m` 500, `fx.sky_fill` 0.25.
 
 ## Who asks

@@ -217,9 +217,9 @@ fn a_pad_alone_gets_a_text_and_goes_on() {
     assert_eq!(intents(&mut ui), [Intent::Done]);
 }
 
-/// A theme writes a label's colour once; a later pick must not put the unthemed one back over the rows it did not touch.
+/// A theme writes a label's colour once; a later pick must not put the unthemed one back.
 #[test]
-fn a_pick_leaves_the_theme_colour_of_the_other_rows() {
+fn a_pick_leaves_the_theme_colour_of_the_rows() {
     let mut ui = typing_ui_with(|_| {});
     let root = ui.open("lockpick", ChargenWindowsScreen::new(kin(3, 3)));
     ui.frames(3);
@@ -231,8 +231,10 @@ fn a_pick_leaves_the_theme_colour_of_the_other_rows() {
     }
     show(&mut ui, root, kin(7, 3));
     let color = |ui: &Ui, e| ui.world().get::<TextColor>(e).unwrap().0;
-    assert_eq!(color(&ui, still), theme);
-    assert_ne!(color(&ui, old), theme);
+    assert_eq!([color(&ui, still), color(&ui, old)], [theme; 2]);
+    // What is picked is a class, and the theme's.
+    let picked = |ui: &Ui, i: usize| ui.world().get::<sf_ui_css::UiClass>(entry(ui, root, Item(0, i))).unwrap().0.split(' ').any(|c| c == "selected");
+    assert_eq!([3, 7].map(|i| picked(&ui, i)), [false, true]);
 }
 
 fn buttons(title: &str, count: usize, under: bool) -> ChargenWindowPart {

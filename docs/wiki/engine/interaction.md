@@ -100,7 +100,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `PropDamage` per blow and object plus `BlowLanded`. It goes through the registered objects once per blow, for those near it. An arrow or a throw is one `Flight` blow along its way
   (`prop_blows.rs` `flights`: kind `arrow`, the shot's own damage; it breaks a light pot and flies on). End to end: `mw_rpg_bevy/src/prop_attack_tests.rs`. In the touch lab (IN-BREAK): `mw_exterior_bevy/src/level/touch_lab_tests/breaks.rs`; only a level's `placed` records break, its greybox objects are no placements.
 - **What a blow looks and sounds like (C14).** Two readers of `BlowLanded`, each the record named by the object's material tag, else `default`:
-  `mw_player_bevy/src/surface_fx.rs` (`sf.fx.surface`, `fx.enabled`) and `mw_audio_bevy/src/impacts.rs` `blows` (`sf.audio.impact` as a hit of
+  `mw_player_bevy/src/surface_fx.rs` (`sf.fx.surface`, `fx.hits.enabled`) and `mw_audio_bevy/src/impacts.rs` `blows` (`sf.audio.impact` as a hit of
   `audio.impact.blow_ns`, `audio.impact.enabled`, off by default). The same whether it breaks or stands. A fixed crate is a wall to the swing too: a
   `SwingMetWorld` on the body of an object struck in the last 30 ticks shows nothing. One more material: a record in each file.
 - **Whose the loot is (C14).** `breakable.rs` tells every spilled piece (`CameOut`; not what a player put in, by item as `PutIn` knows it) and what stays

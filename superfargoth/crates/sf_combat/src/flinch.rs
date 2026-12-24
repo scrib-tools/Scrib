@@ -9,9 +9,9 @@ use sf_tunables::{Def, Net, Source, Unit, def};
 use crate::react::{Side, Tier};
 use crate::step::GuardResult;
 
-pub const ENABLED: Def<bool> = def!(bool "combat.flinch.enabled" = false)
+pub const ENABLED: Def<bool> = def!(bool "combat.flinch.enabled" = true)
     .help("A light hit that poise holds against shows: the struck upper body gives, in first person the view tilts too")
-    .source(Source::Guess)
+    .source(Source::Owner("2026-12-24: a player must know when a blow hit"))
     .net(Net::Presentation);
 pub const IN_S: Def<f32> = def!(float "combat.flinch.in_s" = 0.05)
     .range(0.0, 0.3)
