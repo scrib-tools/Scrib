@@ -172,9 +172,14 @@ Per object (`ItemContent::surface`, `mw_walkers_bevy/src/item_surfaces.rs`) stay
 - One parse for both steps in a bake that cooks the mesh (`Sheets`, by file digest); the first bake after this change parses each model once more, as its meshes are cached.
 - `CollisionReport` was only printed by an example and parsed every model again. It reads products only now and `bevyrrowind bake` prints it, with the unnamed triangles by origin.
 
-**Slice 2, how (not built).** No `name_surfaces` on the mesh: `MeshShape` keeps a copy of the surfaces (`sf_physics/src/shape.rs` `from_static`), so a reload would rebuild it. Instead:
-- `StaticShape` and `MeshShape` share `TriangleSurfaces { palette: Arc<[AtomicU16]>, triangles: Arc<[u16]> }`; a hit reads one more number.
-- A table behind one lock, `Arc<Mutex<{ words, live: model -> (names, palette) }>>`: the loader looks its few names up and enters its palette under the lock, a reload swaps the words and writes the
-  palettes again. No shape is rebuilt, none is missed while loading. Cost: names of loaded models x keywords, once per save.
-- Record in `sf_controller` (needs `sf_records`: a manifest change). Reload: beside `item_surfaces` in `mw_exterior_bevy/src/item_surfaces.rs` `reload`.
+**Slice 2 as built (2026-12-24)**
+- `sf_controller/src/surface_table.rs`: record `sf.surface.texture`, `SurfaceTable`, `TriangleSurfaces` (shared by `StaticShape` and `MeshShape`; `with_surfaces` refuses another count of triangles).
+- Simpler than designed: not a palette per model and a list of the live ones, but one atomic number per texture name, held by every shape that uses it. A loader takes its numbers under the table's
+  lock, a reload rewrites all under it: nobody is missed, no weak references. The table keeps a name and a number, never a shape; names no shape holds go at the next reload. Cost: names x keywords
+  per save; a hit reads one number more, without the lock.
+- Found on the way: a ball cast read the surface of triangle 0 or 1 of a mesh, whatever it hit (`surface_near` took parry's feature, the side of the triangle, for its number). Unseen while every
+  mesh had one surface. It reads `subshape` now, and an edge or corner counts for its triangle instead of `default`.
+- `mw_walkers_bevy/src/texture_surfaces.rs`: the shape source reads the sheet; reload in `mw_exterior_bevy/src/item_surfaces.rs`. Data: `texture_surfaces.ron`, 10 words, none checked on an install.
+- Not covered: `StaticWorld` of the walkers (`walkers.rs` `CollisionSource`, used with physics off) stays unnamed.
+- With `audio.impact.enabled` on, a thing whose surface has no sound of its own now sounds as the wall it hits (`wood`, `metal`), no longer as `default`. Off in the game.
 - `support.cook` meshes (shelves that items stand in) have no sheet: they stay default, where arrows stick.

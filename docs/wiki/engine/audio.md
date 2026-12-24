@@ -69,7 +69,7 @@ is an event and an `info!` line.
   item is made of too, `item_surfaces.ron`: its own record, then its class (`weapon.longblade`), then `weapon`. The game's items ask
   `mw_walkers_bevy/src/item_surfaces.rs`, a table made once for all items (surface ids are given out by the app's `Surfaces`); a level's
   object says `surface: ".."`. Both files are taken live in dev builds, the second for items that come into the world from then on.
-  Walls and floors of the game itself have no surface, so the thing that moves decides. Limp bodies are silent.
+  Models of the game have a surface by their textures' names (`texture_surfaces.ron`, [physics](physics.md)), terrain has none. Limp bodies are silent.
 - **Blows on breakables** (`mw_audio_bevy/src/impacts.rs` `blows`): no contact of the physics, so `ImpactAudio::blow` gives the material's sound at
   `audio.impact.blow_ns` (which band) and `audio.impact.blow_volume`; the same records and switch.
 - **Dev-feature only** (`mw_audio_bevy` `dev`, `VoicePlugin` `lib.rs:525`): NPC voices (the Hello the walker greeting asks

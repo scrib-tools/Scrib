@@ -13,7 +13,7 @@
 //!   collision is a box around their shelves (`items.check` `supports`)
 //!   simulate with their `support.cook` render mesh, so the items rest on
 //!   the shelves instead of starting inside the box. What an item is made of:
-//!   [`crate::item_surfaces`].
+//!   [`crate::item_surfaces`]; a static or a door: [`crate::texture_surfaces`].
 //! - `V` throws a 3 kg ball from the camera (PH-1 without a player
 //!   controller); the 8 newest stay.
 //! - `--physics-debug` (or `G`) draws collider wireframes around the camera.
@@ -75,7 +75,6 @@ use bevy_transform::prelude::*;
 use bevy_render::view::screenshot::{Screenshot, save_to_disk};
 use mw_physics::ItemRecords;
 use sf_bake::{Manifest, Store};
-use sf_controller::steps::COLLISION_COOK;
 use sf_controller::{CollisionMesh, StaticShape, SurfaceId};
 use sf_coords::WorldTransform;
 use sf_physics::steps::{BODY_COOK, Hold, ITEMS_CHECK, ItemChecks, SUPPORT_COOK};
@@ -85,6 +84,7 @@ use sf_physics_bevy::{
     PhysicsSettings, PhysicsStats, PhysicsStreaming, hook_items, hook_physics,
 };
 use crate::item_surfaces::ItemSurfaces;
+use crate::texture_surfaces::TextureSurfaces;
 use sf_action_bevy::{ActionBody, ActionCharacter, AwaitingGround, NoClip};
 use sf_anim_bevy::{Animator, Hit};
 use sf_character_bevy::CharacterBody;
@@ -110,6 +110,7 @@ pub fn add(app: &mut App, store: Store, manifest: Manifest, debug: bool, db: Opt
     let made = MadeItems::default();
     if let Some(db) = &db {
         crate::item_surfaces::load(app.world_mut(), db);
+        crate::texture_surfaces::load(app.world_mut(), db);
     }
     let surfaces = app.world_mut().get_resource_or_init::<ItemSurfaces>().clone();
     let items = MwItems::new(db.as_deref(), surfaces, store.clone(), manifest.clone(), made.clone());
@@ -119,11 +120,9 @@ pub fn add(app: &mut App, store: Store, manifest: Manifest, debug: bool, db: Opt
         let mesh = CollisionMesh::from_bytes(&support_store.get(&support_manifest.get(SUPPORT_COOK, model)?).ok()?).ok()?;
         StaticShape::new(&mesh).map(Arc::new)
     };
+    let textures = app.world_mut().get_resource_or_init::<TextureSurfaces>().clone();
     let source = move |model: &str| -> Option<Arc<StaticShape>> {
-        let digest = manifest.get(COLLISION_COOK, model)?;
-        let bytes = store.get(&digest).ok()?;
-        let mesh = CollisionMesh::from_bytes(&bytes).ok()?;
-        StaticShape::new(&mesh).map(Arc::new)
+        crate::texture_surfaces::shape(&store, &manifest, &textures.0, model).map(Arc::new)
     };
     app.add_plugins(PhysicsPlugin { settings: PhysicsSettings::default(), ..PhysicsPlugin::default() })
         .insert_resource(PhysicsShapeSource(Arc::new(source)))

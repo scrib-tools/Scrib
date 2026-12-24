@@ -57,6 +57,7 @@ pub mod head_track;
 pub mod hurt;
 pub mod in_view;
 pub mod item_surfaces;
+pub mod texture_surfaces;
 pub mod labels;
 pub mod lamp_round;
 pub mod link_cross;

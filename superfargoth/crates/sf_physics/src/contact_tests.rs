@@ -2,7 +2,7 @@
 //! speed, resting and rolling contacts stay silent, sliding reports its speed.
 
 use glam::{Affine3A, IVec3, Vec3};
-use sf_controller::CollisionBuilder;
+use sf_controller::{CollisionBuilder, ProbeQuery};
 use sf_coords::WorldPos;
 
 use crate::tests::{at, ground};
@@ -100,14 +100,25 @@ fn a_mesh_reports_the_touched_triangles_surface() {
     let quad = |x0: f32| [[x0, 0.0, -2.0], [x0, 0.0, 2.0], [x0 + 4.0, 0.0, 2.0], [x0 + 4.0, 0.0, -2.0]];
     builder.add(&quad(-4.0), &[0, 1, 2, 0, 2, 3], Affine3A::IDENTITY, SurfaceId(3));
     builder.add(&quad(0.0), &[0, 1, 2, 0, 2, 3], Affine3A::IDENTITY, SurfaceId(4));
-    let mesh = MeshShape::new(&builder.finish()).expect("a valid mesh");
+    let floor = MeshShape::new(&builder.finish()).expect("a valid mesh");
     let base = WorldPos::new(IVec3::ZERO, Vec3::ZERO);
     let mut w = PhysicsWorld::new(base, PhysicsParams::default());
-    w.insert(&BodyDesc::fixed(at(base), ShapeRef::Mesh(mesh), Layer::STATIC));
+    w.insert(&BodyDesc::fixed(at(base), ShapeRef::Mesh(floor.clone()), Layer::STATIC));
     let left = ball(&mut w, base.offset(Vec3::new(-2.0, 1.0, 0.0)));
     let right = ball(&mut w, base.offset(Vec3::new(2.0, 1.0, 0.0)));
     let reports = run(&mut w, 60);
     let first = |b| reports.iter().find(|r| r.a == b).map(|r| r.surfaces);
     assert_eq!(first(left), Some([SurfaceId(1), SurfaceId(3)]));
     assert_eq!(first(right), Some([SurfaceId(1), SurfaceId(4)]));
+
+    // So do a ray and a ball, on both triangles of each quad and over the edge between them.
+    let mut w = PhysicsWorld::new(base, PhysicsParams::default());
+    w.insert(&BodyDesc::fixed(at(base), ShapeRef::Mesh(floor), Layer::STATIC));
+    w.refresh_queries();
+    for (x, z, surface) in [(-3.0, 1.0, 3), (-1.0, -1.0, 3), (-2.0, 0.0, 3), (1.0, 1.0, 4), (3.0, -1.0, 4), (2.0, 0.0, 4)] {
+        let from = base.offset(Vec3::new(x, 1.0, z));
+        for q in [ProbeQuery::down(from, 3.0), ProbeQuery::sphere(from, Vec3::NEG_Y, 3.0, 0.03)] {
+            assert_eq!(w.probe(Layer::WORLD).cast(&q).map(|(_, hit)| hit.surface), Some(SurfaceId(surface)), "{x} {z} radius {}", q.radius);
+        }
+    }
 }

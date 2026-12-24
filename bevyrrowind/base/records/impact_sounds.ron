@@ -10,7 +10,8 @@
 // A weapon's blow on something that can break asks the record named by what the thing is made of (`material` in `breakables.ron`), as a hit
 // of `audio.impact.blow_ns`.
 //
-// Which item has which surface: `item_surfaces.ron`. In a level: `surface: ".."` on an object. The game's own walls and floors have none.
+// Which item has which surface: `item_surfaces.ron`. In a level: `surface: ".."` on an object. The game's own
+// models: `texture_surfaces.ron`; its ground and whatever that file does not name have none.
 [
   define(kind: "sf.audio.impact", id: "default", value: (hits: [(0.0, "Item Misc Down")])),
 

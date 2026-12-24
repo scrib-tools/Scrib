@@ -694,3 +694,30 @@ fn a_mods_record_makes_one_more_object_breakable() {
     profile.enabled.push(ModId::new("kettle_breaks").unwrap());
     assert_eq!(class(&profile, "quux_kettle").as_deref(), Some("pottery"));
 }
+
+/// `texture_surfaces.ron` says only surfaces that an arrow, a blow's look or a hit's sound knows (a misspelt one would only be silent), by
+/// ids long enough not to be found by chance, from the base records and through the whole mod pipeline.
+#[test]
+fn the_games_texture_surfaces_are_known_words() {
+    use sf_controller::{SurfaceNames, SurfaceSheet, SurfaceTable, SurfaceTexture};
+    let check = |db: &RecordDb, label: &str| {
+        let arrows = db.iter::<sf_combat::projectile::ProjectileSpec>().flat_map(|(_, p)| p.impact.surfaces.keys().cloned());
+        let looks = db.iter::<sf_fx::SurfaceFx>().map(|(id, _)| id.as_str().to_owned());
+        let sounds = db.iter::<sf_audio::ImpactSounds>().map(|(id, _)| id.as_str().to_owned());
+        let known: std::collections::BTreeSet<String> = arrows.chain(looks).chain(sounds).collect();
+        for (word, texture) in db.iter::<SurfaceTexture>() {
+            assert!(known.contains(&texture.surface), "{label}: {word}: nothing knows {:?}", texture.surface);
+            assert!(word.as_str().len() >= 6, "{label}: {word} is short");
+        }
+        let (table, mut names) = (SurfaceTable::default(), SurfaceNames::default());
+        assert!(table.load(db, &mut names) > 0, "{label}");
+        let want = [("Tx_Rock_WG_01", "stone"), ("tx_wg_cobblestones_01", "stone"), ("tx_carvedwood_beam_01", "wood"), ("tx_dwrv_metal00", "metal"), ("tx_wall", "default")];
+        let sheet = SurfaceSheet { origin: String::new(), names: want.map(|(n, _)| n.to_owned()).into(), triangles: vec![1, 2, 3, 4, 5] };
+        let surfaces = table.surfaces(&sheet);
+        assert_eq!([0, 1, 2, 3, 4].map(|t| names.name(surfaces.at(t))), want.map(|(_, s)| s), "{label}");
+    };
+    check(&base_record_db(), "base records");
+    let dir = tempfile::tempdir().unwrap();
+    let mods = Mods::open(MwAdapter::new(install(dir.path()), builtin()), UserDirs::new(dir.path().join("user")), DEFAULT_PROFILE).unwrap();
+    check(&mods.load(&api()).records, "default profile");
+}

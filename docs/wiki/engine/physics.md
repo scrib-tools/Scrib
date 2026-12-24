@@ -45,7 +45,11 @@ layer meets no static). Proxies: `proxies.rs`. Carry: `carry.rs`.
 markers use the rest-pose geometry; everything else all NIF triangles (not the render LOD). `.glb` derives from LOD0.
 `StaticProbe` reads the products. Beside each mesh lies `collision.surface` (`sf_controller/src/surface_sheet.rs` `SurfaceSheet`): its textures'
 file stems and one place in them per triangle, after weld and dedupe; a mod's `.sfcol` takes a `.sfsheet`, else it is unnamed where the counts differ. The bake
-prints the unnamed triangles by origin (`mw_bake/src/collision.rs` `report`). Nothing reads the names in play yet. Generated library rocks (`rockgen/<class>/<index>`) have no cook: the game's shape
+prints the unnamed triangles by origin (`mw_bake/src/collision.rs` `report`). In play the
+shape source gives each name its surface word (`mw_walkers_bevy/src/texture_surfaces.rs`, records `sf.surface.texture`,
+`sf_controller/src/surface_table.rs` `SurfaceTable`): one shared number per texture name, which a cast or a contact reads through
+`TriangleSurfaces` and a saved file rewrites, so no shape is rebuilt. No sheet, a damaged or an unfitting one: all `default`; so are
+`support.cook` meshes, rocks and capsule casts. Generated library rocks (`rockgen/<class>/<index>`) have no cook: the game's shape
 source answers them with the variant's convex hull (`mw_walkers_bevy/src/physics_rocks.rs`, RG-P5b). A scaled static
 uses a scaled copy of its model's mesh (`MeshShape`, `sf_physics/src/shape.rs`), built off-thread and cached while a
 body holds it: `PhysicsWorld::remove` releases it (`release_scale`), so the cache is bounded by the live bodies.

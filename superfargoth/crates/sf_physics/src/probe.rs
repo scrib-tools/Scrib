@@ -6,7 +6,7 @@
 use glam::Vec3;
 use parry3d::bounding_volume::{Aabb, BoundingVolume};
 use parry3d::query::{PointQuery, Ray, ShapeCastOptions, ShapeCastStatus};
-use parry3d::shape::{Ball, Capsule, FeatureId, Shape};
+use parry3d::shape::{Ball, Capsule, Shape};
 use rapier3d::geometry::{Collider, ColliderHandle};
 use rapier3d::math::Pose;
 use rapier3d::pipeline::{QueryFilter, QueryFilterFlags};
@@ -224,14 +224,8 @@ impl PhysicsProbe<'_> {
             return SurfaceId::DEFAULT;
         };
         let local = collider.position().inverse_transform_point(point);
-        match mesh.project_local_point_and_get_feature(local).1 {
-            FeatureId::Face(t) => {
-                #[allow(clippy::cast_possible_truncation)]
-                let n = mesh.num_triangles() as u32;
-                self.mesh_surface(c, t % n.max(1))
-            }
-            _ => SurfaceId::DEFAULT,
-        }
+        // The feature is the triangle's own side, edge or corner; the subshape is the triangle.
+        self.mesh_surface(c, mesh.project_local_point(local, false).subshape)
     }
 }
 

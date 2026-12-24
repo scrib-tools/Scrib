@@ -5,7 +5,8 @@
 //! A blow on a breakable object (`sf_interaction_bevy` `BlowLanded`: a swing, an arrow, a throw) shows the record named by what the object
 //! is made of. A fixed one is a wall to the swing as well: whose body the swing met at the contact tells, and the object's own effect stays.
 //!
-//! Only test levels name their surfaces so far; every other static and the terrain are `default`.
+//! A level's object names its surface, a model has it by its textures (`mw_walkers_bevy::texture_surfaces`); the rest and the terrain are
+//! `default`.
 
 use std::sync::Arc;
 

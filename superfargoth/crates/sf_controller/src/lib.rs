@@ -41,6 +41,7 @@ mod path;
 mod probe;
 mod statics;
 mod surface_sheet;
+mod surface_table;
 mod stop;
 #[cfg(feature = "bake")]
 pub mod steps;
@@ -66,6 +67,7 @@ pub use motion::{MotionState, SpringParams, TurnRates, forward, spring_character
 pub use mover::{CRUSH_DEPTH_M, EDGE_SLIDE, SWIM_RISE_MPS, SWIM_SPEED_SCALE, Crush, KinematicMover, Locomotion, MoveInput, MoverMode, MoverParams, RootMotion, Squeeze, WaterFloor, block_by, separate, separate_moved};
 pub use path::{ArrivalParams, PathFollower, PathMode, PathNode, PathOutput};
 pub use surface_sheet::{SurfaceSheet, texture_stem};
+pub use surface_table::{SURFACE_TEXTURE_KIND, SurfaceTable, SurfaceTexture, TriangleSurfaces, register_surface_kinds};
 pub use probe::{GroundBody, GroundHit, GroundProbe, HeightSurface, Nearest, ProbeQuery, SurfaceId, SurfaceNames, TerrainProbe};
 pub use statics::{COLLISION_FORMAT, CollisionBuilder, CollisionMesh, StaticId, StaticShape, StaticWorld};
 pub use stop::{Pivot, pivot, stop_offset, stop_time};

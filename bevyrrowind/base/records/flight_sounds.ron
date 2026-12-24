@@ -6,7 +6,7 @@
 //   `release`: once on the shooter as it leaves. Leave it out for a bow: its clip already has the pull and the release (`Sound:` keys).
 //   `loop`: on the projectile as long as it flies, for the nearest `audio.flight.max_loops`. OpenMW plays none for an arrow.
 //   `world`: once where the world stops it (it sticks, bounces, breaks or falls), by the surface's name: `{"default": "..", "stone": ".."}`,
-//     the words of `surface_fx.ron`. The game's own walls are all `default` so far. A hit on a body is hit feel's (`hit_feel.ron`).
+//     the words of `surface_fx.ron`. Which one a wall of the game has: `texture_surfaces.ron`. A hit on a body is hit feel's (`hit_feel.ron`).
 //
 // To fill in on an install, by ear: `world.default` of all three, then `stone`, `metal`, `glass`; a `release` for `thrown`. One arrow of its
 // own: `define(kind: "sf.audio.flight", id: "<the arrow's record id in lower case>", value: (loop: ".."))`.

@@ -102,7 +102,7 @@ attacker as `Contact.attacker` (stand-in `Fighter` if the owner is gone, like En
   - A save in mid-air puts it on the ground below (world-reactions.md "Saved at rest": no save carries a velocity); a cell that unloads keeps the flight.
   - The look waits at the wall until the item is drawn, a few ticks: that stop is there to be judged (CB-26).
   - Data: stone, clay, metal, glass for `arrow`, `bolt`, `thrown` in `projectiles.ron`, all guesses.
-  - Limits: in the real game every wall is `default`, so there nothing bounces yet; where the word could come from: plan `arrows-stick-and-sound-plan-2026-12-23.md` D. A sweep
+  - Limits: in the real game a wall has its word from its textures' names (`texture_surfaces.ron`, unchecked on an install; plan `arrows-stick-and-sound-plan-2026-12-23.md` E), terrain is `default`. A sweep
     reads the surface of triangle meshes only (`sf_physics/src/probe.rs` `surface_near`): a loose thing or a level's `dynamic` box is `default` to a projectile, whatever it is made of.
 
 - **Stick, on what moves** (2026-12-24, decided by the agents, owner to confirm): behind `mw.combat.ranged.stick.movers.enabled` (off; on in

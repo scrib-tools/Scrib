@@ -5,7 +5,7 @@ use std::f32::consts::FRAC_PI_2;
 
 use sf_combat::projectile::{Launch, ProjectileSpec};
 use sf_combat_bevy::projectile::{LaunchProjectile, SfProjectilePlugin};
-use sf_controller::CollisionMesh;
+use sf_controller::{CollisionMesh, StaticShape, SurfaceSheet, SurfaceTable, SurfaceTexture};
 use sf_physics_bevy::sf_physics::{BodyDesc, BodyKind, Layer, MeshShape, ShapeRef};
 use sf_physics_bevy::{Physics, PhysicsStreaming};
 
@@ -26,13 +26,18 @@ fn springy(off: f32) -> Impacts {
     Impacts { default: Impact::Stick { depth_m: DEPTH }, surfaces: BTreeMap::from([("zorpstuff".to_owned(), bounce)]), ..Impacts::default() }
 }
 
-/// A box as a level's walls and a cooked model are solid: a hull of triangles, all of `surface`.
-fn block(half: Vec3, surface: SurfaceId) -> ShapeRef {
+/// The triangles of a box as a level's walls and a cooked model are solid. The first two are the side at -z, below and above its diagonal.
+fn hull(half: Vec3, surface: SurfaceId) -> CollisionMesh {
     let positions = (0..8).map(|i| [[-half.x, half.x][i & 1], [-half.y, half.y][i >> 1 & 1], [-half.z, half.z][i >> 2]]).collect();
     let triangles: Vec<[u32; 3]> =
         vec![[0, 2, 1], [1, 2, 3], [4, 5, 6], [5, 7, 6], [0, 1, 4], [1, 5, 4], [2, 6, 3], [3, 6, 7], [0, 4, 2], [2, 4, 6], [1, 3, 5], [3, 7, 5]];
     let surfaces = vec![surface; triangles.len()];
-    ShapeRef::Mesh(MeshShape::new(&CollisionMesh { positions, triangles, surfaces }).expect("a mesh"))
+    CollisionMesh { positions, triangles, surfaces }
+}
+
+/// [`hull`], all of `surface`.
+fn block(half: Vec3, surface: SurfaceId) -> ShapeRef {
+    ShapeRef::Mesh(MeshShape::new(&hull(half, surface)).expect("a mesh"))
 }
 
 struct Room {
@@ -158,6 +163,46 @@ fn the_same_dart_sticks_in_the_other_wall() {
     let tip = corners.map(|c| c.z).into_iter().fold(f32::MIN, f32::max);
     assert!((tip - WALL_M - DEPTH).abs() < 1e-3 && corners.iter().all(|c| c.y > 1.9), "{corners:?}");
     assert_eq!(room.field.state(id, STATE_OWNER), None);
+}
+
+/// A model of two textures, as a bake names them: one triangle's word turns the dart away, its neighbour's in the same mesh holds it.
+#[test]
+fn one_mesh_turns_it_away_and_holds_it_by_the_textures_of_its_triangles() {
+    // The wall's diagonal goes down from the left: straight on is below it, 45 degrees up above.
+    for (dir, bounces) in [(Vec3::Z, true), (Vec3::new(0.0, 1.0, 1.0), false)] {
+        let mut room = Room::new("", springy(0.25));
+        let world = room.field.app.world_mut();
+        let mut db = RecordDb::new();
+        sf_controller::register_surface_kinds(&mut db).unwrap();
+        let src = db.add_source("test", &[]);
+        for (word, surface) in [("tx_zorp", "zorpstuff"), ("tx_goo", "wobblefoam")] {
+            db.define(src, RecordId::new(word), SurfaceTexture { surface: surface.into() }).unwrap();
+        }
+        let table = SurfaceTable::default();
+        table.load(&db, &mut world.resource_mut::<Surfaces>().0);
+        let mesh = hull(Vec3::new(60.0, 6.0, 0.1), SurfaceId::DEFAULT);
+        let mut triangles = vec![0; mesh.triangles.len()];
+        (triangles[0], triangles[1]) = (1, 2);
+        let sheet = SurfaceSheet { origin: String::new(), names: vec!["tx_zorp_01".into(), "tx_goo_01".into()], triangles };
+        let model = StaticShape::new(&mesh).expect("a shape").with_surfaces(table.surfaces(&sheet));
+        // Before the wall of the room, as a cooked model stands there.
+        let pose = WorldTransform { pos: WorldPos::from_f64(Vec3::new(5.0, 5.0, WALL_M - 0.4).as_dvec3()), ..WorldTransform::IDENTITY };
+        let mut physics = world.resource_mut::<Physics>();
+        physics.insert(&ws(), &BodyDesc::new(BodyKind::Fixed, pose, ShapeRef::Mesh(MeshShape::from_static(&model)), Layer::STATIC));
+        physics.world_mut(&ws()).unwrap().refresh_queries();
+
+        room.launch(dir, 40.0);
+        room.field.until("it lies", |f| f.lying().len() == 1);
+        let id = room.field.lying()[0];
+        (0..60).for_each(|_| room.field.app.update());
+        let motion = room.field.state(id, STATE_OWNER).and_then(|b| ItemMotion::decode(&b));
+        assert_eq!(motion.is_some(), bounces, "{dir}: {motion:?}");
+        if !bounces {
+            let (corners, sleeps) = room.corners(id).expect("a body");
+            let tip = corners.map(|c| c.z).into_iter().fold(f32::MIN, f32::max);
+            assert!(sleeps && tip > WALL_M - 0.5 && corners.iter().any(|c| c.y > 5.0), "{corners:?}");
+        }
+    }
 }
 
 /// What the wall gives it is what it starts with, turned as it flew and no nearer the wall than it touched.
