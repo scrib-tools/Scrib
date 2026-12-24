@@ -1,31 +1,34 @@
 # Water host: a level's water, drawn and felt, is made by the engine
 
-Row `water-host` of `NEXT.md`, lane `answers`. Branch `claude/after-water-host`. **Slice 1 (the pool) is written and compiles; its tests are running, clippy and the rest of the checks are not done.**
+Row `water-host` of `NEXT.md`, lane `answers`. Branch `claude/after-water-host`, on `after-menu-host` (with hosts, level-host, sample) and `after-swim-host`, so it goes home after those.
+CI never ran on it. Nobody has seen the picture of either game with it.
 
-## First: merge, in this order
-1. `claude/after-menu-host` (holds `after-hosts`, `after-level-host`, `after-sample`).
-2. `claude/after-swim-host`: **the sample's felt pool is already there** (`sf_sample/src/pool.rs`, `sf_swim_bevy`): `pool.rs` `add` makes a `WaterWorld` with one `WaterKind::Pool` body from the
-   level's `water`, and draws it as a plain see-through surface (`sample.water.*`). Do not build that again; this row replaces the plain surface and moves the making of the body. Both branches
-   change `sf_sample`: expect conflicts there (not tried).
+## Built: slice 1, still water (`superfargoth/crates/sf_water_host_bevy`)
+- `add`: the query (`Water`) and the active worldspace's pool, without a renderer. `add_step`: the fixed step, only for water that moves. `add_drawn::<Camera>`: the renderer, its
+  live tunables, sight under water, the cover feed, the sky's light. Moved out of `mw_environment_bevy/src/water.rs`; that `add` keeps its signature, old paths are re-exports.
+- A game hands in pools (level, look, extent), `HomeWorldspace` (the place meant while none is active; was a method of `SwimWater`), `SeaPlace`, `WaterOrigin` (its floating origin).
+- The sample opens the game's `water-lab.ron` unchanged: swum in, drawn, a benchmark can name it. Its blue plane and `sample.water.opacity` are gone, so its own pool looks different.
+- Left out there and said so: `weather`, the bubbles, the torch.
 
-## What is where (`bevyrrowind/crates/mw_environment_bevy/src/water.rs`, main 01880ee3e)
-General, no Morrowind in it: `Water`, `SeaPlace`, `SeaSync`, `step` :1080, `spawn_ocean` :1108, `bed` :1136, `feed_cover` :1151, `sync` :1167, `pools` :1051, `shore_done` :1009 (but its optics map),
-`add_light_transmittance` :929, the `bind_*` of the engine's own tunables from :343 on.
-The game's: `MwWaterSource` (`sea_parts` :907, `add_interiors` :974), the optics table (`optics_records`, `look_of` :811, `optics_map`, `cell_openness`), `mw_water::shore_settings`, `ids::exterior()` as
-the fallback place (`medium` :730, `feed_cover`), `ExteriorCamera` (`mark_camera` :1129), `perf::Off` (`underwater_switch` :721), `SeaState`, `water_network`, `worldgen_water`, swim, breath, float.
-In between: `sync`, `medium` and `bed` read `sf_terrain_bevy`'s `TerrainOrigin` and `TerrainHeightsMap`. A game without terrain has neither: its cell is 0.
+**To try it:** `cargo run -p sf_sample -- bevyrrowind/base/levels/water-lab.ron` and `cargo run -p sf_sample pool`; in the game the scene `water-lab`, a flooded interior and the sea: nothing should differ.
+1. Is the pool drawn to its edges, from above and from below? 2. Does the picture under water change as you dive?
 
-## Slices, smallest first
-1. **Pool.** A crate beside `sf_water_bevy` (say `sf_water_host_bevy`; `sf_water_bevy` itself has no worldspace, sky or terrain dependency and should keep that): `Water`, the place, `pools`, `mark_camera`,
-   `sync`, `medium`, `step`, `feed_cover`, `add_light_transmittance`. The game hands in: levels by worldspace, looks, which camera, the place meant when none is active. `add` keeps its signature
-   and calls it, so the level tests in `mw_exterior_bevy` stay as they are. Proof: the sample opens `bevyrrowind/base/levels/water-lab.ron` unchanged, its pool drawn by the engine, a benchmark
-   names it; `foreign.rs` no longer lists `water`. `active_bubbles00` and the torch in that level stay left out.
-2. **Sea:** `spawn_ocean`, `bed`, `bind_sea_wind`, `SeaSync`. The spectrum and the body are the game's (`WaterSource` is an engine trait already).
-3. **Shore:** the bake's thread and `shore_done`; the optics map becomes a hook.
+**Tests (Linux):** `sf_sample` 130 (2 ignored), `sf_swim_bevy` 13, `sf_water_host_bevy` 3 pass; the game crates' tests and clippy were still running when this was written. Censuses, wiki refs and hakari are clean. In a window on a
+software renderer `water-lab` ran 75 s without a shader error or a crash; nobody judged the picture.
+
+**Merging:** clean with `origin/main` 01880ee3e. 17 files conflict with `origin/ci/batch18` 250c1871c, most from the branches below this one; of this row: `mw_environment_bevy/src/{breath,swim,swim_tests}.rs`,
+`sf_sample/{Cargo.toml,src/lib.rs,src/view.rs}`, `sample.md`, `Cargo.lock`. The others: `mw_exterior_bevy/src/{level,pause_menu}.rs`, `mw_game_core/src/lib.rs`, two wiki pages (`app-and-dev-tools`, `ui-and-menus`),
+`sf_sample/src/{items,list,main}.rs`, `sf_sample/tests/it/main.rs`, `tools/tunables-baseline.json`. `water.rs` merges by itself: batch 18 changes nothing in the code that moved.
+
+## Next
+2. **Sea:** `spawn_ocean`, `bed`, `bind_sea_wind`, `SeaSync`, `step_sea` (all in the game's `water.rs`). The spectrum and the body stay the game's (`WaterSource` is an engine trait). `bed` reads
+   `sf_terrain_bevy`'s `TerrainHeightsMap`; the host does not depend on terrain (`WaterOrigin` is copied in by `follow_origin`), so hand the bed in the same way.
+3. **Shore:** the bake's thread and `shore_done`; the optics map becomes a hook. The sample has no `sea`, `shore` or a land's `water` until then (`sf_sample/src/foreign.rs`).
 4. Then `weather`, the same way.
+- `water.quality` is bound by the game beside its presets; the sample always runs the default tier.
 
-## Watch
-- `origin/ci/batch18` changes `water.rs` (27 lines), `swim.rs`, `breath.rs`, `sf_water/src/network`. `claude/after-sea`, `after-shore`, `after-swim-host` work on water too: move, do not rewrite.
-- Which of `WaterPlugin`'s resources (`OceanSpectrum`, `WaterWind`, `WaterReflections`, `WaterRegionsInput`, foam files) a lone pool can leave at their defaults is not known.
-- `water_network.rs` may hold the same `Water` resource by name: `grep -rn "Res<Water>\|ResMut<Water>"` before the move. Keep a re-export at the old path.
-- No CI, no pull request, no frame cost claimed (`AFTER-V1.md`).
+## Decided by the agents, owner to confirm
+The sample's pool ends at its ground's edge, seen and felt; the game's goes on for ever, as before.
+
+## Lines to add
+- CHANGELOG: "Still water, drawn and felt, is the engine's (`sf_water_host_bevy`); the sample opens the game's `water-lab` unchanged."
