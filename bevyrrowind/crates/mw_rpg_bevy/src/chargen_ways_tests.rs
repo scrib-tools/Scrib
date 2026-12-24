@@ -234,22 +234,27 @@ fn going_back_takes_the_class_too_and_the_form_keeps_what_is_in_it() {
     assert_eq!((taken.identity.class, taken.made), (RecordId::new("weaver"), None), "picked after all: nothing is made");
 }
 
-/// A class made earlier is the player's, not one to pick; who has it reads its name, in the tabs too.
+/// A class made earlier is the player's, not one to pick; who has it reads its name. In the tabs, where a move through the list picks,
+/// it is a line for who has it and for nobody else.
 #[test]
-fn a_made_class_is_in_no_list() {
-    for show in [ChargenShow::Tabs, ChargenShow::Windows] {
+fn a_made_class_is_in_nobody_elses_list() {
+    for (show, new_game) in [(ChargenShow::Tabs, false), (ChargenShow::Tabs, true), (ChargenShow::Windows, false)] {
         let (mut app, _) = app_over(people(|t| t));
         let db = app.world().resource::<MwStats>().db.clone();
         app.insert_resource(CreatedRecords::new(db));
         let class = Class { data: class_of(&filled(app.world().resource::<MwStats>())).unwrap().data, name: "Pebble Counter".into(), ..Class::default() };
         let identity = crate::chargen::PlayerIdentity { name: "Ash".into(), race: RecordId::new("reed kin"), class: RecordId::new(DRAFT), ..Default::default() };
         become_new(app.world_mut(), HOST_KEY, identity, Some(&class)).unwrap();
-        app.world_mut().write_message(OpenChargen { new_game: false, show: Some(show) });
+        app.world_mut().write_message(OpenChargen { new_game, show: Some(show) });
         app.update();
         let mut hosts = app.world_mut().query::<&ChargenHost>();
         let host = hosts.single(app.world()).unwrap();
         let step = host.flow.step("class").unwrap();
-        assert!(!host.options[step].is_empty() && host.options[step].iter().all(|o| o.1.name != "Pebble Counter"));
+        let listed = host.options[step].iter().any(|o| o.1.name == "Pebble Counter");
+        assert_eq!((host.options[step].is_empty(), listed), (false, show == ChargenShow::Tabs && !new_game));
+        if new_game {
+            continue;
+        }
         assert_eq!(host.picked_name(&app.world().resource::<MwStats>().db, step).as_deref(), Some("Pebble Counter"));
     }
 }
@@ -321,6 +326,10 @@ fn the_form_and_the_menu_are_the_files() {
         assert_eq!(labels(&app, screen, 0).len(), 1, "{broken}");
     }
 }
+
+/// The ways from the full screen's question and back.
+#[path = "chargen_aside_tests.rs"]
+mod aside;
 
 /// The full screen of a new game over the same records.
 fn full_screen() -> (App, Entity) {

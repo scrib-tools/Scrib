@@ -953,6 +953,7 @@ fn creation(w: &mut World, long: bool, tab: usize) -> Entity {
         missing,
         must_see: false,
         body,
+        ways: Vec::new(),
     };
     let more = |title: &str, i: usize| page(title, i, false, ChargenBody::Text { value: name(long, i, "Ash"), hint: String::new(), suggest: None });
     let mut tabs = vec![
@@ -965,6 +966,7 @@ fn creation(w: &mut World, long: bool, tab: usize) -> Entity {
         more("Star", 6),
         more("Home", 7),
     ];
+    tabs[1].ways = ["Ask me something", "Make my own"].map(|words| pick(long, words, LONG_BUTTON)).to_vec();
     tabs.rotate_left(tab);
     let model = ChargenScreenModel {
         figure: true,
@@ -980,7 +982,7 @@ fn creation(w: &mut World, long: bool, tab: usize) -> Entity {
 fn creation_window(w: &mut World, long: bool, parts: Vec<ChargenWindowPart>, detail: String) -> Entity {
     let model = ChargenWindowsModel {
         window: "open".into(),
-        size: None,
+        title: name(long, 1, "Which one are you?"),
         parts,
         figure: None,
         start: None,
@@ -1025,9 +1027,7 @@ fn creation_window_question(w: &mut World, long: bool) -> Entity {
 /// What the answers come to: a text alone.
 fn creation_window_result(w: &mut World, long: bool) -> Entity {
     let result = format!("{}\n\n{}", pick(long, "Your answers come to:", &description()), name(long, 0, "Miller"));
-    let screen = creation_window(w, long, Vec::new(), result);
-    w.get_mut::<ChargenWindowsScreen>(screen).expect("just opened").model.size = Some([361, 320]);
-    screen
+    creation_window(w, long, Vec::new(), result)
 }
 
 fn creation_window_form(w: &mut World, long: bool) -> Entity {
@@ -1058,7 +1058,6 @@ fn creation_window_portrait(w: &mut World, long: bool) -> Entity {
     let parts = vec![list, stepper("Nature"), stepper("Hat"), stepper("Scarf"), lines("Gifts", true), lines("Tunes", false)];
     let root = creation_window(w, long, parts, String::new());
     let mut screen = w.get_mut::<ChargenWindowsScreen>(root).expect("just opened");
-    screen.model.size = Some([800, 541]);
     screen.model.figure = Some(ChargenFigure { title: pick(long, "Looks", LONG_BUTTON), shown: true, turned: 600 });
     root
 }
