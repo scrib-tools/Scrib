@@ -129,9 +129,12 @@ static FILES: LazyLock<Arc<Vfs>> = LazyLock::new(|| {
     Arc::new(files.with_top_layer(Arc::new(MemSource::new("sheet").with(ui_theme::STYLESHEET, sheet))))
 });
 
+/// Whether a pixel, from the middle, is in the shape.
+type Inside = fn(i32, i32) -> bool;
+
 /// Item icons one can tell apart by shape and colour.
 fn icons(world: &mut World) {
-    let inside: [(&str, [u8; 3], fn(i32, i32) -> bool); 6] = [
+    let inside: [(&str, [u8; 3], Inside); 6] = [
         ("weapon", [196, 202, 214], |x, y| (x + y).abs() < 7 || ((x - y).abs() < 4 && (x + y - 26).abs() < 16)),
         ("armor", [172, 140, 96], |x, y| x * x + y * y < 700 && y < 14),
         ("food", [204, 158, 92], |x, y| x * x / 2 + y * y < 300),
@@ -362,9 +365,12 @@ impl Stage {
             .filter_map(|e| {
                 let (at, node, layout) = (world.get::<UiGlobalTransform>(e)?, world.get::<ComputedNode>(e)?, world.get::<TextLayoutInfo>(e)?);
                 let mut rect = Rect::from_center_size(at.translation, node.size().min(layout.size));
-                if let Some(seen) = world.get::<CalculatedClip>(e) {
+                if let Some(clip) = world.get::<CalculatedClip>(e) {
                     // What a list has scrolled away lies over nothing.
-                    rect = rect.intersect(seen.clip);
+                    for by in clip.rects()? {
+                        let back = by.world_to_clip_local.inverse();
+                        rect = rect.intersect(Rect::from_corners(back.transform_point2(by.rect.min), back.transform_point2(by.rect.max)));
+                    }
                 }
                 let words = &world.get::<Text>(e)?.0;
                 (!words.trim().is_empty()).then(|| (rect, words.chars().take(40).collect()))

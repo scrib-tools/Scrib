@@ -13,3 +13,13 @@ terminal), `--list` all names. Without `--theme` both looks, without `--screen` 
 - Not real in them: frames, book pages, item icons (drawn stand-ins), the main menu's picture or video (missing), the words of the framework's own labels (English defaults).
 
 The page: `python3 tools/ui-pictures-page.py docs/reviews/ui-pictures-2026-12-25.html --now /tmp/ui/quiet --note "<hash>"`. It keeps its "before" pictures (batch 18, the old look).
+
+## Handoff (lane playtest)
+Built: the command (46 screens, two looks, ten states: about 4 minutes on four cores, one screen in 5 s) and the page, first version ("before" and "now" are both batch 18).
+Next, in this order:
+1. After each merge into `claude/ui`: merge it, run the command with `--theme quiet`, make the page again without `--before`, push. Last one by 13:30 Bangkok, 25 December.
+2. States still missing: a list with nothing, one thing and fifty things (today 12 or fewer). They go into a file of their own beside `demo/sizes.rs`: a row in its tables also enters
+   the clip tests' lists. The keys of a disabled entry are only in the pause menu and main menu as they are.
+3. The demo opens `inventory`, `inventory count` and `trade` at the upper left, because the game's host gives them their place. The pictures show no fault of the screens there.
+4. `text over text` also counts words under a tooltip, which is meant to cover them. Nobody has gone through the findings one by one.
+Not tested: the pictures against the running game, on a graphics card, or on Windows.
