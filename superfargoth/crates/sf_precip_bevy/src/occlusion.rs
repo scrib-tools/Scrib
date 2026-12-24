@@ -14,7 +14,8 @@
 //! [`RECENTER_M`] horizontally, [`RECENTER_Y_M`] vertically, the travel
 //! direction turned [`REDIRECT_DEG`], casters streamed in, or the last redraw
 //! came out empty and can be drawn now (`SunViewReport`); steady frames cost
-//! nothing. Far proxies carry [`NoPrecipOcclusion`] (hosts add it);
+//! nothing. So it holds the still world only: skinned meshes stay out, far proxies and the
+//! rigid parts of what moves carry [`NoPrecipOcclusion`] (hosts add it);
 //! terrain must stay in (hills shelter their lee from a storm).
 //!
 //! Camera-independent (SW-5/SW-6, twin of `sf_surface_bevy::shelter`; no crate both depend on
@@ -42,6 +43,7 @@ use bevy_image::{Image, ImageSampler};
 use bevy_light::{DirectionalLight, NotShadowCaster};
 use bevy_math::{Mat4, Vec3, Vec4};
 use bevy_mesh::Mesh3d;
+use bevy_mesh::skinning::SkinnedMesh;
 use bevy_render::render_resource::{Extent3d, TextureDimension, TextureFormat, TextureUsages};
 use bevy_render::sync_world::{MainEntity, RenderEntity};
 use bevy_render::view::RenderViewLodDistances;
@@ -79,7 +81,7 @@ const REFRESH_FRAMES: u32 = 30;
 /// Frames between redraws forced by a turning wind.
 const REDIRECT_FRAMES: u32 = 8;
 
-/// Keeps a shadow-casting mesh out of the occlusion map (terrain, far proxies).
+/// Keeps a shadow-casting mesh out of the occlusion map (far proxies, what moves: the map is not redrawn when it goes).
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct NoPrecipOcclusion;
 
@@ -262,9 +264,9 @@ fn update(
     cameras: Query<(Entity, &Camera, &GlobalTransform), sf_view_bevy::GameView>,
     casters: Query<
         (Entity, &GlobalTransform, Option<&Aabb>, &InheritedVisibility, Option<&RenderEntity>, Option<&VisibilityRange>, Has<IndexedCasterBatch>),
-        (Or<(With<Mesh3d>, With<IndexedCasterBatch>)>, Without<NotShadowCaster>, Without<NoPrecipOcclusion>),
+        (Or<(With<Mesh3d>, With<IndexedCasterBatch>)>, Without<NotShadowCaster>, Without<NoPrecipOcclusion>, Without<SkinnedMesh>),
     >,
-    added: Query<(), (Added<Mesh3d>, Without<NotShadowCaster>, Without<NoPrecipOcclusion>)>,
+    added: Query<(), (Added<Mesh3d>, Without<NotShadowCaster>, Without<NoPrecipOcclusion>, Without<SkinnedMesh>)>,
     mut changed: MessageReader<StaticCastersChanged>,
     mut since: Local<(bool, u32)>,
     mut last: Local<Option<Vec3>>,

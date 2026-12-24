@@ -29,7 +29,8 @@ only: nothing in the game reads it back. Built and wired, **off** (`fx.enabled`)
   an actor's animation steers stays on the CPU either way; the reason is a `debug!` line. Seen up to `mw.particles.gpu_distance_m` (200), an actor's up to its `ParticleRange`.
 - **Where rain lands** (`shape: Landing(..)`): births read the rain's shelter map, its picture and matrix in `Landing`
   (`superfargoth/crates/sf_render_order_bevy/src/landing.rs`, written by `superfargoth/crates/sf_precip_bevy/src/occlusion.rs`): the ground, water, edges, below edges
-  (`superfargoth/crates/sf_fx_bevy/src/shaders/landing_init.wgsl`). None until the map held still for two frames. No effect file uses it yet; not for `StandingFx`.
+  (`superfargoth/crates/sf_fx_bevy/src/shaders/landing_init.wgsl`). None until the map held still for two frames. What moves is not in the map: skinned meshes, a
+  body's rigid parts, loose items, debris (`bevyrrowind/crates/mw_exterior_bevy/src/shelter_casters.rs`). No effect file uses it yet; not for `StandingFx`.
 - **Soft edges** (`soft_m` in a file, metres; 0 = cut hard): the card fades before what is solid or water. hanabi binds no depth, so
   `SceneDepth` (`superfargoth/crates/sf_render_order_bevy/src/scene_depth.rs`) copies the view's into a 960×540 picture that comes in as a texture slot; only
   in frames in which something soft runs (`pool::soft` writes `seen_by`). Any translucent may bind it.
@@ -103,6 +104,7 @@ highest step reached, its size the fourth root of energy over `from_j` (`WaterFx
 - Asked for while off, too far away or with no eye: dropped, it never starts by itself later; `StandingFx` does.
 - Standing: one instance is one depth among glass and water, and one light; a flame that turns does not turn its `clings` particles.
 - `Rate` and `PerMetre` at a `World` place need a key. Played and stopped in one frame: nothing is born, a burst neither.
+- Rain's map: a door that swings or an arrow in flight stays in it, where it was, until the next redraw (6 m, or something new).
 - Spells: only the player casts so far. In first person `cast` plays at the body's hand, not the drawn arms'. `hit` ignores the body's size.
 - Hits: a person's own blood type is not read, bare skin always bleeds; a levelled list that shows a person is `flesh`.
 - World: Morrowind's statics and terrain are all `default` until the collision bake stores surface names (a new `COLLISION_FORMAT` and a

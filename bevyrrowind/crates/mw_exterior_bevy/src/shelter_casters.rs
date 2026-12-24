@@ -9,42 +9,54 @@
 //! (UE's static/movable split, RDR2's static-dynamic shadow split): a capture that is not redrawn
 //! per frame holds static geometry only.
 //!
-//! So every mesh under an animated body (an entity with an [`Animator`]: player, NPCs, creatures)
-//! gets `NoSurfaceShelter`, whichever appears first, the mesh or the animator.
+//! The rain's map (`sf_precip_bevy::NoPrecipOcclusion`) is such a capture too: drops and the splashes born from it would
+//! stand on somebody who has walked on. So every mesh under an animated body (an entity with an [`Animator`]: player, NPCs,
+//! creatures) is kept out of both, whichever appears first, the mesh or the animator. What physics moves (a placed item, a
+//! piece of a broken thing) is kept out of the rain's map only: under a thing that lies still no snow falls.
+//!
+//! Left in both, and there until the next redraw: a door or a lid that swings, an arrow in flight.
+//!
+//! [`Animator`]: sf_anim_bevy::Animator
 
 use bevy::prelude::*;
 use sf_surface_bevy::NoSurfaceShelter;
+use sf_surface_bevy::SurfaceSystems;
+use sf_weather_bevy::sf_precip_bevy::NoPrecipOcclusion;
 
-/// A root whose meshes move with an animation: its descendants never cast ground shelter. A
-/// trait only so the headless test can stand in for an `Animator`.
-pub(crate) trait Animated: Component {}
+/// The rain's map is redrawn in `PreUpdate`, the shelter maps in [`SurfaceSystems`]: new meshes are marked before either.
+pub(crate) fn plugin(app: &mut App) {
+    keep_out::<NoSurfaceShelter, sf_anim_bevy::Animator>(app);
+    keep_out::<NoPrecipOcclusion, sf_anim_bevy::Animator>(app);
+    keep_out::<NoPrecipOcclusion, sf_physics_bevy::ItemPivot>(app);
+    keep_out::<NoPrecipOcclusion, sf_interaction_bevy::DebrisPiece>(app);
+}
 
-impl Animated for sf_anim_bevy::Animator {}
+/// Every mesh on or under an `R` gets the marker `M`.
+fn keep_out<M: Component + Default, R: Component>(app: &mut App) {
+    app.add_systems(PostUpdate, mark_under::<M, R>.before(SurfaceSystems));
+}
 
-/// A mesh that could still cast shelter.
-type Untagged = (With<Mesh3d>, Without<NoSurfaceShelter>);
-
-/// Tags the meshes of animated bodies [`NoSurfaceShelter`]: a new mesh with an animated ancestor
-/// (or animated itself), and every mesh below a new animated root.
+/// Marks a new mesh on or under an `R`, and every mesh on or below a new `R`. It looks at `M` alone: a mesh that has another
+/// map's marker still gets this one.
 #[allow(clippy::type_complexity)]
-pub(crate) fn no_shelter_for_animated<A: Animated>(
+fn mark_under<M: Component + Default, R: Component>(
     mut commands: Commands,
-    new_meshes: Query<Entity, (Added<Mesh3d>, Without<NoSurfaceShelter>)>,
-    new_roots: Query<Entity, Added<A>>,
-    roots: Query<(), With<A>>,
+    new_meshes: Query<Entity, (Added<Mesh3d>, Without<M>)>,
+    new_roots: Query<Entity, Added<R>>,
+    roots: Query<(), With<R>>,
     parents: Query<&ChildOf>,
     children: Query<&Children>,
-    meshes: Query<(), Untagged>,
+    meshes: Query<(), (With<Mesh3d>, Without<M>)>,
 ) {
     for mesh in &new_meshes {
         if roots.contains(mesh) || parents.iter_ancestors(mesh).any(|a| roots.contains(a)) {
-            commands.entity(mesh).try_insert(NoSurfaceShelter);
+            commands.entity(mesh).try_insert(M::default());
         }
     }
     for root in &new_roots {
         for e in std::iter::once(root).chain(children.iter_descendants(root)) {
             if meshes.contains(e) {
-                commands.entity(e).try_insert(NoSurfaceShelter);
+                commands.entity(e).try_insert(M::default());
             }
         }
     }
@@ -56,12 +68,21 @@ mod tests {
 
     #[derive(Component)]
     struct Body;
-    impl Animated for Body {}
+    #[derive(Component)]
+    struct Loose;
 
+    /// As [`plugin`] has it, with roots that need no body and no physics.
     fn app() -> App {
         let mut app = App::new();
-        app.add_systems(Update, no_shelter_for_animated::<Body>);
+        keep_out::<NoSurfaceShelter, Body>(&mut app);
+        keep_out::<NoPrecipOcclusion, Body>(&mut app);
+        keep_out::<NoPrecipOcclusion, Loose>(&mut app);
         app
+    }
+
+    /// Out of the shelter maps, out of the rain's map.
+    fn out(app: &App, e: Entity) -> (bool, bool) {
+        (app.world().get::<NoSurfaceShelter>(e).is_some(), app.world().get::<NoPrecipOcclusion>(e).is_some())
     }
 
     fn mesh() -> Mesh3d {
@@ -82,7 +103,11 @@ mod tests {
         let cell = w.spawn_empty().id();
         let tree = w.spawn((mesh(), ChildOf(cell))).id();
         app.update();
-        let tagged = |app: &App, e: Entity| app.world().get::<NoSurfaceShelter>(e).is_some();
+        let tagged = |app: &App, e: Entity| {
+            let (shelter, rain) = out(app, e);
+            assert_eq!(shelter, rain, "a body is out of both or of none");
+            shelter
+        };
         assert!(tagged(&app, body) && tagged(&app, prop), "the body and its held prop are out");
         assert!(!tagged(&app, roof) && !tagged(&app, tree), "statics still cast");
 
@@ -98,5 +123,30 @@ mod tests {
         app.update();
         assert!(tagged(&app, late_part), "meshes under a root that becomes animated are out");
         assert!(!tagged(&app, roof) && !tagged(&app, tree));
+    }
+
+    #[test]
+    fn a_mesh_with_one_marker_still_gets_the_other() {
+        let mut app = app();
+        let w = app.world_mut();
+        let body = w.spawn(Body).id();
+        let no_shelter = w.spawn((mesh(), NoSurfaceShelter, ChildOf(body))).id();
+        let no_rain = w.spawn((mesh(), NoPrecipOcclusion, ChildOf(body))).id();
+        let later = w.spawn((mesh(), NoSurfaceShelter)).id();
+        app.update();
+        assert_eq!((out(&app, no_shelter), out(&app, no_rain)), ((true, true), (true, true)));
+        assert_eq!(out(&app, later), (true, false), "no body yet");
+        app.world_mut().entity_mut(later).insert(Body);
+        app.update();
+        assert_eq!(out(&app, later), (true, true));
+    }
+
+    #[test]
+    fn a_loose_thing_is_out_of_the_rains_map_only() {
+        let mut app = app();
+        let pivot = app.world_mut().spawn(Loose).id();
+        let part = app.world_mut().spawn((mesh(), ChildOf(pivot))).id();
+        app.update();
+        assert_eq!(out(&app, part), (false, true));
     }
 }
