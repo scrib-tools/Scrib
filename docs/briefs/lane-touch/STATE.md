@@ -1,6 +1,9 @@
 # Lane touch: where it stands (2026-12-23, 19:00 UTC)
 
-- **After 9dea9112a:** the held page repaired after its review; clippy and the named tests are clean, its READY waits for the CI run.
+- **After 9dea9112a:** the held page repaired after its review; READY at beb520f5c, CI green. Still open from the review of 2a56ccab7
+  (dev builds only; do these before the journal): the player stays frozen when a hit puts the page away under an open panel (the panel restores
+  the saved `paused`; ask on closing whether a menu is open, `sf_scenekit_bevy/src/lib.rs` near 428 and `features_panel.rs`); the console over the
+  page needs `CoversPages`; a slider dragged past the panel's edge is let go (keep the side while a button is held, `aim`).
 - **Row 1 (a weapon breaks a crate): done**, green at 32b70ce5b; since then `pass_on` runs after the breaks of the same tick (`BreaksApplied`).
 - **Row 2 (the map in the hands): built, headless, behind `map.hand.enabled` (off).** See the as-built rows of `superfargoth/docs/specs/map-in-hand.md`.
   Parts: `sf_ui_bevy::page` (UI on a flat page, pointer), `CameraFrame` in `sf_camera_bevy` (reading camera), `sf_held_page_bevy` (the held page: record

@@ -204,6 +204,24 @@ fn panel_toggles_at_the_console_layer_and_closes_clean() {
     assert!(!app.world().resource::<FeaturesPanel>().open);
 }
 
+/// A menu that a hit closes under the open panel leaves the player free.
+#[test]
+fn a_menu_that_ends_under_the_panel_leaves_no_pause() {
+    use mw_rpg_bevy::dialogue::menu_is_open;
+    let mut app = app();
+    app.init_resource::<sf_ui_bevy::ScreenStackRes>();
+    app.world_mut().resource_mut::<sf_ui_bevy::ScreenStackRes>().0.push(&mw_rpg_bevy::dialogue::registry(), "journal").unwrap();
+    app.world_mut().resource_mut::<PlayerMode>().paused = true;
+    assert!(menu_is_open(app.world()));
+    app.world_mut().resource_mut::<FeaturesPanel>().open = true;
+    app.update();
+    app.world_mut().resource_mut::<sf_ui_bevy::ScreenStackRes>().0.close("journal");
+    app.world_mut().resource_mut::<PlayerMode>().paused = false;
+    app.world_mut().resource_mut::<FeaturesPanel>().open = false;
+    app.update();
+    assert!(!app.world().resource::<PlayerMode>().paused);
+}
+
 fn delta(frame: Option<f32>, render: Option<f32>, gpu: Option<f32>) -> SwitchDelta {
     SwitchDelta {
         running: false,

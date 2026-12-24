@@ -219,6 +219,19 @@ impl Run {
         }
     }
 
+    /// A button of the mouse as the window reports it, to all that read it.
+    fn mouse(&mut self, state: ButtonState) {
+        let window = self.app.world_mut().query_filtered::<Entity, With<PrimaryWindow>>().single(self.app.world()).unwrap();
+        let input = MouseButtonInput { button: MouseButton::Left, state, window };
+        self.app.world_mut().write_message(input);
+        self.app.world_mut().write_message(WindowEvent::MouseButtonInput(input));
+    }
+
+    fn cursor(&mut self, at: Vec2) {
+        let mut window = self.app.world_mut().query_filtered::<&mut Window, With<PrimaryWindow>>();
+        window.single_mut(self.app.world_mut()).unwrap().set_cursor_position(Some(at));
+    }
+
     fn click(&mut self, at: Vec2) {
         let window = self.app.world_mut().query_filtered::<Entity, With<PrimaryWindow>>().single(self.app.world()).unwrap();
         self.app.world_mut().get_mut::<Window>(window).unwrap().set_cursor_position(Some(at));
@@ -420,6 +433,29 @@ fn the_mouse_is_the_windows_where_something_is_before_the_page() {
     run.app.world_mut().despawn(panel);
     run.click(at);
     assert_eq!(run.app.world().resource::<Pressed>().0, 3);
+}
+
+/// A slider pulled past the edge of its panel keeps the mouse, and so does what is dragged on the page.
+#[test]
+fn a_drag_stays_on_the_side_it_began() {
+    let mut run = app();
+    run.take().unwrap();
+    run.frames(60);
+    let node = Node { position_type: PositionType::Absolute, width: px(400), height: px(200), ..default() };
+    run.app.world_mut().spawn((node, CoversPages));
+    let (panel, page) = (Vec2::new(300.0, 130.0), Vec2::new(450.0, 300.0));
+    for (from, to, on_page) in [(panel, page, false), (page, panel, true)] {
+        run.cursor(from);
+        run.frames(3);
+        run.mouse(ButtonState::Pressed);
+        run.frames(2);
+        run.cursor(to);
+        run.frames(3);
+        assert_eq!(run.app.world().resource::<PagePointer>().at().is_some(), on_page, "while the button is down");
+        run.mouse(ButtonState::Released);
+        run.frames(3);
+        assert_eq!(run.app.world().resource::<PagePointer>().at().is_some(), !on_page, "let go");
+    }
 }
 
 /// Something else is in the hands: no page, and that use goes on.

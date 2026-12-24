@@ -14,7 +14,7 @@
 //! - The sheet is where its use has it, and not drawn before it is. The camera looks at it ([`CameraFrame`]).
 //! - The page's image has as many rows as the page covers on the screen (up to `ui.held_page.image_px_max`).
 //! - The mouse's free cursor points at the page, unless a screen above the page's takes the input (a message box) or the cursor
-//!   is on a node that [`CoversPages`]. With a gamepad a stick does, on a page that asks for it (`stick_pointer`).
+//!   is on a node that [`CoversPages`]; a drag stays on the side it began. With a gamepad a stick does, on a page that asks for it (`stick_pointer`).
 //! - The paper has a light of its own (`ui.held_page.min_page_luminance`), the same in every light: Bevy adds a material's
 //!   emission after the exposure, so it is a share of the screen's white, lost in the day and enough at night.
 //!
@@ -37,6 +37,8 @@ use bevy_camera::Camera;
 use bevy_color::{Color, ColorToComponents, LinearRgba};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+use bevy_input::ButtonInput;
+use bevy_input::mouse::MouseButton;
 use bevy_light::NotShadowCaster;
 use bevy_log::{info, warn};
 use bevy_math::{Quat, Vec2, Vec3};
@@ -324,12 +326,17 @@ fn aim(
     windows: Query<&Window, With<PrimaryWindow>>,
     screens: Res<ScreenStackRes>,
     covers: Query<(&ComputedNode, &UiGlobalTransform, &InheritedVisibility), With<CoversPages>>,
+    buttons: Option<Res<ButtonInput<MouseButton>>>,
+    mut covered: Local<bool>,
     mut pointer: ResMut<PagePointer>,
 ) {
     let Some((sheet, page)) = held.iter().next() else { return };
     let physical = windows.iter().next().and_then(Window::physical_cursor_position);
-    let covered = physical.is_some_and(|at| covers.iter().any(|(node, place, seen)| seen.get() && node.contains_point(*place, at)));
-    pointer.aim = if covered || screens.0.input_target().is_some_and(|top| top.id.as_str() != page.screen) {
+    // A button down since an earlier frame: what it drags (a slider, the map) keeps the mouse past the panel's edge.
+    if buttons.is_none_or(|b| b.get_pressed().next().is_none()) {
+        *covered = physical.is_some_and(|at| covers.iter().any(|(node, place, seen)| seen.get() && node.contains_point(*place, at)));
+    }
+    pointer.aim = if *covered || screens.0.input_target().is_some_and(|top| top.id.as_str() != page.screen) {
         PageAim::Off
     } else if mode.is_some_and(|m| m.0 == Device::Gamepad) {
         let stick = data.page(&page.page).is_some_and(|d| d.stick_pointer);

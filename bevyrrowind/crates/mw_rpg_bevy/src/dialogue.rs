@@ -1933,6 +1933,11 @@ fn menu_open(stack: &ScreenStackRes) -> bool {
     stack.0.top(Layer::Menu).is_some() || stack.0.top(Layer::Modal).is_some()
 }
 
+/// [`menu_open`] of a world that may have no screens.
+pub fn menu_is_open(world: &World) -> bool {
+    world.get_resource::<ScreenStackRes>().is_some_and(menu_open)
+}
+
 /// Run condition: a menu or a modal has the keyboard (development letter keys stay quiet then: a menu uses the same
 /// letters).
 #[allow(clippy::needless_pass_by_value)] // system parameter
