@@ -272,7 +272,15 @@ fn a_class_of_ones_own_is_kept_from_the_menu() {
     assert_eq!((done(app, screen), done(app, screen)), ("race".to_owned(), "class".to_owned()));
     let menu = shown(app, screen);
     assert_eq!((menu.detail.as_str(), menu.done.as_deref()), ("Pebble Counter", Some("Onward")), "it says what stays");
-    let mut hands = Hands(ChargenWindowsScreen::new(menu));
+    // A look into the list and into the form, with something picked in each, then Back: it stays.
+    send(app, screen, ChargenWindowsIntent::Open { part: 0, link: 0 });
+    pick(app, screen, 0, "Weaver");
+    assert_eq!((back(app, screen), shown(app, screen).detail), ("class".to_owned(), "Pebble Counter".to_owned()));
+    form(app, screen);
+    type_name(app, screen, "Somebody Else");
+    assert_eq!((back(app, screen), shown(app, screen).detail), ("class".to_owned(), "Pebble Counter".to_owned()));
+    assert_eq!(app.world().get::<ChargenHost>(screen).unwrap().choices.get("class"), Some(had.as_str()));
+    let mut hands = Hands(ChargenWindowsScreen::new(ChargenWindowsModel { start: None, ..shown(app, screen) }));
     assert_eq!(hands.0.focus(), Some(Item(0, 0)), "the ways first");
     let ways = labels(app, screen, 0).len();
     assert_eq!(hands.go(app, screen, &vec![South; ways]), DoneButton);

@@ -13,7 +13,7 @@ Built, all behind options with today's look as the default, none seen running:
   To see them: `show: windows` in `base/records/chargen.ron`, New Game; or `chargen screen windows` in a running game.
   - Left: piece 5 (pictures, voice, tooltips, the review's columns), then slice 2 (the opening by the original's scripts).
   - For the owner: windows as default or not, the suggested name, Back in a question.
-  - Repaired (review of 35e3fc6a1): a class of the player's own is kept, the class menu says its name and has a Done then (`chargen_ways.rs` `kept`).
+  - Repaired (review of 35e3fc6a1): a class of the player's own is kept, the class menu says its name and has a Done then (`chargen_ways.rs` `kept`); Back from a way keeps it (`to_menu`). `apply_identity` tells the talk itself.
   - Not proven: `sf_ui_screens/src/quest_line.rs:271` reads a text's broken lines the way the size check did before ad278ad3b and may cut a line wrongly.
 
 State 2026-12-24 15:20 Bangkok: `main` with batch 11 is merged in. Only repairs until the 25th. Known and left: Stop in the bake's long stages (`places`, `distance`) waits for the parts

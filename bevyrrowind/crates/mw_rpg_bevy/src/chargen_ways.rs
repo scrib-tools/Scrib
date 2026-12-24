@@ -3,7 +3,7 @@
 //! fields and the questions' results are the flow's files (`base/records/chargen.ron`, `chargen_class.ron`, `chargen_questions.ron`).
 //!
 //! - **Every entry to the window is the menu**, also from a review. It has a Done only while the pick is no line of the list (a class
-//!   of their own): no way but making it again would keep that one ([`kept`]).
+//!   of their own): no way but making it again would keep that one ([`kept`]). Back from a way then keeps it; only OK takes another.
 //! - **A form keeps what is in it** while the creation is open.
 //! - **What a form makes** is a class today ([`class_of`]): the pick becomes [`DRAFT`] when one leaves the form.
 //! - **A long text** is a button that opens a window with the text alone.
@@ -43,6 +43,8 @@ pub(crate) struct Ways {
     way: Option<usize>,
     /// The field of the form and its place that a chooser is open for.
     asking: Option<(usize, usize)>,
+    /// The pick a way was entered with when it is in no list ([`kept`]): Back from the way has it again.
+    before: Option<String>,
     /// The button the last closed window was opened with.
     from: Option<ChargenWindowsPart>,
     forms: BTreeMap<String, (ChargenForm, FormValues)>,
@@ -115,7 +117,7 @@ impl Ways {
     /// Another window is open, or this one anew: its menu.
     pub(crate) fn leave(&mut self) {
         (self.way, self.asking, self.from) = (None, None, None);
-        (self.quiz, self.found) = (None, None);
+        (self.quiz, self.found, self.before) = (None, None, None);
     }
 
     /// Into the way `way` of `window`; its questions from the first.
@@ -240,7 +242,7 @@ pub(crate) fn answer(host: &mut ChargenHost, stats: &MwStats, window: usize, int
     use ChargenWindowsIntent::{Back, Done, Open, Text};
     let shown = host.flow.windows[window].clone();
     match (host.ways.view(&shown), intent) {
-        (View::Steps, Back) if host.ways.picking() => host.ways.close(),
+        (View::Steps, Back) if host.ways.picking() => to_menu(host, window),
         // A class of their own, or nothing, is no line of the list.
         (View::Steps, Done) if host.ways.picking() => {
             let unlisted = |i: &usize| host.flow.steps[*i].required && host.flow.steps[*i].kind == StepKind::PickOne && host.picked(*i).is_none();
@@ -249,7 +251,11 @@ pub(crate) fn answer(host: &mut ChargenHost, stats: &MwStats, window: usize, int
         }
         (View::Steps, _) | (View::Menu, Back) => return Answer::Unasked,
         (View::Menu, Done) if kept(host, &stats.db, window).is_some() => return Answer::Done(host.walk.as_mut().map(ChargenWalk::done)),
-        (View::Menu, Open { link, .. }) if *link < shown.ways.len() => host.ways.enter(&shown, *link),
+        (View::Menu, Open { link, .. }) if *link < shown.ways.len() => {
+            let own = kept(host, &stats.db, window).and_then(|_| host.choices.get(&host.flow.steps[host.asked(window, 0)?].id).map(str::to_owned));
+            host.ways.enter(&shown, *link);
+            host.ways.before = own;
+        }
         (View::Question(record), Open { link, .. }) => answered(host, stats, window, record, *link),
         (View::Found, Back | Done) => {
             if let Some((pick, _)) = host.ways.found.take()
@@ -260,7 +266,7 @@ pub(crate) fn answer(host: &mut ChargenHost, stats: &MwStats, window: usize, int
             if *intent == Done {
                 return Answer::Done(host.walk.as_mut().map(ChargenWalk::done));
             }
-            host.ways.close();
+            to_menu(host, window);
         }
         (View::Form(form), intent) => return Answer::Done(in_form(host, window, form, intent)),
         (View::Field(form, field, place), Open { part, link }) => {
@@ -273,10 +279,20 @@ pub(crate) fn answer(host: &mut ChargenHost, stats: &MwStats, window: usize, int
             }
         }
         (View::Field(form, field, place), Text { value, .. }) => write(host, form, field, place, value),
-        (View::Field(..), Back | Done) | (View::Question(_), Back) => host.ways.close(),
+        (View::Field(..), Back | Done) => host.ways.close(),
+        (View::Question(_), Back) => to_menu(host, window),
         _ => {}
     }
     Answer::Done(None)
+}
+
+/// Back from a way to the window's menu, with the pick of one's own it was entered with.
+fn to_menu(host: &mut ChargenHost, window: usize) {
+    let own = host.ways.before.take();
+    host.ways.close();
+    if let Some((own, step)) = own.zip(host.asked(window, 0)) {
+        host.choices.set(host.flow.steps[step].id.clone(), own);
+    }
 }
 
 /// The name of the window's pick when it stands and is no line of its list: the class the player made here or came with.
@@ -347,9 +363,9 @@ fn in_form(host: &mut ChargenHost, window: usize, form: &str, intent: &ChargenWi
             if *intent == ChargenWindowsIntent::Done {
                 return host.walk.as_mut().map(ChargenWalk::done);
             }
-            host.ways.close();
+            to_menu(host, window);
         }
-        (ChargenWindowsIntent::Back, Some(_)) => host.ways.close(),
+        (ChargenWindowsIntent::Back, Some(_)) => to_menu(host, window),
         _ => {}
     }
     None
