@@ -302,6 +302,7 @@ impl Plugin for SfScreensPlugin {
             .init_resource::<ChargenTurnPace>()
             .add_observer(craft_screen::on_craft_part)
             .add_observer(craft_screen::on_craft_press)
+            .add_observer(craft_screen::on_craft_over)
             .add_observer(compose_screen::on_compose_part)
             .add_observer(compose_screen::on_compose_slider)
             .add_observer(compose_screen::on_compose_press)

@@ -289,6 +289,14 @@ pub(crate) fn shown(def: &SourceDef, plan: Option<CastPlan>) -> (f32, Option<f32
     (cost, (chance < 1.0).then(|| (chance.max(0.0) * 100.0).floor()))
 }
 
+/// The game's own picture of an effect with this icon: the large one of its two, `b_` before the file's name (`OpenMW` ca5e2576
+/// `components/misc/resourcehelpers.cpp` `correctBigIconPath`), so nothing small is enlarged.
+pub(crate) fn effect_picture(icon: &str) -> Option<ListPicture> {
+    let small = icon_path(icon)?;
+    let (folder, file) = small.rsplit_once('/')?;
+    Some(ListPicture::image(format!("{folder}/b_{file}")))
+}
+
 /// What the rows are read against.
 pub(crate) struct Page<'a> {
     db: &'a RecordDb,
@@ -378,25 +386,53 @@ impl Page<'_> {
         DetailLine { name: say(self.l, name, &[]), value, ..DetailLine::default() }
     }
 
-    /// The game's own picture of an effect: the large one of its two, `b_` before the file's name (`OpenMW` ca5e2576
-    /// `components/misc/resourcehelpers.cpp` `correctBigIconPath`), so nothing small is enlarged.
     fn picture(&self, e: &EffectEntry) -> Option<ListPicture> {
-        let small = icon_path(&self.fx.info_by_key(&e.effect)?.presentation.icon)?;
-        let (folder, file) = small.rsplit_once('/')?;
-        Some(ListPicture::image(format!("{folder}/b_{file}")))
+        effect_picture(&self.fx.info_by_key(&e.effect)?.presentation.icon)
     }
 
     /// Everything about what the player can cast: that it is the one in use, `why` it is quiet, its numbers, a line per effect.
     fn detail(&self, effects: &[EffectEntry], why: Option<&str>, facts: Vec<DetailLine>, chosen: bool) -> ListDetail {
         let nothing = nothing(effects, self.defs);
-        let line = |e: &EffectEntry| {
-            let (name, about) = self.effect_parts(e, nothing, false);
-            DetailLine { picture: self.picture(e), name, about: about.join(", "), ..DetailLine::default() }
-        };
         let notes = chosen.then_some("magic-is-ready").into_iter().chain(why).map(|key| say(self.l, key, &[])).collect();
-        let parts = DetailBlock { title: say(self.l, "magic-effects", &[]), lines: effects.iter().map(line).collect() };
+        let parts = self.effect_block(effects, nothing, false);
         let blocks = [DetailBlock { title: String::new(), lines: facts }, parts].into_iter().filter(|b| !b.lines.is_empty()).collect();
         ListDetail { over: String::new(), notes, blocks }
+    }
+
+    /// A line per effect, with its picture (`all_nothing`, `worn`: [`Page::effect`]).
+    fn effect_block(&self, effects: &[EffectEntry], all_nothing: bool, worn: bool) -> DetailBlock {
+        let line = |e: &EffectEntry| {
+            let (name, about) = self.effect_parts(e, all_nothing, worn);
+            DetailLine { picture: self.picture(e), name, about: about.join(", "), ..DetailLine::default() }
+        };
+        DetailBlock { title: say(self.l, "magic-effects", &[]), lines: effects.iter().map(line).collect() }
+    }
+
+    /// The magic of an item for a list of items ([`Page::item`] in parts): what the notes say of it, how it is cast, its effects.
+    pub(crate) fn item_detail(&self, magic: &MwEnchantment, acts: bool) -> (Vec<String>, DetailBlock) {
+        let (nothing, worn) = (self.item_idle(magic, acts), magic.trigger == EnchantTrigger::Constant);
+        let idle = nothing.then(|| say(self.l, "magic-no-effect", &[]));
+        let mut block = self.effect_block(&magic.source.effects, nothing, worn);
+        block.title = self.item_how(magic);
+        (idle.into_iter().collect(), block)
+    }
+
+    /// How the magic of an item is cast.
+    fn item_how(&self, magic: &MwEnchantment) -> String {
+        let how = match magic.trigger {
+            EnchantTrigger::Once => "item-magic-once",
+            EnchantTrigger::OnStrike => "item-magic-strike",
+            EnchantTrigger::OnUse => "item-magic-use",
+            EnchantTrigger::Constant => "item-magic-constant",
+        };
+        say(self.l, how, &[])
+    }
+
+    /// Nothing comes of the magic of an item. A strike lands its target entries on whom it struck: no bolt is asked for.
+    fn item_idle(&self, magic: &MwEnchantment, acts: bool) -> bool {
+        let effects = &magic.source.effects;
+        let by_hand = matches!(magic.trigger, EnchantTrigger::Once | EnchantTrigger::OnUse);
+        !acts || nothing(effects, self.defs) || by_hand && leaves_by(effects, self.bolts).is_none()
     }
 
     fn charge(&self, left: f32, full: f32) -> String {
@@ -408,20 +444,12 @@ impl Page<'_> {
     /// ca5e2576 `mwgui/widgets.cpp` `MWSpellEffect::updateWidgets`, `mIsConstant`). When nothing comes of it, not `acts` (its
     /// kind is switched off), it only flies while no bolts do, or not built, the first line says so.
     pub(crate) fn item(&self, magic: &MwEnchantment, attrs: &Attrs, acts: bool) -> String {
-        let how = match magic.trigger {
-            EnchantTrigger::Once => "item-magic-once",
-            EnchantTrigger::OnStrike => "item-magic-strike",
-            EnchantTrigger::OnUse => "item-magic-use",
-            EnchantTrigger::Constant => "item-magic-constant",
-        };
-        let mut how = say(self.l, how, &[]);
+        let mut how = self.item_how(magic);
         if let Some(left) = charge_of(magic, attrs) {
             how = say(self.l, "item-magic-charge", &[("how", how.into()), ("charge", self.charge(left, magic.max_charge).into())]);
         }
         let effects = &magic.source.effects;
-        // A strike lands its target entries on whom it struck: no bolt is asked for.
-        let by_hand = matches!(magic.trigger, EnchantTrigger::Once | EnchantTrigger::OnUse);
-        let nothing = !acts || nothing(effects, self.defs) || by_hand && leaves_by(effects, self.bolts).is_none();
+        let nothing = self.item_idle(magic, acts);
         let idle = nothing.then(|| say(self.l, "magic-no-effect", &[]));
         let worn = magic.trigger == EnchantTrigger::Constant;
         let lines = effects.iter().map(|e| self.effect(e, nothing, worn));
