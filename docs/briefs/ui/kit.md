@@ -35,7 +35,7 @@ the main menu `modern`, whose automatic background never enlarges the small vide
   (`ui_theme_sizes_tests.rs` `check`): with text at 150 % and six entries of forty letters that all have a second line, the top runs off the screen. The game has one such line.
 
 ## Next, in this order
-1. #42: one run by a push without the mark when the known red tests are in; repair what it names. Its result is due before 13:30.
+1. #42: read its CI run (started 06:45), repair what it names in one push without the mark. No READY before 13:30.
 2. A row with a small picture at its start (`list_screen.rs` `picture_row` is one: move it into the kit); a large picture beside a title (asked by `magic`).
 3. The footers of the bag, the worn view and the crate draw their own hints: these cannot be clicked. `LegendKey` on a hint's root does it.
    In the crate Esc still stands far from Enter: the five hints are spread over the width (`items`).
@@ -50,7 +50,8 @@ all). The picture command: `docs/briefs/ui/pictures.md`.
 See the line in each `docs/briefs/ui/<part>.md`. Done: the line of keys for mouse and keys (`books`, `magic`, `options`, `services`), the question as a shared part (`pause`).
 
 ## State
-In `claude/ui` (2026-12-25, 05:45), with creation, talk, options, services, rest, hits and the pictures merged in. Green in the cloud on that merge: `sf_ui_screens` whole (402).
-Green on the merge before it: clippy of `sf_ui` and `sf_ui_screens`, `mw_exterior_bevy` `menu_saves` (7). Before both merges: `sf_ui` whole (150), `mw_rpg_bevy` `feel` (4).
-Not run: `mw_boot_bevy` `ui_theme` since `menu.css` changed, `mw_devtools_bevy`'s catalog check with the two new `ui.screen.*` tunables, `cargo hakari`, the game.
+In `claude/ui` (2026-12-25, 06:45), with `main` and every lane's part up to 9a9dc5058 merged in. Green in the cloud on that merge: `sf_ui_screens` whole (416) and its clippy;
+`mw_boot_bevy` `ui_theme`, `setup` (39); `mw_exterior_bevy` `main_menu`, `menu_saves`, `pause_menu` (50). The commit with this line starts the CI run of #42.
+Not run here: `mw_devtools_bevy`'s catalog check with the two `ui.screen.*` tunables, `cargo hakari`, the game. The setup screen, the lists and the crate were looked at in
+pictures; the main menu's wrapped line only by its test.
 **Nobody has seen or heard any of it in the game.** Never merge while a build runs: one lint run mixed two trees and reported errors that were none.
