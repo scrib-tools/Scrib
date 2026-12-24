@@ -76,6 +76,8 @@ def duel(seconds=90, who=FOE):
     swings = lambda: log().count(f'combat hit: {who}') + log().count(f'combat whiff: {who}')
     while time.time() < end and dead(who) == before and not find('You have died'):
         face_foe(not locked(), who)
+        if not until(lambda: locked() or face_foe(False, who) and locked(), 2, .05):
+            continue  # a guard without the lock stays where the body faces: her blows came from the back (BG-436)
         ex('send_mouse_button', button='Right', duration_ms=4000)
         seen, last, hold = swings(), None, time.time() + 4
         while time.time() < hold and not (last and time.time() - last > .7):

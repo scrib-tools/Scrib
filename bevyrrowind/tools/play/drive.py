@@ -134,6 +134,13 @@ def flat(v):
     return v if isinstance(v, list) else [x for w in v.values() for x in (w if isinstance(w, list) else [w])]
 
 
+def ui_scale():
+    """How much larger menus are drawn than laid out (1.33 on a 1440 line window). 1 where the build has no such resource."""
+    r = call('world.get_resources', {'resource': 'bevy_ui::UiScale'})
+    r = r if 'result' in r else call('world.get_resources', {'resource': 'bevy_ui::ui_scale::UiScale'})
+    return float(one(r['result']['value'])) if 'result' in r else 1.0
+
+
 def texts():
     """(y, x, text) of every text shown, top to bottom, in window pixels. One hidden behind a picture stands at its parent."""
     query = lambda **d: call('world.query', {'data': d})['result']
@@ -141,7 +148,7 @@ def texts():
     spans = {e['entity']: str(one(e['components'][SPAN])) for e in query(components=[SPAN])}
     kids = {e['entity']: flat(e['components'][KIDS]) for e in query(components=[KIDS])}
     rest = lambda i: ''.join(spans[k] + rest(k) for k in kids.get(i, []) if k in spans)
-    out = []
+    out, scale = [], ui_scale()
     for i, c in nodes.items():
         if c.get(TEXT) is None:
             continue
@@ -150,7 +157,7 @@ def texts():
             n = nodes.get(one(c[PARENT]), c)
         if not t or t.startswith('view') or not one(n[SHOWN]) or not n[NODE]['size'][0]:
             continue
-        g, s = flat(n[UI_AT]), n[NODE].get('inverse_scale_factor', 1) or 1
+        g, s = flat(n[UI_AT]), (n[NODE].get('inverse_scale_factor', 1) or 1) * scale
         out.append((round(g[-1] * s), round(g[-2] * s), t))
     return sorted(out)
 
