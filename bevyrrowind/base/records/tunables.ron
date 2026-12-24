@@ -99,6 +99,10 @@
     value: "false",
     source: "decision: the white crests' look (WA-47) and cost are not passed yet (BG-325, 2026-12-21; framework default on)",
   )),
+  define(kind: "sf.tunable", id: "water.sea_far_waves", value: (
+    value: "false",
+    source: "decision: the far waves' look (WA-47) and cost are not passed yet (BG-325, 2026-12-24; framework default on)",
+  )),
   define(kind: "sf.tunable", id: "water.reactive", value: (
     value: "false",
     source: "owner: 2026-12-21: rings and wakes have not passed (WA-35, BG-349; framework default on)",

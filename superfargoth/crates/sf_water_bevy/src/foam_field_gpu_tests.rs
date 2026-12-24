@@ -285,6 +285,7 @@ fn sea_params(time: f64, shore: Option<&Arc<sf_water::ShoreField>>, waves: bool)
     let surf = sf_water::SurfFoam::default();
     let shared = crate::Shared {
         whitecaps: true,
+        far_waves: bevy_math::Vec4::ZERO,
         frame: &frame,
         spectrum: &spectrum,
         clip: &crate::ClipmapSettings::default(),

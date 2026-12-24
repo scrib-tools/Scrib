@@ -54,7 +54,7 @@ fn the_open_seas_panel_binds_and_whitecaps_are_on_by_the_scene_only() {
     for name in kit.tunables() {
         assert!(store.id(name).is_some(), "{name} is not in the game's catalog");
     }
-    for name in ["water.whitecaps", "water.whitecaps.threshold", "water.choppiness", "water.sea_wind_mps"] {
+    for name in ["water.whitecaps", "water.whitecaps.threshold", "water.choppiness", "water.sea_wind_mps", "water.sea_far_waves"] {
         assert!(kit.tunables().any(|n| n == name), "{name} row");
     }
     let camera_row = kit.sections.iter().flat_map(|s| &s.rows).any(|r| {
@@ -66,10 +66,14 @@ fn the_open_seas_panel_binds_and_whitecaps_are_on_by_the_scene_only() {
     // The game's value: off. The scene's command line turns them on.
     let get = |store: &sf_tunables_bevy::sf_tunables::Tunables, name: &str| store.get(store.id(name).unwrap_or_else(|| panic!("{name}"))).clone();
     let records = mw_base::GAME.text("records/tunables.ron");
-    let row = &records[records.find("id: \"water.whitecaps\"").expect("the game's row")..];
-    assert!(row[..row.find(")),").expect("row end")].contains("value: \"false\""), "off in the game: the base mod's row");
+    for name in ["water.whitecaps", "water.sea_far_waves"] {
+        let row = &records[records.find(&format!("id: \"{name}\"")).expect("the game's row")..];
+        assert!(row[..row.find(")),").expect("row end")].contains("value: \"false\""), "{name}: off in the game: the base mod's row");
+    }
     let sets: Vec<_> = scene_sets().iter().map(|a| parse_set(a).expect("a set")).collect();
     let refused = apply_overrides(&mut store, &sets, SetBy::CommandLine, Some("--set"));
     assert!(refused.is_empty(), "{refused:?}");
-    assert_eq!(get(&store, "water.whitecaps"), Value::Bool(true), "on in the scene");
+    for name in ["water.whitecaps", "water.sea_far_waves"] {
+        assert_eq!(get(&store, name), Value::Bool(true), "{name} on in the scene");
+    }
 }

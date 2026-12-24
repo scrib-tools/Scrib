@@ -655,7 +655,8 @@ pub(crate) fn bind_foam(app: &mut App) {
     bind_foam_field(app);
 }
 
-/// The sea's whitecaps and the sharpness of its crests (`water.whitecaps*`, `water.choppiness`), live into `WhitecapSettings`.
+/// The sea's whitecaps, the sharpness of its crests (`water.whitecaps*`, `water.choppiness`) and its waves far out
+/// (`water.sea_far_waves`), live into `WhitecapSettings` and `FarWaveSettings`.
 fn bind_whitecaps(app: &mut App) {
     use sf_tunables_bevy::TunablesAppExt;
     use sf_water_bevy::whitecaps::{self as w, WhitecapSettings as S};
@@ -664,6 +665,7 @@ fn bind_whitecaps(app: &mut App) {
     let _gain = app.add_tunable(&w::WATER_WHITECAPS_GAIN).bind_resource(|s: &mut S, v| s.gain = v);
     let _decay = app.add_tunable(&w::WATER_WHITECAPS_DECAY_S).bind_resource(|s: &mut S, v| s.decay_s = v);
     let _chop = app.add_tunable(&w::WATER_CHOPPINESS).bind_resource(|s: &mut S, v| s.choppiness = v);
+    let _far = app.add_tunable(&sf_water_bevy::far_waves::WATER_SEA_FAR_WAVES).bind_resource(|s: &mut sf_water_bevy::far_waves::FarWaveSettings, v| s.on = v);
 }
 
 /// Binds the reacting water's tunables (`water.reactive*`, RF-5).
@@ -1421,17 +1423,19 @@ mod tests {
     /// BG-325: `water.whitecaps*` and `water.choppiness` reach `WhitecapSettings`, live both ways.
     #[test]
     fn whitecap_tunables_bind_live() {
+        use sf_water_bevy::far_waves::FarWaveSettings;
         use sf_water_bevy::whitecaps::WhitecapSettings;
         let mut app = App::new();
-        app.add_plugins(TunablesPlugin).init_resource::<WhitecapSettings>();
+        app.add_plugins(TunablesPlugin).init_resource::<WhitecapSettings>().init_resource::<FarWaveSettings>();
         super::bind_whitecaps(&mut app);
         app.update();
         assert_eq!(*app.world().resource::<WhitecapSettings>(), WhitecapSettings::default(), "defaults bound");
-        for (name, value) in [("water.whitecaps", "off"), ("water.whitecaps.threshold", "0.5"), ("water.whitecaps.gain", "8"), ("water.whitecaps.decay_s", "4"), ("water.choppiness", "1")] {
+        for (name, value) in [("water.whitecaps", "off"), ("water.whitecaps.threshold", "0.5"), ("water.whitecaps.gain", "8"), ("water.whitecaps.decay_s", "4"), ("water.choppiness", "1"), ("water.sea_far_waves", "off")] {
             app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
         }
         app.update();
         assert_eq!(*app.world().resource::<WhitecapSettings>(), WhitecapSettings { on: false, threshold: 0.5, gain: 8.0, decay_s: 4.0, choppiness: 1.0 });
+        assert_eq!(*app.world().resource::<FarWaveSettings>(), FarWaveSettings { on: false });
     }
 
     /// RF-5: `water.reactive.*` reach `WaterReactiveSettings`, live; the reacting water is on by default.

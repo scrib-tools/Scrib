@@ -85,6 +85,9 @@ mod shader_tests;
 mod shafts;
 #[cfg(test)]
 mod shafts_tests;
+pub mod far_waves;
+#[cfg(test)]
+mod far_waves_gpu_tests;
 pub mod whitecaps;
 #[cfg(test)]
 mod whitecaps_gpu_tests;
@@ -237,6 +240,7 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &whitecaps::WATER_WHITECAPS_GAIN,
     &whitecaps::WATER_WHITECAPS_DECAY_S,
     &whitecaps::WATER_CHOPPINESS,
+    &far_waves::WATER_SEA_FAR_WAVES,
     &reactive::WATER_REACTIVE,
     &reactive::WATER_REACTIVE_STRENGTH,
     &reactive::WATER_REACTIVE_LASTS_S,
@@ -767,7 +771,7 @@ pub struct WaterImages {
     pub h0: Handle<Image>,
     /// (Dx, h, Dz, ∂Dx/∂z) per cascade, written by the FFT pass every frame.
     pub displacement: Handle<Image>,
-    /// Last frame's displacement (motion vectors), level 0 only.
+    /// Last frame's displacement (motion vectors), with the levels `far_waves` reads.
     pub prev_displacement: Handle<Image>,
     /// (∂h/∂x, ∂h/∂z, ∂Dx/∂x, ∂Dz/∂z) per cascade, with mips.
     pub slopes: Handle<Image>,
@@ -915,6 +919,7 @@ impl Plugin for WaterPlugin {
             .init_resource::<WaterWaveHeight>()
             .init_resource::<WaterLook>()
             .init_resource::<whitecaps::WhitecapSettings>()
+            .init_resource::<far_waves::FarWaveSettings>()
             .init_resource::<WaterShoreInput>()
             .init_resource::<WaterRegionsInput>()
             .init_resource::<WaterQuality>()
@@ -1020,7 +1025,7 @@ pub fn f16_to_f32(h: u16) -> f32 {
 }
 
 
-/// Mip levels of the slopes image: down to 8×8 (each level is a dispatch).
+/// Mip levels of the wave images: down to 8×8 (each level is a dispatch).
 #[must_use]
 pub fn wave_mips(n: usize) -> u32 {
     (usize::BITS - n.max(1).leading_zeros()).min(6)
@@ -1037,9 +1042,10 @@ fn wave_images(n: usize) -> [Image; 4] {
     let h0 = image(pair, TextureDimension::D2, TextureFormat::Rgba32Float, TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST, Some(vec![0; n * n * MAX_CASCADES * 2 * 16]));
     let gpu = TextureUsages::STORAGE_BINDING | TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_SRC;
     let mut displacement = image(array, TextureDimension::D2, TextureFormat::Rgba16Float, gpu, None);
-
+    displacement.texture_descriptor.mip_level_count = wave_mips(n);
     displacement.sampler = sampler(ImageAddressMode::Repeat);
     let mut prev = image(array, TextureDimension::D2, TextureFormat::Rgba16Float, TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST, None);
+    prev.texture_descriptor.mip_level_count = wave_mips(n);
     prev.sampler = sampler(ImageAddressMode::Repeat);
     let mut slopes = image(array, TextureDimension::D2, TextureFormat::Rgba16Float, gpu, None);
     slopes.texture_descriptor.mip_level_count = wave_mips(n);
@@ -1507,6 +1513,8 @@ struct Shared<'a> {
     foam_look: Option<&'a foam_swash::WaterFoamLook>,
     /// The sea's whitecaps are drawn (`water.whitecaps`).
     whitecaps: bool,
+    /// `WaterParams::far_waves` ([`far_waves::slot`]).
+    far_waves: Vec4,
     /// The water level map's frame this frame (M2-M4; `None`: no map).
     level_map: Option<&'a LevelMapFrame>,
     /// The sloping levels of the map's rest bodies drawn by their own meshes (`water-seams.md` J5 amended,
@@ -1706,6 +1714,7 @@ fn params(s: &Shared, look: &WaterLook, surface: Option<&WaterSurface>, slopes: 
             owner_map.map_or(0.0, |u| u.shape.x),
             0.0,
         ),
+        far_waves: s.far_waves,
     }
 }
 
@@ -1801,7 +1810,7 @@ fn drive(
     (shore, regions, reflections, surf, caustics): (Res<WaterShoreInput>, Res<WaterRegionsInput>, Res<WaterReflections>, Res<WaterSurfFoam>, Res<WaterCausticsSlots>),
     (cameras, gate_settings): (Query<(&GlobalTransform, Option<&WaterGate>, Option<&Frustum>), With<WaterCamera>>, Res<WaterGateSettings>),
     (rain_input, rain_settings, flow_settings, fall_settings, below, show, foam_settings, field_settings, field): (Res<WaterRain>, Res<WaterRainSettings>, Res<WaterFlowSettings>, Res<fall::WaterFallSettings>, Res<WaterBelow>, Res<WaterShow>, Res<foam::WaterFoamSettings>, Res<foam_field::FoamFieldSettings>, Res<foam_field::FoamField>),
-    (images, caps, reactive_settings, reactive): (Option<Res<WaterImages>>, Res<whitecaps::WhitecapSettings>, Res<reactive::WaterReactiveSettings>, Res<reactive::ReactiveWater>),
+    (images, caps, far, reactive_settings, reactive): (Option<Res<WaterImages>>, Res<whitecaps::WhitecapSettings>, Res<far_waves::FarWaveSettings>, Res<reactive::WaterReactiveSettings>, Res<reactive::ReactiveWater>),
     local_swell: Option<Res<WaterLocalSwell>>,
     foam_look: Option<Res<foam_swash::WaterFoamLook>>,
     level_map: Res<level_map::LevelMap>,
@@ -1874,6 +1883,7 @@ fn drive(
     let foam = foam::slots(&foam_settings);
     let shared = Shared {
         whitecaps: caps.on,
+        far_waves: far_waves::slot(far.levels(images.resolution)),
         reflection,
         slip: reflections.slip,
         second_bounce: reflections.second_bounce,
@@ -2024,6 +2034,7 @@ fn drive(
             blend: weight,
         },
         mips: wave_mips(n),
+        displacement_levels: far.levels(n),
         layers: count,
         params: p,
         sspr: reflection.map(|(level, scale, _)| render::SsprState { level, scale }),

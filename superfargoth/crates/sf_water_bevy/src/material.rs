@@ -204,6 +204,8 @@ pub struct WaterParams {
     /// x 1 on a mesh whose body is in the map (it keeps the pixels the map's mesh share gives it), y 1 on the ocean
     /// while a body in the map is drawn by its own mesh (it leaves them); z the map's levels `map_owner` reads; w 0.
     pub join: Vec4,
+    /// Waves out to the clipmap's end (`far_waves::slot`): (the displacement's coarsest mip a vertex reads, 0 = off; 0, 0, 0).
+    pub far_waves: Vec4,
 }
 
 /// The water draw's pipeline key: which vertex path (`WATER_MESH`: a host mesh body,

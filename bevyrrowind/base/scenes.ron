@@ -1532,9 +1532,9 @@
             level: "open-sea",
             camera: "low",
             hour: 10.0,
-            description: "The open sea (whitecaps): deep water to the horizon, no shore, 12 m/s wind, clear weather at 10:00, whitecaps on at the start. Panel: Go to camera, whitecaps on/off, threshold, choppiness, the sea's wind (cameras low 3 m, high 12 m)",
+            description: "The open sea (whitecaps): deep water to the horizon, no shore, 12 m/s wind, clear weather at 10:00, whitecaps on at the start. Panel: Go to camera, whitecaps on/off, threshold, choppiness, waves far out on/off, the sea's wind (cameras low 3 m, high 12 m)",
             look_for: "white caps on the crests where the swell folds, fading behind them; more with more wind; gone with the toggle off",
-            flags: ["--weather", "clear", "--set", "water.foam.look=true", "--set", "water.foam.field=true", "--set", "water.whitecaps=true", "--set", "water.foam.style=cut"],
+            flags: ["--weather", "clear", "--set", "water.foam.look=true", "--set", "water.foam.field=true", "--set", "water.whitecaps=true", "--set", "water.sea_far_waves=true", "--set", "water.foam.style=cut"],
             checks: ["WA-47"],
         ),
         // ---- life lab (levels/life-lab.ron, MQ19 capability scene) ----

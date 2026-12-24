@@ -146,6 +146,8 @@ struct WaterParams {
     // the ocean while a body in the map is drawn by its own mesh (it leaves them); z the map's levels `map_owner`
     // reads (a mesh in the map carries the map's origins and shape with `map_shape.x` 0, so `map_sample` stays off).
     join: vec4<f32>,
+    // Waves out to the clipmap's end (`far_waves.rs`): (the displacement's coarsest mip a vertex reads, 0 = off; 0, 0, 0).
+    far_waves: vec4<f32>,
 }
 
 // Shore field sample at render-space `xz`: (signed distance to the shoreline m, openness,
@@ -699,9 +701,21 @@ fn cascade_uv(p: WaterParams, c: u32, xz: vec2<f32>) -> vec2<f32> {
 // Vertex displacement weight of cascade `c` at horizontal distance `d`: a cascade fades out
 // where the clipmap's spacing (≈ d/48) can no longer carry its shortest waves. A function of
 // distance, not of the ring, so two rings meeting at an edge displace it identically.
-fn displacement_weight(p: WaterParams, c: u32, d: f32) -> f32 {
+// With `far_waves` the mips take the short waves out (`displacement_level`), so the cascade stays until the spacing
+// passes its coarsest mip's texel. `px`: the displacement's texels across.
+fn displacement_weight(p: WaterParams, c: u32, d: f32, px: f32) -> f32 {
+    if p.far_waves.x > 0.0 {
+        let coarsest = p.sizes[c] / px * exp2(p.far_waves.x);
+        return 1.0 - smoothstep(1.0, 2.0, d / LOCAL_SWELL_SPACING_D / coarsest);
+    }
     let l = p.lambda_min[c];
     return 1.0 - smoothstep(10.0 * l, 16.0 * l, d);
+}
+
+// The displacement's mip at distance `d`: its texel is half the clipmap's vertex spacing there (0 without `far_waves`). The box and
+// the bilinear read take the rest; a whole spacing lost 14 % of the height the vertices carry at 400 m (`far_waves_gpu_tests.rs`).
+fn displacement_level(p: WaterParams, c: u32, d: f32, px: f32) -> f32 {
+    return clamp(log2(max(0.5 * d / LOCAL_SWELL_SPACING_D * px / p.sizes[c], 1.0)), 0.0, p.far_waves.x);
 }
 
 // The FFT cascades' offset at Lagrangian point `x0` (dx, dy, dz), faded out past the displacement range.
@@ -711,10 +725,11 @@ fn fft_offset(p: WaterParams, tex: texture_2d_array<f32>, s: sampler, x0: vec2<f
     let d = distance(x0, camera);
     var disp = vec3(0.0);
     let n = u32(p.misc.x);
+    let px = f32(textureDimensions(tex).x);
     for (var c = 0u; c < n; c++) {
-        let w = displacement_weight(p, c, d) * cascade_scale(c, scales) * att[c];
+        let w = displacement_weight(p, c, d, px) * cascade_scale(c, scales) * att[c];
         if w > 0.0 {
-            disp += w * textureSampleLevel(tex, s, cascade_uv(p, c, x0), i32(c), 0.0).xyz;
+            disp += w * textureSampleLevel(tex, s, cascade_uv(p, c, x0), i32(c), displacement_level(p, c, d, px)).xyz;
         }
     }
     let fade = 1.0 - smoothstep(p.misc.z * 0.75, p.misc.z, d);
