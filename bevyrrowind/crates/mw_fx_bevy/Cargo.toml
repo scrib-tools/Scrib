@@ -1,6 +1,6 @@
 [package]
 name = "mw_fx_bevy"
-description = "Particle effects in the game: the framework's FxPlugin, its library filled from the loaded records and refilled on live edits (particles.md)"
+description = "Particle effects and cloth in the game: the framework's plugins, their libraries filled from the loaded records and refilled on live edits (particles.md, cloth.md)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -20,8 +20,11 @@ bevy_log.workspace = true
 mw_boot_bevy.workspace = true
 # The builtin mod's records, for apps without a profile.
 mw_mods.workspace = true
+sf_cloth_bevy.workspace = true
 sf_fx_bevy.workspace = true
 sf_records.workspace = true
+# The marks that keep cloth's shadows moving.
+sf_sky_bevy.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]
@@ -31,6 +34,7 @@ bevy_image.workspace = true
 bevy_mesh.workspace = true
 bevy_shader.workspace = true
 bevy_time = { workspace = true, features = ["std"] }
+bevy_transform.workspace = true
 mw_base.workspace = true
 mw_install.workspace = true
 semver.workspace = true

@@ -113,6 +113,34 @@ fn frame_drives_sky_and_wind() {
     );
 }
 
+/// What is pinned of the wind holds while the weather changes; the rest stays the weather's, and let go it all is again.
+#[test]
+fn a_pinned_wind_is_not_the_weathers() {
+    let mut app = app();
+    site(&mut app);
+    app.update();
+    let wind = |app: &App| app.world().resource::<WindField>().state.wind;
+    let own = wind(&app);
+    let pin = |app: &mut App, pin: WindPin| {
+        app.world_mut().resource_mut::<WeatherOverrides>().wind = pin;
+        app.update();
+    };
+    pin(&mut app, WindPin { speed_mps: Some(9.0), ..WindPin::default() });
+    assert!((wind(&app).velocity - 9.0 * own.velocity.normalize()).length() < 1e-4, "its way is still the weather's");
+    assert_eq!(wind(&app).gustiness, own.gustiness);
+    let all = WindPin { speed_mps: Some(5.0), toward: Some(Vec2::new(0.0, -2.0)), gustiness: Some(0.0) };
+    pin(&mut app, all);
+    app.world_mut().resource_mut::<WorldWeather>().0.force(&id("land"), &id("storm"), 0.0, Some(0.0), Some(48.0));
+    for _ in 0..5 {
+        app.update();
+    }
+    assert_eq!((wind(&app).velocity, wind(&app).gustiness), (Vec2::new(0.0, -5.0), 0.0));
+    pin(&mut app, WindPin { speed_mps: Some(0.0), ..all });
+    assert_eq!(wind(&app).velocity.length(), 0.0);
+    pin(&mut app, WindPin::default());
+    assert_eq!(wind(&app), *app.world().resource::<CurrentWeather>().frame.wind());
+}
+
 #[test]
 fn forced_storm_adds_one_source() {
     let mut app = app();

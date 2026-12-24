@@ -151,6 +151,7 @@ pub fn base_record_db() -> RecordDb {
     mw_crafting::brewing::register_kind(&mut db).expect("brewing kind registers once");
     register_hit_feel_kind(&mut db).expect("hit feel kind registers once");
     sf_fx::register_kinds(&mut db).expect("effect kind registers once");
+    sf_cloth::register_kinds(&mut db).expect("cloth kind registers once");
     sf_audio::register_kinds(&mut db).expect("audio kinds register once");
     let source = db.add_source(BUILTIN, &[]);
     for (base, folder) in [&sf_base::FRAMEWORK, &mw_base::GAME].into_iter().zip(RECORD_FOLDERS) {
@@ -625,6 +626,8 @@ impl ContentAdapter for MwAdapter {
         sf_ui::register_screen_kind(db).expect("screen kind registers once");
         // Particle effects (`sf.fx.effect`, a file each in `records/fx/`; any mod may add or patch them, particles.md).
         sf_fx::register_kinds(db).expect("effect kind registers once");
+        // Kinds of cloth (`sf.cloth.kind`, a file each in `records/cloth/`; any mod may add or patch them, cloth.md).
+        sf_cloth::register_kinds(db).expect("cloth kind registers once");
         // Which music when, how a surface sounds when it is hit (`sf.audio.music`, `sf.audio.impact`; any mod may add or patch
         // them, audio.md "Moods", "Impacts").
         sf_audio::register_kinds(db).expect("audio kinds register once");

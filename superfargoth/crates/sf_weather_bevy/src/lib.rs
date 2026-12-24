@@ -46,7 +46,7 @@ use sf_diag_bevy::DiagCounters;
 use sf_sky_bevy::{GameClock, SkyConfig, SkySystems};
 use sf_weather::{ClimateIx, ClimateRaster, MAP_SIZE, Site, WeatherBook, WeatherFrame, WeatherInput, WeatherMap, WeatherState, evaluate_into};
 use sf_wind_bevy::WindField;
-use sf_wind_bevy::sf_wind::WindSourceId;
+use sf_wind_bevy::sf_wind::{Wind, WindSourceId};
 use sf_tunables::{AnyDef, Def, Group, Lifetime, Source, Unit, def};
 use sf_tunables_bevy::TunablesAppExt;
 use smallvec::SmallVec;
@@ -211,6 +211,29 @@ pub struct WeatherOverrides {
     /// The cloud layer's wind speed, m/s, instead of the weather's (a lab or photo-mode slider): the
     /// direction stays the weather's ([`cloud_wind`]).
     pub cloud_wind_mps: Option<f32>,
+    /// The wind near the ground: what is pinned here stays while the weather changes. The clouds keep their own.
+    pub wind: WindPin,
+}
+
+/// Terms of the wind held fast against the weather (a level's own wind, a lab's slider); none: the weather's.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct WindPin {
+    /// Mean speed at the reference height, m/s.
+    pub speed_mps: Option<f32>,
+    /// The way it blows, world (x, z), any length but 0.
+    pub toward: Option<Vec2>,
+    /// [`Wind::gustiness`].
+    pub gustiness: Option<f32>,
+}
+
+impl WindPin {
+    /// The weather's `wind` with what is pinned.
+    #[must_use]
+    pub fn over(self, wind: Wind) -> Wind {
+        let toward = self.toward.and_then(Vec2::try_normalize).unwrap_or_else(|| wind.velocity.normalize_or(Vec2::X));
+        let velocity = if self.speed_mps.is_none() && self.toward.is_none() { wind.velocity } else { toward * self.speed_mps.unwrap_or(wind.speed()) };
+        Wind { velocity, gustiness: self.gustiness.unwrap_or(wind.gustiness), ..wind }
+    }
 }
 
 /// Texel size of the world weather map, meters: a quarter of the default
@@ -611,6 +634,7 @@ pub fn fog_settings(frame: &FogSettings, scale: f32, look: &FogSettings) -> FogS
 #[allow(clippy::needless_pass_by_value)]
 fn apply_wind(
     current: Res<CurrentWeather>,
+    overrides: Res<WeatherOverrides>,
     wind: Option<ResMut<WindField>>,
     mut storms: Local<SmallVec<[(ClimateIx, WindSourceId); 2]>>,
     counters: Option<Res<DiagCounters>>,
@@ -621,8 +645,9 @@ fn apply_wind(
     }
     let t0 = Instant::now();
     let frame = &current.frame;
-    if wind.state.wind != *frame.wind() {
-        wind.state.wind = *frame.wind();
+    let blows = overrides.wind.over(*frame.wind());
+    if wind.state.wind != blows {
+        wind.state.wind = blows;
     }
     let state = &mut wind.state;
     storms.retain(|(c, id)| {

@@ -1,0 +1,61 @@
+// Synthetic test level (docs/specs/test-levels.md): cloth in the wind (superfargoth cloth.md; visual check CLO-1). Meters, y up, x east,
+// z south. One row from left (+z) to right (-z), its fronts to the east (yaw 90), a low sun in the west behind it. One more cloth is one
+// more line in `cloths`; the kinds are the files of `records/cloth/`. Open with `bevyrrowind scene level-cloth-lab`.
+(
+    name: "cloth-lab",
+    description: "60 m floor; a flag, a banner, a tent wall, a sail, a booth with a lamp behind cloth, the same flag in a sheltered corner",
+    weather: Some("clear"),
+    // From behind on the left to the front on the right, so the corner's two walls stand before the wind.
+    wind: Some((speed: 6.0, toward: 320.0, gustiness: Some(0.4))),
+    cameras: [
+        (name: "overview", eye: (16.0, 5.0, -3.0), target: (0.0, 2.2, -3.0)),
+        (name: "flag", eye: (5.0, 2.4, 9.5), target: (0.0, 3.2, 10.2)),
+        (name: "banner", eye: (4.5, 1.8, 5.5), target: (0.0, 2.2, 6.5)),
+        (name: "tent wall", eye: (4.0, 1.7, 0.5), target: (0.0, 1.3, 1.5)),
+        (name: "sail", eye: (6.5, 1.8, -3.0), target: (0.0, 2.9, -4.0)),
+        (name: "lamp", eye: (4.5, 1.7, -9.5), target: (0.0, 1.2, -10.5)),
+        (name: "corner", eye: (6.5, 2.4, -19.0), target: (0.0, 3.0, -17.0)),
+    ],
+    spawns: [(name: "start", at: (9.0, 0.0, -3.0), yaw: 90.0)],
+    cloths: [
+        (name: Some("flag"), kind: "flag", at: (0.0, 4.2, 11.0), yaw: 90.0, color: (0.75, 0.12, 0.10)),
+        (name: Some("banner"), kind: "banner", at: (0.0, 3.4, 6.95), yaw: 90.0, color: (0.15, 0.25, 0.60)),
+        (name: Some("tent wall"), kind: "tent_wall", at: (0.0, 2.3, 3.0), yaw: 90.0, color: (0.80, 0.70, 0.50)),
+        (name: Some("sail"), kind: "sail", at: (0.0, 4.5, -2.25), yaw: 90.0, color: (0.85, 0.82, 0.74)),
+        (name: Some("lamp behind cloth"), kind: "tent_wall", at: (0.0, 2.3, -9.0), yaw: 90.0, color: (0.80, 0.55, 0.35)),
+        (name: Some("the same flag, sheltered"), kind: "flag", at: (0.0, 4.2, -17.0), yaw: 90.0, color: (0.75, 0.12, 0.10)),
+    ],
+    // The corner's lee, between its two walls.
+    shelters: [(at: (0.0, 0.0, -17.0), size: (5.0, 6.0, 6.0), factor: 0.1, edge: 1.0)],
+    // In the booth, behind its cloth.
+    lights: Some((count: 1, at: (-1.2, 1.3, -10.5), radius: 6.0)),
+    objects: [
+        (name: "floor", shape: Ground(size: (60.0, 60.0))),
+        // The flag's pole.
+        (name: "pole", shape: Cylinder(radius: 0.04, height: 4.4), at: (0.0, 0.0, 11.0), material: Dark),
+        // The banner's two posts and its bar.
+        (shape: Box(size: (0.08, 3.5, 0.08)), at: (0.0, 0.0, 7.2), material: Dark),
+        (shape: Box(size: (0.08, 3.5, 0.08)), at: (0.0, 0.0, 5.8), material: Dark),
+        (shape: Box(size: (0.06, 0.06, 1.5)), at: (0.0, 3.4, 6.5), material: Dark),
+        // The tent wall's frame.
+        (shape: Box(size: (0.08, 2.4, 0.08)), at: (0.0, 0.0, 3.04), material: Dark),
+        (shape: Box(size: (0.08, 2.4, 0.08)), at: (0.0, 0.0, -0.04), material: Dark),
+        (shape: Box(size: (0.08, 0.08, 3.1)), at: (0.0, 2.3, 1.5), material: Dark),
+        (shape: Box(size: (0.08, 0.1, 3.1)), at: (0.0, 0.0, 1.5), material: Dark),
+        // The sail's mast behind it, its yard, and a post for each lower corner.
+        (name: "mast", shape: Cylinder(radius: 0.08, height: 5.0), at: (-0.2, 0.0, -4.0), material: Dark),
+        (shape: Box(size: (0.08, 0.08, 3.8)), at: (0.0, 4.5, -4.0), material: Dark),
+        (shape: Box(size: (0.08, 1.5, 0.08)), at: (0.0, 0.0, -2.21), material: Dark),
+        (shape: Box(size: (0.08, 1.5, 0.08)), at: (0.0, 0.0, -5.79), material: Dark),
+        // The booth: dark inside, so what shines through its front is the lamp.
+        (shape: Box(size: (2.5, 2.4, 0.1)), at: (-1.25, 0.0, -8.95), material: Grey),
+        (shape: Box(size: (2.5, 2.4, 0.1)), at: (-1.25, 0.0, -12.05), material: Grey),
+        (shape: Box(size: (0.1, 2.4, 3.2)), at: (-2.5, 0.0, -10.5), material: Grey),
+        (shape: Box(size: (2.6, 0.1, 3.2)), at: (-1.25, 2.35, -10.5), material: Grey),
+        (shape: Box(size: (0.08, 0.1, 3.0)), at: (0.0, 0.0, -10.5), material: Dark),
+        // The sheltered corner: its walls stand where the wind comes from.
+        (name: "corner back", shape: Box(size: (0.3, 5.0, 6.3)), at: (-2.65, 0.0, -17.0), material: Grey),
+        (name: "corner side", shape: Box(size: (5.0, 5.0, 0.3)), at: (0.0, 0.0, -14.0), material: Grey),
+        (name: "sheltered pole", shape: Cylinder(radius: 0.04, height: 4.4), at: (0.0, 0.0, -17.0), material: Dark),
+    ],
+)

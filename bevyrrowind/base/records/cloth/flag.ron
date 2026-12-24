@@ -1,0 +1,15 @@
+// A flag held at its pole (`sf.cloth.kind`, superfargoth/docs/specs/cloth.md "Model"). Wind turns it round the pole and lifts it; in a
+// lull it hangs in folds. One more kind of cloth is one more file here. Every value is a Guess until the owner looked.
+[
+  define(kind: "sf.cloth.kind", id: "flag", value: (
+    size_m: (1.8, 1.1),    // width, drop
+    held: (edges: [Left]), // Left, Right, Top or Bottom; points: [(u, v)] for corners and lashings
+    weight_kg_m2: 0.15,    // the heavier, the more wind it needs
+    stiffness: 0.1,        // 0 silk, 1 a board
+    air_grip: 0.2,         // drag coefficient: a flag flies along the wind, so little
+    flutter_deg: 35,
+    light_through: 0.35,   // share of the light that comes through
+    touch: true,           // read once cloth can be touched
+    wind_height_m: 4,      // how high over the ground its wind is read
+  )),
+]

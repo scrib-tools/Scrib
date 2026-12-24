@@ -89,6 +89,8 @@ sf_diag_bevy.workspace = true
 sf_effects_bevy.workspace = true
 # The particle level (`level/effects.rs`): the loaded effects and what runs; already in the graph through `mw_fx_bevy`.
 sf_fx_bevy.workspace = true
+# A level's cloths (`level/cloth.rs`); already in the graph through `mw_fx_bevy`.
+sf_cloth_bevy.workspace = true
 sf_gi_bevy.workspace = true
 # Groundcover in the exterior view (GC-2b3, `groundcover.rs`).
 sf_groundcover.workspace = true

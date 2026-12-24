@@ -457,6 +457,15 @@ Status: **step 1 confirmed by owner 2026-10-19** (no flame/glow shadow blobs in 
 
 ## Particle effects (superfargoth `particles.md`)
 
+### CLO-1: Cloth in the wind (2026-12-24)
+
+- **Open:** `bevyrrowind scene level-cloth-lab` (18:30, clear). Cameras: overview, flag, banner, tent wall, sail, lamp, corner. Panel (Insert): on / off,
+  camera, strength; wind speed 0-25 m/s, gustiness, direction, back to the level's own wind.
+- **Built:** kinds of cloth from `records/cloth/`, bent by the wind in the vertex shader; all their numbers are guesses.
+- **Look:** does each look like cloth of its kind? Hangs it well in no wind, and lifts smoothly with more? Do sun and lamp shine through, and the shadows
+  move with it? Is the flag in the corner calm?
+- **Reachable:** `level/cloth_tests.rs` (every cloth hangs, the shelter calms its flag, the panel binds). Log: "level: 6 cloths", no "does not hang".
+
 ### FX-1: Every particle effect on its stand (CHAIN-2b, 2026-12-22)
 - Kind: test scene. Run: `bevyrrowind scene level-particles` (19:00, clear, camera `front`; the scene turns `fx.enabled` on, it stays off
   in the game). Every file in `records/fx/` has a stand with its name and plays every 2.5 s; trails go round a circle, then end.

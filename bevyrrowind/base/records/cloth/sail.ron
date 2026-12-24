@@ -1,0 +1,15 @@
+// A square sail: laced to a yard along its top, its two lower corners made fast (`sf.cloth.kind`, superfargoth/docs/specs/cloth.md
+// "Model"). It fills and bellies out away from the wind. Fields: flag.ron. Every value is a Guess until the owner looked.
+[
+  define(kind: "sf.cloth.kind", id: "sail", value: (
+    size_m: (3.5, 3.0),
+    held: (edges: [Top], points: [(0.0, 1.0), (1.0, 1.0)]),
+    weight_kg_m2: 0.45,
+    stiffness: 0.3,
+    air_grip: 1.2,
+    flutter_deg: 6,
+    billow: 0.1, // tight cloth only, the deepest there is: share of its shorter side
+    light_through: 0.25,
+    wind_height_m: 4,
+  )),
+]

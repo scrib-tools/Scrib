@@ -72,7 +72,7 @@ last frame, are one storage buffer. The bounding box covers every reach of the c
 ## Slices
 
 1. Shelter in the wind field. 2. `sf_cloth`: record, bend, its WESL twin, a made mesh. 3. `sf_cloth_bevy`: material and plugin, wind only. 4. Test level
-`cloth-lab`: flag, banner, tent wall, sail, lamp behind cloth, sheltered corner. 5. The solver in `sf_cloth`, with pushers. 6. The near half in
+`cloth-lab`: flag, banner, tent wall, sail, lamp behind cloth, sheltered corner (1-4 built; the level awaits the owner, CLO-1). 5. The solver in `sf_cloth`, with pushers. 6. The near half in
 `sf_cloth_bevy`, thrown things and an arrow in the level. 7. Game side: pushers on people, creatures, weapons, thrown things; a data file that names
 which model parts are cloth.
 
@@ -138,6 +138,12 @@ reach what hangs in place. Off: no system runs, no mesh or material is left.
   nearest to `top`). For what is modelled flat and roughly rectangular. The host hides the model's own piece, and shows it when cloth is off (slice 7).
 - **Lamp shadow cache** (`sf_sky_bevy`): it would freeze cloth as still scenery. The game adapter must put `LampShadowMobility::Movable` on every `Cloth`.
 - **Known:** a texture's holes are drawn filled (no alpha mask). Colour and texture belong to the cloth, not to the kind.
+
+## As built (slice 4: the game side and `cloth-lab`)
+
+`GameClothPlugin` (`mw_fx_bevy`) fills the library and marks every `Cloth` as moving for the lamps' and the sun's kept shadows. A level's `cloths`,
+`wind` and `shelters`: `test-levels.md` "Cloth and wind". How to use both: the wiki page `docs/wiki/engine/cloth.md`. Motion vectors against the CPU
+twin on a software driver, still and carried: at most 0.06 pixels off at 1.0-1.3 pixels a frame.
 
 ## Tests
 

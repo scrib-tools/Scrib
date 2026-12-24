@@ -1,0 +1,27 @@
+// The cloth level's controls (scene `level-cloth-lab`; test-scene-kit.md). No keys: Insert (pad L3+R3) opens the panel.
+Kit(
+  title: "Cloth in the wind",
+  sections: [
+    ( name: "Cloth", rows: [
+      Toggle( id: "on", label: "Moving cloth", tunable: "cloth.enabled" ),
+      Choice( id: "camera-pick", label: "Go to camera", action: "camera-go", options_from: "cameras" ),
+      Slider( id: "strength", label: "How strongly it answers (1 = as in life)", tunable: "cloth.strength", min: 0, max: 3, step: 0.1, unit: "x" ),
+      Readout( id: "load", label: "Hanging", action: "cloth-load" ),
+    ]),
+    // Any scene's kit may have these four: they pin the wind against the weather.
+    ( name: "Wind", rows: [
+      Slider( id: "speed", label: "Wind", action: "wind.speed", min: 0, max: 25, step: 0.5, unit: "m/s" ),
+      Slider( id: "gusts", label: "Gustiness", action: "wind.gustiness", min: 0, max: 1, step: 0.05 ),
+      Slider( id: "toward", label: "Blows toward (0 north, 90 west)", action: "wind.toward", min: 0, max: 355, step: 5, unit: "deg" ),
+      Button( id: "own", label: "The level's own wind", action: "wind.own" ),
+    ]),
+  ],
+  checks: [
+    ( id: "CLO-1", look_for: "cameras overview, flag, banner, tent wall, sail, lamp, corner; slide the wind from 0 to 25 m/s and turn it", questions: [
+      "Does each look like cloth of its kind: the flag flies and flutters, the banner swings, the tent wall and the sail bulge and shiver?",
+      "In no wind, do flag and banner hang as real cloth would, and does more wind lift them smoothly?",
+      "Does the low sun, and the lamp in the booth, shine through the cloth, and do the shadows move with it?",
+      "Does the flag in the corner hang calm while the other flies?",
+    ]),
+  ],
+)
