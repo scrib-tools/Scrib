@@ -121,7 +121,7 @@ fn members(app: &App) -> Vec<(WindowWork, Vec<SystemKey>)> {
         (WindowWork::Recharge, 5),
         (WindowWork::Alchemy, 6),
         (WindowWork::SelfRepair, 5),
-        (WindowWork::Trade, 3),
+        (WindowWork::Trade, 4),
         (WindowWork::ServiceList, 2),
         (WindowWork::SpellRequests, 3),
         (WindowWork::Spellmaking, 3),

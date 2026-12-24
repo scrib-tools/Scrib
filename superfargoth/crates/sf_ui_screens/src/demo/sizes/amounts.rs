@@ -93,14 +93,14 @@ fn chest_of(w: &mut World, count: usize) -> Entity {
 /// A trader and a player with `count` stacks each.
 fn trade_of(w: &mut World, count: usize) -> Entity {
     let root = trade(w, false);
-    let bag = stacks(count);
+    let (bag, chest) = (stacks(count), chest(count));
     let config = TradeConfig { currency: Currency { item: id("gold") }, haggle: true };
-    let mut view = TradeView::new(SessionId(4), chest(count).view(&bag), bag.view(), &config, MerchantMoney::Pool(500));
+    let mut view = TradeView::new(SessionId(4), chest.view(&bag), bag.view(), &config, MerchantMoney::Pool(500));
     for (pane, price) in [(TradePane::Provider, 10), (TradePane::Player, 5)] {
         let stacks: Vec<_> = view.pane(pane).rows().iter().map(|(k, _)| *k).collect();
         view.set_prices(pane, stacks.into_iter().map(|s| (s, Some(price))));
     }
-    w.entity_mut(root).insert(TradeScreen::new(view).with_title("Trader"));
+    w.entity_mut(root).insert(super::compared(TradeScreen::new(view).with_title("Trader"), &chest, &bag));
     w.insert_resource(bag);
     root
 }
