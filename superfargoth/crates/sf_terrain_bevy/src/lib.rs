@@ -67,7 +67,7 @@ use sf_terrain::gpu_fill::{FillKind, FillRequest};
 use sf_terrain::{
     BLOCKS, BlockBounds, LayerId, LayerMap, LayerTable, ResidentTile, TerrainHeights, TileCoord, global_coords,
 };
-use sf_tunables::{AnyDef, Def, Group, Lifetime, Source, Unit, def};
+use sf_tunables::{AnyDef, Category, Def, Effect, FeatureSwitch, Group, Lifetime, Scope, Source, Unit, def};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_world::{GateQuanta, GateSource, SelectGate, WorldspaceId};
 
@@ -380,7 +380,15 @@ pub const TERRAIN_HEX_ROT_STRENGTH: Def<f32> = def!(float "terrain.hex_tiling.ro
 pub const TERRAIN_DETAIL_ENABLED: Def<bool> = def!(bool "terrain.detail.enabled" = false)
     .help("Ground relief: the CDLOD detail levels (0.25 m down to 1.6 cm, within ~24 m) displace by the layers' height channels (off: flat ground, every amplitude 0, and no levels finer than cdlod::DETAIL_FULL_LOD, the cost before relief)")
     .source(Source::Owner("2026-12-15: optional, off by default until the owner benchmarks it; technique: Frostbite relief as geometry at a constant screen-space triangle width (owner 2026-12-14, no terrain POM)"))
+    .scope(Scope::Player)
     .lifetime(Lifetime::Live);
+
+/// The player's switch on [`TERRAIN_DETAIL_ENABLED`]. The app registers it with the tunable's binding.
+pub const TERRAIN_RELIEF: FeatureSwitch = FeatureSwitch::new(&TERRAIN_DETAIL_ENABLED)
+    .label("Ground relief")
+    .category(Category::Effects)
+    .effect(Effect::Skips)
+    .at(file!(), line!());
 
 /// `terrain.detail.displacement_m`: [`TerrainSettings::detail_displacement_m`]. A layer's own amplitude (its
 /// `sf.terrain.layer_shading` record, else the adapter's baked one) wins over it.

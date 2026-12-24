@@ -298,6 +298,10 @@ set-graphics-sky-desc = Cloud detail.
 set-page-graphics_advanced = Advanced
 set-feature-preset = Preset
 set-feature-needs = Needs
+set-feature-terrain-blend-enabled = Blend objects into the ground
+set-feature-terrain-blend-enabled-desc = Rocks, walls and trees fade softly into the ground where they touch it. Costs some speed.
+set-feature-terrain-detail-enabled = Ground relief
+set-feature-terrain-detail-enabled-desc = Stones and ruts in the ground close to you stand out instead of looking flat. Costs some speed. Works only with ground textures that come with height maps.
 
 ## Save/load screen (mw_saves_bevy menu.rs; fields after OpenMW's savegame dialog). The default
 ## name is OpenMW's "Day 24 - 16 Last Seed 7 p.m."; reasons `saves-reason-<SaveReason token>`.
@@ -395,6 +399,9 @@ pause-magic = Magic
 pause-journal = Journal
 pause-rest = Rest / Wait
 pause-hud-layout = HUD layout
+pause-stuck = I am stuck
+pause-confirm-stuck = Move to the nearest free ground?
+stuck-no-place = No free ground found near here.
 pause-confirm-main-menu = Return to the main menu? Unsaved progress will be lost.
 pause-confirm-main-menu-saves = Return to the main menu? Your game is saved first.
 pause-confirm-quit = Quit the game? Unsaved progress will be lost.

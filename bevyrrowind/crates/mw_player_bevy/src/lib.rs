@@ -81,6 +81,7 @@ mod screen_edges;
 pub mod shot_aim;
 mod surface_fx;
 pub mod swim_keys;
+pub mod unstuck;
 pub mod takeover;
 pub mod vitals;
 pub mod encumbrance;
@@ -497,6 +498,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
         .add_systems(RunFixedMainLoop, regrid.in_set(RunFixedMainLoopSystems::AfterFixedMainLoop).after(ActionSystems::Interpolate))
         .add_systems(PostUpdate, (avatar::link, avatar::feed::<Physics>, grip::feed).chain().in_set(sf_anim_bevy::AnimSystems::Probe));
     add_ground_guards::<Physics>(app);
+    unstuck::add(app);
     held::add(app);
     held_page::add(app);
     add_focus(app, db);
@@ -1242,7 +1244,12 @@ fn guard_fall(
             spot.0.or(last)
         }
     };
-    let Some((feet, yaw)) = back else { return };
+    let Some(back) = back else { return };
+    put_back(&mut commands, entity, &mut body, back);
+}
+
+/// The body to these feet and this yaw, held until the ground there is in ([`AwaitingGround`]).
+fn put_back(commands: &mut Commands, entity: Entity, body: &mut ActionBody, (feet, yaw): (WorldPos, f32)) {
     body.teleport(feet, yaw);
     body.frame_origin = from_grid(&to_grid(feet).0, &Transform::IDENTITY);
     commands.entity(entity).insert(AwaitingGround);
@@ -1757,6 +1764,8 @@ mod tests_console_pick;
 mod tests_held;
 #[cfg(test)]
 mod tests_zoom;
+#[cfg(test)]
+mod tests_unstuck;
 #[cfg(test)]
 mod tests_menu_cursor;
 #[cfg(test)]
