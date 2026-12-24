@@ -1856,6 +1856,10 @@ fn exterior_start(
 mod travel_reach_tests;
 
 #[cfg(test)]
+#[path = "quiet_scripts_tests.rs"]
+mod quiet_scripts_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

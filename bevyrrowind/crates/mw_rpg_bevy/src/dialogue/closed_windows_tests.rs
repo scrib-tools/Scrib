@@ -405,3 +405,26 @@ fn a_rest_or_a_book_asked_after_the_input_opens_in_the_next_frame() {
     (0..3).for_each(|_| app.update());
     assert!(!is_open(&app, READING), "asked once");
 }
+
+/// Frames in which `Rpg` counted as changed.
+#[derive(Resource, Default)]
+struct Marks(u32);
+
+/// Scripts sleep only while nobody marks `Rpg` (`mw.script.rest`): neither a quiet world nor an open talk does in any frame.
+#[test]
+fn a_quiet_world_and_an_open_talk_leave_the_rpg_state_unchanged() {
+    let mut app = game();
+    app.init_resource::<Marks>()
+        .add_systems(bevy_app::Last, |rpg: Res<Rpg>, mut marks: ResMut<Marks>| marks.0 += u32::from(rpg.is_changed()));
+    let marks = |app: &mut App| {
+        (0..10).for_each(|_| app.update());
+        app.world_mut().resource_mut::<Marks>().0 = 0;
+        (0..100).for_each(|_| app.update());
+        app.world().resource::<Marks>().0
+    };
+    assert_eq!(marks(&mut app), 0, "a quiet world");
+    talk(&mut app);
+    assert_eq!(marks(&mut app), 0, "an open talk");
+    app.world_mut().resource_mut::<ScreenStackRes>().0.close("dialogue");
+    assert_eq!(marks(&mut app), 0, "the talk is over");
+}
