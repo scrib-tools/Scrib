@@ -621,11 +621,15 @@ fn set_overlay(world: &mut World, overlay: sf_world::PlacementOverlay) {
 
 /// Load is a full replace (save.md "Loading"): every menu and modal closes (dialogue,
 /// journal, inventory, keybinds, message boxes), so the controls and the camera resume when
-/// the fade ends (`dialogue.rs` pauses them only while a menu is open).
+/// the fade ends (`dialogue.rs` pauses them only while a menu is open). The waiting message
+/// boxes go too: their askers are the old game's.
 fn close_menus(world: &mut World) {
     if let Some(mut stack) = world.get_resource_mut::<sf_ui_bevy::ScreenStackRes>() {
         stack.0.clear(sf_ui::Layer::Modal);
         stack.0.clear(sf_ui::Layer::Menu);
+    }
+    if let Some(mut boxes) = world.get_resource_mut::<sf_ui_bevy::MessageBoxes>() {
+        boxes.clear();
     }
 }
 
@@ -1016,6 +1020,27 @@ mod tests {
         app.update();
         let loaded: Vec<_> = app.world_mut().resource_mut::<Messages<LoadDone>>().drain().collect();
         loaded[0].0.as_ref().expect("loaded");
+    }
+
+    /// A load over a game that asks something leaves no box: the queue goes with the Modal layer, or the box stays
+    /// drawn without keyboard and pad (`sf_ui_bevy`, `clearing_takes_the_box_off_the_screen`).
+    #[test]
+    fn a_load_leaves_no_message_box() {
+        let root = temp_root("boxes");
+        let mut app = bare_app(root.clone());
+        app.insert_resource(WorldOverlay::default()).insert_resource(GameClock::default());
+        app.init_resource::<sf_ui_bevy::MessageBoxes>();
+        save(&mut app);
+        let shown = |app: &App| app.world().resource::<sf_ui_bevy::MessageBoxes>().0.version();
+        let mut boxes = app.world_mut().resource_mut::<sf_ui_bevy::MessageBoxes>();
+        for text in ["Pull it?", "Take it?"] {
+            boxes.show(text, vec!["Yes".into(), "No".into()], &sf_ui_bevy::MessageBoxConfig::default());
+        }
+        let up = shown(&app);
+        load(&mut app);
+        assert!(app.world().resource::<sf_ui_bevy::MessageBoxes>().0.is_empty());
+        assert_ne!(shown(&app), up, "so the drawn one goes");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// F9 in the running game with the newest quicksave damaged: the one before it is loaded and the player is told.

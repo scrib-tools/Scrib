@@ -831,6 +831,41 @@ fn message_box_choice_flow() {
     assert_eq!(world.query::<&MessageBoxView>().iter(world).count(), 0);
 }
 
+/// As a load does it: the Modal layer cleared under the box. The queue has to
+/// go with it, or the box stays drawn without a screen that takes input.
+#[test]
+fn clearing_takes_the_box_off_the_screen() {
+    let mut app = message_app();
+    let config = app.world().resource::<MessageBoxConfig>().clone();
+    let views = |app: &mut App| {
+        let world = app.world_mut();
+        world.query::<&MessageBoxView>().iter(world).count()
+    };
+    let open = |app: &App| {
+        let stack = &app.world().resource::<ScreenStackRes>().0;
+        stack.is_open("sf.message_box")
+    };
+    for modal_cleared in [false, true] {
+        {
+            let mut boxes = app.world_mut().resource_mut::<MessageBoxes>();
+            boxes.show("Rest here?", vec!["Yes".into(), "No".into()], &config);
+            boxes.show("And there?", vec!["Yes".into(), "No".into()], &config);
+        }
+        app.update();
+        app.update();
+        assert_eq!((views(&mut app), open(&app)), (1, true));
+        if modal_cleared {
+            let mut stack = app.world_mut().resource_mut::<ScreenStackRes>();
+            stack.0.clear(Layer::Modal);
+        }
+        app.world_mut().resource_mut::<MessageBoxes>().clear();
+        app.update();
+        app.update();
+        assert_eq!((views(&mut app), open(&app)), (0, false));
+        assert_eq!(app.world().resource::<Answers>().0, []);
+    }
+}
+
 fn toast_views(app: &mut App) -> Vec<(String, f32)> {
     let world = app.world_mut();
     let mut out = Vec::new();
