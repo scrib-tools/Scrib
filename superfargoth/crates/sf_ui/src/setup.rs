@@ -545,7 +545,9 @@ impl SetupRun {
 
     fn saw(&mut self, looked: Looked) {
         let whole: Vec<String> = looked.checks.iter().filter(|(_, check)| **check == Ok(SetupCheck::Done)).map(|(step, _)| step.clone()).collect();
-        if whole.iter().fold(false, |news, step| self.none_left(step) || news) {
+        // Every one, not up to the first with news.
+        let news = whole.iter().filter(|step| self.none_left(step)).count();
+        if news > 0 {
             self.remember();
         }
         self.checks = self.not_left_open(looked.checks);
