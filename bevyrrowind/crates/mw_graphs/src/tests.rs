@@ -96,6 +96,29 @@ fn a_draw_of_one_length_keeps_its_window_in_the_cut_clip() {
     }
 }
 
+/// What the clip itself sounds like comes along when a shot is cut: the pull with the draw, the release with the loose, each
+/// once, wherever the group lies in its file. A key right on the cut would be in every part that touches it.
+#[test]
+fn the_parts_of_a_shot_keep_their_sounds() {
+    for at in [0.0_f32, 7.3, 236.067, 1234.567] {
+        let keys = [
+            ("Twanger: Equip Start", 0.0), ("Twanger: Equip Stop", 0.4), ("Twanger: Shoot Start", 1.0), ("Sound: zorp_pull", 1.0),
+            ("Twanger: Shoot Min Attack", 1.2), ("Sound: zorp_creak", 1.3), ("Twanger: Shoot Max Attack", 1.4), ("Twanger: Shoot Release", 1.5),
+            ("Sound: zorp_twang", 1.5), ("Twanger: Shoot Follow Start", 1.6), ("Twanger: Shoot Follow Stop", 2.0),
+        ];
+        let animation = mw_anim::Animation { text_keys: keys.iter().map(|(k, t)| (at + t, (*k).to_owned())).collect(), ..Default::default() };
+        let root = sf_anim::SourceJoint { name: "Root".into(), parent: None, rest: sf_anim::Trs::IDENTITY };
+        let mut set = crate::AnimSet::new("made_up", sf_anim::Skeleton::new(&[root]).unwrap().0, vec![("twanger".into(), animation)]);
+        let mut sounds = |part: &str| {
+            let clip = set.cooked(&format!("Twanger@shoot.{part}")).unwrap();
+            clip.events.iter().filter(|e| e.name == mw_anim::events::SOUND).map(|e| (e.payload.clone(), (e.time * 100.0).round() / 100.0)).collect::<Vec<_>>()
+        };
+        assert_eq!(sounds("draw"), [("zorp_pull".to_owned(), 0.0), ("zorp_creak".to_owned(), 0.3)], "at {at}");
+        assert_eq!(sounds("hold"), [], "at {at}");
+        assert_eq!(sounds("loose"), [("zorp_twang".to_owned(), 0.1)], "at {at}");
+    }
+}
+
 #[test]
 fn the_codes_names_are_the_files() {
     for t in [Template::Humanoid, Template::FirstPerson] {

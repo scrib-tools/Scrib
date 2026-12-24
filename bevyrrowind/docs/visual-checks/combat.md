@@ -306,7 +306,12 @@ Reachable: `mw_combat` `tests::roll::the_sword_rolls_by_load_class`; `sf_action_
   right? (4) Do the camera's ways over the shoulder, closer with RMB, and back feel right, and do the drink and the spell cast still look right?
 - Log: `level: the pack holds ..`; a hit is `shot: <arrow> flies at <n> m/s, drawn to <s>, <d> damage`, then `shot: <arrow> ends: Character(..)`; the
   wall is `ends: World`. `flight: .. flies as a stick` or `.. does not load` = no model. `shot: nothing flies: ..` says why.
-- Not there yet: arrow on the string, an arrow that sticks, sounds; a knife that spins (its model flies as an arrow's does). A struck townsperson may fight back; the dead stay dead.
+- New since 2026-12-24, what misses stays and can be taken (awaiting owner). Do: shoot and throw at the wall, straight on and along it, near and from the
+  back; take one with E; F5, walk off, F9. Insert: "What misses stays in the wall" on / off, how many may lie (64).
+  Ask: (a) Is it as deep in the wall as you expect? (b) Does it land without a gap, a jump or a second arrow beside it? (c) Does the prompt find the
+  thin shaft, also from the side? (d) After save and load, is every one still where it was, once?
+  Log: `shot: <arrow> sticks as <id>` (`falls`: in something that moves); `.. breaks: <model> has no body` = nothing to take.
+- Not there yet: arrow on the string, the sound of the flight and of what it hits; a knife that spins (its model flies as an arrow's does). A struck townsperson may fight back; the dead stay dead.
 - Reach: `mw_exterior_bevy` `level/archery_tests.rs` with made-up records and clip lengths; the level's own ids only on an install
   (`real_install_the_ranges_ids_are_what_they_should_be`, ignored). Status: awaiting owner.
 
