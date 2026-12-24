@@ -168,12 +168,15 @@ impl Run {
 }
 
 /// The box that holds the particles of `def`, `size` times as large, born between `from` and `to`.
+/// `wind`: how fast the air there moves.
 pub(crate) fn around(def: &EmitterDef, size: f32, wind: Vec3, from: Vec3, to: Vec3) -> Aabb {
     let streak = if def.facing == Facing::Velocity { def.stretch_s * def.fastest() * size } else { 0.0 };
     // It takes the wind up only as fast as its drag; at most it goes with it all its life.
-    let carried = if def.drag > 0.0 { wind * def.life_s.1 } else { Vec3::ZERO };
+    let carried = if def.drag > 0.0 { wind * def.wind * def.life_s.1 } else { Vec3::ZERO };
     let falls = Vec3::new(0.0, -def.falls_m(), 0.0);
-    let around = Vec3::splat((def.shape.reach_m() + def.flies_m() + def.widest_m()) * size + streak);
+    // An upright one stands on its place, leaning any way.
+    let card = def.widest_m() * if def.facing == Facing::Upright { def.tall + 0.5 } else { 1.0 };
+    let around = Vec3::splat((def.shape.reach_m() + def.flies_m() + card) * size + streak);
     Aabb::from_min_max(from + carried.min(Vec3::ZERO) + falls.min(Vec3::ZERO) - around, to + carried.max(Vec3::ZERO) + falls.max(Vec3::ZERO) + around)
 }
 
@@ -589,10 +592,10 @@ impl Weather<'_, '_> {
         Lights { pairs: light_pairs(self.lights.iter()), ambient: view_ambient(eye.and_then(|e| e.1), self.global.as_deref()), sky_fill, lamps }
     }
 
-    /// How the air moves there, as far as they go with it.
+    /// How the air moves there; not at all for what does not feel it.
     pub(crate) fn wind(&self, def: &EmitterDef, place: WorldPos) -> Vec3 {
         match (&self.wind, &self.origin) {
-            (Some(field), Some(origin)) if def.wind > 0.0 => field.sample(origin.0.delta_f32(place), OVER_GROUND_M) * def.wind,
+            (Some(field), Some(origin)) if def.feels_wind() => field.sample(origin.0.delta_f32(place), OVER_GROUND_M),
             _ => Vec3::ZERO,
         }
     }
@@ -680,9 +683,8 @@ pub(crate) fn show(
         let told = Numbers {
             last: run.anchor.delta_f32(run.last),
             place: run.anchor.delta_f32(run.place),
-            air: wind.extend(def.drag),
             fog: weather.fog.params,
-            ..run.numbers.lit(lit)
+            ..run.numbers.lit(lit).in_wind(def, wind)
         };
         told.write(properties.reborrow());
         if let Some(Some(lands)) = lands {

@@ -53,7 +53,7 @@ fn example_reads() {
         define(kind: "sf.fx.effect", id: "made_up_dust", value: (emitters: [
             (spawn: Rate(20), life_s: (1, 2), size_m: [(0, 0.5)], color: [(0, (1, 1, 1, 0.2))]),
             (spawn: PerMetre(3.5), shape: Box(half: (1, 2, 3)), life_s: (1, 2), size_m: [(0, 0.5)], color: [(0, (1, 1, 1, 0.2))], texture: "fx/puff.png",
-             erode: (cell_m: 0.12, rise_m_s: 1.5, bend: 0.3, feather: 0.2), core: (1, 0.8, 0.3), cover: 0.4),
+             erode: (cell_m: 0.12, rise_m_s: 1.5, bend: 0.3, feather: 0.2), core: (1, 0.8, 0.3), cover: 0.4, facing: Upright, tall: 2, lean: 0.05),
         ])),
         patch(kind: "sf.fx.effect", id: "ember_puff", set: { "max_distance_m": 25.0 }),
     ]"#;
@@ -66,6 +66,9 @@ fn example_reads() {
     let said = |e: &EmitterDef| (e.erode, e.core, e.cover);
     assert_eq!(said(&dust.emitters[0]), (None, None, None));
     assert_eq!(said(&dust.emitters[1]), (Some(Erode { cell_m: 0.12, rise_m_s: 1.5, bend: 0.3, feather: 0.2 }), Some([1.0, 0.8, 0.3]), Some(0.4)));
+    let stands = |e: &EmitterDef| (e.facing, e.tall, e.lean, e.feels_wind());
+    assert_eq!(stands(&dust.emitters[0]), (Facing::Camera, 1.0, 0.0, false));
+    assert_eq!(stands(&dust.emitters[1]), (Facing::Upright, 2.0, 0.05, true));
     assert_eq!(dust.check(), Ok(()));
     assert!(!dust.ends());
     assert_eq!(library.get(&RecordId::new("ember_puff")).unwrap().max_distance_m, 25.0);
@@ -110,6 +113,11 @@ fn bad_values_are_refused() {
     }
     refused(&|d| d.emitters[0].core = Some([1.0, -0.1, 0.0]), "core");
     refused(&|d| d.emitters[0].core = Some([1.0, f32::NAN, 0.0]), "core");
+    for bad in [0.0, -1.0, f32::NAN, f32::INFINITY] {
+        refused(&|d| d.emitters[0].tall = bad, "tall");
+    }
+    refused(&|d| d.emitters[0].lean = -0.1, "lean");
+    refused(&|d| d.emitters[0].lean = f32::NAN, "lean");
     for bad in [-0.1, 1.1, f32::NAN] {
         refused(&|d| d.emitters[0].cover = Some(bad), "cover");
     }

@@ -8,7 +8,7 @@
     if (erode.x > 0.0) {
         let seed = u32(particle.f32x3_1.y * 65535.0);
         // The picture runs up: what is at a height now was lower before.
-        let at = (vec2(uv.x - 0.5, height) * particle.size - vec2(0.0, erode.y * particle.age)) / erode.x;
+        let at = (vec2(uv.x - 0.5, height * TALL) * particle.size - vec2(0.0, erode.y * particle.age)) / erode.x;
         let blobs = (fx_blobs(at, seed) * 2.0 + fx_blobs(at * 2.0, seed + 1u)) / 3.0;
         // Nothing is pushed over the card's sides, where it would be cut.
         let aside = uv.x * 2.0 - 1.0;

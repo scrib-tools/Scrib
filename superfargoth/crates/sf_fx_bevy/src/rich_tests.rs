@@ -1,8 +1,10 @@
-//! `erode`, `core` and `cover`: that their shaders compile and what they do to the pixels, counted (llvmpipe will do).
+//! `erode`, `core`, `cover` and `facing: Upright`: that their shaders compile and what they do to the pixels, counted (llvmpipe will do).
 #![allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)] // places and pixels
 
 use bevy_hanabi::EffectAsset;
 use sf_fx::Erode;
+use sf_wind::{Wind, WindSettings};
+use sf_wind_bevy::{WindField, WindOrigin};
 
 use super::*;
 use crate::{FxSource, StandingFx};
@@ -42,12 +44,13 @@ fn only_who_says_a_word_pays_for_it() {
         let made = bevy_hanabi::EffectShaderSources::generate(&v.asset(), None, 0).unwrap();
         [made.init_shader_source, made.update_shader_source, made.render_shader_source].concat()
     };
-    let words = ["f32x4_3", "f32x3_", "erode", "core", "fx_blobs", "WORDS"];
+    let words = ["f32x4_3", "f32x3_0", "erode", "core", "fx_blobs", "WORDS"];
     for shared in [false, true] {
         for blend in [Blend::Blend, Blend::Add] {
-            for facing in [Facing::Camera, Facing::Velocity] {
+            for facing in [Facing::Camera, Facing::Velocity, Facing::Upright] {
                 let old = EmitterDef { blend, facing, ..still(1.0, RED) };
                 let text = made(&old, shared);
+                assert_eq!(text.contains("f32x3_2") && text.contains("lean"), facing == Facing::Upright);
                 assert!(!Variant::of(&old).rich && words.iter().all(|w| !text.contains(w)), "{blend:?} {facing:?}");
                 let all = [EmitterDef { erode: Some(ERODE), ..old.clone() }, EmitterDef { core: Some(BLUE), ..old.clone() }, EmitterDef { cover: Some(0.5), ..old.clone() }];
                 let rich = made(&all[0], shared);
@@ -58,43 +61,105 @@ fn only_who_says_a_word_pays_for_it() {
     }
 }
 
-/// Alone and shared, each on its own place. A card with a picture shows its left half alone.
+/// Alone (above) and shared, each on its own place. A card with a picture shows its left half alone.
 #[test]
 #[ignore = "needs a GPU adapter"]
-fn every_rich_shader_draws() {
+fn every_shader_of_the_new_words_draws() {
     let variants: Vec<Variant> = Variant::more().collect();
-    let def = |v: &Variant| EmitterDef {
-        facing: v.facing,
-        texture: v.textured.then(|| "half.png".to_owned()),
-        soft_m: if v.soft { 0.5 } else { 0.0 },
-        erode: Some(Erode { bend: 0.0, ..ERODE }),
-        core: Some([0.0, 1.0, 0.2]),
-        cover: Some(0.5),
-        ..card(Spawn::Rate(20.0), GREEN, 2.0)
+    let def = |v: &Variant| {
+        let plain = EmitterDef { facing: v.facing, texture: v.textured.then(|| "half.png".to_owned()), soft_m: if v.soft { 0.5 } else { 0.0 }, ..card(Spawn::Rate(20.0), GREEN, 2.0) };
+        let rich = EmitterDef { erode: Some(Erode { bend: 0.0, ..ERODE }), core: Some([0.0, 1.0, 0.2]), cover: Some(0.5), ..plain.clone() };
+        if v.rich { rich } else { plain }
     };
     let mut stage = Stage::new(variants.iter().enumerate().map(|(i, v)| (format!("v{i}"), def(v))).collect());
-    let place = |i: usize| i as f64 * 1.3 - 4.6;
+    let place = |i: usize, shared: bool| ((i % 8) as f64 * 1.3 - 4.6, (if shared { -2.8 } else { 1.0 }) + (i / 8) as f64 * 1.4);
     for (i, v) in variants.iter().enumerate() {
         assert_eq!(Variant::of(&def(v)), *v);
-        stage.play(&format!("v{i}"), FxPlace::World(there(place(i), 1.5)), Some(i as u64));
+        let (right, up) = place(i, false);
+        stage.play(&format!("v{i}"), FxPlace::World(there(right, up)), Some(i as u64));
         let fire = Arc::new(EffectDef { max_distance_m: 60.0, emitters: vec![def(v)] });
         let fx = StandingFx { effect: FxSource::Made(fire), offset: Vec3::ZERO, turn: Quat::IDENTITY };
-        stage.app.world_mut().spawn((fx, to_grid(there(place(i), -1.5)), Visibility::Inherited, ChildOf(stage.root)));
+        let (right, up) = place(i, true);
+        stage.app.world_mut().spawn((fx, to_grid(there(right, up)), Visibility::Inherited, ChildOf(stage.root)));
     }
     stage.wait(u32::try_from(variants.len() * 30).unwrap());
     stage.run(60);
     stage.wait(1);
     let shot = stage.shoot();
     for (i, v) in variants.iter().enumerate() {
-        for up in [1.5, -1.5] {
-            let right = place(i) as f32;
-            assert!(shot.at(right - 0.1, up, 1)[1] > 60, "{v:?} at {up}: nothing drawn");
-            assert_eq!(shot.at(right + 0.65, up, 1)[1], 0, "{v:?} at {up}: drawn beside its place");
-            if v.textured && v.facing == Facing::Camera {
-                assert!(shot.at(right + 0.12, up, 1)[1] < 20, "{v:?} at {up}: not its picture");
+        for shared in [false, true] {
+            let (right, foot) = (place(i, shared).0 as f32, place(i, shared).1 as f32);
+            // An upright one stands on its place, the others have it in their middle.
+            let up = foot + if v.facing == Facing::Upright { 0.25 } else { 0.0 };
+            assert!(shot.at(right - 0.1, up, 1)[1] > 60, "{v:?} {shared}: nothing drawn");
+            assert_eq!(shot.at(right + 0.65, up, 1)[1], 0, "{v:?} {shared}: drawn beside its place");
+            if v.textured && v.facing != Facing::Velocity {
+                assert!(shot.at(right + 0.12, up, 1)[1] < 20, "{v:?} {shared}: not its picture");
             }
         }
     }
+}
+
+/// The middle of what is lit in the row `up` metres over the middle, metres to the right; `None`: nothing is.
+fn row(shot: &Shot, up: f32) -> Option<f32> {
+    let y = (80.0 - up * 20.0) as usize;
+    let lit: Vec<f32> = (0..240).filter(|x| shot.0[y * 240 + x][..3].iter().any(|v| *v > 8)).map(|x| (x as f32 + 0.5 - 120.0) / 20.0).collect();
+    (!lit.is_empty()).then(|| lit.iter().sum::<f32>() / lit.len() as f32)
+}
+
+/// It stands on its place and is as tall as it says; the wind moves its tip by its speed times `lean` and leaves the foot, also when its
+/// particles do not fly with the wind; who is not upright does not lean.
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn wind_moves_the_tip_of_an_upright_card_and_not_its_foot() {
+    let flame = EmitterDef { facing: Facing::Upright, tall: 4.0, lean: 0.1, ..still(1.0, GREEN) };
+    let look = |speed: f32, def: &EmitterDef| {
+        let field = WindField::new(Wind { velocity: Vec2::new(speed, 0.0), gustiness: 0.0, ..default() }, WindSettings { swirl: 0.0, ..default() });
+        let blows = field.sample(Vec3::new(0.0, 0.0, -10.0), 2.0);
+        let mut stage = Stage::new(vec![("flame".into(), def.clone())]);
+        stage.app.insert_resource(field).insert_resource(WindOrigin(WorldPos::from_f64(EYE)));
+        stage.play("flame", FxPlace::World(there(0.0, -2.0)), Some(1));
+        stage.wait(1);
+        stage.run(5);
+        let shot = stage.shoot();
+        let rows = shot.0.as_chunks::<240>().0;
+        let lit = |y: &usize| rows[*y].iter().any(|p| p[1] > 8);
+        let (top, bottom) = ((0..160).find(lit).unwrap(), (0..160).rev().find(lit).unwrap());
+        (blows, [4.0 - top as f32 / 20.0, 3.95 - bottom as f32 / 20.0], row(&shot, 0.0).unwrap(), row(&shot, -1.8).unwrap())
+    };
+    let (_, still_ends, middle, foot) = look(0.0, &flame);
+    eprintln!("no wind: from {:.2} to {:.2} m, middle {middle:.2}, foot {foot:.2}", still_ends[1], still_ends[0]);
+    assert!((still_ends[0] - 2.0).abs() < 0.1 && (still_ends[1] + 2.0).abs() < 0.1, "{still_ends:?}");
+    assert!(middle.abs() < 0.06 && foot.abs() < 0.06);
+    let (blows, ends, middle, foot) = look(12.0, &flame);
+    // Along the card, half way up it has gone half as far aside as the tip, whose way is bent into the card's own length.
+    let aside = blows.x * 0.1;
+    let expected = 2.0 * aside / 4.0;
+    eprintln!("wind {blows:.2}: from {:.2} to {:.2} m, middle {middle:.2} (expected {expected:.2}), foot {foot:.2}", ends[1], ends[0]);
+    assert!(aside > 0.5 && (middle - expected).abs() < 0.08, "{middle} {expected}");
+    assert!((ends[1] - still_ends[1]).abs() < 0.11 && foot < 0.1, "the foot moved: {ends:?} {foot}");
+    assert!(ends[0] < still_ends[0], "bent over it is not as high");
+    let (_, _, middle, _) = look(12.0, &EmitterDef { lean: 0.0, ..flame });
+    assert!(middle.abs() < 0.06, "{middle}");
+}
+
+/// From right above and from beside that, its edge alone is seen: it does not lie down as a card that faces the eye does.
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn an_upright_card_does_not_lie_down_seen_from_above() {
+    let shot = |facing: Facing, aside: f64| {
+        let mut stage = Stage::new(vec![("flame".into(), EmitterDef { facing, tall: 1.0, ..still(2.0, GREEN) })]);
+        let world = stage.app.world_mut();
+        let eye = world.query_filtered::<Entity, With<Camera3d>>().single(world).unwrap();
+        world.get_mut::<Transform>(eye).unwrap().rotation = Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2);
+        stage.play("flame", FxPlace::World(WorldPos::from_f64(EYE + DVec3::new(aside, -10.0, 0.0))), Some(1));
+        stage.wait(1);
+        stage.run(5);
+        stage.shoot().lit()
+    };
+    let (lying, above, beside) = (shot(Facing::Camera, 0.0), shot(Facing::Upright, 0.0), shot(Facing::Upright, 0.5));
+    eprintln!("pixels from above: facing the eye {lying}, upright {above}, half a metre beside {beside}");
+    assert!(lying > 1000 && above < lying / 10 && beside < lying / 5, "{lying} {above} {beside}");
 }
 
 /// The less opacity, the less of the card is left, and what is left of its thickest part still covers; without the word it only pales.
@@ -202,7 +267,8 @@ fn no_pixel_is_no_number() {
         EmitterDef { core: Some([0.0; 3]), light: Light::Lit, color: fades, ..base.clone() },
         // Thinner than a pixel, and right before the eye.
         EmitterDef { erode: Some(ERODE), core: Some([1.0; 3]), size_m: vec![(0.0, 0.002)], ..base.clone() },
-        EmitterDef { erode: Some(ERODE), core: Some([1.0; 3]), size_m: vec![(0.0, 9.0)], facing: Facing::Velocity, speed: (0.0, 3.0), stretch_s: 0.2, ..base },
+        EmitterDef { erode: Some(ERODE), core: Some([1.0; 3]), cover: Some(0.0), size_m: vec![(0.0, 9.0)], facing: Facing::Velocity, speed: (0.0, 3.0), stretch_s: 0.2, ..base.clone() },
+        EmitterDef { erode: Some(ERODE), core: Some([1.0; 3]), facing: Facing::Upright, tall: 1e-3, lean: 100.0, grow_s: 0.5, ..base },
     ];
     let mut stage = Stage::new(cards.iter().enumerate().map(|(i, d)| (format!("c{i}"), d.clone())).collect());
     let mut image = Image::new_target_texture(SIZE.x, SIZE.y, TextureFormat::Rgba16Float, None);
@@ -212,7 +278,7 @@ fn no_pixel_is_no_number() {
     let eye = world.query_filtered::<Entity, With<Camera3d>>().single(world).unwrap();
     world.entity_mut(eye).insert((bevy::camera::Hdr, RenderTarget::Image(target.clone().into())));
     for i in 0..cards.len() {
-        stage.play(&format!("c{i}"), FxPlace::World(there(i as f64 * 1.5 - 3.7, 0.0)), Some(i as u64));
+        stage.play(&format!("c{i}"), FxPlace::World(there(i as f64 * 1.4 - 4.2, 0.0)), Some(i as u64));
     }
     stage.wait(60);
     stage.run(60);

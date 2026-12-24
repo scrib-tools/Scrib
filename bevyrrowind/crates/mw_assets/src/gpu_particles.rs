@@ -166,6 +166,8 @@ pub fn convert(system: &ParticleSystem, material: &StandardMaterial, picture: Op
         light,
         facing: Facing::Camera,
         stretch_s: 0.0,
+        tall: 1.0,
+        lean: 0.0,
         erode: None,
         core: None,
         cover: None,

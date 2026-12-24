@@ -80,6 +80,12 @@ pub struct EmitterDef {
     /// [`Facing::Velocity`]: how long the streak is, in seconds of its own way.
     #[serde(default)]
     pub stretch_s: f32,
+    /// [`Facing::Upright`]: its height in widths (`size_m`).
+    #[serde(default = "one")]
+    pub tall: f32,
+    /// [`Facing::Upright`]: its tip leans as far as the wind blows in this many seconds; bent over, it does not get longer.
+    #[serde(default)]
+    pub lean: f32,
     /// A picture on the card instead of the round soft one.
     #[serde(default)]
     pub texture: Option<String>,
@@ -212,6 +218,9 @@ pub enum Facing {
     Camera,
     /// To the eye, drawn out along its way (`stretch_s`).
     Velocity,
+    /// Standing on its place, straight up whatever the direction it was asked for (`tall`, `lean`); it turns to the eye only round itself,
+    /// so from right above its edge alone is seen. `start_deg` and `spin_deg_s` do nothing.
+    Upright,
 }
 
 fn default_max_distance_m() -> f32 {
@@ -220,6 +229,10 @@ fn default_max_distance_m() -> f32 {
 
 fn default_capacity() -> u32 {
     512 // tunables: const (format default; each emitter's value is data)
+}
+
+fn one() -> f32 {
+    1.0
 }
 
 fn yes() -> bool {
@@ -287,7 +300,7 @@ impl EmitterDef {
                 wrong.push(format!("{name} {v} must be 0 or more"));
             }
         };
-        for (name, v) in [("drag", self.drag), ("wind", self.wind), ("stretch_s", self.stretch_s), ("grow_s", self.grow_s), ("fade_s", self.fade_s), ("soft_m", self.soft_m)] {
+        for (name, v) in [("drag", self.drag), ("wind", self.wind), ("stretch_s", self.stretch_s), ("grow_s", self.grow_s), ("fade_s", self.fade_s), ("soft_m", self.soft_m), ("lean", self.lean)] {
             at_least_0(name, v);
         }
         at_least_0("life_s", self.life_s.0);
@@ -366,6 +379,9 @@ impl EmitterDef {
         {
             wrong.push(format!("erode cell_m {cell_m} must be above 0"));
         }
+        if !(self.tall.is_finite() && self.tall > 0.0) {
+            wrong.push(format!("tall {} must be above 0", self.tall));
+        }
         if let Some(cover) = self.cover.filter(|v| !(0.0..=1.0).contains(v)) {
             wrong.push(format!("cover {cover} must be 0 to 1"));
         }
@@ -404,6 +420,12 @@ impl EmitterDef {
     #[must_use]
     pub fn fastest(&self) -> f32 {
         self.speed.0.abs().max(self.speed.1.abs())
+    }
+
+    /// The wind does something to it.
+    #[must_use]
+    pub fn feels_wind(&self) -> bool {
+        self.wind > 0.0 || self.facing == Facing::Upright && self.lean > 0.0
     }
 
     /// The widest a card gets, metres.

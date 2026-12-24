@@ -7,7 +7,7 @@ only: nothing in the game reads it back. Built and wired, **off** (`fx.enabled`)
 
 ## How it works
 
-- **File.** Record kind `sf.fx.effect`, checked by `EffectDef::check` (`superfargoth/crates/sf_fx/src/def.rs:179`). Commented examples:
+- **File.** Record kind `sf.fx.effect`, checked by `EffectDef::check` (`superfargoth/crates/sf_fx/src/def.rs:274`). Commented examples:
   `bevyrrowind/base/records/fx/`. A mod's record folder works the same.
 - **Library.** `GameFxPlugin` (`bevyrrowind/crates/mw_fx_bevy/src/lib.rs:18`) fills `FxLibrary` from the loaded records and again on
   `RecordsChanged` (dev builds). A refused effect keeps its last good version; a reload with record errors changes nothing. What runs
@@ -39,6 +39,13 @@ only: nothing in the game reads it back. Built and wired, **off** (`fx.enabled`)
 - **Soft edges** (`soft_m` in a file, metres; 0 = cut hard): the card fades before what is solid or water. hanabi binds no depth, so
   `SceneDepth` (`superfargoth/crates/sf_render_order_bevy/src/scene_depth.rs`) copies the view's into a 960×540 picture that comes in as a texture slot; only
   in frames in which something soft runs (`pool::soft` writes `seen_by`). Any translucent may bind it.
+- **Richer cards** (`erode`, `core`, `cover`; any of them: `Variant::rich`, one premultiplied shader for all three, `shaders/fragment_rich.wgsl`).
+  `erode: (cell_m, rise_m_s, bend, feather)`: noise that runs to the card's top pushes its picture aside (by the square of the height, nothing at
+  the sides) and bites into it. How much is left is the opacity: with `erode` it no longer says how see-through a card is. `core: (r, g, b)`
+  where it is thick, lit, glowing and tinted as `color`. `cover` 0 adds, 1 covers, in place of `blend`. 44 bytes more a particle.
+- **Upright cards** (`facing: Upright`, `shaders/facing_upright.wgsl`): stand on their place along the world's up, `tall` widths high, turned to the
+  eye round themselves alone. `lean` (seconds): the tip goes wind × `lean` aside, the card gets no longer. The wind is the one `wind` uses
+  (`Weather::wind`, one for all seats of an instance); with `lean` above 0 an instance's properties are written whenever it changes.
 - **Light on `Lit` ones**, one sum per instance on the CPU: sun, moon, sky (`light_of`) and the point lights in reach (`lamp_light`, both
   `superfargoth/crates/sf_render_order_bevy/src/light.rs`). Nothing is gathered while nothing `Lit` runs.
 - **Eye, wind.** The camera is `sf_view_bevy::GameView` under a `WorldspaceRoot`; the wind is `WindField`, which the exterior keeps.
@@ -117,6 +124,8 @@ highest step reached, its size the fourth root of energy over `from_j` (`WaterFx
 - Splashes: a puddle splashes like the sea. Who dies in the water makes none, nor does a knocked-down or Delirium body (no floater).
 - Lamps: no spot lights, no shadows; one sum for all emitters that share an instance. The CPU path caps the sum at "fully lit", this one does not.
 - `mw.particles.gpu`: the models' own emitters stay hard-edged (`soft_m` 0). The cards of one instance are not sorted among themselves.
+- `erode`: up is the card's own, so `start_deg` and `spin_deg_s` turn it too; a translucent card that is eaten cannot be said.
+- An upright card is nearly gone from right above. No file uses `erode`, `core`, `cover` or `Upright` yet.
 - Soft edges hold in the game's own view; another camera that drew particles would read that view's depth. No shadow on particles. Look not seen by the owner, cost not measured ([ledger](../../ledger/particles.md)).
 
 ## Specs

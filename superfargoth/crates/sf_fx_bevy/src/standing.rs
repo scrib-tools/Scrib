@@ -488,7 +488,7 @@ pub(crate) fn stand(
             wrote = true;
         }
         let lit = lights.on(group.def(), middle, 0.5 * group.bounds.half_extents.length(), eye.pos);
-        let numbers = Numbers { place: group.middle, air: wind.extend(group.def().drag), fog: around.fog.params, ..Numbers::of(group.def(), Vec3::Y, Vec3::ONE, 1.0).lit(lit) };
+        let numbers = Numbers { place: group.middle, fog: around.fog.params, ..Numbers::of(group.def(), Vec3::Y, Vec3::ONE, 1.0).lit(lit).in_wind(group.def(), wind) };
         if numbers != group.numbers {
             numbers.write(properties.reborrow());
             group.numbers = numbers;

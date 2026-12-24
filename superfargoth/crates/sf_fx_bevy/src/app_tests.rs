@@ -92,6 +92,8 @@ fn card(spawn: Spawn, color: [f32; 4], life: f32) -> EmitterDef {
         light: Light::Glow { nits: 0.0, on_screen: 1.0 },
         facing: Facing::Camera,
         stretch_s: 0.0,
+        tall: 1.0,
+        lean: 0.0,
         soft_m: 0.0,
         texture: None,
         erode: None,

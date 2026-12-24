@@ -71,14 +71,20 @@ impl Variant {
     /// The shaders on top of [`Self::all`], each in the smallest size.
     #[cfg(test)]
     pub(crate) fn more() -> impl Iterator<Item = Self> {
-        Self::all().filter(|v| v.blend == Blend::Blend && v.capacity == CLASSES[0]).map(|v| Self { rich: true, ..v })
+        let blends = || Self::all().filter(|v| v.blend == Blend::Blend && v.capacity == CLASSES[0]);
+        let upright = move |rich| blends().filter(|v| v.facing == Facing::Camera).map(move |v| Self { facing: Facing::Upright, rich, ..v });
+        blends().map(|v| Self { rich: true, ..v }).chain(upright(false)).chain(upright(true))
+    }
+
+    fn upright(self) -> bool {
+        self.facing == Facing::Upright
     }
 
     /// Cards simulated from their anchor. Alone on screen or not: one that waits unseen still empties. A shared one that is hidden
     /// stands still.
     pub(crate) fn asset(self) -> EffectAsset {
         let mut module = Module::default();
-        for (name, v) in (Numbers { rich: self.rich.then(Rich::default), ..Numbers::default() }).slots() {
+        for (name, v) in (Numbers { rich: self.rich.then(Rich::default), lean: self.upright().then_some(Vec3::ZERO), ..Numbers::default() }).slots() {
             module.add_property(name, v.into());
         }
         if self.lands {
@@ -102,7 +108,7 @@ impl Variant {
             module.add_texture_slot("landing", SlotDimension::D2);
             1 + usize::from(self.textured) + usize::from(self.soft)
         });
-        let look = Look { add: self.blend == Blend::Add, streak: self.facing == Facing::Velocity, textured: self.textured, soft: self.soft, rich: self.rich };
+        let look = Look { add: self.blend == Blend::Add, facing: self.facing, textured: self.textured, soft: self.soft, rich: self.rich };
         let alpha = match (self.rich, look.add) {
             (true, _) => AlphaMode::Premultiply,
             (_, true) => AlphaMode::Add,
@@ -113,8 +119,8 @@ impl Variant {
             .with_simulation_space(SimulationSpace::Local)
             .with_simulation_condition(if self.shared { SimulationCondition::WhenVisible } else { SimulationCondition::Always })
             .with_alpha_mode(alpha)
-            .init(Motion { init: true, shared: self.shared, rich: self.rich, landing })
-            .update(Motion { init: false, shared: self.shared, rich: self.rich, landing })
+            .init(Motion { init: true, shared: self.shared, rich: self.rich, upright: self.upright(), landing })
+            .update(Motion { init: false, shared: self.shared, rich: self.rich, upright: self.upright(), landing })
             .render(look)
     }
 
@@ -131,7 +137,7 @@ const ATTRIBUTES: &[Attribute] = &[
     Attribute::LIFETIME,
     Attribute::SIZE,
     Attribute::HDR_COLOR,
-    // The fog's params; the emitter's place and the stretch; nits and brightness on screen.
+    // The fog's params; the emitter's place and the stretch (upright: its height in widths); nits and brightness on screen.
     Attribute::F32X4_0,
     Attribute::F32X4_1,
     Attribute::F32X2_0,
@@ -143,16 +149,24 @@ const ATTRIBUTES: &[Attribute] = &[
 /// What a rich card carries on top: [`Rich::erode`]; the core's colour; cover, its noise's seed, whether there is a core.
 const RICH: &[Attribute] = &[Attribute::F32X4_3, Attribute::F32X3_0, Attribute::F32X3_1];
 
-fn attributes(rich: bool) -> Cow<'static, [Attribute]> {
-    if rich { [ATTRIBUTES, RICH].concat().into() } else { Cow::Borrowed(ATTRIBUTES) }
+/// What an upright one does: how far its tip leans, metres.
+const UPRIGHT: &[Attribute] = &[Attribute::F32X3_2];
+
+fn attributes(rich: bool, upright: bool) -> Cow<'static, [Attribute]> {
+    match (rich, upright) {
+        (false, false) => Cow::Borrowed(ATTRIBUTES),
+        _ => [ATTRIBUTES, if rich { RICH } else { &[] }, if upright { UPRIGHT } else { &[] }].concat().into(),
+    }
 }
 
 /// How particles are born, and how they move.
 #[derive(Clone, Copy, Debug, Reflect)]
+#[allow(clippy::struct_excessive_bools)] // each picks a piece of the shader
 struct Motion {
     init: bool,
     shared: bool,
     rich: bool,
+    upright: bool,
     /// The texture slot of the map of where things land, for what is born there.
     landing: Option<usize>,
 }
@@ -163,7 +177,7 @@ impl Modifier for Motion {
     }
 
     fn attributes(&self) -> Cow<'_, [Attribute]> {
-        attributes(self.rich)
+        attributes(self.rich, self.upright)
     }
 
     fn boxed_clone(&self) -> BoxedModifier {
@@ -196,7 +210,12 @@ impl Modifier for Motion {
             (true, true) => include_str!("shaders/rich_init.wgsl"),
             (true, false) => include_str!("shaders/rich_update.wgsl"),
         };
-        to.main_code += &main.replace("WORDS\n", words).replace("SEAT\n", &seat.replace("SEATS", &SEATS.to_string())).replace("LANDING\n", &landing);
+        let stands = match (self.upright, self.init) {
+            (false, _) => "",
+            (true, true) => include_str!("shaders/upright_init.wgsl"),
+            (true, false) => include_str!("shaders/upright_update.wgsl"),
+        };
+        to.main_code += &main.replace("WORDS\n", &[words, stands].concat()).replace("SEAT\n", &seat.replace("SEATS", &SEATS.to_string())).replace("LANDING\n", &landing);
         Ok(())
     }
 }
@@ -215,7 +234,8 @@ fn seat_text() -> String {
 #[allow(clippy::struct_excessive_bools)] // each picks a piece of the shader
 struct Look {
     add: bool,
-    streak: bool,
+    #[reflect(ignore)]
+    facing: Facing,
     textured: bool,
     soft: bool,
     rich: bool,
@@ -239,7 +259,7 @@ impl Modifier for Look {
     }
 
     fn attributes(&self) -> Cow<'_, [Attribute]> {
-        attributes(self.rich)
+        attributes(self.rich, self.facing == Facing::Upright)
     }
 
     fn boxed_clone(&self) -> BoxedModifier {
@@ -256,20 +276,22 @@ impl RenderModifier for Look {
         to.set_needs_uv();
         to.render_extra += &sf_render_order_bevy::particle_fog_text();
         to.render_extra += if self.add { include_str!("shaders/fogged_add.wgsl") } else { include_str!("shaders/fogged_blend.wgsl") };
-        let facing = match (self.streak, self.rich) {
-            (false, _) => include_str!("shaders/facing_camera.wgsl"),
-            (true, true) => include_str!("shaders/facing_velocity.wgsl"),
-            (true, false) => concat!(include_str!("shaders/facing_velocity.wgsl"), include_str!("shaders/streak_fog.wgsl")),
+        let streak = self.facing == Facing::Velocity;
+        let facing = match (self.facing, self.rich) {
+            (Facing::Camera, _) => include_str!("shaders/facing_camera.wgsl"),
+            (Facing::Upright, _) => include_str!("shaders/facing_upright.wgsl"),
+            (Facing::Velocity, true) => include_str!("shaders/facing_velocity.wgsl"),
+            (Facing::Velocity, false) => concat!(include_str!("shaders/facing_velocity.wgsl"), include_str!("shaders/streak_fog.wgsl")),
         };
         to.vertex_code += &include_str!("shaders/vertex.wgsl").replace("FACING", facing);
         if self.rich {
             to.render_extra += include_str!("shaders/rich_lib.wgsl");
             let picture = if self.textured { "textureSample(material_texture_1, material_sampler_1, uv)" } else { "vec4(1.0, 1.0, 1.0, max(1.0 - dot(uv * 2.0 - 1.0, uv * 2.0 - 1.0), 0.0))" };
-            to.fragment_code += &include_str!("shaders/fragment_rich.wgsl").replace("PICTURE", picture);
+            to.fragment_code += &include_str!("shaders/fragment_rich.wgsl").replace("PICTURE", picture).replace("TALL", if self.facing == Facing::Upright { "particle.f32x4_1.w" } else { "1.0" });
         } else {
             to.fragment_code += if self.textured { include_str!("shaders/fragment_texture.wgsl") } else { include_str!("shaders/fragment_round.wgsl") };
         }
-        if !self.streak || self.soft || self.rich {
+        if !streak || self.soft || self.rich {
             to.set_needs_particle_fragment();
         }
         if self.soft {
@@ -277,7 +299,7 @@ impl RenderModifier for Look {
         }
         if self.rich {
             to.fragment_code += include_str!("shaders/fragment_rich_fog.wgsl");
-        } else if !self.streak {
+        } else if !streak {
             to.fragment_code += include_str!("shaders/fragment_fog.wgsl");
         }
         Ok(())
@@ -309,7 +331,7 @@ pub(crate) struct Numbers {
     pub born: Vec4,
     /// The air: its velocity as far as the particles go with it, m/s, and its drag, 1/s.
     pub air: Vec4,
-    /// Nits, brightness on screen, stretch in seconds, share of gravity.
+    /// Nits, brightness on screen, stretch in seconds (upright: height in widths), share of gravity.
     pub shown: Vec4,
     /// The keys: their times, their values.
     pub size: [Vec4; 2],
@@ -325,6 +347,8 @@ pub(crate) struct Numbers {
     pub angle: Vec4,
     /// [`sf_render_order_bevy::TranslucentFog::params`].
     pub fog: Vec4,
+    /// Of an upright card: how far its tip leans, metres ([`Self::in_wind`]).
+    pub lean: Option<Vec3>,
     /// Of a [`Variant::rich`] card.
     pub rich: Option<Rich>,
 }
@@ -385,6 +409,7 @@ impl Numbers {
             Light::Lit => (1.0, 0.0),
             Light::Glow { nits, on_screen } => (nits, on_screen),
         };
+        let upright = def.facing == Facing::Upright;
         let sizes: [_; MAX_KEYS] = padded(&def.size_m);
         let colors: [_; MAX_COLOR_KEYS] = padded(&def.color);
         let times = |from: usize| Vec4::from_array(std::array::from_fn(|i| colors[from + i].0));
@@ -393,7 +418,7 @@ impl Numbers {
             shape,
             born: Vec4::new(def.speed.0 * size, def.speed.1 * size, def.life_s.0, def.life_s.1),
             air: Vec4::new(0.0, 0.0, 0.0, def.drag),
-            shown: Vec4::new(nits, on_screen, def.stretch_s, def.gravity),
+            shown: Vec4::new(nits, on_screen, if upright { def.tall } else { def.stretch_s }, def.gravity),
             size: [Vec4::from_array(sizes.map(|k| k.0)), Vec4::from_array(sizes.map(|k| k.1)) * size],
             color_t: [times(0), times(4)],
             color: colors.map(|(_, c)| Vec4::from_array(c) * tint.extend(1.0)),
@@ -401,9 +426,17 @@ impl Numbers {
             pull: (Vec3::from_array(def.pull) * size).extend(f32::from(u8::from(def.clings))),
             card: Vec4::new(def.grow_s, def.fade_s, def.soft_m * size, f32::from(u8::from(def.core.is_some()))),
             angle: Vec4::new(def.start_deg.0, def.start_deg.1, def.spin_deg_s, 0.0) * DEGREE,
+            lean: upright.then_some(Vec3::ZERO),
             rich: Variant::of(def).rich.then(|| Rich::of(def, size)).map(|r| Rich { core: r.core * tint.extend(1.0), ..r }),
             ..Self::default()
         }
+    }
+
+    /// In air that moves at `wind`, m/s: what of `def` goes with it, and how far it leans.
+    pub(crate) fn in_wind(mut self, def: &EmitterDef, wind: Vec3) -> Self {
+        self.air = (wind * def.wind).extend(def.drag);
+        self.lean = self.lean.map(|_| wind.with_y(0.0) * def.lean);
+        self
     }
 
     /// Under this light (radiance before exposure).
@@ -442,6 +475,7 @@ impl Numbers {
             ("fog", self.fog),
         ]
         .into_iter()
+        .chain(self.lean.map(|v| ("lean", v.extend(0.0))))
         .chain(self.rich.map(|r| r.slots()).into_iter().flatten())
     }
 

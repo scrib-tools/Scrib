@@ -12,6 +12,10 @@ Slices 2-6 built, off. (D) = the agents' choice, owner to confirm. `H/` = `bevy_
 - OpenMW: ids on the magic effect (cast, bolt, hit, area; `mwmechanics/spellcasting.cpp:66,443,521`, `mwworld/projectilemanager.cpp:153`).
 - Source: surface type to effect (source-sdk-2013 `fx_impact.cpp:219`).
 - Godot: shape, velocity, damping, scale (`particle_process_material.h:51-91`).
+- Fire (read 2026-12-24): noise-eroded cards, no picture sheet, no raymarching, no texture file; our own noise, no code taken.
+  - [Unity Bonfire](https://github.com/Unity-Technologies/VisualEffectGraph-Samples/blob/bcd8004/Assets/Samples/BonFire/VFX/Shaders/BonfireFlame.shadergraph) (behaviour only): a still picture bent by noise that runs up, by the height squared, then picture × alpha through a threshold with a feather. Here `erode`.
+  - [PYROLUX](https://github.com/kai777123/godot-4-free-fire-vfx/blob/2576f34/addons/pyrolux_fx/shaders/pyrolux_tongue.gdshader) (MIT): tongues without a texture, on their root, leaning with the wind, colour a pixel from heat. Here `Upright`, `lean`, `core`.
+  - [Valve SpriteCard](https://github.com/ValveSoftware/source-sdk-2013/blob/20709ee/src/materialsystem/stdshaders/spritecard.cpp) (behaviour only): add over blend, cards that turn only round the vertical. Here `cover`, `Upright`.
 
 ## File
 (D) Own RON, record kind `sf.fx.effect` (readable, patchable), a file each in `records/fx/` (`sf_mods/src/adapter.rs:149`).
@@ -30,9 +34,12 @@ Slices 2-6 built, off. (D) = the agents' choice, owner to confirm. `H/` = `bevy_
 ```
 - Also: shape `Aimed(half, tilt_deg: (a, b), turn_deg: (a, b))`; `pull: (x, y, z)`, m/s² in the emitter's axes; `grow_s`, `fade_s`; `start_deg: (a, b)`,
   `spin_deg_s`; `clings: true` (goes with the emitter). `color` takes up to 8 keys.
+- Built 2026-12-24, optional, absent = the same shader as before: `erode: (cell_m: 0.1, rise_m_s: 1.5, bend: 0.3, feather: 0.2)`, `core: (r, g, b)`,
+  `cover: 0.3`; `facing: Upright, tall: 2.0, lean: 0.05`. Their numbers are particle attributes, not constants in the shader: seats of one instance
+  differ in size, `core` takes light and tint, and a saved number needs no new pipeline.
 - A wrong record is an error at its line, the rest apply (`sf_mods/src/native.rs:14`). `EffectDef::check`
   refuses NaN, negatives (gravity apart: smoke rises), no emitters, > 4 keys, capacity > 4096: `error!`, skipped. A bad reload keeps the last good one.
-- Numbers are effect properties; only blend, facing, texture or not, and capacity class (64, 512, 4096) pick an `EffectAsset`: a
+- Numbers are effect properties; only blend, facing, texture or not, a rich card or not, and capacity class (64, 512, 4096) pick an `EffectAsset`: a
   new file rarely compiles a shader. `texture` = an asset server path. `soft_m`: metres over which a card fades before what is solid
   (`SceneDepth`, a shader of its own).
 
@@ -125,4 +132,11 @@ Tatarchuk 2006, Lagarde 2012 and fxguide on Remember Me could not be opened from
 2. **Files, pool, game**: built; tests in the three crates (llvmpipe too).
 3-5. **Spells**, **hits**, **splashes**: built; `R/fx_tests.rs`, `tests_{hit,surface}_fx.rs`, `water_fx_tests.rs`.
 7. **Standing**: built (`standing_tests.rs`). A model's emitters as `EffectDef`: built, `mw_assets/src/gpu_particles.rs`, off (`mw.particles.gpu`).
+8. **Fire**: the words built (`rich_tests.rs`), nobody has seen them. Left: the files `torch_flame`, `campfire`, `standing` on
+   level `fire-lab` beside the old ones. To start from, all Guesses:
+   - Torch 0.55 × 0.26 m: 4 `Upright` tongues, 8 embers (`Velocity`), 5 smoke as in `smoke_column.ron`. Campfire: 3-7 tongues 1.5 times as tall as wide.
+   - Embers live 0.5-2 s and rise at 1-3 m/s; smoke 4-5.5 s, 1-1.5 m/s. sRGB, to be made linear: edge 0.85 0.16 0.02, body 1 0.5 0.08, core 1 0.9 0.55.
+   - Light: the numbers of the game's emitter class `flame` (emitters.md E2: `Glow(nits: 115.2, on_screen: 0.25)`).
+   - Each new file also gets a stand on level `particles`, whose test allows 64 instances: look at `has_stand` (`level/effects.rs`), leave test and budget.
+   - After them: lamp flicker, heat haze, cloth, motion-vector sheets, six-way smoke light, model emitters mapped to these files.
 6. **Level** `particles`: built, a stand per loaded effect; `level/effects_tests.rs`. Left: look, cost.
