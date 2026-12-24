@@ -415,13 +415,14 @@ fn display(
     active: Option<Res<ActiveWorldspace>>,
     (cell, records): (Option<Res<PlayerCell>>, Option<Res<ItemRecords>>),
     clock: Option<Res<GameClock>>,
-    (calendar, sky, identity): (Option<Res<CalendarView>>, Option<Res<SkyConfig>>, Option<Res<PlayerIdentity>>),
+    (calendar, sky): (Option<Res<CalendarView>>, Option<Res<SkyConfig>>),
+    identity: Option<Res<PlayerIdentity>>,
     mut display: ResMut<SaveDisplay>,
     mut labelled: Local<Option<WorldspaceId>>,
 ) {
     let name = identity.as_ref().map_or("", |i| i.name.as_str());
     if display.character_name != name {
-        display.character_name = name.to_owned();
+        name.clone_into(&mut display.character_name);
     }
     let here = active.and_then(|a| a.0.clone());
     // `PlayerCell` changes only when the player crosses into another cell.
