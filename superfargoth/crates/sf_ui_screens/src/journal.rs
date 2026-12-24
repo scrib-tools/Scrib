@@ -28,7 +28,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_text::{TextBackgroundColor, TextColor, TextLayout, TextSpan};
 use bevy_ui::prelude::*;
-use bevy_ui::ComputedNode;
+use bevy_ui::{ComputedNode, LayoutConfig};
 use bevy_input_focus::InputFocus;
 use bevy_ui_widgets::Activate;
 use sf_rpg::tracked::TrackCommand;
@@ -98,7 +98,7 @@ impl<R: JournalSource> Plugin for JournalUiPlugin<R> {
         app.add_message::<JournalSeenChanged>()
             .add_message::<TrackAsked>()
             .add_observer(on_journal_button)
-            .add_observer(book::on_close)
+            .add_observer(book::on_wheel)
             .add_systems(Update, spawn_journal.in_set(ScreenSystems::Spawn).in_set(New::Journal))
             .add_systems(Update, journal_input.in_set(ScreenSystems::Input).in_set(Told::Journal))
             .add_systems(
@@ -368,7 +368,8 @@ pub(crate) fn spawn_journal(
 fn spawn_filters(commands: &mut Commands, parent: Entity, labels: &ScreenLabels, colors: &ScreenColors) {
     for (text, filter) in [(&labels.active, QuestFilter::Active), (&labels.finished, QuestFilter::Finished), (&labels.all, QuestFilter::All)] {
         let (e, _) = spawn_button(commands, Some(parent), "sf-journal-filter", text.clone(), colors);
-        commands.entity(e).insert(JournalButton(JournalIntent::QuestFilter(filter)));
+        // Words longer than the leaf wrap in their button.
+        commands.entity(e).insert(JournalButton(JournalIntent::QuestFilter(filter))).entry::<Node>().and_modify(|mut n| n.max_width = Val::Percent(100.0));
     }
 }
 
@@ -897,7 +898,9 @@ fn sync_rows(
     parts
         .rows
         .sync(commands, keys.iter().cloned(), |commands, id| {
-            let (e, _) = spawn_button(commands, None, "sf-journal-row", "", colors);
+            let (e, name) = spawn_button(commands, None, "sf-journal-row", "", colors);
+            // Drawn at the exact width it was measured at, or a long name can lose its last line (docs/ledger/ui.md 2026-12-24).
+            commands.entity(name).insert(LayoutConfig { use_rounding: false });
             commands.entity(e).insert(JournalButton(intent(id)));
             e
         });
