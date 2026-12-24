@@ -14,11 +14,12 @@
 //! - The sheet is where its use has it, and not drawn before it is. The camera looks at it ([`CameraFrame`]).
 //! - The page's image has as many rows as the page covers on the screen (up to `ui.held_page.image_px_max`).
 //! - The mouse's free cursor points at the page, unless a screen above the page's takes the input (a message box) or the cursor
-//!   is on a node that [`CoversPages`]. With a gamepad a stick does, on a page that asks for it (`stick_pointer`).
+//!   is on a node that [`CoversPages`]; a drag stays on the side it began. With a gamepad a stick does, on a page that asks for it (`stick_pointer`).
 //! - The paper has a light of its own (`ui.held_page.min_page_luminance`), the same in every light: Bevy adds a material's
 //!   emission after the exposure, so it is a share of the screen's white, lost in the day and enough at night.
 //!
-//! **It is put away** when the screen left the stack, or ([`Ended`]) the holder is hit, down, falls, swims, draws a weapon or
+//! **It is put away** when the screen left the stack, or ([`Ended`]) another screen opened above it on its own layer (a message
+//! box over the menus does not count), the holder is hit, down, falls, swims, draws a weapon or
 //! makes a move that needs its hands, its use ends or does not begin, or holder, camera or world are gone; then the screen
 //! closes too. All of that is one thing: the sheet is despawned, by whomever, and [`put_away`] cleans up after it.
 //!
@@ -37,6 +38,8 @@ use bevy_camera::Camera;
 use bevy_color::{Color, ColorToComponents, LinearRgba};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+use bevy_input::ButtonInput;
+use bevy_input::mouse::MouseButton;
 use bevy_light::NotShadowCaster;
 use bevy_log::{info, warn};
 use bevy_math::{Quat, Vec2, Vec3};
@@ -57,7 +60,7 @@ use sf_interaction_bevy::{ActiveUse, HeldProp, ObjectUseData, ObjectUseSystems, 
 use sf_physics_bevy::{HeldAttach, Holder};
 use sf_records::RecordId;
 use sf_tunables_bevy::TunablesAppExt;
-use sf_ui::Device;
+use sf_ui::{Device, Layer, ScreenStack};
 use sf_ui_bevy::motion::UiCue;
 use sf_ui_bevy::page::{Page, PageAim, PagePointer, PageSurface, PageSystems, Pages, view_ray};
 use sf_ui_bevy::{InputMode, ScreenStackRes, UiAction};
@@ -131,6 +134,8 @@ pub struct HolderStruck {
 pub enum Ended {
     /// Its screen left the stack.
     Closed,
+    /// Another screen is above its own on the same layer: nobody would see the page.
+    Covered,
     Busy(Busy),
     /// The use ended, or never began.
     Use,
@@ -324,12 +329,17 @@ fn aim(
     windows: Query<&Window, With<PrimaryWindow>>,
     screens: Res<ScreenStackRes>,
     covers: Query<(&ComputedNode, &UiGlobalTransform, &InheritedVisibility), With<CoversPages>>,
+    buttons: Option<Res<ButtonInput<MouseButton>>>,
+    mut covered: Local<bool>,
     mut pointer: ResMut<PagePointer>,
 ) {
     let Some((sheet, page)) = held.iter().next() else { return };
     let physical = windows.iter().next().and_then(Window::physical_cursor_position);
-    let covered = physical.is_some_and(|at| covers.iter().any(|(node, place, seen)| seen.get() && node.contains_point(*place, at)));
-    pointer.aim = if covered || screens.0.input_target().is_some_and(|top| top.id.as_str() != page.screen) {
+    // A button down since an earlier frame: what it drags (a slider, the map) keeps the mouse past the panel's edge.
+    if buttons.is_none_or(|b| b.get_pressed().next().is_none()) {
+        *covered = physical.is_some_and(|at| covers.iter().any(|(node, place, seen)| seen.get() && node.contains_point(*place, at)));
+    }
+    pointer.aim = if *covered || screens.0.input_target().is_some_and(|top| top.id.as_str() != page.screen) {
         PageAim::Off
     } else if mode.is_some_and(|m| m.0 == Device::Gamepad) {
         let stick = data.page(&page.page).is_some_and(|d| d.stick_pointer);
@@ -339,6 +349,12 @@ fn aim(
         let view = cameras.get(page.camera).ok();
         cursor.zip(view).and_then(|(at, (camera, eye))| view_ray(camera, eye, Some(at))).map_or(PageAim::Off, PageAim::Ray)
     };
+}
+
+/// Whether another screen is above `screen` on its own layer.
+fn is_under(stack: &ScreenStack, screen: &str) -> bool {
+    let own = Layer::ALL.iter().map(|l| stack.layer(*l)).find(|on| on.iter().any(|s| s.id.as_str() == screen));
+    own.and_then(<[_]>::last).is_some_and(|top| top.id.as_str() != screen)
 }
 
 /// Whether each page is still held (crate docs).
@@ -362,6 +378,9 @@ fn watch(
         let why = 'why: {
             if !stack.0.is_open(&page.screen) {
                 break 'why Some(Ended::Closed);
+            }
+            if is_under(&stack.0, &page.screen) {
+                break 'why Some(Ended::Covered);
             }
             let Ok((character, using, world)) = holders.get(page.holder) else { break 'why Some(Ended::Gone) };
             if world.map(ChildOf::parent) != parent.map(ChildOf::parent) || cameras.get(page.camera).is_err() {
