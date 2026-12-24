@@ -1,10 +1,11 @@
 //! Click-select (Bethesda console style), the selection box, and commands on the selection.
 //!
 //! A left click with the console open casts a ray from the camera through the cursor
-//! ([`ConsolePick`]); the nearest visible mesh it hits selects its nearest [`PickRoot`]
-//! ancestor (the app marks its placed objects), or the mesh itself; a miss deselects.
-//! The ray cast is `bevy_picking`'s [`MeshRayCast`], run once per click: no picking backend
-//! raycasting every frame.
+//! ([`ConsolePick`]); the nearest thing it meets is selected and named in the console, a miss
+//! deselects. What it meets is asked of the app's pickers ([`crate::pick`]) and of the visible
+//! meshes the main world can read (not those uploaded for rendering only): a hit mesh selects
+//! its nearest [`PickRoot`] ancestor, or itself. The mesh cast is `bevy_picking`'s
+//! [`MeshRayCast`], run once per click: no picking backend raycasting every frame.
 
 use bevy_app::{App, PostUpdate, PreUpdate};
 use bevy_asset::Assets;
@@ -12,6 +13,7 @@ use bevy_camera::primitives::Aabb;
 use bevy_camera::visibility::Visibility;
 use bevy_camera::{Camera, Camera3d};
 use bevy_color::Color;
+use bevy_ecs::message::MessageCursor;
 use bevy_ecs::prelude::*;
 use bevy_ecs::reflect::ReflectComponent;
 use bevy_gizmos::config::GizmoConfigStore;
@@ -31,7 +33,7 @@ use bevy_window::{PrimaryWindow, Window};
 use sf_console::{ArgKind, CommandSpec, Param};
 
 use super::{BlocksPick, ConsoleInputSystems, over_panel};
-use crate::{ConsoleAppExt, ConsoleOpen, ConsoleSystems};
+use crate::{ConsoleAppExt, ConsoleOpen, ConsolePickers, ConsoleSystems, DevConsole, PickHit};
 
 /// The selected entity (the console's "current reference").
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -78,7 +80,7 @@ pub(super) fn build(app: &mut App) {
             PreUpdate,
             (
                 apply_pick
-                    .run_if(resource_exists::<Assets<Mesh>>)
+                    .run_if(on_message::<ConsolePick>)
                     .after(click_to_pick)
                     .in_set(ConsoleInputSystems),
                 forget_despawned.before(ConsoleSystems),
@@ -149,22 +151,74 @@ pub(super) fn click_to_pick(
     }
 }
 
-/// The nearest visible mesh along each pick ray selects its [`PickRoot`] (or itself).
-fn apply_pick(
-    mut picks: MessageReader<ConsolePick>,
+/// How far behind a hit without an entity of its own something still counts as the same thing:
+/// a collision shape and the surface drawn on it are not flush.
+// tunables: const (tolerance between two descriptions of one surface, metres)
+const FLUSH_M: f32 = 0.05;
+
+/// The nearest thing along each pick ray, of the pickers and the readable meshes, is selected
+/// and named in the console.
+fn apply_pick(world: &mut World, mut cursor: Local<MessageCursor<ConsolePick>>) {
+    let rays: Vec<Ray3d> = cursor
+        .read(world.resource::<Messages<ConsolePick>>())
+        .map(|pick| pick.ray)
+        .collect();
+    for ray in rays {
+        let (mut hits, mut errors) = ConsolePickers::cast(world, ray);
+        if world.contains_resource::<Assets<Mesh>>() {
+            match world.run_system_cached_with(cast_meshes, ray) {
+                Ok(Some((mesh, distance))) => add_mesh_hit(world, &mut hits, mesh, distance),
+                Ok(None) => {}
+                Err(e) => errors.push(format!("the mesh cast did not run: {e}")),
+            }
+        }
+        let hit = nearest(hits);
+        let entity = hit.as_ref().and_then(|h| h.entity);
+        let line = match (entity, hit.and_then(|h| h.label)) {
+            (Some(e), Some(label)) => format!("selected {label} ({e})"),
+            (Some(e), None) => format!("selected {}", label(world, e)),
+            (None, Some(label)) => format!("nothing to select: {label}"),
+            (None, None) => "nothing there".to_owned(),
+        };
+        world.resource_mut::<ConsoleSelection>().0 = entity;
+        let mut console = world.resource_mut::<DevConsole>();
+        for e in errors {
+            console.log_mut().error(&e);
+        }
+        console.log_mut().info(&line);
+    }
+}
+
+/// The nearest visible mesh the main world can read: its [`PickRoot`] (or itself), and how far.
+fn cast_meshes(
+    In(ray): In<Ray3d>,
     mut ray_cast: MeshRayCast,
     parents: Query<&ChildOf>,
     roots: Query<(), With<PickRoot>>,
-    mut selection: ResMut<ConsoleSelection>,
-) {
-    for pick in picks.read() {
-        let settings = MeshRayCastSettings::default().with_visibility(RayCastVisibility::Visible);
-        let hit = ray_cast
-            .cast_ray(pick.ray, &settings)
-            .first()
-            .map(|(e, _)| *e);
-        selection.0 = hit.map(|e| pick_root(e, &parents, &roots));
+) -> Option<(Entity, f32)> {
+    let settings = MeshRayCastSettings::default().with_visibility(RayCastVisibility::Visible);
+    let (e, hit) = ray_cast.cast_ray(ray, &settings).first()?;
+    Some((pick_root(*e, &parents, &roots), hit.distance))
+}
+
+/// A mesh of something a picker already found is that thing, as near as the nearer of the two.
+fn add_mesh_hit(world: &World, hits: &mut Vec<PickHit>, mesh: Entity, distance: f32) {
+    let mut above = std::iter::successors(Some(mesh), |&e| world.get::<ChildOf>(e).map(ChildOf::parent));
+    let whole = above.find_map(|e| hits.iter().position(|h| h.entity == Some(e)));
+    match whole {
+        Some(i) => hits[i].distance = hits[i].distance.min(distance),
+        None => hits.push(PickHit {
+            entity: Some(mesh),
+            distance,
+            label: None,
+        }),
     }
+}
+
+/// The nearest hit; one without an entity gives way to what lies flush with it ([`FLUSH_M`]).
+fn nearest(hits: Vec<PickHit>) -> Option<PickHit> {
+    let at = |h: &PickHit| h.distance + if h.entity.is_none() { FLUSH_M } else { 0.0 };
+    hits.into_iter().min_by(|a, b| at(a).total_cmp(&at(b)))
 }
 
 /// The nearest ancestor of `hit` (itself included) marked [`PickRoot`], else `hit`.

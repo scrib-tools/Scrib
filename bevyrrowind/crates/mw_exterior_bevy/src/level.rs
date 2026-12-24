@@ -454,17 +454,6 @@ pub struct LevelProp {
     pub interact: Option<String>,
 }
 
-/// What an object's own fields ask of its entity.
-fn mark(spawned: &mut EntityCommands, object: &sf_level::Object) {
-    // Ground and floors the surface layer's shelter maps would otherwise take for a roof.
-    if object.no_shelter {
-        spawned.insert(sf_surface_bevy::NoSurfaceShelter);
-    }
-    if let Some(sheet) = held::LevelHeld::of(object) {
-        spawned.insert((sheet, sf_sky_bevy::lamp_cache::LampShadowMobility::Movable));
-    }
-}
-
 #[allow(clippy::too_many_arguments)] // system parameters
 fn spawn(
     mut commands: Commands,
@@ -570,7 +559,7 @@ fn spawn(
             // it movable, `shadow_lab::animate_movers`).
             spawned.insert(sf_sky_bevy::lamp_cache::LampShadowMobility::Static);
         }
-        mark(&mut spawned, object);
+        mark(&mut spawned, object, ws, hit);
     }
     spawn_dummies(&mut commands, level, entry.root);
     commands.insert_resource(FixedBodies(fixed));
@@ -582,6 +571,21 @@ fn spawn(
         level.actors.len(),
         started.elapsed().as_secs_f64() * 1e3
     );
+}
+
+/// What other systems read off a level object: `no_shelter` (ground and floors the surface layer's shelter maps would
+/// otherwise take for a roof), the sheet it is held as, and its body, by which the console's click finds it (its mesh is the
+/// renderer's alone).
+fn mark(spawned: &mut EntityCommands, object: &sf_level::Object, ws: &WorldspaceId, body: Option<BodyId>) {
+    if object.no_shelter {
+        spawned.insert(sf_surface_bevy::NoSurfaceShelter);
+    }
+    if let Some(sheet) = held::LevelHeld::of(object) {
+        spawned.insert((sheet, sf_sky_bevy::lamp_cache::LampShadowMobility::Movable));
+    }
+    if let Some(id) = body {
+        spawned.insert(mw_player_bevy::console_pick::BodyVisual { worldspace: ws.clone(), id });
+    }
 }
 
 /// The grid material of `colour`, one per colour of the level (`palette`).

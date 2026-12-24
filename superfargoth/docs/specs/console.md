@@ -7,7 +7,7 @@ Crates: `sf_console` (Bevy-free: registry, variables, binding, completion, histo
 the bevy_ui front end, click-select, inspector)
 
 <!-- agent-summary -->
-> **Agent summary (2026-10-26).** Status: core, bevy_ui overlay, click-select/inspector and MWScript fallback built; ROADMAP 1.13 [~]; CO-1 partial (COC interiors only, no paste, suggestion keys). Left: `set x to y`, exterior `coc`, other `--off` switches as variables. Not built: saved variables/config file, Luau command, cheat policy ("Open questions").
+> **Agent summary (2026-10-26).** Status: core, bevy_ui overlay, click-select/inspector and MWScript fallback built; ROADMAP 1.13 [~]; CO-1 partial (COC interiors only, no paste, suggestion keys). `set x to y` built 2026-12-24. Left: exterior `coc`, other `--off` switches as variables. Not built: saved variables/config file, Luau command, cheat policy ("Open questions").
 > Crates: `sf_console` (Bevy-free: registry, vars, `Prompt`, history), `sf_console_bevy` (`overlay` feature). Decisions: one namespace, names lowercase ("Design"); `SetBy` priority, a lower source cannot override ("As built"); own `Prompt`, not Bevy `TextInput`, so paste/IME is gap P3; unclaimed lines go to a fallback (MWScript).
 > Read next: "As built" first (newest); "Design" to register a variable or command; "Open questions" for policy.
 <!-- /agent-summary -->
@@ -74,7 +74,8 @@ usage; unknown names get up to three suggestions (edit distance ≤ 1 for names 
 else ≤ 2, against the whole name or its last dotted part, plus names containing the typed text).
 
 **Built-ins**: `help [name or text]` (`?`; a text that isn't a name searches names and help, as the
-Creation Kit's `help <text>`), `set <variable> <value>`, `toggle <on/off variable>`,
+Creation Kit's `help <text>`), `set <variable> [to] <value>` (a quoted or last `to` is the value; with `to`,
+a name that is no variable goes to the fallback language whole, so `set <script global> to 1` works), `toggle <on/off variable>`,
 `reset [variable]` (no argument: all), `vars [filter]` (`list`; changed ones marked `*`, with who
 set them), `history`, `echo <text...>`, `clear` (`cls`). `find` belongs to the overlay (entities).
 
@@ -175,7 +176,7 @@ is true, `ButtonInput<KeyCode/MouseButton>` and mouse motion/scroll are cleared 
 **Pick and inspect.** A left click outside the panels writes `ConsolePick { ray }` from the
 `ConsoleCamera` (else the highest-order active 3D camera); bevy_picking's `MeshRayCast` runs once
 (no backend raycasting every frame), visible meshes only; the hit selects its nearest `PickRoot`
-ancestor (the app marks placed objects) or itself; a miss deselects. Commands: `prid <name>`
+ancestor (the app marks placed objects) or itself; a miss deselects. The app's pickers are asked too (below). Commands: `prid <name>`
 (exact `Name`, `PickRoot` first), `find <text>`, `getpos`, `setpos <x> <y> <z>` (world, parent
 kept; computed from `Transform`s so `setpos …; getpos` agrees on one line), `moveto` (camera
 2.5 radii from the bounds, also `ConsoleMoveTo` for rigs), `disable`/`enable` (`Visibility`),
@@ -209,3 +210,29 @@ replaces the built-in bool `toggle` (`Console::replace_command`; a plain bool va
 switch at `SetBy::Console` through a `SetTunable` ("froxels: off (console; skips)", "; applies on restart", "; blocked by x";
 a not-built or startup-only switch is refused and unchanged). `features [filter]` lists switches by category. The game's
 `on/off/flip <name>` fall back to switches and `--off` part names. Spec `feature-switches.md`.
+
+**Pickers (2026-12-23, BG-107).** The mesh cast reads only meshes kept in the main world, and a game uploads its outfits and
+models as `RENDER_WORLD`: a click met nothing. `app.add_console_picker(system)` (`src/pick.rs`, outside `overlay`) registers a
+one-shot system `In<Ray3d>` (render space) -> `Option<PickHit { entity, distance, label }>`, run once per `ConsolePick`, never
+without one. The nearest of all pickers and the mesh cast is selected; a hit without an entity blocks what is more than 5 cm
+behind it; a mesh below a picker's entity counts as that entity. Every click logs one line: `selected <label>`,
+`nothing to select: <label>` (it has no entity of its own) or `nothing there`.
+
+The game's picker (`mw_player_bevy/src/console_pick.rs`) shares bodies, actor capsules and body -> placement with the focus
+ray (`Aimable`, `first_met`), but goes through the cursor, starts at the camera, reaches `console.pick.reach_m` (300 m) and is
+blocked by terrain. Actors: the root with `CharacterPlacement`/`AiActor`. Streamed things: `HiddenClasses`' entity (item,
+container, door, light, activator, listed breakable). A level's own objects: `BodyVisual` or `PhysicsBody`. Not selectable:
+other statics (the static scene draws them; record and placement are printed), things without collision, the player.
+Tests: `overlay::tests` (an uploaded mesh, a click through a real `Window` and `Camera`, nearest wins), `tests_console_pick`.
+**Nobody has seen it in the running game yet.**
+
+**Names from files (2026-12-24, ROADMAP 1.13).** A game's or a mod's own words for commands are records, not Rust: kind
+`sf.console.alias`, id = the name (one word, any case), `(runs: "<one command or variable, with arguments>")`; what is typed
+after the name follows it. `Console::set_aliases` replaces the whole list and returns what it refused and why (a name already
+taken, nothing or several commands to run, no such command with "did you mean"); the rest works. One level: a name can't run
+another. Looked up after commands and variables, before the fallback language; offered by completion, explained by `help <name>`.
+The game applies the loaded profile's at `PostStartup`, when every command is registered, and again when a record file is saved
+(dev builds; a file that can't be read changes nothing): `mw_exterior_bevy/src/console_names.rs`. Morrowind's names:
+`bevyrrowind/base/records/console_aliases.ron` (`tcl`, `coc`, `coe`, `centeronexterior`, `twf`, `togglewireframe`).
+`CommandSpec::alias` stays for short forms that belong to a command in every game. Left of the row: god mode, AI off, map fog off
+(`tgm`, `tai`, `tfow`); the plan is `docs/briefs/lane-tools/ROW4-PLAN.md`.

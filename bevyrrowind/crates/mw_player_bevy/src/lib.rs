@@ -49,6 +49,7 @@ pub mod aiming;
 mod camera_tune;
 pub mod combat;
 pub mod combat_noise;
+pub mod console_pick;
 pub mod defense;
 pub mod skill_use;
 pub mod sneak_use;
@@ -93,6 +94,7 @@ use bevy_camera::prelude::*;
 use bevy_camera_controller::free_camera::FreeCameraState;
 use bevy_color::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use bevy_input::prelude::*;
 use bevy_log::prelude::*;
 use bevy_math::prelude::*;
@@ -506,6 +508,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
     fp_feel::add(app);
     fp_arms::add(app);
     screen_edges::add(app);
+    console_pick::add(app);
     hud::add(app);
     combat::add(app, sheet, &clips);
     encumbrance::add(app);
@@ -1533,6 +1536,55 @@ impl LastOwner {
     }
 }
 
+/// An actor with a mover, as a ray reads it.
+type Movers = (&'static Mover, &'static CharacterPlacement, &'static mw_walkers_bevy::walkers::ActorSpace, Has<mw_walkers_bevy::physics::Dead>);
+
+/// What a ray through the world can meet, and which placement that is: the player's focus and the console's click
+/// ([`console_pick`]) read the same. Never the player.
+#[derive(SystemParam)]
+pub(crate) struct Aimable<'w, 's> {
+    physics: Res<'w, Physics>,
+    streaming: Option<Res<'w, PhysicsStreaming>>,
+    placements: Res<'w, ScriptPlacements>,
+    listed: Res<'w, FocusBodies>,
+    actors: Query<'w, 's, Movers, Without<PlayerBody>>,
+    corpses: Query<'w, 's, Corpses, (With<mw_walkers_bevy::physics::Dead>, Without<Mover>)>,
+}
+
+impl Aimable<'_, '_> {
+    /// The actors within `near` metres of `here`, and which of them are dead.
+    fn actor_shapes(&self, here: &Location, near: f32) -> (Vec<ActorShape>, Vec<ScriptHandle>) {
+        let mut dead = Vec::new();
+        let mut shapes: Vec<ActorShape> = self
+            .actors
+            .iter()
+            .filter(|(m, _, space, _)| space.0 == here.worldspace && here.pos.delta_f32(m.loco.render_position()).length() < near)
+            .map(|(m, p, _, is_dead)| {
+                if is_dead {
+                    dead.push(ScriptHandle(p.0.0));
+                }
+                ActorShape { handle: ScriptHandle(p.0.0), feet: m.loco.render_position(), radius: m.params.radius, height: m.params.height }
+            })
+            .collect();
+        for (c, p, space) in &self.corpses {
+            if space.0 == here.worldspace && here.pos.delta_f32(c.feet).length() < near {
+                dead.push(ScriptHandle(p.0.0));
+                shapes.push(ActorShape { handle: ScriptHandle(p.0.0), feet: c.feet, radius: c.radius, height: c.height });
+            }
+        }
+        (shapes, dead)
+    }
+
+    /// The hit body's placement: a level's own object, else a streamed one (statics, doors, items: `PhysicsStreaming`
+    /// keeps placement -> body, `last` the way back; `scanned` is told when that took the walk over all of them).
+    fn owner(&self, worldspace: &WorldspaceId, body: BodyId, last: &mut LastOwner, scanned: impl FnOnce()) -> Option<ScriptHandle> {
+        if let Some(b) = self.listed.get(worldspace, body) {
+            return Some(ScriptHandle(b.placement.0));
+        }
+        last.of(body, worldspace, &self.placements, self.streaming.as_ref()?, scanned)
+    }
+}
+
 /// `OpenMW`'s focus ray (`World::getFocusObject`, `apps/openmw/mwworld/worldimp.cpp`, commit
 /// 4e718b50): from the camera through the screen centre, `iMaxActivateDist` plus the camera
 /// distance long; the hit distance minus the camera distance must be within `iMaxActivateDist`.
@@ -1544,18 +1596,14 @@ impl LastOwner {
 fn update_focus(
     mut focus: ResMut<Focus>,
     activation: Res<Activation>,
-    placements: Res<ScriptPlacements>,
+    aimable: Aimable,
     fade: Res<FadeTransition>,
     mode: Res<PlayerMode>,
-    physics: Res<Physics>,
-    streaming: Option<Res<PhysicsStreaming>>,
     cams: Query<(Entity, &GlobalTransform, Option<&PlayerCamera>), With<mw_doors_bevy::DoorUser>>,
-    actors: Query<(&Mover, &CharacterPlacement, &mw_walkers_bevy::walkers::ActorSpace, Has<mw_walkers_bevy::physics::Dead>), Without<PlayerBody>>,
-    corpses: Query<Corpses, (With<mw_walkers_bevy::physics::Dead>, Without<Mover>)>,
     positions: WorldPosOf,
     mut names: Local<HashMap<String, Option<Activatable>>>,
     (bodies, rules): (Query<&ActionCharacter, With<PlayerBody>>, Option<Res<ActionRules>>),
-    (listed, localizer): (Res<FocusBodies>, Option<Res<sf_ui_bevy::UiLocalizer>>),
+    localizer: Option<Res<sf_ui_bevy::UiLocalizer>>,
     (mut last, mut called): (Local<LastOwner>, Local<LastName>),
     #[cfg(test)] (mut scans, mut words): (Option<ResMut<OwnerScans>>, Option<ResMut<WordsBuilt>>),
 ) {
@@ -1576,44 +1624,22 @@ fn update_focus(
     let Some(here) = positions.location(cam) else { return };
     let arm = camera.and_then(PlayerCamera::pose).map_or(0.0, |p| p.arm_length);
     let reach = activation.reach_m;
-    let near = reach + arm + 2.0;
-    let mut dead = Vec::new();
-    let mut shapes: Vec<ActorShape> = actors
-        .iter()
-        .filter(|(m, _, space, _)| space.0 == here.worldspace && here.pos.delta_f32(m.loco.render_position()).length() < near)
-        .map(|(m, p, _, is_dead)| {
-            if is_dead {
-                dead.push(ScriptHandle(p.0.0));
-            }
-            ActorShape { handle: ScriptHandle(p.0.0), feet: m.loco.render_position(), radius: m.params.radius, height: m.params.height }
-        })
-        .collect();
-    for (c, p, space) in &corpses {
-        if space.0 == here.worldspace && here.pos.delta_f32(c.feet).length() < near {
-            dead.push(ScriptHandle(p.0.0));
-            shapes.push(ActorShape { handle: ScriptHandle(p.0.0), feet: c.feet, radius: c.radius, height: c.height });
-        }
-    }
-    // The hit body's placement: a level's own object, else a streamed one (statics, doors, items: `PhysicsStreaming`
-    // keeps placement -> body, [`LastOwner`] the way back).
+    let (shapes, dead) = aimable.actor_shapes(&here, reach + arm + 2.0);
     let owner = |body: BodyId| {
-        if let Some(b) = listed.get(&here.worldspace, body) {
-            return Some(ScriptHandle(b.placement.0));
-        }
-        last.of(body, &here.worldspace, &placements, streaming.as_ref()?, || {
+        aimable.owner(&here.worldspace, body, &mut last, || {
             #[cfg(test)]
             if let Some(n) = scans.as_mut() {
                 n.0 += 1;
             }
         })
     };
-    let world = physics.world(&here.worldspace);
+    let world = aimable.physics.world(&here.worldspace);
     let picked = focus_ray(world, here.pos, global.forward().as_vec3(), arm, reach, owner, &shapes);
     let Some((handle, distance)) = picked else { return };
     focus.hit = Some(FocusHit { handle, distance });
     focus.at = Some(here.pos.offset(global.forward().as_vec3() * (arm + distance)));
     // Its verbs are its def's alone: the interaction adapter's prompt fills them in.
-    if let Some(b) = listed.of(&here.worldspace, PlacementId(handle.0)) {
+    if let Some(b) = aimable.listed.of(&here.worldspace, PlacementId(handle.0)) {
         let name = called.of(b, localizer.as_ref(), || {
             #[cfg(test)]
             if let Some(n) = words.as_mut() {
@@ -1624,7 +1650,7 @@ fn update_focus(
         focus.target = Some(FocusTarget { handle, record, name, verb: None, distance, extras: PromptExtras::default() });
         return;
     }
-    let Some(placed) = placements.loaded.get(&handle) else { return };
+    let Some(placed) = aimable.placements.loaded.get(&handle) else { return };
     if !names.contains_key(&placed.record) {
         names.insert(placed.record.clone(), activatable(db, &placed.record));
     }
@@ -1696,10 +1722,25 @@ pub(crate) fn focus_ray(
     owner: impl FnOnce(BodyId) -> Option<ScriptHandle>,
     actors: &[ActorShape],
 ) -> Option<(ScriptHandle, f32)> {
-    let origin = eye.offset(dir * arm);
-    let mut best: Option<(Option<ScriptHandle>, f32)> = world
-        .and_then(|w| w.probe(FOCUS_LAYERS).cast(&ProbeQuery::ray(origin, dir, max)))
-        .map(|(body, hit)| (owner(body), hit.distance));
+    let (met, distance) = first_met(world, FOCUS_LAYERS, eye.offset(dir * arm), dir, max, actors)?;
+    let handle = match met {
+        Met::Actor(handle) => handle,
+        Met::Body(body) => owner(body)?,
+    };
+    Some((handle, distance))
+}
+
+/// What a ray meets first.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Met {
+    Actor(ScriptHandle),
+    Body(BodyId),
+}
+
+/// The nearest of `world`'s bodies on `layers` and the `actors` along `dir` (normalized) from `origin`, within `max`
+/// meters, and how far it is.
+pub(crate) fn first_met(world: Option<&PhysicsWorld>, layers: Layer, origin: WorldPos, dir: Vec3, max: f32, actors: &[ActorShape]) -> Option<(Met, f32)> {
+    let mut best = world.and_then(|w| w.probe(layers).cast(&ProbeQuery::ray(origin, dir, max))).map(|(body, hit)| (Met::Body(body), hit.distance));
     for a in actors {
         let base = origin.delta_f32(a.feet);
         let r = a.radius.max(0.05);
@@ -1709,10 +1750,10 @@ pub(crate) fn focus_ray(
             && t <= max
             && best.is_none_or(|(_, bt)| t < bt)
         {
-            best = Some((Some(a.handle), t));
+            best = Some((Met::Actor(a.handle), t));
         }
     }
-    best.and_then(|(h, t)| Some((h?, t)))
+    best
 }
 
 /// Distance along `dir` (normalized, from the origin) to the capsule around the segment
@@ -1796,6 +1837,8 @@ mod tests_focus;
 mod tests_idle;
 #[cfg(test)]
 mod tests_avatar;
+#[cfg(test)]
+mod tests_console_pick;
 #[cfg(test)]
 mod tests_held;
 #[cfg(test)]

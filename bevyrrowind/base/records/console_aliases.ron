@@ -1,0 +1,16 @@
+// Morrowind's names for what the dev console does (`sf.console.alias`; superfargoth console.md "Names from files").
+//
+//   id    the name, one word, any case.
+//   runs  the command or variable that runs instead, with its arguments. What is typed after the name follows it:
+//         `coe -2 -9` runs `centeroncell -2 -9`.
+//
+// To add a name, here or in a mod's own file under `records/`, write one more line. A command or variable of the console
+// keeps its own name, and a name can't run another name. `help <name>` in the console says what it runs.
+[
+  define(kind: "sf.console.alias", id: "tcl", value: (runs: "togglecollision")),
+  define(kind: "sf.console.alias", id: "coc", value: (runs: "centeroncell")),
+  define(kind: "sf.console.alias", id: "coe", value: (runs: "centeroncell")),
+  define(kind: "sf.console.alias", id: "centeronexterior", value: (runs: "centeroncell")),
+  define(kind: "sf.console.alias", id: "twf", value: (runs: "flip wireframe")),
+  define(kind: "sf.console.alias", id: "togglewireframe", value: (runs: "flip wireframe")),
+]

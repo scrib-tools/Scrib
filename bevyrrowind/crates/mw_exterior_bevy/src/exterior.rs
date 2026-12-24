@@ -373,6 +373,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     if options.actors.is_some() {
         crate::quality_presets::follow_mod_records(&mut app);
     }
+    crate::console_names::add(&mut app, options.actors.clone());
     let (presets, start_values) = {
         let mut tunables = app.world_mut().resource_mut::<sf_tunables_bevy::Tunables>();
         let saved = crate::graphics_page::machine_file().filter(|_| options.menu_graphics && !bench);
