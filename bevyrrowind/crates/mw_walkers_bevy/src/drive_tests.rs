@@ -112,7 +112,7 @@ pub(super) fn app_over<G: GroundProbe + Resource>(nav: Box<dyn NavBackend>, phys
     .init_resource::<MwGround>()
     .insert_resource(GroundOnPhysics(physics));
     // The switch of `ai.run`, which `AiPlugin` brings in the game.
-    sf_ai_bevy::think::add(&mut app);
+    sf_ai_bevy::think::add_switch(&mut app);
     add_drive(&mut app, mw_ai::wander_library());
     extra(&mut app);
     app.update();
