@@ -22,6 +22,8 @@ bevy_platform = { workspace = true, features = ["std"] }
 bevy_render.workspace = true
 bevy_shader.workspace = true
 bevy_time = { workspace = true, features = ["std"] }
+# GlobalTransform: a shelter's box follows its entity.
+bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
 sf_coords = { path = "../sf_coords", version = "0.1.0" }
 sf_wind = { path = "../sf_wind", version = "0.1.0" }
 workspace-hack.workspace = true

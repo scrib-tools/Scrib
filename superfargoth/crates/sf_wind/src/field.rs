@@ -7,7 +7,7 @@
 
 use glam::{Vec2, Vec3};
 
-use crate::frame::{WindParams, WindSourceGpu};
+use crate::frame::{WindParams, WindShelterGpu, WindSourceGpu};
 
 /// Below this distance (m) a radial or vortex source scales down linearly.
 pub const SOURCE_CORE: f32 = 0.5;
@@ -123,4 +123,16 @@ pub(crate) fn source(s: &WindSourceGpu, rel: Vec3) -> Vec3 {
         }
         _ => s.b.truncate() * k,
     }
+}
+
+/// Meters from a point to a shelter's box, 0 inside.
+pub(crate) fn shelter_distance(s: &WindShelterGpu, rel: Vec3) -> f32 {
+    let r = rel - s.a.truncate();
+    let local = Vec3::new(s.c.x * r.x - s.c.y * r.z, r.y, s.c.y * r.x + s.c.x * r.z);
+    (local.abs() - s.b.truncate()).max(Vec3::ZERO).length()
+}
+
+pub(crate) fn shelter(s: &WindShelterGpu, rel: Vec3) -> f32 {
+    let open = smoothstep(0.0, s.b.w, shelter_distance(s, rel));
+    s.a.w * (1.0 - open) + open
 }

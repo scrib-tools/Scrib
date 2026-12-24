@@ -19,22 +19,48 @@
 // frame's rendering, re-expressed after an origin shift. The pure field
 // functions are `sf_wind::field` (`sf_wind::WESL`, CPU twin `WindFrame`).
 
-import sf_wind::field::{WindParams, WindSource, wind_global_gusty, wind_source, wind_source_count};
+import sf_wind::field::{
+    WindParams, WindShelter, WindSource, wind_global_gusty, wind_shelter, wind_shelter_count, wind_source, wind_source_count,
+};
 
 const WIND_MAX_SOURCES: u32 = 32u;
+const WIND_MAX_SHELTERS: u32 = 16u;
 
 struct WindData {
     params: WindParams,
     prev_params: WindParams,
     sources: array<WindSource, 32>,
     prev_sources: array<WindSource, 32>,
+    shelters: array<WindShelter, 16>,
+    prev_shelters: array<WindShelter, 16>,
 }
 
 @group(constants::SF_WIND_GROUP) @binding(constants::SF_WIND_BINDING)
 var<storage, read> wind: WindData;
 
+// How much of the weather's wind reaches a point: 1 in the open, the calmest
+// shelter's factor inside one. No shelters: no loop.
+fn wind_open(rel: vec3<f32>) -> f32 {
+    var open = 1.0;
+    let n = min(wind_shelter_count(wind.params), WIND_MAX_SHELTERS);
+    for (var i = 0u; i < n; i++) {
+        open = min(open, wind_shelter(wind.shelters[i], rel));
+    }
+    return open;
+}
+
+// `wind_open` with last frame's shelters.
+fn wind_open_prev(rel: vec3<f32>) -> f32 {
+    var open = 1.0;
+    let n = min(wind_shelter_count(wind.prev_params), WIND_MAX_SHELTERS);
+    for (var i = 0u; i < n; i++) {
+        open = min(open, wind_shelter(wind.prev_shelters[i], rel));
+    }
+    return open;
+}
+
 // Velocity (m/s) at an origin-relative position `above_ground` meters over
-// the ground: the weather's wind plus every local source.
+// the ground: the weather's wind, weaker in a shelter, plus every local source.
 fn wind_sample(rel: vec3<f32>, above_ground: f32) -> vec3<f32> {
     return wind_sample_gusty(rel, above_ground, 0.0);
 }
@@ -42,7 +68,7 @@ fn wind_sample(rel: vec3<f32>, above_ground: f32) -> vec3<f32> {
 // `wind_sample` with the weather's gustiness raised to at least
 // `min_gustiness` (`sf_wind::field::wind_global_gusty`); 0 = `wind_sample`.
 fn wind_sample_gusty(rel: vec3<f32>, above_ground: f32, min_gustiness: f32) -> vec3<f32> {
-    var v = wind_global_gusty(wind.params, rel, above_ground, min_gustiness);
+    var v = wind_global_gusty(wind.params, rel, above_ground, min_gustiness) * wind_open(rel);
     let n = min(wind_source_count(wind.params), WIND_MAX_SOURCES);
     for (var i = 0u; i < n; i++) {
         v += wind_source(wind.sources[i], rel);
@@ -57,7 +83,7 @@ fn wind_sample_prev(rel: vec3<f32>, above_ground: f32) -> vec3<f32> {
 
 // `wind_sample_gusty` for last frame's field.
 fn wind_sample_prev_gusty(rel: vec3<f32>, above_ground: f32, min_gustiness: f32) -> vec3<f32> {
-    var v = wind_global_gusty(wind.prev_params, rel, above_ground, min_gustiness);
+    var v = wind_global_gusty(wind.prev_params, rel, above_ground, min_gustiness) * wind_open_prev(rel);
     let n = min(wind_source_count(wind.prev_params), WIND_MAX_SOURCES);
     for (var i = 0u; i < n; i++) {
         v += wind_source(wind.prev_sources[i], rel);

@@ -10977,6 +10977,7 @@ dependencies = [
  "bevy_render",
  "bevy_shader",
  "bevy_time",
+ "bevy_transform",
  "sf_coords",
  "sf_wind",
  "workspace-hack",

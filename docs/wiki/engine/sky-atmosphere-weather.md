@@ -126,6 +126,13 @@ cover, fog, precipitation and wind, so changes glide. Volumetric clouds, fog and
   A shelter redraw with more than `surface.shelter.casters_per_frame` casters (700; 0: whole) is drawn in parts (at most 12 for all maps of a level together, `shelter_slices.rs` `MAX_PARTS`), one view a frame,
   the near maps first (`sf_surface_bevy/src/shelter_slices.rs`, `sun_view.rs` `ViewPart`: the first part clears, the rest load);
   the pack takes the map in after the last part. A new mesh redraws a level only if it can cast into it (BG-356).
+- **Wind.** One field (`sf_wind`; `WindField`, `superfargoth/crates/sf_wind_bevy/src/lib.rs:65`): the weather's gusty wind plus
+  local sources, stepped in `PostUpdate` and uploaded with last frame's copy. Shaders call `wind_sample*`
+  (`superfargoth/crates/sf_wind_bevy/src/wind.wesl:64`), the CPU `WindField::sample`. **Shelter:** a `WindShelterVolume`
+  (`superfargoth/crates/sf_wind_bevy/src/lib.rs:176`) is a box that follows its entity and leaves only `factor` of the weather's wind inside, back to full over `edge` meters outside;
+  overlaps take the calmest, local sources blow on, the 16 nearest the origin count
+  (`superfargoth/crates/sf_wind/src/shelter.rs:48`). Felt by what samples the field: mesh groundcover and particles. Rain lean,
+  blade grass (`GrassWindFrame`), fog and cloud drift read the weather's mean wind, so no shelter there.
 - **Blocked sky light (on by default since 2026-12-14, `gi.sky.enabled`).** `sf_surface_bevy` sky_visibility.rs/.wesl marches those heights, and the near
   columns' undersides from a capture from below (shelter.rs `UndersideFrame`, only while it is on), and dims the sky's light where
   little sky is seen. Limits (one interval per column, near map only): `superfargoth/docs/specs/gi.md` "Outdoors" O1.
