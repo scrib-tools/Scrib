@@ -29,12 +29,16 @@ pub(crate) const ITEMS: &str = "items";
 pub(crate) const QUICKSAVE: &str = "quicksave";
 pub(crate) const QUICKLOAD: &str = "quickload";
 
+pub(crate) fn action(name: &str) -> ActionRef {
+    ActionRef::new(CONTEXT, name)
+}
+
 pub(crate) fn use_action() -> ActionRef {
-    ActionRef::new(CONTEXT, USE)
+    action(USE)
 }
 
 pub(crate) fn second_action() -> ActionRef {
-    ActionRef::new(CONTEXT, SECOND)
+    action(SECOND)
 }
 
 fn interact_keys() -> InteractKeys {
@@ -79,8 +83,7 @@ pub(crate) fn keymap(tables: &BTreeMap<String, toml::Table>) -> Result<UiKeymap,
 
 /// Spawns `body`'s actions with their bindings.
 pub(crate) fn spawn(commands: &mut Commands, keymap: &Keymap, body: Entity) {
-    let id = |name: &str| ActionRef::new(CONTEXT, name);
-    let moves = MoveInputs { right: id("move_right"), left: id("move_left"), forward: id("move_forward"), back: id("move_back"), stick: id("move") };
+    let moves = MoveInputs { right: action("move_right"), left: action("move_left"), forward: action("move_forward"), back: action("move_back"), stick: action("move") };
     spawn_player_controls(commands, keymap, body, &moves, |tag| {
         let name = match tag {
             PlayerAction::Button(ActionClass::Jump) => "jump",
@@ -90,11 +93,11 @@ pub(crate) fn spawn(commands: &mut Commands, keymap: &Keymap, body: Entity) {
             PlayerAction::Walk => "walk",
             PlayerAction::Button(_) | PlayerAction::DodgeSprint | PlayerAction::Stick => return None,
         };
-        Some(id(name))
+        Some(action(name))
     });
     spawn_camera_controls(commands, keymap, body, |tag| match tag {
-        CameraAction::Look => Some(id("look")),
-        CameraAction::Zoom => Some(id("zoom")),
+        CameraAction::Look => Some(action("look")),
+        CameraAction::Zoom => Some(action("zoom")),
         CameraAction::ZoomHold | CameraAction::ZoomStick | CameraAction::ToggleView | CameraAction::SwapShoulder => None,
     });
 }

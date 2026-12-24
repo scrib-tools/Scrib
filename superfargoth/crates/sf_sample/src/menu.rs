@@ -14,8 +14,9 @@ use sf_save_bevy::{
     LeaveEvent, LeaveRequest, LeaveTo, LoadDone, LoadRequest, LoadSource, SaveConfig, SaveGate, SaveIdentity, SaveRequest, SaveSession, SaveStorage, VerifyDone, VerifyRequest,
     abandon_session, apply_baseline, leaving_saves,
 };
-use sf_ui::{FluentArgs, Layer};
+use sf_ui::{FluentArgs, Layer, PHASE_FRONTEND, PHASE_IN_GAME};
 use sf_ui_bevy::{ScreenStackRes, Toasts, UiAction, UiActionEvent, UiLocalizer, UiRegistryRes, UiScreenRoot};
+use sf_ui_screens::open_options::open_options;
 use sf_ui_screens::{
     MainMenuEntry, MainMenuEvent, MainMenuModel, MainMenuScreen, PauseChoice, PauseEntry, PauseMenuEvent, PauseMenuModel, PauseMenuScreen, SaveEntryView, SaveLoadChoice,
     SaveLoadEvent, SaveLoadMode, SaveLoadModel, SaveLoadScreen, ScreenLabels, ScreenSystems,
@@ -24,7 +25,7 @@ use sf_ui_screens::{
 use crate::death::alive;
 use crate::hud::HUD;
 use crate::search::{Games, Searched};
-use crate::{options, people, usable};
+use crate::{people, usable};
 
 /// The records of the screens this module fills.
 const MAIN: &str = "main_menu"; // content: code (the screen this module fills)
@@ -179,7 +180,7 @@ fn chosen(mut choices: MessageReader<MainMenuEvent>, mut screens: Screens, folde
             CONTINUE => _ = loads.write(LoadRequest(NEWEST)),
             NEW => screens.commands.queue(new_game),
             LOAD => screens.open(SAVES, saves(&folder)),
-            OPTIONS => screens.commands.run_system_cached(options::open),
+            OPTIONS => screens.commands.run_system_cached_with(open_options, PHASE_FRONTEND),
             QUIT => _ = exit.write(AppExit::Success),
             other => warn!("main menu: no entry {other}"),
         }
@@ -240,7 +241,7 @@ fn paused(
         match event.choice {
             PauseChoice::Save => _ = save.write(SaveRequest::slot(SaveReason::Manual)),
             PauseChoice::Load => commands.run_system_cached(|mut screens: Screens, folder: Folder| screens.open(SAVES, saves(&folder))),
-            PauseChoice::Options => commands.run_system_cached(options::open),
+            PauseChoice::Options => commands.run_system_cached_with(open_options, PHASE_IN_GAME),
             PauseChoice::MainMenu => _ = leave.write(LeaveRequest(LeaveTo::FrontEnd)),
             PauseChoice::Quit if saves_there.is_some() => _ = leave.write(LeaveRequest(LeaveTo::Desktop)),
             PauseChoice::Quit => _ = exit.write(AppExit::Success),

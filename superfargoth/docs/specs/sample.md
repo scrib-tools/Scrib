@@ -320,10 +320,10 @@ Found only in the game part, so every new game writes it again. Numbers stay (ot
 22. **A level has to name a camera** (`sf_level/src/lib.rs:633`), also where the host has its own.
 23. **Benchmark host:** the window for a measured run, the machine in the report, the camera on `FlyThroughPose`, a run closed early (`mw_devtools_bevy/src/perf.rs:271` `record_meta`, `:484`; here `src/bench.rs:91`,
     `:135`, `:127`, `:145`).
-24. **Keys beside an open window:** keys that are not the body's (a list, quick save), off while a key is chosen, only those the window leaves free, bound anew on a change
-    (here `src/options.rs:126` `GameKeys`; `mw_controls_bevy/src/lib.rs:654` `rebind_use` for its own).
-25. **Options host:** opening the engine's options and keys screens and carrying out a change, a reset and the kept file (`mw_exterior_bevy/src/pause_menu.rs:307` `open_options`, `:349` `host_options`; here
-    `src/options.rs:65`, `:82`, `:29`). Rows named after a tunable are the engine's (`sf_ui_bevy::TunableRowsPlugin`).
+24. **Keys beside an open window: gone,** both games use `sf_ui_bevy::GameKeys` (`src/game_keys.rs`): keys that are not the body's (a list, quick save), off while a key is chosen, only those the window leaves
+    free, bound anew on a change. A game's own: its list of such keys and what they do (`mw_controls_bevy/src/lib.rs` `bind_windows`; here `src/list.rs`, `src/save.rs` `bind`).
+25. **Options host:** opening the options and the keys is the engine's, and both games use it (`sf_ui_screens/src/open_options.rs`). Still each game's: carrying out a change and a reset, and the kept file
+    (`mw_exterior_bevy/src/pause_menu.rs` `host_options`, tied to its graphics presets, 29; here `src/options.rs` `change`, `add`). Rows named after a tunable are the engine's (`sf_ui_bevy::TunableRowsPlugin`).
 26. **Measuring while one plays:** the performance panel, the feature-switch panel and the console's `ab` and `sweep` (`mw_devtools_bevy/src/perf_panel.rs`, `features_panel_ui.rs`, `perf/console_ab.rs`), nearly free of
     Morrowind. The engine has the parts (`sf_diag_bevy`, `sf_tunables_bevy` `FeatureSwitches`); the sample has only `--bench`.
 27. **Swimming and breath:** `sf_water` has the rules; switching a body to swimming, its stroke and drowning are the game's (`mw_environment_bevy/src/swim.rs:299` `swim_bodies`, `:427`, `breath.rs:186`). None here.
