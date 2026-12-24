@@ -664,7 +664,7 @@ fn the_ground_window_publishes_the_sand_delta_and_wetness() {
         usage,
         view_formats: &[],
     });
-    let delta_tex = target("ground.delta", wgpu::TextureFormat::R32Float);
+    let delta_tex = target("ground.delta", wgpu::TextureFormat::Rg32Float);
     let wet_tex = target("ground.wet", wgpu::TextureFormat::Rgba16Float);
     let delta_view = delta_tex.create_view(&wgpu::TextureViewDescriptor::default());
     let wet_view = wet_tex.create_view(&wgpu::TextureViewDescriptor::default());
@@ -677,7 +677,7 @@ fn the_ground_window_publishes_the_sand_delta_and_wetness() {
         layout: Some(&pl),
         vertex: wgpu::VertexState { module: &module, entry_point: Some("publish_vs"), compilation_options: wgpu::PipelineCompilationOptions::default(), buffers: &[] },
         fragment: Some(wgpu::FragmentState { module: &module, entry_point: Some("publish_fs"), compilation_options: wgpu::PipelineCompilationOptions::default(), targets: &[
-            Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::R32Float, blend: None, write_mask: wgpu::ColorWrites::RED }),
+            Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::Rg32Float, blend: None, write_mask: wgpu::ColorWrites::RED | wgpu::ColorWrites::GREEN }),
             Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::Rgba16Float, blend: None, write_mask: wgpu::ColorWrites::ALL }),
         ] }),
         primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, ..wgpu::PrimitiveState::default() },
@@ -687,7 +687,7 @@ fn the_ground_window_publishes_the_sand_delta_and_wetness() {
         cache: None,
     });
     let mut encoder = rig.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("ground_publish") });
-    crate::ground_window::encode_publish(&rig.device, &mut encoder, &pipeline, &layout, &rig.sand, &delta_view, &wet_view);
+    crate::ground_window::encode_publish(&rig.device, &mut encoder, &pipeline, &layout, &rig.sand, &rig.solver.surface_levels[0], &delta_view, &wet_view);
     rig.queue.submit([encoder.finish()]);
 
     let map = |texture: &wgpu::Texture, label: &str, texel: u32| -> Vec<u8> {
@@ -704,7 +704,8 @@ fn the_ground_window_publishes_the_sand_delta_and_wetness() {
         drop(buffer);
         bytes
     };
-    let delta: Vec<f32> = map(&delta_tex, "ground.delta_read", 4).as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
+    let texels: Vec<f32> = map(&delta_tex, "ground.delta_read", 8).as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
+    let (delta, water): (Vec<f32>, Vec<f32>) = texels.as_chunks::<2>().0.iter().map(|t| (t[0], t[1])).unzip();
     let wet_bytes = map(&wet_tex, "ground.wet_read", 8);
     let wet: Vec<[f32; 4]> = wet_bytes
         .as_chunks::<8>()
@@ -728,6 +729,16 @@ fn the_ground_window_publishes_the_sand_delta_and_wetness() {
         wet_worst = wet_worst.max(wet_err);
         assert!(wet_err < 4.0e-3, "wet at {k}: published {:?} vs state {:?}", wet[k], state[k]);
     }
+    // BG-559: the water's own depth, not the still sea's: deep sand has it, the beach far above the run-up none.
+    let sea = 0.0;
+    for k in 0..(n * n) as usize {
+        assert!((0.0..10.0).contains(&water[k]), "water depth at {k}: {}", water[k]);
+        if heights[k] < sea - 1.0 {
+            assert!(water[k] > 0.1, "sand at {} m has water over it: {}", heights[k], water[k]);
+        }
+    }
+    let top = (0..(n * n) as usize).max_by(|a, b| heights[*a].total_cmp(&heights[*b])).expect("cells");
+    assert!(water[top] < 0.005, "the top of the beach is dry: {}", water[top]);
     assert!(moved > 1.0e-3, "the waves moved sand before the publish: worst {moved} m");
     eprintln!("ground window publish: worst delta error ok, worst wet error {wet_worst}");
 }
@@ -935,7 +946,7 @@ fn the_sand_maps_bake_on_the_gpu() {
 const PLACED: [f32; 6] = [1234.5, -567.25, 0.877_582_6, 0.479_425_55, -0.479_425_55, 0.877_582_6];
 
 /// A compute kernel calling the terrain's far state (`sf_terrain_bevy` `terrain_sand_far.wesl`).
-const FAR_PROBE: &str = "import sf_terrain_bevy::shaders::terrain_sand_far::sand_far_state;
+const FAR_PROBE: &str = "import sf_terrain_bevy::shaders::terrain_sand_far::{sand_far_state, sand_submerged, sand_washed_smooth};
 @group(0) @binding(0) var<storage, read> pts: array<vec4<f32>>;
 @group(0) @binding(1) var<storage, read_write> outs: array<vec4<f32>>;
 @compute @workgroup_size(64)
@@ -943,6 +954,12 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
   if id.x >= arrayLength(&pts) { return; }
   let q = pts[id.x];
   outs[id.x] = sand_far_state(q.xy, q.z, q.w);
+}
+@compute @workgroup_size(64)
+fn submerged(@builtin(global_invocation_id) id: vec3<u32>) {
+  if id.x >= arrayLength(&pts) { return; }
+  let q = pts[id.x];
+  outs[id.x] = vec4<f32>(sand_submerged(q.x, q.y, q.z, q.w), sand_washed_smooth(q.x, q.y), 0.0, 0.0);
 }
 ";
 
@@ -962,6 +979,11 @@ impl wesl::Resolver for FarProbe {
 
 /// The terrain's far state at `points` (world x, world z, height, sea level).
 fn far_states(device: &wgpu::Device, queue: &wgpu::Queue, points: &[[f32; 4]]) -> Vec<[f32; 4]> {
+    far_probe(device, queue, "main", points)
+}
+
+/// One of the probe's kernels over `points`.
+fn far_probe(device: &wgpu::Device, queue: &wgpu::Queue, entry: &str, points: &[[f32; 4]]) -> Vec<[f32; 4]> {
     use wgpu::util::DeviceExt;
     let path = wesl::syntax::ModulePath { origin: wesl::syntax::PathOrigin::Package("probe".into()), components: vec![] };
     let options = wesl::CompileOptions { imports: true, condcomp: true, visibility: false, strip: true, ..Default::default() };
@@ -971,7 +993,7 @@ fn far_states(device: &wgpu::Device, queue: &wgpu::Queue, points: &[[f32; 4]]) -
         label: Some("far_probe"),
         layout: None,
         module: &module,
-        entry_point: Some("main"),
+        entry_point: Some(entry),
         compilation_options: wgpu::PipelineCompilationOptions::default(),
         cache: None,
     });
@@ -1055,6 +1077,31 @@ fn dry_cells(setup: &ShoreSetup, n: usize, i_max: usize) -> Vec<(usize, usize)> 
         }
     }
     out
+}
+
+/// BG-559: whether sand is under water follows the waves' water in the square and the still sea outside, and the washed
+/// strip parts the two kinds of ripples. On any adapter, a software one too: plain maths, no simulation.
+#[test]
+fn sand_is_under_water_where_the_waves_are_not_from_the_still_waterline_on() {
+    let Some(adapter) = crate::gpu_tests::adapter() else {
+        eprintln!("SKIPPED the submerged sand test: no adapter");
+        return;
+    };
+    let (device, queue) = futures_lite::future::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("a device");
+    // (height, sea, water depth, window weight).
+    let points = [
+        [0.10, 0.0, 0.05, 1.0],  // a wave ran 10 cm over the still sea
+        [-0.10, 0.0, 0.15, 1.0], // the same wave past the still waterline: no step
+        [-0.10, 0.0, 0.0, 1.0],  // the wave drew back and laid the ground bare
+        [0.10, 0.0, 0.0, 0.0],   // outside the square: the still sea
+        [-0.10, 0.0, 0.0, 0.0],
+        [0.06, 0.0, 0.0, 0.0],
+        [0.40, 0.0, 0.0, 0.0],
+    ];
+    let out = far_probe(&device, &queue, "submerged", &points);
+    let under: Vec<f32> = out.iter().map(|o| o[0]).collect();
+    assert_eq!(&under[..5], &[1.0, 1.0, 0.0, 0.0, 1.0]);
+    assert!(out[5][1] < 1.0e-6 && out[6][1] > 0.999, "washed smooth at the waterline, rippled above: {:?}", (out[5], out[6]));
 }
 
 /// Inside = outside on sand the waves never reach: after 10 s the shore's sand (start state, ground water, drying)

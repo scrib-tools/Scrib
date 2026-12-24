@@ -233,6 +233,7 @@ fn fragment(in: TerrainVertexOutput) -> @location(0) vec4<f32> {
     var sand_mode = 0.0;
     var sand_w = 0.0;
     var sand_state = vec4<f32>(0.0);
+    var sand_under = 0.0;
     var film_cover = 0.0;
     var film_slope = vec2<f32>(0.0);
 @if(SAND_LOOK) {
@@ -243,10 +244,11 @@ fn fragment(in: TerrainVertexOutput) -> @location(0) vec4<f32> {
     }
     if sand_w > 0.0 {
         sand_state = terrain_sand_fit::sand_state_at(xz, wxz, wpos.y, sand_env.x);
+        sand_under = terrain_sand_fit::sand_submerged_at(xz, wpos.y, sand_env.x);
     }
     // `texture`: the waves' wetting of the layer's own texture before the lights (`sand_wetting`), the film after.
     if sand_mode > 1.5 && sand_w > 0.0 {
-        let wet = terrain_sand_fit::sand_wetting(albedo, roughness, wxz, wpos.y, dpx.xz, dpy.xz, sand_state, sand_env.x, sand_env.y, sand_noise, sand_sampler);
+        let wet = terrain_sand_fit::sand_wetting(albedo, roughness, wxz, dpx.xz, dpy.xz, sand_state, sand_under, sand_env.y, sand_noise, sand_sampler);
         albedo = mix(albedo, wet.albedo, sand_w);
         roughness = mix(roughness, wet.roughness, sand_w);
         reflectance_scale = mix(1.0, wet.specular, sand_w);
@@ -387,7 +389,7 @@ fn fragment(in: TerrainVertexOutput) -> @location(0) vec4<f32> {
         } else {
             let wind = terrain_sand_fit::sand_wind_dir();
             let look = terrain_sand_fit::sand_look(
-                wxz, wpos.y, dpx.xz, dpy.xz, macro_slope, sand_state, sea, wind, sand_env.y, sun_dir, eye,
+                wxz, wpos.y, dpx.xz, dpy.xz, macro_slope, sand_state, sea, sand_under, wind, sand_env.y, sun_dir, eye,
                 sand_grain_color, sand_grain_shape, sand_detail_color, sand_detail_shape, sand_noise, sand_ripple, sand_sampler,
             );
             var sky_light = lights.ambient_color.rgb;

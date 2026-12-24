@@ -483,6 +483,9 @@ fn bind_terrain_sand(app: &mut App) {
     let _ground_on = app
         .add_tunable(&sf_terrain_bevy::TERRAIN_GROUND_WINDOW)
         .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, on| t.ground_window_enabled = on);
+    let _sand_water = app
+        .add_tunable(&sf_terrain_bevy::TERRAIN_SAND_WATER_DEPTH)
+        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, on| t.sand_water_depth = on);
     let _sand_look = app
         .add_tunable(&sf_terrain_bevy::TERRAIN_SAND_LOOK)
         .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.sand_look = sf_terrain_bevy::SandLook::from_choice(v));

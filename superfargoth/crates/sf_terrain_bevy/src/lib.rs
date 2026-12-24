@@ -178,6 +178,8 @@ pub struct TerrainSettings {
     /// How sand layers look ([`TERRAIN_SAND_LOOK`], C4): Swash's sand everywhere, the layer texture with the waves'
     /// wetting and film inside the ground window, or the layer texture alone.
     pub sand_look: SandLook,
+    /// The sand look reads the water standing on the sand from the ground window ([`TERRAIN_SAND_WATER_DEPTH`]).
+    pub sand_water_depth: bool,
     /// Relaxation steps of the sand ripple bake, in all and of them the wind's ([`TERRAIN_SAND_RIPPLE_STEPS`],
     /// [`TERRAIN_SAND_WIND_STEPS`]): read when the sand maps are made.
     pub sand_ripple_steps: u32,
@@ -428,6 +430,12 @@ pub const TERRAIN_SAND_LOOK: Def<&'static str> = def!(choice "terrain.sand_look.
     .source(Source::Owner("2026-12-20: one sand look everywhere, no edge at the shore square; swash the default, texture the other arm (shore-sim.md C4)"))
     .lifetime(Lifetime::Live);
 
+/// `terrain.sand_look.water_depth`: [`TerrainSettings::sand_water_depth`] (BG-559). Live, for the comparison on one beach.
+pub const TERRAIN_SAND_WATER_DEPTH: Def<bool> = def!(bool "terrain.sand_look.water_depth" = true)
+    .help("Sand look: sand counts as under water by the waves' own depth inside the shore's square, and is washed smooth along the waterline (off: by the still sea's level, a lighter ground starts along the still waterline)")
+    .source(Source::Reference("Swash 339d120 src/render/materials/sand.wgsl water_light, sand_fragment"))
+    .lifetime(Lifetime::Live);
+
 /// `terrain.sand_look.ripple_steps`: relaxation steps of the sand's ripple envelope bake, wind field then wave field.
 /// A bake value: the maps are made once, when the terrain first needs them.
 pub const TERRAIN_SAND_RIPPLE_STEPS: Def<u32> = def!(count "terrain.sand_look.ripple_steps" = 1300)
@@ -607,6 +615,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &TERRAIN_GROUND_WINDOW,
     &TERRAIN_GROUND_WINDOW_MARGIN_M,
     &TERRAIN_SAND_LOOK,
+    &TERRAIN_SAND_WATER_DEPTH,
     &TERRAIN_SAND_RIPPLE_STEPS,
     &TERRAIN_SAND_WIND_STEPS,
     &TERRAIN_HEX_TILING,
@@ -737,7 +746,7 @@ fn set_ground_window(
     now: Option<(GroundWindowFrame, f32)>,
     prev: Option<(GroundWindowFrame, f32)>,
     origin: WorldPos,
-    env: (f32, f32, Option<SandLook>),
+    env: (f32, f32, Option<SandLook>, bool),
 ) {
     let slot = |frame: Option<(GroundWindowFrame, f32)>| -> ([f32; 4], [f32; 4]) {
         let Some((f, fade)) = frame else { return ([0.0; 4], [0.0; 4]) };
@@ -752,8 +761,8 @@ fn set_ground_window(
     p.set_f(params::P_GROUND_AXES, ca);
     p.set_f(params::P_GROUND_PREV, pr);
     p.set_f(params::P_GROUND_PREV_AXES, pa);
-    // C4: the sand look's sea level, film time and arm (`SandLook::shader_code`, 0 = none).
-    p.set_f(params::P_GROUND_SAND, [env.0, env.1, env.2.map_or(0.0, SandLook::shader_code), 0.0]);
+    // C4: the sand look's sea level, film time, arm (`SandLook::shader_code`, 0 = none) and water depth switch.
+    p.set_f(params::P_GROUND_SAND, [env.0, env.1, env.2.map_or(0.0, SandLook::shader_code), f32::from(u8::from(env.3))]);
 }
 
 impl TerrainSettings {
@@ -798,6 +807,7 @@ impl Default for TerrainSettings {
             detail_triangle_px: TERRAIN_DETAIL_TRIANGLE_PX.default_value(),
             ground_window_enabled: TERRAIN_GROUND_WINDOW.default_value(),
             sand_look: SandLook::from_choice(TERRAIN_SAND_LOOK.default_value()),
+            sand_water_depth: TERRAIN_SAND_WATER_DEPTH.default_value(),
             sand_ripple_steps: TERRAIN_SAND_RIPPLE_STEPS.default_value(),
             sand_wind_steps: TERRAIN_SAND_WIND_STEPS.default_value(),
             ground_window_margin_m: TERRAIN_GROUND_WINDOW_MARGIN_M.default_value(),
@@ -2308,7 +2318,7 @@ fn update_terrain(
     // The look draws once its maps are baked (`attach_sand_maps`).
     let sand_look = (settings.sand_look != SandLook::Off && sand_maps.created && sand_maps.ready.load(Ordering::Relaxed))
         .then_some(settings.sand_look);
-    set_ground_window(&mut p, gw_now, gw_prev, origin.0, (gw_env.0, gw_env.1, sand_look));
+    set_ground_window(&mut p, gw_now, gw_prev, origin.0, (gw_env.0, gw_env.1, sand_look, settings.sand_water_depth));
     state.ground_prev = gw_now;
     for (n, l) in state.table.layers.iter().take(params::MAX_LAYERS).enumerate() {
         let shading = shadings.get(n).copied().unwrap_or_default();

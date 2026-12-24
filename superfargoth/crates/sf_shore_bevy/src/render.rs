@@ -1656,7 +1656,7 @@ fn queue_pipelines(
         });
     }
     // C3: the ground window publish pass (`shore_ground_window.wesl`): sand height minus bed and the sand state into
-    // the terrain's layer 3 textures (`R32Float` and `Rgba16Float` render attachments).
+    // the terrain's layer 3 textures (`Rg32Float` and `Rgba16Float` render attachments).
     if gpu.ground_pipe.is_none()
         && let Some(shader) = ground_shader
     {
@@ -1669,7 +1669,7 @@ fn queue_pipelines(
                 shader: shader.0.clone(),
                 entry_point: Some("publish_fs".into()),
                 targets: vec![
-                    Some(target(TextureFormat::R32Float, ColorWrites::RED)),
+                    Some(target(TextureFormat::Rg32Float, ColorWrites::RED | ColorWrites::GREEN)),
                     Some(target(TextureFormat::Rgba16Float, ColorWrites::ALL)),
                 ],
                 ..Default::default()
@@ -2394,6 +2394,7 @@ fn solve(
             pipeline,
             layout,
             s,
+            &solver.surface_levels[0],
             &delta.texture_view,
             &wet.texture_view,
         );

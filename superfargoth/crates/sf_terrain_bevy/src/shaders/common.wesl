@@ -73,8 +73,8 @@ const P_GROUND_PREV: u32 = 565u; // last frame's frame and axes (motion vectors)
 // tunables: const (layout: params.rs slot index)
 const P_GROUND_PREV_AXES: u32 = 566u;
 // tunables: const (layout: params.rs slot index)
-const P_GROUND_SAND: u32 = 567u; // ground window sand look (C4): sea level (world Y m), film time (s), look on 0/1, -
-// Ground window (C3): delta R32F metres (layer 3, sampled with textureLoad), wet RGBA16F sand state (C4); bound
+const P_GROUND_SAND: u32 = 567u; // ground window sand look (C4): sea level (world Y m), film time (s), look 0/1/2, the window's water depth on 0/1
+// Ground window (C3): delta RG32F metres (layer 3's height change, water depth; sampled with textureLoad), wet RGBA16F sand state (C4); bound
 // only on the terrain's own material pipelines (`TerrainMaterial::specialize` sets `GROUND_WINDOW`).
 @if(GROUND_WINDOW) @group(constants::MATERIAL_BIND_GROUP) @binding(114) var ground_delta: texture_2d<f32>;
 @if(GROUND_WINDOW) @group(constants::MATERIAL_BIND_GROUP) @binding(115) var ground_wet: texture_2d<f32>;
@@ -196,6 +196,28 @@ fn ground_window_uv(xz: vec2<f32>) -> vec3<f32> {
     let local = vec2<f32>(dot(d, a.xy), dot(d, a.zw));
     let w = smoothstep(0.1, 3.0, 0.5 * f.z - max(abs(local.x), abs(local.y))) * f.w;
     return vec3<f32>(w, local / f.z + 0.5);
+}
+
+/// The depth of the water on the ground at render-space XZ `xz` (m, the simulated one: `delta`'s second channel) and the
+/// window's weight there; read as `ground_window_at` reads the height change.
+@if(GROUND_WINDOW)
+fn ground_water_at(xz: vec2<f32>) -> vec2<f32> {
+    let q = ground_window_uv(xz);
+    if q.x <= 0.0 {
+        return vec2<f32>(0.0);
+    }
+    let size = vec2<f32>(textureDimensions(ground_delta));
+    let p = q.yz * size - 0.5;
+    let i = floor(p);
+    let t = p - i;
+    let last = vec2<i32>(size) - vec2<i32>(1);
+    let c0 = clamp(vec2<i32>(i), vec2<i32>(0), last);
+    let c1 = clamp(vec2<i32>(i) + vec2<i32>(1), vec2<i32>(0), last);
+    let d00 = textureLoad(ground_delta, vec2<i32>(c0.x, c0.y), 0).y;
+    let d10 = textureLoad(ground_delta, vec2<i32>(c1.x, c0.y), 0).y;
+    let d01 = textureLoad(ground_delta, vec2<i32>(c0.x, c1.y), 0).y;
+    let d11 = textureLoad(ground_delta, vec2<i32>(c1.x, c1.y), 0).y;
+    return vec2<f32>(mix(mix(d00, d10, t.x), mix(d01, d11, t.x), t.y), q.x);
 }
 
 /// The sand state's four channels (moisture, film, ripple strength, packing) at render-space XZ `xz`, zero outside.

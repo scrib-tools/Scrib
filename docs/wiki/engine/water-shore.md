@@ -16,7 +16,7 @@ the signed distance to the waterline (replacing the CPU chamfer) and writes the 
 signed shore distance; z/w 0). Levels without an active terrain keep the CPU `ShoreSetup::from_level` bed.
 
 **Ground window, terrain layer 3** (C3, `shore-sim.md`, `sf_terrain_bevy/src/ground_window.rs` + `sf_shore_bevy/src/ground_window.rs`):
-the terrain material binds two 2048² images at 114/115 (+ sampler 116): `delta` (`R32F` metres, read bilinearly with
+the terrain material binds two 2048² images at 114/115 (+ sampler 116): `delta` (`RG32F` metres: height change, and the depth of the simulated water on the sand; read bilinearly with
 `textureLoad`) and `wet` (`RGBA16F`: the sand state, moisture, film, ripple strength, packing), zero and unframed until
 a writer fills them; `TerrainMaterial`'s
 pipelines get the `GROUND_WINDOW` def (the object blend's do not). Each frame `update_terrain` writes the window frame
@@ -26,7 +26,7 @@ it is 0 outside, at the faded edge, with fade 0 or with no frame; the main and p
 (prepass adds last frame's delta to the previous position for motion vectors), so shadows, depth and the drawn ground
 agree, and the main fragment tilts its normal by the delta gradient with `raised_normal`. `sf_shore_bevy` publishes the
 window after its sand step: a fullscreen render pass (`shore_ground_window.wesl`) writes `delta` = sand height minus
-the scene bed and `wet` = the sand state (moisture, film, ripple strength, packing); `drive_shore` gives the terrain the
+the scene bed (and the water surface over the sand) and `wet` = the sand state (moisture, film, ripple strength, packing); `drive_shore` gives the terrain the
 grid frame, `weight x sand.enabled` fade, sea level and elapsed time. Tunables `terrain.ground_window.enabled` (kit row
 `terrain-ground` on `level-coast`) and `terrain.ground_window.margin_m` (node bounds either way). Shallow changes stay
 render-only (no collider until G5/G6).
@@ -48,7 +48,8 @@ mirror radiance, mixed into the PBR result by the sand share of the height-blend
 layer), the window's state blended into the far state over its last 3 m, so the square's edge does not show;
 `texture` keeps the layer texture and adds only Swash's wetting inside the window (`terrain_sand_fit.wesl`
 `sand_wetting`: `sand_moistAlbedo` darkening and wet gloss before our PBR, then `sand_shadeFilm`), fading out at the
-rim; `off` draws the layer textures alone. Not included
+rim; `off` draws the layer textures alone. Whether sand is under water (no film, no gloss, soaked) comes from the window's own
+water depth, the still sea only outside it (`sand_submerged`, `terrain.sand_look.water_depth`, BG-559). Not included
 from Swash's material: the sim height grid spline, detail field, caustics/underwater light, spray landing and fire.
 
 **Rim targets and relaxation by kind** (J2-J3, `water-seams.md`, `sf_shore/src/rim.rs`): at each cell of the square's rim

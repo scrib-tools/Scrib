@@ -42,6 +42,25 @@ fn sand_uneven(p: vec2<f32>) -> f32 {
   return 0.05 * (patches - 0.5);
 }
 
+// How far the sand at height `y` lies under water (0 dry, 1 under it): by the depth `water` the shore's simulation has
+// there, times its weight `w`, and by the still `sea` where nothing is simulated (Swash `materials/sand.wgsl`
+// `water_light`, `sand_fragment` 362). By the still sea alone, sand under a wave that ran up kept the drained beach's
+// film and gloss, and the ground turned lighter along the still waterline, metres inside the water (BG-559).
+fn sand_submerged(y: f32, sea: f32, water: f32, w: f32) -> f32 {
+  return smoothstep(0.0, 0.004, mix(max(sea - y, 0.0), water, w));
+}
+
+// Where the sea bed's ripples end and the beach's begin: the still sea with an uneven edge (Swash `sand_fragment` 358).
+fn sand_ripple_border(xz: vec2<f32>, sea: f32) -> f32 {
+  return sea + 0.03 * sand_gnoise(xz * 0.9) + 0.012 * sand_gnoise(xz * 3.7);
+}
+
+// The face of the beach between the two kinds of ripples is washed smooth, so they never meet (Swash 359): the factor
+// on the ripples' strength at height `y`.
+fn sand_washed_smooth(y: f32, border: f32) -> f32 {
+  return smoothstep(0.06, 0.17, abs(y - border - 0.06));
+}
+
 // Ground water level beyond the square: Swash's resting table (`common.wgsl` `sandsim_restingTable`, 0.15 m over the
 // sea a few metres inland) far from the waterline, as the shore's `init` lays it, never above the sand or below the sea.
 // tunables: const (Swash's sim law, the same number as the shore's sand; not a look setting)
