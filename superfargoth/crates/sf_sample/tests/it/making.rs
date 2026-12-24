@@ -416,3 +416,25 @@ fn what_was_thrown_in_or_picked_up_is_not_there_a_second_time() {
         assert_eq!((bag as usize + inside.unwrap_or(0), run.lies().len()), (6, 1), "{verbs:?}: {bag} in the bag, {inside:?} in the pot");
     }
 }
+
+#[test]
+fn two_stacks_of_one_thing_tell_what_each_can_do() {
+    let mut run = supplied(None);
+    run.use_at(KeyCode::KeyA, "Make things at Pot");
+    run.put(&["Rootle"]);
+    run.wish(CraftIntent::Make);
+    run.app.world_mut().write_message(SetTunable::new("sample.making.skill", "1", SetBy::Console));
+    run.frames(2);
+    run.wish(CraftIntent::Make);
+    run.tap(KeyCode::Escape);
+    run.tap(KeyCode::KeyI);
+    let rows: Vec<_> = run.list().expect("it is open").into_iter().map(|(name, ..)| name).collect();
+    assert_eq!(rows[rows.len() - 2..], ["Meal: Heals 3", "Meal: Heals 4"]);
+    assert!(rows.contains(&"Rootle".to_owned()), "{rows:?}");
+    run.tap(KeyCode::KeyI);
+    // The bench takes anything, so its own list has both.
+    run.use_at(KeyCode::KeyD, "Make things at Bench");
+    let items = run.model().items;
+    let of = |name: &str| items.iter().filter(|i| i.name == name).map(|i| i.text.as_str()).collect::<Vec<_>>();
+    assert_eq!((of("Meal"), of("Rootle (4)")), (vec!["Heals 3", "Heals 4"], vec!["?, heals"]), "{items:?}");
+}

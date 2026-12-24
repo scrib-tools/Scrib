@@ -16,7 +16,7 @@ use sf_interaction_bevy::{ActivationSystems, IndexChange, InteractionData, UseAp
 use sf_level::{Material, Shape};
 use sf_physics_bevy::Physics;
 use sf_records::{RecordDb, RecordId};
-use sf_rpg::StackId;
+use sf_rpg::{AttrValue, Attrs, StackId};
 use sf_ui::{FluentArgs, Localizer};
 use sf_ui_bevy::{UiCommands, UiLocalizer, UiScreenRoot};
 use sf_ui_screens::{CraftIntent, CraftItemView, CraftPageView, CraftScreen, CraftScreenEvent, CraftScreenModel, CraftSlotView, ScreenSystems};
@@ -284,8 +284,9 @@ fn model(at: &AtTable, making: &Making, skill: f32, words: &Words, has: &Belongi
     let (costs, staged) = (at.staged.costs(1), at.staged.items(stock));
     let left = stock.stacks().iter().filter(|s| fits(&s.item) && (way.twins || !staged.contains(&s.item))).filter_map(|s| {
         let left = s.count - costs.iter().find(|(id, _)| *id == s.id).map_or(0, |(_, n)| *n).min(s.count);
+        let text = [words.traits(making, book, &s.item), words.powers(making, &s.attrs)].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(", ");
         let taste = way.taste.is_some() && book.untold(making, &s.item).is_some();
-        (left > 0).then(|| CraftItemView { key: s.id.0.into(), name: words.pieces(&s.item, left), text: words.traits(making, book, &s.item), matches: false, taste })
+        (left > 0).then(|| CraftItemView { key: s.id.0.into(), name: words.pieces(&s.item, left), text, matches: false, taste })
     });
     let mut pages: Vec<_> = book.pages().filter(|(w, ..)| **w == at.way).map(|(_, items, page)| {
         let name = words.outcome(making, &page.outcome);
@@ -372,6 +373,15 @@ impl Words<'_> {
         let mut args = FluentArgs::new();
         args.set("amount", (f64::from(strength) * 100.0).round() / 100.0);
         self.strings.format(label, Some(&args)).into_owned()
+    }
+
+    /// What the powers on a stack are; empty: it has none.
+    pub fn powers(&self, making: &Making, attrs: &Attrs) -> String {
+        let powers = attrs.iter().filter_map(|(id, value)| match value {
+            AttrValue::Float(strength) if making.power(id).is_some() => Some(self.power(making, id, *strength)),
+            _ => None,
+        });
+        powers.collect::<Vec<_>>().join(", ")
     }
 
     pub fn refused(&self, why: Refusal) -> String {

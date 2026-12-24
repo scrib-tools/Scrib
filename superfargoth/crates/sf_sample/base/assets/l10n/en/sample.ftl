@@ -16,6 +16,7 @@ hud-health = Health
 items-title = What you have
 items-about = Choose one to hold it, again to put it away
 items-none = Nothing yet
+items-powers = { $item }: { $powers }
 death-title = You died
 death-respawn = Come back
 death-load-recent = Load the last save

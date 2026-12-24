@@ -27,7 +27,7 @@ impl Run {
     }
 
     /// The rows of the open list: name, number, in the hand.
-    fn list(&mut self) -> Option<Vec<(String, String, bool)>> {
+    pub(super) fn list(&mut self) -> Option<Vec<(String, String, bool)>> {
         let world = self.app.world_mut();
         let screen = world.query::<&SheetScreen>().iter(world).next()?;
         Some(screen.model.columns.iter().flatten().flat_map(|s| &s.rows).map(|r| (r.name.clone(), r.value.clone(), r.chosen)).collect())

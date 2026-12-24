@@ -1,5 +1,6 @@
-//! The list of what one has: the engine's window of rows (`sf_ui_screens::SheetScreen`), one per stack. Choosing a row takes
-//! that item in the hand or puts it away; a page taken in the hand is read. While a screen that waits is open, the game stands still and hears no keys.
+//! The list of what one has: the engine's window of rows (`sf_ui_screens::SheetScreen`), one per stack, with what its powers
+//! are. Choosing a row takes that item in the hand or puts it away; a page taken in the hand is read. While a screen that waits is
+//! open, the game stands still and hears no keys.
 
 use bevy::prelude::*;
 use bevy_enhanced_input::prelude::*;
@@ -7,13 +8,14 @@ use sf_action_bevy::PlayerControls;
 use sf_app_bevy::AppPhase;
 use sf_app_bevy::bevy_state::prelude::{State, state_changed};
 use sf_death_bevy::DeathSystems;
-use sf_rpg::StackId;
+use sf_rpg::{ItemStack, StackId};
+use sf_ui::FluentArgs;
 use sf_ui_bevy::{ScreenStackRes, Toasts, UI_CONTEXT_PRIORITY, UiCommands, UiKeymap, UiLocalizer, UiScreenRoot};
 use sf_ui_screens::{ScreenSystems, SheetRow, SheetRowChosen, SheetScreen, SheetScreenModel, SheetSectionView};
 
 use crate::death::alive;
 use crate::items::{Belongings, Items};
-use crate::making::{self, Book, Tables};
+use crate::making::{self, Book, Tables, Words};
 use crate::{Player, controls};
 
 /// The list's screen record.
@@ -77,20 +79,31 @@ fn choose(
     }
 }
 
-fn fill(has: Res<Belongings>, items: Res<Items>, strings: Res<UiLocalizer>, mut screens: Query<(&UiScreenRoot, &mut SheetScreen)>) {
-    let words = |key: &str| strings.0.text(key).unwrap_or_else(|| key.to_owned());
+fn fill(has: Res<Belongings>, items: Res<Items>, tables: Res<Tables>, strings: Res<UiLocalizer>, mut screens: Query<(&UiScreenRoot, &mut SheetScreen)>) {
+    let words = Words { strings: &strings.0, items: &items };
+    // Two stacks of one thing may differ in what they can do.
+    let name = |s: &ItemStack| {
+        let (item, powers) = (words.item(&s.item), words.powers(&tables.making, &s.attrs));
+        if powers.is_empty() {
+            return item;
+        }
+        let mut told = FluentArgs::new();
+        told.set("item", item);
+        told.set("powers", powers);
+        words.strings.format("items-powers", Some(&told)).into_owned()
+    };
     for (_, mut screen) in screens.iter_mut().filter(|(root, screen)| root.0.as_str() == LIST && (screen.is_added() || has.is_changed())) {
         let held = has.held().map(|s| s.id);
         let rows: Vec<SheetRow> = has.0.loadout.inventory().stacks().iter().map(|s| SheetRow {
-            name: items.0.get(&s.item).map_or_else(|| s.item.to_string(), |i| words(&i.name)),
+            name: name(s),
             value: s.count.to_string(),
             key: s.id.0.to_string(),
             chosen: held == Some(s.id),
-            detail: if items.0.get(&s.item).is_some_and(|i| i.page.is_some()) { words("page-about") } else { String::new() },
+            detail: if items.0.get(&s.item).is_some_and(|i| i.page.is_some()) { words.say("page-about") } else { String::new() },
             ..SheetRow::default()
         }).collect();
-        let about = words(if rows.is_empty() { "items-none" } else { "items-about" });
-        screen.model = SheetScreenModel { heading: words("items-title"), about, columns: vec![vec![SheetSectionView { title: String::new(), rows }]] };
+        let about = words.say(if rows.is_empty() { "items-none" } else { "items-about" });
+        screen.model = SheetScreenModel { heading: words.say("items-title"), about, columns: vec![vec![SheetSectionView { title: String::new(), rows }]] };
     }
 }
 
