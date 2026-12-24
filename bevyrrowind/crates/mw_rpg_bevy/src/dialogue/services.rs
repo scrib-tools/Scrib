@@ -1295,6 +1295,7 @@ pub(super) fn sync_clock(
     let follow = now.is_some() && calendar.is_some();
     if let Some(c) = calendar.as_ref().filter(|c| c.is_changed() || rpg.calendar.is_none()) {
         rpg.calendar = Some(CalendarView::clone(c));
+        rpg.labels_version += 1;
     }
     if rpg.clock_calendar != follow {
         rpg.bypass_change_detection().clock_calendar = follow;

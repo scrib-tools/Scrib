@@ -1,4 +1,4 @@
-//! What a player who does nothing costs (`docs/briefs/lane-gaps/perf-player.md`): tests that count runs and writes, never
+//! What a player who does nothing costs (`docs/ledger/perf.md`): tests that count runs and writes, never
 //! time. [`system_counts`] says how many systems the player's plugin puts into each schedule.
 
 use bevy_ecs::change_detection::Tick;

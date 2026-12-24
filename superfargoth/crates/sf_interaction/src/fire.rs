@@ -147,6 +147,12 @@ impl Fire {
         Self::default()
     }
 
+    /// No heat is held and no ignition waits: only a burning object could change anything.
+    #[must_use]
+    pub fn is_cold(&self) -> bool {
+        self.heat.is_empty() && self.queued.is_empty()
+    }
+
     /// Heat accumulated by `placement` (0 when none), ratio.
     #[must_use]
     pub fn heat(&self, placement: PlacementId) -> f32 {
@@ -299,7 +305,7 @@ pub fn step_fire(
     // Idle (BG-141): no heat held, nothing queued and no sent body burning. The full tick would only
     // stamp every target checked at `now`, and a cleared `checked` restarts each target at `now - 1`
     // just the same, so the result is exact.
-    if fire.heat.is_empty() && fire.queued.is_empty() && !sent_burning(states, bodies) {
+    if fire.is_cold() && !sent_burning(states, bodies) {
         fire.checked.clear();
         fire.since.retain(|p, _| states.has(*p, BURNING));
         fire.heats_from.retain(|p, _| states.has(*p, BURNING));

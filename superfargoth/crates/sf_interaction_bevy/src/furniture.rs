@@ -379,10 +379,32 @@ pub(crate) fn build(app: &mut App) {
         )
         .add_systems(
             FixedUpdate,
-            ((bridge, drive, loosen).chain().in_set(FurnitureSystems::Drive), (rest, rest_loose).in_set(FurnitureSystems::Rest)),
+            (
+                (bridge, drive, loosen).chain().in_set(FurnitureSystems::Drive).run_if(any_ask),
+                (rest, rest_loose).in_set(FurnitureSystems::Rest).run_if(any_moved),
+            ),
         )
-        .add_systems(Update, (hand_over, follow).chain().after(PhysicsSystems::Stream))
+        .add_systems(Update, (hand_over, follow).chain().after(PhysicsSystems::Stream).run_if(any_moved))
         .add_observer(unmoved);
+}
+
+/// Run condition: a use moves a piece, or somebody asks for one.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub(crate) fn any_ask(
+    props: Query<(), (With<FurnitureProp>, With<UseProp>)>,
+    mut promote: MessageReader<PromoteFurniture>,
+    mut moves: MessageReader<MoveFurniture>,
+    mut loosen: MessageReader<LoosenFurniture>,
+) -> bool {
+    // All three are read, so that none asks twice.
+    let asked = promote.read().count() + moves.read().count() + loosen.read().count();
+    asked > 0 || !props.is_empty()
+}
+
+/// Run condition: a piece does not stand where its cell put it.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub(crate) fn any_moved(furniture: Res<Furniture>) -> bool {
+    furniture.pieces.values().any(|p| p.state != PieceState::Resident)
 }
 
 /// A use that ends between its piece's promotion and the first move (its user was taken from it on that tick) leaves the
@@ -643,9 +665,6 @@ fn follow(
     mut pivots: Query<(&FurniturePivot, &mut Transform)>,
 ) {
     let (Some(streaming), Some(physics)) = (streaming, physics) else { return };
-    if furniture.pieces.values().all(|p| p.state == PieceState::Resident) {
-        return;
-    }
     let alpha = time.map_or(1.0, |t| t.overstep_fraction());
     for (pivot, mut t) in &mut pivots {
         if furniture.pieces.get(&pivot.id).is_none_or(|p| p.state == PieceState::Resident) {

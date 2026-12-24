@@ -117,12 +117,17 @@ pub struct HeldUseEnded {
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct HeldUseSystems;
 
+/// Both of this module's systems: they start only while a use goes on.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct HoldsRun;
+
 pub(crate) fn build(app: &mut App) {
     app.init_resource::<HeldUses>()
         .add_message::<HeldUseEnded>()
         .configure_sets(FixedUpdate, HeldUseSystems.after(ActionSystems::Step).before(ActionSystems::Move))
-        .add_systems(FixedUpdate, stand.in_set(ActionSystems::Command).after(InteractionSystems::Apply))
-        .add_systems(FixedUpdate, end.in_set(HeldUseSystems));
+        .configure_sets(FixedUpdate, HoldsRun.run_if(|holds: Res<HeldUses>| !holds.by_actor.is_empty()))
+        .add_systems(FixedUpdate, stand.in_set(ActionSystems::Command).in_set(HoldsRun).after(InteractionSystems::Apply))
+        .add_systems(FixedUpdate, end.in_set(HeldUseSystems).in_set(HoldsRun));
 }
 
 /// The world is left. The ids go on, so nothing of the old world takes a new use for its own.

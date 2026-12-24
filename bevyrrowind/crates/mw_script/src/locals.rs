@@ -42,7 +42,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::instances::{
-    GlobalInstances, InstanceHost, LoadReport, SavedLocal, Me, Scoped, ScriptSet, key, load_locals,
+    GlobalInstances, InstanceHost, LoadReport, Me, Rest, SavedLocal, Scoped, ScriptSet, key, load_locals,
     save_locals,
 };
 use crate::interp::{Interpreter, Locals, RunError, store};
@@ -82,6 +82,7 @@ pub struct LocalInstance {
     pub paused: bool,
     /// Slot values of [`crate::Script::locals`], stored converted.
     pub locals: Locals,
+    rest: Rest,
 }
 
 /// Something the local set reports once, drained with [`LocalInstances::take_reports`].
@@ -142,6 +143,7 @@ impl LocalInstances {
                 script: id,
                 paused: false,
                 locals,
+                rest: Rest::default(),
             },
         );
         true
@@ -178,6 +180,7 @@ impl LocalInstances {
                 script: id,
                 paused: saved.paused,
                 locals,
+                rest: Rest::default(),
             },
         );
         reports
@@ -188,7 +191,10 @@ impl LocalInstances {
     pub fn set_paused(&mut self, key: LocalKey, paused: bool) -> bool {
         self.instances
             .get_mut(&key)
-            .map(|i| i.paused = paused)
+            .map(|i| {
+                i.paused = paused;
+                i.rest.touched();
+            })
             .is_some()
     }
 
@@ -223,7 +229,13 @@ impl LocalInstances {
         };
         inst.locals.0.resize(script.locals.len(), 0.0);
         inst.locals.0[slot] = store(script.locals[slot].ty, value);
+        inst.rest.touched();
         true
+    }
+
+    /// The instances whose locals changed since the last call (`all`: every one), for a copy kept elsewhere.
+    pub fn publish(&mut self, all: bool) -> impl Iterator<Item = (LocalKey, &LocalInstance)> {
+        self.instances.iter_mut().filter_map(move |(&k, i)| (i.rest.publish() || all).then_some((k, &*i)))
     }
 
     /// Every instance, in key order.
@@ -257,25 +269,31 @@ impl LocalInstances {
         host: &mut H,
     ) {
         let mut pending = Vec::new();
+        let mut before = Vec::new();
         for (&key, inst) in &mut self.instances {
-            if inst.paused {
+            let version = host.version();
+            if inst.paused || inst.rest.holds(version) {
                 continue;
             }
             let Some(script) = set.get(&inst.script) else {
                 continue;
             };
+            before.clone_from(&inst.locals.0);
             inst.locals.0.resize(script.locals.len(), 0.0);
             host.begin_local_run(&inst.script, key);
-            let result = {
+            let (result, controls) = {
                 let mut scoped = Scoped {
                     inner: &mut *host,
                     globals: &*globals,
                     me: Me::Local(key),
                     pending: &mut pending,
+                    controls: false,
                 };
-                interp.run(script, &mut inst.locals, &mut scoped)
+                (interp.run(script, &mut inst.locals, &mut scoped), scoped.controls)
             };
             host.end_run(&inst.script, result.is_ok());
+            let idle = version.filter(|_| result.is_ok() && !controls && host.settled() && host.version() == version);
+            inst.rest.ran(&before, &inst.locals.0, idle);
             match result {
                 Ok(()) => {
                     for op in pending.drain(..) {

@@ -105,6 +105,47 @@ impl ScriptSet {
     }
 }
 
+/// What an instance's last run lets the next ticks skip ([`InstanceHost::version`]). Not saved, and not part of what an
+/// instance is: any two are equal.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Rest {
+    /// The host's version the last run read, when another run over it would do nothing. Whatever writes the instance
+    /// must clear it ([`Rest::touched`]).
+    at: Option<u64>,
+    /// Its locals are what the last [`GlobalInstances::publish`] or [`crate::LocalInstances::publish`] gave out.
+    published: bool,
+}
+
+impl PartialEq for Rest {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Rest {
+    /// Somebody wrote the instance: it runs, and its locals are given out again.
+    pub(crate) fn touched(&mut self) {
+        *self = Self::default();
+    }
+
+    /// Would a run over `version` do nothing?
+    pub(crate) fn holds(self, version: Option<u64>) -> bool {
+        version.is_some() && self.at == version
+    }
+
+    /// A run ended: `before` and `after` are its locals, `idle` the version it may rest at.
+    pub(crate) fn ran(&mut self, before: &[f64], after: &[f64], idle: Option<u64>) {
+        let same = before.len() == after.len() && before.iter().zip(after).all(|(a, b)| a.to_bits() == b.to_bits());
+        self.at = idle.filter(|_| same);
+        self.published &= same;
+    }
+
+    /// Whether its locals have to be given out; they are from now on.
+    pub(crate) fn publish(&mut self) -> bool {
+        !std::mem::replace(&mut self.published, true)
+    }
+}
+
 /// One global script instance.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GlobalInstance {
@@ -117,6 +158,7 @@ pub struct GlobalInstance {
     pub target: Option<String>,
     /// Start order: taken from a counter at every start and restart.
     pub start_seq: u64,
+    rest: Rest,
 }
 
 /// Something the instance set reports once, drained with [`GlobalInstances::take_reports`].
@@ -223,6 +265,17 @@ pub trait InstanceHost: Host {
         let _ = key;
         None
     }
+    /// The state of everything a [`InstanceHost::settled`] run may read, as a number that moves whenever that may have
+    /// changed. A run is a function of its locals and its reads, so one that asked for nothing and left its locals alone
+    /// is skipped until the number moves. Asked before every run: an earlier script of the tick may have moved it.
+    /// Default: `None`, nothing rests.
+    fn version(&self) -> Option<u64> {
+        None
+    }
+    /// Did the run that just ended ask for nothing and read only what [`InstanceHost::version`] covers? Default: no.
+    fn settled(&self) -> bool {
+        false
+    }
 }
 
 /// An op a run requested, applied after the run.
@@ -271,7 +324,14 @@ impl GlobalInstances {
 
     /// For `scriptid.var` writes from other scripts and dialogue.
     pub fn get_mut(&mut self, id: &str) -> Option<&mut GlobalInstance> {
-        self.index.get(&*folded(id)).map(|&i| &mut self.instances[i])
+        let inst = &mut self.instances[*self.index.get(&*folded(id))?];
+        inst.rest.touched();
+        Some(inst)
+    }
+
+    /// The instances whose locals changed since the last call (`all`: every one), for a copy kept elsewhere.
+    pub fn publish(&mut self, all: bool) -> impl Iterator<Item = &GlobalInstance> {
+        self.instances.iter_mut().filter_map(move |g| (g.rest.publish() || all).then_some(&*g))
     }
 
     /// Every instance, in start order.
@@ -304,29 +364,35 @@ impl GlobalInstances {
             .collect();
         order.sort_unstable();
         let mut pending = Vec::new();
+        let mut before = Vec::new();
         for (seq, i) in order {
             let inst = &self.instances[i];
-            if !inst.running || inst.start_seq != seq {
+            let version = host.version();
+            if !inst.running || inst.start_seq != seq || inst.rest.holds(version) {
                 continue;
             }
             let Some(script) = set.get(&inst.id) else {
                 continue;
             };
             let mut locals = std::mem::take(&mut self.instances[i].locals);
+            before.clone_from(&locals.0);
             locals.0.resize(script.locals.len(), 0.0);
             let inst = &self.instances[i];
             host.begin_run(&inst.id, inst.target.as_deref());
-            let result = {
+            let (result, controls) = {
                 let mut scoped = Scoped {
                     inner: &mut *host,
                     globals: self,
                     me: Me::Global(inst.target.as_deref()),
                     pending: &mut pending,
+                    controls: false,
                 };
-                interp.run(script, &mut locals, &mut scoped)
+                (interp.run(script, &mut locals, &mut scoped), scoped.controls)
             };
-            self.instances[i].locals = locals;
             host.end_run(&self.instances[i].id, result.is_ok());
+            let idle = version.filter(|_| result.is_ok() && !controls && host.settled() && host.version() == version);
+            self.instances[i].rest.ran(&before, &locals.0, idle);
+            self.instances[i].locals = locals;
             match result {
                 Ok(()) => {
                     for op in pending.drain(..) {
@@ -381,6 +447,7 @@ impl GlobalInstances {
                 locals,
                 target: saved.target.clone(),
                 start_seq: saved.start_seq,
+                rest: Rest::default(),
             };
             if let Some(&i) = out.index.get(&id) {
                 out.instances[i] = instance;
@@ -409,6 +476,7 @@ impl GlobalInstances {
                         inst.running = true;
                         inst.target = target;
                         inst.start_seq = seq;
+                        inst.rest.touched();
                     }
                 } else if let Some(script) = set.get(&id) {
                     let start_seq = self.take_seq();
@@ -419,6 +487,7 @@ impl GlobalInstances {
                         locals: Locals::new(script),
                         target,
                         start_seq,
+                        rest: Rest::default(),
                     });
                 } else if set.is_inert(&id) {
                     self.reports.push(Report::InertScript { script: id });
@@ -521,6 +590,8 @@ pub(crate) struct Scoped<'a, H: ?Sized> {
     pub(crate) globals: &'a GlobalInstances,
     pub(crate) me: Me<'a>,
     pub(crate) pending: &'a mut Vec<Pending>,
+    /// The run asked for or about another script, which no version covers.
+    pub(crate) controls: bool,
 }
 
 impl<H: InstanceHost + ?Sized> Host for Scoped<'_, H> {
@@ -628,6 +699,7 @@ impl<H: InstanceHost + ?Sized> Host for Scoped<'_, H> {
     }
     fn script(&mut self, target: &Target, op: ScriptOp, script: &Ident) -> Option<f64> {
         let id = script.key.clone();
+        self.controls = true;
         match op {
             ScriptOp::Start => {
                 let target = match target {

@@ -153,13 +153,24 @@ pub(crate) fn build(app: &mut bevy_app::App) {
             ImpactSystems
                 .after(PhysicsSystems::Step)
                 .before(DestroySystems::Damage)
-                // An app without physics (tests, tools) runs the shell without impacts.
-                .run_if(resource_exists::<Physics>)
-                .run_if(resource_exists::<PhysicsEvents>)
-                .run_if(resource_exists::<PhysicsStreaming>),
+                .run_if(any_impact),
         )
         .add_systems(First, reset_cursor)
         .add_systems(FixedUpdate, (record_throws, hitters, impacts, forget_landed).chain().in_set(ImpactSystems));
+}
+
+/// Run condition: something was thrown, still flies or hit something. An app without physics (tests, tools) runs the shell
+/// without impacts.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn any_impact(
+    (physics, streaming): (Option<Res<Physics>>, Option<Res<PhysicsStreaming>>),
+    events: Option<Res<PhysicsEvents>>,
+    cursor: Res<ImpactCursor>,
+    mut feedback: MessageReader<CarryFeedback>,
+    (thrown, struck): (Res<Thrown>, Res<Struck>),
+) -> bool {
+    let Some(events) = events.filter(|_| physics.is_some() && streaming.is_some()) else { return false };
+    feedback.read().count() > 0 || events.0.len() != cursor.0 || !thrown.bodies.is_empty() || !struck.pairs.is_empty()
 }
 
 fn reset_cursor(mut cursor: ResMut<ImpactCursor>, mut hitters: ResMut<Hitters>) {
