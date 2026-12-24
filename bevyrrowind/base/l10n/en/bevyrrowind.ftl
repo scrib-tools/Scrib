@@ -768,6 +768,17 @@ magic-effect-points = { $points ->
    *[other] { $points } points
 }
 magic-effect-range-points = { $low } to { $high } points
+magic-effect-percent = { $points } %
+magic-effect-range-percent = { $low } to { $high } %
+magic-effect-metres = { $points } m
+magic-effect-range-metres = { $low } to { $high } m
+magic-effect-levels = { $points ->
+    [one] { $points } level
+   *[other] { $points } levels
+}
+magic-effect-range-levels = { $low } to { $high } levels
+magic-effect-times-int = { $points } times Intelligence
+magic-effect-range-times-int = { $low } to { $high } times Intelligence
 magic-effect-seconds = for { $seconds } s
 magic-effect-area = within { $metres } m
 magic-on-self = on yourself

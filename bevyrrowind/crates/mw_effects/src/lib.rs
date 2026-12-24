@@ -34,8 +34,8 @@ pub use cast::{
 };
 pub use enchant::{EnchantGmst, EnchantTrigger, MwEnchantment, RechargeIn, cast_charge, enchantments, item_enchantment, map_enchantment, recharge_per_second, recharged};
 pub use mgef::{
-    EFFECT_COUNT, MwEffectInfo, MwEffects, Presentation, RangeFlags, SCHOOLS, SOUL_TRAP, archetype, effect_flags, effect_index,
-    effect_key, effect_label, effect_name, effective_flags, flag, hardcoded_flags, resistance_effect, shield_effect,
+    EFFECT_COUNT, MagnitudeUnit, MwEffectInfo, MwEffects, Presentation, RangeFlags, SCHOOLS, SOUL_TRAP, archetype, effect_flags, effect_index,
+    effect_key, effect_label, effect_name, effective_flags, flag, hardcoded_flags, magnitude_unit, resistance_effect, shield_effect,
     weakness_effect,
 };
 pub use source::{
