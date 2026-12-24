@@ -236,6 +236,9 @@ A creature's own attack deals a value inside its record's range for that attack,
   stick; the game names a keymap action for each, or leaves it unbound), over `sf_ui_bevy::bind_action` (inputs, hold / toggle).
   `Rebind` spawns them anew when the keymap changes, with the game's own additions: `mw_player_bevy/src/lib.rs` `spawn_controls`,
   `sf_sample/src/controls.rs` `spawn`.
+- **Under a screen**: `sf_player_bevy/src/pause.rs` has a switch each for time (`Standstill`), the body's keys (`Hearing`), the held cursor
+  (`CursorHold`) and the cursor in menus (`MenuCursor`); the game says when: `mw_exterior_bevy/src/pause_menu.rs` `pause_time`,
+  `mw_player_bevy/src/lib.rs` `controls_active`, `grab_cursor`, `menu_cursor.rs`; `sf_sample/src/pause.rs`.
 - **Look and lens settings**: `sf_camera/src/player.rs` (`camera.look.*`, `camera.fov_deg`) -> `mw_player_bevy/src/camera_tune.rs` `tune` ->
   `sf_camera_bevy` `LookInput` (scales on `LookDevice` bindings, up/down on the look action) and `ComfortSettings::fov_world`.
   `CameraSystems::Fov` is the one writer of a player camera's `Projection` fov: the setting, wider with speed (camera.md "Player view settings").

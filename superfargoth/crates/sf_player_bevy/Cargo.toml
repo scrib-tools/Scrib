@@ -1,6 +1,6 @@
 [package]
 name = "sf_player_bevy"
-description = "The player's host: a keymap's actions onto the player's and the camera's bevy_enhanced_input actions, respawned when the keymap changes (sample.md \"What the engine lacks\", 2)"
+description = "The player's host: a keymap's actions onto the player's and the camera's bevy_enhanced_input actions, respawned when the keymap changes; time, keys and cursor under an open screen (sample.md \"What the engine lacks\", 2 and 10)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -13,6 +13,8 @@ doctest = false
 [dependencies]
 bevy_ecs = { workspace = true, features = ["std"] }
 bevy_enhanced_input.workspace = true
+bevy_time = { workspace = true, features = ["std"] }
+bevy_window = { workspace = true, features = ["std"] }
 sf_action_bevy.workspace = true
 sf_camera_bevy.workspace = true
 sf_ui.workspace = true
@@ -23,7 +25,6 @@ workspace-hack.workspace = true
 bevy_app = { workspace = true, features = ["std"] }
 bevy_input = { workspace = true, features = ["std", "bevy_reflect", "keyboard", "mouse", "gamepad"] }
 bevy_math = { workspace = true, features = ["std"] }
-bevy_time = { workspace = true, features = ["std"] }
 bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
 sf_action.workspace = true
 sf_controller.workspace = true

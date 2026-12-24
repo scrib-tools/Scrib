@@ -15,6 +15,7 @@ mod items;
 mod jobs;
 mod list;
 mod menu;
+mod pause;
 mod people;
 mod player;
 mod save;

@@ -239,9 +239,10 @@ Found only in the game part, so every new game writes it again. Most useful firs
 9. **Item host:** an item's record (name, look, how it is held), taking it from the world into an `Inventory` and putting it
    back (`bevyrrowind/crates/mw_rpg_bevy/src/inventory.rs:297` `apply_takes`, tied to Morrowind's records, gold and crime
    marks; `item_drop.rs:189` `drop_place` is generic but shares its file and tunables with that host; here `src/items.rs`).
-10. **Screens and the game:** stopping time and the player's keys while a screen says `pause`, freeing the cursor, a key that
-    opens a screen (`bevyrrowind/crates/mw_rpg_bevy/src/inventory_ui.rs:584`, `mw_player_bevy/src/lib.rs:1050`; here
-    `src/list.rs`, `src/view.rs` `hold_cursor`).
+10. **Screens and the game:** the switches are the engine's since 2026-12-24, and both games use them (`sf_player_bevy`): `Standstill`
+    (time), `Hearing` (the player's keys), `CursorHold` and `MenuCursor`. When each is thrown is the game's
+    (`bevyrrowind/crates/mw_exterior_bevy/src/pause_menu.rs` `pause_time`, `mw_player_bevy/src/lib.rs` `controls_active`, `grab_cursor`; here
+    `src/pause.rs`). Still each game's own: a key that opens a screen (`mw_rpg_bevy/src/inventory_ui.rs`; here `src/list.rs`).
 11. **Dialogue host:** the session, memory, effects and choice rows are tied together by each game
     (`bevyrrowind/crates/mw_rpg_bevy/src/dialogue.rs:1008`, `:1058`, `:1731`; here `src/talk.rs`). The engine's `dialogue.*`
     tunables are registered there too, so in the sample they stay at their defaults.

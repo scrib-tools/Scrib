@@ -48,6 +48,7 @@ use mw_boot_bevy::hot_reload::LiveRecords;
 use sf_app_bevy::AppPhase;
 use sf_app_bevy::bevy_state::prelude::NextState;
 use sf_console_bevy::ConsoleOpen;
+use sf_player_bevy::Standstill;
 use sf_records::RecordDb;
 use sf_tunables_bevy::{FeatureSwitches, Presets, Tunables};
 use sf_ui::{Layer, SettingValue, SettingsStore, UiRegistry};
@@ -432,19 +433,9 @@ fn host_options(
 pub(crate) fn pause_time(
     stack: Res<ScreenStackRes>,
     loading: Query<(), With<sf_ui_screens::LoadingScreen>>,
-    mut time: ResMut<Time<Virtual>>,
-    mut was: Local<bool>,
+    mut game: Standstill,
 ) {
-    let pauses = stack.0.pauses_game() || !loading.is_empty();
-    if pauses == *was {
-        return;
-    }
-    *was = pauses;
-    if pauses {
-        time.pause();
-    } else {
-        time.unpause();
-    }
+    game.set(stack.0.pauses_game() || !loading.is_empty());
 }
 
 #[cfg(test)]

@@ -101,7 +101,6 @@ use bevy_pbr::prelude::*;
 use bevy_shape::{Capsule3d, Cuboid};
 use bevy_time::prelude::*;
 use bevy_transform::prelude::*;
-use bevy_window::{CursorGrabMode, CursorOptions, PrimaryWindow, Window};
 use bevy_enhanced_input::prelude::*;
 use sf_action::{
     ActionClass, ActionState, CharacterId, CharacterParams, Origin, RootPath, RuleKey, RuleSetBuilder, SlotInfo,
@@ -124,7 +123,7 @@ use sf_controller_bevy::{AvoidObstacle, Mover};
 use sf_coords::{WorldPos, WorldTransform};
 use sf_physics::{BodyId, Layer, PhysicsWorld};
 use sf_physics_bevy::{Physics, PhysicsStreaming};
-use sf_player_bevy::{MoveInputs, Rebind, spawn_camera_controls, spawn_player_controls};
+use sf_player_bevy::{CursorHold, Hearing, MoveInputs, Rebind, spawn_camera_controls, spawn_player_controls};
 use sf_records::{RecordDb, RecordId};
 use sf_script::Handle as ScriptHandle;
 use sf_script_bevy::{ScriptPlacements, ScriptSlot};
@@ -1210,47 +1209,18 @@ fn obstacle(mut bodies: Query<(&ActionBody, &mut AvoidObstacle), With<PlayerBody
 }
 
 /// [`PlayerMode::paused`] switches the player's input context off. A dead body's stays off
-/// (`sf_death_bevy` owns it until the player is back). A comparison every frame, never a test for a
-/// changed mode: others write the activity too (a revive while paused switches it on). Inserted only
-/// when it differs, since every insert is a command, a sync point and an input observer's run.
-#[allow(clippy::type_complexity)] // system parameters
-fn controls_active(
-    mode: Res<PlayerMode>,
-    mut commands: Commands,
-    bodies: Query<(Entity, &ContextActivity<PlayerControls>), (With<PlayerBody>, Without<sf_death_bevy::Dead>)>,
-) {
-    for (body, activity) in &bodies {
-        if **activity == mode.paused {
-            commands.entity(body).insert(ContextActivity::<PlayerControls>::new(!mode.paused));
-        }
-    }
+/// (`sf_death_bevy` owns it until the player is back).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn controls_active(mode: Res<PlayerMode>, mut bodies: Hearing<(With<PlayerBody>, Without<sf_death_bevy::Dead>)>) {
+    bodies.set(!mode.paused);
 }
 
 /// The cursor is grabbed and hidden while gameplay owns the mouse ([`wants_grab`]): the player's
-/// views and the free camera (F11) alike. While wanted the grab is held every frame, not only set
-/// on the edge: other writers drop it, notably Bevy's free camera controller, whose right button
-/// grab ends with the cursor freed and shown on the release (`run_freecamera_controller`, before
-/// `Update`). Freeing happens once, on the edge, so whoever freed it (a menu, the console's
+/// views and the free camera (F11) alike. Freed once, so whoever freed it (a menu, the console's
 /// click-select) keeps it.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn grab_cursor(
-    mode: Res<PlayerMode>,
-    console: Option<Res<ConsoleOpen>>,
-    mut windows: Query<(&Window, &mut CursorOptions), With<PrimaryWindow>>,
-    mut grabbed: Local<bool>,
-) {
-    let Ok((window, mut cursor)) = windows.single_mut() else { return };
-    let want = wants_grab(&mode, window.focused, console.is_some_and(|c| c.0));
-    if want {
-        if cursor.grab_mode != GAMEPLAY_GRAB || cursor.visible {
-            cursor.grab_mode = GAMEPLAY_GRAB;
-            cursor.visible = false;
-        }
-    } else if *grabbed {
-        cursor.grab_mode = CursorGrabMode::None;
-        cursor.visible = true;
-    }
-    *grabbed = want;
+fn grab_cursor(mode: Res<PlayerMode>, console: Option<Res<ConsoleOpen>>, mut cursor: CursorHold) {
+    cursor.set(wants_grab(&mode, true, console.is_some_and(|c| c.0)));
 }
 
 /// Gameplay owns the mouse: a body is driven or the free camera flies (F11: the player is off),
@@ -1259,14 +1229,6 @@ fn grab_cursor(
 fn wants_grab(mode: &PlayerMode, focused: bool, console: bool) -> bool {
     (mode.body.is_some() || !mode.on) && !mode.paused && !console && focused
 }
-
-/// How gameplay grabs the cursor. On Windows, winit's `Locked` clips the cursor to one pixel at
-/// wherever it is when the grab lands, which is outside the window when focus came from elsewhere
-/// (taskbar, terminal): the cursor stays there, visible, and clicks go to the window behind.
-/// `Confined` with the cursor hidden clips it to the window's centre instead (winit
-/// `refresh_os_cursor`). Elsewhere `Locked` is right (macOS has no `Confined`; X11 falls back to it).
-/// Mouse look reads raw motion, so neither mode affects it.
-const GAMEPLAY_GRAB: CursorGrabMode = if cfg!(target_os = "windows") { CursorGrabMode::Confined } else { CursorGrabMode::Locked };
 
 // --- activation ---------------------------------------------------------------------------------
 

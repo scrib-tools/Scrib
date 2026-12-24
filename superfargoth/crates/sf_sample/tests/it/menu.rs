@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use bevy::app::AppExit;
+use bevy::window::{CursorOptions, PrimaryWindow};
 use sf_app_bevy::AppPhase;
 use sf_app_bevy::bevy_state::prelude::State;
 use sf_combat_bevy::Combatant;
@@ -274,4 +275,19 @@ fn a_new_game_after_a_load_is_another_one_in_each_run() {
     let [loaded, a, _, b, _, c] = games[..] else { panic!("{games:?}") };
     assert!(games[2] == loaded && games[4] == loaded, "each run goes on with the save's number: {games:?}");
     assert!(a != b && b != c && a != c && ![a, b, c].contains(&loaded), "{games:?}");
+}
+
+#[test]
+fn a_menu_gets_the_mouse_and_play_takes_it_back() {
+    let mut run = Run::new(yard(&[]));
+    let world = run.app.world_mut();
+    let window = world.query_filtered::<Entity, With<PrimaryWindow>>().single(world).expect("the window");
+    world.get_mut::<Window>(window).expect("the window").focused = true;
+    let shown = |run: &Run| run.app.world().get::<CursorOptions>(window).expect("the window").visible;
+    run.frames(3);
+    assert!(!shown(&run));
+    run.tap(KeyCode::Escape);
+    assert!(run.menu_open() && shown(&run));
+    run.tap(KeyCode::Escape);
+    assert!(!run.menu_open() && !shown(&run));
 }

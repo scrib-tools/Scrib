@@ -1,10 +1,12 @@
-//! The player's host: what ties a playable character to its player. So far its controls: the keymap's actions
+//! The player's host: what ties a playable character to its player. First its controls: the keymap's actions
 //! ([`sf_ui::Keymap`], what the player can rebind) onto the actions the engine reads ([`PlayerAction`], [`CameraAction`]).
 //!
 //! The game says which keymap action feeds which of them, under names of its own; one it names nothing for stays
 //! unbound. It writes one function that spawns a body's controls, [`spawn_player_controls`] and [`spawn_camera_controls`]
 //! and whatever it adds between or after them ([`sf_ui_bevy::bind_action`]), calls it for a new body and hands it to
 //! [`Rebind`], so a key bound anew works at once, the additions included.
+//!
+//! And what a screen does to the game under it: [`Standstill`], [`Hearing`], [`CursorHold`], [`MenuCursor`].
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::{EntityCommands, SystemParam};
@@ -14,8 +16,11 @@ use sf_camera_bevy::{CameraAction, LookDevice, spawn_camera_actions};
 use sf_ui::{ActionRef, Keymap};
 use sf_ui_bevy::{UiKeymap, bind_action, is_vertical_axis};
 
+mod pause;
 #[cfg(test)]
 mod tests;
+
+pub use pause::{CursorHold, GAMEPLAY_GRAB, Hearing, MenuCursor, Standstill};
 
 /// The keymap actions that feed [`PlayerAction::Stick`]: four keys and a stick. One the keymap doesn't have binds nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
