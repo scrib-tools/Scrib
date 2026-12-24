@@ -11,6 +11,8 @@ said = lambda n: [l[28:200] for l in log().splitlines()[n:] if ' INFO ' in l or 
 
 def opens(level):
     step(f'{level} opens', start(OUT / time.strftime(f'{level}-%m%d-%H%M%S'), 'scene', level) and until(lambda: status()['ready'] and not find('Preparing shaders'), 60))  # not `in_world`: some levels have no HUD
+    body = until(lambda: named('player'), 10)
+    print('   a body' if body else '   no body, only a view', '| the game says', [w for w in words() if 'Insert' in w], flush=True)
     time.sleep(1)
 
 
@@ -61,9 +63,10 @@ def sparring():
 
 def sun():
     opens('level-sun-turn')
-    was = camera()[0]  # no body in this level: the view flies
-    press('KeyW', ms=700)
-    step('the view moves', flat_dist(was, camera()[0]) > .5, stop_on_fail=False)
+    press('F11')  # it starts as a flying view, as the first person level does
+    step('F11 puts the body down', until(lambda: named('player'), 5), stop_on_fail=False)
+    time.sleep(1)
+    step('the player walks', moves() > .5, stop_on_fail=False)
     switch('shadow.sun.anchor', 'false', 'true')
     shot('sitting-sun')
 
@@ -119,6 +122,9 @@ if __name__ == '__main__':
     late.start()
     try:
         globals()[sys.argv[1]]()
+    except BaseException:
+        stop()  # else it answers to the next script
+        raise
     finally:
         late.cancel()
     print('\n'.join(sorted(set(re.findall(r'(?:ERROR|panicked) .*', log())))[:10]), flush=True)

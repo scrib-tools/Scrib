@@ -71,6 +71,11 @@ def start(user_data, *args):
     """Starts the dev build on its own user data and waits until it answers."""
     global _player
     _player = None  # an entity number of the process before is something else in this one
+    try:  # a game left open by a script that crashed would answer in the place of this one
+        socket.create_connection(('127.0.0.1', PORT), 1).close()
+        raise SystemExit(f'port {PORT} is taken: another game is open')
+    except OSError:
+        pass
     os.makedirs(user_data, exist_ok=True)
     OUT.mkdir(parents=True, exist_ok=True)
     log = ROOT / 'bevyrrowind/target/run_dev.err.log'
