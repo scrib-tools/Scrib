@@ -95,7 +95,7 @@ pub fn add(app: &mut App) {
         images.resolver = Some(Box::new(move |source, assets| assets.load(image_url(source, |p| VfsPath::new(p).is_ok_and(|p| vfs.contains(&p))))));
     }
     app.init_resource::<BooksUsed>().add_message::<BookOpened>();
-    app.add_systems(FixedUpdate, teach.before(StatSystems::Apply).run_if(resource_exists::<MwStats>));
+    app.add_systems(FixedUpdate, teach.before(StatSystems::Apply).in_set(WindowWork::Teaching).run_if(to_teach));
     app.add_message::<ReadOpen>().add_message::<ReaderEvent>().add_message::<UseApproved>().add_systems(
         Update,
         (
@@ -120,6 +120,12 @@ fn asked(registry: Option<Res<UiRegistryRes>>, mut approved: MessageReader<UseAp
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn answered(registry: Option<Res<UiRegistryRes>>, mut events: MessageReader<ReaderEvent>) -> bool {
     registry.is_some() && came(&mut events)
+}
+
+/// Whether an opened text is still told of. The buffer, not a reader: what was opened waits there while no player stands.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn to_teach(stats: Option<Res<MwStats>>, opened: Res<Messages<BookOpened>>) -> bool {
+    stats.is_some() && !opened.is_empty()
 }
 
 /// The asset path of a book image: a path with a source is as written, else the first candidate `exists` knows (the

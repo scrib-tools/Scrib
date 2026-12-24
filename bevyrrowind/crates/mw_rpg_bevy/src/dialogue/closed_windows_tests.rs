@@ -5,9 +5,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bevy::prelude::{AssetPlugin, ImagePlugin, MinimalPlugins, PickingPlugin, TransformPlugin};
-use bevy_app::{App, Update};
+use bevy_app::{App, FixedUpdate, Update};
 use bevy_ecs::prelude::*;
-use bevy_ecs::schedule::{Schedules, SystemKey};
+use bevy_ecs::schedule::{ScheduleLabel, Schedules, SystemKey};
 use bevy_ecs::change_detection::Tick;
 use bevy_time::{Fixed, Time, TimeUpdateStrategy};
 use mw_rpg::{ATTR_SOUL, MwService, NoSheets};
@@ -97,16 +97,21 @@ fn game() -> App {
     app
 }
 
-fn runs(app: &App) -> Vec<(SystemKey, Tick)> {
-    let schedule = app.world().resource::<Schedules>().get(Update).expect("the schedule");
+fn runs(app: &App, of: impl ScheduleLabel) -> Vec<(SystemKey, Tick)> {
+    let schedule = app.world().resource::<Schedules>().get(of).expect("the schedule");
     schedule.systems().expect("it ran").map(|(key, s)| (key, s.get_last_run())).collect()
 }
 
 /// The systems of `Update` that run in the next frame.
 fn ran(app: &mut App) -> Vec<SystemKey> {
-    let before = runs(app);
-    app.update();
-    runs(app).into_iter().zip(before).filter(|(now, before)| now != before).map(|((key, _), _)| key).collect()
+    ran_in(app, Update, 1)
+}
+
+/// The systems of `of` that run in the next `frames` frames.
+fn ran_in(app: &mut App, of: impl ScheduleLabel + Clone, frames: u32) -> Vec<SystemKey> {
+    let before = runs(app, of.clone());
+    (0..frames).for_each(|_| app.update());
+    runs(app, of).into_iter().zip(before).filter(|(now, before)| now != before).map(|((key, _), _)| key).collect()
 }
 
 /// The systems of each window that sleeps while it is closed.
@@ -181,7 +186,23 @@ fn an_idle_frame_leaves_the_closed_windows_alone() {
     }
     let mut empty = without_the_crate();
     println!("systems of Update in an idle frame: {} ran of {}, without the crate {} of {}; of closed windows {}",
-        ran(&mut app).len(), runs(&app).len(), ran(&mut empty).len(), runs(&empty).len(), asleep.iter().map(|(_, s)| s.len()).sum::<usize>());
+        ran(&mut app).len(), runs(&app, Update).len(), ran(&mut empty).len(), runs(&empty, Update).len(), asleep.iter().map(|(_, s)| s.len()).sum::<usize>());
+}
+
+/// The books' lesson is of the fixed step: it runs while an opened text is told of, and not before or long after.
+#[test]
+fn nothing_teaches_while_no_text_was_opened() {
+    let mut app = game();
+    let schedule = app.world().resource::<Schedules>().get(FixedUpdate).expect("the schedule");
+    let teach: Vec<_> = schedule.graph().systems_in_set(WindowWork::Teaching.intern()).expect("registered").iter().copied().collect();
+    assert_eq!(teach.len(), 1);
+    let ran = ran_in(&mut app, FixedUpdate, 100);
+    println!("systems of FixedUpdate in 100 idle frames: {} ran of {}", ran.len(), runs(&app, FixedUpdate).len());
+    assert!(!ran.contains(&teach[0]), "nobody read anything");
+    send(&mut app, ReadOpen { item: id(BOOK), from: ReadFrom::Bag });
+    assert!(ran_in(&mut app, FixedUpdate, 5).contains(&teach[0]), "a text was opened");
+    (0..5).for_each(|_| app.update());
+    assert!(!ran_in(&mut app, FixedUpdate, 100).contains(&teach[0]), "told of long ago");
 }
 
 #[test]

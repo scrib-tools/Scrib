@@ -28,6 +28,8 @@ pub(crate) enum WindowWork {
     /// The use of a book and its page's opening; what the page answers comes after the input.
     ReadAsk,
     Reading,
+    /// What an opened page teaches, in the fixed step.
+    Teaching,
 }
 
 /// Whether messages came since the last look. They are read then.
