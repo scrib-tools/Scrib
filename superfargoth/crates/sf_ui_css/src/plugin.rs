@@ -261,6 +261,9 @@ fn composition(
     let chain = registry.0.theme_chain(settings.theme.as_str());
     for theme in &chain {
         c.theme(Some(theme.owner.as_str()), theme.def.stylesheet.clone());
+        for path in &theme.def.sheets {
+            c.theme(Some(theme.owner.as_str()), path.clone());
+        }
     }
     if settings.high_contrast {
         for theme in &chain {
