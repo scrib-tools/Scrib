@@ -172,6 +172,7 @@ struct Verb {
     action: Action,
     content: Option<Content>,
     stock: Option<Stock>,
+    looks_over: bool,
 }
 
 /// What the host can do, by the names the records use.
@@ -187,7 +188,16 @@ impl SetupVerbs {
         check: impl Fn(&Folders) -> SetupCheck + Send + Sync + 'static,
         action: impl Fn(&Folders, &Progress) -> Result<(), SetupError> + Send + Sync + 'static,
     ) -> Self {
-        self.0.insert(name.to_owned(), Verb { check: Arc::new(check), action: Arc::new(action), content: None, stock: None });
+        self.0.insert(name.to_owned(), Verb { check: Arc::new(check), action: Arc::new(action), content: None, stock: None, looks_over: false });
+        self
+    }
+
+    /// Verb `name` looks over what it made earlier when it is asked to ([`Progress::to_look_over`]): its parts can be prepared again one by one.
+    #[must_use]
+    pub fn looks_over(mut self, name: &str) -> Self {
+        if let Some(verb) = self.0.get_mut(name) {
+            verb.looks_over = true;
+        }
         self
     }
 
@@ -909,6 +919,7 @@ impl SetupRun {
         self.remember();
         self.progress = Progress::default();
         self.progress.leave(&self.left_works(&id));
+        self.progress.look_over(self.kinds_again(&id));
         self.now.step.clone_from(&id);
         let (plan, folders, progress, step) = (self.plan.clone(), self.folders.clone(), self.progress.clone(), id.clone());
         let work = move || {

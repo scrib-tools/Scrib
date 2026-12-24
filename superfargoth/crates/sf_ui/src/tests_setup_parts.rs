@@ -1,7 +1,7 @@
 //! The parts of the first start's work (`setup_parts.rs`) for a made-up game, "Harbour".
 
 use std::fs;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::SeqCst};
 use std::time::{Duration, Instant};
 
@@ -34,6 +34,10 @@ struct Yard {
     done: Arc<AtomicBool>,
     /// What it is made from.
     wood: Arc<AtomicU32>,
+    /// What it was asked to look over, a look that waits for a stop, and one that finds a file it cannot read.
+    looked: Arc<Mutex<Vec<Vec<String>>>>,
+    looks: Arc<AtomicBool>,
+    locked: Arc<AtomicBool>,
 }
 
 impl Yard {
@@ -48,11 +52,25 @@ impl Yard {
         let action = move |_: &_, progress: &Progress| yard.fit(progress);
         let stock = Stock { count: 2, bytes: 100 };
         let stocks = move |_: &_| [("plank", stock), ("keel", stock), ("cloth", stock), ("rust", stock)].map(|(k, s)| (k.to_owned(), s)).into();
-        let verbs = SetupVerbs::default().with("fit", check, action).made_from("fit", move |_| Some(wood.load(SeqCst).to_string())).stocks("fit", stocks);
+        let verbs = SetupVerbs::default().with("fit", check, action).made_from("fit", move |_| Some(wood.load(SeqCst).to_string())).stocks("fit", stocks).looks_over("fit");
         SetupRun::start(SetupPlan { steps: setup_steps(&db), verbs, choices: Some(dir.path().join("setup.ron")), ..SetupPlan::default() })
     }
 
     fn fit(&self, progress: &Progress) -> Result<(), SetupError> {
+        let asked = progress.to_look_over();
+        if !asked.is_empty() {
+            self.looked.lock().unwrap().push(asked);
+            progress.begin(crate::progress::LOOK_STAGE, 0);
+            while self.looks.load(SeqCst) {
+                if progress.stopped() {
+                    return Err(SetupError::Stopped);
+                }
+                std::thread::yield_now();
+            }
+            if self.locked.load(SeqCst) {
+                progress.failed("cloth", "locked");
+            }
+        }
         progress.begin("hulls", 0);
         progress.begin("gear", 0);
         progress.begin_work("cut");
@@ -316,4 +334,60 @@ fn leaving_the_part_a_run_failed_on_ends_the_matter() {
     assert!(matches!(run.state(), SetupState::Failed { usable: false, .. }), "nothing to start with, so leaving does not hide it");
     assert!(run.leave("fleet", "nets"));
     assert!(matches!(run.state(), SetupState::Ready { without: false, .. }), "{:?}", run.state());
+}
+
+#[test]
+fn a_part_prepared_again_is_looked_over_and_a_stop_there_keeps_it_asked_for() {
+    let (dir, yard) = (TempDir::new().unwrap(), Yard::default());
+    let mut run = yard.start(&dir, PARTS);
+    assert!(run.part_by_part() && run.prepare_again("fleet", "nets"), "one that was never made too");
+    let still = |run: &SetupRun| !matches!(run.state(), SetupState::Working | SetupState::Stopping);
+    until(&mut run, still);
+    assert_eq!((states(&run), run.state().clone()), (vec![Ready; 3], SetupState::Finished { complete: true }));
+    yard.looks.store(true, SeqCst);
+    assert!(!run.prepare_again("fleet", "masts") && !run.prepare_again("navy", "sails"), "no such part");
+    assert!(run.prepare_again("fleet", "sails"));
+    until(&mut run, |run| run.parts()[1].state == Running);
+    assert_eq!(states(&run)[2], PartState::Waiting);
+    // Not for a part, not for another one, while it runs or stops; nor can the one asked for be left then.
+    assert!(!run.prepare_again("fleet", "nets") && !run.parts()[1].can_leave && !run.leave("fleet", "sails"));
+    run.stop();
+    assert!(!run.prepare_again("fleet", "nets"));
+    until(&mut run, still);
+    assert!(matches!(run.state(), SetupState::Ready { .. }), "{:?}", run.state());
+    // The yard counts no nets, so those read as missing until a run says otherwise.
+    assert_eq!(states(&run), [Ready, ToCheck, Missing], "nobody knows how the sails are");
+    // Another start, as after a kill: the same, and any run looks first.
+    let mut run = yard.start(&dir, PARTS);
+    assert_eq!(states(&run), [Ready, ToCheck, Missing]);
+    yard.looks.store(false, SeqCst);
+    yard.locked.store(true, SeqCst);
+    worked(&mut run);
+    assert_eq!((states(&run), run.parts()[1].failures.clone()), (vec![Ready, Failed, Ready], vec![failure("cloth", "locked")]));
+    yard.locked.store(false, SeqCst);
+    run.prepare_open();
+    until(&mut run, still);
+    assert_eq!((states(&run), run.parts()[1].failures.len()), (vec![Ready; 3], 0));
+    let cloth = || vec!["cloth".to_owned()];
+    assert_eq!(*yard.looked.lock().unwrap(), [vec!["mesh".to_owned()], cloth(), cloth(), cloth()]);
+    run.look_again();
+    until(&mut run, |run| *run.state() != SetupState::Checking);
+    yard.done.store(false, SeqCst);
+    let mut run = yard.start(&dir, PARTS);
+    worked(&mut run);
+    assert_eq!(yard.looked.lock().unwrap().len(), 4, "once it came to its end it is not asked for any more");
+}
+
+#[test]
+fn prepare_again_takes_back_a_part_that_is_left() {
+    let (dir, wood, hold) = (TempDir::new().unwrap(), Arc::default(), Arc::default());
+    let mut run = left_yard(&dir, &wood, &hold);
+    assert!(!run.part_by_part() && !run.prepare_again("fleet", "nets"), "its verb looks nothing over");
+    let yard = Yard::default();
+    let mut run = yard.start(&dir, PARTS);
+    assert!(run.leave("fleet", "nets"));
+    assert_eq!(states(&run)[2], PartState::Left);
+    assert!(run.prepare_again("fleet", "nets"));
+    until(&mut run, |run| matches!(run.state(), SetupState::Finished { complete: true }));
+    assert_eq!((states(&run), yard.looked.lock().unwrap().len()), (vec![Ready; 3], 1));
 }

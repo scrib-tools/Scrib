@@ -10,7 +10,7 @@ use bevy::time::TimeUpdateStrategy;
 use bevy::window::ExitCondition;
 use sf_scenekit_bevy::{KitPanel, press};
 use sf_ui::setup_parts::PartState;
-use sf_ui_screens::{StartIntent, StartPageModel, StartView};
+use sf_ui_screens::{PartId, StartIntent, StartPageModel, StartView};
 
 use super::*;
 
@@ -176,4 +176,23 @@ fn a_mod_that_needs_preparing_leaves_the_parts_to_check_until_they_are_prepared(
     assert_eq!(harbour.tick(1000.0).as_deref(), Some("Prepared. The game would start here."));
     let model = harbour.model();
     assert!(model.play && !model.mods.prepare && states(&model).iter().all(|s| *s == PartState::Ready));
+}
+
+#[test]
+fn a_ready_part_is_prepared_again_and_after_a_cancel_it_is_to_check() {
+    let mut harbour = Harbour::new(Scene::read().unwrap(), 5);
+    let ships = || StartIntent::PrepareAgain(PartId::of(&harbour_part(&Harbour::new(Scene::read().unwrap(), 5), "ships")));
+    harbour.answer(ships());
+    assert_eq!(harbour_part(&harbour, "ships").state, PartState::Running);
+    assert!(harbour.model().parts.iter().filter(|p| p.id != "ships").all(|p| p.state == PartState::Ready));
+    harbour.answer(StartIntent::Cancel);
+    harbour.tick(60.0);
+    assert_eq!(harbour_part(&harbour, "ships").state, PartState::ToCheck);
+    harbour.answer(ships());
+    harbour.tick(600.0);
+    assert_eq!(harbour_part(&harbour, "ships").state, PartState::Ready);
+}
+
+fn harbour_part(harbour: &Harbour, id: &str) -> sf_ui::setup_parts::PartNow {
+    harbour.model().parts.into_iter().find(|p| p.id == id).unwrap()
 }

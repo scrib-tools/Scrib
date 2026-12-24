@@ -16,6 +16,9 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
 
+/// The stage in which a worker looks over what was made earlier ([`Progress::to_look_over`]).
+pub const LOOK_STAGE: &str = "look";
+
 /// No time is told before this much work was really done (not found ready).
 pub const KNOWN_AFTER_S: Def<f32> = def!(float "ui.setup.known_after_s" = 8.0)
     .range(0.0, 600.0)
@@ -132,6 +135,8 @@ struct Stages {
     taken: BTreeSet<String>,
     /// The worker asked for it and goes without.
     passed: BTreeSet<String>,
+    /// The kinds of product to look over first.
+    look_over: Vec<String>,
 }
 
 struct Shared {
@@ -252,6 +257,17 @@ impl Progress {
         for id in works {
             stages.left.remove(id);
         }
+    }
+
+    /// Asks the worker to look over what there is of these kinds of product before it begins, and to make the damaged ones anew.
+    pub fn look_over(&self, kinds: Vec<String>) {
+        self.stages().look_over = kinds;
+    }
+
+    /// What was asked for with [`Self::look_over`]. A worker that can do it does it as stage [`LOOK_STAGE`].
+    #[must_use]
+    pub fn to_look_over(&self) -> Vec<String> {
+        self.stages().look_over.clone()
     }
 
     /// Work `id` ends.

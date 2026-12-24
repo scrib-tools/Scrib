@@ -54,6 +54,10 @@ pub struct PartKept {
     /// The player left it for later ([`crate::setup::SetupRun::leave`]): no run makes it until it is taken back.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub left: bool,
+    /// The player wants it prepared again ([`crate::setup::SetupRun::prepare_again`]): each run looks its products over until one came to
+    /// its end with that. Never beside `left`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub again: bool,
 }
 
 /// How a part stands.

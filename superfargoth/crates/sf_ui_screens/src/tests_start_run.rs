@@ -19,8 +19,8 @@ use super::*;
 
 const STEPS: &str = r#"[
     define(kind: "ui.setup_step", id: "harbour", value: (label: "Where is the harbour?", kind: Folder(holds: ["bell.dat"], missing: "the bell"))),
-    define(kind: "ui.setup_step", id: "nets", value: (label: "The nets", kind: Work(run: "mend", needs: ["harbour"], stages: [(id: "knots", label: "Knots", weight: 1), (id: "tar", label: "Tar", weight: 1)],
-        parts: [(id: "knots", label: "Knots", work: ["knots"]), (id: "tar", label: "Tar", work: ["tar"], can_wait: true, without: "the shine")]))),
+    define(kind: "ui.setup_step", id: "nets", value: (label: "The nets", kind: Work(run: "mend", needs: ["harbour"], stages: [(id: "look", label: "Looking", weight: 1), (id: "knots", label: "Knots", weight: 1), (id: "tar", label: "Tar", weight: 1)],
+        parts: [(id: "knots", label: "Knots", work: ["knots"]), (id: "tar", label: "Tar", work: ["tar"], steps: ["ropes"], can_wait: true, without: "the shine")]))),
 ]"#;
 
 #[derive(Resource, Default)]
@@ -91,6 +91,12 @@ impl Harbour {
         let content = now.clone();
         let verbs = SetupVerbs::default().with("mend", check, move |_, progress| {
             runs.fetch_add(1, SeqCst);
+            if progress.to_look_over() == ["ropes"] {
+                progress.begin(sf_ui::progress::LOOK_STAGE, 1);
+            }
+            while slow.load(SeqCst) && !progress.to_look_over().is_empty() {
+                std::thread::sleep(Duration::from_millis(1));
+            }
             progress.begin("knots", 1);
             while slow.load(SeqCst) {
                 if progress.stopped() {
@@ -108,7 +114,7 @@ impl Harbour {
             *made.lock().unwrap() = Some(if tar { now() } else { format!("{} without the tar", now()) });
             Ok(())
         });
-        let verbs = verbs.made_from("mend", move |_| Some(content()));
+        let verbs = verbs.made_from("mend", move |_| Some(content())).looks_over("mend");
         let places = vec![SetupPlace { step: "harbour".into(), path: self.at(place), origin: "Shop".into(), given: false }];
         SetupRun::start_looking(SetupPlan { steps: setup_steps(&db), places, verbs, choices: Some(self.at("user/setup.ron")), ..SetupPlan::default() })
     }
@@ -241,7 +247,7 @@ fn a_failure_is_on_its_part_and_try_again_does_it() {
     enter(&mut ui);
     until(&mut ui, root, |m| m.play && m.run.is_none());
     let offered = page(&ui, root).lines().concat();
-    assert!(!offered.iter().any(|a| matches!(a, StartAct::Again(_))), "one ready part alone cannot be done again yet: {offered:?}");
+    assert_eq!(offered.iter().filter(|a| matches!(a, StartAct::Again(_))).count(), 2, "each ready part: {offered:?}");
 }
 
 #[test]
@@ -374,4 +380,21 @@ fn a_part_is_left_for_later_while_the_work_runs_and_taken_back_at_the_next_start
     press(&mut ui, root, &StartAct::Prepare);
     until(&mut ui, root, |m| m.play && m.run.is_none() && m.parts[1].state == PartState::Ready);
     assert_eq!(harbour.runs.load(SeqCst), 2);
+}
+
+#[test]
+fn a_ready_part_is_prepared_again_on_its_row_and_no_row_asks_while_it_runs() {
+    let harbour = Harbour::new();
+    let (mut ui, root) = harbour.ready();
+    let of = |id: &str| PartId { step: "nets".into(), id: id.into() };
+    press(&mut ui, root, &StartAct::Details);
+    harbour.slow.store(true, SeqCst);
+    press(&mut ui, root, &StartAct::Again(of("tar")));
+    until(&mut ui, root, |m| m.run.is_some() && m.parts[1].state == PartState::Running);
+    let again = |ui: &Ui, id: &str| ui.world().get::<StartPageParts>(root).unwrap().entry(&StartAct::Again(of(id))).is_some();
+    assert!(!again(&ui, "knots") && !again(&ui, "tar"));
+    harbour.slow.store(false, SeqCst);
+    until(&mut ui, root, |m| m.play && m.run.is_none());
+    assert_eq!((states(&ui, root), harbour.runs.load(SeqCst)), (vec![PartState::Ready; 2], 1));
+    assert!(again(&ui, "knots") && again(&ui, "tar"));
 }

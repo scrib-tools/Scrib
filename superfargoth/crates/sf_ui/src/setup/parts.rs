@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use super::{SetupCheck, SetupKind, SetupReason, SetupRun, SetupStage, SetupState, SetupStep};
-use crate::progress::{WorkFailure, WorkTime};
+use crate::progress::{LOOK_STAGE, WorkFailure, WorkTime};
 use crate::setup_parts::{PartKept, PartNow, PartState, SetupPartDef, failures_of, owner, ran, stock_of};
 
 /// The parts of `step`; one without any is one itself, of all its stages.
@@ -26,6 +26,52 @@ impl SetupRun {
     #[must_use]
     pub fn parts(&self) -> Vec<PartNow> {
         self.plan.steps.iter().filter(|step| !self.left_out(step)).flat_map(|step| self.parts_of(step)).collect()
+    }
+
+    /// The parts of `step` for its run: one that is prepared again has the look over its products as work too.
+    fn defs_now(&self, step: &SetupStep) -> Vec<SetupPartDef> {
+        let mut defs = part_defs(step);
+        for def in defs.iter_mut().filter(|def| self.kept(&step.id, &def.id).is_some_and(|kept| kept.again)) {
+            def.work.push(LOOK_STAGE.to_owned());
+        }
+        defs
+    }
+
+    /// The kinds of product of the parts of `step` that are prepared again.
+    pub(super) fn kinds_again(&self, step: &str) -> Vec<String> {
+        let defs = self.step(step).map(part_defs).unwrap_or_default();
+        defs.into_iter().filter(|def| self.kept(step, &def.id).is_some_and(|kept| kept.again)).flat_map(|def| def.steps).collect()
+    }
+
+    /// Whether [`Self::prepare_again`] is there for the parts of the work.
+    #[must_use]
+    pub fn part_by_part(&self) -> bool {
+        self.plan.steps.iter().any(|step| self.looks_over(&step.id))
+    }
+
+    fn looks_over(&self, step: &str) -> bool {
+        let Some(SetupKind::Work { run, .. }) = self.step(step).map(|s| &s.def.kind) else { return false };
+        self.plan.verbs.0.get(run).is_some_and(|verb| verb.looks_over)
+    }
+
+    /// Prepares `part` of `step` again: a run begins that looks over what there is of it, makes what is damaged or gone anew and then looks at
+    /// everything. One that is left is taken back first. Not while anything runs or is looked at. Whether it began.
+    pub fn prepare_again(&mut self, step: &str, part: &str) -> bool {
+        let still = matches!(self.state, SetupState::Ready { .. } | SetupState::Failed { .. } | SetupState::Finished { .. });
+        let known = self.step(step).is_some_and(|s| part_defs(s).iter().any(|def| def.id == part));
+        if !still || !known || !self.looks_over(step) || !matches!(self.checks.get(step), Some(Ok(_))) {
+            return false;
+        }
+        self.take_back(step, part);
+        let work = self.to_do(&[step.to_owned()]);
+        if !work.iter().any(|id| id == step) {
+            return false;
+        }
+        // Remembered as the run begins, so a stop or a kill on the way leaves it asked for, and not called made.
+        let kept = self.choices.parts.entry(step.to_owned()).or_default().entry(part.to_owned()).or_default();
+        (kept.again, kept.made_from) = (true, None);
+        self.begin(work);
+        true
     }
 
     fn kept(&self, step: &str, part: &str) -> Option<&PartKept> {
@@ -116,7 +162,7 @@ impl SetupRun {
             return false;
         }
         let kept = self.choices.parts.entry(step.to_owned()).or_default().entry(part.to_owned()).or_default();
-        (kept.left, kept.made_from) = (true, None);
+        (kept.left, kept.again, kept.made_from) = (true, false, None);
         // A failure or a stop that is about nothing but what is left now: the player goes on without it, as in `start_without`.
         let open = !self.plan.again && self.checks.get(step) == Some(&Ok(SetupCheck::Changed { usable: true }));
         if open && !self.at_work_on(step) && self.rest_made(step, true) && let Some(content) = self.made_from(step) {
@@ -162,7 +208,7 @@ impl SetupRun {
     }
 
     pub(super) fn parts_of(&self, step: &SetupStep) -> Vec<PartNow> {
-        let defs = part_defs(step);
+        let defs = self.defs_now(step);
         let busy = matches!(self.state, SetupState::Working | SetupState::Stopping);
         let working = busy && self.now.step == step.id;
         let ((times, now), told) = if working { (self.progress.works(), self.progress.failures()) } else { Default::default() };
@@ -214,7 +260,7 @@ impl SetupRun {
                 can_wait: def.can_wait,
                 can_leave: def.can_wait
                     && self.state != SetupState::Stopping
-                    && !(working && ran.begun)
+                    && !(working && (ran.begun || kept.again))
                     && matches!(state, PartState::Missing | PartState::ToCheck | PartState::Waiting | PartState::Failed),
                 state,
                 seconds: if ran.begun { Some(ran.seconds) } else { last.filter(|_| !left) },
@@ -227,7 +273,7 @@ impl SetupRun {
 
     /// What the run of `step` that just ended says about its parts goes to the choices; `broke`: why it broke off, told on what ran then.
     pub(super) fn keep_parts(&mut self, step: &str, broke: Option<&str>, (times, now): &(Vec<WorkTime>, f64)) {
-        let Some(defs) = self.step(step).map(part_defs) else { return };
+        let Some(defs) = self.step(step).map(|step| self.defs_now(step)) else { return };
         let mut failures = self.progress.failures();
         if let Some(why) = broke {
             let open = times.iter().filter(|t| t.ended.is_none() && owner(&defs, &t.id).is_some());
@@ -249,6 +295,8 @@ impl SetupRun {
             if ran.whole {
                 part.made_from.clone_from(&content);
                 part.left = false;
+                // What could not be looked at is asked for until it could.
+                part.again &= !part.failures.is_empty();
                 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "seconds of work, not negative")]
                 let seconds = ran.seconds.round() as u64;
                 part.seconds = Some(seconds);

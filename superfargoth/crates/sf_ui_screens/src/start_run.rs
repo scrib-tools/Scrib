@@ -88,8 +88,14 @@ impl StartDriver {
                 run.stop();
                 return Some(StartEnd::Quit);
             }
-            // Of the parts only a failed one asks: the work goes over what is not ready.
-            StartIntent::Prepare | StartIntent::PrepareAgain(_) => run.prepare_open(),
+            StartIntent::Prepare => run.prepare_open(),
+            // "Try again" of a failed part too: a damaged product may be why. A host that cannot look over a part offers only that one, and
+            // the work goes over what is not ready.
+            StartIntent::PrepareAgain(part) => {
+                if !run.prepare_again(&part.step, &part.id) {
+                    run.prepare_open();
+                }
+            }
             StartIntent::Cancel => {
                 run.stop();
                 self.then_play = false;
@@ -189,6 +195,7 @@ impl StartDriver {
     fn write(&mut self, labels: &StartLabels, setup: &SetupLabels, text: &dyn Fn(&str) -> String) {
         let run = self.setup.run();
         let state = run.state().clone();
+        self.model.part_by_part = run.part_by_part();
         self.model.busy = matches!(state, SetupState::Checking | SetupState::Folder { .. });
         self.model.run = matches!(state, SetupState::Working | SetupState::Stopping).then(|| {
             let now = run.now();

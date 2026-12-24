@@ -348,7 +348,16 @@ impl Harbour {
                 }
                 self.then_play = false;
             }
-            StartIntent::PrepareAgain(id) => self.prepare(|_, def| def.id == id.id),
+            StartIntent::PrepareAgain(id) => {
+                if let Some(part) = self.part(&id).filter(|p| p.state == PartState::Left) {
+                    part.state = part.before;
+                }
+                // Cancelled, it is not known how it stands.
+                self.prepare(|_, def| def.id == id.id);
+                if let Some(part) = self.part(&id).filter(|p| p.before == PartState::Ready) {
+                    part.before = PartState::ToCheck;
+                }
+            }
             StartIntent::LeaveForLater(id) => {
                 if let Some(part) = self.part(&id) {
                     let was = if part.state == PartState::Waiting { part.before } else { part.state };
