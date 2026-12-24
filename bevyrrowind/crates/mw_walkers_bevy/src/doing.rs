@@ -81,7 +81,7 @@ impl PersonFacts for RecordFacts<'static, 'static> {
     fn name(param: &RecordFacts<'_, '_>, body: Entity) -> Option<String> {
         match param.characters.get(body).ok()? {
             Character::Record { id, .. } => Some(id.as_str().to_owned()),
-            _ => None,
+            Character::Recipe(_) => None,
         }
     }
 }

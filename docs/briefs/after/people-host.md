@@ -30,8 +30,9 @@ Engine crate `superfargoth/crates/sf_people_bevy`. Moved out of `mw_walkers_bevy
 One more needs: nothing new is content here.
 
 ## Tried
-Slice 4b: green here: 11 tests of the engine crate, 172 named tests of the walkers (4 ignored). Clippy (4 crates) running, the exterior's and the player's tests
-not run, `cargo hakari` and `cargo deny` not run (not installed): the engine crate now depends on `sf_world_bevy`, so run hakari first. Nobody has seen it in the game.
+Slice 4b: green here: clippy on `sf_people_bevy`, `mw_walkers_bevy`, `mw_exterior_bevy`, `mw_player_bevy`; 11 tests of the engine crate, 172 named
+tests of the walkers, 275 of the exterior (levels, places; 16 ignored), 44 of the player; hakari. Not run: `cargo deny`, the ignored ones, CI. The
+program was not built; nobody has seen it in the game.
 **Open, found by a test, not explained:** in the made-up workshop a held body lets go, gets free again and starts afresh; the box lies under its feet (0.06 m)
 and its second pick-up stood still for 60 s. Not known whether the game has it too. Seen with `Held` put on and off by hand.
 Trial merge with `ci/batch18` (2026-12-25): 2 conflicts, `mw_walkers_bevy/src/walkers.rs` and `sf_people_bevy/src/slot_use.rs`.
