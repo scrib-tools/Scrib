@@ -718,12 +718,13 @@ fn death(w: &mut World, long: bool) -> Entity {
 fn rest(w: &mut World, long: bool) -> Entity {
     let button = |plain| pick(long, plain, LONG_BUTTON);
     let model = RestScreenModel {
-        heading: name(long, 0, "Rest"),
+        title: name(long, 0, "Rest"),
+        heading: name(long, 1, "It is 14:50"),
         note: pick(long, "You may not sleep here.", &description()),
-        hours_line: button("8 hours"),
+        hours_line: pick(long, "8 hours, until 22:50", LONG_NAME),
         rest_label: button("Rest"),
         wait_label: button("Until healed"),
-        cancel_label: button("Cancel"),
+        ok_label: button("OK"),
         can_sleep: true,
         refused: false,
         max_hours: 24,

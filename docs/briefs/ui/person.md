@@ -53,4 +53,11 @@ them; `tests_idle.rs` holds. Words in `B/l10n/en/bevyrrowind.ftl`, which skill o
 The wiki page `docs/wiki/engine/ui-and-menus.md` and `rest.md` say what is there now. Pictures drawn (`docs/briefs/ui/pictures.md`) and `findings.tsv` clean.
 
 ## State
-Designed; nothing built yet.
+**Rest and wait: built** (`S/rest_screen.rs`, `R/rest.rs`; tests `S/tests_rest.rs`, `R/rest_tests.rs`). **Level up and character: nothing built, next in this order.**
+
+For whoever builds them:
+- Copy the shape of `S/rest_screen.rs`: texts empty at spawn, all written by `set_label` / `relabel` in the sync, `Node` changes on kit parts by `entry::<Node>().and_modify`.
+- Descriptions of attributes and of the condition: OpenMW `4e718b5` does not name their GMSTs in `components/esm3/loadgmst.cpp` or `openmw_stats_window.layout`. Not verified, so
+  write our own words as Fluent keys `stat-<key>-about`. Skills have `Skill::description` in the content.
+- `S/tests_legend.rs` `STOCK` opens "level up" and "sheet" with one thing to focus; `tests_pad.rs` names them as "moves nothing here".
+- The clip lists to empty: `level up` and `sheet` in `S/tests_sizes.rs` and `mw_boot_bevy/src/ui_theme_sizes_tests.rs`.

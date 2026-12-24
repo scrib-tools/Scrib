@@ -307,7 +307,7 @@ pub(super) const STOCK: &[Stock] = &[
     // Its Back is the app's to give; the demo gives none.
     ("main menu", false, |ui| _ = ui.open("main_menu", MainMenuScreen::new(demo::main_menu()).with_look(sf_ui::MainMenuLook::Modern))),
     ("death", false, |ui| _ = ui.open("death", DeathScreen::new(DeathScreenModel { fade: 1.0, ..DeathScreenModel::default() }))),
-    ("rest", true, |ui| _ = ui.open("lockpick", RestScreen::new(RestScreenModel::default(), 1))),
+    ("rest", true, |ui| _ = ui.open("lockpick", RestScreen::new(RestScreenModel { can_sleep: true, max_hours: 24, ..RestScreenModel::default() }, 1))),
     ("level up", true, |ui| _ = ui.open("lockpick", LevelUpScreen::new(LevelUpScreenModel::default()))),
     ("sheet", true, |ui| _ = ui.open("lockpick", sheet("ember"))),
     ("creation", true, |ui| _ = ui.open("lockpick", ChargenScreen::new(tests_chargen::model()))),

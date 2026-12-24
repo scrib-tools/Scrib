@@ -610,18 +610,21 @@ reading-take-owned = Steal
 reading-close = Close
 
 rest-title = Rest or wait
-rest-heading = It is { $hour }:00
+rest-heading = It is { $time }
 rest-note-sleep = You can rest here, or only let the time pass.
 rest-note-wait-only = You cannot sleep here. You can only wait.
 rest-refused-ground = You cannot rest while swimming or in the air.
 rest-refused-enemies = You cannot rest with enemies nearby.
 rest-rest = Rest
 rest-wait = Wait
-rest-cancel = Cancel
 rest-ok = OK
 rest-hours = { $hours ->
     [one] { $hours } hour
    *[other] { $hours } hours
+}
+rest-until = { $hours ->
+    [one] { $hours } hour, until { $time }
+   *[other] { $hours } hours, until { $time }
 }
 
 # Character creation's steps (records/chargen.ron).

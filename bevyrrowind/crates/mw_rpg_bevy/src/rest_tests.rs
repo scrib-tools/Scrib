@@ -213,8 +213,38 @@ fn hours_advance_the_clock_and_the_hours_clamp_to_the_tunable() {
     assert_eq!(ended(&mut a)[0].plan.kind, RestKind::Wait);
 }
 
+/// The times on the screen are the clock's, to the minute, and go over midnight.
 #[test]
-fn cancel_passes_no_time() {
+fn the_screen_says_the_time_now_and_the_time_after_the_rest() {
+    let text = |a: &mut App, minutes: u64, hours: u32| {
+        let day = 24 * 60;
+        a.world_mut().resource_mut::<GameClock>().now = sf_sky_bevy::sf_ids::clock::GameInstant((3 * day + minutes) * HOUR_MS / 60);
+        for e in a.world_mut().query_filtered::<Entity, With<RestScreen>>().iter(a.world()).collect::<Vec<_>>() {
+            a.world_mut().despawn(e);
+        }
+        a.world_mut().resource_mut::<ScreenStackRes>().0.close(REST);
+        ask(a, false).expect("screen");
+        let mut screens = a.world_mut().query::<&mut RestScreen>();
+        let mut screen = screens.single_mut(a.world_mut()).unwrap();
+        for _ in 1..hours {
+            screen.navigate(bevy_math::CompassOctant::East);
+        }
+        a.update();
+        let screen = a.world_mut().query::<&RestScreen>().single(a.world()).unwrap();
+        (screen.model.heading.clone(), screen.model.hours_line.clone())
+    };
+    let mut a = app();
+    let en: sf_ui::LanguageIdentifier = "en".parse().unwrap();
+    let words = sf_ui::L10nSource { mod_id: "base".into(), locale: en.clone(), path: String::new(), text: mw_base::GAME.text("l10n/en/bevyrrowind.ftl").to_owned() };
+    a.insert_resource(sf_ui_bevy::UiLocalizer(sf_ui::Localizer::build(&[en], &[words], false).0));
+    body(&mut a, None, true);
+    assert_eq!(text(&mut a, 14 * 60 + 50, 8), ("It is 14:50".into(), "8 hours, until 22:50".into()));
+    assert_eq!(text(&mut a, 23 * 60 + 5, 1), ("It is 23:05".into(), "1 hour, until 00:05".into()));
+    assert_eq!(text(&mut a, 20 * 60, 11), ("It is 20:00".into(), "11 hours, until 07:00".into()));
+}
+
+#[test]
+fn ok_on_a_refusal_passes_no_time() {
     let mut a = app();
     body(&mut a, None, true);
     ask(&mut a, false).expect("screen");

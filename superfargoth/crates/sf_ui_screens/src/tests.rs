@@ -4785,6 +4785,8 @@ mod tests_compose;
 mod sweet_spot;
 #[path = "tests_list.rs"]
 mod tests_list;
+#[path = "tests_rest.rs"]
+mod tests_rest;
 #[path = "tests_sheet.rs"]
 mod tests_sheet;
 #[path = "tests_standing.rs"]
