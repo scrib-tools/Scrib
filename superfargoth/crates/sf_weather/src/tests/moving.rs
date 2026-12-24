@@ -1,10 +1,13 @@
 //! Weather that travels (weather/patches.md), on a made-up island: a wet west, a dry east and a
 //! cold north, with sea around.
 
+use std::time::Instant;
+
 use glam::DVec2;
 
 use super::*;
 use crate::patch::add_patches;
+use crate::picture::WeatherPicture;
 
 const CELL_M: f64 = 250.0;
 const DAY: f64 = 24.0;
@@ -410,4 +413,65 @@ fn climates_are_drawn_as_letters() {
     assert!(r.is_land(DVec2::new(0.0, 50.0)) && !r.is_land(DVec2::new(-100.0, 50.0)) && !r.is_land(DVec2::new(100.0, 50.0)));
     assert!(drawn([('w', "west"), ('e', "east")], ["wx", "w"]).raster(&b).is_err_and(|e| e.contains("'x'")), "a letter nobody explains");
     assert!(drawn([('w', "west"), ('e', "nowhere")], ["w", "w"]).raster(&b).is_err_and(|e| e.contains("nowhere")), "a climate nobody has");
+}
+
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
+fn pixel(picture: &WeatherPicture, out: &[u8], p: DVec2) -> [f32; 3] {
+    let [w, h] = picture.size();
+    let at = picture.place(p).expect("inside");
+    let i = 4 * ((at.x * w as f32) as usize + (at.y * h as f32) as usize * w as usize);
+    [out[i], out[i + 1], out[i + 2]].map(f32::from)
+}
+
+/// The picture for a panel: every pixel opaque, rain blue where a shower lies and not where none does, the mark where it was asked.
+#[test]
+#[allow(clippy::cast_precision_loss)]
+fn the_picture_shows_a_shower_where_it_lies() {
+    let (b, r) = island();
+    let s = WeatherState::new(5);
+    let mut picture = WeatherPicture::new(&r, 320);
+    assert_eq!(picture.size(), [320, 256], "the raster is 40 by 32 squares");
+    assert!(picture.shows(&r) && !picture.shows(&raster(&b)));
+    let shower = b.patch_rows().find(|c| b.patch_preset(*c) == b.preset(&id("rain"))).unwrap();
+    let inside = |p: DVec2| picture.place(p).is_some_and(|a| a.min_element() > 0.05 && a.max_element() < 0.95);
+    let e = s.patches_between(&b, 0.0, 200.0 * DAY).into_iter().find(|e| e.row == shower && inside(e.target)).unwrap();
+    let mut out = Vec::new();
+    picture.paint(&b, &s, e.mid, 12.0, None, &mut out);
+    assert_eq!(out.len(), 320 * 256 * 4);
+    assert!(out.chunks(4).all(|c| c[3] == 255));
+    let m = map(&b, &r, &s, e.mid);
+    // Mean over many places, as arrows lie over some: how much bluer than red.
+    let (mut wet, mut dry) = ((0.0, 0), (0.0, 0));
+    for i in 0..1200 {
+        let p = r.square_min(i) + DVec2::splat(0.5 * CELL_M);
+        let rain = m.sample(p).ch[row::PRECIP];
+        let of = if !r.is_land(p) { continue } else if rain > 0.5 { &mut wet } else if rain == 0.0 { &mut dry } else { continue };
+        let [red, _, blue] = pixel(&picture, &out, p);
+        *of = (of.0 + blue - red, of.1 + 1);
+    }
+    assert!(wet.1 > 5 && dry.1 > 5, "{wet:?} {dry:?}");
+    let (wet, dry) = (wet.0 / wet.1 as f32, dry.0 / dry.1 as f32);
+    assert!(wet > dry + 40.0, "rain is blue: {wet} against {dry}");
+
+    let plain = out.clone();
+    picture.paint(&b, &s, e.mid, 12.0, Some(e.target), &mut out);
+    assert_eq!(pixel(&picture, &out, e.target), [255.0; 3], "the mark");
+    let changed = out.chunks(4).zip(plain.chunks(4)).filter(|(a, b)| a != b).count();
+    assert!((20..=81).contains(&changed), "only the mark changed: {changed} pixels");
+    picture.paint(&b, &s, e.mid, 12.0, Some(DVec2::splat(1e6)), &mut out);
+    assert_eq!(out, plain, "a mark outside the picture is not drawn, and the same moment is the same picture");
+}
+
+/// What one picture costs the frame that paints it.
+#[test]
+#[ignore = "measurement: milliseconds per picture"]
+fn the_cost_of_a_picture() {
+    let (b, r) = island();
+    let s = WeatherState::new(5);
+    let mut picture = WeatherPicture::new(&r, 320);
+    let (mut out, t0) = (Vec::new(), Instant::now());
+    for i in 0..50 {
+        picture.paint(&b, &s, f64::from(i) * 3.0, 12.0, None, &mut out);
+    }
+    println!("{:.2} ms a picture of {:?}", t0.elapsed().as_secs_f64() * 1000.0 / 50.0, picture.size());
 }

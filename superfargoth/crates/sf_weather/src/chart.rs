@@ -6,13 +6,12 @@ use std::fmt::Write as _;
 
 use glam::DVec2;
 use serde::Serialize;
-use sf_atmos::fog::KOSCHMIEDER;
 use sf_records::RecordId;
 
 use crate::book::{ClimateIx, PresetIx, WeatherBook};
-use crate::map::{ClimateRaster, ClimateRow, Site, WeatherMap, row};
+use crate::layers::{LAYERS, SEA, Scale, WIND_FULL, ground};
+use crate::map::{ClimateRaster, Site, WeatherMap};
 use crate::patch::{LivePatch, add_patches};
-use crate::records::PrecipLook;
 use crate::state::WeatherState;
 
 const PAGE: &str = include_str!("chart.html");
@@ -24,10 +23,6 @@ const DIRECTIONS: u8 = 24;
 /// Points along the longer side of the pictures, and of the arrows.
 const POINTS: u32 = 64; // tunables: const (the page's resolution against its size)
 const ARROWS: u32 = 12; // tunables: const (the page's resolution against its size)
-/// A visibility from here on shows no fog, and one down to here the thickest, meters.
-const FOG_SEEN_M: [f32; 2] = [10_000.0, 500.0]; // tunables: const (the picture's scale)
-/// The wind of the longest arrow, m/s.
-const WIND_FULL: f32 = 20.0; // tunables: const (the picture's scale)
 /// Places looked at per climate for [`share_of_time`].
 const PLACES: usize = 24; // tunables: const (sample count of an estimate)
 
@@ -109,38 +104,6 @@ fn over_place(book: &WeatherBook, climate: ClimateIx, patches: &[LivePatch], p: 
     (top.1 > 0.5).then(|| book.patch_preset(top.0)).flatten()
 }
 
-/// A picture the page can switch on.
-struct Layer {
-    key: &'static str,
-    name: &'static str,
-    at: fn(&ClimateRow, &Scale) -> f32,
-}
-
-struct Scale {
-    /// Strikes per game hour of the preset with the most.
-    strikes: f32,
-    /// The thickest dust of a preset.
-    dust: f32,
-}
-
-fn falling(r: &ClimateRow, look: PrecipLook) -> f32 {
-    if r.look == Some(look) { r.ch[row::PRECIP] } else { 0.0 }
-}
-
-fn fog(r: &ClimateRow, _: &Scale) -> f32 {
-    let seen = KOSCHMIEDER / (r.ch[row::FOG_DENSITY] + r.ch[row::BANK_DENSITY] * r.ch[row::BANK_COVERAGE] + r.ch[row::VALLEY_DENSITY]).max(1e-9);
-    (FOG_SEEN_M[0] / seen).ln() / (FOG_SEEN_M[0] / FOG_SEEN_M[1]).ln()
-}
-
-const LAYERS: [Layer; 6] = [
-    Layer { key: "cloud", name: "Clouds", at: |r, _| r.ch[row::COVERAGE] },
-    Layer { key: "fog", name: "Fog", at: fog },
-    Layer { key: "dust", name: "Ash and dust", at: |r, s| (r.ch[row::DUST] / s.dust).max(falling(r, PrecipLook::Dust)) },
-    Layer { key: "rain", name: "Rain", at: |r, _| falling(r, PrecipLook::Streak) },
-    Layer { key: "snow", name: "Snow", at: |r, _| falling(r, PrecipLook::Flake) },
-    Layer { key: "storm", name: "Lightning", at: |r, s| r.ch[row::LIGHTNING] / s.strikes },
-];
-
 /// Pictures of values below `radix`, one after another: each value less the same point's one picture
 /// before (modulo `radix`) as a letter from `A` on, a run of more than one with its length after it.
 struct Packed {
@@ -211,6 +174,7 @@ struct Page<'a> {
     regions: Vec<PageRegion>,
     /// Squares of the raster: 0 sea, else the region's number from 1.
     squares: [u32; 2],
+    sea: [u8; 3],
     land: String,
     places: Vec<(&'a str, i64, i64)>,
     layers: Vec<PageLayer>,
@@ -227,6 +191,7 @@ struct Page<'a> {
 #[derive(Serialize)]
 struct PageRegion {
     name: String,
+    colour: [u8; 3],
     /// Its own weather (without the patches over it): when it changes, to which preset.
     forecast: Vec<(f64, u32)>,
     asked: Vec<f64>,
@@ -237,6 +202,8 @@ struct PageRegion {
 struct PageLayer {
     key: &'static str,
     name: &'static str,
+    colour: [u8; 3],
+    most: f32,
     data: String,
 }
 
@@ -297,11 +264,7 @@ pub fn page(input: &ChartInput) -> String {
     let until = input.from + f64::from(frames - 1) * step;
 
     let presets: Vec<&RecordId> = (0..book.presets.len()).map(|p| book.preset_id(PresetIx(p as u32))).collect();
-    let most = |f: &dyn Fn(PresetIx) -> f32| (0..presets.len()).map(|p| f(PresetIx(p as u32))).fold(1e-6, f32::max);
-    let scale = Scale {
-        strikes: most(&|p| book.preset_record(p).lightning.as_ref().map_or(0.0, |l| l.per_hour)),
-        dust: most(&|p| book.preset_record(p).sky.dust),
-    };
+    let scale = Scale::of(book);
 
     let mut map = WeatherMap::new(raster.clone(), 8, raster.cell_m());
     let at: Vec<DVec2> = centres(min, size, points).collect();
@@ -328,7 +291,8 @@ pub fn page(input: &ChartInput) -> String {
     let shares = share_of_time(book, state, raster, input.from, input.table_days);
     let regions: Vec<PageRegion> = shares
         .iter()
-        .map(|s| {
+        .enumerate()
+        .map(|(i, s)| {
             let mut forecast: Vec<(f64, u32)> = Vec::new();
             let changes = ((until - input.from) / book.c(s.climate).clock.min_interval).ceil() as usize + 2;
             for e in state.forecast(book, s.climate, input.from, changes).iter().filter(|e| e.start <= until) {
@@ -337,7 +301,7 @@ pub fn page(input: &ChartInput) -> String {
                 }
             }
             let round = |v: &[f64]| v.iter().copied().map(rounded).collect();
-            PageRegion { name: (input.name)(book.climate_id(s.climate)), forecast, asked: round(&s.asked), got: round(&s.got) }
+            PageRegion { name: (input.name)(book.climate_id(s.climate)), colour: ground(i), forecast, asked: round(&s.asked), got: round(&s.got) }
         })
         .collect();
 
@@ -378,9 +342,10 @@ pub fn page(input: &ChartInput) -> String {
         directions: DIRECTIONS,
         regions,
         squares: raster.squares().into(),
+        sea: SEA,
         land: drawn_land(raster, &shares),
         places: input.places.iter().map(|(n, p)| (n.as_str(), whole(*p)[0], whole(*p)[1])).collect(),
-        layers: pictures.into_iter().zip(&LAYERS).filter(|(p, _)| p.any).map(|(p, l)| PageLayer { key: l.key, name: l.name, data: p.done() }).collect(),
+        layers: pictures.into_iter().zip(&LAYERS).filter(|(p, _)| p.any).map(|(p, l)| PageLayer { key: l.key, name: l.name, colour: l.colour, most: l.most, data: p.done() }).collect(),
         wind_to: to.done(),
         wind_speed: speed.done(),
         regimes,

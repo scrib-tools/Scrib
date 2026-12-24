@@ -66,13 +66,11 @@ function unpack(text, points, count, radix) {
 }
 const land = unpack(D.land, 1, D.squares[0] * D.squares[1], 26);
 const A = D.arrows[0] * D.arrows[1], windTo = unpack(D.wind_to, A, D.frames, D.directions), windSpeed = unpack(D.wind_speed, A, D.frames, D.levels);
-// Colour and the most it covers.
-const LOOK = { cloud: [[236, 239, 242], .5], fog: [[190, 200, 196], .75], dust: [[214, 128, 62], .85], rain: [[51, 126, 226], .85], snow: [[255, 255, 255], .95], storm: [[152, 120, 240], .95] };
 const layers = D.layers.map(l => ({ ...l, v: unpack(l.data, N, D.frames, D.levels), on: true }));
 for (const l of layers) {
   const row = document.createElement("label"), box = document.createElement("input"), s = document.createElement("span");
   box.type = "checkbox"; box.checked = true; box.onchange = () => { l.on = box.checked; draw(); };
-  s.className = "swatch"; s.style.background = `rgb(${LOOK[l.key][0]})`; row.append(box, s, l.name); $("layers").append(row);
+  s.className = "swatch"; s.style.background = `rgb(${l.colour})`; row.append(box, s, l.name); $("layers").append(row);
 }
 const show = { arrows: true, borders: true, places: true };
 for (const [k, name] of [["arrows", "Wind"], ["borders", "Regions"], ["places", "Places"]]) {
@@ -87,10 +85,10 @@ const [qw, qh] = D.squares, cw = W / qw, ch = H / qh, at = (x, z) => x < 0 || z 
 const ground = new OffscreenCanvas(W, H), lines = new OffscreenCanvas(W, H);
 {
   const g = ground.getContext("2d"), l = lines.getContext("2d");
-  g.fillStyle = "#1d2b36"; g.fillRect(0, 0, W, H);
+  g.fillStyle = `rgb(${D.sea})`; g.fillRect(0, 0, W, H);
   for (let z = 0; z < qh; z++) for (let x = 0; x < qw; x++) {
     const r = at(x, z); if (!r) continue;
-    g.fillStyle = `hsl(${70 + r * 37 % 50} ${12 + r * 7 % 12}% ${27 + r * 5 % 9}%)`; g.fillRect(x * cw - .5, z * ch - .5, cw + 1, ch + 1);
+    g.fillStyle = `rgb(${D.regions[r - 1].colour})`; g.fillRect(x * cw - .5, z * ch - .5, cw + 1, ch + 1);
   }
   for (let z = 0; z <= qh; z++) for (let x = 0; x <= qw; x++) for (const [nx, nz, x2, z2] of [[x - 1, z, x, z + 1], [x, z - 1, x + 1, z]]) {
     const a = at(x, z), b = at(nx, nz); if (a == b) continue;
@@ -103,7 +101,7 @@ let time = 0, region = 0, playing = false, last = 0;
 const between = v => { const f = Math.min(Math.floor(time), D.frames - 1), g = Math.min(f + 1, D.frames - 1), u = time - f; return i => v[f * N + i] * (1 - u) + v[g * N + i] * u; };
 function draw() {
   ctx.drawImage(ground, 0, 0);
-  const on = layers.filter(l => l.on).map(l => ({ at: between(l.v), c: LOOK[l.key][0], most: LOOK[l.key][1] / (D.levels - 1) }));
+  const on = layers.filter(l => l.on).map(l => ({ at: between(l.v), c: l.colour, most: l.most / (D.levels - 1) }));
   for (let i = 0; i < N; i++) {
     let r = 0, g = 0, b = 0, a = 0;
     for (const l of on) { const o = l.at(i) * l.most; r = l.c[0] * o + r * (1 - o); g = l.c[1] * o + g * (1 - o); b = l.c[2] * o + b * (1 - o); a = o + a * (1 - o); }
