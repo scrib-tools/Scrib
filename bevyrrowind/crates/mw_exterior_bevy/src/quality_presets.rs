@@ -497,6 +497,22 @@ fn bind_terrain_sand(app: &mut App) {
         .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.ground_window_margin_m = v);
 }
 
+/// The cliff layer by slope: on, where it starts and is full, the crevices' strength; live.
+fn bind_terrain_cliff(app: &mut App) {
+    let _cliff_on = app
+        .add_tunable(&sf_terrain_bevy::TERRAIN_CLIFF_ENABLED)
+        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, on| t.cliff.enabled = on);
+    let _cliff_start = app
+        .add_tunable(&sf_terrain_bevy::TERRAIN_CLIFF_SLOPE_START_DEG)
+        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.cliff.slope_start_deg = v);
+    let _cliff_full = app
+        .add_tunable(&sf_terrain_bevy::TERRAIN_CLIFF_SLOPE_FULL_DEG)
+        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.cliff.slope_full_deg = v);
+    let _cliff_crev = app
+        .add_tunable(&sf_terrain_bevy::TERRAIN_CLIFF_CREVICE_STRENGTH)
+        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.cliff.crevice_strength = v);
+}
+
 /// The exterior's CW gates: registers their alias copies (env switches apply now), `--off selectgate`
 /// (`select_gate_off`) at `CommandLine`, and binds them live into terrain, far field and streaming
 /// settings, Bevy's skin upload settings and worldspace parking (CW-9). Returns `select.gate`'s effective value (the plugins'
@@ -538,18 +554,7 @@ pub fn add_gates(app: &mut App, select_gate_off: bool) -> bool {
         .add_tunable(&sf_terrain_bevy::TERRAIN_HEX_SCALE)
         .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.hex_tiling.scale = v);
     bind_terrain_blend(app);
-    let _cliff_on = app
-        .add_tunable(&sf_terrain_bevy::TERRAIN_CLIFF_ENABLED)
-        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, on| t.cliff.enabled = on);
-    let _cliff_start = app
-        .add_tunable(&sf_terrain_bevy::TERRAIN_CLIFF_SLOPE_START_DEG)
-        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.cliff.slope_start_deg = v);
-    let _cliff_full = app
-        .add_tunable(&sf_terrain_bevy::TERRAIN_CLIFF_SLOPE_FULL_DEG)
-        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.cliff.slope_full_deg = v);
-    let _cliff_crev = app
-        .add_tunable(&sf_terrain_bevy::TERRAIN_CLIFF_CREVICE_STRENGTH)
-        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.cliff.crevice_strength = v);
+    bind_terrain_cliff(app);
     // WG-LOD: shading from the finest resident height level (an A/B against the mesh-LOD coupling), its
     // cross-fade and curvature scale, and the CDLOD morph start; all live.
     let _shade_on = app
