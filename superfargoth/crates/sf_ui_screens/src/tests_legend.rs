@@ -167,7 +167,16 @@ fn a_slider_row_has_no_select_and_one_page_no_page_buttons() {
         ui.tap(GamepadButton::DPadDown);
     }
     let row = |k: &str| OptionsFocus::Row(k.into());
-    assert_eq!(seen, [(row("demo.difficulty"), false), (row("demo.subtitles"), true), (OptionsFocus::Keybinds, true)]);
+    assert_eq!(seen, [(row("demo.difficulty"), false), (row("demo.subtitles"), true), (row("demo.subtitles"), true)]);
+
+    // A staged row: Apply has a button of its own.
+    let subtitles = model.pages.iter_mut().flat_map(|p| &mut p.rows).find(|r| r.key == "demo.subtitles").unwrap();
+    subtitles.in_force = Some(sf_ui::SettingValue::Bool(false));
+    let (mut ui, root) = on_pad(OptionsScreen::new(model.clone()));
+    assert!(says(&line(&mut ui), "Apply"));
+    ui.world_mut().get_mut::<OptionsScreen>(root).unwrap().model.set_enabled("demo.subtitles", false);
+    ui.frames(2);
+    assert!(!says(&line(&mut ui), "Apply"));
 
     model.pages.truncate(1);
     let (mut ui, _) = on_pad(OptionsScreen::new(model));

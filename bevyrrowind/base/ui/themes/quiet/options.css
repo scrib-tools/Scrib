@@ -1,2 +1,61 @@
 /* Theme `quiet`: Options and key bindings. Kept by lane `life`. Applied after kit.css, so a rule here wins over one of the same weight there. Only
    what the shared parts of kit.css do not give; colours, sizes and gaps are its tokens (superfargoth/docs/specs/ui-style.md). */
+
+/* ---------------------------------------------------------------- the controls of a row
+   Values and marks in the text's greys; the accent stays the focus's. The slider's node is higher than its line, so it is easy to hit:
+   the line is drawn into it, with hard stops. */
+
+.sf-options-less:hover,
+.sf-options-more:hover {
+    background-color: var(--quiet-hover);
+}
+
+.sf-options-slider {
+    background-color: transparent;
+    background-image: linear-gradient(to bottom, transparent 3px, var(--quiet-line) 3px, var(--quiet-line) 7px, transparent 7px);
+}
+
+.sf-options-slider .sf-bar-fill {
+    background-color: transparent;
+    background-image: linear-gradient(to bottom, transparent 3px, var(--quiet-text) 3px, var(--quiet-text) 7px, transparent 7px);
+}
+
+.sf-options-thumb {
+    background-color: var(--mw-normal-over);
+}
+
+.sf-options-check {
+    border-color: var(--quiet-muted);
+    background-color: transparent;
+}
+
+.sf-options-check.checked {
+    background-color: var(--quiet-text);
+}
+
+.sf-options-row.disabled .sf-options-check {
+    border-color: var(--mw-dead);
+}
+
+.sf-options-row.disabled .sf-options-check.checked,
+.sf-options-row.disabled .sf-options-thumb {
+    background-color: var(--mw-dead);
+}
+
+.sf-options-row.disabled .sf-bar-fill {
+    background-image: linear-gradient(to bottom, transparent 3px, var(--mw-dead) 3px, var(--mw-dead) 7px, transparent 7px);
+}
+
+/* Changed and not applied yet: as light as a picked thing, beside the quiet values in force. */
+.sf-options-row.staged .sf-row-value {
+    color: var(--mw-normal-over);
+}
+
+.sf-options-row.disabled .sf-row-value,
+.sf-options-pane-reason {
+    color: var(--mw-dead);
+}
+
+.sf-options-pane-label {
+    color: var(--mw-header);
+}

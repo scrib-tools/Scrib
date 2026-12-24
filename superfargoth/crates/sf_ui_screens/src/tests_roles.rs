@@ -41,13 +41,14 @@ fn assert_bare(ui: &mut Ui, name: &str) {
 #[test]
 fn roles_options() {
     let (mut ui, _) = open_options();
-    assert_role(&mut ui, "sf-options", role::WINDOW);
-    assert_role(&mut ui, "sf-options-rows", role::BOX);
-    assert_role(&mut ui, "sf-options-pane", role::BOX);
-    assert_role(&mut ui, "sf-options-back", role::FRAMED);
-    assert_role(&mut ui, "sf-options-keybinds", role::FRAMED);
-    assert_bare(&mut ui, "sf-options-tab");
-    assert_bare(&mut ui, "sf-options-row");
+    assert_role(&mut ui, "sf-options", role::SCREEN);
+    assert_role(&mut ui, "sf-options-tab", role::TAB);
+    assert_role(&mut ui, "sf-options-row", role::ROW);
+    for act in ["sf-options-reset", "sf-options-apply", "sf-options-revert"] {
+        assert_role(&mut ui, act, role::FRAMED);
+    }
+    assert_bare(&mut ui, "sf-options-rows");
+    assert_role(&mut ui, "sf-options-back", role::TAB);
 }
 
 #[test]

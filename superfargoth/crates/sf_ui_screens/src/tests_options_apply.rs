@@ -287,3 +287,28 @@ fn options_given_while_running_fill_the_row_and_a_new_list_reaches_the_open_scre
     offer(&mut ui, &["cat"]);
     assert_eq!(shown_value(&ui, root, "t.pet"), text("none"));
 }
+
+/// Apply is one press away from any row, by key and by pad; its key stands on the button, and the focus stays where it was.
+#[test]
+fn options_apply_is_one_press_away_and_its_button_says_which() {
+    let (mut ui, root) = open();
+    let parts = options_parts(&ui, root);
+    let ([apply, _], hat) = (parts.staged_buttons(), parts.row("t.hat").unwrap());
+    tap_key(&mut ui, KeyCode::KeyF);
+    assert!(!screen(&ui, root).asking_keep(), "nothing is staged: nothing happens");
+
+    tap_key(&mut ui, KeyCode::ArrowRight);
+    assert_eq!(ui.text_of(apply), "ApplyF");
+    tap_key(&mut ui, KeyCode::KeyF);
+    assert_eq!(stored(&ui, "t.hat"), text("blue"));
+    assert!(screen(&ui, root).asking_keep());
+    tap_key(&mut ui, KeyCode::KeyF);
+    assert!(screen(&ui, root).asking_keep(), "the question is not answered by it");
+    tap_key(&mut ui, KeyCode::Escape);
+    assert_eq!((stored(&ui, "t.hat"), ui.focus()), (text("red"), Some(hat)));
+
+    ui.tap(GamepadButton::DPadRight);
+    ui.tap(GamepadButton::West);
+    ui.frames(1);
+    assert_eq!(stored(&ui, "t.hat"), text("blue"));
+}

@@ -1,6 +1,6 @@
-//! The options footer action bar (menus.md §5): Reset page asks first, then puts the page's
-//! `reset` settings back to their defaults; Back closes. Keyboard and pad reach both, and the
-//! window keeps its rect throughout.
+//! The acts below the options (menus.md §5): Reset page asks first, then puts the page's
+//! `reset` settings back to their defaults. Keyboard and pad reach it, and the
+//! screen keeps its rect throughout.
 
 use sf_records::{RecordDb, RecordFormat, apply_record_file};
 use sf_ui::{SettingValue, SettingsStore, UiRegistry, register_kinds};
@@ -75,9 +75,9 @@ fn overlay_shown(ui: &Ui, root: Entity) -> bool {
     ui.world().get::<Node>(overlay).unwrap().display != Display::None
 }
 
-/// Down from the first row to the footer: past the three rows to Key bindings.
-fn to_footer(ui: &mut Ui) {
-    for _ in 0..3 {
+/// Down from the first row to the last of the three.
+fn to_last_row(ui: &mut Ui) {
+    for _ in 0..2 {
         tap_key(ui, KeyCode::ArrowDown);
     }
 }
@@ -88,48 +88,41 @@ fn options_footer_is_reached_by_keyboard_and_pad_and_reset_skips_while_nothing_d
     let store = changed_store(&registry);
     let (mut ui, root, _) = open_on_p(&registry, Some(&store));
     let parts = options_parts(&ui, root);
-    let (keybinds, reset, back) = (parts.keybinds(), parts.reset_page(), parts.back());
+    let (last, reset) = (parts.row("t.lang").unwrap(), parts.reset_page());
     assert_eq!(ui.text_of(reset), "Reset page");
     assert!(screen(&ui, root).can_reset());
     assert!(!disabled(&ui, reset));
 
-    // Keyboard: rows, Key bindings, Reset page, Back (clamped), and back up.
-    to_footer(&mut ui);
-    assert_eq!(ui.focus(), Some(keybinds));
+    // Keyboard: rows, Reset page (clamped), and back up.
+    to_last_row(&mut ui);
+    assert_eq!(ui.focus(), Some(last));
     tap_key(&mut ui, KeyCode::ArrowDown);
     assert_eq!(ui.focus(), Some(reset));
     tap_key(&mut ui, KeyCode::ArrowDown);
-    assert_eq!(ui.focus(), Some(back));
-    tap_key(&mut ui, KeyCode::ArrowDown);
-    assert_eq!(ui.focus(), Some(back), "no wrap");
-    tap_key(&mut ui, KeyCode::ArrowUp);
-    assert_eq!(ui.focus(), Some(reset));
+    assert_eq!(ui.focus(), Some(reset), "no wrap");
     // Pad: the same stops.
+    ui.tap(GamepadButton::DPadUp);
+    assert_eq!(ui.focus(), Some(last));
     ui.tap(GamepadButton::DPadDown);
-    assert_eq!(ui.focus(), Some(back));
-    ui.tap(GamepadButton::DPadUp);
-    ui.tap(GamepadButton::DPadUp);
-    assert_eq!(ui.focus(), Some(keybinds));
+    assert_eq!(ui.focus(), Some(reset));
 
     // At defaults there is nothing to reset: the button is disabled and skipped, a click
-    // asks nothing, and Back is next after Key bindings.
+    // asks nothing.
     let (mut ui, root, rect) = open_on_p(&registry, None);
     let parts = options_parts(&ui, root);
-    let (keybinds, reset, back) = (parts.keybinds(), parts.reset_page(), parts.back());
+    let (last, reset) = (parts.row("t.lang").unwrap(), parts.reset_page());
     assert!(!screen(&ui, root).can_reset());
     assert!(disabled(&ui, reset));
-    to_footer(&mut ui);
-    assert_eq!(ui.focus(), Some(keybinds));
+    to_last_row(&mut ui);
     tap_key(&mut ui, KeyCode::ArrowDown);
-    assert_eq!(ui.focus(), Some(back), "a disabled Reset page is skipped");
+    assert_eq!(ui.focus(), Some(last), "a disabled Reset page is skipped");
     ui.world_mut().trigger(Activate { entity: reset });
     ui.frames(1);
     assert!(!screen(&ui, root).asking_reset());
     assert!(take_options(&mut ui).is_empty());
     assert_eq!(window_rect(&ui, root), rect);
 
-    // Back from the footer closes, as Esc does.
-    tap_key(&mut ui, KeyCode::Enter);
+    tap_key(&mut ui, KeyCode::Escape);
     assert_eq!(take_options(&mut ui), [OptionsChange::Back]);
     assert!(!options_open(&ui));
 }
@@ -141,7 +134,7 @@ fn options_reset_page_no_and_esc_change_nothing() {
     let (mut ui, root, rect) = open_on_p(&registry, Some(&store));
     let reset = options_parts(&ui, root).reset_page();
     let [_, no] = options_parts(&ui, root).confirm_buttons();
-    to_footer(&mut ui);
+    to_last_row(&mut ui);
     tap_key(&mut ui, KeyCode::ArrowDown);
     assert_eq!(ui.focus(), Some(reset));
 
@@ -183,9 +176,9 @@ fn options_reset_page_yes_resets_only_the_resettable_settings_through_the_store(
     let mut store = changed_store(&registry);
     let (mut ui, root, rect) = open_on_p(&registry, Some(&store));
     let parts = options_parts(&ui, root);
-    let (reset, back) = (parts.reset_page(), parts.back());
+    let (last, reset) = (parts.row("t.lang").unwrap(), parts.reset_page());
     let [yes, _] = parts.confirm_buttons();
-    to_footer(&mut ui);
+    to_last_row(&mut ui);
     tap_key(&mut ui, KeyCode::ArrowDown);
     tap_key(&mut ui, KeyCode::Enter);
     tap_key(&mut ui, KeyCode::ArrowLeft);
@@ -220,10 +213,42 @@ fn options_reset_page_yes_resets_only_the_resettable_settings_through_the_store(
     assert_eq!(row_value(&ui, root, "t.sub"), SettingValue::Bool(true));
     assert_eq!(row_value(&ui, root, "t.lang"), SettingValue::Text("fr".into()));
     assert_eq!(option_value(&ui, root, "t.vol"), "50%");
-    // Nothing left to reset: disabled, focus on Back, the question gone, the window unmoved.
+    // Nothing left to reset: disabled, focus on the last row, the question gone, the window unmoved.
     assert!(!screen(&ui, root).asking_reset());
     assert!(!overlay_shown(&ui, root));
     assert!(disabled(&ui, reset));
-    assert_eq!(ui.focus(), Some(back));
+    assert_eq!(ui.focus(), Some(last));
     assert_eq!(window_rect(&ui, root), rect, "the reset moved the window");
+}
+
+#[test]
+fn options_reset_page_by_a_click_leaves_the_focus_on_its_row() {
+    let registry = registry();
+    let store = changed_store(&registry);
+    let (mut ui, root, _) = open_on_p(&registry, Some(&store));
+    let (row, reset, yes) = {
+        let parts = options_parts(&ui, root);
+        (parts.row("t.vol"), parts.reset_page(), parts.confirm_buttons()[0])
+    };
+    assert_eq!(ui.focus(), row);
+    for button in [reset, yes] {
+        ui.world_mut().trigger(Activate { entity: button });
+        ui.frames(1);
+    }
+    assert!(!screen(&ui, root).can_reset());
+    assert_eq!(ui.focus(), row, "the list does not jump to its end");
+}
+
+#[test]
+fn options_with_no_row_to_stand_on_have_no_focus_and_still_close() {
+    let mut model = OptionsModel::from_settings(&registry(), None, None);
+    for key in ["t.vol", "t.sub", "t.lang"] {
+        model.set_enabled(key, false);
+    }
+    let (mut ui, root) = open_options_with(model);
+    show_options_page(&mut ui, root, "p");
+    tap_key(&mut ui, KeyCode::ArrowDown);
+    assert_eq!(screen(&ui, root).focus(), &OptionsFocus::Start);
+    tap_key(&mut ui, KeyCode::Escape);
+    assert!(!options_open(&ui));
 }

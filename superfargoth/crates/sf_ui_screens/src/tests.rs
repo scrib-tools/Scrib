@@ -3049,7 +3049,7 @@ fn options_builds_pages_from_records_and_tabs_switch_pages() {
     assert_eq!(option_value(&ui, root, &keys[0]), "100%");
     assert!(ui.class_of(first).contains("slider"));
     assert_eq!(ui.text_of(tabs[2]), "Gameplay");
-    assert!(ui.class_of(tabs[0]).contains("active"));
+    assert!(ui.class_of(tabs[0]).contains("selected"));
 
     // Tab next (right trigger): the built-in interface page (the intro videos choice).
     ui.tap(GamepadButton::RightTrigger);
@@ -3068,15 +3068,14 @@ fn options_builds_pages_from_records_and_tabs_switch_pages() {
     assert_eq!(parts.row_keys(), ["demo.difficulty", "demo.subtitles"]);
     let difficulty = parts.row("demo.difficulty").unwrap();
     let subtitles = parts.row("demo.subtitles").unwrap();
-    let keybinds = parts.keybinds();
     assert_eq!(ui.focus(), Some(difficulty));
-    assert!(ui.class_of(tabs[2]).contains("active"));
-    assert!(!ui.class_of(tabs[0]).contains("active"));
+    assert!(ui.class_of(tabs[2]).contains("selected"));
+    assert!(!ui.class_of(tabs[0]).contains("selected"));
     assert_eq!(option_value(&ui, root, "demo.difficulty"), "50");
     assert_eq!(option_value(&ui, root, "demo.subtitles"), "On");
     assert!(ui.class_of(subtitles).contains("toggle"));
 
-    // A disabled row is skipped; down ends on Key bindings.
+    // A disabled row is skipped; down stays on the last one.
     ui.world_mut()
         .get_mut::<OptionsScreen>(root)
         .unwrap()
@@ -3085,8 +3084,6 @@ fn options_builds_pages_from_records_and_tabs_switch_pages() {
     ui.frames(1);
     assert!(ui.class_of(subtitles).contains("disabled"));
     ui.tap(GamepadButton::DPadDown);
-    assert_eq!(ui.focus(), Some(keybinds));
-    ui.tap(GamepadButton::DPadUp);
     assert_eq!(ui.focus(), Some(difficulty));
 
     // Tab prev four times wraps to the last page; a click on a tab switches too.
@@ -3337,29 +3334,21 @@ fn options_disabled_rows_ignore_their_widgets() {
 #[test]
 fn options_open_keybinds_and_back_closes() {
     let (mut ui, root) = open_options();
-    // Past the built-in interface and controls pages to the gameplay page.
+    // Past the built-in interface page to the controls page: the key bindings are a row there.
     ui.tap(GamepadButton::RightTrigger);
     ui.tap(GamepadButton::RightTrigger);
-    ui.tap(GamepadButton::RightTrigger);
-    for _ in 0..2 {
-        ui.tap(GamepadButton::DPadDown);
-    }
-    let parts = options_parts(&ui, root);
-    let (keybinds, back) = (parts.keybinds(), parts.back());
+    let keybinds = options_parts(&ui, root).row(sf_ui::KEYBINDS_KEY).unwrap();
     assert_eq!(ui.focus(), Some(keybinds));
-    assert_eq!(ui.text_of(keybinds), "Key bindings");
     ui.tap(GamepadButton::South);
     assert_eq!(take_options(&mut ui), [OptionsChange::OpenKeybinds]);
     assert!(options_open(&ui), "the app opens the keybinds on top");
-    ui.tap(GamepadButton::DPadDown);
-    assert_eq!(ui.focus(), Some(back));
 
     // Back (pad East): sent, and the screen closes.
     ui.tap(GamepadButton::East);
     assert_eq!(take_options(&mut ui), [OptionsChange::Back]);
     assert!(!options_open(&ui));
 
-    // The back button: the same.
+    // The mouse's way back: the same.
     let (mut ui, root) = open_options();
     let back = options_parts(&ui, root).back();
     ui.world_mut().trigger(Activate { entity: back });

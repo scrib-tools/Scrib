@@ -2,7 +2,7 @@
 //! (menus.md §5, `apply = Confirm`).
 //!
 //! A `Confirm` row's change is only staged: shown, its value in the "new" colour, nothing sent.
-//! While a row is staged the footer has Apply and Revert, and leaving the page or the screen
+//! While a row is staged Apply and Revert stand below the rows, and leaving the page or the screen
 //! asks. Apply hands the staged values to the settings store
 //! ([`sf_ui::SettingsStore::begin_trial`]), so a game gets this for its own settings from their
 //! records alone; it hears of an apply and of a revert as `sf_ui_bevy::SettingChanged`. The
@@ -119,7 +119,7 @@ impl OptionsModel {
 }
 
 impl OptionsScreen {
-    /// Something is staged: the footer shows Apply and Revert, and leaving asks.
+    /// Something is staged: the screen shows Apply and Revert, and leaving asks.
     pub fn can_apply(&self) -> bool {
         self.model.staged().next().is_some()
     }
@@ -147,11 +147,13 @@ impl OptionsScreen {
             // No store, or a value it no longer takes: the rows show what is in force.
             self.model.unstage();
         }
-        // The question comes with the store's countdown (`follow_trial`).
-        self.focus = OptionsFocus::Row(first);
+        // The question comes with the store's countdown (`follow_trial`). By its key, the focus stays on its row.
+        if !matches!(self.focus, OptionsFocus::Row(_)) {
+            self.focus = OptionsFocus::Row(first);
+        }
     }
 
-    /// Footer Revert: the staged rows show the values in force again.
+    /// Revert: the staged rows show the values in force again.
     pub(super) fn revert(&mut self) {
         let first = self.model.staged().next().map(|r| r.key.clone());
         if let Some(first) = first {
