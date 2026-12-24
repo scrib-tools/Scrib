@@ -24,13 +24,18 @@
 //! - `support.cook`, subject a model path: the `mesh.cook` LOD0 as a
 //!   [`CollisionMesh`] (empty for models the plain cook skips): the "complex"
 //!   collision of a static that items rest in (UE simple vs complex collision).
+//!
+//! `items.check` builds each static's shape once per bake, not once per page that shows it, and each item's hulls once per
+//! model and scale in a page ([`CheckShapes`], [`ItemShapes`]). Same shapes in the same order: same bytes.
 
-use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 
 use glam::{DVec3, Vec3};
 use serde::{Deserialize, Serialize};
-use sf_bake::{BakeError, Baker, PlanCx, ProductKey, RunCx, Step};
+use sf_bake::{BakeError, Baker, Decoded, PlanCx, ProductKey, ProductSource, RunCx, Step};
 use sf_controller::{CollisionMesh, SurfaceId};
 use sf_controller::steps::COLLISION_COOK;
 use sf_coords::{WorldPos, WorldTransform};
@@ -42,7 +47,7 @@ use sf_world::bake::PAGE_STEP;
 use sf_world::{IndexPage, Placement, PlacementClass, PlacementFlags, WorldspaceId};
 
 use crate::cook::{BodyShape, FitSettings, fit_authored, fit_render};
-use crate::{BodyDesc, BodyKind, HeightShape, Layer, MeshShape, PhysicsParams, PhysicsWorld, ShapeRef};
+use crate::{BodyDesc, BodyKind, BuiltShape, HeightShape, Layer, MeshShape, PhysicsParams, PhysicsWorld, ShapeRef};
 
 pub const BODY_COOK: &str = "body.cook";
 pub const ITEMS_CHECK: &str = "items.check";
@@ -91,7 +96,6 @@ impl BodyCookStep {
 
 /// LOD0 positions and triangles of a static cook (`None` otherwise).
 type Tris = (Vec<Vec3>, Vec<[u32; 3]>);
-type Placed = Option<(Arc<MeshShape>, Vec3, Vec3)>;
 
 fn lod0(cooked: &Cooked) -> Result<Option<Tris>, String> {
     let Cooked::Static(model) = cooked else { return Ok(None) };
@@ -340,6 +344,23 @@ fn shrunk(pose: WorldTransform, shape: &BodyShape, allowance: f32) -> WorldTrans
     WorldTransform { pos: pose.pos.offset(pose.rotation * (center * (1.0 - k))), rotation: pose.rotation, scale: pose.scale * k }
 }
 
+/// The built shapes of a page's items, one per model and scale: ten equal bottles share theirs.
+struct ItemShapes {
+    share: bool,
+    built: HashMap<(*const BodyShape, [u32; 3]), BuiltShape>,
+}
+
+impl ItemShapes {
+    fn get(&mut self, body: &Arc<BodyShape>, scale: Vec3) -> ShapeRef {
+        if !self.share {
+            return ShapeRef::Body(body.clone());
+        }
+        // The items hold every body as long as this lives: no address comes twice.
+        let key = (Arc::as_ptr(body), scale.to_array().map(f32::to_bits));
+        ShapeRef::Built(self.built.entry(key).or_insert_with(|| BuiltShape::new(body, scale)).clone())
+    }
+}
+
 /// Smallest uniform scale [`shrunk`] applies.
 const MIN_SHRINK: f32 = 0.8;
 
@@ -377,6 +398,14 @@ fn lowest(pose: &WorldTransform, shape: &BodyShape) -> f64 {
 /// lets interpenetrating neighbors shove each other off shelves and tables,
 /// which flagged a third of a vanilla install's clutter (ROADMAP M4 P3/P4).
 pub fn settle(world: &mut PhysicsWorld, items: &[SettleItem], settings: &CheckSettings) -> Vec<ItemCheck> {
+    settle_with(world, items, settings, true).0
+}
+
+/// [`settle`], and the ticks it took. `common`: equal items share their built shapes, else each builds its own (what the
+/// tests compare with).
+pub(crate) fn settle_with(world: &mut PhysicsWorld, items: &[SettleItem], settings: &CheckSettings, common: bool) -> (Vec<ItemCheck>, u64) {
+    let mut hulls = ItemShapes { share: common, built: HashMap::new() };
+    let mut ticks = 0;
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let steps = (settings.settle_time / world.params().dt()).ceil() as usize;
     let bottoms: Vec<f64> = items.iter().map(bottom).collect();
@@ -388,10 +417,11 @@ pub fn settle(world: &mut PhysicsWorld, items: &[SettleItem], settings: &CheckSe
         let it = &items[i];
         let Some(shape) = it.shape.clone() else { continue };
         let start = shrunk(it.pose, &shape, settings.overlap_allowance);
-        let body = world.insert(&BodyDesc::new(BodyKind::Dynamic { asleep: false }, start, ShapeRef::Body(shape.clone()), Layer::PROP));
+        let body = world.insert(&BodyDesc::new(BodyKind::Dynamic { asleep: false }, start, hulls.get(&shape, start.scale), Layer::PROP));
         let mut still = 0;
         for _ in 0..steps {
             world.step();
+            ticks += 1;
             let Some(end) = world.pose(body) else { break };
             if fell(&start, &end, &shape) > settings.support_tolerance {
                 break;
@@ -405,7 +435,7 @@ pub fn settle(world: &mut PhysicsWorld, items: &[SettleItem], settings: &CheckSe
         drop(world.drain_events());
         let end = world.pose(body).unwrap_or(start);
         world.remove(body);
-        world.insert(&BodyDesc::fixed(it.pose, ShapeRef::Body(shape.clone()), Layer::PROP));
+        world.insert(&BodyDesc::fixed(it.pose, hulls.get(&shape, it.pose.scale), Layer::PROP));
         let d = start.pos.delta_f32(end.pos);
         let drop = fell(&start, &end, &shape).max(0.0);
         let (rise, shift) = (d.y.max(0.0), Vec3::new(d.x, 0.0, d.z).length());
@@ -419,7 +449,108 @@ pub fn settle(world: &mut PhysicsWorld, items: &[SettleItem], settings: &CheckSe
         out[i] = ItemCheck { id: it.id, hold, drop, rise, shift };
     }
     drop(world.drain_events());
-    out
+    (out, ticks)
+}
+
+/// Bytes of static meshes [`CheckShapes`] keeps for the next page.
+// tunables: const (cache capacity)
+const STATIC_BUDGET: usize = 256 << 20;
+/// About what one triangle of a [`StaticMesh`] holds: indices, tree node, edge normals, its share of the corners.
+// tunables: const (an estimate for the cache's budget)
+const TRIANGLE_BYTES: usize = 256;
+
+/// A static model's collision; the engine's shape is built when a page first needs it.
+struct StaticMesh {
+    lo: Vec3,
+    hi: Vec3,
+    mesh: CollisionMesh,
+    shape: OnceLock<Option<Arc<MeshShape>>>,
+}
+
+impl StaticMesh {
+    fn decode(bytes: &[u8]) -> Result<(Self, usize), String> {
+        let mesh = CollisionMesh::from_bytes(bytes).map_err(|e| e.to_string())?;
+        let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+        for q in &mesh.positions {
+            lo = lo.min(Vec3::from_array(*q));
+            hi = hi.max(Vec3::from_array(*q));
+        }
+        let size = size_of::<Self>() + mesh.triangles.len() * TRIANGLE_BYTES;
+        Ok((Self { lo, hi, mesh, shape: OnceLock::new() }, size))
+    }
+
+    /// `None`: an empty mesh, or one the engine refuses.
+    fn shape(&self, times: &CheckTimes) -> Option<&Arc<MeshShape>> {
+        self.shape.get_or_init(|| times.meshes.time(|| MeshShape::new(&self.mesh))).as_ref()
+    }
+}
+
+/// What the pages of one bake share ([`Baker::shared`]): the statics' shapes, and where the time goes.
+pub struct CheckShapes {
+    statics: Decoded<StaticMesh>,
+    pub times: CheckTimes,
+}
+
+impl Default for CheckShapes {
+    fn default() -> Self {
+        Self::with_budget(STATIC_BUDGET)
+    }
+}
+
+impl CheckShapes {
+    fn with_budget(bytes: usize) -> Self {
+        Self { statics: Decoded::new(bytes), times: CheckTimes::default() }
+    }
+
+    fn read(&self, cx: &mut RunCx<'_>, step: &str, model: &str) -> Option<Arc<StaticMesh>> {
+        self.statics.read(cx, (step, model), StaticMesh::decode).ok()
+    }
+}
+
+/// Time spent, summed over threads.
+#[derive(Default)]
+pub struct Spent(AtomicU64);
+
+impl Spent {
+    fn add(&self, d: Duration) {
+        self.0.fetch_add(u64::try_from(d.as_nanos()).unwrap_or(u64::MAX), Ordering::Relaxed);
+    }
+    fn time<T>(&self, f: impl FnOnce() -> T) -> T {
+        let t = Instant::now();
+        let out = f();
+        self.add(t.elapsed());
+        out
+    }
+    pub fn seconds(&self) -> f64 {
+        Duration::from_nanos(self.0.load(Ordering::Relaxed)).as_secs_f64()
+    }
+}
+
+/// Where `items.check` spends its time; never in a product.
+#[derive(Default)]
+pub struct CheckTimes {
+    /// Building the statics' shapes.
+    pub meshes: Spent,
+    /// Simulating the items, their hulls included.
+    pub settle: Spent,
+    /// Whole pages.
+    pub pages: Spent,
+    slowest_ns: AtomicU64,
+    ticks: AtomicU64,
+}
+
+impl CheckTimes {
+    /// The longest page: a bake cannot be faster, however many threads it has.
+    pub fn slowest(&self) -> Duration {
+        Duration::from_nanos(self.slowest_ns.load(Ordering::Relaxed))
+    }
+    pub fn ticks(&self) -> u64 {
+        self.ticks.load(Ordering::Relaxed)
+    }
+    fn page(&self, took: Duration) {
+        self.pages.add(took);
+        self.slowest_ns.fetch_max(u64::try_from(took.as_nanos()).unwrap_or(u64::MAX), Ordering::Relaxed);
+    }
 }
 
 /// Whether a static's collision `shape` (placed at `t`, world `bounds` in the
@@ -475,8 +606,18 @@ impl Step for ItemsCheckStep {
         Ok(())
     }
 
-    #[allow(clippy::too_many_lines)]
     fn run(&self, subject: &str, cx: &mut RunCx<'_>) -> Result<Vec<u8>, BakeError> {
+        let shared = cx.shared::<CheckShapes>();
+        let started = Instant::now();
+        let out = self.check(subject, cx, &shared);
+        shared.times.page(started.elapsed());
+        out
+    }
+}
+
+impl ItemsCheckStep {
+    #[allow(clippy::too_many_lines)]
+    fn check(&self, subject: &str, cx: &mut RunCx<'_>, shared: &CheckShapes) -> Result<Vec<u8>, BakeError> {
         let ws = page_worldspace(subject).ok_or_else(|| step_error(ITEMS_CHECK, subject, "not a page subject"))?;
         let page = IndexPage::from_bytes(&cx.product(PAGE_STEP, subject)?).map_err(|e| step_error(ITEMS_CHECK, subject, e))?;
         let placements: Vec<&Placement> = page.cells.iter().flat_map(|c| c.placements.iter().map(|p| &p.placement)).collect();
@@ -520,37 +661,28 @@ impl Step for ItemsCheckStep {
             })
             .collect();
         // Static collision near any item.
-        let mut meshes: BTreeMap<&str, Placed> = BTreeMap::new();
-        let mut supports: BTreeMap<&str, Option<Arc<MeshShape>>> = BTreeMap::new();
+        let mut meshes: BTreeMap<&str, Option<Arc<StaticMesh>>> = BTreeMap::new();
+        let mut supports: BTreeMap<&str, Option<Arc<StaticMesh>>> = BTreeMap::new();
+        let mut scaled: Vec<(Arc<MeshShape>, Vec3)> = Vec::new();
         for p in placements.iter().filter(|p| !self.rules.is_item(p) && self.rules.is_static(p)) {
             let Some(model) = &p.model else { continue };
             let model = model.as_str();
-            let entry = meshes.entry(model).or_insert_with(|| {
-                let mesh = cx.product(COLLISION_COOK, model).ok().and_then(|b| CollisionMesh::from_bytes(&b).ok())?;
-                let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
-                for q in &mesh.positions {
-                    lo = lo.min(Vec3::from_array(*q));
-                    hi = hi.max(Vec3::from_array(*q));
-                }
-                Some((MeshShape::new(&mesh)?, lo, hi))
-            });
-            let Some((shape, lo, hi)) = entry else { continue };
-            let bounds = placed_bounds(anchor, &p.transform, *lo, *hi);
+            let entry = meshes.entry(model).or_insert_with(|| shared.read(cx, COLLISION_COOK, model));
+            let Some(mesh) = entry.as_ref().filter(|m| !m.mesh.is_empty()) else { continue };
+            let bounds = placed_bounds(anchor, &p.transform, mesh.lo, mesh.hi);
             if !zones.iter().any(|z| overlaps(*z, bounds)) {
                 continue;
             }
-            let mut shape = shape.clone();
+            let Some(mut shape) = mesh.shape(&shared.times).cloned() else { continue };
             if encloses_any(&shape, anchor, &p.transform, bounds, &centers) {
-                let support = supports.entry(model).or_insert_with(|| {
-                    let mesh = cx.product(SUPPORT_COOK, model).ok().and_then(|b| CollisionMesh::from_bytes(&b).ok())?;
-                    MeshShape::new(&mesh)
-                });
-                if let Some(support) = support {
+                let support = supports.entry(model).or_insert_with(|| shared.read(cx, SUPPORT_COOK, model));
+                if let Some(support) = support.as_ref().and_then(|m| m.shape(&shared.times)) {
                     shape = support.clone();
                     out.supports.push(p.id.0);
                 }
             }
-            world.insert(&BodyDesc::fixed(p.transform, ShapeRef::Mesh(shape), Layer::STATIC));
+            world.insert(&BodyDesc::fixed(p.transform, ShapeRef::Mesh(shape.clone()), Layer::STATIC));
+            scaled.push((shape, p.transform.scale));
             out.statics += 1;
         }
         out.supports.sort_unstable();
@@ -593,8 +725,19 @@ impl Step for ItemsCheckStep {
             .iter()
             .map(|p| SettleItem { id: p.id.0, pose: p.transform, shape: shape_of(p), always_hold: self.rules.always_hold(p) })
             .collect();
-        out.items = settle(&mut world, &tests, &self.settings);
+        let (checks, ticks) = shared.times.settle.time(|| settle_with(&mut world, &tests, &self.settings, true));
+        shared.times.ticks.fetch_add(ticks, Ordering::Relaxed);
+        out.items = checks;
+        // The shapes outlive the page: its scaled copies must not, or every scale of a bake piles up.
+        drop(world);
+        for (shape, scale) in &scaled {
+            let _ = shape.release_scale(*scale);
+        }
         Ok(out.to_bytes())
     }
 }
 
+
+#[cfg(test)]
+#[path = "steps_tests.rs"]
+mod tests;
