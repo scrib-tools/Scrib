@@ -1,0 +1,16 @@
+// A new game knows nothing of the last one: this file comes after job.ron in the folder, and in the same start of the game.
+(
+    description: "A new player has no medal and no save, and the brute lives; the stone is picked up",
+    start: MainMenu,
+    seed: 1,
+    skill: "careful",
+    steps: [
+        (do: "wait_for", with: Says("menu-new"), expect: [Not(Says("menu-continue"))], limit: 600),
+        (do: "choose", with: (row: "menu-new"), expect: [Screen("hud"), Not(Screen("main_menu")), Is("dead:sample/brute", 0)], limit: 600),
+        (do: "press", with: Key("gameplay.items"), expect: [Screen("items"), Not(Says("item-medal")), Not(Says("item-stone"))], limit: 600),
+        (do: "press", with: Key("gameplay.items"), expect: [Not(Screen("items"))], limit: 600),
+        (do: "take", with: (what: "sample/stone", near: 1.5, says: ["verb-take", "item-stone"]), limit: 600),
+        (do: "press", with: Key("gameplay.items"), expect: [Screen("items"), Says("item-stone")], limit: 600),
+        (do: "press", with: Key("gameplay.items"), expect: [Not(Screen("items"))], limit: 600),
+    ],
+)

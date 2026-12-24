@@ -31,6 +31,8 @@ log.workspace = true
 serde.workspace = true
 sf_action.workspace = true
 sf_action_bevy.workspace = true
+# From one playthrough to the next: the main menu, without a save.
+sf_app_bevy.workspace = true
 sf_camera.workspace = true
 sf_camera_bevy.workspace = true
 sf_combat.workspace = true
@@ -41,6 +43,7 @@ sf_coords.workspace = true
 # The stages of a frame, timed.
 sf_diag_bevy.workspace = true
 sf_playtest.workspace = true
+sf_save_bevy.workspace = true
 # The screen stack, the keymap and the player's language; the HUD's prompt.
 sf_ui.workspace = true
 sf_ui_bevy.workspace = true

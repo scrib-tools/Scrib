@@ -379,7 +379,8 @@ enum Command {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         extra: Vec<String>,
     },
-    /// Plays a file of `base/playtests/` (`m1`, `m2`, `m3`) from its start and prints its steps and the result; exit code 1 on a red one.
+    /// Plays a file of `base/playtests/` (`m1`, `m3`, `quests/m2`) from its start and prints its steps and the result; exit code 1 on a red one.
+    /// A folder (`quests`): every file in it, one after the other in one start of the game, with one line each.
     /// Without a window and as fast as it goes; a failed step's page goes to `target/playtest/`. Its saves are its own.
     Playtest {
         name: String,

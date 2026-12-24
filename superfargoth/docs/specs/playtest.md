@@ -126,6 +126,19 @@ Walking says nothing about a quest's logic (owner 2026-12-23), so a playthrough 
 - The game (`mw_playtest_bevy/src/rule.rs`): a walker dies by the console's `Kill`, a fighter by `CombatantDied`. People and things are found by record where the player is, so `use` and
   `take` reach what has no name of its own. The view is only turned, never tilted: whether a thing on the floor gets its prompt that way is untested.
 
+## Quests: a folder of them
+
+- `playtests/quests/`: one file per quest, one more needs one more file. `batch` (`sf_playtest_bevy::play`) plays a folder in order of name, a line each: passed (by jumps, if nobody
+  walked), the step that failed, or why it was not played. A red or unreadable one does not stop the others.
+- **One start of the game for all that pass:** between two the host takes the game back to its start (`Host::back`). `leave_unsaved` does it as the pause menu's way to the main menu, without a save,
+  and deletes the saves of the test's own folder first, so the menu offers no Continue. After a red one, or a file that ended outside a game, the next gets a fresh game. Settings a quest changed stay.
+- A red one is repeated alone, as ever; the two are compared from their own first tick (`Run::from`), since the clock of a shared game goes on. Red after others and green alone is "does not repeat", and its line names who played before it: something of theirs was left in the game.
+- `talk`, `ask` and `take` are the engine's now (`phrases.rs`). `ask` is a whole conversation in one step: the person, the rows, words of the last reply (`hears`), the leave. Words that stood there
+  from an earlier reply count too: where that matters, hold a number (`Gained`) against it.
+- A jump through a door skips its lock and its script. `go_in` with `opens: true` jumps only to the near side and opens it by hand: `m2` does so at the store, so a missing key is red.
+- In the sample, in CI: `quests/job.ron` and after it `quests/stone.ron`, which looks for what the first might have left (medal, save, dead brute). In the game: `bevyrrowind playtest quests`; `m2` is
+  `quests/m2` now. The game's way back to the menu has not run with an install.
+
 ## As built (PT-5)
 
 `playtests/job.ron`: new game, the job taken, the brute beaten, the medal paid and seen in the list, a quicksave and its load, the main menu and Continue, Quit and
@@ -193,7 +206,7 @@ as `view level:<name>` does, with the player in it. Neither has run with an inst
 the game's keymap, text keys in its language file (`mw_playtest_bevy` tests); chain, guide and `dismiss` play in the sample. `talk`, `buy`, `rest` and `go_in` have
 not been played against any screen.
 
-- A game's verb is a chain of the engine's (`Make::chain`): `talk` = `go_to`, `use`, the dialogue; `buy` = a service, a row, the answers; `rest` = the pause
+- A verb made of others is a chain (`Make::chain`): `talk` = `go_to`, `use`, the dialogue; `buy` = a service, a row, the answers; `rest` = the pause
   menu, hours by left and right, Rest or Wait; `go_in` = the nearest door that leads to a place, until the player is there.
 - `Guide`: what a person knows beyond the view, told by the game: where a place is (`door:<worldspace>`, from `DoorLinks`) and the way over the navmesh. `go_to`
   walks by its corners, asked anew every half second, and steers round what stands in the way as before. Another floor is not there.
@@ -205,7 +218,7 @@ not been played against any screen.
 - `--window` ends with the file; with `--stay` the window stays and the keys are the person's. Closed before the last step it is red and says at which step of how many. It
   can't start the game a second time in one process: a file with `start_again` ends there, says so, and is no failure.
 
-**Missing:** the runner over a folder of quests, several in one process. m3 has no guarded stand before the death. Whether two runs of the real game agree is unmeasured.
+**Missing:** m3 has no guarded stand before the death. Whether two runs of the real game agree is unmeasured.
 `Says("Saved")` in m1 and m2 proves little: the date in the list of saves (`saves-stamp`) starts with the same word.
 
 ## Slices
