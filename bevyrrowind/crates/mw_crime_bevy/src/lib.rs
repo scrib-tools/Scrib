@@ -62,6 +62,7 @@ use std::sync::Arc;
 
 use bevy_app::{App, FixedUpdate, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use bevy_log::{error, info, warn};
 use mw_crime::{MwOffence, RefLaw, STOLEN_GOODS, clean, is_gold, merchant_view};
 use mw_rpg_bevy::dialogue::{GoodsSold, SaleVetoed};
@@ -448,10 +449,23 @@ pub fn say_owned(
 
 /// `ItemsTaken` into the host's `ItemTaken` (module docs).
 #[allow(clippy::needless_pass_by_value)] // system parameters
-pub fn forward_takes(mut taken: MessageReader<ItemsTaken>, records: Res<MwCrimeRecords>, mut out: MessageWriter<ItemTaken>) {
+pub fn forward_takes(mut taken: MessageReader<ItemsTaken>, records: Worth, mut out: MessageWriter<ItemTaken>) {
     for t in taken.read() {
-        let (value, currency) = piece_value(&records.0, &t.item);
+        let (value, currency) = piece_value(records.db(), &t.item);
         out.write(ItemTaken { player: t.player, from: taken_from(t.from), item: t.item.clone(), count: t.count, value, currency });
+    }
+}
+
+/// The records goods are priced from: the items' own table, which also holds what was made in play, else the loaded records.
+#[derive(SystemParam)]
+pub struct Worth<'w> {
+    items: Option<Res<'w, mw_rpg_bevy::inventory::ItemRecords>>,
+    loaded: Res<'w, MwCrimeRecords>,
+}
+
+impl Worth<'_> {
+    fn db(&self) -> &RecordDb {
+        self.items.as_ref().map_or(&self.loaded.0, |items| &items.0)
     }
 }
 
@@ -464,7 +478,7 @@ fn piece_value(db: &RecordDb, item: &RecordId) -> (i32, bool) {
 #[allow(clippy::needless_pass_by_value)] // system parameters
 pub fn forward_breaks(
     mut broken: MessageReader<Broke>,
-    records: Res<MwCrimeRecords>,
+    records: Worth,
     hostilities: Option<Res<AiHostilities>>,
     mut out: MessageWriter<ObjectBroken>,
 ) {
@@ -473,7 +487,7 @@ pub fn forward_breaks(
         hostilities.as_ref().is_some_and(|h| h.iter().any(|(_, foes)| foes.get(PerceptTarget::Player(key)).is_some()))
     };
     for b in broken.read().filter(|b| !fought(b.culprit)) {
-        let worth = |(item, n): &(RecordId, u32)| piece_value(&records.0, item).0.saturating_mul(i32::try_from(*n).unwrap_or(i32::MAX));
+        let worth = |(item, n): &(RecordId, u32)| piece_value(records.db(), item).0.saturating_mul(i32::try_from(*n).unwrap_or(i32::MAX));
         let value = b.lost.iter().map(worth).fold(0, i32::saturating_add);
         out.write(ObjectBroken { object: b.placement, culprit: b.culprit, value });
     }
@@ -588,7 +602,7 @@ pub fn confiscate_vetoed(
     mut vetoed: MessageReader<SaleVetoed>,
     ledgers: Res<StolenLedgers>,
     rules: Res<CrimeHostRules>,
-    records: Res<MwCrimeRecords>,
+    records: Worth,
     rpg: Option<ResMut<Rpg>>,
     mut out: MessageWriter<StolenConfiscated>,
 ) {
@@ -611,7 +625,7 @@ pub fn confiscate_vetoed(
             if n == 0 {
                 continue;
             }
-            let each = mw_rpg::trade_item(&records.0, &g.item).map_or(0, |i| i.value);
+            let each = mw_rpg::trade_item(records.db(), &g.item).map_or(0, |i| i.value);
             value = value.saturating_add(each.saturating_mul(i32::try_from(n).unwrap_or(i32::MAX)));
             moved.push(Confiscated { item: g.item, owner: g.owner, count: n });
         }
