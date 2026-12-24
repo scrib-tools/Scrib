@@ -13,7 +13,8 @@ CI never ran on it. Nobody has seen the picture of either game with it.
 **To try it:** `cargo run -p sf_sample -- bevyrrowind/base/levels/water-lab.ron` and `cargo run -p sf_sample pool`; in the game the scene `water-lab`, a flooded interior and the sea: nothing should differ.
 1. Is the pool drawn to its edges, from above and from below? 2. Does the picture under water change as you dive?
 
-**Tests (Linux):** `sf_sample` 130 (2 ignored), `sf_swim_bevy` 13, `sf_water_host_bevy` 3 pass; the game crates' tests and clippy were still running when this was written. Censuses, wiki refs and hakari are clean. In a window on a
+**Tests (Linux):** `sf_sample` 130 (2 ignored), `sf_swim_bevy` 13, `sf_water_host_bevy` 3 pass; `mw_environment_bevy` 126 (18 ignored), `mw_exterior_bevy` 468 (38 ignored), `mw_devtools_bevy` 123 pass; clippy is clean
+on these six crates. Not run: `cargo deny`, the ignored tests (they need the install). Two tests of the game changed beyond paths: one inserts `HomeWorldspace`, one binds the falls' spray by itself, as `add` does. Censuses, wiki refs and hakari are clean. In a window on a
 software renderer `water-lab` ran 75 s without a shader error or a crash; nobody judged the picture.
 
 **Merging:** clean with `origin/main` 01880ee3e. 17 files conflict with `origin/ci/batch18` 250c1871c, most from the branches below this one; of this row: `mw_environment_bevy/src/{breath,swim,swim_tests}.rs`,
