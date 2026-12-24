@@ -234,7 +234,7 @@ impl ContentAdapter for Boxes {
 
     fn folder_mods(&self, folder: &Path, issues: &mut Vec<ModIssue>) -> Vec<ModManifest> {
         let Ok(files) = std::fs::read_dir(folder) else { return Vec::new() };
-        let mut boxes: Vec<String> = files.filter_map(|f| f.unwrap().file_name().into_string().ok()).filter(|f| f.ends_with(".box")).collect();
+        let mut boxes: Vec<String> = files.map(|f| f.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "box")).filter_map(|p| p.file_name()?.to_str().map(str::to_owned)).collect();
         boxes.sort();
         if boxes.is_empty() && !folder.join("art").is_dir() {
             return Vec::new();
@@ -303,7 +303,7 @@ fn a_folder_without_a_manifest_is_offered_to_the_adapters_and_comes_after_those_
     let none = |i: &&ModIssue| matches!(&i.kind, IssueKind::NoManifest { path } if path.ends_with("b-none"));
     assert_eq!(repo.issues.iter().filter(none).count(), 1);
     let twice: Vec<_> = repo.issues.iter().filter(|i| matches!(i.kind, IssueKind::DuplicateId { .. })).map(|i| i.kind.to_string()).collect();
-    assert!(twice.len() == 2 && twice[0].contains("c-double") && twice[1].contains("d"), "{twice:?}");
+    assert!(twice.len() == 2 && twice[0].contains("c-double") && twice[1].contains('d'), "{twice:?}");
     assert!(!repo.is_valid(&id("two.box")) && repo.is_valid(&id("one.box")));
 
     // The one of its folder is on; of several, what they share is, and each is the player's choice.

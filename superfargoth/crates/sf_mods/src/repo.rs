@@ -232,7 +232,9 @@ fn bare_folder(folder: &Path, adapters: &[&dyn ContentAdapter]) -> Option<(Vec<M
     adapters.iter().find_map(|adapter| {
         let mut issues = Vec::new();
         let mut mods = adapter.folder_mods(folder, &mut issues);
-        mods.iter_mut().for_each(|m| m.adapter = Some(adapter.name().to_owned()));
+        for m in &mut mods {
+            m.adapter = Some(adapter.name().to_owned());
+        }
         (!mods.is_empty()).then_some((mods, issues))
     })
 }

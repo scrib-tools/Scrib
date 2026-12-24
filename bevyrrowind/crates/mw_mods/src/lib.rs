@@ -229,7 +229,7 @@ impl UserDirs {
             .map(Self::new)
     }
 
-    /// `<root>/mods`: one folder per mod, each with a `mod.toml`.
+    /// `<root>/mods`: one folder per mod, with a `mod.toml` or as Morrowind mods are ([`MwAdapter::folder_mods`]).
     pub fn mods(&self) -> PathBuf {
         self.root.join("mods")
     }
@@ -507,14 +507,11 @@ impl MwAdapter {
 fn declare_order(manifest: &mut ModManifest, masters: &[String], issues: &mut Vec<ModIssue>) {
     let name = manifest.name.clone();
     for master in masters {
-        match mod_id_for(master) {
-            Ok(dep) => {
-                manifest.dependencies.insert(dep, VersionReq::STAR);
-            }
-            Err(_) => {
-                let message = format!("{name}: master {master:?} has no valid mod id");
-                issues.push(ModIssue::new(None, IssueKind::Adapter { adapter: ADAPTER.into(), message }));
-            }
+        if let Ok(dep) = mod_id_for(master) {
+            manifest.dependencies.insert(dep, VersionReq::STAR);
+        } else {
+            let message = format!("{name}: master {master:?} has no valid mod id");
+            issues.push(ModIssue::new(None, IssueKind::Adapter { adapter: ADAPTER.into(), message }));
         }
     }
     for (file, after) in mw_records::KNOWN_ORDER {

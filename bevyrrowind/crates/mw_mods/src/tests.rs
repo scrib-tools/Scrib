@@ -201,7 +201,7 @@ fn ensure_weather_adds_it_after_the_loose_data() {
 
 /// Texture sources (textures-adapter.md §8): `textures.toml` gives the synthesized mods their
 /// `[texture]` (they have no `mod.toml`), a pack folder carries its own, the rest stay empty; a
-/// pack folder without a `mod.toml` doesn't load (reported).
+/// folder without a `mod.toml` that holds nothing Morrowind reads doesn't load (reported).
 #[test]
 fn texture_sections_come_from_the_manifest_or_textures_toml() {
     let dir = tempfile::tempdir().unwrap();

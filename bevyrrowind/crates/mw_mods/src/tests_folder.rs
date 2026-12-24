@@ -60,7 +60,9 @@ impl Game {
         let mut mods = self.open();
         let mut list = ModList::new(&mods.repo, &mods.profile, []);
         let ids: Vec<_> = list.rows().map(|r| r.id.clone()).collect();
-        ids.iter().for_each(|id| _ = list.set(id, true, &mods.repo));
+        for id in &ids {
+            list.set(id, true, &mods.repo);
+        }
         list.apply(&mut mods.profile);
         let loaded = mods.load(&Version::new(0, 1, 0));
         (mods, loaded)
@@ -125,8 +127,8 @@ fn several_content_files_are_choices_and_one_the_install_has_does_not_win() {
     let list = ModList::new(&mods.repo, &mods.profile, []);
     let new: Vec<_> = list.rows().filter(|r| r.new).map(|r| (r.id.as_str(), r.on)).collect();
     assert_eq!(new, [("lost.esp", true), ("only_art", true), ("tide", true), ("tide.esm", false), ("broken.esp", false), ("tide_a.esp", false)]);
-    let lost = list.rows().find(|r| r.id.as_str() == "lost.esp").unwrap();
-    assert_eq!(lost.needs.iter().map(ModId::as_str).collect::<Vec<_>>(), ["nowhere.esm"]);
+    let wants = list.rows().find(|r| r.id.as_str() == "lost.esp").unwrap();
+    assert_eq!(wants.needs.iter().map(ModId::as_str).collect::<Vec<_>>(), ["nowhere.esm"]);
 
     let (_, loaded) = game.load();
     assert_eq!(ids(&loaded)[5..], ["only_art", "tide", "tide.esm", "tide_a.esp"]);
