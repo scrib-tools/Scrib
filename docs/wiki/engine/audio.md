@@ -45,7 +45,7 @@ is an event and an `info!` line.
   is off a bow is of the sword's class, so nothing changes. What clips do not say (whoosh, wall): "Flights".
 - **Flights** (`sf_audio_bevy/src/flight.rs`, feature `projectiles`, `FlightAudioPlugin`): any projectile by the record `sf.audio.flight`
   (`release`, `loop`, `world: {"default": .., "<surface>": ..}`, all optional, `"none"` = silent). Whoever launches it sends the record's
-  `FlightSounds` along as a `FlightSound` message; shots do (`mw_rpg_bevy/src/shot.rs` `loose`: own id, else `arrow`, `bolt`, `thrown`; the
+  `FlightSounds` along as a `FlightSound` message; shots do (`sf_shots_bevy/src/flight.rs`; which: `mw_rpg_bevy/src/shot.rs` `sounds`, own id, else `arrow`, `bolt`, `thrown`; the
   live records). Release on the shooter; the loop on an entity of its own that follows the flight, not its look, for the nearest
   `audio.flight.max_loops`; the world's sound once at the point, by surface, for `End::World` alone. A body hit is hit feel's. An unknown cue
   warns once a run. Nothing runs while no sounding flight is in the air. `bevyrrowind/base/records/flight_sounds.ron` ships without a sound.

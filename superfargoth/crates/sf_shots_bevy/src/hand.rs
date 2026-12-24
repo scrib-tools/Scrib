@@ -1,30 +1,24 @@
-//! What a flying arrow looks like (superfargoth combat-delivery.md "Ranged sheet"): the model of the ammunition's own record,
-//! the one that lies in the world, along each flight of [`crate::shot`]. No light. Where it is drawn, how long and how it is
-//! turned: [`sf_shots_bevy::look`].
+//! What is seen of a shot in the air and in the hand it left.
 //!
-//! - Every model the importer reads faces the content's +Y (north), the engine's -Z, so ammunition and bolts fly without a turn of
-//!   their own: `OpenMW` (ca5e2576) flies both along `orient * (0, 1, 0)` and hangs the model under that same `orient`
-//!   (`apps/openmw/mwworld/projectilemanager.cpp:433-449` `launchProjectile`, 270-288 `createModel`).
-//! - A record without a model, or a model that does not load: a thin stick.
+//! - **In the air** ([`draw_arrows`]): the model the game names for it along its flight, facing as every flight's does
+//!   ([`crate::look::face`]). No light. None, or one that does not load: a thin stick.
 //! - **The hand** ([`LeftHand`]): a thrown weapon is not shown in the hand from its release until the throw's move has ended; then
 //!   the next piece of the stack is. The first-person arms' copy follows (`sf_character_bevy::view_arms`).
 
 use bevy_app::prelude::*;
-use bevy_ecs::prelude::*;
 use bevy_camera::visibility::Visibility;
-use mw_boot_bevy::hot_reload::LiveRecords;
+use bevy_ecs::prelude::*;
 use sf_action::RuleKey;
 use sf_action_bevy::ActionCharacter;
 use sf_character::{Hand, Readiness};
 use sf_character_bevy::{CharacterReadiness, CharacterSystems, HeldProps};
 use sf_records::RecordId;
-use sf_shots_bevy::body::STICK;
-use sf_shots_bevy::look::{Drawing, NewLooks, Warned};
 
-use crate::inventory::ItemRecords;
-use crate::shot::ShotsInFlight;
+use crate::body::STICK;
+use crate::flight::ShotsInFlight;
+use crate::look::{Drawing, NewLooks, Warned};
 
-/// A [`FlightLook`](sf_shots_bevy::look::FlightLook) that is an arrow's.
+/// A [`FlightLook`](crate::look::FlightLook) that is a shot's.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ArrowLook;
 
@@ -35,9 +29,8 @@ pub struct LeftHand {
     pub by: RuleKey,
 }
 
-/// Registers the look ([`crate::shot::add`] calls it).
+/// Registers the look ([`crate::SfShotsPlugin`] calls it).
 pub(crate) fn add(app: &mut App) {
-    sf_shots_bevy::look::add(app);
     app.add_systems(FixedUpdate, draw_arrows.in_set(NewLooks)).add_systems(Update, empty_hands.after(CharacterSystems));
 }
 
@@ -68,22 +61,16 @@ fn empty_hands(
     }
 }
 
-/// One look for each arrow in the air (module docs).
+/// One look for each shot in the air (module docs).
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn draw_arrows(
-    mut drawing: Drawing,
-    shots: Res<ShotsInFlight>,
-    records: Res<ItemRecords>,
-    live: Option<Res<LiveRecords>>,
-    mut warned: ResMut<Warned>,
-) {
+fn draw_arrows(mut drawing: Drawing, shots: Res<ShotsInFlight>, mut warned: ResMut<Warned>) {
     for new in drawing.unseen() {
-        // Not an arrow: whoever launched it draws it.
-        let Some(ammo) = shots.get(new.flight.token).map(|f| &f.ammo) else { continue };
-        let model = crate::item_pictures::model(live.as_ref().map_or(&*records.0, |l| &*l.0), ammo);
-        if model.is_none() {
+        // Not a shot: whoever launched it draws it.
+        let Some(flying) = shots.get(new.flight.token) else { continue };
+        let ammo = &flying.ammo;
+        if flying.model.is_none() {
             warned.once(format!("{ammo} has no model, it flies as a stick"));
         }
-        drawing.spawn(&new, format!("arrow {ammo}"), model, STICK, ArrowLook);
+        drawing.spawn(&new, format!("arrow {ammo}"), flying.model.clone(), STICK, ArrowLook);
     }
 }

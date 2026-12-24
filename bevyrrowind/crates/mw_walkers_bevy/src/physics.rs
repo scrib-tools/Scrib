@@ -180,10 +180,8 @@ pub fn add(app: &mut App, store: Store, manifest: Manifest, debug: bool, db: Opt
 /// clip, then the powered crumple: `ReactionSet::death`, P8b).
 pub const DEATH_HANDOFF: f32 = 0.4;
 
-/// A dead character ([`kill`]): its mover stays [`Held`] (so [`Dormant`]).
-#[derive(Component)]
-#[require(Held)]
-pub struct Dead;
+/// A dead character ([`kill`]).
+pub use sf_controller_bevy::Dead;
 
 /// `ragdoll.cook` products by skeleton subject (cached); skeletons whose
 /// policy keeps the death clip get none.

@@ -72,7 +72,7 @@ impl Room {
         solid(BodyKind::Fixed, Vec3::new(5.0, 5.0, BACK_M - 0.1), Vec3::new(60.0, 6.0, 0.1), SurfaceId::default());
         physics.world_mut(&ws()).unwrap().refresh_queries();
         let spent = Spent { impact, radius: RADIUS, piece: Some(loose_attrs(&worn(3))) };
-        Self { field, flying: Flying { shot, by, ammo: RecordId::new(DART), spent }, token: 0 }
+        Self { field, flying: Flying { shot, by, ammo: RecordId::new(DART), spent, model: None }, token: 0 }
     }
 
     /// A dart leaves [`here`] along `dir`.

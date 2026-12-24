@@ -1,6 +1,6 @@
 [package]
 name = "sf_shots_bevy"
-description = "The host of a shot beside sf_combat_bevy: what is seen of a flight, what it leaves in the world and in bodies (combat-delivery.md)"
+description = "The host of a shot beside sf_combat_bevy: its launch and its landing, what is seen of a flight, what it leaves in the world and in bodies (combat-delivery.md)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -27,7 +27,10 @@ bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
 bevy_world_serialization.workspace = true
 big_space.workspace = true
 sf_action.workspace = true
+sf_action_bevy.workspace = true
 sf_anim_bevy.workspace = true
+sf_audio_bevy.workspace = true
+sf_character.workspace = true
 sf_character_bevy.workspace = true
 sf_combat.workspace = true
 sf_combat_bevy.workspace = true

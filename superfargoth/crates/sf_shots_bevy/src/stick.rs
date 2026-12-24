@@ -2,7 +2,7 @@
 //! its flight angle, which the normal prompt takes.
 //!
 //! - **Switch**: `combat.ranged.stick.enabled`, and `combat.ranged.enabled` with it. Off: the arrow is gone, as before.
-//! - **What is left**: the projectile record's `impact` ([`sf_combat::stuck`]). Who lands the shot ([`ShotSystems::Land`]) queues what
+//! - **What is left**: the projectile record's `impact` ([`sf_combat::stuck`]). [`land`](crate::flight::land) queues what
 //!   stays ([`Stopping::stop`]); [`stick`] places it, and only runs while something is queued. What a thing of the game is, the game says ([`ShotItems`]).
 //! - **The piece** is the one that was shot: what it says of itself lies with it. One the game cannot lay down breaks.
 //! - **Tip**: the front bound of the model's body shape (its box also says how far off the wall a bounce starts), read on the task pool, once a model; the shot waits for it. Without a
@@ -186,7 +186,7 @@ fn draw(token: u64) -> f32 {
     (splitmix64(splitmix64(token)) >> 40) as f32 / (1u64 << 24) as f32
 }
 
-/// What a shot that ended is handed over with ([`ShotSystems::Land`]).
+/// What a shot that ended is handed over with ([`crate::flight::land`]).
 #[derive(SystemParam)]
 pub struct Stopping<'w, 's> {
     settings: Res<'w, StickSettings>,

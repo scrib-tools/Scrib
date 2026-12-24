@@ -25,9 +25,10 @@ use sf_controller_bevy::Surfaces;
 use sf_coords::WorldPos;
 use sf_physics_bevy::sf_physics::cook::{BodyShape, FitSettings, fit_render};
 use sf_physics_bevy::{ItemBody, ItemContent, ItemMotion, Physics, PhysicsBodySource, PhysicsPlugin, PhysicsShapeSource, SMALL_STATE_OWNER, STATE_OWNER, hook_physics};
+use sf_records::RecordDb;
 use sf_rpg::{AttrValue, PlayerId};
 use sf_shots_bevy::stick::{Fronts, Spent, StickSettings, StoppedShots, Stopping, stick};
-use sf_shots_bevy::{ShotSettings, ShotSystems};
+use sf_shots_bevy::ShotSettings;
 use sf_world::{IndexParams, IndexedPlacement, MemoryIndex, PlacementClass, PlacementFlags, RecordRef};
 use sf_world_bevy::big_space::prelude::FloatingOrigin;
 use sf_world_bevy::{
@@ -39,7 +40,7 @@ use super::*;
 use crate::breakable::{CameOut, SpillHost, loose_attrs};
 use crate::dialogue::Rpg;
 use crate::inventory::{TakeKind, TakeRequest};
-use crate::shot::{ShotsInFlight, land};
+use crate::shot::ShotsInFlight;
 
 const DART: &str = "zing_dart";
 const POST: PlacementId = PlacementId(1);
@@ -196,12 +197,10 @@ impl Field {
             .insert_resource(surfaces)
             .insert_resource(CombatTuning { ranged: true, ..CombatTuning::default() })
             .init_resource::<OverlayReset>()
-            .init_resource::<ShotsInFlight>()
             .init_resource::<Told>()
             .add_message::<ProjectileEnded>()
             .add_message::<ClearProjectiles>()
             .add_message::<CameOut>()
-            .add_systems(FixedUpdate, land.in_set(ShotSystems::Land))
             .add_systems(Last, |mut told: MessageReader<CameOut>, mut n: ResMut<Told>| n.0 += told.read().count());
         let open = stream(&mut app, body);
         crate::inventory::add(&mut app, Some(db.clone()));

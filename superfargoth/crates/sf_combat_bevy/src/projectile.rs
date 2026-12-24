@@ -71,6 +71,11 @@ pub struct ProjectileEnded {
     pub reached: Vec<Reached>,
 }
 
+/// A shot struck this body, which does not fight: the game makes it a fighter ([`Combatant`]) and takes the mark off, so that the hit,
+/// which waits a moment, can land. Whoever lands the shot takes it off if that does not happen.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StruckByShot;
+
 /// Hands out the token of every launch, whoever launches (module docs, "Tokens"). Host state, not saved: no flight is either.
 #[derive(Resource, Clone, Debug, Default)]
 pub struct ProjectileTokens(u64);

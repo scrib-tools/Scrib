@@ -93,8 +93,7 @@ pub(crate) struct Falls;
 const FALL_TICKS: u32 = 180;
 
 /// A shot struck this walker: it becomes a fighter on the next tick, so the hit can land.
-#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct StruckByShot;
+pub use sf_combat_bevy::projectile::StruckByShot;
 
 /// The next promoted NPC's character id.
 #[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]

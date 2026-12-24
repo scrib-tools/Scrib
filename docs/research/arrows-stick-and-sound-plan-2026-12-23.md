@@ -227,3 +227,13 @@ Per object (`ItemContent::surface`, `mw_walkers_bevy/src/item_surfaces.rs`) stay
 - The draw of a bounce is the engine's own function with the values it had (`sf_rpg::rules::splitmix64`).
 - `Dressed` is in `sf_character_bevy`; `StruckByShot` waits for step 4.
 - Fixture lines changed beyond the two named: `loose_attrs(&worn(3))` twice, the engraved piece sets its `Attrs` directly, `land.in_set(ShotSystems::Land)`, a local `marks` with the game's word, imports.
+
+**As built, step 4** (2026-12-24), where it differs from the above:
+- `shoot` answers with a `Loosed` (record, its own spec, speed, `Shot`, piece, whether it was the thing in the hand, sounds). Where it leaves, its way, the drop of now (`ShotSettings::flown`), token and messages are the engine's.
+- `loose` is exclusive under `on_message::<ShotReleased>`, in the new set `ShotSystems::Loose`; the game's `refuse` stands before it as it did. The game answers by a cached system, so `Making` stayed as it was.
+- **The played body** is `sf_action_bevy::PlayerInput`: the game spawns it with `PlayerBody` on one entity and never takes either off alone. It means "played on this machine", so another player's body keeps its shots.
+- **The dead:** the engine had only the player's own cycle (`sf_death_bevy::Dead`) and a fighter's health, which a walker lacks. So the marker `Dead` itself moved, to `sf_controller_bevy` beside the `Held` it requires; `mw_walkers_bevy::physics::Dead` re-exports it.
+- `combat.ranged.height_frac` is bound twice, as `enabled` is: `ShotSettings` (launch) and the game's `ShotAimSettings` (aim).
+- `Flying` carries the model it is drawn as, asked for at the launch: `draw_arrows` is an ordinary system and cannot ask.
+- `Measuring` became the function `measure`. `shot_look.rs` is gone, `mw_rpg_bevy::shot_look` is a re-export of `hand`.
+- Fixture lines changed: `Field` adds neither `land` nor `ShotsInFlight` (the plugin does), one `Flying { .. }` says `model: None`, three imports.

@@ -371,6 +371,12 @@ pub struct Dormant;
 #[require(Dormant)]
 pub struct Held;
 
+/// A dead character, for good: its mover stays [`Held`] (so [`Dormant`]). Whoever lets one die inserts it. The played character's
+/// own death is a cycle that ends (`sf_death_bevy::Dead`), not this.
+#[derive(Component)]
+#[require(Held)]
+pub struct Dead;
+
 /// A [`Held`] body whose feet still take ground samples: its owner moves it on the floor and
 /// wants foot placement (a test level's clip player), and feeds the animator's `moved` itself
 /// (the mover draws nothing while held). Motion inputs stay zero, as for any held body.

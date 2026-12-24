@@ -65,7 +65,7 @@ mod self_repair_screen_tests;
 #[cfg(test)]
 mod self_repair_tests;
 pub mod shot;
-pub mod shot_look;
+pub use sf_shots_bevy::hand as shot_look;
 pub mod shot_body;
 pub mod shot_items;
 pub mod stage_idle;

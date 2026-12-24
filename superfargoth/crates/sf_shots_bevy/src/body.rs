@@ -8,7 +8,7 @@
 //! - **Kept** ([`settle`]): the game says whose things the piece is among now ([`ShotItems::keep`](crate::ShotItems::keep)), and what it is drawn as.
 //! - **Look** ([`hang`]): the model that flew leaves its look and becomes a [`Lodged`] thing on a joint, the same entity
 //!   ([`Bodies::take`]); a flight nobody saw gets one now. It is drawn in the body's own layers. How far the model reaches ahead is
-//!   asked for as the shot leaves ([`Measuring`]); one still not known holds its look up until it is.
+//!   asked for as the shot leaves ([`measure`]); one still not known holds its look up until it is.
 //! - **Clear** (another place, a load): nothing waits any more and every look is gone; the looks are not saved.
 
 use std::collections::BTreeMap;
@@ -123,24 +123,14 @@ pub(crate) fn add(app: &mut App) {
         .add_systems(FixedUpdate, clear.after(CombatSystems::Lodge).run_if(on_message::<ClearProjectiles>));
 }
 
-/// Asks for the reach of a model as its shot leaves, so that it is known when it lands.
-#[derive(SystemParam)]
-pub struct Measuring<'w> {
-    settings: Res<'w, StickSettings>,
-    fronts: ResMut<'w, Fronts>,
-    shapes: Option<Res<'w, PhysicsBodySource>>,
-}
-
-impl Measuring<'_> {
-    /// `body_model` as [`ShotItems::body_model`](crate::ShotItems::body_model), of a shot that leaves what `impact` says.
-    pub fn ask(&mut self, impact: &Impacts, body_model: impl FnOnce() -> Option<String>) {
-        if self.settings.bodies
-            && impact.body.depth_m > 0.0
-            && let (Some(shapes), Some(model)) = (&self.shapes, body_model())
-        {
-            self.fronts.of(shapes, &model);
-        }
+/// Asks for the reach of a model as its shot leaves, so that it is known when it lands: `body_model` as
+/// [`ShotItems::body_model`](crate::ShotItems::body_model), of a shot that leaves what `impact` says.
+pub(crate) fn measure(world: &mut World, impact: &Impacts, body_model: impl FnOnce(&World) -> Option<String>) {
+    if !world.resource::<StickSettings>().bodies || impact.body.depth_m <= 0.0 || !world.contains_resource::<PhysicsBodySource>() {
+        return;
     }
+    let Some(model) = body_model(world) else { return };
+    world.resource_scope(|world, mut fronts: Mut<Fronts>| _ = fronts.of(world.resource::<PhysicsBodySource>(), &model));
 }
 
 /// The combat step's answers to this tick's hits: what was taken is the game's to keep and goes on to [`hang`], the look of the rest goes.
