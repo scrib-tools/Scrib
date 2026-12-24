@@ -6,12 +6,17 @@ Branch `claude/after-sea`, from `main` 01880ee3e. CI never ran on it. The diagno
 - **Slice 2, foam past the shore square.** With `water.foam.style=swash` the foam outside the shore window vanished. Now the cut look draws it there and the two
   cross over by the window's weight (`foam_past_window`). Under the styles `cut` and `rayengine` nothing changes.
 
+- Tested on Linux with a software graphics card: `sf_water_bevy`, all 152 tests in one run (149 green, 2 ignored, one that reads the shader's text was out of date);
+  after its repair the 30 about foam, green; clippy on the crate; wiki refs. `bevyrrowind` was not built.
+
 ## How to try it
 `bevyrrowind scene level-swash` (it sets the style `swash`), with `water.whitecaps` on and `water.sea_wind_mps` raised in the console; look out past the square.
 
 ## Nobody has seen
 Slice 2 on a screen: whether a seam shows at the square's border. Whitecaps still fade within 150 m of the square, because they are scaled by the
 FFT swell's share there; that is slice 5, so the first white crests stand further out.
+
+The session of 2026-12-24 has ended (its context is full); nobody is at work, whatever the age of the last commit.
 
 ## Next: slice 3, waves on the horizon. Designed from the code, nothing built
 1. Mip levels for the displacement image, as the slopes have (`wave_images`, `lib.rs`; the `gpu.mips` loop and the `water_mips` pass, `render.rs`): `wave_mips(n)` levels.
