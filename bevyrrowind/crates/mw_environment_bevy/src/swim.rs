@@ -2,7 +2,7 @@
 //! what is Morrowind's.
 //!
 //! - **The water** is [`Water`], in the exterior while no worldspace is active; the swim systems run after its step.
-//! - **The effects** ([`effects`]): `SwiftSwim` (SW-12) and `WaterWalking` (WW-2) of `mw_effects`.
+//! - **The effects** ([`effects`]): `SwiftSwim` (SW-12), `WaterWalking` (WW-2) and `WaterBreathing` (SW-8) of `mw_effects`.
 //! - **Whose sheet:** the player's is on the [`PlayerCharacter`] ([`HOST_KEY`]), which their body names ([`SheetElsewhere`]), linked when
 //!   either of the two comes; anyone else's is on the body or a child.
 //! - **`fSwimHeightScale`** sets `swim.enter_fraction` on the `Mod` layer (the game data's
@@ -78,10 +78,16 @@ pub fn water_walking() -> EffectKey {
     key("WaterWalking")
 }
 
+/// `WaterBreathing`'s effect key.
+#[must_use]
+pub fn water_breathing() -> EffectKey {
+    key("WaterBreathing")
+}
+
 /// The game's effects that change what a body does in water.
 #[must_use]
 pub fn effects() -> SwimEffects {
-    SwimEffects { swims_faster: Some(swift_swim()), walks_on_water: Some(water_walking()) }
+    SwimEffects { swims_faster: Some(swift_swim()), walks_on_water: Some(water_walking()), breathes_water: Some(water_breathing()) }
 }
 
 /// Adds the engine's swim systems over [`Water`], after its step, and applies `fSwimHeightScale` (when the records have it)

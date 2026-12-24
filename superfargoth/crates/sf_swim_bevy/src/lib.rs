@@ -2,6 +2,7 @@
 //! `sf_controller_bevy` and `sf_action_bevy` each fixed tick.
 //!
 //! - [`swim`]: who swims, wades, drifts or walks on the water ([`swim::SwimPlugin`]).
+//! - [`breath`]: who holds their breath under water, and drowns ([`breath::BreathPlugin`]).
 //!
 //! **What the host hands in** (nothing here knows a game's records, effects or characters):
 //!
@@ -9,6 +10,8 @@
 //! - Which effects change swimming, [`SwimEffects`]: none by default, and then no sheet is looked at.
 //! - Whose sheet: a body's is on the body itself or on a child of it. For a body whose sheet is on some other entity the host puts
 //!   [`SheetElsewhere`] on the body.
+//! - Who drowns, [`Drowns`] on the body or a child of it: nobody by default. A game without `sf_stats` sheets takes the harm from
+//!   [`Drowning`].
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::relationship::RelationshipTarget;
@@ -17,10 +20,14 @@ use sf_water::{Capsule, Immersion, WaterQuery};
 use sf_world::WorldspaceId;
 use sf_world_bevy::ActiveWorldspace;
 
+pub mod breath;
 pub mod swim;
 
+pub use breath::{BreathPlugin, Drowning, Drowns};
 pub use swim::SwimPlugin;
 
+#[cfg(test)]
+mod counts;
 #[cfg(test)]
 mod testing;
 
@@ -42,6 +49,8 @@ pub struct SwimEffects {
     pub swims_faster: Option<EffectKey>,
     /// Whoever it runs on, whatever its magnitude, walks on the water ([`swim`]).
     pub walks_on_water: Option<EffectKey>,
+    /// While its running magnitudes sum to more than 0, nobody it runs on drowns ([`breath`]).
+    pub breathes_water: Option<EffectKey>,
 }
 
 /// On a body whose sheet (`Stats`, `Effects`) is on this entity, and not on the body or a child of it.
@@ -52,6 +61,8 @@ pub struct SheetElsewhere(pub Entity);
 pub enum SwimSystems {
     /// `FixedUpdate`: what the water makes of every body, before it moves. The host orders its water step before this.
     Swim,
+    /// `FixedUpdate`, after [`Self::Swim`] and before the bodies move: who is under water holds their breath, or drowns ([`Drowning`]).
+    Breathe,
 }
 
 /// Where a body's own things are: on itself, on a child, its sheet perhaps on another entity.
@@ -63,7 +74,7 @@ pub(crate) struct Bodies<'w, 's> {
 
 impl Bodies<'_, '_> {
     /// `e` itself and its children.
-    fn family(&self, e: Entity) -> impl Iterator<Item = Entity> + '_ {
+    pub(crate) fn family(&self, e: Entity) -> impl Iterator<Item = Entity> + '_ {
         std::iter::once(e).chain(self.children.get(e).into_iter().flat_map(RelationshipTarget::iter))
     }
 

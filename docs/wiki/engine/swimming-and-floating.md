@@ -9,15 +9,19 @@ for that step (`superfargoth/crates/sf_water/src/query.rs`, `DueWaves`). Where t
 neither the twin nor the shore waves are asked, so a crowd in a town costs no waves. `WorldspaceWater::wave_steps` counts them.
 
 **What people on land cost:** `swim` leaves the bodies that touch water in `InWater` (`sf_swim_bevy/src/swim.rs`); the breath rule
-runs only while somebody is in it or holds a `Breath` (`mw_environment_bevy/src/breath.rs`, `anybody_in_water`). No sheet is looked up for Water Walking or Swift Swim while none anywhere has one running (`swim.rs`, `BodyEffects`).
+runs only while somebody is in it or holds a `Breath` (`sf_swim_bevy/src/breath.rs`, `anybody_in_water`), the harm only when
+somebody drowns (`harm`). No sheet is looked up for Water Walking or Swift Swim while none anywhere has one running (`swim.rs`, `BodyEffects`).
 
 ## How it works
 
-**Whose it is (2026-12-24):** the swim systems are the engine's, `sf_swim_bevy::SwimPlugin<W>`; the breath system is still the game's.
+**Whose it is (2026-12-24):** the swim and breath systems are the engine's, `sf_swim_bevy::{SwimPlugin<W>, BreathPlugin<W>}`, each works alone.
 A game hands in: its water (`SwimWater`: the query, and which worldspace; none is dry), its step ordered before `SwimSystems::Swim`;
-the effect keys that change swimming (`SwimEffects`, none by default: then no sheet is read); `SheetElsewhere(entity)` on a body whose
-sheet is neither on it nor on a child. Morrowind's side is `mw_environment_bevy/src/swim.rs`: `Water` with the exterior to fall back on,
-`SwiftSwim` and `WaterWalking`, the player's link to the `PlayerCharacter` (two observers), `fSwimHeightScale`.
+the effect keys that change swimming or breathe water (`SwimEffects`, none by default: then no sheet is read); `SheetElsewhere(entity)` on a body whose
+sheet is neither on it nor on a child; `Drowns` on who needs air, the body or a child of it (nobody by default). The harm is a message,
+`Drowning { body, damage }`, a tick: `harm` takes it off the sheet's health role before `StatSystems::Apply`; a game that keeps health elsewhere
+reads the message. Morrowind's side is `mw_environment_bevy/src/breath.rs` (three observers mark the player's body and `NPC_` records, and unmark
+other kinds; the breath settings) and `swim.rs`: `Water` with the exterior to fall back on,
+`SwiftSwim`, `WaterWalking` and `WaterBreathing`, the player's link to the `PlayerCharacter` (two observers), `fSwimHeightScale`.
 
 **Swimming (FL-5c, 2026-11-26):** `sf_swim_bevy/src/swim.rs`, `FixedUpdate` in `ControllerSystems::Drive`
 after the water's `step`: every awake `Mover` not in `Fly` (NPCs, creatures; system `swim`) and every
@@ -51,10 +55,10 @@ Ctrl dives only while held, and the toggle returns on land once the key is up. T
 Jump (or Up) with forward at a quay whose lip is 0.72-1.25 capsule heights over the swimmer's feet (just under the
 waterline to ~0.9 m above it) starts `traverse.swim.climb_out` (`superfargoth/base/framework/rules/traversal.ron`, SW-10): the high
 mantle's clip warped onto the top; the water rule turns the body to `Ground` as the warp lifts it out.
-Breath (`sf_water/src/breath.rs` rule, SW-7; `mw_environment_bevy/src/breath.rs` system, SW-8): a submerged player or
-NPC body (never a creature) holds `swim.breath.hold_s`, then loses `swim.breath.damage_per_s` health every tick at 0
+Breath (`sf_water/src/breath.rs` rule, SW-7; `sf_swim_bevy/src/breath.rs` system, SW-8): a submerged body that `Drowns` (the player and NPCs, never a
+creature) holds `swim.breath.hold_s`, then loses `swim.breath.damage_per_s` health every tick at 0
 (a `StatCommand` before `StatSystems::Apply`), refills over `swim.breath.refill_s` out of the water; a `Breath`
-component (`mw_game_core/src/breath.rs`, seconds left + hold) exists only while submerged or refilling, and the HUD
+component (`sf_swim_bevy::breath`, seconds left + hold) exists only while submerged or refilling, and the HUD
 (`mw_player_bevy/src/hud.rs`, SW-9) shows a `breath` bar after the vitals while it holds less than a full breath; `fHoldBreathTime`, `fSuffocationDamage`, `fSwimHeightScale` set
 the Mod layer. Water breathing is the running `WaterBreathing` magnitude on the sheet (a magnitude stat in `mw_effects`
 since EF-W). Not built: strokes (ROADMAP 3.6); the bar is teal, OpenMW's drowning colour (owner check WA-18, `scene wa-seyda-swim`). Guide rivers are wade-deep: their surface lies ~0.6 m above uncarved 18 m ground (no bed

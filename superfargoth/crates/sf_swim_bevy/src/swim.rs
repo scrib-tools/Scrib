@@ -152,7 +152,7 @@ impl<W: SwimWater> Plugin for SwimPlugin<W> {
 
 /// The mover's capsule: end-sphere centres `radius` above the feet and `radius` below the top
 /// (both at `radius` above the feet when the capsule is shorter than its diameter).
-pub fn capsule(feet: WorldPos, params: &MoverParams) -> Capsule {
+pub(crate) fn capsule(feet: WorldPos, params: &MoverParams) -> Capsule {
     let radius = params.radius;
     let a = feet.offset(Vec3::Y * radius);
     let b = if params.height < 2.0 * radius { a } else { feet.offset(Vec3::Y * (params.height - radius)) };
@@ -342,7 +342,7 @@ impl BodyEffects<'_, '_> {
     /// Takes the sheets that changed since the last run into the list (all of them when the effects' keys may have changed), and the
     /// gone out of it. Without a key there is nothing to look for.
     fn renew(&mut self) {
-        let SwimEffects { swims_faster, walks_on_water } = &*self.keys;
+        let SwimEffects { swims_faster, walks_on_water, .. } = &*self.keys;
         let ours = |key: &EffectKey| walks_on_water.as_ref() == Some(key) || swims_faster.as_ref() == Some(key);
         let spelled = |fx: &Effects| fx.active.sources().iter().flat_map(|s| &s.effects).any(|a| a.phase == Phase::Running && ours(&a.effect));
         let none = swims_faster.is_none() && walks_on_water.is_none();
