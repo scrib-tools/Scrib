@@ -8,7 +8,9 @@ slices: `superfargoth/docs/specs/cloth.md`. CI never ran on any of this.
    and cloud drift do not: they read the weather's mean wind.
 2. `sf_cloth`: the kind-of-cloth record, the bend in the wind (shader and CPU twin), a made mesh.
 
-**In work:** slices 3 and 4, `sf_cloth_bevy` (material, plugin) and the level `cloth-lab`.
+3. `sf_cloth_bevy`: cloth drawn in the wind, off (`cloth.enabled`); a `Cloth` on an entity hangs one.
+
+**In work:** slice 4, records, game adapter and the level `cloth-lab`.
 
 **Next:** slice 5 the solver with pushers, 6 the near half with thrown things and an arrow in the level, 7 the game side (who pushes; which model
 parts are cloth).
