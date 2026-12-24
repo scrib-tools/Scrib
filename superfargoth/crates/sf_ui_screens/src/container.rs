@@ -566,7 +566,8 @@ pub(crate) fn sync_container(
                 held,
             );
             if is_active {
-                focus_cell = cell;
+                // A focused cell that is clipped away is not there for Confirm either.
+                focus_cell = cell.filter(|_| frame.focus.is_some_and(|(index, _)| screen.grids[i].shows(index)));
             }
         }
 
@@ -668,7 +669,7 @@ pub(crate) fn container_input(
     mut stack: ResMut<ScreenStackRes>,
     style: Res<InventoryGridStyle>,
     time: Res<Time<Real>>,
-    mut screens: Query<(Entity, &UiScreenRoot, &mut ContainerScreen, Option<&ContainerParts>)>,
+    mut screens: Query<(Entity, &UiScreenRoot, &mut ContainerScreen)>,
     mut out: MessageWriter<ContainerEvent>,
 ) {
     let navs: Vec<UiNavEvent> = navs.read().cloned().collect();
@@ -680,7 +681,7 @@ pub(crate) fn container_input(
             MouseScrollUnit::Pixel => -w.y / WHEEL_LINE,
         })
         .sum();
-    for (entity, root, mut screen, parts) in &mut screens {
+    for (entity, root, mut screen) in &mut screens {
         let screen = &mut *screen;
         for nav in navs.iter().filter(|n| n.screen == root.0) {
             let (dx, dy): (isize, isize) = match nav.direction {
@@ -728,8 +729,9 @@ pub(crate) fn container_input(
                 }
                 UiAction::Context1 if screen.count.is_none() => {
                     // As Confirm: nothing for a stack that is scrolled out of view.
-                    let shown = |&stack: &StackId| parts.is_some_and(|p| p.cell_of(side, stack).is_some());
-                    focused.filter(shown).and_then(|stack| screen.ask_count(side, stack))
+                    let index = screen.view_mut(side).settle_focus();
+                    let shown = index.is_some_and(|index| screen.grids[side.index()].shows(index));
+                    focused.filter(|_| shown).and_then(|stack| screen.ask_count(side, stack))
                 }
                 UiAction::Context2 if screen.count.is_none() => screen.take_all(),
                 UiAction::Back => {

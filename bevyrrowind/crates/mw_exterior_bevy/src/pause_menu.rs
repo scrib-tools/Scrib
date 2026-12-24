@@ -92,8 +92,13 @@ pub fn add(app: &mut App, db: Option<&RecordDb>) {
     app.add_systems(
         Update,
         (
-            (keep_hud, open_pause_menu).chain().after(UiSystems::Dispatch).before(ScreenSystems::Spawn),
-            (host_pause_menu, host_death_main_menu, host_options, crate::graphics_page::sync_rows, crate::advanced_page::sync_rows, pause_time).chain().after(ScreenSystems::Input),
+            (keep_hud, open_pause_menu).chain().run_if(menu_may_open).after(UiSystems::Dispatch).before(ScreenSystems::Spawn),
+            (host_pause_menu, host_death_main_menu, host_options, crate::graphics_page::sync_rows, crate::advanced_page::sync_rows)
+                .chain()
+                .run_if(menu_has_work)
+                .before(pause_time)
+                .after(ScreenSystems::Input),
+            pause_time.after(ScreenSystems::Input),
         ),
     );
     app.add_systems(Update, live_option_pages.run_if(resource_exists_and_changed::<LiveRecords>));
@@ -114,6 +119,23 @@ pub fn add(app: &mut App, db: Option<&RecordDb>) {
 
 /// The option pages' order again after a saved record file (dev builds); an open options screen shows it when next opened.
 #[allow(clippy::needless_pass_by_value)] // system parameters
+/// [`keep_hud`] or [`open_pause_menu`] has something to do: the HUD is closed, an action came, or the console changed
+/// (its Esc must be seen in its own frame, or it would swallow the next one).
+fn menu_may_open(stack: Res<ScreenStackRes>, actions: Res<Messages<UiActionEvent>>, console: Option<Res<ConsoleOpen>>) -> bool {
+    !actions.is_empty() || !stack.0.is_open(HUD) || console.is_some_and(|c| c.is_changed())
+}
+
+/// A menu answered or an options screen is open. The buffers, not a reader: a message stays in them until the systems
+/// behind this condition had a frame to read it.
+fn menu_has_work(
+    pause: Res<Messages<PauseMenuEvent>>,
+    death: Res<Messages<sf_ui_screens::DeathScreenEvent>>,
+    options: Res<Messages<OptionsEvent>>,
+    screens: Query<(), With<OptionsScreen>>,
+) -> bool {
+    !pause.is_empty() || !death.is_empty() || !options.is_empty() || !screens.is_empty()
+}
+
 fn live_option_pages(live: Res<LiveRecords>, mut registry: ResMut<UiRegistryRes>) {
     registry.0.set_option_pages(&live.0);
 }
@@ -655,6 +677,39 @@ pub(crate) mod tests {
         assert_eq!(base(&mut app, i.level_progress), 0.0);
         assert!(!app.world().resource::<LevelUpState>().ready);
         assert!(!app.world().resource::<sf_ui_screens::HudMarks>().0.contains_key(LEVEL_UP), "the mark goes");
+    }
+
+    /// Hundred frames of play with every menu closed start none of the menus' seven systems but the clock's.
+    #[test]
+    fn the_menus_systems_rest_in_play() {
+        let mut app = app();
+        let works = |app: &mut App| {
+            let world = app.world_mut();
+            (world.run_system_cached(menu_may_open).unwrap(), world.run_system_cached(menu_has_work).unwrap())
+        };
+        frames(&mut app, 5);
+        let started = (0..100).filter(|_| { app.update(); works(&mut app) != (false, false) }).count();
+        assert_eq!(started, 0);
+        tap(&mut app, KeyCode::Escape);
+        assert!(open(&app, PAUSE), "an action wakes the way in");
+        pick_entry(&mut app, PauseChoice::Options);
+        assert!(open(&app, OPTIONS), "a choice wakes the hosts");
+        frames(&mut app, 10);
+        assert!(works(&mut app).1, "the rows follow while the options are open");
+    }
+
+    /// The Esc after a console that closed long ago is a menu press, though the system slept in between.
+    #[test]
+    fn a_console_closed_long_ago_does_not_swallow_esc() {
+        let mut app = app_with(|app| {
+            app.insert_resource(ConsoleOpen(false));
+        });
+        for is_open in [true, false] {
+            app.world_mut().resource_mut::<ConsoleOpen>().0 = is_open;
+            frames(&mut app, 10);
+        }
+        tap(&mut app, KeyCode::Escape);
+        assert!(open(&app, PAUSE));
     }
 
     /// U-P7: the pad's way in. The menu closes, the character window opens on made-up records and holds the clock; Back
