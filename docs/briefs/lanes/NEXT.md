@@ -1,0 +1,21 @@
+# The next rows, for any lane without work (`COMMON.md` 5)
+Only the coordination writes here and keeps at least five rows free. From the top, unless a row names a lane. None of it goes into version 1: `AFTER-V1.md` holds for all of them (branch, no pull request, no CI, dates, handoff).
+**Take a row:** its branch is `claude/after-<row>`. It exists already: the row is taken, next one. Free: from `origin/main`, an empty commit `Claim: <your lane> [skip ci]`, push. Refused: another lane was faster, next row.
+**Before you build:** search the code, the ledger and the open branches for it; what is built is not built again. The mechanism goes into `superfargoth/`, proven on made-up content; `bevyrrowind/` gets data and an adapter. Look features are off in the game.
+
+### arrows
+For lane `combat` first, others from the 25th 08:00. Arrows and thrown weapons stick in what they hit (ground, wood, bodies), move with it, can be taken back, and vanish by a budget; stone turns them away. `docs/roadmaps/combat.md` C8a, C8b; `sf_combat*`, `sf_physics*`.
+### sample
+The engine without Morrowind, the measure of whether it is one (`superfargoth/docs/specs/sample.md`): options and keys, then the benchmark scene, then the list of what a new game still cannot do without code from `bevyrrowind/`, each with the place where it sits today. Crate `sf_sample`.
+### sea
+A stormy sea: slices 2 to 6 of `docs/reviews/storm-sea-diagnosis-2026-12-21.md` section 5 (owner's go 2026-12-21; slice 1 is built), BG-325, BG-351. `sf_water`, `sf_water_bevy`. Not `sf_shore*`.
+### shore
+The owner's look of 24 December (WA-43): waves and wet sand are right. Wrong: BG-334, a stall at every move of the square along the beach (strip fill on the main thread; 31 to 48 ms); BG-559, about 2 m into the sea the ground suddenly gets lighter; BG-560, spray barely visible. Then BG-349, BG-350. `superfargoth/docs/specs/shore-sim.md`; `sf_shore*`.
+### lamps
+Shadows only for the lamps where one sees them (owner: "no brainer"): ROADMAP 1.23, full row in `bevyrrowind/docs/archive/ROADMAP-to-2026-12-21.md`:93, `superfargoth/docs/specs/lamp-shadow-cache.md`, `local-shadows.md`. The choice is testable without a graphics card. No milliseconds claimed.
+### splashes
+Splashes from legs, bodies and things that fall into water (WH-1, then WH-2 to WH-4; same archive file, :164). TIDAL 07 is method only, it has no licence. On `sf_fx`; `sf_water_fx_bevy`. Agree with `claude/after-particles` on `sf_fx` changes: small and generic.
+### haze
+Heat haze over fires, lava and hot ground (owner 2026-12-16; same archive file, :161, from `bevy-coven/bevy_elements`). An emitter is data on a record; levels by preset; a test level.
+### switches
+Live switches for what can only be changed by a restart: lamps, water, rain, particles (`superfargoth/docs/specs/feature-switches.md` FS-L4 to FS-L8), so that the laptop can measure each. Off must cost nothing: a test counts it.

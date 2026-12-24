@@ -2,7 +2,7 @@
 **State 2026-12-24, 16:35: A, B, C and BG-415 are built and pushed (306fd79a9); the session that built them is full and cannot go on. A fresh session takes over at once, whatever the age of the last commit. Left, by 20:00:**
 1. Merge `main`. Repair the one point "To fix" of the review of a9afcbe7f (pull request #10): a foe who runs in makes the attacker bow deeply on level ground. The led place stops where the two bodies touch; with the test the review names.
 2. One push without `[skip ci]`: the CI run for all of it. Watch the policy job (`bevy_time` became a normal dependency of `sf_combat_bevy`, hakari was not run).
-3. Row C into the pull request's description; when the run is green, its first line names that hash READY. Then end; the points under "Later" wait.
+3. Row C into the pull request's description; when the run is green, its first line names that hash READY. Then do not end: take the row `arrows` of `NEXT.md` (`COMMON.md` 5).
 
 These three rows come before everything below, the optimization pass included. The 12:00 limit of `COMMON.md` does not hold for them; READY by 20:00 today, row by row, in this order. First merge `main`. The aiming sheet (row 2 below) and arrows that stick (row 4 below) wait until after version 1.
 Rule: one fight underneath, two ways of showing it; a row is done only when a headless test covers both views. Look first at how shipped games do it (sources opened in this run: Elden Ring for third person; Dark Messiah, Chivalry 2, Avowed for first person). New behaviour sits behind a live switch, off in the game, on in the scene. Nothing here was run: check each cause in the code first.

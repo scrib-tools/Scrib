@@ -8,7 +8,13 @@
    - the states: first time, a mod added, an item broken, everything ready.
    The real steps are in `bevyrrowind/base/records/setup_steps.ron` and `mw_boot_bevy/src/setup_app.rs`.
 3. **Texts like a person wrote them.** Short labels, plain verbs, the fact and nothing around it. No "not X but Y", no three-part lists for rhythm, no reassurance, no sales words, no dashes, no sentence that explains what the button already says. Read every line aloud once and cut it. The same pass goes over the existing setup texts in `bevyrrowind/base/l10n/en/`.
-4. **Until the answer** build only what every layout needs: per-item state, size, time and "prepare this one", from the bake (`sf_bake`, `mw_boot_bevy/src/bake.rs`) to `sf_ui`'s setup data, without a screen. The screen of today stays until the owner approves the new one.
+4. **ANSWERED (owner, 2026-12-24, 17:39): "we'll do the same as Hookshot basically, mod included."** So, in place of the sheet's recommendations:
+   - Hookshot's page is the model: the title and a big Play first, the list of parts behind Details, each with its state, size, clock, "prepare again" and "left for later", a failure with its cause and what to do.
+   - It opens at every start, as Hookshot's does, and one key or button on Play goes into the game. Still inside our game, no second program.
+   - Play may be pressed while something is left for later where Hookshot allows that; the row says what is missing.
+   - **Mods as Hookshot has them:** read its "Mods + Editor" page in its source (what it lists, on and off, order, details, folder, what happens after a change) and build the same over `sf_mods` and the profiles. Its editor is not asked for.
+   - The engine part knows no game: steps, folders and mods come from records. Texts by row 3. The new screen stays behind a switch, off, until the owner has seen it; the screen of today stays until then.
+   - Where Hookshot has no answer, take the sheet's recommendation. No second sheet. A test scene with made-up steps (`level-...` or the UI demo) shows every state.
 
 ---
 

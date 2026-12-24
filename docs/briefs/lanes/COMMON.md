@@ -5,7 +5,7 @@ Read this first. It wins over the lane's order, its prompt and CONTRIBUTING.md w
 
 1. **End date: 2026-12-25 14:00 Asia/Bangkok.** It replaces every other date. If it has passed, end at once. **Version 1 is ready on the evening of the 25th** (owner, 2026-12-23):
    - Until 2026-12-24 20:00: your rows. After 2026-12-24 12:00 start nothing that cannot be READY by 20:00.
-   - From 2026-12-24 20:00: no new row. Merge `origin/main`, clear conflicts, repair what the review and CI name, say exactly how to try it, name the READY hash.
+   - From 2026-12-24 20:00: no new row for version 1 (new work comes from `NEXT.md`, point 5). Merge `origin/main`, clear conflicts, repair what the review and CI name, say exactly how to try it, name the READY hash.
      What is not finished stays behind its switch, off, or stays on the branch with its state written down for whoever goes on later.
 2. **The goal** (owner, 2026-12-23): version 1 of a state-of-the-art game engine in Bevy, with Morrowind as its showcase. Engine first: a mechanism any
    game can use, proven on made-up content; Morrowind is data and an adapter on top. A port of one game's rules into `bevyrrowind/` with nothing general under it is not a finished row.
@@ -23,7 +23,9 @@ Read this first. It wins over the lane's order, its prompt and CONTRIBUTING.md w
    2026-12-23 (the answers are in `items.md`), so magic needs no second sheet. No other lane adds spells, effects or ways to cast before that spec is on its
    branch, and then only what the spec gives that lane. Still no straight ports of Morrowind's enchanting, soul gems, recharging or spellmaking: they come
    back as data on the new layer. What is built stays, switched off. Faults named by a review or a red CI are still repaired.
-5. When your pull request's first line says `lane DONE`, end at once, unless your file in this folder has a row that is not done.
+5. **A lane is never without work** (owner, 2026-12-24, 17:39: "make sure we are always filling all the lanes"). When your own rows are READY, wait for CI or a review, or your pull request says
+   `lane DONE`, do not end and do not wait: take the first free row of `docs/briefs/lanes/NEXT.md` on this branch, as it says there. Between two slices look at your pull request: repairs for
+   version 1 come first. End only when your room runs out: then push, write the state down, so that the next run goes on at once.
 6. **One CI run per finished slice** (2026-12-23, 12:15). All lanes share about five runs at a time, a run takes 35 to 50 minutes, and most were cancelled by the
    next push before they ended, so finished work waited behind them.
    - Still push after every commit that compiles, but put `[skip ci]` at the end of the message of the last commit in the push. No run starts, and one that is running goes on.
@@ -33,3 +35,7 @@ Read this first. It wins over the lane's order, its prompt and CONTRIBUTING.md w
    - READY only ever names a hash whose own run is green, never one with the mark.
 7. **Optimization comes before new features** (owner, 2026-12-23, 15:45): `docs/briefs/lanes/PERF.md`. Lanes `touch`, `menu`, `climb` and `people` go on with their own rows, and nothing they add may run when it has nothing to do.
 8. **After version 1** (owner, 2026-12-24): a lane whose file begins with "AFTER V1" follows `docs/briefs/lanes/AFTER-V1.md`, which for those rows wins over points 1, 5, 6 and 7. Its dates and its branch replace the ones here and in the prompt.
+9. **The direction** (owner, 2026-12-24): a general reviewer looks every four hours whether we still build the right engine. At the start of every slice read
+   `git show origin/claude/direction:docs/reviews/direction.md` (if it exists). A line with your lane's name there (STOP, CHANGE, SPLIT) comes before your next row. It never adds a feature and never
+   overrules the owner. You think it is wrong: say why in your pull request or handoff, with the code, and go on with the row.
+10. **No nitpicks.** A slice gives a player, a modder or the next game something, or repairs what they would notice. More than two rounds on one detail: write it down and take the next row.
