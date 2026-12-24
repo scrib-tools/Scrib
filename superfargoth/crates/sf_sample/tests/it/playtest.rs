@@ -189,6 +189,8 @@ fn the_job_is_done_with_a_death_by_rule() {
     // One who does not fight dies without a word of the fighting: the log has the death all the same, once.
     let mut quiet = ruled.clone();
     quiet.0.steps.truncate(fight + 1);
+    // The sample's job hears only of deaths in a fight: not what this is about.
+    quiet.0.steps[fight].expect.retain(|e| !matches!(e, Expect::Says(_)));
     let silent = |app: &mut App| {
         rules(app);
         let loud = *app.world().resource::<Rule>();

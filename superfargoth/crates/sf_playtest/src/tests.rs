@@ -25,7 +25,7 @@ fn files_are_read_from_the_vfs_and_a_wrong_one_is_named() {
     let files = vfs(PLAY, SKILL);
     let play = Playthrough::read(&files, "yard").expect("it reads");
     assert_eq!((play.seed, &play.start), (3, &Start::Level("yard".to_owned())));
-    assert_eq!(play.steps[0].args::<FightArgs>(), Ok(FightArgs { foe: "keg".to_owned(), for_ticks: None }));
+    assert_eq!(play.steps[0].args::<FightArgs>(), Ok(FightArgs { foe: "keg".to_owned(), for_ticks: None, of: None }));
     assert_eq!(Skill::read(&files, &play.skill).expect("it reads").reaction_ticks, 10);
     assert!(play.steps[0].args::<Skill>().is_err());
 
@@ -103,7 +103,7 @@ fn sight(tick: u32, gap: f32, doing: Doing, since: u32) -> Sight {
 }
 
 fn fight(skill: Skill, seed: u64) -> Fight {
-    Fight::new(FightArgs { foe: "keg".to_owned(), for_ticks: None }, skill, Dice::new(seed, 0))
+    Fight::new(FightArgs { foe: "keg".to_owned(), for_ticks: None, of: None }, skill, Dice::new(seed, 0))
 }
 
 /// A foe 1 m away winds up from tick 20 on: the first tick the player steps back.
