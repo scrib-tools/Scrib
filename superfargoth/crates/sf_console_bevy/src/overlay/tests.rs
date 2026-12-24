@@ -8,6 +8,7 @@ use bevy_mesh::{Mesh, Mesh3d};
 use bevy_shape::{Cuboid, Ray3d};
 use bevy_transform::TransformPlugin;
 use bevy_transform::components::Transform;
+use bevy_ui::{ComputedNode, Display, Node, UiGlobalTransform};
 use sf_console::VarSpec;
 
 use super::*;
@@ -589,4 +590,26 @@ fn a_click_through_the_window_reaches_the_pickers() {
     let d = *rays[0].direction;
     assert!(d.x < -0.1 && d.y < -0.1 && d.z < -0.5, "left and down: {d}");
     assert_eq!(last_line(&app), "nothing there");
+
+    // An app's own panel under the cursor takes the click; hidden, it does not.
+    let panel = app
+        .world_mut()
+        .spawn((
+            BlocksPick,
+            Node::default(),
+            ComputedNode {
+                size: Vec2::new(100.0, 100.0),
+                ..ComputedNode::DEFAULT
+            },
+            UiGlobalTransform::from_xy(200.0, 450.0),
+        ))
+        .id();
+    click(&mut app);
+    assert_eq!(app.world().resource::<Rays>().0.len(), 1, "on the panel");
+    app.world_mut()
+        .get_mut::<Node>(panel)
+        .expect("the panel's node")
+        .display = Display::None;
+    click(&mut app);
+    assert_eq!(app.world().resource::<Rays>().0.len(), 2, "hidden panel");
 }
