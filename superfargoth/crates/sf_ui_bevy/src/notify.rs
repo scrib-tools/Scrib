@@ -649,6 +649,8 @@ pub(crate) fn sync_lines<L: Lines>(
                 Node {
                     padding: UiRect::axes(Val::Px(12.0), Val::Px(4.0)),
                     max_width: Val::Vw(L::WIDEST),
+                    // The text takes the plate's width, so its height is measured at the width it is drawn with.
+                    flex_direction: FlexDirection::Column,
                     ..Node::default()
                 },
                 BackgroundColor(faded(colors.toast_background, opacity)),
