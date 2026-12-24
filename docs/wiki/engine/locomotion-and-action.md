@@ -78,11 +78,16 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   `fp_feel::foot_plants` (after `Apply`), then `CameraSystems::Rig` `update_rig` (layers added to the eye, then the wall probe,
   roll into the rotation). Spec `superfargoth/docs/specs/first-person-eye.md`; look level `level-first-person` (FP-4).
 - **Projectiles** (C8a): core `sf_combat/src/projectile.rs` (one swept segment a tick, one end per launch token; a world hit tells
-  its surface and whether that can move, the record's `impact` says what is left of it there: vanish, break, drop, stick, not yet acted on), shell
+  its surface and whether that can move, the record's `impact` says what is left of it there: vanish, break, drop, stick), shell
   `sf_combat_bevy/src/projectile.rs` (`SfProjectilePlugin<G>`, after `CombatSystems::Step`: `Launch`, `Targets`, `Delivery`). The game's
   target spells fly on it (`mw_rpg_bevy/src/cast/bolts.rs`: launch, walkers as targets, landing, cleared on travel and load),
   behind `magic.bolt.enabled` (off). Bursts: a launch with `burst_m` that strikes names everyone in reach and sight in `ProjectileEnded::reached`
   (`sf_combat/src/area.rs`, `combat.delivery.area.*`); `bolts.rs` lands each entry within its own radius, the caster's own too (`magic.bolt.burst_hits_caster`). Drawn by `cast/bolt_look.rs` (the effect's bolt model or a glowing ball, a light) on `mw_rpg_bevy/src/flight_look.rs`, which places, turns and removes every flight's look: a new kind of flight calls its `Drawing` in the set `NewLooks`. Seen in scene `level-spell-range`. A new launcher takes its token from `ProjectileTokens`.
+- **Projectiles that stay in bodies** (engine only, no game code uses it yet): `impact: (body: (depth_m: ...))` on the record. The host writes the launch's token on
+  `Shot::token`; an unguarded `HitLanded` with it on the struck body becomes `ShotTaken` (`CombatSystems::Taken`). The host answers before `CombatSystems::Lodge` with
+  `LodgeProjectile { taken, thing, fit, joints, turn }` (`sf_combat_bevy/src/lodge.rs`): joints are all of `SkeletonBinding::joints` in order, `flesh` = in the outfit's skin. The
+  thing becomes a child of the joint `sf_combat/src/lodge.rs` picks, with `Lodged`; over `combat.delivery.projectile.max_lodged[_per_body]` the oldest are despawned. Whoever keeps books
+  observes `Remove<Lodged>` (also sent when the body goes: put what should outlive it elsewhere before that).
 - **Draw and shots** (C8b; the player's bow, see "Shooting" below): a sheet move with `draw` lasts while its button is
   held and, let go late enough, exits into its `loose` move (`MoveRule.hold`, `ExitOn::Released`, `Entry.by_exit`; a button lost with the
   controls or a load, `InputSampler::lose`, is no release and drops it; `sf_combat/src/sheet.rs`

@@ -61,7 +61,7 @@ attacker as `Contact.attacker` (stand-in `Fighter` if the owner is gone, like En
   on and may still take a world hit behind it this tick; world hit → the surface's impact (stone breaks, wood sticks, the
   content's table), a prop also gets a C14 contact and an impulse through `sf_physics` (host). Out of `life_s`, beyond the
   active physics world or its cell unloaded → `Expired`.
-- **Stuck** (in the world: built otherwise, without a `StuckSet`, see "Stick" under C8a below; this is the plan for bodies): a stuck projectile leaves `live` for `StuckSet` (`(anchor: Joint { who, joint, local } | World { pos, normal }
+- **Stuck** (the plan; built otherwise, without a `StuckSet`: see "Stick" and "Stick, in a body" under C8a below): a stuck projectile leaves `live` for `StuckSet` (`(anchor: Joint { who, joint, local } | World { pos, normal }
   | Body { body, local }, spec, since)`). Joint anchors follow the hurt shape, and a ragdoll follows the same shapes
   (character-shapes "one source"), so an arrow stays in the corpse. Caps: `max_stuck` per world and `max_stuck_per_body`,
   oldest removed first; `stuck_life_s`; despawned with its cell; not saved. The adapter may turn a stuck or dropped
@@ -92,6 +92,18 @@ attacker as `Contact.attacker` (stand-in `Fighter` if the owner is gone, like En
 - **Stick, the hand-over** (2026-12-24, decided by the agents, owner to confirm): the look of the flight outlives it (`mw_rpg_bevy/src/flight_look.rs` `HeldLooks`). It
   stays put while the model is measured, takes the item's pose in the frame the item is placed (no last interpolated step: the item can be drawn in that same frame) and
   goes on the first tick that finds its `ItemPivot`. It goes at once with a shot that breaks, a clear or an item that is taken, and after `stick.handoff_s` (2 s, guess).
+
+- **Stick, in a body** (2026-12-24, decided by the agents, owner to confirm): the engine's half, headless only; the game does not use it yet. `sf_combat/src/lodge.rs`, `sf_combat_bevy/src/lodge.rs`.
+  - *Data*: `impact: (body: (depth_m: 0.12))`. A struct and not an option, so a record needs no `Some(...)` and can get more words; left out = nothing stays, as before.
+  - *Where*: `Ended.touch` is the point and the direction in the body's own frame at the moment of touch: its hit is accepted a tick or more later and the body has moved on.
+    The hurt shape that ended the flight is one capsule, so the limb is looked for among the drawn joints: the first on the flight's line, else the one it passes nearest. A line that
+    passes or only grazes is moved sideways to half the radius off the middle (`lodge_off_axis`); the angle stays, because a turned arrow shows more than one moved by centimetres.
+    The tip goes `depth_m` in from the skin, never past the limb's middle: nothing comes out behind a thin arm.
+  - *Limbs*: the rig's `HurtSet`; without one, capsules between skinned joints (`lodge_flesh_m` thick), never from the root, to a helper or to cloth.
+  - *Whether*: `Shot::token` comes back in `HitLanded::token`; only an unguarded hit on the struck body itself counts (`ShotTaken`). Accepted hits, not touches: a dodge, a guard or a spared friend keeps nothing.
+  - *Following*: the thing is a child entity of the joint. No list of anchors and no system that moves them: the pose and the ragdoll write the joints' `Transform`s, and it goes with the body.
+    Under an unevenly scaled joint the tip, the direction and the length stay exact, only the thickness is off.
+  - *Budget*: per body, then all together, the oldest first; checked only when one comes or a cap changes. No `stuck_life_s`: the caps and the body's own end bound it. A thing that goes has its `Lodged` removed (observer).
 
 **Built, the shell:** `sf_combat_bevy/src/projectile.rs`, `SfProjectilePlugin<G>`. After `CombatSystems::Step`: `Launch` (messages `LaunchProjectile`,
 `ClearProjectiles` in), `Targets` (the host's system; runs only while something flies), `Delivery` (the step). Out: `ProjectileSpawned`, then one
@@ -406,7 +418,7 @@ Designed in C14, not here.
 - Hit row: `source` as above; `MoveSpec { …, draw: Option<Draw>, move_scale: f32 /* 1 */ }`; window kind `Release`.
 - `Contact.defender_state.allied: bool`; `Outcome.deliver: bool`; `Command.aim: Option<WorldPos>`; `ActionClass::Cast`.
 - Content records: `ProjectileSpec`, `AreaSpec`, `BeamSpec` (RON, patchable), keyed `ProjectileKey`, `AreaKey`, `BeamKey`.
-- Host state: `ProjectileSet`, `StuckSet` (bodies only, not built), `BeamRun { owner, spec, start, next_pulse }`, `PendingLaunch { delivery,
+- Host state: `ProjectileSet`, `Struck` (flights whose hit is awaited; `StuckSet` is not built), `BeamRun { owner, spec, start, next_pulse }`, `PendingLaunch { delivery,
   muzzle, aim, tick }`.
 - Functions: `delivery::step(&DeliveryCtx, &mut ProjectileSet, &mut StuckSet, probe: &dyn GroundProbe, shapes:
   &PosedShapes, out: &mut DeliveryOut)`, `delivery::area(&AreaSpec, centre, …) -> SmallVec<[Contact; 8]>`,
@@ -416,8 +428,8 @@ Designed in C14, not here.
 ## Tunables (`combat.delivery.*`, net `Gameplay` unless noted)
 
 All `Guess` unless noted; projectile speeds, drag, radii and areas are content data on the specs.
-- Projectiles: `.projectile.max_live` (count, 16-1024, 256), `.projectile.max_stuck` (count, 0-512, 128),
-  `.projectile.max_stuck_per_body` (count, 0-32, 8), `.projectile.stuck_life_s` (s, 5-600, 120), `.projectile.owner_grace_s`
+- Projectiles: `.projectile.max_live` (count, 16-1024, 256), `.projectile.max_lodged` (in bodies; count, 0-1024, 128),
+  `.projectile.max_lodged_per_body` (count, 0-64, 8), net `Presentation`: `.projectile.lodge_off_axis` (x a limb's radius, 0-0.9, 0.5), `.projectile.lodge_flesh_m` (m, 0.01-0.5, 0.05); `.projectile.owner_grace_s`
   (s, 0-0.5, 0.1).
 - Moving: `.draw.walk_scale` (×, 0.2-1, 0.5; Owner 2026-11-26 Q3 for "slowed", value Guess), `.cast.small_walk_scale` (×,
   0.2-1, 0.6).
