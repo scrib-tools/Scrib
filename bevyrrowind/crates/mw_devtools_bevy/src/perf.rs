@@ -547,7 +547,7 @@ mod tests {
             budgeted += 1;
             let own = scenario.gates_at(Some("custom")).len();
             for level in ["high", "medium"] {
-                assert_eq!(scenario.gates_at(Some(level)).len() - own, 17, "{} at {level}: two floors, ten GPU lines, five of the main thread", path.display());
+                assert_eq!(scenario.gates_at(Some(level)).len() - own, 18, "{} at {level}: two floors, ten GPU lines and the passes without one, five of the main thread", path.display());
             }
         }
         assert_eq!(budgeted, 3);

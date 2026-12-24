@@ -207,7 +207,6 @@ pub fn apply(tunables: &mut Tunables, db: Option<&RecordDb>, quality: Quality, o
 pub const CATALOG: &[(&str, &[&dyn sf_tunables_bevy::AnyDef])] = &[
     ("mw_exterior_bevy::worldgen", crate::worldgen::TUNABLES),
     ("mw_exterior_bevy::worldgen_roads", crate::worldgen_roads::TUNABLES),
-    ("mw_exterior_bevy::groundcover_statics", crate::groundcover_statics::TUNABLES),
 ];
 
 /// Both catalogs and the tunables of `db`'s emitter classes, at their defaults.
@@ -815,7 +814,7 @@ mod tests {
         assert_eq!([shown("swim.enter_fraction"), shown("swim.breath.hold_s")], [0.875, 12.0]);
         assert!(shown("render.emitter.flame.nits") > 0.0);
         assert_eq!(shown("worldgen.road_opacity"), 1.0);
-        assert_eq!(CATALOG.iter().map(|(_, defs)| defs.iter().filter(|d| store.id(d.name()).is_some()).count()).sum::<usize>(), 8);
+        assert_eq!(CATALOG.iter().map(|(_, defs)| defs.iter().filter(|d| store.id(d.name()).is_some()).count()).sum::<usize>(), 6);
     }
 
     /// The builtin mod's records with those of a mod after it: its lines `name = value`, its preset record.
