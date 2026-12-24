@@ -345,7 +345,7 @@ Load ask before loading another? Is the wording plain? Reached headless: `contin
   disabled reason, "Default: 100%"; hover never moves the keyboard highlight. Fallback colours. Owner 2026-11-11: works; "just a list", keybinds worse (separate window, not centred). Status: confirmed with follow-up.
 
 ### HL-1: HUD layout (in play, 2026-12-23, awaiting owner)
-- Load a save, Esc (Start) > HUD layout, after Options. Sketch to click first: `docs/reviews/hud-layout-2026-12-23.html`.
+- Load a save, Esc (Start) > Options > Interface > Arrange the HUD. Sketch to click first: `docs/reviews/hud-layout-2026-12-23.html`.
 - Do: drag the compass to the middle of the top edge and the bars beside it; wheel over the bars; fade one part and hide another; Keep, and look at the HUD in
   play. Then again by keys or pad: Q / E or the bumpers pick a part, Enter / A takes hold, the directions move it, T / LT shows the grid. Restart: it is still so.
 - Look for: a named box round every part, hidden ones too; the part jumps onto edges, middle and other parts when dragged near; the panel is never over the picked part.

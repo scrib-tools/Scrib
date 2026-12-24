@@ -21,7 +21,7 @@ use crate::labels::ScreenLabels;
 use crate::widgets::{ScreenColors, part, show};
 use crate::{
     ChargenBody, ChargenPart, ChargenScreen, ComposeScreen, ContainerScreen, CraftScreen, DeathScreen, DialogueScreen, InventoryScreen, JournalUi,
-    KeybindsScreen, LevelUpPart, LevelUpScreen, MainMenuScreen, MapScreen, OptionsScreen, PauseMenuScreen, RestScreen,
+    KeybindsScreen, LevelUpPart, LevelUpScreen, ListScreen, MainMenuScreen, MapScreen, OptionsScreen, PauseMenuScreen, RestScreen,
     SaveLoadScreen, ServiceLabels, ServiceListScreen, SheetScreen, SweetSpotScreen, TradeScreen, screen_of,
 };
 
@@ -89,6 +89,7 @@ pub(crate) struct Screens<'w, 's> {
     rest: Query<'w, 's, &'static RestScreen>,
     level_up: Query<'w, 's, &'static LevelUpScreen>,
     sheet: Query<'w, 's, &'static SheetScreen>,
+    list: Query<'w, 's, &'static ListScreen>,
     map: Query<'w, 's, &'static MapScreen>,
     chargen: Query<'w, 's, &'static ChargenScreen>,
     saves: Query<'w, 's, &'static SaveLoadScreen>,
@@ -197,6 +198,9 @@ fn legend_of(root: Entity, screens: &Screens, labels: &ScreenLabels, l: &LegendL
         say(true, UiAction::Back, &labels.back);
     } else if let Ok(s) = screens.sheet.get(root) {
         say(s.focused().is_some_and(|r| !r.key.is_empty()), UiAction::Confirm, &l.select);
+        say(true, UiAction::Back, &labels.back);
+    } else if let Ok(s) = screens.list.get(root) {
+        say(s.focused().is_some_and(|r| !r.key.is_empty()), UiAction::Confirm, if s.model.act.is_empty() { &l.select } else { &s.model.act });
         say(true, UiAction::Back, &labels.back);
     } else if screens.map.contains(root) {
         // Confirm is named by the map's own hint, beside the ring.

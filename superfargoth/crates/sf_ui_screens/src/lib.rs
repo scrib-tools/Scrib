@@ -41,6 +41,7 @@
 //!   the picks go out as a [`LevelUpScreenEvent`].
 //! - [`map_screen`]: a full-screen map over `sf_map`'s view: baked tiles, the player's arrow, one target, names.
 //! - [`sheet_screen`]: the window of rows (character, magic) over an app-filled [`SheetScreenModel`] (columns of sections of rows).
+//! - [`list_screen`]: a list and what is chosen in it (magic, repairing) over an app-filled [`ListScreenModel`].
 //! - [`chargen_screen`]: character creation, a tab per step over an app-filled [`ChargenScreenModel`].
 //! - [`chargen_windows`]: the same as one window after another, over an app-filled [`ChargenWindowsModel`].
 //! - [`sweet_spot_screen`]: the lockpicking face (pick, cylinder, notches) over an app-filled [`SweetSpotModel`]; the
@@ -77,8 +78,10 @@ pub mod inventory;
 pub mod journal;
 pub mod keybinds;
 pub mod keyed;
+pub mod kit;
 pub mod labels;
 mod legend;
+pub mod list_screen;
 pub mod loading;
 pub mod main_menu;
 mod open;
@@ -179,6 +182,7 @@ pub use setup_run::{SetupDriver, SetupEvent, SetupPlugin, SetupRules};
 pub use setup_screen::{
     SetupAct, SetupFolder, SetupFolderPage, SetupIntent, SetupPage, SetupPart, SetupScreen, SetupScreenEvent, SetupScreenModel, SetupScreenParts,
 };
+pub use list_screen::{DetailBlock, DetailLine, ListDetail, ListGroup, ListPart, ListPicture, ListRow, ListRowChosen, ListScreen, ListScreenModel, ListScreenParts};
 pub use sheet_screen::{SheetPart, SheetRow, SheetRowChosen, SheetScreen, SheetScreenModel, SheetScreenParts, SheetSectionView, SheetTone};
 pub use rest_screen::{RestChoice, RestScreen, RestScreenEvent, RestScreenModel, RestScreenPart, RestScreenParts};
 pub use pause_menu::{
@@ -265,6 +269,7 @@ impl Plugin for SfScreensPlugin {
             .add_message::<SetupScreenEvent>()
             .add_message::<sf_ui_bevy::FileDragAndDrop>()
             .add_message::<SheetRowChosen>()
+            .add_message::<ListRowChosen>()
             .add_observer(class_bare_parts)
             .add_observer(dialogue::on_dialogue_button)
             .add_observer(dialogue::on_link_click)
@@ -278,6 +283,8 @@ impl Plugin for SfScreensPlugin {
             .add_observer(level_up_screen::on_level_up_screen_part)
             .add_observer(sheet_screen::on_sheet_part)
             .add_observer(sheet_screen::on_sheet_row_over)
+            .add_observer(list_screen::on_list_part)
+            .add_observer(list_screen::on_list_row_over)
             .add_observer(map_screen::on_map_drag)
             .add_observer(hud_edit::on_hud_edit_part)
             .add_observer(hud_edit::on_hud_edit_press)
@@ -386,6 +393,7 @@ impl Plugin for SfScreensPlugin {
                     compose_screen::spawn_compose_screen.in_set(New::Compose),
                     (
                         sweet_spot_screen::spawn_sweet_spot.in_set(New::SweetSpot),
+                        list_screen::spawn_list_screen.in_set(New::List),
                         main_menu::spawn_main_menu.in_set(New::MainMenu),
                         options::spawn_options.in_set(New::Options),
                         loading::spawn_loading.in_set(New::Loading),
@@ -421,6 +429,7 @@ impl Plugin for SfScreensPlugin {
                     compose_screen::compose_screen_input.in_set(Told::Compose),
                     (
                         sweet_spot_screen::sweet_spot_input.in_set(Told::SweetSpot),
+                        list_screen::list_screen_input.in_set(Told::List),
                         main_menu::main_menu_input.in_set(Told::MainMenu),
                         options::options_input.in_set(Told::Options),
                         hud_edit::hud_edit_input.in_set(Told::HudEdit),
@@ -470,6 +479,7 @@ impl Plugin for SfScreensPlugin {
                         craft_screen::sync_craft_screen.in_set(Moved::Craft),
                         compose_screen::sync_compose_screen.in_set(Moved::Compose),
                         sweet_spot_screen::sync_sweet_spot.in_set(Moved::SweetSpot),
+                        list_screen::sync_list_screen.in_set(Moved::List),
                         setup_screen::sync_setup_screen.in_set(Moved::Setup),
                     ),
                     main_menu::sync_main_menu.in_set(Moved::MainMenu),

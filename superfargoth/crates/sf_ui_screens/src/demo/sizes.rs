@@ -8,6 +8,7 @@ use bevy_app::App;
 use bevy_ecs::prelude::*;
 use bevy_math::Vec2;
 use bevy_ui::UiScale;
+use bevy_ui::prelude::*;
 use sf_map::{MapLayer, MapLayerId, MapParams, PinId, Rect2};
 use sf_rpg::barks::BarkUrgency;
 use sf_rpg::replies::{REPLY_IGNORE, ReplyOffer, ReplyOption};
@@ -27,8 +28,8 @@ use crate::{
     ComposeScreen, ComposeScreenModel, ComposeTotal, ComposeValue, CraftItemView, CraftScreen, CraftScreenModel, CraftSlotView,
     DeathScreen, DeathScreenModel, DialogueScreen,
     HudEditScreen, HudMarks, HudScreen, InventoryLayout, InventoryScreen, JournalUi, KeybindsScreen, LevelUpRow, LevelUpScreen,
-    LevelUpScreenModel, LoadingModel, LoadingScreen, MainMenuScreen, MapLabel, MapScreen, OptionKind, OptionsModel, OptionsScreen,
-    PauseMenuModel, PauseMenuScreen, QuestLine, QuestLineView, ReplyPanelView, RestScreen, RestScreenModel, SaveEntryView, SaveLoadMode,
+    LevelUpScreenModel, DetailBlock, DetailLine, ListDetail, ListGroup, ListPicture, ListRow, ListScreen, ListScreenModel, LoadingModel, LoadingScreen, MainMenuScreen, MapLabel, MapScreen, OptionKind, OptionsModel, OptionsScreen,
+    PauseChoice, PauseEntry, PauseMenuModel, PauseMenuScreen, QuestLine, QuestLineView, ReplyPanelView, RestScreen, RestScreenModel, SaveEntryView, SaveLoadMode,
     SaveLoadModel, SaveLoadScreen, ScreenLabels, ServiceListScreen, SetupFolder, SetupFolderPage, SetupLabels, SetupPage, SetupScreen, SheetRow, SheetScreen, SheetScreenModel, SheetSectionView,
     SweetSpotFeel, SweetSpotModel, SweetSpotScreen, TradeScreen,
 };
@@ -43,6 +44,7 @@ pub const LONG_BUTTON: &str = "Something rather longer";
 /// Screens the demo's registry does not have.
 const MORE_SCREENS: &str = r#"[
   define(kind: "ui.screen", id: "hud_edit", value: (layer: Menu, pause: WhileOpen, implementation: Template("hud_edit"))),
+  define(kind: "ui.screen", id: "kit", value: (layer: Menu, pause: WhileOpen, implementation: Template("kit"))),
   define(kind: "ui.screen", id: "setup", value: (layer: Menu, pause: WhileOpen, implementation: Template("setup"))),
   define(kind: "ui.setting", id: "ui.size.text", value: (label: "Text size", page: "interface", kind: Float(default: 100, min: 75, max: 150, step: 25))),
 ]"#;
@@ -224,9 +226,14 @@ pub const VIEWS: &[SizeCase] = &[
     SizeCase { name: "map", open: map },
     SizeCase { name: "sweet spot", open: sweet_spot },
     SizeCase { name: "sheet", open: sheet },
+    SizeCase { name: "list", open: |w, long| list(w, long, 12) },
+    SizeCase { name: "list one", open: |w, long| list(w, long, 1) },
+    SizeCase { name: "list fifty", open: |w, long| list(w, long, 50) },
+    SizeCase { name: "list empty", open: |w, long| list(w, long, 0) },
 ];
 /// The menus.
 pub const MENUS: &[SizeCase] = &[
+    SizeCase { name: "shared parts", open: kit_page },
     SizeCase { name: "main menu classic", open: |w, long| main_menu(w, long, sf_ui::MainMenuLook::Classic) },
     SizeCase { name: "main menu modern", open: |w, long| main_menu(w, long, sf_ui::MainMenuLook::Modern) },
     SizeCase { name: "pause", open: pause },
@@ -499,6 +506,86 @@ fn sheet(w: &mut World, long: bool) -> Entity {
     open(w, "lockpick", SheetScreen::new(model))
 }
 
+/// A list of `count` rows in groups of up to five, and what is chosen in it: a picture of a model, a note, numbers with a bar, parts with pictures and side notes.
+fn list(w: &mut World, long: bool, count: usize) -> Entity {
+    let button = |plain| pick(long, plain, LONG_BUTTON);
+    let picture = |model: bool| {
+        let item = sf_ui_inventory::PictureSubject { category: id("misc"), keywords: Vec::new(), model: model.then(|| "demo/lantern.glb".to_owned()) };
+        ListPicture { icon: Some("demo/all.png".into()), item: Some(item) }
+    };
+    let about = pick(long, "5 to 10 points, for 5 s, on touch", LONG_NAME);
+    let part = |i: usize| DetailLine { picture: Some(picture(false)), name: name(long, i, "Warmth"), about: about.clone(), ..DetailLine::default() };
+    let facts = vec![
+        DetailLine { name: button("Cost"), value: "12".into(), ..DetailLine::default() },
+        DetailLine { name: button("Condition"), value: "30 of 100".into(), fraction: Some(0.3), ..DetailLine::default() },
+    ];
+    let detail = |i: usize| ListDetail {
+        over: name(long, i + 1, "Hearth"),
+        notes: if i == 2 { vec![name(long, i, "Nothing comes of it.")] } else { Vec::new() },
+        blocks: vec![DetailBlock { title: String::new(), lines: facts.clone() }, DetailBlock { title: button("What it does"), lines: (0..=i % 3).map(part).collect() }],
+    };
+    let row = |i: usize| ListRow {
+        key: i.to_string(),
+        picture: (i % 4 != 3).then(|| picture(i.is_multiple_of(2))),
+        name: name(long, i, "Lantern"),
+        value: (i * 7).to_string(),
+        chosen: i == 1,
+        muted: i == 2,
+        detail: detail(i),
+    };
+    let rows: Vec<usize> = (0..count).collect();
+    let group = |(i, rows): (usize, &[usize])| ListGroup { title: name(long, i, "Hearth"), value_title: button("Cost"), rows: rows.iter().map(|i| row(*i)).collect() };
+    let model = ListScreenModel {
+        title: name(long, 0, "Crafts"),
+        about: name(long, 1, "Of nowhere"),
+        groups: rows.chunks(5).enumerate().map(group).collect(),
+        empty: pick(long, "You know no craft.", &description()),
+        rest: ListDetail::default(),
+        act: button("Make ready"),
+    };
+    open(w, "lockpick", ListScreen::new(model))
+}
+
+/// Every shared part of `kit.rs` on one full screen, in each of its states.
+fn kit_page(w: &mut World, long: bool) -> Entity {
+    use crate::kit::{full_screen, group, list, reading_width, row, small_text, tab, tabs, tip, title_text};
+    use crate::widgets::{classes, label, role, set_disabled, spawn_framed_button};
+    let say = |short: &str, wordy: &str| -> String { (if long { wordy } else { short }).to_owned() };
+    let root = w.spawn(UiScreenRoot("kit".into())).id();
+    let colors = w.resource::<crate::ScreenColors>().clone();
+    let mut queue = bevy_ecs::world::CommandQueue::default();
+    let mut commands = Commands::new(&mut queue, w);
+    let c = &mut commands;
+    let screen = full_screen(c, root, "sf-kit", say("Shared parts", LONG_NAME), &colors);
+    let pages = tabs(c, screen.head, "sf-kit-tabs");
+    for (i, name) in ["First", "Second", "Third"].into_iter().enumerate() {
+        tab(c, pages, "sf-kit-tab", say(name, LONG_BUTTON), i == 0, &colors);
+    }
+    let left = list(c, screen.body, "sf-kit-list", 2.0);
+    group(c, left, "sf-kit-group", say("A group", LONG_NAME), &colors);
+    for (name, state) in [("A row", ""), ("The chosen row", "selected"), ("A row that is off", "disabled")] {
+        let row = row(c, left, "sf-kit-row", say(name, LONG_NAME), "12", &colors);
+        c.entity(row.button).insert(classes("sf-kit-row", &[(role::ROW, true), (state, !state.is_empty())]));
+        set_disabled(c, row.button, state == "disabled");
+    }
+    let right = list(c, screen.body, "sf-kit-thing", 3.0);
+    c.spawn((title_text("sf-kit-name", say("The thing itself", LONG_NAME), &colors), ChildOf(right)));
+    let about = say("What one reads about it, in the size of everything one reads.", &[LONG_NAME; 6].join(". "));
+    c.spawn((label("sf-kit-about", about, &colors), crate::widgets::breaks_words(), ChildOf(right))).insert(reading_width());
+    c.spawn((small_text("sf-kit-note", say("A side note", LONG_NAME), &colors), ChildOf(right)));
+    spawn_framed_button(c, Some(right), "sf-kit-button", say("Do it", LONG_BUTTON), &colors);
+    let box_ = tip(c, root, "sf-kit-tip", &colors);
+    c.spawn((small_text("sf-kit-tip-text", say("A tooltip", LONG_NAME), &colors), ChildOf(box_)));
+    c.entity(box_).entry::<Node>().and_modify(|mut n| {
+        n.display = Display::Flex;
+        n.right = Val::Vw(6.0);
+        n.bottom = Val::Vh(12.0);
+    });
+    queue.apply(w);
+    w.resource_scope(|w, registry: Mut<UiRegistryRes>| { w.resource_mut::<ScreenStackRes>().0.push(&registry.0, "kit").expect("the page"); });
+    root
+}
+
 fn main_menu(w: &mut World, long: bool, look: sf_ui::MainMenuLook) -> Entity {
     let mut model = super::main_menu();
     model.version = "Demo 1.2.3 (abc1234)".into();
@@ -514,7 +601,10 @@ fn main_menu(w: &mut World, long: bool, look: sf_ui::MainMenuLook) -> Entity {
 }
 
 fn pause(w: &mut World, _: bool) -> Entity {
-    open(w, "pause", PauseMenuScreen::new(PauseMenuModel::default()))
+    let mut model = PauseMenuModel::default();
+    let windows = [PauseChoice::LevelUp, PauseChoice::Character, PauseChoice::Magic, PauseChoice::Journal, PauseChoice::Rest];
+    model.aside = windows.map(PauseEntry::new).to_vec();
+    open(w, "pause", PauseMenuScreen::new(model))
 }
 
 fn options(w: &mut World, long: bool) -> Entity {

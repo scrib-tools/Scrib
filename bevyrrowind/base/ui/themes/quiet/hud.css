@@ -1,0 +1,2 @@
+/* Theme `quiet`: HUD, prompts, notices, message boxes, subtitles, loading screen. Kept by lane `tools`. Applied after kit.css, so a rule here wins over one of the same weight there. Only
+   what the shared parts of kit.css do not give; colours, sizes and gaps are its tokens (superfargoth/docs/specs/ui-style.md). */

@@ -1,0 +1,16 @@
+/* Theme `quiet`: magic, map, alchemy, repair by hand, lockpicking. Kept by lane `climb`. Applied after kit.css, so a rule here wins over one of the same weight there. Only
+   what the shared parts of kit.css do not give; colours, sizes and gaps are its tokens (superfargoth/docs/specs/ui-style.md). */
+
+/* A list and what is chosen in it (sf_ui_screens `list_screen.rs`): a row nothing would come of now is quiet; the focus and the plate of the one in use stay. */
+.sf-list-row.muted,
+.sf-list-row.muted .sf-row-value {
+    color: var(--mw-dead);
+}
+
+.sf-list-row.muted:focus-visible {
+    color: var(--quiet-accent);
+}
+
+.sf-list-value {
+    color: var(--quiet-muted);
+}
