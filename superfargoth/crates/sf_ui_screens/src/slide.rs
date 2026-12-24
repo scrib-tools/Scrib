@@ -2,10 +2,9 @@
 //! "Bag" and the switch key's glyph, the same node in both views, and the sliding of the pages: Character on the left, Bag on
 //! the right. The leaving view stays until it is out ([`ViewSlide`]), takes no input, and takes its stage with it.
 
-use bevy_color::Color;
 use bevy_ecs::prelude::*;
 use bevy_picking::Pickable;
-use bevy_text::TextColor;
+use bevy_text::{TextColor, TextLayout};
 use bevy_time::{Real, Time};
 use bevy_ui::prelude::*;
 use bevy_ui_widgets::{Activate, ActivateOnPress};
@@ -13,18 +12,27 @@ use sf_ui_bevy::motion::{UiFeel, UiMotion};
 use sf_ui_bevy::{GamepadFamily, InputMode, UiAction, UiFocusable, UiKeymap};
 
 use crate::carry;
-use crate::inventory::{InventoryLayout, InventoryScreen};
+use crate::inventory::{InventoryLayout, InventoryScreen, weight_text};
+use crate::kit::{self, EDGE, GAP, KEYS_ROOM};
 use crate::labels::ScreenLabels;
 use crate::screen_of;
 use crate::wear::WearStage;
-use crate::widgets::{ScreenColors, part, show};
+use crate::widgets::{ScreenColors, StatBar, part, show, spawn_bar, text_px};
 
-/// The room the header takes at the top of both views, percent of the screen's height.
-// tunables: const (layout proportion of the shipped screen, as the views')
-pub(crate) const HEADER_ROOM: f32 = 9.0;
-/// The tabs' type size, percent of the screen's height.
-// tunables: const (layout proportion, as above)
-const TAB_SIZE: f32 = 2.4;
+/// The least height of the head of both views, px at the text size 100 %: a title over a small line, as the container screen's.
+// tunables: const (layout grid)
+pub(crate) const HEAD: f32 = 68.0;
+
+/// The edges of a page that starts at `left`: the kit's at the top and at the right, the line of keys' room at the bottom.
+pub(crate) fn page_edges(left: Val) -> UiRect {
+    UiRect { left, right: Val::Vw(EDGE[0]), top: Val::Vh(EDGE[1]), bottom: text_px(KEYS_ROOM) }
+}
+
+/// The room of the head at the top of a page: the head itself stands over both pages ([`spawn_header`]).
+pub(crate) fn spawn_head_room(commands: &mut Commands, page: Entity) {
+    commands.spawn((part("sf-inventory-head-room"), Node { height: text_px(HEAD), flex_shrink: 0.0, ..Node::default() }, Pickable::IGNORE, ChildOf(page)));
+}
+
 /// The `ui.feel` row of a switch: its time is the slide's.
 // content: code (an action the screen reports; what it plays is its `ui.feel` row)
 pub(crate) const SWITCH_ACTION: &str = "inventory.switch_view";
@@ -37,6 +45,11 @@ pub struct ViewTab(pub InventoryLayout);
 #[derive(Component, Debug)]
 pub struct ViewHeader {
     row: Entity,
+    weight_text: Entity,
+    weight_bar: Entity,
+    money: Entity,
+    /// The load, its limit and the money shown now.
+    load_seen: Option<(u64, Option<u64>, i64)>,
     tabs: [Entity; 2],
     names: [Entity; 2],
     glyph: Entity,
@@ -45,7 +58,7 @@ pub struct ViewHeader {
 }
 
 impl ViewHeader {
-    /// The header's node, the tab of each view (Character, Bag) and the key's glyph.
+    /// The node of the two tabs, the tab of each view (Character, Bag) and the key's glyph.
     #[must_use]
     pub fn parts(&self) -> (Entity, [Entity; 2], Entity) {
         (self.row, self.tabs, self.glyph)
@@ -230,19 +243,20 @@ pub(crate) fn advance_leaving(
     }
 }
 
-/// Builds the header under `root`: Character, the switch key, Bag.
+/// Builds the header under `root`: Character, the switch key, Bag in the middle, clear of the body at the left; the load and the money at
+/// the right.
 pub(crate) fn spawn_header(commands: &mut Commands, root: Entity, colors: &ScreenColors) -> ViewHeader {
     let row = commands
         .spawn((
             part("sf-inventory-header"),
             Node {
                 position_type: PositionType::Absolute,
-                left: Val::Px(0.0),
-                top: Val::Vh(2.6),
-                width: Val::Percent(100.0),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                column_gap: Val::Vh(2.4),
+                left: Val::Vw(EDGE[0]),
+                right: Val::Vw(EDGE[0]),
+                top: Val::Vh(EDGE[1]),
+                min_height: text_px(HEAD),
+                align_items: AlignItems::Start,
+                column_gap: text_px(GAP[2]),
                 ..Node::default()
             },
             ZIndex(5),
@@ -250,25 +264,47 @@ pub(crate) fn spawn_header(commands: &mut Commands, root: Entity, colors: &Scree
             ChildOf(root),
         ))
         .id();
+    let head = row;
+    // The same room at both sides keeps the names in the middle.
+    let side = Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), min_width: Val::Px(0.0), ..Node::default() };
+    commands.spawn((part("sf-inventory-head-side"), side.clone(), Pickable::IGNORE, ChildOf(head)));
+    let names = Node { flex_shrink: 0.0, align_items: AlignItems::Center, column_gap: text_px(GAP[2]), ..Node::default() };
+    let row = commands.spawn((part("sf-inventory-views"), names, Pickable::IGNORE, ChildOf(head))).id();
+    let load = Node {
+        flex_wrap: FlexWrap::Wrap,
+        justify_content: JustifyContent::End,
+        align_items: AlignItems::Center,
+        column_gap: text_px(GAP[2]),
+        row_gap: text_px(GAP[0]),
+        ..side
+    };
+    let load = commands.spawn((part("sf-inventory-load"), load, Pickable::IGNORE, ChildOf(head))).id();
+    let carried = carry::row(commands, load, "sf-carry-carried", Node { min_width: Val::Px(0.0), column_gap: text_px(GAP[1]), ..Node::default() });
+    let whole = |commands: &mut Commands, parent, name| {
+        let words = Node { flex_shrink: 0.0, ..Node::default() };
+        commands.spawn((kit::small_text(name, "", colors), ChildOf(parent))).insert((words, TextLayout::no_wrap(), Pickable::IGNORE)).id()
+    };
+    let weight_text = whole(commands, carried, "sf-carry-weight");
+    let weight_bar = spawn_bar(commands, carried, "sf-carry-load", StatBar { current: 0.0, max: 0.0, kind: String::new() }, colors);
+    let money = whole(commands, load, "sf-carry-money");
     let tab = |commands: &mut Commands, layout| {
         let tab = commands
             .spawn((
                 part("sf-inventory-view-tab"),
-                Node { padding: UiRect::axes(Val::Vh(1.6), Val::Vh(0.6)), border: UiRect::bottom(Val::Px(3.0)), ..Node::default() },
-                BorderColor::all(Color::NONE),
+                Node { padding: UiRect::horizontal(text_px(GAP[1])), ..Node::default() },
                 bevy_ui_widgets::Button,
                 ActivateOnPress,
                 ViewTab(layout),
                 ChildOf(row),
             ))
             .id();
-        (tab, carry::text(commands, tab, "sf-inventory-view-tab-name", TAB_SIZE, colors.muted))
+        (tab, carry::text(commands, tab, "sf-inventory-view-tab-name", kit::TITLE, colors.muted, colors))
     };
     let (character, character_name) = tab(commands, InventoryLayout::Wear);
     let (plate, glyph) = carry::spawn_key(commands, row, colors);
     let (bag, bag_name) = tab(commands, InventoryLayout::Carry);
     // The key stands between the tabs: the order of the row is the order of the pages.
-    ViewHeader { row, tabs: [character, bag], names: [character_name, bag_name], glyph, plate, seen: None }
+    ViewHeader { row, tabs: [character, bag], names: [character_name, bag_name], glyph, plate, seen: None, weight_text, weight_bar, money, load_seen: None }
 }
 
 /// A press on a tab shows its view.
@@ -288,7 +324,7 @@ pub(crate) fn on_view_tab(
     }
 }
 
-/// The header: both names, the open one marked with the focus accent, the key's glyph; hidden when there is nothing to dress.
+/// The header: both names, the open one light, and the key's glyph, hidden when there is nothing to dress; the load and the money.
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
 pub(crate) fn sync_header(
     mut commands: Commands,
@@ -297,9 +333,25 @@ pub(crate) fn sync_header(
     keys: (Option<Res<UiKeymap>>, Option<Res<InputMode>>, Option<Res<GamepadFamily>>),
     mut screens: Query<(&InventoryScreen, &mut ViewHeader)>,
     mut nodes: Query<&mut Node>,
+    mut bars: Query<&mut StatBar>,
 ) {
     let glyph = carry::glyphs(keys.0.as_deref(), keys.1.as_deref(), keys.2.as_deref());
     for (screen, mut header) in &mut screens {
+        let load = screen.view.encumbrance();
+        let load_key = (load.carried.to_bits(), load.capacity.map(f64::to_bits), screen.money);
+        // Their nodes are there from the frame after the spawn.
+        if header.load_seen != Some(load_key)
+            && let (Ok(mut bar), Ok(mut node)) = (bars.get_mut(header.weight_bar), nodes.get_mut(header.weight_bar))
+        {
+            header.load_seen = Some(load_key);
+            #[allow(clippy::cast_possible_truncation)] // bars are f32; carried weights are small
+            let (current, max) = (load.carried as f32, load.capacity.unwrap_or(0.0) as f32);
+            bar.set_if_neq(StatBar { current, max, kind: "encumbrance".into() });
+            // Without a limit there is nothing to fill up to: the number alone says it.
+            show(&mut node, load.capacity.is_some());
+            commands.entity(header.weight_text).insert(Text::new(weight_text(&labels, load)));
+            commands.entity(header.money).insert(Text::new(format!("{} {}", labels.money, screen.money)));
+        }
         let key = glyph(UiAction::SwitchView);
         let names = [labels.view_wear.clone(), labels.view_carry.clone()];
         let seen = (screen.layout, screen.has_wear(), key.clone(), names.clone());
@@ -319,7 +371,7 @@ pub(crate) fn sync_header(
                 Text::new(names[i].clone()),
                 TextColor(if open { colors.text } else { colors.muted }),
             ));
-            commands.entity(header.tabs[i]).insert(BorderColor::all(if open { colors.text } else { Color::NONE }));
+            commands.entity(header.tabs[i]).insert(kit::tab_class("sf-inventory-view-tab", open));
         }
         header.seen = Some(seen);
     }

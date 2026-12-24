@@ -253,7 +253,8 @@ fn detail_of(row: &ServiceRow, name: &str, gold: u64, texts: &ListTexts, labels:
             vec![line(&labels.level, labels.level_change.replace("{from}", &current.to_string()).replace("{to}", &next.to_string()))]
         }
         EntryDetail::Destination { place, hours } => {
-            let mut out = vec![line(&labels.travel_time, labels.hours.replace("{n}", &hours.to_string()))];
+            // A journey that takes no time has none to tell.
+            let mut out: Vec<_> = (*hours > 0).then(|| line(&labels.travel_time, labels.hours.replace("{n}", &hours.to_string()))).into_iter().collect();
             let place = labels.text(&place.0);
             if place != name {
                 out.insert(0, line(&place, String::new()));
