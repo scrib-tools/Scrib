@@ -15,7 +15,7 @@ use sf_world::{ModelInfo, Placement, PlacementFlags, PlacementId, RecordRef};
 use sf_worldgen::scatter::Params;
 use sf_worldgen::scatter_species::Layer;
 use sf_worldgen::standin::{self, StandinLook};
-use sf_worldgen::world::scatter::{Plant, RockMesh, WorldScatter};
+use sf_worldgen::world::scatter::{CutCounts, Plant, RockMesh, WorldScatter};
 
 use crate::flora::rocks::{rock_id, world_rocks};
 use crate::scatter_models::GameModel;
@@ -41,6 +41,18 @@ pub struct WorldPlacements {
     pub looks: HashMap<VfsPath, StandinLook>,
     /// Rocks whose class has no library here, and plants whose name is no path.
     pub dropped: usize,
+    /// What the load cut took from the bake, by [`LISTS`] name.
+    pub cut: CutCounts,
+}
+
+impl WorldPlacements {
+    /// What the budget left of the bake, as text: per list, kept of baked, and how many of those the full radius holds.
+    #[must_use]
+    pub fn cut_line(&self) -> String {
+        let n = &self.cut;
+        let group = |i: usize| format!("{} {} of {} ({} near)", LISTS[i], n.kept[i], n.baked[i], n.inside[i]);
+        (0..LISTS.len()).map(group).collect::<Vec<_>>().join(", ")
+    }
 }
 
 /// A plant's transform in the engine frame (Y up, -Z north): the unit stand-in to its crown and height.
@@ -68,8 +80,8 @@ fn pose(pos: [f64; 3], up: [f64; 3], yaw_rad: f64, scale: Vec3) -> WorldTransfor
 #[must_use]
 #[allow(clippy::implicit_hasher)] // one caller, the default map
 pub fn placements(ws: &WorldScatter, prm: &Params, start: Option<[f64; 2]>, libs: Option<&Libraries>, game: &HashMap<String, GameModel>) -> WorldPlacements {
-    let (plants, rocks) = ws.place_from(prm, start);
-    let mut out = WorldPlacements::default();
+    let (plants, rocks, cut) = ws.place_from(prm, start);
+    let mut out = WorldPlacements { cut, ..Default::default() };
     let mut rock = libs.map(|l| world_rocks(&rocks, l)).unwrap_or_default();
     for r in rocks.iter().filter(|_| libs.is_some()) {
         let RockMesh::Model { model, scale } = &r.mesh else { continue };

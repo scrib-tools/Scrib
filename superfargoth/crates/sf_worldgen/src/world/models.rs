@@ -14,7 +14,7 @@ use serde::Deserialize;
 
 use super::scatter::WorldScatter;
 use crate::scatter::unit;
-use crate::scatter_species::{RockEntry, SpeciesFile};
+use crate::scatter_species::{EntryPlace, RockEntry, SpeciesFile};
 use crate::{Error, Result};
 
 /// One row: a model by the game's own name for it.
@@ -205,17 +205,22 @@ impl WorldScatter {
             let all = u.entries.values_mut().chain(u.regimes.values_mut().flat_map(|r| r.entries.values_mut()));
             for list in all {
                 list.retain(|e| !matches!(e, RockEntry::Model { model, .. } if !known.contains(model)));
-                let mut add: BTreeMap<u32, f64> = BTreeMap::new();
+                // A class's models go where the class goes.
+                let mut add: Vec<(u32, EntryPlace, f64)> = Vec::new();
                 for e in &*list {
-                    let RockEntry::Class { class, weight } = e else { continue };
+                    let RockEntry::Class { class, weight, place } = e else { continue };
                     for (i, w) in rocks.get(class.as_str()).into_iter().flatten() {
-                        *add.entry(*i).or_default() += w * weight;
+                        match add.iter_mut().find(|a| a.0 == *i && a.1 == *place) {
+                            Some(a) => a.2 += w * weight,
+                            None => add.push((*i, *place, w * weight)),
+                        }
                     }
                 }
-                for (i, weight) in add {
+                add.sort_by_key(|a| a.0);
+                for (i, place, weight) in add {
                     let m = &out.all[i as usize];
-                    if !list.iter().any(|e| matches!(e, RockEntry::Model { model, .. } if *model == m.name)) {
-                        list.push(RockEntry::Model { model: m.name.clone(), axis_m: m.facts.axis_m, scale_min: m.scale[0], scale_max: m.scale[1], weight });
+                    if !list.iter().any(|e| matches!(e, RockEntry::Model { model, place: p, .. } if *model == m.name && *p == place)) {
+                        list.push(RockEntry::Model { model: m.name.clone(), axis_m: m.facts.axis_m, scale_min: m.scale[0], scale_max: m.scale[1], weight, place });
                     }
                 }
             }

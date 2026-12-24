@@ -339,6 +339,11 @@ Reachable: `world_walk.rs` `a_baked_folder_streams_its_scatter_and_starts_on_the
 2. Do rocks lie where they belong (more under cliffs), in clearly different sizes?
 3. Is everything on the ground: nothing floating, buried or in the water?
 4. Would you walk on to see what is behind the next ridge?
+Since 2026-12-24 (bake Skerry Sound again first): rock groups in clear sizes, rounded kinds at the shore, big rocks on far slopes, one leading
+tree per habitat, the game's own models where `scatter_models.toml` names them. Log: `the budget keeps rocks .. of .. (.. near)`.
+5. Do rocks read as groups, a big one with smaller ones at its foot?
+6. Do the lone big rocks on far slopes look right without small stones round them?
+7. Can you tell the woods apart by their tree, and is one kind on the wet slopes too few?
 
 ### WG-P-look: generated wilderness sites (planned 2026-11-26, after WG-P3b; spec `sites.md`)
 Not built yet: nothing to launch. Launch then: `bash bevyrrowind/tools/owner_launch.sh view "world:target/worldgen/x10s"`

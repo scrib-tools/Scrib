@@ -128,9 +128,21 @@ fn a_small_world_holds_its_scatter_rules() {
 
     // Poses: on the ground, unit up axes, a library class each; the budget cuts.
     let all = Params { budget: f64::INFINITY, canopy_stems_per_ha_max: f64::INFINITY, ..Params::default() };
-    let (plants, rocks) = ws.place(&all);
+    let (plants, rocks, n) = ws.place(&all);
     assert_eq!((plants.len(), rocks.len()), (won.plants.len(), won.rocks.len()));
+    assert_eq!((n.baked, n.inside), (n.kept, [0; 4]), "no budget, no focus");
     assert!(plants.iter().all(|p| (p.up.iter().map(|v| v * v).sum::<f64>() - 1.0).abs() < 1e-9 && p.pos[2] >= 0.0));
+
+    // What the budget throws away, per group: the counts are those of the lists, all inside the full radius is kept.
+    let few = Params { budget: 2000.0, focus: Some([0.0, 0.0]), full_radius_m: 100.0, canopy_stems_per_ha_max: f64::INFINITY, ..Params::default() };
+    let (plants, rocks, cut) = ws.place(&few);
+    println!("{cut:?}");
+    let count = |l: Layer| plants.iter().filter(|p| p.key.layer == l).count();
+    assert_eq!(cut.kept, [rocks.len(), count(Layer::Canopy), count(Layer::Understorey), count(Layer::Ground)]);
+    assert_eq!((cut.baked, cut.baked[0], cut.baked[1]), (n.baked, won.rocks.len(), trees.len()));
+    let near = |p: [f64; 2]| p[0].hypot(p[1]) <= 100.0;
+    assert_eq!(cut.inside[0], won.rocks.iter().filter(|r| near(r.pos)).count());
+    assert!(cut.inside[0] > 0 && cut.inside[0] < cut.kept[0] && cut.kept[0] < cut.baked[0]);
 
     // A lake, a river and cleared ground, added to the finished folder.
     let water = r#"{ "format": 1, "sea_level_m": 0, "lakes": [{ "level_m": 50, "outline": [[300, 300], [600, 300], [600, 600], [300, 600]] }],
@@ -216,7 +228,7 @@ fn a_games_models_take_plants_and_rocks_at_load() {
     };
     let (ws, missing) = load().with_models(&rows, &facts).unwrap();
     assert_eq!(missing, ["gone"]);
-    let ((was, rocks_were), (plants, rocks)) = (plain.place(&all), ws.place(&all));
+    let ((was, rocks_were, n_was), (plants, rocks, n_now)) = (plain.place(&all), ws.place(&all));
     assert_eq!((plants.len(), rocks.len()), (was.len(), rocks_were.len()));
     assert!(was.iter().all(|p| p.model.is_none()) && rocks_were.iter().all(|r| matches!(r.mesh, RockMesh::Class { .. })));
     let mut n = [0usize; 2];
@@ -242,12 +254,71 @@ fn a_games_models_take_plants_and_rocks_at_load() {
         }
     }
     assert!(crags > 0);
-    assert_eq!(ws.place(&all), (plants, rocks), "the same again");
+    assert_eq!(ws.place(&all), (plants, rocks, n_now), "the same again");
     // An empty table changes nothing, a wrong name is said.
     let (same, _) = load().with_models(&table("scale = [1, 1]"), &facts).unwrap();
-    assert_eq!(same.place(&all), (was, rocks_were));
+    assert_eq!(same.place(&all), (was, rocks_were, n_was));
     for bad in ["[species]\nnobody = [{ model = \"oak\" }]", "[rocks]\nnothing = [{ model = \"oak\" }]"] {
         let e = load().with_models(&table(&format!("scale = [1, 1]\n{bad}")), &facts).err().unwrap().to_string();
         assert!(e.contains("nobody") || e.contains("nothing"), "{e}");
+    }
+}
+
+/// Counts of baked folders, `SF_WORLDGEN_FOLDERS` (paths joined by `:`): what the load budget keeps rock by rock, by
+/// groups and with the kept tiers; the leading rocks far from the start; the rock classes by distance to water; the
+/// rocks per unit; the slopes under the leading outcrops.
+#[test]
+#[ignore = "measurement: rocks kept, far leading rocks, classes by distance to water, rocks per unit, of SF_WORLDGEN_FOLDERS"]
+fn rocks_of_baked_folders() {
+    for dir in std::env::var("SF_WORLDGEN_FOLDERS").unwrap().split(':').map(Path::new) {
+        let mut ws = WorldScatter::load(dir).unwrap();
+        let start = start_m(dir).unwrap().map(|s| [s[0], s[1]]).unwrap();
+        let prm = Params { focus: Some(start), ..Params::default() };
+        println!("== {} budget {} start {start:?}", dir.display(), prm.budget);
+        let far = |p: [f64; 2]| (p[0] - start[0]).hypot(p[1] - start[1]) > 1000.0;
+        let lead = |f: &Folder, c: &RockCandidate| c.key.offspring == 0 && tier_at(&f.file, f, c) == Some(0);
+        for how in ["rock by rock", "groups, no kept tier", "groups, kept tiers of the file"] {
+            let file = ws.folder.file.clone();
+            if how == "groups, no kept tier" {
+                ws.file_mut().rocks.values_mut().flat_map(|r| &mut r.tiers).for_each(|t| t.keep = false);
+            }
+            let f = &ws.folder;
+            let rocks: Option<(&SpeciesFile, &dyn RockGround)> = (how != "rock by rock").then_some((&f.file, f));
+            let cut = budget_cut_load(&ws.won, &prm, rocks);
+            let plants = cut.plants.iter().filter(|k| **k).count();
+            println!("{how}: {} of {} rocks kept, {} near; {plants} of {} plants", cut.rocks.iter().filter(|k| **k).count(), cut.rocks.len(), cut.inside[0], cut.plants.len());
+            for context in [RockContext::Talus, RockContext::Outcrop, RockContext::Field] {
+                let n = |all: bool| ws.won.rocks.iter().zip(&cut.rocks).filter(|(c, k)| (all || **k) && c.key.context == context && far(c.pos) && lead(f, c)).count();
+                println!("  {context:?}: {} of {} leading rocks past 1 km kept", n(false), n(true));
+            }
+            ws.folder.file = file;
+        }
+        let f = &ws.folder;
+        // Classes by distance to water (within 15 m, up to 40 m, beyond), and of them the picks of a shore entry.
+        let mut classes: BTreeMap<String, [usize; 3]> = BTreeMap::new();
+        let (mut shore, mut all, mut units) = ([0usize; 3], [0usize; 3], BTreeMap::<&str, usize>::new());
+        let (mut slopes, mut farthest) = ([0usize; 4], 0.0f64);
+        for c in &ws.won.rocks {
+            let d = f.water_distance_m(c.pos[0], c.pos[1], 40.0);
+            farthest = farthest.max(d);
+            let band = usize::from(d > 15.0) + usize::from(d > 40.0);
+            all[band] += 1;
+            *units.entry(f.unit(c.source[0], c.source[1]).unwrap_or("none")).or_default() += 1;
+            if c.key.context == RockContext::Outcrop && lead(f, c) {
+                let s = f.slope_aspect_deg(c.source[0], c.source[1]).0;
+                slopes[usize::from(s >= 8.0) + usize::from(s >= 18.0) + usize::from(s >= 30.0)] += 1;
+            }
+            let Some(p) = pick(&f.file, &prm, f, c) else { continue };
+            shore[band] += usize::from(p.entry.place().hat_water_distance_m.is_some_and(|h| h.i_min <= 0.0));
+            if let RockEntry::Class { class, .. } = p.entry {
+                classes.entry(class.clone()).or_default()[band] += 1;
+            }
+        }
+        let part = |v: [usize; 3]| [0, 1, 2].map(|b| r3(v[b] as f64 / all[b].max(1) as f64));
+        println!("rocks within 15 m of water, to 40 m, beyond: {all:?}; share of shore entries {:?}; the farthest at {farthest:.0} m", part(shore));
+        for (class, v) in classes {
+            println!("  {class:<14}{v:?} shares {:?}", part(v));
+        }
+        println!("rocks per unit {units:?}; leading outcrops on slopes under 8, 18, 30 deg and over: {slopes:?}");
     }
 }
