@@ -45,7 +45,7 @@ struct Arm {
 /// The game's difficulty step `id` (`base/framework/combat/difficulty.ron`), everything else as it is.
 fn shipped(id: &str) -> Arm {
     let tokens = NpcTuning::default().tokens;
-    let table = DifficultyTable::from_ron(&crate::PlayerFiles::from_base().difficulty).unwrap();
+    let table = DifficultyTable::from_ron(&PlayerFiles::from_base().difficulty).unwrap();
     Arm { name: "as shipped", row: table.row(id).clone(), cooldown_s: tokens.cooldown_s, chain: tokens.max_chain }
 }
 
