@@ -181,3 +181,54 @@ fn a_pivot_that_comes_after_its_door_opened_finds_the_leaf() {
     assert!(leaf.rotation.w < 0.9, "open");
     assert!(pivot(&app, 3).translation.distance(leaf.translation) < 1e-4);
 }
+
+/// Its cell goes in the middle of the swing and comes back: at rest as the host kept it, and it swings again.
+#[test]
+fn a_door_that_left_in_the_middle_of_its_swing_comes_back_whole() {
+    let mut app = hundred_doors();
+    let id = PlacementId(1005);
+    let ws = WorldspaceId::new("test");
+    for open in [true, false] {
+        let toggle = UseApproved { activation: Activated { target: Handle(id.0), actor: Handle(6), verb: None }, verb: None, slot: None };
+        app.world_mut().write_message(toggle);
+        app.update();
+        for _ in 0..10 {
+            frame(&mut app, 1);
+            app.update();
+        }
+        assert!(app.world().resource::<Doors>().get(id).is_some_and(|d| d.state.is_moving()), "in the middle of it");
+        app.world_mut().resource_mut::<DoorBodies>().remove(id);
+        let old = app.world().resource::<DoorPivots>().get(id).expect("a pivot");
+        app.world_mut().despawn(old);
+        app.world_mut().write_message(IndexChange::unload(id));
+        for _ in 0..5 {
+            frame(&mut app, 1);
+            app.update();
+        }
+        assert!(app.world().resource::<Doors>().get(id).is_none());
+        assert_eq!(app.world().resource::<DoorSweeps>().iter().count(), 0, "nothing of it is left to swing");
+        assert!(followed(&app).is_empty());
+        app.world_mut().resource_mut::<DoorStarts>().0 = 0;
+        for _ in 0..5 {
+            frame(&mut app, 1);
+            app.update();
+        }
+        assert_eq!(app.world().resource::<DoorStarts>().0, 0, "nor keeps the doors' systems awake");
+
+        let closed = WorldTransform { pos: WorldPos::ORIGIN.offset(place(5)), ..WorldTransform::IDENTITY };
+        app.world_mut().resource_mut::<DoorBodies>().insert(id, DoorBody::streamed(ws.clone(), closed));
+        app.world_mut().spawn((DoorPivot { worldspace: ws.clone(), id, origin: WorldPos::ORIGIN, doorway: Vec3::ZERO }, Transform::default()));
+        app.world_mut().write_message(DoorRest { placement: id, open, sign: 1 });
+        insert(&mut app, id, door(false), Frame { translation: place(5), ..Frame::default() });
+        for _ in 0..5 {
+            app.update();
+            frame(&mut app, 1);
+        }
+        app.update();
+        let back = app.world().resource::<Doors>().get(id).expect("it came back").clone();
+        assert!(back.state.open == open && !back.state.is_moving());
+        let at = pivot(&app, 5);
+        assert!(at.translation.distance(back.leaf().translation) < 1e-4 && at.rotation.dot(back.leaf().rotation).abs() > 0.9999);
+        assert!(followed(&app).is_empty(), "it rests");
+    }
+}

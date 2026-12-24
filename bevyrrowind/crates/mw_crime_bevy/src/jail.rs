@@ -9,7 +9,8 @@
 //!   arrival raised to eye height as door arrivals are; the marker's yaw is not kept: facing north), then asks the host
 //!   to begin the scene there (`JailRequest::Begin`, so the marker is also the release, as `OpenMW` leaves the player at
 //!   it). A sentence loaded from a save begins again at once, where the save put the player, and `GetPCInJail` reads 1
-//!   again ([`JailStatus`]). Classic sets the skill-loss rules first ([`MwClassicJail`] over the 27 skills, seeded by
+//!   again ([`JailStatus`]), also when it is loaded in the middle of another scene; a load that ends a stay sets it to 0.
+//!   A jail due before the fixed step settled its sentence waits for it. Classic sets the skill-loss rules first ([`MwClassicJail`] over the 27 skills, seeded by
 //!   the game day so each stay rolls its own).
 //! - **Served** ([`apply_jail_effects`], after the host's jail set): `AdvanceTime` rests the player as a sleep (`StatOp::Rest`,
 //!   the jail screen's `rest(days x 24, true)`) and passes the hours on the game clock and calendar like a rest service
@@ -17,7 +18,7 @@
 //!   -1 (Sneak and Security +1); `SentenceServed` clears `GetPCInJail`. The host's `MoveTo` (settle and release) is not
 //!   applied: the marker is both. `Jailed` (the AI's fact) and `CreditDays` (co-op) are logged.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use bevy_ecs::message::Messages;
@@ -28,7 +29,7 @@ use mw_crime::MwClassicJail;
 use mw_game_core::doors::{ARRIVAL_EYE_M, DoorUser};
 use mw_game_core::player::PlayerCharacter;
 use mw_rpg_bevy::dialogue::Rpg;
-use mw_rpg_bevy::dialogue::crime_hooks::{JailDue, JailStatus};
+use mw_rpg_bevy::dialogue::crime_hooks::{JailDue, JailStatus, MwCrimeScriptCall};
 use mw_rpg_bevy::stats::MwStats;
 use sf_crime::{CrimeEffect, splitmix64};
 use sf_crime_bevy::{CrimeJurisdictions, CrimeSentences, CrimeView, JailRequest, LawEffect};
@@ -51,26 +52,56 @@ pub struct JailWorld<'w, 's> {
     travel: Option<ResMut<'w, Messages<StartTravel>>>,
 }
 
+/// What [`begin_jail`] remembers from frame to frame.
+#[derive(Default)]
+pub struct JailAsks {
+    /// Asked to begin and not begun yet, with whether the sentence came from a save: a load may put another in its place.
+    begun: BTreeMap<PlayerId, bool>,
+    /// In jail when it last looked.
+    held: BTreeSet<PlayerId>,
+    /// Due before their sentence was settled (the frame came before the fixed step).
+    early: BTreeSet<PlayerId>,
+}
+
 /// Into the cell (module docs).
-#[allow(clippy::needless_pass_by_value)] // system parameters
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 pub fn begin_jail(
     mut due: MessageReader<JailDue>,
+    calls: Res<Messages<MwCrimeScriptCall>>,
+    mut effects: MessageReader<LawEffect>,
     sentences: Res<CrimeSentences>,
     mut jurisdictions: ResMut<CrimeJurisdictions>,
     mut w: JailWorld,
     mut begin: MessageWriter<JailRequest>,
     mut status: MessageWriter<JailStatus>,
-    mut asked: Local<BTreeSet<PlayerId>>,
+    mut asks: Local<JailAsks>,
 ) {
-    asked.retain(|p| sentences.in_jail(*p));
-    let mut starts: Vec<(PlayerId, bool)> = due.read().map(|d| (d.player, false)).collect();
-    starts.extend(sentences.iter().filter(|(_, s)| s.resumed && s.scene_left.is_none()).map(|(p, _)| (p, true)));
-    for (player, resumed) in starts {
+    let JailAsks { begun, held, early } = &mut *asks;
+    begun.retain(|p, resumed| sentences.get(*p).is_some_and(|s| s.scene_left.is_none() && s.resumed == *resumed));
+    // Out of jail without having served: another save was loaded.
+    let served: BTreeSet<PlayerId> = effects
+        .read()
+        .filter_map(|LawEffect(e)| if let CrimeEffect::SentenceServed { player, .. } = e { Some(*player) } else { None })
+        .collect();
+    let now: BTreeSet<PlayerId> = sentences.iter().map(|(p, _)| p).collect();
+    status.write_batch(held.difference(&now).filter(|p| !served.contains(p)).map(|p| JailStatus { player: *p, in_jail: false }));
+    *held = now;
+
+    let mut starts = std::mem::take(early);
+    starts.extend(due.read().map(|d| d.player));
+    starts.extend(sentences.iter().filter(|(_, s)| s.resumed && s.scene_left.is_none()).map(|(p, _)| p));
+    for player in starts {
         let Some(serving) = sentences.get(player) else {
-            debug!("crime: jail due for {player:?} with no sentence held");
+            if calls.is_empty() {
+                debug!("crime: jail due for {player:?} with no sentence held");
+                status.write(JailStatus { player, in_jail: false });
+            } else {
+                early.insert(player);
+            }
             continue;
         };
-        if serving.scene_left.is_some() || !asked.insert(player) {
+        let resumed = serving.resumed;
+        if serving.scene_left.is_some() || begun.insert(player, resumed).is_some() {
             continue;
         }
         if w.map.0.classic {
