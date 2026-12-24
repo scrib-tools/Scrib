@@ -8,7 +8,7 @@
 - Save and load, from the main menu: no row said whose save it is (the game never wrote the name into a save). **Changed**, for saves made from now on.
 - Save mode: "New save (Day 24 - ...)", the date in brackets. **Changed:** a small line under it.
 - Death: a framed window of 320 px; the newest save's place, date, level, time and stamp in one run. **Changed.**
-- The question (leave, overwrite, delete) is a framed box over the entries; the shared part belongs to `menu`. Open.
+- The question (leave, overwrite, delete) stood over readable entries. **Closed** by the shared question: what is behind it is dim and takes no click.
 
 ## Other games
 No game page could be opened in this session (the sites are blocked), so nothing here rests on one.
@@ -19,21 +19,21 @@ Resume, Save, Load, Options, Main menu, Quit. Under a gap, smaller: only the win
 - An entry goes by itself once its window has a key (Character and Journal have an action to bind; Magic and Rest have none yet).
 - Taking those out without a key would have shut the player out of magic and rest. **For the owner:** which keys for Character, Magic and Rest? With them the menu is the six entries alone.
 
-## Asked of `menu`
-- A shared full-screen column (title, large entries, line of keys): `sf-pause` draws its own until then (`bevyrrowind/base/ui/morrowind/theme.css`, section "pause menu", on the `--menu-*` tokens).
-- The question as a shared part in the quiet style.
+- Its look is the main menu's: entries at the title size, "Paused" small above them, the windows aside at the size of a row, all on the grid's edge above the line of keys.
 
 ## Save and load, death
 - At the left the saves, newest first: place, under it the in-game date, at the right the kind (Quicksave, Autosave). With saves of several characters the name stands before the date.
 - At the right the chosen save: picture (at its own size, never enlarged), place, then character, level, date, time played, when it was saved; Load or Save, Delete, Back.
 - Keys and pad: up and down choose, right goes to the buttons, left back to the same save. A click chooses, a second click loads.
 - Death: title, "Load the most recent save" with that save's place and date small under it, then the other entries, in the Escape menu's column.
-- **Back** is still a button there: with mouse and keys no line of keys shows yet. It goes when `menu` has built step 2 of `kit.md`.
+- No Back button: the line of keys has it, and a click there works too. With no save there is only "No saves yet." and Back.
+- Found in the pictures and repaired: a row was one empty line too high, so 12 saves did not fit; "No saves yet." stood far from the list's place;
+  the death screen's save line had a size and an edge of its own.
 - The pictures are still off in the game (`save.thumbnail.on`) and 256 px wide (`save.thumbnail.width`): too small to show large. More width is a bigger save; not decided here.
 
-## Next, in this order
-1. Not run on this slice (the three crates an hour were used up): `mw_boot_bevy` `ui_theme`, `sf_sample` `menu` and `death`, `mw_exterior_bevy` `menu`. By name, before anything new.
-2. The new shared question and line of keys, when `menu` has them; then the Back button goes.
+## Next
+- Nothing of the three screens is open here but the owner's answers: the keys for Character, Magic and Rest, and the look.
+- The shared way in and out and the sounds come from `menu`; these screens take them when they are there.
 
 ## Handoff, 2026-12-25
 **Done, in `claude/ui`: the Escape menu.** Named by the owner "too many items in the Escape menu": closed, but for the windows without a key (above).
