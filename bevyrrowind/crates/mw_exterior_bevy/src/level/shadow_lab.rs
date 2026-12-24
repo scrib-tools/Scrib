@@ -361,6 +361,7 @@ mod tests {
     #[test]
     fn the_porch_lamp_hangs_in_the_shade_and_its_twin_in_the_sun() {
         use sf_controller::{StaticShape, StaticWorld, SurfaceNames};
+        use sf_coords::WorldPos;
         let level = super::super::find("lamp-porch").expect("lamp-porch parses").1;
         assert!(level.cameras.iter().any(|c| c.name == "both"), "camera both");
         let mut world = StaticWorld::new(WorldPos::from_f64(bevy::math::DVec3::ZERO));
