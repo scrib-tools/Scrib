@@ -2,7 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
-- 2026-12-24 Batch 12: a build with DLSS no longer crashes at its first start, before the setup screen (seen: the window now stands). The playthrough without a window no longer stands in the loading screen (BG-539, seen on the real install), and no longer waits 10 s of game time at every load and door (#30).
+- 2026-12-24 Batch 12: a build with DLSS no longer crashes at its first start, before the setup screen (seen: the window now stands). The playthrough without a window no longer stands in the loading screen (BG-539, seen on the real install), and no longer waits 10 s of game time at every load and door (#30). `m3` now reaches the fight, `m1` a door it cannot pass (BG-547, BG-548).
 - 2026-12-24 Batch 12, options: a theme is picked live (Classic, Quiet, and every theme a mod adds), text size and interface size run from 75 to 150 %, and Pause menu > HUD layout moves, scales, fades or hides each part of the HUD (#22). Headless.
 - 2026-12-24 Batch 12, new game: the name is asked last; a start without prepared data opens a setup screen instead of failing, and the data can be prepared again from there (#22). Off until the owner's look: character creation in the original's windows. Headless.
 - 2026-12-24 Batch 12, off until the owner's look: a book or note found in the world is read in both hands (`reading.hand.enabled`, #21); arrows, bolts and thrown weapons that miss stay in what they hit and can be taken (with `mw.combat.ranged.enabled`, #10). A guard's arrest puts away the page in the player's hands (BG-538, #21). Headless.
