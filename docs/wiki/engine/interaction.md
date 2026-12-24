@@ -156,7 +156,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   (IN47c, `mw_controls_bevy`): Use `E`/West, Use Secondary `Q`/DPadRight (lock-on left `Q`), the list's own
   `interact_list` context (wheel, arrows, DPadDown/Up, Escape/East; mouse motion and the right stick move a cursor
   over the rows, IN47h, `interact.focus.point_*`) live only while `InteractListOpen`, published per
-  frame as `mw_game_core::player::InteractButtons`. The game's input (IN47c2, `mw_interaction_bevy/src/input.rs`)
+  frame as `sf_player_bevy::InteractButtons` (`superfargoth/crates/sf_player_bevy/src/interact.rs`, shared with the sample). The game's input (IN47c2, `mw_interaction_bevy/src/input.rs`)
   latches them before the fixed loop and sends one `InteractInput` per tick (paused: idle keys + Back); the gesture's
   command replaces the old E press latch (`--activate` still uses `UsePresses`); Take is held on owned targets
   (`commit_rules`: every verb whose class row takes; a book's Read takes nothing, so it is a tap).

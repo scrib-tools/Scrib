@@ -5,6 +5,8 @@
   define(kind: "sf.interact.verb", id: "snuff", value: (label: "Turn off")),
   define(kind: "sf.interact.verb", id: "open", value: (label: "Open")),
   define(kind: "sf.interact.verb", id: "close", value: (label: "Close")),
+  define(kind: "sf.interact.verb", id: "bolt", value: (label: "Bolt")),
+  define(kind: "sf.interact.verb", id: "unbolt", value: (label: "Unbolt")),
   define(kind: "sf.interact.verb", id: "take", value: (label: "Pick up")),
 
   define(kind: "sf.interact.verb", id: "talk", value: (label: "Talk to")),
@@ -39,6 +41,18 @@
       local: (translation: (0.0, 1.1, 0.0), rotation: (0.0, 0.0, 0.0, 1.0)),
       verb: "close", requires: (all: ["door.open"]),
     )) },
-    verbs: { "open": Some((requires: Some((none: ["door.open"])))) },
+    // Closed, it has a second use on the second key: the bolt. Bolted it does not open. The higher `priority` is the first.
+    verbs: {
+      "open": Some((priority: 1, requires: Some((none: ["door.open", "bolted"])))),
+      "bolt": Some((requires: Some((none: ["door.open", "bolted"])))),
+      "unbolt": Some((requires: Some((all: ["bolted"])))),
+    },
+  )),
+  // What the two do: a state of this one door, that `requires` above asks for.
+  define(kind: "sf.interact.outcome", id: "sample/door_bolt", value: (
+    verb: "bolt", def: Some("sample/door"), adds: { "bolted": UntilRemoved },
+  )),
+  define(kind: "sf.interact.outcome", id: "sample/door_unbolt", value: (
+    verb: "unbolt", def: Some("sample/door"), removes: ["bolted"],
   )),
 ]

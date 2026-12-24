@@ -307,7 +307,7 @@ fn a_two_seat_bench_shows_sit_once() {
 /// once, by name ("Sit", "Lean"), not one row per seat.
 #[test]
 fn the_hold_list_names_each_action_once() {
-    use mw_game_core::player::{ButtonEdges, InteractButtons};
+    use sf_player_bevy::{ButtonEdges, InteractButtons};
     let mut app = data_app();
     let mut lean = seat(0.0);
     lean.verb.verb = TagId::of("lean");

@@ -22,16 +22,24 @@ Row `hosts` of `NEXT.md`, lane `items`. Branch `claude/after-hosts`, from `main`
    Each game still has its marker, grid, looks, and what happens to the old body and camera on a load.
    Tests passed (Linux): `sf_player_bevy` 9, `sf_sample` 93, `mw_player_bevy` 287; clippy clean on these and `mw_exterior_bevy`.
 
+4. **The keys that use things**, `sf_player_bevy/src/interact.rs`: `add_interact_controls`, `spawn_interact_controls`, `RebindInteract` (use key, second key, the list
+   of verbs with its own keys), `InteractLatch` (edges kept until a fixed tick takes them). Used by `mw_controls_bevy`, `mw_interaction_bevy` and the sample.
+   - Game: the code moved, its tests are the same (imports apart). One difference: after a key is bound anew, a mouse in motion turns the view at once.
+   - Sample: a second key (Q, D-pad right) and the list (hold E; wheel, arrows, mouse). New to use them on: a closed door can be bolted (two verbs, a state and two
+     outcomes, all in `records/objects.ron`). The use key itself still comes from the character's command, so playtests press it. A bolt is not in a save, as an open
+     door is not (sample.md, 18).
+   - Tests passed (Linux): `sf_player_bevy` 9, `sf_sample` 95 (2 ignored), `mw_controls_bevy` 13, `mw_interaction_bevy` 127, `mw_player_bevy` 287 (7 ignored).
+   - Not run yet: clippy, `mw_crime_bevy` and `mw_exterior_bevy` (imports changed in one test file each), `cargo hakari`, `cargo deny`.
+
 **To try it:** `cargo run -p sf_sample`: walk, look, zoom, jump, sprint, swing, with keys and with a pad; Esc and I: the cursor comes, the game waits, and both end with the
-screen. In the game: the same, the console and F11 too, then rebind a key in the options and use it.
+screen. At the closed door: Q bolts it, E unbolts it; hold E, choose with the arrows, let go. In the game: the same, the console and F11 too, then rebind a key in the
+options and use it; Q and the held E on a candle.
 
 ## Next (`superfargoth/docs/specs/sample.md`, "What the engine lacks")
-- 7: what the player faces. The queries are the engine's already (`sf_interaction_bevy::aim` `by_eye`, `by_facing`). Left is the keys' glue, nothing built: the game latches a
-  frame's edges until a fixed tick takes them (`mw_interaction_bevy/src/input.rs` `latch`, `InteractLatch`, and `mw_game_core/src/player.rs` `ButtonEdges`, `InteractButtons`,
-  none of it Morrowind's); the sample sends only the use key (`src/usable.rs` `aim`), so it has no second verb and no list. Move the latch to `sf_interaction_bevy`, keep the
-  game's names as re-exports (many tests build them).
-- After that 3, 9, 11, 12.
+- 9 (item host), 11, 12, 24, 25. Point 3 is another lane's row (`level-host`).
+- Of 7 only the aim is left with each game: the queries are the engine's (`sf_interaction_bevy::aim`), which one is used is the game's choice.
 - Merge `origin/main` before every slice: the files still change for version 1. The version 1 branch `claude/lane-items` also changes `sf_sample` (meters).
+- Merges clean with main 01880ee3e.
 
 ## Lines to add
-- CHANGELOG: The engine turns a keymap into the player's and the camera's controls, makes the player's body and stops time, keys and cursor under a screen; the game and the sample share it.
+- CHANGELOG: The engine turns a keymap into the player's and the camera's controls, makes the player's body, stops time, keys and cursor under a screen, and reads the use keys and the list of verbs; the game and the sample share it.

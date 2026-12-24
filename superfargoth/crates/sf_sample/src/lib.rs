@@ -125,6 +125,7 @@ impl Plugin for SamplePlugin {
             SfCameraPlugin::<Physics>::default(),
         ));
         tunables::add(app);
+        controls::add(app);
         usable::add(app, &content);
         items::add(app, &content.level, content.items);
         app.insert_resource(people).insert_resource(lines).init_resource::<Story>();

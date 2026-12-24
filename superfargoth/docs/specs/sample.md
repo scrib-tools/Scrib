@@ -233,8 +233,10 @@ Found only in the game part, so every new game writes it again. Most useful firs
    `CharacterCapsule` (`bevyrrowind/crates/mw_walkers_bevy/src/physics.rs:589`; here `src/doors.rs` `capsule`).
 6. **Slot times without clips:** the base move rules name clips; with none, the host must invent their lengths. The weapon's path
    has a reader since 6a (`SocketTracks::from_ron`).
-7. **Focus query:** what a player faces is each host's (`bevyrrowind/crates/mw_player_bevy/src/lib.rs:1209`, a camera ray;
-   here `src/usable.rs` `aim`), as are the key-to-gesture and command systems (`mw_interaction_bevy/src/input.rs:339`).
+7. **Focus query:** the keys' glue is the engine's since 2026-12-24, and both games use it (`sf_player_bevy/src/interact.rs`: two
+   keys, the list of verbs, `InteractLatch`). What a player faces is each host's (`bevyrrowind/crates/mw_player_bevy/src/lib.rs:1209`, a camera ray;
+   here `src/usable.rs` `aim`), as are the systems that send candidates, keys and commands (`mw_interaction_bevy/src/input.rs` `candidates`,
+   `commands`).
 8. **Base vocabulary:** the engine's own state tags (`lit`, `door.open`) are named by each host before its records
    compile (`bevyrrowind/crates/mw_interaction/src/data.rs:65`; here `usable::add`).
 9. **Item host:** an item's record (name, look, how it is held), taking it from the world into an `Inventory` and putting it

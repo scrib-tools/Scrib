@@ -8,6 +8,8 @@
 //!
 //! Its body and the view of it: [`PlayerSpawn`], [`view_of`].
 //!
+//! The keys that use things, with the list of verbs: [`add_interact_controls`], [`InteractLatch`].
+//!
 //! And what a screen does to the game under it: [`Standstill`], [`Hearing`], [`CursorHold`], [`MenuCursor`].
 
 use bevy_ecs::prelude::*;
@@ -19,11 +21,16 @@ use sf_ui::{ActionRef, Keymap};
 use sf_ui_bevy::{UiKeymap, bind_action, is_vertical_axis};
 
 mod body;
+mod interact;
 mod pause;
 #[cfg(test)]
 mod tests;
 
 pub use body::{PlayerSpawn, view_of};
+pub use interact::{
+    ButtonEdges, InteractButtons, InteractKeys, InteractLatch, InteractListControls, InteractListOpen, LIST_CONTEXT, ListControl, RebindInteract, UseAction, UseControls, UseSecondaryAction,
+    add_interact_controls, spawn_interact_controls,
+};
 pub use pause::{CursorHold, GAMEPLAY_GRAB, Hearing, MenuCursor, Standstill};
 
 /// The keymap actions that feed [`PlayerAction::Stick`]: four keys and a stick. One the keymap doesn't have binds nothing.

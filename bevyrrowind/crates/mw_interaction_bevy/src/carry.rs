@@ -17,7 +17,7 @@ use sf_physics_bevy::sf_physics::BodyId;
 use sf_physics_bevy::{CarryInput, Holder, Physics, PhysicsStreaming};
 use sf_world::PlacementId;
 
-use crate::input::InteractLatch;
+use sf_player_bevy::InteractLatch;
 
 /// The second class verb of a def-less target whose class verb is `class`: `carry` for a loose
 /// item (`take`, a book's `read`), else none.

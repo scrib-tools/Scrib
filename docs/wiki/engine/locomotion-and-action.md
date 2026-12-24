@@ -238,6 +238,7 @@ A creature's own attack deals a value inside its record's range for that attack,
   `sf_sample/src/controls.rs` `spawn`.
 - **The player's body**: `sf_player_bevy/src/body.rs` `PlayerSpawn` (its components), `view_of` (its camera); `mw_player_bevy/src/lib.rs` `spawn_body`,
   `sf_sample/src/player.rs` `Entrance` add what is theirs.
+- **Keys that use things**: `sf_player_bevy/src/interact.rs` (two keys, the list's context, `InteractLatch`); `interaction.md`.
 - **Under a screen**: `sf_player_bevy/src/pause.rs` has a switch each for time (`Standstill`), the body's keys (`Hearing`), the held cursor
   (`CursorHold`) and the cursor in menus (`MenuCursor`); the game says when: `mw_exterior_bevy/src/pause_menu.rs` `pause_time`,
   `mw_player_bevy/src/lib.rs` `controls_active`, `grab_cursor`, `menu_cursor.rs`; `sf_sample/src/pause.rs`.

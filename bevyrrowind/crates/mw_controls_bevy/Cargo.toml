@@ -21,6 +21,8 @@ bevy_ui.workspace = true
 mw_boot_bevy.workspace = true
 mw_game_core.workspace = true
 sf_mods.workspace = true
+# The use keys and the list of verbs, from the keymap to a fixed tick's input.
+sf_player_bevy.workspace = true
 sf_records.workspace = true
 sf_ui.workspace = true
 sf_ui_bevy.workspace = true

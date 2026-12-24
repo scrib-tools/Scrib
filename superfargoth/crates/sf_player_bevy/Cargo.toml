@@ -11,6 +11,7 @@ doctest = false
 # Minimal Bevy (ARCHITECTURE §8b rule 6). The actions are `sf_action_bevy`'s and `sf_camera_bevy`'s, the keymap `sf_ui`'s;
 # neither side knows the other, so what ties them together is here.
 [dependencies]
+bevy_app = { workspace = true, features = ["std"] }
 bevy_ecs = { workspace = true, features = ["std"] }
 bevy_enhanced_input.workspace = true
 bevy_time = { workspace = true, features = ["std"] }
@@ -21,12 +22,13 @@ sf_camera.workspace = true
 sf_camera_bevy.workspace = true
 sf_controller.workspace = true
 sf_coords.workspace = true
+# `GestureInput`, what the interact keys become.
+sf_interaction.workspace = true
 sf_ui.workspace = true
 sf_ui_bevy.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]
-bevy_app = { workspace = true, features = ["std"] }
 bevy_input = { workspace = true, features = ["std", "bevy_reflect", "keyboard", "mouse", "gamepad"] }
 bevy_math = { workspace = true, features = ["std"] }
 bevy_transform = { workspace = true, features = ["std", "bevy-support"] }

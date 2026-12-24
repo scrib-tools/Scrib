@@ -1,6 +1,7 @@
 //! The door: it blocks, opens, lets the character through, closes and waits for whoever stands in the way.
 
 use sf_interaction_bevy::{Doors, InteractionSettings};
+use sf_ui_screens::HudView;
 
 use super::*;
 
@@ -100,4 +101,40 @@ fn the_swing_time_is_the_record_s() {
     assert!(text.contains(r#"id: "interact.door.swing_s", value: (value: "0.6""#));
     let run = Run::start();
     assert!((run.app.world().resource::<InteractionSettings>().0.door_swing_s - 0.6).abs() < 1e-6);
+}
+
+/// The second key does the second thing the prompt offers; a bolted door stays shut until it is unbolted.
+#[test]
+fn the_second_key_bolts_the_door() {
+    let mut run = Run::at_the_door();
+    let second = |r: &Run| r.app.world().resource::<HudView>().prompt.as_ref().and_then(|p| p.secondary.as_ref()).map(|s| s.verb.clone());
+    assert_eq!((run.prompt(), second(&run).as_deref()), (Some(("E", "Open")), Some("Bolt")));
+    run.tap(KeyCode::KeyQ);
+    assert_eq!((run.prompt(), second(&run)), (Some(("E", "Unbolt")), None));
+    run.tap(KeyCode::KeyQ);
+    run.frames(60);
+    assert_eq!(run.doors(), [0.0], "bolted, it opens");
+    run.tap(KeyCode::KeyE);
+    assert_eq!((run.prompt(), run.doors()), (Some(("E", "Open")), vec![0.0]));
+    run.tap(KeyCode::KeyE);
+    run.frames(60);
+    assert_eq!(run.doors(), [1.0], "unbolted, it does not open");
+}
+
+/// The use key held opens the list, the arrow keys choose, letting go does it.
+#[test]
+fn the_use_key_held_lists_what_the_door_offers() {
+    let mut run = Run::at_the_door();
+    run.key(KeyCode::KeyE, true);
+    run.frames(60);
+    let shown = |r: &Run| r.app.world().resource::<HudView>().prompt.clone().map(|p| (p.rows, p.highlight)).expect("a prompt");
+    assert_eq!(shown(&run), (vec!["Open".to_owned(), "Bolt".to_owned()], None));
+    for _ in 0..2 {
+        run.tap(KeyCode::ArrowDown);
+    }
+    assert_eq!(shown(&run).1, Some(1));
+    run.key(KeyCode::KeyE, false);
+    run.frames(5);
+    assert_eq!((run.prompt(), run.doors()), (Some(("E", "Unbolt")), vec![0.0]));
+    assert!(shown(&run).0.is_empty(), "the list stays open");
 }
