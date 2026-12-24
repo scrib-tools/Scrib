@@ -36,7 +36,7 @@ use sf_combat_bevy::npc::{FighterIntent, NpcBrain, NpcLook, NpcSteer, NpcTuning,
 use sf_controller::{Gait, MoverParams};
 use sf_controller_bevy::{Dormant, Held, LocomotionIntent};
 use sf_coords::WorldPos;
-use sf_nav::{DEFAULT_EXTENT, NavBackend, NavError, PathPriority};
+use sf_nav::{DEFAULT_EXTENT, NavBackend, NavError, PathCorridor, PathPriority};
 use sf_nav_bevy::{CorridorBody, LinkAnswer, LinkFailure, NavBody, NavCorridor, NavCorridorSettings, NavMeshes, NavQueries, NavSystems, step_corridor};
 use sf_world::Location;
 
@@ -208,7 +208,7 @@ impl<'a> Footing<'a> {
 }
 
 /// Whether the path `nav` asked for leads to a fight with someone at `at` ([`Footing::meets`] at its end). `None`: no
-/// answer yet, or none to be had from off the mesh.
+/// answer yet, or none to be had from off the mesh or beside navmesh still being built ([`NavCorridor::awaits_tiles`]).
 pub(crate) fn leads_to(nav: &NavCorridor, at: WorldPos, ring_m: f32, footing: &Footing) -> Option<bool> {
     if nav.pending.is_some() {
         return None;
@@ -219,7 +219,8 @@ pub(crate) fn leads_to(nav: &NavCorridor, at: WorldPos, ring_m: f32, footing: &F
     if nav.is_arrived() {
         return Some(true);
     }
-    nav.corridor().filter(|c| !c.needs_replan()).map(|c| footing.meets(c.target().pos, at, ring_m, nav.follower.arrival_radius))
+    let meets = |c: &PathCorridor| footing.meets(c.target().pos, at, ring_m, nav.follower.arrival_radius);
+    nav.corridor().filter(|c| !c.needs_replan()).map(meets).filter(|meets| *meets || !nav.awaits_tiles())
 }
 
 impl AiChase {
@@ -302,7 +303,7 @@ impl AiChase {
             return Way::Stand;
         }
         match v {
-            Some(_) if !t.operated && nav.failed.is_some() && nav.corridor.is_none() => Way::Straight,
+            Some(_) if !t.operated && nav.corridor.is_none() && (nav.failed.is_some() || nav.awaits_tiles()) => Way::Straight,
             // A corridor brakes for its goal, not for the end of a part of the way.
             Some(_) if !t.operated && nav.falls_short().is_some() && t.at_end(nav) => Way::Stand,
             Some(v) if !t.operated => Way::Go(v),
@@ -386,7 +387,7 @@ impl AiChase {
 /// Adds the chase (called by [`crate::AiConcernPlugin`] after the fighter glue it steers over). Not after all of
 /// [`crate::AiFighterSystems`]: a fighter that walks follows the corridors' intents, so that part comes later.
 pub(crate) fn add(app: &mut App) {
-    app.add_systems(FixedUpdate, chase_targets.in_set(NavSystems::Corridor).after(engage_fighters));
+    app.add_systems(FixedUpdate, chase_targets.in_set(NavSystems::Corridor).after(engage_fighters).run_if(crate::rest::chase_awake));
 }
 
 /// Whether the mesh leads straight from `from` to `to`, and ends within `ring_m` of it on its level.

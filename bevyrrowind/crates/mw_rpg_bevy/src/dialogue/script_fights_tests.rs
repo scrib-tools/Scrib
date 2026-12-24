@@ -30,7 +30,7 @@ use tes3::esp::{Cell, Creature, Dialogue, DialogueInfo, DialogueType2, Npc, Refe
 
 use super::{
     ActiveTalk, DialogueClose, DialogueRequestEvent, Rpg, add_ui_router, close_dialogue, end_closed_talk, global_scripts, host_dialogue, id,
-    registry, send_ai_pushes, send_stat_commands,
+    send_ai_pushes, send_stat_commands,
 };
 use crate::stats::MwStats;
 
@@ -145,12 +145,12 @@ fn a_talk_that_starts_combat_ends_with_the_person_attacking() {
     let (talk, view) = rpg.open(ROWDY, &NoSheets).unwrap();
     let (mut app, npc, creature) = world(rpg);
     app.add_message::<DialogueRequestEvent>()
-        .insert_resource(UiRegistryRes(registry()))
+        .insert_resource(UiRegistryRes(mw_boot_bevy::ui_screens::screens()))
         .init_resource::<ScreenStackRes>()
         .add_systems(Update, (host_dialogue, end_closed_talk).chain().before(send_ai_pushes));
     let screen = app.world_mut().spawn((UiScreenRoot("dialogue".into()), DialogueScreen::new(view))).id();
     app.insert_resource(ActiveTalk { talk, screen, cause: sf_rpg::talk::TalkCause::Activate });
-    app.world_mut().resource_mut::<ScreenStackRes>().0.push(&registry(), "dialogue").unwrap();
+    app.world_mut().resource_mut::<ScreenStackRes>().0.push(&mw_boot_bevy::ui_screens::screens(), "dialogue").unwrap();
     app.finish();
     app.update();
     close_dialogue(&mut app, screen, DialogueClose::Goodbye);

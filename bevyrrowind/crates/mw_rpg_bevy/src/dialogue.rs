@@ -39,7 +39,7 @@ use sf_character_bevy::death::CharacterDied;
 use sf_character_bevy::{Character, CharacterPlacement};
 use mw_interaction::{DefaultAction, runs_default};
 use sf_interaction_bevy::{ActivationSystems, UseApproved};
-use sf_records::{RecordDb, RecordFormat, RecordId, apply_record_file};
+use sf_records::{RecordDb, RecordId};
 use sf_rpg::{
     ActorKey, Attrs, CharacterRpg, ConversationCtx, DialogueOutput, DialogueSession,
     HeardLine, Holder, JournalEntry, PlayerId, RpgCommand, RpgEvent, SessionState, TopicKind, WorldRpg,
@@ -48,7 +48,7 @@ use sf_rpg::service::{ServiceEvent, ServiceSessions, WorldServices};
 use sf_rpg::talk::{TalkCause, TalkClosed};
 use sf_rpg_ui::{DialogueRequest, DialogueView, JournalLabels, JournalSeen};
 use sf_script_bevy::{PLAYER, ScriptPlacements};
-use sf_ui::{Layer, UiRegistry, register_kinds};
+use sf_ui::Layer;
 use sf_ui_bevy::{
     MessageBoxConfig, MessageBoxes, ScreenStackRes, SfUiPlugin, UiRegistryRes,
     UiScreenRoot, UiTextPlugin,
@@ -1534,47 +1534,6 @@ impl Rpg {
 
 // ============================================================ the app glue
 
-/// Screens of the game so far: the dialogue window, the journal, the service screens over the
-/// dialogue (trade: [`trade_screen`], service list: [`service_list_screen`]) and message boxes.
-/// TODO(HUD slice): these records belong in the builtin mod's data (everything is a mod) once
-/// more screens land.
-const SCREENS: &str = r#"
-[[define]]
-kind = "ui.screen"
-id = "dialogue"
-value = { layer = "Menu", implementation = { Template = "dialogue" } }
-
-[[define]]
-kind = "ui.screen"
-id = "journal"
-value = { layer = "Menu", pause = "WhileOpen", implementation = { Template = "journal" } }
-
-[[define]]
-kind = "ui.screen"
-id = "trade"
-value = { layer = "Menu", implementation = { Template = "trade" } }
-
-[[define]]
-kind = "ui.screen"
-id = "service"
-value = { layer = "Menu", implementation = { Template = "service" } }
-
-[[define]]
-kind = "ui.screen"
-id = "sf.message_box"
-value = { layer = "Modal", input = "modal", implementation = { Template = "message_box" } }
-"#;
-
-/// The stock screens this host opens and the UI theme's record.
-pub fn registry() -> UiRegistry {
-    let mut db = RecordDb::new();
-    register_kinds(&mut db).expect("UI record kinds register");
-    let base = db.add_source("bevyrrowind", &[]);
-    let outcome = apply_record_file(&mut db, base, SCREENS, RecordFormat::Toml).expect("game screens");
-    assert!(outcome.errors.is_empty(), "game screens: {:?}", outcome.errors);
-    UiRegistry::build(&db).0
-}
-
 /// An actor the player can talk to (registered in [`Rpg`]).
 #[derive(Component)]
 pub struct Talkable;
@@ -1689,7 +1648,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
         .add_message::<ScriptAiPush>()
         .add_message::<ScriptFight>()
         .add_message::<CharacterDied>()
-        .insert_resource(UiRegistryRes(registry()))
+        .insert_resource(UiRegistryRes(mw_boot_bevy::ui_screens::screens()))
         .insert_resource(rpg)
         .insert_resource(OpenAtStart(open_ui))
         .add_systems(
@@ -2448,7 +2407,7 @@ mod tests {
             .add_systems(Update, pause_player);
         app.update();
         assert!(!app.world().resource::<PlayerMode>().paused);
-        app.world_mut().resource_mut::<ScreenStackRes>().0.push(&registry(), "sf.message_box").unwrap();
+        app.world_mut().resource_mut::<ScreenStackRes>().0.push(&mw_boot_bevy::ui_screens::screens(), "sf.message_box").unwrap();
         app.update();
         assert!(app.world().resource::<PlayerMode>().paused, "a message box keeps the cursor grabbed");
         app.world_mut().resource_mut::<ScreenStackRes>().0.close("sf.message_box");

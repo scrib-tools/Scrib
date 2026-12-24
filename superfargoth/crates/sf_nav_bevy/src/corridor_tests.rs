@@ -96,7 +96,7 @@ fn box_collision(half: Vec3) -> Arc<StaticShape> {
 }
 
 #[derive(Default)]
-struct RoomSoup {
+pub(super) struct RoomSoup {
     verts: Vec<Vec3>,
     tris: Vec<[u32; 3]>,
     areas: Vec<AreaId>,
@@ -110,7 +110,7 @@ impl RoomSoup {
         self.areas.extend([area, area]);
     }
 
-    fn floor(&mut self, x0: f32, z0: f32, x1: f32, z1: f32, y: f32) {
+    pub(super) fn floor(&mut self, x0: f32, z0: f32, x1: f32, z1: f32, y: f32) {
         self.quad(
             [
                 Vec3::new(x0, y, z0),
@@ -183,6 +183,28 @@ pub(super) fn build_app(
     obstacles: &[(Vec3, Vec3)],
     links: sf_nav::LinkRules,
 ) -> (App, Vec<(TileKey, Vec<u8>)>) {
+    let mut soup = RoomSoup::default();
+    soup.floor(0.0, 0.0, 16.0, 16.0, 0.0);
+    let mut statics = StaticWorld::new(WorldPos::ORIGIN);
+    for &(lo, hi) in obstacles {
+        soup.block(lo, hi);
+        let shape = box_collision((hi - lo) * 0.5);
+        statics.insert(
+            &shape,
+            WorldTransform::from_pos(WorldPos::ORIGIN.offset((lo + hi) * 0.5)),
+        );
+    }
+    statics.rebuild();
+    build_grid(&soup, statics, (2, 2), links)
+}
+
+/// An app over `soup`, tiled 8 m from the origin on in `size` (x, z) tiles; the ones without floor are left out.
+pub(super) fn build_grid(
+    soup: &RoomSoup,
+    statics: StaticWorld,
+    size: (i32, i32),
+    links: sf_nav::LinkRules,
+) -> (App, Vec<(TileKey, Vec<u8>)>) {
     let cfg = BuildConfig {
         class: AgentClass {
             id: H,
@@ -198,24 +220,11 @@ pub(super) fn build_app(
         tile_cells: 40, // 8 m tiles
     };
 
-    let mut soup = RoomSoup::default();
-    soup.floor(0.0, 0.0, 16.0, 16.0, 0.0);
-    let mut statics = StaticWorld::new(WorldPos::ORIGIN);
-    for &(lo, hi) in obstacles {
-        soup.block(lo, hi);
-        let shape = box_collision((hi - lo) * 0.5);
-        statics.insert(
-            &shape,
-            WorldTransform::from_pos(WorldPos::ORIGIN.offset((lo + hi) * 0.5)),
-        );
-    }
-    statics.rebuild();
-
     let areas = table();
     let mut backend = RecastBackend::new(RecastConfig::new(vec![cfg.clone()])).unwrap();
     let mut tiles = Vec::new();
-    for tz in 0..2 {
-        for tx in 0..2 {
+    for tz in 0..size.1 {
+        for tx in 0..size.0 {
             let input = TileInput {
                 tile_x: tx,
                 tile_z: tz,
@@ -225,6 +234,9 @@ pub(super) fn build_app(
                 volumes: Vec::new(),
             };
             let blob = backend.build_tile(&input, &cfg, &areas).unwrap();
+            if blob.is_empty() {
+                continue;
+            }
             let key = TileKey {
                 ws: ws(),
                 class: H,

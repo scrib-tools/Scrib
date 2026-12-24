@@ -48,6 +48,9 @@ workspace-hack.workspace = true
 [dev-dependencies]
 # `AlphaMode` in held.rs tests.
 bevy_material.workspace = true
+# A made-up body on a real animator (`fixtures.rs`).
+sf_anim.workspace = true
+sf_anim_graph.workspace = true
 
 [lints]
 workspace = true

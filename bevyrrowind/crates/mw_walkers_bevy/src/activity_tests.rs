@@ -17,7 +17,9 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, OnceLock};
 
 use bevy_app::{App, FixedUpdate, Update};
+use bevy_ecs::change_detection::Tick;
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemChangeTick;
 use bevy_math::Vec3;
 use bevy_time::{Time, Virtual};
 use bevy_transform::components::Transform;
@@ -53,7 +55,7 @@ use super::held_real_tests::{SKELETON, baked_humanoid, spawn_item, spawn_table};
 use super::lead_in_tests::{PULL, PUSH, asset as biped_asset, chair_at, setup};
 use super::search_tests::{planar, raise};
 use super::slot_use_tests::HZ;
-use crate::activity::{ActivityOver, Filled, LifeProps, Outcome, WalkerActivity};
+use crate::activity::{ActivityBodiesRead, ActivityOver, Filled, LifeProps, Outcome, WalkerActivity};
 use crate::directive_drive::DirectiveDrive;
 use crate::held_host::HeldHost;
 use crate::npc_hold::{PendingHeldUse, PendingHold, ReachRefused, UseAlign};
@@ -1312,6 +1314,57 @@ fn an_unknown_custom_directive_is_not_ours() {
         app.update();
     }
     assert!(activity(&app, npc).is_none() && on_stack(&app, NPC, id), "another host's");
+}
+
+/// The tick before the activities run, and how many bodies they wrote since the start ([`BodyWrites`]).
+#[derive(Resource, Default)]
+struct BeforeActivities(Tick);
+#[derive(Resource, Default)]
+struct BodyWrites(usize);
+
+/// Who runs no activity and is asked for none is not looked at beyond that and keeps an unwritten body, a hundred ticks long;
+/// somebody who sits in one is read each tick, and its body is written for a change only.
+#[test]
+fn who_is_asked_for_nothing_costs_no_body() {
+    let (mut app, _) = room(&sit("t.sit", 60.0));
+    app.init_resource::<BeforeActivities>().init_resource::<BodyWrites>().add_systems(
+        FixedUpdate,
+        (
+            (|now: SystemChangeTick, mut before: ResMut<BeforeActivities>| before.0 = now.this_run())
+                .after(crate::directive_drive::drive_directives)
+                .before(crate::performer::HostSystems::Activity),
+            (|now: SystemChangeTick, before: Res<BeforeActivities>, bodies: Query<Ref<WalkerBody>>, mut writes: ResMut<BodyWrites>| {
+                writes.0 += bodies.iter().filter(|b| b.last_changed().is_newer_than(before.0, now.this_run())).count();
+            })
+                .after(crate::performer::HostSystems::Activity)
+                .before(crate::performer::HostSystems::Slot),
+        ),
+    );
+    // One wanders, one is on post, one is asleep, one serves what no record of ours names; the last sits down.
+    let idle = [(2, 2.0), (3, 3.0), (4, 4.0), (5, 5.0)].map(|(key, z)| sitter(&mut app, key, Vec3::new(-1.0, 0.0, z)));
+    routine(&mut app, 3, home().offset(Vec3::new(-1.0, 0.0, 3.0)), 0.0);
+    app.world_mut().entity_mut(idle[2]).insert(Dormant);
+    run_activity(&mut app, 5, "t.no_such_activity");
+    let read = |app: &App| app.world().resource::<ActivityBodiesRead>().0;
+    let writes = |app: &App| app.world().resource::<BodyWrites>().0;
+    let (read_0, writes_0) = (read(&app), writes(&app));
+    for _ in 0..100 {
+        app.update();
+    }
+    assert_eq!((read(&app) - read_0, writes(&app) - writes_0), (0, 0), "bodies read and written with nothing asked");
+
+    let npc = sitter(&mut app, NPC, Vec3::new(1.0, 0.0, 1.0));
+    let id = run_activity(&mut app, NPC, "t.sit");
+    assert!(until(&mut app, 30, |app| doing(app, npc).as_deref() == Some("wait")), "it sits: {:?}", doing(&app, npc));
+    assert!(writes(&app) > writes_0, "its start is a write");
+    let (read_0, writes_0) = (read(&app), writes(&app));
+    for _ in 0..100 {
+        app.update();
+    }
+    assert_eq!((read(&app) - read_0, writes(&app) - writes_0), (100, 0), "one body read a tick, none written while it sits");
+    cancel(&mut app, NPC, id);
+    assert!(until(&mut app, 30, |app| activity(app, npc).is_none()) && writes(&app) > writes_0, "its end is a write");
+    assert_eq!(left(&app, npc, NPC), [""; 0]);
 }
 
 #[path = "activity_base_tests.rs"]

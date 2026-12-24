@@ -264,3 +264,16 @@ fn how_far_the_arms_reach_for_the_sheet() {
         );
     }
 }
+
+/// A body with something else in its hands (the map) keeps it: only the NPC takes its sheet.
+#[test]
+fn hands_that_hold_something_else_are_left_alone() {
+    let mut run = run();
+    let (player, other) = (run.bodies[0], run.app.world_mut().spawn_empty().id());
+    let held = LevelHeld { by: None, ..run.app.world().get::<LevelHeld>(run.sheets[0]).unwrap().clone() };
+    start(run.app.world_mut(), other, &held, player);
+    run.frames(5);
+    assert_eq!(press(run.app.world_mut(), HOLD, Some(KitValue::Bool(true))), Ok("Hold: 1".to_owned()));
+    run.frames(5);
+    assert!(run.app.world().get::<ActiveUse>(player).is_some_and(|u| u.prop == other));
+}

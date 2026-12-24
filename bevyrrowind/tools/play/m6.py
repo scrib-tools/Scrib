@@ -1,5 +1,5 @@
 # m6.py: milestone 6, played with keys and mouse only: an evening of play without a crash or a dead end. The same round again and again until
-# the time is up: into the cave, fight the smuggler, out, the ride to the town, talk in the guild, the ride back, load the quicksave; every
+# the time is up: into the cave, fight the smuggler (a lost fight loads), out, the ride to the town, talk in the guild, the ride back, load the quicksave; every
 # fifth round save, quit to the desktop, start again and Continue. A failed step is written down and the next round starts from the quicksave.
 # Beside it, every 10 s: frame time (mean of the last 120 frames) and memory, in target/play/m6-<time>.tsv. It is the dev build: its frame
 # numbers show growth over the hour and stand for nothing else. Exit code 1 on a crash, a frozen game or a failed step.
@@ -93,9 +93,10 @@ def play_round():
     won = duel(90)
     print(time.strftime('%T'), 'the fight is', 'won' if won else 'lost', flush=True)
     if not won and until(lambda: find('You have died'), 5):
-        return back()  # a lost fight is play, no fault
-    key('KeyF')
-    go_through(CAVE, 'outside', 'out of the cave')
+        back()  # a lost fight is play, no fault: the quicksave stands outside, the ride follows
+    else:
+        key('KeyF')
+        go_through(CAVE, 'outside', 'out of the cave')
     ride('darvame hleran', 'Balmora')
     enter(GUILD, 'eydis fire-eye')
     talk('eydis fire-eye')

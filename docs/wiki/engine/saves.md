@@ -57,6 +57,9 @@ screen and Continue.
   (`mw_player_bevy/src/lib.rs` `respawn_on_load`; every hold of the old one, death, knockdown, physics layer, goes with
   it), then `arrive` puts the saved action and mover state on it and hands back a restored physics-held move (a
   knockdown saved mid-fall gets up; BG-342). A fresh run takes the newest quicksave of any world that loads.
+- **At rest** neither the list's nor the death screen's systems run: `menu.rs` `menu_waits` (an unread `OpenSaveLoad`,
+  `SaveLoadEvent`, `VerifyDone` or `SaveDone`, the open screen, reads of a closed one), `death.rs` `death_waits` (dead, or dead a
+  frame ago, the open screen, its answer). A new message or cause of theirs goes into these conditions too.
 - **Screens**: `mw_saves_bevy/src/menu.rs` (`OpenSaveLoad`, `LoadChosen`, `DeferLoads`) serves the pause and main
   menus, both lists in `newest_first` order, a `.bak` beside its save no row (`Folder::list`); damage behind the
   head is marked later (`checks.rs`: whole files through `sf_save::is_damaged` on the IO pool, top row first, one at a time, a verdict

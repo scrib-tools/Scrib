@@ -110,6 +110,8 @@ pub struct StridePose {
     pub raise: f32,
     /// Up and down with the stride, each way.
     pub swing: f32,
+    /// Hands outward, each to its own side.
+    pub apart: f32,
     /// Both arms as one (a weapon in two hands), not in turn.
     pub together: bool,
 }
@@ -174,7 +176,7 @@ impl ArmsPoser {
         let chains: Vec<Option<usize>> = want.chains.iter().map(|c| joint(&c.root)).collect();
         let swings: Vec<f32> = (0..chains.len()).map(|i| self.stride.raise + self.stride.swing * self.wave.get(i).copied().unwrap_or(0.0)).collect();
         let view = in_arms(eye, place);
-        clip_pose(&a.output.pose, skeleton, camera, &chains, &swings, (want, self.in_view), view, trail, out, &mut self.clips);
+        clip_pose(&a.output.pose, skeleton, camera, &chains, (&swings, self.stride.apart), (want, self.in_view), view, trail, out, &mut self.clips);
         let w = self.weight;
         mix(skeleton, &chains, &self.clips, w * w * (3.0 - 2.0 * w), out);
     }
@@ -245,6 +247,7 @@ impl ArmsPoser {
         self.in_view += (want.play.as_ref().map_or(0.0, |p| p.in_view) - self.in_view).clamp(-most, most);
         self.stride.raise += (goal.raise - self.stride.raise) * share;
         self.stride.swing += (goal.swing - self.stride.swing) * share;
+        self.stride.apart += (goal.apart - self.stride.apart) * share;
         self.stride.together = goal.together;
     }
 }
@@ -269,14 +272,14 @@ fn chain_of(skeleton: &Skeleton, chains: &[Option<usize>], j: usize) -> Option<u
 }
 
 /// A clip's pose with its camera joint at the eye, turned with the view; per arm the swing (radians up, about its first
-/// joint), the slide onto the shoulder of `drawn` (the character's pose, local, `trail` in it) and `trail`. Local transforms.
+/// joint) and `apart` (radians outward), the slide onto the shoulder of `drawn` (the character's pose, local, `trail` in it) and `trail`. Local transforms.
 #[allow(clippy::too_many_arguments)]
 fn clip_pose(
     pose: &LocalPose,
     skeleton: &Skeleton,
     (camera, from_camera): (usize, Vec3),
     chains: &[Option<usize>],
-    swings: &[f32],
+    (swings, apart): (&[f32], f32),
     (want, in_view): (&ArmsClips, f32),
     (eye, view): (Vec3, Quat),
     trail: &ArmsTrail,
@@ -297,15 +300,17 @@ fn clip_pose(
     for m in &mut model {
         *m = to_eye * *m;
     }
-    let right = view * Vec3::NEG_X;
+    let (right, up) = (view * Vec3::NEG_X, view * Vec3::Y);
     let moved: Vec<Affine3A> = chains
         .iter()
         .zip(swings)
         .map(|(root, swing)| {
             let Some(root) = *root else { return Affine3A::IDENTITY };
             let pivot = Vec3::from(model[root].translation);
+            // About up, a turn to the right is negative.
+            let outward = Quat::from_axis_angle(up, -apart * (pivot - eye).dot(right).signum());
             let slide = (Vec3::from(shoulders[root].translation) - trail.offset - pivot) * want.close;
-            Affine3A::from_rotation_translation(trail.turn * Quat::from_axis_angle(right, *swing), pivot + slide + trail.offset) * Affine3A::from_translation(-pivot)
+            Affine3A::from_rotation_translation(trail.turn * outward * Quat::from_axis_angle(right, *swing), pivot + slide + trail.offset) * Affine3A::from_translation(-pivot)
         })
         .collect();
     for (j, m) in model.iter_mut().enumerate() {

@@ -89,7 +89,7 @@ mod tests {
     use sf_ui_screens::DialogueScreen;
     use tes3::esp::Npc;
 
-    use super::super::{Rpg, add_ui_router, end_closed_talk, id, registry};
+    use super::super::{Rpg, add_ui_router, end_closed_talk, id};
     use super::*;
 
     fn records() -> RecordDb {
@@ -110,12 +110,12 @@ mod tests {
         let mut app = App::new();
         add_ui_router(&mut app);
         app.insert_resource(rpg)
-            .insert_resource(UiRegistryRes(registry()))
+            .insert_resource(UiRegistryRes(mw_boot_bevy::ui_screens::screens()))
             .add_systems(Update, (close_when_apart, end_closed_talk).chain());
         add(&mut app);
         let screen = app.world_mut().spawn((UiScreenRoot("dialogue".into()), DialogueScreen::new(view))).id();
         app.insert_resource(ActiveTalk { talk, screen, cause });
-        app.world_mut().resource_mut::<ScreenStackRes>().0.push(&registry(), "dialogue").unwrap();
+        app.world_mut().resource_mut::<ScreenStackRes>().0.push(&mw_boot_bevy::ui_screens::screens(), "dialogue").unwrap();
         app.world_mut().spawn((PlayerAvatar, GlobalTransform::IDENTITY));
         let speaker = app
             .world_mut()
@@ -181,7 +181,7 @@ mod tests {
         let (talk, view) = app.world_mut().resource_mut::<Rpg>().open(ActorKey(7), &NoSheets).unwrap();
         let screen = app.world_mut().spawn((UiScreenRoot("dialogue".into()), DialogueScreen::new(view))).id();
         app.insert_resource(ActiveTalk { talk, screen, cause: TalkCause::Script });
-        app.world_mut().resource_mut::<ScreenStackRes>().0.push(&registry(), "dialogue").unwrap();
+        app.world_mut().resource_mut::<ScreenStackRes>().0.push(&mw_boot_bevy::ui_screens::screens(), "dialogue").unwrap();
         app.update();
         assert!(open(&app), "talking at 2 m");
         move_to(&mut app, speaker, 8.1);

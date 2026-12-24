@@ -218,7 +218,8 @@ the focus, then the first. A map pans under it in both directions. The next step
 **Button legend** (off, `ui.legend.enabled`). With a pad in use, one line at the bottom of the open menu names its buttons and what they do in
 its present state, a trade's count dialog for one; a button that does nothing now is left out. The glyphs come from the live keymap and the
 pad's family, so a rebind shows at once; the words are the screens' own labels, localized. No line for mouse and keyboard, over play, or
-while an input is captured. A screen whose footer names its verbs already gives no list.
+while an input is captured. A screen whose footer names its verbs already gives no list,
+nor does the classic main menu, whose buttons stand at the bottom.
 
 **Keybinds screen (U6).** One keymap holds the UI actions and whatever a game registers
 (gameplay context), each with slots per device (keyboard/mouse, gamepad), defaults and the

@@ -7,7 +7,9 @@ use std::f32::consts::{FRAC_PI_2, PI};
 use std::sync::Arc;
 
 use bevy_app::{App, FixedUpdate};
+use bevy_ecs::change_detection::Tick;
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemChangeTick;
 use bevy_math::Vec3;
 use mw_game_core::player::{HOST_KEY, PlayerBody};
 use sf_action_bevy::ActionBody;
@@ -26,7 +28,8 @@ use sf_world::Location;
 use super::Walker;
 use super::directive_drive_tests::{HZ, spawn};
 use super::drive_tests::{app_with, home, nav_ws};
-use crate::greeting::{GreetSystems, Greeting, GreetingState, HELLO, HelloAsk};
+use crate::greeting::{GreetSystems, Greeting, GreetingState, GreetingsRead, HELLO, HelloAsk};
+use crate::performer::WalkerBody;
 use crate::physics::Dead;
 
 const PLAYER: PerceptTarget = PerceptTarget::Player(HOST_KEY);
@@ -337,4 +340,46 @@ fn a_talk_does_not_hold_someone_who_fights() {
     app.world_mut().entity_mut(e).insert(AiPin(Pin::Dialogue));
     follow(&mut app, player, e, Vec3::X * NEAR_M, HZ);
     assert!(!greeting(&app, e).holds());
+}
+
+/// The change tick just before the greetings decide, and what they wrote since: (greetings, bodies).
+#[derive(Resource, Default)]
+struct Writes(Tick, usize, usize);
+
+/// Nobody greets: each greeting is read on the full updates only, and no body is written.
+#[test]
+fn who_greets_nobody_is_read_on_full_updates_only() {
+    let (mut app, player) = app(true);
+    app.init_resource::<Writes>().add_systems(
+        FixedUpdate,
+        (
+            (|now: SystemChangeTick, mut w: ResMut<Writes>| w.0 = now.this_run()).before(GreetSystems::Decide).after(crate::reaction::ReactionSystems::React),
+            (|now: SystemChangeTick, mut w: ResMut<Writes>, all: Query<(Ref<Greeting>, Ref<WalkerBody>)>| {
+                let new = |t: Tick| t.is_newer_than(w.0, now.this_run());
+                let greetings = all.iter().filter(|(g, _)| new(g.last_changed())).count();
+                let bodies = all.iter().filter(|(_, b)| new(b.last_changed())).count();
+                w.1 += greetings;
+                w.2 += bodies;
+            })
+            .after(GreetSystems::Apply)
+            .before(crate::directive_drive::drive_directives),
+        ),
+    );
+    let all = [1, 2, 3].map(|key| npc(&mut app, key, 30.0, vec![]));
+    follow(&mut app, player, all[0], Vec3::Z * AWAY_M * 2.0, 2);
+    let seen = |app: &App| {
+        let w = app.world().resource::<Writes>();
+        (app.world().resource::<GreetingsRead>().0, w.1, w.2)
+    };
+    let (read_0, greetings_0, bodies_0) = seen(&app);
+    follow(&mut app, player, all[0], Vec3::Z * AWAY_M * 2.0, 100);
+    let (read, greetings, bodies) = seen(&app);
+    // 100 ticks hold six or seven full updates, for three people.
+    assert!((18..=21).contains(&(read - read_0)), "read {} times", read - read_0);
+    assert_eq!((greetings - greetings_0) as u64, read - read_0, "a greeting is written when it is stepped");
+    assert_eq!(bodies - bodies_0, 0, "bodies written");
+
+    // It still greets, and that writes its body.
+    assert!(until_asked(&mut app, player, all[0], Vec3::Z * NEAR_M, 1, 4 * FULL).is_some(), "it never greeted");
+    assert!(greeting(&app, all[0]).holds() && seen(&app).2 > bodies, "the hold is a write");
 }

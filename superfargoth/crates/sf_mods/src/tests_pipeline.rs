@@ -489,3 +489,24 @@ fn script_plans_and_stylesheets_follow_load_order() {
     assert_eq!(styles, [(id("notes"), VfsPath::new("ui/notes/style.css").unwrap())]);
     assert_eq!(kinds_for(&loaded.report, "notes"), [IssueKind::OptionalMissing { dependency: id("missing") }]);
 }
+
+/// A record file that is there but cannot be read this time is told apart from one that is wrong: the fingerprint is the same
+/// either way.
+#[test]
+fn a_record_file_that_could_not_be_read_is_marked_a_wrong_one_is_not() {
+    let dir = tempfile::tempdir().unwrap();
+    let manifest = basic("wool-mod", "[content]\nassets = [\"data\"]\nrecords = [\"records/wool.ron\", \"records/wrong.ron\"]");
+    let root = write_mod(dir.path(), "wool", &manifest, &[("data/records/wool.ron", "[]"), ("data/records/wrong.ron", "[ nonsense")]);
+    let repo = ModRepository::scan(&[dir.path().to_path_buf()], &[]);
+    let unread = |l: &LoadedProfile| l.report.unread().map(ToString::to_string).collect::<Vec<_>>();
+    let before = load(&repo, &["wool-mod"], &[&NativeRecords]);
+    assert!(before.report.has_errors(), "the wrong one is an error");
+    assert_eq!(unread(&before), Vec::<String>::new());
+    // Gone after the scan: listed, and no bytes.
+    std::fs::remove_file(root.join("data/records/wool.ron")).unwrap();
+    let loaded = load(&repo, &["wool-mod"], &[&NativeRecords]);
+    let after = unread(&loaded);
+    assert!(matches!(&after[..], [one] if one.contains("records/wool.ron: read failed")), "{after:?}, all: {:?}", loaded.report.issues);
+    let kind = |k: std::io::ErrorKind| could_not_read(&k.into());
+    assert!(kind(std::io::ErrorKind::PermissionDenied) && !kind(std::io::ErrorKind::InvalidData));
+}

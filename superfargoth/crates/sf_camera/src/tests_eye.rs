@@ -162,3 +162,24 @@ fn an_eye_held_back_through_its_body_knows_it() {
     assert!(enters_body(wish, Vec3::new(0.0, 1.55, 0.2), &chest, 0.05), "in it");
     assert!(enters_body(wish, Vec3::new(0.0, 1.55, -0.1), &chest, 0.05), "and out at its back");
 }
+
+/// A body that leans ahead running and stands up at a stop: with room ahead for that lean the eye stays where it was, without it
+/// the view is pulled back by all of it. A move that has the head itself is not held.
+#[test]
+fn a_stop_does_not_pull_the_eye_back() {
+    let fell = |ahead_least: f32| {
+        let p = EyeParams { ahead_least, ..EyeParams::from_values(sf_controller::sf_tunables::Def::default_value) };
+        let (mut rig, look) = (EyeRig::new(), Look::default());
+        let at = |rig: &mut EyeRig, lean: f32, period: Option<f32>, follow: Option<f32>| {
+            rig.striding(period);
+            (0..180).fold(0.0, |_, _| rig.update(HEAD.with_z(lean), look, follow, &p, DT).z)
+        };
+        let (stood, ran) = (at(&mut rig, 0.05, None, None), at(&mut rig, 0.2, Some(0.6), None));
+        let (stopped, seated) = (at(&mut rig, 0.05, None, None), at(&mut rig, 0.05, None, Some(1.0)));
+        assert!((seated - p.forward - 0.05).abs() < 1e-3, "{seated}");
+        (ran - stood, ran - stopped)
+    };
+    let (held, free) = (fell(0.2), fell(0.0));
+    assert!(held.0.abs() < 1e-3 && held.1.abs() < 1e-3, "{held:?}");
+    assert!((free.1 - 0.15).abs() < 1e-3, "{free:?}");
+}

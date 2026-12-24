@@ -624,6 +624,12 @@ impl AwarenessMeter {
         self.update_with(cfg, now, |_| {});
     }
 
+    /// Whether [`Self::update_with`] would change nothing, now or later: nothing known, heard or on its way.
+    #[must_use]
+    pub fn at_rest(&self) -> bool {
+        self.entries.is_empty() && self.pending.is_empty() && self.distraction.is_none()
+    }
+
     /// [`Self::update`], first delivering every pending notify due by `now` (in (due, target)
     /// order, each at its own due tick) and reporting each to `on_delivered`.
     pub fn update_with(
@@ -941,6 +947,31 @@ pub struct PlayerDetection {
     pub level: f32,
     /// Max band toward the player over the same actors.
     pub band: AwarenessBand,
+}
+
+/// What a sneak eye on the HUD tells the player (crime.md "Prompt and HUD"), least first.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Exposure {
+    /// Nobody is aware of them.
+    #[default]
+    Hidden,
+    /// Somebody looks, comes nearer or searches.
+    Caution,
+    /// Somebody knows where they are.
+    Detected,
+}
+
+impl AwarenessBand {
+    /// What an observer in this band means to the player.
+    #[must_use]
+    pub fn exposure(self) -> Exposure {
+        match self {
+            Self::Unaware => Exposure::Hidden,
+            Self::Curious | Self::Suspicious | Self::Searching => Exposure::Caution,
+            Self::Alerted => Exposure::Detected,
+        }
+    }
 }
 
 /// `PlayerDetection` for `player` over `meters`: the tier 2 and tier 1 actors that count (the

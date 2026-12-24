@@ -27,7 +27,8 @@ use sf_terrain::bake::{
     LAYER_KIND, LayerFile, LayerImage, LayerSource, PlacementFootprints, SOURCE_TILE_KIND, TerrainBake,
     TerrainBakeConfig, TerrainLayer, source_tile_record,
 };
-use sf_terrain::{FOOTPRINT_FEATHER, TerrainSource};
+use sf_terrain::{FOOTPRINT_FEATHER, LAYER_ARRAY_MAX_EDGE, LAYERS_BAKE_FLOOR_PX, LayerCap, TerrainSource};
+use sf_tunables::Tunables;
 use sf_vfs::Vfs;
 use sf_world::bake::WorldBake;
 use sf_world::{IndexParams, WorldspaceId};
@@ -39,10 +40,12 @@ pub mod layer_maps;
 
 use layer_maps::Convert;
 
-/// Largest edge of the terrain layer texture arrays (T6, textures.md §9): High's texture size, as
-/// HD land packs ship (2K). The bake never upsamples past the largest layer source (vanilla's 256²
-/// stays 256²); the game drops top levels per preset at load (`sf_terrain::LayerCap`).
-pub const LAYER_ARRAY_SIZE: u32 = 2048;
+/// Which terrain layer arrays to bake (T6, textures.md §9) for a game that starts with `texture_cap` (its preset's
+/// `texture.max_size_px`, `None`: no cap): what it loads, and no less than `terrain.layers.bake_floor_px`.
+pub fn ground_cap(texture_cap: Option<u32>, tunables: &Tunables) -> LayerCap {
+    let floor = tunables.id_of(&LAYERS_BAKE_FLOOR_PX).map_or(LAYERS_BAKE_FLOOR_PX.default_value(), |id| tunables.read(id));
+    LayerCap::preset(texture_cap).at_least(floor)
+}
 
 /// The exterior's terrain layers as an `sf_terrain` [`LayerSource`].
 pub struct MwLayers {
@@ -212,17 +215,21 @@ pub struct ExteriorReport {
     pub grounded: usize,
     pub far_proxy_activators: usize,
     pub terrain_products: usize,
+    /// Largest edge the terrain layer arrays were asked for: what the game loads ([`ground_cap`]).
+    pub ground_edge: u32,
     pub failures: Vec<(ProductKey, Arc<BakeError>)>,
 }
 
 /// Registers the world and terrain steps on `baker` (which already has the
 /// model steps and their products for `models`) and bakes the exterior.
+/// `ground`: the terrain layer arrays the game will load ([`ground_cap`]).
 pub fn bake_exterior(
     baker: &mut Baker,
     db: &RecordDb,
     terrain_source: Arc<dyn TerrainSource>,
     layers: Arc<MwLayers>,
     models: &[String],
+    ground: LayerCap,
 ) -> ExteriorReport {
     let mut report = ExteriorReport::default();
     let ext = ids::exterior();
@@ -266,14 +273,16 @@ pub fn bake_exterior(
     };
     footprints.set_worldspace(&ext, source.all_placements(&ext), &bounds_of, FOOTPRINT_FEATHER);
     // Riverbeds and other shapes the files cut into the ground (`sf.terrain.ground_shape`, terrain.md).
-    let ground = sf_terrain::GroundShapes::from_db(db);
-    for problem in &ground.problems {
+    let shapes = sf_terrain::GroundShapes::from_db(db);
+    for problem in &shapes.problems {
         eprintln!("{problem}");
     }
-    let bake = TerrainBake::new(terrain_source, Arc::new(footprints), layers, ground, terrain_config());
+    let bake = TerrainBake::new(terrain_source, Arc::new(footprints), layers, shapes, terrain_config());
     bake.register(baker);
-    report.terrain_products = bake.products(&ext, LAYER_ARRAY_SIZE).len();
-    report.failures.extend(bake.bake(baker, &ext, LAYER_ARRAY_SIZE));
+    let edge = bake.layers_edge(baker, LAYER_ARRAY_MAX_EDGE, &ground);
+    report.ground_edge = edge;
+    report.terrain_products = bake.products(&ext, edge).len();
+    report.failures.extend(bake.bake(baker, &ext, edge));
     report.terrain = t.elapsed();
     report
 }

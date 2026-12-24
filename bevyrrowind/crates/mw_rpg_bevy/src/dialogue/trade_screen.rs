@@ -48,7 +48,7 @@ use crate::inventory::ItemRecords;
 use crate::inventory_ui::{PcSlots, container_view, player_view};
 use crate::item_magic::ItemMagic;
 
-/// The trade screen's id (`SCREENS` in `dialogue.rs`).
+/// The trade screen's id (`records/screens.ron`).
 pub const TRADE_SCREEN: &str = "trade";
 
 /// On a trade screen's root: the session it shows and its provider.
@@ -323,7 +323,7 @@ mod tests {
     use super::super::services::tests::{
         MERCHANT, PLAYER, SELLER, barter, count, records, stack_of, test_sheets_with,
     };
-    use super::super::{add_ui_router, end_closed_talk, registry};
+    use super::super::{add_ui_router, end_closed_talk};
     use super::*;
     use crate::inventory::GOLD;
 
@@ -355,7 +355,7 @@ mod tests {
             .add_message::<DialogueRequestEvent>()
             .insert_resource(rpg)
             .insert_resource(ItemRecords(db))
-            .insert_resource(UiRegistryRes(registry()))
+            .insert_resource(UiRegistryRes(mw_boot_bevy::ui_screens::screens()))
             .init_resource::<ScreenStackRes>()
             .init_resource::<PcSlots>()
             .add_systems(
@@ -372,7 +372,7 @@ mod tests {
         app.world_mut()
             .resource_mut::<ScreenStackRes>()
             .0
-            .push(&registry(), "dialogue")
+            .push(&mw_boot_bevy::ui_screens::screens(), "dialogue")
             .unwrap();
         app.finish();
         (app, screen)

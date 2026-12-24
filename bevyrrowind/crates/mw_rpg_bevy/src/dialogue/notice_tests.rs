@@ -15,7 +15,7 @@ use sf_ui_bevy::{MessageBoxes, ScreenStackRes, Toasts};
 use sf_ui_screens::DialogueScreen;
 use tes3::esp::{Dialogue, DialogueInfo, DialogueType2, GameSetting, GameSettingValue, GlobalValue, GlobalVariable, MiscItem, Npc, Script, StartScript};
 
-use super::{ActiveTalk, NoSheets, Rpg, global_scripts, id, registry, script_audio, show_events};
+use super::{ActiveTalk, NoSheets, Rpg, global_scripts, id, script_audio, show_events};
 
 const GIVER: ActorKey = ActorKey(1);
 
@@ -133,7 +133,7 @@ fn talk(app: &mut App) {
     let (talk, view) = app.world_mut().resource_mut::<Rpg>().open(GIVER, &NoSheets).unwrap();
     let screen = app.world_mut().spawn(DialogueScreen::new(view)).id();
     app.insert_resource(ActiveTalk { talk, screen, cause: TalkCause::Activate });
-    app.world_mut().resource_mut::<ScreenStackRes>().0.push(&registry(), "dialogue").unwrap();
+    app.world_mut().resource_mut::<ScreenStackRes>().0.push(&mw_boot_bevy::ui_screens::screens(), "dialogue").unwrap();
 }
 
 fn ask_for_the_errand(app: &mut App) {

@@ -208,6 +208,13 @@ impl Store {
         self.manifest_path(profile).with_extension("finish")
     }
 
+    /// Whether `profile`'s last bake ended without a failure and with nothing left to look at again; not whether it still holds
+    /// ([`Self::last_finish`]).
+    #[must_use]
+    pub fn has_finish(&self, profile: &str) -> bool {
+        self.finish_path(profile).is_file()
+    }
+
     /// Whether a bake of `profile` under `stamp` would do nothing: the last one finished under the same stamp, the manifest is
     /// still its own, every product is in the store and the files in `beside` (folders under the store's root) are the same.
     /// Lists the object folders, one call per folder and no call per object.

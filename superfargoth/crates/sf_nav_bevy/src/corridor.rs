@@ -13,12 +13,13 @@ use sf_coords::WorldPos;
 use sf_ids::ActorKey;
 use sf_nav::{
     AgentClassId, CorridorConfig, CorridorLink, Goal, LinkCosts, LinkFailRules, LinkFails, NavError,
-    PathCorridor, PathPriority, PathQuery, PathStatus, PolyFlags, QueryFilter, RequestId, TraverseKind,
+    NavRing, NearTile, PathCorridor, PathPriority, PathQuery, PathStatus, PolyFlags, QueryFilter, RequestId, TileState, TraverseKind,
 };
 use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_world::{Location, WorldspaceId};
 
+use crate::residency::BakedNavRing;
 use crate::{NavDebugPaths, NavMeshes, NavQueries, NavSystems};
 
 /// `ai.nav.corridor.max_corners`: [`CorridorConfig::max_corners`]. `DetourCrowd`'s `DT_CROWDAGENT_MAX_CORNERS`
@@ -82,6 +83,17 @@ pub const CORRIDOR_REPAIR_NODES: Def<u32> = def!(count "ai.nav.corridor.repair_n
     .range(1, 512)
     .unit(Unit::Count)
     .help("Maximum node expansions for local corridor repair and topology optimization")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// `ai.nav.corridor.far_retry_s`: [`NavCorridorSettings::far_retry_s`]. A player on the move brings tiles in all the time, so
+/// this is what everybody without a way costs then: one search each per this time. Not measured.
+pub const CORRIDOR_FAR_RETRY_S: Def<f32> = def!(float "ai.nav.corridor.far_retry_s" = 10.0)
+    .range(1.0, 600.0)
+    .unit(Unit::Seconds)
+    .help("A walker without a full path asks again at most this often when navmesh tiles changed elsewhere")
     .source(Source::Guess)
     .scope(Scope::Dev)
     .net(Net::Gameplay)
@@ -175,6 +187,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &CORRIDOR_TOPOLOGY_PERIOD_S,
     &CORRIDOR_REPAIR_DRIFT_M,
     &CORRIDOR_REPAIR_NODES,
+    &CORRIDOR_FAR_RETRY_S,
     &LINK_REACH_M,
     &LINK_COST_VAULT_M,
     &LINK_COST_MANTLE_M,
@@ -189,6 +202,8 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
 #[derive(Resource, Clone, Debug, PartialEq)]
 pub struct NavCorridorSettings {
     pub config: CorridorConfig,
+    /// How long between two paths asked for because the mesh changed elsewhere than near the last answer's end, seconds.
+    pub far_retry_s: f32,
     /// How near its start a link is reached, meters.
     pub link_reach_m: f32,
     /// Extra walk meters by kind of link, on top of the walker's own ([`NavCorridor::filter`]).
@@ -209,6 +224,7 @@ impl Default for NavCorridorSettings {
                 repair_drift_m: CORRIDOR_REPAIR_DRIFT_M.default_value(),
                 repair_nodes: CORRIDOR_REPAIR_NODES.default_value(),
             },
+            far_retry_s: CORRIDOR_FAR_RETRY_S.default_value(),
             link_reach_m: LINK_REACH_M.default_value(),
             link_costs: LinkCosts::default()
                 .with_kind(TraverseKind::Vault, LINK_COST_VAULT_M.default_value())
@@ -273,6 +289,37 @@ struct LinkWait {
     answer: Option<LinkAnswer>,
 }
 
+/// What changed since a request whose answer named the tiles it ended near.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Change {
+    #[default]
+    Nothing,
+    /// The mesh, elsewhere, and this is the corridor's tick to ask again for that: the only way round may lead over a far tile.
+    Far,
+    /// One of those tiles.
+    Near,
+}
+
+/// What the last answer to a path request hung on.
+#[derive(Clone, Debug, Default)]
+struct LastAnswer {
+    /// No path, and a tile near its start or under its goal is being built: "not yet".
+    waiting: bool,
+    /// The tiles it ended near, when it failed or fell short ([`sf_nav::PathReply::near_end`]): with them, a change of one of
+    /// these re-arms at once, any other only now and then ([`Change::Far`]).
+    near: Option<Vec<NearTile>>,
+    changed: Change,
+    /// They were compared with the ring since the answer.
+    checked: bool,
+}
+
+impl LastAnswer {
+    /// One of the tiles is being built.
+    fn near_builds(&self) -> bool {
+        self.near.iter().flatten().any(|n| n.state == Some(TileState::Building))
+    }
+}
+
 /// Drives a [`Mover`] along a navmesh [`PathCorridor`] via [`PathFollower`] (`NV8`).
 #[derive(Component, Clone, Debug)]
 pub struct NavCorridor {
@@ -289,11 +336,13 @@ pub struct NavCorridor {
     /// The last path request or corridor step failed. While set, no request is issued until a
     /// re-arm: a new goal ([`Self::set_goal`] clears it) or a [`NavMeshes`] change since the last
     /// request (one retry per change, like Detour's `DT_CROWDAGENT_TARGET_FAILED` sticking until a
-    /// new target, plus UE's repath on navmesh update). A successful reply clears it.
+    /// new target, plus UE's repath on navmesh update). A successful reply clears it. A request that found no path beside
+    /// a tile still being built leaves it unset ([`Self::awaits_tiles`]).
     pub failed: Option<NavError>,
-    /// [`NavMeshes`] changed since the last request was issued (re-arms one retry while
-    /// [`Self::failed`] is set, and asks again at the end of a path that fell short).
+    /// [`NavMeshes`] changed since the last request was issued. Where nobody keeps count of tiles this re-arms one retry
+    /// while [`Self::failed`] is set, and asks again at the end of a path that fell short.
     mesh_changed_since_request: bool,
+    last: LastAnswer,
     waits: Option<LinkWait>,
     fails: LinkFails,
     /// The next path leads at least this far (m) from the goal, not to it ([`Self::set_away`]).
@@ -317,6 +366,7 @@ impl NavCorridor {
             arrived: false,
             failed: None,
             mesh_changed_since_request: false,
+            last: LastAnswer::default(),
             waits: None,
             fails: LinkFails::default(),
             away: None,
@@ -345,7 +395,7 @@ impl NavCorridor {
         self.corridor = None;
         self.pending = None;
         self.arrived = false;
-        self.failed = None;
+        self.forget_answer();
         self.follower.set_corridor_corners(&[], true);
     }
 
@@ -364,7 +414,7 @@ impl NavCorridor {
         }
         self.filter = filter;
         self.pending = None;
-        self.failed = None;
+        self.forget_answer();
         if self.waits.is_none() {
             self.corridor = None;
         }
@@ -382,7 +432,7 @@ impl NavCorridor {
         corridor.mark_needs_replan();
         self.goal = Some(goal);
         self.away = None;
-        self.failed = None;
+        self.forget_answer();
     }
 
     /// Clears the active goal and stops following.
@@ -392,7 +442,7 @@ impl NavCorridor {
         self.corridor = None;
         self.pending = None;
         self.arrived = false;
-        self.failed = None;
+        self.forget_answer();
         self.follower.set_corridor_corners(&[], true);
     }
 
@@ -433,9 +483,47 @@ impl NavCorridor {
         Some(off.x.hypot(off.z))
     }
 
-    /// No request in flight, and not failed (or a mesh change re-armed one retry).
+    /// The last answer is no path, or one that falls short, only for now: beside its end, or under the goal, a tile is still
+    /// being built ([`TileState::Building`]). The corridor asks again by itself once that tile is there or won't be, so
+    /// whoever gives up on [`Self::failed`] or [`Self::falls_short`] waits instead. The wait ends with the builds: every one
+    /// ends, also in a tile that failed.
+    #[must_use]
+    pub fn awaits_tiles(&self) -> bool {
+        self.last.waiting || (self.last.near_builds() && self.falls_short().is_some())
+    }
+
+    /// Whether what the last answer hung on is another now, so a new request may answer better.
+    fn rearmed(&self) -> bool {
+        if self.last.near.is_some() { self.last.changed != Change::Nothing } else { self.mesh_changed_since_request }
+    }
+
+    /// No request in flight, and the last one found a path (or was re-armed since).
     fn may_request(&self) -> bool {
-        self.pending.is_none() && (self.failed.is_none() || self.mesh_changed_since_request)
+        self.pending.is_none() && ((self.failed.is_none() && !self.last.waiting) || self.rearmed())
+    }
+
+    /// The last answer counts no longer.
+    fn forget_answer(&mut self) {
+        self.failed = None;
+        self.last = LastAnswer::default();
+    }
+
+    /// Takes in what changed since the last tick: the mesh, and the tiles the last answer ended near.
+    fn note_changes(&mut self, seen: &Changes) {
+        self.mesh_changed_since_request |= seen.mesh;
+        if let (Some(near), Some(ring)) = (&self.last.near, seen.ring)
+            && (seen.ring_changed || !self.last.checked)
+        {
+            self.last.checked = true;
+            if near.iter().any(|n| ring.state(&n.key) != n.state) {
+                self.last.changed = Change::Near;
+            }
+        }
+        // Not kept for a later tick: two in one period would be the more likely the longer a walk to the path's end takes.
+        if self.last.changed != Change::Near {
+            let far = self.mesh_changed_since_request && far_turn(self.actor, seen.tick, seen.far_period);
+            self.last.changed = if far { Change::Far } else { Change::Nothing };
+        }
     }
 
     /// The actor's filter with what links cost it now.
@@ -463,10 +551,17 @@ impl NavCorridor {
         if grounded && self.filter.uses_links() {
             self.waits = None;
             self.corridor = None;
-            self.failed = None;
-            if let Some(id) = self.pending.take() {
-                queries.cancel(id);
-            }
+            self.forget_answer();
+            self.take_back(queries);
+        }
+    }
+
+    /// Cancels the request in flight. What it was asked for still counts: the last answer is compared anew.
+    fn take_back(&mut self, queries: &mut NavQueries) {
+        if let Some(id) = self.pending.take() {
+            queries.cancel(id);
+            self.last.checked = false;
+            self.mesh_changed_since_request = true;
         }
     }
 
@@ -488,7 +583,28 @@ impl NavCorridor {
         let q = PathQuery::new(self.class, from, to, self.query_filter(settings));
         self.pending = Some(queries.request(self.actor, q, self.priority));
         self.mesh_changed_since_request = false;
+        self.last.changed = Change::Nothing;
     }
+}
+
+/// Whether `tick` is `actor`'s in a period of `period` ticks: one in each, spread over the actors.
+fn far_turn(actor: ActorKey, tick: u64, period: u64) -> bool {
+    // tunables: const (2^64 over the golden ratio: spreads keys that differ in their low bits only)
+    const SPREAD: u64 = 0x9E37_79B9_7F4A_7C15;
+    #[allow(clippy::cast_possible_truncation, reason = "both halves are mixed in")]
+    let key = (actor.0 ^ (actor.0 >> 64)) as u64;
+    let slot = (key.wrapping_mul(SPREAD) >> 32) % period.max(1);
+    tick % period.max(1) == slot
+}
+
+/// What a tick finds changed around every corridor.
+struct Changes<'a> {
+    tick: u64,
+    /// [`NavCorridorSettings::far_retry_s`] in ticks.
+    far_period: u64,
+    mesh: bool,
+    ring: Option<&'a NavRing>,
+    ring_changed: bool,
 }
 
 /// Steps [`NavCorridor`] components in `FixedUpdate` inside [`ControllerSystems::Drive`].
@@ -523,6 +639,9 @@ impl Plugin for NavCorridorPlugin {
         let _nodes = app
             .add_tunable(&CORRIDOR_REPAIR_NODES)
             .bind_resource(|s: &mut NavCorridorSettings, v| s.config.repair_nodes = v);
+        let _far = app
+            .add_tunable(&CORRIDOR_FAR_RETRY_S)
+            .bind_resource(|s: &mut NavCorridorSettings, v| s.far_retry_s = v);
         let _reach = app
             .add_tunable(&LINK_REACH_M)
             .bind_resource(|s: &mut NavCorridorSettings, v| s.link_reach_m = v);
@@ -561,6 +680,7 @@ fn drive_corridors(
     ctrl: Option<Res<ControllerSettings>>,
     settings: Res<NavCorridorSettings>,
     meshes: Option<Res<NavMeshes>>,
+    ring: Option<Res<BakedNavRing>>,
     mut queries: Option<ResMut<NavQueries>>,
     mut debug_paths: Option<ResMut<NavDebugPaths>>,
     mut movers: Query<(AnyOf<(&Mover, &NavBody)>, &mut MoveIntent, &mut NavCorridor, Has<Dormant>, Has<Held>)>,
@@ -571,12 +691,12 @@ fn drive_corridors(
         return;
     };
     // Tile loads/drops mutate `NavMeshes` through `ResMut` (residency, runtime patches).
-    let mesh_changed = meshes.is_changed();
-    let raw_dt = if time.delta_secs() > 0.0 {
-        time.delta_secs()
-    } else {
-        fixed_time.map_or(1.0 / 60.0, |t| t.timestep().as_secs_f32())
-    };
+    let ring_changed = ring.as_ref().is_some_and(DetectChanges::is_changed);
+    let step = fixed_time.map_or(1.0 / 60.0, |t| t.timestep().as_secs_f32());
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a few minutes of ticks at most")]
+    let far_period = (settings.far_retry_s / step).ceil() as u64;
+    let seen = Changes { tick: queries.tick(), far_period, mesh: meshes.is_changed(), ring: ring.as_ref().map(|r| r.ring()), ring_changed };
+    let raw_dt = if time.delta_secs() > 0.0 { time.delta_secs() } else { step };
     let dt = ctrl.map_or(raw_dt, |c| raw_dt.min(c.max_dt));
 
     for (body, mut intent, mut nav, dormant, held) in &mut movers {
@@ -585,9 +705,7 @@ fn drive_corridors(
             (None, Some(b)) => (b.position, &b.params, false),
             (None, None) => unreachable!("`AnyOf` matches at least one"),
         };
-        if mesh_changed && !nav.mesh_changed_since_request {
-            nav.mesh_changed_since_request = true;
-        }
+        nav.note_changes(&seen);
         let body = CorridorBody {
             position,
             params,
@@ -602,9 +720,7 @@ fn drive_corridors(
     }
     // A body another owner moves: whether the mesh changed, and the link it crosses is still there.
     for mut nav in &mut lent {
-        if mesh_changed && !nav.mesh_changed_since_request {
-            nav.mesh_changed_since_request = true;
-        }
+        nav.note_changes(&seen);
         if nav.at_link().is_some() {
             settle_link(&mut nav, &*meshes.0, queries, &settings);
         }
@@ -641,15 +757,11 @@ pub fn step_corridor(
         return if body.inactive { None } else { IDLE };
     }
     if body.inactive {
-        if let Some(id) = nav.pending.take() {
-            queries.cancel(id);
-        }
+        nav.take_back(queries);
         return None;
     }
     if nav.goal.is_none() {
-        if let Some(id) = nav.pending.take() {
-            queries.cancel(id);
-        }
+        nav.take_back(queries);
         nav.corridor = None;
         return IDLE;
     }
@@ -666,7 +778,8 @@ pub fn step_corridor(
     if !nav.arrived && needs_initial_or_replan && nav.may_request() {
         nav.request_path(queries, from.clone(), settings);
     }
-    let may_replan = nav.may_request();
+    let (may_replan, rearmed) = (nav.may_request(), nav.rearmed());
+    let build_ended = nav.last.changed == Change::Near && nav.awaits_tiles();
 
     let Some(c) = &mut nav.corridor else {
         return IDLE;
@@ -677,6 +790,7 @@ pub fn step_corridor(
             c.mark_needs_replan();
         }
         Err(e) => {
+            nav.forget_answer();
             nav.failed = Some(e);
             nav.corridor = None;
             return IDLE;
@@ -696,10 +810,12 @@ pub fn step_corridor(
         }
     }
 
-    // At the end of a path that fell short, a changed mesh (a tile came in) may lead on from there.
+    // At the end of a path that fell short, a tile that came in there may lead on. The body may have run past that end. A
+    // build that ended there is asked about at once, wherever the body is: it may never get to the end.
     let end = c.target().pos.delta_f32(body.position);
-    let at_short_end = c.status() == PathStatus::Partial && end.x.hypot(end.z) <= nav.follower.arrival_radius;
-    let needs_replan = c.needs_replan() || (at_short_end && nav.mesh_changed_since_request);
+    let at_end = c.corners().is_empty() || end.x.hypot(end.z) <= nav.follower.arrival_radius;
+    let may_lead_on = c.status() == PathStatus::Partial && (build_ended || (at_end && rearmed));
+    let needs_replan = c.needs_replan() || may_lead_on;
     let stop_at_end = c.stop_at_end() || at_link.is_some();
     let mut corners: Vec<WorldPos> = c.corners().iter().map(|l| l.pos).collect();
     if corners.is_empty() && stop_at_end {
@@ -715,9 +831,7 @@ pub fn step_corridor(
     if out.finished && stop_at_end && at_link.is_none() {
         nav.arrived = true;
         nav.corridor = None;
-        if let Some(id) = nav.pending.take() {
-            queries.cancel(id);
-        }
+        nav.take_back(queries);
         return IDLE;
     }
     Some(out.intent)
@@ -736,9 +850,7 @@ fn settle_link(
     let Some(answer) = w.answer else {
         w.lost |= !backend.is_valid_poly(w.link.poly, &nav.filter);
         // A path asked for before the link was reached starts on the wrong side of it.
-        if let Some(id) = nav.pending.take() {
-            queries.cancel(id);
-        }
+        nav.take_back(queries);
         return false;
     };
     let link = w.link.id;
@@ -749,7 +861,7 @@ fn settle_link(
         }
         nav.corridor = None;
         // The way failed, not the goal: one more try, whatever a request said before.
-        nav.failed = None;
+        nav.forget_answer();
     }
     true
 }
@@ -769,6 +881,7 @@ fn poll_pending_reply(
         return true;
     };
     nav.pending = None;
+    nav.last = LastAnswer { near: reply.near_end, ..LastAnswer::default() };
     match reply.result {
         Ok(mut path) => {
             if nav.away.take().is_some() && let Some(end) = path.waypoints.last() {
@@ -801,7 +914,8 @@ fn poll_pending_reply(
         }
         Err(NavError::MeshChanged) => true,
         Err(e) => {
-            nav.failed = Some(e);
+            nav.last.waiting = nav.last.near_builds();
+            nav.failed = (!nav.last.waiting).then_some(e);
             false
         }
     }

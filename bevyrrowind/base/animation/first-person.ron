@@ -41,11 +41,11 @@
     body_while: [Param("hand_ik_l"), Param("hand_ik_r"), Slot("upper"), Slot("full"), Carrying, Using],
 
     // Over the clips while moving, in step with the feet; the first that fits. `stances`: none listed is all of them. `plays`:
-    // the clips of another stance. Degrees: `raise` lifts the hands, `swing` takes them up and down, in turn or `together`.
-    // Morrowind has no sprint here, and its empty hands hang out of view.
+    // the clips of another stance. Degrees: `raise` lifts the hands, `swing` takes them up and down, in turn or `together`, `apart`
+    // takes each outward. Morrowind has no sprint here, and its empty hands hang out of view: they come into it in a sprint only
+    // (owner 2026-12-23).
     strides: [
-      (gait: Run, stances: ["none"], plays: Some("hh"), raise: -6, swing: 12),
-      (gait: Sprint, stances: ["none", "hh"], plays: Some("hh"), raise: 2, swing: 22),
+      (gait: Sprint, stances: ["none", "hh"], plays: Some("hh"), raise: 2, swing: 22, apart: 8),
       (gait: Sprint, stances: ["2c", "2w", "crossbow"], raise: 0, swing: 6, together: true),
       (gait: Sprint, raise: 0, swing: 12),
     ],

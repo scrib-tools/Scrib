@@ -47,8 +47,8 @@ fn app() -> App {
         .bind_resource(|b: &mut Budget, v| b.count = v);
     app.add_systems(
         Update,
-        |b: Res<Budget>, mut seen: ResMut<BudgetChanges>| {
-            if b.is_changed() {
+        |b: Option<Res<Budget>>, mut seen: ResMut<BudgetChanges>| {
+            if let Some(b) = b.filter(DetectChanges::is_changed) {
                 seen.0.push(b.fade_start);
             }
         },
@@ -95,6 +95,44 @@ fn a_set_per_layer_reaches_the_bound_resource_once() {
         assert!((app.world().resource::<Budget>().fade_start - v).abs() < 1e-6);
     }
     assert_eq!(app.world().resource::<Budget>().count, 4, "other binding untouched");
+}
+
+#[test]
+fn a_resource_that_comes_late_or_comes_back_gets_the_value_of_now() {
+    let mut app = app();
+    app.world_mut().remove_resource::<Budget>();
+    app.update();
+    set(&mut app, FADE.name(), "20", SetBy::Mod);
+    app.init_resource::<Budget>();
+    app.update();
+    assert!((app.world().resource::<Budget>().fade_start - 20.0).abs() < 1e-6);
+    assert_eq!(app.world().resource::<Budget>().count, 4);
+
+    // Gone while the value changes.
+    app.world_mut().remove_resource::<Budget>();
+    set(&mut app, FADE.name(), "30", SetBy::Mod);
+    app.update();
+    app.init_resource::<Budget>();
+    app.update();
+    assert!((app.world().resource::<Budget>().fade_start - 30.0).abs() < 1e-6);
+}
+
+/// Systems wait for a change of the store or of a bound resource: idle frames mark neither, also while a binding waits for its resource.
+#[test]
+fn idle_frames_mark_nothing_changed() {
+    #[derive(Resource, Default)]
+    struct Absent;
+    #[derive(Resource, Default)]
+    struct Woken(u32);
+    let mut app = app();
+    let _ = app.add_tunable(&CONTACT).bind_resource(|_: &mut Absent, _| {});
+    app.init_resource::<Woken>().add_systems(Update, |t: Res<Tunables>, b: Res<Budget>, mut woken: ResMut<Woken>| {
+        woken.0 += u32::from(t.is_changed()) + u32::from(b.is_changed());
+    });
+    (0..3).for_each(|_| app.update());
+    let before = app.world().resource::<Woken>().0;
+    (0..5).for_each(|_| app.update());
+    assert_eq!(app.world().resource::<Woken>().0, before);
 }
 
 #[test]

@@ -12,6 +12,8 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   worked out again only when `QuestLog::revision` or `Journal::revision` moved: the scripts' fixed tick marks `Rpg` changed every time), `DialogueSession` state machine (`dialogue.rs:182`), services (`service/`).
   No rules or formats: hooks `DialogueRules`, `EquipRules`, `LinkRules`, `ServiceRules`. All saved data is plain serde
   keyed by stable ids.
+- **Loot lists** (`sf_rpg/src/loot.rs`, `sf.rpg.loot`; spec rpg.md "Loot lists"): weighted, nested lists with conditions, checked at load, drawn from a
+  seed. No host uses them yet: Morrowind's levelled lists still run on `mw_rpg/src/levelled.rs`.
 - **Dialogue rules and barks** (`sf_rpg::rules`, `sf_rpg::barks`; spec dialogue-rules.md): a rule DB queried by
   concept (`RuleDb::select`), `DialogueMemory` (once, cooldown, recency, `memory.*`; save `sf/dialogue` v1) and the
   `BarkQueue` (cues in, TTL, urgency order, dedupe, gates, cap + pre-empt, query budget, `BarkLine` out; `run` in
@@ -140,11 +142,14 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   A spell is a sentence of words that `compile` (`sf_effects/src/words.rs`) makes into `SourceDef`s; limits `magic.words.*`
   (`WordLimits`). Tags: `EffectDef::grants` and `Effects::tags`, asked by `has_tag`; `needs` asks them at the landing
   (`sf_effects/src/facts.rs`). `run_casts` and
-  `run_triggers` (`sf_effects_bevy/src/magic.rs:62`) stand around `run_commands`: a `CastCommand` drives the casting clock (`run_cast`, `sf_effects/src/casting.rs:141`),
-  which says what it did in `CastStepMessage`; triggers (`fire`, `sf_effects/src/trigger.rs:152`) answer `TriggerFactMessage`s and landings with
+  `run_triggers` (`sf_effects_bevy/src/magic.rs`) stand around `run_commands`: a `CastCommand` drives the casting clock (`run_cast`, `sf_effects/src/casting.rs:141`),
+  which says what it did in `CastStepMessage`; only `run_casts` starts one and lists it in `ActiveCasts`, and it runs only for a command or a
+  listed clock (so do the host's `gone` and `aim`; its `report_blows` waits for a blow, `let_go` for a held button); triggers (`fire`, `sf_effects/src/trigger.rs:152`) answer `TriggerFactMessage`s and landings with
   `EffectOp::Release` on the next tick, within `magic.trigger.*`. The dead answer nothing but their death; a load drops both waiting messages (`mw_saves_bevy` `forget_commands`).
+- **The effect tick** (`sf_effects_bevy/src/lib.rs` `tick_sets`) goes over the characters listed in `TimedEffects` only, and not at all while
+  there is none. At rest only two empty loops of the effect step run (`end_failed_holds`, `publish_requests`); the others wait for their cause. A set reaches a character by `EffectCommand` or by inserting `Effects`; written into the component otherwise it is not ticked.
 - **Worn enchantments** (`mw_rpg_bevy/src/worn.rs`, switch `magic.worn.enabled`, off): each fixed tick `feed_worn` lists the
-  player's equipped constant enchantments as `WornSources`; `sf_effects::worn_ops` starts and ends the difference, so
+  player's equipped constant enchantments as `WornSources`; `sf_effects::worn_ops` starts and ends the difference when either side changed, so
   every way to lose an item and every load is covered. All ENCH types are mapped (`mw_effects/src/enchant.rs`), those made
   in play too (`worn::follow_records`, called by `created.rs`); living NPCs' worn items do nothing yet.
 - **The dead stay dead**: an op with cause `Effect` never raises a health pool depleted before the tick's commands, or by another cause
@@ -312,6 +317,8 @@ filter as 1 (the guards' pursuit lines, full fine); elsewhere `Alarmed` is still
 specs; check each ROADMAP line for status before relying on them.
 
 ## Crime host (`sf_crime_bevy`)
+At rest neither half runs: one condition per stage (`sf_crime_bevy/src/rest.rs`) and per adapter group
+(`mw_crime_bevy/src/rest.rs`). A new system goes in the group whose condition is true whenever it has work.
 `CrimeHostPlugin` (`superfargoth/crates/sf_crime_bevy/src/host.rs`, LW6) holds lock and trap state per placement
 (`ObjectLaws`: adapter base + changed overlay) and each player's `StolenLedger`. Its `lock_gate` runs in
 `ActivationSystems::Gates`: a held key opens and disarms, a locked object refuses `locked`, a trap refuses `trap_sprung`
