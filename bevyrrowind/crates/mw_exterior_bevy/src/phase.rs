@@ -18,7 +18,7 @@
 //!   frame), with the blackout's fade-out at zero length: the loading phase is black already.
 //!   Once the player is placed ([`TravelArrived`]) streaming starts there and the `InGame` check
 //!   above runs for that worldspace; the fade's hold shows the arrival as for a door. A load that
-//!   fails (corrupt or missing file) returns to `Frontend` (`warn!`), whose entry tears the
+//!   fails (corrupt or missing file), or whose place the content no longer has, returns to `Frontend` (`warn!`), whose entry tears the
 //!   half-built world down (`teardown.rs`) and opens the main menu again.
 
 use std::path::{Path, PathBuf};
@@ -169,6 +169,15 @@ fn loading_done(
     mut armed: Local<bool>,
 ) {
     if loading_save.is_some() || !matches!(*next, NextState::Unchanged) {
+        return;
+    }
+    if let Some(ws) = active.0.as_ref().filter(|ws| streaming.is_unavailable(ws)) {
+        // The fade has its own cap; the world goes once it is over.
+        if !fade.as_deref().is_some_and(FadeTransition::is_active) {
+            warn!("app phase: the start place {ws} is not in the loaded content (a mod that is gone?); back to the main menu");
+            *armed = false;
+            next.set(AppPhase::Frontend);
+        }
         return;
     }
     let resident = start_area_resident(&mut streaming, &active, burst.is_some(), &mut armed);

@@ -963,6 +963,8 @@ mod tests {
     /// The build and the model loads are looked after until all are there, never again.
     #[test]
     fn a_finished_groundcover_is_left_alone() {
+        // Nothing else starts the pool when this test runs alone.
+        AsyncComputeTaskPool::get_or_init(bevy::tasks::TaskPool::default);
         let mut world = World::new();
         let works = |world: &mut World| world.run_system_cached(still_building).unwrap();
         assert!(!works(&mut world), "--off groundcover");
