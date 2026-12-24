@@ -73,7 +73,8 @@ Kinds in `sf_fx`; no own record = id `default`.
 - **`sf.combat.hit_feel`** (built, `mw_player_bevy/src/hit_feel.rs`): row per class, tier, material; `vfx` = effect id. From
   `HitLanded`, feel on or off. Guard: its weapon's type; creature: blood type.
 - **`sf.fx.surface`** (built, `sf_combat_bevy/src/swing_world.rs`), id = surface name (`SurfaceNames`): `hit`. A ray a tick, body axis to
-  tip; once a swing, none after a body. Baked statics, terrain: `default` (unnamed).
+  tip; once a swing, none after a body. Baked statics, terrain: `default` (unnamed). A breakable: by
+  its material's name (`BlowLanded`), and not as a wall as well.
 - **`sf.fx.water`** (built, `mw_environment_bevy/src/water_fx.rs`), id `default`: `splash: [(from_j, effect)]`, `max_size`; ½mv², highest
   step. Size `(E/from_j)^¼`: the hollow costs π/4·ρgR⁴. Things: `EnteredWater`, once per floater, all its mass; people:
   the dry-to-wet edge, the last dry fall. Speed: the lesser of its own and that against the surface.

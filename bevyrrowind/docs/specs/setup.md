@@ -1,19 +1,43 @@
-# Setup: first-run setup screen and bring-your-own downloads
+# The first start: a setup screen inside the game
 
-Status: draft (owner idea 2026-10-26), design only; nothing built. Build after the Phase 3 animation lanes
-(ROADMAP "Setup screen"). Related: [animation-sources](animation-sources.md) (BYO clip manifest), mods.md
-("Mods directory and profiles"), bake.md, `superfargoth/plugins/sf_dlss` (DLSS ships as a separate plugin).
+Status: being built (2026-12-23, lane menu), headless only. Decided by the owner 2026-12-23: inside the game, no launcher; while it
+prepares the player sees progress and nothing else; no character making there. Downloads, licences and mod list import are
+a later part (below, "Later"). Related: bake.md "What bakes when", mods.md ("Mods directory and profiles"), menus.md.
 
-## Goal
+## What the player gets
 
-One place where a player makes the game ready, mostly in one click:
+1. No prepared data: this screen instead of the menu. Folder found: it is shown, one button starts. Not found: where it looked;
+   a folder is picked in the screen's own list, typed, or dropped on the window. A wrong one is refused with the reason. The choice
+   is kept in the user data folder and used by every later start and command (after `--morrowind` and `BEVYRROWIND_MORROWIND`).
+2. One bar, the step in plain words, the time left, computed from what was done and how long it took. No text names a number of minutes.
+3. A failure says what failed and offers another try; what is finished stays. When the data is usable all the same, the game can start.
+4. Stopping or closing is safe at any moment: products are written whole or not at all, and the next start finds the finished ones.
+5. Nothing changed: straight to the menu. A mod added or removed (another profile fingerprint): the same screen, only what changed is
+   made; the older data can be used as it is. Options: "Prepare again".
 
-1. point at their Morrowind install (and optionally an OpenMW/MO2 mod list to import);
-2. fetch the optional extras we can't ship (DLSS runtime, animation libraries such as LaFAN1, Quaternius packs);
-3. run the bakes (animation retargeting, navmesh, distant land, other `bevyrrowind bake` products) with progress;
-4. come back later ("check for new packs", "rebake") from Options.
+## Design
 
-Non-goals: hosting third-party files, scraping sites whose terms forbid it, an account system, auto-updating the game.
+- **Steps are records** (`ui.setup_step`): a check, an action, required or not. Two kinds. `Folder(holds: [...])`: right when it holds one of
+  the paths. `Work(run, stages)`: a verb the game registers in Rust, with its stages, their words and their weights in the file. One more
+  step over an existing verb, or one more folder, is a file.
+- **Read before any game data exists**, so from the base folders, not through a profile. A mod cannot change them on a first start.
+- **Progress** (`sf_ui` `Progress`): the worker says begin, count, end and asks whether to stop. Time left = weight left x (seconds spent / weight
+  done); parts that were ready count in neither, and then the text says "at most", since more may be ready.
+- **An own small app**, run before the game's: the game's app is built from the finished data (index, terrain, records), and one process can
+  hold only one window event loop. So when all is ready the program **starts itself again** with the same arguments and
+  ends; the menu opens. Not the seamless change the owner asked for first; they allowed this if it proves too large.
+- **No native folder dialog**: a pad cannot use one, and screens are full screen (owner's rule).
+- **Stopping inside a stage**: the bake's `Inputs` refuse with an I/O error once a stop is asked. sf_bake never keeps an I/O error as a result.
+- Framework: `sf_ui` (`progress.rs`, `setup.rs`), `sf_ui_screens` (`setup_screen.rs`). Morrowind: the records, the texts (Fluent), the verb over
+  `mw_boot_bevy::bake::run`, the folders `mw_install` looks at.
+
+## Open
+
+- A renderer that does not start: no screen can say so; the crash report and the command line are what is left.
+- Weights of the stages are guesses until a full run is timed; the estimate corrects itself while it runs.
+- A new version of a step's code does not change the fingerprint, so the start check misses it (bake.md gap 7).
+
+# Later: downloads and mod lists (draft of 2026-10-26, not part of the first start)
 
 ## Industry practice
 
@@ -26,12 +50,6 @@ Non-goals: hosting third-party files, scraping sites whose terms forbid it, an a
 
 ## Design (draft)
 
-- **Inside the game binary, not a separate launcher.** A setup screen built with the UI kit (`sf_ui`), shown before the
-  main menu on first run (or when a required step is missing) and reachable from Options. One binary to ship, one
-  settings file, same input handling. A thin external launcher stays possible later if a pre-GPU step ever needs it.
-- **Steps** are data: each has a check (done / missing / outdated), an action, and a required flag. Required: the
-  Morrowind install. Optional: everything else; the game always runs on a plain install (animation slots fall back to
-  Morrowind's KF clips, DLSS falls back to TAA).
 - **Sources manifest** (extends `bevyrrowind/base/animation/sources.ron` into a general one): per source its licence,
   official page, expected files, SHA-256, size, and a download kind:
   - `Direct(url)`: the licence allows fetching the original file (e.g. GitHub releases, Zenodo). One click: download,
@@ -42,16 +60,8 @@ Non-goals: hosting third-party files, scraping sites whose terms forbid it, an a
   - `Manual`: the user points at a file or folder they already have.
 - **Licences are shown before every download**, with "redistributable" or "bring your own" labels. Nothing we bake from
   a non-redistributable source ever leaves the player's machine (animation-sources.md principle 3).
-- **Bakes** run as one queue with per-step progress, cancel and resume (the bake cache already makes reruns cheap).
-  Policy, budget (≤ 3 min target on the owner's laptop, ceiling 5) and the progress events: superfargoth `bake.md`
-  "What bakes when". The screen reuses the start check: it opens by itself when the profile fingerprint is stale
-  (after a mod change, seconds), not only on first run. Required products block the menu ("Bake" / "Quit");
-  degradable ones may start the game with the feature off (owner question 2 in bake.md). The pipeline warm-up is the
-  queue's last row (`pipeline-warmup.md`). BYO downloads come before the bake so one pass covers them.
 - **Mod list import:** `Morrowind.ini` (built in `mw_install`), `openmw.cfg` content and data lines, MO2 profile
   (`modlist.txt` / `plugins.txt`) mapped onto our mods directory and profiles (mods.md).
-- **Framework split:** the step runner, download manager (direct / guided / manual, hash check, folder watch) and the
-  screen are game-agnostic (`sf_*`); Morrowind's steps, sources and texts are the adapter's.
 
 ## Open questions
 
@@ -59,4 +69,3 @@ Non-goals: hosting third-party files, scraping sites whose terms forbid it, an a
    redistributed and DLSS is a separate plugin package.
 2. Direct downloads from GitHub for LaFAN1: allowed (CC BY-NC-ND permits sharing unmodified copies); confirm per source.
 3. Where the library folder lives for players (today `BEVYRROWIND_ANIM_SOURCES`, else `<repo>/animation packs`).
-4. Do we need a pre-GPU fallback (a player whose GPU fails to start the renderer can't reach an in-game screen)?

@@ -189,6 +189,15 @@ pub const UPSCALING: Def<&'static str> = def!(choice "render.upscaling" = "off")
     .group(Group::Post)
     .lifetime(Lifetime::Recompile);
 
+/// `render.dlss.model`: the network DLSS runs ([`DlssModel`]). NVIDIA picks one per mode: `m` for performance, `l` for
+/// ultra-performance, `k` for the others; the heavier ones cost more GPU time for a sharper picture.
+pub const DLSS_MODEL: Def<&'static str> = def!(choice "render.dlss.model" = "default")
+    .choices(&["default", "e", "f", "j", "k", "l", "m"])
+    .help("DLSS network: default (NVIDIA's own per mode: performance runs m, quality k), or one for every mode; e and f are older, cheaper and deprecated")
+    .source(Source::Reference("NVIDIA DLSS SDK, nvsdk_ngx_defs.h, NVSDK_NGX_DLSS_Hint_Render_Preset"))
+    .group(Group::Post)
+    .lifetime(Lifetime::Live);
+
 /// The feature switch on [`UPSCALING`] (slice FS-2b): `off` drops the temporal resolve (TAA or DLSS)
 /// and its jitter and prepasses; the views go back to MSAA.
 pub const UPSCALING_SWITCH: FeatureSwitch = FeatureSwitch::choice(&UPSCALING, "off")
@@ -200,6 +209,7 @@ pub const UPSCALING_SWITCH: FeatureSwitch = FeatureSwitch::choice(&UPSCALING, "o
 /// This module's tunables.
 pub const TUNABLES: &[&dyn AnyDef] = &[
     &UPSCALING,
+    &DLSS_MODEL,
     &SUN_CASCADES,
     &SUN_DISTANCE,
     &SUN_LAMBDA,
@@ -258,6 +268,7 @@ impl Plugin for ShadowQualityPlugin {
                 u.0 = setting;
             }
         });
+        bind(app, &DLSS_MODEL, |m: &mut crate::upscale::DlssModel, v| *m = crate::upscale::DlssModel::parse(v));
         let ids = ViewQualityIds::register(app);
         app.add_feature_switch(&SUN_SOFT_SWITCH)
             .add_feature_switch(&sun_step::STEP_SWITCH)

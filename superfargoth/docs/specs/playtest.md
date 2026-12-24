@@ -143,6 +143,22 @@ Continue in a second app on the same folder. Two runs in about 20 s alone (4-cor
   say whose it is, and tests run side by side. A program that plays one file alone can add its log itself.
 - `start_again` waits until the game has ended itself (Quit writes `AppExit`), then the host builds it anew on the same folders and the steps go on.
 
+## As built (what the frames cost)
+
+- Every run also writes `<reports>/<name>-<seed>-frames.md`: a row for the whole run, one for its loading, one per step, with median, p99, max, stutters (and a minute),
+  and the medians of the main, render and GPU time and of the main thread's six stages. The counting is the benchmarks' (`sf_diag`).
+- Frame time is wall time from one `First` to the next: without a window `Time` is set by hand. Loading (the player waits) is no step's.
+- Without a window nothing is drawn: the page is the CPU's cost, one fixed tick a frame, and says so. With `--window` it is the game's frame rate without vsync and without
+  Bevy's 60 Hz for a window nobody is in (the page names pixels, present mode and start preset; the GPU column needs `diag.panel.gpu_timers`), held against
+  `diag.panel.target_ms`; a miss is written down, it does not make the run red. A step of under a second is not judged.
+- The run owns the gauges (`DiagCounters`), as a benchmark does, so the perf panel (F3) shows no stages during one, nor after it with `--stay`.
+- In a window the player's clock now stands still while the world loads, as it did without one.
+
+**Benches are playthroughs too** (FB-2), as data: `bench-fight` (level `fight-three`: the player against three for 20 s) and `bench-village` (level `village`:
+a walk among 18 people). The numbers are the rows of their `fight` and `go_to` steps. `fight` with `for_ticks` goes on with the next of that name after a
+death and is done when the time is up; a player who falls first makes the run red, and its page ends there. `start: Level(..)` opens a file of `base/levels/`
+as `view level:<name>` does, with the player in it. Neither has run with an install: whether the player lives for 20 s is a guess.
+
 ## As built (the game's side)
 
 **Nothing here has run in the real game: no install on the building machine.** Proven: the three files parse, every verb takes its arguments, keys are in
@@ -161,8 +177,8 @@ not been played against any screen.
 - `--window` ends with the file; with `--stay` the window stays and the keys are the person's. Closed before the last step it is red and says at which step of how many. It
   can't start the game a second time in one process: a file with `start_again` ends there, says so, and is no failure.
 
-**Missing:** m2 ends before the rat hunt (the door inside the house has no name a file can use; needs a place by record in `Guide`). m1 does not read the journal (its key
-is not in the keymap). m3 has no guarded stand before the death. Whether two runs of the real game agree is unmeasured.
+**Missing:** m2 ends before the rat hunt (the door inside the house has no name a file can use; needs a place by record in `Guide`). m2 reads the job in the journal before the save and
+again after Continue; m1 still compares nothing that only its save has. m3 has no guarded stand before the death. Whether two runs of the real game agree is unmeasured.
 `Says("Saved")` in m1 and m2 proves little: the date in the list of saves (`saves-stamp`) starts with the same word.
 
 ## Slices

@@ -1,0 +1,25 @@
+// Magic made of words (superfargoth magic.md "Record formats"): effects, the words that use them, and spells as sentences of
+// words. Off in the game until the owner passed them (`magic.words.enabled`); level `spell-words`. One more word or spell is a line
+// here or in a mod. Names: `l10n/`. A bolt names how it flies, with its speed: these effects have no
+// record of the old kind to take one from.
+[
+  define(kind: "sf.combat.projectile", id: "word_bolt", value: (speed: (15.0, 15.0), radius: 0.15, life_s: 10.0, owner_grace_s: 0.25)),
+  define(kind: "sf.effects.effect", id: "lab_burn", value: (does: Pool(pool: Fixed("health"), mode: Hurt), tags: ["element.fire"], flags: (harmful: true), title: "effect-lab-burn")),
+  define(kind: "sf.effects.effect", id: "lab_mend", value: (does: Pool(pool: Fixed("health"), mode: Heal), tags: ["timed"], title: "effect-lab-mend")),
+  define(kind: "sf.effects.effect", id: "lab_ward", value: (does: Mark, grants: ["state.warded"], title: "effect-lab-ward")),
+
+  define(kind: "sf.effects.word", id: "self", value: (title: "word-self", word: Travels(shape: OnSelf))),
+  define(kind: "sf.effects.word", id: "bolt", value: (title: "word-bolt", word: Travels(shape: Bolt("word_bolt")), cost_times: 1.5)),
+  define(kind: "sf.effects.word", id: "touch", value: (title: "word-touch", word: Travels(shape: Touch))),
+  define(kind: "sf.effects.word", id: "flame", value: (title: "word-flame", word: Does(effect: "lab_burn", magnitude: (8.0, 12.0)), tags: ["element.fire"], cost: 6.0, max: 3)),
+  define(kind: "sf.effects.word", id: "mend", value: (title: "word-mend", word: Does(effect: "lab_mend", magnitude: (5.0, 5.0), duration_s: 0.6), tags: ["timed"], cost: 2.0)),
+  define(kind: "sf.effects.word", id: "stronger", value: (title: "word-stronger", word: Changes(what: [(of: Magnitude, times: 1.5)]), cost_times: 1.6, max: 3)),
+  define(kind: "sf.effects.word", id: "wide", value: (title: "word-wide", word: Changes(what: [(of: Area, plus: 3.0)]), cost_times: 1.5)),
+  define(kind: "sf.effects.word", id: "when_struck", value: (title: "word-when-struck", cost: 4.0, learn: Rare,
+    word: Then(effect: "lab_ward", duration_s: 20.0, on: Struck, to: Other, cooldown_s: 0.5))),
+
+  define(kind: "sf.effects.spell", id: "ember_dart", value: (title: "spell-ember-dart", words: ["bolt", "flame"], casting: Instant)),
+  define(kind: "sf.effects.spell", id: "great_ember", value: (title: "spell-great-ember", words: ["bolt", "flame", "stronger", "stronger", "wide"], casting: WindUp(seconds: 1.5))),
+  define(kind: "sf.effects.spell", id: "mending_breath", value: (title: "spell-mending-breath", words: ["self", "mend"], casting: Held(every_s: 0.5, longest_s: 8.0))),
+  define(kind: "sf.effects.spell", id: "ember_ward", value: (title: "spell-ember-ward", words: ["self", "when_struck", "touch", "flame"], casting: Instant)),
+]

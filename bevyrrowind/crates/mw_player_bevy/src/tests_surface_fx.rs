@@ -2,10 +2,17 @@
 //! a made-up level, with the shipped records and rows of a saved file. Nothing is drawn here.
 
 use bevy_app::Last;
+use sf_combat_bevy::swing_path::{BladeSwept, SwingPathPlugin, SwingPathSystems};
 use sf_combat_bevy::{Combatant, HitLanded};
 use sf_console_bevy::sf_tunables_bevy::{SetBy, SetTunable, TunablesAppExt, TunablesPlugin};
 use sf_fx::{FX_ENABLED, FxPlace, FxRequest, PlayFx};
+use sf_coords::WorldTransform;
+use sf_interaction_bevy::sf_interaction::{BreakAction, DestructibleDef, Frame, InteractableDef, Stage, TagId};
+use sf_interaction_bevy::{Blow, BlowId, BlowSystems, BlowWay, DestructionRules, Destructibles, IndexChange, InteractionPlugin};
+use sf_physics_bevy::sf_physics::{BodyDesc, Layer, ShapeRef};
+use sf_physics_bevy::{Physics, PhysicsStreaming};
 use sf_records::{RecordFormat, apply_record_file};
+use sf_world::{PlacementId, WorldspaceId};
 
 use super::*;
 use crate::tests::Statics;
@@ -43,12 +50,18 @@ fn wall(words: &str) -> String {
 
 /// The armed player on `level`, its sword drawn, effects on; `with`: the feature is there at all.
 fn armed(level: &str, text: &str, with: bool) -> (App, Entity) {
+    armed_with(level, text, with, |_| {})
+}
+
+/// The same with `more` in the app.
+fn armed_with(level: &str, text: &str, with: bool, more: impl FnOnce(&mut App)) -> (App, Entity) {
     let (mut app, player) = armed_on(level, |app| {
         app.add_plugins(TunablesPlugin).add_message::<FxRequest>();
         let _ = app.add_tunable(&FX_ENABLED);
         if with {
             surface_fx::add::<Statics>(app, Some(records(text)));
         }
+        more(app);
         app.init_resource::<Asked>().add_systems(Last, |mut m: MessageReader<FxRequest>, mut asked: ResMut<Asked>| {
             asked.0.extend(m.read().map(|r| match r {
                 FxRequest::Play(p) => p.clone(),
@@ -166,4 +179,80 @@ fn the_fight_does_not_know() {
     let ((with, asked), (without, none)) = (fight(&near, true), fight(&near, false));
     assert!(asked > 0 && none == 0 && with.0.len() >= 2, "{asked} {none} {with:?}");
     assert_eq!(with, without);
+}
+
+const CRATE: PlacementId = PlacementId(7);
+
+/// The blade's way as a blow on objects (the game's own is `mw_rpg_bevy` `prop_blows`).
+fn blows(mut swept: MessageReader<BladeSwept>, mut out: MessageWriter<Blow>) {
+    out.write_batch(swept.read().map(|s| Blow {
+        id: BlowId { by: s.attacker.to_bits(), nr: u64::from(s.swing.0), part: s.hit },
+        amount: 8.0,
+        kind: TagId::of("zorping"),
+        culprit: None,
+        rays: s.rays.clone(),
+        radius: s.radius,
+        way: BlowWay::Swing,
+    }));
+}
+
+/// The armed player before the wall, which is a thing of `material` that takes `health`: a fixed body, met by the swing as a wall too.
+#[allow(clippy::default_trait_access)] // test fixture
+fn before_a_crate(material: Option<&str>, health: f32, text: &str) -> App {
+    let ws = WorldspaceId::new("walls");
+    let (mut app, _) = armed_with(&wall(r#"surface: "stone""#), text, true, |app| {
+        app.add_plugins((InteractionPlugin, SwingPathPlugin))
+            .init_resource::<Physics>()
+            .init_resource::<PhysicsStreaming>()
+            .add_systems(FixedUpdate, blows.after(SwingPathSystems).before(BlowSystems));
+    });
+    let pose = WorldTransform::from_pos(WorldPos::ORIGIN.offset(Vec3::new(0.0, 1.5, WALL_Z + 0.2)));
+    let mut physics = app.world_mut().resource_mut::<Physics>();
+    let body = physics.insert(&ws, &BodyDesc::fixed(pose, ShapeRef::Box(Vec3::new(3.0, 1.5, 0.2)), Layer::STATIC));
+    physics.worlds.set_active(Some(ws.clone()));
+    physics.world_mut(&ws).unwrap().refresh_queries();
+    app.world_mut().resource_mut::<PhysicsStreaming>().insert_placed(&ws, CRATE, body);
+    let gone = Stage { at: 0.0, model: None, debris: Default::default(), chunks: None, effect: None, on_break: BreakAction::SpillContents };
+    let destructible = DestructibleDef { health, stages: [gone].into_iter().collect(), ignore_external: false, loot: None, salvage: Default::default() };
+    let id = RecordId::new("made_up_crate");
+    let material = material.map(TagId::of);
+    let def = InteractableDef { id, slots: Vec::new(), verbs: Default::default(), material, destructible: Some(destructible), carry: None, adverts: Vec::new() };
+    app.world_mut().write_message(IndexChange::Insert { placement: CRATE, def: Arc::new(def), object: Frame::default(), owner: Entity::PLACEHOLDER, disabled: Default::default() });
+    frames(&mut app, 2);
+    app
+}
+
+/// One effect a swing, its material's and not the wall's, whether it breaks or stands; a mod's own row for a word no code knows.
+#[test]
+fn a_blow_on_a_breakable_shows_what_it_is_made_of_and_not_the_wall_it_is_too() {
+    let goo = r#"[define(kind: "sf.fx.surface", id: "zorpstuff", value: (hit: "my_goo"))]"#;
+    for (material, effect) in [
+        (Some("wood"), "hit_wood"),
+        (Some("clay"), "hit_stone"),
+        (Some("glass"), "hit_stone"),
+        (Some("cloth"), "hit_dust"),
+        (Some("straw"), "hit_wood"),
+        (Some("zorpstuff"), "my_goo"),
+        (Some("no_record"), "hit_dust"),
+        (None, "hit_dust"),
+    ] {
+        let mut app = before_a_crate(material, 1000.0, goo);
+        let asked = swing(&mut app, 2);
+        assert_eq!(ids(&asked), [effect; 2], "{material:?}");
+        assert!(asked[0].dir.distance(Vec3::NEG_Z) < 1e-2, "{asked:?}");
+    }
+    let mut app = before_a_crate(Some("zorpstuff"), 1.0, goo);
+    assert_eq!(ids(&swing(&mut app, 1)), ["my_goo"], "the blow that breaks it");
+    assert!(app.world().resource::<Destructibles>().get(CRATE).is_none_or(|d| d.gone));
+}
+
+/// What a blow does nothing to is only a wall; with effects off nothing is asked and nothing is left over.
+#[test]
+fn a_blow_that_does_nothing_leaves_the_wall_its_own() {
+    let mut app = before_a_crate(Some("wood"), 1000.0, "[]");
+    enable(&mut app, false);
+    assert_eq!(ids(&swing(&mut app, 1)), [""; 0], "off");
+    enable(&mut app, true);
+    app.world_mut().resource_mut::<DestructionRules>().set(TagId::of("zorping"), TagId::of("wood"), 0.0);
+    assert_eq!(ids(&swing(&mut app, 1)), ["hit_stone"]);
 }

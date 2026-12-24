@@ -998,6 +998,11 @@ fn shadow_stack_soft_pcf_contact_and_far_contracts() {
     app.update();
     assert!((app.world().resource::<PointShadowAtlasConfig>().soft_pcf_radius - 1.5).abs() < 1e-6);
 
+    assert!(cfg.merge_passes, "faces of a frame share a pass by default");
+    app.world_mut().write_message(SetTunable::new("shadow.lamp.atlas.merge_passes", "off", SetBy::Console));
+    app.update();
+    assert!(!app.world().resource::<PointShadowAtlasConfig>().merge_passes, "live tunable reaches the render config");
+
     let shadows = vendored("render/shadows.wesl");
     assert!(shadows.contains("if (pcf_radius_px <= 0.0)"), "shadows.wesl keeps 1-tap fast path when soft_pcf_radius == 0");
     assert!(shadows.contains("clamp(base_uv + o3, uv_min, uv_max)"), "shadows.wesl clamps every 4-tap PCF tap inside tile rect");

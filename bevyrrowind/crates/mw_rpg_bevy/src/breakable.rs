@@ -26,20 +26,32 @@
 //!   reference: only live, moved and spawned placements carry one here) keeps its store under the
 //!   dead id (warn): nothing is lost.
 //!
+//! - **Kept** ([`missed`]): what the player would miss loses no piece to the overkill and lies on the floor with no reset
+//!   stamp, as their own drops do, so nothing clears it: what a player put in (`RpgState::put_in`), what the content's
+//!   scripts, dialogue or its own script know by name ([`SpillHost::named`]), a record made in play, and a stack with a
+//!   property of its own. Its condition wears like any other's. Money that was in there stays ordinary loot (scripts name it all the time).
+//!
 //! - **Static** (`IN38c2`; interaction-destruction.md "Static removal"): a decorative `STAT` urn
 //!   is live like a container (`mw_scripts_bevy::LiveStatics`): `remove_live` drops its `Fixed`
 //!   collider, removes it from the overlay and despawns its `LiveRoot` when it was entity-drawn;
 //!   then `Streaming::hide_covered` stops the static scene drawing it (its instances inactive,
 //!   one way). It spills nothing (not a `CONT`).
 //! - **Reset** (`IN15b`; world-reactions.md "Reset and persistence"): with the world's
-//!   `OverlayReset`, an authored placement's removal is stamped `Broken` and each spilled stack
+//!   `OverlayReset`, an authored placement's removal is stamped `Broken` and each spilled stack that is not kept
 //!   `Ephemeral`, so the next load of their cell after the window brings the object back (its store
 //!   seeded again when opened) and clears the junk.
+//!
+//! - **Told** ([`Broke`]): a break that took its object out, with its culprit, says what was destroyed for good, once: the crime
+//!   host makes it an offence when the object was someone's (`mw_crime_bevy`).
+//!
+//! - **Whose** ([`CameOut`]): what spills belongs to whom the container belonged, and what stays of a broken stack to whom the stack
+//!   did; what a player put in stays theirs.
 //!
 //! Not yet (own rows): loot, salvage and the stage effect; a model swap stage (no adapter def has
 //! one: `IN38a` gives one removing stage), debris (`IN1c`), urns kept out of the precombine (`IN38c3`).
 //! Classic rules: no destructible defs, no `Destroyed`, nothing runs.
 
+use std::collections::BTreeMap;
 use std::sync::PoisonError;
 
 use bevy_app::{App, FixedUpdate};
@@ -51,7 +63,7 @@ use mw_interaction::{LOOSE_STATE_OWNER, LooseItem, SpillParams, health_loss, kep
 use mw_rpg::{ATTR_CHARGE, ATTR_HEALTH, ATTR_RESTOCK, MwItemClass, item_health, trade_item};
 use mw_scripts_bevy::{ActivePlacement, ActivePlacements, LiveRoot};
 use sf_coords::WorldTransform;
-use sf_interaction_bevy::sf_interaction::{self, BreakAction};
+use sf_interaction_bevy::sf_interaction::{self, BreakAction, UserKey};
 use sf_interaction_bevy::{DebrisSystems, DestroySystems, Destroyed, Destructibles};
 use sf_physics_bevy::{ItemMotion, ItemPivot};
 use sf_records::{RecordDb, RecordId};
@@ -61,7 +73,8 @@ use sf_world::{IndexedPlacement, Placement, PlacementClass, PlacementFlags, Plac
 use sf_world_bevy::{OverlayReset, PlacementSpawners, SpawnWhenReady, Streaming, WorldOverlay};
 use tes3::esp::Container;
 
-use crate::dialogue::{Rpg, WorldSheets, item_memory};
+use crate::created::CreatedRecords;
+use crate::dialogue::{Rpg, WorldSheets, base_script, item_memory};
 use crate::inventory::{ItemRecords, RefOwners, container_store, is_gold, player_level};
 
 /// What a removing break did to its placement.
@@ -75,16 +88,46 @@ pub enum Removal {
     Gone,
 }
 
-/// The spill's tunables, read when a break releases: the host passes the adapter's live values
-/// (`mw_interaction_bevy` `BreakSettings`); this crate does not depend on that shell.
+/// What the adapter's shell tells a spill, read when a break releases (`mw_interaction_bevy` `breakable.rs`: this crate does
+/// not depend on that shell).
 #[derive(Resource, Clone, Copy)]
-pub struct SpillSource(pub fn(&World) -> SpillParams);
+pub struct SpillHost {
+    /// The live tunables.
+    pub params: fn(&World) -> SpillParams,
+    /// Whether the content's scripts or dialogue know this item by name.
+    pub named: fn(&World, &RecordId) -> bool,
+}
 
-/// Registers the hook (host; the app calls it with the inventory), reading the spill's tunables
-/// through `spill`.
-pub fn add(app: &mut App, spill: fn(&World) -> SpillParams) {
-    app.insert_resource(SpillSource(spill))
+impl Default for SpillHost {
+    /// The default values, and no item known by name.
+    fn default() -> Self {
+        Self { params: |_| SpillParams::default(), named: |_, _| false }
+    }
+}
+
+/// Someone broke a placement out of the world.
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct Broke {
+    pub placement: PlacementId,
+    pub culprit: UserKey,
+    /// What is destroyed for good: the object itself, and the pieces its spill lost.
+    pub lost: Vec<(RecordId, u32)>,
+}
+
+/// A piece of what was `from` or in it lies in the world by itself now, and belongs to whom that belonged (the crime host's to say).
+/// Not told of what a player put in: that stays theirs.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CameOut {
+    pub from: PlacementId,
+    pub piece: PlacementId,
+}
+
+/// Registers the hook (host; the app calls it with the inventory).
+pub fn add(app: &mut App, host: SpillHost) {
+    app.insert_resource(host)
         .add_message::<Destroyed>()
+        .add_message::<Broke>()
+        .add_message::<CameOut>()
         .add_systems(FixedUpdate, apply_breaks.after(DestroySystems::Release).after(DebrisSystems::Spawn));
 }
 
@@ -96,8 +139,15 @@ fn apply_breaks(world: &mut World, reader: &mut SystemState<MessageReader<'stati
         let spills = stage_spills(world, &b);
         let (how, spot) = take_out(world, b.placement);
         info!("break {:032x} stage {}: {how:?}", b.placement.0, b.stage);
-        if spills != Some(false) && how != Removal::Gone {
-            spill(world, &b, how, spot);
+        if how == Removal::Gone {
+            continue;
+        }
+        let mut lost: Vec<(RecordId, u32)> = spot.iter().map(|s| (s.placement.base.id.clone(), 1)).collect();
+        if spills != Some(false) {
+            lost.extend(spill(world, &b, how, spot));
+        }
+        if let Some(culprit) = b.culprit {
+            world.write_message(Broke { placement: b.placement, culprit, lost });
         }
     }
 }
@@ -175,8 +225,16 @@ fn leave_rest(world: &mut World, how: Removal, spot: &Spot, rest: Rest) {
         }
         placement
     };
+    tell(world, spot.placement.id, &[placement.id]);
     if how == Removal::Live {
         spawn_live(world, &spot.worldspace, vec![placement]);
+    }
+}
+
+/// Says that `pieces` came out of `from`.
+fn tell(world: &mut World, from: PlacementId, pieces: &[PlacementId]) {
+    if let Some(mut told) = world.get_resource_mut::<Messages<CameOut>>() {
+        told.write_batch(pieces.iter().map(|&piece| CameOut { from, piece }));
     }
 }
 
@@ -230,32 +288,36 @@ fn hide_static(world: &mut World, a: &ActivePlacement) {
     debug!("break {:032x}: static {}", id.0, if hidden { "hidden in the scene" } else { "entity-drawn" });
 }
 
-/// Lands the store of broken container `b.placement` on the floor (module docs, "Spill").
-fn spill(world: &mut World, b: &sf_interaction::Destroyed, how: Removal, spot: Option<Spot>) {
+/// Lands the store of broken container `b.placement` on the floor (module docs, "Spill"). Returns the pieces it destroyed.
+fn spill(world: &mut World, b: &sf_interaction::Destroyed, how: Removal, spot: Option<Spot>) -> Vec<(RecordId, u32)> {
     let Some(spot) = spot else {
         warn!("spill {:032x}: no transform known, its contents stay keyed by it", b.placement.0);
-        return;
+        return Vec::new();
     };
-    let Some(db) = world.get_resource::<ItemRecords>().map(|r| r.0.clone()) else { return };
+    let Some(db) = world.get_resource::<ItemRecords>().map(|r| r.0.clone()) else { return Vec::new() };
     let record = spot.placement.base.id.clone();
     if db.get::<Container>(&record).is_none() || !world.contains_resource::<Rpg>() {
-        return;
+        return Vec::new();
     }
-    let params = world.get_resource::<SpillSource>().map_or_else(SpillParams::default, |s| (s.0)(world));
+    let host = world.get_resource::<SpillHost>().copied().unwrap_or_default();
+    let params = (host.params)(world);
     let level = player_level(&WorldSheets(world));
     let owned = world.get_resource::<RefOwners>().is_some_and(|o| o.0.contains(&b.placement));
     let key = ActorKey(b.placement.0);
-    let stacks = {
+    let (stacks, put_in) = {
         let mut rpg = world.resource_mut::<Rpg>();
         container_store(&mut rpg.state, &db, key, &record, level);
-        rpg.state.inventories.remove(&key).map(|c| c.loadout.inventory().stacks().to_vec()).unwrap_or_default()
+        let stacks = rpg.state.inventories.remove(&key).map(|c| c.loadout.inventory().stacks().to_vec()).unwrap_or_default();
+        (stacks, rpg.state.put_in.0.remove(&key).unwrap_or_default())
     };
-    let loose = spill_stacks(&db, &stacks, b.seed, b.overkill, owned, &params);
+    let kept = |s: &ItemStack| put_in.contains(&s.item) || missed(world, &db, host, s);
+    let loose = spill_stacks(&db, &stacks, b.seed, b.overkill, owned, kept, &params);
     let mut placed = Vec::with_capacity(loose.len());
+    let mut theirs = Vec::new();
     let reset = world.get_resource::<OverlayReset>();
     if let Some(overlay) = world.get_resource::<WorldOverlay>() {
         let mut overlay = overlay.0.write().unwrap_or_else(PoisonError::into_inner);
-        for (index, (item, loose)) in (0u64..).zip(&loose) {
+        for (index, Spilled { item, loose, kept }) in (0u64..).zip(&loose) {
             let at = scatter(b.seed, index, &params);
             let pos = spot.placement.transform.pos.offset(at.offset);
             let transform = WorldTransform { pos, rotation: at.rotation, ..WorldTransform::IDENTITY };
@@ -263,16 +325,35 @@ fn spill(world: &mut World, b: &sf_interaction::Destroyed, how: Removal, spot: O
                 warn!("spill {:032x}: {item} has no placeable record, lost", b.placement.0);
                 continue;
             };
-            if let Some(reset) = reset {
+            if let Some(reset) = reset.filter(|_| !kept) {
                 reset.stamp(&mut overlay, placement.id, ResetClass::Ephemeral);
+            }
+            if !put_in.contains(item) {
+                theirs.push(placement.id);
             }
             placed.push(placement);
         }
     }
+    tell(world, b.placement, &theirs);
     info!("spill {:032x}: {} of {} stacks", b.placement.0, placed.len(), stacks.len());
     if how == Removal::Live {
         spawn_live(world, &spot.worldspace, placed);
     }
+    destroyed(&stacks, &loose)
+}
+
+/// The pieces of `stacks` that `left` does not have, by item.
+fn destroyed(stacks: &[ItemStack], left: &[Spilled]) -> Vec<(RecordId, u32)> {
+    let mut lost: BTreeMap<&RecordId, u32> = BTreeMap::new();
+    for s in stacks {
+        *lost.entry(&s.item).or_default() += s.count;
+    }
+    for l in left {
+        if let Some(n) = lost.get_mut(&l.item) {
+            *n = n.saturating_sub(l.loose.count);
+        }
+    }
+    lost.into_iter().filter(|(_, n)| *n > 0).map(|(item, n)| (item.clone(), n)).collect()
 }
 
 /// Puts `loose` pieces of `item` in the world as one spawned placement, awake so it falls and
@@ -351,31 +432,64 @@ pub(crate) fn spawn_live(world: &mut World, ws: &WorldspaceId, placed: Vec<Place
     });
 }
 
+/// Whether the player would miss `stack` whoever put it there (module docs, "Kept").
+fn missed(world: &World, db: &RecordDb, host: SpillHost, stack: &ItemStack) -> bool {
+    let own = |k: &RecordId| ![ATTR_HEALTH, ATTR_CHARGE, ATTR_RESTOCK].contains(&k.as_str());
+    let made = || world.get_resource::<CreatedRecords>().is_some_and(|c| c.is_made(&stack.item));
+    stack.attrs.iter().any(|(k, _)| own(k))
+        || made()
+        || base_script(db, &stack.item).is_some()
+        || (!is_gold(&stack.item) && (host.named)(world, &stack.item))
+}
+
+/// One stack a broken container leaves on the floor.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Spilled {
+    pub item: RecordId,
+    pub loose: LooseItem,
+    /// Never destroyed, never cleared (module docs, "Kept").
+    pub kept: bool,
+}
+
 /// What each of a broken container's `stacks` leaves on the floor, in store order (a stack that
 /// loses every piece is left out): the pieces kept ([`kept_count`] of [`lost_fraction`]`(overkill)`,
-/// gold whole) and, for weapons and armour with a condition, the condition left after
+/// gold and what `kept` says whole) and, for weapons and armour with a condition, the condition left after
 /// [`health_loss`] (`None` = full); its other properties ([`loose_extra`]) as they are. A restocking stack spills its count once: the loose item
 /// carries no restock mark.
 #[must_use]
-pub fn spill_stacks(db: &RecordDb, stacks: &[ItemStack], seed: u64, overkill: f32, owned: bool, p: &SpillParams) -> Vec<(RecordId, LooseItem)> {
+pub fn spill_stacks(
+    db: &RecordDb,
+    stacks: &[ItemStack],
+    seed: u64,
+    overkill: f32,
+    owned: bool,
+    kept: impl Fn(&ItemStack) -> bool,
+    p: &SpillParams,
+) -> Vec<Spilled> {
     let lost = lost_fraction(overkill, p);
     let health_key = RecordId::new(ATTR_HEALTH);
     (0u64..)
         .zip(stacks)
         .filter_map(|(index, s)| {
-            let count = kept_count(s.count, lost, spill_draw(seed, index, draw::COUNT), is_gold(&s.item));
+            let kept = kept(s);
+            let count = kept_count(s.count, lost, spill_draw(seed, index, draw::COUNT), kept || is_gold(&s.item));
             if count == 0 {
                 return None;
             }
             let max = trade_item(db, &s.item)
                 .filter(|t| matches!(t.class, MwItemClass::Weapon | MwItemClass::Armor))
                 .and_then(|t| t.max_health);
-            let health = max.and_then(|max| {
-                let wear = health_loss(overkill, max, p);
-                let recorded = s.attrs.get(&health_key).is_some();
-                (recorded || wear > 0).then(|| (item_health(&s.attrs, max) - wear).max(0))
-            });
-            Some((s.item.clone(), LooseItem { count, owned, health, charge: charge_left(&s.attrs), extra: loose_extra(&s.attrs) }))
+            let recorded = s.attrs.get(&health_key);
+            let health = match (max, recorded) {
+                (Some(max), _) => {
+                    let wear = health_loss(overkill, max, p);
+                    (recorded.is_some() || wear > 0).then(|| (item_health(&s.attrs, max) - wear).max(0))
+                }
+                // What a lockpick or probe has left: its uses, which a break does not touch.
+                (None, Some(AttrValue::Int(left))) => i32::try_from(*left).ok(),
+                (None, _) => None,
+            };
+            Some(Spilled { item: s.item.clone(), loose: LooseItem { count, owned, health, charge: charge_left(&s.attrs), extra: loose_extra(&s.attrs) }, kept })
         })
         .collect()
 }

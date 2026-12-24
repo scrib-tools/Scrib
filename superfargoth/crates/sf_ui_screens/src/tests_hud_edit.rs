@@ -162,6 +162,26 @@ fn a_pad_moves_scales_fades_and_hides_and_back_restores_all() {
     assert_eq!(drawn(&mut app, "hud.compass"), compass);
 }
 
+/// The screen says its buttons in its own line, the pad's as well: the legend adds no second one.
+#[test]
+fn its_own_line_names_the_pads_buttons_and_the_legend_none() {
+    let mut app = hud_app(SCREENS[1], 1.0, &PARTS);
+    app.insert_resource(LegendShown(true));
+    open(&mut app);
+    let hint = |app: &mut App| {
+        let mut lines = app.world_mut().query::<(&UiClass, &Text)>();
+        lines.iter(app.world()).find(|(c, _)| c.0.split_whitespace().any(|c| c == "sf-hud-edit-hint")).expect("the line").1.0.clone()
+    };
+    let keys = hint(&mut app);
+    let pad = app.world_mut().spawn(Gamepad::default()).id();
+    press(&mut app, pad, GamepadButton::RightTrigger);
+    assert_eq!(app.world().resource::<InputMode>().0, sf_ui::Device::Gamepad);
+    let on_pad = hint(&mut app);
+    assert!(!on_pad.is_empty() && on_pad != keys, "{keys:?} {on_pad:?}");
+    let bars = app.world_mut().query_filtered::<&Node, With<Legend>>().iter(app.world()).map(|n| n.display).collect::<Vec<_>>();
+    assert!(!bars.is_empty() && bars.iter().all(|d| *d == Display::None), "{bars:?}");
+}
+
 #[test]
 fn resets_and_undo_and_a_hidden_part_found_again() {
     let mut app = editing(SCREENS[1]);
@@ -261,7 +281,7 @@ struct Mouse {
 impl Mouse {
     /// `app` with a mouse, on a screen of `dpi` physical pixels to one of the window's.
     fn new(app: &mut App, dpi: f32) -> Self {
-        let window = app.world_mut().spawn((Window::default(), PrimaryWindow)).id();
+        let window = app.world_mut().spawn((Window { resolution: SCREENS[1].into(), ..default() }, PrimaryWindow)).id();
         app.world_mut().spawn(PointerId::Mouse);
         // Nothing here passes a node's visibility down, and the picking skips what nobody can see.
         app.add_systems(PostUpdate, |mut nodes: Query<&mut InheritedVisibility>| nodes.iter_mut().for_each(|mut n| *n = InheritedVisibility::VISIBLE));
@@ -376,6 +396,26 @@ fn back_in_the_middle_of_a_drag_puts_the_part_back() {
     mouse.go(&mut app, Vec2::new(300.0, 300.0));
     mouse.release(&mut app);
     assert!(player(&app).parts.is_empty() && !screen(&mut app).holds());
+}
+
+/// Moved, then made larger with the wheel, still held: Back takes back both.
+#[test]
+fn back_after_the_wheel_puts_the_held_part_back_too() {
+    let (mut app, mut mouse) = with_mouse(1.0, 1.0);
+    mouse.drag(&mut app, "hud.compass", Vec2::new(-200.0, -200.0));
+    mouse.release(&mut app);
+    let kept = player(&app).clone();
+    tap(&mut app, KeyCode::Enter);
+    assert!(screen(&mut app).holds());
+    tap(&mut app, KeyCode::ArrowLeft);
+    let at = middle(&mut app, "hud.compass");
+    mouse.go(&mut app, at);
+    mouse.turn(&mut app, 1.0);
+    mouse.turn(&mut app, 1.0);
+    assert!(screen(&mut app).holds() && player(&app).parts["hud.compass"].scale.is_some());
+    tap(&mut app, KeyCode::Escape);
+    assert!(is_open(&app) && !screen(&mut app).holds());
+    assert_eq!(player(&app), kept);
 }
 
 #[test]

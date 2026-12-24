@@ -117,7 +117,7 @@ fn is_player(owner: StatOwner) -> bool {
 
 /// Combat uses (module docs): the player's hits, blocks and the armour that took a blow.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn combat_uses(
+pub(crate) fn combat_uses(
     mut hits: MessageReader<HitLanded>,
     mut cues: MessageReader<HitFeelCue>,
     records: Res<DefenseRecords>,
@@ -250,7 +250,7 @@ pub(crate) fn add(app: &mut App) {
     app.add_systems(
         FixedUpdate,
         (
-            combat_uses.after(CombatSystems::Apply).run_if(resource_exists::<DefenseRecords>).run_if(resource_exists::<Messages<HitLanded>>).run_if(resource_exists::<Messages<HitFeelCue>>),
+            combat_uses.in_set(crate::hit_feel::HitSystems).after(CombatSystems::Apply).run_if(resource_exists::<DefenseRecords>).run_if(resource_exists::<Messages<HitLanded>>).run_if(resource_exists::<Messages<HitFeelCue>>),
             movement_uses.run_if(resource_exists::<Time<Fixed>>),
             raise_toasts.run_if(resource_exists::<Messages<StatMessage>>),
         ),

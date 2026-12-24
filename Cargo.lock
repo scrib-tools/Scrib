@@ -700,8 +700,6 @@ dependencies = [
 [[package]]
 name = "bevy_camera"
 version = "0.20.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bf4437e702d23468c52a80b5dab68409b41aad7e4973c09e15b2388530704704"
 dependencies = [
  "bevy_app",
  "bevy_asset",
@@ -1460,8 +1458,6 @@ dependencies = [
 [[package]]
 name = "bevy_light"
 version = "0.20.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a8454efb3391cff0b059470779e6bd4f2147c549833fa36e489f9b51019d7a0a"
 dependencies = [
  "bevy_app",
  "bevy_asset",
@@ -5982,6 +5978,7 @@ dependencies = [
  "mw_base",
  "mw_crafting",
  "mw_install",
+ "mw_interaction",
  "mw_records",
  "mw_rpg",
  "mw_vfs",
@@ -6001,6 +5998,7 @@ dependencies = [
  "sf_map",
  "sf_map_bake",
  "sf_mods",
+ "sf_nav",
  "sf_records",
  "sf_rpg",
  "sf_stats",
@@ -6118,6 +6116,7 @@ dependencies = [
  "sf_view_bevy",
  "sf_world",
  "sf_world_bevy",
+ "tempfile",
  "tes3",
  "workspace-hack",
 ]
@@ -9499,6 +9498,7 @@ dependencies = [
  "gltf",
  "meshopt",
  "postcard",
+ "rayon",
  "serde",
  "sf_bake",
  "tempfile",
@@ -9553,6 +9553,7 @@ dependencies = [
  "serde_json",
  "sf_coords",
  "sf_ids",
+ "sf_records",
  "sf_tunables",
  "sf_world",
  "smallvec",
@@ -9719,6 +9720,7 @@ dependencies = [
  "serde",
  "sf_action",
  "sf_combat",
+ "sf_diag",
  "sf_vfs",
 ]
 
@@ -9728,6 +9730,7 @@ version = "0.1.0"
 dependencies = [
  "bevy_app",
  "bevy_camera",
+ "bevy_diagnostic",
  "bevy_ecs",
  "bevy_enhanced_input",
  "bevy_input",
@@ -9746,6 +9749,7 @@ dependencies = [
  "sf_combat",
  "sf_combat_bevy",
  "sf_controller",
+ "sf_diag_bevy",
  "sf_playtest",
  "sf_ui",
  "sf_ui_bevy",

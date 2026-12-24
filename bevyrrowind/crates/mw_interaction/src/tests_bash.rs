@@ -102,12 +102,12 @@ fn rules_map_every_tunable_and_the_gmst() {
 
 #[test]
 fn fragile_contents() {
-    assert!(fragile(RecordClass::Alchemy, "p_restore_health_s"));
-    assert!(fragile(RecordClass::MiscItem, "misc_de_glass_green_01"));
-    assert!(fragile(RecordClass::MiscItem, "misc_com_redware_cup"));
-    assert!(!fragile(RecordClass::Weapon, "iron club"));
-    assert!(!fragile(RecordClass::MiscItem, "misc_dwrv_bowl00"));
-    assert!(!fragile(RecordClass::MiscItem, "misc_com_wood_spoon_01"));
+    assert!(fragile(&crate::break_class::tests::SHIPPED, RecordClass::Alchemy, "p_restore_health_s"));
+    assert!(fragile(&crate::break_class::tests::SHIPPED, RecordClass::MiscItem, "misc_de_glass_green_01"));
+    assert!(fragile(&crate::break_class::tests::SHIPPED, RecordClass::MiscItem, "misc_com_redware_cup"));
+    assert!(!fragile(&crate::break_class::tests::SHIPPED, RecordClass::Weapon, "iron club"));
+    assert!(!fragile(&crate::break_class::tests::SHIPPED, RecordClass::MiscItem, "misc_dwrv_bowl00"));
+    assert!(!fragile(&crate::break_class::tests::SHIPPED, RecordClass::MiscItem, "misc_com_wood_spoon_01"));
 }
 
 #[test]

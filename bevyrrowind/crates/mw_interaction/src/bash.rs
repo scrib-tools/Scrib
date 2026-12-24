@@ -23,7 +23,8 @@ use smallvec::{SmallVec, smallvec};
 use tes3::esp::WeaponType;
 
 use crate::activation::RecordClass;
-use crate::breakable::{self, BreakClass, Source, kind};
+use crate::break_class::BreakClasses;
+use crate::breakable::{Source, kind};
 use crate::defs::{POSE_VERB_PRIORITY, class_verb};
 use crate::material;
 pub use crate::tunables::BashParams;
@@ -127,14 +128,12 @@ pub fn bash_rules(params: &BashParams, weapon_damage_mult: f32) -> BashRules {
 }
 
 /// Whether a blow on a container may break item `id` of record class `class`: every potion, and the
-/// misc items the breakables table calls glass or pottery (a dwemer bowl is metal, never).
+/// misc items whose `mw.break.class` is `fragile`: glass and pottery (a dwemer bowl is metal, never).
 #[must_use]
-pub fn fragile(class: RecordClass, id: &str) -> bool {
+pub fn fragile(classes: &BreakClasses, class: RecordClass, id: &str) -> bool {
     match class {
         RecordClass::Alchemy => true,
-        RecordClass::MiscItem => {
-            matches!(breakable::class_of(Source::Misc, id, ""), Some((BreakClass::Glass | BreakClass::Pottery, _)))
-        }
+        RecordClass::MiscItem => classes.class_of(Source::Misc, id, "").is_some_and(|c| c.fragile),
         _ => false,
     }
 }

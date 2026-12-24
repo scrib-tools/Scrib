@@ -153,6 +153,7 @@ impl Plugin for MwAssetsPlugin {
         // `mw.matctrl.gate`, opt-in until its A/B). A `MaterialUsers` inserted before the plugin turns
         // it on from code (tests, A/B tools).
         animation::add_live_gate(app);
+        particles::add_tunables(app);
         lights::add_emitter_attach(app);
         emitters::add(app);
         app
