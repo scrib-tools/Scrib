@@ -1,4 +1,4 @@
-//! What a room nobody touches costs (`docs/briefs/lane-gaps/perf-player.md`): which systems ran, by Bevy's own last run of
+//! What a room nobody touches costs (`docs/ledger/perf.md`): which systems ran, by Bevy's own last run of
 //! each, never time.
 
 use bevy_app::{App, FixedUpdate, Update};

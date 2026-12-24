@@ -503,6 +503,7 @@ pub(crate) fn sync_container(
         }
 
         let mut focus_cell = None;
+        let mut named_cell = None;
         for side in ContainerSide::BOTH {
             let i = side.index();
             let is_active = side == screen.active;
@@ -566,8 +567,10 @@ pub(crate) fn sync_container(
                 held,
             );
             if is_active {
-                // A focused cell that is clipped away is not there for Confirm either.
-                focus_cell = cell.filter(|_| frame.focus.is_some_and(|(index, _)| screen.grids[i].shows(index)));
+                // A focused cell that is clipped away is not there for Confirm either; one cut short is still named.
+                let index = frame.focus.map(|(index, _)| index);
+                focus_cell = cell.filter(|_| index.is_some_and(|index| screen.grids[i].shows(index)));
+                named_cell = cell.filter(|_| index.is_some_and(|index| screen.grids[i].peeks(index)));
             }
         }
 
@@ -594,7 +597,7 @@ pub(crate) fn sync_container(
         }
 
         let active = screen.active;
-        let tip = focus_cell
+        let tip = named_cell
             .filter(|_| screen.count.is_none())
             .and_then(|cell| Some((cell, parts.panes[active.index()].grid.stack_of(cell)?)));
         parts.tooltip.sync(

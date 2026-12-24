@@ -1,9 +1,9 @@
 {
   "about": "Per-crate ratchet of tools/tunables-census.mjs --check: a crate's T count may only go down. Rewrite with --update-baseline only when counts went down (a migration slice).",
   "totals": {
-    "rows": 4558,
+    "rows": 4562,
     "T": 1172,
-    "C": 2669,
+    "C": 2673,
     "?": 717
   },
   "crates": {
@@ -62,7 +62,7 @@
     "mw_assets": {
       "T": 10,
       "?": 9,
-      "C": 4,
+      "C": 5,
       "tunables": [
         "src/cooked.rs CookedLodSettings.max_distance",
         "src/cooked.rs CookedLodSettings.tint_levels",
@@ -1929,7 +1929,7 @@
     "sf_ui_screens": {
       "T": 6,
       "?": 16,
-      "C": 61,
+      "C": 64,
       "tunables": [
         "src/keybinds.rs CELL_WIDTH",
         "src/keybinds.rs LABEL_WIDTH",

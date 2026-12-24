@@ -32,6 +32,7 @@ use sf_world::PlacementId;
 use sf_world_bevy::ActiveWorldspace;
 
 use crate::items::{self, Held};
+use crate::search::Search;
 use crate::{ActiveLevel, Feel, Player, foes};
 
 /// The record kind of a creature.
@@ -81,6 +82,9 @@ pub struct Creature {
     /// minds nobody.
     #[serde(default)]
     pub senses: Option<PerceptionProfile>,
+    /// What it has on it, found once it lies dead; without it, there is nothing to search.
+    #[serde(default)]
+    pub search: Option<Search>,
 }
 
 impl Creature {

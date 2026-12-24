@@ -95,7 +95,9 @@ pub fn render_system(
 
     world.run_schedule(RenderGraph);
 
-    {
+    // superfargoth patch (own, O12: one submit): the second submit only for what the main one does not hold
+    let readbacks_recorded = crate::gpu_readback::take_readbacks_recorded(world);
+    if !readbacks_recorded || crate::view::screenshot::screenshot_wanted(world) {
         let render_device = world.resource::<RenderDevice>();
         let render_queue = world.resource::<RenderQueue>();
 
@@ -103,7 +105,9 @@ pub fn render_system(
             render_device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
 
         crate::view::screenshot::submit_screenshot_commands(world, screenshot_state, &mut encoder);
-        crate::gpu_readback::submit_readback_commands(world, &mut encoder);
+        if !readbacks_recorded {
+            crate::gpu_readback::submit_readback_commands(world, &mut encoder);
+        }
 
         // superfargoth patch (own, M3 encode timers)
         let buffer = encoder.finish();

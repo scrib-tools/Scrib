@@ -466,6 +466,13 @@ fn who_may_cross_changes_in_the_same_tick() {
     step(&mut app, false, "no reach");
     limits(&mut app, person());
     step(&mut app, true, "reach again");
+    let threat = WorldPos::ORIGIN;
+    app.world_mut().entity_mut(e).insert(AiFlight::begin(PerceptTarget::Player(PlayerKey(1)), threat, (threat, 0.0), 0));
+    step(&mut app, false, "it runs away");
+    app.world_mut().get_mut::<AiFlight>(e).unwrap().over = true;
+    step(&mut app, true, "it walks home");
+    app.world_mut().entity_mut(e).remove::<AiFlight>();
+    step(&mut app, true, "home");
     let combat = app.world().resource::<PlayerCombat>().clone();
     app.world_mut().resource_mut::<PlayerCombat>().sheet = None;
     step(&mut app, false, "no moves");
