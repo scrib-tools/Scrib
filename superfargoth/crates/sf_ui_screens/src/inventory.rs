@@ -225,6 +225,8 @@ pub struct InventoryScreen {
     pub(crate) refused: Option<(StackId, String)>,
     /// The stack whose main verb is held, and the seconds to its next repeat.
     repeat: Option<(StackId, f32)>,
+    /// The grid still glides after the wheel.
+    gliding: bool,
 }
 
 impl InventoryScreen {
@@ -244,6 +246,7 @@ impl InventoryScreen {
             answers: Vec::new(),
             refused: None,
             repeat: None,
+            gliding: false,
         }
     }
 
@@ -1305,6 +1308,11 @@ pub(crate) fn spawn_split(
     SplitDialog::spawn(commands, root, labels.split.clone(), buttons, labels, colors)
 }
 
+/// Run condition: the page of the open layout is not there: a new screen, or one that switched its view.
+pub(crate) fn page_missing(screens: Query<(&InventoryScreen, Has<InventoryParts>, Has<WearParts>)>) -> bool {
+    screens.iter().any(|(screen, built, worn)| if screen.layout == InventoryLayout::Wear { !worn } else { !built })
+}
+
 #[allow(clippy::too_many_lines, clippy::type_complexity)]
 pub(crate) fn spawn_inventory(
     mut commands: Commands,
@@ -1705,8 +1713,9 @@ pub(crate) fn sync_inventory(
     mut feel: MessageWriter<UiFeelEvent>,
 ) {
     let colors = &*colors;
-    for (root_entity, root, mut screen, mut parts) in &mut screens {
-        let screen = &mut *screen;
+    for (root_entity, root, mut held_screen, mut parts) in &mut screens {
+        // Its focus, grid and answers settle and are drawn right here; only a new focus is told on, below.
+        let screen = held_screen.bypass_change_detection();
         let parts = &mut *parts;
         let quiet = screen.layout == InventoryLayout::Carry;
         let cells = if quiet {
@@ -1803,6 +1812,7 @@ pub(crate) fn sync_inventory(
         }
 
         // Focus changes go to the game (for the comparison).
+        let mut told_on = false;
         if !parts.reported_once || parts.reported != focused {
             if quiet && parts.reported_once {
                 // content: code (an action the screen reports; what it plays is its `ui.feel` row)
@@ -1832,6 +1842,7 @@ pub(crate) fn sync_inventory(
                 screen: root_entity,
                 intent: InventoryIntent::Focused(focused),
             });
+            told_on = true;
         }
 
         for (stack, variant, outcome) in screen.answers.drain(..) {
@@ -1895,6 +1906,9 @@ pub(crate) fn sync_inventory(
                 focus.set(wanted, FocusCause::Navigated);
             }
         }
+        if told_on {
+            held_screen.set_changed();
+        }
     }
 }
 
@@ -1928,6 +1942,11 @@ impl InventoryScreen {
             (true, UiAction::Back, if held { &labels.cancel } else { &labels.back }),
         ])
     }
+}
+
+/// Run condition: something of an open inventory runs on time: a held verb, a hovered slot, a scroll that glides.
+pub(crate) fn input_live(screens: Query<&InventoryScreen>) -> bool {
+    screens.iter().any(|s| s.repeat.is_some() || s.gliding || s.wear.waits())
 }
 
 /// Directions, tabs, split, pick up / put down, back, the wheel.
@@ -2057,7 +2076,9 @@ pub(crate) fn inventory_input(
                 screen.grid.scroll_by(lines * row);
             }
         }
+        let was = screen.grid.scroll();
         screen.grid.advance(time.delta_secs(), style.scroll_ease);
+        screen.gliding = lines != 0.0 || screen.grid.scroll().to_bits() != was.to_bits() || (screen.gliding && time.delta().is_zero());
         screen.wear.all.advance(time.delta_secs(), style.scroll_ease);
     }
 }
@@ -2214,6 +2235,12 @@ pub(crate) fn on_scrollbar_out(out: On<PointerOut>, mut bars: Query<&mut GridScr
     if let Ok(mut bar) = bars.get_mut(out.entity) {
         bar.hovered = false;
     }
+}
+
+/// Run condition: a scrollbar changed, or is not as wide yet as the pointer makes it.
+#[allow(clippy::float_cmp)] // the end of the way is written, not computed
+pub(crate) fn scrollbar_moves(bars: Query<Ref<GridScrollbar>>) -> bool {
+    bars.iter().any(|bar| bar.is_changed() || bar.mix != if bar.hovered || bar.grab.is_some() { 1.0 } else { 0.0 })
 }
 
 /// The bar glides to its wide form while the pointer is on it or drags it, and back (`scroll_glide` seconds; reduced motion

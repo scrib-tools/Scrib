@@ -114,6 +114,8 @@ pub struct ContainerScreen {
     pub(crate) active: ContainerSide,
     pub(crate) count: Option<(ContainerSide, StackId, QuantityPicker)>,
     held: Option<(ContainerSide, StackId)>,
+    /// A pane still glides after the wheel.
+    gliding: bool,
 }
 
 impl ContainerScreen {
@@ -131,6 +133,7 @@ impl ContainerScreen {
             active: ContainerSide::Container,
             count: None,
             held: None,
+            gliding: false,
         }
     }
 
@@ -495,7 +498,8 @@ pub(crate) fn sync_container(
         // No screen known yet (the first frame): the reference height, fitted again once it is.
         let height = Some(target.logical_size().y).filter(|h| *h > 0.0).unwrap_or(1080.0);
         let cells = style.quiet(height);
-        let screen = &mut *screen;
+        // The focus and the grids settle and are drawn right here: no change that anyone waits for.
+        let screen = screen.bypass_change_detection();
         let parts = &mut *parts;
         // An emptied pane hands the pad to the other one.
         let active = screen.active;
@@ -660,6 +664,16 @@ impl ContainerScreen {
     }
 }
 
+/// Run condition: a pane glides on after the wheel.
+pub(crate) fn glides(screens: Query<&ContainerScreen>) -> bool {
+    screens.iter().any(|s| s.gliding)
+}
+
+/// Run condition: the screen it is drawn on has another size; its cells are a share of the height.
+pub(crate) fn screen_resized(screens: Query<(), (With<ContainerScreen>, Changed<ComputedUiRenderTargetInfo>)>) -> bool {
+    !screens.is_empty()
+}
+
 /// Directions (crossing panes at the side edge), pane switch, count, take all, back, the wheel.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn container_input(
@@ -753,9 +767,13 @@ pub(crate) fn container_input(
             let grid = &mut screen.grids[screen.active.index()];
             grid.glide_by(lines * grid.cell_extent());
         }
+        let mut moved = lines != 0.0 || (screen.gliding && time.delta().is_zero());
         for grid in &mut screen.grids {
+            let was = grid.scroll();
             grid.advance(time.delta_secs(), style.scroll_ease);
+            moved |= grid.scroll().to_bits() != was.to_bits();
         }
+        screen.gliding = moved;
     }
 }
 

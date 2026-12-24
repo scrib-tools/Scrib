@@ -790,6 +790,15 @@ fn spawn_row(commands: &mut Commands, controls: Entity, stop: HudEditStop, label
     RowNodes { button, arrows: [less, more], value }
 }
 
+/// What a box on the HUD is made from: any node, as the parts stand anywhere on it.
+type BoxesMoved = Or<(Changed<ComputedNode>, Changed<UiGlobalTransform>, Changed<Node>, Changed<ComputedUiRenderTargetInfo>)>;
+
+/// Run condition: the layout, the grid, the size of the screen or a node of the HUD changed.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub(crate) fn hud_moved(layout: Res<HudLayout>, tuning: Res<HudEditTuning>, nodes: Query<(), BoxesMoved>) -> bool {
+    layout.is_changed() || tuning.is_changed() || !nodes.is_empty()
+}
+
 /// The boxes of the parts as the draft has them. A part that says nowhere where it stands gets one in the middle of the upper
 /// half, below the one before.
 pub(crate) fn measure_hud_edit(editor: Editor, mut screens: Query<(Entity, &mut HudEditScreen)>) {
@@ -812,7 +821,7 @@ pub(crate) fn measure_hud_edit(editor: Editor, mut screens: Query<(Entity, &mut 
             screen.boxes = boxes;
         }
         // The records were loaded again without it.
-        if !screen.boxes.contains_key(&screen.picked) {
+        if !screen.boxes.contains_key(&screen.picked) && (!screen.boxes.is_empty() || !screen.picked.is_empty()) {
             screen.held = None;
             screen.picked = screen.boxes.keys().next().cloned().unwrap_or_default();
         }

@@ -97,7 +97,7 @@ fn use_system_font(app: &mut App) -> bool {
     true
 }
 
-fn add_image(app: &mut App, source: &str, w: u32, h: u32) {
+pub(crate) fn add_image(app: &mut App, source: &str, w: u32, h: u32) {
     let image = Image::new_fill(
         Extent3d {
             width: w,
@@ -140,7 +140,7 @@ fn word(rng: &mut Rng, len: usize) -> String {
 /// A synthetic book: prose in mixed sizes and weights, every alignment, hard
 /// breaks, blank paragraphs, words longer than a line, lines of inline
 /// images, block images and forced breaks.
-fn synthetic_doc(seed: u64) -> RichDoc {
+pub(crate) fn synthetic_doc(seed: u64) -> RichDoc {
     let mut rng = Rng(seed);
     let mut doc = RichDoc {
         background: Some(ImageRef::new("parchment")),
@@ -199,7 +199,7 @@ fn reader_state(app: &App, reader: Entity) -> &ReaderState {
 }
 
 /// Updates until the reader shows its open view laid out.
-fn settle(app: &mut App, reader: Entity) {
+pub(crate) fn settle(app: &mut App, reader: Entity) {
     for _ in 0..6 {
         app.update();
     }
