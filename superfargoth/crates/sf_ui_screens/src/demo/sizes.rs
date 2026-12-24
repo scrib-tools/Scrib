@@ -5,7 +5,9 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use bevy_app::App;
+use bevy_asset::{Assets, Handle};
 use bevy_ecs::prelude::*;
+use bevy_image::Image;
 use bevy_math::Vec2;
 use bevy_ui::UiScale;
 use bevy_ui::prelude::*;
@@ -23,6 +25,7 @@ use sf_ui_inventory::{InventoryData, QuantityPicker};
 
 use super::clip::{ClipFault, clip_faults, shown_texts};
 use super::{ActorKey, DemoContainer, DemoInventory, PlayerId, RecordDb, RecordFormat, apply_record_file, id, open_dialogue, world};
+use crate::chargen_screen::{ChargenAnswer, ChargenFacts};
 use crate::{
     ChargenBody, ChargenFigure, ChargenLink, ChargenOptionView, ChargenScreen, ChargenScreenModel, ChargenTab, ChargenWindowPart, ChargenWindowsModel, ChargenWindowsScreen, ComposeOption, ComposeQuestion, ComposeRow,
     ComposeScreen, ComposeScreenModel, ComposeTotal, ComposeValue, CraftItemView, CraftScreen, CraftScreenModel, CraftSlotView,
@@ -216,10 +219,13 @@ pub const WINDOWS: &[SizeCase] = &[
     SizeCase { name: "inventory count", open: inventory_count },
     SizeCase { name: "container", open: container },
     SizeCase { name: "trade", open: trade },
+    SizeCase { name: "craft", open: |w, long| craft(w, long, 12) },
+    SizeCase { name: "craft one", open: |w, long| craft(w, long, 1) },
+    SizeCase { name: "craft fifty", open: |w, long| craft(w, long, 50) },
+    SizeCase { name: "craft empty", open: |w, long| craft(w, long, 0) },
     SizeCase { name: "service list", open: |w, long| service_list(w, long, 4) },
     SizeCase { name: "service list empty", open: |w, long| service_list(w, long, 0) },
     SizeCase { name: "service list fifty", open: |w, long| service_list(w, long, 50) },
-    SizeCase { name: "craft", open: craft },
     SizeCase { name: "compose", open: |w, long| compose(w, long, false) },
     SizeCase { name: "compose question", open: |w, long| compose(w, long, true) },
 ];
@@ -258,6 +264,7 @@ pub const SMALL: &[SizeCase] = &[
     SizeCase { name: "level up", open: level_up },
     SizeCase { name: "creation text", open: |w, long| creation(w, long, 0) },
     SizeCase { name: "creation options", open: |w, long| creation(w, long, 1) },
+    SizeCase { name: "creation review", open: |w, long| creation(w, long, 2) },
     SizeCase { name: "creation window text", open: creation_window_text },
     SizeCase { name: "creation window lists", open: creation_window_lists },
     SizeCase { name: "creation window portrait", open: creation_window_portrait },
@@ -382,7 +389,7 @@ fn bag(w: &mut World, long: bool) -> DemoInventory {
     }
     let mut images = w.resource_mut::<RichImages>();
     for name in ["weapon", "armor", "food", "misc", "all", "gear"] {
-        images.insert(format!("demo/{name}.png"), bevy_asset::Handle::default());
+        images.insert(format!("demo/{name}.png"), Handle::default());
     }
     bag
 }
@@ -467,25 +474,41 @@ fn service_list(w: &mut World, long: bool, rows: usize) -> Entity {
 }
 
 /// A making screen: things to add, four places, a result of some lines.
-fn craft(w: &mut World, long: bool) -> Entity {
+fn craft(w: &mut World, long: bool, count: usize) -> Entity {
     let button = |plain| pick(long, plain, LONG_BUTTON);
-    let item = |i: usize| CraftItemView { key: i as u64, name: name(long, i, "Herb"), text: name(long, i + 1, "Warm, ?"), matches: i == 1 };
+    let picture = |model: bool| {
+        let item = sf_ui_inventory::PictureSubject { category: id("misc"), keywords: Vec::new(), model: model.then(|| "demo/lantern.glb".to_owned()) };
+        Some(ListPicture { icon: Some("demo/all.png".into()), item: Some(item) })
+    };
+    let line = |i: usize| DetailLine { picture: picture(false), name: name(long, i, "Warm"), about: pick(long, "5 points, for 10 s", LONG_NAME), ..DetailLine::default() };
+    let of = |n| ListDetail { blocks: vec![DetailBlock { title: button("Effects"), lines: (0..n).map(line).collect() }], ..ListDetail::default() };
+    let item = |i: usize| CraftItemView { key: i as u64, picture: picture(true), name: name(long, i, "Herb"), value: (i + 1).to_string(), detail: of(4), matches: i % 5 == 1 };
+    let used = count.min(2);
+    let slot = |i: usize| CraftSlotView {
+        picture: picture(false).filter(|_| i < used),
+        text: if i < used { name(long, i, "Herb") } else { button("Empty") },
+        filled: i < used,
+        detail: of(2),
+        ..CraftSlotView::default()
+    };
     let model = CraftScreenModel {
         heading: name(long, 0, "Cooking"),
+        matches_title: button("Go together"),
         items_title: button("Carried"),
-        items: (0..12).map(item).collect(),
-        slots: (0..4).map(|i| CraftSlotView { text: name(long, i, "Empty place"), filled: i < 2 }).collect(),
+        items: (0..count).map(item).collect(),
+        no_items: pick(long, "You carry nothing for this.", LONG_NAME),
+        slots_title: button("In the pot"),
+        slots: (0..4).map(slot).collect(),
         result_title: button("What comes of it"),
-        result: (0..6).map(|i| name(long, i, "Warm, 5 points for 10 s")).collect(),
+        result: if used < 2 { ListDetail { notes: vec![pick(long, "Two things at least.", LONG_NAME)], ..ListDetail::default() } } else { of(3) },
         name_label: button("Name"),
         name: "Stew".into(),
         amount: button("1 of 3"),
-        less: true,
-        more: true,
+        less: used > 1,
+        more: used > 1,
         note: pick(long, "Two things at least.", LONG_NAME),
         make_label: button("Make"),
-        close_label: button("Close"),
-        ready: true,
+        ready: used > 1,
         ..CraftScreenModel::default()
     };
     open(w, "lockpick", CraftScreen::new(model))
@@ -781,18 +804,58 @@ fn level_up(w: &mut World, long: bool) -> Entity {
     open(w, "lockpick", LevelUpScreen::new(model))
 }
 
+/// A picture of the shape and size of a sign's or a trade's: no art, only its place.
+fn creation_picture(w: &mut World) -> Option<Handle<Image>> {
+    let (width, height) = (256, 128);
+    let pixels = (0..width * height).flat_map(|i| {
+        let shade = if (i % width / 16 + i / width / 16) % 2 == 0 { 70 } else { 100 };
+        [shade, shade, shade + 20, 255]
+    });
+    let mut image = Image { data: Some(pixels.collect()), ..Image::default() };
+    (image.texture_descriptor.size.width, image.texture_descriptor.size.height) = (width, height);
+    w.get_resource_mut::<Assets<Image>>().map(|mut images| images.add(image))
+}
+
 fn creation(w: &mut World, long: bool, tab: usize) -> Entity {
-    let options = (0..12).map(|i| ChargenOptionView { name: name(long, i, "Sort"), text: pick(long, "About it", &description()) }).collect();
+    let picture = creation_picture(w);
+    let lines = |from: usize, count: usize, value: &str| (from..from + count).map(|i| (name(long, i, "Whistling"), value.to_owned())).collect();
+    let facts = |title: &str, lines| ChargenFacts { title: pick(long, title, LONG_BUTTON), lines };
+    let options = (0..12).map(|i| ChargenOptionView {
+        name: name(long, i, "Sort"),
+        text: pick(long, "About it", &description()),
+        // The last one has none.
+        picture: picture.clone().filter(|_| i != 11),
+        facts: vec![facts("Knacks", lines(0, 5, "+5")), facts("Gives", lines(5, 2, ""))],
+    });
+    let options = options.collect();
     let text = ChargenBody::Text { value: name(long, 0, "Ash"), hint: name(long, 1, "Any name"), suggest: Some(pick(long, "Another", LONG_BUTTON)) };
-    let page = |title: &str, body| ChargenTab { title: pick(long, title, LONG_BUTTON), missing: true, must_see: false, body };
-    let mut tabs = vec![page("Moniker", text), page("Sort", ChargenBody::Options { options, picked: Some(1) })];
+    let rows = (0..3).map(|i| ChargenAnswer { label: pick(long, "Moniker", LONG_BUTTON), value: name(long, i, "Ash"), tab: i }).collect();
+    let review = ChargenBody::Review { rows, facts: vec![facts("Body", lines(0, 3, "40")), facts("Mind", lines(3, 8, "35")), facts("Gives", lines(5, 2, ""))] };
+    let page = |title: &str, i: usize, missing: bool, body| ChargenTab {
+        title: pick(long, title, LONG_BUTTON),
+        question: name(long, i, "Which one are you?"),
+        answer: if missing { String::new() } else { name(long, i, "Ash") },
+        missing,
+        must_see: false,
+        body,
+    };
+    let more = |title: &str, i: usize| page(title, i, false, ChargenBody::Text { value: name(long, i, "Ash"), hint: String::new(), suggest: None });
+    let mut tabs = vec![
+        page("Moniker", 0, false, text),
+        page("Sort", 1, false, ChargenBody::Options { options, picked: Some(1) }),
+        page("All", 2, true, review),
+        more("Kin", 3),
+        more("Looks", 4),
+        more("Trade", 5),
+        more("Star", 6),
+        more("Home", 7),
+    ];
     tabs.rotate_left(tab);
     let model = ChargenScreenModel {
-        heading: name(long, 0, "Who are you?"),
         figure: true,
         tabs,
-        preview: pick(long, "Health 40", &description()),
-        note: name(long, 1, "All set"),
+        note: name(long, 1, "Still to choose: All"),
+        next_label: pick(long, "Go on", LONG_BUTTON),
         confirm_label: pick(long, "Begin", LONG_BUTTON),
         ready: true,
     };

@@ -21,7 +21,7 @@ use sf_ui_inventory::{ItemInfo, PictureSubject};
 
 use crate::inventory::{ItemPicture, PictureRank};
 use crate::kit::{self, FullScreen, GAP, Row};
-use crate::widgets::{ScreenColors, StatBar, breaks_words, classes, label, part, part_as, role, set_label, show, spawn_bar, text_px};
+use crate::widgets::{ScreenColors, StatBar, breaks_as_measured, breaks_words, classes, label, part, part_as, role, set_label, show, spawn_bar, text_px};
 use crate::{is_target, on_target, screen_of};
 
 /// The side of a small picture: at the start of a row, of a line.
@@ -308,9 +308,12 @@ pub(crate) fn picture_row(
         let entity = painter.small(c, row.button, "sf-list-picture", picture);
         let side = text_px(SMALL_PICTURE);
         c.entity(entity).insert(Node { position_type: PositionType::Absolute, left: text_px(GAP[1]), top: text_px(GAP[0]), width: side, height: side, ..Node::default() });
-        c.entity(row.label).insert(Node { flex_shrink: 1.0, min_width: Val::Px(0.0), margin: UiRect::left(text_px(SMALL_PICTURE)), ..Node::default() });
         entity
     });
+    // The words take all the room there is: at their own width, a name written after the row was made broke letter by letter.
+    let margin = UiRect::left(if picture.is_some() { text_px(SMALL_PICTURE) } else { Val::ZERO });
+    let node = Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), min_width: Val::Px(0.0), margin, ..Node::default() };
+    c.entity(row.label).insert((node, breaks_as_measured()));
     (row, picture)
 }
 
@@ -362,8 +365,9 @@ pub(crate) fn write_detail(
 ) {
     c.entity(parent).despawn_children();
     let gap = |i: usize| text_px(GAP[i]);
-    let head = c.spawn((part("sf-list-head"), Node { flex_shrink: 0.0, justify_content: JustifyContent::SpaceBetween, column_gap: gap(2), ..Node::default() }, ChildOf(parent))).id();
-    let words = Node { flex_direction: FlexDirection::Column, flex_grow: 1.0, flex_basis: Val::Px(0.0), min_width: Val::Px(0.0), row_gap: gap(1), ..Node::default() };
+    let head = c.spawn((part("sf-list-head"), Node { flex_shrink: 0.0, flex_wrap: FlexWrap::Wrap, justify_content: JustifyContent::SpaceBetween, column_gap: gap(2), row_gap: gap(1), ..Node::default() }, ChildOf(parent))).id();
+    // In a column too narrow for both the picture stands under the words.
+    let words = Node { flex_direction: FlexDirection::Column, flex_grow: 1.0, flex_basis: text_px(LARGE_PICTURE), min_width: Val::Px(0.0), row_gap: gap(1), ..Node::default() };
     let words = c.spawn((part("sf-list-words"), words, ChildOf(head))).id();
     if !detail.over.is_empty() {
         c.spawn((kit::small_text("sf-list-over", detail.over.clone(), colors), ChildOf(words)));
