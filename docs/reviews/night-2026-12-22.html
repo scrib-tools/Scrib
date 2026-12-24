@@ -12,7 +12,7 @@
 <tr><td>Balmora, standing, Medium</td><td>12.7 ms, 79 fps (11.1: missed)</td><td>14.6 and 15.2 ms (13.3: missed)</td></tr>
 </table>
 <p>All rows are version 12, 24 December: two runs each, one for walking on Medium. Version 18 walked once, as version 12. Version 9 walked that street on Medium at 11.6 to 11.8 ms, slowest 1 % 15.5 to 16.3 (five runs): about 0.4 ms was lost between 9 and 12, the cause is not known (BG-564).</p>
-<p>The gain that is measured is the memory repair: whenever the graphics card was full, frames took 2 to 3 ms longer. When you stand, the graphics card is the limit on both presets (97 to 98 % busy); walking on Medium it is the processor, whose load grew with the versions (BG-565). Two changes, off until you have looked, save 0.8 ms together when standing (plainer ground, coarser sky light); that is still not enough.</p>
+<p>The gain that is measured is the memory repair: whenever the graphics card was full, frames took 2 to 3 ms longer. When you stand, the graphics card is the limit on both presets (97 to 98 % busy); walking on Medium it is the processor: about 1,600 small jobs run on every frame, none of them large, and none grew between versions 8 and 18 (BG-565). Two changes, off until you have looked, save 0.8 ms together when standing (plainer ground, coarser sky light); that is still not enough.</p>
 <p>High standing at 1440p is still slower than on 14 December, mostly from water, glass and fog. Two changes on High are faster but may change the picture, so they are off until you have looked: sky light at a quarter of the size (0.65 ms) and with fewer steps (0.3 ms).</p>
 
 <h2>What you can do now</h2>
@@ -35,7 +35,7 @@
 </ul>
 <h2>Tested, not yet tried in the game</h2>
 <ul>
-<li>From your look, none of it run in the game: a broken pot leaves shards, a broken barrel staves, round ends and iron hoops; Carry takes whatever the prompt offers you to take, the spilled bottles too; bare hands are meant to break things by your strength and hand-to-hand skill (a club was tried on 25 December: facing it, a crate breaks after 7 blows, and the barrel and the pot break too); empty hands show only in a sprint, wider apart. The first-person view is calmer: stopping after a run pulls it back 8 cm instead of 26, and walking and running shake it about a third as much; both are sliders in the first-person test place.</li>
+<li>From your look, none of it run in the game: a broken pot leaves shards, a broken barrel staves, round ends and iron hoops; Carry takes whatever the prompt offers you to take, the spilled bottles too; bare hands are meant to break things by your strength and hand-to-hand skill (a club breaks crate, barrel and pot, tried on 25 December; a crate takes 7 blows); empty hands show only in a sprint, wider apart. The first-person view is calmer: stopping after a run pulls it back 8 cm instead of 26, and walking and running shake it about a third as much; both are sliders in the first-person test place.</li>
 <li>Follow a quest: "Track this quest" in the journal.</li>
 <li>Mouse and controller sensitivity, inverted look and field of view, under Options, Gameplay.</li>
 <li>Skill books teach once. Taking something that belongs to somebody says Steal before you do it, and a witness says something.</li>
@@ -62,7 +62,7 @@
 <ul>
 <li><b>The game no longer gets slower the longer you play.</b> Frames went from 17 to 105 ms in half an hour of play. Indoors, the game made another copy of a lake outside about four times a second, and every copy cost time on every frame. With the repair the same round of play stays at 17 to 21 ms (three rounds, nine minutes; twelve on batch 12).</li>
 <li><b>The game no longer runs out of graphics memory.</b> On the version before, it closed by itself in 4 of 12 starts on a walk through Balmora at 1440p, because up to 2 GB of the card was held without being used. Now none in 10 starts, and 1.5 to 2 GB less taken (BG-537).</li>
-<li><b>Loading a game shows its picture again.</b> The window was black for about ten seconds; now the picture, the bar and "Preparing shaders" stand until the world fades in.</li>
+<li><b>Loading a game shows its picture again</b>, where the window was black for ten seconds.</li>
 <li>You could not lock on to any person or creature, only to training dummies, so your guard faced the wrong way and swings were not aimed. Now you can, with the middle mouse button, and a held guard cuts blows of about 10 to between 3 and 6 (BG-436).</li>
 <li>People swung at the air with short weapons, from where a longsword would reach. Now they step in as close as the blade in their hand needs (BG-454): a dagger that missed 26 times out of 26 now lands about half its swings.</li>
 </ul>
@@ -70,7 +70,7 @@
 <ul>
 <li><b>The first job is hard with a normal character</b> as the game ships. With weapons dealing their own damage, now the default, the script won it twice in a row.</li>
 <li><b>Your sword misses rats about half the time</b>, 3 to 57 cm beside the body. The cause is not known (BG-434).</li>
-<li><b>The smugglers' cave is often lost.</b> The scripted player has lost it on every version since 23 December, 23:25, also when it guarded first (seven of seven). It landed 4 of 24 swings: it stands about 0.8 m above her and the blade passes over her. A fix is built and off: a swing that leans down to its target (<code>set combat.lean.enabled true</code>). It is your choice, in the sitting list (BG-456). On 25 December it lost again, five of five, on version 18, partly by its own fault: it took blows in the back. Without a window, on level ground, the test player won three of five. So the third milestone is not passed, and the fourth stops at the same fight.</li>
+<li><b>The smugglers' cave is often lost.</b> The scripted player lost it on every version from 23 December to version 18 (five of five there): it stood about 0.8 m above her and the blade passed over her, 4 of 24 swings landed. A swing that leans down to its target mends that; it is off in version 18 and your choice in the sitting list (BG-456). On the interface build of 25 December, 05:30, where the lean is on, a new character lost twice and won the third try, did the first job, bought a shield with the pay and went back; the second smuggler fell at the first try, once, started from a save. No run has gone from New Game to the end, and none includes lessons or a level, so the third and fourth milestones are not passed.</li>
 <li><b>Walking through Balmora still stutters a little on High:</b> 9 to 12 slow frames in 65 seconds at 1440p, the worst 64 ms (BG-356).</li>
 <li>Guards can be slow to notice you (BG-378), nobody flees unless you switch it on (<code>set ai.flight.enabled true</code>, BG-376), and you can get wedged in an archway at the strider port (BG-421).</li>
 </ul>
