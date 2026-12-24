@@ -40,6 +40,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_log::prelude::*;
 use bevy_time::Time;
+use mw_script::InstanceHost as _;
 use mw_rpg::{ActivationFlags, GameView, NoSheets, ResultEffect, ScriptHost, ScriptReports, Target, UseRule, UseVerb, WorldEnv};
 use mw_script::ast::VarType;
 use mw_script::{
@@ -50,6 +51,7 @@ use serde::{Deserialize, Serialize};
 use mw_walkers_bevy::follow_doors::StaysOutside;
 use sf_records::RecordId;
 use sf_rpg::{ActorKey, ConversationCtx, PlayerId};
+use sf_tunables_bevy::TunablesAppExt as _;
 use sf_world_bevy::WorldPosOf;
 use tes3::esp::{DialogueInfo, Script, StartScript};
 
@@ -264,6 +266,17 @@ pub struct GlobalScripts {
     moved: HashMap<u128, (RegionCell, [f64; 3])>,
     /// The uses the placements' scripts answer ([`super::script_uses`]); not saved.
     uses: ActivationFlags,
+    /// `mw.script.rest`: scripts whose reads did not change are skipped ([`mw_rpg::ScriptHost::with_rest`]).
+    rest: bool,
+    /// Moves whenever something a resting script read may have changed; not saved.
+    version: u64,
+    /// Nobody but the scripts changed the RPG state since the last tick ([`Self::set_undisturbed`]).
+    undisturbed: bool,
+    /// Scripts the last tick ran.
+    runs: usize,
+    /// What the last tick applied, in order.
+    #[cfg(test)]
+    pub(super) last_ops: String,
     /// Per script, its first call that does not run yet: such a script leaves its object's default use alone.
     missing: HashMap<String, String>,
 }
@@ -332,6 +345,12 @@ impl GlobalScripts {
             moved: HashMap::new(),
             player: None,
             uses: ActivationFlags::default(),
+            rest: mw_script::REST.default_value(),
+            version: 0,
+            undisturbed: false,
+            runs: 0,
+            #[cfg(test)]
+            last_ops: String::new(),
             missing,
         };
         scripts.publish(rpg, true);
@@ -450,7 +469,20 @@ impl GlobalScripts {
     /// The player used `placement`; `true`: its script answers, and the default must not run
     /// ([`super::script_uses`]).
     pub(super) fn press(&mut self, placement: u128, verb: UseVerb) -> bool {
-        self.uses.press(placement, verb)
+        let answers = self.uses.press(placement, verb);
+        self.version += u64::from(answers);
+        answers
+    }
+
+    /// Nobody but [`Self::tick`] changed the [`Rpg`] since the last one: for the next tick only, scripts may rest over it.
+    /// Unless it is said, every script runs.
+    pub fn set_undisturbed(&mut self) {
+        self.undisturbed = true;
+    }
+
+    /// How many scripts the last [`Self::tick`] ran; the others rested or were stopped.
+    pub fn runs(&self) -> usize {
+        self.runs
     }
 
     /// The player's position (engine metres; `None`: unknown), what the next [`Self::tick`]'s
@@ -499,7 +531,11 @@ impl GlobalScripts {
         if cell_changed {
             self.last_centre.clone_from(&self.centre);
         }
-        rpg.script_locals.now = Moment { cell_changed, ..self.moment };
+        let was = std::mem::replace(&mut rpg.script_locals.now, Moment { cell_changed, ..self.moment });
+        let undisturbed = std::mem::take(&mut self.undisturbed);
+        if !undisturbed || (was.menu, was.cell_changed) != (self.moment.menu, cell_changed) {
+            self.version += 1;
+        }
         rpg.script_locals.objects.set_places(self.centre.as_ref(), self.player, &mut self.moved);
         for report in self.locals.sync(&self.set, self.centre.as_ref()) {
             warn!("local scripts: restore {report}");
@@ -510,6 +546,7 @@ impl GlobalScripts {
                 self.locals.instances.set_local(&self.set, key, &name, value);
             }
         }
+        let moved;
         let ops = {
             let view = View { c: &rpg.content, s: &rpg.state, g: &rpg.script_locals, sheets };
             let game = GameView { ctx: &ctx, world: &rpg.state.world, player: &rpg.state.pc, env: &view };
@@ -530,14 +567,26 @@ impl GlobalScripts {
             };
             let mut host =
                 ScriptHost::new(game, &mut self.reports).with_ref_bases(&bases).with_uses(&mut self.uses, &rule);
+            if self.rest {
+                host = host.with_rest(self.version);
+            }
             locals.tick(&self.set, &self.interp, &mut self.instances, &mut host);
             self.instances.tick(&self.set, &self.interp, &mut host);
+            self.runs = host.runs();
+            moved = host.version().is_some_and(|v| v != self.version);
+            self.version = host.version().unwrap_or(self.version);
             host.into_ops()
         };
         // A script that failed or left the region answers no more: its object gets its default use back.
         let running = &self.locals.instances;
         self.uses.retain(|placement| running.is_running(LocalKey::Placement(placement)));
         let changed = ops.iter().any(|op| !only_queued(op));
+        // What the applied ops make of the state may differ from what the runs saw of them.
+        self.version += u64::from(moved || changed);
+        #[cfg(test)]
+        {
+            self.last_ops = format!("{ops:?}");
+        }
         for op in ops {
             // Journal and topic events reach the journal screen on its next change check.
             let _ = rpg.apply(None, &ctx, op, sheets);
@@ -562,14 +611,16 @@ impl GlobalScripts {
         }
     }
 
-    /// Every instance's locals into `rpg`'s [`ScriptLocals`] (stale globals dropped; `full`:
-    /// the object copy rebuilt, [`LocalScripts::publish`]).
+    /// The locals that changed since the last call into `rpg`'s [`ScriptLocals`] (`full`: both copies rebuilt,
+    /// [`LocalScripts::publish`]). Instances of globals only go with a restart or a load, which are full.
     fn publish(&mut self, rpg: &mut Rpg, full: bool) {
         self.locals.publish(&self.set, &mut rpg.script_locals.objects, full, self.player);
         rpg.script_locals.settle_read_flags(full);
         let values = &mut rpg.script_locals.values;
-        values.retain(|id, _| self.instances.get(id).is_some());
-        for instance in self.instances.iter() {
+        if full {
+            values.clear();
+        }
+        for instance in self.instances.publish(full) {
             match values.get_mut(&instance.id) {
                 Some(v) => v.clone_from(&instance.locals.0),
                 None => {
@@ -681,7 +732,12 @@ fn stays_outside(world: &World, actor: ActorKey) -> bool {
 /// Starts the new game's globals over `rpg` and ticks them, with the local scripts of the
 /// player's region, on `FixedUpdate`.
 pub fn add(app: &mut App, rpg: &mut Rpg) {
-    app.insert_resource(GlobalScripts::new_game(rpg))
+    app.register_tunables(mw_script::SCRIPT_TUNABLES);
+    app.insert_resource(GlobalScripts::new_game(rpg));
+    let _ = app.add_tunable(&mw_script::REST).bind_resource(|s: &mut GlobalScripts, on| s.rest = on);
+    let _ = app.add_tunable(&mw_script::ACTIVE_RADIUS).bind_resource(|s: &mut GlobalScripts, cells| s.locals.radius = cells);
+    let _ = app.add_tunable(&mw_script::STEP_LIMIT).bind_resource(|s: &mut GlobalScripts, n| s.interp.step_limit = n);
+    app
         .insert_resource(StaysOutside(std::sync::Arc::new(stays_outside)))
         .init_resource::<ScriptRegion>()
         .init_resource::<super::ScriptLines>()
@@ -708,6 +764,9 @@ fn tick_global_scripts(
     sheets: DialogueSheets,
     world: ScriptWorld,
 ) {
+    if !rpg.is_changed() {
+        scripts.set_undisturbed();
+    }
     scripts.set_moment(world.stack.is_some_and(|s| menu_open(&s)), world.time.delta_secs_f64());
     scripts.set_actor_places(world.actors.iter().filter_map(|(e, p)| {
         let at = world.positions.location(e)?;

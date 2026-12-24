@@ -23,8 +23,8 @@ use sf_ai_bevy::{AiActor, AiDirectives};
 use sf_controller_bevy::{MoveIntent, Mover, MoverParams};
 use sf_coords::WorldPos;
 use sf_ids::ActorKey;
-use sf_nav::QueryFilter;
-use sf_nav_bevy::{NavCorridor, NavMeshes};
+use sf_nav::{ClassTiling, QueryFilter, RegionFrame, RingLayout, TileKey, TileState};
+use sf_nav_bevy::{BakedNavRing, NavCorridor, NavMeshes};
 use sf_sky_bevy::GameClock;
 use sf_world::Location;
 use tes3::esp::{AiPackage, AiTravelPackage, AiWanderPackage};
@@ -526,6 +526,67 @@ fn who_stands_at_an_investigation_asks_and_writes_nothing() {
     app.world_mut().resource_mut::<NavMeshes>().set_changed();
     app.update();
     assert_eq!(asked(&app, e) - asked_0, 1, "the tiles changed: asked again");
+}
+
+/// The room's tiles, 4 m each: there up to `x` = 24 m, 4 m east of home, `east` from there on.
+fn tiles_east(app: &mut App, east: TileState) {
+    let class = mw_bake::nav::HUMANOID;
+    if !app.world().contains_resource::<BakedNavRing>() {
+        let dir = tempfile::tempdir().unwrap();
+        let layout = RingLayout {
+            classes: vec![ClassTiling { class, tile_size: 4.0 }],
+            regions: std::collections::BTreeMap::new(),
+            default_regions: vec![RegionFrame { region: 0, origin: WorldPos::ORIGIN }],
+        };
+        let store = sf_bake::Store::open(dir.path()).unwrap();
+        app.insert_resource(BakedNavRing::new(store, std::sync::Arc::default(), layout, None));
+    }
+    let mut ring = app.world_mut().resource_mut::<BakedNavRing>();
+    for x in 0..10 {
+        for z in 0..10 {
+            let state = if x < 6 { TileState::Resident } else { east };
+            ring.ring_mut().settle(TileKey { ws: nav_ws(), class, region: 0, x, z }, state);
+        }
+    }
+}
+
+/// The game's own walks, a directive's and a wander's, stand at a walking tile still being built far longer than a stuck walk
+/// may, without giving up and asking again, and go on once it is there.
+#[test]
+fn a_go_to_and_a_wander_stand_at_a_tile_being_built_and_walk_on() {
+    for goes in [true, false] {
+        let mut app = app_with(|_| {});
+        tiles_east(&mut app, TileState::Building);
+        let to = DirectiveKind::GoTo(Location::new(nav_ws(), home().offset(TRAVEL)));
+        let (e, ids) = spawn(&mut app, 1, if goes { vec![to] } else { Vec::new() });
+        let failed = |app: &App| {
+            let walker = app.world().get::<Walker>(e).unwrap();
+            app.world().get::<DirectiveDrive>(e).unwrap().stats.goto_failed_walks + walker.driver.stuck_count()
+        };
+        let (mut stood, mut longest) = (0, 0);
+        for tick in 0..(90 * HZ) {
+            app.update();
+            assert_eq!(failed(&app), 0, "tick {tick}: gave up");
+            stood = if app.world().get::<NavCorridor>(e).unwrap().stands_for_tiles() { stood + 1 } else { 0 };
+            longest = longest.max(stood);
+            assert!(position(&app, e).to_f64().x < 25.0, "tick {tick}: past the edge");
+            if stood > 20 * HZ {
+                break;
+            }
+        }
+        assert!(longest > 20 * HZ, "never stood at the edge: {longest} ticks at most");
+        tiles_east(&mut app, TileState::Resident);
+        let before = app.world().get::<Walker>(e).unwrap().driver.arrival_count();
+        let goes_on = (0..(20 * HZ)).any(|_| {
+            app.update();
+            if goes {
+                stack(&app, 1).status(ids[0]) == DirectiveStatus::Ended
+            } else {
+                app.world().get::<Walker>(e).unwrap().driver.arrival_count() > before
+            }
+        });
+        assert!(goes_on && failed(&app) == 0, "go-to {goes}: never walked on");
+    }
 }
 
 /// The tile under somebody who stands where its investigation led goes and comes back: it asks each time, stops being

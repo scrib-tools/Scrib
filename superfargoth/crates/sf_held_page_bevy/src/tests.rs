@@ -50,6 +50,11 @@ value = { layer = "Menu", implementation = { Template = "slate" } }
 
 [[define]]
 kind = "ui.screen"
+id = "ledger"
+value = { layer = "Menu", implementation = { Template = "ledger" } }
+
+[[define]]
+kind = "ui.screen"
 id = "question"
 value = { layer = "Modal", implementation = { Template = "question" } }
 "#;
@@ -219,6 +224,19 @@ impl Run {
         }
     }
 
+    /// A button of the mouse as the window reports it, to all that read it.
+    fn mouse(&mut self, state: ButtonState) {
+        let window = self.app.world_mut().query_filtered::<Entity, With<PrimaryWindow>>().single(self.app.world()).unwrap();
+        let input = MouseButtonInput { button: MouseButton::Left, state, window };
+        self.app.world_mut().write_message(input);
+        self.app.world_mut().write_message(WindowEvent::MouseButtonInput(input));
+    }
+
+    fn cursor(&mut self, at: Vec2) {
+        let mut window = self.app.world_mut().query_filtered::<&mut Window, With<PrimaryWindow>>();
+        window.single_mut(self.app.world_mut()).unwrap().set_cursor_position(Some(at));
+    }
+
     fn click(&mut self, at: Vec2) {
         let window = self.app.world_mut().query_filtered::<Entity, With<PrimaryWindow>>().single(self.app.world()).unwrap();
         self.app.world_mut().get_mut::<Window>(window).unwrap().set_cursor_position(Some(at));
@@ -292,7 +310,7 @@ fn each_way_to_put_it_away_leaves_nothing_and_it_can_be_taken_again() {
     type Way = (&'static str, fn(&mut Run));
     let ways: [Way; 10] = [
         ("the screen closed", |r| assert!(r.app.world_mut().resource_mut::<ScreenStackRes>().0.close(SCREEN))),
-        ("Back", |r| assert!(r.app.world_mut().resource_mut::<ScreenStackRes>().0.pop(sf_ui::Layer::Menu).is_some())),
+        ("Back", |r| assert!(r.app.world_mut().resource_mut::<ScreenStackRes>().0.pop(Layer::Menu).is_some())),
         ("a hit the game tells of", |r| {
             let holder = r.holder;
             r.app.world_mut().write_message(HolderStruck { holder });
@@ -334,6 +352,25 @@ fn each_way_to_put_it_away_leaves_nothing_and_it_can_be_taken_again() {
     run.frames(1);
     run.holder = run.camera;
     run.assert_gone(&surface, "the holder despawned");
+}
+
+/// Another screen of the page's own layer puts it away and stays; one of a layer above, a question, does not.
+#[test]
+fn another_menu_over_the_page_puts_it_away() {
+    let mut run = app();
+    let surface = run.take().unwrap();
+    run.frames(10);
+    let open = |run: &mut Run, id: &str| {
+        let registry = run.app.world().resource::<UiRegistryRes>().0.clone();
+        run.app.world_mut().resource_mut::<ScreenStackRes>().0.push(&registry, id).unwrap();
+        run.frames(3);
+    };
+    open(&mut run, "question");
+    assert!(run.sheet().is_some() && run.is_open(), "a question is asked over the page");
+    open(&mut run, "ledger");
+    run.assert_gone(&surface, "another menu");
+    let stack = &run.app.world().resource::<ScreenStackRes>().0;
+    assert!(stack.is_open("ledger") && stack.is_open("question"), "only the page's own screen closes");
 }
 
 #[test]
@@ -420,6 +457,29 @@ fn the_mouse_is_the_windows_where_something_is_before_the_page() {
     run.app.world_mut().despawn(panel);
     run.click(at);
     assert_eq!(run.app.world().resource::<Pressed>().0, 3);
+}
+
+/// A slider pulled past the edge of its panel keeps the mouse, and so does what is dragged on the page.
+#[test]
+fn a_drag_stays_on_the_side_it_began() {
+    let mut run = app();
+    run.take().unwrap();
+    run.frames(60);
+    let node = Node { position_type: PositionType::Absolute, width: px(400), height: px(200), ..default() };
+    run.app.world_mut().spawn((node, CoversPages));
+    let (panel, page) = (Vec2::new(300.0, 130.0), Vec2::new(450.0, 300.0));
+    for (from, to, on_page) in [(panel, page, false), (page, panel, true)] {
+        run.cursor(from);
+        run.frames(3);
+        run.mouse(ButtonState::Pressed);
+        run.frames(2);
+        run.cursor(to);
+        run.frames(3);
+        assert_eq!(run.app.world().resource::<PagePointer>().at().is_some(), on_page, "while the button is down");
+        run.mouse(ButtonState::Released);
+        run.frames(3);
+        assert_eq!(run.app.world().resource::<PagePointer>().at().is_some(), !on_page, "let go");
+    }
 }
 
 /// Something else is in the hands: no page, and that use goes on.
