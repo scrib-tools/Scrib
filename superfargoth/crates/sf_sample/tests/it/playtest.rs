@@ -391,7 +391,9 @@ fn a_panic_is_the_line_of_the_quest_it_belongs_to() {
     assert!(out[1].passed() && out[1].after.is_empty(), "{}", out[1]);
     for tears in [Tears::WhileItIsBuilt, Tears::InAStep, Tears::AfterTheLastStep] {
         let thread = lines(tears);
-        assert!(matches!(&thread[0].outcome, Ok(Outcome::Fails(f)) if f.why.contains("another thread")), "{tears:?}: {}", thread[0]);
+        assert!(matches!(&thread[0].outcome, Ok(Outcome::Fails(f)) if f.why.contains("another thread") && f.step == 1 && f.verb == "choose"), "{tears:?}: {}", thread[0]);
+        let page = std::fs::read_to_string(folder.path().join("one-1.txt")).unwrap_or_default();
+        assert!(page.contains("another thread") && page.contains("choose"), "{tears:?}: {page}");
     }
     let out = lines(Tears::AThreadOnTheWayOut);
     assert!(matches!(&out[0].outcome, Ok(Outcome::Panics(why)) if why.contains("another thread")), "{}", out[0]);

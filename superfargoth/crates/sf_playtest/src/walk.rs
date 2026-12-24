@@ -37,9 +37,12 @@ const PAST_IT: f32 = 0.2; // tunables: const (for eyes that are higher or lower)
 const TILT: f32 = 0.03; // tunables: const (100 degrees a second, a calm look down)
 
 /// The view is as low as the game lets it when it has not moved for so long, ticks.
+/// A step back that gets no farther for so long has something behind it.
 const STUCK_TICKS: u32 = 10; // tunables: const (longer than a key's way through the game)
 /// What lies below that view is looked at from so far off, m.
 const BACK_M: f32 = 1.0; // tunables: const (a step back; from there the floor is 60 degrees down)
+/// Who gets no farther than this in a tick stands, m.
+const SLIDE_M: f32 = 0.001; // tunables: const (6 cm a second; a slow walk is ten times that)
 /// Having stepped back the player goes nearer only from farther than this, m.
 const STAYS_M: f32 = 1.6; // tunables: const (BACK_M and what it slides on; still within an arm and a stoop)
 
@@ -280,8 +283,8 @@ pub struct Use {
 enum Stand {
     /// Beside it.
     Near,
-    /// It lies lower than the game lets one look: a step back.
-    GoesBack,
+    /// It lies lower than the game lets one look: a step back. How far off it is by now, m, and for how many ticks that has not grown.
+    GoesBack { far: f32, still: u32 },
     Back,
 }
 
@@ -318,11 +321,13 @@ impl Use {
         if look(sight, &self.skill, way, hands) {
             let far = way.unwrap_or_default().length();
             let ahead = way.unwrap_or_default().normalize_or(Vec2::Y);
-            if self.stand == Stand::GoesBack && far < BACK_M {
-                hands.stick = -ahead;
-                return Progress::Going;
-            }
-            if self.stand == Stand::GoesBack {
+            if let Stand::GoesBack { far: most, still } = &mut self.stand {
+                *still = if far > *most + SLIDE_M { 0 } else { *still + 1 };
+                *most = most.max(far);
+                if far < BACK_M && *still < STUCK_TICKS {
+                    hands.stick = -ahead;
+                    return Progress::Going;
+                }
                 self.stand = Stand::Back;
             }
             if far > if self.stand == Stand::Near { ARM_M } else { STAYS_M } {
@@ -347,7 +352,7 @@ impl Use {
         if stuck {
             self.tilt.1 = 0;
             if self.stand == Stand::Near {
-                self.stand = Stand::GoesBack;
+                self.stand = Stand::GoesBack { far, still: 0 };
             }
         }
         self.up = if self.up { pitch < 0.0 } else { pitch <= lowest || stuck };
