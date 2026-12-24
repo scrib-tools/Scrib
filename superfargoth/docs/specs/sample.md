@@ -256,59 +256,60 @@ One more benchmark, box, lamp, door, item, container, loot list, person, job, cr
 
 ## What the engine lacks
 
-Found only in the game part, so every new game writes it again. Most useful first.
+Found only in the game part, so every new game writes it again. Numbers stay (other documents cite them); new ones go at the end.
+**The five that matter most:** 1 (player), 10 (screens and the game), 7 (focus), 3 (level), 9 (items). Paths: `mw_*` is `bevyrrowind/crates/mw_*`; "here" is `sf_sample`.
 
-1. **Player host:** spawning a playable character and tying body, input and camera together
-   (`bevyrrowind/crates/mw_player_bevy/src/lib.rs:535`; here `src/player.rs`).
-2. **Bindings:** the glue is the engine's since 2026-12-24, and both games use it: `sf_ui_bevy::bind_action` (a keymap action's
-   inputs and its hold / toggle onto an action), `sf_player_bevy` (the player's and the camera's actions by the keymap action the
-   game names for each, all of them anew when the keymap changes). Each game still has its own list of gameplay actions and their
-   default keys (`bevyrrowind/crates/mw_controls_bevy/src/lib.rs` `Control`; here `src/controls.rs`, `controls.toml`). Keys that
-   are not the body's (the list, saving) follow it by each host's own code (here `src/options.rs` `GameKeys`).
-3. **Level host:** `sf_level` to meshes, colliders and dynamic props (only its interaction points are shared, `sf_level_bevy`)
-   (`bevyrrowind/crates/mw_exterior_bevy/src/level.rs:385`, the metre grid `:587`; here `collide`, `draw_level`).
-4. **Movement feel as tunables:** the framework's speeds and gravity are plain defaults; the game part has constants
-   (`bevyrrowind/crates/mw_player_bevy/src/feel.rs:19`; here `src/tunables.rs`).
-5. **Capsule feed:** bodies push, and doors stop for, an action-driven character only if the host writes its
-   `CharacterCapsule` (`bevyrrowind/crates/mw_walkers_bevy/src/physics.rs:589`; here `src/doors.rs` `capsule`).
-6. **Slot times without clips:** the base move rules name clips; with none, the host must invent their lengths. The weapon's path
-   has a reader since 6a (`SocketTracks::from_ron`).
-7. **Focus query:** what a player faces is each host's (`bevyrrowind/crates/mw_player_bevy/src/lib.rs:1209`, a camera ray;
-   here `src/usable.rs` `aim`), as are the key-to-gesture and command systems (`mw_interaction_bevy/src/input.rs:339`).
-8. **Base vocabulary:** the engine's own state tags (`lit`, `door.open`) are named by each host before its records
-   compile (`bevyrrowind/crates/mw_interaction/src/data.rs:65`; here `usable::add`).
-9. **Item host:** an item's record (name, look, how it is held), taking it from the world into an `Inventory` and putting it
-   back (`bevyrrowind/crates/mw_rpg_bevy/src/inventory.rs:297` `apply_takes`, tied to Morrowind's records, gold and crime
-   marks; `item_drop.rs:189` `drop_place` is generic but shares its file and tunables with that host; here `src/items.rs`).
-10. **Screens and the game:** stopping time and the player's keys while a screen says `pause`, freeing the cursor, a key that
-    opens a screen (`bevyrrowind/crates/mw_rpg_bevy/src/inventory_ui.rs:584`, `mw_player_bevy/src/lib.rs:1050`; here
-    `src/list.rs`, `src/view.rs` `hold_cursor`).
-11. **Dialogue host:** the session, memory, effects and choice rows are tied together by each game
-    (`bevyrrowind/crates/mw_rpg_bevy/src/dialogue.rs:1008`, `:1058`, `:1731`; here `src/talk.rs`). The engine's `dialogue.*`
-    tunables are registered there too, so in the sample they stay at their defaults.
-12. **Combat host:** sheets, slot times and tracks into `ActionRules` and `CombatData`, a `Fighter` from a record
-    (`bevyrrowind/crates/mw_player_bevy/src/combat.rs`; here `src/fight.rs` `Fights::read`, `combatant`). The engine's
-    `combat.*` tunables are registered by that host, so in the sample they stay at their defaults.
-13. **The dead:** a body that lies and blocks no one is each host's (`mw_player_bevy/src/npc_fighters.rs`; here `fall`), as is
-    falling out of the world for an action-driven body: the engine's own net (`sf_physics_bevy/src/character.rs:275` `fell_out`) has `Mover`s only.
-14. **Attacker host:** hits into `AiDamaged`, hostile on sight, back to its place (`mw_walkers_bevy/src/fight_sight.rs:127`; here
-    `src/foes.rs`), and `combat.npc.*` from the store (`mw_player_bevy/src/combat.rs:318` `read_tunables`; here `tune`).
-15. **Death host:** opening the death screen from the cycle and carrying out its choice (`bevyrrowind/crates/mw_saves_bevy/src/death.rs:92`
-    `open`; here `src/death.rs`), and a creature back at its place and whole: the engine has no reset for one, so it is a new body
-    (here `src/fight.rs` `place`).
-16. **Save host:** the keys, the lines that say what came of it, closing windows on a load (`bevyrrowind/crates/mw_saves_bevy/src/lib.rs:698`,
-    `:735`, `:483`; here `src/save.rs`), and the user's data folder (`mw_boot_bevy/src/mods.rs:39`; here `src/main.rs`).
-17. **Quest host:** carrying out a stage, following a quest and telling the HUD (`bevyrrowind/crates/mw_rpg_bevy/src/dialogue.rs:1194`,
-    `quest_track.rs:51` `tell_hud`; here `src/jobs.rs`), and rules that move a quest on by themselves (here `Host::go_on`; the other
-    game's are its scripts). `sf.quest.steps` has no name for its quest, so each host finds one elsewhere (here the word `job-<id>`).
-18. **Lamps and doors in a save:** no section holds them. They can be set (`LightRest`, `DoorRest`; `src/usable.rs` `rest`), so it is only a section.
-19. **Menu host:** phases to screens, carrying out the entries, the list of saves with its words
-    (`bevyrrowind/crates/mw_exterior_bevy/src/main_menu.rs:449`, `pause_menu.rs:192`, `:219`, `leave.rs:65`, `teardown.rs:61`,
-    `mw_saves_bevy/src/menu.rs:188`, `:427`; here `src/menu.rs`), and stopping the game outside `InGame` (here `src/list.rs` `wait`).
-20. **Words in a rule:** `response` is a record id (`sf_rpg/src/rules/rule.rs:178`), which is folded to small letters (`sf_records/src/id.rs:14`): a
-    first line needs a words file as well. A name that is not in it is shown as it is; nothing says so at the start.
-21. **A level is one file, not records:** a mod that wants one more box in someone else's level has to replace all of it
-    (here `Content::over`), and a level file in the wrong folder shows the other one without a word.
+1. **Player host:** spawning a playable body with its camera, at a start, after a death, on a load (`mw_player_bevy/src/lib.rs:688` `spawn_body`, `:790` `apply_mode`;
+   here `src/player.rs:54`). Its controls are the engine's (2).
+2. **Bindings: gone,** `sf_player_bevy` (`src/lib.rs:40`, `:69`, `Rebind` `:104`) and `sf_ui_bevy::bind_action`. What stays a game's own is its list of actions and default keys
+   (`mw_controls_bevy/src/lib.rs:73` `Control`; here `src/controls.rs:18`, `controls.toml`). Keys that are not the body's: 24.
+3. **Level host:** `sf_level` to meshes, colliders, doors and dynamic props (only its interaction points are shared, `sf_level_bevy`) (`mw_exterior_bevy/src/level.rs:476` `spawn`,
+   the metre grid `:766`; here `src/lib.rs:167` `collide`, `src/view.rs:74` `draw_level`, where dynamic props stand still).
+4. **Movement feel as tunables:** the framework's speeds and gravity are plain defaults; the game part has constants (`mw_player_bevy/src/feel.rs:19`; here `src/tunables.rs:84`).
+5. **Capsule feed:** the engine feeds only `Mover`s; bodies push, and doors stop for, an action-driven character only if the host writes its `CharacterCapsule`
+   (`mw_walkers_bevy/src/physics.rs:602` `action_capsules`; here `src/doors.rs:33`, the same few lines).
+6. **Slot times without clips:** the base move rules name clips; with none, the host must invent their lengths (here `src/fight.rs:99` `SlotTime`). The weapon's path has a reader (`SocketTracks::from_ron`).
+7. **Focus query:** what a player faces (`mw_player_bevy/src/lib.rs:1503` `update_focus`, a camera ray; here `src/usable.rs:102` `aim`, by facing), and key to gesture to command
+   (`mw_interaction_bevy/src/input.rs:129` `latch`, `:397` `commands`; here `aim`, `press`).
+8. **Base vocabulary:** the engine's own state tags (`lit`, `door.open`) are named by each host before its records compile (`mw_interaction/src/data.rs:31`, `:107`; here `src/usable.rs:78`).
+9. **Item host:** an item's record, taking it from the world into an `Inventory`, putting it back (`mw_rpg_bevy/src/inventory.rs:302` `apply_takes`, tied to Morrowind's records, gold and crime marks;
+   `item_drop.rs:203` `drop_place` is generic but shares that host's file and tunables; here `src/items.rs:172` `take`, `:194` `put_down`, `:243` `lay`).
+10. **Screens and the game:** stopping time (`mw_exterior_bevy/src/pause_menu.rs:432` `pause_time`), the player's keys (`mw_rpg_bevy/src/dialogue.rs:2324` `pause_player`,
+    `mw_player_bevy/src/lib.rs:1217` `controls_active`), the cursor (`:1236` `grab_cursor`), a key that opens a screen (`mw_rpg_bevy/src/inventory_ui.rs:584`); here `src/list.rs:79` `wait`,
+    `src/view.rs:171` `hold_cursor`, which lacks the game's `Confined` grab for Windows (`mw_player_bevy/src/lib.rs:1269`).
+11. **Dialogue host:** the session, memory, effects and choice rows (`mw_rpg_bevy/src/dialogue.rs:1209` `open`, `:1267` `after`, `:2073` `host_dialogue`; here `src/talk.rs:246` `Host`).
+    The engine's `dialogue.*` tunables are registered there too (`mw_rpg_bevy/src/dialogue.rs:1595`), so in the sample they stay at their defaults.
+12. **Combat host:** sheets, slot times and tracks into `ActionRules` and `CombatData`, a `Fighter` from a record (`mw_player_bevy/src/combat.rs:706` `add`, `:896` `arm`; here `src/fight.rs:144`
+    `Fights::read`, `:229` `combatant`). That host registers the engine's `combat.*` tunables (`:339`); the sample only `combat.npc.*`, the others stay at their defaults.
+13. **The dead:** a body that lies and blocks no one (`mw_player_bevy/src/npc_fighters.rs:330` `bury`; here `src/fight.rs:370` `fall`), and falling out of the world for an action-driven body
+    (`mw_player_bevy/src/lib.rs:1137` `guard_fall`; here `fall`): the engine's own net (`sf_physics_bevy/src/character.rs:277` `fell_out`) has `Mover`s only.
+14. **Attacker host:** hits into `AiDamaged`, hostile on sight, back to its place (`mw_walkers_bevy/src/fight_sight.rs:137`; here `src/foes.rs:81`, `:89`, `:100`), and `combat.npc.*` from the store
+    (`mw_player_bevy/src/combat.rs:347` `read_tunables`; here `:50` `tune`).
+15. **Death host:** opening the death screen from the cycle and carrying out its choice (`mw_saves_bevy/src/death.rs:78`, `:122`; here `src/death.rs:38`), and a creature back at its place and whole:
+    the engine has no reset for one, so it is a new body (here `src/fight.rs:276` `place`).
+16. **Save host:** the keys, the lines that say what came of it, closing windows on a load (`mw_saves_bevy/src/lib.rs:866`, `:909`, `:625`; here `src/save.rs:179`, `:197`, `:154`), and the user's data
+    folder (`mw_boot_bevy/src/mods.rs:39`; here `src/main.rs:13`).
+17. **Quest host:** carrying out a stage, following a quest and telling the HUD (`mw_rpg_bevy/src/quest_track.rs:136` `follow`, `:73` `tell_hud`; here `src/jobs.rs:115`, `:125`), and rules that move a quest on
+    by themselves (here `src/talk.rs:272` `Host::go_on`; the other game's are its scripts). `sf.quest.steps` has no name for its quest, so each host finds one elsewhere (here the word `job-<id>`).
+18. **Lamps and doors in a save:** no section holds them. They can be set (`LightRest`, `DoorRest`; `src/usable.rs:95` `rest`), so it is only a section.
+19. **Menu host:** phases to screens, carrying out the entries, the list of saves with its words (`mw_exterior_bevy/src/main_menu.rs:226`, `:308`, `pause_menu.rs:173`, `:199`, `leave.rs:69`,
+    `teardown.rs:79`, `mw_saves_bevy/src/menu.rs:389`, `:452`; here `src/menu.rs`).
+20. **Words in a rule:** `response` is a record id (`sf_rpg/src/rules/rule.rs:178`), which is folded to small letters (`sf_records/src/id.rs:14`): a first line needs a words file as well.
+    A name that is not in it is shown as it is; nothing says so at the start.
+21. **A level is one file, not records:** a mod that wants one more box in someone else's level has to replace all of it (here `src/content.rs:131`), and a level file in the wrong folder shows the
+    other one without a word.
 22. **A level has to name a camera** (`sf_level/src/lib.rs:633`), also where the host has its own.
-23. **Benchmark host:** the window for a measured run, the machine in the report, the camera on `FlyThroughPose`
-    (`bevyrrowind/crates/mw_devtools_bevy/src/perf.rs:185`, `:271`, `mw_exterior_bevy/src/exterior.rs:1527`; here `src/bench.rs`).
+23. **Benchmark host:** the window for a measured run, the machine in the report, the camera on `FlyThroughPose`, a run closed early (`mw_devtools_bevy/src/perf.rs:271` `record_meta`, `:484`; here `src/bench.rs:91`,
+    `:135`, `:127`, `:145`).
+24. **Keys beside an open window:** keys that are not the body's (a list, quick save), off while a key is chosen, only those the window leaves free, bound anew on a change
+    (here `src/options.rs:126` `GameKeys`; `mw_controls_bevy/src/lib.rs:654` `rebind_use` for its own).
+25. **Options host:** opening the engine's options and keys screens and carrying out a change, a reset and the kept file (`mw_exterior_bevy/src/pause_menu.rs:307` `open_options`, `:349` `host_options`; here
+    `src/options.rs:65`, `:82`, `:29`). Rows named after a tunable are the engine's (`sf_ui_bevy::TunableRowsPlugin`).
+26. **Measuring while one plays:** the performance panel, the feature-switch panel and the console's `ab` and `sweep` (`mw_devtools_bevy/src/perf_panel.rs`, `features_panel_ui.rs`, `perf/console_ab.rs`), nearly free of
+    Morrowind. The engine has the parts (`sf_diag_bevy`, `sf_tunables_bevy` `FeatureSwitches`); the sample has only `--bench`.
+27. **Swimming and breath:** `sf_water` has the rules; switching a body to swimming, its stroke and drowning are the game's (`mw_environment_bevy/src/swim.rs:299` `swim_bodies`, `:427`, `breath.rs:186`). None here.
+28. **Loading screen host:** opening the engine's `LoadingScreen` for the phase, its progress, silence behind it (`mw_exterior_bevy/src/loading_screen.rs:127`, `:174`, `:66`). None here.
+29. **Graphics presets:** the engine has the mechanism (`PresetsPlugin`); the page of levels, a pick and the kept level at the start are the game's (`mw_exterior_bevy/src/graphics_page.rs:97`, `:217`, `:166`,
+    `quality_presets.rs:172`). None here.
+30. **People who live:** the engine has the orders (`sf_ai_bevy` `AiDirectives`); what makes one walk, sit and work is the game's (`mw_walkers_bevy/src/directive_drive.rs`, `slot_use.rs`, `activity.rs`,
+    the last without a Morrowind crate). Here people stand (`src/people.rs:69`).
