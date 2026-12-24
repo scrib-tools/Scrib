@@ -57,8 +57,12 @@ pub fn add(app: &mut App, interactive: bool) {
                     m.paused = p;
                 }
             },
+            menu: mw_rpg_bevy::dialogue::menu_is_open,
         });
-        // Open over a page in the hands, the panel has the mouse where it is.
+        // Open over a page in the hands, the panel has the mouse where it is; the open console has all of it (a click selects).
+        app.add_observer(|console: On<Add<sf_console_bevy::overlay::OverlayRoot>>, mut commands: Commands| {
+            commands.entity(console.entity).insert(mw_player_bevy::held_page::CoversPages);
+        });
         app.add_observer(|panel: On<Add<sf_scenekit_bevy::KitPanelRoot>>, mut commands: Commands| {
             commands.entity(panel.entity).insert(mw_player_bevy::held_page::CoversPages);
         });

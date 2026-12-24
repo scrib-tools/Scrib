@@ -168,6 +168,13 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 - Reachable (headless): `mw_rpg_bevy` `map_ui` tests (the key, back and a hit; the flat ways), `sf_ui_screens` `tests_map` `on_a_page_...` (wheel, drag, pin where the mouse is).
 - Ask (yes/no): (1) Does it look held in your hands? (2) Is the text on it sharp and readable? (3) Is it readable at 23:00, without glowing? (4) Does the camera's move to it and back feel right?
 
+### IN-JOURNAL-page: the journal in your hands (`owner_launch.sh view "Seyda Neen" --hour 12 --set journal.hand.enabled=true`; journal-in-hand.md)
+- Kind: in the real world, awaiting owner (2026-12-24, first look, rough). Off in the game; console, live: `journal.hand.enabled true` or `false` (the next opening).
+- Do: J (the journal's key as ever), weapon away. Click the ribbons Journal, Quests and Topics, a quest, Follow, the corners to turn. J or Escape. Esc, then Journal in the menu. Again in first person (Tab). Then the same launch with `--hour 23`. A new game's journal has little in it: load a save with quests, or do the first steps of one.
+- Built: a flat sheet with two pages in both hands, no model of a book, no sound; the world goes on. With a weapon drawn, carrying, swimming or falling it is the flat journal, which pauses; a hit or another menu closes it.
+- Reachable (headless): `mw_rpg_bevy` `journal_open` `page_tests` (J, Back, the pause menu's entry, a quest followed with the mouse through the camera), `mw_interaction_bevy` `the_shipped_map_and_journal_are_held_by_...`.
+- Ask (yes/no): (1) Does it look held in your hands, one under each page? (2) Is the text readable at noon and at 23:00? (3) Do you find a quest and follow it without searching? (4) Is it right that the world goes on while you read?
+
 ### IN-OU-grip: Grip lab, props held on their guessed grips (`owner_launch.sh scene level-grip-lab`; OU5a)
 - Kind: test scene `level-grip-lab` (dev build), noon, clear; the player starts at the table in third person (Tab if the view is first person). On the table: cup, bottle, book, repair hammer, bucket, broom; a chair and a stool beside it; Fargoth to the east. Kit keys (`levels/grip-lab.kit.ron`): `Alt+5` NPC fetches the bucket for me, `Alt+6` object-use data loaded; Insert opens the panel. Grab and put down with the game's Carry (Q on a loose item, then E).
 - Built: no use clips yet: each prop rides the hand on its `object_use.ron` grip (IN35 kinematic attach, finger poses), all Guess. Saving `bevyrrowind/base/records/object_use.ron` (in the checkout the dev build was compiled from: it reads that folder from disk) rebuilds the table; the kit's toast says `object_use.ron reloaded: N uses, K issues` and a held prop takes the new grip next frame.

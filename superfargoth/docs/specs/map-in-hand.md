@@ -39,7 +39,8 @@ logic in third and first person, with mouse or gamepad. Readable at night and on
    sees one pointer whatever the target.
 6. **Night.** The sheet is lit by the world, plus a soft light of its own that rises only as far as needed to keep the page readable
    (`map.hand.min_page_luminance`). Sons of the Forest lights its tracker the same way.
-7. **Interruptions.** Time runs (co-op ready). Being hit, drawing a weapon, jumping, falling or entering water closes it at once. Moving
+7. **Interruptions.** Time runs (co-op ready). Being hit, drawing a weapon, jumping, falling or entering water closes it at once, and so does another
+   menu over it. Moving
    closes it in the first version; walking while holding it is later and needs an upper-body layer check.
 8. **Content is data:** sheet model, folded look, grip, distances, camera framing, light and sounds are records; another game can make it a
    tablet or a globe. The framework names none of them.

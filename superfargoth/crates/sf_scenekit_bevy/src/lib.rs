@@ -117,6 +117,14 @@ impl KitAppExt for App {
 pub struct ControlsPause {
     pub get: fn(&World) -> Option<bool>,
     pub set: fn(&mut World, bool),
+    /// Whether a menu of the game has the controls paused now. It can end under an open panel.
+    pub menu: fn(&World) -> bool,
+}
+
+/// Whether the controls stay paused once a panel closes that found them `was` paused, with a menu open then (`menu_then`) or
+/// now (`menu_now`): a menu's pause ends with the menu, any other pause that was there stays.
+pub fn paused_after(was: bool, menu_then: bool, menu_now: bool) -> bool {
+    menu_now || (was && !menu_then)
 }
 
 /// Tabs another plugin fills (a game's Features tab): the panel spawns a [`KitTabBody`] for the
@@ -137,6 +145,8 @@ pub struct KitPanel {
     /// Bumped to rebuild the open panel (a tab click, a reset).
     pub generation: u64,
     saved_paused: Option<bool>,
+    /// A menu was open when the panel opened.
+    menu_then: bool,
     saved_cursor: Option<(bool, CursorGrabMode)>,
     paused_world: bool,
 }
@@ -426,6 +436,7 @@ pub fn set_open(world: &mut World, open: bool) {
     let mut cursor = world.query_filtered::<&mut CursorOptions, With<PrimaryWindow>>();
     if open {
         let saved_paused = hook.and_then(|h| (h.get)(world));
+        let menu_then = hook.is_some_and(|h| (h.menu)(world));
         if let Some(h) = hook {
             (h.set)(world, true);
         }
@@ -444,17 +455,19 @@ pub fn set_open(world: &mut World, open: bool) {
         let mut panel = world.resource_mut::<KitPanel>();
         panel.open = true;
         panel.saved_paused = saved_paused;
+        panel.menu_then = menu_then;
         panel.saved_cursor = saved_cursor;
         panel.paused_world = paused_world;
         info!("[kit] panel open");
     } else {
-        let (saved_paused, saved_cursor, paused_world) = {
+        let (saved_paused, menu_then, saved_cursor, paused_world) = {
             let mut panel = world.resource_mut::<KitPanel>();
             panel.open = false;
-            (panel.saved_paused.take(), panel.saved_cursor.take(), std::mem::take(&mut panel.paused_world))
+            (panel.saved_paused.take(), panel.menu_then, panel.saved_cursor.take(), std::mem::take(&mut panel.paused_world))
         };
         if let (Some(h), Some(p)) = (hook, saved_paused) {
-            (h.set)(world, p);
+            let menu_now = (h.menu)(world);
+            (h.set)(world, paused_after(p, menu_then, menu_now));
         }
         if let (Some((visible, grab)), Ok(mut c)) = (saved_cursor, cursor.single_mut(world)) {
             c.visible = visible;

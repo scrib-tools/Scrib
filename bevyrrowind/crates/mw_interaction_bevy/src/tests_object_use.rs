@@ -71,28 +71,30 @@ fn the_base_mod_object_uses_validate_and_every_binding_names_a_class_with_uses()
     }
 }
 
-/// H2 (map-in-hand.md): the shipped `map.read` holds a sheet by its two short edges, each palm behind it and turned to the
-/// reader, the fingers toward the middle and the top edge.
+/// H2 (map-in-hand.md, journal-in-hand.md): the shipped `map.read` and `book.hold_open` hold a sheet by its two short edges,
+/// each palm behind it and turned to the reader, the fingers toward the middle and the top edge.
 #[test]
-fn the_shipped_map_is_held_by_its_two_short_edges_from_behind() {
+fn the_shipped_map_and_journal_are_held_by_their_two_short_edges_from_behind() {
     use bevy_math::Vec3;
     use sf_interaction::object_use::{Bounds, GripHand, PropMotion};
     let mut db = RecordDb::new();
     apply(&mut db);
     let app = rebuilt(&db);
     let table = app.world().resource::<ObjectUseData>().table().clone();
-    let u = table.get(&RecordId::new("map.read")).expect("the record");
-    let class = table.class(&u.class).expect("its class");
-    assert!(matches!(&u.prop_motion, PropMotion::BeforeBody { point, at } if table.frames[SKELETON].points.contains_key(point) && at.translation.z > 0.0));
-    let sheet = Bounds { min: Vec3::new(-0.3, 0.0, -0.21), max: Vec3::new(0.3, 0.004, 0.21) };
-    for (hand, x) in [(GripHand::Left, 0.3), (GripHand::Right, -0.3)] {
-        let palm = u.grip(hand).expect("both hands").palm_in_object(class, &sheet);
-        assert!((palm.translation.x - x).abs() < 0.03 && palm.translation.y < 0.0, "{hand:?} {palm:?}");
-        assert!((palm.rotation * Vec3::Z).dot(Vec3::Y) > 0.9, "{hand:?}: the palm lies on the back");
-        let fingers = palm.rotation * Vec3::Y;
-        assert!(fingers.x * x < 0.0 && fingers.z > 0.0, "{hand:?}: fingers {fingers}");
-        // Thumbs up: +X is the right thumb's side, the left hand's other one.
-        assert!((palm.rotation * Vec3::X).z * x < 0.0, "{hand:?}: the thumb's side");
+    for (name, half) in [("map.read", Vec3::new(0.3, 0.0, 0.21)), ("book.hold_open", Vec3::new(0.23, 0.0, 0.16))] {
+        let u = table.get(&RecordId::new(name)).expect(name);
+        let class = table.class(&u.class).expect("its class");
+        assert!(matches!(&u.prop_motion, PropMotion::BeforeBody { point, at } if table.frames[SKELETON].points.contains_key(point) && at.translation.z > 0.0));
+        let sheet = Bounds { min: -half, max: half.with_y(0.004) };
+        for (hand, x) in [(GripHand::Left, half.x), (GripHand::Right, -half.x)] {
+            let palm = u.grip(hand).expect("both hands").palm_in_object(class, &sheet);
+            assert!((palm.translation.x - x).abs() < 0.03 && palm.translation.y < 0.0, "{name} {hand:?} {palm:?}");
+            assert!((palm.rotation * Vec3::Z).dot(Vec3::Y) > 0.9, "{name} {hand:?}: the palm lies on the back");
+            let fingers = palm.rotation * Vec3::Y;
+            assert!(fingers.x * x < 0.0 && fingers.z > 0.0, "{name} {hand:?}: fingers {fingers}");
+            // Thumbs up: +X is the right thumb's side, the left hand's other one.
+            assert!((palm.rotation * Vec3::X).z * x < 0.0, "{name} {hand:?}: the thumb's side");
+        }
     }
 }
 
