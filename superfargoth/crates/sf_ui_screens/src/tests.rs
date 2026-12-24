@@ -413,7 +413,7 @@ fn a_talk_does_not_scroll_past_its_last_line() {
     for (area, last) in [(list, topic), (log, entry)] {
         ui.world_mut().get_mut::<ScrollPosition>(area).unwrap().y = 1.0e6;
         ui.frames(5);
-        let end = |e: Entity| ui.world().get::<bevy::ui::UiGlobalTransform>(e).unwrap().translation.y + ui.world().get::<ComputedNode>(e).unwrap().size().y / 2.0;
+        let end = |e: Entity| ui.world().get::<UiGlobalTransform>(e).unwrap().translation.y + ui.world().get::<ComputedNode>(e).unwrap().size().y / 2.0;
         assert!((end(area) - end(last)).abs() < 2.0, "the list ends at {}, its last line at {}", end(area), end(last));
     }
 }
