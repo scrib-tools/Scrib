@@ -524,7 +524,7 @@ mod tests {
         }
         // One of each list a run of 2026-12-23 reported missing.
         for name in [
-            "ai.exec.stuck_timeout_s", "mw.ai.wander.walk_slack_s", "ai.shelter.cover_rays", "ai.tier.promote_per_tick", "mw.ai.view.max_m",
+            "ai.exec.stuck_timeout_s", "mw.ai.wander.walk_slack_s", "ai.shelter.cover_rays", "ai.tier.promote_per_tick", "ai.view.max_m",
             "mw.nav.door_approach_m", "groundcover.statics.reach_m", "sky.lightning.flash_max", "sky.moon.sky_scatter",
         ] {
             assert!(store.id(name).is_some(), "{name} is not in CATALOG");
