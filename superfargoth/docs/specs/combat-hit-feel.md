@@ -158,3 +158,18 @@ light one; does the camera shake support the hit without blurring the target.
   and `hit_feel_cues_route_to_the_player_camera_and_gamepad`), plus `sf_camera` `view_kick_returns_on_its_curve...`.
 - Not yet: the Morrowind half (weight class from the weapon record, `HitMaterial` from armour, cue -> `PlaySound`) is row
   C29m; the game sheet authors every row's `stop`, so its owner-confirmed beats are unchanged.
+
+## Flinch (BG-195, 2026-12-24)
+
+A light hit that poise holds against had no answer on the body. It now has one, behind `combat.flinch.enabled` (off). Decided by the
+agents, owner to confirm.
+
+- **When:** `Tier::Additive` and unguarded, on player and NPC alike. A guard has its own answer. A second blow goes on from what shows.
+- **What:** an additive pose over whatever plays, upper body only, by the side the blow came from. It is no move: the swing, its clock and
+  hit window, the feet and the root never know of it. The content's graph names the clip; a graph without the parameters shows none.
+- **How much:** `combat.flinch.in_s` 0.05, `out_s` 0.25, `strength` 1, `swing_share` 0.4 (in an own swing the drawn blade leaves the one
+  that hits, so less of it), `view_deg` 1.5. All `Guess`.
+- **First person:** the arms' graph has the same poses; the view tilts away from the blow for its frame, scaled by the shake setting.
+  Neither the look, the command's view nor `CameraPose::aim` (bows aim along it) has the tilt.
+- **Cost:** nothing runs without a struck body; four additive nodes at weight 0 in the graph otherwise (not measured).
+- **Open:** creatures only get the `HitReact` kick, a clip later; where a physics reaction runs too, two layers show.

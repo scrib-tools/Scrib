@@ -617,3 +617,24 @@ fn aiming_narrows_from_the_chosen_field_of_view_and_comes_back_to_it() {
         }
     }
 }
+
+/// A blow's tilt shows in first person for its frame; the look and what shots aim along never have it, third person none.
+#[test]
+fn a_blows_tilt_shows_and_leaves_the_aim() {
+    let mut app = app(60);
+    let (_, cam) = spawn_body(&mut app, Vec3::ZERO, 0.3);
+    for (view, shown) in [(ViewChoice::FirstPerson, true), (ViewChoice::ThirdPerson, false)] {
+        camera_mut(&mut app, cam).settings.view = view;
+        run(&mut app, 30);
+        let still = pose(&app, cam);
+        assert_eq!(still.rotation, still.aim);
+        camera_mut(&mut app, cam).set_tilt(0.03, -0.02);
+        app.update();
+        let struck = pose(&app, cam);
+        assert_eq!(struck.look, still.look, "{view:?}");
+        assert!(struck.aim.angle_between(still.aim) < 1e-3, "{view:?}");
+        assert_eq!(struck.rotation.angle_between(struck.aim) > 0.03, shown, "{view:?}");
+        app.update();
+        assert_eq!(pose(&app, cam).rotation, pose(&app, cam).aim, "one frame");
+    }
+}

@@ -326,6 +326,27 @@ Reachable: `mw_combat` `tests::roll::the_sword_rolls_by_load_class`; `sf_action_
 - Known: it shoots into the wall (no look first), its draw has no sound, no arrow lies on the string. Out of arrows it runs up and swings the bow.
 - Log: `shot: <arrow> flies at <n> m/s`, then `ends: Character(CharacterId(1))`. Reach: `archer_tests.rs` over the real level file.
 
+### CB-29: Blows at a higher and a lower target (BG-456, BG-434)
+
+- `bevyrrowind scene level-sparring` (10:00, clear, camera `behind`; the scene turns `combat.lean.enabled`, `combat.lean.view_pitch.enabled` and
+  `combat.assist.early_buffer.enabled` on and sets `combat.soft_aim.cone_deg` to 45; in the game off, off, off and 30). Insert, tab Blows: first switch "Sparring partner fights" off, for peace.
+- Do: F draws. Ahead to the right stands a blue deck, 0.75 m high. The high target stands on its left edge: strike it from the floor. Up the yellow
+  stairs, across to the far edge: the low target stands on the floor below. Light x3 and heavy at each, lean on and off, then Tab and again.
+- Questions: (1) Lean on: does the blow visibly go up to the high one and down to the low one, and land? (2) Lean off: does it go over the low one?
+  (3) Turn 45 against 30 degrees: does a blow at somebody half beside you turn to them without feeling pulled? (4) Early click on: does clicking a
+  little too fast still give the full chain of three? (5) First person, "blows go up and down with the look" on: look at the low one and strike,
+  then look straight ahead and strike: does the first land and the second pass over, and does the blade hit where you look? Off again: better or worse?
+  (6) Light hits that show (`combat.flinch.enabled`, on in the scene; run `bevyrrowind bake` first). Armour tab: Dummy armour "full heavy", My armour
+  "ebony"; partner fights on. Does the dummy's upper body give at each light hit, away from the blow, while its swing goes on and its feet stay?
+  Do you see it on yourself in third person, and in first person on arms and view, without your aim being pulled? Too much, too little?
+- Known: in first person with that switch on the lean no longer finds the target for you; you aim. Somebody more than 45 degrees beside is still
+  missed. The early click is also a player's option; the panel switches it on without
+  touching that option, and with the option on the panel cannot switch it off.
+- Log: `combat hit` / `combat whiff` with height, depth and side.
+- Reach: `mw_exterior_bevy` `level/sparring_heights_tests.rs` walks to both and strikes once (light1, a made-up blade path) in both views: with the lean
+  both land, without it the high one does and the low one does not; in first person with the look's switch, looking at the low one lands and looking
+  ahead does not. Light hits: `sf_combat_bevy/src/tests_flinch.rs`, `mw_player_bevy/src/tests_flinch.rs` (both views). Status: awaiting owner.
+
 ## CB-WORDS: spells made of words (magic.md M1)
 
 - `bevyrrowind scene level-spell-words` (14:00, clear, camera `range`; the scene turns `magic.words.enabled` and `magic.bolt.enabled` on, both stay off in the game).

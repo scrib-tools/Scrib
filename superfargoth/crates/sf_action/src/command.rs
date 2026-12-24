@@ -191,6 +191,10 @@ pub struct Command {
     /// Input, as [`Self::face_view`].
     #[serde(default)]
     pub aim_view: bool,
+    /// How far up or down the blow goes, radians, up positive: a melee swing follows it as it goes (first person: the look's
+    /// pitch). `None`: the swing finds its own way to its target. Input, as [`Self::face_view`].
+    #[serde(default)]
+    pub swing_pitch: Option<f32>,
 }
 
 impl Command {
@@ -322,6 +326,7 @@ pub struct InputSampler {
     turn_with_view: bool,
     aim: Option<WorldPos>,
     aim_view: bool,
+    swing_by_view: bool,
     shared: Vec<SharedButton>,
     /// What the current move buffers ([`crate::ActionOutput::buffering`]).
     buffering: ClassSet,
@@ -432,6 +437,11 @@ impl InputSampler {
         self.face_view = face_view;
     }
 
+    /// [`Command::swing_pitch`] is the view's from now on, or nobody's.
+    pub fn set_swing_by_view(&mut self, swing_by_view: bool) {
+        self.swing_by_view = swing_by_view;
+    }
+
     /// [`Command::turn_with_view`] from now on.
     pub fn set_turn_with_view(&mut self, turn_with_view: bool) {
         self.turn_with_view = turn_with_view;
@@ -506,6 +516,7 @@ impl InputSampler {
             turn_with_view: self.turn_with_view,
             aim: self.aim,
             aim_view: self.aim_view,
+            swing_pitch: self.swing_by_view.then_some(self.view.pitch),
         };
         self.pressed = ClassSet::EMPTY;
         self.released = ClassSet::EMPTY;
