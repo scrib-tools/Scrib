@@ -267,3 +267,33 @@ fn terrain_blend_marks_and_unmarks_the_resident_parts() {
     assert_eq!(change(&|b| { b.0.min_height_m = 0.5; b.0.set_rules(vec![rule(false)]); }), (0, all), "a rule clears it");
     assert_eq!(change(&|b| b.0.set_rules(Vec::new())), (all, all), "back to the height");
 }
+
+/// What draws something in place of a part finds its placement by the chain, before and after a screen change replaces the chains.
+#[test]
+fn a_chain_says_which_placement_it_draws_and_how_far() {
+    let (mut app, _dir) = streamed(StreamingConfig { lod: LodScreen { min_pixels: 0.0, ..LodScreen::default() }, ..StreamingConfig::default() });
+    let drawn = |app: &mut App| {
+        let mut q = app.world_mut().query::<(&LodPart, &ChildOf, &Transform, &VisibilityRange)>();
+        let mut out = std::collections::BTreeMap::new();
+        for (part, parent, at, range) in q.iter(app.world()) {
+            let of = part.chain.of().expect("streamed from a placement");
+            assert_eq!((of.worldspace.clone(), of.model.as_str()), (ws(), "plate.mdl"));
+            assert_eq!((part.chain.parent(), part.chain.local()), (parent.parent(), *at));
+            assert!(usize::from(part.level) < part.chain.template().lods.len());
+            let whole = part.chain.whole_range().expect("it is drawn");
+            assert!(whole.start_margin == (0.0..0.0) && whole.end_margin.end >= range.end_margin.end, "level {}", part.level);
+            out.insert((parent.parent(), of.placement), whole.end_margin.end.to_bits());
+        }
+        out
+    };
+    let before = drawn(&mut app);
+    assert!(before.len() > 10, "{}", before.len());
+    app.world_mut().resource_mut::<Streaming>().set_lod_screen(LodScreen { bias: 0.25, ..LodScreen::default() });
+    for _ in 0..200 {
+        app.update();
+    }
+    assert_eq!(stale(&mut app), 0);
+    let after = drawn(&mut app);
+    assert!(after.keys().eq(before.keys()));
+    assert_ne!(after, before, "the range follows");
+}

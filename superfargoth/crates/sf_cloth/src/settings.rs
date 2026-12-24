@@ -248,6 +248,17 @@ pub const PUSH_LOOSE: Def<f32> = def!(float "cloth.push.loose" = 1.0)
 /// What of a fight and of the physics pushes, bound by `sf_cloth_push_bevy`.
 pub const PUSH_TUNABLES: &[&dyn AnyDef] = &[&PUSH_BODIES, &PUSH_FLYING, &PUSH_BLADES, &PUSH_LOOSE];
 
+/// `cloth.parts.smallest_m`.
+pub const PARTS_SMALLEST_M: Def<f32> = def!(float "cloth.parts.smallest_m" = 0.15)
+    .range(0.02, 2.0)
+    .unit(Unit::Meters)
+    .help("Cloth in models: a piece whose shorter side is under this stays as the model draws it")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
+/// Which parts of the world's models become cloth (`sf_cloth_world_bevy`).
+pub const PARTS_TUNABLES: &[&dyn AnyDef] = &[&PARTS_SMALLEST_M];
+
 /// The tunables of the shape and the made mesh.
 pub const TUNABLES: &[&dyn AnyDef] = &[
     &LIGHT_WIND_MPS,

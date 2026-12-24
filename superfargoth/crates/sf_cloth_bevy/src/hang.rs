@@ -126,8 +126,9 @@ struct Made {
 type Parts = (Hung, Mesh3d, MeshMaterial3d<ClothMaterial>, MeshTag, Aabb, NoAutoAabb, TransmittedShadowReceiver);
 
 /// The uniform scale of a transform, rounded so that a turn's rounding errors do not make another cloth of it; none for one that
-/// stretches, shears, mirrors or squashes to nothing.
-pub(crate) fn uniform_scale(at: &Affine3A) -> Option<f32> {
+/// stretches, shears, mirrors or squashes to nothing, where no cloth hangs.
+#[must_use]
+pub fn uniform_scale(at: &Affine3A) -> Option<f32> {
     const OFF: f32 = 0.01; // tunables: const (a check: told from rounding errors)
     let volume = at.matrix3.determinant();
     if !(1e-9..1e18).contains(&volume) {
@@ -142,7 +143,7 @@ pub(crate) fn uniform_scale(at: &Affine3A) -> Option<f32> {
     Some(f32::from_bits((scale.to_bits() + (1 << 12)) & !((1 << 13) - 1)))
 }
 
-/// From its place in the world, so that it is the same each time and on each machine (to the eighth of a metre).
+/// From its corner's place in the world, so that it is the same each time and on each machine (to the eighth of a metre).
 pub(crate) fn seed(at: WorldPos) -> u16 {
     let p = (at.to_f64() * 8.0 + 0.3).floor().as_i64vec3();
     let mut hash = 0xcbf2_9ce4_8422_2325_u64;
@@ -271,12 +272,13 @@ pub(crate) fn hang(
                 return Err("its piece of a model did not go through fit_mesh");
             }
             let shared = drawn.share(&cloth, kind, &fit, scale, &settings, &bound, &mut meshes, &mut materials);
-            Ok((shared.ok_or("no mesh")?, bounds(kind, &fit, scale, &settings), near::touched_at(kind, &fit)))
+            // Two flags of one model stand at one place, but not their corners.
+            let seed = seed(origin.as_ref().map(|o| o.0).unwrap_or_default().offset(at.transform_point(fit.corner)));
+            Ok((shared.ok_or("no mesh")?, bounds(kind, &fit, scale, &settings), near::touched_at(kind, &fit), seed))
         };
         let mut entity = commands.entity(entity);
         match hang() {
-            Ok((shared, bounds, touched_at)) => {
-                let seed = seed(origin.as_ref().map(|o| o.0).unwrap_or_default().offset(at.translation()));
+            Ok((shared, bounds, touched_at, seed)) => {
                 entity.try_insert((
                     Mesh3d(shared.mesh.clone()),
                     MeshMaterial3d(shared.material.clone()),

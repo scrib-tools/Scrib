@@ -39,7 +39,7 @@ use bevy_transform::TransformSystems;
 use sf_cloth::Library;
 use sf_wind_bevy::WindSystems;
 
-pub use hang::{Cloth, ClothLook, ClothPiece, Hung};
+pub use hang::{Cloth, ClothLook, ClothPiece, Hung, uniform_scale};
 pub use material::{ATTRIBUTE_CLOTH, ClothMaterial, ClothUniform, ClothWind, tag};
 pub use near::{ClothPush, ClothPusher, ClothPushes, NearCloths};
 pub use piece::fit_mesh;

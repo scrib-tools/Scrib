@@ -1078,6 +1078,22 @@ impl Streaming {
         true
     }
 
+    /// The placements of the resident `cell` of `ws` that its static scene draws and nobody asked to become an entity or hid: what
+    /// a [`PromoteToEntity`] would take. Empty until the cell is at [`Level::Near`].
+    pub fn covered(&self, ws: &WorldspaceId, cell: IVec3) -> impl Iterator<Item = &IndexedPlacement> {
+        self.rt
+            .cells
+            .get(&(ws.clone(), cell))
+            .and_then(|c| c.groups.get(&Level::Near))
+            .into_iter()
+            .flat_map(|g| g.placements.iter().filter(|p| g.covered.contains(&p.placement.id) && !g.promoted.contains(&p.placement.id)))
+    }
+
+    /// The resident cells a static scene draws part of ([`Self::covered`]).
+    pub fn covered_cells(&self) -> impl Iterator<Item = (&WorldspaceId, IVec3)> {
+        self.rt.cells.iter().filter(|(_, c)| c.groups.get(&Level::Near).is_some_and(|g| !g.covered.is_empty())).map(|((ws, cell), _)| (ws, *cell))
+    }
+
     /// What the driver does with `p` this frame.
     fn pending_step(&self, world: &World, p: &PendingSpawn, spawners: &PlacementSpawners) -> PendingStep {
         let resident = self.rt.cells.get(&(p.worldspace.clone(), p.cell));

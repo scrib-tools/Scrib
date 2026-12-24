@@ -1304,6 +1304,27 @@ fn hide_covered_is_one_way_and_only_for_what_the_scene_draws() {
     assert_eq!(scene.log().hidden.len(), 1);
 }
 
+/// What could still be asked for: the scene's own, less what was promoted or hidden.
+#[test]
+fn covered_lists_what_a_promotion_would_take() {
+    let dir = tempfile::tempdir().unwrap();
+    let cell = promo_cell();
+    let mut left = HashSet::clone(&covered_in(cell)[&cell]);
+    let (_, _, _, mut app) = stream_in_logged(dir.path(), Some(TestScene::new(covered_in(cell))), f32::MAX);
+    let covered = |app: &App, cell| app.world().resource::<Streaming>().covered(&ws(), cell).map(|p| p.placement.id).collect::<HashSet<_>>();
+    assert_eq!(covered(&app, cell), left);
+    assert!(covered(&app, IVec3::new(1000, 0, 1000)).is_empty());
+    assert_eq!(app.world().resource::<Streaming>().covered_cells().collect::<Vec<_>>(), [(&ws(), cell)]);
+    let [item, other] = [b"item".as_slice(), b"crate"].map(|key| PlacementId::from_key("test", key));
+    promote(&mut app, cell, item);
+    app.update();
+    assert!(hide(&mut app, cell, other));
+    assert!(left.remove(&item) && left.remove(&other));
+    assert_eq!(covered(&app, cell), left);
+    stream_everything_out(&mut app);
+    assert_eq!(app.world().resource::<Streaming>().covered_cells().count(), 0);
+}
+
 #[test]
 fn a_promoted_entity_and_its_model_leave_with_the_cell() {
     let dir = tempfile::tempdir().unwrap();

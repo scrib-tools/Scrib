@@ -8975,6 +8975,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_cloth_world_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_app",
+ "bevy_asset",
+ "bevy_camera",
+ "bevy_ecs",
+ "bevy_log",
+ "bevy_math",
+ "bevy_mesh",
+ "bevy_pbr",
+ "bevy_reflect",
+ "bevy_tasks",
+ "bevy_transform",
+ "sf_bake",
+ "sf_cloth_bevy",
+ "sf_coords",
+ "sf_model",
+ "sf_model_bevy",
+ "sf_records",
+ "sf_tunables_bevy",
+ "sf_vfs",
+ "sf_world",
+ "sf_world_bevy",
+ "tempfile",
+ "workspace-hack",
+]
+
+[[package]]
 name = "sf_combat"
 version = "0.1.0"
 dependencies = [
