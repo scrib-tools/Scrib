@@ -78,7 +78,9 @@ impl Loot {
     pub fn read(records: &RecordDb, known: &Known) -> Result<Self, String> {
         let (tables, issues) = LootTables::build(records, |id| known.items.0.contains_key(id), &NoResolver);
         let (told, wrong): (Vec<_>, Vec<_>) = issues.iter().partition(|i| i.harmless);
-        told.iter().for_each(|i| warn!("{i}"));
+        for issue in told {
+            warn!("{issue}");
+        }
         if !wrong.is_empty() {
             return Err(wrong.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n"));
         }

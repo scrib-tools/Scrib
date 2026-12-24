@@ -255,9 +255,11 @@ fn a_new_game_after_a_load_is_another_one_in_each_run() {
     let mut games = Vec::new();
     for start in 1..=3 {
         let mut run = Run::numbered(yard(&[]), Some(folder.path()), true, |_| {}, start);
-        run.app.world_mut().resource_mut::<sf_save_bevy::SaveConfig>().background = false;
+        run.app.world_mut().resource_mut::<SaveConfig>().background = false;
+        run.frames(30);
         if start == 1 {
             run.tap(KeyCode::Enter);
+            run.frames(60);
             assert_eq!(run.told(KeyCode::F5), "Saved");
             run.leave_to_menu();
         }
