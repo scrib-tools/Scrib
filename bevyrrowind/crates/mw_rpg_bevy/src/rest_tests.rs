@@ -235,7 +235,7 @@ fn the_screen_says_the_time_now_and_the_time_after_the_rest() {
     };
     let mut a = app();
     let en: sf_ui::LanguageIdentifier = "en".parse().unwrap();
-    let words = sf_ui::L10nSource { mod_id: "base".into(), locale: en.clone(), path: String::new(), text: mw_base::GAME.text("l10n/en/bevyrrowind.ftl").to_owned() };
+    let words = sf_ui::L10nSource { mod_id: "base".into(), locale: en.clone(), path: String::new(), text: mw_base::GAME.text("l10n/en/bevyrrowind.ftl") };
     a.insert_resource(sf_ui_bevy::UiLocalizer(sf_ui::Localizer::build(&[en], &[words], false).0));
     body(&mut a, None, true);
     assert_eq!(text(&mut a, 14 * 60 + 50, 8), ("It is 14:50".into(), "8 hours, until 22:50".into()));

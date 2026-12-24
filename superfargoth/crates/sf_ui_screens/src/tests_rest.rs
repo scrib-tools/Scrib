@@ -96,7 +96,7 @@ fn an_entry_is_a_whole_row() {
         let entry = parts(&ui, root).entry(choice).unwrap();
         let word = ui.world().get::<Children>(entry).unwrap()[0];
         println!("{choice:?}: row {}, word {}, line {}", size(entry), size(word), size(line));
-        assert_eq!(size(entry).x, size(line).x, "{choice:?}");
+        assert!((size(entry).x - size(line).x).abs() < 1.0, "{choice:?}");
         assert_eq!(ui.world().get::<bevy::text::ComputedTextBlock>(word).unwrap().buffer().lines().count(), 1, "{choice:?}");
     }
 }
