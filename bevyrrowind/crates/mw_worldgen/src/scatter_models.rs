@@ -40,6 +40,7 @@ pub struct GameModel {
 
 /// Every model `table` names that is a record of `db` with a mesh `bounds` knows, by the name in the table.
 #[must_use]
+#[allow(clippy::implicit_hasher)] // one caller, the default map
 pub fn resolve(db: &RecordDb, table: &ModelTable, bounds: &dyn Fn(&[VfsPath]) -> HashMap<VfsPath, ModelInfo>) -> HashMap<String, GameModel> {
     let records: Vec<(String, VfsPath, RecordRef)> = table
         .names()
@@ -50,11 +51,11 @@ pub fn resolve(db: &RecordDb, table: &ModelTable, bounds: &dyn Fn(&[VfsPath]) ->
         })
         .collect();
     let infos = bounds(&records.iter().map(|r| r.1.clone()).collect::<Vec<_>>());
-    let mut uses = uses(db, records.iter().map(|r| r.0.as_str()));
+    let mut found = uses(db, records.iter().map(|r| r.0.as_str()));
     let known = records.into_iter().filter_map(|(name, path, base)| {
         let info = *infos.get(&path)?;
         let (lo, hi) = (info.min.as_dvec3(), info.max.as_dvec3());
-        let used = uses.remove(&RecordId::new(&name));
+        let used = found.remove(&RecordId::new(&name));
         let facts = ModelFacts {
             foot_m: lo.y,
             top_m: hi.y,

@@ -212,7 +212,8 @@ fn a_games_model_draws_as_a_static_to_the_end_of_its_layer() {
     world.init_resource::<Drawn>();
     world.init_resource::<ScatterView>();
     let end = world.resource::<ScatterView>().draw_m(ScatterLayer::Ground).unwrap()[0];
-    let (ws, layers, lod) = (sf_world::WorldspaceId::new("w"), Default::default(), Default::default());
+    #[allow(clippy::default_trait_access)] // the LOD screen is not re-exported
+    let (ws, layers, lod) = (WorldspaceId::new("w"), bevy::camera::visibility::RenderLayers::default(), Default::default());
     let parent = world.spawn_empty().id();
     let s = spawners.for_class(class).unwrap().clone();
     for (model, needs) in [("standin/a", false), ("meshes/b.nif", true)] {

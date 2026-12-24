@@ -5,6 +5,7 @@ use sf_rockgen::{Aabb, Library, RockLods, Variant};
 use sf_worldgen::filter::FilterParams;
 use sf_worldgen::reach::{ReachGround, ReachMap, ReachValues};
 use sf_worldgen::tiles::GuideTiles;
+use sf_worldgen::world::models::{ModelFacts, ModelTable};
 use sf_worldgen::world::{WorldRequest, run_world, scatter::start_m};
 use std::path::Path;
 
@@ -96,7 +97,6 @@ fn a_small_world_gives_every_layer_and_a_free_start() {
     facts(&out);
 
     // The game's own models: the record's mesh and bounds, unstretched, in the layer's class; the ids stay.
-    use sf_worldgen::world::models::{ModelFacts, ModelTable};
     let table: ModelTable = toml::from_str("scale = [0.1, 10]\n[species]\nheath = [{ model = \"tuft\" }]\n[rocks]\ncobble = [{ model = \"crag\" }]\n\
         block = [{ model = \"crag\" }]\ntalus = [{ model = \"crag\" }]\nplaty = [{ model = \"crag\" }]\njagged = [{ model = \"crag\" }]").unwrap();
     let facts = ModelFacts { foot_m: -1.0, top_m: 1.0, reach_m: 1.0, axis_m: 2.0, lift_m: None, scale: None };

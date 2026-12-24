@@ -193,7 +193,7 @@ pub fn model_infos<'a>(
     models: impl IntoIterator<Item = &'a VfsPath>,
 ) -> HashMap<VfsPath, ModelInfo> {
     let mut out = HashMap::new();
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = HashSet::new();
     for m in models {
         if !seen.insert(m) {
             continue;
