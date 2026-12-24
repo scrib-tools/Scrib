@@ -31,7 +31,7 @@ const LARGE_PICTURE: f32 = 192.0; // tunables: const (layout grid)
 /// The height of a bar under a line.
 const BAR: f32 = 4.0; // tunables: const (layout grid: the smallest gap)
 /// The shares of the width: the list, what is chosen.
-const SHARES: [f32; 2] = [2.0, 3.0]; // tunables: const (layout grid)
+pub(crate) const SHARES: [f32; 2] = [2.0, 3.0]; // tunables: const (layout grid)
 
 /// A picture of the content: an item's own, drawn from its model where there is one, or an image as it is.
 #[derive(Clone, Debug, Default, PartialEq)]

@@ -32,17 +32,15 @@ use sf_ui_bevy::{
 };
 
 use crate::keyed::KeyedChildren;
+use crate::kit::{EDGE, KEYS_ROOM, small_text};
 use crate::labels::ScreenLabels;
 use crate::widgets::{
-    Question, ScreenColors, button, classes, label, part, relabel, set_disabled, show, text_px,
+    Question, ScreenColors, button, classes, part, relabel, set_disabled, show, text_px,
 };
 use crate::{is_target, on_target, screen_of};
 
-/// The column's width (px at the text size 100 %) and its place from the left edge; layout constants.
+/// The column's width (px at the text size 100 %); it stands on the grid of a full screen (`kit`), free of the line of keys.
 const COLUMN_WIDTH: f32 = 340.0; // tunables: const (UI layout width, px)
-const SIDE: Val = Val::Vw(8.0); // tunables: const (UI layout)
-/// Kept free above and below the column.
-const EDGE: Val = Val::Vh(6.0); // tunables: const (UI layout)
 /// Between the entries and those aside, and between the title and the entries (px).
 const GROUP_GAP: f32 = 24.0; // tunables: const (UI layout, px)
 
@@ -371,7 +369,7 @@ pub(crate) fn spawn_pause_menu(
                 flex_direction: FlexDirection::Column,
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::FlexStart,
-                padding: UiRect::axes(SIDE, EDGE),
+                padding: UiRect { left: Val::Vw(EDGE[0]), right: Val::Vw(EDGE[0]), top: Val::Vh(EDGE[1]), bottom: text_px(KEYS_ROOM) },
                 ..Node::default()
             },
             BackgroundColor(colors.scrim),
@@ -394,7 +392,7 @@ pub(crate) fn spawn_pause_menu(
             ))
             .id();
         commands.spawn((
-            label("sf-pause-title", labels.pause_title.clone(), &colors),
+            small_text("sf-pause-title", labels.pause_title.clone(), &colors),
             ChildOf(column),
         ));
         let mut list = |name, display| {
