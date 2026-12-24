@@ -793,9 +793,9 @@ fn wood_from(eye: Vec3, at: Vec3, far: bool) {
     // A crown hides the ground far behind its foot, so the rows that show the band lie beyond it.
     let near = |c: &[f32]| mean(c, 0.0, 0.65 * mesh_end).0;
     let band = |c: &[f32]| mean(c, 1.3 * mesh_end, 2.7 * mesh_end).0;
-    let (n, u, c, t, m) = (near(&under), band(&under), band(&crossed), band(&thinned), band(&meshes));
-    println!("in the band: card under mesh {u:.3}, both dithered {c:.3}, meshes alone {m:.3}, dithered alone {t:.3}; before it {n:.3} and {:.3}", near(&crossed));
-    assert!((near(&crossed) - n).abs() < 0.02, "before the band nothing changes");
-    assert!(c > 0.97 * u, "no holes: {c} against {u}");
-    assert!(t < 0.7 * m && t > 0.2 * m, "the meshes thin out: {t} of {m}");
+    let (before, under, both, thin, alone) = (near(&under), band(&under), band(&crossed), band(&thinned), band(&meshes));
+    println!("in the band: card under mesh {under:.3}, both dithered {both:.3}, meshes alone {alone:.3}, dithered alone {thin:.3}; before it {before:.3} and {:.3}", near(&crossed));
+    assert!((near(&crossed) - before).abs() < 0.02, "before the band nothing changes");
+    assert!(both > 0.97 * under, "no holes: {both} against {under}");
+    assert!(thin < 0.7 * alone && thin > 0.2 * alone, "the meshes thin out: {thin} of {alone}");
 }

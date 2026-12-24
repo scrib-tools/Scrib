@@ -274,7 +274,7 @@ fn the_other_settings_reach_the_trees() {
 /// With `bigworld.mesh.fade_out` the same trees are drawn; the ones near their end are in batches of their own, each with the
 /// distances between which its impostor comes in.
 #[test]
-#[allow(clippy::cast_precision_loss, reason = "centimetres of a few hundred metres")]
+#[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, reason = "centimetres of a few hundred metres")]
 fn a_tree_leaves_over_the_band_its_impostor_comes_in_over() {
     let mut w = world();
     let eye = DVec3::new(900.0, 60.0, -400.0);
