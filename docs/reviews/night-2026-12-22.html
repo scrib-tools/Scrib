@@ -12,13 +12,13 @@
 <tr><td>Balmora, standing, Medium</td><td>12.7 ms, 79 fps (11.1: missed)</td><td>14.6 and 15.2 ms (13.3: missed)</td></tr>
 </table>
 <p>All rows are version 12, 24 December: two runs each, one for walking on Medium. Version 18 walked once, as version 12. Version 9 walked that street on Medium at 11.6 to 11.8 ms, slowest 1 % 15.5 to 16.3 (five runs): about 0.4 ms was lost between 9 and 12, the cause is not known (BG-564).</p>
-<p>The gain that is measured is the memory repair: whenever the graphics card was full, frames took 2 to 3 ms longer. The small speed changes showed no gain (under 0.5 ms): when you stand, the graphics card is the limit on both presets (97 to 98 % busy); walking on Medium it is the processor, whose load grew with the versions (BG-565). Two changes, off until you have looked, save 0.8 ms together when standing (plainer ground, coarser sky light); that is still not enough.</p>
+<p>The gain that is measured is the memory repair: whenever the graphics card was full, frames took 2 to 3 ms longer. When you stand, the graphics card is the limit on both presets (97 to 98 % busy); walking on Medium it is the processor, whose load grew with the versions (BG-565). Two changes, off until you have looked, save 0.8 ms together when standing (plainer ground, coarser sky light); that is still not enough.</p>
 <p>High standing at 1440p is still slower than on 14 December, mostly from water, glass and fog. Two changes on High are faster but may change the picture, so they are off until you have looked: sky light at a quarter of the size (0.65 ms) and with fewer steps (0.3 ms).</p>
 
 <h2>What you can do now</h2>
 <p>Seen in the running game, unless a line says otherwise.</p>
 <ul>
-<li><b>Make a character.</b> New Game asks for name, race, sex, class and birthsign, in any order, with your numbers beside it. Your body, hands and height follow. You start with your class's skills, spells and one iron weapon.</li>
+<li><b>Make a character.</b> New Game asks for name, race, sex, class and birthsign. Your body, hands and height follow. You start with your class's skills, spells and one iron weapon.</li>
 <li><b>Leave and come back.</b> Quitting saves first; Continue brings you back to the same place, day, bag and journal. A damaged save no longer stops you: the newest good one loads and a line says so.</li>
 <li><b>Travel by silt strider</b>, for gold and hours.</li>
 <li><b>Do the first job of the Fighters Guild</b>, to the 100 gold.</li>
@@ -28,10 +28,9 @@
 <li><b>Fight, die, try again.</b> In the smugglers' cave outside the first village: guard blows, die, load the last save, cast a spell, win and walk out. A new character rarely wins it: see "Still wrong".</li>
 <li><b>Get stronger.</b> Pay a trainer for ten lessons, raise your level from the pause menu, choose three attributes. Played with gold and health from the console; earning the gold yourself is not played yet.</li>
 <li><b>Get caught.</b> Thefts and attacks are reported, a bounty is set, a guard comes, and you can pay, go to jail or resist.</li>
-<li><b>Read</b> letters and notes from your bag. A note opens again as often as you like while the bag stays open.</li>
+<li><b>Read</b> letters and notes from your bag.</li>
 <li><b>Look things up:</b> a map (M) of where you have been, and a magic window in the pause menu.</li>
-<li><b>Pull a lever, press a button, climb a ladder</b> (tried in the test place for things to touch): the lever opens its gate, the button rings its bell, the ladder takes you up onto the platform.</li>
-<li><b>Put a pin on the map</b> with the right mouse button (the map offers it; placing one was not tried).</li>
+<li><b>Pull a lever, press a button, climb a ladder</b>: the lever opens its gate, the button rings its bell, the ladder takes you up onto the platform.</li>
 <li><b>Choose window or full screen</b>, size and vertical sync, under Options, Display. A change you do not confirm goes back after 15 seconds.</li>
 </ul>
 <h2>Tested, not yet tried in the game</h2>
@@ -41,7 +40,6 @@
 <li>Mouse and controller sensitivity, inverted look and field of view, under Options, Gameplay.</li>
 <li>Skill books teach once. Taking something that belongs to somebody says Steal before you do it, and a witness says something.</li>
 <li>People follow you or attack when a quest says so.</li>
-<li>E on a bed at an inn should offer sleep. Not proven: the try ended at a locked room door.</li>
 </ul>
 <h2>Built, switched off until you have seen it</h2>
 <p>Type these in the console. What to judge is in <code>docs/reviews/sitting-2026-12-24.md</code>: eight launches, about 90 minutes, then a longer list for later.</p>
@@ -72,7 +70,7 @@
 <ul>
 <li><b>The first job is hard with a normal character</b> as the game ships. With weapons dealing their own damage, now the default, the script won it twice in a row.</li>
 <li><b>Your sword misses rats about half the time</b>, 3 to 57 cm beside the body. The cause is not known (BG-434).</li>
-<li><b>The smugglers' cave is often lost.</b> The scripted player has lost it on every version since 23 December, 23:25, also when it guarded first (seven of seven). It landed 4 of 24 swings: it stands about 0.8 m above her and the blade passes over her. A fix is built and off: a swing that leans down to its target (<code>set combat.lean.enabled true</code>). It is your choice, in the sitting list (BG-456). The test player inside the game, without a window, won three of five such fights on 24 December. It stands level with her there. So on level ground it is an even fight, from the slope at the cave's way in a lost one, and the third milestone is not passed.</li>
+<li><b>The smugglers' cave is often lost.</b> The scripted player has lost it on every version since 23 December, 23:25, also when it guarded first (seven of seven). It landed 4 of 24 swings: it stands about 0.8 m above her and the blade passes over her. A fix is built and off: a swing that leans down to its target (<code>set combat.lean.enabled true</code>). It is your choice, in the sitting list (BG-456). On 25 December it lost again, five of five, on version 18, partly by its own fault: it took blows in the back. Without a window, on level ground, the test player won three of five. So the third milestone is not passed, and the fourth stops at the same fight.</li>
 <li><b>Walking through Balmora still stutters a little on High:</b> 9 to 12 slow frames in 65 seconds at 1440p, the worst 64 ms (BG-356).</li>
 <li>Guards can be slow to notice you (BG-378), nobody flees unless you switch it on (<code>set ai.flight.enabled true</code>, BG-376), and you can get wedged in an archway at the strider port (BG-421).</li>
 </ul>
@@ -80,19 +78,19 @@
 <ul>
 <li>A save you chose is never replaced by another without asking. Three automatic and two quick saves are kept; your own are never removed.</li>
 <li>Someone you attack always knows who did it. Other witnesses may not recognise you in poor light, and then there is no bounty.</li>
-<li>Walking is on Caps Lock. Lockpicking by hand adds no key.</li>
 <li>With a bow, the guard button aims and never cancels the shot. Letting go too early keeps the arrow.</li>
 <li>A creature's blow is worth its damage times its chance to land in Morrowind. For the full damage: <code>set mw.combat.creature_damage.hit_roll 0</code>.</li>
 </ul>
 <h2>Where it stands</h2>
 <p>Version 18 is on <code>main</code>. It holds everything since version 12, the one you played. On 25 December, 03:06 to 03:30, a script ran it in the game: no crash and no error in the log. Tried there:</p>
 <ul>
-<li>"I am stuck" in the pause menu moved the player 1.4 m, and they could walk on. It was pressed on open ground; out of a pit or a wall is tested only.</li>
-<li>A plate offers Carry and Steal again. Picking it up and "Put down" were not tried.</li>
+<li>"I am stuck" in the pause menu moved the player 1.6 m beside the archway at the strider port, and they walked on. They were not wedged there; out of a pit or a wall is tested only.</li>
+<li>A goblet can be picked up with E and put down again, and it stays whole.</li>
+<li>A game saved in jail goes on there: after a restart the 22 days are served.</li>
 <li>A quest that asks with buttons hears your answer: "No" changes nothing, "Yes" goes on.</li>
 <li>Loading a save from a place whose mod is gone brings you to the main menu with a line that says why, and no save is lost (BG-561). Still wrong there: a tutorial message of the game you left stands over the menu until you click Ok (BG-563).</li>
 </ul>
-<p>Only tested, not tried in the game: a save made in jail, and a door into a place that is gone. Preparing the world again took 5 minutes 42 seconds, with models and textures already prepared.</p>
+<p>Only tested, not tried in the game: a door into a place that is gone.</p>
 <p>Since version 12 the interface has two themes that change live, text and interface size (Options, Interface), and a HUD you can rearrange (pause menu, HUD layout). If you add a mod, the game does not ask to prepare it: use "Prepare the world again" in the main menu's Options.</p>
 <p>Your own play of version 12, ten minutes on 24 December: no crash, but the cave fight was very hard, and you could not tell when a blow landed. Cheats were on from the fourth minute, so the sixth milestone is not passed. Next is the interface pass, then your sitting on that version.</p>
 </body></html>

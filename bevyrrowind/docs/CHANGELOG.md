@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-25 Tried in the game by script (`tools/play/untried.py`, batch 18): a goblet is carried and put down whole; a game saved in jail is started again and the 22 days are served; "I am stuck" beside the archway of BG-421 moves 1.6 m. Milestone 4 with earned gold stops at the cave fight, lost 5 of 5 (BG-456).
 - 2026-12-25 Batches 13 to 18 run in the game for the first time, by script: new game, the console commands, "I am stuck", what breaks by its name, a quest question with buttons, a save from a place that is gone (Continue and F9), the sitting's scenes; no crash, no error in a log. The bake took 342 s. Found: BG-563.
 - 2026-12-24 Batch 16, answers (#18): a quest script that asks with buttons hears the player's answer, each asker its own; an open question is kept in the save (new optional section `mw/questions`); closed windows and an open talk wake no systems. Shrines still do nothing: they need `Cast`. Headless.
 - 2026-12-24 Batch 16, solid (#17): loading, in play, a save from a place that is gone leads back to the main menu, says so, and costs no other save (BG-561). Headless.
