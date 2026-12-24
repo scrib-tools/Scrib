@@ -309,7 +309,7 @@ fn host_pause_menu(
 
 /// The options' actions of play (`base/ui/options.ron`): the HUD's edit mode opens on top; the way out for a stuck
 /// player closes the menus and puts the body on free ground (`mw_player_bevy::unstuck`), or says why not now.
-#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::type_complexity)] // system parameters
 fn host_actions(
     mut commands: Commands,
     mut events: MessageReader<OptionsEvent>,
