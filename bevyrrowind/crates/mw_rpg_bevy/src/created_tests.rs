@@ -465,11 +465,14 @@ fn the_talk_knows_the_class_of_this_game() {
     app.add_systems(bevy_app::Update, show_identity);
     let who = PlayerIdentity { name: "Made Up".into(), race: RecordId::new(test_records::CASTER_RACE), class: RecordId::new(DRAFT), ..PlayerIdentity::default() };
     let mut play = |class: &str| {
+        // As a new game's baseline: no made records, and the quick start's identity until the character is taken.
         crate::created::replace(app.world_mut(), sf_save_bevy::sections::RecordOverlay::default());
+        app.insert_resource(PlayerIdentity { name: "Quick".into(), ..who.clone() });
         become_new(app.world_mut(), HOST_KEY, who.clone(), Some(&Class { name: class.into(), ..Class::default() })).unwrap();
         app.update();
         let world = app.world();
         let overlay = world.resource::<CreatedRecords>().overlay().clone();
+        assert_eq!(world.resource::<Rpg>().player().name, "Made Up");
         (world.resource::<PlayerIdentity>().clone(), world.resource::<Rpg>().player().class_name.clone(), overlay)
     };
     let (first, alpha, saved) = play("Alpha");

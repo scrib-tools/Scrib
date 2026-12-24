@@ -30,7 +30,7 @@ mod created_tests;
 pub mod dialogue;
 pub mod effects;
 pub mod fall;
-mod fight_gate;
+pub mod fight_gate;
 pub mod flight_look;
 mod hidden;
 pub mod inventory;

@@ -117,6 +117,9 @@ pub struct ScreenLabels {
     pub pause_load: String,
     pub options: String,
     pub pause_hud_layout: String,
+    /// `pause-stuck`, `pause-confirm-stuck`: the way out for a player who cannot move on, and its question.
+    pub pause_stuck: String,
+    pub confirm_stuck: String,
     pub main_menu: String,
     pub quit: String,
     /// `pause-confirm-quit`, `pause-no`: the question before quitting.
@@ -235,6 +238,8 @@ impl Default for ScreenLabels {
             pause_load: s("Load game"),
             options: s("Options"),
             pause_hud_layout: s("HUD layout"),
+            pause_stuck: s("I am stuck"),
+            confirm_stuck: s("Move to the nearest free ground?"),
             main_menu: s("Main menu"),
             quit: s("Quit"),
             confirm_quit: s("Quit the game? Unsaved progress will be lost."),
