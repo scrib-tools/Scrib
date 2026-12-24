@@ -195,6 +195,35 @@ fn a_walker_killed_on_the_run_keeps_nothing_of_its_flight() {
     assert_eq!(released(&app, e), [true; 4], "flight, pin, corridor goal, replies");
 }
 
+/// Whoever dies in a fight carries nothing of it that keeps the AI or the law awake over the corpse; a pin that is not the
+/// fight's stays, and so does whom it fought.
+#[test]
+fn a_dead_guard_is_out_of_its_fight_its_hunt_and_its_walk() {
+    use sf_ai_bevy::body::AiHurry;
+    use sf_ai_bevy::{AiEngaged, AiFoe, AiSeeks, AiWalks};
+    use sf_combat_bevy::npc::{NpcEngage, NpcLook, NpcSteer};
+    let mut app = app();
+    crate::flee_rating::add(&mut app);
+    let e = spawn_stationary_at(&mut app, home(), 0.0, GUARD);
+    run(&mut app, 1);
+    hostile(&mut app);
+    raise(&mut app, e, AwarenessBand::Alerted);
+    run(&mut app, 1);
+    let w = app.world_mut();
+    assert_eq!(w.get::<AiPin>(e).map(|p| p.0), Some(Pin::Combat), "a fight");
+    w.entity_mut(e).insert((AiEngaged, AiFoe, NpcEngage { target: None }, NpcSteer { to: lkp(), gait: 1.0 }, NpcLook(lkp())));
+    w.entity_mut(e).insert((AiHurry(2.0), AiSeeks(vec![TARGET]), AiWalks));
+    w.entity_mut(e).insert(crate::physics::Dead);
+    let r = w.entity(e);
+    let fight = [r.contains::<AiEngaged>(), r.contains::<AiFoe>(), r.contains::<NpcEngage>(), r.contains::<NpcSteer>(), r.contains::<NpcLook>(), r.contains::<AiPin>()];
+    assert_eq!(fight, [false; 6], "engaged, foe, engage, steer, look, pin");
+    assert_eq!([r.contains::<AiHurry>(), r.contains::<AiSeeks>(), r.contains::<AiWalks>()], [false; 3], "hurry, search, walk");
+    assert!(r.contains::<AiCombat>(), "hosts still read whom it fought");
+    let other = w.spawn(AiPin(Pin::Dialogue)).id();
+    w.entity_mut(other).insert(crate::physics::Dead);
+    assert_eq!(w.get::<AiPin>(other).map(|p| p.0), Some(Pin::Dialogue));
+}
+
 /// The switch goes off in the middle of a run: the walker stops running and goes home, as at the end of any flight.
 #[test]
 fn a_walker_whose_flight_is_switched_off_walks_home() {

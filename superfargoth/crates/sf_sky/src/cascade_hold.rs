@@ -43,9 +43,14 @@
 //! unreal-engine/virtual-shadow-maps-in-unreal-engine, read 2026-11-29).
 //! Coarser cascades keep the reduced rate: a mover's step there stays under
 //! about a texel.
+//!
+//! Turning light (BG-522): the snapped texel grid is pinned to the world's origin, so a turn slides it by
+//! the distance to that origin times the angle, ~13 texels/s at 100 m under a day of 48 minutes. With
+//! [`CascadeHoldConfig::anchor`] each turn moves the grid's own offset ([`turned_grid`]) so that it stays
+//! put at the camera, and only the shadows' real motion and about one texel a second remain.
 
-use glam::{Mat4, Quat, Vec3, Vec3A, Vec4};
-use sf_tunables::{AnyDef, Def, Group, Source, Unit, def};
+use glam::{Mat4, Quat, Vec2, Vec3, Vec3A, Vec3Swizzles, Vec4};
+use sf_tunables::{AnyDef, Def, Effect, FeatureSwitch, Group, Source, Unit, def};
 
 /// `shadow.sun.hold.movers` (F7, BG-78): a moving or animated caster that can shadow a held
 /// cascade's slice redraws it that frame ([`CascadeHoldConfig::movers`]).
@@ -70,11 +75,22 @@ pub const SPREAD: Def<bool> = def!(bool "shadow.sun.hold.spread" = true)
     .source(Source::Guess)
     .group(Group::Shadows);
 
+/// `shadow.sun.anchor` (BG-522): [`CascadeHoldConfig::anchor`].
+pub const ANCHOR: Def<bool> = def!(bool "shadow.sun.anchor" = false)
+    .help("As the sun turns, the texels of its shadow maps turn about the camera (off: about the world's origin, so the edges far from it crawl)")
+    .source(Source::Guess)
+    .group(Group::Shadows);
+
+/// The feature switch on [`ANCHOR`].
+pub const ANCHOR_SWITCH: FeatureSwitch =
+    FeatureSwitch::new(&ANCHOR).label("Sun shadow texels turn about the camera").effect(Effect::Hides).at(file!(), line!());
+
 /// This module's tunables.
-pub const TUNABLES: &[&dyn AnyDef] = &[&MOVERS, &MOVER_TEXEL, &SPREAD];
+pub const TUNABLES: &[&dyn AnyDef] = &[&MOVERS, &MOVER_TEXEL, &SPREAD, &ANCHOR];
 
 /// When a far sun cascade keeps last frame's fit and shadow map.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[allow(clippy::struct_excessive_bools)] // Independent switches, one tunable each.
 pub struct CascadeHoldConfig {
     /// Off: every cascade is fitted and drawn every frame (stock Bevy).
     pub enabled: bool,
@@ -96,6 +112,8 @@ pub struct CascadeHoldConfig {
     pub mover_max_texel_m: f32,
     /// Age-limit redraws take turns ([`SPREAD`]).
     pub spread: bool,
+    /// The texel grid of every cascade turns with the light about the camera ([`ANCHOR`]).
+    pub anchor: bool,
 }
 
 impl Default for CascadeHoldConfig {
@@ -110,6 +128,7 @@ impl Default for CascadeHoldConfig {
             movers: MOVERS.default_value(),
             mover_max_texel_m: MOVER_TEXEL.default_value(),
             spread: SPREAD.default_value(),
+            anchor: ANCHOR.default_value(),
         }
     }
 }
@@ -192,6 +211,8 @@ pub struct HoldCapture {
     pub slice: SliceShape,
     /// The fit drawn (and used for shading while held).
     pub fit: CascadeFit,
+    /// Where the fit's texel grid stands, light space, meters ([`turned_grid`]).
+    pub grid: Vec2,
     /// Frames since the draw.
     pub age: u32,
 }
@@ -281,16 +302,29 @@ pub fn step(config: &CascadeHoldConfig, state: &mut Option<HoldCapture>, view: &
         prev.age += 1;
         return (prev.fit, decision);
     }
-    #[allow(clippy::cast_precision_loss)] // Shadow map sizes are powers of two well under 2^24.
-    let fit = fit_cascade(
-        &slice.corners,
-        slice.map_size as f32,
-        Mat4::from_quat(view.light_rotation),
-        view.world_from_view,
-        hold_pad(config, &slice.corners),
-    );
-    *state = Some(HoldCapture { view: *view, slice: *slice, fit, age: 0 });
-    (fit, decision)
+    (refit(config, state, view, slice, hold_pad(config, &slice.corners)), decision)
+}
+
+/// A fresh fit grown by `pad` meters, kept in `state` for the next one's texel grid.
+#[allow(clippy::cast_precision_loss)] // Shadow map sizes are powers of two well under 2^24.
+pub fn refit(config: &CascadeHoldConfig, state: &mut Option<HoldCapture>, view: &HoldView, slice: &SliceShape, pad: f32) -> CascadeFit {
+    let map_size = slice.map_size as f32;
+    let grid = state.as_ref().filter(|_| config.anchor).map_or(Vec2::ZERO, |prev| turned_grid(prev, view, diameter(&slice.corners, pad) / map_size));
+    let fit = fit_cascade(&slice.corners, map_size, Mat4::from_quat(view.light_rotation), view.world_from_view, pad, grid);
+    *state = Some(HoldCapture { view: *view, slice: *slice, fit, grid, age: 0 });
+    fit
+}
+
+/// Where the texel grid goes when the light turned since `prev`: the camera keeps its place within its texel. An
+/// unturned light keeps the grid bit for bit, so a walking camera's cascades snap as ever.
+fn turned_grid(prev: &HoldCapture, view: &HoldView, texel: f32) -> Vec2 {
+    if prev.view.light_rotation == view.light_rotation {
+        return prev.grid;
+    }
+    let camera = |light: Quat| (light.inverse() * view.position()).xy();
+    let within = (camera(prev.view.light_rotation) - prev.grid) / texel;
+    let grid = camera(view.light_rotation) - (within - within.floor()) * texel;
+    grid - (grid / texel).floor() * texel
 }
 
 /// The margin a held fit gets on every side, meters: the farthest a slice
@@ -341,10 +375,19 @@ pub fn world_corners(world_from_view: Mat4, corners: &[Vec3A; 8]) -> [Vec3; 8] {
     corners.map(|c| world_from_view.transform_point3(c.into()))
 }
 
+/// A cascade's width, meters. Bevy: the larger of the slice's body and far-plane diagonals, from the
+/// camera-space corners, ceiled to a whole meter for float stability.
+fn diameter(corners: &[Vec3A; 8], pad: f32) -> f32 {
+    let body_diagonal = (corners[0] - corners[6]).length_squared();
+    let far_plane_diagonal = (corners[4] - corners[6]).length_squared();
+    (body_diagonal.max(far_plane_diagonal).sqrt() + 2.0 * pad).ceil()
+}
+
 /// Bevy's cascade fit (bounding sphere of the slice, texel-snapped centre)
-/// grown by `pad` meters on every side, in light space and depth.
+/// grown by `pad` meters on every side, in light space and depth. `grid`: where the texel grid stands, light
+/// space, meters (Bevy's: 0).
 #[must_use]
-pub fn fit_cascade(corners: &[Vec3A; 8], map_size: f32, world_from_light: Mat4, world_from_view: Mat4, pad: f32) -> CascadeFit {
+pub fn fit_cascade(corners: &[Vec3A; 8], map_size: f32, world_from_light: Mat4, world_from_view: Mat4, pad: f32, grid: Vec2) -> CascadeFit {
     let light_from_camera = world_from_light.transpose() * world_from_view;
     let mut min = Vec3A::splat(f32::MAX);
     let mut max = Vec3A::splat(f32::MIN);
@@ -356,16 +399,12 @@ pub fn fit_cascade(corners: &[Vec3A; 8], map_size: f32, world_from_light: Mat4, 
     min.z -= pad;
     max.z += pad;
 
-    // Bevy: the larger of the slice's body and far-plane diagonals, from the
-    // camera-space corners, ceiled to a whole meter for float stability.
-    let body_diagonal = (corners[0] - corners[6]).length_squared();
-    let far_plane_diagonal = (corners[4] - corners[6]).length_squared();
-    let cascade_diameter = (body_diagonal.max(far_plane_diagonal).sqrt() + 2.0 * pad).ceil();
+    let cascade_diameter = diameter(corners, pad);
     let cascade_texel_size = cascade_diameter / map_size;
     #[allow(clippy::manual_midpoint)] // Bevy's exact float ops: the pad-0 fit equals Bevy's bit for bit.
     let near_plane_center = Vec3A::new(
-        (0.5 * (min.x + max.x) / cascade_texel_size).floor() * cascade_texel_size,
-        (0.5 * (min.y + max.y) / cascade_texel_size).floor() * cascade_texel_size,
+        ((0.5 * (min.x + max.x) - grid.x) / cascade_texel_size).floor() * cascade_texel_size + grid.x,
+        ((0.5 * (min.y + max.y) - grid.y) / cascade_texel_size).floor() * cascade_texel_size + grid.y,
         max.z,
     );
 

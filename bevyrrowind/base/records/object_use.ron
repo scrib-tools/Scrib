@@ -335,6 +335,11 @@
     clips: "use.read.map",
     channels: [hand_l, hand_r, gaze], held: true, length_s: 8.0,
   )),
+  // The sheet the map screen is on while `map.hand.enabled` is on: the page's id is the screen's. The paper is the map style's.
+  define(kind: "sf.interact.page", id: "map", value: (
+    use: "map.read", size: (0.60, 0.42), logical: (1312.0, 918.0), thickness: 0.004,
+    paper: (0.886, 0.816, 0.659), roughness: 0.9, fill: 0.85, stick_pointer: false,
+  )),
   define(kind: "sf.interact.use", id: "hammer.carry", value: (
     grips: { "main": (at: "handle", palm: (t: (0.0, 0.0, -0.02), r: (0.0, 0.0, 0.0)), pose: "pole_two_hand", curl: 1.0, pivot: "handle", twist: 180.0) },
     carry_class: "one_hand",

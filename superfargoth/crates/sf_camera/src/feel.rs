@@ -26,6 +26,9 @@ use crate::{Look, ease_factor, smoothstep, wrap_angle};
 
 knob!(/// Multiplies every layer's strength but the arms' ([`FeelParams::from_values`]).
     STRENGTH, "camera.fp.feel.strength" = 1.0, 0.0..2.0, Ratio, "Camera motion in first person, all layers together (0: a still eye; the sneaking height is not part of it)");
+knob!(/// Multiplies what walking and running do to the view, on top of [`STRENGTH`]: the step, the rolls, the lean, the nod, the push
+    /// and the run's share of the wider view ([`FeelParams::from_values`]).
+    TRAVEL, "camera.fp.feel.travel" = 1.0, 0.0..2.0, Ratio, "Camera motion of walking and running in first person: steps, leans, the nod at a start (0: none; landings and the sprint's wider view keep theirs)");
 knob!(/// [`FeelParams::full_speed`].
     FULL_SPEED_MPS, "camera.fp.feel.full_speed_mps" = 7.0, 1.0..20.0, None, "Speed (m/s) at which the push is whole; the step and the lean grow no further past it");
 knob!(/// [`FeelParams::run`].
@@ -90,6 +93,7 @@ knob!(/// [`FeelParams::arms_dip`].
 /// The feel layers' live tunables (`camera.fp.feel.*`).
 pub const TUNABLES: &[&dyn AnyDef] = &[
     &STRENGTH,
+    &TRAVEL,
     &FULL_SPEED_MPS,
     &RUN_MPS,
     &DIP_M,
@@ -189,6 +193,7 @@ impl FeelParams {
     /// The numbers as `read` gives them (the live store, or each default).
     pub fn from_values(read: impl Fn(&Def<f32>) -> f32) -> Self {
         let all = read(&STRENGTH);
+        let travel = all * read(&TRAVEL);
         Self {
             full_speed: read(&FULL_SPEED_MPS),
             run: read(&RUN_MPS),
@@ -199,22 +204,22 @@ impl FeelParams {
             dip_back: read(&DIP_BACK_S),
             dip_full: read(&DIP_FULL_MPS),
             dip_time: read(&DIP_S),
-            roll_turn: all * read(&ROLL_TURN_DEG).to_radians(),
-            roll_strafe: all * read(&ROLL_STRAFE_DEG).to_radians(),
-            lean_pitch: all * read(&LEAN_PITCH_DEG).to_radians(),
+            roll_turn: travel * read(&ROLL_TURN_DEG).to_radians(),
+            roll_strafe: travel * read(&ROLL_STRAFE_DEG).to_radians(),
+            lean_pitch: travel * read(&LEAN_PITCH_DEG).to_radians(),
             roll_halflife: read(&ROLL_S),
-            push: all * read(&PUSH_M),
+            push: travel * read(&PUSH_M),
             push_time: read(&PUSH_S),
-            step: all * read(&STEP_M),
-            step_angle: all * read(&STEP_DEG).to_radians(),
+            step: travel * read(&STEP_M),
+            step_angle: travel * read(&STEP_DEG).to_radians(),
             step_least: read(&STEP_LEAST_MPS),
             step_time: read(&STEP_S),
             step_lock: read(&STEP_LOCK_S),
-            start: all * read(&START_DEG).to_radians(),
+            start: travel * read(&START_DEG).to_radians(),
             start_time: read(&START_S),
             start_from: read(&START_FROM_MPS),
             widen: all * read(&FOV_WIDEN),
-            widen_run: read(&FOV_RUN),
+            widen_run: read(&TRAVEL).min(1.0) * read(&FOV_RUN),
             widen_from: read(&FOV_FROM_MPS),
             widen_halflife: read(&FOV_S),
             arms: read(&ARMS_DEG).to_radians(),

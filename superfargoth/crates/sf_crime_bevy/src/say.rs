@@ -16,7 +16,7 @@ use crate::reports::OffenceAssessed;
 
 pub(crate) fn add(app: &mut App) {
     app.add_message::<BarkCue>()
-        .add_systems(FixedUpdate, say_reactions.after(CrimeHostSystems::Assess).before(CrimeHostSystems::Reports).run_if(witnesses_on));
+        .add_systems(FixedUpdate, say_reactions.in_set(crate::rest::ReportStage).after(CrimeHostSystems::Assess).before(CrimeHostSystems::Reports).run_if(witnesses_on));
 }
 
 /// This tick's assessed offences → cues (module docs). Without a dialogue host the cues carry tick 0.

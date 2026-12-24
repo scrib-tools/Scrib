@@ -67,7 +67,7 @@ fn app(more: &[Bodypart]) -> (App, Entity) {
 
 fn app_over(db: Arc<RecordDb>) -> (App, Entity) {
     let mut app = game(db);
-    app.insert_resource(UiRegistryRes(screens())).init_resource::<ScreenStackRes>();
+    app.insert_resource(UiRegistryRes(mw_boot_bevy::ui_screens::screens())).init_resource::<ScreenStackRes>();
     add(&mut app);
     app.add_systems(Update, show_identity.after(ScreenSystems::Sync));
     let avatar = app.world_mut().spawn((PlayerAvatar, Character::record("NPC_", RecordId::new("player")))).id();

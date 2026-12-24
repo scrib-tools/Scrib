@@ -234,7 +234,7 @@ fn strides(motion: &ArmsMotion, body: &Animator, gait: StrideGait, read: impl Fn
         _ => (1.0, read(&ARMS_RUN_SWING)),
     };
     let plays = over.plays.as_deref().and_then(stance_value).map(|v| (gp::STANCE.to_owned(), v));
-    (plays.into_iter().collect(), StridePose { raise: over.raise.to_radians() * raise, swing: over.swing.to_radians() * swing, together: over.together })
+    (plays.into_iter().collect(), StridePose { raise: over.raise.to_radians() * raise, swing: over.swing.to_radians() * swing, apart: over.apart.to_radians(), together: over.together })
 }
 
 /// Shows ready arms in first person, and gives every camera its layers in the same frame as the

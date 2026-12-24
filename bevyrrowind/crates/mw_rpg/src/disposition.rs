@@ -114,6 +114,27 @@ pub fn derived_disposition(i: &DispositionInput, g: &MwGmst) -> i32 {
     derived_disposition_unclamped(i, g).clamp(0, 100)
 }
 
+/// What the disposition formula reads of the player's sheet: while it is equal and the RPG state unchanged, so is
+/// everyone's disposition.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlayerStanding {
+    personality: f32,
+    bounty: f32,
+    /// Each faction with a rank: the rank, and whether expelled.
+    factions: Vec<(RecordId, i32, bool)>,
+}
+
+/// `player`'s [`PlayerStanding`]; `None`: no stats loaded, or no sheet.
+pub fn player_standing(sheets: &dyn MwSheets, player: PlayerId) -> Option<PlayerStanding> {
+    let t = sheets.table()?;
+    let pc = sheets.player(player)?.view(&t.table);
+    Some(PlayerStanding {
+        personality: pc.modified(t.idx.attributes[PERSONALITY]),
+        bounty: pc.modified(t.idx.bounty),
+        factions: pc.groups().filter_map(|(id, m)| m.rank.map(|rank| (id.clone(), rank, m.expelled))).collect(),
+    })
+}
+
 /// One faction the player has a rank in, in `OpenMW`'s map order (ids ascending).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PlayerFaction<'a> {

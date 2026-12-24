@@ -58,7 +58,7 @@ use crate::{Focus, FocusTarget, PlayerMode};
 
 /// The HUD's screen id (its `ui.screen` record is `mw_exterior_bevy::pause_menu`'s).
 pub const HUD_SCREEN: &str = "hud";
-/// The HUD's edit mode (`base/ui/screens.ron`): the one menu the HUD stays in view under.
+/// The HUD's edit mode (`base/records/screens.ron`): the one menu the HUD stays in view under.
 pub const HUD_EDIT_SCREEN: &str = "hud_edit";
 /// The player's NPC record (Morrowind.esm).
 pub(crate) const PLAYER_RECORD: &str = "player";
@@ -92,6 +92,7 @@ pub fn bar_values<'a>(table: &'a StatTable, stats: &'a Stats) -> impl Iterator<I
 /// The HUD root, its view-model and the systems that drive them. Called from [`crate::add`];
 /// the screens themselves come from `SfScreensPlugin` (`dialogue::add`).
 pub fn add(app: &mut App) {
+    app.add_plugins(sf_ui_screens::StealthEyePlugin);
     app.init_resource::<HudView>()
         .init_resource::<HudReticle>()
         .add_systems(Startup, spawn_root)
@@ -100,6 +101,8 @@ pub fn add(app: &mut App) {
 
 /// The tunables of the HUD's layout, for the game catalog.
 pub use sf_ui::HUD_TUNABLES;
+/// The tunables of the sneak eye, for the game catalog; [`crate::sneak_use`] says what it shows.
+pub use sf_ui_screens::stealth_eye::TUNABLES as STEALTH_EYE_TUNABLES;
 
 /// The HUD's parts and arrangements (`ui.hud_part`, `ui.hud_layout`; ui.md "HUD layout"): from the loaded records, and
 /// again after a saved record file.
@@ -335,7 +338,6 @@ mod tests {
     use bevy::text::TextPlugin;
     use bevy::ui::UiPlugin;
     use bevy_enhanced_input::prelude::EnhancedInputPlugin;
-    use sf_ui::UiRegistry;
     use sf_ui_bevy::{SfUiPlugin, UiProfile, UiRegistryRes, UiTextPlugin};
     use sf_ui_screens::SfScreensPlugin;
     use sf_ui_screens::hud::HudParts;
@@ -344,32 +346,6 @@ mod tests {
     use crate::FocusTarget;
 
     /// The HUD record and one menu, as the game's records declare them.
-    const SCREENS: &str = r#"
-[[define]]
-kind = "ui.screen"
-id = "hud"
-value = { layer = "Hud", implementation = { Template = "hud" } }
-
-[[define]]
-kind = "ui.screen"
-id = "pause"
-value = { layer = "Menu", implementation = { Template = "pause" } }
-
-[[define]]
-kind = "ui.screen"
-id = "hud_edit"
-value = { layer = "Menu", implementation = { Template = "hud_edit" } }
-"#;
-
-    fn registry() -> UiRegistry {
-        let mut db = RecordDb::new();
-        sf_ui::register_kinds(&mut db).expect("UI record kinds register");
-        let base = db.add_source("bevyrrowind", &[]);
-        let outcome = sf_records::apply_record_file(&mut db, base, SCREENS, sf_records::RecordFormat::Toml).expect("screens");
-        assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
-        UiRegistry::build(&db).0
-    }
-
     fn app() -> App {
         let mut app = App::new();
         app.add_plugins((
@@ -388,7 +364,7 @@ value = { layer = "Menu", implementation = { Template = "hud_edit" } }
             UiTextPlugin,
             SfScreensPlugin,
         ))
-        .insert_resource(UiRegistryRes(registry()))
+        .insert_resource(UiRegistryRes(mw_boot_bevy::ui_screens::screens()))
         .insert_resource(PlayerMode { on: true, paused: false, body: None, last_ground: None })
         .init_resource::<Focus>();
         mw_controls_bevy::add(&mut app);

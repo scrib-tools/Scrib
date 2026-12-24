@@ -57,7 +57,7 @@ mod tests_ownership;
 
 pub use bounty::{MirrorStep, MwBountyMirror, bounty_stat_defs, bounty_stat_of};
 pub use gmst::{MwCrimeGmst, gmst_float, gmst_int};
-pub use jurisdiction::{
+pub use jurisdiction::{exterior_grid,
     CLASSIC_BOUNTY, DEFAULT_JURISDICTION, GUARD_CLASS, JURISDICTION_PREFIX, MwCellKey, MwCellRow, MwCrimeScriptScope, MwDoor,
     MwJurisdictionDef, MwJurisdictionMap, MwJurisdictionRows, MwPrisonMarker, MwResolvedBy, MwScriptScope, PRISON_MARKER,
     current_jurisdiction, jurisdiction_id, settlement_of, to_classic, to_modern,

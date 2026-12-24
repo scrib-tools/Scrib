@@ -41,7 +41,7 @@ use crate::magic_window::{number, say};
 use crate::stats::MwStats;
 use crate::worn::Enchantments;
 
-/// The window's screen id (`ui/screens.ron`).
+/// The window's screen id (`records/screens.ron`).
 pub const RECHARGE: &str = "recharge";
 
 /// `Enchant_Recharge`, the SKIL use kind (`components/esm3/loadskil.hpp`).
@@ -88,7 +88,7 @@ struct Session {
 
 /// Registers the window (after the item use, the magic and the records).
 pub fn add(app: &mut App) {
-    crate::magic_window::add_screens(app);
+    mw_boot_bevy::ui_screens::add(app);
     app.init_resource::<Session>()
         .init_resource::<SoulSettings>()
         .add_message::<RechargeOpen>()

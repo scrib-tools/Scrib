@@ -62,12 +62,14 @@ pub(crate) fn apply_edges(
     mut actors: Query<(&AiActor, Option<&mut DirectiveDrive>, Option<&mut AiPackageExtras>)>,
 ) {
     served.clear();
-    if tick.has_rules() && runs.is_some() {
-        served.extend(tick.directives().iter().map(|s| (s.actor(), Served::of(s))));
-    }
+    let notes = tick.has_rules() && runs.is_some();
     let policy = Renewing::default();
     let mut events = Vec::new();
-    let stats = tick.apply(clock.now, &policy, &mut events);
+    let stats = tick.apply_noting(clock.now, &policy, &mut events, &mut |s| {
+        if notes {
+            served.push((s.actor(), Served::of(s)));
+        }
+    });
     if stats.pushed + stats.cancelled > 0 {
         debug!("schedule edges: {} pair(s) pushed, {} cancelled, {} tier-0 woken", stats.pushed, stats.cancelled, stats.woken);
     }

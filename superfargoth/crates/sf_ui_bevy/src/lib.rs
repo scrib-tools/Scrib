@@ -21,6 +21,7 @@
 //!   ([`screen_z`]), so menus draw over the HUD and modals over menus.
 //! - **Device** ([`device`]): last-used device switches [`InputMode`] the same frame, and the
 //!   last pad's vendor sets [`GamepadFamily`] for glyphs (`sf_ui::glyph`).
+//! - **Pages** ([`page`]): any screen on a flat rectangle in the world, with the mouse on it.
 //! - **Settings** ([`settings`]): [`SettingChanged`] for every effective store change, and
 //!   `Machine` settings in a per-machine file ([`load_machine_settings`]).
 //! - **Profile** ([`profile`]): [`insert_from_profile`] builds registry, settings, strings and
@@ -47,8 +48,10 @@ pub mod keybinds;
 pub mod motion;
 pub mod nav;
 pub mod notify;
+pub mod page;
 pub mod profile;
 pub mod reader;
+mod rest;
 pub mod router;
 pub mod scroll;
 pub mod settings;
@@ -61,6 +64,10 @@ mod tests;
 mod tests_display;
 #[cfg(test)]
 mod tests_hud_file;
+#[cfg(test)]
+mod tests_idle;
+#[cfg(test)]
+mod tests_page;
 #[cfg(test)]
 mod tests_profile;
 #[cfg(test)]
@@ -97,6 +104,7 @@ pub use notify::{
     MessageBoxes, NotifyColors, TOAST_Z, ToastStack, ToastView, Toasts, UnderToasts,
 };
 pub use display::DisplaySettingsPlugin;
+pub use page::{Page, PageAim, PagePoint, PagePointer, PageSettings, PageSurface, PageSystems, Pages, UiPagePlugin};
 pub use scroll::{UiScrollEvent, UiScrollSpeed};
 pub use settings::{
     SettingChanged, UiMachineSettings, emit_setting_changes, load_machine_settings,
@@ -230,6 +238,7 @@ pub enum UiSystems {
 pub struct SfUiPlugin;
 
 impl Plugin for SfUiPlugin {
+    #[allow(clippy::too_many_lines)] // a list of registrations
     fn build(&self, app: &mut App) {
         if !app.is_plugin_added::<DirectionalNavigationPlugin>()
             && !app.world().contains_resource::<DirectionalNavigationMap>()
@@ -239,8 +248,17 @@ impl Plugin for SfUiPlugin {
         if !app.is_plugin_added::<HudLayoutPlugin>() {
             app.add_plugins(HudLayoutPlugin);
         }
+        if !app.is_plugin_added::<UiPagePlugin>() {
+            app.add_plugins(UiPagePlugin);
+        }
         #[cfg(windows)]
-        app.add_systems(PreUpdate, device::read_key_names.before(UiSystems::Device));
+        app.add_systems(
+            PreUpdate,
+            device::read_key_names
+                .run_if(any_match_filter::<Added<bevy_window::RawHandleWrapper>>)
+                .before(UiSystems::Device),
+        );
+        add_upkeep(app);
         app.init_resource::<UiRegistryRes>()
             .init_resource::<ScreenStackRes>()
             .init_resource::<UiSettings>()
@@ -251,13 +269,6 @@ impl Plugin for SfUiPlugin {
             .add_message::<motion::UiFeelEvent>()
             .add_message::<motion::UiCue>()
             .add_observer(motion::rest_node)
-            .add_systems(
-                Update,
-                (motion::play_feel, motion::advance_motion)
-                    .chain()
-                    .in_set(motion::UiMotionSystems)
-                    .after(UiSystems::Dispatch),
-            )
             .init_resource::<UiBindings>()
             .init_resource::<UiRebinder>()
             .init_resource::<UiInputContexts>()
@@ -274,16 +285,6 @@ impl Plugin for SfUiPlugin {
             .add_message::<UiScrollEvent>()
             .add_message::<SettingChanged>()
             .add_observer(router::record_activation)
-            .add_systems(
-                Last,
-                (
-                    router::clear_activations,
-                    profile::sync_profile,
-                    sync_machine_settings,
-                ),
-            )
-            .add_systems(PreUpdate, settings::tick_setting_trial)
-            .add_systems(PostUpdate, emit_setting_changes)
             .add_input_context::<UiScreenInput>()
             .configure_sets(
                 PreUpdate,
@@ -296,15 +297,15 @@ impl Plugin for SfUiPlugin {
             )
             .add_systems(
                 PreUpdate,
-                (device::track_input_mode, device::learn_key_names).in_set(UiSystems::Device),
+                device::track_input_mode.in_set(UiSystems::Device),
             )
             .add_systems(
                 PreUpdate,
                 (
-                    keybinds::drive_rebind,
-                    router::route_stack,
-                    actions::apply_keymap,
-                    actions::apply_rebinding,
+                    keybinds::drive_rebind.run_if(rest::capture_live),
+                    router::route_stack.run_if(rest::stack_moved),
+                    actions::apply_keymap.run_if(resource_changed::<UiKeymap>),
+                    actions::apply_rebinding.run_if(resource_changed::<UiBindings>),
                 )
                     .chain()
                     .in_set(UiSystems::Route),
@@ -312,12 +313,16 @@ impl Plugin for SfUiPlugin {
             .add_systems(
                 Update,
                 (
-                    router::sync_navigable,
-                    router::track_typing,
-                    router::dispatch_actions.run_if(ui_input_open),
-                    nav::navigate.run_if(ui_input_open),
-                    scroll::stick_scroll.run_if(ui_input_open),
-                    scroll::scroll_areas,
+                    router::sync_navigable.run_if(rest::navigable_moved),
+                    (
+                        router::track_typing,
+                        router::dispatch_actions,
+                        nav::navigate,
+                        scroll::stick_scroll,
+                    )
+                        .chain()
+                        .run_if(rest::action_live),
+                    scroll::scroll_areas.run_if(on_message::<UiScrollEvent>),
                 )
                     .chain()
                     .in_set(UiSystems::Dispatch),
@@ -334,10 +339,35 @@ impl Plugin for SfUiPlugin {
                     router::hide_covered_roots,
                 )
                     .chain()
+                    .run_if(rest::roots_moved)
                     .before(bevy_ui::UiSystems::Prepare)
                     .before(bevy_camera::visibility::VisibilitySystems::VisibilityPropagate),
             );
     }
+}
+
+/// Motions, and the settings and bindings on their way to whoever applies and saves them.
+fn add_upkeep(app: &mut App) {
+    app.add_systems(
+            Update,
+            (
+                motion::play_feel.run_if(on_message::<motion::UiFeelEvent>),
+                motion::advance_motion.run_if(any_with_component::<motion::UiMotion>),
+            )
+                .chain()
+                .in_set(motion::UiMotionSystems)
+                .after(UiSystems::Dispatch),
+        )
+        .add_systems(
+            Last,
+            (
+                router::clear_activations.run_if(rest::activated),
+                profile::sync_profile.run_if(profile::profile_due),
+                sync_machine_settings.run_if(settings::machine_due),
+            ),
+        )
+        .add_systems(PreUpdate, settings::tick_setting_trial.run_if(settings::on_trial))
+        .add_systems(PostUpdate, emit_setting_changes.run_if(settings::has_changes));
 }
 
 /// Ordering of the text widgets' systems in `Update` (after [`UiSystems::Dispatch`]).
@@ -384,9 +414,9 @@ impl Plugin for UiTextPlugin {
             .add_systems(
                 Update,
                 (
-                    reader::reader_input,
-                    reader::apply_reader_events,
-                    notify::message_box_back,
+                    reader::reader_input.run_if(rest::reader_input_live),
+                    reader::apply_reader_events.run_if(on_message::<ReaderEvent>),
+                    notify::message_box_back.run_if(on_message::<UiActionEvent>),
                 )
                     .chain()
                     .in_set(UiTextSystems::Input),
@@ -394,14 +424,17 @@ impl Plugin for UiTextPlugin {
             .add_systems(
                 Update,
                 (
-                    reader::spawn_reader_chrome,
-                    reader::bump_theme_tick,
-                    text_measure::invalidate_measure_cache,
-                    reader::layout_readers,
-                    notify::sync_message_box,
-                    notify::tick_toasts,
-                    notify::sync_toasts,
-                    notify::lift_toasts,
+                    (reader::bump_theme_tick, text_measure::invalidate_measure_cache)
+                        .chain()
+                        .run_if(rest::theme_or_fonts_changed),
+                    (reader::spawn_reader_chrome, reader::layout_readers)
+                        .chain()
+                        .run_if(any_with_component::<RichReader>),
+                    notify::sync_message_box.run_if(resource_changed::<MessageBoxes>),
+                    (notify::tick_toasts, notify::sync_toasts)
+                        .chain()
+                        .run_if(notify::toasts_live),
+                    notify::lift_toasts.run_if(notify::column_moved),
                 )
                     .chain()
                     .in_set(UiTextSystems::Draw),

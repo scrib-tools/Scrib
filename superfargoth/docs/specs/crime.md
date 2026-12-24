@@ -151,8 +151,8 @@ bounty** in either preset: bounty lands only when a report is delivered ("Report
 Fight | Pursue | Say(topic)`. `ReactionRules` (adapter) fills them from the witness's data (alarm, fight, guard flag)
 and the offence def. The host forwards `Pursue`/`Fight`/`Flee` to the AI lane as directive requests (ai.md).
 As built 2026-12-22 (`apply_reactions`): `Fight` is a wish, the witness's temperament decides as it does for a blow: fight,
-run (`AiFleeRequest`) or stand; a `LawEnforcer` always fights. `Flee` runs. All this only with
-`ai.flight.enabled` (off by default): without it every `Fight` fights and `Flee` does nothing. A person who runs still reports (decided by the
+run (`AiFleeRequest`) or stand; a `LawEnforcer` always fights. `Flee` runs. With
+`ai.flight.enabled` off (the default) whoever would run stands (BG-491). A person who runs still reports (decided by the
 agents, owner to confirm).
 
 **As built (LW2, 2026-11-29):** `sf_crime/src/offence.rs`; names here win over the text above. `OffenceAttempt` adds
@@ -528,6 +528,11 @@ saves, HUD"): Unaware is Hidden; Curious, Suspicious, Searching are Caution; Ale
 Morrowind's sneak icon only. `BountyView { jurisdiction, name, bounty }` shows the `CurrentJurisdiction`'s bounty
 (hidden at 0); the stats screen lists every nonzero jurisdiction with its causes (LW17). Screens send intents only;
 themes style `sf-crime-*` parts.
+
+**The eye as built (LW12, 2026-12-23):** `AwarenessBand::exposure` (`sf_ai`), drawn by `sf_ui_screens` `stealth_eye.rs` from `StealthEyeView`; off
+(`ui.stealth.enabled`). One addition to the table above: an onlooker without a concern has a meter that never rises, so its sight contact counts as
+Detected, at any distance, since they can witness a crime from there (`mw_player_bevy` `sneak_use.rs`; the same pass feeds the Sneak skill, which
+alone keeps `fSneakUseDist`; decided by the agents, owner to confirm). Allies who have not turned on the player, the dead and the dormant do not count. It opens at once and closes after `ui.stealth.hold_s` (place and times decided by the agents, owner to confirm).
 
 **As built (2026-12-22):** `take_verdict` (`sf_crime_bevy` `host.rs`) is the one answer: `apply_takes` files by it, `judge_focus` hands
 it to the focus as `TakeOffences` (prompt, hold to commit), the game's container window asks it for its own source. A rank, a lifting

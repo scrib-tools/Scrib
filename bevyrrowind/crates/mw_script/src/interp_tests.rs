@@ -212,6 +212,14 @@ impl Host for Recorder {
         self.stats.then(|| self.log.push(format!("disabled {target:?}")))?;
         Some(true)
     }
+    /// Answers the calls that move an object and the reads of where it is (4) when `stats` is on, like `crime`.
+    fn move_object(&mut self, target: &Target, call: crate::MoveCall) -> Option<()> {
+        self.stats.then(|| self.log.push(format!("{} {call:?}", who(target))))
+    }
+    fn placed(&mut self, target: &Target, read: crate::PlaceRead, axis: crate::ast::Axis) -> Option<f64> {
+        self.stats.then(|| self.log.push(format!("{} {read:?} {axis:?}", who(target))))?;
+        Some(4.0)
+    }
     /// Answers 2 to every read of the moment and the place when `stats` is on, like `crime`.
     fn world(&mut self, _: &Target, read: crate::WorldRead<'_>) -> Option<f64> {
         if !self.stats {
@@ -729,6 +737,42 @@ Enable";
     assert_eq!(result(text).log, ["unhandled Disable", "unhandled GetDisabled", "unhandled Enable"]);
 }
 
+/// The calls that turn and slide an object, and the reads of where it is, reach their host methods with their axis and
+/// number; a host without them reports each; without an axis nothing is asked.
+#[test]
+fn turning_and_sliding_reach_the_host() {
+    let text = "Rotate Z 10
+\"gate\"->RotateWorld X, -5
+Move y 2.5
+MoveWorld Z 1
+SetAngle X 90
+SetAtStart
+set state to GetAngle Z
+set state to \"gate\"->GetPos X
+set state to GetStartingAngle Y
+set state to GetStartingPos Z";
+    let mut host = Recorder { stats: true, ..recorder() };
+    run_as(text, SourceKind::DialogueResult, &mut host).unwrap();
+    assert_eq!(
+        host.log,
+        [
+            "self Rotate(Z, 10.0)",
+            "gate RotateWorld(X, -5.0)",
+            "self Move(Y, 2.5)",
+            "self MoveWorld(Z, 1.0)",
+            "self SetAngle(X, 90.0)",
+            "self AtStart",
+            "self Angle Z",
+            "gate Pos X",
+            "self StartAngle Y",
+            "self StartPos Z",
+        ]
+    );
+    assert!((host.speaker["state"].1 - 4.0).abs() < f64::EPSILON);
+    let log = result(text).log;
+    assert!(log.len() == 10 && log.iter().all(|l| l.starts_with("unhandled ")), "{log:?}");
+}
+
 /// The first call that does not run as written, wherever it stands; another object's use counts as one.
 #[test]
 fn first_unbound_names_the_call_that_does_not_run() {
@@ -741,6 +785,7 @@ fn first_unbound_names_the_call_that_does_not_run() {
     assert_eq!(of("if ( OnActivate == 1 )\nif ( GetButtonPressed == 1 )\nActivate\nendif\nendif").as_deref(), Some("GetButtonPressed"));
     assert_eq!(of("if ( MenuMode )\nLock 10\nendif\nOnRepair").as_deref(), Some("Lock"), "the first in the text");
     assert_eq!(of("\"dq_door\"->Activate").as_deref(), Some("dq_door->Activate"));
+    assert_eq!(of("if ( OnActivate == 1 )\nRotate Z 10\nendif").as_deref(), Some("Rotate"), "no host moves things yet");
 }
 
 #[test]

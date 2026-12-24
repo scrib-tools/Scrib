@@ -57,7 +57,7 @@ fn crate_cuts_eight_disjoint_planks() {
     // The z walls sit between the x walls, inset by the gap at the joints.
     assert!((pieces[2].half.x - (0.47 - 0.005)).abs() < EPS, "{:?}", pieces[2]);
     // The bottom's two strips split x (its longer side, ties to x) with a gap on the cut.
-    let (b0, b1) = (pieces[4], pieces[5]);
+    let (b0, b1) = (&pieces[4], &pieces[5]);
     assert!(b0.local.x < 0.0 && b1.local.x > 0.0, "{b0:?} {b1:?}");
     assert!((b1.local.x - b1.half.x) - (b0.local.x + b0.half.x) - 0.01 > -EPS, "cut gap {b0:?} {b1:?}");
 }
@@ -87,7 +87,7 @@ fn sack_keeps_whole_faces() {
 #[test]
 fn masses_are_density_times_volume() {
     let p = DebrisParams::default();
-    for (name, density) in [("crate", 500.0), ("barrel", 500.0), ("urn", 2000.0), ("glass", 2500.0), ("sack", 300.0)] {
+    for (name, density) in [("crate", 500.0), ("urn", 2000.0), ("glass", 2500.0), ("sack", 300.0)] {
         for q in shell_pieces(Vec3::new(0.4, 0.5, 0.3), class(name).pieces, &p) {
             let volume = 8.0 * q.half.x * q.half.y * q.half.z;
             assert!((q.mass - density * volume).abs() <= 1e-4 * q.mass.max(1.0), "{name} {q:?}");
@@ -103,7 +103,7 @@ fn masses_are_density_times_volume() {
 #[test]
 fn same_input_same_output_and_set_names() {
     let p = DebrisParams::default();
-    for name in ["crate", "barrel", "urn", "sack", "pottery", "glass"] {
+    for name in ["crate", "urn", "sack", "pottery", "glass"] {
         let half = Vec3::new(0.35, 0.45, 0.25);
         assert_eq!(shell_pieces(half, class(name).pieces, &p), shell_pieces(half, class(name).pieces, &p), "{name}");
         assert!(shell_pieces(half, class(name).pieces, &p).len() <= p.pieces_max as usize, "{name}");

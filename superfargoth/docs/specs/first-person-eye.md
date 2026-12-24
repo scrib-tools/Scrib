@@ -122,6 +122,11 @@ its mean over one whole stride, and the furthest it leans ahead in one (`camera.
 held back through its own chest does not draw its body (`CameraPose::in_body`, `RoleLayers::without_body`; shadow and other views keep it). A low eye no
 longer rises through what is above it. Open: the same rule in rolls, with the legs still drawn (owner 2026-12-17).
 
+**Calmer, and no pull back at a stop** (BG-529, owner 2026-12-23: "terrible, very wobbly"; built the same day, not seen). `camera.fp.feel.travel`
+scales the step, the rolls, the lean, the nod, the push and the run's share of the wider view; landings, the sprint's width and sneaking keep theirs.
+`camera.fp.ahead_least_m`: the eye goes by a head at least this far ahead of the feet, so the lean of a run, gone at a stop, takes nothing back. Chosen over
+moving the drawn body back under the eye: no chest can come into view and nothing else moves. Both are neutral in the framework; the game sets 0.35 and 0.25 (`bevyrrowind/base/records/tunables.ron`, measured there), waiting for the owner's look.
+
 **FR2. Arms** (owner 2026-12-17: "the industry standard version"). First person has its own arms and its own animations, as Avowed
 (["a whole completely different set of animations"](https://www.cgmagonline.com/interviews/avowed-first-third-person/), its shadows still from the
 third-person body), Cyberpunk 2077 (own player skeleton, [modding wiki](https://wiki.redmodding.org/cyberpunk-2077-modding/for-mod-creators-theory/references-lists-and-overviews/cheat-sheet-rigs-and-animations))
@@ -158,7 +163,7 @@ still owns timing, reach and hits; a first-person clip is stretched to the share
 - **As built, second piece** (2026-12-17, not seen by the owner): moving about (idle to sprint, turn, jump, fall, landing) plays the first-person
   clips, their camera joint at the eye and turned with the view, in step with the body's feet; every other move, a lit torch, a carried or
   used thing keeps the body's pose. Which is which, and the run and sprint poses over the clips, are in `animation/first-person.ron` (`motion`).
-  Morrowind's empty hands hang out of view, so running and sprinting empty-handed play the fists' clips, swung with the stride.
+  Morrowind's empty hands hang out of view, so a sprint plays the fists' clips, swung with the stride and turned outward (`apart`); at any other pace they stay out of view (owner 2026-12-23).
 - **As built, third piece** (2026-12-17, not seen by the owner): a draw, a put-away, an attack and a guard with a shield play the held weapon's
   first-person clip, stretched so the events both clips have fall together (`motion.moves` in the same file). Any other move keeps the body's
   pose. A weapon changed mid-move shows its own clips after it. The torch's arm is the clip's; its flame is still on the body's torch.

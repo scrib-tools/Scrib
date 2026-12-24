@@ -22,7 +22,7 @@ fn source(content: &Dir) -> AssetSourceBuilder {
     AssetSourceBuilder::new(move || Box::new(MemoryAssetReader { root: dir.clone() }))
 }
 
-fn app(content: &Dir) -> App {
+pub(crate) fn app(content: &Dir) -> App {
     app_from(source(content), AssetPlugin::default())
 }
 
@@ -55,7 +55,7 @@ fn app_from(source: AssetSourceBuilder, assets: AssetPlugin) -> App {
     app
 }
 
-fn spawn_screen(app: &mut App) -> Entity {
+pub(crate) fn spawn_screen(app: &mut App) -> Entity {
     app.world_mut()
         .spawn((
             UiScreenRoot("menu".into()),
@@ -65,7 +65,7 @@ fn spawn_screen(app: &mut App) -> Entity {
         .id()
 }
 
-fn target_left(app: &mut App) -> Val {
+pub(crate) fn target_left(app: &mut App) -> Val {
     let mut q = app.world_mut().query::<(&Name, &Node)>();
     q.iter(app.world())
         .find(|(n, _)| n.as_str() == "target")
@@ -73,7 +73,7 @@ fn target_left(app: &mut App) -> Val {
 }
 
 /// Updates until `done` or a generous frame budget (loads run on the IO pool).
-fn run_until(app: &mut App, mut done: impl FnMut(&mut App) -> bool) -> bool {
+pub(crate) fn run_until(app: &mut App, mut done: impl FnMut(&mut App) -> bool) -> bool {
     for _ in 0..400 {
         app.update();
         if done(app) {
@@ -84,7 +84,7 @@ fn run_until(app: &mut App, mut done: impl FnMut(&mut App) -> bool) -> bool {
     false
 }
 
-fn mods(list: &[(&str, &str)]) -> UiCssSheets {
+pub(crate) fn mods(list: &[(&str, &str)]) -> UiCssSheets {
     UiCssSheets {
         mods: list
             .iter()

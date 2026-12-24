@@ -96,6 +96,8 @@ knob!(/// [`EyeParams::soft_time`].
     SOFT_S, "camera.fp.soft_s" = 0.05, 0.0..0.5, Seconds, "Time constant that rounds what the eye takes of the body, but for moves with an eye_follow of their own (0: none)");
 knob!(/// [`EyeParams::back_time`].
     BACK_S, "camera.fp.back_s" = 0.25, 0.0..1.0, Seconds, "Time constant of the eye's way back when the body leans ahead no more (going ahead it keeps up with the chest)");
+knob!(/// [`EyeParams::ahead_least`].
+    AHEAD_LEAST_M, "camera.fp.ahead_least_m" = 0.0, 0.0..0.6, Meters, "The eye goes by a head at least this far ahead of the feet, but for moves with an eye_follow of their own: as far as the body leans at a run, stopping does not pull the view back (0: the head itself)");
 knob!(/// [`EyeParams::max_lag`].
     LAG_MAX_M, "camera.fp.lag_max_m" = 0.12, 0.0..1.0, Meters, "The steadied head never trails the drawn one by more");
 knob!(/// [`CollisionParams::radius`] of the eye's wall probe.
@@ -157,6 +159,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &STRIDE_S,
     &SOFT_S,
     &BACK_S,
+    &AHEAD_LEAST_M,
     &LAG_MAX_M,
     &PROBE_RADIUS_M,
     &PROBE_MARGIN_M,
@@ -201,6 +204,8 @@ pub struct EyeParams {
     pub soft_time: f32,
     /// The same for the way back from a lean ahead, never shorter than that, seconds.
     pub back_time: f32,
+    /// The head the eye goes by is never less ahead of the root than this, metres.
+    pub ahead_least: f32,
     /// The steady head never trails the drawn one by more than this, metres.
     pub max_lag: f32,
     /// The free room the whole near plane needs, cast from the body's axis out to the eye: where it ends, the near plane comes
@@ -264,6 +269,7 @@ impl EyeParams {
             stride_time: read(&STRIDE_S),
             soft_time: read(&SOFT_S),
             back_time: read(&BACK_S),
+            ahead_least: read(&AHEAD_LEAST_M),
             max_lag: read(&LAG_MAX_M),
             probe: CollisionParams { radius: read(&PROBE_RADIUS_M), margin: read(&PROBE_MARGIN_M), out_halflife: read(&PROBE_OUT_S), ..CollisionParams::default() },
             wall: CollisionParams { radius: read(&WALL_RADIUS_M), margin: read(&PROBE_MARGIN_M), out_halflife: read(&PROBE_OUT_S), ..CollisionParams::default() },
@@ -389,7 +395,7 @@ impl EyeRig {
         let named = f32::from(follow.is_some());
         let state = self.state.get_or_insert_with(|| {
             self.named = named;
-            EyeState { steady: here, follow: goal, soft: here, soft_v: Vec3::ZERO }
+            EyeState { steady: here, follow: goal, soft: here.with_z(here.z.max(p.ahead_least)), soft_v: Vec3::ZERO }
         });
         self.named += (named - self.named) * ease_factor(p.follow_halflife, dt);
         state.follow += (goal - state.follow) * ease_factor(p.follow_halflife, dt);
@@ -406,6 +412,8 @@ impl EyeRig {
         let dt = dt.max(0.0);
         let ride = self.ride.toward(f32::from(self.striding), p.stride_time, dt).clamp(0.0, 1.0);
         let goal = damped.lerp(mean, ride);
+        // One place ahead of the feet standing and running: what a stop takes from the lean would pull the view back.
+        let goal = goal.with_z(goal.z.max(p.ahead_least));
         // Critically damped, exact: a clip that starts, ends or snaps puts no corner in the view.
         let off = state.soft - goal;
         let soft = p.soft_time.max(1e-3);

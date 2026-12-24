@@ -31,6 +31,8 @@ const CHEST: u32 = 1;
 const DOOR: u32 = 2;
 /// The scripted person of the cell.
 const WANDERER: u32 = 3;
+/// Who ends character generation.
+const OFFICER: u32 = 4;
 /// A person without a script, its key made up.
 const SELA: ActorKey = ActorKey(77);
 
@@ -87,12 +89,23 @@ fn game(body: &str, greeting: &str) -> App {
 fn unfinished(body: &str, greeting: &str, person: &str) -> App {
     let mut rpg = Rpg::new(Arc::new(records(body, greeting, person))).unwrap();
     assert!(rpg.add_actor(SELA, &id("sela"), "Balmora"));
+    with_scripts(rpg)
+}
+
+/// `rpg` with its scripts and an overlay, the player in the cell; before its first frame.
+fn with_scripts(rpg: Rpg) -> App {
+    with_scripts_then(rpg, |_| {})
+}
+
+/// [`with_scripts`], `then` done to the game once the scripts are read.
+fn with_scripts_then(mut rpg: Rpg, then: impl FnOnce(&mut Rpg)) -> App {
     let mut app = App::new();
     app.add_plugins(TimePlugin)
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)))
         .insert_resource(Time::<Fixed>::from_hz(60.0))
         .init_resource::<WorldOverlay>();
     global_scripts::add(&mut app, &mut rpg);
+    then(&mut rpg);
     app.insert_resource(ScriptRegion { centre: Some(RegionCell::Exterior(0, 0)), player: None }).insert_resource(rpg);
     app
 }
@@ -130,6 +143,52 @@ fn scripts_hide_things_in_the_overlay_of_the_day() {
     assert!(hidden(&app, placed(CHEST)));
 }
 
+/// Without character generation its last lines still hide and show what they name, in the first frame and once: here the
+/// officer himself and the chest. A load before that keeps its own.
+#[test]
+fn a_skipped_chargen_hides_what_its_last_lines_hide() {
+    let start = |loaded: bool| {
+        let mut db = records("", "", "");
+        let src = db.add_source("officer", &[]);
+        db.define(src, id("chargen captain"), Npc { id: "chargen captain".into(), ..Default::default() }).unwrap();
+        let mut cell = Cell::default();
+        for (refr_index, base) in [(CHEST, "h_chest"), (OFFICER, "chargen captain")] {
+            cell.references.insert((0, refr_index), Reference { mast_index: 0, refr_index, id: base.into(), ..Reference::default() });
+        }
+        db.define(src, mw_records::keys::exterior((0, 0)), cell).unwrap();
+        let dial = Dialogue { id: "duties".into(), dialogue_type: DialogueType2::Topic, ..Dialogue::default() };
+        let mut info = DialogueInfo {
+            id: "d1".into(),
+            speaker_id: "chargen captain".into(),
+            script_text: "Disable\n\"h_chest\"->Disable".into(),
+            ..DialogueInfo::default()
+        };
+        info.data.speaker_rank = -1;
+        info.data.player_rank = -1;
+        db.define(src, mw_records::keys::info(&dial, &info), info).unwrap();
+        db.define(src, id("duties"), dial).unwrap();
+        let mut app = with_scripts_then(Rpg::new(Arc::new(db)).unwrap(), |rpg| {
+            rpg.skip_chargen();
+            if loaded {
+                rpg.forget_new_game_toggles();
+            }
+        });
+        app.finish();
+        // The first frame has no time to tick over.
+        app.update();
+        app.update();
+        app
+    };
+    let mut app = start(false);
+    assert!(hidden(&app, placed(OFFICER)) && hidden(&app, placed(CHEST)));
+    // Once: whoever shows him again is not overruled.
+    app.insert_resource(WorldOverlay::default());
+    app.update();
+    assert!(!hidden(&app, placed(OFFICER)));
+    let app = start(true);
+    assert!(!hidden(&app, placed(OFFICER)) && !hidden(&app, placed(CHEST)));
+}
+
 /// A line's result hides the person who said it, and the talk goes on; the console shows them again by name.
 #[test]
 fn a_line_hides_its_speaker_and_the_console_shows_them() {
@@ -148,7 +207,22 @@ fn a_line_hides_its_speaker_and_the_console_shows_them() {
     assert_eq!(app.world().resource::<WorldOverlay>().0.read().unwrap().disabled().count(), 0);
 }
 
-/// A door without a script has no name the scripts know yet: the console says so.
+/// A door without a script goes and comes when a script or a line names it.
+#[test]
+fn a_thing_without_a_script_answers_to_its_name() {
+    let mut app = game("if ( n == 2 )\n\"h_door\"->Disable\nendif\nset h_seen to \"h_door\"->GetDisabled", "");
+    app.update();
+    assert!(!hidden(&app, placed(DOOR)));
+    app.update();
+    assert!(hidden(&app, placed(DOOR)));
+    assert!((seen(&app) - 1.0).abs() < f32::EPSILON);
+    let mut app = game("", "\"h_door\"->Disable");
+    app.update();
+    app.world_mut().resource_mut::<Rpg>().open(SELA, &NoSheets).unwrap();
+    assert!(hidden(&app, placed(DOOR)));
+}
+
+/// A door without a script that no script and no line names has no name: the console says so.
 #[test]
 fn an_unknown_name_is_said() {
     let mut app = game("", "");

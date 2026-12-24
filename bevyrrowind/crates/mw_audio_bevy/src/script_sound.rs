@@ -52,6 +52,23 @@ struct Line {
     age_s: f32,
 }
 
+/// This module's systems, before and after [`AudioSystems`].
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct ScriptSoundSystems;
+
+/// A game was loaded, a script wants a line or a track, the switch was turned, or a line plays. Every message the set reads
+/// is read here, always, so none left over wakes it later.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn script_sound_waits(
+    (mut done, mut says, mut tracks): (MessageReader<LoadDone>, MessageReader<ScriptSay>, MessageReader<ScriptMusic>),
+    sounds: Res<ScriptSounds>,
+    mut was_on: Local<Option<bool>>,
+) -> bool {
+    let told = [done.read().count(), says.read().count(), tracks.read().count()] != [0; 3];
+    let turned = was_on.replace(sounds.on) != Some(sounds.on);
+    told || turned || !sounds.lines.is_empty()
+}
+
 pub(super) fn add(app: &mut App, db: &RecordDb, vfs: &Arc<Vfs>) {
     let range = mw_audio::voice::voice_attenuation(db);
     let limits = Limits { overtime_s: SCRIPT_OVERTIME_S.default_value(), max_s: SCRIPT_LINE_MAX_S.default_value() };
@@ -60,8 +77,10 @@ pub(super) fn add(app: &mut App, db: &RecordDb, vfs: &Arc<Vfs>) {
         .add_message::<ScriptMusic>()
         .add_message::<LoadDone>()
         .init_resource::<ScriptLines>()
-        .add_systems(Update, (end_with_the_game, say.after(ScriptSaysSent), stream_music).chain().before(AudioSystems))
-        .add_systems(Update, keep_audible.after(AudioSystems));
+        // The whole set after what the scripts sent: its condition is asked once, before the first of it.
+        .configure_sets(Update, ScriptSoundSystems.after(ScriptSaysSent).run_if(script_sound_waits))
+        .add_systems(Update, (end_with_the_game, say, stream_music).chain().before(AudioSystems).in_set(ScriptSoundSystems))
+        .add_systems(Update, keep_audible.after(AudioSystems).in_set(ScriptSoundSystems));
     let _ = app.add_tunable(&SCRIPT_SOUND).bind_resource(|s: &mut ScriptSounds, on| s.on = on);
     let _ = app.add_tunable(&SCRIPT_OVERTIME_S).bind_resource(|s: &mut ScriptSounds, v| s.limits.overtime_s = v);
     let _ = app.add_tunable(&SCRIPT_LINE_MAX_S).bind_resource(|s: &mut ScriptSounds, v| s.limits.max_s = v);
@@ -205,4 +224,11 @@ fn stream_music(mut tracks: MessageReader<ScriptMusic>, sounds: Res<ScriptSounds
         };
         music.0.play_now(&path);
     }
+}
+
+/// The systems [`script_sound_waits`] stands before, for the tests that count their runs.
+#[cfg(test)]
+pub(crate) fn resting() -> Vec<bevy_ecs::schedule::InternedSystemSet> {
+    use crate::counts::of;
+    vec![of(end_with_the_game), of(say), of(stream_music), of(keep_audible)]
 }

@@ -81,7 +81,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   and `Remove { OwnerDestroyed }` for a removing stage of a resident object (claims end next tick). `DestructRest`
   restores clamped, no event. Drops: gone, factor <= 0, non-script kinds on `ignore_external`.
 - **What breaks** is records (`mw_interaction/src/break_class.rs`, `base/records/breakables.ron`): classes with material, health, pieces
-  and name rules, single objects, what stays whole; the bake asks the same ones. A dev reload indexes what stands again (`breakable.rs` `rebuild`).
+  (a box's planks, or `round`: staves, ends and hoops, `mw_interaction/src/round.rs`) and name rules, single objects, what stays whole; the bake asks the same ones. A dev reload indexes what stands again (`breakable.rs` `rebuild`).
 - **Game breakables.** `mw_interaction_bevy/src/breakable.rs` (IN38b1): `BreakablesTable` (CONT + MISC + STAT records,
   `classify`: a `CONT` by its model's file stem (`contain_crate*`, ...; BG-42), script facts: own script with an
   `OnActivate`-like block, or named by any script/dialogue token other than as a `->Disable` target, refuses; STAT urns and pots listed since IN38c2, their ids made live by the host as `mw_scripts_bevy::LiveStatics`:
@@ -91,7 +91,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `DestructRest` from overlay owner `destruct`; `DestructionRules` = `damage_rules(BreakSettings)` live; standing
   `DestructChanged` saved to the overlay (a removing state writes none). Dev build: `Delete` breaks the focus.
 - **Blows (C14).** `sf_combat_bevy/src/swing_path.rs` tells every open blade row's way (`BladeSwept`); `mw_rpg_bevy/src/prop_blows.rs`
-  makes it a `Blow` (weapon record's damage, else fists; culprit = `InteractionUser`, else the `CombatSheet`'s owner);
+  makes it a `Blow` (weapon record's damage, else fists, each by Strength and the skill; culprit = `InteractionUser`, else the `CombatSheet`'s owner);
   `sf_interaction_bevy/src/blow.rs` casts it, also down to what stands low before the fighter (`interact.blow.low_m`), and writes one
   `PropDamage` per blow and object plus `BlowLanded`. It goes through the registered objects once per blow, for those near it. An arrow or a throw is one `Flight` blow along its way
   (`prop_blows.rs` `flights`: kind `arrow`, the shot's own damage; it breaks a light pot and flies on). End to end: `mw_rpg_bevy/src/prop_attack_tests.rs`. In the touch lab (IN-BREAK): `mw_exterior_bevy/src/level/touch_lab_tests/breaks.rs`; only a level's `placed` records break, its greybox objects are no placements.
@@ -136,7 +136,9 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   (`claims.rs:114`), invalidation reasons. Requests are applied as one sorted batch per tick
   (`apply_batch`, `claims.rs:601`) in `InteractionSystems::Apply` (`FixedUpdate`, `lib.rs:412`); results go out
   as `ClaimAnswered` / `ClaimChanged`.
-- **Focus and verbs.** The game turns the focus ray's first hit (from the camera's line, past the player's own depth:
+- **Focus and verbs.** What a player aims at is the engine's (`sf_interaction_bevy/src/aim.rs`, BG-418): `by_eye`, the first
+  hit on the camera's line, for a crosshair; `by_facing`, a score from where the body stands, without one (the sample). The
+  game turns `by_eye`'s hit (from the camera's line, past the player's own depth:
   who stands behind them is skipped, BG-405) into one `FocusCandidates` per fixed tick
   (`mw_interaction_bevy/src/input.rs:106`). `InteractionSystems::Focus` (`sf_interaction_bevy/src/focus.rs:212`)
   keeps each player's `FocusState` with a `FocusStabilizer` (`sf_interaction/src/verbs.rs:65`: switch margin +
@@ -173,7 +175,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   the game's focus ray (`mw_player_bevy` `update_focus`) shows no prompt.
 - **Carry keys** (IN-CARRY-KEYS, `mw_interaction_bevy/src/carry.rs`): a loose item (def-less, class verb take or read)
   gets Carry as its second class verb (`InteractInput::class_second`, shell `focus.rs` `class_slots`): `E Take  Q Carry`.
-  Its command is not an activation: `input.rs` `commands` turns it into `CarryInput::Grab(body)`. While the body's
+  Its command is not an activation: `input.rs` `commands` turns it into `CarryInput::GrabAt` the prompt's target (`Grab`, the holder's own ray, only when that has no body). While the body's
   `Holder` holds something, `hide_focus` clears the focus (`Focus::carrying`; HUD `<attack> Throw  <interact> Put down`),
   `put_down` turns an interact press into `CarryInput::Drop`, and `mw_walkers_bevy` `carry_commands` turns the tick
   command's attack press into a throw and its guard press into a drop, stripping attack, heavy and guard (no swing).
@@ -425,7 +427,8 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
 
 - **Furniture promotion (IN6a, 2026-12-03)**: `sf_interaction_bevy/src/furniture.rs` (`physics` feature). The game lists
   each movable R0 piece (a non-item whose record binds a prop class) in `Furniture` (`mw_interaction_bevy/src/index.rs`
-  `activated`) and spawns it under a `FurniturePivot` (`FurnitureHook::spawn`). `PromoteFurniture` -> body `Fixed` to
+  `activated`) and spawns it under a `FurniturePivot` (`FurnitureHook::spawn`). A piece may have no class (only the
+  game moves it): no use, no home. `PromoteFurniture` -> body `Fixed` to
   kinematic (`PhysicsWorld::set_fixed_kinematic`) + `PromoteToEntity` for its cell; `MoveFurniture` -> kinematic target
   (`FurnitureSystems::Drive`, before the step); the first tick with no move rests it (`FurnitureSystems::Rest`; a use that ends before the first move leaves it at rest, `unmoved`): body
   fixed, `IndexChange::Move` (slots follow), overlay `move_to` (persists; the next load spawns it there as an entity),
