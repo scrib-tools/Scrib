@@ -279,6 +279,46 @@ fn the_cards_take_their_light_from_the_materials_of_the_near_trees() {
     assert!(of[0] == of[1] && of[0][0] == of[0][1] && !transmits, "{of:?}");
 }
 
+/// The shade is pictured only once it is asked for, then the switch only turns it on and off, and other trees get their own.
+#[test]
+fn the_shade_is_pictured_when_first_asked_for_and_follows_its_switch() {
+    let mut app = tests_impostor::app();
+    for (name, value) in [("frames", "4"), ("frame_px", "16"), ("enabled", "true")] {
+        tests_impostor::change(&mut app, &format!("bigworld.impostor.{name}"), value);
+    }
+    let shown = tests_impostor::shown(&mut app);
+    assert!(shown.shade.is_none() && !shown.shaded, "not asked for");
+    let wait = |app: &mut bevy_app::App| {
+        for _ in 0..2000 {
+            app.update();
+            let now = tests_impostor::shown(app);
+            if now.shaded {
+                return now.shade.expect("a picture of it");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        panic!("no shade");
+    };
+    tests_impostor::change(&mut app, "bigworld.impostor.crown_shade", "true");
+    let first = wait(&mut app);
+    let image = app.world().resource::<Assets<Image>>().get(&first).expect("kept").clone();
+    // 4 x 4 frames of 16 / 4 texels, a layer per species.
+    assert_eq!((image.width(), image.texture_descriptor.size.depth_or_array_layers), (16, 2));
+    tests_impostor::change(&mut app, "bigworld.impostor.crown_shade", "false");
+    app.update();
+    let off = tests_impostor::shown(&mut app);
+    assert!(!off.shaded && off.shade.as_ref() == Some(&first), "off, and kept");
+    tests_impostor::change(&mut app, "bigworld.impostor.crown_shade", "true");
+    assert_eq!(wait(&mut app), first, "not pictured again");
+    let mut scratch = bevy_app::App::new();
+    scratch.insert_resource(Assets::<Mesh>::default()).insert_resource(Assets::<StandardMaterial>::default());
+    let was = app.world().resource::<CanopyForest>().clone();
+    app.insert_resource(CanopyForest { models: vec![Some(model(parts(None, [0, 255, 0]), &mut scratch)), None], ..was });
+    app.update();
+    tests_impostor::shown(&mut app);
+    assert_ne!(wait(&mut app), first, "other trees, other shade");
+}
+
 /// The impostors' pictures are of the model and follow it; a species without one keeps its stand-in's.
 #[test]
 fn the_pictures_follow_the_model() {

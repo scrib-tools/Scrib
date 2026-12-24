@@ -192,6 +192,7 @@ mod tests {
 
     /// The texel of the picture from straight above over (x, z).
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
+    #[allow(clippy::many_single_char_names, reason = "a place and its texel")]
     fn from_above(a: &ShadeAtlas, x: f32, z: f32) -> [u8; 4] {
         let f = a.px / 3;
         let (right, up, _) = frame_basis(frame_dir(OctaMode::Hemi, 3, 1, 1));

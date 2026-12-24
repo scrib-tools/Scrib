@@ -54,6 +54,7 @@ pub(crate) const CLUSTER_CARDS: u32 = 128;
 /// The impostors' settings, each field one tunable of `sf_bigworld::tunables`. The size at which a mesh ends and the colours
 /// of a tree without a model are the near trees' ([`NearTreesSettings`]), the sizes at which trees leave the far forest's
 /// ([`CanopySettings`]).
+#[allow(clippy::struct_excessive_bools, reason = "one switch each")]
 #[derive(Resource, Clone, Debug, PartialEq)]
 pub struct TreeImpostorsSettings {
     pub enabled: bool,
