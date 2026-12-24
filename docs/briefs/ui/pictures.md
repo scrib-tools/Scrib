@@ -17,7 +17,7 @@ The page: `python3 tools/ui-pictures-page.py docs/reviews/ui-pictures-2026-12-25
 
 ## Handoff (lane playtest)
 Built: the command (91 screens in the quiet look: 3 min 10 s on four cores, one screen in 2 to 5 s) and the page: "before" is batch 18 in the old look, "now" is
-9a9dc5058 (25 December, 06:45 Bangkok). Merged into `claude/ui` since then and not in the pictures: see `git log --first-parent`.
+8a8f7fd9e (25 December, 06:55 Bangkok). Merged into `claude/ui` since then and not in the pictures: see `git log --first-parent`.
 Next, in this order:
 1. After each merge into `claude/ui`: merge it, run the command with `--theme quiet`, make the page again without `--before`, push. Last one by 13:30 Bangkok, 25 December.
 2. The amounts nothing, one and fifty are in `demo/sizes/amounts.rs` (talk, journal, bag, worn, chest, trade, saves, options with one and fifty rows), outside the clip
@@ -27,7 +27,7 @@ Next, in this order:
 5. Meant, no faults: `click` on `wear` finds texts off the screen (the view slides away to the bag); `hover` on `list`, `craft`, `trade`, `service list` and `container`
    says that something moves (it shows another row's facts).
 
-### Faults to point at, in 9a9dc5058. Fixed on your branch already: ignore it.
+### Faults to point at, in 8a8f7fd9e. Fixed on your branch already: ignore it.
 | Lane | Screen | Fault |
 |---|---|---|
 | climb | `compose` | "Range", "Strength", "Time" letter under letter in every state; the ">" and "+" stand on or over the window's right edge at rest, and hang out of the row at 75 % text |
