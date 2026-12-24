@@ -188,3 +188,66 @@ fn shipped_species_files_hold() {
         assert!(file.species.iter().filter(|s| s.layer == Layer::Canopy).count() >= 3);
     }
 }
+
+/// Models of made-up names: by weight and stable, sized and seated by their numbers, a rock's among its class; an
+/// unknown one leaves the stand-in and the library rock; without a table everything is as before.
+#[test]
+fn a_games_models_take_plants_and_rocks_at_load() {
+    use crate::world::models::{ModelFacts, ModelTable};
+    let (dir, _) = bake_world("models", SPECIES, 4);
+    let all = Params { budget: f64::INFINITY, canopy_stems_per_ha_max: f64::INFINITY, ..Params::default() };
+    let load = || WorldScatter::load(&dir).unwrap();
+    let plain = load();
+    let s = plain.file().species.iter().position(|s| s.layer == Layer::Canopy).unwrap();
+    let name = plain.file().species[s].name.clone();
+    let table = |text: &str| toml::from_str::<ModelTable>(text).unwrap();
+    let rows = table(&format!(
+        "scale = [0.5, 2]\n[species]\n{name:?} = [{{ model = \"oak\", weight = 3 }}, {{ model = \"elm\" }}, {{ model = \"gone\" }}]\n[rocks]\nblock = [{{ model = \"crag\" }}, {{ model = \"gone\" }}]\n"
+    ));
+    // The oak is 10 m from foot to top and stands 1 m in the ground; the elm keeps its own range.
+    let facts = |n: &str| {
+        let f = ModelFacts { foot_m: -2.0, top_m: 8.0, reach_m: 3.0, axis_m: 10.0, lift_m: Some(1.0), scale: None };
+        match n {
+            "oak" => Some(f),
+            "elm" => Some(ModelFacts { lift_m: None, scale: Some([1.0, 1.0]), ..f }),
+            "crag" => Some(ModelFacts { axis_m: 4.0, scale: Some([0.1, 5.0]), ..f }),
+            _ => None,
+        }
+    };
+    let (ws, missing) = load().with_models(&rows, &facts).unwrap();
+    assert_eq!(missing, ["gone"]);
+    let ((was, rocks_were), (plants, rocks)) = (plain.place(&all), ws.place(&all));
+    assert_eq!((plants.len(), rocks.len()), (was.len(), rocks_were.len()));
+    assert!(was.iter().all(|p| p.model.is_none()) && rocks_were.iter().all(|r| matches!(r.mesh, RockMesh::Class { .. })));
+    let mut n = [0usize; 2];
+    for (p, w) in plants.iter().zip(&was) {
+        let Some(m) = p.model else {
+            assert!(p == w && p.species as usize != s);
+            continue;
+        };
+        n[m.index as usize] += 1;
+        let (stands, range, lift) = if m.index == 0 { (9.0, [0.5, 2.0], 1.0) } else { (10.0, [1.0, 1.0], 2.0) };
+        assert!((m.scale - (p.size_m / stands).clamp(range[0], range[1])).abs() < 1e-9);
+        assert!((p.pos[2] - w.pos[2] - lift * m.scale).abs() < 1e-9 && (p.crown_m - 3.0 * m.scale).abs() < 1e-9);
+        assert_eq!((p.yaw_rad, p.up, p.key), (w.yaw_rad, w.up, w.key));
+    }
+    let share = n[0] as f64 / (n[0] + n[1]) as f64;
+    assert!((share - 0.75).abs() < 0.05, "{n:?}");
+    let mut crags = 0;
+    for (r, w) in rocks.iter().zip(&rocks_were) {
+        if let RockMesh::Model { model, scale } = &r.mesh {
+            crags += 1;
+            assert!(model == "crag" && (scale - r.size_m / 4.0).abs() < 1e-9 && r.key.context == RockContext::Outcrop);
+            assert!((r.pos[2] - w.pos[2] - scale).abs() < 1e-9);
+        }
+    }
+    assert!(crags > 0);
+    assert!(ws.place(&all) == (plants, rocks), "the same again");
+    // An empty table changes nothing, a wrong name is said.
+    let (same, _) = load().with_models(&table("scale = [1, 1]"), &facts).unwrap();
+    assert!(same.place(&all) == (was, rocks_were));
+    for bad in ["[species]\nnobody = [{ model = \"oak\" }]", "[rocks]\nnothing = [{ model = \"oak\" }]"] {
+        let e = load().with_models(&table(&format!("scale = [1, 1]\n{bad}")), &facts).err().unwrap().to_string();
+        assert!(e.contains("nobody") || e.contains("nothing"), "{e}");
+    }
+}
