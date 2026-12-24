@@ -33,7 +33,6 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
-use bevy_ecs::system::SystemParam;
 use bevy_log::prelude::*;
 use bevy_math::prelude::*;
 use bevy_time::prelude::*;
@@ -48,6 +47,7 @@ use sf_ai_bevy::AiPin;
 use sf_ai_bevy::link_cross::{LentBody, LinkCrossPlugin};
 use sf_anim_bevy::{AnimLod, AnimTier};
 use sf_character::Readiness;
+pub use sf_character_bevy::Dressed;
 use sf_character_bevy::{Character, CharacterBody, CharacterPlacement, CharacterReadiness};
 use sf_combat_bevy::lock::Lockable;
 use sf_combat_bevy::npc::NpcEngage;
@@ -103,23 +103,6 @@ pub struct NpcFighterIds(pub u64);
 impl Default for NpcFighterIds {
     fn default() -> Self {
         Self(NPC_FIGHTER_IDS)
-    }
-}
-
-/// A combatant's dressed character (module docs): its own when it has one, else its first child's.
-#[derive(SystemParam)]
-pub struct Dressed<'w, 's> {
-    characters: Query<'w, 's, &'static Character>,
-    children: Query<'w, 's, &'static Children>,
-}
-
-impl Dressed<'_, '_> {
-    /// `body`'s dressed character entity and record.
-    pub fn of(&self, body: Entity) -> Option<(Entity, &Character)> {
-        if let Ok(c) = self.characters.get(body) {
-            return Some((body, c));
-        }
-        self.children.get(body).ok()?.iter().find_map(|child| self.characters.get(child).ok().map(|c| (child, c)))
     }
 }
 

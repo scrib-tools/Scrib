@@ -87,7 +87,7 @@ attacker as `Contact.attacker` (stand-in `Fighter` if the owner is gone, like En
 - **Stick, the thing that is left** (2026-12-24, decided by the agents, owner to confirm): `sf_combat::stuck`. `Rest::of` gives the tip: the point the sphere touched
   (`at - normal * radius`) plus `depth_m` along the flight, so no angle makes it float; what falls starts at the sphere's centre. `Rest::origin(front)` places a model by the
   measured distance from its origin to its tip. `over_cap` picks the first ones over a cap, never one whose entity is still to come (`Streaming::is_pending_spawn`, `in_flight`).
-  The game's half: `mw_rpg_bevy/src/shot_stick.rs`, one item placement a shot, `combat.ranged.stick.{enabled,max}` (on under
+  The host's half: `sf_shots_bevy/src/stick.rs` (the game's items behind `ShotItems`), one item placement a shot, `combat.ranged.stick.{enabled,max}` (on under
   `combat.ranged.enabled`, which is off; 64). Not yet: arrows in bodies (plan A5), a breakable or door that goes from under one.
 - **Stick, the hand-over** (2026-12-24, decided by the agents, owner to confirm): the look of the flight outlives it (`sf_shots_bevy/src/look.rs` `HeldLooks`). It
   stays put while the model is measured, takes the item's pose in the frame the item is placed (no last interpolated step: the item can be drawn in that same frame) and
@@ -109,7 +109,7 @@ attacker as `Contact.attacker` (stand-in `Fighter` if the owner is gone, like En
   `level-archery`). Headless only. The item rides the placement it hit (physics.md "Riders"): along with a door or a crate, falling when that is gone.
   - *Which*: `WorldHit::body` and `Ended::body` carry the body struck, also one that never moves. Every placement struck is a host, walls too:
     which one can break is then no question, and one at rest costs nothing. A mover that is no placement carries nothing: the shot falls.
-  - *Where*: `shot_stick.rs` takes the host and its pose on the tick of the hit (`PhysicsStreaming::host_of`), for the item's model may still load
+  - *Where*: `sf_shots_bevy/src/stick.rs` takes the host and its pose on the tick of the hit (`PhysicsStreaming::host_of`), for the item's model may still load
     while the door swings on. The item then lies at that place on the host as it is now (`RideHost::ride`).
   - *Known*: until the item is there the arrow that flew stands still in the air where it struck, a few ticks at most once its model is measured.
   - *Test levels*: a loose object and one with a hook are placements to physics (`level.rs`, `PhysicsStreaming::insert_placed`), so they can carry.
@@ -124,7 +124,7 @@ attacker as `Contact.attacker` (stand-in `Fighter` if the owner is gone, like En
   - *Following*: the thing is a child entity of the joint. No list of anchors and no system that moves them: the pose and the ragdoll write the joints' `Transform`s, and it goes with the body.
     Under an unevenly scaled joint the tip, the direction and the length stay exact, only the thickness is off.
   - *Budget*: per body, then all together, the oldest first; checked only when one comes or a cap changes. No `stuck_life_s`: the caps and the body's own end bound it. A thing that goes has its `Lodged` removed (observer).
-- **Stick, in a body, the game's half** (2026-12-24, decided by the agents, owner to confirm): `mw_rpg_bevy/src/shot_body.rs`, behind `combat.ranged.stick.bodies.enabled` (off; on in `level-archery`). Headless only, not seen yet.
+- **Stick, in a body, the game's half** (2026-12-24, decided by the agents, owner to confirm): `sf_shots_bevy/src/body.rs` (look) and `mw_rpg_bevy/src/shot_body.rs` (got back), behind `combat.ranged.stick.bodies.enabled` (off; on in `level-archery`). Headless only, not seen yet.
   - *Look*: the model that flew becomes the thing on the joint, the same entity, so no gap and no double; it takes the body's render layers. Its look is held exactly as long as its
     hit: the combat step answers on the tick it gets the hit or never, and a hit waits at most `promote_wait_s`. So `stick.handoff_s` has no say here.
   - *Got back*: `fProjectileThrownStoreChance` (25 %) x `mw.combat.ranged.recover.body_mult`, drawn from the token; the piece keeps its condition. Never an enchanted one.

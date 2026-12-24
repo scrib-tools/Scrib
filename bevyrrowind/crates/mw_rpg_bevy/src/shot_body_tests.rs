@@ -14,6 +14,7 @@ use sf_character_bevy::{CharacterPlacement, OutfitAssets};
 use sf_combat::GuardResult;
 use sf_combat_bevy::lodge::Lodged;
 use sf_rpg::{ActorKey, AttrValue};
+use sf_shots_bevy::body::{BodyShots, KeptPiece};
 use sf_shots_bevy::look::{FlightBody, FlightLook, HeldLooks};
 use sf_world::{PlacementId, WorldspaceId};
 use sf_world_bevy::{ActiveWorldspace, SubtreeLayers, WorldOverlay};
@@ -23,7 +24,7 @@ use super::*;
 use crate::body_loot::body_store;
 use crate::cast::bolt_look_tests::drawable;
 use crate::inventory::{ItemsTaken, TakenSource};
-use crate::shot_body::{BodyShots, KeptPiece, LODGED_BLOB};
+use crate::shot_body::LODGED_BLOB;
 
 const WHO: &str = "stick_bender";
 const PLACE: PlacementId = PlacementId((0xB2 << 64) | 3);

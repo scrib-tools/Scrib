@@ -5,12 +5,12 @@ Branch `claude/after-arrows`; it holds `claude/lane-combat` 00332bb22 (melee, pu
 - **In walls and ground** (on `main` before): stays at its angle, can be taken, 64 at most.
 - **In bodies** (`combat.ranged.stick.bodies.enabled`, off; on in the scene): what a body took unguarded stays on the limb it struck, follows it in life and death, 8 a body and 128 in all.
   A quarter (`fProjectileThrownStoreChance` x `mw.combat.ranged.recover.body_mult`) can be searched from the dead, as worn as it was, never an enchanted one. Until death the pieces wait in the save beside the person's things.
-  Engine: `sf_combat/src/lodge.rs`, `sf_combat_bevy/src/lodge.rs`. Game: `mw_rpg_bevy/src/shot_body.rs`. One more kind of projectile needs: a file (`impact: (body: (depth_m: ..))`).
+  Engine: `sf_combat/src/lodge.rs`, `sf_combat_bevy/src/lodge.rs`. Host: `sf_shots_bevy/src/body.rs`; the share got back: `mw_rpg_bevy/src/shot_body.rs`. One more kind of projectile needs: a file (`impact: (body: (depth_m: ..))`).
 - **Stone, clay, metal and glass turn them away**: they bounce, tumble and can be taken (`impact: (surfaces: {"stone": Bounce(..)})`; engine `sf_combat/src/stuck.rs` `Flung`).
   Walls of real models have a surface by their textures' names (`texture_surfaces.ron`, 10 words, unchecked). On an install: bake, read the unnamed triangles it prints, fix the words, then shoot at a stone and a wooden wall. A bounce at 100 m/s that keeps all its speed went through a thin wall in a test; 60 m/s held.
 
 - **In doors, crates and loose things** (`combat.ranged.stick.movers.enabled`, off; on in the scene): it rides what it struck, body and drawn, and falls when that is
-  gone. Its place is told from the tick of the hit, so a door that swings on while the model loads is no matter. Game: `mw_rpg_bevy/src/shot_stick.rs`; engine: `sf_physics_bevy/src/rides.rs` (`host_of`, `RideHost::ride`).
+  gone. Its place is told from the tick of the hit, so a door that swings on while the model loads is no matter. `sf_shots_bevy/src/stick.rs`; `sf_physics_bevy/src/rides.rs` (`host_of`, `RideHost::ride`).
   In test levels loose objects and those with a hook are placements to physics now (`level.rs` `place`).
 
 - **Sounds** of a release, a flight and an impact by surface: record `sf.audio.flight` (`base/records/flight_sounds.ron`), engine `sf_audio_bevy/src/flight.rs`, 12 loops at most (`audio.flight.max_loops`).

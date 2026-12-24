@@ -10,7 +10,6 @@
 //!   the next piece of the stack is. The first-person arms' copy follows (`sf_character_bevy::view_arms`).
 
 use bevy_app::prelude::*;
-use bevy_color::LinearRgba;
 use bevy_ecs::prelude::*;
 use bevy_camera::visibility::Visibility;
 use mw_boot_bevy::hot_reload::LiveRecords;
@@ -19,14 +18,11 @@ use sf_action_bevy::ActionCharacter;
 use sf_character::{Hand, Readiness};
 use sf_character_bevy::{CharacterReadiness, CharacterSystems, HeldProps};
 use sf_records::RecordId;
-use sf_shots_bevy::look::{Drawing, NewLooks, StandIn, Warned};
+use sf_shots_bevy::body::STICK;
+use sf_shots_bevy::look::{Drawing, NewLooks, Warned};
 
 use crate::inventory::ItemRecords;
 use crate::shot::ShotsInFlight;
-
-/// The stick: as long as a war arrow, thick enough to be seen, wood.
-// tunables: const (stand-in for a missing model, a fault the log names)
-pub(crate) const STICK: StandIn = StandIn::Stick { length: 0.75, thick: 0.02, color: LinearRgba::rgb(0.25, 0.13, 0.05) };
 
 /// A [`FlightLook`](sf_shots_bevy::look::FlightLook) that is an arrow's.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]

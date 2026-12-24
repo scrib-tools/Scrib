@@ -218,3 +218,12 @@ Per object (`ItemContent::surface`, `mw_walkers_bevy/src/item_surfaces.rs`) stay
 - The piece is `Attrs` in the engine: a fixture says `loose_attrs(&worn(3))` where it said `worn(3)`. The game turns it back with `loose_of` in `lay` and `keep`, so the blobs in a save stay the same.
 - `hang` cannot ask the hook (it takes no world): `settle` becomes exclusive under its `run_if(due)`, asks `keep`, `model` and `body_model` and stores the answers in the queue.
 - The game's tests read `StoppedShots.queue`, `Fronts.0`, `marks`, `BodyShots::len`: these become public.
+
+**As built, step 3** (2026-12-24), where it differs from the above:
+- `ShotSettings` moved whole now, not in step 4: `enabled` beside the three it had; the engine's plugin `SfShotsPlugin` binds them. The game reads it from there.
+- The resource with the trait is `ItemsShot`. `lay` takes the world too (the records are in it), `body_model` a path as text. The game's: `mw_rpg_bevy/src/shot_items.rs`, which also holds the tests of `stick.rs`.
+- `Measuring::ask` is given the body model by the caller: it runs in an ordinary system, which cannot ask the hook. The same will hold for `loose` in step 4 unless that becomes exclusive.
+- `land` stands in the set `ShotSystems::Land`; `stick` runs after it. In step 4 it can be ordered after `land` itself.
+- The draw of a bounce is the engine's own function with the values it had (`sf_rpg::rules::splitmix64`).
+- `Dressed` is in `sf_character_bevy`; `StruckByShot` waits for step 4.
+- Fixture lines changed beyond the two named: `loose_attrs(&worn(3))` twice, the engraved piece sets its `Attrs` directly, `land.in_set(ShotSystems::Land)`, a local `marks` with the game's word, imports.

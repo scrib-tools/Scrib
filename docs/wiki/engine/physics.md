@@ -97,7 +97,7 @@ the `Ride`; write it as the item's `physics.rides` blob before it loads. Held, o
 only when its host moves (`PhysicsWorld::rides_moved` counts). Host not loaded: it waits; host gone or hidden: it falls and the word
 goes; grabbed or given an impulse: it rides no more. `GroundHit::struck` names the body a cast hit also when that never moves
 (`body` only one that can). For an item that comes later than the hit: `host_of` at the hit, `RideHost::ride` when its pose is known
-(the game's shots: `mw_rpg_bevy/src/shot_stick.rs`, `combat.ranged.stick.movers.enabled`, off).
+(shots: `sf_shots_bevy/src/stick.rs`, `combat.ranged.stick.movers.enabled`, off).
 
 ## Bevy features used
 

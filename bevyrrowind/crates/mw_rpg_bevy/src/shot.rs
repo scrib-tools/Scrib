@@ -21,7 +21,7 @@
 //! - **Land** ([`land`], [`deliver`]): a body hit takes the shot on the next combat step. A peaceful walker is a fighter first
 //!   ([`StruckByShot`]), a tick later, a creature as soon as its rig's sheet is built. One that is none after
 //!   `combat.ranged.promote_wait_s` never felt it (logged): a hit never lands long after its arrow. Every other end drops the shot;
-//!   what the world stopped may stay there ([`crate::shot_stick`]), and what a body took in it ([`crate::shot_body`]).
+//!   what the world stopped may stay there ([`sf_shots_bevy::stick`]), and what a body took in it ([`sf_shots_bevy::body`], [`crate::shot_body`]).
 //! - **Look**: [`crate::shot_look`].
 //! - **Sound**: the `sf.audio.flight` record found as its flight's is, sent along with the launch; `sf_audio_bevy::flight` plays it. A body
 //!   hit is hit feel's (`mw_player_bevy::hit_feel`).
@@ -56,43 +56,26 @@ use sf_audio_bevy::sf_audio::FlightSounds;
 use sf_character_bevy::{Character, CharacterPlacement};
 use sf_combat::lead::Ballistics;
 use sf_combat::projectile::{End, Launch, ProjectileSpec};
-use sf_combat::{Shot, shot};
+use sf_combat::Shot;
 use sf_combat_bevy::npc_shot::Launcher;
 use sf_combat_bevy::projectile::{ClearProjectiles, LaunchProjectile, ProjectileEnded, ProjectileTokens, Projectiles};
 use sf_combat_bevy::{CombatData, CombatSystems, Combatant, LandShot, ShotReleased};
 use sf_controller::forward;
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::{ActorKey, Attrs, InventoryError, Loadout, StackId};
+use sf_shots_bevy::body::{BodyShots, Measuring};
+use sf_shots_bevy::stick::{Spent, Stopping};
+use sf_shots_bevy::{ShotSettings, ShotSystems};
 use sf_stats_bevy::{StatIndex, StatTableRes, Stats};
-use sf_tunables_bevy::TunablesAppExt;
 use sf_ui_bevy::Toasts;
 use tes3::esp::Weapon;
 
 use crate::body_loot::body_store;
-use crate::breakable::loose_of;
+use crate::breakable::{loose_attrs, loose_of};
 use crate::dialogue::Rpg;
 use crate::inventory::ItemRecords;
-use crate::shot_body::{BodyShots, Measuring};
+use crate::shot_items::body_model;
 use crate::shot_look::LeftHand;
-use crate::shot_stick::{Spent, Stopping};
-
-/// The live values of `combat.ranged.promote_wait_s`, `combat.ranged.gravity_mult` and `combat.delivery.aim.min_point_m`.
-#[derive(Resource, Clone, Copy, Debug, PartialEq)]
-pub struct ShotSettings {
-    pub promote_wait_s: f32,
-    pub gravity_mult: f32,
-    pub min_point_m: f32,
-}
-
-impl Default for ShotSettings {
-    fn default() -> Self {
-        Self {
-            promote_wait_s: sf_combat::ranged::PROMOTE_WAIT_S.default_value(),
-            gravity_mult: sf_combat::ranged::GRAVITY_MULT.default_value(),
-            min_point_m: shot::MIN_POINT.default_value(),
-        }
-    }
-}
 
 /// An arrow in the air: what it lands and the record it is one of.
 #[derive(Clone, Debug, PartialEq)]
@@ -140,9 +123,8 @@ impl ShotsInFlight {
 /// Registers the arrows ([`crate::item_use::add`] calls it). They fly where `SfProjectilePlugin` runs.
 pub(crate) fn add(app: &mut App) {
     crate::shot_look::add(app);
-    crate::shot_stick::add(app);
-    app.init_resource::<ShotSettings>()
-        .init_resource::<ShotAimSettings>()
+    crate::shot_items::add(app);
+    app.init_resource::<ShotAimSettings>()
         .init_resource::<ShotsInFlight>()
         .init_resource::<ProjectileTokens>()
         .add_message::<ShotReleased>()
@@ -154,10 +136,7 @@ pub(crate) fn add(app: &mut App) {
         .add_systems(FixedUpdate, (sync_quivers, ready, write_launchers).chain().before(withhold_shot).before(ActionSystems::Command))
         .add_systems(FixedUpdate, deliver.after(ActionSystems::Command).before(CombatSystems::Step))
         .add_systems(FixedUpdate, (refuse, loose).chain().after(CombatSystems::Step).before(CombatSystems::Launch))
-        .add_systems(FixedUpdate, land.after(CombatSystems::Delivery));
-    let _ = app.add_tunable(&sf_combat::ranged::PROMOTE_WAIT_S).bind_resource(|s: &mut ShotSettings, v| s.promote_wait_s = v);
-    let _ = app.add_tunable(&sf_combat::ranged::GRAVITY_MULT).bind_resource(|s: &mut ShotSettings, v| s.gravity_mult = v);
-    let _ = app.add_tunable(&shot::MIN_POINT).bind_resource(|s: &mut ShotSettings, v| s.min_point_m = v);
+        .add_systems(FixedUpdate, land.in_set(ShotSystems::Land));
 }
 
 /// The class of the weapon in hand, when it is one that shoots.
@@ -391,14 +370,14 @@ fn loose(
                 // What its script remembers has no place in a thing that was shot.
                 let remembers = rpg.stack_memory(stack).is_some();
                 let taken = rpg.state.pc.loadout.take(stack, 1).map_err(|_| "its ammunition cannot be taken")?;
-                flying.spent.piece = loose_of(&taken.attrs, 1).filter(|_| !remembers);
+                flying.spent.piece = loose_of(&taken.attrs, 1).filter(|_| !remembers).map(|piece| loose_attrs(&piece));
             } else {
                 let (mut quiver, placed) = quivers.get_mut(r.who).map_err(|_| "it carries no ammunition")?;
                 flying.spent.piece = if let (Some(rpg), Some((placement, Character::Record { kind, id, .. }))) = (rpg.as_mut(), placed) {
                     let store = body_store(&mut rpg.state, &making.flights.records.0, ActorKey(placement.0.0), kind, id);
-                    take_piece(&mut store.loadout, &quiver.ammo).map_err(|_| "its store has no such ammunition")?
+                    take_piece(&mut store.loadout, &quiver.ammo).map_err(|_| "its store has no such ammunition")?.map(|piece| loose_attrs(&piece))
                 } else {
-                    loose_of(&Attrs::new(), 1)
+                    Some(Attrs::new())
                 };
                 quiver.left = quiver.left.saturating_sub(1);
             }
@@ -411,7 +390,7 @@ fn loose(
             Ok((launch, flying)) => {
                 let token = tokens.take();
                 info!("shot: {} flies at {:.1} m/s, drawn to {:.2}, {:.1} damage", flying.ammo, launch.vel.length(), r.strength, flying.shot.power.damage);
-                measuring.ask(&making.flights.records.0, &flying);
+                measuring.ask(&flying.spent.impact, || body_model(&making.flights.records.0, &flying.ammo));
                 if let Some(sounds) = making.flights.sounds(&flying.ammo) {
                     heard.write(FlightSound { token, by: r.who, sounds });
                 }

@@ -3,7 +3,7 @@
 
 use bevy_math::Quat;
 use sf_physics_bevy::sf_physics::{BodyId, BodyKind, PhysicsWorld};
-use sf_physics_bevy::{ItemPivot, Ride};
+use sf_physics_bevy::{ItemPivot, PhysicsStreaming, RIDES_STATE_OWNER, Ride};
 
 use super::*;
 

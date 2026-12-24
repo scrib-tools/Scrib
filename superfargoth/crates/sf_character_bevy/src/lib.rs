@@ -140,6 +140,7 @@ use bevy_asset::{AssetServer, Assets, Handle, RenderAssetUsages};
 use bevy_camera::primitives::Aabb;
 use bevy_camera::visibility::{DynamicSkinnedMeshBounds, NoAutoAabb, RenderLayers, Visibility};
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use bevy_math::{Affine3A, Mat4, Quat, Vec3};
 use bevy_mesh::morph::MeshMorphWeights;
 use bevy_mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
@@ -338,6 +339,23 @@ pub struct CharacterBody {
     pub meshes: Vec<Entity>,
     /// The cloth lattice joint entities (children of `body`).
     pub cloth_joints: Vec<Entity>,
+}
+
+/// The dressed character of a body that acts: its own when it has one, else its first child's.
+#[derive(SystemParam)]
+pub struct Dressed<'w, 's> {
+    characters: Query<'w, 's, &'static Character>,
+    children: Query<'w, 's, &'static Children>,
+}
+
+impl Dressed<'_, '_> {
+    /// `body`'s dressed character entity and record.
+    pub fn of(&self, body: Entity) -> Option<(Entity, &Character)> {
+        if let Ok(c) = self.characters.get(body) {
+            return Some((body, c));
+        }
+        self.children.get(body).ok()?.iter().find_map(|child| self.characters.get(child).ok().map(|c| (child, c)))
+    }
 }
 
 /// One cached outfit's GPU assets.

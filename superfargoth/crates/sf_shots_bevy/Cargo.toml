@@ -21,14 +21,23 @@ bevy_math = { workspace = true, features = ["std"] }
 bevy_mesh.workspace = true
 bevy_pbr.workspace = true
 bevy_shape.workspace = true
+bevy_tasks = { workspace = true, features = ["futures-lite"] }
 bevy_time = { workspace = true, features = ["std"] }
 bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
 bevy_world_serialization.workspace = true
 big_space.workspace = true
+sf_action.workspace = true
+sf_anim_bevy.workspace = true
+sf_character_bevy.workspace = true
 sf_combat.workspace = true
 sf_combat_bevy.workspace = true
+sf_controller.workspace = true
+sf_controller_bevy.workspace = true
 sf_coords.workspace = true
 sf_physics_bevy.workspace = true
+sf_records.workspace = true
+sf_rpg.workspace = true
+sf_tunables_bevy.workspace = true
 sf_world.workspace = true
 sf_world_bevy.workspace = true
 workspace-hack.workspace = true

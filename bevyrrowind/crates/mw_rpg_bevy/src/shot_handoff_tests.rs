@@ -1,7 +1,9 @@
 //! The arrow drawn in the air becomes the one that lies there: the bow of [`crate::shot_tests`] in the streamed place of
 //! [`super`], a wall across it. One `update` is one frame and one fixed tick. What it looks like nobody has judged here.
 
+use bevy_transform::components::Transform;
 use sf_physics_bevy::ItemPivot;
+use sf_shots_bevy::look::HeldLooks;
 use sf_tunables_bevy::{SetBy, SetTunable};
 use sf_world_bevy::big_space::prelude::CellCoord;
 use sf_world_bevy::from_grid;

@@ -5,7 +5,7 @@ use std::f32::consts::FRAC_PI_2;
 
 use sf_combat::projectile::{Launch, ProjectileSpec};
 use sf_combat_bevy::projectile::{LaunchProjectile, SfProjectilePlugin};
-use sf_controller::{CollisionMesh, StaticShape, SurfaceSheet, SurfaceTable, SurfaceTexture};
+use sf_controller::{CollisionMesh, StaticShape, SurfaceId, SurfaceSheet, SurfaceTable, SurfaceTexture};
 use sf_physics_bevy::sf_physics::{BodyDesc, BodyKind, Layer, MeshShape, ShapeRef};
 use sf_physics_bevy::{Physics, PhysicsStreaming};
 
@@ -71,7 +71,7 @@ impl Room {
         solid(kind, Vec3::new(5.0, 5.0, WALL_M + 0.1), Vec3::new(60.0, 6.0, 0.1), ahead);
         solid(BodyKind::Fixed, Vec3::new(5.0, 5.0, BACK_M - 0.1), Vec3::new(60.0, 6.0, 0.1), SurfaceId::default());
         physics.world_mut(&ws()).unwrap().refresh_queries();
-        let spent = Spent { impact, radius: RADIUS, piece: Some(worn(3)) };
+        let spent = Spent { impact, radius: RADIUS, piece: Some(loose_attrs(&worn(3))) };
         Self { field, flying: Flying { shot, by, ammo: RecordId::new(DART), spent }, token: 0 }
     }
 
