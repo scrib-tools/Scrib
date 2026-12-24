@@ -324,11 +324,19 @@ multiply its weight at the rock's own point (water: the nearer of the sea raster
 rocks in every unit. Where no entry is left the hats are dropped, then `size_m` too: a rock never vanishes for them. The same
 class may stand twice for two places; a game's models of a class take over its place.
 
+**The budget cuts whole groups (2026-12-24, `scatter.rs` `budget_cut_load`).** In a context with size tiers a group stays
+or goes together. Its rank and size are its leading rock's (offspring 0; the largest one left where the competition took
+that), and groups are taken in that order up to the first one the rocks' share has no room for, so budgets still nest.
+A group that reaches into the full radius stays whole. `keep = true` on a tier: the budget never cuts its rocks. They come
+off the budget first, like those inside the radius; if these alone exceed it they all stay and nothing else outside does.
+A kept leading rock stands without its stones where its group is cut. Contexts without tiers are cut rock by rock, as
+before. `keep` acts at load but is part of the file's text, so changing it bakes again.
+
 **Competition and exclusion (shared).** Pass 6 with footprint `r = s / 2`, `R_ij = rock_k (r_i + r_j)`, `rock_k`
 0.9 (rocks may touch), priority (size, hash): the big block keeps its spot, debris fills round it. Pass
 8 as is (roads, sites, anchors, forced clearings, sea, lakes, rivers). **Rock over tree:** rocks are reserved first;
 their footprints are hard obstacles for later layers (pass 7; UE PCG Difference and Self Pruning, U). **Budget:** its
-own group and `t_g` (pass 10; WG-R §9.3), debris cut first; share by the v1 rule (`scatter.rs:436-468`), ~45 % in WG-X5.
+own group and `t_g` (pass 10; WG-R §9.3), debris cut first (with tiers: whole groups); share by the v1 rule (`scatter.rs:436-468`), ~45 % in WG-X5.
 
 **Tile independence.** As vegetation, with `H_rock = max(reach_max_m, 3 cluster_sigma_m) + (2k - 1) rock_k s_max`
 (D); offspring come from the parent's stream, scarp cells and units are pure functions of guide position. Bake
@@ -525,6 +533,7 @@ Prefix `scatter.`; source Guess unless noted. Species columns go in the file's `
 | tier `count_mean` | count | 0-60 | 6 | Guess |
 | tier `ring` (near, far) | ratio | 0-8 | 0, 1 | Guess |
 | tier `downslope` | ratio | 0-1 | 0 | Guess |
+| tier `keep` | - | true, false | false | the file |
 | `[rocks.outcrop]` and entry `hat_*` | deg, m | the column's | open | the file |
 | entry `size_m` | m | the size columns' | any | the file |
 

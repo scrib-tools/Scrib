@@ -343,9 +343,13 @@ size_m = [0.35, 0.55]
 count_mean = 20
 ring = [0, 2]
 downslope = 0.6
-# Standing out of the ground.
+# Standing out of the ground where it slopes: flat ground stays open. The leading rocks are the far landmarks, so the
+# placement budget never cuts them.
+[rocks.outcrop]
+hat_slope_deg = [8, 18, 90, 90]
 [[rocks.outcrop.tier]]
 size_m = [6, 14]
+keep = true
 [[rocks.outcrop.tier]]
 size_m = [1.4, 2.6]
 count_mean = 4
@@ -363,13 +367,33 @@ size_m = [0.3, 0.5]
 count_mean = 6
 ring = [0, 2]
 
+# By the water the waves have rounded what they can move (`size_m`: not the leading rocks): the entries with
+# hat_water_distance_m = [0, 0, 15, 40] come in there, the sharp kinds with [15, 40, 5000, 5000] go (5000 m is the end of
+# the column, beyond any ground of this map). The frost lists have neither: no frost ground lies by the water here.
+# Weights, distances and sizes are Guesses.
 [rock_units.gneiss]
 field_stone_per_ha = 25
 rockfall = 0.8
 size_scale = 1.3
-talus = [{ kind = "class", class = "talus", weight = 2 }, { kind = "class", class = "block", weight = 2 }, { kind = "class", class = "jagged", weight = 1 }]
-outcrop = [{ kind = "class", class = "block", weight = 2 }, { kind = "class", class = "chipped", weight = 1 }]
-field = [{ kind = "class", class = "cobble", weight = 2 }, { kind = "class", class = "chipped", weight = 1 }]
+talus = [
+    { kind = "class", class = "talus", weight = 2, hat_water_distance_m = [15, 40, 5000, 5000] },
+    { kind = "class", class = "block", weight = 2 },
+    { kind = "class", class = "jagged", weight = 1, hat_water_distance_m = [15, 40, 5000, 5000] },
+    { kind = "class", class = "cobble", weight = 6, hat_water_distance_m = [0, 0, 15, 40], size_m = [0.35, 2.2] },
+    { kind = "class", class = "river_cobble", weight = 4, hat_water_distance_m = [0, 0, 15, 40], size_m = [0.35, 2.2] },
+]
+outcrop = [
+    { kind = "class", class = "block", weight = 2 },
+    { kind = "class", class = "chipped", weight = 1 },
+    { kind = "class", class = "cobble", weight = 6, hat_water_distance_m = [0, 0, 15, 40], size_m = [0.3, 2.6] },
+    { kind = "class", class = "river_cobble", weight = 4, hat_water_distance_m = [0, 0, 15, 40], size_m = [0.3, 2.6] },
+]
+field = [
+    { kind = "class", class = "cobble", weight = 2 },
+    { kind = "class", class = "chipped", weight = 1 },
+    { kind = "class", class = "cobble", weight = 6, hat_water_distance_m = [0, 0, 15, 40] },
+    { kind = "class", class = "river_cobble", weight = 4, hat_water_distance_m = [0, 0, 15, 40] },
+]
 [rock_units.gneiss.regime.frost]
 field_stone_per_ha = 60
 talus = [{ kind = "class", class = "frost_block", weight = 2 }, { kind = "class", class = "block", weight = 1 }]
@@ -380,9 +404,24 @@ field_stone_per_ha = 15
 [rock_units.greenstone]
 field_stone_per_ha = 20
 rockfall = 1
-talus = [{ kind = "class", class = "jagged", weight = 2 }, { kind = "class", class = "talus", weight = 1 }]
-outcrop = [{ kind = "class", class = "jagged", weight = 1 }, { kind = "class", class = "block", weight = 1 }]
-field = [{ kind = "class", class = "jagged", weight = 1 }, { kind = "class", class = "cobble", weight = 1 }]
+talus = [
+    { kind = "class", class = "jagged", weight = 2, hat_water_distance_m = [15, 40, 5000, 5000] },
+    { kind = "class", class = "talus", weight = 1, hat_water_distance_m = [15, 40, 5000, 5000] },
+    { kind = "class", class = "cobble", weight = 6, hat_water_distance_m = [0, 0, 15, 40], size_m = [0.35, 2.2] },
+    { kind = "class", class = "river_cobble", weight = 4, hat_water_distance_m = [0, 0, 15, 40], size_m = [0.35, 2.2] },
+]
+outcrop = [
+    { kind = "class", class = "jagged", weight = 1, hat_water_distance_m = [15, 40, 5000, 5000] },
+    { kind = "class", class = "block", weight = 1 },
+    { kind = "class", class = "cobble", weight = 6, hat_water_distance_m = [0, 0, 15, 40], size_m = [0.3, 2.6] },
+    { kind = "class", class = "river_cobble", weight = 4, hat_water_distance_m = [0, 0, 15, 40], size_m = [0.3, 2.6] },
+]
+field = [
+    { kind = "class", class = "jagged", weight = 1, hat_water_distance_m = [15, 40, 5000, 5000] },
+    { kind = "class", class = "cobble", weight = 1 },
+    { kind = "class", class = "cobble", weight = 6, hat_water_distance_m = [0, 0, 15, 40] },
+    { kind = "class", class = "river_cobble", weight = 4, hat_water_distance_m = [0, 0, 15, 40] },
+]
 [rock_units.greenstone.regime.frost]
 field_stone_per_ha = 50
 talus = [{ kind = "class", class = "frost_block", weight = 1 }, { kind = "class", class = "jagged", weight = 1 }]
@@ -393,21 +432,46 @@ field_stone_per_ha = 12
 field_stone_per_ha = 30
 rockfall = 1.5
 size_scale = 0.6
-talus = [{ kind = "class", class = "slab", weight = 2 }, { kind = "class", class = "platy", weight = 2 }]
-outcrop = [{ kind = "class", class = "bedded", weight = 2 }, { kind = "class", class = "slab", weight = 1 }]
-field = [{ kind = "class", class = "platy", weight = 1 }]
+talus = [
+    { kind = "class", class = "slab", weight = 2 },
+    { kind = "class", class = "platy", weight = 2 },
+    { kind = "class", class = "river_cobble", weight = 8, hat_water_distance_m = [0, 0, 15, 40], size_m = [0.35, 2.2] },
+]
+outcrop = [
+    { kind = "class", class = "bedded", weight = 2 },
+    { kind = "class", class = "slab", weight = 1 },
+    { kind = "class", class = "river_cobble", weight = 8, hat_water_distance_m = [0, 0, 15, 40], size_m = [0.3, 2.6] },
+]
+field = [
+    { kind = "class", class = "platy", weight = 1 },
+    { kind = "class", class = "river_cobble", weight = 8, hat_water_distance_m = [0, 0, 15, 40] },
+]
 [rock_units.slate.regime.frost]
 field_stone_per_ha = 60
 [rock_units.slate.regime.wet]
 field_stone_per_ha = 15
-field = [{ kind = "class", class = "platy", weight = 2 }, { kind = "class", class = "cobble", weight = 1 }]
+field = [
+    { kind = "class", class = "platy", weight = 2 },
+    { kind = "class", class = "cobble", weight = 1 },
+    { kind = "class", class = "river_cobble", weight = 8, hat_water_distance_m = [0, 0, 15, 40] },
+]
 
 [rock_units.till]
 field_stone_per_ha = 60
 rockfall = 0.2
 size_scale = 0.8
-talus = [{ kind = "class", class = "cobble", weight = 1 }]
+talus = [
+    { kind = "class", class = "cobble", weight = 1 },
+    { kind = "class", class = "cobble", weight = 6, hat_water_distance_m = [0, 0, 15, 40], size_m = [0.35, 2.2] },
+    { kind = "class", class = "river_cobble", weight = 4, hat_water_distance_m = [0, 0, 15, 40], size_m = [0.35, 2.2] },
+]
 # Carried in ice: mixed, only partly rounded.
-field = [{ kind = "class", class = "block", weight = 2 }, { kind = "class", class = "cobble", weight = 2 }, { kind = "class", class = "river_cobble", weight = 1 }]
+field = [
+    { kind = "class", class = "block", weight = 2 },
+    { kind = "class", class = "cobble", weight = 2 },
+    { kind = "class", class = "river_cobble", weight = 1 },
+    { kind = "class", class = "cobble", weight = 6, hat_water_distance_m = [0, 0, 15, 40] },
+    { kind = "class", class = "river_cobble", weight = 4, hat_water_distance_m = [0, 0, 15, 40] },
+]
 [rock_units.till.regime.wet]
 field_stone_per_ha = 40
