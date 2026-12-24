@@ -54,6 +54,8 @@ fn forward(
                 Ok(stack) => AlchemyRequest::Fill(StackId(stack)),
                 Err(_) => continue,
             },
+            // Brewing shows no pages.
+            CraftIntent::Page(_) => continue,
             CraftIntent::Remove(slot) => AlchemyRequest::Clear(*slot),
             CraftIntent::Name(name) => AlchemyRequest::Name(name.clone()),
             CraftIntent::Less => AlchemyRequest::Count(count.saturating_sub(1)),
@@ -144,6 +146,7 @@ fn model(brewer: &Brewer, brew: &Brew) -> CraftScreenModel {
         make_label: tr("alchemy-brew"),
         close_label: tr("alchemy-close"),
         ready: plan.refusal.is_none(),
+        ..CraftScreenModel::default()
     }
 }
 

@@ -24,7 +24,7 @@ use super::clip::{ClipFault, clip_faults, shown_texts};
 use super::{ActorKey, DemoContainer, DemoInventory, PlayerId, RecordDb, RecordFormat, apply_record_file, id, open_dialogue, world};
 use crate::{
     ChargenBody, ChargenFigure, ChargenLink, ChargenOptionView, ChargenScreen, ChargenScreenModel, ChargenTab, ChargenWindowPart, ChargenWindowsModel, ChargenWindowsScreen, ComposeOption, ComposeQuestion, ComposeRow,
-    ComposeScreen, ComposeScreenModel, ComposeTotal, ComposeValue, CraftItemView, CraftScreen, CraftScreenModel, CraftSlotView,
+    ComposeScreen, ComposeScreenModel, ComposeTotal, ComposeValue, CraftItemView, CraftPageView, CraftScreen, CraftScreenModel, CraftSlotView,
     DeathScreen, DeathScreenModel, DialogueScreen,
     HudEditScreen, HudMarks, HudScreen, InventoryLayout, InventoryScreen, JournalUi, KeybindsScreen, LevelUpRow, LevelUpScreen,
     LevelUpScreenModel, LoadingModel, LoadingScreen, MainMenuScreen, MapLabel, MapScreen, OptionKind, OptionsModel, OptionsScreen,
@@ -419,14 +419,17 @@ fn service_list(w: &mut World, long: bool) -> Entity {
     open(w, "inventory", ServiceListScreen::new(view))
 }
 
-/// A making screen: things to add, four places, a result of some lines.
+/// A making screen: things to add, pages under them, four places, a result of some lines.
 fn craft(w: &mut World, long: bool) -> Entity {
     let button = |plain| pick(long, plain, LONG_BUTTON);
     let item = |i: usize| CraftItemView { key: i as u64, name: name(long, i, "Herb"), text: name(long, i + 1, "Warm, ?"), matches: i == 1 };
+    let page = |i: usize| CraftPageView { key: i as u64, name: name(long, i, "Stew"), text: name(long, i + 1, "Herb, Root"), ready: i != 1 };
     let model = CraftScreenModel {
         heading: name(long, 0, "Cooking"),
         items_title: button("Carried"),
         items: (0..12).map(item).collect(),
+        pages_title: button("Notebook"),
+        pages: (0..6).map(page).collect(),
         slots: (0..4).map(|i| CraftSlotView { text: name(long, i, "Empty place"), filled: i < 2 }).collect(),
         result_title: button("What comes of it"),
         result: (0..6).map(|i| name(long, i, "Warm, 5 points for 10 s")).collect(),

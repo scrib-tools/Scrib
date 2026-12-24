@@ -1,11 +1,12 @@
-//! A making screen (`superfargoth/docs/specs/crafting.md` "UI"): what the player carries on the left, on the right the
-//! places it goes into, what would come of it, a name, an amount, Make and Close. The screen knows no rules and no words:
-//! the app fills [`CraftScreenModel`] and answers each [`CraftScreenEvent`] with a new one.
+//! A making screen (`superfargoth/docs/specs/crafting.md` "UI"): what the player carries on the left with a notebook's
+//! pages under it, on the right the places it goes into, what would come of it, a name, an amount, Make and Close. The
+//! screen knows no rules and no words: the app fills [`CraftScreenModel`] and answers each [`CraftScreenEvent`] with a new one.
 //!
-//! - **Up and down** move over the list or over the right side (clamped), **left and right** between the two; on the
-//!   amount they change it, and Make and Close stand side by side.
-//! - **Activating** an item asks to add it, a filled place to empty it. When an item leaves the list, the focus goes to
-//!   the one now at its place.
+//! - **Up and down** move over the left column (items, then pages) or over the right side (clamped), **left and right**
+//!   between the two; on the amount they change it, and Make and Close stand side by side.
+//! - **Activating** an item asks to add it, a page to put in what it says (nothing while it is not `ready`), a filled place
+//!   to empty it. When an item or a page leaves its list, the focus goes to the one now at its place, then to the other list.
+//! - **Without** pages their title and box are gone, without a [`CraftScreenModel::name_label`] the whole name row.
 //! - **The name** is Bevy's own `TextInput`; the framework's router leaves the typing keys to it (`sf_ui_bevy`
 //!   "Typing"). Enter or pad confirm there moves on to Make. The app suggests a name, so a pad alone gets through.
 //! - **Make** is live while [`CraftScreenModel::ready`]; the note beside it says what is missing. Back closes the screen
@@ -23,12 +24,14 @@ use sf_ui_bevy::{ScreenStackRes, UiAction, UiNavEvent, UiOwnsFocus, UiScreenRoot
 use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
 use crate::legend::{LegendLabels, Words, words};
-use crate::widgets::{ScreenColors, button, centred_window, classes, column, framed_button, label, line, part, part_as, relabel, role, scroll_box, set_disabled, set_label, text_field, text_px};
+use crate::widgets::{ScreenColors, button, centred_window, classes, column, framed_button, label, line, part, part_as, relabel, role, scroll_box, set_disabled, set_label, show, text_field, text_px};
 use crate::{is_target, on_target, screen_of};
 
 /// The window and its right side (px at the text size 100 %); layout constants, a theme may restyle them.
 const WINDOW: Vec2 = Vec2::new(1080.0, 680.0); // tunables: const (UI layout size, px)
 const RIGHT_WIDTH: f32 = 520.0; // tunables: const (UI layout width, px)
+/// The most of the left column the pages take (percent); fewer pages take less, the items have the rest.
+const PAGES_HEIGHT: f32 = 45.0; // tunables: const (UI layout share, percent)
 /// The longest name (characters).
 const NAME_MAX: usize = 48; // tunables: const (field capacity)
 
@@ -42,6 +45,18 @@ pub struct CraftItemView {
     pub text: String,
     /// It goes with what is in the places already (class `matches`).
     pub matches: bool,
+}
+
+/// A page of the notebook, worded by the app.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct CraftPageView {
+    /// The app's own number for it.
+    pub key: u64,
+    pub name: String,
+    /// What stands on it, under the name (empty: no such line).
+    pub text: String,
+    /// Everything on it is at hand.
+    pub ready: bool,
 }
 
 /// A place an item goes into.
@@ -59,10 +74,14 @@ pub struct CraftScreenModel {
     pub items: Vec<CraftItemView>,
     /// In the list's place while it is empty.
     pub no_items: String,
+    pub pages_title: String,
+    /// The notebook, under the items (empty: neither title nor box).
+    pub pages: Vec<CraftPageView>,
     pub slots: Vec<CraftSlotView>,
     pub result_title: String,
     /// What would come of it, a line each.
     pub result: Vec<String>,
+    /// Empty: what is made here has no name of the player's, and there is no name row.
     pub name_label: String,
     pub name: String,
     pub amount: String,
@@ -82,6 +101,8 @@ pub struct CraftScreenModel {
 pub enum CraftIntent {
     /// The item with this key into the first free place.
     Add(u64),
+    /// What stands on the page with this key into the places.
+    Page(u64),
     /// Place `n` empty again.
     Remove(usize),
     Name(String),
@@ -102,6 +123,8 @@ pub struct CraftScreenEvent {
 pub enum CraftPart {
     /// An item of the list, by its key.
     Item(u64),
+    /// A page of the notebook, by its key.
+    Page(u64),
     Slot(usize),
     Name,
     Amount,
@@ -118,7 +141,8 @@ pub enum CraftPart {
 pub struct CraftScreen {
     pub model: CraftScreenModel,
     focus: Option<CraftPart>,
-    /// Where in the list the focus was last.
+    /// Where in the left column the focus was last: among the pages, else the items, and the place there.
+    on_page: bool,
     row: usize,
     /// Where on the right side the focus was last.
     right: CraftPart,
@@ -134,7 +158,7 @@ impl CraftScreen {
     /// Focus on the first item once the screen shows.
     #[must_use]
     pub fn new(model: CraftScreenModel) -> Self {
-        Self { model, focus: None, row: 0, right: CraftPart::Make }
+        Self { model, focus: None, on_page: false, row: 0, right: CraftPart::Make }
     }
 
     #[must_use]
@@ -142,38 +166,54 @@ impl CraftScreen {
         self.focus
     }
 
-    fn item(&self, row: usize) -> Option<CraftPart> {
-        self.model.items.get(row.min(self.model.items.len().saturating_sub(1))).map(|i| CraftPart::Item(i.key))
+    /// The left column, top to bottom.
+    fn left_side(&self) -> Vec<CraftPart> {
+        let items = self.model.items.iter().map(|i| CraftPart::Item(i.key));
+        items.chain(self.model.pages.iter().map(|p| CraftPart::Page(p.key))).collect()
     }
 
-    fn row_of(&self, key: u64) -> Option<usize> {
-        self.model.items.iter().position(|i| i.key == key)
+    /// What is now where the focus was last in the left column: in the same list, else the nearest of the other.
+    fn left(&self) -> Option<CraftPart> {
+        let (items, pages) = (&self.model.items, &self.model.pages);
+        let item = |row: usize| items.get(row).or(items.last()).map(|i| CraftPart::Item(i.key));
+        let page = |row: usize| pages.get(row).or(pages.last()).map(|p| CraftPart::Page(p.key));
+        if self.on_page { page(self.row).or_else(|| item(usize::MAX)) } else { item(self.row).or_else(|| page(0)) }
+    }
+
+    fn named(&self) -> bool {
+        !self.model.name_label.is_empty()
     }
 
     /// The right side, top to bottom.
     fn right_side(&self) -> Vec<CraftPart> {
         let slots = (0..self.model.slots.len()).map(CraftPart::Slot);
-        slots.chain([CraftPart::Name, CraftPart::Amount, CraftPart::Make, CraftPart::Close]).collect()
+        let name = self.named().then_some(CraftPart::Name);
+        slots.chain(name).chain([CraftPart::Amount, CraftPart::Make, CraftPart::Close]).collect()
     }
 
     fn set_focus(&mut self, part: CraftPart) {
         self.focus = Some(part);
-        if let CraftPart::Item(key) = part {
-            self.row = self.row_of(key).unwrap_or(self.row);
-        } else {
-            self.right = part;
-        }
+        let row = match part {
+            CraftPart::Item(key) => self.model.items.iter().position(|i| i.key == key),
+            CraftPart::Page(key) => self.model.pages.iter().position(|p| p.key == key),
+            _ => {
+                self.right = part;
+                return;
+            }
+        };
+        self.on_page = matches!(part, CraftPart::Page(_));
+        self.row = row.unwrap_or(self.row);
     }
 
     /// The focus on something the model still has (module docs).
     fn settle(&mut self) {
         let part = match self.focus {
-            Some(CraftPart::Item(key)) if self.row_of(key).is_some() => CraftPart::Item(key),
-            Some(CraftPart::Item(_)) | None => self.item(self.row).unwrap_or(CraftPart::Make),
+            Some(part @ (CraftPart::Item(_) | CraftPart::Page(_))) if self.left_side().contains(&part) => part,
+            Some(CraftPart::Item(_) | CraftPart::Page(_)) | None => self.left().unwrap_or(CraftPart::Make),
             Some(part) if self.right_side().contains(&part) => part,
             Some(_) => CraftPart::Make,
         };
-        if self.focus != Some(part) || matches!(part, CraftPart::Item(_)) {
+        if self.focus != Some(part) || matches!(part, CraftPart::Item(_) | CraftPart::Page(_)) {
             self.set_focus(part);
         }
     }
@@ -188,15 +228,11 @@ impl CraftScreen {
             CompassOctant::East | CompassOctant::West => return self.sideways(focus, direction == CompassOctant::East),
             _ => return None,
         };
-        if let CraftPart::Item(_) = focus {
-            let next = self.item(self.row.saturating_add_signed(step))?;
-            self.set_focus(next);
-        } else {
-            let order = self.right_side();
-            let at = order.iter().position(|p| *p == focus)?;
-            if let Some(next) = order.get(at.saturating_add_signed(step)) {
-                self.set_focus(*next);
-            }
+        let left = matches!(focus, CraftPart::Item(_) | CraftPart::Page(_));
+        let order = if left { self.left_side() } else { self.right_side() };
+        let at = order.iter().position(|p| *p == focus)?;
+        if let Some(next) = at.checked_add_signed(step).and_then(|n| order.get(n)) {
+            self.set_focus(*next);
         }
         None
     }
@@ -205,11 +241,12 @@ impl CraftScreen {
         let to = match (focus, right) {
             (CraftPart::Amount, true) => return self.model.more.then_some(CraftIntent::More),
             (CraftPart::Amount, false) => return self.model.less.then_some(CraftIntent::Less),
-            (CraftPart::Item(_), true) => Some(self.right),
+            // The place or the name left there may be gone.
+            (CraftPart::Item(_) | CraftPart::Page(_), true) => Some(if self.right_side().contains(&self.right) { self.right } else { CraftPart::Make }),
             (CraftPart::Make, true) => Some(CraftPart::Close),
             (CraftPart::Close, false) => Some(CraftPart::Make),
-            (CraftPart::Item(_), false) | (_, true) => None,
-            (_, false) => self.item(self.row),
+            (CraftPart::Item(_) | CraftPart::Page(_), false) | (_, true) => None,
+            (_, false) => self.left(),
         };
         if let Some(to) = to {
             self.set_focus(to);
@@ -222,7 +259,9 @@ impl CraftScreen {
         self.point_at(part);
         match part {
             CraftPart::Item(key) => Some(CraftIntent::Add(key)),
+            CraftPart::Page(key) => self.page_ready(key).then_some(CraftIntent::Page(key)),
             CraftPart::Slot(n) => self.model.slots.get(n).is_some_and(|s| s.filled).then_some(CraftIntent::Remove(n)),
+            CraftPart::Name if !self.named() => None,
             CraftPart::Name | CraftPart::Amount => {
                 self.set_focus(CraftPart::Make);
                 None
@@ -234,8 +273,15 @@ impl CraftScreen {
         }
     }
 
+    fn page_ready(&self, key: u64) -> bool {
+        self.model.pages.iter().any(|p| p.key == key && p.ready)
+    }
+
     /// The focus where the mouse went.
     fn point_at(&mut self, part: CraftPart) {
+        if part == CraftPart::Name && !self.named() {
+            return;
+        }
         self.set_focus(if matches!(part, CraftPart::Less | CraftPart::More) { CraftPart::Amount } else { part });
     }
 }
@@ -247,9 +293,13 @@ pub struct CraftScreenParts {
     items_title: Entity,
     items: KeyedChildren<CraftPart>,
     no_items: Entity,
+    pages_title: Entity,
+    pages_box: Entity,
+    pages: KeyedChildren<CraftPart>,
     slots: KeyedChildren<CraftPart>,
     result_title: Entity,
     result: Entity,
+    name_row: Entity,
     name_label: Entity,
     name: Entity,
     less: Entity,
@@ -266,6 +316,7 @@ impl CraftScreenParts {
     pub fn entry(&self, part: CraftPart) -> Option<Entity> {
         match part {
             CraftPart::Item(_) => self.items.get(&part),
+            CraftPart::Page(_) => self.pages.get(&part),
             CraftPart::Slot(_) => self.slots.get(&part),
             CraftPart::Name => Some(self.name),
             CraftPart::Amount => Some(self.amount),
@@ -302,15 +353,20 @@ pub(crate) fn spawn_craft_screen(mut commands: Commands, colors: Res<ScreenColor
         let list = commands.spawn((part_as("sf-craft-items", role::BOX), scroll_box(), ScrollArea, ChildOf(left))).id();
         let no_items = text(&mut commands, "sf-craft-no-items", list);
         let items = commands.spawn((part("sf-craft-list"), Node { flex_shrink: 0.0, ..column(2.0) }, ChildOf(list))).id();
+        let pages_title = text(&mut commands, "sf-craft-title", left);
+        // As high as its pages, up to its share; from there it scrolls.
+        let pages_box = Node { flex_grow: 0.0, flex_basis: Val::Auto, max_height: Val::Percent(PAGES_HEIGHT), ..scroll_box() };
+        let pages_box = commands.spawn((part_as("sf-craft-pages", role::BOX), pages_box, ScrollArea, ChildOf(left))).id();
+        let pages = commands.spawn((part("sf-craft-list"), Node { flex_shrink: 0.0, ..column(2.0) }, ChildOf(pages_box))).id();
 
         let right = commands.spawn((part("sf-craft-right"), Node { width: text_px(RIGHT_WIDTH), flex_shrink: 0.0, ..column(8.0) }, ChildOf(body))).id();
         let slots = commands.spawn((part("sf-craft-slots"), Node { flex_shrink: 0.0, ..column(4.0) }, ChildOf(right))).id();
         let result_title = text(&mut commands, "sf-craft-title", right);
         let results = commands.spawn((part_as("sf-craft-result", role::BOX), scroll_box(), ScrollArea, ChildOf(right))).id();
         let result = text(&mut commands, "sf-craft-text", results);
-        let named = commands.spawn((part("sf-craft-row"), line(), ChildOf(right))).id();
-        let name_label = text(&mut commands, "sf-craft-label", named);
-        let name = text_field(&mut commands, named, "sf-craft-input", NAME_MAX, &colors);
+        let name_row = commands.spawn((part("sf-craft-row"), line(), ChildOf(right))).id();
+        let name_label = text(&mut commands, "sf-craft-label", name_row);
+        let name = text_field(&mut commands, name_row, "sf-craft-input", NAME_MAX, &colors);
         commands.entity(name).insert(CraftPart::Name);
         let amounts = commands.spawn((part("sf-craft-row"), line(), ChildOf(right))).id();
         let less = commands.spawn((framed_button("sf-craft-step", "-", &colors), CraftPart::Less, ChildOf(amounts))).id();
@@ -327,9 +383,13 @@ pub(crate) fn spawn_craft_screen(mut commands: Commands, colors: Res<ScreenColor
             items_title,
             items: KeyedChildren::new(items),
             no_items,
+            pages_title,
+            pages_box,
+            pages: KeyedChildren::new(pages),
             slots: KeyedChildren::new(slots),
             result_title,
             result,
+            name_row,
             name_label,
             name,
             less,
@@ -350,6 +410,7 @@ pub(crate) fn sync_craft_screen(
     colors: Res<ScreenColors>,
     mut screens: Query<(&UiScreenRoot, &mut CraftScreen, &mut CraftScreenParts)>,
     mut fields: Query<&mut EditableText>,
+    mut nodes: Query<&mut Node>,
     mut focus: ResMut<InputFocus>,
 ) {
     for (root, mut screen, mut parts) in &mut screens {
@@ -358,6 +419,12 @@ pub(crate) fn sync_craft_screen(
             screen.settle();
             let model = screen.model.clone();
             write_model(&mut commands, &model, parts, &colors);
+            let paged = !model.pages.is_empty();
+            for (entity, shown) in [(parts.pages_title, paged), (parts.pages_box, paged), (parts.name_row, screen.named())] {
+                if let Ok(mut node) = nodes.get_mut(entity) {
+                    show(&mut node, shown);
+                }
+            }
             // The app's name (a suggestion) → the field; the field's own typing came back equal.
             if let Ok(mut field) = fields.get_mut(parts.name)
                 && field.value().to_string() != model.name
@@ -381,6 +448,7 @@ fn write_model(commands: &mut Commands, model: &CraftScreenModel, parts: &mut Cr
         (parts.heading, model.heading.clone(), colors.text),
         (parts.items_title, model.items_title.clone(), colors.muted),
         (parts.no_items, no_items, colors.muted),
+        (parts.pages_title, model.pages_title.clone(), colors.muted),
         (parts.result_title, model.result_title.clone(), colors.muted),
         (parts.result, model.result.join("\n"), colors.text),
         (parts.name_label, model.name_label.clone(), colors.muted),
@@ -392,9 +460,15 @@ fn write_model(commands: &mut Commands, model: &CraftScreenModel, parts: &mut Cr
     parts.items.sync(commands, keys, |commands, part| commands.spawn((button("sf-craft-item", "", colors), *part)).id());
     for item in &model.items {
         let Some(entity) = parts.items.get(&CraftPart::Item(item.key)) else { continue };
-        let text = if item.text.is_empty() { item.name.clone() } else { format!("{}\n{}", item.name, item.text) };
-        relabel(commands, entity, text, if item.matches { colors.better } else { colors.text });
+        relabel(commands, entity, two_lines(&item.name, &item.text), if item.matches { colors.better } else { colors.text });
         commands.entity(entity).insert(classes("sf-craft-item", &[("matches", item.matches)]));
+    }
+    let keys = model.pages.iter().map(|p| CraftPart::Page(p.key));
+    parts.pages.sync(commands, keys, |commands, part| commands.spawn((button("sf-craft-page", "", colors), *part)).id());
+    for page in &model.pages {
+        let Some(entity) = parts.pages.get(&CraftPart::Page(page.key)) else { continue };
+        relabel(commands, entity, two_lines(&page.name, &page.text), if page.ready { colors.text } else { colors.muted });
+        set_disabled(commands, entity, !page.ready);
     }
     let slots = (0..model.slots.len()).map(CraftPart::Slot);
     parts.slots.sync(commands, slots, |commands, part| commands.spawn((framed_button("sf-craft-slot", "", colors), *part)).id());
@@ -411,10 +485,15 @@ fn write_model(commands: &mut Commands, model: &CraftScreenModel, parts: &mut Cr
     }
 }
 
+fn two_lines(name: &str, text: &str) -> String {
+    if text.is_empty() { name.into() } else { format!("{name}\n{text}") }
+}
+
 impl CraftScreen {
     /// What the buttons do now (`legend.rs`; checked against [`CraftScreen::activate`]; the router's Back closes it).
     pub(crate) fn legend(&self, labels: &ScreenLabels, own: &LegendLabels) -> Words {
         let (live, word) = match self.focus {
+            Some(CraftPart::Page(key)) => (self.page_ready(key), &own.select),
             Some(CraftPart::Slot(n)) => (self.model.slots.get(n).is_some_and(|s| s.filled), &own.select),
             // Confirm in the text or on the amount goes on to Make.
             Some(CraftPart::Name | CraftPart::Amount) => (true, &own.next),
@@ -437,6 +516,7 @@ pub(crate) fn craft_screen_input(
         // A field the model's name has not reached yet is empty, not emptied.
         if let Ok(field) = fields.get(parts.name)
             && parts.seen.is_some()
+            && screen.named()
         {
             let typed = field.value().to_string();
             if typed != screen.model.name {

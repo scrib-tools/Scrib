@@ -1,13 +1,15 @@
-//! The making screen (`craft_screen.rs`): every control by focus, a pad alone, typing in the name, the mouse.
+//! The making screen (`craft_screen.rs`): every control by focus, a pad alone, typing in the name, the mouse, a notebook's
+//! pages, no name row.
 
 use bevy::input::keyboard::Key;
 use bevy::picking::events::PointerPress;
 use bevy::text::EditableText;
 use bevy_ui_widgets::Activate;
+use sf_ui_bevy::{UiAction, UiPart};
 
 use super::tests_chargen::{key, typing_ui_with};
 use super::*;
-use crate::{CraftIntent, CraftItemView, CraftPart, CraftScreen, CraftScreenEvent, CraftScreenModel, CraftScreenParts, CraftSlotView};
+use crate::{CraftIntent, CraftItemView, CraftPageView, CraftPart, CraftScreen, CraftScreenEvent, CraftScreenModel, CraftScreenParts, CraftSlotView};
 
 /// What the screen asked for, since the last look.
 #[derive(Resource, Default)]
@@ -20,6 +22,7 @@ pub(super) fn model(items: &[u64], used: usize) -> CraftScreenModel {
         no_items: "Nothing left".into(),
         slots: (0..4).map(|n| CraftSlotView { text: format!("Place {n}"), filled: n < used }).collect(),
         result: vec!["Warm, 5 points".into()],
+        name_label: "Name".into(),
         name: "Stew".into(),
         amount: "1 of 3".into(),
         more: true,
@@ -29,6 +32,12 @@ pub(super) fn model(items: &[u64], used: usize) -> CraftScreenModel {
         ready: used > 1,
         ..CraftScreenModel::default()
     }
+}
+
+/// With pages under the items: the key, and whether everything on it is at hand.
+fn with_pages(model: CraftScreenModel, pages: &[(u64, bool)]) -> CraftScreenModel {
+    let page = |(key, ready): &(u64, bool)| CraftPageView { key: *key, name: format!("Page {key}"), text: "Thing 1, Thing 2".into(), ready: *ready };
+    CraftScreenModel { pages_title: "Notebook".into(), pages: pages.iter().map(page).collect(), ..model }
 }
 
 fn craft_ui(model: CraftScreenModel) -> (Ui, Entity) {
@@ -185,4 +194,183 @@ fn craft_a_long_list_stays_inside_the_window() {
     let y = |part| ui.world().get::<UiGlobalTransform>(entity(&ui, root, part).unwrap()).unwrap().translation.y;
     assert!(y(CraftPart::Item(59)) > 0.0 && y(CraftPart::Item(59)) < y(CraftPart::Close), "{}", y(CraftPart::Item(59)));
     assert!(y(CraftPart::Close) < TARGET.as_vec2().y);
+}
+
+fn size(ui: &Ui, entity: Entity) -> Vec2 {
+    ui.world().get::<ComputedNode>(entity).unwrap().size()
+}
+
+/// The scrolled box around an entry of the left column.
+fn box_of(ui: &Ui, root: Entity, part: CraftPart) -> Entity {
+    let up = |e| ui.world().get::<ChildOf>(e).unwrap().parent();
+    up(up(entity(ui, root, part).unwrap()))
+}
+
+/// The upper and the lower edge on the screen.
+fn edges(ui: &Ui, entity: Entity) -> (f32, f32) {
+    let (y, half) = (ui.world().get::<UiGlobalTransform>(entity).unwrap().translation.y, size(ui, entity).y / 2.0);
+    (y - half, y + half)
+}
+
+fn part_named(ui: &mut Ui, name: &str) -> Vec<Entity> {
+    let world = ui.world_mut();
+    world.query::<(Entity, &UiPart)>().iter(world).filter(|(_, p)| p.0 == name).map(|(e, _)| e).collect()
+}
+
+#[test]
+fn craft_the_pad_walks_items_then_pages_then_the_right_side() {
+    use CraftPart::{Amount, Item, Make, Name, Page};
+    use GamepadButton::{DPadDown as Down, DPadLeft as Left, DPadRight as Right, DPadUp as Up};
+    // A page may have the key of an item.
+    let (mut ui, root) = craft_ui(with_pages(model(&[7, 8], 2), &[(8, true), (9, false)]));
+    let mut seen = vec![at(&ui, root)];
+    for button in [Down, Down, Down, Down, Left, Right, Up, Up, Left, Up, Up, Right, Left, Up] {
+        ui.tap(button);
+        seen.push(at(&ui, root));
+    }
+    assert_eq!(seen, [Item(7), Item(8), Page(8), Page(9), Page(9), Page(9), Make, Amount, Name, Page(9), Page(8), Item(8), Name, Item(8), Item(7)]);
+    for part in [Item(7), Item(8), Page(8), Page(9)] {
+        assert!(size(&ui, entity(&ui, root, part).unwrap()).min_element() > 0.0, "{part:?} is on the screen");
+    }
+    let text = ui.text_of(root);
+    assert!(text.contains("Notebook") && text.contains("Page 9\nThing 1, Thing 2"), "{text}");
+    assert_eq!(got(&mut ui), []);
+}
+
+#[test]
+fn craft_a_page_asks_for_what_is_on_it_once_it_is_ready() {
+    let (mut ui, root) = craft_ui(with_pages(model(&[1], 0), &[(5, true), (6, false)]));
+    let confirms = |ui: &Ui| {
+        let words = ui.world().get::<CraftScreen>(root).unwrap().legend(&ScreenLabels::default(), &LegendLabels::default());
+        words.iter().any(|(action, _)| *action == UiAction::Confirm)
+    };
+    ui.tap(GamepadButton::DPadDown);
+    ui.tap(GamepadButton::South);
+    assert_eq!((got(&mut ui), at(&ui, root)), (vec![CraftIntent::Page(5)], CraftPart::Page(5)));
+    assert!(confirms(&ui));
+    ui.tap(GamepadButton::DPadDown);
+    ui.tap(GamepadButton::South);
+    let unready = entity(&ui, root, CraftPart::Page(6)).unwrap();
+    ui.world_mut().trigger(Activate { entity: unready });
+    ui.frames(2);
+    assert_eq!((got(&mut ui), at(&ui, root)), (vec![], CraftPart::Page(6)), "not everything is at hand");
+    assert!(!confirms(&ui), "the legend says so too");
+    let disabled = |ui: &Ui, key| ui.world().get::<bevy::ui::InteractionDisabled>(entity(ui, root, CraftPart::Page(key)).unwrap()).is_some();
+    assert_eq!((disabled(&ui, 5), disabled(&ui, 6)), (false, true));
+    // The mouse: a press takes the focus, a click asks.
+    let page = entity(&ui, root, CraftPart::Page(5)).unwrap();
+    let (pointer, hit) = pointer_hit(&mut ui);
+    ui.world_mut().trigger(PointerPress { entity: page, pointer, hit, button: PointerButton::Primary, count: 1 });
+    ui.frames(2);
+    assert_eq!((got(&mut ui), at(&ui, root)), (vec![], CraftPart::Page(5)));
+    ui.world_mut().trigger(Activate { entity: page });
+    ui.frames(2);
+    assert_eq!(got(&mut ui), [CraftIntent::Page(5)]);
+    answer(&mut ui, root, with_pages(model(&[1], 0), &[(5, false), (6, true)]));
+    assert_eq!((disabled(&ui, 5), disabled(&ui, 6)), (true, false));
+    key(&mut ui, KeyCode::ArrowDown, Key::ArrowDown);
+    key(&mut ui, KeyCode::Enter, Key::Enter);
+    assert_eq!((got(&mut ui), at(&ui, root)), (vec![CraftIntent::Page(6)], CraftPart::Page(6)), "the keyboard");
+}
+
+#[test]
+fn craft_the_focus_settles_when_a_page_or_an_item_goes() {
+    use CraftPart::{Item, Make, Page};
+    let (mut ui, root) = craft_ui(with_pages(model(&[1, 2], 2), &[(5, true), (6, true), (7, true)]));
+    let after = |ui: &mut Ui, items: &[u64], pages: &[(u64, bool)]| {
+        answer(ui, root, with_pages(model(items, 2), pages));
+        at(ui, root)
+    };
+    (0..3).for_each(|_| ui.tap(GamepadButton::DPadDown));
+    assert_eq!(at(&ui, root), Page(6));
+    assert_eq!(after(&mut ui, &[2], &[(5, true), (6, false), (7, true)]), Page(6), "an item went, the page stays");
+    assert_eq!(after(&mut ui, &[2], &[(5, true), (7, true)]), Page(7), "the one now in its place");
+    assert_eq!(after(&mut ui, &[2], &[(5, true)]), Page(5), "the last one");
+    assert_eq!(after(&mut ui, &[1, 2], &[]), Item(2), "no page left: the item above");
+    assert_eq!(after(&mut ui, &[1], &[(5, true)]), Item(1), "a gone item's neighbour is an item");
+    assert_eq!(after(&mut ui, &[], &[(5, true), (6, true)]), Page(5), "no item left: the first page");
+    // Left while the focus is on the right side.
+    ui.tap(GamepadButton::DPadDown);
+    ui.tap(GamepadButton::DPadRight);
+    assert_eq!(after(&mut ui, &[1, 2, 3], &[(5, true), (8, true)]), Make);
+    ui.tap(GamepadButton::DPadLeft);
+    assert_eq!(at(&ui, root), Page(8), "the page now in its place, more items or not");
+    assert_eq!(after(&mut ui, &[], &[]), Make);
+}
+
+#[test]
+fn craft_without_pages_there_is_no_title_and_no_box() {
+    let (mut ui, root) = craft_ui(CraftScreenModel { pages_title: "Notebook".into(), ..model(&[1], 0) });
+    let (box_, titles) = (part_named(&mut ui, "sf-craft-pages")[0], part_named(&mut ui, "sf-craft-title"));
+    let shown = |ui: &Ui| (size(ui, box_).y > 0.0, titles.iter().filter(|t| ui.world().get::<Text>(**t).unwrap().0 == "Notebook" && size(ui, **t).y > 0.0).count());
+    let items = size(&ui, box_of(&ui, root, CraftPart::Item(1))).y;
+    assert_eq!(shown(&ui), (false, 0));
+    answer(&mut ui, root, with_pages(model(&[1], 0), &[(5, true)]));
+    assert_eq!(shown(&ui), (true, 1));
+    assert!(size(&ui, box_of(&ui, root, CraftPart::Item(1))).y < items);
+    answer(&mut ui, root, with_pages(model(&[1], 0), &[]));
+    assert_eq!(shown(&ui), (false, 0));
+    assert!((size(&ui, box_of(&ui, root, CraftPart::Item(1))).y - items).abs() < 0.5, "the items have it all again");
+}
+
+#[test]
+fn craft_without_a_name_label_there_is_no_name() {
+    use CraftPart::{Amount, Item, Make, Name, Slot};
+    let nameless = |used| CraftScreenModel { name_label: String::new(), ..model(&[1], used) };
+    let (mut ui, root) = craft_ui(nameless(2));
+    let field = entity(&ui, root, Name).unwrap();
+    let row = ui.world().get::<ChildOf>(field).unwrap().parent();
+    assert_eq!((size(&ui, field), size(&ui, row)), (Vec2::ZERO, Vec2::ZERO));
+    let mut seen = Vec::new();
+    for button in [GamepadButton::DPadRight, GamepadButton::DPadUp, GamepadButton::DPadUp, GamepadButton::DPadDown] {
+        ui.tap(button);
+        seen.push(at(&ui, root));
+    }
+    assert_eq!(seen, [Make, Amount, Slot(3), Amount]);
+    let (pointer, hit) = pointer_hit(&mut ui);
+    ui.world_mut().trigger(PointerPress { entity: field, pointer, hit, button: PointerButton::Primary, count: 1 });
+    ui.world_mut().trigger(Activate { entity: field });
+    ui.frames(2);
+    assert_eq!(at(&ui, root), Amount, "it takes no focus");
+    ui.world_mut().get_mut::<EditableText>(field).unwrap().editor_mut().set_text("Broth");
+    key(&mut ui, KeyCode::KeyE, Key::Character("e".into()));
+    assert_eq!(got(&mut ui), []);
+    // With a label it is there, and without again the focus leaves it, also the one kept for coming back.
+    answer(&mut ui, root, model(&[1], 2));
+    assert!(size(&ui, field).min_element() > 0.0);
+    ui.tap(GamepadButton::DPadUp);
+    assert_eq!(at(&ui, root), Name);
+    answer(&mut ui, root, nameless(2));
+    assert_eq!(at(&ui, root), Make);
+    answer(&mut ui, root, model(&[1], 2));
+    for button in [GamepadButton::DPadUp, GamepadButton::DPadUp, GamepadButton::DPadLeft] {
+        ui.tap(button);
+    }
+    assert_eq!(at(&ui, root), Item(1));
+    answer(&mut ui, root, nameless(2));
+    ui.tap(GamepadButton::DPadRight);
+    assert_eq!(at(&ui, root), Make);
+    assert_eq!(got(&mut ui), []);
+}
+
+#[test]
+fn craft_long_items_and_pages_both_stay_inside_the_window() {
+    use bevy::math::CompassOctant::{North, South};
+    let (items, pages): (Vec<u64>, Vec<(u64, bool)>) = ((0..60).collect(), (0..60).map(|k| (k, k % 2 == 0)).collect());
+    let (mut ui, root) = craft_ui(with_pages(model(&items, 2), &pages));
+    let walk = |ui: &mut Ui, direction, steps| {
+        (0..steps).for_each(|_| _ = ui.world_mut().get_mut::<CraftScreen>(root).unwrap().navigate(direction));
+        ui.frames(4);
+        let part = at(ui, root);
+        let (entry, around) = (edges(ui, entity(ui, root, part).unwrap()), edges(ui, box_of(ui, root, part)));
+        assert!(entry.0 >= around.0 - 1.0 && entry.1 <= around.1 + 1.0, "{part:?} {entry:?} in its box {around:?}");
+        part
+    };
+    assert_eq!(walk(&mut ui, South, 59), CraftPart::Item(59));
+    assert_eq!(walk(&mut ui, South, 60), CraftPart::Page(59));
+    let (items, pages) = (edges(&ui, box_of(&ui, root, CraftPart::Item(0))), edges(&ui, box_of(&ui, root, CraftPart::Page(0))));
+    let close = edges(&ui, entity(&ui, root, CraftPart::Close).unwrap());
+    assert!(0.0 < items.0 && items.1 < pages.0 && pages.1 < close.0 && close.1 < TARGET.as_vec2().y, "{items:?} {pages:?} {close:?}");
+    assert_eq!(walk(&mut ui, North, 59), CraftPart::Page(0));
+    assert_eq!(walk(&mut ui, North, 60), CraftPart::Item(0));
 }
