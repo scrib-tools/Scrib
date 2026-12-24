@@ -690,23 +690,23 @@ fn the_ground_window_publishes_the_sand_delta_and_wetness() {
     crate::ground_window::encode_publish(&rig.device, &mut encoder, &pipeline, &layout, &rig.sand, &rig.solver.surface_levels[0], &delta_view, &wet_view);
     rig.queue.submit([encoder.finish()]);
 
-    let map = |texture: &wgpu::Texture, label: &str, texel: u32| -> Vec<u8> {
-        let row = n * texel;
-        let buffer = rig.device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size: u64::from(row * n), usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
+    let map = |texture: &wgpu::Texture, label: &str, texel: u32, side: u32| -> Vec<u8> {
+        let row = side * texel;
+        let buffer = rig.device.create_buffer(&wgpu::BufferDescriptor { label: Some(label), size: u64::from(row * side), usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         let mut encoder = rig.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some(label) });
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo { texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-            wgpu::TexelCopyBufferInfo { buffer: &buffer, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(n) } },
-            extent,
+            wgpu::TexelCopyBufferInfo { buffer: &buffer, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(side) } },
+            wgpu::Extent3d { width: side, height: side, depth_or_array_layers: 1 },
         );
         rig.queue.submit([encoder.finish()]);
-        let bytes = map_bytes(&rig.device, &buffer, (row * n) as usize);
+        let bytes = map_bytes(&rig.device, &buffer, (row * side) as usize);
         drop(buffer);
         bytes
     };
-    let texels: Vec<f32> = map(&delta_tex, "ground.delta_read", 8).as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
+    let texels: Vec<f32> = map(&delta_tex, "ground.delta_read", 8, n).as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
     let (delta, water): (Vec<f32>, Vec<f32>) = texels.as_chunks::<2>().0.iter().map(|t| (t[0], t[1])).unzip();
-    let wet_bytes = map(&wet_tex, "ground.wet_read", 8);
+    let wet_bytes = map(&wet_tex, "ground.wet_read", 8, n);
     let wet: Vec<[f32; 4]> = wet_bytes
         .as_chunks::<8>()
         .0
@@ -729,16 +729,29 @@ fn the_ground_window_publishes_the_sand_delta_and_wetness() {
         wet_worst = wet_worst.max(wet_err);
         assert!(wet_err < 4.0e-3, "wet at {k}: published {:?} vs state {:?}", wet[k], state[k]);
     }
-    // BG-559: the water's own depth, not the still sea's: deep sand has it, the beach far above the run-up none.
-    let sea = 0.0;
-    for k in 0..(n * n) as usize {
-        assert!((0.0..10.0).contains(&water[k]), "water depth at {k}: {}", water[k]);
-        if heights[k] < sea - 1.0 {
-            assert!(water[k] > 0.1, "sand at {} m has water over it: {}", heights[k], water[k]);
+    // BG-559: the water's own depth over the sand, read back from the solver's surface (level, depth) at the middle of
+    // each water cell; the pass smooths it over a few cells, so only the places where it is even are compared.
+    let m = rig.solver.cells;
+    let surface: Vec<f32> = map(&rig.solver.surface, "ground.surface_read", 8, m).as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
+    let step = (n / m) as usize;
+    let (mut wet_cells, mut bare_cells) = (0, 0);
+    for cj in 3..m as usize - 3 {
+        for ci in 3..m as usize - 3 {
+            let at = |i: usize, j: usize| (surface[2 * (j * m as usize + i)], surface[2 * (j * m as usize + i) + 1]);
+            let near: Vec<(f32, f32)> = (cj - 2..=cj + 2).flat_map(|j| (ci - 2..=ci + 2).map(move |i| (i, j))).map(|(i, j)| at(i, j)).collect();
+            let k = (cj * step + step / 2) * n as usize + ci * step + step / 2;
+            let (low, high) = near.iter().fold((f32::MAX, f32::MIN), |(l, h), s| (l.min(s.0), h.max(s.0)));
+            if near.iter().all(|s| s.1 > 0.05) {
+                let (least, most) = (low - heights[k] - 2.0e-3, high - heights[k] + 2.0e-3);
+                assert!((least..=most).contains(&water[k]), "water over the sand at {ci}, {cj}: {} not in {least}..{most}", water[k]);
+                wet_cells += 1;
+            } else if near.iter().all(|s| s.1 < 1.0e-4) {
+                assert!(water[k] < 1.0e-4, "bare sand at {ci}, {cj}: {}", water[k]);
+                bare_cells += 1;
+            }
         }
     }
-    let top = (0..(n * n) as usize).max_by(|a, b| heights[*a].total_cmp(&heights[*b])).expect("cells");
-    assert!(water[top] < 0.005, "the top of the beach is dry: {}", water[top]);
+    assert!(wet_cells > 100 && bare_cells > 100, "both kinds were looked at: {wet_cells} wet, {bare_cells} bare");
     assert!(moved > 1.0e-3, "the waves moved sand before the publish: worst {moved} m");
     eprintln!("ground window publish: worst delta error ok, worst wet error {wet_worst}");
 }
