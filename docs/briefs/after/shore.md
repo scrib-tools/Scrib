@@ -2,39 +2,31 @@
 
 Row `shore` of `NEXT.md`, branch `claude/after-shore`, from `main` 01880ee3e. No pull request, CI never ran on it. Causes were read in the code; nobody has seen any of it on a graphics card.
 
-## Built (compare all on `scene level-swash`, camera `surf`)
-- **BG-334, the stall when the square moves.** The CPU work of a move and of the first setup runs in a task beside the frame (`sf_shore_bevy/src/window_work.rs`). Switch `shore.window.background` (on).
-  Walk along the beach, console `ab shore.window.background false,true`; the log line `shore: window move ...` gives the time.
-- **BG-559, lighter ground 2 m into the sea.** Sand is under water where the waves are, not from the still waterline on. Switch `terrain.sand_look.water_depth` (on; the sand look itself is off in the game). Costs 16 MB and 4
-  texture reads per sand pixel in the square, not measured.
-- **BG-560, spray barely visible.** Under an upscaler the drops were drawn too large and in the wrong place, and their light ignored exposure, atmosphere and sky (`render.rs` `spray_draw`, `spray_light`).
-  Look at hours 10 and 20, DLSS on and off. New `shore.spray.amount` (1; 0 to 4), panel row "How much spray waves and rocks throw up".
-- **BG-349, the river in the square reacts too strongly to who walks in it.** Ripples may lift only the sea; rivers show them by light. Inside the square the sea's mesh draws the river, so it was lifted
-  too, by about 0.23 m round a wader (measured, 1.5 and 4 m/s). Now it is not, and its ripples go by the river's own level. Look: `scene level-coast`, wade up the river mouth across the square's edge; panel "Ripples raise the river in the
-  square" (1 = as before; `water.reactive.held_lift`). `water.reactive` is still off in the game.
+## Built (BG-334, 559, 560: `scene level-swash`, camera `surf`; BG-349, 350: `scene level-coast`, camera `mouth`)
+- **BG-334, stall when the square moves.** Its CPU work runs beside the frame (`sf_shore_bevy/src/window_work.rs`). Switch `shore.window.background` (on). Walk the beach, console `ab shore.window.background false,true`; log `shore: window move ...`.
+- **BG-559, lighter ground 2 m into the sea.** Sand is under water where the waves are. Switch `terrain.sand_look.water_depth` (on; the sand look is off in the game). 16 MB and 4 texture reads per sand pixel in the square, not measured.
+- **BG-560, spray barely visible.** Under an upscaler drops were misplaced; their light ignored exposure, atmosphere and sky (`render.rs` `spray_draw`, `spray_light`). Hours 10 and 20, DLSS on and off. `shore.spray.amount` (1; 0 to 4).
+- **BG-349, the river in the square reacts too strongly.** Ripples no longer lift it there. Wade up the mouth across the edge; `water.reactive.held_lift` (1 = as before). `water.reactive` is off in the game.
+- **BG-350, the river brown in the square: the water's half.** The sea's mesh draws it there and used the sea's colour; now it takes the look of the river's own mesh, mixed into the sea's over the mouth (`held_look`,
+  `look_with_held`). Switch `water.join.look` (on), panel "The river keeps its own colour in the square". One river at a time, the nearest to the square. Refraction strength and the fog of an eye under water stay the sea's.
 
 ## Tested here
-- BG-334, BG-559, BG-560 have their named tests, all passed, the GPU ones on a software card (`mesa-vulkan-drivers`; for the shore's the gate `gpu_tests::real_gpu` was lifted for the run, not committed).
-  Clippy clean on `sf_shore`, `sf_shore_bevy`. BG-349: 19 tests of `sf_water_bevy`, 3 of `mw_environment_bevy`, the coast scene with its panel row;
-  clippy clean on both crates.
+- BG-334, 559, 560: their named tests, the GPU ones on a software card (for the shore's the gate `gpu_tests::real_gpu` was lifted for the run, not committed); clippy clean. BG-349: 19 tests of `sf_water_bevy`, 3 of `mw_environment_bevy`, the coast scene.
+- BG-350: `sf_water_bevy` `mesh_body_tests shader_tests flow_tests` (57 passed), no picture rendered. The bind test, the panel row's test and clippy: STILL RUNNING.
 - `walk_tests` and `the_moving_window_moves_the_gpu_grid_...` print SKIPPED without a graphics card and count as passed. First on the laptop: `test -p sf_shore_bevy --lib -- walk_tests the_moving_window spray_tests --nocapture`.
-- Not measured: whether a hitch is left (a move still copies the grids in the render world, `apply_strip_fill`).
+- Not measured: whether a hitch is left (`apply_strip_fill` still copies the grids in the render world).
 
-Merges clean with main 01880ee3e.
+Merges clean with main 01880ee3e; against `origin/ci/batch18`: 0 conflicts.
 
 ## Next, in order
-1. BG-350 (the river darker and brown inside the square). Two leads, read only: (a) the bed: outside the square `sand_submerged` (`terrain_sand_far.wesl`) knows the still sea alone, so sand under a river
-   that lies above sea level is drawn as damp beach, inside as soaked; it needs the river's level from the water level map. (b) the water's colour: the river's mesh takes its own `WaterMeshSurface.look`,
-   the sea's mesh the sea's or the region's (`water_material.wesl` `look_at`). Tell them apart with `terrain.sand_look.style=off`.
-2. BG-560, if spray is still too little: Swash gives the upscaler motion and a "reactive" value per drop (`SprayOut.motion`), our pass does not, so TAA or DLSS may wipe thin drops. `shore.wind` does not follow the weather.
+1. BG-350, the bed's half: outside the square `sand_submerged` (`terrain_sand_far.wesl`) knows the still sea alone, so sand under a river above sea level is drawn as damp beach, inside as soaked (darker). It needs the river's
+   level: the water level map (`sf_water_bevy::level_map`, channel A) given to the terrain material. Only with `terrain.sand_look.style` on.
+2. BG-560, if spray is still too little: our pass gives the upscaler no motion or "reactive" value per drop (Swash does, `SprayOut.motion`). `shore.wind` does not follow the weather.
 3. Not ported from Swash's sand: the sun's direction and lost light under water (`water_light`).
 
 ## Lines for the shared files
-- `docs/bugs.md`: BG-349 built 2026-12-24, waits for the owner's look on `level-coast`; BG-334 built 2026-12-24, to be measured on the laptop; BG-559, BG-560 built 2026-12-24, wait for the owner's look on `level-swash` (all on `claude/after-shore`).
-- CHANGELOG: The simulated shore prepares its moves beside the frame (BG-334); switch `shore.window.background`.
-- CHANGELOG: Sand counts as under water where the waves are (BG-559); switch `terrain.sand_look.water_depth`.
-- CHANGELOG: The shore's spray is drawn in the right place under an upscaler, lit with the camera's exposure and the sky (BG-560); `shore.spray.amount`.
-- CHANGELOG: A river inside the shore square reacts to waders as it does outside (BG-349); `water.reactive.held_lift`.
+- `docs/bugs.md`, built 2026-12-24 on `claude/after-shore`: BG-334 (to be measured on the laptop), BG-559, BG-560, BG-349, BG-350 (water; bed open) wait for the owner's look.
+- CHANGELOG, one line each: the shore's moves prepared beside the frame (BG-334); sand under water where the waves are (BG-559); spray in place and lit (BG-560); a river in the square reacts to waders (BG-349) and is coloured (BG-350) as outside.
 - `docs/tunables-index.md` is to be regenerated.
 
-A first build takes 10 to 12 minutes here (`apt-get update`, then `apt-get install libwayland-dev libasound2-dev libudev-dev libxkbcommon-dev`).
+A first build takes 10 to 12 minutes here (`apt-get install libwayland-dev libasound2-dev libudev-dev libxkbcommon-dev`; for GPU tests `mesa-vulkan-drivers`).

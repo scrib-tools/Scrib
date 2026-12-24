@@ -146,6 +146,9 @@ struct WaterParams {
     // the ocean while a body in the map is drawn by its own mesh (it leaves them); z the map's levels `map_owner`
     // reads (a mesh in the map carries the map's origins and shape with `map_shape.x` 0, so `map_sample` stays off).
     join: vec4<f32>,
+    // The look of the held water (river, lake) the ocean draws from the map (BG-350), laid out as one entry of
+    // `looks`; `[2].w` 1 = on.
+    held_look: array<vec4<f32>, 3>,
 }
 
 // Shore field sample at render-space `xz`: (signed distance to the shoreline m, openness,

@@ -327,3 +327,52 @@ fn a_hidden_river_tile_stays_in_the_gate_while_the_ocean_draws_it() {
     };
     assert_eq!((raised(true), raised(false)), (1, 0));
 }
+
+/// BG-350: the ocean draws a river inside the shore square with the look of that river's own tiles, the river nearest to the
+/// square's when there are two; `water.join.look` off, or no river in the map, leaves the sea's look.
+#[test]
+fn the_ocean_draws_a_river_of_the_map_with_the_rivers_own_look() {
+    use sf_water::{LevelPoint, ShapeKind, ShapeRest, WaterLevels};
+    let (mut world, mut schedule) = world();
+    world.insert_resource(WaterFrame { enabled: true, ..WaterFrame::default() });
+    let layout = sf_water::level_map::LevelMapLayout { levels: 1, texels: 64, finest: 1.0 };
+    world.resource_mut::<crate::level_map::LevelMap>().frame = Some(crate::level_map::LevelMapFrame { layout, eye: bevy_math::DVec2::ZERO, origin_cell: bevy_math::IVec3::ZERO, sea_level: 0.0 });
+    let green = WaterLook { absorption: Vec3::new(0.5, 0.1, 0.2), scattering: Vec3::new(0.1, 0.3, 0.2), roughness: 0.11, ..WaterLook::default() };
+    let brown = WaterLook { absorption: Vec3::new(0.1, 0.4, 0.9), ..green };
+    let mut rest = crate::RestBodies::default();
+    for (id, x, look) in [("green", 0.0, green), ("brown", 500.0, brown)] {
+        let levels = std::sync::Arc::new(WaterLevels::gather([LevelPoint { at: Vec3::new(5.0, 1.0, 0.0), area: 100.0 }], 4.0));
+        let mesh = world.resource_mut::<Assets<Mesh>>().add(ribbon(10.0, 10.0, 1.0, 0.0));
+        let at = Transform::from_xyz(x, 0.0, 0.0);
+        world.spawn((WaterMeshSurface::sloping(mesh, look, levels.clone()), at, GlobalTransform::from(at), InheritedVisibility::VISIBLE));
+        rest.set(id, 0, crate::RestBodySource::Shape(ShapeRest { kind: ShapeKind::Polygon, bounds: None, level: 0.0, rings: Vec::new(), points: Vec::new() }));
+        rest.set_levels(id, Some(crate::RestLevels { levels, origin: Vec3::new(x, 0.0, 0.0) }));
+        rest.set_drawn(id, true);
+    }
+    world.insert_resource(rest);
+    let sea = world.spawn((OceanSurface, bevy_camera::visibility::Visibility::Inherited, InheritedVisibility::VISIBLE)).id();
+    let eye = Vec3::new(10.0, 20.0, 0.0);
+    world.spawn((WaterCamera, GlobalTransform::from_translation(eye), frustum(eye, Vec3::NEG_Y)));
+    let mut held = |world: &mut World| {
+        schedule.run(world);
+        schedule.run(world);
+        let handle = world.get::<MeshMaterial3d<WaterMaterial>>(sea).expect("the ocean's material").0.clone();
+        world.resource::<Assets<WaterMaterial>>().get(&handle).expect("material asset").extension.params.held_look
+    };
+    let on = |l: WaterLook| {
+        let [a, b, c] = l.table();
+        [a, b, c.with_w(1.0)]
+    };
+    // (The caps are drawn or not by their own switch.)
+    let same = |got: [bevy_math::Vec4; 3], want: [bevy_math::Vec4; 3]| got[0].truncate() == want[0].truncate() && got[1..] == want[1..];
+    let near_eye = held(&mut world);
+    assert!(same(near_eye, on(green)), "no square: the river nearest to the camera, {near_eye:?}");
+    world.insert_resource(crate::foam_swash::WaterFoamLook { at: bevy_math::Vec2::new(480.0, 0.0), ex: bevy_math::Vec2::X, ez: bevy_math::Vec2::Y, size: 72.0, cells: 1536.0, fade: 1.0, drift_mix: 0.0 });
+    let near_square = held(&mut world);
+    assert!(same(near_square, on(brown)), "the river in the square, {near_square:?}");
+    world.resource_mut::<crate::WaterFlowSettings>().join_look = false;
+    assert_eq!(held(&mut world), [bevy_math::Vec4::ZERO; 3], "off: the sea's look");
+    world.resource_mut::<crate::WaterFlowSettings>().join_look = true;
+    world.resource_mut::<crate::RestBodies>().clear();
+    assert_eq!(held(&mut world), [bevy_math::Vec4::ZERO; 3], "no river in the map");
+}

@@ -177,6 +177,13 @@ pub const WATER_JOIN_FADE: Def<f32> = def!(float "water.join.fade" = 1.0)
     ))
     .group(Group::Water);
 
+/// `water.join.look`: where the sea's surface draws a river or lake from the water level map (the shore square), it has
+/// that water's own colour, clearness and roughness (BG-350); off = the sea's.
+pub const WATER_JOIN_LOOK: Def<bool> = def!(bool "water.join.look" = true)
+    .help("A river inside the simulated shore keeps its own colour and clearness (off: it takes the sea's, with an edge where the square begins)")
+    .source(Source::Industry("UE5 Water: each water body keeps its own material; only the transition at a river's mouth mixes two"))
+    .group(Group::Water);
+
 /// The river flow's look (bound from [`crate::TUNABLES`] by the host; live both ways).
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct WaterFlowSettings {
@@ -190,6 +197,8 @@ pub struct WaterFlowSettings {
     pub foam: f32,
     /// [`WATER_JOIN_FADE`].
     pub join_fade: f32,
+    /// [`WATER_JOIN_LOOK`].
+    pub join_look: bool,
     /// [`WATER_FLOW_RIPPLES`].
     pub ripples: bool,
     pub ripple_slope: f32,
@@ -216,6 +225,7 @@ impl Default for WaterFlowSettings {
             foam_full_mps: WATER_FLOW_FOAM_FULL_MPS.default_value(),
             foam: WATER_FLOW_FOAM.default_value(),
             join_fade: WATER_JOIN_FADE.default_value(),
+            join_look: WATER_JOIN_LOOK.default_value(),
             ripples: WATER_FLOW_RIPPLES.default_value(),
             ripple_slope: WATER_FLOW_RIPPLE_SLOPE.default_value(),
             ripple_tile_m: WATER_FLOW_RIPPLE_TILE_M.default_value(),

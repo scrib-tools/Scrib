@@ -22,6 +22,7 @@ Kit(
     ( name: "River", rows: [
       Choice( id: "river-draw", label: "The water is drawn by", tunable: "water.network.draw", options: ["mesh", "map"] ),
       Choice( id: "river-show", label: "The water shows", tunable: "water.network.show", options: ["water", "level", "current", "agitation"] ),
+      Toggle( id: "river-look", label: "The river keeps its own colour in the square (off: the sea's)", tunable: "water.join.look" ),
       Slider( id: "river-lift", label: "Ripples raise the river in the square", tunable: "water.reactive.held_lift", min: 0, max: 1, step: 1 ),
     ]),
     ( name: "Foam", rows: [

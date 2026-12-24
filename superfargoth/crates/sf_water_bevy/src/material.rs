@@ -204,6 +204,9 @@ pub struct WaterParams {
     /// x 1 on a mesh whose body is in the map (it keeps the pixels the map's mesh share gives it), y 1 on the ocean
     /// while a body in the map is drawn by its own mesh (it leaves them); z the map's levels `map_owner` reads; w 0.
     pub join: Vec4,
+    /// The look of the held water the ocean draws from the map (`water.join.look`, BG-350), as one entry of `looks`; its
+    /// last number 1 = on. All 0 on every other body.
+    pub held_look: [Vec4; 3],
 }
 
 /// The water draw's pipeline key: which vertex path (`WATER_MESH`: a host mesh body,

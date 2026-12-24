@@ -100,7 +100,7 @@ use bevy_ecs::prelude::*;
 use bevy_image::{Image, ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
 use bevy_light::NotShadowCaster;
 use bevy_material::AlphaMode;
-use bevy_math::{DVec2, IVec3, UVec2, Vec2, Vec3, Vec4};
+use bevy_math::{DVec2, IVec3, UVec2, Vec2, Vec3, Vec3Swizzles, Vec4};
 use bevy_mesh::{Mesh, Mesh3d};
 use sf_render_order_bevy::{DrawBand, RefractivePlane, RefractivePlanes, RenderOrderPlugin};
 use bevy_pbr::{MaterialPlugin, MeshMaterial3d, ScreenSpaceTransmission, StandardMaterial};
@@ -120,7 +120,7 @@ pub use rest::{RestBodies, RestBody, RestBodySource, RestLevels, RestSnapshot};
 pub use sf_water::LocalSwell;
 pub use flow::{
     phases as flow_phases, WaterFlowSettings, WATER_FLOW_ADVECT_SCALE, WATER_FLOW_ANISOTROPY, WATER_FLOW_CYCLE_S, WATER_FLOW_DIRECTIONS, WATER_FLOW_DRIFT_MPS, WATER_FLOW_FINE_RATIO, WATER_FLOW_FOAM, WATER_FLOW_FOAM_FULL_MPS, WATER_FLOW_FOAM_START_MPS, WATER_FLOW_NOISE_CELL_M, WATER_FLOW_NORMAL_GAIN,
-    WATER_FLOW_PHASE_NOISE, WATER_FLOW_RIPPLES, WATER_FLOW_RIPPLE_FULL_MPS, WATER_FLOW_RIPPLE_SLOPE, WATER_FLOW_RIPPLE_TILE_M, WATER_FLOW_STREAK, WATER_JOIN_FADE,
+    WATER_FLOW_PHASE_NOISE, WATER_FLOW_RIPPLES, WATER_FLOW_RIPPLE_FULL_MPS, WATER_FLOW_RIPPLE_SLOPE, WATER_FLOW_RIPPLE_TILE_M, WATER_FLOW_STREAK, WATER_JOIN_FADE, WATER_JOIN_LOOK,
 };
 pub use rain::{WaterRain, WaterRainSettings, RAIN_CLOCK_WRAP_S, WATER_RAIN_RIPPLE_FADE_FAR_M, WATER_RAIN_RIPPLE_FADE_NEAR_M, WATER_RAIN_RIPPLE_STRENGTH};
 pub use gate::{gate_stats, GateStats, WaterGate, WaterGateSettings, MAX_GATE_BOXES, WATER_GATE_IDLE_FFT_S, WATER_GATE_MARGIN_M, WATER_GATE_VISIBLE};
@@ -181,6 +181,7 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &WATER_FLOW_DIRECTIONS,
     &WATER_FLOW_RIPPLE_FULL_MPS,
     &WATER_JOIN_FADE,
+    &WATER_JOIN_LOOK,
     &fall::WATER_FALLS,
     &fall::WATER_FALL_WHITE,
     &fall::WATER_FALL_HOLES,
@@ -1515,6 +1516,8 @@ struct Shared<'a> {
     drawn_levels: Vec<Arc<WaterLevels>>,
     /// Some rest body of the map is drawn by its own mesh: the clipmap leaves it its pixels (`join.y`).
     any_drawn: bool,
+    /// The look of the held water the ocean draws from the map ([`held_look`]; `None`: the sea's own).
+    held_look: Option<WaterLook>,
 }
 
 /// Render-space XZ of world XZ `p` under the floating origin.
@@ -1707,6 +1710,12 @@ fn params(s: &Shared, look: &WaterLook, surface: Option<&WaterSurface>, slopes: 
             owner_map.map_or(0.0, |u| u.shape.x),
             0.0,
         ),
+        held_look: s.held_look.filter(|_| map_on).map_or([Vec4::ZERO; 3], |l| {
+            let mut t = l.table();
+            t[0].w *= f32::from(u8::from(s.whitecaps));
+            t[2].w = 1.0;
+            t
+        }),
     }
 }
 
@@ -1757,6 +1766,22 @@ fn add_rest_sloping(list: &mut Vec<Sloping>, rest: &RestBodies, origin_cell: IVe
             Sloping::add(list, &levels.levels, at, [lo + at, hi + at]);
         }
     }
+}
+
+/// The look of the map's held water nearest to `near` (world XZ): that of the tiles of its own mesh (`tiles`, found by the
+/// shared levels), so a river has one look on both sides of the shore square's edge (BG-350). One at a time: rivers of
+/// different looks in one square all take the nearest's.
+fn held_look<'a>(rest: &RestBodies, tiles: impl Iterator<Item = (&'a Arc<WaterLevels>, WaterLook)> + Clone, near: Vec2) -> Option<WaterLook> {
+    rest.bodies()
+        .iter()
+        .filter_map(|b| {
+            let levels = b.levels.as_ref()?;
+            let look = tiles.clone().find(|(l, _)| Arc::ptr_eq(l, &levels.levels))?.1;
+            let [lo, hi] = levels.levels.bounds()?.map(|p| (p + levels.origin).xz());
+            Some((near.distance(near.clamp(lo, hi)), look))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, look)| look)
 }
 
 /// A sloping water of which tiles show this frame.
@@ -1838,6 +1863,14 @@ fn drive(
     let drawn: Vec<&RestBody> = rest.as_ref().map(|r| r.bodies().iter().filter(|b| b.drawn).collect()).unwrap_or_default();
     let any_drawn = !drawn.is_empty();
     let drawn_levels: Vec<Arc<WaterLevels>> = drawn.iter().filter_map(|b| b.levels.as_ref().map(|l| l.levels.clone())).collect();
+    // Near the shore square, which the ocean draws, else near the camera.
+    let held = rest.as_ref().filter(|_| flow_settings.join_look && level_map.frame.is_some()).and_then(|rest| {
+        let g = sf_coords::GRID_CELL;
+        let eye = || cameras.iter().next().map(|(c, ..)| c.translation().xz() + Vec2::new(frame.origin_cell.x as f32, frame.origin_cell.z as f32) * g);
+        let near = foam_look.as_ref().map(|l| Vec2::new(l.at.x, l.at.y)).or_else(eye)?;
+        let tiles = surfaces.iter().filter_map(|(_, _, _, mesh, ..)| mesh.0.and_then(|m| m.levels.as_ref().map(|l| (l, m.look))));
+        held_look(rest, tiles, near)
+    });
     // The water level map's sloping water (J5): its rest bodies' levels feed the mirror plane like shown
     // sloping meshes do, so a river or lake drawn through the map mirrors in `mirror_plane`.
     if level_map.frame.is_some()
@@ -1902,6 +1935,7 @@ fn drive(
         level_map: level_map.frame.as_ref(),
         drawn_levels,
         any_drawn,
+        held_look: held,
     };
     let mut primary: Option<(u8, WaterParams)> = None;
     let (mut any, mut seen, mut sea_shown) = (false, false, false);

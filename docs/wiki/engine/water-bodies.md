@@ -32,7 +32,9 @@ surface), the join fade being the rest data (flow speed falls to 0 over the mixi
 `RestBody` carries its network's `WaterLevels` (`sf_water_bevy::RestLevels`, `RestBodies::set_levels`, same `Arc` as
 the mesh tiles); `drive`'s `Sloping` list adds them (`add_rest_sloping`, shifted into render space under the floating
 origin) so `mirror_plane` picks the river/lake plane, and the fragment scales the SSPR hit by `mirror_share` there
-(`(1 - sea_share) * weight`; the sea and the shore window keep all of it). The map flow's ripple pattern is anchored
+(`(1 - sea_share) * weight`; the sea and the shore window keep all of it). By the same share it takes the river's own
+colour, clearness and roughness (`held_look` in `lib.rs`, `look_with_held`; `water.join.look`, BG-350): those of the body's
+tiles, one river at a time, the nearest to the shore square. The map flow's ripple pattern is anchored
 at the clipmap's Lagrangian point (render space), so a floating-origin move shifts its phase on map water. J6 turns
 the shore input's flow (the solver's local axes) to world XZ by the window's `axes` before writing map channel B, as
 the rest input and the CPU `ShoreSurface` do (a turned window's flow was rotated by its frame angle before).
