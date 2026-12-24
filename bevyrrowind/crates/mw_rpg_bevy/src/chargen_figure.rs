@@ -7,6 +7,8 @@
 //! - It wears what the character will: over a running game what the player wears, else the `player` record's own clothes;
 //!   never what covers or hides the head or the hair ([`bare_head`]): those are being picked.
 //! - The shots are `inv.framing` rows: slot `chargen_<step>` for the open tab, else `chargen`.
+//! - In the windows it is there while the open one has a picture; its shot is slot `chargen_window_<window>`, and its body is turned as
+//!   the slider stands (`sf_ui::turn`). The body, not the root: camera and lights go with the root.
 //! - It goes with the screen's [`ChargenHost`], however that goes. Without a screen nothing here runs.
 
 use bevy_app::prelude::*;
@@ -14,7 +16,8 @@ use bevy_camera::visibility::RenderLayers;
 use bevy_color::LinearRgba;
 use bevy_ecs::prelude::*;
 use bevy_log::warn;
-use bevy_math::Vec2;
+use bevy_math::{Quat, Vec2};
+use bevy_transform::components::Transform;
 use mw_actors::NPC_KIND;
 use mw_boot_bevy::hot_reload::LiveRecords;
 use mw_game_core::player::PlayerAvatar;
@@ -26,7 +29,7 @@ use sf_records::{RecordDb, RecordId};
 use sf_stage_bevy::{StageShot, StageView};
 use sf_tunables_bevy::Tunables;
 use sf_ui_inventory::FramingDef;
-use sf_ui_screens::{ChargenScreen, ChargenScreenParts, ScreenSystems};
+use sf_ui_screens::{ChargenScreen, ChargenScreenParts, ChargenWindowsParts, ChargenWindowsScreen, ScreenSystems};
 
 use crate::chargen_screen::ChargenHost;
 use crate::inventory_ui::{InventoryCameraSettings, shot_of};
@@ -51,7 +54,7 @@ struct Shown {
 pub(crate) fn add(app: &mut App) {
     app.add_observer(strike).add_systems(
         Update,
-        (dress.before(CharacterSystems), (preview, stage).chain().after(CharacterSystems))
+        (dress.before(CharacterSystems), (preview, turn, stage).chain().after(CharacterSystems))
             .after(ScreenSystems::Sync)
             .run_if(any_with_component::<ChargenHost>.and_then(resource_exists::<Characters>)),
     );
@@ -66,16 +69,29 @@ fn strike(gone: On<Remove<ChargenHost>>, mut commands: Commands, shown: Query<&S
 }
 
 /// The figure has the body of the picks.
-#[allow(clippy::needless_pass_by_value)] // system parameters
+#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
 fn dress(
     mut commands: Commands,
     characters: Res<Characters>,
     stats: Option<Res<MwStats>>,
-    mut screens: Query<(Entity, &ChargenHost, Option<&mut Shown>), Changed<ChargenHost>>,
+    mut screens: Query<(Entity, Ref<ChargenHost>, Option<&mut Shown>, Has<ChargenScreen>, Option<&ChargenWindowsScreen>)>,
     avatars: Query<&Character, With<PlayerAvatar>>,
 ) {
     let Some(stats) = stats else { return };
-    for (screen, host, shown) in &mut screens {
+    for (screen, host, shown, tabs, windows) in &mut screens {
+        let pictured = windows.is_some_and(|w| w.turned().is_some());
+        if !tabs && !pictured {
+            if let Some(shown) = shown {
+                commands.entity(shown.figure).try_despawn();
+                commands.entity(screen).try_remove::<Shown>();
+            }
+            continue;
+        }
+        // A window may have got its picture after the last pick.
+        let new = pictured && shown.is_none();
+        if !host.is_changed() && !new {
+            continue;
+        }
         let person = host.draft().and_then(|i| i.person(&stats.db));
         if person.is_none() || shown.as_ref().is_some_and(|s| s.person == person) {
             continue;
@@ -129,6 +145,19 @@ fn preview(mut commands: Commands, bodies: Query<&CharacterBody, (With<ChargenFi
     }
 }
 
+/// The body is turned as the slider of its window stands. A new body stands straight, so what it has is looked at, not a change.
+fn turn(screens: Query<(&ChargenWindowsScreen, &Shown)>, bodies: Query<&CharacterBody>, mut places: Query<&mut Transform>) {
+    for (screen, shown) in &screens {
+        let (Some(turned), Ok(dressed)) = (screen.turned(), bodies.get(shown.figure)) else { continue };
+        let wanted = Quat::from_rotation_y(sf_ui::turn::angle(turned));
+        if let Ok(mut place) = places.get_mut(dressed.body)
+            && place.rotation != wanted
+        {
+            place.rotation = wanted;
+        }
+    }
+}
+
 /// The rows to try for `step`: its own, then the whole body's, each by `order`.
 pub(crate) fn rows<'a>(db: &'a RecordDb, step: Option<&str>) -> Vec<&'a FramingDef> {
     let of = |slot: RecordId| {
@@ -144,7 +173,7 @@ pub(crate) fn rows<'a>(db: &'a RecordDb, step: Option<&str>) -> Vec<&'a FramingD
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::type_complexity)] // system parameters
 fn stage(
     mut commands: Commands,
-    mut screens: Query<(&ChargenHost, &ChargenScreen, &ChargenScreenParts, &mut Shown)>,
+    mut screens: Query<(&ChargenHost, Option<(&ChargenScreen, &ChargenScreenParts)>, Option<&ChargenWindowsParts>, &mut Shown)>,
     dressed: Query<(), With<CharacterBody>>,
     views: Query<&StageView>,
     bones: BodyBones,
@@ -154,11 +183,16 @@ fn stage(
 ) {
     let Some(db) = live.as_deref().map(|l| &l.0).or_else(|| stats.as_deref().map(|s| &s.db)) else { return };
     let settings = settings.map(|s| *s).unwrap_or_default();
-    for (host, screen, parts, mut shown) in &mut screens {
+    for (host, tabs, windows, mut shown) in &mut screens {
+        let (node, step) = match (tabs, windows.and_then(ChargenWindowsParts::picture)) {
+            (Some((screen, parts)), _) => (parts.figure(), host.step(screen.tab()).map(str::to_owned)),
+            (None, Some(picture)) => (picture, host.window().map(|w| format!("window_{}", host.flow.windows[w].id))),
+            (None, None) => continue,
+        };
         if !dressed.contains(shown.figure) {
             continue;
         }
-        let found = rows(db, host.step(screen.tab())).into_iter().find_map(|f| shot_of(f, |name| bones.find_on(shown.figure, name)));
+        let found = rows(db, step.as_deref()).into_iter().find_map(|f| shot_of(f, |name| bones.find_on(shown.figure, name)));
         let Some(shot) = found.or(shown.shot) else { continue };
         let shot = shown.shot.filter(|l| settles(l, &shot, settings.shot_slack_m)).unwrap_or(shot);
         shown.shot = Some(shot);
@@ -173,8 +207,46 @@ fn stage(
             glow_scale: Vec2::new(row.glow_strength, row.glow_reach),
             frame: Vec2::ONE,
         };
-        if views.get(parts.figure()).ok() != Some(&view) {
-            commands.entity(parts.figure()).try_insert(view);
+        if views.get(node).ok() != Some(&view) {
+            commands.entity(node).try_insert(view);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sf_character::OutfitKey;
+    use sf_character_bevy::{OutfitCacheKey, SmoothBodies};
+    use sf_ui_screens::{ChargenFigure as Picture, ChargenWindowsModel};
+
+    use super::*;
+
+    #[derive(Resource, Default)]
+    struct Written(usize);
+
+    /// The body has the slider's angle, written only when it is another; a new body gets it too.
+    #[test]
+    fn the_body_turns_with_the_slider_and_only_then() {
+        let mut app = App::new();
+        app.init_resource::<Written>().add_systems(Update, (turn, |q: Query<(), Changed<Transform>>, mut w: ResMut<Written>| w.0 = q.iter().count()).chain());
+        let body = app.world_mut().spawn(Transform::default()).id();
+        let key = OutfitCacheKey { skeleton: String::new(), outfit: OutfitKey(0), lod: 0, shape: 0, bodies: SmoothBodies::default(), roles: false };
+        let dressed = CharacterBody { body, skeleton: String::new(), key, outfit: std::sync::Arc::default(), meshes: Vec::new(), cloth_joints: Vec::new() };
+        let figure = app.world_mut().spawn(dressed).id();
+        let model = ChargenWindowsModel { figure: Some(Picture { shown: true, turned: 600, ..Picture::default() }), ..ChargenWindowsModel::default() };
+        let screen = app.world_mut().spawn((ChargenWindowsScreen::new(model), Shown { figure, person: None, shot: None })).id();
+        let off = |app: &App, body, wanted| app.world().get::<Transform>(body).unwrap().rotation.angle_between(Quat::from_rotation_y(wanted));
+        for (to, wanted) in [(600.0, 0.632_09), (0.0, -std::f32::consts::PI), (500.0, 0.003_14), (999.0, std::f32::consts::PI)] {
+            app.world_mut().get_mut::<ChargenWindowsScreen>(screen).unwrap().turn(to);
+            app.update();
+            assert!(off(&app, body, wanted) < 1e-3, "{to}");
+            app.update();
+            assert_eq!(app.world().resource::<Written>().0, 0, "nothing written while it stands");
+        }
+        let next = app.world_mut().spawn(Transform::default()).id();
+        app.world_mut().get_mut::<CharacterBody>(figure).unwrap().body = next;
+        app.world_mut().get_mut::<ChargenWindowsScreen>(screen).unwrap().turn(600.0);
+        app.update();
+        assert!(off(&app, next, 0.632_09) < 1e-3);
     }
 }

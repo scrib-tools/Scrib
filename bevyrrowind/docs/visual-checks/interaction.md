@@ -175,6 +175,13 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 - Reachable (headless): `mw_rpg_bevy` `journal_open` `page_tests` (J, Back, the pause menu's entry, a quest followed with the mouse through the camera), `mw_interaction_bevy` `the_shipped_map_and_journal_are_held_by_...`.
 - Ask (yes/no): (1) Does it look held in your hands, one under each page? (2) Is the text readable at noon and at 23:00? (3) Do you find a quest and follow it without searching? (4) Is it right that the world goes on while you read?
 
+### IN-READ-page: a book or note of the world in your hands (`owner_launch.sh view "Seyda Neen, Census and Excise Office" --set reading.hand.enabled=true`; journal-in-hand.md)
+- Kind: in the real world, awaiting owner (2026-12-24, first look, rough). Off in the game; console, live: `reading.hand.enabled true` or `false` (the next opening).
+- Do: weapon away, E on a book or a note that lies there. Previous and Next with the mouse, Close or Escape; look where it lay. Again, then Take. Any place with books and notes does; which lie in this one was not checked (no install here).
+- Built: a flat sheet in both hands, two pages for a book, one for a note, no model of a book, no sound; the world goes on. A weapon drawn, carrying, swimming, or a text from the bag: the window as before, which pauses. A hit closes it.
+- Reachable (headless): `mw_rpg_bevy` `reading_page_tests` (the press on a copy, turning and Take with the mouse through the camera, each way out).
+- Ask (yes/no): (1) Does it look as if you had picked it up? (2) Is the text readable? (3) Is a note that turns instead of scrolling right? (4) Is it right that the world goes on while you read?
+
 ### IN-OU-grip: Grip lab, props held on their guessed grips (`owner_launch.sh scene level-grip-lab`; OU5a)
 - Kind: test scene `level-grip-lab` (dev build), noon, clear; the player starts at the table in third person (Tab if the view is first person). On the table: cup, bottle, book, repair hammer, bucket, broom; a chair and a stool beside it; Fargoth to the east. Kit keys (`levels/grip-lab.kit.ron`): `Alt+5` NPC fetches the bucket for me, `Alt+6` object-use data loaded; Insert opens the panel. Grab and put down with the game's Carry (Q on a loose item, then E).
 - Built: no use clips yet: each prop rides the hand on its `object_use.ron` grip (IN35 kinematic attach, finger poses), all Guess. Saving `bevyrrowind/base/records/object_use.ron` (in the checkout the dev build was compiled from: it reads that folder from disk) rebuilds the table; the kit's toast says `object_use.ron reloaded: N uses, K issues` and a held prop takes the new grip next frame.

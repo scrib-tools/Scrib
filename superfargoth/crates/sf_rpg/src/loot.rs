@@ -96,18 +96,21 @@ pub fn register_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
     db.register_serde::<LootData>(LOOT_RECORD)
 }
 
-/// A list or an entry that was left out, or a list too large to be drawn whole, and why. Shown: kind, record, field and cure.
+/// A list or an entry that was left out, or a list too large to be drawn whole, and why. Shown: kind, record, field, cure
+/// and source.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LootIssue {
     pub id: RecordId,
     pub message: String,
     /// The content source that wrote what is wrong.
     pub by: String,
+    /// Nothing was left out: it only may give less than it asks for, so a host tells it and goes on.
+    pub harmless: bool,
 }
 
 impl fmt::Display for LootIssue {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{LOOT_RECORD} `{}`: {}", self.id, self.message)
+        write!(f, "{LOOT_RECORD} `{}`: {} (written by {})", self.id, self.message, self.by)
     }
 }
 
@@ -163,7 +166,7 @@ impl LootTables {
     pub fn build(db: &RecordDb, item: impl Fn(&RecordId) -> bool, resolver: &dyn FactResolver) -> (Self, Vec<LootIssue>) {
         let mut out = Self::default();
         let mut issues = Vec::new();
-        let mut tell = |id: &RecordId, by: SourceId, message: String| issues.push(LootIssue { id: id.clone(), message, by: db.source(by).name.clone() });
+        let mut tell = |id: &RecordId, by: SourceId, message: String| issues.push(LootIssue { id: id.clone(), message, by: db.source(by).name.clone(), harmless: false });
         let mut read = Vec::new();
         for (id, data) in db.iter::<LootData>() {
             match out.head(data, resolver) {
@@ -185,7 +188,7 @@ impl LootTables {
         for (by, at, name, entry) in entries {
             let id = read[at].0;
             match out.entry(entry, &item, resolver) {
-                Ok(Entry { gives: Gives::List(to), .. }) if out.reaches(to, at) => {
+                Ok(Entry { gives: Gives::List(to), weight: 1.., .. }) if out.reaches(to, at) => {
                     tell(id, by, format!("entries.{name}: `{}` leads back to this list; one of them must not name the other", read[to].0));
                 }
                 Ok(entry) => out.lists[at].entries.push(Entry { name: name.clone(), ..entry }),
@@ -199,7 +202,8 @@ impl LootTables {
             let inner = out.lists[at].entries.iter().any(|e| matches!(e.gives, Gives::List(l) if looks[l] > Some(MAX_ROLLS.into())));
             if most > MAX_ROLLS.into() && !inner {
                 let by = db.entry::<LootData>(id).expect("a list of this load").last_touched_by();
-                tell(id, by, format!("may take {most} draws at once with the lists it names; after {MAX_ROLLS} it gives what it has by then"));
+                let message = format!("may take {most} draws at once with the lists it names; after {MAX_ROLLS} it gives what it has by then");
+                issues.push(LootIssue { id: (*id).clone(), message, by: db.source(by).name.clone(), harmless: true });
             }
         }
         (out, issues)
@@ -230,7 +234,7 @@ impl LootTables {
         Condition::parse_all(texts, &mut self.facts, resolver).map_err(|(i, e)| format!("[{i}] `{}`: {e}", texts[i]))
     }
 
-    /// Whether list `from` is `to` or draws from it, over any number of lists.
+    /// Whether list `from` is `to` or draws from it, over any number of lists. What has weight 0 is never drawn.
     fn reaches(&self, from: usize, to: usize) -> bool {
         let (mut seen, mut next) = (vec![false; self.lists.len()], vec![from]);
         while let Some(at) = next.pop() {
@@ -238,7 +242,7 @@ impl LootTables {
                 return true;
             }
             if !std::mem::replace(&mut seen[at], true) {
-                next.extend(self.lists[at].entries.iter().filter_map(|e| if let Gives::List(l) = e.gives { Some(l) } else { None }));
+                next.extend(self.lists[at].entries.iter().filter(|e| e.weight > 0).filter_map(|e| if let Gives::List(l) = e.gives { Some(l) } else { None }));
             }
         }
         false

@@ -26,7 +26,7 @@ Kit(
     ]),
   ],
   checks: [
-    ( id: "BW-far", look_for: "cameras ridge, clearing, skyline, overview, wood, about 20 s at each new place while it fills in; near trees end at about 200 m, tree pictures go over into the far forest between about 2 and 4 km", questions: [
+    ( id: "BW-far", look_for: "cameras glade, ridge, clearing, skyline, overview, wood, about 20 s at each new place while it fills in; near trees end at about 200 m, tree pictures go over into the far forest between about 2 and 4 km", questions: [
       "From the ridge and the overview: does it read as one forest to the horizon, with no bare ring and no ring of another colour?",
       "Wood, walking forward: do trees turn from pictures into near trees without a gap or a jump you notice?",
       "Skyline and clearing: is the raised outline of the wooded ridge acceptable, and does the forest stop cleanly at the clearing and below the bare tops?",

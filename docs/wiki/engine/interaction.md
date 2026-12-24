@@ -257,14 +257,16 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   so Lean shows only with lean clips. Sleep claims the bed's offered `lie` slot and writes `RestRequested` once lying
   (`SeatUse.rest`), else at once. A wall lean spot is data (`mw/lean_wall`, bound by a level or mod): a level object naming a def in its `interact` hook is indexed with it at the object's frame (`sf_level_bevy/src/points.rs`; the player aims at an object with a collider: `mw_exterior_bevy` `level::spawn` lists its body in `mw_player_bevy::FocusBodies`, read by the focus ray before the streamed placements, with a name from the text key `object-<def id>`; a spot without a collider, as the lean wall's mat, stays the NPCs'). Test scene: `level-pose-lab`, proofs `pose_lab::tests` and `mw_walkers_bevy` `slot_use_real_tests` (`--ignored`, own bake via `mw_bake::proof`).
 - **Swing doors.** Core `DoorState` (`sf_interaction/src/door.rs:42`: toggle, smoothstep leaf, close-behind poll).
-  Shell `Doors` (`sf_interaction_bevy/src/door.rs:82`): `door_default` (`door.rs:243`) toggles on
-  `open` / `close`, `plan` and `commit` (`door.rs:279`, `door.rs:320`) step the leaf on the fixed tick and write
+  Shell `Doors` (`sf_interaction_bevy/src/door.rs:85`): `door_default` (`door.rs:263`) toggles on
+  `open` / `close`, `plan` and `commit` (`door.rs:324`, `door.rs:369`) step the leaf on the fixed tick and write
   `DoorChanged` / `DoorMoved`. With the `physics` feature `sf_interaction_bevy/src/door_body.rs` moves the
-  kinematic body (`move_bodies` `:192`), holds a step that would touch a character (`block_sweeps` `:160`; it sees
-  characters through their `CharacterCapsule`) and turns the visuals (`follow_pivots` `:246`). A host lists each resident
-  door in `DoorBodies` (`:84`: closed pose, and its own body or the streamed one) and puts a `DoorPivot` on what is
+  kinematic body (`move_bodies` `:206`), holds a step that would touch a character (`block_sweeps` `:174`; it sees
+  characters through their `CharacterCapsule`) and turns the visuals (`follow_pivots` `:274`). A host lists each resident
+  door in `DoorBodies` (`:87`: closed pose, and its own body or the streamed one) and puts a `DoorPivot` on what is
   drawn. The game's `DoorHook` does that and saves the rest state to the placement overlay
   (`mw_interaction_bevy/src/door.rs:314`, owner `door`).
+  At rest nothing starts (`DoorsRun`): `Doors` lists the doors that move or wait to close, and `follow_pivots` looks only at
+  doors with a cause (a step, a rest, a new body, pivot or listing, an index change) until the body stands at the leaf.
 - **Rest screen** (built 2026-12-20): `RestRequested` (a bed) or the pause menu's Rest / Wait entry (no key) opens `mw_rpg_bevy/src/rest.rs`'s screen; rules and tunables in `superfargoth/docs/specs/rest.md`. The place's
   rule `RestPlace` follows the player's cell (`mw_rpg_bevy/src/place.rs`): a `RESTING_IS_ILLEGAL` cell offers Wait only, a bed still sleeps.
 - **Rest hook.** An approved `VERB_SLEEP` (`sf_interaction/src/rest.rs:10`) use writes one `RestRequested`

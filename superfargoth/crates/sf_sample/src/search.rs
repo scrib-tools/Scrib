@@ -60,13 +60,29 @@ pub(crate) struct Loot {
     tables: LootTables,
 }
 
+/// The numbers of the games this run begins. No save holds it, so a loaded game does not decide what the next one finds.
+#[derive(Resource)]
+pub(crate) struct Games(u64);
+
+impl Games {
+    /// The next game's number.
+    pub fn next(&mut self) -> u64 {
+        self.0 = seed(&[self.0]);
+        self.0
+    }
+}
+
 impl Loot {
     /// # Errors
     /// A list names what is not there or asks for what the sample does not know; the message names it.
     pub fn read(records: &RecordDb, known: &Known) -> Result<Self, String> {
         let (tables, issues) = LootTables::build(records, |id| known.items.0.contains_key(id), &NoResolver);
-        if !issues.is_empty() {
-            return Err(issues.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n"));
+        let (told, wrong): (Vec<_>, Vec<_>) = issues.iter().partition(|i| i.harmless);
+        for issue in told {
+            warn!("{issue}");
+        }
+        if !wrong.is_empty() {
+            return Err(wrong.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n"));
         }
         let facts = tables.facts();
         if let Some((list, key)) = tables.asks().into_iter().find(|(_, k)| !facts.spec(*k).is_some_and(|spec| state_fact(spec, known))) {
@@ -90,14 +106,6 @@ pub struct Searched {
     pub done: BTreeSet<PlacementId>,
 }
 
-impl Searched {
-    /// The number of the game begun after this one: another one, and the same each time from the same.
-    #[must_use]
-    pub fn next(&self) -> u64 {
-        seed(&[self.seed])
-    }
-}
-
 /// A container that stands in the level.
 #[derive(Component)]
 pub(crate) struct Chest {
@@ -110,6 +118,7 @@ pub(crate) struct Chest {
 pub(crate) fn add(app: &mut App, loot: Loot, seed: u64) {
     app.insert_resource(loot)
         .insert_resource(Searched { seed, ..default() })
+        .insert_resource(Games(seed))
         .add_systems(Update, (search.after(ActivationSystems::Default), offer.run_if(resource_changed::<Searched>.or_else(any_match_filter::<Or<(Added<Chest>, Added<Placed>, Added<PhysicsHeld>)>>))).chain());
 }
 

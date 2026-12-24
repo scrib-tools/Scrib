@@ -180,12 +180,19 @@ pub struct RunCx<'a> {
 
 /// Reads products by digest, from any thread ([`RunCx::product_reader`]). It records nothing: ask only for
 /// digests this run got from [`RunCx::product_digest`], or the product has a dependency no trace knows.
-#[derive(Clone, Copy, Debug)]
-pub struct ProductReader<'a>(&'a Store);
+#[derive(Clone, Debug)]
+pub struct ProductReader<'a> {
+    store: &'a Store,
+    pins: Vec<Arc<Pin>>,
+}
 
 impl ProductReader<'_> {
     pub fn get(&self, digest: &Digest) -> Result<Vec<u8>, BakeError> {
-        Ok(self.0.get(digest)?)
+        // A digest names the bytes, so any store that has them will do: a pinned product is in its pin's alone.
+        let has = |s: &&Store| s.contains(digest);
+        let pinned = || self.pins.iter().map(|pin| pin.store()).find(has);
+        let own = self.pins.is_empty() || has(&self.store);
+        Ok(if own { self.store } else { pinned().unwrap_or(self.store) }.get(digest)?)
     }
 }
 
@@ -193,7 +200,7 @@ impl<'a> RunCx<'a> {
     /// For a step over many products: record each with [`RunCx::product_digest`], then read them in parallel
     /// here. Both together record what [`RunCx::product`] does.
     pub fn product_reader(&self) -> ProductReader<'a> {
-        ProductReader(&self.baker.store)
+        ProductReader { store: &self.baker.store, pins: self.baker.pins() }
     }
 
     /// A file's bytes. When this build had to read the file to hash it (a cold bake), these are the bytes it hashed,
@@ -825,7 +832,8 @@ impl Baker {
     }
 
     /// The part of the cache key known before running: the override file, or
-    /// the step, its parameters and its planned inputs.
+    /// the step, its parameters and its planned inputs. A file read for it goes
+    /// to the build's `handover`.
     fn static_key(
         &self,
         step: &dyn Step,

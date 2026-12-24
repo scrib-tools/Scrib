@@ -289,11 +289,11 @@ fn new_player(world: &mut World, stats: &MwStats, rules: &Rules, owner: StatOwne
 }
 
 /// The character `identity` would start as, on nobody: the sheet and the start spells' ids. The code a new game
-/// starts with, so a creation screen shows what it gives. `None` without stats.
-pub fn preview(world: &mut World, identity: &PlayerIdentity) -> Option<(Stats, Vec<RecordId>)> {
-    let stats = world.get_resource::<MwStats>().cloned()?;
+/// starts with, so a creation screen shows what it gives. `stats`: with the records they name, also one not made yet
+/// ([`crate::chargen_made::with_class`]). `None` without rules.
+pub fn preview(world: &mut World, stats: &MwStats, identity: &PlayerIdentity) -> Option<(Stats, Vec<RecordId>)> {
     let rules = world.get_resource::<StatRules>().cloned()?;
-    let (sheet, _) = new_player(world, &stats, &rules.0, StatOwner::Player(HOST_KEY), Some(identity));
+    let (sheet, _) = new_player(world, stats, &rules.0, StatOwner::Player(HOST_KEY), Some(identity));
     Some((sheet, stats.player_spells(Some(identity))))
 }
 

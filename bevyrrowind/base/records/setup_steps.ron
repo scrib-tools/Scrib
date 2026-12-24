@@ -1,0 +1,43 @@
+// What has to be there before the game can run (`ui.setup_step`, docs/specs/setup.md): the setup screen of the first start goes through it.
+// Read from this folder alone, before there is a profile: a mod's records come too late for it. Texts: l10n `setup-*`.
+[
+  // The player may give the installation or its Data Files, so each path is given for either place.
+  // `holds`: a folder without its content file is refused. `expects`: a missing archive is told and may be gone on from, for its files may
+  // lie unpacked in the folder, or the game may not list its content file.
+  define(kind: "ui.setup_step", id: "morrowind", value: (
+    label: "setup-morrowind",
+    note: "setup-morrowind-note",
+    order: 0,
+    kind: Folder(
+      holds: ["Data Files/Morrowind.esm", "Morrowind.esm"],
+      missing: "setup-morrowind-missing",
+      expects: [
+        (path: "Data Files/Morrowind.bsa", beside: "Data Files/Morrowind.esm"),
+        (path: "Data Files/Tribunal.bsa", beside: "Data Files/Tribunal.esm"),
+        (path: "Data Files/Bloodmoon.bsa", beside: "Data Files/Bloodmoon.esm"),
+        (path: "Morrowind.bsa", beside: "Morrowind.esm"),
+        (path: "Tribunal.bsa", beside: "Tribunal.esm"),
+        (path: "Bloodmoon.bsa", beside: "Bloodmoon.esm"),
+      ],
+    ),
+  )),
+  // `stages`: the phases of `bevyrrowind bake`, in its order (mw_boot_bevy bake.rs). `places` and `distance` are many parts side by
+  // side and weigh what the longest way through them does. Weights are guesses beside each other, about seconds,
+  // until a whole run is timed: the command prints what each phase took.
+  define(kind: "ui.setup_step", id: "world", value: (
+    label: "setup-world",
+    note: "setup-world-note",
+    order: 1,
+    kind: Work(
+      run: "bake",
+      needs: ["morrowind"],
+      stages: [
+        (id: "content", label: "setup-stage-content", weight: 10),
+        (id: "models", label: "setup-stage-models", weight: 200),
+        (id: "places", label: "setup-stage-places", weight: 350),
+        (id: "distance", label: "setup-stage-distance", weight: 150),
+        (id: "finish", label: "setup-stage-finish", weight: 5),
+      ],
+    ),
+  )),
+]
