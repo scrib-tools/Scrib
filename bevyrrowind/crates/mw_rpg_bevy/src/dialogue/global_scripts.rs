@@ -274,6 +274,9 @@ pub struct GlobalScripts {
     undisturbed: bool,
     /// Scripts the last tick ran.
     runs: usize,
+    /// What the last tick applied, in order.
+    #[cfg(test)]
+    pub(super) last_ops: String,
     /// Per script, its first call that does not run yet: such a script leaves its object's default use alone.
     missing: HashMap<String, String>,
 }
@@ -346,6 +349,8 @@ impl GlobalScripts {
             version: 0,
             undisturbed: false,
             runs: 0,
+            #[cfg(test)]
+            last_ops: String::new(),
             missing,
         };
         scripts.publish(rpg, true);
@@ -579,7 +584,9 @@ impl GlobalScripts {
         // What the applied ops make of the state may differ from what the runs saw of them.
         self.version += u64::from(moved || changed);
         #[cfg(test)]
-        LAST_OPS.with(|last| *last.borrow_mut() = format!("{ops:?}"));
+        {
+            self.last_ops = format!("{ops:?}");
+        }
         for op in ops {
             // Journal and topic events reach the journal screen on its next change check.
             let _ = rpg.apply(None, &ctx, op, sheets);
@@ -640,12 +647,6 @@ impl GlobalScripts {
             }
         }
     }
-}
-
-#[cfg(test)]
-thread_local! {
-    /// What the last [`GlobalScripts::tick`] applied, in order.
-    pub(super) static LAST_OPS: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
 }
 
 /// Whether `op` writes a variable, or a queue whose sender looks for itself every frame: nothing that follows a changed

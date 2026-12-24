@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bevy_app::prelude::*;
+use bevy_ecs::change_detection::DetectChangesMut as _;
 use bevy_time::{Fixed, Time, TimePlugin, TimeUpdateStrategy};
 use mw_rpg::{NoSheets, UseVerb};
 use sf_records::RecordDb;
@@ -18,7 +19,6 @@ use tes3::esp::{
     StartScript,
 };
 
-use super::global_scripts::LAST_OPS;
 use super::local_scripts::{RegionCell, ScriptRegion};
 use super::{GlobalScripts, Rpg, id};
 
@@ -179,13 +179,12 @@ fn play(rest: bool, seed: u64, ticks: u32) -> (Vec<String>, usize) {
         if menu {
             open_menu(&mut app);
         }
-        LAST_OPS.with(|ops| ops.borrow_mut().clear());
         app.update();
         total += runs(&app);
         let rpg = app.world().resource::<Rpg>();
         let mut globals: Vec<_> = rpg.state.globals.iter().map(|(k, v)| format!("{k}={v}")).collect();
         globals.sort();
-        let mut line = LAST_OPS.with(|ops| ops.borrow().clone());
+        let mut line = app.world().resource::<GlobalScripts>().last_ops.clone();
         let coins = rpg.state.pc.loadout.count(&id("r_coin"));
         write!(line, "\n{globals:?} {coins} {}", rpg.state.world.quests.stage(&id("r_quest"))).unwrap();
         for (i, (name, _)) in PLACED.iter().enumerate() {
@@ -203,15 +202,22 @@ fn open_menu(app: &mut App) {
 
 #[test]
 fn resting_scripts_play_like_scripts_that_run_in_every_tick() {
+    let mut kinds =
+        ["Journal", "AddItem", "RemoveItem", "MessageBox", "Activate", "DeathSeen", "SetLocal", "SetGlobal"].map(|k| (k, 0));
     for seed in 1..=6 {
         let (always, all) = play(false, seed, 400);
         let (resting, some) = play(true, seed, 400);
         for (tick, (a, b)) in always.iter().zip(&resting).enumerate() {
             assert_eq!(a, b, "seed {seed}, tick {tick}");
         }
-        assert!(always.iter().any(|t| t.contains("Journal")) && always.iter().any(|t| t.contains("AddItem")), "it played");
+        for (kind, n) in &mut kinds {
+            *n += always.iter().filter(|t| t.lines().next().unwrap_or_default().contains(*kind)).count();
+        }
         assert!(some * 10 < all * 7, "seed {seed}: {some} of {all} runs");
+        println!("seed {seed}: {some} of {all} runs");
     }
+    println!("ticks with an op of each kind: {kinds:?}");
+    assert!(kinds.iter().all(|(_, n)| *n > 0), "every kind of op was played: {kinds:?}");
 }
 
 /// Fifty scripts that wait: none runs again until the variable they read changes, then each runs once.
