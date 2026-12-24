@@ -214,7 +214,9 @@ pub const WINDOWS: &[SizeCase] = &[
     SizeCase { name: "inventory count", open: inventory_count },
     SizeCase { name: "container", open: container },
     SizeCase { name: "trade", open: trade },
-    SizeCase { name: "service list", open: service_list },
+    SizeCase { name: "service list", open: |w, long| service_list(w, long, 4) },
+    SizeCase { name: "service list empty", open: |w, long| service_list(w, long, 0) },
+    SizeCase { name: "service list fifty", open: |w, long| service_list(w, long, 50) },
     SizeCase { name: "craft", open: craft },
     SizeCase { name: "compose", open: |w, long| compose(w, long, false) },
     SizeCase { name: "compose question", open: |w, long| compose(w, long, true) },
@@ -413,17 +415,23 @@ fn trade(w: &mut World, long: bool) -> Entity {
     open(w, "container", TradeScreen::new(view).with_title(pick(long, "Trader", LONG_NAME)))
 }
 
-fn service_list(w: &mut World, long: bool) -> Entity {
+/// Something to mend, to learn, a way to go, something too dear, over again up to `rows`.
+fn service_list(w: &mut World, long: bool, rows: usize) -> Entity {
     let label = |i: usize, plain: &str| LabelRef(id(&name(long, i, plain)));
-    let entry = |i: usize, plain: &str, price, detail| ServiceEntry { id: EntryId(id(plain)), label: label(i, plain), detail, price, state: EntryState::Available };
-    let mut view = ServiceListView::new(ActorKey(7), ServiceKind(id("train")), label(0, "trainer"), 1.0, 10.0);
+    let entry = |i: usize| {
+        let (plain, price, detail) = match i % 4 {
+            0 => ("Worn hat", 10, EntryDetail::Item { holder: sf_rpg::Holder::Player(PlayerId::HOST), stack: sf_rpg::StackId(u32::try_from(i).unwrap_or(0)), condition: 30, max: 100 }),
+            1 => ("Rowing", 40, EntryDetail::Stat { stat: id("rowing"), current: 20, next: 21 }),
+            2 => ("Harrow Bridge", 20, EntryDetail::Destination { place: label(i + 1, "The old landing"), hours: 2 }),
+            _ => ("Bright light", 999, EntryDetail::Text(label(i, "Light for 30 s"))),
+        };
+        ServiceEntry { id: EntryId(id(&format!("row {i}"))), label: label(i, plain), detail, price, state: EntryState::Available }
+    };
+    let mut view = ServiceListView::new(ActorKey(7), ServiceKind(id("train")), label(0, "Services"), 1.0, 10.0);
     view.set_player_gold(100);
-    view.set_entries(vec![
-        entry(0, "cheap", 10, EntryDetail::Text(label(1, "note"))),
-        entry(2, "dear", 999, EntryDetail::Text(label(0, "note"))),
-        entry(1, "trip", 20, EntryDetail::Destination { place: label(1, "town"), hours: 2 }),
-    ]);
-    open(w, "inventory", ServiceListScreen::new(view))
+    view.set_entries((0..rows).map(entry).collect());
+    let pictures = (0..rows).step_by(4).map(|i| (EntryId(id(&format!("row {i}"))), ListPicture::image("demo/hat.png"))).collect();
+    open(w, "inventory", ServiceListScreen::new(view).with_pictures(pictures))
 }
 
 /// A making screen: things to add, four places, a result of some lines.

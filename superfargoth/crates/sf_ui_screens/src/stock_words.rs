@@ -183,6 +183,11 @@ stock_words!(ServiceLabels, not texts {
     bought: "service-bought",
     too_expensive: "service-too-expensive",
     hours: "service-hours",
+    travel_time: "service-travel-time",
+    level: "service-level",
+    level_change: "service-level-change",
+    condition: "service-condition",
+    gold_left: "service-gold-left",
     no_entries: "service-empty",
     close: "service-close",
 });

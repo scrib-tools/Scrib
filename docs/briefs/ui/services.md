@@ -28,4 +28,9 @@ then the deal: what you buy with its total, what you sell with its total, the ba
 - The line of keys for the mouse too (your point 2): these screens have no Close button and wait for it. Until then a mouse player leaves with Esc.
 
 ## State
-Design only. Nothing built.
+**Lists: built** (`S/service_list.rs`, host `H/service_list_screen.rs`, words `service-*`, demo pages "service list", "empty", "fifty"). As designed, and: a row that scrolls under a
+mouse at rest does not take the focus; the words for Confirm are Learn, Travel, Repair, Buy; the condition is a bar with its percent.
+**Barter: not built.** `S/trade.rs` is still the old window with its Cancel button. The decisions for it are in "The design" above; also decided: `TradeFocus::Cancel` goes from `sf_rpg_ui`
+too, the focus falls back to Accept, `Tooltip` is no longer used there, `SplitDialog` and the drag ghost stay, both panes and `TradeBarRoot` stay drop targets. A trap: the filter
+`CentredWindow` in `mw_rpg_bevy/src/inventory_ui.rs` still names `TradeScreen`; it skips a root that is placed absolutely, as `kit::full_screen` is.
+Nobody has seen the lists in the running game.

@@ -1,8 +1,8 @@
-//! The service list screen (services.md "Screens"), over `sf_rpg_ui`'s [`ServiceListView`]:
-//! a title, the player's gold, the priced rows (label, detail line, price) and an optional
-//! progress bar for a purchase that passes time. Disabled rows stay in the list, greyed,
-//! with their reason (as `OpenMW` keeps the tooltip on greyed buttons; behaviour reference
-//! only). Rows with lasting effects ask "are you sure?" first (the view's confirm rule).
+//! The service list screen (services.md "Screens"), over `sf_rpg_ui`'s [`ServiceListView`], full screen and quiet
+//! (ui-style.md): the service's name and the player's gold at the top, the priced rows at the left, at the right everything
+//! about the focused one ([`detail_of`]), under both one line for what came of the last purchase or the progress of one that
+//! passes time. A row that cannot be had stays in the list as dead text and says why at the right. Rows with lasting effects
+//! ask "are you sure?" first (the view's confirm rule).
 //!
 //! The screen sends intents only, as [`ServiceScreenEvent`]s: `BuyEntry` requests, and
 //! [`ServiceIntent::Close`] when it closes itself (back to dialogue). The host answers with
@@ -11,7 +11,7 @@
 //!
 //! Input: up/down move, LB/RB page, A (or a click) buys the focused row or answers the
 //! question, left/right pick the answer, B dismisses the question, then closes. Hover
-//! focuses a row.
+//! focuses a row. There is no Close button; an empty list has no focus, and Back leaves it.
 //!
 //! Every row is spawned (keyed, so a re-listing touches only what changed); the lists are
 //! short (a trainer's skills, a guide's destinations). The view's `VirtualList` drives the
@@ -19,29 +19,28 @@
 
 use std::collections::HashMap;
 
+use bevy_asset::AssetServer;
 use bevy_ecs::prelude::*;
 use bevy_input_focus::{FocusCause, InputFocus};
-use bevy_math::CompassOctant;
-use bevy_picking::Pickable;
+use bevy_math::{CompassOctant, Vec2};
 use bevy_picking::events::PointerOver;
-use bevy_ui::ScrollPosition;
+use bevy_picking::pointer::{PointerId, PointerLocation};
 use bevy_ui::prelude::*;
-use bevy_ui_widgets::{Activate, ScrollArea};
+use bevy_ui_widgets::Activate;
 use sf_rpg::service::{EntryDetail, EntryId, EntryRefusal, LabelRef};
 use sf_rpg_ui::{ListNav, ListOutcome, ListToast, RowReason, ServiceListView, ServiceRow};
-use sf_ui_bevy::{
-    ScreenStackRes, UiAction, UiActionEvent, UiFocusable, UiHandlesBack, UiNavEvent, UiOwnsFocus,
-    UiScreenRoot,
-};
+use sf_ui_bevy::{RichImages, ScreenStackRes, UiAction, UiActionEvent, UiHandlesBack, UiNavEvent, UiOwnsFocus, UiScreenRoot};
 
+use crate::kit::{self, GAP, Row};
 use crate::labels::ScreenLabels;
 use crate::legend::{LegendLabels, Words, words};
+use crate::list_screen::{DetailBlock, DetailLine, ListDetail, ListPicture, Painter, picture_row, write_detail};
 use crate::trade::{ServiceIntent, ServiceLabels, ServiceScreenEvent};
-use crate::widgets::{
-    Question, ScreenColors, StatBar, button, centred_window, classes, label, label_in, part, show,
-    spawn_bar, text_px, WINDOW_MAX_HEIGHT, WINDOW_MAX_WIDTH,
-};
+use crate::widgets::{Question, ScreenColors, StatBar, breaks_words, classes, label, label_in, part, role, set_label, show, spawn_bar, text_px};
 use crate::{is_target, screen_of};
+
+/// The shares of the width: the rows, the focused one.
+const SHARES: [f32; 2] = [2.0, 3.0]; // tunables: const (layout grid)
 
 /// Label keys ([`ServiceLabels::texts`]) of the lines one list words its own way; the general
 /// line where there is none.
@@ -51,11 +50,15 @@ pub struct ListTexts {
     pub empty: Option<LabelRef>,
     /// The purchase went through (`{entry}`, `{price}` replaced; [`ServiceLabels::bought`]).
     pub bought: Option<LabelRef>,
+    /// What confirm does to a row, for the line of keys ([`LegendLabels::select`]).
+    pub act: Option<LabelRef>,
+    /// Said of every row at the right; nothing in general.
+    pub note: Option<LabelRef>,
 }
 
 impl ListTexts {
     fn or(key: Option<&LabelRef>, general: &str, labels: &ServiceLabels) -> String {
-        key.map_or_else(|| general.to_owned(), |k| labels.text(&k.0))
+        key.and_then(|k| labels.texts.get(&k.0)).map_or(general, String::as_str).to_owned()
     }
 }
 
@@ -69,9 +72,13 @@ pub struct ServiceListScreen {
     pub progress: Option<f32>,
     /// This list's own lines.
     pub texts: ListTexts,
+    /// The picture of each entry that has one; the host keeps them with the entries.
+    pub pictures: HashMap<EntryId, ListPicture>,
     /// The focused answer of the question: 0 yes, 1 no.
     answer: usize,
     close_sent: bool,
+    /// Where the mouse stood when a key or the pad last moved the focus: rows that scroll under it there don't take it.
+    still: Option<Vec2>,
 }
 
 impl ServiceListScreen {
@@ -80,14 +87,22 @@ impl ServiceListScreen {
             view,
             progress: None,
             texts: ListTexts::default(),
+            pictures: HashMap::new(),
             answer: 0,
             close_sent: false,
+            still: None,
         }
     }
 
     #[must_use]
     pub fn with_texts(mut self, texts: ListTexts) -> Self {
         self.texts = texts;
+        self
+    }
+
+    #[must_use]
+    pub fn with_pictures(mut self, pictures: HashMap<EntryId, ListPicture>) -> Self {
+        self.pictures = pictures;
         self
     }
 }
@@ -98,7 +113,18 @@ pub enum ServicePart {
     Row(EntryId),
     Yes,
     No,
-    Close,
+}
+
+/// A row's name, its picture and what is said of it.
+type Shown = (String, Option<ListPicture>, ListDetail);
+
+/// A row's entities and what they show.
+#[derive(Debug)]
+struct Drawn {
+    row: Row,
+    picture: Option<Entity>,
+    /// Name, price, whether it can be had, picture.
+    seen: Option<(String, i64, bool, Option<ListPicture>)>,
 }
 
 /// The screen's parts and what they show.
@@ -108,15 +134,16 @@ pub struct ServiceListParts {
     gold: Entity,
     /// (title, gold) shown now.
     head_seen: Option<(String, u64)>,
+    list: Entity,
     rows: crate::keyed::KeyedChildren<EntryId>,
-    /// Each row as drawn, and whether it was focused.
-    shown: HashMap<EntryId, (ServiceRow, bool)>,
+    drawn: HashMap<EntryId, Drawn>,
+    detail: Entity,
+    /// What stands at the right now.
+    detail_seen: Option<Shown>,
     empty: Entity,
-    empty_text: String,
     progress: Entity,
     note: Entity,
     note_text: String,
-    close: Entity,
     question: Question,
     asked: bool,
 }
@@ -149,8 +176,9 @@ impl ServiceListParts {
         self.note
     }
 
-    pub fn close(&self) -> Entity {
-        self.close
+    /// The column about the focused row.
+    pub fn detail(&self) -> Entity {
+        self.detail
     }
 
     pub fn overlay(&self) -> Entity {
@@ -163,98 +191,26 @@ impl ServiceListParts {
     }
 }
 
-#[allow(clippy::too_many_lines)]
 pub(crate) fn spawn_service_list(
     mut commands: Commands,
     colors: Res<ScreenColors>,
     labels: Res<ScreenLabels>,
-    service: Res<ServiceLabels>,
     roots: Query<Entity, Added<ServiceListScreen>>,
 ) {
     let colors = &*colors;
     for root in &roots {
-        commands.entity(root).insert((
-            part("sf-service"),
-            centred_window(Node {
-                flex_direction: FlexDirection::Column,
-                padding: UiRect::all(Val::Px(16.0)),
-                row_gap: Val::Px(8.0),
-                width: text_px(640.0),
-                max_width: WINDOW_MAX_WIDTH,
-                max_height: WINDOW_MAX_HEIGHT,
-                ..Node::default()
-            }),
-            BackgroundColor(colors.panel),
-        ));
-        let head = commands
-            .spawn((
-                part("sf-service-head"),
-                Node {
-                    column_gap: Val::Px(12.0),
-                    justify_content: JustifyContent::SpaceBetween,
-                    ..Node::default()
-                },
-                ChildOf(root),
-            ))
-            .id();
-        let title = commands
-            .spawn((label("sf-service-title", "", colors), ChildOf(head)))
-            .id();
-        let gold = commands
-            .spawn((label("sf-service-gold", "", colors), ChildOf(head)))
-            .id();
-        let list = commands
-            .spawn((
-                part("sf-service-list"),
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    row_gap: Val::Px(4.0),
-                    max_height: Val::Vh(60.0),
-                    overflow: Overflow::scroll_y(),
-                    ..Node::default()
-                },
-                ScrollPosition::default(),
-                ScrollArea,
-                ChildOf(root),
-            ))
-            .id();
-        let empty = commands
-            .spawn((
-                label_in("sf-service-empty", "", colors.muted, colors),
-                ChildOf(root),
-            ))
-            .id();
-        let progress = spawn_bar(
-            &mut commands,
-            root,
-            "sf-service-progress",
-            StatBar {
-                current: 0.0,
-                max: 1.0,
-                kind: String::new(),
-            },
-            colors,
-        );
-        let note = commands
-            .spawn((label("sf-service-note", "", colors), ChildOf(root)))
-            .id();
-        let footer = commands
-            .spawn((
-                part("sf-service-footer"),
-                Node {
-                    justify_content: JustifyContent::FlexEnd,
-                    ..Node::default()
-                },
-                ChildOf(root),
-            ))
-            .id();
-        let close = commands
-            .spawn((
-                button("sf-service-close", service.close.clone(), colors),
-                ServicePart::Close,
-                ChildOf(footer),
-            ))
-            .id();
+        let screen = kit::full_screen(&mut commands, root, "sf-service", "", colors);
+        let right = Node { margin: UiRect::left(Val::Auto), ..Node::default() };
+        let gold = commands.spawn((label("sf-service-gold", "", colors), ChildOf(screen.head))).insert(right).id();
+        let list = kit::list(&mut commands, screen.body, "sf-service-list", SHARES[0]);
+        let detail = kit::list(&mut commands, screen.body, "sf-service-about", SHARES[1]);
+        let hidden = Node { display: Display::None, ..kit::reading_width() };
+        let empty = commands.spawn((label_in("sf-service-empty", "", colors.muted, colors), breaks_words(), ChildOf(screen.body))).insert(hidden).id();
+        // Its room is there without words, so nothing moves when it speaks.
+        let foot = Node { flex_shrink: 0.0, align_items: AlignItems::Center, column_gap: text_px(GAP[1]), min_height: text_px(GAP[2] + GAP[0]), ..Node::default() };
+        let foot = commands.spawn((part("sf-service-foot"), foot, ChildOf(root))).id();
+        let progress = spawn_bar(&mut commands, foot, "sf-service-progress", StatBar { current: 0.0, max: 1.0, kind: String::new() }, colors);
+        let note = commands.spawn((label("sf-service-note", "", colors), breaks_words(), ChildOf(foot))).id();
         let question = Question::spawn(
             &mut commands,
             root,
@@ -270,109 +226,62 @@ pub(crate) fn spawn_service_list(
             colors,
         );
         commands.entity(root).insert(ServiceListParts {
-            title,
+            title: screen.title,
             gold,
             head_seen: None,
+            list,
             rows: crate::keyed::KeyedChildren::new(list),
-            shown: HashMap::new(),
+            drawn: HashMap::new(),
+            detail,
+            detail_seen: None,
             empty,
-            empty_text: String::new(),
             progress,
             note,
             note_text: String::new(),
-            close,
             question,
             asked: false,
         });
     }
 }
 
-/// A row's second line.
-fn detail_text(detail: &EntryDetail, labels: &ServiceLabels) -> String {
-    match detail {
-        EntryDetail::Stat {
-            stat,
-            current,
-            next,
-        } => format!("{} {current} -> {next}", labels.text(stat)),
-        EntryDetail::Destination { place, hours } => format!(
-            "{}, {}",
-            labels.text(&place.0),
-            labels.hours.replace("{n}", &hours.to_string())
-        ),
-        EntryDetail::Grant { what } => labels.text(what),
-        EntryDetail::Item { condition, max, .. } => format!("{condition} / {max}"),
-        EntryDetail::Text(key) => labels.text(&key.0),
+/// Everything said of `row`: why it cannot be had, the list's note, what one gets, what it costs.
+fn detail_of(row: &ServiceRow, name: &str, gold: u64, texts: &ListTexts, labels: &ServiceLabels) -> ListDetail {
+    let line = |name: &str, value: String| DetailLine { name: name.to_owned(), value, ..DetailLine::default() };
+    let words = |key: &sf_rpg::RecordId| labels.text(key).lines().filter(|l| !l.trim().is_empty()).map(|l| line(l, String::new())).collect();
+    let gets = match &row.entry.detail {
+        EntryDetail::Stat { current, next, .. } => {
+            vec![line(&labels.level, labels.level_change.replace("{from}", &current.to_string()).replace("{to}", &next.to_string()))]
+        }
+        EntryDetail::Destination { place, hours } => {
+            let mut out = vec![line(&labels.travel_time, labels.hours.replace("{n}", &hours.to_string()))];
+            let place = labels.text(&place.0);
+            if place != name {
+                out.insert(0, line(&place, String::new()));
+            }
+            out
+        }
+        EntryDetail::Item { condition, max, .. } => {
+            #[allow(clippy::cast_precision_loss)] // a share of a bar
+            let fraction = (*condition as f32 / (*max).max(1) as f32).clamp(0.0, 1.0);
+            vec![DetailLine { fraction: Some(fraction), ..line(&labels.condition, format!("{:.0} %", fraction * 100.0)) }]
+        }
+        EntryDetail::Grant { what } => words(what),
+        EntryDetail::Text(key) => words(&key.0),
+    };
+    let why = row.reason.as_ref().map(|reason| match reason {
+        RowReason::TooExpensive => labels.too_expensive.clone(),
+        RowReason::Refused(why) => labels.text(&why.0),
+    });
+    let mut cost = vec![line(&labels.price, row.entry.price.to_string())];
+    if let Some(left) = u64::try_from(row.entry.price).ok().and_then(|p| gold.checked_sub(p)) {
+        cost.push(line(&labels.gold_left, left.to_string()));
     }
-}
-
-/// Draws a row's content (the row entity stays).
-fn draw_row(
-    commands: &mut Commands,
-    entity: Entity,
-    row: &ServiceRow,
-    focused: bool,
-    labels: &ServiceLabels,
-    colors: &ScreenColors,
-) {
-    let enabled = row.enabled();
-    commands.entity(entity).insert(classes(
-        "sf-service-row",
-        &[("disabled", !enabled), ("focused", focused)],
-    ));
-    commands.entity(entity).despawn_related::<Children>();
-    let color = if enabled {
-        colors.text
-    } else {
-        colors.unavailable
-    };
-    let text = commands
-        .spawn((
-            part("sf-service-text"),
-            Node {
-                flex_direction: FlexDirection::Column,
-                flex_grow: 1.0,
-                ..Node::default()
-            },
-            Pickable::IGNORE,
-            ChildOf(entity),
-        ))
-        .id();
-    commands.spawn((
-        label_in(
-            "sf-service-label",
-            labels.text(&row.entry.label.0),
-            color,
-            colors,
-        ),
-        Pickable::IGNORE,
-        ChildOf(text),
-    ));
-    commands.spawn((
-        label_in(
-            "sf-service-detail",
-            detail_text(&row.entry.detail, labels),
-            colors.muted,
-            colors,
-        ),
-        Pickable::IGNORE,
-        ChildOf(text),
-    ));
-    let reason = match &row.reason {
-        None => String::new(),
-        Some(RowReason::TooExpensive) => labels.too_expensive.clone(),
-        Some(RowReason::Refused(why)) => labels.text(&why.0),
-    };
-    commands.spawn((
-        label_in("sf-service-reason", reason, colors.muted, colors),
-        Pickable::IGNORE,
-        ChildOf(entity),
-    ));
-    commands.spawn((
-        label_in("sf-service-price", row.entry.price.to_string(), color, colors),
-        Pickable::IGNORE,
-        ChildOf(entity),
-    ));
+    let note = Some(ListTexts::or(texts.note.as_ref(), "", labels)).filter(|n| !n.is_empty());
+    ListDetail {
+        notes: why.into_iter().chain(note).collect(),
+        blocks: [gets, cost].into_iter().filter(|l| !l.is_empty()).map(|lines| DetailBlock { lines, ..DetailBlock::default() }).collect(),
+        ..ListDetail::default()
+    }
 }
 
 fn entry_label(view: &ServiceListView, entry: &EntryId, labels: &ServiceLabels) -> String {
@@ -393,13 +302,14 @@ fn toast_text(view: &ServiceListView, toast: &ListToast, texts: &ListTexts, labe
     }
 }
 
-/// The view → head, rows (keyed, changed rows redrawn), progress, note, question and focus.
+/// The view → head, rows (keyed, changed rows rewritten), the focused row, progress, note, question and focus.
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(crate) fn sync_service_list(
     mut commands: Commands,
     colors: Res<ScreenColors>,
     service: Res<ServiceLabels>,
     stack: Res<ScreenStackRes>,
+    (mut images, server): (Option<ResMut<RichImages>>, Option<Res<AssetServer>>),
     mut screens: Query<(&UiScreenRoot, &mut ServiceListScreen, &mut ServiceListParts)>,
     mut nodes: Query<&mut Node>,
     mut bars: Query<&mut StatBar>,
@@ -415,13 +325,8 @@ pub(crate) fn sync_service_list(
 
         let head = (service.text(&view.title().0), view.player_gold());
         if parts.head_seen.as_ref() != Some(&head) {
-            commands
-                .entity(parts.title)
-                .insert(Text::new(head.0.clone()));
-            commands.entity(parts.gold).insert(Text::new(format!(
-                "{} {}",
-                service.your_gold, head.1
-            )));
+            set_label(&mut commands, parts.title, head.0.clone(), colors.text);
+            set_label(&mut commands, parts.gold, format!("{} {}", service.your_gold, head.1), colors.text);
             parts.head_seen = Some(head);
         }
 
@@ -432,48 +337,53 @@ pub(crate) fn sync_service_list(
         {
             view.focus_row(first);
         }
+        let mut painter = Painter { images: images.as_deref_mut(), server: server.as_deref() };
+        let (list, drawn) = (parts.list, &mut parts.drawn);
         parts.rows.sync(&mut commands, order.iter().cloned(), |commands, key| {
-            commands
-                .spawn((
-                    part("sf-service-row"),
-                    Node {
-                        column_gap: Val::Px(10.0),
-                        align_items: AlignItems::Center,
-                        padding: UiRect::all(Val::Px(4.0)),
-                        flex_shrink: 0.0,
-                        ..Node::default()
-                    },
-                    BackgroundColor(colors.cell),
-                    bevy_ui_widgets::Button,
-                    UiFocusable,
-                    ServicePart::Row(key.clone()),
-                ))
-                .id()
+            let (row, picture) = picture_row(commands, list, "sf-service-row", screen.pictures.get(key), &mut painter, colors);
+            commands.entity(row.button).insert(ServicePart::Row(key.clone()));
+            drawn.insert(key.clone(), Drawn { row, picture, seen: None });
+            row.button
         });
-        parts.shown.retain(|k, _| order.contains(k));
-        let focused = view.focus().cloned();
+        parts.drawn.retain(|k, _| order.contains(k));
         for key in &order {
-            let (Some(entity), Some(row)) = (parts.rows.get(key), view.row(key)) else {
-                continue;
-            };
-            let is_focused = focused.as_ref() == Some(key);
-            if parts
-                .shown
-                .get(key)
-                .is_some_and(|(r, f)| r == row && *f == is_focused)
-            {
+            let (Some(drawn), Some(row)) = (parts.drawn.get_mut(key), view.row(key)) else { continue };
+            let picture = screen.pictures.get(key).cloned();
+            let now = (service.text(&row.entry.label.0), row.entry.price, row.enabled(), picture);
+            if drawn.seen.as_ref() == Some(&now) {
                 continue;
             }
-            draw_row(&mut commands, entity, row, is_focused, service, colors);
-            parts.shown.insert(key.clone(), (row.clone(), is_focused));
+            let (color, quiet) = if now.2 { (colors.text, colors.muted) } else { (colors.unavailable, colors.unavailable) };
+            commands.entity(drawn.row.button).insert(classes("sf-service-row", &[(role::ROW, true), ("disabled", !now.2)]));
+            set_label(&mut commands, drawn.row.label, now.0.clone(), color);
+            set_label(&mut commands, drawn.row.value, now.1.to_string(), quiet);
+            if let (Some(node), Some(picture)) = (drawn.picture, &now.3)
+                && drawn.seen.as_ref().is_some_and(|s| s.3 != now.3)
+            {
+                painter.write(&mut commands, node, picture);
+            }
+            drawn.seen = Some(now);
         }
-        if let Ok(mut node) = nodes.get_mut(parts.empty) {
-            show(&mut node, order.is_empty());
+        let focused = view.focus().filter(|f| order.contains(f)).cloned();
+        let about = focused.as_ref().and_then(|key| {
+            let row = view.row(key)?;
+            let name = service.text(&row.entry.label.0);
+            let detail = detail_of(row, &name, view.player_gold(), &screen.texts, service);
+            Some((name, screen.pictures.get(key).cloned(), detail))
+        });
+        if parts.detail_seen != about {
+            if let Some((name, picture, detail)) = &about {
+                write_detail(&mut commands, parts.detail, (name, picture.as_ref()), detail, &mut painter, colors);
+            }
+            parts.detail_seen = about;
         }
-        let empty = ListTexts::or(screen.texts.empty.as_ref(), &service.no_entries, service);
-        if parts.empty_text != empty {
-            commands.entity(parts.empty).insert(Text::new(empty.clone()));
-            parts.empty_text = empty;
+        for (entity, on) in [(parts.list, !order.is_empty()), (parts.detail, !order.is_empty()), (parts.empty, order.is_empty())] {
+            if let Ok(mut node) = nodes.get_mut(entity) {
+                show(&mut node, on);
+            }
+        }
+        if order.is_empty() {
+            set_label(&mut commands, parts.empty, ListTexts::or(screen.texts.empty.as_ref(), &service.no_entries, service), colors.muted);
         }
 
         if let Ok(mut node) = nodes.get_mut(parts.progress) {
@@ -516,15 +426,15 @@ pub(crate) fn sync_service_list(
 
         if is_target(&stack, root) {
             let wanted = if asking {
-                parts.question.buttons[screen.answer.min(1)]
+                Some(parts.question.buttons[screen.answer.min(1)])
             } else {
-                focused
-                    .as_ref()
-                    .and_then(|f| parts.rows.get(f))
-                    .unwrap_or(parts.close)
+                focused.as_ref().and_then(|f| parts.rows.get(f))
             };
-            if focus.get() != Some(wanted) {
-                focus.set(wanted, FocusCause::Navigated);
+            if focus.get() != wanted {
+                match wanted {
+                    Some(wanted) => focus.set(wanted, FocusCause::Navigated),
+                    None => focus.clear(),
+                }
             }
         }
     }
@@ -544,14 +454,11 @@ impl ServiceListScreen {
         if view.asking().is_some() {
             return words([(true, UiAction::Confirm, &own.select), (true, UiAction::Back, &labels.no)]);
         }
-        // An empty list has the focus on Close.
-        let selects = match view.focus() {
-            Some(entry) => !view.is_buying() && view.row(entry).is_some_and(ServiceRow::enabled),
-            None => true,
-        };
+        let selects = view.focus().is_some_and(|entry| !view.is_buying() && view.row(entry).is_some_and(ServiceRow::enabled));
+        let act = ListTexts::or(self.texts.act.as_ref(), &own.select, service);
         let pages = view.rows().len() > 1;
         words([
-            (selects, UiAction::Confirm, &own.select),
+            (selects, UiAction::Confirm, &act),
             (pages, UiAction::TabPrev, &own.previous),
             (pages, UiAction::TabNext, &own.next),
             (true, UiAction::Back, &service.close),
@@ -572,6 +479,7 @@ pub(crate) fn service_list_input(
     mut stack: ResMut<ScreenStackRes>,
     mut screens: Query<(Entity, &UiScreenRoot, &mut ServiceListScreen)>,
     mut out: MessageWriter<ServiceScreenEvent>,
+    pointers: Query<(&PointerId, &PointerLocation)>,
 ) {
     let navs: Vec<UiNavEvent> = navs.read().cloned().collect();
     let actions: Vec<UiActionEvent> = actions.read().cloned().collect();
@@ -580,6 +488,7 @@ pub(crate) fn service_list_input(
         let mut outcomes = Vec::new();
         for nav in navs.iter().filter(|n| n.screen == root.0) {
             let asking = screen.view.asking().is_some();
+            screen.still = pointers.iter().find(|(id, _)| id.is_mouse()).and_then(|(_, at)| at.location()).map(|l| l.position);
             match nav.direction {
                 CompassOctant::East if asking => screen.answer = 1,
                 CompassOctant::West if asking => screen.answer = 0,
@@ -610,7 +519,7 @@ pub(crate) fn service_list_input(
     }
 }
 
-/// A part activated (A, Enter, click): buy a row, answer the question, close.
+/// A part activated (A, Enter, click): buy a row, answer the question.
 pub(crate) fn on_service_part(
     activate: On<Activate>,
     kinds: Query<&ServicePart>,
@@ -637,7 +546,6 @@ pub(crate) fn on_service_part(
         // The question is modal.
         _ if view.asking().is_some() => None,
         ServicePart::Row(entry) => view.activate(entry),
-        ServicePart::Close => view.close(),
     };
     if let Some(outcome) = outcome {
         out.write(ServiceScreenEvent {
@@ -647,7 +555,7 @@ pub(crate) fn on_service_part(
     }
 }
 
-/// Hover focuses a row.
+/// Hover focuses a row (not one that scrolls under a mouse at rest).
 pub(crate) fn on_service_row_over(
     over: On<PointerOver>,
     kinds: Query<&ServicePart>,
@@ -663,7 +571,9 @@ pub(crate) fn on_service_row_over(
     if let Ok(mut screen) = screens.get_mut(root)
         && screen.view.asking().is_none()
         && screen.view.focus() != Some(entry)
+        && screen.still != Some(over.pointer.position)
     {
+        screen.still = None;
         screen.view.focus_row(entry);
     }
 }
