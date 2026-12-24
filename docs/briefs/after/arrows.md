@@ -25,7 +25,12 @@ Any of it. Not tested either: a real save and load between hit and death; real t
 The player, when hit, shows no arrow: in first person one in the head would hang before the eye.
 
 ## Next
-1. **The shot host** (`NEXT.md`, row `arrows`, CHANGE of the 25th 01:30): `shot.rs`, `shot_stick.rs`, `shot_body.rs`, `flight_look.rs` move into the engine, tunables `combat.ranged.*`, proof in the sample. Before anything below.
+1. **The shot host** (`NEXT.md`, row `arrows`, CHANGE of the 25th 01:30), before anything below. The cut and what differs: section F of `docs/research/arrows-stick-and-sound-plan-2026-12-23.md`. Done, 3 of 5: the look, the tunables
+   `combat.ranged.*`, what stays in the world and in bodies (`superfargoth/crates/sf_shots_bevy`; the game answers in `mw_rpg_bevy/src/shot_items.rs`).
+   **Step 4 next:** `Flying`, `ShotsInFlight`, `loose`, `land`, `deliver` of `shot.rs` to `flight.rs`, `shot_look.rs` to `hand.rs`, with `ShotItems::shoot`. `loose` must be exclusive to ask the hook; `land` needs something for
+   `Has<PlayerBody>`, `deliver` for `Without<Dead>`; `StruckByShot` goes to `sf_combat_bevy::projectile`. **Step 5:** a made-up thrower and target in the sample.
+   **First:** the test `there_is_always_an_arrow_or_the_item` (`shot_handoff_tests.rs`) failed once, and in 18 of 40 runs with 8 at once. Perhaps only its fixed 200 frames of 1 ms on a busy machine (a guess), perhaps a real gap: find out.
+   A value saved under an old name `mw.combat.ranged.*` is refused, there is no "renamed from" (from the spec, not tried).
 2. A noise nobody can place makes nobody walk to it: `Distraction` (`ai.md` "Perception") is filled and never read by `react` (`mw_walkers_bevy/src/reaction.rs`), for thrown cups as for arrows. Build that first, off in the game.
    Then flights that make noise: loudness by surface as a field of `sf.combat.projectile`, module beside `sf_ai_bevy/src/hearing.rs`; the release names its shooter, a wall hit has no source.
    For the owner: do peaceful people walk to a noise, or only those on watch? Is a bow (10 m) quieter than running (12 m)?
@@ -39,4 +44,6 @@ CHANGELOG: Arrows, bolts and thrown weapons can sound as they leave, fly and str
 
 The bake keeps the texture names of collision triangles and prints how many have none. Fixed: a thrown ball or arrow read the surface of the wrong triangle of a mesh.
 
-Merges clean with main 01880ee3e. Against `ci/batch18`: 5 conflicts (`Cargo.lock`, `bevyrrowind/crates/mw_mods/Cargo.toml`, `docs/ledger/physics.md`, `superfargoth/crates/sf_controller/src/lib.rs`, `superfargoth/crates/sf_physics/src/lib.rs`).
+Shots: what is seen of a flight and what it leaves moved into the engine (`sf_shots_bevy`); its tunables are `combat.ranged.*`.
+
+Merges clean with main 01880ee3e. Against `ci/batch18`: 7 conflicts (`Cargo.lock`, `bevyrrowind/crates/mw_combat/src/ranged.rs`, `bevyrrowind/crates/mw_mods/Cargo.toml`, `bevyrrowind/crates/mw_rpg_bevy/src/lib.rs`, `docs/ledger/physics.md`, `superfargoth/crates/sf_controller/src/lib.rs`, `superfargoth/crates/sf_physics/src/lib.rs`).
