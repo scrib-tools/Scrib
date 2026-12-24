@@ -317,6 +317,13 @@ run-out; field groups keep `field_stone_per_ha`. The reach grows by the largest 
 multiplies every size of the unit, so sizes of two units can fall into each other's gaps. Files without either bake
 byte for byte as before. All values are Guess; the look is not judged yet.
 
+**Rocks where they belong (optional, 2026-12-24).** `hat_slope_deg` on `[rocks.outcrop]` thins whole groups by the slope at
+their leading rock. An entry of a unit's list may carry `hat_water_distance_m`, `hat_slope_deg`, `hat_altitude_m`, which
+multiply its weight at the rock's own point (water: the nearer of the sea raster and the lakes and rivers), and
+`size_m = [min, max]`, the longest axis before the unit's `size_scale`, as the tiers' are, so a tier's numbers pick its
+rocks in every unit. Where no entry is left the hats are dropped, then `size_m` too: a rock never vanishes for them. The same
+class may stand twice for two places; a game's models of a class take over its place.
+
 **Competition and exclusion (shared).** Pass 6 with footprint `r = s / 2`, `R_ij = rock_k (r_i + r_j)`, `rock_k`
 0.9 (rocks may touch), priority (size, hash): the big block keeps its spot, debris fills round it. Pass
 8 as is (roads, sites, anchors, forced clearings, sea, lakes, rivers). **Rock over tree:** rocks are reserved first;
@@ -518,6 +525,8 @@ Prefix `scatter.`; source Guess unless noted. Species columns go in the file's `
 | tier `count_mean` | count | 0-60 | 6 | Guess |
 | tier `ring` (near, far) | ratio | 0-8 | 0, 1 | Guess |
 | tier `downslope` | ratio | 0-1 | 0 | Guess |
+| `[rocks.outcrop]` and entry `hat_*` | deg, m | the column's | open | the file |
+| entry `size_m` | m | the size columns' | any | the file |
 
 Removed with the v1 path (E2i.4; `census_step_m` returns at E2o with a new meaning, the class census): `clump_wavelength_m`, `clump_strength`, `occupancy_prior`, `occupancy_max`, `census_step_m`,
 slope classes (`slope_class_deg`, `slope_classes`), bands (`band_base_m`, `band_ratio`, `bands`).

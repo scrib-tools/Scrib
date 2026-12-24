@@ -24,11 +24,15 @@
 //!   stones round it. Each has `size_m = [min, max]` (checked in the columns `size_min_m` and `size_max_m`); a
 //!   follower also `count_mean`, `ring = [near, far]` (the gap between the edges of the two rocks, in radii of the
 //!   leading one) and `downslope` (the share of the stones above it that lie below it instead). Tiers may not overlap.
+//!   `[rocks.outcrop]` may have `hat_slope_deg`: the slopes a leading rock and its group stand on.
 //! - `[rock_units."<unit>"]`: one rock unit (a geology unit name of the adapter): optional `field_stone_per_ha`,
 //!   `rockfall`, `size_scale` (every size of the unit's rocks times this), and per context (`talus`, `outcrop`, `field`) a list of weighted entries,
 //!   `{ kind = "class", class, weight }` (a library class by name) or
 //!   `{ kind = "model", model, axis_m, scale_min, scale_max, weight }` (a pack model with its longest axis and
-//!   allowed scale range). Weights are finite and positive; an entry is not repeated within its context.
+//!   allowed scale range). Weights are finite and positive. An entry may say where it belongs ([`EntryPlace`]):
+//!   `hat_water_distance_m`, `hat_slope_deg`, `hat_altitude_m` (multiply the weight at the rock's own point) and
+//!   `size_m = [min, max]`, the longest axis BEFORE the unit's `size_scale`, as the tiers' `size_m` are (so a tier's
+//!   numbers pick its rocks in every unit). Entries of one context differ in name or in place.
 //! - `[rock_regimes]` (slice RG-9j, `rockgen.md` "(e) Typology"): weathering regimes, `"<climate class>" =
 //!   "<regime>"`, each class one of the file's classes. The framework's map for its own class table is
 //!   `rock_regimes.toml` ([`default_rock_regimes`]); a game on that table copies it. No table: no regime anywhere.
@@ -266,7 +270,8 @@ pub enum SizeLaw {
 }
 
 /// A suitability hat `[e_min, i_min, i_max, e_max]`: 0 outside, 1 inside, linear between (spec "Design" 2).
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(from = "[f64; 4]", into = "[f64; 4]")]
 pub struct Hat {
     pub e_min: f64,
     pub i_min: f64,
@@ -281,6 +286,18 @@ impl Hat {
 
     fn to_array(self) -> [f64; 4] {
         [self.e_min, self.i_min, self.i_max, self.e_max]
+    }
+}
+
+impl From<[f64; 4]> for Hat {
+    fn from(a: [f64; 4]) -> Self {
+        Self::from_array(a)
+    }
+}
+
+impl From<Hat> for [f64; 4] {
+    fn from(h: Hat) -> Self {
+        h.to_array()
     }
 }
 
@@ -459,18 +476,23 @@ pub struct RockRow {
     pub align: f64,
     /// The size classes of a group, largest first (the sizes above are then theirs); empty: one size law.
     pub tiers: Vec<RockTier>,
+    /// `[rocks.outcrop]` only: the slopes its leading rocks stand on, deg; `None`: any.
+    pub hat_slope_deg: Option<Hat>,
 }
 
-/// A file's text form names a product's inputs (`world::scatter`), so a row without tiers prints as it did before
-/// there were any, and its bakes stay valid.
+/// A file's text form names a product's inputs (`world::scatter`), so a row without tiers or a hat prints as it did
+/// before there were any, and its bakes stay valid.
 impl std::fmt::Debug for RockRow {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let Self { size_min_m, size_max_m, sink_small, sink_large, align, tiers } = self;
+        let Self { size_min_m, size_max_m, sink_small, sink_large, align, tiers, hat_slope_deg } = self;
         let mut d = f.debug_struct("RockRow");
         d.field("size_min_m", size_min_m).field("size_max_m", size_max_m);
         d.field("sink_small", sink_small).field("sink_large", sink_large).field("align", align);
         if !tiers.is_empty() {
             d.field("tiers", tiers);
+        }
+        if let Some(h) = hat_slope_deg {
+            d.field("hat_slope_deg", h);
         }
         d.finish()
     }
@@ -491,14 +513,99 @@ impl RockRow {
     }
 }
 
+/// Where a rock entry belongs, all optional: hats multiply its weight at the rock's own point, `size_m` limits the
+/// rocks it carries.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct EntryPlace {
+    /// Distance to the sea, a lake or a river, m.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hat_water_distance_m: Option<Hat>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hat_slope_deg: Option<Hat>,
+    /// Height above the sea, m.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hat_altitude_m: Option<Hat>,
+    /// Longest axis, smallest and largest, m, before the unit's `size_scale`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size_m: Option<[f64; 2]>,
+}
+
+impl EntryPlace {
+    /// Asks for nothing.
+    #[must_use]
+    pub fn is_open(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Whether a rock of `size_m` before its unit's `size_scale` is of the entry's sizes.
+    #[must_use]
+    pub fn takes(&self, size_m: f64) -> bool {
+        // Maths: a size scaled and scaled back may lose its last bits.
+        self.size_m.is_none_or(|[lo, hi]| size_m >= lo * (1.0 - 1e-9) && size_m <= hi * (1.0 + 1e-9))
+    }
+
+    fn check(&self, owner: &str, columns: &BTreeMap<String, ColumnDecl>) -> Result<()> {
+        let hats = [
+            ("hat_water_distance_m", self.hat_water_distance_m),
+            ("hat_slope_deg", self.hat_slope_deg),
+            ("hat_altitude_m", self.hat_altitude_m),
+        ];
+        for (col, h) in hats {
+            if let Some(h) = h {
+                hat_value(owner, col, h.to_array(), columns)?;
+            }
+        }
+        if let Some(size) = self.size_m {
+            rock_sizes(owner, size, columns, &[])?;
+        }
+        Ok(())
+    }
+}
+
 /// One weighted mesh entry of a rock unit's context (spec "Mesh pick").
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum RockEntry {
     /// A generated library class, by name (it fits any size).
-    Class { class: String, weight: f64 },
+    Class {
+        class: String,
+        weight: f64,
+        #[serde(flatten)]
+        place: EntryPlace,
+    },
     /// A pack's own model: eligible only when the size lies in `axis_m x [scale_min, scale_max]`.
-    Model { model: String, axis_m: f64, scale_min: f64, scale_max: f64, weight: f64 },
+    Model {
+        model: String,
+        axis_m: f64,
+        scale_min: f64,
+        scale_max: f64,
+        weight: f64,
+        #[serde(flatten)]
+        place: EntryPlace,
+    },
+}
+
+/// As [`RockRow`]'s: an entry for any place prints as it did before it could name one.
+impl std::fmt::Debug for RockEntry {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut d = match self {
+            Self::Class { class, weight, place: _ } => {
+                let mut d = f.debug_struct("Class");
+                d.field("class", class).field("weight", weight);
+                d
+            }
+            Self::Model { model, axis_m, scale_min, scale_max, weight, place: _ } => {
+                let mut d = f.debug_struct("Model");
+                d.field("model", model).field("axis_m", axis_m).field("scale_min", scale_min);
+                d.field("scale_max", scale_max).field("weight", weight);
+                d
+            }
+        };
+        if !self.place().is_open() {
+            d.field("place", self.place());
+        }
+        d.finish()
+    }
 }
 
 impl RockEntry {
@@ -507,6 +614,14 @@ impl RockEntry {
     pub fn weight(&self) -> f64 {
         match self {
             Self::Class { weight, .. } | Self::Model { weight, .. } => *weight,
+        }
+    }
+
+    /// Where the entry belongs.
+    #[must_use]
+    pub fn place(&self) -> &EntryPlace {
+        match self {
+            Self::Class { place, .. } | Self::Model { place, .. } => place,
         }
     }
 
@@ -668,6 +783,8 @@ struct RawRockRow {
     sink_large: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     align: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    hat_slope_deg: Option<[f64; 4]>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     tier: Vec<RawTier>,
 }
@@ -874,6 +991,22 @@ fn check_columns(columns: &BTreeMap<String, ColumnDecl>) -> Result<()> {
     Ok(())
 }
 
+/// One hat of `owner`: its column declared, its four values in the column's range and ordered.
+fn hat_value(owner: &str, col: &str, a: [f64; 4], columns: &BTreeMap<String, ColumnDecl>) -> Result<Hat> {
+    let c = columns
+        .get(col)
+        .ok_or_else(|| Error::Invalid(format!("scatter species: {owner} gives {col}, not declared in [columns]")))?;
+    for v in a {
+        crate::recipe::check_range(&format!("scatter species: {owner} {col}"), v, c.min, c.max)?;
+    }
+    if !(a[0] <= a[1] && a[1] <= a[2] && a[2] <= a[3]) {
+        return Err(Error::Invalid(format!(
+            "scatter species: {owner} {col} {a:?} is not ordered e_min <= i_min <= i_max <= e_max"
+        )));
+    }
+    Ok(Hat::from_array(a))
+}
+
 /// Resolves one species row: values only in declared columns and in range, defaults in range, hats ordered.
 fn species_row(raw: &RawSpecies, columns: &BTreeMap<String, ColumnDecl>) -> Result<Species> {
     let name = &raw.name;
@@ -905,18 +1038,7 @@ fn species_row(raw: &RawSpecies, columns: &BTreeMap<String, ColumnDecl>) -> Resu
     let mut hats = BTreeMap::new();
     for (col, given) in raw.hats() {
         let Some(a) = given else { continue };
-        let c = columns.get(col).ok_or_else(|| {
-            Error::Invalid(format!("scatter species: {name:?} gives {col}, not declared in [columns]"))
-        })?;
-        for v in a {
-            crate::recipe::check_range(&format!("scatter species: {name:?} {col}"), v, c.min, c.max)?;
-        }
-        if !(a[0] <= a[1] && a[1] <= a[2] && a[2] <= a[3]) {
-            return Err(Error::Invalid(format!(
-                "scatter species: {name:?} {col} {a:?} is not ordered e_min <= i_min <= i_max <= e_max"
-            )));
-        }
-        hats.insert(col, Hat::from_array(a));
+        hats.insert(col, hat_value(&format!("{name:?}"), col, a, columns)?);
     }
     for (i, class) in raw.classes.iter().enumerate() {
         if class.is_empty() || raw.classes[..i].contains(class) {
@@ -1054,6 +1176,9 @@ fn rock_row(context: RockContext, raw: &RawRockRow, columns: &BTreeMap<String, C
             rock_sizes(&owner, range, columns, &declared)?
         }
     };
+    if raw.hat_slope_deg.is_some() && context != RockContext::Outcrop {
+        return Err(Error::Invalid(format!("scatter species: {owner} gives hat_slope_deg, which only [rocks.outcrop] has")));
+    }
     Ok(RockRow {
         size_min_m,
         size_max_m,
@@ -1061,12 +1186,13 @@ fn rock_row(context: RockContext, raw: &RawRockRow, columns: &BTreeMap<String, C
         sink_large: rock_value(&owner, "sink_large", raw.sink_large, columns, &declared)?,
         align: rock_value(&owner, "align", raw.align, columns, &declared)?,
         tiers,
+        hat_slope_deg: raw.hat_slope_deg.map(|a| hat_value(&owner, "hat_slope_deg", a, columns)).transpose()?,
     })
 }
 
-/// Checks one entry: a non-empty name, a finite positive weight, and for a pack model a finite positive axis
-/// and a finite, positive, ordered scale range.
-fn check_entry(owner: &str, e: &RockEntry) -> Result<()> {
+/// Checks one entry: a non-empty name, a finite positive weight, its place in the file's columns, and for a pack
+/// model a finite positive axis and a finite, positive, ordered scale range.
+fn check_entry(owner: &str, e: &RockEntry, columns: &BTreeMap<String, ColumnDecl>) -> Result<()> {
     let (kind, name) = e.name();
     if name.is_empty() {
         return Err(Error::Invalid(format!("scatter species: {owner} has a {kind} entry with an empty name")));
@@ -1077,6 +1203,7 @@ fn check_entry(owner: &str, e: &RockEntry) -> Result<()> {
             "scatter species: {owner} {kind} {name:?} weight {w} is not finite and positive"
         )));
     }
+    e.place().check(&format!("{owner} {kind} {name:?}"), columns)?;
     if let RockEntry::Model { axis_m, scale_min, scale_max, .. } = e {
         if !(axis_m.is_finite() && *axis_m > 0.0) {
             return Err(Error::Invalid(format!(
@@ -1092,11 +1219,11 @@ fn check_entry(owner: &str, e: &RockEntry) -> Result<()> {
     Ok(())
 }
 
-/// Checks one entry list of `owner`: every entry valid, none repeated.
-fn check_list(owner: &str, list: &[RockEntry]) -> Result<()> {
+/// Checks one entry list of `owner`: every entry valid, none repeated for the same place.
+fn check_list(owner: &str, list: &[RockEntry], columns: &BTreeMap<String, ColumnDecl>) -> Result<()> {
     for (i, e) in list.iter().enumerate() {
-        check_entry(owner, e)?;
-        if list[..i].iter().any(|p| p.name() == e.name()) {
+        check_entry(owner, e, columns)?;
+        if list[..i].iter().any(|p| p.name() == e.name() && p.place() == e.place()) {
             let (kind, n) = e.name();
             return Err(Error::Invalid(format!("scatter species: {owner} {kind} {n:?} repeated")));
         }
@@ -1123,7 +1250,7 @@ fn rock_unit(
         (RockContext::Outcrop, &raw.outcrop),
         (RockContext::Field, &raw.field),
     ] {
-        check_list(&format!("{owner} {context:?}"), list)?;
+        check_list(&format!("{owner} {context:?}"), list, columns)?;
         if !list.is_empty() {
             entries.insert(context, list.clone());
         }
@@ -1145,7 +1272,7 @@ fn rock_unit(
             (RockContext::Field, &o.field),
         ] {
             if let Some(list) = list {
-                check_list(&format!("{owner} {context:?}"), list)?;
+                check_list(&format!("{owner} {context:?}"), list, columns)?;
                 entries.insert(context, list.clone());
             }
         }
@@ -1408,6 +1535,7 @@ impl SpeciesFile {
                 sink_small: opt("sink_small", r.sink_small),
                 sink_large: opt("sink_large", r.sink_large),
                 align: opt("align", r.align),
+                hat_slope_deg: r.hat_slope_deg.map(Hat::to_array),
                 tier: r.tiers.iter().enumerate().map(|(i, t)| RawTier::of(t, &|c| i > 0 && declared_col(c))).collect(),
             })
         };

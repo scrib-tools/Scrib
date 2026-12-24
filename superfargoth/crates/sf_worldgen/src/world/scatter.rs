@@ -194,6 +194,13 @@ impl RockGround for Folder {
     fn unit(&self, x: f64, y: f64) -> Option<&str> {
         self.geology.unit_at(x, y)
     }
+    fn altitude_m(&self, x: f64, y: f64) -> f64 {
+        self.height_m(x, y) - self.tiles.guide().sea_level_m
+    }
+    fn water_distance_m(&self, x: f64, y: f64, cap: f64) -> f64 {
+        let sea = self.fields.sample(x, y).water_distance_m;
+        self.water.distance_within_m(x, y, sea.min(cap)).unwrap_or(sea)
+    }
 }
 
 /// One climate class's trees.

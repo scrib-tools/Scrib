@@ -996,3 +996,150 @@ fn bad_tiers_are_refused_and_narrow_gaps_warned_of() {
     let near = with("size_m = [1.4, 2.6]", "size_m = [1.4, 4]").unwrap().warnings();
     assert!(near.len() == 1 && near[0].contains("Outcrop") && near[0].contains("only 1.50 x"), "{near:?}");
 }
+
+// Rocks where they belong: the outcrops' slope hat, and entries for a shore, a slope, a height or a size.
+
+/// Slope rises east, 1 deg per 10 m; the sea lies west of x = 0 and a lake's shore at `LAKE_X`.
+struct Shore;
+
+/// The lake's west shore, m.
+const LAKE_X: f64 = 600.0;
+
+impl RockGround for Shore {
+    fn height_m(&self, x: f64, _y: f64) -> f64 {
+        x / 10.0
+    }
+    fn slope_aspect_deg(&self, x: f64, _y: f64) -> (f64, f64) {
+        ((x / 10.0).clamp(0.0, 90.0), 270.0)
+    }
+    fn cliff(&self, _x: f64, _y: f64) -> bool {
+        false
+    }
+    fn unit(&self, _x: f64, _y: f64) -> Option<&str> {
+        Some("basalt")
+    }
+    fn water_distance_m(&self, x: f64, _y: f64, cap: f64) -> f64 {
+        let (sea, lake) = (x.max(0.0), (LAKE_X - x).max(0.0));
+        if lake <= cap { sea.min(lake) } else { sea }
+    }
+}
+
+const HAT_COLUMNS: &str = r#"
+hat_water_distance_m = { unit = "m", min = 0, max = 5000, source = "Guess" }
+hat_slope_deg = { unit = "deg", min = 0, max = 90, source = "Guess" }
+hat_altitude_m = { unit = "m", min = -100, max = 9000, source = "Guess" }
+"#;
+
+/// [`TIERED`] with the hats' columns, `edit`ed.
+fn placed_file(edits: &[(&str, &str)]) -> Result<SpeciesFile> {
+    let mut text = TIERED.replace("[columns]", &format!("[columns]{HAT_COLUMNS}"));
+    for (from, to) in edits {
+        assert!(text.contains(from), "{from}");
+        text = text.replacen(from, to, 1);
+    }
+    SpeciesFile::parse_toml(&text)
+}
+
+const OUTCROP_LIST: &str = "outcrop = [{ kind = \"class\", class = \"block\", weight = 1 }]";
+
+#[test]
+fn a_slope_hat_puts_outcrops_where_rock_shows() {
+    let row = "[rocks.outcrop]\nhat_slope_deg = [8, 18, 30, 40]\n[[rocks.outcrop.tier]]";
+    let (all, some) = (placed_file(&[]).unwrap(), placed_file(&[("[[rocks.outcrop.tier]]", row)]).unwrap());
+    let rocks = tiles_match(RockRules::outcrop_candidates, &tiered_rules(&some), &Shore, [3, 5]);
+    let before = tiered_rules(&all).outcrop_candidates(&Shore, &no_fields(), [0.0, 0.0, 768.0, 1280.0]);
+    let slope = |c: &RockCandidate| Shore.slope_aspect_deg(c.source[0], 0.0).0;
+    assert!(rocks.iter().all(|c| slope(c) > 8.0 && slope(c) < 40.0));
+    // Where the hat is full every group stays, stone by stone; on its shoulders some do.
+    let of = |v: &[RockCandidate], lo: f64, hi: f64| v.iter().filter(|c| slope(c) >= lo && slope(c) < hi).copied().collect::<Vec<_>>();
+    assert_eq!(of(&rocks, 18.0, 30.0), of(&before, 18.0, 30.0));
+    let edge = (of(&rocks, 8.0, 18.0).len(), of(&before, 8.0, 18.0).len());
+    println!("on the shoulder {edge:?} of the rocks");
+    assert!(edge.0 * 4 > edge.1 && edge.0 * 4 < edge.1 * 3);
+}
+
+#[test]
+fn shore_kinds_lie_by_the_water_and_no_rock_vanishes() {
+    let at = |list: &str| placed_file(&[(OUTCROP_LIST, &format!("outcrop = [{list}]"))]).unwrap();
+    let wet = r#"{ kind = "class", class = "round", weight = 20, hat_water_distance_m = [0, 0, 15, 40] }"#;
+    let dry = r#"{ kind = "class", class = "sharp", weight = 1, hat_water_distance_m = [15, 40, 5000, 5000] }"#;
+    let file = at(&format!("{wet}, {dry}, {}", r#"{ kind = "class", class = "block", weight = 1 }"#));
+    let rocks: Vec<RockCandidate> = rocks(4000, |_| 3.0).iter().zip(0u32..).map(|(c, i)| {
+        let key = RockKey { context: RockContext::Outcrop, ..c.key };
+        RockCandidate { key, pos: [f64::from(i) * 0.15, 0.0], ..*c }
+    }).collect();
+    let mut n = std::collections::BTreeMap::new();
+    for c in &rocks {
+        let kind = name(pick(&file, &pick_params(0.5, 0.0), &Shore, c).expect("an entry").entry).to_owned();
+        let d = c.pos[0].min(LAKE_X - c.pos[0]);
+        let zone = if d <= 15.0 { "shore" } else if d >= 40.0 { "inland" } else { "between" };
+        *n.entry((zone, kind)).or_insert(0) += 1;
+    }
+    println!("{n:?}");
+    let of = |zone, kind: &str| n.get(&(zone, kind.to_owned())).copied().unwrap_or(0);
+    assert!(of("shore", "round") > 10 * of("shore", "block") && of("shore", "block") > 0 && of("shore", "sharp") == 0);
+    assert!(of("inland", "round") == 0 && within_3_sigma(of("inland", "sharp"), of("inland", "sharp") + of("inland", "block"), 0.5));
+
+    // Every hat 0 at a point: the plain weights.
+    let only = at(&format!("{wet}, {}", wet.replace("round", "flat").replace("20", "60")));
+    let inland: Vec<&RockCandidate> = rocks.iter().filter(|c| c.pos[0] > 40.0 && c.pos[0] < LAKE_X - 40.0).collect();
+    let flat = inland.iter().filter(|c| name(pick(&only, &pick_params(0.5, 0.0), &Shore, c).expect("a rock never vanishes").entry) == "flat").count();
+    assert!(within_3_sigma(flat, inland.len(), 0.75), "{flat} of {}", inland.len());
+}
+
+/// Whatever the hat, looking for inland water only as far as it can matter gives the weight at the true distance.
+#[test]
+fn a_shore_hat_sees_the_nearer_of_sea_and_lake() {
+    for a in [[0.0, 0.0, 15.0, 40.0], [15.0, 40.0, 5000.0, 5000.0], [15.0, 40.0, 100.0, 100.0], [50.0, 100.0, 200.0, 400.0]] {
+        let h = Hat::from(a);
+        for x in (0..=600).step_by(7).map(f64::from) {
+            assert_eq!(shore_hat(&Shore, &h, x, 0.0), hat(&h, x.min(LAKE_X - x)), "{a:?} at {x}");
+        }
+    }
+}
+
+/// `size_m` counts before the unit's scale (1.5 here), so a tier's own numbers pick its rocks; slope and height weigh too.
+#[test]
+fn an_entry_takes_the_sizes_slopes_and_heights_it_names() {
+    let list = r#"outcrop = [{ kind = "class", class = "big", weight = 1, size_m = [6, 14] }, { kind = "class", class = "steep", weight = 1, size_m = [0.3, 2.6], hat_slope_deg = [20, 20, 90, 90] },
+        { kind = "class", class = "low", weight = 1, size_m = [0.3, 2.6], hat_altitude_m = [0, 0, 19, 20] }]"#.replace('\n', "");
+    let file = placed_file(&[(OUTCROP_LIST, &list)]).unwrap();
+    let r = tiered_rules(&file);
+    let rocks = r.outcrop_candidates(&Shore, &no_fields(), [0.0, 0.0, 400.0, 2000.0]);
+    let mut n = [0; 3];
+    for c in &rocks {
+        let (kind, x) = (name(pick(&file, &pick_params(0.5, 0.0), &Shore, c).unwrap().entry), c.pos[0]);
+        // Height is x / 10 m and slope x / 10 deg: only one of the two small kinds is right on either side of 200 m.
+        let want = if c.key.offspring == 0 { 0 } else if x > 200.0 { 1 } else { 2 };
+        assert_eq!(kind, ["big", "steep", "low"][want], "{} m at {x}", c.size_m);
+        n[want] += 1;
+    }
+    println!("big, steep, low: {n:?}");
+    assert!(n.iter().all(|&n| n > 20));
+}
+
+#[test]
+fn places_are_written_and_read_back_and_bad_ones_refused() {
+    let hat = |s: &str| format!("outcrop = [{{ kind = \"class\", class = \"block\", weight = 1, {s} }}]");
+    let row = ("[[rocks.outcrop.tier]]", "[rocks.outcrop]\nhat_slope_deg = [8, 18, 90, 90]\n[[rocks.outcrop.tier]]");
+    let entry = hat("hat_water_distance_m = [0, 0, 15, 40], hat_altitude_m = [0, 0, 9, 10], size_m = [6, 14]");
+    let twice = entry.replace("}]", "}, { kind = \"class\", class = \"block\", weight = 2 }]");
+    let f = placed_file(&[row, (OUTCROP_LIST, &twice)]).unwrap();
+    let text = f.to_toml().unwrap();
+    let g = SpeciesFile::parse_toml(&text).unwrap();
+    assert!(f == g && text == g.to_toml().unwrap(), "written and read back");
+    assert!(format!("{f:?}").contains("place") && !format!("{:?}", placed_file(&[]).unwrap().rock_units).contains("place"));
+    let field = ("[[rocks.field.tier]]", "[rocks.field]\nhat_slope_deg = [0, 0, 9, 9]\n[[rocks.field.tier]]");
+    for (edit, want) in [
+        (field, "which only [rocks.outcrop] has"),
+        ((OUTCROP_LIST, hat("hat_slope_deg = [0, 9, 3, 9]").as_str()), "is not ordered"),
+        ((OUTCROP_LIST, hat("hat_slope_deg = [0, 0, 9, 91]").as_str()), "outside"),
+        ((OUTCROP_LIST, hat("hat_moisture = [0, 0, 1, 1]").as_str()), "unknown field `hat_moisture`"),
+        ((OUTCROP_LIST, hat("size_m = [14, 6]").as_str()), "not positive and ordered"),
+        ((OUTCROP_LIST, entry.replace("}]", "}, ").as_str()), "repeated"),
+    ] {
+        let edit = if want == "repeated" { (edit.0, edit.1.to_owned() + &entry["outcrop = [".len()..]) } else { (edit.0, edit.1.to_owned()) };
+        let e = placed_file(&[(edit.0, &edit.1)]).expect_err(want).to_string();
+        assert!(e.contains(want), "{want}: {e}");
+    }
+}

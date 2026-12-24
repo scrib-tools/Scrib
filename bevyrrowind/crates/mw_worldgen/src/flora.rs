@@ -1186,7 +1186,7 @@ pub fn scatter_world(
     let (area, cleared, in_towns) = guide_census(&world, fields, g.sea_level_m);
     let prior = region_prior(&learned.density, &area);
     let rock_prior = rocks::pass_prior(&learned, &area);
-    let ground = rock_source.map(|rs| rocks::Ground::new(&world, rs.grid.as_ref(), &rs.table)).transpose()?;
+    let ground = rock_source.map(|rs| rocks::Ground::new(&world, rs.grid.as_ref(), &rs.table).map(|g| g.with_water(fields, water))).transpose()?;
     let rock = match (rock_source, &ground) {
         (Some(rs), Some(ground)) => Some(rocks::Rocks {
             ground,

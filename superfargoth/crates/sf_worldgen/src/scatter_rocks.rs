@@ -56,7 +56,7 @@ use crate::Result;
 use crate::filter::Declared;
 use crate::scatter::{M2_PER_HA, THOMAS_REACH_SIGMAS, draw, hash_k, mix, poisson, stream, unit};
 use crate::scatter_fields::{Fields, hat};
-use crate::scatter_species::{Hat, RockContext, RockEntry, RockRow, SpeciesFile};
+use crate::scatter_species::{EntryPlace, Hat, RockContext, RockEntry, RockRow, SpeciesFile};
 
 #[cfg(test)]
 #[path = "tests_scatter_rocks.rs"]
@@ -192,6 +192,15 @@ pub trait RockGround: Sync {
     /// The rock unit at the point, by name (the adapter's default unit where no geology product exists); a unit
     /// the species file has no `[rock_units]` table for sheds nothing.
     fn unit(&self, x: f64, y: f64) -> Option<&str>;
+    /// Height above the sea, m ([`Self::height_m`] where the sea lies at 0).
+    fn altitude_m(&self, x: f64, y: f64) -> f64 {
+        self.height_m(x, y)
+    }
+    /// Distance to the nearest sea, lake or river, m (0 on the water). Inland water farther than `cap` may go
+    /// unseen: the answer is then the sea's. The default is a ground without water.
+    fn water_distance_m(&self, _x: f64, _y: f64, _cap: f64) -> f64 {
+        f64::INFINITY
+    }
 }
 
 /// The integer key of a rock candidate; output order.
@@ -515,6 +524,9 @@ impl RockRules<'_> {
             if !outcrops(px, py, regime) {
                 return;
             }
+            if row.hat_slope_deg.is_some_and(|h| draw(base, j, 5) >= hat(&h, ground.slope_aspect_deg(px, py).0)) {
+                return;
+            }
             let scale = self.scale_at(ground, px, py);
             let sp = pareto_size(s_lo, s_hi, v.size_dim, draw(base, j, 2));
             let key = |o: u64| RockKey { context: RockContext::Outcrop, tile, parent: j as u32, offspring: o as u32 };
@@ -681,15 +693,61 @@ pub fn entry_fits(e: &RockEntry, s: f64) -> bool {
     }
 }
 
-/// The entry of the kind `model` (pack model or class) at the weighted quantile `v` in `[0, 1)` among the fitting
-/// entries of that kind.
-fn weighted(entries: &[RockEntry], s: f64, model: bool, total: f64, v: f64) -> Option<&RockEntry> {
-    let fit = entries.iter().filter(|e| entry_fits(e, s) && matches!(e, RockEntry::Model { .. }) == model);
-    let target = v * total;
+/// The value of a water-distance hat at a point: inland water is looked for no farther than it can matter.
+fn shore_hat(ground: &dyn RockGround, h: &Hat, x: f64, y: f64) -> f64 {
+    let sea = ground.water_distance_m(x, y, 0.0);
+    // Past the near shoulder every distance up to the sea's weighs 1.
+    let cap = if sea <= h.i_max { h.i_min } else { h.e_max };
+    hat(h, ground.water_distance_m(x, y, cap))
+}
+
+/// The product of an entry's hats at a point.
+fn place_weight(ground: &dyn RockGround, p: &EntryPlace, [x, y]: [f64; 2]) -> f64 {
+    let slope = p.hat_slope_deg.map_or(1.0, |h| hat(&h, ground.slope_aspect_deg(x, y).0));
+    let high = p.hat_altitude_m.map_or(1.0, |h| hat(&h, ground.altitude_m(x, y)));
+    slope * high * p.hat_water_distance_m.map_or(1.0, |h| shore_hat(ground, &h, x, y))
+}
+
+/// What each of `entries` weighs for one kept rock at `at`, and the chance of a pack model ([`pick`]): by size and
+/// place; where that leaves none, by size alone; where no entry is for that size either, as if none named a size or
+/// a place. So a rock an entry could carry never vanishes. `size_m` and `own_m`: with and without the unit's scale.
+fn weigh(entries: &[RockEntry], ground: &dyn RockGround, at: [f64; 2], size_m: f64, own_m: f64, share: f64) -> Option<(Vec<f64>, f64)> {
+    let plain = |e: &RockEntry| if entry_fits(e, size_m) { e.weight() } else { 0.0 };
+    let sized = |e: &RockEntry| if e.place().takes(own_m) { plain(e) } else { 0.0 };
+    let placed = |e: &RockEntry| match sized(e) {
+        w if w > 0.0 => w * place_weight(ground, e.place(), at),
+        _ => 0.0,
+    };
+    let steps: [&dyn Fn(&RockEntry) -> f64; 3] = [&placed, &sized, &plain];
+    let open = entries.iter().all(|e| e.place().is_open());
+    steps[if open { 2 } else { 0 }..].iter().find_map(|weight| {
+        let w: Vec<f64> = entries.iter().map(weight).collect();
+        let p_model = match (total(entries, &w, true) > 0.0, total(entries, &w, false) > 0.0) {
+            (true, true) => share,
+            (true, false) if share > 0.0 => 1.0,
+            (false, true) => 0.0,
+            _ => return None,
+        };
+        Some((w, p_model))
+    })
+}
+
+/// The entries of the kind `model` (pack model or class), each with its weight of `weights`.
+fn of_kind<'e>(entries: &'e [RockEntry], weights: &[f64], model: bool) -> impl Iterator<Item = (&'e RockEntry, f64)> {
+    entries.iter().zip(weights.iter().copied()).filter(move |(e, w)| *w > 0.0 && matches!(e, RockEntry::Model { .. }) == model)
+}
+
+fn total(entries: &[RockEntry], weights: &[f64], model: bool) -> f64 {
+    of_kind(entries, weights, model).map(|(_, w)| w).sum()
+}
+
+/// The entry of the kind `model` at the weighted quantile `v` in `[0, 1)`.
+fn weighted<'e>(entries: &'e [RockEntry], weights: &[f64], model: bool, v: f64) -> Option<&'e RockEntry> {
+    let target = v * total(entries, weights, model);
     let mut acc = 0.0;
     let mut last = None;
-    for e in fit {
-        acc += e.weight();
+    for (e, w) in of_kind(entries, weights, model) {
+        acc += w;
         last = Some(e);
         if target < acc {
             return Some(e);
@@ -708,6 +766,7 @@ fn weighted(entries: &[RockEntry], s: f64, model: bool, total: f64, v: f64) -> O
 /// when only pack models fit they carry it unless the share is 0 (0 = library only, the A/B arm). So the share is
 /// the chance of a pack model wherever one fits and a class exists. **Variant** `hash(instance, 2)`; **yaw**
 /// `hash(instance, 3)`; **tilt** amount `hash(instance, 4) x tilt_jitter_deg` towards `hash(instance, 5)`. The unit
+/// An entry's `place` ([`EntryPlace`]) weighs at the rock's own point, before all of that. The unit
 /// is the parent's (a talus block is its scarp's rock), as the candidates read it; the entries are those of the
 /// rock's regime ([`RockCandidate::regime`], RG-9j) when the unit overrides them there.
 #[must_use]
@@ -716,23 +775,13 @@ pub fn pick<'f>(file: &'f SpeciesFile, prm: &crate::scatter::Params, ground: &dy
     let rock_unit = file.rock_units.get(ground.unit(c.source[0], c.source[1])?)?;
     let entries = rock_unit.entries_in(c.key.context, file.regime_name(c.regime));
     let s = c.size_m;
-    let total = |model: bool| -> f64 {
-        entries.iter().filter(|e| entry_fits(e, s) && matches!(e, RockEntry::Model { .. }) == model).map(RockEntry::weight).sum()
-    };
-    let (w_model, w_class) = (total(true), total(false));
-    let share = prm.rock_pack_model_share.clamp(0.0, 1.0);
-    let p_model = match (w_model > 0.0, w_class > 0.0) {
-        (true, true) => share,
-        (true, false) if share > 0.0 => 1.0,
-        (false, true) => 0.0,
-        _ => return None,
-    };
+    let (weights, p_model) = weigh(entries, ground, c.pos, s, s / rock_unit.size_scale, prm.rock_pack_model_share.clamp(0.0, 1.0))?;
     let base = stream(prm.seed ^ PICK_SALT, c.key.tile.0, c.key.tile.1, c.key.context as u32);
     let inst = (u64::from(c.key.parent) << 32) | u64::from(c.key.offspring);
     let h = |k| hash_k(base, inst, k);
     let u = unit(h(1));
     let (model, v) = if u < p_model { (true, u / p_model) } else { (false, (u - p_model) / (1.0 - p_model)) };
-    let entry = weighted(entries, s, model, if model { w_model } else { w_class }, v)?;
+    let entry = weighted(entries, &weights, model, v)?;
     let scale = match entry {
         RockEntry::Model { axis_m, .. } => s / axis_m,
         RockEntry::Class { .. } => s,
