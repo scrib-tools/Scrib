@@ -2,9 +2,9 @@
 
 use std::time::Duration;
 
-use bevy::prelude::*;
+use mw_nif::anim::Timing;
 use mw_nif::glam::{Affine3A, Vec3 as NifVec3, Vec4 as NifVec4};
-use mw_nif::particles::{EmitFrom, Particle, ParticleSystem, Simulation, Timing};
+use mw_nif::particles::{EmitFrom, Particle, ParticleSystem, Simulation};
 use sf_tunables_bevy::{SetBy, Tunables};
 
 use super::*;

@@ -76,7 +76,7 @@ pub const FAR_EVERY: Def<i64> = def!(int "mw.particles.far_every" = 1)
     .group(Group::Effects);
 
 /// `mw.particles.far_from_m`: from which distance [`FAR_EVERY`] holds.
-pub const FAR_FROM: Def<f64> = def!(float "mw.particles.far_from_m" = 40.0)
+pub const FAR_FROM: Def<f32> = def!(float "mw.particles.far_from_m" = 40.0)
     .range(0.0, 1000.0)
     .unit(Unit::Meters)
     .help("Particles: emitters farther than this from the camera count as far")
@@ -92,7 +92,7 @@ pub(crate) struct FarRate {
 
 impl Default for FarRate {
     fn default() -> Self {
-        Self { every: every(FAR_EVERY.default_value()), from_m: metres(FAR_FROM.default_value()) }
+        Self { every: every(FAR_EVERY.default_value()), from_m: FAR_FROM.default_value() }
     }
 }
 
@@ -100,17 +100,12 @@ fn every(frames: i64) -> u32 {
     u32::try_from(frames).unwrap_or(1).max(1)
 }
 
-#[allow(clippy::cast_possible_truncation)] // a distance in range
-fn metres(v: f64) -> f32 {
-    v as f32
-}
-
 /// The module's live tunables.
 pub(crate) fn add_tunables(app: &mut App) {
     app.init_resource::<UploadGap>().init_resource::<FarRate>();
     let _ = app.add_tunable(&UPLOAD_GAP).bind_resource(|g: &mut UploadGap, v| g.0 = gap(v));
     let _ = app.add_tunable(&FAR_EVERY).bind_resource(|r: &mut FarRate, v| r.every = every(v));
-    let _ = app.add_tunable(&FAR_FROM).bind_resource(|r: &mut FarRate, v| r.from_m = metres(v));
+    let _ = app.add_tunable(&FAR_FROM).bind_resource(|r: &mut FarRate, v| r.from_m = v);
 }
 
 const SHADER: &str = "embedded://mw_assets/shaders/particles.wesl";
