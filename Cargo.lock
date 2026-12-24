@@ -8889,6 +8889,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_cloth"
+version = "0.1.0"
+dependencies = [
+ "futures-lite",
+ "glam 0.33.12",
+ "naga",
+ "serde",
+ "sf_records",
+ "sf_tunables",
+ "wgpu",
+]
+
+[[package]]
 name = "sf_combat"
 version = "0.1.0"
 dependencies = [

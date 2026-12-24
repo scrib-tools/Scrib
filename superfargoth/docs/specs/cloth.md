@@ -76,6 +76,52 @@ last frame, are one storage buffer. The bounding box covers every reach of the c
 `sf_cloth_bevy`, thrown things and an arrow in the level. 7. Game side: pushers on people, creatures, weapons, thrown things; a data file that names
 which model parts are cloth.
 
+## As built (slice 2: `sf_cloth`)
+
+**API.** `ClothKind` with `check()`, `Held::hold() -> Hold` (`Left`, `Right`, `Top`, `Tight`), `register_kinds`, `Library::refill`.
+`ClothParams::new(kind, size_m, &BendSettings)` packs one kind in one size (twelve `vec4`, `to_array()` to upload); `BendSettings::read(&Tunables)` is
+`cloth.bend.*` and `cloth.mesh.*` (`TUNABLES`; not registered yet, that is `sf_cloth_bevy`'s part). `bend(params, uv, frame, air)` and
+`surface(params, (u, v, offset), ..) -> (position, normal)`, in the shader (`WESL`) `cloth_bend` and `cloth_surface`: metres from the corner
+(0, 0), world axes, +Y up. `ClothFrame` = the flat sheet's axes; `ClothAir` = wind, strength, time, seed 0-1. `ClothMesh::new(kind, ..)`, `reach(..)`.
+
+**Example** (four kinds in `sf_cloth/src/tests.rs`; none is shipped before slice 4):
+
+```ron
+[define(kind: "sf.cloth.kind", id: "pennon", value: (
+  size_m: (1.5, 1.0),        // width, drop. Left out: the cloth is a piece of a model, its size comes from there
+  held: (edges: [Left]),     // Left | Right | Top | Bottom; points: [(u, v)] for corners and lashings
+  weight_kg_m2: 0.12,        // Guess
+  stiffness: 0.1,            // 0 silk, 1 a board. Guess
+  air_grip: 0.2,             // drag coefficient. Guess
+  flutter_deg: 35,           // Guess
+  light_through: 0.3,        // Guess
+  touch: true,
+  wind_height_m: 5,
+))]
+```
+
+A sail is `held: (points: [(0, 0), (1, 0), (0, 1)]), billow: 0.1`. Points along one side hold like that side. Refused with a reason: held by
+nothing, at one point or along the bottom only; `billow` on loose cloth.
+
+**The maths.** `load` = ½ · air density · `air_grip` · speed² / (`weight_kg_m2` · g), the air's force in weights.
+
+- *Loose cloth* is two families of threads. One lies along the held line, the other is a sum of unit steps out from it (8 Gauss-Legendre steps), so
+  both keep their length by construction (measured with waves, 0-40 m/s: within 1.1 %) and the held line cannot move.
+- *From a side:* a thread pulled by its weight and an equal push along the wind is straight: tan(angle) = load. In calm it hangs in folds
+  (`fold_deg` off straight down, turning back and forth by `fold_turn_deg`) that fade as it lifts.
+- *From the top:* only the wind across the sheet counts, across the thread too: sin(angle) / cos²(angle) = load, solved in closed form
+  (`cloth_balance`). The law of the force is MoorDyn's transverse drag (`source/Line.cpp:1535` at bfc8a99); the balance is ours.
+- *Tight:* depth = `billow` · shorter side · `cloth_balance(load through it)` · a share that is 0 at every held edge and point and 1 where it is
+  freest. A level one sags by its weight. It does get longer, 3.2 % at the deepest allowed (`billow` 0.1).
+- *Waves:* three, light, middling and strong wind's, each at a fixed frequency (whole cycles an hour); only their shares change with the wind,
+  so no phase jumps. A wave turns the thread, so it takes its length from the reach. All that has a direction fades with speed² towards calm.
+
+**Next to Dagor's flag** (`prog/daNetGame/shaders/rendinst_flag.dshl` at 9639942): it pushes points along the flag's normal and rescales their
+distance from the pole, with `sin(sway_speed · wind speed)`; ours turns with the wind, knows weight, keeps the length along the cloth.
+
+**Known.** Strong wind makes a banner that hangs edge-on swing from one side to the other within about ten degrees of turn (the balance says so; no
+jump). The free end's sway is widest near 3 m/s and gets quicker, not wider, above it. A surface costs three bends (48 samples along the thread).
+
 ## Tests
 
 Held points do not move; length kept within a few percent; calm hangs, wind lifts, heavier lifts less; seeds out of step; no jump at the clock's wrap; WESL
