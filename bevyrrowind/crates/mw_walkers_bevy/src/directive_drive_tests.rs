@@ -505,7 +505,7 @@ fn a_go_to_and_a_wander_stand_at_a_tile_being_built_and_walk_on() {
         let (e, ids) = spawn(&mut app, 1, if goes { vec![to] } else { Vec::new() });
         let failed = |app: &App| {
             let walker = app.world().get::<Walker>(e).unwrap();
-            app.world().get::<DirectiveDrive>(e).unwrap().stats.goto_failed_walks + u64::from(walker.driver.stuck_count())
+            app.world().get::<DirectiveDrive>(e).unwrap().stats.goto_failed_walks + walker.driver.stuck_count()
         };
         let (mut stood, mut longest) = (0, 0);
         for tick in 0..(90 * HZ) {
