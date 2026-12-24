@@ -318,8 +318,8 @@ fn keybinds_fill_the_screen_and_its_rows_scroll() {
     assert_ne!(ui.focus(), Some(first));
     ui.frames(2);
     assert_eq!(window_rect(&ui, root), frame, "the window moved on focus");
-    let room = ui.world().get::<ChildOf>(ui.focus().unwrap()).unwrap().parent();
-    let row = ui.world().get::<ChildOf>(room).unwrap().parent();
+    let slots = ui.world().get::<ChildOf>(ui.focus().unwrap()).unwrap().parent();
+    let row = ui.world().get::<ChildOf>(slots).unwrap().parent();
     let rows = ui.world().get::<ChildOf>(row).unwrap().parent();
     assert!(
         ui.world().get::<ScrollPosition>(rows).unwrap().y > 0.0,
