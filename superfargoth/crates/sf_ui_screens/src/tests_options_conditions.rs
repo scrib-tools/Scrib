@@ -284,5 +284,36 @@ fn pages_follow_their_records_and_a_mods_page_comes_last() {
     let model = OptionsModel::from_settings(&registry, None, None);
     let ids: Vec<&str> = model.pages.iter().map(|p| p.id.as_str()).collect();
     // `audio` and `interface` are the framework's own settings, without records here.
-    assert_eq!(ids, ["spoons", "lids", "kettles", "audio", "interface", "unplaced", "also_unplaced"]);
+    assert_eq!(ids, ["spoons", "lids", "kettles", "audio", "interface", "controls", "unplaced", "also_unplaced"]);
+}
+
+/// A page record takes the rows it names, in its order and groups, from whatever page they say; the headings stand over the first
+/// row of each group; a hidden page and a replaced setting have no row, their values stay.
+#[test]
+fn a_page_record_lays_out_the_rows_it_names() {
+    let mut db = RecordDb::new();
+    sf_ui::register_kinds(&mut db).unwrap();
+    let source = db.add_source("m", &[]);
+    let row = |id: &str, more: &str| format!(r#"define(kind: "ui.setting", id: "{id}", value: (label: "{id}", page: "far", kind: Bool(default: true){more})),"#);
+    let text = format!(
+        r#"[{}{}{}{}{}
+        define(kind: "ui.option_page", id: "near", value: (order: 1, groups: [(id: "tea_time", rows: ["m.cup", "m.none", "m.kettle"]), (id: "oven", rows: ["m.pan"])])),
+        define(kind: "ui.option_page", id: "shed", value: (order: 2, hidden: true, groups: [(id: "all", rows: ["m.saw"])])),
+        ]"#,
+        row("m.pan", ""),
+        row("m.kettle", ""),
+        row("m.cup", ""),
+        row("m.saw", ""),
+        row("m.old", r#", replaced_by: Some((setting: "m.cup", when: false, value: false))"#),
+    );
+    let outcome = apply_record_file(&mut db, source, &text, RecordFormat::Ron).unwrap();
+    assert_eq!(outcome.errors, []);
+    let (registry, _) = UiRegistry::build(&db);
+    let model = OptionsModel::from_settings(&registry, None, None);
+    let near = &model.pages[0];
+    let keys: Vec<&str> = near.rows.iter().map(|r| r.key.as_str()).collect();
+    assert_eq!((near.id.as_str(), keys), ("near", vec!["m.cup", "m.kettle", "m.pan"]));
+    assert_eq!(["m.cup", "m.kettle", "m.pan"].map(|k| model.heading(k)), [Some("Tea time"), None, Some("Oven")]);
+    assert!(!model.pages.iter().any(|p| p.id == "far" || p.id == "shed"), "nothing is left on them");
+    assert!(sf_ui::SettingsStore::new(&registry).get("m.saw").is_some(), "its value stays");
 }

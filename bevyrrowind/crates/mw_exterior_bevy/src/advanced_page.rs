@@ -37,7 +37,8 @@ use sf_ui::{CUSTOM_LEVEL, Localizer, SettingValue, SettingsStore, UiRegistry};
 use sf_ui_bevy::{UiLocalizer, UiRegistryRes, UiSettingsStore};
 use sf_ui_screens::{OptionKind, OptionsScreen};
 
-/// The page id (`set-page-graphics_advanced`).
+/// The page a new switch's row stands on (`set-page-graphics_advanced`) until a `ui.option_page` record names it elsewhere. The
+/// game's own (`base/records/option_pages.ron`) keeps this page from players.
 pub const PAGE: &str = "graphics_advanced";
 
 /// The tunable layer note of a pick.
@@ -250,9 +251,9 @@ pub fn sync_rows(
     let (Some(tunables), Some(switches)) = (tunables, switches) else { return };
     let localizer = localizer.as_deref().map(|l| &l.0);
     for mut screen in &mut screens {
-        let Some(p) = screen.model.pages.iter().position(|p| p.id == PAGE) else { continue };
-        let wants: Vec<Option<Want>> = screen.model.pages[p].rows.iter().map(|r| want(&r.key, &switches, &tunables, localizer)).collect();
-        let stale = screen.model.pages[p].rows.iter().zip(&wants).any(|(r, w)| {
+        // On whatever page its row stands (`ui.option_page`).
+        let wants: Vec<Option<Want>> = screen.model.pages.iter().flat_map(|p| &p.rows).map(|r| want(&r.key, &switches, &tunables, localizer)).collect();
+        let stale = screen.model.pages.iter().flat_map(|p| &p.rows).zip(&wants).any(|(r, w)| {
             w.as_ref().is_some_and(|w| {
                 let custom_label = match &r.kind {
                     OptionKind::Choice(options) => options.iter().find(|(o, _)| o == CUSTOM_LEVEL).map(|(_, l)| l.as_str()),
@@ -270,7 +271,7 @@ pub fn sync_rows(
         if !stale {
             continue;
         }
-        for (row, w) in screen.model.pages[p].rows.iter_mut().zip(wants) {
+        for (row, w) in screen.model.pages.iter_mut().flat_map(|p| &mut p.rows).zip(wants) {
             let Some(w) = w else { continue };
             row.value = w.value;
             row.default = w.default;

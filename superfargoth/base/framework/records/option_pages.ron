@@ -1,18 +1,21 @@
-// The order of the option screen's pages (`ui.option_page`, menus.md section 7): lower first. The id is the `page` of the
-// `ui.setting` records on it. A record makes no page: one without settings is not shown. A page without a record comes after
-// these, in load order.
-// A mod places its own page, or moves one, in a record file of its own:
+// The pages of the options screen (`ui.option_page`, menus.md section 7). The id is the `page` of the `ui.setting` records on it.
+// - `order`: its place among the tabs, lower first. A page without a record comes after these, in load order. A record makes no
+//   page: one without settings is not shown.
+// - `groups`: what stands on it, from top to bottom: (id: "<group>", rows: ["<setting>", ...]). A setting named here stands here,
+//   whatever its own record says; one no page names stands on its own page and in its own group, after these. The heading of a
+//   group is the string `set-group-<id>`.
+// - `hidden: true`: its rows are not shown; their values are kept and count.
+// A game replaces these with a file of its own. A mod places its own page, or moves one, in a record file of its own:
 //   define(kind: "ui.option_page", id: "my_page", value: (order: 25))
 //   patch(kind: "ui.option_page", id: "audio", set: { "order": 5 })
 [
-  define(kind: "ui.option_page", id: "gameplay", value: (order: 10)),
-  define(kind: "ui.option_page", id: "display", value: (order: 20)),
-  define(kind: "ui.option_page", id: "graphics", value: (order: 30)),
-  define(kind: "ui.option_page", id: "graphics_advanced", value: (order: 40)),
-  define(kind: "ui.option_page", id: "audio", value: (order: 50)),
-  // No settings yet: the key bindings are a window of their own, opened from the footer.
-  define(kind: "ui.option_page", id: "controls", value: (order: 60)),
-  define(kind: "ui.option_page", id: "interface", value: (order: 70)),
+  define(kind: "ui.option_page", id: "graphics", value: (order: 10)),
+  define(kind: "ui.option_page", id: "display", value: (order: 15)),
+  define(kind: "ui.option_page", id: "audio", value: (order: 20)),
+  define(kind: "ui.option_page", id: "controls", value: (order: 30)),
+  define(kind: "ui.option_page", id: "gameplay", value: (order: 40)),
+  define(kind: "ui.option_page", id: "interface", value: (order: 50)),
+  define(kind: "ui.option_page", id: "graphics_advanced", value: (order: 60)),
   // No settings yet.
-  define(kind: "ui.option_page", id: "accessibility", value: (order: 80)),
+  define(kind: "ui.option_page", id: "accessibility", value: (order: 70)),
 ]

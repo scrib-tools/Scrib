@@ -37,7 +37,8 @@
 //! when the model was built, the platform traits the app told the store
 //! ([`SettingsStore::set_trait`]) and the phase of [`OptionsModel::set_condition_context`]; a
 //! `phase` or `trait` nobody reported holds. Rows sort within their page by group (in order of
-//! first appearance), then `order` (none counts as 0), then load order. `format`: `percent`
+//! the page record's list ([`sf_ui::records::OptionPageDef::groups`], which may also take a row from another page; then first
+//! appearance), then `order` (none counts as 0), then load order. `format`: `percent`
 //! (0..1 as 0..100 %), `ms` (" ms"), `x` ("1.5x"); `raw` (the default) keeps the plain number,
 //! a 0..1 float slider still reading as a percentage.
 //!
@@ -82,6 +83,7 @@ use self::apply::{Ask, Leaving, provided};
 use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
 use crate::legend::{LegendLabels, Words, words};
+use crate::kit;
 use crate::widgets::{
     Question, ScreenColors, StatBar, WindowFrame, button, classes, framed_button, framed_window,
     label, part, part_as, relabel, role, set_disabled, show, spawn_button,
@@ -342,8 +344,11 @@ fn suffixed(number: String, format: ValueFormat) -> String {
 struct RowRule {
     /// The page the row belongs on.
     page: String,
-    /// Group rank within the page (first appearance), `order` (none: 0), load index.
-    rank: (usize, i32, usize),
+    /// Group rank within the page (the page record's groups, then first appearance), place in the page record's group (none:
+    /// after those), `order` (none: 0), load index.
+    rank: (usize, usize, i32, usize),
+    /// The group's id and heading.
+    group: Option<(String, String)>,
     enabled_if: Vec<Condition>,
     visible_if: Vec<Condition>,
     /// A choice's `options_from` and the options its record names itself, labelled.
@@ -351,16 +356,18 @@ struct RowRule {
 }
 
 impl RowRule {
-    /// The rule of the `load`th record, on `page` whose groups so far are `groups`.
-    fn new(page: &str, groups: &mut Vec<Option<String>>, def: &SettingDef, load: usize) -> Self {
-        let group = groups.iter().position(|g| *g == def.group);
-        let group = group.unwrap_or_else(|| {
-            groups.push(def.group.clone());
+    /// The rule of the `load`th record, in `group` (id, heading) of `page` whose groups so far are `groups`; `place`: where in the
+    /// group the page's record puts it.
+    fn new(page: &str, groups: &mut Vec<Option<String>>, group: Option<(String, String)>, place: Option<usize>, def: &SettingDef, load: usize) -> Self {
+        let id = group.as_ref().map(|(id, _)| id.clone());
+        let at = groups.iter().position(|g| *g == id).unwrap_or_else(|| {
+            groups.push(id);
             groups.len() - 1
         });
         Self {
             page: page.to_owned(),
-            rank: (group, def.order.unwrap_or(0), load),
+            rank: (at, place.unwrap_or(usize::MAX), def.order.unwrap_or(0), load),
+            group,
             enabled_if: def.enabled_if.clone(),
             visible_if: def.visible_if.clone(),
             options_from: None,
@@ -420,6 +427,13 @@ impl OptionsModel {
         let mut groups: HashMap<String, Vec<Option<String>>> = HashMap::new();
         for (load, def) in registry.settings().enumerate() {
             let key = def.id.as_str();
+            // Another setting says the same, or the page is not for players: no row, the value stays.
+            let place = registry.option_place(key);
+            let page_id = place.map(|(page, ..)| page.to_owned()).or_else(|| def.def.page.clone()).unwrap_or_else(|| def.owner.to_string());
+            let page = registry.option_page(&page_id).map(|p| &p.def);
+            if def.def.replaced_by.is_some() || page.is_some_and(|p| p.hidden) {
+                continue;
+            }
             let mut options_from = None;
             let (kind, default) = match &def.def.kind {
                 SettingKind::Bool { default } => (OptionKind::Toggle, SettingValue::Bool(*default)),
@@ -497,15 +511,14 @@ impl OptionsModel {
                 format: def.def.format,
                 reset: def.def.reset,
             };
-            let page_id = def
-                .def
-                .page
-                .clone()
-                .unwrap_or_else(|| def.owner.to_string());
-            let page_groups = groups.entry(page_id.clone()).or_default();
+            let page_groups = groups
+                .entry(page_id.clone())
+                .or_insert_with(|| page.map(|p| p.groups.iter().map(|g| Some(g.id.clone())).collect()).unwrap_or_default());
+            let group = place.map(|(_, group, _)| group.to_owned()).or_else(|| def.def.group.clone());
+            let group = group.map(|id| (id.clone(), text(&format!("set-group-{id}"), &id)));
             let rule = RowRule {
                 options_from,
-                ..RowRule::new(&page_id, page_groups, &def.def, load)
+                ..RowRule::new(&page_id, page_groups, group, place.map(|(.., at)| at), &def.def, load)
             };
             rules.insert(key.to_owned(), rule);
             match pages.iter_mut().find(|p| p.id == page_id) {
@@ -710,6 +723,16 @@ impl OptionsModel {
             .iter()
             .flat_map(|p| &p.rows)
             .find(|r| r.key == key)
+    }
+
+    /// The heading above a row: its group's, on a page of several groups, where the row is the first of its group.
+    pub fn heading(&self, key: &str) -> Option<&str> {
+        let page = self.pages.iter().find(|p| p.rows.iter().any(|r| r.key == key))?;
+        let group = |at: usize| self.rules.get(&page.rows[at].key).and_then(|r| r.group.as_ref());
+        let at = page.rows.iter().position(|r| r.key == key)?;
+        let several = (1..page.rows.len()).any(|i| group(i) != group(0));
+        let first = at == 0 || group(at) != group(at - 1);
+        group(at).filter(|_| several && first).map(|(_, heading)| heading.as_str())
     }
 
     fn row_mut(&mut self, key: &str) -> Option<&mut OptionRow> {
@@ -1060,11 +1083,19 @@ fn pane_text(row: Option<&OptionRow>, labels: &ScreenLabels) -> PaneText {
     ]
 }
 
+/// A line of the list, by setting key.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum Line {
+    /// The heading over that row, and its words.
+    Heading(String, String),
+    Row(String),
+}
+
 /// The screen's parts and what they show.
 #[derive(Component, Debug)]
 pub struct OptionsParts {
     tabs: KeyedChildren<usize>,
-    rows: KeyedChildren<String>,
+    rows: KeyedChildren<Line>,
     row_parts: HashMap<String, RowParts>,
     /// Per row: the value text, enabled and staged state on screen.
     shown: HashMap<String, (String, [bool; 2])>,
@@ -1100,7 +1131,12 @@ impl OptionsParts {
 
     /// A row of the current page.
     pub fn row(&self, key: &str) -> Option<Entity> {
-        self.rows.get(&key.to_owned())
+        self.rows.get(&Line::Row(key.to_owned()))
+    }
+
+    /// The words of the headings shown, in order.
+    pub fn headings(&self) -> Vec<String> {
+        self.rows.iter().filter_map(|(line, _)| if let Line::Heading(_, words) = line { Some(words.clone()) } else { None }).collect()
     }
 
     /// A row's value text (`None` for an action).
@@ -1130,7 +1166,7 @@ impl OptionsParts {
 
     /// The setting keys of the rows shown, in order.
     pub fn row_keys(&self) -> Vec<String> {
-        self.rows.iter().map(|(k, _)| k.clone()).collect()
+        self.rows.iter().filter_map(|(line, _)| if let Line::Row(key) = line { Some(key.clone()) } else { None }).collect()
     }
 
     pub fn keybinds(&self) -> Entity {
@@ -1185,7 +1221,7 @@ impl OptionsParts {
         let focus = screen.focus();
         match focus {
             OptionsFocus::Start => None,
-            OptionsFocus::Row(key) => self.rows.get(key),
+            OptionsFocus::Row(key) => self.row(key),
             OptionsFocus::Keybinds => Some(self.keybinds),
             OptionsFocus::ResetPage => Some(self.reset),
             OptionsFocus::Apply => Some(self.staged[0]),
@@ -1614,10 +1650,18 @@ pub(crate) fn sync_options(
 
             let rows = model.pages.get(page).map_or(&[][..], |p| &p.rows[..]);
             let row_parts = &mut parts.row_parts;
+            let list = parts.rows.parent();
             parts.rows.sync(
                 &mut commands,
-                rows.iter().map(|r| r.key.clone()),
-                |commands, key| {
+                rows.iter().flat_map(|r| {
+                    let heading = model.heading(&r.key).map(|words| Line::Heading(r.key.clone(), words.to_owned()));
+                    heading.into_iter().chain([Line::Row(r.key.clone())])
+                }),
+                |commands, line| {
+                    let key = match line {
+                        Line::Row(key) => key,
+                        Line::Heading(_, words) => return kit::group(commands, list, "sf-options-group", words.clone(), colors),
+                    };
                     let row = rows.iter().find(|r| r.key == *key).expect("synced key");
                     let (entity, made) = spawn_row(commands, row, labels, colors);
                     row_parts.insert(key.clone(), made);
@@ -1630,7 +1674,7 @@ pub(crate) fn sync_options(
             parts.shown.retain(|k, _| rows.iter().any(|r| r.key == *k));
             for row in rows {
                 let (Some(entity), Some(made)) = (
-                    parts.rows.get(&row.key),
+                    parts.rows.get(&Line::Row(row.key.clone())),
                     parts.row_parts.get(&row.key).copied(),
                 ) else {
                     continue;
@@ -1946,6 +1990,7 @@ pub(crate) fn on_options_part(
             // Confirm flips a toggle and cycles a choice; a slider steps with the arrows.
             let row = screen.rows().iter().find(|r| r.key == *key && r.enabled);
             match row.map(|r| &r.kind) {
+                Some(OptionKind::Action) if key == sf_ui::KEYBINDS_KEY => Some(OptionsChange::OpenKeybinds),
                 Some(OptionKind::Action) => Some(OptionsChange::Activate(key.clone())),
                 Some(OptionKind::Toggle | OptionKind::Choice(_)) => screen.change(key, 1),
                 _ => None,

@@ -3004,6 +3004,7 @@ fn options_builds_pages_from_records_and_tabs_switch_pages() {
         [
             ("audio", "Audio"),
             ("interface", "Interface"),
+            ("controls", "Controls"),
             ("gameplay", "Gameplay"),
             ("display", "Display")
         ],
@@ -3011,10 +3012,10 @@ fn options_builds_pages_from_records_and_tabs_switch_pages() {
     );
     let parts = options_parts(&ui, root);
     let keys = parts.row_keys();
-    assert_eq!(keys.len(), 2 * sf_ui::AUDIO_BUSES.len());
+    assert_eq!(keys.len(), sf_ui::AUDIO_BUSES.len(), "a volume each, no mute");
     assert_eq!(keys[0], sf_ui::audio_volume_key("master"));
     let first = parts.row(&keys[0]).unwrap();
-    let tabs = [0, 1, 2, 3].map(|i| parts.tab(i).unwrap());
+    let tabs = [0, 1, 3, 4].map(|i| parts.tab(i).unwrap());
     assert_eq!(ui.focus(), Some(first), "focus starts on the first row");
     assert!(ui.text_of(first).starts_with("Audio master volume"));
     assert_eq!(option_value(&ui, root, &keys[0]), "100%");
@@ -3028,6 +3029,11 @@ fn options_builds_pages_from_records_and_tabs_switch_pages() {
         options_parts(&ui, root).row_keys(),
         [sf_ui::INTRO_VIDEOS_KEY]
     );
+    // Again: the built-in controls page, whose row opens the key bindings.
+    ui.tap(GamepadButton::RightTrigger);
+    assert_eq!(options_parts(&ui, root).row_keys(), [sf_ui::KEYBINDS_KEY]);
+    ui.tap(GamepadButton::South);
+    assert_eq!(take_options(&mut ui), [OptionsChange::OpenKeybinds]);
     // Again: the gameplay page, focus on its first row.
     ui.tap(GamepadButton::RightTrigger);
     let parts = options_parts(&ui, root);
@@ -3055,11 +3061,11 @@ fn options_builds_pages_from_records_and_tabs_switch_pages() {
     ui.tap(GamepadButton::DPadUp);
     assert_eq!(ui.focus(), Some(difficulty));
 
-    // Tab prev three times wraps to the last page; a click on a tab switches too.
-    for _ in 0..3 {
+    // Tab prev four times wraps to the last page; a click on a tab switches too.
+    for _ in 0..4 {
         ui.tap(GamepadButton::LeftTrigger);
     }
-    assert_eq!(ui.world().get::<OptionsScreen>(root).unwrap().page(), 3);
+    assert_eq!(ui.world().get::<OptionsScreen>(root).unwrap().page(), 4);
     assert_eq!(
         options_parts(&ui, root).row_keys(),
         ["demo.quality", "demo.brightness"]
@@ -3074,7 +3080,8 @@ fn options_builds_pages_from_records_and_tabs_switch_pages() {
 fn options_left_right_step_values_within_bounds() {
     use sf_ui::SettingValue::{Bool, Float, Int, Text};
     let (mut ui, root) = open_options();
-    // Past the built-in interface page to the gameplay page.
+    // Past the built-in interface and controls pages to the gameplay page.
+    ui.tap(GamepadButton::RightTrigger);
     ui.tap(GamepadButton::RightTrigger);
     ui.tap(GamepadButton::RightTrigger);
 
@@ -3302,7 +3309,8 @@ fn options_disabled_rows_ignore_their_widgets() {
 #[test]
 fn options_open_keybinds_and_back_closes() {
     let (mut ui, root) = open_options();
-    // Past the built-in interface page to the gameplay page.
+    // Past the built-in interface and controls pages to the gameplay page.
+    ui.tap(GamepadButton::RightTrigger);
     ui.tap(GamepadButton::RightTrigger);
     ui.tap(GamepadButton::RightTrigger);
     for _ in 0..2 {
