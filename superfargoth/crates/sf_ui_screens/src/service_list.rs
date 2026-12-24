@@ -342,6 +342,11 @@ pub(crate) fn sync_service_list(
         parts.rows.sync(&mut commands, order.iter().cloned(), |commands, key| {
             let (row, picture) = picture_row(commands, list, "sf-service-row", screen.pictures.get(key), &mut painter, colors);
             commands.entity(row.button).insert(ServicePart::Row(key.clone()));
+            // The name takes what the price leaves: sized by its own words it ends up letter under letter.
+            commands.entity(row.label).entry::<Node>().and_modify(|mut node| {
+                node.flex_grow = 1.0;
+                node.flex_basis = Val::Px(0.0);
+            });
             drawn.insert(key.clone(), Drawn { row, picture, seen: None });
             row.button
         });
