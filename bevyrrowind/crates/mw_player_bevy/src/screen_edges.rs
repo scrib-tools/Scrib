@@ -78,6 +78,11 @@ pub(crate) fn sides_with_host(directives: Option<&AiDirectives>, actor: ActorKey
     directives.and_then(|d| d.get(actor)).is_some_and(|stack| stack.iter().any(|d| with_player(&d.spec.kind)))
 }
 
+/// Whether `actor` is no onlooker because it is with the player: it sides with them and has not turned on them.
+pub(crate) fn is_ally(directives: Option<&AiDirectives>, hostilities: Option<&AiHostilities>, actor: ActorKey) -> bool {
+    !hostilities.is_some_and(|h| h.hostile(actor, HOST)) && sides_with_host(directives, actor)
+}
+
 /// Everyone who could notice the player.
 #[derive(SystemParam)]
 struct Onlookers<'w, 's> {
@@ -90,10 +95,9 @@ struct Onlookers<'w, 's> {
 }
 
 impl Onlookers<'_, '_> {
-    /// Whether `actor` sides with the player: something it has to do, now or after a fight, is to follow or escort them
-    /// (`OpenMW`'s side with the target, [`mw_ai::policy::options`]).
+    /// [`is_ally`].
     fn companion(&self, actor: ActorKey) -> bool {
-        sides_with_host(self.directives.as_deref(), actor)
+        is_ally(self.directives.as_deref(), self.hostilities.as_deref(), actor)
     }
 
     /// How aware of the player the most aware of them is, 0 to 1. Who has a concern about the player
@@ -103,7 +107,7 @@ impl Onlookers<'_, '_> {
         let window = self.clock.as_ref().zip(self.settings.as_ref()).map(|(c, s)| (c.tick, s.budget.sight_period_ticks(c.tick_s)));
         self.people.iter().fold(0.0, |most: f32, (actor, meter, watchful, sought)| {
             let hostile = self.hostilities.as_ref().is_some_and(|h| h.hostile(actor.0, HOST));
-            if !hostile && self.companion(actor.0) {
+            if self.companion(actor.0) {
                 return most;
             }
             let level = if perception::concerned(watchful, concerning, hostile || perception::seeks(sought, HOST)) {

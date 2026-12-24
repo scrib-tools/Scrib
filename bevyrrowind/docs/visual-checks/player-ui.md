@@ -195,9 +195,10 @@ Load ask before loading another? Is the wording plain? Reached headless: `contin
 ### SNK-1: An eye says whether the sneaking player is seen (`bevyrrowind scene level-sneak-eye`, noon, clear)
 - Kind: test level, awaiting owner (built 2026-12-23, not run: no display). F11 drops the player at the start; Insert has the switch and the times.
 - Do: sneak. Right of the grey wall: behind the guard, round into his sight, then behind the orange wall and wait. Left: behind the other man,
-  then in front of him, close (within 7 m; farther off he counts as not looking, as for the Sneak skill). Stand up.
+  then in front of him, close and far (whoever sees you can witness a theft, so the eye is open at any distance). Draw a weapon
+  in front of the guard: the eye stays open. Stand up.
 - Look for: shut, half open, open; it opens at once and closes half a second after things got quieter; no eye while standing, swimming or dead.
-- Reach: `mw_player_bevy` `sneak_use::tests` (a guard, a passer-by, a follower, the dead, the switch), `mw_exterior_bevy` `level::sneak_eye_tests`,
+- Reach: `mw_player_bevy` `sneak_use::tests` (a guard, one who took up arms, a passer-by near and far, a follower, the dead, the switch), `mw_exterior_bevy` `level::sneak_eye_tests`,
   `sf_ui_screens` `stealth_eye::tests`. Off in the game: `--set ui.stealth.enabled=true`. Not checked: the drawn shape, a real person's sight in the level.
 - Questions: (1) Can you tell the three apart without looking at it? (2) Does it say what you expect of both men? (3) Is the place right?
   (4) With the eye on, do you still want the dark edges?

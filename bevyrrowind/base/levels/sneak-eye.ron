@@ -1,6 +1,6 @@
 // The sneak eye (superfargoth docs/specs/crime.md "Prompt and HUD"; visual check SNK-1; controls sneak-eye.kit.ron): two people
 // with a wall between them, both looking north (-z), away from the start: a guard on watch, whose awareness climbs, and a
-// passer-by, who does not mind the player and so sees at once or not at all, near by only.
+// passer-by, who does not mind the player and so sees at once or not at all.
 // Meters, y up, x east, z south; `at` = footprint center at the bottom; yaw 0 faces north.
 // Open with `bevyrrowind scene level-sneak-eye`, then F11 drops the player under the camera.
 (

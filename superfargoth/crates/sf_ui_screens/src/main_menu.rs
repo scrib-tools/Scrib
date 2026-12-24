@@ -271,7 +271,7 @@ impl MainMenuScreen {
         self.look
     }
 
-    fn modern(&self) -> bool {
+    pub(crate) fn modern(&self) -> bool {
         self.look == MainMenuLook::Modern
     }
 
