@@ -6,7 +6,7 @@
 //! - **Open**: while the cycle is fading or on the screen, and no load runs, the screen
 //!   ("death", Menu layer, does not pause: the body is still falling behind it) is open; a load
 //!   clears the Menu layer, so a failed one finds it reopened. The cycle back to alive closes it.
-//! - **Model**: `fade` and the newest save's line (place and the usual save subtitle) every frame.
+//! - **Model**: `fade` and the newest save's line (its place and in-game date) every frame.
 //! - **Choices**: Load most recent save → [`LoadMostRecent`]; Choose a save → the save/load screen
 //!   in Load mode on top. Main menu is the app's (`mw_exterior_bevy`, it owns the app phases).
 
@@ -19,7 +19,7 @@ use sf_ui_bevy::{ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot};
 use sf_ui_screens::{DeathChoice, DeathScreen, DeathScreenEvent, DeathScreenModel, SaveLoadMode, ScreenSystems};
 use sf_world_bevy::FadeTransition;
 
-use crate::menu::{OpenSaveLoad, default_calendar, subtitle, tr};
+use crate::menu::{OpenSaveLoad, default_calendar, short_line};
 
 /// The death screen's id.
 pub const DEATH: &str = "death";
@@ -58,10 +58,7 @@ fn model(
 ) -> DeathScreenModel {
     let l = localizer.map(|l| &l.0);
     let cal = calendar.unwrap_or_else(|| default_calendar());
-    let recent = death.recent().map(|meta| {
-        let place = if meta.location_label.is_empty() { tr(l, "saves-untitled", &[("n", 0.into())]) } else { meta.location_label.clone() };
-        format!("{place} · {}", subtitle(l, cal, meta))
-    });
+    let recent = death.recent().map(|meta| short_line(l, cal, meta));
     DeathScreenModel { recent, fade: death.fade(&timing), ..DeathScreenModel::default() }
 }
 

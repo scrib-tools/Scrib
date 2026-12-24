@@ -6,12 +6,12 @@
 //!   pops it off the screen stack, so that menu (pause or main) is the top again.
 //! - **Listing**: one [`SaveEntryView`] per save of the world's folder (`newest_first`, meta-only
 //!   reads; a backup beside its save is no row): id = file name, order = its place there, title = the place (`sf/meta` `location_label`),
-//!   subtitle = in-game date, level, time played and the date saved, reason label for quick and
-//!   auto saves, `damaged` when the meta read failed. A fresh run (no world yet) lists every
+//!   subtitle = in-game date (before it the character's name, when the list holds several characters), facts = character,
+//!   in-game date, level, time played and the date saved, reason label for quick and auto saves, `damaged` when the meta read failed. A fresh run (no world yet) lists every
 //!   world's saves in Load mode (ids `<world folder>/<file>`), as quickload
 //!   takes the newest of any world. Listed again after a save or a delete.
 //! - **Pictures** ([`crate::pictures`]): a row's thumbnail comes a little later; until then, and for a save without one, the
-//!   screen's empty frame stands there.
+//!   screen keeps no room for one.
 //! - **Damage** ([`crate::checks`]): a save damaged past its meta is marked a little later too.
 //! - **Names**: `sf/meta` has no save-name field, so a save's title is its place; the generated
 //!   name (`SaveLoadModel::new_name`, typed names wait for router text entry) is `OpenMW`'s default,
@@ -56,6 +56,7 @@ use sf_world_bevy::{ActiveWorldspace, FadeTransition};
 
 use crate::checks::{self, Checks};
 use crate::pictures::{self, SavePicture, Shots};
+use mw_rpg_bevy::chargen::PlayerIdentity;
 use mw_rpg_bevy::inventory::ItemRecords;
 use mw_rpg_bevy::place::{PlayerCell, PlayerCellSystems};
 
@@ -159,6 +160,7 @@ impl Folder<'_> {
         let mut files = BTreeMap::new();
         let mut wanted = BTreeMap::new();
         let mut entries = Vec::new();
+        let mut names = Vec::new();
         // The front end lists every playthrough, also after leaving one: its own saves may all be damaged.
         let front = self.session.world_id == 0 || self.defer.is_some();
         let dirs = match (front, mode) {
@@ -176,10 +178,20 @@ impl Folder<'_> {
                 None => file_name(&e.path),
             };
             entries.push(entry_view(l, cal, id.clone(), order, &e));
+            names.push(e.meta.as_ref().map_or_else(|_| String::new(), |m| m.character_name.clone()));
             if let Ok(meta) = &e.meta {
                 wanted.insert(id.clone(), SavePicture { path: e.path.clone(), save: meta.save_id });
             }
             files.insert(id, e.path);
+        }
+        // Whose save it is, where more than one character has some.
+        let mut known = names.iter().filter(|n| !n.is_empty());
+        if let Some(first) = known.next()
+            && known.any(|n| n != first)
+        {
+            for (entry, name) in entries.iter_mut().zip(&names).filter(|(_, n)| !n.is_empty()) {
+                entry.subtitle = format!("{name} · {}", entry.subtitle);
+            }
         }
         let mut model = SaveLoadModel { mode, entries, can_delete: true, pictures: self.with_pictures(), new_name: default_name(l, cal, self.display.game_days) };
         checks.show(&wanted, &mut model, fs);
@@ -202,7 +214,8 @@ fn entry_view(l: Option<&Localizer>, cal: &CalendarView, id: String, order: u64,
     match &e.meta {
         Ok(meta) => {
             view.title = title(l, meta, e.sequence);
-            view.subtitle = subtitle(l, cal, meta);
+            view.subtitle = default_name(l, cal, meta.game_days);
+            view.facts = facts(l, cal, meta);
         }
         Err(why) => {
             // Not read now (another program holds it): called by its number, not damaged.
@@ -275,15 +288,27 @@ pub fn load_failed(l: Option<&Localizer>, cal: Option<&CalendarView>, e: &LoadEr
     }
 }
 
-/// `OpenMW`'s info fields: in-game date, level, time played, the date saved.
-pub(crate) fn subtitle(l: Option<&Localizer>, cal: &CalendarView, meta: &SaveMeta) -> String {
-    let mut parts = vec![default_name(l, cal, meta.game_days)];
-    if let Some(level) = meta.character_level {
-        parts.push(tr(l, "saves-level", &[("level", FluentValue::from(level))]));
-    }
-    parts.extend(played(l, meta));
-    parts.push(tr(l, "saves-stamp", &[("date", FluentValue::from(utc_stamp(meta.wall_clock)))]));
-    parts.join(" · ")
+/// A save's place and in-game date, for the one line of the death screen.
+pub(crate) fn short_line(l: Option<&Localizer>, cal: &CalendarView, meta: &SaveMeta) -> String {
+    format!("{} · {}", title(l, meta, meta.sequence), default_name(l, cal, meta.game_days))
+}
+
+/// `OpenMW`'s info fields, each with its name: the character, the in-game date, level, time played, the date saved. What a
+/// save does not say has no line.
+fn facts(l: Option<&Localizer>, cal: &CalendarView, meta: &SaveMeta) -> Vec<(String, String)> {
+    let level = meta.character_level.map(|n| n.to_string());
+    let time = (meta.play_time_ms > 0).then(|| time_played(l, meta.play_time_ms / 1000));
+    let stamp = tr(l, "saves-stamp", &[("date", FluentValue::from(utc_stamp(meta.wall_clock)))]);
+    [
+        ("saves-fact-character", Some(meta.character_name.clone()).filter(|n| !n.is_empty())),
+        ("saves-fact-level", level),
+        ("saves-fact-date", Some(default_name(l, cal, meta.game_days))),
+        ("saves-fact-played", time),
+        ("saves-fact-saved", Some(stamp)),
+    ]
+    .into_iter()
+    .filter_map(|(key, value)| Some((tr(l, key, &[]), value?)))
+    .collect()
 }
 
 /// "Played 1 h 2 min", for a save that counted any.
@@ -384,16 +409,20 @@ fn utc_stamp(unix: i64) -> String {
     format!("{y:04}.{m:02}.{d:02} {:02}:{:02}", secs / 3600, (secs / 60) % 60)
 }
 
-/// [`SaveDisplay`] follows the place and the clock.
+/// [`SaveDisplay`] follows the player's name, the place and the clock.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn display(
     active: Option<Res<ActiveWorldspace>>,
     (cell, records): (Option<Res<PlayerCell>>, Option<Res<ItemRecords>>),
     clock: Option<Res<GameClock>>,
-    (calendar, sky): (Option<Res<CalendarView>>, Option<Res<SkyConfig>>),
+    (calendar, sky, identity): (Option<Res<CalendarView>>, Option<Res<SkyConfig>>, Option<Res<PlayerIdentity>>),
     mut display: ResMut<SaveDisplay>,
     mut labelled: Local<Option<WorldspaceId>>,
 ) {
+    let name = identity.as_ref().map_or("", |i| i.name.as_str());
+    if display.character_name != name {
+        display.character_name = name.to_owned();
+    }
     let here = active.and_then(|a| a.0.clone());
     // `PlayerCell` changes only when the player crosses into another cell.
     if *labelled != here || cell.as_ref().is_some_and(DetectChanges::is_changed) {

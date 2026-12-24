@@ -1,2 +1,13 @@
 /* Theme `quiet`: Escape menu, leaving, death, save and load. Kept by lane `solid`. Applied after kit.css, so a rule here wins over one of the same weight there. Only
    what the shared parts of kit.css do not give; colours, sizes and gaps are its tokens (superfargoth/docs/specs/ui-style.md). */
+
+/* Death: the Escape menu's column on the dark. */
+.sf-death-entry {
+    font-size: 1.5rem;
+    padding: 4px 0px 4px 16px;
+}
+
+/* The ground of a chosen save is the row's (kit.css); its small line stays quiet. */
+.sf-saveload-fact-value {
+    color: var(--mw-normal);
+}

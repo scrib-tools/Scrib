@@ -3,9 +3,10 @@
 //! save files: the app lists its save folder into the model (and lists it again after a save or
 //! a delete), and maps the [`SaveLoadEvent`]s the screen sends to its save and load requests.
 //!
-//! A list of saves, newest first (keyed rows: thumbnail, title, subtitle, reason), with "New
-//! save" on top in save mode; a footer with the primary action (load or save), delete and back.
-//! Focus moves the selection; confirm (or a click on the selected row) runs the primary action.
+//! A full screen (ui-style.md). At the left the saves, newest first (keyed rows: title, a small line under it, the kind), with
+//! "New save" on top in save mode; at the right the chosen one: its picture, its title, its facts, and what one does with it
+//! (load or save, delete), with back beside them. Focus moves the selection; confirm (or a click on the selected row) runs the
+//! primary action; right and left go to the buttons and back to the row.
 //! Overwrite and delete ask first (the question's cancel button is focused); Context1 deletes
 //! the selected save; Back cancels the question, else sends [`SaveLoadChoice::Back`] and closes
 //! the screen. A new save takes the model's generated name (ui.md "Input": default names;
@@ -14,10 +15,12 @@
 use std::collections::HashMap;
 
 use bevy_asset::Handle;
+use bevy_color::Color;
 use bevy_ecs::prelude::*;
 use bevy_image::Image;
 use bevy_input_focus::{FocusCause, InputFocus};
 use bevy_math::CompassOctant;
+use bevy_picking::Pickable;
 use bevy_ui::ScrollPosition;
 use bevy_ui::prelude::*;
 use bevy_ui_widgets::{Activate, ScrollArea};
@@ -27,23 +30,12 @@ use sf_ui_bevy::{
 
 use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
-use crate::widgets::{
-    Question, ScreenColors, WindowFrame, classes, framed_button, framed_window, label, label_in,
-    part, part_as, relabel, role, set_disabled, show, text_px, breaks_words,
-};
+use crate::kit::{self, GAP};
+use crate::widgets::{Question, ScreenColors, breaks_words, classes, framed_button, label, part, part_as, relabel, role, set_disabled, show, text_px};
 use crate::{is_target, screen_of};
 
-/// The save/load window's frame (menus.md §7 "Fixed window frame"): 720 px wide (as before),
-/// 70% of the viewport high clamped to 360..800 px; the list scrolls in what the title and
-/// footer leave. Layout constants.
-pub const SAVELOAD_FRAME: WindowFrame = WindowFrame {
-    width: text_px(720.0),
-    height: Val::Percent(70.0),
-    min_width: Val::Auto,
-    min_height: text_px(360.0),
-    max_width: Val::Percent(100.0),
-    max_height: text_px(800.0),
-};
+/// The shares of the width: the saves, the chosen one.
+const SHARES: [f32; 2] = [2.0, 3.0]; // tunables: const (layout grid)
 
 /// What the screen is for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -63,8 +55,10 @@ pub struct SaveEntryView {
     /// Sort key, newest highest (a save sequence or a timestamp).
     pub order: u64,
     pub title: String,
-    /// Place, time played, date: already formatted and localized by the app.
+    /// One short line under the title (when it was in the game, whose it is): the app's words.
     pub subtitle: String,
+    /// What is known of it, shown while it is chosen: name and value, the app's words, in order.
+    pub facts: Vec<(String, String)>,
     /// "Quicksave", "Autosave", ...; empty for a manual save.
     pub reason_label: String,
     pub thumbnail: Option<Handle<Image>>,
@@ -90,7 +84,7 @@ pub struct SaveLoadModel {
     /// Any order: the screen lists them newest first.
     pub entries: Vec<SaveEntryView>,
     pub can_delete: bool,
-    /// Every row has room for its [`SaveEntryView::thumbnail`], an empty frame until it comes; off, none has.
+    /// The chosen save shows its [`SaveEntryView::thumbnail`] once it is there; a save without one keeps no room for it.
     pub pictures: bool,
     /// Save mode: the name a new save gets.
     pub new_name: String,
@@ -256,8 +250,8 @@ pub enum SaveLoadPart {
     Cancel,
 }
 
-/// Fallback thumbnail size (16:9).
-const THUMB: (f32, f32) = (128.0, 72.0);
+/// Primary, delete, back.
+const BUTTONS: usize = 3; // tunables: const (layout)
 
 /// The screen's parts and what they show.
 #[derive(Component, Debug)]
@@ -267,13 +261,38 @@ pub struct SaveLoadParts {
     /// What each row shows: its entry (`None`: the new-save row) and whether it is selected.
     shown: HashMap<SaveLoadRow, (Option<SaveEntryView>, bool)>,
     seen: Option<SaveLoadModel>,
+    /// The chosen one as it is drawn: its entry (`None`: a new save), its name, its picture.
+    detailed: Option<Detail>,
     title: Entity,
+    detail: Entity,
     empty: Entity,
     /// Primary, delete, back.
-    buttons: [Entity; 3],
+    buttons: [Entity; BUTTONS],
     disabled: [bool; 2],
     /// Overwrite or delete: yes, cancel.
     question: Question,
+}
+
+/// What the right column shows; nothing of it without a selection.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Detail {
+    title: String,
+    facts: Vec<(String, String)>,
+    picture: Option<Handle<Image>>,
+}
+
+impl Detail {
+    fn of(model: &SaveLoadModel, selected: Option<&SaveLoadRow>, labels: &ScreenLabels) -> Self {
+        match selected {
+            None => Self::default(),
+            Some(SaveLoadRow::New) => Self { title: labels.new_save.clone(), ..Self::default() },
+            Some(SaveLoadRow::Entry(id)) => model.entry(id).map_or_else(Self::default, |e| Self {
+                title: e.title.clone(),
+                facts: e.facts.clone(),
+                picture: e.thumbnail.clone().filter(|_| model.pictures),
+            }),
+        }
+    }
 }
 
 impl SaveLoadParts {
@@ -290,6 +309,11 @@ impl SaveLoadParts {
     /// Primary (load or save), delete, back.
     pub fn buttons(&self) -> [Entity; 3] {
         self.buttons
+    }
+
+    /// The chosen save's picture, title and facts.
+    pub fn detail(&self) -> Entity {
+        self.detail
     }
 
     pub fn empty_label(&self) -> Entity {
@@ -315,7 +339,6 @@ impl SaveLoadParts {
     }
 }
 
-#[allow(clippy::too_many_lines)]
 pub(crate) fn spawn_saveload(
     mut commands: Commands,
     colors: Res<ScreenColors>,
@@ -323,67 +346,31 @@ pub(crate) fn spawn_saveload(
     roots: Query<Entity, Added<SaveLoadScreen>>,
 ) {
     for root in &roots {
-        commands.entity(root).insert((
-            part_as("sf-saveload", role::WINDOW),
-            framed_window(
-                SAVELOAD_FRAME,
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    padding: UiRect::all(Val::Px(16.0)),
-                    row_gap: Val::Px(8.0),
-                    ..Node::default()
-                },
-            ),
-            BackgroundColor(colors.panel),
-        ));
-        let title = commands
-            .spawn((label("sf-saveload-title", "", &colors), ChildOf(root)))
-            .id();
-        let list = commands
-            .spawn((
-                part_as("sf-saveload-list", role::BOX),
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    row_gap: Val::Px(4.0),
-                    // The window's height left by the title and footer.
-                    flex_grow: 1.0,
-                    flex_basis: Val::Px(0.0),
-                    min_height: Val::Px(0.0),
-                    overflow: Overflow::scroll_y(),
-                    ..Node::default()
-                },
-                ScrollPosition::default(),
-                ScrollArea,
-                ChildOf(root),
-            ))
-            .id();
-        let empty = commands
-            .spawn((
-                label_in("sf-saveload-empty", labels.no_saves.clone(), colors.muted, &colors),
-                ChildOf(root),
-            ))
-            .id();
-        let footer = commands
-            .spawn((
-                part("sf-saveload-footer"),
-                Node {
-                    column_gap: Val::Px(8.0),
-                    justify_content: JustifyContent::FlexEnd,
-                    ..Node::default()
-                },
-                ChildOf(root),
-            ))
-            .id();
+        let c = &mut commands;
+        let screen = kit::full_screen(c, root, "sf-saveload", "", &colors);
+        let list = kit::list(c, screen.body, "sf-saveload-list", SHARES[0]);
+        let side = Node {
+            flex_direction: FlexDirection::Column,
+            flex_grow: SHARES[1],
+            flex_basis: Val::Px(0.0),
+            min_width: Val::Px(0.0),
+            min_height: Val::Px(0.0),
+            row_gap: text_px(GAP[2]),
+            ..Node::default()
+        };
+        let side = c.spawn((part("sf-saveload-side"), side, ChildOf(screen.body))).id();
+        let empty = c.spawn((label("sf-saveload-empty", labels.no_saves.clone(), &colors), breaks_words(), ChildOf(side))).id();
+        // As high as what is in it, less where the window is low: then it scrolls and the buttons stay.
+        let detail = Node { flex_direction: FlexDirection::Column, row_gap: text_px(GAP[2]), min_height: Val::Px(0.0), overflow: Overflow::scroll_y(), ..Node::default() };
+        let detail = c.spawn((part("sf-saveload-detail"), detail, ScrollArea, ChildOf(side))).id();
+        let footer = Node { flex_shrink: 0.0, flex_wrap: FlexWrap::Wrap, column_gap: text_px(GAP[1]), row_gap: text_px(GAP[1]), ..Node::default() };
+        let footer = c.spawn((part("sf-saveload-footer"), footer, ChildOf(side))).id();
         let buttons = [
             ("sf-saveload-primary", &labels.load, SaveLoadPart::Primary),
             ("sf-saveload-delete", &labels.delete, SaveLoadPart::Delete),
             ("sf-saveload-back", &labels.back, SaveLoadPart::Back),
         ]
-        .map(|(name, text, kind)| {
-            commands
-                .spawn((framed_button(name, text.clone(), &colors), kind, ChildOf(footer)))
-                .id()
-        });
+        .map(|(name, text, kind)| c.spawn((framed_button(name, text.clone(), &colors), kind, ChildOf(footer))).id());
         let question = Question::spawn(
             &mut commands,
             root,
@@ -403,7 +390,9 @@ pub(crate) fn spawn_saveload(
             order: Vec::new(),
             shown: HashMap::new(),
             seen: None,
-            title,
+            detailed: None,
+            title: screen.title,
+            detail,
             empty,
             buttons,
             disabled: [false; 2],
@@ -412,81 +401,55 @@ pub(crate) fn spawn_saveload(
     }
 }
 
-/// Draws a row's content (the row entity stays).
-fn draw_row(
-    commands: &mut Commands,
-    row: Entity,
-    entry: Option<&SaveEntryView>,
-    (new_name, pictures): (&str, bool),
-    labels: &ScreenLabels,
-    colors: &ScreenColors,
-) {
+/// Draws a row's content (the row entity stays): the title with a small line under it, at the right what kind of save it is.
+fn draw_row(commands: &mut Commands, row: Entity, entry: Option<&SaveEntryView>, new_name: &str, labels: &ScreenLabels, colors: &ScreenColors) {
     commands.entity(row).despawn_related::<Children>();
-    let Some(entry) = entry else {
-        commands.spawn((
-            label(
-                "sf-saveload-new-label",
-                format!("{} ({new_name})", labels.new_save),
-                colors,
-            ),
-            ChildOf(row),
-        ));
-        return;
+    let (title, about, kind) = match entry {
+        None => (labels.new_save.as_str(), new_name, ""),
+        Some(e) => (e.title.as_str(), e.subtitle.as_str(), if e.damaged { labels.damaged.as_str() } else { e.reason_label.as_str() }),
     };
-    if pictures {
-        let thumb = commands
-            .spawn((
-                part("sf-saveload-thumb"),
-                Node {
-                    width: Val::Px(THUMB.0),
-                    height: Val::Px(THUMB.1),
-                    flex_shrink: 0.0,
-                    ..Node::default()
-                },
-                BackgroundColor(colors.bar_track),
-                ChildOf(row),
-            ))
-            .id();
-        if let Some(image) = &entry.thumbnail {
-            commands.entity(thumb).insert(ImageNode::new(image.clone()));
-        }
+    let text = Node { flex_direction: FlexDirection::Column, flex_grow: 1.0, flex_basis: Val::Px(0.0), min_width: Val::Px(0.0), ..Node::default() };
+    let text = commands.spawn((part("sf-saveload-text"), text, Pickable::IGNORE, ChildOf(row))).id();
+    commands.spawn((label("sf-saveload-entry-title", title, colors), breaks_words(), Pickable::IGNORE, ChildOf(text)));
+    if !about.is_empty() {
+        commands.spawn((kit::small_text("sf-saveload-subtitle", about, colors), Pickable::IGNORE, ChildOf(text)));
     }
-    let text = commands
-        .spawn((
-            part("sf-saveload-text"),
-            Node {
-                flex_direction: FlexDirection::Column,
-                flex_grow: 1.0,
-                ..Node::default()
-            },
-            ChildOf(row),
-        ))
-        .id();
-    commands.spawn((
-        label("sf-saveload-entry-title", entry.title.clone(), colors),
-        ChildOf(text),
-    ));
-    commands.spawn((
-        label_in(
-            "sf-saveload-subtitle",
-            entry.subtitle.clone(),
-            colors.muted,
-            colors,
-        ),
-        ChildOf(text),
-    ));
-    let reason = if entry.damaged {
-        labels.damaged.clone()
-    } else {
-        entry.reason_label.clone()
-    };
-    commands.spawn((
-        label_in("sf-saveload-reason", reason, colors.muted, colors),
-        breaks_words(),
-        // One short word: the title gives way, not it.
-        Node { flex_shrink: if entry.damaged { 0.0 } else { 1.0 }, max_width: Val::Percent(50.0), ..Node::default() },
-        ChildOf(row),
-    ));
+    if !kind.is_empty() {
+        let node = Node { max_width: Val::Percent(50.0), margin: UiRect::left(text_px(GAP[2])), ..Node::default() };
+        commands.spawn((kit::small_text("sf-saveload-reason", kind, colors), node, Pickable::IGNORE, ChildOf(row)));
+    }
+}
+
+/// The right column's words and picture anew.
+fn draw_detail(commands: &mut Commands, parent: Entity, detail: &Detail, colors: &ScreenColors) {
+    commands.entity(parent).despawn_related::<Children>();
+    commands.entity(parent).insert(ScrollPosition::default());
+    if let Some(picture) = &detail.picture {
+        // At its own size, smaller where the column is: never enlarged.
+        let node = Node { max_width: Val::Percent(100.0), flex_shrink: 0.0, align_self: AlignSelf::Start, ..Node::default() };
+        commands.spawn((part("sf-saveload-picture"), ImageNode::new(picture.clone()), node, ChildOf(parent)));
+    }
+    if !detail.title.is_empty() {
+        let node = Node { flex_shrink: 0.0, ..Node::default() };
+        commands.spawn((kit::title_text("sf-saveload-detail-title", detail.title.clone(), colors), node, ChildOf(parent)));
+    }
+    if detail.facts.is_empty() {
+        return;
+    }
+    let facts = Node { flex_direction: FlexDirection::Column, flex_shrink: 0.0, row_gap: text_px(GAP[1]), ..kit::reading_width() };
+    let facts = commands.spawn((part("sf-saveload-facts"), facts, ChildOf(parent))).id();
+    for (name, value) in &detail.facts {
+        let line = Node { align_items: AlignItems::Baseline, column_gap: text_px(GAP[2]), ..Node::default() };
+        let line = commands.spawn((part("sf-saveload-fact"), line, ChildOf(facts))).id();
+        let share = |share: f32| Node { flex_grow: share, flex_basis: Val::Px(0.0), min_width: Val::Px(0.0), ..Node::default() };
+        commands.spawn((kit::small_text("sf-saveload-fact-name", name.clone(), colors), share(SHARES[0]), ChildOf(line)));
+        commands.spawn((label("sf-saveload-fact-value", value.clone(), colors), breaks_words(), share(SHARES[1]), ChildOf(line)));
+    }
+}
+
+/// The classes of a row.
+fn row_class(selected: bool) -> sf_ui_css::UiClass {
+    classes("sf-saveload-row", &[(role::ROW, true), ("selected", selected)])
 }
 
 /// Model → rows (keyed, changed rows redrawn), selection, buttons, the question and focus.
@@ -517,21 +480,22 @@ pub(crate) fn sync_saveload(
                 relabel(&mut commands, parts.buttons[0], primary.clone(), colors.text);
             }
             let new_name_changed = parts.seen.as_ref().map(|m| &m.new_name) != Some(&model.new_name);
-            let pictures_changed = parts.seen.as_ref().map(|m| m.pictures) != Some(model.pictures);
             parts.order = model.rows();
             parts
                 .rows
                 .sync(&mut commands, parts.order.iter().cloned(), |commands, key| {
                     commands
                         .spawn((
-                            part("sf-saveload-row"),
+                            part_as("sf-saveload-row", role::ROW),
                             Node {
-                                column_gap: Val::Px(10.0),
+                                width: Val::Percent(100.0),
+                                flex_shrink: 0.0,
+                                justify_content: JustifyContent::SpaceBetween,
                                 align_items: AlignItems::Center,
-                                padding: UiRect::all(Val::Px(4.0)),
+                                padding: UiRect::axes(text_px(GAP[1] * 2.0), text_px(GAP[1])),
                                 ..Node::default()
                             },
-                            BackgroundColor(colors.cell),
+                            BackgroundColor(Color::NONE),
                             bevy_ui_widgets::Button,
                             sf_ui_bevy::UiFocusable,
                             SaveLoadPart::Row(key.clone()),
@@ -547,10 +511,9 @@ pub(crate) fn sync_saveload(
                     SaveLoadRow::New => None,
                     SaveLoadRow::Entry(id) => model.entry(id).cloned(),
                 };
-                let fresh = parts.shown.get(key).is_none_or(|(shown, _)| *shown != entry)
-                    || if entry.is_none() { new_name_changed } else { pictures_changed };
+                let fresh = parts.shown.get(key).is_none_or(|(shown, _)| *shown != entry) || (entry.is_none() && new_name_changed);
                 if fresh {
-                    draw_row(&mut commands, row, entry.as_ref(), (&model.new_name, model.pictures), &labels, colors);
+                    draw_row(&mut commands, row, entry.as_ref(), &model.new_name, &labels, colors);
                     // The row entity keeps its selection state (a new one starts unselected).
                     let selected = parts.shown.get(key).is_some_and(|(_, s)| *s);
                     parts.shown.insert(key.clone(), (entry, selected));
@@ -629,10 +592,15 @@ pub(crate) fn sync_saveload(
             *shown = selected;
             if let Some(row) = parts.rows.get(key) {
                 commands.entity(row).insert((
-                    classes("sf-saveload-row", &[("selected", selected)]),
-                    BackgroundColor(if selected { colors.highlight } else { colors.cell }),
+                    row_class(selected),
+                    BackgroundColor(if selected { colors.highlight } else { Color::NONE }),
                 ));
             }
+        }
+        let detail = Detail::of(&screen.model, screen.selected.as_ref(), &labels);
+        if parts.detailed.as_ref() != Some(&detail) {
+            draw_detail(&mut commands, parts.detail, &detail, colors);
+            parts.detailed = Some(detail);
         }
 
         let disabled = [
@@ -692,7 +660,8 @@ pub(crate) fn saveload_input(
     let actions: Vec<UiActionEvent> = actions.read().cloned().collect();
     for (entity, root, mut screen, parts) in &mut screens {
         for nav in navs.iter().filter(|n| n.screen == root.0) {
-            let next = step(screen.focus, nav.direction, parts.order.len());
+            let row = screen.selected.as_ref().and_then(|s| parts.order.iter().position(|k| k == s));
+            let next = step(screen.focus, nav.direction, parts.order.len(), row, parts.disabled);
             if next != screen.focus {
                 screen.focus = next;
             }
@@ -717,9 +686,9 @@ pub(crate) fn saveload_input(
     }
 }
 
-/// One focus step: up and down through the rows and onto the footer, left and right along
-/// the footer or the question (clamped, no wrap).
-fn step(focus: SaveLoadFocus, direction: CompassOctant, rows: usize) -> SaveLoadFocus {
+/// One focus step: up and down through the rows, right to the first button that is on, left from it back to the chosen
+/// `row`; along the buttons past those that are `off`; left and right in the question (clamped, no wrap).
+fn step(focus: SaveLoadFocus, direction: CompassOctant, rows: usize, row: Option<usize>, off: [bool; 2]) -> SaveLoadFocus {
     let (dx, dy): (isize, isize) = match direction {
         CompassOctant::North => (0, -1),
         CompassOctant::South => (0, 1),
@@ -727,13 +696,15 @@ fn step(focus: SaveLoadFocus, direction: CompassOctant, rows: usize) -> SaveLoad
         CompassOctant::West => (-1, 0),
         _ => (0, 0),
     };
+    let on = |i: &usize| off.get(*i) != Some(&true);
     match focus {
         SaveLoadFocus::Confirm(i) => SaveLoadFocus::Confirm(i.saturating_add_signed(dx).min(1)),
         SaveLoadFocus::Start => SaveLoadFocus::Start,
-        SaveLoadFocus::Row(i) if dy > 0 && i + 1 >= rows => SaveLoadFocus::Button(0),
-        SaveLoadFocus::Row(i) => SaveLoadFocus::Row(i.saturating_add_signed(dy)),
-        SaveLoadFocus::Button(_) if dy < 0 && rows > 0 => SaveLoadFocus::Row(rows - 1),
-        SaveLoadFocus::Button(i) => SaveLoadFocus::Button(i.saturating_add_signed(dx).min(2)),
+        SaveLoadFocus::Row(_) if dx > 0 => (0..BUTTONS).find(on).map_or(focus, SaveLoadFocus::Button),
+        SaveLoadFocus::Row(i) => SaveLoadFocus::Row(i.saturating_add_signed(dy).min(rows.saturating_sub(1))),
+        SaveLoadFocus::Button(i) if dx > 0 => (i + 1..BUTTONS).find(on).map_or(focus, SaveLoadFocus::Button),
+        SaveLoadFocus::Button(i) if dx < 0 => (0..i).rev().find(on).map(SaveLoadFocus::Button).or(row.map(SaveLoadFocus::Row)).unwrap_or(focus),
+        SaveLoadFocus::Button(_) => focus,
     }
 }
 
