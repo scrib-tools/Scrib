@@ -571,6 +571,39 @@ fn book_turns_pages_and_keeps_its_place_across_text_scale() {
 #[derive(Resource, Default)]
 struct SeenReader(Vec<ReaderEvent>);
 
+/// A filling reader has its pages where the page of the world is, whatever that is, over buttons that stay on it.
+#[test]
+fn a_filling_reader_keeps_to_the_node_it_is_in() {
+    let doc = Arc::new(synthetic_doc(11));
+    let mut app = ui_app(1.0);
+    add_image(&mut app, "plate", 300, 220);
+    add_image(&mut app, "glyph", 24, 30);
+    add_image(&mut app, "parchment", 64, 64);
+    let mut views = Vec::new();
+    for (size, view) in [((920.0, 640.0), PageView::Spread), ((600.0, 760.0), PageView::Single), ((400.0, 500.0), PageView::Single)] {
+        let page = app.world_mut().spawn(Node { width: Val::Px(size.0), height: Val::Px(size.1), ..default() }).id();
+        let reader = app.world_mut().spawn((RichReader::book(doc.clone()).with_view(view).takeable(true).filling(), ChildOf(page))).id();
+        settle(&mut app, reader);
+        let rect = |app: &App, e: Entity| Rect::from_center_size(app.world().get::<UiGlobalTransform>(e).unwrap().translation, app.world().get::<ComputedNode>(e).unwrap().size());
+        let whole = rect(&app, page).inflate(0.5);
+        let inside = |r: Rect| whole.contains(r.min) && whole.contains(r.max);
+        let mut bodies = app.world_mut().query::<(Entity, &ReaderBody)>();
+        let bodies: Vec<Entity> = bodies.iter(app.world()).filter(|(_, b)| b.reader == reader).map(|(e, _)| e).collect();
+        let mut buttons = app.world_mut().query::<(Entity, &ReaderButton)>();
+        let buttons: Vec<Entity> = buttons.iter(app.world()).filter(|(_, b)| b.reader == reader).map(|(e, _)| e).collect();
+        assert_eq!((bodies.len(), buttons.len()), (2, 4));
+        let shown: Vec<Rect> = bodies.iter().map(|e| rect(&app, *e)).filter(|r| r.width() > 0.0).collect();
+        assert_eq!(shown.len(), if view == PageView::Spread { 2 } else { 1 }, "{size:?}");
+        assert!(shown.iter().all(|r| inside(*r) && r.height() > 0.7 * size.1), "{size:?}: {shown:?}");
+        let foot = shown[0].max.y;
+        assert!(buttons.iter().all(|e| inside(rect(&app, *e)) && rect(&app, *e).min.y >= foot), "{size:?}");
+        page_through(&mut app, reader, &doc);
+        views.push(reader_state(&app, reader).view_count());
+        app.world_mut().entity_mut(page).despawn();
+    }
+    assert!(views[2] > views[1], "a smaller page, more of them: {views:?}");
+}
+
 #[test]
 fn ui_actions_drive_the_reader_of_their_screen() {
     let mut app = ui_app(1.0);
