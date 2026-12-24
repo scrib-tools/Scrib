@@ -3,7 +3,7 @@
 //! answers "who was there, and who saw it" for one event, now, over every simulated observer
 //! (any [`crate::AiTier`], outside the tick's ray budget), through `sf_ai::witness_check`.
 //!
-//! - **Who:** every [`AiObserver`] actor with a `Mover`, not `Dormant`, whose feet are within the
+//! - **Who:** every [`AiObserver`] actor with a `Mover` or, in a fight, an `ActionBody`, not `Dormant`, whose feet are within the
 //!   radius of the event (`ai.perception.witness_radius_m`, or the caller's), nearest first, at most
 //!   `ai.perception.witness_max`. The culprit's own body is skipped.
 //! - **Saw:** the culprit's chest (head if the chest is blocked) in the observer's resolved sight
@@ -23,6 +23,7 @@
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use glam::Vec3;
+use sf_action_bevy::ActionBody;
 use sf_ai::{
     AwarenessBand, LosRay, PerceptTarget, VisibilityFactors, WitnessCandidate, WitnessScratch, WitnessSeen, WitnessTarget,
     witness_check,
@@ -60,7 +61,15 @@ pub struct WitnessSight {
 type Observers<'w, 's> = Query<
     'w,
     's,
-    (Entity, &'static AiActor, &'static AiObserver, &'static Mover, &'static AiAwareness, Option<&'static AiEffectivePerception>, Has<AiCannotReport>),
+    (
+        Entity,
+        &'static AiActor,
+        &'static AiObserver,
+        AnyOf<(&'static Mover, &'static ActionBody)>,
+        &'static AiAwareness,
+        Option<&'static AiEffectivePerception>,
+        Has<AiCannotReport>,
+    ),
     Without<Dormant>,
 >;
 
@@ -112,14 +121,15 @@ impl<G: GroundProbe + Resource> AiWitnesses<'_, '_, G> {
 
         let mut candidates = Vec::new();
         let mut extra = Vec::new();
-        for (entity, actor, obs, mover, meter, eff, cannot) in &self.observers {
+        for (entity, actor, obs, (mover, fighter), meter, eff, cannot) in &self.observers {
             if Some(entity) == body.entity || culprit == Some(PerceptTarget::Actor(actor.0)) {
                 continue;
             }
+            let Some(loco) = mover.map(|m| &m.loco).or(fighter.map(|f| &f.loco)) else { continue };
             let eff = eff.map_or(&global, |e| &e.0);
-            let feet = mover.loco.position;
+            let feet = loco.position;
             let eye = feet.offset(Vec3::Y * obs.eye_m);
-            let facing = forward(mover.loco.motion.yaw);
+            let facing = forward(loco.motion.yaw);
             let visibility = match culprit {
                 Some(_) => check_visibility(
                     rules,

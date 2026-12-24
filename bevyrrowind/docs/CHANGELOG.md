@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-24 Batch 11: a dead or left-behind enemy no longer blocks travel (BG-465); people in a fight are witnesses (BG-466), and guards join one who already fights the player; a container's weight shows a decimal (BG-462); the playthrough without a window no longer waits for shaders (BG-539). Headless.
 - 2026-12-24 The game no longer runs out of graphics memory on an 8 GB card in Balmora: it held up to 2 GB it did not use (BG-537). The log says what holds the card's memory (`gpu.memory:`).
 - 2026-12-24 Batch 10, off until the owner's look: the journal as an open book in both hands (`journal.hand.enabled`, #21). A page put away by a hit no longer leaves the player frozen in dev builds. Headless.
 - 2026-12-24 Batch 10: people wait at a walking tile that is still being built instead of giving up (#24); nobody who runs away takes a ledge (#19). Headless.
