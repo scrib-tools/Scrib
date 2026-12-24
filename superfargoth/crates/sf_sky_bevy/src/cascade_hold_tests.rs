@@ -148,6 +148,26 @@ fn a_moving_caster_redraws_the_fine_held_cascade_every_frame() {
     }
 }
 
+/// Cloth: the transform stays, the vertex shader moves it. Marked, it redraws the fine held cascade each frame as a mover does.
+#[test]
+fn what_moves_in_place_is_a_mover() {
+    use bevy_asset::Handle;
+    use bevy_camera::primitives::Aabb;
+    use bevy_camera::visibility::InheritedVisibility;
+    use bevy_mesh::Mesh3d;
+
+    let (mut app, _, _) = app(CascadeHoldConfig { movers: true, ..CascadeHoldConfig::default() });
+    let at = GlobalTransform::from(Transform::from_xyz(100.0, 18.0, -330.0));
+    app.world_mut().spawn((Mesh3d(Handle::default()), Aabb::from_min_max(Vec3::splat(-0.5), Vec3::splat(0.5)), InheritedVisibility::VISIBLE, at, crate::MovesInPlace));
+    app.update();
+    let movers = |app: &App| app.world().resource::<CascadeHoldStats>().redrawn[Redraw::Mover.index()];
+    let before = movers(&app);
+    for _ in 0..3 {
+        app.update();
+    }
+    assert_eq!(movers(&app), before + 3);
+}
+
 /// The anchored grid is every cascade's, the nearest (never held) included, with the hold on or off; before the light turns it is Bevy's.
 #[test]
 fn the_anchored_grid_reaches_every_cascade() {

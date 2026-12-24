@@ -206,3 +206,12 @@ probes see it unchanged), the sky and lighting, and what spawns do.
   The host gives it to its water query and draws it; the framework only carries the number. Validation: finite.
   Why a plane and not a bounded pool: every lab so far needs one body of still water, and the host's interior path
   already is exactly that (reuse, CONTRIBUTING rule 2); a bounded or wavy body waits for a lab that needs it.
+
+## Cloth and wind
+
+For any level (`sf_level/src/cloth.rs`), all of it plain data, one more is one more line:
+
+- `cloths: [(kind, at, yaw, color, scale, name)]`: `kind` is the host's (opaque), `at` the upper left corner seen from the front, `yaw` 0 = its front
+  toward +z, `color` sRGB (white), `scale` times the kind's size (1), `name` written under it.
+- `wind: Some((speed, toward, gustiness))`: held fast against the host's weather; `toward` in degrees as a spawn's `yaw` (0 = -z, 90 = -x).
+- `shelters: [(at, size, yaw, factor, edge)]`: a box, `at` the middle of its foot, with `factor` of the wind left inside, back to all of it over `edge` metres.

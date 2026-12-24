@@ -461,3 +461,39 @@ fn effect_stands_are_apart_and_every_row_shows_over_the_one_before() {
         assert!(a.y >= 0.0 && ((b - a).length() / 0.001 - stands.speed).abs() < 0.05, "{a} {b}");
     }
 }
+
+/// Cloth, wind and shelters are lists of plain data: one more is one more line. What cannot hang or blow is refused.
+#[test]
+fn cloth_wind_and_shelters_parse_with_defaults_and_are_checked() {
+    let with = |fields: &str| Level::parse(&SAMPLE.replace("objects:", &format!("{fields},\n    objects:")));
+    let plain = Level::parse(SAMPLE).unwrap();
+    assert!(plain.cloths.is_empty() && plain.wind.is_none() && plain.shelters.is_empty());
+    let level = with("cloths: [(kind: \"rag\", at: (1.0, 2.0, 3.0)), (name: Some(\"old\"), kind: \"rag\", at: (0.0, 2.0, 0.0), yaw: 90.0, color: (1.0, 0.0, 0.0), scale: 2.0)], wind: Some((speed: 5.0, toward: 90.0)), shelters: [(at: (0.0, 1.0, 0.0), size: (2.0, 4.0, 2.0), factor: 0.1)]").unwrap();
+    assert_eq!((level.cloths.len(), level.cloths[0].color, level.cloths[0].scale), (2, Vec3::ONE, 1.0));
+    assert_eq!(level.shelters[0].middle(), Vec3::new(0.0, 3.0, 0.0));
+    for bad in [
+        "cloths: [(kind: \" \", at: (0.0, 1.0, 0.0))]",
+        "cloths: [(kind: \"rag\", at: (0.0, 1.0, 0.0), scale: 0.0)]",
+        "cloths: [(kind: \"rag\", at: (0.0, 1.0, 0.0), color: (2.0, 0.0, 0.0))]",
+        "cloths: [(name: Some(\"\"), kind: \"rag\", at: (0.0, 1.0, 0.0))]",
+        "wind: Some((speed: -1.0, toward: 0.0))",
+        "wind: Some((speed: 1.0, toward: 0.0, gustiness: Some(1.5)))",
+        "shelters: [(at: (0.0, 0.0, 0.0), size: (0.0, 1.0, 1.0), factor: 0.1)]",
+        "shelters: [(at: (0.0, 0.0, 0.0), size: (1.0, 1.0, 1.0), factor: 1.1)]",
+    ] {
+        assert!(matches!(with(bad), Err(LevelError::Invalid { .. })), "{bad}");
+    }
+}
+
+/// `toward` turns as every other `yaw` does (0 = -z, 90 = -x), and back.
+#[test]
+fn a_levels_wind_blows_the_way_a_spawn_faces() {
+    for yaw in [0.0_f32, 45.0, 90.0, 200.0, 355.0] {
+        let faces = glam::Quat::from_rotation_y(yaw.to_radians()) * Vec3::NEG_Z;
+        let way = crate::LevelWind::way(yaw);
+        assert!((Vec3::new(way.x, 0.0, way.y) - faces).length() < 1e-6, "{yaw}");
+        let off = (crate::LevelWind::toward(way * 7.0) - yaw).rem_euclid(360.0);
+        assert!(off.min(360.0 - off) < 1e-3, "{yaw}");
+    }
+    assert!(crate::LevelWind::toward(glam::Vec2::ZERO).abs() < 1e-6);
+}

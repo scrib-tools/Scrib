@@ -24,6 +24,7 @@ use std::collections::HashSet;
 use glam::{Quat, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
+mod cloth;
 mod effects;
 mod land;
 #[cfg(test)]
@@ -36,6 +37,7 @@ mod scatter_tests;
 #[cfg(test)]
 mod tests;
 
+pub use cloth::{LevelCloth, LevelShelter, LevelWind};
 pub use effects::EffectStands;
 pub use land::{CoursePoint, Drain, Land, LandShape, LandWater, Rock, Spring, Wave};
 pub use lights::{Interior, LightLayout, LightRig};
@@ -90,6 +92,15 @@ pub struct Level {
     /// A stand for every particle effect the host has loaded (see [`EffectStands`]).
     #[serde(default)]
     pub effects: Option<EffectStands>,
+    /// Cloth that hangs here (see [`LevelCloth`]).
+    #[serde(default)]
+    pub cloths: Vec<LevelCloth>,
+    /// The wind, held fast; `None`: the weather's.
+    #[serde(default)]
+    pub wind: Option<LevelWind>,
+    /// Boxes with less wind in them (see [`LevelShelter`]).
+    #[serde(default)]
+    pub shelters: Vec<LevelShelter>,
     /// Enclosed: no sky, this ambient (see [`Interior`]).
     #[serde(default)]
     pub interior: Option<Interior>,
@@ -688,8 +699,8 @@ impl Level {
                 out.push(format!("placed #{i} {:?}: position or yaw not finite", p.id));
             }
         }
-        out.extend(self.lights.as_ref().and_then(LightRig::problem));
-        out.extend(self.effects.as_ref().and_then(EffectStands::problem));
+        out.extend(self.lights.as_ref().and_then(LightRig::problem).into_iter().chain(self.effects.as_ref().and_then(EffectStands::problem)));
+        self.cloth_problems(&mut out);
         if self.interior.as_ref().is_some_and(|i| !i.ambient.is_finite()) {
             out.push("interior: ambient not finite".to_owned());
         }
@@ -718,6 +729,13 @@ impl Level {
             out.push(format!("spawn {:?}: empty carries item or zero count", s.name));
         }
         out
+    }
+
+    /// What is wrong with the cloths, the wind and its shelters.
+    fn cloth_problems(&self, out: &mut Vec<String>) {
+        out.extend(self.cloths.iter().enumerate().filter_map(|(i, c)| c.problem().map(|p| format!("cloth #{i} {:?}: {p}", c.kind))));
+        out.extend(self.wind.as_ref().and_then(LevelWind::problem).map(|p| format!("wind: {p}")));
+        out.extend(self.shelters.iter().enumerate().filter_map(|(i, s)| s.problem().map(|p| format!("shelter #{i}: {p}"))));
     }
 
     /// What is wrong with `land_draw` and its land's layer names.
