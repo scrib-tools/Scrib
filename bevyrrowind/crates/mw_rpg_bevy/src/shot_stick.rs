@@ -10,6 +10,9 @@
 //!   shape nobody could take it, so it breaks.
 //! - **Lies as** a placement without a `physics` blob, asleep where it is until something touches it, or one that falls, or one that
 //!   leaves the wall with the velocity and spin of its bounce ([`ItemMotion`]): from there it is physics' own. All count as small ([`SMALL_STATE_OWNER`]): feet and later shots pass them. Not owned by anybody, and `Ephemeral` like a spill.
+//! - **On what moves**: with `mw.combat.ranged.stick.movers.enabled` what sticks in a placement rides it ([`sf_physics_bevy::Ride`]): it
+//!   goes along with a door or a crate, and falls when that is gone. Its place is told from where the thing was on the tick of the hit,
+//!   for the item can come later. Any placement carries one, also a wall: it may break. Off, or in a mover that is no placement: it falls.
 //! - **Kept**: what the player would miss (the spill's own question, [`missed`]) lies with no reset stamp and no [`MARK`]: neither time
 //!   nor the cap takes it.
 //! - **Cap**: `mw.combat.ranged.stick.max` over all places, by the number in the [`MARK`] blob, so it survives a load. One whose
@@ -36,8 +39,9 @@ use sf_combat::projectile::{Ended, Impacts};
 use sf_combat::stuck::{Leaves, Rest, over_cap};
 use sf_controller::{SurfaceId, SurfaceNames};
 use sf_controller_bevy::Surfaces;
-use sf_coords::{WorldPos, WorldTransform};
-use sf_physics_bevy::{ItemMotion, PhysicsBodySource, SMALL_STATE_OWNER, STATE_OWNER};
+use sf_coords::WorldTransform;
+use sf_physics_bevy::sf_physics::BodyId;
+use sf_physics_bevy::{ItemMotion, Physics, PhysicsBodySource, PhysicsStreaming, RIDES_STATE_OWNER, RideHost, SMALL_STATE_OWNER, STATE_OWNER};
 use sf_records::{RecordDb, RecordId};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_vfs::VfsPath;
@@ -58,6 +62,7 @@ pub(crate) const MARK: &str = "mw.shot";
 pub struct StickSettings {
     pub enabled: bool,
     pub bodies: bool,
+    pub movers: bool,
     pub max: u32,
     pub handoff_s: f32,
 }
@@ -74,6 +79,7 @@ impl Default for StickSettings {
         Self {
             enabled: ranged::STICK_ENABLED.default_value(),
             bodies: ranged::STICK_BODIES.default_value(),
+            movers: ranged::STICK_MOVERS.default_value(),
             max: ranged::STICK_MAX.default_value(),
             handoff_s: ranged::STICK_HANDOFF_S.default_value(),
         }
@@ -99,6 +105,8 @@ struct Stopped {
     ammo: RecordId,
     piece: LooseItem,
     rest: Rest,
+    /// What it sticks in, as that was at the hit.
+    host: Option<RideHost>,
     worldspace: WorldspaceId,
 }
 
@@ -122,7 +130,7 @@ enum Fate {
     Waits,
     /// Broken for want of something.
     Breaks,
-    Lies(PlacementId, WorldPos),
+    Lies(PlacementId, WorldTransform),
 }
 
 /// The shots that wait for [`stick`] (host state, not saved: a load clears them as it does the flights).
@@ -175,6 +183,7 @@ pub(crate) fn add(app: &mut App) {
     );
     let _ = app.add_tunable(&ranged::STICK_ENABLED).bind_resource(|s: &mut StickSettings, v| s.enabled = v);
     let _ = app.add_tunable(&ranged::STICK_BODIES).bind_resource(|s: &mut StickSettings, v| s.bodies = v);
+    let _ = app.add_tunable(&ranged::STICK_MOVERS).bind_resource(|s: &mut StickSettings, v| s.movers = v);
     let _ = app.add_tunable(&ranged::STICK_MAX).bind_resource(|s: &mut StickSettings, v| s.max = v);
     let _ = app.add_tunable(&ranged::STICK_HANDOFF_S).bind_resource(|s: &mut StickSettings, v| s.handoff_s = v);
 }
@@ -191,6 +200,9 @@ pub(crate) struct Stopping<'w, 's> {
     tuning: Option<Res<'w, CombatTuning>>,
     surfaces: Option<Res<'w, Surfaces>>,
     active: Option<Res<'w, ActiveWorldspace>>,
+    physics: Option<Res<'w, Physics>>,
+    streamed: Option<Res<'w, PhysicsStreaming>>,
+    overlay: Option<Res<'w, WorldOverlay>>,
     stopped: ResMut<'w, StoppedShots>,
     looks: Query<'w, 's, &'static FlightLook>,
     held: ResMut<'w, HeldLooks>,
@@ -225,12 +237,21 @@ impl Stopping<'_, '_> {
             return;
         }
         let surface = self.surfaces.as_ref().map_or(SurfaceNames::DEFAULT, |s| s.0.name(SurfaceId(ended.surface)));
-        let Some(rest) = Rest::of(&spent.impact, ended, spent.radius, surface, spill_draw(ended.token, 0, 0), false) else { return };
-        let (Some(piece), Some(worldspace)) = (spent.piece, self.active.as_ref().and_then(|a| a.0.clone())) else { return };
+        let worldspace = self.active.as_ref().and_then(|a| a.0.clone());
+        let host = worldspace.as_ref().and_then(|ws| self.host(ws, ended));
+        let Some(rest) = Rest::of(&spent.impact, ended, spent.radius, surface, spill_draw(ended.token, 0, 0), host.is_some()) else { return };
+        let (Some(piece), Some(worldspace)) = (spent.piece, worldspace) else { return };
         if self.settings.handoff() > 0 && self.looks.iter().any(|l| l.token == ended.token) {
             self.held.hold(ended.token);
         }
-        self.stopped.queue.push(Stopped { token: ended.token, ammo: ammo.clone(), piece, rest, worldspace });
+        self.stopped.queue.push(Stopped { token: ended.token, ammo: ammo.clone(), piece, rest, host, worldspace });
+    }
+
+    /// The placement a shot that `ended` can ride.
+    fn host(&self, worldspace: &WorldspaceId, ended: &Ended) -> Option<RideHost> {
+        let body = BodyId::from_bits(ended.body.filter(|_| self.settings.movers)?);
+        let overlay = self.overlay.as_ref()?.0.read().unwrap_or_else(PoisonError::into_inner);
+        self.streamed.as_ref()?.host_of(self.physics.as_ref()?, &overlay, worldspace, body)
     }
 }
 
@@ -247,7 +268,7 @@ pub(crate) fn stick(world: &mut World) {
             match fate {
                 Fate::Waits => return true,
                 Fate::Breaks => held.let_go(shot.token),
-                Fate::Lies(id, at) => held.hand_over(shot.token, id, at, shot.rest.dir, settings.handoff()),
+                Fate::Lies(id, at) => held.hand_over(shot.token, id, at.pos, at.rotation * Vec3::NEG_Z, settings.handoff()),
             }
             false
         });
@@ -286,7 +307,15 @@ fn place(world: &mut World, fronts: &mut Fronts, shot: &Stopped, litter: bool) -
     let mut facing = Transform::IDENTITY;
     crate::flight_look::face(&mut facing, shot.rest.dir);
     let pos = shot.rest.placed(front(bounds), bounds, facing.rotation);
-    let transform = WorldTransform { pos, rotation: facing.rotation, ..WorldTransform::IDENTITY };
+    let mut transform = WorldTransform { pos, rotation: facing.rotation, ..WorldTransform::IDENTITY };
+    let ride = shot.host.filter(|_| shot.rest.how == Leaves::Stuck).map(|host| {
+        let ride = host.ride(&transform);
+        // The thing went on since the hit; if it is gone, physics lets the piece fall from where it stuck.
+        if let Some(now) = world.get_resource::<Physics>().and_then(|p| p.worlds.get(&shot.worldspace)?.pose(host.body)) {
+            transform = ride.place.on(&now);
+        }
+        ride
+    });
     let (motion, does) = match shot.rest.how {
         Leaves::Stuck => (None, "sticks"),
         Leaves::Falls => (Some(ItemMotion::DROPPED), "falls"),
@@ -299,6 +328,9 @@ fn place(world: &mut World, fronts: &mut Fronts, shot: &Stopped, litter: bool) -
         if let Some(motion) = motion {
             overlay.set_state(placement.id, STATE_OWNER, motion.encode());
         }
+        if let Some(ride) = ride {
+            overlay.set_state(placement.id, RIDES_STATE_OWNER, ride.encode());
+        }
         if !kept {
             let number = marks(&overlay).map(|(n, _)| n).max().map_or(0, |n| n + 1);
             overlay.set_state(placement.id, MARK, number.to_le_bytes().to_vec());
@@ -309,7 +341,7 @@ fn place(world: &mut World, fronts: &mut Fronts, shot: &Stopped, litter: bool) -
         placement
     };
     info!("shot: {} {} as {:032x}", shot.ammo, does, placement.id.0);
-    let fate = Fate::Lies(placement.id, placement.transform.pos);
+    let fate = Fate::Lies(placement.id, placement.transform);
     spawn_live(world, &shot.worldspace, vec![placement]);
     fate
 }

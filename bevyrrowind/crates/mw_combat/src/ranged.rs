@@ -94,6 +94,15 @@ pub const STICK_BODIES: Def<bool> = def!(bool "mw.combat.ranged.stick.bodies.ena
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
 
+/// `mw.combat.ranged.stick.movers.enabled`: a shot that hits a placement which can move or go (a door, a crate) stays in it too and goes
+/// along; needs [`STICK_ENABLED`] and [`ENABLED`] too.
+pub const STICK_MOVERS: Def<bool> = def!(bool "mw.combat.ranged.stick.movers.enabled" = false)
+    .help("Arrows, bolts and thrown weapons stay in doors, crates and other things that move, go along with them, and fall when the thing is gone (needs mw.combat.ranged.enabled and .stick.enabled); off: they fall off at once")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
 /// `mw.combat.ranged.recover.body_mult`: times [`RECOVER_GMST`].
 pub const RECOVER_MULT: Def<f32> = def!(float "mw.combat.ranged.recover.body_mult" = 1.0)
     .range(0.0, 4.0)

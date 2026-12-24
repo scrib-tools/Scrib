@@ -90,7 +90,8 @@ save: `sf_physics_bevy/src/rides.rs`). To put one in: `PhysicsStreaming::ride_on
 the `Ride`; write it as the item's `physics.rides` blob before it loads. Held, on `DEBRIS`, no contacts, seen by queries; written
 only when its host moves (`PhysicsWorld::rides_moved` counts). Host not loaded: it waits; host gone or hidden: it falls and the word
 goes; grabbed or given an impulse: it rides no more. `GroundHit::struck` names the body a cast hit also when that never moves
-(`body` only one that can). No game code writes the word yet.
+(`body` only one that can). For an item that comes later than the hit: `host_of` at the hit, `RideHost::ride` when its pose is known
+(the game's shots: `mw_rpg_bevy/src/shot_stick.rs`, `mw.combat.ranged.stick.movers.enabled`, off).
 
 ## Bevy features used
 

@@ -78,7 +78,7 @@ pub use sf_physics;
 pub use ragdoll::{LYING_REST_GET_UP, Ragdoll, RagdollConfig, RagdollFailed, RagdollGotUp,RagdollLoader, RagdollAtRest, RagdollMode, RagdollSource, RagdollStats, Ragdolls, clip_root_body, FrameQuery, move_frame, world_frame};
 #[cfg(any(feature = "ragdoll", feature = "controller"))]
 pub use sf_ragdoll;
-pub use rides::{RIDES_STATE_OWNER, Ride};
+pub use rides::{RIDES_STATE_OWNER, Ride, RideHost};
 pub use stream::{
     BodyLoader, CollisionReady, ItemBase, ItemBody, ItemContent, ItemMotion, ItemPivot, KinematicPlacements, PhysicsBodySource, PhysicsHook, PhysicsShapeSource,
     PhysicsStreaming, SMALL_STATE_OWNER, STATE_OWNER, STATE_VERSION, ShapeLoader, hook_items, hook_physics,

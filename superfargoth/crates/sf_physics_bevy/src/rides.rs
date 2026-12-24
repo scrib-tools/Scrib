@@ -75,6 +75,25 @@ impl Ride {
     }
 }
 
+/// A placement an item can ride, as it was at one moment ([`PhysicsStreaming::host_of`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RideHost {
+    pub body: BodyId,
+    pub placement: PlacementId,
+    /// [`Ride::spawned`].
+    pub spawned: bool,
+    /// Of its body, at that moment.
+    pub pose: WorldTransform,
+}
+
+impl RideHost {
+    /// What an item at `pose` at that same moment says to ride this.
+    #[must_use]
+    pub fn ride(&self, pose: &WorldTransform) -> Ride {
+        Ride { host: self.placement, spawned: self.spawned, place: Place::of(pose, &self.pose) }
+    }
+}
+
 /// The riders whose bodies are in the world, and what of their hosts is open.
 #[derive(Default)]
 pub(crate) struct Rides {
@@ -151,13 +170,20 @@ impl PhysicsStreaming {
         self.placed.iter().find(|((ws, _), b)| **b == body && ws == worldspace).map(|((_, id), _)| *id)
     }
 
-    /// What an item at `pose` says to ride `body` ([`RIDES_STATE_OWNER`]); `None` when `body` is no placement's, or rides itself.
+    /// The placement of `body` with its pose now, for an item that comes later than the moment it was stopped ([`RideHost::ride`]);
+    /// `None` when `body` is no placement's, or rides itself.
+    #[must_use]
+    pub fn host_of(&self, physics: &Physics, overlay: &PlacementOverlay, worldspace: &WorldspaceId, body: BodyId) -> Option<RideHost> {
+        let w = physics.worlds.get(worldspace)?;
+        let pose = w.pose(body).filter(|_| w.host(body).is_none())?;
+        let placement = self.placement_of(worldspace, body)?;
+        Some(RideHost { body, placement, spawned: overlay.is_spawned(placement), pose })
+    }
+
+    /// What an item at `pose` says to ride `body` ([`RIDES_STATE_OWNER`]); `None` as for [`Self::host_of`].
     #[must_use]
     pub fn ride_on(&self, physics: &Physics, overlay: &PlacementOverlay, worldspace: &WorldspaceId, body: BodyId, pose: &WorldTransform) -> Option<Ride> {
-        let w = physics.worlds.get(worldspace)?;
-        let at = w.pose(body).filter(|_| w.host(body).is_none())?;
-        let host = self.placement_of(worldspace, body)?;
-        Some(Ride { host, spawned: overlay.is_spawned(host), place: Place::of(pose, &at) })
+        Some(self.host_of(physics, overlay, worldspace, body)?.ride(pose))
     }
 }
 

@@ -492,6 +492,9 @@ mod handoff;
 #[path = "shot_bounce_tests.rs"]
 mod bounce;
 
+#[path = "shot_movers_tests.rs"]
+mod movers;
+
 /// From the drawn bow of [`crate::shot_tests`] on.
 mod bow {
     use bevy_tasks::TaskPool;
