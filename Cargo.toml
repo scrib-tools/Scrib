@@ -177,8 +177,11 @@ toml = "1"
 infinitier_bik_decoder = "0.1.0"
 # FBX import at bake time (sf_anim `fbx` feature): bindings to the single-file ufbx C library, built with `cc`.
 ufbx = "0.11.5"
-# Same version Bevy 0.20 renders with. Dev-dependency only: headless GPU twin tests (sf_wind).
+# Same version Bevy 0.20 renders with: headless GPU twin tests (sf_wind) and FSR 3.1 (sf_upscale).
 wgpu = { version = "30", default-features = false }
+# FSR 3.1.4 as WGSL with its host code (sf_upscale; upscaler.md). MIT, no dependencies. Exactly this version: the shader
+# corrections in `sf_upscale/src/backend.rs` are exact matches of its text.
+sp-fidelity = "=0.3.3"
 # Texture size and format types for images built in code (sf_video_bevy): the wgpu-types bevy_image 0.20 uses.
 wgpu-types = { version = "30", default-features = false, features = ["std"] }
 
@@ -332,6 +335,7 @@ sf_water_bevy = { path = "superfargoth/crates/sf_water_bevy", version = "0.1.0" 
 sf_water_fx_bevy = { path = "superfargoth/crates/sf_water_fx_bevy", version = "0.1.0" }
 sf_weather = { path = "superfargoth/crates/sf_weather", version = "0.1.0" }
 sf_weather_bevy = { path = "superfargoth/crates/sf_weather_bevy", version = "0.1.0" }
+sf_upscale = { path = "superfargoth/crates/sf_upscale", version = "0.1.0" }
 sf_wind = { path = "superfargoth/crates/sf_wind", version = "0.1.0" }
 sf_wind_bevy = { path = "superfargoth/crates/sf_wind_bevy", version = "0.1.0" }
 sf_world = { path = "superfargoth/crates/sf_world", version = "0.1.0", features = ["bake"] }

@@ -146,3 +146,6 @@ Format: `date | tried | result | verdict | commit or doc`. Newest first. Owner c
 - Weather is a pure function of records, seed, overrides, clock and site (a host can replicate it).
 - Known open: WE-6 grainy rain on camera move, WE-7 rain stops over water, WE-10 storm borders, FG-7, FG-8, FG-10.
 - Night checks SK-2 and NS-2..4 are deferred; moons and stars are unconfirmed by the owner.
+- 2026-12-25, FSR 3.1.4 as WGSL (`sf_upscale`, upscaler.md U1) on llvmpipe, a still picture finer than a pixel, 320x180 out, against the truth:
+  24.3 dB at 1/1.5 and 24.4 at 1/2 (one frame enlarged 15.5 and 14.7; jitter sign flipped 18.9 and 16.2). With a given exposure that
+  drifts 3 % a frame it stays 37 dB from the steady one. No look, no milliseconds, no real graphics card.

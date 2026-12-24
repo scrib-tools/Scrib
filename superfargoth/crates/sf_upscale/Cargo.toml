@@ -1,0 +1,39 @@
+[package]
+name = "sf_upscale"
+description = "Bevy-free temporal upscaler on wgpu: AMD FSR 3.1 as WGSL compute, for every GPU (upscaler.md)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+bytemuck = "1"
+naga = { workspace = true, features = ["wgsl-in"] }
+sp-fidelity.workspace = true
+thiserror.workspace = true
+wgpu-naga-bridge = "30"
+# `std` makes its error scopes thread-local: without it the ones here mix with those of Bevy's pipeline cache.
+wgpu = { workspace = true, features = ["std", "wgsl"] }
+
+[dev-dependencies]
+futures-lite.workspace = true
+half = { version = "2", features = ["bytemuck"] }
+wgpu = { workspace = true, features = ["std", "wgsl", "dx12", "vulkan", "metal"] }
+
+# The workspace's lints, but `unsafe_code` is denied where they forbid it: one `unsafe impl Send` in `src/fsr.rs`,
+# since sp-fidelity shares its backend by `Rc`.
+[lints.rust]
+unsafe_code = "deny"
+rust_2018_idioms = { level = "warn", priority = -1 }
+elided_lifetimes_in_paths = "allow"
+unused_qualifications = "warn"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+must_use_candidate = "allow"
+needless_pass_by_value = "allow"

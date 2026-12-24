@@ -658,3 +658,60 @@ SOFTWARE.
   `base/framework/ui/fonts/fallback/DejaVuSans.ttf`: the font asked for signs a theme's font lacks (`crates/sf_ui_bevy/src/font_fallback.rs`).
 - Licence: the Bitstream Vera and Arev font licences (free to use, copy, embed and sell as part of a larger package, not by
   itself); DejaVu's own changes are in the public domain. Full text: `base/framework/ui/fonts/DejaVuSans-LICENSE.txt`.
+
+## bevy_framegen, sp-fidelity, AMD FidelityFX SDK (temporal upscaler)
+
+- Sources: `bevy_framegen` 0.1.2 (crates.io; `src/fsr/`, `tests/fsr.rs`), whose backend comes from `sp-fidelity-wgpu` 0.3.3
+  (https://github.com/stevepryde/sp-fidelity), a port of AMD's FidelityFX SDK 1.1.4 (FSR 3.1.4).
+- Licence: MIT, all three.
+- Ported into: `crates/sf_upscale/src/backend.rs`, `fsr.rs`, `fsr_tests.rs`, with the changes listed in each file's header. The shaders
+  and AMD's host code are the unmodified crate `sp-fidelity` 0.3.3, compiled into the game: its notices are here too.
+
+```text
+MIT License
+
+Copyright (c) 2026 vanlueckn
+Copyright (c) 2026 Steve Pryde
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+```text
+This file is part of the FidelityFX SDK.
+
+Copyright (C) 2024 Advanced Micro Devices, Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files(the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and /or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions :
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```

@@ -1,6 +1,7 @@
 # Vendor-neutral temporal upscaler
 
-Status: **spec, research only** (2026-12-23, ROADMAP 1.24). Nothing built, nothing run on a GPU. Choices marked
+Status: **U1 and U2 built** (2026-12-25, crate `sf_upscale`), run on a software Vulkan device only; no Bevy camera uses it yet.
+Spec of 2026-12-23, ROADMAP 1.24. Choices marked
 "(decided by the agents, owner to confirm)" are open.
 
 **Agent summary.** FSR 3.1.4 runs under our exact stack (Bevy 0.20.1, wgpu 30.0.2) as WGSL compute, with no vendor library. Take
@@ -124,6 +125,15 @@ One commit each. "Headless" means a software Vulkan adapter or no GPU at all; th
 | U8 | Reactive mask written by precipitation and particles, given to FSR and DLSS (closes R3) | mask is non-zero where a particle draws | owner's look |
 
 U5 must come right after U3 and U4: the owner looks before U6 to U8.
+
+**As built, U1 and U2** (`superfargoth/crates/sf_upscale`, knows wgpu, not Bevy; decided by the agents, owner to confirm):
+- `sp-fidelity` is a plain dependency, pinned `=0.3.3`, not vendored: it has no dependencies of its own and we change nothing in it.
+  Ours is only the backend (`src/backend.rs`, frame generation cut out). Its two shader corrections are exact text matches;
+  `workarounds_fit_the_shaders` fails when another version no longer matches.
+- `FsrUpscaler` is `Send` through one `unsafe impl` (risk 3), so the crate has its own lint table: `unsafe_code` is denied there, not forbidden.
+- Exposure is a choice at build time (`ExposureSource`): FSR's own estimate, or our 1x1 texture with the pre-exposure of each frame.
+- `record` always gives the encoder back; a failed frame is an error, not a panic. Building compiles the pipelines: off the frame.
+- llvmpipe has every feature FSR asks for, so U3's picture tests can run there too. Numbers: `docs/ledger/sky-weather.md`.
 
 ## Risks
 
