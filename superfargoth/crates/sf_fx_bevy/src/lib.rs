@@ -4,6 +4,9 @@
 //! renderer). Each emitter of an effect gets an instance from
 //! a pool, in the worldspace the eye is in; what does not fit the budget gives way. Presentation only: gameplay never reads it.
 //!
+//! What burns on in the world ([`StandingFx`]: a torch, a chimney) shares instances instead, and rests while nobody can see it
+//! (`standing.rs`).
+//!
 //! Particles count from a still anchor in the world, so the origin of the render space may move under them; the instance itself stands
 //! where the emitter is now, which is what it is sorted by among the other translucents.
 //!
@@ -14,6 +17,7 @@ mod effects;
 mod pool;
 mod ready;
 mod settings;
+mod standing;
 
 #[cfg(test)]
 mod app_tests;
@@ -30,8 +34,9 @@ use sf_world_bevy::big_space::plugin::BigSpaceSystems;
 
 pub use pool::FxStats;
 pub use settings::FxSettings;
+pub use standing::StandingStats;
 pub use sf_fx;
-pub use sf_fx::{FxKey, FxPlace, FxRequest, PlayFx};
+pub use sf_fx::{FxKey, FxPlace, FxRequest, FxSource, PlayFx, StandingFx, StandingFxRuns};
 
 /// The effects that can be asked for. The host refills it ([`Library::refill`]) when its records change: what runs then takes the
 /// new numbers, what is no longer there stops.
@@ -41,7 +46,7 @@ pub struct FxLibrary(pub Library);
 /// Order within `PostUpdate`. Requests written before [`FxSystems::Run`] play in the same frame.
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum FxSystems {
-    /// Takes the requests, moves and feeds what runs.
+    /// Takes the requests, moves and feeds what runs, and what stands.
     Run,
 }
 
@@ -84,6 +89,9 @@ fn add(app: &mut App) {
     app.init_resource::<FxLibrary>()
         .init_resource::<FxStats>()
         .init_resource::<pool::Pool>()
+        .init_resource::<standing::Standing>()
+        .init_resource::<StandingStats>()
+        .init_resource::<StandingFxRuns>()
         .add_message::<FxRequest>()
         .configure_sets(
             PostUpdate,
@@ -93,5 +101,9 @@ fn add(app: &mut App) {
                 .before(VisibilitySystems::VisibilityPropagate)
                 .before(EffectSystems::CompileEffects),
         )
-        .add_systems(PostUpdate, ((pool::take, pool::show).chain().in_set(FxSystems::Run), pool::births.after(EffectSystems::TickSpawners)));
+        .add_systems(PostUpdate, (
+                (pool::take, pool::show, standing::stand.run_if(standing::any)).chain().in_set(FxSystems::Run),
+                (pool::births, standing::warm).after(EffectSystems::TickSpawners),
+            ),
+        );
 }

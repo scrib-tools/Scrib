@@ -17,7 +17,7 @@ use bevy_math::Vec3;
 use bevy_time::Time;
 use bevy_transform::components::Transform;
 use sf_coords::WorldPos;
-use sf_fx::{EffectDef, Emission, EmitterDef, Facing, Light, Load, Spawn};
+use sf_fx::{Budget, EffectDef, Emission, EmitterDef, Facing, Light, Load, Spawn};
 use sf_render_order_bevy::{DrawBand, LightItem, TranslucentFog, light_of, light_pairs, view_ambient};
 use sf_view_bevy::{GameView, Offscreen};
 use sf_wind_bevy::{WindField, WindOrigin};
@@ -54,9 +54,9 @@ pub(crate) struct Births(u32);
 
 /// What an instance is made for: only the same can use it again.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-struct Skin {
-    variant: Variant,
-    card: Option<Handle<Image>>,
+pub(crate) struct Skin {
+    pub(crate) variant: Variant,
+    pub(crate) card: Option<Handle<Image>>,
 }
 
 /// One running emitter.
@@ -107,11 +107,15 @@ impl Run {
         (def.shape.reach_m() + def.flies_m() + def.widest_m()) * self.size()
     }
 
+    /// The most it still has alive.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)] // counts of thousands
-    fn load(&self, eye: WorldPos, amount: f32) -> Load {
+    fn particles(&self, amount: f32) -> u32 {
         let def = self.def();
-        let particles = if self.born_all() { self.emission.alive() } else { ((def.most() as f32 * amount).ceil() as u32).min(def.capacity) };
-        Load { size_m: self.reach_m(), distance_m: eye.delta_f32(self.place).length(), age_s: self.age_s, particles }
+        if self.born_all() { self.emission.alive() } else { ((def.most() as f32 * amount).ceil() as u32).min(def.capacity) }
+    }
+
+    fn load(&self, eye: WorldPos, amount: f32) -> Load {
+        Load { size_m: self.reach_m(), distance_m: eye.delta_f32(self.place).length(), age_s: self.age_s, particles: self.particles(amount) }
     }
 
     /// From now on it counts from `anchor`, on another instance. What it leaves behind lives on, if there is any.
@@ -139,15 +143,9 @@ impl Run {
 
     /// The box its particles are in, from its place.
     fn bounds(&self, wind: Vec3) -> Aabb {
-        let def = self.def();
         let here = self.anchor.delta_f32(self.place);
         let (from, to) = (self.spans[0].0.min(self.spans[1].0) - here, self.spans[0].1.max(self.spans[1].1) - here);
-        let streak = if def.facing == Facing::Velocity { def.stretch_s * def.speed.1 * self.size() } else { 0.0 };
-        // It takes the wind up only as fast as its drag; at most it goes with it all its life.
-        let carried = if def.drag > 0.0 { wind * def.life_s.1 } else { Vec3::ZERO };
-        let falls = Vec3::new(0.0, -def.falls_m(), 0.0);
-        let around = Vec3::splat(self.reach_m() + streak);
-        Aabb::from_min_max(from + carried.min(Vec3::ZERO) + falls.min(Vec3::ZERO) - around, to + carried.max(Vec3::ZERO) + falls.max(Vec3::ZERO) + around)
+        around(self.def(), self.size(), wind, from, to)
     }
 
     fn remember(&mut self, dt: f32) {
@@ -163,8 +161,18 @@ impl Run {
     }
 }
 
+/// The box that holds the particles of `def`, `size` times as large, born between `from` and `to`.
+pub(crate) fn around(def: &EmitterDef, size: f32, wind: Vec3, from: Vec3, to: Vec3) -> Aabb {
+    let streak = if def.facing == Facing::Velocity { def.stretch_s * def.speed.1 * size } else { 0.0 };
+    // It takes the wind up only as fast as its drag; at most it goes with it all its life.
+    let carried = if def.drag > 0.0 { wind * def.life_s.1 } else { Vec3::ZERO };
+    let falls = Vec3::new(0.0, -def.falls_m(), 0.0);
+    let around = Vec3::splat((def.shape.reach_m() + def.flies_m() + def.widest_m()) * size + streak);
+    Aabb::from_min_max(from + carried.min(Vec3::ZERO) + falls.min(Vec3::ZERO) - around, to + carried.max(Vec3::ZERO) + falls.max(Vec3::ZERO) + around)
+}
+
 /// Whether the picture it needs is there; `None`: it cannot be read.
-fn picture(skin: &Skin, server: Option<&AssetServer>) -> Option<bool> {
+pub(crate) fn picture(skin: &Skin, server: Option<&AssetServer>) -> Option<bool> {
     let (Some(card), Some(server)) = (&skin.card, server) else { return Some(true) };
     (!server.load_state(card).is_failed()).then(|| server.is_loaded(card))
 }
@@ -197,10 +205,24 @@ pub(crate) struct Pool {
 }
 
 impl Pool {
-    fn say(&mut self, what: String) {
+    pub(crate) fn say(&mut self, what: String) {
         if self.said.insert(what.clone()) {
             warn!("particle effects: {what}");
         }
+    }
+
+    /// The asset for `variant`, and a seed of its own.
+    pub(crate) fn asset(&mut self, variant: Variant, assets: &mut Assets<EffectAsset>) -> ParticleEffect {
+        let handle = self.assets.entry(variant).or_insert_with(|| assets.add(variant.asset())).clone();
+        self.made = self.made.wrapping_add(1);
+        // Two bursts at once must not be the same burst twice.
+        ParticleEffect { handle, prng_seed: Some(self.made.wrapping_mul(0x9E37_79B9)) }
+    }
+
+    /// What the effects asked for leave of `budget`.
+    pub(crate) fn left(&self, budget: Budget, amount: f32) -> Budget {
+        let particles = self.runs.iter().map(|r| r.particles(amount)).fold(0, u32::saturating_add);
+        Budget { instances: budget.instances.saturating_sub(self.runs.len()), particles: budget.particles.saturating_sub(particles) }
     }
 
     /// Everything stops at once and is gone.
@@ -216,7 +238,7 @@ impl Pool {
         }
     }
 
-    fn skin(&mut self, def: &EmitterDef, server: Option<&AssetServer>) -> Skin {
+    pub(crate) fn skin(&mut self, def: &EmitterDef, server: Option<&AssetServer>) -> Skin {
         let card = def.texture.as_ref().zip(server).map(|(path, server)| self.cards.entry(path.clone()).or_insert_with(|| server.load(path.clone())).clone());
         Skin { variant: Variant { textured: card.is_some(), ..Variant::of(def) }, card }
     }
@@ -316,18 +338,22 @@ impl Pool {
     /// An instance for each that has none: one that waits, or a new one.
     fn fit(&mut self, commands: &mut Commands, assets: &mut Assets<EffectAsset>, layers: &bevy_camera::visibility::RenderLayers) {
         let Some(root) = self.root else { return };
-        for run in self.runs.iter_mut().filter(|r| r.entity.is_none()) {
+        for i in 0..self.runs.len() {
+            let run = &mut self.runs[i];
+            if run.entity.is_some() {
+                continue;
+            }
             if let Some(i) = self.idle.iter().position(|(skin, _)| *skin == run.skin) {
                 run.entity = Some(self.idle.swap_remove(i).1);
                 continue;
             }
-            let asset = self.assets.entry(run.skin.variant).or_insert_with(|| assets.add(run.skin.variant.asset())).clone();
-            self.made = self.made.wrapping_add(1);
+            let variant = run.skin.variant;
+            let effect = self.asset(variant, assets);
+            let run = &mut self.runs[i];
             let (cell, transform) = to_grid(run.place);
             let entity = commands.spawn((
                 Births::default(),
-                // Two bursts at once must not be the same burst twice.
-                ParticleEffect { handle: asset, prng_seed: Some(self.made.wrapping_mul(0x9E37_79B9)) },
+                effect,
                 EffectSpawner::new(&SpawnerSettings::rate(0.0.into()).with_starts_active(false)),
                 run.numbers.properties(),
                 EffectMaterial { images: Variant::images(&self.volume, run.skin.card.as_ref()) },
@@ -341,23 +367,23 @@ impl Pool {
     }
 }
 
-type Eyes<'w, 's> = Query<'w, 's, (Entity, &'static Camera, Option<&'static AmbientLight>), GameView>;
+pub(crate) type Eyes<'w, 's> = Query<'w, 's, (Entity, &'static Camera, Option<&'static AmbientLight>), GameView>;
 
 /// The camera that looks at the game: an active one before others.
-fn eye<'a>(eyes: &'a Eyes) -> Option<(Entity, Option<&'a AmbientLight>)> {
+pub(crate) fn eye<'a>(eyes: &'a Eyes) -> Option<(Entity, Option<&'a AmbientLight>)> {
     eyes.iter().max_by_key(|(_, camera, _)| camera.is_active).map(|(e, _, ambient)| (e, ambient))
 }
 
 /// What the requests are answered from.
 #[derive(SystemParam)]
 pub(crate) struct Around<'w, 's> {
-    settings: Res<'w, FxSettings>,
-    library: Res<'w, FxLibrary>,
-    fog: Res<'w, TranslucentFog>,
-    server: Option<Res<'w, AssetServer>>,
-    eyes: Eyes<'w, 's>,
-    at: WorldPosOf<'w, 's>,
-    roots: Query<'w, 's, (Entity, &'static WorldspaceRoot)>,
+    pub(crate) settings: Res<'w, FxSettings>,
+    pub(crate) library: Res<'w, FxLibrary>,
+    pub(crate) fog: Res<'w, TranslucentFog>,
+    pub(crate) server: Option<Res<'w, AssetServer>>,
+    pub(crate) eyes: Eyes<'w, 's>,
+    pub(crate) at: WorldPosOf<'w, 's>,
+    pub(crate) roots: Query<'w, 's, (Entity, &'static WorldspaceRoot)>,
     instances: Query<'w, 's, (), With<Births>>,
 }
 
@@ -474,6 +500,27 @@ pub(crate) struct Weather<'w, 's> {
     fog: Res<'w, TranslucentFog>,
 }
 
+impl Weather<'_, '_> {
+    /// The sun, the moon and the sky, for [`Self::light`].
+    pub(crate) fn sky(&self, ambient: Option<&AmbientLight>) -> (Vec<(Vec3, Vec3)>, Vec3) {
+        (light_pairs(self.lights.iter()), view_ambient(ambient, self.global.as_deref()))
+    }
+
+    /// What reaches particles of `def` at `place`, seen from `from`.
+    pub(crate) fn light(&self, (pairs, ambient): &(Vec<(Vec3, Vec3)>, Vec3), sky_fill: f32, def: &EmitterDef, place: WorldPos, from: WorldPos) -> Vec3 {
+        let to_eye = place.delta_f32(from).normalize_or(Vec3::Y);
+        if def.light == Light::Lit { light_of(pairs, &[], *ambient, sky_fill, to_eye) } else { Vec3::ONE }
+    }
+
+    /// How the air moves there, as far as they go with it.
+    pub(crate) fn wind(&self, def: &EmitterDef, place: WorldPos) -> Vec3 {
+        match (&self.wind, &self.origin) {
+            (Some(field), Some(origin)) if def.wind > 0.0 => field.sample(origin.0.delta_f32(place), OVER_GROUND_M) * def.wind,
+            _ => Vec3::ZERO,
+        }
+    }
+}
+
 type Instances<'w, 's> = Query<
     'w,
     's,
@@ -504,8 +551,7 @@ pub(crate) fn show(
     let dt = time.delta_secs();
     let eye = eye(&eyes);
     let from = eye.and_then(|(e, _)| at.get(e)).unwrap_or_default();
-    let pairs = light_pairs(weather.lights.iter());
-    let ambient = view_ambient(eye.and_then(|e| e.1), weather.global.as_deref());
+    let sky = weather.sky(eye.and_then(|e| e.1));
     let mut waits = false;
     let (mut failed, mut late) = (Vec::new(), Vec::new());
     for run in &mut pool.runs {
@@ -546,12 +592,8 @@ pub(crate) fn show(
         run.remember(dt);
 
         let def = run.def();
-        let to_eye = run.place.delta_f32(from).normalize_or(Vec3::Y);
-        let light = if def.light == Light::Lit { light_of(&pairs, &[], ambient, settings.sky_fill, to_eye) } else { Vec3::ONE };
-        let wind = match (&weather.wind, &weather.origin) {
-            (Some(field), Some(origin)) if def.wind > 0.0 => field.sample(origin.0.delta_f32(run.place), OVER_GROUND_M) * def.wind,
-            _ => Vec3::ZERO,
-        };
+        let light = weather.light(&sky, settings.sky_fill, def, run.place, from);
+        let wind = weather.wind(def, run.place);
         let told = Numbers {
             last: run.anchor.delta_f32(run.last),
             place: run.anchor.delta_f32(run.place),

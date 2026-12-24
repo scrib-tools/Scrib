@@ -262,3 +262,32 @@ fn a_wrong_splash_record_is_told() {
         assert_eq!((errors.len(), WaterFx::of(&db)), (1, None), "{bad}: {errors:?}");
     }
 }
+
+/// A box that aims, a pull, a turning card, seconds of growing: read, and refused when they are no numbers.
+#[test]
+fn aim_pull_and_spin_read() {
+    let text = r#"[define(kind: "sf.fx.effect", id: "flame", value: (max_distance_m: 60, emitters: [(
+      spawn: Rate(40), shape: Aimed(half: (0.1, 0.0, 0.1), tilt_deg: (-10, 10), turn_deg: (0, 180)), life_s: (0.5, 1.5), speed: (0.5, 1.0),
+      pull: (0.0, 1.0, 0.0), grow_s: 0.2, fade_s: 0.3, start_deg: (0, 360), spin_deg_s: 90, clings: true, capacity: 30,
+      size_m: [(0, 0.1)], color: [(0, (1, 1, 1, 0)), (0.1, (1, 1, 1, 1)), (0.2, (1, 1, 1, 1)), (0.3, (1, 1, 1, 1)), (1, (1, 1, 1, 0))],
+    )]))]"#;
+    let (db, errors) = read(&[text]);
+    assert!(errors.is_empty(), "{errors:?}");
+    let good = db.get::<EffectDef>(&RecordId::new("flame")).unwrap().clone();
+    good.check().unwrap();
+    let e = &good.emitters[0];
+    // 40 a second for a second on average do not fit 30.
+    assert!((e.shape.reach_m() - 0.1414).abs() < 1e-3 && (e.steady() - 30.0).abs() < 1e-3 && (e.flies_m() - (1.5 + 0.5 * 2.25)).abs() < 1e-3, "{} {}", e.steady(), e.flies_m());
+    let refused = |change: &dyn Fn(&mut EmitterDef), why: &str| {
+        let mut bad = good.clone();
+        change(&mut bad.emitters[0]);
+        let said = bad.check().unwrap_err();
+        assert!(said.contains(why), "{said}");
+    };
+    refused(&|e| e.pull[1] = f32::NAN, "pull");
+    refused(&|e| e.fade_s = -1.0, "fade_s");
+    refused(&|e| e.spin_deg_s = f32::INFINITY, "spin_deg_s");
+    refused(&|e| e.start_deg.1 = f32::NAN, "start_deg");
+    refused(&|e| e.shape = Shape::Aimed { half: [0.0; 3], tilt_deg: (f32::NAN, 0.0), turn_deg: (0.0, 0.0) }, "tilt_deg");
+    refused(&|e| e.color = vec![(0.0, [1.0; 4]); 9], "9 keys");
+}

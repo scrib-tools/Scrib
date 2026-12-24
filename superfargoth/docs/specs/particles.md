@@ -28,6 +28,8 @@ Slices 2-6 built, off. (D) = the agents' choice, owner to confirm. `H/` = `bevy_
   texture: None, capacity: 64, inherit_tint: true, inherit_size: true,
 )]))]
 ```
+- Also: shape `Aimed(half, tilt_deg: (a, b), turn_deg: (a, b))`; `pull: (x, y, z)`, m/s² in the emitter's axes; `grow_s`, `fade_s`; `start_deg: (a, b)`,
+  `spin_deg_s`; `clings: true` (goes with the emitter). `color` takes up to 8 keys.
 - A wrong record is an error at its line, the rest apply (`sf_mods/src/native.rs:14`). `EffectDef::check`
   refuses NaN, negatives (gravity apart: smoke rises), no emitters, > 4 keys, capacity > 4096: `error!`, skipped. A bad reload keeps the last good one.
 - Numbers are effect properties; only blend, facing, texture or not, and capacity class (64, 512, 4096) pick an `EffectAsset`: a
@@ -61,8 +63,14 @@ frame's order. `Rate` or `PerMetre` at `World` without a key: refused, logged. `
 - **Over budget** the lowest `size / distance` goes at once, then the oldest.
 - **Reload**: what runs takes new numbers; another asset: a new instance.
 
+- **Standing** (`standing.rs`): component `StandingFx { effect: Record(id) | Made(Arc), offset, turn }`. hanabi batches only the dispatch of
+  instances of one asset; each still costs extraction and a draw. So one instance serves up to 16 equal emitters in a cube of
+  `fx.share_m`: a seat each (place, size, turn, three masks), births go round the seats by `particle_counter`. Hidden: `WhenVisible`, frozen.
+  New on a seat: `steady()` births with an age, the life weighted by its length. Gone: its mask bit, the particles die.
+  Gets what plays leave of the budget.
+
 Tunables (`Group::Effects`, Live, `Guess`): `fx.enabled` false (master; the level sets it), `fx.amount` 1, `fx.distance_scale` 1,
-`fx.max_instances` 64, `fx.max_particles` 20000, `fx.anchor_reach_m` 500, `fx.sky_fill` 0.25.
+`fx.max_instances` 64, `fx.max_particles` 20000, `fx.anchor_reach_m` 500, `fx.sky_fill` 0.25, `fx.share_m` 12.
 
 ## Who asks
 Kinds in `sf_fx`; no own record = id `default`.
@@ -82,4 +90,5 @@ Kinds in `sf_fx`; no own record = id `default`.
 ## Slices and tests
 2. **Files, pool, game**: built; tests in the three crates (llvmpipe too).
 3-5. **Spells**, **hits**, **splashes**: built; `R/fx_tests.rs`, `tests_{hit,surface}_fx.rs`, `water_fx_tests.rs`.
+7. **Standing**: built (`standing_tests.rs`). Next: a model's emitters converted into `EffectDef` in `mw_assets`, behind a switch.
 6. **Level** `particles`: built, a stand per loaded effect; `level/effects_tests.rs`. Left: look, cost.

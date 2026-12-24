@@ -78,10 +78,16 @@ fn card(spawn: Spawn, color: [f32; 4], life: f32) -> EmitterDef {
         speed: (0.0, 0.0),
         life_s: (life, life),
         gravity: 0.0,
+        pull: [0.0; 3],
         drag: 0.0,
         wind: 0.0,
         size_m: vec![(0.0, 0.5)],
+        grow_s: 0.0,
+        fade_s: 0.0,
         color: vec![(0.0, color)],
+        start_deg: (0.0, 0.0),
+        spin_deg_s: 0.0,
+        clings: false,
         blend: Blend::Blend,
         light: Light::Glow { nits: 0.0, on_screen: 1.0 },
         facing: Facing::Camera,
@@ -469,3 +475,6 @@ fn an_app_without_a_renderer_can_be_finished() {
     app.finish();
     app.cleanup();
 }
+
+#[path = "standing_tests.rs"]
+mod standing_tests;

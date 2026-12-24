@@ -17,6 +17,12 @@ only: nothing in the game reads it back. Built and wired, **off** (`fx.enabled`)
   calls `add_message::<FxRequest>()` itself (harmless twice). Written before `FxSystems::Run` (`PostUpdate`) it plays in the same frame.
 - **Pool.** `take` (`superfargoth/crates/sf_fx_bevy/src/pool.rs:365`) starts one instance per emitter, `show` moves, lights and feeds it. Over
   `fx.max_instances` or `fx.max_particles` the smallest and farthest go.
+- **Standing** (`superfargoth/crates/sf_fx_bevy/src/standing.rs`): the component `StandingFx` burns at its entity for as long as that is
+  there and shown; its streams (`Rate`) only. The source is a record (`FxSource::Record`, while `fx.enabled` is on) or an effect the caller
+  made (`Made`, the caller's own switch). The same emitters within `fx.share_m` sit on up to 16 seats of one instance (0: each its own).
+  Out of view an instance stands still, past `max_distance_m` or the budget it is given back; whoever comes into view is born
+  burning, moved on in closed form (`shaders/init.wgsl`). Entities are read only when they change. Counter: `StandingStats`.
+  **Nothing in the game uses it yet**: the models' own emitters still run on the CPU (`mw_assets/src/particles.rs`).
 - **Eye, wind.** The camera is `sf_view_bevy::GameView` under a `WorldspaceRoot`; the wind is `WindField`, which the exterior keeps.
 
 ### Spells
@@ -72,13 +78,14 @@ highest step reached, its size the fourth root of energy over `from_j` (`WaterFx
 
 ## Switches and counters
 
-`fx.enabled` (false), `fx.amount`, `fx.distance_scale`, `fx.max_instances`, `fx.max_particles`, `fx.anchor_reach_m`, `fx.sky_fill`
+`fx.enabled` (false), `fx.amount`, `fx.distance_scale`, `fx.max_instances`, `fx.max_particles`, `fx.anchor_reach_m`, `fx.sky_fill`, `fx.share_m`
 (`superfargoth/crates/sf_fx/src/settings.rs:6`). Counter: `FxStats`, on the panel of
 `scene level-particles` (FX-1): a stand for every loaded effect, a new file's too (`bevyrrowind/crates/mw_exterior_bevy/src/level/effects.rs`).
 
 ## Known limits
 
-- Asked for while off, too far away or with no eye: dropped, it never starts by itself later. A standing fire must be asked for again.
+- Asked for while off, too far away or with no eye: dropped, it never starts by itself later; `StandingFx` does.
+- Standing: one instance is one depth among glass and water, and one light; a flame that turns does not turn its `clings` particles.
 - `Rate` and `PerMetre` at a `World` place need a key. Played and stopped in one frame: nothing is born, a burst neither.
 - Spells: only the player casts so far. In first person `cast` plays at the body's hand, not the drawn arms'. `hit` ignores the body's size.
 - Hits: a person's own blood type is not read, bare skin always bleeds; a levelled list that shows a person is `flesh`.

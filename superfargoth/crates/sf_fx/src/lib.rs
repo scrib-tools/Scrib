@@ -16,11 +16,11 @@ mod surface;
 mod water;
 
 pub use budget::{Budget, Load};
-pub use def::{Blend, EffectDef, EmitterDef, Facing, KIND, Light, MAX_CAPACITY, MAX_KEYS, Shape, Spawn, register_kinds};
+pub use def::{Blend, EffectDef, EmitterDef, Facing, KIND, Light, MAX_CAPACITY, MAX_COLOR_KEYS, MAX_KEYS, Shape, Spawn, register_kinds};
 pub use emission::Emission;
 pub use library::Library;
 #[cfg(feature = "bevy")]
-pub use request::{FxKey, FxPlace, FxRequest, PlayFx};
+pub use request::{FxKey, FxPlace, FxRequest, FxSource, PlayFx, StandingFx, StandingFxRuns};
 pub use settings::*;
 pub use spell::{DEFAULT, NOTHING, SPELL_KIND, SpellFx, SpellPart};
 pub use surface::{SURFACE_KIND, SurfaceFx};

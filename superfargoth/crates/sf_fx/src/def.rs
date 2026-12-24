@@ -5,8 +5,10 @@ use sf_records::{RecordDb, RecordError};
 
 /// Record kind of an effect; the record id is the name it is asked for by.
 pub const KIND: &str = "sf.fx.effect";
-/// The most keys `size_m` and `color` take: what one instance's properties hold.
+/// The most keys `size_m` takes: what one instance's properties hold.
 pub const MAX_KEYS: usize = 4; // tunables: const (format: the shader's key slots)
+/// The most keys `color` takes.
+pub const MAX_COLOR_KEYS: usize = 8; // tunables: const (format: the shader's key slots)
 /// The most particles one emitter can have alive.
 pub const MAX_CAPACITY: u32 = 4096; // tunables: const (capacity: the largest slab an emitter gets)
 
@@ -43,6 +45,9 @@ pub struct EmitterDef {
     /// Share of gravity; below 0 it rises.
     #[serde(default)]
     pub gravity: f32,
+    /// A steady pull along the emitter's own axes, m/s² (+Y its direction); turns with it.
+    #[serde(default)]
+    pub pull: [f32; 3],
     /// How fast the air takes its speed, 1/s.
     #[serde(default)]
     pub drag: f32,
@@ -51,8 +56,21 @@ pub struct EmitterDef {
     pub wind: f32,
     /// Width over its life: (share of the life 0-1, metres), up to [`MAX_KEYS`].
     pub size_m: Vec<(f32, f32)>,
-    /// Linear RGB and opacity over its life: (share of the life 0-1, colour), up to [`MAX_KEYS`].
+    /// Seconds in which its card grows from nothing at birth, and shrinks to nothing before its end, on top of `size_m`.
+    #[serde(default)]
+    pub grow_s: f32,
+    #[serde(default)]
+    pub fade_s: f32,
+    /// Linear RGB and opacity over its life: (share of the life 0-1, colour), up to [`MAX_COLOR_KEYS`].
     pub color: Vec<(f32, [f32; 4])>,
+    /// How far its card is turned at birth, from, to, and how fast it turns on, degrees and degrees a second ([`Facing::Camera`]).
+    #[serde(default)]
+    pub start_deg: (f32, f32),
+    #[serde(default)]
+    pub spin_deg_s: f32,
+    /// Its particles go with the emitter when that moves (they do not turn with it). Otherwise they stay where they are.
+    #[serde(default)]
+    pub clings: bool,
     #[serde(default)]
     pub blend: Blend,
     #[serde(default)]
@@ -105,6 +123,9 @@ pub enum Shape {
     },
     /// In a box of these half sizes, along the direction.
     Box { half: [f32; 3] },
+    /// In a box of these half sizes, leaving at `tilt_deg` from the direction, turned round it by `turn_deg` from +X to -Z; both from,
+    /// to, as many to each degree.
+    Aimed { half: [f32; 3], tilt_deg: (f32, f32), turn_deg: (f32, f32) },
 }
 
 /// How a particle covers what is behind it.
@@ -169,7 +190,7 @@ impl Shape {
         match self {
             Self::Point => 0.0,
             Self::Sphere { radius } | Self::Disc { radius } | Self::Cone { radius, .. } => radius,
-            Self::Box { half: [x, y, z] } => (x * x + y * y + z * z).sqrt(),
+            Self::Box { half: [x, y, z] } | Self::Aimed { half: [x, y, z], .. } => (x * x + y * y + z * z).sqrt(),
         }
     }
 }
@@ -208,7 +229,7 @@ impl EmitterDef {
                 wrong.push(format!("{name} {v} must be 0 or more"));
             }
         };
-        for (name, v) in [("drag", self.drag), ("wind", self.wind), ("stretch_s", self.stretch_s)] {
+        for (name, v) in [("drag", self.drag), ("wind", self.wind), ("stretch_s", self.stretch_s), ("grow_s", self.grow_s), ("fade_s", self.fade_s)] {
             at_least_0(name, v);
         }
         for (name, (from, to)) in [("speed", self.speed), ("life_s", self.life_s)] {
@@ -222,7 +243,7 @@ impl EmitterDef {
                 at_least_0("shape radius", radius);
                 at_least_0("shape angle_deg", angle_deg);
             }
-            Shape::Box { half } => half.into_iter().for_each(|v| at_least_0("shape half", v)),
+            Shape::Box { half } | Shape::Aimed { half, .. } => half.into_iter().for_each(|v| at_least_0("shape half", v)),
         }
         if let Light::Glow { nits, on_screen } = self.light {
             at_least_0("light nits", nits);
@@ -240,8 +261,18 @@ impl EmitterDef {
                 }
             }
         }
-        if !self.gravity.is_finite() {
-            wrong.push(format!("gravity {} is no number", self.gravity));
+        let mut a_number = |name: &str, values: &[f32]| {
+            if let Some(v) = values.iter().find(|v| !v.is_finite()) {
+                wrong.push(format!("{name} {v} is no number"));
+            }
+        };
+        a_number("gravity", &[self.gravity]);
+        a_number("pull", &self.pull);
+        a_number("start_deg", &[self.start_deg.0, self.start_deg.1]);
+        a_number("spin_deg_s", &[self.spin_deg_s]);
+        if let Shape::Aimed { tilt_deg, turn_deg, .. } = self.shape {
+            a_number("shape tilt_deg", &[tilt_deg.0, tilt_deg.1]);
+            a_number("shape turn_deg", &[turn_deg.0, turn_deg.1]);
         }
         if self.life_s.1 <= 0.0 {
             wrong.push("life_s must be above 0".to_owned());
@@ -254,9 +285,10 @@ impl EmitterDef {
         if matches!(self.shape, Shape::Cone { angle_deg, .. } if angle_deg > 180.0) {
             wrong.push("shape angle_deg is over 180".to_owned());
         }
-        for (name, times) in [("size_m", self.size_m.iter().map(|k| k.0).collect::<Vec<_>>()), ("color", self.color.iter().map(|k| k.0).collect())] {
-            if times.is_empty() || times.len() > MAX_KEYS {
-                wrong.push(format!("{name} has {} keys, it takes 1 to {MAX_KEYS}", times.len()));
+        let (sizes, colors) = (self.size_m.iter().map(|k| k.0).collect::<Vec<_>>(), self.color.iter().map(|k| k.0).collect::<Vec<_>>());
+        for (name, times, most) in [("size_m", sizes, MAX_KEYS), ("color", colors, MAX_COLOR_KEYS)] {
+            if times.is_empty() || times.len() > most {
+                wrong.push(format!("{name} has {} keys, it takes 1 to {most}", times.len()));
             }
             if !times.iter().all(|t| (0.0..=1.0).contains(t)) || !times.is_sorted() {
                 wrong.push(format!("{name}: its times must rise from 0 to 1"));
@@ -284,17 +316,28 @@ impl EmitterDef {
         wanted.min(self.capacity)
     }
 
+    /// How many of a stream live at once when it has been going for long, on average: 0 for what ends by itself or needs a way.
+    #[must_use]
+    pub fn steady(&self) -> f32 {
+        match self.spawn {
+            Spawn::Rate(per_s) => (per_s * f32::midpoint(self.life_s.0, self.life_s.1)).min(f32::from(u16::try_from(self.capacity).unwrap_or(u16::MAX))),
+            Spawn::Burst(_) | Spawn::PerMetre(_) => 0.0,
+        }
+    }
+
     /// The widest a card gets, metres.
     #[must_use]
     pub fn widest_m(&self) -> f32 {
         self.size_m.iter().map(|k| k.1).fold(0.0, f32::max)
     }
 
-    /// How far from its place of birth a particle can get in its life, by itself: gravity and wind apart.
+    /// How far from its place of birth a particle can get in its life, by itself and by its emitter's pull: gravity and wind apart.
     #[must_use]
     pub fn flies_m(&self) -> f32 {
         let (speed, life) = (self.speed.1, self.life_s.1);
-        if self.drag > 0.0 { speed / self.drag * (1.0 - (-self.drag * life).exp()) } else { speed * life }
+        let pull = self.pull.iter().map(|v| v * v).sum::<f32>().sqrt();
+        let flies = if self.drag > 0.0 { speed / self.drag * (1.0 - (-self.drag * life).exp()) } else { speed * life };
+        flies + 0.5 * pull * life * life
     }
 
     /// How far gravity can pull it in its life, metres down.

@@ -56,5 +56,13 @@ pub const FX_SKY_FILL: Def<f32> = def!(float "fx.sky_fill" = 0.25)
     .source(Source::Guess)
     .group(Group::Effects);
 
+/// `fx.share_m`.
+pub const FX_SHARE_M: Def<f32> = def!(float "fx.share_m" = 12.0)
+    .range(0.0, 100.0)
+    .unit(Unit::Meters)
+    .help("Standing particle effects: the same ones in a cube of this size share an instance (0 = each its own; larger = fewer, sorted more coarsely against glass and water)")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
 /// This crate's tunables.
-pub const TUNABLES: &[&dyn AnyDef] = &[&FX_ENABLED, &FX_AMOUNT, &FX_DISTANCE_SCALE, &FX_MAX_INSTANCES, &FX_MAX_PARTICLES, &FX_ANCHOR_REACH_M, &FX_SKY_FILL];
+pub const TUNABLES: &[&dyn AnyDef] = &[&FX_ENABLED, &FX_AMOUNT, &FX_DISTANCE_SCALE, &FX_MAX_INSTANCES, &FX_MAX_PARTICLES, &FX_ANCHOR_REACH_M, &FX_SKY_FILL, &FX_SHARE_M];

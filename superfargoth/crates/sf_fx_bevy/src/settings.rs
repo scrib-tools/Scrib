@@ -2,7 +2,7 @@
 
 use bevy_app::App;
 use bevy_ecs::prelude::*;
-use sf_fx::{Budget, FX_AMOUNT, FX_ANCHOR_REACH_M, FX_DISTANCE_SCALE, FX_ENABLED, FX_MAX_INSTANCES, FX_MAX_PARTICLES, FX_SKY_FILL};
+use sf_fx::{Budget, FX_AMOUNT, FX_ANCHOR_REACH_M, FX_DISTANCE_SCALE, FX_ENABLED, FX_MAX_INSTANCES, FX_MAX_PARTICLES, FX_SHARE_M, FX_SKY_FILL};
 use sf_tunables_bevy::TunablesAppExt;
 
 /// What the player and the budget set (bound from the tunables by the plugin).
@@ -14,6 +14,7 @@ pub struct FxSettings {
     pub budget: Budget,
     pub anchor_reach_m: f32,
     pub sky_fill: f32,
+    pub share_m: f32,
 }
 
 impl Default for FxSettings {
@@ -25,6 +26,7 @@ impl Default for FxSettings {
             budget: Budget { instances: instances(FX_MAX_INSTANCES.default_value()), particles: particles(FX_MAX_PARTICLES.default_value()) },
             anchor_reach_m: FX_ANCHOR_REACH_M.default_value(),
             sky_fill: FX_SKY_FILL.default_value(),
+            share_m: FX_SHARE_M.default_value(),
         }
     }
 }
@@ -47,4 +49,5 @@ pub(crate) fn bind(app: &mut App) {
     let _particles = app.add_tunable(&FX_MAX_PARTICLES).bind_resource(|s: &mut S, v| s.budget.particles = particles(v));
     let _reach = app.add_tunable(&FX_ANCHOR_REACH_M).bind_resource(|s: &mut S, v| s.anchor_reach_m = v);
     let _sky = app.add_tunable(&FX_SKY_FILL).bind_resource(|s: &mut S, v| s.sky_fill = v);
+    let _share = app.add_tunable(&FX_SHARE_M).bind_resource(|s: &mut S, v| s.share_m = v);
 }
