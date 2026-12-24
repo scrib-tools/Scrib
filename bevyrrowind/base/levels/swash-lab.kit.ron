@@ -28,6 +28,8 @@ Kit(
     ]),
     ( name: "Sea", rows: [
       Slider( id: "sea-wind", label: "The sea's wind outside the square", tunable: "water.sea_wind_mps", min: 0, max: 30, step: 0.5, unit: "m/s" ),
+      Toggle( id: "sea-join", label: "Sea keeps its height around the square (off: it sags, as in the game)", tunable: "water.sea_even_join" ),
+      Slider( id: "sea-surf", label: "Foam of waves that break before the square (0: none, as in the game)", tunable: "water.sea_outer_surf", min: 0, max: 2, step: 0.1, unit: "x" ),
     ]),
   ],
   checks: [

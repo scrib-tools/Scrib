@@ -89,6 +89,7 @@ pub mod far_waves;
 #[cfg(test)]
 mod far_waves_gpu_tests;
 pub mod long_swell;
+pub mod sea_join;
 pub mod whitecaps;
 #[cfg(test)]
 mod whitecaps_gpu_tests;
@@ -237,6 +238,8 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &foam_field::WATER_FOAM_CONTACT_COVER,
     &foam_field::WATER_FOAM_CONTACT_SLOPE,
     &long_swell::WATER_SEA_LONG_SWELL,
+    &sea_join::WATER_SEA_EVEN_JOIN,
+    &sea_join::WATER_SEA_OUTER_SURF,
     &whitecaps::WATER_WHITECAPS,
     &whitecaps::WATER_WHITECAPS_THRESHOLD,
     &whitecaps::WATER_WHITECAPS_GAIN,
@@ -921,6 +924,7 @@ impl Plugin for WaterPlugin {
             .init_resource::<WaterWaveHeight>()
             .init_resource::<WaterLook>()
             .init_resource::<long_swell::LongSwellSettings>()
+            .init_resource::<sea_join::SeaJoinSettings>()
             .init_resource::<whitecaps::WhitecapSettings>()
             .init_resource::<far_waves::FarWaveSettings>()
             .init_resource::<WaterShoreInput>()
@@ -1516,6 +1520,8 @@ struct Shared<'a> {
     foam_look: Option<&'a foam_swash::WaterFoamLook>,
     /// The sea's whitecaps are drawn (`water.whitecaps`).
     whitecaps: bool,
+    /// `water.sea_outer_surf`.
+    outer_surf: f32,
     /// `WaterParams::far_waves` ([`far_waves::slot`]).
     far_waves: Vec4,
     /// The water level map's frame this frame (M2-M4; `None`: no map).
@@ -1537,7 +1543,7 @@ fn render_xz(p: DVec2, cell: IVec3) -> Vec2 {
 /// The local swell as the material's uniform (S3b): the square's centre in render space under the floating origin
 /// ([`render_xz`]), the axes unchanged, the components and depths as packed.
 #[must_use]
-fn local_swell_uniform(swell: &LocalSwell, dt: f32, origin_cell: IVec3) -> LocalSwellUniform {
+fn local_swell_uniform(swell: &LocalSwell, dt: f32, outer_surf: f32, origin_cell: IVec3) -> LocalSwellUniform {
     let at = render_xz(DVec2::new(f64::from(swell.at.x), f64::from(swell.at.y)), origin_cell);
     let mut wave = [Vec4::ZERO; 12];
     let mut amp = [Vec4::ZERO; 12];
@@ -1551,7 +1557,7 @@ fn local_swell_uniform(swell: &LocalSwell, dt: f32, origin_cell: IVec3) -> Local
         heading: Vec4::new(swell.heading[0], swell.heading[1], swell.shelf, swell.far),
         frame: Vec4::new(at.x, at.y, swell.domain, 1.0),
         axes: Vec4::new(swell.ex.x, swell.ex.y, swell.ez.x, swell.ez.y),
-        step: Vec4::new(dt, swell.reach, 0.0, 0.0),
+        step: Vec4::new(dt, swell.reach, f32::from(u8::from(swell.even)), outer_surf),
     }
 }
 
@@ -1698,7 +1704,7 @@ fn params(s: &Shared, look: &WaterLook, surface: Option<&WaterSurface>, slopes: 
         shore_axes: window.map_or(Vec4::ZERO, |l| Vec4::new(l.ex.x, l.ex.y, l.ez.x, l.ez.y)),
         // The ocean's local swell (S3b): off on bounded bodies and falling sheets.
         local_swell: if surface.is_none() {
-            s.local_swell.map_or_else(LocalSwellUniform::default, |l| local_swell_uniform(l, s.local_dt, frame.origin_cell))
+            s.local_swell.map_or_else(LocalSwellUniform::default, |l| local_swell_uniform(l, s.local_dt, s.outer_surf, frame.origin_cell))
         } else {
             LocalSwellUniform::default()
         },
@@ -1813,7 +1819,7 @@ fn drive(
     (shore, regions, reflections, surf, caustics): (Res<WaterShoreInput>, Res<WaterRegionsInput>, Res<WaterReflections>, Res<WaterSurfFoam>, Res<WaterCausticsSlots>),
     (cameras, gate_settings): (Query<(&GlobalTransform, Option<&WaterGate>, Option<&Frustum>), With<WaterCamera>>, Res<WaterGateSettings>),
     (rain_input, rain_settings, flow_settings, fall_settings, below, show, foam_settings, field_settings, field): (Res<WaterRain>, Res<WaterRainSettings>, Res<WaterFlowSettings>, Res<fall::WaterFallSettings>, Res<WaterBelow>, Res<WaterShow>, Res<foam::WaterFoamSettings>, Res<foam_field::FoamFieldSettings>, Res<foam_field::FoamField>),
-    (images, caps, far, reactive_settings, reactive): (Option<Res<WaterImages>>, Res<whitecaps::WhitecapSettings>, Res<far_waves::FarWaveSettings>, Res<reactive::WaterReactiveSettings>, Res<reactive::ReactiveWater>),
+    (images, caps, far, join, reactive_settings, reactive): (Option<Res<WaterImages>>, Res<whitecaps::WhitecapSettings>, Res<far_waves::FarWaveSettings>, Res<sea_join::SeaJoinSettings>, Res<reactive::WaterReactiveSettings>, Res<reactive::ReactiveWater>),
     local_swell: Option<Res<WaterLocalSwell>>,
     foam_look: Option<Res<foam_swash::WaterFoamLook>>,
     level_map: Res<level_map::LevelMap>,
@@ -1886,6 +1892,7 @@ fn drive(
     let foam = foam::slots(&foam_settings);
     let shared = Shared {
         whitecaps: caps.on,
+        outer_surf: join.outer_surf,
         far_waves: far_waves::slot(far.levels(images.resolution)),
         reflection,
         slip: reflections.slip,

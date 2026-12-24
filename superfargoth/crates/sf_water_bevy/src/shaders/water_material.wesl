@@ -20,7 +20,7 @@
 // aerial perspective, clouds and fog run after the water by its depth (W-ORDER, render-order.md).
 // Optics shading follows bevy-aqua's structure (MIT OR Apache-2.0).
 
-import super::water_common::{SurfInput, WATER_IOR, WaterParams, caustics_at, caustics_fade, caustics_view_fade, clipmap_xz, covered_by_finer, cascade_phase, cascade_uv, cascade_scale, local_swell_at, map_depth_smooth, map_owner, map_sample, medium_at_infinity, mirror_share, ring_spacing, shore_at, shore_foam_weight, shore_normal_scales, shore_scales, shore_slope, shore_waves, surf_birth, snell, surf_foam, surface_at, sw_cells, swash_edge, sw_hash, sw_noise};
+import super::water_common::{SurfInput, WATER_IOR, WaterParams, outer_surf, caustics_at, caustics_fade, caustics_view_fade, clipmap_xz, covered_by_finer, cascade_phase, cascade_uv, cascade_scale, local_swell_at, map_depth_smooth, map_owner, map_sample, medium_at_infinity, mirror_share, ring_spacing, shore_at, shore_foam_weight, shore_normal_scales, shore_scales, shore_slope, shore_waves, surf_birth, snell, surf_foam, surface_at, sw_cells, swash_edge, sw_hash, sw_noise};
 import sf_render_order_bevy::rain_rings::rain_ripples;
 import bevy_pbr::render::mesh_view_bindings::{lights, view};
 @if(LIGHT_TEXTURES) import bevy_pbr::render::mesh_view_bindings::{clustered_decals, clustered_decal_textures, clustered_decal_sampler};
@@ -1050,6 +1050,8 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     let map_foam = saturate(ms.foam * ms.weight);
     var foam = max(saturate(whitecap * look.whitecaps), map_foam);
     var foam_rgb = vec3(0.8);
+    // The outer surf: waves of the local swell that break before the square (inside it the solver makes the foam).
+    foam = max(foam, outer_surf(water, in.lagrangian) * saturate(look.shore_foam * sea_look) * (1.0 - sim.z));
     // FO-1 (`water.foam_look`): the sources below give a smooth amount, one function draws it.
     let textured = water.foam_look.x > 0.5;
     var foam_fresh = foam;

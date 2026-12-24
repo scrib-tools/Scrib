@@ -20,7 +20,8 @@ struct LocalSwell {
     // Local +X and +Z in render xz (`ShoreFrame::ex`, `ez`).
     axes: vec4<f32>,
     // ours: the previous frame's time step s (phases at t - dt, `local_swell_earlier`); y: the components' breaking
-    // reach m (`swell_envelope`, 0 = Swash's shoaling gain); 0, 0.
+    // reach m (`swell_envelope`, 0 = Swash's shoaling gain); z: 1 = the two seas share the ramp by power (`local_swell_shares`);
+    // w: how much foam the waves make that break on the way in (`outer_surf`).
     step: vec4<f32>,
 }
 
@@ -193,6 +194,44 @@ fn sea_at(ls: LocalSwell, xz: vec2<f32>, footprint: f32) -> SeaSample {
     let along = select(sea_heading(ls), dPhase / max(kd, 1e-6), kd > 0.5 * kc && kd < 2.0 * kc);
     let v = shape.a.x * vel + (s.x - shape.a.x * lin.x) * a0.y * along;
     return SeaSample(s.x * gain, s.yz * gain, s.w * gain * gain, v * gain);
+}
+
+// ours: crest-to-trough height over depth at which a single wave breaks (McCowan 1894), as `sf_water::local_swell`'s.
+const BREAKS_AT: f32 = 0.78;
+
+// ours: where the waves of `sea_at` break on the way in: (breaking ratio 0..1, phase of the local wave, 0 at its crest and falling
+// with time). CPU twin `sf_water::local_swell::sea_breaking`.
+fn sea_breaking(ls: LocalSwell, xz: vec2<f32>) -> vec2<f32> {
+    let om = sea_wave(ls, 0).z;
+    let shelf = shelf_depth(ls);
+    let reach = swell_reach(ls);
+    let depth = sea_depth_far(ls, square_distance(ls, xz));
+    let k0 = sea_wavenumber(om, shelf);
+    let kd = sea_wavenumber(om, depth);
+    let n0 = 0.5 + k0 * shelf / sinh(2.0 * k0 * shelf);
+    let nd = 0.5 + kd * depth / sinh(2.0 * kd * depth);
+    // The height gain from the rim as if nothing broke: the rim's own cap undone, no cap here.
+    let gain = sqrt(kd * n0 / (k0 * nd)) * select(1.0, reach / max(min(reach, shelf), 1e-6), reach > 0.0);
+    var most = 0.0;
+    for (var i = 0; i < 12; i++) { most += sea_amp(ls, i).x; }
+    if (2.0 * most * gain < 0.5 * BREAKS_AT * depth) { return vec2<f32>(0.0); }
+    var stretch = 0.0;
+    let out = max(-0.5 * domain_size(ls) - xz.y, 0.0);
+    if (out > 0.0) {
+        let span = min(out, 150.0);
+        for (var j = 0; j < 8; j++) {
+            stretch += 1.0 - sea_wavenumber(om, sea_depth_far(ls, (f32(j) + 0.5) * span / 8.0)) / k0;
+        }
+        stretch = stretch * span / 8.0 + (out - span) * (1.0 - sea_wavenumber(om, sea_depth_far(ls, out)) / k0);
+    }
+    var z = vec2<f32>(0.0);
+    for (var i = 0; i < 12; i++) {
+        let w = sea_wave(ls, i);
+        let phase = dot(w.xy, vec2<f32>(xz.x, xz.y + stretch)) + w.w;
+        z += sea_amp(ls, i).x * vec2<f32>(cos(phase), sin(phase));
+    }
+    let x = 2.0 * length(z) * gain / (BREAKS_AT * depth);
+    return vec2<f32>(x / pow(x * x * x * x + 1.0, 0.25), select(0.0, atan2(z.y, z.x), dot(z, z) > 1e-12));
 }
 
 // ours: the same swell a step `dt` earlier (`LongWaves.pack`: phase = phase0 - omega * t, so at t - dt it is

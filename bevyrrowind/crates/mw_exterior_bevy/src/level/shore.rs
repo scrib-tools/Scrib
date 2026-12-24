@@ -545,6 +545,7 @@ mod tests {
                 wave,
                 amp,
                 heading: [0.8, 0.6],
+                even: false,
             },
             dt: 1.0 / 60.0,
         };

@@ -647,8 +647,7 @@ impl WorldspaceWater {
             // S3b: the local swell around a shore square takes the FFT swell's and the shore trains' place as their
             // complement, keeping the last `1 - weight` of both (the clipmap's `local_swell_at`, `shore_scales`).
             let local = self.local_swell.as_deref();
-            let wl = local.map_or(0.0, |l| l.weight(xz));
-            let keep = 1.0 - wl;
+            let [wl, keep] = local.map_or([0.0, 1.0], |l| l.shares(xz));
             if body.waves.amplitude > 0.0
                 && let Some(w) = &self.waves
             {

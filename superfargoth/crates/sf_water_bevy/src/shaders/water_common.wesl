@@ -1,7 +1,7 @@
 // sf_water_bevy: what the water draw and the velocity redraw share (water.md "Mesh",
 // "Floating origin"): the clipmap's vertex placement and the cascade lookups.
 
-import super::water_local_swell::{LocalSwell, ocean_attenuation, sea_at, square_distance};
+import super::water_local_swell::{LocalSwell, ocean_attenuation, sea_at, sea_breaking, square_distance};
 import super::water_thin_film::film_level;
 
 struct WaterParams {
@@ -441,10 +441,31 @@ fn local_swell_weight(s: LocalSwell, xz: vec2<f32>) -> f32 {
     return 1.0 - smoothstep(0.0, LOCAL_SWELL_RAMP_M, square_distance(s, local_swell_aligned(s, xz)));
 }
 
+// What is drawn of (the local swell, our own FFT swell and shore trains). The two seas know nothing of each other, so shares by
+// height partly cancel (-30 % half way); with `step.z` they share by power and the height stays. Twin `LocalSwell::shares`.
+fn local_swell_shares(s: LocalSwell, xz: vec2<f32>) -> vec2<f32> {
+    let w = local_swell_weight(s, xz);
+    if s.step.z < 0.5 || w <= 0.0 || w >= 1.0 { return vec2<f32>(w, 1.0 - w); }
+    return vec2<f32>(sin(w * 0.5 * SW_PI), cos(w * 0.5 * SW_PI));
+}
+
+// Foam of the local swell's waves that break on the way in (`water.sea_outer_surf`, `step.w`): the shore trains' bore behind each
+// crest too high for the depth there.
+fn outer_surf(p: WaterParams, xz: vec2<f32>) -> f32 {
+    let s = p.local_swell;
+    if s.step.w <= 0.0 { return 0.0; }
+    let share = local_swell_shares(s, xz).x;
+    if share <= 0.0 { return 0.0; }
+    let b = sea_breaking(s, local_swell_aligned(s, xz));
+    let birth = surf_birth(p, b.x);
+    if birth <= 0.0 { return 0.0; }
+    return saturate(s.step.w * share * birth * bore_profile(p, behind_crest(p, b.y + 0.5 * SW_PI)));
+}
+
 // The local swell at render-space `xz` seen with `footprint` m: (height m, world slope x, world slope z, lost),
 // weighted. Zero when off or beyond the ramp.
 fn local_swell_at(s: LocalSwell, xz: vec2<f32>, footprint: f32) -> vec4<f32> {
-    let w = local_swell_weight(s, xz);
+    let w = local_swell_shares(s, xz).x;
     if w <= 0.0 { return vec4<f32>(0.0); }
     let a = sea_at(s, local_swell_aligned(s, xz), footprint);
     // Local slopes and velocities turn to render xz: `ex * v.x + ez * v.y`.
@@ -472,7 +493,7 @@ fn shore_waves(p: WaterParams, sh: vec4<f32>, bed: f32, xz: vec2<f32>, t: f32, l
         let late = w >= 0.5;
         out = ShoreWave(mix(prior.offset, to.offset, w), mix(prior.slope, to.slope, w), mix(prior.crest, to.crest, w), mix(prior.breaking, to.breaking, w), mix(prior.crest_cos, to.crest_cos, w), select(prior.phase, to.phase, late), vec2(mix(prior.swash.x, to.swash.x, w), select(prior.swash.y, to.swash.y, late)), mix(prior.lifecycle, to.lifecycle, w));
     }
-    let keep = 1.0 - local_swell_weight(p.local_swell, xz);
+    let keep = local_swell_shares(p.local_swell, xz).y;
     if keep >= 1.0 { return out; }
     return ShoreWave(out.offset * keep, out.slope * keep, out.crest * keep, out.breaking * keep, out.crest_cos * keep, out.phase, vec2(out.swash.x * keep, out.swash.y), vec2(out.lifecycle.x, out.lifecycle.y * keep));
 }
@@ -605,10 +626,10 @@ fn shore_wave_offset(p: WaterParams, sh: vec4<f32>, bed: f32, x0: vec2<f32>, cam
 }
 
 // (swell, chop) amplitude scales at a shore sample (`sf_water::ShoreField::swell_scale` and
-// `chop_scale` are the CPU twins), times the body's own scales. The swell keeps `1 - local_swell_weight(xz)` of
+// `chop_scale` are the CPU twins), times the body's own scales. The swell keeps `local_swell_shares(xz).y` of
 // itself (S3b: `sea_at` takes its place around a shore square; the chop stays ours).
 fn shore_scales(p: WaterParams, sh: vec2<f32>, xz: vec2<f32>) -> vec2<f32> {
-    let swell = sh.y * smoothstep(0.0, p.shore2.y, sh.x) * (1.0 - local_swell_weight(p.local_swell, xz));
+    let swell = sh.y * smoothstep(0.0, p.shore2.y, sh.x) * local_swell_shares(p.local_swell, xz).y;
     let chop = (p.shore2.w + (1.0 - p.shore2.w) * sh.y) * smoothstep(0.0, p.shore2.z, sh.x);
     return vec2(swell, chop) * p.waves.xy;
 }
@@ -617,7 +638,7 @@ fn shore_scales(p: WaterParams, sh: vec2<f32>, xz: vec2<f32>) -> vec2<f32> {
 // twin): the swell fades as above, the chop's shore ramp holds at the normal floor (`misc2.z`) so
 // wind wavelets stay where the vertices have settled. Floor 0 = `shore_scales`.
 fn shore_normal_scales(p: WaterParams, sh: vec2<f32>, xz: vec2<f32>) -> vec2<f32> {
-    let swell = sh.y * smoothstep(0.0, p.shore2.y, sh.x) * (1.0 - local_swell_weight(p.local_swell, xz));
+    let swell = sh.y * smoothstep(0.0, p.shore2.y, sh.x) * local_swell_shares(p.local_swell, xz).y;
     let chop = (p.shore2.w + (1.0 - p.shore2.w) * sh.y) * max(smoothstep(0.0, p.shore2.z, sh.x), p.misc2.z);
     return vec2(swell, chop) * p.waves.xy;
 }

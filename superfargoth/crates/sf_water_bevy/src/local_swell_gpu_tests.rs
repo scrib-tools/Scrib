@@ -15,6 +15,7 @@ const KERNEL: &str = r"
 @group(0) @binding(1) var<storage, read> qs: array<vec4<f32>>;
 @group(0) @binding(2) var<storage, read_write> out: array<vec4<f32>>;
 @group(0) @binding(3) var<storage, read_write> outv: array<vec4<f32>>;
+@group(0) @binding(4) var<storage, read_write> outb: array<vec4<f32>>;
 
 @compute @workgroup_size(1)
 fn eval(@builtin(global_invocation_id) id: vec3<u32>) {
@@ -24,6 +25,7 @@ fn eval(@builtin(global_invocation_id) id: vec3<u32>) {
     let b = sea_at(local_swell_earlier(ls, q.w), q.xy, q.z);
     out[i] = vec4<f32>(a.height, a.slope, a.lost);
     outv[i] = vec4<f32>(a.velocity, b.height, b.lost);
+    outb[i] = vec4<f32>(sea_breaking(ls, q.xy), 0.0, 0.0);
 }
 ";
 
@@ -72,6 +74,7 @@ fn the_gpu_sea_at_agrees_with_the_cpu_twin() {
         wave,
         amp,
         heading: [0.62, 0.78],
+        even: true,
     };
     // Queries: (local x, local z, footprint m, dt s) — inside, on the rim, on the shelf, far out, behind the beach.
     let queries: Vec<[f32; 4]> = [
@@ -105,12 +108,13 @@ fn the_gpu_sea_at_agrees_with_the_cpu_twin() {
     .collect();
     assert_eq!(queries.len(), QUERIES as usize);
     let qbytes: Vec<u8> = queries.iter().flat_map(|q| q.iter().flat_map(|v| v.to_le_bytes())).collect();
-    let uniform = crate::local_swell_uniform(&swell, 0.0, bevy_math::IVec3::ZERO);
+    let uniform = crate::local_swell_uniform(&swell, 0.0, 0.0, bevy_math::IVec3::ZERO);
     let uniform_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: &bytes(&uniform), usage: wgpu::BufferUsages::UNIFORM });
     let query_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: &qbytes, usage: wgpu::BufferUsages::STORAGE });
     let out_bytes = u64::from(QUERIES) * 16;
     let out_buf = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: out_bytes, usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC, mapped_at_creation: false });
     let vel_buf = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: out_bytes, usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC, mapped_at_creation: false });
+    let break_buf = device.create_buffer(&wgpu::BufferDescriptor { label: None, size: out_bytes, usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC, mapped_at_creation: false });
     let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
         layout: &pipeline.get_bind_group_layout(0),
@@ -119,6 +123,7 @@ fn the_gpu_sea_at_agrees_with_the_cpu_twin() {
             wgpu::BindGroupEntry { binding: 1, resource: query_buf.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 2, resource: out_buf.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 3, resource: vel_buf.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 4, resource: break_buf.as_entire_binding() },
         ],
     });
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
@@ -141,6 +146,8 @@ fn the_gpu_sea_at_agrees_with_the_cpu_twin() {
     };
     let out = read(&out_buf);
     let outv = read(&vel_buf);
+    let outb = read(&break_buf);
+    let mut broke = 0;
     let mut worst = 0.0f32;
     for (i, q) in queries.iter().enumerate() {
         let dt = q[3];
@@ -152,6 +159,10 @@ fn the_gpu_sea_at_agrees_with_the_cpu_twin() {
             worst = worst.max(d);
             assert!(a.is_finite() && d <= 2e-4 + 2e-3 * b.abs(), "query {i} {q:?}: gpu {a} vs cpu {b}");
         }
+        let [ratio, phase] = sf_water::local_swell::sea_breaking(swell.domain, swell.shelf, swell.far, swell.reach, &swell.wave, &swell.amp, [q[0], q[1]]);
+        let turn = (outb[i][1] - phase).rem_euclid(std::f32::consts::TAU);
+        assert!((outb[i][0] - ratio).abs() <= 2e-3 && turn.min(std::f32::consts::TAU - turn) <= 1e-2, "query {i} breaking: gpu {:?} vs cpu {ratio} {phase}", outb[i]);
+        broke += u32::from(ratio > 0.5);
         // The swell a step earlier: the phases shifted by omega * dt.
         let mut p = swell.clone();
         for k in 0..12 {
@@ -161,6 +172,7 @@ fn the_gpu_sea_at_agrees_with_the_cpu_twin() {
         assert!((gv[2] - cpu_prev.height).abs() <= 2e-4 + 2e-3 * cpu_prev.height.abs(), "query {i} prev: gpu {} vs cpu {}", gv[2], cpu_prev.height);
         assert!((gv[3] - cpu_prev.lost).abs() <= 2e-4 + 2e-3 * cpu_prev.lost.abs(), "query {i} prev lost: gpu {} vs cpu {}", gv[3], cpu_prev.lost);
     }
+    assert!(broke > 0, "no wave of the test breaks");
     eprintln!("local swell GPU vs CPU: worst error {worst:.3e}");
 }
 
@@ -178,12 +190,13 @@ fn the_local_swell_uniform_puts_the_square_in_render_space() {
         wave: [[0.0; 4]; 12],
         amp: [[0.0; 4]; 12],
         heading: [0.8, 0.6],
+        even: true,
     };
-    let u = crate::local_swell_uniform(&swell, 0.016, bevy_math::IVec3::new(2, 1, -1));
+    let u = crate::local_swell_uniform(&swell, 0.016, 0.5, bevy_math::IVec3::new(2, 1, -1));
     // 2 cells of 256 m east, 1 cell south: world (600, -300) -> render (88, -44).
     assert_eq!(u.frame, bevy_math::Vec4::new(88.0, -44.0, 72.0, 1.0));
     assert_eq!(u.axes, bevy_math::Vec4::new(0.0, 1.0, -1.0, 0.0));
     assert_eq!(u.heading, bevy_math::Vec4::new(0.8, 0.6, 2.4, 9.9));
-    assert_eq!(u.step, bevy_math::Vec4::new(0.016, 3.5, 0.0, 0.0));
-    assert_eq!(crate::local_swell_uniform(&swell, 0.0, bevy_math::IVec3::ZERO).frame, bevy_math::Vec4::new(600.0, -300.0, 72.0, 1.0));
+    assert_eq!(u.step, bevy_math::Vec4::new(0.016, 3.5, 1.0, 0.5));
+    assert_eq!(crate::local_swell_uniform(&swell, 0.0, 0.0, bevy_math::IVec3::ZERO).frame, bevy_math::Vec4::new(600.0, -300.0, 72.0, 1.0));
 }
