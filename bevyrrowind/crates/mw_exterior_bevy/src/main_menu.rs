@@ -373,10 +373,10 @@ fn start_new_game(commands: &mut Commands, stack: &mut ScreenStackRes, phase: &m
 /// over the main menu) comes before this one, and the last counts.
 fn lift_console_switches(world: &mut World) {
     use sf_stats_bevy::{KeepHealth, sf_stats::StatOwner};
-    if world.contains_resource::<bevy::ecs::message::Messages<sf_ai_bevy::RunAi>>() {
+    if world.contains_resource::<Messages<sf_ai_bevy::RunAi>>() {
         world.write_message(sf_ai_bevy::RunAi(true));
     }
-    if world.contains_resource::<bevy::ecs::message::Messages<KeepHealth>>() {
+    if world.contains_resource::<Messages<KeepHealth>>() {
         world.write_message(KeepHealth { owner: StatOwner::Player(HOST_KEY), on: false });
     }
 }
