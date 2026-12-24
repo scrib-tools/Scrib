@@ -6,7 +6,7 @@ use std::fmt::Write;
 use bevy_camera::visibility::Visibility;
 use bevy_ecs::prelude::*;
 use bevy_math::{Rect, Vec2};
-use bevy_text::{ComputedTextBlock, EditableText, TextLayoutInfo};
+use bevy_text::{ComputedTextBlock, EditableText, LineBreak, TextLayout, TextLayoutInfo};
 use bevy_ui::prelude::{Display, Node, PositionType, Text};
 use bevy_ui::{ComputedNode, OverflowAxis, UiGlobalTransform};
 
@@ -104,7 +104,10 @@ fn fault_of(world: &World, entity: Entity, screen: Vec2) -> Option<ClipFault> {
         ink.x = ink.x.min(content.width());
     } else if let Some(block) = world.get::<ComputedTextBlock>(entity) {
         // The space a line breaks at hangs out of the box unseen, and the layout's size counts it.
-        ink.x = ink.x.min(block.buffer().lines().map(|l| l.metrics().advance - l.metrics().trailing_whitespace).fold(0.0, f32::max));
+        // Measuring leaves the buffer broken at other widths: a copy is broken as it is drawn.
+        let mut drawn = block.buffer().clone();
+        drawn.break_all_lines(world.get::<TextLayout>(entity).filter(|l| l.linebreak != LineBreak::NoWrap).map(|_| content.width()));
+        ink.x = ink.x.min(drawn.lines().map(|l| l.metrics().advance - l.metrics().trailing_whitespace).fold(0.0, f32::max));
     }
     let over = (ink - content.size()).max(Vec2::ZERO);
     if over.max_element() > SLACK {
