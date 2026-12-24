@@ -9,7 +9,7 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
 - **Framework RPG** (`superfargoth/crates/sf_rpg`): item stacks, `Loadout` (`equip.rs:92`), `QuestLog`
   (`quest.rs:55`), `Journal` (`:155`), the quest a player follows and its steps (`tracked.rs`: `PlayerQuests`,
   `QuestSteps`, `current_step`; the host player's is `Rpg::quests`, kept and told to the HUD by `mw_rpg_bevy/src/quest_track.rs`,
-  worked out again only when `QuestLog::revision` or `Journal::revision` moved: the scripts' fixed tick marks `Rpg` changed every time), `DialogueSession` state machine (`dialogue.rs:182`), services (`service/`).
+  worked out again only when `QuestLog::revision` or `Journal::revision` moved (`Topics::revision` is the third, for the journal screen): the scripts' fixed tick marks `Rpg` changed every time), `DialogueSession` state machine (`dialogue.rs:182`), services (`service/`).
   No rules or formats: hooks `DialogueRules`, `EquipRules`, `LinkRules`, `ServiceRules`. All saved data is plain serde
   keyed by stable ids.
 - **Loot lists** (`sf_rpg/src/loot.rs`, `sf.rpg.loot`; spec rpg.md "Loot lists"): weighted, nested lists with conditions, checked at load, drawn from a
@@ -118,7 +118,8 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   ranks.
 - **In the game** (`mw_rpg_bevy`): `dialogue::add` (`exterior.rs:316`): `Rpg` resource is the `MwView`/`MwWorld`
   over live state; E activates the focused NPC, an unhandled activation opens dialogue; `J` toggles the journal
-  (day headings: calendar date and day count, `Rpg::day_heading`, `dialogue/words.rs`).
+  (day headings: calendar date and day count, `Rpg::day_heading`, `dialogue/words.rs`; other words or another calendar raise `Rpg::labels_version`,
+  or an open journal keeps the old ones; in the hands: [ui-and-menus](ui-and-menus.md) "The journal in the hands").
   The window closes when player and speaker are over `dialogue.interrupt.leave_range_m` (6 m) apart or the speaker
   is gone (`dialogue/walk_away.rs`, BG-49). Any Menu or Modal screen (a message box too) pauses the player's controls
   and frees the cursor (`menu_open`, `pause_player`; BG-46).
@@ -224,6 +225,10 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
 - **What a script tick may cost**: a run that only reads copies nothing. `GameRun::checkpoint` shares the tick's writes until one
   follows (`mw_rpg/src/api.rs`), and the bag's scripts are looked up only when a stack
   came or went (`LocalScripts::sync_stacks`). Still paid in every tick: an id copied per variable read, all loaded actors' places.
+- **A script sleeps** when its last run asked for nothing, left its variables alone and read only what the version covers
+  (`mw_rpg/src/script_host.rs`, "Rest"; `mw_script::InstanceHost::version`), until that version moves. `tick_global_scripts` moves it when
+  somebody else changed `Rpg`; whatever writes what sleeping scripts read must mark `Rpg` (the clock's `gamehour` does not: its readers never
+  sleep). A new `Host` method calls `restless`. Switch: `mw.script.rest` (on). Proof: `dialogue/script_rest_tests.rs` plays both ways.
 - **Prices in an open trade window**, the staged deal's too, follow both sheets, which do not mark `Rpg`: `host_trade` compares
   `BarterTerms` each frame and quotes again (`Rpg::requote_trade`: `TradeQuoted`, a haggled margin stays).
 - **Dispositions for the Fight check** (`dialogue/fight_disposition.rs`) rest until `Rpg` or the player's standing changed; whoever was

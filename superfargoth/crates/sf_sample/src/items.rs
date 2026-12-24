@@ -25,6 +25,7 @@ use sf_world_bevy::{ActiveWorldspace, WorldOverlay};
 
 use crate::usable::{Usable, Usables};
 use crate::people::People;
+use crate::search::{self, Loot};
 use crate::{Creature, Feel, Player};
 
 /// The record kind of an item.
@@ -128,15 +129,15 @@ fn placement(item: &RecordId, transform: WorldTransform) -> Placement {
 
 /// # Errors
 /// The level places something no record defines, or a thing is of a usable kind no record defines.
-pub(crate) fn check(level: &Level, records: &RecordDb, items: &Items, people: &People, creatures: &BTreeMap<RecordId, Creature>) -> Result<(), String> {
+pub(crate) fn check(level: &Level, records: &RecordDb, items: &Items, people: &People, creatures: &BTreeMap<RecordId, Creature>, loot: &Loot) -> Result<(), String> {
     let things = items.0.iter().map(|(id, i)| (id.to_string(), &i.interact)).chain(people.0.iter().map(|(id, p)| (id.to_string(), &p.interact)));
     let objects = level.objects.iter().filter_map(|o| Some((format!("level {}: {}", level.name, o.name.as_deref().unwrap_or("an object")), o.interact.as_ref()?)));
-    if let Some((who, kind)) = things.chain(objects).find(|(_, kind)| records.get::<DefData>(&RecordId::new(kind)).is_none()) {
+    if let Some((who, kind)) = things.chain(objects).chain(search::kinds(loot, creatures)).find(|(_, kind)| records.get::<DefData>(&RecordId::new(kind)).is_none()) {
         return Err(format!("{who}: `interact` names no kind of usable object: `{kind}`"));
     }
-    let known = |id: &RecordId| items.0.contains_key(id) || people.0.contains_key(id) || creatures.contains_key(id);
+    let known = |id: &RecordId| items.0.contains_key(id) || people.0.contains_key(id) || creatures.contains_key(id) || loot.containers.contains_key(id);
     let unknown = level.placed.iter().find(|p| !known(&RecordId::new(&p.id)));
-    unknown.map_or(Ok(()), |p| Err(format!("level {}: no item, person or creature `{}`", level.name, p.id)))
+    unknown.map_or(Ok(()), |p| Err(format!("level {}: no item, container, person or creature `{}`", level.name, p.id)))
 }
 
 /// What the level places: the record, its stable id and where.
@@ -290,7 +291,7 @@ pub(crate) fn offer(data: &mut InteractionData, index: &mut MessageWriter<IndexC
 }
 
 /// A body that stands still: what is put down cannot fall.
-fn solid(physics: &mut Physics, ws: &WorldspaceId, shape: &Shape, pose: WorldTransform) -> Option<sf_physics::BodyId> {
+pub(crate) fn solid(physics: &mut Physics, ws: &WorldspaceId, shape: &Shape, pose: WorldTransform) -> Option<sf_physics::BodyId> {
     let mesh = shape.mesh();
     let (triangles, surfaces) = (mesh.triangles(), vec![SurfaceId::DEFAULT; mesh.indices.len() / 3]);
     let shape = MeshShape::new(&CollisionMesh { positions: mesh.positions, triangles, surfaces })?;

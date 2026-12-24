@@ -48,10 +48,11 @@ use mw_ai::{
 };
 use mw_graphs::names::params as gp;
 use sf_ai::{
-    ExecConfig, ExecContext, NavCommand, NavMoveState, Tier, TraceEntry,
+    ExecConfig, ExecContext, NavCommand, Tier, TraceEntry,
 };
 use sf_action_bevy::ActionBody;
 use sf_ai_bevy::link_cross::LentBody;
+pub(crate) use sf_ai_bevy::{clear_corridor_goal, nav_move_state};
 use sf_ai_bevy::{
     AiActor, AiDecideGate, AiExecPlugin, AiExecSettings, AiExecTick, AiLibrary, AiLogicalBody, AiPlugin, AiTier, AiTraces,
     add_exec_tunables, to_controller_gait,
@@ -941,29 +942,6 @@ fn terrain_missing(heights: &TerrainHeightsMap, ws: &WorldspaceId, pos: WorldPos
     [(0.0, 0.0), (-m, -m), (m, -m), (-m, m), (m, m)]
         .into_iter()
         .any(|(dx, dz)| h.height(pos.offset(Vec3::new(dx, 0.0, dz))).is_none())
-}
-
-pub(crate) fn nav_move_state(nav: &NavCorridor) -> NavMoveState {
-    if nav.failed.is_some() {
-        NavMoveState::Failed
-    } else if nav.is_arrived() {
-        NavMoveState::Arrived
-    } else if nav.corridor().is_some() {
-        NavMoveState::Following
-    } else if nav.pending.is_some() || nav.goal.is_some() {
-        NavMoveState::Pending
-    } else {
-        NavMoveState::Idle
-    }
-}
-
-pub(crate) fn clear_corridor_goal(nav: &mut NavCorridor, queries: Option<&mut NavQueries>) {
-    if let Some(id) = nav.pending.take()
-        && let Some(q) = queries
-    {
-        q.cancel(id);
-    }
-    nav.clear_goal();
 }
 
 /// Steps each awake [`Walker`] (`MA3`): on a resident navmesh tile, steps HTN + [`NavCorridor`]

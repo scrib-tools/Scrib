@@ -129,7 +129,7 @@ The player can: get a quest, find the way with journal and map, solve it, get pa
   `docs/roadmaps/travel.md`; the look in `map-in-hand.md` is confirmed with the owner before the build.
   Merged 2026-12-22: tiles, arrow, places discovered and saved. Cover over unexplored land merged. Pins merged 2026-12-23 (MAP-P1 awaiting owner).
 - [ ] CHAIN-5b **Map, then the journal, then books, in the hands** (owner 2026-12-23: a priority, journal and map as real objects; lane touch, for V1). In order: H2, the sheet in both hands in a small
-  test level (built, `level-map-hold`, owner look first), MAP3b2, MAP3b3 (built, headless, off: `map.hand.enabled`, awaiting IN-MAP-page; `superfargoth/docs/specs/map-in-hand.md`); then books and notes on the same parts (only the
+  test level (built, `level-map-hold`, owner look first), MAP3b2, MAP3b3 (built, headless, off: `map.hand.enabled`, awaiting IN-MAP-page; `superfargoth/docs/specs/map-in-hand.md`), the journal as a book (built, headless, off: `journal.hand.enabled`, awaiting IN-JOURNAL-page); then books and notes on the same parts (only the
   `book.read` grip record exists: a short design first). The flat screens stay until then.
 - [~] 2.1 **Controller, camera, looting** (steps 4, 14): IN-LOOT waits; ownership and theft prompts, container weight built 2026-12-23, look owed.
 - [~] 2.3 **Text**: built; left: a script gets the answer of a box with buttons. `superfargoth/docs/specs/ui-text.md`.
