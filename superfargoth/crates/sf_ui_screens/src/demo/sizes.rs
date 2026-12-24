@@ -1009,7 +1009,8 @@ fn hud(w: &mut World, long: bool) -> Entity {
     toasts.push(pick(long, "The bell rings", &description()));
     toasts.push(name(long, 2, "Taken"));
     let mut subtitles = w.resource_mut::<Subtitles>();
-    subtitles.set_config(sf_ui::ToastConfig { fade_in: 0.0, ..*subtitles.config() });
+    let config = sf_ui::ToastConfig { fade_in: 0.0, ..*subtitles.config() };
+    subtitles.set_config(config);
     subtitles.push(pick(long, "Mind the step, it is wet.", &description()));
     open(w, "hud", HudScreen)
 }
