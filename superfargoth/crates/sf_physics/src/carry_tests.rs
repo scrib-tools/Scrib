@@ -145,6 +145,30 @@ fn what_is_put_down_is_lowered_not_let_fall() {
     assert!(put < 2.5 && let_go > 4.0, "put down {put}, let go {let_go}");
 }
 
+/// The next thing taken in hand does not let the one put down fall.
+#[test]
+fn what_is_put_down_is_lowered_while_the_next_thing_is_grabbed() {
+    let (mut w, base) = world(PhysicsParams::default());
+    let pot = item(&mut w, base, Vec3::new(0.0, 0.0, -0.8), 0.1, 1.0);
+    let next = item(&mut w, base, Vec3::new(0.8, 0.0, -0.8), 0.1, 1.0);
+    let (mut c, _) = carry_still(&mut w, base, pot, HolderLimits::default());
+    assert_eq!(c.put_down(&mut w), Some(pot));
+    let mut fastest = 0.0f32;
+    for t in 0..240 {
+        if t == 3 {
+            let at = w.pose(next).unwrap().pos;
+            assert!(matches!(c.grab_body(&mut w, next, at), GrabResult::Grabbed { .. }));
+        }
+        c.before_step(&mut w, 1.5 + f64::from(t + 1) * DT);
+        w.step();
+        c.after_step(&mut w);
+        fastest = fastest.max(-w.velocity(pot).unwrap().0.y);
+    }
+    let height = base.delta(w.pose(pot).unwrap().pos).y as f32;
+    assert!((height - 0.1).abs() < 0.02, "it lies on the ground: {height}");
+    assert!(fastest < 2.5, "it fell at {fastest} m/s");
+}
+
 /// Throws leave at the capped speed and land where a ballistic arc says.
 #[test]
 fn throws_are_capped_and_land_on_the_arc() {
