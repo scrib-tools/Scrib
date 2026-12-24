@@ -32,6 +32,15 @@ pub struct CaptureMesh {
 /// returning `None`.
 pub type Shade<'a> = &'a dyn Fn(u32, Vec2, Vec4) -> Option<Vec4>;
 
+/// What of a material decides how its light is captured ([`capture_lit`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Skin {
+    /// Back faces are there, with the normal turned; of others only the front is.
+    pub double_sided: bool,
+    /// How much of a leaf it is, 0 to 1: goes into the picture's alpha ([`ImpostorAtlas::normal_depth`]).
+    pub leaf: f32,
+}
+
 /// Capture settings (part of the `lod.impostor` key).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ImpostorSettings {
@@ -67,7 +76,8 @@ pub struct ImpostorAtlas {
     /// sRGB-encoded albedo, alpha = coverage.
     pub albedo: Vec<u8>,
     /// Model-space normal (×0.5 + 0.5) and depth toward the viewer
-    /// (0 = `radius` behind the center, 1 = `radius` in front).
+    /// (0 = `radius` behind the center, 1 = `radius` in front). From [`capture_lit`]: the mean normal, not
+    /// normalised (short where the normals of a texel differ), and the share of leaves.
     pub normal_depth: Vec<u8>,
     pub mip_levels: u32,
 }
@@ -78,10 +88,30 @@ struct Sample {
     covered: bool,
     color: Vec4,
     normal: Vec3,
+    leaf: f32,
 }
 
 /// Renders the atlas. `center` and `radius` bound the model.
 pub fn capture(mesh: &CaptureMesh, center: Vec3, radius: f32, settings: &ImpostorSettings, shade: Shade<'_>) -> ImpostorAtlas {
+    render(mesh, center, radius, settings, shade, None)
+}
+
+/// [`capture`] for a picture that is lit as its meshes are: a face shows what a renderer that culls and turns by facing
+/// shows, and the second image holds the mean normal and the share of leaves by [`Skin`] instead of the depth.
+pub fn capture_lit(
+    mesh: &CaptureMesh,
+    center: Vec3,
+    radius: f32,
+    settings: &ImpostorSettings,
+    shade: Shade<'_>,
+    skin: &dyn Fn(u32) -> Skin,
+) -> ImpostorAtlas {
+    render(mesh, center, radius, settings, shade, Some(skin))
+}
+
+type Skins<'a> = Option<&'a dyn Fn(u32) -> Skin>;
+
+fn render(mesh: &CaptureMesh, center: Vec3, radius: f32, settings: &ImpostorSettings, shade: Shade<'_>, skin: Skins<'_>) -> ImpostorAtlas {
     let n = settings.frames;
     let f = settings.frame_px;
     let ss = settings.supersample.max(1);
@@ -95,19 +125,20 @@ pub fn capture(mesh: &CaptureMesh, center: Vec3, radius: f32, settings: &Imposto
         for j in 0..n {
             let dir = frame_dir(settings.mode, n, i, j);
             samples.fill(Sample::default());
-            raster_frame(mesh, center, radius, dir, s, shade, &mut samples);
-            resolve_frame(&samples, s, ss, radius, [i * f, j * f], atlas, &mut albedo, &mut normal_depth);
+            raster_frame(mesh, center, radius, dir, s, shade, skin, &mut samples);
+            resolve_frame(&samples, s, ss, radius, skin.is_some(), [i * f, j * f], atlas, &mut albedo, &mut normal_depth);
         }
     }
-    dilate(&mut albedo, &mut normal_depth, atlas, 4);
-    let (albedo, levels) = mip_chain(albedo, atlas, true);
-    let (normal_depth, _) = mip_chain(normal_depth, atlas, false);
+    dilate(&mut albedo, &mut normal_depth, atlas, 4, skin.is_some());
+    let (albedo, levels) = mip_chain(albedo, atlas, true, None);
+    let (normal_depth, _) = mip_chain(normal_depth, atlas, false, skin.is_some().then_some(&albedo));
     ImpostorAtlas { settings: *settings, center: center.to_array(), radius, albedo, normal_depth, mip_levels: levels }
 }
 
 /// Orthographic raster of one frame, two-sided, nearest-to-viewer wins.
 #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::many_single_char_names)]
-fn raster_frame(mesh: &CaptureMesh, center: Vec3, radius: f32, dir: Vec3, s: u32, shade: Shade<'_>, out: &mut [Sample]) {
+#[allow(clippy::too_many_arguments, reason = "one frame of `render`")]
+fn raster_frame(mesh: &CaptureMesh, center: Vec3, radius: f32, dir: Vec3, s: u32, shade: Shade<'_>, skin: Skins<'_>, out: &mut [Sample]) {
     let (right, up, toward) = frame_basis(dir);
     let size = s as f32;
     let project = |p: Vec3| {
@@ -122,6 +153,12 @@ fn raster_frame(mesh: &CaptureMesh, center: Vec3, radius: f32, dir: Vec3, s: u32
             continue;
         }
         let material = mesh.triangle_material.get(t).copied().unwrap_or(0);
+        let skin = skin.map(|of| of(material));
+        // The picture's y points down: a front face, counter-clockwise to its viewer, is clockwise here.
+        let front = area < 0.0;
+        if skin.is_some_and(|s| !s.double_sided && !front) {
+            continue;
+        }
         let x0 = pa.x.min(pb.x).min(pc.x).floor().max(0.0) as u32;
         let x1 = (pa.x.max(pb.x).max(pc.x).ceil().min(size)) as u32;
         let y0 = pa.y.min(pb.y).min(pc.y).floor().max(0.0) as u32;
@@ -151,10 +188,10 @@ fn raster_frame(mesh: &CaptureMesh, center: Vec3, radius: f32, dir: Vec3, s: u32
                 }
                 .normalize_or(toward);
                 // Two-sided: a back face shows its flipped normal.
-                if normal.dot(toward) < 0.0 {
+                if skin.map_or_else(|| normal.dot(toward) < 0.0, |_| !front) {
                     normal = -normal;
                 }
-                *sample = Sample { depth, covered: true, color, normal };
+                *sample = Sample { depth, covered: true, color, normal, leaf: skin.map_or(0.0, |s| s.leaf) };
             }
         }
     }
@@ -167,6 +204,7 @@ fn resolve_frame(
     s: u32,
     ss: u32,
     radius: f32,
+    lit: bool,
     corner: [u32; 2],
     atlas: u32,
     albedo: &mut [u8],
@@ -176,6 +214,7 @@ fn resolve_frame(
     for y in 0..f {
         for x in 0..f {
             let (mut n, mut color, mut normal, mut depth) = (0u32, Vec3::ZERO, Vec3::ZERO, f32::NEG_INFINITY);
+            let mut leaf = 0.0;
             for sy in 0..ss {
                 for sx in 0..ss {
                     let smp = samples[((y * ss + sy) * s + x * ss + sx) as usize];
@@ -183,6 +222,7 @@ fn resolve_frame(
                         n += 1;
                         color += smp.color.truncate();
                         normal += smp.normal;
+                        leaf += smp.leaf;
                         depth = depth.max(smp.depth);
                     }
                 }
@@ -195,17 +235,17 @@ fn resolve_frame(
             let coverage = k / (ss * ss) as f32;
             let c = color / k;
             albedo[at..at + 4].copy_from_slice(&[srgb8(c.x), srgb8(c.y), srgb8(c.z), unorm8(coverage)]);
-            let nn = normal.normalize_or(Vec3::Z) * 0.5 + 0.5;
-            let d = (depth / radius * 0.5 + 0.5).clamp(0.0, 1.0);
+            let nn = if lit { normal / k } else { normal.normalize_or(Vec3::Z) } * 0.5 + 0.5;
+            let d = if lit { leaf / k } else { (depth / radius * 0.5 + 0.5).clamp(0.0, 1.0) };
             normal_depth[at..at + 4].copy_from_slice(&[unorm8(nn.x), unorm8(nn.y), unorm8(nn.z), unorm8(d)]);
         }
     }
 }
 
-/// Spreads color and normal into uncovered texels (alpha stays 0), so
+/// Spreads color and normal (and, `lit`, the share of leaves) into uncovered texels (alpha stays 0), so
 /// bilinear filtering and mips don't pull in black at silhouettes.
 #[allow(clippy::many_single_char_names, clippy::similar_names)]
-fn dilate(albedo: &mut [u8], normal_depth: &mut [u8], size: u32, passes: u32) {
+fn dilate(albedo: &mut [u8], normal_depth: &mut [u8], size: u32, passes: u32, lit: bool) {
     let idx = |x: u32, y: u32| ((y * size + x) * 4) as usize;
     let mut filled: Vec<bool> = (0..size * size).map(|i| albedo[(i * 4 + 3) as usize] > 0).collect();
     for _ in 0..passes {
@@ -215,7 +255,7 @@ fn dilate(albedo: &mut [u8], normal_depth: &mut [u8], size: u32, passes: u32) {
                 if filled[(y * size + x) as usize] {
                     continue;
                 }
-                let mut acc = [0u32; 6];
+                let mut acc = [0u32; 7];
                 let mut k = 0u32;
                 for (dx, dy) in [(-1i32, 0i32), (1, 0), (0, -1), (0, 1)] {
                     let (nx, ny) = (x.cast_signed() + dx, y.cast_signed() + dy);
@@ -231,6 +271,7 @@ fn dilate(albedo: &mut [u8], normal_depth: &mut [u8], size: u32, passes: u32) {
                         acc[c] += u32::from(albedo[i + c]);
                         acc[3 + c] += u32::from(normal_depth[i + c]);
                     }
+                    acc[6] += u32::from(normal_depth[i + 3]);
                     k += 1;
                 }
                 if k > 0 {
@@ -239,6 +280,9 @@ fn dilate(albedo: &mut [u8], normal_depth: &mut [u8], size: u32, passes: u32) {
                     for c in 0..3 {
                         albedo[i + c] = avg(acc[c]);
                         normal_depth[i + c] = avg(acc[3 + c]);
+                    }
+                    if lit {
+                        normal_depth[i + 3] = avg(acc[6]);
                     }
                     next[(y * size + x) as usize] = true;
                 }
@@ -249,9 +293,10 @@ fn dilate(albedo: &mut [u8], normal_depth: &mut [u8], size: u32, passes: u32) {
 }
 
 /// Appends box-filtered mips down to 1×1. Albedo mips weight color by
-/// alpha (no dark fringes) and average alpha (coverage).
+/// alpha (no dark fringes) and average alpha (coverage). `cover`: the finished albedo chain, whose alpha weights every
+/// channel instead.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::many_single_char_names, clippy::similar_names)]
-fn mip_chain(level0: Vec<u8>, size: u32, alpha_weighted: bool) -> (Vec<u8>, u32) {
+fn mip_chain(level0: Vec<u8>, size: u32, alpha_weighted: bool, cover: Option<&Vec<u8>>) -> (Vec<u8>, u32) {
     let mut out = level0;
     let mut levels = 1;
     let mut prev_start = 0usize;
@@ -262,22 +307,23 @@ fn mip_chain(level0: Vec<u8>, size: u32, alpha_weighted: bool) -> (Vec<u8>, u32)
         for y in 0..h {
             for x in 0..h {
                 let mut acc = [0f32; 4];
-                let mut wsum = 0f32;
+                let (mut wsum, mut alpha) = (0f32, 0f32);
                 for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
                     let i = prev_start + (((y * 2 + dy) * s + x * 2 + dx) * 4) as usize;
                     let a = f32::from(out[i + 3]) / 255.0;
-                    let w = if alpha_weighted { a.max(1e-3) } else { 1.0 };
+                    let w = cover.map_or(if alpha_weighted { a.max(1e-3) } else { 1.0 }, |of| f32::from(of[i + 3]).max(1e-3));
                     for c in 0..3 {
                         acc[c] += f32::from(out[i + c]) * w;
                     }
                     acc[3] += f32::from(out[i + 3]);
+                    alpha += f32::from(out[i + 3]) * w;
                     wsum += w;
                 }
                 let o = ((y * h + x) * 4) as usize;
                 for c in 0..3 {
                     next[o + c] = (acc[c] / wsum).round().clamp(0.0, 255.0) as u8;
                 }
-                next[o + 3] = (acc[3] / 4.0).round() as u8;
+                next[o + 3] = if cover.is_some() { alpha / wsum } else { acc[3] / 4.0 }.round() as u8;
             }
         }
         prev_start = out.len();
@@ -385,6 +431,55 @@ mod tests {
         let at = (((j * 16 + 8) * px + i * 16 + 8) * 4) as usize;
         let rgba = &atlas.albedo[at..at + 4];
         assert!(rgba[0] > 200 && rgba[2] < 60, "top view is red: {rgba:?}");
+    }
+
+    /// Two layers of cards seen from above, one's normals up and one's leaning far over: front and back show their own
+    /// normal by facing, single-sided cards have no back, and the second image holds the mean normal and the leaves' share.
+    #[test]
+    fn a_lit_capture_turns_normals_by_facing_and_keeps_their_mean() {
+        let lean = Vec3::new(0.8, -0.6, 0.0);
+        // Two halves of a square, wound to face up.
+        let mesh = |normals: [Vec3; 2]| {
+            let mut m = CaptureMesh::default();
+            for (x, normal) in [(-1.0, normals[0]), (0.0, normals[1])] {
+                let base = u32::try_from(m.positions.len()).expect("small");
+                for (dx, z) in [(0.0, 1.0), (1.0, 1.0), (1.0, -1.0), (0.0, -1.0)] {
+                    m.positions.push(Vec3::new(x + dx, 0.0, z));
+                    m.normals.push(normal);
+                }
+                m.indices.extend([base, base + 1, base + 2, base, base + 2, base + 3]);
+                m.triangle_material.extend([u32::from(x > -0.5); 2]);
+            }
+            m
+        };
+        let s = ImpostorSettings { mode: OctaMode::Full, frames: 3, frame_px: 16, supersample: 2 };
+        let take = |double_sided: bool| {
+            capture_lit(&mesh([Vec3::Y, lean]), Vec3::ZERO, 1.5, &s, &|_, _, _| Some(Vec4::ONE), &|m| Skin { double_sided, leaf: if m == 1 { 1.0 } else { 0.0 } })
+        };
+        // The middle frame of a full sphere looks straight down, a corner one straight up.
+        let texel = |a: &ImpostorAtlas, frame: [u32; 2], x: u32| {
+            let at = (((frame[1] * 16 + 8) * 48 + frame[0] * 16 + x) * 4) as usize;
+            let n = [0, 1, 2].map(|c| f32::from(a.normal_depth[at + c]) / 127.5 - 1.0);
+            (a.albedo[at + 3], Vec3::from(n), a.normal_depth[at + 3])
+        };
+        let (both, front) = (take(true), take(false));
+        let near = |a: Vec3, b: Vec3| a.distance(b) < 0.03;
+        for a in [&both, &front] {
+            let (left, right) = (texel(a, [1, 1], 5), texel(a, [1, 1], 10));
+            assert!(near(left.1, Vec3::Y) && left.2 == 0, "{left:?}");
+            assert!(near(right.1, lean) && right.2 == 255, "a front face keeps a normal that points away: {right:?}");
+        }
+        assert_eq!(texel(&front, [0, 0], 8).0, 0, "no back");
+        let backs = [5, 10].map(|x| texel(&both, [0, 0], x));
+        assert!(backs.iter().any(|b| near(b.1, -Vec3::Y)) && backs.iter().any(|b| near(b.1, -lean)), "{backs:?}");
+        // The mip of one texel a frame: the mean of what is there, whatever part of the frame is empty.
+        let mean = 0.5 * (Vec3::Y + lean);
+        let side = [48_usize, 24, 12, 6];
+        let start: usize = side.iter().map(|s| s * s * 4).sum();
+        // 3 texels a side: the middle one is the middle frame.
+        let n = [0, 1, 2].map(|c| f32::from(both.normal_depth[start + 4 * 4 + c]) / 127.5 - 1.0);
+        assert!(Vec3::from(n).distance(mean) < 0.05, "{n:?} against {mean}");
+        assert!((i32::from(both.normal_depth[start + 4 * 4 + 3]) - 128).abs() < 8);
     }
 
     #[test]

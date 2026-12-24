@@ -10,7 +10,7 @@ use bevy_math::{Vec2, Vec3, Vec4};
 use bevy_mesh::Mesh;
 use bevy_pbr::StandardMaterial;
 use sf_bigworld::{CanopySpecies, SpeciesDims};
-use sf_lod::{CaptureMesh, ImpostorAtlas, ImpostorSettings, OctaMode, capture};
+use sf_lod::{CaptureMesh, ImpostorAtlas, ImpostorSettings, OctaMode, Skin, capture, capture_lit};
 use sf_lod::{TextureImage, bake::capture_mesh, texture::srgb_to_linear};
 use sf_model::{CookedModel, LodScreen, Material};
 
@@ -42,7 +42,7 @@ pub struct TreeModel {
     pub stand: TreeStand,
     /// Finest first, at least one.
     pub lods: Vec<TreeLod>,
-    /// Those of its materials that let light through. The near trees set how much (`bigworld.leaf.light`).
+    /// Those of its materials that let light through. The host's materials say how much.
     pub leaves: Vec<Handle<StandardMaterial>>,
     pub shape: Arc<TreeShape>,
 }
@@ -54,27 +54,44 @@ pub(crate) fn same(a: &Models, b: &Models) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.as_ref().map(Arc::as_ptr) == b.as_ref().map(Arc::as_ptr))
 }
 
+/// A material of a [`TreeShape`].
+#[derive(Clone, Debug, Default)]
+pub struct TreeSkin {
+    pub texture: Option<TextureImage>,
+    /// The alpha below which nothing is there.
+    pub cutoff: f32,
+    /// Its leaf share is known once the host has made its material ([`TreeParts::into_model`]).
+    pub skin: Skin,
+}
+
 /// The finest level in main memory, standing as at scale 1 (its foot at the origin), with a texture per material.
 #[derive(Clone, Debug, Default)]
 pub struct TreeShape {
     pub mesh: CaptureMesh,
-    /// By [`CaptureMesh::triangle_material`]: the texture, and the alpha below which nothing is there.
-    pub skins: Vec<(Option<TextureImage>, f32)>,
+    /// By [`CaptureMesh::triangle_material`].
+    pub skins: Vec<TreeSkin>,
 }
 
 impl TreeShape {
-    /// The pictures of it, around a point of its trunk line, with that sphere's height and radius.
-    pub(crate) fn capture(&self, settings: &ImpostorSettings) -> (ImpostorAtlas, f32, f32) {
+    /// The pictures of it, around a point of its trunk line, with that sphere's height and radius. `lit`: as the near trees'
+    /// renderer shows its faces ([`capture_lit`]); else all there is, from both sides.
+    pub(crate) fn capture(&self, settings: &ImpostorSettings, lit: bool) -> (ImpostorAtlas, f32, f32) {
         let at = &self.mesh.positions;
         let (low, high) = at.iter().fold((f32::MAX, f32::MIN), |(l, h), p| (l.min(p.y), h.max(p.y)));
         let middle = if at.is_empty() { Vec3::ZERO } else { Vec3::Y * f32::midpoint(low, high) };
         let radius = at.iter().map(|p| p.distance(middle)).fold(0.0, f32::max);
         let shade = |m: u32, uv: Vec2, color: Vec4| {
-            let (texture, cutoff) = self.skins.get(m as usize).map_or((None, 0.0), |(t, c)| (t.as_ref(), *c));
+            let (texture, cutoff) = self.skins.get(m as usize).map_or((None, 0.0), |s| (s.texture.as_ref(), s.cutoff));
             let color = color * texture.map_or(Vec4::ONE, |t| t.sample(uv));
             (color.w >= cutoff).then_some(color)
         };
-        (capture(&self.mesh, middle, radius, settings, &shade), middle.y, radius)
+        let atlas = if lit {
+            let skin = |m: u32| self.skins.get(m as usize).map_or_else(Skin::default, |s| s.skin);
+            capture_lit(&self.mesh, middle, radius, settings, &shade, &skin)
+        } else {
+            capture(&self.mesh, middle, radius, settings, &shade)
+        };
+        (atlas, middle.y, radius)
     }
 
     /// What the far forest needs, from what is seen of it (cut-outs open): the top over the foot, the width of a round crown
@@ -88,7 +105,7 @@ impl TreeShape {
         const LOOK: ImpostorSettings = ImpostorSettings { mode: OctaMode::Hemi, frames: 3, frame_px: 128, supersample: 2 };
         // tunables: const (how it is measured: slimmer than any crown but a column's, `rho` 1 is a ball and 3 a tall narrow one)
         const SLIMMEST: f32 = 4.0;
-        let (atlas, middle, radius) = self.capture(&LOOK);
+        let (atlas, middle, radius) = self.capture(&LOOK, false);
         let (px, side) = (LOOK.frame_px, LOOK.atlas_px());
         let texel_m = 2.0 * radius / px as f32;
         let (mut top, mut level, mut height, mut color) = (0.0_f32, 0.0_f32, f32::MIN, Vec3::ZERO);
@@ -144,8 +161,12 @@ impl TreeParts {
             p.y += lift_m;
         }
         let material = |m: u32| model.materials.get(m as usize).cloned().unwrap_or_default();
-        let paths = first.submeshes.iter().map(|s| material(s.material).base_color_texture);
-        let skins = paths.zip(cutoffs).map(|(path, cutoff)| (path.and_then(|p| texture(&p)), cutoff)).collect();
+        let skins = first.submeshes.iter().zip(cutoffs).map(|(s, cutoff)| {
+            let m = material(s.material);
+            let skin = Skin { double_sided: m.double_sided, leaf: 0.0 };
+            TreeSkin { texture: m.base_color_texture.and_then(|p| texture(&p)), cutoff, skin }
+        });
+        let skins = skins.collect();
         let mut shape = TreeShape { mesh, skins };
         let mut measured = shape.measure().ok_or("nothing of it is over the ground")?;
         let scale = height_m.map_or(1.0, |h| h / measured.dims.height_m);
@@ -165,7 +186,7 @@ impl TreeParts {
 
     /// Its meshes and materials as assets; `material` maps a material as the host's other models do and says whether it lets
     /// light through.
-    pub fn into_model(self, meshes: &mut Assets<Mesh>, mut material: impl FnMut(&Material) -> (Handle<StandardMaterial>, bool)) -> TreeModel {
+    pub fn into_model(mut self, meshes: &mut Assets<Mesh>, mut material: impl FnMut(&Material) -> (Handle<StandardMaterial>, bool)) -> TreeModel {
         let mut leaves = Vec::new();
         let mut material = |m: &Material| {
             let (made, leaf) = material(m);
@@ -178,7 +199,11 @@ impl TreeParts {
             let parts = parts.into_iter().map(|(mesh, m)| (meshes.add(mesh), material(&m))).collect();
             TreeLod { error_m, triangles, parts }
         });
-        let lods = lods.collect();
+        let lods: Vec<TreeLod> = lods.collect();
+        // The shape's materials are the finest level's parts, in order.
+        for (skin, (_, made)) in self.shape.skins.iter_mut().zip(lods.iter().take(1).flat_map(|l| &l.parts)) {
+            skin.skin.leaf = f32::from(u8::from(leaves.contains(made)));
+        }
         TreeModel { name: self.name, stand: self.stand, lods, leaves, shape: Arc::new(self.shape) }
     }
 }

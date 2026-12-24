@@ -26,20 +26,6 @@ pub const MESH_ENABLED: Def<bool> = def!(bool "bigworld.mesh.enabled" = false)
     .lifetime(Lifetime::Live)
     .group(Group::Foliage);
 
-pub const LEAF_LIGHT_ENABLED: Def<bool> = def!(bool "bigworld.leaf.light_enabled" = true)
-    .help("Light shines through the leaves of near trees with a model, bigworld.leaf.light of it; off, their leaves are solid cards, dark against the light")
-    .source(Source::Owner("2026-12-24"))
-    .lifetime(Lifetime::Live)
-    .group(Group::Foliage);
-
-pub const LEAF_LIGHT: Def<f32> = def!(float "bigworld.leaf.light" = 0.5)
-    .range(0.0, 1.0)
-    .unit(Unit::Ratio)
-    .help("Share of the light on a near tree's leaf that comes out on its other side, taken from the lit side: more is brighter against the light and darker with it. Only materials that let light through at all")
-    .source(Source::Owner("2026-11-02"))
-    .lifetime(Lifetime::Live)
-    .group(Group::Foliage);
-
 pub const MESH_MAX_INSTANCES: Def<u32> = def!(count "bigworld.mesh.max_instances" = 16_384)
     .range(256, 65_536)
     .unit(Unit::Count)
@@ -113,6 +99,12 @@ pub const IMPOSTOR_ALPHA_CUTOFF: Def<f32> = def!(float "bigworld.impostor.alpha_
 pub const IMPOSTOR_DEPTH_EQUAL: Def<bool> = def!(bool "bigworld.impostor.depth_equal" = true)
     .help("A card's cut-out is decided once, in the depth prepass, and the main pass shades only what that kept; off decides it again in the main pass")
     .source(Source::Industry("UE r.EarlyZPassOnlyMaterialMasking"))
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
+pub const IMPOSTOR_MESH_LIGHT: Def<bool> = def!(bool "bigworld.impostor.mesh_light" = false)
+    .help("Tree pictures take the light as the near trees do: the roughness, the shine and the light through leaves of their materials; off, all of a picture is one matt surface")
+    .source(Source::Owner("2026-12-24"))
     .lifetime(Lifetime::Live)
     .group(Group::Foliage);
 
@@ -286,8 +278,6 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &TILE_M,
     &MESH_SWITCH_PX,
     &MESH_ENABLED,
-    &LEAF_LIGHT_ENABLED,
-    &LEAF_LIGHT,
     &MESH_MAX_INSTANCES,
     &MESH_UPDATE_M,
     &TREES_IN_FLIGHT,
@@ -298,6 +288,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &IMPOSTOR_FRAME_PX,
     &IMPOSTOR_ALPHA_CUTOFF,
     &IMPOSTOR_DEPTH_EQUAL,
+    &IMPOSTOR_MESH_LIGHT,
     &IMPOSTOR_MAX_CLUSTERS,
     &IMPOSTOR_CLUSTERS_PER_FRAME,
     &IMPOSTOR_UPDATE_M,

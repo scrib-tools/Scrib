@@ -364,7 +364,7 @@ fn every_setting_reaches_the_cards() {
     ] {
         change(&mut app, name, value);
         let new = shown(&mut app);
-        assert!(new.params != old.params || new.depth_equal != old.depth_equal || pictures, "{name}: the material is the same");
+        assert!(new.params != old.params || new.species != old.species || new.depth_equal != old.depth_equal || pictures, "{name}: the material is the same");
         assert_eq!(new.albedo != old.albedo, pictures, "{name}: new pictures");
         old = new;
     }

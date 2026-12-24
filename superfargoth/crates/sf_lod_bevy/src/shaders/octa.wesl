@@ -107,6 +107,10 @@ struct ImpostorSample {
     alpha: f32,
     // Model-space normal.
     normal: vec3<f32>,
+    // The rest only of pictures from `capture_lit`. Length of the mean normal: 1 where all normals agree.
+    agree: f32,
+    // Share of leaves.
+    leaf: f32,
 }
 
 // Albedo + coverage and normal + depth of frame `i + j * n` at `uv` in it.
@@ -134,6 +138,9 @@ fn sample_blend(albedo: texture_2d_array<f32>, normal_depth: texture_2d_array<f3
     out.alpha = dot(weights, vec3<f32>(s0[0].a, s1[0].a, s2[0].a));
     out.albedo = (s0[0].rgb * w.x + s1[0].rgb * w.y + s2[0].rgb * w.z) / wsum;
     let nrm = (s0[1].xyz * w.x + s1[1].xyz * w.y + s2[1].xyz * w.z) / wsum;
-    out.normal = normalize(nrm * 2.0 - 1.0);
+    let mean = nrm * 2.0 - 1.0;
+    out.normal = normalize(mean);
+    out.agree = min(length(mean), 1.0);
+    out.leaf = (s0[1].a * w.x + s1[1].a * w.y + s2[1].a * w.z) / wsum;
     return out;
 }

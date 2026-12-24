@@ -366,8 +366,6 @@ All `Source::Guess` unless noted. Presets as in the table above.
 | `bigworld.aggregate.switch_px` | 3 | 1-16 | px | Industry: Chlorophyll tile proxies past ~1 km, SmartImposter ~3 km | Live |
 | `bigworld.aggregate.end_px` | 1.5 | 0.25-16 | px | Guess | Live |
 | `bigworld.fade_band` | 0.1 | 0-0.5 | ratio | Guess | Live |
-| `bigworld.leaf.light_enabled` | true | - | - | Owner | Live |
-| `bigworld.leaf.light` | 0.5 | 0-1 | ratio | Owner | Live |
 | `bigworld.density_scale` | 1.0 | 0-2 | ratio | Guess | Live |
 | `bigworld.mesh.enabled` | false | bool | - | Guess (off until its look and cost pass) | Live |
 | `bigworld.mesh.max_instances` | 16 384 | 256-65 536 | count | Guess (all species together; 220/ha at 1440 lines is ~7 k, so 4 096 was too few) | Live |
@@ -378,6 +376,7 @@ All `Source::Guess` unless noted. Presets as in the table above.
 | `bigworld.impostor.enabled` | false | bool | - | Guess (off until its look and cost pass) | Live |
 | `bigworld.impostor.frame_px` | 64 | 16-128 | px | Guess (texel-aligned to the last mip read) | Live (pictures again) |
 | `bigworld.impostor.alpha_cutoff` | 0.5 | 0.05-0.95 | ratio | Guess | Live |
+| `bigworld.impostor.mesh_light` | false | bool | - | Owner 2026-12-24 | Live |
 | `bigworld.impostor.depth_equal` | true | bool | - | Industry: UE `r.EarlyZPassOnlyMaterialMasking` | Live |
 | `bigworld.impostor.frames` | 16 | 4-24 | count | Guess (Fortnite 12×12; 16 × 64 px = 1024²) | Live (pictures again) |
 | `bigworld.impostor.max_clusters` | 20 480 | 32-131 072 | count of 128 trees | Guess (42 MB; High at 400/ha needs 12.8 k, 1440 lines at 220/ha 16 k) | Live (fills again) |
@@ -522,8 +521,12 @@ slices append their detail there and keep a few lines here.
   file asks for a height (`fit_height`). A missing, skipped or deforming model is named once in the log and stands in.
   `bigworld/triangles/t0` counts. Missing: baked pictures, a size limit for the textures the pictures are taken from (kept in
   main memory), wind, shadow LOD, any look, any ms.
-- **Light through leaves (2026-12-24; `near.rs` `leaf_light`):** `TreeModel::leaves` names the materials the host says let light through; near trees
-  set how much, live (`bigworld.leaf.light_enabled`, `bigworld.leaf.light`). Cards have none yet.
+- **One light near and far (2026-12-24; `impostor.rs` `SurfaceLook`, `sf_lod::capture_lit`; `bigworld.impostor.mesh_light`, off):** a card is lit
+  with roughness, reflectance, light through and thickness of the near trees' own `StandardMaterial`s, live, one set for leaves
+  (`TreeModel::leaves`, named by the host) and one for bark, mixed by the share of leaves its picture holds. The pictures turn a normal by
+  facing, as the renderer does, and keep the length of the mean normal; the shader takes one normal of the cone with that mean
+  (the light of a mean normal is not the mean of the lights). Not in it: normal maps and roughness textures of the materials, shade
+  of a tree on itself. Mean light card to mesh, sun without shadows: 0.90-1.03, a high sun on upright cards 1.20; before 0.03-2.24.
 
 ## Risks and open questions
 

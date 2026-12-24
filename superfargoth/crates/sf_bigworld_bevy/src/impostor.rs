@@ -22,7 +22,7 @@ use bevy_material::{AlphaMode, OpaqueRendererMethod};
 use bevy_math::{UVec4, Vec3, Vec4};
 use bevy_mesh::{Indices, Mesh, MeshVertexBufferLayoutRef, PrimitiveTopology};
 use bevy_pbr::gpu_instance_batch::GpuInstanceBatchPlugin;
-use bevy_pbr::{Material, MaterialPipeline, MaterialPipelineKey, MaterialPlugin};
+use bevy_pbr::{Material, MaterialPipeline, MaterialPipelineKey, MaterialPlugin, StandardMaterial};
 use bevy_reflect::TypePath;
 use bevy_render::render_resource::{AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError};
 use bevy_render::storage::ShaderBuffer;
@@ -30,7 +30,7 @@ use bevy_shader::{ShaderRef, load_shader_library};
 use bevy_tasks::{AsyncComputeTaskPool, Task, block_on};
 use bevy_transform::TransformSystems;
 use sf_bigworld::{CanopySpecies, StandInMesh, StandInShape, ViewScale, stand_in, tunables};
-use sf_lod::{CaptureMesh, ImpostorAtlas, ImpostorSettings, OctaMode, capture};
+use sf_lod::{CaptureMesh, ImpostorAtlas, ImpostorSettings, OctaMode, Skin, capture_lit};
 use sf_lod_bevy::{OctaShaderPlugin, atlas_arrays, depth_equal_main_pass};
 use sf_diag_bevy::DiagCounters;
 use sf_terrain_bevy::{TerrainCamera, TerrainOrigin, TerrainSystems};
@@ -61,6 +61,7 @@ pub struct TreeImpostorsSettings {
     pub frame_px: u32,
     pub alpha_cutoff: f32,
     pub depth_equal: bool,
+    pub mesh_light: bool,
     pub fade_band: f32,
     pub max_clusters: u32,
     pub clusters_per_frame: u32,
@@ -75,6 +76,7 @@ impl Default for TreeImpostorsSettings {
             frame_px: tunables::IMPOSTOR_FRAME_PX.default_value(),
             alpha_cutoff: tunables::IMPOSTOR_ALPHA_CUTOFF.default_value(),
             depth_equal: tunables::IMPOSTOR_DEPTH_EQUAL.default_value(),
+            mesh_light: tunables::IMPOSTOR_MESH_LIGHT.default_value(),
             fade_band: tunables::FADE_BAND.default_value(),
             max_clusters: tunables::IMPOSTOR_MAX_CLUSTERS.default_value(),
             clusters_per_frame: tunables::IMPOSTOR_CLUSTERS_PER_FRAME.default_value(),
@@ -96,7 +98,7 @@ pub struct TreeImpostorParams {
     pub atlas: UVec4,
     /// Entries of `trees` per cluster (its header and its trees), yzw unused.
     pub pool: UVec4,
-    /// Edge of a tile (m), alpha cutoff, roughness, unused.
+    /// Edge of a tile (m), alpha cutoff, 1 = lit as the meshes are (`mesh_light`), unused.
     pub look: Vec4,
     /// Metres: the trees leave between x and y; z a mesh's reach per metre of its tree's height (0: no meshes), w how far the
     /// meshes may lag the camera.
@@ -111,14 +113,14 @@ pub struct TreeImpostorParams {
 pub struct TreeImpostorMaterial {
     #[uniform(0)]
     pub params: TreeImpostorParams,
-    /// [`SpeciesCard`] per species, as `[middle_m, radius_m, height_m, 0]`.
+    /// Per species `[middle_m, radius_m, height_m, 0]` ([`SpeciesCard`]), then its leaf and its bark ([`SurfaceLook`]).
     #[storage(1, read_only)]
     pub species: Handle<ShaderBuffer>,
     /// sRGB albedo + coverage.
     #[texture(2, dimension = "2d_array")]
     #[sampler(3)]
     pub albedo: Handle<Image>,
-    /// Model-space normal + depth.
+    /// Mean model-space normal + share of leaves ([`capture_lit`]).
     #[texture(4, dimension = "2d_array")]
     pub normal_depth: Handle<Image>,
     /// Clusters of trees (`crate::blocks`).
@@ -126,6 +128,8 @@ pub struct TreeImpostorMaterial {
     pub trees: Handle<ShaderBuffer>,
     /// The main pass tests depth-equal and never discards ([`depth_equal_main_pass`]). Not a binding: the pipeline key.
     pub depth_equal: bool,
+    /// Light goes through some of the leaves. Not a binding either.
+    pub transmits: bool,
 }
 
 /// The pipeline key of [`TreeImpostorMaterial`].
@@ -133,11 +137,12 @@ pub struct TreeImpostorMaterial {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct TreeImpostorKey {
     depth_equal: bool,
+    transmits: bool,
 }
 
 impl From<&TreeImpostorMaterial> for TreeImpostorKey {
     fn from(m: &TreeImpostorMaterial) -> Self {
-        Self { depth_equal: m.depth_equal }
+        Self { depth_equal: m.depth_equal, transmits: m.transmits }
     }
 }
 
@@ -174,6 +179,9 @@ impl Material for TreeImpostorMaterial {
         // For the prepass too.
         descriptor.vertex.buffers =
             vec![layout.0.get_layout(&[Mesh::ATTRIBUTE_UV_0.at_shader_location(0), Mesh::ATTRIBUTE_UV_1.at_shader_location(1)])?];
+        if key.bind_group_data.transmits && let Some(fragment) = &mut descriptor.fragment {
+            fragment.shader_defs.push("STANDARD_MATERIAL_DIFFUSE_TRANSMISSION".into());
+        }
         if key.bind_group_data.depth_equal {
             depth_equal_main_pass(descriptor, key.mesh_key);
         }
@@ -216,6 +224,55 @@ pub(crate) struct SpeciesCard {
     pub height_m: f32,
 }
 
+/// What of a near tree's material its card is lit with.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct SurfaceLook {
+    pub roughness: f32,
+    pub reflectance: f32,
+    pub transmission: f32,
+    pub thickness_m: f32,
+}
+
+impl SurfaceLook {
+    /// A stand-in's, whose material is [`StandardMaterial`]'s own but for the roughness.
+    fn plain(roughness: f32) -> Self {
+        let of = StandardMaterial::default();
+        Self { roughness, reflectance: of.reflectance, transmission: 0.0, thickness_m: 0.0 }
+    }
+
+    /// The mean of `of`, or none of none.
+    fn mean<'a>(of: impl Iterator<Item = &'a StandardMaterial>) -> Option<Self> {
+        let (mut sum, mut n) = ([0.0_f32; 4], 0.0_f32);
+        for m in of {
+            n += 1.0;
+            for (s, v) in sum.iter_mut().zip([m.perceptual_roughness, m.reflectance, m.diffuse_transmission, m.thickness]) {
+                *s += v;
+            }
+        }
+        let [roughness, reflectance, transmission, thickness_m] = sum.map(|s| s / n);
+        (n > 0.0).then_some(Self { roughness, reflectance, transmission, thickness_m })
+    }
+
+    const fn values(self) -> [f32; 4] {
+        [self.roughness, self.reflectance, self.transmission, self.thickness_m]
+    }
+}
+
+/// Leaf and bark of every species, from the very materials its near trees are drawn with; all alike without `mesh_light`.
+fn surfaces(forest: &CanopyForest, mesh_light: bool, roughness: f32, materials: Option<&Assets<StandardMaterial>>) -> Vec<[SurfaceLook; 2]> {
+    let plain = SurfaceLook::plain(roughness);
+    let of = |i: usize| {
+        let (Some(model), Some(materials), true) = (forest.models.get(i).and_then(Option::as_ref), materials, mesh_light) else { return [plain; 2] };
+        let mean = |leaf: bool| {
+            let parts = model.lods.iter().take(1).flat_map(|l| &l.parts);
+            SurfaceLook::mean(parts.filter(|(_, m)| model.leaves.contains(m) == leaf).filter_map(|(_, m)| materials.get(m)))
+        };
+        let (leaf, bark) = (mean(true), mean(false));
+        [leaf.or(bark).unwrap_or(plain), bark.or(leaf).unwrap_or(plain)]
+    };
+    (0..forest.species.len()).map(of).collect()
+}
+
 /// `species` pictured from every direction, as the near trees draw it, and where its card goes.
 pub(crate) fn capture_species(species: &CanopySpecies, shape: &StandInShape, settings: &ImpostorSettings) -> (ImpostorAtlas, SpeciesCard) {
     let drawn = species.dims.crown_m > 0.0;
@@ -231,13 +288,13 @@ pub(crate) fn capture_species(species: &CanopySpecies, shape: &StandInShape, set
         indices: mesh.indices,
         ..CaptureMesh::default()
     };
-    let atlas = capture(&model, middle, radius, settings, &|_, _, color| Some(color));
+    let atlas = capture_lit(&model, middle, radius, settings, &|_, _, color| Some(color), &|_| Skin::default());
     (atlas, SpeciesCard { middle_m: middle.y, radius_m: radius, height_m: species.dims.height_m })
 }
 
 /// [`capture_species`] of a species with a model.
 fn capture_model(model: &TreeModel, species: &CanopySpecies, settings: &ImpostorSettings) -> (ImpostorAtlas, SpeciesCard) {
-    let (atlas, middle_m, radius_m) = model.shape.capture(settings);
+    let (atlas, middle_m, radius_m) = model.shape.capture(settings, true);
     (atlas, SpeciesCard { middle_m, radius_m, height_m: species.dims.height_m })
 }
 
@@ -264,6 +321,8 @@ pub(crate) struct TreeCards {
     pub mesh: Handle<Mesh>,
     pub material: Handle<TreeImpostorMaterial>,
     pub species: Vec<SpeciesCard>,
+    /// As the material has them, by species: leaf and bark.
+    pub surfaces: Vec<[SurfaceLook; 2]>,
     /// As the material has them.
     pub params: TreeImpostorParams,
 }
@@ -279,7 +338,6 @@ impl TreeCards {
         #[allow(clippy::cast_precision_loss, reason = "below 32")]
         let last_mip = settings.frame_px.ilog2().saturating_sub(1) as f32;
         let [albedo, normal_depth] = atlas_arrays(&atlases.iter().collect::<Vec<_>>(), Some(last_mip)).map(|i| images.add(i));
-        let shapes: Vec<[f32; 4]> = species.iter().map(|s| [s.middle_m, s.radius_m, s.height_m, 0.0]).collect();
         let params = TreeImpostorParams {
             atlas: UVec4::new(settings.frames, u32::from(settings.mode == OctaMode::Full), settings.frame_px, 0),
             pool: UVec4::new(1 + CLUSTER_CARDS, 0, 0, 0),
@@ -287,14 +345,32 @@ impl TreeCards {
         };
         let material = TreeImpostorMaterial {
             params,
-            species: buffers.add(ShaderBuffer::new(shapes, RenderAssetUsages::default())),
+            // Until `TreeCards::light`.
+            species: Handle::default(),
             albedo,
             normal_depth,
             // One cluster without trees, until `TreeCards::pool`.
             trees: buffers.add(ShaderBuffer::new(vec![[0_u32; 4]], RenderAssetUsages::default())),
             depth_equal: tunables::IMPOSTOR_DEPTH_EQUAL.default_value(),
+            transmits: false,
         };
-        Self { mesh: meshes.add(cluster_mesh()), material: materials.add(material), species, params }
+        Self { mesh: meshes.add(cluster_mesh()), material: materials.add(material), species, surfaces: Vec::new(), params }
+    }
+
+    /// `surfaces` into the material, if they are not there.
+    fn light(&mut self, surfaces: Vec<[SurfaceLook; 2]>, buffers: &mut Assets<ShaderBuffer>, materials: &mut Assets<TreeImpostorMaterial>) {
+        if self.surfaces == surfaces {
+            return;
+        }
+        if let Some(mut m) = materials.get_mut(&self.material) {
+            // `tree_impostor_common.wesl`'s `Species`, field for field.
+            let entry = |(s, [leaf, bark]): (&SpeciesCard, &[SurfaceLook; 2])| [[s.middle_m, s.radius_m, s.height_m, 0.0], leaf.values(), bark.values()];
+            let entries: Vec<[[f32; 4]; 3]> = self.species.iter().zip(&surfaces).map(entry).collect();
+            // A new buffer, not new contents: a bind group holds the buffer it was made with.
+            m.species = buffers.add(ShaderBuffer::new(entries, RenderAssetUsages::default()));
+            m.transmits = surfaces.iter().flatten().any(|s| s.transmission > 0.0);
+        }
+        self.surfaces = surfaces;
     }
 
     /// `params` and `depth_equal` into the material, if they are not there.
@@ -359,6 +435,7 @@ fn register(app: &mut App) {
     let _ = app.add_tunable(&tunables::IMPOSTOR_FRAME_PX).bind_resource(|s: &mut S, v| s.frame_px = v);
     let _ = app.add_tunable(&tunables::IMPOSTOR_ALPHA_CUTOFF).bind_resource(|s: &mut S, v| s.alpha_cutoff = v);
     let _ = app.add_tunable(&tunables::IMPOSTOR_DEPTH_EQUAL).bind_resource(|s: &mut S, v| s.depth_equal = v);
+    let _ = app.add_tunable(&tunables::IMPOSTOR_MESH_LIGHT).bind_resource(|s: &mut S, v| s.mesh_light = v);
     let _ = app.add_tunable(&tunables::FADE_BAND).bind_resource(|s: &mut S, v| s.fade_band = v);
     let _ = app.add_tunable(&tunables::IMPOSTOR_MAX_CLUSTERS).bind_resource(|s: &mut S, v| s.max_clusters = v);
     let _ = app.add_tunable(&tunables::IMPOSTOR_CLUSTERS_PER_FRAME).bind_resource(|s: &mut S, v| s.clusters_per_frame = v);
@@ -381,7 +458,7 @@ pub(crate) fn update(
     forest: Option<Res<CanopyForest>>,
     cameras: Query<ViewData, With<TerrainCamera>>,
     heights: Res<MainPassHeights>,
-    assets: Option<DrawAssets>,
+    (assets, near_materials): (Option<DrawAssets>, Option<Res<Assets<StandardMaterial>>>),
     mut trees: ResMut<TreeImpostors>,
 ) {
     let (Some(forest), Some(mut assets)) = (forest.filter(|_| set.enabled), assets) else {
@@ -413,10 +490,15 @@ pub(crate) fn update(
     }
 
     let Some(cards) = &mut trees.cards else { return };
+    let changed = set.is_changed() || near.is_changed() || forest.is_changed() || near_materials.as_ref().is_some_and(DetectChanges::is_changed);
+    if changed || cards.surfaces.is_empty() {
+        let surfaces = surfaces(&forest, set.mesh_light, near.roughness, near_materials.as_deref());
+        cards.light(surfaces, &mut assets.2, &mut assets.3);
+    }
     let Some((entity, camera, Projection::Perspective(lens), _)) = cameras.iter().next() else { return };
     let Some(view) = heights.scale(entity, camera, lens) else { return };
     let params = TreeImpostorParams {
-        look: Vec4::new(cards.params.look.x, set.alpha_cutoff, near.roughness, 0.0),
+        look: Vec4::new(cards.params.look.x, set.alpha_cutoff, f32::from(u8::from(set.mesh_light)), 0.0),
         reach: reach(view, crown_m, &near, &canopy),
         fade: Vec4::new(set.fade_band, meshes.all_within_m, 0.0, 0.0),
         ..cards.params

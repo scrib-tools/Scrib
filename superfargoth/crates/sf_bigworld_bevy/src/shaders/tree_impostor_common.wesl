@@ -14,7 +14,7 @@ struct TreeImpostorParams {
     atlas: vec4<u32>,
     // x: entries of `trees` per cluster (its header and its trees), yzw: unused
     pool: vec4<u32>,
-    // x: edge of a tile (m), y: alpha cutoff, z: roughness, w: unused
+    // x: edge of a tile (m), y: alpha cutoff, z: 1 = lit as the meshes are, w: unused
     look: vec4<f32>,
     // Metres from the camera. x, y: the trees leave for the far forest between them. z: how far a mesh reaches per metre of
     // the tree's height (0: no meshes), w: how far the meshes may lag the camera
@@ -23,9 +23,16 @@ struct TreeImpostorParams {
     fade: vec4<f32>,
 }
 
+struct Species {
+    // At scale 1: height of the pictured sphere's centre over the foot, its radius (0: not drawn), the tree's height, 0.
+    shape: vec4<f32>,
+    // The near trees' materials: roughness, reflectance, share of light through it, thickness (m).
+    leaf: vec4<f32>,
+    bark: vec4<f32>,
+}
+
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> params: TreeImpostorParams;
-// Per species, at scale 1: height of the pictured sphere's centre over the foot, its radius (0: not drawn), the tree's height, 0.
-@group(constants::MATERIAL_BIND_GROUP) @binding(1) var<storage, read> species: array<vec4<f32>>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(1) var<storage, read> species: array<Species>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var albedo_atlas: texture_2d_array<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(3) var atlas_sampler: sampler;
 @group(constants::MATERIAL_BIND_GROUP) @binding(4) var normal_depth_atlas: texture_2d_array<f32>;
@@ -71,7 +78,7 @@ fn card_vertex(v: Vertex) -> Card {
     if tree.species >= arrayLength(&species) {
         return out;
     }
-    let shape = species[tree.species];
+    let shape = species[tree.species].shape;
     let middle = mesh_functions::get_world_from_local(v.instance_index)[3].xyz;
     let foot = middle + tree.pos - vec3<f32>(0.5 * tile_m, 0.0, 0.5 * tile_m);
     let away = distance(view.world_position, foot);

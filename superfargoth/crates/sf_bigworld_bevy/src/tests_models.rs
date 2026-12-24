@@ -16,7 +16,7 @@ use sf_lod::{CaptureMesh, TextureImage};
 use sf_model::{Aabb, AlphaMode, CookedLod, CookedModel, CookedSubmesh, Material, Vertex};
 
 use crate::tests_near::{World, brute, forest, same, world};
-use crate::{CanopyForest, TreeLodScreen, TreeModel, TreeParts, TreeShape, tests_impostor};
+use crate::{CanopyForest, TreeLodScreen, TreeModel, TreeParts, TreeShape, TreeSkin, tests_impostor};
 
 /// A level 4 x 4 m leaf quad 10 m up over a 0.2 m wide upright trunk card; half the leaf texture is clear.
 fn tree(clear: u8) -> TreeShape {
@@ -33,7 +33,7 @@ fn tree(clear: u8) -> TreeShape {
     };
     let texels = (0..64 * 64).flat_map(|i| [0, 255, 0, if i % 64 < 32 { 255 } else { clear }]).collect();
     let texture = TextureImage { width: 64, height: 64, rgba: texels };
-    TreeShape { mesh, skins: vec![(Some(texture), 0.5), (None, 0.0)] }
+    TreeShape { mesh, skins: vec![TreeSkin { texture: Some(texture), cutoff: 0.5, ..TreeSkin::default() }, TreeSkin::default()] }
 }
 
 #[test]
@@ -209,9 +209,9 @@ fn every_part_stands_at_every_tree_at_the_level_its_size_asks_for() {
     assert_eq!(w.batches(), 2);
 }
 
-/// How much light goes through leaves is the setting's, live; bark lets none through. Leaves take shadows on their far side too.
+/// Leaves take shadows on their far side too, bark does not.
 #[test]
-fn the_light_through_leaves_follows_its_switch_and_slider() {
+fn only_batches_of_leaves_take_shadows_from_behind() {
     let mut w = world();
     w.place(DVec3::new(300.0, 40.0, -200.0), WorldPos::from_f64(DVec3::ZERO));
     let made = parts(Some(14.0), [0, 255, 0]);
@@ -219,35 +219,64 @@ fn the_light_through_leaves_follows_its_switch_and_slider() {
     of.species[0] = made.measured;
     of.models = vec![Some(model(made, &mut w.app))];
     w.app.insert_resource(of);
-    let through = |w: &mut World| {
-        w.settle();
-        let world = w.app.world_mut();
-        let all: Vec<_> = world.query::<(&MeshMaterial3d<StandardMaterial>, bevy_ecs::prelude::Has<bevy_light::TransmittedShadowReceiver>)>().iter(world).map(|(m, s)| (m.0.clone(), s)).collect();
-        let materials = world.resource::<Assets<StandardMaterial>>();
-        let mut leaves = Vec::new();
-        for (material, shaded) in all {
-            let m = materials.get(&material).expect("kept");
-            // Bark is 0.9 and the stand-ins are 0.95 rough.
-            let leaf = m.perceptual_roughness < 0.8;
-            assert_eq!(leaf, shaded);
-            if leaf {
-                leaves.push(m.diffuse_transmission);
-            } else {
-                assert!(m.diffuse_transmission.abs() < f32::EPSILON, "bark");
-            }
-        }
-        assert!(leaves.len() == 2 && leaves[0].to_bits() == leaves[1].to_bits(), "both levels: {leaves:?}");
-        leaves[0]
-    };
-    w.set("bigworld.leaf.light_enabled", "false");
     w.set("bigworld.mesh.enabled", "true");
-    assert!(through(&mut w).abs() < f32::EPSILON, "off from the start");
-    w.set("bigworld.leaf.light_enabled", "true");
-    assert!((through(&mut w) - sf_bigworld::tunables::LEAF_LIGHT.default_value()).abs() < f32::EPSILON);
-    w.set("bigworld.leaf.light", "0.2");
-    assert!((through(&mut w) - 0.2).abs() < f32::EPSILON);
-    w.set("bigworld.leaf.light_enabled", "false");
-    assert!(through(&mut w).abs() < f32::EPSILON);
+    w.settle();
+    let world = w.app.world_mut();
+    let all: Vec<_> = world
+        .query::<(&MeshMaterial3d<StandardMaterial>, bevy_ecs::prelude::Has<bevy_light::TransmittedShadowReceiver>)>()
+        .iter(world)
+        .map(|(m, s)| (m.0.clone(), s))
+        .collect();
+    let materials = world.resource::<Assets<StandardMaterial>>();
+    // Bark is 0.9 and the stand-ins are 0.95 rough.
+    let leaf = |m| materials.get(m).expect("kept").perceptual_roughness < 0.8;
+    assert_eq!(all.iter().filter(|(_, behind)| *behind).count(), 2, "the leaves of both levels");
+    assert!(all.iter().all(|(m, behind)| leaf(m) == *behind));
+}
+
+/// A card is lit with the values of the near trees' own materials, by leaf and bark, and follows a change of them; with the
+/// switch off, and for a species without a model, all is one matt surface.
+#[test]
+fn the_cards_take_their_light_from_the_materials_of_the_near_trees() {
+    let mut app = tests_impostor::app();
+    for (name, value) in [("frames", "4"), ("frame_px", "16"), ("enabled", "true"), ("mesh_light", "true")] {
+        tests_impostor::change(&mut app, &format!("bigworld.impostor.{name}"), value);
+    }
+    if !app.world().contains_resource::<Assets<StandardMaterial>>() {
+        app.insert_resource(Assets::<StandardMaterial>::default());
+    }
+    let mut scratch = bevy_app::App::new();
+    scratch.insert_resource(Assets::<Mesh>::default()).insert_resource(std::mem::take(&mut *app.world_mut().resource_mut::<Assets<StandardMaterial>>()));
+    let tree = model(parts(None, [0, 255, 0]), &mut scratch);
+    app.insert_resource(scratch.world_mut().remove_resource::<Assets<StandardMaterial>>().expect("made"));
+    assert!(tree.shape.skins.iter().map(|s| s.skin.leaf).eq([0.0, 1.0]), "bark, then leaves");
+    let was = app.world().resource::<CanopyForest>().clone();
+    app.insert_resource(CanopyForest { models: vec![Some(tree.clone()), None], ..was });
+    app.update();
+    let lit = |app: &mut bevy_app::App| {
+        let transmits = tests_impostor::shown(app).transmits;
+        let of = app.world().resource::<crate::impostor::TreeImpostors>().cards.as_ref().expect("pictures").surfaces.clone();
+        (of, transmits)
+    };
+    let near = |a: f32, b: f32| (a - b).abs() < 1e-6;
+    let (of, transmits) = lit(&mut app);
+    let [leaf, bark] = of[0];
+    assert!(near(leaf.roughness, 0.4) && near(bark.roughness, 0.9) && !transmits, "{of:?}");
+    assert_eq!(of[1][0], of[1][1], "no model");
+    {
+        let mut materials = app.world_mut().resource_mut::<Assets<StandardMaterial>>();
+        let mut m = materials.get_mut(&tree.leaves[0]).expect("kept");
+        (m.diffuse_transmission, m.thickness, m.reflectance) = (0.7, 0.05, 0.2);
+    }
+    app.update();
+    let (of, transmits) = lit(&mut app);
+    let [leaf, bark] = of[0];
+    assert!(near(leaf.transmission, 0.7) && near(leaf.thickness_m, 0.05) && near(leaf.reflectance, 0.2) && transmits, "{leaf:?}");
+    assert!(near(bark.transmission, 0.0), "{bark:?}");
+    tests_impostor::change(&mut app, "bigworld.impostor.mesh_light", "false");
+    app.update();
+    let (of, transmits) = lit(&mut app);
+    assert!(of[0] == of[1] && of[0][0] == of[0][1] && !transmits, "{of:?}");
 }
 
 /// The impostors' pictures are of the model and follow it; a species without one keeps its stand-in's.

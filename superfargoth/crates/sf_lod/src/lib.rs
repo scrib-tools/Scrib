@@ -26,7 +26,7 @@ pub mod bake;
 
 pub use blob::{FarDirectory, ImpostorInstance, ImpostorModel, LightPoint, NodeBlob, NodeHeader, NodeSummary};
 pub use build::{FarBakeSettings, FarModel, build_l1, build_parent, impostor_sphere, yaw_of};
-pub use impostor::{CaptureMesh, ImpostorAtlas, ImpostorSettings, capture};
+pub use impostor::{CaptureMesh, ImpostorAtlas, ImpostorSettings, Skin, capture, capture_lit};
 pub use levels::{FadeRange, FarLevels};
 pub use near::{NearBucket, NearCombine, build_near, near_eligible};
 pub use node::{FIRST_LEVEL, LAST_LEVEL, NodeKey};

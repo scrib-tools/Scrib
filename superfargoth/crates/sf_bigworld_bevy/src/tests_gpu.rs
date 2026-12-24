@@ -561,6 +561,158 @@ fn a_cooked_tree_is_drawn_near_and_far_with_its_holes() {
     assert!((cards / fine - 1.0).abs() < 0.25, "{cards} against {fine}");
 }
 
+/// A tree of 40 leaf cards 1.6 m wide in a ball around 7 m, over a trunk of four sides. `round`: the leaves' normals point away
+/// from the ball's middle, as shipped foliage has them; else they are the cards' own.
+fn bushy(round: bool) -> CookedModel {
+    let middle = Vec3::Y * 7.0;
+    let card = |at: Vec3, out: Vec3, half: Vec2, round: bool| {
+        let right = out.cross(Vec3::Y).normalize_or(Vec3::X);
+        let up = right.cross(out);
+        [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]].map(|[u, v]: [f32; 2]| {
+            let p = at + right * (2.0 * u - 1.0) * half.x + up * (2.0 * v - 1.0) * half.y;
+            let normal = if round { (p - middle).normalize() } else { right.cross(up) };
+            Vertex { position: p.to_array(), normal: normal.to_array(), uv: [u, v], color: [255; 4] }
+        })
+    };
+    let part = |material, cards: &[[Vertex; 4]]| {
+        let index: Vec<u32> = (0_u32..).step_by(4).zip(cards).flat_map(|(b, _)| [0, 1, 2, 0, 2, 3].map(|i| b + i)).collect();
+        CookedSubmesh::encode(material, cards.as_flattened(), &index).expect("encodes")
+    };
+    #[allow(clippy::cast_precision_loss, reason = "below 40")]
+    let leaves: Vec<_> = (0..40)
+        .map(|i| {
+            // Evenly over a ball, each card turned its own way.
+            let (y, turn) = (1.0 - (2.0 * i as f32 + 1.0) / 40.0, i as f32 * 2.4);
+            let out = Vec3::new((1.0 - y * y).sqrt() * turn.cos(), y, (1.0 - y * y).sqrt() * turn.sin());
+            let faces = Vec3::new((i as f32 * 1.7).sin(), 0.6 * (i as f32 * 0.9).cos(), (i as f32 * 1.7).cos()).normalize();
+            card(middle + out * 2.2, if faces.dot(out) < 0.0 { -faces } else { faces }, Vec2::splat(0.8), round)
+        })
+        .collect();
+    let trunk: Vec<_> = [Vec3::X, Vec3::Z, Vec3::NEG_X, Vec3::NEG_Z].map(|out| card(out * 0.3 + Vec3::Y * 2.5, out, Vec2::new(0.3, 2.5), false)).into();
+    let look = |name: &str, base_color, alpha, texture: Option<&str>| sf_model::Material {
+        name: name.into(),
+        base_color,
+        alpha,
+        base_color_texture: texture.map(Into::into),
+        double_sided: texture.is_some(),
+        ..sf_model::Material::default()
+    };
+    CookedModel {
+        bounds: sf_model::Aabb { min: [-4.0, 0.0, -4.0], max: [4.0, 11.0, 4.0] },
+        has_normals: true,
+        has_uvs: true,
+        has_colors: false,
+        materials: vec![look("trunk", [0.3, 0.1, 0.05, 1.0], sf_model::AlphaMode::Opaque, None), look("leaves", [1.0; 4], sf_model::AlphaMode::Mask(0.5), Some("leaves"))],
+        lods: vec![CookedLod { error: 0.0, submeshes: vec![part(0, &trunk), part(1, &leaves)] }],
+    }
+}
+
+/// The light of the same made-up trees as meshes and as cards, for suns all around: with `bigworld.impostor.mesh_light` the cards are
+/// as bright as the meshes. The sun casts no shadow here: only the surfaces' answer to the light is compared.
+#[test]
+#[ignore = "needs a GPU adapter"]
+#[allow(clippy::cast_precision_loss, reason = "counts of pixels")]
+fn cards_answer_the_sun_as_the_meshes_do() {
+    let (eye, at) = (Vec3::new(128.0, 40.0, 60.0), Vec3::new(128.0, 5.0, -66.0));
+    let land = || Land::new(0.0, (DVec2::new(9000.0, 9000.0), 10.0));
+    // Where the light comes from; the camera looks along -Z.
+    let suns = [
+        ("behind the eye", Vec3::new(0.0, 0.5, 1.0)),
+        ("against the eye", Vec3::new(0.0, 0.5, -1.0)),
+        ("low against it", Vec3::new(0.2, 0.15, -1.0)),
+        ("from the right", Vec3::new(1.0, 0.4, 0.0)),
+        ("from the left", Vec3::new(-1.0, 0.4, 0.0)),
+        ("from above", Vec3::new(0.1, 1.0, 0.0)),
+    ];
+    let mut off = Vec::new();
+    for round in [false, true] {
+        let mut app = app(land(), 60.0, eye, at);
+        for mut lens in app.world_mut().query_filtered::<&mut Projection, With<TerrainCamera>>().iter_mut(app.world_mut()) {
+            if let Projection::Perspective(p) = &mut *lens {
+                p.fov = 0.4;
+            }
+        }
+        for mut sun in app.world_mut().query::<&mut DirectionalLight>().iter_mut(app.world_mut()) {
+            sun.shadow_maps_enabled = false;
+        }
+        let texture = sf_lod::TextureImage {
+            width: 64,
+            height: 64,
+            rgba: (0..64 * 64_u32).flat_map(|i| [60, 130, 40, if (i % 64 / 8 + i / 64 / 8) % 3 == 0 { 0 } else { 255 }]).collect(),
+        };
+        let parts = TreeParts::from_cooked("bushy", &bushy(round), (0.0, None), |_| Some(texture.clone())).expect("a tree");
+        let measured = parts.measured;
+        let size = Extent3d { width: 64, height: 64, depth_or_array_layers: 1 };
+        let image = Image::new(size, TextureDimension::D2, texture.rgba.clone(), TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD);
+        let image = app.world_mut().resource_mut::<Assets<Image>>().add(image);
+        let model = app.world_mut().resource_scope(|world, mut meshes: Mut<Assets<Mesh>>| {
+            let mut materials = world.resource_mut::<Assets<StandardMaterial>>();
+            parts.into_model(&mut meshes, |m| {
+                let [r, g, b, a] = m.base_color;
+                let leaves = m.base_color_texture.is_some();
+                let made = materials.add(StandardMaterial {
+                    base_color: Color::linear_rgba(r, g, b, a),
+                    base_color_texture: leaves.then(|| image.clone()),
+                    alpha_mode: if leaves { AlphaMode::Mask(0.5) } else { AlphaMode::Opaque },
+                    cull_mode: if m.double_sided { None } else { Some(bevy::render::render_resource::Face::Back) },
+                    double_sided: m.double_sided,
+                    perceptual_roughness: if leaves { 0.7 } else { 0.9 },
+                    reflectance: 0.3,
+                    diffuse_transmission: if leaves { 0.5 } else { 0.0 },
+                    thickness: if leaves { 0.05 } else { 0.0 },
+                    ..default()
+                });
+                (made, leaves)
+            })
+        });
+        let kinds = Woods::species().len();
+        let source = Arc::new(OneTile(Woods { land: Arc::new(land()), density_per_ha: 60.0 }, TileKey::new(0, -1)));
+        app.insert_resource(CanopyForest { source, species: vec![measured; kinds], models: vec![Some(Arc::new(model)); kinds] });
+        set(&mut app, "bigworld.mesh.switch_px", "20");
+        let bare = picture(&mut app, false);
+        let every = |app: &mut App, unlit: bool| {
+            for (_, m) in app.world_mut().resource_mut::<Assets<StandardMaterial>>().iter_mut() {
+                m.unlit = unlit;
+            }
+            if let Some(cards) = app.world_mut().resource_mut::<TreeImpostors>().cards.as_mut() {
+                cards.params.atlas.w = u32::from(unlit);
+            }
+        };
+        // Mean luminance over the pixels that are the trees' without light, for every sun.
+        let mut arm = |mesh: bool, mesh_light: bool| -> Vec<f32> {
+            set(&mut app, "bigworld.mesh.enabled", if mesh { "true" } else { "false" });
+            set(&mut app, "bigworld.impostor.enabled", if mesh { "false" } else { "true" });
+            set(&mut app, "bigworld.impostor.mesh_light", if mesh_light { "true" } else { "false" });
+            picture(&mut app, false);
+            every(&mut app, true);
+            let shown = picture(&mut app, false);
+            let trees: Vec<usize> = (0..shown.len()).filter(|i| (0..3).any(|c| (shown[*i][c] - bare[*i][c]).abs() > 0.02)).collect();
+            assert!(trees.len() > 300, "{} pixels", trees.len());
+            every(&mut app, false);
+            let light = |from: Vec3| {
+                for mut at in app.world_mut().query_filtered::<&mut Transform, With<DirectionalLight>>().iter_mut(app.world_mut()) {
+                    *at = Transform::from_translation(from).looking_at(Vec3::ZERO, Vec3::Y);
+                }
+                let lit = picture(&mut app, false);
+                trees.iter().map(|i| Vec3::new(0.2126, 0.7152, 0.0722).dot(Vec3::from_slice(&lit[*i][..3]))).sum::<f32>() / trees.len() as f32
+            };
+            suns.map(|(_, from)| from).map(light).to_vec()
+        };
+        let (meshes, plain, cards) = (arm(true, false), arm(false, false), arm(false, true));
+        for (i, (name, _)) in suns.iter().enumerate() {
+            let [m, p, c] = [&meshes, &plain, &cards].map(|a| a[i]);
+            println!("round {round}, sun {name}: meshes {m:.4}, cards {c:.4} ({:.2}), without mesh_light {p:.4} ({:.2})", c / m, p / m);
+        }
+        for ((name, _), (m, c)) in suns.iter().zip(meshes.iter().zip(&cards)) {
+            // A cone of the right mean is not the leaves' own spread: cards that stand upright are off most, by 0.2, under a high sun.
+            if (c / m - 1.0).abs() > 0.25 {
+                off.push(format!("round {round}, sun {name}: {c} against {m}"));
+            }
+        }
+    }
+    assert!(off.is_empty(), "{off:#?}");
+}
+
 /// A wood on level ground from a hill, through all three tiers: neither change-over shows more ground than the tiers beside it.
 #[test]
 #[ignore = "needs a GPU adapter"]

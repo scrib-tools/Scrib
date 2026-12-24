@@ -5,7 +5,7 @@
 
 use bevy_asset::{AssetId, Assets, RenderAssetUsages};
 use bevy_ecs::prelude::*;
-use bevy_light::NotShadowCaster;
+use bevy_light::{NotShadowCaster, TransmittedShadowReceiver};
 use bevy_math::{DVec3, Mat3, Vec3};
 use bevy_pbr::MeshMaterial3d;
 use bevy_pbr::gpu_instance_batch::GpuBatchedMesh3d;
@@ -121,6 +121,8 @@ impl TreeCards {
             m.trees = trees;
         }
         let mesh = GpuBatchedMesh3d { mesh: self.mesh.clone(), max_capacity: clusters, ranges: Vec::new() };
-        (buffer, (mesh, MeshMaterial3d(self.material.clone()), NotShadowCaster, TreeImpostorBatch))
+        // Else a leaf in shadow glows as if the sun were behind it, as with the near trees' leaves.
+        let shadows = (NotShadowCaster, TransmittedShadowReceiver);
+        (buffer, (mesh, MeshMaterial3d(self.material.clone()), shadows, TreeImpostorBatch))
     }
 }
