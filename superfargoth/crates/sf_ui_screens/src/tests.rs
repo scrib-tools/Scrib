@@ -380,9 +380,11 @@ fn a_long_list_of_topics_shows_that_there_is_more() {
         open(ui.world_mut(), false);
         ui.frames(5);
         let world = ui.world_mut();
-        let (mark, list) = world.query_filtered::<(Entity, &ChildOf), With<scroll_mark::ScrollMark>>().single(world).map(|(m, l)| (m, l.parent())).expect("one mark");
-        assert_eq!(world.get::<Node>(mark).unwrap().display == Display::Flex, more, "{case}");
-        if more {
+        let topics = |class: &sf_ui_css::UiClass| class.0.contains("sf-dialogue-list");
+        let list = world.query::<(Entity, &sf_ui_css::UiClass)>().iter(world).find(|(_, c)| topics(c)).expect("the topics").0;
+        let mark = world.query_filtered::<(Entity, &ChildOf, &Node), With<scroll_mark::ScrollMark>>().iter(world).find(|(_, l, n)| l.parent() == list && n.display == Display::Flex).map(|m| m.0);
+        assert_eq!(mark.is_some(), more, "{case}");
+        if let Some(mark) = mark {
             assert_eq!(world.get::<Node>(mark).unwrap().top, Val::Percent(0.0));
             world.get_mut::<ScrollPosition>(list).unwrap().y = 100.0;
             ui.frames(3);
@@ -410,10 +412,57 @@ fn a_talk_does_not_scroll_past_its_last_line() {
     };
     for (area, last) in [(list, topic), (log, entry)] {
         ui.world_mut().get_mut::<ScrollPosition>(area).unwrap().y = 1.0e6;
-        ui.frames(3);
+        ui.frames(5);
         let end = |e: Entity| ui.world().get::<bevy::ui::UiGlobalTransform>(e).unwrap().translation.y + ui.world().get::<ComputedNode>(e).unwrap().size().y / 2.0;
         assert!((end(area) - end(last)).abs() < 2.0, "the list ends at {}, its last line at {}", end(area), end(last));
     }
+}
+
+/// Every list of a screen has the mark without asking for it, keeps one after its rows were made anew, and does not scroll past its last row.
+#[test]
+fn a_long_list_has_one_mark_and_ends_at_its_last_row() {
+    let mut ui = Ui::new();
+    let root = ui.open("journal", Name::new("a made-up screen"));
+    let list = {
+        let colors = ui.world().resource::<ScreenColors>().clone();
+        let mut commands = ui.world_mut().commands();
+        let frame = kit::full_screen(&mut commands, root, "sf-made-up", "Fifty", &colors);
+        kit::list(&mut commands, frame.body, "sf-made-up-list", 1.0)
+    };
+    ui.world_mut().flush();
+    let fill = |ui: &mut Ui, rows: usize| {
+        let colors = ui.world().resource::<ScreenColors>().clone();
+        let mut commands = ui.world_mut().commands();
+        commands.entity(list).despawn_children();
+        let rows: Vec<Entity> = (0..rows).map(|i| kit::row(&mut commands, list, "sf-made-up-row", format!("Row {i}"), "", &colors).button).collect();
+        ui.world_mut().flush();
+        ui.frames(5);
+        rows
+    };
+    let marks = |ui: &mut Ui| {
+        let world = ui.world_mut();
+        world.query_filtered::<(Option<&ChildOf>, &Node), With<scroll_mark::ScrollMark>>().iter(world).filter(|(_, n)| n.display == Display::Flex).map(|(l, _)| l.map(ChildOf::parent)).collect::<Vec<_>>()
+    };
+    fill(&mut ui, 3);
+    assert!(marks(&mut ui).is_empty(), "all of it is there");
+    for _ in 0..2 {
+        let rows = fill(&mut ui, 50);
+        assert_eq!(marks(&mut ui), [Some(list)]);
+        // Put in another order, as `KeyedChildren` does.
+        let turned: Vec<Entity> = rows.iter().rev().copied().collect();
+        ui.world_mut().entity_mut(list).replace_children(&turned);
+        ui.frames(5);
+        assert_eq!(marks(&mut ui), [Some(list)]);
+        ui.world_mut().entity_mut(list).insert(ScrollPosition(Vec2::new(0.0, 1.0e6)));
+        ui.frames(5);
+        let bottom = |e: Entity| {
+            let e = ui.world().entity(e);
+            e.get::<UiGlobalTransform>().unwrap().translation.y + e.get::<ComputedNode>().unwrap().size().y / 2.0
+        };
+        assert!((bottom(rows[0]) - bottom(list)).abs() < 2.0, "{} {}", bottom(rows[0]), bottom(list));
+    }
+    fill(&mut ui, 3);
+    assert!(marks(&mut ui).is_empty(), "it fits again");
 }
 
 /// What the host tells beside the talk is a line of the log, in its words and the notice look.
@@ -800,14 +849,11 @@ fn shown(ui: &Ui, entity: Entity) -> bool {
     ui.world().get::<Node>(entity).unwrap().display != Display::None
 }
 
-/// The shown footer verbs, in order.
+/// The words of the line of keys in the Carry and the Wear view, in order.
 fn carry_verbs(ui: &Ui, root: Entity) -> Vec<String> {
-    carry(ui, root)
-        .hints
-        .into_iter()
-        .filter(|h| shown(ui, *h))
-        .map(|h| ui.text_of(with_class(ui, h, "sf-carry-verb")[0]))
-        .collect()
+    let (labels, own) = (ui.world().resource::<ScreenLabels>(), ui.world().resource::<LegendLabels>());
+    let list = ui.world().get::<InventoryScreen>(root).unwrap().legend(labels, own, None);
+    list.into_iter().map(|(_, word)| word).collect()
 }
 
 /// A laid-out node's box: its top-left and bottom-right corners.
@@ -881,7 +927,7 @@ fn carry_detail_and_footer_follow_the_focused_item() {
     assert_eq!(ui.text_of(view.delta), "");
     assert!(!shown(&ui, view.arrow) && shown(&ui, view.picture));
     assert_eq!(carry_verbs(&ui, root), ["Take off", "Sort", "Back"]);
-    assert!(ui.text_of(view.money).ends_with("1234"));
+    assert!(ui.text_of(with_class(&ui, root, "sf-carry-money")[0]).ends_with("1234"));
     // bread: eaten, no number.
     ui.tap(GamepadButton::DPadRight);
     ui.tap(GamepadButton::DPadRight);
@@ -1623,8 +1669,8 @@ fn a_stack_one_or_two_rows_out_of_view_is_left_alone() {
         // The panel stands still: it goes on naming the focused item, but no key is offered for one out of view.
         let (screen, parts) = container(&ui, root);
         assert_eq!(ui.text_of(parts.detail()[1]), screen.player.row(first).unwrap().info.name, "{rows} rows: the panel");
-        let offered = *ui.world().get::<Visibility>(parts.hints()[0]).unwrap() != Visibility::Hidden;
-        assert_eq!(offered, seen, "{rows} rows: the footer's Put");
+        let offered = loot::footer(&ui, root).contains(&"Put".to_owned());
+        assert_eq!(offered, seen, "{rows} rows: the line's Put");
         ui.tap(GamepadButton::West);
         let acted = container(&ui, root).0.count_dialog().is_some() || !take_container(&mut ui).is_empty();
         assert_eq!(acted, seen, "{rows} rows: how many");
@@ -1646,17 +1692,17 @@ fn an_owned_container_says_so_and_offers_to_steal_all() {
     let said = |ui: &Ui| {
         let parts = container(ui, root).1;
         let class = |e: Entity| ui.world().get::<sf_ui_css::UiClass>(e).unwrap().0.split(' ').any(|c| c == "owned");
-        let words = [parts.title(ContainerSide::Container), parts.take_all_text()].map(|e| ui.text_of(e));
-        (words, class(parts.pane(ContainerSide::Container)), class(parts.take_all()))
+        let all = loot::footer(ui, root).into_iter().find(|w| w.ends_with("all")).unwrap();
+        ([ui.text_of(parts.title(ContainerSide::Container)), all], class(parts.pane(ContainerSide::Container)))
     };
-    let (plain, pane, button) = said(&ui);
-    assert!(!pane && !button && plain[1] == "Take all", "{plain:?}");
+    let (plain, pane) = said(&ui);
+    assert!(!pane && plain[1] == "Take all", "{plain:?}");
     ui.world_mut().get_mut::<ContainerScreen>(root).unwrap().owned = true;
     ui.frames(2);
-    assert_eq!(said(&ui), ([format!("{} (owned)", plain[0]), "Steal all".into()], true, true));
+    assert_eq!(said(&ui), ([format!("{} (owned)", plain[0]), "Steal all".into()], true));
     ui.world_mut().get_mut::<ContainerScreen>(root).unwrap().owned = false;
     ui.frames(2);
-    assert_eq!(said(&ui), (plain, false, false));
+    assert_eq!(said(&ui), (plain, false));
 }
 
 #[test]
@@ -1771,8 +1817,7 @@ fn container_asks_how_many_and_takes_all() {
             .all(|c| !shown(row_of(c)) || !shown(c))
     );
     // The take-all button does nothing on an empty chest.
-    let take_all = parts.take_all();
-    ui.world_mut().trigger(Activate { entity: take_all });
+    ui.tap(GamepadButton::North);
     ui.frames(1);
     assert!(take_container(&mut ui).is_empty());
 }
@@ -4106,13 +4151,13 @@ fn the_wear_view_dresses_slots_and_keeps_the_carry_view() {
 
     ui.tap(GamepadButton::LeftTrigger2);
     ui.frames(4);
-    let wear = |ui: &Ui| ui.world().get::<WearParts>(root).map(|p| (p.name(), p.hints(), p.slot(1))).expect("the Wear view");
+    let wear = |ui: &Ui| ui.world().get::<WearParts>(root).map(|p| (p.name(), p.slot(1))).expect("the Wear view");
     assert!(ui.world().get::<InventoryParts>(root).is_none(), "one view at a time");
     let screen = |ui: &Ui| { let s = ui.world().get::<InventoryScreen>(root).unwrap(); (s.wear_slot().cloned(), s.focused(), s.fitting().to_vec()) };
     let (head, helm, helms) = screen(&ui);
     assert_eq!(head, Some(RecordId::new("head")));
     assert!(helms.len() > 1 && helm.is_some(), "{helms:?}");
-    assert!(!wear(&ui).1.iter().any(|h| shown(&ui, *h) && ui.text_of(*h).contains("Bag")), "the header says it, not the footer");
+    assert!(!carry_verbs(&ui, root).iter().any(|h| h.contains("Bag")), "the header says it, not the line of keys");
 
     ui.tap(GamepadButton::DPadDown);
     ui.frames(2);
@@ -4218,10 +4263,10 @@ mod slide_tests {
         let words = |ui: &Ui| tabs.map(|t| ui.text_of(with_class(ui, t, "sf-inventory-view-tab-name")[0]));
         assert_eq!(words(&ui), ["Character", "Bag"]);
         assert!(shown(&ui, row));
-        let edge = |ui: &Ui| tabs.map(|t| ui.world().get::<BorderColor>(t).unwrap().top);
+        let edge = |ui: &Ui| tabs.map(|t| ui.class_of(t).contains("selected"));
         let (carry_edge, carry_glyph) = (edge(&ui), ui.text_of(glyph));
-        assert_ne!(carry_edge[1], Color::NONE, "the open tab is marked");
-        assert_eq!(carry_edge[0], Color::NONE);
+        assert!(carry_edge[1], "the open tab is marked");
+        assert!(!carry_edge[0]);
 
         ui.world_mut().trigger(Activate { entity: tabs[0] });
         ui.frames(4);
@@ -4393,14 +4438,7 @@ mod slide_tests {
 
     /// The shown footer verbs of the Wear view.
     fn carry_or_wear_hints(ui: &Ui, root: Entity) -> Vec<String> {
-        ui.world()
-            .get::<WearParts>(root)
-            .expect("the Wear view")
-            .hints()
-            .into_iter()
-            .filter(|h| shown(ui, *h))
-            .map(|h| ui.text_of(with_class(ui, h, "sf-carry-verb")[0]))
-            .collect()
+        carry_verbs(ui, root)
     }
 
     /// "See all" (R, pad Y) on a slot of the Character view opens the bag cut to what fits that slot, with a chip and a verb
@@ -4502,8 +4540,7 @@ mod slot_tests {
     }
 
     fn hints(ui: &Ui, root: Entity) -> Vec<String> {
-        let parts = ui.world().get::<WearParts>(root).unwrap();
-        parts.hints().iter().filter(|h| shown(ui, **h)).map(|h| ui.text_of(*h)).collect()
+        carry_verbs(ui, root)
     }
 
     #[test]
@@ -4543,6 +4580,7 @@ mod slot_tests {
         let take_off = |ui: &Ui| hints(ui, root).iter().any(|h| h.contains("Take off"));
         on(&mut ui, worn_at);
         assert!(take_off(&ui), "{:?}", hints(&ui, root));
+        assert_eq!(hints(&ui, root).iter().filter(|h| h.contains("Take off")).count(), 1, "named once");
         press(&mut ui, GamepadButton::LeftThumb);
         assert!(sent(&mut ui).contains(&intent), "X takes it off");
         on(&mut ui, empty_at);
@@ -4699,8 +4737,7 @@ mod all_tests {
     }
 
     fn carry_or_wear_hints_of(ui: &Ui, root: Entity) -> Vec<String> {
-        let parts = ui.world().get::<WearParts>(root).unwrap();
-        parts.hints().iter().filter(|h| shown(ui, **h)).map(|h| ui.text_of(*h)).collect()
+        carry_verbs(ui, root)
     }
 
     #[test]
@@ -4819,10 +4856,12 @@ mod all_tests {
             ("detail name", "sf-carry-name"),
             ("detail numbers", "sf-carry-numbers"),
             ("detail line", "sf-carry-line"),
-            ("footer", "sf-carry-footer"),
         ]
         .map(|(what, class)| (what, rect_of(&ui, one(&ui, class))));
-        (screen(&ui, root).all_rows(), rects.to_vec())
+        let mut rects = rects.to_vec();
+        // The room of the line of keys.
+        rects.push(("footer", (Vec2::new(0.0, size.as_vec2().y - kit::KEYS_ROOM), size.as_vec2())));
+        (screen(&ui, root).all_rows(), rects)
     }
 
     /// The All grid takes the height the detail below does not need: nothing overlaps, nothing is cut by the screen or the

@@ -1,6 +1,6 @@
 //! The Wear view (inventory.md "Two views"): the player's own body in the world on the left third, which stays uncovered; a
 //! column of equipment slots (`inv.slot_layout` rows) beside it; the items that fit the focused slot in a row; then the Carry
-//! view's focused item and footer (`carry.rs`). Up and down go through the slots, left and right through the items; the main
+//! view's focused item (`carry.rs`). The load stands in the head (`slide.rs`), the keys in the line of keys, which begins beside the body. Up and down go through the slots, left and right through the items; the main
 //! verb wears the focused item in the focused slot, or takes it off there. The camera is the host's
 //! ([`InventoryScreen::wear_slot`]).
 
@@ -17,17 +17,18 @@ use bevy_ui::prelude::*;
 use bevy_ui_widgets::Activate;
 use sf_rpg::{RecordId, StackId};
 use sf_ui_bevy::motion::{FeelFrom, UiFeelEvent};
-use sf_ui_bevy::{GamepadFamily, InputMode, RichImages, ScreenStackRes, UiKeymap, UiLocalizer, UiScreenRoot};
+use sf_ui_bevy::{RichImages, ScreenStackRes, UiLocalizer, UiScreenRoot};
 use sf_ui_inventory::{GridFrame, GridRowBinding, ItemRow, Verb, VerbRow};
 
-use crate::carry::{self, Detail, Footer, SMALL};
+use crate::carry::{self, Detail};
 use crate::inventory::{
     ItemPicture, PictureRank, set_picture,
-    GridPane, InventoryEvent, InventoryGridStyle, InventoryIntent, InventoryLayout, InventoryOutcome, InventoryScreen, SplitDialog, spawn_split, weight_text,
+    GridPane, InventoryEvent, InventoryGridStyle, InventoryIntent, InventoryLayout, InventoryOutcome, InventoryScreen, SplitDialog, spawn_split,
 };
+use crate::kit;
 use crate::labels::ScreenLabels;
 use crate::wear_drag::Grab;
-use crate::widgets::{ScreenColors, StatBar, classes, part};
+use crate::widgets::{ScreenColors, StatBar, classes, part, text_px};
 use crate::{is_target, screen_of};
 
 /// Where the slots start, percent of the width: the body has what is left of it.
@@ -36,16 +37,17 @@ const BODY_WIDTH: f32 = 34.0;
 /// The stage's node, its share of the screen's width: it reaches under the panel, whose scrim shades its right edge.
 // tunables: const (layout proportion, as above)
 pub const STAGE_SHARE: f32 = 0.55;
-/// The height the column of slots shares out, and the gap in it, percent of the screen's height.
+/// The panel's edge beside the body, percent of the width: its ground gets dark there.
 // tunables: const (layout proportion, as above)
-const COLUMN: f32 = 84.0;
+const PANEL_EDGE: f32 = 4.0;
+/// Where the panel's content and the line of keys begin.
+pub(crate) const LINE_START: f32 = BODY_WIDTH + PANEL_EDGE;
+/// The gap in the column of slots, percent of the screen's height.
 // tunables: const (layout proportion, as above)
 pub(crate) const GAP: f32 = 0.4;
 
-/// The detail panel's picture box and the picture in it, percent of the screen's height: what the panel needs, the "All"
+/// The detail panel's picture, percent of the screen's height: what the panel needs, the "All"
 /// entry's grid takes the rest of the column.
-// tunables: const (layout proportion, as above)
-const DETAIL_STAGE: f32 = 12.0;
 // tunables: const (layout proportion, as above)
 const DETAIL_PICTURE: f32 = 10.0;
 /// The row's height in the other entries.
@@ -485,8 +487,6 @@ pub struct WearParts {
     marked: Option<usize>,
     side: f32,
     detail: Detail,
-    footer: Footer,
-    load_seen: Option<u64>,
     reported: Option<(usize, Option<StackId>)>,
     count: SplitDialog,
 }
@@ -518,10 +518,6 @@ impl WearParts {
     /// The focused item's name.
     pub fn name(&self) -> Entity {
         self.detail.name
-    }
-
-    pub fn hints(&self) -> [Entity; carry::HINTS] {
-        self.footer.hint_roots()
     }
 
     /// The count dialog's panel.
@@ -565,8 +561,9 @@ pub(crate) fn spawn(commands: &mut Commands, root: Entity, labels: &ScreenLabels
                 left: Val::Percent(BODY_WIDTH),
                 width: Val::Percent(100.0 - BODY_WIDTH),
                 height: Val::Percent(100.0),
-                padding: UiRect { left: Val::Vw(4.0), right: Val::Vw(4.0), top: Val::Vh(crate::slide::HEADER_ROOM), bottom: Val::Vh(4.0) },
-                ..column_of(2.5)
+                padding: crate::slide::page_edges(Val::Vw(PANEL_EDGE)),
+                row_gap: text_px(kit::GAP[2]),
+                ..column_of(0.0)
             },
             BackgroundGradient::from(edge),
             // Its empty left edge lies over the stage, which takes the mouse.
@@ -574,7 +571,8 @@ pub(crate) fn spawn(commands: &mut Commands, root: Entity, labels: &ScreenLabels
             ChildOf(root),
         ))
         .id();
-    let inner = Node { flex_grow: 1.0, min_height: Val::Px(0.0), column_gap: Val::Vw(2.5), ..Node::default() };
+    crate::slide::spawn_head_room(commands, panel);
+    let inner = Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), min_height: Val::Px(0.0), column_gap: text_px(kit::GAP[3]), ..Node::default() };
     let body = commands.spawn((part("sf-wear-body"), inner, ChildOf(panel))).id();
     let column = commands.spawn((part("sf-wear-slots"), Node { flex_shrink: 0.0, ..column_of(GAP) }, ChildOf(body))).id();
     // The mark of the slot the player is in: one node that moves; its look (colour, width, which sides) is the theme's.
@@ -587,18 +585,18 @@ pub(crate) fn spawn(commands: &mut Commands, root: Entity, labels: &ScreenLabels
             ChildOf(column),
         ))
         .id();
-    let right = Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), min_width: Val::Px(0.0), ..column_of(1.6) };
+    let right = Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), min_width: Val::Px(0.0), row_gap: text_px(kit::GAP[1]), ..column_of(0.0) };
     let right = commands.spawn((part("sf-wear-right"), right, ChildOf(body))).id();
-    let slot_name = carry::text(commands, right, "sf-carry-tab-name", SMALL, colors.text);
+    let slot_name = carry::text(commands, right, "sf-carry-tab-name", 1.0, colors.text, colors);
     let strip = Node { flex_shrink: 0.0, height: Val::Vh(ROW_HEIGHT), ..Node::default() };
     let strip = commands.spawn((part("sf-wear-items"), strip, ChildOf(right))).id();
     let mut items = GridPane::spawn_quiet(commands, strip, colors);
     // A press may become a drag: a piece goes on when the button comes up.
     items.answer_release();
     items.hide_scrollbar(commands);
-    let detail = carry::spawn_detail(commands, right, colors);
-    carry::compact_detail(commands, &detail, DETAIL_STAGE, DETAIL_PICTURE);
-    let footer = Footer::spawn(commands, panel, colors);
+    let detail = carry::spawn_detail(commands, right, colors, DETAIL_PICTURE);
+    // Only as tall as its content: the "All" grid takes the rest of the column. The same in every entry: switching entries moves nothing.
+    commands.entity(detail.root).entry::<Node>().and_modify(|mut n| (n.flex_grow, n.flex_basis) = (0.0, Val::Auto));
     let parts = WearParts {
         column,
         slots: Vec::new(),
@@ -613,8 +611,6 @@ pub(crate) fn spawn(commands: &mut Commands, root: Entity, labels: &ScreenLabels
         marked: None,
         side: 0.0,
         detail,
-        footer,
-        load_seen: None,
         reported: None,
         count: spawn_split(commands, root, labels, colors),
     };
@@ -737,7 +733,7 @@ pub(crate) fn on_slot_right_press(
     }
 }
 
-/// The slots, the row of items, the focused item and the footer of every open Wear view.
+/// The slots, the row of items, and the focused item of every open Wear view.
 #[allow(clippy::too_many_arguments, clippy::too_many_lines, clippy::type_complexity)] // system parameters
 pub(crate) fn sync_wear(
     mut commands: Commands,
@@ -745,7 +741,6 @@ pub(crate) fn sync_wear(
     server: Option<Res<AssetServer>>,
     mut images: Option<ResMut<RichImages>>,
     localizer: Option<Res<UiLocalizer>>,
-    keys: (Option<Res<UiKeymap>>, Option<Res<InputMode>>, Option<Res<GamepadFamily>>),
     computed: Query<&ComputedNode>,
     mut screens: Query<(Entity, &UiScreenRoot, &mut InventoryScreen, &mut WearParts)>,
     mut nodes: Query<&mut Node>,
@@ -769,15 +764,18 @@ pub(crate) fn sync_wear(
 
         // The column.
         let ids: Vec<RecordId> = screen.data.slots.iter().map(|(id, _)| id.clone()).collect();
-        if parts.slots_seen.as_ref().is_none_or(|s| s.2 != ids) {
+        #[allow(clippy::cast_precision_loss)] // a count of slots
+        let n = ids.len().max(1) as f32;
+        // The column shares out what the head and the line of keys leave.
+        let outside = (crate::slide::HEAD + kit::GAP[2] + kit::KEYS_ROOM) * style.text;
+        let column = (height - outside) / height * 100.0 - kit::EDGE[1];
+        let side = ((column - GAP * (n - 1.0)) / n).min(cells.cell.y / height * 100.0).max(0.0);
+        if parts.slots_seen.as_ref().is_none_or(|s| s.2 != ids) || parts.side.to_bits() != side.to_bits() {
             for slot in parts.slots.drain(..) {
                 commands.entity(slot.root).despawn();
             }
-            #[allow(clippy::cast_precision_loss)] // a count of slots
-            let n = ids.len().max(1) as f32;
-            let side = ((COLUMN - GAP * (n - 1.0)) / n).min(cells.cell.y / height * 100.0);
             parts.slots = (0..ids.len()).map(|i| spawn_slot(&mut commands, parts.column, i, side, colors)).collect();
-            (parts.side, parts.marked) = (side, None);
+            (parts.side, parts.marked, parts.slots_seen) = (side, None, None);
         }
         let drag = screen.drag_seen();
         let seen = (screen.view.rows().version(), screen.wear.slot, ids, drag);
@@ -911,19 +909,7 @@ pub(crate) fn sync_wear(
 
         let words_for = |key: &str| carry::words(localizer, key);
         parts.detail.sync(&mut commands, &carry::Shown::of(screen, labels), &words_for, labels, colors, &mut nodes, images.as_deref_mut(), server);
-        let load = screen.view.encumbrance();
-        if parts.load_seen != Some(load.carried.to_bits()) {
-            parts.load_seen = Some(load.carried.to_bits());
-            commands.entity(parts.footer.weight_text).insert(Text::new(weight_text(labels, load)));
-            if let Ok(mut bar) = bars.get_mut(parts.footer.weight_bar) {
-                #[allow(clippy::cast_possible_truncation)] // bars are f32; carried weights are small
-                let (current, max) = (load.carried as f32, load.capacity.unwrap_or(0.0) as f32);
-                bar.set_if_neq(StatBar { current, max, kind: "encumbrance".into() });
-            }
-        }
         parts.count.sync_count(&mut commands, &mut nodes, &mut bars, screen, labels);
-        let glyph = carry::glyphs(keys.0.as_deref(), keys.1.as_deref(), keys.2.as_deref());
-        parts.footer.sync(&mut commands, &mut nodes, screen, labels, localizer, &glyph);
 
         if is_target(stack, screen_root)
             && let Some(wanted) = if screen.count_dialog().is_some() { Some(parts.count.ok) } else { cell.or_else(|| parts.slot(screen.wear.slot)) }

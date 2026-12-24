@@ -132,6 +132,7 @@ fn chargen_a_class_is_made_from_the_full_screen_by_a_pad_alone() {
         at = go(app, screen, South);
     }
     assert_eq!(at, Some(ChargenPart::Way(1)), "under the list");
+    assert_eq!(answers(app, screen)[0], "Weaver", "no class passed on the way is the pick");
     let part = ChargenPart::Way(1);
     press(app, screen, part, false);
     let mut hands = Hands(ChargenWindowsScreen::new(shown(app, screen)));
@@ -164,6 +165,46 @@ fn chargen_a_class_is_made_from_the_full_screen_by_a_pad_alone() {
     assert_eq!(taken.made.as_ref().map(|c| c.data.specialization), Some(tes3::esp::Specialization::Stealth));
     become_new(app.world_mut(), HOST_KEY, taken.identity, taken.made.as_ref()).unwrap();
     assert_eq!(app.world().resource::<CreatedRecords>().overlay().created.len(), 1);
+}
+
+/// Directions, confirm and Back alone: the class chosen before the walk to a way is still chosen after it.
+#[test]
+fn chargen_a_look_at_another_way_keeps_the_class() {
+    let (mut app, screen) = at_class(|t| t);
+    let app = &mut app;
+    let names = offered(app, screen).0;
+    assert!(names.len() > 1, "{names:?}");
+    // Up to the first class, then down over all the others.
+    while go(app, screen, North) != Some(ChargenPart::Option(0)) {}
+    let first = &names[0];
+    assert_eq!(answers(app, screen)[0], *first);
+    for way in [0, 1] {
+        while go(app, screen, South) != Some(ChargenPart::Way(way)) {}
+        assert_eq!(answers(app, screen), [first.clone(), first.clone()]);
+        press(app, screen, ChargenPart::Way(way), false);
+        assert!(app.world().get::<ChargenScreen>(screen).is_none());
+        send(app, screen, ChargenWindowsIntent::Back);
+        assert_eq!((answers(app, screen)[0].as_str(), tabs(app, screen).focus()), (first.as_str(), Some(ChargenPart::Way(way))));
+    }
+    go(app, screen, North);
+    assert_eq!(go(app, screen, North), Some(ChargenPart::Option(0)), "into the list: to the pick");
+}
+
+/// `ui.chargen.stay_s` reaches the screen.
+#[test]
+fn the_chargen_tunables_reach_the_screen() {
+    use sf_tunables_bevy::{SetBy, Tunables, TunablesPlugin, Value};
+    use sf_ui_screens::chargen_screen::ChargenStay;
+    let mut app = App::new();
+    app.add_plugins(TunablesPlugin);
+    crate::chargen_screen::tune(&mut app);
+    app.update();
+    assert_eq!(*app.world().resource::<ChargenStay>(), ChargenStay::default());
+    let mut tunables = app.world_mut().resource_mut::<Tunables>();
+    let id = tunables.id("ui.chargen.stay_s").unwrap();
+    tunables.set_noted(id, Value::Float(3.0), SetBy::Console, None).unwrap();
+    app.update();
+    assert_eq!(*app.world().resource::<ChargenStay>(), ChargenStay(3.0));
 }
 
 /// Back never takes, the form keeps what was typed, and a made class is not lost by a look at the list.

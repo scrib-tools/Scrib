@@ -53,7 +53,7 @@ use crate::slide::{self, ViewSlide};
 use crate::keyed::KeyedChildren;
 use crate::kit;
 use crate::labels::ScreenLabels;
-use crate::legend::{LegendLabels, Words, words};
+use crate::legend::{LegendLabels, LineStart, Words, words};
 use crate::widgets::{
     ScreenColors, StatBar, breaks_words, classes, label, panel_as, part, part_as, place, relabel, role, show,
     spawn_bar, spawn_button, text_px, WINDOW_MAX_HEIGHT, WINDOW_MAX_WIDTH,
@@ -215,7 +215,7 @@ pub struct InventoryScreen {
     pub stat_labels: Vec<(RecordId, String)>,
     /// The layout ([`Self::with_layout`]); [`Self::switch_view`] goes between Carry and Wear.
     pub layout: InventoryLayout,
-    /// The money shown in the footer of the [`InventoryLayout::Carry`] layout (the game's currency stack).
+    /// The money shown in the head of the two full views (the game's currency stack).
     pub money: i64,
     /// Categories, sorts and stats of the Carry view ([`Self::with_data`]).
     pub data: InventoryData,
@@ -467,8 +467,8 @@ pub struct InventoryParts {
     pub(crate) tabs: KeyedChildren<usize>,
     tabs_seen: Option<(u64, usize)>,
     grid: GridPane,
-    pub(crate) weight_bar: Entity,
-    weight_text: Entity,
+    /// The window's bar and text of the load; the full views have theirs in the head (`slide.rs`).
+    load: Option<(Entity, Entity)>,
     /// The window's total value.
     value_text: Option<Entity>,
     totals_seen: Option<(u64, u64)>,
@@ -1175,6 +1175,7 @@ pub(crate) fn spawn_inventory(
         };
         if wear {
             let (parts, page) = wear::spawn(&mut commands, root, &labels, &colors);
+            commands.entity(root).insert(LineStart(wear::LINE_START));
             adopt(&mut commands, page);
             play(&mut commands, page);
             commands.entity(root).insert((WearStage { stage: parts.stage(), dim }, parts));
@@ -1184,14 +1185,14 @@ pub(crate) fn spawn_inventory(
             let view = carry::spawn(&mut commands, root, &colors);
             let split = spawn_split(&mut commands, view.wrapper, &labels, &colors);
             let ghost = spawn_ghost(&mut commands, &colors);
+            commands.entity(root).insert(LineStart(kit::EDGE[0]));
             adopt(&mut commands, view.wrapper);
             play(&mut commands, view.wrapper);
             commands.entity(root).insert(InventoryParts {
                 tabs: view.tabs,
                 tabs_seen: None,
                 grid: view.grid,
-                weight_bar: view.parts.footer.weight_bar,
-                weight_text: view.parts.footer.weight_text,
+                load: None,
                 value_text: None,
                 totals_seen: None,
                 carry: Some(view.parts),
@@ -1277,8 +1278,7 @@ pub(crate) fn spawn_inventory(
             tabs: KeyedChildren::new(tabs),
             tabs_seen: None,
             grid,
-            weight_bar,
-            weight_text,
+            load: Some((weight_bar, weight_text)),
             value_text: Some(value_text),
             totals_seen: None,
             carry: None,
@@ -1456,7 +1456,7 @@ fn fit_cells(
             .spawn((
                 part(if quiet { "sf-carry-count" } else { "sf-inventory-count" }),
                 Text::new(""),
-                if quiet { carry::font(carry::COUNT) } else { colors.font(0.7) },
+                colors.font(if quiet { kit::SMALL } else { 0.7 }),
                 TextColor(colors.text),
                 corner,
                 Pickable::IGNORE,
@@ -1578,17 +1578,19 @@ pub(crate) fn sync_inventory(
             enc.carried.to_bits(),
             enc.capacity.unwrap_or(-1.0).to_bits(),
         );
-        if parts.totals_seen != Some(totals_key) {
+        if let Some((weight_bar, weight_text_node)) = parts.load
+            && parts.totals_seen != Some(totals_key)
+        {
             parts.totals_seen = Some(totals_key);
             commands
-                .entity(parts.weight_text)
+                .entity(weight_text_node)
                 .insert(Text::new(weight_text(&labels, enc)));
             if let Some(value) = parts.value_text {
                 commands
                     .entity(value)
                     .insert(Text::new(format!("{} {}", labels.value, totals.value)));
             }
-            if let Ok(mut bar) = bars.get_mut(parts.weight_bar) {
+            if let Ok(mut bar) = bars.get_mut(weight_bar) {
                 // Bars are f32; carried weights are small.
                 #[allow(clippy::cast_possible_truncation)]
                 bar.set_if_neq(StatBar {
@@ -1709,14 +1711,13 @@ pub(crate) fn weight_text(labels: &ScreenLabels, enc: Encumbrance) -> String {
 }
 
 impl InventoryScreen {
-    /// What the buttons do now in the window (`legend.rs`; checked against [`inventory_input`] and [`on_inventory_button`]).
-    /// The Carry and Wear views name theirs in their own footer.
-    pub(crate) fn legend(&self, labels: &ScreenLabels, own: &LegendLabels) -> Words {
-        if self.layout != InventoryLayout::Window {
-            return Words::new();
-        }
+    /// What the buttons do now (`legend.rs`; checked against [`inventory_input`] and [`on_inventory_button`]).
+    pub(crate) fn legend(&self, labels: &ScreenLabels, own: &LegendLabels, localizer: Option<&UiLocalizer>) -> Words {
         if self.count.is_some() {
             return words([(true, UiAction::Confirm, &labels.ok), (true, UiAction::Back, &labels.cancel)]);
+        }
+        if self.layout != InventoryLayout::Window {
+            return carry::verbs(self, labels, localizer);
         }
         let focused = self.view.focus().and_then(|s| self.view.row(s));
         let (tabs, held) = (self.view.tabs().len() > 1, self.held.is_some());
