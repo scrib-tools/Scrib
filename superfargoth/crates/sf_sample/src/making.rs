@@ -208,6 +208,15 @@ fn act(
                     info!("{}", at.note);
                 })
             }
+            CraftIntent::Taste(stack) => u32::try_from(*stack).map_err(|_| Refusal::Gone).and_then(|id| {
+                let (item, tag) = at.staged.taste(making, &at.way, StackId(id), &mut has.0.loadout, &mut book.0)?;
+                let mut learned = FluentArgs::new();
+                learned.set("item", words.item(&item));
+                learned.set("trait", words.of_trait(tag.as_str()));
+                at.note = words.strings.format("making-learned", Some(&learned)).into_owned();
+                info!("{}", at.note);
+                Ok(())
+            }),
             CraftIntent::Remove(place) => {
                 at.staged.remove(*place);
                 Ok(())
@@ -228,7 +237,7 @@ fn act(
         };
         match done {
             Err(why) => at.note = words.refused(why),
-            Ok(()) if event.intent != CraftIntent::Make => at.note.clear(),
+            Ok(()) if !matches!(event.intent, CraftIntent::Make | CraftIntent::Taste(_)) => at.note.clear(),
             Ok(()) => {}
         }
         at.staged.settle(has.0.loadout.inventory());
@@ -251,7 +260,8 @@ fn model(at: &AtTable, making: &Making, skill: f32, words: &Words, has: &Belongi
     let (costs, staged) = (at.staged.costs(1), at.staged.items(stock));
     let left = stock.stacks().iter().filter(|s| fits(&s.item) && (way.twins || !staged.contains(&s.item))).filter_map(|s| {
         let left = s.count - costs.iter().find(|(id, _)| *id == s.id).map_or(0, |(_, n)| *n).min(s.count);
-        (left > 0).then(|| CraftItemView { key: s.id.0.into(), name: words.pieces(&s.item, left), text: words.traits(making, book, &s.item), matches: false })
+        let taste = way.taste.is_some() && book.untold(making, &s.item).is_some();
+        (left > 0).then(|| CraftItemView { key: s.id.0.into(), name: words.pieces(&s.item, left), text: words.traits(making, book, &s.item), matches: false, taste })
     });
     let mut pages: Vec<_> = book.pages().filter(|(w, ..)| **w == at.way).map(|(_, items, page)| {
         let name = making.outcome(&page.outcome).map_or_else(|| page.outcome.to_string(), |o| words.item(&RecordId::new(&o.item)));
@@ -278,6 +288,7 @@ fn model(at: &AtTable, making: &Making, skill: f32, words: &Words, has: &Belongi
         items_title: words.say("making-items"),
         items: left.collect(),
         no_items: words.say("making-no-items"),
+        taste_label: way.taste.as_deref().map_or_else(String::new, |t| words.say(t)),
         pages_title: words.say("making-pages"),
         pages,
         slots,
@@ -312,11 +323,15 @@ impl Words<'_> {
         if n == 1 { self.item(id) } else { format!("{} ({n})", self.item(id)) }
     }
 
-    /// What `item` is, as far as the player knows; trait `a.b` is called `trait-a-b`.
+    /// Trait `a.b` is called `trait-a-b`.
+    fn of_trait(&self, tag: &str) -> String {
+        self.strings.text(&format!("trait-{}", tag.replace('.', "-"))).unwrap_or_else(|| tag.to_owned())
+    }
+
+    /// What `item` is, as far as the player knows.
     fn traits(&self, making: &Making, book: &Notebook, item: &RecordId) -> String {
         let all = making.traits(item).into_iter().flat_map(|t| t.0.keys());
-        let name = |tag: &str| self.strings.text(&format!("trait-{}", tag.replace('.', "-"))).unwrap_or_else(|| tag.to_owned());
-        all.map(|t| if book.known(item).any(|k| k == t) { name(t.as_str()) } else { self.say("making-unknown") }).collect::<Vec<_>>().join(", ")
+        all.map(|t| if book.known(item).any(|k| k == t) { self.of_trait(t.as_str()) } else { self.say("making-unknown") }).collect::<Vec<_>>().join(", ")
     }
 
     fn power(&self, making: &Making, id: &RecordId, strength: f32) -> String {
@@ -334,6 +349,7 @@ impl Words<'_> {
             Refusal::Gone => "making-gone",
             Refusal::TooFew => "making-too-few",
             Refusal::NoRoom => "making-no-room",
+            Refusal::Known => "making-known",
         })
     }
 }

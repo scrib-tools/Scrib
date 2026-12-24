@@ -23,8 +23,9 @@
   })),
 
   // The pot takes what one can eat or drink, the bench takes anything. `quality`: no skill, master.
-  define(kind: "sf.craft.way", id: "sample/cooking", value: (label: "way-pot", places: 4, accepts: ["food", "herb", "lasting"], quality: (0.5, 1.0), otherwise: Some("sample/mush"))),
-  define(kind: "sf.craft.way", id: "sample/joining", value: (label: "way-bench", places: 3, otherwise: Some("sample/bundle"))),
+  // `taste`: what trying a piece is called there, which tells one trait of it; left out, nothing can be tried.
+  define(kind: "sf.craft.way", id: "sample/cooking", value: (label: "way-pot", places: 4, accepts: ["food", "herb", "lasting"], quality: (0.5, 1.0), otherwise: Some("sample/mush"), taste: Some("way-pot-taste"))),
+  define(kind: "sf.craft.way", id: "sample/joining", value: (label: "way-bench", places: 3, otherwise: Some("sample/bundle"), taste: Some("way-bench-taste"))),
 
   define(kind: "sf.craft.traits", id: "sample/rootle", value: {"food": 1, "healing": 2}),
   define(kind: "sf.craft.traits", id: "sample/emberleaf", value: {"herb": 1, "temper.warm": 3}),

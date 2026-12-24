@@ -3,14 +3,18 @@
 //! screen knows no rules and no words: the app fills [`CraftScreenModel`] and answers each [`CraftScreenEvent`] with a new one.
 //!
 //! - **Up and down** move over the left column (items, then pages) or over the right side (clamped), **left and right**
-//!   between the two; on the amount they change it, and Make and Close stand side by side.
+//!   between the two; on the amount they change it, and Make and Close stand side by side. An item that can be tasted has a
+//!   button for it at its right, a step between the two sides; from there up and down keep to such buttons where there is one.
 //! - **Activating** an item asks to add it, a page to put in what it says (nothing while it is not `ready`), a filled place
 //!   to empty it. When an item or a page leaves its list, the focus goes to the one now at its place, then to the other list.
+//! - **A taste** is asked for on that button; once the item offers none, the focus goes back to the item.
 //! - **Without** pages their title and box are gone, without a [`CraftScreenModel::name_label`] the whole name row.
 //! - **The name** is Bevy's own `TextInput`; the framework's router leaves the typing keys to it (`sf_ui_bevy`
 //!   "Typing"). Enter or pad confirm there moves on to Make. The app suggests a name, so a pad alone gets through.
 //! - **Make** is live while [`CraftScreenModel::ready`]; the note beside it says what is missing. Back closes the screen
 //!   like any stack screen.
+
+use std::collections::HashMap;
 
 use bevy_ecs::prelude::*;
 use bevy_input_focus::{FocusCause, InputFocus};
@@ -33,6 +37,8 @@ const RIGHT_WIDTH: f32 = 520.0; // tunables: const (UI layout width, px)
 /// The most of the left column the pages take (percent); fewer pages take less, the items have the rest.
 const PAGES_HEIGHT: f32 = 45.0; // tunables: const (UI layout share, percent)
 /// The longest name (characters).
+/// The share of an item's line its taste button takes at most.
+const TASTE_WIDTH: f32 = 40.0; // tunables: const (layout)
 const NAME_MAX: usize = 48; // tunables: const (field capacity)
 
 /// Something the player carries that can be added, worded by the app.
@@ -45,6 +51,8 @@ pub struct CraftItemView {
     pub text: String,
     /// It goes with what is in the places already (class `matches`).
     pub matches: bool,
+    /// A piece can be tried ([`CraftScreenModel::taste_label`]); false: no button for it.
+    pub taste: bool,
 }
 
 /// A page of the notebook, worded by the app.
@@ -74,6 +82,8 @@ pub struct CraftScreenModel {
     pub items: Vec<CraftItemView>,
     /// In the list's place while it is empty.
     pub no_items: String,
+    /// On the button of every item that can be tasted.
+    pub taste_label: String,
     pub pages_title: String,
     /// The notebook, under the items (empty: neither title nor box).
     pub pages: Vec<CraftPageView>,
@@ -103,6 +113,8 @@ pub enum CraftIntent {
     Add(u64),
     /// What stands on the page with this key into the places.
     Page(u64),
+    /// A piece of the item with this key is tried.
+    Taste(u64),
     /// Place `n` empty again.
     Remove(usize),
     Name(String),
@@ -125,6 +137,8 @@ pub enum CraftPart {
     Item(u64),
     /// A page of the notebook, by its key.
     Page(u64),
+    /// The button beside an item that can be tasted, by the item's key.
+    Taste(u64),
     Slot(usize),
     Name,
     Amount,
@@ -172,6 +186,11 @@ impl CraftScreen {
         items.chain(self.model.pages.iter().map(|p| CraftPart::Page(p.key))).collect()
     }
 
+    /// Whether the item with this key can be tasted.
+    fn tastes(&self, key: u64) -> bool {
+        self.model.items.iter().any(|i| i.key == key && i.taste)
+    }
+
     /// What is now where the focus was last in the left column: in the same list, else the nearest of the other.
     fn left(&self) -> Option<CraftPart> {
         let (items, pages) = (&self.model.items, &self.model.pages);
@@ -194,7 +213,7 @@ impl CraftScreen {
     fn set_focus(&mut self, part: CraftPart) {
         self.focus = Some(part);
         let row = match part {
-            CraftPart::Item(key) => self.model.items.iter().position(|i| i.key == key),
+            CraftPart::Item(key) | CraftPart::Taste(key) => self.model.items.iter().position(|i| i.key == key),
             CraftPart::Page(key) => self.model.pages.iter().position(|p| p.key == key),
             _ => {
                 self.right = part;
@@ -209,11 +228,13 @@ impl CraftScreen {
     fn settle(&mut self) {
         let part = match self.focus {
             Some(part @ (CraftPart::Item(_) | CraftPart::Page(_))) if self.left_side().contains(&part) => part,
-            Some(CraftPart::Item(_) | CraftPart::Page(_)) | None => self.left().unwrap_or(CraftPart::Make),
+            Some(CraftPart::Taste(key)) if self.tastes(key) => CraftPart::Taste(key),
+            Some(CraftPart::Taste(key)) if self.left_side().contains(&CraftPart::Item(key)) => CraftPart::Item(key),
+            Some(CraftPart::Item(_) | CraftPart::Page(_) | CraftPart::Taste(_)) | None => self.left().unwrap_or(CraftPart::Make),
             Some(part) if self.right_side().contains(&part) => part,
             Some(_) => CraftPart::Make,
         };
-        if self.focus != Some(part) || matches!(part, CraftPart::Item(_) | CraftPart::Page(_)) {
+        if self.focus != Some(part) || matches!(part, CraftPart::Item(_) | CraftPart::Page(_) | CraftPart::Taste(_)) {
             self.set_focus(part);
         }
     }
@@ -228,11 +249,14 @@ impl CraftScreen {
             CompassOctant::East | CompassOctant::West => return self.sideways(focus, direction == CompassOctant::East),
             _ => return None,
         };
-        let left = matches!(focus, CraftPart::Item(_) | CraftPart::Page(_));
-        let order = if left { self.left_side() } else { self.right_side() };
-        let at = order.iter().position(|p| *p == focus)?;
+        let row = if let CraftPart::Taste(key) = focus { CraftPart::Item(key) } else { focus };
+        let order = if matches!(row, CraftPart::Item(_) | CraftPart::Page(_)) { self.left_side() } else { self.right_side() };
+        let at = order.iter().position(|p| *p == row)?;
         if let Some(next) = at.checked_add_signed(step).and_then(|n| order.get(n)) {
-            self.set_focus(*next);
+            self.set_focus(match *next {
+                CraftPart::Item(key) if row != focus && self.tastes(key) => CraftPart::Taste(key),
+                next => next,
+            });
         }
         None
     }
@@ -241,8 +265,10 @@ impl CraftScreen {
         let to = match (focus, right) {
             (CraftPart::Amount, true) => return self.model.more.then_some(CraftIntent::More),
             (CraftPart::Amount, false) => return self.model.less.then_some(CraftIntent::Less),
+            (CraftPart::Item(key), true) if self.tastes(key) => Some(CraftPart::Taste(key)),
+            (CraftPart::Taste(key), false) => Some(CraftPart::Item(key)),
             // The place or the name left there may be gone.
-            (CraftPart::Item(_) | CraftPart::Page(_), true) => Some(if self.right_side().contains(&self.right) { self.right } else { CraftPart::Make }),
+            (CraftPart::Item(_) | CraftPart::Page(_) | CraftPart::Taste(_), true) => Some(if self.right_side().contains(&self.right) { self.right } else { CraftPart::Make }),
             (CraftPart::Make, true) => Some(CraftPart::Close),
             (CraftPart::Close, false) => Some(CraftPart::Make),
             (CraftPart::Item(_) | CraftPart::Page(_), false) | (_, true) => None,
@@ -260,6 +286,7 @@ impl CraftScreen {
         match part {
             CraftPart::Item(key) => Some(CraftIntent::Add(key)),
             CraftPart::Page(key) => self.page_ready(key).then_some(CraftIntent::Page(key)),
+            CraftPart::Taste(key) => self.tastes(key).then_some(CraftIntent::Taste(key)),
             CraftPart::Slot(n) => self.model.slots.get(n).is_some_and(|s| s.filled).then_some(CraftIntent::Remove(n)),
             CraftPart::Name if !self.named() => None,
             CraftPart::Name | CraftPart::Amount => {
@@ -291,7 +318,10 @@ impl CraftScreen {
 pub struct CraftScreenParts {
     heading: Entity,
     items_title: Entity,
-    items: KeyedChildren<CraftPart>,
+    /// A line for each item.
+    items: KeyedChildren<u64>,
+    /// What stands in those lines: the item, and its taste if it has one.
+    in_items: HashMap<CraftPart, Entity>,
     no_items: Entity,
     pages_title: Entity,
     pages_box: Entity,
@@ -315,7 +345,7 @@ impl CraftScreenParts {
     #[must_use]
     pub fn entry(&self, part: CraftPart) -> Option<Entity> {
         match part {
-            CraftPart::Item(_) => self.items.get(&part),
+            CraftPart::Item(_) | CraftPart::Taste(_) => self.in_items.get(&part).copied(),
             CraftPart::Page(_) => self.pages.get(&part),
             CraftPart::Slot(_) => self.slots.get(&part),
             CraftPart::Name => Some(self.name),
@@ -382,6 +412,7 @@ pub(crate) fn spawn_craft_screen(mut commands: Commands, colors: Res<ScreenColor
             heading,
             items_title,
             items: KeyedChildren::new(items),
+            in_items: HashMap::new(),
             no_items,
             pages_title,
             pages_box,
@@ -456,10 +487,34 @@ fn write_model(commands: &mut Commands, model: &CraftScreenModel, parts: &mut Cr
     ] {
         set_label(commands, entity, text, color);
     }
-    let keys = model.items.iter().map(|i| CraftPart::Item(i.key));
-    parts.items.sync(commands, keys, |commands, part| commands.spawn((button("sf-craft-item", "", colors), *part)).id());
+    let in_items = &mut parts.in_items;
+    parts.items.sync(commands, model.items.iter().map(|i| i.key), |commands, key| {
+        let line = commands.spawn((part("sf-craft-item-line"), Node { column_gap: Val::Px(4.0), ..line() })).id();
+        let item = commands.spawn((button("sf-craft-item", "", colors), CraftPart::Item(*key), ChildOf(line))).id();
+        // All of the line but the taste's button.
+        commands.entity(item).entry::<Node>().and_modify(|mut node| (node.flex_grow, node.flex_basis) = (1.0, Val::Px(0.0)));
+        in_items.insert(CraftPart::Item(*key), item);
+        line
+    });
+    in_items.retain(|part, _| matches!(part, CraftPart::Item(key) | CraftPart::Taste(key) if parts.items.get(key).is_some()));
     for item in &model.items {
-        let Some(entity) = parts.items.get(&CraftPart::Item(item.key)) else { continue };
+        let taste = CraftPart::Taste(item.key);
+        match (item.taste, in_items.get(&taste).copied(), parts.items.get(&item.key)) {
+            (true, None, Some(line)) => {
+                let button = commands.spawn((button("sf-craft-taste", "", colors), taste, ChildOf(line))).id();
+                commands.entity(button).entry::<Node>().and_modify(|mut node| (node.flex_shrink, node.max_width) = (0.0, Val::Percent(TASTE_WIDTH)));
+                in_items.insert(taste, button);
+            }
+            (false, Some(button), _) => {
+                commands.entity(button).despawn();
+                in_items.remove(&taste);
+            }
+            _ => {}
+        }
+        if let Some(button) = in_items.get(&taste) {
+            relabel(commands, *button, model.taste_label.clone(), colors.muted);
+        }
+        let Some(&entity) = in_items.get(&CraftPart::Item(item.key)) else { continue };
         relabel(commands, entity, two_lines(&item.name, &item.text), if item.matches { colors.better } else { colors.text });
         commands.entity(entity).insert(classes("sf-craft-item", &[("matches", item.matches)]));
     }

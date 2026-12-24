@@ -6,7 +6,7 @@
 > from what each thing is (traits with strengths, in text files), a few rules (powers) and special combinations (outcomes
 > that name their items). Food, potions, arrows, coatings and bombs are the same code with other files. A notebook writes
 > down what worked. A game with rules of its own (Morrowind's potions) stages by the same `Way` and keeps its formulas.
-> Built: the core, `sf_crafting`; Morrowind's potions are staged by it; the screen for any way, with the notebook's pages (CR3); a host of the mixing in `sf_sample`, its notebook in the save (CR4). Not built: tasting, pages as items, using what was made, making in the world. Read next: "How a mix is worked out", "Build plan".
+> Built: the core, `sf_crafting`; Morrowind's potions are staged by it; the screen for any way, with the notebook's pages (CR3); a host of the mixing in `sf_sample`, its notebook in the save (CR4); tasting (CR5, first half). Not built: pages as items, using what was made, making in the world. Read next: "How a mix is worked out", "Build plan".
 
 Replaces the spec of 2026-11-10 ([archive](archive/crafting-sessions-2026-11-10.md)), of which only "Created records" was
 built. Enchanting, spellmaking and soul gems are no longer here: [magic.md](magic.md).
@@ -45,7 +45,7 @@ patches), `sf_effects::Tag` (dotted names), `sf_rpg` (`Inventory`, `StackId`, `A
 | Kind | Says | Fields |
 |---|---|---|
 | `sf.craft.traits` | what a thing is; the id is the item's | `{"food": 1, "temper.warm": 3}`: tag to strength, over 0 |
-| `sf.craft.way` | where things are thrown together | `label`, `places`, `least`, `twins` (the same thing twice), `accepts`, `quality` (no skill, master), `otherwise` |
+| `sf.craft.way` | where things are thrown together | `label`, `places`, `least`, `twins` (the same thing twice), `accepts`, `quality` (no skill, master), `otherwise`, `taste` (the word for trying a piece there) |
 | `sf.craft.outcome` | what can come out | `ways`, `order`, `needs`, `total`, `without`, `item`, `is`, `amount`, `more` |
 | `sf.craft.power` | what a made thing can do | `label`, `on`, `from`, `combine`, `base`, `boost`, `clash`, `fixed`, `step`, `most` |
 | `sf.craft.page` | a page to find | `way`, `items` |
@@ -83,6 +83,14 @@ call their own formulas in between (`mw_rpg_bevy::alchemy`, `Brew` holds a `Stag
 tells the traits that had a part. A page found stands there untried and teaches no traits. `expect` says what can be told
 beforehand: everything on a page, else only the powers fed by a trait the player knows.
 (One trait per taste: decided by the agents, owner to confirm.)
+
+A taste is carried out by `Staged::taste`, all or nothing: it takes one piece, tells the trait, and the places follow (`settle`). With nothing
+more to learn it is refused (`Refusal::Known`) and no piece is lost. The screen has a button for it beside each item that still has something
+to tell; an item one knows, and a host that offers none, shows no button.
+
+What may be tried is data, not a list of items: the way's `taste` names the word for it, and everything that goes into that way can be tried
+there. So the pot, which takes no barb, never offers to taste one; at the bench one "tries out" a barb or a powder. A way without `taste` (as
+Morrowind's) tries nothing. Trying asks no question first and has no effect on the taster. (Decided by the agents, owner to confirm.)
 
 ## What a made thing is
 
@@ -156,7 +164,8 @@ A mix is arithmetic over at most a handful of things and is worked out when a pl
 | CR2 | Morrowind's potions on it: `mw.alchemy` a `Way` record (4 places, 2 at least, no twins, no `otherwise`), `mw_rpg_bevy::alchemy` stages with `Staged`; its formulas, roll and tests unchanged; the old staging deleted | built 2026-12-24 |
 | CR3 | The view for any way: `sf_ui_screens::craft_screen` has no rules already; it has the notebook's pages under the items (a page asks to be staged) and no name row where a way needs none; "?" for what cannot be told is the app's text | built 2026-12-24, no host shows pages yet |
 | CR4 | `sf_sample/src/making.rs`: tables as records, the screen, made-up food, potions, arrows and bombs by files; the notebook in the save (version 3); one more kind by a mod's files alone (test `a_fifth_kind_is_files_alone`). For every game: `Staged::fill` (a page), `Staged::make` (carry out, all or nothing) | built 2026-12-24, not seen |
-| CR5 | Tasting as a verb; pages as items | open |
+| CR5a | Tasting: `Staged::taste`, a button beside each item on the screen, the way's `taste` (test `a_taste_costs_a_piece_and_tells_what_the_thing_is`) | built 2026-12-24, not seen |
+| CR5b | Pages as items: an item that carries a `sf.craft.page` is read, `Notebook::find` | open |
 | CR6 | In the world: a pot on a fire, things in the hand or lying there as ingredients | open |
 
 Everything visible is off in the game until the owner has seen it.

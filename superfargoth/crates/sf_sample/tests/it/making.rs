@@ -138,6 +138,35 @@ fn an_odd_mix_gives_the_fallback_and_the_skill_is_the_tunable_s() {
     assert_eq!(run.pieces("sample/bomb"), [(1, power("sample/bursts", 8.0))]);
 }
 
+#[test]
+fn a_taste_costs_a_piece_and_tells_what_the_thing_is() {
+    let mut run = supplied(None);
+    run.use_at(KeyCode::KeyA, "Make things at Pot");
+    let first = run.model();
+    assert!(first.taste_label == "Taste" && first.items.iter().all(|i| i.taste), "{first:?}");
+    run.put(&["Emberleaf"]);
+    (0..5).for_each(|_| _ = run.wish(CraftIntent::More));
+    let leaf = first.items[0].key;
+    let tasted = run.wish(CraftIntent::Taste(leaf));
+    assert_eq!((tasted.note.as_str(), run.pieces("sample/emberleaf")), ("Emberleaf: warms", vec![(5, Attrs::new())]));
+    assert_eq!((tasted.amount.as_str(), tasted.slots[0].text.as_str()), ("Times: 5 of 5", "Emberleaf"), "the places follow");
+    assert_eq!(tasted.items.iter().find(|i| i.key == leaf).map(|i| (i.text.as_str(), i.taste)), Some(("?, warms", true)));
+    let known = run.wish(CraftIntent::Taste(leaf));
+    assert_eq!((known.note.as_str(), known.items.iter().any(|i| i.key == leaf && i.taste)), ("Emberleaf: herb", false));
+    assert_eq!(run.wish(CraftIntent::Taste(leaf)).note, "There is nothing more to learn of it");
+    assert_eq!(run.pieces("sample/emberleaf"), [(4, Attrs::new())], "and no piece is lost for nothing");
+
+    // At the bench a barb is tried out, which the pot does not take. With the keys alone.
+    run.tap(KeyCode::Escape);
+    run.use_at(KeyCode::KeyD, "Make things at Bench");
+    let bench = run.model();
+    assert!(bench.taste_label == "Try out" && bench.items[0].name == "Barb (6)", "{bench:?}");
+    run.tap(KeyCode::ArrowRight);
+    run.tap(KeyCode::Enter);
+    let tried = run.model();
+    assert_eq!((tried.note.as_str(), tried.items[0].name.as_str(), tried.items[0].taste), ("Barb: sharp", "Barb (5)", false));
+}
+
 /// When each making system last ran.
 fn ran(run: &Run) -> Vec<bevy::ecs::change_detection::Tick> {
     let schedule = run.app.world().resource::<Schedules>().get(Update).expect("a frame");

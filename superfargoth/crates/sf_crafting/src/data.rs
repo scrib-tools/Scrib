@@ -69,6 +69,10 @@ pub struct Way {
     /// rules and not by [`crate::Making`].
     #[serde(default)]
     pub otherwise: Option<String>,
+    /// What trying a piece of a thing is called here, a key of the game's words: at a pot one tastes, at a bench one tries out.
+    /// Everything that goes in can be tried ([`crate::Staged::taste`]). None: nothing is tried here.
+    #[serde(default)]
+    pub taste: Option<String>,
 }
 
 const fn one() -> u8 {

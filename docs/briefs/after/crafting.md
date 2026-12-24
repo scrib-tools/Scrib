@@ -22,15 +22,19 @@ Clippy with all targets on these four. Both censuses, wiki refs.
 No test of its own: a save of `State` version 2 (the step from 1 has one and passes through it).
 
 ## Next, in this order
-1. **CR5, tasting:** a verb on an item in the screen or the bag that costs a piece and calls `Notebook::taste`. Until then a trait that feeds no
-   power (`food`, `shaft`) stays "?". `CraftIntent` has no such intent yet; a new key is the owner's call, so a button on the screen first.
-2. **CR5, pages as items** (`Notebook::find`): a found page is read and stands in the notebook. The notebook in a save is done.
+1. ~~CR5a, tasting~~ built 2026-12-24 (spec "The notebook"), not seen. For the look: is "Taste" / "Try out" beside every item too much?
+2. **CR5b, pages as items** (`Notebook::find`), not begun. A plan from reading the code, nothing of it tried:
+   - `sample.item` gets `page: Option<String>`, the `sf.craft.page` that is read from it; `Tables::read` refuses one that is not there.
+   - The verb: no new key. Picked up (E) or found in a crate it is in the bag; choosing it in the list (`list.rs` `choose`) takes it in the hand
+     and reads it, and a line (`Toasts`) says what it told, or that one knows it already. It is not used up. Its row's `detail` can say so.
+   - One page in the level `making`; tests: a made-up mod's page lying there and one in a crate, a known page read again, F5 and F9.
 3. The sample's list of what one has does not say how two stacks of one item differ in their powers.
 4. Eating, throwing and shooting what was made: a verb each. Look first at how shipped games do it: the game sites tried were blocked in the
    cloud (uesp.net, zelda.fandom.com, zeldadungeon.net, alphr.com).
 5. CR6 in the world: a pot on a fire, things in the hand or lying there.
 
 ## Decided by the agents, owner to confirm
+- What may be tasted: everything that goes into a way that has a word for it (`taste`); no question first, no effect on the taster.
 - Opposites weaken each other; in Zelda two different effects wipe each other out.
 - One taste tells one trait, the strongest not yet known.
 - An unknown result is one "?": neither how many pieces nor how many powers. Powers fed by a known trait are named.
@@ -38,6 +42,6 @@ No test of its own: a save of `State` version 2 (the step from 1 has one and pas
 - The sample's character has no skills: `sample.making.skill` (0.5, a guess) stands for it.
 
 ## Lines for the shared files
-- CHANGELOG: `2026-12-24 Making things: throw things together at a table and something comes out, with a notebook, all by text files (sf_crafting, CR1); Morrowind's potions are staged by it (CR2); the making screen shows pages (CR3); a pot and a bench in the sample, level "making" (CR4).`
+- CHANGELOG: `2026-12-24 Making things: throw things together at a table and something comes out, with a notebook, all by text files (sf_crafting, CR1); Morrowind's potions are staged by it (CR2); the making screen shows pages (CR3); a pot and a bench in the sample, level "making" (CR4); a taste tells what a thing is (CR5a).`
 - DECISIONS: `2026-12-24 (owner) Crafting: mix freely with a notebook; learn by tasting and mixing; low skill gives a weaker result, never a lost one; anywhere, better at a good table; one general way for food, potions, arrows and bombs, not potions only.`
-- ROADMAP 2.7: `crafting core CR1 [x], potions moved onto it CR2 [x], screen CR3 [x], sample CR4 [x], tasting and pages CR5 [ ], in the world CR6 [ ]`.
+- ROADMAP 2.7: `crafting core CR1 [x], potions moved onto it CR2 [x], screen CR3 [x], sample CR4 [x], tasting CR5a [x], pages as items CR5b [ ], in the world CR6 [ ]`.

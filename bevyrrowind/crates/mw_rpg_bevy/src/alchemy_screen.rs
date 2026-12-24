@@ -54,8 +54,8 @@ fn forward(
                 Ok(stack) => AlchemyRequest::Fill(StackId(stack)),
                 Err(_) => continue,
             },
-            // Brewing shows no pages.
-            CraftIntent::Page(_) => continue,
+            // Brewing shows no pages and offers no taste.
+            CraftIntent::Page(_) | CraftIntent::Taste(_) => continue,
             CraftIntent::Remove(slot) => AlchemyRequest::Clear(*slot),
             CraftIntent::Name(name) => AlchemyRequest::Name(name.clone()),
             CraftIntent::Less => AlchemyRequest::Count(count.saturating_sub(1)),
@@ -126,6 +126,7 @@ fn model(brewer: &Brewer, brew: &Brew) -> CraftScreenModel {
             name: pieces(&ingredient.name, count),
             text: text.collect::<Vec<_>>().join(", "),
             matches: effects.iter().flatten().any(|key| known.contains(key)),
+            taste: false,
         });
     }
     items.sort_by(|a, b| a.name.cmp(&b.name).then(a.key.cmp(&b.key)));

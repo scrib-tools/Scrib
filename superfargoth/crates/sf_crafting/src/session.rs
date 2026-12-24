@@ -37,8 +37,10 @@ pub enum Refusal {
     TooFew,
     /// The result does not fit in with what is carried.
     NoRoom,
-    /// The way is not there, or is worked out by the game's own rules ([`Way::otherwise`]).
+    /// The way is not there, is worked out by the game's own rules ([`Way::otherwise`]), or tries nothing ([`Way::taste`]).
     NoWay,
+    /// The player knows all there is to know of it.
+    Known,
 }
 
 /// The filled places and how many times to make it.

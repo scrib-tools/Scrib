@@ -1,6 +1,6 @@
 //! What one player has learned (crafting.md "The notebook"). A save keeps it as it is.
 //!
-//! - **Tasting** a thing tells its strongest trait not yet known. It costs the piece; the game takes it.
+//! - **Tasting** a thing tells its strongest trait not yet known. It costs the piece ([`crate::Staged::taste`]).
 //! - **A mix** writes its page and tells, of each thing in it, the traits that had a part.
 //! - **A page found** stands in the notebook like one written, but teaches no traits until it is tried.
 
@@ -58,12 +58,18 @@ impl Notebook {
         self.pages.get(&key(way, items))
     }
 
-    /// The trait a taste of `item` tells; `None`: there is nothing more to learn.
-    pub fn taste(&mut self, making: &Making, item: &RecordId) -> Option<Tag> {
+    /// The trait the next taste of `item` tells; `None`: there is nothing more to learn.
+    #[must_use]
+    pub fn untold<'a>(&self, making: &'a Making, item: &RecordId) -> Option<&'a Tag> {
         let known = self.known.get(item);
         let hidden = making.traits(item)?.0.iter().filter(|(t, _)| known.is_none_or(|k| !k.contains(*t)));
         // The first of the strongest.
-        let (tag, _) = hidden.reduce(|best, next| if next.1 > best.1 { next } else { best })?;
+        hidden.reduce(|best, next| if next.1 > best.1 { next } else { best }).map(|(tag, _)| tag)
+    }
+
+    /// Learns what a taste of `item` tells ([`Self::untold`]). The piece is taken by [`crate::Staged::taste`].
+    pub fn taste(&mut self, making: &Making, item: &RecordId) -> Option<Tag> {
+        let tag = self.untold(making, item)?;
         self.known.entry(item.clone()).or_default().insert(tag.clone());
         Some(tag.clone())
     }

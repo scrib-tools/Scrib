@@ -24,7 +24,7 @@ pub const WAY: &str = "mw.alchemy"; // content: code (the one way that is worked
 #[must_use]
 pub fn usual_way() -> Way {
     // tunables: const (Morrowind's rule; the record is what a mod changes)
-    Way { label: "alchemy-title".to_owned(), places: 4, least: 2, twins: false, accepts: Vec::new(), quality: (1.0, 1.0), otherwise: None }
+    Way { label: "alchemy-title".to_owned(), places: 4, least: 2, twins: false, accepts: Vec::new(), quality: (1.0, 1.0), otherwise: None, taste: None }
 }
 
 /// The effects of a potion a brewer can ever tell (`knownEffect`).

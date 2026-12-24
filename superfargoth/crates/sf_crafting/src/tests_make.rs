@@ -1,3 +1,4 @@
+use sf_effects::Tag;
 use sf_records::RecordId;
 use sf_rpg::{AttrValue, Attrs, EquipPlacement, EquipRules, ItemStack, Loadout, SlotId, StackId};
 
@@ -93,4 +94,29 @@ fn a_page_fills_the_places() {
     assert_eq!(mix.slots, [s[2]], "not the one in the hand");
     mix.fill(pot, &bag, &ids(&["emberleaf", "emberleaf"]), fits).unwrap();
     assert_eq!(mix.slots.len(), 2, "but that one too when it takes both");
+}
+
+#[test]
+fn a_taste_costs_a_piece_tells_a_trait_and_the_places_follow() {
+    let (m, mut book) = (things(), Notebook::default());
+    let (mut bag, s) = bag(&[("rootle", 4), ("slowsalt", 1)]);
+    let mut mix = staged(&[s[0], s[0], s[1]], 2);
+    let taste = |mix: &mut Staged, way: &str, stack, bag: &mut Loadout, book: &mut Notebook| mix.taste(&m, &RecordId::new(way), stack, bag, book).map(|(item, tag)| (item.to_string(), tag));
+    let told = |item: &str, tag: &str| Ok((item.to_owned(), Tag::new(tag)));
+    assert_eq!(taste(&mut mix, "pot", s[0], &mut bag, &mut book), told("rootle", "healing"));
+    assert_eq!((has(&bag), &mix), (vec![("rootle", 3), ("slowsalt", 1)], &staged(&[s[0], s[0], s[1]], 1)), "three are enough for one time");
+    assert_eq!(taste(&mut mix, "pot", s[0], &mut bag, &mut book), told("rootle", "food"));
+    assert_eq!(taste(&mut mix, "pot", s[0], &mut bag, &mut book), told("rootle", "taste.sweet"));
+    assert_eq!((has(&bag), &mix), (vec![("rootle", 1), ("slowsalt", 1)], &staged(&[s[0], s[1]], 1)));
+
+    // The last piece stays: there is nothing more to learn. Nor is one lost where nothing is tried, or of what is not there.
+    let before = (bag.clone(), mix.clone(), book.clone());
+    for (way, stack, why) in [("pot", s[0], Refusal::Known), ("bench", s[1], Refusal::NoWay), ("oven", s[1], Refusal::NoWay), ("pot", StackId(99), Refusal::Gone)] {
+        assert_eq!(taste(&mut mix, way, stack, &mut bag, &mut book), Err(why));
+        assert_eq!((&bag, &mix, &book), (&before.0, &before.1, &before.2), "{why:?} changed something");
+    }
+    let nameless = bag.add(RecordId::new("old boot"), 1, Attrs::new()).unwrap();
+    assert_eq!(taste(&mut mix, "pot", nameless, &mut bag, &mut book), Err(Refusal::Known), "no record says what it is");
+    assert_eq!(taste(&mut mix, "pot", s[1], &mut bag, &mut book), told("slowsalt", "lasting"), "two as strong: the first");
+    assert_eq!((has(&bag), &mix), (vec![("rootle", 1), ("old boot", 1)], &staged(&[s[0]], 1)), "a last piece leaves its place");
 }

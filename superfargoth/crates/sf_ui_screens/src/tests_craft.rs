@@ -18,7 +18,7 @@ struct Got(Vec<CraftIntent>);
 /// `items` carried, `used` of four places filled.
 pub(super) fn model(items: &[u64], used: usize) -> CraftScreenModel {
     CraftScreenModel {
-        items: items.iter().map(|k| CraftItemView { key: *k, name: format!("Thing {k}"), text: "Warm, ?".into(), matches: *k == 2 }).collect(),
+        items: items.iter().map(|k| CraftItemView { key: *k, name: format!("Thing {k}"), text: "Warm, ?".into(), matches: *k == 2, taste: false }).collect(),
         no_items: "Nothing left".into(),
         slots: (0..4).map(|n| CraftSlotView { text: format!("Place {n}"), filled: n < used }).collect(),
         result: vec!["Warm, 5 points".into()],
@@ -203,7 +203,9 @@ fn size(ui: &Ui, entity: Entity) -> Vec2 {
 /// The scrolled box around an entry of the left column.
 fn box_of(ui: &Ui, root: Entity, part: CraftPart) -> Entity {
     let up = |e| ui.world().get::<ChildOf>(e).unwrap().parent();
-    up(up(entity(ui, root, part).unwrap()))
+    // An item stands in a line of its own.
+    let entry = entity(ui, root, part).unwrap();
+    up(up(if matches!(part, CraftPart::Item(_)) { up(entry) } else { entry }))
 }
 
 /// The upper and the lower edge on the screen.
@@ -234,6 +236,66 @@ fn craft_the_pad_walks_items_then_pages_then_the_right_side() {
     }
     let text = ui.text_of(root);
     assert!(text.contains("Notebook") && text.contains("Page 9\nThing 1, Thing 2"), "{text}");
+    assert_eq!(got(&mut ui), []);
+}
+
+/// With a taste for the items `tasted`.
+fn with_tastes(model: CraftScreenModel, tasted: &[u64]) -> CraftScreenModel {
+    let items = model.items.iter().map(|i| CraftItemView { taste: tasted.contains(&i.key), ..i.clone() }).collect();
+    CraftScreenModel { taste_label: "Taste".into(), items, ..model }
+}
+
+#[test]
+fn craft_a_taste_is_reached_by_pad_keys_and_mouse() {
+    use CraftPart::{Item, Make, Page, Taste};
+    use GamepadButton::{DPadDown as Down, DPadLeft as Left, DPadRight as Right, DPadUp as Up};
+    let (mut ui, root) = craft_ui(with_pages(with_tastes(model(&[1, 2, 3, 4], 2), &[1, 2, 4]), &[(1, true)]));
+    let mut seen = Vec::new();
+    for button in [Right, Down, Down, Down, Right, Up, Right, Right, Left, Down, Down] {
+        ui.tap(button);
+        seen.push(at(&ui, root));
+    }
+    assert_eq!(seen, [Taste(1), Taste(2), Item(3), Item(4), Taste(4), Item(3), Make, CraftPart::Close, Make, CraftPart::Close, CraftPart::Close]);
+    ui.tap(Left);
+    ui.tap(Left);
+    assert_eq!(at(&ui, root), Item(3), "back where the list was left");
+    ui.tap(Up);
+    ui.tap(Right);
+    assert_eq!((at(&ui, root), got(&mut ui)), (Taste(2), vec![]));
+    ui.tap(GamepadButton::South);
+    key(&mut ui, KeyCode::Enter, Key::Enter);
+    assert_eq!(got(&mut ui), [CraftIntent::Taste(2), CraftIntent::Taste(2)]);
+    // Its button beside the item: a click there is no click on the item.
+    let (item, taste) = (entity(&ui, root, Item(1)).unwrap(), entity(&ui, root, Taste(1)).unwrap());
+    let x = |e| ui.world().get::<UiGlobalTransform>(e).unwrap().translation.x;
+    assert!(size(&ui, taste).min_element() > 0.0 && x(item) + size(&ui, item).x / 2.0 <= x(taste) - size(&ui, taste).x / 2.0);
+    ui.world_mut().trigger(Activate { entity: taste });
+    ui.frames(2);
+    assert_eq!((got(&mut ui), at(&ui, root)), (vec![CraftIntent::Taste(1)], Taste(1)));
+    // Down from the last one there is a page.
+    for button in [Down, Down, Down, Right, Down] {
+        ui.tap(button);
+    }
+    assert_eq!(at(&ui, root), Page(1));
+}
+
+#[test]
+fn craft_the_focus_follows_a_taste_that_goes() {
+    use CraftPart::{Item, Taste};
+    let (mut ui, root) = craft_ui(with_tastes(model(&[1, 2], 0), &[1, 2]));
+    ui.tap(GamepadButton::DPadRight);
+    let button = entity(&ui, root, Taste(1)).unwrap();
+    answer(&mut ui, root, with_tastes(CraftScreenModel { note: "Warm".into(), ..model(&[1, 2], 0) }, &[1, 2]));
+    assert_eq!((at(&ui, root), entity(&ui, root, Taste(1))), (Taste(1), Some(button)), "there is more to learn");
+    answer(&mut ui, root, with_tastes(model(&[1, 2], 0), &[2]));
+    assert_eq!((at(&ui, root), entity(&ui, root, Taste(1))), (Item(1), None));
+    assert!(ui.world().get_entity(button).is_err());
+    ui.tap(GamepadButton::DPadDown);
+    ui.tap(GamepadButton::DPadRight);
+    assert_eq!(at(&ui, root), Taste(2));
+    answer(&mut ui, root, with_tastes(model(&[1], 0), &[]));
+    assert_eq!(at(&ui, root), Item(1), "the last piece went");
+    assert_eq!(part_named(&mut ui, "sf-craft-taste"), []);
     assert_eq!(got(&mut ui), []);
 }
 

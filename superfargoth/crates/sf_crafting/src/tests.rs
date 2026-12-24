@@ -1,6 +1,6 @@
 use sf_effects::Tag;
 use sf_records::{RecordDb, RecordFormat, RecordId, apply_record_file};
-use sf_rpg::{Attrs, Inventory, StackId};
+use sf_rpg::{Attrs, Inventory, Loadout, StackId};
 
 use crate::{Expected, Made, Maker, Making, Notebook, Refusal, Staged, register_kinds};
 
@@ -16,7 +16,7 @@ const THINGS: &str = r#"[
   define(kind: "sf.craft.traits", id: "fizzpowder", value: {"explosive": 5}),
   define(kind: "sf.craft.traits", id: "lampfat", value: {"oily": 2, "flammable": 1}),
 
-  define(kind: "sf.craft.way", id: "pot", value: (label: "way-pot", places: 5, quality: (0.5, 1.0), otherwise: Some("mush"))),
+  define(kind: "sf.craft.way", id: "pot", value: (label: "way-pot", places: 5, quality: (0.5, 1.0), otherwise: Some("mush"), taste: Some("taste"))),
   define(kind: "sf.craft.way", id: "bench", value: (label: "way-bench", places: 3, otherwise: Some("bundle"))),
 
   define(kind: "sf.craft.outcome", id: "mush", value: (item: "mush", is: ["food"])),
@@ -220,13 +220,17 @@ fn the_notebook_learns_by_tasting_mixing_and_pages() {
 #[test]
 fn staging_moves_nothing_and_follows_the_stacks() {
     let text = r#"[
-      define(kind: "sf.craft.way", id: "small", value: (label: "s", places: 3, least: 2, accepts: ["food", "herb"], otherwise: Some("mush"))),
+      define(kind: "sf.craft.way", id: "small", value: (label: "s", places: 3, least: 2, accepts: ["food", "herb"], otherwise: Some("mush"), taste: Some("taste"))),
       define(kind: "sf.craft.way", id: "strict", value: (label: "s", places: 3, twins: false, otherwise: Some("mush"))),
     ]"#; // content: code (test fixture)
     let (m, _) = read(&[THINGS, text]);
     let mut bag = Inventory::default();
     let mut put = |item: &str, count| bag.add(RecordId::new(item), count, Attrs::new()).unwrap();
     let (rootle, leaf, boot) = (put("rootle", 5), put("emberleaf", 1), put("old boot", 1));
+    let mut loadout = Loadout::new();
+    let odd = loadout.add(RecordId::new("barb"), 1, Attrs::new()).unwrap();
+    let tried = Staged::default().taste(&m, &RecordId::new("small"), odd, &mut loadout, &mut Notebook::default());
+    assert_eq!((tried, loadout.inventory().stacks().len()), (Err(Refusal::Unfit), 1), "only what goes in can be tried");
     let (small, strict) = (m.way(&RecordId::new("small")).unwrap(), m.way(&RecordId::new("strict")).unwrap());
     let fits = |item: &RecordId| m.fits(small, item);
 

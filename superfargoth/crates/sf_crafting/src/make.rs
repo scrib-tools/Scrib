@@ -1,6 +1,7 @@
-//! Carrying a make out, the same for every game whose items are plain records (crafting.md "What a made thing is").
+//! Carrying a make or a taste out, the same for every game whose items are plain records (crafting.md "What a made thing is").
 
-use sf_rpg::{AttrValue, Attrs, Loadout};
+use sf_effects::Tag;
+use sf_rpg::{AttrValue, Attrs, Loadout, StackId};
 use sf_records::RecordId;
 
 use crate::mix::{Made, Maker, Making};
@@ -50,5 +51,25 @@ impl Staged {
         let new = book.write(making, way, &items, &made);
         self.settle(bag.inventory());
         Ok(Done { made, pieces, new })
+    }
+
+    /// Tries one piece of `stack` where [`Way::taste`](crate::Way::taste) lets one: the piece leaves `bag`, `book` learns one
+    /// trait of the item, and the places follow what is left.
+    ///
+    /// # Errors
+    /// Why not; then nothing has changed. [`Refusal::Known`]: no piece is used up to learn nothing.
+    pub fn taste(&mut self, making: &Making, way: &RecordId, stack: StackId, bag: &mut Loadout, book: &mut Notebook) -> Result<(RecordId, Tag), Refusal> {
+        let way = making.way(way).filter(|w| w.taste.is_some()).ok_or(Refusal::NoWay)?;
+        let item = bag.inventory().get(stack).ok_or(Refusal::Gone)?.item.clone();
+        if !making.fits(way, &item) {
+            return Err(Refusal::Unfit);
+        }
+        // On a copy: a refusal leaves the bag whole.
+        let mut after = bag.clone();
+        after.take(stack, 1).map_err(|_| Refusal::Gone)?;
+        let tag = book.taste(making, &item).ok_or(Refusal::Known)?;
+        *bag = after;
+        self.settle(bag.inventory());
+        Ok((item, tag))
     }
 }

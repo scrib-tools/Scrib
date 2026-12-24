@@ -422,12 +422,13 @@ fn service_list(w: &mut World, long: bool) -> Entity {
 /// A making screen: things to add, pages under them, four places, a result of some lines.
 fn craft(w: &mut World, long: bool) -> Entity {
     let button = |plain| pick(long, plain, LONG_BUTTON);
-    let item = |i: usize| CraftItemView { key: i as u64, name: name(long, i, "Herb"), text: name(long, i + 1, "Warm, ?"), matches: i == 1 };
+    let item = |i: usize| CraftItemView { key: i as u64, name: name(long, i, "Herb"), text: name(long, i + 1, "Warm, ?"), matches: i == 1, taste: i.is_multiple_of(2) };
     let page = |i: usize| CraftPageView { key: i as u64, name: name(long, i, "Stew"), text: name(long, i + 1, "Herb, Root"), ready: i != 1 };
     let model = CraftScreenModel {
         heading: name(long, 0, "Cooking"),
         items_title: button("Carried"),
         items: (0..12).map(item).collect(),
+        taste_label: button("Taste"),
         pages_title: button("Notebook"),
         pages: (0..6).map(page).collect(),
         slots: (0..4).map(|i| CraftSlotView { text: name(long, i, "Empty place"), filled: i < 2 }).collect(),
