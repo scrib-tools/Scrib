@@ -4783,6 +4783,8 @@ mod tests_craft;
 mod tests_compose;
 #[path = "tests_sweet_spot.rs"]
 mod sweet_spot;
+#[path = "tests_list.rs"]
+mod tests_list;
 #[path = "tests_sheet.rs"]
 mod tests_sheet;
 #[path = "tests_standing.rs"]

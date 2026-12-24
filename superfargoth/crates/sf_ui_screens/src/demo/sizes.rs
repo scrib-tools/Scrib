@@ -28,7 +28,7 @@ use crate::{
     ComposeScreen, ComposeScreenModel, ComposeTotal, ComposeValue, CraftItemView, CraftScreen, CraftScreenModel, CraftSlotView,
     DeathScreen, DeathScreenModel, DialogueScreen,
     HudEditScreen, HudMarks, HudScreen, InventoryLayout, InventoryScreen, JournalUi, KeybindsScreen, LevelUpRow, LevelUpScreen,
-    LevelUpScreenModel, LoadingModel, LoadingScreen, MainMenuScreen, MapLabel, MapScreen, OptionKind, OptionsModel, OptionsScreen,
+    LevelUpScreenModel, DetailBlock, DetailLine, ListDetail, ListGroup, ListPicture, ListRow, ListScreen, ListScreenModel, LoadingModel, LoadingScreen, MainMenuScreen, MapLabel, MapScreen, OptionKind, OptionsModel, OptionsScreen,
     PauseMenuModel, PauseMenuScreen, QuestLine, QuestLineView, ReplyPanelView, RestScreen, RestScreenModel, SaveEntryView, SaveLoadMode,
     SaveLoadModel, SaveLoadScreen, ScreenLabels, ServiceListScreen, SetupFolder, SetupFolderPage, SetupLabels, SetupPage, SetupScreen, SheetRow, SheetScreen, SheetScreenModel, SheetSectionView,
     SweetSpotFeel, SweetSpotModel, SweetSpotScreen, TradeScreen,
@@ -226,6 +226,10 @@ pub const VIEWS: &[SizeCase] = &[
     SizeCase { name: "map", open: map },
     SizeCase { name: "sweet spot", open: sweet_spot },
     SizeCase { name: "sheet", open: sheet },
+    SizeCase { name: "list", open: |w, long| list(w, long, 12) },
+    SizeCase { name: "list one", open: |w, long| list(w, long, 1) },
+    SizeCase { name: "list fifty", open: |w, long| list(w, long, 50) },
+    SizeCase { name: "list empty", open: |w, long| list(w, long, 0) },
 ];
 /// The menus.
 pub const MENUS: &[SizeCase] = &[
@@ -500,6 +504,46 @@ fn sheet(w: &mut World, long: bool) -> Entity {
     let section = |i, n: usize| SheetSectionView { title: name(long, i, "Few"), rows: (0..n).map(row).collect() };
     let model = SheetScreenModel { heading: name(long, 0, "Ash"), about: name(long, 1, "Of nowhere"), columns: vec![vec![section(0, 2)], vec![section(2, 30)], vec![section(1, 4)]] };
     open(w, "lockpick", SheetScreen::new(model))
+}
+
+/// A list of `count` rows in groups of up to five, and what is chosen in it: a picture of a model, a note, numbers with a bar, parts with pictures and side notes.
+fn list(w: &mut World, long: bool, count: usize) -> Entity {
+    let button = |plain| pick(long, plain, LONG_BUTTON);
+    let picture = |model: bool| {
+        let item = sf_ui_inventory::PictureSubject { category: id("misc"), keywords: Vec::new(), model: model.then(|| "demo/lantern.glb".to_owned()) };
+        ListPicture { icon: Some("demo/all.png".into()), item: Some(item) }
+    };
+    let about = pick(long, "5 to 10 points, for 5 s, on touch", LONG_NAME);
+    let part = |i: usize| DetailLine { picture: Some(picture(false)), name: name(long, i, "Warmth"), about: about.clone(), ..DetailLine::default() };
+    let facts = vec![
+        DetailLine { name: button("Cost"), value: "12".into(), ..DetailLine::default() },
+        DetailLine { name: button("Condition"), value: "30 of 100".into(), fraction: Some(0.3), ..DetailLine::default() },
+    ];
+    let detail = |i: usize| ListDetail {
+        over: name(long, i + 1, "Hearth"),
+        notes: if i == 2 { vec![name(long, i, "Nothing comes of it.")] } else { Vec::new() },
+        blocks: vec![DetailBlock { title: String::new(), lines: facts.clone() }, DetailBlock { title: button("What it does"), lines: (0..=i % 3).map(part).collect() }],
+    };
+    let row = |i: usize| ListRow {
+        key: i.to_string(),
+        picture: (i % 4 != 3).then(|| picture(i % 2 == 0)),
+        name: name(long, i, "Lantern"),
+        value: (i * 7).to_string(),
+        chosen: i == 1,
+        muted: i == 2,
+        detail: detail(i),
+    };
+    let rows: Vec<usize> = (0..count).collect();
+    let group = |(i, rows): (usize, &[usize])| ListGroup { title: name(long, i, "Hearth"), value_title: button("Cost"), rows: rows.iter().map(|i| row(*i)).collect() };
+    let model = ListScreenModel {
+        title: name(long, 0, "Crafts"),
+        about: name(long, 1, "Of nowhere"),
+        groups: rows.chunks(5).enumerate().map(group).collect(),
+        empty: pick(long, "You know no craft.", &description()),
+        rest: ListDetail::default(),
+        act: button("Make ready"),
+    };
+    open(w, "lockpick", ListScreen::new(model))
 }
 
 /// Every shared part of `kit.rs` on one full screen, in each of its states.
