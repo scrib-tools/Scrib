@@ -36,6 +36,11 @@ or `lock.by_hand` on and a lockpick on a locked chest.
 
 **Pictures** of `list`, `craft` (all states, quiet): no text cut, overlapping or off the screen. The one finding, "moves on hover" of `sf-list-head`, is the right side showing the row under the mouse.
 
+**Ran green on the merge with `claude/ui`, 24 December 23:15 UTC:** clippy `-D warnings` of `sf_ui_screens`, `mw_rpg_bevy`, `mw_crime_bevy`, `mw_exterior_bevy`; tests by name of `sf_ui_screens`
+(list, craft, sweet spot, legend, sizes, idle, map), `mw_crime_bevy` (locks, idle), the Magic test of `mw_exterior_bevy`. On the merge before (22:00): `mw_rpg_bevy` (magic, repair, recharging,
+alchemy, item magic) and `mw_boot_bevy` `ui_theme`. **Not run:** any scene in the game; the lock picked by hand over the real data (`with_the_ui_a_lock_is_picked_by_hand` ends at once without the install,
+as in the cloud); pictures since the last two merges and since the hint of the lock moved to its own line.
+
 **Next.**
 1. **Map** (`S/map_screen.rs`, `R/map_ui.rs`), decided, not built:
    - The line of keys now shows for mouse and keys too (`menu`): zoom and Back are named and can be clicked. Nothing to build for that here.
