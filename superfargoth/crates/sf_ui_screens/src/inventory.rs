@@ -451,6 +451,8 @@ struct CellSlot {
 struct RowSlot {
     entity: Entity,
     cells: Vec<CellSlot>,
+    /// Bound to a grid row now; a released row stays hidden with what its cells showed last.
+    bound: bool,
 }
 
 /// The screen's parts and pools.
@@ -732,16 +734,16 @@ impl GridPane {
     }
 
     pub(crate) fn cell_of(&self, stack: StackId) -> Option<Entity> {
-        self.rows
-            .iter()
-            .flat_map(|r| &r.cells)
-            .find(|c| c.bound.is_some_and(|b| b.0 == stack))
-            .map(|c| c.entity)
+        self.slot_of(stack).map(|c| c.entity)
     }
 
     /// The picture of `stack`'s cell, if it is in the window.
     pub(crate) fn icon_of(&self, stack: StackId) -> Option<Entity> {
-        self.rows.iter().flat_map(|r| &r.cells).find(|c| c.bound.is_some_and(|b| b.0 == stack)).map(|c| c.icon)
+        self.slot_of(stack).map(|c| c.icon)
+    }
+
+    fn slot_of(&self, stack: StackId) -> Option<&CellSlot> {
+        self.rows.iter().filter(|r| r.bound).flat_map(|r| &r.cells).find(|c| c.bound.is_some_and(|b| b.0 == stack))
     }
 
     /// The stack `cell` shows now.
@@ -797,10 +799,11 @@ impl GridPane {
         held: Option<StackId>,
     ) -> Option<Entity> {
         for slot in &frame.released {
-            if let Some(row) = self.rows.get(*slot)
-                && let Ok(mut node) = nodes.get_mut(row.entity)
-            {
-                show(&mut node, false);
+            if let Some(row) = self.rows.get_mut(*slot) {
+                row.bound = false;
+                if let Ok(mut node) = nodes.get_mut(row.entity) {
+                    show(&mut node, false);
+                }
             }
         }
         let focused = frame.focus.map(|(_, k)| k);
@@ -820,6 +823,7 @@ impl GridPane {
                 self.rows.push(row);
             }
             let row = &mut self.rows[binding.slot];
+            row.bound = true;
             if row.cells.len() != frame.columns {
                 fit_cells(commands, row, frame.columns, style, quiet, colors);
             }
@@ -1574,6 +1578,7 @@ fn spawn_row(
     let mut row = RowSlot {
         entity,
         cells: Vec::new(),
+        bound: true,
     };
     fit_cells(commands, &mut row, columns, style, quiet, colors);
     row
