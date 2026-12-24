@@ -292,9 +292,16 @@ fn no_trip_is_sold_while_an_enemy_fights_the_player() {
     assert!(t.app.world().resource::<ActiveTrips>().is_empty() && !t.flag());
     assert_eq!(t.gold(), gold);
 
-    t.app.world_mut().despawn(enemy);
+    // A fighter keeps its fight when it is left behind asleep, and when it dies (BG-465).
+    t.app.world_mut().entity_mut(enemy).insert(Dormant);
     t.step();
-    assert_eq!(rows(&t)[0].state, EntryState::Available, "the fight is over");
+    assert_eq!(rows(&t)[0].state, EntryState::Available, "left behind");
+    t.app.world_mut().entity_mut(enemy).remove::<Dormant>();
+    t.step();
+    assert_eq!(rows(&t)[0].state, hunted);
+    t.app.world_mut().entity_mut(enemy).insert(Dead);
+    t.step();
+    assert_eq!(rows(&t)[0].state, EntryState::Available, "the dead hunt nobody");
 }
 
 /// A body `x` metres from the player with a script's order to follow them.
