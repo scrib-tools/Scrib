@@ -200,7 +200,7 @@ def in_world():
     if not status()['ready']:
         return False
     boxes()
-    return bool(find('Health', True))
+    return bool(find('Health', True)) and not find('Preparing shaders')  # until it goes, Escape opens no menu (BG-536)
 
 
 # --- walking --------------------------------------------------------------------------------------------------------

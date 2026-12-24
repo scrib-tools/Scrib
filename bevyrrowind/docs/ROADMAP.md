@@ -129,7 +129,7 @@ The player can: get a quest, find the way with journal and map, solve it, get pa
   `docs/roadmaps/travel.md`; the look in `map-in-hand.md` is confirmed with the owner before the build.
   Merged 2026-12-22: tiles, arrow, places discovered and saved. Cover over unexplored land merged. Pins merged 2026-12-23 (MAP-P1 awaiting owner).
 - [ ] CHAIN-5b **Map, then the journal, then books, in the hands** (owner 2026-12-23: a priority, journal and map as real objects; lane touch, for V1). In order: H2, the sheet in both hands in a small
-  test level (built, `level-map-hold`, owner look first), MAP3b2, MAP3b3 (`superfargoth/docs/specs/map-in-hand.md`); then books and notes on the same parts (only the
+  test level (built, `level-map-hold`, owner look first), MAP3b2, MAP3b3 (built, headless, off: `map.hand.enabled`, awaiting IN-MAP-page; `superfargoth/docs/specs/map-in-hand.md`); then books and notes on the same parts (only the
   `book.read` grip record exists: a short design first). The flat screens stay until then.
 - [~] 2.1 **Controller, camera, looting** (steps 4, 14): IN-LOOT waits; ownership and theft prompts, container weight built 2026-12-23, look owed.
 - [~] 2.3 **Text**: built; left: a script gets the answer of a box with buttons. `superfargoth/docs/specs/ui-text.md`.
@@ -156,6 +156,7 @@ The player can: loot, sell, buy gear, train, level up, and feel it in the next f
 
 - [~] CHAIN-4 **Stats, skills and magic windows** (steps 9, 12, 15): `ui-adapter.md` U-P6, U-P7. Level-up built (LV-1).
   Merged 2026-12-22: the character window (pause menu, Character). The magic window (U-P6) merged. Left: a run in the game, magic items (A6).
+  Merged with batch 9, off until the owner's look: spells as sentences of words (`magic.words.enabled`, CB-WORDS), soul trap and recharging (`magic.souls.enabled`): `superfargoth/docs/specs/magic.md`.
 - [~] 2.2c **Inventory** (step 15): INV-3 waits; left: P1c prebaked pictures, BG-308 worn armour protects. Reading books and scrolls built 2026-12-22 (plain page; skill books teach since 2026-12-23; page sounds left).
   `superfargoth/docs/specs/inventory.md`. [p] later: a tired or hurt idle in the Character view (owner 2026-12-16).
 - [~] 2.7 **Services and rules** (step 16): barter, training, travel built (owner: PUI-SV3, PUI-SV4, TV-1, HD-2). Repair and spell sellers merged 2026-12-23.
