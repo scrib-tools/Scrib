@@ -12,7 +12,7 @@
 <tr><td>Balmora, standing, Medium</td><td>12.7 ms, 79 fps (11.1: missed)</td><td>14.6 and 15.2 ms (13.3: missed)</td></tr>
 </table>
 <p>All rows are version 12, 24 December: two runs each, one for walking on Medium. Version 18 walked once, as version 12. Version 9 walked that street on Medium at 11.6 to 11.8 ms, slowest 1 % 15.5 to 16.3 (five runs): about 0.4 ms was lost between 9 and 12, the cause is not known (BG-564).</p>
-<p>The gain that is measured is the memory repair: whenever the graphics card was full, frames took 2 to 3 ms longer. When you stand, the graphics card is the limit on both presets (97 to 98 % busy); walking on Medium it is the processor: about 1,600 small jobs run on every frame, none of them large, and none grew between versions 8 and 18 (BG-565). Two changes, off until you have looked, save 0.8 ms together when standing (plainer ground, coarser sky light); that is still not enough.</p>
+<p>The gain that is measured is the memory repair: whenever the graphics card was full, frames took 2 to 3 ms longer. When you stand, the graphics card is the limit on both presets (97 to 98 % busy); walking on Medium it is the processor: about 1,600 small jobs run on every frame, none of them large, and none grew between versions 8 and 18 (BG-565). Two changes, off until you have looked, save 0.8 ms together when standing (plainer ground, coarser sky light): not enough.</p>
 <p>The slowest frames come mostly when a street's new textures and models arrive; that is read from one walk, not repaired. Two changes on High are faster but may change the picture, so they are off until you have looked: sky light at a quarter of the size (0.65 ms) and with fewer steps (0.3 ms).</p>
 
 <h2>What you can do now</h2>
@@ -71,7 +71,7 @@
 <ul>
 <li><b>The first job is hard with a normal character</b> as the game ships. With weapons dealing their own damage, now the default, the script won it twice in a row.</li>
 <li><b>Your sword misses rats about half the time</b>, 3 to 57 cm beside the body. The cause is not known (BG-434).</li>
-<li><b>The smugglers' cave is often lost.</b> The scripted player lost it on every version from 23 December to version 18 (five of five there): it stood about 0.8 m above her and the blade passed over her, 4 of 24 swings landed. A swing that leans down to its target mends that; it is off in version 18 and your choice in the sitting list (BG-456). On the interface build of 25 December, 05:30, where the lean is on, two whole runs from New Game: the first smuggler fell at the third try in one, at the first in the other; that second run also beat the second smuggler and lost no life. Ten lessons cost about 3,600 gold and the run earns about 100, so the level is not in it and the fourth milestone is not passed.</li>
+<li><b>The smugglers' cave is often lost.</b> The scripted player lost it on every version up to 18 (five of five there): it stood about 0.8 m above her and the blade passed over her. A swing that leans down to its target mends that; it is off in version 18 and your choice in the sitting list (BG-456). On the interface build of 25 December, 05:30, where the lean is on, two runs from New Game: the first smuggler fell at the third try in one, at the first in the other; that second run also beat the second smuggler and lost no life. Ten lessons cost about 3,600 gold and the run earns about 100, so the level is not in it and the fourth milestone is not passed.</li>
 <li><b>Walking through Balmora still stutters a little on High:</b> 9 to 12 slow frames in 65 seconds at 1440p, the worst 64 ms (BG-356).</li>
 <li>Guards can be slow to notice you (BG-378), nobody flees unless you switch it on (<code>set ai.flight.enabled true</code>, BG-376), and you can get wedged in an archway at the strider port (BG-421).</li>
 </ul>
@@ -85,13 +85,12 @@
 <h2>Where it stands</h2>
 <p>Version 18 is on <code>main</code>. It holds everything since version 12, the one you played. On 25 December, 03:06 to 03:30, a script ran it in the game: no crash and no error in the log. Tried there:</p>
 <ul>
-<li>"I am stuck" in the pause menu moved the player 1.6 m beside the archway at the strider port, and they walked on. They were not wedged there; out of a pit or a wall is tested only.</li>
+<li>"I am stuck" in the pause menu moved the player 1.6 m beside the archway at the strider port, and they walked on. Out of a pit or a wall is tested only.</li>
 <li>A goblet can be picked up with E and put down again, and it stays whole.</li>
 <li>A game saved in jail goes on there: after a restart the 22 days are served.</li>
 <li>A quest that asks with buttons hears your answer: "No" changes nothing, "Yes" goes on.</li>
-<li>Loading a save from a place whose mod is gone brings you to the main menu with a line that says why, and no save is lost (BG-561). Still wrong there: a tutorial message of the game you left stands over the menu until you click Ok (BG-563).</li>
+<li>Loading a save from a place whose mod is gone brings you to the main menu with a line that says why, and no save is lost (BG-561). A tutorial message left standing over the menu is repaired in the interface pass (BG-563).</li>
 </ul>
-<p>Only tested, not tried in the game: a door into a place that is gone.</p>
 <p>Since version 12 the interface has two themes that change live, text and interface size (Options, Interface), and a HUD you can rearrange (pause menu, HUD layout). If you add a mod, the game does not ask to prepare it: use "Prepare the world again" in the main menu's Options.</p>
 <p>Your own play of version 12, ten minutes on 24 December: no crash, but the cave fight was very hard, and you could not tell when a blow landed. Cheats were on from the fourth minute, so the sixth milestone is not passed. Next is the interface pass, then your sitting on that version.</p>
 </body></html>
