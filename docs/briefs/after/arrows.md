@@ -7,7 +7,7 @@ Branch `claude/after-arrows`; it holds `claude/lane-combat` 00332bb22 (melee, pu
   A quarter (`fProjectileThrownStoreChance` x `mw.combat.ranged.recover.body_mult`) can be searched from the dead, as worn as it was, never an enchanted one. Until death the pieces wait in the save beside the person's things.
   Engine: `sf_combat/src/lodge.rs`, `sf_combat_bevy/src/lodge.rs`. Game: `mw_rpg_bevy/src/shot_body.rs`. One more kind of projectile needs: a file (`impact: (body: (depth_m: ..))`).
 - **Stone, clay, metal and glass turn them away**: they bounce, tumble and can be taken (`impact: (surfaces: {"stone": Bounce(..)})`; engine `sf_combat/src/stuck.rs` `Flung`).
-  Only test levels name their surfaces so far. A bounce at 100 m/s that keeps all its speed went through a thin wall in a test; 60 m/s held.
+  Walls of real models have a surface by their textures' names (`texture_surfaces.ron`, 10 words, unchecked). On an install: bake, read the unnamed triangles it prints, fix the words, then shoot at a stone and a wooden wall. A bounce at 100 m/s that keeps all its speed went through a thin wall in a test; 60 m/s held.
 
 - **In doors, crates and loose things** (`mw.combat.ranged.stick.movers.enabled`, off; on in the scene): it rides what it struck, body and drawn, and falls when that is
   gone. Its place is told from the tick of the hit, so a door that swings on while the model loads is no matter. Game: `mw_rpg_bevy/src/shot_stick.rs`; engine: `sf_physics_bevy/src/rides.rs` (`host_of`, `RideHost::ride`).
@@ -25,14 +25,18 @@ Any of it. Not tested either: a real save and load between hit and death; real t
 The player, when hit, shows no arrow: in first person one in the head would hang before the eye.
 
 ## Next
-1. Not checked for riders: the take prompt on one that moved (a take by request works), lifts, a crate carried in the hand, a real door with its real body, a crate broken by a blow in play (removal is tested).
-   A piece whose model is still loading hangs in the air where it struck until it is there; the thing may move away under it for those ticks.
-2. A surface word for the real game's walls: section E of `docs/research/arrows-stick-and-sound-plan-2026-12-23.md`, slices 1 and 2. Without it nothing bounces there.
-3. Sounds: fill `flight_sounds.ron` on an install, by ear. B4 (spells) waits for the magic spec; B5 (what the AI hears of a shot) is open.
-   From the code: a loop is cut, not faded, and may click; it plays on in a pause; an arrow on a breakable will sound twice once `audio.impact.enabled` is on.
+1. **The shot host** (`NEXT.md`, row `arrows`, CHANGE of the 25th 01:30): `shot.rs`, `shot_stick.rs`, `shot_body.rs`, `flight_look.rs` move into the engine, tunables `combat.ranged.*`, proof in the sample. Before anything below.
+2. A noise nobody can place makes nobody walk to it: `Distraction` (`ai.md` "Perception") is filled and never read by `react` (`mw_walkers_bevy/src/reaction.rs`), for thrown cups as for arrows. Build that first, off in the game.
+   Then flights that make noise: loudness by surface as a field of `sf.combat.projectile`, module beside `sf_ai_bevy/src/hearing.rs`; the release names its shooter, a wall hit has no source.
+   For the owner: do peaceful people walk to a noise, or only those on watch? Is a bow (10 m) quieter than running (12 m)?
+3. Sounds: fill `flight_sounds.ron` on an install, by ear. A loop is cut, not faded, and may click; it plays on in a pause; an arrow on a breakable will sound twice once `audio.impact.enabled` is on (from the code).
+4. Not checked for riders: the take prompt on one that moved, lifts, a crate carried in the hand, a real door with its real body, a crate broken by a blow in play.
+5. Still without a surface: terrain, shelves (`support.cook`), library rocks.
 
 ## Lines to add
 CHANGELOG: Arrows, bolts and thrown weapons bounce off stone, clay, metal and glass where a level names them. Arrows, bolts and thrown weapons stay in the bodies they hit; some can be got back from the dead (`mw.combat.ranged.stick.bodies.enabled`, off). ROADMAP: C8b A5 built, not seen. Arrows, bolts and thrown weapons stay in doors and crates and go along with them (`mw.combat.ranged.stick.movers.enabled`, off).
 CHANGELOG: Arrows, bolts and thrown weapons can sound as they leave, fly and strike, by surface, from a record file (empty as shipped).
 
-Merges clean with main 01880ee3e.
+The bake keeps the texture names of collision triangles and prints how many have none. Fixed: a thrown ball or arrow read the surface of the wrong triangle of a mesh.
+
+Merges clean with main 01880ee3e. Against `ci/batch18`: 5 conflicts (`Cargo.lock`, `bevyrrowind/crates/mw_mods/Cargo.toml`, `docs/ledger/physics.md`, `superfargoth/crates/sf_controller/src/lib.rs`, `superfargoth/crates/sf_physics/src/lib.rs`).
