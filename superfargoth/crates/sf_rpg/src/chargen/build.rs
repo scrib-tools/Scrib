@@ -37,6 +37,9 @@ pub struct FormField {
     /// A text that may not stay empty.
     #[serde(default)]
     pub required: bool,
+    /// Shown under the field before it, not beside it.
+    #[serde(default)]
+    pub under: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -152,7 +155,7 @@ mod tests {
             (id: "called", kind: text(first: Some(Host("NewBand"))), required: true),
             (id: "mood", title: Some(Text("t-mood")), kind: pick(source: Host("moods"), first: ["merry"])),
             (id: "lead", kind: pick(source: Host("tunes"), first: ["drum", "horn"]), set: Some("tunes")),
-            (id: "back", kind: pick(source: Host("tunes"), first: ["harp", "bell"]), set: Some("tunes")),
+            (id: "back", kind: pick(source: Host("tunes"), first: ["harp", "bell"]), set: Some("tunes"), under: true),
             (id: "about", kind: text(long: true)),
         ])),
     ]"#;

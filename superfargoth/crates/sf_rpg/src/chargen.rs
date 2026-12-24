@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use sf_records::{RecordDb, RecordError};
+use sf_records::{RecordDb, RecordError, RecordId};
 
 pub mod build;
 pub mod questions;
@@ -69,6 +69,45 @@ pub struct ChargenWindow {
     /// Said when Done finds a required step of it without a pick; absent: the host's own words.
     #[serde(default)]
     pub missing: Option<WindowText>,
+    /// Ways to the pick of its first step, one button each in a menu that opens before anything else; none: the steps are
+    /// asked at once.
+    #[serde(default)]
+    pub ways: Vec<ChargenWay>,
+}
+
+/// One way to the pick of a window ([`ChargenWindow::ways`]).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChargenWay {
+    /// Its button in the menu.
+    pub title: WindowText,
+    pub way: Way,
+    /// As [`ChargenWindow::size`], for the window this way opens; the window's own is the menu's.
+    #[serde(default)]
+    pub size: Option<(u16, u16)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Way {
+    /// The window's steps, as without ways.
+    Pick,
+    /// This form ([`FORM_RECORD`]); the host makes the pick out of what is in it.
+    Build(String),
+}
+
+impl Way {
+    /// Why nobody can go this way.
+    #[must_use]
+    pub fn problem(&self, db: &RecordDb) -> Option<String> {
+        match self {
+            Self::Pick => None,
+            Self::Build(form) => match db.get::<ChargenForm>(&RecordId::new(form)) {
+                Some(record) => record.problem().map(|p| format!("the form {form:?}: {p}")),
+                None => Some(format!("no form {form:?}")),
+            },
+        }
+    }
 }
 
 /// A step in a window.
@@ -119,6 +158,9 @@ impl ChargenFlow {
         let asked = || self.windows.iter().flat_map(|w| &w.steps);
         if let Some(step) = asked().find(|s| self.step(&s.id).is_none()) {
             return Some(format!("a window asks for {:?}, which is no step", step.id));
+        }
+        if let Some(empty) = self.windows.iter().find(|w| !w.ways.is_empty() && w.steps.is_empty()) {
+            return Some(format!("the window {:?} has ways to nothing", empty.id));
         }
         let unasked = self.steps.iter().find(|s| s.required && s.kind != StepKind::Review && s.default.is_none() && !asked().any(|a| a.id == s.id));
         unasked.map(|s| format!("no window asks for {:?}, which is required and has no default", s.id))
@@ -344,12 +386,32 @@ mod tests {
         assert_eq!(ChargenChoices::defaults(&flow).get("keepsake"), Some("locket"));
         assert_eq!(ChargenChoices::for_windows(&flow).get("keepsake"), None, "it starts blank");
 
+        let mut nothing = flow.clone();
+        nothing.windows[2] = ChargenWindow { steps: Vec::new(), ways: vec![ChargenWay { title: WindowText::Text("t".into()), way: Way::Pick, size: None }], ..nothing.windows[2].clone() };
+        assert!(nothing.windows_problem().unwrap().contains("end"));
         let mut unasked = flow.clone();
         unasked.windows.remove(0);
         assert!(unasked.windows_problem().unwrap().contains("moniker"), "nobody could finish");
         let mut unknown = flow;
         unknown.windows[1].steps[1].id = "shoe".into();
         assert!(unknown.windows_problem().unwrap().contains("shoe"));
+    }
+
+    #[test]
+    fn a_window_has_the_ways_the_file_gives_it_and_one_without_its_form_is_told() {
+        let window = r#"], windows: [(id: "keep", title: Text("t-keep"), steps: [(id: "keepsake")], ways: [
+            (title: Host("Choose"), way: pick, size: Some((640, 400))), (title: Text("t-carve"), way: build("carving")),
+        ])], grants: ["#;
+        let flow = parse(&FILE.replace("], grants: [", window));
+        let ways: Vec<&Way> = flow.windows[0].ways.iter().map(|w| &w.way).collect();
+        assert_eq!(ways, [&Way::Pick, &Way::Build("carving".into())]);
+        let mut db = RecordDb::new();
+        register_kinds(&mut db).unwrap();
+        assert_eq!(ways[0].problem(&db), None);
+        assert!(ways[1].problem(&db).unwrap().contains("carving"));
+        let source = db.add_source("test", &[]);
+        db.define(source, RecordId::new("carving"), ChargenForm::default()).unwrap();
+        assert!(ways[1].problem(&db).unwrap().contains("no fields"));
     }
 
     #[test]
