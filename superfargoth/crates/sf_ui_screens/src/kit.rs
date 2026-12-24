@@ -138,7 +138,7 @@ pub fn row(commands: &mut Commands, parent: Entity, name: &'static str, text: im
 
 /// The line of a screen's pages; goes into the head or stands first in a column.
 pub fn tabs(commands: &mut Commands, parent: Entity, name: &'static str) -> Entity {
-    let node = Node { flex_shrink: 0.0, flex_wrap: FlexWrap::Wrap, column_gap: text_px(GAP[2]), ..Node::default() };
+    let node = Node { min_width: Val::Px(0.0), max_width: Val::Percent(100.0), flex_wrap: FlexWrap::Wrap, column_gap: text_px(GAP[2]), ..Node::default() };
     commands.spawn((part(name), node, ChildOf(parent))).id()
 }
 
