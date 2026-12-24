@@ -138,8 +138,10 @@ fn a_jump_finds_who_is_not_loaded_and_asks_for_the_travel_of_a_door() {
     // Behind the door, with whoever follows, by the camera that travels.
     let door = (jumps.find)(app.world(), "door:zz barn").expect("the door");
     assert_eq!((door.space.as_str(), door.at.x), ("zz barn", 31.0));
-    // Before it, to open it by hand; only here.
-    assert_eq!((at(&app, "front:zz barn"), at(&app, "front:zz yard")), (Some(("zz yard".to_owned(), 20.0)), None));
+    // Before it, to open it by hand: here, or where the only door to that place is.
+    assert_eq!(at(&app, "front:zz barn"), Some(("zz yard".to_owned(), 20.0)));
+    assert_eq!(at(&app, "front:zz yard"), Some(("zz barn".to_owned(), 30.0)));
+    assert_eq!(at(&app, "front:zz nowhere"), None);
     let metres = |what: &str| (app.world().resource::<sf_playtest_bevy::Tally>().count)(app.world(), what).expect("it is measured");
     assert_eq!((metres("metres:door:zz barn"), metres("metres:door:zz yard"), metres("metres:zz smith")), (20, i64::MAX, i64::MAX));
     (jumps.go)(app.world_mut(), &door);
