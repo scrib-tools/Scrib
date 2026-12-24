@@ -44,6 +44,16 @@ What the owner named, each to be closed by its lane with one line in the handoff
 
 **For `solid`, after the Escape menu (03:40): BG-563.** Found in the game with batch 18: a tutorial box of the game one has left stands over the main menu when a load ends there, and takes every click until "Ok". `tear_down` clears the boxes (`mw_exterior_bevy/src/teardown.rs:89`), so this one is opened after it; who opens it is not looked into (suspect `mw_rpg_bevy/src/dialogue.rs:2023`). Leaving a game leaves nothing of it on the screen: test with a box asked for in the same frame as the leaving and in the one after.
 
+**Seen in the real game (25th, 04:15; `main`, theme `quiet`, menu `modern`, 2560x1440): every screen opened once, no crash, no log error.** Close yours, a line each in your handoff; already gone in your new screen: say so.
+- `people`: rest and wait: "1 hour" stands alone, nothing shows that it can be changed, or how.
+- `items`: worn view: the line of keys says "Enter Take off" and "X Take off". An empty chest: a blank left side with no word that it is empty, "Steal all" still offered; the tooltip of the first thing covers the next two icons.
+- `screens`: the last topic is cut in half by the Goodbye button (Marayn Dren, Guild of Mages).
+- `answers`: training: "Destruction 45 -> 46" breaks inside the arrow beside the refusal, each row says the skill twice. Spells for sale: one that cannot be cast now ("cannot be cast yet", 224 gold) can seemingly still be bought (not tried): say it before the buying and do not take the gold.
+- `tools`: idle remarks of people nearby ("Sniff.") stand as subtitles under an open talk, training and the pause menu. HUD layout: "Replies" and "Boss health" lie on each other in the default arrangement.
+- `solid`: the rows of the pause menu stay readable above and below the quit question.
+- `climb`: repair by hand with nothing damaged says "You have nothing left that needs repair", as if something had been repaired. The race power Ancestor Guardian says "This does nothing yet" to a new character: a power without effect says so in one quiet place, not as its description.
+- Switched off on purpose, change nothing: `alchemy.enabled`, `self_repair.enabled`, `magic.bolt.enabled` wait for the owner's look.
+
 **Pictures for every lane, ready now:** `claude/ui-pictures` has the command (`docs/briefs/ui/pictures.md` there): your screen in ten states in about 5 seconds, with a list of cut and overlapping texts. Use it before you call a screen finished.
 
 ## `menu`: the rules first, by 05:30
