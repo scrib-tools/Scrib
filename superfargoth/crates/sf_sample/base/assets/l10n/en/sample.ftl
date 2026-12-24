@@ -51,6 +51,13 @@ save-about-days = Minutes played: { $played }, saved { $ago } days ago
 item-stone = Stone
 item-plank = Plank
 item-pearl = Pearl
+item-blade = Blade
+item-lamp = Lamp
+meter-edge = Edge
+meter-fuel = Fuel
+unit-seconds = s
+meter-low = is running low
+meter-empty = is used up
 theme-modern = Plain
 
 # What people say (records/people.ron): a line's `response` is its key here, a topic `x` is called `topic-x`.

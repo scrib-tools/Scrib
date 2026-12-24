@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use sf_combat_bevy::Combatant;
 use sf_records::{RecordFormat, apply_record_file};
 use sf_rpg::CharacterRpg;
-use sf_sample::{Belongings, Searched};
+use sf_sample::{Belongings, Laid, Searched};
 use sf_save::{SectionKey, decode, encode};
 use sf_save_bevy::SaveSections;
 use sf_world::PlacementId;
@@ -165,8 +165,13 @@ fn an_older_save_still_loads() {
     let old = (Some((WorldPos::ORIGIN, 1.0_f32, 37.0_f32)), has, dead);
     let key = SectionKey::new("sample", "state").expect("a key");
     let (raw, moved) = run.app.world().resource::<SaveSections>().registry().migrate(&key, 1, encode(&old)).expect("a step from 1");
-    let (player, has, dead, searched): (Player1, CharacterRpg, Dead1, Searched) = decode(&raw).expect("it reads");
-    assert!(moved && (player, has, dead) == old && searched == Searched::default());
+    let (player, has, dead, searched, laid): (Player1, CharacterRpg, Dead1, Searched, Laid) = decode(&raw).expect("it reads");
+    assert!(moved && (&player, &has, &dead) == (&old.0, &old.1, &old.2) && searched == Searched::default() && laid == Laid::default());
+    // Version 2 had what was searched, too.
+    let searched = Searched { seed: 9, ..Searched::default() };
+    let (raw, moved) = run.app.world().resource::<SaveSections>().registry().migrate(&key, 2, encode(&(player, has, dead, &searched))).expect("a step from 2");
+    let (.., kept, laid): (Player1, CharacterRpg, Dead1, Searched, Laid) = decode(&raw).expect("it reads");
+    assert!(moved && kept == searched && laid == Laid::default());
 }
 
 /// A list that may ask for more draws than one opening takes still works: the sample says so and starts.
