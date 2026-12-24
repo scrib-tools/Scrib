@@ -625,7 +625,7 @@ fn cards_answer_the_sun_as_the_meshes_do() {
         ("from above", Vec3::new(0.1, 1.0, 0.0)),
     ];
     let mut off = Vec::new();
-    for round in [false, true] {
+    for (round, shadows) in [(false, false), (true, false), (false, true), (true, true)] {
         let mut app = app(land(), 60.0, eye, at);
         for mut lens in app.world_mut().query_filtered::<&mut Projection, With<TerrainCamera>>().iter_mut(app.world_mut()) {
             if let Projection::Perspective(p) = &mut *lens {
@@ -633,7 +633,7 @@ fn cards_answer_the_sun_as_the_meshes_do() {
             }
         }
         for mut sun in app.world_mut().query::<&mut DirectionalLight>().iter_mut(app.world_mut()) {
-            sun.shadow_maps_enabled = false;
+            sun.shadow_maps_enabled = shadows;
         }
         let texture = sf_lod::TextureImage {
             width: 64,
@@ -701,11 +701,11 @@ fn cards_answer_the_sun_as_the_meshes_do() {
         let (meshes, plain, cards) = (arm(true, false), arm(false, false), arm(false, true));
         for (i, (name, _)) in suns.iter().enumerate() {
             let [m, p, c] = [&meshes, &plain, &cards].map(|a| a[i]);
-            println!("round {round}, sun {name}: meshes {m:.4}, cards {c:.4} ({:.2}), without mesh_light {p:.4} ({:.2})", c / m, p / m);
+            println!("round {round}, shadows {shadows}, sun {name}: meshes {m:.4}, cards {c:.4} ({:.2}), without mesh_light {p:.4} ({:.2})", c / m, p / m);
         }
         for ((name, _), (m, c)) in suns.iter().zip(meshes.iter().zip(&cards)) {
             // A cone of the right mean is not the leaves' own spread: cards that stand upright are off most, by 0.2, under a high sun.
-            if (c / m - 1.0).abs() > 0.25 {
+            if !shadows && (c / m - 1.0).abs() > 0.25 {
                 off.push(format!("round {round}, sun {name}: {c} against {m}"));
             }
         }
@@ -774,4 +774,28 @@ fn wood_from(eye: Vec3, at: Vec3, far: bool) {
     println!("cover: before {before:.2?}, past {past:.2?}, there without the next tier {alone:.2?} (mean, least row, rows)");
     assert!(before.2 > 20 && past.2 > 10 && before.0 > 0.2 && past.1 > before.0 - 0.2, "{before:?} {past:?}");
     assert!(alone.0 < 0.3, "the next tier is what covers the ground there: {alone:?}");
+    if far {
+        return;
+    }
+    // Trees and cards that leave and come in over half the meshes' reach: together they cover what they did, the meshes alone thin
+    // out to nothing at the end.
+    set(&mut app, "bigworld.fade_band", "0.5");
+    let under = cover(&picture(&mut app, false));
+    set(&mut app, "bigworld.mesh.fade_out", "true");
+    // The new batches' pipelines first; the cards' colours without light once more.
+    picture(&mut app, false);
+    let crossed = cover(&picture(&mut app, false));
+    set(&mut app, "bigworld.impostor.enabled", "false");
+    let thinned = cover(&picture(&mut app, false));
+    for (d, y) in rows.iter().step_by(4) {
+        println!("{d:.0} m: meshes {:.2}, on their way out {:.2}, card under mesh {:.2}, both dithered {:.2}", meshes[*y], thinned[*y], under[*y], crossed[*y]);
+    }
+    // A crown hides the ground far behind its foot, so the rows that show the band lie beyond it.
+    let near = |c: &[f32]| mean(c, 0.0, 0.65 * mesh_end).0;
+    let band = |c: &[f32]| mean(c, 1.3 * mesh_end, 2.7 * mesh_end).0;
+    let (n, u, c, t, m) = (near(&under), band(&under), band(&crossed), band(&thinned), band(&meshes));
+    println!("in the band: card under mesh {u:.3}, both dithered {c:.3}, meshes alone {m:.3}, dithered alone {t:.3}; before it {n:.3} and {:.3}", near(&crossed));
+    assert!((near(&crossed) - n).abs() < 0.02, "before the band nothing changes");
+    assert!(c > 0.97 * u, "no holes: {c} against {u}");
+    assert!(t < 0.7 * m && t > 0.2 * m, "the meshes thin out: {t} of {m}");
 }

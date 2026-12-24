@@ -132,7 +132,7 @@ bitflags::bitflags! {
 }
 
 /// The entity bits of a drawn mesh, as the draw path reads them. Batches (`RenderMeshDraw::Gpu`)
-/// carry only the shadow-caster flag. `visibility_ranges: None` (shadows: no dither bit) skips
+/// carry only the shadow-caster flag and, of instances that fade by themselves, the dither bit. `visibility_ranges: None` (shadows: no dither bit) skips
 /// that lookup.
 pub(crate) fn entity_key_flags(
     draw: &RenderMeshDraw,
@@ -146,6 +146,10 @@ pub(crate) fn entity_key_flags(
         EntityKeyFlags::SHADOW_CASTER,
         draw_flags.contains(RenderMeshInstanceFlags::SHADOW_CASTER),
     );
+    // superfargoth patch (own, GS: instance fade)
+    if let RenderMeshDraw::Gpu(batch) = draw {
+        flags.set(EntityKeyFlags::VISIBILITY_RANGE_DITHER, batch.instance_fade && visibility_ranges.is_some());
+    }
     if let RenderMeshDraw::Extracted(_) = draw {
         if let Some(lightmap) = lightmaps.render_lightmaps.get(&entity) {
             flags |= EntityKeyFlags::LIGHTMAPPED;

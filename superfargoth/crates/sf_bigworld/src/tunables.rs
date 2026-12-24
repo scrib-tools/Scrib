@@ -164,6 +164,12 @@ pub const FADE_BAND: Def<f32> = def!(float "bigworld.fade_band" = 0.1)
     .lifetime(Lifetime::Live)
     .group(Group::Foliage);
 
+pub const MESH_FADE_OUT: Def<bool> = def!(bool "bigworld.mesh.fade_out" = false)
+    .help("A near tree leaves pixel by pixel as its picture comes in, over bigworld.fade_band; off, the picture comes in under it and the tree is gone at once")
+    .source(Source::Industry("dithered LOD crossfade, Bevy VisibilityRange"))
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
 pub const HYSTERESIS_TILES: Def<u32> = def!(count "bigworld.ring.hysteresis_tiles" = 1)
     .range(0, 4)
     .unit(Unit::Count)
@@ -278,6 +284,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &TILE_M,
     &MESH_SWITCH_PX,
     &MESH_ENABLED,
+    &MESH_FADE_OUT,
     &MESH_MAX_INSTANCES,
     &MESH_UPDATE_M,
     &TREES_IN_FLIGHT,

@@ -527,6 +527,13 @@ slices append their detail there and keep a few lines here.
   facing, as the renderer does, and keep the length of the mean normal; the shader takes one normal of the cone with that mean
   (the light of a mean normal is not the mean of the lights). Not in it: normal maps and roughness textures of the materials, shade
   of a tree on itself. Mean light card to mesh, sun without shadows: 0.90-1.03, a high sun on upright cards 1.20; before 0.03-2.24.
+  **With shadows on the cards are too bright: 1.18 (sun behind the eye) to 2.45 (low sun against it)**, because a card takes no shade
+  from its own crown. Open: a shade term.
+- **A soft change (2026-12-24; `near.rs` `Fade`; `bigworld.mesh.fade_out`, off, on in `level-forest`):** over `bigworld.fade_band` a near tree
+  loses exactly the pixels its card gains (Bevy's 4x4 ordered dither: mesh level L, card L - 16). Trees in the band sit in batches of their own
+  (`GpuBatchInstanceFade`, vendored patch), so only they pay for the discard; each carries its two distances in its slot's tag, because a
+  range per batch cannot follow trees of different size. The end follows `max_instances`' cut. Not in it: the shadow, which stays whole and
+  goes with the slot (Bevy's shadow views never dither), and the steps between a model's own LOD levels.
 
 ## Risks and open questions
 

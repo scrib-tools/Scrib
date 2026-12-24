@@ -16,7 +16,7 @@ use bevy_ecs::prelude::*;
 use bevy_light::TransmittedShadowReceiver;
 use bevy_math::{DVec3, Mat3, Quat, Vec3};
 use bevy_mesh::{Indices, Mesh, PrimitiveTopology};
-use bevy_pbr::gpu_instance_batch::{GpuBatchedMesh3d, GpuInstanceBatchPlugin};
+use bevy_pbr::gpu_instance_batch::{GpuBatchInstanceFade, GpuBatchedMesh3d, GpuInstanceBatchPlugin, instance_fade_tag};
 use bevy_pbr::{MeshMaterial3d, StandardMaterial};
 use bevy_transform::TransformSystems;
 use sf_bigworld::{CanopySpecies, Instance, RingSettings, StandInShape, TileKey, ViewScale, stand_in, tunables};
@@ -45,6 +45,8 @@ pub struct NearTreesSettings {
     pub roughness: f32,
     pub trunk_width: f32,
     pub trunk_albedo: [f32; 3],
+    pub fade_out: bool,
+    pub fade_band: f32,
 }
 
 impl Default for NearTreesSettings {
@@ -60,6 +62,8 @@ impl Default for NearTreesSettings {
             roughness: tunables::CANOPY_ROUGHNESS.default_value(),
             trunk_width: tunables::STAND_IN_TRUNK_WIDTH.default_value(),
             trunk_albedo: tunables::STAND_IN_TRUNK_ALBEDO.default_value(),
+            fade_out: tunables::MESH_FADE_OUT.default_value(),
+            fade_band: tunables::FADE_BAND.default_value(),
         }
     }
 }
@@ -142,6 +146,8 @@ fn register(app: &mut App) {
     let _ = app.add_tunable(&tunables::CANOPY_ROUGHNESS).bind_resource(|s: &mut S, v| s.roughness = v);
     let _ = app.add_tunable(&tunables::STAND_IN_TRUNK_WIDTH).bind_resource(|s: &mut S, v| s.trunk_width = v);
     let _ = app.add_tunable(&tunables::STAND_IN_TRUNK_ALBEDO).bind_resource(|s: &mut S, v| s.trunk_albedo = v);
+    let _ = app.add_tunable(&tunables::MESH_FADE_OUT).bind_resource(|s: &mut S, v| s.fade_out = v);
+    let _ = app.add_tunable(&tunables::FADE_BAND).bind_resource(|s: &mut S, v| s.fade_band = v);
 }
 
 #[allow(clippy::cast_precision_loss, clippy::needless_pass_by_value)] // counts; system parameters
@@ -175,6 +181,16 @@ struct Written {
     switch_px: f32,
     max_instances: u32,
     screen: LodScreen,
+    /// `None`: a tree is whole until it is gone.
+    fade: Option<Fade>,
+}
+
+/// How the trees leave as their impostors come in (`canopy_math::fade_in_level`, the same band).
+#[derive(Clone, Copy, PartialEq)]
+struct Fade {
+    band: f32,
+    /// How far the slots may lag the camera (m).
+    lag_m: f32,
 }
 
 impl Written {
@@ -221,7 +237,8 @@ struct Part {
 struct Level {
     parts: Vec<Part>,
     triangles: u32,
-    batch: Option<Batch>,
+    /// Of the trees that are whole, and of those on their way out ([`GpuBatchInstanceFade`]).
+    batches: [Option<Batch>; 2],
 }
 
 fn looks(forest: &CanopyForest, shape: &StandInShape, material: &Handle<StandardMaterial>, meshes: &mut Assets<Mesh>) -> (Vec<Look>, Vec<Level>) {
@@ -234,12 +251,12 @@ fn looks(forest: &CanopyForest, shape: &StandInShape, material: &Handle<Standard
             #[allow(clippy::cast_possible_truncation, reason = "a few triangles")]
             let triangles = mesh.indices().map_or(0, |i| i.len() / 3) as u32;
             looks.push(Look { stand: TreeStand { lift_m: 0.0, scale: 1.0 }, first, errors: vec![0.0] });
-            levels.push(Level { parts: vec![Part { mesh: meshes.add(mesh), material: material.clone(), leaf: false }], triangles, batch: None });
+            levels.push(Level { parts: vec![Part { mesh: meshes.add(mesh), material: material.clone(), leaf: false }], triangles, batches: [None, None] });
             continue;
         };
         looks.push(Look { stand: model.stand, first, errors: model.lods.iter().map(|l| l.error_m * model.stand.scale).collect() });
         let part = |(mesh, material): &(Handle<Mesh>, Handle<StandardMaterial>)| Part { mesh: mesh.clone(), material: material.clone(), leaf: model.leaves.contains(material) };
-        levels.extend(model.lods.iter().map(|l| Level { parts: l.parts.iter().map(part).collect(), triangles: l.triangles, batch: None }));
+        levels.extend(model.lods.iter().map(|l| Level { parts: l.parts.iter().map(part).collect(), triangles: l.triangles, batches: [None, None] }));
     }
     (looks, levels)
 }
@@ -286,15 +303,15 @@ fn mesh_of(species: &CanopySpecies, shape: &StandInShape) -> Mesh {
         .with_inserted_indices(Indices::U32(m.indices))
 }
 
-/// Each LOD level's trees that are tall enough on screen from `eye`, as slot bytes; how many `max_instances` left out, the
+/// Each LOD level's trees that are tall enough on screen from `eye`, as slot bytes, the whole ones and those on their way out; how many `max_instances` left out, the
 /// farthest ones, and how far away the nearest of those is (`f32::MAX`: none).
 fn mesh_slots<'a>(
     tiles: impl Iterator<Item = (TileKey, &'a Vec<Instance>)>,
     tile_m: f32,
     (species, looks, levels): (&[CanopySpecies], &[Look], usize),
-    Written { eye, origin, view, switch_px, max_instances, screen }: Written,
-) -> (Vec<Vec<u8>>, usize, f32) {
-    let ends: Vec<f32> = species
+    Written { eye, origin, view, switch_px, max_instances, screen, fade }: Written,
+) -> (Vec<[Vec<u8>; 2]>, usize, f32) {
+    let reaches: Vec<f32> = species
         .iter()
         .map(|s| if s.dims.crown_m > 0.0 { view.distance(s.dims.height_m, switch_px) } else { 0.0 })
         .collect();
@@ -305,7 +322,7 @@ fn mesh_slots<'a>(
         let [x, z] = key.min_corner(tile_m);
         let corner = DVec3::new(x, 0.0, z) - zero;
         for tree in trees {
-            let Some(end) = ends.get(usize::from(tree.species)) else { continue };
+            let Some(end) = reaches.get(usize::from(tree.species)) else { continue };
             let at = (corner + Vec3::from(tree.pos).as_dvec3()).as_vec3();
             let away = at.distance_squared(near_eye);
             let end = end * tree.scale;
@@ -322,7 +339,7 @@ fn mesh_slots<'a>(
         cut_m = first_out.0.sqrt();
         picked.truncate(most);
     }
-    let mut slots = vec![Vec::new(); levels];
+    let mut slots = vec![[Vec::new(), Vec::new()]; levels];
     // Where each level of each species ends, metres at scale 1.
     let ends: Vec<Vec<f32>> = looks.iter().map(|l| lod_ranges(&l.errors, &screen, f32::INFINITY).iter().map(|r| r.end).collect()).collect();
     for (away, at, tree) in picked {
@@ -332,23 +349,34 @@ fn mesh_slots<'a>(
         let up = Vec3::from(tree.up).try_normalize().unwrap_or(Vec3::Y);
         let turn = Quat::from_rotation_arc(Vec3::Y, up) * Quat::from_rotation_y(tree.yaw);
         let scale = tree.scale * look.stand.scale;
-        upload::push_slot(&mut slots[look.first + level], Mat3::from_quat(turn) * scale, at + up * (look.stand.lift_m * scale), 0);
+        let origin = at + up * (look.stand.lift_m * scale);
+        // Gone where its impostor is whole, `lag_m` before its slot may go. The shader measures from the mesh's origin, the
+        // impostor's from the foot.
+        let leaves = fade.and_then(|f| {
+            let gone = ((reaches[kind] * tree.scale).min(cut_m) - f.lag_m).max(0.0);
+            let whole = gone * (1.0 - f.band);
+            let lift = origin.distance(near_eye) - away.sqrt();
+            (away.sqrt() > whole - f.lag_m).then(|| instance_fade_tag(whole + lift, gone + lift))
+        });
+        let into = &mut slots[look.first + level][usize::from(leaves.is_some())];
+        upload::push_slot(into, Mat3::from_quat(turn) * scale, origin, leaves.unwrap_or(0));
     }
     (slots, overflow, cut_m)
 }
 
 #[allow(clippy::cast_possible_truncation, reason = "slots below max_instances, a u32")]
-fn write_batches(near: &mut Near, slots: Vec<Vec<u8>>, commands: &mut Commands, uploads: &mut Vec<SlotWrite>) -> usize {
+fn write_batches(near: &mut Near, slots: Vec<[Vec<u8>; 2]>, commands: &mut Commands, uploads: &mut Vec<SlotWrite>) -> usize {
     let mut sent = 0;
-    for (i, mut bytes) in slots.into_iter().enumerate() {
+    let each = slots.into_iter().enumerate().flat_map(|(i, s)| s.into_iter().enumerate().map(move |(fades, bytes)| (i, fades, bytes)));
+    for (i, fades, mut bytes) in each {
         let count = (bytes.len() / SLOT_BYTES) as u32;
-        let have = near.levels[i].batch.as_ref().map_or(0, |b| b.capacity);
+        let have = near.levels[i].batches[fades].as_ref().map_or(0, |b| b.capacity);
         if count > have {
             let capacity = count.next_power_of_two().max(FIRST_CAPACITY);
             let level = &near.levels[i];
             let part = |(k, part): (usize, &Part)| {
                 let mesh = GpuBatchedMesh3d { mesh: part.mesh.clone(), max_capacity: capacity, ranges: Vec::new() };
-                if let Some(b) = &level.batch {
+                if let Some(b) = &level.batches[fades] {
                     return commands.entity(b.parts[k]).insert(mesh).id();
                 }
                 let mut batch = commands.spawn((mesh, MeshMaterial3d(part.material.clone()), NearTreeBatch));
@@ -356,13 +384,16 @@ fn write_batches(near: &mut Near, slots: Vec<Vec<u8>>, commands: &mut Commands, 
                     // Else a leaf in another's shadow glows as if the sun were behind it.
                     batch.insert(TransmittedShadowReceiver);
                 }
+                if fades == 1 {
+                    batch.insert(GpuBatchInstanceFade);
+                }
                 batch.id()
             };
             let parts = level.parts.iter().enumerate().map(part).collect();
             // Its new slots are cleared with this write.
-            near.levels[i].batch = Some(Batch { parts, capacity, written: capacity });
+            near.levels[i].batches[fades] = Some(Batch { parts, capacity, written: capacity });
         }
-        let Some(batch) = &mut near.levels[i].batch else { continue };
+        let Some(batch) = &mut near.levels[i].batches[fades] else { continue };
         bytes.resize(batch.written.max(count) as usize * SLOT_BYTES, 0);
         batch.written = count;
         if !bytes.is_empty() {
@@ -395,7 +426,7 @@ pub(crate) fn update(
         n.shape != shape || n.tile_m.to_bits() != set.tile_m.to_bits() || !set.enabled || !forest.as_ref().is_some_and(shown)
     };
     if let Some(old) = near.take_if(|n| stale(n)) {
-        for part in old.levels.into_iter().filter_map(|l| l.batch).flat_map(|b| b.parts) {
+        for part in old.levels.into_iter().flat_map(|l| l.batches).flatten().flat_map(|b| b.parts) {
             commands.entity(part).despawn();
             uploads.drop_target(WriteTarget::Batch(part));
         }
@@ -425,6 +456,7 @@ pub(crate) fn update(
         switch_px: set.switch_px,
         max_instances: set.max_instances,
         screen: screen.0,
+        fade: set.fade_out.then_some(Fade { band: set.fade_band, lag_m: set.update_m }),
     };
     let tallest = n.species.iter().map(|s| s.dims.height_m).fold(0.0, f32::max);
     let ring = RingSettings {
@@ -443,8 +475,8 @@ pub(crate) fn update(
         n.refilling &= !complete;
         n.written = Some(now);
         let (slots, overflow, cut_m) = mesh_slots(n.tiles.ready(), n.tile_m, (&n.species, &n.looks, n.levels.len()), now);
-        next.triangles = slots.iter().zip(&n.levels).map(|(s, l)| s.len() / SLOT_BYTES * l.triangles as usize).sum();
-        next.drawn = slots.iter().map(|s| s.len() / SLOT_BYTES).sum();
+        next.triangles = slots.iter().zip(&n.levels).map(|(s, l)| (s[0].len() + s[1].len()) / SLOT_BYTES * l.triangles as usize).sum();
+        next.drawn = slots.iter().flatten().map(|s| s.len() / SLOT_BYTES).sum();
         next.overflow = overflow;
         n.cut_m = cut_m;
         next.tiles = n.tiles.ready().count();

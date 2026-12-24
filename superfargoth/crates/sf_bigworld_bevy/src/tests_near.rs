@@ -10,7 +10,7 @@ use bevy_ecs::entity::Entity;
 use bevy_math::{DVec3, UVec2};
 use bevy_mesh::Mesh;
 use bevy_pbr::StandardMaterial;
-use bevy_pbr::gpu_instance_batch::GpuBatchedMesh3d;
+use bevy_pbr::gpu_instance_batch::{GpuBatchInstanceFade, GpuBatchedMesh3d};
 use bevy_shader::Shader;
 use bevy_transform::components::{GlobalTransform, Transform};
 use sf_bigworld::{CanopySpecies, SpeciesDims, SyntheticForest, TileKey, ViewScale};
@@ -269,4 +269,55 @@ fn the_other_settings_reach_the_trees() {
         w.settle();
         assert!(before.iter().all(|e| w.app.world().get_entity(*e).is_err()) && w.batches() == 2, "{name}");
     }
+}
+
+/// With `bigworld.mesh.fade_out` the same trees are drawn; the ones near their end are in batches of their own, each with the
+/// distances between which its impostor comes in.
+#[test]
+#[allow(clippy::cast_precision_loss, reason = "centimetres of a few hundred metres")]
+fn a_tree_leaves_over_the_band_its_impostor_comes_in_over() {
+    let mut w = world();
+    let eye = DVec3::new(900.0, 60.0, -400.0);
+    w.place(eye, WorldPos::ORIGIN);
+    w.set("bigworld.mesh.enabled", "true");
+    w.set("bigworld.mesh.update_m", "2");
+    w.settle();
+    let whole = w.drawn();
+    assert_eq!(w.batches(), 2);
+    for band in [0.1_f32, 0.4] {
+        w.set("bigworld.fade_band", &band.to_string());
+        w.set("bigworld.mesh.fade_out", "true");
+        w.settle();
+        same(&w.drawn(), &whole);
+        assert_eq!(w.batches(), 4);
+        let world = w.app.world_mut();
+        let fading: Vec<Entity> = world.query_filtered::<Entity, bevy_ecs::query::With<GpuBatchInstanceFade>>().iter(world).collect();
+        assert_eq!(fading.len(), 2);
+        let (mut tagged, mut later) = (0, 0);
+        for batch in w.gpu.0.keys().copied().collect::<Vec<_>>() {
+            let fades = fading.contains(&batch);
+            let tags: Vec<u32> = w.gpu.0[&batch].as_chunks::<SLOT_BYTES>().0.iter().filter(|s| s[48] == 1).map(|s| u32::from_le_bytes([s[52], s[53], s[54], s[55]])).collect();
+            for (tree, tag) in w.slots(batch).iter().zip(tags) {
+                let away = (DVec3::new(tree[0] as f64, tree[1] as f64, tree[2] as f64) / 100.0).distance(eye) as f32;
+                // Which of the two species it is, only its reach tells: one of them must fit.
+                let fits = species().iter().any(|s| {
+                    let gone = ViewScale::new(1000.0, 1.0).distance(s.dims.height_m * tree[3] as f32 / 1000.0, 80.0) - 2.0;
+                    let start = gone * (1.0 - band);
+                    let [a, b] = [tag & 0xffff, tag >> 16].map(|m| m as f32 / 16.0);
+                    if fades { away > start - 2.1 && (a - start).abs() < 0.2 && (b - gone).abs() < 0.2 } else { tag == 0 && away < start - 1.9 }
+                });
+                assert!(fits, "{away} m, tag {tag:x}, fades {fades}");
+                if fades { tagged += 1 } else { later += 1 }
+            }
+        }
+        assert!(tagged > 20 && later > 20, "{tagged} on their way out, {later} whole");
+    }
+    // The bands' ends follow the nearest tree the cap leaves out.
+    w.set("bigworld.mesh.max_instances", "256");
+    w.set("bigworld.mesh.fade_out", "false");
+    w.settle();
+    assert_eq!(w.stats().drawn, 256);
+    let world = w.app.world_mut();
+    let fading: Vec<Entity> = world.query_filtered::<Entity, bevy_ecs::query::With<GpuBatchInstanceFade>>().iter(world).collect();
+    assert!(fading.iter().all(|b| w.slots(*b).is_empty()), "off, nothing fades");
 }

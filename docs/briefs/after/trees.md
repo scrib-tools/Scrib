@@ -1,7 +1,7 @@
 # Trees that look the same near and far: state (branch `claude/after-trees`, after version 1)
 
 The order: `people.md` on `claude/orders`, "AFTER V1". Spec: `superfargoth/docs/specs/big-world-rendering.md`; tried and measured: `docs/ledger/bigworld.md`.
-The branch is `main` fc49efd78 plus the climb lane's #35 at 07a614c9a, merged in because the near trees with real models exist only there. **CI never ran on it.**
+The branch is `main` 01880ee3e (batch 12) plus the climb lane's #35 at 07a614c9a, merged in because the near trees with real models exist only there. **CI never ran on it.**
 
 **Row 1: the laptop's version** (`render.foliage.light_through`, e19e8f78b of `night/batch14`) is in; the branch's own `bigworld.leaf.*` is gone, as the order asks.
 Its line in `docs/bugs.md` was left out: it comes with `main`. Kept from ours: `TreeModel::leaves`, and leaves take shadows from behind (`TransmittedShadowReceiver`).
@@ -13,17 +13,21 @@ On made-up trees, sun without shadows, six directions, two kinds of leaf normals
 Try it: `bash bevyrrowind/tools/owner_launch.sh scene level-forest`, camera `glade` or `wood`, towards the sun, Insert, flip the switch: do the trees behind the change-over keep the brightness of
 those before it? Does a card's leaf pattern flicker while you walk? Nobody has seen it.
 Not in it:
-- **Shade.** Cards cast no shadow and take none from their own crown; near trees do. The test has shadows off, so with them on the cards are likely brighter. Next: the same test with shadows on, then
-  a shade term in the picture if it shows (read how shipped impostors do it first).
+- **Shade, measured now:** with shadows on the cards are 1.18 to 2.45 times as bright as the meshes, worst towards a low sun (ledger). **This is the next step:** a shade term. Ideas, none tried: the way of the
+  sun's ray through a crown-sized ellipsoid (Beer-Lambert), or an opening per texel in the picture. Then put `shadows` into the test's limit.
 - Normal maps and roughness textures of the materials; a mod's trees with `_n` or ORM maps differ by them.
 - The far forest on the ground (third tier) has its own light still.
 - Seen on the way, not touched: the statics' far pictures (`capture`) mix the empty texels' normal (0, 0, 0) into their mips, which pulls far normals towards (-1, -1, -1). `capture_lit` weights by coverage;
   the bake of `lod.impostor` could do the same (its version goes up).
 
-Checked: clippy on `sf_lod`, `sf_bigworld`, `sf_bigworld_bevy`, `mw_assets`, `mw_exterior_bevy`; the named tests of all but `sf_bigworld` (none of its own changed);
-all six GPU tests on a software device. **Next: the shade of row 2 (first point), then row 3.**
+Checked: the tests of `sf_bigworld` and `sf_bigworld_bevy`, the six GPU tests on a software device. Clippy after row 3: see the last commit.
 
-**Row 3:** the card already comes in dithered under the mesh (`canopy_fade_in_level`, `bigworld.fade_band`); the mesh goes away at once. The slot's tag is free on mesh batches (always 0).
+**Row 3, built: a soft change.** `bigworld.mesh.fade_out`, live, off in the game, on in `level-forest`; panel, "Tree pictures": "Near trees fade out as their pictures come in", with the slider
+"Share of the near trees' reach they come in over" under it and "Drawn while at least this tall" (Near trees) for the distance. Spec "A soft change". Try it: scene `level-forest`, share at 0.5,
+walk towards the wood: does a tree still jump? Is the dither visible as a pattern? Nobody has seen it. Its shadow still goes at once. The first frame of a new or grown batch draws none of its
+trees, as before this row (`upload.rs` `publish`): a flicker of one frame is possible, not looked for.
+Sources: Bevy's `VisibilityRange` (vendored source). The hosts of Unity's manual and of papers are blocked in the cloud, so how other shipped games do it was only seen in search results, not read.
+
 **Row 4:** near trees have no wind. The shared wind is `sf_wind`; the cloth lane adds shelter to it on `claude/lane-gaps`. The spec for trees: `weather/wind.md`, "Consumers" and "Bake-time wind data".
 **Row 5:** not looked at.
 
@@ -32,4 +36,5 @@ all six GPU tests on a software device. **Next: the shade of row 2 (first point)
 
 **Lines to add when merged**
 - CHANGELOG: Far tree pictures can take the light as the near trees do (`bigworld.impostor.mesh_light`, off; on in `level-forest`).
+- CHANGELOG: Near trees can fade into their pictures (`bigworld.mesh.fade_out`, off; on in `level-forest`).
 - `docs/bugs.md`: Far pictures of statics: empty texels pull the normals of small mips (`sf_lod/src/impostor.rs` `mip_chain`), above.
