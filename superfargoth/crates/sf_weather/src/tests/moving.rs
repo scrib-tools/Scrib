@@ -204,6 +204,67 @@ fn the_chances_hold_over_a_long_time() {
     assert!((0.15..0.6).contains(&hours[0]), "{hours:?}");
 }
 
+/// The regions that ask for rain get most of it, and the land as a whole its share, though patches drift out to sea.
+#[test]
+#[allow(clippy::cast_precision_loss)]
+fn the_land_gets_its_share_of_the_travelling_weather() {
+    let (b, r) = island();
+    let shares = chart::share_of_time(&b, &WeatherState::new(5), &r, 0.0, 400.0);
+    let land = r.land();
+    let of = |f: &dyn Fn(&chart::ShareOfTime) -> f64| {
+        let all: f64 = land.iter().map(|l| l.1.len() as f64).sum();
+        shares.iter().map(|s| f(s) * land.iter().find(|l| l.0 == s.climate).unwrap().1.len() as f64).sum::<f64>() / all
+    };
+    let travels: Vec<usize> = b.patch_rows().map(|row| b.patch_preset(row).unwrap().0 as usize).collect();
+    let (asked, got) = (of(&|s| travels.iter().map(|p| s.asked[*p]).sum()), of(&|s| travels.iter().map(|p| s.got[*p]).sum()));
+    println!("rain and storms over the land: {got:.3}, asked {asked:.3}");
+    assert!((0.7..1.3).contains(&(got / asked)), "{got} of {asked}");
+    for s in &shares {
+        assert!((s.got.iter().sum::<f64>() - 1.0).abs() < 1e-6 && (s.asked.iter().sum::<f64>() - 1.0).abs() < 1e-6);
+    }
+}
+
+/// The page holds the world's own numbers: unpacking a picture gives what the map says there.
+#[test]
+fn the_page_draws_what_the_field_says() {
+    let (b, r) = island();
+    let s = WeatherState::new(5);
+    let from = a_patch(&b, &s).mid;
+    let places = [("</script><b>Port".to_owned(), DVec2::ZERO)];
+    let input = chart::ChartInput {
+        title: "Island", note: "", book: &b, state: &s, raster: &r, places: &places, name: &chart::plain_name,
+        from, days: 0.25, step_hours: 1.0, table_days: 1.0,
+    };
+    let html = chart::page(&input);
+    assert_eq!(html.matches("</script>").count(), 1, "a name can't end the script");
+    let data = html.split("const D = ").nth(1).unwrap().split(";\n").next().unwrap();
+    let page: serde_json::Value = serde_json::from_str(data).unwrap();
+    let (w, h) = (page["points"][0].as_u64().unwrap(), page["points"][1].as_u64().unwrap());
+    let clouds = page["layers"].as_array().unwrap().iter().find(|l| l["key"] == "cloud").unwrap()["data"].as_str().unwrap();
+    // The page's own way to read it, for the last picture.
+    let mut values = vec![0_u8; usize::try_from(w * h).unwrap()];
+    let (mut i, mut rest) = (0, clouds);
+    while let Some(c) = rest.chars().next() {
+        let digits = rest[1..].find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len() - 1);
+        for _ in 0..rest[1..=digits].parse().unwrap_or(1) {
+            let n = values.len();
+            values[i % n] = (values[i % n] + (c as u8 - b'A')) % 16;
+            i += 1;
+        }
+        rest = &rest[1 + digits..];
+    }
+    assert_eq!(i, values.len() * 7, "seven pictures");
+    let m = map(&b, &r, &s, from + 6.0);
+    let (min, max) = r.bounds();
+    for (k, v) in values.iter().enumerate() {
+        let k = u32::try_from(k).unwrap();
+        let w = u32::try_from(w).unwrap();
+        let p = min + (max - min) * DVec2::new((f64::from(k % w) + 0.5) / f64::from(w), (f64::from(k / w) + 0.5) / f64::from(u32::try_from(h).unwrap()));
+        let want = m.sample(p).ch[row::COVERAGE] * 15.0;
+        assert!((f32::from(*v) - want).abs() < 0.51, "{v} at {p}, the map says {want}");
+    }
+}
+
 /// Off, the climates are what they are without any of these records.
 #[test]
 fn off_is_the_independent_climates_again() {

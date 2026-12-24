@@ -1,0 +1,49 @@
+// The made-up island's weather, as any game or mod writes it.
+[
+  define(kind: "weather.precip", id: "made_up/drops", value: (look: Streak)),
+  define(kind: "weather.precip", id: "made_up/flakes", value: (look: Flake, fall_speed: 1.0, extinction: 0.008)),
+
+  define(kind: "weather.preset", id: "made_up/clear", value: (clouds: (coverage: 0.08), wind: (speed: (1.0, 4.0)))),
+  define(kind: "weather.preset", id: "made_up/cloudy", value: (clouds: (coverage: 0.45), wind: (speed: (2.0, 6.0)))),
+  define(kind: "weather.preset", id: "made_up/overcast", value: (clouds: (coverage: 0.85), fog: (height_density: 0.0004), wind: (speed: (3.0, 7.0)))),
+  define(kind: "weather.preset", id: "made_up/fog", value: (clouds: (coverage: 0.5), fog: (height_density: 0.005), wind: (speed: (0.5, 2.0)))),
+  define(kind: "weather.preset", id: "made_up/rain", value: (clouds: (coverage: 0.95, wetness: 0.6), fog: (height_density: 0.001),
+    precipitation: [(kind: "made_up/drops", intensity: 0.7)], wind: (speed: (4.0, 9.0)))),
+  define(kind: "weather.preset", id: "made_up/thunderstorm", value: (clouds: (coverage: 1.0, wetness: 0.9, storm: 1.0), fog: (height_density: 0.0015),
+    precipitation: [(kind: "made_up/drops", intensity: 1.0)], lightning: Some((per_hour: 30.0)), wind: (speed: (8.0, 14.0)))),
+  define(kind: "weather.preset", id: "made_up/snow", value: (clouds: (coverage: 0.9), fog: (height_density: 0.001),
+    precipitation: [(kind: "made_up/flakes", intensity: 0.8)], wind: (speed: (4.0, 9.0)))),
+  define(kind: "weather.preset", id: "made_up/dust_storm", value: (clouds: (coverage: 0.5), sky: (dust: 4.0), wind: (speed: (10.0, 16.0)))),
+
+  // What each region asks for, in percent.
+  define(kind: "weather.climate", id: "made_up/wet_west", value: (weights: [("made_up/clear", 20.0), ("made_up/cloudy", 25.0), ("made_up/overcast", 15.0),
+    ("made_up/fog", 5.0), ("made_up/rain", 25.0), ("made_up/thunderstorm", 10.0)])),
+  define(kind: "weather.climate", id: "made_up/plain", value: (weights: [("made_up/clear", 45.0), ("made_up/cloudy", 30.0), ("made_up/overcast", 10.0),
+    ("made_up/rain", 10.0), ("made_up/thunderstorm", 5.0)])),
+  define(kind: "weather.climate", id: "made_up/high_ground", value: (weights: [("made_up/clear", 25.0), ("made_up/cloudy", 25.0), ("made_up/overcast", 20.0),
+    ("made_up/snow", 20.0), ("made_up/thunderstorm", 10.0)])),
+  define(kind: "weather.climate", id: "made_up/dry_east", value: (weights: [("made_up/clear", 60.0), ("made_up/cloudy", 20.0), ("made_up/dust_storm", 15.0),
+    ("made_up/rain", 5.0)])),
+  define(kind: "weather.climate", id: "made_up/cold_north", value: (weights: [("made_up/clear", 30.0), ("made_up/cloudy", 20.0), ("made_up/overcast", 15.0),
+    ("made_up/snow", 35.0)])),
+  define(kind: "weather.climate", id: "made_up/marsh", value: (weights: [("made_up/clear", 15.0), ("made_up/cloudy", 25.0), ("made_up/overcast", 15.0),
+    ("made_up/fog", 30.0), ("made_up/rain", 15.0)])),
+
+  // The weather of the whole island. The factors of a preset, times the weights, add up to one:
+  // then the regions keep their own chances over a long time.
+  define(kind: "weather.main", id: "made_up/island", value: (change_interval_hours: (12.0, 24.0), drift_deg: 15.0, drift_jitter_deg: 50.0)),
+  define(kind: "weather.regime", id: "made_up/fair", value: (weight: 0.5, presets: [("made_up/clear", 1.5), ("made_up/cloudy", 1.1),
+    ("made_up/overcast", 0.5), ("made_up/fog", 0.6), ("made_up/rain", 0.2), ("made_up/thunderstorm", 0.0), ("made_up/snow", 0.6), ("made_up/dust_storm", 0.9)])),
+  define(kind: "weather.regime", id: "made_up/damp", value: (weight: 0.3, presets: [("made_up/clear", 0.7), ("made_up/cloudy", 1.0),
+    ("made_up/overcast", 1.5), ("made_up/fog", 1.9), ("made_up/rain", 1.8), ("made_up/thunderstorm", 0.6), ("made_up/snow", 1.4), ("made_up/dust_storm", 0.6)])),
+  define(kind: "weather.regime", id: "made_up/stormy", value: (weight: 0.2, presets: [("made_up/clear", 0.2), ("made_up/cloudy", 0.75),
+    ("made_up/overcast", 1.5), ("made_up/fog", 0.65), ("made_up/rain", 1.8), ("made_up/thunderstorm", 4.1), ("made_up/snow", 1.4), ("made_up/dust_storm", 1.85)])),
+
+  // What drifts.
+  define(kind: "weather.patch", id: "made_up/shower", value: (preset: "made_up/rain", under: Some("made_up/cloudy"),
+    radius_m: (700.0, 1500.0), speed_m_per_hour: (500.0, 1000.0), life_hours: (4.0, 9.0))),
+  define(kind: "weather.patch", id: "made_up/storm", value: (preset: "made_up/thunderstorm", under: Some("made_up/overcast"),
+    radius_m: (1000.0, 1800.0), speed_m_per_hour: (700.0, 1300.0), life_hours: (5.0, 9.0))),
+  define(kind: "weather.patch", id: "made_up/fog_bank", value: (preset: "made_up/fog", under: Some("made_up/overcast"), parts: [Fog],
+    radius_m: (600.0, 1400.0), edge: 0.6, ragged: 0.35, speed_m_per_hour: (100.0, 300.0), life_hours: (5.0, 12.0))),
+]

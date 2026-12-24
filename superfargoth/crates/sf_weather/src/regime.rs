@@ -8,8 +8,8 @@
 //! **How often.** A regime comes with chance `weight x sum(mean chance x factor)`, the mean over
 //! the land. Where the regimes' weighted factors for each preset add up to one, the draws of a
 //! climate with the mean chances then have those chances exactly over a long time. A patch kind's
-//! rate is what covers the land for the preset's mean share of the time, shared out over the
-//! regimes by the same factor.
+//! rate is what covers each climate's land for the preset's share of the time there, shared out
+//! over the regimes by the same factor. Patches that drift out to sea are made up for by more of them.
 
 use std::sync::Arc;
 
@@ -29,6 +29,10 @@ use crate::state::{CHANNELS, CLOUDS, CUES, FOG, PRECIP, SKY, WIND, WeatherState,
 const RATE_HEADROOM: f64 = 2.0; // tunables: const (how far candidates are thinned; changes no rate)
 /// A share of the time nearer to 1 than this can't be reached with patches that overlap.
 const MOST_SHARE: f64 = 0.9;
+/// Places tried to learn how much of a kind's patches falls on land, and the least that counts (a
+/// speck of land in a wide sea would ask for a sky full of patches).
+const LAND_TRIES: u64 = 2048; // tunables: const (sample count of an estimate)
+const LEAST_ON_LAND: f64 = 0.2; // tunables: const (bound of an estimate)
 
 /// The records as loaded, sorted by id so that load order changes nothing.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -78,8 +82,8 @@ struct BookKind {
     every_hours: f64,
     /// Chance of a candidate by regime, before scripted weights.
     accept: Vec<f64>,
-    /// Land-weighted chance of the preset in the records.
-    mean_chance: f64,
+    /// Land-weighted [`demand`] for the preset in the records.
+    mean_demand: f64,
 }
 
 /// One world's main weather and patch kinds.
@@ -125,6 +129,7 @@ impl WeatherBook {
         self.moving.is_some()
     }
 
+    #[allow(clippy::cast_precision_loss)]
     fn resolve_moving(&mut self, id: &RecordId, main: &MainWeather, records: &MovingRecords, raster: &ClimateRaster) {
         let land = raster.land();
         let squares: usize = land.iter().map(|(_, s)| s.len()).sum();
@@ -132,7 +137,6 @@ impl WeatherBook {
             return;
         }
         let mut warnings = Vec::new();
-        #[allow(clippy::cast_precision_loss)]
         let mean_chance = |p: PresetIx| -> f64 { land.iter().map(|(c, s)| chance(&self.c(*c).weights, p) * s.len() as f64).sum::<f64>() / squares as f64 };
         let mut regimes: Vec<BookRegime> = records
             .regimes
@@ -163,7 +167,6 @@ impl WeatherBook {
             r.chance = c / total;
         }
 
-        #[allow(clippy::cast_precision_loss)]
         let land_m2 = squares as f64 * raster.cell_m() * raster.cell_m();
         let mut kinds: Vec<BookKind> = Vec::new();
         let mut rows = Vec::new();
@@ -186,8 +189,10 @@ impl WeatherBook {
             let factors: Vec<f64> = regimes.iter().map(|r| f64::from(r.factors[preset.0 as usize])).collect();
             let mean_factor: f64 = regimes.iter().zip(&factors).map(|(r, f)| f64::from(r.chance) * f).sum();
             let most = factors.iter().copied().fold(0.0, f64::max);
-            let share = means[preset.0 as usize];
-            let rate = if mean_factor > 0.0 { rate_for(k, share, land_m2) * most / mean_factor * RATE_HEADROOM } else { 0.0 };
+            let demands: Vec<f64> = land.iter().map(|(c, s)| demand(chance(&self.c(*c).weights, preset)) * s.len() as f64).collect();
+            let mean_demand = demands.iter().sum::<f64>() / squares as f64;
+            let on_land = share_on_land(main, k, raster, &land, &demands);
+            let rate = if mean_factor > 0.0 { rate_for(k, mean_demand, land_m2) / on_land * most / mean_factor * RATE_HEADROOM } else { 0.0 };
             let every_hours = if rate > 0.0 { 1.0 / rate } else { f64::INFINITY };
             let accept = factors.iter().map(|f| if most > 0.0 { f / most / RATE_HEADROOM } else { 0.0 }).collect();
             let t = &self.p(preset).record.transition;
@@ -195,7 +200,7 @@ impl WeatherBook {
             for (ch, window) in [(CLOUDS, t.clouds), (SKY, t.sky), (WIND, t.wind), (FOG, t.fog), (PRECIP, t.precipitation), (CUES, t.cues)] {
                 windows[ch] = k.brings(ch).then_some(window);
             }
-            kinds.push(BookKind { windows, key: hash::key(id.as_str()), record: k.clone(), preset, under, every_hours, accept, mean_chance: share });
+            kinds.push(BookKind { windows, key: hash::key(id.as_str()), record: k.clone(), preset, under, every_hours, accept, mean_demand });
             rows.push(BookClimate::new(id.clone(), Climate { weights: vec![(k.preset.clone(), 1.0)], ..Climate::default() }, vec![(preset, 1.0)]));
         }
 
@@ -274,14 +279,53 @@ fn chance(weights: &[(PresetIx, f32)], preset: PresetIx) -> f64 {
     if total > 0.0 { f64::from(own / total) } else { 0.0 }
 }
 
-/// Patches per game hour that cover `land_m2` for `share` of the time. Patches fall where they
-/// like, so a place is free of them with chance `exp(-rate x area x life)`.
-fn rate_for(k: &PatchKind, share: f64, land_m2: f64) -> f64 {
+/// How many patches a place needs over it on average to be under at least one for `share` of the
+/// time: patches fall where they like, so a place is free of them with chance `exp(-demand)`.
+fn demand(share: f64) -> f64 {
+    -(1.0 - share.clamp(0.0, MOST_SHARE)).ln()
+}
+
+/// Patches per game hour that lie `demand` deep over `land_m2`, if they never leave it.
+fn rate_for(k: &PatchKind, demand: f64, land_m2: f64) -> f64 {
     let [a, b] = k.radius_m.map(f64::from);
     let area = std::f64::consts::PI * (a * a + a * b + b * b) / 3.0;
     let life = f64::midpoint(f64::from(k.life_hours[0]), f64::from(k.life_hours[1])) * (1.0 - f64::from(k.fade.clamp(0.0, 0.5)));
     let covers = area * life;
-    if covers <= 0.0 { 0.0 } else { -(1.0 - share.clamp(0.0, MOST_SHARE)).ln() * land_m2 / covers * f64::from(k.amount.max(0.0)) }
+    if covers <= 0.0 { 0.0 } else { demand * land_m2 / covers * f64::from(k.amount.max(0.0)) }
+}
+
+/// The part of what a kind's patches cover over their lives that is land, by trying some.
+/// `pull` says how many are meant for each entry of `land`.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
+fn share_on_land(main: &MainWeather, k: &PatchKind, raster: &ClimateRaster, land: &[(ClimateIx, Vec<u32>)], pull: &[f64]) -> f64 {
+    let mut on_land = 0;
+    for n in 0..LAND_TRIES {
+        let u = |j: u64| hash::unit(hash::mix(hash::mix(n) ^ j));
+        let Some(squares) = drawn(pull, u(1)).map(|at| &land[at].1) else { return 1.0 };
+        let angle = f64::from(main.drift_deg + main.drift_jitter_deg * (2.0 * u(2) - 1.0) as f32 + k.spread_deg * (2.0 * u(3) - 1.0) as f32).to_radians();
+        let fade = f64::from(k.fade.clamp(0.0, 0.5));
+        let way = lerp(k.speed_m_per_hour, u(4)) * lerp(k.life_hours, u(5)) * (1.0 - fade) * (u(6) - 0.5);
+        let (around, out) = (u(7) * std::f64::consts::TAU, lerp(k.radius_m, u(8)) * u(9).sqrt());
+        let p = place_in(raster, squares, u(10), DVec2::new(u(11), u(12))) + DVec2::new(angle.cos(), angle.sin()) * way + DVec2::new(around.cos(), around.sin()) * out;
+        on_land += u64::from(raster.is_land(p));
+    }
+    (on_land as f64 / LAND_TRIES as f64).max(LEAST_ON_LAND)
+}
+
+/// The entry of `weights` that `u` in `[0, 1)` draws (`None`: they are all 0).
+fn drawn(weights: &[f64], u: f64) -> Option<usize> {
+    let mut x = u * weights.iter().sum::<f64>();
+    let at = weights.iter().position(|w| {
+        x -= w;
+        x < 0.0
+    });
+    at.or_else(|| weights.iter().rposition(|w| *w > 0.0))
+}
+
+/// A place in one of `squares`.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
+fn place_in(raster: &ClimateRaster, squares: &[u32], u: f64, within: DVec2) -> DVec2 {
+    raster.square_min(squares[((u * squares.len() as f64) as usize).min(squares.len() - 1)]) + within * raster.cell_m()
 }
 
 impl Moving {
@@ -339,23 +383,17 @@ impl Moving {
         let life = lerp(k.life_hours, u(2)).max(0.01);
         let birth = mid - 0.5 * life;
         // Scripted chances count for patches born after the change, so none that is under way moves.
-        let pull: SmallVec<[f64; 16]> = self.land.iter().map(|(c, s)| chance(&state.weights_at(book, *c, birth), kind.preset) * s.len() as f64).collect();
+        let pull: SmallVec<[f64; 16]> = self.land.iter().map(|(c, s)| demand(chance(&state.weights_at(book, *c, birth), kind.preset)) * s.len() as f64).collect();
         let total: f64 = pull.iter().sum();
         let squares: usize = self.land.iter().map(|(_, s)| s.len()).sum();
-        let scripted = if kind.mean_chance > 0.0 { total / (kind.mean_chance * squares as f64) } else { 0.0 };
+        let scripted = if kind.mean_demand > 0.0 { total / (kind.mean_demand * squares as f64) } else { 0.0 };
         let regime = self.regime(state, state.slot_in(&self.clock, mid));
         if total <= 0.0 || u(3) >= kind.accept[regime] * scripted {
             return None;
         }
         // The climate it is meant for, by that climate's own chance, and a place there.
-        let mut x = u(4) * total;
-        let at = pull.iter().position(|w| {
-            x -= w;
-            x < 0.0
-        });
-        let (climate, land) = &self.land[at.unwrap_or_else(|| pull.iter().rposition(|w| *w > 0.0).unwrap_or(0))];
-        let square = land[((u(5) * land.len() as f64) as usize).min(land.len() - 1)];
-        let target = self.raster.square_min(square) + DVec2::new(u(6), u(7)) * self.raster.cell_m();
+        let (climate, land) = &self.land[drawn(&pull, u(4)).unwrap_or(0)];
+        let target = place_in(&self.raster, land, u(5), DVec2::new(u(6), u(7)));
         let angle = f64::from(self.drift(state, mid) + k.spread_deg.to_radians() * (2.0 * u(8) - 1.0) as f32);
         let radius = lerp(k.radius_m, u(9)).max(1.0);
         Some(PatchEvent {

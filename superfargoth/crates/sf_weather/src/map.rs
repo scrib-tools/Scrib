@@ -108,6 +108,19 @@ impl ClimateRaster {
         out
     }
 
+    /// Whether a climate was given for the square at world X, Z `p` (no filled sea, nothing past the raster).
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    pub fn is_land(&self, p: DVec2) -> bool {
+        let g = ((p - self.origin) / self.cell_m).floor().as_ivec2();
+        self.climate(g.x, g.y).is_some() && self.land[(g.x + g.y * self.width) as usize]
+    }
+
+    /// Squares along X and Z.
+    #[allow(clippy::cast_sign_loss)]
+    pub fn squares(&self) -> (u32, u32) {
+        (self.width as u32, self.height as u32)
+    }
+
     /// World X, Z of the minimum corner of square `i` (row-major).
     #[allow(clippy::cast_sign_loss)]
     pub fn square_min(&self, i: u32) -> DVec2 {

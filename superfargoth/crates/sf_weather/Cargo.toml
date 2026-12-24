@@ -11,6 +11,7 @@ doctest = false
 [dependencies]
 glam = { workspace = true, features = ["serde"] }
 serde.workspace = true
+serde_json.workspace = true
 smallvec.workspace = true
 sf_atmos.workspace = true
 sf_records.workspace = true

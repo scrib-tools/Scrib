@@ -25,6 +25,7 @@
 //!   sample.
 
 mod book;
+pub mod chart;
 mod frame;
 mod hash;
 mod map;
