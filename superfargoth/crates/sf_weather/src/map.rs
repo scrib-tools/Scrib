@@ -28,6 +28,8 @@
 //! Everything is a function of (seed, overrides, clock, raster): co-op peers
 //! build the same map without messages.
 
+use std::sync::Arc;
+
 use glam::{DVec2, IVec2, Vec2};
 use sf_atmos::fog::{FogLayer, KOSCHMIEDER};
 use smallvec::SmallVec;
@@ -51,7 +53,7 @@ pub struct ClimateRaster {
     width: i32,
     height: i32,
     /// Owner per square (row-major, Z rows), after filling unowned squares.
-    own: Vec<ClimateIx>,
+    own: Arc<[ClimateIx]>,
     /// The squares that had a climate before filling.
     land: Vec<bool>,
     /// Border band width, meters.
@@ -75,12 +77,17 @@ impl ClimateRaster {
         climates.dedup();
         let reach = ((f64::from(band_m) * 0.5 / cell_m).ceil() as i32).max(1);
         let land = cells.iter().map(Option::is_some).collect();
-        Some(Self { origin, cell_m, width: width as i32, height: height as i32, own, land, band_m, reach, climates })
+        Some(Self { origin, cell_m, width: width as i32, height: height as i32, own: own.into(), land, band_m, reach, climates })
     }
 
     /// Every climate in the raster, sorted, once each.
     pub fn climates(&self) -> &[ClimateIx] {
         &self.climates
+    }
+
+    /// Whether `other` is this raster or a copy of it (cheap: nothing is compared square by square).
+    pub fn same_as(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.own, &other.own)
     }
 
     /// World X, Z of the raster's minimum and maximum corners, meters.

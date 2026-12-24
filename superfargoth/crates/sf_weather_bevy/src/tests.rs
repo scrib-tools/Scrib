@@ -660,3 +660,70 @@ fn the_valley_switch_follows_its_tunable_and_survives_a_reload() {
         assert_eq!(on(&app), value, "a reloaded book keeps the switch");
     }
 }
+
+/// `weather.moving` is off, and live: on, a patch over the camera brings its rain, near as on the map; off again it is gone at
+/// once; a hot reload's new book and another world's map keep the switch.
+#[test]
+fn the_moving_weather_follows_its_tunable_at_the_camera() {
+    use sf_weather::{MainWeather, MovingRecords, PatchKind, PrecipKind, PrecipTerm};
+    let mut book = WeatherBook::new(
+        [
+            (id("clear"), WeatherPreset::default()),
+            (id("rain"), WeatherPreset { precipitation: vec![PrecipTerm { kind: id("drops"), intensity: 1.0 }], ..WeatherPreset::default() }),
+        ],
+        [(id("land"), Climate { weights: vec![(id("clear"), 0.7), (id("rain"), 0.3)], ..Climate::default() })],
+        [(id("drops"), PrecipKind::default())],
+    );
+    let shower = PatchKind { preset: id("rain"), under: Some(id("clear")), ..PatchKind::default() };
+    book.set_moving_records(MovingRecords::new([(id("sky"), MainWeather::default())], [], [(id("shower"), shower)]));
+    let land = book.climate(&id("land")).unwrap();
+    let raster = |cells: u32| ClimateRaster::new(DVec2::ZERO, 500.0, cells, cells, &vec![Some(land); (cells * cells) as usize], 256.0).unwrap();
+
+    // A patch at its height, found in a copy of the book.
+    let mut moving = book.clone();
+    let r = raster(16);
+    assert!(moving.set_moving(Some(&r)));
+    let e = WeatherState::new(7).patches_between(&moving, 0.0, 2000.0).into_iter().find(|e| e.mid > 100.0).expect("a patch");
+
+    let mut app = app();
+    app.add_plugins(sf_tunables_bevy::TunablesPlugin).insert_resource(WeatherRecords(Arc::new(book.clone())));
+    let mut map = WorldWeatherMap::new(r);
+    map.camera = Some(e.target);
+    app.insert_resource(map).init_resource::<sf_atmos_bevy::CloudWeatherMap>();
+    site(&mut app);
+    set_hours(&mut app, e.mid);
+    let falls = |app: &App| app.world().resource::<CurrentWeather>().frame.precip.iter().map(|p| p.intensity).sum::<f32>();
+    let on = |app: &App| app.world().resource::<WeatherRecords>().0.is_moving();
+    let turn = |app: &mut App, value: &str| {
+        app.world_mut().write_message(sf_tunables_bevy::SetTunable::new("weather.moving", value, sf_tunables_bevy::SetBy::Console));
+        app.update();
+        app.update();
+    };
+    app.update();
+    assert!(!MOVING.default_value() && !on(&app), "off until the owner has judged it");
+    let classic = app.world().resource::<CurrentWeather>().frame.clone();
+
+    turn(&mut app, "true");
+    assert!(on(&app) && falls(&app) > 0.9, "the patch rains on the camera: {}", falls(&app));
+    let w = app.world();
+    let there = w.resource::<WorldWeatherMap>().map.sample(e.target).ch[sf_weather::row::PRECIP];
+    assert!((there - falls(&app)).abs() < 1e-4, "near {} and on the map {there}", falls(&app));
+    assert_eq!(w.resource::<WeatherSite>().climates.len(), 1, "the site stays the climates");
+    let still = Arc::as_ptr(&w.resource::<WeatherRecords>().0);
+    app.update();
+    assert_eq!(Arc::as_ptr(&app.world().resource::<WeatherRecords>().0), still, "nothing is resolved again while nothing changes");
+
+    app.world_mut().resource_mut::<WeatherRecords>().0 = Arc::new(book);
+    app.update();
+    assert!(on(&app) && falls(&app) > 0.9, "a reloaded book keeps the switch");
+    let mut other = WorldWeatherMap::new(raster(8));
+    other.camera = Some(e.target);
+    app.insert_resource(other);
+    app.update();
+    let w = app.world();
+    assert!(w.resource::<WeatherRecords>().0.moves_over(w.resource::<WorldWeatherMap>().map.raster()), "another world's map");
+
+    turn(&mut app, "false");
+    assert!(!on(&app));
+    assert_eq!(app.world().resource::<CurrentWeather>().frame, classic, "off is the classic weather again");
+}

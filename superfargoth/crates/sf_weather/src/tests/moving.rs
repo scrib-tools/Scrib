@@ -97,7 +97,12 @@ fn the_map_at_the_camera_is_the_current_weather_under_patches() {
             let p = DVec2::new(x, z);
             let site = m.site_at(p);
             under += usize::from(site.iter().any(|e| b.patch_preset(e.0).is_some()));
+            assert_eq!(s.site_under_patches(&b, &r.site_at(p), p, t), site, "the camera's own way to it");
             let frame = evaluate(&b, &s, &input(&site, t));
+            let rain = b.preset(&id("rain")).unwrap();
+            let wet = s.blend_at(&b, &site, t).iter().find(|e| e.0 == rain).map_or(0.0, |e| e.1[PRECIP]);
+            let falls: f32 = frame.precip.iter().map(|e| e.intensity).sum();
+            assert!(wet <= 1.0 + 1e-6 && (wet < 1e-3 || falls > 0.0), "rain counts {wet}, {falls} falls");
             let (want, got) = (ClimateRow::from_frame(&b, &frame), m.sample(p));
             for (k, (g, w)) in got.ch.iter().zip(&want.ch).enumerate() {
                 assert!((g - w).abs() <= 1e-4 * w.abs().max(1.0), "channel {k} at {p}, {t} h: map {g}, evaluate {w}");

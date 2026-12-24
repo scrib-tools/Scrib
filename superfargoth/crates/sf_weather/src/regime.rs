@@ -19,11 +19,11 @@ use smallvec::SmallVec;
 
 use crate::book::{BookClimate, ClimateIx, Clock, PresetIx, WeatherBook};
 use crate::hash::{self, salt};
-use crate::map::ClimateRaster;
+use crate::map::{ClimateRaster, Site};
 use crate::moving::{MainWeather, PatchKind, Regime};
-use crate::patch::{LivePatch, PatchEvent, Windows, lerp};
+use crate::patch::{LivePatch, PatchEvent, Windows, add_patches, lerp, over};
 use crate::records::Climate;
-use crate::state::{CHANNELS, CLOUDS, CUES, FOG, PRECIP, SKY, WIND, WeatherState, Weights, pick};
+use crate::state::{Blend, CHANNELS, CLOUDS, CUES, FOG, PRECIP, SKY, WIND, WeatherState, Weights, pick};
 
 /// Scripted weights may raise a kind's rate up to this factor over what its records give.
 const RATE_HEADROOM: f64 = 2.0; // tunables: const (how far candidates are thinned; changes no rate)
@@ -227,6 +227,11 @@ impl WeatherBook {
 
     pub fn is_moving(&self) -> bool {
         self.moving.is_some()
+    }
+
+    /// Whether the travelling weather is on for the world of `raster`.
+    pub fn moves_over(&self, raster: &ClimateRaster) -> bool {
+        self.moving.as_ref().is_some_and(|m| m.raster.same_as(raster))
     }
 
     /// The patch kinds as climates that always have their preset: rows of the weather map's table,
@@ -455,5 +460,32 @@ impl WeatherState {
     /// The patches over the world at `t`.
     pub fn patches(&self, book: &WeatherBook, t: f64) -> Vec<LivePatch> {
         self.patches_between(book, t, t).iter().map(|e| e.at(t)).filter(|p| p.weight > 0.0).collect()
+    }
+
+    /// The climates at world X, Z `p` (`climates`, their weights adding up to 1) with the patches over them at `t`: what
+    /// [`crate::evaluate_into`] takes, as [`crate::WeatherMap::site_at`] has it. Its patch rows hold only for this `book` as
+    /// it is now: don't keep them.
+    pub fn site_under_patches(&self, book: &WeatherBook, climates: &[(ClimateIx, f32)], p: DVec2, t: f64) -> Site {
+        let mut site = Site::from_slice(climates);
+        if book.is_moving() {
+            add_patches(&mut site, &self.patches(book, t), p, |c| self.forced_share(book, c, t));
+        }
+        site
+    }
+
+    /// The presets at a place and how much each counts per blend channel: every entry of `site` (climates, patches over
+    /// them) blended. Empty without a climate that has presets.
+    pub fn blend_at(&self, book: &WeatherBook, site: &[(ClimateIx, f32)], t: f64) -> Blend {
+        let mut out = Blend::new();
+        for (c, share) in over(site, |c| book.patch_windows(c)) {
+            for (p, mut w) in self.blend(book, c, t) {
+                w.iter_mut().zip(share).for_each(|(w, s)| *w *= s);
+                match out.iter_mut().find(|e| e.0 == p) {
+                    Some(e) => e.1.iter_mut().zip(w).for_each(|(sum, w)| *sum += w),
+                    None => out.push((p, w)),
+                }
+            }
+        }
+        out
     }
 }
