@@ -18,7 +18,7 @@ use bevy_text::TextColor;
 use bevy_ui::prelude::*;
 use sf_action::{Prompt, TagId, TargetId};
 use sf_ui::{ActionRef, HudShows};
-use sf_ui_bevy::{GamepadFamily, HudPart, InputMode, UiKeymap};
+use sf_ui_bevy::{GamepadFamily, HUD_EDGE_PERCENT, HudPart, InputMode, UiKeymap};
 use sf_ui_css::UiClass;
 
 use crate::hud_shown::ShownParts;
@@ -228,8 +228,8 @@ pub(crate) fn spawn_hud(
                 (part("sf-hud-bars"), HudPart::new("hud.bars")),
                 Node {
                     position_type: PositionType::Absolute,
-                    left: Val::Px(16.0),
-                    bottom: Val::Px(16.0),
+                    left: Val::Percent(HUD_EDGE_PERCENT),
+                    bottom: Val::Percent(HUD_EDGE_PERCENT),
                     flex_direction: FlexDirection::Column,
                     row_gap: Val::Px(4.0),
                     ..Node::default()
@@ -243,8 +243,8 @@ pub(crate) fn spawn_hud(
                 HudSlot("hud.compass"),
                 Node {
                     position_type: PositionType::Absolute,
-                    right: Val::Px(16.0),
-                    bottom: Val::Px(16.0),
+                    right: Val::Percent(HUD_EDGE_PERCENT),
+                    bottom: Val::Percent(HUD_EDGE_PERCENT),
                     ..Node::default()
                 },
                 ChildOf(root),
@@ -380,14 +380,14 @@ fn spawn_prompt_parts(
     [glyph, words, secondary_glyph, secondary_text, ring, ring_fill, list]
 }
 
-/// An 8-point compass label and whole degrees (`NE 045`).
+/// An 8-point compass label (`NE`).
 pub fn heading_label(degrees: f32) -> String {
     const POINTS: [&str; 8] = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
     let d = degrees.rem_euclid(360.0);
     // In 0..360, so the casts can't truncate or lose sign.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let point = ((d + 22.5) / 45.0) as usize % 8;
-    format!("{} {:03.0}", POINTS[point], d.floor())
+    POINTS[point].to_owned()
 }
 
 /// Run condition: a HUD is new, or its parts were made anew (`HudParts::fill_again`), and there is something to show in it.
@@ -708,8 +708,8 @@ fn spawn_marks(commands: &mut Commands, root: Entity) -> Entity {
             HudPart::new("hud.marks"),
             Node {
                 position_type: PositionType::Absolute,
-                right: Val::Px(16.0),
-                top: Val::Px(16.0),
+                right: Val::Percent(HUD_EDGE_PERCENT),
+                top: Val::Percent(HUD_EDGE_PERCENT),
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::FlexEnd,
                 row_gap: Val::Px(4.0),

@@ -1,2 +1,18 @@
 /* Theme `quiet`: character sheet, level up, rest and wait. Kept by lane `people`. Applied after kit.css, so a rule here wins over one of the same weight there. Only
    what the shared parts of kit.css do not give; colours, sizes and gaps are its tokens (superfargoth/docs/specs/ui-style.md). */
+
+/* A bar here is a share of something, not health: the colour of the text, not the red every bar has by default. */
+.sf-rest .sf-bar-fill,
+.sf-level-up .sf-bar-fill,
+.sf-sheet .sf-bar-fill {
+    background-color: var(--mw-normal);
+}
+
+/* A value effects have changed; the sign beside it says which way without colour. */
+.sf-sheet .sf-row-value.better {
+    color: var(--quiet-better);
+}
+
+.sf-sheet .sf-row-value.worse {
+    color: var(--quiet-worse);
+}

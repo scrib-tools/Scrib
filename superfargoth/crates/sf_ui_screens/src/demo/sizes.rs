@@ -13,19 +13,22 @@ use bevy_ui::UiScale;
 use bevy_ui::prelude::*;
 use sf_map::{MapLayer, MapLayerId, MapParams, PinId, Rect2};
 use sf_rpg::barks::BarkUrgency;
-use sf_rpg::replies::{REPLY_IGNORE, ReplyOffer, ReplyOption};
+use sf_rpg::replies::{REPLY_IGNORE, ReplyEnd, ReplyOffer, ReplyOption, ReplyResolved};
 use sf_rpg::rules::{DialogueTick, LineRef};
 use sf_rpg::service::{Currency, EntryDetail, EntryId, EntryState, LabelRef, MerchantMoney, ServiceEntry, ServiceEventKind, ServiceKind, SessionId, Side, TradeConfig, TradeLine};
 use sf_rpg::{Attrs, Deadline, RecordId};
 use sf_rpg_ui::{ActionId, ActionOption, Alphabet, DialogueAction, DialogueFocus, Standing, JournalScreen, JournalSeen, ReplyPanel, ServiceListView, TradePane, TradeView};
 use sf_ui::setup::{SetupNow, SetupPlace, SetupReason, SetupWhy};
 use sf_ui::setup_folders::{FolderPage, FolderSpot};
-use sf_ui_bevy::{InterfaceLimits, MessageBoxConfig, MessageBoxes, RichImages, ScreenStackRes, Toasts, UiKeymap, UiRegistryRes, UiScreenRoot, UiSettings};
+use sf_ui::{Align, Block, PageView, Paragraph, RichDoc, RunStyle};
+use sf_ui_bevy::{InterfaceLimits, MessageBoxConfig, MessageBoxes, RichImages, RichReader, ScreenStackRes, Subtitles, Toasts, UiKeymap, UiRegistryRes, UiScreenRoot, UiSettings};
 use sf_ui_inventory::{InventoryData, QuantityPicker};
 
 use super::clip::{ClipFault, clip_faults, shown_texts};
 use super::{ActorKey, DemoContainer, DemoInventory, PlayerId, RecordDb, RecordFormat, apply_record_file, id, open_dialogue, world};
 use crate::chargen_screen::{ChargenAnswer, ChargenFacts};
+use crate::journal::{JournalIntent, JournalPanel};
+use crate::reading::{Paper, spawn_reading};
 use crate::{
     ChargenBody, ChargenFigure, ChargenLink, ChargenOptionView, ChargenScreen, ChargenScreenModel, ChargenTab, ChargenWindowPart, ChargenWindowsModel, ChargenWindowsScreen, ComposeOption, ComposeQuestion, ComposeRow,
     ComposeScreen, ComposeScreenModel, ComposeTotal, ComposeValue, CraftItemView, CraftScreen, CraftScreenModel, CraftSlotView,
@@ -33,7 +36,7 @@ use crate::{
     HudEditScreen, HudMarks, HudScreen, InventoryLayout, InventoryScreen, JournalUi, KeybindsScreen, LevelUpRow, LevelUpScreen,
     LevelUpScreenModel, DetailBlock, DetailLine, ListDetail, ListGroup, ListPicture, ListRow, ListScreen, ListScreenModel, LoadingModel, LoadingScreen, MainMenuScreen, MapLabel, MapScreen, OptionKind, OptionsModel, OptionsScreen,
     PauseChoice, PauseEntry, PauseMenuModel, PauseMenuScreen, QuestLine, QuestLineView, ReplyPanelView, RestScreen, RestScreenModel, SaveEntryView, SaveLoadMode,
-    SaveLoadModel, SaveLoadScreen, ScreenLabels, ServiceListScreen, SetupFolder, SetupFolderPage, SetupLabels, SetupPage, SetupScreen, SheetRow, SheetScreen, SheetScreenModel, SheetSectionView,
+    SaveLoadModel, SaveLoadScreen, ScreenLabels, ServiceListScreen, SetupFolder, SetupFolderPage, SetupLabels, SetupPage, SetupScreen, SheetRow, SheetScreen, SheetScreenModel, SheetSectionView, SheetTone,
     SweetSpotFeel, SweetSpotModel, SweetSpotScreen, TradeScreen,
 };
 
@@ -51,6 +54,7 @@ const MORE_SCREENS: &str = r#"[
   define(kind: "ui.screen", id: "hud_edit", value: (layer: Menu, pause: WhileOpen, implementation: Template("hud_edit"))),
   define(kind: "ui.screen", id: "kit", value: (layer: Menu, pause: WhileOpen, implementation: Template("kit"))),
   define(kind: "ui.screen", id: "setup", value: (layer: Menu, pause: WhileOpen, implementation: Template("setup"))),
+  define(kind: "ui.screen", id: "reading", value: (layer: Menu, pause: WhileOpen, implementation: Template("reading"))),
   define(kind: "ui.setting", id: "ui.size.text", value: (label: "Text size", page: "interface", kind: Float(default: 100, min: 75, max: 150, step: 25))),
 ]"#;
 
@@ -217,9 +221,15 @@ pub const WINDOWS: &[SizeCase] = &[
     SizeCase { name: "dialogue persuade", open: dialogue_persuade },
     SizeCase { name: "dialogue choice", open: dialogue_choice },
     SizeCase { name: "journal", open: journal },
+    SizeCase { name: "journal quests", open: |w, long| journal_list(w, long, JournalPanel::Quests) },
+    SizeCase { name: "journal topics", open: |w, long| journal_list(w, long, JournalPanel::Topics) },
+    SizeCase { name: "book", open: |w, long| reading(w, long, Paper::Book, 12) },
+    SizeCase { name: "note", open: |w, long| reading(w, long, Paper::Sheet, 1) },
+    SizeCase { name: "note long", open: |w, long| reading(w, long, Paper::Sheet, 9) },
     SizeCase { name: "inventory", open: inventory },
     SizeCase { name: "inventory count", open: inventory_count },
     SizeCase { name: "container", open: container },
+    SizeCase { name: "container count", open: container_count },
     SizeCase { name: "trade", open: trade },
     SizeCase { name: "craft", open: |w, long| craft(w, long, 12) },
     SizeCase { name: "craft one", open: |w, long| craft(w, long, 1) },
@@ -253,6 +263,11 @@ pub const MENUS: &[SizeCase] = &[
     SizeCase { name: "options page", open: |w, long| options_page(w, long, false) },
     SizeCase { name: "options question", open: |w, long| options_page(w, long, true) },
     SizeCase { name: "keybinds", open: keybinds },
+    SizeCase { name: "keybinds page", open: |w, long| keybinds_page(w, long, 0) },
+    SizeCase { name: "keybinds press", open: |w, long| keybinds_page(w, long, 1) },
+    SizeCase { name: "keybinds question", open: |w, long| keybinds_page(w, long, 2) },
+    SizeCase { name: "keybinds changed", open: keybinds_changed },
+    SizeCase { name: "keybinds reset all", open: |w, long| keybinds_page(w, long, 3) },
     SizeCase { name: "save", open: |w, long| saveload(w, long, SaveLoadMode::Save) },
     SizeCase { name: "load", open: |w, long| saveload(w, long, SaveLoadMode::Load) },
     SizeCase { name: "setup folder", open: |w, long| setup_folder(w, long, false) },
@@ -282,6 +297,8 @@ pub const SMALL: &[SizeCase] = &[
     SizeCase { name: "loading", open: loading },
     SizeCase { name: "message box", open: message_box },
     SizeCase { name: "hud", open: hud },
+    SizeCase { name: "quick replies", open: quick_replies },
+    SizeCase { name: "quick replies picked", open: quick_replies_picked },
     SizeCase { name: "hud edit", open: hud_edit },
 ];
 
@@ -381,6 +398,35 @@ fn journal(w: &mut World, long: bool) -> Entity {
     open(w, "journal", JournalUi::new(JournalScreen::new(Alphabet::default(), 2, JournalSeen::default())))
 }
 
+fn journal_list(w: &mut World, long: bool, panel: JournalPanel) -> Entity {
+    let root = journal(w, long);
+    w.get_mut::<JournalUi>(root).expect("the journal just opened").request(JournalIntent::Panel(panel));
+    root
+}
+
+/// A text one could take, with a title and this many paragraphs.
+fn reading(w: &mut World, long: bool, paper: Paper, paragraphs: usize) -> Entity {
+    let mut doc = RichDoc::default();
+    let mut write = |words: String, size: f32, align: Align| {
+        let mut p = Paragraph::new(align);
+        p.push_text(&words, &RunStyle { size, ..RunStyle::default() });
+        doc.push(Block::Paragraph(p));
+    };
+    write(name(long, 0, "On the keeping of ferries"), 1.5, Align::Center);
+    for i in 0..paragraphs {
+        write(pick(long && i == 0, description().trim_end(), LONG_WORD), 1.0, Align::Start);
+    }
+    let view = if paper == Paper::Book { PageView::Spread } else { PageView::Single };
+    let reader = RichReader::book(doc).with_view(view).takeable(true);
+    let colors = w.resource::<crate::ScreenColors>().clone();
+    let root = spawn_reading(&mut w.commands(), "reading", paper, reader, &colors);
+    w.flush();
+    let registry = w.remove_resource::<UiRegistryRes>().expect("the table's registry");
+    w.resource_mut::<ScreenStackRes>().0.push(&registry.0, "reading").expect("a screen of the table's registry");
+    w.insert_resource(registry);
+    root
+}
+
 /// Things with an everyday or a long name, some of each kind and one stack of several.
 fn bag(w: &mut World, long: bool) -> DemoInventory {
     let mut bag = DemoInventory::new(12);
@@ -452,11 +498,22 @@ fn container(w: &mut World, long: bool) -> Entity {
     open(w, "container", screen)
 }
 
+/// The amount box over the chest: three of a stack of three.
+fn container_count(w: &mut World, long: bool) -> Entity {
+    let root = container(w, long);
+    let mut screen = w.get_mut::<crate::ContainerScreen>(root).expect("the chest's screen");
+    let (stack, row) = screen.container.rows().iter().find(|(_, r)| r.stack.count > 1).expect("a stack of several");
+    let (stack, all) = (*stack, row.stack.count);
+    screen.count = QuantityPicker::new(1, all, all).map(|p| (crate::ContainerSide::Container, stack, p));
+    root
+}
+
 fn trade(w: &mut World, long: bool) -> Entity {
     let mut bag = bag(w, long);
     let _ = bag.loadout.add(id("gold"), 100, Attrs::new());
     let config = TradeConfig { currency: Currency { item: id("gold") }, haggle: true };
-    let mut view = TradeView::new(SessionId(4), DemoContainer::default().view(&bag), bag.view(), &config, MerchantMoney::Pool(500));
+    let chest = DemoContainer::default();
+    let mut view = TradeView::new(SessionId(4), chest.view(&bag), bag.view(), &config, MerchantMoney::Pool(500));
     for (pane, price) in [(TradePane::Provider, 10), (TradePane::Player, 5)] {
         let stacks: Vec<_> = view.pane(pane).rows().iter().map(|(k, _)| *k).collect();
         // The last thing of each side is not traded.
@@ -473,7 +530,20 @@ fn trade(w: &mut World, long: bool) -> Entity {
         lines.push(TradeLine { side, source: view.pane(pane).holder(), stack, item, attrs: Attrs::new(), count, price });
     }
     view.apply_event(&ServiceEventKind::TradeQuoted { session: SessionId(4), lines, merchant_offer: -5, balance: -5 });
-    open(w, "container", TradeScreen::new(view).with_title(pick(long, "Trader", LONG_NAME)))
+    open(w, "container", compared(TradeScreen::new(view).with_title(pick(long, "Trader", LONG_NAME)), &chest, &bag))
+}
+
+/// `screen` on the first of the trader's things that can be worn, compared with what the player wears.
+fn compared(mut screen: TradeScreen, chest: &DemoContainer, bag: &DemoInventory) -> TradeScreen {
+    let theirs = TradePane::Provider;
+    let shown = screen.view.shown(theirs);
+    let [goods, mine] = [theirs, TradePane::Player].map(|pane| screen.view.pane(pane));
+    let compare = shown.into_iter().find_map(|stack| goods.compare_with(stack, &chest.loadout, mine, &bag.loadout, &bag.equip, &bag.catalog));
+    if let Some(compare) = compare {
+        screen.view.focus_row(theirs, compare.candidate);
+        screen.compare = Some((theirs, compare));
+    }
+    screen.with_data(bag_data())
 }
 
 /// Something to mend, to learn, a way to go, something too dear, over again up to `rows`.
@@ -580,14 +650,36 @@ fn map(w: &mut World, long: bool) -> Entity {
 }
 
 fn sweet_spot(w: &mut World, long: bool) -> Entity {
-    let model = SweetSpotModel { title: name(long, 0, "Adept lock"), done: 1, of: 3, tool: name(long, 1, "Pick (12)"), keys: pick(long, "A turn, B leave", &format!("{LONG_NAME}, {LONG_BUTTON}")), ..SweetSpotModel::default() };
+    let model = SweetSpotModel { title: name(long, 0, "Adept lock"), done: 1, of: 3, tool: name(long, 1, "Worn pick"), uses: "12 uses left".into(), strain01: 0.6, strain: pick(long, "Strain", LONG_BUTTON), hint: pick(long, "Feel for the spot.", &description()), auto: long, ..SweetSpotModel::default() };
     open(w, "lockpick", SweetSpotScreen { model, feel: SweetSpotFeel { mouse_deg_per_px: 0.5, stick_deg_per_s: 90.0 } })
 }
 
+/// Two columns as the character's sheet has them; the first row can be chosen and tells of numbers with a bar and of parts, values stand over and under their base.
 fn sheet(w: &mut World, long: bool) -> Entity {
-    let row = |i: usize| SheetRow { name: name(long, i, "Craft"), value: (i * 7).to_string(), detail: pick(long, "About it", &description()), progress: Some(0.4), ..SheetRow::default() };
+    let line = |i: usize, value: &str, fraction| DetailLine { name: name(long, i, "Reach"), value: value.into(), fraction, ..DetailLine::default() };
+    let row = |i: usize| SheetRow {
+        name: name(long, i, "Craft"),
+        value: match i % 4 {
+            1 => format!("{} (+5)", i * 7),
+            3 => format!("{} (-5)", i * 7),
+            _ => (i * 7).to_string(),
+        },
+        tone: match i % 4 {
+            1 => SheetTone::Better,
+            3 => SheetTone::Worse,
+            _ => SheetTone::Plain,
+        },
+        over: pick(long, "Few", LONG_BUTTON),
+        detail: pick(long, "About it", &description()),
+        blocks: std::iter::once(DetailBlock { title: String::new(), lines: vec![line(i, "", Some(0.4)), line(i + 1, "35", None)] })
+            .chain((i == 0).then(|| DetailBlock { title: pick(long, "The next one brings", LONG_NAME), lines: (0..8).map(|k| line(k, "40 → 45", None)).collect() }))
+            .collect(),
+        progress: Some(0.4),
+        key: if i == 0 { "first".into() } else { String::new() },
+        ..SheetRow::default()
+    };
     let section = |i, n: usize| SheetSectionView { title: name(long, i, "Few"), rows: (0..n).map(row).collect() };
-    let model = SheetScreenModel { heading: name(long, 0, "Ash"), about: name(long, 1, "Of nowhere"), columns: vec![vec![section(0, 2)], vec![section(2, 30)], vec![section(1, 4)]] };
+    let model = SheetScreenModel { heading: name(long, 0, "Ash"), about: name(long, 1, "Of nowhere"), columns: vec![vec![section(0, 5), section(1, 8)], vec![section(2, 27)]] };
     open(w, "lockpick", SheetScreen::new(model))
 }
 
@@ -608,6 +700,7 @@ fn list(w: &mut World, long: bool, count: usize) -> Entity {
         over: name(long, i + 1, "Hearth"),
         notes: if i == 2 { vec![name(long, i, "Nothing comes of it.")] } else { Vec::new() },
         blocks: vec![DetailBlock { title: String::new(), lines: facts.clone() }, DetailBlock { title: button("What it does"), lines: (0..=i % 3).map(part).collect() }],
+        aside: if i % 3 == 1 { name(long, i, "Nothing comes of it.") } else { String::new() },
     };
     let row = |i: usize| ListRow {
         key: i.to_string(),
@@ -852,9 +945,51 @@ fn setup_failed(w: &mut World, long: bool) -> Entity {
 fn keybinds(w: &mut World, long: bool) -> Entity {
     let mut keymap = w.resource_mut::<UiKeymap>();
     super::register_gameplay(&mut keymap.0);
-    let more = sf_ui::ActionDef::button("gameplay", "sneak", ["key:ControlLeft", "key:ShiftRight", "pad:LeftThumb"]);
-    let _ = keymap.0.register(more.label(name(long, 0, "Sneak")));
+    // The demo ships no strings, so an action shows its id made readable.
+    let more = sf_ui::ActionDef::button("gameplay", &name(long, 0, "sneak"), ["key:ControlLeft", "key:ShiftRight", "pad:LeftThumb"]);
+    let _ = keymap.0.register(more);
     open(w, "keybinds", KeybindsScreen::new(Some("gameplay")))
+}
+
+/// Four actions of the play, one changed.
+fn play_actions(w: &mut World, long: bool) {
+    let mut keymap = w.resource_mut::<UiKeymap>();
+    for (i, word) in ["whistle", "wave", "sit", "sing"].into_iter().enumerate() {
+        let word = if i < 2 { word.to_owned() } else { name(long, i, word) };
+        let def = sf_ui::ActionDef::button("play", &word, if i == 0 { vec!["key:KeyH", "pad:LeftThumb"] } else { Vec::new() });
+        let _ = keymap.0.register(def.press(sf_ui::PressMode::Hold));
+    }
+    let whistle = sf_ui::ActionRef::new("play", "whistle");
+    let _ = keymap.0.set(&whistle, sf_ui::Device::Kbm, &["key:Ctrl+Shift+KeyH", "mouse:Middle"]);
+}
+
+/// Enough actions to scroll, in the play's and the menus' groups, one changed; `ask`: 1 waits for a key, 2 asks about one in use, 3 about "reset all".
+fn keybinds_page(w: &mut World, long: bool, ask: u8) -> Entity {
+    let mut keymap = w.resource_mut::<UiKeymap>();
+    super::register_gameplay(&mut keymap.0);
+    play_actions(w, long);
+    let mut keymap = w.resource_mut::<UiKeymap>();
+    let mut rebinder = sf_ui_bevy::UiRebinder::default();
+    if ask == 1 || ask == 2 {
+        let slot = sf_ui::SlotRef { action: sf_ui::ActionRef::new("play", "wave"), device: sf_ui::Device::Kbm, slot: 0 };
+        let _ = rebinder.start(&keymap, slot);
+    }
+    if ask == 2 {
+        let key = ["mouse:Middle".to_owned()];
+        rebinder.0.update(&mut keymap.0, 0.0, sf_ui::CaptureFrame::default());
+        rebinder.0.update(&mut keymap.0, 0.0, sf_ui::CaptureFrame { pressed: &key, held: &key });
+    }
+    w.insert_resource(rebinder);
+    let screen = KeybindsScreen::new(None);
+    open(w, "keybinds", if ask == 3 { screen.asking_reset() } else { screen })
+}
+
+/// What the player changed: other keys, one key for two actions, hold and toggle, empty slots.
+fn keybinds_changed(w: &mut World, long: bool) -> Entity {
+    play_actions(w, long);
+    let mut keymap = w.resource_mut::<UiKeymap>();
+    let _ = keymap.0.set(&sf_ui::ActionRef::new("play", "wave"), sf_ui::Device::Kbm, &["mouse:Middle"]);
+    open(w, "keybinds", KeybindsScreen::new(Some("play")))
 }
 
 fn saveload(w: &mut World, long: bool, mode: SaveLoadMode) -> Entity {
@@ -894,9 +1029,29 @@ fn rest(w: &mut World, long: bool) -> Entity {
 }
 
 fn level_up(w: &mut World, long: bool) -> Entity {
-    let rows = (0..8).map(|i| LevelUpRow { text: name(long, i, "Strength 40 (x3)"), pickable: i != 3 }).collect();
-    let model = LevelUpScreenModel { heading: name(long, 0, "Level 2"), note: pick(long, "Pick three.", &description()), rows, picks: 3, confirm_label: pick(long, "Done", LONG_BUTTON) };
-    open(w, "lockpick", LevelUpScreen::new(model))
+    let path = "demo/trade.png".to_owned();
+    if let Some(picture) = creation_picture(w)
+        && let Some(mut images) = w.get_resource_mut::<RichImages>()
+    {
+        images.insert(path.clone(), picture);
+    }
+    let rows = (0..8).map(|i| LevelUpRow {
+        name: name(long, i, "Strength"),
+        value: format!("{} → {}", 40 + i, 43 + i),
+        detail: ListDetail { notes: vec![pick(long, "How much one can carry, and how hard one hits.", &description())], ..ListDetail::default() },
+        pickable: i != 3,
+    });
+    let model = LevelUpScreenModel {
+        heading: name(long, 0, "Level 2"),
+        note: pick(long, "3 left to choose", LONG_NAME),
+        rows: rows.collect(),
+        picks: 3,
+        picture: Some(path),
+        confirm_label: pick(long, "Done", LONG_BUTTON),
+    };
+    let mut screen = LevelUpScreen::new(model);
+    screen.toggle(1);
+    open(w, "lockpick", screen)
 }
 
 /// A picture of the shape and size of a sign's or a trade's: no art, only its place.
@@ -933,6 +1088,7 @@ fn creation(w: &mut World, long: bool, tab: usize) -> Entity {
         missing,
         must_see: false,
         body,
+        ways: Vec::new(),
     };
     let more = |title: &str, i: usize| page(title, i, false, ChargenBody::Text { value: name(long, i, "Ash"), hint: String::new(), suggest: None });
     let mut tabs = vec![
@@ -945,6 +1101,7 @@ fn creation(w: &mut World, long: bool, tab: usize) -> Entity {
         more("Star", 6),
         more("Home", 7),
     ];
+    tabs[1].ways = ["Ask me something", "Make my own"].map(|words| pick(long, words, LONG_BUTTON)).to_vec();
     tabs.rotate_left(tab);
     let model = ChargenScreenModel {
         figure: true,
@@ -960,7 +1117,7 @@ fn creation(w: &mut World, long: bool, tab: usize) -> Entity {
 fn creation_window(w: &mut World, long: bool, parts: Vec<ChargenWindowPart>, detail: String) -> Entity {
     let model = ChargenWindowsModel {
         window: "open".into(),
-        size: None,
+        title: name(long, 1, "Which one are you?"),
         parts,
         figure: None,
         start: None,
@@ -1005,9 +1162,7 @@ fn creation_window_question(w: &mut World, long: bool) -> Entity {
 /// What the answers come to: a text alone.
 fn creation_window_result(w: &mut World, long: bool) -> Entity {
     let result = format!("{}\n\n{}", pick(long, "Your answers come to:", &description()), name(long, 0, "Miller"));
-    let screen = creation_window(w, long, Vec::new(), result);
-    w.get_mut::<ChargenWindowsScreen>(screen).expect("just opened").model.size = Some([361, 320]);
-    screen
+    creation_window(w, long, Vec::new(), result)
 }
 
 fn creation_window_form(w: &mut World, long: bool) -> Entity {
@@ -1038,7 +1193,6 @@ fn creation_window_portrait(w: &mut World, long: bool) -> Entity {
     let parts = vec![list, stepper("Nature"), stepper("Hat"), stepper("Scarf"), lines("Gifts", true), lines("Tunes", false)];
     let root = creation_window(w, long, parts, String::new());
     let mut screen = w.get_mut::<ChargenWindowsScreen>(root).expect("just opened");
-    screen.model.size = Some([800, 541]);
     screen.model.figure = Some(ChargenFigure { title: pick(long, "Looks", LONG_BUTTON), shown: true, turned: 600 });
     root
 }
@@ -1060,6 +1214,41 @@ fn message_box(w: &mut World, long: bool) -> Entity {
     w.spawn_empty().id()
 }
 
+/// An open offer of three quick replies, the last one too far off to be heard.
+fn reply_panel(w: &mut World, long: bool) {
+    let slot = |value: i32, slot: &str| ReplyOption { value, slot: id(slot), rule: id(slot), label: Some(LineRef { topic: id("reply"), response: id(slot) }), too_far: value == 2 };
+    let offer = ReplyOffer {
+        id: 9,
+        speaker: ActorKey(7),
+        player: PlayerId::HOST,
+        set: id("guard"),
+        urgency: BarkUrgency::Greet,
+        options: [slot(0, "pass"), slot(1, "retort"), slot(2, "talk")].into_iter().collect(),
+        deadline: Deadline { at_tick: DialogueTick(150), default: REPLY_IGNORE },
+        opened: DialogueTick(100),
+    };
+    let panel = ReplyPanel::new(&offer, &|l: &LineRef| Some(name(long, l.response.as_str().len() % 3, "Just passing through.")), &|action: &str| action.trim_start_matches("reply_").to_owned(), 60.0);
+    w.insert_resource(ReplyPanelView { panel: Some(panel), now: DialogueTick(100), context: "quick_replies".into() });
+}
+
+/// The HUD with nothing but somebody's words and the answers to them.
+fn quick_replies(w: &mut World, long: bool) -> Entity {
+    reply_panel(w, long);
+    let mut toasts = w.resource_mut::<Toasts>();
+    toasts.set_config(sf_ui::ToastConfig { fade_in: 0.0, ..sf_ui::ToastConfig::default() });
+    toasts.push(pick(long, "Halt. What brings you here?", &description()));
+    open(w, "hud", HudScreen)
+}
+
+/// The same with the second answer chosen, kept long enough to be drawn.
+fn quick_replies_picked(w: &mut World, long: bool) -> Entity {
+    let root = quick_replies(w, long);
+    if let Some(panel) = w.resource_mut::<ReplyPanelView>().panel.as_mut() {
+        panel.resolved(&ReplyResolved { player: PlayerId::HOST, speaker: ActorKey(7), set: id("guard"), end: ReplyEnd::Picked(id("retort")), rule: None, tick: DialogueTick(120) });
+    }
+    root
+}
+
 /// Everything the HUD can show at once: bars, a prompt with rows, a mark, the followed quest, quick replies and a message.
 fn hud(w: &mut World, long: bool) -> Entity {
     let mut db = RecordDb::new();
@@ -1078,25 +1267,18 @@ fn hud(w: &mut World, long: bool) -> Entity {
         prompt.target = Some(name(long, 0, "Door"));
         prompt.rows = (0..4).map(|i| name(long, i, "Bread")).collect();
         prompt.state = vec![pick(long, "Locked", LONG_BUTTON)];
+        prompt.highlight = Some(1);
     }
     w.insert_resource(view);
-    let slot = |value: i32, slot: &str| ReplyOption { value, slot: id(slot), rule: id(slot), label: Some(LineRef { topic: id("reply"), response: id(slot) }), too_far: false };
-    let offer = ReplyOffer {
-        id: 9,
-        speaker: ActorKey(7),
-        player: PlayerId::HOST,
-        set: id("guard"),
-        urgency: BarkUrgency::Greet,
-        options: [slot(0, "pass"), slot(1, "retort"), slot(2, "talk")].into_iter().collect(),
-        deadline: Deadline { at_tick: DialogueTick(150), default: REPLY_IGNORE },
-        opened: DialogueTick(100),
-    };
-    let panel = ReplyPanel::new(&offer, &|l: &LineRef| Some(name(long, l.response.as_str().len() % 3, "Just passing through.")), &|_: &str| "1".to_owned(), 0.1);
-    w.insert_resource(ReplyPanelView { panel: Some(panel), now: DialogueTick(100), context: "quick_replies".into() });
+    reply_panel(w, long);
     let mut toasts = w.resource_mut::<Toasts>();
     toasts.set_config(sf_ui::ToastConfig { fade_in: 0.0, ..sf_ui::ToastConfig::default() });
     toasts.push(pick(long, "The bell rings", &description()));
     toasts.push(name(long, 2, "Taken"));
+    let mut subtitles = w.resource_mut::<Subtitles>();
+    let config = sf_ui::ToastConfig { fade_in: 0.0, ..*subtitles.config() };
+    subtitles.set_config(config);
+    subtitles.push(pick(long, "Mind the step, it is wet.", &description()));
     open(w, "hud", HudScreen)
 }
 

@@ -53,15 +53,31 @@ them; `tests_idle.rs` holds. Words in `B/l10n/en/bevyrrowind.ftl`, which skill o
 The wiki page `docs/wiki/engine/ui-and-menus.md` and `rest.md` say what is there now. Pictures drawn (`docs/briefs/ui/pictures.md`) and `findings.tsv` clean.
 
 ## State
-**Rest and wait: built** (`S/rest_screen.rs`, `R/rest.rs`; tests `S/tests_rest.rs`, `R/rest_tests.rs`). **Level up and character: nothing built, next in this order.**
+**All three screens are built.** Rest and wait: `S/rest_screen.rs`, `R/rest.rs` (tests `S/tests_rest.rs`, `R/rest_tests.rs`). Level up: `S/level_up_screen.rs`, `R/level_up.rs`
+(`S/tests_level_up.rs`, `R/level_up_tests.rs`). Character: `S/sheet_screen.rs`, `R/character_sheet.rs`, `B/records/character_sheet.ron` (`S/tests_sheet.rs`, `R/character_sheet_tests.rs`).
+Their style is `B/ui/themes/quiet/person.css`; `sheet` and `level up` are in no known-fault list any more.
 
-For whoever builds them:
-- Copy the shape of `S/rest_screen.rs`: texts empty at spawn, all written by `set_label` / `relabel` in the sync, `Node` changes on kit parts by `entry::<Node>().and_modify`.
-- Descriptions of attributes and of the condition: OpenMW `4e718b5` does not name their GMSTs in `components/esm3/loadgmst.cpp` or `openmw_stats_window.layout`. Not verified, so
-  write our own words as Fluent keys `stat-<key>-about`. Skills have `Skill::description` in the content.
-- `S/tests_legend.rs` `STOCK` opens "level up" and "sheet" with one thing to focus; `tests_pad.rs` names them as "moves nothing here".
-- The clip lists to empty: `level up` and `sheet` in `S/tests_sizes.rs` and `mw_boot_bevy/src/ui_theme_sizes_tests.rs`.
-- A `kit::row` in a column **inside** a `kit::list` gives its words the width of one letter ("R / es / t"); directly in the list it does not. `rest_screen.rs` lets the label
-  grow (`flex_grow: 1`, `flex_basis: 0`). `findings.tsv` and the clip tests do not see this fault: look at the picture, or test the line count (`an_entry_is_a_whole_row`). For `menu`:
-  belongs in `S/kit.rs` `row`.
-- Pictures of rest drawn after the change: words whole, nothing over another, `findings.tsv` empty. Not seen in the running game.
+**Character, as built:** condition and attributes in the first column, all skills in the second. A value effects have changed says by how much ("45 (+5)") and has the class
+`better` or `worse`. At the right: what it does, the way to the next point, the value without effects, a skill's governing attribute. The Level row lists what each attribute
+would gain now; when a level is ready and the menu may offer it, choosing the row opens the level-up over the sheet, and after it the sheet is there again.
+A pool (health, magicka, fatigue) says in the right side only that effects changed its most, not in its row.
+
+**How to try it:** pause menu, Character; pause menu, Rest or wait. A ready level: the panel action `level_fill` of the sparring level (`mw_exterior_bevy/src/level/sparring_lab.rs`), then Character, the
+Level row. Pictures: `docs/briefs/ui/pictures.md`, `--screen sheet`, `rest`, `"level up"`.
+
+**Nobody has seen:** any of the three in the running game, with Morrowind's own words and names; the pictures show the demo's words. The class picture of the level-up is tested with made-up files only.
+
+**Next:**
+- The owner looks at the three.
+- 27 skills and three headings are higher than a screen of 1080 lines: the column scrolls, and only a row cut in half says so. `S/scroll_mark.rs` (the talk's thin mark) would say it.
+- At 150 % text on a small screen the right side of the Level row can be longer than the screen: the wheel and the right stick scroll it, the keyboard does not (as in every screen with `write_detail`).
+
+**Tests run on 24 December, before the last merge:** `mw_exterior_bevy` `pause_menu`, `long_life_tests`, `touch_lab_tests`: 50 green, one red that is not this lane's:
+`pause_menu::tests::save_new_load_and_delete_from_the_pause_menu` (`pause_menu.rs:1418`) expects the save's line to start "Day 3 - 18 Last Seed 6 p.m. · ", and the new save screen (27195f26d,
+lane `pause`) no longer puts a "·" after it. `sf_sample` `items`, `meters`, `menu`, `death`: 21 green.
+
+Also not this lane's: `mw_boot_bevy` `ui_theme::sizes_tests` `*_small*` (4 tests) are red because "creation window lists", `sf-chargen-option`, is whole now and still stands in `KNOWN` and
+`KNOWN_SMALLEST` of `ui_theme_sizes_tests.rs`: its lane (creation) takes it off.
+
+For whoever changes them: texts are empty at spawn and written by `set_label` in the sync; `Node` changes on kit parts by `entry::<Node>().and_modify`. Attributes and the condition have our
+own words (`stat-<key>-about`): the content's settings for them are not verified.
