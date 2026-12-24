@@ -27,7 +27,7 @@ Not in them (spec "One light near and far", "Shade of a crown on itself", "A sof
 Also green: `forest_lab` in `mw_exterior_bevy`, and all seven ignored GPU tests of `tests_gpu.rs` (5 minutes on the processor).
 `cargo hakari` and `cargo deny` are not on this machine; the new edge `sf_bigworld_bevy` to `sf_wind_bevy` brings no new crate. Merges clean with main 01880ee3e.
 
-**Row 5 (rain): written, NOT compiled or tested yet** (2026-12-24, 18:56 UTC). Next: `test -p sf_bigworld_bevy -p sf_weather_bevy --lib`, the GPU test `rain_darkens_a_mesh_and_its_card_alike` (`-- --ignored`), `forest_lab` in `mw_exterior_bevy`, clippy.
+**Row 5 (rain):** tests of `sf_bigworld_bevy` and GPU test `rain_darkens_a_mesh_and_its_card_alike` green. Not finished when this was written: clippy, `surface_steps` in `sf_weather_bevy`, `forest_lab` in `mw_exterior_bevy`.
 
 **Machine:** `apt-get install libwayland-dev libxkbcommon-dev libudev-dev libasound2-dev mesa-vulkan-drivers`; with the last one the ignored GPU tests run on the processor.
 `CARGO_INCREMENTAL=0`, debug info off. The first build takes long.

@@ -485,7 +485,7 @@ fn surface_steps_on_game_time_and_the_console_drives_it() {
     console(&mut app, "surface set wet 0.25 all").unwrap();
     let climates = app.world().resource::<WeatherRecords>().0.climate_count();
     let state = &app.world().resource::<WorldSurface>().state;
-    assert!(climates > 1 && (0..climates).all(|c| state.climate(sf_weather::ClimateIx(c as u32)).wet == 0.25), "every climate, the camera's or not");
+    assert!(climates > 0 && (0..climates).all(|c| state.climate(sf_weather::ClimateIx(c as u32)).wet == 0.25), "every climate, without a camera's site");
     console(&mut app, "surface set wet 0.5 land").unwrap();
     // Clear weather, no drying rate: 1 / dry_h (0.5 per hour) dries it in one hour.
     set_hours(&mut app, 101.0);

@@ -63,6 +63,11 @@ fn half(bits: u16) -> f32 {
 
 /// The app over `land` with its trees, seen from `eye`; the far forest is still off.
 fn app(land: Land, density_per_ha: f32, eye: Vec3, at: Vec3) -> App {
+    app_with(land, density_per_ha, eye, at, |_| ())
+}
+
+/// [`app`] with the plugins `more` adds.
+fn app_with(land: Land, density_per_ha: f32, eye: Vec3, at: Vec3, more: impl FnOnce(&mut App)) -> App {
     let land = Arc::new(land);
     // Steady and from the left; the trees stand still in it unless a test asks.
     let wind = sf_wind_bevy::sf_wind::Wind { velocity: Vec2::new(10.0, 0.0), gustiness: 0.0, ..default() };
@@ -81,6 +86,7 @@ fn app(land: Land, density_per_ha: f32, eye: Vec3, at: Vec3) -> App {
     .insert_resource(CanopyForest { source: Arc::new(Woods { land, density_per_ha }), species: Woods::species(), models: Vec::new() })
     .insert_resource(TerrainDebug { probe_albedo: true, ..default() })
     .init_resource::<Pixels>();
+    more(&mut app);
     app.finish();
     app.cleanup();
     let mut image = Image::new_target_texture(SIDE, SIDE, TextureFormat::Rgba16Float, None);
@@ -739,8 +745,9 @@ fn rain_darkens_a_mesh_and_its_card_alike() {
     let climate = sf_weather::ClimateIx(0);
     let (eye, at) = (Vec3::new(128.0, 40.0, 60.0), Vec3::new(128.0, 5.0, -66.0));
     let land = || Land::new(0.0, (DVec2::new(9000.0, 9000.0), 10.0));
-    let mut app = app(land(), 60.0, eye, at);
-    app.add_plugins(SurfaceWeatherPlugin).init_resource::<WorldSurface>();
+    let mut app = app_with(land(), 60.0, eye, at, |app| {
+        app.add_plugins(SurfaceWeatherPlugin).init_resource::<WorldSurface>();
+    });
     app.insert_resource(WeatherSite { climates: [(climate, 1.0)].into_iter().collect(), altitude: 0.0 });
     let camera = app.world_mut().query_filtered::<Entity, With<TerrainCamera>>().single(app.world()).expect("one");
     app.world_mut().entity_mut(camera).insert(SurfaceWeatherCamera);
