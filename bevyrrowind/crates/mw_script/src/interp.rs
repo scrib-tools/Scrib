@@ -38,8 +38,17 @@ pub const STEP_LIMIT: Def<u32> = def!(count "mw.script.step_limit" = 100_000)
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
 
+/// `mw.script.rest`: skip a script whose last run asked for nothing while nothing it read has changed
+/// ([`crate::InstanceHost::version`]). Off: every script runs in every tick, with the same result.
+pub const REST: Def<bool> = def!(bool "mw.script.rest" = true)
+    .help("Legacy scripts whose inputs did not change are not run again (off: all run in every tick, same result)")
+    .source(Source::Reference("no counterpart: OpenMW runs every script in every frame (mwworld/localscripts.cpp)"))
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
 /// The interpreter's tunables (the catalogue list).
-pub const SCRIPT_TUNABLES: &[&dyn AnyDef] = &[&STEP_LIMIT, &crate::locals::ACTIVE_RADIUS];
+pub const SCRIPT_TUNABLES: &[&dyn AnyDef] = &[&STEP_LIMIT, &crate::locals::ACTIVE_RADIUS, &REST];
 
 /// The functions the interpreter dispatches to typed [`Host`] methods.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

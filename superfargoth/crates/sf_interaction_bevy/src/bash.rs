@@ -121,7 +121,7 @@ pub(crate) fn build(app: &mut App) {
             FixedUpdate,
             (FireSystems, BashSystems::Hits, BashSystems::Land, DestroySystems::Damage).chain(),
         )
-        .add_systems(Update, press.in_set(BashSystems::Press))
+        .add_systems(Update, press.in_set(BashSystems::Press).in_set(crate::UseReaders))
         .add_systems(FixedUpdate, hits.in_set(BashSystems::Hits))
         .add_systems(FixedUpdate, land.in_set(BashSystems::Land));
 }

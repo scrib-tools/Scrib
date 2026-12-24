@@ -90,12 +90,21 @@ pub use option_rows::{
 };
 pub use replies::{CONFIRM_S, REPLY_ACTIONS, ReplyPanel, ReplyPanelState, ReplyRow};
 
+/// `journal.hand.enabled`: where the journal opens (`docs/specs/journal-in-hand.md`).
+pub const JOURNAL_IN_HAND: sf_tunables::Def<bool> = sf_tunables::def!(bool "journal.hand.enabled" = false)
+    .help("The journal opens as a book in the player's hands, where a body can hold one; off: over the whole screen")
+    .source(sf_tunables::Source::Guess)
+    .scope(sf_tunables::Scope::Dev)
+    .net(sf_tunables::Net::Presentation)
+    .lifetime(sf_tunables::Lifetime::Live);
+
 /// Every tunable this crate declares: the game catalog lists it, the dialogue host registers it.
 pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &UNLIKELY_BELOW,
     &LIKELY_FROM,
     &SHOW_STANDING,
     &CONFIRM_S,
+    &JOURNAL_IN_HAND,
     &tracked_line::TRACKED_LINE,
     &tracked_line::LINES,
     &tracked_line::FLASH_S,

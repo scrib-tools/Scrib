@@ -32,6 +32,10 @@ def talk(name):
         if go_to(name, seconds=30) and until(lambda: find('Talk '), 1, .1):
             key('KeyE', .3)
             return until(lambda: find('Goodbye', True), 3)
+    began, start = time.time(), feet()
+    go_to(name)  # the way there has its own 180 s: across a town it takes longer than the meeting
+    if time.time() - began > 45:
+        print(f'    {time.time() - began:.0f} s on the way, {flat_dist(start, feet()):.0f} m as the crow flies', flush=True)
     step(f'{name} talks', until(meet, 60, .1), nearest(name))
 
 

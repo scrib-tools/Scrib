@@ -36,12 +36,20 @@ struct Marks(u32);
 #[derive(Resource, Default)]
 struct Paused(bool);
 
+/// Whether the game has a menu open.
+#[derive(Resource, Default)]
+struct Menu(bool);
+
 fn app() -> App {
     let mut app = App::new();
-    app.add_plugins(MinimalPlugins).init_resource::<ButtonInput<KeyCode>>().init_resource::<Marks>().init_resource::<Paused>();
+    app.add_plugins(MinimalPlugins).init_resource::<ButtonInput<KeyCode>>().init_resource::<Marks>().init_resource::<Paused>().init_resource::<Menu>();
     app.register_tunables(&[&POISE, &FLAG, &MODE]);
     app.insert_resource(ActiveKit { scene: "level-test".into(), kit: Kit::parse(KIT).unwrap() });
-    app.insert_resource(ControlsPause { get: |w| w.get_resource::<Paused>().map(|p| p.0), set: |w, p| w.resource_mut::<Paused>().0 = p });
+    app.insert_resource(ControlsPause {
+        get: |w| w.get_resource::<Paused>().map(|p| p.0),
+        set: |w, p| w.resource_mut::<Paused>().0 = p,
+        menu: |w| w.resource::<Menu>().0,
+    });
     app.add_plugins(ScenekitPlugin);
     app.kit_action("boss", |world, _| {
         world.resource_mut::<Marks>().0 += 1;
@@ -160,6 +168,25 @@ fn the_chord_pauses_the_controls_and_restores_them() {
     assert!(app.world().resource::<Paused>().0, "a pause that was there stays");
     tap(&mut app, &[KeyCode::Backspace]);
     assert!(!app.world().resource::<KitPanel>().open, "Backspace alone does nothing");
+}
+
+/// A menu that ends under the open panel takes its pause along, one that opens there keeps it.
+#[test]
+fn a_menus_pause_ends_with_the_menu_also_under_the_panel() {
+    let mut app = app();
+    let menu = |app: &mut App, open: bool| {
+        app.world_mut().resource_mut::<Menu>().0 = open;
+        app.world_mut().resource_mut::<Paused>().0 = open;
+    };
+    menu(&mut app, true);
+    set_open(app.world_mut(), true);
+    menu(&mut app, false);
+    set_open(app.world_mut(), false);
+    assert!(!app.world().resource::<Paused>().0, "the player can move");
+    set_open(app.world_mut(), true);
+    menu(&mut app, true);
+    set_open(app.world_mut(), false);
+    assert!(app.world().resource::<Paused>().0, "the menu is still there");
 }
 
 /// TK-5: a change shows its toast for `scenekit.toast_s`, then it clears; the line is one line.

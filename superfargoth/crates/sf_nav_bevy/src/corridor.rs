@@ -311,6 +311,8 @@ struct LastAnswer {
     changed: Change,
     /// They were compared with the ring since the answer.
     checked: bool,
+    /// The body stands at the end of the path it gave.
+    at_end: bool,
 }
 
 impl LastAnswer {
@@ -490,6 +492,13 @@ impl NavCorridor {
     #[must_use]
     pub fn awaits_tiles(&self) -> bool {
         self.last.waiting || (self.last.near_builds() && self.falls_short().is_some())
+    }
+
+    /// Whether it stands where the way ends for now ([`Self::awaits_tiles`]): no way yet, or at the end of the short one.
+    /// Somebody on the way there is no such case: what holds them up is not the missing tile.
+    #[must_use]
+    pub fn stands_for_tiles(&self) -> bool {
+        self.last.waiting || (self.last.at_end && self.awaits_tiles())
     }
 
     /// Whether what the last answer hung on is another now, so a new request may answer better.
@@ -814,6 +823,7 @@ pub fn step_corridor(
     // build that ended there is asked about at once, wherever the body is: it may never get to the end.
     let end = c.target().pos.delta_f32(body.position);
     let at_end = c.corners().is_empty() || end.x.hypot(end.z) <= nav.follower.arrival_radius;
+    nav.last.at_end = at_end;
     let may_lead_on = c.status() == PathStatus::Partial && (build_ended || (at_end && rearmed));
     let needs_replan = c.needs_replan() || may_lead_on;
     let stop_at_end = c.stop_at_end() || at_link.is_some();
