@@ -1512,7 +1512,7 @@
             hour: 10.0,
             description: "The far forest (big-world-rendering.md, BW-8): 32 km of made-up hills with woods, a round clearing and bare tops; around the camera single trees stand (the game's own models, each at its own size); past them each tree is a flat picture of itself; from about 2 to 4 km the ground itself takes the forest over. Panel: near trees, tree pictures and far forest on / off, how far each reaches, trees per hectare, where it starts, lift, shade, reach (cameras glade, ridge, clearing, skyline, wood, overview)",
             look_for: "trees without a gap from the camera to the horizon, no ring where one kind of tree changes into the next, the round clearing and the tops above the tree line bare",
-            flags: ["--weather", "clear", "--set", "bigworld.canopy.enabled=true", "--set", "bigworld.mesh.enabled=true", "--set", "bigworld.impostor.enabled=true", "--set", "bigworld.impostor.mesh_light=true", "--set", "bigworld.mesh.fade_out=true"],
+            flags: ["--weather", "clear", "--set", "bigworld.canopy.enabled=true", "--set", "bigworld.mesh.enabled=true", "--set", "bigworld.impostor.enabled=true", "--set", "bigworld.impostor.mesh_light=true", "--set", "bigworld.impostor.crown_shade=true", "--set", "bigworld.mesh.fade_out=true"],
             checks: ["BW-far"],
         ),
         // ---- Swash lab (levels/swash-lab.ron; audit 2026-12-20 W4: the shore port judged on Swash's own scene contract) ----

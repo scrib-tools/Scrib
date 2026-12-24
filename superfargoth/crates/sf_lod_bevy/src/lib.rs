@@ -28,7 +28,7 @@ pub use assets::{
     FarDirectoryAsset, FarDirectoryLoader, FarLoadError, FarNodeAsset, FarNodeLoader, ImpostorAtlasAsset, ImpostorAtlasLoader, NearCombineLoader,
     ProxySurface,
 };
-pub use atlas::{OctaShaderPlugin, atlas_arrays};
+pub use atlas::{OctaShaderPlugin, atlas_arrays, shade_array};
 pub use depth_equal::{DEPTH_EQUAL_MAIN_DEF, NO_PREPASS_COUNTER, depth_equal_main_pass};
 pub use emitters::{EmitterClassId, FarEmitter, FarEmitterTerms};
 pub use materials::{

@@ -126,6 +126,9 @@ fn picture(app: &mut App, canopy: bool) -> Picture {
             && (!canopy || world.resource::<CanopyStats>().complete)
             && (!world.resource::<NearTreesSettings>().enabled || world.resource::<NearTreesStats>().complete)
             && (!world.resource::<TreeImpostorsSettings>().enabled || world.resource::<TreeImpostorsStats>().complete)
+            && (!world.resource::<TreeImpostorsSettings>().enabled
+                || !world.resource::<TreeImpostorsSettings>().crown_shade
+                || world.resource::<TreeImpostors>().cards.as_ref().is_some_and(|c| c.shade))
             && app.sub_app(RenderApp).world().resource::<PipelineCache>().waiting_pipelines().next().is_none();
         still = if ready { still + 1 } else { 0 };
         if still > 6 {
@@ -608,7 +611,7 @@ fn bushy(round: bool) -> CookedModel {
 }
 
 /// The light of the same made-up trees as meshes and as cards, for suns all around: with `bigworld.impostor.mesh_light` the cards are
-/// as bright as the meshes. The sun casts no shadow here: only the surfaces' answer to the light is compared.
+/// as bright as the meshes, and with `crown_shade` still so once the sun casts shadows.
 #[test]
 #[ignore = "needs a GPU adapter"]
 #[allow(clippy::cast_precision_loss, reason = "counts of pixels")]
@@ -625,8 +628,9 @@ fn cards_answer_the_sun_as_the_meshes_do() {
         ("from above", Vec3::new(0.1, 1.0, 0.0)),
     ];
     let mut off = Vec::new();
-    for (round, shadows) in [(false, false), (true, false), (false, true), (true, true)] {
-        let mut app = app(land(), 60.0, eye, at);
+    // The wood stands thick, then so thin that a tree has only its own shade.
+    for (round, shadows, density) in [(false, false, 60.0), (true, false, 60.0), (false, true, 60.0), (true, true, 60.0), (false, true, 6.0), (true, true, 6.0)] {
+        let mut app = app(land(), density, eye, at);
         for mut lens in app.world_mut().query_filtered::<&mut Projection, With<TerrainCamera>>().iter_mut(app.world_mut()) {
             if let Projection::Perspective(p) = &mut *lens {
                 p.fov = 0.4;
@@ -666,7 +670,7 @@ fn cards_answer_the_sun_as_the_meshes_do() {
             })
         });
         let kinds = Woods::species().len();
-        let source = Arc::new(OneTile(Woods { land: Arc::new(land()), density_per_ha: 60.0 }, TileKey::new(0, -1)));
+        let source = Arc::new(OneTile(Woods { land: Arc::new(land()), density_per_ha: density }, TileKey::new(0, -1)));
         app.insert_resource(CanopyForest { source, species: vec![measured; kinds], models: vec![Some(Arc::new(model)); kinds] });
         set(&mut app, "bigworld.mesh.switch_px", "20");
         let bare = picture(&mut app, false);
@@ -679,15 +683,16 @@ fn cards_answer_the_sun_as_the_meshes_do() {
             }
         };
         // Mean luminance over the pixels that are the trees' without light, for every sun.
-        let mut arm = |mesh: bool, mesh_light: bool| -> Vec<f32> {
+        let mut arm = |mesh: bool, mesh_light: bool, shade: bool| -> Vec<f32> {
             set(&mut app, "bigworld.mesh.enabled", if mesh { "true" } else { "false" });
             set(&mut app, "bigworld.impostor.enabled", if mesh { "false" } else { "true" });
             set(&mut app, "bigworld.impostor.mesh_light", if mesh_light { "true" } else { "false" });
+            set(&mut app, "bigworld.impostor.crown_shade", if shade { "true" } else { "false" });
             picture(&mut app, false);
             every(&mut app, true);
             let shown = picture(&mut app, false);
             let trees: Vec<usize> = (0..shown.len()).filter(|i| (0..3).any(|c| (shown[*i][c] - bare[*i][c]).abs() > 0.02)).collect();
-            assert!(trees.len() > 300, "{} pixels", trees.len());
+            assert!(trees.len() > 60, "{} pixels", trees.len());
             every(&mut app, false);
             let light = |from: Vec3| {
                 for mut at in app.world_mut().query_filtered::<&mut Transform, With<DirectionalLight>>().iter_mut(app.world_mut()) {
@@ -698,15 +703,16 @@ fn cards_answer_the_sun_as_the_meshes_do() {
             };
             suns.map(|(_, from)| from).map(light).to_vec()
         };
-        let (meshes, plain, cards) = (arm(true, false), arm(false, false), arm(false, true));
+        let (meshes, plain, cards) = (arm(true, false, false), arm(false, false, false), arm(false, true, false));
+        let shaded = arm(false, true, true);
         for (i, (name, _)) in suns.iter().enumerate() {
-            let [m, p, c] = [&meshes, &plain, &cards].map(|a| a[i]);
-            println!("round {round}, shadows {shadows}, sun {name}: meshes {m:.4}, cards {c:.4} ({:.2}), without mesh_light {p:.4} ({:.2})", c / m, p / m);
+            let [m, p, c, s] = [&meshes, &plain, &cards, &shaded].map(|a| a[i]);
+            println!("LIGHT {density}/ha round {round}, shadows {shadows}, sun {name}: meshes {m:.4}, cards {:.2}, with crown_shade {:.2}, without mesh_light {:.2}", c / m, s / m, p / m);
         }
-        for ((name, _), (m, c)) in suns.iter().zip(meshes.iter().zip(&cards)) {
+        for ((name, _), (m, c)) in suns.iter().zip(meshes.iter().zip(&shaded)) {
             // A cone of the right mean is not the leaves' own spread: cards that stand upright are off most, by 0.2, under a high sun.
-            if !shadows && (c / m - 1.0).abs() > 0.25 {
-                off.push(format!("round {round}, sun {name}: {c} against {m}"));
+            if (c / m - 1.0).abs() > 0.25 {
+                off.push(format!("{density}/ha, round {round}, shadows {shadows}, sun {name}: {c} against {m}"));
             }
         }
     }

@@ -38,6 +38,9 @@ struct Species {
 @group(constants::MATERIAL_BIND_GROUP) @binding(4) var normal_depth_atlas: texture_2d_array<f32>;
 // Clusters of a header (lowest and highest foot of the tile over the box's centre as f32 bits, tree count, 0) and its trees.
 @group(constants::MATERIAL_BIND_GROUP) @binding(5) var<storage, read> trees: array<vec4<u32>>;
+// `sf_lod::shade`: read under CROWN_SHADE only.
+@group(constants::MATERIAL_BIND_GROUP) @binding(6) var shade_atlas: texture_2d_array<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(7) var shade_sampler: sampler;
 
 struct Vertex {
     @builtin(instance_index) instance_index: u32,

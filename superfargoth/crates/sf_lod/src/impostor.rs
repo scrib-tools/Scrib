@@ -83,11 +83,13 @@ pub struct ImpostorAtlas {
 }
 
 #[derive(Clone, Copy, Default)]
-struct Sample {
-    depth: f32,
-    covered: bool,
+pub(crate) struct Sample {
+    pub(crate) depth: f32,
+    pub(crate) covered: bool,
     color: Vec4,
     normal: Vec3,
+    /// The triangle's own, whichever way round.
+    pub(crate) face: Vec3,
     leaf: f32,
 }
 
@@ -109,7 +111,7 @@ pub fn capture_lit(
     render(mesh, center, radius, settings, shade, Some(skin))
 }
 
-type Skins<'a> = Option<&'a dyn Fn(u32) -> Skin>;
+pub(crate) type Skins<'a> = Option<&'a dyn Fn(u32) -> Skin>;
 
 fn render(mesh: &CaptureMesh, center: Vec3, radius: f32, settings: &ImpostorSettings, shade: Shade<'_>, skin: Skins<'_>) -> ImpostorAtlas {
     let n = settings.frames;
@@ -138,7 +140,7 @@ fn render(mesh: &CaptureMesh, center: Vec3, radius: f32, settings: &ImpostorSett
 /// Orthographic raster of one frame, two-sided, nearest-to-viewer wins.
 #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::many_single_char_names)]
 #[allow(clippy::too_many_arguments, reason = "one frame of `render`")]
-fn raster_frame(mesh: &CaptureMesh, center: Vec3, radius: f32, dir: Vec3, s: u32, shade: Shade<'_>, skin: Skins<'_>, out: &mut [Sample]) {
+pub(crate) fn raster_frame(mesh: &CaptureMesh, center: Vec3, radius: f32, dir: Vec3, s: u32, shade: Shade<'_>, skin: Skins<'_>, out: &mut [Sample]) {
     let (right, up, toward) = frame_basis(dir);
     let size = s as f32;
     let project = |p: Vec3| {
@@ -159,6 +161,7 @@ fn raster_frame(mesh: &CaptureMesh, center: Vec3, radius: f32, dir: Vec3, s: u32
         if skin.is_some_and(|s| !s.double_sided && !front) {
             continue;
         }
+        let face = (mesh.positions[b] - mesh.positions[a]).cross(mesh.positions[c] - mesh.positions[a]).normalize_or_zero();
         let x0 = pa.x.min(pb.x).min(pc.x).floor().max(0.0) as u32;
         let x1 = (pa.x.max(pb.x).max(pc.x).ceil().min(size)) as u32;
         let y0 = pa.y.min(pb.y).min(pc.y).floor().max(0.0) as u32;
@@ -191,7 +194,7 @@ fn raster_frame(mesh: &CaptureMesh, center: Vec3, radius: f32, dir: Vec3, s: u32
                 if skin.map_or_else(|| normal.dot(toward) < 0.0, |_| !front) {
                     normal = -normal;
                 }
-                *sample = Sample { depth, covered: true, color, normal, leaf: skin.map_or(0.0, |s| s.leaf) };
+                *sample = Sample { depth, covered: true, color, normal, face, leaf: skin.map_or(0.0, |s| s.leaf) };
             }
         }
     }
@@ -335,7 +338,7 @@ fn mip_chain(level0: Vec<u8>, size: u32, alpha_weighted: bool, cover: Option<&Ve
 }
 
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-fn unorm8(v: f32) -> u8 {
+pub(crate) fn unorm8(v: f32) -> u8 {
     (v.clamp(0.0, 1.0) * 255.0).round() as u8
 }
 

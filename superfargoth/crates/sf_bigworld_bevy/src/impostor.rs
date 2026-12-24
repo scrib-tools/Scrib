@@ -30,8 +30,8 @@ use bevy_shader::{ShaderRef, load_shader_library};
 use bevy_tasks::{AsyncComputeTaskPool, Task, block_on};
 use bevy_transform::TransformSystems;
 use sf_bigworld::{CanopySpecies, StandInMesh, StandInShape, ViewScale, stand_in, tunables};
-use sf_lod::{CaptureMesh, ImpostorAtlas, ImpostorSettings, OctaMode, Skin, capture_lit};
-use sf_lod_bevy::{OctaShaderPlugin, atlas_arrays, depth_equal_main_pass};
+use sf_lod::{CaptureMesh, ImpostorAtlas, ImpostorSettings, OctaMode, ShadeAtlas, Skin, capture_lit, capture_shade};
+use sf_lod_bevy::{OctaShaderPlugin, atlas_arrays, depth_equal_main_pass, shade_array};
 use sf_diag_bevy::DiagCounters;
 use sf_terrain_bevy::{TerrainCamera, TerrainOrigin, TerrainSystems};
 use sf_tunables_bevy::TunablesAppExt;
@@ -62,6 +62,7 @@ pub struct TreeImpostorsSettings {
     pub alpha_cutoff: f32,
     pub depth_equal: bool,
     pub mesh_light: bool,
+    pub crown_shade: bool,
     pub fade_band: f32,
     pub max_clusters: u32,
     pub clusters_per_frame: u32,
@@ -77,6 +78,7 @@ impl Default for TreeImpostorsSettings {
             alpha_cutoff: tunables::IMPOSTOR_ALPHA_CUTOFF.default_value(),
             depth_equal: tunables::IMPOSTOR_DEPTH_EQUAL.default_value(),
             mesh_light: tunables::IMPOSTOR_MESH_LIGHT.default_value(),
+            crown_shade: tunables::IMPOSTOR_CROWN_SHADE.default_value(),
             fade_band: tunables::FADE_BAND.default_value(),
             max_clusters: tunables::IMPOSTOR_MAX_CLUSTERS.default_value(),
             clusters_per_frame: tunables::IMPOSTOR_CLUSTERS_PER_FRAME.default_value(),
@@ -126,10 +128,16 @@ pub struct TreeImpostorMaterial {
     /// Clusters of trees (`crate::blocks`).
     #[storage(5, read_only)]
     pub trees: Handle<ShaderBuffer>,
+    /// The shade of a tree on itself ([`capture_shade`]), once it is pictured.
+    #[texture(6, dimension = "2d_array")]
+    #[sampler(7)]
+    pub shade: Option<Handle<Image>>,
     /// The main pass tests depth-equal and never discards ([`depth_equal_main_pass`]). Not a binding: the pipeline key.
     pub depth_equal: bool,
     /// Light goes through some of the leaves. Not a binding either.
     pub transmits: bool,
+    /// `shade` is read. Not a binding either.
+    pub shaded: bool,
 }
 
 /// The pipeline key of [`TreeImpostorMaterial`].
@@ -138,11 +146,12 @@ pub struct TreeImpostorMaterial {
 pub struct TreeImpostorKey {
     depth_equal: bool,
     transmits: bool,
+    shaded: bool,
 }
 
 impl From<&TreeImpostorMaterial> for TreeImpostorKey {
     fn from(m: &TreeImpostorMaterial) -> Self {
-        Self { depth_equal: m.depth_equal, transmits: m.transmits }
+        Self { depth_equal: m.depth_equal, transmits: m.transmits, shaded: m.shaded }
     }
 }
 
@@ -181,6 +190,9 @@ impl Material for TreeImpostorMaterial {
             vec![layout.0.get_layout(&[Mesh::ATTRIBUTE_UV_0.at_shader_location(0), Mesh::ATTRIBUTE_UV_1.at_shader_location(1)])?];
         if key.bind_group_data.transmits && let Some(fragment) = &mut descriptor.fragment {
             fragment.shader_defs.push("STANDARD_MATERIAL_DIFFUSE_TRANSMISSION".into());
+        }
+        if key.bind_group_data.shaded && let Some(fragment) = &mut descriptor.fragment {
+            fragment.shader_defs.push("CROWN_SHADE".into());
         }
         if key.bind_group_data.depth_equal {
             depth_equal_main_pass(descriptor, key.mesh_key);
@@ -273,8 +285,8 @@ fn surfaces(forest: &CanopyForest, mesh_light: bool, roughness: f32, materials: 
     (0..forest.species.len()).map(of).collect()
 }
 
-/// `species` pictured from every direction, as the near trees draw it, and where its card goes.
-pub(crate) fn capture_species(species: &CanopySpecies, shape: &StandInShape, settings: &ImpostorSettings) -> (ImpostorAtlas, SpeciesCard) {
+/// The stand-in of `species` as it is pictured: its mesh and the sphere around it.
+fn stand_in_mesh(species: &CanopySpecies, shape: &StandInShape) -> (CaptureMesh, Vec3, f32) {
     let drawn = species.dims.crown_m > 0.0;
     let mesh = if drawn { stand_in(species, shape) } else { StandInMesh::default() };
     let positions: Vec<Vec3> = mesh.positions.into_iter().map(Vec3::from).collect();
@@ -288,6 +300,12 @@ pub(crate) fn capture_species(species: &CanopySpecies, shape: &StandInShape, set
         indices: mesh.indices,
         ..CaptureMesh::default()
     };
+    (model, middle, radius)
+}
+
+/// `species` pictured from every direction, as the near trees draw it, and where its card goes.
+pub(crate) fn capture_species(species: &CanopySpecies, shape: &StandInShape, settings: &ImpostorSettings) -> (ImpostorAtlas, SpeciesCard) {
+    let (model, middle, radius) = stand_in_mesh(species, shape);
     let atlas = capture_lit(&model, middle, radius, settings, &|_, _, color| Some(color), &|_| Skin::default());
     (atlas, SpeciesCard { middle_m: middle.y, radius_m: radius, height_m: species.dims.height_m })
 }
@@ -296,6 +314,15 @@ pub(crate) fn capture_species(species: &CanopySpecies, shape: &StandInShape, set
 fn capture_model(model: &TreeModel, species: &CanopySpecies, settings: &ImpostorSettings) -> (ImpostorAtlas, SpeciesCard) {
     let (atlas, middle_m, radius_m) = model.shape.capture(settings, true);
     (atlas, SpeciesCard { middle_m, radius_m, height_m: species.dims.height_m })
+}
+
+/// The shade of a species on itself, for the same pictures.
+fn shade_of(model: Option<&TreeModel>, species: &CanopySpecies, shape: &StandInShape, settings: &ImpostorSettings) -> ShadeAtlas {
+    if let Some(model) = model.filter(|_| species.dims.crown_m > 0.0) {
+        return model.shape.shade(settings);
+    }
+    let (mesh, middle, radius) = stand_in_mesh(species, shape);
+    capture_shade(&mesh, middle, radius, settings, &|_, _, color| Some(color), &|_| Skin::default())
 }
 
 /// What the pictures show.
@@ -312,6 +339,8 @@ struct Pictured {
 pub(crate) struct TreeImpostors {
     of: Option<Pictured>,
     tasks: Vec<Task<(ImpostorAtlas, SpeciesCard)>>,
+    /// The shade of the same pictures, begun when it is first asked for.
+    shades: Vec<Task<ShadeAtlas>>,
     /// There once every species is pictured; another one after a change of the species or of their look.
     pub cards: Option<TreeCards>,
 }
@@ -323,6 +352,8 @@ pub(crate) struct TreeCards {
     pub species: Vec<SpeciesCard>,
     /// As the material has them, by species: leaf and bark.
     pub surfaces: Vec<[SurfaceLook; 2]>,
+    /// The shade is in the material.
+    pub shade: bool,
     /// As the material has them.
     pub params: TreeImpostorParams,
 }
@@ -353,8 +384,10 @@ impl TreeCards {
             trees: buffers.add(ShaderBuffer::new(vec![[0_u32; 4]], RenderAssetUsages::default())),
             depth_equal: tunables::IMPOSTOR_DEPTH_EQUAL.default_value(),
             transmits: false,
+            shade: None,
+            shaded: false,
         };
-        Self { mesh: meshes.add(cluster_mesh()), material: materials.add(material), species, surfaces: Vec::new(), params }
+        Self { mesh: meshes.add(cluster_mesh()), material: materials.add(material), species, surfaces: Vec::new(), shade: false, params }
     }
 
     /// `surfaces` into the material, if they are not there.
@@ -373,12 +406,14 @@ impl TreeCards {
         self.surfaces = surfaces;
     }
 
-    /// `params` and `depth_equal` into the material, if they are not there.
-    fn show(&mut self, params: TreeImpostorParams, depth_equal: bool, materials: &mut Assets<TreeImpostorMaterial>) {
-        let same = materials.get(&self.material).is_some_and(|m| m.params == params && m.depth_equal == depth_equal);
+    /// `params` and the switches into the material, if they are not there.
+    fn show(&mut self, params: TreeImpostorParams, (depth_equal, crown_shade): (bool, bool), materials: &mut Assets<TreeImpostorMaterial>) {
+        let shaded = crown_shade && self.shade;
+        let same = materials.get(&self.material).is_some_and(|m| m.params == params && (m.depth_equal, m.shaded) == (depth_equal, shaded));
         if !same && let Some(mut m) = materials.get_mut(&self.material) {
             m.params = params;
             m.depth_equal = depth_equal;
+            m.shaded = shaded;
         }
         self.params = params;
     }
@@ -436,6 +471,7 @@ fn register(app: &mut App) {
     let _ = app.add_tunable(&tunables::IMPOSTOR_ALPHA_CUTOFF).bind_resource(|s: &mut S, v| s.alpha_cutoff = v);
     let _ = app.add_tunable(&tunables::IMPOSTOR_DEPTH_EQUAL).bind_resource(|s: &mut S, v| s.depth_equal = v);
     let _ = app.add_tunable(&tunables::IMPOSTOR_MESH_LIGHT).bind_resource(|s: &mut S, v| s.mesh_light = v);
+    let _ = app.add_tunable(&tunables::IMPOSTOR_CROWN_SHADE).bind_resource(|s: &mut S, v| s.crown_shade = v);
     let _ = app.add_tunable(&tunables::FADE_BAND).bind_resource(|s: &mut S, v| s.fade_band = v);
     let _ = app.add_tunable(&tunables::IMPOSTOR_MAX_CLUSTERS).bind_resource(|s: &mut S, v| s.max_clusters = v);
     let _ = app.add_tunable(&tunables::IMPOSTOR_CLUSTERS_PER_FRAME).bind_resource(|s: &mut S, v| s.clusters_per_frame = v);
@@ -482,14 +518,37 @@ pub(crate) fn update(
                 }
             })
         };
-        *trees = TreeImpostors { tasks: of.species.iter().enumerate().map(picture).collect(), of: Some(of), cards: None };
+        *trees = TreeImpostors { tasks: of.species.iter().enumerate().map(picture).collect(), of: Some(of), ..TreeImpostors::default() };
     }
     if !trees.tasks.is_empty() && trees.tasks.iter().all(Task::is_finished) {
         let taken = std::mem::take(&mut trees.tasks).into_iter().map(block_on).collect();
         trees.cards = Some(TreeCards::new(taken, &set.capture(), &mut assets));
     }
 
-    let Some(cards) = &mut trees.cards else { return };
+    let TreeImpostors { of: Some(of), shades, cards: Some(cards), .. } = &mut *trees else { return };
+    if set.crown_shade && !cards.shade {
+        if shades.is_empty() {
+            let of = Arc::new(of.clone());
+            *shades = (0..of.species.len())
+                .map(|i| {
+                    let of = of.clone();
+                    AsyncComputeTaskPool::get().spawn(async move {
+                        shade_of(of.models.get(i).and_then(Option::as_deref), &of.species[i], &of.shape, &of.settings)
+                    })
+                })
+                .collect();
+        } else if shades.iter().all(Task::is_finished) {
+            let taken: Vec<ShadeAtlas> = std::mem::take(shades).into_iter().map(block_on).collect();
+            // The last mip whose texels hold one frame only.
+            #[allow(clippy::cast_precision_loss, reason = "below 32")]
+            let last_mip = (of.settings.frame_px / sf_lod::shade::TEXEL_PX).max(1).ilog2() as f32;
+            let image = assets.1.add(shade_array(&taken, last_mip));
+            if let Some(mut m) = assets.3.get_mut(&cards.material) {
+                m.shade = Some(image);
+                cards.shade = true;
+            }
+        }
+    }
     let changed = set.is_changed() || near.is_changed() || forest.is_changed() || near_materials.as_ref().is_some_and(DetectChanges::is_changed);
     if changed || cards.surfaces.is_empty() {
         let surfaces = surfaces(&forest, set.mesh_light, near.roughness, near_materials.as_deref());
@@ -503,5 +562,5 @@ pub(crate) fn update(
         fade: Vec4::new(set.fade_band, meshes.all_within_m, 0.0, 0.0),
         ..cards.params
     };
-    cards.show(params, set.depth_equal, &mut assets.3);
+    cards.show(params, (set.depth_equal, set.crown_shade), &mut assets.3);
 }

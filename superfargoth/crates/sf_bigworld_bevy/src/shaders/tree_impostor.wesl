@@ -4,12 +4,14 @@
 // DEPTH_EQUAL_MAIN (`sf_lod_bevy::depth_equal_main_pass`, set with the pipeline state): the prepass decided which pixels are
 // the tree's; this pass tests depth-equal and never discards. Without it, it decides itself.
 
-import super::tree_impostor_common::{Card, Vertex, card_hole, card_sample, card_vertex, params, species};
+import super::tree_impostor_common::{Card, Vertex, card_hole, card_sample, card_vertex, params, shade_atlas, shade_sampler, species};
+import super::packed_instance::turned_back;
 import bevy_pbr::render::{
     pbr_types::{PbrInput, pbr_input_new, STANDARD_MATERIAL_FLAGS_FOG_ENABLED_BIT},
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing, calculate_view},
     mesh_bindings::mesh,
-    mesh_view_bindings::view,
+    mesh_types::MESH_FLAGS_TRANSMITTED_SHADOW_RECEIVER_BIT,
+    mesh_view_bindings::{lights, view},
 };
 
 @vertex
@@ -32,6 +34,33 @@ fn one_normal(in: Card, mean: vec3<f32>, agree: f32) -> vec3<f32> {
     let side = normalize(cross(mean, select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(1.0, 0.0, 0.0), abs(mean.y) > 0.9)));
     let aside = side * cos(angle) + cross(mean, side) * sin(angle);
     return normalize(agree * mean + sqrt(max(1.0 - agree * agree, 0.0)) * aside);
+}
+
+// How much of a directional light's way to this pixel its own tree leaves open (`sf_lod::shade::opening`), weighted by the lights'
+// strength: a material has one factor for all of them.
+fn crown_opening(in: Card) -> f32 {
+    let n = f32(params.atlas.x);
+    let half_texel = 0.5 * n / f32(textureDimensions(shade_atlas).x);
+    let uvs = array<vec2<f32>, 3>(in.uv01.xy, in.uv01.zw, in.uv2);
+    var kept = vec4<f32>(0.0);
+    for (var i = 0u; i < 3u; i += 1u) {
+        let frame = in.frames[i];
+        let cell = vec2<f32>(f32(frame % params.atlas.x), f32(frame / params.atlas.x));
+        let uv = (cell + clamp(uvs[i], vec2<f32>(half_texel), vec2<f32>(1.0 - half_texel))) / n;
+        kept += in.weights[i] * textureSample(shade_atlas, shade_sampler, uv, in.layer_instance.x);
+    }
+    // tunables: const (packing: `sf_lod::shade::STEEPEST`)
+    let change = (kept.xyz * 2.0 - 1.0) * 2.0;
+    var open = 0.0;
+    var all = 0.0;
+    for (var i = 0u; i < lights.n_directional_lights; i += 1u) {
+        let light = &lights.directional_lights[i];
+        let sun = turned_back(in.turn, (*light).direction_to_light);
+        let strength = (*light).color.r + (*light).color.g + (*light).color.b;
+        open += strength * saturate(kept.w + dot(change, sun - vec3<f32>(0.0, 0.5, 0.0)));
+        all += strength;
+    }
+    return select(1.0, open / all, all > 0.0);
 }
 
 @fragment
@@ -66,5 +95,10 @@ fn fragment(in: Card) -> @location(0) vec4<f32> {
     pbr.is_orthographic = view.clip_from_view[3].w == 1.0;
     pbr.V = calculate_view(in.world_position, pbr.is_orthographic);
     pbr.flags = mesh[in.layer_instance.y].flags;
+@if(CROWN_SHADE) {
+    pbr.directional_shadow_factor = crown_opening(in);
+    // Light through a leaf is shaded as the light on it.
+    pbr.flags |= MESH_FLAGS_TRANSMITTED_SHADOW_RECEIVER_BIT;
+}
     return main_pass_post_lighting_processing(pbr, apply_pbr_lighting(pbr));
 }

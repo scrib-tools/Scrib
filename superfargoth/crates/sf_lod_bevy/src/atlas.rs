@@ -6,7 +6,7 @@ use bevy_asset::RenderAssetUsages;
 use bevy_image::{Image, ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
 use bevy_render::render_resource::{Extent3d, TextureDimension, TextureFormat, TextureViewDescriptor, TextureViewDimension};
 use bevy_shader::load_shader_library;
-use sf_lod::ImpostorAtlas;
+use sf_lod::{ImpostorAtlas, ShadeAtlas};
 
 /// Loads `sf_lod_bevy::shaders::octa`, the shader twin of `sf_lod::octa`: no bindings, no other plugin needed. Add it
 /// unless it is there already.
@@ -31,6 +31,15 @@ pub fn atlas_arrays(atlases: &[&ImpostorAtlas], last_mip: Option<f32>) -> [Image
         atlas_array(px, mips, atlases.len(), TextureFormat::Rgba8UnormSrgb, join(|a| &a.albedo), last_mip),
         atlas_array(px, mips, atlases.len(), TextureFormat::Rgba8Unorm, join(|a| &a.normal_depth), last_mip),
     ]
+}
+
+/// `atlases` as one array, a layer each, all of one size; `last_mip` as in [`atlas_arrays`], in this array's own mips.
+#[must_use]
+pub fn shade_array(atlases: &[ShadeAtlas], last_mip: f32) -> Image {
+    let (px, mips) = atlases.first().map_or((1, 1), |a| (a.px, a.mip_levels));
+    debug_assert!(atlases.iter().all(|a| a.px == px), "one array, one size");
+    let data = atlases.iter().flat_map(|a| &a.data).copied().collect();
+    atlas_array(px, mips, atlases.len(), TextureFormat::Rgba8Unorm, data, Some(last_mip))
 }
 
 fn atlas_array(px: u32, mips: u32, layers: usize, format: TextureFormat, data: Vec<u8>, last_mip: Option<f32>) -> Image {

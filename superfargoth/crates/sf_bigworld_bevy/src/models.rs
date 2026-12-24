@@ -10,7 +10,7 @@ use bevy_math::{Vec2, Vec3, Vec4};
 use bevy_mesh::Mesh;
 use bevy_pbr::StandardMaterial;
 use sf_bigworld::{CanopySpecies, SpeciesDims};
-use sf_lod::{CaptureMesh, ImpostorAtlas, ImpostorSettings, OctaMode, Skin, capture, capture_lit};
+use sf_lod::{CaptureMesh, ImpostorAtlas, ImpostorSettings, OctaMode, ShadeAtlas, Skin, capture, capture_lit, capture_shade};
 use sf_lod::{TextureImage, bake::capture_mesh, texture::srgb_to_linear};
 use sf_model::{CookedModel, LodScreen, Material};
 
@@ -76,22 +76,37 @@ impl TreeShape {
     /// The pictures of it, around a point of its trunk line, with that sphere's height and radius. `lit`: as the near trees'
     /// renderer shows its faces ([`capture_lit`]); else all there is, from both sides.
     pub(crate) fn capture(&self, settings: &ImpostorSettings, lit: bool) -> (ImpostorAtlas, f32, f32) {
-        let at = &self.mesh.positions;
-        let (low, high) = at.iter().fold((f32::MAX, f32::MIN), |(l, h), p| (l.min(p.y), h.max(p.y)));
-        let middle = if at.is_empty() { Vec3::ZERO } else { Vec3::Y * f32::midpoint(low, high) };
-        let radius = at.iter().map(|p| p.distance(middle)).fold(0.0, f32::max);
-        let shade = |m: u32, uv: Vec2, color: Vec4| {
-            let (texture, cutoff) = self.skins.get(m as usize).map_or((None, 0.0), |s| (s.texture.as_ref(), s.cutoff));
-            let color = color * texture.map_or(Vec4::ONE, |t| t.sample(uv));
-            (color.w >= cutoff).then_some(color)
-        };
+        let (middle, radius) = self.sphere();
+        let shade = |m, uv, color| self.texel(m, uv, color);
         let atlas = if lit {
-            let skin = |m: u32| self.skins.get(m as usize).map_or_else(Skin::default, |s| s.skin);
-            capture_lit(&self.mesh, middle, radius, settings, &shade, &skin)
+            capture_lit(&self.mesh, middle, radius, settings, &shade, &|m| self.skin(m))
         } else {
             capture(&self.mesh, middle, radius, settings, &shade)
         };
         (atlas, middle.y, radius)
+    }
+
+    /// The shade of what [`Self::capture`] pictures.
+    pub(crate) fn shade(&self, settings: &ImpostorSettings) -> ShadeAtlas {
+        let (middle, radius) = self.sphere();
+        capture_shade(&self.mesh, middle, radius, settings, &|m, uv, color| self.texel(m, uv, color), &|m| self.skin(m))
+    }
+
+    fn sphere(&self) -> (Vec3, f32) {
+        let at = &self.mesh.positions;
+        let (low, high) = at.iter().fold((f32::MAX, f32::MIN), |(l, h), p| (l.min(p.y), h.max(p.y)));
+        let middle = if at.is_empty() { Vec3::ZERO } else { Vec3::Y * f32::midpoint(low, high) };
+        (middle, at.iter().map(|p| p.distance(middle)).fold(0.0, f32::max))
+    }
+
+    fn skin(&self, material: u32) -> Skin {
+        self.skins.get(material as usize).map_or_else(Skin::default, |s| s.skin)
+    }
+
+    fn texel(&self, material: u32, uv: Vec2, color: Vec4) -> Option<Vec4> {
+        let (texture, cutoff) = self.skins.get(material as usize).map_or((None, 0.0), |s| (s.texture.as_ref(), s.cutoff));
+        let color = color * texture.map_or(Vec4::ONE, |t| t.sample(uv));
+        (color.w >= cutoff).then_some(color)
     }
 
     /// What the far forest needs, from what is seen of it (cut-outs open): the top over the foot, the width of a round crown

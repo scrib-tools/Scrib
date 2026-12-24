@@ -108,6 +108,12 @@ pub const IMPOSTOR_MESH_LIGHT: Def<bool> = def!(bool "bigworld.impostor.mesh_lig
     .lifetime(Lifetime::Live)
     .group(Group::Foliage);
 
+pub const IMPOSTOR_CROWN_SHADE: Def<bool> = def!(bool "bigworld.impostor.crown_shade" = false)
+    .help("Tree pictures take the shade their own leaves and branches throw on them, for any height of the sun; off, a pictured crown is lit all through. The shade is pictured when this is first switched on")
+    .source(Source::Owner("2026-12-24"))
+    .lifetime(Lifetime::Live)
+    .group(Group::Foliage);
+
 pub const IMPOSTOR_MAX_CLUSTERS: Def<u32> = def!(count "bigworld.impostor.max_clusters" = 20_480)
     .range(32, 131_072)
     .unit(Unit::Count)
@@ -296,6 +302,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &IMPOSTOR_ALPHA_CUTOFF,
     &IMPOSTOR_DEPTH_EQUAL,
     &IMPOSTOR_MESH_LIGHT,
+    &IMPOSTOR_CROWN_SHADE,
     &IMPOSTOR_MAX_CLUSTERS,
     &IMPOSTOR_CLUSTERS_PER_FRAME,
     &IMPOSTOR_UPDATE_M,
