@@ -44,9 +44,9 @@ Full screen, tabs, groups, one column of controls of one width, acts below the l
 row, one staged, one disabled), `options question`. The real pages with the game's words are not in the pictures: their rows come from `mw_exterior_bevy`, which
 the picture program does not link.
 
-## For `pause` (lane `solid`), seen while merging, not touched
-- `claude/ui` is red on `pause_menu::tests::save_new_load_and_delete_from_the_pause_menu` (`mw_exterior_bevy/src/pause_menu.rs`:1418): it still wants the
-  subtitle to go on with " · " after the date, the new save list gives the date alone.
+## Red in `claude/ui` at 06:10, not of this lane
+- `menu`: `ui_theme::sizes_tests::quiet_menus*` (a long main menu title at 150 % text); `content-census --check`: four names in `sf_ui_screens/src/feel.rs`:20-23.
+- `gaps`: four `ui_theme::sizes_tests::*_small*`: `sf-chargen-option` is whole, off the list with it.
 
 ## Done: Key bindings on the kit
 Full screen, groups, one line per action, keyboard and mouse beside the pad; how it works: `docs/wiki/engine/ui-and-menus.md` "Key bindings".
