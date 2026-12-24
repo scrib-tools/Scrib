@@ -17,7 +17,7 @@ use bevy_ecs::prelude::*;
 use bevy_log::{info, warn};
 use bevy_math::Vec3;
 use bevy_transform::components::GlobalTransform;
-use mw_bake::nav::live::CannotBuild;
+use mw_bake::nav::live::other_tiles;
 use mw_bake::nav::{REGION, REGION_ORIGIN, agents, build_configs};
 use sf_bake::{Manifest, ProductKey, Store};
 use sf_coords::WorldPos;
@@ -37,12 +37,14 @@ use crate::nav_tiles::GameTiles;
 /// The framework navmesh plugins' tunables this module registers (for the game's tunables catalog).
 pub use sf_nav_bevy::corridor::TUNABLES as CORRIDOR_TUNABLES;
 pub use sf_nav_bevy::queries::TUNABLES as QUERY_TUNABLES;
+pub use sf_nav_bevy::arrival::TUNABLES as ARRIVAL_TUNABLES;
 pub use sf_nav_bevy::rebuild::TUNABLES as REBUILD_TUNABLES;
 pub use sf_nav_bevy::residency::TUNABLES as RING_TUNABLES;
 pub use sf_nav_bevy::link_view::TUNABLES as LINK_VIEW_TUNABLES;
 /// The navmesh bake's lists (`bevyrrowind bake --set ...`), for the catalog.
 pub use mw_bake::nav::routes::TUNABLES as ROUTE_JOIN_TUNABLES;
 pub use sf_nav::TRAVERSE_TUNABLES;
+pub use sf_nav_bake::area::TUNABLES as AREA_BAKE_TUNABLES;
 pub use sf_nav_bake::links::TUNABLES as LINK_BAKE_TUNABLES;
 pub use sf_nav_bake::routes::TUNABLES as ROUTE_BAKE_TUNABLES;
 /// How near a door an arrival marker is still its approach (`mw_exterior_bevy` registers it; the bake reads its default).
@@ -62,6 +64,7 @@ fn has_tiles(manifest: &Manifest) -> bool {
 fn register(app: &mut App) {
     app.register_tunables(LINK_BAKE_TUNABLES)
         .register_tunables(ROUTE_BAKE_TUNABLES)
+        .register_tunables(AREA_BAKE_TUNABLES)
         .register_tunables(sf_ai_bevy::link_cross::TUNABLES);
 }
 
@@ -75,8 +78,8 @@ fn layout(classes: &[BuildConfig]) -> RingLayout {
 }
 
 /// Adds the navmesh and its baked ring for the walking agents of `db` (the shipped ones without it), and a builder of the
-/// tiles the bake left out. Over a bake that has no tiles and can't have any built (an incomplete one), over one whose tiles
-/// have another size than the records' agents now, or without an agent, it logs one line and adds nothing.
+/// tiles the bake left out. An agent whose tiles have another size now than in the bake is left out with a warning. Over a bake
+/// that has no tiles and can't have any built (an incomplete one), or without an agent, it logs one line and adds nothing.
 pub fn add(app: &mut App, store: Store, manifest: Arc<Manifest>, db: Option<&RecordDb>) {
     register(app);
     let agents = agents(db);
@@ -87,14 +90,18 @@ pub fn add(app: &mut App, store: Store, manifest: Arc<Manifest>, db: Option<&Rec
         warn!("nav: no walking agent in the records ({}): no navmesh this run", sf_nav::agents::KIND);
         return;
     }
-    let classes = build_configs(&agents.list, None);
+    let mut classes = build_configs(&agents.list, None);
+    // The ring would put the bake's tiles where the records' grid has other places.
+    for other in other_tiles(&manifest, &store, &classes) {
+        warn!("nav: no navmesh for a walking agent this run: {other}");
+        classes.retain(|c| c.class.id != other.agent);
+    }
+    if classes.is_empty() {
+        warn!("nav: no navmesh this run: no walking agent has tiles that fit");
+        return;
+    }
     let live = match GameTiles::new(manifest.clone(), store.clone(), &classes) {
         Ok(tiles) => Some(Arc::new(tiles) as Arc<dyn LiveTiles>),
-        // The ring would put the bake's tiles where the records' grid has other places.
-        Err(why @ CannotBuild::OtherTiles { .. }) => {
-            warn!("nav: no navmesh this run: {why}");
-            return;
-        }
         Err(why) if has_tiles(&manifest) => {
             info!("nav: navmesh tiles the bake left out stay missing this run: {why}");
             None
@@ -173,6 +180,8 @@ mod tests {
                 cell_size: 0.5,
                 cell_height: 0.2,
                 tile_cells: 64,
+                detail_spacing: 0.9,
+                detail_error: 0.2,
             };
             db.define(source, sf_records::RecordId::new(name), def).unwrap();
         }

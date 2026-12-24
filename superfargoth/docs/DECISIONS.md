@@ -2501,3 +2501,4 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-24 (decided by the agents, owner to confirm) No smallest text size for a held page: the player's text size does that (`journal-in-hand.md`).
 - 2026-12-24 (decided by the agents, owner to confirm) A long note in the hands turns pages instead of scrolling; a text from the bag stays the window (`journal-in-hand.md`).
 - 2026-12-23 (decided by the agents, owner to confirm) A failed preparation the player started with is not asked for again for the same content.
+- 2026-12-24 (decided by the agents, owner to confirm) Walking tiles away from the start may be baked behind the point the game may start from (off); covers wait for tiles within 64 m, 5 s at most; the height error of the walked surface is 0.2 m, half a step.

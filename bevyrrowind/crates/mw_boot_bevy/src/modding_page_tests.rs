@@ -83,7 +83,7 @@ fn app(loaded: &sf_mods::LoadedProfile) -> App {
     add(&mut app, &loaded.records);
     app.world_mut().resource_mut::<UiCssSheets>().mods = sf_ui_css::mods_from_profile(loaded);
     let values = sf_tunables_bevy::presets::mod_values(&loaded.records);
-    let values = values.iter().map(|(name, value, owner)| (name.as_str(), value, owner.as_str()));
+    let values = values.iter().map(|(name, value, owner)| (name.as_str(), value, owner));
     let refused = sf_tunables::presets::apply_mod_values(&mut app.world_mut().resource_mut::<Tunables>(), values);
     assert!(refused.iter().all(|r| !r.contains("(mod lantern)")), "{refused:?}");
     let size = UVec2::new(1920, 1080);

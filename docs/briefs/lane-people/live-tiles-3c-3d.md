@@ -60,3 +60,13 @@ Left of the review of 70dc6f86a, with designs:
 - Machine, cold: check of the four crates 5 min, their test programs 19 min. Build the tests of several crates in ONE
   `cargo test -p a -p b --lib --no-run` and run the printed programs from each crate's folder with `CARGO_MANIFEST_DIR` set: a
   command with a single `-p` resolves other features and compiles Bevy's dependents again.
+
+# State 2026-12-24 12:45 (Bangkok), after rows 3d and 5
+- Built: 3d (`256a1d262`, `ai.nav.bake.start_first`, off), the cover that waits (`d6573542c`), builder items 1 to 4 and point 4 (`d6573542c`,
+  `fb09b856a`, `af59b6b98`), the two small walk repairs (`eefafc278`), row 5 (`3895daaf9`, `86e10ca3f`: every tile is prepared once more).
+- Not started: three tests in `mw_walkers_bevy`, model `a_go_to_and_a_wander_stand_at_a_tile_being_built_and_walk_on`:
+  (a) blocked halfway to an activity counts as stuck; (b) the claim on a seat outlasts 10 s at a tile being built; (c) two people with
+  one goal at the same edge, the second behind the first (`at_end` in `sf_nav_bevy/src/corridor.rs`): repair only if it fails.
+- Not started: builder items 5 (`ai.nav.rebuild.cache_mib`) and 6 (full disk). Row 6, `items-check-plan.md`: slices 0 to 2.
+- An agent's brief must name a wiki page for each system whose crates it names, else the hook refuses it (row 6: `physics.md`,
+  `content-pipeline.md`, `nav-and-ai.md`).

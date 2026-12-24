@@ -189,6 +189,16 @@ impl Store {
         }
     }
 
+    /// Deletes a broken object, so that the next bake of it stores it again ([`Self::put`]): the file and what is known of it.
+    pub fn discard(&self, d: &Digest) -> io::Result<()> {
+        match fs::remove_file(self.object_path(d)) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+        self.objects().write().unwrap_or_else(PoisonError::into_inner).remove(d);
+        Ok(())
+    }
+
     /// Reads an object back (decompressed). Doesn't re-hash; see [`Store::verify`]. An object whose file is gone is
     /// forgotten, so that the next bake of it stores it again ([`Self::put`]).
     pub fn get(&self, d: &Digest) -> io::Result<Vec<u8>> {

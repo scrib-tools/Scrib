@@ -1052,7 +1052,8 @@ pub(crate) fn drive_slot_uses(
                 } else if nav.is_arrived() || (target - feet).with_y(0.0).length() <= arrive_m {
                     clear_corridor_goal(nav, queries.as_deref_mut());
                     u.event = BodyEvent::Arrived;
-                } else if u.renewed_at.is_none_or(|r| r.delta_f32(mover.loco.position).with_y(0.0).length() >= progress_m) {
+                } else if nav.stands_for_tiles() || u.renewed_at.is_none_or(|r| r.delta_f32(mover.loco.position).with_y(0.0).length() >= progress_m) {
+                    // Standing at a tile being built is no lapse: the claim on the seat stays.
                     u.renewed_at = Some(mover.loco.position);
                     u.event = BodyEvent::Progressed;
                 }

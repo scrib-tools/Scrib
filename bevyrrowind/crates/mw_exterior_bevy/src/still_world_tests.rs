@@ -67,6 +67,8 @@ fn options(store: Store) -> ExteriorOptions {
     };
     ExteriorOptions {
         title: "still".into(),
+        prepare_again: false,
+        questions: Default::default(),
         eye,
         target: DVec3::new(0.0, 1.0, 4.0),
         screenshot: None,

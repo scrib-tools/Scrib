@@ -6,12 +6,12 @@
 <p>At your 2560x1440, full screen, plugged in. Your targets are in brackets.</p>
 <table>
 <tr><th>Scene</th><th>Typical frame</th><th>Slowest 1 %</th></tr>
-<tr><td>Balmora, walking, High</td><td>14.2 ms, 70 fps (16.7: met)</td><td>18.5 to 19.2 ms (20: met)</td></tr>
+<tr><td>Balmora, walking, High</td><td>14.0 and 14.3 ms, 70 fps (16.7: met)</td><td>19.1 and 21.7 ms (20: missed on one of two runs)</td></tr>
 <tr><td>Balmora, walking, Medium</td><td>11.6 ms, 86 fps (11.1: missed)</td><td>15.8 to 15.9 ms (13.3: missed)</td></tr>
-<tr><td>Balmora, standing, High</td><td>16.6 ms, 60 fps (16.7: at the limit, one run of 15 s)</td><td>17.9 ms (20: met)</td></tr>
+<tr><td>Balmora, standing, High</td><td>16.6 and 16.7 ms, 60 fps (16.7: met, at the limit)</td><td>18.7 and 19.1 ms (20: met)</td></tr>
 <tr><td>Balmora, standing, Medium</td><td>12.7 ms, 79 fps (11.1: missed)</td><td>14.3 ms (13.3: missed)</td></tr>
 </table>
-<p>All four rows are the ninth version. <code>main</code> is the eleventh since 15:09, and neither it nor the twelfth has a frame number yet. Walking: two runs each on 24 December, after 09:20. Standing: the ninth version, one run each on 24 December, 10:28.</p>
+<p>The two High rows are the twelfth version, two runs each on 24 December, 15:55 to 16:00. The two Medium rows are still the ninth version, from the morning: Medium was started again, but the test read the wrong data files and stopped at once. <code>main</code> is the eleventh since 15:09.</p>
 <p>The gain that is measured is the memory repair: whenever the graphics card was full, frames took 2 to 3 ms longer, and the seventh version ran with it nearly full (7.7 of 8.2 GB). The small speed changes showed no gain when measured on their own (under 0.5 ms). Medium has 2 to 6 frames over 25 ms in 65 seconds, High 9 to 12. Medium misses its target for the typical frame by half a millisecond walking and 1.6 standing; its slowest frames will likely not meet theirs by the 25th.</p>
 <p>High standing at 1440p is still slower than on 14 December, mostly from water, glass and fog. Two changes on High are faster but may change the picture, so they are off until you have looked: sky light at a quarter of the size (0.65 ms) and with fewer steps (0.3 ms).</p>
 

@@ -15,6 +15,9 @@ use sf_terrain::bake::BakedTerrain;
 ///
 /// Old ones are listed until the new are there ([`Store::save_early`]): far proxies of a house a mod took away stay in the
 /// distance, as before the bake.
+///
+/// Not here: the walking tiles that may follow too ([`crate::nav::first`]). An old one would hide a wall a mod moved, so the
+/// ones that still hold are found out before the point and listed as made; one that is missing the game builds itself.
 pub const LATER: &[&str] = &[
     sf_lod::products::TEXTURE_STEP,
     sf_lod::products::POLICY_STEP,
@@ -40,9 +43,9 @@ pub fn opens(store: &Store, manifest: &Manifest) -> bool {
 
 /// Saves what `baker` made so far as `profile`'s manifest and says that the game may start: `true`, once a bake. When the
 /// game would not open with it, nothing is saved, an older manifest stays, and that is said. `also`: steps besides
-/// [`LATER`] that are still to come. A product that failed does not hold the start back, as it did not when the bake was
+/// [`LATER`] that are still to come; `partly`: what else is, in words. A product that failed does not hold the start back, as it did not when the bake was
 /// one piece; the line counts them, the end of the bake names them.
-pub fn may_start(baker: &Baker, profile: &str, also: &[&str]) -> io::Result<bool> {
+pub fn may_start(baker: &Baker, profile: &str, also: &[&str], partly: Option<&str>) -> io::Result<bool> {
     let made = baker.manifest();
     if !opens(baker.store(), &made) {
         println!("the game cannot start on this bake yet: the exterior's index or ground is missing; the end says why");
@@ -54,7 +57,8 @@ pub fn may_start(baker: &Baker, profile: &str, also: &[&str]) -> io::Result<bool
         n => format!(", {n} could not be made (the end says which matter)"),
     };
     let old = if kept == 0 { String::new() } else { format!("; {kept} from the last bake stand in for what follows") };
-    println!("the game may start now: {} products saved{missing}{old}. Still to come: the distance, the map, running water", made.products.len());
+    let partly = partly.map(|p| format!(", {p}")).unwrap_or_default();
+    println!("the game may start now: {} products saved{missing}{old}. Still to come: the distance, the map, running water{partly}", made.products.len());
     Ok(true)
 }
 
@@ -120,12 +124,12 @@ mod tests {
         store.save_manifest("p", &old).unwrap();
         store.save_profile_fingerprint("p", &Digest::of(b"mods")).unwrap();
         for part in [&[index.clone(), key("mesh")][..], &[ground.clone(), key("mesh")]] {
-            assert!(!may_start(&baked(&store, part), "p", &["rocks"]).unwrap());
+            assert!(!may_start(&baked(&store, part), "p", &["rocks"], None).unwrap());
             assert_eq!(store.load_manifest("p").unwrap(), old, "the older start stays");
         }
         // A product that fails holds nothing back; the rocks and the distance of the old bake stay.
         let made = baked(&store, &[index, ground, key("mesh"), ProductKey::new("mesh", "bad")]);
-        assert!(may_start(&made, "p", &["rocks"]).unwrap());
+        assert!(may_start(&made, "p", &["rocks"], Some("2 of 3 walking tiles")).unwrap());
         assert_eq!(store.load_manifest("p").unwrap(), old);
         assert_ne!(store.profile_fingerprint("p"), Some(Digest::of(b"mods")), "`mods` does not call it up to date");
     }

@@ -41,7 +41,11 @@ use sf_tunables_bevy::TunablesAppExt;
 use sf_world::{ProductConfig, ProductEvents, ProductId, ProductTile, RingRadii, Scheduler, Stage, StageStep, TilePhase, WorldspaceId};
 use sf_world_bevy::{ActiveWorldspace, Streaming, StreamingSystems};
 
-use crate::rebuild::{Builds, LiveTiles, NavBuildSettings, Outcome, REBUILD_BUSY, REBUILD_MAX_SWAPS, REBUILD_WORKERS, REBUILD_WORKERS_LOADING};
+use crate::arrival::{ARRIVAL_MAX_WAIT_S, ARRIVAL_WAIT_M, NavArrival, NavArrivalSettings, cover_is_up, hold_for_tiles};
+use crate::rebuild::{
+    Builds, LiveTiles, NavBuildSettings, Outcome, REBUILD_BUSY, REBUILD_ENABLED, REBUILD_MAX_SWAPS, REBUILD_RETRIES, REBUILD_RETRY_S,
+    REBUILD_WORKERS, REBUILD_WORKERS_LOADING,
+};
 use crate::{NavMeshes, NavSystems};
 
 /// The scheduler's name for the navmesh tile product.
@@ -164,6 +168,11 @@ impl BakedNavRing {
         &self.ring
     }
 
+    /// Whether the scheduler asks for this ring's tiles.
+    pub(crate) fn is_streaming(&self) -> bool {
+        self.registered
+    }
+
     /// For a host that keeps the table of tiles by itself, without [`NavRingPlugin`].
     pub fn ring_mut(&mut self) -> &mut NavRing {
         &mut self.ring
@@ -244,15 +253,22 @@ impl Plugin for NavRingPlugin {
         app.insert_resource(BakedNavRing::new(self.store.clone(), self.manifest.clone(), self.layout.clone(), self.live.clone()))
             .init_resource::<NavRingSettings>()
             .init_resource::<NavBuildSettings>()
+            .init_resource::<NavArrivalSettings>()
+            .init_resource::<NavArrival>()
             .configure_sets(Update, NavSystems::Residency.after(StreamingSystems::Drive))
-            .add_systems(Update, stream_tiles.in_set(NavSystems::Residency));
+            .add_systems(Update, (stream_tiles, hold_for_tiles.run_if(cover_is_up)).chain().in_set(NavSystems::Residency));
         let _load = app.add_tunable(&RING_LOAD_M).bind_resource(|s: &mut NavRingSettings, v| s.radii.load = v);
         let _unload = app.add_tunable(&RING_UNLOAD_M).bind_resource(|s: &mut NavRingSettings, v| s.radii.unload = v);
         let _reads = app.add_tunable(&RING_READS_IN_FLIGHT).bind_resource(|s: &mut NavRingSettings, v| s.reads_in_flight = v);
+        let _on = app.add_tunable(&REBUILD_ENABLED).bind_resource(|s: &mut NavBuildSettings, v| s.enabled = v);
         let _workers = app.add_tunable(&REBUILD_WORKERS).bind_resource(|s: &mut NavBuildSettings, v| s.workers = v);
         let _loading = app.add_tunable(&REBUILD_WORKERS_LOADING).bind_resource(|s: &mut NavBuildSettings, v| s.workers_loading = v);
         let _busy = app.add_tunable(&REBUILD_BUSY).bind_resource(|s: &mut NavBuildSettings, v| s.busy_ms_per_s = v);
         let _swaps = app.add_tunable(&REBUILD_MAX_SWAPS).bind_resource(|s: &mut NavBuildSettings, v| s.max_swaps = v);
+        let _retry = app.add_tunable(&REBUILD_RETRY_S).bind_resource(|s: &mut NavBuildSettings, v| s.retry_s = v);
+        let _retries = app.add_tunable(&REBUILD_RETRIES).bind_resource(|s: &mut NavBuildSettings, v| s.retries = v);
+        let _near = app.add_tunable(&ARRIVAL_WAIT_M).bind_resource(|s: &mut NavArrivalSettings, v| s.wait_m = v);
+        let _cap = app.add_tunable(&ARRIVAL_MAX_WAIT_S).bind_resource(|s: &mut NavArrivalSettings, v| s.max_wait_s = v);
     }
 }
 
@@ -261,6 +277,7 @@ impl Plugin for NavRingPlugin {
 fn stream_tiles(
     settings: Res<NavRingSettings>,
     build: Res<NavBuildSettings>,
+    arrival: Res<NavArrival>,
     mut baked: ResMut<BakedNavRing>,
     streaming: Option<ResMut<Streaming>>,
     meshes: Option<ResMut<NavMeshes>>,
@@ -279,10 +296,12 @@ fn stream_tiles(
     }
     b.registered = true;
 
+    let loading = arrival.is_waiting() || scheduler.in_burst();
+    let switched = b.follow_settings(scheduler, &build, loading);
     let events = scheduler.product_events(NAV_TILES);
     b.start_reads(&layout, scheduler, &events);
     b.collect_reads(&layout, scheduler);
-    let came_in = b.collect_built(scheduler, &build);
+    let came_in = b.collect_built(scheduler, &build, loading) || switched;
 
     // Main thread, in the scheduler's budgets.
     let started = Instant::now();
@@ -323,15 +342,27 @@ fn stream_tiles(
 }
 
 impl BakedNavRing {
+    /// Hands the builder its settings; true when missing tiles became holes or are built from now on.
+    fn follow_settings(&mut self, scheduler: &Scheduler, settings: &NavBuildSettings, loading: bool) -> bool {
+        let Some(builds) = &mut self.builds else { return false };
+        let turned = builds.follow(settings, loading, |t| rank_of(scheduler, t));
+        let any = !turned.is_empty();
+        for (key, state) in turned {
+            self.ring.settle(key, state);
+        }
+        any
+    }
+
     /// Forgets cancelled and dropped tiles, then starts the reads the scheduler asked for.
     fn start_reads(&mut self, layout: &RingLayout, scheduler: &mut Scheduler, events: &ProductEvents) {
         for tile in &events.cancelled {
             self.reading.remove(tile);
             self.read.remove(tile);
         }
-        // A cancelled tile is known only when it was built and waited to be added.
+        // A cancelled tile is known only when it was built and waited to be added. A hole may be one the
+        // builder has put off.
         for key in events.cancelled.iter().chain(&events.dropped).filter_map(|t| layout.tile_key(t)) {
-            if self.ring.forget(&key) == Some(TileState::Building)
+            if matches!(self.ring.forget(&key), Some(TileState::Building | TileState::Unbaked))
                 && let Some(builds) = &mut self.builds
             {
                 builds.forget(&key);
@@ -377,18 +408,16 @@ impl BakedNavRing {
 
     /// Queues a tile the bake left out. False when nothing can be built.
     fn request_build(&mut self, key: &TileKey, tile: ProductTile, scheduler: &Scheduler) -> bool {
-        let rank = scheduler.product_rank(NAV_TILES, &tile).unwrap_or((u8::MAX, f32::INFINITY));
+        let rank = rank_of(scheduler, &tile);
         self.builds.as_mut().is_some_and(|b| b.request(key.clone(), tile, rank))
     }
 
     /// Takes the tiles built since the last frame into the attach queue, and keeps the queue behind them
-    /// in the scheduler's order. True when anything settled.
-    fn collect_built(&mut self, scheduler: &mut Scheduler, settings: &NavBuildSettings) -> bool {
+    /// in the scheduler's order; `loading`: behind a cover. True when anything settled.
+    fn collect_built(&mut self, scheduler: &mut Scheduler, settings: &NavBuildSettings, loading: bool) -> bool {
         let Some(builds) = self.builds.as_mut().filter(|b| !b.is_idle()) else {
             return false;
         };
-        let loading = scheduler.in_burst();
-        builds.set_speed(settings, loading);
         builds.follow_plan(scheduler.product_plans(NAV_TILES), |t| scheduler.product_rank(NAV_TILES, t));
         let max = if loading { usize::MAX } else { usize::try_from(settings.max_swaps).unwrap_or(usize::MAX) };
         let taken = builds.take(max);
@@ -432,6 +461,11 @@ impl BakedNavRing {
             );
         }
     }
+}
+
+/// The scheduler's order of a tile; last when it plans it no more.
+fn rank_of(scheduler: &Scheduler, tile: &ProductTile) -> (u8, f32) {
+    scheduler.product_rank(NAV_TILES, tile).unwrap_or((u8::MAX, f32::INFINITY))
 }
 
 /// Reads and decodes one `nav.tiles` product (on the IO pool). One the manifest lacks is left to the

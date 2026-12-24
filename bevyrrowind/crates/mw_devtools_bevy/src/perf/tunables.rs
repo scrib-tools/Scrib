@@ -152,10 +152,12 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("mw_walkers_bevy::relations", mw_walkers_bevy::relations::TUNABLES),
     ("mw_walkers_bevy::walkers", mw_walkers_bevy::walkers::TUNABLES),
     ("sf_nav_bevy::residency", mw_walkers_bevy::nav::RING_TUNABLES),
+    ("sf_nav_bevy::arrival", mw_walkers_bevy::nav::ARRIVAL_TUNABLES),
     ("sf_nav_bevy::rebuild", mw_walkers_bevy::nav::REBUILD_TUNABLES),
     ("sf_nav_bevy::queries", mw_walkers_bevy::nav::QUERY_TUNABLES),
     ("sf_nav_bevy::corridor", mw_walkers_bevy::nav::CORRIDOR_TUNABLES),
     ("sf_nav_bevy::link_view", mw_walkers_bevy::nav::LINK_VIEW_TUNABLES),
+    ("sf_nav_bake::area", mw_walkers_bevy::nav::AREA_BAKE_TUNABLES),
     ("sf_nav_bake::links", mw_walkers_bevy::nav::LINK_BAKE_TUNABLES),
     ("mw_ai::nav", mw_walkers_bevy::nav::DOOR_APPROACH_TUNABLES),
     ("sf_nav_bake::routes", mw_walkers_bevy::nav::ROUTE_BAKE_TUNABLES),
@@ -217,8 +219,6 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_controller::mover", sf_controller::MOVER_TUNABLES),
     ("sf_sky::night", sf_sky_bevy::sf_sky::MOON_GLOW_TUNABLES),
     ("sf_map_bake", mw_rpg_bevy::map_ui::MAP_BAKE_TUNABLES),
-    ("mw_script", mw_script::SCRIPT_TUNABLES),
-    ("sf_ui::progress", mw_rpg_bevy::player_options::PROGRESS_TUNABLES),
 ];
 
 /// Every [`CATALOG`] def registered in a fresh store (defaults only): the source of

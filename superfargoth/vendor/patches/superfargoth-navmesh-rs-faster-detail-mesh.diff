@@ -1,0 +1,562 @@
+--- a/src/recast/detail.rs
++++ b/src/recast/detail.rs
+@@ -140,6 +140,7 @@
+         let mut tris: Vec<i32> = Vec::new();
+         let mut arr: Vec<i32> = Vec::new();
+         let mut samples: Vec<i32> = Vec::new();
++        let mut cache = DetailCache::default();
+         let mut verts = [0.0f32; 256 * 3];
+         let mut npoly_verts = 0usize;
+         let (mut maxhw, mut maxhh) = (0i32, 0i32);
+@@ -221,6 +222,7 @@
+                 &mut tris,
+                 &mut edges,
+                 &mut samples,
++                &mut cache,
+                 fixes,
+             )?;
+             for v in verts[..nverts * 3].chunks_exact_mut(3) {
+@@ -430,24 +432,53 @@
+     false
+ }
+ 
+-fn dist_pt_tri(p: &[f32], a: &[f32], b: &[f32], c: &[f32]) -> f32 {
+-    let v0 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+-    let v1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+-    let v2 = [p[0] - a[0], p[1] - a[1], p[2] - a[2]];
+-    let dot00 = vdot2(&v0, &v0);
+-    let dot01 = vdot2(&v0, &v1);
+-    let dot02 = vdot2(&v0, &v2);
+-    let dot11 = vdot2(&v1, &v1);
+-    let dot12 = vdot2(&v1, &v2);
+-    let inv = 1.0 / (dot00 * dot11 - dot01 * dot01);
+-    let u = (dot11 * dot02 - dot01 * dot12) * inv;
+-    let v = (dot00 * dot12 - dot01 * dot02) * inv;
+-    const EPS: f32 = 1e-4;
+-    if u >= -EPS && v >= -EPS && (u + v) <= 1.0 + EPS {
+-        let y = a[1] + v0[1] * u + v1[1] * v;
+-        return (y - p[1]).abs();
++/// A triangle's part of upstream's `distPtTri`, computed once for all points.
++struct PreparedTri {
++    a: [f32; 3],
++    v0: [f32; 3],
++    v1: [f32; 3],
++    dot00: f32,
++    dot01: f32,
++    dot11: f32,
++    inv: f32,
++}
++
++impl PreparedTri {
++    fn new(verts: &[f32], t: &[i32]) -> Self {
++        let at = |i: i32| &verts[i as usize * 3..i as usize * 3 + 3];
++        let (a, b, c) = (at(t[0]), at(t[1]), at(t[2]));
++        let v0 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
++        let v1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
++        let dot00 = vdot2(&v0, &v0);
++        let dot01 = vdot2(&v0, &v1);
++        let dot11 = vdot2(&v1, &v1);
++        Self {
++            a: [a[0], a[1], a[2]],
++            v0,
++            v1,
++            dot00,
++            dot01,
++            dot11,
++            inv: 1.0 / (dot00 * dot11 - dot01 * dot01),
++        }
++    }
++
++    #[inline(always)]
++    fn dist(&self, x: f32, y: f32, z: f32) -> f32 {
++        let (px, pz) = (x - self.a[0], z - self.a[2]);
++        let dot02 = self.v0[0] * px + self.v0[2] * pz;
++        let dot12 = self.v1[0] * px + self.v1[2] * pz;
++        let u = (self.dot11 * dot02 - self.dot01 * dot12) * self.inv;
++        let v = (self.dot00 * dot12 - self.dot01 * dot02) * self.inv;
++        const EPS: f32 = 1e-4;
++        let h = self.a[1] + self.v0[1] * u + self.v1[1] * v;
++        // No branch, so a loop over points can run several at once.
++        if (u >= -EPS) & (v >= -EPS) & ((u + v) <= 1.0 + EPS) {
++            (h - y).abs()
++        } else {
++            f32::MAX
++        }
+     }
+-    f32::MAX
+ }
+ 
+ fn distance_pt_seg(pt: &[f32], p: &[f32], q: &[f32]) -> f32 {
+@@ -493,20 +524,6 @@
+     dx * dx + dz * dz
+ }
+ 
+-fn dist_to_tri_mesh(p: &[f32], verts: &[f32], tris: &[i32]) -> f32 {
+-    let mut dmin = f32::MAX;
+-    for t in tris.chunks_exact(4) {
+-        let va = &verts[t[0] as usize * 3..];
+-        let vb = &verts[t[1] as usize * 3..];
+-        let vc = &verts[t[2] as usize * 3..];
+-        let d = dist_pt_tri(p, va, vb, vc);
+-        if d < dmin {
+-            dmin = d;
+-        }
+-    }
+-    if dmin == f32::MAX { -1.0 } else { dmin }
+-}
+-
+ fn dist_to_poly(verts: &[f32], p: &[f32]) -> f32 {
+     let n = verts.len() / 3;
+     let mut dmin = f32::MAX;
+@@ -576,18 +593,219 @@
+ const EV_UNDEF: i32 = -1;
+ const EV_HULL: i32 = -2;
+ 
+-fn find_edge(edges: &[i32], nedges: usize, s: i32, t: i32) -> i32 {
+-    for i in 0..nedges {
+-        let e = &edges[i * 4..];
+-        if (e[0] == s && e[1] == t) || (e[0] == t && e[1] == s) {
+-            return i as i32;
++// superfargoth patch (own: faster detail mesh, same bytes): upstream re-triangulates a polygon
++// from nothing and measures every sample against every triangle for each point it adds. Points
++// are only ever appended, so both keep their work here instead: an edge's best point is carried
++// on from the points already looked at, an edge is found by its two points, and a sample is
++// measured again only when a triangle over it came or went. Every float is computed by the same
++// operations on the same operands, so the result is upstream's bit for bit.
++
++/// Most points of one polygon's detail mesh.
++const MAX_VERTS: usize = 127;
++/// Side of the per-pair tables: one more than the most points of a polygon ([`MAX_VERTS`]).
++const PAIR: usize = MAX_VERTS + 1;
++const NO_EDGE: u16 = u16::MAX;
++const NO_TRI: u8 = u8::MAX;
++
++/// How far the search for the point that completes a directed edge got, over points `0..upto`.
++#[derive(Clone, Copy)]
++struct Facet {
++    c: [f32; 2],
++    r: f32,
++    pt: i32,
++}
++
++/// Work kept between the triangulations of one polygon. Empty until a polygon needs it.
++#[derive(Default)]
++struct DetailCache {
++    /// Per directed edge, the points its [`Facet`] has seen; 0: none yet.
++    upto: Vec<u8>,
++    facets: Vec<Facet>,
++    /// Per pair of points (lower first), the edge between them; [`NO_EDGE`] outside a run.
++    edge_of: Vec<u16>,
++    /// Per directed edge `(t[0], t[1])` of the last triangles, their `t[2]`; [`NO_TRI`] outside
++    /// [`DetailCache::changed`].
++    tri_of: Vec<u8>,
++    old_tris: Vec<i32>,
++    /// Triangles that came or went with the last point.
++    changed: Vec<[i32; 3]>,
++    samples: Points,
++    /// Scratch of [`DetailCache::measure`]: the samples to measure again.
++    stale: Vec<u32>,
++    again: Points,
++    near: Vec<f32>,
++}
++
++impl DetailCache {
++    /// Forgets the last polygon and takes the samples of the next.
++    fn begin(
++        &mut self,
++        ws: &mut Workspace,
++        samples: &[i32],
++        sample_dist: f32,
++        chf: &CompactHeightfield,
++    ) -> Result<(), Error> {
++        if self.upto.is_empty() {
++            let none = Facet {
++                c: [0.0; 2],
++                r: -1.0,
++                pt: 0,
++            };
++            self.facets = ws.vec(PAIR * PAIR, none)?;
++            self.edge_of = ws.vec(PAIR * PAIR, NO_EDGE)?;
++            self.tri_of = ws.vec(PAIR * PAIR, NO_TRI)?;
++            self.upto = ws.vec(PAIR * PAIR, 0u8)?;
++        } else {
++            self.upto.fill(0);
++        }
++        self.old_tris.clear();
++        let n = samples.len() / 4;
++        self.samples.clear();
++        self.again.clear();
++        self.near.clear();
++        self.stale.clear();
++        self.samples.reserve(ws, n)?;
++        self.again.reserve(ws, n)?;
++        ws.reserve(&mut self.near, n)?;
++        ws.reserve(&mut self.stale, n)?;
++        self.near.resize(n, 0.0);
++        self.samples.off.resize(n, -1.0);
++        for (i, s) in samples.chunks_exact(4).enumerate() {
++            let (jx, jz) = (jitter_x(i) * chf.cs * 0.1, jitter_y(i) * chf.cs * 0.1);
++            self.samples.x.push(s[0] as f32 * sample_dist + jx);
++            self.samples.y.push(s[1] as f32 * chf.ch);
++            self.samples.z.push(s[2] as f32 * sample_dist + jz);
++        }
++        Ok(())
++    }
++
++    fn keep(&mut self, key: usize, upto: usize, pt: i32, c: &[f32; 3], r: f32) {
++        self.upto[key] = upto as u8;
++        self.facets[key] = Facet {
++            c: [c[0], c[2]],
++            r,
++            pt,
++        };
++    }
++
++    #[inline(always)]
++    fn pair(s: i32, t: i32) -> usize {
++        let (a, b) = if s < t { (s, t) } else { (t, s) };
++        a as usize * PAIR + b as usize
++    }
++
++    fn find_edge(&self, s: i32, t: i32) -> i32 {
++        match self.edge_of[Self::pair(s, t)] {
++            NO_EDGE => EV_UNDEF,
++            e => i32::from(e),
++        }
++    }
++
++    /// Lists the triangles that are in one of `old_tris` and `tris` only.
++    /// `false`: they can't be told apart, so every triangle counts as changed.
++    fn diff(&mut self, ws: &mut Workspace, tris: &[i32]) -> Result<bool, Error> {
++        self.changed.clear();
++        let key = |t: &[i32]| t[0] as usize * PAIR + t[1] as usize;
++        let mut distinct = true;
++        for t in self.old_tris.chunks_exact(4) {
++            let slot = &mut self.tri_of[key(t)];
++            distinct &= *slot == NO_TRI;
++            *slot = t[2] as u8;
++        }
++        ws.reserve(&mut self.changed, (self.old_tris.len() + tris.len()) / 4)?;
++        for t in tris.chunks_exact(4) {
++            let slot = &mut self.tri_of[key(t)];
++            if *slot == t[2] as u8 {
++                *slot = NO_TRI;
++            } else {
++                self.changed.push([t[0], t[1], t[2]]);
++            }
++        }
++        for t in self.old_tris.chunks_exact(4) {
++            let slot = &mut self.tri_of[key(t)];
++            if *slot != NO_TRI {
++                self.changed.push([t[0], t[1], t[2]]);
++                *slot = NO_TRI;
++            }
++        }
++        Ok(distinct)
++    }
++
++    /// Brings `samples.off` up to date with `tris`, which replaced `old_tris`.
++    fn measure(&mut self, ws: &mut Workspace, verts: &[f32], tris: &[i32]) -> Result<(), Error> {
++        let n = self.samples.off.len();
++        self.stale.clear();
++        if self.diff(ws, tris)? {
++            self.near.fill(f32::MAX);
++            for t in &self.changed {
++                self.samples
++                    .nearest(&PreparedTri::new(verts, t), &mut self.near);
++            }
++            self.stale
++                .extend((0..n as u32).filter(|&i| self.near[i as usize] != f32::MAX));
++        } else {
++            self.stale.extend(0..n as u32);
++        }
++        // Only these can lie elsewhere than before: upstream's `distToTriMesh` for each.
++        let again = &mut self.again;
++        again.clear();
++        for &i in &self.stale {
++            let i = i as usize;
++            again.x.push(self.samples.x[i]);
++            again.y.push(self.samples.y[i]);
++            again.z.push(self.samples.z[i]);
++        }
++        let near = &mut self.near[..self.stale.len()];
++        near.fill(f32::MAX);
++        for t in tris.chunks_exact(4) {
++            again.nearest(&PreparedTri::new(verts, t), near);
++        }
++        for (&i, &d) in self.stale.iter().zip(&*near) {
++            self.samples.off[i as usize] = if d == f32::MAX { -1.0 } else { d };
++        }
++        self.old_tris.clear();
++        ws.reserve(&mut self.old_tris, tris.len())?;
++        self.old_tris.extend_from_slice(tris);
++        Ok(())
++    }
++}
++
++/// Points by axis, so that a loop over them runs several at once.
++#[derive(Default)]
++struct Points {
++    x: Vec<f32>,
++    y: Vec<f32>,
++    z: Vec<f32>,
++    /// The height each lies off the mesh; -1: not over it.
++    off: Vec<f32>,
++}
++
++impl Points {
++    fn clear(&mut self) {
++        for axis in [&mut self.x, &mut self.y, &mut self.z, &mut self.off] {
++            axis.clear();
++        }
++    }
++
++    fn reserve(&mut self, ws: &mut Workspace, n: usize) -> Result<(), Error> {
++        for axis in [&mut self.x, &mut self.y, &mut self.z, &mut self.off] {
++            ws.reserve(axis, n)?;
++        }
++        Ok(())
++    }
++
++    /// Lowers `near` to the height off `tri` wherever a point is over it.
++    fn nearest(&self, tri: &PreparedTri, near: &mut [f32]) {
++        for (((x, y), z), near) in self.x.iter().zip(&self.y).zip(&self.z).zip(near) {
++            let d = tri.dist(*x, *y, *z);
++            *near = if d < *near { d } else { *near };
+         }
+     }
+-    EV_UNDEF
+ }
+ 
+ #[allow(clippy::too_many_arguments)]
+ fn add_edge(
++    cache: &mut DetailCache,
+     edges: &mut [i32],
+     nedges: &mut usize,
+     max_edges: usize,
+@@ -599,7 +817,8 @@
+     if *nedges >= max_edges {
+         return EV_UNDEF;
+     }
+-    if find_edge(edges, *nedges, s, t) == EV_UNDEF {
++    if cache.find_edge(s, t) == EV_UNDEF {
++        cache.edge_of[DetailCache::pair(s, t)] = *nedges as u16;
+         let e = &mut edges[*nedges * 4..*nedges * 4 + 4];
+         e.copy_from_slice(&[s, t, l, r]);
+         *nedges += 1;
+@@ -645,7 +864,9 @@
+     false
+ }
+ 
++#[allow(clippy::too_many_arguments)]
+ fn complete_facet(
++    cache: &mut DetailCache,
+     pts: &[f32],
+     npts: usize,
+     edges: &mut [i32],
+@@ -664,10 +885,17 @@
+         return;
+     };
+     let p = |k: i32| &pts[k as usize * 3..k as usize * 3 + 3];
+-    let mut pt = npts as i32;
+-    let mut c = [0.0f32; 3];
+-    let mut r = -1.0f32;
+-    for u in 0..npts as i32 {
++    let key = s as usize * PAIR + t as usize;
++    let first = usize::from(cache.upto[key]);
++    let (mut pt, mut c, mut r) = (EV_UNDEF, [0.0f32; 3], -1.0f32);
++    if first > 0 {
++        let f = cache.facets[key];
++        (pt, c, r) = (f.pt, [f.c[0], 0.0, f.c[1]], f.r);
++    }
++    // A point on the circle is decided by the edges there are so far, which the next run may
++    // not have: what is kept ends before the first of them.
++    let mut kept = false;
++    for u in first as i32..npts as i32 {
+         if u == s || u == t {
+             continue;
+         }
+@@ -685,6 +913,10 @@
+                 pt = u;
+                 circum_circle(p(s), p(t), p(u), &mut c, &mut r);
+             } else {
++                if !kept {
++                    cache.keep(key, u as usize, pt, &c, r);
++                    kept = true;
++                }
+                 if overlap_edges(pts, edges, *nedges, s, u)
+                     || overlap_edges(pts, edges, *nedges, t, u)
+                 {
+@@ -695,11 +927,14 @@
+             }
+         }
+     }
+-    if pt < npts as i32 {
++    if !kept {
++        cache.keep(key, npts, pt, &c, r);
++    }
++    if pt != EV_UNDEF {
+         update_left_face(&mut edges[e * 4..e * 4 + 4], s, t, *nfaces);
+-        let e2 = find_edge(edges, *nedges, pt, s);
++        let e2 = cache.find_edge(pt, s);
+         if e2 == EV_UNDEF {
+-            add_edge(edges, nedges, max_edges, pt, s, *nfaces, EV_UNDEF);
++            add_edge(cache, edges, nedges, max_edges, pt, s, *nfaces, EV_UNDEF);
+         } else {
+             update_left_face(
+                 &mut edges[e2 as usize * 4..e2 as usize * 4 + 4],
+@@ -708,9 +943,9 @@
+                 *nfaces,
+             );
+         }
+-        let e3 = find_edge(edges, *nedges, t, pt);
++        let e3 = cache.find_edge(t, pt);
+         if e3 == EV_UNDEF {
+-            add_edge(edges, nedges, max_edges, t, pt, *nfaces, EV_UNDEF);
++            add_edge(cache, edges, nedges, max_edges, t, pt, *nfaces, EV_UNDEF);
+         } else {
+             update_left_face(
+                 &mut edges[e3 as usize * 4..e3 as usize * 4 + 4],
+@@ -725,8 +960,11 @@
+     }
+ }
+ 
++/// Triangulates `pts` inside `hull`. Between two calls for one `cache` without a
++/// [`DetailCache::begin`], `pts` may only grow at its end, and hold at most [`MAX_VERTS`].
+ fn delaunay_hull(
+     ws: &mut Workspace,
++    cache: &mut DetailCache,
+     npts: usize,
+     pts: &[f32],
+     hull: &[i32],
+@@ -743,6 +981,7 @@
+     let mut j = nhull.wrapping_sub(1);
+     for i in 0..nhull {
+         add_edge(
++            cache,
+             edges,
+             &mut nedges,
+             max_edges,
+@@ -756,13 +995,34 @@
+     let mut cur = 0usize;
+     while cur < nedges {
+         if edges[cur * 4 + 2] == EV_UNDEF {
+-            complete_facet(pts, npts, edges, &mut nedges, max_edges, &mut nfaces, cur);
++            complete_facet(
++                cache,
++                pts,
++                npts,
++                edges,
++                &mut nedges,
++                max_edges,
++                &mut nfaces,
++                cur,
++            );
+         }
+         if edges[cur * 4 + 3] == EV_UNDEF {
+-            complete_facet(pts, npts, edges, &mut nedges, max_edges, &mut nfaces, cur);
++            complete_facet(
++                cache,
++                pts,
++                npts,
++                edges,
++                &mut nedges,
++                max_edges,
++                &mut nfaces,
++                cur,
++            );
+         }
+         cur += 1;
+     }
++    for e in edges[..nedges * 4].chunks_exact(4) {
++        cache.edge_of[DetailCache::pair(e[0], e[1])] = NO_EDGE;
++    }
+     tris.clear();
+     ws.reserve(tris, nfaces.max(0) as usize * 4)?;
+     tris.resize(nfaces.max(0) as usize * 4, -1);
+@@ -942,9 +1202,9 @@
+     tris: &mut Vec<i32>,
+     edges: &mut Vec<i32>,
+     samples: &mut Vec<i32>,
++    cache: &mut DetailCache,
+     fixes: UpstreamFixes,
+ ) -> Result<usize, Error> {
+-    const MAX_VERTS: usize = 127;
+     const MAX_TRIS: usize = 255;
+     const MAX_VERTS_PER_EDGE: usize = 32;
+     let nin = input.len() / 3;
+@@ -1099,35 +1359,21 @@
+             }
+         }
+         let nsamples = samples.len() / 4;
++        if nsamples > 0 {
++            cache.begin(ws, samples, sample_dist, chf)?;
++        }
+         for _ in 0..nsamples {
+             if nverts >= MAX_VERTS {
+                 break;
+             }
+-            let mut bestpt = [0.0f32; 3];
+             let mut bestd = 0.0f32;
+             let mut besti: Option<usize> = None;
+             ws.work((nsamples * tris.len() / 4) as u64)?;
++            cache.measure(ws, &verts[..nverts * 3], tris)?;
+             for i in 0..nsamples {
+-                let s = &samples[i * 4..i * 4 + 4];
+-                if s[3] != 0 {
+-                    continue;
+-                }
+-                let pt = [
+-                    s[0] as f32 * sample_dist + jitter_x(i) * cs * 0.1,
+-                    s[1] as f32 * chf.ch,
+-                    s[2] as f32 * sample_dist + jitter_y(i) * cs * 0.1,
+-                ];
+-                if tris.is_empty() {
+-                    continue;
+-                }
+-                let d = dist_to_tri_mesh(&pt, &verts[..nverts * 3], tris);
+-                if d < 0.0 {
+-                    continue;
+-                }
+-                if d > bestd {
+-                    bestd = d;
++                if samples[i * 4 + 3] == 0 && cache.samples.off[i] > bestd {
++                    bestd = cache.samples.off[i];
+                     besti = Some(i);
+-                    bestpt = pt;
+                 }
+             }
+             let Some(besti) = besti else {
+@@ -1137,9 +1383,13 @@
+                 break;
+             }
+             samples[besti * 4 + 3] = 1;
+-            verts[nverts * 3..nverts * 3 + 3].copy_from_slice(&bestpt);
++            verts[nverts * 3..nverts * 3 + 3].copy_from_slice(&[
++                cache.samples.x[besti],
++                cache.samples.y[besti],
++                cache.samples.z[besti],
++            ]);
+             nverts += 1;
+-            delaunay_hull(ws, nverts, &verts[..nverts * 3], hull, tris, edges)?;
++            delaunay_hull(ws, cache, nverts, &verts[..nverts * 3], hull, tris, edges)?;
+         }
+     }
+     if tris.len() / 4 > MAX_TRIS {
+@@ -1431,7 +1681,15 @@
+         let mut tris = Vec::new();
+         let mut edges = Vec::new();
+         assert_eq!(
+-            delaunay_hull(&mut ws, 3, &[0.; 9], &[0, 1, 2], &mut tris, &mut edges),
++            delaunay_hull(
++                &mut ws,
++                &mut DetailCache::default(),
++                3,
++                &[0.; 9],
++                &[0, 1, 2],
++                &mut tris,
++                &mut edges
++            ),
+             Err(Error::LimitExceeded)
+         );
+         assert_eq!(edges.capacity(), 0);

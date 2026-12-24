@@ -137,7 +137,7 @@ pub(crate) fn yard_with(blocks: &[Block], unseen: &[Block], kinds: &[TraverseKin
     };
     let links = LinkRules { envelope, spacing_m: 1.0, dedupe_m: 0.5, max_per_tile: 64, area: GROUND };
     let class = AgentClass { id: H, radius: 0.3, height: 1.8, max_climb: 0.4, max_slope_deg: 45.0, can_swim: false, links };
-    let cfg = BuildConfig { class, cell_size: 0.15, cell_height: 0.1, tile_cells: 160 };
+    let cfg = BuildConfig { class, cell_size: 0.15, cell_height: 0.1, tile_cells: 160, detail_spacing: 0.9, detail_error: 0.1 };
     let areas = AreaTable::new(vec![AreaDef { id: GROUND, name: "ground".into(), cost: [1.0; MAX_CLASSES], flags: PolyFlags::WALK }]).unwrap();
 
     let mut statics = StaticWorld::new(WorldPos::ORIGIN);

@@ -3,12 +3,15 @@
 // its name, `class` its own number, 0 to 7. Lengths in meters: `radius` (walls are kept that far away), `height` (the clearance
 // it needs), `max_climb` (the highest step). `max_slope_deg` left out is the slope the game's bodies walk. `can_swim` lets it
 // cross deep water, `links` says it has the moves to climb, vault, drop and jump. `cell_size` (about half the radius),
-// `cell_height` and `tile_cells` are the navmesh's grain: finer costs bake time and memory.
+// `cell_height` and `tile_cells` are the navmesh's grain: finer costs bake time and memory. The height of the walked surface is
+// measured every `detail_spacing` (not under `cell_size`) and follows the ground there within `detail_error`; half of `max_climb`
+// is plenty, because feet stand on the ground itself and only somebody without a body yet is put at this height.
 [
   // Everybody walks on this one so far, creatures too; which body takes another agent's navmesh is not data yet. Changing a
   // value here bakes all of its tiles again.
   define(kind: "sf.nav.agent", id: "humanoid", value: (
     class: 0, radius: 0.3, height: 1.8, max_climb: 0.4, can_swim: true, links: true,
     cell_size: 0.15, cell_height: 0.1, tile_cells: 128,
+    detail_spacing: 0.9, detail_error: 0.2,
   )),
 ]
