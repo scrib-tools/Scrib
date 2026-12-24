@@ -246,7 +246,7 @@ fn no_number_makes_an_endless_splash() {
         assert_eq!(fx.splash(j), None, "{j} J");
     }
     for from_j in [0.0, -1.0, f32::NAN, f32::INFINITY, f32::MIN_POSITIVE] {
-        let fx = WaterFx { splash: vec![SplashStep { from_j, effect: RecordId::new("a_drop") }], max_size: 3.0 };
+        let fx = WaterFx { splash: vec![SplashStep { from_j, effect: RecordId::new("a_drop") }], max_size: 3.0, wade: None };
         assert!(fx.splash(f32::MAX).is_none_or(|(_, size)| size <= 3.0), "from {from_j} J");
     }
     assert_eq!(WaterFx { max_size: f32::NAN, ..fx.clone() }.splash(50.0), None);
