@@ -31,6 +31,8 @@ pub(crate) struct Variant {
     pub blend: Blend,
     pub facing: Facing,
     pub textured: bool,
+    /// Fades before what is solid: it reads the scene's depth ([`sf_render_order_bevy::SceneDepth`]).
+    pub soft: bool,
     pub capacity: u32,
     /// Many emitters share an instance ([`Seats`]).
     pub shared: bool,
@@ -38,7 +40,7 @@ pub(crate) struct Variant {
 
 impl Variant {
     pub(crate) fn of(def: &EmitterDef) -> Self {
-        Self { blend: def.blend, facing: def.facing, textured: def.texture.is_some(), capacity: class(def.capacity), shared: false }
+        Self { blend: def.blend, facing: def.facing, textured: def.texture.is_some(), soft: def.soft_m > 0.0, capacity: class(def.capacity), shared: false }
     }
 
     /// For emitters like `def` that share it, `particles` in all.
@@ -51,7 +53,9 @@ impl Variant {
     pub(crate) fn all() -> impl Iterator<Item = Self> {
         [Blend::Blend, Blend::Add].into_iter().flat_map(|blend| {
             [Facing::Camera, Facing::Velocity].into_iter().flat_map(move |facing| {
-                [false, true].into_iter().flat_map(move |textured| CLASSES.into_iter().map(move |capacity| Self { blend, facing, textured, capacity, shared: false }))
+                [(false, false), (true, false), (false, true), (true, true)]
+                    .into_iter()
+                    .flat_map(move |(textured, soft)| CLASSES.into_iter().map(move |capacity| Self { blend, facing, textured, soft, capacity, shared: false }))
             })
         })
     }
@@ -72,9 +76,12 @@ impl Variant {
         if self.textured {
             module.add_texture_slot("card", SlotDimension::D2);
         }
-        let look = Look { add: self.blend == Blend::Add, streak: self.facing == Facing::Velocity, textured: self.textured };
+        if self.soft {
+            module.add_texture_slot("scene depth", SlotDimension::D2);
+        }
+        let look = Look { add: self.blend == Blend::Add, streak: self.facing == Facing::Velocity, textured: self.textured, soft: self.soft };
         EffectAsset::new(self.capacity, SpawnerSettings::rate(0.0.into()).with_starts_active(false), module)
-            .with_name(format!("fx {:?} {:?}{}{} {}", self.blend, self.facing, if self.textured { " textured" } else { "" }, if self.shared { " shared" } else { "" }, self.capacity))
+            .with_name(format!("fx {:?} {:?}{}{}{} {}", self.blend, self.facing, if self.textured { " textured" } else { "" }, if self.soft { " soft" } else { "" }, if self.shared { " shared" } else { "" }, self.capacity))
             .with_simulation_space(SimulationSpace::Local)
             .with_simulation_condition(if self.shared { SimulationCondition::WhenVisible } else { SimulationCondition::Always })
             .with_alpha_mode(if look.add { AlphaMode::Add } else { AlphaMode::Blend })
@@ -84,8 +91,8 @@ impl Variant {
     }
 
     /// The images of its texture slots, in their order.
-    pub(crate) fn images(fog: &Handle<Image>, card: Option<&Handle<Image>>) -> Vec<Handle<Image>> {
-        std::iter::once(fog).chain(card).cloned().collect()
+    pub(crate) fn images(self, fog: &Handle<Image>, card: Option<&Handle<Image>>, depth: &Handle<Image>) -> Vec<Handle<Image>> {
+        std::iter::once(fog).chain(card).chain(self.soft.then_some(depth)).cloned().collect()
     }
 }
 
@@ -100,7 +107,7 @@ const ATTRIBUTES: &[Attribute] = &[
     Attribute::F32X4_0,
     Attribute::F32X4_1,
     Attribute::F32X2_0,
-    // Where its emitter was and how far its card is turned; its emitter's seat.
+    // Where its emitter was and how far its card is turned; its emitter's seat, and how soft its edge is.
     Attribute::F32X4_2,
     Attribute::F32X2_1,
 ];
@@ -153,10 +160,12 @@ fn seat_text() -> String {
 
 /// How they are drawn.
 #[derive(Clone, Copy, Debug, Reflect)]
+#[allow(clippy::struct_excessive_bools)] // each picks a piece of the shader
 struct Look {
     add: bool,
     streak: bool,
     textured: bool,
+    soft: bool,
 }
 
 impl Modifier for Look {
@@ -197,8 +206,13 @@ impl RenderModifier for Look {
         let facing = if self.streak { include_str!("shaders/facing_velocity.wgsl") } else { include_str!("shaders/facing_camera.wgsl") };
         to.vertex_code += &include_str!("shaders/vertex.wgsl").replace("FACING", facing);
         to.fragment_code += if self.textured { include_str!("shaders/fragment_texture.wgsl") } else { include_str!("shaders/fragment_round.wgsl") };
-        if !self.streak {
+        if !self.streak || self.soft {
             to.set_needs_particle_fragment();
+        }
+        if self.soft {
+            to.fragment_code += &include_str!("shaders/fragment_soft.wgsl").replace("DEPTH_SLOT", if self.textured { "2" } else { "1" });
+        }
+        if !self.streak {
             to.fragment_code += include_str!("shaders/fragment_fog.wgsl");
         }
         Ok(())
@@ -240,7 +254,7 @@ pub(crate) struct Numbers {
     pub aim: Vec4,
     /// The emitter's own steady pull, m/s², in its axes; 1: its particles go with it.
     pub pull: Vec4,
-    /// Seconds a card grows, and shrinks.
+    /// Seconds a card grows, and shrinks; metres over which it fades before what is solid.
     pub card: Vec4,
     /// How far a card is turned at birth from, to, radians; how fast it turns on, radians a second.
     pub angle: Vec4,
@@ -288,7 +302,7 @@ impl Numbers {
             color: colors.map(|(_, c)| Vec4::from_array(c) * tint.extend(1.0)),
             aim,
             pull: (Vec3::from_array(def.pull) * size).extend(f32::from(u8::from(def.clings))),
-            card: Vec4::new(def.grow_s, def.fade_s, 0.0, 0.0),
+            card: Vec4::new(def.grow_s, def.fade_s, def.soft_m * size, 0.0),
             angle: Vec4::new(def.start_deg.0, def.start_deg.1, def.spin_deg_s, 0.0) * DEGREE,
             ..Self::default()
         }

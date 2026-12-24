@@ -2,7 +2,7 @@
 //! direction, the sky's share, and what a cloud of small bodies sends on of them to the eye.
 
 use bevy_ecs::prelude::*;
-use bevy_light::{AmbientLight, DirectionalLight, GlobalAmbientLight};
+use bevy_light::{AmbientLight, DirectionalLight, GlobalAmbientLight, PointLight};
 use bevy_math::Vec3;
 use bevy_transform::components::GlobalTransform;
 
@@ -48,20 +48,88 @@ pub fn view_ambient(camera: Option<&AmbientLight>, global: Option<&GlobalAmbient
     Vec3::new(c.red, c.green, c.blue) * brightness
 }
 
+/// What a white body with a forward lobe sends on of a light, per steradian; `forward`: 1 with the light right behind it.
+fn sent_on(forward: f32) -> f32 {
+    const G: f32 = 0.7; // tunables: const (physics: Henyey-Greenstein of water drops, after many scatterings)
+    let lobe = (1.0 - G * G) / (4.0 * std::f32::consts::PI * (1.0 + G * G - 2.0 * G * forward).max(1e-3).powf(1.5));
+    0.5 * std::f32::consts::FRAC_1_PI + 0.25 * lobe
+}
+
+/// A lamp as [`lamp_light`] reads it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lamp {
+    pub at: Vec3,
+    /// Colour times candela, before exposure.
+    pub candela: Vec3,
+    pub range_m: f32,
+}
+
+impl Lamp {
+    /// `light`, if it shines at all.
+    #[must_use]
+    pub fn of(light: &PointLight, at: Vec3) -> Option<Self> {
+        let c = light.color.to_linear();
+        let candela = Vec3::new(c.red, c.green, c.blue) * (light.intensity / (4.0 * std::f32::consts::PI));
+        (candela.max_element() > 0.0 && light.range > 0.0).then_some(Self { at, candela, range_m: light.range })
+    }
+}
+
+/// What the `lamps` send to the eye (`to_eye`: unit) by a white cloud of small bodies at `at`, about `spread_m` across to each side,
+/// before exposure. They fall off as Bevy's point lights do; a lamp within the cloud lights it as from its edge.
+#[must_use]
+pub fn lamp_light(lamps: &[Lamp], at: Vec3, spread_m: f32, to_eye: Vec3) -> Vec3 {
+    let sent = |lamp: &Lamp| {
+        let way = lamp.at - at;
+        let d2 = way.length_squared();
+        let window = (1.0 - (d2 / (lamp.range_m * lamp.range_m)).powi(2)).max(0.0).powi(2);
+        lamp.candela * (window / (d2 + spread_m * spread_m).max(1e-2) * sent_on(-way.normalize_or(Vec3::Y).dot(to_eye)))
+    };
+    lamps.iter().filter(|l| l.at.distance_squared(at) < l.range_m * l.range_m).map(sent).sum()
+}
+
 /// What a white cloud of small bodies (drops, dust) sends to the eye (`to_eye`: unit, from the cloud), before exposure: each light
 /// scattered all round, with a forward lobe (the sun behind it makes it shine), and the sky's light. `lights`: [`light_pairs`];
 /// `shares`: what the land lets through of each (missing = all); the sky's light comes from all round and stays.
 #[must_use]
 pub fn light_of(lights: &[(Vec3, Vec3)], shares: &[f32], ambient: Vec3, sky_fill: f32, to_eye: Vec3) -> Vec3 {
-    const G: f32 = 0.7; // tunables: const (physics: Henyey-Greenstein of water drops, after many scatterings)
     let scattered = |(k, &(light, toward)): (usize, &(Vec3, Vec3))| {
         // A light at the horizon goes out over a degree or so, not in one frame.
         let up = (toward.y / 0.02).clamp(0.0, 1.0);
-        let forward = -toward.dot(to_eye);
-        let lobe = (1.0 - G * G) / (4.0 * std::f32::consts::PI * (1.0 + G * G - 2.0 * G * forward).max(1e-3).powf(1.5));
-        light * shares.get(k).copied().unwrap_or(1.0) * up * (0.5 * std::f32::consts::FRAC_1_PI + 0.25 * lobe)
+        light * shares.get(k).copied().unwrap_or(1.0) * up * sent_on(-toward.dot(to_eye))
     };
     // What a white level surface sends on of each light (`sf_water::sun_term`).
     let level = |&(light, toward): &(Vec3, Vec3)| light * (toward.y.max(0.0) / std::f32::consts::PI);
     lights.iter().enumerate().map(scattered).sum::<Vec3>() + ambient + lights.iter().map(level).sum::<Vec3>() * sky_fill.max(0.0)
+}
+
+#[cfg(test)]
+mod lamp_tests {
+    use super::*;
+
+    const LAMP: Lamp = Lamp { at: Vec3::new(1.0, 2.0, 3.0), candela: Vec3::new(100.0, 50.0, 10.0), range_m: 8.0 };
+
+    #[test]
+    fn a_lamp_lights_by_the_square_and_ends_at_its_range() {
+        let seen = |d: f32| lamp_light(&[LAMP], LAMP.at + Vec3::X * d, 0.0, Vec3::Y).x;
+        assert!((seen(1.0) / seen(2.0) - 4.0).abs() < 0.1, "{} {}", seen(1.0), seen(2.0));
+        assert!(seen(8.0) <= 0.0);
+        assert!(seen(7.9) > 0.0 && seen(7.9) < 1e-3 * seen(1.0));
+    }
+
+    #[test]
+    fn a_lamp_in_the_middle_of_a_cloud_lights_it_finitely() {
+        let within = lamp_light(&[LAMP], LAMP.at, 0.5, Vec3::Y);
+        let beside = lamp_light(&[LAMP], LAMP.at + Vec3::X * 0.5, 0.0, Vec3::Y);
+        assert!(within.is_finite() && within.x > 0.0 && within.x < 2.0 * beside.x, "{within} {beside}");
+        // Colour stays, two are twice one.
+        assert!((within.x / within.y - 2.0).abs() < 1e-3);
+        assert_eq!(lamp_light(&[LAMP, LAMP], LAMP.at, 0.5, Vec3::Y), within * 2.0);
+    }
+
+    #[test]
+    fn a_dark_lamp_is_none() {
+        let light = PointLight { intensity: 0.0, ..PointLight::default() };
+        assert_eq!(Lamp::of(&light, Vec3::ZERO), None);
+        assert!(Lamp::of(&PointLight { intensity: 4.0 * std::f32::consts::PI, ..light }, Vec3::ZERO).is_some_and(|l| (l.candela.x - 1.0).abs() < 1e-5));
+    }
 }

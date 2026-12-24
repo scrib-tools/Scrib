@@ -102,7 +102,7 @@ fn add(app: &mut App) {
                 .before(EffectSystems::CompileEffects),
         )
         .add_systems(PostUpdate, (
-                (pool::take, pool::show, standing::stand.run_if(standing::any)).chain().in_set(FxSystems::Run),
+                (pool::take, pool::show, standing::stand.run_if(standing::any), pool::soft).chain().in_set(FxSystems::Run),
                 (pool::births, standing::warm).after(EffectSystems::TickSpawners),
             ),
         );

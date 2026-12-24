@@ -33,7 +33,8 @@ Slices 2-6 built, off. (D) = the agents' choice, owner to confirm. `H/` = `bevy_
 - A wrong record is an error at its line, the rest apply (`sf_mods/src/native.rs:14`). `EffectDef::check`
   refuses NaN, negatives (gravity apart: smoke rises), no emitters, > 4 keys, capacity > 4096: `error!`, skipped. A bad reload keeps the last good one.
 - Numbers are effect properties; only blend, facing, texture or not, and capacity class (64, 512, 4096) pick an `EffectAsset`: a
-  new file rarely compiles a shader. `texture` = an asset server path. Round soft edge, no depth fade (D).
+  new file rarely compiles a shader. `texture` = an asset server path. `soft_m`: metres over which a card fades before what is solid
+  (`SceneDepth`, a shader of its own).
 
 ## Crates
 - `sf_fx` (Bevy-free): `EffectDef`, `Emission::tick(def, amount, dt, moved_m)`, `Budget`, `Library`, `register_kinds`, `TUNABLES`. `sf_fx_bevy`: `FxPlugin`, pool, shaders.

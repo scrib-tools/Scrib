@@ -27,6 +27,11 @@ only: nothing in the game reads it back. Built and wired, **off** (`fx.enabled`)
   (`bevyrrowind/crates/mw_assets/src/gpu_particles.rs`) says one as an effect, shared by all copies of the model. What it cannot say
   (`Refusal`: emission windows, births along nodes, a moving emitter, a pull to a point, an animated material, over 8 colour keys) and what
   an actor's animation steers stays on the CPU either way; the reason is a `debug!` line. Seen up to `mw.particles.gpu_distance_m` (200), an actor's up to its `ParticleRange`.
+- **Soft edges** (`soft_m` in a file, metres; 0 = cut hard): the card fades before what is solid or water. hanabi binds no depth, so
+  `SceneDepth` (`superfargoth/crates/sf_render_order_bevy/src/scene_depth.rs`) copies the view's into a 960×540 picture that comes in as a texture slot; only
+  in frames in which something soft runs (`pool::soft` writes `seen_by`). Any translucent may bind it.
+- **Light on `Lit` ones**, one sum per instance on the CPU: sun, moon, sky (`light_of`) and the point lights in reach (`lamp_light`, both
+  `superfargoth/crates/sf_render_order_bevy/src/light.rs`). Nothing is gathered while nothing `Lit` runs.
 - **Eye, wind.** The camera is `sf_view_bevy::GameView` under a `WorldspaceRoot`; the wind is `WindField`, which the exterior keeps.
 
 ### Spells
@@ -100,8 +105,9 @@ highest step reached, its size the fourth root of energy over `from_j` (`WaterFx
 - World: Morrowind's statics and terrain are all `default` until the collision bake stores surface names (a new `COLLISION_FORMAT` and a
   re-bake). A chop into the floor puffs too. Loose things show nothing; a fast tip can pass a thin pole.
 - Splashes: a puddle splashes like the sea. Who dies in the water makes none, nor does a knocked-down or Delirium body (no floater).
-- `mw.particles.gpu`: smoke takes no light from lamps (the CPU path does); the cards of one instance are not sorted among themselves.
-- No soft edge against geometry, no shadow on particles. Look not seen by the owner, cost not measured ([ledger](../../ledger/particles.md)).
+- Lamps: no spot lights, no shadows; one sum for all emitters that share an instance. The CPU path caps the sum at "fully lit", this one does not.
+- `mw.particles.gpu`: the models' own emitters stay hard-edged (`soft_m` 0). The cards of one instance are not sorted among themselves.
+- Soft edges hold in the game's own view; another camera that drew particles would read that view's depth. No shadow on particles. Look not seen by the owner, cost not measured ([ledger](../../ledger/particles.md)).
 
 ## Specs
 

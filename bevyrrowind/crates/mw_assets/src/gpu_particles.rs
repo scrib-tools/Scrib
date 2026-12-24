@@ -166,6 +166,7 @@ pub fn convert(system: &ParticleSystem, material: &StandardMaterial, picture: Op
         light,
         facing: Facing::Camera,
         stretch_s: 0.0,
+        soft_m: 0.0,
         texture,
         capacity: u32::try_from(system.max_particles).unwrap_or(u32::MAX),
         inherit_tint: false,

@@ -16,14 +16,14 @@ use bevy_math::{I64Vec3, Quat, Vec3, Vec3A, Vec4};
 use bevy_time::Time;
 use bevy_transform::components::{GlobalTransform, Transform};
 use sf_coords::WorldPos;
-use sf_fx::{Budget, EffectDef, EmitterDef, FxSource, Load, Spawn, StandingFx};
+use sf_fx::{Budget, EffectDef, EmitterDef, FxSource, Light, Load, Spawn, StandingFx};
 use sf_render_order_bevy::DrawBand;
 use sf_world_bevy::big_space::grid::cell::CellCoord;
 use sf_world_bevy::to_grid;
 
 use crate::FxSettings;
 use crate::effects::{Numbers, SEATS, Seats, Variant};
-use crate::pool::{Around, Pool, Skin, Weather, around, eye, light, picture};
+use crate::pool::{Around, Pool, Skin, Weather, around, eye, picture};
 
 /// Farther in one frame it was put there, not moved: what it left goes with it.
 const JUMP_M: f32 = 4.0; // tunables: const (error handling: a teleport)
@@ -183,6 +183,11 @@ enum Leaves {
 }
 
 impl Standing {
+    /// Something with a soft edge is in view.
+    pub(crate) fn soft(&self) -> bool {
+        self.groups.values().any(|g| g.shown && g.skin.variant.soft)
+    }
+
     fn clear(&mut self, commands: &mut Commands) {
         for group in self.groups.values().filter_map(|g| g.entity) {
             commands.entity(group).try_despawn();
@@ -387,7 +392,7 @@ pub(crate) fn stand(
     }
 
     let wanted = wanted(standing, &weather, eye.pos, &settings, pool.left(settings.budget, settings.amount));
-    let sky = weather.sky(ambient);
+    let lights = weather.lights(Some((camera, ambient)), settings.sky_fill, standing.groups.iter().any(|(id, g)| wanted.contains(id) && g.def().light == Light::Lit));
     let view = frusta.get(camera).ok();
     let now = &mut StandingStats::default();
     for (id, group) in &mut standing.groups {
@@ -410,7 +415,7 @@ pub(crate) fn stand(
                 effect,
                 EffectSpawner::new(&stream(0.0)),
                 group.sent.properties(&group.numbers),
-                EffectMaterial { images: Variant::images(&around.fog.volume, group.skin.card.as_ref()) },
+                EffectMaterial { images: group.skin.variant.images(&around.fog.volume, group.skin.card.as_ref(), &around.depth.image) },
                 (cell, transform, Visibility::Hidden, group.bounds),
                 DrawBand::Sorted,
                 world.layers().content(),
@@ -482,7 +487,7 @@ pub(crate) fn stand(
             commands.entity(entity).insert(stands);
             wrote = true;
         }
-        let lit = light(&sky, settings.sky_fill, group.def(), middle, eye.pos);
+        let lit = lights.on(group.def(), middle, 0.5 * group.bounds.half_extents.length(), eye.pos);
         let numbers = Numbers { place: group.middle, air: wind.extend(group.def().drag), fog: around.fog.params, ..Numbers::of(group.def(), Vec3::Y, Vec3::ONE, 1.0).lit(lit) };
         if numbers != group.numbers {
             numbers.write(properties.reborrow());

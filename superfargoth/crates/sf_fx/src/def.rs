@@ -83,6 +83,9 @@ pub struct EmitterDef {
     /// A picture on the card instead of the round soft one.
     #[serde(default)]
     pub texture: Option<String>,
+    /// Metres before a wall or the ground over which its card fades, instead of being cut by it; 0: it is cut.
+    #[serde(default)]
+    pub soft_m: f32,
     /// The most particles alive at once.
     #[serde(default = "default_capacity")]
     pub capacity: u32,
@@ -229,7 +232,7 @@ impl EmitterDef {
                 wrong.push(format!("{name} {v} must be 0 or more"));
             }
         };
-        for (name, v) in [("drag", self.drag), ("wind", self.wind), ("stretch_s", self.stretch_s), ("grow_s", self.grow_s), ("fade_s", self.fade_s)] {
+        for (name, v) in [("drag", self.drag), ("wind", self.wind), ("stretch_s", self.stretch_s), ("grow_s", self.grow_s), ("fade_s", self.fade_s), ("soft_m", self.soft_m)] {
             at_least_0(name, v);
         }
         at_least_0("life_s", self.life_s.0);

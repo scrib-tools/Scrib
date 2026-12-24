@@ -469,9 +469,11 @@ Status: **step 1 confirmed by owner 2026-10-19** (no flame/glow shadow blobs in 
 
 ### FX-2: Fire and smoke, the old way and on the graphics card (2026-12-24)
 - Kind: test scene. Run: `bevyrrowind scene level-fire` (19:00, clear, camera `front`; the scene turns `mw.particles.gpu` on, it stays off in
-  the game). Made-up emitters of the kind models have: two torches, one at a wall, a fire, a chimney, a hundred torches behind.
+  the game). Made-up emitters of the kind models have: two torches, one at a wall, a fire, a chimney, a hundred torches behind. New smoke
+  (`smoke_column`): on the chimney further right, and at the wall over a lamp.
 - Do: Insert: On the graphics card off / on at each camera (`front`, `torches`, `chimney`, `hundred`). Everything begins anew at the switch.
-- Questions: (1) Same size, height, colour, thickness both ways? (2) Smoke as bright? (the new one takes no light from lamps yet) (3) Do all
-  hundred burn, also after turning away and back? (4) Any popping or flicker?
-- Log: `level: 104 effects stand`, no `level:` error. Cost: console, camera `hundred` still: `ab mw.particles.gpu false,true`.
+- Questions: (1) Same size, height, colour, thickness both ways? (2) Smoke as bright? (3) Do all
+  hundred burn, also after turning away and back? (4) Any popping or flicker? (5) New smoke at the wall: no
+  hard line where it meets the wall, and lit by the lamp under it?
+- Log: `level: 106 effects stand`, no `level:` error. Cost: console, camera `hundred` still: `ab mw.particles.gpu false,true`.
 - Reachable (headless): `mw_exterior_bevy` `level/burning_tests.rs`. Not proven: the look. Status: awaiting owner.

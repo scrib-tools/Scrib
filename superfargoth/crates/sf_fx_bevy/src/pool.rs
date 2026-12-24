@@ -6,19 +6,19 @@ use std::sync::Arc;
 use bevy_asset::{AssetServer, Assets, Handle};
 use bevy_camera::Camera;
 use bevy_camera::primitives::Aabb;
-use bevy_camera::visibility::{ViewVisibility, Visibility};
+use bevy_camera::visibility::{InheritedVisibility, ViewVisibility, Visibility};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_hanabi::{CompiledParticleEffect, EffectAsset, EffectMaterial, EffectProperties, EffectSpawner, ParticleEffect, SpawnerSettings};
 use bevy_image::Image;
-use bevy_light::{AmbientLight, GlobalAmbientLight};
+use bevy_light::{AmbientLight, GlobalAmbientLight, PointLight};
 use bevy_log::{error, warn};
 use bevy_math::Vec3;
 use bevy_time::Time;
-use bevy_transform::components::Transform;
+use bevy_transform::components::{GlobalTransform, Transform};
 use sf_coords::WorldPos;
 use sf_fx::{Budget, EffectDef, Emission, EmitterDef, Facing, Light, Load, Spawn};
-use sf_render_order_bevy::{DrawBand, LightItem, TranslucentFog, light_of, light_pairs, view_ambient};
+use sf_render_order_bevy::{DrawBand, Lamp, LightItem, SceneDepth, TranslucentFog, lamp_light, light_of, light_pairs, view_ambient};
 use sf_view_bevy::{GameView, Offscreen};
 use sf_wind_bevy::{WindField, WindOrigin};
 use sf_world_bevy::big_space::grid::cell::CellCoord;
@@ -198,6 +198,7 @@ pub(crate) struct Pool {
     /// Where the instances are.
     root: Option<Entity>,
     volume: Handle<Image>,
+    depth: Handle<Image>,
     /// What has been said once.
     said: HashSet<String>,
     plays: u64,
@@ -217,6 +218,11 @@ impl Pool {
         self.made = self.made.wrapping_add(1);
         // Two bursts at once must not be the same burst twice.
         ParticleEffect { handle, prng_seed: Some(self.made.wrapping_mul(0x9E37_79B9)) }
+    }
+
+    /// Something with a soft edge runs.
+    pub(crate) fn soft(&self) -> bool {
+        self.runs.iter().any(|r| r.skin.variant.soft)
     }
 
     /// What the effects asked for leave of `budget`.
@@ -356,7 +362,7 @@ impl Pool {
                 effect,
                 EffectSpawner::new(&SpawnerSettings::rate(0.0.into()).with_starts_active(false)),
                 run.numbers.properties(),
-                EffectMaterial { images: Variant::images(&self.volume, run.skin.card.as_ref()) },
+                EffectMaterial { images: variant.images(&self.volume, run.skin.card.as_ref(), &self.depth) },
                 (cell, transform, Visibility::Inherited, run.bounds(Vec3::ZERO)),
                 DrawBand::Sorted,
                 layers.clone(),
@@ -380,6 +386,7 @@ pub(crate) struct Around<'w, 's> {
     pub(crate) settings: Res<'w, FxSettings>,
     pub(crate) library: Res<'w, FxLibrary>,
     pub(crate) fog: Res<'w, TranslucentFog>,
+    pub(crate) depth: Res<'w, SceneDepth>,
     pub(crate) server: Option<Res<'w, AssetServer>>,
     pub(crate) eyes: Eyes<'w, 's>,
     pub(crate) at: WorldPosOf<'w, 's>,
@@ -409,6 +416,7 @@ pub(crate) fn take(
         pool.clear(&mut commands);
         pool.root = Some(root);
     }
+    pool.depth.clone_from(&around.depth.image);
     // Another fog volume (its grid changed): hanabi drops a live effect's properties with its material. New instances, the
     // particles that were are lost.
     if pool.volume != around.fog.volume {
@@ -498,18 +506,42 @@ pub(crate) struct Weather<'w, 's> {
     wind: Option<Res<'w, WindField>>,
     origin: Option<Res<'w, WindOrigin>>,
     fog: Res<'w, TranslucentFog>,
+    lamps: Query<'w, 's, (&'static PointLight, &'static GlobalTransform, Option<&'static InheritedVisibility>), Without<Offscreen>>,
+    placed: Query<'w, 's, &'static GlobalTransform>,
 }
 
-/// What reaches particles of `def` at `place`, seen from `from`.
-pub(crate) fn light((pairs, ambient): &(Vec<(Vec3, Vec3)>, Vec3), sky_fill: f32, def: &EmitterDef, place: WorldPos, from: WorldPos) -> Vec3 {
-    let to_eye = place.delta_f32(from).normalize_or(Vec3::Y);
-    if def.light == Light::Lit { light_of(pairs, &[], *ambient, sky_fill, to_eye) } else { Vec3::ONE }
+/// The light of this frame, for all particles.
+pub(crate) struct Lights {
+    pairs: Vec<(Vec3, Vec3)>,
+    ambient: Vec3,
+    sky_fill: f32,
+    /// Places from the eye.
+    lamps: Vec<Lamp>,
+}
+
+impl Lights {
+    /// What reaches particles of `def` at `place`, spread `spread_m` to each side, seen from `from`.
+    pub(crate) fn on(&self, def: &EmitterDef, place: WorldPos, spread_m: f32, from: WorldPos) -> Vec3 {
+        if def.light != Light::Lit {
+            return Vec3::ONE;
+        }
+        let at = from.delta_f32(place);
+        let to_eye = (-at).normalize_or(Vec3::Y);
+        light_of(&self.pairs, &[], self.ambient, self.sky_fill, to_eye) + lamp_light(&self.lamps, at, spread_m, to_eye)
+    }
 }
 
 impl Weather<'_, '_> {
-    /// The sun, the moon and the sky, for [`light`].
-    pub(crate) fn sky(&self, ambient: Option<&AmbientLight>) -> (Vec<(Vec3, Vec3)>, Vec3) {
-        (light_pairs(self.lights.iter()), view_ambient(ambient, self.global.as_deref()))
+    /// The sun, the moon, the sky and the lamps, as the eye has them; nothing is looked up unless something is `lit` by them.
+    pub(crate) fn lights(&self, eye: Option<(Entity, Option<&AmbientLight>)>, sky_fill: f32, lit: bool) -> Lights {
+        if !lit {
+            return Lights { pairs: Vec::new(), ambient: Vec3::ZERO, sky_fill, lamps: Vec::new() };
+        }
+        // Lamps and eye both as they were drawn last.
+        let from = eye.and_then(|(e, _)| self.placed.get(e).ok()).map(GlobalTransform::translation);
+        let shown = self.lamps.iter().filter(|(.., shown)| shown.is_none_or(|v| v.get()));
+        let lamps = from.map(|from| shown.filter_map(|(light, at, _)| Lamp::of(light, at.translation() - from)).collect()).unwrap_or_default();
+        Lights { pairs: light_pairs(self.lights.iter()), ambient: view_ambient(eye.and_then(|e| e.1), self.global.as_deref()), sky_fill, lamps }
     }
 
     /// How the air moves there, as far as they go with it.
@@ -551,7 +583,7 @@ pub(crate) fn show(
     let dt = time.delta_secs();
     let eye = eye(&eyes);
     let from = eye.and_then(|(e, _)| at.get(e)).unwrap_or_default();
-    let sky = weather.sky(eye.and_then(|e| e.1));
+    let lights = weather.lights(eye, settings.sky_fill, pool.runs.iter().any(|r| r.def().light == Light::Lit));
     let mut waits = false;
     let (mut failed, mut late) = (Vec::new(), Vec::new());
     for run in &mut pool.runs {
@@ -592,7 +624,7 @@ pub(crate) fn show(
         run.remember(dt);
 
         let def = run.def();
-        let lit = light(&sky, settings.sky_fill, def, run.place, from);
+        let lit = lights.on(def, run.place, 0.5 * run.reach_m(), from);
         let wind = weather.wind(def, run.place);
         let told = Numbers {
             last: run.anchor.delta_f32(run.last),
@@ -644,5 +676,13 @@ pub(crate) fn births(mut instances: Query<(&Births, &mut EffectSpawner)>) {
         if spawner.spawn_count != births.0 {
             spawner.spawn_count = births.0;
         }
+    }
+}
+
+/// Whether somebody looks at a soft edge: only then the scene's depth is copied for it.
+pub(crate) fn soft(pool: Res<Pool>, standing: Res<crate::standing::Standing>, eyes: Eyes, mut depth: ResMut<SceneDepth>) {
+    let seen_by = if pool.soft() || standing.soft() { eye(&eyes).map(|(e, _)| e) } else { None };
+    if depth.seen_by != seen_by {
+        depth.seen_by = seen_by;
     }
 }

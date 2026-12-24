@@ -40,11 +40,13 @@ mod fog;
 mod light;
 mod medium;
 mod passes;
+mod scene_depth;
 mod sky_motion;
 pub use fog::{NO_FOG, TranslucentFog, froxel_fog_lookup_text, particle_fog_text};
-pub use light::{LightItem, LightTransmittance, light_of, light_pairs, view_ambient};
+pub use light::{Lamp, LightItem, LightTransmittance, lamp_light, light_of, light_pairs, view_ambient};
 pub use medium::{MEDIUM_NONE, MEDIUM_PLANE, MEDIUM_TEXELS, MEDIUM_WHOLE, NO_MEDIUM, TranslucentMedium, ViewMedium, medium_texels};
 pub use passes::{PassStage, add_pass};
+pub use scene_depth::SceneDepth;
 pub use sky_motion::{SkyMotion, SkyMotionPlugin};
 
 /// Where a blended draw goes in the transparent phase.
@@ -110,6 +112,7 @@ impl Plugin for RenderOrderPlugin {
     fn build(&self, app: &mut App) {
         fog::init(app);
         medium::init(app);
+        scene_depth::init(app);
         app.init_resource::<RefractivePlanes>();
         // The rain rings module the surface layer and the water import (headless apps have no
         // embedded registry, as `fog::init`).
@@ -122,6 +125,10 @@ impl Plugin for RenderOrderPlugin {
             Render,
             apply_bands.in_set(RenderSystems::PhaseSort).before(sort_phase_system::<Transparent3d>),
         );
+    }
+
+    fn finish(&self, app: &mut App) {
+        scene_depth::finish(app);
     }
 }
 

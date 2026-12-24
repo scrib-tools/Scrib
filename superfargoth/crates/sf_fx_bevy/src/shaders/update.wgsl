@@ -27,4 +27,5 @@ SEAT
     particle.f32x4_0 = s.fog;
     particle.f32x4_1 = vec4(s.place.xyz, s.shown.z);
     particle.f32x2_0 = s.shown.xy;
+    particle.f32x2_1.y = s.card.z * sized;
 }
