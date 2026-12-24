@@ -17,6 +17,7 @@ pub mod animation;
 pub mod billboard;
 pub mod cooked;
 pub mod emitters;
+pub mod leaf_light;
 pub mod lights;
 pub mod map_ab;
 pub mod particles;
@@ -156,6 +157,7 @@ impl Plugin for MwAssetsPlugin {
         particles::add_tunables(app);
         lights::add_emitter_attach(app);
         emitters::add(app);
+        leaf_light::add(app);
         app
             // `--off normalmaps` / `--off orm` and their live flips (TX-lab).
             .add_systems(PostUpdate, map_ab::apply_material_maps.before(bevy::asset::AssetEventSystems));
@@ -518,14 +520,8 @@ fn leaf_shadow_receivers(
     }
 }
 
-/// Share of a leaf's diffuse light that goes through it (Bevy `StandardMaterial::diffuse_transmission`,
-/// screen-space-effects research 4.3; Frostbite/Crysis-style thin translucency as a second, flipped
-/// Lambert lobe, ALU only). Bevy splits the energy: the front lobe keeps `1 - t`, so 0.5 halves a
-/// front-lit leaf's *direct* term and gives a backlit one half of the sun, with ambient unchanged
-/// (front + back lobes sum to the old total under uniform sky). Bevy calls > 0.5 "more transmitted
-/// than reflected"; 0.5 is the owner's pick (RO-15, 2026-11-02: 0.3 read too faint, 1.0 tried and
-/// liked, "keep at 0.5 at least").
-pub const LEAF_DIFFUSE_TRANSMISSION: f32 = 0.5;
+/// What a leaf's material is made with; `leaf_light` follows the tunable from there.
+pub const LEAF_DIFFUSE_TRANSMISSION: f32 = leaf_light::LIGHT_THROUGH.default_value();
 
 /// Depth (meters) of the transmission lobe behind a leaf card (`StandardMaterial::thickness`): the
 /// lobe's shadow and point-light lookups happen this far behind the surface. A card stands for a
