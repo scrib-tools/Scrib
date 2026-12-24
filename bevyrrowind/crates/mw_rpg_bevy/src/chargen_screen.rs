@@ -24,9 +24,10 @@ use mw_rpg::checks::stat_name;
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::chargen::{ChargenChoices, ChargenFlow, ChargenShow, ChargenStep, ChargenWalk, StepKind, StepSource, WalkStep, Way};
 use sf_stats_bevy::Stats;
+use sf_tunables_bevy::TunablesAppExt;
 use sf_ui::{FluentArgs, Localizer};
 use sf_ui_bevy::{ScreenStackRes, UiHandlesBack, UiLocalizer, UiRegistryRes, UiScreenRoot};
-use sf_ui_screens::chargen_screen::{ChargenAnswer, ChargenFacts};
+use sf_ui_screens::chargen_screen::{ChargenAnswer, ChargenFacts, ChargenStay, STAY_S};
 use sf_ui_screens::{ChargenBody, ChargenIntent, ChargenOptionView, ChargenScreen, ChargenScreenEvent, ChargenScreenModel, ChargenTab, ChargenWindowsEvent, ChargenWindowsScreen, ScreenSystems};
 use sf_vfs::VfsPath;
 use tes3::esp::{Birthsign, Class, ClassFlags, Npc, NpcFlags, Race, RaceFlags, Spell};
@@ -37,6 +38,9 @@ use crate::chargen_questions::IniQuestions;
 use crate::chargen_ways::{Ways, titled};
 use crate::created::CreatedRecords;
 use crate::stats::MwStats;
+
+/// The screen's own tunables, for the game catalog.
+pub use sf_ui_screens::chargen_screen::CHARGEN_TUNABLES;
 
 /// The creation screen's id.
 pub const CHARGEN: &str = "chargen";
@@ -300,6 +304,12 @@ fn numbered(l: Option<&Localizer>, provider: &str, n: usize) -> ChargenOptionVie
     ChargenOptionView { name, ..ChargenOptionView::default() }
 }
 
+/// The screen's tunables, registered and bound.
+pub(crate) fn tune(app: &mut App) {
+    app.register_tunables(CHARGEN_TUNABLES).init_resource::<ChargenStay>();
+    let _ = app.add_tunable(&STAY_S).bind_resource(|s: &mut ChargenStay, v| s.0 = v);
+}
+
 /// Registers the host (after `stats::add`; without stats or a flow nothing opens).
 pub fn add(app: &mut App) {
     app.add_message::<OpenChargen>().add_message::<ChargenConfirmed>().add_message::<ChargenScreenEvent>().add_message::<ChargenWindowsEvent>();
@@ -319,6 +329,7 @@ pub fn add(app: &mut App) {
                 .before(ScreenSystems::Sync),
         ),
     );
+    tune(app);
     crate::chargen_figure::add(app);
 }
 

@@ -2,7 +2,7 @@
 //! HUD layer (play). A click on a hint does what its key does ([`UiActionPress`]), so a screen needs no Back button of its own; what a click
 //! on the thing itself does ("Select") is named on a pad only. Every screen says its own list ([`legend_of`]; from its live
 //! state, checked against its input function); the buttons come from the live keymap, so a rebind or another pad family shows
-//! at once. The Carry and Wear views and the HUD's edit mode name their verbs in their own line and give no list here,
+//! at once. The HUD's edit mode names its verbs in its own line and gives no list here,
 //! nor does the main menu in its classic look, whose buttons stand where the bar would.
 
 use bevy_color::Color;
@@ -18,7 +18,7 @@ use sf_ui::Layer;
 use sf_ui_css::UiClass;
 use sf_ui_bevy::{
     Device, GamepadFamily, InputMode, MessageBoxView, MessageBoxes, ReaderLabels, ReaderLayout, ReaderState, RichReader, ScreenStackRes, UiAction, UiActionPress,
-    UiKeymap, UiRebinder, UiScreenRoot, UiStyleRoot, screen_z,
+    UiKeymap, UiLocalizer, UiRebinder, UiScreenRoot, UiStyleRoot, screen_z,
 };
 
 use crate::kit::{EDGE, GAP, KEYS_ROOM};
@@ -116,6 +116,7 @@ pub(crate) struct Screens<'w, 's> {
     asked: Option<Res<'w, MessageBoxes>>,
     reader_labels: Option<Res<'w, ReaderLabels>>,
     service_labels: Res<'w, ServiceLabels>,
+    localizer: Option<Res<'w, UiLocalizer>>,
     keymap: Option<Res<'w, UiKeymap>>,
     rebinder: Option<Res<'w, UiRebinder>>,
     // What the router's Confirm would press, on the screens that leave the focus to it.
@@ -243,7 +244,7 @@ fn legend_of(root: Entity, screens: &Screens, labels: &ScreenLabels, l: &LegendL
     } else if let Ok(s) = screens.dialogue.get(root) {
         return s.legend(labels, l);
     } else if let Ok(s) = screens.inventory.get(root) {
-        return s.legend(labels, l);
+        return s.legend(labels, l, screens.localizer.as_deref());
     } else if let Ok(s) = screens.container.get(root) {
         return s.legend(labels);
     } else if let Ok(s) = screens.trade.get(root) {
@@ -265,6 +266,11 @@ fn legend_of(root: Entity, screens: &Screens, labels: &ScreenLabels, l: &LegendL
 /// On a hint of the line: the action a click does.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LegendKey(pub UiAction);
+
+/// On the root of a screen whose pages fill the window without being [`role::SCREEN`] itself: where its line of keys begins, percent of the
+/// width (the worn view's stays clear of the body).
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub(crate) struct LineStart(pub f32);
 
 /// A click on a hint is a press of its key.
 pub(crate) fn press_hint(click: On<PointerClick>, hints: Query<&LegendKey>, mut presses: MessageWriter<UiActionPress>) {
@@ -295,7 +301,7 @@ pub(crate) struct Pad<'w> {
 }
 
 /// An open screen: which, how high it is drawn, its classes.
-type ScreenRoot = (Entity, &'static UiScreenRoot, Option<&'static GlobalZIndex>, Option<&'static UiClass>);
+type ScreenRoot = (Entity, &'static UiScreenRoot, Option<&'static GlobalZIndex>, Option<&'static UiClass>, Option<&'static LineStart>);
 
 /// The line of the screen that has the input, over it.
 #[allow(clippy::too_many_arguments)] // system parameters
@@ -347,9 +353,12 @@ pub(crate) fn sync_legend(
     if let Some(target) = target {
         let mut top = screen_z(target.layer, stack.0.layer(target.layer).len());
         let mut list = Words::new();
-        let mut fills = false;
-        for (root, _, z, class) in roots.iter().filter(|(_, r, ..)| r.0 == target.id) {
+        let (mut fills, mut start) = (false, EDGE[0]);
+        for (root, _, z, class, line) in roots.iter().filter(|(_, r, ..)| r.0 == target.id) {
             fills |= class.is_some_and(|c| c.0.split(' ').any(|c| c == role::SCREEN));
+            if let Some(line) = line {
+                (fills, start) = (true, line.0);
+            }
             // A message box draws above its layer.
             top = z.map_or(top, |z| top.max(z.0 + 1));
             list.extend(legend_of(root, &screens, &labels, &own));
@@ -369,6 +378,12 @@ pub(crate) fn sync_legend(
                 classes("sf-legend", &[("bare", fills)]),
                 BackgroundColor(if fills { Color::NONE } else { colors.scrim }),
             ));
+        }
+        if let Ok(node) = nodes.get(bar)
+            && node.padding.left != Val::Vw(start)
+            && let Ok(mut node) = nodes.get_mut(bar)
+        {
+            node.padding.left = Val::Vw(start);
         }
         z.set_if_neq(GlobalZIndex(top));
     }
