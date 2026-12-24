@@ -100,6 +100,9 @@ sf_vfs.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]
+# The test player of the first fights (`tests_first_fights.rs`).
+sf_playtest.workspace = true
+sf_playtest_bevy.workspace = true
 # Long tests: what the world holds more of after every round.
 sf_diag_bevy.workspace = true
 # The last bake's real body (`fp_eye.rs`).

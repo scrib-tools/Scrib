@@ -1792,6 +1792,8 @@ mod tests_creature_strikes;
 #[cfg(test)]
 mod tests_files;
 #[cfg(test)]
+mod tests_first_fights;
+#[cfg(test)]
 mod tests_combat;
 #[cfg(test)]
 mod tests_hit_fx;
