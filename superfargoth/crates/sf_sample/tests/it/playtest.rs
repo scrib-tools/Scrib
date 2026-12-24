@@ -168,6 +168,10 @@ fn rules(app: &mut App) {
     app.insert_resource(jumps()).insert_resource(Rule { kill, dead }).insert_resource(Tally { count });
 }
 
+/// Who is to die at the end of the frame, uncounted until then.
+#[derive(Resource)]
+struct Doomed(String);
+
 /// The job again, its brute dead by rule in place of the fight: the job hears of it as of any death, and is paid.
 #[test]
 fn the_job_is_done_with_a_death_by_rule() {
@@ -192,8 +196,6 @@ fn the_job_is_done_with_a_death_by_rule() {
     // The sample's job hears only of deaths in a fight: not what this is about.
     // Nor does it ask for the death by name: the step ends with the count alone.
     quiet.0.steps[fight].expect.retain(|e| !matches!(e, Expect::Says(_) | Expect::Died(_)));
-    #[derive(Resource)]
-    struct Doomed(String);
     let silent = |app: &mut App| {
         rules(app);
         let loud = *app.world().resource::<Rule>();
