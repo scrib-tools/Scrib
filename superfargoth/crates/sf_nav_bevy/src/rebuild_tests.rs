@@ -668,3 +668,26 @@ fn the_tiles_added_per_frame_are_a_tunable() {
         println!("the frame's share per added tile: {worst:.3} ms at most ({set:?} per frame)");
     }
 }
+
+#[test]
+fn a_question_taken_back_on_its_way_is_asked_again() {
+    let bake = Bake::of([1]);
+    let shop = bake.shop();
+    shop.hold(0..TILES_X);
+    let mut rig = Rig::new(&bake, &shop, loc(4.0, 0.0, 4.0));
+    rig.queued(6);
+    let person = walker(&mut rig, 4.0, 12.0);
+    rig.until("the answer", |app| nav_of(app, person).awaits_tiles());
+    // The next tick no other tile comes in: only this one's news counts.
+    shop.set(|d| d.held.remove(&0));
+    let asked = searches(&mut rig.app);
+    while searches(&mut rig.app) == asked {
+        rig.frame();
+        std::thread::yield_now();
+    }
+    // Before the reply the body sleeps for a moment.
+    rig.app.world_mut().entity_mut(person).insert(sf_controller_bevy::Dormant);
+    rig.frame();
+    rig.app.world_mut().entity_mut(person).remove::<sf_controller_bevy::Dormant>();
+    rig.until("the goal", |app| nav_of(app, person).is_arrived());
+}

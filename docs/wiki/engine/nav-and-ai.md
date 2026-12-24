@@ -36,7 +36,7 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   (`ring.rs`) keeps each tile's outcome for ring-edge coverage and `nav.stats`. A tile the bake left out is built off the frame when
   `NavRingPlugin::live` has a builder (`sf_nav_bevy/src/rebuild.rs`, `ai.nav.rebuild.*`: own threads that live only while one is missing,
   nearest first; `TileState::Building`, not covered meanwhile). A path that ends beside such a tile is "not yet":
-  `NavCorridor::awaits_tiles` (`sf_nav_bevy/src/corridor.rs`, from `PathReply::near_end`), `failed` stays unset, and a change of a tile
+  `NavCorridor::awaits_tiles` (`sf_nav_bevy/src/corridor.rs`, from `PathReply::near_end`), `failed` stays unset, the executor's `MoveTo` gets `NavMoveState::Waiting` (no stuck timer), and a change of a tile
   round the path's end or under the goal asks for another path at once; any other mesh change does so once per
   `ai.nav.corridor.far_retry_s` (10 s) at most, on the walker's own tick of that period. Activities and chases wait on it; an activity no longer than
   `interact.activity.way_max_s`. Query service `NavQueryPlugin` (`sf_nav_bevy/src/queries.rs`, core `sf_nav/src/service.rs`): requests

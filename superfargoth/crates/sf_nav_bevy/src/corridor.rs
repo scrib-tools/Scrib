@@ -552,9 +552,16 @@ impl NavCorridor {
             self.waits = None;
             self.corridor = None;
             self.forget_answer();
-            if let Some(id) = self.pending.take() {
-                queries.cancel(id);
-            }
+            self.take_back(queries);
+        }
+    }
+
+    /// Cancels the request in flight. What it was asked for still counts: the last answer is compared anew.
+    fn take_back(&mut self, queries: &mut NavQueries) {
+        if let Some(id) = self.pending.take() {
+            queries.cancel(id);
+            self.last.checked = false;
+            self.mesh_changed_since_request = true;
         }
     }
 
@@ -750,15 +757,11 @@ pub fn step_corridor(
         return if body.inactive { None } else { IDLE };
     }
     if body.inactive {
-        if let Some(id) = nav.pending.take() {
-            queries.cancel(id);
-        }
+        nav.take_back(queries);
         return None;
     }
     if nav.goal.is_none() {
-        if let Some(id) = nav.pending.take() {
-            queries.cancel(id);
-        }
+        nav.take_back(queries);
         nav.corridor = None;
         return IDLE;
     }
@@ -828,9 +831,7 @@ pub fn step_corridor(
     if out.finished && stop_at_end && at_link.is_none() {
         nav.arrived = true;
         nav.corridor = None;
-        if let Some(id) = nav.pending.take() {
-            queries.cancel(id);
-        }
+        nav.take_back(queries);
         return IDLE;
     }
     Some(out.intent)
@@ -849,9 +850,7 @@ fn settle_link(
     let Some(answer) = w.answer else {
         w.lost |= !backend.is_valid_poly(w.link.poly, &nav.filter);
         // A path asked for before the link was reached starts on the wrong side of it.
-        if let Some(id) = nav.pending.take() {
-            queries.cancel(id);
-        }
+        nav.take_back(queries);
         return false;
     };
     let link = w.link.id;
