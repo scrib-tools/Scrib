@@ -128,6 +128,8 @@ mod script_items;
 mod script_items_tests;
 #[cfg(test)]
 mod script_text_tests;
+#[cfg(test)]
+mod script_rest_tests;
 mod script_lines;
 mod script_uses;
 #[cfg(test)]

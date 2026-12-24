@@ -32,10 +32,12 @@ use bevy_log::{debug, warn};
 use bevy_time::Time;
 use mw_walkers_bevy::physics::Dead;
 use sf_character_bevy::CharacterPlacement;
+use sf_held_page_bevy::PageInHands;
 use sf_rpg::talk::{TalkCause, TalkClosed, TalkRequest};
 use sf_rpg::{ActorKey, PlayerId};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_tunables_bevy::sf_tunables::{Def, Net, Scope, Source, Unit, def};
+use sf_ui::Layer;
 use sf_ui_bevy::{ScreenStackRes, UiRegistryRes};
 use sf_world::{Location, PlacementId};
 use sf_world_bevy::FadeTransition;
@@ -46,7 +48,14 @@ use super::{ActiveTalk, DialogueSheets, Rpg, Talkable, end_closed_talk, key, men
 /// The speakers the `Alarmed` filter reads as 1 (in `Content`: world-side, not saved).
 pub(super) type Alarmed = BTreeSet<ActorKey>;
 
-/// Opens the windows other systems asked for, in order; the first that opens makes the rest busy.
+/// The only menu open is a page in the player's hands, with no message box over it.
+fn only_a_held_page(stack: &ScreenStackRes, pages: &Query<&PageInHands>) -> bool {
+    let [menu] = stack.0.layer(Layer::Menu) else { return false };
+    stack.0.top(Layer::Modal).is_none() && pages.iter().any(|p| p.screen == menu.id.as_str())
+}
+
+/// Opens the windows other systems asked for, in order; the first that opens makes the rest busy. An arrest does not wait for
+/// a page in the player's hands: the window opens over it, and what is covered is put away (`sf_held_page_bevy`).
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 pub(super) fn talk_on_request(
     mut commands: Commands,
@@ -57,10 +66,12 @@ pub(super) fn talk_on_request(
     registry: Res<UiRegistryRes>,
     active: Option<Res<ActiveTalk>>,
     sheets: DialogueSheets,
+    pages: Query<&PageInHands>,
 ) {
     let mut busy = active.is_some();
     for req in requests.read() {
-        let free = !busy && !menu_open(&stack) && req.player == PlayerId::HOST && rpg.knows_actor(req.speaker);
+        let in_the_way = menu_open(&stack) && !(req.cause == TalkCause::Arrest && only_a_held_page(&stack, &pages));
+        let free = !busy && !in_the_way && req.player == PlayerId::HOST && rpg.knows_actor(req.speaker);
         let arrest = free && req.cause == TalkCause::Arrest;
         if arrest {
             rpg.content.alarmed.insert(req.speaker);
@@ -316,6 +327,44 @@ mod tests {
             assert_eq!(closed(&app), [busy, ended], "{how:?}: one answer when it closes");
             assert!(!app.world().contains_resource::<ActiveTalk>(), "{how:?}");
             assert!(app.world().resource::<Rpg>().content.alarmed.is_empty(), "{how:?}: Alarmed ends with the talk");
+        }
+    }
+
+    /// A page in the hands is no way to put off an arrest (BG-538): the guard's window opens and the page is put away. Any other
+    /// talk is refused, and so is an arrest under the journal's window, which pauses the game.
+    #[test]
+    fn an_arrest_puts_away_the_page_in_the_hands() {
+        use super::super::journal_open::page_tests::Game;
+        use super::super::journal_open::{JOURNAL, JOURNAL_PAGE};
+        use bevy_ecs::schedule::IntoScheduleConfigs;
+        use sf_ui_screens::ScreenSystems;
+
+        for (in_hand, cause, opens) in [(true, TalkCause::Arrest, true), (true, TalkCause::Activate, false), (false, TalkCause::Arrest, false)] {
+            let why = format!("in the hands: {in_hand}, {cause:?}");
+            let mut game = Game::new(in_hand, 1.0);
+            let mut rpg = Rpg::new(Arc::new(records())).unwrap();
+            assert!(rpg.add_actor(GUARD, &id("guard"), "Balmora"));
+            add(&mut game.app);
+            game.app
+                .insert_resource(rpg)
+                .init_resource::<Closed>()
+                .add_systems(Update, (talk_on_request, end_closed_talk, collect).chain().before(ScreenSystems::Spawn));
+            game.frames(2);
+            game.key(bevy::prelude::KeyCode::KeyJ);
+            let open = if in_hand { JOURNAL_PAGE } else { JOURNAL };
+            assert!(game.is_open(open), "{why}");
+            assert_eq!(game.sheets(), usize::from(in_hand), "{why}");
+
+            request(&mut game.app, GUARD, PlayerId::HOST, cause);
+            game.frames(4);
+            assert_eq!(game.is_open("dialogue"), opens, "{why}");
+            assert_eq!(closed(&game.app).len(), usize::from(!opens), "{why}: a refusal is answered, an open talk is not");
+            if opens {
+                game.assert_nothing_left(&why);
+                assert_eq!(talking(&game.app), Some((GUARD, TalkCause::Arrest)), "{why}");
+            } else {
+                assert!(game.is_open(open), "{why}: what was read stays");
+            }
         }
     }
 

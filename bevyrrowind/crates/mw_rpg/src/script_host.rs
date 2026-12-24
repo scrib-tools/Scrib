@@ -22,6 +22,12 @@
 //!   [`ScriptHost::with_ref_bases`]; without it, none.
 //! - **Uses** ([`crate::activation`]): `OnActivate` and `Activate` answer for a placement's own script only.
 //!   An inventory item's reads 0; a global's, and `ref->` ones, are unhandled.
+//! - **Rest** ([`ScriptHost::with_rest`]): a script that asks for nothing and whose reads did not change is not run again
+//!   ([`InstanceHost::version`]). The version stands for the journal, the dead, the globals (not `gamehour`), what the
+//!   player carries, `MenuMode`, `CellChanged`, `GetPCCell`, an `OnActivate` or `OnDeath` that answers no for the run's own
+//!   placement, and calls that do not run yet. Everything else changes without saying so, and a script that reads it runs in
+//!   every tick. A run that writes a global (another value than it had), the journal or somebody's things moves the version,
+//!   so the scripts after it run in the same tick. A new [`Host`] method calls `restless` unless what it reads is on this list.
 //! - `StartScript` / `StopScript` / `ScriptRunning` never reach this host inside a tick: the
 //!   instance set takes them (`mw_script::instances`, its `Scoped` host). Outside a tick they
 //!   read as unhandled.
@@ -114,6 +120,13 @@ pub struct ScriptHost<'a> {
     ref_bases: Option<&'a dyn Fn(LocalKey) -> Option<String>>,
     /// The placements' uses, and what each one's script may do with them.
     uses: Option<(&'a mut ActivationFlags, &'a dyn Fn(u128) -> UseRule<'a>)>,
+    /// [`InstanceHost::version`]; `None`: every script runs.
+    version: Option<u64>,
+    /// The run asked for something, or read what no version covers. Every [`Host`] method says so with
+    /// [`Self::restless`], except where the module docs ("Rest") let a script sleep over it.
+    busy: bool,
+    /// Scripts run so far.
+    runs: usize,
 }
 
 impl<'a> ScriptHost<'a> {
@@ -126,7 +139,40 @@ impl<'a> ScriptHost<'a> {
             checkpoint: None,
             ref_bases: None,
             uses: None,
+            version: None,
+            busy: true,
+            runs: 0,
         }
+    }
+
+    /// Scripts whose reads did not change are skipped (module docs, "Rest"). `version` is what [`Self::version`] said at
+    /// the end of the last tick, moved on when anything but the tick itself may have changed what they read.
+    #[must_use]
+    pub fn with_rest(mut self, version: u64) -> Self {
+        self.version = Some(version);
+        self
+    }
+
+    /// Scripts run so far, the skipped ones not counted.
+    pub fn runs(&self) -> usize {
+        self.runs
+    }
+
+    fn restless(&mut self) {
+        self.busy = true;
+    }
+
+    /// The run changed what other scripts may be asleep over.
+    fn moved(&mut self) {
+        self.busy = true;
+        self.version = self.version.map(|v| v + 1);
+    }
+
+    fn start(&mut self, script: &str) {
+        script.clone_into(&mut self.script);
+        self.checkpoint = Some(self.run.checkpoint());
+        self.busy = false;
+        self.runs += 1;
     }
 
     /// Local runs' implicit `StartScript` target: the base record id of a placement, or the
@@ -212,6 +258,9 @@ impl<'a> ScriptHost<'a> {
     }
 }
 
+/// The one global that changes without anything saying so: the clock turns it in every tick.
+const UNVERSIONED_GLOBAL: &str = "gamehour";
+
 /// A `StartScript` target as an object: `player` is the context player.
 fn self_object(target: &str) -> Target {
     if target.eq_ignore_ascii_case("player") {
@@ -223,18 +272,16 @@ fn self_object(target: &str) -> Target {
 
 impl InstanceHost for ScriptHost<'_> {
     fn begin_run(&mut self, script: &str, target: Option<&str>) {
-        script.clone_into(&mut self.script);
+        self.start(script);
         self.self_target = target.map(self_object);
-        self.checkpoint = Some(self.run.checkpoint());
     }
 
     fn begin_local_run(&mut self, script: &str, key: LocalKey) {
-        script.clone_into(&mut self.script);
+        self.start(script);
         self.self_target = match key {
             LocalKey::Placement(p) => Some(Target::Ref(p)),
             LocalKey::Stack { holder, stack } => Some(Target::Stack { holder, stack }),
         };
-        self.checkpoint = Some(self.run.checkpoint());
     }
 
     fn local_self(&mut self, key: LocalKey) -> Option<String> {
@@ -248,6 +295,14 @@ impl InstanceHost for ScriptHost<'_> {
         }
         self.self_target = None;
     }
+
+    fn version(&self) -> Option<u64> {
+        self.version
+    }
+
+    fn settled(&self) -> bool {
+        !self.busy
+    }
 }
 
 impl Host for ScriptHost<'_> {
@@ -255,6 +310,9 @@ impl Host for ScriptHost<'_> {
         let Some((owner, name)) = self.var_owner(var) else {
             return 0.0;
         };
+        if owner.is_some() || name.key.eq_ignore_ascii_case(UNVERSIONED_GLOBAL) {
+            self.restless();
+        }
         let key = api::rid(name);
         let value = match &owner {
             None => self.run.global(&key),
@@ -270,12 +328,20 @@ impl Host for ScriptHost<'_> {
     }
 
     fn set(&mut self, var: &VarRef, value: f64) {
+        self.restless();
         let Some((owner, name)) = self.var_owner(var) else {
             return;
         };
         let key = api::rid(name);
         let known = match &owner {
-            None => self.run.set_global(&key, value),
+            None => {
+                let before = self.run.global(&key).map(f32::to_bits);
+                let known = self.run.set_global(&key, value);
+                if self.run.global(&key).map(f32::to_bits) != before {
+                    self.moved();
+                }
+                known
+            }
             Some(t) => self.run.set_var(t, &key, value),
         };
         if !known {
@@ -284,10 +350,12 @@ impl Host for ScriptHost<'_> {
     }
 
     fn journal(&mut self, quest: &Ident, index: i32) {
+        self.moved();
         self.run.journal(&api::rid(quest), index);
     }
 
     fn set_journal_index(&mut self, quest: &Ident, index: i32) {
+        self.moved();
         self.run.set_journal_index(&api::rid(quest), index);
     }
 
@@ -296,24 +364,29 @@ impl Host for ScriptHost<'_> {
     }
 
     fn add_topic(&mut self, topic: &Ident) {
+        self.restless();
         self.run.add_topic(api::rid(topic));
     }
 
     fn choice(&mut self, _choices: Vec<(String, i32)>) {
+        self.restless();
         self.outside_dialogue("Choice");
     }
 
     fn goodbye(&mut self) {
+        self.restless();
         self.outside_dialogue("Goodbye");
     }
 
     fn add_item(&mut self, target: &AstTarget, item: &Ident, count: i32) {
+        self.moved();
         if let Some(t) = self.bind(target, "AddItem") {
             self.run.add_item(t, api::rid(item), count);
         }
     }
 
     fn remove_item(&mut self, target: &AstTarget, item: &Ident, count: i32) {
+        self.moved();
         if let Some(t) = self.bind(target, "RemoveItem") {
             self.run.remove_item(t, api::rid(item), count);
         }
@@ -323,23 +396,29 @@ impl Host for ScriptHost<'_> {
         let Some(t) = self.bind(target, "GetItemCount") else {
             return 0;
         };
+        if t != Target::Player {
+            self.restless();
+        }
         let n = self.run.item_count(&t, &api::rid(item));
         i32::try_from(n.max(0)).unwrap_or(i32::MAX)
     }
 
     fn set_disposition(&mut self, target: &AstTarget, value: i32) {
+        self.restless();
         if let Some(t) = self.bind(target, "SetDisposition") {
             self.run.set_disposition(t, value);
         }
     }
 
     fn mod_disposition(&mut self, target: &AstTarget, delta: i32) {
+        self.restless();
         if let Some(t) = self.bind(target, "ModDisposition") {
             self.run.mod_disposition(t, delta);
         }
     }
 
     fn message_box(&mut self, format: &str, args: &[MessageArg]) {
+        self.restless();
         let args: Vec<UiArg> = args
             .iter()
             .map(|a| match a {
@@ -352,10 +431,12 @@ impl Host for ScriptHost<'_> {
     }
 
     fn play_sound(&mut self, sound: &Ident) {
+        self.restless();
         self.run.play_sound(api::rid(sound));
     }
 
     fn say(&mut self, target: &AstTarget, file: &str, text: &str) -> bool {
+        self.restless();
         if let Some(t) = self.bind(target, "Say") {
             self.run.say(t, file, text);
         }
@@ -364,23 +445,29 @@ impl Host for ScriptHost<'_> {
 
     /// No self: nobody speaks.
     fn say_done(&mut self, target: &AstTarget) -> bool {
+        self.restless();
         self.bind(target, "SayDone").is_none_or(|t| self.run.say_done(&t))
     }
 
     fn stream_music(&mut self, file: &str) -> bool {
+        self.restless();
         self.run.stream_music(file);
         true
     }
 
     fn stat(&mut self, target: &AstTarget, call: &StatCall) -> Option<f64> {
-        let name = format!("{:?}", call.function);
-        Some(
-            self.bind(target, &name)
-                .map_or(0.0, |t| self.run.stat(&t, call)),
-        )
+        self.restless();
+        // The name is built for the report only: scripts read stats in every tick.
+        let name = if *target == AstTarget::Implicit && self.self_target.is_none() {
+            format!("{:?}", call.function)
+        } else {
+            String::new()
+        };
+        Some(self.bind(target, &name).map_or(0.0, |t| self.run.stat(&t, call)))
     }
 
     fn ai(&mut self, target: &AstTarget, call: &AiCall) -> Option<f64> {
+        self.restless();
         // No self: nothing pushed, reads as no AI.
         Some(self.bind(target, call.name()).map_or_else(
             || if *call == AiCall::CurrentPackage { -1.0 } else { 0.0 },
@@ -390,10 +477,12 @@ impl Host for ScriptHost<'_> {
 
     /// Crime is the player's, never a self's: no `bind` needed.
     fn crime(&mut self, f: CrimeFn) -> Option<f64> {
+        self.restless();
         Some(self.run.crime_fn(f))
     }
 
     fn pc_traveling(&mut self) -> Option<bool> {
+        self.restless();
         Some(self.run.pc_traveling())
     }
 
@@ -403,11 +492,20 @@ impl Host for ScriptHost<'_> {
 
     /// No self: nothing died.
     fn on_death(&mut self, target: &AstTarget) -> Option<bool> {
-        Some(self.bind(target, "OnDeath").is_some_and(|t| self.run.on_death(&t)))
+        let Some(t) = self.bind(target, "OnDeath") else { return Some(false) };
+        let died = self.run.on_death(&t);
+        // A base id names the nearest one, whoever that is by then.
+        if died || !matches!(t, Target::Ref(_)) {
+            self.restless();
+        }
+        Some(died)
     }
 
     /// Only a distance is somebody's; without a self nothing is near.
     fn world(&mut self, target: &AstTarget, read: WorldRead<'_>) -> Option<f64> {
+        if matches!(read, WorldRead::SecondsPassed | WorldRead::Distance(_)) {
+            self.restless();
+        }
         let of = match read {
             WorldRead::Distance(_) => self.bind(target, "GetDistance"),
             _ => Some(Target::Player),
@@ -426,13 +524,18 @@ impl Host for ScriptHost<'_> {
                     self.reports.push(ScriptReport::UseKept { script: self.script.clone(), missing: missing.to_owned() });
                     return Some(false);
                 }
-                Some(flags.on_activate(placement))
+                let used = flags.on_activate(placement);
+                if used {
+                    self.restless();
+                }
+                Some(used)
             }
             _ => None,
         }
     }
 
     fn activate(&mut self, target: &AstTarget) -> Option<()> {
+        self.restless();
         let (AstTarget::Implicit, Some((flags, rule)), Some(me)) = (target, &mut self.uses, &self.self_target) else {
             return None;
         };
@@ -454,12 +557,14 @@ impl Host for ScriptHost<'_> {
     /// Without a self or a `ref->` there is no bed: the player can only wait there (`OpenMW`
     /// `mwscript/guiextensions.cpp` `OpShowRestMenu` @ 4e718b50).
     fn show_rest_menu(&mut self, target: &AstTarget) -> Option<()> {
+        self.restless();
         let bed = matches!(target, AstTarget::Explicit(_)) || self.self_target.is_some();
         self.run.show_rest_menu(bed);
         Some(())
     }
 
     fn force_greeting(&mut self, target: &AstTarget) -> Option<()> {
+        self.restless();
         if let Some(t) = self.bind(target, "ForceGreeting") {
             self.run.force_greeting(&t);
         }
@@ -467,6 +572,7 @@ impl Host for ScriptHost<'_> {
     }
 
     fn set_enabled(&mut self, target: &AstTarget, on: bool) -> Option<()> {
+        self.restless();
         if let Some(t) = self.hides(target, if on { "Enable" } else { "Disable" }) {
             self.run.set_enabled(&t, on);
         }
@@ -475,22 +581,26 @@ impl Host for ScriptHost<'_> {
 
     /// No self: nothing is hidden.
     fn disabled(&mut self, target: &AstTarget) -> Option<bool> {
+        self.restless();
         Some(self.hides(target, "GetDisabled").is_some_and(|t| self.run.disabled(&t)))
     }
 
     /// No self: nothing moves. What scripts do not move is unhandled.
     fn move_object(&mut self, target: &AstTarget, call: MoveCall) -> Option<()> {
+        self.restless();
         let Some(t) = self.bind(target, call.name()) else { return Some(()) };
         self.run.move_object(&t, call)
     }
 
     /// No self: 0.
     fn placed(&mut self, target: &AstTarget, read: PlaceRead, axis: Axis) -> Option<f64> {
+        self.restless();
         let Some(t) = self.bind(target, read.name()) else { return Some(0.0) };
         self.run.placed(&t, read, axis)
     }
 
     fn show_map(&mut self, prefix: &str) -> bool {
+        self.restless();
         if !self.run.show_map(prefix) {
             self.reports.push(ScriptReport::EmptyShowMap { script: self.script.clone() });
         }
@@ -499,6 +609,7 @@ impl Host for ScriptHost<'_> {
 
     /// Script control belongs to the instance set; reached only outside a tick.
     fn script(&mut self, _target: &AstTarget, _op: ScriptOp, _script: &Ident) -> Option<f64> {
+        self.restless();
         None
     }
 

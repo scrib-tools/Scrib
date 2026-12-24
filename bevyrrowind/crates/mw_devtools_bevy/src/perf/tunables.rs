@@ -162,6 +162,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_rpg", mw_rpg_bevy::dialogue::RPG_TUNABLES),
     ("sf_rpg_ui", mw_rpg_bevy::dialogue::RPG_UI_TUNABLES),
     ("mw_rpg_bevy::dialogue", mw_rpg_bevy::dialogue::TUNABLES),
+    ("mw_script", mw_script::SCRIPT_TUNABLES),
     ("mw_rpg_bevy::dialogue::spellmaking", mw_rpg_bevy::dialogue::spellmaking::TUNABLES),
     ("mw_rpg_bevy::item_drop", mw_rpg_bevy::item_drop::TUNABLES),
     ("mw_rpg_bevy::alchemy", mw_rpg_bevy::alchemy::TUNABLES),

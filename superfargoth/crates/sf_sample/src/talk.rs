@@ -13,6 +13,7 @@ use sf_death_bevy::DeathSystems;
 use sf_interaction_bevy::sf_interaction::TagId;
 use sf_interaction_bevy::{ActivationSystems, InteractionTick, UseApproved};
 use sf_records::{RecordDb, RecordId};
+use sf_rpg::loot::{LootAsk, LootTables};
 use sf_rpg::options::{OptionEnv, line_set};
 use sf_rpg::rules::{
     Concept, DialogueEffect, DialogueMemory, DialogueMemorySave, DialogueTick, FactKey, FactSpec, FactValue, Facts, LineRef, MemoryParams, NoResolver, Query as RuleQuery,
@@ -90,6 +91,16 @@ impl Lines {
     }
 }
 
+/// Whether the sample answers `spec` whoever asks: how far a job is, how many of a creature lie dead, what the player has.
+pub(crate) fn state_fact(spec: &FactSpec, known: &Known) -> bool {
+    match spec {
+        FactSpec::Quest(q) => known.jobs.has(&q.quest) && !matches!(q.field, QuestField::Other(_)),
+        FactSpec::World(p) => p.head == sym::DEAD && p.tail.is_none() && p.arg.as_ref().is_some_and(|c| known.creatures.contains_key(c)),
+        FactSpec::Player(p) => p.head == sym::ITEM && p.tail.is_none() && p.arg.as_ref().is_some_and(|i| known.items.0.contains_key(i)),
+        _ => false,
+    }
+}
+
 /// Why the sample cannot run `rule`: better said at the start than ignored in play.
 /// `set`: every fact some rule writes.
 fn refuse(rule: &Rule, rules: &RuleDb, known: &Known, set: &[FactKey]) -> Option<String> {
@@ -97,11 +108,8 @@ fn refuse(rule: &Rule, rules: &RuleDb, known: &Known, set: &[FactKey]) -> Option
     let answered = |key: FactKey| match rules.table().spec(key) {
         Some(FactSpec::Event(_)) => true,
         Some(FactSpec::Memory { .. }) => set.contains(&key),
-        Some(FactSpec::Quest(q)) => known.jobs.has(&q.quest) && !matches!(q.field, QuestField::Other(_)),
-        Some(FactSpec::World(p)) => p.head == sym::DEAD && p.tail.is_none() && p.arg.as_ref().is_some_and(|c| known.creatures.contains_key(c)),
         Some(FactSpec::Speaker(p)) => p.head == sym::ID && p.arg.is_none(),
-        Some(FactSpec::Player(p)) => p.head == sym::ITEM && p.tail.is_none() && p.arg.as_ref().is_some_and(|i| items.contains_key(i)),
-        _ => false,
+        spec => spec.is_some_and(|s| state_fact(s, known)),
     };
     let keys = rule.criteria.iter().chain(&rule.requires).flat_map(|c| [Some(c.key), if let Test::CmpFact(_, other) = c.test { Some(other) } else { None }]);
     if let Some(key) = keys.flatten().find(|k| !answered(*k)) {
@@ -304,6 +312,19 @@ impl Host<'_, '_> {
                 warn!("dialogue: {e}");
             }
         }
+    }
+
+    /// The player gets what `list` gives; the line that says so. Nobody here has a level, so an entry's `level` is never reached.
+    pub(crate) fn find(&mut self, tables: &LootTables, list: &RecordId, seed: u64) -> String {
+        let says = self.says();
+        let ctx = QueryCtx { player: PlayerId::HOST, speaker: None, speaker_base: None, listener: None };
+        let mut facts = |key| tables.facts().spec(key).map_or(FactValue::Missing, |spec| says.get(&ctx, key, spec));
+        let found = tables.draw(list, &mut LootAsk { level: 0, facts: &mut facts, seed });
+        let name = |id: &RecordId| self.items.0.get(id).map_or_else(|| id.to_string(), |i| self.words(&i.name));
+        let names: Vec<_> = found.iter().map(|(id, n)| if *n == 1 { name(id) } else { format!("{} ({n})", name(id)) }).collect();
+        let told = if names.is_empty() { self.words("search-nothing") } else { format!("{} {}", self.words("search-found"), names.join(", ")) };
+        self.carry_out(found.into_iter().map(|(item, count)| DialogueEffect::Item { item, count: count.into() }).collect());
+        told
     }
 
     fn words(&self, key: &str) -> String {

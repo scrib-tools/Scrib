@@ -39,7 +39,7 @@ The held page as built (`mw_rpg_bevy/src/dialogue/journal_open.rs`, tests `journ
 
 World books and notes as built (point 11; `mw_rpg_bevy/src/reading.rs` `open_text`, tests `reading_page_tests.rs`; behind `reading.hand.enabled`, off): the reader `RichReader::filling` on screen `reading_page` (no `pause`), page records `book` (0.46 x 0.32 m, two pages) and `note` (0.30 x 0.38 m, one sheet). A long note turns like a book instead of scrolling (decided by the agents, owner to confirm). The copy read from is not drawn until the screen is gone, whatever ends it; it stays in the world for scripts, saves and others. Take, theft and teaching are the window's own. A text from the bag is the window: the bag is a menu, which pauses.
 
-Not built: closing on a step (point 10: the controls rest while a menu is open, as with the map), the stick as pointer (point 8), a paper sound (no cue exists), a model of a book: it is a flat sheet. While it is held no conversation can begin, though time runs; a script's greeting waits, a guard's arrest is dismissed.
+Not built: closing on a step (point 10: the controls rest while a menu is open, as with the map), the stick as pointer (point 8), a paper sound (no cue exists), a model of a book: it is a flat sheet. While it is held no conversation can begin, though time runs; a script's greeting waits, a guard's arrest puts the page away and talks (BG-538).
 
 ## Tunables (all `Guess`)
 
