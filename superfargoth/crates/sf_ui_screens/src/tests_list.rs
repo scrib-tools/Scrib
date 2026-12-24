@@ -6,7 +6,7 @@ use crate::{DetailBlock, DetailLine, ListDetail, ListGroup, ListRow, ListRowChos
 
 fn model(counts: &[usize]) -> ListScreenModel {
     let line = |i: usize| DetailLine { name: format!("Part of craft {i}"), value: "3".into(), about: "in the hands".into(), fraction: Some(0.5), ..DetailLine::default() };
-    let detail = |i: usize| ListDetail { over: "Craft".into(), notes: vec![format!("Note {i}")], blocks: vec![DetailBlock { title: "Parts".into(), lines: vec![line(i)] }] };
+    let detail = |i: usize| ListDetail { over: "Craft".into(), notes: vec![format!("Note {i}")], blocks: vec![DetailBlock { title: "Parts".into(), lines: vec![line(i)] }], ..ListDetail::default() };
     let mut next = 0;
     let mut row = || {
         next += 1;
@@ -55,6 +55,17 @@ fn the_right_side_follows_the_focus_from_row_to_row_and_group_to_group() {
     assert_eq!(ui.focus(), Some(row(&ui, root, 2)), "to its start");
     ui.tap(GamepadButton::DPadLeft);
     assert_eq!(ui.focus(), Some(row(&ui, root, 0)));
+}
+
+#[test]
+fn a_row_with_a_remark_shows_it_at_the_right() {
+    let mut ui = Ui::new();
+    let mut model = model(&[2]);
+    model.groups[0].rows[1].detail.aside = "Nothing comes of it.".into();
+    let root = ui.open("lockpick", ListScreen::new(model));
+    ui.tap(GamepadButton::DPadDown);
+    ui.frames(1);
+    assert!(detail(&ui, root).contains("Nothing comes of it."), "{}", detail(&ui, root));
 }
 
 #[test]

@@ -22,14 +22,12 @@ use sf_ui_bevy::{ScreenStackRes, UiHandlesBack, UiNavEvent, UiOwnsFocus, UiScree
 
 use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
-use crate::kit::{self, GAP};
+use crate::kit::{self, EDGE, GAP, KEYS_ROOM};
 use crate::widgets::{ScreenColors, button, part, show, text_px};
 use crate::{is_target, on_target, screen_of};
 
-/// The column's width (px at the text size 100 %), its place from the left edge and what stays free above and below: the pause menu's.
+/// The column's width (px at the text size 100 %); its place is the pause menu's.
 const COLUMN_WIDTH: f32 = 440.0; // tunables: const (UI layout width, px)
-const SIDE: Val = Val::Vw(8.0); // tunables: const (UI layout)
-const EDGE: Val = Val::Vh(6.0); // tunables: const (UI layout)
 
 /// An entry of the death screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -168,7 +166,7 @@ pub(crate) fn spawn_death_screen(
                 flex_direction: FlexDirection::Column,
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::FlexStart,
-                padding: UiRect::axes(SIDE, EDGE),
+                padding: UiRect { left: Val::Vw(EDGE[0]), right: Val::Vw(EDGE[0]), top: Val::Vh(EDGE[1]), bottom: text_px(KEYS_ROOM) },
                 ..Node::default()
             },
             BackgroundColor(colors.scrim.with_alpha(0.0)),

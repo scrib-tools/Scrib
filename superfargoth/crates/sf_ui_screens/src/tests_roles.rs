@@ -55,8 +55,7 @@ fn roles_options() {
 fn roles_keybinds() {
     let mut ui = Ui::new();
     open_keybinds(&mut ui);
-    assert_role(&mut ui, "sf-keybinds", role::WINDOW);
-    assert_role(&mut ui, "sf-keybinds-rows", role::BOX);
+    assert_role(&mut ui, "sf-keybinds", role::SCREEN);
     assert_role(&mut ui, "sf-keybinds-overlay", role::WINDOW);
     assert_role(&mut ui, "sf-keybinds-reset-all", role::FRAMED);
     assert_role(&mut ui, "sf-keybinds-choice", role::FRAMED);
@@ -81,7 +80,6 @@ fn roles_saveload() {
     assert_role(&mut ui, "sf-saveload", role::SCREEN);
     assert_role(&mut ui, "sf-saveload-primary", role::FRAMED);
     assert_role(&mut ui, "sf-saveload-delete", role::FRAMED);
-    assert_role(&mut ui, "sf-saveload-back", role::FRAMED);
     assert_role(&mut ui, "sf-saveload-confirm", role::WINDOW);
     assert_role(&mut ui, "sf-saveload-row", role::ROW);
 }
@@ -131,7 +129,7 @@ fn roles_inventory() {
     assert_role(&mut ui, "sf-inventory-split-ok", role::FRAMED);
     assert_role(&mut ui, "sf-inventory-split-cancel", role::FRAMED);
     assert_bare(&mut ui, "sf-inventory-split-less");
-    assert_role(&mut ui, "sf-tooltip", role::BOX);
+    assert_role(&mut ui, "sf-tooltip", role::TIP);
     assert_bare(&mut ui, "sf-inventory-tab");
 }
 
@@ -140,6 +138,5 @@ fn roles_container() {
     let (mut ui, _) = open_container();
     // The quiet style: no window, box or framed button, except the amount box.
     assert_bare(&mut ui, "sf-container");
-    assert_bare(&mut ui, "sf-container-take-all");
     assert_role(&mut ui, "sf-inventory-split", role::WINDOW);
 }

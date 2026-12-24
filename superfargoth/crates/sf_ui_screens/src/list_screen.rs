@@ -12,13 +12,15 @@ use bevy_math::{CompassOctant, Vec2};
 use bevy_picking::Pickable;
 use bevy_picking::events::PointerOver;
 use bevy_picking::pointer::{PointerId, PointerLocation};
+use bevy_text::TextColor;
 use bevy_ui::prelude::*;
 use bevy_ui::widget::ImageNode;
 use bevy_ui_widgets::Activate;
 use sf_ui::ScreenId;
 use sf_ui_bevy::{RichImages, ScreenStackRes, UiNavEvent, UiOwnsFocus, UiScreenRoot};
-use sf_ui_inventory::{ItemInfo, PictureSubject};
+use sf_ui_inventory::{ItemInfo, PictureSubject, Verdict};
 
+use crate::carry::change_words;
 use crate::inventory::{ItemPicture, PictureRank};
 use crate::kit::{self, FullScreen, GAP, Row};
 use crate::widgets::{ScreenColors, StatBar, breaks_as_measured, breaks_words, classes, label, part, part_as, role, set_label, show, spawn_bar, text_px};
@@ -75,6 +77,8 @@ pub struct DetailLine {
     pub about: String,
     /// 0 to 1: the bar.
     pub fraction: Option<f32>,
+    /// After the value: how much it is over (or under) what one has, and whether that is a gain.
+    pub change: Option<(f64, Verdict)>,
 }
 
 /// Lines that belong together, under a heading (empty: none).
@@ -92,6 +96,8 @@ pub struct ListDetail {
     /// Why nothing would come of it, what came of the last try: a line each, directly under the name.
     pub notes: Vec<String>,
     pub blocks: Vec<DetailBlock>,
+    /// A remark about the thing that is no news: small and quiet, under everything else.
+    pub aside: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -391,6 +397,10 @@ pub(crate) fn write_detail(
             write_line(c, holder, line, painter, colors);
         }
     }
+    if !detail.aside.is_empty() {
+        let node = Node { flex_shrink: 0.0, margin: UiRect::top(gap(2)), ..kit::reading_width() };
+        c.spawn((kit::small_text("sf-list-aside", detail.aside.clone(), colors), ChildOf(parent))).insert(node);
+    }
 }
 
 fn write_line(c: &mut Commands, holder: Entity, line: &DetailLine, painter: &mut Painter, colors: &ScreenColors) {
@@ -407,6 +417,12 @@ fn write_line(c: &mut Commands, holder: Entity, line: &DetailLine, painter: &mut
     }
     if !line.value.is_empty() {
         c.spawn((label("sf-list-value", line.value.clone(), colors), ChildOf(top))).insert(Node { flex_shrink: 0.0, margin: UiRect::left(text_px(GAP[2])), ..Node::default() });
+    }
+    if line.change.is_some() {
+        let (word, class, color) = change_words(line.change, colors);
+        let node = Node { flex_shrink: 0.0, margin: UiRect::left(text_px(GAP[1])), ..Node::default() };
+        c.spawn((label("sf-list-change", word, colors), ChildOf(top)))
+            .insert((node, TextColor(color), classes("sf-list-change", &[(class, !class.is_empty())])));
     }
     if let Some(current) = line.fraction {
         let bar = spawn_bar(c, whole, "sf-list-bar", StatBar { current, max: 1.0, kind: String::new() }, colors);

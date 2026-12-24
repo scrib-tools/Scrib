@@ -34,7 +34,7 @@ pub struct ScreenLabels {
     pub next: String,
     /// `keybinds-press`: shown while capturing.
     pub press_input: String,
-    /// `keybinds-conflict`: "{input} is also bound to {action}." (`{input}`, `{action}` replaced)
+    /// `keybinds-conflict`: "{input} is already used for {action}." (`{input}`, `{action}` replaced)
     pub conflict: String,
     pub swap: String,
     pub unbind: String,
@@ -42,10 +42,14 @@ pub struct ScreenLabels {
     pub cancel: String,
     pub reset: String,
     pub reset_all: String,
+    /// `keybinds-confirm-reset-all`: asked before it.
+    pub confirm_reset_all: String,
     /// The hold / toggle cell of an action that offers the choice.
     pub hold: String,
     pub toggle: String,
-    /// `keybinds-unbound`: an empty slot.
+    /// `keybinds-needed`: an input that may not go (`{action}` replaced).
+    pub needed: String,
+    /// `keybinds-unbound`: an empty slot; not a sign a key may have.
     pub unbound: String,
     /// `keybinds-kbm`, `keybinds-gamepad`: column headings.
     pub kbm: String,
@@ -87,6 +91,13 @@ pub struct ScreenLabels {
     pub take_all_owned: String,
     pub container_owned: String,
     pub take_count: String,
+    /// `count-split`, `count-drop`, `count-take`, `count-put`: what the amount box asks, under the item's name.
+    pub count_split: String,
+    pub count_drop: String,
+    pub count_take: String,
+    pub count_put: String,
+    /// `count-of`: beside the amount picked (`{total}`: the whole stack).
+    pub count_of: String,
     pub inventory: String,
     /// `container-verb-take`, `container-verb-put`, `container-other-side`: what Confirm does in the container's pane and in
     /// the player's, and the way to the other pane.
@@ -187,19 +198,21 @@ impl Default for ScreenLabels {
             tracked: s("{quest} (tracked)"),
             prev: s("<"),
             next: s(">"),
-            press_input: s("Press an input..."),
-            conflict: s("{input} is also bound to {action}."),
+            press_input: s("Press a key or button for {action}, or wait to keep the old one."),
+            conflict: s("{input} is already used for {action}."),
             swap: s("Swap"),
             unbind: s("Unbind the other"),
             keep_both: s("Keep both"),
             cancel: s("Cancel"),
             reset: s("Reset"),
             reset_all: s("Reset all"),
+            confirm_reset_all: s("Set every key and button back to its default?"),
             hold: s("Hold"),
             toggle: s("Toggle"),
-            unbound: s("-"),
-            kbm: s("Keyboard / mouse"),
-            gamepad: s("Gamepad"),
+            needed: s("{action} needs at least one key or button."),
+            unbound: s("·"),
+            kbm: s("Keyboard and mouse"),
+            gamepad: s("Pad"),
             split: s("Split stack"),
             ok: s("OK"),
             weight: s("Weight"),
@@ -224,6 +237,11 @@ impl Default for ScreenLabels {
             verb_put: s("Put"),
             container_other_side: s("Other side"),
             take_count: s("How many?"),
+            count_split: s("How many to split off?"),
+            count_drop: s("How many to drop?"),
+            count_take: s("How many to take?"),
+            count_put: s("How many to put in?"),
+            count_of: s("of {total}"),
             inventory: s("Inventory"),
             save_title: s("Save game"),
             load_title: s("Load game"),

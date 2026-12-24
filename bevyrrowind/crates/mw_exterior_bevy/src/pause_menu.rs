@@ -1415,7 +1415,7 @@ pub(crate) mod tests {
         let entry = &model.entries[0];
         assert_eq!(entry.id, "000001-manual.sfsave");
         assert_eq!(entry.title, "seyda neen, census and excise office", "the place (the worldspace id without records)");
-        assert!(entry.subtitle.starts_with("Day 3 - 18 Last Seed 6 p.m. · "), "{}", entry.subtitle);
+        assert_eq!(entry.subtitle, "Day 3 - 18 Last Seed 6 p.m.");
         assert!(entry.reason_label.is_empty() && !entry.damaged);
         let world_id = app.world().resource::<sf_save_bevy::SaveSession>().world_id;
         let file = sf_save_bevy::sf_save::SlotDir::world(&root, sf_save_bevy::sf_save::SaveMode::Single, world_id).dir().join("000001-manual.sfsave");

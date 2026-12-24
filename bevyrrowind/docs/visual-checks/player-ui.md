@@ -489,6 +489,14 @@ Load ask before loading another? Is the wording plain? Reached headless: `contin
 - Status: **PASS (owner 2026-12-01: Q1-Q4 yes, "it's a good system")**; the panel is barely visible: UI work, `ui-adapter.md` U-P9
   (readability + gamepad). Source: quick-replies.md (DQ-39).
 
+### DJ-8a: The camera shows who you talk to (2026-12-25)
+- Kind: test scene. `bevyrrowind scene level-talk-lab`; F11 walks; panel (Insert) row "The camera shows who you talk to" (`camera.talk.on`).
+- Do: in third person talk to the trader; again with a wall behind you, and standing very close; then in first person. Switch the row while talking.
+- Questions (yes/no): 1. Does the person stand in the clear middle, with nothing of your own back before them? 2. Is the way in and out
+  calm? 3. In first person, does the look settle on them without a jerk?
+- Proof: `sf_camera` `tests_talk`, `sf_camera_bevy` `tests_talk` (both views, walls, back again), `mw_rpg_bevy` `talk_camera` (the open talk screen).
+- Status: awaiting owner. Source: dialogue-presentation.md "As built: the first shot".
+
 ### DJ-11: Checks and gated options in dialogue (DQ-42b, 2026-12-01)
 - Kind: test scene. `bevyrrowind scene level-talk-lab` (camera `talk`, noon, clear); talk to Arrille, the trader on the
   yellow pad: under his greeting (and "latest rumors") three options: a Mercantile gate, a Speechcraft check with its odds,
