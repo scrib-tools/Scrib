@@ -7,7 +7,7 @@ use crate::chargen::tests::{db, game, known, stat};
 
 fn ui(edit: impl Fn(String) -> String) -> Option<App> {
     let mut app = game(db(edit)?);
-    app.insert_resource(UiRegistryRes(screens())).init_resource::<ScreenStackRes>();
+    app.insert_resource(UiRegistryRes(mw_boot_bevy::ui_screens::screens())).init_resource::<ScreenStackRes>();
     add(&mut app);
     Some(app)
 }

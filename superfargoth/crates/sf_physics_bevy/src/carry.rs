@@ -35,7 +35,7 @@ use bevy_app::{App, FixedUpdate, PostUpdate, Update};
 use bevy_ecs::prelude::*;
 use bevy_time::{Fixed, Time, Virtual};
 use bevy_transform::components::Transform;
-use sf_coords::WorldTransform;
+use sf_coords::{WorldPos, WorldTransform};
 use sf_physics::{BodyId, CarryEnd, Carrier, GrabMode, GrabResult, HolderLimits};
 use sf_world::WorldspaceId;
 use sf_world_bevy::big_space::prelude::CellCoord;
@@ -92,6 +92,9 @@ pub enum CarryInput {
     /// Grab this body of the holder's active world at its centre, without a pick: an AI holder picking up
     /// what its plan chose (IN9). Feedback as `Grab`.
     GrabBody { holder: Entity, body: BodyId },
+    /// As `GrabBody`, at this point of it: the host's own pick chose the body (a third-person camera's ray is not
+    /// the holder's, so its small targets would be missed by `Grab`).
+    GrabAt { holder: Entity, body: BodyId, at: WorldPos },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -183,12 +186,14 @@ fn apply_inputs(
         | CarryInput::Throw(e)
         | CarryInput::Rotate { holder: e, .. }
         | CarryInput::Release { holder: e, .. }
-        | CarryInput::GrabBody { holder: e, .. }) = *input;
+        | CarryInput::GrabBody { holder: e, .. }
+        | CarryInput::GrabAt { holder: e, .. }) = *input;
         let Ok(mut h) = holders.get_mut(e) else { continue };
-        let ws = if matches!(input, CarryInput::Grab(_) | CarryInput::GrabBody { .. }) { active.clone() } else { h.worldspace.clone() };
+        let ws = if matches!(input, CarryInput::Grab(_) | CarryInput::GrabBody { .. } | CarryInput::GrabAt { .. }) { active.clone() } else { h.worldspace.clone() };
         let Some(w) = ws.as_ref().and_then(|ws| physics.worlds.get_mut(ws)) else { continue };
         let outcome = match *input {
-            CarryInput::Grab(_) | CarryInput::GrabBody { .. } => match match *input {
+            CarryInput::Grab(_) | CarryInput::GrabBody { .. } | CarryInput::GrabAt { .. } => match match *input {
+                CarryInput::GrabAt { body, at, .. } => h.carrier.grab_body(w, body, at),
                 CarryInput::GrabBody { body, .. } => match w.pose(body) {
                     Some(pose) => h.carrier.grab_body(w, body, pose.pos),
                     None => GrabResult::Nothing,

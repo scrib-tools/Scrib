@@ -10,7 +10,7 @@
 //! which moves nothing under it (`DoorHook` places its pivot from the spawn's own transform).
 //!
 //! **Not live**: a listed breakable the static scene draws (no entity; `Streaming::hide_covered` has no way back). It goes
-//! and comes with its cell's next load. No script can name one: a `STAT` has none.
+//! and comes with its cell's next load, as does every other static the scene draws.
 
 use std::sync::Arc;
 

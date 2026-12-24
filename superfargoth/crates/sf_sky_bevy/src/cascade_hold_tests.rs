@@ -5,7 +5,7 @@ use bevy_camera::{Camera, Projection};
 use bevy_ecs::prelude::*;
 use bevy_light::cascade::build_directional_light_cascades;
 use bevy_light::{CascadeShadowConfig, Cascades, DirectionalLight, DirectionalLightShadowMap};
-use bevy_math::{Mat4, Quat, Vec3};
+use bevy_math::{Mat4, Quat, Vec2, Vec3};
 use bevy_transform::components::{GlobalTransform, Transform};
 use sf_sky::cascade_hold::{fit_cascade, CascadeHoldConfig, Redraw};
 
@@ -59,7 +59,7 @@ fn unpadded_port_matches_bevy() {
     let near = [config.minimum_distance, (1.0 - config.overlap_proportion) * config.bounds[0], (1.0 - config.overlap_proportion) * config.bounds[1]];
     for (index, cascade) in bevy.iter().enumerate() {
         let corners = projection.get_frustum_corners(-near[index], -config.bounds[index]);
-        let ours = fit_cascade(&corners, 2048.0, Mat4::from_quat(rotation), camera_matrix, 0.0);
+        let ours = fit_cascade(&corners, 2048.0, Mat4::from_quat(rotation), camera_matrix, 0.0, Vec2::ZERO);
         assert_eq!(ours.clip_from_world, cascade.clip_from_world, "cascade {index}");
         assert_eq!(ours.world_from_cascade, cascade.world_from_cascade, "cascade {index}");
         assert_eq!(ours.texel_size.to_bits(), cascade.texel_size.to_bits(), "cascade {index}");
@@ -145,5 +145,26 @@ fn a_moving_caster_redraws_the_fine_held_cascade_every_frame() {
         }
         app.update();
         assert!(app.world().resource::<CascadeHoldStats>().held > held_before, "holds resume");
+    }
+}
+
+/// The anchored grid is every cascade's, the nearest (never held) included, with the hold on or off; before the light turns it is Bevy's.
+#[test]
+fn the_anchored_grid_reaches_every_cascade() {
+    for enabled in [true, false] {
+        let run = |anchor: bool| {
+            let (mut app, camera, light) = app(CascadeHoldConfig { enabled, anchor, ..CascadeHoldConfig::default() });
+            app.update();
+            let before = matrices(&app, light, camera);
+            let mut turned = app.world_mut().get_mut::<GlobalTransform>(light).expect("light");
+            *turned = GlobalTransform::from(Transform::from_rotation(Quat::from_rotation_x(0.01) * turned.rotation()));
+            app.update();
+            (before, matrices(&app, light, camera))
+        };
+        let ((plain, plain_turned), (anchored, anchored_turned)) = (run(false), run(true));
+        assert_eq!(plain, anchored, "hold {enabled}: the first fit");
+        for (i, (a, b)) in plain_turned.iter().zip(&anchored_turned).enumerate() {
+            assert_ne!(a, b, "hold {enabled}, cascade {i}");
+        }
     }
 }

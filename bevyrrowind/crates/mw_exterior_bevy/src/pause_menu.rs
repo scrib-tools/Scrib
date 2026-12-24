@@ -67,34 +67,13 @@ pub const PAUSE: &str = "pause";
 /// The options screen's id.
 pub const OPTIONS: &str = "options";
 
-/// The screens' file in the game's base: here the HUD's edit mode.
-const FILE: &str = "ui/screens.ron";
-
-/// The game's records of these screens. TODO(ui data): with the other screens, in the
-/// builtin mod's data.
-const SCREENS: &str = r#"
-[[define]]
-kind = "ui.screen"
-id = "hud"
-value = { layer = "Hud", implementation = { Template = "hud" } }
-
-[[define]]
-kind = "ui.screen"
-id = "pause"
-value = { layer = "Menu", pause = "WhileOpen", implementation = { Template = "pause" } }
-
-[[define]]
-kind = "ui.screen"
-id = "options"
-value = { layer = "Menu", pause = "WhileOpen", implementation = { Template = "options" } }
-"#;
-
-/// After `dialogue::add` (the UI plugins and the game's screen registry). `db`: the loaded mods' records, for the order of
-/// the option pages.
+/// After `dialogue::add` (the UI plugins and the game's screen registry). `db`: the loaded mods' records, for their
+/// screens and the order of the option pages.
 pub fn add(app: &mut App, db: Option<&RecordDb>) {
+    mw_boot_bevy::ui_screens::add(app);
+    mw_boot_bevy::ui_screens::follow(app, db);
     let world = app.world_mut();
     let Some(mut registry) = world.get_resource_mut::<UiRegistryRes>() else { return };
-    registry.0.extend_screens(&screens());
     registry.0.extend_settings(&crate::graphics_page::registry());
     if let Some(db) = db {
         registry.0.set_option_pages(db);
@@ -161,17 +140,6 @@ fn live_option_pages(live: Res<LiveRecords>, mut registry: ResMut<UiRegistryRes>
     registry.0.set_option_pages(&live.0);
 }
 
-fn screens() -> UiRegistry {
-    let mut db = RecordDb::new();
-    sf_ui::register_kinds(&mut db).expect("UI record kinds register");
-    let base = db.add_source("bevyrrowind", &[]);
-    for (text, format) in [(SCREENS, sf_records::RecordFormat::Toml), (&*mw_base::GAME.text(FILE), sf_records::RecordFormat::Ron)] {
-        let outcome = sf_records::apply_record_file(&mut db, base, text, format).expect("pause screens");
-        assert!(outcome.errors.is_empty(), "pause screens: {:?}", outcome.errors);
-    }
-    UiRegistry::build(&db).0
-}
-
 /// The pause menu's model: every entry; Main menu only with a front end to return to; Level up right after Resume
 /// while a level-up is ready and the offer rule lists it (`mw_rpg_bevy::level_up`, `level.offer.menu`).
 fn model(front_end: bool, level_up: bool) -> PauseMenuModel {
@@ -200,8 +168,8 @@ fn keep_hud(mut stack: ResMut<ScreenStackRes>, registry: Res<UiRegistryRes>) {
     }
 }
 
-/// The open-menu action on the HUD opens the pause menu in player mode.
-#[allow(clippy::needless_pass_by_value)] // system parameters
+/// The open-menu action on the HUD opens the pause menu in player mode, never behind a loading screen (BG-536).
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 fn open_pause_menu(
     mut commands: Commands,
     mut actions: MessageReader<UiActionEvent>,
@@ -209,19 +177,18 @@ fn open_pause_menu(
     registry: Res<UiRegistryRes>,
     mode: Option<Res<PlayerMode>>,
     console: Option<Res<ConsoleOpen>>,
-    level_up: Option<Res<mw_rpg_bevy::level_up::LevelUpState>>,
+    (level_up, front_end): (Option<Res<mw_rpg_bevy::level_up::LevelUpState>>, Option<Res<crate::main_menu::FrontEnd>>),
+    loading: Query<(), With<sf_ui_screens::LoadingScreen>>,
 ) {
     let pressed = actions.read().any(|a| a.action == UiAction::OpenMenu && a.screen.as_str() == HUD);
-    if !pressed || !mode.is_some_and(|m| m.on) || stack.0.top(Layer::Menu).is_some() {
+    if !pressed || !mode.is_some_and(|m| m.on) || stack.0.top(Layer::Menu).is_some() || !loading.is_empty() {
         return;
     }
     // Esc that just closed the console isn't a menu press.
     if console.is_some_and(|c| c.0 || c.is_changed()) {
         return;
     }
-    // The release start registers the main menu's screen; dev runs have no front end.
-    let front_end = registry.0.screen(crate::main_menu::MAIN_MENU).is_some();
-    commands.spawn((UiScreenRoot(PAUSE.into()), PauseMenuScreen::new(model(front_end, level_up.is_some_and(|l| l.menu_entry)))));
+    commands.spawn((UiScreenRoot(PAUSE.into()), PauseMenuScreen::new(model(front_end.is_some(), level_up.is_some_and(|l| l.menu_entry)))));
     if let Err(e) = stack.0.push(&registry.0, PAUSE) {
         warn!("pause menu: {e:?}");
     }
@@ -593,6 +560,8 @@ pub(crate) mod tests {
             .id();
         frames(&mut app, 2);
         assert!(paused(&app), "the clock waits with the player");
+        tap(&mut app, KeyCode::Escape);
+        assert!(!open(&app, PAUSE), "no menu opens unseen behind it (BG-536)");
         app.world_mut().entity_mut(screen).despawn();
         frames(&mut app, 2);
         assert!(!paused(&app), "the world starts when it is seen");
@@ -786,10 +755,9 @@ pub(crate) mod tests {
     #[test]
     fn the_start_menu_opens_the_journal() {
         use bevy::input::gamepad::{Gamepad, GamepadButton};
-        use mw_rpg_bevy::dialogue::{Rpg, journal_open, registry};
+        use mw_rpg_bevy::dialogue::{Rpg, journal_open};
         let mut app = app_with(|app| {
-            app.insert_resource(UiRegistryRes(registry()));
-            app.world_mut().resource_mut::<UiRegistryRes>().0.extend_screens(&screens());
+            app.insert_resource(UiRegistryRes(mw_boot_bevy::ui_screens::screens()));
             app.insert_resource(Rpg::new(std::sync::Arc::new(RecordDb::new())).expect("made-up content"));
             app.add_plugins(sf_ui_screens::JournalUiPlugin::<Rpg>::default());
             journal_open::add(app);
@@ -1062,6 +1030,24 @@ pub(crate) mod tests {
         let options = app.world_mut().query::<&OptionsScreen>().single(app.world()).expect("options screen");
         let ids: Vec<&str> = options.model.pages.iter().map(|p| p.id.as_str()).collect();
         assert_eq!(ids, ["audio", "graphics", "interface"]);
+    }
+
+    /// A screen is a record: a mod's patch, saved while a dev build runs, decides whether the world waits (BG-401).
+    #[test]
+    fn a_saved_record_file_lets_the_world_run_behind_the_pause_menu() {
+        let mut app = app();
+        let mut db = mw_mods::base_record_db();
+        let user = db.add_source("someones_mod", &[]);
+        let patch = r#"[patch(kind: "ui.screen", id: "pause", set: { "pause": Never })]"#;
+        let outcome = sf_records::apply_record_file(&mut db, user, patch, sf_records::RecordFormat::Ron).expect("parses");
+        assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+        tap(&mut app, KeyCode::Escape);
+        assert!(open(&app, PAUSE) && paused(&app), "as shipped");
+        tap(&mut app, KeyCode::Escape);
+        app.insert_resource(LiveRecords(std::sync::Arc::new(db)));
+        frames(&mut app, 1);
+        tap(&mut app, KeyCode::Escape);
+        assert!(open(&app, PAUSE) && !paused(&app), "as the mod says");
     }
 
     fn master_volume(app: &App) -> Option<f64> {

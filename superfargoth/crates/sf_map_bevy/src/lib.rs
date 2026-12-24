@@ -160,6 +160,7 @@ impl Plugin for MapPlugin {
         bind!(app, PAN_STEP, pan_step);
         bind!(app, ZOOM_STEP, zoom_step);
         bind!(app, MARK_PX, mark_px);
+        bind!(app, HAND_ENABLED, in_hand);
     }
 }
 

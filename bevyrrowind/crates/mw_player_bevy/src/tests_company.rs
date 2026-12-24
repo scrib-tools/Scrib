@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bevy_asset::{AssetApp, AssetPlugin};
+use bevy_ecs::entity_disabling::Disabled;
 use bevy_math::{DVec3, Quat};
 use bevy_mesh::MeshPlugin;
 use bevy_pbr::StandardMaterial;
@@ -249,10 +250,10 @@ impl Scene {
         self.app.world_mut().resource_mut::<AiDirectives>().insert(stack);
     }
 
-    /// The bodies of `id`, with where each is.
+    /// The bodies of `id`, with where each is; also in a place the player left, which parks after a while of real time.
     fn bodies(&mut self, id: PlacementId) -> Vec<(Entity, WorldspaceId)> {
         let world = self.app.world_mut();
-        let mut q = world.query::<(Entity, &CharacterPlacement, &ActorSpace)>();
+        let mut q = world.query_filtered::<(Entity, &CharacterPlacement, &ActorSpace), Allow<Disabled>>();
         q.iter(world).filter(|(_, p, _)| p.0 == id).map(|(e, _, space)| (e, space.0.clone())).collect()
     }
 

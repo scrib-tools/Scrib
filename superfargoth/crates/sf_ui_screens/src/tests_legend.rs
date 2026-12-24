@@ -69,6 +69,13 @@ fn nothing_to_delete_offers_no_delete() {
 }
 
 #[test]
+fn the_classic_main_menu_has_no_bar_over_its_last_button() {
+    let mut ui = legend_ui(Device::Gamepad);
+    ui.open("main_menu", MainMenuScreen::new(demo::main_menu()).with_look(sf_ui::MainMenuLook::Classic));
+    assert_eq!(line(&mut ui), Vec::<String>::new());
+}
+
+#[test]
 fn another_pad_family_changes_the_buttons() {
     let mut ui = legend_ui(Device::Gamepad);
     ui.open("lockpick", sheet("ember"));
@@ -298,7 +305,7 @@ pub(super) type Stock = (&'static str, bool, fn(&mut Ui));
 pub(super) const STOCK: &[Stock] = &[
     ("pause", true, |ui| _ = ui.open("pause", PauseMenuScreen::new(PauseMenuModel::default()))),
     // Its Back is the app's to give; the demo gives none.
-    ("main menu", false, |ui| _ = ui.open("main_menu", MainMenuScreen::new(demo::main_menu()))),
+    ("main menu", false, |ui| _ = ui.open("main_menu", MainMenuScreen::new(demo::main_menu()).with_look(sf_ui::MainMenuLook::Modern))),
     ("death", false, |ui| _ = ui.open("death", DeathScreen::new(DeathScreenModel { fade: 1.0, ..DeathScreenModel::default() }))),
     ("rest", true, |ui| _ = ui.open("lockpick", RestScreen::new(RestScreenModel::default(), 1))),
     ("level up", true, |ui| _ = ui.open("lockpick", LevelUpScreen::new(LevelUpScreenModel::default()))),

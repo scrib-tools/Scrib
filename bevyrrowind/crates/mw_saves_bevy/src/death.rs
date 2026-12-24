@@ -13,8 +13,8 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use sf_calendar::CalendarView;
-use sf_death_bevy::{DeathPhase, DeathTiming, LoadMostRecent, PlayerDeath};
-use sf_ui::{Layer, UiRegistry};
+use sf_death_bevy::{DeathPhase, DeathSystems, DeathTiming, LoadMostRecent, PlayerDeath};
+use sf_ui::Layer;
 use sf_ui_bevy::{ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot};
 use sf_ui_screens::{DeathChoice, DeathScreen, DeathScreenEvent, DeathScreenModel, SaveLoadMode, ScreenSystems};
 use sf_world_bevy::FadeTransition;
@@ -24,33 +24,30 @@ use crate::menu::{OpenSaveLoad, default_calendar, subtitle, tr};
 /// The death screen's id.
 pub const DEATH: &str = "death";
 
-const SCREENS: &str = r#"
-[[define]]
-kind = "ui.screen"
-id = "death"
-value = { layer = "Menu", implementation = { Template = "death" } }
-"#;
-
 /// After `menu::add` (the UI registry).
 pub fn add(app: &mut App) {
-    if let Some(mut registry) = app.world_mut().get_resource_mut::<UiRegistryRes>() {
-        registry.0.extend_screens(&screens());
-    }
+    mw_boot_bevy::ui_screens::add(app);
     app.add_message::<LoadMostRecent>();
     app.add_message::<OpenSaveLoad>();
-    app.add_systems(
-        Update,
-        (close_menus, open, sync, host).chain().after(ScreenSystems::Input).run_if(resource_exists::<UiRegistryRes>).run_if(resource_exists::<PlayerDeath>),
-    );
+    app.add_message::<DeathScreenEvent>();
+    app.add_systems(Update, (close_menus, open, sync, host).chain().after(ScreenSystems::Input).after(DeathSystems).run_if(death_waits));
 }
 
-fn screens() -> UiRegistry {
-    let mut db = sf_records::RecordDb::new();
-    sf_ui::register_kinds(&mut db).expect("UI record kinds register");
-    let base = db.add_source("bevyrrowind", &[]);
-    let outcome = sf_records::apply_record_file(&mut db, base, SCREENS, sf_records::RecordFormat::Toml).expect("death screen");
-    assert!(outcome.errors.is_empty(), "death screen: {:?}", outcome.errors);
-    UiRegistry::build(&db).0
+/// The death screen's systems have something to do: the player is dead, or was when last asked (the end of it is theirs too),
+/// the screen is open, or it was answered. The answers are read always, so none left over wakes them later.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn death_waits(
+    registry: Option<Res<UiRegistryRes>>,
+    death: Option<Res<PlayerDeath>>,
+    stack: Option<Res<ScreenStackRes>>,
+    screens: Query<(), With<DeathScreen>>,
+    mut choices: MessageReader<DeathScreenEvent>,
+    mut was_dead: Local<bool>,
+) -> bool {
+    let (Some(_), Some(death)) = (registry, death) else { return false };
+    let (dead, chosen) = (death.is_dead(), choices.read().count() > 0);
+    let was_dead = std::mem::replace(&mut *was_dead, dead);
+    dead || was_dead || chosen || !screens.is_empty() || stack.is_none_or(|s| s.0.is_open(DEATH))
 }
 
 fn model(
@@ -135,4 +132,11 @@ fn host(mut choices: MessageReader<DeathScreenEvent>, mut load: MessageWriter<Lo
             DeathChoice::MainMenu | DeathChoice::Respawn => {}
         }
     }
+}
+
+/// The systems [`death_waits`] stands before, for the tests that count their runs.
+#[cfg(test)]
+pub(crate) fn resting() -> Vec<bevy_ecs::schedule::InternedSystemSet> {
+    use crate::counts::of;
+    vec![of(close_menus), of(open), of(sync), of(host)]
 }

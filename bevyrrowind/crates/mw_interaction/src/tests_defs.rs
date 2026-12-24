@@ -382,14 +382,17 @@ fn params_default_to_the_declarations() {
             "mw.interact.material.clay.wall_m",
             "mw.interact.material.glass.wall_m",
             "mw.interact.material.cloth.wall_m",
+            "mw.interact.material.metal.wall_m",
             "mw.interact.material.wood.density_kg_m3",
             "mw.interact.material.clay.density_kg_m3",
             "mw.interact.material.glass.density_kg_m3",
             "mw.interact.material.cloth.density_kg_m3",
+            "mw.interact.material.metal.density_kg_m3",
             "mw.interact.material.wood.debris_rgb",
             "mw.interact.material.clay.debris_rgb",
             "mw.interact.material.glass.debris_rgb",
             "mw.interact.material.cloth.debris_rgb",
+            "mw.interact.material.metal.debris_rgb",
         ]
     );
     // Every number has a range: the shell's registration accepts the whole list.

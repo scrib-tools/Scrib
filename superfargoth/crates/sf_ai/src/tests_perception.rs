@@ -537,3 +537,10 @@ fn a_level_from_a_gone_concern_decays_while_the_target_stays_in_view() {
     assert!(lvl < 0.5 && band != Suspicious, "level {lvl} band {band:?}");
     assert_eq!(m.get(PLAYER).and_then(|e| e.last_contact), Some(40));
 }
+
+#[test]
+fn each_band_has_its_exposure() {
+    use Exposure::{Caution, Detected, Hidden};
+    let of = [Unaware, Curious, Suspicious, Searching, Alerted].map(AwarenessBand::exposure);
+    assert_eq!(of, [Hidden, Caution, Caution, Caution, Detected]);
+}

@@ -11,7 +11,7 @@ use crate::skill::around;
 use crate::{Eyes, Hands, Progress, Sight, Skill, Words};
 
 /// A place on the way is reached within this, m.
-const THERE_M: f64 = 0.75; // tunables: const (a step: nobody aims at it closer)
+pub(crate) const THERE_M: f64 = 0.75; // tunables: const (a step: nobody aims at it closer)
 /// Between two ways the walker weighs, degrees.
 const FAN_DEG: f32 = 15.0; // tunables: const (finer than a body's width at arm's length)
 /// So many of them to each side.
@@ -20,7 +20,7 @@ const FAN: u8 = 9; // tunables: const (up to 135 degrees: farther is walking bac
 /// Between two looks at the map, ticks.
 const ASK_TICKS: u32 = 30; // tunables: const (who walks on has moved a few steps; a search over the whole map each tick is dear)
 /// Another floor: near on the flat is not there, m.
-const STOREY_M: f64 = 2.0; // tunables: const (below a room's height, above a stair's few steps)
+pub(crate) const STOREY_M: f64 = 2.0; // tunables: const (below a room's height, above a stair's few steps)
 
 /// Where something is.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -67,7 +67,7 @@ fn look(sight: &Sight, skill: &Skill, way: Option<Vec2>, hands: &mut Hands) -> b
     around(yaw - view.yaw).abs() < ON_IT
 }
 
-fn dead() -> Progress {
+pub(crate) fn dead() -> Progress {
     Progress::Failed("the player died".to_owned())
 }
 
@@ -242,6 +242,12 @@ impl Use {
             return Err("`says` is empty: any prompt would do".to_owned());
         }
         Ok(Self { goal: Goal::new(args.what), says: args.says.iter().map(|k| words(k)).collect(), skill, pressed: 0 })
+    }
+
+    /// What it waits for.
+    #[must_use]
+    pub fn waits_for(&self) -> String {
+        format!("the prompt to say {:?}", self.says)
     }
 
     pub fn tick(&mut self, sight: &Sight, eyes: &dyn Eyes, hands: &mut Hands) -> Progress {

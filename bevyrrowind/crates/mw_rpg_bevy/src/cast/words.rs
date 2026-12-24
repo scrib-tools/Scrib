@@ -9,9 +9,12 @@
 //! - **Gone** ([`gone`]): the caster died, travelled, or the switch went off.
 //! - **Aim** ([`aim`]): a touch strikes who stands in front at each release.
 //! - **Told** ([`tell_broken`]): a broken cast; a refusal comes as every failed cast's.
+//!
+//! None of it runs without its cause: a button held, a blow, an arrival, a cast under way ([`ActiveCasts`]).
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::common_conditions::on_message;
 use bevy_ecs::system::SystemParam;
 use bevy_enhanced_input::prelude::ActionEvents;
 use mw_game_core::player::{HOST_KEY, PlayerBody};
@@ -23,7 +26,7 @@ use sf_combat::{GuardResult, Tier};
 use sf_combat_bevy::{CombatSystems, HitLanded};
 use sf_controller_bevy::Mover;
 use sf_effects_bevy::sf_effects::{BrokenBy, CastInput, CastStep, SourceDef, SpellData, TriggerFact, When};
-use sf_effects_bevy::{CastCommand, CastStepMessage, Casts, EffectIndex, EffectSystems, Effects, TriggerFactMessage, WordsEnabled};
+use sf_effects_bevy::{ActiveCasts, CastCommand, CastStepMessage, Casts, EffectIndex, EffectSystems, Effects, TriggerFactMessage, WordsEnabled};
 use sf_records::{RecordDb, RecordId};
 use sf_stats_bevy::sf_stats::StatOwner;
 use sf_stats_bevy::{StatIndex, StatSystems, StatTableRes, Stats};
@@ -44,9 +47,10 @@ pub(super) fn add(app: &mut App) {
         .add_message::<TriggerFactMessage>()
         .add_message::<HitLanded>()
         .add_message::<TravelArrived>()
-        .add_systems(Update, (let_go, tell_broken))
-        .add_systems(FixedUpdate, (gone, aim).before(EffectSystems::Commands))
-        .add_systems(FixedUpdate, report_blows.after(CombatSystems::Apply).after(StatSystems::Apply));
+        .add_systems(Update, (let_go.run_if(holds), tell_broken.run_if(on_message::<CastStepMessage>)))
+        .add_systems(FixedUpdate, (gone.run_if(may_be_gone), aim.run_if(somebody_casts)).before(EffectSystems::Commands))
+        // Not on the switch: blows it left unread while off would count when it goes on.
+        .add_systems(FixedUpdate, report_blows.run_if(on_message::<HitLanded>).after(CombatSystems::Apply).after(StatSystems::Apply));
 }
 
 /// A casting clock runs it, not the cast move.
@@ -98,6 +102,10 @@ impl Press<'_, '_> {
     }
 }
 
+fn holds(holding: Res<Holding>) -> bool {
+    holding.0
+}
+
 fn let_go(mut press: Press) {
     if press.holding.0 && !press.down() {
         press.holding.0 = false;
@@ -134,10 +142,21 @@ fn report_blows(
     }
 }
 
-#[allow(clippy::needless_pass_by_value)] // system parameters
+fn somebody_casts(active: Res<ActiveCasts>) -> bool {
+    !active.is_empty()
+}
+
+/// It reads the arrivals first, always: one it left unread would break a cast that starts later.
+fn may_be_gone(mut arrived: MessageReader<TravelArrived>, active: Res<ActiveCasts>) -> bool {
+    let arrival = arrived.read().count() > 0;
+    arrival || !active.is_empty()
+}
+
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 fn gone(
     on: Res<WordsEnabled>,
     mut arrived: MessageReader<TravelArrived>,
+    active: Res<ActiveCasts>,
     casters: Query<(&Effects, &Casts)>,
     table: Option<Res<StatTableRes>>,
     index: Option<Res<StatIndex>>,
@@ -145,7 +164,7 @@ fn gone(
     mut out: MessageWriter<CastCommand>,
 ) {
     let elsewhere = arrived.read().count() > 0 || !on.0;
-    for (fx, _) in casters.iter().filter(|(_, c)| c.clock.is_some()) {
+    for (fx, _) in active.iter().filter_map(|(_, e)| casters.get(e).ok()).filter(|(_, c)| c.clock.is_some()) {
         if elsewhere || super::is_dead(fx.owner, table.as_deref(), index.as_deref(), &sheets) {
             out.write(CastCommand { caster: fx.owner, input: CastInput::Gone, target: None });
         }

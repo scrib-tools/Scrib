@@ -19,6 +19,7 @@
 //! perf.md "Audit").
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::primitives::{Aabb, Frustum, Sphere};
@@ -280,7 +281,8 @@ pub(crate) struct ParticleUpload {
     pub(crate) buffer: AssetId<ShaderBuffer>,
     /// `(offset in the particle buffer, length)` in bytes, by offset, never overlapping; `bytes` holds them one after another.
     pub(crate) runs: Vec<(u64, usize)>,
-    pub(crate) bytes: Vec<u8>,
+    /// Shared, so extract copies no bytes while both threads wait.
+    pub(crate) bytes: Arc<Vec<u8>>,
 }
 
 impl ParticleUpload {
@@ -478,6 +480,10 @@ pub(crate) fn upload_particles(
 ) {
     let ParticleUpload { buffer, runs, bytes } = &mut *upload;
     runs.clear();
+    if Arc::strong_count(bytes) > 1 {
+        *bytes = Arc::default(); // the render thread has not written the last ones yet
+    }
+    let bytes = Arc::make_mut(bytes);
     bytes.clear();
     let buffers = &mut *buffers;
     if std::mem::take(&mut buffers.resized) {
@@ -506,13 +512,13 @@ pub(crate) fn upload_particles(
 pub(crate) fn extract_particle_upload(main: Extract<Res<ParticleUpload>>, mut upload: ResMut<ParticleUpload>) {
     upload.buffer = main.buffer;
     upload.runs.clone_from(&main.runs);
-    upload.bytes.clone_from(&main.bytes);
+    upload.bytes = Arc::clone(&main.bytes);
 }
 
 /// Render world: writes [`ParticleUpload`] into the particle buffer, after
 /// `prepare_assets` made or resized it. A run past the buffer (an asset
 /// upload deferred this frame) is skipped: the next full upload carries it.
-pub(crate) fn write_particle_upload(upload: Res<ParticleUpload>, buffers: Res<RenderAssets<GpuShaderBuffer>>, queue: Res<RenderQueue>) {
+pub(crate) fn write_particle_upload(mut upload: ResMut<ParticleUpload>, buffers: Res<RenderAssets<GpuShaderBuffer>>, queue: Res<RenderQueue>) {
     if upload.bytes.is_empty() {
         return;
     }
@@ -522,6 +528,7 @@ pub(crate) fn write_particle_upload(upload: Res<ParticleUpload>, buffers: Res<Re
             queue.write_buffer(&gpu.buffer, offset, bytes);
         }
     }
+    upload.bytes = Arc::default(); // so the main thread can fill the same memory again
 }
 
 /// Keeps every [`ParticleMaterial`] matching its source (NIF material

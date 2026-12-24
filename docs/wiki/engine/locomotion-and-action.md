@@ -64,6 +64,9 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
 - **Zoom and view switch** (`sf_camera_bevy/src/lib.rs` `zoom_button`, `zoom_by`): the wheel zooms the third-person arm; a pad's `CameraZoomHold`
   let go within `camera.zoom.tap_s` switches the view, held longer `CameraZoomStick` (the look stick's vertical axis, read before the look and
   not taken from it) zooms at `camera.zoom.stick_rate` while the look holds still, locked on too. `CameraToggleView` (Tab) switches on press.
+- **A page before the eyes** (`CameraFrame` beside `PlayerCamera`; maths `sf_camera/src/frame.rs`): the camera eases straight in front of a flat
+  rectangle, over the rig, which goes on underneath; look, zoom and view input wait. Within `near` of it `CameraPose::view` says first person
+  (the own head is not drawn); `CameraPose::framed` (0..1) is for the host's arms projection. Removing the component eases back.
 - **First-person eye rig (written 2026-12-17, never compiled or run; `camera.fp.rig` off = the fixed eye above and the old facing)**:
   the maths in `sf_camera/src/eye.rs` (eye on the head joint, steadied, pushed off walls) and `feel.rs` (landing dip, roll, push,
   footfall pulse, wider view, arms lag), the shell in `sf_camera_bevy/src/lib.rs` `update_rig`, the player host in
@@ -104,6 +107,8 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   without a clear line, a blocked draw waits `lost_hold_s`, then shoots where it last saw its target, or dodges out if it is a friend.
   Out of arrows, or its target within 3 m for 1.5 s (`mw.combat.ranged.npc.melee_{m,s}`): `feel_crowd` and `arm_fighters` put the launcher
   away (`PutAway`) and equip the melee weapon of the roll through `EquippedHeld`; none: bare hands. Room and arrows: back again.
+- **Combat at rest**: with nobody fighting, locked, shooting or struck only `gate` and `step` of `sf_combat_bevy` run; one condition per
+  group (`sf_combat_bevy/src/rest.rs`). A new input of a resting system belongs in its group's condition.
 - **Combat sits on top**: `sf_combat(_bevy)` runs `Gate`, then action `Step` and mover, then combat `Step`
   (`sf_combat_bevy/src/lib.rs:1-25`); the sweep tests the sheet's blade segment (socket space; the sword's runs along
   `Weapon Bone` -Z, BG-124) at 5 sub-steps or more a tick, one per blade radius of its ends' path (`sf_combat/src/shape.rs`

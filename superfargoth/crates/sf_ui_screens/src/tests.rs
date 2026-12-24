@@ -3407,6 +3407,42 @@ fn the_reticle_closes_in_with_the_draw_and_shows_full() {
     assert!(!shown(&ui));
 }
 
+/// The sneak eye: no node before the first sneaking, then a class per state, above the crosshair; gone when the player stands up.
+#[test]
+fn the_sneak_eye_is_there_only_while_sneaking_and_names_its_state() {
+    use crate::{EyeState, StealthEye, StealthEyeParts, StealthEyePlugin, StealthEyeView};
+    let mut ui = Ui::with(|app| {
+        app.add_plugins(StealthEyePlugin);
+    });
+    let root = ui.open("hud", HudScreen);
+    ui.world_mut().insert_resource(demo::hud());
+    ui.frames(3);
+    assert!(ui.world().get::<StealthEyeParts>(root).is_none(), "nobody sneaked yet");
+    let say = |ui: &mut Ui, eye: Option<StealthEye>| {
+        ui.world_mut().insert_resource(StealthEyeView(eye));
+        ui.frames(60);
+    };
+    let mut heights = Vec::new();
+    let states = [(EyeState::Shut, "hidden"), (EyeState::Half, "caution"), (EyeState::Open, "detected"), (EyeState::Shut, "hidden")];
+    for (state, class) in states {
+        say(&mut ui, Some(StealthEye { state, level: 0.5 }));
+        let parts = ui.world().get::<StealthEyeParts>(root).expect("an eye");
+        let (area, lid, pupil) = (parts.area, parts.lid, parts.pupil);
+        let on = |e: Entity| ui.world().get::<Node>(e).unwrap().display != Display::None;
+        assert!(on(area) && ui.class_of(lid).contains(class) && ui.class_of(pupil).contains(class), "{state:?}: {}", ui.class_of(lid));
+        assert_eq!(on(pupil), state != EyeState::Shut);
+        let node = ui.world().get::<ComputedNode>(lid).unwrap();
+        heights.push(node.size().y);
+        let middle = |e: Entity| ui.world().get::<UiGlobalTransform>(e).unwrap().translation;
+        assert!(middle(lid).y + node.size().y * 0.5 < middle(root).y, "above the crosshair");
+        assert!((middle(lid).x - middle(root).x).abs() <= 1.0);
+    }
+    assert!(heights[0] < heights[1] && heights[1] < heights[2] && (heights[3] - heights[0]).abs() < 0.5, "{heights:?}");
+    say(&mut ui, None);
+    let area = ui.world().get::<StealthEyeParts>(root).unwrap().area;
+    assert_eq!(ui.world().get::<Node>(area).unwrap().display, Display::None);
+}
+
 // ---------------------------------------------------------------- idle cost
 
 #[derive(Resource, Default)]

@@ -110,6 +110,8 @@ sf_calendar.workspace = true
 sf_combat.workspace = true
 # AI14f: the door pass tests answer the shell's activations as the scripts would.
 sf_script_bevy.workspace = true
+# `nav_tiles`: a made-up bake in a folder of its own.
+tempfile.workspace = true
 
 # The real install, bake, records and warm bodies loaded once per test process (crate-splits.md section 3).
 mw_testkit.workspace = true

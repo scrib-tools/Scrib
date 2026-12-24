@@ -331,6 +331,12 @@ impl DisplayPlan {
         }
     }
 
+    /// The next [`Self::step`] may change the window although nothing else changed: a size or a move is due, or the system has
+    /// not answered yet.
+    pub fn has_steps(&self) -> bool {
+        self.seen.is_none() || self.size_due || self.check_fit || self.move_due.is_some() || self.sent.is_some()
+    }
+
     /// The monitor the window was on is gone.
     pub fn monitor_lost(&mut self) {
         self.check_fit = true;

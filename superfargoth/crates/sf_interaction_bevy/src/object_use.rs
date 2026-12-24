@@ -34,6 +34,7 @@ use sf_interaction::activity::ActivityData;
 use sf_interaction::life::LifeTable;
 use sf_interaction::data::{DataIssue, Vocabulary};
 use sf_interaction::data::PoseFamilies;
+use sf_interaction::held_page::{self, HeldPage};
 use sf_interaction::mannerism::MannerismTable;
 use sf_interaction::object_use::{
     Bounds, CarryGates, GripHand, Hands, KeepRule, ObjectUse, ObjectUseTable, OnInterrupt, PropClass, PropMotion, Then, Toward, UseGrip,
@@ -57,7 +58,7 @@ pub struct ObjectUseChanged {
 
 /// The validated object-use records (`sf.interact.prop_class`, `sf.interact.use`, `sf.anim.hand_pose`,
 /// `sf.anim.hand_frame`), the activities over them (`sf.interact.activity`), the mannerisms (`sf.interact.mannerism`)
-/// and how the pose families' clips play (`sf.interact.clip_family`).
+/// how the pose families' clips play (`sf.interact.clip_family`), and the pages to hold (`sf.interact.page`).
 #[derive(Resource, Debug, Default)]
 pub struct ObjectUseData {
     table: Arc<ObjectUseTable>,
@@ -66,6 +67,7 @@ pub struct ObjectUseData {
     activity_records: Vec<(RecordId, ActivityData)>,
     mannerisms: Arc<MannerismTable>,
     poses: PoseFamilies,
+    pages: BTreeMap<RecordId, HeldPage>,
     issues: Vec<DataIssue>,
     generation: u64,
 }
@@ -80,11 +82,14 @@ impl ObjectUseData {
         let activity_records: Vec<_> = db.iter::<ActivityData>().map(|(id, d)| (id.clone(), d.clone())).collect();
         let (mannerisms, more) = MannerismTable::from_db(db);
         issues.extend(more);
+        let (pages, more) = held_page::from_db(db, &table);
+        issues.extend(more);
         self.issues = issues;
         let poses = PoseFamilies::from_db(db);
-        if *self.table == table && self.activity_records == activity_records && *self.mannerisms == mannerisms && self.poses == poses {
+        if *self.table == table && self.activity_records == activity_records && *self.mannerisms == mannerisms && self.poses == poses && self.pages == pages {
             return false;
         }
+        self.pages = pages;
         self.poses = poses;
         self.table = Arc::new(table);
         self.life = Arc::new(life);
@@ -116,6 +121,12 @@ impl ObjectUseData {
     #[must_use]
     pub fn poses(&self) -> &PoseFamilies {
         &self.poses
+    }
+
+    /// A page to hold, by id.
+    #[must_use]
+    pub fn page(&self, id: &RecordId) -> Option<&HeldPage> {
+        self.pages.get(id)
     }
 
     /// A use by id (`cup.drink`).

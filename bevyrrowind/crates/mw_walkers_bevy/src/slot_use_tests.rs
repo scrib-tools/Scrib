@@ -41,7 +41,7 @@ use sf_world::{Location, PlacementId};
 
 use super::drive_tests::{app_with, home, nav_ws, spawn_wanderer};
 use crate::directive_drive::DirectiveDrive;
-use crate::slot_use::{WalkerSlotUse, test_bases};
+use crate::slot_use::{SeatListsRead, WalkerSlotUse, test_bases};
 
 /// Fixed ticks per second (the harness's 60 Hz).
 pub(super) const HZ: usize = 60;
@@ -300,6 +300,23 @@ fn two_npcs_take_the_two_chairs_hold_the_loop_and_release_at_until() {
     }
     let claims = &app.world().resource::<InteractionClaims>().0;
     assert!(claims.claim_on(a).is_none() && claims.claim_on(b).is_none());
+}
+
+/// Who sits looks nothing up of what seats its body has clips for: that is asked at a pick and on the way in.
+#[test]
+fn who_sits_looks_up_no_seats() {
+    let mut app = app();
+    let read = |app: &App| app.world().resource::<SeatListsRead>().0;
+    spawn_wanderer(&mut app, &nav_ws(), home(), 3, 10);
+    let sitters = [spawn_user(&mut app, 1, Vec3::new(0.0, 0.0, 1.0)), spawn_user(&mut app, 2, Vec3::new(0.0, 0.0, -1.0))];
+    run_until_seated(&mut app, &sitters, 30).expect("both NPCs never sat");
+    let picked = read(&app);
+    assert!((4..20).contains(&picked), "a pick and a way in each, not every tick of the walk: {picked}");
+    for _ in 0..100 {
+        app.update();
+    }
+    assert_eq!(read(&app) - picked, 0, "looked up while they sit");
+    assert!(sitters.iter().all(|e| using(&app, *e).is_some() && loop_plays(&app, *e)), "they sit on");
 }
 
 #[test]

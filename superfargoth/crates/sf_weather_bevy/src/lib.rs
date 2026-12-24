@@ -60,7 +60,11 @@ mod surface;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod counts;
+#[cfg(test)]
 mod lightning_tests;
+#[cfg(test)]
+mod surface_tests;
 
 /// `sky.haze.scale`: x the weather's haze (aerosol density of the sky medium) after its hour curve and any
 /// [`WeatherOverrides::haze`]. A look knob over the records (cloud lab "Image" tab, WE-23): 1 = the weather's own.
@@ -114,7 +118,7 @@ pub const FOG_VALLEY: Def<bool> = def!(bool "sky.fog.valley" = true)
 /// This crate's tunables (the game catalog lists them).
 pub const TUNABLES: &[&dyn AnyDef] = &[
     &HAZE_SCALE, &FOG_SCALE, &FOG_PRECIP_LOCAL, &FOG_PRECIP_REACH, &FOG_VALLEY,
-    &BOLT_BRIGHTNESS, &BOLT_PX, &BOLT_NEAR, &BOLT_FAR, &CLOUD_GLOW, &CLOUD_GLOW_REACH, &MAX_FLASHES, &REDUCED, &REDUCED_LEVEL, &REDUCED_FLASHES,
+    &BOLT_BRIGHTNESS, &BOLT_PX, &BOLT_NEAR, &BOLT_FAR, &CLOUD_GLOW, &CLOUD_GLOW_REACH, &FLASH_MAX, &MAX_FLASHES, &REDUCED, &REDUCED_LEVEL, &REDUCED_FLASHES,
 ];
 
 /// [`HAZE_SCALE`], [`FOG_SCALE`], [`FOG_PRECIP_LOCAL`] and [`FOG_PRECIP_REACH`] as the apply systems read them.
@@ -272,6 +276,10 @@ pub enum WeatherSystems {
     Apply,
 }
 
+/// The flash and its bolts, in [`WeatherSystems::Apply`]: not run while there is no lightning.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct LightningSystems;
+
 impl Plugin for WeatherPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(WeatherRecords(self.book.clone()))
@@ -283,6 +291,8 @@ impl Plugin for WeatherPlugin {
             .init_resource::<WeatherStats>()
             .init_resource::<LightningFlash>()
             .init_resource::<LightningLook>()
+            .init_resource::<lightning::LightningDue>()
+            .init_resource::<lightning::BoltPool>()
             .add_message::<CallLightning>()
             .init_resource::<PrecipWind>()
             .init_resource::<WorldSurface>()
@@ -296,6 +306,7 @@ impl Plugin for WeatherPlugin {
                     .after(SkySystems::Clock)
                     .before(SkySystems::Apply),
             )
+            .configure_sets(Update, LightningSystems.after(WeatherSystems::Evaluate).run_if(lightning::lightning_waits))
             .add_systems(Update, (valley_switch, evaluate, update_map, surface::advance).chain().in_set(WeatherSystems::Evaluate))
             .add_systems(
                 Update,
@@ -304,7 +315,7 @@ impl Plugin for WeatherPlugin {
                     apply_clouds,
                     apply_fog,
                     apply_wind,
-                    (lightning::apply_lightning, (fx::apply_precip, lightning::draw_bolts)).chain(),
+                    (lightning::apply_lightning.in_set(LightningSystems), (fx::apply_precip, lightning::draw_bolts.in_set(LightningSystems))).chain(),
                     fx::emit_cues,
                 )
                     .in_set(WeatherSystems::Apply)

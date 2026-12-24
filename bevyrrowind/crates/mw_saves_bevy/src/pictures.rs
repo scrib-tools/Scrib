@@ -60,6 +60,11 @@ pub(crate) struct Shots {
 }
 
 impl Shots {
+    /// [`arrive`] has pictures to wait for or to drop.
+    pub(crate) fn pending(&self) -> bool {
+        !self.read.is_empty()
+    }
+
     /// `model` lists the saves of `listed`: those at hand go in, the others are read, the top row's first.
     pub(crate) fn show(&mut self, listed: BTreeMap<String, SavePicture>, model: &mut SaveLoadModel, folder: &Folder) {
         self.on = folder.with_pictures();
@@ -84,7 +89,7 @@ fn image(picture: Picture) -> Image {
 
 /// Pictures that were read go into their rows; with the screen closed they are dropped.
 pub(crate) fn arrive(mut shots: ResMut<Shots>, images: Option<ResMut<Assets<Image>>>, mut screens: Query<&mut SaveLoadScreen>) {
-    if shots.read.is_empty() {
+    if !shots.pending() {
         return;
     }
     let (Some(mut images), false) = (images, screens.is_empty()) else {
