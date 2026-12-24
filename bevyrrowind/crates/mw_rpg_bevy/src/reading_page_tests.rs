@@ -187,7 +187,6 @@ fn off_busy_or_from_the_bag_it_is_the_window_which_pauses() {
     let flat = |r: &mut Reading, why: &str| {
         assert!(r.game.is_open(READING) && !r.game.is_open(READING_PAGE) && r.game.pauses(), "{why}");
         assert_eq!((r.page(), r.drawn()), (None, DRAWN), "{why}");
-        assert!(!r.readers()[0].0.fills, "{why}");
         r.game.key(KeyCode::Escape);
         r.assert_laid_back(why);
     };

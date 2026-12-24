@@ -24,6 +24,9 @@ pub struct ScreenLabels {
     /// `journal-track`, `journal-untrack`: the button of an open quest.
     pub track: String,
     pub untrack: String,
+    /// `journal-empty`, `journal-none`: a diary without an entry, a list without a row.
+    pub journal_empty: String,
+    pub journal_none: String,
     /// `journal-tracked`: the followed quest's row (`{quest}` replaced).
     pub tracked: String,
     /// `book-prev`, `book-next`
@@ -158,6 +161,7 @@ pub struct ScreenLabels {
 }
 
 impl Default for ScreenLabels {
+    #[allow(clippy::too_many_lines)] // one line per word
     fn default() -> Self {
         let s = |t: &str| t.to_owned();
         Self {
@@ -173,6 +177,8 @@ impl Default for ScreenLabels {
             all: s("All"),
             track: s("Track this quest"),
             untrack: s("Stop tracking"),
+            journal_empty: s("Nothing written yet."),
+            journal_none: s("Nothing here yet."),
             tracked: s("{quest} (tracked)"),
             prev: s("<"),
             next: s(">"),

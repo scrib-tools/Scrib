@@ -62,7 +62,7 @@ dialogue-check-odds = { $stat }: { $band } { $percent }%
 dialogue-interjection = { $skill } - { $text }
 # How much the speaker likes you, beside its bar under the name (the words of sf_ui_screens ScreenLabels).
 dialogue-standing = { $value }/{ $highest }
-dialogue-persuasion-odds = [{ $percent }%] { $label }
+dialogue-persuasion-odds = { $percent } %
 dialogue-subtitle = { $name }: { $text }
 dialogue-item-added = { $item } has been added to your inventory.
 dialogue-item-added-many = { $count } { $item } have been added to your inventory.
@@ -820,6 +820,11 @@ item-magic-constant = Works while worn
 item-magic-charge = { $how }, charge { $charge }
 
 # The list services (mw_rpg_bevy dialogue/service_list_screen.rs)
+service-train-act = Learn
+service-train-note = Training takes { $n } hours.
+service-travel-act = Travel
+service-repair-act = Repair
+service-spells-act = Buy
 service-repair-empty = You have nothing that needs repair.
 service-repair-done = { $entry } repaired for { $price }.
 service-spells-empty = This person has nothing more to teach you.
@@ -940,6 +945,8 @@ legend-auto = Try your luck
 # screen above).
 dialogue-goodbye = Goodbye
 dialogue-journal-updated = Your journal has been updated.
+journal-empty = Nothing written yet.
+journal-none = Nothing here yet.
 journal-tab-journal = Journal
 journal-tab-quests = Quests
 journal-tab-topics = Topics
@@ -1021,6 +1028,11 @@ service-confirm-buy = Buy { $entry } for { $price }?
 service-bought = { $entry } bought for { $price }.
 service-too-expensive = Too expensive
 service-hours = { $n } h
+service-travel-time = Travel time
+service-level = Level
+service-level-change = { $from } to { $to }
+service-condition = Condition
+service-gold-left = Gold left
 service-empty = Nothing on offer.
 service-close = Close
 

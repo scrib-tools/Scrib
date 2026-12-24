@@ -135,6 +135,8 @@ pub struct ActionOption {
     pub id: ActionId,
     /// Display text, already localised by the host.
     pub label: String,
+    /// What stands beside the label (the odds, a price), already localised; often empty.
+    pub value: String,
     /// Disabled options are shown greyed and take no focus.
     pub enabled: bool,
 }
@@ -145,8 +147,16 @@ impl ActionOption {
         Self {
             id: ActionId::new(id),
             label: label.into(),
+            value: String::new(),
             enabled: true,
         }
+    }
+
+    /// Sets [`ActionOption::value`].
+    #[must_use]
+    pub fn with_value(mut self, value: impl Into<String>) -> Self {
+        self.value = value.into();
+        self
     }
 
     /// Sets [`ActionOption::enabled`].
@@ -161,12 +171,13 @@ impl ViewModel for ActionOption {
     const KIND: &'static str = "dialogue.action_option";
 
     fn fields() -> &'static [&'static str] {
-        &["label", "enabled"]
+        &["label", "value", "enabled"]
     }
 
     fn field(&self, name: &str) -> Option<UiValue> {
         match name {
             "label" => Some(self.label.as_str().into()),
+            "value" => Some(self.value.as_str().into()),
             "enabled" => Some(self.enabled.into()),
             _ => None,
         }
@@ -416,9 +427,10 @@ pub enum DialogueNav {
     /// Previous item in the focused region (clamped, no wrap).
     Prev,
     Next,
-    /// Into the text: the link cursor starts on the newest line that has a live link.
+    /// On an action button: the one before it. From the first, and from the list, into the text: the link cursor starts on
+    /// the newest line that has a live link.
     PrevRegion,
-    /// Back to the topic list (remembered row, or the row now at its index).
+    /// On an action button: the one after it. From the text: back to the list (remembered row, or the row now at its index).
     NextRegion,
     /// Activates the focused item.
     Confirm,
@@ -801,10 +813,13 @@ impl DialogueView {
                 None
             }
             DialogueNav::PrevRegion => {
-                self.enter_text();
+                if !self.step_action(false) {
+                    self.enter_text();
+                }
                 None
             }
             DialogueNav::NextRegion => {
+                self.step_action(true);
                 if matches!(self.focus, Some(DialogueFocus::Link { .. })) {
                     let target = self.list_fallback();
                     self.move_focus(Some(target), false);
@@ -817,9 +832,17 @@ impl DialogueView {
     /// Activates `target` (a click, or confirm on the focus): moves the focus there and
     /// returns the request. `None` when the target isn't live in this mode, and for an
     /// action with a submenu, which opens it (focus on its first enabled option). An option
-    /// closes the submenu (focus back on its button) and returns
-    /// `Action { action, option: Some(..) }`.
+    /// returns `Action { action, option: Some(..) }` and the submenu stays open, for another try.
+    /// While one is open its own button closes it and another button leaves it first, as pages do.
     pub fn activate(&mut self, target: DialogueFocus) -> Option<DialogueRequest> {
+        if let (Some(open), DialogueFocus::Action(action)) = (self.submenu.clone(), &target)
+            && self.action(action).is_some_and(DialogueAction::is_live)
+        {
+            self.close_submenu();
+            if open == *action {
+                return None;
+            }
+        }
         if !self.focus_valid(&target) {
             return None;
         }
@@ -838,9 +861,8 @@ impl DialogueView {
             }
             DialogueFocus::SubAction(option) => {
                 let option = option.clone();
-                let action = self.submenu.take()?;
-                self.version += 1;
-                self.move_focus(Some(DialogueFocus::Action(action.clone())), false);
+                let action = self.submenu.clone()?;
+                self.move_focus(Some(target.clone()), false);
                 return Some(DialogueRequest::Action {
                     action,
                     option: Some(option),
@@ -1011,14 +1033,14 @@ impl DialogueView {
         items
     }
 
-    /// Pickable rule options, live action buttons, then topic rows in display order, then
-    /// goodbye.
+    /// Pickable rule options, the first live action button (the buttons are one line: [`DialogueView::step_action`]
+    /// moves along it), then topic rows in display order, then goodbye.
     fn list_items(&mut self) -> Vec<DialogueFocus> {
         let mut items: Vec<DialogueFocus> = (0..self.options.len())
             .filter(|i| self.options[*i].enabled)
             .map(DialogueFocus::Option)
             .collect();
-        items.extend(self.live_actions().into_iter().map(DialogueFocus::Action));
+        items.extend(self.live_actions().into_iter().take(1).map(DialogueFocus::Action));
         items.extend(self.topics.view().iter().cloned().map(DialogueFocus::Topic));
         items.push(DialogueFocus::Goodbye);
         items
@@ -1185,6 +1207,20 @@ impl DialogueView {
         self.version += 1;
     }
 
+    /// Along the line of action buttons, clamped at its end; `false` where there is none before this one, or none has the focus.
+    fn step_action(&mut self, forward: bool) -> bool {
+        let Some(DialogueFocus::Action(at)) = &self.focus else {
+            return false;
+        };
+        let live = self.live_actions();
+        let Some(at) = live.iter().position(|a| a == at) else {
+            return false;
+        };
+        let to = if forward { (at + 1).min(live.len() - 1) } else if at == 0 { return false } else { at - 1 };
+        self.move_focus(Some(DialogueFocus::Action(live[to].clone())), false);
+        true
+    }
+
     fn step(&mut self, forward: bool) {
         let items = if let Some(open) = self.submenu.clone() {
             self.option_items(&open)
@@ -1202,15 +1238,23 @@ impl DialogueView {
         if items.is_empty() {
             return;
         }
+        let on_action = matches!(self.focus, Some(DialogueFocus::Action(_)));
         let target = match self
             .focus
             .as_ref()
-            .and_then(|f| items.iter().position(|i| i == f))
+            .and_then(|f| match f {
+                // Any button of the line counts as the line.
+                DialogueFocus::Action(_) => items.iter().position(|i| matches!(i, DialogueFocus::Action(_))),
+                _ => items.iter().position(|i| i == f),
+            })
         {
             Some(at) if forward => (at + 1).min(items.len() - 1),
             Some(at) => at.saturating_sub(1),
             None => 0,
         };
+        if on_action && matches!(items[target], DialogueFocus::Action(_)) {
+            return; // nothing above the line
+        }
         self.move_focus(Some(items[target].clone()), false);
     }
 

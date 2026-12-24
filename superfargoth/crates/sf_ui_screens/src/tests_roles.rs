@@ -105,21 +105,19 @@ fn roles_dialogue_survive_the_mode_class() {
     open_dialogue(&mut ui);
     ui.frames(3);
     // The sync rewrites the root's and Goodbye's classes (mode, disabled): the role stays.
-    assert_role(&mut ui, "sf-dialogue", role::WINDOW);
-    assert_role(&mut ui, "sf-dialogue-log", role::BOX);
-    assert_role(&mut ui, "sf-dialogue-side", role::BOX);
-    assert_role(&mut ui, "sf-dialogue-goodbye", role::FRAMED);
-    assert_bare(&mut ui, "sf-dialogue-topic");
+    assert_role(&mut ui, "sf-dialogue", role::SCREEN);
+    assert_role(&mut ui, "sf-dialogue-topic", role::ROW);
+    assert_role(&mut ui, "sf-dialogue-goodbye", role::ROW);
+    assert_bare(&mut ui, "sf-dialogue-log");
 }
 
 #[test]
 fn roles_journal() {
     let mut ui = Ui::new();
     open_journal(&mut ui);
-    assert_role(&mut ui, "sf-journal-index", role::WINDOW);
-    // The book is drawn by its own art, not a frame.
+    // The book is drawn by its own art on a dark ground, not framed.
     assert_bare(&mut ui, "sf-journal");
-    assert_bare(&mut ui, "sf-journal-book");
+    assert_bare(&mut ui, "sf-journal-leaf");
 }
 
 #[test]
