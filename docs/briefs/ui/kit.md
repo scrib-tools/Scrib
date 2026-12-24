@@ -24,7 +24,10 @@ the main menu `modern`, whose automatic background never enlarges the small vide
   Baldur's Gate 3 could be opened: their hosts are blocked here.
 
 ## Next, in this order
-1. The pull request from `claude/ui` into `main`. **None is open.** The coordination runs CI by hand on `ci/ui1` (run 51673228577): read its verdict first, repair what is red.
+1. The pull request from `claude/ui` into `main`. **None is open.** The coordination ran CI by hand on `ci/ui1` (run 51673228577): red in `mw_exterior_bevy`, two tests that
+   want the old words of the save list. `continue_names_and_pictures_the_newest_save` is repaired here.
+   **For `pause` (lane `solid`):** `save_new_load_and_delete_from_the_pause_menu` (`pause_menu.rs`:1418) wants " · " after the date; the row ends with the date now.
+   Open the pull request when that is in; it starts one CI run.
 2. A row with a small picture at its start; a large picture beside a title (asked by `magic`).
 3. The footers of the bag, the worn view and the crate draw their own hints: these cannot be clicked. `LegendKey` on a hint's root does it.
 4. The lanes' own workarounds for `kit::row` (`flex_grow: 1`, `flex_basis: 0` in `dialogue.rs`, `rest_screen.rs`, `list_screen.rs`) can go: the kit has it.
