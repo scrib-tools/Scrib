@@ -1,15 +1,27 @@
 # Lamp shadows only where one sees them: state (branch `claude/after-lamps`, lane gaps)
 
-**Claimed, nothing built, no code read yet.** CI never ran.
+**The row:** `NEXT.md` "lamps" on `claude/orders`. CI never ran. Merge state: see the end.
 
-**The row:** `NEXT.md` "lamps" on `claude/orders`; ROADMAP 1.23 in `bevyrrowind/docs/archive/ROADMAP-to-2026-12-21.md`:93. Slice (b) there is the choice: which lamps get a shadow, by how
-much their light shows beside sun and sky at the place it falls, and by how much of the screen it covers. Slice (a) is a measurement for the laptop.
+**Slice 1 built, off** (`shadow.lamp.day_gate.by_sight`; spec `superfargoth/docs/specs/local-shadows.md` 3.8): the day gate existed and is on, but it took every lamp for a
+white one and left the sky's light out, so strong warm lamps kept shadow maps at noon (BG-120). By sight it counts both and ranks lamps by how far their shadows are seen. Night
+and rooms without a sky pick as before. The light of a lamp never changes. New gauge and log field `local_shadows/gated`.
 
-**Read first:** `superfargoth/docs/specs/local-shadows.md` 3.2 (the one rule), 3.4 (queue and budget), 5 (tunables); `docs/ledger/shadows.md` "Standing facts"; in `docs/bugs.md`:
-- BG-120: lamps cast shadows at noon, although `shadow.lamp.day_gate` is meant to stop it. Find out why before building anything new.
-- BG-74: the owner refused a short reach without shadows on 2026-11-05 (towns got darker). Do not bring it back.
-- BG-11: lamps of equal weight can swap shadows, since ties go by query order. BG-4: at night lamp shadows on buildings appear only within about 10 m.
+**Try it:** `bevyrrowind scene level-shadow-lab-lamp-day` (noon), Tab switches new and old (check SH-54). In a town by day: `ab shadow.lamp.day_gate.by_sight true,false`.
 
-**Not checked:** whether slice (c), still casters kept per lamp, is already built by local shadows v2. Search the code first.
+**Nobody has seen it, no milliseconds measured.** Tested with made-up lamps only.
 
-**Proof without a graphics card:** headless tests of the choice over made-up lamps: noon, dusk, night, indoors, ties, a walk past a row of lamps without flicker. No milliseconds claimed.
+**For the laptop:** `balmora_walk` at noon, both arms: `local_shadows/lights` and `gated` (was 7 lamps). Are those 7 such lamps? List their radius and colour: not checked, needs the install.
+
+**Next slices, smallest first**
+1. The place a shadow falls: the gate looks 2 m from the lamp (`shadow.lamp.day_gate.receiver_m`). A street lamp 5 m up lights the ground four to six times weaker. A component with the
+   metres to the ground below, filled by the game or the level host from its ground heights, used where it is larger than 2 m.
+2. A lamp under a roof by day: compared with the open sun today, so it can lose a shadow one would see. Needs to know that the sun does not reach it.
+3. Slice (c) of the row, still casters kept per lamp: **already built** by local shadows v2 (static atlas; a clean face draws nothing). Do not build it again.
+4. BG-11, lamps of equal weight swap: `pick_shadowed` breaks ties by query order and a holder counts 1.25 times. Look at whether it still happens at the budget's edge before changing it.
+   BG-74 (no short reach without a shadow) stays as the owner decided. BG-4 waits for its look (SH-38).
+
+**Lines to add when merged.** BG-120: "fix built, off (`shadow.lamp.day_gate.by_sight`): the gate ignored a lamp's colour and the sky's light; look SH-54, count on `balmora_walk` open".
+CHANGELOG: "Lamps by day: a switch leaves out the lamp shadows the sun drowns (`shadow.lamp.day_gate.by_sight`, off; scene `level-shadow-lab-lamp-day`)."
+ROADMAP 1.23 (b): "[~] built, off, look SH-54 and measurement open".
+
+**Machine:** `libwayland-dev libxkbcommon-dev libudev-dev libasound2-dev`; the first Bevy build takes a good quarter of an hour on 4 cores.

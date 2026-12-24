@@ -36,7 +36,7 @@ use sf_tunables::{AnyDef, Cost, Def, Effect, FeatureSwitch, Group, Id, Lifetime,
 use sf_tunables_bevy::{TunableSystems, Tunables, TunablesAppExt};
 
 use crate::shadow_budget::{
-    BATCHED_PASS, DAY_GATE, DAY_GATE_CONTRAST, DAY_GATE_RECEIVER, FACE_CULL, LAMP_CONTACT, LAMP_COUNT, LAMP_FADE,
+    BATCHED_PASS, DAY_GATE, DAY_GATE_BY_SIGHT, DAY_GATE_CONTRAST, DAY_GATE_RECEIVER, FACE_CULL, LAMP_CONTACT, LAMP_COUNT, LAMP_FADE,
     LAMP_FADE_TIME, LAMP_HYSTERESIS, LAMP_MAP_SIZE,
 };
 use crate::{
@@ -241,6 +241,7 @@ impl Plugin for ShadowQualityPlugin {
         bind(app, &LAMP_CONTACT, |b: &mut PointShadowBudget, v| b.contact_shadows = v);
         bind(app, &DAY_GATE, |b: &mut PointShadowBudget, v| b.contrast_gate.enabled = v);
         bind(app, &DAY_GATE_RECEIVER, |b: &mut PointShadowBudget, v| b.contrast_gate.receiver_distance = v);
+        bind(app, &DAY_GATE_BY_SIGHT, |b: &mut PointShadowBudget, v| b.contrast_gate.by_sight = v);
         bind(app, &DAY_GATE_CONTRAST, |b: &mut PointShadowBudget, [off, full]| {
             (b.contrast_gate.contrast_off, b.contrast_gate.contrast_full) = (off, full);
         });

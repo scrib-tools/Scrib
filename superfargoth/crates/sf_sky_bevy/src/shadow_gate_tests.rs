@@ -104,7 +104,7 @@ fn gate_is_on_by_default() {
 /// contrast counts `1 / hysteresis` times, so it keeps its map a little below the threshold.
 #[test]
 fn gate_weight_band_and_hysteresis() {
-    let gate = ShadowContrastGate { enabled: true, receiver_distance: 2.0, contrast_off: 0.05, contrast_full: 0.15 };
+    let gate = ShadowContrastGate { enabled: true, receiver_distance: 2.0, contrast_off: 0.05, contrast_full: 0.15, by_sight: false };
     assert!(gate.weight(0.05, false, 0.8).abs() < 1e-6);
     assert!((gate.weight(0.10, false, 0.8) - 0.5).abs() < 1e-5);
     assert!((gate.weight(0.15, false, 0.8) - 1.0).abs() < 1e-6);
@@ -181,4 +181,50 @@ fn dusk_fades_smoothly() {
     let lights = run(hour, true, true);
     let (on, fade) = lights[0];
     assert!(on && fade > 0.0 && fade < 1.0, "at {hour:.2} h: {lights:?}");
+}
+
+/// Warm lamps of a town (BG-120): `lumens` each and the colour of a flame, by the gate's two ways of looking.
+fn town(hour: f64, lumens: f32, by_sight: bool) -> Vec<(bool, f32)> {
+    let contrast_gate = ShadowContrastGate { enabled: true, by_sight, ..ShadowContrastGate::default() };
+    let budget = PointShadowBudget { max: 2, fade_time: 0.0, contrast_gate, ..PointShadowBudget::default() };
+    let (mut app, lights) = gate_app(hour, budget, true);
+    for e in &lights {
+        let mut light = app.world_mut().get_mut::<bevy_light::PointLight>(*e).expect("light");
+        light.intensity = lumens;
+        light.color = bevy_color::Color::linear_rgb(1.0, 0.45, 0.1);
+    }
+    for _ in 0..4 {
+        app.update();
+    }
+    state(&app, &lights)
+}
+
+/// BG-120: a strong warm lamp passed the gate at noon, since it was taken for a white one and the sky's light was left
+/// out. By sight it holds no map there; at night both ways shadow the same lamps at the same strength.
+#[test]
+fn by_sight_a_strong_warm_lamp_holds_no_map_at_noon() {
+    let lumens = 300_000.0;
+    let before = town(12.0, lumens, false);
+    assert!(before.iter().any(|(on, _)| *on), "the case is real: {before:?}");
+    let seen = town(12.0, lumens, true);
+    assert!(seen.iter().all(|(on, fade)| !on && *fade == 0.0), "{seen:?}");
+    let night = town(0.0, lumens, true);
+    assert_eq!(night, town(0.0, lumens, false));
+    assert_eq!(night.iter().filter(|(on, _)| *on).count(), 2);
+}
+
+/// The switch works through its tunable, live.
+#[test]
+fn by_sight_is_a_live_switch() {
+    use sf_tunables::Type;
+    let budget = PointShadowBudget { max: 2, fade_time: 0.0, ..PointShadowBudget::default() };
+    let (mut app, _) = gate_app(12.0, budget, true);
+    app.add_plugins(ShadowQualityPlugin);
+    app.update();
+    assert!(!app.world().resource::<PointShadowBudget>().contrast_gate.by_sight, "off until the owner has looked");
+    let mut tunables = app.world_mut().resource_mut::<sf_tunables_bevy::Tunables>();
+    let id = tunables.id_of(&DAY_GATE_BY_SIGHT).expect("registered");
+    tunables.set(id.untyped(), true.to_value()).expect("bool");
+    app.update();
+    assert!(app.world().resource::<PointShadowBudget>().contrast_gate.by_sight);
 }

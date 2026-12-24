@@ -90,6 +90,8 @@ Everything else is unshadowed.
   (`Guess`, Weber ~2 % raised for textured frames), holders' c counts 1/hysteresis times; weight 0 = no map. Noon: none;
   night: identical pick. Never touches a lamp's intensity (`ShadowReach` still blends range by shadow strength; the
   game's two reaches are equal). Switch: `BEVYRROWIND_LAMP_DAY_GATE=1` (`render.rs:24`).
+  `shadow.lamp.day_gate.by_sight` (off, look SH-54, BG-120; `sf_sky/src/lamp_sight.rs`): counts the lamp's colour and the sky's fill, and
+  ranks by how far a lamp's shadows are seen instead of by its range (the same at night). Gauge `local_shadows/gated` = lamps the gate left out.
 - **Face culling (on by default (owner 2026-11-17), night walk -0.46 ms; ROADMAP 1.25 CW-3b).** Vendored own patch "point shadow face culling":
   `point_shadow_faces_seen` (`superfargoth/vendor/bevy_pbr/src/render/point_face_cull.rs:83`) keeps a cube face only if
   its 90° pyramid (out to the range, widened by `shadow.lamp.face_cull.margin_deg` = 2°, `sf_sky_bevy/src/shadow_budget.rs:124`,

@@ -192,6 +192,20 @@ Keeping a fixture out of its own light: per-mesh cast-shadow off (Unity `Rendere
 and nearby geometry, such as a lamp's enclosure mesh" (Epic, point-lights doc). `LampEnclosure` is the per-light
 exclusion, limited to the enclosure, so the bracket still shadows this light and the glass still shadows other lights.
 
+### 3.8 By day: only shadows an eye sees (BG-120, 2026-12-25)
+
+A shadow takes away the lamp's own light and nothing else, so it shows by the lamp's share of all the light at the place it falls.
+The day gate (`shadow.lamp.day_gate`, on since 2026-11-17) asks that 2 m from the lamp and drops the map below a share of 5 %. It took
+every lamp for a white one and left the sky's light out, so strong warm lamps passed it at noon.
+`shadow.lamp.day_gate.by_sight` (`sf_sky/src/lamp_sight.rs`, off until the owner's look):
+- the lamp's lumens count times its colour's luminance, as the shader lights with them;
+- around it count the sun and moon under the clouds, the sky they light (`SkyLight::sky_fill`) and the flat ambient with the cloud deck's light;
+- a lamp ranks by how far its shadows are seen (`seen_to`: where the share falls to the gate's lower bound), not by its range. In the dark
+  that is the range, so night and rooms without a sky pick as before.
+
+Not in it: a lamp under a roof is still compared with the open sun, so it can lose a shadow one would see there; the real distance from a lamp to the ground.
+Smaller design, decided by the agents, owner to confirm.
+
 ## 4. Deleted (L4)
 
 The stock cube path's shadow patches in the vendored `light.rs` (per-face hashing, 1-light LRU, moved vote,
@@ -210,6 +224,7 @@ available, unpatched, for a game that runs with the atlas off.
 | `shadow.lamp.static_faces_per_frame` | faces | 1-384 (no limit) | 384 until 4 is measured | Guess; about 0.5 ms of render thread a face (ledger 2026-12-23, BG-356) |
 | `shadow.lamp.atlas.fit_fill` | ratio | 0.5-1 | 0.875 | Guess: room for resizes + buddy fragmentation (URP fits at 100 %, repacking every frame) |
 | `shadow.lamp.atlas.fit_hysteresis` | ratio | 1-4 | 1.5 | Guess (Godot's tolerance is time, 500 ms, `light_storage.h:368`; a timer is out here) |
+| `shadow.lamp.day_gate.by_sight` | bool | | off | switch: §3.8 vs the old gate (BG-120) |
 | `shadow.lamp.queue_floor` | ratio | 0.001-1 | 0.02 | Guess: bounds a wait to ~50 frames (§3.4) |
 | `shadow.lamp.atlas.tier_hysteresis` (kept) | octaves | 0-1 | as built | Makepad `desired_tile` |
 | `shadow.lamp.atlas.static_size`, `.live_size`, `.max_tile_px` (kept) | px | | as built | preset data |

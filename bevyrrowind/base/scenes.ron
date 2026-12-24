@@ -1302,6 +1302,17 @@
             ab: (set: "shadow.lamp.cache.settle_handover", a: (value: "true", label: "hand-over"), b: (value: "false", label: "old put-down")),
         ),
         (
+            name: "level-shadow-lab-lamp-day",
+            level: "shadow-lab",
+            camera: "lantern",
+            hour: 12.0,
+            description: "BG-120: the lantern corner of the shadow lab at clear noon, a street light in front of a wall, two crates, a stool and a post; Tab switches live which lamps are worth a shadow map by day",
+            look_for: "the lamp's own shadows on the wall and ground beside the sun's: new rule (A) leaves them out where the sun drowns them, old rule (B) may still draw them; the light on the wall itself must stay the same",
+            flags: ["--weather", "clear"],
+            checks: ["SH-54"],
+            ab: (set: "shadow.lamp.day_gate.by_sight", a: (value: "true", label: "lamps by what the eye sees"), b: (value: "false", label: "old rule")),
+        ),
+        (
             name: "level-shadow-lab-lantern-v2",
             level: "shadow-lab",
             camera: "lantern",

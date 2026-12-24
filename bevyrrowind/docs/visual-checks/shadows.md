@@ -9,6 +9,13 @@ and added a terrain far shadow past them. Screenshots: `shots\shadows\`
 (`before_*`, `after_*`, `north_1830_on/off.png`). Cost measured +2.5 ms at
 1440p (over budget; being cut).
 
+### SH-54: A lamp at noon (`bevyrrowind scene level-shadow-lab-lamp-day`, 12:00, clear; BG-120, built 2026-12-25, off by default)
+- Kind: test scene. Tab switches live: A = lamps judged by what the eye sees (`shadow.lamp.day_gate.by_sight`), B = the old rule.
+- Look for: the wall, crates and stool in front of the lamp while switching.
+- Questions: (1) do you see any difference between A and B? (2) does the lamp's light itself stay the same?
+- Reached: `by_sight_a_strong_warm_lamp_holds_no_map_at_noon` (`sf_sky_bevy`), made-up lamps; not the street light of this level.
+- Status: awaiting owner. Not run in the game yet.
+
 ### SH-53: Sun shadows glide while the sun turns (`bevyrrowind scene level-sun-turn`, 15:30, clear; BG-522, built 2026-12-23, off by default)
 - Kind: test scene. Insert opens the panel: first row = what the shadow texels turn about (`shadow.sun.anchor`), second = how far the sun turns at once (`shadow.sun.step_deg`).
 - Look for: stand still at the posts; first the game as it is (a jump about every second), then the camera setting with 0.02 and with 0.

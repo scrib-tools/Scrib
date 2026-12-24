@@ -761,6 +761,7 @@ fn publish(counters: &DiagCounters, s: &LocalShadowsStats) {
         ("casters", s.casters),
         ("candidates", s.budget.candidates),
         ("edge_faded", s.budget.edge_faded),
+        ("gated", s.budget.gated),
     ] {
         counters.set_named(&format!("local_shadows/{name}"), count, f64::from(value));
     }
@@ -773,7 +774,7 @@ fn publish(counters: &DiagCounters, s: &LocalShadowsStats) {
 fn log_frame(s: &LocalShadowsStats) {
     let f = &s.frame;
     log::debug!(
-        "local shadows: lights={} ready={} draws static={} dynamic={} cost={} queued={} oldest_wait={} unconfirmed={} downsized={} no_tile={} fill static={:.0}% live={:.0}% casters={} scans={} candidates={} picked={} edge_faded={}",
+        "local shadows: lights={} ready={} draws static={} dynamic={} cost={} queued={} oldest_wait={} unconfirmed={} downsized={} no_tile={} fill static={:.0}% live={:.0}% casters={} scans={} candidates={} picked={} edge_faded={} gated={}",
         f.lights,
         f.ready_lights,
         f.static_draws,
@@ -791,5 +792,6 @@ fn log_frame(s: &LocalShadowsStats) {
         s.budget.candidates,
         s.budget.picked,
         s.budget.edge_faded,
+        s.budget.gated,
     );
 }
