@@ -135,7 +135,14 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   (`mw_player_bevy/src/combat.rs` `load_sheet`, `windows::cook_sheet`). **Step-in** (C4w): a `Step` Clip window (cooked `Min Attack`..`Hit`) closes the root along the facing toward the lock / soft-aim target, to `stop` short, at most `max` (`sf_action/src/step.rs` `step_in`); Morrowind's cook sets `stop` per swing kind where its blade already lands (slash 1.4, thrust 1.7, chop 1.1 m), and a blade that lands from nearer ends it there (`Sense::held_stop`: the measured `blade_reach` less `combat.step.reach_inset_m`, `sf_combat_bevy/src/lock.rs`, BG-455), and `max` 0.4 m, its speed cap (BG-123). **Live retune** (C-G): `combat::CombatTuning` (clip source retimed / raw, hit feel, cook params) re-cooks the sheet in play (`retune_sheet`); the `level-sparring` lab (`mw_exterior_bevy/src/level/sparring_lab.rs`) drives it with K / N and the live `mw.combat.clips.*` tunables. **Hit feel** (C29, `sf_combat/src/feel.rs`): a landed hit's hit-stop comes from the row's `stop`, else
   the hit feel table by the attacker's weight class (`Outcome.feel`, else the sheet's `defaults.feel`) and tier, x0.8
   guarded; `sf_combat_bevy/src/feel.rs` turns `HitLanded` into a `HitFeelCue`, the player camera's trauma, a
-  first-person attacker's view kick (`sf_camera::ViewKick`) and gamepad rumble (presentation only).
+  first-person attacker's view kick (`sf_camera::ViewKick`) and gamepad rumble (presentation only). Its numbers are
+  `CombatTuning::feel`, copied into the table each time they change (`mw_player_bevy/src/combat.rs` `follow_tuning`).
+  **Flinch** (`combat.flinch.enabled`, off; BG-195): an unguarded hit poise holds against (`Tier::Additive`) forces no move; it puts a
+  `Flinching` on whoever was struck (`sf_combat_bevy/src/flinch.rs`, numbers `sf_combat/src/flinch.rs`), weaker in an own swing.
+  `mw_player_bevy/src/flinch.rs` writes its weights into the graph's `flinch.front|back|left|right`: offset poses over everything else,
+  from the chest up. Which clip and which moment of it: the graph file, `Hit1@offset35` (the pose 35 % in, as the change from the
+  first). The first-person arms take the weights from the body; the view tilts (`PlayerCamera::set_tilt`), not `Command.view` nor
+  `CameraPose::aim`. A graph without those poses (creatures) kicks `HitReact`.
   **Without clips**: a weapon's path is a text file of timed points per slot (`sf_combat/src/socket_path.rs`
   `SocketTracks::from_ron`), and `StandardCombat` (`sf_combat_bevy/src/standard.rs`) is the engine's rules as a resource
   (`sf_sample/src/fight.rs` uses both).

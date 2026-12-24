@@ -348,7 +348,7 @@ pub fn register_tunables(app: &mut App) {
 
 /// Copies the live tunables ([`live_tunables`]) into [`CombatTuning`] when the store changed (and on
 /// the first frame, so the builtin mod's values replace the declared defaults).
-#[allow(clippy::needless_pass_by_value)] // system parameters
+#[allow(clippy::too_many_arguments, clippy::needless_pass_by_value)] // system parameters
 pub fn read_tunables(
     tunables: Option<Res<sf_console_bevy::sf_tunables_bevy::Tunables>>,
     mut tuning: ResMut<CombatTuning>,
@@ -356,6 +356,7 @@ pub fn read_tunables(
     thud: Option<ResMut<sf_combat_bevy::ThudFeel>>,
     (npc, difficulty): (Option<ResMut<sf_combat_bevy::npc::NpcTuning>>, Option<ResMut<sf_combat_bevy::settings::CombatDifficulty>>),
     (data, lock): (Option<ResMut<CombatData>>, Option<ResMut<sf_combat_bevy::LockConfig>>),
+    flinch: Option<ResMut<sf_combat_bevy::FlinchFeel>>,
     mut seen: Local<Option<u64>>,
 ) {
     let Some(tunables) = tunables else { return };
@@ -388,6 +389,9 @@ pub fn read_tunables(
         if data.lean != lean {
             data.lean = lean;
         }
+    }
+    if let Some(mut flinch) = flinch {
+        flinch.set_if_neq(sf_combat_bevy::FlinchFeel(sf_combat::FlinchTuning::from_values(switch(&sf_combat::flinch::ENABLED), read)));
     }
     if let Some(mut difficulty) = difficulty {
         let on = switch(&sf_combat::difficulty::EARLY_BUFFER);

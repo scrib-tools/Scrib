@@ -49,6 +49,7 @@ use sf_coords::WorldPos;
 pub mod bar_nodes;
 pub mod bars;
 pub mod feel;
+pub mod flinch;
 pub mod lock;
 pub mod marker;
 pub mod npc;
@@ -70,6 +71,8 @@ mod tests_bars;
 #[cfg(test)]
 mod tests_burst;
 #[cfg(test)]
+mod tests_flinch;
+#[cfg(test)]
 mod tests_lock;
 #[cfg(test)]
 mod tests_marker;
@@ -88,6 +91,7 @@ mod tests_settings;
 
 pub use bar_nodes::{BarKind, EnemyBarNode, EnemyBarStyle};
 pub use bars::{BossBar, BossBarView, CombatHudSettings, EnemyBars, EnemyBarsPlugin, EnemyBarsTuning, TargetBar};
+pub use flinch::{FlinchFeel, FlinchSystems, Flinching};
 pub use feel::{HitFeelCue, HitFeelSettings, HitMaterial, StruckMaterial, ThudFeel};
 pub use lock::{LockConfig, LockOnAction, LockOwner, SfLockOnPlugin, spawn_lock_action};
 pub use standard::StandardCombat;
@@ -143,13 +147,15 @@ impl<R: CombatRules + Resource> Plugin for SfCombatPlugin<R> {
             .add_message::<LandShot>()
             .init_resource::<HitFeelSettings>()
             .init_resource::<ThudFeel>()
+            .init_resource::<FlinchFeel>()
             .add_message::<HitFeelCue>()
             .add_message::<bevy_input::gamepad::GamepadRumbleRequest>()
             .configure_sets(FixedUpdate, CombatSystems::Gate.after(ActionSystems::Command).before(ActionSystems::Step))
             .configure_sets(FixedUpdate, (CombatSystems::Stats, CombatSystems::Step, CombatSystems::Apply).chain().after(ActionSystems::Move))
             .add_systems(FixedUpdate, gate::<R>.in_set(CombatSystems::Gate))
             .add_systems(FixedUpdate, step::<R>.in_set(CombatSystems::Step))
-            .add_systems(FixedUpdate, (feel::hit_feel.run_if(rest::struck), feel::thuds.run_if(rest::rumbles)).in_set(CombatSystems::Apply));
+            .add_systems(FixedUpdate, (feel::hit_feel.run_if(rest::struck), feel::thuds.run_if(rest::rumbles), flinch::start.run_if(rest::struck)).in_set(CombatSystems::Apply))
+            .add_systems(bevy_app::Update, flinch::run.in_set(FlinchSystems).run_if(any_with_component::<Flinching>));
         // Only where Bevy's gizmo plugin runs (`GizmoConfigStore`): a headless app or test built
         // with `debug` (`--all-features`) has none, and `Gizmos` would fail validation.
         app.init_resource::<CombatGizmos>();

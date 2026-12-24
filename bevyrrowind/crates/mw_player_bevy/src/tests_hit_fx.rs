@@ -49,7 +49,7 @@ fn records(text: &str) -> Arc<RecordDb> {
 }
 
 /// The armed player, its sword drawn, and an NPC fighter before it.
-fn fight() -> (App, Entity, Entity) {
+pub(crate) fn fight() -> (App, Entity, Entity) {
     let (mut app, player) = armed_with(|app| {
         hit_feel::add(app, Some(records("[]")));
         app.init_resource::<Asked>().add_systems(Last, |mut m: MessageReader<FxRequest>, mut asked: ResMut<Asked>| {
@@ -98,7 +98,7 @@ fn feel_row_picks_the_effect() {
 }
 
 /// Sets a tunable as a mod or the console does.
-fn set(app: &mut App, name: &str, value: sf_console_bevy::sf_tunables_bevy::Value) {
+pub(crate) fn set(app: &mut App, name: &str, value: sf_console_bevy::sf_tunables_bevy::Value) {
     let mut t = app.world_mut().resource_mut::<Tunables>();
     let id = t.id(name).unwrap_or_else(|| panic!("{name} is registered"));
     t.set_by(id, value, SetBy::Console).unwrap();

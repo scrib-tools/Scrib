@@ -336,13 +336,16 @@ Reachable: `mw_combat` `tests::roll::the_sword_rolls_by_load_class`; `sf_action_
   (3) Turn 45 against 30 degrees: does a blow at somebody half beside you turn to them without feeling pulled? (4) Early click on: does clicking a
   little too fast still give the full chain of three? (5) First person, "blows go up and down with the look" on: look at the low one and strike,
   then look straight ahead and strike: does the first land and the second pass over, and does the blade hit where you look? Off again: better or worse?
+  (6) Light hits that show (`combat.flinch.enabled`, on in the scene; run `bevyrrowind bake` first). Armour tab: Dummy armour "full heavy", My armour
+  "ebony"; partner fights on. Does the dummy's upper body give at each light hit, away from the blow, while its swing goes on and its feet stay?
+  Do you see it on yourself in third person, and in first person on arms and view, without your aim being pulled? Too much, too little?
 - Known: in first person with that switch on the lean no longer finds the target for you; you aim. Somebody more than 45 degrees beside is still
   missed. The early click is also a player's option; the panel switches it on without
   touching that option, and with the option on the panel cannot switch it off.
 - Log: `combat hit` / `combat whiff` with height, depth and side.
 - Reach: `mw_exterior_bevy` `level/sparring_heights_tests.rs` walks to both and strikes once (light1, a made-up blade path) in both views: with the lean
   both land, without it the high one does and the low one does not; in first person with the look's switch, looking at the low one lands and looking
-  ahead does not. Status: awaiting owner.
+  ahead does not. Light hits: `sf_combat_bevy/src/tests_flinch.rs`, `mw_player_bevy/src/tests_flinch.rs` (both views). Status: awaiting owner.
 
 ## CB-WORDS: spells made of words (magic.md M1)
 
