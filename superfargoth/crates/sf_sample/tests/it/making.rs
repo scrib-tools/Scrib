@@ -189,7 +189,7 @@ fn a_closed_screen_costs_nothing() {
 fn wrong_records_are_told_at_the_start() {
     for (record, says) in [
         (r#"[patch(kind: "sample.table", id: "sample/pot", set: {"way": "test/none"})]"#, "sample/pot: `way` names no way of making: `test/none`"),
-        (r#"[patch(kind: "sf.craft.way", id: "sample/cooking", set: {"otherwise": None})]"#, "sample/pot: the way `sample/cooking` has no `otherwise`"),
+        (r#"[patch(kind: "sf.craft.way", id: "sample/joining", set: {"otherwise": None})]"#, "sample/bench: the way `sample/joining` has no `otherwise`"),
         (r#"[patch(kind: "sf.craft.outcome", id: "sample/meal", set: {"item": "test/none"})]"#, "`sample/meal`: there is no item `test/none`"),
         (r#"[patch(kind: "sf.craft.power", id: "sample/heals", set: {"step": 0})]"#, "sf.craft.power `sample/heals`: `step`"),
         (r#"[patch(kind: "sample.table", id: "sample/pot", set: {"interact": "test/none"})]"#, "sample/pot: `interact` names no kind"),
@@ -201,6 +201,10 @@ fn wrong_records_are_told_at_the_start() {
         let told = SamplePlugin::new(content).err().expect("it is refused");
         assert!(told.contains(says), "{told}");
     }
+    let mut content = Content::load("making").expect("the sample's files load");
+    content.items.0.get_mut(&RecordId::new("sample/warmpage")).expect("the page").page = Some("test/none".into());
+    let told = SamplePlugin::new(content).err().expect("it is refused");
+    assert_eq!(told, "sample/warmpage: `page` names no page: `test/none`");
 }
 
 /// A way, a table, things, what they are, what comes out and what it does, and a level: files of a mod, no code.
@@ -236,4 +240,54 @@ fn a_fifth_kind_is_files_alone() {
     assert_eq!(run.model().note, "You made: dye/ink");
     assert_eq!(run.pieces("dye/ink"), [(1, power("dye/stains", 4.0))]);
     assert_eq!(run.app.world().resource::<Book>().0.pages().next().map(|(way, ..)| way.clone()), Some(RecordId::new("dye/dyeing")));
+}
+
+/// Pages of a mod, one lying in the level and one in a chest: files, no code.
+#[test]
+fn a_page_found_is_read_once_and_stays_in_the_notebook() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let item = |id: &str, page: &str| format!(r#"define(kind: "sample.item", id: "{id}", value: (name: "{id}", interact: "sample/item", shape: Box(size: (0.2, 0.1, 0.2)), hold: (0.4, 0.8, 0.2), page: Some("{page}"))),"#);
+    let records = format!(r#"[{}{}
+        define(kind: "sf.craft.page", id: "leaf/one", value: (way: "sample/cooking", items: ["sample/slowsalt", "sample/rootle", "sample/emberleaf"])),
+        define(kind: "sf.craft.page", id: "leaf/two", value: (way: "sample/joining", items: ["sample/reed", "sample/barb"])),
+        patch(kind: "sf.rpg.loot", id: "sample/chest", set: {{"entries": {{"page": (item: "leaf/second")}}}}),
+    ]"#, item("leaf/first", "leaf/one"), item("leaf/second", "leaf/two")); // content: code (test fixture)
+    let level = r#"(name: "leaf", cameras: [(name: "overview", eye: (5.0, 5.0, 5.0), target: (0.0, 0.0, 0.0))], spawns: [(name: "start", at: (0.0, 0.2, 4.0))],
+        placed: [(id: "leaf/first", at: (0.0, 0.0, 3.2)), (id: "sample/chest", at: (0.0, 0.0, 0.5))],
+        objects: [(name: "ground", shape: Ground(size: (20.0, 20.0)), at: (0.0, 0.0, 0.0))])"#; // content: code (test fixture)
+    let toml = "id = \"leaf\"\nname = \"Leaf\"\nversion = \"0.1.0\"\n[dependencies]\nsample = \"0.1\"\n[content]\nassets = [\"assets\"]\nrecords = [\"records/\"]\n";
+    for (path, text) in [("mod.toml", toml), ("assets/records/leaf.ron", &records), ("assets/levels/leaf.ron", level)] {
+        let path = folder.path().join(path);
+        std::fs::create_dir_all(path.parent().expect("in the folder")).expect("a folder");
+        std::fs::write(path, text).expect("it is written");
+    }
+    let saves = tempfile::tempdir().expect("a folder");
+    let load = || Run::at_home(saves.path(), Content::load_mod(folder.path(), "leaf").expect("it loads"));
+    let pages = |run: &Run| run.app.world().resource::<Book>().0.pages().map(|(way, _, page)| (way.to_string(), page.tried)).collect::<Vec<_>>();
+    let mut run = load();
+    run.frames(60);
+    run.tap(KeyCode::KeyE);
+    assert!(run.pieces("leaf/first").len() == 1 && pages(&run).is_empty(), "picked up is not read yet");
+    run.tap(KeyCode::KeyI);
+    assert_eq!(run.told(KeyCode::Enter), "In your notebook now: Glazed emberroot");
+    assert_eq!(pages(&run), [("sample/cooking".to_owned(), false)]);
+    run.tap(KeyCode::Enter); // Put away.
+    assert_eq!(run.told(KeyCode::Enter), "That is in your notebook already: Glazed emberroot");
+    assert_eq!(run.pieces("leaf/first").len(), 1, "it is not used up");
+    run.tap(KeyCode::KeyI);
+
+    // The one in the chest.
+    run.use_at(KeyCode::KeyW, "Search Chest");
+    let second = run.app.world().resource::<Belongings>().0.loadout.inventory().stacks().iter().position(|s| s.item.as_str() == "leaf/second").expect("it was in there");
+    run.tap(KeyCode::KeyI);
+    for _ in 0..second {
+        run.tap(KeyCode::ArrowDown);
+    }
+    assert!(run.told(KeyCode::Enter).starts_with("In your notebook now: "));
+    run.tap(KeyCode::KeyI);
+    assert_eq!(pages(&run).len(), 2);
+
+    assert_eq!(run.told(KeyCode::F5), "Saved");
+    let mut next = load();
+    assert_eq!((next.told(KeyCode::F9), pages(&next)), ("Loaded".to_owned(), pages(&run)));
 }

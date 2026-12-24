@@ -1,5 +1,5 @@
 //! The list of what one has: the engine's window of rows (`sf_ui_screens::SheetScreen`), one per stack. Choosing a row takes
-//! that item in the hand or puts it away. While a screen that waits is open, the game stands still and hears no keys.
+//! that item in the hand or puts it away; a page taken in the hand is read. While a screen that waits is open, the game stands still and hears no keys.
 
 use bevy::prelude::*;
 use bevy_enhanced_input::prelude::*;
@@ -8,11 +8,12 @@ use sf_app_bevy::AppPhase;
 use sf_app_bevy::bevy_state::prelude::{State, state_changed};
 use sf_death_bevy::DeathSystems;
 use sf_rpg::StackId;
-use sf_ui_bevy::{ScreenStackRes, UI_CONTEXT_PRIORITY, UiCommands, UiKeymap, UiLocalizer, UiScreenRoot};
+use sf_ui_bevy::{ScreenStackRes, Toasts, UI_CONTEXT_PRIORITY, UiCommands, UiKeymap, UiLocalizer, UiScreenRoot};
 use sf_ui_screens::{ScreenSystems, SheetRow, SheetRowChosen, SheetScreen, SheetScreenModel, SheetSectionView};
 
 use crate::death::alive;
 use crate::items::{Belongings, Items};
+use crate::making::{self, Book, Tables};
 use crate::{Player, controls};
 
 /// The list's screen record.
@@ -52,10 +53,26 @@ fn toggle(mut commands: Commands, keys: Query<&ActionEvents, With<Action<OpenIte
     }
 }
 
-fn choose(mut chosen: MessageReader<SheetRowChosen>, mut has: ResMut<Belongings>) {
+fn choose(
+    mut chosen: MessageReader<SheetRowChosen>,
+    mut has: ResMut<Belongings>,
+    mut book: ResMut<Book>,
+    items: Res<Items>,
+    tables: Res<Tables>,
+    strings: Res<UiLocalizer>,
+    mut toasts: Option<ResMut<Toasts>>,
+) {
     for row in chosen.read().filter(|c| c.screen.as_str() == LIST) {
         if let Ok(stack) = row.key.parse() {
             has.hold(StackId(stack));
+            // Put away, nothing is in the hand and nothing is read.
+            let told = has.held().and_then(|held| making::read(&held.item, &items, &tables, &mut book, &strings.0));
+            if let Some(told) = told {
+                info!("{told}");
+                if let Some(toasts) = &mut toasts {
+                    toasts.push(told);
+                }
+            }
         }
     }
 }
@@ -69,6 +86,7 @@ fn fill(has: Res<Belongings>, items: Res<Items>, strings: Res<UiLocalizer>, mut 
             value: s.count.to_string(),
             key: s.id.0.to_string(),
             chosen: held == Some(s.id),
+            detail: if items.0.get(&s.item).is_some_and(|i| i.page.is_some()) { words("page-about") } else { String::new() },
             ..SheetRow::default()
         }).collect();
         let about = words(if rows.is_empty() { "items-none" } else { "items-about" });

@@ -36,9 +36,9 @@ const WINDOW: Vec2 = Vec2::new(1080.0, 680.0); // tunables: const (UI layout siz
 const RIGHT_WIDTH: f32 = 520.0; // tunables: const (UI layout width, px)
 /// The most of the left column the pages take (percent); fewer pages take less, the items have the rest.
 const PAGES_HEIGHT: f32 = 45.0; // tunables: const (UI layout share, percent)
+/// The share of an item's line its taste button takes at most (percent).
+const TASTE_WIDTH: f32 = 40.0; // tunables: const (UI layout share, percent)
 /// The longest name (characters).
-/// The share of an item's line its taste button takes at most.
-const TASTE_WIDTH: f32 = 40.0; // tunables: const (layout)
 const NAME_MAX: usize = 48; // tunables: const (field capacity)
 
 /// Something the player carries that can be added, worded by the app.

@@ -8,6 +8,8 @@
     placed: [
         (id: "sample/crate", at: (0.0, 0.0, 2.8)),
         (id: "sample/pot", at: (-3.0, 0.0, 4.0)),
+        // A page to find: picked up (E), then chosen in the list of what one has (I).
+        (id: "sample/warmpage", at: (-1.6, 0.0, 1.5)),
         (id: "sample/bench", at: (3.0, 0.0, 4.0)),
     ],
     objects: [(name: "ground", shape: Ground(size: (40.0, 40.0)), at: (0.0, 0.0, 0.0), material: Floor)],

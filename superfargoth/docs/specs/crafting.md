@@ -6,7 +6,7 @@
 > from what each thing is (traits with strengths, in text files), a few rules (powers) and special combinations (outcomes
 > that name their items). Food, potions, arrows, coatings and bombs are the same code with other files. A notebook writes
 > down what worked. A game with rules of its own (Morrowind's potions) stages by the same `Way` and keeps its formulas.
-> Built: the core, `sf_crafting`; Morrowind's potions are staged by it; the screen for any way, with the notebook's pages (CR3); a host of the mixing in `sf_sample`, its notebook in the save (CR4); tasting (CR5, first half). Not built: pages as items, using what was made, making in the world. Read next: "How a mix is worked out", "Build plan".
+> Built: the core, `sf_crafting`; Morrowind's potions are staged by it; the screen for any way, with the notebook's pages (CR3); a host of the mixing in `sf_sample`, its notebook in the save (CR4); tasting and pages to find (CR5). Not built: using what was made, making in the world. Read next: "How a mix is worked out", "Build plan".
 
 Replaces the spec of 2026-11-10 ([archive](archive/crafting-sessions-2026-11-10.md)), of which only "Created records" was
 built. Enchanting, spellmaking and soul gems are no longer here: [magic.md](magic.md).
@@ -80,7 +80,8 @@ call their own formulas in between (`mw_rpg_bevy::alchemy`, `Brew` holds a `Stag
 ## The notebook
 
 `Notebook`, one per player, plain serde data. A taste tells the strongest trait not yet known and costs the piece. A mix writes its page and
-tells the traits that had a part. A page found stands there untried and teaches no traits. `expect` says what can be told
+tells the traits that had a part. A page found stands there untried and teaches no traits; the item it is read from is the game's
+(in the sample a field `page` on the item: chosen in the list of what one has, it is taken in the hand and read, never used up). `expect` says what can be told
 beforehand: everything on a page, else only the powers fed by a trait the player knows.
 (One trait per taste: decided by the agents, owner to confirm.)
 
@@ -165,7 +166,7 @@ A mix is arithmetic over at most a handful of things and is worked out when a pl
 | CR3 | The view for any way: `sf_ui_screens::craft_screen` has no rules already; it has the notebook's pages under the items (a page asks to be staged) and no name row where a way needs none; "?" for what cannot be told is the app's text | built 2026-12-24, no host shows pages yet |
 | CR4 | `sf_sample/src/making.rs`: tables as records, the screen, made-up food, potions, arrows and bombs by files; the notebook in the save (version 3); one more kind by a mod's files alone (test `a_fifth_kind_is_files_alone`). For every game: `Staged::fill` (a page), `Staged::make` (carry out, all or nothing) | built 2026-12-24, not seen |
 | CR5a | Tasting: `Staged::taste`, a button beside each item on the screen, the way's `taste` (test `a_taste_costs_a_piece_and_tells_what_the_thing_is`) | built 2026-12-24, not seen |
-| CR5b | Pages as items: an item that carries a `sf.craft.page` is read, `Notebook::find` | open |
+| CR5b | Pages as items: `page` on `sample.item`, read when taken in the hand; one lies in the level `making` (test `a_page_found_is_read_once_and_stays_in_the_notebook`: a mod's pages, one lying and one in a chest, are files alone) | built 2026-12-24, not seen |
 | CR6 | In the world: a pot on a fire, things in the hand or lying there as ingredients | open |
 
 Everything visible is off in the game until the owner has seen it.

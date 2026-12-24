@@ -42,4 +42,8 @@
   define(kind: "sample.item", id: "sample/bomb", value: (
     name: "item-bomb", interact: "sample/item", shape: Box(size: (0.15, 0.15, 0.15)), material: Purple, hold: (0.4, 0.8, 0.25),
   )),
+  // A page to find; what stands on it is in making.ron.
+  define(kind: "sample.item", id: "sample/warmpage", value: (
+    name: "item-warmpage", interact: "sample/item", shape: Box(size: (0.2, 0.02, 0.28)), material: White, hold: (0.4, 0.8, 0.25), page: Some("sample/warmdraught"),
+  )),
 ]

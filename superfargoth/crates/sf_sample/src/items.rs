@@ -54,6 +54,9 @@ pub struct Item {
     pub material: Material,
     /// Where it is held, from the character's feet: to the right, up, ahead; meters.
     pub hold: Vec3,
+    /// The `sf.craft.page` that is read from it, if it is one.
+    #[serde(default)]
+    pub page: Option<String>,
 }
 
 /// Every kind of item.

@@ -79,6 +79,9 @@ impl Tables {
         if let Some((id, item)) = traits.chain(named).find(|(_, item)| !items.0.contains_key(item)) {
             return Err(format!("making, `{id}`: there is no item `{item}`"));
         }
+        if let Some((id, page)) = items.0.iter().filter_map(|(id, i)| Some((id, i.page.as_ref()?))).find(|(_, p)| making.page(&RecordId::new(p)).is_none()) {
+            return Err(format!("{id}: `page` names no page: `{page}`"));
+        }
         let tables: BTreeMap<_, _> = records.iter::<Table>().map(|(id, t)| (id.clone(), t.clone())).collect();
         for (id, table) in &tables {
             let Some(way) = making.way(&RecordId::new(&table.way)) else { return Err(format!("{id}: `way` names no way of making: `{}`", table.way)) };
@@ -103,6 +106,19 @@ pub(crate) struct Stands {
     placement: PlacementId,
     way: RecordId,
     factor: f32,
+}
+
+/// Reads the page that `item` is into the notebook; what the player is told of it. `None`: it is no page.
+pub(crate) fn read(item: &RecordId, items: &Items, making: &Tables, book: &mut Book, strings: &Localizer) -> Option<String> {
+    let (words, making) = (Words { strings, items }, &making.making);
+    let id = RecordId::new(items.0.get(item)?.page.as_ref()?);
+    let page = making.page(&id)?;
+    let new = book.0.find(making, &id);
+    let on_it: Vec<_> = page.items.iter().map(|i| RecordId::new(i)).collect();
+    let written = book.0.page(&RecordId::new(&page.way), &on_it)?;
+    let mut told = FluentArgs::new();
+    told.set("item", words.outcome(making, &written.outcome));
+    Some(strings.format(if new { "page-new" } else { "page-known" }, Some(&told)).into_owned())
 }
 
 /// On the open screen: the table, what is in the places, and what came of the last thing done.
@@ -264,7 +280,7 @@ fn model(at: &AtTable, making: &Making, skill: f32, words: &Words, has: &Belongi
         (left > 0).then(|| CraftItemView { key: s.id.0.into(), name: words.pieces(&s.item, left), text: words.traits(making, book, &s.item), matches: false, taste })
     });
     let mut pages: Vec<_> = book.pages().filter(|(w, ..)| **w == at.way).map(|(_, items, page)| {
-        let name = making.outcome(&page.outcome).map_or_else(|| page.outcome.to_string(), |o| words.item(&RecordId::new(&o.item)));
+        let name = words.outcome(making, &page.outcome);
         let text = items.iter().map(|i| words.item(i)).collect::<Vec<_>>().join(", ");
         CraftPageView { key: key(items), name, text, ready: Staged::default().fill(way, bag, items, fits).is_ok() }
     }).collect();
@@ -317,6 +333,11 @@ impl Words<'_> {
 
     fn item(&self, id: &RecordId) -> String {
         self.items.0.get(id).map_or_else(|| id.to_string(), |i| self.say(&i.name))
+    }
+
+    /// What comes out, by its item.
+    fn outcome(&self, making: &Making, id: &RecordId) -> String {
+        making.outcome(id).map_or_else(|| id.to_string(), |o| self.item(&RecordId::new(&o.item)))
     }
 
     fn pieces(&self, id: &RecordId, n: u32) -> String {

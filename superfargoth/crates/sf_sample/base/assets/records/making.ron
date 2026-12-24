@@ -49,4 +49,7 @@
   define(kind: "sf.craft.power", id: "sample/cools", value: (label: "power-cools", on: ["food", "drink"], from: [(tag: "temper.cold")], boost: [(tag: "lasting", times: 0.5)], clash: Some("temper"))),
   define(kind: "sf.craft.power", id: "sample/pierces", value: (label: "power-pierces", on: ["arrow"], from: [(tag: "sharp")], combine: Most)),
   define(kind: "sf.craft.power", id: "sample/bursts", value: (label: "power-bursts", on: ["arrow", "bomb"], from: [(tag: "explosive")], fixed: true)),
+
+  // What stands on a page to find. The item it is read from names it (`page`, making_items.ron).
+  define(kind: "sf.craft.page", id: "sample/warmdraught", value: (way: "sample/cooking", items: ["sample/emberleaf", "sample/emberleaf", "sample/slowsalt"])),
 ]

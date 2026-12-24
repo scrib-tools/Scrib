@@ -1,6 +1,7 @@
 // The items a level can place (`placed: [(id: "<id>", at: ...)]` in levels/*.ron). One more item is one more record.
 // `name`: a key of l10n/ or the words themselves. `interact`: the `sf.interact.def` of objects.ron it is used as.
 // `shape`, `material`: as in a level. `hold`: where it is held, from the feet: to the right, up, ahead (meters).
+// `page` (may be left out): the `sf.craft.page` one reads from it, taken in the hand.
 [
   define(kind: "sample.item", id: "sample/stone", value: (
     name: "item-stone", interact: "sample/item", shape: Box(size: (0.25, 0.2, 0.25)), material: Grey, hold: (0.4, 0.8, 0.25),
