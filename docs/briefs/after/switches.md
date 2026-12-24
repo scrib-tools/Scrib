@@ -17,7 +17,7 @@ host wants it by then. Flames, glowing meshes and far light sprites stay. Sneaki
 console, `ab light.local.enabled on,off`, camera still. `--off particles` and `--off lights` still leave them out of a run (switch: "not built").
 
 **Tested,** Linux, headless: FS-L6 `sf_precip_bevy` (16) and its clippy; FS-L7 `mw_assets` particles (24); FS-L8 `sf_sky_bevy` local lights, shadow
-budget, quality (10). Still running at this push: `mw_devtools_bevy` part switches and tunables, clippy on the three crates.
+budget, quality (10), `mw_devtools_bevy` part switches and tunables (21); clippy on these three crates, the censuses, the wiki check.
 Not run: the tests of `mw_exterior_bevy` and `sf_weather_bevy`, the app's build, `cargo hakari`, `cargo deny` (`sf_precip_bevy` gained `sf_tunables`
 and `sf_tunables_bevy`). Nobody has seen any of it run. What each saves is not known: only the laptop can measure.
 
