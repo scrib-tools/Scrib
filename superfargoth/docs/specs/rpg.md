@@ -153,9 +153,11 @@ define(kind: "sf.effects.item", id: "lantern", value: (   // the id is the item'
   full, even in between; several meters that give one number multiply. Care is a meter whose empty end gives 1.0, so use never makes
   an item worse than normal; growth is one that `starts: 0.0` and that blows fill.
 - **Change:** `on` is a moment of the triggers (`sf_effects::When`, magic.md), `by` below 0 empties. The host says which moments it answers;
-  another one, an unknown meter or a number that makes no sense is refused at load, with who wrote it.
+  another one, an unknown meter, two meters whose names differ only in capitals or a number that makes no sense is refused at load, with
+  who wrote it.
 - **Where a piece stands** is a `Float` attribute of its stack under the meter's name (an `Int` is read too), so saves and stacking know it. At
-  its start it is not written, so unused pieces stay one stack; the first change takes one piece out of the stack.
+  its start it is not written, so unused pieces stay one stack; the first change takes one piece out of the stack. What a removed meter
+  left on a piece stays there: a mod switched off for one evening loses nothing (decided by the agents, owner to confirm).
 - `Every` keeps to the tick's number, the same on every machine. `warned` and `emptied` are said once, at the crossing.
 - **Next:** effects while worn, what an item casts at a moment for a price, a use that refills (`docs/briefs/lane-items/ROWS-5-6.md`, row 5).
 
