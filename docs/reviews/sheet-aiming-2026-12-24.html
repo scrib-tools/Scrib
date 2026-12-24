@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aiming with bow, crossbow and thrown weapons: decision sheet (2026-12-24)</title>
+<style>
+  :root { color-scheme: light dark; --ink:#1d1b18; --muted:#6b645a; --line:#ddd6cb; --bg:#faf7f2; --card:#fff; --accent:#7a3e1d; --pick:#2f5d3a; --head:#f1ebe1; --sky:#e4ebee; --ground:#d3cbb6; --body:#5b5348; }
+  @media (prefers-color-scheme: dark) {
+    :root { --ink:#ece6dc; --muted:#a89f92; --line:#443d34; --bg:#1a1815; --card:#24211d; --accent:#e0a37c; --pick:#8fc79c; --head:#2e2a24; --sky:#29343a; --ground:#3d382d; --body:#b3a896; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.55 Georgia, "Iowan Old Style", serif; overflow-wrap: break-word; }
+  main { max-width: 880px; margin: 0 auto; padding: 40px 20px 64px; }
+  h1 { font-size: 29px; line-height: 1.2; margin: 0 0 8px; }
+  h2 { font-size: 21px; margin: 38px 0 10px; color: var(--accent); border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+  h3 { font-size: 17px; margin: 0 0 4px; }
+  p { margin: 0 0 12px; }
+  a { color: var(--accent); }
+  .lede, .note { color: var(--muted); }
+  .note { font-size: 14.5px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; }
+  .card p { margin: 6px 0 0; font-size: 15.5px; }
+  .card.pick { border: 2px solid var(--pick); }
+  .tag { display:inline-block; font-size: 13px; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 7px; margin-bottom: 10px; }
+  .rec { color: var(--pick); }
+  ul { padding-left: 20px; margin: 0; }
+  li { margin: 0 0 9px; }
+  .q { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 6px; padding: 12px 16px; margin: 10px 0; }
+  .q .rec { font-size: 15px; margin-top: 4px; }
+  .sketch { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  button { font: inherit; font-size: 15.5px; color: var(--ink); background: var(--head); border: 1px solid var(--line); border-radius: 6px; padding: 8px 14px; min-height: 44px; cursor: pointer; }
+  button[aria-pressed="true"] { background: var(--pick); color: var(--bg); border-color: var(--pick); }
+  button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  svg { display: block; width: 100%; height: auto; border-radius: 6px; }
+  #say { min-height: 4.7em; margin: 12px 0 0; }
+  @media (prefers-reduced-motion: no-preference) { #me, #foe, #dot, #ring { transition: transform .25s; } }
+</style>
+</head>
+<body>
+<main>
+<h1>Aiming with bow, crossbow and thrown weapons</h1>
+<p class="lede">You hold to draw, let go to shoot, and the arrow drops on its way. You stay in the view you chose, over the shoulder or through the eyes. That much is the same in every option. <b>What is yours to choose: how much the game helps, and whether you must raise the bow before you can shoot.</b></p>
+<p><span class="rec"><b>We recommend B:</b></span> keep what is built, and add three small mercies: you can lower the bow, a locked shot reaches its target, and a pad gets light help.</p>
+
+<h2>Try it</h2>
+<div class="sketch">
+  <div class="row" role="group" aria-label="Option">
+    <button type="button" data-o="A" aria-pressed="false">A: As built</button>
+    <button type="button" data-o="B" aria-pressed="true">B: Built, with mercies</button>
+    <button type="button" data-o="C" aria-pressed="false">C: Raise first</button>
+  </div>
+  <div class="row" role="group" aria-label="View">
+    <button type="button" data-v="3" aria-pressed="true">Third person</button>
+    <button type="button" data-v="1" aria-pressed="false">First person</button>
+  </div>
+  <svg viewBox="0 0 320 180" role="img" aria-label="A sketch of the screen: the player, a target and the aiming ring">
+    <rect width="320" height="180" fill="var(--sky)"/><rect y="104" width="320" height="76" fill="var(--ground)"/>
+    <g id="foe"><circle cx="0" cy="-23" r="5" fill="var(--accent)"/><rect x="-6" y="-17" width="12" height="25" rx="4" fill="var(--accent)"/></g>
+    <g id="me"><circle cx="0" cy="-58" r="11" fill="var(--body)"/><path d="M-15 -44 h30 l4 50 h-38 z" fill="var(--body)"/><path d="M22 -66 q18 34 0 68" fill="none" stroke="var(--ink)" stroke-width="3"/></g>
+    <g id="arms"><path d="M170 180 L196 128 L208 180 Z M100 180 L176 140 L128 180 Z" fill="var(--body)"/><path d="M196 74 q26 52 0 104" fill="none" stroke="var(--ink)" stroke-width="4"/></g>
+    <circle id="ring" r="13" fill="none" stroke="var(--ink)" stroke-width="2"/>
+    <circle id="dot" r="2.8" fill="var(--ink)"/>
+  </svg>
+  <div class="row" role="group" aria-label="What you do" style="margin-top:10px">
+    <button type="button" data-s="walk" aria-pressed="false">Walk</button>
+    <button type="button" data-s="draw" aria-pressed="true">Draw</button>
+    <button type="button" data-s="aim" aria-pressed="false">Draw and aim</button>
+    <button type="button" data-s="lock" aria-pressed="false">Draw, target locked</button>
+  </div>
+  <p id="say" aria-live="polite"></p>
+  <p class="note" style="margin:0">A drawing of the idea, not a picture of the game.</p>
+</div>
+
+<h2>The three options</h2>
+<span class="tag">Our opinion</span>
+<div class="grid">
+  <div class="card"><h3>A. As built today</h3>
+    <p><b>Feels like:</b> quick and free. Drawing alone brings the camera over the shoulder. The block button brings it closer, or narrows the view a little in first person. A ring closes as you draw. You walk slowly meanwhile. With a target locked you shoot at it without aiming.</p>
+    <p><b>Cost:</b> none. It is built and switched off, and you have not seen it yet.</p>
+    <p><b>Risk:</b> medium. Once the bow is ready to shoot, only a dodge or opening a menu keeps the arrow. A locked shot ignores the drop: on our starting numbers it drops 1.5 m over 40 m, so it falls short. A stick gets no help.</p></div>
+  <div class="card pick"><h3>B. As built, with three mercies</h3>
+    <p><b>Feels like:</b> A, but it forgives. The put-away button lowers the bow and keeps the arrow. A locked shot allows for the drop, not for running: a still target is hit, a runner is not. On a pad the look slows a little near an enemy. A mouse gets no help.</p>
+    <p><b>Cost:</b> small to medium. Enemy archers already work out the drop. Help on the pad is new and needs tuning by hand.</p>
+    <p><b>Risk:</b> low. Too much help makes a bow dull, so it stays light and can be turned off.</p></div>
+  <div class="card"><h3>C. Raise first, then shoot</h3>
+    <p><b>Feels like:</b> a careful shooter. Hold one button to raise the bow, a second one draws and shoots. Let go of the first and the bow comes down. Raising it drops the lock.</p>
+    <p><b>Cost:</b> medium. The bow's rules, the camera and the tests change; clicking the crossbow and quick knives must be thought through again.</p>
+    <p><b>Risk:</b> medium. Always two buttons, no quick shot in a sword fight, and it differs from how the sword and spells work.</p></div>
+</div>
+<p class="note" style="margin-top:12px"><b>In all three:</b> the crossbow always shoots at full strength, on a click or when you let go, then reloads for 2.5 seconds. A clicked knife flies at half strength, a held one at full. No line in the air shows the path. <b>To watch:</b> today a bow needs about 0.9 seconds before it can shoot at all, because the old animation does. A quick tap does nothing.</p>
+
+<h2>What other games do</h2>
+<span class="tag">Facts, each from the page linked</span>
+<ul>
+  <li><b>Zelda: Breath of the Wild</b>: one button does it all. <a href="https://raw.githubusercontent.com/gameanimeking-coder/CemuMouseKeyboardControlsEN/main/README.md">Hold it to draw and aim, let go to shoot</a>. Another button puts the bow away without shooting. Aiming in the air slows time. <b>Tears of the Kingdom</b> works the same way. One player on a computer <a href="https://github.com/valentderah/totk-pc-recomp/issues/507">asked for two buttons instead</a>, one to aim and one to shoot: that is option C.</li>
+  <li><b>Elden Ring</b>: <a href="https://raw.githubusercontent.com/Michaelangel007/elden_ring_loading_screen_tips/master/README.md">its own loading screen tips</a>, copied out by a player, say that you hold a button for “precision aiming” with the right stick, with the bow in both hands. The head is the weak spot of human-like foes. Locking on is a separate button.</li>
+  <li><b>Skyrim</b>: arrows <a href="https://raw.githubusercontent.com/wiki/Synthesis-Collective/Another-Archery-Patcher/Home.md">start above the crosshair, and the game bends shots towards nearby enemies</a>: up to 1 degree in first person, 2 in third. A checkbox turns that off. The same page calls it everyone's least favourite convenience. A camera mod <a href="https://raw.githubusercontent.com/mwilsnd/SkyrimSE-SmoothCam/master/CHANGES.md">adds a third-person crosshair where the arrow will land, and a line for its path</a>. Its maker expects some to call that cheating.</li>
+  <li><b>Kingdom Come: Deliverance</b>: the dot on the screen <a href="https://raw.githubusercontent.com/tristanjahier/kcd-mod-reticle-for-bows/master/README.md">vanishes when you hold a bow</a>. A tiny mod brings it back.</li>
+  <li><b>Team Fortress 2</b>, first person, from <a href="https://raw.githubusercontent.com/ValveSoftware/source-sdk-2013/master/src/game/shared/tf/tf_weapon_compound_bow.cpp">its maker's own code</a>: a full draw takes one second. The longer the draw, the harder, faster and flatter the arrow. Drawing slows you and stops you jumping. A second button lowers the bow. Hold for five seconds and the shot goes astray.</li>
+</ul>
+<p class="note" style="margin-top:12px"><b>One warning for our shoulder camera:</b> a free-aiming mod for the old <b>Gothic</b> games <a href="https://raw.githubusercontent.com/wiki/szapp/GothicFreeAim/Free-Aiming.md">advises against it</a>, because camera and arrow start in different places and shots miss. Ours sends the arrow to the point under the ring, so near things should be hit. Only a real look will tell.</p>
+<p class="note"><b>How sure is this?</b> Most game sites could not be opened for this sheet. These facts come from game code, in-game text, player guides and mods. We found nothing we could open on how Horizon, Ghost of Tsushima, Tomb Raider or The Last of Us aim a bow, nor on what Elden Ring's camera does, so we leave that out.</p>
+
+<h2>Why B</h2>
+<span class="tag">Our opinion</span>
+<p>Holding to draw and letting go to shoot is what Zelda and Team Fortress 2 do, and both let you change your mind. Ours does not. The lock is there so that you can fight without aiming, so a locked shot that falls short feels broken. Skyrim shows the limit: help that bends the arrow annoys some players. So we would slow the look and never bend the shot.</p>
+
+<h2>Four questions</h2>
+<div class="q"><b>1. A, B or C?</b><div class="rec">We would say: B. Try A first, it is ready to look at.</div></div>
+<div class="q"><b>2. May the put-away button (F, or down on the pad's cross) lower a drawn bow and keep the arrow?</b><div class="rec">We would say: yes. It is no new key; today it does nothing while you draw. The same for crossbow and knives.</div></div>
+<div class="q"><b>3. A locked target: should the shot allow for the drop, for the drop and the running, or for nothing?</b><div class="rec">We would say: the drop only. Leading a runner stays your skill.</div></div>
+<div class="q"><b>4. Aiming help on a pad: off, light or strong at the start?</b><div class="rec">We would say: light, with a setting for all three. Never on a mouse.</div></div>
+</main>
+<script>
+(function () {
+  var o = 'B', v = '3', s = 'draw';
+  function $(id) { return document.getElementById(id); }
+  function at(id, x, y, k) { $(id).setAttribute('transform', 'translate(' + x + ' ' + y + ') scale(' + (k || 1) + ')'); }
+  function text(up, third) {
+    if (s === 'walk') return third ? 'The usual camera. Nothing on the screen.' : 'The usual view, with a dot in the middle.';
+    if (o === 'C') {
+      if (s === 'draw') return 'Nothing happens. You must raise the bow first.';
+      if (s === 'lock') return 'Raising the bow lets the lock go. From here on you aim yourself.';
+      return 'The bow is up while you hold the first button. The second one draws and shoots. Let go of the first: the bow comes down, the arrow is kept.';
+    }
+    if (s === 'lock') return 'The ring shows how far you have drawn, the dot sits on the target. ' + (o === 'A' ? 'The arrow drops on the way, so a far target is missed.' : 'The shot allows for the drop. A target that runs is still missed.');
+    var end = o === 'A' ? ' To keep the arrow you must dodge.' : ' The put-away button lowers the bow and keeps the arrow. On a pad the look slows near the target.';
+    if (s === 'draw') return (third ? 'The camera goes over the shoulder.' : 'The view stays as it is.') + ' The ring closes as you draw.' + end;
+    return (third ? 'The camera comes closer still.' : 'The view narrows a little.') + ' The arrow goes to what is under the ring, then drops with distance.' + end;
+  }
+  function draw() {
+    var third = v === '3', up = s !== 'walk' && !(o === 'C' && s === 'draw'), aim = up && (s === 'aim' || o === 'C'), lock = up && s === 'lock' && o !== 'C';
+    $('me').style.display = third ? '' : 'none';
+    $('arms').style.display = third ? 'none' : '';
+    if (!up || lock) at('me', 160, 172, .85); else if (aim) at('me', 88, 206, 1.75); else at('me', 112, 184, 1.2);
+    var k = aim && !third ? 1.35 : 1, fx = lock || !up ? 214 : 160;
+    at('foe', fx, 100, k);
+    at('ring', 160, 90, up ? .75 : 1);
+    $('ring').style.display = up ? '' : 'none';
+    at('dot', lock ? fx : 160, lock ? 95 : 90);
+    $('dot').style.display = up || !third ? '' : 'none';
+    $('say').textContent = text(up, third);
+    [['o', o], ['v', v], ['s', s]].forEach(function (p) {
+      document.querySelectorAll('[data-' + p[0] + ']').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset[p[0]] === p[1])); });
+    });
+  }
+  document.querySelectorAll('button').forEach(function (b) {
+    b.addEventListener('click', function () { o = b.dataset.o || o; v = b.dataset.v || v; s = b.dataset.s || s; draw(); });
+  });
+  draw();
+})();
+</script>
+</body>
+</html>

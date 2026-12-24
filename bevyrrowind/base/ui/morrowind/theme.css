@@ -443,6 +443,7 @@
 
 .sf-chargen-tab.selected,
 .sf-chargen-option.picked,
+.sf-chargen-choice.picked,
 .sf-craft-item.matches,
 .sf-compose-option.marked,
 .sf-compose-entry.open,
@@ -458,6 +459,9 @@
 
 /* The journal as an open book on a page of the world: the page's paper is the ground and the framework gives the sizes, so only
    the inks are here. After the panel's colours above, which are for a dark ground. */
+.sf-reading-page,
+.sf-reader-leaf,
+.sf-reader-leaf-scroll,
 .sf-journal-open {
     background-color: transparent;
     color: var(--mw-journal-topic);

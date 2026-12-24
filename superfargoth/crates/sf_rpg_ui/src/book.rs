@@ -92,6 +92,12 @@ pub trait TextMeasure {
 
     /// Height of one line in `style`, in the page's units.
     fn line_height(&self, style: BlockStyle) -> f32;
+
+    /// Height of `lines` lines of one block as they are drawn: a measure whose renderer rounds says so here.
+    #[allow(clippy::cast_precision_loss)] // line counts are small
+    fn height(&self, lines: usize, style: BlockStyle) -> f32 {
+        lines as f32 * self.line_height(style)
+    }
 }
 
 /// Page size and fragmentation rules.
@@ -130,8 +136,9 @@ impl<M: TextMeasure> LinePaginator<M> {
         Self { measure, metrics }
     }
 
-    /// Whole lines of height `line` that fit in `space`.
-    fn fit(space: f32, line: f32) -> usize {
+    /// Whole lines in `style` that fit in `space`.
+    fn fit(&self, space: f32, style: BlockStyle) -> usize {
+        let line = self.measure.line_height(style);
         if line <= 0.0 {
             return usize::MAX;
         }
@@ -141,39 +148,38 @@ impl<M: TextMeasure> LinePaginator<M> {
         } else {
             // Bounded by the page height over the line height; never near usize::MAX.
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-            {
-                n as usize
+            let mut n = n as usize;
+            while n > 0 && self.measure.height(n, style) > space + 1e-4 * line {
+                n -= 1;
             }
+            n
         }
     }
 
     /// Height block `j` needs at a page bottom so that nothing kept with it is stranded: a
     /// heading's lines plus the lead of what follows it, a body's first `orphans` lines (all of
     /// it when it is too short to split). `None` past the end or for an empty block.
-    #[allow(clippy::cast_precision_loss)] // line counts are small
     fn lead(&self, blocks: &[Block], laid: &[Laid], j: usize) -> Option<f32> {
         let m = self.metrics;
         let l = laid.get(j).filter(|l| !l.lines.is_empty())?;
         let n = l.lines.len();
         Some(if blocks[j].style.keeps_with_next() {
-            n as f32 * l.height
+            self.measure.height(n, blocks[j].style)
                 + self
                     .lead(blocks, laid, j + 1)
                     .map_or(0.0, |f| m.block_gap + f)
         } else {
             let orphans = m.orphans.max(1);
             let first = if n >= orphans + m.widows { orphans } else { n };
-            first as f32 * l.height
+            self.measure.height(first, blocks[j].style)
         })
     }
 }
 
 struct Laid {
     lines: Vec<Range<usize>>,
-    height: f32,
 }
 
-#[allow(clippy::cast_precision_loss)] // line counts are small
 impl<M: TextMeasure> Paginator for LinePaginator<M> {
     fn paginate(&self, blocks: &[Block]) -> Vec<Page> {
         let m = self.metrics;
@@ -181,7 +187,6 @@ impl<M: TextMeasure> Paginator for LinePaginator<M> {
             .iter()
             .map(|b| Laid {
                 lines: self.measure.lines(&b.text, b.style),
-                height: self.measure.line_height(b.style),
             })
             .collect();
 
@@ -197,12 +202,11 @@ impl<M: TextMeasure> Paginator for LinePaginator<M> {
 
         for (i, block) in blocks.iter().enumerate() {
             let lines = &laid[i].lines;
-            let h = laid[i].height;
             let mut first = 0; // first line not yet placed
             while first < lines.len() {
                 let empty = page.slices.is_empty();
                 let gap = if empty { 0.0 } else { m.block_gap };
-                let room = Self::fit(m.height - y - gap, h);
+                let room = self.fit(m.height - y - gap, block.style);
                 let left = lines.len() - first;
 
                 let take = if left <= room {
@@ -213,7 +217,7 @@ impl<M: TextMeasure> Paginator for LinePaginator<M> {
                     } else {
                         0.0
                     };
-                    if !empty && y + gap + left as f32 * h + follow > m.height + 1e-4 {
+                    if !empty && y + gap + self.measure.height(left, block.style) + follow > m.height + 1e-4 {
                         0
                     } else {
                         left
@@ -249,7 +253,7 @@ impl<M: TextMeasure> Paginator for LinePaginator<M> {
                     block: i,
                     range: start..end,
                 });
-                y += gap + take as f32 * h;
+                y += gap + self.measure.height(take, block.style);
                 first += take;
                 if first < lines.len() {
                     break_page(&mut page, &mut pages, &mut y);

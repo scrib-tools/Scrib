@@ -37,12 +37,15 @@ at L1/L2, dropped at L3, `sf_lod/src/build.rs:150`) draw with `BlendProxyMateria
 not resident (no holes).
 
 **Near trees of a scattered forest (`sf_bigworld_bevy/src/near.rs`, `bigworld.mesh.enabled`, off).** With a `CanopyForest`
-(only a test level has one) the trees at least `bigworld.mesh.switch_px` tall on screen are slots of one `GpuBatchedMesh3d` per
-species, written from the CPU when the camera moved; no entities, no models yet (`sf_bigworld/src/stand_in.rs`). The far
-forest is in `terrain.md`; the middle trees stand between the two.
+(only a test level has one) the trees at least `bigworld.mesh.switch_px` tall on screen are slots of `GpuBatchedMesh3d` batches,
+written from the CPU when the camera moved; no entities. `CanopyForest::models` gives a species its model (`models.rs`
+`TreeModel`, from `mesh.cook`): one batch per part per LOD level, the level per tree by the rule above (`TreeLodScreen`), no
+crossfade. Without one it is a stand-in (`sf_bigworld/src/stand_in.rs`). Several models of a species are kinds of their own
+(`sf_bigworld/src/variants.rs`). The game reads them in `mw_exterior_bevy/src/tree_models.rs`. The far forest is in
+`terrain.md`; the middle trees stand between the two.
 
 **Middle trees (`sf_bigworld_bevy/src/far_trees.rs`, `impostor.rs`, `bigworld.impostor.enabled`, off).** From the end of those
-meshes to `bigworld.aggregate.end_px` the same trees are cards with a picture of the stand-in. A slot draws a cluster of 128, whose
+meshes to `bigworld.aggregate.end_px` the same trees are cards with a picture of the model or stand-in. A slot draws a cluster of 128, whose
 trees lie at the same number in a storage buffer (`blocks.rs`); a tile's trees are sorted by the order they leave in and only
 clusters with a tree left are held. Cards stay where a mesh is missing (`near.rs` `NearTreesReach`). Counters `bigworld/*/t1`.
 

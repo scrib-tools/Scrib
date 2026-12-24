@@ -175,11 +175,17 @@ pub(crate) fn read(vfs: &Vfs, path: &str) -> Result<String, FileError> {
 }
 
 impl Playthrough {
-    /// The names of the playthroughs in the folder `playtests/<folder>/`, in order; those in folders within it are not among them.
+    /// The names of the playthroughs in the folder `playtests/<folder>/`, in order, with those in folders within it.
     #[must_use]
     pub fn names(vfs: &Vfs, folder: &str) -> Vec<String> {
-        let files = vfs.read_dir(&format!("playtests/{folder}"));
-        files.iter().map(DirEntry::name).filter_map(|n| n.strip_suffix(".ron")).map(|n| format!("{folder}/{n}")).collect()
+        let mut names = Vec::new();
+        for entry in vfs.read_dir(&format!("playtests/{folder}")) {
+            match &entry {
+                DirEntry::File(_) => names.extend(entry.name().strip_suffix(".ron").map(|n| format!("{folder}/{n}"))),
+                DirEntry::Dir(within) => names.extend(Self::names(vfs, &format!("{folder}/{within}"))),
+            }
+        }
+        names
     }
 
     /// Reads `playtests/<name>.ron`.

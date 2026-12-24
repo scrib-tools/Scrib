@@ -239,6 +239,8 @@ Framework policy: superfargoth `bake.md` "Inventory" and "What bakes when" (2026
 
 - `cargo test -p mw_bake` (importer mapping, dynamic parts, markers,
   normals, stat-keyed hashing, record fingerprints).
+- `run` tells each phase to a `sf_ui::progress::Progress` (begin, count, end) and asks it before each whether to stop; the command prints
+  those as lines (`prepare.rs` `printed`). Stopped: the file hashes are saved, the manifest stays the old one, the next run finds what is done.
 - `bevyrrowind bake` on the real install prints per-step hits, built,
   failures and timings, cooked and skipped counts with the top skip
   reasons, and LOD statistics. First and warm bake times are recorded in

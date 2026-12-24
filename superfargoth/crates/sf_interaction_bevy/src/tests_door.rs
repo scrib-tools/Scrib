@@ -57,7 +57,7 @@ fn verb(verb: TagId, requires: TagFilter) -> VerbDef {
 
 /// Hinge at +0.5 x, axis Y, 90 degrees, doorway at the origin: a positive turn moves the leaf
 /// centre toward +z (the +n side). Slotless `open` (no `door.open`) and `close` (`door.open`).
-fn door(both_ways: bool) -> Arc<InteractableDef> {
+pub(crate) fn door(both_ways: bool) -> Arc<InteractableDef> {
     door_with(both_ways, false)
 }
 
@@ -96,7 +96,7 @@ fn gather(mut log: ResMut<Log>, mut changed: MessageReader<DoorChanged>) {
     log.0.extend(changed.read().map(|c| c.0));
 }
 
-fn insert(app: &mut App, placement: PlacementId, def: Arc<InteractableDef>, object: Frame) {
+pub(crate) fn insert(app: &mut App, placement: PlacementId, def: Arc<InteractableDef>, object: Frame) {
     let owner = app.world_mut().spawn_empty().id();
     app.world_mut().write_message(IndexChange::Insert { placement, def, object, owner, disabled: SmallVec::new() });
     app.world_mut().run_schedule(FixedUpdate);

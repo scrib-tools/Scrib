@@ -115,7 +115,7 @@ The player can: make a character, wake up in the world, save, quit, come back to
   headless "leave, come back" test (SV-6, SV-7 wait). Left: the owner's own "leave, come back" pass.
 - [~] 2.2b **Options** (step 18): S3 display page, MF-5 Apply/Revert, S5 pages, more player rows. `superfargoth/docs/specs/menus.md` §7.
   MF-5 Apply/Revert and the S3 display page merged 2026-12-23 (OP-2 waits). Page order as records and the monitor choice merged 2026-12-23. Left: more player rows, frame cap, UI scale.
-- [~] 2.2 **Menus and HUD** (step 1): OpenMW-exact classic look L3-L7, new-game video. `superfargoth/docs/specs/menus.md`.
+- [~] 2.2 **Menus and HUD** (step 1): OpenMW-exact classic look L3-L7, new-game video. Themes picked live (TH-1), HUD layouts with an edit mode (HL-1), text and interface size, the first-start setup screen: merged 2026-12-24, headless, awaiting owner. `superfargoth/docs/specs/menus.md`.
 
 ### 2. A job from start to finish
 
@@ -129,8 +129,7 @@ The player can: get a quest, find the way with journal and map, solve it, get pa
   `docs/roadmaps/travel.md`; the look in `map-in-hand.md` is confirmed with the owner before the build.
   Merged 2026-12-22: tiles, arrow, places discovered and saved. Cover over unexplored land merged. Pins merged 2026-12-23 (MAP-P1 awaiting owner).
 - [ ] CHAIN-5b **Map, then the journal, then books, in the hands** (owner 2026-12-23: a priority, journal and map as real objects; lane touch, for V1). In order: H2, the sheet in both hands in a small
-  test level (built, `level-map-hold`, owner look first), MAP3b2, MAP3b3 (built, headless, off: `map.hand.enabled`, awaiting IN-MAP-page; `superfargoth/docs/specs/map-in-hand.md`), the journal as a book (built, headless, off: `journal.hand.enabled`, awaiting IN-JOURNAL-page); then books and notes on the same parts (only the
-  `book.read` grip record exists: a short design first). The flat screens stay until then.
+  test level (built, `level-map-hold`, owner look first), MAP3b2, MAP3b3 (built, headless, off: `map.hand.enabled`, awaiting IN-MAP-page; `superfargoth/docs/specs/map-in-hand.md`), the journal as a book (built, headless, off: `journal.hand.enabled`, awaiting IN-JOURNAL-page), books and notes of the world (built, headless, off: `reading.hand.enabled`, awaiting IN-READ-page). The flat screens stay until then.
 - [~] 2.1 **Controller, camera, looting** (steps 4, 14): IN-LOOT waits; ownership and theft prompts, container weight built 2026-12-23, look owed.
 - [~] 2.3 **Text**: built; left: a script gets the answer of a box with buttons. `superfargoth/docs/specs/ui-text.md`.
 
@@ -147,7 +146,7 @@ The player can: win or lose a fight with sword, bow or spell; die, reload, try a
   Merged 2026-12-22, off (`fx.enabled`): spells, and weapon hits on bodies. Left: hits on the world, splashes, test level, look and cost. Lane `claude/lane-particles`. Effects are text files a modder can add to. `docs/roadmaps/combat.md`, ARCHITECTURE.
 - [~] CHAIN-3 **Shoot and throw** (step 11): projectiles, draw and aim, hit rules. Rows C8a, C8b in `docs/roadmaps/combat.md`. Aim style is the
   owner's call. Merged 2026-12-22 (F5 S1): the held weapon's type picks its moves; its own damage (`mw.combat.weapon_damage.enabled`) is on since 2026-12-23.
-  Bows (C8b) merged 2026-12-23 behind `mw.combat.ranged.enabled`, off (CB-26). Crossbows, throwing (S1-S6) and archers of the world (C8e, CB-28) merged 2026-12-23, off. Left: sticking arrows, sound, a draw clip, the look.
+  Bows (C8b) merged 2026-12-23 behind `mw.combat.ranged.enabled`, off (CB-26). Crossbows, throwing (S1-S6) and archers of the world (C8e, CB-28) merged 2026-12-23, off. Arrows that stay in walls and ground merged 2026-12-24 (A5, in bodies, is left). Left: sound, a draw clip, the look.
 - [~] 3.5a **Death and reload** (step 13): built, CB-24 waits. `superfargoth/docs/specs/player-death.md`.
 
 ### 4. Getting stronger

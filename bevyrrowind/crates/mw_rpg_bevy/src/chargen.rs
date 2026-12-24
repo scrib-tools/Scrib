@@ -11,7 +11,7 @@ use sf_character::Person;
 use sf_character_bevy::Character;
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::Attrs;
-use sf_rpg::chargen::{ChargenChoices, ChargenFlow, ItemGrant, item_grants};
+use sf_rpg::chargen::{ChargenChoices, ChargenFlow, ChargenShow, ItemGrant, item_grants};
 use sf_stats_bevy::{StatTableRes, Stats};
 use tes3::esp::{Birthsign, Class, Race};
 
@@ -196,7 +196,7 @@ fn warn_gone(i: &PlayerIdentity, person: Option<&Person>) {
     }
 }
 
-/// The console's `chargen`: who the player is, `screen` (the creation screen over this character), or (`<field> <value>`)
+/// The console's `chargen`: who the player is, `screen` (the creation screen over this character, as `tabs` or `windows`), or (`<field> <value>`)
 /// one pick changed and applied.
 pub fn console(world: &mut World, line: &str) -> Result<String, String> {
     let current = world.get_resource::<PlayerIdentity>().cloned();
@@ -204,8 +204,14 @@ pub fn console(world: &mut World, line: &str) -> Result<String, String> {
     if line.is_empty() {
         return Ok(current.map_or_else(|| "no identity: the `player` record".to_owned(), |i| describe(&i)));
     }
-    if line == "screen" {
-        world.write_message(crate::chargen_screen::OpenChargen { new_game: false });
+    let show = match line {
+        "screen" => Some(None),
+        "screen tabs" => Some(Some(ChargenShow::Tabs)),
+        "screen windows" => Some(Some(ChargenShow::Windows)),
+        _ => None,
+    };
+    if let Some(show) = show {
+        world.write_message(crate::chargen_screen::OpenChargen { new_game: false, show });
         return Ok("the creation screen, over the player as they are".to_owned());
     }
     let (field, value) = line.split_once(char::is_whitespace).ok_or(USAGE)?;
@@ -235,7 +241,7 @@ pub fn console(world: &mut World, line: &str) -> Result<String, String> {
     Ok(text)
 }
 
-const USAGE: &str = "usage: chargen [screen | name|race|sex|head|hair|class|birthsign <value>]";
+const USAGE: &str = "usage: chargen [screen [tabs|windows] | name|race|sex|head|hair|class|birthsign <value>]";
 
 pub(crate) fn describe(i: &PlayerIdentity) -> String {
     let sex = if i.female { "female" } else { "male" };

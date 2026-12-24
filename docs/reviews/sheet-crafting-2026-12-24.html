@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Making things: decision sheet (2026-12-24)</title>
+<style>
+  :root { color-scheme: light dark; --ink:#1d1b18; --muted:#6b645a; --line:#ddd6cb; --bg:#faf7f2; --card:#fff; --accent:#7a3e1d; --pick:#2f5d3a; --head:#f1ebe1; --track:#e7dfd2; }
+  @media (prefers-color-scheme: dark) {
+    :root { --ink:#ece6dc; --muted:#a89f92; --line:#443d34; --bg:#1a1815; --card:#24211d; --accent:#e0a37c; --pick:#8fc79c; --head:#2e2a24; --track:#3a342c; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.55 Georgia, "Iowan Old Style", serif; overflow-wrap: break-word; }
+  main { max-width: 880px; margin: 0 auto; padding: 40px 20px 64px; }
+  h1 { font-size: 29px; line-height: 1.2; margin: 0 0 8px; }
+  h2 { font-size: 21px; margin: 38px 0 10px; color: var(--accent); border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+  h3 { font-size: 17px; margin: 0 0 4px; }
+  p { margin: 0 0 12px; }
+  a { color: var(--accent); }
+  .lede, .note { color: var(--muted); }
+  .note { font-size: 14.5px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; }
+  .card p { margin: 6px 0 0; font-size: 15.5px; }
+  .card.pick { border: 2px solid var(--pick); }
+  .tag { display:inline-block; font-size: 13px; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 7px; margin-bottom: 10px; }
+  .rec { color: var(--pick); }
+  .facts { padding-left: 20px; margin: 0; }
+  .facts li { margin: 0 0 11px; }
+  .q { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 6px; padding: 12px 16px; margin: 10px 0; }
+  .q .rec { font-size: 15px; margin-top: 4px; }
+  dl { margin: 0; display: grid; grid-template-columns: minmax(90px, 150px) 1fr; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
+  dt, dd { margin: 0; padding: 8px 12px; border-top: 1px solid var(--line); font-size: 15.5px; }
+  dt { font-weight: 700; }
+  dt:first-of-type, dt:first-of-type + dd { border-top: 0; }
+  .sketch { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; }
+  button { font: inherit; font-size: 15.5px; color: var(--ink); background: var(--head); border: 1px solid var(--line); border-radius: 6px; padding: 8px 14px; min-height: 44px; cursor: pointer; }
+  button[aria-pressed="true"] { background: var(--pick); color: var(--bg); border-color: var(--pick); }
+  button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  button:disabled { opacity: .45; cursor: default; }
+  .item { display: flex; gap: 16px; align-items: center; margin: 14px 0; }
+  .item svg { flex: 0 0 74px; width: 74px; height: 74px; }
+  .item > div { flex: 1; min-width: 0; }
+  .track { height: 12px; background: var(--track); border-radius: 6px; overflow: hidden; margin: 6px 0; }
+  .fill { height: 100%; width: 100%; background: var(--accent); }
+  @media (prefers-reduced-motion: no-preference) { .fill { transition: width .2s; } }
+  .slot { min-width: 118px; min-height: 44px; border: 1px dashed var(--muted); border-radius: 6px; padding: 8px 12px; font-size: 15px; }
+  .slot.full { border-style: solid; border-color: var(--accent); }
+  .book { padding-left: 20px; margin: 6px 0 0; font-size: 15px; }
+  #say { min-height: 3.1em; margin: 12px 0 0; }
+</style>
+</head>
+<body>
+<main>
+<h1>Making things</h1>
+<p class="lede">Potions first, then cooking, arrows, poisons, whatever a game or a mod adds: all by the same table, with the same few moves. <b>One choice is yours because it decides what the player does there: try things out, follow recipes, or work with their hands.</b></p>
+<p><span class="rec"><b>We recommend A:</b></span> the player mixes freely, learns by doing, and a notebook writes down everything that worked. Recipes found in the world are pages already filled in.</p>
+
+<h2>Try it</h2>
+<div class="sketch">
+  <div class="row" role="group" aria-label="Choose a way">
+    <button type="button" data-way="A" aria-pressed="true">A: Try things out</button>
+    <button type="button" data-way="B" aria-pressed="false">B: Follow recipes</button>
+    <button type="button" data-way="C" aria-pressed="false">C: Work by hand</button>
+  </div>
+  <p class="note" id="rule" style="margin-top:12px"></p>
+  <div class="row" id="things"></div>
+  <div class="row" style="margin-top:12px"><div class="slot" id="s0">empty</div><div class="slot" id="s1">empty</div>
+    <button type="button" id="go">Make</button><button type="button" id="clear">Empty</button></div>
+  <p id="say" role="status"></p>
+  <b>Notebook</b>
+  <ul class="book" id="book"></ul>
+</div>
+<p class="note">Four made-up plants. Two of them make something when they have an effect in common.</p>
+
+<h2>How good games do it</h2>
+<ul class="facts">
+  <li><b>Skyrim: free mixing, learning by doing.</b> Two or three ingredients make every effect that at least two of them share. With nothing in common the game refuses. A brew that works reveals that effect on each ingredient that has it (<a href="https://github.com/bshepp/skyrim-alchemy-effect-finder">notes of a helper app</a>).</li>
+  <li><b>Zelda, Breath of the Wild: free mixing over a hidden list.</b> You throw ingredients in the pot and do not choose a recipe. That gives the feeling that anything can be made, although a big hidden list decides (<a href="https://github.com/hubba368/UE4-BOTWCookingSystem">a developer who rebuilt it</a>). Up to five go in, and conflicting effects cancel out (<a href="https://github.com/Crazitalk/tloz-mats-recipies">a cooking calculator</a>).</li>
+  <li><b>Elden Ring: recipes from books.</b> Fire grease is one root resin and one butterfly, and you can make it once you found the right cookbook in a soldiers' camp (<a href="https://gist.github.com/TwilightFlower/f10071bf5bad05ce7c13a1f42d4ff541">a player's guide</a>).</li>
+  <li><b>The Witcher 3: a potion you own comes back when you rest.</b> Meditating refills your potions; one mod author calls them "almost free" (<a href="https://github.com/Aelto/tw3-consumables-on-cooldowns">their mod's page</a>).</li>
+  <li><b>Kingdom Come 2: work at the bench.</b> Herbs, bellows, mortar, hourglass, in the right order. Bad timing lowers the quality, and a higher skill forgives more (<a href="https://github.com/Omricon/Henrys-Moste-Potente-Potions">a brewing guide</a>). Players also wrote a panel that brews in one click, to skip the repeated handwork (<a href="https://github.com/STAR-GRAVE/kcd2-quick-alchemy">its page, in Chinese</a>).</li>
+</ul>
+
+<h2>Three ways</h2>
+<div class="grid">
+  <div class="card pick"><h3>A: Try things out</h3><span class="tag">recommended</span>
+    <p><b>Feels like:</b> curiosity. "What if I put these two together?" After ten potions you know your plants.</p>
+    <p><b>Cost:</b> small. The mixing table exists; the notebook is new.</p>
+    <p><b>Risk:</b> long lists of plants. The notebook and marks on what fits must carry that.</p></div>
+  <div class="card"><h3>B: Follow recipes</h3><span class="tag">clear and quick</span>
+    <p><b>Feels like:</b> shopping with a list. Finding a recipe is the reward, making it is one press.</p>
+    <p><b>Cost:</b> small in work, but somebody has to write and place every recipe.</p>
+    <p><b>Risk:</b> nothing to discover at the table itself. Morrowind works a potion out from what goes in, without recipes, so we would write them all ourselves.</p></div>
+  <div class="card"><h3>C: Work by hand</h3><span class="tag">a craft of its own</span>
+    <p><b>Feels like:</b> being an apothecary. Lovely the first five times.</p>
+    <p><b>Cost:</b> large. Every kind of making needs its own moves, animations and sounds.</p>
+    <p><b>Risk:</b> it wears thin, and then people want a button that skips it.</p></div>
+</div>
+<p class="note" style="margin-top:12px">Not one or the other for ever: A can take in recipes as filled pages, and a bench worked by hand can come later for a few special things.</p>
+
+<h2>Four questions</h2>
+<div class="q"><b>1. A, B or C?</b><div class="rec">We would say: A, with found recipes as pages of the notebook.</div></div>
+<div class="q"><b>2. How do you learn what a plant does: by tasting and mixing it, or because your skill is high enough?</b><div class="rec">We would say: by tasting and mixing. The original goes by skill; that stays as the classic switch.</div></div>
+<div class="q"><b>3. Can a mix go wrong by bad luck and cost you the ingredients?</b><div class="rec">We would say: no. Little skill gives a weaker potion, not a lost one. The original rolls the dice; that stays as the classic switch.</div></div>
+<div class="q"><b>4. Where can you make things: anywhere with the tool in your bag, or only at a table?</b><div class="rec">We would say: anywhere, and a good table makes the result stronger. So a table is worth a detour, never a must.</div></div>
+</main>
+<script>
+(function () {
+  var P = { Emberleaf: ['Warmth', 'Healing'], Mooncap: ['Healing', 'Night sight'], Saltroot: ['Warmth', 'Strength'], Greywort: ['Night sight', 'Strength'] };
+  var R = [['Emberleaf', 'Mooncap', 'Healing'], ['Saltroot', 'Greywort', 'Strength']];
+  var RULE = {
+    A: 'Put any two together. Making something teaches you what they share.',
+    B: 'You own two recipes. Only those can be made.',
+    C: 'Any two, and in the game you would grind, heat and pour yourself. Here the fire is simply too hot every second time.'
+  };
+  var way = 'A', put = [], known = {}, book = [], t = 0;
+  function $(id) { return document.getElementById(id); }
+  function shared(a, b) { return P[a].filter(function (e) { return P[b].indexOf(e) >= 0; })[0]; }
+  function draw(text) {
+    $('rule').textContent = RULE[way];
+    [0, 1].forEach(function (i) { $('s' + i).textContent = put[i] || 'empty'; $('s' + i).classList.toggle('full', !!put[i]); });
+    $('things').textContent = '';
+    Object.keys(P).forEach(function (n) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = n + ': ' + P[n].map(function (e) { return way === 'B' || (known[n] || []).indexOf(e) >= 0 ? e : '?'; }).join(', ');
+      b.disabled = put.indexOf(n) >= 0 || put.length > 1;
+      b.onclick = function () { put.push(n); draw(put.length < 2 ? 'One more.' : 'Now make it.'); };
+      $('things').appendChild(b);
+    });
+    var lines = way === 'B' ? R.map(function (r) { return r[0] + ' + ' + r[1] + ' = ' + r[2]; }) : book;
+    $('book').textContent = '';
+    (lines.length ? lines : ['Nothing yet.']).forEach(function (l) { var li = document.createElement('li'); li.textContent = l; $('book').appendChild(li); });
+    $('go').disabled = put.length < 2;
+    $('say').textContent = text;
+    document.querySelectorAll('[data-way]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.way === way)); });
+  }
+  function start(w) { way = w; put = []; known = {}; book = []; draw('Pick two plants.'); }
+  document.querySelectorAll('[data-way]').forEach(function (b) { b.addEventListener('click', function () { start(b.dataset.way); }); });
+  $('clear').addEventListener('click', function () { put = []; draw('Pick two plants.'); });
+  $('go').addEventListener('click', function () {
+    var a = put[0], b = put[1], e = shared(a, b), said;
+    if (way === 'B' && !R.some(function (r) { return r.indexOf(a) >= 0 && r.indexOf(b) >= 0; })) said = 'You have no recipe for that.';
+    else if (!e) said = 'Nothing in common. Nothing is used up.';
+    else {
+      said = 'A potion of ' + e + '.';
+      if (way === 'C') said += t++ % 2 ? ' Perfect timing: strong.' : ' A little too hot: weak. Try again.';
+      var line = [a, b].sort().join(' + ') + ' = ' + e;
+      if (way !== 'B') {
+        if (book.indexOf(line) < 0) { book.push(line); said += ' Written down.'; }
+        [a, b].forEach(function (n) { known[n] = (known[n] || []).concat(e); });
+      }
+    }
+    put = [];
+    draw(said);
+  });
+  start('A');
+})();
+</script>
+</body>
+</html>

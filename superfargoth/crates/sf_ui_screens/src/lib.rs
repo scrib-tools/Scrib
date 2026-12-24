@@ -42,6 +42,7 @@
 //! - [`map_screen`]: a full-screen map over `sf_map`'s view: baked tiles, the player's arrow, one target, names.
 //! - [`sheet_screen`]: the window of rows (character, magic) over an app-filled [`SheetScreenModel`] (columns of sections of rows).
 //! - [`chargen_screen`]: character creation, a tab per step over an app-filled [`ChargenScreenModel`].
+//! - [`chargen_windows`]: the same as one window after another, over an app-filled [`ChargenWindowsModel`].
 //! - [`sweet_spot_screen`]: the lockpicking face (pick, cylinder, notches) over an app-filled [`SweetSpotModel`]; the
 //!   player's moves go out as [`SweetSpotEvent`]s.
 //! - [`main_menu`]: the main (title) menu over an app-filled [`MainMenuModel`]: app-defined
@@ -62,6 +63,8 @@
 
 mod carry;
 pub mod chargen_screen;
+pub mod chargen_figure;
+pub mod chargen_windows;
 pub mod compose_screen;
 pub mod container;
 pub mod craft_screen;
@@ -127,13 +130,17 @@ use bevy_app::{App, Plugin, PostUpdate, PreUpdate, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::{ScheduleConfigs, SystemCondition};
 use bevy_ecs::system::ScheduleSystem;
-use open::Open;
+use open::{Moved, New, Open, Told};
 use sf_ui_bevy::{GamepadFamily, InputMode, InterfaceLimits, ScreenStackRes, UiKeymap, UiScreenRoot, UiSettings, UiSystems, UiTextSystems};
 use sf_tunables_bevy::TunablesAppExt;
 
 pub use carry::CarryView;
 pub use chargen_screen::{
     ChargenBody, ChargenIntent, ChargenOptionView, ChargenPart, ChargenScreen, ChargenScreenEvent, ChargenScreenModel, ChargenScreenParts, ChargenTab,
+};
+pub use chargen_figure::ChargenTurnPace;
+pub use chargen_windows::{
+    ChargenFigure, ChargenLink, ChargenWindowPart, ChargenWindowsEvent, ChargenWindowsIntent, ChargenWindowsModel, ChargenWindowsPart, ChargenWindowsParts, ChargenWindowsScreen,
 };
 pub use compose_screen::{
     ComposeIntent, ComposeOption, ComposePart, ComposeQuestion, ComposeRow, ComposeScreen, ComposeScreenEvent, ComposeScreenModel, ComposeScreenParts,
@@ -248,6 +255,7 @@ impl Plugin for SfScreensPlugin {
             .add_message::<LevelUpScreenEvent>()
             .add_message::<MapScreenEvent>()
             .add_message::<ChargenScreenEvent>()
+            .add_message::<ChargenWindowsEvent>()
             .add_message::<CraftScreenEvent>()
             .add_message::<ComposeScreenEvent>()
             .add_message::<SweetSpotEvent>()
@@ -280,6 +288,11 @@ impl Plugin for SfScreensPlugin {
             .add_observer(hud_edit::on_hud_edit_gone)
             .add_observer(map_screen::on_map_right_press)
             .add_observer(chargen_screen::on_chargen_screen_part)
+            .add_observer(chargen_windows::on_chargen_windows_part)
+            .add_observer(chargen_windows::on_chargen_windows_press)
+            .add_observer(chargen_figure::on_chargen_slider)
+            .add_observer(chargen_figure::on_chargen_wheel)
+            .init_resource::<ChargenTurnPace>()
             .add_observer(craft_screen::on_craft_part)
             .add_observer(craft_screen::on_craft_press)
             .add_observer(compose_screen::on_compose_part)
@@ -354,30 +367,30 @@ impl Plugin for SfScreensPlugin {
             .add_systems(
                 Update,
                 (
-                    dialogue::spawn_dialogue.in_set(Open::Dialogue),
+                    dialogue::spawn_dialogue.in_set(New::Dialogue),
                     (hud::spawn_hud, replies::spawn_reply_panel).run_if(any_match_filter::<Added<HudScreen>>),
-                    keybinds::spawn_keybinds.in_set(Open::Keybinds),
-                    inventory::spawn_inventory.in_set(Open::Inventory),
-                    container::spawn_container.in_set(Open::Container),
-                    trade::spawn_trade.in_set(Open::Trade),
-                    service_list::spawn_service_list.in_set(Open::ServiceList),
-                    saveload::spawn_saveload.in_set(Open::SaveLoad),
-                    pause_menu::spawn_pause_menu.in_set(Open::Pause),
-                    death_screen::spawn_death_screen.in_set(Open::Death),
-                    rest_screen::spawn_rest_screen.in_set(Open::Rest),
-                    level_up_screen::spawn_level_up_screen.in_set(Open::LevelUp),
-                    sheet_screen::spawn_sheet_screen.in_set(Open::Sheet),
-                    map_screen::spawn_map_screen.in_set(Open::Map),
-                    chargen_screen::spawn_chargen_screen.in_set(Open::Chargen),
-                    craft_screen::spawn_craft_screen.in_set(Open::Craft),
-                    compose_screen::spawn_compose_screen.in_set(Open::Compose),
+                    keybinds::spawn_keybinds.in_set(New::Keybinds),
+                    inventory::spawn_inventory.in_set(New::Inventory),
+                    container::spawn_container.in_set(New::Container),
+                    trade::spawn_trade.in_set(New::Trade),
+                    service_list::spawn_service_list.in_set(New::ServiceList),
+                    saveload::spawn_saveload.in_set(New::SaveLoad),
+                    pause_menu::spawn_pause_menu.in_set(New::Pause),
+                    death_screen::spawn_death_screen.in_set(New::Death),
+                    rest_screen::spawn_rest_screen.in_set(New::Rest),
+                    level_up_screen::spawn_level_up_screen.in_set(New::LevelUp),
+                    sheet_screen::spawn_sheet_screen.in_set(New::Sheet),
+                    map_screen::spawn_map_screen.in_set(New::Map),
+                    (chargen_screen::spawn_chargen_screen.in_set(New::Chargen), chargen_windows::spawn_chargen_windows.in_set(New::ChargenWindows)),
+                    craft_screen::spawn_craft_screen.in_set(New::Craft),
+                    compose_screen::spawn_compose_screen.in_set(New::Compose),
                     (
-                        sweet_spot_screen::spawn_sweet_spot.in_set(Open::SweetSpot),
-                        main_menu::spawn_main_menu.in_set(Open::MainMenu),
-                        options::spawn_options.in_set(Open::Options),
-                        loading::spawn_loading.in_set(Open::Loading),
-                        hud_edit::spawn_hud_edit.in_set(Open::HudEdit),
-                        setup_screen::spawn_setup_screen.in_set(Open::Setup),
+                        sweet_spot_screen::spawn_sweet_spot.in_set(New::SweetSpot),
+                        main_menu::spawn_main_menu.in_set(New::MainMenu),
+                        options::spawn_options.in_set(New::Options),
+                        loading::spawn_loading.in_set(New::Loading),
+                        hud_edit::spawn_hud_edit.in_set(New::HudEdit),
+                        setup_screen::spawn_setup_screen.in_set(New::Setup),
                     ),
                 )
                     .in_set(ScreenSystems::Spawn),
@@ -385,28 +398,33 @@ impl Plugin for SfScreensPlugin {
             .add_systems(
                 Update,
                 (
-                    dialogue::dialogue_input.in_set(Open::Dialogue),
-                    keybinds::keybinds_input.in_set(Open::Keybinds),
-                    (wear_drag::watch_drag, inventory::inventory_input, wear::rest_on_slot, inventory::repeat_held_verb).chain().in_set(Open::Inventory),
-                    container::container_input.in_set(Open::Container),
-                    trade::trade_input.in_set(Open::Trade),
-                    service_list::service_list_input.in_set(Open::ServiceList),
-                    saveload::saveload_input.in_set(Open::SaveLoad),
-                    pause_menu::pause_menu_input.in_set(Open::Pause),
-                    death_screen::death_screen_input.in_set(Open::Death),
-                    rest_screen::rest_screen_input.in_set(Open::Rest),
-                    level_up_screen::level_up_screen_input.in_set(Open::LevelUp),
-                    sheet_screen::sheet_screen_input.in_set(Open::Sheet),
-                    map_screen::map_screen_input.in_set(Open::Map),
-                    chargen_screen::chargen_screen_input.in_set(Open::Chargen),
-                    craft_screen::craft_screen_input.in_set(Open::Craft),
-                    compose_screen::compose_screen_input.in_set(Open::Compose),
+                    dialogue::dialogue_input.in_set(Told::Dialogue),
+                    keybinds::keybinds_input.in_set(Told::Keybinds),
+                    (wear_drag::watch_drag, inventory::inventory_input, wear::rest_on_slot, inventory::repeat_held_verb).chain().in_set(Told::Inventory),
+                    container::container_input.in_set(Told::Container),
+                    trade::trade_input.in_set(Told::Trade),
+                    service_list::service_list_input.in_set(Told::ServiceList),
+                    saveload::saveload_input.in_set(Told::SaveLoad),
+                    pause_menu::pause_menu_input.in_set(Told::Pause),
+                    death_screen::death_screen_input.in_set(Told::Death),
+                    rest_screen::rest_screen_input.in_set(Told::Rest),
+                    level_up_screen::level_up_screen_input.in_set(Told::LevelUp),
+                    sheet_screen::sheet_screen_input.in_set(Told::Sheet),
+                    map_screen::map_screen_input.in_set(Told::Map),
+                    chargen_screen::chargen_screen_input.in_set(Told::Chargen),
                     (
-                        sweet_spot_screen::sweet_spot_input.in_set(Open::SweetSpot),
-                        main_menu::main_menu_input.in_set(Open::MainMenu),
-                        options::options_input.in_set(Open::Options),
-                        hud_edit::hud_edit_input.in_set(Open::HudEdit),
-                        setup_screen::setup_screen_input.in_set(Open::Setup),
+                        chargen_windows::chargen_windows_input.in_set(Told::ChargenWindows),
+                        chargen_figure::turn_by_stick.run_if(on_message::<sf_ui_bevy::UiScrollEvent>).in_set(Open::ChargenWindows),
+                    )
+                        .chain(),
+                    craft_screen::craft_screen_input.in_set(Told::Craft),
+                    compose_screen::compose_screen_input.in_set(Told::Compose),
+                    (
+                        sweet_spot_screen::sweet_spot_input.in_set(Told::SweetSpot),
+                        main_menu::main_menu_input.in_set(Told::MainMenu),
+                        options::options_input.in_set(Told::Options),
+                        hud_edit::hud_edit_input.in_set(Told::HudEdit),
+                        setup_screen::setup_screen_input.in_set(Told::Setup),
                         stick_scroll::scroll_by_stick.run_if(on_message::<sf_ui_bevy::UiScrollEvent>),
                     ),
                 )
@@ -424,41 +442,42 @@ impl Plugin for SfScreensPlugin {
             // The stack as it stands after every Update system.
             .add_systems(PostUpdate, legend::sync_legend.before(bevy_ui::UiSystems::Prepare))
             // After the motions have moved the page coming in: the page going out is placed from it.
-            .add_systems(Update, slide::advance_leaving.after(sf_ui_bevy::motion::UiMotionSystems).in_set(Open::Inventory))
+            .add_systems(Update, slide::advance_leaving.after(sf_ui_bevy::motion::UiMotionSystems).run_if(slide::leaves).in_set(Open::Inventory))
             .add_systems(
                 Update,
                 (
-                    (dialogue::sync_dialogue, dialogue::scroll_dialogue).chain().in_set(Open::Dialogue),
+                    (dialogue::sync_dialogue, dialogue::scroll_dialogue).chain().in_set(Moved::Dialogue),
                     hud_systems(),
-                    keybinds::sync_keybinds.in_set(Open::Keybinds),
-                    inventory::sync_inventory.in_set(Open::Inventory),
+                    keybinds::sync_keybinds.in_set(Moved::Keybinds),
+                    inventory::sync_inventory.in_set(Moved::Inventory),
                     // The bag's, a chest's and a merchant's.
-                    inventory::sync_scrollbars.run_if(any_with_component::<inventory::GridScrollbar>),
-                    (carry::sync_carry, wear::sync_wear, wear_drag::sync_wear_ghost, slide::sync_header).chain().in_set(Open::Inventory),
-                    container::sync_container.in_set(Open::Container),
-                    trade::sync_trade.in_set(Open::Trade),
-                    service_list::sync_service_list.in_set(Open::ServiceList),
-                    saveload::sync_saveload.in_set(Open::SaveLoad),
+                    inventory::sync_scrollbars.run_if(inventory::scrollbar_moves),
+                    (carry::sync_carry, wear::sync_wear, wear_drag::sync_wear_ghost, slide::sync_header).chain().in_set(Moved::Inventory),
+                    container::sync_container.in_set(Moved::Container),
+                    trade::sync_trade.in_set(Moved::Trade),
+                    service_list::sync_service_list.in_set(Moved::ServiceList),
+                    saveload::sync_saveload.in_set(Moved::SaveLoad),
                     (
-                        pause_menu::sync_pause_menu.in_set(Open::Pause),
-                        death_screen::sync_death_screen.in_set(Open::Death),
-                        rest_screen::sync_rest_screen.in_set(Open::Rest),
-                        level_up_screen::sync_level_up_screen.in_set(Open::LevelUp),
-                        sheet_screen::sync_sheet_screen.in_set(Open::Sheet),
-                        (map_screen::sync_map_screen, map_screen::sync_map_pins).chain().in_set(Open::Map),
-                        (hud_edit::measure_hud_edit, hud_edit::sync_hud_edit).chain().in_set(Open::HudEdit),
-                        chargen_screen::sync_chargen_screen.in_set(Open::Chargen),
-                        craft_screen::sync_craft_screen.in_set(Open::Craft),
-                        compose_screen::sync_compose_screen.in_set(Open::Compose),
-                        sweet_spot_screen::sync_sweet_spot.in_set(Open::SweetSpot),
-                        setup_screen::sync_setup_screen.in_set(Open::Setup),
+                        pause_menu::sync_pause_menu.in_set(Moved::Pause),
+                        death_screen::sync_death_screen.in_set(Moved::Death),
+                        rest_screen::sync_rest_screen.in_set(Moved::Rest),
+                        level_up_screen::sync_level_up_screen.in_set(Moved::LevelUp),
+                        sheet_screen::sync_sheet_screen.in_set(Moved::Sheet),
+                        (map_screen::sync_map_screen, map_screen::sync_map_pins).chain().in_set(Moved::Map),
+                        (hud_edit::measure_hud_edit, hud_edit::sync_hud_edit).chain().in_set(Moved::HudEdit),
+                        chargen_screen::sync_chargen_screen.in_set(Moved::Chargen),
+                        (chargen_windows::sync_chargen_windows, chargen_figure::sync_turn).chain().in_set(Moved::ChargenWindows),
+                        craft_screen::sync_craft_screen.in_set(Moved::Craft),
+                        compose_screen::sync_compose_screen.in_set(Moved::Compose),
+                        sweet_spot_screen::sync_sweet_spot.in_set(Moved::SweetSpot),
+                        setup_screen::sync_setup_screen.in_set(Moved::Setup),
                     ),
-                    main_menu::sync_main_menu.in_set(Open::MainMenu),
-                    main_menu::main_menu_entry_art.run_if(any_with_component::<MainMenuEntryArt>),
-                    options::sync_options.in_set(Open::Options),
-                    loading::sync_loading.in_set(Open::Loading),
+                    main_menu::sync_main_menu.in_set(Moved::MainMenu),
+                    main_menu::main_menu_entry_art.run_if(main_menu::art_moved),
+                    options::sync_options.in_set(Moved::Options),
+                    loading::sync_loading.in_set(Moved::Loading),
                     widgets::sync_bars.run_if(any_match_filter::<Changed<StatBar>>),
-                    (widgets::focus_ring, widgets::scroll_to_focus).chain().run_if(open::focus_in_use),
+                    (widgets::focus_ring, widgets::scroll_to_focus).chain().run_if(open::focus_moved),
                 )
                     .chain()
                     .in_set(ScreenSystems::Sync),
@@ -478,7 +497,7 @@ fn hud_systems() -> ScheduleConfigs<ScheduleSystem> {
     (
         hud_shown::sync_shown_parts.run_if(resource_changed::<sf_ui_bevy::HudLayout>.or_else(words).or_else(new)),
         hud::sync_hud.run_if(resource_changed_or_removed::<HudView>.or_else(hud::to_fill).or_else(glyphs)),
-        hud::sync_hud_marks.run_if(resource_changed_or_removed::<HudMarks>.or_else(hud::to_fill)),
+        hud::sync_hud_marks.run_if(resource_changed_or_removed::<HudMarks>.or_else(hud::marks_to_fill)),
         hud::sync_reticle.run_if(resource_changed_or_removed::<HudReticle>.or_else(new)),
         (replies::tick_reply_panel, replies::sync_reply_panel).chain().run_if(replies::shows),
     )

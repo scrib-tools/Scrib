@@ -52,6 +52,10 @@ fn add_reading(app: &mut App, db: Arc<RecordDb>) {
         .init_resource::<ScreenStackRes>()
         .init_resource::<ReaderLabels>()
         .init_resource::<ScriptPlacements>()
+        // What a page in the hands asks for (`HeldPages`).
+        .init_resource::<bevy::asset::Assets<bevy::image::Image>>()
+        .init_resource::<sf_ui_bevy::page::PageSettings>()
+        .init_resource::<Time<bevy_time::Real>>()
         .insert_resource(Rpg::new(db.clone()).unwrap())
         .insert_resource(ItemRecords(db))
         .add_message::<TakeRequest>();

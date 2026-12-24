@@ -58,6 +58,7 @@ main/render/GPU ms beside the frame. Below that size the verdict is "inconclusiv
 [Interaction](engine/interaction.md): smart-object defs and bake, point index, claims, focus and verbs, activation pipeline, seats, swing doors, rest hook
 [World map](engine/map.md): the map screen, its marks and target seam, baked tiles, what is not wired yet
 [UI and menus](engine/ui-and-menus.md): UI kit, CSS theme, screen stack, main and pause menus, options, intro, dev console
+[Changing the interface with a mod](engine/modding-the-interface.md): for people who write mods: colours, font, a screen's layout, themes, HUD parts and layouts, menu background, with examples a test loads; what a mod cannot do
 [Saves](engine/saves.md): save file format, atomic write, sections, quickload, save/load screens
 [RPG and scripting](engine/rpg-and-scripting.md): dialogue, journal, quests, stats, MWScript interpreter, parked Luau
 [Navmesh and AI](engine/nav-and-ai.md): Recast bake, nav and AI cores, what the game wires (PGRD wander only)

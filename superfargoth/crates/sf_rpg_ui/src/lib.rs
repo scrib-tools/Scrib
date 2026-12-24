@@ -98,6 +98,14 @@ pub const JOURNAL_IN_HAND: sf_tunables::Def<bool> = sf_tunables::def!(bool "jour
     .net(sf_tunables::Net::Presentation)
     .lifetime(sf_tunables::Lifetime::Live);
 
+/// `reading.hand.enabled`: where a text found in the world opens (`docs/specs/journal-in-hand.md`, point 11).
+pub const READING_IN_HAND: sf_tunables::Def<bool> = sf_tunables::def!(bool "reading.hand.enabled" = false)
+    .help("A book or note lying in the world is read in the player's hands, where a body can hold it; off: over the whole screen")
+    .source(sf_tunables::Source::Guess)
+    .scope(sf_tunables::Scope::Dev)
+    .net(sf_tunables::Net::Presentation)
+    .lifetime(sf_tunables::Lifetime::Live);
+
 /// Every tunable this crate declares: the game catalog lists it, the dialogue host registers it.
 pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &UNLIKELY_BELOW,
@@ -105,6 +113,7 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &SHOW_STANDING,
     &CONFIRM_S,
     &JOURNAL_IN_HAND,
+    &READING_IN_HAND,
     &tracked_line::TRACKED_LINE,
     &tracked_line::LINES,
     &tracked_line::FLASH_S,

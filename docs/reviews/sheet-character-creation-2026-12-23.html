@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Who are you? A new look for character creation: decision sheet (2026-12-23)</title>
+<style>
+  :root { color-scheme: light dark; --ink:#1d1b18; --muted:#6b645a; --line:#ddd6cb; --bg:#faf7f2; --card:#fff; --accent:#7a3e1d; --pick:#2f5d3a; }
+  @media (prefers-color-scheme: dark) { :root { --ink:#ece6dc; --muted:#a89f92; --line:#443d34; --bg:#1a1815; --card:#24211d; --accent:#e0a37c; --pick:#8fc79c; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:18px/1.55 Georgia, "Iowan Old Style", serif; overflow-wrap:break-word; }
+  main { max-width:940px; margin:0 auto; padding:40px 20px 24px; }
+  h1 { font-size:32px; line-height:1.2; margin:0 0 10px; }
+  h2 { font-size:24px; margin:38px 0 10px; color:var(--accent); border-bottom:1px solid var(--line); padding-bottom:6px; }
+  h3 { font-size:19px; margin:0 0 4px; }
+  p { margin:0 0 12px; }
+  a { color:var(--accent); }
+  .lede, .note { color:var(--muted); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap:12px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px 16px; }
+  .card p { margin:6px 0 0; }
+  .card.pick { border:2px solid var(--pick); }
+  .rec { color:var(--pick); }
+  .facts { padding-left:22px; margin:0; }
+  .facts li { margin:0 0 11px; }
+  .q { background:var(--card); border:1px solid var(--line); border-left:4px solid var(--accent); border-radius:6px; padding:12px 16px; margin:10px 0; }
+  .q .rec { margin-top:4px; }
+
+  /* ---------- the sketch: a strip of sheet controls, and under it the game's screen */
+  #sketch { height:100vh; min-height:640px; display:flex; flex-direction:column; background:#09090c; color:#d6d8de; font-family:system-ui, "Segoe UI", sans-serif; }
+  #sketch.full { position:fixed; inset:0; z-index:9; min-height:0; }
+  #strip { flex:none; display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; padding:6px 14px; background:#3a3f45; font-size:18px; line-height:1.2; }
+  #strip button { font:inherit; color:#eee; background:#4e555c; border:1px solid #727a82; border-radius:4px; padding:6px 11px; cursor:pointer; }
+  #strip button[aria-pressed="true"] { background:#e9eaec; color:#17191c; }
+  #strip button:focus-visible { outline:2px solid #fff; outline-offset:1px; }
+  #strip .gap { flex:1; }
+  #strip .hide { display:none; }
+
+  #g { --text:rgb(238,240,244); --soft:rgb(172,175,183); --accent:rgb(240,180,92); --hair:rgba(238,240,244,.22);
+       position:relative; flex:1; min-height:0; overflow:hidden; font-size:clamp(18px, 1.12vw, 34px); line-height:1.35;
+       background:linear-gradient(to top, rgb(9,9,12), rgb(38,35,34)); }
+  #g > * { position:absolute; }
+  #back { inset:0; opacity:0; transition:opacity .4s; }
+  #back svg { width:100%; height:100%; display:block; }
+  #shade { inset:0; pointer-events:none; }
+  #fig { transition:opacity .3s; }
+  #fig svg { width:100%; height:100%; overflow:visible; display:block; }
+  #zoom { transition:transform .55s cubic-bezier(.3,.7,.2,1); }
+  #title { display:none; font-size:1.5em; color:rgb(255,250,238); }
+  #crumbs { left:3.5vw; right:3.5vw; top:1.3em; display:flex; flex-wrap:wrap; gap:0 1.3em; }
+  #g button { font:inherit; color:inherit; background:none; border:0; text-align:left; cursor:pointer; }
+  #crumbs button { color:var(--soft); padding:.25em .1em .3em; border-bottom:2px solid transparent; }
+  #crumbs button.done { color:var(--text); }
+  #crumbs button.now { color:var(--text); border-bottom-color:var(--text); }
+  #crumbs button:disabled { cursor:default; color:rgb(133,136,145); }
+  #crumbs button:not(:disabled):hover, #crumbs button:focus-visible { color:var(--accent); outline:0; }
+  #panel { display:flex; flex-direction:column; }
+  #ask { font-family:Georgia, "Iowan Old Style", serif; font-size:1.42em; line-height:1.28; color:rgb(255,250,238); margin:0 0 .7em; }
+  #list { min-height:0; overflow:auto; display:grid; grid-auto-flow:column; justify-content:start; column-gap:1em; }
+  #list .head { color:var(--soft); padding:0 .8em .2em; }
+  .opt { padding:.27em .9em .27em .8em !important; border-left:3px solid transparent !important; color:rgb(214,216,222); white-space:nowrap; }
+  .opt:hover { color:rgb(255,250,238); }
+  .opt.on { color:var(--accent); border-left-color:var(--accent) !important; background:linear-gradient(to right, rgba(240,180,92,.13), transparent) !important; }
+  .opt small { font-size:1em; color:var(--soft); margin-left:.6em; }
+  #g .opt:focus-visible { outline:0; }
+  #g :focus-visible { outline:1px solid var(--accent); outline-offset:2px; }
+  #acts { display:flex; flex-wrap:wrap; gap:.6em 1em; margin-top:.9em; flex:none; }
+  #acts button { padding:.35em 1.1em; border:1px solid var(--hair); color:var(--text); }
+  #acts button.main { border-color:var(--accent); color:var(--accent); }
+  #acts button:hover { background:rgba(238,240,244,.08); }
+  #name { font:inherit; font-size:1.35em; width:min(100%, 13em); color:var(--text); background:rgba(27,27,33,.9); border:0; border-bottom:2px solid var(--accent); padding:.3em .5em; }
+  #detail h4 { margin:0 0 .3em; font-weight:400; font-size:1.42em; font-family:Georgia, serif; color:rgb(255,250,238); }
+  #detail p { margin:0 0 .5em; }
+  #detail .s { color:var(--soft); }
+  #foot { left:0; right:0; bottom:0; padding:2.2em 3.5vw .8em; background:linear-gradient(to top, rgb(9,9,12) 45%, transparent); pointer-events:none; display:flex; flex-wrap:wrap; gap:0 1.8em; color:var(--soft); align-items:center; }
+  #end { inset:0; display:none; flex-direction:column; align-items:center; justify-content:center; text-align:center; gap:.5em; background:#09090c; padding:0 8vw; }
+  #end p { margin:0; } #end .big { font:1.8em Georgia, serif; color:rgb(255,250,238); }
+  #end button { margin-top:1em; padding:.4em 1.2em; border:1px solid var(--accent); color:var(--accent); }
+  #g.over #end { display:flex; }
+
+  /* A: the full page */
+  .A #fig { left:36%; width:40%; top:9%; bottom:5%; }
+  .A #panel { left:3.5vw; width:37%; top:5em; bottom:3.6em; }
+  .A.wide #panel { width:43%; } .A.wide #fig { left:42%; }
+  .A #detail { right:3.5vw; width:20%; top:32%; }
+  .A.office #back { opacity:1; filter:blur(7px) brightness(.62); }
+  .A.office #shade { background:linear-gradient(to right, rgba(8,8,12,.88) 20%, rgba(8,8,12,.15) 52%, rgba(8,8,12,.8) 84%); }
+  .A #official { display:none; }
+
+  /* B: in the office */
+  .B #back { opacity:1; }
+  .B #shade { background:linear-gradient(to right, transparent 44%, rgba(8,8,12,.9) 63%), linear-gradient(to top, rgba(8,8,12,.9), transparent 16%), linear-gradient(to bottom, rgba(8,8,12,.8), transparent 14%); }
+  .B #panel { left:58%; right:3.5vw; top:5em; bottom:3.6em; }
+  .B #detail { display:none; }
+  .B #fig { left:29%; width:24%; top:17%; height:58%; overflow:hidden; border:10px solid #57402a; border-radius:50%/42%; background:radial-gradient(#474b50, #1c1d20); opacity:0; visibility:hidden; }
+  .B.mirror #fig { opacity:1; visibility:visible; }
+  #official { transition:transform .4s; }
+  .B.mirror #official { transform:translateX(-195px); }
+
+  /* C: today's tabs, full screen */
+  .C #title { display:block; left:3.5vw; top:.7em; }
+  .C #crumbs { top:3.6em; }
+  .C #crumbs button { color:var(--text); }
+  .C #panel { left:3.5vw; width:28%; top:7em; bottom:3.6em; }
+  .C.wide #panel { width:46%; } .C.wide #detail { left:52%; width:18%; }
+  .C #ask { display:none; }
+  .C #detail { left:35%; width:26%; top:7em; }
+  .C #fig { right:3.5vw; width:25%; top:18%; bottom:9%; }
+  .C #official { display:none; }
+  @media (prefers-reduced-motion: reduce) { #zoom, #fig, #back { transition:none; } }
+</style>
+</head>
+<body>
+<main>
+<h1>“Who are you?” A new look for character creation</h1>
+<p class="lede">You said that the tabs are easy to find and that the body you make is the body you play, but that the screen is not pretty and does not follow the original. This sheet is about the look and the flow. The order stays as it is now: race, sex, face, hair, class, birthsign, review, and the name last.</p>
+<p><b>What you would get:</b> New Game opens on your character, tall, on a dark quiet screen. An official asks you one question at a time. You answer, and the body changes. At the end you check the form, give your name and begin.</p>
+<p><span class="rec"><b>We recommend A:</b></span> the full page. It has the original's questions and the style you chose for the inventory, and nearly everything behind it already works.</p>
+
+<h2>Try it</h2>
+<p><b>A sketch with stand-in figures, not a picture of the game.</b> A is complete from the first question to Begin. B and C can be clicked through too. Click an answer to see it; click it again, or press Go on, to take it. By keyboard: up and down to choose, Enter to take it, Esc to go back. Left and right turn the body, or change column in the list of classes. In C, left and right change the tab.</p>
+</main>
+
+<section id="sketch" aria-label="Clickable sketch">
+  <div id="strip">
+    <button type="button" data-look="A">A: Full page</button>
+    <button type="button" data-look="B">B: In the office</button>
+    <button type="button" data-look="C">C: Tabs</button>
+    <button type="button" id="behind"></button>
+    <span class="gap"></span>
+    <span>Sketch, not the game</span>
+    <button type="button" id="again">Start again</button>
+    <button type="button" id="full">Fill the window</button>
+  </div>
+  <div id="g">
+    <div id="back" aria-hidden="true">
+      <svg viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
+        <defs>
+          <linearGradient id="wall" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#2b231b"/><stop offset=".5" stop-color="#44372a"/><stop offset="1" stop-color="#1f1914"/></linearGradient>
+          <radialGradient id="glow"><stop offset="0" stop-color="#ffcf87" stop-opacity=".6"/><stop offset="1" stop-color="#ffcf87" stop-opacity="0"/></radialGradient>
+          <linearGradient id="coat" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#6d5538"/><stop offset="1" stop-color="#33281c"/></linearGradient>
+          <linearGradient id="oskin" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#c79c78"/><stop offset="1" stop-color="#7c5a42"/></linearGradient>
+        </defs>
+        <rect width="1600" height="900" fill="url(#wall)"/>
+        <g fill="#1d1711"><rect x="0" y="0" width="1600" height="54"/><rect x="70" y="54" width="34" height="640"/><rect x="930" y="54" width="34" height="640"/></g>
+        <g><rect x="130" y="150" width="190" height="14" fill="#1d1711"/><rect x="130" y="290" width="190" height="14" fill="#1d1711"/>
+          <g fill="#5d3b2b"><rect x="140" y="88" width="22" height="62"/><rect x="190" y="80" width="26" height="70"/><rect x="256" y="96" width="20" height="54"/><rect x="152" y="230" width="28" height="60"/><rect x="240" y="222" width="22" height="68"/></g>
+          <g fill="#4c5040"><rect x="164" y="94" width="24" height="56"/><rect x="218" y="92" width="20" height="58"/><rect x="184" y="226" width="20" height="64"/><rect x="266" y="236" width="26" height="54"/></g></g>
+        <g><rect x="1120" y="130" width="230" height="300" rx="8" fill="#15110d"/><rect x="1136" y="146" width="92" height="268" fill="#7e8f98"/><rect x="1242" y="146" width="92" height="268" fill="#6c7d87"/></g>
+        <g id="official">
+          <path d="M250 720 C250 560 300 505 385 488 L475 488 C560 505 610 560 610 720 Z" fill="url(#coat)"/>
+          <path d="M398 486 L430 560 L462 486 Z" fill="#d8cdb4"/>
+          <path d="M405 440 h50 v52 q-25 24 -50 0 Z" fill="#8a664b"/>
+          <path d="M374 370 C374 290 486 290 486 370 C486 420 466 462 430 466 C394 462 374 420 374 370 Z" fill="url(#oskin)"/>
+          <path d="M370 372 C362 286 498 286 490 372 C482 340 470 330 430 330 C390 330 378 340 370 372 Z" fill="#a59d8d"/>
+          <g fill="none" stroke="#3b2a1e" stroke-width="4" stroke-linecap="round"><path d="M396 368 q12 -7 24 0 M440 368 q12 -7 24 0 M431 374 l-5 28 h9 M414 428 q16 6 32 0"/></g>
+          <path d="M396 412 q34 -18 68 0 q-34 6 -68 0Z" fill="#a59d8d"/>
+          <path d="M280 640 C300 700 360 722 410 716 L410 690 C370 690 340 660 330 620 Z" fill="#7a6040"/>
+        </g>
+        <circle cx="700" cy="600" r="260" fill="url(#glow)"/>
+        <rect x="100" y="706" width="830" height="34" fill="#6b4a2c"/><rect x="120" y="740" width="790" height="160" fill="#3a2818"/>
+        <g><rect x="690" y="640" width="20" height="66" fill="#e6dcc0"/><path d="M700 606 q12 20 0 34 q-12 -14 0 -34Z" fill="#ffd993"/></g>
+        <path d="M400 700 l150 -8 l22 14 l-176 2 Z" fill="#e4dac2"/><path d="M548 698 l44 -84" stroke="#ded5c3" stroke-width="5"/>
+      </svg>
+    </div>
+    <div id="shade"></div>
+    <div id="fig" aria-hidden="true"><svg viewBox="0 0 400 900"><defs id="defs"></defs><g id="zoom"></g></svg></div>
+    <div id="title">Who are you?</div>
+    <div id="crumbs" role="group" aria-label="Your answers so far"></div>
+    <div id="panel"><p id="ask" aria-live="polite"></p><div id="list"></div><div id="acts"></div></div>
+    <div id="detail"></div>
+    <div id="foot"></div>
+    <div id="end"></div>
+  </div>
+</section>
+
+<main>
+<p class="note">The original's own lines stand in “quotation marks” in the sketch. We found them in <a href="https://gist.github.com/herohiralal/5cfaa42f7d9a817fa891b70d0825dddb">a player's guide</a>. All other lines are ours, to show the idea. The lists of 10 races, 21 classes and 13 birthsigns, and what each race and class is good at, come from <a href="https://github.com/VirusAlex/MorrowindLevelingTracker/blob/HEAD/data.js">a fan's planning tool for the original</a>. In the game, all of this is read from your own copy.</p>
+
+<h2>The three looks</h2>
+<div class="grid">
+  <div class="card pick"><h3>A. The full page</h3>
+    <p><b>Feels like:</b> sitting for a portrait while someone fills in your papers. Your body is the biggest thing on the screen, and the view moves in on your face when it is about your face.</p>
+    <p><b>Cost:</b> medium. A new arrangement of things that already work.</p>
+    <p><b>Risk:</b> medium before version 1. Every new game goes through this screen, so a fault here stops everyone. The official is only a voice in writing.</p></div>
+  <div class="card"><h3>B. In the office</h3>
+    <p><b>Feels like:</b> the original. You stand in the room, the official looks up at you, and you see yourself only in a mirror.</p>
+    <p><b>Cost:</b> large. It needs the room, the official and the story of the first minutes to work before you have a character, and a mirror.</p>
+    <p><b>Risk:</b> high. Out of reach for version 1. Your body stays small, and a second new game means waiting for the scene again.</p></div>
+  <div class="card"><h3>C. The tabs, restyled</h3>
+    <p><b>Feels like:</b> a tidy form. Everything is one click away, in any order. Nobody asks you anything.</p>
+    <p><b>Cost:</b> small. The same screen, larger and calmer.</p>
+    <p><b>Risk:</b> low. But it answers only half of what you said: prettier, still not the original's way.</p></div>
+</div>
+<p style="margin-top:14px"><b>Why A:</b> it gives you both things you missed, and it does not close the door on B. The same questions can later be asked by the official in the room. In all three, another game or a mod will be able to bring its own questions and its own speaker by a file.</p>
+
+<h2>What is there today, and what is new</h2>
+<div class="grid">
+  <div class="card"><h3>Works today</h3>
+    <p>All eight steps in this order, and going back to any of them. The body that changes with your answers, and the closer view for face and hair. Picking a class from the list. Your numbers, skills and spells before you begin. Suggested names. A ready-made character for those in a hurry.</p></div>
+  <div class="card"><h3>New for A</h3>
+    <p>The full screen in place of today's window, where the body has only a narrow strip. One question at a time, with the official's words. The line of answers at the top. Turning the body. New questions in the file, one for each step.</p></div>
+  <div class="card"><h3>New, and separate</h3>
+    <p>Two of the original's three ways to a class: answering ten questions, and making your own. The office behind the body. Both can come after the new look.</p></div>
+</div>
+
+<h2>How other games do it</h2>
+<ul class="facts">
+  <li><b>Morrowind</b>: the steps are name, race with face and hair, class, birthsign and a last check. <a href="https://github.com/OpenMW/openmw/blob/master/docs/openmw-stage1.md">The makers of the free rebuild of its engine list them</a>. There are three ways to a class. In the rebuild, <a href="https://github.com/OpenMW/openmw/blob/master/apps/openmw/mwgui/charactercreation.cpp">one way is ten questions with three answers each, and the last check lets you reopen name, race, class or birthsign</a>. The race window shows <a href="https://github.com/OpenMW/openmw/blob/master/apps/openmw/mwgui/race.cpp">your character, with a slider to turn it and arrows for sex, face and hair</a>.</li>
+  <li><b>Daggerfall</b>, in its free rebuild, also asks one thing per screen: race, sex, then how you want to get your class, by questions, from a list or your own. Questions about your past, the name and the face come later. <a href="https://github.com/jpw1991/daggerfall-chebs-necromancy/blob/master/Scripts/CustomWizard.cs">A mod's copy of its steps shows the order</a>.</li>
+  <li><b>Skyrim</b> puts it inside the story: the cart ride, then the choice of race, then the tower. The name comes last. The game asks “Finish and name your character?” and only then shows the field. <a href="https://github.com/jjgroenendijk/opensky/pull/2907">People rebuilding its engine describe it</a>.</li>
+  <li><b>Cyberpunk 2077</b> keeps the body in view beside a list of options, and opens the same screen again at mirrors. One player did not want to step through hundreds of entries with two arrows, and <a href="https://github.com/pointdotpoint/cp-ui-improvements">built a page of choices that leaves the body visible</a>. For us: show the answers as a list, not as arrows.</li>
+  <li><b>Baldur's Gate 3</b> has its choices in <a href="https://github.com/md12ol/BuildAdvisor">a panel on the left, with tiles for race, class and background</a>. <a href="https://github.com/Exty-0913/bg3-race-cosmetic">A mod opens the same screen again in the middle of the game</a>, to change how you look.</li>
+</ul>
+<p class="note" style="margin-top:12px"><b>How sure is this?</b> The big fan pages could not be opened for this sheet. The facts come from people who rebuild or change these games, not from their makers. We dropped what we could not check, such as who asks which question in the original.</p>
+
+<h2>Four questions</h2>
+<div class="q"><b>1. Which look: A, B or C?</b><div class="rec">We would say: A.</div></div>
+<div class="q"><b>2. Behind the body in A: D for plain dark, as in the inventory, or O for the office, dim and out of focus?</b> The button above the sketch switches it.<div class="rec">We would say: D first. It is calmer and safer. The office can come later.</div></div>
+<div class="q"><b>3. Shall we also build the other two ways to a class, the ten questions and making your own: yes or no?</b><div class="rec">We would say: yes, after the new look. Until then you pick from the list.</div></div>
+<div class="q"><b>4. Version 1 is due on the evening of 25 December. If the new look is not proven by then, may version 1 go out with today's tabs: yes or no?</b><div class="rec">We would say: yes. Today's screen works, and the new look can follow right after.</div></div>
+</main>
+
+<script>
+(function () {
+  'use strict';
+  function $(id) { return document.getElementById(id); }
+  var g = $('g');
+
+  /* ---- the lists (names, fields and skills: the planning tool linked on the page) */
+  var RACES = [
+    ['Argonian', 'Athletics, Alchemy, Mysticism', { s: 1, S: 84, W: 56, H: 60, skin: '#6f8a5c', eye: '#e0b43c', kind: 'lizard', tail: 1, hair: '#8f5d3a' }],
+    ['Breton', 'Conjuration, Mysticism, Restoration', { s: .97, S: 82, W: 58, H: 60, skin: '#d9b08f', eye: '#5d7d96', hair: '#6d4527' }],
+    ['Dark Elf', 'Short blade, Destruction, Long blade', { s: 1, S: 82, W: 54, H: 58, skin: '#7f8794', eye: '#d6402c', ear: 24, hair: '#24201f' }],
+    ['High Elf', 'Destruction, Enchant, Alchemy', { s: 1.05, S: 79, W: 51, H: 56, skin: '#dcc07c', eye: '#b98b2a', ear: 34, hair: '#d9c48d' }],
+    ['Imperial', 'Speechcraft, Mercantile, Long blade', { s: 1, S: 86, W: 60, H: 62, skin: '#cf9f7a', eye: '#5b4630', hair: '#3b2a1e' }],
+    ['Khajiit', 'Acrobatics, Hand-to-hand, Athletics', { s: .98, S: 80, W: 54, H: 60, skin: '#b78f5e', eye: '#a9c24a', kind: 'cat', tail: 1, hair: '#6b4a2a' }],
+    ['Nord', 'Axe, Blunt weapon, Medium armour', { s: 1.05, S: 98, W: 68, H: 68, skin: '#e2bfa4', eye: '#6f9cc0', hair: '#c79a55' }],
+    ['Orc', 'Armourer, Block, Heavy armour', { s: 1.04, S: 104, W: 74, H: 72, skin: '#7d8f5b', eye: '#b03a26', ear: 16, tusk: 1, hair: '#1f1d1b' }],
+    ['Redguard', 'Long blade, Athletics, Axe', { s: 1.01, S: 90, W: 60, H: 62, skin: '#7d5237', eye: '#3a281b', hair: '#1c1715' }],
+    ['Wood Elf', 'Marksman, Sneak, Light armour', { s: .91, S: 74, W: 51, H: 56, skin: '#c99a6b', eye: '#4a3320', ear: 28, hair: '#7a4b26' }]
+  ];
+  var FIELDS = [
+    ['Combat', [['Archer', 'Marksman, Long blade, Light armour, Sneak, Block'], ['Barbarian', 'Axe, Blunt weapon, Athletics, Block, Medium armour'], ['Crusader', 'Blunt weapon, Long blade, Destruction, Heavy armour, Block'], ['Knight', 'Long blade, Axe, Speechcraft, Heavy armour, Block'], ['Rogue', 'Short blade, Mercantile, Axe, Light armour, Hand-to-hand'], ['Scout', 'Athletics, Sneak, Medium armour, Block, Long blade'], ['Warrior', 'Long blade, Medium armour, Heavy armour, Athletics, Block']]],
+    ['Magic', [['Battlemage', 'Destruction, Alteration, Conjuration, Axe, Long blade'], ['Healer', 'Restoration, Alteration, Mysticism, Illusion, Speechcraft'], ['Mage', 'Destruction, Alteration, Illusion, Mysticism, Restoration'], ['Nightblade', 'Destruction, Mysticism, Illusion, Alteration, Light armour'], ['Sorcerer', 'Conjuration, Enchant, Mysticism, Destruction, Alteration'], ['Spellsword', 'Block, Restoration, Long blade, Destruction, Alteration'], ['Witchhunter', 'Conjuration, Enchant, Alchemy, Light armour, Marksman']]],
+    ['Stealth', [['Acrobat', 'Acrobatics, Athletics, Marksman, Sneak, Unarmoured'], ['Agent', 'Mercantile, Sneak, Acrobatics, Light armour, Speechcraft'], ['Assassin', 'Sneak, Marksman, Light armour, Short blade, Acrobatics'], ['Bard', 'Speechcraft, Alchemy, Acrobatics, Long blade, Illusion'], ['Monk', 'Hand-to-hand, Unarmoured, Athletics, Acrobatics, Sneak'], ['Pilgrim', 'Speechcraft, Mercantile, Restoration, Marksman, Medium armour'], ['Thief', 'Security, Sneak, Acrobatics, Light armour, Short blade']]]
+  ];
+  var CLASSES = [];
+  FIELDS.forEach(function (f) { f[1].forEach(function (c) { CLASSES.push([c[0], f[0], c[1]]); }); });
+  var OWN = CLASSES.length;                       // "My own class" stands behind the last of the list
+  var SIGNS = ['Apprentice', 'Atronach', 'Lady', 'Lord', 'Lover', 'Mage', 'Ritual', 'Serpent', 'Shadow', 'Steed', 'Thief', 'Tower', 'Warrior'].map(function (n) { return 'The ' + n; });
+  var NAMES = ['Varen', 'Ilmeni', 'Torvald', 'Serane', 'Kesh', 'Maro', 'Adris'];   // made up
+  var QUIZ = [                                    // made up: the original has ten, in its own words
+    ['A stranger blocks the bridge and wants your purse.', 'Stand your ground', 'Light a flame in your hand', 'Look for another way across'],
+    ['You may take one thing from an old house.', 'The sword over the fire', 'The book with the lock', 'The key nobody has missed'],
+    ['A friend is accused of theft.', 'You speak up, loudly', 'You find out the truth first', 'You help your friend leave town']
+  ];
+
+  /* ---- the steps */
+  var STEPS = [
+    { id: 'race', tab: 'Race', ask: '“You\'ll have to be recorded before you\'re officially released.” So: what people are you from?' },
+    { id: 'sex', tab: 'Sex', ask: 'I write down: a man, or a woman?' },
+    { id: 'face', tab: 'Face', ask: 'Look up, please. Into the light.' },
+    { id: 'hair', tab: 'Hair', ask: 'And the hair. The paper has to match.' },
+    { id: 'class', tab: 'Class', ask: '' },
+    { id: 'sign', tab: 'Birthsign', ask: 'Under which sign were you born?' },
+    { id: 'review', tab: 'Review', ask: 'Read it through. If something is wrong, say so now.' },
+    { id: 'name', tab: 'Name', ask: 'Good. And the name, to go on top.' }
+  ];
+  var CLASS_ASK = { way: '“There are a few ways we can do this, and the choice is yours.”', list: 'Then tell me your trade.', own: 'Then write it yourself. What do you live by?', found: 'From what you say, this is what I would write.' };
+
+  var look = 'A', office = false, st;
+  function fresh() {
+    return { at: 0, far: 0, back: false, over: false, mode: 'way', q: 0, votes: [0, 0, 0], ownField: 0, turn: 0,
+      pick: { race: 2, sex: 0, face: 0, hair: 0, way: 0, 'class': 12, sign: 2, name: 'Varen' }, quiz: 0, row: 6 };
+  }
+  function step() { return STEPS[st.at].id; }
+  function shown(id) {
+    var p = st.pick;
+    return id === 'race' ? RACES[p.race][0] : id === 'sex' ? ['Male', 'Female'][p.sex] : id === 'face' ? 'Face ' + (p.face + 1) : id === 'hair' ? 'Hair ' + (p.hair + 1)
+      : id === 'class' ? (p['class'] === OWN ? 'My own class' : CLASSES[p['class']][0]) : id === 'sign' ? SIGNS[p.sign] : id === 'name' ? p.name : 'Review';
+  }
+
+  /* What the list shows now: { items, on, rows, set(i), take() } */
+  function view() {
+    var p = st.pick, id = step();
+    function plain(items, key, rows) { return { items: items, on: p[key], rows: rows || items.length, set: function (i) { p[key] = i; }, take: next }; }
+    if (id === 'race') return plain(RACES.map(function (r) { return r[0]; }), 'race');
+    if (id === 'sex') return plain(['Male', 'Female'], 'sex');
+    if (id === 'face') return plain([1, 2, 3, 4, 5, 6].map(function (n) { return 'Face ' + n; }), 'face');
+    if (id === 'hair') return plain([1, 2, 3, 4, 5, 6].map(function (n) { return 'Hair ' + n; }), 'hair');
+    if (id === 'sign') return plain(SIGNS, 'sign', 7);
+    if (id === 'review') return { items: ['race', 'sex', 'face', 'hair', 'class', 'sign'].map(function (k, i) { return [STEPS[i].tab, shown(k)]; }).concat(['All of it is right']),
+      on: st.row, rows: 7, set: function (i) { st.row = i; }, take: function () { if (st.row === 6) next(); else { st.back = true; go(st.row); } } };
+    if (id === 'class') {
+      if (st.mode === 'way') return { items: [['Pick from the list', 'works today'], ['Answer some questions', 'new'], ['“Fill out the forms yourself.”', 'new']], on: p.way, rows: 3, set: function (i) { p.way = i; },
+        take: function () { st.mode = ['list', 'quiz', 'own'][p.way]; st.q = 0; st.votes = [0, 0, 0]; st.quiz = 0; if (st.mode === 'list' && p['class'] === OWN) p['class'] = 12; draw(true); } };
+      if (st.mode === 'list') { var v = plain(CLASSES.map(function (c) { return c[0]; }), 'class', 7); v.heads = FIELDS.map(function (f) { return f[0]; }); return v; }
+      if (st.mode === 'quiz') return { items: QUIZ[st.q].slice(1), on: st.quiz, rows: 3, set: function (i) { st.quiz = i; }, take: function () {
+        st.votes[st.quiz]++; st.quiz = 0;
+        if (++st.q === QUIZ.length) { var f = st.votes.indexOf(Math.max.apply(null, st.votes)); p['class'] = f * 7 + (st.votes[f] === 3 ? 6 : st.votes[(f + 1) % 3] ? 5 : 1); st.mode = 'found'; }
+        draw(true); } };
+      if (st.mode === 'found') return { items: ['Yes, write that', 'No, another way'], on: st.quiz, rows: 2, set: function (i) { st.quiz = i; }, take: function () { if (st.quiz) { st.quiz = 0; st.mode = 'way'; draw(true); } else next(); } };
+      return { items: FIELDS.map(function (f) { return f[0]; }), on: st.ownField, rows: 3, set: function (i) { st.ownField = i; p['class'] = OWN; }, take: function () { p['class'] = OWN; next(); } };
+    }
+    return null;                                  // the name: a field, no list
+  }
+
+  function go(i) { st.at = i; st.far = Math.max(st.far, i); st.turn = 0; if (step() === 'class') st.mode = look === 'C' ? 'list' : 'way'; if (step() === 'class' && look === 'C' && st.pick['class'] === OWN) st.pick['class'] = 12; if (step() === 'review') { st.row = 6; st.back = false; } draw(true); }
+  function next() {
+    if (st.back) return go(6);
+    if (st.at < 7) return go(st.at + 1);
+    st.pick.name = ($('name') ? $('name').value.trim() : '') || 'Varen'; st.over = true; draw(true);
+  }
+  function back() {
+    if (st.over) { st.over = false; return draw(true); }
+    if (step() === 'class' && look !== 'C' && st.mode !== 'way') {
+      if (st.mode === 'quiz' && st.q > 0) { st.q = 0; st.votes = [0, 0, 0]; } else st.mode = 'way';
+      st.quiz = 0; return draw(true);
+    }
+    if (st.back) return go(6);
+    if (st.at > 0) return go(st.at - 1);
+    if ($('sketch').classList.contains('full')) { fill(false); $('full').focus(); }
+  }
+
+  /* ---- drawing */
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; if (tag === 'button') e.type = 'button'; return e; }
+  function button(text, f, cls) { var b = el('button', cls, text); b.addEventListener('click', f); return b; }
+
+  function draw(focus) {
+    var id = step(), v = view(), near = id === 'face' || id === 'hair', person = st.at < 4;
+    g.className = look + (id === 'class' && st.mode === 'list' ? ' wide' : '') + (look === 'A' && office ? ' office' : '') + (person ? ' mirror' : '') + (st.over ? ' over' : '');
+    document.querySelectorAll('[data-look]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.look === look)); });
+    $('behind').textContent = 'Behind the body: ' + (office ? 'O, the office' : 'D, dark'); $('behind').className = look === 'A' ? '' : 'hide';
+
+    var c = $('crumbs'); c.textContent = '';
+    STEPS.forEach(function (s, i) {
+      var known = (look === 'C' && i !== 6) || (i < st.far && i !== 6 && i !== 7), t = look === 'C' ? s.tab : known ? shown(s.id) : s.tab;
+      var b = button(t, function () { if (st.back && i === 6) st.back = false; go(i); }, (known || i < st.far ? 'done' : '') + (i === st.at ? ' now' : ''));
+      b.disabled = look !== 'C' && i > st.far; b.title = s.tab; if (i === st.at) b.setAttribute('aria-current', 'step');
+      c.appendChild(b);
+    });
+
+    $('ask').textContent = id !== 'class' ? STEPS[st.at].ask : st.mode === 'quiz' ? QUIZ[st.q][0] : CLASS_ASK[st.mode];
+    var list = $('list'), acts = $('acts'); list.textContent = ''; acts.textContent = '';
+    if (v) {
+      var extra = v.heads ? 1 : 0;
+      list.style.display = ''; list.style.gridTemplateRows = 'repeat(' + (v.rows + extra) + ', auto)';
+      v.items.forEach(function (it, i) {
+        if (v.heads && i % v.rows === 0) list.appendChild(el('div', 'head', v.heads[i / v.rows]));
+        var two = Array.isArray(it), b = button(two ? it[0] : it, function () { var now = view(), same = now.on === i; now.set(i); if (same || step() === 'review') now.take(); else draw(true); }, 'opt' + (i === v.on ? ' on' : ''));
+        if (two) b.appendChild(el('small', '', it[1]));
+        b.dataset.i = i; b.setAttribute('aria-pressed', String(i === v.on)); list.appendChild(b);
+      });
+      if (look !== 'C') { if (id !== 'review') acts.appendChild(button('Go on', function () { view().take(); }, 'main')); }
+      else acts.appendChild(button('Begin', function () { st.over = true; draw(true); }, 'main'));
+    } else {
+      list.style.display = 'block';
+      var n = el('input'); n.id = 'name'; n.maxLength = 32; n.value = st.pick.name; n.setAttribute('aria-label', 'Name'); n.autocomplete = 'off'; n.spellcheck = false;
+      n.addEventListener('input', function () { st.pick.name = n.value; detail('name'); }); list.appendChild(n);
+      acts.appendChild(button('Begin', next, 'main'));
+      acts.appendChild(button('Suggest a name', function () { st.pick.name = NAMES[(NAMES.indexOf(st.pick.name) + 1) % NAMES.length]; draw(false); }));
+    }
+    if (st.at > 0 && look !== 'C') acts.appendChild(button('Back', back));
+    if (st.at === 0 && !st.back && look !== 'C') acts.appendChild(button('Take the ready-made character', function () { st.pick = fresh().pick; go(6); }));
+
+    detail(id); foot(id, v);
+    figure(near, look === 'B');
+    if (st.over) {
+      var e = $('end'); e.textContent = '';
+      e.appendChild(el('p', 'big', st.pick.name)); e.appendChild(el('p', '', [shown('race'), shown('sex').toLowerCase(), shown('class'), shown('sign')].join(', ')));
+      e.appendChild(el('p', '', 'The game begins here.')); e.appendChild(button('Start the sketch again', restart));
+    }
+    if (focus && armed) { var f = st.over ? $('end').querySelector('button') : v ? list.querySelector('.on') : $('name'); if (f) { f.focus({ preventScroll: true }); if (f.id === 'name') f.select(); else if (!st.over && list.scrollHeight > list.clientHeight) f.scrollIntoView({ block: 'nearest' }); } }
+  }
+
+  function detail(id) {
+    var d = $('detail'), p = st.pick, own = p['class'] === OWN; d.textContent = '';
+    function add(tag, t, cls) { d.appendChild(el(tag, cls, t)); }
+    if (id === 'race') { add('h4', RACES[p.race][0]); add('p', 'Good at', 's'); RACES[p.race][1].split(', ').forEach(function (t) { add('p', t); }); }
+    else if (id === 'sex') { add('h4', shown('sex')); }
+    else if (id === 'face' || id === 'hair') { add('h4', shown(id)); add('p', 'A mod can add more.', 's'); }
+    else if (id === 'class' && st.mode === 'way') { add('p', ['All 21, in three groups.', 'Ten in the original. Three made-up ones here.', 'Your own mix of skills.'][p.way], 's'); }
+    else if (id === 'class' && st.mode === 'quiz') { add('p', 'Question ' + (st.q + 1) + ' of ' + QUIZ.length + '. The original has ten.', 's'); }
+    else if (id === 'class' && st.mode === 'own') { add('h4', FIELDS[st.ownField][0]); add('p', 'Next, in the game: two attributes, five major and five minor skills, and a name for it. Not drawn here.', 's'); }
+    else if (id === 'class') { var c = CLASSES[own ? 12 : p['class']]; add('h4', c[0]); add('p', c[1], 's'); c[2].split(', ').forEach(function (t) { add('p', t); }); }
+    else if (id === 'sign') { add('h4', SIGNS[p.sign]); add('p', 'In the game: what this sign gives you.', 's'); }
+    else if (id === 'review') { add('h4', shown('race') + ', ' + shown('class')); add('p', 'In the game: your health, magicka, best skills and spells, as today.', 's'); }
+    else { add('h4', p.name || ' '); add('p', shown('race') + ', ' + shown('class'), 's'); }
+  }
+  function foot(id, v) {
+    var f = $('foot'); f.textContent = '';
+    if (look === 'C') f.appendChild(el('span', '', id === 'name' ? 'Type a name' : 'Up, down: choose'));
+    else f.appendChild(el('span', '', v ? 'Up, down: choose' : 'Type a name'));
+    f.appendChild(el('span', '', look === 'C' ? 'Left, right: tab' : v && v.items.length > v.rows ? 'Left, right: column' : v && (look === 'A' || st.at < 4) ? 'Left, right: turn' : ''));
+    f.appendChild(el('span', '', v ? 'Enter: take it' : 'Enter: begin'));
+    f.appendChild(el('span', '', st.at || (look !== 'C' && st.back) ? 'Esc: back' : ''));
+    [].slice.call(f.children).forEach(function (e) { if (!e.textContent) e.remove(); });
+  }
+
+  /* ---- the stand-in figure: a few shapes from the race, sex, face and hair */
+  function mix(hex, to, k) { var a = parseInt(hex.slice(1), 16), b = parseInt(to.slice(1), 16), r = 0; for (var s = 16; s >= 0; s -= 8) { var x = a >> s & 255, y = b >> s & 255; r = r << 8 | Math.round(x + (y - x) * k); } return '#' + ('00000' + r.toString(16)).slice(-6); }
+  var FACES = [ // brow tilt, brow weight, eye height, nose width, mouth width, jaw, mark
+    [2, 3, 4.5, 6, 11, 24, ''], [-3, 4.5, 3.6, 8, 13, 28, 'scar'], [4, 2.2, 5.4, 5, 9, 20, ''], [-1, 5, 4, 9, 14, 30, 'lines'], [0, 2.6, 4.8, 5, 12, 22, 'paint'], [5, 3.6, 3.4, 7, 10, 26, 'dots']
+  ];
+  function figure(near, mirror) {
+    var r = RACES[st.pick.race][2], fem = st.pick.sex === 1, F = FACES[st.pick.face], h = st.pick.hair, t = st.turn, k = r.kind;
+    var S = r.S * (fem ? .84 : 1), W = r.W * (fem ? .8 : 1), H = r.H * (fem ? 1.04 : 1), sc = r.s * (fem ? .97 : 1), hw = 36, jw = F[5] * (fem ? .88 : 1), nk = fem ? 12 : 16;
+    function grad(id, c) { return '<linearGradient id="' + id + '" x1="0" y1="0" x2="1" y2=".15"><stop offset="0" stop-color="' + mix(c, '#ffffff', .16) + '"/><stop offset=".45" stop-color="' + c + '"/><stop offset="1" stop-color="' + mix(c, '#0a0a0e', .6) + '"/></linearGradient>'; }
+    $('defs').innerHTML = grad('fs', r.skin) + grad('fc', '#6f6250') + grad('fl', '#3d3833') + grad('fb', '#4a3524') + grad('fh', r.hair)
+      + '<radialGradient id="floor"><stop offset="0" stop-color="#fff" stop-opacity=".16"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>';
+    var o = '', dark = mix(r.skin, '#0a0a0e', .62);
+    function P(d, fill, more) { o += '<path d="' + d + '" fill="' + fill + '" ' + (more || '') + '/>'; }
+    function L(d, w, c) { o += '<path d="' + d + '" fill="none" stroke="' + (c || dark) + '" stroke-width="' + w + '" stroke-linecap="round" stroke-linejoin="round"/>'; }
+    function both(f) { f(-1); f(1); }
+    o += '<g transform="translate(200 862) scale(' + sc + ') translate(0 -862)">';
+    o += '<ellipse cx="0" cy="862" rx="150" ry="17" fill="url(#floor)"/>';
+    if (r.tail) L('M' + 14 * (t < 0 ? -1 : 1) + ' 500 C 60 600 130 640 118 730 C 112 780 84 800 66 790', 17, mix(r.skin, '#0a0a0e', .35));
+    if (k !== 'lizard' && h === 1) P('M' + (-hw - 6) + ' 100 C -50 36 50 36 ' + (hw + 6) + ' 100 C 54 150 50 205 42 236 L -42 236 C -50 205 -54 150 ' + (-hw - 6) + ' 100 Z', 'url(#fh)');
+    both(function (s) { // legs, boots, arms, hands
+      P('M' + s * (H + 2) + ' 480 C' + s * (H + 6) + ' 600 ' + s * H * .86 + ' 690 ' + s * H * .74 + ' 800 L' + s * 13 + ' 800 C' + s * 10 + ' 690 ' + s * 5 + ' 600 0 500 Z', 'url(#fl)');
+      P('M' + s * H * .86 + ' 706 L' + s * H * .76 + ' 838 Q' + s * H * 1.02 + ' 856 ' + s * H + ' 863 L' + s * 9 + ' 863 L' + s * 10 + ' 706 Z', 'url(#fb)');
+      P('M' + s * (S - 12) + ' 206 C' + s * (S + 14) + ' 216 ' + s * (S + 17) + ' 280 ' + s * (S + 17) + ' 345 C' + s * (S + 20) + ' 400 ' + s * (S + 19) + ' 430 ' + s * (S + 17) + ' 462 L' + s * (S - 3) + ' 464 C' + s * (S - 6) + ' 410 ' + s * (S - 8) + ' 360 ' + s * (S - 12) + ' 300 Z', 'url(#fc)');
+      P('M' + s * (S - 2) + ' 460 L' + s * (S + 16) + ' 460 C' + s * (S + 23) + ' 486 ' + s * (S + 17) + ' 515 ' + s * (S + 7) + ' 518 C' + s * (S - 5) + ' 510 ' + s * (S - 5) + ' 486 ' + s * (S - 2) + ' 460 Z', 'url(#fs)');
+    });
+    P('M' + -nk + ' 140 L' + nk + ' 140 L' + (nk + 4) + ' 200 L0 226 L' + (-nk - 4) + ' 200 Z', mix(r.skin, '#0a0a0e', .34));
+    var bust = fem ? 7 : 0;
+    P('M' + (-nk - 3) + ' 188 C' + -S * .6 + ' 196 ' + (-S + 4) + ' 200 ' + -S + ' 224 C' + (-S + 6 - bust) + ' 280 ' + (-W - bust) + ' 310 ' + -W + ' 372 C' + (-W - 2) + ' 420 ' + (-H - 5) + ' 450 ' + (-H - 12) + ' 566 Q0 586 ' + (H + 12) + ' 566 C' + (H + 5) + ' 450 ' + (W + 2) + ' 420 ' + W + ' 372 C' + (W + bust) + ' 310 ' + (S - 6 + bust) + ' 280 ' + S + ' 224 C' + (S - 4) + ' 200 ' + S * .6 + ' 196 ' + (nk + 3) + ' 188 L' + t * 5 + ' 240 Z', 'url(#fc)');
+    L('M' + t * 5 + ' 240 L' + t * 7 + ' 372 M' + t * 7 + ' 394 L' + t * 6 + ' 574', 2, '#2b251e');
+    P('M' + (-W - 3) + ' 370 Q0 384 ' + (W + 3) + ' 370 L' + (W + 4) + ' 392 Q0 406 ' + (-W - 4) + ' 392 Z', 'url(#fb)');
+    o += '<rect x="' + (t * 8 - 9) + '" y="379" width="18" height="18" rx="2" fill="none" stroke="#b79a5c" stroke-width="3"/>';
+
+    /* the head: what turns moves by t */
+    if (r.ear) both(function (s) { var e = r.ear * (1 + s * -t * .35); P('M' + s * (hw - 4) + ' 98 L' + s * (hw + e) + ' ' + (106 - e) + ' Q' + s * (hw + e * .4) + ' 118 ' + s * (hw - 4) + ' 124 Z', s < 0 ? mix(r.skin, '#ffffff', .1) : mix(r.skin, '#0a0a0e', .42)); });
+    else if (!k) both(function (s) { o += '<ellipse cx="' + (s * (hw + 1 - s * t * 3)) + '" cy="112" rx="5.5" ry="10.5" fill="' + (s < 0 ? mix(r.skin, '#ffffff', .06) : mix(r.skin, '#0a0a0e', .42)) + '"/>'; });
+    if (k === 'cat') both(function (s) { var x = s * 25 + t * 3; P('M' + (x - s * 15) + ' 72 L' + (x + s * 15) + ' 28 L' + (x + s * 16) + ' 88 Z', s < 0 ? mix(r.skin, '#ffffff', .1) : mix(r.skin, '#0a0a0e', .4)); });
+    if (k === 'lizard') lizard();
+    P('M' + -hw + ' 104 C' + -hw + ' 48 ' + hw + ' 48 ' + hw + ' 104 C' + hw + ' 126 ' + (jw + 5) + ' 142 ' + jw + ' 150 C' + jw * .6 + ' 170 ' + -jw * .6 + ' 170 ' + -jw + ' 150 C' + (-jw - 5) + ' 142 ' + -hw + ' 126 ' + -hw + ' 104 Z', 'url(#fs)');
+    var fx = t * 8;
+    if (k) { o += '<ellipse cx="' + t * 13 + '" cy="' + (k === 'cat' ? 138 : 140) + '" rx="' + (k === 'cat' ? 18 : 22) + '" ry="' + (k === 'cat' ? 13 : 19) + '" fill="' + mix(r.skin, '#ffffff', .2) + '" opacity=".7"/>'; }
+    both(function (s) {
+      var x = fx + s * 15, w = 7 * (1 - s * t * .25), e = F[2];
+      P('M' + (x - w) + ' 108 Q' + x + ' ' + (108 - e * 1.5) + ' ' + (x + w) + ' 108 Q' + x + ' ' + (108 + e * 1.1) + ' ' + (x - w) + ' 108 Z', k ? '#1b1712' : '#efe9df');
+      o += '<circle cx="' + (x + t * 2) + '" cy="107.4" r="' + e * .72 + '" fill="' + r.eye + '"/><circle cx="' + (x + t * 2) + '" cy="107.4" r="' + e * .32 + '" fill="#0c0a09"/>';
+      L('M' + (x - w - 1) + ' 107.5 Q' + x + ' ' + (107 - e * 1.6) + ' ' + (x + w + 1) + ' 107.5', fem ? 1.9 : 1.3);
+      if (k !== 'lizard') L('M' + (x - s * 8) + ' ' + (98 + F[0] * .7) + ' L' + (x + s * 9) + ' ' + (97 - F[0] * .7), F[1] * (fem ? .7 : 1), mix(r.hair, '#0a0a0e', .3));
+    });
+    if (k === 'cat') { P('M' + (t * 15 - 5) + ' 128 h10 l-5 6 Z', '#2c1d16'); L('M' + t * 15 + ' 134 v6 m0 0 q-7 5 -12 1 m12 -1 q7 5 12 1', 1.5); both(function (s) { L('M' + (t * 13 + s * 14) + ' 137 l' + s * 24 + ' -4 M' + (t * 13 + s * 14) + ' 141 l' + s * 23 + ' 3', .7, '#e9dcc4'); }); }
+    else if (k === 'lizard') { both(function (s) { o += '<ellipse cx="' + (t * 15 + s * 5) + '" cy="131" rx="1.6" ry="2.4" fill="' + dark + '"/>'; }); L('M' + (t * 12 - 19) + ' 144 Q' + t * 14 + ' ' + (150 + F[0]) + ' ' + (t * 12 + 19) + ' 144', 1.7); }
+    else {
+      L('M' + (fx * 1.3 - (t < 0 ? -3 : 3)) + ' 107 L' + (t * 14 - (t < 0 ? -F[3] * .5 : F[3] * .5)) + ' 127 Q' + t * 14 + ' 131.5 ' + (t * 14 + F[3] * .6) + ' 127', 1.5);
+      L('M' + (t * 10 - F[4]) + ' 143 Q' + t * 11 + ' ' + (144 + F[0] * .7) + ' ' + (t * 10 + F[4]) + ' 143', fem ? 2.6 : 1.8, mix(r.skin, '#5a1a1a', .62));
+      L('M' + (t * 10 - 5) + ' 150 q5 2 10 0', 1, dark);
+      if (r.tusk) both(function (s) { P('M' + (t * 10 + s * 9) + ' 145 l' + s * 3 + ' -10 l' + s * 3 + ' 10 Z', '#e9e0c8'); });
+    }
+    if (F[6] === 'scar') L('M' + (fx - 23) + ' 90 l7 32', 1.6, mix(r.skin, '#ffffff', .45));
+    if (F[6] === 'lines') L('M' + (fx - 16) + ' 84 q16 -4 32 0 M' + (fx - 13) + ' 78 q13 -3 26 0 M' + (fx - 24) + ' 122 q3 8 1 14 M' + (fx + 24) + ' 122 q-3 8 -1 14', 1);
+    if (F[6] === 'paint') both(function (s) { L('M' + (fx + s * 10) + ' 119 l' + s * 15 + ' 5 M' + (fx + s * 11) + ' 124 l' + s * 12 + ' 4', 2.2, '#8f2f26'); });
+    if (F[6] === 'dots') [-6, 0, 6].forEach(function (x) { o += '<circle cx="' + (fx + x) + '" cy="' + (86 - Math.abs(x) * .3) + '" r="1.7" fill="#24404f"/>'; });
+    if (k !== 'lizard') hair();
+    o += '</g>';
+
+    function lizard() { // the same six choices, as spines and horns
+      var A = [[-50, -25, 0, 25, 50], [-80, -55, -30, 0, 30, 55, 80], [-35, 35], [0], [-65, 65], []][h], len = [16, 34, 46, 40, 40, 0][h], w = [9, 8, 9, 26, 10, 0][h];
+      A.forEach(function (d) { o += '<path transform="translate(' + -t * 5 + ' 100) rotate(' + d + ')" d="M' + -w + ' -30 L0 ' + (-40 - len) + ' L' + w + ' -30 Z" fill="url(#fh)"/>'; });
+    }
+    function hair() {
+      var x = t * 5, cap = function (low) { return 'M' + (-hw - 2) + ' 108 C' + (-hw - 7) + ' 38 ' + (hw + 7) + ' 38 ' + (hw + 2) + ' 108 C' + (hw - 2) + ' ' + (low + 8) + ' ' + (22 + x) + ' ' + low + ' ' + x + ' ' + (low + 1) + ' C' + (-22 + x) + ' ' + low + ' ' + (-hw + 2) + ' ' + (low + 8) + ' ' + (-hw - 2) + ' 108 Z'; };
+      if (h === 0) P(cap(80), 'url(#fh)');
+      if (h === 1) P('M' + (-hw - 5) + ' 138 C' + (-hw - 12) + ' 32 ' + (hw + 12) + ' 32 ' + (hw + 5) + ' 138 C' + (hw + 1) + ' 104 ' + (26 + x) + ' 86 ' + (-8 + x) + ' 72 C' + (-24 + x) + ' 84 ' + (-hw) + ' 104 ' + (-hw - 5) + ' 138 Z', 'url(#fh)');
+      if (h === 2) { o += '<circle cx="' + -x + '" cy="42" r="15" fill="url(#fh)"/>'; P(cap(72), 'url(#fh)'); L('M' + (-x - 9) + ' 54 h18', 3, '#a8803c'); }
+      if (h === 3) P('M' + (x - 10) + ' 84 C' + (x - 17) + ' 14 ' + (x + 17) + ' 14 ' + (x + 10) + ' 84 Q' + x + ' 76 ' + (x - 10) + ' 84 Z', 'url(#fh)');
+      if (h === 4) { P(cap(76), 'url(#fh)'); both(function (s) { for (var y = 112; y < 236; y += 13) o += '<ellipse cx="' + s * (hw + 2 - (y - 112) * .06) + '" cy="' + y + '" rx="6.5" ry="8" fill="url(#fh)"/>'; L('M' + s * (hw - 11) + ' 240 h' + s * 9, 4, '#a8803c'); }); }
+      if (h === 5) P(cap(78), r.hair, 'opacity=".38"');
+    }
+
+    var z = $('zoom'); z.innerHTML = o;
+    var y = 862 - (862 - 112) * sc, q = mirror ? (near ? 5.2 : 3) : near ? 3.7 : 1, cy = mirror ? (near ? 440 : 330) : 400;
+    z.style.transform = q === 1 ? 'translate(0px,0px) scale(1)' : 'translate(' + (200 - 200 * q) + 'px,' + (cy - y * q) + 'px) scale(' + q + ')';
+  }
+
+  /* ---- keys, only while the sketch has the focus */
+  var armed = false;
+  g.addEventListener('keydown', function (ev) {
+    var key = ev.key, v = view(), typing = ev.target.id === 'name', inList = ev.target.classList && ev.target.classList.contains('opt');
+    armed = true;
+    if (key === 'Escape') { ev.preventDefault(); return back(); }
+    if (st.over) return;
+    if (typing) {
+      if (key === 'Enter') { ev.preventDefault(); if (look === 'C') { st.over = true; draw(true); } else next(); }
+      if (key === 'ArrowDown') { ev.preventDefault(); $('acts').querySelector('button').focus(); }
+      return;
+    }
+    if (!/^Arrow/.test(key)) return;
+    ev.preventDefault();
+    if (key === 'ArrowLeft' || key === 'ArrowRight') {
+      var d = key === 'ArrowRight' ? 1 : -1;
+      if (look === 'C') return go(Math.min(7, Math.max(0, st.at + d)));
+      if (v && v.items.length > v.rows) { var n = v.on + d * v.rows; if (n >= v.items.length && Math.floor(v.on / v.rows) < Math.floor((v.items.length - 1) / v.rows)) n = v.items.length - 1; if (n >= 0 && n < v.items.length) { v.set(n); draw(true); } return; }
+      st.turn = Math.min(1, Math.max(-1, st.turn + d * .5)); return figure(step() === 'face' || step() === 'hair', look === 'B');
+    }
+    if (!v) { $('name').focus(); return; }
+    if (!inList) { var o = $('list').querySelector('.on'); if (o) o.focus(); return; }
+    v.set((v.on + (key === 'ArrowDown' ? 1 : -1) + v.items.length) % v.items.length); draw(true);
+  });
+  g.addEventListener('pointerdown', function () { armed = true; }, true);
+
+  function restart() { st = fresh(); draw(true); }
+  function fill(on) { $('sketch').classList.toggle('full', on); document.documentElement.style.overflow = on ? 'hidden' : ''; $('full').textContent = on ? 'Leave the sketch' : 'Fill the window'; }
+  document.querySelectorAll('[data-look]').forEach(function (b) { b.addEventListener('click', function () { look = b.dataset.look; armed = true; restart(); }); });
+  $('behind').addEventListener('click', function () { office = !office; draw(false); });
+  $('again').addEventListener('click', function () { armed = true; restart(); });
+  $('full').addEventListener('click', function () { var on = !$('sketch').classList.contains('full'); fill(on); armed = true; if (on) draw(true); });
+  restart();
+}());
+</script>
+</body>
+</html>
