@@ -9,23 +9,23 @@
 
 ## Now
 - Both cover the screen (dark ground); the paper is 84 % of its height, letters 2.2 % of it, times the player's text size.
-- The side panel is gone: Journal, Quests, Topics are tabs above the book, a list lies on the left page, what one reads on the right. "Back" at the right of the tabs.
+- The side panel is gone: Journal, Quests, Topics are tabs above the book, a list lies on the left page, what one reads on the right. The way out, Take and Close stand in the line of keys only (a click on them works), no longer on the paper too.
 - Quests opens the followed quest, else the first. "Nothing written yet.", "Nothing here yet."
-- Books show "2 / 7"; a text of one view has only Take and Close; the wheel turns pages. A note is one sheet, turned when it is long.
+- Books show "2 / 7"; a text of one view has only Take and Close; the wheel turns pages, in the journal too (over a list it scrolls the list). A note is one sheet, turned when it is long.
+- The paper screen is in the engine (`sf_ui_screens/src/reading.rs`, `spawn_reading`); the game only hands in the text.
 - Same parts as the book in the hands (`journal.hand.enabled`, `reading.hand.enabled`, still off).
 
 ## Sources
 The searches named no opened source for books or journals of other games: cdprojektred.com and nexusmods.com are not reachable from here. No claim is made from memory.
 
-## Asked of `menu`
-- The line of buttons (`legend.rs`) for keyboard and mouse too, not only on a pad: its 64 px are kept free below the paper.
+Second try, 25th 05:15: gamerguides.com and en.uesp.net are closed to this session as well.
 
-## State (25th, 04:05 Bangkok)
-- The owner's point "the books' side panel goes": done. In `claude/ui`.
-- Tests: `sf_ui_screens`, `sf_ui_bevy` whole; `mw_boot_bevy` `ui_`; `mw_rpg_bevy` `reading journal stock_words`. Clippy clean on these four. No line for the journal is left in the
-  clip test's lists of known faults. No CI run of its own; nobody has seen it in the game.
-- Repaired with it: a book cut before its font was read stayed blank (`text_measure.rs`).
-- Try it: J in play; use any book or note. Pictures: `ui_pictures -- /tmp/ui --theme quiet --screen journal` (`pictures.md`).
-- Next: (1) a row for a book and a note in the demo table (`demo/sizes.rs`), so that the clip test and the pictures show them; only the journal is there. (2) Pictures of the
-  old look (`--theme morrowind`): its art needs the install, its paddings were taken from OpenMW's numbers and are unseen. (3) Titles as large as the kit's: one size is
-  measured per page today (`SheetProbe`). (4) A page's `<` and `>` in the game's words. (5) The wheel turns books, not yet the journal.
+## State (25th, 05:50 Bangkok)
+- The owner's point "the books' side panel goes": done, in `claude/ui`.
+- The demo table has `book`, `note`, `note long`, `journal quests`, `journal topics`: pictures and clip test show them. The clip test no longer counts the unseen start of
+  the next page that the reader draws below a page (`ReaderTail`).
+- Tests: see the commit. No CI run of its own; nobody has seen it in the game.
+- Try it: J in play; use any book or note. Pictures: `ui_pictures -- /tmp/ui --theme quiet --screen book` (`note`, `journal`).
+- Seen in the pictures, still open: the last topic of a long list is cut in half at the lower edge.
+- Next: (1) that half line. (2) Pictures of the old look (`--theme morrowind`): its art needs the install, its paddings were taken from OpenMW's numbers and are unseen.
+  (3) Titles as large as the kit's: one size is measured per page today (`SheetProbe`), so a book's own title is drawn as large as its text.

@@ -91,6 +91,7 @@ pub mod quest_line;
 pub mod death_screen;
 pub mod rest_screen;
 pub mod level_up_screen;
+pub mod reading;
 pub mod replies;
 pub mod saveload;
 pub mod service_list;

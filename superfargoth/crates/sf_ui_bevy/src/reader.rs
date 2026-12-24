@@ -74,6 +74,8 @@ pub struct RichReader {
     pub takeable: bool,
     /// As large as the node it is in, whatever the theme's page size. Read once, when the reader appears.
     pub fills: bool,
+    /// Only the buttons that turn pages: the screen names Take and Close itself (a line of keys). Read once, when the reader appears.
+    pub turns_only: bool,
     /// Reading position: the first page start of the open view. Kept across
     /// re-pagination; set it to open the document elsewhere.
     pub bookmark: DocPos,
@@ -87,6 +89,7 @@ impl RichReader {
             view: None,
             takeable: false,
             fills: false,
+            turns_only: false,
             bookmark: DocPos::default(),
         }
     }
@@ -107,6 +110,12 @@ impl RichReader {
     #[must_use]
     pub fn filling(mut self) -> Self {
         self.fills = true;
+        self
+    }
+
+    #[must_use]
+    pub fn turning_only(mut self) -> Self {
+        self.turns_only = true;
         self
     }
 
@@ -231,7 +240,8 @@ struct Chrome {
     viewport: Option<Entity>,
     prev: Entity,
     next: Entity,
-    close: Entity,
+    /// None on a reader that only turns ([`RichReader::turns_only`]).
+    close: Option<Entity>,
     /// "2 / 7", on a reader that fills its page ([`RichReader::fills`]).
     number: Option<Entity>,
 }
@@ -356,8 +366,8 @@ pub(crate) fn spawn_reader_chrome(
         };
         let prev = button("sf-reader-prev", &labels.prev, ReaderAction::Prev);
         let next = button("sf-reader-next", &labels.next, ReaderAction::Next);
-        let close = button("sf-reader-close", &labels.close, ReaderAction::Close);
-        if reader.takeable {
+        let close = (!reader.turns_only).then(|| button("sf-reader-close", &labels.close, ReaderAction::Close));
+        if reader.takeable && !reader.turns_only {
             button("sf-reader-take", &labels.take, ReaderAction::Take);
         }
         let number = reader.fills.then(|| commands.spawn((part("sf-reader-number"), Text::new(""), ChildOf(controls))).id());
@@ -365,7 +375,9 @@ pub(crate) fn spawn_reader_chrome(
         if let Some(number) = number {
             commands.entity(controls).insert_children(1, &[number]);
         }
-        commands.entity(controls).add_child(close);
+        if let Some(close) = close {
+            commands.entity(controls).add_child(close);
+        }
         state.chrome = Some(Chrome {
             pages,
             bodies,
@@ -734,7 +746,10 @@ pub(crate) fn layout_readers(
                     if let Some(mut focus) = world.get_resource_mut::<InputFocus>()
                         && focus.get().is_some_and(|f| hidden.contains(&f))
                     {
-                        focus.set(close, FocusCause::Navigated);
+                        match close {
+                            Some(close) => focus.set(close, FocusCause::Navigated),
+                            None => focus.clear(),
+                        }
                     }
                 });
             }

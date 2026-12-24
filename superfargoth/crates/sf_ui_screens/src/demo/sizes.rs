@@ -20,12 +20,15 @@ use sf_rpg::{Attrs, Deadline, RecordId};
 use sf_rpg_ui::{ActionId, ActionOption, Alphabet, DialogueAction, DialogueFocus, Standing, JournalScreen, JournalSeen, ReplyPanel, ServiceListView, TradePane, TradeView};
 use sf_ui::setup::{SetupNow, SetupPlace, SetupReason, SetupWhy};
 use sf_ui::setup_folders::{FolderPage, FolderSpot};
-use sf_ui_bevy::{InterfaceLimits, MessageBoxConfig, MessageBoxes, RichImages, ScreenStackRes, Toasts, UiKeymap, UiRegistryRes, UiScreenRoot, UiSettings};
+use sf_ui::{Align, Block, PageView, Paragraph, RichDoc, RunStyle};
+use sf_ui_bevy::{InterfaceLimits, MessageBoxConfig, MessageBoxes, RichImages, RichReader, ScreenStackRes, Toasts, UiKeymap, UiRegistryRes, UiScreenRoot, UiSettings};
 use sf_ui_inventory::{InventoryData, QuantityPicker};
 
 use super::clip::{ClipFault, clip_faults, shown_texts};
 use super::{ActorKey, DemoContainer, DemoInventory, PlayerId, RecordDb, RecordFormat, apply_record_file, id, open_dialogue, world};
 use crate::chargen_screen::{ChargenAnswer, ChargenFacts};
+use crate::journal::{JournalIntent, JournalPanel};
+use crate::reading::{Paper, spawn_reading};
 use crate::{
     ChargenBody, ChargenFigure, ChargenLink, ChargenOptionView, ChargenScreen, ChargenScreenModel, ChargenTab, ChargenWindowPart, ChargenWindowsModel, ChargenWindowsScreen, ComposeOption, ComposeQuestion, ComposeRow,
     ComposeScreen, ComposeScreenModel, ComposeTotal, ComposeValue, CraftItemView, CraftScreen, CraftScreenModel, CraftSlotView,
@@ -51,6 +54,7 @@ const MORE_SCREENS: &str = r#"[
   define(kind: "ui.screen", id: "hud_edit", value: (layer: Menu, pause: WhileOpen, implementation: Template("hud_edit"))),
   define(kind: "ui.screen", id: "kit", value: (layer: Menu, pause: WhileOpen, implementation: Template("kit"))),
   define(kind: "ui.screen", id: "setup", value: (layer: Menu, pause: WhileOpen, implementation: Template("setup"))),
+  define(kind: "ui.screen", id: "reading", value: (layer: Menu, pause: WhileOpen, implementation: Template("reading"))),
   define(kind: "ui.setting", id: "ui.size.text", value: (label: "Text size", page: "interface", kind: Float(default: 100, min: 75, max: 150, step: 25))),
 ]"#;
 
@@ -217,6 +221,11 @@ pub const WINDOWS: &[SizeCase] = &[
     SizeCase { name: "dialogue persuade", open: dialogue_persuade },
     SizeCase { name: "dialogue choice", open: dialogue_choice },
     SizeCase { name: "journal", open: journal },
+    SizeCase { name: "journal quests", open: |w, long| journal_list(w, long, JournalPanel::Quests) },
+    SizeCase { name: "journal topics", open: |w, long| journal_list(w, long, JournalPanel::Topics) },
+    SizeCase { name: "book", open: |w, long| reading(w, long, Paper::Book, 12) },
+    SizeCase { name: "note", open: |w, long| reading(w, long, Paper::Sheet, 1) },
+    SizeCase { name: "note long", open: |w, long| reading(w, long, Paper::Sheet, 9) },
     SizeCase { name: "inventory", open: inventory },
     SizeCase { name: "inventory count", open: inventory_count },
     SizeCase { name: "container", open: container },
@@ -377,6 +386,35 @@ fn journal(w: &mut World, long: bool) -> Entity {
     }
     w.insert_resource(demo);
     open(w, "journal", JournalUi::new(JournalScreen::new(Alphabet::default(), 2, JournalSeen::default())))
+}
+
+fn journal_list(w: &mut World, long: bool, panel: JournalPanel) -> Entity {
+    let root = journal(w, long);
+    w.get_mut::<JournalUi>(root).expect("the journal just opened").request(JournalIntent::Panel(panel));
+    root
+}
+
+/// A text one could take, with a title and this many paragraphs.
+fn reading(w: &mut World, long: bool, paper: Paper, paragraphs: usize) -> Entity {
+    let mut doc = RichDoc::default();
+    let mut write = |words: String, size: f32, align: Align| {
+        let mut p = Paragraph::new(align);
+        p.push_text(&words, &RunStyle { size, ..RunStyle::default() });
+        doc.push(Block::Paragraph(p));
+    };
+    write(name(long, 0, "On the keeping of ferries"), 1.5, Align::Center);
+    for i in 0..paragraphs {
+        write(pick(long && i == 0, description().trim_end(), LONG_WORD), 1.0, Align::Start);
+    }
+    let view = if paper == Paper::Book { PageView::Spread } else { PageView::Single };
+    let reader = RichReader::book(doc).with_view(view).takeable(true);
+    let colors = w.resource::<crate::ScreenColors>().clone();
+    let root = spawn_reading(&mut w.commands(), "reading", paper, reader, &colors);
+    w.flush();
+    let registry = w.remove_resource::<UiRegistryRes>().expect("the table's registry");
+    w.resource_mut::<ScreenStackRes>().0.push(&registry.0, "reading").expect("a screen of the table's registry");
+    w.insert_resource(registry);
+    root
 }
 
 /// Things with an everyday or a long name, some of each kind and one stack of several.
