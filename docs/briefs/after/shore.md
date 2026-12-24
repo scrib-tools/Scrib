@@ -10,7 +10,7 @@ Row `shore` of `NEXT.md`, branch `claude/after-shore`, from `main` 01880ee3e. No
 
 ## Tested here
 `sf_shore` 53; `sf_shore_bevy` by name: `window_work_tests` (a host that is held up never holds a frame; the same grid as with the work in the frame; work for a released window changes nothing), the moving window's
-headless test, the audio bridge. Clippy clean on both crates, all targets.
+headless test, the audio bridge. The panel row "Prepare the square's moves beside the frame" on `level-swash` binds (`mw_exterior_bevy` `swash_lab_tests`). Clippy clean on both crates, all targets.
 
 ## Not tested, nobody has seen it
 - No graphics card here: `walk_tests` and `the_moving_window_moves_the_gpu_grid_and_frees_it_on_release` print SKIPPED and count as passed. Run them on the laptop first:
