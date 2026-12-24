@@ -933,6 +933,7 @@ pub(crate) mod tests {
     #[test]
     fn a_stuck_player_reaches_the_way_out_and_a_dead_one_does_not() {
         use mw_player_bevy::unstuck::FreePlayer;
+        use sf_action::{ActionState, CharacterId, CharacterParams, RuleKey, SeatState, TargetId};
         let mut app = app();
         let asked = |app: &mut App| app.world_mut().resource_mut::<Messages<FreePlayer>>().drain().count();
         let menu = |app: &mut App| app.world_mut().query::<&PauseMenuScreen>().single(app.world()).expect("pause menu").clone();
@@ -953,7 +954,6 @@ pub(crate) mod tests {
         tap(&mut app, KeyCode::Escape);
 
         // Alive: open again; seated: one stands up first.
-        use sf_action::{ActionState, CharacterId, CharacterParams, RuleKey, SeatState, TargetId};
         let mut who = sf_action_bevy::ActionCharacter::new(CharacterId(1), ActionState::new(RuleKey::of("loco")), CharacterParams::default());
         app.world_mut().entity_mut(body).remove::<sf_death_bevy::Dead>().insert(who.clone());
         tap(&mut app, KeyCode::Escape);
