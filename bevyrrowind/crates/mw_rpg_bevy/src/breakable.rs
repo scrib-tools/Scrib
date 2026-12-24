@@ -314,7 +314,7 @@ fn spill(world: &mut World, b: &sf_interaction::Destroyed, how: Removal, spot: O
         let stacks = rpg.state.inventories.remove(&key).map(|c| c.loadout.inventory().stacks().to_vec()).unwrap_or_default();
         (stacks, rpg.state.put_in.0.remove(&key).unwrap_or_default())
     };
-    let kept = |s: &ItemStack| put_in.contains(&s.item) || missed(world, &db, host, s);
+    let kept = |s: &ItemStack| put_in.contains(&s.item) || missed(world, &db, &s.item, &s.attrs);
     let loose = spill_stacks(&db, &stacks, b.seed, b.overkill, owned, kept, &params);
     let mut placed = Vec::with_capacity(loose.len());
     let mut theirs = Vec::new();
@@ -371,6 +371,20 @@ pub(crate) fn place_loose(
     loose: &LooseItem,
     transform: WorldTransform,
 ) -> Option<Placement> {
+    let placement = lay_loose(overlay, db, worldspace, item, loose, transform)?;
+    overlay.set_state(placement.id, sf_physics_bevy::STATE_OWNER, ItemMotion::DROPPED.encode());
+    Some(placement)
+}
+
+/// [`place_loose`], but asleep: it stays where it is put, in the air or in a wall, until something touches it.
+pub(crate) fn lay_loose(
+    overlay: &mut PlacementOverlay,
+    db: &RecordDb,
+    worldspace: &WorldspaceId,
+    item: &RecordId,
+    loose: &LooseItem,
+    transform: WorldTransform,
+) -> Option<Placement> {
     let base = mw_world::source::resolve_base(db, item.as_str())?;
     let mut placement = Placement {
         id: PlacementId(0),
@@ -381,7 +395,6 @@ pub(crate) fn place_loose(
         flags: PlacementFlags::empty(),
     };
     placement.id = overlay.spawn(worldspace.clone(), placement.clone());
-    overlay.set_state(placement.id, sf_physics_bevy::STATE_OWNER, ItemMotion::DROPPED.encode());
     overlay.set_state(placement.id, LOOSE_STATE_OWNER, loose.encode());
     Some(placement)
 }
@@ -402,6 +415,16 @@ pub(crate) fn loose_extra(attrs: &Attrs) -> Attrs {
         extra.remove(&RecordId::new(own));
     }
     extra
+}
+
+/// `count` pieces of a stack that says `attrs`, as they lie in the world, nobody's. `None`: its condition is no number of points.
+pub(crate) fn loose_of(attrs: &Attrs, count: u32) -> Option<LooseItem> {
+    let health = match attrs.get(&RecordId::new(ATTR_HEALTH)) {
+        Some(AttrValue::Int(h)) => Some(i32::try_from(*h).ok()?),
+        Some(_) => return None,
+        None => None,
+    };
+    Some(LooseItem { count, owned: false, health, charge: charge_left(attrs), extra: loose_extra(attrs) })
 }
 
 /// What a loose item gives back to the stack it becomes.
@@ -436,14 +459,16 @@ pub(crate) fn spawn_live(world: &mut World, ws: &WorldspaceId, placed: Vec<Place
     });
 }
 
-/// Whether the player would miss `stack` whoever put it there (module docs, "Kept").
-fn missed(world: &World, db: &RecordDb, host: SpillHost, stack: &ItemStack) -> bool {
+/// Whether the player would miss a piece of `item` that says `attrs`, whoever put it there (module docs, "Kept"). A shot asks it too
+/// (`crate::shot_stick`).
+pub(crate) fn missed(world: &World, db: &RecordDb, item: &RecordId, attrs: &Attrs) -> bool {
+    let named = world.get_resource::<SpillHost>().copied().unwrap_or_default().named;
     let own = |k: &RecordId| ![ATTR_HEALTH, ATTR_CHARGE, ATTR_RESTOCK].contains(&k.as_str());
-    let made = || world.get_resource::<CreatedRecords>().is_some_and(|c| c.is_made(&stack.item));
-    stack.attrs.iter().any(|(k, _)| own(k))
+    let made = || world.get_resource::<CreatedRecords>().is_some_and(|c| c.is_made(item));
+    attrs.iter().any(|(k, _)| own(k))
         || made()
-        || base_script(db, &stack.item).is_some()
-        || (!is_gold(&stack.item) && (host.named)(world, &stack.item))
+        || base_script(db, item).is_some()
+        || (!is_gold(item) && named(world, item))
 }
 
 /// One stack a broken container leaves on the floor.

@@ -65,6 +65,7 @@ mod self_repair_screen_tests;
 mod self_repair_tests;
 pub mod shot;
 pub mod shot_look;
+pub mod shot_stick;
 pub mod stage_idle;
 pub mod stats;
 pub mod struck;

@@ -21,20 +21,19 @@ use bevy_math::{Quat, Vec3};
 use mw_game_core::player::{FocusUpdate, PlayerBody};
 use mw_interaction::{LOOSE_STATE_OWNER, LooseItem};
 use mw_player_bevy::{Focus, FocusRay};
-use mw_rpg::ATTR_HEALTH;
 use sf_action_bevy::ActionBody;
 use sf_controller::{GroundProbe, ProbeQuery, forward};
 use sf_coords::{WorldPos, WorldTransform};
 use sf_physics_bevy::Physics;
 use sf_records::RecordId;
-use sf_rpg::{AttrValue, Holder, PlayerId, StackId};
+use sf_rpg::{Holder, PlayerId, StackId};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_ui_screens::{InventoryEvent, InventoryIntent, InventoryOutcome, InventoryScreen};
 use sf_world::{PlacementId, WorldspaceId};
 use sf_world_bevy::{ActiveWorldspace, WorldOverlay};
 
-use crate::breakable::{charge_left, loose_extra, place_loose, spawn_live};
+use crate::breakable::{loose_of, place_loose, spawn_live};
 use crate::dialogue::{Rpg, item_memory};
 use crate::inventory::ItemRecords;
 use crate::inventory_ui::with_soul;
@@ -264,12 +263,7 @@ pub fn drop_stack(world: &mut World, stack: StackId, count: u32, worldspace: &Wo
     if count == 0 || count > held.count {
         return None;
     }
-    let health = match held.attrs.get(&RecordId::new(ATTR_HEALTH)) {
-        Some(AttrValue::Int(h)) => Some(i32::try_from(*h).ok()?),
-        Some(_) => return None,
-        None => None,
-    };
-    let loose = LooseItem { count, owned: false, health, charge: charge_left(&held.attrs), extra: loose_extra(&held.attrs) };
+    let loose = loose_of(&held.attrs, count)?;
     let overlay = world.get_resource::<WorldOverlay>()?.0.clone();
     let memory = world.resource::<Rpg>().stack_memory(stack).and_then(|m| m.encode());
     let had = u32::try_from(world.resource::<Rpg>().state.pc.loadout.count(&held.item)).unwrap_or(u32::MAX);
