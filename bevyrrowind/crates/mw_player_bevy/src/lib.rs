@@ -1156,7 +1156,8 @@ fn near_ground(probe: &impl GroundProbe, feet: WorldPos, params: &MoverParams, i
 }
 
 /// The body lives on the camera's worldspace grid (doors move the camera between grids).
-fn follow_worldspace(
+/// Public for the "long life" tests (`mw_exterior_bevy`), as [`arrive`] is.
+pub fn follow_worldspace(
     mut commands: Commands,
     cams: Query<(&PlayerCamera, &ChildOf)>,
     bodies: Query<&ChildOf, With<PlayerBody>>,

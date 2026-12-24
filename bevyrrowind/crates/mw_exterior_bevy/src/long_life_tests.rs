@@ -511,6 +511,7 @@ fn a_door_into_a_place_that_is_gone_brings_the_player_back() {
     for stood in [true, false] {
         let mut life = Life::new(&root);
         life.0.init_resource::<ValleyFloor>().init_resource::<sf_physics_bevy::Physics>();
+        life.0.add_systems(Update, mw_player_bevy::follow_worldspace);
         life.0.add_systems(First, |active: Res<sf_world_bevy::ActiveWorldspace>, mut floor: ResMut<ValleyFloor>| {
             floor.0 = active.0 == Some(valley());
         });
@@ -521,6 +522,7 @@ fn a_door_into_a_place_that_is_gone_brings_the_player_back() {
         }
         life.world().insert_resource(WorldIndexSource(Arc::new(index_of(&[(valley(), 12)]))));
         life.begin(NEW_GAME);
+        life.save();
         if stood {
             let w = life.world();
             let mut body = w.query_filtered::<&mut sf_action_bevy::ActionBody, With<PlayerBody>>().single_mut(w).expect("one body");
