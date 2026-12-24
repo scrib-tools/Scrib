@@ -1,7 +1,6 @@
-# Lane touch: where it stands (2026-12-24, 01:15 UTC)
+# Lane touch: where it stands (2026-12-24, 02:05 UTC)
 
-- **READY at 7b5f5758b** (CI green): batch 7 merged, the three leftovers of the held page in dev builds repaired. **The journal's run is that of the commit
-  which brings this text**: green, then name that hash READY; red, repair first.
+- **READY at 13cbd722b** (CI green, 02:00 UTC): batch 7 merged, the held page's leftovers in dev builds repaired, the journal in the hands.
 - **Row 1 (a weapon breaks a crate): done**, green at 32b70ce5b; since then `pass_on` runs after the breaks of the same tick (`BreaksApplied`).
 - **Row 2 (the map in the hands): built, headless, behind `map.hand.enabled` (off).** See the as-built rows of `superfargoth/docs/specs/map-in-hand.md`.
   Parts: `sf_ui_bevy::page` (UI on a flat page, pointer), `CameraFrame` in `sf_camera_bevy` (reading camera), `sf_held_page_bevy` (the held page: record
