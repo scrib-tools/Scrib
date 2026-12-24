@@ -12,6 +12,7 @@ mod job;
 mod menu;
 mod playtest;
 mod save;
+mod search;
 mod start;
 mod talk;
 mod use_objects;

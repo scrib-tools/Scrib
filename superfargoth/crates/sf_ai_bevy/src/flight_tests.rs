@@ -14,7 +14,7 @@ use sf_action_bevy::ActionBody;
 use sf_combat_bevy::npc::{NpcEngage, NpcLook, NpcSteer};
 use sf_controller_bevy::{Dormant, Mover};
 use sf_ids::ActorKey;
-use sf_nav::{AgentClassId, GridBackend, GridCell, GridConfig, PolyFlags, QueryFilter};
+use sf_nav::{AgentClassId, GridBackend, GridCell, GridConfig, PolyFlags, QueryFilter, TileKey};
 use sf_nav_bevy::{NavCorridor, NavMeshes, NavPlugin, NavQueryPlugin};
 use sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
 use sf_world::WorldspaceId;
@@ -520,6 +520,20 @@ fn just_struck(app: &mut App) -> Entity {
     step(app);
     assert!(app.world().get::<AiFlight>(e).is_some_and(AiFlight::waits_for_a_way), "it asked for a way");
     e
+}
+
+/// The search under way when a navmesh tile is replaced fails, which says nothing about the way.
+#[test]
+fn a_search_a_replaced_tile_broke_is_asked_again() {
+    let row = ".".repeat(60);
+    let mut app = app("flee", &vec![row.as_str(); 110]);
+    let e = just_struck(&mut app);
+    step(&mut app);
+    assert!(app.world().get::<AiFlight>(e).unwrap().waits_for_a_way(), "still searching");
+    let far = TileKey { ws: ws(), class: CLASS, region: 0, x: 0, z: 1 };
+    assert!(app.world_mut().resource_mut::<NavMeshes>().0.remove_tile(&far));
+    long_enough(&mut app);
+    assert!(app.world().get::<AiFlight>(e).unwrap().refuge().is_some(), "{:?}", app.world().get::<AiFlight>(e));
 }
 
 #[test]

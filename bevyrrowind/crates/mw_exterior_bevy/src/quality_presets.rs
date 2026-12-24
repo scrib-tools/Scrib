@@ -38,7 +38,7 @@ use sf_tunables_bevy::sf_tunables::Def;
 use sf_tunables_bevy::{Presets, SetBy, Tunables, TunablesAppExt, Value};
 use sf_texture_bevy::sf_texture::stream as texture_stream;
 
-pub use mw_environment_bevy::quality_tunables::{BIND_GROUP_WALK_ONCE, MEMORY_BLOCK_MIB, STAGING_IN_HOST_MEMORY, KEEP_GPU_CLUSTER_BUFFERS, CLOUD_MAP_PER_SAMPLE, DEPTH_ONLY_SKIP_MATERIAL, GI_PROBES, PUDDLES, SHELTER, TEXTURE_MAX_SIZE};
+pub use mw_environment_bevy::quality_tunables::{BIND_GROUP_WALK_ONCE, MEMORY_BLOCK_MIB, STAGING_IN_HOST_MEMORY, KEEP_GPU_CLUSTER_BUFFERS, CLOUD_MAP_PER_SAMPLE, DEPTH_ONLY_SKIP_MATERIAL, GI_PROBES, PUDDLES, SHELTER, SINGLE_SUBMIT, TEXTURE_MAX_SIZE};
 pub use mw_game_core::exterior::Quality;
 
 /// The overall driver's name (`sf.graphics_preset`).
@@ -79,6 +79,18 @@ pub fn register(app: &mut App) {
 /// `select.gate` (CW-2), alias `BEVYRROWIND_SELECT_GATE=1|0`; `--off selectgate` forces it off at
 /// the `CommandLine` layer.
 pub const SELECT_GATE: Def<bool> = sf_world::SELECT_GATE.env_alias("BEVYRROWIND_SELECT_GATE");
+
+/// The value of `render.submit.single` last handed to Bevy (`bevy::render::gpu_readback::set_single_submit`).
+#[derive(Resource, Debug)]
+pub struct SubmitSettings {
+    pub single: bool,
+}
+
+impl Default for SubmitSettings {
+    fn default() -> Self {
+        Self { single: SINGLE_SUBMIT.default_value() }
+    }
+}
 
 /// The value of `render.cluster.keep_gpu_buffers` last handed to Bevy (`bevy::pbr::set_keep_gpu_cluster_buffers`).
 #[derive(Resource, Debug)]
@@ -485,6 +497,22 @@ fn bind_terrain_sand(app: &mut App) {
         .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.ground_window_margin_m = v);
 }
 
+/// The cliff layer by slope: on, where it starts and is full, the crevices' strength; live.
+fn bind_terrain_cliff(app: &mut App) {
+    let _cliff_on = app
+        .add_tunable(&sf_terrain_bevy::TERRAIN_CLIFF_ENABLED)
+        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, on| t.cliff.enabled = on);
+    let _cliff_start = app
+        .add_tunable(&sf_terrain_bevy::TERRAIN_CLIFF_SLOPE_START_DEG)
+        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.cliff.slope_start_deg = v);
+    let _cliff_full = app
+        .add_tunable(&sf_terrain_bevy::TERRAIN_CLIFF_SLOPE_FULL_DEG)
+        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.cliff.slope_full_deg = v);
+    let _cliff_crev = app
+        .add_tunable(&sf_terrain_bevy::TERRAIN_CLIFF_CREVICE_STRENGTH)
+        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.cliff.crevice_strength = v);
+}
+
 /// The exterior's CW gates: registers their alias copies (env switches apply now), `--off selectgate`
 /// (`select_gate_off`) at `CommandLine`, and binds them live into terrain, far field and streaming
 /// settings, Bevy's skin upload settings and worldspace parking (CW-9). Returns `select.gate`'s effective value (the plugins'
@@ -526,18 +554,7 @@ pub fn add_gates(app: &mut App, select_gate_off: bool) -> bool {
         .add_tunable(&sf_terrain_bevy::TERRAIN_HEX_SCALE)
         .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.hex_tiling.scale = v);
     bind_terrain_blend(app);
-    let _cliff_on = app
-        .add_tunable(&sf_terrain_bevy::TERRAIN_CLIFF_ENABLED)
-        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, on| t.cliff.enabled = on);
-    let _cliff_start = app
-        .add_tunable(&sf_terrain_bevy::TERRAIN_CLIFF_SLOPE_START_DEG)
-        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.cliff.slope_start_deg = v);
-    let _cliff_full = app
-        .add_tunable(&sf_terrain_bevy::TERRAIN_CLIFF_SLOPE_FULL_DEG)
-        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.cliff.slope_full_deg = v);
-    let _cliff_crev = app
-        .add_tunable(&sf_terrain_bevy::TERRAIN_CLIFF_CREVICE_STRENGTH)
-        .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.cliff.crevice_strength = v);
+    bind_terrain_cliff(app);
     // WG-LOD: shading from the finest resident height level (an A/B against the mesh-LOD coupling), its
     // cross-fade and curvature scale, and the CDLOD morph start; all live.
     let _shade_on = app
@@ -570,6 +587,12 @@ pub fn add_gates(app: &mut App, select_gate_off: bool) -> bool {
         .bind_resource(|p: &mut sf_world_bevy::WorldspaceParking, s| p.settle_s = s);
     app.init_resource::<SkinUploadSettings>();
     let _skin = app.add_tunable(&SKIN_SKIP_UNCHANGED).bind_resource(|s: &mut SkinUploadSettings, on| s.skip_unchanged = on);
+    // `render.submit.single` (vendored `bevy_render`, `superfargoth patch (own, O12: one submit)`): the same kind of switch.
+    app.init_resource::<SubmitSettings>();
+    let _submit = app.add_tunable(&SINGLE_SUBMIT).bind_resource(|s: &mut SubmitSettings, on| {
+        s.single = on;
+        bevy::render::gpu_readback::set_single_submit(on);
+    });
     // `render.cluster.keep_gpu_buffers` (vendored `bevy_pbr`, `superfargoth patch (own: GPU clustering
     // buffers kept across frames)`): a process-wide switch Bevy reads every frame, mirrored here so it is live.
     app.init_resource::<GpuClusterBufferSettings>();
@@ -869,6 +892,16 @@ mod tests {
         assert_eq!(read(&plain), (true, true, true, true), "on by default (owner 2026-11-17)");
         console(&mut plain, "render.skin.skip_unchanged", "off");
         assert!(!read(&plain).3);
+    }
+
+    /// `render.submit.single` is live both ways; Bevy's process-wide switch is not asserted, as below.
+    #[test]
+    fn single_submit_switch_is_live() {
+        let mut app = app(Quality::High, &Off::default(), &[]);
+        let before = app.world().resource::<SubmitSettings>().single;
+        assert_eq!(before, SINGLE_SUBMIT.default_value());
+        console(&mut app, "render.submit.single", if before { "off" } else { "on" });
+        assert_eq!(app.world().resource::<SubmitSettings>().single, !before);
     }
 
     /// `render.cluster.keep_gpu_buffers` is live both ways (off by default: no measured win). The binding also
