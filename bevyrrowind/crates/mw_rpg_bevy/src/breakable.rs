@@ -367,6 +367,20 @@ pub(crate) fn place_loose(
     loose: &LooseItem,
     transform: WorldTransform,
 ) -> Option<Placement> {
+    let placement = lay_loose(overlay, db, worldspace, item, loose, transform)?;
+    overlay.set_state(placement.id, sf_physics_bevy::STATE_OWNER, ItemMotion::DROPPED.encode());
+    Some(placement)
+}
+
+/// [`place_loose`], but asleep: it stays where it is put, in the air or in a wall, until something touches it.
+pub(crate) fn lay_loose(
+    overlay: &mut PlacementOverlay,
+    db: &RecordDb,
+    worldspace: &WorldspaceId,
+    item: &RecordId,
+    loose: &LooseItem,
+    transform: WorldTransform,
+) -> Option<Placement> {
     let base = mw_world::source::resolve_base(db, item.as_str())?;
     let mut placement = Placement {
         id: PlacementId(0),
@@ -377,7 +391,6 @@ pub(crate) fn place_loose(
         flags: PlacementFlags::empty(),
     };
     placement.id = overlay.spawn(worldspace.clone(), placement.clone());
-    overlay.set_state(placement.id, sf_physics_bevy::STATE_OWNER, ItemMotion::DROPPED.encode());
     overlay.set_state(placement.id, LOOSE_STATE_OWNER, loose.encode());
     Some(placement)
 }
@@ -398,6 +411,16 @@ pub(crate) fn loose_extra(attrs: &Attrs) -> Attrs {
         extra.remove(&RecordId::new(own));
     }
     extra
+}
+
+/// `count` pieces of a stack that says `attrs`, as they lie in the world, nobody's. `None`: its condition is no number of points.
+pub(crate) fn loose_of(attrs: &Attrs, count: u32) -> Option<LooseItem> {
+    let health = match attrs.get(&RecordId::new(ATTR_HEALTH)) {
+        Some(AttrValue::Int(h)) => Some(i32::try_from(*h).ok()?),
+        Some(_) => return None,
+        None => None,
+    };
+    Some(LooseItem { count, owned: false, health, charge: charge_left(attrs), extra: loose_extra(attrs) })
 }
 
 /// What a loose item gives back to the stack it becomes.

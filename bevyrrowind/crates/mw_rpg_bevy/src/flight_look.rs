@@ -207,7 +207,7 @@ impl Shapes<'_> {
 /// For bolts and ammunition alike, without a turn of their own: `OpenMW` (ca5e2576) flies both along `orient * (0, 1, 0)` and
 /// hangs the model under that same `orient` (`apps/openmw/mwworld/projectilemanager.cpp:433-449` `launchProjectile`, 270-288
 /// `createModel`).
-fn face(transform: &mut Transform, vel: Vec3) {
+pub(crate) fn face(transform: &mut Transform, vel: Vec3) {
     if vel.length_squared() > 0.0 {
         transform.look_to(vel, Vec3::Y);
     }

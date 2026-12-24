@@ -45,7 +45,7 @@ attacker as `Contact.attacker` (stand-in `Fighter` if the owner is gone, like En
   (one presentation path).
 - **Spec** (content record kind `Projectile`): `ProjectileSpec { radius, speed: (min, max) /* by strength */,
   gravity_scale, drag /* 1/m, quadratic */, life_s, impact: (default: Vanish | Break | Drop | Stick(depth_m), surfaces: {name: Impact}, keep),
-  on_block: Break | Drop, visual: TagId }`. `impact` is built as data (`Impacts`), the game does not act on it yet; bounce is later.
+  on_block: Break | Drop, visual: TagId }`. `impact` is built (`Impacts`; what is left: `sf_combat::stuck`); bounce is later.
 - **Integrate** per fixed tick (dt = 1/60), semi-implicit Euler in this order: `vel += (g × gravity_scale − drag × |vel| ×
   vel) × dt; p1 = p0 + vel × dt`. One segment per tick is exact enough: a parabola's sagitta over one tick is `g dt² / 8`
   = 0.34 mm, and the segment covers the full displacement, so nothing tunnels at any speed (100 m/s = 1.67 m per tick).
@@ -56,12 +56,12 @@ attacker as `Contact.attacker` (stand-in `Fighter` if the owner is gone, like En
 - **World**: `PhysicsWorld::probe(STATIC | TERRAIN | PROP | RAGDOLL).cast(&ProbeQuery::sphere(p0, dir, len, radius))`,
   composed with `TerrainProbe` through `Nearest` (physics.md "Queries: `PhysicsProbe`"); `GroundHit.surface` picks the
   impact, `GroundHit.body` names a prop or a corpse. No new query API.
-- **Fate** (read in step 8 from the contact's `Outcome`): landed → `on_impact` (Stick to the hit shape's joint at
+- **Fate** (read in step 8 from the contact's `Outcome`): landed → `impact` (Stick to the hit shape's joint at
   `(joint, local offset)`, Break, Burst); `guarded` → `on_block`; i-framed → the defender joins `passed`, the projectile flies
   on and may still take a world hit behind it this tick; world hit → the surface's impact (stone breaks, wood sticks, the
   content's table), a prop also gets a C14 contact and an impulse through `sf_physics` (host). Out of `life_s`, beyond the
   active physics world or its cell unloaded → `Expired`.
-- **Stuck**: a stuck projectile leaves `live` for `StuckSet` (`(anchor: Joint { who, joint, local } | World { pos, normal }
+- **Stuck** (in the world: built otherwise, without a `StuckSet`, see "Stick" under C8a below; this is the plan for bodies): a stuck projectile leaves `live` for `StuckSet` (`(anchor: Joint { who, joint, local } | World { pos, normal }
   | Body { body, local }, spec, since)`). Joint anchors follow the hurt shape, and a ragdoll follows the same shapes
   (character-shapes "one source"), so an arrow stays in the corpse. Caps: `max_stuck` per world and `max_stuck_per_body`,
   oldest removed first; `stuck_life_s`; despawned with its cell; not saved. The adapter may turn a stuck or dropped
@@ -83,7 +83,12 @@ attacker as `Contact.attacker` (stand-in `Fighter` if the owner is gone, like En
   is what is left of it (left out: nothing, so spells stay as they are; in what moves a stick falls; `keep` = share not lost).
 - **Stick, the physics half** (same day): no `StuckSet`. What sticks will be an ordinary item placement without a `physics` blob: 8 cm deep in a wall it stays to the millimetre,
   asleep and through an engine wake; touched, it falls and is saved where it fell. The overlay word `physics.small` puts it on `DEBRIS`, so
-  feet and later shots pass it. Next: the game places it (`docs/research/arrows-stick-and-sound-plan-2026-12-23.md` section D).
+  feet and later shots pass it.
+- **Stick, the thing that is left** (2026-12-24, decided by the agents, owner to confirm): `sf_combat::stuck`. `Rest::of` gives the tip: the point the sphere touched
+  (`at - normal * radius`) plus `depth_m` along the flight, so no angle makes it float; what falls starts at the sphere's centre. `Rest::origin(front)` places a model by the
+  measured distance from its origin to its tip. `over_cap` picks the first ones over a cap, never one whose entity is still to come (`Streaming::is_pending_spawn`, `in_flight`).
+  The game's half: `mw_rpg_bevy/src/shot_stick.rs`, one item placement a shot, `mw.combat.ranged.stick.{enabled,max}` (off, 64). Not yet: the look between the flight and the thing
+  (plan A4), arrows in bodies (A5), a breakable or door that goes from under one.
 
 **Built, the shell:** `sf_combat_bevy/src/projectile.rs`, `SfProjectilePlugin<G>`. After `CombatSystems::Step`: `Launch` (messages `LaunchProjectile`,
 `ClearProjectiles` in), `Targets` (the host's system; runs only while something flies), `Delivery` (the step). Out: `ProjectileSpawned`, then one
@@ -396,7 +401,7 @@ Designed in C14, not here.
 - Hit row: `source` as above; `MoveSpec { …, draw: Option<Draw>, move_scale: f32 /* 1 */ }`; window kind `Release`.
 - `Contact.defender_state.allied: bool`; `Outcome.deliver: bool`; `Command.aim: Option<WorldPos>`; `ActionClass::Cast`.
 - Content records: `ProjectileSpec`, `AreaSpec`, `BeamSpec` (RON, patchable), keyed `ProjectileKey`, `AreaKey`, `BeamKey`.
-- Host state: `ProjectileSet`, `StuckSet`, `BeamRun { owner, spec, start, next_pulse }`, `PendingLaunch { delivery,
+- Host state: `ProjectileSet`, `StuckSet` (bodies only, not built), `BeamRun { owner, spec, start, next_pulse }`, `PendingLaunch { delivery,
   muzzle, aim, tick }`.
 - Functions: `delivery::step(&DeliveryCtx, &mut ProjectileSet, &mut StuckSet, probe: &dyn GroundProbe, shapes:
   &PosedShapes, out: &mut DeliveryOut)`, `delivery::area(&AreaSpec, centre, …) -> SmallVec<[Contact; 8]>`,

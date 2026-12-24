@@ -44,6 +44,7 @@ mod sheet;
 mod socket_path;
 pub mod shot;
 mod step;
+pub mod stuck;
 pub mod tokens;
 
 pub use aim::{SoftAimInput, soft_aim_axis, soft_aim_wanted, update_soft_aim};

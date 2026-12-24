@@ -216,6 +216,9 @@ over the shoulder, closer, first person narrower), `Command.aim_view` (the body 
 A class with `own_ammo` (`thrown.ron`) shoots the weapon in the main hand: `supply` in `shot.rs` picks that stack, only while it is the
 `Wielded` one; `LeftHand` (`shot_look.rs`) hides its prop until the throw's move ends (the arms' copy follows); after the last piece
 `arm` goes back to the default class. Seen in scene `level-archery`.
+What the world stops (`mw.combat.ranged.stick.enabled`, off): `shot_stick.rs` `stop` asks the record's `impact` what is left (`sf_combat/src/stuck.rs`), `stick` (runs
+only with a queue) waits for the model's front bound, then puts one item placement there at the flight's angle, the piece as worn as it was, taken like any other; it lies
+asleep until touched and is `physics.small`. Over `mw.combat.ranged.stick.max` the first goes (`mw.shot` blob = its number), never one still spawning.
 
 **Held weapon to moves and damage.** `mw_player_bevy/src/combat.rs` `arm` looks the held weapon's type up in
 `base/combat/weapon_classes.ron` (sheet, draw and sheathe clips; today all types but bow, crossbow and thrown play the sword sheet) and waits for the

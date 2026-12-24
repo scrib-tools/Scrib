@@ -77,6 +77,23 @@ pub const GRAVITY_MULT: Def<f32> = def!(float "mw.combat.ranged.gravity_mult" = 
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
 
+/// `mw.combat.ranged.stick.enabled`: what a shot leaves where the world stops it (its projectile record's `impact`); needs [`ENABLED`] too.
+pub const STICK_ENABLED: Def<bool> = def!(bool "mw.combat.ranged.stick.enabled" = false)
+    .help("Arrows, bolts and thrown weapons that miss stay in what they hit and can be taken (needs mw.combat.ranged.enabled); off: they are gone")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+pub const STICK_MAX: Def<u32> = def!(count "mw.combat.ranged.stick.max" = 64)
+    .range(0, 256)
+    .unit(Unit::Count)
+    .help("Shots that lie in the world at once, in all places; the next one past it removes the first")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
 /// The game settings of the launch speed, units/s, and what they are worth in a content without them.
 // tunables: const (fallbacks of content values, combat-adapter.md)
 // content: code (the record format's names of the settings)
