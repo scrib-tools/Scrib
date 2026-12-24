@@ -5,6 +5,9 @@ use bevy::input::keyboard::{Key, KeyboardInput, NativeKey};
 use sf_records::{RecordFormat, apply_record_file};
 use sf_rpg::rules::DialogueTick;
 use sf_sample::{Belongings, Standing, Story, StorySave};
+use sf_rpg::talk::{TalkCause, TalkClosed};
+use sf_tunables::SetBy;
+use sf_tunables_bevy::SetTunable;
 use sf_ui_screens::DialogueScreen;
 
 use super::*;
@@ -161,6 +164,50 @@ fn a_new_person_topic_and_choice_are_records() {
     assert_eq!(run.line(), "No hurry.");
     run.tap(KeyCode::Enter);
     assert_eq!((run.line().as_str(), run.bag()), ("it is dry.", vec!["sample/stone".to_owned()]));
+}
+
+/// `dialogue.*` set while the game runs: fewer choices under the next line, and what people remember, after a load too.
+#[test]
+fn the_engines_dialogue_tunables_are_obeyed() {
+    let more = |id: &str| r#"define(kind: "sf.dialogue.rule", id: "test/%s", value: (concept: Named("option.ann/stone"), line: Some((topic: "greeting", response: "%s")))),"#.replace("%s", id);
+    let mut run = Run::new(with("", &format!("[{}{}]", more("one"), more("two"))));
+    run.frames(120);
+    for (name, value) in [("dialogue.options.max", "2"), ("dialogue.memory.per_speaker", "3")] {
+        run.app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
+    }
+    run.walk_to(KeyCode::KeyD, "Talk to Ann");
+    run.tap(KeyCode::KeyE);
+    run.tap(KeyCode::ArrowDown);
+    run.tap(KeyCode::Enter);
+    let choices = run.window().expect("open").1;
+    assert_eq!(choices.len(), 2, "four without the setting: {choices:?}");
+    let remembered = |run: &Run| run.app.world().resource::<Story>().memory.params().per_speaker;
+    assert_eq!(remembered(&run), 3);
+    run.app.insert_resource(Story::load(StorySave::default(), DialogueTick(500)));
+    run.frames(1);
+    assert_eq!(remembered(&run), 3, "a loaded story");
+}
+
+/// However its window closes, the end of a conversation is told once, with whom it was.
+#[test]
+fn the_end_of_a_conversation_is_told_once() {
+    #[derive(Resource, Default)]
+    struct Heard(Vec<TalkClosed>);
+    let content = Content::load("start").expect("the sample's files load");
+    let mut run = Run::built(content, None, false, |app| {
+        app.init_resource::<Heard>().add_systems(Last, |mut ends: MessageReader<TalkClosed>, mut heard: ResMut<Heard>| heard.0.extend(ends.read().copied()));
+    });
+    run.frames(120);
+    run.walk_to(KeyCode::KeyD, "Talk to Ann");
+    for ends in 1..=2 {
+        run.tap(KeyCode::KeyE);
+        assert!(run.window().is_some(), "she talks again");
+        assert_eq!(run.app.world().resource::<Heard>().0.len(), ends - 1, "it goes on");
+        run.tap(KeyCode::Escape);
+        run.frames(5);
+        let heard = &run.app.world().resource::<Heard>().0;
+        assert_eq!((heard.len(), heard.last().map(|e| (e.cause, e.opened))), (ends, Some((TalkCause::Activate, true))));
+    }
 }
 
 #[test]

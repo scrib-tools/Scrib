@@ -98,7 +98,8 @@ pub(crate) fn add(app: &mut App, root: PathBuf, game: Option<&ModId>, level: &st
             |w| Some(w.resource::<Story>().save(now(w)).memory),
             |w, memory| {
                 let tick = now(w);
-                w.resource_mut::<Story>().memory = Story::load(StorySave { memory, ..default() }, tick).memory;
+                let mut story = w.resource_mut::<Story>();
+                story.memory = Story::load_with(StorySave { memory, ..default() }, tick, story.memory.params()).memory;
             },
         ))
         .add_save_section(

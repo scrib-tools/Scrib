@@ -312,6 +312,8 @@ place (`mw_script` `WorldRead`): `MenuMode` (a talk or message box; pausing scre
 and `ShowMap` leave the RPG host as messages (`dialogue/crime_hooks.rs`, DQ-15b: `MwCrimeScriptCall`, `JailDue` once
 the player closes the window after `GoToJail`, `ShowMapRequest`; `JailStatus` in), but nothing consumes them yet (crime's
 LW14 host, no world map). The arrest globals (`PCHasCrimeGold`...) are written before each greeting and after each step.
+The window's life is the engine's (`sf_ui_screens/src/talk_host.rs`): `OpenTalk` (the game's `ActiveTalk`), `TalkWindow::answer` (in `host_dialogue`), `TalkEnd::settle` (in `end_closed_talk`: once, whoever closed it),
+`OptionSettings` and `MemorySettings` (the live `dialogue.options.max`, `dialogue.passive.max`, `dialogue.memory.*`, `dialogue.recency_window_s`). The sample uses the same (`sf_sample/src/talk.rs`).
 Other systems open a conversation with `sf_rpg::talk::TalkRequest` (DQ-15c, `dialogue/talk_requests.rs`: crime's arrest
 uses `TalkCause::Arrest`; the guard's ordinary greeting selection is the arrest screen) and hear its end, or an at-once
 refusal, as `TalkClosed`; crime sends one for every arrest that opens (LW14c, `mw_crime_bevy` `arrest_talks`). The speaker of an arrest talk reads the `Alarmed`

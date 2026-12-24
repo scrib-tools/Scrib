@@ -14,8 +14,9 @@
 //! adapter's stats use. Words and line templates are [`OptionLabels`] (Fluent, English
 //! fallbacks); the band edges are tunables.
 
-use sf_rpg::options::{OptionRow, OptionState};
+use sf_rpg::options::{OptionEnv, OptionRow, OptionState};
 use sf_rpg::rules::Req;
+use sf_rpg::{DialogueRules, DialogueSession};
 use sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_ui::Localizer;
 
@@ -254,6 +255,24 @@ pub fn option_row(
         tags.push(labels.one_chance.clone());
     }
     Some(OptionRowView { value: row.value, label: label.to_owned(), tags, enabled, band })
+}
+
+/// The rows under the last line of `session`, for `DialogueView::set_options`: each option of `env` with its text from `rules`.
+/// `check` is the check an option rolls (`None`: the game rolls none), the rest as for [`option_row`].
+pub fn option_rows(
+    session: &DialogueSession,
+    env: &OptionEnv<'_>,
+    rules: &dyn DialogueRules,
+    check: &dyn Fn(&OptionRow) -> Option<CheckShown>,
+    req_name: &dyn Fn(&Req) -> String,
+    labels: &OptionLabels,
+    edges: OddsEdges,
+) -> Vec<OptionRowView> {
+    let row = |row: &OptionRow| {
+        let label = row.label.as_ref().map_or_else(String::new, |l| rules.render(session.ctx(), &l.topic, &l.response));
+        option_row(row, &label, check(row).as_ref(), req_name, labels, edges)
+    };
+    session.options(env).iter().filter_map(row).collect()
 }
 
 /// A skill interjection as one line from `template` ([`OptionLabels::interjection`], English

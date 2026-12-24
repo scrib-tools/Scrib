@@ -33,7 +33,8 @@ bevy_ui_widgets.workspace = true
 sf_action.workspace = true
 # The map view-model (camera, tiles, declutter): Bevy-free.
 sf_map.workspace = true
-sf_rpg.workspace = true
+# `bevy`: `TalkClosed` is a message (`talk_host.rs`).
+sf_rpg = { workspace = true, features = ["bevy"] }
 # Dialogue window and journal view-models.
 sf_rpg_ui.workspace = true
 sf_ui.workspace = true

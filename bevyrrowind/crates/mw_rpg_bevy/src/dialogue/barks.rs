@@ -38,10 +38,11 @@ use sf_rpg::barks::{
 };
 use sf_rpg::exchange::ExchangeRunner;
 use sf_rpg::rules::{
-    DialogueMemory, DialogueTick, FactValue, MAX_ENTRIES, MemoryParams, PER_SPEAKER, RECENCY_WINDOW_S, event,
+    DialogueMemory, DialogueTick, FactValue, event,
     secs_to_ticks,
 };
 use sf_rpg::{ActorKey, ConversationCtx, PlayerId};
+use sf_ui_screens::talk_host::{MemorySettings, bind_memory};
 use sf_ui_bevy::Toasts;
 
 use super::{DEFAULT_TICK_HZ, DialogueSheets, Rpg, View, key};
@@ -76,31 +77,6 @@ impl Default for BarkSettings {
             tick_budget_ms: b::TICK_BUDGET_MS.default_value(),
             max_queries_per_tick: b::MAX_QUERIES_PER_TICK.default_value(),
         }
-    }
-}
-
-/// The dialogue memory tunables (`dialogue.recency_window_s`, `dialogue.memory.*`), bound live;
-/// [`run_barks`] hands them to the shared [`DialogueMemory`] at the fixed rate.
-#[derive(Resource, Clone, Copy, Debug, PartialEq)]
-pub struct MemorySettings {
-    pub recency_window_s: f32,
-    pub max_entries: u32,
-    pub per_speaker: u32,
-}
-
-impl Default for MemorySettings {
-    fn default() -> Self {
-        Self {
-            recency_window_s: RECENCY_WINDOW_S.default_value(),
-            max_entries: MAX_ENTRIES.default_value(),
-            per_speaker: PER_SPEAKER.default_value(),
-        }
-    }
-}
-
-impl MemorySettings {
-    pub fn params(&self, tick_hz: f32) -> MemoryParams {
-        MemoryParams::new(self.recency_window_s, self.max_entries, self.per_speaker, tick_hz)
     }
 }
 
@@ -156,10 +132,7 @@ fn bind_settings(app: &mut App) {
     let _ = app.add_tunable(&b::CUE_TTL_S).bind_resource(|s: &mut BarkSettings, v| s.cue_ttl_s = v);
     let _ = app.add_tunable(&b::TICK_BUDGET_MS).bind_resource(|s: &mut BarkSettings, v| s.tick_budget_ms = v);
     let _ = app.add_tunable(&b::MAX_QUERIES_PER_TICK).bind_resource(|s: &mut BarkSettings, v| s.max_queries_per_tick = v);
-    app.init_resource::<MemorySettings>();
-    let _ = app.add_tunable(&RECENCY_WINDOW_S).bind_resource(|s: &mut MemorySettings, v| s.recency_window_s = v);
-    let _ = app.add_tunable(&MAX_ENTRIES).bind_resource(|s: &mut MemorySettings, v| s.max_entries = v);
-    let _ = app.add_tunable(&PER_SPEAKER).bind_resource(|s: &mut MemorySettings, v| s.per_speaker = v);
+    bind_memory(app);
 }
 
 /// The world a tick of barks sees: loaded record actors by key, and the player.

@@ -143,6 +143,7 @@ impl Plugin for SamplePlugin {
         usable::add(app, &content);
         items::add(app, &content.level, content.items);
         app.insert_resource(people).insert_resource(lines).init_resource::<Story>();
+        talk::add_settings(app);
         jobs::add(app, jobs);
         doors::add(app);
         search::add(app, loot, seed);
