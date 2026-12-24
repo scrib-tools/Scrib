@@ -309,7 +309,7 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   The pathgrids are the walkers' `Pathgrids`, built once per load (`walkers::shared_pathgrids`, MA21b).
 
 **Idle costs** (`mw_walkers_bevy`): a wanderer asks the navmesh whether it stands on it only when its body, corridor filter or
-the tiles changed (`mesh_memo.rs`, counted in `WanderModes::navmesh_asked`). So does who walks to a place by its directive, once it stands there
+the tiles changed (`mesh_memo.rs`, counted in `WanderModes::navmesh_asked`). While it stands out an idle only the idle's clock moves (`WanderDriver::step_rest`, `sf_ai` `PlanRunner::step_rest`): the same output and trace without the planner's step (`WanderDriver::planner_steps`). So does who walks to a place by its directive, once it stands there
 (`directive_drive.rs`, `DirectiveDriveStats::navmesh_asked`). `activity::drive_activities` reads a whole body only of those
 that run an activity or are to start one (`ActivityBodiesRead`); a host (activity, directive walk, lamp round) asks for a body part through
 `performer::ask_for`, which writes `WalkerBody` only for another ask. `slot_use::drive_slot_uses` looks up what seats a body has
