@@ -17,10 +17,10 @@ Not in it:
   sun's ray through a crown-sized ellipsoid (Beer-Lambert), or an opening per texel in the picture. Then put `shadows` into the test's limit.
 - Normal maps and roughness textures of the materials; a mod's trees with `_n` or ORM maps differ by them.
 - The far forest on the ground (third tier) has its own light still.
-- Seen on the way, not touched: the statics' far pictures (`capture`) mix the empty texels' normal (0, 0, 0) into their mips, which pulls far normals towards (-1, -1, -1). `capture_lit` weights by coverage;
+- Seen, not touched: the statics' far pictures (`capture`) mix the empty texels' normal (0, 0, 0) into their mips, which pulls far normals towards (-1, -1, -1). `capture_lit` weights by coverage;
   the bake of `lod.impostor` could do the same (its version goes up).
 
-Checked: the tests of `sf_bigworld` and `sf_bigworld_bevy`, the six GPU tests on a software device. Clippy after row 3: see the last commit.
+Checked after row 3: clippy and the tests of `sf_bigworld` and `sf_bigworld_bevy` (GPU tests on a software device), `forest_lab` in `mw_exterior_bevy`, `gpu_batch` in `sf_world_bevy`.
 
 **Row 3, built: a soft change.** `bigworld.mesh.fade_out`, live, off in the game, on in `level-forest`; panel, "Tree pictures": "Near trees fade out as their pictures come in", with the slider
 "Share of the near trees' reach they come in over" under it and "Drawn while at least this tall" (Near trees) for the distance. Spec "A soft change". Try it: scene `level-forest`, share at 0.5,
@@ -29,7 +29,7 @@ trees, as before this row (`upload.rs` `publish`): a flicker of one frame is pos
 Sources: Bevy's `VisibilityRange` (vendored source). The hosts of Unity's manual and of papers are blocked in the cloud, so how other shipped games do it was only seen in search results, not read.
 
 **Row 4:** near trees have no wind. The shared wind is `sf_wind`; the cloth lane adds shelter to it on `claude/lane-gaps`. The spec for trees: `weather/wind.md`, "Consumers" and "Bake-time wind data".
-**Row 5:** not looked at.
+**Row 5:** not looked at. **Order: shade (row 2), then row 4, then 5.** The last run stopped because its context was full, at a finished row.
 
 **Machine:** `apt-get install libwayland-dev libxkbcommon-dev libudev-dev libasound2-dev mesa-vulkan-drivers`; with the last one the ignored GPU tests run on the processor.
 `CARGO_INCREMENTAL=0`, debug info off. The first build takes long.
