@@ -33,9 +33,11 @@ fn place(shown: f32, whole: f32, scrolled: f32) -> Option<[f32; 2]> {
     (shown > 0.0 && whole > shown + 1.0).then(|| [scrolled.clamp(0.0, whole - shown) / whole * 100.0, shown / whole * 100.0])
 }
 
+type LaidOut = (With<ScrollArea>, Or<(Changed<ComputedNode>, Changed<Children>)>);
+
 /// Run condition: a scrolling list was laid out anew or scrolled, or a rebuilt list lost its mark. A list that took new rows is measured once more after they
 /// were laid out: it may be as large as before.
-pub(crate) fn moved(lists: Query<(), (With<ScrollArea>, Or<(Changed<ComputedNode>, Changed<Children>)>)>, mut gone: RemovedComponents<ScrollMark>, mut again: Local<bool>) -> bool {
+pub(crate) fn moved(lists: Query<(), LaidOut>, mut gone: RemovedComponents<ScrollMark>, mut again: Local<bool>) -> bool {
     let now = !lists.is_empty() || gone.read().count() > 0;
     std::mem::replace(&mut *again, now) || now
 }
