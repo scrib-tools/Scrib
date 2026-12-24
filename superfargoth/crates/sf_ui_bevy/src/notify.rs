@@ -434,7 +434,7 @@ impl Lines for Toasts {
         } else {
             (node.left, node.top, node.bottom) = (Val::Percent(HUD_EDGE_PERCENT), Val::Percent(HUD_EDGE_PERCENT), Val::Auto);
             // Never as far as the middle, where one looks.
-            (node.width, node.max_width) = (Val::Auto, Val::Percent(34.0));
+            node.width = Val::Percent(34.0);
             node.align_items = AlignItems::FlexStart;
         }
     }
@@ -470,7 +470,7 @@ impl Lines for Subtitles {
 /// The lower middle, over the line of keys of a screen.
 fn low(node: &mut Node) {
     (node.left, node.top, node.bottom) = (Val::Auto, Val::Auto, Val::Percent(TOAST_BOTTOM_PERCENT));
-    (node.width, node.max_width) = (Val::Percent(100.0), Val::Auto);
+    node.width = Val::Percent(100.0);
     node.align_items = AlignItems::Center;
 }
 
@@ -643,7 +643,7 @@ pub(crate) fn sync_lines<L: Lines>(
                 L::view(toast.id),
                 Node {
                     padding: UiRect::axes(Val::Px(12.0), Val::Px(4.0)),
-                    max_width: Val::Vw(92.0),
+                    max_width: Val::Percent(92.0),
                     ..Node::default()
                 },
                 BackgroundColor(faded(colors.toast_background, opacity)),

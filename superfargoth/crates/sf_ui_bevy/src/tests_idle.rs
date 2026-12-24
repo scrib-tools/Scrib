@@ -184,11 +184,11 @@ fn a_full_screen_moves_the_notices_and_hides_the_subtitles() {
     let speech = |app: &mut App| app.world_mut().query_filtered::<&Node, With<SubtitleStack>>().single(app.world()).unwrap().display;
     let play = notices(&mut app);
     assert_eq!((play.top, play.bottom, speech(&mut app)), (percent(6), Val::Auto, Display::Flex));
-    app.insert_resource(crate::ScreenOverPlay(true));
+    app.insert_resource(ScreenOverPlay(true));
     frames(&mut app, 2);
     let over = notices(&mut app);
     assert_eq!((over.top, over.bottom, speech(&mut app)), (Val::Auto, percent(12), Display::None));
-    app.insert_resource(crate::ScreenOverPlay(false));
+    app.insert_resource(ScreenOverPlay(false));
     frames(&mut app, 2);
     assert_eq!((notices(&mut app), speech(&mut app)), (play, Display::Flex));
     frames(&mut app, 400);

@@ -228,7 +228,7 @@ fn a_reset_puts_the_nodes_back() {
     lay(&mut app, &[]);
     let node = app.world_mut().get_mut::<Node>(quest).unwrap();
     assert_eq!(node.top, px(99));
-    node.into_inner().top = px(80);
+    node.into_inner().top = percent(sf_ui_bevy::HUD_EDGE_PERCENT);
     assert_eq!(looks(&mut app), before);
     // Only larger: it stays where it hangs.
     let bars = drawn(&mut app, "hud.bars");

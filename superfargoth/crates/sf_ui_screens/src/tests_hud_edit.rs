@@ -249,7 +249,7 @@ fn every_box_is_on_the_screen_at_every_size() {
         // Pushed far beyond the edge it stops there.
         pick(&mut app, "hud.compass");
         tap(&mut app, KeyCode::Enter);
-        for _ in 0..60 {
+        for _ in 0..100 {
             tap(&mut app, KeyCode::ArrowDown);
         }
         let rect = drawn(&mut app, "hud.compass");
@@ -442,7 +442,7 @@ fn a_drag_near_the_middle_the_edge_or_the_grid_lines_up() {
         let (mut app, mut mouse) = with_mouse(1.0, ui_scale);
         let compass = drawn(&mut app, "hud.compass");
         // 5 px beside the middle, at a height where nothing else is near.
-        let to = Vec2::new(960.0 + 5.0 - compass.center().x, 0.0);
+        let to = Vec2::new(960.0 + 5.0 - compass.center().x, 400.0 - compass.center().y);
         mouse.drag(&mut app, "hud.compass", to);
         assert!((drawn(&mut app, "hud.compass").center().x - 960.0).abs() <= 1.0, "{ui_scale}: the middle");
         mouse.release(&mut app);
