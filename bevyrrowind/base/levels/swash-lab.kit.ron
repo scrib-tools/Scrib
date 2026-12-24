@@ -11,6 +11,7 @@ Kit(
     ( name: "Shore", rows: [
       Toggle( id: "shore-on", label: "Simulated shore (Swash port)", tunable: "shore.enabled" ),
       Toggle( id: "shore-follow", label: "The square: follows you (off: pinned where the level puts it)", tunable: "shore.window.follow" ),
+      Toggle( id: "shore-background", label: "Prepare the square's moves beside the frame (off: inside it, a stall per move)", tunable: "shore.window.background" ),
       Toggle( id: "shore-sand", label: "Sand (Swash port)", tunable: "shore.sand" ),
       Toggle( id: "terrain-ground", label: "Sand moves the ground", tunable: "terrain.ground_window.enabled" ),
       Choice( id: "terrain-sand", label: "Sand look", tunable: "terrain.sand_look.style", options: ["swash", "texture", "off"] ),
