@@ -88,6 +88,10 @@ pub(super) fn app_with(extra: impl FnOnce(&mut App)) -> App {
     })
 }
 
+/// Whether the umbrella of `ai.run` runs (the harness has no `AiPlugin`, whose condition this stands for).
+#[derive(Resource)]
+pub(super) struct Thinks(pub bool);
+
 /// The wander drive over the navmesh `nav`, its movers on the ground `G` (the game's: `sf_physics_bevy::Physics`, then
 /// `physics`); `extra` inserts `G` and adds plugins or resources before the first update.
 pub(super) fn app_over<G: GroundProbe + Resource>(nav: Box<dyn NavBackend>, physics: bool, extra: impl FnOnce(&mut App)) -> App {
@@ -106,6 +110,7 @@ pub(super) fn app_over<G: GroundProbe + Resource>(nav: Box<dyn NavBackend>, phys
     .insert_resource(Pathgrids(std::sync::Arc::new(PathGrids::default())))
     .init_resource::<MwGround>()
     .insert_resource(GroundOnPhysics(physics));
+    app.insert_resource(Thinks(true)).configure_sets(bevy_app::FixedUpdate, sf_ai_bevy::AiThinkSystems.run_if(|t: Res<Thinks>| t.0));
     add_drive(&mut app, mw_ai::wander_library());
     extra(&mut app);
     app.update();

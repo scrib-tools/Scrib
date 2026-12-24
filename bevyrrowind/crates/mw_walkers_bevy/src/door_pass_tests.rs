@@ -31,7 +31,7 @@ use sf_script_bevy::{Activated, ActivationOutcome};
 use sf_sky_bevy::GameClock;
 use sf_world::{Location, PlacementId};
 
-use super::drive_tests::{app_with, home, nav_ws, spawn_wanderer};
+use super::drive_tests::{Thinks, app_with, home, nav_ws, spawn_wanderer};
 use crate::directive_drive::DirectiveDrive;
 use crate::door_pass::{NpcRefusedDoors, PassPhase, WalkerDoorPass, WalkerDoorRefused};
 use crate::walkers::WalkerContent;
@@ -249,16 +249,11 @@ fn a_door_a_gate_keeps_shut_fails_as_refused() {
     assert!(side(&app, e) >= LEAF_M, "the walker stands {} m from the shut door", side(&app, e));
 }
 
-/// Whether the umbrella of `ai.run` runs (the harness has no `AiPlugin`).
-#[derive(Resource)]
-struct Thinks(bool);
-
 /// `ai.run off` on the tick a walker asks for the door: the claim's answer is said to nobody and is gone when the thinking goes on.
 /// It goes through all the same, with the claim it was granted.
 #[test]
 fn an_answer_said_while_nobody_thinks_does_not_leave_it_at_the_door() {
     let mut app = app();
-    app.insert_resource(Thinks(true)).configure_sets(FixedUpdate, sf_ai_bevy::AiThinkSystems.run_if(|t: Res<Thinks>| t.0));
     let e = spawn_walker(&mut app);
     assert!((0..10 * HZ).any(|_| {
         app.update();

@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use bevy_app::{App, FixedUpdate};
+use bevy_app::App;
 use bevy_ecs::prelude::*;
 use bevy_math::Vec3;
 use bevy_transform::components::Transform;
@@ -24,7 +24,7 @@ use sf_sky_bevy::GameClock;
 use sf_world::PlacementId;
 
 use super::activity_tests::{demote, mortal, promote};
-use super::drive_tests::Floor;
+use super::drive_tests::{Floor, Thinks};
 use super::lead_in_tests::{OPEN_MIN, PULL, PUSH, UNTIL_MIN, chair_at, holds_claim, setup, spawn_user_with};
 use super::slot_use_tests::{HZ, LOOP, using};
 use crate::physics::KNOCKDOWN_IMPULSE;
@@ -177,7 +177,7 @@ fn a_body_taken_while_it_moves_its_chair_keeps_nothing_of_it() {
 fn a_body_stands_once_its_chair_is_out_though_nobody_thinks() {
     let (mut app, _, npc, _) = stage();
     until_moving(&mut app, npc, MOVES[0].0, 12);
-    app.configure_sets(FixedUpdate, sf_ai_bevy::AiThinkSystems.run_if(|| false));
+    app.world_mut().resource_mut::<Thinks>().0 = false;
     assert!((0..10 * HZ).any(|_| {
         app.update();
         !runs(&app, npc, MOVES[0].0)
