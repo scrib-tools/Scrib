@@ -183,7 +183,8 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `Holder` holds something, `hide_focus` clears the focus (`Focus::carrying`; HUD `<attack> Throw  <interact> Put down`),
   `put_down` turns an interact press into `CarryInput::Drop`, and `mw_walkers_bevy` `carry_commands` turns the tick
   command's attack press into a throw and its guard press into a drop, stripping attack, heavy and guard (no swing).
-  The free camera keeps the dev keys (hold left mouse, `V`).
+  The free camera keeps the dev keys (hold left mouse, `V`). The developer's plain letters rest in the game: they work in a
+  test scene or with `mw.dev.letter_keys` on (`mw_game_core/src/dev_keys.rs`).
 - **Held prop (IN35)**: a grab links the item to the body (`mw_interaction_bevy/src/held.rs` `link`:
   `sf_interaction_bevy::HeldProp { prop, class, gates }`, the class from the data layers' bindings on the pivot's
   `ItemBase`). The class's `<class>.carry` use names a `sf.interact.carry_class` (speed, sprint, roll; base mod

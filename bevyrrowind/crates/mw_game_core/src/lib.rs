@@ -4,6 +4,7 @@
 //! (`crate::exterior::Settled`, ...).
 
 pub mod breath;
+pub mod dev_keys;
 pub mod doors;
 pub mod errors;
 pub mod exterior;

@@ -778,7 +778,7 @@ pub fn add(app: &mut App, sheet: Option<CompiledSheet>, clips: &PlayerClips) {
         .add_systems(FixedUpdate, (advance_stance, withhold_item, withhold_cast, withhold_shot).chain().before(CombatSystems::Gate))
         .add_systems(PostUpdate, play_stance.after(crate::avatar::feed::<Physics>).in_set(sf_anim_bevy::AnimSystems::Probe));
     #[cfg(feature = "debug")]
-    app.add_systems(Update, toggle_gizmos);
+    app.add_systems(Update, toggle_gizmos.in_set(mw_game_core::dev_keys::DevLetterKeys));
 }
 
 /// Frame rate, before the fixed loop: the followed body's commands face the view while its camera

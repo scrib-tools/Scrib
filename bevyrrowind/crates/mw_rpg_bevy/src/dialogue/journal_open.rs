@@ -20,7 +20,7 @@ use sf_ui_screens::{JournalUi, ScreenSystems};
 
 use crate::player_hands::PlayerHands;
 
-use super::{JournalSeenStore, menu_open, shift, talk_requests};
+use super::{JournalSeenStore, menu_open, talk_requests};
 
 /// The journal's screen over the whole window; also the id of the page record.
 pub const JOURNAL: &str = "journal";
@@ -46,7 +46,7 @@ pub fn add(app: &mut App) {
 }
 
 /// The action opens the journal when no other menu is open and closes it when it is; an ask only opens. A press with Shift
-/// held is the development key on the same letter (`mw_walkers_bevy` `walkers.rs` `gizmos`), not the journal's.
+/// held is the development key on the same letter (`mw_walkers_bevy` `walkers.rs` `gizmo_keys`), not the journal's.
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 fn toggle(
     mut commands: Commands,
@@ -60,7 +60,7 @@ fn toggle(
     mut hands: PlayerHands,
 ) {
     let asked = asks.read().count() > 0;
-    let pressed = actions.iter().any(|e| e.contains(ActionEvents::START)) && !shift(&keys);
+    let pressed = actions.iter().any(|e| e.contains(ActionEvents::START)) && !keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
     if let Some(open) = [JOURNAL, JOURNAL_PAGE].into_iter().find(|id| pressed && stack.0.is_open(id)) {
         stack.0.close(open);
     } else if (pressed || asked) && !menu_open(&stack) {

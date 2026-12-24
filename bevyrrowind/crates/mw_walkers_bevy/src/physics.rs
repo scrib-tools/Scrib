@@ -86,6 +86,7 @@ use sf_physics_bevy::{
 };
 use crate::item_surfaces::ItemSurfaces;
 use sf_action_bevy::{ActionBody, ActionCharacter, AwaitingGround, NoClip};
+use mw_game_core::dev_keys::DevLetterKeys;
 use sf_anim_bevy::{Animator, Hit};
 use sf_character_bevy::CharacterBody;
 use sf_controller_bevy::{Dormant, Held};
@@ -143,7 +144,7 @@ pub fn add(app: &mut App, store: Store, manifest: Manifest, debug: bool, db: Opt
         .add_systems(
             Update,
             (
-                toggle_debug,
+                (toggle_debug, ball_key.before(throw_ball)).in_set(DevLetterKeys),
                 auto.before(throw_ball).before(knockdown),
                 throw_ball,
                 (crate::deaths::lay_out_dead.after(sf_character_bevy::CharacterSystems), kills, knockdown, got_up, ragdoll_log).chain(),
@@ -916,6 +917,8 @@ struct Balls {
     live: VecDeque<Entity>,
     /// A throw asked for by the dev hook ([`auto`]): from, velocity.
     request: Option<(sf_coords::WorldPos, Vec3)>,
+    /// `V` went down: a throw from the camera.
+    key: bool,
     look: Option<(Handle<Mesh>, Handle<StandardMaterial>)>,
 }
 
@@ -924,12 +927,17 @@ const BALL_MASS: f32 = 3.0;
 const BALL_SPEED: f32 = 12.0;
 const BALLS_KEPT: usize = 8;
 
-/// `V`: a ball from the camera along the view, a PH-1 push without a player
+/// `V` asks for a ball; while something is held it throws that instead ([`carry_keys`]).
+fn ball_key(keys: Res<ButtonInput<KeyCode>>, holders: Query<&Holder>, mut balls: ResMut<Balls>) {
+    if keys.just_pressed(KeyCode::KeyV) && !holders.iter().any(|h| h.carrier.held().is_some()) {
+        balls.key = true;
+    }
+}
+
+/// A ball from the camera along the view, a PH-1 push without a player
 /// controller (physics-adapter.md test scenes).
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
 fn throw_ball(
-    keys: Res<ButtonInput<KeyCode>>,
-    holders: Query<&Holder>,
     mut commands: Commands,
     camera: Query<(&CellCoord, &Transform, &ChildOf, Option<&RenderLayers>), sf_view_bevy::GameView>,
     active: Res<ActiveWorldspace>,
@@ -938,11 +946,11 @@ fn throw_ball(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    // `V` throws the carried item instead while something is held.
-    let requested = balls.request.take();
-    if requested.is_none() && (!keys.just_pressed(KeyCode::KeyV) || holders.iter().any(|h| h.carrier.held().is_some())) {
+    if balls.request.is_none() && !balls.key {
         return;
     }
+    balls.key = false;
+    let requested = balls.request.take();
     let (Some((cell, t, parent, layers)), Some(ws)) = (camera.iter().next(), active.0.clone()) else { return };
     let eye = from_grid(cell, t);
     let forward = t.forward().as_vec3();

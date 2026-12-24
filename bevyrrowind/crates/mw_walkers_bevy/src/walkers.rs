@@ -1248,12 +1248,7 @@ fn camera_obstacle(
 /// `Shift+J` toggles the mover gizmos (capsule ring, velocity, trajectory; `J` is the journal),
 /// `K` foot placement.
 #[allow(clippy::needless_pass_by_value)]
-fn gizmos(
-    keys: Res<ButtonInput<KeyCode>>,
-    mut g: ResMut<ControllerGizmos>,
-    mut settings: ResMut<ControllerSettings>,
-    grid: Query<&sf_world_bevy::big_space::prelude::Grid>,
-) {
+fn gizmo_keys(keys: Res<ButtonInput<KeyCode>>, mut g: ResMut<ControllerGizmos>, mut settings: ResMut<ControllerSettings>) {
     if keys.just_pressed(KeyCode::KeyJ) && keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]) {
         g.enabled = !g.enabled;
         info!("walker gizmos {}", if g.enabled { "on" } else { "off" });
@@ -1266,6 +1261,10 @@ fn gizmos(
             if settings.foot_probes { "on" } else { "off" }
         );
     }
+}
+
+/// The gizmos are drawn about the floating origin's cell.
+fn gizmo_origin(mut g: ResMut<ControllerGizmos>, grid: Query<&sf_world_bevy::big_space::prelude::Grid>) {
     if let Some(grid) = grid.iter().next() {
         let c = grid.local_floating_origin().cell();
         g.origin = WorldPos::new(IVec3::new(c.x, c.y, c.z), Vec3::ZERO);
@@ -1494,7 +1493,7 @@ pub fn add(app: &mut App, db: Arc<RecordDb>, store: Store, manifest: Manifest, p
             PostUpdate,
             stride_monitor.after(sf_anim_bevy::AnimSystems::Evaluate),
         )
-        .add_systems(Update, (gizmos, report))
+        .add_systems(Update, (gizmo_keys.in_set(mw_game_core::dev_keys::DevLetterKeys), gizmo_origin, report))
         .add_systems(
             Update,
             log_fell_out.run_if(resource_exists::<Messages<sf_physics_bevy::CharacterFellOut>>),
