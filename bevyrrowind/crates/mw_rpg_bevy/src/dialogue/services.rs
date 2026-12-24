@@ -32,7 +32,7 @@
 //! - `mwworld/containerstore.cpp` `fill` (the NPC's inventory list, levelled lists resolved;
 //!   negative counts restock): a merchant's stock is seeded from its record on first access
 //!   ([`super::shop_stock`]), the very store a search of its body opens. What it wears and the best weapon in
-//!   its hand are equipped and not for sale, the rest of their stacks is (`mwworld/inventorystore.cpp` 226-381
+//!   its hand are not for sale, the rest of their stacks is (`mwworld/inventorystore.cpp` 226-381
 //!   `autoEquipWeapon`, `mwgui/tradeitemmodel.cpp` 182-188, openmw-0.48.0).
 //! - `mwgui/trainingwindow.cpp` `onTrainingSelected` / `onTrainingFinished` (rules in
 //!   [`mw_rpg::training_purchase`]): the skill rises as a trainer level-up
@@ -288,12 +288,12 @@ impl Rpg {
     }
 
     /// The provider's store, seeded from its record on first access, its levelled lists at the player's `level` then
-    /// ([`seed_store`]). One that exists is left as it is, a loaded one too. `None`: no NPC known here and without a store so
+    /// ([`seed_store`]); one that exists is left as it is, a loaded one too. `None`: no NPC known here and without a store so
     /// far. None is made for it: a search of that body would find it empty.
     pub(super) fn npc_store(&mut self, key: ActorKey, level: u16) -> Option<&mut CharacterRpg> {
         let Some(actor) = self.content.actors.get(&key) else { return self.state.inventories.get_mut(&key) };
-        let records = &self.content.records;
-        Some(self.state.inventories.entry(key).or_insert_with(|| seed_store(records, &actor.facts.id, key, level)))
+        let (records, base) = (&self.content.records, &actor.facts.id);
+        Some(self.state.inventories.entry(key).or_insert_with(|| seed_store(records, base, key, level)))
     }
 
     /// The service context of `talk`'s player with its speaker, now.

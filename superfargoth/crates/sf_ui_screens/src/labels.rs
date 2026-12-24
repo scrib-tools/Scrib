@@ -105,8 +105,8 @@ pub struct ScreenLabels {
     pub confirm_delete: String,
     /// `pause-title`: the pause menu's heading.
     pub pause_title: String,
-    /// `pause-resume`, `pause-level-up`, `pause-character`, `pause-magic`, `pause-journal`, `pause-rest`, `pause-save`,
-    /// `pause-load`, `pause-options`, `pause-hud-layout`, `pause-main-menu`, `pause-quit`: its entries.
+    /// `pause-resume`, `pause-level-up`, `pause-character`, `pause-magic`, `pause-journal`, `pause-rest`, `pause-save`, `pause-load`, `pause-options`,
+    /// `pause-hud-layout`, `pause-main-menu`, `pause-quit`: its entries.
     pub resume: String,
     pub pause_level_up: String,
     pub pause_character: String,

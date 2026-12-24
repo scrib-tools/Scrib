@@ -250,13 +250,7 @@ fn holes(english: &str) -> Vec<&str> {
 
 /// In `PreUpdate`, so what a host words for itself in `Update` stays.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-pub(crate) fn localize(
-    strings: Res<UiLocalizer>,
-    mut screens: ResMut<ScreenLabels>,
-    mut services: ResMut<ServiceLabels>,
-    mut legend: ResMut<LegendLabels>,
-    mut setup: ResMut<SetupLabels>,
-) {
+pub(crate) fn localize(strings: Res<UiLocalizer>, mut screens: ResMut<ScreenLabels>, mut services: ResMut<ServiceLabels>, mut legend: ResMut<LegendLabels>, mut setup: ResMut<SetupLabels>) {
     screens.localize(&strings.0);
     services.localize(&strings.0);
     legend.localize(&strings.0);

@@ -262,7 +262,6 @@ is depleted. (decided by the agents, owner to confirm)
 - While the switch is off, the magic window and sellers say of Soul Trap what they say of an effect that is not built.
 - What is a gem is a `mw.soul_gems` record (`base/records/soul_gems.ron`), by the start of the id.
 - Not built: particles and sound, the filled gem's price (value x soul).
-
 ### Repair by the player (`mw_rpg::self_repair`)
 
 Use on a repair tool (`REPA`: hammer, prongs) in the bag opens the player's damaged weapons and armour; choosing one is a

@@ -63,6 +63,8 @@ pub mod street_life;
 #[cfg(test)]
 mod fight_music_tests;
 #[cfg(test)]
+mod impact_sounds_tests;
+#[cfg(test)]
 mod sneak_eye_tests;
 #[cfg(test)]
 mod aim_tests;
@@ -71,8 +73,6 @@ mod touch_lab_tests;
 #[cfg(test)]
 #[path = "level/throw_tests.rs"]
 mod throw_tests;
-#[cfg(test)]
-mod impact_sounds_tests;
 #[cfg(test)]
 mod live;
 #[cfg(test)]
@@ -456,6 +456,24 @@ pub struct LevelProp {
     pub interact: Option<String>,
 }
 
+/// What an object's own fields ask of its entity.
+fn mark(spawned: &mut EntityCommands, object: &sf_level::Object) {
+    // Ground and floors the surface layer's shelter maps would otherwise take for a roof.
+    if object.no_shelter {
+        spawned.insert(sf_surface_bevy::NoSurfaceShelter);
+    }
+    if let Some(sheet) = held::LevelHeld::of(object) {
+        spawned.insert((sheet, sf_sky_bevy::lamp_cache::LampShadowMobility::Movable));
+    }
+}
+
+/// Moves a mesh's points down, so it sits about its body's center.
+fn lower(positions: &mut [[f32; 3]], by_m: f32) {
+    for p in positions {
+        p[1] -= by_m;
+    }
+}
+
 #[allow(clippy::too_many_arguments)] // system parameters
 fn spawn(
     mut commands: Commands,
@@ -495,7 +513,7 @@ fn spawn(
         // to match); `PhysicsBody` writes its pose back to the entity.
         if let (Some(mass), Shape::Box { size }, Some(physics)) = (object.dynamic, &object.shape, physics.as_deref_mut()) {
             let center = at.offset(Vec3::Y * 0.5 * size.y);
-            data.positions.iter_mut().for_each(|p| p[1] -= 0.5 * size.y);
+            lower(&mut data.positions, 0.5 * size.y);
             let pose = WorldTransform { pos: center, rotation: object.rotation(), scale: Vec3::ONE };
             let desc = BodyDesc::new(BodyKind::Dynamic { asleep: false }, pose, ShapeRef::Box(*size * 0.5), Layer::PROP);
             let id = physics.insert(ws, &BodyDesc { mass: Some(mass), ..desc }.with_surface(surface_of(object, &mut surfaces.0)));
@@ -561,7 +579,11 @@ fn spawn(
             // it movable, `shadow_lab::animate_movers`).
             spawned.insert(sf_sky_bevy::lamp_cache::LampShadowMobility::Static);
         }
-        mark(&mut spawned, object, ws, hit);
+        mark(&mut spawned, object);
+        if let Some(id) = hit {
+            // The console's click finds it by its body: its mesh is the renderer's alone.
+            spawned.insert(mw_player_bevy::console_pick::BodyVisual { worldspace: ws.clone(), id });
+        }
     }
     spawn_dummies(&mut commands, level, entry.root);
     commands.insert_resource(FixedBodies(fixed));
@@ -573,21 +595,6 @@ fn spawn(
         level.actors.len(),
         started.elapsed().as_secs_f64() * 1e3
     );
-}
-
-/// What other systems read off a level object: `no_shelter` (ground and floors the surface layer's shelter maps would
-/// otherwise take for a roof), the sheet it is held as, and its body, by which the console's click finds it (its mesh is the
-/// renderer's alone).
-fn mark(spawned: &mut EntityCommands, object: &sf_level::Object, ws: &WorldspaceId, body: Option<BodyId>) {
-    if object.no_shelter {
-        spawned.insert(sf_surface_bevy::NoSurfaceShelter);
-    }
-    if let Some(sheet) = held::LevelHeld::of(object) {
-        spawned.insert((sheet, sf_sky_bevy::lamp_cache::LampShadowMobility::Movable));
-    }
-    if let Some(id) = body {
-        spawned.insert(mw_player_bevy::console_pick::BodyVisual { worldspace: ws.clone(), id });
-    }
 }
 
 /// The grid material of `colour`, one per colour of the level (`palette`).

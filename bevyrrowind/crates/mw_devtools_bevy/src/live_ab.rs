@@ -93,7 +93,7 @@ impl Plugin for LiveAbPlugin {
         }
         app.add_systems(Startup, (spawn_overlay, pause_scene_clock))
             .add_message::<sf_tunables_bevy::PresetApplied>()
-            .add_systems(Update, (keys, letter_keys.run_if(not(mw_rpg_bevy::dialogue::menu_has_keyboard)), preset_notes, overlay, skinned_wireframe).chain())
+            .add_systems(Update, (keys, letter_keys.in_set(mw_game_core::dev_keys::DevLetterKeys), preset_notes, overlay, skinned_wireframe).chain())
             .add_systems(PostUpdate, sun_shadows_off);
     }
 }

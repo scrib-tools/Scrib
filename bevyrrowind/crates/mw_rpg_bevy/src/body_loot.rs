@@ -238,14 +238,14 @@ pub(crate) fn wear_look(rules: &MwEquipRules, loadout: &mut Loadout, body: &Body
     }
 }
 
-/// Equips a piece of `item` that `loadout` (of `id`) has and does not wear or hold yet, if any: one to keep before a restocking one.
-fn take_up(loadout: &mut Loadout, rules: &MwEquipRules, item: &RecordId, id: &RecordId) {
+/// Equips a piece of `item` that the store of `who` has and does not wear or hold yet, if any: one to keep before a restocking one.
+fn take_up(loadout: &mut Loadout, rules: &MwEquipRules, item: &RecordId, who: &RecordId) {
     let stacks = loadout.inventory().stacks().iter();
     let free = stacks.filter(|s| s.item == *item && !loadout.is_equipped(s.id)).min_by_key(|s| is_restocking(&s.attrs)).map(|s| s.id);
     if let Some(stack) = free
         && let Err(e) = rules.equip(loadout, stack)
     {
-        debug!("{id}: {item} not equipped ({e:?})");
+        debug!("{who}: {item} not equipped ({e:?})");
     }
 }
 

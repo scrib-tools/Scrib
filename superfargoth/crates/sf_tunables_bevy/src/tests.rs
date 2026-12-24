@@ -1,5 +1,5 @@
 use bevy::MinimalPlugins;
-use bevy_app::{App, Update};
+use bevy_app::{App, PreUpdate, Update};
 use bevy_ecs::prelude::*;
 use serde_json::json;
 use sf_tunables::{AnyDef, Def, Unit, def};
@@ -95,6 +95,39 @@ fn a_set_per_layer_reaches_the_bound_resource_once() {
         assert!((app.world().resource::<Budget>().fade_start - v).abs() < 1e-6);
     }
     assert_eq!(app.world().resource::<Budget>().count, 4, "other binding untouched");
+}
+
+/// Frames in which the resource bindings ran.
+#[derive(Resource, Default)]
+struct BindRuns(u32);
+
+#[test]
+fn resource_bindings_run_only_when_something_is_due() {
+    #[derive(Resource, Default)]
+    struct Late(u32);
+
+    let mut app = app();
+    let _ = app.add_tunable(&COUNT).bind_resource(|l: &mut Late, v| l.0 = v);
+    app.init_resource::<BindRuns>()
+        .add_systems(PreUpdate, (|mut runs: ResMut<BindRuns>| runs.0 += 1).in_set(crate::ResourceBinding));
+    let runs = |app: &App| app.world().resource::<BindRuns>().0;
+    app.update();
+    assert_eq!(runs(&app), 1, "the starting values");
+    for _ in 0..100 {
+        app.update();
+    }
+    assert_eq!(runs(&app), 1, "a hundred frames with nothing changed, one bound resource still missing");
+
+    set(&mut app, "test.lamp.count", "7", SetBy::Console);
+    assert_eq!((runs(&app), app.world().resource::<Budget>().count), (2, 7), "a changed value");
+    app.init_resource::<Late>();
+    app.update();
+    assert_eq!((runs(&app), app.world().resource::<Late>().0), (3, 7), "the missing resource appeared, with the value of now");
+    let _ = app.add_tunable(&CONTACT).bind_resource(|b: &mut Budget, v| b.fade_start = if v { 1.0 } else { 0.0 });
+    app.update();
+    assert_eq!((runs(&app), app.world().resource::<Budget>().fade_start), (4, 1.0), "a binding added while running");
+    app.update();
+    assert_eq!(runs(&app), 4);
 }
 
 #[test]

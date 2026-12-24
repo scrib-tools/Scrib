@@ -43,8 +43,7 @@ use crate::inventory::{
 use crate::labels::ScreenLabels;
 use crate::legend::{LegendLabels, Words, words};
 use crate::widgets::{
-    ScreenColors, StatBar, centred_window, classes, label, panel_as, part, part_as, role, show, spawn_framed_button, text_px, WINDOW_MAX_HEIGHT,
-    WINDOW_MAX_WIDTH,
+    ScreenColors, StatBar, centred_window, classes, label, panel_as, part, part_as, role, show, spawn_framed_button, text_px, WINDOW_MAX_HEIGHT, WINDOW_MAX_WIDTH,
 };
 use crate::{is_target, screen_of};
 
@@ -330,16 +329,16 @@ pub(crate) fn spawn_container(
     roots: Query<Entity, Added<ContainerScreen>>,
 ) {
     for root in &roots {
-        // Its cells are a share of the screen's height, so the window is at least one too, and it grows with the text size.
+        // Its cells are a share of the screen's height, so the window is one too.
         let (node, centred) = centred_window(Node {
             flex_direction: FlexDirection::Column,
             padding: UiRect::all(Val::Px(12.0)),
             row_gap: Val::Px(8.0),
-            width: text_px(920.0),
             min_width: Val::Vh(85.0),
+            width: text_px(920.0),
             max_width: WINDOW_MAX_WIDTH,
-            height: text_px(540.0),
             min_height: Val::Vh(50.0),
+            height: text_px(540.0),
             max_height: WINDOW_MAX_HEIGHT,
             ..Node::default()
         });

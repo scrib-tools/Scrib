@@ -7,8 +7,8 @@
 //!
 //! - **Request, then host**: the screen's `Drop` becomes a [`DropItemRequest`]; [`apply_item_drops`] checks it, finds the
 //!   place ([`drop_place`]) and answers the screen, with the reason when it refuses.
-//! - **Its name in the use prompt** ([`name_lying`]): a filled soul gem says whose soul it holds, as in the bag.
 //! - **What its script remembers** lies there with it (`dialogue/item_memory.rs`).
+//! - **Its name in the use prompt** ([`name_lying`]): a filled soul gem says whose soul it holds, as in the bag.
 //! - **The stolen mark** travels with the pieces: [`LooseMark`], which the crime host installs.
 
 use std::sync::PoisonError;

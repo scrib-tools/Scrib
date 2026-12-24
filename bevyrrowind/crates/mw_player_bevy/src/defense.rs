@@ -112,7 +112,7 @@ pub fn type_word(t: WeaponType) -> &'static str {
     }
 }
 
-/// The first weapon record among `items`, with the id it is held by.
+/// The first weapon record among `items`.
 fn first_weapon<'a, 'i>(db: &'a RecordDb, items: impl IntoIterator<Item = &'i sf_character::HeldItem>) -> Option<(RecordId, &'a Weapon)> {
     items.into_iter().find_map(|h| {
         let id = RecordId::new(h.item.as_str().split('#').next()?);

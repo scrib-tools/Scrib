@@ -76,7 +76,7 @@ pub fn add(app: &mut App, run: SetupRun, strings: UiLocalizer) -> SetupEnded {
 fn open(mut commands: Commands, registry: Res<UiRegistryRes>, mut stack: ResMut<ScreenStackRes>) {
     commands.spawn((UiScreenRoot(SCREEN.into()), SetupScreen::default()));
     if let Err(e) = stack.0.push(&registry.0, SCREEN) {
-        warn!("setup screen: {e}");
+        warn!("screen {SCREEN}: {e}");
     }
 }
 

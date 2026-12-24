@@ -184,15 +184,6 @@ impl sf_character::CharacterSource for Names {
     }
 }
 
-impl sf_character::PartLookup for Names {
-    fn part(&self, _: &RecordId) -> Option<&sf_character::BodyPart> {
-        None
-    }
-    fn wearable(&self, _: &RecordId) -> Option<std::borrow::Cow<'_, sf_character::Wearable>> {
-        None
-    }
-}
-
 impl sf_character_bevy::CharacterContent for Names {
     fn source(&self) -> &dyn sf_character::CharacterSource {
         self

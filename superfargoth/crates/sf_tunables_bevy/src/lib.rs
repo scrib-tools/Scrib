@@ -7,7 +7,7 @@
 //!   of a settings resource or component the systems already read
 //!   (`.bind_resource(|b: &mut Budget, v| b.fade_start = v)`). A binding writes only when the
 //!   effective value changed, so Bevy's change detection fires once per change. In a frame with no change the
-//!   resource bindings do not run at all (one system asks for all of them).
+//!   resource bindings do not run at all (one condition on their set).
 //! - Anyone writes [`SetTunable`] / [`PeelTunable`] (a layer's value by name, as text); they apply
 //!   in `PreUpdate` ([`TunableSystems::Apply`]), then every effective change of the last frame goes
 //!   out as [`TunableChanged`], then bindings run ([`TunableSystems::Bind`]). A refused request is

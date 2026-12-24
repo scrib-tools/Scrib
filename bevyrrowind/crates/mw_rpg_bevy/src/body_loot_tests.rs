@@ -42,6 +42,8 @@ fn db() -> Arc<RecordDb> {
     db.define(src, RecordId::new("test_corpse"), npc).unwrap();
     let rat = Creature { id: "test_rat".into(), name: "Test Rat".into(), inventory: inv(&[(2, BOTTLE)]), ..Default::default() };
     db.define(src, RecordId::new("test_rat"), rat).unwrap();
+    let list = LeveledCreature { id: "test_list".into(), creatures: vec![("test_corpse".into(), 9), ("test_rat".into(), 1)], ..Default::default() };
+    db.define(src, RecordId::new("test_list"), list).unwrap();
     let mut zorp = Creature { id: "zorp".into(), creature_flags: CreatureFlags::WEAPON_AND_SHIELD, inventory: inv(&[(1, STICK), (1, BOTTLE)]), ..Default::default() };
     zorp.data.combat = 40;
     db.define(src, RecordId::new("zorp"), zorp).unwrap();
@@ -51,8 +53,6 @@ fn db() -> Arc<RecordDb> {
     db.define(src, RecordId::new(BETTER), better).unwrap();
     let fighter = Npc { id: "test_fighter".into(), inventory: inv(&[(1, BETTER), (1, STICK), (1, CUIRASS)]), ..Default::default() };
     db.define(src, RecordId::new("test_fighter"), fighter).unwrap();
-    let list = LeveledCreature { id: "test_list".into(), creatures: vec![("test_corpse".into(), 9), ("test_rat".into(), 1)], ..Default::default() };
-    db.define(src, RecordId::new("test_list"), list).unwrap();
     let mut cuirass = Armor { id: CUIRASS.into(), name: "Test Cuirass".into(), mesh: "a\\cuirass.nif".into(), ..Default::default() };
     cuirass.data.armor_type = ArmorType::Cuirass;
     cuirass.data.armor_rating = 10;
@@ -185,6 +185,18 @@ fn a_dead_creatures_inventory_comes_from_its_record() {
     assert!(rpg.state.inventories[&ActorKey(BODY)].loadout.inventory().stacks().is_empty());
 }
 
+/// BG-461: a creature placed by a levelled list holds what the creature shown holds, under its name.
+#[test]
+fn a_dead_creature_of_a_levelled_list_has_the_goods_of_the_one_shown() {
+    let db = db();
+    let mut app = app(&db);
+    body(&mut app, LEVELED_CREATURE_KIND, "test_list", true);
+    press(&mut app);
+    let (_, rows, title, ..) = window(&mut app).expect("Search opened the window");
+    assert_eq!(title, "Test Rat");
+    assert_eq!(rows.iter().map(|(_, i, n)| (i.as_str(), *n)).collect::<Vec<_>>(), [(BOTTLE, 2)]);
+}
+
 #[test]
 fn a_creatures_weapon_leaves_its_hand_when_taken() {
     let db = db();
@@ -250,18 +262,6 @@ fn a_body_holds_what_it_died_with() {
     store.loadout.remove(&RecordId::new(STICK), 1).unwrap();
     let empty = died_with(&mut app, STICK);
     assert_eq!((equipped(&app), hand(&app, empty)), (Vec::new(), Some(EquippedHeld::default())), "its store has none left");
-}
-
-/// BG-461: a creature placed by a levelled list holds what the creature shown holds, under its name.
-#[test]
-fn a_dead_creature_of_a_levelled_list_has_the_goods_of_the_one_shown() {
-    let db = db();
-    let mut app = app(&db);
-    body(&mut app, LEVELED_CREATURE_KIND, "test_list", true);
-    press(&mut app);
-    let (_, rows, title, ..) = window(&mut app).expect("Search opened the window");
-    assert_eq!(title, "Test Rat");
-    assert_eq!(rows.iter().map(|(_, i, n)| (i.as_str(), *n)).collect::<Vec<_>>(), [(BOTTLE, 2)]);
 }
 
 /// Deaths saved: a body searched before it last spawned (its cell loaded again, a save loaded: the overlay's

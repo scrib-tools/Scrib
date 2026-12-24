@@ -92,7 +92,7 @@ fn cast(
         Met::Body(body) => {
             let visual = loose.iter().find(|(_, b)| b.id == body && b.worldspace == *ws).map(|(e, _)| e);
             let visual = visual.or_else(|| fixed.iter().find(|(_, b)| b.id == body && b.worldspace == *ws).map(|(e, _)| e));
-            (aimable.owner(ws, body, &mut LastOwner::default(), || {}), visual)
+            (aimable.owner(ws, body, &mut LastOwner::default(), || ()), visual)
         }
     };
     let placement = handle.map(|h| PlacementId(h.0));

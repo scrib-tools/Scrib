@@ -289,8 +289,8 @@ fn toggle(
     }
 }
 
-/// The open map follows the marks, the player's look (the compass's heading), what the player explored, discovered and pinned, and
-/// whether unexplored land is covered.
+/// The open map follows the marks, the player's look (the compass's heading), what the player explored, discovered and pinned,
+/// and whether unexplored land is covered.
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 fn show(
     marks: Res<MapMarks>,

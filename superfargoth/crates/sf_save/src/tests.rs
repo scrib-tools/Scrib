@@ -320,6 +320,10 @@ enum Fault {
     Sharing(usize),
     /// The next removal fails.
     Remove,
+    /// Right after the next removal another thread lists the folder.
+    Listed,
+    /// Right after the next removal another save is written there, and the `.bak` is gone.
+    Resaved,
     /// Copying the old file to `.bak` fails.
     Copy,
     SyncDir,
@@ -431,6 +435,15 @@ impl SaveFs for MemFs {
         }
         let r = self.files.lock().unwrap().remove(path).map(|_| ()).ok_or_else(|| io::Error::from(io::ErrorKind::NotFound));
         self.record();
+        if self.fault() == Some(Fault::Listed) {
+            self.fail(None);
+            SlotDir::at(path.parent().unwrap().to_owned()).list(self);
+        }
+        if self.fault() == Some(Fault::Resaved) {
+            self.fail(None);
+            self.files.lock().unwrap().remove(&with_suffix(path, "bak"));
+            self.write_synced(path, &sample(9))?;
+        }
         r
     }
     fn exists(&self, path: &Path) -> bool {
@@ -765,6 +778,37 @@ fn a_failed_delete_deletes_nothing() {
     fs.fail(Some(Fault::Remove));
     assert!(delete(&fs, path).is_err());
     assert_eq!(fs.names(), ["000001-manual.sfsave", "000001-manual.sfsave.bak"]);
+}
+
+/// BG-478: a background save lists the folder between the two removals, and the older state takes the deleted save's name.
+#[test]
+fn a_list_filled_in_the_middle_of_a_delete_does_not_bring_the_save_back() {
+    let fs = MemFs::default();
+    let path = Path::new("/w/000001-manual.sfsave");
+    fs.write_synced(path, &sample(2)).unwrap();
+    fs.write_synced(&with_suffix(path, "bak"), &sample(1)).unwrap();
+    fs.fail(Some(Fault::Listed));
+    delete(&fs, path).unwrap();
+    assert_eq!(fs.fault(), None, "the folder was listed in between");
+    assert!(fs.names().is_empty());
+
+    // A backup nobody can read comes back the same way: the player hears that something is still there.
+    fs.write_synced(path, &sample(2)).unwrap();
+    fs.write_synced(&with_suffix(path, "bak"), b"broken").unwrap();
+    fs.fail(Some(Fault::Listed));
+    assert!(delete(&fs, path).is_err());
+    assert_eq!(fs.names(), ["000001-manual.sfsave"]);
+}
+
+#[test]
+fn a_save_written_in_the_middle_of_a_delete_stays() {
+    let fs = MemFs::default();
+    let path = Path::new("/w/000001-manual.sfsave");
+    fs.write_synced(path, &sample(2)).unwrap();
+    fs.write_synced(&with_suffix(path, "bak"), &sample(1)).unwrap();
+    fs.fail(Some(Fault::Resaved));
+    delete(&fs, path).unwrap();
+    assert_eq!(fs.get(path), Some(sample(9)));
 }
 
 #[test]

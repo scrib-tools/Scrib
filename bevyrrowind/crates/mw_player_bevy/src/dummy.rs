@@ -141,6 +141,7 @@ pub const BOSS_NAME: &str = "Sparring Partner";
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KnockdownPrimed(pub Tier);
 
+// cost: none (a rule of play for the dummies of the test levels; the game has none)
 pub const SPARRING_ENABLED: Def<bool> = def!(bool "mw.combat.sparring.enabled" = true)
     .help("Sparring partners fight; off: they stand (a test scene's panel switches them on)")
     .source(Source::Guess)
@@ -151,7 +152,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[&SPARRING_ENABLED];
 
 /// The live value of [`SPARRING_ENABLED`].
 #[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct SparringOn(pub(crate) bool);
+pub(crate) struct SparringOn(bool);
 
 /// The dummy systems. Called from [`crate::add`].
 pub fn add(app: &mut App) {

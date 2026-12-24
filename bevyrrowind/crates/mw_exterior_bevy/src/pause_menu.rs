@@ -149,10 +149,10 @@ fn model(front_end: bool, level_up: bool, may_free: bool) -> PauseMenuModel {
     if !front_end {
         model.entries.retain(|e| e.choice != PauseChoice::MainMenu);
     }
+    model.entries.insert(1, sf_ui_screens::PauseEntry::new(PauseChoice::Journal));
     let after_options = model.entries.iter().position(|e| e.choice == PauseChoice::Options).map_or(model.entries.len(), |at| at + 1);
     model.entries.insert(after_options, sf_ui_screens::PauseEntry::new(PauseChoice::HudLayout));
     model.entries.insert(after_options + 1, sf_ui_screens::PauseEntry { choice: PauseChoice::Stuck, enabled: may_free });
-    model.entries.insert(1, sf_ui_screens::PauseEntry::new(PauseChoice::Journal));
     model.entries.insert(1, sf_ui_screens::PauseEntry::new(PauseChoice::Magic));
     model.entries.insert(1, sf_ui_screens::PauseEntry::new(PauseChoice::Character));
     if level_up {

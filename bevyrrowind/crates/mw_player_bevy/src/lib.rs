@@ -526,7 +526,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
 pub fn add_ground_guards<P: GroundProbe + Resource>(app: &mut App) {
     app.add_systems(
         Update,
-        (guard_fall, await_ground::<P>).chain().after(arrive).after(follow_worldspace).before(obstacle).before(StreamingSystems::Transition),
+        (fall_guard(), await_ground::<P>).chain().after(arrive).after(follow_worldspace).before(obstacle).before(StreamingSystems::Transition),
     );
 }
 
@@ -1267,6 +1267,12 @@ fn put_back(commands: &mut Commands, entity: Entity, body: &mut ActionBody, char
     commands.entity(entity).insert(AwaitingGround);
 }
 
+/// [`guard_fall`] in its place: before the fade makes the next worldspace the active one, while the body still stands in
+/// the old one.
+fn fall_guard() -> bevy_ecs::schedule::ScheduleConfigs<bevy_ecs::system::ScheduleSystem> {
+    guard_fall.before(StreamingSystems::Transition)
+}
+
 /// NPCs steer around the player (ORCA obstacle, `walkers.rs`).
 fn obstacle(mut bodies: Query<(&ActionBody, &mut AvoidObstacle), With<PlayerBody>>) {
     for (body, mut o) in &mut bodies {
@@ -1511,53 +1517,6 @@ pub struct CorpseShape {
     pub height: f32,
 }
 
-/// Whose body the focus ray hit last, so that [`update_focus`] walks the loaded placements once per thing looked at and not
-/// once per frame (`PhysicsStreaming` answers placement -> body only).
-#[derive(Default)]
-pub(crate) struct LastOwner(Option<(BodyId, Owner)>);
-
-pub(crate) enum Owner {
-    /// Asked again on every use whether it is loaded here and still has this body: a body's id says nothing by itself (each
-    /// worldspace counts its own, a rebuilt one starts over), the two maps do.
-    Placement(ScriptHandle),
-    /// No loaded placement of this worldspace has the body (a splinter of a broken thing). True for exactly as long as nobody
-    /// has written the loaded placements or the streamed bodies since: their change ticks, compared rather than `is_changed`,
-    /// which would miss a write during a frame that never got here (a menu, a fade). In the game something writes them every
-    /// frame, so such a body is searched for every frame, as ever; nobody can say sooner that its placement came.
-    Nobody(WorldspaceId, [bevy_ecs::change_detection::Tick; 2]),
-}
-
-/// How often [`LastOwner`] walked the loaded placements.
-#[cfg(test)]
-#[derive(Resource, Default)]
-struct OwnerScans(usize);
-
-impl LastOwner {
-    /// The loaded placement of `ws` whose body is `body`; `scanned` is told when that took the walk over all of them.
-    fn of(
-        &mut self,
-        body: BodyId,
-        ws: &WorldspaceId,
-        placements: &Res<ScriptPlacements>,
-        streaming: &Res<PhysicsStreaming>,
-        scanned: impl FnOnce(),
-    ) -> Option<ScriptHandle> {
-        let has = |h: ScriptHandle| streaming.body(ws, PlacementId(h.0)) == Some(body);
-        let written = [placements.last_changed(), streaming.last_changed()];
-        match &self.0 {
-            Some((b, Owner::Placement(h))) if *b == body && has(*h) && placements.loaded.get(h).is_some_and(|p| p.worldspace == ws.as_str()) => {
-                return Some(*h);
-            }
-            Some((b, Owner::Nobody(w, seen))) if *b == body && w == ws && *seen == written => return None,
-            _ => {}
-        }
-        scanned();
-        let found = placements.loaded.iter().find(|(h, p)| p.worldspace == ws.as_str() && has(**h)).map(|(h, _)| *h);
-        self.0 = Some((body, found.map_or_else(|| Owner::Nobody(ws.clone(), written), Owner::Placement)));
-        found
-    }
-}
-
 /// An actor with a mover, as a ray reads it.
 type Movers = (&'static Mover, &'static CharacterPlacement, &'static mw_walkers_bevy::walkers::ActorSpace, Has<mw_walkers_bevy::physics::Dead>);
 
@@ -1604,6 +1563,53 @@ impl Aimable<'_, '_> {
             return Some(ScriptHandle(b.placement.0));
         }
         last.of(body, worldspace, &self.placements, self.streaming.as_ref()?, scanned)
+    }
+}
+
+/// Whose body the focus ray hit last, so that [`update_focus`] walks the loaded placements once per thing looked at and not
+/// once per frame (`PhysicsStreaming` answers placement -> body only).
+#[derive(Default)]
+pub(crate) struct LastOwner(Option<(BodyId, Owner)>);
+
+pub(crate) enum Owner {
+    /// Asked again on every use whether it is loaded here and still has this body: a body's id says nothing by itself (each
+    /// worldspace counts its own, a rebuilt one starts over), the two maps do.
+    Placement(ScriptHandle),
+    /// No loaded placement of this worldspace has the body (a splinter of a broken thing). True for exactly as long as nobody
+    /// has written the loaded placements or the streamed bodies since: their change ticks, compared rather than `is_changed`,
+    /// which would miss a write during a frame that never got here (a menu, a fade). In the game something writes them every
+    /// frame, so such a body is searched for every frame, as ever; nobody can say sooner that its placement came.
+    Nobody(WorldspaceId, [bevy_ecs::change_detection::Tick; 2]),
+}
+
+/// How often [`LastOwner`] walked the loaded placements.
+#[cfg(test)]
+#[derive(Resource, Default)]
+struct OwnerScans(usize);
+
+impl LastOwner {
+    /// The loaded placement of `ws` whose body is `body`; `scanned` is told when that took the walk over all of them.
+    fn of(
+        &mut self,
+        body: BodyId,
+        ws: &WorldspaceId,
+        placements: &Res<ScriptPlacements>,
+        streaming: &Res<PhysicsStreaming>,
+        scanned: impl FnOnce(),
+    ) -> Option<ScriptHandle> {
+        let has = |h: ScriptHandle| streaming.body(ws, PlacementId(h.0)) == Some(body);
+        let written = [placements.last_changed(), streaming.last_changed()];
+        match &self.0 {
+            Some((b, Owner::Placement(h))) if *b == body && has(*h) && placements.loaded.get(h).is_some_and(|p| p.worldspace == ws.as_str()) => {
+                return Some(*h);
+            }
+            Some((b, Owner::Nobody(w, seen))) if *b == body && w == ws && *seen == written => return None,
+            _ => {}
+        }
+        scanned();
+        let found = placements.loaded.iter().find(|(h, p)| p.worldspace == ws.as_str() && has(**h)).map(|(h, _)| *h);
+        self.0 = Some((body, found.map_or_else(|| Owner::Nobody(ws.clone(), written), Owner::Placement)));
+        found
     }
 }
 

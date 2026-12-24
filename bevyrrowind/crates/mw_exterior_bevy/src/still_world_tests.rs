@@ -22,7 +22,7 @@ use sf_app_bevy::AppPhase;
 use sf_bake::{Manifest, ProductKey, Store};
 use sf_diag_bevy::still::Still;
 
-use crate::exterior::{ExteriorOptions, build};
+use crate::exterior::{ExteriorOptions, IniQuestions, build};
 use crate::level::{LevelSetup, actors, worldspace};
 
 const FRAMES: u32 = 100;
@@ -67,6 +67,8 @@ fn options(store: Store) -> ExteriorOptions {
     };
     ExteriorOptions {
         title: "still".into(),
+        prepare_again: false,
+        questions: IniQuestions::default(),
         eye,
         target: DVec3::new(0.0, 1.0, 4.0),
         screenshot: None,
@@ -115,9 +117,7 @@ fn options(store: Store) -> ExteriorOptions {
         level: Some(setup),
         worldgen: None,
         start_in_main_menu: false,
-        prepare_again: false,
         movies: crate::main_menu::MenuMovies::from_ini(|_| None),
-        questions: crate::exterior::IniQuestions::default(),
         day_cycle: mw_actors::held::DayCycle::default(),
     }
 }

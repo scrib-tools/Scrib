@@ -50,7 +50,7 @@ pub fn by_eye<H: Copy>(
 }
 
 /// What a line meets first.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Met<H> {
     Character(H),
     Body(BodyId),
@@ -59,7 +59,14 @@ pub enum Met<H> {
 /// The nearest of `world`'s bodies on `layers` and the `characters` along `dir` (normalized) from `origin`, within `max`
 /// metres, and how far it is.
 #[must_use]
-pub fn first_met<H: Copy>(world: Option<&PhysicsWorld>, layers: Layer, origin: WorldPos, dir: Vec3, max: f32, characters: &[AimBody<H>]) -> Option<(Met<H>, f32)> {
+pub fn first_met<H: Copy>(
+    world: Option<&PhysicsWorld>,
+    layers: Layer,
+    origin: WorldPos,
+    dir: Vec3,
+    max: f32,
+    characters: &[AimBody<H>],
+) -> Option<(Met<H>, f32)> {
     let mut best = world.and_then(|w| w.probe(layers).cast(&ProbeQuery::ray(origin, dir, max))).map(|(body, hit)| (Met::Body(body), hit.distance));
     for c in characters {
         let base = origin.delta_f32(c.feet);

@@ -750,7 +750,12 @@ pub mod voices {
             env.loading.remove(&path);
             env.decoding.push((path, AsyncComputeTaskPool::get().spawn(async move { decode(&source) })));
         }
-        env.loading.retain(|_, h| !server.load_state(h.id()).is_failed());
+        // A broken file is known as one without loudness: not read and logged again at its next line.
+        let broken: Vec<String> = env.loading.iter().filter(|(_, h)| server.load_state(h.id()).is_failed()).map(|(path, _)| path.clone()).collect();
+        for path in broken {
+            env.loading.remove(&path);
+            env.ready.insert(path, Arc::default());
+        }
         let mut done = Vec::new();
         env.decoding.retain_mut(|(path, task)| match block_on(poll_once(task)) {
             Some(result) => {
