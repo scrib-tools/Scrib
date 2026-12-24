@@ -253,7 +253,8 @@ pub struct Cascades {
 pub const DEFAULT_CASCADES: [u32; 4] = [256, 64, 16, 4];
 
 /// Tile sizes with room for a storm's long waves: only the first differs, so every shorter wave keeps its tile and its noise.
-/// 512 m holds 99.7 % of the height of a 30 m/s sea over 300 km (peak 262 m); 256 m cuts it.
+/// 512 m has room for 99.7 % of the height of a 30 m/s sea over 300 km (peak 262 m), and its bins hold it 5 % too high; those
+/// of 256 m, 44 %.
 pub const LONG_CASCADES: [u32; 4] = [512, 64, 16, 4]; // tunables: const (layout: the tiles nest, and the noise is keyed by them)
 
 /// Default band boundary divisor.
