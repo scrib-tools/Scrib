@@ -33,6 +33,8 @@
       needs: ["morrowind"],
       stages: [
         (id: "content", label: "setup-stage-content", weight: 10),
+        // Only when a part is prepared again.
+        (id: "look", label: "setup-stage-look", weight: 10),
         (id: "models", label: "setup-stage-models", weight: 200),
         (id: "places", label: "setup-stage-places", weight: 350),
         // `holds`: the work in it that can be left; without some of it the stage weighs what the rest comes to.

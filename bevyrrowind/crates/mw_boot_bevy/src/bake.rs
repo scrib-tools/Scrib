@@ -12,7 +12,7 @@ use mw_bake::{BakeSummary, VfsInputs, world};
 use mw_install::MorrowindInstall;
 use mw_world::MwTerrainSource;
 use sf_bake::{CHAINS_AT_ONCE, Chain, Store};
-use sf_ui::progress::Progress;
+use sf_ui::progress::{LOOK_STAGE, Progress};
 
 use crate::Result;
 use crate::parts::{Telling, each};
@@ -49,6 +49,8 @@ pub fn run(
     // missing library folder the last bake used fails here, before anything is written (BG-178).
     let anim_sources = mw_bake::sources::AnimSources::local_from_vfs(&vfs)?;
     anim_sources.check_folder(&store.load_manifest(&profile)?)?;
+    // Before anything asks whether the last bake still stands: from here on it does not.
+    let unread = [unread, look_over(&store, &profile, progress)?].concat();
     let stamp = mw_bake::finish::executable().and_then(|exe| mw_bake::finish::stamp(install, sf_bake::Digest(fingerprint), exe, tunables, ground, &anim_sources));
     let mut finishing = mw_bake::finish::Finishing::new(&store, &profile, stamp);
     // Content the bake goes without this time: the next one looks again.
@@ -540,6 +542,30 @@ pub fn run(
     // The very last act: from here the next bake may find nothing to do.
     finishing.end(!errors.is_empty() || !left_out.is_empty())?;
     if errors.is_empty() { Ok(()) } else { Err(errors.join("; ").into()) }
+}
+
+/// Looks over what there is of the parts that are prepared again ([`Store::look_over`]); the bake then makes what it deleted. What could not
+/// be read is told on its part, and returned.
+fn look_over(store: &Store, profile: &str, progress: &Progress) -> Result<Vec<String>> {
+    let steps = progress.to_look_over();
+    if steps.is_empty() {
+        return Ok(Vec::new());
+    }
+    let looked = store.look_over(profile, &steps, |n| progress.begin(LOOK_STAGE, n as u64), || progress.stopped(), || progress.add(1))?;
+    println!("looked over {}: {} good, {} gone, {} damaged and deleted, {} not read", steps.join(", "), looked.good, looked.gone.len(), looked.damaged.len(), looked.trouble.len());
+    let trouble: Vec<String> = looked.trouble.iter().map(|(key, e)| format!("{key}: {e}")).collect();
+    // One line a kind: a folder that is locked refuses thousands.
+    let mut kinds: Vec<(&str, usize, String)> = Vec::new();
+    for (key, e) in &looked.trouble {
+        match kinds.iter_mut().find(|(kind, ..)| *kind == key.step) {
+            Some((_, n, _)) => *n += 1,
+            None => kinds.push((&key.step, 1, format!("{}: {e}", key.subject))),
+        }
+    }
+    for (kind, n, first) in kinds {
+        progress.failed(kind, if n == 1 { first } else { format!("{first} ({n})") });
+    }
+    if looked.stopped || progress.stopped() { Err(Stopped.into()) } else { Ok(trouble) }
 }
 
 /// The line of the door links that lead nowhere.

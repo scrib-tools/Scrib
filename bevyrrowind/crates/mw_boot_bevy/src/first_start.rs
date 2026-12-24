@@ -280,6 +280,7 @@ fn plan_on(host: Host, again: bool) -> (SetupPlan, Prepared) {
     let kept = cache.clone();
     let verbs = SetupVerbs::default()
         .with(BAKE_VERB, move |folders| check(folders, &look, cache.clone()), move |folders, progress| work(folders, progress, &make, &*bake))
+        .looks_over(BAKE_VERB)
         .made_from(BAKE_VERB, move |folders| {
             let found = seen.found();
             let same = folders.get(FOLDER_STEP) == Some(found.folder.as_path());

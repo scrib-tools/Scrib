@@ -1119,6 +1119,7 @@ setup-origin-given = Given at the start
 setup-origin-registry = Windows' list of installed programs
 setup-origin-steam = Steam
 setup-stage-content = Reading the game's files
+setup-stage-look = Checking the files
 setup-stage-models = Models
 setup-stage-places = The ground, the people, the textures and everything in its place
 setup-stage-distance = The distant land, the map, rivers and seas

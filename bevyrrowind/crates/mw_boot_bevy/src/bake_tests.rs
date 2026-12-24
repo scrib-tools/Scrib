@@ -28,7 +28,7 @@ fn every_work_and_every_step_of_a_bake_has_one_part_in_the_record() {
     let parts = shipped_parts();
     let owners = |of: fn(&SetupPartDef) -> &Vec<String>, name: &str| parts.iter().filter(|p| of(p).iter().any(|n| n == name)).count();
     // Stages that hold others' work, or none of a part.
-    let held = ["places", "distance", "finish"];
+    let held = ["look", "places", "distance", "finish"];
     let works: BTreeSet<String> = progress.works().0.into_iter().map(|w| w.id).collect();
     for work in &works {
         assert_eq!(owners(|p| &p.work, work), usize::from(!held.contains(&work.as_str())), "work `{work}`");
@@ -50,8 +50,7 @@ fn every_work_and_every_step_of_a_bake_has_one_part_in_the_record() {
     }
 }
 
-/// The made-up game has no land, so the bake ends with an error and stamps no finish whatever is left: that a bake with something left
-/// never does is `Finishing::end`'s flag, and here that neither the fingerprint nor an old product goes.
+/// This game has no land, so its bake ends with an error whatever is left: neither the fingerprint nor an old product goes for that.
 #[test]
 fn what_is_left_keeps_its_old_products_and_the_bake_is_not_called_whole_until_it_is_taken_back() {
     use mw_bake::early::steps_of;
@@ -87,4 +86,112 @@ fn what_is_left_keeps_its_old_products_and_the_bake_is_not_called_whole_until_it
     let now = bake(&[]);
     assert!(now.products.keys().all(|k| k.subject != "old"), "taken back: the bake's own list");
     assert_eq!(store.profile_fingerprint(&profile), Some(content()));
+}
+
+#[test]
+fn each_step_behind_the_start_point_is_of_one_work_and_that_work_and_the_step_are_of_one_part() {
+    use mw_bake::early::{LATER, steps_of};
+    let works = ["far", "map", "water"];
+    for step in LATER {
+        assert_eq!(works.iter().filter(|w| steps_of(w).contains(&step)).count(), 1, "{step}");
+    }
+    let parts = shipped_parts();
+    let part = |work: &str| parts.iter().find(|p| p.work.iter().any(|w| w == work)).unwrap();
+    for work in works.iter().chain(&["rocks"]) {
+        let steps = left_steps(&[(*work).to_owned()]);
+        assert!(!steps.is_empty() && steps.iter().all(|s| part(work).steps.iter().any(|p| p == s)), "{work}");
+    }
+    // And none is in a part that no work brings.
+    let left: BTreeSet<_> = left_steps(&["far", "map", "water", "rocks"].map(str::to_owned)).into_iter().collect();
+    let listed: BTreeSet<_> = parts.iter().filter(|p| p.can_wait).flat_map(|p| p.steps.iter().map(String::as_str)).collect();
+    assert_eq!(left, listed);
+}
+
+/// A game of one flat cell of land.
+fn island(machine: &Machine) -> MorrowindInstall {
+    use tes3::esp::{Cell, FileType, Header, Landscape, LandscapeFlags, Plugin, TextureIndices, VertexHeights};
+    let land = Landscape {
+        grid: (0, 0),
+        landscape_flags: LandscapeFlags::USES_VERTEX_HEIGHTS_AND_NORMALS | LandscapeFlags::USES_TEXTURES,
+        vertex_heights: VertexHeights { offset: 4.0, data: Box::new([[0; 65]; 65]) },
+        texture_indices: TextureIndices { data: Box::new([[0; 16]; 16]) },
+        ..Landscape::default()
+    };
+    let mut cell = Cell::default();
+    cell.data.grid = (0, 0);
+    let objects = vec![Header { file_type: FileType::Esm, ..Header::default() }.into(), cell.into(), land.into()];
+    std::fs::write(machine.at("game/Data Files/Morrowind.esm"), Plugin { objects }.save_bytes().unwrap()).unwrap();
+    // The ground's own picture: 4 by 4, uncompressed, one colour.
+    let mut picture = vec![0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 4, 0, 24, 0];
+    picture.extend([90; 48]);
+    std::fs::create_dir_all(machine.at("game/Data Files/Textures")).unwrap();
+    std::fs::write(machine.at("game/Data Files/Textures/_land_default.tga"), picture).unwrap();
+    // No clips: a checkout may have only the names of the shipped ones.
+    std::fs::create_dir_all(machine.at("game/Data Files/animation")).unwrap();
+    std::fs::write(machine.at("game/Data Files/animation/sources.ron"), "(sources: {}, slots: {})").unwrap();
+    MorrowindInstall::open(machine.at("game")).unwrap()
+}
+
+/// Every object's bytes and date, by its path.
+fn objects(machine: &Machine) -> std::collections::BTreeMap<String, (Vec<u8>, std::time::SystemTime)> {
+    let root = machine.at("bake/objects");
+    let files = sf_bake::folder_files(&root).unwrap().unwrap();
+    files.into_iter().map(|f| (f.path.clone(), (std::fs::read(root.join(&f.path)).unwrap(), root.join(&f.path).metadata().unwrap().modified().unwrap()))).collect()
+}
+
+#[test]
+fn a_whole_bake_is_stamped_and_a_damaged_product_of_a_part_prepared_again_is_made_anew() {
+    let machine = Machine::new();
+    let install = island(&machine);
+    let profile = mw_bake::profile_name(&install);
+    let bake = |progress: &Progress| run(&install, Some(machine.at("bake")), &sf_tunables::Tunables::default(), false, |_| sf_terrain::LayerCap::default(), progress);
+    let open = || Store::open(machine.at("bake")).unwrap();
+    let whole = || (open().has_finish(&profile), open().profile_fingerprint(&profile) == Some(sf_bake::Digest(crate::mods::profile_identity().unwrap().fingerprint)));
+    let usual = Progress::default();
+    bake(&usual).unwrap();
+    assert_eq!(whole(), (true, true));
+    let first = open().load_manifest(&profile).unwrap();
+    // Left: not stamped, its products listed. Taken back: stamped, and the same list.
+    open().forget_finish(&profile).unwrap();
+    let progress = Progress::default();
+    let map = ["map".to_owned()];
+    assert!(progress.leave(&map));
+    bake(&progress).unwrap();
+    assert_eq!(whole(), (false, false));
+    let left = open().load_manifest(&profile).unwrap();
+    let steps = mw_bake::early::steps_of("map");
+    assert!(first.products.iter().filter(|(k, _)| steps.contains(&k.step.as_str())).all(|(k, d)| left.products.get(k) == Some(d)));
+    bake(&Progress::default()).unwrap();
+    assert_eq!((whole(), open().load_manifest(&profile).unwrap()), ((true, true), first.clone()));
+
+    // One of the ground's files is damaged on disk: a bake does not notice.
+    let parts = shipped_parts();
+    let ground = &parts.iter().find(|p| p.id == "ground").unwrap().steps;
+    let before = objects(&machine);
+    let (_, digest) = first.products.iter().find(|(k, _)| k.step == sf_terrain::bake::TILE_STEP).unwrap();
+    let path = format!("{}/{}", &digest.hex()[..2], &digest.hex()[2..]);
+    let file = machine.at("bake/objects").join(&path);
+    let mut bytes = before[&path].0.clone();
+    *bytes.last_mut().unwrap() ^= 1;
+    std::fs::write(&file, bytes).unwrap();
+    bake(&Progress::default()).unwrap();
+    assert!(!open().verify(digest).unwrap());
+    // A stop right after the look: the damaged file is gone, and nothing says that the bake is whole.
+    let store = open();
+    let looked = store.look_over(&profile, ground, |_| {}, || false, || {}).unwrap();
+    assert_eq!((looked.damaged.len(), looked.gone.len(), looked.trouble.len()), (1, 0, 0));
+    assert!(!file.exists() && whole() == (false, false));
+    // Again in one go, from the damage on.
+    std::fs::write(&file, "wet").unwrap();
+    let progress = Progress::default();
+    progress.look_over(ground.clone());
+    bake(&progress).unwrap();
+    assert_eq!((whole(), open().load_manifest(&profile).unwrap()), ((true, true), first));
+    // What this small game cannot make fails no bake, and the look adds nothing to it.
+    assert_eq!(progress.failures(), usual.failures());
+    assert!(progress.snapshot().finished.iter().any(|s| s.id == LOOK_STAGE && s.done > 0));
+    let after = objects(&machine);
+    assert!(after.keys().eq(before.keys()), "no other object came or went");
+    assert_eq!(after[&path].0, before[&path].0, "byte for byte");
+    assert!(after.iter().all(|(p, now)| *p == path || *now == before[p]), "no other file was written");
 }

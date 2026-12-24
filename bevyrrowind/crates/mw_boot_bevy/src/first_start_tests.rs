@@ -158,7 +158,9 @@ fn the_shipped_steps_read_and_every_phase_of_the_bake_has_its_stage_and_its_word
         .filter_map(|line| line.trim_start().strip_prefix("phase(\"").or_else(|| line.trim_start().strip_prefix("progress.begin(\"")))
         .map(|rest| rest.split('"').next().unwrap())
         .collect();
-    assert_eq!(stages.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), phases);
+    // The look over a part has a function of its own, and comes when the content is read.
+    assert_eq!((stages[1].id.as_str(), code.matches("begin(LOOK_STAGE").count()), (sf_ui::progress::LOOK_STAGE, 1));
+    assert_eq!(stages.iter().map(|s| s.id.as_str()).filter(|id| *id != sf_ui::progress::LOOK_STAGE).collect::<Vec<_>>(), phases);
 }
 
 #[test]
@@ -292,7 +294,7 @@ fn a_bake_that_ended_behind_its_start_point_can_be_played_and_one_before_it_cann
     let made = store.load_manifest(&profile).unwrap();
     fs::remove_dir_all(machine.at("bake/profiles")).unwrap();
     assert_eq!(*machine.start("game").state(), SetupState::Ready { why: SetupWhy::Never, without: false }, "before it");
-    store.save_early(&profile, &made, mw_bake::early::LATER).unwrap();
+    store.save_early(&profile, &made, &mw_bake::early::LATER).unwrap();
     assert_eq!(*machine.start("game").state(), SetupState::Ready { why: SetupWhy::Changed, without: true }, "behind it");
 }
 
