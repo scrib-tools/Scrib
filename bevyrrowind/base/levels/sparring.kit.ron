@@ -35,6 +35,7 @@ Kit(
       Readout( id: "my_load", label: "My load", action: "my_load" ),
     ]),
     ( name: "Bars", rows: [
+      Toggle( id: "taken", label: "What a blow took lights up", tunable: "combat.hud.taken.enabled" ),
       Toggle( id: "boss", label: "Partner is a boss", action: "boss" ),
       Toggle( id: "poise_meter", label: "Poise meter", action: "poise_meter" ),
     ]),

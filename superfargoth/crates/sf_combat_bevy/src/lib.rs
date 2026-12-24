@@ -91,7 +91,7 @@ mod tests_shot_line;
 mod tests_settings;
 
 pub use bar_nodes::{BarKind, EnemyBarNode, EnemyBarStyle};
-pub use bars::{BossBar, BossBarView, CombatHudSettings, EnemyBars, EnemyBarsPlugin, EnemyBarsTuning, TargetBar};
+pub use bars::{BossBar, BossBarView, CombatHudSettings, EnemyBars, EnemyBarsPlugin, EnemyBarsTuning, Taken, TargetBar};
 pub use flinch::{FlinchFeel, FlinchSystems, Flinching};
 pub use feel::{HitFeelCue, HitFeelSettings, HitMaterial, StruckMaterial, ThudFeel};
 pub use lock::{LockConfig, LockOnAction, LockOwner, SfLockOnPlugin, spawn_lock_action};

@@ -72,7 +72,7 @@ pub const ALL_TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &feel::STOP_SMALL, &feel::STOP_MEDIUM, &feel::STOP_LARGE, &feel::WEIGHT_LIGHT, &feel::WEIGHT_HEAVY, &feel::WEIGHT_UNARMED, &feel::GUARDED_SCALE, &feel::STOP_MAX, &feel::TRAUMA_SMALL, &feel::TRAUMA_MEDIUM, &feel::TRAUMA_LARGE, &feel::DEFENDER_SCALE, &feel::KICK_DEG, &feel::KICK_S, &feel::RUMBLE_STRONG, &feel::RUMBLE_WEAK, &feel::ENABLED, &feel::RUMBLE_S, &feel::RUMBLE_ON, &feel::THUD_STRONG, &feel::THUD_WEAK, &feel::THUD_S, &feel::THUD_FALL_MPS,
     &flinch::ENABLED, &flinch::IN_S, &flinch::OUT_S, &flinch::STRENGTH, &flinch::SWING_SHARE, &flinch::VIEW_DEG,
     &sounds::ENABLED, &sounds::SWING, &sounds::SWING_LEAD_S,
-    &hud::TARGET_HOLD_S, &hud::TARGET_FADE_S, &hud::TARGET_ABOVE_M, &hud::TRAIL_DELAY_S, &hud::TRAIL_RATE,
+    &hud::TARGET_HOLD_S, &hud::TARGET_FADE_S, &hud::TARGET_ABOVE_M, &hud::TRAIL_DELAY_S, &hud::TRAIL_RATE, &hud::TAKEN_ENABLED, &hud::TAKEN_HOLD_S, &hud::TAKEN_FADE_S,
     &item_use::SPEND_ON_START,
     &lean::ENABLED, &lean::RATE, &lean::VIEW_PITCH, &lock::VIEW_BACK, &lock::STEP_INSET_M,
     &lead::LEAD_ITERS, &lead::LEAD_MIN_FRAC, &lead::SETTLE_S, &lead::LOST_HOLD_S, &lead::LOS_EVERY_TICKS, &lead::ALLY_CLEAR_M,

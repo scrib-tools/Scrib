@@ -163,7 +163,8 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   and tells its damage, but takes no health and declares no death (`sf_combat/src/step.rs` `land`). Command: rpg-and-scripting.md.
   **Enemy bars** (C30a, `sf_combat_bevy/src/bars.rs`, combat-hud.md): `EnemyBarsPlugin` rebuilds `EnemyBars` each
   frame (PostUpdate, presentation only): target = the player's lock, else its swing's soft-aim target, else its last hit's
-  defender (held `combat.hud.target.hold_s`, faded), with a damage trail; boss = the nearest engaged `BossBar` fighter;
+  defender (held `combat.hud.target.hold_s`, faded), with a damage trail; what a blow of the player took lights up at its tick (`Taken`, `combat.hud.taken.*`; not on a
+  miss or a held guard) before the trail drains; boss = the nearest engaged `BossBar` fighter;
   optional poise meter. Settings `sf.combat_hud_enemy_bars` / `sf.combat_hud_poise`. Nodes (`bar_nodes.rs`): the target bar
   over the enemy through the player camera (both views), the boss bar bottom centre; look from `EnemyBarStyle`.
   **Difficulty** (C28, `sf_combat/src/difficulty.rs`, combat-difficulty.md): the combat step scales landed health damage by `damage_scale` (to / by a player only); the options screen's Gameplay rows (`sf_combat_bevy/src/settings.rs`) set `CombatData.difficulty`, the player's `CombatAssists` and its early-buffer ticks the frame they change.

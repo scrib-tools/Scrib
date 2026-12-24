@@ -357,6 +357,7 @@ pub fn read_tunables(
     (npc, difficulty): (Option<ResMut<sf_combat_bevy::npc::NpcTuning>>, Option<ResMut<sf_combat_bevy::settings::CombatDifficulty>>),
     (data, lock): (Option<ResMut<CombatData>>, Option<ResMut<sf_combat_bevy::LockConfig>>),
     (flinch, sounds): (Option<ResMut<sf_combat_bevy::FlinchFeel>>, Option<ResMut<sf_combat_bevy::BlowSounds>>),
+    bars: Option<ResMut<sf_combat_bevy::EnemyBarsTuning>>,
     mut seen: Local<Option<u64>>,
 ) {
     let Some(tunables) = tunables else { return };
@@ -395,6 +396,9 @@ pub fn read_tunables(
     }
     if let Some(mut sounds) = sounds {
         sounds.set_if_neq(sf_combat_bevy::BlowSounds(sf_combat::sounds::SoundTuning::from_values(switch, read)));
+    }
+    if let Some(mut bars) = bars {
+        bars.set_if_neq(sf_combat_bevy::EnemyBarsTuning::from_values(switch, read));
     }
     if let Some(mut difficulty) = difficulty {
         let on = switch(&sf_combat::difficulty::EARLY_BUFFER);
