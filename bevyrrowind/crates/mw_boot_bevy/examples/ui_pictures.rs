@@ -44,7 +44,7 @@ use sf_records::RecordDb;
 use sf_tunables_bevy::{SetBy, Tunables, TunablesPlugin, Value};
 use sf_ui_bevy::{RichImages, SfUiPlugin, UiRegistryRes, UiScreenRoot, UiSettings, UiTextPlugin};
 use sf_ui_screens::demo::DemoWorld;
-use sf_ui_screens::demo::clip::{clip_faults, places, shown_texts};
+use sf_ui_screens::demo::clip::{ClipKind, clip_faults, drawn_lines, places, shown_texts};
 use sf_ui_screens::demo::sizes::amounts::AMOUNTS;
 use sf_ui_screens::demo::sizes::{self, MENUS, SMALL, SizeCase, VIEWS, WINDOWS};
 use sf_ui_screens::{JournalUiPlugin, QuestLinePlugin, SfScreensPlugin};
@@ -399,6 +399,31 @@ impl Stage {
     }
 }
 
+/// Boxes that hide their overflow and move their rows by themselves, with a bar beside them: what is above or below is one turn of the wheel away.
+const SCROLLS_ITSELF: [&str; 1] = ["sf-carry-grid"];
+
+/// A word up to this long has room in any box made for words; a longer one may break.
+const WHOLE_WORD: usize = 20;
+
+/// Texts with an everyday word that goes on in the next line without a hyphen: a box too narrow by mistake.
+fn broken_words(world: &mut World) -> Vec<String> {
+    let mut broken = Vec::new();
+    for e in shown_texts(world) {
+        let (Some(text), lines) = (world.get::<Text>(e), drawn_lines(world, e)) else { continue };
+        let inside = |c: &char| c.is_alphanumeric();
+        let word = lines.iter().skip(1).filter_map(|line| text.0.split_at_checked(line.range.start)).find_map(|(before, after)| {
+            let head: Vec<char> = before.chars().rev().take_while(inside).collect();
+            let tail: String = after.chars().take_while(inside).collect();
+            let word: String = head.iter().rev().copied().chain(tail.chars()).collect();
+            (!head.is_empty() && !tail.is_empty() && word.chars().count() <= WHOLE_WORD).then_some(word)
+        });
+        if let Some(word) = word {
+            broken.push(format!("{word:?} in {:?}, {} lines", text.0.chars().take(40).collect::<String>(), lines.len()));
+        }
+    }
+    broken
+}
+
 /// Whether the upper of two texts stands on a solid ground of its own that hides the lower one in `shared`.
 fn is_covered(world: &World, one: Entity, other: Entity, shared: Rect) -> bool {
     let depth = |e| world.get::<ComputedStackIndex>(e).map_or(0, |i| i.0);
@@ -453,7 +478,13 @@ fn pictures(folder: &Path, theme: &str, case: &SizeCase, only: Option<&str>) {
             let _ = writeln!(findings, "{}\tmoves on hover\t{what}", state.name);
         }
         for f in clip_faults(stage.app.world_mut(), state.screen.as_vec2()) {
+            if f.kind == ClipKind::Clipped && f.over.x == 0.0 && SCROLLS_ITSELF.contains(&f.node.as_str()) | SCROLLS_ITSELF.contains(&f.inside.as_str()) {
+                continue;
+            }
             let _ = writeln!(findings, "{}\ttext {:?}\t{} by {:.0}x{:.0} in {}: {:?}", state.name, f.kind, f.node, f.over.x, f.over.y, f.inside, f.words);
+        }
+        for broken in broken_words(stage.app.world_mut()) {
+            let _ = writeln!(findings, "{}\tword broken\t{broken}", state.name);
         }
         for over in stage.texts_over_texts() {
             let _ = writeln!(findings, "{}\ttext over text\t{over}", state.name);

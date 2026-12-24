@@ -27,7 +27,7 @@ pub const AMOUNTS: &[SizeCase] = &[
     SizeCase { name: "load fifty", open: |w, _| saves_of(w, SaveLoadMode::Load, 50) },
 ];
 
-/// A talk about `count` topics more than those the greeting names.
+/// A talk after the greeting, with `count` topics to ask about.
 fn talk_of(w: &mut World, count: usize) -> Entity {
     let mut demo = world(0, 0);
     let (talk, mut view) = open_dialogue(&mut demo.world);
@@ -36,8 +36,7 @@ fn talk_of(w: &mut World, count: usize) -> Entity {
     for t in &topics {
         db.insert_topic(t.clone(), sf_rpg::TopicEntry { kind: sf_rpg::TopicKind::Conversation, name: t.as_str().into(), responses: Vec::new() });
     }
-    let learned: Vec<_> = topics.into_iter().map(sf_rpg::DialogueOutput::Learned).collect();
-    view.apply_outputs(&db, &learned);
+    view.refresh(&db, &sf_rpg::SessionState::Talking, &topics, &demo.world.topics);
     w.insert_resource(demo);
     w.insert_resource(talk);
     open(w, "dialogue", DialogueScreen::new(view))

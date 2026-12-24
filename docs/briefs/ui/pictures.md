@@ -9,7 +9,7 @@ terminal), `--list` all names. Without `--theme` both looks, without `--screen` 
 
 - States: `rest`, `hover`, `click` (the second thing one can press), `keys` and `pad` (two steps down), `long` (long names), `1280x720`, `2560x1440`, `text-75`, `text-150`.
 - `--screen "journal fifty"`: the same screen with fifty things; `empty` and `one` too.
-- `findings.tsv`: a text cut, squeezed or off the screen; a text over another; a part that changes its place or size under the mouse. Not whether it is beautiful.
+- `findings.tsv`: a text cut, squeezed or off the screen; a text over another; an everyday word broken in the middle; a part that changes its place or size under the mouse. Not whether it is beautiful.
 - A new screen, or a new content for one: a row in `sf_ui_screens/src/demo/sizes.rs`.
 - Not real in them: frames, book pages, item icons (drawn stand-ins), the main menu's picture or video (missing), the words of the framework's own labels (English defaults).
 
