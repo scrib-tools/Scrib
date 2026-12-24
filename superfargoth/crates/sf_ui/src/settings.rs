@@ -38,7 +38,7 @@ use std::path::{Path, PathBuf};
 use indexmap::IndexMap;
 
 use crate::ids::{ModId, SettingKey};
-use crate::records::{SettingApply, SettingDef, SettingKind, SettingScope};
+use crate::records::{ReplacedBy, SettingApply, SettingDef, SettingKind, SettingScope};
 use crate::registry::{FRAMEWORK_MOD, UiRegistry};
 
 /// Volume buses on the framework's audio settings page, in menu order
@@ -62,6 +62,9 @@ pub const AUDIO_VOLUME_STEP: f64 = 0.05;
 /// Key of the intro videos choice (menus.md §3; label `set-intro-videos`, options
 /// `set-intro-videos-<option>`): when the boot plays the content's intro videos.
 pub const INTRO_VIDEOS_KEY: &str = "sf.intro_videos";
+
+/// The action whose row opens the key bindings screen.
+pub const KEYBINDS_KEY: &str = "sf.keybinds";
 
 /// The values of [`INTRO_VIDEOS_KEY`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -103,11 +106,12 @@ impl IntroVideos {
 }
 
 impl SettingDef {
-    /// The framework's built-in settings, in page order: a volume slider and a
-    /// mute per [`AUDIO_BUSES`] entry (page `audio`, group `volume`; labels
-    /// `set-audio-<bus>-volume` / `-muted`, which the content's strings give),
-    /// then the [`INTRO_VIDEOS_KEY`] choice (page `interface`, group `startup`).
-    /// Each describes itself as `<label>-desc`.
+    /// The framework's built-in settings, in page order: a volume slider per [`AUDIO_BUSES`]
+    /// entry (page `audio`, group `volume`; labels `set-audio-<bus>-volume`, which the
+    /// content's strings give), the [`INTRO_VIDEOS_KEY`] choice (page `interface`, group
+    /// `startup`) and the [`KEYBINDS_KEY`] action (page `controls`, group `keys`).
+    /// Each describes itself as `<label>-desc`. A bus's mute has no row: a volume of 0 is
+    /// silent, and a mute an old file holds becomes that ([`SettingDef::replaced_by`]).
     /// A record with the same id replaces the definition (range, default),
     /// and the value stays in `[settings.sf]`.
     pub fn builtins() -> Vec<(SettingKey, SettingDef)> {
@@ -136,10 +140,17 @@ impl SettingDef {
                     ),
                     (
                         SettingKey::new(audio_muted_key(bus)),
-                        def(
-                            format!("set-audio-{bus}-muted"),
-                            SettingKind::Bool { default: false },
-                        ),
+                        SettingDef {
+                            replaced_by: Some(ReplacedBy {
+                                setting: audio_volume_key(bus),
+                                when: SettingValue::Bool(true),
+                                value: SettingValue::Float(0.0),
+                            }),
+                            ..def(
+                                format!("set-audio-{bus}-muted"),
+                                SettingKind::Bool { default: false },
+                            )
+                        },
                     ),
                 ]
             })
@@ -157,6 +168,15 @@ impl SettingDef {
                             options_from: None,
                         },
                     )
+                },
+            )])
+            .chain([(
+                SettingKey::new(KEYBINDS_KEY),
+                SettingDef {
+                    description: Some("set-keybinds-desc".into()),
+                    page: Some("controls".into()),
+                    group: Some("keys".into()),
+                    ..SettingDef::new("set-keybinds", SettingKind::Action)
                 },
             )])
             .collect()
@@ -234,6 +254,7 @@ struct Slot {
     apply: SettingApply,
     scope: SettingScope,
     value: SettingValue,
+    replaced_by: Option<ReplacedBy>,
 }
 
 impl Slot {
@@ -251,6 +272,7 @@ impl Slot {
             apply: d.def.apply,
             scope: d.def.scope,
             value: default_of(&d.def.kind),
+            replaced_by: d.def.replaced_by.clone(),
         }
     }
 
@@ -466,7 +488,18 @@ impl SettingsStore {
         }
         self.unknown.retain(|_, t| !t.is_empty());
         self.machine_unknown.retain(|_, t| !t.is_empty());
+        self.hand_over();
         errors
+    }
+
+    /// Values a file holds for settings without a row go to the setting that says the same now ([`SettingDef::replaced_by`]).
+    fn hand_over(&mut self) {
+        let old: Vec<_> = self.slots.iter().filter_map(|(key, s)| Some((key.clone(), s.replaced_by.clone().filter(|r| r.when == s.value)?))).collect();
+        for (key, to) in old {
+            // A successor that is gone or takes no such value: back to the default all the same.
+            let _ = self.set(&to.setting, to.value);
+            self.reset(key.as_str());
+        }
     }
 
     /// Whether a value changed since the last [`Self::take_changes`] (it may
@@ -593,6 +626,7 @@ impl SettingsStore {
         } else {
             self.unknown = unknown;
         }
+        self.hand_over();
         errors
     }
 

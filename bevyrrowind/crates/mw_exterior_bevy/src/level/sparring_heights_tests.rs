@@ -244,7 +244,7 @@ fn a_blow_goes_up_and_down_with_the_look_in_first_person_only() {
     assert!(blow(ThirdPerson, &LOW, Some(0.0)));
 }
 
-/// Off in the game, on in the scene: the lean, the blow with the look, the wider turn and the early click reach the fight
+/// The lean is on in the game. Off there, on in the scene: the blow with the look, the wider turn and the early click reach the fight
 /// itself; the click without a change of the player's own option.
 #[test]
 fn the_scene_turns_on_what_the_game_has_off() {
@@ -254,7 +254,7 @@ fn the_scene_turns_on_what_the_game_has_off() {
         let cone = world.resource::<sf_combat_bevy::LockConfig>().soft.cone.to_degrees().round();
         (world.resource::<CombatData>().lean, cone, world.get::<ActionCharacter>(lab.body).unwrap().params.accept_early_ticks > 0)
     };
-    assert!(matches!(live(&lab), (LeanRules { to_target: false, by_view: false, .. }, 30.0, false)));
+    assert!(matches!(live(&lab), (LeanRules { to_target: true, by_view: false, .. }, 30.0, false)));
     lab.scene();
     assert!(matches!(live(&lab), (LeanRules { to_target: true, by_view: true, .. }, 45.0, true)));
     let world = lab.app.world();

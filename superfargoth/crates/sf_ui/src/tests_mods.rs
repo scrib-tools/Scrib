@@ -202,7 +202,8 @@ fn settings_round_trip_through_a_profile_file() {
         Some(0.6),
         "built-in volumes persist under [settings.sf]"
     );
-    assert_eq!(fresh.get_bool("sf.audio_ui_muted"), Some(true));
+    assert_eq!(fresh.get_bool("sf.audio_ui_muted"), Some(false), "a mute has no row");
+    assert_eq!(fresh.get_f64("sf.audio_ui_volume"), Some(0.0), "it is a volume of 0, which has one");
     assert_eq!(fresh.get_f64("sf.audio_master_volume"), Some(1.0));
     assert_eq!(
         fresh.get("base.subtitles"),
