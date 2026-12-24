@@ -1,27 +1,27 @@
 //! The journal's open book: two leaves with a foot each, and three ways to look at it (diary, quests, topics). An open list lies
 //! on the left leaf and what is read on the right one, a page at a time. On a page in the world ([`super::JournalLayout::Book`])
 //! it fills the page, draws no ground of its own and has the three as ribbons on its right edge. On the screen
-//! ([`super::JournalLayout::Screen`]) a dark ground covers the game, the three are tabs above the book beside the way out, and
+//! ([`super::JournalLayout::Screen`]) a dark ground covers the game, the three are tabs above the book, and
 //! the book is a share of the screen's height, so it is as large on every screen.
 
 use std::collections::HashMap;
 
 use bevy_color::Alpha;
 use bevy_ecs::prelude::*;
+use bevy_input::mouse::MouseScrollUnit;
 use bevy_input_focus::{FocusCause, InputFocus};
 use bevy_math::Vec2;
+use bevy_picking::events::PointerScroll;
 use bevy_text::TextColor;
-use bevy_ui_widgets::Activate;
 use bevy_ui::ScrollPosition;
 use bevy_ui::prelude::*;
 use bevy_ui_widgets::ScrollArea;
 use sf_rpg_ui::{BookContent, JournalScreen};
-use sf_ui_bevy::{ScreenStackRes, UiDefaultFocus, UiScreenRoot, spawn_sheet_probe};
+use sf_ui_bevy::{UiDefaultFocus, WHEEL_LINE, spawn_sheet_probe};
 
 use super::{JournalButton, JournalFragment, JournalIntent, JournalLayout, JournalPageBody, JournalPanel, JournalParts, JournalUi, spawn_filters};
 use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
-use crate::screen_of;
 use crate::widgets::{ScreenColors, classes, label, part, part_with, show, spawn_button, text_px};
 
 // The shares of the page's width: two leaves, the gap after each, the ribbons. The body text is wherever they leave room.
@@ -87,21 +87,23 @@ fn body(display: Display) -> Node {
     }
 }
 
-/// Closes the journal it stands in, as Back does.
-#[derive(Component)]
-pub(crate) struct JournalClose;
-
-pub(crate) fn on_close(activate: On<Activate>, buttons: Query<(), With<JournalClose>>, parents: Query<&ChildOf>, roots: Query<&UiScreenRoot>, stack: Option<ResMut<ScreenStackRes>>) {
-    if buttons.contains(activate.entity)
-        && let Some(root) = screen_of(activate.entity, &parents, |e| roots.contains(e))
-        && let (Ok(screen), Some(mut stack)) = (roots.get(root), stack)
-    {
-        stack.0.close(screen.0.as_str());
+/// The wheel turns the pages wherever it is over the journal; over a list that scrolls it never comes here
+/// (`ScrollArea` keeps it). A trackpad's small steps add up to a line first.
+pub(crate) fn on_wheel(mut scroll: On<PointerScroll>, mut journals: Query<&mut JournalUi>, mut left: Local<f32>) {
+    let Ok(mut ui) = journals.get_mut(scroll.entity) else { return };
+    scroll.propagate(false);
+    *left -= match scroll.unit {
+        MouseScrollUnit::Line => scroll.y,
+        MouseScrollUnit::Pixel => scroll.y / WHEEL_LINE,
+    };
+    if left.abs() >= 1.0 {
+        ui.request(if *left > 0.0 { JournalIntent::Next } else { JournalIntent::Prev });
+        *left = 0.0;
     }
 }
 
-/// The screen's ground, its tabs with the way out, and the book's box.
-fn spawn_screen(commands: &mut Commands, root: Entity, labels: &ScreenLabels, colors: &ScreenColors) -> (Entity, Entity) {
+/// The screen's ground, its tabs and the book's box.
+fn spawn_screen(commands: &mut Commands, root: Entity, colors: &ScreenColors) -> (Entity, Entity) {
     let ground = Node {
         position_type: PositionType::Absolute,
         width: Val::Percent(100.0),
@@ -117,8 +119,6 @@ fn spawn_screen(commands: &mut Commands, root: Entity, labels: &ScreenLabels, co
     let head = commands.spawn((part("sf-journal-head"), head, ChildOf(root))).id();
     let tabs = Node { flex_wrap: FlexWrap::Wrap, flex_grow: 1.0, flex_basis: Val::Px(0.0), column_gap: Val::Px(16.0), ..Node::default() };
     let tabs = commands.spawn((part("sf-journal-tabs"), tabs, ChildOf(head))).id();
-    let (close, _) = spawn_button(commands, Some(head), "sf-journal-close", labels.back.clone(), colors);
-    commands.entity(close).insert(JournalClose).entry::<Node>().and_modify(|mut n| n.max_width = Val::Percent(40.0));
     let spread = Node {
         width: BOOK_WIDTH,
         max_width: BOOK_MAX_WIDTH,
@@ -137,7 +137,7 @@ pub(super) fn spawn(commands: &mut Commands, screen: Entity, layout: JournalLayo
     let colors = &ink(on_dark);
     let (tabs, root) = match layout {
         JournalLayout::Screen => {
-            let (tabs, spread) = spawn_screen(commands, screen, labels, on_dark);
+            let (tabs, spread) = spawn_screen(commands, screen, on_dark);
             (Some(tabs), spread)
         }
         JournalLayout::Book => {

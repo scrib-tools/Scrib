@@ -46,7 +46,7 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **Books and the journal measure what the sheet draws**: `text_measure.rs` `SheetProbe` / `SheetFonts` read the sheet's inherited font back.
 - **Books, notes and the journal** cover the screen as open paper on a dark ground, in shares of its height; letters 2.2vh (the sheet's `font-size` on
   the paper). Journal: `sf_ui_screens/src/journal/book.rs` (`JournalLayout::Screen`: tabs and Back above; `Book`: on a page in the world, ribbons); a list lies on the left page. Books:
-  `mw_rpg_bevy/src/reading.rs` around `RichReader::filling` (page number, no turning buttons on one view, the wheel turns).
+  `sf_ui_screens/src/reading.rs` `spawn_reading`, which the game calls, around `RichReader::filling` and `turning_only` (page number, no turning buttons on one view, the wheel turns; Take and Close stand in the line of keys).
 - **Fallback fonts**: a sign the theme's font lacks comes from the fonts in `framework/ui/fonts/fallback/` (VFS; one more = one more font file, licences go one folder up), for any
   text: `sf_ui_css/src/plugin.rs` `load_fallback_fonts` -> `FallbackFonts` -> `sf_ui_bevy/src/font_fallback.rs` (ui.md "Fallback fonts").
 - **Stock screens**: `SfScreensPlugin` (`sf_ui_screens/src/lib.rs:127`): widgets, keyed row reconciliation, dialogue,
@@ -59,7 +59,7 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   A loading bar without a known progress runs each frame. `tests_idle.rs` `ROWS` opens every screen: a new one gets a line. The HUD's parts run on a change.
 - **The UI at rest starts one system** of `sf_ui_bevy`, `track_input_mode`, and none of `sf_ui_css` (`sf_ui_css/src/rest.rs`). There `styles_moved` also holds
   back the nine sets of `bevy_flair` that work on marked nodes; its first three, which look for what changed, run every frame.
-  Everything else has a run condition: `sf_ui_bevy/src/rest.rs`, or beside its system (`readers_moved` for an open book, `toasts_live`, `parts_moved`, `display_moved`, `profile_due`).
+  Everything else has a run condition: `sf_ui_bevy/src/rest.rs`, or beside its system (`readers_moved` for an open book, `lines_live`, `parts_moved`, `display_moved`, `profile_due`).
   A new system there gets one too, or `tests_idle.rs` `at_rest_no_system_starts` names it.
 - **Fixed words of the stock screens** (`ScreenLabels`, `ServiceLabels`: "Reset page", "Take all", "You pay {n}"): English in the struct's `Default`, their
   Fluent ids in one table, `sf_ui_screens/src/stock_words.rs`, filled from `UiLocalizer` in `PreUpdate` whenever it changes; a message no mod ships leaves
@@ -176,7 +176,8 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **A book or note of the world in the hands** (`reading.hand.enabled`, live, off; `mw_rpg_bevy/src/reading.rs` `open_text`): `RichReader::filling`
   (`sf_ui_bevy/src/reader.rs`: as large as its node, own part names `sf-reader-leaf`, `-foot`) on the page record `book` or `note`, screen `reading_page`: time
   runs on. The copy is not drawn meanwhile (`Lifted`, given back when the screen goes). From the bag or without free hands: the window. Nobody has seen it yet (2026-12-24).
-- **Notices** (`sf_ui_bevy/src/notify.rs`; subtitles too): a column of its own under no screen, a `UiStyleRoot`, or no sheet's font reaches it. Its colours are `NotifyColors`, written each frame.
+- **Notices and subtitles** (`sf_ui_bevy/src/notify.rs`): `Toasts` (part `hud.toasts`, upper left in play) and `Subtitles` (`hud.subtitles`, lower middle, at most two), each a column under no screen, a `UiStyleRoot`, or no sheet's font reaches it. Colours are `NotifyColors`, written each frame.
+  The game writes `ScreenOverPlay` (`mw_player_bevy/src/hud.rs` `show_hud`): over a full screen notices move to the lower middle and no subtitle shows; a script's `Say` is a notice there (`dialogue/notices.rs` `spoken`).
 - **HUD layout** (`sf_ui/src/hud_layout.rs`, `sf_ui_bevy/src/hud_layout.rs`; ui.md "HUD layout"): a part's node carries
   `HudPart(id)`, its record is `ui.hud_part` (`framework/records/hud_parts.ron`), an arrangement is `ui.hud_layout`. `HudLayout`
   settles player over chosen over record; `place_parts` (`PostUpdate`, after the theme) moves and scales, `fade_parts` (`Last`) and
@@ -294,6 +295,8 @@ Cells are `ui.inventory.cell_px` of a 1080 px high screen and scale with it (`In
   action says motion verb (`sf_ui/src/motion.rs`: Slide, Pop, Fly, Fall, Shake, Fade), the tunable with its seconds, and the cue.
   `<action>.<variant>` (`ItemInfo::feel`, else the category) overrides per kind. `UiMotion` is a `UiTransform` in real time, put
   at rest when removed; `GridPane::bind` removes it when a cell takes another stack. `UiCue` -> `mw_rpg_bevy/src/feel.rs` -> audio.
+- **Every other screen** (`sf_ui_screens/src/feel.rs`): rows `screen.open`, `.move`, `.choose`, `.back`, `.refuse`, each also `.<screen id>`. The body of a
+  screen (`ScreenBody`, set by `kit::full_screen`) glides in; what follows from a press is not told again; the bag is left out.
 - **Two views, one place (W2):** header tabs + slide (`slide.rs`), the Wear view on `sf_stage_bevy`'s stage (whole body until a slot is
   pointed at or chosen: `InventoryScreen::wear_aimed`), page-turn cues (`FeelDef.sounds`), the scrollbar's glide
   (`GridScrollbar.mix`, `ui.inventory.scroll_glide_s`; reduced motion jumps). **See all** (R / pad Y on a slot): `InventoryScreen::see_all`
@@ -346,7 +349,7 @@ In the tabs, Confirm leads first to a tab the player never opened when it must b
 
 **Text fields**: Bevy's `TextInput` (its plugin is in `DefaultPlugins`). While an `EditableText` has the focus and the keyboard is in use, `sf_ui_bevy/src/router.rs` `Typing` leaves it the letters, Backspace, left and right; up, down, Enter and Escape still reach the screen. First user: the creation screen (`sf_ui_screens/src/chargen_screen.rs`).
 
-**Level-up screen and HudMarks** (BG-340): `sf_ui_screens::level_up_screen` is a generic model (rows with a pickable flag, a pick count, Confirm; a pick past the count replaces the last; Back closes) and `HudMarks` a quiet top-right line any system keys by id (`level-up-mark`); the host is `mw_rpg_bevy::level_up`, the pause entry follows `LevelUpState.menu_entry`. Test scene `level-sparring`, panel tab Level up.
+**Level-up screen and HudMarks** (BG-340): `sf_ui_screens::level_up_screen` fills the screen on `kit::full_screen`: a `kit::row` per stat (name, value, `ListDetail`, pickable) with Confirm fixed under them, at the right the class's picture (own pixels at most) and what the focused stat does; the mouse focuses too, a picked row is `selected` with a mark, a pick past the count replaces the last, Back closes and `HudMarks` a quiet top-right line any system keys by id (`level-up-mark`); the host is `mw_rpg_bevy::level_up`, the pause entry follows `LevelUpState.menu_entry`. Test scene `level-sparring`, panel tab Level up.
 
 **Enemy bars are themeable** (a5c40628, BG-126): each part of the target and boss bars carries the name `#sf-enemy-<target|boss>-<part>` under `sf_ui_bevy::UiStyleRoot`, which `sf_ui_css` gives the theme sheet, so a sheet rule restyles it. A colour the sheet writes becomes the bar's base colour (`BarColor`); the fade multiplies that base, never replaces it.
 

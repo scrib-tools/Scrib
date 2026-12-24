@@ -2277,7 +2277,7 @@ fn show_events(
     let added = rpg.take_journal_added();
     notices.journal(&rpg, &added);
     for event in rpg.take_events() {
-        let Some(event) = audio.send(event, &mut notices.toasts) else { continue };
+        let Some(event) = audio.send(event, &mut |line| notices.spoken(line)) else { continue };
         match event {
             ResultEffect::MessageBox { text, buttons, .. } if buttons.is_empty() => {
                 notices.say(&rpg, keys.expand(&text));
