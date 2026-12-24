@@ -6,6 +6,7 @@
 use bevy_math::{IVec3, Vec3};
 use sf_ai::{AwarenessConfig, PerceptClock, Stimulus};
 use sf_console_bevy::sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
+use sf_controller_bevy::Mover;
 use sf_coords::WorldPos;
 
 use sf_action::Mode;
@@ -173,11 +174,38 @@ fn a_passer_by_in_plain_view_is_seen_though_its_meter_is_low() {
     let (mut app, player) = eyed(true);
     let meter = seen_at(NOW, false);
     assert_eq!(meter.band(HOST).exposure(), Exposure::Hidden, "the trap");
-    let far = onlooker(&mut app, player, 1, 60.0, meter.clone());
-    assert_eq!(eye_of(&mut app, player, true), Some(EyeState::Shut), "too far to mind");
-    app.world_mut().despawn(far);
-    onlooker(&mut app, player, 1, 3.0, meter);
+    // Past the skill's distance too: from there they still witness a theft.
+    for metres in [3.0, 10.0, 60.0] {
+        let who = onlooker(&mut app, player, 1, metres, meter.clone());
+        assert_eq!(eye_of(&mut app, player, true), Some(EyeState::Open), "{metres} m");
+        app.world_mut().despawn(who);
+    }
+    assert_eq!(eye_of(&mut app, player, true), Some(EyeState::Shut));
+}
+
+/// The skill keeps its distance (`fSneakUseDist`): who is farther neither trains nor resets it.
+#[test]
+fn far_onlookers_open_the_eye_and_mean_nothing_to_the_skill() {
+    for meter in [seen_at(NOW, false), seen_at(NOW, true), alerted()] {
+        let notice = observer_notice(&meter, true, NOW, 30).max(observer_notice(&meter, false, NOW, 30));
+        assert_eq!(notice, Notice::Noticed, "the fixture");
+        let far = Watched::NOBODY.and(&meter, notice, false);
+        assert_eq!((far.notice, far.eye().state), (Notice::Unseen, EyeState::Open));
+    }
+}
+
+/// Near a drawn weapon, in a fight or shot at, a person has a fighter's body in place of the walker's.
+#[test]
+fn a_fighter_counts_like_a_walker() {
+    let (mut app, player) = eyed(true);
+    let guard = onlooker(&mut app, player, 1, 3.0, alerted());
     assert_eq!(eye_of(&mut app, player, true), Some(EyeState::Open));
+    let mut body = app.world().get::<ActionBody>(player).unwrap().clone();
+    body.loco.position = body.loco.position.offset(Vec3::X * 3.0);
+    app.world_mut().entity_mut(guard).remove::<Mover>().insert(body);
+    assert_eq!(eye_of(&mut app, player, true), Some(EyeState::Open), "he took up arms and sees as before");
+    app.world_mut().get_mut::<AiAwareness>(guard).unwrap().0 = seen_at(NOW, false);
+    assert_eq!(eye_of(&mut app, player, true), Some(EyeState::Open), "sight counts from a fighter too");
 }
 
 #[test]
@@ -211,6 +239,10 @@ fn a_follower_never_opens_the_eye() {
     assert_eq!(eye_of(&mut app, player, true), Some(EyeState::Open));
     app.insert_resource(all);
     assert_eq!(eye_of(&mut app, player, true), Some(EyeState::Shut));
+    let mut hostile = AiHostilities::default();
+    let _ = hostile.entry(who).add(HOST, sf_ai::HostileReason::Attacked, clock(NOW), &sf_ai::CombatConfig::default());
+    app.insert_resource(hostile);
+    assert_eq!(eye_of(&mut app, player, true), Some(EyeState::Open), "until they turn on the player");
 }
 
 /// The eye and the skill ask the same rule: whatever earns no skill because it was noticed is never shown as hidden.
