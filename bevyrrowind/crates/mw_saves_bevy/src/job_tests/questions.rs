@@ -260,3 +260,162 @@ fn a_question_of_a_script_that_is_gone_is_dropped() {
         }
     }
 }
+
+/// `script`, or while the game does not run it whole, the same with a call that does not run yet.
+fn runs(whole: bool, script: &str) -> String {
+    format!("{script}{}", if whole { "" } else { "\nif ( GetWeaponDrawn == 1 )\nendif" })
+}
+
+/// A global, a placed and a carried script that each ask a single time in their life.
+fn askers(whole: bool) -> Records {
+    let mut c = Content::new();
+    numbers(&mut c);
+    c.at_the_start(CLERK, &runs(whole, &asks_once("Sign here?", "clerk")));
+    c.thing(LEVER, &runs(whole, &asks_once("Pull it?", "lever")));
+    let script = c.script(CHARM, &runs(whole, &asks_once("Keep the charm?", "charm")));
+    given(&mut c, Some(script));
+    c.finish()
+}
+
+/// Chooses that button on every box that comes up; their texts, sorted.
+fn answer_all(game: &mut Game, index: usize) -> Vec<String> {
+    let mut texts = Vec::new();
+    while let Some((text, _)) = game.asked() {
+        texts.push(text);
+        assert!(texts.len() < 10, "{texts:?}");
+        game.choose(index);
+        game.wait();
+    }
+    texts.sort();
+    texts
+}
+
+const THREE: [&str; 3] = ["Keep the charm?", "Pull it?", "Sign here?"];
+
+fn heard(game: &Game) -> [f32; 3] {
+    ["clerk", "lever", "charm"].map(|n| game.number(n))
+}
+
+/// A script with a call that does not run yet does not hear its answer, and it will never ask again. The saves keep the question
+/// until a build runs the script whole.
+#[test]
+fn a_question_whose_answer_was_thrown_away_is_asked_again_when_the_script_runs_whole() {
+    let saves = tempfile::tempdir().unwrap();
+    let (barred, whole) = (askers(false), askers(true));
+    let mut game = Game::new(&barred, saves.path());
+    assert_eq!(answer_all(&mut game, 1), THREE);
+    assert_eq!(heard(&game), [0.0; 3]);
+    let mut save = game.save();
+
+    // Still barred: no box, over two loads and with the lever out of reach.
+    for away in [false, true] {
+        game = Game::continued(&barred, saves.path(), &save);
+        assert_eq!((game.asked(), heard(&game)), (None, [0.0; 3]));
+        game.walk(away);
+        save = game.save();
+        assert!(has_section(&save));
+        game.load(&save);
+        assert_eq!(game.asked(), None);
+        save = game.save();
+    }
+
+    let mut game = Game::continued(&whole, saves.path(), &save);
+    let open = game.save();
+    assert_eq!(answer_all(&mut game, 1), THREE);
+    assert_eq!(heard(&game), [2.0; 3], "each heard its own, once");
+    assert!(!has_section(&game.save()), "nothing left");
+    let mut game = Game::continued(&whole, saves.path(), &open);
+    assert_eq!(answer_all(&mut game, 0), THREE, "asked again, it is a question like any other");
+}
+
+/// Saved in the frame of the click: a build that still cannot run the script throws the answer away after the load, and keeps
+/// the question; one that can lets it hear the answer.
+#[test]
+fn an_unread_answer_of_a_script_that_does_not_run_whole_leaves_its_question() {
+    let saves = tempfile::tempdir().unwrap();
+    let content = |whole: bool| {
+        let mut c = Content::new();
+        numbers(&mut c);
+        c.at_the_start(CLERK, &runs(whole, &asks_once("Sign here?", "clerk")));
+        c.finish()
+    };
+    let (barred, whole) = (content(false), content(true));
+    let mut game = Game::new(&barred, saves.path());
+    game.choose(1);
+    let save = game.save();
+
+    let game = Game::continued(&whole, saves.path(), &save);
+    assert_eq!((game.asked(), game.number("clerk")), (None, 2.0));
+
+    let mut game = Game::continued(&barred, saves.path(), &save);
+    assert_eq!((game.asked(), game.number("clerk")), (None, 0.0));
+    let save = game.save();
+    let mut game = Game::continued(&whole, saves.path(), &save);
+    assert_eq!(answer_all(&mut game, 0), ["Sign here?"]);
+    assert_eq!(game.number("clerk"), 1.0);
+}
+
+/// One that asks in every tick, before or after it reads: its box does not come back with a load either.
+#[test]
+fn a_script_that_asks_for_ever_and_does_not_run_whole_stays_quiet_after_a_load() {
+    let ask = "MessageBox \"Pay?\" \"Yes\" \"No\"";
+    for body in [format!("short b\n{ask}\nset b to GetButtonPressed"), format!("short b\nset b to GetButtonPressed\nif ( b == -1 )\n{ask}\nendif")] {
+        let saves = tempfile::tempdir().unwrap();
+        let content = |whole: bool| {
+            let mut c = Content::new();
+            c.at_the_start(CLERK, &runs(whole, &body));
+            c.finish()
+        };
+        let barred = content(false);
+        let mut game = Game::new(&barred, saves.path());
+        assert_eq!(answer_all(&mut game, 0), ["Pay?"]);
+        let save = game.save();
+        let mut game = Game::continued(&barred, saves.path(), &save);
+        assert_eq!(game.asked(), None);
+        let save = game.save();
+        assert_eq!(Game::continued(&content(true), saves.path(), &save).asked(), asked("Pay?"));
+    }
+}
+
+/// The kept question goes when its script asks another one, stops, is gone from the content or is another one.
+#[test]
+fn a_kept_question_goes_with_what_asked_it() {
+    let saves = tempfile::tempdir().unwrap();
+    let content = |whole: bool| {
+        let mut c = Content::new();
+        c.number("go");
+        let ask = |at: i32, text: &str| format!("if ( n == {at} )\nif ( go >= {at} )\nset n to n + 1\nMessageBox \"{text}\" \"Yes\" \"No\"\nendif\nendif\n");
+        let body = format!("short n\nshort b\n{}{}set b to GetButtonPressed\nif ( go == 2 )\nStopScript {CLERK}_script\nendif", ask(0, "First?"), ask(1, "Second?"));
+        c.at_the_start(CLERK, &runs(whole, &body));
+        for (thing, go) in [(LEVER, 1), (EAR, 2)] {
+            c.thing(thing, &format!("if ( OnActivate == 1 )\nset go to {go}\nendif"));
+        }
+        c.finish()
+    };
+    let (barred, whole) = (content(false), content(true));
+    let mut game = Game::new(&barred, saves.path());
+    assert_eq!(answer_all(&mut game, 0), ["First?"]);
+    game.use_on(LEVER);
+    assert_eq!(answer_all(&mut game, 0), ["Second?"]);
+    let save = game.save();
+    assert_eq!(answer_all(&mut Game::continued(&whole, saves.path(), &save), 0), ["Second?"], "the last one only");
+    game.use_on(EAR);
+    assert!(!has_section(&game.save()), "its script stopped");
+
+    // The scripts are gone, or the things have another one.
+    let before = askers(false);
+    let mut game = Game::new(&before, saves.path());
+    answer_all(&mut game, 0);
+    let save = game.save();
+    for other in [false, true] {
+        let mut c = Content::new();
+        numbers(&mut c);
+        let [lever, charm] = ["lever", "charm"].map(|n| c.script(&format!("zq_other_{n}"), &format!("short b\n{}", hears(n))));
+        c.thing_with(LEVER, other.then_some(lever));
+        given(&mut c, other.then_some(charm));
+        let after = c.finish();
+        let mut game = Game::continued(&after, saves.path(), &save);
+        assert_eq!((game.asked(), heard(&game)), (None, [0.0; 3]), "{other}");
+        assert!(!has_section(&game.save()), "{other}");
+    }
+}

@@ -707,6 +707,11 @@ impl LocalScripts {
         Some((ty, value.unwrap_or(0.0)))
     }
 
+    /// The lower-cased id of the script `key`'s instance runs, live or parked.
+    pub(super) fn script(&self, key: LocalKey) -> Option<&str> {
+        self.instances.get(key).map(|i| i.script.as_str()).or_else(|| Some(self.parked.get(&key)?.script.as_str()))
+    }
+
     /// Has `key` an instance, live or parked?
     pub(super) fn has(&self, key: LocalKey) -> bool {
         self.instances.get(key).is_some() || self.parked.contains_key(&key)

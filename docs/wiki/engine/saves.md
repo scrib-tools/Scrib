@@ -51,8 +51,9 @@ screen and Continue.
   locals/globals), `mw/waiting` (below, "Commands under way"), `mw/ai_runs` and `mw/follow_ends` (what scripts read of an actor's packages; where their follow orders end, by actor and
   the `DirectiveId` of `sf/ai`), `mw/greetings` (whom a script's `ForceGreeting` sent and who is not heard to the end, the one
   talking first; `mw_saves_bevy/src/greetings.rs`, applied after `mw/scripts`), `mw/questions` (the scripts' boxes with buttons nobody
-  answered yet, and the answers no script read yet, by asker; `mw_saves_bevy/src/questions.rs`, applied after `mw/scripts`: the
-  boxes come up again in the next frame; an asker gone from the content is dropped). Stable ids only, never entity bits.
+  answered yet, the answers no script read yet, and the questions of scripts with a call that does not run yet, whose answer was
+  thrown away, by asker; `mw_saves_bevy/src/questions.rs`, applied after `mw/scripts`: the boxes come up again in the next frame,
+  the last kind only once the script runs whole, else it stays in the saves; an asker gone from the content is dropped). Stable ids only, never entity bits.
 - **Files**: `<user data>/saves/single/<world id>/<n>-quick.sfsave`. F5/F9, rebindable (`mw_controls_bevy::Control::QuickSave`).
 - **Quickload** runs in the live game behind a blackout: sections replaced at the cut, `StartTravel { reload: true }`
   moves the player and respawns resident cells from the overlay. Its arrival gives the player a fresh body

@@ -17,6 +17,10 @@
 //! [`ScriptQuestions::answers`]): the script's "I asked" is a local and saved, so it would wait for ever otherwise. After the
 //! load ([`ScriptQuestions::restore`]) the boxes come up again.
 //!
+//! **A script that does not run whole yet** ([`AnswerRule::barred`]) never hears its answer, and it may ask only once in its
+//! life. So the question whose answer was thrown away is kept ([`ScriptQuestions::kept`]) and saved: under a build that runs the
+//! script whole it is asked again ([`ScriptQuestions::ask_kept`]), until then it stays kept, without a box.
+//!
 //! The order of things: a run asks ([`ScriptQuestions::asks`], through [`crate::ScriptHost::with_questions`]), the applied
 //! op brings the finished text ([`ScriptQuestions::pose`]), the screen puts up what is due ([`ScriptQuestions::show_due`]) and
 //! reports the choice ([`ScriptQuestions::answer`]). Boxes are known here by the number the screen gave them.
@@ -55,31 +59,50 @@ pub struct OpenQuestion {
     pub heard: bool,
 }
 
+/// An answer nobody read yet: who asked, what, and the index of the button.
+pub type UnreadAnswer = (Option<Asker>, Question, i32);
+
 /// Every question open and every answer unread (module docs): all there is to know about them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ScriptQuestions {
     /// In the order they were asked. Of one asker at most two: the box that is up and the question to replace it.
     open: Vec<OpenQuestion>,
     /// At most one per asker.
-    answers: Vec<(Option<Asker>, i32)>,
-    /// Askers whose answer was thrown away ([`AnswerRule::barred`]) and that go on asking, and whether they did in this
-    /// tick: their boxes would come back at every choice, and the player could never leave. Not saved.
+    answers: Vec<UnreadAnswer>,
+    /// The last question of an asker whose answer was thrown away ([`AnswerRule::barred`]); at most one per asker, and none of
+    /// an asker with an open question or an unread answer.
+    kept: Vec<(Asker, Question)>,
+    /// Askers whose answer was thrown away and that go on asking, and whether they did in this tick: their boxes would come
+    /// back at every choice, and the player could never leave. Not saved.
     hushed: Vec<(Asker, bool)>,
+    /// Who got an answer since the last tick. Not saved.
+    just_answered: Vec<Asker>,
 }
 
 impl ScriptQuestions {
     /// `asker` asks something new, whose text [`Self::pose`] brings: the answer it did not read is gone at once.
     pub(crate) fn asks(&mut self, asker: Option<&Asker>) {
-        self.answers.retain(|(of, _)| of.as_ref() != asker);
+        self.answers.retain(|(of, ..)| of.as_ref() != asker);
+        self.kept.retain(|(of, _)| Some(of) != asker);
+    }
+
+    /// [`Self::asks`] of an asker that never hears its answers: one that asks in the very tick after the choice asks in every
+    /// tick, before it reads, and is not shown again either ([`Self::discard`]).
+    pub(crate) fn asks_unheard(&mut self, asker: &Asker) {
+        if self.just_answered.contains(asker) {
+            self.discard(asker);
+        }
+        self.asks(Some(asker));
     }
 
     /// `asker`'s question, to be shown.
     pub fn pose(&mut self, asker: Option<Asker>, question: Question) {
-        if let Some((_, again)) = self.hushed.iter_mut().find(|(of, _)| asker.as_ref() == Some(of)) {
+        self.asks(asker.as_ref());
+        if let Some((of, again)) = self.hushed.iter_mut().find(|(of, _)| asker.as_ref() == Some(of)) {
             *again = true;
+            self.kept.push((of.clone(), question));
             return;
         }
-        self.asks(asker.as_ref());
         let waiting = self.open.iter_mut().find(|o| o.shown.is_none() && asker.is_some() && o.asker == asker);
         if let Some(waiting) = waiting {
             waiting.question = question;
@@ -136,33 +159,56 @@ impl ScriptQuestions {
             of.heard = self.open.remove(again).heard;
         }
         if of.heard {
-            self.asks(of.asker.as_ref());
-            self.answers.push((of.asker, i32::try_from(index).unwrap_or(i32::MAX)));
+            self.answered((of.asker, of.question, i32::try_from(index).unwrap_or(i32::MAX)));
         }
         of.heard
     }
 
-    /// `GetButtonPressed`: `asker`'s answer, once.
-    pub(crate) fn take(&mut self, asker: Option<&Asker>) -> Option<i32> {
-        let at = self.answers.iter().position(|(of, _)| of.as_ref() == asker)?;
-        Some(self.answers.remove(at).1)
+    fn answered(&mut self, answer: UnreadAnswer) {
+        self.asks(answer.0.as_ref());
+        self.just_answered.extend(answer.0.clone());
+        self.answers.push(answer);
     }
 
-    /// Throws `asker`'s answer away. While it asks in every tick from here on, it is not shown again.
+    /// `GetButtonPressed`: `asker`'s answer, once.
+    pub(crate) fn take(&mut self, asker: Option<&Asker>) -> Option<i32> {
+        self.take_answer(asker).map(|(.., index)| index)
+    }
+
+    fn take_answer(&mut self, asker: Option<&Asker>) -> Option<UnreadAnswer> {
+        let at = self.answers.iter().position(|(of, ..)| of.as_ref() == asker)?;
+        Some(self.answers.remove(at))
+    }
+
+    /// Throws `asker`'s answer away and keeps the question. While it asks in every tick from here on, it is not shown again.
     pub(crate) fn discard(&mut self, asker: &Asker) {
-        if self.take(Some(asker)).is_some() && !self.hushed.iter().any(|(of, _)| of == asker) {
+        let Some((_, question, _)) = self.take_answer(Some(asker)) else { return };
+        self.kept.push((asker.clone(), question));
+        if !self.hushed.iter().any(|(of, _)| of == asker) {
             self.hushed.push((asker.clone(), false));
+        }
+    }
+
+    /// The kept questions of the askers that run whole now, which `whole` tells, are to be shown again.
+    pub fn ask_kept(&mut self, mut whole: impl FnMut(&Asker) -> bool) {
+        let (again, kept) = std::mem::take(&mut self.kept).into_iter().partition(|(of, _)| whole(of));
+        self.kept = kept;
+        for (asker, question) in again {
+            self.hushed.retain(|(of, _)| *of != asker);
+            self.pose(Some(asker), question);
         }
     }
 
     /// The end of a tick, after its questions: who did not ask again may be shown the next time.
     pub fn end_tick(&mut self) {
+        self.just_answered.clear();
         self.hushed.retain_mut(|(_, again)| std::mem::take(again));
     }
 
     /// Forgets what the askers `runs` does not hold for wait for; their boxes stay up.
     pub fn retain(&mut self, mut runs: impl FnMut(&Asker) -> bool) {
-        self.answers.retain(|(of, _)| of.as_ref().is_none_or(&mut runs));
+        self.answers.retain(|(of, ..)| of.as_ref().is_none_or(&mut runs));
+        self.kept.retain(|(of, _)| runs(of));
         for open in &mut self.open {
             open.heard = open.heard && open.asker.as_ref().is_none_or(&mut runs);
         }
@@ -172,7 +218,9 @@ impl ScriptQuestions {
     pub fn clear(&mut self) {
         self.open.clear();
         self.answers.clear();
+        self.kept.clear();
         self.hushed.clear();
+        self.just_answered.clear();
     }
 
     /// Every question without an answer, in the order they were asked.
@@ -187,32 +235,41 @@ impl ScriptQuestions {
         self.open.iter().enumerate().filter(move |(i, o)| o.heard && !o.asker.as_ref().is_some_and(|of| replaced(*i, of))).map(|(_, o)| o)
     }
 
-    /// Everything replaced by a save's: `open` ([`Self::unanswered`]) is to be shown again, `answers` are to be read. Askers
-    /// that `runs` does not hold for are left out: nobody would hear them.
+    /// Everything replaced by a save's: `open` ([`Self::unanswered`]) is to be shown again, `answers` are to be read, `kept`
+    /// ([`Self::kept`]) stay so until [`Self::ask_kept`]. Askers that `runs` does not hold for are left out: nobody would hear
+    /// them.
     pub fn restore(
         &mut self,
         open: Vec<(Option<Asker>, Question)>,
-        answers: Vec<(Option<Asker>, i32)>,
+        answers: Vec<UnreadAnswer>,
+        kept: Vec<(Asker, Question)>,
         mut runs: impl FnMut(&Asker) -> bool,
     ) {
         self.clear();
+        self.kept.extend(kept.into_iter().filter(|(of, _)| runs(of)));
         for (asker, question) in open {
             if asker.as_ref().is_none_or(&mut runs) {
                 self.pose(asker, question);
             }
         }
         // After the questions: asking drops the asker's answer, and of nobody's two boxes one can be answered already.
-        for (asker, index) in answers {
-            if asker.as_ref().is_none_or(&mut runs) {
-                self.asks(asker.as_ref());
-                self.answers.push((asker, index));
+        for answer in answers {
+            if answer.0.as_ref().is_none_or(&mut runs) {
+                self.answered(answer);
             }
         }
+        // One that asks in every tick had no box when it was saved.
+        self.hushed.extend(self.kept.iter().map(|(of, _)| (of.clone(), false)));
     }
 
     /// Every answer nobody read yet.
-    pub fn answers(&self) -> &[(Option<Asker>, i32)] {
+    pub fn answers(&self) -> &[UnreadAnswer] {
         &self.answers
+    }
+
+    /// The questions whose answer was thrown away, for a build that runs their askers whole.
+    pub fn kept(&self) -> &[(Asker, Question)] {
+        &self.kept
     }
 }
 

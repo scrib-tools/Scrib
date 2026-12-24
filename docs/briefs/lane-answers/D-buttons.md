@@ -91,7 +91,9 @@ box can hang a script: do 2 and 3 back to back.
 - **Answers without an asker** (results, console) and a script that reads `GetButtonPressed` but shows no box with buttons itself (known
   from its parsed calls): that script reads the last answer to an asker-less box, once. Everybody else reads only their own.
 - **No "yes" for a script that cannot finish:** a script with another call that does not run (`GlobalScripts::missing`: a shrine's
-  `Cast`) reads -1 always, logged once. The box shows, choosing does nothing, no offering is lost. It ends by itself once the call is bound.
+  `Cast`) reads -1 always, logged once. The box shows, choosing does nothing, no offering is lost. The question is
+  kept and saved: the first build that runs the call asks it again after a load. (Without that a script that asks only once would wait
+  for ever.)
 
 
 ## Built (2026-12-24): slices 1, 2 and 3
@@ -106,19 +108,24 @@ box can hang a script: do 2 and 3 back to back.
 - **Rest:** a -1 lets the script sleep; `GlobalScripts::answer` moves the version (decided by the agents, owner to confirm).
 - **Asked again in the frame of the click:** the same question keeps the answer, else a script asking in every tick would never hear one
   (decided by the agents, owner to confirm).
-- **A script that does not run whole** reads -1 and its answer is thrown away, not kept for a later build (decided by the agents, owner to confirm).
+- **A script that does not run whole** reads -1 and its answer is thrown away, not kept for a later build; its question is, see the end
+  (decided by the agents, owner to confirm).
 - **A box with one button** also closes with Back, a result's too (decided by the agents, owner to confirm).
 - **No test level:** no level carries an MWScript today (they come from content records and cells); it would need a new mechanism.
 
-**Slice 3 (saving), as built:** `mw/questions` v1 = `QuestionsSave { open: [(asker or none, text, buttons)], answers: [(asker or none, index)] }`
-(`mw_saves_bevy/src/questions.rs`), left out when both are empty; damaged, it refuses the save as every section but the picture does.
-- `GlobalScripts::{unanswered_questions, unread_answers, restore_questions}`. Restored: questions first, answers after (asking drops the
+**Slice 3 (saving), as built:** `mw/questions` v1 = `QuestionsSave { open: [(asker or none, text, buttons)], answers: [(asker or none,
+text, buttons, index)], kept: [(asker, text, buttons)] }` (`mw_saves_bevy/src/questions.rs`), left out when all are empty; damaged, it refuses the save as every section but the picture does.
+- `GlobalScripts::{unanswered_questions, unread_answers, kept_questions, restore_questions}`. Restored: questions first, answers after (asking drops the
   asker's answer, and of nobody's two boxes one may be answered already).
 - **Content changed:** an asker that no longer runs is dropped at the load, no box. A thing with another script than the saved one: its box
   may come up once, the new script does not hear it.
 - Tests with real saves: `mw_saves_bevy/src/job_tests/questions.rs`.
 
 ## After the review of slices 1 to 3 (2026-12-24)
+- Repaired: a script that asks once and does not run whole was left waiting for ever, even by a build that runs it. The question whose answer was
+  thrown away is kept (`ScriptQuestions::kept`), one per asker, in `mw/questions` v1 (changed before it was merged anywhere). The first tick after a
+  load asks it again if the script runs whole now (`ask_kept`); if not, it stays kept, without a box. A new question, a stop or another script drops it.
+- Repaired: a script that does not run whole and asks in every tick before it reads is not shown again either (`asks_unheard`).
 - Repaired: a box waits for the end of a fade (its first button answered to Enter behind the black of a load); a script that cannot finish and asks
   again while it reads -1 is not shown again as long as it asks in every tick (`ScriptQuestions::discard`, `end_tick`), or the player could never leave its box.
 - Open, for `docs/bugs.md`: a placed item whose script asks and lets itself be taken in the same run hands its variables to the carried stack but not its

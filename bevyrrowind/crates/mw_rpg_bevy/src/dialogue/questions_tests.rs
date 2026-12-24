@@ -177,17 +177,36 @@ fn a_box_waits_for_the_end_of_a_fade() {
     assert!(up(&app).is_some());
 }
 
-/// A script that cannot finish (a call of it does not run yet) hears no answer. One that asks again as long as it reads -1 must
-/// not bring its box back at every choice: the player could never leave it.
+/// A script that cannot finish (a call of it does not run yet) hears no answer. One that asks again as long as it reads -1, or
+/// in every tick before it reads, must not bring its box back at every choice: the player could never leave it.
 #[test]
 fn a_box_nobody_hears_does_not_come_back_for_ever() {
-    let text = "short b\nset b to GetButtonPressed\nif ( b == -1 )\nMessageBox \"Pay?\" \"Yes\" \"No\"\nelseif ( GetWeaponDrawn == 1 )\nset b to 0\nendif";
-    let mut app = app(records(&[("q_thing", text)], &[]), true);
-    frames(&mut app, 4);
-    assert_eq!(up(&app).expect("a box").2, 0);
-    assert!(choose(&mut app, 1));
-    for _ in 0..20 {
-        app.update();
+    let reads_first = "short b\nset b to GetButtonPressed\nif ( b == -1 )\nMessageBox \"Pay?\" \"Yes\" \"No\"\n\
+        elseif ( GetWeaponDrawn == 1 )\nset b to 0\nendif";
+    let asks_first = "short b\nMessageBox \"Pay?\" \"Yes\" \"No\"\nset b to GetButtonPressed\n\
+        if ( GetWeaponDrawn == 1 )\nset b to 0\nendif";
+    for text in [reads_first, asks_first] {
+        let mut app = app(records(&[("q_thing", text)], &[]), true);
+        frames(&mut app, 4);
+        assert_eq!(up(&app).expect("a box").2, 0);
+        assert!(choose(&mut app, 1));
+        for _ in 0..20 {
+            app.update();
+            assert_eq!(up(&app), None, "{text}");
+        }
     }
+}
+
+/// One that asks now and then is shown every time, though nobody read the last answer.
+#[test]
+fn a_script_that_cannot_finish_may_ask_later_again() {
+    let text = "short t\nset t to t + 1\nif ( t == 2 )\nMessageBox \"Locked.\" \"OK\"\nendif\n\
+        if ( t == 20 )\nMessageBox \"Locked.\" \"OK\"\nendif\nif ( GetWeaponDrawn == 1 )\nendif";
+    let mut app = app(records(&[("q_thing", text)], &[]), true);
+    frames(&mut app, 6);
+    assert!(choose(&mut app, 0));
+    frames(&mut app, 4);
     assert_eq!(up(&app), None);
+    frames(&mut app, 20);
+    assert!(up(&app).is_some());
 }

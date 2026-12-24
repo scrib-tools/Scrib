@@ -374,14 +374,17 @@ fn a_save_keeps_the_last_question_of_each_asker_and_all_of_nobodys() {
     assert_eq!(open, [(None, of("Two?")), (None, of("Three?")), (who("a"), of("New?"))]);
 
     let mut answers = questions.answers().to_vec();
-    answers.push((who("gone"), 0));
+    answers.push((who("gone"), of("Gone?"), 0));
+    // An answer thrown away leaves its question, unless its asker asks another one or is gone.
+    let thrown = ["kept", "a", "gone"].map(|id| (Asker::Global(id.into()), of("Thrown?")));
     let mut loaded = ScriptQuestions::default();
     loaded.pose(who("b"), of("The other game's?"));
     let mut with_gone = open.clone();
     with_gone.push((who("gone"), of("Gone?")));
-    loaded.restore(with_gone, answers, |asker| *asker != Asker::Global("gone".into()));
+    loaded.restore(with_gone, answers, thrown.to_vec(), |asker| *asker != Asker::Global("gone".into()));
     assert_eq!(loaded.unanswered().map(|o| (o.asker.clone(), o.question.clone())).collect::<Vec<_>>(), open);
-    assert_eq!(loaded.answers(), [(None, 1)]);
+    assert_eq!(loaded.answers(), [(None, of("One?"), 1)]);
+    assert_eq!(loaded.kept(), &thrown[..1]);
     let mut shown = Vec::new();
     loaded.show_due(|old, question| {
         assert_eq!(old, None);
@@ -399,7 +402,9 @@ fn a_script_that_does_not_run_whole_never_hears_a_yes() {
     show(&mut lever, ops, 1);
     lever.questions.answer(1, 0);
     assert_eq!(lever.tick(), [seen(-1.0)]);
-    assert_eq!(lever.questions.answers(), [], "nothing waits for a build that runs it whole");
+    assert_eq!(lever.questions.answers(), []);
+    let kept = Question { text: "Pull?".into(), buttons: vec!["Yes".into(), "No".into()] };
+    assert_eq!(lever.questions.kept(), [(Asker::Local(LocalKey::Placement(LEVER)), kept)], "a build that runs it whole asks again");
     let kept = ScriptReport::AnswerKept { script: "dq_lever".into(), missing: "GetWeaponDrawn".into() };
     assert_eq!(lever.reports.drain().iter().filter(|r| **r == kept).count(), 1, "said once");
 }

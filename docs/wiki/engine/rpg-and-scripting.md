@@ -217,10 +217,12 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   `bevyrrowind/crates/mw_rpg/src/questions.rs` (`ScriptQuestions`, owned by `GlobalScripts`), the screen's side in
   `mw_rpg_bevy/src/dialogue/questions.rs`. Each asker (global, placed object, carried stack) reads the button of its own box, once;
   every other read is -1. One box per asker: the same question keeps it, another replaces it. A script that only reads hears
-  the answers to dialogue results' and the console's boxes. A script with another call that does not run yet always reads -1.
+  the answers to dialogue results' and the console's boxes. A script with another call that does not run yet always reads -1:
+  its answer is thrown away, its question kept (`ScriptQuestions::kept`) and saved, and the first tick after a load asks it again
+  if the script runs whole by then (`ask_kept`). While such a script asks in every tick, its box does not come back.
   The answer moves the scripts' version, so a sleeping asker hears it in the next tick. A stopped asker's box stays, unheard.
-  A load and leaving the world drop questions and boxes (`MessageBoxes::clear`); a save keeps the unanswered questions and the
-  unread answers (`mw/questions`, saves.md), and `GlobalScripts::restore_questions` asks again after the load.
+  A load and leaving the world drop questions and boxes (`MessageBoxes::clear`); a save keeps the unanswered questions, the
+  unread answers and the kept questions (`mw/questions`, saves.md), and `GlobalScripts::restore_questions` asks again after the load.
 - **Global MWScripts** (DQ-4, 2026-11-25): `mw_rpg_bevy/src/dialogue/global_scripts.rs` `GlobalScripts` parses every
   SCPT once at new game, starts `main` then SSCR in record order, ticks every `FixedUpdate` through `mw_rpg::ScriptHost`
   (`script_host.rs`), applies ops with `Rpg::apply`. Saved as `mw/scripts` (`mw_saves_bevy`). `scriptid.var` reads and

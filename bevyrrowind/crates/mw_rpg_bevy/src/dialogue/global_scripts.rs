@@ -43,7 +43,7 @@ use bevy_time::Time;
 use mw_script::InstanceHost as _;
 use mw_rpg::{
     ActivationFlags, AnswerRule, Asker, GameView, NoSheets, Question, ResultEffect, ScriptHost, ScriptQuestions, ScriptReports, Target,
-    UseRule, UseVerb, WorldEnv,
+    UnreadAnswer, UseRule, UseVerb, WorldEnv,
 };
 use mw_script::ast::VarType;
 use mw_script::{
@@ -514,15 +514,22 @@ impl GlobalScripts {
 
     /// The answers a save keeps: those nobody read yet.
     #[must_use]
-    pub fn unread_answers(&self) -> Vec<(Option<Asker>, i32)> {
+    pub fn unread_answers(&self) -> Vec<UnreadAnswer> {
         self.questions.answers().to_vec()
     }
 
-    /// A save's [`Self::unanswered_questions`] and [`Self::unread_answers`], after [`Self::load`]: their boxes come up in the
-    /// next frame, the answers are read in the next tick. What a script asked that did not come back is dropped.
-    pub fn restore_questions(&mut self, open: Vec<(Option<Asker>, Question)>, answers: Vec<(Option<Asker>, i32)>) {
+    /// The questions a save keeps for a build that runs their scripts whole ([`ScriptQuestions::kept`]).
+    #[must_use]
+    pub fn kept_questions(&self) -> Vec<(Asker, Question)> {
+        self.questions.kept().to_vec()
+    }
+
+    /// A save's [`Self::unanswered_questions`], [`Self::unread_answers`] and [`Self::kept_questions`], after [`Self::load`]:
+    /// the boxes come up in the next frame, the answers are read in the next tick, which also asks the kept ones again whose
+    /// scripts run whole now. What a script asked that did not come back is dropped.
+    pub fn restore_questions(&mut self, open: Vec<(Option<Asker>, Question)>, answers: Vec<UnreadAnswer>, kept: Vec<(Asker, Question)>) {
         let (globals, locals) = (&self.instances, &self.locals);
-        self.questions.restore(open, answers, |asker| hears(globals, locals, asker));
+        self.questions.restore(open, answers, kept, |asker| hears(globals, locals, asker));
         self.version += u64::from(!self.questions.answers().is_empty());
     }
 
@@ -601,6 +608,14 @@ impl GlobalScripts {
         // Another script than the one that was saved under this key (a load under other content) did not ask its questions.
         let gone = &self.locals.gone;
         self.questions.retain(|asker| !matches!(asker, Asker::Local(key) if fresh.contains(key) || gone.contains(key)));
+        let (locals, missing) = (&self.locals, &self.missing);
+        self.questions.ask_kept(|asker| {
+            let script = match asker {
+                Asker::Global(id) => Some(id.as_str()),
+                Asker::Local(key) => locals.script(*key),
+            };
+            script.is_some_and(|script| !missing.contains_key(script))
+        });
         for key in fresh {
             let LocalKey::Placement(placement) = key else { continue };
             for (name, value) in take_seeds(rpg, placement) {

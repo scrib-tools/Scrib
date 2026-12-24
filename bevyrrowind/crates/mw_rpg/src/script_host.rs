@@ -472,9 +472,13 @@ impl Host for ScriptHost<'_> {
             .collect();
         let asker = self.asker();
         if self.run.message_box(format, &args, Some(asker.clone()))
-            && let Some((questions, _)) = &mut self.questions
+            && let Some((questions, rule)) = &mut self.questions
         {
-            questions.asks(Some(&asker));
+            if rule(&self.script).barred.is_some() {
+                questions.asks_unheard(&asker);
+            } else {
+                questions.asks(Some(&asker));
+            }
         }
     }
 
