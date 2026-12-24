@@ -32,9 +32,11 @@ panel of `talk-lab`. All its numbers are guesses, nobody has seen it: check DJ-8
    (`ComputedNode::content_size`, 410 px for rows of 160). Found while drawing the mark, which measures the rows themselves. Of all lists, so for `menu`.
 
 ## State
-In `claude/ui` since 25 December; the second slice about 05:30 Bangkok. Green here: all of `sf_ui_screens` after the last merge (creation); before it, on the same talk code,
-the `dialogue` tests of `mw_rpg_bevy` (285), the theme tests of `mw_boot_bevy` (36), clippy of `sf_ui_screens`. CI never ran. Pictures (theme quiet, before the last
-merge) name no fault: five of the talk, two of the quick replies. Nobody has played it.
+In `claude/ui`: the talk, the quick replies, and since 06:35 Bangkok the camera. Green here on the merge before the character sheet (after it only compiled):
+clippy of `sf_camera(_bevy)`, `mw_player_bevy`, `mw_rpg_bevy`; `tests_talk`, the dialogue, clip and idle tests of `sf_ui_screens`, `talk_camera` and
+`dialogue::tests`. One merge earlier: `talk_lab`, `tests_zoom`. The catalog's test: two merges earlier. CI never ran on it. Nobody has seen the camera.
+Seen on the way, not mine: `node tools/content-census.mjs --check` (a CI check) is red in `claude/ui`: four sound names in `sf_ui_screens/src/feel.rs:20-23`, for `menu`.
 **To try:** quick replies: let a guard greet you, look at the plate under the words, press 1 to 3, or wait: it fades. The talk: talk to anyone; in the level `talk-lab` the panel has the switch for the bar. Persuade: try twice in a row, then press Barter. By pad: up from the first topic, then left and right.
 Named by the owner, closed: persuasion is apart from the topics. Barter and training have their own line here; their screens are lane `answers`.
-**Next for this lane:** nothing of the talk but the points under "Open"; then its unfinished row.
+The camera: scene `level-talk-lab`, or anyone, in third person, on the persuasion page too.
+**Next for this lane:** what DJ-8a finds; then the points under "Open".
