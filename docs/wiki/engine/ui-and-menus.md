@@ -234,7 +234,7 @@ Cells are `ui.inventory.cell_px` of a 1080 px high screen and scale with it (`In
   the class `owned` on both (`mw_crime_bevy` `say_owned` sets it); its pane shows contents / limit. A move in is asked of
   `mw_rpg_bevy/src/inventory.rs` `can_store`; a refusal is a toast with the game's message.
 - **Item size** is a player option: `bevyrrowind/base/ui/options.ron`, rows whose id is a tunable's name
-  (`mw_rpg_bevy/src/player_options.rs`); one more such option is one more row and its words. Benchmark and screenshot runs insert `IgnoreKeptOptions`
+  (`mw_rpg_bevy/src/player_options.rs` gives the rows, `sf_ui_bevy/src/tunable_rows.rs` `TunableRowsPlugin` sets the tunables, for any game); one more such option is one more row and its words. Benchmark and screenshot runs insert `IgnoreKeptOptions`
   (`mw_exterior_bevy/src/exterior.rs`, the graphics page's condition): no row's kept value applies at start there.
 - **Key glyphs** follow the keyboard (`KeyQ` reads A on AZERTY): `Keymap::key_names`, filled by `sf_ui_bevy/src/device.rs`
   `read_key_names` (Windows layout, real window only) and `learn_key_name`; use `Keymap::glyph` / `input_glyph`, never `sf_ui::glyph`.
