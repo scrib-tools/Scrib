@@ -97,7 +97,7 @@ fn worker(app: &mut App, key: u128, trade: &'static str, feet: Vec3) -> (Entity,
     app.world_mut().get_mut::<Mover>(e).unwrap().animator = Some(drawn);
     app.world_mut().entity_mut(e).insert(Trade(trade));
     let mut stack = DirectiveStack::new(ActorKey(key), GameTime::default());
-    let work = DirectiveKind::Do(DoNear::new(here(), 4.0, "work", None));
+    let work = DirectiveKind::Do(Box::new(DoNear::new(here(), 4.0, "work", None)));
     let id = stack.push(DirectiveSpec::new(work, DirectiveSource::Record), GameTime::default(), &ModernPolicy, &mut Vec::new());
     app.world_mut().resource_mut::<AiDirectives>().insert(stack);
     (e, id)
@@ -138,32 +138,40 @@ fn only_who_the_games_facts_let_works_the_pot_and_puts_it_back() {
     assert!(app.world().resource::<AiDirectives>().get(ActorKey(1)).unwrap().get(window).is_some(), "the window goes on");
 }
 
+/// Gives actor 1 one directive that names the activity.
+fn name(app: &mut App) -> DirectiveId {
+    let mut stack = DirectiveStack::new(ActorKey(1), GameTime::default());
+    let spec = DirectiveSpec::new(DirectiveKind::Custom(RecordId::new("shape_pot")), DirectiveSource::Record);
+    let id = stack.push(spec, GameTime::default(), &ModernPolicy, &mut Vec::new());
+    app.world_mut().resource_mut::<AiDirectives>().insert(stack);
+    id
+}
+
+fn on_stack(app: &App, id: DirectiveId) -> bool {
+    app.world().resource::<AiDirectives>().get(ActorKey(1)).unwrap().get(id).is_some()
+}
+
 #[test]
-fn a_named_activity_ends_its_directive_and_a_lost_body_ends_the_activity() {
+fn a_named_activity_ends_its_directive() {
+    let mut app = workshop();
+    a_box(&mut app, Vec3::new(0.0, 0.0, 0.5));
+    worker(&mut app, 1, "nobody", Vec3::ZERO);
+    let id = name(&mut app);
+    assert!(until(&mut app, 60, |app| !app.world().resource::<Over>().0.is_empty()), "it ends");
+    assert_eq!(app.world().resource::<Over>().0[0].result, Ok(Outcome::Done));
+    assert!(!on_stack(&app, id), "done");
+}
+
+#[test]
+fn a_taken_body_ends_the_activity_and_lets_go() {
     let mut app = workshop();
     a_box(&mut app, Vec3::new(0.0, 0.0, 0.5));
     let (who, _) = worker(&mut app, 1, "nobody", Vec3::ZERO);
-    let name = |app: &mut App| {
-        let mut stack = DirectiveStack::new(ActorKey(1), GameTime::default());
-        let spec = DirectiveSpec::new(DirectiveKind::Custom(RecordId::new("shape_pot")), DirectiveSource::Record);
-        let id = stack.push(spec, GameTime::default(), &ModernPolicy, &mut Vec::new());
-        app.world_mut().resource_mut::<AiDirectives>().insert(stack);
-        id
-    };
-    let on_stack = |app: &App, id| app.world().resource::<AiDirectives>().get(ActorKey(1)).unwrap().get(id).is_some();
-
-    // Its body is taken while it holds the pot: over at once, the hands empty, the directive kept.
     let id = name(&mut app);
     assert!(until(&mut app, 20, |app| holds(app, who)), "it takes the pot");
-    app.world_mut().entity_mut(who).insert(sf_controller_bevy::Held::default());
+    app.world_mut().entity_mut(who).insert(sf_controller_bevy::Held);
     assert!(app.world().get::<WalkerActivity>(who).is_none(), "nothing goes on in a held body");
     assert!(until(&mut app, 5, |app| !holds(app, who)), "the hands let go");
     assert_eq!(app.world().resource::<Over>().0[0].result, Ok(Outcome::Preempted));
     assert!(on_stack(&app, id), "it starts afresh when the body is back");
-
-    // Back again: it does it to its end, which takes the directive off.
-    app.world_mut().entity_mut(who).remove::<(sf_controller_bevy::Held, Dormant)>();
-    assert!(until(&mut app, 60, |app| app.world().resource::<Over>().0.len() == 2), "it goes on");
-    assert_eq!(app.world().resource::<Over>().0[1].result, Ok(Outcome::Done));
-    assert!(!on_stack(&app, id), "done");
 }

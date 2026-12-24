@@ -99,11 +99,6 @@ impl Mannerisms {
         Self { person: Person::new(key, at), check_s: 0.0, able: None, busy_since_s: None, worked_s: None, glance_after_s: 0.0 }
     }
 
-    /// How fast this person plays a clip, 1 = as recorded.
-    pub(crate) fn pace(&self, set: &MannerismSettings) -> f32 {
-        self.person.pace(&set.habits)
-    }
-
     /// Whether its gestures stand in for Morrowind's Idle2-9 (module docs), on its `body` as it is now.
     #[must_use]
     pub fn replace_idles(&self, body: &WalkerBody) -> bool {

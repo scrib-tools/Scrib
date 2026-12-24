@@ -34,13 +34,16 @@ impl CompileSource for OneClip {
     }
 }
 
-/// A body whose one full-body clip is the sitting loop of the chair below.
+/// A body whose one full-body clip is the sitting loop of the chair below; its arms reach.
 pub(crate) fn animator() -> Animator {
     let skeleton = biped();
     let src = gait(&skeleton, "walk", 1.0, 1.4, 0.5, 0.6, &[("thigh_l", "foot_l", 0.0), ("thigh_r", "foot_r", 0.5)]);
     let clip = cook_clip(&skeleton, &src, &ClipRules::default(), &CookSettings::default()).unwrap();
     let ron = format!(
-        r#"(nodes: {{"walk": Clip(clip: "walk"), "full_slot": Slot(slot: "{POSE_SLOT}", input: "walk")}}, layers: [(node: "full_slot")], slot_clips: ["seat.stool.b48.loop"])"#
+        r#"(nodes: {{"walk": Clip(clip: "walk"), "full_slot": Slot(slot: "{POSE_SLOT}", input: "walk")}}, layers: [(node: "full_slot")], slot_clips: ["seat.stool.b48.loop"],
+            limbs: [(name: "arm_l", joints: [Joint("upperarm_l"), Joint("forearm_l"), Joint("hand_l")]),
+                (name: "arm_r", joints: [Joint("upperarm_r"), Joint("forearm_r"), Joint("hand_r")]),
+            ], procedural: [LimbIk(limb: "arm_l", target: "hand_l"), LimbIk(limb: "arm_r", target: "hand_r")])"#
     );
     let graph = compile_str("person", &ron, &skeleton, &mut OneClip(clip.clone())).unwrap();
     let clips = graph.clips.iter().map(|_| Arc::new(clip.clone())).collect();

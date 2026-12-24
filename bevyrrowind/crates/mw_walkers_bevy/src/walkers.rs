@@ -457,7 +457,6 @@ pub use sf_physics_bevy::body_block::BodySpace as ActorSpace;
 
 /// NPC held props (IN9): the engine's host ([`sf_people_bevy::npc_hold`]) and what the walkers' other hosts do to it.
 pub fn add_held(app: &mut App) {
-    use sf_physics_bevy::PhysicsSystems;
     sf_people_bevy::npc_hold::add(app);
     sf_people_bevy::body_lost::add_empty_hands(app);
     app.add_systems(FixedUpdate, crate::performer::turn_at_once.after(ControllerSystems::Drive).before(ControllerSystems::Step));

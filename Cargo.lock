@@ -9708,6 +9708,7 @@ dependencies = [
  "sf_anim_bevy",
  "sf_anim_graph",
  "sf_bake",
+ "sf_calendar",
  "sf_controller",
  "sf_controller_bevy",
  "sf_coords",
