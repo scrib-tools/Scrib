@@ -3,6 +3,7 @@
 use bevy_ecs::system::RunSystemOnce;
 use sf_interaction_bevy::rebuild_interaction_data;
 use sf_interaction_bevy::sf_interaction::data::{Vocabulary, register_kinds};
+use sf_controller::ProbeQuery;
 use sf_records::{RecordDb, RecordFormat, apply_record_file};
 
 use super::*;
@@ -115,4 +116,42 @@ fn without_physics_nothing_has_a_body() {
     let placed = build(&mut world);
     assert!(placed.iter().all(|p| p.body.is_none()));
     assert_eq!(placed[2].kind, PlacedAs::Mover, "a prop stands still");
+}
+
+const HILL: &str = r#"(name: "hill", cameras: [(name: "all", eye: (5.0, 5.0, 5.0), target: (0.0, 0.0, 0.0))], objects: [],
+    land: Some((size: (8.0, 8.0), height: 1.0, cell: 2.0, rocks: [(at: (1.0, 1.0), up: 0.5, half: (0.5, 0.5))], ground_layer: Some("grass"), rock_layer: Some("stone"))), land_draw: DRAW)"#;
+
+fn build_land(world: &mut World, draw: &str) -> Vec<Entity> {
+    let level = Level::parse(&HILL.replace("DRAW", draw)).expect("the level parses");
+    world.run_system_once(move |mut host: LevelHost| host.place_land(&level, &ws())).expect("it is built")
+}
+
+#[test]
+fn a_land_left_and_entered_again_stands_there_once() {
+    let mut world = world();
+    let built = build_land(&mut world, "Mesh");
+    assert_eq!((built.len(), bodies(&world)), (2, 2), "the ground and its rock");
+    let entry = world.resource::<WorldspaceRegistry>().get(&ws()).expect("its worldspace");
+    for e in &built {
+        assert_eq!(world.get::<ChildOf>(*e).map(ChildOf::parent), Some(entry.root));
+    }
+    let height = |world: &mut World| {
+        let from = WorldPos::from_f64(glam::DVec3::new(-2.0, 9.0, -2.0));
+        let mut physics = world.resource_mut::<Physics>();
+        let world = physics.world_mut(&ws()).expect("its physics");
+        world.refresh_queries();
+        world.probe(Layer::STATIC).cast(&ProbeQuery::ray(from, Vec3::NEG_Y, 20.0)).map(|(_, hit)| hit.distance)
+    };
+    let first = height(&mut world).expect("there is ground");
+    world.run_system_once(take_down).expect("it is taken down");
+    assert_eq!((bodies(&world), height(&mut world)), (0, None), "nothing of it is left");
+    build_land(&mut world, "Mesh");
+    assert_eq!((bodies(&world), height(&mut world)), (2, Some(first)), "not a second set");
+}
+
+#[test]
+fn a_land_drawn_as_terrain_is_left_to_its_host() {
+    let mut world = world();
+    assert!(build_land(&mut world, "Terrain").is_empty());
+    assert_eq!(bodies(&world), 0);
 }

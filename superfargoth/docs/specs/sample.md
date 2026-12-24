@@ -263,8 +263,8 @@ Found only in the game part, so every new game writes it again. Numbers stay (ot
    here `src/player.rs:54`). Its controls are the engine's (2).
 2. **Bindings: gone,** `sf_player_bevy` (`src/lib.rs:40`, `:69`, `Rebind` `:104`) and `sf_ui_bevy::bind_action`. What stays a game's own is its list of actions and default keys
    (`mw_controls_bevy/src/lib.rs:73` `Control`; here `src/controls.rs:18`, `controls.toml`). Keys that are not the body's: 24.
-3. **Level host: the engine has it for objects** (`sf_level_bevy/src/place.rs`, `LevelHost`: meshes, the metre grid, colliders, doors, dynamic props under a worldspace root;
-   the other game uses it). Still a game's own: a level's `land` (`mw_exterior_bevy/src/level/land.rs` `spawn`). The sample does not use the host yet (`src/lib.rs` `collide`,
+3. **Level host: the engine has it** (`sf_level_bevy/src/place.rs`, `LevelHost`: meshes, the metre grid, colliders, doors, dynamic props, greybox land under a worldspace root;
+   the other game uses it). Still a game's own: a land's water and terrain (`mw_exterior_bevy/src/level/{land,terrain}.rs`). The sample does not use the host yet (`src/lib.rs` `collide`,
    `src/view.rs` `draw_level`, where dynamic props stand still): it has no worldspace root.
 4. **Movement feel as tunables:** the framework's speeds and gravity are plain defaults; the game part has constants (`mw_player_bevy/src/feel.rs:19`; here `src/tunables.rs:84`).
 5. **Capsule feed:** the engine feeds only `Mover`s; bodies push, and doors stop for, an action-driven character only if the host writes its `CharacterCapsule`

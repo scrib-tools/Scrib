@@ -1,6 +1,6 @@
 //! A level in the world: each object's mesh (a metre grid in its colour), its collider, a door's leaf, a dynamic prop's
-//! body, all under the root of the level's worldspace. [`LevelHost`] builds them and says what each object became
-//! ([`PlacedObject`]); what a host's own records or crates ask of an object it adds from that list.
+//! body, and its land with its rocks, all under the root of the level's worldspace. [`LevelHost`] builds them and says what
+//! each object became ([`PlacedObject`]); what a host's own records or crates ask of an object it adds from that list.
 //!
 //! Drawing needs the mesh, material and image assets; without one of them (a run without a window) the objects stand there
 //! undrawn. Without physics nothing has a body, and a prop stands still.
@@ -17,12 +17,12 @@ use bevy_image::{Image, ImageAddressMode, ImageFilterMode, ImageSampler, ImageSa
 use bevy_mesh::{Indices, Mesh, Mesh3d, PrimitiveTopology};
 use bevy_pbr::{MeshMaterial3d, StandardMaterial};
 use bevy_render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-use glam::Vec3;
+use glam::{Quat, Vec3};
 use sf_controller::{CollisionMesh, SurfaceId, SurfaceNames};
 use sf_controller_bevy::Surfaces;
 use sf_coords::{WorldPos, WorldTransform};
 use sf_interaction_bevy::{DoorBodies, DoorBody, DoorPivot, InteractionData, Mover, Movers, Resolved};
-use sf_level::{Level, Material, MeshData, Object, Shape};
+use sf_level::{Land, LandDraw, Level, Material, MeshData, Object, Shape};
 use sf_physics::{BodyDesc, BodyId, BodyKind, Layer, MeshShape, ShapeRef};
 use sf_physics_bevy::{Physics, PhysicsBody};
 use sf_world::WorldspaceId;
@@ -198,10 +198,41 @@ impl LevelHost<'_, '_> {
         placed
     }
 
+    /// The greybox ground and rocks of `level`'s land, in the worldspace `ws`, with their colliders; an entity for each of its
+    /// [`pieces`]. None for a level without a land, or one whose land is terrain (`LandDraw::Terrain`): that is its host's.
+    pub fn place_land(&mut self, level: &Level, ws: &WorldspaceId) -> Vec<Entity> {
+        let Some(land) = level.land.as_ref().filter(|_| level.land_draw == LandDraw::Mesh) else { return Vec::new() };
+        let entry = self.registry.ensure(&mut self.commands, ws);
+        let mut brush = Paint::new(self.meshes.as_deref_mut(), self.materials.as_deref_mut(), self.images.as_deref_mut());
+        let (cell, transform) = to_grid(WorldPos::ORIGIN);
+        let (mut entities, mut fixed) = (Vec::with_capacity(land.rocks.len() + 1), Vec::new());
+        for (name, colour, data) in pieces(land) {
+            if let Some(physics) = self.physics.as_deref_mut() {
+                let mesh = CollisionMesh { positions: data.positions.clone(), triangles: data.triangles(), surfaces: vec![SurfaceId::DEFAULT; data.indices.len() / 3] };
+                if let Some(shape) = MeshShape::new(&mesh) {
+                    let pose = WorldTransform { pos: WorldPos::ORIGIN, rotation: Quat::IDENTITY, scale: Vec3::ONE };
+                    fixed.push((ws.clone(), physics.insert(ws, &BodyDesc::fixed(pose, ShapeRef::Mesh(shape), Layer::STATIC))));
+                }
+            }
+            let mut spawned = self.commands.spawn((Name::new(name), LevelObject, cell, transform, RenderLayers::layer(entry.layer), ChildOf(entry.root)));
+            if let Some(brush) = &mut brush {
+                spawned.insert(brush.draw(&data, colour));
+            }
+            entities.push(spawned.id());
+        }
+        self.keep(fixed);
+        entities
+    }
+
     /// Lists `bodies` for [`take_down`].
     fn keep(&mut self, bodies: Vec<(WorldspaceId, BodyId)>) {
         self.commands.queue(move |world: &mut World| world.get_resource_or_init::<FixedBodies>().0.extend(bodies));
     }
+}
+
+/// The land's pieces: the ground, then each rock, in world metres.
+pub fn pieces(land: &Land) -> impl Iterator<Item = (String, Material, MeshData)> + '_ {
+    std::iter::once(("land".to_owned(), land.material, land.mesh())).chain(land.rocks.iter().enumerate().map(|(i, r)| (format!("rock {i}"), land.rock_material, land.rock_mesh(r))))
 }
 
 /// What [`LevelHost`] cannot do without.

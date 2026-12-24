@@ -1,29 +1,28 @@
 # Level host: a level's objects are placed by the engine
 
-Row `level-host`, branch `claude/after-level-host` (on `claude/after-sample`). **Slice a of four is done; b, c, d are not started.** Stopped on the context
-limit. CI never ran. Nobody has seen the game or the sample run with it.
+Row `level-host`, branch `claude/after-level-host` (on `claude/after-sample`). **Slices a and b of four are done; c is being built, d is not started.** CI never ran. Nobody has seen the game or the sample run with it.
 
 ## Built
 `sf_level_bevy/src/place.rs` (moved out of `mw_exterior_bevy/src/level.rs` `spawn`): `LevelHost` (system parameter), `place(level, worldspace)` puts every object under the
 worldspace's root: mesh and metre grid, collider, door leaf, mover, dynamic prop. It returns one `PlacedObject` per object (index, entity, name, kind, triangles, point, body).
 `take_down` removes the fixed bodies. Without the mesh, material and image assets nothing is drawn and everything else works; without physics nothing has a body.
 
+`place_land(level, worldspace)` (b, moved out of `mw_exterior_bevy/src/level/land.rs`): the greybox ground and rocks of a `Mesh` land, one entity each. Its colliders are on
+the same list as the fixed bodies, so a level left and entered again no longer stands on them twice. The water solve and terrain stay in the game.
+
 The game's `spawn` calls it and adds its own from the list: aim list, `LampShadowMobility`, `NoSurfaceShelter`, `LevelHeld`, dummies, log line. The two marks stay with the game:
 `sf_surface_bevy` and `sf_sky_bevy` are heavy, and `sf_level_bevy` needs neither. Nothing should differ in the game.
 
 **To try it:** `touch-lab` (doors, movers, props, aiming); leave to the main menu, start again, aim at an object.
 
-**Tests passed (Linux):** `sf_level_bevy` 5 (4 new, made-up yard), `sf_level` 40, `sf_sample` 106 (2 ignored), `mw_exterior_bevy` `level::` 269 (15 ignored, assertions unchanged);
+**Tests passed (Linux):** `sf_level_bevy` 7 (made-up yard and hill), `sf_level` 40, `sf_sample` 106 (2 ignored), `mw_exterior_bevy` `level::` 269 (15 ignored, assertions unchanged);
 clippy on `sf_level_bevy` and `mw_exterior_bevy`; both censuses, wiki refs. Not run: the rest of `mw_exterior_bevy`, `cargo deny`, hakari (`sf_level_bevy` gained
 workspace dependencies only, no new crate).
 
 ## Limits
-- A level's `land` is still the game's (`level/land.rs` `spawn`). Its colliders are in no list, so a level with land that is left and entered again stands on them twice; it did before.
 - The sample does not use the host: its props stand still, it draws its level itself, and it cannot open the game's levels. No water is drawn there.
 
 ## Next
-- **b, land:** move `pieces` and the `LandDraw::Mesh` half of `spawn` into `place.rs` as a second method; return the entities (the game marks them `Static` and `NoSurfaceShelter`); give the
-  colliders to `LevelHost::keep`. `terrain_tests.rs:200` runs `land::run_spawn_once` and counts meshes and bodies.
 - **c, the sample on the host:** it needs a worldspace root. Found while reading, not tried:
   - `write_back` (`sf_physics_bevy/src/lib.rs:404`) and `Mover` need `CellCoord`; `WorldspaceRegistry::ensure` makes the root and its `OriginProxy`.
   - `assign_origins` (`sf_world_bevy/src/worldspace.rs`) gives the proxy the `FloatingOrigin`, but is private and only `WorldStreamingPlugin` adds it (`PostStartup`, `PostUpdate`,
@@ -40,5 +39,5 @@ Into `origin/main` (01880ee3e): clean. Into `origin/claude/after-hosts` (5056ebc
 without this commit, they come from `claude/after-sample`.
 
 ## Lines for others
-- CHANGELOG: "2026-12-24: a level's objects are placed by the engine (`sf_level_bevy::place`); the game adds only its own marks (level-host, a)."
-- ROADMAP: `level-host` `[~]`: a done; land, the sample and the game's levels in the sample open.
+- CHANGELOG: "2026-12-24: a level's objects and greybox land are placed by the engine (`sf_level_bevy::place`); the game adds only its own marks. A level with land left and entered again has one ground, not two (level-host, a, b)."
+- ROADMAP: `level-host` `[~]`: a, b done; the sample and the game's levels in the sample open.
