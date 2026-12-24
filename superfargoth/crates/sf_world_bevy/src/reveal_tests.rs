@@ -475,7 +475,7 @@ fn without_a_renderer_a_reveal_does_not_wait_for_pipelines() {
     for _ in 0..SETTLE_FRAMES + 2 {
         app.update();
     }
-    assert!(app.world().resource::<crate::ResidentWarmup>().requested() > 0, "the shown mesh was asked for");
+    assert!(app.world().resource::<ResidentWarmup>().requested() > 0, "the shown mesh was asked for");
     assert!(app.world().resource::<Statuses>().0.iter().any(|s| s.open), "and nothing waits for it");
     let last = app.world().resource::<RevealGate>().last_reveal().expect("a reveal").clone();
     assert_eq!(last.capped, None);
