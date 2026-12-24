@@ -16,10 +16,11 @@ use bevy::render::texture::ManualTextureViews;
 use bevy::time::TimeUpdateStrategy;
 use bevy::ui::UiScale;
 use bevy::window::{PrimaryWindow, WindowEvent};
+use mw_game_core::player::{PlayerBody, PlayerMode};
 use sf_action::{ActionState, BASE_RULES, CharacterId, CharacterParams, RuleKey, RuleSet, SlotInfo, SlotTable};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionRules};
 use sf_calendar::CalendarView;
-use sf_camera_bevy::{CameraFrame, SfCameraPlugin};
+use sf_camera_bevy::{CameraFrame, PlayerCamera, SfCameraPlugin};
 use sf_controller::{GroundHit, GroundProbe, Locomotion, MoverParams, ProbeQuery};
 use sf_coords::{WorldPos, WorldTransform};
 use sf_held_page_bevy::{HeldPagePlugin, HeldPageSystems, HolderStruck, PageInHands, PageTaken};
@@ -29,7 +30,7 @@ use sf_interaction_bevy::{
     ActiveUse, HeldProp, HolderBody, HolderBones, InteractionPlugin as ObjectUsePlugin, ObjectUseData, ObjectUser, UseClock, UseProp, rebuild_object_use_data,
 };
 use sf_physics_bevy::HeldAttach;
-use sf_records::{RecordDb, RecordFormat, apply_record_file};
+use sf_records::{RecordDb, RecordFormat, RecordId, apply_record_file};
 use sf_rpg::{EntryDraft, GameTime, RpgCommand, StageFlags};
 use sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
 use sf_ui::{L10nSource, LanguageIdentifier, Localizer};
@@ -57,16 +58,16 @@ impl GroundProbe for Air {
     }
 }
 
-struct Game {
-    app: App,
-    body: Entity,
+pub(crate) struct Game {
+    pub(crate) app: App,
+    pub(crate) body: Entity,
     camera: Entity,
     pad: Entity,
 }
 
 impl Game {
     /// In play with `journal.hand.enabled` as asked, the interface at `ui_scale`.
-    fn new(in_hand: bool, ui_scale: f32) -> Self {
+    pub(crate) fn new(in_hand: bool, ui_scale: f32) -> Self {
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, TransformPlugin, AssetPlugin::default(), ImagePlugin::default(), bevy::image::TextureAtlasPlugin))
             .add_plugins((WindowPlugin { primary_window: None, ..default() }, CameraProjectionPlugin, bevy::text::TextPlugin, bevy::ui::UiPlugin))
@@ -122,23 +123,23 @@ impl Game {
         game
     }
 
-    fn frames(&mut self, n: usize) {
+    pub(crate) fn frames(&mut self, n: usize) {
         (0..n).for_each(|_| self.app.update());
     }
 
-    fn switch(&mut self, on: bool) {
+    pub(crate) fn switch(&mut self, on: bool) {
         self.app.world_mut().write_message(SetTunable::new("journal.hand.enabled", if on { "true" } else { "false" }, SetBy::Console));
         self.frames(4);
     }
 
-    fn key(&mut self, key: KeyCode) {
+    pub(crate) fn key(&mut self, key: KeyCode) {
         self.app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(key);
         self.frames(1);
         self.app.world_mut().resource_mut::<ButtonInput<KeyCode>>().release(key);
         self.frames(4);
     }
 
-    fn tap(&mut self, button: GamepadButton) {
+    pub(crate) fn tap(&mut self, button: GamepadButton) {
         for down in [true, false] {
             let mut pad = self.app.world_mut().get_mut::<Gamepad>(self.pad).unwrap();
             if down { pad.digital_mut().press(button) } else { pad.digital_mut().release(button) }
@@ -148,30 +149,30 @@ impl Game {
         self.frames(4);
     }
 
-    fn is_open(&self, id: &str) -> bool {
+    pub(crate) fn is_open(&self, id: &str) -> bool {
         self.app.world().resource::<ScreenStackRes>().0.is_open(id)
     }
 
-    fn pauses(&self) -> bool {
+    pub(crate) fn pauses(&self) -> bool {
         self.app.world().resource::<ScreenStackRes>().0.pauses_game()
     }
 
-    fn character(&mut self) -> Mut<'_, ActionCharacter> {
+    pub(crate) fn character(&mut self) -> Mut<'_, ActionCharacter> {
         self.app.world_mut().get_mut(self.body).unwrap()
     }
 
     /// The layout and the camera of each journal there is.
-    fn journals(&mut self) -> Vec<(JournalLayout, Option<Entity>)> {
+    pub(crate) fn journals(&mut self) -> Vec<(JournalLayout, Option<Entity>)> {
         let mut all = self.app.world_mut().query::<(&JournalUi, Option<&UiTargetCamera>)>();
         all.iter(self.app.world()).map(|(ui, on)| (ui.layout(), on.map(|c| c.0))).collect()
     }
 
-    fn sheets(&mut self) -> usize {
+    pub(crate) fn sheets(&mut self) -> usize {
         self.app.world_mut().query::<&PageInHands>().iter(self.app.world()).count()
     }
 
     /// The journal is the book on the page in the player's hands.
-    fn assert_held(&mut self, why: &str) {
+    pub(crate) fn assert_held(&mut self, why: &str) {
         let (sheet, surface) = self.app.world_mut().query::<(&PageInHands, &PageSurface)>().single(self.app.world()).map(|(p, s)| (p.clone(), s.clone())).unwrap();
         assert_eq!((sheet.holder, sheet.camera), (self.body, self.camera), "{why}");
         assert_eq!(self.journals(), [(JournalLayout::Book, Some(surface.camera))], "{why}: drawn on the sheet");
@@ -179,26 +180,26 @@ impl Game {
         assert!(self.app.world().get::<ActiveUse>(self.body).is_some_and(|u| u.use_id.as_str() == "book.hold_open"), "{why}");
     }
 
-    fn assert_nothing_left(&mut self, why: &str) {
+    pub(crate) fn assert_nothing_left(&mut self, why: &str) {
         assert!(!self.is_open(JOURNAL_PAGE) && !self.is_open(JOURNAL), "{why}: still open");
         assert_eq!((self.journals(), self.sheets()), (Vec::new(), 0), "{why}: a screen or a sheet is left");
         let world = self.app.world();
         assert!(world.get::<ActiveUse>(self.body).is_none() && world.get::<CameraFrame>(self.camera).is_none(), "{why}: the hands or the camera");
     }
 
-    fn parts(&mut self) -> &JournalParts {
+    pub(crate) fn parts(&mut self) -> &JournalParts {
         self.app.world_mut().query::<&JournalParts>().single(self.app.world()).unwrap()
     }
 
     /// The words under a node.
-    fn words(&self, node: Entity) -> String {
+    pub(crate) fn words(&self, node: Entity) -> String {
         let world = self.app.world();
         let own = world.get::<Text>(node).map(|t| t.0.clone()).or_else(|| world.get::<TextSpan>(node).map(|t| t.0.clone()));
         own.into_iter().chain(world.get::<Children>(node).into_iter().flatten().map(|c| self.words(*c))).collect()
     }
 
     /// Clicks a node of the page where the player's camera shows it on the window.
-    fn click(&mut self, node: Entity) {
+    pub(crate) fn click(&mut self, node: Entity) {
         let world = self.app.world_mut();
         let window = world.query_filtered::<Entity, With<PrimaryWindow>>().single(world).unwrap();
         let (page, surface, sheet) = world.query::<(&Page, &PageSurface, &GlobalTransform)>().single(world).unwrap();
@@ -215,7 +216,7 @@ impl Game {
         self.frames(4);
     }
 
-    fn tracked(&self) -> Option<&str> {
+    pub(crate) fn tracked(&self) -> Option<&str> {
         self.app.world().resource::<Rpg>().quests.tracked().map(RecordId::as_str)
     }
 }

@@ -145,7 +145,7 @@
   // The creation screen's figure stands in the middle of a column of its own. Slot `chargen`: the whole body;
   // `chargen_<step id>` (records/chargen.ron): the shot while that step's tab is open. One more close shot is one more row.
   define(kind: "inv.framing", id: "chargen_body", value: (slots: ["chargen"], offset: (0.0, 1.0, 4.4), aim: (0.0, 1.0, 0.0), fov_deg: 30.0)),
-  define(kind: "inv.framing", id: "chargen_head", value: (slots: ["chargen_head", "chargen_hair"], bone: Some("Bip01 Head"), offset: (0.0, 0.08, 1.0), aim: (0.0, 0.05, 0.0), fov_deg: 40.0)),
+  define(kind: "inv.framing", id: "chargen_head", value: (slots: ["chargen_head", "chargen_hair", "chargen_window_race"], bone: Some("Bip01 Head"), offset: (0.0, 0.08, 1.0), aim: (0.0, 0.05, 0.0), fov_deg: 40.0)),
   // `inv.stage_idle`: how the character on the Wear view's stage stands. The first row by `order` whose `when` fits the
   // character's animation graph plays; `follow` keeps what it holds, `gestures` come now and then (`idle_variant` picks the
   // graph's `idle2`..`idle9`), `every_s` is the shortest and longest wait between them. The graph has gestures for empty

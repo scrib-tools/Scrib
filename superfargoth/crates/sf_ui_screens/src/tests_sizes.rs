@@ -16,7 +16,7 @@ use bevy::ui::UiPlugin;
 use bevy::window::PrimaryWindow;
 use bevy_enhanced_input::prelude::EnhancedInputPlugin;
 use sf_tunables_bevy::{SetBy, Tunables, Value};
-use sf_ui_bevy::{SfUiPlugin, UiRegistryRes, UiScreenRoot, UiTextPlugin};
+use sf_ui_bevy::{SfUiPlugin, UiPart, UiRegistryRes, UiScreenRoot, UiTextPlugin};
 use sf_ui_css::{UiCssPlugin, UiCssSheets, UiCssSourcePlugin};
 
 use crate::demo::DemoWorld;
@@ -71,7 +71,7 @@ const RESIZED: &[KnownResized] = &[
     ("craft", "sf-craft-amount", 150, 150, Long), // the right column is fuller than the window is high
     ("craft", "sf-craft-step", 150, 150, Long), // the right column is fuller than the window is high
     ("craft", "sf-craft-text", 150, 150, Long), // the right column is fuller than the window is high
-    ("journal", "sf-journal-block", 150, 150, Long), // the page is art of a fixed size
+    ("journal", "sf-journal-block", 150, 150, Long), // the book beside its long tabs is larger than the screen
     ("journal", "sf-journal-row", 150, 150, Long), // the wrapped tabs leave the list no room
     ("journal", "sf-reader-prev", 150, 150, Long), // the panel is art of a fixed size
     ("level up", "sf-level-up-confirm", 150, 150, Long), // as the row
@@ -88,11 +88,9 @@ const RESIZED_SMALLEST: &[KnownResized] = &[
     ("compose question", "sf-compose-title", 150, 150, Long), // a word of 30 letters, 4 px
     ("craft", "sf-craft-input", 150, 150, Long), // the right column is fuller than the window is high
     ("craft", "sf-craft-label", 150, 150, Long), // the right column is fuller than the window is high
-    ("journal", "sf-journal-block", 150, 150, Long), // the page is art of a fixed size
+    ("journal", "sf-journal-block", 150, 150, Long), // the book beside its long tabs is larger than the screen
     ("journal", "sf-reader-prev", 150, 150, Long), // the panel is art of a fixed size
     ("level up", "sf-level-up-note", 150, 100, Long), // the note leaves the list less than a line
-    ("options", "sf-options-more", 150, 100, Everyday), // the arrow after a value hangs out of its row; whole at 100 %
-    ("options", "sf-options-more", 150, 100, Long), // the arrow after a value hangs out of its row; whole at 100 %
     ("options", "sf-options-pane-description", 150, 100, Long), // the pane is lower on 675 px
 ];
 
@@ -180,6 +178,29 @@ fn the_menus_show_their_words_whole_on_the_smallest_screen() {
 #[test]
 fn the_small_windows_and_the_hud_show_their_words_whole_on_the_smallest_screen() {
     check_on(SMALLEST, (KNOWN_SMALLEST, RESIZED_SMALLEST), SMALL);
+}
+
+/// The controls of a row go below its label before the label has no room left: no name of an option stands letter under letter.
+#[test]
+fn an_option_keeps_its_name_whole_on_the_smallest_screen() {
+    let case = MENUS.iter().find(|c| c.name == "options").unwrap();
+    let mut app = app(SMALLEST);
+    case.show(&mut app, false);
+    let mut names = 0;
+    for size in sizes::SIZES {
+        size.choose(&mut app);
+        (0..8).for_each(|_| app.update());
+        let world = app.world_mut();
+        let rows: Vec<Entity> = world.query::<(Entity, &UiPart)>().iter(world).filter(|(_, p)| p.0 == "sf-options-row").map(|(e, _)| e).collect();
+        for row in rows {
+            let text = world.get::<Children>(row).unwrap()[0];
+            let words = world.get::<Text>(text).unwrap().0.split_whitespace().count();
+            let lines = world.get::<bevy::text::ComputedTextBlock>(text).unwrap().buffer().lines().count();
+            assert!(lines <= words, "{:?} takes {lines} lines", world.get::<Text>(text).unwrap().0);
+            names += 1;
+        }
+    }
+    assert!(names > 0);
 }
 
 /// The player's setting reaches Bevy's scale, as far as the window has room by its two limits, whatever its pixels per inch; it follows the window.

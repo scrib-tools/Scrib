@@ -118,6 +118,19 @@ SOFTWARE.
   differences listed in the module docs) and, for the two stat semantics only, `superfargoth/crates/sf_stats/src/ops.rs`
   (`set_current`, capped `StatOp::Damage`).
 
+## OpenMW (character creation)
+
+- Source: https://github.com/OpenMW/openmw, commit `00c983a732bc910914db6693f82f9d4a0664ba89`:
+  `apps/openmw/mwgui/charactercreation.{hpp,cpp}` (the stage `CSE`, `spawnDialog`, `handleDialogDone`, the Back and
+  review handlers), `textinput.cpp` (`onOkClicked`), `race.cpp`, `class.cpp`, `birth.cpp`, `review.cpp` (what each window
+  shows) and the sizes of `files/data/mygui/openmw_chargen_*.layout`.
+- Licence: GPL-3.0, as above. Holder: the OpenMW contributors.
+- Ported into: `superfargoth/crates/sf_rpg/src/chargen/walk.rs` (the order of windows, for any list of them), `questions.rs` (the
+  walk through questions) and `build.rs` (values that change places) beside it,
+  `bevyrrowind/crates/mw_rpg_bevy/src/chargen_windows.rs`, `chargen_ways.rs`, `chargen_questions.rs` (and its tests: the table of
+  results) beside it, `bevyrrowind/base/records/chargen.ron` and `chargen_questions.ron` (that table as data);
+  `superfargoth/crates/sf_ui/src/turn.rs` (the slider that turns the figure, `race.cpp`).
+
 ## OpenMW (eating an ingredient)
 
 - Source: https://github.com/OpenMW/openmw, tag openmw-0.49.0, commit `675146bd`: `apps/openmw/mwclass/ingredient.cpp`

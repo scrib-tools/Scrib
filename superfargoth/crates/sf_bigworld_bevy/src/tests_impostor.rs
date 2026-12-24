@@ -297,7 +297,7 @@ fn a_block_holds_its_tile() {
     assert_eq!((slot[12], slot[13]), (1, 5));
 }
 
-fn app() -> App {
+pub(crate) fn app() -> App {
     let mut app = App::new();
     app.add_plugins((TaskPoolPlugin::default(), AssetPlugin::default(), TunablesPlugin))
         .init_asset::<Mesh>()
@@ -306,7 +306,7 @@ fn app() -> App {
         .init_asset::<ShaderBuffer>()
         .add_plugins((crate::NearTreesPlugin, crate::CanopyPlugin, TreeImpostorsPlugin));
     let wood = SyntheticForest { seed: 3, density_per_ha: 60.0, species_count: 2, scale: [0.7, 1.3], relief_m: 0.0, relief_wavelength_m: 0.0 };
-    app.insert_resource(CanopyForest { source: Arc::new(wood), species: species() });
+    app.insert_resource(CanopyForest { source: Arc::new(wood), species: species(), models: Vec::new() });
     let mut camera = Camera::default();
     camera.computed.target_info = Some(RenderTargetInfo { physical_size: UVec2::new(1600, 1000), scale_factor: 1.0 });
     let lens = Projection::Perspective(PerspectiveProjection { fov: 1.0, ..PerspectiveProjection::default() });
@@ -316,13 +316,13 @@ fn app() -> App {
     app
 }
 
-fn change(app: &mut App, name: &str, value: &str) {
+pub(crate) fn change(app: &mut App, name: &str, value: &str) {
     app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
     app.update();
 }
 
 /// The material once the pictures are there.
-fn shown(app: &mut App) -> TreeImpostorMaterial {
+pub(crate) fn shown(app: &mut App) -> TreeImpostorMaterial {
     for _ in 0..5000 {
         app.update();
         if let Some(cards) = &app.world().resource::<TreeImpostors>().cards {

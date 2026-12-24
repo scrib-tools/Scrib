@@ -272,7 +272,7 @@ fn middle(app: &mut App, id: &str) -> Vec2 {
 }
 
 /// A mouse over the real picking: a window, so the camera has a target the pointer can be on.
-struct Mouse {
+pub(crate) struct Mouse {
     at: Location,
     /// Physical pixels to one of the window's.
     dpi: f32,
@@ -280,7 +280,7 @@ struct Mouse {
 
 impl Mouse {
     /// `app` with a mouse, on a screen of `dpi` physical pixels to one of the window's.
-    fn new(app: &mut App, dpi: f32) -> Self {
+    pub(crate) fn new(app: &mut App, dpi: f32) -> Self {
         let window = app.world_mut().spawn((Window { resolution: SCREENS[1].into(), ..default() }, PrimaryWindow)).id();
         app.world_mut().spawn(PointerId::Mouse);
         // Nothing here passes a node's visibility down, and the picking skips what nobody can see.
@@ -300,22 +300,22 @@ impl Mouse {
     }
 
     /// To `at`, in window pixels.
-    fn go(&mut self, app: &mut App, at: Vec2) {
+    pub(crate) fn go(&mut self, app: &mut App, at: Vec2) {
         let delta = at - self.at.position;
         self.at.position = at;
         self.does(app, PointerAction::Move { delta });
     }
 
-    fn press(&self, app: &mut App) {
+    pub(crate) fn press(&self, app: &mut App) {
         self.does(app, PointerAction::Press(PointerButton::Primary));
     }
 
-    fn release(&self, app: &mut App) {
+    pub(crate) fn release(&self, app: &mut App) {
         self.does(app, PointerAction::Release(PointerButton::Primary));
         frames(app, 2);
     }
 
-    fn turn(&self, app: &mut App, y: f32) {
+    pub(crate) fn turn(&self, app: &mut App, y: f32) {
         self.does(app, PointerAction::Scroll { unit: MouseScrollUnit::Line, x: 0.0, y, phase: TouchPhase::Moved });
         frames(app, 2);
     }

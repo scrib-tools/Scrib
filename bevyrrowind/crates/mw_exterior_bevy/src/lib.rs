@@ -39,6 +39,7 @@ pub mod main_menu;
 pub mod menu_backdrop;
 mod menu_saves;
 pub mod pause_menu;
+pub mod prepare_again;
 pub mod phase;
 #[cfg(test)]
 mod player_view_options_tests;
@@ -68,5 +69,6 @@ mod swim_reach_tests;
 #[cfg(test)]
 mod swing_contact_tests;
 mod trails;
+pub mod tree_models;
 pub mod worldgen;
 pub mod worldgen_roads;

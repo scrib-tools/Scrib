@@ -7,9 +7,13 @@
 //!   coordinates; the model's front along the flight ([`face`]).
 //! - **Life**: one [`FlightLook`] for each flight in [`Projectiles`] after the tick's step, gone on the tick its flight is. A
 //!   flight launched and ended in one tick never has any.
+//! - **Hand-over** ([`HeldLooks`]): the look of a flight that leaves an item outlives it. It stays where it is until the item's place
+//!   is known, then lies there as the item will, at once (the item can be drawn in the same frame), and goes on the first tick that
+//!   finds the item's [`ItemPivot`]: both for a frame at one pose, never neither. It also goes when the item is taken out of the world, does not come in time, or whoever holds it lets go.
 //! - Where nothing is drawn (no assets, no worldspace) nothing runs ([`drawable`]).
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::PoisonError;
 
 use bevy_app::prelude::*;
 use bevy_asset::{AssetServer, Assets, Handle};
@@ -31,7 +35,9 @@ use sf_combat::projectile::Projectile;
 use sf_combat_bevy::CombatSystems;
 use sf_combat_bevy::projectile::{ProjectileSpawned, Projectiles};
 use sf_coords::WorldPos;
-use sf_world_bevy::{ActiveWorldspace, SubtreeLayers, WorldspaceEntry, WorldspaceRegistry, to_grid};
+use sf_physics_bevy::ItemPivot;
+use sf_world::PlacementId;
+use sf_world_bevy::{ActiveWorldspace, SubtreeLayers, WorldOverlay, WorldspaceEntry, WorldspaceRegistry, to_grid};
 
 /// The drawn side of the flight of `token`; its one child of ours is the [`FlightBody`].
 #[derive(Component, Clone, Debug, PartialEq)]
@@ -72,6 +78,67 @@ impl Warned {
     }
 }
 
+/// The looks that stay after their flight, by its token (module docs, "Hand-over"). Who holds one says so between
+/// [`CombatSystems::Delivery`] and [`follow_flights`] on the tick the flight ends.
+#[derive(Resource, Clone, Debug, Default)]
+pub(crate) struct HeldLooks(BTreeMap<u64, Hold>);
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct Hold {
+    /// Where the item lies; `None`: not known yet, the look stays where it is.
+    at: Option<WorldPos>,
+    dir: Vec3,
+    item: Option<PlacementId>,
+    /// Ticks the item still has to come, from the one on that it is known.
+    left: u32,
+}
+
+impl HeldLooks {
+    /// The look of `token` stays where it is.
+    pub(crate) fn hold(&mut self, token: u64) {
+        self.0.insert(token, Hold::default());
+    }
+
+    /// The held look of `token`, if there is one, becomes `item`, which will lie `at` facing `dir`, and waits `ticks` for it.
+    pub(crate) fn hand_over(&mut self, token: u64, item: PlacementId, at: WorldPos, dir: Vec3, ticks: u32) {
+        if let Some(hold) = self.0.get_mut(&token) {
+            *hold = Hold { at: Some(at), dir, item: Some(item), left: ticks };
+        }
+    }
+
+    pub(crate) fn let_go(&mut self, token: u64) {
+        self.0.remove(&token);
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.0.clear();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    /// One tick on: those whose item is there, was there and is gone, or is late, are over.
+    fn step(&mut self, pivots: &Query<&ItemPivot>, overlay: Option<&WorldOverlay>) {
+        let items: BTreeSet<PlacementId> = self.0.values().filter_map(|h| h.item).collect();
+        if items.is_empty() {
+            return;
+        }
+        let mut over: BTreeSet<PlacementId> = pivots.iter().map(|p| p.id).filter(|id| items.contains(id)).collect();
+        if let Some(overlay) = overlay {
+            let overlay = overlay.0.read().unwrap_or_else(PoisonError::into_inner);
+            over.extend(items.into_iter().filter(|id| overlay.placed(*id).is_none()));
+        }
+        self.0.retain(|_, hold| {
+            let Some(item) = hold.item else { return true };
+            let stays = hold.left > 0 && !over.contains(&item);
+            hold.left = hold.left.saturating_sub(1);
+            stays
+        });
+    }
+}
+
 /// Where a kind of flight gives its new ones their look: after the ended ones lost theirs.
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct NewLooks;
@@ -82,6 +149,7 @@ struct FlightLooks;
 impl Plugin for FlightLooks {
     fn build(&self, app: &mut App) {
         app.init_resource::<Warned>()
+            .init_resource::<HeldLooks>()
             .add_message::<ProjectileSpawned>()
             .configure_sets(FixedUpdate, NewLooks.after(CombatSystems::Delivery).run_if(drawable))
             .add_systems(FixedUpdate, follow_flights.after(CombatSystems::Delivery).before(NewLooks).run_if(drawable))
@@ -110,9 +178,21 @@ fn drawable(
     flights.is_some() && places.is_some() && server.is_some() && models.is_some() && meshes.is_some() && materials.is_some()
 }
 
-/// The looks of flights in the air move on, those of ended ones go.
+/// The looks of flights in the air move on, held ones go where their item will lie, those of other ended ones go.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn follow_flights(mut commands: Commands, flights: Res<Projectiles>, mut looks: Query<(Entity, &mut FlightLook, &mut Transform)>) {
+pub(crate) fn follow_flights(
+    mut commands: Commands,
+    flights: Res<Projectiles>,
+    mut held: ResMut<HeldLooks>,
+    pivots: Query<&ItemPivot>,
+    overlay: Option<Res<WorldOverlay>>,
+    mut looks: Query<(Entity, &mut FlightLook, &mut Transform)>,
+) {
+    if !held.0.is_empty() {
+        let drawn: BTreeSet<u64> = looks.iter().map(|(_, look, _)| look.token).collect();
+        held.0.retain(|token, _| drawn.contains(token));
+        held.step(&pivots, overlay.as_deref());
+    }
     if looks.is_empty() {
         return;
     }
@@ -121,6 +201,11 @@ fn follow_flights(mut commands: Commands, flights: Res<Projectiles>, mut looks: 
         if let Some(flight) = flying.get(&look.token) {
             (look.prev, look.curr) = (look.curr, flight.pos);
             face(&mut transform, flight.vel);
+        } else if let Some(hold) = held.0.get(&look.token) {
+            // At once, not over a tick: the item may be drawn in this very frame.
+            look.curr = hold.at.unwrap_or(look.curr);
+            look.prev = look.curr;
+            face(&mut transform, hold.dir);
         } else {
             commands.entity(entity).try_despawn();
         }
@@ -207,7 +292,7 @@ impl Shapes<'_> {
 /// For bolts and ammunition alike, without a turn of their own: `OpenMW` (ca5e2576) flies both along `orient * (0, 1, 0)` and
 /// hangs the model under that same `orient` (`apps/openmw/mwworld/projectilemanager.cpp:433-449` `launchProjectile`, 270-288
 /// `createModel`).
-fn face(transform: &mut Transform, vel: Vec3) {
+pub(crate) fn face(transform: &mut Transform, vel: Vec3) {
     if vel.length_squared() > 0.0 {
         transform.look_to(vel, Vec3::Y);
     }
