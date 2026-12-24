@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The setup screen: decision sheet (2026-12-24)</title>
+<style>
+  :root { color-scheme: light dark; --ink:#1d1b18; --muted:#6b645a; --line:#ddd6cb; --bg:#faf7f2; --card:#fff; --accent:#7a3e1d; --pick:#2f5d3a; }
+  @media (prefers-color-scheme: dark) {
+    :root { --ink:#ece6dc; --muted:#a89f92; --line:#443d34; --bg:#1a1815; --card:#24211d; --accent:#e0a37c; --pick:#8fc79c; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.55 Georgia, "Iowan Old Style", serif; overflow-wrap:break-word; }
+  main { max-width:1080px; margin:0 auto; padding:40px 20px 64px; }
+  .text { max-width:780px; }
+  h1 { font-size:29px; line-height:1.2; margin:0 0 8px; }
+  h2 { font-size:21px; margin:38px 0 10px; color:var(--accent); border-bottom:1px solid var(--line); padding-bottom:6px; }
+  p { margin:0 0 12px; }
+  a { color:var(--accent); }
+  .note { color:var(--muted); font-size:14.5px; }
+  .rec { color:var(--pick); }
+  li { margin:0 0 9px; }
+  table.opts { border-collapse:collapse; width:100%; background:var(--card); font-size:15px; }
+  .opts th, .opts td { border:1px solid var(--line); padding:8px 11px; text-align:left; vertical-align:top; }
+  .scroll { overflow-x:auto; }
+  .q { background:var(--card); border:1px solid var(--line); border-left:4px solid var(--accent); border-radius:6px; padding:12px 16px; margin:10px 0; }
+  .q p { margin:4px 0 0; }
+  .bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:0 0 10px; }
+  .bar span { min-width:64px; color:var(--muted); font-size:14.5px; }
+  .bar button { font:inherit; font-size:15px; color:var(--ink); background:var(--card); border:1px solid var(--line); border-radius:6px; padding:7px 13px; min-height:40px; cursor:pointer; }
+  .bar button[aria-pressed="true"] { background:var(--pick); color:var(--bg); border-color:var(--pick); }
+
+  /* the sketched screen: one look in both themes */
+  #screen { background:#15171a; color:#e4e2dc; border:1px solid #33373c; border-radius:8px; padding:26px 28px; min-height:600px; font:15px/1.45 system-ui, "Segoe UI", sans-serif; display:flex; flex-direction:column; }
+  #screen button { font:inherit; color:#e4e2dc; background:#25292e; border:1px solid #41474e; border-radius:5px; padding:6px 13px; min-height:34px; cursor:pointer; }
+  #screen button:hover { background:#30353b; }
+  #screen button:disabled { opacity:.4; cursor:default; }
+  #screen button.play { background:#c9a35b; border-color:#c9a35b; color:#17140d; font-weight:650; font-size:18px; padding:10px 44px; }
+  #screen button.link { background:none; border-color:transparent; color:#c9a35b; padding:6px 8px; }
+  #screen button:focus-visible, .bar button:focus-visible { outline:3px solid #c9a35b; outline-offset:2px; }
+  #screen h3 { font-size:14px; font-weight:600; color:#a4a299; margin:0 0 8px; }
+  #screen .cols { display:grid; grid-template-columns:minmax(230px, 300px) 1fr; gap:34px; flex:1; }
+  #screen .block { margin:0 0 24px; }
+  #screen .dim { color:#a4a299; }
+  #screen .good { color:#8fc49a; } #screen .bad { color:#ee9583; } #screen .warn { color:#e2be74; }
+  #screen .path { font-family:ui-monospace, Consolas, monospace; font-size:13.5px; margin:0 0 6px; }
+  #screen .mod { display:flex; gap:9px; align-items:center; min-height:32px; }
+  #screen .mod input { width:18px; height:18px; accent-color:#c9a35b; }
+  #screen .seg { display:flex; } #screen .seg button { border-radius:0; margin-left:-1px; flex:1; padding:6px 4px; }
+  #screen .seg button[aria-pressed="true"] { background:#c9a35b; color:#17140d; border-color:#c9a35b; }
+  #screen .head { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:6px; }
+  #screen .head h3 { margin:0; }
+  #screen .row { display:grid; grid-template-columns:minmax(130px,1fr) minmax(150px,1.3fr) 68px 78px 118px; gap:12px; align-items:center; border-top:1px solid #2b2f34; min-height:44px; padding:3px 0; }
+  #screen .row .num { text-align:right; font-variant-numeric:tabular-nums; color:#a4a299; }
+  #screen .row button { width:100%; }
+  #screen .why { border:0; margin:0 0 10px; padding:9px 13px; background:#2b1e1b; border-radius:5px; }
+  #screen .why p { margin:0 0 6px; }
+  #screen .track { height:6px; background:#30353b; border-radius:3px; overflow:hidden; margin-top:4px; }
+  #screen .track i { display:block; height:100%; background:#c9a35b; }
+  #screen .foot { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:16px; margin-top:20px; padding-top:18px; border-top:1px solid #33373c; }
+  #screen .foot .say { flex:1; min-width:180px; }
+  #screen .tabs { display:flex; flex-wrap:wrap; gap:4px; border-bottom:1px solid #33373c; margin-bottom:22px; }
+  #screen .tabs button { background:none; border-color:transparent; border-radius:5px 5px 0 0; padding:9px 18px; }
+  #screen .tabs button[aria-pressed="true"] { background:#25292e; border-color:#33373c; }
+  #screen .grow { flex:1; }
+  #screen .mid { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; text-align:center; }
+  #screen .mid .name { font-size:34px; font-weight:650; }
+  #screen .mid .track { width:min(360px,80%); }
+  @media (max-width:760px) {
+    #screen { padding:18px 14px; } #screen .cols { grid-template-columns:1fr; gap:6px; }
+    #screen .row { grid-template-columns:1fr 1fr; padding:9px 0; } #screen .row .num { text-align:left; }
+  }
+</style>
+</head>
+<body>
+<main>
+<div class="text">
+<h1>The setup screen</h1>
+<p>One page inside the game shows the game folder, the mods, the graphics level and every part of the world that has to be prepared, with Play at the bottom. Each part can be prepared by itself.</p>
+<p><b class="rec">We recommend layout A.</b> It is the only one where the whole state is visible without a click.</p>
+</div>
+
+<h2>Try it</h2>
+<p class="note text">Everything clicks. Sizes, times and mods are made up. The work runs much faster here than in the game.</p>
+<div class="bar" id="layouts" role="group" aria-label="Layout"><span>Layout</span></div>
+<div class="bar" id="states" role="group" aria-label="State"><span>State</span></div>
+<div id="screen" aria-label="Sketch of the screen"></div>
+
+<div class="text">
+<h2>The three layouts</h2>
+</div>
+<div class="scroll"><table class="opts">
+<tr><th></th><th>What it feels like</th><th>Cost</th><th>Risk</th></tr>
+<tr><th class="rec">A. One page</th><td>A control panel. You see what is ready, fix one thing, press Play.</td><td>Middle. One full page to lay out for mouse and pad.</td><td>Dense on a small screen. The list has to scroll once a game has more than about twelve parts.</td></tr>
+<tr><th>B. Tabs</th><td>OpenMW's launcher. Each subject has room.</td><td>Highest. Four pages.</td><td>A broken part hides behind a tab. The status line at the bottom has to point to it.</td></tr>
+<tr><th>C. Play first</th><td>Hookshot's launcher. A title and a big button. The list opens under Details.</td><td>Lowest to begin with, but the list behind Details is the same work as in A.</td><td>It is close to today's screen, and you asked for an overview.</td></tr>
+</table></div>
+
+<div class="text">
+<h2>What the others do</h2>
+<ul>
+<li><b>Longshot</b> has two faces. The first time you see a <a href="https://github.com/madebyjordan/Longshot/blob/745acacdf1113320efae3746516817de638a3d58/builder/HookshotBuilder/MainWindow.xaml">page with the game files it found on the PC</a>, the install folder, the language and one button, "Build the game". While it builds you see a percentage and a <a href="https://github.com/madebyjordan/Longshot/blob/745acacdf1113320efae3746516817de638a3d58/builder/HookshotBuilder/MainWindow.xaml.cs">list of steps, each with its own clock</a>, and the raw log behind "Show details". After that it opens on the title, the version, Play and, if there is one, Update.</li>
+<li><b>Hookshot</b>, which Longshot was made from, has the same pages today and more on them. Its launcher now has a <a href="https://github.com/ItsNotRexed/Hookshot/blob/38b90dfe70abcd9e9a9c09d17b70808c16f0153d/builder/HookshotBuilder/MainWindow.xaml">"Mods + Editor"</a> button. The last step, the shaders, <a href="https://github.com/ItsNotRexed/Hookshot/blob/38b90dfe70abcd9e9a9c09d17b70808c16f0153d/builder/HookshotBuilder/ShaderStep.cs">can be left for later, and its row says so</a>. A failure gets a <a href="https://github.com/ItsNotRexed/Hookshot/blob/38b90dfe70abcd9e9a9c09d17b70808c16f0153d/builder/HookshotBuilder/MainWindow.xaml.cs">page with the cause and what to do</a>, plus "Copy for a bug report". Here is <a href="https://github.com/ItsNotRexed/Hookshot/blob/38b90dfe70abcd9e9a9c09d17b70808c16f0153d/docs/images/linux-builder-newer-game.png">a picture of the launcher</a>.</li>
+<li><b>OpenMW's launcher</b> has <a href="https://github.com/OpenMW/openmw/blob/da1d0d19baa3ce2e7167d2c7c90c67e245f64238/apps/launcher/ui/mainwindow.ui">four pages: Data Files, Display, Settings, Import</a>. It opens on Data Files, and <a href="https://github.com/OpenMW/openmw/blob/da1d0d19baa3ce2e7167d2c7c90c67e245f64238/apps/launcher/maindialog.cpp">"Launch OpenMW" has the focus</a>, so Enter plays. It prepares one thing, the walking paths, on <a href="https://github.com/OpenMW/openmw/blob/da1d0d19baa3ce2e7167d2c7c90c67e245f64238/apps/launcher/ui/datafilespage.ui">a tab with Update, Cancel, a bar and a size limit</a>. Cancel keeps what was done.</li>
+<li><b>Zelda 64: Recompiled</b> keeps it <a href="https://github.com/Zelda64Recomp/Zelda64Recomp/blob/b65c482ed672258eb684ab94a4e8c8aa662615ee/assets/launcher.rml">inside the game</a>, as we do: Select ROM, which becomes Start game, then Setup controls, Settings, Mods, Exit.</li>
+</ul>
+<p>We found no launcher among them that lets you prepare one part again. We take the row per step with its clock from Longshot, "left for later" and the failure with its cause from Hookshot, and Enter for Play from OpenMW.</p>
+<p>Their wording is short: "Not listed? Browse", "Your game is ready", "Nothing was changed in your game folder". The texts in the sketch follow that.</p>
+<p class="note">Longshot's own site and its new home could not be reached from here. We read its archived copy on GitHub from 16 November; the newest version may look different. We found one picture of Hookshot's launcher and none of Longshot's, so the rest is read from the code of their windows.</p>
+
+<h2>Questions</h2>
+<div class="q"><b>1. Which layout?</b><p class="rec">We recommend A.</p></div>
+<div class="q"><b>2. When everything is ready, does the game still open here?</b><p>Longshot and Hookshot open on their launcher every time. Today our game goes straight to the main menu.</p><p class="rec">We recommend the main menu, with this page under Options. A new mod or a broken part opens it.</p></div>
+<div class="q"><b>3. May a player start before the distant land, the map, the water and the rocks are ready?</b><p>The game runs without them. The horizon is empty and the map is blank until they are prepared here.</p><p class="rec">We recommend yes. Play lights up early and says what is missing.</p></div>
+<div class="q"><b>4. Mods here: on and off only, or the order too?</b><p class="rec">We recommend on and off here. The order gets its own page later.</p></div>
+</div>
+</main>
+<script>
+"use strict";
+// id, name, MB, seconds in the sketch's own time, needed to play, needs
+const PARTS = [
+  ["models", "Models", 610, 200, true, []],
+  ["ground", "Ground", 840, 90, true, ["models"]],
+  ["textures", "Textures", 2900, 260, true, []],
+  ["people", "People and animals", 320, 70, true, []],
+  ["paths", "Walking paths", 210, 120, true, ["models", "ground"]],
+  ["shapes", "Object shapes", 95, 40, true, ["models", "ground"]],
+  ["scripts", "Scripts", 12, 10, true, []],
+  ["distance", "Distant land", 480, 110, false, ["models", "ground", "textures"]],
+  ["rocks", "Rocks", 60, 25, false, []],
+  ["map", "Map", 45, 30, false, ["ground"]],
+  ["water", "Rivers and sea", 30, 35, false, ["ground"]],
+].map(([id, name, mb, secs, needed, needs]) => ({ id, name, mb, secs, needed, needs }));
+const LAYOUTS = { A: "A. One page", B: "B. Tabs", C: "C. Play first" };
+const STATES = { first: "First time", mod: "Mod added", broken: "Part broken", ready: "Everything ready" };
+let layout = "A", state = "first", tab = "Game", open = false, level = "High", folder = true, mods, parts, queue;
+
+function reset() {
+  parts = Object.fromEntries(PARTS.map(p => [p.id, { state: state === "first" ? "missing" : "ready", done: 0 }]));
+  mods = [["Better Bodies", true], ["HD Walls", true]];
+  queue = []; open = false; tab = "Game";
+  if (state === "mod") { mods.push(["New Harbour", true, "new"]); for (const id of ["models", "ground", "paths", "map"]) parts[id].state = "changed"; }
+  if (state === "broken") parts.textures.state = "failed";
+}
+const part = id => PARTS.find(p => p.id === id);
+const open_ = p => ["missing", "changed", "failed"].includes(parts[p.id].state);
+const size = mb => mb >= 1000 ? (mb / 1000).toFixed(1) + " GB" : mb + " MB";
+const time = s => s < 60 ? "&lt; 1 min" : Math.round(s / 60) + " min";
+const left = p => p.secs * (1 - parts[p.id].done);
+const total = list => list.reduce((n, p) => n + left(p), 0);
+const running = () => queue.length > 0;
+const usable = p => parts[p.id].state === "ready" || parts[p.id].state === "failed" || (parts[p.id].state === "changed" && !queue.includes(p.id));
+const canPlay = () => folder && !running() && PARTS.filter(p => p.needed).every(usable);
+
+function want(id) {
+  if (queue.includes(id)) return;
+  for (const need of part(id).needs) if (open_(part(need)) && parts[need].state !== "failed") want(need);
+  parts[id].state = "waiting"; parts[id].done = 0; queue.push(id);
+}
+function stop() { for (const id of queue) parts[id].state = "missing"; queue = []; }
+function words(p) {
+  const s = parts[p.id];
+  return { ready: ["Ready", "good"], missing: [p.needed ? "Not prepared" : "Not prepared, can wait", p.needed ? "warn" : "dim"], changed: ["Changed by a mod", "warn"],
+    failed: ["3 files failed", "bad"], waiting: ["Waiting", "dim"], working: ["Preparing", ""] }[s.state];
+}
+const btn = (act, text, more = "") => `<button type="button" data-act="${act}" ${more}>${text}</button>`;
+function rows() {
+  const todo = PARTS.filter(open_);
+  const head = running() ? btn("stop", "Stop") : todo.length ? btn("all", "Prepare all") : btn("again", "Prepare all again");
+  const list = PARTS.map(p => {
+    const s = parts[p.id], [text, tone] = words(p), busy = s.state === "working" || s.state === "waiting";
+    const bar = s.state === "working" ? `<div class="track"><i style="width:${Math.round(s.done * 100)}%"></i></div>` : "";
+    const verb = s.state === "ready" ? "Again" : s.state === "failed" ? "Try again" : "Prepare";
+    const why = s.state === "failed" ? `<div class="why"><p>HD Walls: tx_wall_03.dds, tx_wall_04.dds and tx_wall_09.dds are damaged. The game uses the original textures for them.</p>${btn("off", "Turn HD Walls off")}</div>` : "";
+    return `<div class="row"><span>${p.name}</span><span class="${tone}">${text}${bar}</span><span class="num">${s.state === "ready" || s.state === "failed" ? size(p.mb) : ""}</span>
+      <span class="num">${s.state === "ready" || s.state === "failed" ? "" : time(left(p))}</span>${busy ? btn("drop:" + p.id, "Later") : btn("do:" + p.id, verb, `aria-label="${verb}: ${p.name}"`)}</div>${why}`;
+  }).join("");
+  return `<div class="head"><h3>World</h3>${head}</div>${list}`;
+}
+function folderBlock() {
+  return `<div class="block"><h3>Game folder</h3>${folder ? `<p class="path">D:\\Games\\Morrowind</p><p class="good">Found, with both expansions</p>` : `<p class="warn">No folder chosen</p>`}${btn("folder", folder ? "Change" : "Choose folder")}</div>`;
+}
+function modBlock() {
+  return `<div class="block"><h3>Mods</h3>${mods.map(([name, on, fresh], i) => `<label class="mod"><input type="checkbox" data-mod="${i}" ${on ? "checked" : ""} ${running() ? "disabled" : ""}> ${name}${fresh ? ` <span class="warn">new</span>` : ""}</label>`).join("")}</div>`;
+}
+function levelBlock() {
+  return `<div class="block"><h3>Graphics</h3><div class="seg">${["Low", "Medium", "High", "Ultra"].map(l => btn("level:" + l, l, `aria-pressed="${l === level}"`)).join("")}</div></div>`;
+}
+function say() {
+  if (!folder) return ["Choose the folder Morrowind is installed in.", "warn"];
+  if (running()) return [`About ${time(total(queue.map(part)))} left`, ""];
+  const bad = PARTS.find(p => parts[p.id].state === "failed");
+  if (bad) return [`${bad.name}: 3 files failed`, "bad"];
+  const todo = PARTS.filter(open_);
+  if (!todo.length) return ["Everything is ready", "good"];
+  const need = todo.filter(p => p.needed);
+  if (need.length && need.every(p => parts[p.id].state === "changed")) return ["New Harbour is missing until you prepare the changed parts", "warn"];
+  return need.length ? [`${need.length} parts to prepare before you can play, ${time(total(need))}`, "warn"] : [`You can play. Missing: ${todo.map(p => p.name.toLowerCase()).join(", ")}`, "dim"];
+}
+function foot() {
+  const [text, tone] = say();
+  return `<div class="foot"><span class="say ${tone}">${text}</span>${btn("quit", "Quit")}<button type="button" class="play" data-act="play" ${canPlay() ? "" : "disabled"}>Play</button></div>`;
+}
+function draw() {
+  const s = document.getElementById("screen"), key = document.activeElement?.dataset?.act;
+  if (layout === "A") s.innerHTML = `<div class="cols"><div>${folderBlock()}${modBlock()}${levelBlock()}</div><div>${rows()}</div></div>${foot()}`;
+  if (layout === "B") {
+    const page = { Game: folderBlock, World: rows, Mods: modBlock, Graphics: levelBlock }[tab]();
+    s.innerHTML = `<div class="tabs">${["Game", "World", "Mods", "Graphics"].map(t => btn("tab:" + t, t, `aria-pressed="${t === tab}"`)).join("")}</div><div class="grow">${page}</div>${foot()}`;
+  }
+  if (layout === "C") {
+    const [text, tone] = say(), todo = PARTS.filter(open_), done = running() ? 1 - total(queue.map(part)) / Math.max(1, queue.reduce((n, id) => n + part(id).secs, 0)) : 0;
+    const main = running() ? btn("stop", "Stop") : canPlay() && !todo.some(p => parts[p.id].state === "changed") ? `<button type="button" class="play" data-act="play">Play</button>` : `<button type="button" class="play" data-act="all">Prepare</button>`;
+    s.innerHTML = open ? `<div>${btn("close", "Back")}</div><br><div class="cols"><div>${folderBlock()}${modBlock()}${levelBlock()}</div><div>${rows()}</div></div>${foot()}`
+      : `<div class="mid"><div class="name">Morrowind</div><div class="${tone}">${text}</div>${running() ? `<div class="track"><i style="width:${Math.round(done * 100)}%"></i></div>` : ""}${main}<button type="button" class="link" data-act="open">Details</button></div>`;
+  }
+  if (key) document.querySelector(`#screen [data-act="${CSS.escape(key)}"]`)?.focus();
+  for (const [id, names, now] of [["layouts", LAYOUTS, layout], ["states", STATES, state]])
+    document.getElementById(id).innerHTML = `<span>${id === "layouts" ? "Layout" : "State"}</span>` + Object.entries(names).map(([k, n]) => `<button type="button" data-${id}="${k}" aria-pressed="${k === now}">${n}</button>`).join("");
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.layouts) { layout = b.dataset.layouts; open = false; }
+  else if (b.dataset.states) { state = b.dataset.states; folder = true; reset(); }
+  else if (b.dataset.act) {
+    const [act, arg] = b.dataset.act.split(":");
+    if (act === "all") PARTS.filter(open_).forEach(p => want(p.id));
+    if (act === "again") PARTS.forEach(p => { parts[p.id].state = "missing"; }), PARTS.forEach(p => want(p.id));
+    if (act === "do") want(arg);
+    if (act === "drop") { const out = [arg]; for (const id of queue) if (part(id).needs.some(n => out.includes(n))) out.push(id); out.forEach(id => { if (queue.includes(id)) parts[id].state = "missing"; }); queue = queue.filter(id => !out.includes(id)); }
+    if (act === "stop") stop();
+    if (act === "off") { mods[1][1] = false; want("textures"); }
+    if (act === "folder") folder = !folder;
+    if (act === "level") level = arg;
+    if (act === "tab") tab = arg;
+    if (act === "open") open = true;
+    if (act === "close") open = false;
+    if (act === "play" || act === "quit") { document.getElementById("screen").innerHTML = `<div class="mid"><div class="dim">${act === "play" ? "The main menu opens here." : "The game closes."}</div></div>`; return; }
+  } else return;
+  draw();
+});
+document.addEventListener("change", e => {
+  if (!e.target.dataset?.mod) return;
+  mods[e.target.dataset.mod][1] = e.target.checked;
+  for (const id of ["models", "textures"]) if (parts[id].state === "ready") parts[id].state = "changed";
+  draw();
+});
+setInterval(() => {
+  if (!running()) return;
+  // Two at a time, each after what it needs.
+  let busy = 0;
+  for (const id of [...queue]) {
+    if (busy === 2) break;
+    if (part(id).needs.some(n => queue.includes(n))) continue;
+    busy++;
+    const s = parts[id];
+    s.state = "working"; s.done += 6 / part(id).secs;
+    if (s.done >= 1) { s.state = "ready"; s.done = 0; queue = queue.filter(q => q !== id); }
+  }
+  draw();
+}, 200);
+reset(); draw();
+</script>
+</body>
+</html>
