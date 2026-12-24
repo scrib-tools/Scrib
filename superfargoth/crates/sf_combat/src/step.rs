@@ -181,7 +181,8 @@ fn lean_want(ctx: &CombatCtx<'_>, units: &[Unit<'_>], ai: usize) -> f32 {
     chosen.or_else(|| ahead(units, ai, def)).map_or(0.0, |d| solve_lean(ctx, u, spec, def, d))
 }
 
-/// The nearest living body ahead of unit `ai`, within its lean's `seek` and `cone`.
+/// The nearest living body ahead of unit `ai`, within its lean's `seek` and `cone`; one that fights before a bystander,
+/// however near that one is.
 fn ahead<'a, 'u>(units: &'a [Unit<'u>], ai: usize, def: crate::LeanDef) -> Option<&'a Unit<'u>> {
     let u = &units[ai];
     let facing = Quat::from_rotation_y(u.body.yaw) * Vec3::Z;
@@ -191,32 +192,41 @@ fn ahead<'a, 'u>(units: &'a [Unit<'u>], ai: usize, def: crate::LeanDef) -> Optio
         .enumerate()
         .filter(|&(i, d)| i != ai && !d.fighter.dead() && to(d).length() <= def.seek && to(d).dot(facing) >= to(d).length() * def.cone.to_radians().cos())
         .map(|(_, d)| d)
-        .min_by(|a, b| to(a).length_squared().total_cmp(&to(b).length_squared()))
+        .min_by(|a, b| b.fighter.hostile.cmp(&a.fighter.hostile).then(to(a).length_squared().total_cmp(&to(b).length_squared())))
 }
 
 /// The smallest lean with which `u`'s move `spec` meets the body of `d`: the blade over the hit windows, turned about
-/// the trunk's pivot, against `d`'s hurt shape as it stands now. The lunge before the window is taken as done: `d` is no further
-/// away than the blade reaches. Nothing meets it: the lean that comes closest.
+/// the trunk's pivot, against `d`'s hurt shape in the pose it has now, each blade pose where `d` will be by then if it goes on
+/// as it goes now. The lunge before the window is taken as done: `d` is no further away than the blade reaches. Nothing
+/// meets it: the lean that comes closest.
 fn solve_lean(ctx: &CombatCtx<'_>, u: &Unit<'_>, spec: &MoveSpec, def: crate::LeanDef, d: &Unit<'_>) -> f32 {
     let w = u.fighter.weapon;
-    let mut blades: SmallVec<[(Vec3, Vec3); 32]> = SmallVec::new();
+    // The blade's two ends, and how long from now, s.
+    let mut blades: SmallVec<[(Vec3, Vec3, f32); 32]> = SmallVec::new();
     for row in &spec.hits {
         for k in 0..LEAN_SAMPLES {
             let t = ClockTime(row.start.0 + (row.end.0.saturating_sub(row.start.0)) * k / (LEAN_SAMPLES - 1));
             if let Some((slot, clip_t)) = spec.slot_at(t)
                 && let Some(track) = ctx.sockets.socket(slot)
             {
-                blades.push((track.point(clip_t, w.a), track.point(clip_t, w.b)));
+                let ahead = ClockTime(t.0.saturating_sub(u.output.clock.1.0)).secs();
+                blades.push((track.point(clip_t, w.a), track.point(clip_t, w.b), ahead));
             }
         }
     }
     let flat = |v: Vec3| Vec3::new(v.x, 0.0, v.z).length();
-    let reach = blades.iter().map(|(p, q)| flat(*p).max(flat(*q))).fold(0.0, f32::max);
-    let to = d.body.pos - u.body.pos;
-    // `d` in `u`'s root space.
-    let near = Quat::from_rotation_y(-u.body.yaw) * Vec3::new(to.x, 0.0, to.z) * (reach / flat(to).max(1e-3)).min(1.0);
-    let at = near.with_y(to.y);
+    let reach = blades.iter().map(|(p, q, _)| flat(*p).max(flat(*q))).fold(0.0, f32::max);
+    #[allow(clippy::cast_precision_loss)]
+    let velocity = Some((d.body.pos - d.body.prev_pos) * TICK_HZ as f32).filter(|v| v.length() < TELEPORT_MPS).unwrap_or_default();
+    // `d` in `u`'s root space, `ahead` seconds from now.
+    let at = |ahead: f32| {
+        let to = d.body.pos + velocity * ahead - u.body.pos;
+        let near = Quat::from_rotation_y(-u.body.yaw) * Vec3::new(to.x, 0.0, to.z) * (reach / flat(to).max(1e-3)).min(1.0);
+        near.with_y(to.y)
+    };
+    let blades: SmallVec<[(Vec3, Vec3, Vec3); 32]> = blades.into_iter().map(|(p, q, ahead)| (p, q, at(ahead))).collect();
     let yaw = d.body.yaw - u.body.yaw;
+    // The limbs around `d`'s own feet: the blade comes to them.
     let limbs = ctx.sockets.limbs(d.fighter.moveset).map(|set| {
         let mut pose = HurtPose::new();
         hurt_pose(ctx.movesets, ctx.sockets, d.fighter.moveset, d.action.mov, d.output.clock.1, &mut pose);
@@ -224,22 +234,26 @@ fn solve_lean(ctx: &CombatCtx<'_>, u: &Unit<'_>, spec: &MoveSpec, def: crate::Le
         set.pose(&pose, Vec3::ZERO, yaw, &mut limbs);
         let scale = d.fighter.hurt.rig_scale.max(1e-3);
         for (a, b, r) in &mut limbs {
-            (*a, *b, *r) = (at + *a * scale, at + *b * scale, *r * scale);
+            (*a, *b, *r) = (*a * scale, *b * scale, *r * scale);
         }
         limbs
     });
     let gap = |p: Vec3, q: Vec3| match &limbs {
         Some(l) => HurtSet::nearest(l, p, q, w.radius).map_or(f32::INFINITY, |n| n.0),
-        None => d.fighter.hurt.gap(at, yaw, p, q, w.radius),
+        None => d.fighter.hurt.gap(Vec3::ZERO, yaw, p, q, w.radius),
     };
     let height = u.fighter.hurt.top.y + u.fighter.hurt.radius;
-    def.least(w.radius * LEAN_DEPTH, |a| blades.iter().map(|(p, q)| gap(def.bend(*p, a, height), def.bend(*q, a, height))).fold(f32::INFINITY, f32::min))
+    let nearest = |lean: f32| blades.iter().map(|(p, q, at)| gap(def.bend(*p, lean, height) - *at, def.bend(*q, lean, height) - *at)).fold(f32::INFINITY, f32::min);
+    def.least(w.radius * LEAN_DEPTH, nearest)
 }
 
+/// A body that moved faster than this over the last tick was put there: its next place is not told from it, m/s.
+// tunables: const (tells a teleport from a run, above any body's speed)
+const TELEPORT_MPS: f32 = 30.0;
 /// Blade poses tried per hit window by [`solve_lean`].
 // tunables: const (sampling of a solver, not a feel value)
 const LEAN_SAMPLES: u32 = 9;
-/// How deep a leaned blade has to go into the body, a share of its radius: the target may still move a little.
+/// How deep a blade has to go into the body, upright or leaned, a share of its radius: the target may still move a little.
 // tunables: const (safety margin of a solver)
 const LEAN_DEPTH: f32 = 1.0;
 

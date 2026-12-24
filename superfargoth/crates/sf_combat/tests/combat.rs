@@ -11,6 +11,8 @@
 
 #[path = "combat/draw.rs"]
 mod draw;
+#[path = "combat/lean.rs"]
+mod lean;
 
 use std::collections::HashMap;
 use std::sync::Arc;
