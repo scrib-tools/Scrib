@@ -247,3 +247,29 @@ fn a_damaged_save_is_no_continue_but_can_be_deleted() {
     assert!(!run.open("saveload") && run.phase() == AppPhase::Frontend);
     assert_eq!(run.entries(), ["new", "quit"]);
 }
+
+/// The same save, continued in two runs, does not decide what the game begun after it finds.
+#[test]
+fn a_new_game_after_a_load_is_another_one_in_each_run() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let mut games = Vec::new();
+    for start in 1..=3 {
+        let mut run = Run::numbered(yard(&[]), Some(folder.path()), true, |_| {}, start);
+        run.app.world_mut().resource_mut::<sf_save_bevy::SaveConfig>().background = false;
+        if start == 1 {
+            run.tap(KeyCode::Enter);
+            assert_eq!(run.told(KeyCode::F5), "Saved");
+            run.leave_to_menu();
+        }
+        run.tap(KeyCode::Enter);
+        run.frames(60);
+        games.push(run.app.world().resource::<Searched>().seed);
+        run.leave_to_menu();
+        run.taps(&[KeyCode::ArrowDown, KeyCode::Enter]);
+        run.frames(60);
+        games.push(run.app.world().resource::<Searched>().seed);
+    }
+    let [loaded, a, _, b, _, c] = games[..] else { panic!("{games:?}") };
+    assert!(games[2] == loaded && games[4] == loaded, "each run goes on with the save's number: {games:?}");
+    assert!(a != b && b != c && a != c && ![a, b, c].contains(&loaded), "{games:?}");
+}
