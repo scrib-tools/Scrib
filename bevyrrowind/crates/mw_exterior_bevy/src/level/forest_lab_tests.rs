@@ -1,18 +1,27 @@
 //! What the owner's BW-far check asks is there to see (CONTRIBUTING "A check is proven reachable first"), in the shipped
 //! `levels/forest-lab.ron`: its trees stand on its land, it plants the far forest and nothing else does, the scene turns the
-//! switch on, and each camera sees woods where the far forest draws them.
+//! switch on, each camera sees woods where the far forest draws them, and its species' models come from the bake.
 
 #![allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // metres to f32, block indices
 
+use std::path::Path;
 use std::sync::Arc;
 
+use bevy::asset::io::memory::{Dir, MemoryAssetReader};
+use bevy::asset::io::AssetSourceBuilder;
 use bevy::prelude::*;
 use glam::DVec2;
+use mw_assets::SharedVfs;
 use sf_bigworld_bevy::sf_bigworld::{Instance, InstanceSource, TileKey, tunables};
 use sf_bigworld_bevy::{CanopyForest, ForestDensity};
 use sf_level::{Land, Level};
+use sf_model::{Aabb, Cooked, CookedLod, CookedModel, CookedSubmesh, Material, Vertex};
+use sf_records::{RecordDb, RecordId};
 use sf_scenekit_bevy::sf_scenekit::Kit;
 use sf_terrain_bevy::sf_terrain::{TerrainTiles, TileCoord};
+use sf_vfs::{MemSource, Vfs};
+use sf_world_bevy::ModelMaterials;
+use tes3::esp::Static;
 
 use super::scatter::{self, LevelTrees};
 
@@ -69,6 +78,109 @@ fn the_density_changes_the_count_and_moves_no_tree() {
     }
 }
 
+/// The level names its models by record: the ids the towns' gardens plant too (`worldgen/town-gardens.toml`).
+#[test]
+fn the_species_list_models_that_their_records_lead_to() {
+    let mut level = level();
+    let listed = |level: &Level| -> Vec<Vec<String>> {
+        let scatter = level.land.as_ref().and_then(|l| l.scatter.as_ref()).expect("a scatter");
+        scatter.species.iter().map(|s| s.models.iter().map(|m| m.model.clone()).collect()).collect()
+    };
+    let ids = listed(&level);
+    assert!(ids.iter().all(|s| !s.is_empty()), "{ids:?}");
+    let gardens = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../worldgen/town-gardens.toml")).expect("in the repo");
+    let mut db = RecordDb::new();
+    mw_records::register_kinds(&mut db).expect("registers");
+    let src = db.add_source("base", &[]);
+    for id in ids.iter().flatten() {
+        assert!(gardens.contains(&format!("id = \"{id}\"")), "{id}");
+        if id != "flora_tree_ai_04" {
+            db.define(src, RecordId::new(id), Static { id: id.clone(), mesh: format!("F\\{id}.NIF"), ..Static::default() }).expect("defines");
+        }
+    }
+    scatter::resolve_models(&mut level, &db);
+    // A record the content lacks keeps its id; its trees are stand-ins.
+    assert_eq!(listed(&level), [vec!["meshes/f/flora_tree_ai_01.nif", "meshes/f/flora_tree_ai_02.nif"], vec!["flora_tree_ai_04"]]);
+}
+
+/// A trunk and an alpha-tested leaf quad 8 m up, both from both sides; the coarser level has the leaves one side less.
+fn made_up_tree() -> CookedModel {
+    let quad = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+    let vertex = |position, uv| Vertex { position, normal: [0.0, 1.0, 0.0], uv, color: [255; 4] };
+    let leaf = quad.map(|[u, v]| vertex([4.0 * u - 2.0, 8.0, 4.0 * v - 2.0], [u, v]));
+    let trunk = quad.map(|[u, v]| vertex([0.4 * u - 0.2, 8.0 * v, 0.0], [u, v]));
+    let (one, both) = ([0, 2, 1, 0, 3, 2], [0, 2, 1, 0, 3, 2, 0, 1, 2, 0, 2, 3]);
+    let part = |material, at: &[Vertex], index: &[u32]| CookedSubmesh::encode(material, at, index).expect("encodes");
+    let leaves = Material { base_color_texture: Some("leaf.tga".into()), alpha: sf_model::AlphaMode::Mask(0.5), ..Material::default() };
+    CookedModel {
+        bounds: Aabb { min: [-2.0, 0.0, -2.0], max: [2.0, 8.0, 2.0] },
+        has_normals: true,
+        has_uvs: true,
+        has_colors: false,
+        materials: vec![Material::default(), leaves],
+        lods: vec![
+            CookedLod { error: 0.0, submeshes: vec![part(0, &trunk, &both), part(1, &leaf, &both)] },
+            CookedLod { error: 0.1, submeshes: vec![part(0, &trunk, &both), part(1, &leaf, &one)] },
+        ],
+    }
+}
+
+/// Of three listed models the bake has one, skipped one and never heard of one: the forest comes once all are settled, with
+/// the one model at its own size and the others' trees as the file's stand-ins, and every tree is still there.
+#[test]
+fn the_forest_shows_the_models_the_bake_has() {
+    let (files, model) = (Dir::default(), "mesh.cook/meshes/f");
+    files.insert_asset(Path::new(&format!("{model}/one.nif.sfmesh")), Cooked::Static(made_up_tree()).to_bytes());
+    files.insert_asset(Path::new(&format!("{model}/two.nif.sfmesh")), Cooked::Skipped { reason: "it dances".into() }.to_bytes());
+    // 2 x 1 texels: one green leaf (BGRA), one hole.
+    let leaf = [&[0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 32, 0x28][..], &[0, 200, 0, 255, 0, 200, 0, 0]].concat();
+    let vfs = Vfs::builder().mount(MemSource::new("made up").with("textures/leaf.tga", leaf)).build();
+
+    let mut app = App::new();
+    app.register_asset_source(sf_model_bevy::BAKED_SOURCE, AssetSourceBuilder::new(move || Box::new(MemoryAssetReader { root: files.clone() })));
+    app.add_plugins((MinimalPlugins, AssetPlugin::default())).init_asset::<Image>().init_asset::<Shader>().init_asset::<Mesh>().init_asset::<StandardMaterial>();
+    let mapped = |m: &Material, _: &AssetServer| StandardMaterial { perceptual_roughness: if m.base_color_texture.is_some() { 0.3 } else { 0.6 }, ..default() };
+    app.add_plugins(sf_bigworld_bevy::CanopyPlugin).insert_resource(SharedVfs(Arc::new(vfs))).insert_resource(ModelMaterials(Arc::new(mapped)));
+    let mut level = level();
+    let species = &mut level.land.as_mut().and_then(|l| l.scatter.as_mut()).expect("a scatter").species;
+    let paths = ["meshes/f/one.nif", "Meshes\\F\\Two.nif", "flora_unknown"];
+    for (m, path) in species.iter_mut().flat_map(|s| &mut s.models).zip(paths) {
+        path.clone_into(&mut m.model);
+    }
+    scatter::add(&mut app, &level);
+    let forest = (0..5000).find_map(|_| {
+        app.update();
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        app.world().get_resource::<CanopyForest>().cloned()
+    });
+    let forest = forest.expect("planted");
+    assert_eq!(forest.models.iter().map(Option::is_some).collect::<Vec<_>>(), [true, false, false]);
+    let height = |i: usize| forest.species[i].dims.height_m;
+    assert!((height(0) - 8.0).abs() < 0.2 && height(1) == 17.0 && height(2) == 24.0, "{:?}", forest.species);
+    let half_open = std::f32::consts::PI * (0.5 * forest.species[0].dims.crown_m).powi(2);
+    assert!((half_open - 8.0).abs() < 1.0, "the texture's hole is seen through: {half_open} m2");
+
+    let tree = forest.models[0].as_ref().expect("loaded");
+    assert_eq!(tree.lods.iter().map(|l| (l.triangles, l.parts.len())).collect::<Vec<_>>(), [(8, 2), (6, 2)]);
+    let materials = app.world().resource::<Assets<StandardMaterial>>();
+    assert_eq!(materials.len(), 2, "both levels share them");
+    let roughness = |part: usize| materials.get(&tree.lods[1].parts[part].1).expect("kept").perceptual_roughness;
+    assert_eq!((roughness(0), roughness(1)), (0.6, 0.3), "each part its own");
+
+    // The same trees as without models; the broad ones are half of each kind.
+    let land = Arc::new(level.land.expect("a land"));
+    let plain = trees(&land, 1.0, DVec2::new(3000.0, 3000.0));
+    let mut drawn = Vec::new();
+    forest.source.tile(TileKey::containing(3000.0, 3000.0, TILE_M), TILE_M, &mut drawn);
+    let mut count = [0_usize; 3];
+    assert_eq!(drawn.len(), plain.len());
+    for (d, (_, p)) in drawn.iter().zip(&plain) {
+        assert_eq!((Instance { species: p.species, ..*d }, d.species == 2), (*p, p.species == 1));
+        count[usize::from(d.species)] += 1;
+    }
+    assert!(count[0].abs_diff(count[1]) * 5 < count[0] + count[1], "{count:?}");
+}
+
 /// The tunable reaches the trees, and a change replaces the forest, which measures the far forest again.
 #[test]
 fn the_level_plants_a_far_forest_that_follows_the_density_tunable() {
@@ -81,7 +193,9 @@ fn the_level_plants_a_far_forest_that_follows_the_density_tunable() {
     scatter::add(&mut app, &level());
     let count = |app: &App| {
         let forest = app.world().resource::<CanopyForest>();
-        assert_eq!(forest.species.len(), 2);
+        // A broad tree is one of two models: here, without a bake, two stand-ins alike.
+        assert_eq!((forest.species.len(), forest.models.iter().flatten().count()), (3, 0));
+        assert_eq!(forest.species[0], forest.species[1]);
         assert!((forest.source.max_scale() - 1.3).abs() < 1e-6, "the level's own largest tree");
         let mut out = Vec::new();
         forest.source.tile(TileKey::containing(3000.0, 3000.0, TILE_M), TILE_M, &mut out);

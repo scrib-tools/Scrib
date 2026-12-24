@@ -707,7 +707,7 @@ panel. It shows breaking and the refusal to put a broken piece on, not the repai
 
 ## Forest lab (BW-8, 2026-12-22; awaiting owner, BW-far)
 
-Scene `level-forest` (`levels/forest-lab.ron` + `.kit.ron`): 32 km of hills (`waves`) with a `scatter` of two species, a 900 m clearing and
+Scene `level-forest` (`levels/forest-lab.ron` + `.kit.ron`): 32 km of hills (`waves`) with a `scatter` of two species (models by record id, `flora_tree_ai_*`: `level/scatter.rs` `resolve_models`), a 900 m clearing and
 bare tops above 425 m; cameras `glade`, `ridge`, `clearing`, `skyline`, `wood`, `overview`; the start, `glade`, in a 22 m clearing on a wooded slope. Any level with a `scatter` gets a `CanopyForest` over its
 own trees (`level/scatter.rs`), made anew when `bigworld.density_scale` changes; the game never has one. `CanopyPlugin` runs in the game,
 off by default. Near trees (`NearTreesPlugin`, also off by default) stand to about 200 m, cards (`TreeImpostorsPlugin`, off by default too) from there to where the far forest is complete. Proof: `level/forest_lab_tests.rs`.

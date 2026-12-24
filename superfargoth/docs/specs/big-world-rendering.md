@@ -407,7 +407,7 @@ Not tunables (`const`): the 16 B instance layout, the 64 B slot (vendored), the 
 ## Counters (`sf_diag`)
 
 `bigworld/tiles/{t0,t1,t2}`, `bigworld/instances/{t0,t1}` (ring), `bigworld/slots/{t0,t1,shadow}` (written),
-`bigworld/overflow`, `bigworld/upload_bytes`, `bigworld/tile_gen_ms` (tasks), and GPU passes `bigworld_producer`,
+`bigworld/triangles/t0`, `bigworld/overflow`, `bigworld/upload_bytes`, `bigworld/tile_gen_ms` (tasks), and GPU passes `bigworld_producer`,
 `bigworld_materialize` (the vendored pass, attributed per batch).
 
 ## Slices
@@ -488,7 +488,7 @@ slices append their detail there and keep a few lines here.
   choice). After `mesh.update_m` of movement, an origin shift, a changed view, setting or tile, every tree at least
   `mesh.switch_px` tall gets a slot in its species' `GpuBatchedMesh3d` (starts at 256 slots, doubles). `InstanceSource::max_scale`
   sizes the ring. A tree is a stand-in (`sf_bigworld::stand_in`: 80-triangle crown from height, width, `rho` and albedo,
-  16-triangle trunk), one opaque `StandardMaterial`, casting into the sun's maps as it is. Missing: models, wind, shadow LOD, any
+  16-triangle trunk), one opaque `StandardMaterial`, casting into the sun's maps as it is. Missing: wind, shadow LOD, any
   fade, a worldspace's render layer (batches are on layer 0; needed before a game with interiors uses it), any ms.
 - **T1, the parts it shares (first step of BW-4; 2026-12-22):** `canopy_math::rank(seed)` and its shader twin `canopy_rank`: a
   tree is drawn by the instanced tiers while `rank < keep(d)`, the ground draws the rest; ranks are one-to-one with the 16-bit
@@ -511,6 +511,15 @@ slices append their detail there and keep a few lines here.
   `mesh.max_instances` left out, the nearest tile not placed yet). Known gap: the first time meshes are switched on live, they
   are missing until their pipelines are compiled, and the cards do not wait for that.
 <!-- /agent-summary -->
+- **Models (2026-12-24; `sf_bigworld::Variants`, `models.rs`, game: `mw_exterior_bevy/src/tree_models.rs`):** every model of every
+  species is a *kind*, and `Instance::species` of the drawn forest names the kind (`Varied`, by weight from the tree's seed), so
+  all tiers show one tree as the same model. A kind with a `TreeModel` (cooked levels, `mesh.cook`) is one `GpuBatchedMesh3d` per
+  part per LOD level, the level per tree by the statics' rule (`sf_model::lod_ranges`; `TreeLodScreen` holds the game's
+  `LodScreen`), no crossfade. Its pictures are taken at run time from the finest level with textures and cut-outs, and T2's numbers
+  (height, crown, `rho`, albedo) are measured from such pictures (`TreeShape::measure`). A model stands at its own size unless the
+  file asks for a height (`fit_height`). A missing, skipped or deforming model is named once in the log and stands in.
+  `bigworld/triangles/t0` counts. Missing: baked pictures, a size limit for the textures the pictures are taken from (kept in
+  main memory), wind, shadow LOD, any look, any ms.
 
 ## Risks and open questions
 
