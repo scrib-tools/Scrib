@@ -23,9 +23,10 @@
 //!
 //! A world folder's own plants (`mw_worldgen::world_scatter`, classes [`SCATTER_PLANTS`]) draw as stand-ins
 //! ([`WorldgenContent::standins`], `sf_scatter_bevy`), trees solid by their trunks; they and the rocks stand behind
-//! the live `scatter.show.*` / `scatter.density` gates.
+//! the live `scatter.show.*` / `scatter.density` gates. A plant or rock of those classes whose model is the game's own draws
+//! as a static of the bake ([`add_game_models`]), solid by the bake's shape in the canopy and among the rocks.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -40,7 +41,7 @@ use sf_tunables_bevy::TunablesAppExt;
 use sf_tunables_bevy::sf_tunables::{Def, Lifetime, Source, Unit, def};
 use sf_vfs::VfsPath;
 use sf_world::{
-    IndexParams, IndexReader, MemoryIndex, ModelInfo, Placement, WorldIndex, WorldspaceId, build_directory, build_pages,
+    IndexParams, IndexReader, MemoryIndex, ModelInfo, Placement, PlacementClass, WorldIndex, WorldspaceId, build_directory, build_pages,
 };
 use sf_world_bevy::{PlacementSpawners, WorldIndexSource};
 use mw_assets::SharedVfs;
@@ -51,7 +52,7 @@ use sf_rockgen::Libraries;
 use sf_rockgen_bevy::{RockDebug, RockLodSettings, RockMaterial, RockMaterialSettings, RockSpawner, RockgenPlugin};
 use sf_scenekit_bevy::KitAppExt;
 use sf_scenekit_bevy::sf_scenekit::KitValue;
-use sf_scatter_bevy::{ScatterLayer, ScatterPlugin, StandinSpawner, gate};
+use sf_scatter_bevy::{ScatterLayer, ScatterPlugin, StandinSpawner, beside_models, gate};
 use sf_tunables_bevy::Tunables;
 use sf_worldgen::standin::StandinLook;
 
@@ -192,7 +193,7 @@ pub fn model_infos<'a>(
     models: impl IntoIterator<Item = &'a VfsPath>,
 ) -> HashMap<VfsPath, ModelInfo> {
     let mut out = HashMap::new();
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = HashSet::new();
     for m in models {
         if !seen.insert(m) {
             continue;
@@ -302,6 +303,7 @@ pub(crate) fn add(app: &mut App, ext: &WorldspaceId, setup: &WorldgenSetup, stor
         if !c.standins.is_empty() {
             add_standins(app, c.standins.clone());
         }
+        add_game_models(app, c);
     }
     let mut own = MemoryIndex::new();
     own.insert(&index);
@@ -373,6 +375,30 @@ fn add_standins(app: &mut App, looks: HashMap<VfsPath, StandinLook>) {
         .add_systems(PostStartup, gate_scatter.after(PhysicsHooked));
 }
 
+/// Every scatter class with its layer.
+fn scatter_classes() -> impl Iterator<Item = (PlacementClass, ScatterLayer)> {
+    std::iter::once((ROCK_LIBRARY, ScatterLayer::Rocks)).chain(SCATTER_PLANTS.into_iter().zip(PLANT_LAYERS))
+}
+
+/// The scatter classes of `c` that also hold models of the game draw those as statics; nothing for a content without any.
+fn add_game_models(app: &mut App, c: &WorldgenContent) {
+    let generated = |m: &VfsPath| c.standins.contains_key(m) || sf_rockgen::placed::parse_model_id(m.as_str()).is_some();
+    let mixed: Vec<_> = scatter_classes()
+        .filter(|(class, _)| c.all().any(|p| p.class == *class && p.model.as_ref().is_some_and(|m| !generated(m))))
+        .collect();
+    if mixed.is_empty() {
+        return;
+    }
+    let own: Arc<HashSet<VfsPath>> = Arc::new(c.all().filter_map(|p| p.model.as_ref()).filter(|m| generated(m)).cloned().collect());
+    let set = move |spawners: Option<ResMut<PlacementSpawners>>| {
+        let Some(mut spawners) = spawners else { return };
+        for (class, layer) in &mixed {
+            beside_models(&mut spawners, *class, *layer, &own);
+        }
+    };
+    app.add_systems(Startup, set.after(crate::exterior::SpawnersSetup).after(register_rock_spawner).after(register_standin_spawners));
+}
+
 /// The plant layers, in [`SCATTER_PLANTS`]' order.
 const PLANT_LAYERS: [ScatterLayer; 3] = [ScatterLayer::Canopy, ScatterLayer::Understorey, ScatterLayer::Ground];
 
@@ -394,8 +420,7 @@ fn register_standin_spawners(
 /// `PostStartup`, outside the physics hook ([`PhysicsHooked`]): what a gate hides is not solid either.
 fn gate_scatter(spawners: Option<ResMut<PlacementSpawners>>) {
     let Some(mut spawners) = spawners else { return };
-    gate(&mut spawners, ROCK_LIBRARY, ScatterLayer::Rocks);
-    for (class, layer) in SCATTER_PLANTS.into_iter().zip(PLANT_LAYERS) {
+    for (class, layer) in scatter_classes() {
         gate(&mut spawners, class, layer);
     }
 }

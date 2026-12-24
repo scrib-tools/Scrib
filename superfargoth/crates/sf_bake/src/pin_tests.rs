@@ -263,6 +263,36 @@ fn threads_asking_at_once_all_get_the_product() {
     assert_eq!(sizes, [7, 7, 14, 14]);
 }
 
+/// The last bytes of a product, read in place, and the whole of it through the reader for many.
+struct Last;
+impl Step for Last {
+    fn id(&self) -> &'static str {
+        "last"
+    }
+    fn version(&self) -> u32 {
+        1
+    }
+    fn plan(&self, _: &str, _: &mut PlanCx) -> Result<(), BakeError> {
+        Ok(())
+    }
+    fn run(&self, subject: &str, cx: &mut RunCx<'_>) -> Result<Vec<u8>, BakeError> {
+        let mut out = cx.product_tail("text", subject)?.last(5)?;
+        let digest = cx.product_digest("text", subject)?;
+        out.extend(cx.product_reader().get(&digest)?);
+        Ok(out)
+    }
+}
+
+#[test]
+fn every_way_to_read_a_pinned_product_asks_the_finished_bake() {
+    let f = Fixture::new();
+    let bake = f.bake(&[]);
+    let mut live = f.live(&bake);
+    live.register(Last);
+    let (digest, _) = live.product_inline(&ProductKey::new("last", "a")).unwrap();
+    assert_eq!(live.store().get(&digest).unwrap(), b"text a text ");
+}
+
 /// A shared decode ([`Decoded`]) reads a pinned product from the bake that made it, as [`RunCx::product`] does.
 #[test]
 fn a_shared_decode_reads_the_pinned_bake() {
