@@ -112,8 +112,7 @@ impl<G: GroundProbe + Resource> Plugin for LampPlacePlugin<G> {
 fn look_around<G: GroundProbe + Resource>(
     mut commands: Commands,
     asking: Res<LampsAskingPlace>,
-    settings: Res<LampPlaceSettings>,
-    time: Res<Time>,
+    (settings, time): (Res<LampPlaceSettings>, Res<Time>),
     (probe, sky): (Option<Res<G>>, Option<Res<CurrentSky>>),
     positions: WorldPosOf,
     mut lamps: Query<(&PointLight, Option<&ShadowReach>, Option<&mut ShadowPlace>)>,
