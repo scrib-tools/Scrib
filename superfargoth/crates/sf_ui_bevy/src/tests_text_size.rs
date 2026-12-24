@@ -133,3 +133,22 @@ fn a_toast_is_enlarged_once() {
     let toast = texts.iter(app.world()).find(|(t, _)| t.0.contains("ferry")).unwrap().1.font_size;
     assert_eq!(toast, FontSize::Px(27.0), "18 px by 1.5");
 }
+
+/// On a larger window `Val::Px` grows by Bevy's scale and `vh` by itself: a font in `vh` is not enlarged for the window a second time.
+#[test]
+fn a_large_window_enlarges_every_text_once() {
+    let mut app = ui_app(1.0);
+    let sizes = [FontSize::Px(20.0), FontSize::Vh(2.0)];
+    let texts = sizes.map(|s| text(&mut app, s));
+    let mut window = Window::default();
+    window.resolution.set_physical_resolution(2560, 1440);
+    app.world_mut().spawn((window, bevy::window::PrimaryWindow));
+    app.update();
+    app.update();
+    assert!((app.world().resource::<UiScale>().0 - 4.0 / 3.0).abs() < 1e-6);
+    assert_eq!(texts.map(|e| size(&app, e)), sizes, "nothing left to lend");
+    app.world_mut().resource_mut::<UiSettings>().interface_scale = 1.5;
+    app.update();
+    let vh = size(&app, texts[1]);
+    assert!(matches!(vh, FontSize::Vh(v) if (v - 3.0).abs() < 1e-4), "the player's part only: {vh:?}");
+}
