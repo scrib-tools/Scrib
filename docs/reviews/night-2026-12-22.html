@@ -11,8 +11,8 @@
 <tr><td>Balmora, standing, High</td><td>16.6 and 16.7 ms, 60 fps (16.7: met, at the limit)</td><td>18.7 and 19.1 ms (20: met)</td></tr>
 <tr><td>Balmora, standing, Medium</td><td>12.7 ms, 79 fps (11.1: missed)</td><td>14.6 and 15.2 ms (13.3: missed)</td></tr>
 </table>
-<p>All rows are version 12, 24 December, 15:55 to 16:47: two runs each, but only one for walking on Medium. Version 18 was measured once, walking on Medium: no slower.</p>
-<p>The gain that is measured is the memory repair: whenever the graphics card was full, frames took 2 to 3 ms longer. The small speed changes showed no gain (under 0.5 ms): when you stand, the graphics card is the limit on both presets (97 to 98 % busy). Two changes, off until you have looked, save 0.8 ms together when standing (plainer ground, coarser sky light); that is still not enough.</p>
+<p>All rows are version 12, 24 December: two runs each, one for walking on Medium. Version 18 walked once, as version 12. Version 9 walked that street on Medium at 11.6 to 11.8 ms, slowest 1 % 15.5 to 16.3 (five runs): about 0.4 ms was lost between 9 and 12, the cause is not known (BG-564).</p>
+<p>The gain that is measured is the memory repair: whenever the graphics card was full, frames took 2 to 3 ms longer. The small speed changes showed no gain (under 0.5 ms): when you stand, the graphics card is the limit on both presets (97 to 98 % busy); walking on Medium it is the processor, whose load grew with the versions (BG-565). Two changes, off until you have looked, save 0.8 ms together when standing (plainer ground, coarser sky light); that is still not enough.</p>
 <p>High standing at 1440p is still slower than on 14 December, mostly from water, glass and fog. Two changes on High are faster but may change the picture, so they are off until you have looked: sky light at a quarter of the size (0.65 ms) and with fewer steps (0.3 ms).</p>
 
 <h2>What you can do now</h2>
@@ -87,8 +87,8 @@
 <h2>Where it stands</h2>
 <p>Version 18 is on <code>main</code>. It holds everything since version 12, the one you played. On 25 December, 03:06 to 03:30, a script ran it in the game: no crash and no error in the log. Tried there:</p>
 <ul>
-<li>"I am stuck" in the pause menu puts you on free ground, and you can walk on.</li>
-<li>Plates, cups and bowls offer Carry and Steal again. Picking one up and "Put down" were not tried.</li>
+<li>"I am stuck" in the pause menu moved the player 1.4 m, and they could walk on. It was pressed on open ground; out of a pit or a wall is tested only.</li>
+<li>A plate offers Carry and Steal again. Picking it up and "Put down" were not tried.</li>
 <li>A quest that asks with buttons hears your answer: "No" changes nothing, "Yes" goes on.</li>
 <li>Loading a save from a place whose mod is gone brings you to the main menu with a line that says why, and no save is lost (BG-561). Still wrong there: a tutorial message of the game you left stands over the menu until you click Ok (BG-563).</li>
 </ul>
