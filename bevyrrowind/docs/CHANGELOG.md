@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-25 Relay: `m4.py` ran whole for the first time, New Game to the second smuggler, no death (trial build 9dcbe184e); the review of `main` before version 1: no fault in saves, the mod list and options could be lost in a crash (BG-570, fixed); what makes the slowest frames slow (ledger `perf.md`).
 - 2026-12-25 Interface pass, person (`claude/ui-person`): rest, level up and the character sheet fill the screen in the quiet style; the hours of a rest go with the mouse too; every attribute and skill says what it does, how far the next point is and its value without effects; a ready level can be taken from the sheet. Headless and in pictures; not seen by the owner.
 - 2026-12-25 Interface pass, menu: every screen has the same sounds (moving, choosing, going back, a refusal) and comes in with one short glide, none with "Reduce motion"; both are `ui.feel` rows a file can change. Headless.
 - 2026-12-25 Interface pass, save and load, death (`claude/ui-pause`): save and load fill the screen, the saves at the left, the chosen one's facts at the right; new saves carry the character's name; death has no window any more; a question of the game one has left no longer stands over the main menu (BG-563). Headless; not seen by the owner.
