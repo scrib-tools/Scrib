@@ -44,7 +44,7 @@ attacker as `Contact.attacker` (stand-in `Fighter` if the owner is gone, like En
   (spells, enchanted ammo). Bevy entities exist only for visuals, spawned from the spawn event on host and clients alike
   (one presentation path).
 - **Spec** (content record kind `Projectile`): `ProjectileSpec { radius, speed: (min, max) /* by strength */,
-  gravity_scale, drag /* 1/m, quadratic */, life_s, impact: (default: Vanish | Break | Drop | Stick(depth_m), surfaces: {name: Impact}, keep),
+  gravity_scale, drag /* 1/m, quadratic */, life_s, impact: (default: Vanish | Break | Drop | Stick(depth_m) | Bounce(off, along, spin), surfaces: {name: Impact}, keep),
   on_block: Break | Drop, visual: TagId }`. `impact` is built (`Impacts`; what is left: `sf_combat::stuck`); bounce is later.
 - **Integrate** per fixed tick (dt = 1/60), semi-implicit Euler in this order: `vel += (g × gravity_scale − drag × |vel| ×
   vel) × dt; p1 = p0 + vel × dt`. One segment per tick is exact enough: a parabola's sagitta over one tick is `g dt² / 8`
@@ -92,6 +92,18 @@ attacker as `Contact.attacker` (stand-in `Fighter` if the owner is gone, like En
 - **Stick, the hand-over** (2026-12-24, decided by the agents, owner to confirm): the look of the flight outlives it (`mw_rpg_bevy/src/flight_look.rs` `HeldLooks`). It
   stays put while the model is measured, takes the item's pose in the frame the item is placed (no last interpolated step: the item can be drawn in that same frame) and
   goes on the first tick that finds its `ItemPivot`. It goes at once with a shot that breaks, a clear or an item that is taken, and after `stick.handoff_s` (2 s, guess).
+- **Stick, turned away** (2026-12-24, decided by the agents, owner to confirm): `Impact::Bounce { off, along, spin }`, a word of the record like the others. The flight still ends at
+  the touch, once: the bounce is no second flight (it would hit people again and need its own end), what leaves the wall is the loose item, physics' own from there.
+  `Ended.speed` is the speed at the touch. `stuck::Flung`: mirrored about the normal, `off` of the speed into the surface and `along` of the speed along it kept (clamped to 0..1, so
+  never into the surface, never faster), tumbling as a push on the tip turns it, `spin` rad/s for every m/s the hit changed; straight on, where that push has no
+  lever, nose down. `Rest::placed` moves it out along the normal until its whole box is outside. `keep` holds; off a mover it bounces too (a door throws it back, it need not hold it).
+  - Velocity and spin go into the `physics` blob of the placement (`ItemMotion`), which carried both already: no new format. Its body has CCD as every moving item: a 0.6 m dart leaving at up to 60 m/s
+    stayed in a room of thin walls; at 100 m/s (no shipped value comes near) it went through one.
+  - A save in mid-air puts it on the ground below (world-reactions.md "Saved at rest": no save carries a velocity); a cell that unloads keeps the flight.
+  - The look waits at the wall until the item is drawn, a few ticks: that stop is there to be judged (CB-26).
+  - Data: stone, clay, metal, glass for `arrow`, `bolt`, `thrown` in `projectiles.ron`, all guesses.
+  - Limits: in the real game every wall is `default`, so there nothing bounces yet; where the word could come from: plan `arrows-stick-and-sound-plan-2026-12-23.md` D. A sweep
+    reads the surface of triangle meshes only (`sf_physics/src/probe.rs` `surface_near`): a loose thing or a level's `dynamic` box is `default` to a projectile, whatever it is made of.
 
 - **Stick, in a body** (2026-12-24, decided by the agents, owner to confirm): the engine's half, headless only. `sf_combat/src/lodge.rs`, `sf_combat_bevy/src/lodge.rs`.
   - *Data*: `impact: (body: (depth_m: 0.12))`. A struct and not an option, so a record needs no `Some(...)` and can get more words; left out = nothing stays, as before.

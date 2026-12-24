@@ -138,4 +138,10 @@ carries the token under which `ShotsInFlight` has the ammunition.
 
 A5 (2026-12-24): engine `sf_combat_bevy/src/lodge.rs`, game `RPG/shot_body.rs`; as built in combat-delivery.md "Stick, in a body, the game's half".
 
+Stone turns arrows away (2026-12-24): `Impact::Bounce`, as built in combat-delivery.md "Stick, turned away".
+
+**Proposal, not built: a surface word for real walls.** Per material, in the bake: `mw_bake/src/collision.rs` adds every mesh with `SurfaceId::DEFAULT`, though a triangle has room for its own.
+Name it there from the mesh's texture file by a record table (keyword to word, as `mw_world/src/terrain.rs` `SURFACE_RULES` does for land, but as data; mods patch it) and store the names in the file: `SurfaceId`s count per run, so `COLLISION_FORMAT` goes up by one and loading maps them.
+Per object (`ItemContent::surface`, `mw_walkers_bevy/src/item_surfaces.rs`) stays for items: one word for a house of stone, wood and straw is wrong, and the bodies of triangle meshes do not ask it.
+
 **Left:** B2 to B5 (sounds). The focus ray is thin and has no tolerance (mw_player_bevy/src/lib.rs `focus_ray`): measure on a 2 cm shaft.

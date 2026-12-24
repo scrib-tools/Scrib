@@ -78,7 +78,7 @@ pub(super) fn records_over<'a>(db: Arc<sf_records::RecordDb>, weapons: impl Iter
     let src = db.add_source("archery", &[]);
     for (id, weapon_type) in weapons {
         let data = WeaponData { weapon_type, chop_min: 1, chop_max: 5, ..Default::default() };
-        db.define(src, RecordId::new(id), Weapon { id: id.into(), data, ..Default::default() }).unwrap();
+        db.define(src, RecordId::new(id), Weapon { id: id.into(), mesh: "a.nif".into(), data, ..Default::default() }).unwrap();
     }
     let flights = sf_records::apply_record_file(&mut db, src, &mw_base::GAME.text("records/projectiles.ron"), RecordFormat::Ron).unwrap();
     assert!(flights.errors.is_empty(), "{:?}", flights.errors);
@@ -350,6 +350,56 @@ fn a_body_of_the_range_keeps_the_arrow_until_it_is_dead() {
     let rpg = range.app.world().resource::<Rpg>();
     let store = rpg.state.inventories.get(&sf_rpg::ActorKey(place.0)).expect("its things");
     assert_eq!((store.loadout.count(&RecordId::new(&level().player_equipped[1].0)), waits(&range)), (1, false));
+}
+
+/// Things that can be taken, all of one light body.
+struct Things;
+
+impl sf_physics_bevy::ItemContent for Things {
+    fn is_item(&self, _: &sf_world::Placement) -> bool {
+        true
+    }
+    fn item_body(&self, _: &sf_world::WorldspaceId, _: &sf_world::Placement, _: f32) -> sf_physics_bevy::ItemBody {
+        sf_physics_bevy::ItemBody { mass: Some(0.1), hold: false }
+    }
+}
+
+/// The shipped arrow at the two walls the start sees side by side: in the wood it stays, off the stone it comes back towards the player and
+/// falls. How it comes to rest: `mw_rpg_bevy` `shot_bounce_tests.rs`.
+#[test]
+fn the_wooden_wall_keeps_the_arrow_and_the_stone_one_turns_it_away() {
+    use sf_physics_bevy::sf_physics::cook::{FitSettings, fit_render};
+    use sf_physics_bevy::{ItemMotion, PhysicsBodySource, STATE_OWNER};
+    use sf_world_bevy::WorldOverlay;
+    let level = level();
+    let wall = |surface: &str| {
+        let of = |o: &&sf_level::Object| o.surface.as_deref() == Some(surface);
+        level.objects.iter().find(of).unwrap_or_else(|| panic!("a wall of {surface}")).at
+    };
+    assert_eq!((wall("wood").z, wall("wood").y), (wall("stone").z, wall("stone").y), "side by side");
+    let mut range = range();
+    let points: Vec<Vec3> = (0..8).map(|i| Vec3::new([-0.02, 0.02][i & 1], [-0.02, 0.02][i >> 1 & 1], [-0.5, 0.1][i >> 2])).collect();
+    let triangles =
+        [[0, 2, 1], [1, 2, 3], [4, 5, 6], [5, 7, 6], [0, 1, 4], [1, 5, 4], [2, 6, 3], [3, 6, 7], [0, 4, 2], [2, 4, 6], [1, 3, 5], [3, 7, 5]];
+    let shape = Arc::new(fit_render(&points, &triangles, &FitSettings::default()).unwrap());
+    let loader = Arc::new(move |_: &str| Some(shape.clone()));
+    range.app.init_resource::<WorldOverlay>().insert_resource(PhysicsBodySource { loader, items: Arc::new(Things), supports: None });
+    let mut left = |surface: &str| {
+        let at = wall(surface);
+        range.look(at + Vec3::Y * 1.5 - level.cameras[0].eye);
+        let (hit, end) = range.shoot();
+        assert!(hit.is_none() && (end - at).x.abs() < 1.0 && (end - at).z.abs() < 0.3, "{surface}: {hit:?} at {end}");
+        let overlay = range.app.world().resource::<WorldOverlay>().0.read().unwrap();
+        let (id, _) = overlay.states_of("mw.shot").max_by_key(|(_, n)| u64::from_le_bytes((*n).try_into().unwrap())).expect("one lies");
+        let pose = overlay.placed(id).unwrap().1.transform;
+        let tip = WorldPos::ORIGIN.delta_f32(pose.pos) + pose.rotation * Vec3::NEG_Z * 0.5;
+        (tip.z - end.z, overlay.state(id, STATE_OWNER).and_then(ItemMotion::decode))
+    };
+    let (deeper, motion) = left("wood");
+    assert!(deeper < -0.05 && motion.is_none(), "it stays in the wood: {deeper} {motion:?}");
+    let (deeper, motion) = left("stone");
+    let motion = motion.expect("it moves");
+    assert!(deeper > -1e-3 && !motion.asleep && motion.linear.z > 1.0 && motion.angular.length() > 1.0, "off the stone: {deeper} {motion:?}");
 }
 
 /// Over the real install: weapons, ammunition, potion and targets are records of their kind.

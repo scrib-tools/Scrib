@@ -78,7 +78,7 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   `fp_feel::foot_plants` (after `Apply`), then `CameraSystems::Rig` `update_rig` (layers added to the eye, then the wall probe,
   roll into the rotation). Spec `superfargoth/docs/specs/first-person-eye.md`; look level `level-first-person` (FP-4).
 - **Projectiles** (C8a): core `sf_combat/src/projectile.rs` (one swept segment a tick, one end per launch token; a world hit tells
-  its surface and whether that can move, the record's `impact` says what is left of it there: vanish, break, drop, stick), shell
+  its surface and whether that can move, the record's `impact` says what is left of it there: vanish, break, drop, stick, bounce: `sf_combat/src/stuck.rs` `Flung`, the item then starts with that velocity and spin in its `physics` blob, `mw_rpg_bevy/src/shot_stick.rs`; only surfaces with a name, so test levels so far), shell
   `sf_combat_bevy/src/projectile.rs` (`SfProjectilePlugin<G>`, after `CombatSystems::Step`: `Launch`, `Targets`, `Delivery`). The game's
   target spells fly on it (`mw_rpg_bevy/src/cast/bolts.rs`: launch, walkers as targets, landing, cleared on travel and load),
   behind `magic.bolt.enabled` (off). Bursts: a launch with `burst_m` that strikes names everyone in reach and sight in `ProjectileEnded::reached`

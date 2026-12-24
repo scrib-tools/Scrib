@@ -296,7 +296,7 @@ Reachable: `mw_combat` `tests::roll::the_sword_rolls_by_load_class`; `sf_action_
 
 - First `bevyrrowind bake` (each weapon's draw, hold and loose are new clip sections). Then `bevyrrowind scene level-archery` (12:00, clear, camera
   `range`; the scene turns `mw.combat.ranged.enabled` and `magic.bolt.enabled` on, both stay off in the game). A bow and 200 arrows are equipped, a crossbow,
-  200 bolts and 50 throwing knives are in the pack; townspeople stand 5, 15 and 40 m ahead, a wall 5 m ahead on the right.
+  200 bolts and 50 throwing knives are in the pack; townspeople stand 5, 15 and 40 m ahead, 5 m ahead on the right a wooden wall (orange) and a stone one (grey).
 - Do: F draws the bow; hold LMB about a second, let go; Tab for first person; shoot at each target and at the wall. Hold RMB to aim, with and without
   LMB; lock a target (middle mouse) and aim past it with RMB. Then Insert, first row ("In hand"): the crossbow (its bolts come with
   it), click once, hold and let go; the knives, click quickly, hold and let go, also at 15 m. X casts. Insert: shooting on/off, the aiming camera (beside the body, distances, blend, first-person narrowing), drop, launch height, wait of a peaceful target, "Drink" (no key drinks yet), "Fill" (health of the living, magicka).
@@ -306,11 +306,15 @@ Reachable: `mw_combat` `tests::roll::the_sword_rolls_by_load_class`; `sf_action_
   right? (4) Do the camera's ways over the shoulder, closer with RMB, and back feel right, and do the drink and the spell cast still look right?
 - Log: `level: the pack holds ..`; a hit is `shot: <arrow> flies at <n> m/s, drawn to <s>, <d> damage`, then `shot: <arrow> ends: Character(..)`; the
   wall is `ends: World`. `flight: .. flies as a stick` or `.. does not load` = no model. `shot: nothing flies: ..` says why.
-- New since 2026-12-24, what misses stays and can be taken (awaiting owner). Do: shoot and throw at the wall, straight on and along it, near and from the
+- New since 2026-12-24, what misses stays and can be taken (awaiting owner). Do: shoot and throw at the orange wall, straight on and along it, near and from the
   back; take one with E; F5, walk off, F9. Insert: "What misses stays in the wall" on / off, how many may lie (64).
   Ask: (a) Is it as deep in the wall as you expect? (b) Does it land without a gap, a jump or a second arrow beside it? (c) Does the prompt find the
   thin shaft, also from the side? (d) After save and load, is every one still where it was, once?
   Log: `shot: <arrow> sticks as <id>` (`falls`: in something that moves); `.. breaks: <model> has no body` = nothing to take.
+- New since 2026-12-24, stone turns it away (awaiting owner; same switch). Do: shoot and throw at the grey wall, straight on and along it; take one from the ground.
+  Ask: (a) Does it come off the wall as far and as fast as you expect, and tumble right? (b) Is there a stop or a jump between hit and bounce? (c) Does it
+  come to rest believably? Values are guesses, `projectiles.ron` `Bounce(..)`: a saved file counts at the next shot. Log: `shot: <arrow> bounces as <id>`. Real walls name no surface yet: there everything sticks.
+  Reach: `archery_tests.rs` `the_wooden_wall_keeps_the_arrow_and_the_stone_one_turns_it_away`.
 - New since 2026-12-24, what hits somebody stays in the body (awaiting owner; on in the scene, off in the game). Do: shoot the near one from the front, the side
   and in a limb; watch it walk; shoot until it dies, search the body. Insert: "What hits somebody stays in the body", "Got back .." (4 = all).
   Ask: (a) Does it sit in the limb you hit, deep enough, without floating? (b) Does it follow every movement and the fall? (c) Is a quarter got back right?

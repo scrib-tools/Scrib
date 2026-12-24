@@ -1,10 +1,10 @@
 // Synthetic test level (docs/specs/test-levels.md): the player's bow, crossbow and throwing knives (superfargoth combat-delivery.md
 // "Ranged sheet"; visual check CB-26). Meters, y up, x east, z south; spawn yaw in degrees, 0 faces -z. The player drops under the camera (spawn
 // `start`) looking level down the range: the first target stands 5 m ahead, straight in line, the others 15 and 40 m ahead
-// a little to the left, a wall 5 m ahead to the right. Open with `bevyrrowind scene level-archery`.
+// a little to the left, 5 m ahead to the right a wooden wall (what misses sticks) and beside it a stone one (it turns it away). Open with `bevyrrowind scene level-archery`.
 (
     name: "archery",
-    description: "60 m floor; the player with a bow and arrows equipped, a crossbow, bolts and throwing knives in the pack, living targets 5, 15 and 40 m ahead, one wall beside the line of fire",
+    description: "60 m floor; the player with a bow and arrows equipped, a crossbow, bolts and throwing knives in the pack, living targets 5, 15 and 40 m ahead, a wooden and a stone wall beside the line of fire",
     weather: Some("clear"),
     // Weapons, ammunition, potion and spell: the test over a real install checks that each has a record of its kind.
     player_equipped: [("long bow", 1), ("iron arrow", 200)],
@@ -24,7 +24,8 @@
     ],
     objects: [
         (name: "floor", shape: Ground(size: (60.0, 60.0))),
-        (name: "wall", shape: Box(size: (4.0, 3.0, 0.3)), at: (4.0, 0.0, 20.0), material: Grey),
+        (name: "wall", shape: Box(size: (2.0, 3.0, 0.3)), at: (3.0, 0.0, 20.0), material: Orange, surface: "wood"),
+        (name: "wall-stone", shape: Box(size: (2.0, 3.0, 0.3)), at: (5.0, 0.0, 20.0), material: Grey, surface: "stone"),
     ],
     actors: [
         (id: "vodunius nuccius", spawn: "near", temperament: "freeze"),

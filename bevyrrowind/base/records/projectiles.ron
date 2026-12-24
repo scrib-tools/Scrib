@@ -14,14 +14,26 @@
 // a throwing weapon `fThrownWeaponMinSpeed` to `fThrownWeaponMaxSpeed`); `gravity_scale` 1 = falls like a stone, left out: flies
 // straight; `drag` 1/m; `life_s` in the air before it is gone; `owner_grace_s` during which it passes through its caster.
 // `impact`: what is left where the world stops it, left out: nothing. `default` and by surface (`surfaces: {"stone": Break}`, the words of
-// `surface_fx.ron`), one of `Vanish`, `Break`, `Drop`, `Stick(depth_m: how deep its tip goes in)`; `keep` the share that stays, left out:
+// `surface_fx.ron`), one of `Vanish`, `Break`, `Drop`, `Stick(depth_m: how deep its tip goes in)`,
+// `Bounce(off, along, spin)`: turned away, it falls to the ground as a thing to take; `off` and `along` the shares (0 to 1) it keeps of its speed into the
+// surface and along it, `spin` how fast it tumbles, rad/s for every m/s the hit changed. `keep` the share that does not break, left out:
 // all. What sticks falls instead where the thing it hit can move (a door). Needs `mw.combat.ranged.stick.enabled`.
+// So far only test levels name their surfaces: every wall of the game itself is `default`.
 // `body`: `(depth_m: how deep its tip goes into somebody who takes it)`, left out: nothing stays in bodies. Needs `mw.combat.ranged.stick.bodies.enabled`.
 // Every value here is a Guess until the owner has looked.
 [
   define(kind: "sf.combat.projectile", id: "spell_bolt", value: (radius: 0.15, life_s: 10.0, owner_grace_s: 0.25)),
-  define(kind: "sf.combat.projectile", id: "arrow", value: (radius: 0.03, gravity_scale: 0.35, life_s: 10.0, owner_grace_s: 0.25, impact: (default: Stick(depth_m: 0.08), body: (depth_m: 0.12)))),
-  define(kind: "sf.combat.projectile", id: "bolt", value: (radius: 0.03, gravity_scale: 0.35, life_s: 10.0, owner_grace_s: 0.25, impact: (default: Stick(depth_m: 0.08), body: (depth_m: 0.12)))),
+  define(kind: "sf.combat.projectile", id: "arrow", value: (radius: 0.03, gravity_scale: 0.35, life_s: 10.0, owner_grace_s: 0.25, impact: (default: Stick(depth_m: 0.08), surfaces: {
+    "stone": Bounce(off: 0.12, along: 0.5, spin: 0.4), "clay": Bounce(off: 0.08, along: 0.4, spin: 0.4),
+    "metal": Bounce(off: 0.2, along: 0.6, spin: 0.4), "glass": Bounce(off: 0.12, along: 0.6, spin: 0.4),
+  }, body: (depth_m: 0.12)))),
+  define(kind: "sf.combat.projectile", id: "bolt", value: (radius: 0.03, gravity_scale: 0.35, life_s: 10.0, owner_grace_s: 0.25, impact: (default: Stick(depth_m: 0.08), surfaces: {
+    "stone": Bounce(off: 0.12, along: 0.5, spin: 0.4), "clay": Bounce(off: 0.08, along: 0.4, spin: 0.4),
+    "metal": Bounce(off: 0.2, along: 0.6, spin: 0.4), "glass": Bounce(off: 0.12, along: 0.6, spin: 0.4),
+  }, body: (depth_m: 0.12)))),
   // A thrown piece is slower than an arrow, so it is given less weight to reach what it is aimed at.
-  define(kind: "sf.combat.projectile", id: "thrown", value: (radius: 0.05, gravity_scale: 0.2, life_s: 10.0, owner_grace_s: 0.25, impact: (default: Stick(depth_m: 0.08), body: (depth_m: 0.12)))),
+  define(kind: "sf.combat.projectile", id: "thrown", value: (radius: 0.05, gravity_scale: 0.2, life_s: 10.0, owner_grace_s: 0.25, impact: (default: Stick(depth_m: 0.08), surfaces: {
+    "stone": Bounce(off: 0.2, along: 0.5, spin: 0.4), "clay": Bounce(off: 0.12, along: 0.4, spin: 0.4),
+    "metal": Bounce(off: 0.3, along: 0.6, spin: 0.4), "glass": Bounce(off: 0.2, along: 0.6, spin: 0.4),
+  }, body: (depth_m: 0.12)))),
 ]
