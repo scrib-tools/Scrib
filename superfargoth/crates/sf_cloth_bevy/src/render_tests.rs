@@ -5,15 +5,16 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use bevy::asset::uuid_handle;
 use bevy::camera::{RenderTarget, ScalingMode};
 use bevy::core_pipeline::prepass::{DeferredPrepass, DepthPrepass, MotionVectorPrepass, NormalPrepass};
 use bevy::prelude::*;
 use bevy::render::gpu_readback::{Readback, ReadbackComplete};
 use bevy::render::pipelined_rendering::PipelinedRenderingPlugin;
-use bevy::render::render_resource::{CachedPipelineState, PipelineCache, TextureFormat, TextureUsages};
+use bevy::render::render_resource::{AsBindGroup, CachedPipelineState, PipelineCache, TextureFormat, TextureUsages};
 use bevy::render::settings::WgpuSettings;
 use bevy::render::{RenderApp, RenderPlugin};
-use bevy::shader::ShaderCacheError;
+use bevy::shader::{ShaderCacheError, ShaderRef};
 use bevy::time::TimeUpdateStrategy;
 use bevy::window::ExitCondition;
 use bevy_mesh::MeshTag;
@@ -56,11 +57,9 @@ fn shoot(app: &mut App, target: &Handle<Image>) -> Vec<[u8; 4]> {
     bytes.chunks_exact(stride).flat_map(|row| row.as_chunks::<4>().0[..SIZE.x as usize].to_vec()).collect()
 }
 
-/// Every stage builds (main pass, prepass with motion vectors, sun and lamp shadows), and the flag is drawn from both sides exactly where
-/// `sf_cloth::bend` puts it with the field's wind, the shader's clock and the entity's seed.
-#[test]
-#[ignore = "needs a graphics adapter (a software one will do)"]
-fn drawn_where_the_cpu_twin_says() {
+/// The renderer on whatever adapter there is, with cloth on, one kind loaded and a wind along the picture's right, a little out of it.
+/// And what the camera at the front draws into.
+fn stage() -> (App, Handle<Image>, Entity) {
     let mut app = App::new();
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let info = bevy::tasks::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("an adapter").get_info();
@@ -80,13 +79,7 @@ fn drawn_where_the_cpu_twin_says() {
     let mut image = Image::new_target_texture(SIZE.x, SIZE.y, TextureFormat::Rgba8UnormSrgb, None);
     image.texture_descriptor.usage |= TextureUsages::COPY_SRC;
     let target = world.resource_mut::<Assets<Image>>().add(image);
-    let mut wind = world.resource_mut::<WindField>();
-    // Along the picture's right, a little out of it.
-    wind.state.wind.velocity = Vec2::new(7.0, 1.0);
-    let lit = |on: bool| (PointLight { shadow_maps_enabled: on, intensity: 3.0e6, ..default() }, Transform::from_xyz(0.5, 0.5, if on { 3.0 } else { -3.0 }));
-    world.spawn(lit(true));
-    world.spawn(lit(false));
-    world.spawn((DirectionalLight { shadow_maps_enabled: true, ..default() }, Transform::from_xyz(1.0, 2.0, 3.0).looking_at(Vec3::ZERO, Vec3::Y)));
+    world.resource_mut::<WindField>().state.wind.velocity = Vec2::new(7.0, 1.0);
     let camera = world
         .spawn((
             Camera3d::default(),
@@ -97,17 +90,36 @@ fn drawn_where_the_cpu_twin_says() {
             Transform::from_xyz(0.0, 0.0, 10.0),
         ))
         .id();
-    let flag = world.spawn((Cloth::new(RecordId::new("pennon")), Transform::from_translation(POLE).with_rotation(Quat::from_rotation_y(0.4)))).id();
-    app.finish();
-    app.cleanup();
-    tune(&mut app, "cloth.enabled", "true");
+    (app, target, camera)
+}
+
+/// Runs until no pipeline has been waiting for ten frames.
+fn settle(app: &mut App) {
     let begin = Instant::now();
     let mut quiet = 0;
     while quiet < 10 {
         app.update();
-        quiet = if built(&app) { quiet + 1 } else { 0 };
-        assert!(begin.elapsed() < Duration::from_secs(300), "pipelines still not there");
+        quiet = if built(app) { quiet + 1 } else { 0 };
+        assert!(begin.elapsed() < Duration::from_secs(120), "pipelines still not there");
     }
+}
+
+/// Every stage builds (main pass, prepass with motion vectors, sun and lamp shadows), and the flag is drawn from both sides exactly where
+/// `sf_cloth::bend` puts it with the field's wind, the shader's clock and the entity's seed.
+#[test]
+#[ignore = "needs a graphics adapter (a software one will do)"]
+fn drawn_where_the_cpu_twin_says() {
+    let (mut app, target, camera) = stage();
+    let world = app.world_mut();
+    let lit = |on: bool| (PointLight { shadow_maps_enabled: on, intensity: 3.0e6, ..default() }, Transform::from_xyz(0.5, 0.5, if on { 3.0 } else { -3.0 }));
+    world.spawn(lit(true));
+    world.spawn(lit(false));
+    world.spawn((DirectionalLight { shadow_maps_enabled: true, ..default() }, Transform::from_xyz(1.0, 2.0, 3.0).looking_at(Vec3::ZERO, Vec3::Y)));
+    let flag = world.spawn((Cloth::new(RecordId::new("pennon")), Transform::from_translation(POLE).with_rotation(Quat::from_rotation_y(0.4)))).id();
+    app.finish();
+    app.cleanup();
+    tune(&mut app, "cloth.enabled", "true");
+    settle(&mut app);
 
     let kind = app.world().resource::<ClothLibrary>().0.get(&RecordId::new("pennon")).unwrap().clone();
     let params = ClothParams::new(&kind, kind.size_m.unwrap(), &BendSettings::default());
@@ -162,8 +174,106 @@ fn drawn_where_the_cpu_twin_says() {
         app.update();
         std::thread::sleep(Duration::from_millis(5));
     }
-    while !built(&app) {
+    settle(&mut app);
+}
+
+/// How far a point moves in a frame, in widths of the picture, that fills a colour of [`ShowMotion`].
+const MOST: f32 = 0.02;
+
+/// A clear sheet before everything (so not in the prepass) in the colour of the motion behind it: 0.5 is none.
+#[derive(Asset, AsBindGroup, TypePath, Clone, Debug, Default)]
+struct ShowMotion {}
+
+const SHOW_MOTION: Handle<Shader> = uuid_handle!("0f2b0a0d-6f1c-4d9a-8a44-0b8a5d3b7a61");
+
+impl Material for ShowMotion {
+    fn fragment_shader() -> ShaderRef {
+        SHOW_MOTION.into()
+    }
+
+    fn alpha_mode(&self) -> AlphaMode {
+        AlphaMode::Blend
+    }
+}
+
+/// The motion vectors are the cloth's own and its holder's: at each point of a flag that flies from a moving pole, where the CPU twin has the
+/// point now less where it had it a frame before.
+#[test]
+#[ignore = "needs a graphics adapter (a software one will do)"]
+fn motion_vectors_are_the_cpu_twins() {
+    let (mut app, target, _) = stage();
+    app.add_plugins(MaterialPlugin::<ShowMotion>::default());
+    let world = app.world_mut();
+    let source = format!(
+        "import bevy_pbr::render::forward_io::VertexOutput;
+import bevy_pbr::prepass::utils::prepass_motion_vector;
+@fragment
+fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {{
+    return vec4<f32>(prepass_motion_vector(in.position, 0u) / {:.4} + 0.5, 1.0, 1.0);
+}}",
+        2.0 * MOST
+    );
+    world.resource_mut::<Assets<Shader>>().insert(&SHOW_MOTION, Shader::from_wesl(source, "embedded://sf_cloth_bevy/show_motion.wesl")).unwrap();
+    let sheet = world.resource_mut::<Assets<Mesh>>().add(Rectangle::new(6.4, 5.12));
+    let show = world.resource_mut::<Assets<ShowMotion>>().add(ShowMotion {});
+    world.spawn((Mesh3d(sheet), MeshMaterial3d(show), Transform::from_xyz(0.0, 0.0, 8.0)));
+    let turned = Quat::from_rotation_y(0.4);
+    let flag = world.spawn((Cloth::new(RecordId::new("pennon")), Transform::from_translation(POLE).with_rotation(turned))).id();
+    app.finish();
+    app.cleanup();
+    tune(&mut app, "cloth.enabled", "true");
+    settle(&mut app);
+
+    let kind = app.world().resource::<ClothLibrary>().0.get(&RecordId::new("pennon")).unwrap().clone();
+    let params = ClothParams::new(&kind, kind.size_m.unwrap(), &BendSettings::default());
+    let frame = ClothFrame::upright(0.4);
+    // Still, then carried along.
+    for carried in [Vec3::ZERO, Vec3::new(0.02, -0.01, 0.0)] {
+        for _ in 0..7 {
+            app.update();
+        }
+        let got: Arc<Mutex<Vec<u8>>> = Arc::default();
+        let sink = got.clone();
+        let before = *app.world().get::<Transform>(flag).unwrap();
+        app.world_mut().get_mut::<Transform>(flag).unwrap().translation += carried;
+        let reader =
+            app.world_mut().spawn(Readback::texture(target.clone())).observe(move |e: On<ReadbackComplete>| e.data.clone_into(&mut sink.lock().unwrap())).id();
         app.update();
-        assert!(begin.elapsed() < Duration::from_secs(600));
+        // This frame's picture and no other.
+        app.world_mut().entity_mut(reader).remove::<Readback>();
+        let world = app.world();
+        let (time, field) = (world.resource::<Time>(), world.resource::<WindField>());
+        let (now, delta) = (time.elapsed_secs_wrapped(), time.delta_secs());
+        let seed = (world.get::<MeshTag>(flag).unwrap().value & 0xffff) as f32 / 65536.0;
+        let air = |wind: Vec3, time_s: f32| ClothAir { wind, strength: 1.0, time_s, seed };
+        let (pole, pole_then) = (before.translation + carried, before.translation);
+        let (held, held_then) = (pole + frame.down * 0.5, pole_then + frame.down * 0.5);
+        let air_now = air(field.sample(held, kind.wind_height_m), now);
+        let air_then = air(field.prev_frame().sample(held_then, kind.wind_height_m), now - delta);
+        for _ in 0..12 {
+            app.update();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let bytes = got.lock().unwrap().clone();
+        assert!(!bytes.is_empty(), "nothing read back");
+        let stride = bytes.len() / SIZE.y as usize;
+        let (mut worst, mut fastest) = (0.0f32, 0.0f32);
+        for i in 1..20u8 {
+            for j in 1..20u8 {
+                let uv = Vec2::new(f32::from(i), f32::from(j)) / 20.0;
+                let at = pole + bend(&params, uv, &frame, &air_now);
+                let moved = at - (pole_then + bend(&params, uv, &frame, &air_then));
+                let expected = Vec2::new(moved.x, -moved.y) * PX_PER_M / SIZE.as_vec2();
+                let pixel = Vec2::new(160.0 + at.x * PX_PER_M, 128.0 - at.y * PX_PER_M).as_uvec2();
+                let texel = &bytes[pixel.y as usize * stride + pixel.x as usize * 4..][..2];
+                let shown = |c: u8| (Color::srgb_u8(c, 0, 0).to_linear().red - 0.5) * 2.0 * MOST;
+                let drawn = Vec2::new(shown(texel[0]), shown(texel[1]));
+                worst = worst.max(((drawn - expected) * SIZE.as_vec2()).length());
+                fastest = fastest.max((expected * SIZE.as_vec2()).length());
+            }
+        }
+        println!("carried {carried}: the fastest point moves {fastest:.3} px a frame, the worst motion vector is {worst:.3} px off");
+        assert!(fastest > 0.5, "it moves");
+        assert!(worst < 0.25 * fastest, "{worst} px off");
     }
 }
