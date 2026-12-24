@@ -24,7 +24,7 @@ Read this first. It wins over the lane's order, its prompt and CONTRIBUTING.md w
    branch, and then only what the spec gives that lane. Still no straight ports of Morrowind's enchanting, soul gems, recharging or spellmaking: they come
    back as data on the new layer. What is built stays, switched off. Faults named by a review or a red CI are still repaired.
 5. **A lane is never without work** (owner, 2026-12-24, 17:39: "make sure we are always filling all the lanes"). When your own rows are READY, wait for CI or a review, or your pull request says
-   `lane DONE`, do not end and do not wait: take the first free row of `docs/briefs/lanes/NEXT.md` on this branch, as it says there. Between two slices look at your pull request: repairs for
+   `lane DONE`, do not end and do not wait. First the row your lane already has: a branch `claude/after-*` whose own first commit is `Claim: <your lane>` and whose handoff is not finished; go on there. Has it none, take the first free row of `docs/briefs/lanes/NEXT.md` on this branch, as it says there. Between two slices look at your pull request: repairs for
    version 1 come first. End only when your room runs out: then push, write the state down, so that the next run goes on at once.
    **Say that you are at work** (2026-12-24, 18:58; two runs of one lane built the same slice): the 60-minute check comes first; if you go on, your first act on the branch, before you read or build anything more, is an
    empty commit `At work: <your lane> [skip ci]`, pushed. Refused, or a commit `At work:` younger than 60 minutes that is not yours: another run has the branch, end at once.
