@@ -27,3 +27,7 @@ Not looked at: text at 75 and 150 %, 2560x1440, long names, `hud edit`, `message
 
 ## Asked of `menu`
 A shadow or a plate for text over the open world, as a token: the HUD has no screen's ground under it.
+
+## State, 2026-12-25 04:30 (Bangkok)
+In `claude/ui`. Green in the cloud on the merge: `sf_ui_css`, `sf_ui_bevy` whole; `sf_ui_screens` `tests_sizes`, `tests_idle`, `hud`; `mw_devtools_bevy` `live_ab`; before the merge
+also clippy of `sf_ui_css`, `sf_ui_bevy`, `mw_devtools_bevy`. No CI run, and nobody has seen it in the game.
