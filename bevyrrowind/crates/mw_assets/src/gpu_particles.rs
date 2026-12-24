@@ -183,9 +183,12 @@ pub(crate) struct GpuEmitter {
     range: Option<f32>,
 }
 
-/// What was made of each system, shared by all copies of a model: animation, system, range.
+/// A model's animation, one of its systems, its range (bits).
+type Key = (AssetId<NifAnimation>, u32, Option<u32>);
+
+/// What was made of each system, shared by all copies of a model.
 #[derive(Resource, Default)]
-pub(crate) struct Effects(HashMap<(AssetId<NifAnimation>, u32, Option<u32>), Result<StandingFx, Refusal>>);
+pub(crate) struct Effects(HashMap<Key, Result<StandingFx, Refusal>>);
 
 /// What [`crate::particles::start_particles`] asks for the GPU path.
 #[derive(SystemParam)]
@@ -235,13 +238,16 @@ fn make(animation: &NifAnimation, index: u32, materials: &Assets<StandardMateria
     convert(system, material, path.map(|p| p.to_string()), terms, distance_m)
 }
 
+/// What a particle node has as children, on either path.
+type EitherPath = Or<(With<ParticleInstance>, With<GpuEmitter>)>;
+
 /// The switch was flipped: every emitter starts anew, on the other path.
 pub(crate) fn switch(
     mut commands: Commands,
     path: Res<GpuPath>,
     runs: Option<Res<StandingFxRuns>>,
     started: Query<(Entity, Option<&Children>), With<ParticlesStarted>>,
-    ours: Query<(), Or<(With<ParticleInstance>, With<GpuEmitter>)>>,
+    ours: Query<(), EitherPath>,
     mut was: Local<bool>,
 ) {
     let on = path.on && runs.is_some();
