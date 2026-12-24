@@ -48,8 +48,6 @@ const KNOWN_SMALLEST: &[Known] = &[
     ("inventory count", "sf-inventory-name", 75, Long), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
     ("inventory", "sf-inventory-name", 100, Everyday), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
     ("inventory", "sf-inventory-name", 75, Long), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
-    ("level up", "sf-level-up-confirm", 150, Long), // as the row
-    ("level up", "sf-level-up-row", 150, Long), // the note leaves the list less than a line
     ("sheet", "sf-sheet-detail", 75, Long), // Bevy measures a text that has a `min_height` as no higher than that, a box around it would do
     ("wear", "sf-carry-money", 125, Everyday), // the footer is one line; wrapping it moves the Wear view at 100 %
     ("wear", "sf-carry-money", 125, Long), // the footer is one line; wrapping it moves the Wear view at 100 %
@@ -61,8 +59,6 @@ const KNOWN_SMALLEST: &[Known] = &[
 const RESIZED: &[KnownResized] = &[
     ("carry", "sf-carry-tab-word", 150, 150, Everyday), // vh screen: the tab is a share of the screen, its word is not
     ("carry", "sf-carry-tab-word", 150, 150, Long), // vh screen: the tab is a share of the screen, its word is not
-    ("level up", "sf-level-up-confirm", 150, 150, Long), // as the row
-    ("level up", "sf-level-up-row", 150, 150, Long), // the note leaves the list less than a line
     ("wear", "sf-carry-money", 150, 150, Everyday), // vh screen: the footer is one line; wrapping it moves the Wear view at 100 %
     ("wear", "sf-carry-money", 150, 150, Long), // vh screen: the footer is one line; wrapping it moves the Wear view at 100 %
     ("wear", "sf-carry-weight", 150, 150, Everyday), // as the money
@@ -73,7 +69,6 @@ const RESIZED: &[KnownResized] = &[
 const RESIZED_SMALLEST: &[KnownResized] = &[
     ("compose", "sf-compose-title", 150, 150, Long), // a word of 30 letters, 4 px
     ("compose question", "sf-compose-title", 150, 150, Long), // a word of 30 letters, 4 px
-    ("level up", "sf-level-up-note", 150, 100, Long), // the note leaves the list less than a line
 ];
 
 /// An app with every screen of the crate on a `screen` of that size, the sheet read.

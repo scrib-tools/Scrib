@@ -37,7 +37,7 @@
 //!   Choices go out as [`DeathScreenEvent`]s.
 //! - [`rest_screen`]: the rest and wait screen over an app-filled [`RestScreenModel`] (hours, Rest, Wait);
 //!   choices go out as [`RestScreenEvent`]s.
-//! - [`level_up_screen`]: the level-up window over an app-filled [`LevelUpScreenModel`] (rows to pick, Confirm);
+//! - [`level_up_screen`]: the level-up screen over an app-filled [`LevelUpScreenModel`] (rows to pick, Confirm, what each does);
 //!   the picks go out as a [`LevelUpScreenEvent`].
 //! - [`map_screen`]: a full-screen map over `sf_map`'s view: baked tiles, the player's arrow, one target, names.
 //! - [`sheet_screen`]: the window of rows (character, magic) over an app-filled [`SheetScreenModel`] (columns of sections of rows).
@@ -96,6 +96,7 @@ pub mod replies;
 pub mod saveload;
 pub mod service_list;
 pub mod map_screen;
+pub mod scroll_mark;
 mod setup_labels;
 mod setup_run;
 pub mod setup_screen;
@@ -284,6 +285,7 @@ impl Plugin for SfScreensPlugin {
             .add_observer(rest_screen::on_rest_screen_part)
             .add_observer(rest_screen::on_rest_slider)
             .add_observer(level_up_screen::on_level_up_screen_part)
+            .add_observer(level_up_screen::on_level_up_row_over)
             .add_observer(sheet_screen::on_sheet_part)
             .add_observer(sheet_screen::on_sheet_row_over)
             .add_observer(list_screen::on_list_part)
@@ -502,6 +504,7 @@ impl Plugin for SfScreensPlugin {
                     options::sync_options.in_set(Moved::Options),
                     loading::sync_loading.in_set(Moved::Loading),
                     widgets::sync_bars.run_if(any_match_filter::<Changed<StatBar>>),
+                    scroll_mark::sync.run_if(scroll_mark::moved),
                     (widgets::focus_ring, widgets::scroll_to_focus).chain().run_if(open::focus_moved),
                 )
                     .chain()

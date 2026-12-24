@@ -23,8 +23,9 @@ use sf_ui_bevy::{ScreenStackRes, UiFocusable, UiScreenRoot, UiScrollEvent, WHEEL
 
 use crate::chargen_screen::ChargenScreen;
 use crate::chargen_windows::{ChargenFigure, ChargenWindowsPart, ChargenWindowsParts, ChargenWindowsScreen};
+use crate::kit::{self, GAP};
 use crate::labels::ScreenLabels;
-use crate::widgets::{ScreenColors, StatBar, breaks_words, column, label, line, part, spawn_button, spawn_slider, text_px, thumb_left};
+use crate::widgets::{ScreenColors, StatBar, breaks_words, label, line, part, spawn_button, spawn_slider, text_px, thumb_left};
 use crate::{on_target, screen_of};
 
 /// The column's share of the window: the other columns have 1.
@@ -72,18 +73,18 @@ pub(crate) struct StepperParts {
 
 /// The column and what is over the steppers.
 pub(crate) fn spawn_figure(commands: &mut Commands, body: Entity, figure: &ChargenFigure, turned: f32, colors: &ScreenColors) -> (Entity, Option<ChargenFigureParts>) {
-    let node = Node { flex_grow: SHARE, flex_basis: Val::Px(0.0), min_width: Val::Px(0.0), overflow: Overflow::scroll_y(), ..column(6.0) };
+    let node = Node { flex_grow: SHARE, flex_basis: Val::Px(0.0), min_width: Val::Px(0.0), row_gap: text_px(GAP[1]), flex_direction: FlexDirection::Column, overflow: Overflow::scroll_y(), ..Node::default() };
     let holder = commands.spawn((part("sf-chargen-figure-column"), node, ScrollArea, ChildOf(body))).id();
     if !figure.title.is_empty() {
-        let title = commands.spawn((label("sf-chargen-title", figure.title.clone(), colors), ChildOf(holder))).id();
-        commands.entity(title).insert((Node { flex_shrink: 0.0, ..Node::default() }, breaks_words()));
+        let title = commands.spawn((kit::small_text("sf-chargen-title", figure.title.clone(), colors), ChildOf(holder))).id();
+        commands.entity(title).insert(Node { flex_shrink: 0.0, ..Node::default() });
     }
     if !figure.shown {
         return (holder, None);
     }
     let node = Node { flex_grow: 1.0, flex_shrink: 0.0, flex_basis: text_px(PICTURE_HEIGHT), ..Node::default() };
     let picture = commands.spawn((part("sf-chargen-picture"), Turns, node, ChildOf(holder))).id();
-    let node = Node { padding: UiRect::axes(Val::Px(8.0), Val::Px(8.0)), flex_shrink: 0.0, ..Node::default() };
+    let node = Node { padding: UiRect::all(text_px(GAP[1])), flex_shrink: 0.0, ..Node::default() };
     let row = commands.spawn((part("sf-chargen-turn"), node, Button, UiFocusable, Turns, ChargenWindowsPart::Turn, ChildOf(holder))).id();
     let bar = StatBar { current: turned, max: LAST, kind: String::new() };
     let widget = (SliderRange::new(0.0, LAST), SliderStep(PAGE.default_value()), SliderValue(turned));
@@ -94,7 +95,7 @@ pub(crate) fn spawn_figure(commands: &mut Commands, body: Entity, figure: &Charg
 
 /// An arrow, the title with the pick, and an arrow; the row takes the focus.
 pub(crate) fn spawn_stepper(commands: &mut Commands, holder: Entity, labels: &ScreenLabels, colors: &ScreenColors) -> StepperParts {
-    let node = Node { padding: UiRect::axes(Val::Px(4.0), Val::Px(2.0)), column_gap: Val::Px(6.0), min_width: Val::Px(0.0), ..line() };
+    let node = Node { padding: UiRect::axes(text_px(GAP[1]), text_px(GAP[0])), column_gap: text_px(GAP[1]), min_width: Val::Px(0.0), ..line() };
     let row = commands.spawn((part("sf-chargen-stepper"), node, Button, UiFocusable, ChildOf(holder))).id();
     let (less, _) = spawn_button(commands, Some(row), "sf-chargen-less", &labels.prev, colors);
     // One text, or the row would break between the title and the pick wherever it likes.
