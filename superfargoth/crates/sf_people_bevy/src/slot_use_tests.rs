@@ -85,8 +85,6 @@ fn a_person_of_a_game_without_a_wander_sits_down_and_gets_up() {
         .insert_resource(Time::<Fixed>::from_hz(60.0))
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)))
         .init_resource::<AiDirectives>();
-    crate::held_host::add(&mut app);
-    crate::stand_in::add(&mut app);
     add::<Person, NoOrder>(&mut app);
 
     let owner = app.world_mut().spawn_empty().id();
