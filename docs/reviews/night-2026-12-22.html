@@ -7,12 +7,12 @@
 <table>
 <tr><th>Scene</th><th>Typical frame</th><th>Slowest 1 %</th></tr>
 <tr><td>Balmora, walking, High</td><td>14.0 and 14.3 ms, 70 fps (16.7: met)</td><td>19.1 and 21.7 ms (20: missed on one of two runs)</td></tr>
-<tr><td>Balmora, walking, Medium</td><td>11.6 ms, 86 fps (11.1: missed)</td><td>15.8 to 15.9 ms (13.3: missed)</td></tr>
+<tr><td>Balmora, walking, Medium</td><td>12.1 ms, 83 fps (11.1: missed)</td><td>17.7 ms (13.3: missed)</td></tr>
 <tr><td>Balmora, standing, High</td><td>16.6 and 16.7 ms, 60 fps (16.7: met, at the limit)</td><td>18.7 and 19.1 ms (20: met)</td></tr>
-<tr><td>Balmora, standing, Medium</td><td>12.7 ms, 79 fps (11.1: missed)</td><td>14.3 ms (13.3: missed)</td></tr>
+<tr><td>Balmora, standing, Medium</td><td>12.7 ms, 79 fps (11.1: missed)</td><td>14.6 and 15.2 ms (13.3: missed)</td></tr>
 </table>
-<p>The two High rows are the twelfth version, two runs each on 24 December, 15:55 to 16:00. The two Medium rows are still the ninth version, from the morning: Medium was started again, but the test read the wrong data files and stopped at once. <code>main</code> is the eleventh since 15:09.</p>
-<p>The gain that is measured is the memory repair: whenever the graphics card was full, frames took 2 to 3 ms longer, and the seventh version ran with it nearly full (7.7 of 8.2 GB). The small speed changes showed no gain when measured on their own (under 0.5 ms). Medium has 2 to 6 frames over 25 ms in 65 seconds, High 9 to 12. Medium misses its target for the typical frame by half a millisecond walking and 1.6 standing; its slowest frames will likely not meet theirs by the 25th.</p>
+<p>All rows are the twelfth version, 24 December, 15:55 to 16:47: two runs each, but only one for walking on Medium. Two repeats of it were disturbed and do not count (11.7 and 11.9 ms). <code>main</code> is the eleventh since 15:09.</p>
+<p>The gain that is measured is the memory repair: whenever the graphics card was full, frames took 2 to 3 ms longer, and the seventh version ran with it nearly full (7.7 of 8.2 GB). The small speed changes showed no gain when measured on their own (under 0.5 ms). Medium has 2 to 6 frames over 25 ms in 65 seconds, High 9 to 12. Medium misses its target for the typical frame by one millisecond walking and 1.6 standing. Two changes, off until you have looked, save 0.8 ms together when standing (plainer ground, coarser sky light); that is still not enough; its slowest frames will likely not meet theirs by the 25th.</p>
 <p>High standing at 1440p is still slower than on 14 December, mostly from water, glass and fog. Two changes on High are faster but may change the picture, so they are off until you have looked: sky light at a quarter of the size (0.65 ms) and with fewer steps (0.3 ms).</p>
 
 <h2>What you can do now</h2>
@@ -30,9 +30,6 @@
 <li><b>Get caught.</b> Thefts and attacks are reported, a bounty is set, a guard comes, and you can pay, go to jail or resist.</li>
 <li><b>Read</b> letters and notes from your bag. A note opens again as often as you like while the bag stays open.</li>
 <li><b>Look things up:</b> a map (M) of where you have been, and a magic window in the pause menu.</li>
-<li><b>Walk</b> with Caps Lock held.</li>
-<li><b>Drink a potion in the bag and save there:</b> after loading, the effect is still there. Before, bottle and effect were both gone.</li>
-<li><b>No safe spot on a table or crate:</b> a fighter strikes as high as their weapon goes. People in a fight now hold the weapon they fight with.</li>
 <li><b>Pull a lever, press a button, climb a ladder</b> (tried in the test place for things to touch): the lever opens its gate, the button rings its bell, the ladder takes you up onto the platform.</li>
 <li><b>Put a pin on the map</b> with the right mouse button (the map offers it; placing one was not tried).</li>
 <li><b>Choose window or full screen</b>, size and vertical sync, under Options, Display. A change you do not confirm goes back after 15 seconds.</li>
@@ -44,8 +41,6 @@
 <li>Mouse and controller sensitivity, inverted look and field of view, under Options, Gameplay.</li>
 <li>Skill books teach once. Taking something that belongs to somebody says Steal before you do it, and a witness says something.</li>
 <li>People follow you or attack when a quest says so.</li>
-<li>Books lying in the world open with E and have a Take button.</li>
-<li>Smiths repair damaged gear for gold (Wayn offered it, but nothing was damaged).</li>
 <li>E on a bed at an inn should offer sleep. The try in the game ended at a locked room door, so it is not proven.</li>
 </ul>
 <h2>Built, switched off until you have seen it</h2>
@@ -70,11 +65,8 @@
 <li><b>The game no longer gets slower the longer you play.</b> Frames went from 17 to 105 ms in half an hour of play. Indoors, the game made another copy of a lake outside about four times a second, and every copy cost time on every frame. With the repair the same round of play stays at 17 to 21 ms (three rounds, nine minutes). It is on <code>main</code> since 24 December, 15:09.</li>
 <li><b>The game no longer runs out of graphics memory.</b> On the version before, it closed by itself in 4 of 12 starts on a walk through Balmora at 1440p, because up to 2 GB of the card was held without being used. Now none in 10 starts, and 1.5 to 2 GB less taken (BG-537).</li>
 <li><b>Loading a game shows its picture again.</b> The window was black for about ten seconds; now the picture, the bar and "Preparing shaders" stand until the world fades in. Seen in the game on 24 December, on the version now on <code>main</code>.</li>
-<li>A blow that left less than one health froze you: neither dead nor able to fight (BG-444; a test proves it, not played).</li>
-<li>Bandits and creatures did not attack on sight; a rat fell through the floor (BG-424); doors jammed on people behind them (BG-408).</li>
 <li>You could not lock on to any person or creature, only to training dummies, so your guard faced the wrong way and swings were not aimed. Now you can, with the middle mouse button, and a held guard cuts blows of about 10 to between 3 and 6 (BG-436).</li>
 <li>People swung at the air with short weapons, from where a longsword would reach. Now they step in as close as the blade in their hand needs (BG-454): a dagger that missed 26 times out of 26 now lands about half its swings.</li>
-<li>A stolen thing stayed drawn on its shelf, and the robbed smith hit you to death while the guard talked (BG-383, BG-384).</li>
 </ul>
 <h2>Still wrong</h2>
 <ul>
@@ -82,14 +74,13 @@
 <li><b>Your sword misses rats about half the time</b>, 3 to 57 cm beside the body. The cause is not known (BG-434).</li>
 <li><b>The smugglers' cave is often lost.</b> The scripted player has lost it on every version since 23 December, 23:25, also when it guarded first (seven of seven). It landed 4 of 24 swings: it stands about 0.8 m above her and the blade passes over her. A fix is built and off: a swing that leans down to its target (<code>set combat.lean.enabled true</code>). It is your choice, in the sitting list (BG-456). The test player inside the game, without a window, won three of five such fights on 24 December. It guards well and stands level with her there: each time close, and in the two losses half of its swings landed. So on level ground it is an even fight, from the slope at the cave's way in a lost one, and the third milestone is not passed.</li>
 <li><b>Walking through Balmora still stutters a little on High:</b> 9 to 12 slow frames in 65 seconds at 1440p, the worst 64 ms (BG-356).</li>
-<li>Guards can be slow to notice you (BG-378), nobody flees unless you switch it on (<code>set ai.flight.enabled true</code>, BG-376), you can get wedged in an archway at the strider port (BG-421), and the chest window writes names over icons (BG-365).</li>
+<li>Guards can be slow to notice you (BG-378), nobody flees unless you switch it on (<code>set ai.flight.enabled true</code>, BG-376), and you can get wedged in an archway at the strider port (BG-421).</li>
 </ul>
 <h2>Decisions taken for you</h2>
 <ul>
 <li>A save you chose is never replaced by another without asking. Three automatic and two quick saves are kept; your own are never removed.</li>
 <li>Someone you attack always knows who did it. Other witnesses may not recognise you in poor light, and then there is no bounty.</li>
 <li>Walking is on Caps Lock because the test scenes use Alt. Lockpicking by hand adds no key.</li>
-<li>Casting is a move like drinking: slow walking only, and being knocked out of it costs no magicka.</li>
 <li>With a bow, the guard button aims and never cancels the shot. Letting go too early keeps the arrow.</li>
 <li>A creature's blow is worth its damage times its chance to land in Morrowind. For the full damage: <code>set mw.combat.creature_damage.hit_roll 0</code>.</li>
 </ul>
