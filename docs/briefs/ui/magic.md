@@ -9,7 +9,7 @@
   and charge have their words; a line per effect with the game's large effect picture (`b_` files, as OpenMW reads them; a mod that lacks one shows none there); "Ready to cast.".
 - An item's large picture is drawn from its model and its small icon is never enlarged; until it is drawn, the plate is empty.
 
-Ran green:  (craft, list, legend, pad, ways out, all sizes, idle),  (magic, recharging, repair, alchemy, closed windows), the Magic test of
+Ran green: `sf_ui_screens` (craft, list, legend, pad, ways out, all sizes, idle), `mw_rpg_bevy` (magic, recharging, repair, alchemy, closed windows), the Magic test of
 `mw_exterior_bevy` (`pause_menu.rs`), clippy of the first two. **Not run:** any scene in the game, `mw_boot_bevy` since the first merge.
 **Comparison with other games: no source could be opened** in the first session; this one did not try again.
 
