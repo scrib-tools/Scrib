@@ -1,17 +1,17 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Scrib, 22 to 24 December 2026</title>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Scrib, 22 to 25 December 2026</title>
 <style>body{font:16px/1.55 system-ui,sans-serif;max-width:760px;margin:2rem auto;padding:0 1rem;color:#222;background:#fafaf7}h1{font-size:1.6rem}h2{font-size:1.15rem;margin-top:2rem}table{border-collapse:collapse;width:100%}td,th{padding:.45rem .6rem;border-bottom:1px solid #ccc;text-align:left}@media(prefers-color-scheme:dark){body{background:#1b1b1a;color:#e6e4de}td,th{border-color:#444}}</style></head><body>
-<h1>Scrib, 22 to 24 December 2026</h1>
+<h1>Scrib, 22 to 25 December 2026</h1>
 <p>From New Game you can play a first job to its payment: make a character, travel to Balmora, join the Fighters Guild, kill the rats, get paid, quit, come back to the same world. A script played it twice in a row on 23 December, also with a normal character of 45 health. Milestones 4 and 5 are played only in steps, with gold from the console.</p>
 <h2>Frame rate</h2>
 <p>At your 2560x1440, full screen, plugged in. Your targets are in brackets.</p>
 <table>
 <tr><th>Scene</th><th>Typical frame</th><th>Slowest 1 %</th></tr>
 <tr><td>Balmora, walking, High</td><td>14.0 and 14.3 ms, 70 fps (16.7: met)</td><td>19.1 and 21.7 ms (20: missed on one of two runs)</td></tr>
-<tr><td>Balmora, walking, Medium</td><td>12.1 ms, 83 fps (11.1: missed)</td><td>17.7 ms (13.3: missed)</td></tr>
+<tr><td>Balmora, walking, Medium</td><td>12.1 ms; version 18: 12.0 ms, 83 fps (11.1: missed)</td><td>17.7 ms; version 18: 17.2 ms (13.3: missed)</td></tr>
 <tr><td>Balmora, standing, High</td><td>16.6 and 16.7 ms, 60 fps (16.7: met, at the limit)</td><td>18.7 and 19.1 ms (20: met)</td></tr>
 <tr><td>Balmora, standing, Medium</td><td>12.7 ms, 79 fps (11.1: missed)</td><td>14.6 and 15.2 ms (13.3: missed)</td></tr>
 </table>
-<p>All rows are the twelfth version, 24 December, 15:55 to 16:47: two runs each, but only one for walking on Medium. <code>main</code> holds it since 17:25.</p>
+<p>All rows are version 12, 24 December, 15:55 to 16:47: two runs each, but only one for walking on Medium. Version 18 was measured once, walking on Medium: no slower.</p>
 <p>The gain that is measured is the memory repair: whenever the graphics card was full, frames took 2 to 3 ms longer. The small speed changes showed no gain (under 0.5 ms): when you stand, the graphics card is the limit on both presets (97 to 98 % busy). Two changes, off until you have looked, save 0.8 ms together when standing (plainer ground, coarser sky light); that is still not enough.</p>
 <p>High standing at 1440p is still slower than on 14 December, mostly from water, glass and fog. Two changes on High are faster but may change the picture, so they are off until you have looked: sky light at a quarter of the size (0.65 ms) and with fewer steps (0.3 ms).</p>
 
@@ -85,7 +85,14 @@
 <li>A creature's blow is worth its damage times its chance to land in Morrowind. For the full damage: <code>set mw.combat.creature_damage.hit_roll 0</code>.</li>
 </ul>
 <h2>Where it stands</h2>
-<p><code>main</code> is the twelfth batch, merged on a green test run. The hour of play on batch 12 is still owed: you closed the window after 12.5 minutes. The first ten minutes of your own play ended without a crash; the rest is open. A start as you do it, on a copy of your own data, now reaches the main menu in 12 seconds. New in it, all tried: two interface themes that change live, text size and interface size (Options, Interface), and a HUD you can rearrange (pause menu, HUD layout). Not tried: whether these stand after a restart. Switched off: books read in both hands and arrows that stay where they hit. One thing to know: if you add a mod, the game no longer asks to prepare it; use "Prepare the world again" in the main menu's Options.</p>
-<p>Versions 13 to 16 are put together and their tests are green. They are not on <code>main</code> and nobody has started them in the game: that waits until your own play is over. New in them: "I am stuck" in the pause menu, cups and bowls can be taken again (but "Put down" still breaks them until version 17), a save made in jail works, and quest scripts that ask you something with buttons hear the answer. Loading, while you play, a save from a place whose mod is gone could cost you good saves; that is repaired in 16, in tests only so far (BG-561). Version 17 holds only repairs and is in its tests.</p>
-<p>In those 12.5 minutes the script lost the cave fight three times of three. The sixth milestone is not passed.</p>
+<p>Version 18 is on <code>main</code>. It holds everything since version 12, the one you played. On 25 December, 03:06 to 03:30, a script ran it in the game: no crash and no error in the log. Tried there:</p>
+<ul>
+<li>"I am stuck" in the pause menu puts you on free ground, and you can walk on.</li>
+<li>Plates, cups and bowls offer Carry and Steal again. Picking one up and "Put down" were not tried.</li>
+<li>A quest that asks with buttons hears your answer: "No" changes nothing, "Yes" goes on.</li>
+<li>Loading a save from a place whose mod is gone brings you to the main menu with a line that says why, and no save is lost (BG-561). Still wrong there: a tutorial message of the game you left stands over the menu until you click Ok (BG-563).</li>
+</ul>
+<p>Only tested, not tried in the game: a save made in jail, and a door into a place that is gone. Preparing the world again took 5 minutes 42 seconds, with models and textures already prepared.</p>
+<p>Since version 12 the interface has two themes that change live, text and interface size (Options, Interface), and a HUD you can rearrange (pause menu, HUD layout). If you add a mod, the game does not ask to prepare it: use "Prepare the world again" in the main menu's Options.</p>
+<p>Your own play of version 12, ten minutes on 24 December: no crash, but the cave fight was very hard, and you could not tell when a blow landed. Cheats were on from the fourth minute, so the sixth milestone is not passed. Next is the interface pass, then your sitting on that version.</p>
 </body></html>
