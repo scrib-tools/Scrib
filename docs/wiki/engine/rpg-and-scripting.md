@@ -279,6 +279,12 @@ roll must not be seeded by the tick alone. Skill gain lands when the tick runs a
 
 **Records made in play** (`mw_rpg_bevy/src/created.rs`): `get_or_create(world, kind, stem, &value)` returns the id of an equal record made in play, or makes `save:<stem>.<n>`; content records are never reused. They lie in a layer over the shared content (`RecordDb::over`, `superfargoth/crates/sf_records/src/lib.rs`), built again and handed out whole by `publish`: `ItemRecords`, `Rpg::records`, the focus prompt's records (`mw_player_bevy` `set_focus_records`), a fighter's weapon and armour (`set_item_records`; whoever wears an id that is another armour after a load is dressed anew), what is held and worn on the body (`mw_actors_bevy/src/held.rs` `set_items`: `MwActors::items` is replaced, its tables stay the content's and a made item's look is built from its record when asked; whoever wears or holds an id that is another item after a load is rebuilt), `LiveRecords`. A record's own `id` field is empty in the save and filled in the layer. the physics' weights (`mw_walkers_bevy` `physics::set_item_records`) too. The footsteps do not see them yet. Only `Rpg` counts as changed. A system that keeps the start's `Arc<RecordDb>` does not see them: read `ItemRecords`. A made spell (kind `created::SPELL`) is an effect source too, under its `save:` id: `effects.rs` `show_made_spells` builds `SourceTableRes` anew from the content's sources and every made spell, in the call that hands out the records, so it can be learned at once and a load has it before the characters, whose book drops a spell without a source (`sf_effects/src/save.rs`).
 
+**Closed windows** (2026-12-24, `mw_rpg_bevy/src/window_work.rs`): the systems of recharge, brewing, self-repair, trade, the service list and
+spellmaking stand in the sets of `WindowWork`, each behind one run condition (`at_work` in the window's file): session or screen there, or a message
+came that any of them reads. The module doc has the rules for the next window. `dialogue/closed_windows_tests.rs` runs the whole crate and
+counts, by Bevy's last run of each system: 113 systems of the crate run in an idle frame of `Update` (140 before), none of these 27.
+Level up, rest, reading, the dialogue chain and the shared answers still run each frame: `docs/briefs/lane-answers/D-closed-windows.md`.
+
 ## Bevy features used
 Resources, events, exclusive systems for script slots. No Bevy scripting crate.
 
