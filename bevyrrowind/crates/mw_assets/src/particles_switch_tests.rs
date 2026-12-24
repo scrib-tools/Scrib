@@ -13,7 +13,7 @@ const FLAMES: usize = 3;
 /// [`FLAMES`] nodes before the camera, each with one system of about ten particles.
 fn scene() -> App {
     let mut app = App::new();
-    app.add_plugins((bevy::app::TaskPoolPlugin::default(), AssetPlugin::default()))
+    app.add_plugins((TaskPoolPlugin::default(), AssetPlugin::default()))
         .init_asset::<Mesh>()
         .init_asset::<Image>()
         .init_asset::<StandardMaterial>()
