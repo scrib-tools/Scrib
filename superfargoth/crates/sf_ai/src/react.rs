@@ -175,6 +175,11 @@ impl ReactState {
         self.held.map_or(ReactGoal::None, |h| h.goal)
     }
 
+    /// Whether it holds nothing: with nobody noticed, [`Self::update`] would change nothing.
+    pub fn is_idle(&self) -> bool {
+        self.noticed.is_none() && self.held.is_none()
+    }
+
     /// Bumped on every re-target: the executors restart when it changes.
     pub fn revision(&self) -> u32 {
         self.revision

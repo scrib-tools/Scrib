@@ -1048,15 +1048,17 @@ fn drive(
             continue;
         }
         let pos = mover.loco.position;
-        let loc = Location::new(space.0.clone(), pos);
         walker.driver.tuning = wander_tuning;
-        let graph = grids.0.get(&walker.key);
 
         let on_navmesh = matches!(mover.loco.mode, MoverMode::Ground)
             && corridor.as_ref().zip(meshes.as_ref()).is_some_and(|(c, m)| {
-                walker.mesh.on(mesh_revision, &loc, (c.class, &c.filter), || {
-                    modes.navmesh_asked += 1;
-                    m.0.nearest(&loc, c.class, DEFAULT_EXTENT, &c.filter).is_some()
+                let agent = (c.class, &c.filter);
+                walker.mesh.kept(mesh_revision, (&space.0, pos), agent).unwrap_or_else(|| {
+                    let loc = Location::new(space.0.clone(), pos);
+                    walker.mesh.on(mesh_revision, &loc, agent, || {
+                        modes.navmesh_asked += 1;
+                        m.0.nearest(&loc, c.class, DEFAULT_EXTENT, &c.filter).is_some()
+                    })
                 })
             });
         walker.on_navmesh = Some(on_navmesh);
@@ -1064,19 +1066,27 @@ fn drive(
 
         let (walking, idle_variant) = if on_navmesh {
             let nav = corridor.as_deref_mut().expect("on_navmesh requires corridor");
-            let nav_state = nav_move_state(nav);
-            let decide = decide_gate.due(tier);
-            let ctx = ExecContext {
-                location: loc,
-                yaw: mover.loco.motion.yaw,
-                dt,
-                nav: nav_state,
-                decide,
-            };
-            let out = {
-                let wants_trace = actor
-                    .zip(traces.as_ref())
-                    .is_some_and(|(a, t)| t.wants(a.0, 2));
+            let wants_trace = actor
+                .zip(traces.as_ref())
+                .is_some_and(|(a, t)| t.wants(a.0, 2));
+            // Who only stands out an idle needs no planner: neither whether a decide tick is due nor the corridor's state.
+            let yaw = mover.loco.motion.yaw;
+            let out = if let Some(stood) = walker.driver.step_rest(&space.0, pos, yaw, dt, &exec_cfg) {
+                let log = actor.zip(traces.as_mut()).filter(|_| wants_trace);
+                if let Some(entry) = log.and_then(|(a, t)| t.record(a.0, current_tick, 2)) {
+                    walker.driver.runner().trace_rest(&stood, entry);
+                }
+                stood
+            } else {
+                let decide = decide_gate.due(tier);
+                let ctx = ExecContext {
+                    location: Location::new(space.0.clone(), pos),
+                    yaw,
+                    dt,
+                    nav: nav_move_state(nav),
+                    decide,
+                };
+                let graph = grids.0.get(&walker.key);
                 let mut entry = wants_trace.then(|| TraceEntry::new(current_tick, 2));
                 let (stuck, edge) =
                     (walker.driver.stuck_count(), walker.driver.current_edge(pos));
@@ -1133,6 +1143,7 @@ fn drive(
             if let Some(ref mut nav) = corridor {
                 clear_corridor_goal(nav, queries.as_deref_mut());
             }
+            let graph = grids.0.get(&walker.key);
             let (stuck, edge) = (walker.driver.stuck_count(), walker.driver.current_edge(pos));
             let out = walker.driver.update_fallback(graph, pos, mover.loco.motion.yaw, dt, &exec_cfg);
             if walker.driver.stuck_count() > stuck {

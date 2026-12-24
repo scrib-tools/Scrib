@@ -632,3 +632,49 @@ fn tier2_cap_sweep() {
         println!("AIM cap: {tier} budget {:.2} ms: largest swept count that fits = {fits:?}", budget_us / 1000.0);
     }
 }
+
+/// With nobody noticed the reactions look at nobody whole and mark nothing; somebody noticed is stepped at once, and once
+/// it is over they rest again.
+#[test]
+fn nobody_noticed_is_not_stepped_and_nothing_of_theirs_is_marked() {
+    use bevy_ecs::prelude::*;
+    use crate::performer::WalkerBody;
+    use crate::reaction::ReactionsStepped;
+
+    let mut app = app(false);
+    let walker = spawn(&mut app);
+    let guard = spawn_stationary_at(&mut app, home().offset(Vec3::Z * 5.0), 0.0, 2);
+    for _ in 0..HZ {
+        app.update();
+    }
+    let stepped = |app: &App| app.world().resource::<ReactionsStepped>().0;
+    let marks = |app: &App, e: Entity| {
+        let e = app.world().entity(e);
+        (e.get_ref::<Reaction>().unwrap().last_changed(), e.get_ref::<Searcher>().unwrap().last_changed())
+    };
+    let guard_body = |app: &App| app.world().entity(guard).get_ref::<WalkerBody>().unwrap().last_changed();
+    let still = |app: &mut App, why: &str| {
+        let before = (stepped(app), marks(app, walker), marks(app, guard), guard_body(app));
+        for _ in 0..100 {
+            app.update();
+        }
+        assert_eq!((stepped(app), marks(app, walker), marks(app, guard), guard_body(app)), before, "{why}");
+    };
+    still(&mut app, "nobody was ever noticed");
+
+    raise(&mut app, guard, AwarenessBand::Curious);
+    let before = stepped(&app);
+    app.update();
+    assert_eq!(stepped(&app), before + 1, "the guard alone");
+    let reacted = (0..3 * HZ).any(|_| {
+        app.update();
+        app.world().get::<Reaction>(guard).unwrap().phase() == Phase::React
+    });
+    assert!(reacted, "the guard never reacted");
+    clear(&mut app, guard);
+    for _ in 0..(10 * HZ) {
+        app.update();
+    }
+    assert_eq!(app.world().get::<Reaction>(guard).unwrap().phase(), Phase::Routine);
+    still(&mut app, "it is over");
+}

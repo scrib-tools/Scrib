@@ -138,12 +138,23 @@ impl SearchWorld<'_> {
         Some(SearchSetup { params, awareness, pattern: &settings.search_pattern, actor, now: clock.clock() })
     }
 
+    /// Whether [`Self::setup`] gives one.
+    pub(crate) fn perceives(&self) -> bool {
+        self.settings.is_some() && self.clock.is_some()
+    }
+
     pub(crate) fn vocab(&self) -> &WanderVocab {
         &self.vocab
     }
 }
 
 impl Searcher {
+    /// Whether it has no search, not even a given-up one, and holds nobody: with nobody searched for,
+    /// [`Self::arbitrate`] and [`Self::sync_hold`] would change nothing.
+    pub(crate) fn is_idle(&self) -> bool {
+        self.run.is_none() && self.held.is_none()
+    }
+
     /// Whether a search is running (started and not yet given up).
     pub fn is_searching(&self) -> bool {
         self.run.as_ref().is_some_and(|r| !r.state.is_done())

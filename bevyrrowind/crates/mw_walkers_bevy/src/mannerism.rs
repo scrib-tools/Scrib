@@ -182,6 +182,8 @@ pub(crate) struct About<'w, 's> {
     lights: Option<Res<'w, Lights>>,
     /// The lit landmarks: what, and where.
     landmarks: Local<'s, Vec<(String, WorldPos)>>,
+    /// Whether they are to be gathered again ([`About::note_landmarks`]).
+    landmarks_stale: Local<'s, bool>,
     ground: Ground<'w>,
     percept: Option<Res<'w, AiPerceptClock>>,
     perception: Option<Res<'w, AiPerceptionSettings>>,
@@ -210,12 +212,21 @@ impl About<'_, '_> {
         if eyes.is_empty() { self.cameras.iter().filter_map(|c| self.pos_of.get(c)).collect() } else { eyes }
     }
 
-    fn refresh_landmarks(&mut self, data: &Res<ObjectUseData>) {
-        let Some(lights) = self.lights.as_ref().filter(|l| l.is_changed() || data.is_changed()) else { return };
+    /// Every tick: whether the landmarks changed, also while nobody is due.
+    fn note_landmarks(&mut self, data: &Res<ObjectUseData>) {
+        if self.lights.as_ref().is_some_and(|l| l.is_changed() || data.is_changed()) {
+            *self.landmarks_stale = true;
+        }
+    }
+
+    /// Before a look: gathers the landmarks if they changed since the last one.
+    fn refresh_landmarks(&mut self, data: &ObjectUseData) {
+        let Some(lights) = self.lights.as_ref().filter(|_| *self.landmarks_stale) else { return };
         let lit = lights.iter().filter(|(_, l)| l.state.lit);
         *self.landmarks = lit
             .filter_map(|(_, l)| Some((data.mannerisms().landmark(&l.def.id)?.to_owned(), WorldPos::from_f64(l.at.as_dvec3()))))
             .collect();
+        *self.landmarks_stale = false;
     }
 
     /// The landmarks beside a body at `feet`, nearest first, with their places.
@@ -257,6 +268,14 @@ impl About<'_, '_> {
     }
 }
 
+/// Everybody [`Body`] would give, without reading more than when they are due.
+type Due = (Entity, &'static Mannerisms, Has<MannerismRun>);
+type OnBody = (With<AiActor>, With<ActorSpace>, With<Mover>, With<Walker>, With<WalkerBody>);
+
+/// Bodies [`drive_mannerisms`] looked at whole since the start: those due for a look or with a gesture under way.
+#[derive(Resource, Default)]
+pub(crate) struct MannerismLooks(pub(crate) u64);
+
 type Body = (
     (Entity, &'static AiActor, &'static ActorSpace, &'static Mover, &'static Walker),
     (&'static mut WalkerBody, &'static mut Mannerisms, Option<&'static mut MannerismRun>, Option<&'static AiAwareness>),
@@ -273,18 +292,28 @@ fn attach(mut commands: Commands, clock: Option<Res<GameClock>>, fresh: Query<(E
 }
 
 /// `FixedUpdate`, the last host before the wander: ends, plays and starts the gestures (module docs).
-#[allow(clippy::needless_pass_by_value, clippy::too_many_lines)]
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::too_many_lines, clippy::type_complexity)] // system parameters
 pub(crate) fn drive_mannerisms(
     time: Res<Time>,
+    mut looks: ResMut<MannerismLooks>,
+    // Who is due this tick (kept for its room).
+    mut due: Local<Vec<Entity>>,
     (rule, set, data): (Res<MannerismRule>, Res<MannerismSettings>, Res<ObjectUseData>),
     mut about: About,
     // The gestures begun of late: when, where and which clip.
     mut begun: Local<Vec<(f64, WorldPos, String)>>,
     mut commands: Commands,
-    mut bodies: Query<Body>,
+    mut people: ParamSet<(Query<Due, OnBody>, Query<Body>)>,
     mut animators: Query<&mut Animator>,
 ) {
     let now = time.elapsed_secs_f64();
+    about.note_landmarks(&data);
+    due.clear();
+    due.extend(people.p0().iter().filter(|(_, habits, runs)| *runs || now >= habits.check_s).map(|(e, ..)| e));
+    if due.is_empty() {
+        return;
+    }
+    looks.0 += due.len() as u64;
     let table = data.mannerisms();
     about.refresh_landmarks(&data);
     begun.retain(|(at, ..)| now - at < f64::from(set.apart_s));
@@ -295,10 +324,11 @@ pub(crate) fn drive_mannerisms(
     let window = sight_window(about.percept.as_deref(), about.perception.as_deref());
     let stands_mps = about.controller.as_ref().map_or_else(|| ControllerSettings::default().idle_speed, |c| c.idle_speed);
     let (reach, asks_roof) = (table.glance_reach_m(), table.asks_roof());
-    for ((entity, actor, space, mover, walker), (mut body, mut habits, run, awareness), (logical, dormant, held, pinned)) in &mut bodies {
-        if run.is_none() && now < habits.check_s {
+    let mut bodies = people.p1();
+    for &due in &*due {
+        let Ok(((entity, actor, space, mover, walker), (mut body, mut habits, run, awareness), (logical, dormant, held, pinned))) = bodies.get_mut(due) else {
             continue;
-        }
+        };
         let feet = mover.loco.position;
         let away = logical || dormant || held || pinned || !matches!(mover.loco.mode, MoverMode::Ground);
         let mut animator = mover.animator.and_then(|a| animators.get_mut(a).ok());
@@ -439,7 +469,7 @@ fn release_on_remove(removed: On<Remove<MannerismRun>>, mut runs: Query<(&Manner
 
 /// Installs the switch, the numbers and the host (called by the walkers' drive setup). It runs once the records are there.
 pub(crate) fn add(app: &mut App) {
-    app.init_resource::<MannerismRule>().init_resource::<Falling>();
+    app.init_resource::<MannerismRule>().init_resource::<Falling>().init_resource::<MannerismLooks>();
     let _ = app.add_tunable(&MANNERISMS).bind_resource(|r: &mut MannerismRule, v| r.0 = v);
     sf_interaction_bevy::mannerism::add_tunables(app);
     app.add_systems(

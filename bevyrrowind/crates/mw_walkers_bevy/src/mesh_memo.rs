@@ -3,9 +3,10 @@
 //! its corridor's class or filter or the resident tiles change ([`MeshRevision`]).
 
 use bevy_ecs::prelude::*;
+use sf_coords::WorldPos;
 use sf_nav::{AgentClassId, QueryFilter};
 use sf_nav_bevy::NavMeshes;
-use sf_world::Location;
+use sf_world::{Location, WorldspaceId};
 
 /// How far from where it asked a body still stands on the same spot, m.
 // tunables: const (maths: a tolerance far below the search extent and a step)
@@ -40,16 +41,22 @@ struct Asked {
 pub(crate) struct MeshMemo(Option<Asked>);
 
 impl MeshMemo {
+    /// The kept answer for `pos` in `worldspace`, if it still holds there.
+    pub(crate) fn kept(&self, revision: MeshRevision, (worldspace, pos): (&WorldspaceId, WorldPos), (class, filter): (AgentClassId, &QueryFilter)) -> Option<bool> {
+        let holds = |a: &&Asked| {
+            a.revision == revision
+                && a.at.worldspace == *worldspace
+                && a.at.pos.delta_f32(pos).length() <= SAME_PLACE_M
+                && a.class == class
+                && a.filter == *filter
+        };
+        self.0.as_ref().filter(holds).map(|a| a.on)
+    }
+
     /// Whether `at` is on the navmesh: the kept answer, else `ask`'s.
     pub(crate) fn on(&mut self, revision: MeshRevision, at: &Location, (class, filter): (AgentClassId, &QueryFilter), ask: impl FnOnce() -> bool) -> bool {
-        if let Some(a) = &self.0
-            && a.revision == revision
-            && a.at.worldspace == at.worldspace
-            && a.at.pos.delta_f32(at.pos).length() <= SAME_PLACE_M
-            && a.class == class
-            && a.filter == *filter
-        {
-            return a.on;
+        if let Some(on) = self.kept(revision, (&at.worldspace, at.pos), (class, filter)) {
+            return on;
         }
         let on = ask();
         self.0 = Some(Asked { revision, at: at.clone(), class, filter: filter.clone(), on });
