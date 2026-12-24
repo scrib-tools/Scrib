@@ -132,6 +132,11 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **Followed quest in the journal** (`sf_ui_screens/src/journal.rs`): with an open quest on the page, a button under the
   list tracks it or stops, sent out as `TrackAsked`; the game applies it (`mw_rpg_bevy/src/quest_track.rs`). What is
   followed and what may be comes from `JournalSource::{tracked, is_tracked, can_track}`; the default offers no button.
+- **Two layouts of the journal** (`JournalLayout`): `JournalUi::new` is the window, `JournalUi::book` (`journal/book.rs`) an open book that fills
+  what it is drawn on (a page in the world): ribbons Journal / Quests / Topics, an open list on the left page, one page at a time beside it. Not in the
+  game yet. Its parts have their own names (`sf-journal-open`, `-leaf`, `-foot`, `-ribbon`) because the themes give the window's their pixels.
+  Both follow the world's revisions (`quests`, `journal`, `topics`), the followed quest and `JournalSource::labels_version()`, never `is_changed()`:
+  a source whose words can change must raise that number.
 - **HUD layout** (`sf_ui/src/hud_layout.rs`, `sf_ui_bevy/src/hud_layout.rs`; ui.md "HUD layout"): a part's node carries
   `HudPart(id)`, its record is `ui.hud_part` (`framework/records/hud_parts.ron`), an arrangement is `ui.hud_layout`. `HudLayout`
   settles player over chosen over record; `place_parts` (`PostUpdate`, after the theme) moves and scales, `fade_parts` (`Last`) and

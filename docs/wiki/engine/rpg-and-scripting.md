@@ -9,7 +9,7 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
 - **Framework RPG** (`superfargoth/crates/sf_rpg`): item stacks, `Loadout` (`equip.rs:92`), `QuestLog`
   (`quest.rs:55`), `Journal` (`:155`), the quest a player follows and its steps (`tracked.rs`: `PlayerQuests`,
   `QuestSteps`, `current_step`; the host player's is `Rpg::quests`, kept and told to the HUD by `mw_rpg_bevy/src/quest_track.rs`,
-  worked out again only when `QuestLog::revision` or `Journal::revision` moved: the scripts' fixed tick marks `Rpg` changed every time), `DialogueSession` state machine (`dialogue.rs:182`), services (`service/`).
+  worked out again only when `QuestLog::revision` or `Journal::revision` moved (`Topics::revision` is the third, for the journal screen): the scripts' fixed tick marks `Rpg` changed every time), `DialogueSession` state machine (`dialogue.rs:182`), services (`service/`).
   No rules or formats: hooks `DialogueRules`, `EquipRules`, `LinkRules`, `ServiceRules`. All saved data is plain serde
   keyed by stable ids.
 - **Dialogue rules and barks** (`sf_rpg::rules`, `sf_rpg::barks`; spec dialogue-rules.md): a rule DB queried by
