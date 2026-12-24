@@ -802,6 +802,19 @@ impl Keymap {
         issues
     }
 
+    /// Makes what is bound now, and each action's hold or toggle, the defaults: for a game whose keys are a file of its own.
+    /// Load that file with [`Keymap::load_tables`], call this, then load the player's profile. A reset gives the file's keys
+    /// back, and only what the player changed is saved.
+    pub fn make_defaults(&mut self) {
+        for entry in self.entries.values_mut() {
+            entry.defaults.clone_from(&entry.bound);
+            entry.gave_way = Default::default();
+            entry.def.defaults = entry.defaults.concat();
+            entry.def.press = entry.press;
+        }
+        self.version += 1;
+    }
+
     /// Takes from every action not in `saved` the inputs an action in `saved` holds and conflicts on.
     fn give_way(&mut self, saved: &Saved) -> Vec<KeymapIssue> {
         let mut found = Vec::new();

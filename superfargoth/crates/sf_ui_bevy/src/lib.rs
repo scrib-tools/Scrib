@@ -133,7 +133,7 @@ pub use bevy_window::FileDragAndDrop;
 pub use hud_layout::{HudBoxes, HudLayout, HudLayoutPlugin, HudPart, HudPlaceSystems, HudShaped};
 pub use interface_size::InterfaceLimits;
 pub use text_size::UiTextSizeSystems;
-pub use tunable_rows::{IgnoreKeptOptions, TunableRowsPlugin};
+pub use tunable_rows::{IgnoreKeptOptions, TunableRowsPlugin, keep_tunable_rows};
 pub use text_measure::{
     DOC_LINE_BREAK, ImageResolver, MeasureCache, MeasureScale, ParleyMeasure, RichImages,
     RichTextMeasure, RichTextTheme, SheetFont, SheetFonts, SheetProbe, image_logical_size, justify,

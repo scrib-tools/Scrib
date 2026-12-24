@@ -42,7 +42,7 @@ pub struct PlayerOptionsPlugin;
 
 impl Plugin for PlayerOptionsPlugin {
     fn build(&self, app: &mut App) {
-        app.add_plugins(TunableRowsPlugin { rows: registry });
+        app.add_plugins(TunableRowsPlugin { rows: |_| registry() });
     }
 }
 

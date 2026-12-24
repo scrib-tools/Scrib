@@ -6,7 +6,7 @@ use bevy_app::{App, Plugin, PreUpdate};
 use bevy_ecs::prelude::*;
 use log::warn;
 use sf_tunables_bevy::{SetBy, Tunables, Value};
-use sf_ui::{SettingValue, SettingsStore, UiRegistry};
+use sf_ui::{SettingValue, SettingsStore, UiRegistry, records::SettingKind};
 
 use crate::{UiRegistryRes, UiSettingsStore};
 
@@ -22,8 +22,28 @@ pub struct IgnoreKeptOptions;
 /// Adds the rows to the options screen and keeps their tunables at the player's values. Needs [`UiRegistryRes`] once every
 /// plugin is built.
 pub struct TunableRowsPlugin {
-    /// The game's rows, read once every plugin is built.
-    pub rows: fn() -> UiRegistry,
+    /// The game's rows, read once every plugin is built, so every tunable is declared.
+    pub rows: fn(&mut World) -> UiRegistry,
+}
+
+/// Leaves `ui` only the rows that set a declared tunable, each with the value in force as its default: what a mod gave the
+/// tunable shows, is what a reset brings back, and stays until the player chooses. For a game without readers of its own for
+/// the other rows (the built-in volumes and start videos).
+pub fn keep_tunable_rows(ui: &mut UiRegistry, tunables: &Tunables) {
+    ui.retain_settings(|key, def| {
+        let Some(id) = tunables.id(key.as_str()) else { return false };
+        match (&mut def.kind, tunables.get(id)) {
+            (SettingKind::Bool { default }, Value::Bool(now)) => *default = *now,
+            (SettingKind::Int { default, .. }, Value::Int(now)) => *default = *now,
+            (SettingKind::Float { default, .. }, Value::Float(now)) => *default = *now,
+            (SettingKind::Choice { default, .. } | SettingKind::Text { default, .. }, Value::Str(now)) => default.clone_from(now),
+            (kind, now) => {
+                warn!("option rows: {key} holds {now:?}, which is no {kind:?}");
+                return false;
+            }
+        }
+        true
+    });
 }
 
 impl Plugin for TunableRowsPlugin {
@@ -33,8 +53,8 @@ impl Plugin for TunableRowsPlugin {
 
     /// Once every plugin is built: the registry and the store are there.
     fn cleanup(&self, app: &mut App) {
-        let page = (self.rows)();
         let world = app.world_mut();
+        let page = (self.rows)(world);
         let Some(mut ui) = world.get_resource_mut::<UiRegistryRes>() else { return };
         ui.0.extend_settings(&page);
         if let Some(mut store) = world.get_resource_mut::<UiSettingsStore>() {

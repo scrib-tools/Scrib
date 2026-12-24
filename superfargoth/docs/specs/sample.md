@@ -155,6 +155,20 @@ Menus (decided by the agents, owner to confirm):
 - The list says how long ago a save was made, not the date: the engine knows no local time zone.
 - A `SamplePlugin` without a save folder has no main menu, and a pause with Resume and Quit only.
 
+Options (decided by the agents, owner to confirm):
+
+- **A row is a record whose id is a tunable's name** (`records/options.ron`, `sf_ui_bevy::TunableRowsPlugin`). Four to begin with: mouse
+  speed, stick speed, camera distance, saving on leaving. A row without its tunable is left out, so the engine's sound and
+  start-video rows, which do nothing here, are not there, nor is saving on leaving without a save folder.
+- A row starts at the value in force, a mod's `tunables.ron` included; a reset goes back to that.
+- `controls.toml` is what a reset of the keys brings back, a mod's own file too. The keys screen lists the game's actions only.
+  A mod's `controls.toml` replaces the whole file, its `[ui]` table (the windows' keys) included.
+- Kept in `options.toml` beside the saves, a mod's game apart. Written when the last menu closes, or when the game ends. A file
+  that cannot be read is told in the log, and the next change writes a new one.
+- An open window comes first: the list's key closes the list unless the list needs it (choose, back, arrows), and saving keeps
+  only keys no window uses. While a key is being chosen, none of them acts.
+- Tests: `tests/it/options.rs`.
+
 Starter guide (decided by the agents, owner to confirm):
 
 - **One's own game is a mod over the sample** (`Content::load_mod`), the engine's own format: a `mod.toml`, a file of the same path
@@ -191,7 +205,8 @@ Starter guide (decided by the agents, owner to confirm):
 | `assets/animation/weapon.ron`, `body.ron` | where the weapon and a creature's body go during a move, as timed points |
 | `assets/l10n/en/sample.ftl` | the words: prompt, list, death screen, menus, everything people say |
 | `assets/records/ui.ron`, `assets/ui/theme.css` | the screens of the HUD, the list, the talk, the death and the menus, the theme; its colours |
-| `assets/controls.toml` | keys and pad buttons, saving and loading too |
+| `assets/records/options.ron` | the rows of the options: one more is a row named after a tunable, and its words |
+| `assets/controls.toml` | keys and pad buttons, saving and loading too, and the windows' own (`[ui]`); what a reset brings back |
 | `assets/animation/slots.ron` | how long each move's clip lasts while there are no clips |
 
 One more box, lamp, door, item, container, loot list, person, job, creature, moveset, topic, choice, kind or level: a file (a choice with a new answer is two records). Files are read at the start, not while it runs.
@@ -208,7 +223,8 @@ One more box, lamp, door, item, container, loot list, person, job, creature, mov
 7. **Dying and coming back** (built, awaiting the owner's look).
 8. **Save and load** (built, awaiting the owner's look).
 9. **A small job** with a reward (built, awaiting the owner's look): Ben wants the brute beaten and pays with a medal.
-10. **Menu.** 10a (built, awaiting the owner's look): main menu, pause, list of saves. 10b: options, keys.
+10. **Menu.** 10a (built, awaiting the owner's look): main menu, pause, list of saves. 10b (built,
+    awaiting the owner's look): options and keys, from both menus, kept between runs.
 11. **Starter guide** (built, awaiting the owner's look): [starter-guide.md](../starter-guide.md), from an empty folder to a room with
     one item and one person, by files alone; a test follows its files.
 12. **Benchmark scene:** a big generated level, with `sf_diag` numbers.
@@ -222,8 +238,8 @@ Found only in the game part, so every new game writes it again. Most useful firs
 2. **Bindings:** the glue is the engine's since 2026-12-24, and both games use it: `sf_ui_bevy::bind_action` (a keymap action's
    inputs and its hold / toggle onto an action), `sf_player_bevy` (the player's and the camera's actions by the keymap action the
    game names for each, all of them anew when the keymap changes). Each game still has its own list of gameplay actions and their
-   default keys (`bevyrrowind/crates/mw_controls_bevy/src/lib.rs` `Control`; here `src/controls.rs`, `controls.toml`). The keys of the
-   list and of saving do not follow a changed keymap here yet.
+   default keys (`bevyrrowind/crates/mw_controls_bevy/src/lib.rs` `Control`; here `src/controls.rs`, `controls.toml`). Keys that
+   are not the body's (the list, saving) follow it by each host's own code (here `src/options.rs` `GameKeys`).
 3. **Level host:** `sf_level` to meshes, colliders and dynamic props (only its interaction points are shared, `sf_level_bevy`)
    (`bevyrrowind/crates/mw_exterior_bevy/src/level.rs:385`, the metre grid `:587`; here `collide`, `draw_level`).
 4. **Movement feel as tunables:** the framework's speeds and gravity are plain defaults; the game part has constants

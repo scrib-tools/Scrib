@@ -11,6 +11,7 @@ mod guide;
 mod items;
 mod job;
 mod menu;
+mod options;
 mod playtest;
 mod save;
 mod search;

@@ -20,13 +20,14 @@ use sf_save_bevy::{
     Autosave, LoadDone, LoadError, LoadRequest, LoadSource, SaveAppExt, SaveConfig, SaveDone, SaveError, SaveIdentity, SaveRequest, SaveSection, SaveSession, SfSavePlugin, capture_baseline, read, sections,
 };
 use sf_ui::Layer;
-use sf_ui_bevy::{ScreenStackRes, Toasts, UI_CONTEXT_PRIORITY, UiKeymap, UiLocalizer};
+use sf_ui_bevy::{ScreenStackRes, Toasts, UiLocalizer};
 use sf_ui_screens::{DeathScreenEvent, DialogueRequestEvent, SheetRowChosen};
 use sf_world::PlacementId;
 use sf_world_bevy::WorldOverlay;
 
 use crate::fight::{self, Placed, Returned};
 use crate::items::Belongings;
+use crate::options::{GameKeys, Spare};
 use crate::player::{self, Entrance};
 use crate::search::Searched;
 use crate::talk::{Story, StorySave};
@@ -57,7 +58,7 @@ struct State {
 }
 
 /// The keys that work whether a screen is open or not.
-#[derive(Component)]
+#[derive(Component, Default)]
 struct SaveKeys;
 
 #[derive(InputAction)]
@@ -110,7 +111,7 @@ pub(crate) fn add(app: &mut App, root: PathBuf, game: Option<&ModId>, level: &st
         )
         .on_load_reset(reset)
         .add_input_context::<SaveKeys>()
-        .add_systems(Startup, bind)
+        .add_systems(PostUpdate, bind)
         // What a new game brings back (`menu.rs`).
         .add_systems(PostStartup, capture_baseline)
         .add_systems(Update, (keys, tell).chain());
@@ -164,13 +165,12 @@ fn forget<M: Message>(world: &mut World) {
     }
 }
 
-fn bind(mut commands: Commands, keys: Res<UiKeymap>) {
-    let context = commands.spawn((SaveKeys, ContextPriority::<SaveKeys>::new(UI_CONTEXT_PRIORITY + 1))).id();
-    let save = commands.spawn((ActionOf::<SaveKeys>::new(context), Action::<QuickSave>::new())).id();
-    let load = commands.spawn((ActionOf::<SaveKeys>::new(context), Action::<QuickLoad>::new())).id();
-    for (action, name) in [(save, controls::QUICKSAVE), (load, controls::QUICKLOAD)] {
-        controls::bind(&mut commands, &keys, name, action);
-    }
+/// They work over a window too, with the keys it leaves.
+fn bind(mut keys: GameKeys<SaveKeys>) {
+    keys.bind(|_| Some(Spare::OfItsKeys), |commands, context| {
+        let of = ActionOf::<SaveKeys>::new(context);
+        [(commands.spawn((of.clone(), Action::<QuickSave>::new())).id(), controls::QUICKSAVE), (commands.spawn((of, Action::<QuickLoad>::new())).id(), controls::QUICKLOAD)]
+    });
 }
 
 fn keys(

@@ -33,7 +33,7 @@ fn start(profile: &Profile, ignore: bool) -> App {
     assert_eq!(store.load_from(profile), []);
     let mut app = App::new();
     app.add_plugins(TunablesPlugin).register_tunables(&[&LINE, &LOOPS]);
-    app.insert_resource(UiSettingsStore(store)).insert_resource(UiRegistryRes(empty)).add_plugins(TunableRowsPlugin { rows });
+    app.insert_resource(UiSettingsStore(store)).insert_resource(UiRegistryRes(empty)).add_plugins(TunableRowsPlugin { rows: |_| rows() });
     if ignore {
         app.insert_resource(IgnoreKeptOptions);
     }
@@ -82,4 +82,18 @@ fn a_run_that_ignores_kept_options_starts_without_them_and_takes_a_change() {
     assert_eq!(values(&app), [Value::Float(20.0), Value::Bool(true)]);
     set(&mut app, "kite.line_m", SettingValue::Float(50.0));
     assert_eq!(values(&app), [Value::Float(50.0), Value::Bool(true)]);
+}
+
+#[test]
+fn only_rows_of_declared_tunables_are_kept_and_they_start_at_the_value_in_force() {
+    let mut app = App::new();
+    app.add_plugins(TunablesPlugin).register_tunables(&[&LINE, &LOOPS]);
+    let mut tunables = app.world_mut().resource_mut::<Tunables>();
+    let line = tunables.id(LINE.name()).unwrap();
+    tunables.set_noted(line, Value::Float(30.0), sf_tunables_bevy::SetBy::Mod, None).unwrap();
+    let mut ui = rows();
+    keep_tunable_rows(&mut ui, &tunables);
+    let kept: Vec<_> = ui.settings().map(|d| d.id.as_str()).collect();
+    assert_eq!(kept, [LINE.name(), LOOPS.name()], "nor the engine's sound rows");
+    assert_eq!(SettingsStore::new(&ui).get(LINE.name()), Some(&SettingValue::Float(30.0)));
 }

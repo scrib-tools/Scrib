@@ -15,6 +15,7 @@ mod items;
 mod jobs;
 mod list;
 mod menu;
+mod options;
 mod people;
 mod player;
 mod save;
@@ -149,6 +150,7 @@ impl Plugin for SamplePlugin {
             .add_systems(Startup, (collide, player::enter, people::stand, search::stand, fight::place).chain())
             .add_systems(PreUpdate, (tune, controls::look_speed).run_if(resource_changed::<Feel>).after(sf_tunables_bevy::TunableSystems::Bind).before(CameraSystems::Input))
             .add_systems(Update, controls::rebind);
+        options::add(app);
     }
 }
 
