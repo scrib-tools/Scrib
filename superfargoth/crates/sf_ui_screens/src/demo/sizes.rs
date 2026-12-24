@@ -229,6 +229,7 @@ pub const WINDOWS: &[SizeCase] = &[
     SizeCase { name: "inventory", open: inventory },
     SizeCase { name: "inventory count", open: inventory_count },
     SizeCase { name: "container", open: container },
+    SizeCase { name: "container count", open: container_count },
     SizeCase { name: "trade", open: trade },
     SizeCase { name: "craft", open: |w, long| craft(w, long, 12) },
     SizeCase { name: "craft one", open: |w, long| craft(w, long, 1) },
@@ -495,6 +496,16 @@ fn container(w: &mut World, long: bool) -> Entity {
     w.insert_resource(bag);
     w.insert_resource(chest);
     open(w, "container", screen)
+}
+
+/// The amount box over the chest: three of a stack of three.
+fn container_count(w: &mut World, long: bool) -> Entity {
+    let root = container(w, long);
+    let mut screen = w.get_mut::<crate::ContainerScreen>(root).expect("the chest's screen");
+    let (stack, row) = screen.container.rows().iter().find(|(_, r)| r.stack.count > 1).expect("a stack of several");
+    let (stack, all) = (*stack, row.stack.count);
+    screen.count = QuantityPicker::new(1, all, all).map(|p| (crate::ContainerSide::Container, stack, p));
+    root
 }
 
 fn trade(w: &mut World, long: bool) -> Entity {

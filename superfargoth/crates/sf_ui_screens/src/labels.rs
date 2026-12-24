@@ -91,6 +91,13 @@ pub struct ScreenLabels {
     pub take_all_owned: String,
     pub container_owned: String,
     pub take_count: String,
+    /// `count-split`, `count-drop`, `count-take`, `count-put`: what the amount box asks, under the item's name.
+    pub count_split: String,
+    pub count_drop: String,
+    pub count_take: String,
+    pub count_put: String,
+    /// `count-of`: beside the amount picked (`{total}`: the whole stack).
+    pub count_of: String,
     pub inventory: String,
     /// `container-verb-take`, `container-verb-put`, `container-other-side`: what Confirm does in the container's pane and in
     /// the player's, and the way to the other pane.
@@ -230,6 +237,11 @@ impl Default for ScreenLabels {
             verb_put: s("Put"),
             container_other_side: s("Other side"),
             take_count: s("How many?"),
+            count_split: s("How many to split off?"),
+            count_drop: s("How many to drop?"),
+            count_take: s("How many to take?"),
+            count_put: s("How many to put in?"),
+            count_of: s("of {total}"),
             inventory: s("Inventory"),
             save_title: s("Save game"),
             load_title: s("Load game"),
