@@ -27,6 +27,14 @@ pub(crate) fn app(content: &Dir) -> App {
 }
 
 fn app_from(source: AssetSourceBuilder, assets: AssetPlugin) -> App {
+    let mut app = unfinished(source, assets);
+    app.add_plugins((sf_ui_bevy::HudLayoutPlugin, sf_ui_bevy::text_size::TextSizePlugin));
+    app.finish();
+    app
+}
+
+/// Before `finish`, for a test that brings more plugins.
+fn unfinished(source: AssetSourceBuilder, assets: AssetPlugin) -> App {
     let mut app = App::new();
     app.add_plugins(UiCssSourcePlugin::new(source))
     .insert_resource(PickingSettings {
@@ -45,13 +53,10 @@ fn app_from(source: AssetSourceBuilder, assets: AssetPlugin) -> App {
         TextPlugin,
         (InputPlugin, PickingPlugin, InteractionPlugin, UiPlugin),
         UiCssPlugin,
-        sf_ui_bevy::HudLayoutPlugin,
-        sf_ui_bevy::text_size::TextSizePlugin,
     ))
     .init_resource::<ManualTextureViews>()
     .init_resource::<InputFocus>()
     .init_resource::<InputFocusVisible>();
-    app.finish();
     app
 }
 
@@ -254,6 +259,28 @@ fn a_themes_font_borrows_missing_signs_from_the_fallback_folder() {
     };
     assert!(run_until(&mut app, |app| styled(app) && drawn(app) == (2, 0)), "{:?}", drawn(&app));
     assert_eq!(app.world().resource::<sf_ui_bevy::FallbackFonts>().0.len(), 1);
+}
+
+/// Notices and subtitles stand under no screen: the sheet's font and size reach them all the same.
+#[test]
+fn a_notice_is_in_the_sheets_font() {
+    let content = Dir::new(Path::new("").to_path_buf());
+    content.insert_asset_text(
+        Path::new("ui/a/style.css"),
+        "@font-face { font-family: \"Plain\"; src: url(\"sf_ui_content://ui/a/plain.ttf\"); }\n\
+         :root { font-family: \"Plain\"; font-size: 23px; }",
+    );
+    content.insert_asset(Path::new("ui/a/plain.ttf"), bevy::text::DEFAULT_FONT_DATA.to_vec());
+    let mut app = unfinished(source(&content), AssetPlugin::default());
+    app.add_plugins(sf_ui_bevy::UiTextPlugin);
+    app.finish();
+    app.insert_resource(mods(&[("a", "ui/a/style.css")]));
+    app.world_mut().resource_mut::<sf_ui_bevy::Toasts>().push("The bell rings");
+    let styled = |app: &mut App| {
+        let mut texts = app.world_mut().query::<(&Text, &TextFont)>();
+        texts.iter(app.world()).any(|(t, f)| t.0 == "The bell rings" && f.font != FontSource::default() && f.font_size == bevy::text::FontSize::Px(23.0))
+    };
+    assert!(run_until(&mut app, styled), "the notice keeps the engine's own font");
 }
 
 /// A theme on top of another changes what it says, is on the root by its class, and leaves nothing behind when it goes.
