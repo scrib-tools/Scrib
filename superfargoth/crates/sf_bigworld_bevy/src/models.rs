@@ -77,12 +77,15 @@ impl TreeShape {
 
     /// What the far forest needs, from what is seen of it (cut-outs open): the top over the foot, the width of a round crown
     /// that covers as much ground, how much more it covers from the side (mean of eight), and its mean colour from above and
-    /// the sides. `None` when nothing is to be seen from above or the side.
+    /// the sides. Leaves on upright cards are hardly there from above: a tree counts as covering at least a quarter of its side
+    /// there. `None` when nothing of it is to be seen from the side.
     #[must_use]
     #[allow(clippy::cast_precision_loss, reason = "a few texels")]
     pub fn measure(&self) -> Option<CanopySpecies> {
         // tunables: const (how it is measured: 3 x 3 pictures of a half sphere are straight down and eight level ones)
         const LOOK: ImpostorSettings = ImpostorSettings { mode: OctaMode::Hemi, frames: 3, frame_px: 128, supersample: 2 };
+        // tunables: const (how it is measured: slimmer than any crown but a column's, `rho` 1 is a ball and 3 a tall narrow one)
+        const SLIMMEST: f32 = 4.0;
         let (atlas, middle, radius) = self.capture(&LOOK);
         let (px, side) = (LOOK.frame_px, LOOK.atlas_px());
         let texel_m = 2.0 * radius / px as f32;
@@ -98,13 +101,15 @@ impl TreeShape {
                 height = height.max(middle + radius - (y % px) as f32 * texel_m);
             }
         }
+        let color = color / (top + 8.0 * level);
+        let top = top.max(level / SLIMMEST);
         let crown_m = 2.0 * (top * texel_m * texel_m / std::f32::consts::PI).sqrt();
         let species = CanopySpecies {
             dims: SpeciesDims { height_m: height, crown_m },
-            albedo: (color / (top + 8.0 * level)).to_array(),
+            albedo: color.to_array(),
             rho: level / top,
         };
-        (top > 0.0 && level > 0.0 && height > 0.0).then_some(species)
+        (level > 0.0 && height > 0.0).then_some(species)
     }
 }
 

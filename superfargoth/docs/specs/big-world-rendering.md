@@ -516,7 +516,7 @@ slices append their detail there and keep a few lines here.
   all tiers show one tree as the same model. A kind with a `TreeModel` (cooked levels, `mesh.cook`) is one `GpuBatchedMesh3d` per
   part per LOD level, the level per tree by the statics' rule (`sf_model::lod_ranges`; `TreeLodScreen` holds the game's
   `LodScreen`), no crossfade. Its pictures are taken at run time from the finest level with textures and cut-outs, and T2's numbers
-  (height, crown, `rho`, albedo) are measured from such pictures (`TreeShape::measure`). A model stands at its own size unless the
+  (height, crown, `rho`, albedo) are measured from such pictures (`TreeShape::measure`; the crown at least a quarter of the side, for upright leaf cards). A model stands at its own size unless the
   file asks for a height (`fit_height`). A missing, skipped or deforming model is named once in the log and stands in.
   `bigworld/triangles/t0` counts. Missing: baked pictures, a size limit for the textures the pictures are taken from (kept in
   main memory), wind, shadow LOD, any look, any ms.

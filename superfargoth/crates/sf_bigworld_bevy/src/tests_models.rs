@@ -45,6 +45,17 @@ fn a_model_is_measured_by_what_its_alpha_leaves() {
     assert!(half.albedo[1] > half.albedo[0], "green leaves over a white trunk: {half:?}");
 }
 
+#[test]
+fn a_tree_of_upright_cards_still_has_a_crown() {
+    // The leaf quad turned upright: 16 m2 or nothing from the side, a line from above.
+    let mut cards = tree(255);
+    for p in &mut cards.mesh.positions[..4] {
+        *p = Vec3::new(p.x, p.z + 8.0, 0.0);
+    }
+    let seen = cards.measure().expect("a tree");
+    assert!((seen.rho - 4.0).abs() < 1e-3 && seen.dims.crown_m > 1.0, "{seen:?}");
+}
+
 /// Leaves 4 x 4 m 10 m up over a trunk card, both seen from both sides, sunk half a metre; the coarser level, 0.1 m off, has
 /// one side of the leaves less.
 fn cooked() -> CookedModel {
