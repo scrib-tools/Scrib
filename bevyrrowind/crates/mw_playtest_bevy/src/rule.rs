@@ -1,7 +1,8 @@
 //! What the test player can count in this game ([`Tally`]), and how somebody dies here without a fight ([`Rule`]).
 //!
 //! Names: `bag:<item>` (what the player carries), `dead:<record>` (how many of them died, as the quests count), `journal:<quest>` (its stage),
-//! `metres:<name>` (how far off a person, a thing or a `door:<place>` is on the flat; without end where it is not in the part of the world the player is in).
+//! `metres:<name>` (how far off a person, a thing or a `door:<place>` is on the flat; without end where it is not in the part of the world the player is in),
+//! `saves:written` (how many saves this world has had, by hand or not).
 
 use bevy_ecs::message::Messages;
 use bevy_ecs::prelude::*;
@@ -14,6 +15,7 @@ use sf_combat_bevy::CombatantDied;
 use sf_coords::WorldPos;
 use sf_playtest_bevy::{Rule, Tally};
 use sf_records::RecordId;
+use sf_save_bevy::SaveSession;
 
 use crate::jump;
 
@@ -21,16 +23,19 @@ pub(crate) const TALLY: Tally = Tally { count };
 pub(crate) const RULE: Rule = Rule { kill, dead };
 
 fn count(world: &World, what: &str) -> Result<i64, String> {
-    let (kind, id) = what.split_once(':').ok_or_else(|| format!("{what:?}: say `bag:`, `dead:`, `journal:` or `metres:` before it"))?;
+    let (kind, id) = what.split_once(':').ok_or_else(|| format!("{what:?}: say `bag:`, `dead:`, `journal:`, `metres:` or `saves:` before it"))?;
     if kind == "metres" {
         return Ok(metres(world, id).unwrap_or(i64::MAX));
+    }
+    if what == "saves:written" {
+        return Ok(world.get_resource::<SaveSession>().map_or(0, |s| i64::try_from(s.sequence).unwrap_or(i64::MAX)));
     }
     let id = RecordId::new(id);
     let of: fn(&Rpg, &RecordId) -> i64 = match kind {
         "bag" => |rpg, id| i64::try_from(rpg.state.pc.loadout.count(id)).unwrap_or(i64::MAX),
         "dead" => |rpg, id| rpg.state.deaths.counts.get(id).map_or(0, |n| i64::from(*n)),
         "journal" => |rpg, id| i64::from(rpg.state.world.quests.stage(id)),
-        _ => return Err(format!("{what:?}: this game counts `bag:`, `dead:`, `journal:` and `metres:`")),
+        _ => return Err(format!("{what:?}: this game counts `bag:`, `dead:`, `journal:`, `metres:` and `saves:written`")),
     };
     Ok(world.get_resource::<Rpg>().map_or(0, |rpg| of(rpg, &id)))
 }

@@ -123,7 +123,7 @@ Walking says nothing about a quest's logic (owner 2026-12-23), so a playthrough 
   writes the world), so whatever hears of deaths hears of it; done once the game counts one more dead. Asked again each second: who is still being dressed can't die yet.
   The log has the death once, also of one who does not fight and so dies without a word of the fighting (`Died` holds for both). A game without a `Rule` refuses the file.
 - `Is("<name>", n)` and `Gained("<name>", n)` (since the step began) hold a number of the game's `Tally` against the file: what a person could count. In the
-  game: `bag:<item>`, `dead:<record>`, `journal:<quest>`, `metres:<name>` (with `AtMost`: `m2` proves by it that the ride ended in the right town, which a jump
+  game: `bag:<item>`, `dead:<record>`, `journal:<quest>`, `saves:written` (a save was really made), `metres:<name>` (with `AtMost`: `m2` proves by it that the ride ended in the right town, which a jump
   from there would not). A kind the game does not count is refused before the first tick; a wrong id is not, it stays 0.
 - `In("<place>")`: the part of the world the player is in. `Alive`: they have a body that lives. Both prove a Continue: `m1` saves in a house, a new game begins outdoors.
 - The game (`mw_playtest_bevy/src/rule.rs`): a walker dies by the console's `Kill`, a fighter by `CombatantDied`. People and things are found by record where the player is, so `use` and
@@ -208,7 +208,7 @@ as `view level:<name>` does, with the player in it. Neither has run with an inst
 
 **Without an install the game itself plays here too:** `apps/bevyrrowind/tests/made_up_install.rs` writes a content file and box models (one village, two rooms), bakes
 them and runs `bevyrrowind playtest` on them: main menu, character creation, the bag, a door opened by hand, a save, quit, Continue, in under a minute. Found by it: the loading
-screen waited 120 s of game time for pipelines nobody compiles; the save screen closes at the second Back; `use` looks down at what lies low (`Use::search`). A second quest there, `errand`,
+screen waited 120 s of game time for pipelines nobody compiles; a Save chosen beside the door's autosave only asked to write over it, and the run was green all the same (review of ad1a230b0; the step makes a new save now); `use` looks down at what lies low (`Use::search`). A second quest there, `errand`,
 talks, takes money, rides, opens a door by hand, kills by rule, is paid and waits two hours: `ask`, `talk`, `buy`, `go_in`, `kill` and `rest` against the game's own screens. Its people have
 bones and clips of standing still (without clips the bake makes no graph, and nobody gets a body), no mesh. Open: a cup on the floor gets no prompt although the view is on it.
 
@@ -229,7 +229,7 @@ met the screens on the made-up install only.
   can't start the game a second time in one process: a file with `start_again` ends there, says so, and is no failure.
 
 **Missing:** m3 has no guarded stand before the death. Whether two runs of the real game agree is unmeasured.
-`Says("Saved")` in m1 and m2 proves little: the date in the list of saves (`saves-stamp`) starts with the same word.
+`Says("Saved")` would prove little: the date in the list of saves (`saves-stamp`) starts with the same word. m1 and m2 ask for `Gained("saves:written", 1)`.
 
 ## Slices
 
