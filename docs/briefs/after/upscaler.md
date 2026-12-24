@@ -1,13 +1,14 @@
 # Upscaler for every graphics card: state (branch `claude/after-upscaler`, after version 1)
 
 Lane: people. Row `upscaler` of `NEXT.md`. Spec: `superfargoth/docs/specs/upscaler.md`, section "Work"; as built: just below its table.
-From `main` 01880ee3e. **CI never ran.** Merges clean with that `main` and with `ci/batch18` as far as `git merge-tree` was run before this commit.
+From `main` 01880ee3e. **CI never ran.** Merges clean with that `main`; 0 conflicts with `ci/batch18`.
 
 **Works (U1, U2):** crate `sf_upscale`: FSR 3.1.4 as WGSL on wgpu, sizes, jitter, mip bias. Nobody can see it: no camera uses it, the game is unchanged.
 Try: `bash bevyrrowind/tools/cargo_turn.sh test -p sf_upscale -- --include-ignored --nocapture` (10 tests, 8 s; three need a device, llvmpipe will do).
 
-**Checked:** those tests, clippy of the crate, hakari generated, `cargo deny` licences, bans and sources. **Not:** deny's advisories (their list
-cannot be fetched here), `tools/bevy_variants.sh`, DirectX 12, any real card, other crates' builds with the changed `workspace-hack`.
+**Checked:** those tests, clippy of the crate, hakari generated, `cargo deny` licences, bans and sources, `tools/bevy_variants.sh`, and
+`check -p sf_sky_bevy` with the changed `workspace-hack`. **Not:** deny's advisories (their list
+cannot be fetched here), DirectX 12, any real card, the whole workspace.
 
 **Next, U3:** a new crate `sf_upscale_bevy`, beside DLSS's node:
 - Camera component (quality, reset, sharpness) requiring `TemporalJitter, MipBias, DepthPrepass, MotionVectorPrepass, Hdr`, extracted as
