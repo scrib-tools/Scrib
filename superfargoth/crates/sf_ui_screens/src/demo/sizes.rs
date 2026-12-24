@@ -5,16 +5,19 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use bevy_app::App;
+use bevy_asset::{Assets, Handle};
 use bevy_ecs::prelude::*;
+use bevy_image::Image;
 use bevy_math::Vec2;
 use bevy_ui::UiScale;
+use bevy_ui::prelude::*;
 use sf_map::{MapLayer, MapLayerId, MapParams, PinId, Rect2};
 use sf_rpg::barks::BarkUrgency;
 use sf_rpg::replies::{REPLY_IGNORE, ReplyOffer, ReplyOption};
 use sf_rpg::rules::{DialogueTick, LineRef};
-use sf_rpg::service::{Currency, EntryDetail, EntryId, EntryState, LabelRef, MerchantMoney, ServiceEntry, ServiceKind, SessionId, TradeConfig};
+use sf_rpg::service::{Currency, EntryDetail, EntryId, EntryState, LabelRef, MerchantMoney, ServiceEntry, ServiceEventKind, ServiceKind, SessionId, Side, TradeConfig, TradeLine};
 use sf_rpg::{Attrs, Deadline, RecordId};
-use sf_rpg_ui::{Alphabet, DialogueAction, JournalScreen, JournalSeen, ReplyPanel, ServiceListView, TradePane, TradeView};
+use sf_rpg_ui::{ActionId, ActionOption, Alphabet, DialogueAction, DialogueFocus, Standing, JournalScreen, JournalSeen, ReplyPanel, ServiceListView, TradePane, TradeView};
 use sf_ui::setup::{SetupNow, SetupPlace, SetupReason, SetupWhy};
 use sf_ui::setup_folders::{FolderPage, FolderSpot};
 use sf_ui_bevy::{InterfaceLimits, MessageBoxConfig, MessageBoxes, RichImages, ScreenStackRes, Toasts, UiKeymap, UiRegistryRes, UiScreenRoot, UiSettings};
@@ -22,16 +25,19 @@ use sf_ui_inventory::{InventoryData, QuantityPicker};
 
 use super::clip::{ClipFault, clip_faults, shown_texts};
 use super::{ActorKey, DemoContainer, DemoInventory, PlayerId, RecordDb, RecordFormat, apply_record_file, id, open_dialogue, world};
+use crate::chargen_screen::{ChargenAnswer, ChargenFacts};
 use crate::{
     ChargenBody, ChargenFigure, ChargenLink, ChargenOptionView, ChargenScreen, ChargenScreenModel, ChargenTab, ChargenWindowPart, ChargenWindowsModel, ChargenWindowsScreen, ComposeOption, ComposeQuestion, ComposeRow,
     ComposeScreen, ComposeScreenModel, ComposeTotal, ComposeValue, CraftItemView, CraftScreen, CraftScreenModel, CraftSlotView,
     DeathScreen, DeathScreenModel, DialogueScreen,
     HudEditScreen, HudMarks, HudScreen, InventoryLayout, InventoryScreen, JournalUi, KeybindsScreen, LevelUpRow, LevelUpScreen,
-    LevelUpScreenModel, LoadingModel, LoadingScreen, MainMenuScreen, MapLabel, MapScreen, OptionKind, OptionsModel, OptionsScreen,
-    PauseMenuModel, PauseMenuScreen, QuestLine, QuestLineView, ReplyPanelView, RestScreen, RestScreenModel, SaveEntryView, SaveLoadMode,
+    LevelUpScreenModel, DetailBlock, DetailLine, ListDetail, ListGroup, ListPicture, ListRow, ListScreen, ListScreenModel, LoadingModel, LoadingScreen, MainMenuScreen, MapLabel, MapScreen, OptionKind, OptionsModel, OptionsScreen,
+    PauseChoice, PauseEntry, PauseMenuModel, PauseMenuScreen, QuestLine, QuestLineView, ReplyPanelView, RestScreen, RestScreenModel, SaveEntryView, SaveLoadMode,
     SaveLoadModel, SaveLoadScreen, ScreenLabels, ServiceListScreen, SetupFolder, SetupFolderPage, SetupLabels, SetupPage, SetupScreen, SheetRow, SheetScreen, SheetScreenModel, SheetSectionView,
     SweetSpotFeel, SweetSpotModel, SweetSpotScreen, TradeScreen,
 };
+
+pub mod amounts;
 
 /// A name of 60 letters and spaces.
 pub const LONG_NAME: &str = "The weathered lantern of the seventh keeper at Harrow Bridge";
@@ -43,6 +49,7 @@ pub const LONG_BUTTON: &str = "Something rather longer";
 /// Screens the demo's registry does not have.
 const MORE_SCREENS: &str = r#"[
   define(kind: "ui.screen", id: "hud_edit", value: (layer: Menu, pause: WhileOpen, implementation: Template("hud_edit"))),
+  define(kind: "ui.screen", id: "kit", value: (layer: Menu, pause: WhileOpen, implementation: Template("kit"))),
   define(kind: "ui.screen", id: "setup", value: (layer: Menu, pause: WhileOpen, implementation: Template("setup"))),
   define(kind: "ui.setting", id: "ui.size.text", value: (label: "Text size", page: "interface", kind: Float(default: 100, min: 75, max: 150, step: 25))),
 ]"#;
@@ -207,13 +214,20 @@ pub fn registry() -> sf_ui::UiRegistry {
 /// The windows a conversation, a bag or a book opens.
 pub const WINDOWS: &[SizeCase] = &[
     SizeCase { name: "dialogue", open: dialogue },
+    SizeCase { name: "dialogue persuade", open: dialogue_persuade },
+    SizeCase { name: "dialogue choice", open: dialogue_choice },
     SizeCase { name: "journal", open: journal },
     SizeCase { name: "inventory", open: inventory },
     SizeCase { name: "inventory count", open: inventory_count },
     SizeCase { name: "container", open: container },
     SizeCase { name: "trade", open: trade },
-    SizeCase { name: "service list", open: service_list },
-    SizeCase { name: "craft", open: craft },
+    SizeCase { name: "craft", open: |w, long| craft(w, long, 12) },
+    SizeCase { name: "craft one", open: |w, long| craft(w, long, 1) },
+    SizeCase { name: "craft fifty", open: |w, long| craft(w, long, 50) },
+    SizeCase { name: "craft empty", open: |w, long| craft(w, long, 0) },
+    SizeCase { name: "service list", open: |w, long| service_list(w, long, 4) },
+    SizeCase { name: "service list empty", open: |w, long| service_list(w, long, 0) },
+    SizeCase { name: "service list fifty", open: |w, long| service_list(w, long, 50) },
     SizeCase { name: "compose", open: |w, long| compose(w, long, false) },
     SizeCase { name: "compose question", open: |w, long| compose(w, long, true) },
 ];
@@ -224,9 +238,14 @@ pub const VIEWS: &[SizeCase] = &[
     SizeCase { name: "map", open: map },
     SizeCase { name: "sweet spot", open: sweet_spot },
     SizeCase { name: "sheet", open: sheet },
+    SizeCase { name: "list", open: |w, long| list(w, long, 12) },
+    SizeCase { name: "list one", open: |w, long| list(w, long, 1) },
+    SizeCase { name: "list fifty", open: |w, long| list(w, long, 50) },
+    SizeCase { name: "list empty", open: |w, long| list(w, long, 0) },
 ];
 /// The menus.
 pub const MENUS: &[SizeCase] = &[
+    SizeCase { name: "shared parts", open: kit_page },
     SizeCase { name: "main menu classic", open: |w, long| main_menu(w, long, sf_ui::MainMenuLook::Classic) },
     SizeCase { name: "main menu modern", open: |w, long| main_menu(w, long, sf_ui::MainMenuLook::Modern) },
     SizeCase { name: "pause", open: pause },
@@ -247,6 +266,7 @@ pub const SMALL: &[SizeCase] = &[
     SizeCase { name: "level up", open: level_up },
     SizeCase { name: "creation text", open: |w, long| creation(w, long, 0) },
     SizeCase { name: "creation options", open: |w, long| creation(w, long, 1) },
+    SizeCase { name: "creation review", open: |w, long| creation(w, long, 2) },
     SizeCase { name: "creation window text", open: creation_window_text },
     SizeCase { name: "creation window lists", open: creation_window_lists },
     SizeCase { name: "creation window portrait", open: creation_window_portrait },
@@ -297,6 +317,36 @@ fn open(world: &mut World, id: &str, bundle: impl Bundle) -> Entity {
     root
 }
 
+/// An action with a page of its own, each try with its odds, the last one not to be had.
+fn persuade(long: bool) -> DialogueAction {
+    let tries = [("praise", "Praise", "62 %"), ("threaten", "Threaten", "35 %"), ("mock", "Mock", "50 %"), ("gift", "Give 1000 coins", "95 %")];
+    let options = tries.map(|(id, word, odds)| ActionOption::new(id, pick(long, word, LONG_NAME)).with_value(odds).enabled(id != "gift"));
+    DialogueAction::new("persuade", pick(long, "Persuade", LONG_BUTTON)).with_submenu(options.into())
+}
+
+/// The talk with the page of its last action open.
+fn dialogue_persuade(w: &mut World, long: bool) -> Entity {
+    let root = dialogue(w, long);
+    let mut screen = w.get_mut::<DialogueScreen>(root).expect("the talk just opened");
+    let _ = screen.view.activate(DialogueFocus::Action(ActionId::new("persuade")));
+    screen.view.set_standing(Some(Standing::new(43, 100)));
+    root
+}
+
+/// The talk while an answer is due.
+fn dialogue_choice(w: &mut World, long: bool) -> Entity {
+    let root = dialogue(w, long);
+    let mut talk = w.remove_resource::<super::DemoTalk>().expect("the talk just opened");
+    let mut demo = w.remove_resource::<super::DemoWorld>().expect("its world");
+    let mut screen = w.get_mut::<DialogueScreen>(root).expect("the talk just opened");
+    if let Some(request) = screen.view.activate(DialogueFocus::Topic(id("ferries"))) {
+        talk.apply(&mut demo.world, &mut screen.view, &request);
+    }
+    w.insert_resource(talk);
+    w.insert_resource(demo);
+    root
+}
+
 fn dialogue(w: &mut World, long: bool) -> Entity {
     wordy_labels(w, long);
     let mut demo = world(6, 12);
@@ -310,7 +360,7 @@ fn dialogue(w: &mut World, long: bool) -> Entity {
         let learned: Vec<_> = topics.iter().cloned().map(sf_rpg::DialogueOutput::Learned).collect();
         view.apply_outputs(&db, &learned);
     }
-    view.set_actions(vec![DialogueAction::new("barter", pick(long, "Barter", LONG_BUTTON)), DialogueAction::new("travel", pick(long, "Travel", LONG_WORD))]);
+    view.set_actions(vec![DialogueAction::new("barter", pick(long, "Barter", LONG_BUTTON)), DialogueAction::new("travel", pick(long, "Travel", LONG_WORD)), persuade(long)]);
     w.insert_resource(demo);
     w.insert_resource(talk);
     open(w, "dialogue", DialogueScreen::new(view))
@@ -341,7 +391,7 @@ fn bag(w: &mut World, long: bool) -> DemoInventory {
     }
     let mut images = w.resource_mut::<RichImages>();
     for name in ["weapon", "armor", "food", "misc", "all", "gear"] {
-        images.insert(format!("demo/{name}.png"), bevy_asset::Handle::default());
+        images.insert(format!("demo/{name}.png"), Handle::default());
     }
     bag
 }
@@ -362,13 +412,18 @@ fn inventory_count(w: &mut World, long: bool) -> Entity {
     open(w, "inventory", screen)
 }
 
-fn full_view(w: &mut World, long: bool, layout: InventoryLayout) -> Entity {
+/// The bag's records: tabs, and which number and facts a category shows.
+fn bag_data() -> InventoryData {
     let mut db = RecordDb::new();
     sf_ui_inventory::register_kinds(&mut db).expect("the bag's kinds register");
     let source = db.add_source("demo", &[]);
     let outcome = apply_record_file(&mut db, source, TABS, RecordFormat::Ron).expect("the bag's records parse");
     assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
-    let data = InventoryData::from_db(&db);
+    InventoryData::from_db(&db)
+}
+
+fn full_view(w: &mut World, long: bool, layout: InventoryLayout) -> Entity {
+    let data = bag_data();
     let bag = bag(w, long);
     let mut view = bag.view();
     view.set_tabs(data.tabs.clone());
@@ -389,56 +444,91 @@ fn wear(w: &mut World, long: bool) -> Entity {
 fn container(w: &mut World, long: bool) -> Entity {
     let bag = bag(w, long);
     let chest = DemoContainer::default();
-    let screen = chest.screen(&bag).with_title(pick(long, "Old chest", LONG_NAME));
+    let screen = chest.screen(&bag).with_data(bag_data()).with_title(pick(long, "Old chest", LONG_NAME));
     w.insert_resource(bag);
     w.insert_resource(chest);
     open(w, "container", screen)
 }
 
 fn trade(w: &mut World, long: bool) -> Entity {
-    let bag = bag(w, long);
+    let mut bag = bag(w, long);
+    let _ = bag.loadout.add(id("gold"), 100, Attrs::new());
     let config = TradeConfig { currency: Currency { item: id("gold") }, haggle: true };
     let mut view = TradeView::new(SessionId(4), DemoContainer::default().view(&bag), bag.view(), &config, MerchantMoney::Pool(500));
     for (pane, price) in [(TradePane::Provider, 10), (TradePane::Player, 5)] {
         let stacks: Vec<_> = view.pane(pane).rows().iter().map(|(k, _)| *k).collect();
-        view.set_prices(pane, stacks.into_iter().map(|s| (s, Some(price))));
+        // The last thing of each side is not traded.
+        let last = stacks.last().copied();
+        view.set_prices(pane, stacks.into_iter().map(|s| (s, (Some(s) != last).then_some(price))));
     }
+    // One thing bought whole, one sold.
+    let mut lines = Vec::new();
+    for (side, price) in [(Side::Buy, 10), (Side::Sell, 5)] {
+        let pane = TradePane::of_side(side);
+        let Some(stack) = view.shown(pane).get(1).copied() else { continue };
+        let Some(row) = view.pane(pane).row(stack) else { continue };
+        let (item, count) = (row.stack.item.clone(), row.stack.count);
+        lines.push(TradeLine { side, source: view.pane(pane).holder(), stack, item, attrs: Attrs::new(), count, price });
+    }
+    view.apply_event(&ServiceEventKind::TradeQuoted { session: SessionId(4), lines, merchant_offer: -5, balance: -5 });
     open(w, "container", TradeScreen::new(view).with_title(pick(long, "Trader", LONG_NAME)))
 }
 
-fn service_list(w: &mut World, long: bool) -> Entity {
+/// Something to mend, to learn, a way to go, something too dear, over again up to `rows`.
+fn service_list(w: &mut World, long: bool, rows: usize) -> Entity {
     let label = |i: usize, plain: &str| LabelRef(id(&name(long, i, plain)));
-    let entry = |i: usize, plain: &str, price, detail| ServiceEntry { id: EntryId(id(plain)), label: label(i, plain), detail, price, state: EntryState::Available };
-    let mut view = ServiceListView::new(ActorKey(7), ServiceKind(id("train")), label(0, "trainer"), 1.0, 10.0);
+    let entry = |i: usize| {
+        let (plain, price, detail) = match i % 4 {
+            0 => ("Worn hat", 10, EntryDetail::Item { holder: sf_rpg::Holder::Player(PlayerId::HOST), stack: sf_rpg::StackId(u32::try_from(i).unwrap_or(0)), condition: 30, max: 100 }),
+            1 => ("Rowing", 40, EntryDetail::Stat { stat: id("rowing"), current: 20, next: 21 }),
+            2 => ("Harrow Bridge", 20, EntryDetail::Destination { place: label(i + 1, "The old landing"), hours: 2 }),
+            _ => ("Bright light", 999, EntryDetail::Text(label(i, "Light for 30 s"))),
+        };
+        ServiceEntry { id: EntryId(id(&format!("row {i}"))), label: label(i, plain), detail, price, state: EntryState::Available }
+    };
+    let mut view = ServiceListView::new(ActorKey(7), ServiceKind(id("train")), label(0, "Services"), 1.0, 10.0);
     view.set_player_gold(100);
-    view.set_entries(vec![
-        entry(0, "cheap", 10, EntryDetail::Text(label(1, "note"))),
-        entry(2, "dear", 999, EntryDetail::Text(label(0, "note"))),
-        entry(1, "trip", 20, EntryDetail::Destination { place: label(1, "town"), hours: 2 }),
-    ]);
-    open(w, "inventory", ServiceListScreen::new(view))
+    view.set_entries((0..rows).map(entry).collect());
+    let pictures = (0..rows).step_by(4).map(|i| (EntryId(id(&format!("row {i}"))), ListPicture::image("demo/hat.png"))).collect();
+    open(w, "inventory", ServiceListScreen::new(view).with_pictures(pictures))
 }
 
 /// A making screen: things to add, four places, a result of some lines.
-fn craft(w: &mut World, long: bool) -> Entity {
+fn craft(w: &mut World, long: bool, count: usize) -> Entity {
     let button = |plain| pick(long, plain, LONG_BUTTON);
-    let item = |i: usize| CraftItemView { key: i as u64, name: name(long, i, "Herb"), text: name(long, i + 1, "Warm, ?"), matches: i == 1 };
+    let picture = |model: bool| {
+        let item = sf_ui_inventory::PictureSubject { category: id("misc"), keywords: Vec::new(), model: model.then(|| "demo/lantern.glb".to_owned()) };
+        Some(ListPicture { icon: Some("demo/all.png".into()), item: Some(item) })
+    };
+    let line = |i: usize| DetailLine { picture: picture(false), name: name(long, i, "Warm"), about: pick(long, "5 points, for 10 s", LONG_NAME), ..DetailLine::default() };
+    let of = |n| ListDetail { blocks: vec![DetailBlock { title: button("Effects"), lines: (0..n).map(line).collect() }], ..ListDetail::default() };
+    let item = |i: usize| CraftItemView { key: i as u64, picture: picture(true), name: name(long, i, "Herb"), value: (i + 1).to_string(), detail: of(4), matches: i % 5 == 1 };
+    let used = count.min(2);
+    let slot = |i: usize| CraftSlotView {
+        picture: picture(false).filter(|_| i < used),
+        text: if i < used { name(long, i, "Herb") } else { button("Empty") },
+        filled: i < used,
+        detail: of(2),
+        ..CraftSlotView::default()
+    };
     let model = CraftScreenModel {
         heading: name(long, 0, "Cooking"),
+        matches_title: button("Go together"),
         items_title: button("Carried"),
-        items: (0..12).map(item).collect(),
-        slots: (0..4).map(|i| CraftSlotView { text: name(long, i, "Empty place"), filled: i < 2 }).collect(),
+        items: (0..count).map(item).collect(),
+        no_items: pick(long, "You carry nothing for this.", LONG_NAME),
+        slots_title: button("In the pot"),
+        slots: (0..4).map(slot).collect(),
         result_title: button("What comes of it"),
-        result: (0..6).map(|i| name(long, i, "Warm, 5 points for 10 s")).collect(),
+        result: if used < 2 { ListDetail { notes: vec![pick(long, "Two things at least.", LONG_NAME)], ..ListDetail::default() } } else { of(3) },
         name_label: button("Name"),
         name: "Stew".into(),
         amount: button("1 of 3"),
-        less: true,
-        more: true,
+        less: used > 1,
+        more: used > 1,
         note: pick(long, "Two things at least.", LONG_NAME),
         make_label: button("Make"),
-        close_label: button("Close"),
-        ready: true,
+        ready: used > 1,
         ..CraftScreenModel::default()
     };
     open(w, "lockpick", CraftScreen::new(model))
@@ -499,6 +589,86 @@ fn sheet(w: &mut World, long: bool) -> Entity {
     open(w, "lockpick", SheetScreen::new(model))
 }
 
+/// A list of `count` rows in groups of up to five, and what is chosen in it: a picture of a model, a note, numbers with a bar, parts with pictures and side notes.
+fn list(w: &mut World, long: bool, count: usize) -> Entity {
+    let button = |plain| pick(long, plain, LONG_BUTTON);
+    let picture = |model: bool| {
+        let item = sf_ui_inventory::PictureSubject { category: id("misc"), keywords: Vec::new(), model: model.then(|| "demo/lantern.glb".to_owned()) };
+        ListPicture { icon: Some("demo/all.png".into()), item: Some(item) }
+    };
+    let about = pick(long, "5 to 10 points, for 5 s, on touch", LONG_NAME);
+    let part = |i: usize| DetailLine { picture: Some(picture(false)), name: name(long, i, "Warmth"), about: about.clone(), ..DetailLine::default() };
+    let facts = vec![
+        DetailLine { name: button("Cost"), value: "12".into(), ..DetailLine::default() },
+        DetailLine { name: button("Condition"), value: "30 of 100".into(), fraction: Some(0.3), ..DetailLine::default() },
+    ];
+    let detail = |i: usize| ListDetail {
+        over: name(long, i + 1, "Hearth"),
+        notes: if i == 2 { vec![name(long, i, "Nothing comes of it.")] } else { Vec::new() },
+        blocks: vec![DetailBlock { title: String::new(), lines: facts.clone() }, DetailBlock { title: button("What it does"), lines: (0..=i % 3).map(part).collect() }],
+    };
+    let row = |i: usize| ListRow {
+        key: i.to_string(),
+        picture: (i % 4 != 3).then(|| picture(i.is_multiple_of(2))),
+        name: name(long, i, "Lantern"),
+        value: (i * 7).to_string(),
+        chosen: i == 1,
+        muted: i == 2,
+        detail: detail(i),
+    };
+    let rows: Vec<usize> = (0..count).collect();
+    let group = |(i, rows): (usize, &[usize])| ListGroup { title: name(long, i, "Hearth"), value_title: button("Cost"), rows: rows.iter().map(|i| row(*i)).collect() };
+    let model = ListScreenModel {
+        title: name(long, 0, "Crafts"),
+        about: name(long, 1, "Of nowhere"),
+        groups: rows.chunks(5).enumerate().map(group).collect(),
+        empty: pick(long, "You know no craft.", &description()),
+        rest: ListDetail::default(),
+        act: button("Make ready"),
+    };
+    open(w, "lockpick", ListScreen::new(model))
+}
+
+/// Every shared part of `kit.rs` on one full screen, in each of its states.
+fn kit_page(w: &mut World, long: bool) -> Entity {
+    use crate::kit::{full_screen, group, list, reading_width, row, small_text, tab, tabs, tip, title_text};
+    use crate::widgets::{classes, label, role, set_disabled, spawn_framed_button};
+    let say = |short: &str, wordy: &str| -> String { (if long { wordy } else { short }).to_owned() };
+    let root = w.spawn(UiScreenRoot("kit".into())).id();
+    let colors = w.resource::<crate::ScreenColors>().clone();
+    let mut queue = bevy_ecs::world::CommandQueue::default();
+    let mut commands = Commands::new(&mut queue, w);
+    let c = &mut commands;
+    let screen = full_screen(c, root, "sf-kit", say("Shared parts", LONG_NAME), &colors);
+    let pages = tabs(c, screen.head, "sf-kit-tabs");
+    for (i, name) in ["First", "Second", "Third"].into_iter().enumerate() {
+        tab(c, pages, "sf-kit-tab", say(name, LONG_BUTTON), i == 0, &colors);
+    }
+    let left = list(c, screen.body, "sf-kit-list", 2.0);
+    group(c, left, "sf-kit-group", say("A group", LONG_NAME), &colors);
+    for (name, state) in [("A row", ""), ("The chosen row", "selected"), ("A row that is off", "disabled")] {
+        let row = row(c, left, "sf-kit-row", say(name, LONG_NAME), "12", &colors);
+        c.entity(row.button).insert(classes("sf-kit-row", &[(role::ROW, true), (state, !state.is_empty())]));
+        set_disabled(c, row.button, state == "disabled");
+    }
+    let right = list(c, screen.body, "sf-kit-thing", 3.0);
+    c.spawn((title_text("sf-kit-name", say("The thing itself", LONG_NAME), &colors), ChildOf(right)));
+    let about = say("What one reads about it, in the size of everything one reads.", &[LONG_NAME; 6].join(". "));
+    c.spawn((label("sf-kit-about", about, &colors), crate::widgets::breaks_words(), ChildOf(right))).insert(reading_width());
+    c.spawn((small_text("sf-kit-note", say("A side note", LONG_NAME), &colors), ChildOf(right)));
+    spawn_framed_button(c, Some(right), "sf-kit-button", say("Do it", LONG_BUTTON), &colors);
+    let box_ = tip(c, root, "sf-kit-tip", &colors);
+    c.spawn((small_text("sf-kit-tip-text", say("A tooltip", LONG_NAME), &colors), ChildOf(box_)));
+    c.entity(box_).entry::<Node>().and_modify(|mut n| {
+        n.display = Display::Flex;
+        n.right = Val::Vw(6.0);
+        n.bottom = Val::Vh(12.0);
+    });
+    queue.apply(w);
+    w.resource_scope(|w, registry: Mut<UiRegistryRes>| { w.resource_mut::<ScreenStackRes>().0.push(&registry.0, "kit").expect("the page"); });
+    root
+}
+
 fn main_menu(w: &mut World, long: bool, look: sf_ui::MainMenuLook) -> Entity {
     let mut model = super::main_menu();
     model.version = "Demo 1.2.3 (abc1234)".into();
@@ -514,7 +684,10 @@ fn main_menu(w: &mut World, long: bool, look: sf_ui::MainMenuLook) -> Entity {
 }
 
 fn pause(w: &mut World, _: bool) -> Entity {
-    open(w, "pause", PauseMenuScreen::new(PauseMenuModel::default()))
+    let mut model = PauseMenuModel::default();
+    let windows = [PauseChoice::LevelUp, PauseChoice::Character, PauseChoice::Magic, PauseChoice::Journal, PauseChoice::Rest];
+    model.aside = windows.map(PauseEntry::new).to_vec();
+    open(w, "pause", PauseMenuScreen::new(model))
 }
 
 fn options(w: &mut World, long: bool) -> Entity {
@@ -614,7 +787,8 @@ fn saveload(w: &mut World, long: bool, mode: SaveLoadMode) -> Entity {
     let save = |i: usize, title: &str| {
         let mut save = SaveEntryView::new(format!("00000{i}-manual"), i as u64, name(long, i, title));
         save.reason_label = pick(long, "Quicksave", LONG_BUTTON);
-        save.subtitle = pick(long, "Harbour, 2 h 10 min", LONG_NAME);
+        save.subtitle = pick(long, "Day 3, evening", LONG_NAME);
+        save.facts = [("Character", "Wanderer"), ("Level", "4"), ("Time played", "2 h 10 min")].map(|(n, v)| (pick(long, n, LONG_BUTTON), pick(long, v, LONG_NAME))).into();
         save
     };
     let mut entries: Vec<_> = (0..12).map(|i| save(i, "Tower")).collect();
@@ -631,12 +805,13 @@ fn death(w: &mut World, long: bool) -> Entity {
 fn rest(w: &mut World, long: bool) -> Entity {
     let button = |plain| pick(long, plain, LONG_BUTTON);
     let model = RestScreenModel {
-        heading: name(long, 0, "Rest"),
+        title: name(long, 0, "Rest"),
+        heading: name(long, 1, "It is 14:50"),
         note: pick(long, "You may not sleep here.", &description()),
-        hours_line: button("8 hours"),
+        hours_line: pick(long, "8 hours, until 22:50", LONG_NAME),
         rest_label: button("Rest"),
         wait_label: button("Until healed"),
-        cancel_label: button("Cancel"),
+        ok_label: button("OK"),
         can_sleep: true,
         refused: false,
         max_hours: 24,
@@ -650,18 +825,58 @@ fn level_up(w: &mut World, long: bool) -> Entity {
     open(w, "lockpick", LevelUpScreen::new(model))
 }
 
+/// A picture of the shape and size of a sign's or a trade's: no art, only its place.
+fn creation_picture(w: &mut World) -> Option<Handle<Image>> {
+    let (width, height) = (256, 128);
+    let pixels = (0..width * height).flat_map(|i| {
+        let shade = if (i % width / 16 + i / width / 16) % 2 == 0 { 70 } else { 100 };
+        [shade, shade, shade + 20, 255]
+    });
+    let mut image = Image { data: Some(pixels.collect()), ..Image::default() };
+    (image.texture_descriptor.size.width, image.texture_descriptor.size.height) = (width, height);
+    w.get_resource_mut::<Assets<Image>>().map(|mut images| images.add(image))
+}
+
 fn creation(w: &mut World, long: bool, tab: usize) -> Entity {
-    let options = (0..12).map(|i| ChargenOptionView { name: name(long, i, "Sort"), text: pick(long, "About it", &description()) }).collect();
+    let picture = creation_picture(w);
+    let lines = |from: usize, count: usize, value: &str| (from..from + count).map(|i| (name(long, i, "Whistling"), value.to_owned())).collect();
+    let facts = |title: &str, lines| ChargenFacts { title: pick(long, title, LONG_BUTTON), lines };
+    let options = (0..12).map(|i| ChargenOptionView {
+        name: name(long, i, "Sort"),
+        text: pick(long, "About it", &description()),
+        // The last one has none.
+        picture: picture.clone().filter(|_| i != 11),
+        facts: vec![facts("Knacks", lines(0, 5, "+5")), facts("Gives", lines(5, 2, ""))],
+    });
+    let options = options.collect();
     let text = ChargenBody::Text { value: name(long, 0, "Ash"), hint: name(long, 1, "Any name"), suggest: Some(pick(long, "Another", LONG_BUTTON)) };
-    let page = |title: &str, body| ChargenTab { title: pick(long, title, LONG_BUTTON), missing: true, must_see: false, body };
-    let mut tabs = vec![page("Moniker", text), page("Sort", ChargenBody::Options { options, picked: Some(1) })];
+    let rows = (0..3).map(|i| ChargenAnswer { label: pick(long, "Moniker", LONG_BUTTON), value: name(long, i, "Ash"), tab: i }).collect();
+    let review = ChargenBody::Review { rows, facts: vec![facts("Body", lines(0, 3, "40")), facts("Mind", lines(3, 8, "35")), facts("Gives", lines(5, 2, ""))] };
+    let page = |title: &str, i: usize, missing: bool, body| ChargenTab {
+        title: pick(long, title, LONG_BUTTON),
+        question: name(long, i, "Which one are you?"),
+        answer: if missing { String::new() } else { name(long, i, "Ash") },
+        missing,
+        must_see: false,
+        body,
+    };
+    let more = |title: &str, i: usize| page(title, i, false, ChargenBody::Text { value: name(long, i, "Ash"), hint: String::new(), suggest: None });
+    let mut tabs = vec![
+        page("Moniker", 0, false, text),
+        page("Sort", 1, false, ChargenBody::Options { options, picked: Some(1) }),
+        page("All", 2, true, review),
+        more("Kin", 3),
+        more("Looks", 4),
+        more("Trade", 5),
+        more("Star", 6),
+        more("Home", 7),
+    ];
     tabs.rotate_left(tab);
     let model = ChargenScreenModel {
-        heading: name(long, 0, "Who are you?"),
         figure: true,
         tabs,
-        preview: pick(long, "Health 40", &description()),
-        note: name(long, 1, "All set"),
+        note: name(long, 1, "Still to choose: All"),
+        next_label: pick(long, "Go on", LONG_BUTTON),
         confirm_label: pick(long, "Begin", LONG_BUTTON),
         ready: true,
     };

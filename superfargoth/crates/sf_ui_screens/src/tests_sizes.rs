@@ -22,6 +22,7 @@ use sf_ui_css::{UiCssPlugin, UiCssSheets, UiCssSourcePlugin};
 use crate::demo::DemoWorld;
 use crate::demo::clip::{ClipKind, clip_faults, places};
 use crate::demo::sizes::{self, Known, KnownResized, MENUS, SMALL, SizeCase, VIEWS, WINDOWS, Words::{Everyday, Long}};
+use crate::widgets::ScreenColors;
 use crate::*;
 
 const SCREEN: UVec2 = UVec2::new(1920, 1080);
@@ -36,8 +37,6 @@ const KNOWN: &[Known] = &[
     ("inventory count", "sf-inventory-name", 75, Long), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
     ("inventory", "sf-inventory-name", 100, Everyday), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
     ("inventory", "sf-inventory-name", 75, Long), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
-    ("journal", "sf-journal-filter", 75, Long), // as the tabs
-    ("journal", "sf-journal-tab", 75, Long), // the art gives the panel its width, and wrapping at 100 % and below moves the tabs
     ("sheet", "sf-sheet-detail", 100, Long), // Bevy measures a text that has a `min_height` as no higher than that, a box around it would do
 ];
 
@@ -45,16 +44,10 @@ const KNOWN: &[Known] = &[
 const KNOWN_SMALLEST: &[Known] = &[
     ("carry", "sf-carry-tab-word", 150, Everyday), // the tab is 4.6 % of the screen high, the sheet's 20 px are not
     ("carry", "sf-carry-tab-word", 150, Long), // the tab is 4.6 % of the screen high, the sheet's 20 px are not
-    ("craft", "sf-craft-amount", 150, Long), // the right column is fuller than the window is high
-    ("craft", "sf-craft-step", 150, Long), // the right column is fuller than the window is high
-    ("craft", "sf-craft-text", 150, Long), // the right column is fuller than the window is high
     ("inventory count", "sf-inventory-name", 100, Everyday), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
     ("inventory count", "sf-inventory-name", 75, Long), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
     ("inventory", "sf-inventory-name", 100, Everyday), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
     ("inventory", "sf-inventory-name", 75, Long), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
-    ("journal", "sf-journal-filter", 75, Long), // as the tabs
-    ("journal", "sf-journal-row", 150, Long), // the wrapped tabs leave the list no room
-    ("journal", "sf-journal-tab", 75, Long), // the art gives the panel its width, and wrapping at 100 % and below moves the tabs
     ("level up", "sf-level-up-confirm", 150, Long), // as the row
     ("level up", "sf-level-up-row", 150, Long), // the note leaves the list less than a line
     ("sheet", "sf-sheet-detail", 75, Long), // Bevy measures a text that has a `min_height` as no higher than that, a box around it would do
@@ -68,12 +61,6 @@ const KNOWN_SMALLEST: &[Known] = &[
 const RESIZED: &[KnownResized] = &[
     ("carry", "sf-carry-tab-word", 150, 150, Everyday), // vh screen: the tab is a share of the screen, its word is not
     ("carry", "sf-carry-tab-word", 150, 150, Long), // vh screen: the tab is a share of the screen, its word is not
-    ("craft", "sf-craft-amount", 150, 150, Long), // the right column is fuller than the window is high
-    ("craft", "sf-craft-step", 150, 150, Long), // the right column is fuller than the window is high
-    ("craft", "sf-craft-text", 150, 150, Long), // the right column is fuller than the window is high
-    ("journal", "sf-journal-block", 150, 150, Long), // the book beside its long tabs is larger than the screen
-    ("journal", "sf-journal-row", 150, 150, Long), // the wrapped tabs leave the list no room
-    ("journal", "sf-reader-prev", 150, 150, Long), // the panel is art of a fixed size
     ("level up", "sf-level-up-confirm", 150, 150, Long), // as the row
     ("level up", "sf-level-up-row", 150, 150, Long), // the note leaves the list less than a line
     ("wear", "sf-carry-money", 150, 150, Everyday), // vh screen: the footer is one line; wrapping it moves the Wear view at 100 %
@@ -86,10 +73,6 @@ const RESIZED: &[KnownResized] = &[
 const RESIZED_SMALLEST: &[KnownResized] = &[
     ("compose", "sf-compose-title", 150, 150, Long), // a word of 30 letters, 4 px
     ("compose question", "sf-compose-title", 150, 150, Long), // a word of 30 letters, 4 px
-    ("craft", "sf-craft-input", 150, 150, Long), // the right column is fuller than the window is high
-    ("craft", "sf-craft-label", 150, 150, Long), // the right column is fuller than the window is high
-    ("journal", "sf-journal-block", 150, 150, Long), // the book beside its long tabs is larger than the screen
-    ("journal", "sf-reader-prev", 150, 150, Long), // the panel is art of a fixed size
     ("level up", "sf-level-up-note", 150, 100, Long), // the note leaves the list less than a line
     ("options", "sf-options-pane-description", 150, 100, Long), // the pane is lower on 675 px
 ];
@@ -107,6 +90,7 @@ fn app(screen: UVec2) -> App {
         .add_plugins((SfUiPlugin, UiTextPlugin, SfScreensPlugin, JournalUiPlugin::<DemoWorld>::default(), QuestLinePlugin, UiCssPlugin))
         .insert_resource(UiCssSheets { mods: vec![("plain".into(), "ui/plain/style.css".into())], ..default() })
         .insert_resource(UiRegistryRes(sizes::registry()))
+        .insert_resource(LegendShown(true))
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(16)));
     app.world_mut().spawn((
         Camera2d,
@@ -238,6 +222,14 @@ fn the_interface_size_reaches_the_screen_as_far_as_the_window_has_room() {
     drawn(&app, 1.2);
     window(&mut app, SCREEN, 1.0);
     drawn(&app, 1.5);
+    // A larger window draws it larger, by its own pixels: a high density has done that already.
+    set(&mut app, "ui.size.interface", 1.0);
+    window(&mut app, UVec2::new(2560, 1440), 1.0);
+    drawn(&app, 4.0 / 3.0);
+    window(&mut app, UVec2::new(2560, 1440), 4.0 / 3.0);
+    drawn(&app, 1.0);
+    window(&mut app, SCREEN, 1.0);
+    set(&mut app, "ui.size.interface", 1.5);
     window(&mut app, SMALLEST * 2, 2.0);
     drawn(&app, 1.2);
     // Minimised, then a window too small for the size of today.
@@ -287,4 +279,17 @@ fn the_places_at_full_size() {
             std::fs::write(Path::new(&folder).join(format!("{} {words}.txt", case.name)), places(app.world_mut())).unwrap();
         }
     }
+}
+
+/// A row's name that fits stands on one line beside its value.
+#[test]
+fn the_words_of_a_row_take_the_room_there_is() {
+    let mut app = app(SCREEN);
+    let column = app.world_mut().spawn(Node { width: Val::Px(600.0), flex_direction: FlexDirection::Column, ..default() }).id();
+    let colors = ScreenColors::default();
+    let made = kit::row(&mut app.world_mut().commands(), column, "sf-row-test", "The chosen row", "12", &colors);
+    app.world_mut().flush();
+    (0..4).for_each(|_| app.update());
+    let size = app.world().get::<ComputedNode>(made.label).unwrap().size();
+    assert!(size.x > 400.0 && size.y < 40.0, "{size}");
 }

@@ -5,18 +5,23 @@
 //! The slider: drag it or press its track, left and right while it has the focus, the wheel over it or over the picture (down is
 //! on, as in the original: [`sf_ui::turn`]), the scroll stick sideways wherever the focus is.
 //!
+//! The full screen ([`crate::chargen_screen`]) has no slider: its figure turns by the wheel, a drag and the scroll stick, and goes round.
+//!
 //! Parts: `sf-chargen-figure-column`, `-picture`, `-turn`, `-slider`, `-thumb`, `-stepper`, `-less`, `-more`, `-stepper-value`
 //! (each `sf-chargen-..`).
 
 use bevy_ecs::prelude::*;
 use bevy_input::mouse::MouseScrollUnit;
-use bevy_picking::events::PointerScroll;
+use bevy_ecs::system::SystemParam;
+use bevy_picking::events::{PointerDrag, PointerScroll};
+use bevy_picking::pointer::PointerButton;
 use bevy_text::Justify;
 use bevy_ui::prelude::*;
 use bevy_ui_widgets::{Button, ScrollArea, SliderRange, SliderStep, SliderValue, ValueChange};
 use sf_ui::turn::{LAST, PAGE, STICK};
 use sf_ui_bevy::{ScreenStackRes, UiFocusable, UiScreenRoot, UiScrollEvent, WHEEL_LINE};
 
+use crate::chargen_screen::ChargenScreen;
 use crate::chargen_windows::{ChargenFigure, ChargenWindowsPart, ChargenWindowsParts, ChargenWindowsScreen};
 use crate::labels::ScreenLabels;
 use crate::widgets::{ScreenColors, StatBar, breaks_words, column, label, line, part, spawn_button, spawn_slider, text_px, thumb_left};
@@ -145,37 +150,73 @@ pub(crate) fn on_chargen_slider(
     }
 }
 
+/// Both creation screens, as far as their picture turns.
+#[derive(SystemParam)]
+pub(crate) struct Turned<'w, 's> {
+    parents: Query<'w, 's, &'static ChildOf>,
+    roots: Query<'w, 's, &'static UiScreenRoot>,
+    stack: Res<'w, ScreenStackRes>,
+    windows: Query<'w, 's, (Entity, &'static mut ChargenWindowsScreen)>,
+    screens: Query<'w, 's, (Entity, &'static mut ChargenScreen)>,
+}
+
+impl Turned<'_, '_> {
+    /// The screen `part` is on, if it is the one that is played.
+    fn screen(&self, part: Entity) -> Option<Entity> {
+        if !on_target(part, &self.parents, &self.roots, &self.stack) {
+            return None;
+        }
+        screen_of(part, &self.parents, |e| self.windows.contains(e) || self.screens.contains(e))
+    }
+
+    /// Turns the picture of `screen` by so many places; none without a picture.
+    fn by(&mut self, screen: Entity, places: f32) {
+        if let Ok((_, mut screen)) = self.windows.get_mut(screen) {
+            if let Some(turned) = screen.turned() {
+                screen.turn(turned + places);
+            }
+        } else if let Ok((_, mut screen)) = self.screens.get_mut(screen)
+            && let Some(turned) = screen.turned()
+        {
+            screen.turn(turned + places);
+        }
+    }
+}
+
 /// The wheel over the picture or the slider.
-pub(crate) fn on_chargen_wheel(
-    mut scroll: On<PointerScroll>,
-    areas: Query<(), With<Turns>>,
-    parents: Query<&ChildOf>,
-    roots: Query<&UiScreenRoot>,
-    stack: Res<ScreenStackRes>,
-    pace: Res<ChargenTurnPace>,
-    mut screens: Query<&mut ChargenWindowsScreen>,
-) {
-    if !areas.contains(scroll.entity) || !on_target(scroll.entity, &parents, &roots, &stack) {
+pub(crate) fn on_chargen_wheel(mut scroll: On<PointerScroll>, areas: Query<(), With<Turns>>, pace: Res<ChargenTurnPace>, mut turned: Turned) {
+    if !areas.contains(scroll.entity) {
         return;
     }
-    let Some(mut screen) = screen_of(scroll.entity, &parents, |e| screens.contains(e)).and_then(|e| screens.get_mut(e).ok()) else { return };
+    let Some(screen) = turned.screen(scroll.entity) else { return };
     scroll.propagate(false);
     let lines = match scroll.unit {
         MouseScrollUnit::Line => scroll.y,
         MouseScrollUnit::Pixel => scroll.y / WHEEL_LINE,
     };
-    if let Some(turned) = screen.turned() {
-        screen.turn(turned - lines * pace.page);
+    turned.by(screen, -lines * pace.page);
+}
+
+/// A drag over the picture of the full screen: its whole width is once round, as the whole track of the slider is.
+pub(crate) fn on_chargen_drag(drag: On<PointerDrag>, nodes: Query<&ComputedNode>, ui_scale: Option<Res<UiScale>>, mut turned: Turned) {
+    let Ok(node) = nodes.get(drag.entity) else { return };
+    // The pointer moves in the window's own measure, the node has the interface's.
+    let width = node.size().x * node.inverse_scale_factor() * ui_scale.map_or(1.0, |s| s.0);
+    if drag.button != PointerButton::Primary || width <= 0.0 {
+        return;
+    }
+    if let Some(screen) = turned.screen(drag.entity) {
+        turned.by(screen, drag.delta.x / width * LAST);
     }
 }
 
 /// The scroll stick to a side.
-pub(crate) fn turn_by_stick(mut events: MessageReader<UiScrollEvent>, pace: Res<ChargenTurnPace>, mut screens: Query<(&UiScreenRoot, &mut ChargenWindowsScreen)>) {
+pub(crate) fn turn_by_stick(mut events: MessageReader<UiScrollEvent>, pace: Res<ChargenTurnPace>, mut turned: Turned) {
     for event in events.read().filter(|e| e.pages.x != 0.0) {
-        for (_, mut screen) in screens.iter_mut().filter(|(root, _)| root.0 == event.screen) {
-            if let Some(turned) = screen.turned() {
-                screen.turn(turned + event.pages.x * pace.stick * LAST);
-            }
+        let there = turned.windows.iter().map(|(e, _)| e).chain(turned.screens.iter().map(|(e, _)| e));
+        let on: Vec<Entity> = there.filter(|e| turned.roots.get(*e).is_ok_and(|r| r.0 == event.screen)).collect();
+        for screen in on {
+            turned.by(screen, event.pages.x * pace.stick * LAST);
         }
     }
 }

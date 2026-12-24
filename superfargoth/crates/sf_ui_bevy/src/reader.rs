@@ -6,7 +6,7 @@
 //! - **Book**: two facing pages (one in the controller preset or with
 //!   `view: Some(PageView::Single)`), prev/next/take/close buttons. Page
 //!   turns come from the buttons, the screen's `TabPrev`/`TabNext` actions
-//!   (shoulder buttons) and anyone writing [`ReaderEvent`]s.
+//!   (shoulder buttons), the mouse wheel and anyone writing [`ReaderEvent`]s.
 //! - **Scroll**: one long page in a scrolling viewport; prev/next scroll by
 //!   most of a viewport, the mouse wheel by lines.
 //! - Either can **fill** what it is drawn on ([`RichReader::filling`]), such as a page in the world: the
@@ -29,6 +29,7 @@ use bevy_asset::{AssetServer, Assets};
 use bevy_color::Color;
 use bevy_ecs::prelude::*;
 use bevy_image::Image;
+use bevy_input_focus::{FocusCause, InputFocus};
 use bevy_input::mouse::{MouseScrollUnit, MouseWheel};
 use bevy_text::{TextColor, TextFont, TextLayout, TextSpan, Underline};
 use bevy_ui::prelude::*;
@@ -230,6 +231,9 @@ struct Chrome {
     viewport: Option<Entity>,
     prev: Entity,
     next: Entity,
+    close: Entity,
+    /// "2 / 7", on a reader that fills its page ([`RichReader::fills`]).
+    number: Option<Entity>,
 }
 
 /// A page body: fragments of page `index` of the open view go here.
@@ -352,10 +356,16 @@ pub(crate) fn spawn_reader_chrome(
         };
         let prev = button("sf-reader-prev", &labels.prev, ReaderAction::Prev);
         let next = button("sf-reader-next", &labels.next, ReaderAction::Next);
+        let close = button("sf-reader-close", &labels.close, ReaderAction::Close);
         if reader.takeable {
             button("sf-reader-take", &labels.take, ReaderAction::Take);
         }
-        button("sf-reader-close", &labels.close, ReaderAction::Close);
+        let number = reader.fills.then(|| commands.spawn((part("sf-reader-number"), Text::new(""), ChildOf(controls))).id());
+        // As they are read: back, where one is, on, take, close.
+        if let Some(number) = number {
+            commands.entity(controls).insert_children(1, &[number]);
+        }
+        commands.entity(controls).add_child(close);
         state.chrome = Some(Chrome {
             pages,
             bodies,
@@ -363,6 +373,8 @@ pub(crate) fn spawn_reader_chrome(
             viewport,
             prev,
             next,
+            close,
+            number,
         });
     }
 }
@@ -463,11 +475,13 @@ pub(crate) fn reader_input(
                 (_, None) => true,
                 (None, Some(_)) => false,
             };
-            if live && reader.layout == ReaderLayout::Scroll {
-                out.write(ReaderEvent {
-                    reader: entity,
-                    action: ReaderAction::Scroll(lines * WHEEL_LINE),
-                });
+            if live {
+                let action = match reader.layout {
+                    ReaderLayout::Scroll => ReaderAction::Scroll(lines * WHEEL_LINE),
+                    ReaderLayout::Book if lines > 0.0 => ReaderAction::Next,
+                    ReaderLayout::Book => ReaderAction::Prev,
+                };
+                out.write(ReaderEvent { reader: entity, action });
             }
         }
     }
@@ -703,6 +717,28 @@ pub(crate) fn layout_readers(
         }
         state.own_bookmark = Some(reader.bookmark);
         let last = pagination.view_count(page_view).saturating_sub(1);
+        if let Some(number) = chrome.number {
+            // A text of one view has nothing to turn.
+            let turns = reader.layout == ReaderLayout::Scroll || last > 0;
+            for entity in [chrome.prev, chrome.next, number] {
+                if let Ok(mut node) = nodes.get_mut(entity) {
+                    show(&mut node, turns);
+                }
+            }
+            if reader.layout == ReaderLayout::Book {
+                commands.entity(number).insert(Text::new(format!("{} / {}", state.view + 1, last + 1)));
+            }
+            if !turns {
+                let (hidden, close) = ([chrome.prev, chrome.next], chrome.close);
+                commands.queue(move |world: &mut World| {
+                    if let Some(mut focus) = world.get_resource_mut::<InputFocus>()
+                        && focus.get().is_some_and(|f| hidden.contains(&f))
+                    {
+                        focus.set(close, FocusCause::Navigated);
+                    }
+                });
+            }
+        }
         set_disabled(
             &mut commands,
             chrome.prev,

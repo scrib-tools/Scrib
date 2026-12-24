@@ -130,9 +130,7 @@ fn menu_as(look: &str, files: &[(&str, Vec<u8>)], rows: &[&str]) -> App {
             .add_plugins((VideoPlugin, AppPhasePlugin::default()));
         app.register_asset_loader(LoadsNothing);
         crate::main_menu::add(app, true);
-        if look != "classic" {
-            set(app, "ui.main_menu.look", Value::Str(look.into()));
-        }
+        set(app, "ui.main_menu.look", Value::Str(look.into()));
     })
 }
 
