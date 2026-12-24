@@ -150,7 +150,7 @@ writes a current one, `--json` for tools): `view`/`scene` (so benches) take `--s
 Interactive runs (no `--bench`/`--screenshot`, `main.rs` `is_interactive`) also read `<user data>/tunables.toml`
 (logged); benches only the files they are passed. To find and keep values, edit the generated folder
 `<user data>/mods/my-tunables/tunables/my/`, one file per system: a dev run refreshes it at start and prints its path,
-`bevyrrowind tunables --my` does so without a window. It loads last, in interactive runs only, outside the bake fingerprint
+`bevyrrowind tunables --my` does so without a window. It loads last, in interactive runs and in `bake` (which only reads it: `my_tunables_use`), outside the bake fingerprint
 and what a save records (`mw_boot_bevy/src/mods.rs` `MyTunables`, `sf_mods/src/personal.rs`). A baked value (`Lifetime::Bake`) is help text there; a line for one is not applied, with a warning. A def's `env_alias` (deprecated env switch) sets the same layer at
 registration. Console: `vars` (value, unit, kind/range, layer), `help <name>` (source, lifetime, env alias, layers),
 `tunables diff`. Perf: `--set` in `perf suite` and `--arm`, `perf sweep --var set:<name>`; every run report gets a

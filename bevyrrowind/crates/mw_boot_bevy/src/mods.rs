@@ -120,7 +120,7 @@ pub const MY_TUNABLES: &str = "my-tunables";
 /// First parts of tunable names that are no system by themselves: `mw.ai.*` is the system `mw.ai`.
 pub const TUNABLE_NAMESPACES: &[&str] = &["mw"];
 
-/// How a run a person plays uses [`MY_TUNABLES`]. Without it ([`use_my_tunables`]) the mod stays out,
+/// How a run a person plays, or a bake for it, uses [`MY_TUNABLES`]. Without it ([`use_my_tunables`]) the mod stays out,
 /// even if the profile lists it.
 #[derive(Clone, Copy, Debug)]
 pub struct MyTunables {
@@ -128,7 +128,7 @@ pub struct MyTunables {
     pub namespaces: &'static [&'static str],
     /// Every tunable at the value a start with these records gives it.
     pub in_effect: fn(&RecordDb) -> std::result::Result<Tunables, String>,
-    /// The tunables a bake uses: no bake reads the folder, so a line for one of them is not applied.
+    /// The tunables that go into baked data: a line for one of them is not applied, by a bake neither.
     pub baked: fn() -> BTreeSet<String>,
     /// Write the folder and bring it up to date; else it only loads, if it is there.
     pub write: bool,
@@ -136,7 +136,7 @@ pub struct MyTunables {
 
 static MY_TUNABLES_RUN: OnceLock<MyTunables> = OnceLock::new();
 
-/// Loads [`MY_TUNABLES`] last in this run; the app calls it once, for interactive commands only.
+/// Loads [`MY_TUNABLES`] last in this run; the app calls it once, for interactive commands and `bake`.
 pub fn use_my_tunables(run: MyTunables) {
     let _ = MY_TUNABLES_RUN.set(run);
 }
@@ -410,7 +410,7 @@ mod tests {
         assert_eq!(conflicts, 0, "{:?}", played.report.issues);
     }
 
-    /// A benchmark, a screenshot, a bake or a test: the folder is there and the player even listed it.
+    /// A benchmark, a screenshot or a test: the folder is there and the player even listed it.
     #[test]
     fn any_other_run_ignores_the_folder() {
         let tmp = tempfile::tempdir().unwrap();
@@ -422,6 +422,23 @@ mod tests {
         assert_eq!(value(&other, "kite.pull_n"), Some(RecordValue::Float(5.0)));
         assert!(other.get(&ModId::new(MY_TUNABLES).unwrap()).is_none());
         assert_eq!(std::fs::read_to_string(&kite).unwrap(), "kite.pull_n = 6.5\n", "and leaves it as it is");
+    }
+
+    /// A bake: the person's lines count, as in the game it prepares for, and no file is made or changed.
+    #[test]
+    fn a_bake_reads_the_folder_and_writes_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (install, selection) = setup(tmp.path(), "");
+        let baking = MyTunables { write: false, ..PLAYED };
+        let (_, before) = run(&install, &selection, Some(&baking));
+        assert!(!tmp.path().join("user/mods/my-tunables").exists());
+        let kite = tmp.path().join("user/mods/my-tunables/tunables/my/kite.toml");
+        run(&install, &selection, Some(&PLAYED));
+        write(&kite, "kite.pull_n = 6.5\nkite.sail_m = 4\n");
+        let (baked, identity) = run(&install, &selection, Some(&baking));
+        assert_eq!((value(&baked, "kite.pull_n"), value(&baked, "kite.sail_m")), (Some(RecordValue::Float(6.5)), None));
+        assert_eq!(identity, before, "the baked data is not marked as another content");
+        assert_eq!(std::fs::read_to_string(&kite).unwrap(), "kite.pull_n = 6.5\nkite.sail_m = 4\n");
     }
 
     /// A line for a baked value: one warning with its file and line, no value, and the line stays.

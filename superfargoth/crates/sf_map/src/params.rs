@@ -87,6 +87,7 @@ pub const SHARED_REVEAL: Def<bool> = gameplay(
 );
 
 /// `map.cover.enabled`: [`MapParams::cover_enabled`].
+// cost: none (shows or hides one layer of the map screen; nothing of it runs while the map is closed)
 pub const COVER_ENABLED: Def<bool> = presentation(
     def!(bool "map.cover.enabled" = true)
         .help("The map covers the land nobody explored; off shows all of it and changes nothing of what was explored"),

@@ -239,9 +239,10 @@ behaviour on top of `Live`/`Recompile`.
     graphics levels. Not `--quality`, `--set`, `<user data>/tunables.toml` or the options menu's saved feature switches.
   - **Loading**: `Profile::personal`, set by the run and never stored. It loads after every mod and depends on all of them,
     so an override is no `RecordConflict`. `LoadedProfile::shared_mods` (the fingerprint, `ProfileIdentity`) leaves it out.
-    Benchmarks, screenshots, bakes and tests never load it, even if the profile lists it. A release build loads an
+    Benchmarks, screenshots and tests never load it, even if the profile lists it. `bake` reads it as the setup screen's bake does,
+    for what the next start asks for (the ground's texture size), and never writes it. A release build loads an
     existing folder in interactive runs and doesn't write it.
-  - **Baked values** (`Lifetime::Bake`: in the key of a kept product) are never set from the folder, since no bake, benchmark or
+  - **Baked values** (`Lifetime::Bake`: in the key of a kept product) are never set from the folder, by a bake neither, since no benchmark or
     screenshot reads it: a changed `water.network.*` made the game refuse the baked river, and a new bake could not help. The file
     shows name and value on a `##` line only; a person's own line stays, is not applied, and is a warning with file and line at
     start and at each reload (`PersonalMod::baked`, from `sf_tunables::baked_names`). In an ordinary mod nothing changes. Read
