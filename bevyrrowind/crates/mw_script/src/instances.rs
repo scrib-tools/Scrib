@@ -272,6 +272,8 @@ pub trait InstanceHost: Host {
     fn version(&self) -> Option<u64> {
         None
     }
+    /// A running script was skipped over the version of its last run. Default: not noted.
+    fn note_rest(&mut self) {}
     /// Did the run that just ended ask for nothing and read only what [`InstanceHost::version`] covers? Default: no.
     fn settled(&self) -> bool {
         false
@@ -368,7 +370,11 @@ impl GlobalInstances {
         for (seq, i) in order {
             let inst = &self.instances[i];
             let version = host.version();
-            if !inst.running || inst.start_seq != seq || inst.rest.holds(version) {
+            if !inst.running || inst.start_seq != seq {
+                continue;
+            }
+            if inst.rest.holds(version) {
+                host.note_rest();
                 continue;
             }
             let Some(script) = set.get(&inst.id) else {

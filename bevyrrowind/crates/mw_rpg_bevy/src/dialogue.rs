@@ -149,6 +149,8 @@ pub mod talk_requests;
 pub mod trade_screen;
 mod travel;
 mod walk_away;
+#[cfg(test)]
+mod closed_windows_tests;
 pub mod words;
 pub use global_scripts::{GlobalScripts, ScriptsSave};
 pub(crate) use local_scripts::base_script;
