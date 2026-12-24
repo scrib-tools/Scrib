@@ -347,6 +347,10 @@ finished work over; no step records is a failure (`SetupPlan::faults`).
 clock, size (`SetupVerbs::stocks`, from the host) and failures (`Progress::failed(step, line)` goes to the part that owns the kind). The last time and the failures are kept in
 `SetupChoices::parts`. A step without parts is listed as one. The game's parts: `base/records/setup_steps.ron`; `mw_boot_bevy/src/parts.rs` `Telling::during` wraps each work in `bake.rs` `run`
 and `Telling::failed` tells what failed; the sizes are `sf_bake` `Store::sizes`. A new chain or step of the bake needs its name in one part: `bake_tests.rs` runs a whole bake of an empty game and says which has none.
+**Prepare again** (one part): `SetupRun::prepare_again`, for a verb with `SetupVerbs::looks_over`, never while anything runs. The verb reads `Progress::to_look_over` (kinds of product) and does it as
+stage `LOOK_STAGE`; the part is Running meanwhile. Kept as `PartKept::again` until a run came to its end with the look, so a stop or a kill asks again. In the game `bake.rs` `look_over` over
+`sf_bake` `Store::look_over`: a bake takes a stored object as good without reading it, so the look reads each, deletes what is damaged (read twice, wrong twice) and first takes the profile's finish and
+fingerprint away; the bake then makes what is gone. What cannot be read stays and is told on the part.
 **Leave for later:** `SetupRun::leave` / `take_back` for a part with `can_wait`, until its work begins (`PartNow::can_leave`); kept in `SetupChoices::parts` (`PartKept::left`), a wrong entry is told and ignored.
 The verb asks `Progress::wants(work)` right before each work and answers `SetupCheck::DoneButLeft` once it went without some; a stage's `holds` says what each costs the bar. The bake: `Telling::unless_left`,
 then `sf_bake` `Store::save_without`: old products of the left steps (`mw_bake::early::steps_of`) stay listed, a mark only `Store::ended_without` knows stands in place of the fingerprint, no finish is stamped.
