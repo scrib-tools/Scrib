@@ -121,7 +121,9 @@ fn continue_names_and_pictures_the_newest_save() {
     frames(&mut app, 3);
     let list = app.world_mut().query::<&SaveLoadScreen>().single(app.world()).expect("the list").model.clone();
     let row = list.entries.iter().find(|e| e.title == "Grey Harbour").expect("listed");
-    assert!(row.subtitle.contains(parts[1]) && row.subtitle.contains(parts[2]), "{} / {line}", row.subtitle);
+    assert_eq!(row.subtitle, parts[1], "{line}");
+    let played = parts[2].trim_start_matches("Played ");
+    assert!(row.facts.iter().any(|(_, value)| value == played), "{:?} / {line}", row.facts);
     tap(&mut app, KeyCode::Escape);
 
     tap(&mut app, KeyCode::ArrowDown);
