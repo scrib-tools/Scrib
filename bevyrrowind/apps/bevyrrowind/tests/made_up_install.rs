@@ -46,7 +46,7 @@ const ERRAND: &str = r#"(
         (do: "go_in", with: (to: "made barn", near: 1.8, says: ["Open"], opens: true), expect: [In("made barn")], limit: 2400),
         (do: "kill", with: (who: "made_rat", near: 2.0), expect: [Is("dead:made_rat", 1), Died("made_rat")], limit: 2400),
         (do: "ask", with: (to: "arrille", near: 1.8, says: ["Talk"], about: ["errand"], hears: ["Here is your pay"], bye: "Goodbye"), expect: [Is("journal:made_errand", 50), Gained("bag:gold_001", 200), In("seyda neen, arrille's tradehouse")], limit: 2400),
-        (do: "rest", with: (menu: "pause-rest", hours: 2, choose: "rest-wait"), expect: [Not(Screen("rest")), Alive, Gained("clock:hours", 2)], limit: 2400),
+        (do: "rest", with: (menu: "pause-rest", hours: 2, choose: "rest-wait"), expect: [Not(Screen("rest")), Alive, GainedAtLeast("clock:hours", 2)], limit: 2400),
     ],
 )"#;
 

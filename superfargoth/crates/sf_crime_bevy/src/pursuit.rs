@@ -364,6 +364,7 @@ pub fn pursue(
     q: PursuitIn,
     mut commands: Commands,
     guards: Query<(Entity, &AiActor, &LawEnforcer, &Mover, &AiAwareness, Has<AiHurry>), (Without<Dormant>, Without<AiCannotReport>)>,
+    enforcers: Query<(&AiActor, &LawEnforcer), (Without<Dormant>, Without<AiCannotReport>)>,
     mut pursuits: ResMut<CrimePursuits>,
     mut fights: Fights,
     mut stacks: Option<ResMut<AiDirectives>>,
@@ -382,13 +383,14 @@ pub fn pursue(
     let mut known: BTreeSet<(PlayerId, JurisdictionId)> = BTreeSet::new();
     let mut kept: BTreeSet<ActorKey> = BTreeSet::new();
     // A resisted arrest or an attacked guard: the others of that law fight too, nobody opens a talk mid-fight.
+    // Who fights already has no `Mover` any more, so not `guards`.
     let brawls: Vec<(JurisdictionId, PlayerId)> = q
         .view
         .players
         .iter()
-        .flat_map(|p| guards.iter().map(move |g| (g, p)))
-        .filter(|((_, a, ..), p)| fights.book.hostile(a.0, PerceptTarget::Player(p.key)))
-        .map(|((_, _, law, ..), p)| (law.0.clone(), p.id))
+        .flat_map(|p| enforcers.iter().map(move |g| (g, p)))
+        .filter(|((a, _), p)| fights.book.hostile(a.0, PerceptTarget::Player(p.key)))
+        .map(|((_, law), p)| (law.0.clone(), p.id))
         .collect();
     for (entity, actor, law, mover, meter, hurried) in &guards {
         let guard = actor.0;

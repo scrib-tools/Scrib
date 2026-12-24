@@ -2,7 +2,7 @@
 
 use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use sf_action_bevy::InputTaken;
@@ -331,23 +331,47 @@ fn a_quest_that_panics_does_not_stop_the_others() {
 /// A game with a fault outside the test player's own steps.
 struct Torn<'a> {
     menu: Menu<'a>,
-    /// Its world panics on the way back to the menu; otherwise a thread of it has panicked once the first step is on.
-    on_the_way_out: bool,
-    asked: std::cell::Cell<u64>,
+    tears: Tears,
+    /// The panics of other threads.
+    count: Arc<AtomicU64>,
+}
+
+/// When it breaks: on the way back to the menu in the open, or on another thread.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Tears {
+    OnTheWayOut,
+    WhileItIsBuilt,
+    InAStep,
+    AfterTheLastStep,
+    AThreadOnTheWayOut,
 }
 
 impl Host for Torn<'_> {
     fn app(&mut self) -> Result<App, String> {
-        self.menu.app()
+        let mut app = self.menu.app()?;
+        let (tears, count) = (self.tears, self.count.clone());
+        if tears == Tears::WhileItIsBuilt {
+            count.fetch_add(1, Ordering::Relaxed);
+        }
+        app.add_systems(bevy_app::Last, move |test: Option<Res<Playtest>>| {
+            let now = test.is_some_and(|t| match tears {
+                Tears::InAStep => *t.state() == State::Running,
+                Tears::AfterTheLastStep => *t.state() == State::Passed,
+                _ => false,
+            });
+            count.fetch_add(u64::from(now), Ordering::Relaxed);
+        });
+        Ok(app)
     }
 
     fn panics(&self) -> u64 {
-        self.asked.set(self.asked.get() + 1);
-        u64::from(!self.on_the_way_out && self.asked.get() > 1)
+        self.count.load(Ordering::Relaxed)
     }
 
-    fn back(&mut self, _: App) -> Result<App, String> {
-        panic!("the world is torn")
+    fn back(&mut self, app: App) -> Result<App, String> {
+        assert!(self.tears != Tears::OnTheWayOut, "the world is torn");
+        self.count.fetch_add(1, Ordering::Relaxed);
+        Ok(app)
     }
 }
 
@@ -357,16 +381,21 @@ fn a_panic_is_the_line_of_the_quest_it_belongs_to() {
     let folder = tempfile::tempdir().expect("a folder");
     let quest = r#"(description: "d", start: MainMenu, seed: 1, skill: "careful", steps: [(do: "choose", with: (row: "menu-new"), expect: [Screen("hud")], limit: 600)])"#;
     let plays: Vec<Listed> = ["one", "two"].map(|name| (name.to_owned(), Ok(files(quest)))).into();
-    let lines = |on_the_way_out| {
+    let lines = |tears| {
         let built = AtomicU32::new(0);
-        let host = |_: &Playthrough| Torn { menu: Menu { folder: tempfile::tempdir().expect("a folder"), built: &built }, on_the_way_out, asked: 0.into() };
+        let host = |_: &Playthrough| Torn { menu: Menu { folder: tempfile::tempdir().expect("a folder"), built: &built }, tears, count: Arc::default() };
         batch(&plays, folder.path(), AFTER, false, host, |line| println!("{line}"))
     };
-    let out = lines(true);
+    let out = lines(Tears::OnTheWayOut);
     assert!(matches!(&out[0].outcome, Ok(Outcome::Panics(why)) if why.contains("the world is torn")), "{}", out[0]);
     assert!(out[1].passed() && out[1].after.is_empty(), "{}", out[1]);
-    let thread = lines(false);
-    assert!(matches!(&thread[0].outcome, Ok(Outcome::Fails(f)) if f.why.contains("another thread")), "{}", thread[0]);
+    for tears in [Tears::WhileItIsBuilt, Tears::InAStep, Tears::AfterTheLastStep] {
+        let thread = lines(tears);
+        assert!(matches!(&thread[0].outcome, Ok(Outcome::Fails(f)) if f.why.contains("another thread")), "{tears:?}: {}", thread[0]);
+    }
+    let out = lines(Tears::AThreadOnTheWayOut);
+    assert!(matches!(&out[0].outcome, Ok(Outcome::Panics(why)) if why.contains("another thread")), "{}", out[0]);
+    assert!(out[1].after.is_empty() && out[1].passed(), "{}", out[1]);
 }
 
 /// A real fight goes in a fresh game as it does alone; asked for, every quest gets one.

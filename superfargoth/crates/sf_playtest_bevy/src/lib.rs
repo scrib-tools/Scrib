@@ -248,6 +248,12 @@ impl Playtest {
         self.note_failure();
     }
 
+    /// The game itself broke: that is red even after the last step.
+    pub fn broke(&mut self, why: &str) {
+        self.runner.break_off(self.sight.tick, why.to_owned());
+        self.note_failure();
+    }
+
     fn note_failure(&mut self) {
         if let State::Failed(f) = self.runner.state()
             && self.failed.is_none()
