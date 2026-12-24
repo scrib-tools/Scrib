@@ -181,8 +181,8 @@ the choice of sounds are Guesses, not heard yet.
 
 ## Flinch (BG-195, 2026-12-24)
 
-A light hit that poise holds against had no answer on the body. It now has one, behind `combat.flinch.enabled` (off). Decided by the
-agents, owner to confirm.
+A light hit that poise holds against had no answer on the body. It now has one, behind `combat.flinch.enabled` (on since 2026-12-24,
+owner: a player must know when a blow hit). How it looks was decided by the agents, owner to confirm.
 
 - **When:** `Tier::Additive` and unguarded, on player and NPC alike. A guard has its own answer. A second blow goes on from what shows.
 - **What:** an additive pose over whatever plays, upper body only, by the side the blow came from. It is no move: the swing, its clock and
@@ -192,4 +192,6 @@ agents, owner to confirm.
 - **First person:** the arms' graph has the same poses; the view tilts away from the blow for its frame, scaled by the shake setting.
   Neither the look, the command's view nor `CameraPose::aim` (bows aim along it) has the tilt.
 - **Cost:** nothing runs without a struck body; four additive nodes at weight 0 in the graph otherwise (not measured).
+- **Creatures** move with and without the tint seam: refused there (nobody provides for them), the fallback is the same kick
+  (`a_struck_creature_moves_with_and_without_the_tint_seam`).
 - **Open:** creatures only get the `HitReact` kick, a clip later; where a physics reaction runs too, two layers show.

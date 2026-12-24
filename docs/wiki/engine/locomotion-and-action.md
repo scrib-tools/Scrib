@@ -115,7 +115,7 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   `sweep_steps`, cap 64). Hurt volumes are per limb where the rig has a cooked ragdoll (character-shapes S1/S2/S5,
   2026-12-01): `sf_combat::HurtSet` (the ragdoll's capsules, `ShapeSet::from_ragdoll`) posed from the playing slot's
   baked joint tracks at the defender's clock (`sf_anim::JointTracks`, built at load; Loco: the drawn one-hand idle's
-  first frame), behind an upright bounding capsule (broad phase); else the mover capsule x0.8 + head. With `combat.lean.enabled` a
+  first frame), behind an upright bounding capsule (broad phase); else the mover capsule x0.8 + head. With `combat.lean.enabled` (on) a
   moveset with a `lean:` bends blade and body toward a lower or higher target (`sf_combat/src/lean.rs`, `step.rs` `solve_lean`: the
   smallest bend whose blade goes its own radius deep into the target's limbs, where the target will be by then at its present
   speed (stopped where the two bodies touch), solved until the first hit window opens, then held; no lock or soft aim: the nearest body within `seek` and `cone`, a
@@ -137,7 +137,7 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   guarded (what is heard: [audio.md](audio.md) "Blows"); `sf_combat_bevy/src/feel.rs` turns `HitLanded` into a `HitFeelCue`, the player camera's trauma, a
   first-person attacker's view kick (`sf_camera::ViewKick`) and gamepad rumble (presentation only). Its numbers are
   `CombatTuning::feel`, copied into the table each time they change (`mw_player_bevy/src/combat.rs` `follow_tuning`).
-  **Flinch** (`combat.flinch.enabled`, off; BG-195): an unguarded hit poise holds against (`Tier::Additive`) forces no move; it puts a
+  **Flinch** (`combat.flinch.enabled`, on; BG-195): an unguarded hit poise holds against (`Tier::Additive`) forces no move; it puts a
   `Flinching` on whoever was struck (`sf_combat_bevy/src/flinch.rs`, numbers `sf_combat/src/flinch.rs`), weaker in an own swing.
   `mw_player_bevy/src/flinch.rs` writes its weights into the graph's `flinch.front|back|left|right`: offset poses over everything else,
   from the chest up. Which clip and which moment of it: the graph file, `Hit1@offset35` (the pose 35 % in, as the change from the

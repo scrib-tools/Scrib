@@ -28,8 +28,10 @@ The owner, after the cave fight: "it also lacks feedback: we don't have a lot of
 | Sound of a guarded blow | Metal or wood by the weapon that guards, a dull knock for bare hands; never the wound. Creatures too | yes | `combat.sound.enabled` |
 | A wall struck | A knock by its surface (stone, wood, metal, else dull), and dust or chips out of it, once a swing | yes | `combat.sound.enabled`, `fx.hits.enabled` |
 | Blood, sparks, splinters | At the point struck, by what was struck; a guard: by the weapon that guards | yes | `fx.hits.enabled` (all particles: `fx.enabled`) |
+| The struck body gives | The upper body gives, by the side the blow came from, yours and a foe's; a creature's joints jerk; in first person your view tilts | yes | `combat.flinch.enabled` |
+| A lower or higher foe | Body and blade lean toward it | yes | `combat.lean.enabled` |
 
 Spells, splashes and used objects also know particles; nobody asked for those, so they stay off (`fx.spells.enabled`, `fx.water.enabled`,
 `fx.uses.enabled`; the last on in `level-touch-lab`).
 
-Not started in this session (the agent's context limit): the flinch and the lean on, the bar's flash, a light hit's shake. These rows stay as in the first table.
+Not built yet (the agent's context limit): the bar's flash, a light hit's shake. These rows stay as in the first table.
