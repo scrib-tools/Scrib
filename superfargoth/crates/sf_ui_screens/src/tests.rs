@@ -381,9 +381,11 @@ fn a_long_list_of_topics_shows_that_there_is_more() {
         open(ui.world_mut(), false);
         ui.frames(5);
         let world = ui.world_mut();
-        let (mark, list) = world.query_filtered::<(Entity, &ChildOf), With<scroll_mark::ScrollMark>>().single(world).map(|(m, l)| (m, l.parent())).expect("one mark");
-        assert_eq!(world.get::<Node>(mark).unwrap().display == Display::Flex, more, "{case}");
-        if more {
+        let topics = |class: &sf_ui_css::UiClass| class.0.contains("sf-dialogue-list");
+        let list = world.query::<(Entity, &sf_ui_css::UiClass)>().iter(world).find(|(_, c)| topics(c)).expect("the topics").0;
+        let mark = world.query_filtered::<(Entity, &ChildOf, &Node), With<scroll_mark::ScrollMark>>().iter(world).find(|(_, l, n)| l.parent() == list && n.display == Display::Flex).map(|m| m.0);
+        assert_eq!(mark.is_some(), more, "{case}");
+        if let Some(mark) = mark {
             assert_eq!(world.get::<Node>(mark).unwrap().top, Val::Percent(0.0));
             world.get_mut::<ScrollPosition>(list).unwrap().y = 100.0;
             ui.frames(3);
@@ -391,6 +393,53 @@ fn a_long_list_of_topics_shows_that_there_is_more() {
             assert!(top > 1.0 && top < 50.0, "{top}");
         }
     }
+}
+
+/// Every list of a screen has the mark without asking for it, keeps one after its rows were made anew, and does not scroll past its last row.
+#[test]
+fn a_long_list_has_one_mark_and_ends_at_its_last_row() {
+    let mut ui = Ui::new();
+    let root = ui.open("journal", Name::new("a made-up screen"));
+    let list = {
+        let colors = ui.world().resource::<ScreenColors>().clone();
+        let mut commands = ui.world_mut().commands();
+        let frame = kit::full_screen(&mut commands, root, "sf-made-up", "Fifty", &colors);
+        kit::list(&mut commands, frame.body, "sf-made-up-list", 1.0)
+    };
+    ui.world_mut().flush();
+    let fill = |ui: &mut Ui, rows: usize| {
+        let colors = ui.world().resource::<ScreenColors>().clone();
+        let mut commands = ui.world_mut().commands();
+        commands.entity(list).despawn_children();
+        let rows: Vec<Entity> = (0..rows).map(|i| kit::row(&mut commands, list, "sf-made-up-row", format!("Row {i}"), "", &colors).button).collect();
+        ui.world_mut().flush();
+        ui.frames(5);
+        rows
+    };
+    let marks = |ui: &mut Ui| {
+        let world = ui.world_mut();
+        world.query_filtered::<(Option<&ChildOf>, &Node), With<scroll_mark::ScrollMark>>().iter(world).filter(|(_, n)| n.display == Display::Flex).map(|(l, _)| l.map(ChildOf::parent)).collect::<Vec<_>>()
+    };
+    fill(&mut ui, 3);
+    assert!(marks(&mut ui).is_empty(), "all of it is there");
+    for _ in 0..2 {
+        let rows = fill(&mut ui, 50);
+        assert_eq!(marks(&mut ui), [Some(list)]);
+        // Put in another order, as `KeyedChildren` does.
+        let turned: Vec<Entity> = rows.iter().rev().copied().collect();
+        ui.world_mut().entity_mut(list).replace_children(&turned);
+        ui.frames(5);
+        assert_eq!(marks(&mut ui), [Some(list)]);
+        ui.world_mut().entity_mut(list).insert(ScrollPosition(Vec2::new(0.0, 1.0e6)));
+        ui.frames(5);
+        let bottom = |e: Entity| {
+            let e = ui.world().entity(e);
+            e.get::<UiGlobalTransform>().unwrap().translation.y + e.get::<ComputedNode>().unwrap().size().y / 2.0
+        };
+        assert!((bottom(rows[0]) - bottom(list)).abs() < 2.0, "{} {}", bottom(rows[0]), bottom(list));
+    }
+    fill(&mut ui, 3);
+    assert!(marks(&mut ui).is_empty(), "it fits again");
 }
 
 #[test]
