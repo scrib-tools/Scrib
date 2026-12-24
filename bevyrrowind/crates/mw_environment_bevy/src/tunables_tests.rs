@@ -25,6 +25,7 @@ fn every_lane_tunable_is_registered_by_the_water_setup() {
     water::bind_clipmap(&mut app);
     water::bind_medium(&mut app);
     water::bind_flow(&mut app);
+    water::bind_spray(&mut app);
     water::add_sea_state(&mut app, true);
     water::bind_sea_wind(&mut app, bevy_math::Vec2::X, None, None);
     water::add_rain(&mut app);

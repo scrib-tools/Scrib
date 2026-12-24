@@ -11,6 +11,9 @@ fn id(name: &str) -> WorldspaceId {
     WorldspaceId::new(name)
 }
 
+struct Plain;
+impl WaterSource for Plain {}
+
 /// The host over them, `active` the one one is in.
 fn app(active: &str) -> App {
     let place = |name: &str, level| {
@@ -19,8 +22,6 @@ fn app(active: &str) -> App {
         (id(name), ws)
     };
     let all: BTreeMap<_, _> = [place("cistern", Some(2.0)), place("cellar", Some(-3.0)), place("attic", None)].into_iter().collect();
-    struct Plain;
-    impl WaterSource for Plain {}
     let mut world = WaterWorld::new();
     let levels = add_interiors(&mut world, &Plain, &all, &id("nowhere"));
     let look = WaterLook { roughness: LOOK, ..WaterLook::default() };
