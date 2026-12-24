@@ -345,7 +345,9 @@ mod tests {
         let mut app = App::new();
         app.init_resource::<FadeTransition>().add_systems(First, unseen);
         for _ in 0..2 {
-            app.insert_resource(RevealGate { precompile_max_secs: 120.0, ..RevealGate::default() });
+            let mut gate = RevealGate::default();
+            gate.precompile_max_secs = 120.0;
+            app.insert_resource(gate);
             app.update();
             assert!(app.world().resource::<RevealGate>().precompile_max_secs <= 0.0, "the loading screen waits for pipelines nobody makes");
             let fade = app.world().resource::<FadeTransition>();

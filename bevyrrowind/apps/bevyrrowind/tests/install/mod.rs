@@ -141,6 +141,7 @@ fn solid(stream: &mut NiStream, at: Vec3, half: Vec3) -> NiLink<NiAVObject> {
     stream.insert(NiTriShape { base: NiTriBasedGeom { base } }).cast()
 }
 
+#[allow(clippy::cast_precision_loss)] // small squares
 fn content() -> Vec<u8> {
     let (x, y) = (GRID.0 as f32 * SQUARE + 4000.0, GRID.1 as f32 * SQUARE + 4000.0);
     // Who a new player is by default (`records/chargen.ron`).
@@ -148,7 +149,9 @@ fn content() -> Vec<u8> {
     race.data.flags = RaceFlags::PLAYABLE;
     (race.data.height, race.data.weight) = ([1.0; 2], [1.0; 2]);
     let all = [&mut race.data.strength, &mut race.data.intelligence, &mut race.data.willpower, &mut race.data.agility, &mut race.data.speed, &mut race.data.endurance, &mut race.data.personality, &mut race.data.luck];
-    all.into_iter().for_each(|a| *a = [40; 2]);
+    for a in all {
+        *a = [40; 2];
+    }
     let mut class = Class { id: "Spellsword".into(), name: "Fighter".into(), ..Class::default() };
     class.data.flags = ClassFlags::PLAYABLE;
     let mut objects = vec![
