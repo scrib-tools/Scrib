@@ -49,7 +49,7 @@ use sf_ui_bevy::{
 use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
 use crate::legend::{LegendLabels, Words, words};
-use crate::kit::{GAP, Row, SMALL, full_screen, tab, tabs};
+use crate::kit::{GAP, SMALL, full_screen, row, tab, tabs};
 use crate::widgets::{
     ScreenColors, StatBar, breaks_words, classes, label, label_in, line, part, part_as, part_with, relabel, role,
     set_disabled, show, spawn_bar_in, text_px,
@@ -257,14 +257,6 @@ fn spawn_submenu(commands: &mut Commands, parent: Entity, action: &DialogueActio
     SubmenuParts { shown: action.clone(), page, options }
 }
 
-/// [`crate::kit::row`], its words as wide as the row leaves them: at their own width words that may break anywhere are measured one
-/// letter wide.
-fn row(commands: &mut Commands, parent: Entity, name: &'static str, text: impl Into<String>, value: impl Into<String>, colors: &ScreenColors) -> Row {
-    let row = crate::kit::row(commands, parent, name, text, value, colors);
-    commands.entity(row.label).insert(Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), min_width: Val::Px(0.0), ..Node::default() });
-    row
-}
-
 /// A column as high as its rows, less where there is no room: then it scrolls.
 fn scrolled() -> Node {
     Node { min_height: Val::Px(0.0), overflow: Overflow::scroll_y(), ..stacked(0.0) }
@@ -317,6 +309,7 @@ pub(crate) fn spawn_dialogue(
         // All but Goodbye scrolls together, so large words leave the topics their room.
         let list = Node { row_gap: text_px(GAP[2]), ..scrolled() };
         let said = commands.spawn((part("sf-dialogue-list"), list, ScrollArea, ScrollPosition::default(), ChildOf(side))).id();
+        crate::scroll_mark::spawn(&mut commands, said, &colors);
         // The buttons: a line of words over what one can say, as the pages of a screen.
         let actions = tabs(&mut commands, said, "sf-dialogue-actions");
         commands.entity(actions).entry::<Node>().and_modify(|mut node| node.flex_shrink = 0.0);

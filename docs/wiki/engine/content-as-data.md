@@ -38,7 +38,7 @@ Records live in `bevyrrowind/base/records/` unless another path is given.
 | The framework's move rules (locomotion, mantles, sitting) | none (a file each) | `superfargoth/base/framework/rules/{base,traversal,seat}.ron` |
 | A test level, its scene kit, the scene list | none (a file each) | `bevyrrowind/base/levels/<name>.ron`, `<name>.kit.ron`, `bevyrrowind/base/scenes.ron` (listed from the folder) |
 | The bake's lamp emitter overrides and texture pack profiles | none (a file each; a mod's `bake/lamp_emitters.ron` replaces the builtin, `scrib/lamp_emitters.ron` adds to it) | `bevyrrowind/base/bake/{lamp_emitters,texture_profiles}.ron` |
-| The order of the options screen's pages; where a mod's own page stands | `ui.option_page` | `superfargoth/base/framework/records/option_pages.ron` |
+| What stands on which options page, in what order and group; what players do not see | `ui.option_page` | `bevyrrowind/base/records/option_pages.ron` (the framework's: `superfargoth/base/framework/records/option_pages.ron`) |
 | The Display page's rows and the window sizes it offers | `ui.setting`, `ui.window_sizes` | `superfargoth/base/framework/ui/display.ron` (a mod replaces the file) |
 | A font for signs the theme's font lacks | none (a font file each) | `superfargoth/base/framework/ui/fonts/fallback/`, or a mod's `framework/ui/fonts/fallback/` |
 | One more UI theme the player can pick | `ui.theme` | `bevyrrowind/base/records/ui_themes.ron`, its sheet in `base/ui/themes/<id>/theme.css` |

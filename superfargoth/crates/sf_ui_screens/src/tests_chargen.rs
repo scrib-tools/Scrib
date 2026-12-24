@@ -11,7 +11,7 @@ use crate::{ChargenBody, ChargenIntent, ChargenOptionView, ChargenPart, ChargenS
 
 pub(super) fn model() -> ChargenScreenModel {
     let options = (0..40).map(|i| ChargenOptionView { name: format!("Sort {i}"), text: format!("About sort {i}"), ..ChargenOptionView::default() }).collect();
-    let tab = |title: &str, body| ChargenTab { title: title.into(), question: format!("Which {title}?"), answer: format!("My {title}"), missing: false, must_see: false, body };
+    let tab = |title: &str, body| ChargenTab { title: title.into(), question: format!("Which {title}?"), answer: format!("My {title}"), missing: false, must_see: false, body, ways: Vec::new() };
     ChargenScreenModel {
         tabs: vec![
             tab("Moniker", ChargenBody::Text { value: "Ash".into(), hint: "Any name".into(), suggest: Some("Another".into()) }),

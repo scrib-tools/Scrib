@@ -3,7 +3,7 @@
 Branch `claude/ui-creation`. Order: `docs/briefs/lanes/UI-PASS.md` on `claude/orders`. The look is look A of `docs/reviews/sheet-character-creation-2026-12-23.html`
 (the owner on it: Morrowind's own windows first, look A after; BG-524: "it's not pretty and doesn't follow the scheme from the og game").
 
-## What was wrong (from the code; no picture of the old screen was made). The first, for the windows, and nothing else is still so
+## What was wrong (from the code; no picture of the old screen was made). Nothing of it is still so
 - Two screens for one flow: tabs (`chargen_screen.rs`, on) and windows (`chargen_windows.rs`, off). Both are a box in the middle, sizes of their own.
 - No picture of a class or a birthsign, though the player's data has them (`textures/levelup/<class id>.dds`, else `warrior.dds`: OpenMW `class.cpp` `setClassImage`; a sign's own
   `texture` field, shown 259 x 133 there: `openmw_chargen_birth.layout`).
@@ -92,9 +92,33 @@ Nobody has seen, for want of the game's data and a graphics card:
 
 Decided here: Enter on an option nobody picked yet picks it and goes on. A review opens with the focus on "Go on". A step still to be answered is not red: the note names it.
 
-Next: slice 3. The windows and `creation window *` rows are as they were, but for two small headings more in the review's numbers ("Body and mind", "Attributes").
+**2026-12-24: slice 3 is built.** How it works: `character-creation.md` "Other ways to a pick" and "The windows as full screens".
+- The class step has two buttons under its list, in the words of `ways` in `chargen.ron`: the ten questions, and the form. Each opens in place of the question and leads back
+  to it. Done takes the result; Back always keeps the old pick, also on the result and on a finished form (`show: windows` still takes there, as the original does).
+- A made class is the first line of the list, with its facts, and stands in the line of steps and the review. "Begin" starts the game with it. In a running game the class of one's own
+  that this character already has is a line of the list too; for everybody else it is in no list, as before.
+- The windows are full screens: title = the question of the first step, rows, no box. `size` is gone from the file and the code. The look is one for both callers.
+- Tests over made-up records: `mw_rpg_bevy/src/chargen_aside_tests.rs`. Pictures looked at: every `creation *` row at rest, some of them long, 1280x720, text 150, pad. One finding: a text 1 px wider than its column at 2560x1440 (`creation window lists`).
 
+Nobody has seen slice 3 in the game (no data here): the real questions, their length, the real words of the buttons (`sClassChoiceMenu1` and `3`).
+- With a pad the way to the two buttons leads down through the list, and moving picks: the old pick is then the last class of the list. The mouse has no such trouble. A key of its own
+  would solve it; a key is the owner's call.
+- While a way is open the body is not shown; coming back builds it again.
+- The questions have no "3 of 10", and one cannot go back a single question.
+
+For `menu`: a focus mark drawn as a gradient needs a resting value that draws nothing (`background-image: linear-gradient(transparent, transparent)`): without one, or with `initial`, bevy_flair
+does not take the mark away and the bar can stay on rows the focus has left. `creation.css` has it for its rows; the shared `.sf-row` and `.sf-framed` could have it for all. A picked row in focus has the bar but not
+the accent on its words.
 For `menu`: `kit::row` gives its label `min_width: 0`, and with words that may break anywhere it then stands letter under letter (this screen; `compose` in `pictures.md` looks the same). Here the label takes
 `flex_grow: 1` and `flex_basis: 0`; the kit could do that for all.
-For CHANGELOG: "Character creation is a full screen: one question at a time, the character large in the middle and turning, pictures of classes and birthsigns, your answers in the line of steps."
+For CHANGELOG: "Character creation is a full screen: one question at a time, the character large in the middle and turning, pictures of classes and birthsigns, your answers in the line of steps. The ten questions and a class of your own are reached from the class step."
 For `docs/bugs.md`: nothing.
+
+**In `claude/ui` since 2026-12-25 05:25 (Bangkok), all three slices.** Green on the merged tree: `sf_ui_screens -- chargen sizes idle legend list` 111, `sf_rpg chargen` 15, `mw_rpg_bevy chargen` 54, clippy
+of the three crates; no finding in the pictures. No CI run (lane `menu` starts it). `made_up_install.rs` and the playtests were not run.
+
+Next for whoever goes on, small first:
+1. Keys and pad reach the two class buttons only through the list, and moving picks, so Back keeps the last class of the list. A way without a new key: put the two as the first rows of the list.
+2. The ten questions: "3 of 10", and one question back.
+3. `cargo test -p bevyrrowind --test made_up_install` (the scripts that press Begin twice).
+4. A body per people passed while a key is held: build it once the focus rests.

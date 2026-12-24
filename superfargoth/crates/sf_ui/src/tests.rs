@@ -213,7 +213,7 @@ fn audio_volume_settings_are_built_in_and_retunable() {
     let (reg, conflicts) = UiRegistry::build(&RecordDb::new());
     assert_eq!(conflicts, []);
     let keys: Vec<&str> = reg.settings().map(|d| d.id.as_str()).collect();
-    assert_eq!(keys.len(), 2 * AUDIO_BUSES.len() + 1, "the buses, then the intro videos");
+    assert_eq!(keys.len(), 2 * AUDIO_BUSES.len() + 2, "the buses, the intro videos, the key bindings");
     assert_eq!(
         &keys[..2],
         ["sf.audio_master_volume", "sf.audio_master_muted"]
@@ -229,6 +229,7 @@ fn audio_volume_settings_are_built_in_and_retunable() {
         ));
         let muted = reg.setting(&audio_muted_key(bus)).unwrap();
         assert_eq!(muted.def.kind, SettingKind::Bool { default: false });
+        assert!(muted.def.replaced_by.is_some(), "no row: a volume of 0 is silent");
     }
 
     // A content pack retunes the music default; the value still saves under `sf`.
@@ -248,7 +249,7 @@ value = { label = "music", page = "audio", kind = { Float = { default = 0.7, min
     assert_eq!((music.owner.as_str(), music.source), ("sf", Some(pack)));
     assert_eq!(
         reg.settings().count(),
-        2 * AUDIO_BUSES.len() + 1,
+        2 * AUDIO_BUSES.len() + 2,
         "replaced in place"
     );
     let mut store = SettingsStore::new(&reg);

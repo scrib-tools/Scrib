@@ -13,7 +13,7 @@ use bevy_ui::UiScale;
 use bevy_ui::prelude::*;
 use sf_map::{MapLayer, MapLayerId, MapParams, PinId, Rect2};
 use sf_rpg::barks::BarkUrgency;
-use sf_rpg::replies::{REPLY_IGNORE, ReplyOffer, ReplyOption};
+use sf_rpg::replies::{REPLY_IGNORE, ReplyEnd, ReplyOffer, ReplyOption, ReplyResolved};
 use sf_rpg::rules::{DialogueTick, LineRef};
 use sf_rpg::service::{Currency, EntryDetail, EntryId, EntryState, LabelRef, MerchantMoney, ServiceEntry, ServiceEventKind, ServiceKind, SessionId, Side, TradeConfig, TradeLine};
 use sf_rpg::{Attrs, Deadline, RecordId};
@@ -250,6 +250,8 @@ pub const MENUS: &[SizeCase] = &[
     SizeCase { name: "main menu modern", open: |w, long| main_menu(w, long, sf_ui::MainMenuLook::Modern) },
     SizeCase { name: "pause", open: pause },
     SizeCase { name: "options", open: options },
+    SizeCase { name: "options page", open: |w, long| options_page(w, long, false) },
+    SizeCase { name: "options question", open: |w, long| options_page(w, long, true) },
     SizeCase { name: "keybinds", open: keybinds },
     SizeCase { name: "save", open: |w, long| saveload(w, long, SaveLoadMode::Save) },
     SizeCase { name: "load", open: |w, long| saveload(w, long, SaveLoadMode::Load) },
@@ -280,6 +282,8 @@ pub const SMALL: &[SizeCase] = &[
     SizeCase { name: "loading", open: loading },
     SizeCase { name: "message box", open: message_box },
     SizeCase { name: "hud", open: hud },
+    SizeCase { name: "quick replies", open: quick_replies },
+    SizeCase { name: "quick replies picked", open: quick_replies_picked },
     SizeCase { name: "hud edit", open: hud_edit },
 ];
 
@@ -692,6 +696,79 @@ fn pause(w: &mut World, _: bool) -> Entity {
 
 fn options(w: &mut World, long: bool) -> Entity {
     let mut model = OptionsModel::from_settings(&w.resource::<UiRegistryRes>().0, None, None);
+    wordy_options(&mut model, long);
+    open(w, "options", OptionsScreen::new(model))
+}
+
+/// A page with groups and every kind of row: acting at once and waiting for Apply, on and off, after a restart.
+const OPTIONS_PAGE: &str = r#"[
+  define(kind: "ui.option_page", id: "picture", value: (order: 1, groups: [
+    (id: "window", rows: ["d.mode", "d.size", "d.sync", "d.view"]),
+    (id: "detail", rows: ["d.shadows", "d.textures", "d.grass", "d.waves", "d.distance"]),
+    (id: "aid", rows: ["d.free", "d.again"]),
+  ])),
+  define(kind: "ui.option_page", id: "sound", value: (order: 2)),
+  define(kind: "ui.option_page", id: "play", value: (order: 3)),
+  define(kind: "ui.setting", id: "d.mode", value: (label: "mode", description: "mode-desc", page: "picture", apply: Confirm(keep_seconds: 15), kind: Choice(default: "full", options: ["full", "window"]))),
+  define(kind: "ui.setting", id: "d.size", value: (label: "size", description: "size-desc", page: "picture", apply: Confirm(keep_seconds: 15), kind: Choice(default: "a", options: ["a", "b"]))),
+  define(kind: "ui.setting", id: "d.sync", value: (label: "sync", description: "sync-desc", page: "picture", kind: Bool(default: true))),
+  define(kind: "ui.setting", id: "d.view", value: (label: "view", description: "view-desc", page: "picture", kind: Int(default: 75, min: 60, max: 110, step: 5))),
+  define(kind: "ui.setting", id: "d.shadows", value: (label: "shadows", description: "shadows-desc", page: "picture", kind: Choice(default: "high", options: ["low", "high"]))),
+  define(kind: "ui.setting", id: "d.textures", value: (label: "textures", description: "textures-desc", page: "picture", apply: Restart, kind: Choice(default: "high", options: ["low", "high"]))),
+  define(kind: "ui.setting", id: "d.grass", value: (label: "grass", description: "grass-desc", page: "picture", kind: Bool(default: true))),
+  define(kind: "ui.setting", id: "d.waves", value: (label: "waves", description: "waves-desc", disabled_reason: "waves-off", page: "picture", kind: Bool(default: true))),
+  define(kind: "ui.setting", id: "d.distance", value: (label: "distance", description: "distance-desc", page: "picture", kind: Float(default: 1.0, min: 0.0, max: 1.0, step: 0.05))),
+  define(kind: "ui.setting", id: "d.free", value: (label: "free", description: "free-desc", page: "picture", kind: Action)),
+  define(kind: "ui.setting", id: "d.again", value: (label: "again", description: "again-desc", page: "picture", kind: Action)),
+  define(kind: "ui.setting", id: "d.loud", value: (label: "loud", page: "sound", kind: Int(default: 5, min: 0, max: 10))),
+  define(kind: "ui.setting", id: "d.hints", value: (label: "hints", page: "play", kind: Bool(default: true))),
+]"#;
+
+const OPTIONS_WORDS: &str = "\
+set-page-picture = Picture\nset-page-sound = Sound\nset-page-play = Play\n\
+set-group-window = Window\nset-group-detail = Detail\nset-group-aid = Help\n\
+mode = Window\nmode-full = Full screen\nmode-window = In a window\nmode-desc = How the game stands on the screen.\n\
+size = Resolution\nsize-a = 1920 x 1080\nsize-b = 2560 x 1440\nsize-desc = More points are sharper and cost speed.\n\
+sync = Vertical sync\nsync-desc = No torn lines. The picture waits for the screen, so the hands feel it a little later.\n\
+view = Field of view\nview-desc = How much one sees at the sides.\n\
+shadows = Shadows\nshadows-low = Low\nshadows-high = High\nshadows-desc = How sharp and how far.\n\
+textures = Textures\ntextures-low = Low\ntextures-high = High\ntextures-desc = How fine things look up close.\n\
+grass = Grass\ngrass-desc = Grass and small plants on the ground.\n\
+waves = Waves\nwaves-desc = Moving water.\nwaves-off = Needs shadows on high.\n\
+distance = View distance\ndistance-desc = How far the land is drawn.\n\
+free = I am stuck\nfree-desc = Puts you on the nearest open ground.\n\
+again = Prepare the data again\nagain-desc = Takes a few minutes. The game starts anew after it.\n\
+loud = Loudness\nhints = Hints\n";
+
+/// [`OPTIONS_PAGE`] with a value that waits for Apply, one that is not the default and one that is off; or its question.
+fn options_page(w: &mut World, long: bool, asking: bool) -> Entity {
+    let mut db = RecordDb::new();
+    sf_ui::register_kinds(&mut db).expect("UI record kinds register");
+    let source = db.add_source("demo", &[]);
+    let outcome = apply_record_file(&mut db, source, OPTIONS_PAGE, RecordFormat::Ron).expect("the page's records parse");
+    assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+    let en: sf_ui::LanguageIdentifier = "en".parse().expect("a language");
+    let words = sf_ui::L10nSource { mod_id: "demo".into(), locale: en.clone(), path: "l10n/en/demo.ftl".into(), text: OPTIONS_WORDS.into() };
+    let localizer = sf_ui::Localizer::build(&[en], &[words], false).0;
+    let mut model = OptionsModel::from_settings(&sf_ui::UiRegistry::build(&db).0, None, Some(&localizer));
+    for row in model.pages.iter_mut().flat_map(|p| &mut p.rows) {
+        match row.key.as_str() {
+            "d.size" => row.value = sf_ui::SettingValue::Text("b".into()),
+            "d.grass" => row.value = sf_ui::SettingValue::Bool(false),
+            "d.distance" => row.value = sf_ui::SettingValue::Float(0.65),
+            "d.waves" => row.enabled = false,
+            _ => {}
+        }
+    }
+    wordy_options(&mut model, long);
+    let mut screen = OptionsScreen::new(model);
+    if asking {
+        screen.ask_reset();
+    }
+    open(w, "options", screen)
+}
+
+fn wordy_options(model: &mut OptionsModel, long: bool) {
     if long {
         for page in &mut model.pages {
             page.label = LONG_BUTTON.into();
@@ -706,7 +783,6 @@ fn options(w: &mut World, long: bool) -> Entity {
             }
         }
     }
-    open(w, "options", OptionsScreen::new(model))
 }
 
 /// The setup screen with `page`, its buttons in longer words.
@@ -820,9 +896,29 @@ fn rest(w: &mut World, long: bool) -> Entity {
 }
 
 fn level_up(w: &mut World, long: bool) -> Entity {
-    let rows = (0..8).map(|i| LevelUpRow { text: name(long, i, "Strength 40 (x3)"), pickable: i != 3 }).collect();
-    let model = LevelUpScreenModel { heading: name(long, 0, "Level 2"), note: pick(long, "Pick three.", &description()), rows, picks: 3, confirm_label: pick(long, "Done", LONG_BUTTON) };
-    open(w, "lockpick", LevelUpScreen::new(model))
+    let path = "demo/trade.png".to_owned();
+    if let Some(picture) = creation_picture(w)
+        && let Some(mut images) = w.get_resource_mut::<RichImages>()
+    {
+        images.insert(path.clone(), picture);
+    }
+    let rows = (0..8).map(|i| LevelUpRow {
+        name: name(long, i, "Strength"),
+        value: format!("{} → {}", 40 + i, 43 + i),
+        detail: ListDetail { notes: vec![pick(long, "How much one can carry, and how hard one hits.", &description())], ..ListDetail::default() },
+        pickable: i != 3,
+    });
+    let model = LevelUpScreenModel {
+        heading: name(long, 0, "Level 2"),
+        note: pick(long, "3 left to choose", LONG_NAME),
+        rows: rows.collect(),
+        picks: 3,
+        picture: Some(path),
+        confirm_label: pick(long, "Done", LONG_BUTTON),
+    };
+    let mut screen = LevelUpScreen::new(model);
+    screen.toggle(1);
+    open(w, "lockpick", screen)
 }
 
 /// A picture of the shape and size of a sign's or a trade's: no art, only its place.
@@ -859,6 +955,7 @@ fn creation(w: &mut World, long: bool, tab: usize) -> Entity {
         missing,
         must_see: false,
         body,
+        ways: Vec::new(),
     };
     let more = |title: &str, i: usize| page(title, i, false, ChargenBody::Text { value: name(long, i, "Ash"), hint: String::new(), suggest: None });
     let mut tabs = vec![
@@ -871,6 +968,7 @@ fn creation(w: &mut World, long: bool, tab: usize) -> Entity {
         more("Star", 6),
         more("Home", 7),
     ];
+    tabs[1].ways = ["Ask me something", "Make my own"].map(|words| pick(long, words, LONG_BUTTON)).to_vec();
     tabs.rotate_left(tab);
     let model = ChargenScreenModel {
         figure: true,
@@ -886,7 +984,7 @@ fn creation(w: &mut World, long: bool, tab: usize) -> Entity {
 fn creation_window(w: &mut World, long: bool, parts: Vec<ChargenWindowPart>, detail: String) -> Entity {
     let model = ChargenWindowsModel {
         window: "open".into(),
-        size: None,
+        title: name(long, 1, "Which one are you?"),
         parts,
         figure: None,
         start: None,
@@ -931,9 +1029,7 @@ fn creation_window_question(w: &mut World, long: bool) -> Entity {
 /// What the answers come to: a text alone.
 fn creation_window_result(w: &mut World, long: bool) -> Entity {
     let result = format!("{}\n\n{}", pick(long, "Your answers come to:", &description()), name(long, 0, "Miller"));
-    let screen = creation_window(w, long, Vec::new(), result);
-    w.get_mut::<ChargenWindowsScreen>(screen).expect("just opened").model.size = Some([361, 320]);
-    screen
+    creation_window(w, long, Vec::new(), result)
 }
 
 fn creation_window_form(w: &mut World, long: bool) -> Entity {
@@ -964,7 +1060,6 @@ fn creation_window_portrait(w: &mut World, long: bool) -> Entity {
     let parts = vec![list, stepper("Nature"), stepper("Hat"), stepper("Scarf"), lines("Gifts", true), lines("Tunes", false)];
     let root = creation_window(w, long, parts, String::new());
     let mut screen = w.get_mut::<ChargenWindowsScreen>(root).expect("just opened");
-    screen.model.size = Some([800, 541]);
     screen.model.figure = Some(ChargenFigure { title: pick(long, "Looks", LONG_BUTTON), shown: true, turned: 600 });
     root
 }
@@ -984,6 +1079,41 @@ fn message_box(w: &mut World, long: bool) -> Entity {
     let buttons = (0..4).map(|i| if long && i == 2 { LONG_WORD.into() } else { pick(long, "Yes", LONG_BUTTON) }).collect();
     w.resource_mut::<MessageBoxes>().show(pick(long, "Leave it here?", &description()), buttons, &config);
     w.spawn_empty().id()
+}
+
+/// An open offer of three quick replies, the last one too far off to be heard.
+fn reply_panel(w: &mut World, long: bool) {
+    let slot = |value: i32, slot: &str| ReplyOption { value, slot: id(slot), rule: id(slot), label: Some(LineRef { topic: id("reply"), response: id(slot) }), too_far: value == 2 };
+    let offer = ReplyOffer {
+        id: 9,
+        speaker: ActorKey(7),
+        player: PlayerId::HOST,
+        set: id("guard"),
+        urgency: BarkUrgency::Greet,
+        options: [slot(0, "pass"), slot(1, "retort"), slot(2, "talk")].into_iter().collect(),
+        deadline: Deadline { at_tick: DialogueTick(150), default: REPLY_IGNORE },
+        opened: DialogueTick(100),
+    };
+    let panel = ReplyPanel::new(&offer, &|l: &LineRef| Some(name(long, l.response.as_str().len() % 3, "Just passing through.")), &|action: &str| action.trim_start_matches("reply_").to_owned(), 60.0);
+    w.insert_resource(ReplyPanelView { panel: Some(panel), now: DialogueTick(100), context: "quick_replies".into() });
+}
+
+/// The HUD with nothing but somebody's words and the answers to them.
+fn quick_replies(w: &mut World, long: bool) -> Entity {
+    reply_panel(w, long);
+    let mut toasts = w.resource_mut::<Toasts>();
+    toasts.set_config(sf_ui::ToastConfig { fade_in: 0.0, ..sf_ui::ToastConfig::default() });
+    toasts.push(pick(long, "Halt. What brings you here?", &description()));
+    open(w, "hud", HudScreen)
+}
+
+/// The same with the second answer chosen, kept long enough to be drawn.
+fn quick_replies_picked(w: &mut World, long: bool) -> Entity {
+    let root = quick_replies(w, long);
+    if let Some(panel) = w.resource_mut::<ReplyPanelView>().panel.as_mut() {
+        panel.resolved(&ReplyResolved { player: PlayerId::HOST, speaker: ActorKey(7), set: id("guard"), end: ReplyEnd::Picked(id("retort")), rule: None, tick: DialogueTick(120) });
+    }
+    root
 }
 
 /// Everything the HUD can show at once: bars, a prompt with rows, a mark, the followed quest, quick replies and a message.
@@ -1006,19 +1136,7 @@ fn hud(w: &mut World, long: bool) -> Entity {
         prompt.state = vec![pick(long, "Locked", LONG_BUTTON)];
     }
     w.insert_resource(view);
-    let slot = |value: i32, slot: &str| ReplyOption { value, slot: id(slot), rule: id(slot), label: Some(LineRef { topic: id("reply"), response: id(slot) }), too_far: false };
-    let offer = ReplyOffer {
-        id: 9,
-        speaker: ActorKey(7),
-        player: PlayerId::HOST,
-        set: id("guard"),
-        urgency: BarkUrgency::Greet,
-        options: [slot(0, "pass"), slot(1, "retort"), slot(2, "talk")].into_iter().collect(),
-        deadline: Deadline { at_tick: DialogueTick(150), default: REPLY_IGNORE },
-        opened: DialogueTick(100),
-    };
-    let panel = ReplyPanel::new(&offer, &|l: &LineRef| Some(name(long, l.response.as_str().len() % 3, "Just passing through.")), &|_: &str| "1".to_owned(), 0.1);
-    w.insert_resource(ReplyPanelView { panel: Some(panel), now: DialogueTick(100), context: "quick_replies".into() });
+    reply_panel(w, long);
     let mut toasts = w.resource_mut::<Toasts>();
     toasts.set_config(sf_ui::ToastConfig { fade_in: 0.0, ..sf_ui::ToastConfig::default() });
     toasts.push(pick(long, "The bell rings", &description()));

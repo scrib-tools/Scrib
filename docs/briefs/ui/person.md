@@ -53,15 +53,25 @@ them; `tests_idle.rs` holds. Words in `B/l10n/en/bevyrrowind.ftl`, which skill o
 The wiki page `docs/wiki/engine/ui-and-menus.md` and `rest.md` say what is there now. Pictures drawn (`docs/briefs/ui/pictures.md`) and `findings.tsv` clean.
 
 ## State
-**Rest and wait: built** (`S/rest_screen.rs`, `R/rest.rs`; tests `S/tests_rest.rs`, `R/rest_tests.rs`). **Level up and character: nothing built, next in this order.**
+**Rest and wait: built** (`S/rest_screen.rs`, `R/rest.rs`; tests `S/tests_rest.rs`, `R/rest_tests.rs`). 
+**Level up: built** (`S/level_up_screen.rs`, `R/level_up.rs`; tests `S/tests_level_up.rs`, `R/level_up_tests.rs`). `class_picture` takes the files of the creation's class step, without its stand-in.
+The bars of all three screens have the text's colour (`person.css`; `.sf-sheet` is covered already). **Character: nothing built, next.** Not run since rest and level up changed: the tests of
+`mw_exterior_bevy` (`pause_menu`, `long_life_tests`, `touch_lab_tests`) and `sf_sample`. The three screens have no line in the CHANGELOG yet.
+
+Worked out for the character sheet, not built:
+- Only `R/character_sheet.rs` and `sf_sample/src/list.rs` still open a `SheetScreen` (`magic_window_tests.rs` spawns one too).
+- `S/sheet_screen.rs`: `full_screen`, `about` in the head; in the body a holder with `flex_grow` = `SHARES[0]` x columns, then `kit::list` with `SHARES[1]` for `write_detail`
+  (notes = the lines of `detail`). Rows by `kit::row`; take the mark of `build_rows` in `level_up_screen.rs` (the old line at the left edge would lie under the focus bar). Keep the classes `sf-sheet-row`, `chosen`,
+  `muted`, add `selected`. The theme colours `.sf-row-value`, so better and worse need classes on the value and rules in `person.css` (`--quiet-better`, `--quiet-worse`), and a sign in the words.
+- `R/character_sheet.rs`: words by `level_up::about` (all `stat-<key>-about` exist, condition too), a skill's from its `Skill` record (`skill_id` = its place in `idx.skills`,
+  `data.governing_attribute` = the place in `idx.attributes`); `StatRules` and `LevelUpState` into `refresh`; a system after `ScreenSystems::Input` turns `SheetRowChosen` of the Level row into `LevelUpAsk(OfferTrigger::Menu)`.
+- `B/records/character_sheet.ron`: `misc` to column 1, order 20.
 
 For whoever builds them:
 - Copy the shape of `S/rest_screen.rs`: texts empty at spawn, all written by `set_label` / `relabel` in the sync, `Node` changes on kit parts by `entry::<Node>().and_modify`.
 - Descriptions of attributes and of the condition: OpenMW `4e718b5` does not name their GMSTs in `components/esm3/loadgmst.cpp` or `openmw_stats_window.layout`. Not verified, so
   write our own words as Fluent keys `stat-<key>-about`. Skills have `Skill::description` in the content.
 - `S/tests_legend.rs` `STOCK` opens "level up" and "sheet" with one thing to focus; `tests_pad.rs` names them as "moves nothing here".
-- The clip lists to empty: `level up` and `sheet` in `S/tests_sizes.rs` and `mw_boot_bevy/src/ui_theme_sizes_tests.rs`.
-- A `kit::row` in a column **inside** a `kit::list` gives its words the width of one letter ("R / es / t"); directly in the list it does not. `rest_screen.rs` lets the label
-  grow (`flex_grow: 1`, `flex_basis: 0`). `findings.tsv` and the clip tests do not see this fault: look at the picture, or test the line count (`an_entry_is_a_whole_row`). For `menu`:
-  belongs in `S/kit.rs` `row`.
-- Pictures of rest drawn after the change: words whole, nothing over another, `findings.tsv` empty. Not seen in the running game.
+- The clip lists to empty: `sheet` in `S/tests_sizes.rs` and `mw_boot_bevy/src/ui_theme_sizes_tests.rs`.
+- `kit::row` gives its words the row's width by itself now; `findings.tsv` does not see letter under letter, so look at the picture.
+- Pictures of rest and level up drawn after the change: words whole, nothing over another, `findings.tsv` empty. Not seen in the running game.
