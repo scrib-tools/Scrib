@@ -1462,7 +1462,7 @@ pub struct ActivityBodiesRead(pub u64);
 
 /// `FixedUpdate`, after the directives serve and before the slot uses and the wander: starts, runs and ends the
 /// activities (module docs).
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::too_many_lines)] // system parameters
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::too_many_lines, clippy::type_complexity)] // system parameters
 pub fn drive_activities<W: Routine, D: DirectiveEnds>(
     time: Res<Time>,
     (clock, frames, mut bodies_read): (Option<Res<GameClock>>, Res<FramesDone>, ResMut<ActivityBodiesRead>),
