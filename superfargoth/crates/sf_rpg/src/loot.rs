@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
-use sf_records::{RecordDb, RecordError, RecordId};
+use sf_records::{RecordDb, RecordError, RecordId, SourceId, Touch, paths_overlap};
 
 use crate::rules::{Condition, FactKey, FactResolver, FactTable, FactValue};
 
@@ -73,7 +73,7 @@ pub struct LootEntry {
     /// How many of the item, or how often the other list is drawn from.
     #[serde(default)]
     pub count: Times,
-    /// Against the weights of the others.
+    /// Against the weights of the others; 0 is as if it were not there.
     #[serde(default = "one")]
     pub weight: u32,
     /// From this level on.
@@ -96,12 +96,12 @@ pub fn register_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
     db.register_serde::<LootData>(LOOT_RECORD)
 }
 
-/// A list or an entry that was left out, and why. Shown: kind, record, field and cure.
+/// A list or an entry that was left out, or a list too large to be drawn whole, and why. Shown: kind, record, field and cure.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LootIssue {
     pub id: RecordId,
     pub message: String,
-    /// The content source that wrote the record last.
+    /// The content source that wrote what is wrong.
     pub by: String,
 }
 
@@ -120,6 +120,8 @@ enum Gives {
 
 #[derive(Clone, Debug)]
 struct Entry {
+    /// Its key in the file; the entries of a list are in this order.
+    name: String,
     gives: Gives,
     count: Times,
     weight: u32,
@@ -156,15 +158,12 @@ pub struct LootAsk<'a> {
 
 impl LootTables {
     /// Reads the lists of `db`. `item` says which items there are, `resolver` which fact names the game adds. What names
-    /// nothing, and an entry that closes a ring of lists, is left out and told.
+    /// nothing, and an entry that closes a ring of lists, is left out and told; of a ring the entry that was written last.
     #[must_use]
     pub fn build(db: &RecordDb, item: impl Fn(&RecordId) -> bool, resolver: &dyn FactResolver) -> (Self, Vec<LootIssue>) {
         let mut out = Self::default();
         let mut issues = Vec::new();
-        let mut tell = |id: &RecordId, message: String| {
-            let by = db.entry::<LootData>(id).map(|e| db.source(e.last_touched_by()).name.clone()).unwrap_or_default();
-            issues.push(LootIssue { id: id.clone(), message, by });
-        };
+        let mut tell = |id: &RecordId, by: SourceId, message: String| issues.push(LootIssue { id: id.clone(), message, by: db.source(by).name.clone() });
         let mut read = Vec::new();
         for (id, data) in db.iter::<LootData>() {
             match out.head(data, resolver) {
@@ -173,47 +172,62 @@ impl LootTables {
                     out.lists.push(list);
                     read.push((id, data));
                 }
-                Err(message) => tell(id, message),
+                Err((field, message)) => tell(id, writer(db, id, field), format!("{field}{message}")),
             }
         }
-        for (at, (id, data)) in read.iter().enumerate() {
-            for (name, entry) in &data.entries {
-                match out.entry(entry, &item, resolver) {
-                    Ok(Entry { gives: Gives::List(to), .. }) if out.reaches(to, at) => {
-                        tell(id, format!("entries.{name}: `{}` leads back to this list; one of them must not name the other", read[to].0));
-                    }
-                    Ok(entry) => out.lists[at].entries.push(entry),
-                    Err(message) => tell(id, format!("entries.{name}{message}")),
+        // In the order they were written, so that a ring costs the source that closed it its entry, not the one before.
+        let mut entries: Vec<_> = read
+            .iter()
+            .enumerate()
+            .flat_map(|(at, (id, data))| data.entries.iter().map(move |(name, entry)| (writer(db, id, &format!("entries.{name}.list")), at, name, entry)))
+            .collect();
+        entries.sort_by_key(|(by, ..)| *by);
+        for (by, at, name, entry) in entries {
+            let id = read[at].0;
+            match out.entry(entry, &item, resolver) {
+                Ok(Entry { gives: Gives::List(to), .. }) if out.reaches(to, at) => {
+                    tell(id, by, format!("entries.{name}: `{}` leads back to this list; one of them must not name the other", read[to].0));
                 }
+                Ok(entry) => out.lists[at].entries.push(Entry { name: name.clone(), ..entry }),
+                Err((field, message)) => tell(id, writer(db, id, &format!("entries.{name}{field}")), format!("entries.{name}{field}{message}")),
+            }
+        }
+        out.lists.iter_mut().for_each(|l| l.entries.sort_by(|a, b| a.name.cmp(&b.name)));
+        let mut looks = vec![None; out.lists.len()];
+        for (at, (id, _)) in read.iter().enumerate() {
+            let most = out.most_looks(at, &mut looks);
+            let inner = out.lists[at].entries.iter().any(|e| matches!(e.gives, Gives::List(l) if looks[l] > Some(MAX_ROLLS.into())));
+            if most > MAX_ROLLS.into() && !inner {
+                let by = db.entry::<LootData>(id).expect("a list of this load").last_touched_by();
+                tell(id, by, format!("may take {most} draws at once with the lists it names; after {MAX_ROLLS} it gives what it has by then"));
             }
         }
         (out, issues)
     }
 
     /// A list without its entries.
-    fn head(&mut self, data: &LootData, resolver: &dyn FactResolver) -> Result<List, String> {
-        ordered("rolls", data.rolls)?;
+    fn head(&mut self, data: &LootData, resolver: &dyn FactResolver) -> Result<List, Wrong> {
+        ordered(data.rolls).map_err(|e| ("rolls", e))?;
         if !(0.0..=100.0).contains(&data.nothing) {
-            return Err(format!("nothing: must be from 0 to 100, not {}", data.nothing));
+            return Err(("nothing", format!(": must be from 0 to 100, not {}", data.nothing)));
         }
-        let when = self.when(&data.when, resolver)?;
+        let when = self.when(&data.when, resolver).map_err(|e| ("when", e))?;
         Ok(List { rolls: data.rolls, nothing: data.nothing, pick: data.pick, when, entries: Vec::new() })
     }
 
-    /// The error goes on from the entry's name.
-    fn entry(&mut self, data: &LootEntry, item: &dyn Fn(&RecordId) -> bool, resolver: &dyn FactResolver) -> Result<Entry, String> {
-        ordered(".count", data.count)?;
+    fn entry(&mut self, data: &LootEntry, item: &dyn Fn(&RecordId) -> bool, resolver: &dyn FactResolver) -> Result<Entry, Wrong> {
+        ordered(data.count).map_err(|e| (".count", e))?;
         let gives = match (&data.item, &data.list) {
-            (Some(id), None) => Some(RecordId::new(id)).filter(|id| item(id)).map(Gives::Item).ok_or_else(|| format!(".item: there is no item `{id}`"))?,
-            (None, Some(id)) => self.by_id.get(&RecordId::new(id)).copied().map(Gives::List).ok_or_else(|| format!(".list: there is no list `{id}`"))?,
-            _ => return Err(": names an `item` or a `list`, one of the two".to_owned()),
+            (Some(id), None) => Some(RecordId::new(id)).filter(|id| item(id)).map(Gives::Item).ok_or_else(|| (".item", format!(": there is no item `{id}`")))?,
+            (None, Some(id)) => self.by_id.get(&RecordId::new(id)).copied().map(Gives::List).ok_or_else(|| (".list", format!(": there is no list `{id}`")))?,
+            _ => return Err(("", ": names an `item` or a `list`, one of the two".to_owned())),
         };
-        let when = self.when(&data.when, resolver).map_err(|e| format!(".{e}"))?;
-        Ok(Entry { gives, count: data.count, weight: data.weight, level: data.level, when })
+        let when = self.when(&data.when, resolver).map_err(|e| (".when", e))?;
+        Ok(Entry { name: String::new(), gives, count: data.count, weight: data.weight, level: data.level, when })
     }
 
     fn when(&mut self, texts: &[String], resolver: &dyn FactResolver) -> Result<Condition, String> {
-        Condition::parse_all(texts, &mut self.facts, resolver).map_err(|(i, e)| format!("when[{i}] `{}`: {e}", texts[i]))
+        Condition::parse_all(texts, &mut self.facts, resolver).map_err(|(i, e)| format!("[{i}] `{}`: {e}", texts[i]))
     }
 
     /// Whether list `from` is `to` or draws from it, over any number of lists.
@@ -228,6 +242,37 @@ impl LootTables {
             }
         }
         false
+    }
+
+    /// The most looks (`MAX_ROLLS`) one draw from list `at` can take; no ring of lists is left.
+    fn most_looks(&self, at: usize, known: &mut [Option<u64>]) -> u64 {
+        if let Some(n) = known[at] {
+            return n;
+        }
+        let list = &self.lists[at];
+        let each = list.entries.iter().filter(|e| e.weight > 0).map(|e| match e.gives {
+            Gives::List(l) => u64::from(e.count.1).saturating_mul(self.most_looks(l, known)),
+            Gives::Item(_) => 0,
+        });
+        let inner = if list.pick == Pick::All { each.fold(0, u64::saturating_add) } else { each.max().unwrap_or_default() };
+        let n = u64::from(list.rolls.1).saturating_mul(inner.saturating_add(1)).saturating_add(1);
+        known[at] = Some(n);
+        n
+    }
+
+    /// Which list asks for which fact, for a host that wants to refuse what it cannot answer.
+    #[must_use]
+    pub fn asks(&self) -> Vec<(&RecordId, FactKey)> {
+        let mut out = Vec::new();
+        for (id, at) in &self.by_id {
+            let list = &self.lists[*at];
+            let mut keys = Vec::new();
+            std::iter::once(&list.when).chain(list.entries.iter().map(|e| &e.when)).for_each(|c| c.keys(&mut keys));
+            out.extend(keys.into_iter().map(|k| (id, k)));
+        }
+        out.sort();
+        out.dedup();
+        out
     }
 
     /// The facts the conditions name.
@@ -258,7 +303,7 @@ impl LootTables {
         if !list.when.holds(ask.facts) {
             return;
         }
-        let fits: Vec<&Entry> = list.entries.iter().filter(|e| e.level <= ask.level && e.when.holds(ask.facts)).collect();
+        let fits: Vec<&Entry> = list.entries.iter().filter(|e| e.weight > 0 && e.level <= ask.level && e.when.holds(ask.facts)).collect();
         let highest = fits.iter().map(|e| e.level).max().unwrap_or_default();
         let among: Vec<&Entry> = fits.into_iter().filter(|e| list.pick != Pick::Highest || e.level == highest).collect();
         for _ in 0..dice.times(times) {
@@ -298,8 +343,18 @@ impl LootTables {
     }
 }
 
-fn ordered(field: &str, Times(low, high): Times) -> Result<(), String> {
-    if low <= high { Ok(()) } else { Err(format!("{field}: goes from {low} down to {high}; the lower one comes first")) }
+/// A field, as it goes on from the record's or the entry's name, and what is wrong with it.
+type Wrong = (&'static str, String);
+
+/// The source that wrote `field` of list `id` last.
+fn writer(db: &RecordDb, id: &RecordId, field: &str) -> SourceId {
+    let entry = db.entry::<LootData>(id).expect("a list of this load");
+    let wrote = |t: &&Touch| t.fields.as_ref().is_none_or(|all| all.iter().any(|f| paths_overlap(f, field)));
+    entry.history.iter().rev().find(wrote).map_or_else(|| entry.last_touched_by(), |t| t.source)
+}
+
+fn ordered(Times(low, high): Times) -> Result<(), String> {
+    if low <= high { Ok(()) } else { Err(format!(": goes from {low} down to {high}; the lower one comes first")) }
 }
 
 /// The seed of one draw from the numbers that tell it from every other: the game's own, the chest's id, how often it was
