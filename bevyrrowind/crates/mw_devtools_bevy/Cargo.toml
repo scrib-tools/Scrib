@@ -140,6 +140,8 @@ workspace-hack.workspace = true
 [dev-dependencies]
 # The shipped records, for tests.
 mw_base.workspace = true
+# The screen stack a menu is open on, for tests.
+sf_ui_bevy.workspace = true
 
 [lints]
 workspace = true
