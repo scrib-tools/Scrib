@@ -85,6 +85,7 @@ screens! {
     Rest: crate::RestScreen [crate::rest_screen::RestScreenParts];
     LevelUp: crate::LevelUpScreen [crate::level_up_screen::LevelUpScreenParts];
     Sheet: crate::SheetScreen [crate::sheet_screen::SheetScreenParts];
+    List: crate::ListScreen [crate::list_screen::ListScreenParts];
     Map: crate::MapScreen [crate::map_screen::MapScreenParts],
         told crate::map_screen::pointer_moved.or_else(crate::map_screen::camera_found),
         moved laid_out::<crate::MapScreen>.or_else(key_pressed).or_else(crate::map_screen::tile_came);

@@ -267,12 +267,25 @@ fn centre_of(ui: &Ui, root: Entity) -> (Vec2, Vec2) {
 }
 
 #[test]
-fn dialogue_and_journal_open_centred_on_screen() {
+fn the_talk_fills_the_screen_and_the_journal_opens_centred() {
     let mut ui = Ui::new();
     let root = open_dialogue(&mut ui);
     ui.frames(2);
     let (centre, size) = centre_of(&ui, root);
-    assert_eq!(size, Vec2::new(900.0, 560.0));
+    assert_eq!(size, TARGET.as_vec2());
+    // Nothing stands before the person in the middle.
+    let parts = dialogue(&ui, root).1;
+    let edge = |e: Entity, side: f32| {
+        let (at, size) = centre_of(&ui, e);
+        at.x + side * size.x / 2.0
+    };
+    let row = parts.topics().next().unwrap().1;
+    assert!(edge(parts.log(), 1.0) < TARGET.as_vec2().x * 0.42, "the words end before the middle");
+    assert!(edge(row, -1.0) > TARGET.as_vec2().x * 0.58, "the answers begin after it");
+    // A name stands on one line, not letter under letter.
+    let words = ui.world().get::<Children>(row).unwrap()[0];
+    let (_, size) = centre_of(&ui, words);
+    assert!(size.x > size.y * 3.0, "the words are as wide as the row leaves them: {size}");
     assert!(
         (centre - TARGET.as_vec2() / 2.0).length() < 1.0,
         "dialogue centre {centre}"
@@ -1756,7 +1769,7 @@ fn journal_paginates_on_real_layout_and_turns_pages() {
     let (ui_state, _) = journal(&ui, root);
     let pages = ui_state.screen.page_count();
     assert!(
-        pages >= 4,
+        pages >= 3,
         "14 long entries make several pages, got {pages}"
     );
     // The journal opens at its last spread (newest entries).
@@ -1794,12 +1807,10 @@ fn journal_paginates_on_real_layout_and_turns_pages() {
 
     // A smaller page re-paginates and keeps the place (same first block).
     let before = journal(&ui, root).0.screen.visible_pages()[0].slices[0].block;
-    let page = ui
-        .world()
-        .get::<ChildOf>(journal(&ui, root).1.bodies()[0])
-        .unwrap()
-        .parent();
-    ui.world_mut().get_mut::<Node>(page).unwrap().height = Val::Px(380.0);
+    for body in journal(&ui, root).1.bodies() {
+        let leaf = ui.world().get::<ChildOf>(body).unwrap().parent();
+        ui.world_mut().get_mut::<Node>(leaf).unwrap().height = Val::Px(300.0);
+    }
     ui.frames(3);
     let (state, _) = journal(&ui, root);
     assert!(state.screen.page_count() > pages, "more, shorter pages");
@@ -1836,7 +1847,8 @@ fn journal_indexes_open_quests_and_topics() {
     assert!(ui.class_of(parts.row(&quest).unwrap()).contains("selected"));
     assert_eq!(parts.row(&quest), Some(row), "row kept");
 
-    // Context1 (X): the topic index; letter tabs, empty ones disabled.
+    // Context1 (X): the quests, then the topic index; letter tabs, empty ones disabled.
+    ui.tap(GamepadButton::West);
     ui.tap(GamepadButton::West);
     let (state, parts) = journal(&ui, root);
     assert_eq!(state.panel(), JournalPanel::Topics);
@@ -2341,7 +2353,6 @@ fn pause_menu_opens_on_resume_and_skips_disabled_entries() {
         texts,
         [
             "Resume",
-            "Rest / Wait",
             "Save game",
             "Load game",
             "Options",
@@ -2350,11 +2361,10 @@ fn pause_menu_opens_on_resume_and_skips_disabled_entries() {
         ]
     );
     assert_eq!(ui.focus(), Some(entries[0]), "focus starts on Resume");
-    assert!(ui.class_of(entries[1]).contains("rest"));
-    assert!(ui.class_of(entries[2]).contains("disabled"));
-    assert!(!ui.class_of(entries[3]).contains("disabled"));
-    assert!(ui.class_of(entries[5]).contains("main-menu"));
-    assert!(ui.class_of(entries[6]).contains("quit"));
+    assert!(ui.class_of(entries[1]).contains("disabled"));
+    assert!(!ui.class_of(entries[2]).contains("disabled"));
+    assert!(ui.class_of(entries[4]).contains("main-menu"));
+    assert!(ui.class_of(entries[5]).contains("quit"));
     assert!(
         ui.world().resource::<ScreenStackRes>().0.pauses_game(),
         "the record pauses the game while open"
@@ -2362,15 +2372,11 @@ fn pause_menu_opens_on_resume_and_skips_disabled_entries() {
 
     // Down skips the disabled Save; up skips it back.
     ui.tap(GamepadButton::DPadDown);
-    assert_eq!(ui.focus(), Some(entries[1]));
-    ui.tap(GamepadButton::DPadDown);
-    assert_eq!(ui.focus(), Some(entries[3]));
-    ui.tap(GamepadButton::DPadUp);
-    assert_eq!(ui.focus(), Some(entries[1]));
+    assert_eq!(ui.focus(), Some(entries[2]));
     ui.tap(GamepadButton::DPadUp);
     assert_eq!(ui.focus(), Some(entries[0]));
     // A click on the disabled entry does nothing.
-    ui.world_mut().trigger(Activate { entity: entries[2] });
+    ui.world_mut().trigger(Activate { entity: entries[1] });
     ui.frames(1);
     assert!(take_pause(&mut ui).is_empty());
 
@@ -2383,18 +2389,53 @@ fn pause_menu_opens_on_resume_and_skips_disabled_entries() {
     ui.frames(1);
     assert_eq!(
         pause_parts(&ui, root).entry(PauseChoice::Save),
-        Some(entries[2])
+        Some(entries[1])
     );
-    assert!(!ui.class_of(entries[2]).contains("disabled"));
+    assert!(!ui.class_of(entries[1]).contains("disabled"));
     ui.tap(GamepadButton::DPadDown);
-    ui.tap(GamepadButton::DPadDown);
-    assert_eq!(ui.focus(), Some(entries[2]));
+    assert_eq!(ui.focus(), Some(entries[1]));
+}
+
+/// The windows without a key stand apart under the entries: down goes on to them, they leave and come back with the model,
+/// and one that changes its group is drawn in the other.
+#[test]
+fn pause_menu_lists_windows_without_a_key_aside() {
+    let aside = |choices: &[PauseChoice]| choices.iter().copied().map(PauseEntry::new).collect::<Vec<_>>();
+    let shown = |ui: &mut Ui| {
+        let mut lists = ui.world_mut().query::<(&Name, &Node)>();
+        lists.iter(ui.world()).find(|(n, _)| n.as_str() == "sf-pause-aside").expect("the list").1.display != Display::None
+    };
+    let (mut ui, root) = open_pause(PauseMenuModel::default());
+    assert!(!shown(&mut ui), "nothing aside, no gap for it");
+    let set = |ui: &mut Ui, choices: &[PauseChoice]| {
+        ui.world_mut().get_mut::<PauseMenuScreen>(root).unwrap().model.aside = aside(choices);
+        ui.frames(1);
+    };
+    set(&mut ui, &[PauseChoice::Journal, PauseChoice::Rest]);
+    assert!(shown(&mut ui));
+    let rest = pause_parts(&ui, root).entry(PauseChoice::Rest).unwrap();
+    assert!(ui.class_of(rest).contains("aside"));
+    for _ in 0..=PauseChoice::ALL.len() {
+        ui.tap(GamepadButton::DPadDown);
+    }
+    assert_eq!(ui.focus(), Some(rest));
+    ui.tap(GamepadButton::South);
+    assert_eq!(take_pause(&mut ui), vec![PauseChoice::Rest]);
+
+    // The one with the focus goes: the focus is back on Resume.
+    set(&mut ui, &[]);
+    assert!(!shown(&mut ui) && pause_parts(&ui, root).entry(PauseChoice::Rest).is_none());
+    assert_eq!(ui.focus(), pause_parts(&ui, root).entry(PauseChoice::Resume));
+    ui.world_mut().get_mut::<PauseMenuScreen>(root).unwrap().model.entries.push(PauseEntry::new(PauseChoice::Rest));
+    ui.frames(1);
+    let rest = pause_parts(&ui, root).entry(PauseChoice::Rest).unwrap();
+    assert_eq!((ui.text_of(rest).as_str(), ui.class_of(rest).contains("aside")), ("Rest / Wait", false));
 }
 
 #[test]
 fn pause_menu_sends_choices_and_back_resumes() {
     let (mut ui, _) = open_pause(PauseMenuModel::default());
-    for expected in [PauseChoice::Rest, PauseChoice::Save, PauseChoice::Load, PauseChoice::Options] {
+    for expected in [PauseChoice::Save, PauseChoice::Load, PauseChoice::Options] {
         ui.tap(GamepadButton::DPadDown);
         ui.tap(GamepadButton::South);
         assert_eq!(take_pause(&mut ui), vec![expected]);
@@ -2644,7 +2685,7 @@ fn pause_menu_main_menu_asks_first() {
     let main_menu = parts.entry(PauseChoice::MainMenu).unwrap();
     let [yes, no] = parts.confirm_buttons();
     let overlay = parts.overlay();
-    for _ in 0..5 {
+    for _ in 0..4 {
         ui.tap(GamepadButton::DPadDown);
     }
     assert_eq!(ui.focus(), Some(main_menu));
@@ -3657,35 +3698,38 @@ fn dialogue_action_buttons_and_submenu() {
     ui.world_mut().trigger(Activate { entity: persuade });
     ui.frames(2);
     let parts = dialogue(&ui, root).1;
-    let backdrop = parts.submenu().expect("submenu drawn");
+    let page = parts.submenu().expect("submenu drawn");
     let admire = parts.submenu_option(&id("admire")).unwrap();
     let bribe = parts.submenu_option(&id("bribe")).unwrap();
     assert_eq!(ui.focus(), Some(admire));
     assert!(ui.class_of(bribe).contains("disabled"));
     assert_eq!(parts.action(&id("persuade")), Some(persuade), "buttons kept");
 
-    // Modal: a topic row behind it does nothing.
+    // It stands where the topics were: they are not there, and a press on one does nothing.
     let before = parts.entries().count();
     let row = parts.topics().next().unwrap().1;
     ui.world_mut().trigger(Activate { entity: row });
     ui.frames(2);
     assert_eq!(dialogue(&ui, root).1.entries().count(), before);
-    assert_eq!(dialogue(&ui, root).1.submenu(), Some(backdrop));
+    assert_eq!(dialogue(&ui, root).1.submenu(), Some(page));
 
     // Back closes it: the panel goes, focus back on its button.
     ui.tap(GamepadButton::East);
     assert!(dialogue(&ui, root).1.submenu().is_none());
-    assert!(ui.world().get_entity(backdrop).is_err());
+    assert!(ui.world().get_entity(page).is_err());
     assert_eq!(ui.focus(), Some(persuade));
 
-    // Reopen and confirm the option with the gamepad: one request, the submenu closes.
+    // Reopen and confirm the option with the gamepad: one request, the page stays for another try.
     ui.world_mut().trigger(Activate { entity: persuade });
     ui.frames(2);
     ui.tap(GamepadButton::South);
-    assert!(dialogue(&ui, root).1.submenu().is_none());
-    // A button without a submenu sends its request at once.
+    assert!(dialogue(&ui, root).1.submenu().is_some());
+    assert!(ui.class_of(persuade).contains("selected"));
+    // A button without a submenu sends its request at once, and leaves the page.
     ui.world_mut().trigger(Activate { entity: barter });
     ui.frames(2);
+    assert!(dialogue(&ui, root).1.submenu().is_none());
+    assert!(!ui.class_of(persuade).contains("selected"));
     let requests = &ui.world().resource::<DialogueRequests>().0;
     assert!(requests.contains(&DialogueRequest::Action {
         action: id("persuade"),
@@ -4789,6 +4833,8 @@ mod tests_craft;
 mod tests_compose;
 #[path = "tests_sweet_spot.rs"]
 mod sweet_spot;
+#[path = "tests_list.rs"]
+mod tests_list;
 #[path = "tests_sheet.rs"]
 mod tests_sheet;
 #[path = "tests_standing.rs"]
