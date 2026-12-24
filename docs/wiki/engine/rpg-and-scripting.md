@@ -134,11 +134,15 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   (`LevelledSeed::BY_RECORD`). Worn and held pieces are equipped, so not for sale; a search of the body opens the same store.
   `stats::add` (`exterior.rs:318`): player sheet on its own entity, NPC/creature sheets attached on spawn,
   write-back on unload. `inventory`, `inventory_ui`, `item_use` (potions), `effects`, `cast` (spells; a successful player spell cast trains its school, `spell_skill_uses`; a harmful effect landing on another actor is an `AiDamaged` blamed on the caster, `cast/harm.rs`; a dead caster is refused).
-- **Magic as files, not in the game yet** (`superfargoth/docs/specs/magic.md` M1 steps 1 to 3; `sf_effects/src/data.rs`): records
+- **Magic as files, off in the game** (`magic.words.enabled`; the host's half: `mw_rpg_bevy/src/cast/words.rs`, tables: `read_words` in
+  `mw_rpg_bevy/src/effects.rs`, content: `base/records/magic_words.ron`; `superfargoth/docs/specs/magic.md` M1; `sf_effects/src/data.rs`): records
   `sf.effects.effect`, `.word`, `.spell`; `MagicTables::build` reads them, leaves bad ones out and names them (`MagicIssue`).
   A spell is a sentence of words that `compile` (`sf_effects/src/words.rs`) makes into `SourceDef`s; limits `magic.words.*`
   (`WordLimits`). Tags: `EffectDef::grants` and `Effects::tags`, asked by `has_tag`; `needs` asks them at the landing
-  (`sf_effects/src/facts.rs`). `Trigger` and `Casting` are only data so far: nothing fires them or runs the clock.
+  (`sf_effects/src/facts.rs`). `run_casts` and
+  `run_triggers` (`sf_effects_bevy/src/magic.rs:62`) stand around `run_commands`: a `CastCommand` drives the casting clock (`run_cast`, `sf_effects/src/casting.rs:141`),
+  which says what it did in `CastStepMessage`; triggers (`fire`, `sf_effects/src/trigger.rs:152`) answer `TriggerFactMessage`s and landings with
+  `EffectOp::Release` on the next tick, within `magic.trigger.*`. The dead answer nothing but their death; a load drops both waiting messages (`mw_saves_bevy` `forget_commands`).
 - **Worn enchantments** (`mw_rpg_bevy/src/worn.rs`, switch `magic.worn.enabled`, off): each fixed tick `feed_worn` lists the
   player's equipped constant enchantments as `WornSources`; `sf_effects::worn_ops` starts and ends the difference, so
   every way to lose an item and every load is covered. All ENCH types are mapped (`mw_effects/src/enchant.rs`), those made
@@ -218,6 +222,11 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   used, 0 when it comes off or makes room; a book sets `PCSkipEquip` instead, so a note's script journals on that one. A script that
   sets `PCSkipEquip` keeps the use: only `OnPCEquip` is set. The script runs at the next tick, so after a menu that stops the clock. Not heard:
   a use in the world, the last drink of a potion (gone before its script runs, as OpenMW).
+  The 1 a reading sets is not the script's wish until the script has cleared it, so a note opens again in the same open bag.
+- **What a dropped thing's script remembers** (`bevyrrowind/crates/mw_rpg_bevy/src/dialogue/item_memory.rs`): its locals that are not 0
+  lie in the world with it, by name, as the overlay blob `mw.script_locals` of its placement, and go back into the stack the take
+  makes (its own; taking a worn one off can still merge it into a like one, and a split starts at 0). A thing the world was built with hands over its placed script's locals. Lost
+  still: what goes into a chest or is sold.
 - **What a quest did, told** (`dialogue/notices.rs`, OpenMW `5ce1fd46`; tunable `mw.quest.notices`, off until the owner's
   look): `Rpg::apply` returns the events of a step; in a talk `Rpg::tell` writes its journal entries, then the player's items
   (what was really taken) into the log. A journal entry through `apply(None, …)` (scripts, barks, console) waits in
@@ -290,7 +299,7 @@ Lock spells), script and scheduled `CrimeCommand::{Lock, Unlock}` (a level-less 
 Morrowind 100; shop night locks are edges of these, crime-locks.md "Scheduled locks"), and the game's `ItemTaken` / `HeldChanged` / `StolenConfiscated`,
 and files trespass, vandalism and theft as `OffenceAttempted` (judged by the game: "Witnesses" below). It mirrors `locked` and
 `trapped` into `InteractionStateTags`. Saves: `sf/crime` (`crime_save`/`crime_load`, LW7) holds each player's law and
-the sparse overlay of changed locks, traps and ownership. In the game (LW-WIRE, `mw_crime_bevy::add`, called from
+the sparse overlay of changed locks, traps and ownership (an entry without a content base, a spilled piece, stands on its own after a load). In the game (LW-WIRE, `mw_crime_bevy::add`, called from
 `mw_exterior_bevy` after the inventory): every CELL ref's owner, lock and trap (`mw_crime::RefLaw`) fills `ObjectLaws` at
 load; `sync_view` keeps `CrimeView` current (the host player from `PlayerCharacter` + its `ActionBody`, held keys, ranks in
 owning factions, nonzero lifting globals, `stolen_goods` chests, the day from `Rpg::game_time`); `mw_rpg_bevy`'s take paths
@@ -300,7 +309,7 @@ contents come from its placement, `TakenSource::of_store`: no owner on record = 
 the barter trade path asks `Rpg::stolen_vet` (`mw_rpg::StolenVet`, a ledger snapshot published on change) at Accept. A refusal keeps the window and its offer, a confiscation closes it (`DealVeto::closes`); `tell_vetoes` (`trade_screen.rs`) shows the reason (`crime-stolen-*` in the .ftl). A fence is an `sf.crime.fence` record (`sf_crime/src/stolen.rs`; `npc:`, `class:` or `faction:` id, the first with a row decides; shipped suggestion `fences.ron`) and counts only while `crime.fence.enabled` is on (default off): it buys hot pieces at the row's `price`, else `crime.fence.fresh_price_mult`, honest copies first at the full price. Quote and veto count the same pieces (`hot_pieces`, `sale_price`; seam `StolenVet::price`). The robbed one still takes its own back.
 `mw_saves_bevy` registers `sf/crime`. A vetoed Accept writes `dialogue::SaleVetoed`; on the confiscation label
 `mw_crime_bevy::confiscate_vetoed` moves the victim's pieces to the merchant's store and writes `StolenConfiscated` (theft
-against the merchant). Modern only, `reconcile_held` writes `HeldChanged` each tick for any ledger item the inventory holds
+against the merchant). A settled deal writes `dialogue::GoodsSold` (each item sold, held before): Modern only, `forget_sold` takes the hot ones out of the ledger, so an honest piece bought in the same deal is not stolen. Modern only, `reconcile_held` writes `HeldChanged` each tick for any ledger item the inventory holds
 fewer of (sale, drop, use, script removal alike; LW-WIRE2). Morrowind's pick and probe rules are `mw_crime::MwLockRules`
 (`locks.rs`, A5: `pickLock`/`probeTrap` terms and chances over the Security stats, the framework's tiers and hp); the game does not plug them in yet (LW11a part 3).
 Pick and probe sessions (`sf_crime_bevy/src/challenge.rs`, LW11a): a `LockRequest` `Pick`/`Probe` opens one session per

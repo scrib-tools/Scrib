@@ -223,6 +223,11 @@ impl FadeTransition {
         }
     }
 
+    /// Whether a travel is still to come: one fades out, or one waits for the transition under way to end.
+    pub fn travel_ahead(&self) -> bool {
+        self.queued_travel.is_some() || self.departing().is_some()
+    }
+
     fn out_secs(&self) -> f32 {
         self.timing.map_or(self.fade_secs, |t| t.0)
     }
@@ -240,8 +245,9 @@ impl FadeTransition {
         &self.phase
     }
 
+    /// A transition runs, or one waits to start: no gap for a save or a door between two that follow each other.
     pub fn is_active(&self) -> bool {
-        !matches!(self.phase, FadePhase::Idle)
+        !matches!(self.phase, FadePhase::Idle) || self.queued_travel.is_some() || self.queued_blackout
     }
 
     /// Overlay opacity, 0 (clear) to 1 (black).
@@ -373,7 +379,7 @@ pub(crate) fn run_fade(
     if let Some(travel) = latest {
         fade.queued_travel = Some(travel);
     }
-    if !fade.is_active() {
+    if matches!(fade.phase, FadePhase::Idle) {
         if std::mem::take(&mut fade.queued_blackout) {
             fade.camera = None;
             (fade.timing, fade.next_timing) = (None, None);

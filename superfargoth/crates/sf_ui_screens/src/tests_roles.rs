@@ -141,6 +141,6 @@ fn roles_inventory() {
 fn roles_container() {
     let (mut ui, _) = open_container();
     assert_role(&mut ui, "sf-container", role::WINDOW);
-    assert_role(&mut ui, "sf-inventory-grid", role::BOX);
+    assert_role(&mut ui, "sf-inventory-body", role::BOX);
     assert_role(&mut ui, "sf-container-take-all", role::FRAMED);
 }

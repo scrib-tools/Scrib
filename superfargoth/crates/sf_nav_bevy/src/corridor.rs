@@ -292,7 +292,7 @@ pub struct NavCorridor {
     /// new target, plus UE's repath on navmesh update). A successful reply clears it.
     pub failed: Option<NavError>,
     /// [`NavMeshes`] changed since the last request was issued (re-arms one retry while
-    /// [`Self::failed`] is set).
+    /// [`Self::failed`] is set, and asks again at the end of a path that fell short).
     mesh_changed_since_request: bool,
     waits: Option<LinkWait>,
     fails: LinkFails,
@@ -696,7 +696,10 @@ pub fn step_corridor(
         }
     }
 
-    let needs_replan = c.needs_replan();
+    // At the end of a path that fell short, a changed mesh (a tile came in) may lead on from there.
+    let end = c.target().pos.delta_f32(body.position);
+    let at_short_end = c.status() == PathStatus::Partial && end.x.hypot(end.z) <= nav.follower.arrival_radius;
+    let needs_replan = c.needs_replan() || (at_short_end && nav.mesh_changed_since_request);
     let stop_at_end = c.stop_at_end() || at_link.is_some();
     let mut corners: Vec<WorldPos> = c.corners().iter().map(|l| l.pos).collect();
     if corners.is_empty() && stop_at_end {

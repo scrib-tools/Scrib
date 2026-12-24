@@ -1,0 +1,14 @@
+// The bodies that walk (`sf.nav.agent`; nav.md "Data model"): the bake makes one navmesh per world for each, and the game keeps
+// each one's ground around the player. One more record is one more navmesh: bake again after adding or changing one. The id is
+// its name, `class` its own number, 0 to 7. Lengths in meters: `radius` (walls are kept that far away), `height` (the clearance
+// it needs), `max_climb` (the highest step). `max_slope_deg` left out is the slope the game's bodies walk. `can_swim` lets it
+// cross deep water, `links` says it has the moves to climb, vault, drop and jump. `cell_size` (about half the radius),
+// `cell_height` and `tile_cells` are the navmesh's grain: finer costs bake time and memory.
+[
+  // Everybody walks on this one so far, creatures too; which body takes another agent's navmesh is not data yet. Changing a
+  // value here bakes all of its tiles again.
+  define(kind: "sf.nav.agent", id: "humanoid", value: (
+    class: 0, radius: 0.3, height: 1.8, max_climb: 0.4, can_swim: true, links: true,
+    cell_size: 0.15, cell_height: 0.1, tile_cells: 128,
+  )),
+]

@@ -97,7 +97,7 @@ pub mod barks;
 pub mod checks;
 pub mod crime_hooks;
 pub mod exchanges;
-mod fight_disposition;
+pub mod fight_disposition;
 mod global_scripts;
 #[cfg(test)]
 mod hidden_tests;
@@ -105,6 +105,9 @@ mod in_combat;
 pub(crate) mod item_flags;
 #[cfg(test)]
 mod item_flags_tests;
+pub(crate) mod item_memory;
+#[cfg(test)]
+mod item_memory_tests;
 pub mod journal_open;
 pub(crate) mod key_words;
 mod lab_voices;
@@ -146,6 +149,7 @@ mod travel;
 mod walk_away;
 pub mod words;
 pub use global_scripts::{GlobalScripts, ScriptsSave};
+pub(crate) use local_scripts::base_script;
 pub use local_scripts::{RegionCell, ScriptRegion};
 pub use talk_requests::{restore_greetings, unheard_greetings};
 pub use script_audio::{ScriptMusic, ScriptSay};
@@ -156,7 +160,7 @@ use global_scripts::ScriptLocals;
 pub use mw_script::{GlobalsSnapshot, LocalKey, LocalsSnapshot};
 pub(crate) use persuasion::gmst_text;
 pub use persuasion::{PERSUASION_ACTION, PERSUASION_OPTIONS, PersuadeRefused, Persuaded, persuasion_kind};
-pub use services::{SaleVetoed, ServiceEventMessage, TradeQuotes, start_calendar, trade_config};
+pub use services::{GoodsSold, SaleVetoed, ServiceEventMessage, TradeQuotes, start_calendar, trade_config};
 
 /// Fargoth's ring (scaffold [`DevGiveRing`]).
 const RING: &str = "ring_keley";
@@ -262,6 +266,29 @@ pub struct RpgState {
     pub locals: BTreeMap<(ActorKey, RecordId), f32>,
     pub globals: BTreeMap<RecordId, f32>,
     pub deaths: Deaths,
+    pub put_in: PutIn,
+}
+
+/// What players put into containers, by container: a break never destroys or clears it (`breakable.rs` "Kept"). By item, not
+/// by piece: pieces that joined loot of the same kind are not told apart, so the whole stack counts as put in.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PutIn(pub BTreeMap<ActorKey, std::collections::BTreeSet<RecordId>>);
+
+impl PutIn {
+    /// A player put `item` into `store`.
+    pub fn note(&mut self, store: ActorKey, item: RecordId) {
+        self.0.entry(store).or_default().insert(item);
+    }
+
+    /// `store` holds no `item` any more.
+    pub fn forget(&mut self, store: ActorKey, item: &RecordId) {
+        if let Some(items) = self.0.get_mut(&store) {
+            items.remove(item);
+            if items.is_empty() {
+                self.0.remove(&store);
+            }
+        }
+    }
 }
 
 /// Who died, for `GetDeadCount`, the dialogue `Dead` filter and `OnDeath` ([`count_deaths`]).
@@ -393,6 +420,8 @@ pub struct Rpg {
     service_events: Vec<ServiceEvent>,
     /// Vetoed deals since the last [`Rpg::take_vetoed_sales`] (crime LW-WIRE2).
     vetoed_sales: Vec<SaleVetoed>,
+    /// Goods sold since the last [`Rpg::take_goods_sold`].
+    goods_sold: Vec<GoodsSold>,
     /// Open list services (training...), by player and provider, with the rows last listed
     /// (not saved, like sessions).
     lists: Vec<services::OpenList>,
@@ -846,6 +875,7 @@ impl Rpg {
             sessions: ServiceSessions::new(),
             service_events: Vec::new(),
             vetoed_sales: Vec::new(),
+            goods_sold: Vec::new(),
             lists: Vec::new(),
             making: None,
             offers_spellmaking: false,
@@ -1059,7 +1089,7 @@ impl Rpg {
     }
 
     /// What waits here for its reader and what is open, by name: a long session must come back to the same counts.
-    pub fn held(&self) -> [(&'static str, usize); 9] {
+    pub fn held(&self) -> [(&'static str, usize); 10] {
         [
             ("events", self.events.len()),
             ("journal news", self.journal_added.len()),
@@ -1068,6 +1098,7 @@ impl Rpg {
             ("trade sessions", self.sessions.len()),
             ("service events", self.service_events.len()),
             ("vetoed sales", self.vetoed_sales.len()),
+            ("goods sold", self.goods_sold.len()),
             ("open lists", self.lists.len()),
             ("actors", self.content.actors.len()),
         ]
@@ -1614,6 +1645,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
         .add_message::<UseApproved>()
         .add_message::<ServiceEventMessage>()
         .add_message::<SaleVetoed>()
+        .add_message::<GoodsSold>()
         .add_message::<ScriptAiPush>()
         .add_message::<ScriptFight>()
         .add_message::<CharacterDied>()

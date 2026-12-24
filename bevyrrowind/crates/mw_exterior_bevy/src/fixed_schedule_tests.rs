@@ -25,7 +25,7 @@ fn the_games_fixed_tick_has_no_cycle() {
     crate::ai_schedules::add(&mut app, &db);
     crate::ai_places::add(&mut app, &db);
     mw_walkers_bevy::walkers::add(&mut app, db.clone(), store.clone(), manifest.clone(), true);
-    mw_walkers_bevy::nav::add(&mut app, store.clone(), Arc::new(manifest.clone()));
+    mw_walkers_bevy::nav::add(&mut app, store.clone(), Arc::new(manifest.clone()), Some(&db));
     mw_walkers_bevy::physics::add(&mut app, store.clone(), manifest.clone(), false, Some(db.clone()));
     mw_rpg_bevy::stats::add(&mut app, Some(db.clone()));
     mw_player_bevy::add(&mut app, Some(db), true, mw_player_bevy::PlayerStart::default(), mw_player_bevy::PlayerClips::default());

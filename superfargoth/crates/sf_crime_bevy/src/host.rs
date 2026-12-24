@@ -23,7 +23,8 @@
 //!   sessions, stepped once per tick (`crate::challenge`, `LW11a`);
 //!   [`CrimeCommand`]s (script `Lock`/`Unlock`: no offence); every [`LockAttempted`] (a pick or probe
 //!   that earned a skill use also as [`LockSkillUsed`], for the game's stats); trespass and
-//!   vandalism as [`OffenceAttempted`] for the player; then [`ItemTaken`] (lot + theft offence),
+//!   vandalism as [`OffenceAttempted`] for the player; an owned object a player broke ([`ObjectBroken`]) is vandalism too,
+//!   worth what was destroyed; then [`ItemTaken`] (lot + theft offence),
 //!   [`StolenConfiscated`] (the victim takes its goods back, then a theft offence), [`HeldChanged`]
 //!   (reconcile: a clamp, so after the moves) and the daily cooling, each change as [`StolenChanged`]. Then
 //!   [`mirror_key_tags`] tags the players who carry the key of the lock they look at, [`mirror_lock_tags`] keeps `locked` and `trapped` in `InteractionStateTags` (insert/remove
@@ -344,23 +345,33 @@ impl ObjectLaws {
         self.pending.clear();
         for entry in overlay {
             let object = entry.object;
-            match self.base.get(&object) {
-                Some(base) => {
-                    let now = entry.apply(base);
-                    if now != *base {
-                        self.changed.insert(object, now);
-                    }
-                    self.dirty.insert(object);
-                }
-                None => {
-                    self.pending.insert(object, entry);
-                }
+            let base = self.base.get(&object).cloned();
+            let waits = base.is_none();
+            // What was made in play never gets a base: its entry stands on its own until one comes.
+            let base = base.unwrap_or_default();
+            let now = entry.apply(&base);
+            if now != base {
+                self.changed.insert(object, now);
             }
+            if waits {
+                self.pending.insert(object, entry);
+            }
+            self.dirty.insert(object);
+        }
+    }
+
+    /// What came out of the container `from` lies on its own as `piece` (it broke): still its owner's, neither locked nor trapped.
+    /// Saved as a change, for an object made in play has no content base.
+    pub fn pass_on(&mut self, from: PlacementId, piece: PlacementId) {
+        let Some(ownership) = self.get(from).map(|l| Ownership::contents_of(&l.ownership)) else { return };
+        if ownership != Ownership::default() {
+            self.set(piece, ObjectLaw { ownership, ..ObjectLaw::default() });
         }
     }
 
     /// Host only: `object`'s law becomes `law`; equal to its base, the change goes.
     pub(crate) fn set(&mut self, object: PlacementId, law: ObjectLaw) {
+        self.pending.remove(&object);
         if self.base.get(&object) == Some(&law) {
             self.changed.remove(&object);
         } else {
@@ -492,6 +503,15 @@ pub struct ItemTaken {
     pub currency: bool,
 }
 
+/// The game, once an object is destroyed for good and someone did it: the host derives ownership and the offence.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ObjectBroken {
+    pub object: PlacementId,
+    pub culprit: UserKey,
+    /// The value destroyed: the object and what was lost in it (the offence's argument).
+    pub value: i32,
+}
+
 /// The game, after any change of what a player holds of `item` (sold, dropped, used).
 #[derive(Message, Clone, Debug, PartialEq, Eq)]
 pub struct HeldChanged {
@@ -607,6 +627,7 @@ pub enum CrimeHostSystems {
 pub struct CrimeHostPlugin;
 
 impl Plugin for CrimeHostPlugin {
+    #[allow(clippy::too_many_lines)] // one registration list
     fn build(&self, app: &mut App) {
         app.init_resource::<CrimeHostSettings>()
             .init_resource::<CrimeHostRules>()
@@ -620,6 +641,7 @@ impl Plugin for CrimeHostPlugin {
             .add_message::<CrimeCommand>()
             .add_message::<ItemTaken>()
             .add_message::<HeldChanged>()
+            .add_message::<ObjectBroken>()
             .add_message::<StolenConfiscated>()
             .add_message::<LockChanged>()
             .add_message::<TrapSprung>()
@@ -673,6 +695,7 @@ impl Plugin for CrimeHostPlugin {
                     apply_locks,
                     crate::challenge::open_sessions,
                     crate::challenge::step_sessions,
+                    file_broken.run_if(on_message::<ObjectBroken>),
                     apply_takes,
                 )
                     .chain()
@@ -841,31 +864,58 @@ pub(crate) fn file_lock_offences(
     tick: u64,
     out: &mut MessageWriter<OffenceAttempted>,
 ) {
-    let OwnershipVerdict::Owned { owner, victim } = view.owned_for(rules.owners.as_ref(), player, &before.ownership)
-    else {
-        return;
-    };
+    let attempt = |kind: &RecordId| offence_on(rules, view, player, object, &before.ownership, kind, 0, tick);
+    if is_trespass(before, true) {
+        out.write_batch(attempt(&rules.offences.trespass));
+    }
+    if outcome.is_some_and(|o| is_vandalism(o, true)) {
+        out.write_batch(attempt(&rules.offences.vandalism));
+    }
+}
+
+/// The offence of `kind` on `object`; `None` when it is nobody's, or free to `player`.
+#[allow(clippy::too_many_arguments)]
+fn offence_on(
+    rules: &CrimeHostRules,
+    view: &CrimeView,
+    player: &CrimePlayer,
+    object: PlacementId,
+    ownership: &Ownership,
+    kind: &RecordId,
+    arg: i32,
+    tick: u64,
+) -> Option<OffenceAttempted> {
+    let OwnershipVerdict::Owned { owner, victim } = view.owned_for(rules.owners.as_ref(), player, ownership) else { return None };
     let faction = match owner {
         OwnerKey::Faction(f) => Some(f),
         OwnerKey::Actor(_) => None,
     };
-    let attempt = |kind: &RecordId| OffenceAttempt {
+    Some(OffenceAttempted(OffenceAttempt {
         offender: player.id,
         kind: kind.clone(),
         victim,
         subject: Some(object),
         item: None,
-        arg: 0,
-        faction: faction.clone(),
+        arg,
+        faction,
         victim_aware: false,
         place: player.place.clone(),
         tick,
-    };
-    if is_trespass(before, true) {
-        out.write(OffenceAttempted(attempt(&rules.offences.trespass)));
-    }
-    if outcome.is_some_and(|o| is_vandalism(o, true)) {
-        out.write(OffenceAttempted(attempt(&rules.offences.vandalism)));
+    }))
+}
+
+/// Vandalism of what players broke, once per [`ObjectBroken`] (an actor's break files none, as its blows: `LW10`).
+#[allow(clippy::needless_pass_by_value)] // system params
+pub(crate) fn file_broken(
+    mut broken: MessageReader<ObjectBroken>,
+    (laws, view, rules): (Res<ObjectLaws>, Res<CrimeView>, Res<CrimeHostRules>),
+    tick: Res<InteractionTick>,
+    mut out: MessageWriter<OffenceAttempted>,
+) {
+    for b in broken.read() {
+        let UserKey::Player(key) = b.culprit else { continue };
+        let (Some(player), Some(law)) = (view.by_key(key), laws.get(b.object)) else { continue };
+        out.write_batch(offence_on(&rules, &view, player, b.object, &law.ownership, &rules.offences.vandalism, b.value, tick.0.0));
     }
 }
 

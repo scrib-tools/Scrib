@@ -1,4 +1,4 @@
-//! The navmesh bake (`docs/specs/nav.md` "Bake", NV4a): three `sf_bake` steps over the adapter's
+//! The navmesh bake (`docs/specs/nav.md` "Bake", NV4a): two `sf_bake` steps over the adapter's
 //! [`NavGeometrySource`], backend-agnostic (the host passes a [`NavBackend`]; the game uses
 //! `sf_nav_recast`). Bevy-free.
 //!
@@ -12,19 +12,16 @@
 //!   shares the store's one empty object and the runtime skips it.
 //! - **`nav.links`**, subject worldspace: the source's off-mesh links and door approach points,
 //!   sorted ([`NavLinks`]).
-//! - **`nav.coarse`**, subject (worldspace, class): the coarse graph ([`CoarseGraph`]) from the
-//!   worldspace's tile products (planned inputs, so the scheduler bakes tiles first) and its links:
-//!   one entrance node per run of tile-border portal edges per connected polygon set (HPA*,
-//!   Botea et al. 2004), door approach nodes, and straight-line costs between nodes of one
-//!   connected set and across matching entrances. **Stub until NV12**: costs are meters, not
-//!   Detour path lengths times area costs.
 //! - **`nav.routes`**, subject worldspace ([`routes`]): the route graph
 //!   ([`sf_nav::RouteGraph`]) from the adapter's [`RouteSource`], on its own [`RouteBake`] (no
 //!   backend needed).
 //!
-//! Parallelism is `sf_bake`'s: every tile is its own product on the rayon pool.
+//! Parallelism is `sf_bake`'s: every tile is its own product on the rayon pool. A game that builds
+//! single tiles while it runs uses [`TileBuilder`] ([`builder`]).
 
-mod coarse;
+pub mod builder;
+#[cfg(test)]
+mod builder_tests;
 pub mod links;
 #[cfg(test)]
 mod links_tests;
@@ -34,14 +31,16 @@ mod routes_tests;
 #[cfg(test)]
 mod tests;
 
+pub use builder::{BuiltTile, TileBuilder, TileStatus};
 pub use routes::{
     ROUTES, RouteBake, RouteDoorEnd, RouteInput, RouteInputEdge, RouteInputNode, RouteSource,
     decode_routes, default_route_build_rules, route_build_rules,
 };
 
+use std::ops::RangeInclusive;
 use std::sync::Arc;
 
-use glam::{Vec2, Vec3};
+use glam::Vec2;
 use serde::{Deserialize, Serialize};
 use sf_bake::{BakeError, Baker, PlanCx, ProductKey, RunCx, Step};
 use sf_coords::WorldPos;
@@ -54,7 +53,6 @@ use sf_world::WorldspaceId;
 /// Step ids.
 pub const TILES: &str = "nav.tiles";
 pub const LINKS: &str = "nav.links";
-pub const COARSE: &str = "nav.coarse";
 
 /// A nav region of a worldspace (nav.md "Nav regions"): its origin and the XZ extent, in
 /// region-local meters, that tiles cover.
@@ -156,16 +154,25 @@ impl Shared {
         self.cfg.classes.iter().find(|c| c.class.id == id)
     }
 
+    fn has_tile(&self, key: &TileKey) -> bool {
+        let Some(cfg) = self.class(key.class) else {
+            return false;
+        };
+        let covers = |r: &NavRegion| {
+            let (xs, zs) = tiles_of(r, cfg);
+            r.region == key.region && xs.contains(&key.x) && zs.contains(&key.z)
+        };
+        self.source.regions(&key.ws).iter().any(covers)
+    }
+
     fn tile_keys(&self, ws: &WorldspaceId, cfg: &BuildConfig) -> Vec<TileKey> {
-        let size = cfg.tile_size();
         let mut regions = self.source.regions(ws);
         regions.sort_by_key(|r| r.region);
         let mut keys = Vec::new();
         for r in &regions {
-            let (x0, x1) = tile_range(r.min.x, r.max.x, size);
-            let (z0, z1) = tile_range(r.min.y, r.max.y, size);
-            for x in x0..=x1 {
-                for z in z0..=z1 {
+            let (xs, zs) = tiles_of(r, cfg);
+            for x in xs {
+                for z in zs.clone() {
                     keys.push(TileKey {
                         ws: ws.clone(),
                         class: cfg.class.id,
@@ -191,10 +198,19 @@ impl Shared {
     clippy::cast_possible_truncation,
     reason = "tile indices of a region (≤ 16 km) are small"
 )]
-fn tile_range(min: f32, max: f32, size: f32) -> (i32, i32) {
+fn tile_range(min: f32, max: f32, size: f32) -> RangeInclusive<i32> {
     let lo = (min / size).floor() as i32;
     let hi = ((max / size).ceil() as i32 - 1).max(lo);
-    (lo, hi)
+    lo..=hi
+}
+
+/// The tile columns and rows that cover a region.
+fn tiles_of(r: &NavRegion, cfg: &BuildConfig) -> (RangeInclusive<i32>, RangeInclusive<i32>) {
+    let size = cfg.tile_size();
+    (
+        tile_range(r.min.x, r.max.x, size),
+        tile_range(r.min.y, r.max.y, size),
+    )
 }
 
 fn encode<T: Serialize>(v: &T) -> Result<Vec<u8>, BakeError> {
@@ -233,16 +249,6 @@ pub fn parse_tile_subject(s: &str) -> Option<TileKey> {
     })
 }
 
-/// `nav.coarse` subject: `class/worldspace`.
-pub fn coarse_subject(ws: &WorldspaceId, class: AgentClassId) -> String {
-    format!("{}/{}", class.0, ws.as_str())
-}
-
-fn parse_coarse_subject(s: &str) -> Option<(AgentClassId, WorldspaceId)> {
-    let (class, ws) = s.split_once('/')?;
-    Some((AgentClassId(class.parse().ok()?), WorldspaceId::new(ws)))
-}
-
 /// The navmesh bake: registers its steps on a [`Baker`] and names the products to bake.
 #[derive(Clone)]
 pub struct NavBake(Arc<Shared>);
@@ -272,8 +278,7 @@ impl NavBake {
     pub fn register(&self, baker: &mut Baker) {
         baker
             .register(TilesStep(self.0.clone()))
-            .register(LinksStep(self.0.clone()))
-            .register(CoarseStep(self.0.clone()));
+            .register(LinksStep(self.0.clone()));
     }
 
     /// Every tile of `ws` for `class` (over the source's region extents), in subject order.
@@ -283,7 +288,12 @@ impl NavBake {
             .map_or_else(Vec::new, |c| self.0.tile_keys(ws, c))
     }
 
-    /// The products of one class in `worldspaces`: its tiles and coarse graphs.
+    /// Whether `key` is one of [`Self::tile_keys`], without listing them.
+    pub fn has_tile(&self, key: &TileKey) -> bool {
+        self.0.has_tile(key)
+    }
+
+    /// The products of one class in `worldspaces`: its tiles.
     pub fn class_products(
         &self,
         worldspaces: &[WorldspaceId],
@@ -296,7 +306,6 @@ impl NavBake {
                     .iter()
                     .map(|k| ProductKey::new(TILES, tile_subject(k))),
             );
-            keys.push(ProductKey::new(COARSE, coarse_subject(ws, class)));
         }
         keys
     }
@@ -422,69 +431,4 @@ impl Step for LinksStep {
         links.doors.sort_by_key(|d| d.door);
         encode(&links)
     }
-}
-
-struct CoarseStep(Arc<Shared>);
-
-impl CoarseStep {
-    fn cfg(&self, subject: &str) -> Result<(WorldspaceId, &BuildConfig), BakeError> {
-        let bad = |m: &str| BakeError::step(&ProductKey::new(COARSE, subject), m);
-        let (class, ws) = parse_coarse_subject(subject).ok_or_else(|| bad("bad subject"))?;
-        let cfg = self
-            .0
-            .class(class)
-            .ok_or_else(|| bad("no build config for the class"))?;
-        Ok((ws, cfg))
-    }
-}
-
-impl Step for CoarseStep {
-    fn id(&self) -> &'static str {
-        COARSE
-    }
-
-    fn version(&self) -> u32 {
-        1
-    }
-
-    fn plan(&self, subject: &str, cx: &mut PlanCx) -> Result<(), BakeError> {
-        let (ws, cfg) = self.cfg(subject)?;
-        self.0.class_params(cx, cfg)?;
-        let mut regions = self.0.source.regions(&ws);
-        regions.sort_by_key(|r| r.region);
-        cx.param("regions", encode(&regions)?);
-        cx.product(LINKS, ws.as_str());
-        for k in self.0.tile_keys(&ws, cfg) {
-            cx.product(TILES, tile_subject(&k));
-        }
-        Ok(())
-    }
-
-    fn run(&self, subject: &str, cx: &mut RunCx<'_>) -> Result<Vec<u8>, BakeError> {
-        let (ws, cfg) = self.cfg(subject)?;
-        let fail = |m: String| BakeError::step(&ProductKey::new(COARSE, subject), m);
-        let links: NavLinks = postcard::from_bytes(&cx.product(LINKS, ws.as_str())?)
-            .map_err(|e| fail(e.to_string()))?;
-        let mut tiles = Vec::new();
-        for k in self.0.tile_keys(&ws, cfg) {
-            let bytes = cx.product(TILES, &tile_subject(&k))?;
-            if let Some(t) = BakedTile::decode(&bytes).map_err(|e| fail(e.to_string()))? {
-                let blob = self
-                    .0
-                    .backend
-                    .read_tile_blob(&t.blob)
-                    .map_err(|e| nav_err(COARSE, subject, &e))?;
-                tiles.push((k, blob));
-            }
-        }
-        let mut regions = self.0.source.regions(&ws);
-        regions.sort_by_key(|r| r.region);
-        let graph = coarse::build(cfg, &regions, &tiles, &links);
-        encode(&graph)
-    }
-}
-
-/// Region-local position of a world position in `region`.
-fn local(region: &NavRegion, at: WorldPos) -> Vec3 {
-    region.origin.delta_f32(at)
 }

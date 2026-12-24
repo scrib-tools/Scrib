@@ -5,6 +5,8 @@ use sf_world::WorldspaceId;
 
 use crate::node::NodeKey;
 
+/// A texture's averages for one use; subject `<kind>/<path>`.
+pub const TEXTURE_STEP: &str = "lod.texture";
 pub const POLICY_STEP: &str = "lod.policy";
 pub const IMPOSTOR_STEP: &str = "lod.impostor";
 pub const L1_STEP: &str = "lod.l1";

@@ -286,24 +286,36 @@ impl Footer {
         }
         let hints: Vec<(String, String)> =
             verbs(screen, labels, localizer).into_iter().take(HINTS).map(|(a, word)| (glyph(a), word)).collect();
-        // Its nodes are there from the frame after the spawn.
-        if self.hints_seen != hints && nodes.contains(self.hints[0].root) {
-            for (i, hint) in self.hints.iter().enumerate() {
-                if let Ok(mut node) = nodes.get_mut(hint.root) {
-                    show(&mut node, i < hints.len());
-                }
-                if let Some((glyph, word)) = hints.get(i) {
-                    commands.entity(hint.glyph).insert(Text::new(glyph.clone()));
-                    commands.entity(hint.word).insert(Text::new(word.clone()));
-                }
-            }
-            self.hints_seen = hints;
-        }
+        write_hints(commands, nodes, &self.hints, &mut self.hints_seen, hints);
         if self.money_seen != Some(screen.money) {
             self.money_seen = Some(screen.money);
             commands.entity(self.money).insert(Text::new(format!("{} {}", labels.money, screen.money)));
         }
     }
+}
+
+/// Writes the glyphs and words into `hints` and hides the ones left over, on a change (`seen`: what they show).
+pub(crate) fn write_hints(
+    commands: &mut Commands,
+    nodes: &mut Query<&mut Node>,
+    hints: &[Hint],
+    seen: &mut Vec<(String, String)>,
+    words: Vec<(String, String)>,
+) {
+    // Their nodes are there from the frame after the spawn.
+    if *seen == words || !hints.iter().all(|h| nodes.contains(h.root)) {
+        return;
+    }
+    for (i, hint) in hints.iter().enumerate() {
+        if let Ok(mut node) = nodes.get_mut(hint.root) {
+            show(&mut node, i < words.len());
+        }
+        if let Some((glyph, word)) = words.get(i) {
+            commands.entity(hint.glyph).insert(Text::new(glyph.clone()));
+            commands.entity(hint.word).insert(Text::new(word.clone()));
+        }
+    }
+    *seen = words;
 }
 
 /// The glyph of an action's key on the device in use.
@@ -395,7 +407,7 @@ pub(crate) fn spawn_key(commands: &mut Commands, parent: Entity, colors: &Screen
     (plate, text(commands, plate, "sf-carry-glyph", SMALL, colors.ink))
 }
 
-fn spawn_hint(commands: &mut Commands, footer: Entity, colors: &ScreenColors) -> Hint {
+pub(crate) fn spawn_hint(commands: &mut Commands, footer: Entity, colors: &ScreenColors) -> Hint {
     let root = row(
         commands,
         footer,

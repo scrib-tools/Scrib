@@ -144,13 +144,13 @@ mod tests {
             let tunables = app.world().resource::<Tunables>();
             assert_eq!(tunables.get(tunables.id(key).unwrap()), &Value::Str(pick.into()));
         }
-        // Every step of the text size is one the tunable takes.
-        for percent in [75, 125, 150, 100] {
+        // Every step of the text size and the interface size is one the tunable takes.
+        for (key, percent) in ["ui.size.text", "ui.size.interface"].into_iter().flat_map(|key| [75, 125, 150, 100].map(|percent| (key, percent))) {
             let size = f64::from(percent) / 100.0;
-            app.world_mut().resource_mut::<UiSettingsStore>().0.set("ui.size.text", SettingValue::Float(size)).unwrap();
+            app.world_mut().resource_mut::<UiSettingsStore>().0.set(key, SettingValue::Float(size)).unwrap();
             app.update();
             let tunables = app.world().resource::<Tunables>();
-            assert_eq!(tunables.get(tunables.id("ui.size.text").unwrap()), &Value::Float(size));
+            assert_eq!(tunables.get(tunables.id(key).unwrap()), &Value::Float(size));
         }
         let cell = |app: &App| app.world().resource::<InventoryGridStyle>().quiet_cell;
         assert!((cell(&app) - 84.0).abs() < 1e-6);

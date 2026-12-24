@@ -320,3 +320,11 @@ Reachable: `mw_combat` `tests::roll::the_sword_rolls_by_load_class`; `sf_action_
   (3) Does the body draw, hold, let go and turn to you believably? (4) Close by it backs off and shoots on: is that the enemy you want for now?
 - Known: it shoots into the wall (no look first), its draw has no sound, no arrow lies on the string. Out of arrows it runs up and swings the bow.
 - Log: `shot: <arrow> flies at <n> m/s`, then `ends: Character(CharacterId(1))`. Reach: `archer_tests.rs` over the real level file.
+
+## CB-WORDS: spells made of words (magic.md M1)
+
+- `bevyrrowind scene level-spell-words` (14:00, clear, camera `range`; the scene turns `magic.words.enabled` and `magic.bolt.enabled` on, both stay off in the game).
+- Do: X casts Ember Dart; pick Great Ember, Mending Breath (hold X) and Ember Ward with the next-spell key or in the magic window. First cast in peace; then switch the attacker on the left on, on the panel (Insert, "Attacker"), and be struck with and without Ember Ward. "Fill" on the panel (Insert) gives magicka and health back.
+- Known: the arm keeps its own time, so Great Ember leaves after the arm is down (M3); no sound of their own yet.
+- Is each way of casting clear? Does the ward answer whoever strikes you? Do you understand when a cast was broken?
+- Reachable: `mw_exterior_bevy` `level/known_tests.rs` `the_spell_words_level_teaches_its_four_spells`, `level/spell_words_tests.rs` (bolt, attacker, ward, costs); `mw_rpg_bevy` `cast/words_tests.rs`.

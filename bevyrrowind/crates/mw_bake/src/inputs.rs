@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::UNIX_EPOCH;
 
 use mw_install::MorrowindInstall;
-use sf_bake::{BakeError, Digest, FileHashMemo, Inputs, StatKey};
+use sf_bake::{BakeError, Digest, FileHashMemo, HashedFile, Inputs, StatKey};
 use sf_records::{RecordDb, RecordError, RecordId};
 use sf_vfs::{Vfs, VfsPath};
 
@@ -103,10 +103,14 @@ fn vfs_path(path: &str) -> Result<VfsPath, BakeError> {
 
 impl Inputs for VfsInputs {
     fn file_fingerprint(&self, path: &str) -> Result<Option<Digest>, BakeError> {
+        Ok(self.hash_file(path)?.map(|(fp, _)| fp))
+    }
+
+    fn hash_file(&self, path: &str) -> Result<Option<HashedFile>, BakeError> {
         if path.starts_with(VIRTUAL_ROOT) {
             let Some(real) = self.library_file(path) else { return Ok(None) };
             let key = FileHashMemo::stat_file("library", &real.to_string_lossy(), &real)?;
-            return Ok(Some(self.memo.fingerprint(key, || fs::read(&real))?));
+            return Ok(Some(self.memo.hash(key, || fs::read(&real))?));
         }
         let Ok(vpath) = VfsPath::new(path) else { return Ok(None) };
         let Some(index) = self.vfs.resolve(&vpath) else { return Ok(None) };
@@ -121,10 +125,12 @@ impl Inputs for VfsInputs {
         } else {
             None
         };
-        Ok(Some(match key {
-            Some(key) => self.memo.fingerprint(key, read)?,
+        Ok(Some(if let Some(key) = key {
+            self.memo.hash(key, read)?
+        } else {
             // A source without stats (in-memory): hash every time.
-            None => Digest::of(&read()?),
+            let bytes = read()?;
+            (Digest::of(&bytes), Some(bytes))
         }))
     }
 

@@ -48,6 +48,8 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
 - **Arrivals** (door, trip, load, first spawn): `mw_player_bevy/src/lib.rs` `await_ground` holds the body until the collision is in, then puts it on
   the ground. Nothing below at all: the nearest ground in sight within 32 m (`near_ground`), else once back to where the player last stood
   (`ArrivalSpot`), else any ground near (BG-33). Falls into the void come back through the same path (`guard_fall`).
+  Both guards run before the fade's cut (`add_ground_guards`), and the body stays held while a travel is still queued
+  (`FadeTransition::travel_ahead`). Collision still loading is waited for up to 30 s before it counts as no ground.
 - **Player feel**: `bevyrrowind/crates/mw_player_bevy/src/feel.rs:15-33` (accel half-life 0.07 s, brake 0.05 s,
   turn 720/1080/480/540 deg/s walk/run/sprint/sneak, gravity 18). `avatar.rs:213-289` feeds the graph (parameters,
   drive, foot probes) from the **drawn** root; velocity is a finite difference of the drawn root (`:230-252`,
@@ -66,8 +68,9 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   the maths in `sf_camera/src/eye.rs` (eye on the head joint, steadied, pushed off walls) and `feel.rs` (landing dip, roll, push,
   footfall pulse, wider view, arms lag), the shell in `sf_camera_bevy/src/lib.rs` `update_rig`, the player host in
   `mw_player_bevy/src/fp_eye.rs` and `fp_feel.rs`. Steps per frame: `RunFixedMainLoop` Gather: `combat.rs` `face_view` sets
-  `Command::turn_with_view` in first person; `FixedUpdate`: `fp_eye::tune_facing` writes `move.view.*`, `sf_action` `step.rs`
-  `view_facing` (after `lock_facing`) turns the body to the view, then `fp_feel::landings` reads the fall; `Update`: `tune`,
+  `Command::turn_with_view` in first person; `FixedUpdate`: `camera_tune::tune_bodies` writes `move.view.*` before anyone commands (a fighter then sets its own turn limit for the tick), `sf_action` `step.rs`
+  `view_facing` (after `lock_facing`) turns the body to the view, then `fp_feel::landings` reads the fall; `Update`: `camera_tune::tune`
+  (only when the store changed or a camera came),
   `near_plane`, and `CameraSystems::Fov` in `sf_camera_bevy`; `PostUpdate`: `lag_arms` (after `AnimSystems::Evaluate`, before `Apply`), `fp_eye::anchor` and
   `fp_feel::foot_plants` (after `Apply`), then `CameraSystems::Rig` `update_rig` (layers added to the eye, then the wall probe,
   roll into the rotation). Spec `superfargoth/docs/specs/first-person-eye.md`; look level `level-first-person` (FP-4).
@@ -220,7 +223,7 @@ running move, draw or sheathe before it changes (`Wielded`). `defense.rs` `refre
 chop, slash and thrust numbers while `mw.combat.weapon_damage.enabled` is on (default; off: a flat 10).
 A creature's own attack deals a value inside its record's range for that attack, even over the range and picked per swing (`NaturalAttacks`, `Contact::luck`; the hit row's `kind` `attack1`..`attack3` in
 `creature.ron` names the range) while `mw.combat.creature_damage.enabled` is on (default).
-- **Look and lens settings**: `sf_camera/src/player.rs` (`camera.look.*`, `camera.fov_deg`) -> `mw_player_bevy/src/player_view.rs` `tune` ->
+- **Look and lens settings**: `sf_camera/src/player.rs` (`camera.look.*`, `camera.fov_deg`) -> `mw_player_bevy/src/camera_tune.rs` `tune` ->
   `sf_camera_bevy` `LookInput` (scales on `LookDevice` bindings, up/down on the look action) and `ComfortSettings::fov_world`.
   `CameraSystems::Fov` is the one writer of a player camera's `Projection` fov: the setting, wider with speed (camera.md "Player view settings").
 

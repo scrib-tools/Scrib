@@ -6,7 +6,7 @@
 //!   container whatever the file is named, PNG and BMP by their signature (`image::guess_format`),
 //!   TGA (it has none) by its extension.
 //! - **Block-compressed** DDS (legacy `FourCC` and DX10 header) and KTX2, BC1-BC5 and BC7: parsed
-//!   and decoded by the framework ([`sf_texture::read_source`], [`sf_texture::decode_level`]), the
+//!   and decoded by the framework ([`sf_texture::read_source`], [`sf_texture::decode_every`]), the
 //!   reader the texture cook's rewrap uses, so whatever rewraps also decodes when it has to be
 //!   cooked instead (a BC7 normal that needs its Y flipped, a BC4 used as colour). Level 0 need not
 //!   be whole blocks (the cook decides what to do with an unaligned size).
@@ -32,7 +32,7 @@
 
 use ddsfile::{Dds, DxgiFormat};
 use ktx2::Format;
-use sf_texture::{decode_level, read_source};
+use sf_texture::{decode_every, read_source};
 
 /// Extensions that may replace a texture reference, in preference order
 /// (`sf_vfs::Vfs::resolve_preferring`). `dds` first is the original engine's
@@ -60,8 +60,19 @@ const PALETTE_LEN: usize = 1024;
 /// Decodes the first mip of `bytes`; `path`'s extension names the format only when the bytes don't
 /// (TGA).
 pub fn decode_rgba(path: &str, bytes: &[u8]) -> Result<Rgba8, String> {
+    decode_strided(path, bytes, |_| 1)
+}
+
+/// Every `stride(texel count)`-th texel of the first mip, in row order from the first. The containers of large textures
+/// (DDS, KTX2) decode only those.
+pub fn decode_texels(path: &str, bytes: &[u8], stride: fn(usize) -> usize) -> Result<Vec<u8>, String> {
+    Ok(decode_strided(path, bytes, stride)?.rgba)
+}
+
+/// [`decode_rgba`], `rgba` holding only every `stride(texel count)`-th texel.
+fn decode_strided(path: &str, bytes: &[u8], stride: fn(usize) -> usize) -> Result<Rgba8, String> {
     if bytes.starts_with(DDS_MAGIC) || bytes.starts_with(KTX2_MAGIC) {
-        return decode_gpu_container(bytes);
+        return decode_gpu_container(bytes, stride);
     }
     let ext = path.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
     let format = match image::guess_format(bytes) {
@@ -73,18 +84,25 @@ pub fn decode_rgba(path: &str, bytes: &[u8]) -> Result<Rgba8, String> {
         },
     };
     let img = image::load_from_memory_with_format(bytes, format).map_err(|e| e.to_string())?.into_rgba8();
-    Ok(Rgba8 { width: img.width(), height: img.height(), rgba: img.into_raw() })
+    let (width, height) = (img.width(), img.height());
+    let mut rgba = img.into_raw();
+    let stride = stride(rgba.len() / 4);
+    if stride > 1 {
+        rgba = rgba.as_chunks::<4>().0.iter().step_by(stride).flatten().copied().collect();
+    }
+    Ok(Rgba8 { width, height, rgba })
 }
 
 /// A DDS or KTX2 file: block-compressed through the framework's reader, else uncompressed.
-fn decode_gpu_container(bytes: &[u8]) -> Result<Rgba8, String> {
+fn decode_gpu_container(bytes: &[u8], stride: fn(usize) -> usize) -> Result<Rgba8, String> {
     if let Some(source) = read_source(bytes).map_err(|reason| format!("{reason:?}"))? {
         let (width, height) = (source.width, source.height);
-        let rgba = decode_level(source.format, source.levels[0], width, height);
+        let stride = stride(width as usize * height as usize);
+        let rgba = decode_every(source.format, source.levels[0], width, height, stride);
         return Ok(Rgba8 { width, height, rgba });
     }
     // `read_source` turned away cubemaps, volumes, arrays and supercompression already.
-    if bytes.starts_with(DDS_MAGIC) { decode_dds(bytes) } else { decode_ktx2(bytes) }
+    if bytes.starts_with(DDS_MAGIC) { decode_dds(bytes, stride) } else { decode_ktx2(bytes, stride) }
 }
 
 /// An uncompressed texel layout: bytes a texel (little-endian) and the bit mask of R, G, B, A
@@ -222,32 +240,32 @@ const KTX2_LAYOUTS: [(Format, Layout); 21] = [
     (Format::B4G4R4A4_UNORM_PACK16, Layout::rgba(2, 0xf0, 0x0f00, 0xf000, 0xf)),
 ];
 
-fn decode_dds(bytes: &[u8]) -> Result<Rgba8, String> {
+fn decode_dds(bytes: &[u8], stride: fn(usize) -> usize) -> Result<Rgba8, String> {
     let dds = Dds::read(bytes).map_err(|e| e.to_string())?;
     let (width, height) = (dds.get_width(), dds.get_height());
     if let Some(header10) = &dds.header10 {
         let format = header10.dxgi_format;
         let layout = dxgi_layout(format).ok_or_else(|| format!("unsupported DDS format {format:?}"))?;
-        return unpack(layout, bytes.get(DX10_DATA..).unwrap_or_default(), width, height);
+        return unpack(layout, bytes.get(DX10_DATA..).unwrap_or_default(), width, height, stride);
     }
     let flags = bytes.get(80..84).map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
     if flags & DDPF_PALETTEINDEXED8 != 0 {
-        return decode_p8(bytes.get(DDS_DATA..).unwrap_or_default(), width, height);
+        return decode_p8(bytes.get(DDS_DATA..).unwrap_or_default(), width, height, stride);
     }
-    unpack(legacy_layout(bytes)?, bytes.get(DDS_DATA..).unwrap_or_default(), width, height)
+    unpack(legacy_layout(bytes)?, bytes.get(DDS_DATA..).unwrap_or_default(), width, height, stride)
 }
 
 /// A P8 DDS's payload: the palette, then one index a texel.
-fn decode_p8(data: &[u8], width: u32, height: u32) -> Result<Rgba8, String> {
+fn decode_p8(data: &[u8], width: u32, height: u32, stride: fn(usize) -> usize) -> Result<Rgba8, String> {
     let texels = texel_count(width, height)?;
     let (Some(palette), Some(indices)) = (data.get(..PALETTE_LEN), data.get(PALETTE_LEN..PALETTE_LEN + texels)) else {
         return Err("truncated P8 DDS".into());
     };
-    let rgba = indices.iter().flat_map(|&i| palette[usize::from(i) * 4..][..4].iter().copied()).collect();
+    let rgba = indices.iter().step_by(stride(texels)).flat_map(|&i| palette[usize::from(i) * 4..][..4].iter().copied()).collect();
     Ok(Rgba8 { width, height, rgba })
 }
 
-fn decode_ktx2(bytes: &[u8]) -> Result<Rgba8, String> {
+fn decode_ktx2(bytes: &[u8], stride: fn(usize) -> usize) -> Result<Rgba8, String> {
     let reader = ktx2::Reader::new(bytes).map_err(|e| format!("KTX2: {e:?}"))?;
     let header = reader.header();
     let format = header.format.ok_or("KTX2 without a vkFormat")?;
@@ -257,7 +275,7 @@ fn decode_ktx2(bytes: &[u8]) -> Result<Rgba8, String> {
         .map(|(_, layout)| *layout)
         .ok_or_else(|| format!("unsupported KTX2 format {format:?}"))?;
     let level = reader.levels().next().ok_or("KTX2 without levels")?;
-    unpack(layout, level.data, header.pixel_width, header.pixel_height.max(1))
+    unpack(layout, level.data, header.pixel_width, header.pixel_height.max(1), stride)
 }
 
 fn texel_count(width: u32, height: u32) -> Result<usize, String> {
@@ -268,10 +286,11 @@ fn texel_count(width: u32, height: u32) -> Result<usize, String> {
 }
 
 /// Level 0 of `layout` texels, rows tightly packed.
-fn unpack(layout: Layout, data: &[u8], width: u32, height: u32) -> Result<Rgba8, String> {
-    let need = texel_count(width, height)?.checked_mul(layout.bytes).ok_or("texture too large")?;
+fn unpack(layout: Layout, data: &[u8], width: u32, height: u32, stride: fn(usize) -> usize) -> Result<Rgba8, String> {
+    let texels = texel_count(width, height)?;
+    let need = texels.checked_mul(layout.bytes).ok_or("texture too large")?;
     let data = data.get(..need).ok_or_else(|| format!("truncated texture: {} of {need} bytes", data.len()))?;
-    let rgba = data.chunks_exact(layout.bytes).flat_map(|px| layout.texel(px)).collect();
+    let rgba = data.chunks_exact(layout.bytes).step_by(stride(texels)).flat_map(|px| layout.texel(px)).collect();
     Ok(Rgba8 { width, height, rgba })
 }
 

@@ -51,6 +51,9 @@ use crate::shot::ShotsInFlight;
 
 #[path = "archer_people_tests.rs"]
 mod people;
+#[allow(clippy::default_trait_access, clippy::needless_for_each)] // test fixtures
+#[path = "prop_attack_tests.rs"]
+mod props;
 #[path = "throw_tests.rs"]
 mod throw;
 
@@ -94,6 +97,7 @@ fn records() -> Arc<RecordDb> {
         person.inventory = carries.iter().map(|&(count, item)| (count, item.to_owned().into())).collect();
         db.define(src, RecordId::new(id), person).unwrap();
     }
+    props::define(&mut db, src);
     let shipped = mw_base::GAME.text("records/projectiles.ron");
     let outcome = sf_records::apply_record_file(&mut db, src, &shipped, RecordFormat::Ron).unwrap();
     assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);

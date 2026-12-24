@@ -16,7 +16,7 @@ use crate::arrest::{ArrestRequest, CrimeArrestSettings, CrimeArrests, CrimeJuris
 use crate::challenge::{ChallengeInputSent, ChallengeLeave, ChallengeSessions};
 use crate::concern::{CrimeConcernSettings, CrimeConcerns};
 use crate::decay::CrimeDecayClock;
-use crate::host::{CrimeCommand, CrimeView, GateWork, HeldChanged, ItemTaken, LockRequest, ObjectLaws, StolenConfiscated};
+use crate::host::{CrimeCommand, CrimeView, GateWork, HeldChanged, ItemTaken, LockRequest, ObjectBroken, ObjectLaws, StolenConfiscated};
 use crate::jail::{CrimeSentences, JailRequest};
 use crate::pursuit::{CrimePursuits, LawEnforcer};
 use crate::reports::{CrimeLaw, LawCommand, LawEffect, OffenceAssessed, ReportUpdate};
@@ -41,9 +41,10 @@ pub(crate) struct Inputs<'w> {
     taken: Res<'w, Messages<ItemTaken>>,
     held: Res<'w, Messages<HeldChanged>>,
     confiscated: Res<'w, Messages<StolenConfiscated>>,
+    broken: Res<'w, Messages<ObjectBroken>>,
 }
 
-/// Lock work, takes, an open session, a new day (cooling), or a saved law whose player is not here yet.
+/// Lock work, takes, something broken, an open session, a new day (cooling), or a saved law whose player is not here yet.
 pub(crate) fn apply_awake(
     m: Inputs,
     work: Res<GateWork>,
@@ -55,7 +56,7 @@ pub(crate) fn apply_awake(
     day.replace(view.day) != Some(view.day)
         || !(work.is_empty() && sessions.is_empty() && held.0.is_empty())
         || !(m.bashed.is_empty() && m.locks.is_empty() && m.commands.is_empty() && m.leaves.is_empty())
-        || !(m.hands.is_empty() && m.taken.is_empty() && m.held.is_empty() && m.confiscated.is_empty())
+        || !(m.hands.is_empty() && m.taken.is_empty() && m.held.is_empty() && m.confiscated.is_empty() && m.broken.is_empty())
 }
 
 /// An open report, an assessed offence, a law command, or a walk to end.

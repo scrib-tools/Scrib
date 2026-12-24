@@ -56,6 +56,8 @@ mod spike;
 #[cfg(test)]
 mod cook_tests;
 #[cfg(test)]
+mod cook_pieces_tests;
+#[cfg(test)]
 mod character_tests;
 #[cfg(test)]
 mod carry_tests;

@@ -33,7 +33,7 @@ use crate::walkers::WalkerContent;
 
 /// Adds the rule (called by [`crate::fight_sight::add`]).
 pub(crate) fn add(app: &mut App) {
-    app.add_systems(FixedUpdate, (flee_by_rating.after(answer_hits).before(start_flights).in_set(AiCombatSystems), end_flights_of_the_dead.after(AiCombatSystems)))
+    app.add_systems(FixedUpdate, (flee_by_rating.after(answer_hits).before(start_flights).in_set(AiCombatSystems), end_flights_of_the_dead.after(AiCombatSystems).run_if(any_match_filter::<(With<Dead>, With<AiFlight>)>)))
         .add_observer(end_fights_of_the_dead);
 }
 

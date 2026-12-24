@@ -202,7 +202,17 @@ impl ScriptLocals {
 
     /// Writes object `key`'s local `name`; `false`: its script declares none.
     pub(super) fn set_object_local(&mut self, key: LocalKey, name: &RecordId, value: f32) -> bool {
+        self.store_object_local(key, name, f64::from(value))
+    }
+
+    /// [`Self::set_object_local`] for a value that was a local before: a long keeps every digit.
+    pub(super) fn store_object_local(&mut self, key: LocalKey, name: &RecordId, value: f64) -> bool {
         self.objects.set(&self.declared, key, name.as_str(), value)
+    }
+
+    /// Object `key`'s script and every local of it by name; `None`: it has no script.
+    pub(super) fn object_locals(&self, key: LocalKey) -> Option<(String, Vec<(String, f64)>)> {
+        self.objects.all(&self.declared, key)
     }
 }
 

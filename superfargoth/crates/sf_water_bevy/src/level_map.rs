@@ -3,8 +3,8 @@
 //! `Rgba32Float` = (level, ground, weight, mesh share) relative to the sea level uniform, channel B
 //! `Rgba16Float` = (flow x, flow z, foam, sea share `S`). The compose pass writes the sea's default
 //! texel (weight 0: the sea's analytic function answers; ground from the sea's shore field until the
-//! terrain's base height is an input, C2) over the strips a move leaves dirty, carries each moved
-//! level's texels toroidally (`LevelMapLayout::toroidal_shift`), and then runs the registered
+//! terrain's base height is an input, C2) over the strips a move leaves dirty (a texel
+//! still in the window keeps its texture address, `LevelMapLayout::address`), and then runs the registered
 //! [`LevelMapInput`] passes in ascending priority (live inputs such as the shore window, M3).
 //!
 //! The render graph runs it before the water draw (`rust` `Core3d`: after the FFT, before the reacting
@@ -24,8 +24,8 @@ use bevy_render::diagnostic::RecordDiagnostics;
 use bevy_render::render_asset::RenderAssets;
 use bevy_render::render_resource::binding_types::{sampler, texture_2d, texture_storage_2d_array, uniform_buffer};
 use bevy_render::render_resource::{
-    BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, BindingResource, CachedComputePipelineId, ComputePassDescriptor, ComputePipelineDescriptor, Extent3d, Origin3d, PipelineCache, SamplerBindingType, ShaderStages, ShaderType, StorageTextureAccess, TexelCopyTextureInfo, TextureAspect, TextureDescriptor,
-    TextureDimension, TextureFormat, TextureSampleType, TextureUsages, TextureView, TextureViewDescriptor, UniformBuffer,
+    BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, BindingResource, CachedComputePipelineId, ComputePassDescriptor, ComputePipelineDescriptor, PipelineCache, SamplerBindingType, ShaderStages, ShaderType, StorageTextureAccess,
+    TextureFormat, TextureSampleType, TextureView, UniformBuffer,
 };
 use bevy_render::renderer::{RenderContext, RenderDevice, RenderQueue, ViewQuery};
 use bevy_render::texture::GpuImage;
@@ -39,6 +39,8 @@ use crate::{WaterCamera, WaterFrame, WaterImages, WaterParams};
 
 /// Levels the uniform's origin table holds (the `water.level_map.levels` maximum).
 pub const MAX_LEVELS: usize = 14; // tunables: const (format: the uniform's array bound, the tunables' maximum)
+/// Step of the z address in the uniform's packed address: over the `texels` maximum, exact in f32.
+const ADDRESS_Z: u32 = 4096; // tunables: const (format: `map_address` in the shaders)
 /// Compute workgroup side of both kernels (`water_level_map.wesl`).
 const WORKGROUP: u32 = 8; // tunables: const (format: the shader's `@workgroup_size`)
 
@@ -88,10 +90,37 @@ pub struct LevelMapFrame {
 /// The compose pass's uniform (`water_level_map.wesl` `LevelMapUniform`).
 #[derive(Clone, Copy, Debug, PartialEq, ShaderType)]
 pub struct LevelMapUniform {
-    /// Per level: render-space XZ of the low corner of local texel (0, 0), its texel size in metres, its side in metres.
+    /// Per level: render-space XZ of the low corner of local texel (0, 0), its texel size in metres, and the
+    /// texture address of that texel as x + [`ADDRESS_Z`] z.
     pub origins: [Vec4; MAX_LEVELS],
     /// (levels, texels, finest m, sea level render-space Y).
     pub shape: Vec4,
+}
+
+impl LevelMapUniform {
+    /// The texture address of local texel `cell` at `level`: the twin of the shaders' `map_address`.
+    #[must_use]
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // whole numbers, 0..ADDRESS_Z squared
+    pub fn address(&self, level: u32, cell: [u32; 2]) -> [u32; 2] {
+        let (packed, n) = (self.origins[level as usize].w as u32, self.shape.y as u32);
+        [(cell[0] + packed % ADDRESS_Z) % n, (cell[1] + packed / ADDRESS_Z) % n]
+    }
+
+    /// A read-back of one channel (every level, `texel_bytes` a texel, tight rows) in the order of the local texels.
+    #[must_use]
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // whole numbers
+    pub fn local_order(&self, stored: &[u8], texel_bytes: usize) -> Vec<u8> {
+        let (levels, n) = (self.shape.x as u32, self.shape.y as u32);
+        let mut out = Vec::with_capacity(stored.len());
+        for level in 0..levels {
+            for (z, x) in (0..n).flat_map(|z| (0..n).map(move |x| (z, x))) {
+                let [ax, az] = self.address(level, [x, z]);
+                let at = ((level * n + az) * n + ax) as usize * texel_bytes;
+                out.extend_from_slice(&stored[at..at + texel_bytes]);
+            }
+        }
+        out
+    }
 }
 
 /// One strip's job (`water_level_map.wesl` `LevelMapStrip`).
@@ -99,13 +128,6 @@ pub struct LevelMapUniform {
 pub(crate) struct LevelMapStrip {
     /// (level, axis: 0 = X, 1 = Z, start, count).
     pub(crate) job: UVec4,
-}
-
-/// One moved level's shift (`water_level_map.wesl` `LevelMapShift`).
-#[derive(Clone, Copy, Debug, PartialEq, ShaderType)]
-pub(crate) struct LevelMapShift {
-    /// (level, delta x texels, delta z texels, 0).
-    pub(crate) job: bevy_math::IVec4,
 }
 
 /// What an input's `prepare` gives back for this frame: its bind group and compute dispatch size in workgroups.
@@ -200,49 +222,11 @@ pub fn add_level_map_input(app: &mut App, input: LevelMapInput) {
 #[derive(Resource)]
 pub(crate) struct LevelMapShader(pub Handle<Shader>);
 
-/// The map's scratch textures: one layer each, copied from the level being shifted (a texture cannot be
-/// sampled and written in one pass). The map's own channels A and B are the GPU textures of the Bevy images
-/// `WaterImages::level_map_a/b` (M4, so the water draw's material binds the same textures the map writes).
-struct MapBuffers {
-    /// One layer each, copied from the level being shifted.
-    a: bevy_render::render_resource::Texture,
-    a_view: TextureView,
-    b: bevy_render::render_resource::Texture,
-    b_view: TextureView,
-}
-
-impl MapBuffers {
-    #[allow(clippy::similar_names)]
-    fn new(device: &RenderDevice, layout: LevelMapLayout) -> Self {
-        let scratch_usage = TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST;
-        let flat = |label: &str, format: TextureFormat| {
-            let texture = device.create_texture(&TextureDescriptor {
-                label: Some(label),
-                size: Extent3d { width: layout.texels, height: layout.texels, depth_or_array_layers: 1 },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: TextureDimension::D2,
-                format,
-                usage: scratch_usage,
-                view_formats: &[],
-            });
-            let view = texture.create_view(&TextureViewDescriptor::default());
-            (texture, view)
-        };
-        let (a, a_view) = flat("water_level_map_scratch_a", TextureFormat::Rgba32Float);
-        let (b, b_view) = flat("water_level_map_scratch_b", TextureFormat::Rgba16Float);
-        Self { a, a_view, b, b_view }
-    }
-}
-
-/// The map's render-world state: pipelines, the scratch textures, where the map was last composed, and
-/// this frame's work.
+/// The map's render-world state: pipelines, where the map was last composed, and this frame's work.
 #[derive(Resource, Default)]
 pub(crate) struct LevelMapGpu {
     pipeline: Option<CachedComputePipelineId>,
-    shift_pipeline: Option<CachedComputePipelineId>,
     input_pipelines: Vec<CachedComputePipelineId>,
-    buffers: Option<MapBuffers>,
     layout: Option<LevelMapLayout>,
     /// The map images' ids the last composed frame wrote; a change means new, blank textures.
     map_ids: Option<(AssetId<Image>, AssetId<Image>)>,
@@ -250,8 +234,6 @@ pub(crate) struct LevelMapGpu {
     shown: Option<(DVec2, LevelMapLayout)>,
     /// What the still texels were last composed from: a change refreshes the map whole.
     key: Option<StillKey>,
-    /// Moved levels this frame: (level, bind group).
-    shifts: Vec<(u32, BindGroup)>,
     steps: Vec<(BindGroup, [u32; 3])>,
     input_steps: Vec<(usize, BindGroup, [u32; 3])>,
     /// Per input: the eye and the texel rectangles its last work covered (S4).
@@ -329,27 +311,8 @@ pub(crate) fn default_layout() -> BindGroupLayoutDescriptor {
     )
 }
 
-/// The toroidal shift's bind group layout (`group(0)`, bindings 8-12; disjoint from the default's so
-/// both entry points share one shader module).
-pub(crate) fn shift_layout() -> BindGroupLayoutDescriptor {
-    let unfiltered = TextureSampleType::Float { filterable: false };
-    BindGroupLayoutDescriptor::new(
-        "water_level_map_shift",
-        &BindGroupLayoutEntries::with_indices(
-            ShaderStages::COMPUTE,
-            (
-                (8, uniform_buffer::<LevelMapShift>(false)),
-                (9, texture_2d(unfiltered)),
-                (10, texture_storage_2d_array(TextureFormat::Rgba32Float, StorageTextureAccess::WriteOnly)),
-                (11, texture_2d(unfiltered)),
-                (12, texture_storage_2d_array(TextureFormat::Rgba16Float, StorageTextureAccess::WriteOnly)),
-            ),
-        ),
-    )
-}
-
 /// The uniform for a frame: each level's render-space low corner of local texel (0, 0) (under the
-/// floating origin: world XZ minus `origin_cell` × `GRID_CELL`), its texel size, and the shape.
+/// floating origin: world XZ minus `origin_cell` × `GRID_CELL`), its texel size and address, and the shape.
 #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
 pub fn uniform_for(layout: LevelMapLayout, eye_world: DVec2, origin_cell: IVec3, sea_level: f32) -> LevelMapUniform {
     let cell = f64::from(sf_coords::GRID_CELL);
@@ -358,8 +321,9 @@ pub fn uniform_for(layout: LevelMapLayout, eye_world: DVec2, origin_cell: IVec3,
     for level in 0..layout.levels.min(u32::try_from(MAX_LEVELS).unwrap_or(u32::MAX)) {
         let t = layout.texel_size(level);
         let origin = layout.origin(level, eye_world);
+        let address = layout.address(level, eye_world, [0, 0]);
         let low = DVec2::new(origin[0] as f64 * t, origin[1] as f64 * t) - o;
-        origins[level as usize] = Vec4::new(low.x as f32, low.y as f32, t as f32, layout.side(level) as f32);
+        origins[level as usize] = Vec4::new(low.x as f32, low.y as f32, t as f32, (address[0] + ADDRESS_Z * address[1]) as f32);
     }
     LevelMapUniform { origins, shape: Vec4::new(layout.levels as f32, layout.texels as f32, layout.finest as f32, sea_level) }
 }
@@ -373,27 +337,17 @@ pub(crate) fn run_order(inputs: &[LevelMapInput]) -> Vec<usize> {
 
 /// Queues the compose pipelines (the default once, the inputs whenever the registry changes).
 pub(crate) fn queue(shader: Option<Res<LevelMapShader>>, cache: Res<PipelineCache>, inputs: Res<LevelMapInputs>, mut gpu: ResMut<LevelMapGpu>) {
-    if let Some(shader) = shader {
-        if gpu.pipeline.is_none() {
-            gpu.pipeline = Some(cache.queue_compute_pipeline(ComputePipelineDescriptor {
-                label: Some("water_level_map_default".into()),
-                layout: vec![default_layout()],
-                shader: shader.0.clone(),
-                entry_point: Some("compose_default".into()),
-                zero_initialize_workgroup_memory: false,
-                ..ComputePipelineDescriptor::default()
-            }));
-        }
-        if gpu.shift_pipeline.is_none() {
-            gpu.shift_pipeline = Some(cache.queue_compute_pipeline(ComputePipelineDescriptor {
-                label: Some("water_level_map_shift".into()),
-                layout: vec![shift_layout()],
-                shader: shader.0.clone(),
-                entry_point: Some("shift_level".into()),
-                zero_initialize_workgroup_memory: false,
-                ..ComputePipelineDescriptor::default()
-            }));
-        }
+    if gpu.pipeline.is_none()
+        && let Some(shader) = shader
+    {
+        gpu.pipeline = Some(cache.queue_compute_pipeline(ComputePipelineDescriptor {
+            label: Some("water_level_map_default".into()),
+            layout: vec![default_layout()],
+            shader: shader.0.clone(),
+            entry_point: Some("compose_default".into()),
+            zero_initialize_workgroup_memory: false,
+            ..ComputePipelineDescriptor::default()
+        }));
     }
     if gpu.input_pipelines.len() != inputs.inputs.len() {
         gpu.input_pipelines = inputs
@@ -452,7 +406,7 @@ pub(crate) fn follow(settings: Res<LevelMapSettings>, frame: Res<WaterFrame>, im
     });
 }
 
-/// Prepares this frame's work: the shift of each moved level, the default strips, and the inputs.
+/// Prepares this frame's work: the default strips, and the inputs.
 /// Only advances the map's remembered eye when the work is sure to run (pipelines, textures, a view).
 #[allow(clippy::too_many_lines, clippy::type_complexity, clippy::needless_pass_by_value, clippy::too_many_arguments)]
 pub(crate) fn prepare(
@@ -465,7 +419,6 @@ pub(crate) fn prepare(
     rest: Option<Res<crate::rest::RestMapState>>,
 ) {
     let gpu = &mut *gpu;
-    gpu.shifts.clear();
     gpu.steps.clear();
     gpu.input_steps.clear();
     *gpu.ran.get_mut() = false;
@@ -479,7 +432,7 @@ pub(crate) fn prepare(
         gpu.key = Some(key);
         gpu.shown = None;
     }
-    if gpu.pipeline.and_then(|id| cache.get_compute_pipeline(id)).is_none() || gpu.shift_pipeline.and_then(|id| cache.get_compute_pipeline(id)).is_none() {
+    if gpu.pipeline.and_then(|id| cache.get_compute_pipeline(id)).is_none() {
         return;
     }
     if gpu.input_pipelines.len() != inputs.inputs.len() || gpu.input_pipelines.iter().any(|id| cache.get_compute_pipeline(*id).is_none()) {
@@ -488,8 +441,7 @@ pub(crate) fn prepare(
     let (Some(shore), Some(bed)) = (images.get(ids.shore), images.get(ids.shore_bed)) else { return };
     let (Some(map_a), Some(map_b)) = (images.get(ids.level_map_a), images.get(ids.level_map_b)) else { return };
     let layout = frame.layout;
-    if gpu.layout != Some(layout) || gpu.buffers.is_none() {
-        gpu.buffers = Some(MapBuffers::new(&device, layout));
+    if gpu.layout != Some(layout) {
         gpu.layout = Some(layout);
         gpu.shown = None;
     }
@@ -500,39 +452,12 @@ pub(crate) fn prepare(
     }
     let fresh = gpu.shown.is_none();
     let old_eye = gpu.shown.map_or(frame.eye, |(eye, _)| eye);
-    let n = i64::from(layout.texels);
-    // Moved levels (less than a whole side): copy-shift their stored texels toroidally first.
-    let mut moved: Vec<(u32, [i64; 2])> = Vec::new();
-    if !fresh {
-        for level in 0..layout.levels {
-            let d = layout.shift(level, old_eye, frame.eye);
-            if d != [0, 0] && d[0].abs() < n && d[1].abs() < n {
-                moved.push((level, d));
-            }
-        }
-    }
     let uniform = uniform_for(layout, frame.eye, frame.origin_cell, frame.sea_level);
     let mut map_buffer = UniformBuffer::from(uniform);
     map_buffer.write_buffer(&device, &queue);
     let mut water_buffer = UniformBuffer::from(state.params);
     water_buffer.write_buffer(&device, &queue);
     let (Some(map_binding), Some(water_binding)) = (map_buffer.binding(), water_buffer.binding()) else { return };
-    let current = gpu.buffers.as_ref().expect("textures made above");
-
-    if !moved.is_empty() {
-        let shift_layout = cache.get_bind_group_layout(&shift_layout());
-        for (level, d) in &moved {
-            let mut job = UniformBuffer::from(LevelMapShift { job: bevy_math::IVec4::new(i32::try_from(*level).unwrap_or(0), i32::try_from(d[0]).unwrap_or(0), i32::try_from(d[1]).unwrap_or(0), 0) });
-            job.write_buffer(&device, &queue);
-            let Some(job_binding) = job.binding() else { continue };
-            let group = device.create_bind_group(
-                "water_level_map_shift",
-                &shift_layout,
-                &BindGroupEntries::with_indices(((8, job_binding), (9, &current.a_view), (10, &map_a.texture_view), (11, &current.b_view), (12, &map_b.texture_view))),
-            );
-            gpu.shifts.push((*level, group));
-        }
-    }
     let ctx = LevelMapPrepare {
         device: &device,
         cache: &cache,
@@ -590,41 +515,20 @@ pub(crate) fn prepare(
     }
     let rank = run_order(&inputs.inputs);
     gpu.input_steps.sort_by_key(|(i, ..)| rank.iter().position(|r| r == i));
-    if gpu.shifts.is_empty() && gpu.steps.is_empty() && gpu.input_steps.is_empty() {
+    if gpu.steps.is_empty() && gpu.input_steps.is_empty() {
         return;
     }
     gpu.shown = Some((frame.eye, layout));
 }
 
-/// GPU-timed as `water_level_map`: the toroidal shifts, the default strips, then the inputs in priority order.
-pub(crate) fn level_map_pass(_view: ViewQuery<&WaterView>, state: Res<WaterRender>, images: Res<RenderAssets<GpuImage>>, gpu: Res<LevelMapGpu>, cache: Res<PipelineCache>, mut ctx: RenderContext) {
-    if (gpu.shifts.is_empty() && gpu.steps.is_empty() && gpu.input_steps.is_empty()) || gpu.ran.swap(true, Ordering::Relaxed) {
+/// GPU-timed as `water_level_map`: the default strips, then the inputs in priority order.
+pub(crate) fn level_map_pass(_view: ViewQuery<&WaterView>, gpu: Res<LevelMapGpu>, cache: Res<PipelineCache>, mut ctx: RenderContext) {
+    if (gpu.steps.is_empty() && gpu.input_steps.is_empty()) || gpu.ran.swap(true, Ordering::Relaxed) {
         return;
     }
-    let Some(ids) = state.images else { return };
-    let (Some(map_a), Some(map_b)) = (images.get(ids.level_map_a), images.get(ids.level_map_b)) else { return };
     let diagnostics = ctx.diagnostic_recorder();
     let diagnostics = diagnostics.as_deref();
     let span = diagnostics.time_span(ctx.command_encoder(), "water_level_map");
-    if !gpu.shifts.is_empty()
-        && let (Some(pipeline), Some(buffers), Some(layout)) = (gpu.shift_pipeline.and_then(|id| cache.get_compute_pipeline(id)), gpu.buffers.as_ref(), gpu.layout)
-    {
-        let n = layout.texels.div_ceil(WORKGROUP);
-        let size = Extent3d { width: layout.texels, height: layout.texels, depth_or_array_layers: 1 };
-        for (level, group) in &gpu.shifts {
-            for (tex, scratch) in [(&map_a.texture, &buffers.a), (&map_b.texture, &buffers.b)] {
-                ctx.command_encoder().copy_texture_to_texture(
-                    TexelCopyTextureInfo { texture: tex, mip_level: 0, origin: Origin3d { x: 0, y: 0, z: *level }, aspect: TextureAspect::All },
-                    TexelCopyTextureInfo { texture: scratch, mip_level: 0, origin: Origin3d::ZERO, aspect: TextureAspect::All },
-                    size,
-                );
-            }
-            let mut pass = ctx.command_encoder().begin_compute_pass(&ComputePassDescriptor { label: Some("water_level_map_shift"), timestamp_writes: None });
-            pass.set_pipeline(pipeline);
-            pass.set_bind_group(0, group, &[]);
-            pass.dispatch_workgroups(n, n, 1);
-        }
-    }
     if !gpu.steps.is_empty()
         && let Some(pipeline) = gpu.pipeline.and_then(|id| cache.get_compute_pipeline(id))
     {

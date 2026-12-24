@@ -1,6 +1,6 @@
 //! The particle buffer upload (`upload_particles`, `ParticleUpload`): what reaches the GPU equals
 //! `ParticleBuffers::data` after every frame, the asset carries the buffer only when it grows,
-//! and a frame's write moves only the written span.
+//! and a frame's write moves only the written runs.
 
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
@@ -8,12 +8,13 @@ use bevy::render::storage::{ShaderBuffer, ShaderBufferData};
 use mw_nif::glam::{Vec3, Vec4};
 use mw_nif::particles::Particle;
 
-use super::{BUFFER_CHUNK, GpuParticle, ParticleBuffers, ParticleUpload, Slot, upload_particles};
+use super::{BUFFER_CHUNK, GpuParticle, ParticleBuffers, ParticleUpload, Slot, UploadGap, join_runs, upload_particles};
 
 fn world() -> World {
     let mut world = World::new();
     world.init_resource::<Assets<ShaderBuffer>>();
     world.init_resource::<ParticleUpload>();
+    world.init_resource::<UploadGap>();
     let buffers = ParticleBuffers::from_world(&mut world);
     world.insert_resource(buffers);
     world
@@ -65,11 +66,11 @@ impl Gpu {
             self.asset_uploads += 1;
         }
         let upload = world.resource::<ParticleUpload>();
-        if !upload.bytes.is_empty() {
-            let at = usize::try_from(upload.offset).unwrap();
-            assert!(at + upload.bytes.len() <= self.bytes.len(), "range past the buffer");
-            self.bytes[at..at + upload.bytes.len()].copy_from_slice(&upload.bytes);
-            self.range_bytes += upload.bytes.len();
+        for (offset, bytes) in upload.writes() {
+            let at = usize::try_from(offset).unwrap();
+            assert!(at + bytes.len() <= self.bytes.len(), "range past the buffer");
+            self.bytes[at..at + bytes.len()].copy_from_slice(bytes);
+            self.range_bytes += bytes.len();
         }
         let want = data_bytes(&world.resource::<ParticleBuffers>().data);
         assert_eq!(self.bytes, want, "the GPU buffer differs from the particle data");
@@ -147,7 +148,7 @@ fn one_write_uploads_only_its_slot() {
     world.resource_mut::<ParticleBuffers>().write(slots[9], &particles(10, 2.0), &mut written);
     gpu.frame(&mut world);
     let upload = world.resource::<ParticleUpload>();
-    assert_eq!(upload.offset, u64::from(slots[9].first) * 48);
+    assert_eq!(upload.runs, [(u64::from(slots[9].first) * 48, 10 * 48)]);
     assert_eq!(upload.bytes.len(), 10 * 48);
     assert_eq!(gpu.asset_uploads, uploads, "a write within the buffer leaves the asset alone");
     // Shrinking to 4 clears the 6 stale particles: they are part of the span.
@@ -156,11 +157,65 @@ fn one_write_uploads_only_its_slot() {
     assert_eq!(world.resource::<ParticleUpload>().bytes.len(), 10 * 48);
 }
 
+/// Two emitters at the two ends of a large buffer: only what they wrote goes up, not what lies between.
+/// With the largest gap everything between them does, in one write.
+#[test]
+fn far_apart_writes_leave_what_lies_between_alone() {
+    let mut world = world();
+    let mut gpu = Gpu::new(&world);
+    let slots: Vec<Slot> = {
+        let mut b = world.resource_mut::<ParticleBuffers>();
+        (0..600).map(|_| b.allocate(64)).collect()
+    };
+    gpu.frame(&mut world);
+    let mut written = [0; 2];
+    for (gap, runs, bytes) in [(256, 2, 2 * 10 * 48), (1_000_000, 1, (599 * 64 + 10) * 48)] {
+        world.resource_mut::<UploadGap>().0 = gap;
+        {
+            let mut b = world.resource_mut::<ParticleBuffers>();
+            b.write(slots[599], &particles(10, 2.0), &mut written[0]);
+            b.write(slots[0], &particles(10, 7.0), &mut written[1]);
+        }
+        gpu.frame(&mut world);
+        let upload = world.resource::<ParticleUpload>();
+        assert_eq!((upload.runs.len(), upload.bytes.len()), (runs, bytes), "gap {gap}");
+    }
+}
+
+#[test]
+fn runs_join_when_they_touch_overlap_or_nearly_meet() {
+    let joined = |runs: &[(u32, u32)], gap| {
+        let mut runs = runs.to_vec();
+        join_runs(&mut runs, gap);
+        runs
+    };
+    assert_eq!(joined(&[(40, 50), (0, 10), (10, 20)], 0), [(0, 20), (40, 50)]);
+    assert_eq!(joined(&[(0, 30), (5, 10), (29, 31)], 0), [(0, 31)], "one inside another keeps the longer end");
+    assert_eq!(joined(&[(0, 10), (20, 30), (41, 50)], 10), [(0, 30), (41, 50)]);
+    assert_eq!(joined(&[], 10), []);
+}
+
+/// The live tunable reaches the upload.
+#[test]
+fn the_gap_follows_its_tunable() {
+    use sf_tunables_bevy::{SetBy, Tunables, TunablesPlugin};
+    let mut app = App::new();
+    app.add_plugins(TunablesPlugin);
+    super::add_tunables(&mut app);
+    app.update();
+    assert_eq!(app.world().resource::<UploadGap>().0, 256);
+    let mut tunables = app.world_mut().resource_mut::<Tunables>();
+    let id = tunables.id_of(&super::UPLOAD_GAP).unwrap();
+    tunables.write(id, 7, SetBy::Code).unwrap();
+    app.update();
+    assert_eq!(app.world().resource::<UploadGap>().0, 7);
+}
+
 /// Bytes moved per frame before and after, for a town-sized buffer (600 emitter slots) where 40
 /// emitters in view write: clustered (one streamed-in block) and scattered over the whole buffer (the
-/// worst case: the span is then the whole buffer). The old path copied the whole buffer three times a
+/// worst case for one span: it was then the whole buffer). The old path copied the whole buffer three times a
 /// frame (into the asset, a fresh clone at extract, a staging buffer of the full size); the new one
-/// copies the span into reused vectors and stages only it. Times the main-world part only (the
+/// copies the written runs into reused vectors and stages only it. Times the main-world part only (the
 /// render part needs a GPU).
 #[test]
 #[ignore = "measurement: particle upload bytes and main-world time per frame"]
@@ -190,6 +245,6 @@ fn measure_particle_upload() {
             bytes += world.resource::<ParticleUpload>().bytes.len();
         }
         times.sort_by(f64::total_cmp);
-        println!("{name}: buffer {full} B (old path: x3 a frame), span {} B a frame, upload_particles median {:.1} us", bytes / 200, times[times.len() / 2]);
+        println!("{name}: buffer {full} B (old path: x3 a frame), sent {} B a frame, upload_particles median {:.1} us", bytes / 200, times[times.len() / 2]);
     }
 }
