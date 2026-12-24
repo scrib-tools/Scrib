@@ -27,9 +27,9 @@ Drawn and without a fault: no topics, fifty topics, quick replies open and picke
    (`ComputedNode::content_size`, 410 px for rows of 160). Found while drawing the mark, which measures the rows themselves. Of all lists, so for `menu`.
 
 ## State
-In `claude/ui` since 25 December, about 04:30 Bangkok. Green here: all of `sf_ui_screens` (361) and the `dialogue` tests of `mw_rpg_bevy` (284), both after
-the merge; the theme tests of `mw_boot_bevy` (36) and the `dialogue` tests of `sf_rpg_ui` (10), clippy of the three crates touched, before the last merge.
-CI never ran. The pictures (three states of the talk, ten conditions each, theme quiet) were drawn before the last merge and name no fault. Nobody has played it.
-**To try:** talk to anyone; in the level `talk-lab` the panel has the switch for the bar. Persuade: try twice in a row, then press Barter. By pad: up from the first topic, then left and right.
+In `claude/ui` since 25 December; the second slice about 05:30 Bangkok. Green here: all of `sf_ui_screens` after the last merge (creation); before it, on the same talk code,
+the `dialogue` tests of `mw_rpg_bevy` (285), the theme tests of `mw_boot_bevy` (36), clippy of `sf_ui_screens`. CI never ran. Pictures (theme quiet, before the last
+merge) name no fault: five of the talk, two of the quick replies. Nobody has played it.
+**To try:** quick replies: let a guard greet you, look at the plate under the words, press 1 to 3, or wait: it fades. The talk: talk to anyone; in the level `talk-lab` the panel has the switch for the bar. Persuade: try twice in a row, then press Barter. By pad: up from the first topic, then left and right.
 Named by the owner, closed: persuasion is apart from the topics. Barter and training have their own line here; their screens are lane `answers`.
 **Next for this lane:** nothing of the talk but the points under "Open"; then its unfinished row.
