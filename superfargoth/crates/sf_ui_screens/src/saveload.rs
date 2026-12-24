@@ -349,6 +349,8 @@ pub(crate) fn spawn_saveload(
     for root in &roots {
         let c = &mut commands;
         let screen = kit::full_screen(c, root, "sf-saveload", "", &colors);
+        // Where the first save would stand.
+        let empty = c.spawn((label("sf-saveload-empty", labels.no_saves.clone(), &colors), ChildOf(screen.body))).id();
         let list = kit::list(c, screen.body, "sf-saveload-list", SHARES[0]);
         let side = Node {
             flex_direction: FlexDirection::Column,
@@ -360,7 +362,6 @@ pub(crate) fn spawn_saveload(
             ..Node::default()
         };
         let side = c.spawn((part("sf-saveload-side"), side, ChildOf(screen.body))).id();
-        let empty = c.spawn((label("sf-saveload-empty", labels.no_saves.clone(), &colors), breaks_words(), ChildOf(side))).id();
         // As high as what is in it, less where the window is low: then it scrolls and the buttons stay.
         let detail = Node { flex_direction: FlexDirection::Column, row_gap: text_px(GAP[2]), min_height: Val::Px(0.0), overflow: Overflow::scroll_y(), ..Node::default() };
         let detail = c.spawn((part("sf-saveload-detail"), detail, ScrollArea, ChildOf(side))).id();
@@ -416,7 +417,8 @@ fn draw_row(commands: &mut Commands, row: Entity, entry: Option<&SaveEntryView>,
         commands.spawn((kit::small_text("sf-saveload-subtitle", about, colors), Pickable::IGNORE, ChildOf(text)));
     }
     if !kind.is_empty() {
-        let node = Node { flex_shrink: 0.0, max_width: Val::Percent(50.0), margin: UiRect::left(text_px(GAP[2])), ..Node::default() };
+        // One line at its own width: with a share as its limit it was measured a line too high, and so was the row.
+        let node = Node { flex_shrink: 0.0, margin: UiRect::left(text_px(GAP[2])), ..Node::default() };
         commands.spawn((kit::small_text("sf-saveload-reason", kind, colors), node, Pickable::IGNORE, ChildOf(row)));
     }
 }
