@@ -81,7 +81,8 @@
   define(kind: "sf.interact.prop_class", id: "bar_counter", value: (keypoints: { "left": "top&min_x", "right": "top&max_x", "base": "bottom" }, mass_kg: 200.0)),
   // A broom lies along its +Y when stood up: head at the bottom, the handle's top at the top.
   define(kind: "sf.interact.prop_class", id: "broom", value: (keypoints: { "handle_top": "top-0.15", "handle_mid": "top-0.55", "head": "bottom+0.1" })),
-  define(kind: "sf.interact.prop_class", id: "book", value: (keypoints: { "spine": "min_x", "body": "centre", "top_edge": "top" })),
+  // `edge_*`: an open book held up as a page (`book.hold_open`), laid as the map's sheet below.
+  define(kind: "sf.interact.prop_class", id: "book", value: (keypoints: { "spine": "min_x", "body": "centre", "top_edge": "top", "edge_left": "max_x", "edge_right": "min_x" })),
   // A sheet lies face up (+y) with the reader's top edge at +z: seen from its face, the reader's left is +x.
   define(kind: "sf.interact.prop_class", id: "map", value: (keypoints: { "edge_left": "max_x", "edge_right": "min_x", "body": "centre" })),
   define(kind: "sf.interact.prop_class", id: "hammer", value: (keypoints: { "handle": "bottom+0.06", "head": "top-0.03" })),
@@ -338,6 +339,24 @@
   // The sheet the map screen is on while `map.hand.enabled` is on: the page's id is the screen's. The paper is the map style's.
   define(kind: "sf.interact.page", id: "map", value: (
     use: "map.read", size: (0.60, 0.42), logical: (1312.0, 918.0), thickness: 0.004,
+    paper: (0.886, 0.816, 0.659), roughness: 0.9, fill: 0.85, stick_pointer: false,
+  )),
+  // An open book held up as a page (superfargoth journal-in-hand.md), one palm behind each half, as `map.read`: no clip. All Guess.
+  define(kind: "sf.interact.use", id: "book.hold_open", value: (
+    hands: both,
+    grips: {
+      "left": (at: "edge_left", palm: (t: (0.0, -0.012, 0.0), r: (-90.0, 0.0, 125.0)), pose: "flat_support", curl: 0.6),
+      "right": (at: "edge_right", palm: (t: (0.0, -0.012, 0.0), r: (-90.0, 0.0, -125.0)), pose: "flat_support", curl: 0.6),
+    },
+    prop_motion: before_body(point: "chest", at: (t: (0.0, -0.05, 0.38), r: (-50.0, 0.0, 0.0))),
+    keep: [(axis: "up", toward: "bone:mouth", within: 15.0)],
+    on_interrupt: stow,
+    clips: "use.hold.book",
+    channels: [hand_l, hand_r, gaze], held: true, length_s: 8.0,
+  )),
+  // The page the journal is on while `journal.hand.enabled` is on (screen `journal_page`). The paper is the map's.
+  define(kind: "sf.interact.page", id: "journal", value: (
+    use: "book.hold_open", size: (0.46, 0.32), logical: (920.0, 640.0), thickness: 0.004,
     paper: (0.886, 0.816, 0.659), roughness: 0.9, fill: 0.85, stick_pointer: false,
   )),
   define(kind: "sf.interact.use", id: "hammer.carry", value: (

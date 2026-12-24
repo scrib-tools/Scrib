@@ -18,7 +18,8 @@
 //! - The paper has a light of its own (`ui.held_page.min_page_luminance`), the same in every light: Bevy adds a material's
 //!   emission after the exposure, so it is a share of the screen's white, lost in the day and enough at night.
 //!
-//! **It is put away** when the screen left the stack, or ([`Ended`]) the holder is hit, down, falls, swims, draws a weapon or
+//! **It is put away** when the screen left the stack, or ([`Ended`]) another screen opened above it on its own layer (a message
+//! box over the menus does not count), the holder is hit, down, falls, swims, draws a weapon or
 //! makes a move that needs its hands, its use ends or does not begin, or holder, camera or world are gone; then the screen
 //! closes too. All of that is one thing: the sheet is despawned, by whomever, and [`put_away`] cleans up after it.
 //!
@@ -59,7 +60,7 @@ use sf_interaction_bevy::{ActiveUse, HeldProp, ObjectUseData, ObjectUseSystems, 
 use sf_physics_bevy::{HeldAttach, Holder};
 use sf_records::RecordId;
 use sf_tunables_bevy::TunablesAppExt;
-use sf_ui::Device;
+use sf_ui::{Device, Layer, ScreenStack};
 use sf_ui_bevy::motion::UiCue;
 use sf_ui_bevy::page::{Page, PageAim, PagePointer, PageSurface, PageSystems, Pages, view_ray};
 use sf_ui_bevy::{InputMode, ScreenStackRes, UiAction};
@@ -133,6 +134,8 @@ pub struct HolderStruck {
 pub enum Ended {
     /// Its screen left the stack.
     Closed,
+    /// Another screen is above its own on the same layer: nobody would see the page.
+    Covered,
     Busy(Busy),
     /// The use ended, or never began.
     Use,
@@ -348,6 +351,12 @@ fn aim(
     };
 }
 
+/// Whether another screen is above `screen` on its own layer.
+fn is_under(stack: &ScreenStack, screen: &str) -> bool {
+    let own = Layer::ALL.iter().map(|l| stack.layer(*l)).find(|on| on.iter().any(|s| s.id.as_str() == screen));
+    own.and_then(<[_]>::last).is_some_and(|top| top.id.as_str() != screen)
+}
+
 /// Whether each page is still held (crate docs).
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 fn watch(
@@ -369,6 +378,9 @@ fn watch(
         let why = 'why: {
             if !stack.0.is_open(&page.screen) {
                 break 'why Some(Ended::Closed);
+            }
+            if is_under(&stack.0, &page.screen) {
+                break 'why Some(Ended::Covered);
             }
             let Ok((character, using, world)) = holders.get(page.holder) else { break 'why Some(Ended::Gone) };
             if world.map(ChildOf::parent) != parent.map(ChildOf::parent) || cameras.get(page.camera).is_err() {

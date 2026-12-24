@@ -16,7 +16,7 @@ use sf_ui_screens::{QuestLine, QuestLineSettings, QuestLineView, ScreenSystems, 
 use crate::dialogue::Rpg;
 use crate::stats::MwStats;
 
-/// `Update`: an open journal pauses virtual time, and the quest is chosen there.
+/// `Update`: the open journal's window pauses virtual time, and the quest is chosen there.
 pub(crate) fn add(app: &mut App) {
     app.add_message::<TrackAsked>()
         .init_resource::<Followed>()
@@ -146,4 +146,4 @@ fn follow(mut rpg: ResMut<Rpg>, mut last: ResMut<Followed>) {
 
 #[cfg(test)]
 #[path = "quest_track_tests.rs"]
-mod tests;
+pub(crate) mod tests;

@@ -1,21 +1,37 @@
 //! What opens and closes the journal: the `journal` action of the player's keymap (J; no pad button, the player can bind
 //! one) and the pause menu's Journal entry ([`JournalOpen`], the way in on a pad). The action lives on the use context, so
 //! the same key closes the open journal; Back closes it too, through the screen stack. It opens at its newest spread.
+//!
+//! With `journal.hand.enabled` on it opens as a book in the player's hands ([`JOURNAL_PAGE`] on the `sf.interact.page` record
+//! [`JOURNAL`], `sf_held_page_bevy`), and time runs on. Where the hands can't hold one, and with the switch off, it is the
+//! window ([`JOURNAL`]), which pauses the game.
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_enhanced_input::prelude::{Action, ActionEvents};
 use bevy_input::prelude::*;
 use bevy_log::prelude::*;
+use bevy_ui::UiTargetCamera;
 use mw_controls_bevy::JournalAction;
-use sf_rpg_ui::{Alphabet, JournalScreen};
+use mw_game_core::player::{PlayerBody, PlayerMode};
+use sf_camera_bevy::PlayerCamera;
+use sf_held_page_bevy::HeldPages;
+use sf_records::RecordId;
+use sf_rpg_ui::{Alphabet, JOURNAL_IN_HAND, JournalScreen};
+use sf_tunables_bevy::TunablesAppExt;
 use sf_ui_bevy::{ScreenStackRes, UiRegistryRes, UiScreenRoot};
 use sf_ui_screens::{JournalUi, ScreenSystems};
 
 use super::{JournalSeenStore, menu_open, shift, talk_requests};
 
-/// The journal's screen.
+/// The journal's screen over the whole window; also the id of the page record.
 pub const JOURNAL: &str = "journal";
+/// The journal's screen on a page in the hands.
+pub const JOURNAL_PAGE: &str = "journal_page";
+
+/// `journal.hand.enabled`.
+#[derive(Resource, Default)]
+struct InHand(bool);
 
 /// Asks for the journal (the pause menu's Journal entry). Nothing opens while another menu is open.
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,6 +39,8 @@ pub struct JournalOpen;
 
 /// Registers the host (called by [`super::add`]).
 pub fn add(app: &mut App) {
+    app.init_resource::<InHand>();
+    let _ = app.add_tunable(&JOURNAL_IN_HAND).bind_resource(|s: &mut InHand, v| s.0 = v);
     app.add_message::<JournalOpen>().init_resource::<JournalSeenStore>().add_systems(
         Update,
         toggle.after(talk_requests::talk_on_request).before(ScreenSystems::Spawn).run_if(resource_exists::<UiRegistryRes>),
@@ -31,7 +49,7 @@ pub fn add(app: &mut App) {
 
 /// The action opens the journal when no other menu is open and closes it when it is; an ask only opens. A press with Shift
 /// held is the development key on the same letter (`mw_walkers_bevy` `walkers.rs` `gizmos`), not the journal's.
-#[allow(clippy::needless_pass_by_value)] // system parameters
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 fn toggle(
     mut commands: Commands,
     keys: Res<ButtonInput<KeyCode>>,
@@ -40,24 +58,50 @@ fn toggle(
     mut stack: ResMut<ScreenStackRes>,
     registry: Res<UiRegistryRes>,
     seen: Res<JournalSeenStore>,
+    in_hand: Res<InHand>,
+    mode: Option<Res<PlayerMode>>,
+    mut pages: HeldPages,
+    bodies: Query<Entity, With<PlayerBody>>,
+    cameras: Query<(Entity, &PlayerCamera)>,
 ) {
     let asked = asks.read().count() > 0;
     let pressed = actions.iter().any(|e| e.contains(ActionEvents::START)) && !shift(&keys);
-    if pressed && stack.0.is_open(JOURNAL) {
-        stack.0.close(JOURNAL);
+    if let Some(open) = [JOURNAL, JOURNAL_PAGE].into_iter().find(|id| pressed && stack.0.is_open(id)) {
+        stack.0.close(open);
     } else if (pressed || asked) && !menu_open(&stack) {
-        open(&mut commands, &mut stack, &registry, &seen);
+        // The free camera is nobody's eyes.
+        let playing = mode.is_none_or(|m| m.on);
+        let reader = || cameras.iter().find_map(|(eye, c)| bodies.get(c.follow).ok().map(|body| (body, eye)));
+        let page = (in_hand.0 && playing).then(reader).flatten().and_then(|(body, eye)| pages.take(body, eye, &RecordId::new(JOURNAL), JOURNAL_PAGE));
+        if let Some(page) = page {
+            let root = (UiScreenRoot(JOURNAL_PAGE.into()), JournalUi::book(newest(&seen)), UiTargetCamera(page.camera));
+            commands.spawn(root);
+            push(&mut stack, &registry, JOURNAL_PAGE);
+        } else {
+            open(&mut commands, &mut stack, &registry, &seen);
+        }
     }
 }
 
-/// Puts the journal on the stack.
-pub(super) fn open(commands: &mut Commands, stack: &mut ScreenStackRes, registry: &UiRegistryRes, seen: &JournalSeenStore) {
-    let screen = JournalScreen::new(Alphabet::default(), 2, seen.0.clone());
-    commands.spawn((UiScreenRoot(JOURNAL.into()), JournalUi::new(screen)));
-    if let Err(e) = stack.0.push(&registry.0, JOURNAL) {
+fn newest(seen: &JournalSeenStore) -> JournalScreen {
+    JournalScreen::new(Alphabet::default(), 2, seen.0.clone())
+}
+
+fn push(stack: &mut ScreenStackRes, registry: &UiRegistryRes, id: &str) {
+    if let Err(e) = stack.0.push(&registry.0, id) {
         warn!("journal: {e:?}");
     }
 }
+
+/// Puts the journal's window on the stack.
+pub(super) fn open(commands: &mut Commands, stack: &mut ScreenStackRes, registry: &UiRegistryRes, seen: &JournalSeenStore) {
+    commands.spawn((UiScreenRoot(JOURNAL.into()), JournalUi::new(newest(seen))));
+    push(stack, registry, JOURNAL);
+}
+
+#[cfg(test)]
+#[path = "journal_page_tests.rs"]
+mod page_tests;
 
 #[cfg(test)]
 mod tests {

@@ -465,6 +465,7 @@ mod tests {
         assert!(store.len() >= CATALOG.len());
         assert!(uncatalogued(&store).is_empty());
         assert_eq!(non_default_label(&store), "none");
+        assert!(["map.hand.enabled", "journal.hand.enabled"].iter().all(|name| store.id(name).is_some()));
     }
 
     /// AI48: the AI perception, light and noise tunables the game registers are catalogued.

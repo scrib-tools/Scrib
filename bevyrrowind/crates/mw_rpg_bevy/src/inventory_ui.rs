@@ -1092,7 +1092,7 @@ value = { offset = [0.0, 1.5, 3.0], aim = [-0.9, 1.0, 0.0], fov_deg = 40.0, orde
     fn inventory_class_menus_pause_the_world_and_dialogue_does_not() {
         let mut registry = crate::dialogue::registry();
         registry.extend_screens(&screens());
-        for (screen, pauses) in [("inventory", true), ("container", true), ("journal", true), ("dialogue", false), ("trade", false), ("sf.message_box", false)] {
+        for (screen, pauses) in [("inventory", true), ("container", true), ("journal", true), ("journal_page", false), ("dialogue", false), ("trade", false), ("sf.message_box", false)] {
             let mut stack = sf_ui::ScreenStack::default();
             stack.push(&registry, screen).unwrap();
             assert_eq!(stack.pauses_game(), pauses, "{screen}");

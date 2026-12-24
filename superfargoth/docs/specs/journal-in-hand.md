@@ -1,6 +1,6 @@
 # The journal as a book in the hands
 
-Status: **design, 2026-12-23; the book layout is built (2026-12-24, headless, nobody has looked), the held page of the journal is not.** Replaces only where the journal is drawn. Same parts as the map: held prop, page image, pointer, reading camera, page light, interruptions. Unless marked "owner", every choice is **(decided by the agents, owner to confirm)**.
+Status: **design, 2026-12-23; the book layout and the held page are built (2026-12-24, headless, nobody has looked), off in the game.** Replaces only where the journal is drawn. Same parts as the map: held prop, page image, pointer, reading camera, page light, interruptions. Unless marked "owner", every choice is **(decided by the agents, owner to confirm)**.
 
 ## Industry comparison
 
@@ -35,9 +35,13 @@ Taken: open at the newest page, a quest has its own pages, one host for books an
 
 As built (`sf_ui_screens/src/journal/book.rs`, tests `tests_journal_book.rs`): `JournalUi::book(screen)` fills what it is drawn on and draws no ground. An open list lies on the left page and the right one keeps what it showed; the Journal ribbon goes back to the newest page. X (Context1) goes Journal, Quests, Topics. The foot has a fixed height, so Follow moves no line. A button that goes out of sight gives its focus to Next. Neither layout is laid out again because its source is marked changed: `DataKey` compares the revisions of quests, journal and topics and `JournalSource::labels_version()`. Left: at text 125 % and more a long wording of Follow takes two lines and hangs 15 px over the foot (`KNOWN`).
 
+The held page as built (`mw_rpg_bevy/src/dialogue/journal_open.rs`, tests `journal_page_tests.rs`): screen `journal_page` (no `pause`) on the page record `journal`, 0.46 x 0.32 m, 920 x 640. Its use is `book.hold_open`, not a class of its own: a class needs a record of the game that is one. J closes whichever is open; the pause menu's entry takes the same path. Weapon drawn, carrying, swimming, falling, no body or the free camera: the window, which pauses. J, Back, a hit, a fall, water, a weapon and another menu on its layer (`Ended::Covered`, the map's too) put it away.
+
+Not built: closing on a step (point 10: the controls rest while a menu is open, as with the map), the stick as pointer (point 8), a paper sound (no cue exists), world books (point 11), a model of a book: it is a flat sheet. While it is held no conversation can begin, though time runs; a script's greeting waits, a guard's arrest is dismissed.
+
 ## Tunables (all `Guess`)
 
-`journal.hand.enabled` off (not built). The rest are the map's.
+`journal.hand.enabled` off. The rest are the map's.
 
 ## Reuse check
 
