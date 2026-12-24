@@ -351,3 +351,4 @@ clock, size (`SetupVerbs::stocks`, from the host) and failures (`Progress::faile
 else Cancel), Details a row per part, Mods a row per `StartMod` (`start_mods.rs`; plain rows, so the crate needs no `sf_mods`: a host maps `ModRow`, with names for ids).
 All buttons are lines of `StartAct` (`StartPage::lines`), keyed by the part's or mod's id: the focus goes with a mod that moves and the list scrolls to it. One more button is a line there, its text and its intent.
 The host writes the model only when something differs, clocks in whole seconds: a page at rest starts no system.
+To see it: `cargo run -p sf_ui_screens --example start_page`, a made-up host with its states on the panel (`examples/start_page/harbour.ron`).

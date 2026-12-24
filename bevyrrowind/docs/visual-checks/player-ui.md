@@ -697,3 +697,13 @@ Questions are in `inventory.kit.ron` (INV-W5). The pack has two helmets, two pai
 - Reach: `mw_rpg_bevy` `admire_moves_the_standing_at_once`, `a_good_deal_moves_it` (made-up records); `mw_exterior_bevy` `the_talk_lab_kit_sends_each_lab_command_and_confirms_it` (the switch is on the panel).
 - Questions: (1) Is it clear without a word that this is how much the person likes you? (2) Does it move at once after Admire, a bribe and a deal? (3) Is it quiet enough, and easy to read? (4) Do you want it on in the game?
 - Not seen by the builder.
+
+### UI-START: the start page (`cargo run -p sf_ui_screens --example start_page`)
+- Kind: test scene over a made-up game, awaiting owner (2026-12-24). No Morrowind needed, and no game opens the page yet.
+- Do: Insert opens the panel with one row, State: First time, Preparing, Part left for later, Part failed, Mod added, Everything ready. Click through them and use the page's buttons, also with keys or a pad. Quit ends the example.
+- Look for: one large button (Play, Prepare or Cancel) that Enter presses. Preparing takes about two minutes and moves; Cancel stops it. Details: "Try again" on the failed part, "Leave for later" on Far coast and Night lamps in First time. Mods: "Add mods" brings two more, one press each; moving "Better ropes" under "Full rigging" changes who loses files (Details of a mod).
+- What has no place in the example (Play, the mods folder) says so on one line at the bottom.
+- Its texts are in `superfargoth/crates/sf_ui_screens/examples/start_page/harbour.ron`; press a state again after saving the file.
+- Reach: `cargo test -p sf_ui_screens --example start_page` (the panel, all six states, every button).
+- Questions: (1) Is it clear in every state what to press next? (2) Does Details tell you enough about a part that failed or was left for later? (3) Can you add, switch and order mods without being told how? (4) Do you want this page at every start of the game?
+- Not seen by the builder.

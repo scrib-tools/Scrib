@@ -50,7 +50,11 @@ workspace-hack.workspace = true
 
 [dev-dependencies]
 bevy = { workspace = true, features = ["ui"] }
+ron.workspace = true
+# The start page's test scene: its panel, and its file.
+serde.workspace = true
 sf_mods.workspace = true
+sf_scenekit_bevy.workspace = true
 tempfile.workspace = true
 
 [lints]
@@ -60,3 +64,8 @@ workspace = true
 # cycles them and exits non-zero if a screen fails to build its tree.
 [[example]]
 name = "screens"
+
+# The start page over a made-up game, its states on the panel (Insert). `test = true`: it goes through all of them without a window.
+[[example]]
+name = "start_page"
+test = true

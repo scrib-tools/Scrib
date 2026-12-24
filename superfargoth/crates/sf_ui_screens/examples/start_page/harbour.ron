@@ -1,0 +1,36 @@
+// The start page's test scene: a made-up game, its parts, its mods and the states the panel switches between.
+// One more part, mod or state is a line here; press the state's button in the panel to read the file again.
+(
+    title: "Harbour",
+    version: "0.4.2",
+    // Parts prepared side by side, and how long a cancelled run takes to end (s).
+    at_once: 2,
+    stop_seconds: 1.5,
+    parts: [
+        (id: "charts", label: "Charts", seconds: 25, megabytes: 310),
+        (id: "ships", label: "Ships", seconds: 60, megabytes: 1840),
+        (id: "quays", label: "Quays and houses", seconds: 45, megabytes: 2460),
+        (id: "voices", label: "Voices", seconds: 20, megabytes: 640),
+        (id: "coast", label: "Far coast", seconds: 70, megabytes: 3900, can_wait: true, without: "the coast beyond the bay"),
+        (id: "lamps", label: "Night lamps", seconds: 30, megabytes: 95, can_wait: true, without: "light in the windows at night"),
+    ],
+    // As they load: the lower one wins what both touch.
+    mods: [
+        (id: "ropes", name: "Better ropes", version: "1.2.0", about: "Ropes that hang and swing.", files: 48, touches: ["ropes"]),
+        (id: "gulls", name: "Gulls", version: "0.9", about: "Gulls over the bay. They steal fish.", files: 17),
+        (id: "winter", name: "Winter bay", version: "2.0", about: "Snow on the quays and ice in the bay.", files: 260, touches: ["quays"], on: false),
+        // What "Add mods" brings, one press after the other.
+        (id: "rigging", name: "Full rigging", version: "1.0", about: "Every ship with all its ropes.", files: 112, touches: ["ropes"], needs: ["ropes"], comes_later: true),
+        (id: "summer", name: "Endless summer", version: "0.3", about: "No snow at all.", files: 8, touches: ["quays"], refuses: ["winter"], comes_later: true),
+    ],
+    states: [
+        (name: "First time"),
+        (name: "Preparing", ready: ["charts"], run_for: 20),
+        (name: "Part left for later", ready: ["charts", "ships", "quays", "voices", "lamps"], left: ["coast"]),
+        (name: "Part failed", ready: ["charts", "ships", "quays", "voices", "coast"], failed: {
+            "lamps": ["The disk is full. Make 95 MB free, then try again."],
+        }),
+        (name: "Mod added", ready: ["charts", "ships", "quays", "voices", "coast", "lamps"], add_mods: 1, on_mods_page: true),
+        (name: "Everything ready", ready: ["charts", "ships", "quays", "voices", "coast", "lamps"]),
+    ],
+)
