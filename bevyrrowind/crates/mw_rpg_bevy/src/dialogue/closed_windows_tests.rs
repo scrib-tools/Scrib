@@ -1,0 +1,240 @@
+//! What a closed window costs (`docs/briefs/lane-answers/D-closed-windows.md`), over the whole crate as the game adds it:
+//! which systems ran, by Bevy's own last run of each, never time. And that a window still answers in the frame it did.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use bevy::prelude::{AssetPlugin, ImagePlugin, MinimalPlugins, PickingPlugin, TransformPlugin};
+use bevy_app::{App, Update};
+use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::{Schedules, SystemKey};
+use bevy_ecs::change_detection::Tick;
+use bevy_time::{Fixed, Time, TimeUpdateStrategy};
+use mw_rpg::{ATTR_SOUL, MwService, NoSheets};
+use sf_rpg::service::{ServiceEvent, ServiceEventKind, ServiceShape};
+use sf_rpg::{AttrValue, Attrs, PlayerId, StackId};
+use sf_tunables_bevy::Tunables;
+use sf_ui_bevy::{ScreenStackRes, UiRegistryRes, UiScreenRoot};
+use sf_ui_screens::{CraftScreen, DialogueRequestEvent, DialogueScreen, ServiceListScreen, SheetRowChosen, SheetScreen, TradeScreen};
+use tes3::esp::{Creature, MiscItem, Npc, ServiceFlags};
+
+use super::services::tests::{MERCHANT, barter};
+use super::{ActiveTalk, Rpg, ServiceEventMessage, id};
+use crate::alchemy::{AlchemyOpen, AlchemyRequest, AlchemySession};
+use crate::alchemy_screen::ALCHEMY;
+use crate::recharge::{RECHARGE, RechargeOpen};
+use crate::self_repair::{RepairOpen, RepairRequest, RepairSession};
+use crate::self_repair_screen::SELF_REPAIR;
+use crate::window_work::WindowWork;
+
+const GEM: &str = "test_gem";
+const SPIRIT: &str = "test_spirit";
+
+/// What is there without this crate: Bevy's UI and input, headless.
+fn bare() -> App {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, TransformPlugin, AssetPlugin::default(), ImagePlugin::default(), bevy::image::TextureAtlasPlugin))
+        .add_plugins((bevy::text::TextPlugin, bevy::ui::UiPlugin, bevy::input::InputPlugin, PickingPlugin, bevy::picking::InteractionPlugin))
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)))
+        .insert_resource(Time::<Fixed>::from_hz(60.0));
+    app
+}
+
+/// [`bare`] with what the crate brings of others: the framework's screens, stats and tunables.
+fn without_the_crate() -> App {
+    let mut app = bare();
+    app.add_plugins(bevy_enhanced_input::EnhancedInputPlugin)
+        .add_plugins((sf_ui_bevy::SfUiPlugin, sf_ui_bevy::UiTextPlugin, sf_ui_screens::SfScreensPlugin, sf_tunables_bevy::TunablesPlugin))
+        .add_plugins(sf_stats_bevy::SfStatsPlugin)
+        .insert_resource(UiRegistryRes(mw_boot_bevy::ui_screens::screens()));
+    app.finish();
+    app.cleanup();
+    (0..60).for_each(|_| app.update());
+    app
+}
+
+/// The whole crate over a merchant, a filled gem in the bag, at rest.
+fn game() -> App {
+    let mut shared = crate::effects::test_records::spell_db(&[]);
+    let db = Arc::get_mut(&mut shared).expect("not shared yet");
+    let src = db.add_source("windows", &[]);
+    let mut merchant = Npc { id: "arrille".into(), ..Npc::default() };
+    merchant.ai_data.services = ServiceFlags::BARTERS_MISC_ITEMS;
+    db.define(src, id("arrille"), merchant).unwrap();
+    let mut spirit = Creature { id: SPIRIT.into(), ..Creature::default() };
+    spirit.data.soul = 20;
+    db.define(src, id(SPIRIT), spirit).unwrap();
+    db.define(src, id(GEM), MiscItem { id: GEM.into(), ..MiscItem::default() }).unwrap();
+    let db = Some(shared);
+    let mut app = bare();
+    super::add(&mut app, db.clone(), None, None);
+    crate::stats::add(&mut app, db.clone());
+    crate::inventory::add(&mut app, db);
+    crate::inventory_ui::add(&mut app, false);
+    app.finish();
+    app.cleanup();
+    let mut tunables = app.world_mut().resource_mut::<Tunables>();
+    let souls = tunables.id("magic.souls.enabled").expect("registered");
+    tunables.set_text(souls, "true").expect("a switch value");
+    let mut rpg = app.world_mut().resource_mut::<Rpg>();
+    assert!(rpg.add_actor(MERCHANT, &id("arrille"), "Balmora"));
+    let mut soul = Attrs::new();
+    soul.set(id(ATTR_SOUL), AttrValue::Id(id(SPIRIT)));
+    rpg.state.pc.loadout.add(id(GEM), 1, soul).unwrap();
+    (0..60).for_each(|_| app.update());
+    app
+}
+
+fn runs(app: &App) -> Vec<(SystemKey, Tick)> {
+    let schedule = app.world().resource::<Schedules>().get(Update).expect("the schedule");
+    schedule.systems().expect("it ran").map(|(key, s)| (key, s.get_last_run())).collect()
+}
+
+/// The systems of `Update` that run in the next frame.
+fn ran(app: &mut App) -> Vec<SystemKey> {
+    let before = runs(app);
+    app.update();
+    runs(app).into_iter().zip(before).filter(|(now, before)| now != before).map(|((key, _), _)| key).collect()
+}
+
+/// The systems of each window that sleeps while it is closed.
+fn members(app: &App) -> Vec<(WindowWork, Vec<SystemKey>)> {
+    let schedule = app.world().resource::<Schedules>().get(Update).expect("the schedule");
+    let windows = [(WindowWork::Recharge, 5)];
+    let members = windows.map(|(window, count)| {
+        let systems: Vec<_> = schedule.graph().systems_in_set(window.intern()).expect("registered").iter().copied().collect();
+        assert_eq!(systems.len(), count, "{window:?}: every system of the window is behind its condition");
+        (window, systems)
+    });
+    members.into()
+}
+
+fn is_open(app: &App, screen: &str) -> bool {
+    app.world().resource::<ScreenStackRes>().0.is_open(screen)
+}
+
+fn gem(app: &App) -> StackId {
+    let stacks = app.world().resource::<Rpg>().state.pc.loadout.inventory().stacks();
+    stacks.iter().find(|s| s.item.as_str() == GEM).expect("in the bag").id
+}
+
+/// The screen of that kind, there or not.
+fn screen<C: Component + Clone>(app: &mut App) -> Option<C> {
+    app.world_mut().query::<&C>().iter(app.world()).next().cloned()
+}
+
+fn there<C: Component>(app: &mut App) -> bool {
+    app.world_mut().query::<&C>().iter(app.world()).next().is_some()
+}
+
+/// Writes `message` and lets one frame pass.
+fn send(app: &mut App, message: impl Message) {
+    app.world_mut().write_message(message);
+    app.update();
+}
+
+#[test]
+fn an_idle_frame_leaves_the_closed_windows_alone() {
+    let mut app = game();
+    let asleep = members(&app);
+    for _ in 0..100 {
+        let ran = ran(&mut app);
+        for (window, systems) in &asleep {
+            assert!(!systems.iter().any(|key| ran.contains(key)), "{window:?} ran though nobody asked for it");
+        }
+    }
+    let mut empty = without_the_crate();
+    println!("systems of Update in an idle frame: {} ran of {}, without the crate {} of {}; of closed windows {}",
+        ran(&mut app).len(), runs(&app).len(), ran(&mut empty).len(), runs(&empty).len(), asleep.iter().map(|(_, s)| s.len()).sum::<usize>());
+}
+
+#[test]
+fn alchemy_opens_filled_and_closes_in_the_frame_it_is_asked() {
+    let mut app = game();
+    // A `Close` nobody waited for is gone before the next session.
+    send(&mut app, AlchemyRequest::Close);
+    send(&mut app, AlchemyOpen { player: PlayerId::HOST });
+    assert!(is_open(&app, ALCHEMY) && app.world().resource::<AlchemySession>().open.is_some());
+    assert!(!screen::<CraftScreen>(&mut app).expect("spawned").model.heading.is_empty(), "filled in the same frame");
+    send(&mut app, AlchemyRequest::Name("Brew".into()));
+    assert_eq!(app.world().resource::<AlchemySession>().open.as_ref().unwrap().name, "Brew");
+    send(&mut app, AlchemyRequest::Close);
+    assert!(!is_open(&app, ALCHEMY) && app.world().resource::<AlchemySession>().open.is_none());
+    // Left by the stack alone: the session ends with it.
+    send(&mut app, AlchemyOpen { player: PlayerId::HOST });
+    app.world_mut().resource_mut::<ScreenStackRes>().0.close(ALCHEMY);
+    app.update();
+    assert!(app.world().resource::<AlchemySession>().open.is_none());
+}
+
+#[test]
+fn self_repair_opens_filled_and_closes_in_the_frame_it_is_asked() {
+    let mut app = game();
+    let tool = gem(&app);
+    send(&mut app, RepairRequest::Close);
+    send(&mut app, RepairOpen { player: PlayerId::HOST, tool });
+    assert!(is_open(&app, SELF_REPAIR) && app.world().resource::<RepairSession>().open.is_some());
+    assert!(!screen::<SheetScreen>(&mut app).expect("spawned").model.heading.is_empty(), "filled in the same frame");
+    send(&mut app, RepairRequest::Close);
+    assert!(!is_open(&app, SELF_REPAIR) && app.world().resource::<RepairSession>().open.is_none());
+    send(&mut app, RepairOpen { player: PlayerId::HOST, tool });
+    app.world_mut().resource_mut::<ScreenStackRes>().0.close(SELF_REPAIR);
+    app.update();
+    assert!(app.world().resource::<RepairSession>().open.is_none());
+}
+
+#[test]
+fn recharge_opens_filled_and_closes_with_its_gem() {
+    let mut app = game();
+    let gem = gem(&app);
+    // A row chosen while nothing is open means nothing to the next list.
+    send(&mut app, SheetRowChosen { screen: RECHARGE.into(), key: gem.0.to_string() });
+    send(&mut app, RechargeOpen { player: PlayerId::HOST, gem });
+    assert!(is_open(&app, RECHARGE));
+    assert!(!screen::<SheetScreen>(&mut app).expect("spawned").model.heading.is_empty(), "filled in the same frame");
+    app.world_mut().resource_mut::<Rpg>().state.pc.loadout.remove(&id(GEM), 1).unwrap();
+    app.update();
+    assert!(!is_open(&app, RECHARGE), "without a gem it closes");
+}
+
+/// The player talks to the merchant.
+fn talk(app: &mut App) {
+    let (talk, view) = app.world_mut().resource_mut::<Rpg>().open(MERCHANT, &NoSheets).unwrap();
+    let screen = app.world_mut().spawn((UiScreenRoot("dialogue".into()), DialogueScreen::new(view))).id();
+    app.insert_resource(ActiveTalk { talk, screen, cause: sf_rpg::talk::TalkCause::Activate });
+    app.world_mut().resource_scope(|world, registry: Mut<UiRegistryRes>| {
+        world.resource_mut::<ScreenStackRes>().0.push(&registry.0, "dialogue").unwrap();
+    });
+    app.update();
+    assert!(is_open(app, "dialogue"));
+}
+
+#[test]
+fn trade_opens_and_closes_in_the_frame_it_is_asked() {
+    let mut app = game();
+    talk(&mut app);
+    let screen_of = app.world().resource::<ActiveTalk>().screen;
+    send(&mut app, DialogueRequestEvent { screen: screen_of, request: barter() });
+    assert!(is_open(&app, "trade"), "in the frame of the button");
+    assert!(there::<TradeScreen>(&mut app));
+    // The dialogue goes: the trade screen with it, in the same frame.
+    app.world_mut().resource_mut::<ScreenStackRes>().0.close("dialogue");
+    app.update();
+    assert!(!is_open(&app, "trade"));
+    app.update();
+    assert!(!there::<TradeScreen>(&mut app));
+}
+
+#[test]
+fn a_service_list_opens_and_closes_in_the_frame_it_is_asked() {
+    let mut app = game();
+    talk(&mut app);
+    let kind = ServiceEventKind::ServiceOpened { kind: MwService::Training.kind(), shape: ServiceShape::List, session: None };
+    send(&mut app, ServiceEventMessage(ServiceEvent { tick: 0, player: PlayerId::HOST, provider: MERCHANT, kind }));
+    assert!(is_open(&app, "service") && there::<ServiceListScreen>(&mut app));
+    app.world_mut().resource_mut::<ScreenStackRes>().0.close("dialogue");
+    app.update();
+    assert!(!is_open(&app, "service"));
+    app.update();
+    assert!(!there::<ServiceListScreen>(&mut app));
+}

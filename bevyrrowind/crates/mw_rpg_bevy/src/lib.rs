@@ -36,6 +36,7 @@ pub mod map_ui;
 pub mod feel;
 pub mod wear;
 pub mod wear_camera;
+mod window_work;
 pub mod item_drop;
 pub mod item_pictures;
 pub mod item_magic;
