@@ -1,3 +1,14 @@
+# AFTER V1 (2026-12-24, afternoon): rain, smoke and fire on the new particles
+`AFTER-V1.md` first. Repairs on #21 (`claude/lane-touch`) come before this; nothing of this goes onto that branch. Branch for this: `claude/after-particles`. "lane DONE" does not end the lane.
+**The owner wants** rain and Morrowind's own emitters (torch flames, chimney smoke, steam, braziers) on the GPU particle system (`sf_fx`, `sf_fx_bevy`, `bevy_hanabi`; `superfargoth/docs/specs/particles.md`, wiki and ledger `particles.md`). It is off in the game until its look: keep it so.
+1. **Morrowind's emitters.** Today `bevyrrowind/crates/mw_assets/src/particles.rs` moves them on the processor. Convert a model's emitter into an effect of `sf_fx` (rate, life, speed, size, colour, gravity, texture, blend) in the adapter; what the effect format lacks is added to it generically. The old path stays as the other arm of one switch. Tests on made-up emitters: same count, life and extent as the old path. Many of the same (a hundred torches), far ones and unseen ones must cost little: count them.
+2. **Smoke and fire that look modern**, as effect files: soft edges where a sprite meets a wall, light from the scene, bending with the wind, a flame that glows by the emitter classes (`emitters.md`). Read first how shipped games do it (opened sources).
+3. **Rain.** `sf_precip_bevy` already draws rain and snow on the graphics card without simulation, and roofs stop it. Check in code and sources whether moving the drops gains anything, and write the answer down; if not, they stay. Missing for certain: splashes on the ground, on water and on roofs, drips from edges, mist in heavy rain. Build those on `sf_fx`, from the rain's own strength, wind and shelter map.
+4. One synthetic scene: torches, a chimney, a fire, rain from drizzle to storm on the panel, old and new side by side by a switch.
+The cloth lane (`gaps.md`) writes the shared wind: read whatever `main` has today, and do not build a second one.
+
+---
+
 # Lane `claude/lane-touch`: new rows (owner, 2026-12-23, 12:37: priorities for version 1)
 
 `COMMON.md` first. These rows are not done, so "lane DONE" in the pull request does not end the lane. The rules for the machine and for delivering are those of

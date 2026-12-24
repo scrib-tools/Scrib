@@ -32,3 +32,4 @@ Read this first. It wins over the lane's order, its prompt and CONTRIBUTING.md w
    - Instead of the runs in between, run clippy and the named tests of what you touched in your own session, as before. A red run is repaired in one push without the mark.
    - READY only ever names a hash whose own run is green, never one with the mark.
 7. **Optimization comes before new features** (owner, 2026-12-23, 15:45): `docs/briefs/lanes/PERF.md`. Lanes `touch`, `menu`, `climb` and `people` go on with their own rows, and nothing they add may run when it has nothing to do.
+8. **After version 1** (owner, 2026-12-24): a lane whose file begins with "AFTER V1" follows `docs/briefs/lanes/AFTER-V1.md`, which for those rows wins over points 1, 5, 6 and 7. Its dates and its branch replace the ones here and in the prompt.

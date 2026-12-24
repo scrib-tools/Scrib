@@ -1,3 +1,14 @@
+# AFTER V1 (2026-12-24, afternoon): crafting, the sheet is answered
+`AFTER-V1.md` first. #8 (`claude/lane-screens`, READY d950fca23) only gets repairs. Branch for this: `claude/after-crafting`. The optimization pass of this lane is done; "lane DONE" does not end the lane.
+**The owner's answers (2026-12-24):** yes to the four recommendations: A, mix freely, with a notebook that writes down what worked and found recipes as filled pages; you learn what a thing does by tasting and mixing; low skill gives a weaker result, never a lost one; anywhere with the tool, better at a good table.
+**And a direction: "focused on potions, no?" and "the Zelda example is probably a good direction".** So this is one general way of making, potions are only one kind of it:
+- You throw things together, no recipe chosen first, and something always comes out, also from odd mixes. The result follows from what each thing is (tags and strengths in data: sweet, oily, flammable, metal, healing) by a few rules, plus special combinations as files. No code per kind and no long hidden list as the only source.
+- From the start design it on at least four kinds with made-up content: food, potions, arrows, and coatings or bombs. Open real sources on how Breath of the Wild and Tears of the Kingdom work a result out.
+- A thing in the hand or lying in the world can be an ingredient, and making can happen in the world (a pot on a fire) as well as in a window. The window comes first.
+Correct `superfargoth/docs/specs/crafting.md` with this, then rows 2 to 4 below in that order. Morrowind's potions stay data on top with the same results as today. No second sheet.
+
+---
+
 # Order for the cloud lane `claude/lane-screens`
 
 **First, since 2026-12-23, 15:45: the hard optimization pass.** Read `docs/briefs/lanes/PERF.md` on `claude/orders`. Your part: `sf_ui_screens` (97 systems in `Update`), `sf_ui_bevy`, `sf_ui_css`: a closed screen costs nothing, an open one only what changed. Crafting waits, whatever its sheet's state; finish the sheet if it is nearly done.

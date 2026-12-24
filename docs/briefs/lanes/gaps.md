@@ -1,3 +1,13 @@
+# AFTER V1 (2026-12-24, afternoon): cloth in the wind
+`AFTER-V1.md` first. Branch: `claude/lane-gaps` (all of it is in `main`; merge `main`, go on there, no pull request). "lane DONE" does not end the lane. This replaces the rows below, which are built.
+**The owner wants** flags, banners, tents and sails that move in the wind, and light that shines through thin cloth. **Not clothes:** Morrowind's robes stay drawn as their makers made them. Simulated robes were tried and were wrong: they went through the body, and limbs that Morrowind hides under a robe were missing (`bevyrrowind/docs/specs/physics-adapter.md` "Cloth"; off by default, leave it so). A better body with better clothes is a later project.
+1. **The sheet, first and short** (`COMMON.md` 3): how shipped games move flags, awnings, tents and sails, near and far; two or three options (for example: movement in the shader only; a real simulation near the camera with the shader beyond; which objects also answer to people and blows); at most four questions.
+2. Look at what exists before building: the lattice solver of the robes in `sf_character` and `sf_character_bevy`, the wind the weather gives (`sf_precip_bevy`, `sf_weather_bevy`, the plants' wind), `diffuse_transmission` on leaves (`mw_assets/src/lib.rs`). Say in the sheet whether the solver is reused or a new system is right: the owner thinks a new one may be.
+3. What every option needs: one wind for everything (direction, strength, gusts, shelter) that any system reads; a cloth material with light through it, lit from behind by sun and lamps, with shadows; a record that says which part of a model is cloth, where it is held, how heavy and stiff it is. One more flag = a file.
+4. Then the chosen option, in a synthetic level: a flag on a pole, a hanging banner, a tent wall, a sail, a lamp behind cloth; wind strength on the panel. Far away and out of sight it costs nothing. Morrowind's banners and tents are named in data in `bevyrrowind/` only; you have no install: take exact names from what the repository lists, and list for the laptop what to check.
+
+---
+
 # Order for the cloud lane `claude/lane-gaps`
 
 **First, since 2026-12-23, 15:45: the hard optimization pass.** Read `docs/briefs/lanes/PERF.md` on `claude/orders`. Your part: `mw_player_bevy` (42 systems in the fixed step, 45 in `Update`) and `mw_interaction_bevy` (12 and 23). First `update_focus`, the `tune` systems that copy tunables every frame, and `creature_fighters::start_rig_builds`.
