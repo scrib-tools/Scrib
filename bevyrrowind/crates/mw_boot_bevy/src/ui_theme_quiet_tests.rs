@@ -72,10 +72,10 @@ fn quiet_draws_no_original_picture_and_the_base_has_them_back() {
     let dir = tempfile::tempdir().unwrap();
     let mut app = app(&loaded(dir.path()), Some("morrowind"));
     let root = app.world_mut().query_filtered::<Entity, With<UiScreenRoot>>().single(app.world()).unwrap();
-    let pictured = ["sf-journal-spread", "sf-reading-book", "sf-reading-scroll", "sf-pause sf-window", "sf-options-rows sf-box", "sf-message-box-panel"]
+    let pictured = ["sf-journal-spread", "sf-reading-book", "sf-reading-scroll", "sf-pause sf-window", "sf-keybinds-rows sf-box", "sf-message-box-panel"]
         .map(|c| part(&mut app, root, c, false));
     let [journal, book, scroll, ..] = pictured;
-    let buttons = ["sf-options-back sf-framed", "sf-message-box-button", "sf-inventory-cell equipped"].map(|c| part(&mut app, root, c, true));
+    let buttons = ["sf-options-reset sf-framed", "sf-message-box-button", "sf-inventory-cell equipped"].map(|c| part(&mut app, root, c, true));
     let drawn: Vec<Entity> = pictured.into_iter().chain(buttons).collect();
     let boxes = [part(&mut app, journal, "sf-reader-page", false), part(&mut app, book, "sf-reader-page", false), part(&mut app, scroll, "sf-reader-scroll", false)];
     let all = |app: &App| drawn.iter().all(|e| picture(app, *e).is_some());
@@ -108,8 +108,8 @@ fn quiet_shows_the_focus_by_colour_and_shape() {
     let mut app = app(&loaded(dir.path()), Some("quiet"));
     let root = app.world_mut().query_filtered::<Entity, With<UiScreenRoot>>().single(app.world()).unwrap();
     let kinds = [
-        "sf-options-row", "sf-options-back sf-framed", "sf-message-box-button", "sf-inventory-cell", "sf-inventory-cell equipped",
-        "sf-dialogue-choice", "sf-reader-next", "sf-sheet-row muted", "sf-journal-row selected", "sf-options-tab selected", "sf-saveload-row disabled",
+        "sf-options-row", "sf-options-reset sf-framed", "sf-message-box-button", "sf-inventory-cell", "sf-inventory-cell equipped",
+        "sf-dialogue-choice", "sf-reader-next", "sf-sheet-row muted", "sf-journal-row selected", "sf-options-tab sf-tab selected", "sf-saveload-row disabled",
     ];
     let buttons = kinds.map(|c| part(&mut app, root, c, true));
     let look = |app: &App, e: Entity| {

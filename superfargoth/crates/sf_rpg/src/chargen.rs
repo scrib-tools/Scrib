@@ -63,9 +63,6 @@ pub struct ChargenWindow {
     pub title: WindowText,
     /// The steps it asks, side by side.
     pub steps: Vec<WindowStep>,
-    /// Width and height (px at the text size 100 %); absent: the screen's own for what is in it.
-    #[serde(default)]
-    pub size: Option<(u16, u16)>,
     /// Said when Done finds a required step of it without a pick; absent: the host's own words.
     #[serde(default)]
     pub missing: Option<WindowText>,
@@ -110,10 +107,6 @@ pub struct ChargenWay {
     /// Its button in the menu.
     pub title: WindowText,
     pub way: Way,
-    /// As [`ChargenWindow::size`], for the window this way opens (of a questionnaire the one that says the result: a question is as
-    /// high as its text); the window's own is the menu's.
-    #[serde(default)]
-    pub size: Option<(u16, u16)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -444,7 +437,7 @@ mod tests {
         assert!(flow().windows_problem().is_some(), "no windows to show");
         let rows = [
             r#"(id: "who", title: Host("Called"), steps: [(id: "moniker", title: Some(Text("t-moniker")), blank: true, suggest: true)], missing: Some(Host("NoName"))),"#,
-            r#"(id: "keep", title: Text("t-keep"), steps: [(id: "keepsake", blank: true), (id: "hat")], size: Some((640, 400))),"#,
+            r#"(id: "keep", title: Text("t-keep"), steps: [(id: "keepsake", blank: true), (id: "hat")]),"#,
             r#"(id: "end", title: Text("t-sum"), steps: [(id: "summary")]),"#,
         ];
         let with = |order: [usize; 3]| parse(&FILE.replace("], grants: [", &format!("], show: windows, words: {{\"onward\": Host(\"Go\")}}, windows: [{}], grants: [", order.map(|i| rows[i]).concat())));
@@ -460,7 +453,7 @@ mod tests {
         assert_eq!(ChargenChoices::for_windows(&flow).get("keepsake"), None, "it starts blank");
 
         let mut nothing = flow.clone();
-        nothing.windows[2] = ChargenWindow { steps: Vec::new(), ways: vec![ChargenWay { title: WindowText::Text("t".into()), way: Way::Pick, size: None }], ..nothing.windows[2].clone() };
+        nothing.windows[2] = ChargenWindow { steps: Vec::new(), ways: vec![ChargenWay { title: WindowText::Text("t".into()), way: Way::Pick }], ..nothing.windows[2].clone() };
         assert!(nothing.windows_problem().unwrap().contains("end"));
         let mut unasked = flow.clone();
         unasked.windows.remove(0);
@@ -491,7 +484,7 @@ mod tests {
     #[test]
     fn a_window_has_the_ways_the_file_gives_it_and_one_without_its_form_is_told() {
         let window = r#"], windows: [(id: "keep", title: Text("t-keep"), steps: [(id: "keepsake")], ways: [
-            (title: Host("Choose"), way: pick, size: Some((640, 400))), (title: Text("t-carve"), way: build("carving")),
+            (title: Host("Choose"), way: pick), (title: Text("t-carve"), way: build("carving")),
             (title: Text("t-ask"), way: questionnaire("riddles")),
         ])], grants: ["#;
         let flow = parse(&FILE.replace("], grants: [", window));

@@ -179,7 +179,16 @@ fn a_slider_row_has_no_select_and_one_page_no_page_buttons() {
         ui.tap(GamepadButton::DPadDown);
     }
     let row = |k: &str| OptionsFocus::Row(k.into());
-    assert_eq!(seen, [(row("demo.difficulty"), false), (row("demo.subtitles"), true), (OptionsFocus::Keybinds, true)]);
+    assert_eq!(seen, [(row("demo.difficulty"), false), (row("demo.subtitles"), true), (row("demo.subtitles"), true)]);
+
+    // A staged row: Apply has a button of its own.
+    let subtitles = model.pages.iter_mut().flat_map(|p| &mut p.rows).find(|r| r.key == "demo.subtitles").unwrap();
+    subtitles.in_force = Some(sf_ui::SettingValue::Bool(false));
+    let (mut ui, root) = on_pad(OptionsScreen::new(model.clone()));
+    assert!(says(&line(&mut ui), "Apply"));
+    ui.world_mut().get_mut::<OptionsScreen>(root).unwrap().model.set_enabled("demo.subtitles", false);
+    ui.frames(2);
+    assert!(!says(&line(&mut ui), "Apply"));
 
     model.pages.truncate(1);
     let (mut ui, _) = on_pad(OptionsScreen::new(model));
@@ -246,6 +255,8 @@ fn a_trade_names_what_each_part_of_it_does() {
     ui.tap(GamepadButton::RightThumb);
     let list = line(&mut ui);
     assert!(!says(&list, "The deal") && says(&list, "Trader") && says(&list, "BBack"), "{list:?}");
+    ui.tap(GamepadButton::East);
+    assert!(says(&line(&mut ui), "BCancel"), "from a pane Back leaves");
     assert!(ui.world().get::<TradeScreen>(root).is_some());
 }
 
@@ -326,7 +337,7 @@ pub(super) const STOCK: &[Stock] = &[
     // Its Back is the app's to give; the demo gives none.
     ("main menu", false, |ui| _ = ui.open("main_menu", MainMenuScreen::new(demo::main_menu()).with_look(sf_ui::MainMenuLook::Modern))),
     ("death", false, |ui| _ = ui.open("death", DeathScreen::new(DeathScreenModel { fade: 1.0, ..DeathScreenModel::default() }))),
-    ("rest", true, |ui| _ = ui.open("lockpick", RestScreen::new(RestScreenModel::default(), 1))),
+    ("rest", true, |ui| _ = ui.open("lockpick", RestScreen::new(RestScreenModel { can_sleep: true, max_hours: 24, ..RestScreenModel::default() }, 1))),
     ("level up", true, |ui| _ = ui.open("lockpick", LevelUpScreen::new(LevelUpScreenModel::default()))),
     ("sheet", true, |ui| _ = ui.open("lockpick", sheet("ember"))),
     ("creation", true, |ui| _ = ui.open("lockpick", ChargenScreen::new(tests_chargen::model()))),

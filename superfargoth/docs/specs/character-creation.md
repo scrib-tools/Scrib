@@ -66,7 +66,7 @@ Slice 3 comes before the feature is called done: a creator whose choice nobody n
 
 ## Windows instead of tabs (built 2026-12-23, headless only, off)
 
-`show: windows` on the flow asks the same steps in one window after another, in the order of its `windows` (`ChargenWindow`: id, title, steps, size,
+`show: windows` on the flow asks the same steps in one window after another, in the order of its `windows` (`ChargenWindow`: id, title, steps,
 what it says when a pick is missing). `ChargenWalk` (`sf_rpg/src/chargen/walk.rs`) is the stage machine: Done, Back, reopened from the review; `chained` for a
 new game, `scripted` where a script opens each window. The screen is `sf_ui_screens/src/chargen_windows.rs`. Windows that cannot make a character
 (`windows_problem`) are not shown: the tabs are, with a warning. Morrowind's use and what is still to come: `bevyrrowind/docs/specs/chargen-classic.md`.
@@ -98,6 +98,16 @@ Two steps of the flow, `Host("head")` and `Host("hair")`: no new step kind, no t
   the focus opens on "Go on"; a row opens its step.
 - **Pictures** are the step's `pictures`: files tried in order, `{id}` the option's record id, `{picture}` the file its record names. Never wider than
   twice the picture's own pixels, in its own shape; none, or one still loading, takes no room.
+- **Other ways to a pick** (2026-12-24): a step that is the first of a window with `ways` in the file gets a button for each but `pick`, under its list, in the
+  file's words. The way opens on the screen below in place of the question; Done comes back with its result (focus on "Go on"), Back always with the old pick (focus on
+  the way's button), also from a finished result or form, where `show: windows` takes it as the original does. A form keeps what is in it. What the form
+  made stands first in the list: moving through the list picks, so a class that is no line of it would be lost.
+
+## The windows as full screens (built 2026-12-24)
+
+`ChargenWindowsScreen` serves `show: windows` and the ways. A window is a page on the grid of `ui-style.md`: the title is the question of its first step (in a chooser what
+the field asks), its lists, answers, form fields and review are `kit::row`s in columns no wider than a reading line, texts stand free, Back and Done at the bottom left. A
+window has no size of its own any more: `size` is gone from `chargen.ron`, and a file that still has it is refused as every unknown field is.
 
 ## The figure (built 2026-12-22, headless only; nobody has seen it)
 
