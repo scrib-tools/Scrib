@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use glam::{Quat, Vec3};
+use glam::{Quat, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 use sf_action::{ActionOutput, ActionState, CharacterId, ClassSet, ClockTime, Forced, Mode, MovesetKey, Push, RATE_ONE, RuleKey, SlotKey, TICK_HZ, TagId, Tick};
 use sf_anim::{JointTracks, SocketTrack};
@@ -205,7 +205,7 @@ fn ahead<'a, 'u>(units: &'a [Unit<'u>], ai: usize, def: crate::LeanDef) -> Optio
 
 /// The smallest lean with which `u`'s move `spec` meets the body of `d`: the blade over the hit windows, turned about
 /// the trunk's pivot, against `d`'s hurt shape in the pose it has now, each blade pose where `d` will be by then if it goes on
-/// as it goes now. The lunge before the window is taken as done: `d` is no further away than the blade reaches. Nothing
+/// as it goes now, no nearer than the two bodies let it ([`led`]). The lunge before the window is taken as done: `d` is no further away than the blade reaches. Nothing
 /// meets it: the lean that comes closest.
 fn solve_lean(ctx: &CombatCtx<'_>, u: &Unit<'_>, spec: &MoveSpec, def: crate::LeanDef, d: &Unit<'_>) -> f32 {
     let w = u.fighter.weapon;
@@ -226,9 +226,11 @@ fn solve_lean(ctx: &CombatCtx<'_>, u: &Unit<'_>, spec: &MoveSpec, def: crate::Le
     let reach = blades.iter().map(|(p, q, _)| flat(*p).max(flat(*q))).fold(0.0, f32::max);
     #[allow(clippy::cast_precision_loss)]
     let velocity = Some((d.body.pos - d.body.prev_pos) * TICK_HZ as f32).filter(|v| v.length() < TELEPORT_MPS).unwrap_or_default();
+    // Bodies meet at their movers' width, not at the slimmer hurt shapes'.
+    let touch = (u.fighter.hurt.radius + d.fighter.hurt.radius) / HurtShape::RADIUS_SCALE;
     // `d` in `u`'s root space, `ahead` seconds from now.
     let at = |ahead: f32| {
-        let to = d.body.pos + velocity * ahead - u.body.pos;
+        let to = led(d.body.pos - u.body.pos, velocity * ahead, touch);
         let near = Quat::from_rotation_y(-u.body.yaw) * Vec3::new(to.x, 0.0, to.z) * (reach / flat(to).max(1e-3)).min(1.0);
         near.with_y(to.y)
     };
@@ -253,6 +255,24 @@ fn solve_lean(ctx: &CombatCtx<'_>, u: &Unit<'_>, spec: &MoveSpec, def: crate::Le
     let height = u.fighter.hurt.top.y + u.fighter.hurt.radius;
     let nearest = |lean: f32| blades.iter().map(|(p, q, at)| gap(def.bend(*p, lean, height) - *at, def.bend(*q, lean, height) - *at)).fold(f32::INFINITY, f32::min);
     def.least(w.radius * LEAN_DEPTH, nearest)
+}
+
+/// Where a body at `from` (seen from another at the origin) is after it went on by `way`: at `touch` m between the two it is
+/// stopped, and only the part of the way that leads past the other goes on. One that is nearer already comes no nearer.
+fn led(from: Vec3, way: Vec3, touch: f32) -> Vec3 {
+    let (p, v) = (Vec2::new(from.x, from.z), Vec2::new(way.x, way.z));
+    let (dot, speed2) = (p.dot(v), v.length_squared());
+    if dot >= 0.0 || speed2 <= 1e-12 {
+        return from + way;
+    }
+    // The share of the way at which the distance is down to `touch`.
+    let over = p.length_squared() - touch * touch;
+    let root = dot * dot - speed2 * over;
+    let share = if over <= 0.0 { 0.0 } else if root < 0.0 { 1.0 } else { ((-dot - root.sqrt()) / speed2).min(1.0) };
+    let met = from + way * share;
+    let out = Vec3::new(met.x, 0.0, met.z).normalize_or_zero();
+    let left = (way * (1.0 - share)).with_y(0.0);
+    met + left - out * left.dot(out).min(0.0)
 }
 
 /// A body that moved faster than this over the last tick was put there: its next place is not told from it, m/s.

@@ -118,7 +118,7 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   first frame), behind an upright bounding capsule (broad phase); else the mover capsule x0.8 + head. With `combat.lean.enabled` a
   moveset with a `lean:` bends blade and body toward a lower or higher target (`sf_combat/src/lean.rs`, `step.rs` `solve_lean`: the
   smallest bend whose blade goes its own radius deep into the target's limbs, where the target will be by then at its present
-  speed, solved until the first hit window opens, then held; no lock or soft aim: the nearest body within `seek` and `cone`, a
+  speed (stopped where the two bodies touch), solved until the first hit window opens, then held; no lock or soft aim: the nearest body within `seek` and `cone`, a
   foe before a bystander). With `combat.lean.view_pitch.enabled` a command that
   points its swing (`Command::swing_pitch`, written in first person only) bends it to the look's pitch instead, followed through the
   windows, never held; spec combat.md "Blows up and down". `level-sparring` has a target 0.75 m above and one below to try both on. The blade is

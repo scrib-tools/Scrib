@@ -486,7 +486,7 @@ One fight, two ways to say where a blow goes; both end in the same `FightState.l
 nothing in the fight asks which view it is. (decided by the agents, owner to confirm)
 
 - **Toward a target** (`combat.lean.enabled`, off): third person, NPCs, scripts. The smallest bend with which the move's own blade
-  goes its radius deep into the target, where the target will be by then at its present speed; solved until the first hit window
+  goes its radius deep into the target, where the target will be by then at its present speed (stopped where the two bodies touch); solved until the first hit window
   opens, then held, so a target that turns off in the window is not chased.
 - **Where the command points** (`Command::swing_pitch`; `combat.lean.view_pitch.enabled`, off): the first-person input shell
   writes the look's pitch, nobody else writes it. The blow follows it to the end of its last window, at `combat.lean.rate_deg_s`

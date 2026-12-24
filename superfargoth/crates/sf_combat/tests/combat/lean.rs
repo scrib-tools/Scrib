@@ -37,6 +37,41 @@ fn blow(w: &mut World, mut each: impl FnMut(&mut World, u32, &mut [Command; 2]))
 /// The first tick of `light1`'s hit window (0.18 s).
 const OPENS: u32 = 10;
 
+/// Two bodies as wide as [`World::spawn`]'s movers do not go into each other: the second stops at the first.
+fn stop_at_touch(w: &mut World) {
+    let (a, b) = (w.actors[0].body.pos, w.actors[1].body.pos);
+    let to = (b - a).with_y(0.0);
+    if to.length() < 0.8 {
+        w.actors[1].body.pos = a + to.normalize_or(Vec3::Z) * 0.8 + Vec3::Y * (b.y - a.y);
+    }
+}
+
+/// A foe of the same size who runs in on level ground, from any side of ahead and at any moment of the swing, is met upright:
+/// it comes as near as the two bodies let it, never into the one who strikes.
+#[test]
+fn a_runner_on_level_ground_causes_no_lean() {
+    for dist in [0.8, 1.0, 1.5, 2.0, 2.5, 3.0] {
+        for side in [-0.4_f32, 0.0, 0.4] {
+            for from in [0, 4, 8] {
+                let mut w = pair(0.0, dist);
+                w.actors[1].body = Body::at(Quat::from_rotation_y(side) * Vec3::Z * dist, side + std::f32::consts::PI);
+                w.settle();
+                let mut most = 0.0_f32;
+                let toward = Quat::from_rotation_y(side) * Vec3::NEG_Z;
+                blow(&mut w, |w, t, cmds| {
+                    stop_at_touch(w);
+                    // The stick's up is +Z (`runs in` below).
+                    cmds[1].stick = if t >= from { Vec2::new(toward.x, toward.z) } else { Vec2::ZERO };
+                    most = most.max(w.actors[0].fight.lean.want.abs());
+                });
+                let near = (w.actors[1].body.pos - w.actors[0].body.pos).length();
+                assert!(near < 0.9, "it ran in: {near} m, from {dist} m, {side} rad beside");
+                assert!(most.to_degrees() < 0.1, "{dist} m away, {side} rad beside, from tick {from}: {} degrees", most.to_degrees());
+            }
+        }
+    }
+}
+
 /// A body `top` m high, a bare capsule.
 fn low(top: f32) -> HurtShape {
     HurtShape { head: Vec3::Y * 0.2, head_radius: 0.05, ..HurtShape::from_capsule(0.25, top) }
@@ -74,7 +109,11 @@ fn a_low_target_that_moves_is_struck_where_it_will_be() {
                     continue;
                 }
                 let mut w = pair(up, dist);
-                if !blow(&mut w, |_, t, cmds| cmds[1].stick = if t >= 4 { stick } else { Vec2::ZERO }) {
+                let hit = blow(&mut w, |w, t, cmds| {
+                    stop_at_touch(w);
+                    cmds[1].stick = if t >= 4 { stick } else { Vec2::ZERO };
+                });
+                if !hit {
                     missed.push(format!("{how}, {up} m up, {dist} m away: {:?}", w.whiffs));
                 }
             }

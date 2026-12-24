@@ -24,7 +24,7 @@ pub const OUT_S: Def<f32> = def!(float "combat.flinch.out_s" = 0.25)
     .help("How long a full flinch takes back")
     .net(Net::Presentation);
 pub const STRENGTH: Def<f32> = def!(float "combat.flinch.strength" = 1.0)
-    .range(0.0, 1.5)
+    .range(0.0, 1.0)
     .unit(Unit::Ratio)
     .help("How much of the reaction clip's pose a flinch shows")
     .net(Net::Presentation);
