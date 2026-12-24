@@ -218,7 +218,9 @@ game sheet draws yet and nothing launches a shot.
 
 **Start values for the bow (guesses to tune; decided by the agents, owner to confirm):** arrow `gravity_scale` 0.35 (slider 0.1-1; OpenMW 0.1), `floor` 0.35
 for damage and speed, `move_scale` 0.6 while drawn. Speed: Morrowind's GMSTs when present, else about 50 m/s at full draw (3600 units/s, our conversion).
-Gravity and floor come from a secondary source, a Skyrim reimplementation (github.com/Ggargur/skyforge/pull/128); no statement by the developers was found.
+Gravity and floor come from a secondary source, a Skyrim reimplementation (github.com/Ggargur/skyforge/pull/128, opened 2026-12-24: 3600 units/s, gravity 0.35 read from the game's
+data, 35 % damage at the least draw); no statement by the developers was found. A second one (github.com/jjgroenendijk/opensky/pull/2374, same day)
+has a weak shot also fall faster: speed 0.2 + 0.8 x power, gravity from 1.75 down to the arrow's own. Ours falls alike at every draw.
 
 - **Draw / charge**: as built above; released before `min`: no shot, ammo kept. `Dodge` or sheathing cancels the draw. `Guard` does not: it will aim (S4).
 - **Muzzle**: the release socket's baked track at the release tick (deterministic, like blades), never the evaluated pose.
@@ -286,7 +288,7 @@ Not built: `AreaSpec` as a record, `AtPoint`, `OnSelf`, `Contact`s of an area (c
 - **Small vs big** (owner Q3): `MoveSpec.move_scale` (small `cast.small_walk_scale`, big 0); which spells are big is the
   adapter's (combat-adapter.md, C0d).
 - **Interruption**: the cast move's windup carries `Armor(scale)` (cast armour, combat.md "Poise"); a poise break inside it
-  cancels the cast before release: no `Cast` op, no cost (DD2: stagger interrupts the chant); after release it is spent.
+  cancels the cast before release: no `Cast` op, no cost (DD2: stagger interrupts the chant; not sourced); after release it is spent.
 
 ## The effects contract (`EffectRequest::Launch`)
 
@@ -466,14 +468,14 @@ already share. So: our own Bevy-free module in `sf_combat`, on existing query an
 
 | Technique | Industry | Ours |
 |---|---|---|
-| Delivery × effect | Skyrim CK: delivery Self / Contact / Aimed / Target Actor / Target Location; projectile types Missile, Lobber, Beam, Flame, Cone, Arrow [CK]; ER, DD2 the same split [M] | match (`Sweep/Cone` touch, `Projectile`, `Beam`, `Area` at impact, point or self; effects separate) |
+| Delivery × effect | Skyrim CK: delivery Self / Contact / Aimed / Target Actor / Target Location; projectile types Missile, Lobber, Beam, Flame, Cone, Arrow [CK] (not sourced); ER, DD2 the same split (not sourced) | match (`Sweep/Cone` touch, `Projectile`, `Beam`, `Area` at impact, point or self; effects separate) |
 | Projectile movement | UE `UProjectileMovementComponent`: speed, gravity scale, bounce, homing, sub-stepped sweeps of its collider [Epic] | match (one exact segment per fixed tick); homing behind (open) |
 | Ability carries the effect | UE GAS: ability spawns a projectile holding a `GameplayEffectSpec`, applied on hit [Epic] | match (`Delivery` payload, `Inflict` on landing) |
-| Camera-to-focus aim | UE Lyra ranged weapons trace along the camera ray from the weapon's depth, not from muzzle to hit point (readyplayerme/Lyra-Sample, secondary) | match (over-shoulder, 1P) |
-| Stuck arrows | Skyrim: arrows stick in actors and world, recoverable [M] | match (bone anchors, caps; recovery adapter's) |
-| Cast over locomotion, interrupt | ER, Skyrim: upper-body casts, slowed; DD2: stagger breaks the chant [M] | match (owner Q3; cast armour) |
-| Morrowind reference | OpenMW `apps/openmw/mwworld/projectilemanager.cpp`: magic bolts and fired/thrown projectiles, speeds from GMSTs (`fProjectileMinSpeed`/`MaxSpeed`, `fThrownWeapon*`, `fTargetSpellMaxSpeed`) [M] | match for the classic mapping (adapter, cite file + commit at C8a; effects.md pins `ca5e2576`) |
-| AI lead | Doom/Halo-style lead with accuracy by skill and target speed [M] | match (delayed trace, C6c error) |
+| Camera-to-focus aim | UE Lyra ranged weapons trace along the camera ray from the weapon's depth, not from muzzle to hit point (readyplayerme/Lyra-Sample, secondary, opened 2026-12-24) | match (over-shoulder, 1P) |
+| Stuck arrows | Skyrim: arrows stick in actors and world, recoverable (not sourced) | match (bone anchors, caps; recovery adapter's) |
+| Cast over locomotion, interrupt | ER, Skyrim: upper-body casts, slowed; DD2: stagger breaks the chant (not sourced) | match (owner Q3; cast armour) |
+| Morrowind reference | OpenMW `apps/openmw/mwworld/projectilemanager.cpp`: magic bolts (speed from `fTargetSpellMaxSpeed`) and fired/thrown projectiles, whose speeds come from `apps/openmw/mwrender/weaponanimation.cpp` `releaseArrow` (`fProjectileMinSpeed`/`MaxSpeed`, `fThrownWeapon*`); read at ca5e2576, 2026-12-24 | match for the classic mapping (adapter, cite file + commit at C8a; effects.md pins `ca5e2576`) |
+| AI lead | Doom/Halo-style lead with accuracy by skill and target speed (not sourced) | match (delayed trace, C6c error) |
 
 ## Build plan
 
@@ -487,9 +489,9 @@ Rows, depends and verification: combat roadmap Stage 5 and C14 in Stage 6.
 
 ## Open questions
 
-1. Homing and piercing projectiles (Skyrim-style seekers, ER piercing bolts): fields on `ProjectileSpec` when content asks.
-2. Deflecting projectiles with a parry (Sekiro): projectile rows default `NoParry`; a deflect fate later.
-3. Saving stuck and flying projectiles: not saved (dropped on load, Skyrim resets cells); revisit if players complain.
+1. Homing and piercing projectiles (Skyrim-style seekers, ER piercing bolts; not sourced): fields on `ProjectileSpec` when content asks.
+2. Deflecting projectiles with a parry (Sekiro; not sourced): projectile rows default `NoParry`; a deflect fate later.
+3. Saving stuck and flying projectiles: not saved (dropped on load, Skyrim resets cells; not sourced); revisit if players complain.
 4. Magnitude falloff for area effects: needs an `Inflict` scale in `sf_effects` (E5), not taken by default (OpenMW).
 5. Which Morrowind spells are "big" (rooted), ammo recovery chance, bolt speeds per school: C0d (combat-adapter.md).
 6. Host fast-forward of client-fired projectiles and its cap: C0e (net.md "Hit authority").
