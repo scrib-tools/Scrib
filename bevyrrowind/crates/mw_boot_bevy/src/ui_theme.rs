@@ -162,6 +162,10 @@ mod mod_tests;
 mod hud_part_mod_tests;
 
 #[cfg(test)]
+#[path = "modding_page_tests.rs"]
+mod modding_page_tests;
+
+#[cfg(test)]
 #[path = "ui_theme_quiet_tests.rs"]
 mod quiet_tests;
 

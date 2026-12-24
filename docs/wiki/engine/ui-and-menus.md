@@ -35,6 +35,7 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   A test sets `UiSettings.interface_scale`, never `UiScale`: it is overwritten. The clip test's `RESIZED` lists name the faults of other interface sizes.
 - **Clip test**: `sf_ui_screens/src/tests_sizes.rs` opens every screen of the table `demo::sizes` (a new screen gets a row there) at 75 to 150 % in everyday
   and long words; `demo::clip` `clip_faults` finds text cut, spilled or off the screen. `KNOWN` names the faults left and the words they show in. It does not see text over text, nor a word broken inside.
+  A line that wraps and is only as wide as its children spaces them by margins, not `column_gap`: taffy sums the two in different orders and breaks it by a rounding error (`hud_edit.rs`).
   The same table runs under the game's sheets, 1920x1080 and 1280x720: `mw_boot_bevy/src/ui_theme_sizes_tests.rs`. A window's maximum is
   `widgets::WINDOW_MAX_WIDTH/HEIGHT` (vw/vh): a percentage does nothing on a root that is not absolute.
 - **Books and the journal measure what the sheet draws**: `text_measure.rs` `SheetProbe` / `SheetFonts` read the sheet's inherited font back.
@@ -43,12 +44,14 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 - **Stock screens**: `SfScreensPlugin` (`sf_ui_screens/src/lib.rs:127`): widgets, keyed row reconciliation, dialogue,
   journal, inventory, container, trade, service list, keybinds, save/load, pause, main menu, options, HUD. A screen is
   a `UiScreenRoot` entity plus its component, pushed on the stack; intents leave as events (`PauseMenuEvent`, ...).
-- **A closed screen runs nothing**: `sf_ui_screens/src/open.rs`, one row per screen in `screens!`; its systems go `.in_set(Open::<Row>)`, one
-  condition per screen (22 a frame). A message a screen's input reads goes into `Arrived`, or the opened screen answers to the press
-  that opened it. The HUD's parts run on a change of what they show.
+- **A closed screen runs nothing, an open one nobody touches neither**: `sf_ui_screens/src/open.rs`, one row per screen in `screens!` (component, its
+  `*Parts`, own causes). Its systems go `.in_set(New::<Row>)` (makes nodes: the screen came), `Told` (input: a message in `Arrived` came) or `Moved`
+  (draws: the component, words, colours, keys, focus or stack changed, and one frame more). Whatever else a system reads is a cause in the row:
+  time while it runs, `laid_out` for computed sizes, `key_pressed` for glyphs. A draw system that borrows its screen mutably each run stays awake.
+  A loading bar without a known progress runs each frame. `tests_idle.rs` `ROWS` opens every screen: a new one gets a line. The HUD's parts run on a change.
 - **The UI at rest starts one system** of `sf_ui_bevy`, `track_input_mode`, and none of `sf_ui_css` (`sf_ui_css/src/rest.rs`). There `styles_moved` also holds
   back the nine sets of `bevy_flair` that work on marked nodes; its first three, which look for what changed, run every frame.
-  Everything else has a run condition: `sf_ui_bevy/src/rest.rs`, or beside its system (`toasts_live`, `parts_moved`, `display_moved`, `profile_due`).
+  Everything else has a run condition: `sf_ui_bevy/src/rest.rs`, or beside its system (`readers_moved` for an open book, `toasts_live`, `parts_moved`, `display_moved`, `profile_due`).
   A new system there gets one too, or `tests_idle.rs` `at_rest_no_system_starts` names it.
 - **Fixed words of the stock screens** (`ScreenLabels`, `ServiceLabels`: "Reset page", "Take all", "You pay {n}"): English in the struct's `Default`, their
   Fluent ids in one table, `sf_ui_screens/src/stock_words.rs`, filled from `UiLocalizer` in `PreUpdate` whenever it changes; a message no mod ships leaves
@@ -144,7 +147,10 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   a source whose words can change must raise that number (`Rpg` does where `dialogue/words.rs` and `services::sync_clock` replace its words and calendar).
 - **The journal in the hands** (`journal.hand.enabled`, live, off; `mw_rpg_bevy/src/dialogue/journal_open.rs` `toggle`): J and the pause menu's Journal put
   `JournalUi::book` on the page record `journal` (`object_use.ron`, use `book.hold_open`), screen `journal_page`: time runs on. Free camera, no body, or hands that can't
-  hold a page: the window, screen `journal`, which pauses. `--open-ui journal` is always the window. While it is open no talk can begin (`menu_open`), as with the map: a script's greeting waits, a guard's arrest asked for then is dismissed (`mw_crime_bevy/src/arrest.rs` `arrest_talks`). Nobody has seen it yet (2026-12-24).
+  hold a page: the window, screen `journal`, which pauses. `--open-ui journal` is always the window. While it is open no talk can begin (`menu_open`), as with the map: a script's greeting waits, a guard's arrest puts what is in the hands away and talks (`talk_requests.rs` `talk_on_request`; under the window it is dismissed). Nobody has seen it yet (2026-12-24).
+- **A book or note of the world in the hands** (`reading.hand.enabled`, live, off; `mw_rpg_bevy/src/reading.rs` `open_text`): `RichReader::filling`
+  (`sf_ui_bevy/src/reader.rs`: as large as its node, own part names `sf-reader-leaf`, `-foot`) on the page record `book` or `note`, screen `reading_page`: time
+  runs on. The copy is not drawn meanwhile (`Lifted`, given back when the screen goes). From the bag or without free hands: the window. Nobody has seen it yet (2026-12-24).
 - **HUD layout** (`sf_ui/src/hud_layout.rs`, `sf_ui_bevy/src/hud_layout.rs`; ui.md "HUD layout"): a part's node carries
   `HudPart(id)`, its record is `ui.hud_part` (`framework/records/hud_parts.ron`), an arrangement is `ui.hud_layout`. `HudLayout`
   settles player over chosen over record; `place_parts` (`PostUpdate`, after the theme) moves and scales, `fade_parts` (`Last`) and
@@ -301,6 +307,13 @@ Cells are `ui.inventory.cell_px` of a 1080 px high screen and scale with it (`In
 
 Test scene `level-inventory`. Look: `.sf-carry-*` and `--quiet-*` in the theme sheet.
 
+**Character creation** has two screens over one flow record (`sf.chargen.flow`, `base/records/chargen.ron`): tabs (`sf_ui_screens/src/chargen_screen.rs`, the default) or,
+with `show: windows`, one window after another with Back (`sf_ui_screens/src/chargen_windows.rs`; order: `sf_rpg/src/chargen/walk.rs`). Host: `mw_rpg_bevy/src/chargen_screen.rs`, `chargen_windows.rs`. Console: `chargen screen [tabs|windows]`.
+The windows' events name their window, and typing goes out before the press that came with it (`chargen_windows_input`), so a late event never lands in the next window; the review's OK leads to the window that lacks a pick.
+The race window (`layout: portrait`, `chargen_figure.rs` in both crates): a slider turns the figure, `stepper: true` shows a list as a line with arrows. The screen keeps the angle (`ChargenWindowsScreen::turned`), the host yaws the body, not the root: the stage's camera and lights go with the root.
+A window may have `ways` to its pick: then it opens as a menu (`pick`: its list; `build`: a form record `sf.chargen.form`, `base/records/chargen_class.ron`, values and swapping in `sf_rpg/src/chargen/build.rs`; `questionnaire`: questions that find the pick, a record `sf.chargen.questionnaire`, `base/records/chargen_questions.ron`, asked by `sf_rpg/src/chargen/questions.rs`; the player's own come from `Morrowind.ini`, `mw_rpg_bevy/src/chargen_questions.rs`; without them the way is not in the menu). Host: `mw_rpg_bevy/src/chargen_ways.rs`; the made class is the pick `draft:class` until the character is taken (`chargen_made.rs`). On the screen, `ChargenWindowPart::Buttons` (menu, form, chooser, a question's answers) stacks the window: text and fields over columns of buttons, and `done: None` is a window without Done.
+In the tabs, Confirm leads first to a tab the player never opened when it must be seen (`ChargenTab::must_see`; the host: every required text step, so the name).
+
 **Text fields**: Bevy's `TextInput` (its plugin is in `DefaultPlugins`). While an `EditableText` has the focus and the keyboard is in use, `sf_ui_bevy/src/router.rs` `Typing` leaves it the letters, Backspace, left and right; up, down, Enter and Escape still reach the screen. First user: the creation screen (`sf_ui_screens/src/chargen_screen.rs`).
 
 **Level-up screen and HudMarks** (BG-340): `sf_ui_screens::level_up_screen` is a generic model (rows with a pickable flag, a pick count, Confirm; a pick past the count replaces the last; Back closes) and `HudMarks` a quiet top-right line any system keys by id (`level-up-mark`); the host is `mw_rpg_bevy::level_up`, the pause entry follows `LevelUpState.menu_entry`. Test scene `level-sparring`, panel tab Level up.
@@ -319,8 +332,15 @@ Test scene `level-inventory`. Look: `.sf-carry-*` and `--quiet-*` in the theme s
 
 **Making screen** (alchemy, off with `alchemy.enabled`): `sf_ui_screens::craft_screen` is generic (a list of items, places, result lines, a name field, an amount, Make, Close; the app fills `CraftScreenModel`, the screen sends `CraftIntent`); the host is `mw_rpg_bevy::alchemy_screen` over `crate::alchemy`'s session. The screen and the session end together: a session without its screen on the stack is closed (`follow`), so Back needs no handling. A name field reads its typing only once the model has reached it (`CraftScreenParts::seen`), or the empty new field would count as an emptied name. A press focuses its part (`on_craft_press`): a text field sends no `Activate` on a click.
 
-**The first start** (nothing in the game opens it yet; `bevyrrowind/docs/specs/setup.md`): what has to be there before the game can run. Steps are `ui.setup_step` records
-(`sf_ui/src/setup.rs` `SetupStepDef`: a `Folder` with what it holds, or `Work` over a verb the host registers, with its stages and weights), so one more is a file.
+**An action in the options** (`ui.setting` with `kind: Action`): a row with its label and description and no value; pad, keys or a click send
+`OptionsChange::Activate(<key>)` (`sf_ui_screens/src/options.rs`), and the app does what the key stands for. The options opened from the main menu and
+from the pause menu tell their phase (`mw_exterior_bevy/src/pause_menu.rs` `open_options`), so `visible_if: [(phase: "frontend")]` keeps a row out of the
+game. The game's one: `setup.again` (`mw_exterior_bevy/src/prepare_again.rs`), with the trait `setup` that only a run without a command sets.
+
+**The first start** (opened by a start without a command, `bevyrrowind/apps/bevyrrowind/src/setup_window.rs`; Morrowind's half: `mw_boot_bevy` `first_start.rs`, `setup_app.rs`, `base/records/setup_steps.ron`; `bevyrrowind/docs/specs/setup.md`): what has to be there before the game can run. Steps are `ui.setup_step` records
+(`sf_ui/src/setup.rs` `SetupStepDef`: a `Folder` that holds any of `holds`, else it is refused; what it lacks of `expects` is only told, `SetupRun::lacking`; or `Work` over a verb the host registers, with its stages and weights), so one more is a file.
 `SetupRun` checks and runs them (work and looks on threads, choices in a file of the player's, `own_file.rs`); `progress.rs` `Progress` is what a worker counts into,
 `Estimator` the bar and the time left (`ui.setup.*`). `sf_ui_screens`: `setup_screen.rs` is a view (page, events), its words `SetupLabels`; `setup_run.rs` `SetupPlugin`
 with the resource `SetupDriver` answers it and sends `SetupEvent::{Finished, Quit}`. The page scrolls as one, its buttons stay; a dropped folder comes by `FileDragAndDrop`.
+A folder the host was given comes before the player's own, that before the usual places; work that failed or was stopped stays open whatever its check says, unless the player started with the failure and the content is the same (`SetupVerbs::made_from`); `SetupPlan::again` does
+finished work over; no step records is a failure (`SetupPlan::faults`).

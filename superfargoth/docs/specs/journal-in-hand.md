@@ -1,6 +1,6 @@
 # The journal as a book in the hands
 
-Status: **design, 2026-12-23; the book layout and the held page are built (2026-12-24, headless, nobody has looked), off in the game.** Replaces only where the journal is drawn. Same parts as the map: held prop, page image, pointer, reading camera, page light, interruptions. Unless marked "owner", every choice is **(decided by the agents, owner to confirm)**.
+Status: **design, 2026-12-23; the book layout and the held page and world books and notes are built (2026-12-24, headless, nobody has looked), off in the game.** Replaces only where the journal is drawn. Same parts as the map: held prop, page image, pointer, reading camera, page light, interruptions. Unless marked "owner", every choice is **(decided by the agents, owner to confirm)**.
 
 ## Industry comparison
 
@@ -37,11 +37,13 @@ As built (`sf_ui_screens/src/journal/book.rs`, tests `tests_journal_book.rs`): `
 
 The held page as built (`mw_rpg_bevy/src/dialogue/journal_open.rs`, tests `journal_page_tests.rs`): screen `journal_page` (no `pause`) on the page record `journal`, 0.46 x 0.32 m, 920 x 640. Its use is `book.hold_open`, not a class of its own: a class needs a record of the game that is one. J closes whichever is open; the pause menu's entry takes the same path. Weapon drawn, carrying, swimming, falling, no body or the free camera: the window, which pauses. J, Back, a hit, a fall, water, a weapon and another menu on its layer (`Ended::Covered`, the map's too) put it away.
 
-Not built: closing on a step (point 10: the controls rest while a menu is open, as with the map), the stick as pointer (point 8), a paper sound (no cue exists), world books (point 11), a model of a book: it is a flat sheet. While it is held no conversation can begin, though time runs; a script's greeting waits, a guard's arrest is dismissed.
+World books and notes as built (point 11; `mw_rpg_bevy/src/reading.rs` `open_text`, tests `reading_page_tests.rs`; behind `reading.hand.enabled`, off): the reader `RichReader::filling` on screen `reading_page` (no `pause`), page records `book` (0.46 x 0.32 m, two pages) and `note` (0.30 x 0.38 m, one sheet). A long note turns like a book instead of scrolling (decided by the agents, owner to confirm). The copy read from is not drawn until the screen is gone, whatever ends it; it stays in the world for scripts, saves and others. Take, theft and teaching are the window's own. A text from the bag is the window: the bag is a menu, which pauses.
+
+Not built: closing on a step (point 10: the controls rest while a menu is open, as with the map), the stick as pointer (point 8), a paper sound (no cue exists), a model of a book: it is a flat sheet. While it is held no conversation can begin, though time runs; a script's greeting waits, a guard's arrest puts the page away and talks (BG-538).
 
 ## Tunables (all `Guess`)
 
-`journal.hand.enabled` off. The rest are the map's.
+`journal.hand.enabled` and `reading.hand.enabled`, both off. The rest are the map's.
 
 ## Reuse check
 

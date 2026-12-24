@@ -275,7 +275,7 @@ pub(crate) fn sync_sheet_screen(
             }
             parts.seen = Some(model);
         }
-        if screen.focused().is_none() {
+        if screen.focused().is_none() && screen.focus != SheetPart::default() {
             screen.focus = SheetPart::default();
         }
         set_label(&mut commands, parts.detail, screen.focused().map_or_else(String::new, |r| r.detail.clone()), colors.muted);

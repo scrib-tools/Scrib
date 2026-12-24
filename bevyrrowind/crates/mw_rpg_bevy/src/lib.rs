@@ -16,7 +16,11 @@ pub mod cast;
 pub mod character_sheet;
 pub mod chargen;
 pub mod chargen_figure;
+pub mod chargen_made;
+pub mod chargen_questions;
 pub mod chargen_screen;
+mod chargen_ways;
+mod chargen_windows;
 pub mod container_door;
 #[cfg(test)]
 mod counts;
@@ -45,7 +49,10 @@ pub mod place;
 pub mod prop_blows;
 pub mod player_options;
 pub mod quest_track;
+mod player_hands;
 pub mod reading;
+#[cfg(test)]
+mod reading_page_tests;
 #[cfg(test)]
 mod reading_tests;
 pub mod recharge;
@@ -60,6 +67,7 @@ mod self_repair_screen_tests;
 mod self_repair_tests;
 pub mod shot;
 pub mod shot_look;
+pub mod shot_stick;
 pub mod stage_idle;
 pub mod stats;
 pub mod struck;

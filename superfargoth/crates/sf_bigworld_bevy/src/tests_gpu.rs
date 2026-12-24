@@ -2,12 +2,14 @@
 //! canopy in the main pass and the prepass, nothing raises a render error, and the picture's numbers
 //! (`TerrainDebug::probe_albedo`: the surface's albedo, unlit) are the trees' where trees stand and the ground's in a
 //! clearing. The near trees' batches draw their trunks and crowns where trees stand, and nothing in a clearing. A block of
-//! impostors covers what the near trees' meshes cover, in their colours, and nothing else.
+//! impostors covers what the near trees' meshes cover, in their colours, and nothing else. A cooked model is drawn at each of
+//! its levels and pictured, the holes of its leaves open.
 //!
 //! `cargo test -p sf_bigworld_bevy --lib tests_gpu -- --ignored --nocapture`: needs a GPU adapter, opens no window.
 
 use std::sync::Arc;
 
+use bevy::asset::RenderAssetUsages;
 use bevy::camera::{Hdr, RenderTarget};
 use bevy::core_pipeline::prepass::{DepthPrepass, NormalPrepass};
 use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
@@ -17,7 +19,7 @@ use bevy::render::batching::gpu_preprocessing::GpuPreprocessingSupport;
 use bevy::render::error_handler::RenderErrorHandler;
 use bevy::render::gpu_readback::{Readback, ReadbackComplete};
 use bevy::render::pipelined_rendering::PipelinedRenderingPlugin;
-use bevy::render::render_resource::{CachedPipelineState, PipelineCache, PipelineDescriptor, TextureFormat, TextureUsages};
+use bevy::render::render_resource::{CachedPipelineState, Extent3d, PipelineCache, PipelineDescriptor, TextureDimension, TextureFormat, TextureUsages};
 use bevy::render::view::Msaa;
 use bevy::render::{RenderApp, RenderPlugin};
 use bevy::window::ExitCondition;
@@ -25,13 +27,14 @@ use bevy::winit::WinitPlugin;
 use sf_bigworld::{Instance, InstanceSource, TileKey, canopy_math};
 use bevy::shader::Shader;
 use sf_lod_bevy::DEPTH_EQUAL_MAIN_DEF;
+use sf_model::{CookedLod, CookedModel, CookedSubmesh, Vertex};
 use sf_terrain_bevy::{CanopyLayer, TerrainCamera, TerrainDebug, TerrainPlugin, TerrainStats, TerrainWorld};
 use sf_tunables_bevy::sf_tunables::SetBy;
 use sf_tunables_bevy::{SetTunable, TunablesPlugin};
 
 use crate::impostor::TreeImpostors;
 use crate::{CanopyForest, CanopyPlugin, CanopyStats, NearTreesPlugin, NearTreesSettings, NearTreesStats};
-use crate::{TreeImpostorsStats, TreeImpostorsPlugin, TreeImpostorsSettings};
+use crate::{TreeParts, TreeImpostorsStats, TreeImpostorsPlugin, TreeImpostorsSettings};
 
 #[path = "tests_land.rs"]
 mod world;
@@ -72,7 +75,7 @@ fn app(land: Land, density_per_ha: f32, eye: Vec3, at: Vec3) -> App {
     .add_plugins((TunablesPlugin, TerrainPlugin::default(), CanopyPlugin, NearTreesPlugin, TreeImpostorsPlugin))
     .insert_resource(RenderErrorHandler(|error, _, _| panic!("render error: {error:?}")))
     .insert_resource(TerrainWorld::new(land.clone()))
-    .insert_resource(CanopyForest { source: Arc::new(Woods { land, density_per_ha }), species: Woods::species() })
+    .insert_resource(CanopyForest { source: Arc::new(Woods { land, density_per_ha }), species: Woods::species(), models: Vec::new() })
     .insert_resource(TerrainDebug { probe_albedo: true, ..default() })
     .init_resource::<Pixels>();
     app.finish();
@@ -322,7 +325,7 @@ fn a_block_of_impostors_covers_what_the_meshes_cover() {
     let source = OneTile(Woods { land: Arc::new(land()), density_per_ha: 60.0 }, key);
     let mut trees = Vec::new();
     source.tile(key, TILE_M, &mut trees);
-    app.insert_resource(CanopyForest { source: Arc::new(source), species: Woods::species() });
+    app.insert_resource(CanopyForest { source: Arc::new(source), species: Woods::species(), models: Vec::new() });
     for mut lens in app.world_mut().query_filtered::<&mut Projection, With<TerrainCamera>>().iter_mut(app.world_mut()) {
         if let Projection::Perspective(p) = &mut *lens {
             p.fov = fov;
@@ -441,6 +444,120 @@ fn a_block_of_impostors_covers_what_the_meshes_cover() {
     }
     println!("thinned: {kept} stay, {left} left with nothing near them");
     assert!(kept > 5 && left > 5);
+}
+
+/// A cooked tree 10 m tall: a trunk card, and three crossed 6 x 6 m leaf cards whose texture `leaves` is alpha-tested. The coarser
+/// level has two of them and is far enough off to show in the test's picture.
+fn leafy() -> CookedModel {
+    let card = |turn: f32, (low, high): (f32, f32), wide: f32| {
+        [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]].map(|[u, v]: [f32; 2]| {
+            let (sin, cos) = turn.sin_cos();
+            let x = (u - 0.5) * wide;
+            Vertex { position: [x * cos, low + v * (high - low), x * sin], normal: [0.0, 1.0, 0.0], uv: [u, v], color: [255; 4] }
+        })
+    };
+    let part = |material, cards: &[[Vertex; 4]]| {
+        let index: Vec<u32> = (0_u32..).step_by(4).zip(cards).flat_map(|(b, _)| [0, 1, 2, 0, 2, 3].map(|i| b + i)).collect();
+        CookedSubmesh::encode(material, cards.as_flattened(), &index).expect("encodes")
+    };
+    let leaves = |n: usize| -> Vec<_> { [0.0_f32, 60.0, 120.0].iter().take(n).map(|d| card(d.to_radians(), (4.0, 10.0), 6.0)).collect() };
+    let trunk = [card(0.0, (0.0, 5.0), 0.6), card(1.5, (0.0, 5.0), 0.6)];
+    let look = |name: &str, base_color, alpha, texture: Option<&str>| sf_model::Material {
+        name: name.into(),
+        base_color,
+        alpha,
+        base_color_texture: texture.map(Into::into),
+        double_sided: true,
+        ..sf_model::Material::default()
+    };
+    CookedModel {
+        bounds: sf_model::Aabb { min: [-3.0, 0.0, -3.0], max: [3.0, 10.0, 3.0] },
+        has_normals: true,
+        has_uvs: true,
+        has_colors: false,
+        materials: vec![look("trunk", [0.3, 0.1, 0.05, 1.0], sf_model::AlphaMode::Opaque, None), look("leaves", [1.0; 4], sf_model::AlphaMode::Mask(0.5), Some("leaves"))],
+        lods: vec![
+            CookedLod { error: 0.0, submeshes: vec![part(0, &trunk), part(1, &leaves(3))] },
+            CookedLod { error: 0.5, submeshes: vec![part(0, &trunk), part(1, &leaves(2))] },
+        ],
+    }
+}
+
+/// The trees of a cooked model drawn as meshes at both levels and as cards: the same trees, their leaves' holes open in both.
+#[test]
+#[ignore = "needs a GPU adapter"]
+#[allow(clippy::cast_precision_loss, reason = "counts of pixels")]
+fn a_cooked_tree_is_drawn_near_and_far_with_its_holes() {
+    let (eye, at) = (Vec3::new(128.0, 40.0, 60.0), Vec3::new(128.0, 5.0, -66.0));
+    let land = || Land::new(0.0, (DVec2::new(9000.0, 9000.0), 10.0));
+    let mut app = app(land(), 60.0, eye, at);
+    // Eight by eight squares, every other one open or, for comparison, all closed.
+    let texture = |open: bool| {
+        let texel = |i: u32| [40, 160, 30, if open && (i % 64 / 8 + i / 64 / 8).is_multiple_of(2) { 0 } else { 255 }];
+        sf_lod::TextureImage { width: 64, height: 64, rgba: (0..64 * 64).flat_map(texel).collect() }
+    };
+    let tree = |app: &mut App, open: bool| {
+        let parts = TreeParts::from_cooked("leafy", &leafy(), (0.0, None), |_| Some(texture(open))).expect("a tree");
+        let measured = parts.measured;
+        let size = Extent3d { width: 64, height: 64, depth_or_array_layers: 1 };
+        let image = Image::new(size, TextureDimension::D2, texture(open).rgba, TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::RENDER_WORLD);
+        let image = app.world_mut().resource_mut::<Assets<Image>>().add(image);
+        let model = app.world_mut().resource_scope(|world, mut meshes: Mut<Assets<Mesh>>| {
+            let mut materials = world.resource_mut::<Assets<StandardMaterial>>();
+            parts.into_model(&mut meshes, |m| {
+                let [r, g, b, a] = m.base_color;
+                let leaves = m.base_color_texture.is_some();
+                materials.add(StandardMaterial {
+                    base_color: Color::linear_rgba(r, g, b, a),
+                    base_color_texture: leaves.then(|| image.clone()),
+                    alpha_mode: if leaves { AlphaMode::Mask(0.5) } else { AlphaMode::Opaque },
+                    cull_mode: None,
+                    double_sided: true,
+                    unlit: true,
+                    ..default()
+                })
+            })
+        });
+        let source = Arc::new(OneTile(Woods { land: Arc::new(land()), density_per_ha: 60.0 }, TileKey::new(0, -1)));
+        app.insert_resource(CanopyForest { source, species: vec![measured; Woods::species().len()], models: vec![Some(Arc::new(model)); Woods::species().len()] });
+    };
+    // A long lens: meshes to 150 m and more.
+    for mut lens in app.world_mut().query_filtered::<&mut Projection, With<TerrainCamera>>().iter_mut(app.world_mut()) {
+        if let Projection::Perspective(p) = &mut *lens {
+            p.fov = 0.4;
+        }
+    }
+    let bare = picture(&mut app, false);
+    let count = |p: &Picture| p.iter().zip(&bare).filter(|(a, b)| (0..3).any(|c| (a[c] - b[c]).abs() > 0.02)).count() as f32;
+    set(&mut app, "bigworld.mesh.switch_px", "20");
+    let of = |app: &mut App, open: bool| {
+        tree(app, open);
+        app.update();
+        set(app, "bigworld.impostor.enabled", "false");
+        set(app, "bigworld.mesh.enabled", "true");
+        let covers = [f32::MAX, 1e-6].map(|pixel_error| {
+            app.world_mut().resource_mut::<crate::TreeLodScreen>().0.pixel_error = pixel_error;
+            let covers = count(&picture(app, false));
+            let stats = *app.world().resource::<NearTreesStats>();
+            println!("open {open}: {covers} pixels, {} trees, {} triangles", stats.drawn, stats.triangles);
+            // Trunk 4, leaves 6 or 4.
+            assert_eq!(stats.triangles, stats.drawn * if pixel_error < 1.0 { 10 } else { 8 });
+            covers
+        });
+        set(app, "bigworld.mesh.enabled", "false");
+        set(app, "bigworld.impostor.enabled", "true");
+        picture(app, false);
+        cards_unlit(app);
+        let cards = count(&picture(app, false));
+        println!("open {open}: cards {cards} pixels");
+        (covers, cards)
+    };
+    let ([_, whole], _) = of(&mut app, false);
+    let ([coarse, fine], cards) = of(&mut app, true);
+    assert!(fine > 300.0 && coarse > 0.6 * fine && coarse < fine, "both levels: {coarse} {fine}");
+    assert!(fine < 0.85 * whole, "holes: {fine} of {whole}");
+    // Cards of thin parts are known to half a texel of their picture and half a pixel.
+    assert!((cards / fine - 1.0).abs() < 0.25, "{cards} against {fine}");
 }
 
 /// A wood on level ground from a hill, through all three tiers: neither change-over shows more ground than the tiers beside it.

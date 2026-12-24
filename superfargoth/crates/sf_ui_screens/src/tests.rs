@@ -2913,6 +2913,10 @@ mod options_footer;
 #[path = "tests_options_apply.rs"]
 mod options_apply;
 
+/// Rows that do something and hold no value.
+#[path = "tests_options_action.rs"]
+mod options_action;
+
 #[path = "tests_stock_words.rs"]
 mod stock_words;
 
@@ -4769,6 +4773,10 @@ mod wear_drag;
 mod tests_legend;
 #[path = "tests_chargen.rs"]
 mod tests_chargen;
+#[path = "tests_chargen_windows.rs"]
+mod tests_chargen_windows;
+#[path = "tests_chargen_figure.rs"]
+mod tests_chargen_figure;
 #[path = "tests_craft.rs"]
 mod tests_craft;
 #[path = "tests_compose.rs"]

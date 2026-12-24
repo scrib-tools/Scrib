@@ -138,6 +138,10 @@ impl Plugin for DlssPlugin {
     }
 
     fn finish(&self, app: &mut App) {
+        // superfargoth patch: an app without a renderer (headless runs) has no render world to ask
+        if app.get_sub_app(RenderApp).is_none() {
+            return;
+        }
         let (super_resolution_supported, ray_reconstruction_supported) = {
             let features = app
                 .sub_app_mut(RenderApp)
