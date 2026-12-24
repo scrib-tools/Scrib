@@ -473,12 +473,13 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 }
 ";
 
-struct CarryFiles;
+/// The shipped shaders with one harness as `carry_twin`.
+struct CarryFiles(&'static str);
 
 impl wesl::Resolver for CarryFiles {
     fn resolve_source<'a>(&'a self, path: &wesl::syntax::ModulePath) -> Result<Cow<'a, str>, wesl::error::ResolveError> {
         if path.components == ["shaders", "carry_twin"] {
-            return Ok(Cow::Borrowed(CARRY));
+            return Ok(Cow::Borrowed(self.0));
         }
         crate::shader_tests::Files.resolve_source(path)
     }
@@ -487,14 +488,32 @@ impl wesl::Resolver for CarryFiles {
     }
 }
 
+const PAST_WINDOW: &str = "
+import package::shaders::water_foam::foam_past_window;
+@group(0) @binding(0) var<storage, read> points: array<vec4<f32>>;
+@group(0) @binding(1) var<storage, read_write> out: array<vec4<f32>>;
+@compute @workgroup_size(64)
+fn main(@builtin(global_invocation_id) id: vec3<u32>) {
+    if id.x >= arrayLength(&points) { return; }
+    // (amount, the shore window's weight).
+    let p = points[id.x];
+    out[id.x] = vec4(foam_past_window(p.x, p.y), 0.0, 0.0, 0.0);
+}
+";
+
 /// `carried_at`'s weight and mix (`water_foam.wesl` `tier_weight`, `carry_mix`) on the GPU for each (near edge, far edge, near foam,
 /// far foam): (the foam all, its share, the near weight, the far weight).
 fn carry(points: &[[f32; 4]]) -> Option<Vec<[f32; 4]>> {
+    run_points(CARRY, points)
+}
+
+/// `harness`'s `main` on the GPU, one answer a point.
+fn run_points(harness: &'static str, points: &[[f32; 4]]) -> Option<Vec<[f32; 4]>> {
     let adapter = crate::foam_gpu_tests::adapter()?;
     let (device, queue) = futures_lite::future::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()?;
     let path = wesl::syntax::ModulePath { origin: wesl::syntax::PathOrigin::Package("sf_water_bevy".into()), components: vec!["shaders".into(), "carry_twin".into()] };
     let options = wesl::CompileOptions { imports: true, condcomp: true, visibility: false, strip: true, ..Default::default() };
-    let wgsl = wesl::compile(&path, &options, &CarryFiles).unwrap_or_else(|e| panic!("{}", e.diagnostic().render_plain())).to_string();
+    let wgsl = wesl::compile(&path, &options, &CarryFiles(harness)).unwrap_or_else(|e| panic!("{}", e.diagnostic().render_plain())).to_string();
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: None, source: wgpu::ShaderSource::Wgsl(Cow::Owned(wgsl)) });
     let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor { label: None, layout: None, module: &module, entry_point: Some("main"), compilation_options: wgpu::PipelineCompilationOptions::default(), cache: None });
     let bytes: Vec<u8> = points.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
@@ -549,6 +568,26 @@ fn the_tiers_hand_over_without_a_jump_and_equal_foam_stays_equal() {
     let worst = out.iter().map(|o| (o[0] - 0.6 * o[1]).abs()).fold(0.0f32, f32::max);
     eprintln!("{over} samples over the near border, amount 0.6 throughout; amount - 0.6 x share at worst {worst:e} over the whole line");
     assert!(worst < 1e-5, "the amount is not the foam times the share somewhere: {worst}");
+}
+
+/// Storm sea slice 2 (BG-325): under the style `swash` the open sea keeps its foam past the shore window, as under `cut`; inside it
+/// Swash's look has it all, and the two looks' shares make one amount at the border.
+#[test]
+fn foam_past_the_shore_window_is_the_cuts() {
+    let points: Vec<[f32; 4]> = (0..=10u8).flat_map(|w| [0.0, 0.3, 1.0].map(|a| [a, f32::from(w) / 10.0, 0.0, 0.0])).collect();
+    let Some(out) = run_points(PAST_WINDOW, &points) else {
+        eprintln!("no wgpu adapter; skipping the foam past the window");
+        return;
+    };
+    for ([amount, window, ..], [drawn, ..]) in points.iter().zip(&out) {
+        assert!((drawn + amount * window - amount).abs() < 1e-6, "amount {amount}, window {window}: {drawn}");
+    }
+    // The material: Swash's look first, then what is left goes through the cut's own arm, which no longer stands behind `swash`.
+    let material = include_str!("shaders/water_material.wesl").replace("\r\n", "\n");
+    let place = |s: &str| material.find(s).unwrap_or_else(|| panic!("gone: {s}"));
+    let (swash, rest, cut) = (place("            swash_foam = swash_foam_look("), place("            amount = foam_past_window(amount, window_weight(in.lagrangian));"), place("        } else if amount > 1e-3 {\n            let f = foam_look("));
+    assert!(swash < rest && rest < cut);
+    assert!(!material.contains("else if swash_style"), "the swash style hides the cut's foam again");
 }
 
 /// The contact foam of the new arm (FO-1 look on, `textured`): the screen-space term is still computed beside the carried foam, as

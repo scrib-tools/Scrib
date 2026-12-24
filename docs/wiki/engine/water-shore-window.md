@@ -15,8 +15,8 @@ logged ms). Inside the window the look reads the solver's full-resolution `foam`
 textures, copied each frame into Bevy images by `sf_shore_bevy` `solve` (the `drift` texture is read with
 `textureLoad` bilinear, not filtered), with the window frame, fade and drift phase mix published in `WaterParams`
 (`shore_frame`, `shore_axes`, `foam_look7`). Lit by our key light, cascade shadow, ambient and environment irradiance,
-composited premultiplied over the shaded water; outside the window (or with no shore) the style draws nothing until
-F2. `level-coast` kit row `foam-style` (cut / rayengine / swash).
+composited premultiplied over the shaded water; outside the window (or with no shore) the
+style `swash` draws the foam as `cut` does (`foam_past_window`, `water_foam.wesl`), crossing over by the window's own weight (BG-325). `level-coast` kit row `foam-style` (cut / rayengine / swash).
 
 **Shore window state machine** (D1, `shore-sim.md`, `sf_shore/src/window.rs`; CPU only, not wired to the render world
 until D2-D3): `CoastProbe` asks the sea's rest level, its `toward` and the ground height; `TerrainCoast` is the generic

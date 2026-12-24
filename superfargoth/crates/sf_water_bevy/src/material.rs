@@ -198,7 +198,7 @@ pub struct WaterParams {
     pub map_origins: [Vec4; crate::level_map::MAX_LEVELS],
     pub map_shape: Vec4,
     /// The Swash foam look's window inputs (F1, `foam_swash.rs` `WaterFoamLook`): (drift phase B weight, fade 0..1;
-    /// 0, 0). All zero: no shore window, the Swash foam style draws nothing.
+    /// 0, 0). All zero: no shore window, the Swash foam style draws the cut look.
     pub foam_look7: Vec4,
     /// The join of the sea's surface with rivers and lakes drawn by their own meshes (`water-seams.md` J5, amended):
     /// x 1 on a mesh whose body is in the map (it keeps the pixels the map's mesh share gives it), y 1 on the ocean

@@ -111,6 +111,12 @@ fn carry_mix(acc: vec3<f32>, foam: vec2<f32>, w: f32) -> vec3<f32> {
     return mix(acc, vec3(foam, 1.0), w);
 }
 
+// The foam the cut look draws under the style `swash`: all of `amount` past the shore window, none inside it (`window`, 0..1, is the
+// share Swash's look has there), so whitecaps and surf beyond the square stay white and the two looks cross over at its border.
+fn foam_past_window(amount: f32, window: f32) -> f32 {
+    return amount * (1.0 - saturate(window));
+}
+
 
 // ---- RayEngine's foam (FO-3, `water.foam.style` rayengine; owner 2026-12-18). Ported from RayEngine (Apache-2.0) fee796c
 // `shaders/surface/Waves.hlsli:68-154`, `shaders/water/Foam.h:93-121`, `shaders/surface/Ocean.hlsli:510-522`; twins in
