@@ -24,6 +24,7 @@ use crate::sites::clearings::{ClearingValues, Clearings};
 use crate::sites::SitesFile;
 use crate::tiles::GuideTiles;
 use crate::water::GuideWater;
+use super::models::{Models, PlantModel};
 use crate::{Error, Result};
 
 /// The species file inside a world folder.
@@ -379,6 +380,14 @@ pub fn seed(dir: &Path) -> Result<Option<u64>> {
     Ok(world_json(dir)?.and_then(|w| w["seed"].as_u64()))
 }
 
+/// The name of the world in folder `dir`; `None` without a `world.json`.
+///
+/// # Errors
+/// As [`start_m`].
+pub fn name(dir: &Path) -> Result<Option<String>> {
+    Ok(world_json(dir)?.and_then(|w| w["name"].as_str().map(str::to_owned)))
+}
+
 fn world_json(dir: &Path) -> Result<Option<serde_json::Value>> {
     match std::fs::read_to_string(dir.join("world.json")) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -394,24 +403,35 @@ pub struct Plant {
     pub species: u32,
     /// Height, m.
     pub size_m: f64,
+    /// Crown radius; of a model, its reach.
     pub crown_m: f64,
+    /// Its base; of a model, the model's origin.
     pub pos: [f64; 3],
     pub yaw_rad: f64,
     pub up: [f64; 3],
     /// 64 hashed bits of its own (which variant).
     pub variant: u64,
+    /// `None`: the species' stand-in.
+    pub model: Option<PlantModel>,
+}
+
+/// What a placed rock is.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RockMesh {
+    /// Rock library class; the reader takes `variant` modulo its variants.
+    Class { class: String, variant: u64 },
+    /// A model of [`WorldScatter::models`], at a uniform scale.
+    Model { model: String, scale: f64 },
 }
 
 /// One placed rock, guide frame.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Rock {
     pub key: RockKey,
-    /// Rock library class; the reader takes `variant` modulo its variants.
-    pub class: String,
-    pub variant: u64,
+    pub mesh: RockMesh,
     /// Longest axis, m.
     pub size_m: f64,
-    /// On the ground (the reader sinks the mesh by `sink`).
+    /// Of a library rock on the ground (the reader sinks the mesh by `sink`); of a model, its origin.
     pub pos: [f64; 3],
     pub yaw_rad: f64,
     pub up: [f64; 3],
@@ -423,6 +443,7 @@ pub struct Rock {
 pub struct WorldScatter {
     pub won: LayerWinners,
     folder: Folder,
+    models: Models,
 }
 
 impl WorldScatter {
@@ -436,7 +457,7 @@ impl WorldScatter {
         if won.plants.iter().any(|c| c.key.species as usize >= folder.file.species.len()) {
             return Err(Error::Invalid("scatter: the product names a species the file does not have".into()));
         }
-        Ok(Self { won, folder })
+        Ok(Self { won, folder, models: Models::default() })
     }
 
     /// The same product posed on the ground of filter values `prm` (a viewer that shows the world with others than the
@@ -458,6 +479,20 @@ impl WorldScatter {
         &self.folder.file
     }
 
+    pub(super) fn file_mut(&mut self) -> &mut SpeciesFile {
+        &mut self.folder.file
+    }
+
+    /// The game's models it uses ([`WorldScatter::with_models`]); none until then.
+    #[must_use]
+    pub fn models(&self) -> &Models {
+        &self.models
+    }
+
+    pub(super) fn models_mut(&mut self) -> &mut Models {
+        &mut self.models
+    }
+
     /// Plant `c`'s pose.
     #[must_use]
     pub fn plant(&self, c: &Candidate) -> Plant {
@@ -470,29 +505,40 @@ impl WorldScatter {
         let n = normal_of(slope, aspect);
         let a = sp.align;
         let up = tilted(norm3([a * n[0], a * n[1], 1.0 - a + a * n[2]]), unit(mix(h ^ 2)) * sp.tilt_jitter_deg, unit(mix(h ^ 3)));
+        let variant = mix(h ^ 4);
+        let model = self.models.plant(k.species, c.size_m, variant);
         Plant {
             key: *k,
             species: k.species,
             size_m: c.size_m,
-            crown_m: c.crown_m,
-            pos: [x, y, self.folder.height_m(x, y) + sp.offset_m],
+            crown_m: model.map_or(c.crown_m, |m| m.reach_m),
+            pos: [x, y, self.folder.height_m(x, y) + sp.offset_m + model.map_or(0.0, |m| m.lift_m)],
             yaw_rad: unit(mix(h ^ 1)) * std::f64::consts::TAU,
             up,
-            variant: mix(h ^ 4),
+            variant,
+            model,
         }
     }
 
-    /// Rock `c`'s class and pose; `None` when its unit lists no library class for it.
+    /// Rock `c`'s class and pose; `None` when its unit lists nothing that fits it, or a model
+    /// [`WorldScatter::models`] does not have.
     #[must_use]
     pub fn rock(&self, prm: &Params, c: &RockCandidate) -> Option<Rock> {
         let p = pick(&self.folder.file, prm, &self.folder, c)?;
-        let RockEntry::Class { class, .. } = p.entry else { return None };
+        let ground = self.folder.height_m(c.pos[0], c.pos[1]);
+        let (mesh, z) = match p.entry {
+            RockEntry::Class { class, .. } => (RockMesh::Class { class: class.clone(), variant: p.variant }, ground),
+            RockEntry::Model { model, .. } => {
+                let f = &self.models.named(model)?.facts;
+                let lift = f.lift_m.unwrap_or(-f.foot_m - p.sink * (f.top_m - f.foot_m));
+                (RockMesh::Model { model: model.clone(), scale: p.scale }, ground + lift * p.scale)
+            }
+        };
         Some(Rock {
             key: c.key,
-            class: class.clone(),
-            variant: p.variant,
+            mesh,
             size_m: c.size_m,
-            pos: [c.pos[0], c.pos[1], self.folder.height_m(c.pos[0], c.pos[1])],
+            pos: [c.pos[0], c.pos[1], z],
             yaw_rad: p.yaw_rad,
             up: p.up,
             sink: p.sink,
