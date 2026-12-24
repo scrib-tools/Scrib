@@ -105,10 +105,13 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   `sf_ui/src/settings.rs`; counted down in real time by `sf_ui_bevy/src/settings.rs` `tick_setting_trial`). The files keep the old value until
   Keep. A consumer only reads `SettingChanged` (apply and revert are both one). Run-time option lists: `options_from = "<id>"` in the
   record, `SettingsStore::offer_options("<id>", list)` from the app, again when it changes. menus.md §7 "MF-5".
-- **Order of the option pages**: `ui.option_page` records (id = the settings' `page`, `order`, lower first) in
-  `superfargoth/base/framework/records/option_pages.ron`; a mod patches or adds one. A page without a record comes last, in load order.
-  `UiRegistry::set_option_pages` (`sf_ui/src/registry.rs`) takes them from the loaded records in `pause_menu.rs`, again after a saved
-  record file; `OptionsModel::from_settings` sorts.
+- **What stands on which option page**: `ui.option_page` records (id = the settings' `page`): `order` of the tab, `groups` with the setting keys in
+  them, `hidden` (no rows, the values count). A setting named there stands there whatever its own record says (`UiRegistry::option_place`),
+  the others on their own page and group, after those. The game's file `bevyrrowind/base/records/option_pages.ron` stands over the framework's
+  `superfargoth/base/framework/records/option_pages.ron`. Headings: `set-group-<id>`, shown where a page has several groups.
+  `UiRegistry::set_option_pages` (`sf_ui/src/registry.rs`) takes them in `pause_menu.rs`, again after a saved record file.
+- **A setting without a row** (`SettingDef::replaced_by`): an old file's value goes to the setting that has one. The mutes: a volume of 0.
+- **Key bindings** open from the built-in action `sf.keybinds` (page `controls`) and, until the screen is rebuilt, from the foot.
 - **Display page** (`sf.window_mode`, `sf.monitor`, `sf.resolution`, `sf.vsync`; per machine): rows and window sizes in
   `superfargoth/base/framework/ui/display.ron`; rules and the plan in `sf_ui/src/display.rs` (Bevy-free), run on the `Window` by
   `sf_ui_bevy/src/display.rs` `DisplaySettingsPlugin`; the game adds it in `mw_exterior_bevy/src/display_page.rs`. The saved window is
