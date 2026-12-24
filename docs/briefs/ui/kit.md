@@ -22,3 +22,8 @@ The cloud can draw: `apt-get install mesa-vulkan-drivers libwayland-dev libasoun
 
 ## Asked of `menu` by other lanes
 See the line in each `docs/briefs/ui/<part>.md`.
+
+## State, 2026-12-25 04:00 (Bangkok)
+In `claude/ui`. Green in the cloud, by name: `sf_ui`, `sf_ui_css`, `sf_ui_screens` whole; `mw_boot_bevy` `ui_theme`; `mw_rpg_bevy` `player_options`; `mw_exterior_bevy` `menu`
+(its last repair: `menu_saves` only). Clippy: the three `sf_ui*` crates named here, not the game's. No CI run yet. The next step after 1 and 2: draw the page
+"shared parts" with the picture tool of `playtest` (`docs/briefs/ui/pictures.md`).
