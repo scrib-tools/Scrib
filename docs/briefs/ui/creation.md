@@ -113,3 +113,12 @@ For `menu`: `kit::row` gives its label `min_width: 0`, and with words that may b
 `flex_grow: 1` and `flex_basis: 0`; the kit could do that for all.
 For CHANGELOG: "Character creation is a full screen: one question at a time, the character large in the middle and turning, pictures of classes and birthsigns, your answers in the line of steps. The ten questions and a class of your own are reached from the class step."
 For `docs/bugs.md`: nothing.
+
+**In `claude/ui` since 2026-12-25 05:25 (Bangkok), all three slices.** Green on the merged tree: `sf_ui_screens -- chargen sizes idle legend list` 111, `sf_rpg chargen` 15, `mw_rpg_bevy chargen` 54, clippy
+of the three crates; no finding in the pictures. No CI run (lane `menu` starts it). `made_up_install.rs` and the playtests were not run.
+
+Next for whoever goes on, small first:
+1. Keys and pad reach the two class buttons only through the list, and moving picks, so Back keeps the last class of the list. A way without a new key: put the two as the first rows of the list.
+2. The ten questions: "3 of 10", and one question back.
+3. `cargo test -p bevyrrowind --test made_up_install` (the scripts that press Begin twice).
+4. A body per people passed while a key is held: build it once the focus rests.
