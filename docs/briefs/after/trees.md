@@ -22,7 +22,7 @@ Not in them (spec "One light near and far", "Shade of a crown on itself", "A sof
 - Seen, not touched: the statics' far pictures (`capture`) mix the empty texels' normal into their mips; `capture_lit` weights by coverage.
 
 **Row 4 checked:** clippy and the tests of `sf_bigworld`, `sf_bigworld_bevy` (clippy also `sf_wind_bevy`); GPU test `the_wind_leans_a_mesh_and_its_card_alike` (`-- --ignored`).
-NOT finished when this was written: `forest_lab` in `mw_exterior_bevy`, and the other ignored GPU tests.
+Also green: `forest_lab` in `mw_exterior_bevy`, and all seven ignored GPU tests of `tests_gpu.rs` (5 minutes on the processor).
 `cargo hakari` and `cargo deny` are not on this machine; the new edge `sf_bigworld_bevy` to `sf_wind_bevy` brings no new crate. Merges clean with main 01880ee3e.
 
 **Row 5 (rain), next:** not looked at.
