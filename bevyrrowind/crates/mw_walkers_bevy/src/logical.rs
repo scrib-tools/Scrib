@@ -84,6 +84,7 @@ use sf_tunables_bevy::TunablesAppExt;
 use sf_tunables_bevy::sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_world_bevy::ActiveWorldspace;
 
+use crate::actor_index::ActorIndex;
 use crate::directive_drive::DirectiveDrive;
 use crate::directives::{AiPackageExtras, Renewing};
 use crate::door_openers::{DoorOpeners, Opener};
@@ -508,6 +509,7 @@ pub fn add(app: &mut App) {
         .init_resource::<crate::bodiless::BodilessSpawns>()
         .init_resource::<sf_ai_bevy::AiBodilessStats>()
         .init_resource::<PromoteDoorSettings>();
+    crate::actor_index::add(app);
     crate::ambient::add(app);
     crate::lamp_round::add(app);
     let _door = app.add_tunable(&PROMOTE_DOOR_RADIUS_M).bind_resource(|s: &mut PromoteDoorSettings, v| s.radius_m = v);
@@ -590,13 +592,15 @@ pub(crate) fn walk_speed_of(reaction: Option<&Reaction>, walker: Option<&Walker>
     reaction.and_then(|r| r.walk_speed).or_else(|| walker.map(|w| w.driver.walk_speed)).or_else(|| nav.map(|n| n.follower.speed))
 }
 
-/// Every body's key, sorted, for the envs' lookups (built only on ticks with a stored state).
+/// Every body's key, sorted ([`ActorIndex`] is the game's).
+#[cfg(test)]
 pub(crate) fn key_index(keys: impl Iterator<Item = (ActorKey, Entity)>) -> Vec<(ActorKey, Entity)> {
     let mut index: Vec<_> = keys.collect();
     index.sort_unstable();
     index
 }
 
+#[cfg(test)]
 pub(crate) fn find(index: &[(ActorKey, Entity)], key: ActorKey) -> Option<Entity> {
     index.binary_search_by_key(&key, |p| p.0).ok().map(|i| index[i].1)
 }
@@ -666,7 +670,7 @@ fn note_served(
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity, clippy::too_many_arguments)]
 fn step_tier0(
     mut t0: AiTierZero,
-    world: Tier0World,
+    (world, index): (Tier0World, Res<ActorIndex>),
     mut tick: ResMut<Tier0Tick>,
     mut skips: Option<ResMut<AiTimeSkips>>,
     grids: Option<Res<Pathgrids>>,
@@ -694,12 +698,12 @@ fn step_tier0(
     let relights = crate::lamp_round::TierZeroRelights::default();
     let lamp_at = |id: PlacementId| game_lamps.lamp_at(id);
     let arrived = |a: ActorKey, id: PlacementId, source: DirectiveSource| relights.arrived(&game_lamps, a, id, source);
-    let index = key_index(bodies.iter().map(|(e, a, ..)| (a.0, e)));
-    let lookup = |k: ActorKey| find(&index, k).and_then(|e| bodies.get(e).ok());
+    let entity = |k: ActorKey| index.find(k, |e| bodies.contains(e));
+    let lookup = |k: ActorKey| entity(k).and_then(|e| bodies.get(e).ok());
     let speed = |k: ActorKey| lookup(k).and_then(|(_, _, _, _, r, w, n)| walk_speed_of(r, w, n));
     let body = |k: ActorKey| lookup(k).map(|(_, _, m, s, ..)| Location::new(s.0.clone(), m.loco.position));
     let door = |id: LinkId| world.door(id);
-    let character = |k: ActorKey| find(&index, k).and_then(|e| characters.get(e).ok());
+    let character = |k: ActorKey| entity(k).and_then(|e| characters.get(e).ok());
     let openers = TierZeroOpeners::new(&world, &character);
     let actor_door = |k: ActorKey, id: LinkId| openers.door(k, id);
     let env = WorldGraphEnv::new(world.graph.as_deref().map(|g| &g.0), &door, world.traverse(), &speed, &lamp_at, &body)
@@ -821,7 +825,7 @@ pub(crate) fn follow_renewed(
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::type_complexity, clippy::too_many_lines)]
 fn promote_tier0(
     mut t0: AiTierZero,
-    world: Tier0World,
+    (world, index): (Tier0World, Res<ActorIndex>),
     time: Res<Time>,
     views: (Query<&AiViewer>, Option<Res<InViewSettings>>, Option<Res<ActiveWorldspace>>, Option<Res<PromoteDoorSettings>>),
     meshes: Option<Res<NavMeshes>>,
@@ -838,7 +842,6 @@ fn promote_tier0(
     tick.placements.clear();
     let dark = std::mem::take(&mut tick.dark);
     if !t0.store().is_empty() {
-        let index = key_index(bodies.iter().map(|((e, a, ..), _)| (a.0, e)));
         // A marked, awake body whose state stands (or walks) in another worldspace: its state, to
         // put back if the placement lands there.
         let held_back: Vec<(ActorKey, LogicalState)> = bodies
@@ -853,14 +856,15 @@ fn promote_tier0(
             .collect();
         let filter = &*filter.get_or_insert_with(|| QueryFilter::for_class(&mw_bake::nav::areas(), mw_bake::nav::HUMANOID));
         let out = {
-            let lookup = |k: ActorKey| find(&index, k).and_then(|e| bodies.get(e).ok());
+            let entity = |k: ActorKey| index.find(k, |e| bodies.contains(e));
+            let lookup = |k: ActorKey| entity(k).and_then(|e| bodies.get(e).ok());
             let speed = |k: ActorKey| lookup(k).and_then(|(_, (r, w, n, ..))| walk_speed_of(r, w, n));
             let body = |k: ActorKey| lookup(k).map(|((_, _, m, s, ..), _)| Location::new(s.0.clone(), m.loco.position));
             let radius = |k: ActorKey| lookup(k).map_or_else(default_radius_m, |((_, _, m, ..), _)| body_radius_m(m));
             let door = |id: LinkId| world.door(id);
             let nowhere = |_: PlacementId| None;
             let graph = world.graph.as_deref().map(|g| &g.0);
-            let character = |k: ActorKey| find(&index, k).and_then(|e| characters.get(e).ok());
+            let character = |k: ActorKey| entity(k).and_then(|e| characters.get(e).ok());
             let openers = TierZeroOpeners::new(&world, &character);
             let actor_door = |k: ActorKey, id: LinkId| openers.door(k, id);
             let env = WorldGraphEnv::new(graph, &door, world.traverse(), &speed, &nowhere, &body).with_actor_doors(&actor_door);
@@ -881,7 +885,7 @@ fn promote_tier0(
         for (key, _tier, p) in out.placed {
             tick.counts.placed += 1;
             tick.placements.push((key, p.at.clone()));
-            let Some(e) = find(&index, key) else { continue };
+            let Some(e) = index.find(key, |e| bodies.contains(e)) else { continue };
             let Ok(((_, _, mut mover, space, ..), (_, walker, nav, avoider, drive))) = bodies.get_mut(e) else { continue };
             if p.at.worldspace != space.0 {
                 tick.counts.other_space += 1;

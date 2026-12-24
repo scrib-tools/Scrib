@@ -267,8 +267,7 @@ fn record_step(
             };
             let mut cx = RecordCx { manifest, source, db: &mut records, files, sources: &sources, issues };
             if let Err(e) = adapter.apply_records(&mut cx, &file) {
-                let kind = IssueKind::RecordFile { path, line: e.line, column: e.column, message: e.message };
-                issues.push(ModIssue::new(Some(&manifest.id), kind));
+                issues.push(e.issue(&manifest.id, path));
             }
         }
         mods.push(loaded);

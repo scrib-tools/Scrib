@@ -6,6 +6,9 @@ use sf_bake::{PlanCx, ProductKey, RunCx, Step};
 use super::*;
 use crate::{LayerInfo, layer_id};
 
+#[path = "layer_arrays_tests.rs"]
+mod layer_arrays_tests;
+
 /// Made-up layers over made-up files: width and height (LE), then RGBA8.
 #[derive(Default)]
 struct Pack {

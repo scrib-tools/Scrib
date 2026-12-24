@@ -84,7 +84,7 @@ pub use route_graph::{
     RoutePose, TravelRules,
 };
 pub use service::{
-    FullCoverage, NavCoverage, PathPriority, PathReply, QueryBudget, QueryService, QueryTotals,
+    FullCoverage, NavCoverage, NearTile, PathPriority, PathReply, QueryBudget, QueryService, QueryTotals,
     RequestId, Slice, TickBatch, TickReport,
 };
 pub use types::{

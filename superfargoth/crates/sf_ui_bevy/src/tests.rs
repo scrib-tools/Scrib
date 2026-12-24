@@ -46,7 +46,7 @@ id = "keybinds"
 value = { layer = "Menu", pause = "WhileOpen", implementation = { Template = "keybinds" } }
 "#;
 
-fn registry() -> UiRegistry {
+pub(crate) fn registry() -> UiRegistry {
     let mut db = RecordDb::new();
     register_kinds(&mut db).unwrap();
     let base = db.add_source("base", &[]);

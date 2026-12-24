@@ -296,15 +296,16 @@ fn a_seen_theft_cues_the_thief_line_under_the_id_the_dialogue_rules_know() {
 }
 
 /// `AI37`: two townspeople with full Alarm see the player strike a third. By the record all would attack; the timid one runs, the
-/// one that freezes stands, the bold one fights, and a guard comes whatever its temperament. With flight off all three fight.
+/// one that freezes stands, the bold one fights, and a guard comes whatever its temperament. With flight off the timid
+/// one stands too (BG-491: she fought to the death for a stranger).
 #[test]
 fn a_timid_witness_with_full_alarm_flees_where_a_bold_one_fights() {
     assert_eq!(full_alarm_witnesses(true), ([true, false, false], [false, true, false]));
 }
 
 #[test]
-fn with_flight_off_every_witness_with_full_alarm_fights() {
-    assert_eq!(full_alarm_witnesses(false), ([true; 3], [false; 3]));
+fn with_flight_off_a_timid_witness_stands_and_only_the_bold_one_fights() {
+    assert_eq!(full_alarm_witnesses(false), ([true, false, false], [false; 3]));
 }
 
 /// Which of a bold, a timid and a frozen witness is hostile, and which runs.

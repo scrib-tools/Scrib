@@ -48,6 +48,7 @@ pub mod surf;
 pub mod weather;
 
 pub use contacts::{ContactAudio, ContactSound, ImpactsOn, PlaySoundScaled, SlideVoice};
+use contacts::ContactClock;
 pub use mood::{Moods, MusicFacts};
 pub use sound::Sound;
 
@@ -151,6 +152,10 @@ pub struct OneShotSets(pub Vec<OneShotSet>);
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct AudioSystems;
 
+/// Those of them that only answer a cause and do not run without one ([`requests_wait`]).
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct RequestSystems;
+
 /// Play a cue once (gameplay, UI and animation events write these).
 #[derive(Message, Clone, Debug, PartialEq)]
 pub struct PlaySound {
@@ -169,7 +174,7 @@ pub struct LoopEmitter {
     pub cue: RecordId,
 }
 
-/// What started or stopped (for logs and tests).
+/// What started or stopped (for tests and other plugins); the plugin writes them with [`tell`], a log line each.
 #[derive(Message, Clone, Debug, PartialEq)]
 pub enum AudioEvent {
     LoopStart { sound: RecordId, target: f32 },
@@ -269,22 +274,19 @@ impl Plugin for SfAudioPlugin {
             .add_message::<PlaySoundScaled>()
             .add_message::<PlayLine>()
             .add_message::<ContactSound>()
+            .configure_sets(Update, RequestSystems.run_if(requests_wait))
             .add_systems(
                 Update,
                 (
-                    end_silent_voices,
-                    apply_volumes,
-                    ease_outdoor,
-                    route_bus_sounds,
+                    (end_silent_voices, apply_volumes, ease_outdoor, route_bus_sounds).chain().in_set(RequestSystems),
                     schedule_one_shot_sets,
-                    reconcile_ambience,
-                    contacts::play_contacts,
-                    play_cues,
-                    start_emitters,
+                    (reconcile_ambience, contacts::play_contacts).chain().in_set(RequestSystems),
+                    // By itself, or every step on a road would wake the others.
+                    play_cues.run_if(cues_wait),
+                    start_emitters.in_set(RequestSystems),
                     (mood::choose, drive_music).chain(),
                     duck_buses,
                     fade_voices,
-                    log_events,
                 )
                     .chain()
                     .in_set(AudioSystems),
@@ -337,6 +339,46 @@ fn spawn_voice<'a>(
         e.insert(SpatialVoice(att));
     }
     e
+}
+
+/// Whether messages came since the last look. For conditions: ask every reader before any `||`, or one keeps old messages.
+fn any_new<M: Message>(messages: &mut MessageReader<M>) -> bool {
+    let any = !messages.is_empty();
+    messages.clear();
+    any
+}
+
+/// A cue is asked for. After the frame's contacts, which ask for some.
+fn cues_wait(mut plays: MessageReader<PlaySound>, mut scaled: MessageReader<PlaySoundScaled>, mut lines: MessageReader<PlayLine>) -> bool {
+    let waits = [any_new(&mut plays), any_new(&mut scaled), any_new(&mut lines)];
+    waits.contains(&true)
+}
+
+/// Whether [`RequestSystems`] have something to do. Asked once a frame, before the first of them: what a skipped system
+/// still has to finish must show here.
+#[allow(clippy::too_many_arguments, clippy::type_complexity, clippy::needless_pass_by_value)] // system parameters
+fn requests_wait(
+    mut bus_sounds: MessageReader<BusSound>,
+    mut contacts: MessageReader<ContactSound>,
+    volumes: Res<AudioVolumes>,
+    session: Option<Res<SessionMute>>,
+    outdoors: Res<ListenerOutdoors>,
+    mixer: Res<AudioMixer>,
+    loops: Res<AmbienceLoops>,
+    beds: Query<&Voice, With<AmbienceBed>>,
+    impacts: Res<ContactAudio>,
+    unstarted: Query<(), (With<LoopEmitter>, Without<EmitterStarted>)>,
+    silent: Query<(), (With<AudioPlayer<Sound>>, Without<AudioSink>, Without<SpatialAudioSink>)>,
+) -> bool {
+    let asked = [any_new(&mut bus_sounds), any_new(&mut contacts)].contains(&true);
+    let turned = volumes.is_changed() || session.is_some_and(|s| s.is_changed()) || outdoors.is_changed();
+    asked
+        || turned
+        || (mixer.0.outdoor - exposure(*outdoors)).abs() > 0.0
+        || impacts.0.slide_count() > 0
+        || !unstarted.is_empty()
+        || !silent.is_empty()
+        || !beds_rest(&loops.0.desired(mixer.0.outdoor), beds.iter().map(|v| v.target))
 }
 
 type Unstarted<'a> = (Entity, &'a AudioPlayer<Sound>, Option<&'a Voice>, Option<&'a MusicVoice>, Has<Due>);
@@ -395,7 +437,7 @@ fn route_bus_sounds(
         if looping {
             if let Some(mut v) = voices.iter_mut().find(|v| v.looping && v.bus == bus && v.sound == *id) {
                 if volume <= 0.0 && v.target > 0.0 {
-                    events.write(AudioEvent::LoopStop { sound: id.clone() });
+                    tell(&mut events, AudioEvent::LoopStop { sound: id.clone() });
                 }
                 v.target = volume.max(0.0);
                 continue;
@@ -413,11 +455,12 @@ fn route_bus_sounds(
         };
         // A one-shot's volume is its level (no fade); base stays the sound's own.
         let voice = Voice { sound: id.clone(), bus, base: file.volume, level: if looping { 0.0 } else { volume }, target: volume, looping };
-        events.write(if looping {
+        let event = if looping {
             AudioEvent::LoopStart { sound: id.clone(), target: volume }
         } else {
             AudioEvent::OneShot { sound: id.clone(), volume, bus }
-        });
+        };
+        tell(&mut events, event);
         spawn_voice(&mut commands, &player, &file.path, voice, &mixer.0, &Start::default());
     }
 }
@@ -445,10 +488,15 @@ fn schedule_one_shot_sets(
         let Some(i) = sched.tick(time.delta_secs(), o.interval_s, &chances) else { continue };
         let id = &o.sounds[i].0;
         let Some(file) = bank.0.get(id) else { continue };
-        events.write(AudioEvent::OneShot { sound: id.clone(), volume: o.volume, bus: Bus::Ambience });
+        tell(&mut events, AudioEvent::OneShot { sound: id.clone(), volume: o.volume, bus: Bus::Ambience });
         let voice = Voice { sound: id.clone(), bus: Bus::Ambience, base: file.volume, level: o.volume, target: o.volume, looping: false };
         spawn_voice(&mut commands, &player, &file.path, voice, &mixer.0, &Start::default());
     }
+}
+
+/// No bed is wanted and those that play fade out.
+fn beds_rest(wanted: &[(RecordId, f32)], mut targets: impl Iterator<Item = f32>) -> bool {
+    wanted.is_empty() && targets.all(|t| t <= 0.0)
 }
 
 /// Keeps one looping Ambience voice per wanted bed, weighted by the outdoor exposure.
@@ -463,15 +511,15 @@ fn reconcile_ambience(
     mut commands: Commands,
 ) {
     let wanted = loops.0.desired(mixer.0.outdoor);
-    let playing: Vec<_> = beds.iter().map(|v| (v.sound.clone(), v.target)).collect();
-    if wanted.is_empty() && playing.iter().all(|(_, t)| *t <= 0.0) {
+    if beds_rest(&wanted, beds.iter().map(|v| v.target)) {
         return;
     }
+    let playing: Vec<_> = beds.iter().map(|v| (v.sound.clone(), v.target)).collect();
     for change in reconcile_loops(&playing, &wanted) {
         match change {
             LoopChange::Start { sound, target } => {
                 let Some(file) = bank.0.get(&sound) else { continue };
-                events.write(AudioEvent::LoopStart { sound: sound.clone(), target });
+                tell(&mut events, AudioEvent::LoopStart { sound: sound.clone(), target });
                 let voice = Voice { sound, bus: Bus::Ambience, base: file.volume, level: 0.0, target, looping: true };
                 spawn_voice(&mut commands, &player, &file.path, voice, &mixer.0, &Start::default()).insert(AmbienceBed);
             }
@@ -479,7 +527,7 @@ fn reconcile_ambience(
                 beds.iter_mut().filter(|v| v.sound == sound).for_each(|mut v| v.target = target);
             }
             LoopChange::Stop { sound } => {
-                events.write(AudioEvent::LoopStop { sound: sound.clone() });
+                tell(&mut events, AudioEvent::LoopStop { sound: sound.clone() });
                 beds.iter_mut().filter(|v| v.sound == sound).for_each(|mut v| v.target = 0.0);
             }
         }
@@ -532,7 +580,7 @@ fn play_cues(
         }
         one_shots += 1;
         started.push(cue.cue.clone());
-        events.write(AudioEvent::Cue { cue: cue.cue.clone(), sound: cue.sound.clone(), bus: cue.bus });
+        tell(&mut events, AudioEvent::Cue { cue: cue.cue.clone(), sound: cue.sound.clone(), bus: cue.bus });
         let Cue { cue: cue_id, sound, bus, volume, pitch, .. } = cue;
         let voice = Voice { sound, bus, base: file.volume * volume * scale, level: 1.0, target: 1.0, looping: false };
         let start = Start { spatial, pitch: Some(pitch), distance_gain: Some(distance_gain) };
@@ -596,7 +644,7 @@ fn drive_music(
     for cmd in music.0.tick(time.delta_secs()) {
         match cmd {
             MusicCommand::Start { voice, path } => {
-                events.write(AudioEvent::MusicStart { path: path.clone() });
+                tell(&mut events, AudioEvent::MusicStart { path: path.clone() });
                 let mut e = commands.spawn(MusicVoice(voice));
                 if let Some(sound) = player.sound(&path) {
                     // Starts silent; the level below sets its gain from the next frame on.
@@ -646,13 +694,12 @@ fn duck_buses(
     if ducking.0.rules().is_empty() {
         return;
     }
-    let mut playing = [false; Bus::COUNT];
     let ear = listener_pos(&listener);
-    for (v, place) in &voices {
-        let near = place.zip(ear).is_none_or(|((s, at), ear)| s.0.gain(at.translation().distance(ear)) > 0.0);
-        playing[v.bus as usize] |= near && v.level > 0.0;
-    }
-    playing[Bus::Music as usize] |= music.0.voices().any(|(_, level)| level > 0.0);
+    let near = |place: Option<(&SpatialVoice, &GlobalTransform)>| {
+        place.zip(ear).is_none_or(|((s, at), ear)| s.0.gain(at.translation().distance(ear)) > 0.0)
+    };
+    let tracks = music.0.voices().map(|(_, level)| (Bus::Music, level, None));
+    let playing = triggers_playing(ducking.0.rules(), voices.iter().map(|(v, place)| (v.bus, v.level, place)).chain(tracks), near);
     ducking.0.tick(time.delta_secs(), |bus| playing[bus as usize]);
     let mut next = mixer.0.clone();
     ducking.0.apply(&mut next);
@@ -661,12 +708,38 @@ fn duck_buses(
     }
 }
 
+/// The buses a rule waits for that sound now. Whether a voice `(bus, level, place)` is `near` is asked only on such a bus,
+/// and only until one is.
+fn triggers_playing<T>(rules: &[sf_audio::DuckRule], voices: impl Iterator<Item = (Bus, f32, T)>, near: impl Fn(T) -> bool) -> [bool; Bus::COUNT] {
+    let mut waits = [false; Bus::COUNT];
+    for rule in rules {
+        if let sf_audio::DuckTrigger::Bus(bus) = rule.trigger {
+            waits[bus as usize] = true;
+        }
+    }
+    let mut playing = [false; Bus::COUNT];
+    if waits != playing {
+        for (bus, level, place) in voices {
+            let i = bus as usize;
+            if waits[i] && !playing[i] && level > 0.0 {
+                playing[i] = near(place);
+            }
+        }
+    }
+    playing
+}
+
+/// The outdoor exposure the listener's space asks for.
+fn exposure(outdoors: ListenerOutdoors) -> f32 {
+    if outdoors.0 { 1.0 } else { 0.0 }
+}
+
 /// Eases the mixer's outdoor exposure toward the listener's space.
 fn ease_outdoor(time: Res<Time<Real>>, outdoors: Res<ListenerOutdoors>, mut mixer: ResMut<AudioMixer>) {
     if outdoors.is_changed() && !outdoors.is_added() {
         info!("audio: listener {}", if outdoors.0 { "outdoors" } else { "indoors (weather bus out)" });
     }
-    let target = if outdoors.0 { 1.0 } else { 0.0 };
+    let target = exposure(*outdoors);
     if (mixer.0.outdoor - target).abs() > 0.0 {
         let next = fade_toward(mixer.0.outdoor, target, time.delta_secs(), OUTDOOR_FADE_S);
         mixer.0.outdoor = next;
@@ -691,15 +764,19 @@ type VoiceItem = (
     Option<&'static GlobalTransform>,
 );
 
-/// Eases loop levels, applies bus and distance gains to the sinks, and drops faded-out loops.
+/// Eases loop levels, applies bus and distance gains to the sinks, and drops faded-out loops. As it runs every frame, it
+/// also moves the contacts' clock when nothing touched.
 fn fade_voices(
     time: Res<Time<Real>>,
     mixer: Res<AudioMixer>,
     listener: Query<&GlobalTransform, With<SpatialListener>>,
     mut voices: Query<VoiceItem>,
+    mut clock: ResMut<ContactClock>,
+    mut impacts: ResMut<ContactAudio>,
     mut commands: Commands,
 ) {
     let dt = time.delta_secs();
+    clock.rest(&mut impacts, dt);
     let ear = listener_pos(&listener);
     for (e, mut v, sink, spatial_sink, spatial, at) in &mut voices {
         if v.looping {
@@ -722,19 +799,25 @@ fn fade_voices(
     }
 }
 
-fn log_events(mut events: MessageReader<AudioEvent>) {
-    for e in events.read() {
-        match e {
-            AudioEvent::LoopStart { sound, target } => info!("audio: loop start {} (target {target:.2})", sound.as_str()),
-            AudioEvent::LoopStop { sound } => info!("audio: loop stop {}", sound.as_str()),
-            AudioEvent::OneShot { sound, volume, bus } => info!("audio: one-shot {} (volume {volume:.2}, {bus:?})", sound.as_str()),
-            AudioEvent::Cue { cue, sound, bus } => info!("audio: cue {} -> {} ({bus:?})", cue.as_str(), sound.as_str()),
-            AudioEvent::MusicStart { path } => info!("audio: music {path}"),
-        }
+/// Writes the event and its log line.
+fn tell(events: &mut MessageWriter<AudioEvent>, event: AudioEvent) {
+    match &event {
+        AudioEvent::LoopStart { sound, target } => info!("audio: loop start {} (target {target:.2})", sound.as_str()),
+        AudioEvent::LoopStop { sound } => info!("audio: loop stop {}", sound.as_str()),
+        AudioEvent::OneShot { sound, volume, bus } => info!("audio: one-shot {} (volume {volume:.2}, {bus:?})", sound.as_str()),
+        AudioEvent::Cue { cue, sound, bus } => info!("audio: cue {} -> {} ({bus:?})", cue.as_str(), sound.as_str()),
+        AudioEvent::MusicStart { path } => info!("audio: music {path}"),
     }
+    events.write(event);
 }
 
 #[cfg(test)]
+mod counts;
+#[cfg(test)]
+mod duck_tests;
+#[cfg(test)]
 mod long_life_tests;
+#[cfg(test)]
+mod request_tests;
 #[cfg(test)]
 mod tests;

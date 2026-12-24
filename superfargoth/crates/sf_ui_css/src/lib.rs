@@ -20,6 +20,7 @@
 
 mod compose;
 mod plugin;
+mod rest;
 
 pub use compose::{ComposedSheet, Composition, LayerKind, SheetSource, asset_url, mod_layer_name};
 pub use plugin::{
@@ -32,3 +33,5 @@ pub use plugin::{
 mod tests;
 #[cfg(test)]
 mod tests_compose;
+#[cfg(test)]
+mod tests_idle;

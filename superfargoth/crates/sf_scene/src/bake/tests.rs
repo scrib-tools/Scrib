@@ -633,3 +633,5 @@ fn chain_keys_deduplicates_across_cells() {
         assert_eq!(chain_subject(model, part), *subject);
     }
 }
+
+mod shared;

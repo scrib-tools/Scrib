@@ -16,7 +16,10 @@ is an event and an `info!` line.
   voices take their curve from `sf_audio::Attenuation`; `SpatialListener` only pans. Features: `physics`
   (`PhysicsAudioPlugin`, `physics.rs:19`), `weather` (`WeatherAudioPlugin`, `weather.rs:15`: beds, thunder),
   `settings` (`SettingsAudioPlugin`, `settings.rs:17`: volumes from the settings store, persisted in the profile).
-  `AudioVolumes` and `AudioDucking` write the mixer each frame; `AudioEvent` messages for every start/stop.
+  `AudioVolumes` (when changed) and `AudioDucking` (each frame) write the mixer; `AudioEvent` messages for every start/stop, written and logged by `tell`.
+- **At rest** only the one-shot sets, music, ducking and fades run. Seven systems wait for a cause (`requests_wait`: a `BusSound` or `ContactSound`,
+  volumes, mute or `ListenerOutdoors` changed, the exposure easing, a slide, a new emitter, a voice without a sink, a bed), `play_cues` for a cue
+  (`cues_wait`). Asked once, before the first of the seven: a new request goes into the condition, and its writer before `AudioSystems`, or it waits a frame.
 - **Broken files** (`sf_audio_bevy/src/sound.rs`): voices play `Sound`, not Bevy's `AudioSource`, whose player unwraps the
   decoder and ends the game. `SoundLoader` opens the decoder once at load: a file no decoder takes is a failed asset and
   one error line with the file and its mod (`SfAudioPlugin::vfs`), never a sound. A wav cut off inside its samples plays
@@ -43,6 +46,8 @@ is an event and an `info!` line.
   those left behind keep it. A knocked-down enemy is dormant too: past the 5 s hold its fight's music stops until it is up.
 - **Scripts** (`mw_audio_bevy/src/script_sound.rs`): a script's `Say` plays on its speaker (an actor by its key; the player: not
   positional) and cuts that speaker's old line; the file joins the bank on demand, as mp3 or wav whatever the name says.
+  Its four systems run only for a cause (`script_sound_waits`: an unread `ScriptSay`, `ScriptMusic` or `LoadDone`, the switch
+  turned, a line that plays), the whole set after `ScriptSaysSent`: the condition is asked once, before the first of them.
   `StreamMusic` is `MusicPlayer::play_now`: a crossfade, then no mood until the track ends, cannot load, or `clear_now` (a loaded
   game, the main menu, the switch turned off). Speech ducks music in every build. In `dev`, the line is the speaker's `Speaking` too:
   lip sync, and no bark over it.

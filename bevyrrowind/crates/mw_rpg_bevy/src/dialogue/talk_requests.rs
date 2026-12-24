@@ -213,7 +213,7 @@ mod tests {
     use sf_tunables_bevy::Tunables;
     use tes3::esp::{Cell, Dialogue, DialogueInfo, DialogueType2, FilterFunction, FilterType, Npc, Reference, Script, StartScript};
 
-    use super::super::{DialogueClose, DialogueRequestEvent, add_ui_router, close_dialogue, end_closed_talk, host_dialogue, id, registry};
+    use super::super::{DialogueClose, DialogueRequestEvent, add_ui_router, close_dialogue, end_closed_talk, host_dialogue, id};
     use super::super::{GlobalScripts, crime_hooks};
     use super::*;
     use crate::inventory::GOLD;
@@ -263,7 +263,7 @@ mod tests {
         add_ui_router(&mut app);
         app.add_message::<DialogueRequestEvent>()
             .insert_resource(rpg)
-            .insert_resource(UiRegistryRes(registry()))
+            .insert_resource(UiRegistryRes(mw_boot_bevy::ui_screens::screens()))
             .init_resource::<ScreenStackRes>()
             .init_resource::<Closed>()
             .init_resource::<FadeTransition>()
@@ -567,7 +567,7 @@ mod tests {
     fn a_scripts_talk_waits_for_a_box_and_a_menu() {
         for screen in ["sf.message_box", "journal"] {
             let (mut app, ..) = with_bodies();
-            app.world_mut().resource_mut::<ScreenStackRes>().0.push(&registry(), screen).unwrap();
+            app.world_mut().resource_mut::<ScreenStackRes>().0.push(&mw_boot_bevy::ui_screens::screens(), screen).unwrap();
             force(&mut app, "clerk");
             app.update();
             app.update();

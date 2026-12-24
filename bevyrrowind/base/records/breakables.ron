@@ -6,7 +6,8 @@
 // One more kind is a class; a class of these is changed with `patch(kind: "mw.break.class", id: "crate", set: { "health": points(40.0) })`.
 //
 // mw.break.class: `material` wood, cloth, straw, clay, glass, metal, stone or grass; `health` points(<hit points>) or tunable(<one of the
-// break_*_hp tunables>); `pieces` of wood, clay, glass or cloth, `lid` a top as well, `strips: false` whole sides; `fragile` a loose one
+// break_*_hp tunables>); `pieces` of wood, clay, glass, cloth or metal, `lid` a top as well, `strips: false` whole sides, `round` staves
+// around (`sides`), the bottom and the top in `ends` boards and `hoops` about them, each broken into `parts`; `fragile` a loose one
 // may break inside a struck container; `order` lower is asked first. Names: `of` container, misc or static; `words` whole words of the
 // id between its `_`; `id` and `model` what the id or the model's file name starts with. A container's id is a free editor name (BG-42),
 // so containers go by what the player sees, the model. A thing that a script names or that runs one when used never breaks.
@@ -16,7 +17,8 @@
     names: [(of: [container], model: ["contain_crate", "contain_de_crate"])],
   )),
   define(kind: "mw.break.class", id: "barrel", value: (
-    material: "wood", health: tunable("mw.rules.interaction.break_barrel_hp"), pieces: (of: wood, lid: true),
+    material: "wood", health: tunable("mw.rules.interaction.break_barrel_hp"),
+    pieces: (of: wood, lid: true, round: (sides: 10, ends: 2, hoops: (count: 2, of: metal, width_m: 0.04, parts: 2))),
     names: [(of: [container], model: ["contain_barrel"])],
   )),
   define(kind: "mw.break.class", id: "urn", value: (

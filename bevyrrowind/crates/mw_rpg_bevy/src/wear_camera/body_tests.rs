@@ -283,7 +283,7 @@ pub(super) fn open_as(more: &[&str], readiness: Readiness, layers: RoleLayers) -
         rpg.state.pc.loadout.add(RecordId::new(item), 1, sf_rpg::Attrs::new()).unwrap();
     }
     app.add_plugins((bevy_enhanced_input::prelude::EnhancedInputPlugin, SfUiPlugin, UiTextPlugin, SfScreensPlugin));
-    app.insert_resource(rpg).insert_resource(UiRegistryRes(crate::inventory_ui::screens())).init_resource::<crate::inventory_ui::PcSlots>();
+    app.insert_resource(rpg).insert_resource(UiRegistryRes(mw_boot_bevy::ui_screens::screens())).init_resource::<crate::inventory_ui::PcSlots>();
     crate::item_use::add(&mut app);
     crate::inventory_ui::bind_camera_settings(&mut app);
     app.add_systems(Update, crate::inventory_ui::sync_open.before(ScreenSystems::Sync));

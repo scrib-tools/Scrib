@@ -24,9 +24,9 @@ use std::time::Instant;
 
 use glam::{IVec3, Vec2, Vec3, Vec4};
 use rayon::prelude::*;
-use sf_bake::{BakeError, BakeReport, Baker, Digest, PlanCx, ProductKey, RunCx, Step};
-use sf_model::steps::{MeshCookStep, MeshRestStep};
-use sf_model::{AlphaMode, Cooked, CookedModel, Material};
+use sf_bake::{BakeError, BakeReport, Baker, Digest, PlanCx, ProductKey, ProductSource, RunCx, Step};
+use sf_model::steps::{MeshCookStep, MeshRestStep, SharedCook, read_cooked};
+use sf_model::{AlphaMode, CookedModel, Material};
 use sf_vfs::VfsPath;
 use sf_world::bake::{DIR_STEP, PAGE_STEP, page_subject, worldspace_subject};
 use sf_world::{CellDirectory, IndexPage, Partition, WorldspaceId};
@@ -196,10 +196,7 @@ impl FarBake {
         if self.textures.is_some() {
             let means: BTreeSet<ProductKey> = models
                 .par_iter()
-                .filter_map(|m| cooked_with(m.as_str(), |step, model| {
-                    let digest = baker.product(&ProductKey::new(step, model))?;
-                    Ok(baker.store().get(&digest)?)
-                }).ok()?)
+                .filter_map(|m| cooked(&mut &*baker, m.as_str()).ok()?)
                 .flat_map_iter(|model| model.materials.iter().filter_map(|m| self.mean_key(m)).collect::<Vec<_>>())
                 .collect();
             baker.bake(&Vec::from_iter(means));
@@ -235,23 +232,14 @@ fn cutoff(alpha: AlphaMode) -> f32 {
 /// A model's cooked form for far use: `mesh.cook`, or, when that skipped
 /// the model because something animates, its rest pose (`mesh.rest`,
 /// weather.md bug B2). `None` when neither is static (skinned).
-pub(crate) fn cooked(cx: &mut RunCx<'_>, model: &str) -> Result<Option<CookedModel>, BakeError> {
-    cooked_with(model, |step, model| cx.product(step, model))
-}
-
-/// [`cooked`] through `product` (step, model).
-fn cooked_with(model: &str, mut product: impl FnMut(&str, &str) -> Result<Vec<u8>, BakeError>) -> Result<Option<CookedModel>, BakeError> {
-    let bytes = product(MeshCookStep::ID, model)?;
-    match Cooked::from_bytes(&bytes).map_err(|e| step_err(MeshCookStep::ID, model, e))? {
-        Cooked::Static(m) => Ok(Some(m)),
+pub(crate) fn cooked(from: &mut impl ProductSource, model: &str) -> Result<Option<Arc<CookedModel>>, BakeError> {
+    match read_cooked(from, MeshCookStep::ID, model)? {
+        SharedCook::Static(m) => Ok(Some(m)),
         // Deforming (skinned or morphed): only a rest pose could join the far field.
-        Cooked::Skipped { .. } | Cooked::Skinned(_) => {
-            let bytes = product(MeshRestStep::ID, model)?;
-            match Cooked::from_bytes(&bytes).map_err(|e| step_err(MeshRestStep::ID, model, e))? {
-                Cooked::Static(m) => Ok(Some(m)),
-                Cooked::Skipped { .. } | Cooked::Skinned(_) => Ok(None),
-            }
-        }
+        SharedCook::Skipped | SharedCook::Skinned(_) => match read_cooked(from, MeshRestStep::ID, model)? {
+            SharedCook::Static(m) => Ok(Some(m)),
+            SharedCook::Skipped | SharedCook::Skinned(_) => Ok(None),
+        },
     }
 }
 
@@ -377,7 +365,7 @@ impl NodeStep {
             }
             let Ok(bytes) = cx.product(POLICY_STEP, path.as_str()) else { continue };
             let PolicyProduct { policy, summary, albedo } = decode_policy(&bytes).map_err(|e| step_err(L1_STEP, subject, e))?;
-            let cooked = if policy == FarPolicy::Merge { cooked(cx, path.as_str())?.map(Arc::new) } else { None };
+            let cooked = if policy == FarPolicy::Merge { cooked(cx, path.as_str())? } else { None };
             models.insert(path.clone(), FarModel { policy, summary, cooked, albedo });
         }
         let blob = build_l1(page.partition, cell, &placements, &|m: &VfsPath| models.get(m).cloned(), &*self.far.source, &self.far.settings)
@@ -464,10 +452,9 @@ impl Step for NearStep {
             if models.contains_key(path) {
                 continue;
             }
-            let bytes = cx.product(MeshCookStep::ID, path.as_str())?;
-            let model = match Cooked::from_bytes(&bytes).map_err(|e| step_err(MeshCookStep::ID, path.as_str(), e))? {
-                Cooked::Static(m) => Some(Arc::new(m)),
-                Cooked::Skipped { .. } | Cooked::Skinned(_) => None,
+            let model = match read_cooked(cx, MeshCookStep::ID, path.as_str())? {
+                SharedCook::Static(m) => Some(m),
+                SharedCook::Skipped | SharedCook::Skinned(_) => None,
             };
             models.insert(path.clone(), model);
         }

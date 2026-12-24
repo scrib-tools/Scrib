@@ -18,6 +18,7 @@ use sf_world::{IndexedPlacement, Partition, Placement, PlacementClass, Placement
 use crate::FormatError;
 use crate::build::node_center;
 use crate::node::NodeKey;
+use crate::submeshes::{Geometry, LIMIT_BYTES, Submeshes};
 
 /// Bucket edges by placement radius, meters: `[0, a)`, `[a, b)`, `[b, c)`, `[c, ∞)`.
 /// Size culling gives each bucket one draw distance (its biggest member's),
@@ -109,7 +110,14 @@ impl BucketBuilder {
         u32::try_from(i).expect("materials fit u32")
     }
 
-    fn add(&mut self, placement: &IndexedPlacement, model: &CookedModel, to_cell: Affine3A) -> Result<(), FormatError> {
+    fn add(
+        &mut self,
+        placement: &IndexedPlacement,
+        path: &str,
+        model: &CookedModel,
+        to_cell: Affine3A,
+        submeshes: &mut Submeshes<'_>,
+    ) -> Result<(), FormatError> {
         let scale = placement.placement.transform.scale.abs().max_element();
         let normal_m = Mat3::from(to_cell.matrix3).inverse().transpose();
         let remap: Vec<u32> = model.materials.iter().map(|m| self.material_index(m)).collect();
@@ -121,11 +129,13 @@ impl BucketBuilder {
             self.levels.push(copy.unwrap_or_default());
         }
         for (k, level) in self.levels.iter_mut().enumerate() {
-            let lod: &CookedLod = &model.lods[k.min(model.lods.len() - 1)];
+            let k = k.min(model.lods.len() - 1);
+            let lod: &CookedLod = &model.lods[k];
             level.error = level.error.max(lod.error * scale);
-            for sub in &lod.submeshes {
+            for (i, sub) in lod.submeshes.iter().enumerate() {
                 let index = remap.get(sub.material as usize).copied().unwrap_or(fallback);
-                append(level.by_material.entry(index).or_default(), sub, to_cell, normal_m)?;
+                let geometry = submeshes.get(path, (k, i), sub).map_err(|e| FormatError::Mesh(e.to_string()))?;
+                append(level.by_material.entry(index).or_default(), &geometry, to_cell, normal_m)?;
             }
         }
         self.max_radius = self.max_radius.max(placement.radius);
@@ -167,9 +177,8 @@ impl BucketBuilder {
 }
 
 /// Appends a member's submesh, transformed into cell space.
-fn append(into: &mut SubmeshBuffers, sub: &CookedSubmesh, to_cell: Affine3A, normal_m: Mat3) -> Result<(), FormatError> {
-    let (vertices, indices) = sub.decode().map_err(|e| FormatError::Mesh(e.to_string()))?;
-    let tangents = sub.decode_tangents().map_err(|e| FormatError::Mesh(e.to_string()))?.unwrap_or_default();
+fn append(into: &mut SubmeshBuffers, geometry: &Geometry, to_cell: Affine3A, normal_m: Mat3) -> Result<(), FormatError> {
+    let Geometry { vertices, indices, tangents } = geometry;
     let base = u32::try_from(into.0.len()).map_err(|_| FormatError::Mesh("precombine too large".into()))?;
     let tangent_m = Mat3::from(to_cell.matrix3);
     let sign = if tangent_m.determinant() < 0.0 { -1.0 } else { 1.0 };
@@ -205,22 +214,36 @@ pub fn build_near(
     models: &dyn Fn(&VfsPath) -> Option<Arc<CookedModel>>,
     exclude: &dyn Fn(&Placement) -> bool,
 ) -> Result<Option<NearCombine>, FormatError> {
-    let mut members: Vec<(&IndexedPlacement, Arc<CookedModel>)> = placements
+    build_near_keeping(LIMIT_BYTES, partition, cell, placements, models, exclude)
+}
+
+/// [`build_near`], keeping at most `keep` bytes of geometry decoded between placements (0: each placement decodes its own).
+pub(crate) fn build_near_keeping(
+    keep: usize,
+    partition: Partition,
+    cell: IVec3,
+    placements: &[IndexedPlacement],
+    models: &dyn Fn(&VfsPath) -> Option<Arc<CookedModel>>,
+    exclude: &dyn Fn(&Placement) -> bool,
+) -> Result<Option<NearCombine>, FormatError> {
+    let mut members: Vec<(&IndexedPlacement, &str, Arc<CookedModel>)> = placements
         .iter()
         .filter_map(|p| {
-            let model = models(p.placement.model.as_ref()?)?;
-            (near_eligible(&p.placement, &model) && !exclude(&p.placement)).then_some((p, model))
+            let path = p.placement.model.as_ref()?;
+            let model = models(path)?;
+            (near_eligible(&p.placement, &model) && !exclude(&p.placement)).then_some((p, path.as_str(), model))
         })
         .collect();
     if members.is_empty() {
         return Ok(None);
     }
-    members.sort_by_key(|(p, _)| p.placement.id);
-    let center = node_center(NodeKey::of_cell(cell), partition, members.iter().map(|(p, _)| p.placement.transform.pos));
+    members.sort_by_key(|(p, ..)| p.placement.id);
+    let center = node_center(NodeKey::of_cell(cell), partition, members.iter().map(|(p, ..)| p.placement.transform.pos));
     // Bucket key: size class and the attribute set (a member without vertex
     // colors must not join a colored mesh: its zeros would draw black).
     let mut buckets: BTreeMap<BucketKey, BucketBuilder> = BTreeMap::new();
-    for (p, model) in &members {
+    let mut submeshes = Submeshes::new(members.iter().map(|(_, path, _)| *path), true, keep);
+    for (p, path, model) in &members {
         let t = &p.placement.transform;
         let to_cell = Affine3A::from_scale_rotation_translation(t.scale, t.rotation, center.delta_f32(t.pos));
         let signature = (model.has_normals, model.has_uvs, model.has_colors);
@@ -232,7 +255,8 @@ pub fn build_near(
             levels: Vec::new(),
             signature,
         });
-        b.add(p, model, to_cell)?;
+        b.add(p, path, model, to_cell, &mut submeshes)?;
+        submeshes.placed(path);
     }
     let buckets = buckets.into_values().map(BucketBuilder::finish).collect::<Result<Vec<_>, _>>()?;
     Ok(Some(NearCombine { center: center.to_f64().to_array(), buckets }))

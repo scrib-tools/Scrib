@@ -33,7 +33,7 @@ use sf_action::{ActionClass, ActionState, CharacterId, CharacterParams, ClockTim
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems, ActionTick, SfActionPlugin};
 use sf_anim::{Clip, LocalPose, ModelPose, Skeleton, local_to_model};
 use sf_combat::{CombatEvent, CompiledSheet, HurtShape, SocketSource, segment_distance};
-use sf_combat_bevy::lock::{LockOwner, Lockable};
+use sf_combat_bevy::lock::{LockConfig, LockOwner, Lockable};
 use sf_combat_bevy::{CombatData, CombatSystems, Combatant, SfCombatPlugin, SfLockOnPlugin};
 use sf_controller::{GroundHit, GroundProbe, HeightSurface, Locomotion, ProbeQuery, TerrainProbe};
 use sf_coords::WorldPos;
@@ -41,18 +41,30 @@ use sf_tunables_bevy::TunablesPlugin;
 
 // --- Flat ground (as `sit_repro_tests.rs`) ------------------------------------------------------
 
-struct Plane;
+/// Level ground, `beyond.1` m high from z = `beyond.0` on (a step up or down to the defender).
+#[derive(Clone, Copy, Default)]
+struct Plane {
+    beyond: (f32, f32),
+}
+
+impl Plane {
+    fn at(self, z: f32) -> f32 {
+        if z >= self.beyond.0 { self.beyond.1 } else { 0.0 }
+    }
+}
 
 impl HeightSurface for Plane {
-    fn height(&self, _p: WorldPos) -> Option<f32> {
-        Some(0.0)
+    fn height(&self, p: WorldPos) -> Option<f32> {
+        Some(self.at(WorldPos::ORIGIN.delta_f32(p).z))
     }
     fn normal(&self, _p: WorldPos) -> Option<Vec3> {
         Some(Vec3::Y)
     }
     fn raycast(&self, origin: WorldPos, dir: Vec3, max: f32) -> Option<(f32, Vec3)> {
-        let t = -WorldPos::ORIGIN.delta_f32(origin).y / dir.y;
-        (dir.y.abs() > 1e-6 && (0.0..=max).contains(&t)).then_some((t, Vec3::Y))
+        let from = WorldPos::ORIGIN.delta_f32(origin);
+        let mut hits = [0.0, self.beyond.1].map(|y| (y, (y - from.y) / dir.y)).to_vec();
+        hits.retain(|&(y, t)| dir.y.abs() > 1e-6 && (0.0..=max).contains(&t) && (self.at(from.z + dir.z * t) - y).abs() < 1e-6);
+        hits.into_iter().map(|h| h.1).min_by(f32::total_cmp).map(|t| (t, Vec3::Y))
     }
 }
 
@@ -333,7 +345,7 @@ fn app(real: &Real) -> App {
     let mut app = App::new();
     app.add_plugins((TimePlugin, TunablesPlugin, SfActionPlugin::<Flat>::default(), SfCombatPlugin::<ModernRules>::default(), SfLockOnPlugin::<Flat>::default()))
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)))
-        .insert_resource(Flat(TerrainProbe(Plane)))
+        .insert_resource(Flat(TerrainProbe(Plane::default())))
         .insert_resource(mw_player_bevy::rules(&real.clips.slots, Some(&real.sheet)))
         .init_resource::<ModernRules>()
         .insert_resource(Truth { limbs: limbs(real) })
@@ -461,8 +473,13 @@ fn run(real: &Real, class: ActionClass, dist: f32, first_person: bool, attacker_
 fn run_on(real: &Real, on: Option<&Target>, class: ActionClass, dist: f32, first_person: bool, attacker_is_player: bool, secs: f32) -> Vec<Swing> {
     let mut app = app(real);
     let (a_id, d_id) = if attacker_is_player { (1, 1_000) } else { (1_000, 1) };
-    let attacker = spawn(&mut app, real, a_id, Vec3::ZERO, 0.0, attacker_is_player);
-    let defender = spawn(&mut app, real, d_id, Vec3::new(0.0, 0.0, dist), std::f32::consts::PI, !attacker_is_player);
+    let stand = on.map(|t| t.stand).unwrap_or_default();
+    app.insert_resource(Flat(TerrainProbe(Plane { beyond: (dist * 0.5, stand.up) })));
+    if let Some(cone) = stand.cone {
+        app.world_mut().resource_mut::<LockConfig>().soft.cone = cone.to_radians();
+    }
+    let attacker = spawn(&mut app, real, a_id, Vec3::ZERO, stand.turned.to_radians(), attacker_is_player);
+    let defender = spawn(&mut app, real, d_id, Vec3::new(0.0, stand.up, dist), std::f32::consts::PI, !attacker_is_player);
     if let Some(target) = on {
         let mut sheet = real.sheet.clone();
         sheet.key = sf_action::MovesetKey::of("test.target");
@@ -503,6 +520,18 @@ struct Target {
     /// How the attacker leans to it (`combat.lean.enabled`); `None`: it does not.
     lean: Option<sf_combat::LeanDef>,
     limbs: Option<sf_combat::HurtSet>,
+    stand: Stand,
+}
+
+/// How the two stand to each other in [`run_on`].
+#[derive(Clone, Copy, Default)]
+struct Stand {
+    /// The defender's feet above the attacker's, m.
+    up: f32,
+    /// The attacker faces this far beside the defender, degrees.
+    turned: f32,
+    /// The soft aim's half angle, degrees; `None`: the default.
+    cone: Option<f32>,
 }
 
 /// A baked creature standing (its attack's first frame) as its fighter is built: its limbs, and the capsule around them.
@@ -523,7 +552,7 @@ fn creature(model: &str) -> Option<Target> {
     }
     let p = sf_controller::MoverParams::from_bounds(lo, hi);
     println!("{model}: limbs from {lo:.2} to {hi:.2}, capsule {:.2} m radius x {:.2} m high", p.radius, p.height);
-    Some(Target { capsule: HurtShape::from_capsule(p.radius, p.height), lean: None, limbs: Some(limbs) })
+    Some(Target { capsule: HurtShape::from_capsule(p.radius, p.height), lean: None, limbs: Some(limbs), stand: Stand::default() })
 }
 
 /// BG-433 (G10): the sword against the lowest common enemy, a rat that faces the player: what its capsule and what its limbs
@@ -540,7 +569,7 @@ fn swings_at_a_rat() {
             println!("{name}: {:.2} m high at rest; the pivot: {:.2} m of {height:.2}", real.skeleton.rest_model()[j].translation.y, own.pivot * height);
         }
     }
-    let against = |lean, limbs| Target { capsule: rat.capsule, lean, limbs: if limbs { rat.limbs.clone() } else { None } };
+    let against = |lean, limbs| Target { capsule: rat.capsule, lean, limbs: if limbs { rat.limbs.clone() } else { None }, stand: Stand::default() };
     let mut runs = vec![("capsule".to_owned(), against(None, false)), ("limbs".to_owned(), against(None, true))];
     runs.push(("capsule, leaning".to_owned(), against(Some(own), false)));
     runs.push(("limbs, leaning".to_owned(), against(Some(own), true)));
@@ -553,6 +582,45 @@ fn swings_at_a_rat() {
             total = (total.0 + swings.len(), total.1 + swings.iter().filter(|s| s.contact.is_some()).count());
         }
         println!("rat {name}: {} of {} swings land", total.1, total.0);
+    }
+}
+
+/// The light chain at a person of the player's size who stands as `stand` says, from each distance (prints).
+fn at_a_person(real: &Real, name: &str, lean: Option<sf_combat::LeanDef>, stand: Stand, dists: &[f32]) {
+    let params = mw_player_bevy::feel::mover_params();
+    let limbs = sockets(real).limbs(real.sheet.key).cloned();
+    let target = Target { capsule: HurtShape::from_capsule(params.radius, params.height), lean, limbs, stand };
+    let mut total = (0, 0);
+    for &dist in dists {
+        let swings = run_on(real, Some(&target), ActionClass::Light, dist, false, true, 1.5);
+        let each: Vec<String> = swings.iter().map(|s| format!("{} {}{:+.0} mm", s.mov, if s.contact.is_some() { "" } else { "MISS " }, s.gap_window * 1000.0)).collect();
+        println!("  {name} from {dist} m: {}", each.join(", "));
+        total = (total.0 + swings.len(), total.1 + swings.iter().filter(|s| s.contact.is_some()).count());
+    }
+    println!("{name}: {} of {} swings land", total.1, total.0);
+}
+
+/// BG-456: a person who stands higher or lower, the attacker upright and leaning.
+#[test]
+#[ignore = "measurement: BG-456 sword swings at a person above and below (prints)"]
+fn bg456_swings_at_a_person_above_and_below() {
+    let Some(real) = load() else { return };
+    for up in [-1.0, -0.75, -0.5, -0.25, 0.0, 0.25, 0.5, 0.75, 1.0] {
+        for (name, lean) in [("upright", None), ("leaning", real.sheet.lean)] {
+            at_a_person(&real, &format!("{up:+.2} m up, {name}"), lean, Stand { up, ..Stand::default() }, &[0.7, 0.9, 1.1, 1.3]);
+        }
+    }
+}
+
+/// BG-456: a person the attacker does not face, by the soft aim's cone.
+#[test]
+#[ignore = "measurement: BG-456 sword swings at a person to the side (prints)"]
+fn bg456_swings_at_a_person_beside() {
+    let Some(real) = load() else { return };
+    for turned in [0.0, 20.0, 30.0, 40.0, 50.0, 60.0] {
+        for cone in [30.0, 45.0, 60.0] {
+            at_a_person(&real, &format!("{turned} degrees off, cone {cone}"), None, Stand { turned, cone: Some(cone), ..Stand::default() }, &[0.8, 1.1, 1.35, 1.7]);
+        }
     }
 }
 

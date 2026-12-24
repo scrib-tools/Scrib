@@ -20,6 +20,7 @@ use sf_ids::GameInstant;
 use sf_records::RecordId;
 use sf_world::{Location, WorldspaceId};
 
+use crate::schedule::apply_schedule_edges_noting;
 use crate::{AiDirectives, AiLogical, AiScheduleEdges, AiScheduleSystems, AiScheduleTick, AiSchedules, ScheduleEdgeStats};
 
 const NPC: ActorKey = ActorKey(0x5C);
@@ -230,4 +231,61 @@ fn a_rules_swap_empties_the_schedule_entries() {
     app.world_mut().remove_resource::<AiSchedules>();
     tick_at(&mut app, t(9, 31));
     assert_eq!(shape(&app), vec![RECORD]);
+}
+
+fn walks(app: &App) -> u64 {
+    app.world().resource::<AiScheduleEdges>().walks()
+}
+
+#[test]
+fn between_two_edges_no_stack_is_walked() {
+    let mut app = app(t(8, 30));
+    tick_at(&mut app, t(8, 30));
+    let first = walks(&app);
+    for s in 1..=100 {
+        tick_at(&mut app, GameInstant(t(8, 30).0 + s * 500));
+    }
+    assert_eq!(walks(&app), first, "a hundred ticks inside the window");
+    tick_at(&mut app, t(12, 0));
+    assert_eq!(walks(&app), first + 1, "its edge");
+    assert_eq!(app.world().resource::<AiScheduleEdges>().next_of(NPC), Some(Some(t(20, 0))));
+}
+
+#[test]
+fn who_comes_or_leaves_tier_0_after_a_rest_has_its_next_edge() {
+    let mut app = app(t(7, 0));
+    tick_at(&mut app, t(7, 0));
+    tick_at(&mut app, t(7, 1));
+    // Replaced by a fresh stack, then stored at tier 0 and taken out again: each time the cache follows on its tick.
+    let stack = app.world().resource::<AiDirectives>().get(NPC).unwrap().clone();
+    let before = walks(&app);
+    app.world_mut().resource_mut::<AiDirectives>().insert(stack);
+    tick_at(&mut app, t(7, 2));
+    app.world_mut().resource_mut::<AiLogical>().insert(NPC, LogicalState::new(at(0.0), t(7, 3)));
+    tick_at(&mut app, t(7, 3));
+    assert_eq!(app.world().resource::<AiScheduleEdges>().next_of(NPC), None, "left to tier 0");
+    app.world_mut().resource_mut::<AiLogical>().remove(NPC);
+    tick_at(&mut app, t(7, 4));
+    assert_eq!(walks(&app), before + 3);
+    let pushes = pushed(&app);
+    tick_at(&mut app, t(8, 0));
+    assert_eq!(pushed(&app), pushes + 1, "the shop opens for it");
+}
+
+#[test]
+fn a_stack_is_noted_as_it_was_before_its_edge() {
+    let mut app = app(t(7, 0));
+    let mut noted = Vec::new();
+    app.world_mut().resource_scope(|w, mut directives: Mut<AiDirectives>| {
+        let (mut edges, mut store) = (AiScheduleEdges::default(), AiLogical::default());
+        let schedules = w.resource::<AiSchedules>();
+        for now in [t(7, 0), t(7, 30), t(13, 0), t(13, 1)] {
+            apply_schedule_edges_noting(
+                &mut edges, &mut directives, &mut store, Some(schedules), false, now, &ModernPolicy, &mut Vec::new(),
+                &mut |s| noted.push((now, s.len())),
+            );
+        }
+    });
+    // The first call sees the rules come; the jump over two edges notes it once, with the record package alone.
+    assert_eq!(noted, vec![(t(7, 0), 1), (t(13, 0), 1)]);
 }

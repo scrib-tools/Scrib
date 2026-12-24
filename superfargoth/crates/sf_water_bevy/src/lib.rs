@@ -260,6 +260,7 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &WATER_TARGETS_RENDER_RESOLUTION,
     &WATER_CLIPMAP_BASE_SPACING,
     &WATER_CLIPMAP_RINGS,
+    &WATER_CASCADES,
 ];
 
 /// FFT grid per cascade at High/Ultra (water.md: 256²); Low and Medium use 128².
@@ -365,6 +366,28 @@ impl WaterQuality {
     #[must_use]
     pub fn waterline_refraction(self) -> bool {
         matches!(self, Self::High | Self::Ultra)
+    }
+}
+
+/// `water.cascades`: [`WaterCascades`].
+pub const WATER_CASCADES: Def<u32> = def!(count "water.cascades" = 0)
+    .range(0, 4) // MAX_CASCADES
+    .help("Wave cascades drawn, longest first (256, 64, 16, 4 m tiles by default); 0 = the quality tier's own (Low 2, Medium 3, High and Ultra 4). The fourth holds the ripples under about 0.25 m; the caustics follow the last one drawn")
+    .source(Source::Guess)
+    .lifetime(sf_tunables::Lifetime::Live)
+    .group(Group::Water);
+
+/// How many cascades the FFT runs and the surface samples (main world, bound live by the host): 0 is
+/// the tier's own count ([`WaterQuality::cascades`]).
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WaterCascades(pub u32);
+
+impl WaterCascades {
+    /// The count for `quality` with a spectrum of `spectrum` cascades.
+    #[must_use]
+    pub fn count(self, quality: WaterQuality, spectrum: usize) -> usize {
+        let asked = if self.0 == 0 { quality.cascades() } else { self.0 as usize };
+        asked.min(spectrum).min(MAX_CASCADES)
     }
 }
 
@@ -895,6 +918,7 @@ impl Plugin for WaterPlugin {
             .init_resource::<WaterShoreInput>()
             .init_resource::<WaterRegionsInput>()
             .init_resource::<WaterQuality>()
+            .init_resource::<WaterCascades>()
             .init_resource::<WaterReflections>()
             .init_resource::<WaterShow>()
             .init_resource::<WaterSurfFoam>()
@@ -1773,7 +1797,7 @@ impl Sloping {
 /// Material parameters, and the render world's per-frame state (FFT tier and amortisation).
 #[allow(clippy::too_many_arguments, clippy::similar_names, clippy::type_complexity, clippy::too_many_lines)]
 fn drive(
-    (frame, spectrum, look, clip, quality): (Res<WaterFrame>, Res<OceanSpectrum>, Res<WaterLook>, Res<ClipmapSettings>, Res<WaterQuality>),
+    (frame, spectrum, look, clip, quality, asked_cascades): (Res<WaterFrame>, Res<OceanSpectrum>, Res<WaterLook>, Res<ClipmapSettings>, Res<WaterQuality>, Res<WaterCascades>),
     (shore, regions, reflections, surf, caustics): (Res<WaterShoreInput>, Res<WaterRegionsInput>, Res<WaterReflections>, Res<WaterSurfFoam>, Res<WaterCausticsSlots>),
     (cameras, gate_settings): (Query<(&GlobalTransform, Option<&WaterGate>, Option<&Frustum>), With<WaterCamera>>, Res<WaterGateSettings>),
     (rain_input, rain_settings, flow_settings, fall_settings, below, show, foam_settings, field_settings, field): (Res<WaterRain>, Res<WaterRainSettings>, Res<WaterFlowSettings>, Res<fall::WaterFallSettings>, Res<WaterBelow>, Res<WaterShow>, Res<foam::WaterFoamSettings>, Res<foam_field::FoamFieldSettings>, Res<foam_field::FoamField>),
@@ -1791,7 +1815,7 @@ fn drive(
     mut planes: ResMut<RefractivePlanes>,
 ) {
     let Some(images) = images else { return };
-    let cascades = spectrum.cascades.len().min(MAX_CASCADES).min(quality.cascades());
+    let cascades = asked_cascades.count(*quality, spectrum.cascades.len());
     // SSPR plane: the nearest shown body below the camera (sf_water::nearest_plane), a sloping water where it is seen best.
     let mut sloping: Vec<Sloping> = Vec::new();
     let candidates: Vec<PlaneCandidate> = surfaces

@@ -1,9 +1,12 @@
 //! The cycle headless: death → locked input, death view, refused saves → beat, fade, screen →
 //! the most recent save loads → the respawned player is alive and controllable.
 
+use std::any::TypeId;
 use std::path::Path;
 use std::time::Duration;
 
+use bevy_ecs::change_detection::Tick;
+use bevy_ecs::system::System;
 use bevy_math::Vec3;
 use sf_action::{ActionState, CharacterId, CharacterParams, MovesetKey, RuleKey};
 use sf_action_bevy::{ActionBody, ActionCharacter};
@@ -272,4 +275,48 @@ fn a_good_backup_alone_still_offers_the_most_recent_save() {
     frame(&mut a, t.beat_s + t.fade_s);
     assert_eq!(phase(&a), DeathPhase::Screen);
     assert!(a.world().resource::<PlayerDeath>().recent().is_some());
+}
+
+/// When each system of the cycle last ran.
+fn last_runs(a: &App) -> Vec<Tick> {
+    fn kind<M>(system: impl IntoSystem<(), (), M>) -> TypeId {
+        IntoSystem::into_system(system).system_type()
+    }
+    let ours = [kind(revive), kind(die), kind(step), kind(load_most_recent), kind(note_loads)];
+    let runs: Vec<Tick> =
+        a.get_schedule(Update).unwrap().systems().unwrap().filter(|(_, s)| ours.contains(&(***s).system_type())).map(|(_, s)| s.get_last_run()).collect();
+    assert_eq!(runs.len(), ours.len(), "every system of the cycle is found");
+    runs
+}
+
+/// Frames out of `frames` in which a system of the cycle ran.
+fn frames_with_work(a: &mut App, frames: usize) -> usize {
+    let mut worked = 0;
+    for _ in 0..frames {
+        let before = last_runs(a);
+        frame(a, 0.1);
+        worked += usize::from(last_runs(a) != before);
+    }
+    worked
+}
+
+#[test]
+fn nothing_of_the_cycle_runs_while_the_player_lives_and_all_of_it_after_a_death() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut a, body, _) = app(dir.path());
+    frame(&mut a, 0.1);
+    assert_eq!(frames_with_work(&mut a, 100), 0, "alive, nothing asked");
+    // Somebody else's death is looked at once.
+    let npc = a.world_mut().spawn(Combatant::new(fighter(0.0))).id();
+    a.world_mut().write_message(CombatantDied { who: npc, killer: None });
+    assert_eq!(frames_with_work(&mut a, 10), 1);
+    kill(&mut a, body);
+    assert_eq!(frames_with_work(&mut a, 100), 100, "dead: every frame, up to the screen");
+    assert_eq!(phase(&a), DeathPhase::Screen);
+    a.world_mut().write_message(LoadMostRecent);
+    frame(&mut a, 0.1);
+    a.world_mut().get_mut::<Combatant>(body).unwrap().fighter.vitals.health.cur = 100.0;
+    frame(&mut a, 0.1);
+    assert_eq!(phase(&a), DeathPhase::Alive);
+    assert_eq!(frames_with_work(&mut a, 100), 0, "back to life: asleep again, no old message wakes it");
 }

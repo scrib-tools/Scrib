@@ -8,7 +8,7 @@
 //!    is nearer to (`enter_s`), then forward and back of its stick, as its view has them, go up and down. Pushed past an
 //!    end it glides to that end's entrance (`exit_s`; one [`EndPoseFree`] refuses: it stays on) and stands there. Its
 //!    body is [`Carried`] all the while and its command is emptied, so nothing else starts.
-//! 3. **Let go** ([`LetGo`]): a jump, a hit (any [`MoveKind::Forced`] move), a body something else took or moved, a lost
+//! 3. **Let go** ([`LetGo`]): a jump, a hit (any [`sf_action::MoveKind::Forced`] move), a body something else took or moved, a lost
 //!    claim, def or frame, or the host's word ([`LetGoOfLadder`]). The body falls from where it is; the action layer counts the fall from there.
 //!
 //! [`Carried::rest`] is the nearest free end, so a save made on the ladder puts the body there. Every step is one
@@ -20,7 +20,7 @@ use std::sync::Arc;
 use bevy_app::{App, FixedUpdate, Update};
 use bevy_ecs::prelude::*;
 use glam::{Vec2, Vec3};
-use sf_action::{Command, MoveKind};
+use sf_action::Command;
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionRules, ActionSystems, Carried, Operated, PhysicsHeld};
 use sf_coords::WorldPos;
 use sf_interaction::ladder::{LadderAt, LadderRide, facing, nearest_end, point_at};
@@ -368,7 +368,7 @@ fn share(t_s: f32, len_s: f32) -> f32 {
 
 /// Whether a hit, or another forced move, has `c`'s body.
 pub(crate) fn forced(rules: Option<&ActionRules>, c: &ActionCharacter) -> bool {
-    rules.and_then(|r| r.rules.get(c.state.mov)).is_some_and(|r| r.rule.kind == MoveKind::Forced)
+    rules.is_some_and(|r| r.forced(c))
 }
 
 /// A forced move started on a rider, or the host said so: it lets go on that tick.
