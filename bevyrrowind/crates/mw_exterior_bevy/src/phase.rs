@@ -20,14 +20,16 @@
 //!   above runs for that worldspace; the fade's hold shows the arrival as for a door. A load that
 //!   fails (corrupt or missing file), or whose place the content no longer has, returns to `Frontend` (`warn!`), whose entry tears the
 //!   half-built world down (`teardown.rs`) and opens the main menu again.
-//! - **A place that is gone, in play** (a load or a door into a place the content no longer has): the main menu too, at
-//!   once and without an exit save ([`place_gone`]; `mw_saves_bevy::behind_fades` refuses every save there).
+//! - **A place that is gone, in play**: a load into a place the content no longer has ends at the main menu too, at once
+//!   and without an exit save ([`place_gone`]; `mw_saves_bevy::behind_fades` refuses every save there). A door or a trip
+//!   into one brings the player back to where they stood (`mw_player_bevy`), and to the main menu only without such a place.
 //!   Both ways the player is told ([`TellGone`]).
 
 use std::path::{Path, PathBuf};
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+use mw_player_bevy::ArrivalSpot;
 use sf_app_bevy::bevy_state::prelude::{NextState, OnEnter, OnExit, in_state};
 use sf_app_bevy::{AppPhase, AppPhasePlugin, WorldAlive};
 use sf_ui::Layer;
@@ -178,16 +180,22 @@ impl TellGone<'_> {
 }
 
 /// In play, in a place the content does not have (BG-561): there is no ground, so the game goes back to the main menu
-/// now, under the arrival's black. No [`sf_save_bevy::LeaveRequest`]: there is nothing worth an exit save.
+/// now, under the arrival's black. Not while the player can be brought back to where they stood before a door or a trip
+/// ([`ArrivalSpot::has_way_back`], then the travel there): what they played since the last save would be lost. No [`sf_save_bevy::LeaveRequest`]: there is nothing worth an exit save.
 fn place_gone(
     streaming: Res<Streaming>,
     active: Res<ActiveWorldspace>,
+    spot: Option<Res<ArrivalSpot>>,
+    fade: Option<Res<FadeTransition>>,
     stack: Option<ResMut<ScreenStackRes>>,
     mut told: TellGone,
     mut next: ResMut<NextState<AppPhase>>,
 ) {
     let Some(ws) = active.0.as_ref().filter(|ws| streaming.is_unavailable(ws)) else { return };
     if !matches!(*next, NextState::Unchanged) {
+        return;
+    }
+    if spot.is_some_and(|s| s.has_way_back()) || fade.is_some_and(|f| f.travel_ahead()) {
         return;
     }
     told.tell(ws);

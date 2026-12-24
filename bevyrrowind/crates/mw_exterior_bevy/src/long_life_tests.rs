@@ -485,3 +485,71 @@ fn a_load_in_play_into_a_place_that_is_gone_costs_no_save() {
         life.save();
     }
 }
+
+/// Ground under the feet in the valley, and none anywhere else.
+#[derive(Resource, Default)]
+struct ValleyFloor(bool);
+
+impl sf_controller::GroundProbe for ValleyFloor {
+    fn probe(&self, queries: &[sf_controller::ProbeQuery], out: &mut [Option<sf_controller::GroundHit>]) {
+        out.fill(None);
+        if self.0 {
+            for (query, out) in queries.iter().zip(out) {
+                let down = query.dir.y < -0.5;
+                *out = down.then(|| sf_controller::GroundHit::new(query.origin.offset(query.dir), Vec3::Y, 1.0, sf_controller::SurfaceId(0)));
+            }
+        }
+    }
+}
+
+/// A door into a place that is gone, in play: the player is brought back to where they stood and plays on, nothing is
+/// lost, and saving works again. Only with no such place does it end at the main menu.
+#[test]
+fn a_door_into_a_place_that_is_gone_brings_the_player_back() {
+    let roots = Roots::new();
+    let root = roots.path("a door to nowhere");
+    for stood in [true, false] {
+        let mut life = Life::new(&root);
+        life.0.init_resource::<ValleyFloor>().init_resource::<sf_physics_bevy::Physics>();
+        life.0.add_systems(Update, mw_player_bevy::follow_worldspace);
+        life.0.add_systems(First, |active: Res<sf_world_bevy::ActiveWorldspace>, mut floor: ResMut<ValleyFloor>| {
+            floor.0 = active.0 == Some(valley());
+        });
+        mw_player_bevy::add_ground_guards::<ValleyFloor>(&mut life.0);
+        {
+            let mut fade = life.world().resource_mut::<FadeTransition>();
+            (fade.fade_secs, fade.max_hold_secs) = (0.0, 5.0);
+        }
+        life.world().insert_resource(WorldIndexSource(Arc::new(index_of(&[(valley(), 12)]))));
+        life.begin(NEW_GAME);
+        life.save();
+        if stood {
+            let w = life.world();
+            let mut body = w.query_filtered::<&mut sf_action_bevy::ActionBody, With<PlayerBody>>().single_mut(w).expect("one body");
+            body.loco.grounded = Some(sf_controller::GroundHit::new(body.loco.position, Vec3::Y, 0.1, sf_controller::SurfaceId(0)));
+            life.0.update();
+        }
+        assert_eq!(life.world().resource::<mw_player_bevy::ArrivalSpot>().has_way_back(), stood);
+        let before = save_files(&root);
+
+        let w = life.world();
+        let traveler = w.query_filtered::<Entity, With<mw_doors_bevy::DoorUser>>().single(w).unwrap();
+        let to = Location::new(cellar(), WorldPos::new(IVec3::ZERO, Vec3::new(4.0, 2.0, 0.0)));
+        w.write_message(StartTravel { traveler, to, rotation: Quat::IDENTITY, reload: false, party: true });
+        life.until("in the place that is gone", |w| w.resource::<sf_world_bevy::ActiveWorldspace>().0 == Some(cellar()));
+        life.world().write_message(SaveRequest::quick());
+        if !stood {
+            life.until("at the main menu", |w| *w.resource::<State<AppPhase>>().get() == AppPhase::Frontend);
+            assert!(told_gone(life.world()), "the player is told why");
+            assert!(save_files(&root) == before, "no save of the fall");
+            continue;
+        }
+        life.until("back in the valley", |w| {
+            assert_eq!(*w.resource::<State<AppPhase>>().get(), AppPhase::InGame, "the game goes on");
+            w.resource::<sf_world_bevy::ActiveWorldspace>().0 == Some(valley()) && quiet(w)
+        });
+        crate::pause_menu::tests::frames(&mut life.0, 3);
+        assert_eq!(life.phase(), AppPhase::InGame);
+        life.save();
+    }
+}
