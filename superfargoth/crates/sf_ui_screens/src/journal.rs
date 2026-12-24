@@ -28,7 +28,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_text::{TextBackgroundColor, TextColor, TextLayout, TextSpan};
 use bevy_ui::prelude::*;
-use bevy_ui::ComputedNode;
+use bevy_ui::{ComputedNode, LayoutConfig};
 use bevy_input_focus::InputFocus;
 use bevy_ui_widgets::Activate;
 use sf_rpg::tracked::TrackCommand;
@@ -898,7 +898,9 @@ fn sync_rows(
     parts
         .rows
         .sync(commands, keys.iter().cloned(), |commands, id| {
-            let (e, _) = spawn_button(commands, None, "sf-journal-row", "", colors);
+            let (e, name) = spawn_button(commands, None, "sf-journal-row", "", colors);
+            // Drawn at the exact width it was measured at, or a long name can lose its last line (docs/ledger/ui.md 2026-12-24).
+            commands.entity(name).insert(LayoutConfig { use_rounding: false });
             commands.entity(e).insert(JournalButton(intent(id)));
             e
         });

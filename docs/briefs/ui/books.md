@@ -26,8 +26,7 @@ Second try, 25th 05:15: gamerguides.com and en.uesp.net are closed to this sessi
   the next page that the reader draws below a page (`ReaderTail`).
 - Tests: see the commit. No CI run of its own; nobody has seen it in the game.
 - Try it: J in play; use any book or note. Pictures: `ui_pictures -- /tmp/ui --theme quiet --screen book` (`note`, `journal`).
-- Open, old look only: a long quest name can lose its last line at one exact width, because Bevy measures a text at its fractional width and draws it at the rounded one.
-  The clip test hit it (`journal quests`, 150 %); the old sheet's book is 0.1vh wider inside now, which moves that width and does not mend the cause.
+- A long quest name could lose its last line at one exact width (measured at the exact width, drawn at the rounded one): its rows are not rounded now, as the notices.
 - Red in `mw_boot_bevy` `ui_theme::sizes_tests` on the merged `claude/ui` (e06abc0f1), not from here: `gaps`: two `creation window lists` lines in the lists of known faults are
   mended and must go (`ui_theme_sizes_tests.rs`:42, :59). `menu`: the modern main menu's long title spills at 150 % text in `quiet`.
 - Seen in the pictures, still open: the last topic of a long list is cut in half at the lower edge.
