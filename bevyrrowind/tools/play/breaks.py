@@ -22,6 +22,8 @@ if __name__ == '__main__':
         walk([at[0], 0, at[2] + 1.0], .2, 8, run=False)
         while n < BLOWS and len(broken()) == before:
             look([at[0], at[1] + .3, at[2]], 2)
+            press('KeyW')  # in third person a swing goes where the body faces, not where the camera looks
+            time.sleep(.3)
             ex('click_mouse', button='Left')
             n += 1
             time.sleep(.8)
