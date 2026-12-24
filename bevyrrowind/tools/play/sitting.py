@@ -79,7 +79,9 @@ def person():
 def touch():
     opens('level-touch-lab')
     switch('mw.use_gesture.enabled', 'true', 'false', 'true')
-    for name, at in (('lever', (6, .6, 0)), ('button', (-6, 1.05, 0)), ('bell', (-4, 1.2, 0)), ('stuck lever', (-8, .6, 0))):
+    for name, at in (('stuck lever', (-8, .6, 0)), ('button', (-6, 1.05, 0)), ('bell', (-4, 1.2, 0)), ('lever', (6, .6, 0))):
+        to(feet()[0], 2.2, .5)  # along the free lane before the row: straight across, the lever is in the way
+        to(at[0], 2.2, .5)
         to(at[0], at[2] + 1.0)
         for up in (0, .25, -.25, .4):  # a lever is as thin as the camera's step: another height, then
             look([at[0], at[1] + up, at[2]], 6)
@@ -90,7 +92,8 @@ def touch():
         time.sleep(1.5)
         print('  ', name, [w for w in prompt if w not in ('Health', 'Magicka', 'Fatigue')], '->', [l for l in said(n) if not re.search(r'walkers|physics:|rebind|combat: |trees|rocks|wind', l)][:5], [w for w in words() if w not in prompt][:3], flush=True)
         shot('sitting-touch-' + name.replace(' ', '-'))
-    to(1.5, -2.6)
+    for x, z in ((6, 2.2), (3, 2.2), (3, -2.6)):  # through the gap between cookpot and shrine
+        to(x, z, .5)
     to(0, -2.9)
     look([0, 1.4, -3.95])
     time.sleep(.3)

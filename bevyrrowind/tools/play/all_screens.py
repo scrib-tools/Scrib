@@ -98,9 +98,9 @@ def tabs(name, names):
 
 def options(name):
     def pages():
-        tabs(name, ['Display', 'Graphics', 'Advanced', 'Audio', 'Interface', 'Gameplay'])
+        tabs(name, ['Graphics', 'Sound', 'Gameplay', 'Interface', 'Controls'])
         screen(name + '-keys', lambda: click('Key bindings', True), ['Jump', 'Move Forward', 'Movement'])
-    screen(name, lambda: click('Options', True), ['Mouse Sensitivity'], inside=pages)
+    screen(name, lambda: click('Options', True), ['Reset page', 'Graphics'], inside=pages)
 
 
 def into_world():

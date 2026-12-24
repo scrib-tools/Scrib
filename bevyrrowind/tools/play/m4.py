@@ -24,7 +24,10 @@ def fight(who, tries=5):
         foe = until(lambda: nearest(who), 20)
         step(f'{who} is there', foe)
         before = len(hits_by(who))
-        walk(foe[1], 6, 90)
+        end = time.time() + 90
+        while time.time() < end and foe and foe[0] > 7:  # they come too: a look every two seconds, else the first blow falls on the way
+            walk(foe[1], 6, 2)
+            foe = nearest(who)
         won = duel(150, who)
         took = [(round(d, 1), how) for d, how in hits_by(who)[before:]]
         print(time.strftime('%T'), 'blows of', who, took, flush=True)
