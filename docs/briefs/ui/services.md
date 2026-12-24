@@ -35,6 +35,7 @@ too, the focus falls back to Accept, `Tooltip` is no longer used there, `SplitDi
 `CentredWindow` in `mw_rpg_bevy/src/inventory_ui.rs` still names `TradeScreen`; it skips a root that is placed absolutely, as `kit::full_screen` is.
 Nobody has seen the lists in the running game.
 Tested: `sf_ui_screens` services, legend, ways_out, sizes, idle, roles, pad; `mw_rpg_bevy` service_list_screen, trade_screen, closed_windows, stock_words; `mw_boot_bevy` ui_theme.
-Pictures read, scaled down: rest, long, text-150 (quiet), pad (old look). Not opened: 1280x720, 2560x1440, text-75, hover, the empty and the fifty. The demo's item picture shows an empty place (no such file there).
+Pictures of the lists read, scaled down: every state, the empty and the fifty; no fault found. `findings.tsv` says "moves on hover" of the name at the right: nothing moves,
+the column shows the row now under the mouse, and the words of the one before are gone. The demo's item picture shows an empty place (no such file there).
 For `menu`: the label of `kit::row` with `set_label` stood letter under letter in the pictures; here the label gets `flex_grow: 1, flex_basis: 0`. It belongs in `kit::row`; other lists may have it too.
 The wiki page has no line on these screens yet.
