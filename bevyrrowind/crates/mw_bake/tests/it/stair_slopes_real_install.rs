@@ -6,7 +6,7 @@
 
 use std::collections::BTreeMap;
 
-use mw_bake::nav::classes;
+use mw_bake::nav::base_classes;
 use mw_install::MorrowindInstall;
 use sf_bake::Store;
 use sf_controller::CollisionMesh;
@@ -31,7 +31,7 @@ fn slopes_of_placed_stairs() {
             }
         }
     }
-    println!("nav limits {:?}; m2 of upward triangles per degree", classes().iter().map(|c| c.class.max_slope_deg).collect::<Vec<_>>());
+    println!("nav limits {:?}; m2 of upward triangles per degree", base_classes().iter().map(|c| c.class.max_slope_deg).collect::<Vec<_>>());
     for (model, n) in placed {
         let mesh = manifest
             .get(COLLISION_COOK, &model)

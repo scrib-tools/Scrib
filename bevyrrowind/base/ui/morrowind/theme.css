@@ -138,12 +138,13 @@
 }
 
 .classic .sf-main-menu-entry {
-    width: 128px;
+    width: 6.4rem;
     justify-content: center;
     align-items: center;
 }
 
 .classic .sf-main-menu-entry.image {
+    width: 128px;
     height: 64px;
     padding: 0px;
     margin-top: -16px;
@@ -157,8 +158,8 @@
 .classic .sf-main-menu-version {
     right: 0px;
     bottom: 0px;
-    width: 280px;
-    height: 50px;
+    width: 14rem;
+    height: 2.5rem;
     text-align: right;
     text-shadow: 1px 1px black;
 }

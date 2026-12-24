@@ -25,7 +25,7 @@ fn files_are_read_from_the_vfs_and_a_wrong_one_is_named() {
     let files = vfs(PLAY, SKILL);
     let play = Playthrough::read(&files, "yard").expect("it reads");
     assert_eq!((play.seed, &play.start), (3, &Start::Level("yard".to_owned())));
-    assert_eq!(play.steps[0].args::<FightArgs>(), Ok(FightArgs { foe: "keg".to_owned() }));
+    assert_eq!(play.steps[0].args::<FightArgs>(), Ok(FightArgs { foe: "keg".to_owned(), for_ticks: None }));
     assert_eq!(Skill::read(&files, &play.skill).expect("it reads").reaction_ticks, 10);
     assert!(play.steps[0].args::<Skill>().is_err());
 
@@ -94,7 +94,7 @@ fn sight(tick: u32, gap: f32, doing: Doing, since: u32) -> Sight {
 }
 
 fn fight(skill: Skill, seed: u64) -> Fight {
-    Fight::new(FightArgs { foe: "keg".to_owned() }, skill, Dice::new(seed, 0))
+    Fight::new(FightArgs { foe: "keg".to_owned(), for_ticks: None }, skill, Dice::new(seed, 0))
 }
 
 /// A foe 1 m away winds up from tick 20 on: the first tick the player steps back.
@@ -346,4 +346,21 @@ fn it_walks_by_the_corners_the_map_gives() {
         nearest = nearest.min(at.distance(CORNER));
     }
     panic!("it stands at {at}");
+}
+
+/// With `for_ticks` a death is not the end: the next of that name, and done when the time is up.
+#[test]
+fn a_fight_for_a_time_goes_on_with_the_next_foe() {
+    let mut f = Fight::new(FightArgs { foe: "keg".to_owned(), for_ticks: Some(100) }, skill("into: [Recovering]", "into: [Hurt]"), Dice::new(1, 0));
+    let mut swings = 0;
+    for t in 0..100 {
+        let mut now = sight(t, 0.5, if t < 20 { Doing::Hurt } else { Doing::Dead }, 0);
+        let next = Seen { id: CharacterId(8), gap: 0.6, doing: Doing::Hurt, since: Tick(0), ..now.seen[0].clone() };
+        now.seen.push(next);
+        let (hands, progress) = f.tick(&now);
+        assert_eq!(progress, Progress::Going, "tick {t}");
+        swings += u32::from(t > 25 && hands.held.contains(ActionClass::Light));
+    }
+    assert!(swings > 0, "it swings at the second one");
+    assert_eq!(f.tick(&sight(100, 0.5, Doing::Hurt, 0)).1, Progress::Done);
 }

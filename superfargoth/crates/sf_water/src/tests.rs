@@ -1042,6 +1042,52 @@ fn query_lifts_the_surface_with_the_shore_waves() {
     assert_eq!(world.get(&id).unwrap().sample(far).unwrap().height, reference.get(&id).unwrap().sample(far).unwrap().height);
 }
 
+/// The waves are worked out for who is near open water, never for the people on land: a hundred steps with a crowd on land
+/// work out none, one swimmer among them a hundred, once per step however many ask, and what the swimmer gets is the twin's
+/// own field of that step, bit for bit.
+#[test]
+fn waves_are_worked_out_only_for_who_is_near_open_water() {
+    let id = WorldspaceId::from("ws");
+    let mut ws = Worldspace::new("ws");
+    ws.has_terrain = true;
+    ws.sea_level = Some(0.0);
+    let (params, cascades) = (sea(12.0), Cascades::default());
+    let field = Arc::new(straight_shore());
+    let twin = || WaveTwin::new(&params, &cascades, 7, 1, 32);
+    let mut water = WorldspaceWater::new(WaterBody::from_worldspace(&id, &ws).into_iter().collect());
+    water.set_waves(Some(twin()));
+    water.set_shore(Some(field.clone()));
+    water.set_shore_waves(Some(ShoreWaves::new(&params, &cascades, &field.settings)));
+    let mut world = WaterWorld::new();
+    world.insert(id.clone(), water);
+    let at = |x: f64, z: f64| WorldPos::from_f64(glam::DVec3::new(x, 0.0, z));
+    // Farther inland than the swash runs up, and far beyond the band of the shore waves.
+    let (land, far) = (-20.0, 60.0);
+    let (d, o) = field.sample(land, 3.0);
+    assert!(field.swell_scale(d, o) == 0.0, "the fixture: no swell on land ({d} m, {o})");
+    let steps = |world: &WaterWorld| world.get(&id).unwrap().wave_steps();
+    let time = |i: u32| f64::from(i) / 60.0;
+    for i in 0..100 {
+        world.step(time(i));
+        for z in 0..50 {
+            let s = world.sample(&id, at(land, f64::from(z))).expect("no bed: the sea's level under the land");
+            assert_eq!((s.height, s.normal, s.velocity), (0.0, Vec3::Y, Vec3::ZERO), "still at {z}");
+        }
+    }
+    assert_eq!(steps(&world), 0, "a crowd on land");
+    let mut own = twin();
+    for i in 100..200 {
+        world.step(time(i));
+        own.evaluate(time(i));
+        let (d, o) = field.sample(far, 3.0);
+        let want = f64::from(own.sample(at(far, 3.0)).height * field.swell_scale(d, o));
+        for _ in 0..3 {
+            assert_eq!(world.sample(&id, at(far, 3.0)).expect("the sea").height, want, "step {i}");
+        }
+    }
+    assert_eq!(steps(&world), 100, "one swimmer: once per step");
+}
+
 #[test]
 fn query_swell_is_attenuated_by_the_shore_product() {
     let id = WorldspaceId::from("ws");

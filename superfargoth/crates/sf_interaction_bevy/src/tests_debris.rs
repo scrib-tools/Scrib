@@ -1,8 +1,9 @@
 //! `IN1c` headless tests (`physics` feature): break debris on the fixed tick. The same break spawns
 //! the same pieces with the same launch on two clients; the cap holds, the oldest fading first;
 //! beyond `interact.debris.lod_m` (or without a focus) no bodies; every piece is gone after
-//! `fade_s + shrink_s` with its body; sanity: no NaN, nothing through the floor.
+//! `fade_s + sink_s` with its body; sanity: no NaN, nothing through the floor.
 
+use bevy_transform::components::Transform;
 use glam::Vec3;
 use sf_coords::{WorldPos, WorldTransform};
 use sf_ids::PlayerKey;
@@ -167,7 +168,7 @@ fn the_cap_holds_and_the_oldest_fade_first() {
     smash(&mut app, PlacementId(2), 1.0);
     fixed(&mut app, 1); // the fade inserts land
     let p = pieces(&mut app);
-    assert_eq!(p.len(), 2 * PIECES, "fading pieces stay until they shrink");
+    assert_eq!(p.len(), 2 * PIECES, "fading pieces stay until they have sunk");
     let fading: Vec<u64> = p.iter().filter(|x| x.3).map(|x| x.2).collect();
     assert_eq!(fading, vec![0, 1], "the two oldest fade");
     for _ in 0..120 {
@@ -179,7 +180,7 @@ fn the_cap_holds_and_the_oldest_fade_first() {
 }
 
 /// BG-142 (`IN44b`): a break every tick never holds more debris bodies than the cap; the fading
-/// pieces shrink outside the simulation.
+/// pieces sink outside the simulation.
 #[test]
 fn a_stream_of_breaks_keeps_the_bodies_within_the_cap() {
     let mut app = app(Some(WorldPos::ORIGIN));
@@ -236,17 +237,17 @@ fn beyond_the_lod_or_without_a_focus_no_bodies() {
 }
 
 #[test]
-fn every_piece_rests_above_the_floor_and_is_gone_after_fade_and_shrink() {
+fn every_piece_rests_above_the_floor_and_is_gone_after_it_sank() {
     let mut app = app(Some(WorldPos::ORIGIN));
     insert_pot(&mut app, PlacementId(4), 0.0);
     smash(&mut app, PlacementId(4), 0.0);
     let s = app.world().resource::<InteractionSettings>().0;
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let limit = ((s.debris_fade_s + s.debris_shrink_s) * 60.0).ceil() as usize + 3;
+    let limit = ((s.debris_fade_s + s.debris_sink_s) * 60.0).ceil() as usize + 3;
     let mut ticks = 0;
     while !pieces(&mut app).is_empty() {
         assert!(ticks < limit, "still alive after {ticks} ticks");
-        // Fading pieces have left the simulation (BG-142): they shrink where they stopped.
+        // Fading pieces have left the simulation (BG-142): they sink where they stopped.
         for (v, pos) in pieces(&mut app).iter().filter_map(|p| p.4) {
             let y = pos.to_f64().y;
             assert!(v.is_finite() && y.is_finite(), "no NaN");
@@ -256,6 +257,35 @@ fn every_piece_rests_above_the_floor_and_is_gone_after_fade_and_shrink() {
         ticks += 1;
     }
     assert_eq!(bodies(&app), 1, "bodies despawned with the pieces");
+}
+
+/// BG-155: a piece keeps its size to the last tick; it goes straight down by its own height, then it is gone.
+#[test]
+fn a_fading_piece_keeps_its_size_and_sinks_by_its_height() {
+    let mut app = app(Some(WorldPos::ORIGIN));
+    insert_pot(&mut app, PlacementId(4), 0.0);
+    smash(&mut app, PlacementId(4), 0.0);
+    // Of each fading piece: where it began, the last place it was seen at, how deep it goes.
+    let mut seen: BTreeMap<u64, (Vec3, Vec3, f32)> = BTreeMap::new();
+    for _ in 0..3600 {
+        let mut q = app.world_mut().query::<(&DebrisPiece, &Transform, Option<&DebrisFading>)>();
+        if q.iter(app.world()).next().is_none() {
+            break;
+        }
+        for (piece, t, fading) in q.iter(app.world()) {
+            assert_eq!(t.scale, Vec3::ONE);
+            let Some(f) = fading else { continue };
+            let s = seen.entry(piece.order).or_insert((t.translation, t.translation, f.depth_m));
+            assert!(t.translation.y <= s.1.y, "only down");
+            s.1 = t.translation;
+        }
+        fixed(&mut app, 1);
+    }
+    assert_eq!((pieces(&mut app).len(), seen.len()), (0, PIECES), "all sank and are gone");
+    for (from, to, depth) in seen.values() {
+        let way = *from - *to;
+        assert!(*depth > 0.05 && (way.y - depth).abs() < 0.1 * depth && (way.x, way.z) == (0.0, 0.0), "{way} of {depth}");
+    }
 }
 
 /// `IN44` measurement: µs per fixed tick (destruction shell, debris spawn and fade, and the physics

@@ -25,6 +25,10 @@ pub(crate) const ON_IT: f32 = 0.2; // tunables: const (inside any lock-on's cone
 pub struct FightArgs {
     /// The foe by its name; of several, the nearest.
     pub foe: String,
+    /// Fights on for so many ticks against everybody of that name, one after the other, and is done then, whoever lives. None: until the first of
+    /// them is dead.
+    #[serde(default)]
+    pub for_ticks: Option<u32>,
 }
 
 /// A change in what the foe does, and when the player will have noticed it.
@@ -51,12 +55,13 @@ pub struct Fight {
     pressed: Option<Tick>,
     next_press: Option<Tick>,
     aim_error: f32,
+    began: Option<Tick>,
 }
 
 impl Fight {
     #[must_use]
     pub fn new(args: FightArgs, skill: Skill, dice: Dice) -> Self {
-        Self { args, skill, dice, foe: None, changes: VecDeque::new(), answered: None, opening: None, pressed: None, next_press: None, aim_error: 0.0 }
+        Self { args, skill, dice, foe: None, changes: VecDeque::new(), answered: None, opening: None, pressed: None, next_press: None, aim_error: 0.0, began: None }
     }
 
     /// One tick: what the hands do, and how far the fight is.
@@ -64,6 +69,16 @@ impl Fight {
         let mut hands = Hands::default();
         if !sight.me.alive {
             return (hands, Progress::Failed("the player died".to_owned()));
+        }
+        if let Some(most) = self.args.for_ticks {
+            if sight.tick.since(*self.began.get_or_insert(sight.tick)) >= most {
+                return (hands, Progress::Done);
+            }
+            // The one it was at is dead or out of sight: whoever is nearest now.
+            if self.foe.is_some() && !sight.seen.iter().any(|s| Some(s.id) == self.foe && s.doing != Doing::Dead) {
+                self.changes.clear();
+                (self.foe, self.answered, self.opening, self.pressed) = (None, None, None, None);
+            }
         }
         if self.foe.is_none() {
             let there = sight.seen.iter().filter(|s| s.name == self.args.foe && s.doing != Doing::Dead);

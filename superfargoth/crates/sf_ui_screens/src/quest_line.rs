@@ -133,8 +133,14 @@ impl Plugin for QuestLinePlugin {
         app.init_resource::<QuestLineView>()
             .init_resource::<QuestLineSettings>()
             .init_resource::<QuestLineStyle>()
-            .add_systems(Update, (spawn.in_set(ScreenSystems::Spawn), sync.in_set(ScreenSystems::Sync)))
-            .add_systems(PostUpdate, clamp_step.after(UiSystems::PostLayout));
+            .add_systems(
+                Update,
+                (
+                    spawn.in_set(ScreenSystems::Spawn).run_if(any_match_filter::<Added<HudScreen>>),
+                    sync.in_set(ScreenSystems::Sync).run_if(moves),
+                ),
+            )
+            .add_systems(PostUpdate, clamp_step.after(UiSystems::PostLayout).run_if(shows));
     }
 }
 
@@ -163,6 +169,20 @@ fn spawn(
         let parts = QuestLineParts { quest, step, seen: view.changes, since: None, line: QuestLine::default(), look: None, cut: Cut::default() };
         commands.entity(line).insert(parts);
     }
+}
+
+/// Run condition: the line has a text, or had one until this frame.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn shows(view: Res<QuestLineView>) -> bool {
+    view.line.is_some() || view.is_changed()
+}
+
+/// Run condition: what the line says or how it looks may differ from the last frame. A change is lit and fades; after that
+/// the line stands still.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn moves(view: Res<QuestLineView>, settings: Res<QuestLineSettings>, lines: Query<Ref<QuestLineParts>>) -> bool {
+    let fading = |parts: &QuestLineParts| parts.since.is_some_and(|s| s < settings.flash_s + settings.fade_s);
+    view.is_changed() || settings.is_changed() || lines.iter().any(|parts| parts.is_added() || fading(&parts))
 }
 
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters

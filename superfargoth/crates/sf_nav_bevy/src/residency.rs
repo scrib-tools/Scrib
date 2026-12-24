@@ -9,7 +9,10 @@
 //! - the fetches the scheduler started run as [`IoTaskPool`] tasks: the `nav.tiles` product
 //!   (`sf_nav_bake::tile_subject`) from the manifest and store, decoded into a [`BakedTile`]. A
 //!   manifest without the tile means "not baked" (outside the region, or the bake skipped
-//!   navigation); a zero-byte product is an empty tile; both are held with nothing to attach;
+//!   navigation) unless the plugin has a [`NavRingPlugin::live`] builder and the tile could exist: then
+//!   it is held as [`TileState::Building`] while [`crate::rebuild`] builds it, takes no read slot
+//!   meanwhile, and joins the attach queue once built. A zero-byte product is an empty tile; empty and
+//!   unbaked tiles are held with nothing to attach;
 //! - finished reads are reported to the scheduler (a read whose tile was cancelled meanwhile is
 //!   dropped);
 //! - `remove_tile` and `add_tile` run on the main thread (the backend is the queries') in the
@@ -38,6 +41,7 @@ use sf_tunables_bevy::TunablesAppExt;
 use sf_world::{ProductConfig, ProductEvents, ProductId, ProductTile, RingRadii, Scheduler, Stage, StageStep, TilePhase, WorldspaceId};
 use sf_world_bevy::{ActiveWorldspace, Streaming, StreamingSystems};
 
+use crate::rebuild::{Builds, LiveTiles, NavBuildSettings, Outcome, REBUILD_BUSY, REBUILD_MAX_SWAPS, REBUILD_WORKERS, REBUILD_WORKERS_LOADING};
 use crate::{NavMeshes, NavSystems};
 
 /// The scheduler's name for the navmesh tile product.
@@ -108,7 +112,7 @@ impl NavRingSettings {
 enum Read {
     /// Decoded, with polygons: to `add_tile`.
     Tile(BakedTile),
-    /// Nothing to add (`Empty`, `Unbaked` or `Failed`).
+    /// Nothing to add (`Empty`, `Unbaked`, `Failed`), or not yet (`Building`).
     Settled(TileState),
 }
 
@@ -125,6 +129,8 @@ pub struct BakedNavRing {
     reading: HashMap<ProductTile, Task<Read>>,
     /// Read tiles waiting for the activate stage.
     read: HashMap<ProductTile, BakedTile>,
+    /// Builds what the bake left out, if the host can.
+    builds: Option<Builds>,
     /// Whether the product is registered on the current scheduler.
     registered: bool,
     pending: usize,
@@ -136,7 +142,7 @@ pub struct BakedNavRing {
 }
 
 impl BakedNavRing {
-    pub fn new(store: Store, manifest: Arc<Manifest>, layout: RingLayout) -> Self {
+    pub fn new(store: Store, manifest: Arc<Manifest>, layout: RingLayout, live: Option<Arc<dyn LiveTiles>>) -> Self {
         Self {
             store,
             manifest,
@@ -144,6 +150,7 @@ impl BakedNavRing {
             ring: NavRing::new(layout),
             reading: HashMap::new(),
             read: HashMap::new(),
+            builds: live.map(Builds::new),
             registered: false,
             pending: 0,
             loads: 0,
@@ -159,6 +166,7 @@ impl BakedNavRing {
 
     pub fn stats(&self) -> RingStats {
         let c = self.ring.counts(None);
+        let builds = self.builds.as_ref().map(Builds::counts).unwrap_or_default();
         RingStats {
             resident: c.resident,
             empty: c.empty,
@@ -166,6 +174,9 @@ impl BakedNavRing {
             failed: c.failed,
             pending: self.pending,
             reading: self.reading.len() + self.read.len(),
+            waiting: builds.waiting,
+            building: builds.running,
+            built: builds.built,
             loads: self.loads,
             drops: self.drops,
             last_ms: self.last_ms,
@@ -180,6 +191,9 @@ impl BakedNavRing {
         self.ring.clear();
         self.reading.clear();
         self.read.clear();
+        if let Some(builds) = &mut self.builds {
+            builds.clear();
+        }
         self.logged = None;
     }
 }
@@ -195,6 +209,12 @@ pub struct RingStats {
     pub pending: usize,
     /// Of the pending tiles, those whose read was started (on the IO pool or waiting to be added).
     pub reading: usize,
+    /// Tiles the bake left out, queued for a builder.
+    pub waiting: usize,
+    /// Those being built now.
+    pub building: usize,
+    /// Those built since start (not found from an earlier run).
+    pub built: u64,
     /// Tiles added since start.
     pub loads: u64,
     /// Tiles removed since start.
@@ -210,24 +230,32 @@ pub struct NavRingPlugin {
     pub store: Store,
     pub manifest: Arc<Manifest>,
     pub layout: RingLayout,
+    /// Makes tiles the bake left out ([`crate::rebuild`]); without it they stay missing.
+    pub live: Option<Arc<dyn LiveTiles>>,
 }
 
 impl Plugin for NavRingPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(BakedNavRing::new(self.store.clone(), self.manifest.clone(), self.layout.clone()))
+        app.insert_resource(BakedNavRing::new(self.store.clone(), self.manifest.clone(), self.layout.clone(), self.live.clone()))
             .init_resource::<NavRingSettings>()
+            .init_resource::<NavBuildSettings>()
             .configure_sets(Update, NavSystems::Residency.after(StreamingSystems::Drive))
             .add_systems(Update, stream_tiles.in_set(NavSystems::Residency));
         let _load = app.add_tunable(&RING_LOAD_M).bind_resource(|s: &mut NavRingSettings, v| s.radii.load = v);
         let _unload = app.add_tunable(&RING_UNLOAD_M).bind_resource(|s: &mut NavRingSettings, v| s.radii.unload = v);
         let _reads = app.add_tunable(&RING_READS_IN_FLIGHT).bind_resource(|s: &mut NavRingSettings, v| s.reads_in_flight = v);
+        let _workers = app.add_tunable(&REBUILD_WORKERS).bind_resource(|s: &mut NavBuildSettings, v| s.workers = v);
+        let _loading = app.add_tunable(&REBUILD_WORKERS_LOADING).bind_resource(|s: &mut NavBuildSettings, v| s.workers_loading = v);
+        let _busy = app.add_tunable(&REBUILD_BUSY).bind_resource(|s: &mut NavBuildSettings, v| s.busy_ms_per_s = v);
+        let _swaps = app.add_tunable(&REBUILD_MAX_SWAPS).bind_resource(|s: &mut NavBuildSettings, v| s.max_swaps = v);
     }
 }
 
 /// One frame: register the product (again on a fresh scheduler), start the reads the scheduler
-/// asked for, report finished ones, then detach and attach in the scheduler's budgets.
+/// asked for, report finished ones, take built tiles, then detach and attach in the scheduler's budgets.
 fn stream_tiles(
     settings: Res<NavRingSettings>,
+    build: Res<NavBuildSettings>,
     mut baked: ResMut<BakedNavRing>,
     streaming: Option<ResMut<Streaming>>,
     meshes: Option<ResMut<NavMeshes>>,
@@ -249,6 +277,7 @@ fn stream_tiles(
     let events = scheduler.product_events(NAV_TILES);
     b.start_reads(&layout, scheduler, &events);
     b.collect_reads(&layout, scheduler);
+    let came_in = b.collect_built(scheduler, &build);
 
     // Main thread, in the scheduler's budgets.
     let started = Instant::now();
@@ -279,7 +308,7 @@ fn stream_tiles(
         meshes.set_changed();
     }
     let pending = scheduler.product_counts(NAV_TILES).pending();
-    if detached.items + attached.items > 0 || pending != b.pending || !events.dropped.is_empty() {
+    if detached.items + attached.items > 0 || pending != b.pending || came_in || !events.dropped.is_empty() {
         b.pending = pending;
         baked.set_changed();
     }
@@ -295,9 +324,12 @@ impl BakedNavRing {
             self.reading.remove(tile);
             self.read.remove(tile);
         }
-        for tile in &events.dropped {
-            if let Some(key) = layout.tile_key(tile) {
-                self.ring.forget(&key);
+        // A cancelled tile is known only when it was built and waited to be added.
+        for key in events.cancelled.iter().chain(&events.dropped).filter_map(|t| layout.tile_key(t)) {
+            if self.ring.forget(&key) == Some(TileState::Building)
+                && let Some(builds) = &mut self.builds
+            {
+                builds.forget(&key);
             }
         }
         let pool = IoTaskPool::get_or_init(TaskPool::default);
@@ -307,7 +339,8 @@ impl BakedNavRing {
                 continue;
             };
             let (store, manifest) = (self.store.clone(), self.manifest.clone());
-            self.reading.insert(tile.clone(), pool.spawn(async move { read_tile(&store, &manifest, &key) }));
+            let live = self.builds.as_ref().and_then(Builds::live).cloned();
+            self.reading.insert(tile.clone(), pool.spawn(async move { read_tile(&store, &manifest, live.as_deref(), &key) }));
         }
     }
 
@@ -328,11 +361,47 @@ impl BakedNavRing {
                 }
                 Read::Settled(state) => {
                     if let Some(key) = layout.tile_key(&tile) {
+                        let missing = state == TileState::Building;
+                        let state = if missing && !self.request_build(&key, tile, scheduler) { TileState::Unbaked } else { state };
                         self.ring.settle(key, state);
                     }
                 }
             }
         }
+    }
+
+    /// Queues a tile the bake left out. False when nothing can be built.
+    fn request_build(&mut self, key: &TileKey, tile: ProductTile, scheduler: &Scheduler) -> bool {
+        let rank = scheduler.product_rank(NAV_TILES, &tile).unwrap_or((u8::MAX, f32::INFINITY));
+        self.builds.as_mut().is_some_and(|b| b.request(key.clone(), tile, rank))
+    }
+
+    /// Takes the tiles built since the last frame into the attach queue, and keeps the queue behind them
+    /// in the scheduler's order. True when anything settled.
+    fn collect_built(&mut self, scheduler: &mut Scheduler, settings: &NavBuildSettings) -> bool {
+        let Some(builds) = self.builds.as_mut().filter(|b| !b.is_idle()) else {
+            return false;
+        };
+        let loading = scheduler.in_burst();
+        builds.set_speed(settings, loading);
+        builds.follow_plan(scheduler.product_plans(NAV_TILES), |t| scheduler.product_rank(NAV_TILES, t));
+        let max = if loading { usize::MAX } else { usize::try_from(settings.max_swaps).unwrap_or(usize::MAX) };
+        let taken = builds.take(max);
+        let any = !taken.is_empty();
+        for (key, tile, outcome) in taken {
+            match outcome {
+                // It stays `Building` until it is added.
+                Outcome::Tile(t) => {
+                    if scheduler.product_late(NAV_TILES, &tile) {
+                        self.read.insert(tile, t);
+                    }
+                }
+                Outcome::Empty => self.ring.settle(key, TileState::Empty),
+                Outcome::Nowhere => self.ring.settle(key, TileState::Unbaked),
+                Outcome::Failed => self.ring.settle(key, TileState::Failed),
+            }
+        }
+        any
     }
 
     /// One info line per worldspace entered, once its wanted tiles settled.
@@ -360,11 +429,13 @@ impl BakedNavRing {
     }
 }
 
-/// Reads and decodes one `nav.tiles` product (on the IO pool).
-fn read_tile(store: &Store, manifest: &Manifest, key: &TileKey) -> Read {
+/// Reads and decodes one `nav.tiles` product (on the IO pool). One the manifest lacks is left to the
+/// builder when `live` says it exists.
+fn read_tile(store: &Store, manifest: &Manifest, live: Option<&dyn LiveTiles>, key: &TileKey) -> Read {
     let subject = tile_subject(key);
     let Some(digest) = manifest.get(TILES, &subject) else {
-        return Read::Settled(TileState::Unbaked);
+        let missing = live.is_some_and(|l| l.exists(key));
+        return Read::Settled(if missing { TileState::Building } else { TileState::Unbaked });
     };
     let bytes = match store.get(&digest) {
         Ok(b) => b,
@@ -399,5 +470,10 @@ impl BakedNavRing {
     /// Whether every started read has finished on the IO pool (collected or not).
     pub(crate) fn reads_finished(&self) -> bool {
         self.reading.values().all(Task::is_finished)
+    }
+
+    /// The builder threads alive; `None` before the first missing tile.
+    pub(crate) fn build_threads(&self) -> Option<u32> {
+        self.builds.as_ref().and_then(Builds::threads)
     }
 }

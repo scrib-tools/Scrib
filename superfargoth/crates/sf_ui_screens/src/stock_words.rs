@@ -1,5 +1,5 @@
 //! Which Fluent message says each fixed word of the stock screens: one table per label struct ([`ScreenLabels`],
-//! [`ServiceLabels`], [`LegendLabels`]). [`localize`] fills them from [`UiLocalizer`] whenever it changes; a message no mod ships leaves
+//! [`ServiceLabels`], [`LegendLabels`], [`SetupLabels`]). [`localize`] fills them from [`UiLocalizer`] whenever it changes; a message no mod ships leaves
 //! the word as it is (at first the English of the struct's `Default`).
 //!
 //! One more word: a field with its English, its row here, its line in the game's `.ftl`. A field without a row does not
@@ -13,6 +13,7 @@ use sf_ui_bevy::UiLocalizer;
 
 use crate::labels::ScreenLabels;
 use crate::legend::LegendLabels;
+use crate::setup_labels::SetupLabels;
 use crate::trade::ServiceLabels;
 
 macro_rules! stock_words {
@@ -184,6 +185,58 @@ stock_words!(ServiceLabels, not texts {
     close: "service-close",
 });
 
+stock_words!(SetupLabels {
+    never_title: "setup-never-title",
+    never_note: "setup-never-note",
+    stopped_note: "setup-stopped-note",
+    changed_title: "setup-changed-title",
+    changed_note: "setup-changed-note",
+    looked_at: "setup-looked-at",
+    place: "setup-place",
+    place_own: "setup-place-own",
+    folder_hint: "setup-folder-hint",
+    folders_in: "setup-folders-in",
+    drives: "setup-drives",
+    no_folders: "setup-no-folders",
+    more_folders: "setup-more-folders",
+    reading: "setup-reading",
+    up: "setup-up",
+    looking: "setup-looking",
+    refused: "setup-refused",
+    working_title: "setup-working-title",
+    stop_note: "setup-stop-note",
+    stopping: "setup-stopping",
+    left_unknown: "setup-left-unknown",
+    left_under_one: "setup-left-under-one",
+    left_one: "setup-left-one",
+    left_many: "setup-left-many",
+    left_most_one: "setup-left-most-one",
+    left_most_many: "setup-left-most-many",
+    failed_title: "setup-failed-title",
+    failed_line: "setup-failed-line",
+    failed_note: "setup-failed-note",
+    finished: "setup-finished",
+    no_folder: "setup-no-folder",
+    lacks: "setup-lacks",
+    broke_off: "setup-broke-off",
+    unfinished: "setup-unfinished",
+    wrong_step: "setup-wrong-step",
+    no_thread: "setup-no-thread",
+    wrong_file: "setup-wrong-file",
+    prepare: "setup-prepare",
+    go_on: "setup-go-on",
+    start_without: "setup-start-without",
+    start_anyway: "setup-start-anyway",
+    other_folder: "setup-other-folder",
+    other_folder_of: "setup-other-folder-of",
+    take: "setup-take",
+    keep: "setup-keep",
+    skip: "setup-skip",
+    stop: "setup-stop",
+    try_again: "setup-try-again",
+    quit: "setup-quit",
+});
+
 /// The names in braces of a label's English, which the screens fill in.
 fn holes(english: &str) -> Vec<&str> {
     english.split('{').skip(1).filter_map(|rest| rest.split_once('}')).map(|(name, _)| name).collect()
@@ -191,8 +244,9 @@ fn holes(english: &str) -> Vec<&str> {
 
 /// In `PreUpdate`, so what a host words for itself in `Update` stays.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-pub(crate) fn localize(strings: Res<UiLocalizer>, mut screens: ResMut<ScreenLabels>, mut services: ResMut<ServiceLabels>, mut legend: ResMut<LegendLabels>) {
+pub(crate) fn localize(strings: Res<UiLocalizer>, mut screens: ResMut<ScreenLabels>, mut services: ResMut<ServiceLabels>, mut legend: ResMut<LegendLabels>, mut setup: ResMut<SetupLabels>) {
     screens.localize(&strings.0);
     services.localize(&strings.0);
     legend.localize(&strings.0);
+    setup.localize(&strings.0);
 }

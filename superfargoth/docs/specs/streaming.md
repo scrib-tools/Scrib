@@ -289,10 +289,11 @@ detach in `Stage::Deactivate`'s; a fetch with nothing to attach holds the tile. 
 and per frame (`update` to `update`), shared by cells and products in run order (products run after the streaming
 drive, so cells keep theirs; a product still runs one item a frame, so it never starves). A product's scan covers
 the square around the anchor and the one around its lookahead separately (a teleport's velocity never scans the way
-between). Planning is per worldspace: only one whose own anchors entered another tile, came or went is planned again, so
-a step in a street costs one scan whatever the number of doors near (BG-497, 2026-12-23), and tiles are counted per
-phase as they change, so a frame with nothing to do walks no tiles. The host drains `product_events` (fetches to start, loads cancelled, held tiles
-dropped), reports `product_fetched`, and runs `run_product_stage`. Burst end still waits only for cells.
+ between). Planning is per worldspace: only one whose own anchors entered another tile, came or went is planned again, so
+ a step in a street costs one scan whatever the number of doors near (BG-497, 2026-12-23), and tiles are counted per
+ phase as they change, so a frame with nothing to do walks no tiles. The host drains `product_events` (fetches to start,
+ loads cancelled, held tiles dropped), reports `product_fetched` (and `product_late` when a held tile's content turns up
+ after all: a navmesh tile built meanwhile), and runs `run_product_stage`. Burst end still waits only for cells.
 Code: `sf_world/src/products.rs`, tests `sf_world/src/tests/products.rs`.
 
 ## Worldspaces at runtime

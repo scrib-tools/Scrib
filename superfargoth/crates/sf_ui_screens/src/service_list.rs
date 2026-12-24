@@ -39,7 +39,7 @@ use crate::legend::{LegendLabels, Words, words};
 use crate::trade::{ServiceIntent, ServiceLabels, ServiceScreenEvent};
 use crate::widgets::{
     Question, ScreenColors, StatBar, button, centred_window, classes, label, label_in, part, show,
-    spawn_bar, text_px,
+    spawn_bar, text_px, WINDOW_MAX_HEIGHT, WINDOW_MAX_WIDTH,
 };
 use crate::{is_target, screen_of};
 
@@ -180,8 +180,8 @@ pub(crate) fn spawn_service_list(
                 padding: UiRect::all(Val::Px(16.0)),
                 row_gap: Val::Px(8.0),
                 width: text_px(640.0),
-                max_width: Val::Percent(100.0),
-                max_height: Val::Percent(100.0),
+                max_width: WINDOW_MAX_WIDTH,
+                max_height: WINDOW_MAX_HEIGHT,
                 ..Node::default()
             }),
             BackgroundColor(colors.panel),

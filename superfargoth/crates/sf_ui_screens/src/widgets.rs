@@ -153,6 +153,12 @@ pub const fn text_px(px: f32) -> Val {
     Val::Rem(px / bevy_text::DEFAULT_REM_SIZE_PX)
 }
 
+/// The most of the screen a window takes, however large its text: what is inside scrolls or shrinks. Of the screen, not of the
+/// parent: a percentage of a root that is not placed absolutely follows its own content.
+pub const WINDOW_MAX_WIDTH: Val = Val::Vw(96.0); // tunables: const (layout)
+/// See [`WINDOW_MAX_WIDTH`].
+pub const WINDOW_MAX_HEIGHT: Val = Val::Vh(94.0); // tunables: const (layout)
+
 /// A line breaks inside a word that has no room of its own, so a long word stays in its box. A button's words have it; a
 /// [`label`] takes it next to its bundle.
 pub fn breaks_words() -> TextLayout {

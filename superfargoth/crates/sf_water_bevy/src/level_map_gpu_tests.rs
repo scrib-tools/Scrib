@@ -1,19 +1,19 @@
 //! M2: the water level map's GPU compose (`water_level_map.wesl`) in a real headless wgpu run: the
 //! sea default (weight 0, ground from the shore field, sea share 1), an input writing a disc at
-//! level 0.3 (weight 1 inside, weight 0 outside), and the toroidal copy-shift when the eye moves.
+//! level 0.3 (weight 1 inside, weight 0 outside), and the strips a move of the eye rewrites.
 
 #![allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::float_cmp, clippy::too_many_lines)]
 
 use std::borrow::Cow;
 
-use bevy_math::{DVec2, IVec3, IVec4, UVec4, Vec4};
+use bevy_math::{DVec2, IVec3, UVec4, Vec4};
 use bevy_render::render_resource::encase::UniformBuffer;
 use bevy_render::render_resource::ShaderType;
 use sf_water::level_map::{Axis, LevelMapLayout, Strip};
 use wesl::syntax::{ModulePath, PathOrigin};
 use wgpu::util::DeviceExt;
 
-use crate::level_map::{LevelMapShift, LevelMapStrip, LevelMapUniform, uniform_for};
+use crate::level_map::{LevelMapStrip, LevelMapUniform, uniform_for};
 use crate::shader_tests::Files;
 
 const TEXELS: u32 = 32;
@@ -21,7 +21,8 @@ const LEVELS: u32 = 3;
 const FINEST: f32 = 0.25;
 
 const HARNESS: &str = "
-import package::shaders::water_level_map::{LevelMapUniform, texel_centre};
+import package::shaders::water_common::map_texel;
+import package::shaders::water_level_map::{LevelMapUniform, map_address, texel_centre};
 
 struct Disc {
     centre_radius: vec4<f32>,
@@ -43,10 +44,21 @@ fn write_disc(@builtin(global_invocation_id) id: vec3<u32>) {
     let level = id.z;
     let xz = texel_centre(map, level, vec2<u32>(id.x, id.y));
     if (distance(xz, disc.centre_radius.xy) <= disc.centre_radius.z) {
-        let cell = vec2<i32>(i32(id.x), i32(id.y));
+        let cell = map_address(vec2<i32>(id.xy), map.origins[level], i32(n));
         textureStore(out_a, cell, i32(level), vec4<f32>(disc.level_ground.x, disc.level_ground.y, disc.weight_body.x, disc.weight_body.y));
         textureStore(out_b, cell, i32(level), disc.flow_foam);
     }
+}
+
+@group(0) @binding(4) var<uniform> read_map: LevelMapUniform;
+@group(0) @binding(5) var stored: texture_2d_array<f32>;
+@group(0) @binding(6) var seen: texture_storage_2d_array<rgba32float, write>;
+
+// What the draw reads at each local texel's centre, in the order of the local texels.
+@compute @workgroup_size(8, 8, 1)
+fn read_centres(@builtin(global_invocation_id) id: vec3<u32>) {
+    let xz = texel_centre(read_map, id.z, id.xy);
+    textureStore(seen, vec2<i32>(id.xy), i32(id.z), map_texel(stored, id.z, xz, read_map.origins[id.z]));
 }
 ";
 
@@ -205,30 +217,6 @@ fn write_disc(device: &wgpu::Device, pipeline: &wgpu::ComputePipeline, encoder: 
     keep.groups.push(group);
 }
 
-#[allow(clippy::too_many_arguments, clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
-fn shift_level(device: &wgpu::Device, pipeline: &wgpu::ComputePipeline, encoder: &mut wgpu::CommandEncoder, keep: &mut Keep, scratch: (&wgpu::TextureView, &wgpu::TextureView), dst: (&wgpu::TextureView, &wgpu::TextureView), level: u32, delta: [i64; 2]) {
-    let job_buf = uniform_buf(device, &bytes(&LevelMapShift { job: IVec4::new(level as i32, delta[0] as i32, delta[1] as i32, 0) }));
-    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("level_map_shift"),
-        layout: &pipeline.get_bind_group_layout(0),
-        entries: &[
-            wgpu::BindGroupEntry { binding: 8, resource: job_buf.as_entire_binding() },
-            wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(scratch.0) },
-            wgpu::BindGroupEntry { binding: 10, resource: wgpu::BindingResource::TextureView(dst.0) },
-            wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::TextureView(scratch.1) },
-            wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::TextureView(dst.1) },
-        ],
-    });
-    {
-        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor::default());
-        pass.set_pipeline(pipeline);
-        pass.set_bind_group(0, &group, &[]);
-        pass.dispatch_workgroups(TEXELS.div_ceil(8), TEXELS.div_ceil(8), 1);
-    }
-    keep.buffers.push(job_buf);
-    keep.groups.push(group);
-}
-
 fn read_map(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture, texel_bytes: u32) -> Vec<u8> {
     let row = TEXELS * texel_bytes;
     assert_eq!(row % 256, 0, "copy rows are 256-byte aligned");
@@ -248,7 +236,7 @@ fn read_map(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture,
 }
 
 fn texel_offset(layout: &LevelMapLayout, eye: DVec2, level: u32, p: DVec2) -> usize {
-    let cell = layout.toroidal(layout.texel_at(level, eye, p));
+    let cell = layout.address(level, eye, layout.texel_at(level, eye, p));
     layout.texel_index(cell) + (level as usize) * (TEXELS * TEXELS) as usize
 }
 
@@ -270,7 +258,7 @@ fn near(got: [f32; 4], want: [f32; 4], tol: f32, what: &str) {
 
 /// The default texel is the sea's: level 0 rel. sea, ground from the shore field (-slope x distance),
 /// weight 0, no body, sea share 1; an input's disc at level 0.3 overwrites inside only; a move
-/// carries the stored texels toroidally and composes the entering strips; a point still reads the
+/// keeps the stored texels where they are and composes the entering strips; a point still reads the
 /// same after the move.
 #[test]
 #[allow(clippy::similar_names)]
@@ -283,15 +271,11 @@ fn a_disc_written_at_level_0_3_reads_back_and_survives_a_move() {
     let main = compile_module(&device, &["shaders", "water_level_map"]);
     let harness = compile_module(&device, &["shaders", "level_map_test"]);
     let default_pipe = compute_pipeline(&device, &main, "compose_default");
-    let shift_pipe = compute_pipeline(&device, &main, "shift_level");
     let disc_pipe = compute_pipeline(&device, &harness, "write_disc");
 
     let layout = LevelMapLayout { levels: LEVELS, texels: TEXELS, finest: f64::from(FINEST) };
     let (tex_a, view_a) = map_texture(&device, wgpu::TextureFormat::Rgba32Float);
     let (tex_b, view_b) = map_texture(&device, wgpu::TextureFormat::Rgba16Float);
-    let flat_usage = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST;
-    let (scratch_a_tex, scratch_a) = flat_texture(&device, wgpu::TextureFormat::Rgba32Float, TEXELS, TEXELS, flat_usage);
-    let (scratch_b_tex, scratch_b) = flat_texture(&device, wgpu::TextureFormat::Rgba16Float, TEXELS, TEXELS, flat_usage);
 
     // A shore field over render-space x in [-30, 14], z in [-30, 50]: distance 10 m, bed slope 0.1,
     // so ground = -1 m inside the field and -12.8 m beyond it (range 256 m at the fallback 0.05 slope).
@@ -360,24 +344,11 @@ fn a_disc_written_at_level_0_3_reads_back_and_survives_a_move() {
         near(read_b(&b, &layout, eye, level, outside(level)), [0.0, 0.0, 0.0, 1.0], 1e-3, "outside B");
     }
 
-    // 3. Move the eye: copy-shift each moved level, compose its entering strips, no input.
+    // 3. Move the eye: compose the entering strips alone, no input: the texels that stay keep their address.
     let eye2 = DVec2::new(10.8, -3.6);
     let strips = layout.dirty_strips(eye, eye2);
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
     let mut keep = Keep::default();
-    for level in 0..LEVELS {
-        let d = layout.shift(level, eye, eye2);
-        if d != [0, 0] && d[0].abs() < i64::from(TEXELS) && d[1].abs() < i64::from(TEXELS) {
-            for (tex, scratch) in [(&tex_a, &scratch_a_tex), (&tex_b, &scratch_b_tex)] {
-                encoder.copy_texture_to_texture(
-                    wgpu::TexelCopyTextureInfo { texture: tex, mip_level: 0, origin: wgpu::Origin3d { x: 0, y: 0, z: level }, aspect: wgpu::TextureAspect::All },
-                    wgpu::TexelCopyTextureInfo { texture: scratch, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-                    wgpu::Extent3d { width: TEXELS, height: TEXELS, depth_or_array_layers: 1 },
-                );
-            }
-            shift_level(&device, &shift_pipe, &mut encoder, &mut keep, (&scratch_a, &scratch_b), (&view_a, &view_b), level, d);
-        }
-    }
     let u2 = uniform_for(layout, eye2, IVec3::ZERO, 0.0);
     for strip in &strips {
         compose(&device, &default_pipe, &mut encoder, &mut keep, &u2, &water, (&shore_view, &sampler), &bed_view, (&view_a, &view_b), *strip);
@@ -411,6 +382,35 @@ fn a_disc_written_at_level_0_3_reads_back_and_survives_a_move() {
     };
     near(read_a(&a, &layout, eye2, 0, entering), [0.0, -12.8, 0.0, 0.0], 1e-3, "entering strip A");
     near(read_b(&b, &layout, eye2, 0, entering), [0.0, 0.0, 0.0, 1.0], 1e-3, "entering strip B");
+
+    // The draw's own read (`map_texel`) finds every texel of the window where the passes put it.
+    let read_pipe = compute_pipeline(&device, &harness, "read_centres");
+    let (seen_tex, seen_view) = map_texture(&device, wgpu::TextureFormat::Rgba32Float);
+    let map_buf = uniform_buf(&device, &bytes(&u2));
+    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("level_map_test_read"),
+        layout: &read_pipe.get_bind_group_layout(0),
+        entries: &[
+            wgpu::BindGroupEntry { binding: 4, resource: map_buf.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(&view_a) },
+            wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&seen_view) },
+        ],
+    });
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    {
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor::default());
+        pass.set_pipeline(&read_pipe);
+        pass.set_bind_group(0, &group, &[]);
+        pass.dispatch_workgroups(TEXELS.div_ceil(8), TEXELS.div_ceil(8), LEVELS);
+    }
+    queue.submit([encoder.finish()]);
+    let (seen, local) = (read_map(&device, &queue, &seen_tex, 16), u2.local_order(&a, 16));
+    assert_ne!(local, a, "the eye stands off the address origin");
+    let texel = |map: &[u8], at: usize| -> [f32; 4] { std::array::from_fn(|k| f32::from_le_bytes(map[at + 4 * k..at + 4 * k + 4].try_into().expect("4"))) };
+    for (level, z, x) in (0..LEVELS).flat_map(|l| (1..TEXELS - 2).flat_map(move |z| (1..TEXELS - 2).map(move |x| (l, z, x)))) {
+        let at = ((level * TEXELS + z) * TEXELS + x) as usize * 16;
+        near(texel(&seen, at), texel(&local, at), 2e-2, &format!("read at level {level} ({x}, {z})"));
+    }
 
     // 4. The input writes again at the new eye: the disc recomputes at its world place, outside stays default.
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());

@@ -69,7 +69,12 @@ fn level() -> Level {
 
 /// Made-up records of `weapons`, and how the game's shots fly.
 pub(super) fn records<'a>(weapons: impl Iterator<Item = (&'a str, WeaponType)>) -> Arc<sf_records::RecordDb> {
-    let mut db = Arc::try_unwrap(spell_db(&[("rat", 20)])).unwrap_or_else(|_| panic!("one owner"));
+    records_over(spell_db(&[("rat", 20)]), weapons)
+}
+
+/// [`records`] on top of `db`.
+pub(super) fn records_over<'a>(db: Arc<sf_records::RecordDb>, weapons: impl Iterator<Item = (&'a str, WeaponType)>) -> Arc<sf_records::RecordDb> {
+    let mut db = Arc::try_unwrap(db).unwrap_or_else(|_| panic!("one owner"));
     let src = db.add_source("archery", &[]);
     for (id, weapon_type) in weapons {
         let data = WeaponData { weapon_type, chop_min: 1, chop_max: 5, ..Default::default() };
@@ -112,6 +117,11 @@ fn range() -> Range {
 
 /// The game's combat, pack, shots and panel over `level`, not opened yet: who stands there comes first.
 pub(super) fn game(level: &Level, db: Arc<sf_records::RecordDb>) -> App {
+    game_with(level, db, |_| {})
+}
+
+/// [`game`] with what `more` adds before the plugins are finished.
+pub(super) fn game_with(level: &Level, db: Arc<sf_records::RecordDb>, more: impl FnOnce(&mut App)) -> App {
     let ws = worldspace(&level.name);
     let sheet = sf_combat::load(&mw_combat::SWORD_1H, &|_: &str| Some(0.8)).unwrap();
     let clips = PlayerClips::default();
@@ -150,6 +160,7 @@ pub(super) fn game(level: &Level, db: Arc<sf_records::RecordDb>) -> App {
     let kit = crate::level::kit::find(&level.name).expect("the kit parses").expect("the level has a kit");
     app.insert_resource(ActiveKit { scene: format!("level-{}", level.name), kit }).add_plugins(ScenekitPlugin);
     app.add_systems(Update, |mut m: MessageReader<ProjectileEnded>, mut e: ResMut<Ends>| e.0.extend(m.read().map(|e| (e.hit, e.ended.at))));
+    more(&mut app);
     app.finish();
     app.cleanup();
     app
