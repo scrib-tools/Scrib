@@ -29,6 +29,7 @@ sf_camera_bevy.workspace = true
 sf_combat.workspace = true
 sf_combat_bevy.workspace = true
 sf_controller.workspace = true
+sf_controller_bevy.workspace = true
 sf_coords.workspace = true
 sf_death_bevy.workspace = true
 sf_ids.workspace = true
@@ -45,6 +46,8 @@ sf_rpg_ui.workspace = true
 sf_save_bevy.workspace = true
 sf_script_bevy.workspace = true
 sf_sky_bevy.workspace = true
+# Swimming and breath, where a level has water.
+sf_swim_bevy.workspace = true
 sf_tunables.workspace = true
 sf_tunables_bevy.workspace = true
 sf_ui.workspace = true
@@ -52,6 +55,7 @@ sf_ui_bevy.workspace = true
 sf_ui_css.workspace = true
 sf_ui_screens.workspace = true
 sf_vfs = { workspace = true, features = ["bevy"] }
+sf_water.workspace = true
 sf_world.workspace = true
 sf_world_bevy.workspace = true
 toml.workspace = true

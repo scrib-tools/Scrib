@@ -20,7 +20,9 @@ the effect keys that change swimming or breathe water (`SwimEffects`, none by de
 sheet is neither on it nor on a child; `Sinks` on a body that never swims (everybody swims by default): it stands, walks and falls under water
 as on land, slowed and carried as a wader (`sf_water::swim::sunk`), and is still in `InWater`, so it can drown; `Drowns` on who needs air, the body or a child of it (nobody by default). The harm is a message,
 `Drowning { body, damage }`, a tick: `harm` takes it off the sheet's health role before `StatSystems::Apply`; a game that keeps health elsewhere
-reads the message. Morrowind's side is `mw_environment_bevy/src/breath.rs` (three observers mark the player's body and `NPC_` records, and unmark
+reads the message. A second user is the sample, `sf_sample/src/pool.rs`: a level's `water` line, `sample.swimmer` records
+(who `drowns`, who `sinks`), health without a sheet, no systems at all on a dry level (`cargo run -p sf_sample pool`; tests `tests/it/pool.rs`).
+Morrowind's side is `mw_environment_bevy/src/breath.rs` (three observers mark the player's body and `NPC_` records, and unmark
 other kinds; the breath settings) and `swim.rs`: `Water` with the exterior to fall back on,
 `SwiftSwim`, `WaterWalking` and `WaterBreathing`, the player's link to the `PlayerCharacter` (two observers), `fSwimHeightScale`.
 

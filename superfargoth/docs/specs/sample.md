@@ -96,6 +96,16 @@ Dying and coming back (decided by the agents, owner to confirm):
 - Who falls out of the level dies, creatures too: at the engine's kill height (`PhysicsWorld::kill_height`, 10 m below its lowest
   part). Before, one fell on without end.
 
+Water (`src/pool.rs`; decided by the agents, owner to confirm):
+
+- A level's `water` line is one still plane over its ground; who falls off the level falls. `levels/pool.ron` is a basin of boxes. Without the
+  line none of the swim or breath systems is there, only their tunables, so that a record for one is no mistake.
+- Swimming, breath and its bar are the engine's (`sf_swim_bevy`; [swimming](swimming.md)). Up is the jump key; down is `dive`, left Control and
+  pad left bumper, which sneaks on land. There is no pulling oneself out over an edge: the sample has no climbing rules, so stairs or a ramp.
+- Who drowns and who sinks is a `sample.swimmer` record with the id of a creature or `sample/player`; without one, one swims and needs no
+  air. An id nobody has stops the start. People stand still and are not asked.
+- Drowned, one dies as of a blow nobody struck. The dead sink, so that they come to lie. Breath is not saved: loaded, it is full.
+
 Searching (decided by the agents, owner to confirm):
 
 - A container is a `sample.container` record and a `placed` line; a creature with `search` can be searched once it lies dead. Both name an
@@ -185,6 +195,7 @@ Starter guide (decided by the agents, owner to confirm):
 | `assets/records/loot.ron` | what containers and dead creatures hold: weights, numbers, lists in lists, conditions |
 | `assets/records/people.ron` | people, their topics, lines, choices and what those need, give, take and remember |
 | `assets/records/jobs.ron` | jobs: what each asks for step by step, who gives it, what moves it on, what it pays |
+| `assets/records/swimming.ron`, `assets/levels/pool.ron` | who drowns and who sinks, how long a breath lasts and what drowning takes; the pool and what stands in it |
 | `assets/records/creatures.ron` | creatures: size, colour, health, attack, poise, moveset, senses (with them it attacks), what it has on it (`search`); the same for how the player fights |
 | `assets/combat/*.ron` | moveset sheets: moves, when each hits, how hard, what follows it, reactions |
 | `assets/tactics/*.ron` | how a creature picks its moves: how often, how far they reach, pauses |
@@ -211,7 +222,8 @@ One more box, lamp, door, item, container, loot list, person, job, creature, mov
 10. **Menu.** 10a (built, awaiting the owner's look): main menu, pause, list of saves. 10b: options, keys.
 11. **Starter guide** (built, awaiting the owner's look): [starter-guide.md](../starter-guide.md), from an empty folder to a room with
     one item and one person, by files alone; a test follows its files.
-12. **Benchmark scene:** a big generated level, with `sf_diag` numbers.
+12. **A pool** (built, awaiting the owner's look): swim, dive, breath, drown, get out; `cargo run -p sf_sample pool`.
+13. **Benchmark scene:** a big generated level, with `sf_diag` numbers.
 
 ## What the engine lacks
 
@@ -266,3 +278,5 @@ Found only in the game part, so every new game writes it again. Most useful firs
 21. **A level is one file, not records:** a mod that wants one more box in someone else's level has to replace all of it
     (here `Content::over`), and a level file in the wrong folder shows the other one without a word.
 22. **A level has to name a camera** (`sf_level/src/lib.rs:571`), also where the host has its own.
+23. **Water host:** a level's still `water` to the water query and to something drawn (`mw_exterior_bevy/src/level.rs:172`; here `src/pool.rs`), harm to
+    who has no stat sheet, a death move without a blow (here `drown`), and sight under water (the sample shows none).

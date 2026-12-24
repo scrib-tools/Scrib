@@ -11,6 +11,7 @@ mod items;
 mod job;
 mod menu;
 mod playtest;
+mod pool;
 mod save;
 mod search;
 mod start;

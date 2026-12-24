@@ -34,6 +34,7 @@ impl Plugin for ViewPlugin {
         clock.paused = true;
         app.add_plugins((HudPlugin, SkyPlugin { settings, clock, render_path: RenderPath::Raster }))
             .add_systems(PostStartup, (draw_level, sky_camera))
+            .add_systems(Update, crate::pool::draw.run_if(resource_exists_and_changed::<crate::pool::WaterLook>))
             .add_systems(Update, draw_lights.run_if(resource_changed::<Lights>.or_else(resource_changed::<Feel>)))
             .add_systems(Update, (draw_player.run_if(resource_changed::<Feel>.or_else(any_match_filter::<Added<Figure>>)), hang_doors, draw_items, draw_people, draw_creatures, draw_blades, hold_cursor));
     }

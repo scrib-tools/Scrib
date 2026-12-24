@@ -17,6 +17,7 @@ mod list;
 mod menu;
 mod people;
 mod player;
+mod pool;
 mod save;
 mod search;
 mod talk;
@@ -55,6 +56,7 @@ pub use jobs::Jobs;
 pub use items::{Belongings, Held, Item, Items, Look, Lying};
 pub use people::{People, Person, Standing};
 pub use player::Player;
+pub use pool::{SWIMMER_KIND, Swimmer};
 pub use search::{CONTAINER_KIND, Container, Search, Searched};
 pub use talk::{Lines, Story, StorySave};
 pub use tunables::{Feel, TUNABLES};
@@ -83,6 +85,7 @@ impl SamplePlugin {
         player::start(&content.level)?;
         let people = people::people(&content.records);
         let fights = Fights::read(&content.moves, &content.records)?;
+        pool::check(&content.records, fights.creatures())?;
         let jobs = Jobs::read(&content.records, &content.strings)?;
         let known = Known { items: &content.items, people: &people, creatures: fights.creatures(), jobs: &jobs };
         let loot = Loot::read(&content.records, &known)?;
@@ -131,6 +134,7 @@ impl Plugin for SamplePlugin {
         doors::add(app);
         search::add(app, loot, self.seed);
         fights.add(app);
+        pool::add(app, &content.level, &content.records);
         if let Some(folder) = &self.saves {
             save::add(app, folder.clone(), content.game.as_ref(), &content.level.name);
         }

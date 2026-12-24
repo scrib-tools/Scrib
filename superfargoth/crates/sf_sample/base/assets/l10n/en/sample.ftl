@@ -13,6 +13,7 @@ container-chest = Chest
 body-post = Broken post
 body-brute = Fallen brute
 hud-health = Health
+hud-breath = Breath
 items-title = What you have
 items-about = Choose one to hold it, again to put it away
 items-none = Nothing yet

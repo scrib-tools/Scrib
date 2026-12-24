@@ -148,6 +148,8 @@ pub fn step(b: &mut Breath, input: BreathInput, p: &BreathParams, dt: f32) -> f3
   classic rule). No damage.
 - `hold_s` changed live (a mod layer): `left_s` is clamped to it.
 
+*The sample (`sf_sample/src/pool.rs`) is the second game on it:* its health is `Combatant`'s, so it reads `Drowning` itself.
+
 *As built since 2026-12-24:* the system is `sf_swim_bevy/src/breath.rs`. Who drowns is the host's marker `Drowns` on the body or a
 child; harm is a message `Drowning { body, damage }`, which `harm` turns into the `StatCommand` below for a body with a sheet, and which a
 game without sheets reads itself. A marked body holds a `Breath` with or without a sheet. One marked `Sinks` never swims (`sf_water::swim::sunk`:
