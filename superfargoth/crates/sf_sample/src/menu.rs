@@ -222,7 +222,7 @@ fn pause(mut actions: MessageReader<UiActionEvent>, saves: Option<Res<SaveSessio
     let all = [PauseChoice::Resume, PauseChoice::Save, PauseChoice::Load, PauseChoice::MainMenu, PauseChoice::Quit];
     let needs_none = |c: &PauseChoice| matches!(c, PauseChoice::Resume | PauseChoice::Quit);
     let entries = all.into_iter().filter(|c| saves.is_some() || needs_none(c)).map(PauseEntry::new).collect();
-    screens.open(PAUSE, PauseMenuScreen::new(PauseMenuModel { entries }));
+    screens.open(PAUSE, PauseMenuScreen::new(PauseMenuModel { entries, aside: Vec::new() }));
 }
 
 fn paused(

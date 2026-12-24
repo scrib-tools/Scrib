@@ -254,6 +254,32 @@
     text-shadow: 1px 1px black;
 }
 
+/* ---------------------------------------------------------------- pause menu
+   The same column as the modern main menu's, over the stopped game: large entries, and under a gap the smaller windows aside. */
+
+.sf-pause {
+    background-color: var(--mw-panel);
+}
+
+.sf-pause-entry {
+    color: var(--menu-quiet);
+    font-size: 1.5rem;
+    padding: 4px 0px 4px 14px;
+}
+
+.sf-pause-entry.aside {
+    font-size: 1rem;
+}
+
+.sf-pause-entry:hover,
+.sf-pause-entry:focus-visible {
+    color: var(--menu-focus);
+}
+
+.sf-pause-entry.disabled {
+    color: var(--mw-dead);
+}
+
 .sf-dialogue-speaker {
     color: var(--mw-header);
 }

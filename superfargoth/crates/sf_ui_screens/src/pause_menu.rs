@@ -5,11 +5,15 @@
 //!
 //! A column of entries (keyed by [`PauseChoice`]): focus starts on Resume (else the first
 //! enabled entry), up and down skip disabled entries (clamped, no wrap), confirm or a click
-//! chooses. I am stuck, Main menu and Quit ask first (No focused, the question names the entry); No or Back
+//! chooses. Main menu and Quit ask first (No focused, the question names the entry); No or Back
 //! answers no and returns focus to the entry that asked. Back otherwise means Resume. Resume, chosen or by Back, sends [`PauseChoice::Resume`] and closes
 //! the screen; the other choices leave it open (the app closes it when it quits or returns to
 //! its main menu, and the save/load or options screen it opens covers it until closed). An app
 //! with no main menu leaves Main menu out of its model.
+//!
+//! The screen covers the whole view, its entries in one column at the left. Under them, smaller and apart, stand the
+//! model's [`PauseMenuModel::aside`]: windows of the app the player has no other way to right now (no key or button for the
+//! device in hand). What has a key of its own does not belong in this menu.
 //!
 //! Pause policy: the screen record declares `pause = "WhileOpen"` (ui.md "Screen" records; the
 //! demo's `ui.screen` "pause"), so `ScreenStack::pauses_game` is true while it is open; the app
@@ -20,8 +24,9 @@ use std::collections::HashMap;
 use bevy_ecs::prelude::*;
 use bevy_input_focus::{FocusCause, InputFocus};
 use bevy_math::CompassOctant;
+use bevy_ui::ScrollPosition;
 use bevy_ui::prelude::*;
-use bevy_ui_widgets::Activate;
+use bevy_ui_widgets::{Activate, ScrollArea};
 use sf_ui_bevy::{
     ScreenStackRes, UiAction, UiActionEvent, UiHandlesBack, UiNavEvent, UiOwnsFocus, UiScreenRoot,
 };
@@ -29,13 +34,17 @@ use sf_ui_bevy::{
 use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
 use crate::widgets::{
-    Question, ScreenColors, button, centred_window, classes, label, part, part_as, relabel, role,
-    set_disabled, text_px,
+    Question, ScreenColors, button, classes, label, part, relabel, set_disabled, show, text_px,
 };
 use crate::{is_target, on_target, screen_of};
 
-/// The pause window's width (px); a layout constant.
-const PAUSE_WIDTH: f32 = 280.0; // tunables: const (UI layout width, px)
+/// The column's width (px at the text size 100 %) and its place from the left edge; layout constants.
+const COLUMN_WIDTH: f32 = 340.0; // tunables: const (UI layout width, px)
+const SIDE: Val = Val::Vw(8.0); // tunables: const (UI layout)
+/// Kept free above and below the column.
+const EDGE: Val = Val::Vh(6.0); // tunables: const (UI layout)
+/// Between the entries and those aside, and between the title and the entries (px).
+const GROUP_GAP: f32 = 24.0; // tunables: const (UI layout, px)
 
 /// An entry of the pause menu.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -50,27 +59,21 @@ pub enum PauseChoice {
     Magic,
     /// Opens the app's journal. Not in [`PauseChoice::ALL`]: an app that has one lists it.
     Journal,
-    /// Opens the app's rest / wait screen (the app closes this menu, then opens it).
+    /// Opens the app's rest / wait screen (the app closes this menu, then opens it). Not in [`PauseChoice::ALL`]: an app
+    /// that has one lists it.
     Rest,
     Save,
     Load,
     Options,
-    /// Opens the HUD's edit mode ([`crate::HudEditScreen`]) on top. Not in [`PauseChoice::ALL`]: an app whose HUD stays in view
-    /// under it lists it.
-    HudLayout,
-    /// Puts a player who cannot get out of where they are on free ground near (after a yes/no). Not in [`PauseChoice::ALL`]:
-    /// an app that can do it lists it.
-    Stuck,
     /// Back to the app's front end (after a yes/no: unsaved progress is lost).
     MainMenu,
     Quit,
 }
 
 impl PauseChoice {
-    /// Every always-listed entry, in the default order (Morrowind/OpenMW put the ways out last); `LevelUp` is listed by the app.
-    pub const ALL: [Self; 7] = [
+    /// Every always-listed entry, in the default order (the ways out last): what one does with a paused game.
+    pub const ALL: [Self; 6] = [
         Self::Resume,
-        Self::Rest,
         Self::Save,
         Self::Load,
         Self::Options,
@@ -80,7 +83,7 @@ impl PauseChoice {
 
     /// Choosing it asks yes/no first.
     pub fn asks(self) -> bool {
-        matches!(self, Self::Stuck | Self::MainMenu | Self::Quit)
+        matches!(self, Self::MainMenu | Self::Quit)
     }
 
     fn label(self, labels: &ScreenLabels) -> &str {
@@ -94,8 +97,6 @@ impl PauseChoice {
             Self::Save => &labels.pause_save,
             Self::Load => &labels.pause_load,
             Self::Options => &labels.options,
-            Self::HudLayout => &labels.pause_hud_layout,
-            Self::Stuck => &labels.pause_stuck,
             Self::MainMenu => &labels.main_menu,
             Self::Quit => &labels.quit,
         }
@@ -113,8 +114,6 @@ impl PauseChoice {
             Self::Save => "save",
             Self::Load => "load",
             Self::Options => "options",
-            Self::HudLayout => "hud-layout",
-            Self::Stuck => "stuck",
             Self::MainMenu => "main-menu",
             Self::Quit => "quit",
         }
@@ -123,7 +122,6 @@ impl PauseChoice {
     /// The question its choice asks ([`Self::asks`]).
     fn question(self, labels: &ScreenLabels) -> &str {
         match self {
-            Self::Stuck => &labels.confirm_stuck,
             Self::MainMenu => &labels.confirm_main_menu,
             _ => &labels.confirm_quit,
         }
@@ -147,10 +145,13 @@ impl PauseEntry {
     }
 }
 
-/// The screen's view-model: the entries in display order (a repeated choice is listed once).
+/// The screen's view-model: the entries in display order (a repeated choice is listed once, where it stands first).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PauseMenuModel {
     pub entries: Vec<PauseEntry>,
+    /// The windows that have no other way in right now, smaller, under the entries. Empty in an app whose windows all have
+    /// a key or a button.
+    pub aside: Vec<PauseEntry>,
 }
 
 impl Default for PauseMenuModel {
@@ -158,6 +159,7 @@ impl Default for PauseMenuModel {
     fn default() -> Self {
         Self {
             entries: PauseChoice::ALL.map(PauseEntry::new).to_vec(),
+            aside: Vec::new(),
         }
     }
 }
@@ -165,7 +167,7 @@ impl Default for PauseMenuModel {
 impl PauseMenuModel {
     /// Enables or disables a listed entry.
     pub fn set_enabled(&mut self, choice: PauseChoice, enabled: bool) -> &mut Self {
-        for entry in self.entries.iter_mut().filter(|e| e.choice == choice) {
+        for entry in self.entries.iter_mut().chain(&mut self.aside).filter(|e| e.choice == choice) {
             entry.enabled = enabled;
         }
         self
@@ -173,16 +175,20 @@ impl PauseMenuModel {
 
     /// The entry is listed and enabled.
     pub fn is_enabled(&self, choice: PauseChoice) -> bool {
-        self.entries
-            .iter()
+        self.listed()
             .find(|e| e.choice == choice)
             .is_some_and(|e| e.enabled)
     }
 
-    /// The listed choices in order, each once.
+    /// Every entry, those aside last.
+    fn listed(&self) -> impl Iterator<Item = &PauseEntry> {
+        self.entries.iter().chain(&self.aside)
+    }
+
+    /// The listed choices in order, each once; those aside last.
     pub fn choices(&self) -> Vec<PauseChoice> {
-        let mut out = Vec::with_capacity(self.entries.len());
-        for entry in &self.entries {
+        let mut out = Vec::with_capacity(self.entries.len() + self.aside.len());
+        for entry in self.listed() {
             if !out.contains(&entry.choice) {
                 out.push(entry.choice);
             }
@@ -270,8 +276,7 @@ impl PauseMenuScreen {
             return PauseMenuFocus::Entry(PauseChoice::Resume);
         }
         self.model
-            .entries
-            .iter()
+            .listed()
             .find(|e| e.enabled)
             .map_or(PauseMenuFocus::Start, |e| PauseMenuFocus::Entry(e.choice))
     }
@@ -311,6 +316,8 @@ pub enum PauseMenuPart {
 #[derive(Component, Debug)]
 pub struct PauseMenuParts {
     entries: KeyedChildren<PauseChoice>,
+    aside: KeyedChildren<PauseChoice>,
+    aside_list: Entity,
     order: Vec<PauseChoice>,
     /// Whether each entry is shown enabled.
     shown: HashMap<PauseChoice, bool>,
@@ -322,7 +329,7 @@ pub struct PauseMenuParts {
 impl PauseMenuParts {
     /// The entity of an entry.
     pub fn entry(&self, choice: PauseChoice) -> Option<Entity> {
-        self.entries.get(&choice)
+        self.entries.get(&choice).or_else(|| self.aside.get(&choice))
     }
 
     /// The entries in display order.
@@ -342,7 +349,7 @@ impl PauseMenuParts {
     fn target(&self, focus: PauseMenuFocus) -> Option<Entity> {
         match focus {
             PauseMenuFocus::Start => None,
-            PauseMenuFocus::Entry(choice) => self.entries.get(&choice),
+            PauseMenuFocus::Entry(choice) => self.entry(choice),
             PauseMenuFocus::Confirm(i) => self.question.buttons.get(i).copied(),
         }
     }
@@ -356,36 +363,52 @@ pub(crate) fn spawn_pause_menu(
 ) {
     for root in &roots {
         commands.entity(root).insert((
-            part_as("sf-pause", role::WINDOW),
-            centred_window(Node {
+            part("sf-pause"),
+            Node {
+                position_type: PositionType::Absolute,
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
                 flex_direction: FlexDirection::Column,
-                align_items: AlignItems::Stretch,
-                padding: UiRect::all(Val::Px(16.0)),
-                row_gap: Val::Px(8.0),
-                // A fixed width (menus.md §7 "Fixed window frame"); the height is the entry
-                // list's, which hover and focus never change.
-                width: text_px(PAUSE_WIDTH),
-                max_width: Val::Percent(100.0),
-                max_height: Val::Percent(100.0),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::FlexStart,
+                padding: UiRect::axes(SIDE, EDGE),
                 ..Node::default()
-            }),
-            BackgroundColor(colors.panel),
+            },
+            BackgroundColor(colors.scrim),
         ));
-        commands.spawn((
-            label("sf-pause-title", labels.pause_title.clone(), &colors),
-            ChildOf(root),
-        ));
-        let list = commands
+        let column = commands
             .spawn((
-                part("sf-pause-entries"),
+                part("sf-pause-column"),
                 Node {
                     flex_direction: FlexDirection::Column,
-                    row_gap: Val::Px(4.0),
+                    row_gap: Val::Px(GROUP_GAP),
+                    width: text_px(COLUMN_WIDTH),
+                    max_width: Val::Percent(100.0),
+                    max_height: Val::Percent(100.0),
+                    overflow: Overflow::scroll_y(),
                     ..Node::default()
                 },
+                ScrollPosition::default(),
+                ScrollArea,
                 ChildOf(root),
             ))
             .id();
+        commands.spawn((
+            label("sf-pause-title", labels.pause_title.clone(), &colors),
+            ChildOf(column),
+        ));
+        let mut list = |name, display| {
+            let node = Node {
+                display,
+                flex_direction: FlexDirection::Column,
+                flex_shrink: 0.0,
+                row_gap: Val::Px(4.0),
+                ..Node::default()
+            };
+            commands.spawn((part(name), node, ChildOf(column))).id()
+        };
+        let entries = list("sf-pause-entries", Display::Flex);
+        let aside = list("sf-pause-aside", Display::None);
         let question = Question::spawn(
             &mut commands,
             root,
@@ -401,7 +424,9 @@ pub(crate) fn spawn_pause_menu(
             &colors,
         );
         commands.entity(root).insert(PauseMenuParts {
-            entries: KeyedChildren::new(list),
+            entries: KeyedChildren::new(entries),
+            aside: KeyedChildren::new(aside),
+            aside_list: aside,
             order: Vec::new(),
             shown: HashMap::new(),
             seen: None,
@@ -427,32 +452,36 @@ pub(crate) fn sync_pause_menu(
         if parts.seen.as_ref() != Some(&screen.model) {
             let model = screen.model.clone();
             parts.order = model.choices();
-            parts.entries.sync(
-                &mut commands,
-                parts.order.iter().copied(),
-                |commands, choice| {
-                    commands
-                        .spawn((
-                            button("sf-pause-entry", choice.label(&labels).to_owned(), colors),
-                            PauseMenuPart::Entry(*choice),
-                        ))
-                        .id()
-                },
-            );
-            parts.shown.retain(|c, _| parts.order.contains(c));
+            let spawn = |commands: &mut Commands, choice: &PauseChoice| {
+                commands
+                    .spawn((
+                        button("sf-pause-entry", choice.label(&labels).to_owned(), colors),
+                        PauseMenuPart::Entry(*choice),
+                    ))
+                    .id()
+            };
+            let (main, aside): (Vec<_>, Vec<_>) = parts.order.iter().partition(|c| model.entries.iter().any(|e| e.choice == **c));
+            if let Ok(mut node) = nodes.get_mut(parts.aside_list) {
+                show(&mut node, !aside.is_empty());
+            }
+            // An entry that changed its group is another button, drawn again.
+            let moved = |c: &PauseChoice| parts.entries.get(c).is_some() != main.contains(c);
+            parts.shown.retain(|c, _| parts.order.contains(c) && !moved(c));
+            parts.entries.sync(&mut commands, main, spawn);
+            parts.aside.sync(&mut commands, aside, spawn);
             for &choice in &parts.order {
                 let enabled = model.is_enabled(choice);
                 if parts.shown.get(&choice) == Some(&enabled) {
                     continue;
                 }
                 parts.shown.insert(choice, enabled);
-                let Some(entry) = parts.entries.get(&choice) else {
+                let Some(entry) = parts.entry(choice) else {
                     continue;
                 };
                 set_disabled(&mut commands, entry, !enabled);
                 commands.entity(entry).insert(classes(
                     "sf-pause-entry",
-                    &[(choice.class(), true), ("disabled", !enabled)],
+                    &[(choice.class(), true), ("aside", parts.aside.get(&choice).is_some()), ("disabled", !enabled)],
                 ));
                 relabel(
                     &mut commands,
