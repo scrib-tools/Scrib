@@ -18,8 +18,10 @@ Branch `claude/after-sea`, from `main` 01880ee3e; merges clean with it. CI never
 - 5: whether the outer surf's foam meets the square's own without an edge. Cost: 24 sines and cosines more per pixel and foam texel where waves can break, within 150 m of the square.
 
 ## Tested, on Linux with a software graphics card
-Slices 2 to 4: see the commits. Slice 5: `sf_water` (301) and `sf_water_bevy` (154) whole, `sf_shore` whole but for one check rewritten since and green by name, the GPU twin, wiki refs, both censuses. STILL RUNNING at this commit: clippy, and in the game the switches' binding, `swash_lab`, `open_sea`.
+Slices 2 to 4: see the commits. Slice 5: `sf_water` (301) and `sf_water_bevy` (154) whole, `sf_shore` whole but for one check rewritten since and green by name, the GPU twin, wiki refs, both censuses. In the game the switches' binding, `swash_lab`, `open_sea` and the water query around the square; clippy on `sf_water`, `sf_water_bevy`, `sf_shore`, `sf_shore_bevy`, `mw_environment_bevy` (not on `mw_exterior_bevy`). All green.
 Not run: `sf_shore_bevy`'s and `sf_buoyancy_bevy`'s tests, `cargo deny` and `hakari` (not installed; `sf_shore` got two dev-dependencies of ours, `sf_coords`, `sf_world`), the app, a window.
+
+Nobody is at work here (the commit `Free: playtest`).
 
 ## Next: slice 6, the test of BG-351
 Several phase sets and 5 minutes in `sf_shore_bevy/src/sea_drive_tests.rs`: Hs(30 m/s) = Hs(12 m/s) within 10 % at the cap (diagnosis, sections 4, 5). Then the row is done but for:
