@@ -85,6 +85,25 @@ pub const STICK_ENABLED: Def<bool> = def!(bool "mw.combat.ranged.stick.enabled" 
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
 
+/// `mw.combat.ranged.stick.bodies.enabled`: a shot a body took stays in it (its projectile record's `impact.body`) and part of them
+/// can be got back; needs [`ENABLED`] too.
+pub const STICK_BODIES: Def<bool> = def!(bool "mw.combat.ranged.stick.bodies.enabled" = false)
+    .help("Arrows, bolts and thrown weapons that hit somebody stay in the body, and a share of them can be taken from the dead (needs mw.combat.ranged.enabled); off: they are gone")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// `mw.combat.ranged.recover.body_mult`: times [`RECOVER_GMST`].
+pub const RECOVER_MULT: Def<f32> = def!(float "mw.combat.ranged.recover.body_mult" = 1.0)
+    .range(0.0, 4.0)
+    .unit(Unit::Ratio)
+    .help("How many of the shots that hit somebody can be taken from the dead body, times the game's own share (fProjectileThrownStoreChance, a quarter in Morrowind); 0: none, 4: all of them there")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
 pub const STICK_MAX: Def<u32> = def!(count "mw.combat.ranged.stick.max" = 64)
     .range(0, 256)
     .unit(Unit::Count)
@@ -102,6 +121,17 @@ pub const STICK_HANDOFF_S: Def<f32> = def!(float "mw.combat.ranged.stick.handoff
     .scope(Scope::Dev)
     .net(Net::Presentation)
     .lifetime(Lifetime::Live);
+
+/// The game setting for the shots a body keeps, percent, and what it is worth in a content without it.
+// tunables: const (fallback of a content value, combat-adapter.md)
+// content: code (the record format's name of the setting)
+pub const RECOVER_GMST: (&str, f32) = ("fProjectileThrownStoreChance", 25.0);
+
+/// Whether a shot can be got back from the body that took it: the setting of [`RECOVER_GMST`], [`RECOVER_MULT`], a draw in `[0, 1)`.
+#[must_use]
+pub fn recovered(percent: f32, mult: f32, draw: f32) -> bool {
+    draw < percent / 100.0 * mult
+}
 
 /// The game settings of the launch speed, units/s, and what they are worth in a content without them.
 // tunables: const (fallbacks of content values, combat-adapter.md)

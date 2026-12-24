@@ -6283,6 +6283,7 @@ dependencies = [
  "sf_action_bevy",
  "sf_ai",
  "sf_ai_bevy",
+ "sf_anim",
  "sf_anim_bevy",
  "sf_anim_graph",
  "sf_audio_bevy",

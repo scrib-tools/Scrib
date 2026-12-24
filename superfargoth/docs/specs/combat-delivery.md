@@ -93,7 +93,7 @@ attacker as `Contact.attacker` (stand-in `Fighter` if the owner is gone, like En
   stays put while the model is measured, takes the item's pose in the frame the item is placed (no last interpolated step: the item can be drawn in that same frame) and
   goes on the first tick that finds its `ItemPivot`. It goes at once with a shot that breaks, a clear or an item that is taken, and after `stick.handoff_s` (2 s, guess).
 
-- **Stick, in a body** (2026-12-24, decided by the agents, owner to confirm): the engine's half, headless only; the game does not use it yet. `sf_combat/src/lodge.rs`, `sf_combat_bevy/src/lodge.rs`.
+- **Stick, in a body** (2026-12-24, decided by the agents, owner to confirm): the engine's half, headless only. `sf_combat/src/lodge.rs`, `sf_combat_bevy/src/lodge.rs`.
   - *Data*: `impact: (body: (depth_m: 0.12))`. A struct and not an option, so a record needs no `Some(...)` and can get more words; left out = nothing stays, as before.
   - *Where*: `Ended.touch` is the point and the direction in the body's own frame at the moment of touch: its hit is accepted a tick or more later and the body has moved on.
     The hurt shape that ended the flight is one capsule, so the limb is looked for among the drawn joints: the first on the flight's line, else the one it passes nearest. A line that
@@ -104,6 +104,14 @@ attacker as `Contact.attacker` (stand-in `Fighter` if the owner is gone, like En
   - *Following*: the thing is a child entity of the joint. No list of anchors and no system that moves them: the pose and the ragdoll write the joints' `Transform`s, and it goes with the body.
     Under an unevenly scaled joint the tip, the direction and the length stay exact, only the thickness is off.
   - *Budget*: per body, then all together, the oldest first; checked only when one comes or a cap changes. No `stuck_life_s`: the caps and the body's own end bound it. A thing that goes has its `Lodged` removed (observer).
+- **Stick, in a body, the game's half** (2026-12-24, decided by the agents, owner to confirm): `mw_rpg_bevy/src/shot_body.rs`, behind `mw.combat.ranged.stick.bodies.enabled` (off; on in `level-archery`). Headless only, not seen yet.
+  - *Look*: the model that flew becomes the thing on the joint, the same entity, so no gap and no double; it takes the body's render layers. Its look is held exactly as long as its
+    hit: the combat step answers on the tick it gets the hit or never, and a hit waits at most `promote_wait_s`. So `stick.handoff_s` has no say here.
+  - *Got back*: `fProjectileThrownStoreChance` (25 %) x `mw.combat.ranged.recover.body_mult`, drawn from the token; the piece keeps its condition. Never an enchanted one.
+  - *Aside until death*: in the store of the living it would be sold or shot (a quiver is counted from the store). The pieces wait in the overlay blob `mw.lodged` of the body's
+    placement (saved) and go into the store as `Dead` comes. A body without a placement shows the shot and keeps nothing.
+  - *The player*, hit, shows and keeps nothing: first person hides the body by mesh role, a thing on a joint has none and would hang before the eye.
+  - *Taken* from the dead: as many looks of that record go along. A clear (travel, load) takes every look; the pieces stay.
 
 **Built, the shell:** `sf_combat_bevy/src/projectile.rs`, `SfProjectilePlugin<G>`. After `CombatSystems::Step`: `Launch` (messages `LaunchProjectile`,
 `ClearProjectiles` in), `Targets` (the host's system; runs only while something flies), `Delivery` (the step). Out: `ProjectileSpawned`, then one

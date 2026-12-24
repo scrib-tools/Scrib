@@ -16,11 +16,12 @@
 // `impact`: what is left where the world stops it, left out: nothing. `default` and by surface (`surfaces: {"stone": Break}`, the words of
 // `surface_fx.ron`), one of `Vanish`, `Break`, `Drop`, `Stick(depth_m: how deep its tip goes in)`; `keep` the share that stays, left out:
 // all. What sticks falls instead where the thing it hit can move (a door). Needs `mw.combat.ranged.stick.enabled`.
+// `body`: `(depth_m: how deep its tip goes into somebody who takes it)`, left out: nothing stays in bodies. Needs `mw.combat.ranged.stick.bodies.enabled`.
 // Every value here is a Guess until the owner has looked.
 [
   define(kind: "sf.combat.projectile", id: "spell_bolt", value: (radius: 0.15, life_s: 10.0, owner_grace_s: 0.25)),
-  define(kind: "sf.combat.projectile", id: "arrow", value: (radius: 0.03, gravity_scale: 0.35, life_s: 10.0, owner_grace_s: 0.25, impact: (default: Stick(depth_m: 0.08)))),
-  define(kind: "sf.combat.projectile", id: "bolt", value: (radius: 0.03, gravity_scale: 0.35, life_s: 10.0, owner_grace_s: 0.25, impact: (default: Stick(depth_m: 0.08)))),
+  define(kind: "sf.combat.projectile", id: "arrow", value: (radius: 0.03, gravity_scale: 0.35, life_s: 10.0, owner_grace_s: 0.25, impact: (default: Stick(depth_m: 0.08), body: (depth_m: 0.12)))),
+  define(kind: "sf.combat.projectile", id: "bolt", value: (radius: 0.03, gravity_scale: 0.35, life_s: 10.0, owner_grace_s: 0.25, impact: (default: Stick(depth_m: 0.08), body: (depth_m: 0.12)))),
   // A thrown piece is slower than an arrow, so it is given less weight to reach what it is aimed at.
-  define(kind: "sf.combat.projectile", id: "thrown", value: (radius: 0.05, gravity_scale: 0.2, life_s: 10.0, owner_grace_s: 0.25, impact: (default: Stick(depth_m: 0.08)))),
+  define(kind: "sf.combat.projectile", id: "thrown", value: (radius: 0.05, gravity_scale: 0.2, life_s: 10.0, owner_grace_s: 0.25, impact: (default: Stick(depth_m: 0.08), body: (depth_m: 0.12)))),
 ]

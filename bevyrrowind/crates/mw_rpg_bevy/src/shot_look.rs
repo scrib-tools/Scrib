@@ -23,7 +23,7 @@ use crate::shot::ShotsInFlight;
 
 /// The stick: as long as a war arrow, thick enough to be seen, wood.
 // tunables: const (stand-in for a missing model, a fault the log names)
-const STICK: StandIn = StandIn::Stick { length: 0.75, thick: 0.02, color: LinearRgba::rgb(0.25, 0.13, 0.05) };
+pub(crate) const STICK: StandIn = StandIn::Stick { length: 0.75, thick: 0.02, color: LinearRgba::rgb(0.25, 0.13, 0.05) };
 
 /// A [`FlightLook`](crate::flight_look::FlightLook) that is an arrow's.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]

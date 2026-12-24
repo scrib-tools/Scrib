@@ -231,6 +231,12 @@ pub struct FeedGait {
 pub const MEASURE_HALFLIFE: f32 = 0.05;
 
 impl Mover {
+    /// How far the body as drawn is turned off the way it faces, rad about +Y (a turn in place under way).
+    #[must_use]
+    pub fn drawn_turn(&self) -> f32 {
+        self.turn.offset()
+    }
+
     /// Standing at `position` facing `yaw`, in a parent frame at `frame_origin`.
     pub fn new(position: WorldPos, yaw: f32, params: MoverParams, frame_origin: WorldPos) -> Self {
         let loco = Locomotion::new(position, yaw);

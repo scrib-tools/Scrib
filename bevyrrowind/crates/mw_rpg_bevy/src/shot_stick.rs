@@ -37,23 +37,26 @@ use sf_controller::{SurfaceId, SurfaceNames};
 use sf_controller_bevy::Surfaces;
 use sf_coords::{WorldPos, WorldTransform};
 use sf_physics_bevy::{PhysicsBodySource, SMALL_STATE_OWNER};
-use sf_records::RecordId;
+use sf_records::{RecordDb, RecordId};
 use sf_tunables_bevy::TunablesAppExt;
+use sf_vfs::VfsPath;
 use sf_world::{PlacementId, PlacementOverlay, ResetClass, WorldspaceId};
 use sf_world_bevy::{ActiveWorldspace, OverlayReset, Streaming, WorldOverlay};
 
 use crate::breakable::{lay_loose, loose_attrs, missed, place_loose, remove_broken, spawn_live};
 use crate::flight_look::{FlightLook, HeldLooks};
 use crate::inventory::ItemRecords;
+use crate::shot_body::BodyShots;
 
 /// The overlay owner of a shot's mark: its number, `u64` LE, one more than the highest in the world.
 // content: code (save format word)
 pub(crate) const MARK: &str = "mw.shot";
 
-/// The live values of `mw.combat.ranged.stick.*`.
+/// The live values of `mw.combat.ranged.stick.*` (`bodies`: [`crate::shot_body`]).
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct StickSettings {
     pub enabled: bool,
+    pub bodies: bool,
     pub max: u32,
     pub handoff_s: f32,
 }
@@ -69,6 +72,7 @@ impl Default for StickSettings {
     fn default() -> Self {
         Self {
             enabled: ranged::STICK_ENABLED.default_value(),
+            bodies: ranged::STICK_BODIES.default_value(),
             max: ranged::STICK_MAX.default_value(),
             handoff_s: ranged::STICK_HANDOFF_S.default_value(),
         }
@@ -98,7 +102,7 @@ struct Stopped {
 }
 
 /// How far a model reaches ahead of its origin.
-enum Front {
+pub(crate) enum Front {
     Loading(Task<Option<f32>>),
     Meters(f32),
     /// It has no body.
@@ -120,8 +124,32 @@ pub struct StoppedShots {
     queue: Vec<Stopped>,
     /// More lie in the world than may, and could not go yet.
     over: bool,
-    /// By model path.
-    fronts: BTreeMap<String, Front>,
+}
+
+/// The [`Front`]s asked for so far, by model path.
+#[derive(Resource, Default)]
+pub(crate) struct Fronts(BTreeMap<String, Front>);
+
+impl Fronts {
+    /// [`Front`] of `model` as far as it is known now; the first time asks for it.
+    pub(crate) fn of(&mut self, bodies: &PhysicsBodySource, model: &str) -> &Front {
+        let front = self.0.entry(model.to_owned()).or_insert_with(|| {
+            let (loader, model) = (bodies.loader.clone(), model.to_owned());
+            // Models face -Z (`crate::flight_look`).
+            Front::Loading(AsyncComputeTaskPool::get().spawn(async move { loader(&model).map(|shape| -shape.aabb[0][2]) }))
+        });
+        if let Front::Loading(task) = front
+            && task.is_finished()
+        {
+            *front = block_on(task).map_or(Front::NoBody, Front::Meters);
+        }
+        front
+    }
+}
+
+/// The model of a piece of `ammo`, the one that lies in the world.
+pub(crate) fn model_of(db: &RecordDb, ammo: &RecordId) -> Option<VfsPath> {
+    VfsPath::new(&mw_world::source::resolve_base(db, ammo.as_str())?.model?).ok()
 }
 
 impl StoppedShots {
@@ -134,11 +162,13 @@ impl StoppedShots {
 
 pub(crate) fn add(app: &mut App) {
     crate::flight_look::add(app);
-    app.init_resource::<StickSettings>().init_resource::<StoppedShots>().add_systems(
+    crate::shot_body::add(app);
+    app.init_resource::<StickSettings>().init_resource::<StoppedShots>().init_resource::<Fronts>().add_systems(
         FixedUpdate,
         stick.after(crate::shot::land).before(crate::flight_look::follow_flights).run_if(|stopped: Res<StoppedShots>| stopped.waits()),
     );
     let _ = app.add_tunable(&ranged::STICK_ENABLED).bind_resource(|s: &mut StickSettings, v| s.enabled = v);
+    let _ = app.add_tunable(&ranged::STICK_BODIES).bind_resource(|s: &mut StickSettings, v| s.bodies = v);
     let _ = app.add_tunable(&ranged::STICK_MAX).bind_resource(|s: &mut StickSettings, v| s.max = v);
     let _ = app.add_tunable(&ranged::STICK_HANDOFF_S).bind_resource(|s: &mut StickSettings, v| s.handoff_s = v);
 }
@@ -158,6 +188,7 @@ pub(crate) struct Stopping<'w, 's> {
     stopped: ResMut<'w, StoppedShots>,
     looks: Query<'w, 's, &'static FlightLook>,
     held: ResMut<'w, HeldLooks>,
+    bodies: ResMut<'w, BodyShots>,
 }
 
 impl Stopping<'_, '_> {
@@ -166,7 +197,20 @@ impl Stopping<'_, '_> {
         if self.stopped.waits() {
             self.stopped.queue.clear();
         }
+        self.bodies.clear();
         self.held.clear();
+    }
+
+    /// The shot of `ammo` `ended` on a body: if that may keep it, its look stays until the hit is answered, and this is the token
+    /// the hit needs for that ([`crate::shot_body`]).
+    pub(crate) fn strike(&mut self, ammo: &RecordId, spent: Spent, ended: &Ended) -> Option<u64> {
+        let on = self.settings.bodies && self.tuning.as_ref().is_some_and(|t| t.ranged);
+        if !on || ended.touch.is_none_or(|t| t.depth_m <= 0.0) {
+            return None;
+        }
+        self.held.hold(ended.token);
+        self.bodies.strike(ended.token, ammo.clone(), spent.piece);
+        Some(ended.token)
     }
 
     /// The shot of `ammo` `ended`: if the world keeps it, it is placed next.
@@ -188,10 +232,11 @@ impl Stopping<'_, '_> {
 pub(crate) fn stick(world: &mut World) {
     let settings = *world.resource::<StickSettings>();
     let mut stopped = std::mem::take(&mut *world.resource_mut::<StoppedShots>());
+    let mut fronts = std::mem::take(&mut *world.resource_mut::<Fronts>());
     if on(settings, world.get_resource::<CombatTuning>()) {
         let max = settings.max as usize;
         stopped.queue.retain(|shot| {
-            let fate = place(world, &mut stopped.fronts, shot, max > 0);
+            let fate = place(world, &mut fronts, shot, max > 0);
             let mut held = world.resource_mut::<HeldLooks>();
             match fate {
                 Fate::Waits => return true,
@@ -207,10 +252,11 @@ pub(crate) fn stick(world: &mut World) {
         stopped.over = false;
     }
     *world.resource_mut::<StoppedShots>() = stopped;
+    *world.resource_mut::<Fronts>() = fronts;
 }
 
 /// Puts `shot` in the world, if it can. `litter`: also one nobody would miss.
-fn place(world: &mut World, fronts: &mut BTreeMap<String, Front>, shot: &Stopped, litter: bool) -> Fate {
+fn place(world: &mut World, fronts: &mut Fronts, shot: &Stopped, litter: bool) -> Fate {
     let (Some(db), Some(bodies), Some(overlay)) =
         (world.get_resource::<ItemRecords>().map(|r| r.0.clone()), world.get_resource::<PhysicsBodySource>(), world.get_resource::<WorldOverlay>())
     else {
@@ -220,10 +266,10 @@ fn place(world: &mut World, fronts: &mut BTreeMap<String, Front>, shot: &Stopped
     if !kept && !litter {
         return Fate::Breaks;
     }
-    let Some(model) = mw_world::source::resolve_base(&db, shot.ammo.as_str()).and_then(|b| sf_vfs::VfsPath::new(&b.model?).ok()) else {
+    let Some(model) = model_of(&db, &shot.ammo) else {
         return Fate::Breaks;
     };
-    let front = match front_of(fronts, bodies, model.as_str()) {
+    let front = match fronts.of(bodies, model.as_str()) {
         Front::Loading(_) => return Fate::Waits,
         Front::NoBody => {
             info!("shot: {} breaks: {model} has no body, so it could not be taken", shot.ammo);
@@ -252,21 +298,6 @@ fn place(world: &mut World, fronts: &mut BTreeMap<String, Front>, shot: &Stopped
     let fate = Fate::Lies(placement.id, placement.transform.pos);
     spawn_live(world, &shot.worldspace, vec![placement]);
     fate
-}
-
-/// [`Front`] of `model` as far as it is known now; the first time asks for it.
-fn front_of<'a>(fronts: &'a mut BTreeMap<String, Front>, bodies: &PhysicsBodySource, model: &str) -> &'a Front {
-    let front = fronts.entry(model.to_owned()).or_insert_with(|| {
-        let (loader, model) = (bodies.loader.clone(), model.to_owned());
-        // Models face -Z (`crate::flight_look`).
-        Front::Loading(AsyncComputeTaskPool::get().spawn(async move { loader(&model).map(|shape| -shape.aabb[0][2]) }))
-    });
-    if let Front::Loading(task) = front
-        && task.is_finished()
-    {
-        *front = block_on(task).map_or(Front::NoBody, Front::Meters);
-    }
-    front
 }
 
 /// The shots in the world that count for the cap, by number.

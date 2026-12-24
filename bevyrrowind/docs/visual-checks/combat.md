@@ -311,6 +311,10 @@ Reachable: `mw_combat` `tests::roll::the_sword_rolls_by_load_class`; `sf_action_
   Ask: (a) Is it as deep in the wall as you expect? (b) Does it land without a gap, a jump or a second arrow beside it? (c) Does the prompt find the
   thin shaft, also from the side? (d) After save and load, is every one still where it was, once?
   Log: `shot: <arrow> sticks as <id>` (`falls`: in something that moves); `.. breaks: <model> has no body` = nothing to take.
+- New since 2026-12-24, what hits somebody stays in the body (awaiting owner; on in the scene, off in the game). Do: shoot the near one from the front, the side
+  and in a limb; watch it walk; shoot until it dies, search the body. Insert: "What hits somebody stays in the body", "Got back .." (4 = all).
+  Ask: (a) Does it sit in the limb you hit, deep enough, without floating? (b) Does it follow every movement and the fall? (c) Is a quarter got back right?
+  Log: `shot: <arrow> stays in <id>`, `, to be got back`. Reach: `shot_body_tests.rs` (made-up records).
 - Not there yet: arrow on the string, the sound of the flight and of what it hits; a knife that spins (its model flies as an arrow's does). A struck townsperson may fight back; the dead stay dead.
 - Reach: `mw_exterior_bevy` `level/archery_tests.rs` with made-up records and clip lengths; the level's own ids only on an install
   (`real_install_the_ranges_ids_are_what_they_should_be`, ignored). Status: awaiting owner.

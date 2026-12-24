@@ -136,4 +136,6 @@ three and sound again: `sounds_of_the_shooting_clips` (mw_anim, ignored, needs a
 one on. Put the loop on a child of the `FlightLook`, so that it can end while a held look stays. `ProjectileEnded` also comes from the cap and from a clear; `ProjectileSpawned`
 carries the token under which `ShotsInFlight` has the ammunition.
 
-**Left:** A5 (arrows in bodies), B2 to B5 (sounds). The focus ray is thin and has no tolerance (mw_player_bevy/src/lib.rs `focus_ray`): measure on a 2 cm shaft.
+A5 (2026-12-24): engine `sf_combat_bevy/src/lodge.rs`, game `RPG/shot_body.rs`; as built in combat-delivery.md "Stick, in a body, the game's half".
+
+**Left:** B2 to B5 (sounds). The focus ray is thin and has no tolerance (mw_player_bevy/src/lib.rs `focus_ray`): measure on a 2 cm shaft.

@@ -10,6 +10,7 @@
 //! - **Hand-over** ([`HeldLooks`]): the look of a flight that leaves an item outlives it. It stays where it is until the item's place
 //!   is known, then lies there as the item will, at once (the item can be drawn in the same frame), and goes on the first tick that
 //!   finds the item's [`ItemPivot`]: both for a frame at one pose, never neither. It also goes when the item is taken out of the world, does not come in time, or whoever holds it lets go.
+//! - **Into a body** ([`Bodies`]): the model leaves its look and hangs elsewhere, the same entity, so nothing loads or flickers.
 //! - Where nothing is drawn (no assets, no worldspace) nothing runs ([`drawable`]).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,7 +18,7 @@ use std::sync::PoisonError;
 
 use bevy_app::prelude::*;
 use bevy_asset::{AssetServer, Assets, Handle};
-use bevy_camera::visibility::Visibility;
+use bevy_camera::visibility::{RenderLayers, Visibility};
 use bevy_color::LinearRgba;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
@@ -46,7 +47,6 @@ pub struct FlightLook {
     /// Where the flight was at the last two ticks.
     prev: WorldPos,
     curr: WorldPos,
-    stand_in: StandIn,
 }
 
 /// What is seen of a flight: its model, or what stands in for it.
@@ -56,8 +56,8 @@ pub enum FlightBody {
     StandIn,
 }
 
-/// What a flight is drawn as without a model.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// What a flight is drawn as without a model; on its [`FlightBody`].
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub enum StandIn {
     /// A ball that glows and shades nothing: it is a light.
     Glow { radius: f32, emissive: LinearRgba },
@@ -167,7 +167,7 @@ pub(crate) fn add(app: &mut App) {
 
 /// Whether this app has what a look is made of.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn drawable(
+pub(crate) fn drawable(
     flights: Option<Res<Projectiles>>,
     places: Option<Res<WorldspaceRegistry>>,
     server: Option<Res<AssetServer>>,
@@ -253,14 +253,43 @@ impl Drawing<'_, '_> {
         let (root, layers) = self.place().map(|p| (p.root, p.layers()))?;
         let (cell, mut transform) = to_grid(of.from);
         face(&mut transform, of.flight.vel);
-        let look = FlightLook { token: of.flight.token, prev: of.from, curr: of.flight.pos, stand_in };
+        let look = FlightLook { token: of.flight.token, prev: of.from, curr: of.flight.pos };
         let look = self.commands.spawn((Name::new(name), look, more, cell, transform, Visibility::Inherited, ChildOf(root))).id();
-        let mut body = self.commands.spawn((Transform::IDENTITY, Visibility::Inherited, SubtreeLayers(layers.content()), ChildOf(look)));
-        match model {
-            Some(path) => _ = body.insert((FlightBody::Model, WorldAssetRoot(self.server.load(path)))),
-            None => self.shapes.insert(&mut body, stand_in),
-        }
+        let mut body = self.commands.spawn(ChildOf(look));
+        self.shapes.dress(&mut body, &self.server, model, stand_in, layers.content());
         Some(look)
+    }
+}
+
+/// What is seen of a flight, for a thing that is drawn on where it struck ([`crate::shot_body`]).
+#[derive(SystemParam)]
+pub(crate) struct Bodies<'w, 's> {
+    looks: Query<'w, 's, (Entity, &'static FlightLook, &'static Children)>,
+    seen: Query<'w, 's, (), With<FlightBody>>,
+    children: Query<'w, 's, &'static Children>,
+    meshes: Query<'w, 's, (), With<Mesh3d>>,
+    server: Res<'w, AssetServer>,
+    shapes: Shapes<'w>,
+}
+
+impl Bodies<'_, '_> {
+    /// The [`FlightBody`] of the flight of `token`, out of its look, which is gone; without one a new one of `model`, else `stand_in`.
+    /// It belongs to nothing yet, stands at its own origin and is drawn in `layers`.
+    pub(crate) fn take(&mut self, commands: &mut Commands, token: u64, model: Option<String>, stand_in: StandIn, layers: RenderLayers) -> Entity {
+        let look = self.looks.iter().find(|(_, look, _)| look.token == token);
+        let seen = look.and_then(|(look, _, parts)| Some((look, parts.iter().find(|p| self.seen.contains(*p))?)));
+        let Some((look, body)) = seen else {
+            let mut body = commands.spawn_empty();
+            self.shapes.dress(&mut body, &self.server, model, stand_in, layers);
+            return body.id();
+        };
+        // What the model spawned already has the layers of the flight.
+        for mesh in std::iter::once(body).chain(self.children.iter_descendants(body)).filter(|e| self.meshes.contains(*e)) {
+            commands.entity(mesh).try_insert(layers.clone());
+        }
+        commands.entity(body).try_remove::<ChildOf>().try_insert(SubtreeLayers(layers));
+        commands.entity(look).try_despawn();
+        body
     }
 }
 
@@ -272,6 +301,15 @@ struct Shapes<'w> {
 }
 
 impl Shapes<'_> {
+    /// Makes `body` a [`FlightBody`]: `model`, else `stand_in`.
+    fn dress(&mut self, body: &mut EntityCommands, server: &AssetServer, model: Option<String>, stand_in: StandIn, layers: RenderLayers) {
+        body.insert((Transform::IDENTITY, Visibility::Inherited, SubtreeLayers(layers), stand_in));
+        match model {
+            Some(path) => _ = body.insert((FlightBody::Model, WorldAssetRoot(server.load(path)))),
+            None => self.insert(body, stand_in),
+        }
+    }
+
     fn insert(&mut self, body: &mut EntityCommands, stand_in: StandIn) {
         body.insert(FlightBody::StandIn);
         match stand_in {
@@ -309,25 +347,23 @@ fn place(fixed: Option<Res<Time<Fixed>>>, mut looks: Query<(&FlightLook, &mut Ce
     }
 }
 
-/// A model that does not load: its flights become the stand-in.
+/// A model that does not load becomes the stand-in, in the air or in a body.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn replace_failed(
     mut commands: Commands,
-    bodies: Query<(Entity, &WorldAssetRoot, &SubtreeLayers, &ChildOf), With<FlightBody>>,
-    looks: Query<&FlightLook>,
+    bodies: Query<(Entity, &WorldAssetRoot, &StandIn), With<FlightBody>>,
     server: Res<AssetServer>,
     mut warned: ResMut<Warned>,
     mut shapes: Shapes,
 ) {
-    for (body, model, layers, parent) in &bodies {
+    for (body, model, stand_in) in &bodies {
         let handle: &Handle<WorldAsset> = &model.0;
         if !server.get_load_state(handle.id()).is_some_and(|s| s.is_failed()) {
             continue;
         }
-        let Ok(look) = looks.get(parent.parent()) else { continue };
         warned.once(format!("the model {:?} does not load, a plain shape flies", handle.path()));
-        commands.entity(body).try_despawn();
-        let mut body = commands.spawn((Transform::IDENTITY, Visibility::Inherited, layers.clone(), ChildOf(parent.parent())));
-        shapes.insert(&mut body, look.stand_in);
+        let mut body = commands.entity(body);
+        body.remove::<WorldAssetRoot>();
+        shapes.insert(&mut body, *stand_in);
     }
 }

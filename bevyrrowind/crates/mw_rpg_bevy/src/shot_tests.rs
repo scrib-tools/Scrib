@@ -49,6 +49,8 @@ use crate::inventory::ItemRecords;
 use crate::item_use::UseItemRequest;
 use crate::shot::ShotsInFlight;
 
+#[path = "shot_body_tests.rs"]
+mod bodies;
 #[path = "archer_people_tests.rs"]
 mod people;
 #[allow(clippy::default_trait_access, clippy::needless_for_each)] // test fixtures

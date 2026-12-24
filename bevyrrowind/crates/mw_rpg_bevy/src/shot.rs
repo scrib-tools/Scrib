@@ -21,7 +21,7 @@
 //! - **Land** ([`land`], [`deliver`]): a body hit takes the shot on the next combat step. A peaceful walker is a fighter first
 //!   ([`StruckByShot`]), a tick later, a creature as soon as its rig's sheet is built. One that is none after
 //!   `mw.combat.ranged.promote_wait_s` never felt it (logged): a hit never lands long after its arrow. Every other end drops the shot;
-//!   what the world stopped may stay there ([`crate::shot_stick`]).
+//!   what the world stopped may stay there ([`crate::shot_stick`]), and what a body took in it ([`crate::shot_body`]).
 //! - **Look**: [`crate::shot_look`].
 //! - **Clear**: another place or a load ends every flight ([`crate::cast::bolts`] sends it), and with them what waits to land.
 
@@ -68,6 +68,7 @@ use crate::body_loot::body_store;
 use crate::breakable::loose_of;
 use crate::dialogue::Rpg;
 use crate::inventory::ItemRecords;
+use crate::shot_body::{BodyShots, Measuring};
 use crate::shot_look::LeftHand;
 use crate::shot_stick::{Spent, Stopping};
 
@@ -95,7 +96,7 @@ pub struct Flying {
     pub shot: Shot,
     pub by: Entity,
     pub ammo: RecordId,
-    /// What of it stays where the world stops it.
+    /// What of it stays where it ends.
     pub spent: Spent,
 }
 
@@ -354,6 +355,7 @@ fn loose(
     mut quivers: Query<Supplied, Without<PlayerBody>>,
     mut tokens: ResMut<ProjectileTokens>,
     mut shots: ResMut<ShotsInFlight>,
+    mut measuring: Measuring,
     mut out: MessageWriter<LaunchProjectile>,
 ) {
     if projectiles.is_none() {
@@ -388,6 +390,7 @@ fn loose(
             Ok((launch, flying)) => {
                 let token = tokens.take();
                 info!("shot: {} flies at {:.1} m/s, drawn to {:.2}, {:.1} damage", flying.ammo, launch.vel.length(), r.strength, flying.shot.power.damage);
+                measuring.ask(&making.flights.records.0, &flying);
                 shots.by_token.insert(token, flying);
                 out.write(LaunchProjectile(Launch { token, ..launch }));
             }
@@ -403,7 +406,7 @@ pub(crate) fn land(
     mut ended: MessageReader<ProjectileEnded>,
     mut clears: MessageReader<ClearProjectiles>,
     mut shots: ResMut<ShotsInFlight>,
-    fighters: Query<(), With<Combatant>>,
+    struck: Query<(Has<Combatant>, Has<PlayerBody>)>,
     mut stopping: Stopping,
 ) {
     let cleared = clears.read().count() > 0;
@@ -415,13 +418,19 @@ pub(crate) fn land(
     }
     for end in ended.read() {
         // Not an arrow's: whoever launched it answers for it.
-        let Some(Flying { shot, by, ammo, spent }) = shots.by_token.remove(&end.ended.token) else { continue };
+        let Some(Flying { mut shot, by, ammo, spent }) = shots.by_token.remove(&end.ended.token) else { continue };
         info!("shot: {ammo} ends: {:?}", end.ended.end);
-        if !cleared {
-            stopping.stop(&ammo, spent, &end.ended);
+        let Some(defender) = end.hit.filter(|_| matches!(end.ended.end, End::Character(_))) else {
+            if !cleared {
+                stopping.stop(&ammo, spent, &end.ended);
+            }
+            continue;
+        };
+        let (fights, player) = struck.get(defender).unwrap_or_default();
+        if !player && !cleared {
+            shot.token = stopping.strike(&ammo, spent, &end.ended);
         }
-        let Some(defender) = end.hit.filter(|_| matches!(end.ended.end, End::Character(_))) else { continue };
-        if !fighters.contains(defender) {
+        if !fights {
             commands.entity(defender).try_insert(StruckByShot);
         }
         shots.landing.push(Landing { hit: LandShot { shot, by, defender, at: end.ended.at, direction: end.ended.dir }, waited: 0 });
@@ -435,6 +444,7 @@ fn deliver(
     mut commands: Commands,
     settings: Res<ShotSettings>,
     mut shots: ResMut<ShotsInFlight>,
+    mut in_bodies: ResMut<BodyShots>,
     bodies: Query<Has<Combatant>, Without<Dead>>,
     mut out: MessageWriter<LandShot>,
 ) {
@@ -455,6 +465,9 @@ fn deliver(
                 unmark.push(defender);
             }
             Err(_) => unmark.push(defender),
+        }
+        if let Some(token) = l.hit.shot.token {
+            in_bodies.delivered(token);
         }
         false
     });
