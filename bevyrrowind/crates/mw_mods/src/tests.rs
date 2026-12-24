@@ -68,6 +68,20 @@ fn ids(loaded: &LoadedProfile) -> Vec<&str> {
 }
 
 #[test]
+fn a_default_profile_with_nothing_in_it_is_no_list_of_mods() {
+    let dir = tempfile::tempdir().unwrap();
+    let install = install(dir.path());
+    let user = UserDirs::new(dir.path().join("user"));
+    let path = Profile::path_in(&user.profiles(), DEFAULT_PROFILE);
+    std::fs::create_dir_all(user.profiles()).unwrap();
+    for cut_short in [&b""[..], b"\n", &[0; 64]] {
+        std::fs::write(&path, cut_short).unwrap();
+        let (profile, from_file) = load_profile_named(&user, DEFAULT_PROFILE, &install).unwrap();
+        assert!(!from_file && profile.enabled.iter().any(|m| m.as_str() == "morrowind.esm"), "{:?}", profile.enabled);
+    }
+}
+
+#[test]
 fn default_profile_loads_like_the_install() {
     let dir = tempfile::tempdir().unwrap();
     let install = install(dir.path());
