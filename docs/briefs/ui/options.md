@@ -41,3 +41,7 @@ the picture program does not link.
 1. `keybinds.rs` the same way: title, group headings (from the actions' records), one column for keyboard and mouse and one for the pad. Then `OPTIONS_FRAME`
    (`options.rs`) goes, and in `docs/wiki/engine/ui-and-menus.md` its two mentions. Look at `spawn_options`, `spawn_acts` and `spawn_questions` first.
 2. Two or three other games, with sources.
+
+## For `pause` (lane `solid`), seen while merging, not touched
+- `claude/ui` is red on `pause_menu::tests::save_new_load_and_delete_from_the_pause_menu` (`mw_exterior_bevy/src/pause_menu.rs`:1418): it still wants the
+  subtitle to go on with " · " after the date, the new save list gives the date alone.
