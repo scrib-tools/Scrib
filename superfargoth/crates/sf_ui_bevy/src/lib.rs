@@ -90,6 +90,7 @@ use sf_ui::{
     UiRegistry,
 };
 
+pub use sf_ui::window_growth;
 pub use actions::UiActionTag;
 pub use actions::{
     HUD_SCOPE, UiAction, UiBindings, UiKeymap, is_vertical_axis, keymap_bindings, press_condition,
@@ -120,7 +121,7 @@ pub use reader::{
     spawn_page, spawn_paragraph,
 };
 pub use router::{
-    SCREEN_Z_STEP, UI_CONTEXT_PRIORITY, UiActionEvent, UiCovered, UiHandlesBack,
+    SCREEN_Z_STEP, UI_CONTEXT_PRIORITY, UiActionEvent, UiActionPress, UiCovered, UiHandlesBack,
     UiInputContexts, UiKeepWhenClosed, UiScreenInput, UiScreenRoot, UiSeenOpen, UiStyleRoot,
     screen_z,
 };
@@ -279,6 +280,7 @@ impl Plugin for SfUiPlugin {
             .init_resource::<InputFocus>()
             .init_resource::<AutoNavigationConfig>()
             .add_message::<UiActionEvent>()
+            .add_message::<UiActionPress>()
             .add_message::<UiRebindEvent>()
             .add_message::<UiNavEvent>()
             .init_resource::<UiScrollSpeed>()
@@ -322,6 +324,7 @@ impl Plugin for SfUiPlugin {
                     )
                         .chain()
                         .run_if(rest::action_live),
+                    router::dispatch_presses.run_if(on_message::<UiActionPress>),
                     scroll::scroll_areas.run_if(on_message::<UiScrollEvent>),
                 )
                     .chain()

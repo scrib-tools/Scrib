@@ -78,7 +78,6 @@ const RESIZED: &[KnownResized] = &[
 
 /// As above, on the smallest screen. A larger interface is 107 % at most there.
 const RESIZED_SMALLEST: &[KnownResized] = &[
-    ("craft", "sf-craft-text", 150, 150, Long), // the right column is fuller than the window is high
     ("main menu classic", "sf-main-menu-entry", 150, 150, Long), // long entries on 1200x675 px; whole at 100 %
 ];
 
@@ -145,7 +144,11 @@ fn normal(theme: &str) -> Color {
 
 fn check(theme: &str, screen: UVec2, cases: &[SizeCase]) {
     let (known, resized) = if screen == FULL_HD { (KNOWN, RESIZED) } else { (KNOWN_SMALLEST, RESIZED_SMALLEST) };
-    let wrong = sizes::check(cases, screen.as_vec2(), known, resized, || app(theme, screen));
+    // What the lists name of this menu is of the old sheet only.
+    let mended = |case: &str| theme == "quiet" && case == "main menu modern";
+    let known: Vec<Known> = known.iter().filter(|k| !mended(k.0)).copied().collect();
+    let resized: Vec<KnownResized> = resized.iter().filter(|k| !mended(k.0)).copied().collect();
+    let wrong = sizes::check(cases, screen.as_vec2(), &known, &resized, || app(theme, screen));
     assert!(wrong.is_empty(), "{theme} on {screen}: {} faults:\n{}", wrong.len(), wrong.join("\n"));
 }
 

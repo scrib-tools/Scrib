@@ -20,7 +20,6 @@ fn looks(hat: usize, scarf: usize) -> ChargenWindowsModel {
     let list = ChargenWindowPart::List { title: "Kin".into(), options: options("Sort", 4), picked: Some(1) };
     ChargenWindowsModel {
         window: "looks".into(),
-        size: Some([800, 541]),
         parts: vec![list, stepper("Hat", 3, hat), stepper("Scarf", 2, scarf), lines("Gift", true), lines("Tune", false)],
         figure: Some(ChargenFigure { title: "Picture".into(), shown: true, turned: 600 }),
         back: Some("Back".into()),
