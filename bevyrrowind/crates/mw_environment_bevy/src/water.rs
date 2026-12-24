@@ -688,6 +688,7 @@ fn bind_reactive(app: &mut App) {
     let _foam_start_mps = app.add_tunable(&r::WATER_REACTIVE_FOAM_START_MPS).bind_resource(|s: &mut S, v| s.foam_start_mps = v);
     let _foam_full_mps = app.add_tunable(&r::WATER_REACTIVE_FOAM_FULL_MPS).bind_resource(|s: &mut S, v| s.foam_full_mps = v);
     let _clear_m = app.add_tunable(&r::WATER_REACTIVE_CLEAR_M).bind_resource(|s: &mut S, v| s.clear_m = v);
+    let _held_lift = app.add_tunable(&r::WATER_REACTIVE_HELD_LIFT).bind_resource(|s: &mut S, v| s.held_lift = v);
 }
 
 /// The carried foam (FO-2, `sf_water_bevy::foam_field`) and the water's map it reads.
@@ -1464,6 +1465,7 @@ mod tests {
             ("water.reactive.foam_start_mps", "1.5"),
             ("water.reactive.foam_full_mps", "5"),
             ("water.reactive.clear_m", "3"),
+            ("water.reactive.held_lift", "0.5"),
         ] {
             app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
         }
@@ -1472,7 +1474,7 @@ mod tests {
         assert!(!s.on);
         assert_eq!((s.strength, s.lasts_s, s.wave_m, s.splash, s.max_height_m, s.texel_m, s.across), (0.5, 4.0, 3.0, 1.5, 0.2, 0.25, 128));
         assert_eq!((s.rim_m, s.smooth, s.bodies, s.rest_mps, s.settle_s, s.max_ticks), (2.0, 0.02, 8, 0.1, 0.7, 2));
-        assert_eq!((s.foam, s.foam_start_mps, s.foam_full_mps, s.clear_m), (1.0, 1.5, 5.0, 3.0));
+        assert_eq!((s.foam, s.foam_start_mps, s.foam_full_mps, s.clear_m, s.held_lift), (1.0, 1.5, 5.0, 3.0, 0.5));
     }
 
     /// RF-6 step c: `water.fall.{foam,plunge,pulse_s,near}` reach `WaterFootSettings`, live.

@@ -139,7 +139,7 @@ impl ReactiveWater {
         self.shown.map_or([Vec4::ZERO; 2], |l| {
             let low = (l.window.low() - DVec2::new(origin.x, origin.z)).as_vec2();
             let side = f64::from(REACTIVE_PX) * l.window.texel;
-            [low.extend((1.0 / side) as f32).extend((l.base - origin.y) as f32), Vec4::new(l.window.size as f32 / REACTIVE_PX as f32, 1.0, s.clear_m.max(0.1), l.window.texel as f32)]
+            [low.extend((1.0 / side) as f32).extend((l.base - origin.y) as f32), Vec4::new(l.window.size as f32 / REACTIVE_PX as f32, 1.0 + s.held_lift.clamp(0.0, 1.0), s.clear_m.max(0.1), l.window.texel as f32)]
         })
     }
 

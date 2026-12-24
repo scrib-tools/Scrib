@@ -255,6 +255,7 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &reactive::WATER_REACTIVE_FOAM_START_MPS,
     &reactive::WATER_REACTIVE_FOAM_FULL_MPS,
     &reactive::WATER_REACTIVE_CLEAR_M,
+    &reactive::WATER_REACTIVE_HELD_LIFT,
     &water_map::WATER_MAP_REFRESH_S,
     &WATER_VELOCITY_DEPTH_TEST,
     &WATER_TARGETS_RENDER_RESOLUTION,

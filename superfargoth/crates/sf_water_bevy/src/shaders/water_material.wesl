@@ -20,7 +20,7 @@
 // aerial perspective, clouds and fog run after the water by its depth (W-ORDER, render-order.md).
 // Optics shading follows bevy-aqua's structure (MIT OR Apache-2.0).
 
-import super::water_common::{SurfInput, WATER_IOR, WaterParams, caustics_at, caustics_fade, caustics_view_fade, clipmap_xz, covered_by_finer, cascade_phase, cascade_uv, cascade_scale, local_swell_at, map_depth_smooth, map_owner, map_sample, medium_at_infinity, mirror_share, ring_spacing, shore_at, shore_foam_weight, shore_normal_scales, shore_scales, shore_slope, shore_waves, surf_birth, snell, surf_foam, surface_at, sw_cells, swash_edge, sw_hash, sw_noise};
+import super::water_common::{SurfInput, WATER_IOR, WaterParams, caustics_at, caustics_fade, caustics_view_fade, clipmap_xz, covered_by_finer, cascade_phase, cascade_uv, cascade_scale, local_swell_at, map_depth_smooth, map_owner, map_sample, medium_at_infinity, mirror_share, reacts_level, reacts_lift, ring_spacing, shore_at, shore_foam_weight, shore_normal_scales, shore_scales, shore_slope, shore_waves, surf_birth, snell, surf_foam, surface_at, sw_cells, swash_edge, sw_hash, sw_noise};
 import sf_render_order_bevy::rain_rings::rain_ripples;
 import bevy_pbr::render::mesh_view_bindings::{lights, view};
 @if(LIGHT_TEXTURES) import bevy_pbr::render::mesh_view_bindings::{clustered_decals, clustered_decal_textures, clustered_decal_sampler};
@@ -192,8 +192,9 @@ fn vertex(v: WaterVertex) -> WaterVarying {
     var out: WaterVarying;
     out.world_position = vec4(p.xyz, 1.0);
     // Wakes raise it, but not close to the camera: the waterline on the lens is found without them.
-    let raised = reacts_at(x0, water.clip.w).x;
-    if raised != 0.0 {
+    if water.reactive2.y > 0.5 {
+        let m = map_sample(level_map_a, level_map_b, water, x0, ring_spacing(water, ring));
+        let raised = reacts_at(x0, reacts_level(m, water.clip.w)).x * reacts_lift(m, water.reactive2.y - 1.0);
         out.world_position.y += raised * smoothstep(0.5, 1.0, distance(p.xyz, view.world_position) / water.reactive2.z);
     }
     out.position = view.clip_from_world * out.world_position;
@@ -953,7 +954,7 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     let sim = window_slope(in.lagrangian);
     s += vec4<f32>(lsw.yz * sea_look * (1.0 - sim.z) + sim.xy * sim.z, 0.0, 0.0);
     // Wakes and ripples of who is in the water, until a pixel spans several of their texels.
-    var own_level = water.clip.w;
+    var own_level = reacts_level(ms, water.clip.w);
     @if(WATER_MESH) own_level = in.world_position.y;
     let reacts = reacts_at(in.lagrangian, own_level);
     s = vec4(s.xy + reacts.yz * (1.0 - smoothstep(3.0, 10.0, footprint / max(water.reactive2.w, 1e-3))), s.zw);
