@@ -1035,6 +1035,12 @@ impl Rpg {
         self.content.player = ActorFacts { cell, ..player_facts(&self.content.records, identity) };
     }
 
+    /// The player as the talk's words and conditions read them.
+    #[cfg(test)]
+    pub(crate) fn player(&self) -> &ActorFacts {
+        &self.content.player
+    }
+
     /// Sets [`Rpg::player_cell`].
     pub fn set_player_cell(&mut self, name: &str) {
         name.clone_into(&mut self.content.player.cell);

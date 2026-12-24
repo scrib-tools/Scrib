@@ -16,6 +16,7 @@ pub mod cast;
 pub mod character_sheet;
 pub mod chargen;
 pub mod chargen_figure;
+pub mod chargen_made;
 pub mod chargen_screen;
 mod chargen_windows;
 pub mod container_door;

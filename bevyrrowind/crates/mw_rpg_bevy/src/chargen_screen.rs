@@ -54,6 +54,9 @@ pub struct OpenChargen {
 pub struct ChargenConfirmed {
     pub identity: PlayerIdentity,
     pub new_game: bool,
+    /// The class of their own that `identity` names, no record yet: whoever takes the character makes it
+    /// ([`crate::chargen_made::become_new`]).
+    pub made: Option<Class>,
 }
 
 /// On the open screen's root: the flow, the picks and what each step offers.
@@ -321,7 +324,7 @@ pub(crate) fn confirm(world: &mut World, stats: &MwStats, host: &ChargenHost) ->
             identity.name = name;
             info!("chargen: confirmed {}", crate::chargen::describe(&identity));
             world.resource_mut::<ScreenStackRes>().0.close(CHARGEN);
-            world.write_message(ChargenConfirmed { identity, new_game: host.new_game });
+            world.write_message(ChargenConfirmed { identity, new_game: host.new_game, made: None });
             true
         }
         Err(e) => {
@@ -358,7 +361,7 @@ fn host(world: &mut World) {
 fn become_confirmed(mut confirmed: MessageReader<ChargenConfirmed>, mut commands: Commands) {
     for c in confirmed.read().filter(|c| !c.new_game).cloned() {
         commands.queue(move |world: &mut World| {
-            if let Err(e) = crate::stats::apply_identity(world, HOST_KEY, c.identity) {
+            if let Err(e) = crate::chargen_made::become_new(world, HOST_KEY, c.identity, c.made.as_ref()) {
                 warn!("chargen: not applied: {e}");
             }
         });
@@ -369,7 +372,7 @@ fn become_confirmed(mut confirmed: MessageReader<ChargenConfirmed>, mut commands
 fn model(world: &mut World, stats: &MwStats, host: &ChargenHost) -> ChargenScreenModel {
     let missing = host.choices.missing(&host.flow);
     let ready = identity_of(&stats.db, &host.flow, &host.choices).is_ok();
-    let sheet = preview_of(world, host);
+    let sheet = preview_of(world, stats, host);
     let l = world.get_resource::<UiLocalizer>().map(|l| &l.0);
     let review = host
         .flow
@@ -418,9 +421,9 @@ fn model(world: &mut World, stats: &MwStats, host: &ChargenHost) -> ChargenScree
 }
 
 /// The character the picks make, with their sheet and spells.
-pub(crate) fn preview_of(world: &mut World, host: &ChargenHost) -> Option<(PlayerIdentity, Stats, Vec<RecordId>)> {
+pub(crate) fn preview_of(world: &mut World, stats: &MwStats, host: &ChargenHost) -> Option<(PlayerIdentity, Stats, Vec<RecordId>)> {
     let identity = host.character.clone()?;
-    let (sheet, spells) = crate::stats::preview(world, &identity)?;
+    let (sheet, spells) = crate::stats::preview(world, stats, &identity)?;
     Some((identity, sheet, spells))
 }
 

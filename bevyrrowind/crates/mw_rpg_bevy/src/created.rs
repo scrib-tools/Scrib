@@ -8,7 +8,8 @@
 //! - **Who sees it:** everybody who reads [`ItemRecords`], [`Rpg::records`], the focus prompt's records
 //!   (`mw_player_bevy::set_focus_records`), a fighter's weapon and armour (`mw_player_bevy::set_item_records`),
 //!   what is held and worn on the body (`mw_actors_bevy::held::set_items`), the physics' weights
-//!   (`mw_walkers_bevy::physics::set_item_records`) or [`LiveRecords`]: [`publish`] replaces them all. A spell is a source to
+//!   (`mw_walkers_bevy::physics::set_item_records`), who the player is ([`MwStats`]: a class of their own) or [`LiveRecords`]:
+//!   [`publish`] replaces them all. A spell is a source to
 //!   learn and cast as well (`effects::show_made_spells`). The layer is built
 //!   whole each time, so a load can't leave the last game's records behind. A host that keeps the content's own
 //!   `Arc` from the start does not see them.
@@ -35,6 +36,7 @@ use tes3::esp::Spell;
 use crate::dialogue::Rpg;
 use crate::inventory::ItemRecords;
 use crate::item_use::PcEquip;
+use crate::stats::MwStats;
 
 /// The kind of a spell ([`get_or_create`]).
 pub const SPELL: &str = "SPEL";
@@ -208,6 +210,9 @@ fn show(world: &mut World, db: Arc<RecordDb>) {
     }
     if let Some(mut rpg) = world.get_resource_mut::<Rpg>() {
         rpg.set_records(db.clone());
+    }
+    if let Some(mut stats) = world.get_resource_mut::<MwStats>() {
+        stats.bypass_change_detection().db = db.clone();
     }
     mw_actors_bevy::held::set_items(world, db.clone());
     mw_player_bevy::set_item_records(world, db.clone());

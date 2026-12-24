@@ -951,6 +951,7 @@ fn notice(toasts: Option<&mut sf_ui_bevy::Toasts>, text: &str) {
 mod tests {
     //! Save, fresh state, load on real data (skips without a Morrowind install).
 
+    mod classes;
     mod commands;
     mod repairs;
     mod spells;

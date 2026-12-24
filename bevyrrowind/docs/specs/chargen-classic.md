@@ -1,7 +1,8 @@
 # Character creation as in the original: build plan
 
 Status: **piece 1 (the walk and the plain windows) built 2026-12-23**, headless only, off: `show: tabs` in `base/records/chargen.ron` is the default; nobody has
-seen it. Its review's repairs are in (2026-12-24, "Repairs" under piece 1). Next: piece 2, not begun. Order: `origin/claude/orders:docs/briefs/lanes/menu.md`, "New row (2026-12-23, 22:35)". Framework spec:
+seen it. Its review's repairs are in (2026-12-24, "Repairs" under piece 1). **Piece 2 is half built:** the form and its swapping, the word
+`ways`, and all about saves (gaps 1-3); no window shows a way yet and the shipped file has none, so a player sees nothing new. Order: `origin/claude/orders:docs/briefs/lanes/menu.md`, "New row (2026-12-23, 22:35)". Framework spec:
 `superfargoth/docs/specs/character-creation.md`. READY and green by 2026-12-24 13:00 UTC, else version 1 ships today's tabs.
 
 Source: OpenMW @ `00c983a732bc910914db6693f82f9d4a0664ba89` (master, 2026-12-23), GPL-3.0. `cc` = `apps/openmw/mwgui/charactercreation.cpp`;
@@ -176,6 +177,11 @@ Each is one commit, green, with the tabs untouched and default. Sizes are the pl
 2. **Make a class.** `chargen/build.rs`, form body, gaps 1-3. *Tests:* made-up form: swap inside a set, across major and minor, first values,
    empty name refused; adapter: a made class gives the numbers of section 1 by hand calculation for one race and sign, and **survives save and
    load** (`mw_saves_bevy` tests); a second New Game has none left. Save data: tested and reviewed before the look. *Player:* two of three ways.
+   *As built so far (2026-12-24):* `sf_rpg/src/chargen/build.rs` (form, values, swap); `ChargenWindow.ways` with `Way::{Pick, Build}` and `Way::problem`;
+   `mw_rpg_bevy/src/chargen_made.rs`: the class is the pick `draft:class` until the character is taken, `with_class` is the stats with it for the preview (gap 3),
+   `become_new` makes the record and then the character, for New Game (after the baseline) and the running game alike (gap 2; `ChargenConfirmed.made`, today always
+   none); `created::show` hands the records to `MwStats` (gap 1). Save, load, New Game and an old save are tested. *Left:* the menu, form and chooser windows, the host's
+   `ways`, the shipped `ways` and form record, the walk by keys and pad.
 3. **Ten questions.** `chargen/questions.rs`, table rows, ini provider, buttons body, result window. *Tests:* made-up two-question
    record; all 66 tallies against a test-only port of cc:554-648; a fixed seed's order; no ini: way missing. *Player:* all three ways.
 4. **Race window as it was.** Portrait body, arrows, skills and powers panels, turning. `chargen_figure.rs` has no turning today: a yaw on the figure, by slider and

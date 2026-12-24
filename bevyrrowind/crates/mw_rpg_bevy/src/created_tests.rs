@@ -376,3 +376,76 @@ const SPELL_LAYOUT: &str = concat!(
     r#"("area", U64(1)), ("duration", U64(2)), ("min_magnitude", U64(3)), ("max_magnitude", U64(4))])])), "#,
     r#"("data", Struct([("spell_type", Enum { variant: "Spell", payload: None }), ("cost", U64(3)), ("flags", String(""))]))])"#,
 );
+
+/// A class through the save's form: every field, the lists of skills and attributes too.
+#[test]
+fn a_class_made_in_play_reads_back_as_it_was_made() {
+    use tes3::esp::{AttributeId, Class, ClassData, ClassFlags, SkillId, Specialization};
+
+    let (mut app, db) = app();
+    let mut class = Class { name: "Pebble Counter".into(), description: "Counts\nand counts.".into(), ..Class::default() };
+    class.data = ClassData {
+        attribute1: AttributeId::Luck,
+        attribute2: AttributeId::Strength,
+        specialization: Specialization::Magic,
+        major1: SkillId::HandToHand,
+        major5: SkillId::Block,
+        minor1: SkillId::Mysticism,
+        minor5: SkillId::Axe,
+        flags: ClassFlags::PLAYABLE,
+        ..ClassData::default()
+    };
+    let id = get_or_create(app.world_mut(), "CLAS", "class", &class).unwrap();
+    assert_eq!(get_or_create(app.world_mut(), "CLAS", "class", &class).unwrap(), id, "the same again is the same");
+    let shown = app.world().resource::<Rpg>().records().get::<Class>(&id).cloned();
+    assert_eq!(shown, Some(Class { id: id.as_str().into(), ..class.clone() }));
+    // The bytes of a save, in a game started again.
+    let bytes = sf_save_bevy::sf_save::encode(app.world().resource::<CreatedRecords>().overlay());
+    let overlay = sf_save_bevy::sf_save::decode(&bytes).expect("reads");
+    let mut later = App::new();
+    later.insert_resource(Rpg::new(db.clone()).unwrap());
+    crate::inventory::add(&mut later, Some(db));
+    crate::created::replace(later.world_mut(), overlay);
+    assert_eq!(later.world().resource::<Rpg>().records().get::<Class>(&id), shown.as_ref());
+}
+
+/// The player takes a class of their own: before that nobody but the preview sees it, after it the numbers and the talk do.
+#[test]
+fn the_player_becomes_a_character_with_a_class_of_their_own() {
+    use crate::chargen::PlayerIdentity;
+    use crate::chargen_made::{DRAFT, become_new, with_class};
+    use crate::stats::MwStats;
+    use tes3::esp::{AttributeId, Class, ClassData, SkillId, Specialization};
+
+    let db = test_records::people_db();
+    let mut app = App::new();
+    app.insert_resource(Rpg::new(db.clone()).unwrap());
+    crate::inventory::add(&mut app, Some(db.clone()));
+    crate::stats::add(&mut app, Some(db));
+    let data = ClassData {
+        attribute1: AttributeId::Luck,
+        specialization: Specialization::Magic,
+        major1: SkillId::HandToHand,
+        minor1: SkillId::Mysticism,
+        ..ClassData::default()
+    };
+    let class = Class { name: "Pebble Counter".into(), data, ..Class::default() };
+    let who = PlayerIdentity { name: "Made Up".into(), race: RecordId::new(test_records::CASTER_RACE), class: RecordId::new(DRAFT), ..PlayerIdentity::default() };
+    let stats = app.world().resource::<MwStats>().clone();
+    let draft = with_class(&stats, &class);
+    let (sheet, _) = crate::stats::preview(app.world_mut(), &draft, &who).expect("a sheet to show");
+    let base = |key: &str| sheet.view(&stats.table.table).base(stats.table.table.find(key).unwrap());
+    // 5 and the race's +7, major +25; 5, minor +10; 5. A favoured attribute +10.
+    assert_eq!([base("handtohand"), base("mysticism"), base("armorer")].map(f32::to_bits), [37.0, 15.0, 5.0].map(f32::to_bits));
+    assert_eq!((base("luck") - base("speed")).to_bits(), 10.0_f32.to_bits());
+    assert_eq!(app.world().resource::<CreatedRecords>().overlay().created.len(), 0, "a look makes nothing");
+    assert!(become_new(app.world_mut(), HOST_KEY, who.clone(), None).is_err(), "no class to make: nobody changes");
+
+    become_new(app.world_mut(), HOST_KEY, who, Some(&class)).unwrap();
+    let identity = app.world().resource::<PlayerIdentity>().clone();
+    let mut rpg = app.world_mut().resource_mut::<Rpg>();
+    rpg.set_player_identity(Some(&identity));
+    assert_eq!((rpg.player().class_name.as_str(), rpg.player().class.as_ref()), ("Pebble Counter", Some(&identity.class)));
+    let saved = crate::stats::player_sheet_save(app.world(), HOST_KEY).unwrap();
+    assert_eq!(saved, sheet.sheet.to_save(&stats.table.table), "the numbers shown are the numbers had");
+}

@@ -136,7 +136,7 @@ pub(crate) fn model(world: &mut World, stats: &MwStats, host: &ChargenHost, wind
     let shown = &host.flow.windows[window];
     let steps: Vec<usize> = shown.steps.iter().filter_map(|s| host.flow.step(&s.id)).collect();
     let reviews = steps.iter().any(|i| host.flow.steps[*i].kind == StepKind::Review);
-    let sheet = if reviews { preview_of(world, host) } else { None };
+    let sheet = if reviews { preview_of(world, stats, host) } else { None };
     let l = world.get_resource::<UiLocalizer>().map(|l| &l.0);
     let called = |i: usize| {
         let title = shown.steps.iter().find(|s| s.id == host.flow.steps[i].id).and_then(|s| s.title.as_ref());
