@@ -668,3 +668,19 @@ fn an_empty_list_can_be_left_by_pad_and_key() {
         assert!(!ui.is_open("inventory"), "pad: {pad}");
     }
 }
+
+/// A guide who is there at once names no travel time; one who takes hours does.
+#[test]
+fn a_journey_without_time_names_none() {
+    let time = ServiceLabels::default().travel_time;
+    for hours in [0, 3] {
+        let mut view = ServiceListView::new(ActorKey(7), kind(), LabelRef(RecordId::new("guide")), 1.0, 10.0);
+        view.set_player_gold(100);
+        view.set_entries(vec![entry("town", 20, EntryDetail::Destination { place: LabelRef(RecordId::new("town")), hours })]);
+        let mut ui = Ui::new();
+        let root = ui.open("inventory", ServiceListScreen::new(view));
+        let said = ui.text_of(root);
+        assert_eq!(said.contains(&time), hours > 0, "{hours}: {said}");
+        assert!(!said.contains("0 h"), "{hours}: {said}");
+    }
+}
