@@ -133,10 +133,13 @@ fn host_pause_menu(mut commands: Commands, mut choices: MessageReader<PauseMenuE
                 }
             }
             PauseChoice::Options => commands.run_system_cached_with(open_options, sf_ui::PHASE_IN_GAME),
-            PauseChoice::HudLayout => match menu.hud_layout {
-                Some(id) => commands.run_system_cached_with(open_hud_edit, id),
-                None => warn!("pause menu: this game has no HUD layout"),
-            },
+            PauseChoice::HudLayout => {
+                if let Some(id) = menu.hud_layout {
+                    commands.run_system_cached_with(open_hud_edit, id);
+                } else {
+                    warn!("pause menu: this game has no HUD layout");
+                }
+            }
             _ => {}
         }
     }
