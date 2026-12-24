@@ -2,9 +2,11 @@
 //! by the places the file names where that is not enough.
 
 
+use std::collections::VecDeque;
+
 use glam::{DVec3, Vec2};
 use serde::Deserialize;
-use sf_action::{ActionClass, Tick};
+use sf_action::{ActionClass, Tick, ViewDir};
 
 use crate::fight::{ON_IT, PRESS_TICKS};
 use crate::skill::around;
@@ -19,8 +21,20 @@ const FAN: u8 = 9; // tunables: const (up to 135 degrees: farther is walking bac
 
 /// Between two looks at the map, ticks.
 const ASK_TICKS: u32 = 30; // tunables: const (who walks on has moved a few steps; a search over the whole map each tick is dear)
+/// Between two marks of the trail a failed walk shows, ticks, and how many of them.
+const TRAIL_TICKS: u32 = 60; // tunables: const (a page of a report)
+const TRAIL: usize = 20; // tunables: const (a page of a report)
 /// Another floor: near on the flat is not there, m.
 pub(crate) const STOREY_M: f64 = 2.0; // tunables: const (below a room's height, above a stair's few steps)
+
+/// So near a thing on the flat the player walks no further and looks down for it, m.
+const ARM_M: f32 = 0.6; // tunables: const (within reach of a hand; what is solid stops the body before)
+/// The eyes above the feet, about, m.
+const EYES_M: f32 = 1.6; // tunables: const (a grown person; the search goes past it)
+/// The search goes so far past the thing, radians.
+const PAST_IT: f32 = 0.2; // tunables: const (for eyes that are higher or lower)
+/// The view's tilt in a tick, radians.
+const TILT: f32 = 0.03; // tunables: const (100 degrees a second, a calm look down)
 
 /// Where something is.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -63,12 +77,10 @@ fn look(sight: &Sight, skill: &Skill, way: Option<Vec2>, hands: &mut Hands) -> b
         return false;
     };
     let yaw = if way == Vec2::ZERO { view.yaw } else { way.x.atan2(way.y) };
-    hands.view = Some(skill.turned(view, yaw));
+    // Level again after a look down.
+    let pitch = view.pitch - view.pitch.clamp(-TILT, TILT);
+    hands.view = Some(ViewDir { pitch, ..skill.turned(view, yaw) });
     around(yaw - view.yaw).abs() < ON_IT
-}
-
-pub(crate) fn dead() -> Progress {
-    Progress::Failed("the player died".to_owned())
 }
 
 /// Around what stands in the way.
@@ -136,13 +148,24 @@ pub struct GoTo {
     /// What is left of the way the map gave, and when it was asked.
     corners: Vec<DVec3>,
     asked: Option<Tick>,
+    /// Where it was, second by second, and how many corners were left: for the report.
+    trail: VecDeque<(Tick, DVec3, usize)>,
 }
 
 impl GoTo {
     #[must_use]
     pub fn new(args: GoToArgs, skill: Skill) -> Self {
         let goals = args.by.into_iter().map(|(x, z)| Place::At(x, z)).chain([args.to]).map(Goal::new).collect();
-        Self { near: args.near, goals, skill, steering: Steering::default(), corners: Vec::new(), asked: None }
+        Self { near: args.near, goals, skill, steering: Steering::default(), corners: Vec::new(), asked: None, trail: VecDeque::new() }
+    }
+
+    /// What it waits for: how far off the goal is, by which way, and where the walk went.
+    #[must_use]
+    pub fn waits_for(&self) -> String {
+        let goal = self.goals[0].known.map_or_else(|| "a place it has not seen".to_owned(), |at| format!("{:.1} {:.1} {:.1}", at.x, at.y, at.z));
+        let trail: Vec<_> = self.trail.iter().map(|(_, at, left)| format!("{:.1} {:.1} {:.1} ({left})", at.x, at.y, at.z)).collect();
+        let next = self.corners.first().map_or_else(|| "straight on, no way known".to_owned(), |c| format!("by {:.1} {:.1} {:.1}", c.x, c.y, c.z));
+        format!("{goal}, {next}; it was at (corners left): {}", trail.join(", "))
     }
 
     /// The next corner of the map's way to the goal at hand; `None`: straight there.
@@ -161,13 +184,19 @@ impl GoTo {
     }
 
     pub fn tick(&mut self, sight: &Sight, eyes: &dyn Eyes, hands: &mut Hands) -> Progress {
-        if !sight.me.alive {
-            return dead();
+        if let Some(unable) = sight.me.unable() {
+            return unable;
         }
         #[allow(clippy::cast_possible_truncation)] // a step
         while self.goals.len() > 1 && self.goals[0].way(sight, eyes).is_some_and(|w| w.length() < THERE_M as f32) {
             self.goals.remove(0);
             self.asked = None;
+        }
+        if self.trail.back().is_none_or(|(at, ..)| sight.tick.since(*at) >= TRAIL_TICKS) {
+            self.trail.push_back((sight.tick, sight.me.at, self.corners.len()));
+            if self.trail.len() > TRAIL {
+                self.trail.pop_front();
+            }
         }
         let last = self.goals.len() == 1;
         let way = self.goals[0].way(sight, eyes);
@@ -232,6 +261,8 @@ pub struct Use {
     says: Vec<String>,
     skill: Skill,
     pressed: u32,
+    /// The search is on its way up again.
+    up: bool,
 }
 
 impl Use {
@@ -241,7 +272,7 @@ impl Use {
         if args.says.is_empty() {
             return Err("`says` is empty: any prompt would do".to_owned());
         }
-        Ok(Self { goal: Goal::new(args.what), says: args.says.iter().map(|k| words(k)).collect(), skill, pressed: 0 })
+        Ok(Self { goal: Goal::new(args.what), says: args.says.iter().map(|k| words(k)).collect(), skill, pressed: 0, up: false })
     }
 
     /// What it waits for.
@@ -254,8 +285,8 @@ impl Use {
         if self.pressed >= PRESS_TICKS {
             return if sight.typing { Progress::Going } else { Progress::Done };
         }
-        if !sight.me.alive {
-            return dead();
+        if let Some(unable) = sight.me.unable() {
+            return unable;
         }
         let offered = sight.screen.prompt.as_ref().is_some_and(|p| self.says.iter().all(|w| p.contains(w.as_str())));
         if self.pressed > 0 || offered {
@@ -265,8 +296,24 @@ impl Use {
         }
         let way = self.goal.way(sight, eyes);
         if look(sight, &self.skill, way, hands) {
-            hands.stick = way.unwrap_or_default().normalize_or_zero();
+            let far = way.unwrap_or_default().length();
+            if far > ARM_M {
+                hands.stick = way.unwrap_or_default().normalize_or_zero();
+            } else {
+                self.search(sight, far, hands);
+            }
         }
         Progress::Going
+    }
+
+    /// It is at hand and nothing is offered: it lies lower than where the view points. Down to it and up again.
+    #[allow(clippy::cast_possible_truncation)] // near the player
+    fn search(&mut self, sight: &Sight, far: f32, hands: &mut Hands) {
+        let height = self.goal.known.map_or(0.0, |at| (at.y - sight.me.at.y) as f32);
+        let lowest = ((height - EYES_M).atan2(far.max(0.1)) - PAST_IT).max(-1.5);
+        let Some(view) = &mut hands.view else { return };
+        let pitch = sight.me.view.pitch;
+        self.up = if self.up { pitch < 0.0 } else { pitch <= lowest };
+        view.pitch = (pitch + if self.up { TILT } else { -TILT }).clamp(lowest.min(0.0), 0.0);
     }
 }

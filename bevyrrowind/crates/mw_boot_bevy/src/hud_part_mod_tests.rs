@@ -22,7 +22,7 @@ const PARTS: &str = r#"
     define(kind: "ui.hud_part", id: "hud.crest", value: (shows: Image("ui/harbour/crest.png"), place: (anchor: Bottom))),"#;
 
 /// Two pixels.
-const CREST: &[u8] = &[
+pub(super) const CREST: &[u8] = &[
     137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 2, 0, 0, 0, 1, 8, 6, 0, 0, 0, 244, 34,
     127, 138, 0, 0, 0, 14, 73, 68, 65, 84, 120, 156, 99, 16, 80, 48, 248, 15, 194, 0, 9, 131, 2, 191, 207, 163,
     78, 72, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,

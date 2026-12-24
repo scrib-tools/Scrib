@@ -25,7 +25,11 @@ pub(super) fn game(name: &str) -> (App, PathBuf) {
 
 /// [`game`] with its saves in `root`: started again, when they are another game's.
 pub(super) fn game_in(root: PathBuf) -> App {
-    let db = test_records::spell_db(&[]);
+    game_over(root, test_records::spell_db(&[]))
+}
+
+/// [`game_in`] with the records `db`.
+pub(super) fn game_over(root: PathBuf, db: Arc<sf_records::RecordDb>) -> App {
     let mut app = drop_app(root, &db);
     if !app.world().contains_resource::<StatTableRes>() {
         mw_rpg_bevy::stats::add(&mut app, Some(db));

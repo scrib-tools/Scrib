@@ -48,8 +48,8 @@ use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
 use crate::legend::{LegendLabels, Words, words};
 use crate::widgets::{
-    ScreenColors, StatBar, centred_window, classes, label, label_in, line, part, part_as, part_with, relabel, role,
-    set_disabled, show, spawn_bar_in, spawn_button, spawn_framed_button, text_px, WINDOW_MAX_HEIGHT, WINDOW_MAX_WIDTH,
+    ScreenColors, StatBar, WINDOW_MAX_HEIGHT, WINDOW_MAX_WIDTH, centred_window, classes, label, label_in, line, part,
+    part_as, part_with, relabel, role, set_disabled, show, spawn_bar_in, spawn_button, spawn_framed_button, text_px,
 };
 use crate::{is_target, screen_of};
 
@@ -595,7 +595,8 @@ pub(crate) fn sync_dialogue(
             continue;
         }
         let parts = &mut *parts;
-        let view = &mut screen.view;
+        // The scroll request is taken for `scroll_dialogue` and the topics are put in order: no change of the talk.
+        let view = &mut screen.bypass_change_detection().view;
         if let Some(entry) = view.take_scroll_request() {
             parts.scroll_to = Some(entry);
         }
@@ -846,6 +847,11 @@ pub(crate) fn sync_dialogue(
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DialogueEntry(pub EntryId);
 
+/// Run condition: an entry waits to be scrolled to (until it is laid out).
+pub(crate) fn scrolls(screens: Query<&DialogueParts>) -> bool {
+    screens.iter().any(|parts| parts.scroll_to.is_some())
+}
+
 /// Scrolls the log to a requested entry once it is laid out: its top to the viewport top.
 pub(crate) fn scroll_dialogue(
     mut screens: Query<&mut DialogueParts>,
@@ -887,6 +893,11 @@ impl DialogueScreen {
             (!submenu && self.view.can_goodbye(), UiAction::Back, &labels.goodbye),
         ])
     }
+}
+
+/// Run condition: a digit may answer. Of any key: the input looks which.
+pub(crate) fn digit_pressed(keys: Option<Res<ButtonInput<KeyCode>>>) -> bool {
+    keys.is_some_and(|keys| keys.get_just_pressed().len() > 0)
 }
 
 /// Directions, back, link confirm and the number keys → the view; requests out.

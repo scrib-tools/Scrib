@@ -1,0 +1,17 @@
+// The form for a class of the player's own (kind `sf.chargen.form`), opened by a way of the flow's class window (chargen.ron,
+// `way: build("class_form")`). The class is made of the fields `name`, `specialization`, `attributes` (2), `major` (5), `minor` (5)
+// and `description`; `first` is what stands in them when it opens. A field more is a line more, but the class has no use for it.
+// `kind`: `text(first, long)`, a long one opens a window of its own; `pick(source, first)` with a button for each of `first`.
+// `source` `Host(..)`: `specialization`, `attribute` or `skill`. `asks` stands over the list. `under: true`: below the field before
+// it, not beside it. Fields of one `set` never hold a value twice: a value used elsewhere changes places.
+// Fields, order and first values are OpenMW's (`class.cpp` `CreateClassDialog`); `Host(..)` in a text names a game setting.
+[
+  define(kind: "sf.chargen.form", id: "class_form", value: (fields: [
+    (id: "name", title: Some(Host("sName")), kind: text(first: Some(Host("sCustomClassName"))), required: true),
+    (id: "specialization", title: Some(Host("sChooseClassMenu1")), kind: pick(source: Host("specialization"), first: ["combat"]), asks: Some(Host("sSpecializationMenu1"))),
+    (id: "attributes", title: Some(Host("sChooseClassMenu2")), kind: pick(source: Host("attribute"), first: ["strength", "agility"]), asks: Some(Host("sAttributesMenu1")), under: true),
+    (id: "description", title: Some(Host("sCreateClassMenu1")), kind: text(long: true), under: true),
+    (id: "major", title: Some(Host("sSkillClassMajor")), kind: pick(source: Host("skill"), first: ["block", "armorer", "mediumarmor", "heavyarmor", "bluntweapon"]), asks: Some(Host("sSkillsMenu1")), set: Some("skills")),
+    (id: "minor", title: Some(Host("sSkillClassMinor")), kind: pick(source: Host("skill"), first: ["longblade", "axe", "spear", "athletics", "enchant"]), asks: Some(Host("sSkillsMenu1")), set: Some("skills")),
+  ])),
+]

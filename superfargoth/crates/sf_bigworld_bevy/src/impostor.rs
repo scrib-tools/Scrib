@@ -7,7 +7,11 @@
 //! in a storage buffer (`crate::blocks`), and the vertex shader leaves out the trees that are still meshes or already the far
 //! forest's. The cut-out is decided once, in the camera prepass ("Fill rules" 1 and 5).
 //!
+//! A species with a [`TreeModel`] is pictured from that, its textures and cut-outs included.
+//!
 //! This module keeps the pictures and the material ([`TreeImpostors`]); `crate::far_trees` fills the clusters.
+
+use std::sync::Arc;
 
 use bevy_app::{App, Last, Plugin, PostUpdate};
 use bevy_asset::{Asset, Assets, Handle, RenderAssetUsages, embedded_asset};
@@ -34,6 +38,7 @@ use sf_tunables_bevy::TunablesAppExt;
 
 use crate::canopy::CanopyMathPlugin;
 use crate::far_trees::{self, TreeImpostorsStats};
+use crate::models::{self, TreeModel};
 use crate::near::{self, NearTreesReach};
 use crate::upload::{self, SlotUploads};
 use crate::view::{self, MainPassHeights, ViewData};
@@ -230,10 +235,17 @@ pub(crate) fn capture_species(species: &CanopySpecies, shape: &StandInShape, set
     (atlas, SpeciesCard { middle_m: middle.y, radius_m: radius, height_m: species.dims.height_m })
 }
 
+/// [`capture_species`] of a species with a model.
+fn capture_model(model: &TreeModel, species: &CanopySpecies, settings: &ImpostorSettings) -> (ImpostorAtlas, SpeciesCard) {
+    let (atlas, middle_m, radius_m) = model.shape.capture(settings);
+    (atlas, SpeciesCard { middle_m, radius_m, height_m: species.dims.height_m })
+}
+
 /// What the pictures show.
-#[derive(Clone, PartialEq)]
+#[derive(Clone)]
 struct Pictured {
     species: Vec<CanopySpecies>,
+    models: Vec<Option<Arc<TreeModel>>>,
     shape: StandInShape,
     settings: ImpostorSettings,
 }
@@ -381,13 +393,19 @@ pub(crate) fn update(
     let Some(crown_m) = forest.crown_m() else { return };
 
     let of = (&forest.species, near.shape(), set.capture());
-    if !trees.of.as_ref().is_some_and(|p| (&p.species, p.shape, p.settings) == of) {
-        let of = Pictured { species: of.0.clone(), shape: of.1, settings: of.2 };
-        let picture = |s: &CanopySpecies| {
+    if !trees.of.as_ref().is_some_and(|p| (&p.species, p.shape, p.settings) == of && models::same(&p.models, &forest.models)) {
+        let of = Pictured { species: of.0.clone(), models: forest.models.clone(), shape: of.1, settings: of.2 };
+        let picture = |(i, s): (usize, &CanopySpecies)| {
             let (species, shape, settings) = (*s, of.shape, of.settings);
-            AsyncComputeTaskPool::get().spawn(async move { capture_species(&species, &shape, &settings) })
+            let model = of.models.get(i).cloned().flatten();
+            AsyncComputeTaskPool::get().spawn(async move {
+                match model.filter(|_| species.dims.crown_m > 0.0) {
+                    Some(model) => capture_model(&model, &species, &settings),
+                    None => capture_species(&species, &shape, &settings),
+                }
+            })
         };
-        *trees = TreeImpostors { tasks: of.species.iter().map(picture).collect(), of: Some(of), cards: None };
+        *trees = TreeImpostors { tasks: of.species.iter().enumerate().map(picture).collect(), of: Some(of), cards: None };
     }
     if !trees.tasks.is_empty() && trees.tasks.iter().all(Task::is_finished) {
         let taken = std::mem::take(&mut trees.tasks).into_iter().map(block_on).collect();
