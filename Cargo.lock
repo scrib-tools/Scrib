@@ -5554,6 +5554,7 @@ dependencies = [
  "sf_shore",
  "sf_sky_bevy",
  "sf_stage_bevy",
+ "sf_stats_bevy",
  "sf_surface_bevy",
  "sf_terrain_bevy",
  "sf_texture",
@@ -10342,6 +10343,7 @@ dependencies = [
  "bevy_ecs",
  "bevy_log",
  "bevy_time",
+ "sf_console_bevy",
  "sf_stats",
  "workspace-hack",
 ]

@@ -97,6 +97,7 @@ impl Plugin for ConsoleWiring {
 /// framework's console does are records ([`console_names`]).
 fn register_cheats(app: &mut App) {
     app.add_systems(Update, feed_no_clip_look);
+    sf_stats_bevy::add_god_command(app, sf_stats_bevy::sf_stats::StatOwner::Player(mw_game_core::player::HOST_KEY));
     app.add_console_command(
         CommandSpec::new("togglecollision")
             .help("No-clip for the player (ToggleCollision): fly where the camera looks, through geometry, no gravity"),
@@ -832,6 +833,37 @@ pub(crate) mod tests {
         assert!(log(&app).iter().any(|l| l.starts_with("map.cover.enabled")), "it says what it did: {:?}", log(&app));
         run(&mut app, "ToggleFogOfWar");
         assert!(on(&app), "{:?}", log(&app));
+    }
+
+    #[test]
+    fn tgm_keeps_the_players_health() {
+        use sf_stats_bevy::sf_stats::{CauseKind, Inputs, Rebase, Role, Settle, Sheet, StatDef, StatIdx, StatKind, StatOp, StatOwner, StatTable, TestModel};
+        use sf_stats_bevy::{SfStatsPlugin, StatCommand, StatRules, StatTableRes, Stats};
+        let mut app = app();
+        app.add_plugins(SfStatsPlugin).insert_resource(bevy_time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(50)));
+        let kind = StatKind::Pool { depleted_below: 1.0, rebase: Rebase::KeepCurrent };
+        let vigour = StatDef { key: "vigour".into(), kind, group: "test".into(), public: false, label: String::new() };
+        let table = StatTable::new(vec![vigour], &[(Role::Health, "vigour".into())]).unwrap();
+        let rules = TestModel::default().rules();
+        let mut sheet = Sheet::new(&table);
+        sheet.settle(&table, &rules, &Inputs::default(), Settle::NewCharacter);
+        let player = StatOwner::Player(mw_game_core::player::HOST_KEY);
+        app.insert_resource(StatTableRes(std::sync::Arc::new(table))).insert_resource(StatRules(std::sync::Arc::new(rules)));
+        let e = app.world_mut().spawn(Stats::new(player, sheet, Inputs::default())).id();
+        let health = StatIdx(0);
+        let set = |app: &mut App, kind, value| {
+            app.world_mut().write_message(StatCommand::new(player, kind, vec![StatOp::PoolSetCurrent { pool: health, value }]));
+            app.update();
+            app.world().get::<Stats>(e).unwrap().view(&app.world().resource::<StatTableRes>().0).current(health)
+        };
+        app.update();
+        assert_eq!(set(&mut app, CauseKind::Debug, 30.0).to_bits(), 30f32.to_bits());
+        run(&mut app, "tgm");
+        assert!(log(&app).iter().any(|l| l.starts_with("god mode: on")), "{:?}", log(&app));
+        assert_eq!(set(&mut app, CauseKind::Script, 0.0).to_bits(), 30f32.to_bits());
+        run(&mut app, "ToggleGodMode");
+        assert!(log(&app).iter().any(|l| l == "god mode: off"), "{:?}", log(&app));
+        assert_eq!(set(&mut app, CauseKind::Script, 0.0).to_bits(), 0f32.to_bits());
     }
 
     #[test]

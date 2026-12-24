@@ -129,6 +129,8 @@ sf_sky_bevy.workspace = true
 # live_ab.rs `surface` switch: it writes `SurfaceSettings`.
 sf_picture_bevy.workspace = true
 sf_stage_bevy.workspace = true
+# console.rs: `god` for the host's player.
+sf_stats_bevy.workspace = true
 sf_surface_bevy.workspace = true
 sf_terrain_bevy.workspace = true
 sf_weather_bevy.workspace = true

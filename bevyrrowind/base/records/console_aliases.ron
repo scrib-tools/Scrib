@@ -15,4 +15,6 @@
   define(kind: "sf.console.alias", id: "togglewireframe", value: (runs: "flip wireframe")),
   define(kind: "sf.console.alias", id: "tfow", value: (runs: "toggle map.cover.enabled")),
   define(kind: "sf.console.alias", id: "togglefogofwar", value: (runs: "toggle map.cover.enabled")),
+  define(kind: "sf.console.alias", id: "tgm", value: (runs: "god")),
+  define(kind: "sf.console.alias", id: "togglegodmode", value: (runs: "god")),
 ]

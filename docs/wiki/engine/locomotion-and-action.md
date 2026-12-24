@@ -144,6 +144,8 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   **Poise** (C3a, `sf_combat/src/poise.rs`): with a pool (`Vitals.poise`), an unguarded hit flinches (`Additive`)
   until the pool empties, then breaks one tier up (or the fighter's `break_tier`; `Knockdown` on a big overflow), refills
   it and sets `poise_broken`; move `armor` windows scale poise damage; regen after a delay. No pool: the row's tier.
+  **God mode**: `FightState::keeps_health` (copied from the sheet by `mw_player_bevy/src/vitals.rs` `refresh_vitals`): a hit lands, staggers
+  and tells its damage, but takes no health and declares no death (`sf_combat/src/step.rs` `land`). Command: rpg-and-scripting.md.
   **Enemy bars** (C30a, `sf_combat_bevy/src/bars.rs`, combat-hud.md): `EnemyBarsPlugin` rebuilds `EnemyBars` each
   frame (PostUpdate, presentation only): target = the player's lock, else its swing's soft-aim target, else its last hit's
   defender (held `combat.hud.target.hold_s`, faded), with a damage trail; boss = the nearest engaged `BossBar` fighter;

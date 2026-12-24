@@ -25,6 +25,8 @@
 //! synchronous path for a host step that must read its own write in the same frame (a script,
 //! stats.md "Consumers"); its events go through [`PendingStatEvents`].
 
+mod keep_health;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -33,6 +35,7 @@ use bevy_ecs::message::MessageCursor;
 use bevy_ecs::prelude::*;
 use bevy_log::warn;
 use bevy_time::Time;
+pub use keep_health::{HealthKeepers, KeepHealth, add_god_command};
 pub use sf_stats;
 use sf_stats::{ApplyCtx, Cause, CauseKind, Inputs, Life, Rules, Sheet, SheetRead, SourceId, StatEvent, StatOp, StatOwner, StatTable, TickCtx};
 
@@ -156,20 +159,27 @@ impl Plugin for SfStatsPlugin {
             .init_resource::<StatIndex>()
             .init_resource::<PendingStatEvents>()
             .init_resource::<StatCommandsRead>()
+            .init_resource::<HealthKeepers>()
             .add_message::<StatCommand>()
             .add_message::<StatMessage>()
+            .add_message::<KeepHealth>()
             .add_observer(index_insert)
             .add_observer(index_discard)
             .configure_sets(FixedUpdate, (StatSystems::Apply, StatSystems::Combat, StatSystems::Tick, StatSystems::Events).chain())
             .add_systems(FixedFirst, advance_tick)
+            .add_systems(FixedUpdate, keep_health::turn.run_if(on_message::<KeepHealth>).in_set(StatSystems::Apply).before(apply_commands))
             .add_systems(FixedUpdate, apply_commands.in_set(StatSystems::Apply))
             .add_systems(FixedUpdate, tick_sheets.in_set(StatSystems::Tick))
             .add_systems(FixedUpdate, publish.in_set(StatSystems::Events));
     }
 }
 
-fn index_insert(insert: On<Insert<Stats>>, stats: Query<&Stats>, mut index: ResMut<StatIndex>) {
-    let Ok(s) = stats.get(insert.entity) else { return };
+fn index_insert(insert: On<Insert<Stats>>, mut stats: Query<&mut Stats>, mut index: ResMut<StatIndex>, keepers: Res<HealthKeepers>) {
+    let Ok(mut s) = stats.get_mut(insert.entity) else { return };
+    // A loaded or rebuilt character is a new sheet: its owner keeps the switch.
+    if keepers.contains(s.owner) {
+        s.sheet.set_keeps_health(true);
+    }
     if let Some(old) = index.0.insert(s.owner, insert.entity)
         && old != insert.entity
     {

@@ -719,3 +719,56 @@ fn a_sheet_section_filters_by_the_companion_and_reads_the_progress() {
     assert_eq!(named.rows(&t, &sheet), [at("luckiness"), at("whistling"), at("juggling")], "an unknown name is left out");
     assert_eq!(named.progress(&t, &sheet, at("juggling")), None);
 }
+
+/// [`Sheet::set_keeps_health`]: no loss, whatever its op and cause, lowers health or depletes it; another sheet still dies, a
+/// load and a debug write still set it, and off again the next loss kills.
+#[test]
+fn a_kept_health_does_not_fall_until_it_is_let_go() {
+    let (t, r, mut s) = setup();
+    let mut other = s.clone();
+    let by = |s: &mut Sheet, kind: CauseKind, op: StatOp| {
+        let mut out = Vec::new();
+        let ctx = ApplyCtx { owner: OWNER, cause: cause(kind), inputs: &Inputs::default() };
+        assert_eq!(apply(&t, &r, s, &[op], &ctx, &mut out), 0);
+        (s.view(&t).current(HEALTH), out.iter().any(|e| matches!(e, StatEvent::Depleted { pool: HEALTH, .. })))
+    };
+    let lose = |below_zero| StatOp::PoolAdjust { pool: HEALTH, delta: -999.0, below_zero, above_max: false };
+    s.set_keeps_health(true);
+    for kind in [CauseKind::Combat, CauseKind::Effect, CauseKind::Script, CauseKind::Rules, CauseKind::Rest] {
+        assert_eq!(by(&mut s, kind, lose(false)), (100.0, false), "{kind:?}");
+        assert_eq!(by(&mut s, kind, lose(true)), (100.0, false), "{kind:?} below zero");
+        assert_eq!(by(&mut s, kind, StatOp::PoolSetCurrent { pool: HEALTH, value: 0.0 }), (100.0, false), "{kind:?} set");
+    }
+    assert_eq!(by(&mut other, CauseKind::Combat, lose(false)), (0.0, true), "another sheet");
+    let mana = StatOp::PoolAdjust { pool: MANA, delta: -30.0, below_zero: false, above_max: false };
+    by(&mut s, CauseKind::Effect, mana);
+    assert_eq!(s.view(&t).current(MANA), 70.0, "health only");
+
+    assert_eq!(by(&mut s, CauseKind::Load, StatOp::PoolSetCurrent { pool: HEALTH, value: 40.0 }).0, 40.0);
+    assert_eq!(by(&mut s, CauseKind::Debug, StatOp::PoolSetCurrent { pool: HEALTH, value: 60.0 }).0, 60.0);
+    assert_eq!(by(&mut s, CauseKind::Debug, StatOp::PoolSetCurrent { pool: HEALTH, value: 50.0 }).0, 50.0);
+    // A fortify that ends takes its share back, down to the maximum; a maximum gone leaves the least that lives.
+    assert_eq!(by(&mut s, CauseKind::Effect, shift(HEALTH, Layer::Temporary, 80.0, 1)).0, 130.0);
+    assert_eq!(by(&mut s, CauseKind::Effect, StatOp::RemoveSourceShift(src(1))), (100.0, false));
+    assert_eq!(by(&mut s, CauseKind::Script, StatOp::PoolModMax { pool: HEALTH, delta: -100.0 }), (1.0, false));
+
+    s.set_keeps_health(false);
+    assert_eq!(by(&mut s, CauseKind::Combat, lose(false)), (0.0, true), "let go");
+}
+
+/// The tick's own losses (a regeneration that takes) are kept off too.
+#[test]
+fn a_tick_that_takes_health_leaves_a_kept_one() {
+    let (t, _, mut s) = setup();
+    let r = TestModel { regen: vec![(HEALTH, -6000.0)], ..model() }.rules();
+    ops(&t, &r, &mut s, &[StatOp::PoolSetCurrent { pool: HEALTH, value: 50.0 }]);
+    let step = |s: &mut Sheet| {
+        let mut out = Vec::new();
+        tick(&t, &r, s, &TickCtx { owner: OWNER, tick: 4, dt: 0.1, inputs: &Inputs::default() }, &mut out);
+        (s.view(&t).current(HEALTH), out.len())
+    };
+    s.set_keeps_health(true);
+    assert_eq!(step(&mut s), (50.0, 0));
+    s.set_keeps_health(false);
+    assert_eq!(step(&mut s), (0.0, 2), "changed and depleted");
+}

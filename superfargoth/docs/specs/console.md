@@ -235,5 +235,17 @@ The game applies the loaded profile's at `PostStartup`, when every command is re
 (dev builds; a file that can't be read changes nothing): `mw_exterior_bevy/src/console_names.rs`. Morrowind's names:
 `bevyrrowind/base/records/console_aliases.ron` (`tcl`, `coc`, `coe`, `centeronexterior`, `twf`, `togglewireframe`,
 `tfow`, `togglefogofwar`: `toggle map.cover.enabled`, the map's cover over unexplored land; what was explored is not changed).
-`CommandSpec::alias` stays for short forms that belong to a command in every game. Left of the row: god mode, AI off
-(`tgm`, `tai`); the plan is `docs/briefs/lane-tools/ROW4-PLAN.md`.
+`CommandSpec::alias` stays for short forms that belong to a command in every game. Left of the row: AI off (`tai`); the plan
+is `docs/briefs/lane-tools/ROW4-PLAN.md`.
+
+**God mode (2026-12-24, ROADMAP 1.13).** `god [on|off]` (without a word it flips) answers `god mode: on (your health does not
+fall)` or `god mode: off`. A command, not a variable ("Co-op" above): it writes `sf_stats_bevy::KeepHealth { owner, on }`, and the
+next fixed tick turns it before that tick's `StatCommand`s (`sf_stats_bevy/src/keep_health.rs`). Held by `StatOwner`
+(`HealthKeepers`), so a loaded or rebuilt character keeps it; never saved. The game says who is its own player
+(`add_god_command(app, owner)`). Two places enforce it, one bool each while off:
+- `Sheet::keeps_health` in `sf_stats::apply_within` and `tick`: a loss of health is taken back before it is judged, whatever its
+  op, unless its cause is `Load` or `Debug`. A maximum that falls still takes the current along (else a fortify that ends would
+  leave its share), down to `depleted_below`, never under it. Health only: magicka and stamina fall as ever.
+- `FightState::keeps_health` in `sf_combat`'s `land`: combat works on a copy and declares its own deaths. The game copies the
+  flag where it copies the vitals. The hit still lands: stagger, sound, damage number and the AI's reading of it stay.
+A game whose fighters have no sheet sets the second flag itself. Morrowind's names: `tgm`, `togglegodmode`.

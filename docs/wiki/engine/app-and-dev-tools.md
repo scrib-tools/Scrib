@@ -44,7 +44,7 @@ a console and BRP for agents.
   `dev`, never release), `pipeline_watch` (logs pipelines still compiling; a draw with a pending pipeline is skipped),
   `ready`, `perf`.
 - **Names from files**: `sf.console.alias` records give commands other names (`bevyrrowind/base/records/console_aliases.ron`:
-  `coe`, `twf`, `tfow`; any mod adds one line; an on/off tunable needs only `runs: "toggle <name>"`), live on save in dev builds (`mw_exterior_bevy/src/console_names.rs`). `set x to y` works;
+  `coe`, `twf`, `tfow`, `tgm`; any mod adds one line; an on/off tunable needs only `runs: "toggle <name>"`), live on save in dev builds (`mw_exterior_bevy/src/console_names.rs`). `set x to y` works;
   a name that is no variable goes to MWScript whole.
 - **Click-select** (console open, left click below the panel): asks the pickers registered with `add_console_picker`
   (`sf_console_bevy/src/pick.rs`) and the readable meshes, selects the nearest and logs `selected ...`, `nothing to select: <record>`
