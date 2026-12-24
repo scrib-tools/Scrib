@@ -61,7 +61,7 @@ Records live in `bevyrrowind/base/records/` unless another path is given.
 | What a surface sounds like when something of it hits something, or slides | `sf.audio.impact` | `impact_sounds.ron` |
 | What an item is made of, by its class or its id | `mw.item.surface` | `item_surfaces.ron` |
 | Which objects break, into what, how much they hold; one object more (`mw.break.object`) or one kept whole | `mw.break.class`, `.object`, `.whole` | `breakables.ron` |
-| A feel number of a system | `sf.tunable` over a declared tunable | `tunables.ron` (spec `tunables.md`) |
+| A feel number of a system | `sf.tunable` over a declared tunable | the base game: `tunables.ron`; a mod: a line `name = value  # why` in its `tunables/<anything>.toml` (no manifest entry; spec `tunables.md`); your own values: `<user data>/mods/my-tunables/tunables/my/<system>.toml`, written by a dev run with every tunable commented out (baked values only in a mod, then bake). All live when saved in a dev build |
 
 How an object moves when used (lever, button, bell): `motions` of its `sf.interact.def` (`base/records/touch.ron`).
 
@@ -73,7 +73,8 @@ How an object moves when used (lever, button, bell): `motions` of its `sf.intera
 - **A missing word in a format** (a condition, a step) is added once, generic, with a test that uses it under a made-up
   name. Never a host, a state machine or a name test for one routine.
 - **Live edits, dev builds only.** A watcher publishes changed files; record files re-run the record step
-  (`mw_boot_bevy/src/hot_reload.rs:1`). Clip sources and graphs re-bake on a worker and swap
+  (`mw_boot_bevy/src/hot_reload.rs:1`), and tunables follow (`mw_exterior_bevy/src/quality_presets.rs`
+  `reload_mod_records`: a value from a later mod wins over a graphics preset's at every level, else the preset stands and the log says so). Clip sources and graphs re-bake on a worker and swap
   (`mw_exterior_bevy/src/anim_hot.rs`); an animation that was playing restarts.
 
 ## Switches and counters

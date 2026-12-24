@@ -3,6 +3,7 @@
 //! over `<user data>/mods` (`--user-data`). The `bevyrrowind mods ...` CLI
 //! (inspect and edit profiles) stays in the binary (`apps/bevyrrowind/src/mods.rs`).
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Instant;
@@ -10,7 +11,9 @@ use std::time::Instant;
 use mw_install::MorrowindInstall;
 use mw_mods::{Mods, MwAdapter, UserDirs};
 use mw_records::LoadedContent;
-use sf_mods::{LoadedProfile, Severity};
+use sf_mods::{LoadedProfile, ModId, PersonalMod, Severity, TunablesFolder};
+use sf_records::RecordDb;
+use sf_tunables::Tunables;
 use sf_vfs::{MemSource, Vfs, VfsSource};
 
 use crate::Result;
@@ -72,7 +75,7 @@ pub struct ModIdentity {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ProfileIdentity {
     pub profile: String,
-    /// Loaded mods in load order.
+    /// Loaded mods in load order, without the person's own tunables ([`MyTunables`]).
     pub load_order: Vec<ModIdentity>,
     /// The profile fingerprint (`LoadedProfile::fingerprint`).
     pub fingerprint: [u8; 32],
@@ -82,8 +85,7 @@ impl ProfileIdentity {
     /// The identity of a resolved profile and its fingerprint.
     pub fn of(loaded: &LoadedProfile, fingerprint: [u8; 32]) -> Self {
         let load_order = loaded
-            .mods
-            .iter()
+            .shared_mods()
             .map(|m| ModIdentity {
                 id: m.manifest.id.as_str().to_owned(),
                 version: m.manifest.version.to_string(),
@@ -111,6 +113,61 @@ fn selection() -> Selection {
     SELECTION.get().cloned().unwrap_or_else(|| Selection { user_data: None, profile: mw_mods::DEFAULT_PROFILE.into() })
 }
 
+/// The mod with the person's own tunables, a folder in the user's mods folder (spec tunables.md "The
+/// generated folder").
+pub const MY_TUNABLES: &str = "my-tunables";
+
+/// First parts of tunable names that are no system by themselves: `mw.ai.*` is the system `mw.ai`.
+pub const TUNABLE_NAMESPACES: &[&str] = &["mw"];
+
+/// How a run a person plays uses [`MY_TUNABLES`]. Without it ([`use_my_tunables`]) the mod stays out,
+/// even if the profile lists it.
+#[derive(Clone, Copy, Debug)]
+pub struct MyTunables {
+    /// [`TUNABLE_NAMESPACES`].
+    pub namespaces: &'static [&'static str],
+    /// Every tunable at the value a start with these records gives it.
+    pub in_effect: fn(&RecordDb) -> std::result::Result<Tunables, String>,
+    /// The tunables a bake uses: no bake reads the folder, so a line for one of them is not applied.
+    pub baked: fn() -> BTreeSet<String>,
+    /// Write the folder and bring it up to date; else it only loads, if it is there.
+    pub write: bool,
+}
+
+static MY_TUNABLES_RUN: OnceLock<MyTunables> = OnceLock::new();
+
+/// Loads [`MY_TUNABLES`] last in this run; the app calls it once, for interactive commands only.
+pub fn use_my_tunables(run: MyTunables) {
+    let _ = MY_TUNABLES_RUN.set(run);
+}
+
+/// The folder of [`MY_TUNABLES`] (`None` without a user data folder).
+pub fn my_tunables_folder() -> Option<TunablesFolder> {
+    Some(folder_in(&UserDirs::detect(selection().user_data.as_deref())?, TUNABLE_NAMESPACES))
+}
+
+fn folder_in(user: &UserDirs, namespaces: &'static [&'static str]) -> TunablesFolder {
+    let id = ModId::new(MY_TUNABLES).expect("a valid id");
+    TunablesFolder { root: user.mods().join(MY_TUNABLES), id, namespaces }
+}
+
+/// Brings the folder up to date with what was loaded, after the load: its commented values are what the
+/// other mods set. Files it could not read or write are one warning.
+fn refresh_my_tunables(run: &MyTunables, folder: &TunablesFolder, records: &RecordDb) {
+    // Not there: [`open_as`] said why.
+    if !run.write || !folder.files().is_dir() {
+        return;
+    }
+    let store = match (run.in_effect)(records) {
+        Ok(store) => store,
+        Err(e) => return eprintln!("warning: {MY_TUNABLES}: not brought up to date: {e}"),
+    };
+    let done = folder.refresh(&store);
+    if let Some((path, e)) = done.failed.first() {
+        eprintln!("warning: {MY_TUNABLES}: {} file(s) left as they are, the first {}: {e}", done.failed.len(), path.display());
+    }
+    println!("your tunables: {} ({} file(s) written)", folder.files().display(), done.written.len());
+}
 
 /// The builtin mod's generated layers, over the base content folders: the `mw` Luau
 /// runtime (scripting-adapter.md "The `mw` runtime library"), and the Morrowind UI theme
@@ -126,7 +183,10 @@ fn builtin_layers(install: &MorrowindInstall) -> Vec<Arc<dyn VfsSource>> {
 /// Scans mods and the install and selects the profile. `records: false`
 /// mounts only (content files aren't parsed).
 pub fn open(install: &MorrowindInstall, records: bool) -> Result<Mods> {
-    let selection = selection();
+    open_as(install, records, &selection(), MY_TUNABLES_RUN.get())
+}
+
+fn open_as(install: &MorrowindInstall, records: bool, selection: &Selection, mine: Option<&MyTunables>) -> Result<Mods> {
     let user = UserDirs::detect(selection.user_data.as_deref()).ok_or("no user data folder; pass --user-data")?;
     // Without the base content there is no game: stop here, before a window opens.
     mw_mods::base_folders()?;
@@ -134,7 +194,21 @@ pub fn open(install: &MorrowindInstall, records: bool) -> Result<Mods> {
     if !records {
         adapter = adapter.without_records();
     }
-    Ok(Mods::open(adapter, user, &selection.profile)?)
+    let folder = folder_in(&user, mine.map_or(&[], |m| m.namespaces));
+    if mine.is_some_and(|m| m.write)
+        && let Err(e) = folder.create()
+    {
+        eprintln!("warning: {MY_TUNABLES}: no folder to edit tunables in, {}: {e}", folder.root.display());
+    }
+    let mut mods = Mods::open(adapter, user, &selection.profile)?;
+    // The run decides, not the player's list.
+    mods.profile.enabled.retain(|m| *m != folder.id);
+    if let Some(mine) = mine
+        && folder.root.join(sf_mods::MANIFEST_FILE).is_file()
+    {
+        mods.profile.personal = Some(PersonalMod { id: folder.id, baked: (mine.baked)() });
+    }
+    Ok(mods)
 }
 
 /// Loads the profile: prints errors (always) and the issue count, plus
@@ -154,11 +228,20 @@ pub fn load(mods: &Mods) -> LoadedProfile {
     for issue in &errors {
         eprintln!("error: {}{}", issue.mod_id.as_ref().map(|m| format!("{m}: ")).unwrap_or_default(), issue.kind);
     }
+    for line in skipped_lines(&loaded.report) {
+        eprintln!("warning: line skipped, {line}");
+    }
     let warnings = loaded.report.issues.iter().filter(|i| i.severity() == Severity::Warning).count();
     if !errors.is_empty() || warnings > 0 {
         eprintln!("mods: {} errors, {warnings} warnings (`bevyrrowind mods report`)", errors.len());
     }
     loaded
+}
+
+/// The lines of tunables files that could not be read, each with its mod, file and line.
+pub(crate) fn skipped_lines(report: &sf_mods::ModReport) -> Vec<String> {
+    let skipped = report.issues.iter().filter(|i| matches!(i.kind, sf_mods::IssueKind::SkippedLine { .. }));
+    skipped.map(|i| format!("{}: {}", i.mod_id.as_ref().map(ToString::to_string).unwrap_or_default(), i.kind)).collect()
 }
 
 /// The VFS of the selected profile (no records).
@@ -196,6 +279,9 @@ pub fn load_content(install: &MorrowindInstall, verbose: bool) -> Result<Profile
     let start = Instant::now();
     let mods = open(install, true)?;
     let mut loaded = load(&mods);
+    if let Some(mine) = MY_TUNABLES_RUN.get() {
+        refresh_my_tunables(mine, &folder_in(&mods.user, mine.namespaces), &loaded.records);
+    }
     let unread = loaded.report.unread().map(ToString::to_string).chain(mods.adapter.take_unread()).collect();
     let fingerprint_start = Instant::now();
     let fingerprint = mods.fingerprint(&loaded);
@@ -232,9 +318,133 @@ pub fn load_content(install: &MorrowindInstall, verbose: bool) -> Result<Profile
     let textures = mw_bake::texture_profiles::TextureSources::from_mods(&loaded.mods);
     let vfs = std::mem::replace(&mut loaded.vfs, Arc::new(Vfs::builder().build()));
     let vfs = Arc::try_unwrap(vfs).map_err(|_| "VFS still shared")?;
-    let db = std::mem::replace(&mut loaded.records, sf_records::RecordDb::new());
+    let db = std::mem::replace(&mut loaded.records, RecordDb::new());
     // Dev builds keep the profile (records and VFS moved out) for record hot reload (M5 A4).
     #[cfg(feature = "dev")]
     crate::hot_reload::keep_profile(mods, loaded);
     Ok(ProfileContent { vfs, content: LoadedContent { db, files, warnings }, fingerprint, textures, unread })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use sf_mods::MANIFEST_FILE;
+    use sf_records::RecordId;
+    use sf_tunables::presets::{RecordValue, TunableRecord};
+    use sf_tunables::{Lifetime, SetBy, Spec};
+
+    use super::*;
+
+    fn write(path: &Path, text: &str) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    /// A registry of made-up tunables with what `db` sets.
+    fn in_effect(db: &RecordDb) -> std::result::Result<Tunables, String> {
+        let mut store = Tunables::default();
+        for spec in [Spec::float("kite.pull_n", 3.0), Spec::int("kite.knots", 1), Spec::bool("host.kite.tail", true), Spec::float("kite.sail_m", 1.5).lifetime(Lifetime::Bake)] {
+            let id = store.register(spec).map_err(|e| e.to_string())?;
+            let name = store.var(id).name().to_owned();
+            if let Some(record) = db.get::<TunableRecord>(&RecordId::new(&name)) {
+                store.set_text_by(id, &record.value.text(), SetBy::Mod)?;
+            }
+        }
+        Ok(store)
+    }
+
+    const PLAYED: MyTunables = MyTunables { namespaces: &["host"], in_effect, baked: || ["kite.sail_m".to_owned()].into(), write: true };
+
+    /// An empty install and a mod `other` that sets one of the tunables; the profile lists `extra` too.
+    fn setup(root: &Path, extra: &str) -> (MorrowindInstall, Selection) {
+        let (game, user) = (root.join("game"), root.join("user"));
+        write(&game.join("Data Files/Morrowind.esm"), "");
+        let manifest = "id = \"other\"\nname = \"Other\"\nversion = \"1.0.0\"\ndescription = \"test\"\n[content]\nassets = [\".\"]\n";
+        write(&user.join("mods/other").join(MANIFEST_FILE), manifest);
+        write(&user.join("mods/other/tunables/other.toml"), "kite.pull_n = 5.0\nkite.knots = 2\n");
+        write(&user.join("profiles/test.toml"), &format!("enabled = [{extra}\"other\"]\n"));
+        (MorrowindInstall::open(&game).unwrap(), Selection { user_data: Some(user), profile: "test".into() })
+    }
+
+    /// As [`load_content`] does, for `mine`.
+    fn run(install: &MorrowindInstall, selection: &Selection, mine: Option<&MyTunables>) -> (LoadedProfile, ProfileIdentity) {
+        let mods = open_as(install, false, selection, mine).unwrap();
+        let loaded = mods.load(&sf_script::API_VERSION);
+        if let Some(mine) = mine {
+            refresh_my_tunables(mine, &folder_in(&mods.user, mine.namespaces), &loaded.records);
+        }
+        let identity = ProfileIdentity::of(&loaded, mods.fingerprint(&loaded));
+        (loaded, identity)
+    }
+
+    fn value(loaded: &LoadedProfile, name: &str) -> Option<RecordValue> {
+        loaded.records.get::<TunableRecord>(&RecordId::new(name)).map(|r| r.value.clone())
+    }
+
+    /// The first start writes the folder, an uncommented line wins from the next one on, and what a bake or
+    /// a save records about the profile is the same without the folder.
+    #[test]
+    fn a_played_run_writes_the_folder_and_loads_it_last() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (install, selection) = setup(tmp.path(), "");
+        let (_, before) = run(&install, &selection, None);
+        let files = tmp.path().join("user/mods/my-tunables/tunables/my");
+        assert!(!files.exists(), "only a played run writes");
+
+        let (first, identity) = run(&install, &selection, Some(&PLAYED));
+        assert_eq!((value(&first, "kite.pull_n"), &identity), (Some(RecordValue::Float(5.0)), &before));
+        assert!(files.join("host.kite.toml").is_file());
+        let kite = files.join("kite.toml");
+        let text = std::fs::read_to_string(&kite).unwrap();
+        assert!(text.contains("#kite.pull_n = 5.0\n"), "the other mod's value, not the default: {text}");
+        std::fs::write(&kite, text.replace("#kite.pull_n = 5.0", "kite.pull_n = 6.5 # mine")).unwrap();
+
+        let (played, identity) = run(&install, &selection, Some(&PLAYED));
+        assert_eq!(value(&played, "kite.pull_n"), Some(RecordValue::Float(6.5)));
+        assert_eq!(value(&played, "kite.knots"), Some(RecordValue::Int(2)));
+        assert_eq!(played.mods.last().unwrap().id().as_str(), MY_TUNABLES);
+        assert_eq!(identity, before);
+        assert!(!identity.load_order.is_empty());
+        let conflicts = played.report.issues.iter().filter(|i| i.kind.to_string().contains("kite")).count();
+        assert_eq!(conflicts, 0, "{:?}", played.report.issues);
+    }
+
+    /// A benchmark, a screenshot, a bake or a test: the folder is there and the player even listed it.
+    #[test]
+    fn any_other_run_ignores_the_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (install, selection) = setup(tmp.path(), "\"my-tunables\", ");
+        run(&install, &selection, Some(&PLAYED));
+        let kite = tmp.path().join("user/mods/my-tunables/tunables/my/kite.toml");
+        write(&kite, "kite.pull_n = 6.5\n");
+        let (other, _) = run(&install, &selection, None);
+        assert_eq!(value(&other, "kite.pull_n"), Some(RecordValue::Float(5.0)));
+        assert!(other.get(&ModId::new(MY_TUNABLES).unwrap()).is_none());
+        assert_eq!(std::fs::read_to_string(&kite).unwrap(), "kite.pull_n = 6.5\n", "and leaves it as it is");
+    }
+
+    /// A line for a baked value: one warning with its file and line, no value, and the line stays.
+    #[test]
+    fn a_line_for_a_baked_value_is_told_and_not_applied() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (install, selection) = setup(tmp.path(), "");
+        let kite = tmp.path().join("user/mods/my-tunables/tunables/my/kite.toml");
+        write(&kite, "kite.sail_m = 4 # wider\nkite.knots = 3\n");
+        let (loaded, _) = run(&install, &selection, Some(&PLAYED));
+        assert_eq!((value(&loaded, "kite.sail_m"), value(&loaded, "kite.knots")), (None, Some(RecordValue::Int(3))));
+        let told = skipped_lines(&loaded.report);
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert!(told[0].starts_with("my-tunables: ") && told[0].contains("tunables/my/kite.toml:1: kite.sail_m is baked"), "{told:?}");
+        assert!(std::fs::read_to_string(&kite).unwrap().contains("\nkite.sail_m = 4 # wider\n"));
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_made_does_not_stop_the_run() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (install, selection) = setup(tmp.path(), "");
+        write(&tmp.path().join("user/mods/my-tunables"), "a file in its place");
+        let (loaded, _) = run(&install, &selection, Some(&PLAYED));
+        assert_eq!(value(&loaded, "kite.pull_n"), Some(RecordValue::Float(5.0)));
+    }
 }

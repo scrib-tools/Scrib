@@ -201,3 +201,19 @@ fn swim_log_fires_on_real_changes_only() {
     assert_eq!(transition(swim(1.0), MoverMode::Ground), Some(false));
     assert_eq!(transition(MoverMode::Ground, MoverMode::Ground), None);
 }
+
+/// A mod's line stands over the game setting, and gives it back when it is removed.
+#[test]
+fn a_removed_line_gives_the_game_setting_back() {
+    use sf_tunables_bevy::Tunables;
+    use sf_tunables_bevy::sf_tunables::presets::{RecordValue, TunableRecord, reload_mod_values};
+    let mut a = app(Some(0.9));
+    let line = TunableRecord { value: RecordValue::Float(0.5), source: String::new(), at: String::new() };
+    let mut seen = Vec::new();
+    for lines in [vec![], vec![("swim.enter_fraction", &line, "mine")], vec![]] {
+        reload_mod_values(&mut a.world_mut().resource_mut::<Tunables>(), lines, &[]);
+        a.update();
+        seen.push(a.world().resource::<SwimSettings>().0.enter_fraction);
+    }
+    assert_eq!(seen, [0.9, 0.5, 0.9]);
+}

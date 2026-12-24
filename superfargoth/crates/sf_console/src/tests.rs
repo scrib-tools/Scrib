@@ -364,6 +364,8 @@ fn complete_names_then_args() {
     assert_eq!(names("toggle "), ["render.shadows", "render.water"]);
     assert_eq!(names("set render.m"), ["render.mode"]);
     assert_eq!(names("set render.mode "), ["raster", "solari"]);
+    assert_eq!(names("set render.mode to s"), ["solari"]);
+    assert_eq!(names("set render.mode x s"), Vec::<String>::new());
     assert_eq!(names("render.mode s"), ["solari"]);
     assert_eq!(names("render.shadows "), ["off", "on"]);
     assert_eq!(names("help tog"), ["toggle"]);
@@ -722,6 +724,134 @@ fn fallback_runs_unclaimed_commands_and_completes() {
     assert_eq!(err.to_string(), "script: no bad thing");
     assert_eq!(c.complete("player->ad").candidates, ["player->additem"]);
     assert!(c.complete("add").candidates.contains(&"additem".to_owned()));
+}
+
+#[test]
+fn set_reads_with_or_without_to() {
+    let (mut c, _, scale, _) = console();
+    let title = c.add_var(VarSpec::text("test.title", "none")).unwrap();
+    let mut ctx = Ctx::default();
+    let mut run = |c: &mut Console<Ctx>, line: &str| c.exec(&mut ctx, line);
+
+    run(&mut c, "SET time.scale TO 2.5; set render.mode to solari").unwrap();
+    assert_eq!(c.vars().get(scale), &Value::Float(2.5));
+    run(&mut c, "set time.scale 3").unwrap();
+    assert_eq!(c.vars().get(scale), &Value::Float(3.0));
+
+    // The word itself stays a value: last, quoted, or said twice.
+    let text = |c: &Console<Ctx>| c.vars().var(title).value().to_string();
+    for (line, want) in [
+        ("set test.title to", "to"),
+        ("set test.title to long", "long"),
+        (r#"set test.title "to""#, "to"),
+        ("set test.title to x", "x"),
+        ("set test.title to to", "to"),
+    ] {
+        run(&mut c, line).unwrap();
+        assert_eq!(text(&c).trim_matches('"'), want, "{line}");
+    }
+    for line in [
+        "set test.title to a b",
+        r#"set test.title "to" b"#,
+        "set test.title a b",
+    ] {
+        let err = run(&mut c, line).unwrap_err();
+        assert!(matches!(err, ExecError::TooManyArgs { .. }), "{line}");
+    }
+    // No other language here: a wrong name is a wrong name either way.
+    for line in ["set time.scal to 2", "set time.scal 2"] {
+        let err = run(&mut c, line).unwrap_err().to_string();
+        assert!(err.contains("time.scale"), "{line}: {err}");
+    }
+}
+
+#[test]
+fn set_to_an_unknown_name_is_the_fallbacks() {
+    let mut c: Console<Vec<String>> = Console::new();
+    c.add_var(VarSpec::float("time.scale", 1.0)).unwrap();
+    c.set_fallback("script", |u| {
+        u.ctx.push(u.text.to_owned());
+        Ok(())
+    });
+    let mut seen = Vec::new();
+    c.exec(
+        &mut seen,
+        "set quest_flag to ( 1 + 2 ); set time.scale to 2",
+    )
+    .unwrap();
+    assert_eq!(seen, ["set quest_flag to ( 1 + 2 )"]);
+    // Without `to` it can only be ours, so a typo keeps its suggestion.
+    let err = c.exec(&mut seen, "set time.scal 2").unwrap_err();
+    assert!(err.to_string().contains("time.scale"), "{err}");
+    assert_eq!(seen.len(), 1);
+}
+
+fn names(list: &[(&str, &str)]) -> Vec<(String, String)> {
+    let own = |&(n, r): &(&str, &str)| (n.to_owned(), r.to_owned());
+    list.iter().map(own).collect()
+}
+
+#[test]
+fn names_from_a_file_run_commands_with_what_is_typed_after() {
+    let (mut c, shadows, scale, _) = console();
+    c.set_fallback("script", |u| Err(format!("got {}", u.text)));
+    let mut ctx = Ctx::default();
+    let given = names(&[("Zap", "spawn bolt"), ("tsh", "toggle render.shadows"), ("fast", " time.scale 3 ")]);
+    assert_eq!(c.set_aliases(given), Vec::<String>::new());
+
+    c.exec(&mut ctx, r#"echo a; ZAP 4; "zap" ; tsh; fast"#).unwrap();
+    assert_eq!(ctx.spawned, [("bolt".to_owned(), 4), ("bolt".to_owned(), 1)]);
+    assert!(!c.vars().flag(shadows));
+    assert_eq!(c.vars().get(scale), &Value::Float(3.0));
+    // Errors are the command's own.
+    let err = c.exec(&mut ctx, "zap 1000").unwrap_err();
+    assert!(err.to_string().contains("spawn"), "{err}");
+
+    // Offered, completed and explained as the command.
+    assert_eq!(c.complete("za").candidates, ["zap"]);
+    c.set_aliases(names(&[("say", "set render.mode"), ("zap", "spawn bolt")]));
+    let done = c.complete("echo x; say so");
+    assert_eq!((done.start, done.candidates), (12, vec!["solari".to_owned()]));
+    c.exec(&mut ctx, "help zap").unwrap();
+    let log: Vec<&str> = c.log().lines().map(|l| l.text.as_str()).collect();
+    assert!(log.contains(&"zap runs `spawn bolt`"), "{log:?}");
+    assert!(log.iter().any(|l| l.contains("Spawn things")), "{log:?}");
+
+    // The new list replaced the old one.
+    let err = c.exec(&mut ctx, "tsh").unwrap_err();
+    assert_eq!(err.to_string(), "script: got tsh");
+}
+
+#[test]
+fn a_bad_name_from_a_file_says_why_and_the_rest_works() {
+    let (mut c, ..) = console();
+    let refused = c.set_aliases(names(&[
+        ("spawn", "clear"),
+        ("render.water", "clear"),
+        ("two words", "clear"),
+        ("a;b", "clear"),
+        ("none", "  "),
+        ("both", "clear; echo x"),
+        ("open", "echo \"x"),
+        ("typo", "spwan x"),
+        ("good", "spawn x"),
+        ("chain", "good"),
+    ]));
+    let want = [
+        "spawn: already a command or variable; ignored",
+        "render.water: already a command or variable; ignored",
+        "two words: the name is not one plain word; ignored",
+        "a;b: the name is not one plain word; ignored",
+        "none: runs nothing; ignored",
+        "both: runs more than one command; ignored",
+        "open: echo \"x: a quote is not closed; ignored",
+        "typo: \"spwan\" is no command or variable; did you mean spawn?; ignored",
+        "chain: \"good\" is no command or variable; ignored",
+    ];
+    assert_eq!(refused, want.map(|w| format!("{ALIAS_KIND} {w}")));
+    let mut ctx = Ctx::default();
+    c.exec(&mut ctx, "good").unwrap();
+    assert_eq!(ctx.spawned.len(), 1);
 }
 
 #[test]

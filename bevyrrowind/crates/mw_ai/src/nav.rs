@@ -7,7 +7,7 @@
 use glam::{EulerRot, Quat, Vec3};
 use mw_world::ids;
 use sf_coords::WorldPos;
-use sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
+use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_world::LinkEnd;
 
 use crate::pathgrid::{CellKey, PathGraph, PathGrids};
@@ -21,6 +21,9 @@ pub const DOOR_APPROACH_M: Def<f32> = def!(float "mw.nav.door_approach_m" = 4.0)
     .scope(Scope::Dev)
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
+
+/// This module's tunables, for the game catalog.
+pub const TUNABLES: &[&dyn AnyDef] = &[&DOOR_APPROACH_M];
 
 /// The yaw part of an arrival rotation (X-Z-Y Euler), as `mw_doors_bevy::arrival_rotation`
 /// turns travellers on arrival.

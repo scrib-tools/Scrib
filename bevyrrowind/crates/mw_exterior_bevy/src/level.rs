@@ -578,6 +578,10 @@ fn spawn(
             spawned.insert(sf_sky_bevy::lamp_cache::LampShadowMobility::Static);
         }
         mark(&mut spawned, object);
+        if let Some(id) = hit {
+            // The console's click finds it by its body: its mesh is the renderer's alone.
+            spawned.insert(mw_player_bevy::console_pick::BodyVisual { worldspace: ws.clone(), id });
+        }
     }
     spawn_dummies(&mut commands, level, entry.root);
     commands.insert_resource(FixedBodies(fixed));

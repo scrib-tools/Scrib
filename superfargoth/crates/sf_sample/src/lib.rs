@@ -136,7 +136,7 @@ impl Plugin for SamplePlugin {
         }
         // After every plugin that declares a tunable: a value for one not declared yet is refused.
         let mut registry = app.world_mut().resource_mut::<Tunables>();
-        let records = content.tunables.iter().map(|(name, record, owner)| (name.as_str(), record, owner.as_str()));
+        let records = content.tunables.iter().map(|(name, record, owner)| (name.as_str(), record, owner));
         for refused in sf_tunables::presets::apply_mod_values(&mut registry, records) {
             warn!("{refused}");
         }

@@ -11,7 +11,7 @@ use bevy_transform::components::Transform;
 use sf_console::VarSpec;
 
 use super::*;
-use crate::{ConsoleAppExt, ConsolePlugin};
+use crate::{ConsoleAppExt, ConsolePlugin, PickHit};
 
 fn app() -> App {
     let mut app = App::new();
@@ -421,4 +421,172 @@ fn pick_ray_selects_the_nearest_visible_mesh_root() {
     assert_eq!(pick(&mut app, Dir3::Y), None, "a miss deselects");
     app.world_mut().despawn(npc);
     assert_eq!(pick(&mut app, Dir3::NEG_Z), Some(wall));
+}
+
+/// Takes a mesh's vertices as the renderer does with a `RENDER_WORLD` mesh: the asset stays, unreadable.
+fn upload(app: &mut App, e: Entity) {
+    let id = app.world().get::<Mesh3d>(e).unwrap().0.id();
+    let mut meshes = app.world_mut().resource_mut::<Assets<Mesh>>();
+    meshes
+        .get_mut(id)
+        .unwrap()
+        .take_gpu_data()
+        .expect("not taken yet");
+}
+
+/// How often the made-up picker of [`with_picker`] was asked, and what it says.
+#[derive(Resource, Default)]
+struct Told {
+    asked: usize,
+    hit: Option<PickHit>,
+}
+
+fn with_picker(app: &mut App) {
+    app.init_resource::<Told>()
+        .add_console_picker(|_: In<Ray3d>, mut told: ResMut<Told>| {
+            told.asked += 1;
+            told.hit.clone()
+        });
+}
+
+fn hit(entity: impl Into<Option<Entity>>, distance: f32) -> PickHit {
+    PickHit {
+        entity: entity.into(),
+        distance,
+        label: None,
+    }
+}
+
+/// BG-107: the game's meshes live on the GPU only; whoever knows the world says what is there.
+#[test]
+fn an_unreadable_mesh_is_selected_through_a_picker() {
+    let mut app = app();
+    app.init_resource::<Assets<Mesh>>();
+    with_picker(&mut app);
+    let guard = app
+        .world_mut()
+        .spawn((Name::new("Guard"), Transform::from_xyz(0.0, 0.0, -5.0)))
+        .id();
+    let body = cube(&mut app, Vec3::ZERO, true);
+    app.world_mut().entity_mut(body).insert(ChildOf(guard));
+    upload(&mut app, body);
+    app.update();
+    assert_eq!(app.world().resource::<Told>().asked, 0, "nobody clicked");
+
+    app.world_mut().resource_mut::<Told>().hit = Some(hit(guard, 4.6));
+    assert_eq!(pick(&mut app, Dir3::NEG_Z), Some(guard));
+    assert_eq!(last_line(&app), format!("selected Guard ({guard})"));
+    assert_eq!(app.world().resource::<Told>().asked, 1);
+    app.update();
+    assert_eq!(app.world().resource::<Told>().asked, 1, "once per click");
+
+    app.world_mut().resource_mut::<Told>().hit = None;
+    assert_eq!(pick(&mut app, Dir3::NEG_Z), None);
+    assert_eq!(last_line(&app), "nothing there");
+}
+
+#[test]
+fn the_nearest_of_pickers_and_meshes_is_selected() {
+    let mut app = app();
+    app.init_resource::<Assets<Mesh>>();
+    with_picker(&mut app);
+    // A readable crate, its face at 4.5, and somebody the picker knows.
+    let crate_ = cube(&mut app, Vec3::new(0.0, 0.0, -5.0), true);
+    let guard = app.world_mut().spawn(Transform::default()).id();
+    app.update();
+    let mut tell = |told: PickHit| {
+        app.world_mut().resource_mut::<Told>().hit = Some(told);
+        (pick(&mut app, Dir3::NEG_Z), last_line(&app))
+    };
+    assert_eq!(tell(hit(guard, 2.0)).0, Some(guard), "in front");
+    assert_eq!(tell(hit(guard, 9.0)).0, Some(crate_), "behind");
+    // Something without an entity of its own hides what is behind it, not what is drawn on it.
+    assert_eq!(tell(hit(None, 2.0)), (None, "nothing there".into()));
+    assert_eq!(tell(hit(None, 4.49)).0, Some(crate_), "its own collision");
+    let wall = PickHit {
+        entity: None,
+        distance: 2.0,
+        label: Some("made/wall".into()),
+    };
+    assert_eq!(
+        tell(wall),
+        (None, "nothing to select: made/wall".into())
+    );
+    // The picker knows the whole that a readable part belongs to.
+    app.world_mut().entity_mut(crate_).insert(ChildOf(guard));
+    app.world_mut().resource_mut::<Told>().hit = Some(hit(guard, 4.8));
+    assert_eq!(pick(&mut app, Dir3::NEG_Z), Some(guard));
+}
+
+/// The whole way of a click: a window with a cursor, a camera that is not at the origin, the mouse button.
+#[test]
+fn a_click_through_the_window_reaches_the_pickers() {
+    use bevy_camera::{
+        Camera3d, CameraProjection, ComputedCameraValues, PerspectiveProjection, RenderTargetInfo,
+    };
+    use bevy_math::{UVec2, Vec2};
+    use bevy_window::Window;
+
+    #[derive(Resource, Default)]
+    struct Rays(Vec<Ray3d>);
+
+    let mut app = app();
+    app.init_resource::<Rays>()
+        .add_console_picker(|ray: In<Ray3d>, mut rays: ResMut<Rays>| {
+            rays.0.push(*ray);
+            None
+        });
+    let size = UVec2::new(800, 600);
+    let mut window = Window::default();
+    window.resolution.set_physical_resolution(size.x, size.y);
+    // Under the console panel, left of the middle.
+    window.set_cursor_position(Some(Vec2::new(200.0, 450.0)));
+    app.world_mut().spawn((window, PrimaryWindow));
+    let seen_by = |order: isize| bevy_camera::Camera {
+        order,
+        computed: ComputedCameraValues {
+            clip_from_view: PerspectiveProjection {
+                aspect_ratio: 800.0 / 600.0,
+                ..Default::default()
+            }
+            .get_clip_from_view(),
+            target_info: Some(RenderTargetInfo {
+                physical_size: size,
+                scale_factor: 1.0,
+            }),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let eye = Vec3::new(100.0, 2.0, -40.0);
+    app.world_mut()
+        .spawn((Camera3d::default(), seen_by(0), Transform::from_translation(eye)));
+    // A portrait's camera and the interface's, both drawn later.
+    app.world_mut()
+        .spawn((Camera3d::default(), sf_view_bevy::Offscreen, seen_by(5)));
+    app.world_mut().spawn((seen_by(9), Transform::default()));
+    app.update();
+
+    let click = |app: &mut App| {
+        for state in [ButtonState::Pressed, ButtonState::Released] {
+            app.world_mut()
+                .write_message(bevy_input::mouse::MouseButtonInput {
+                    button: MouseButton::Left,
+                    state,
+                    window: Entity::PLACEHOLDER,
+                });
+            app.update();
+        }
+    };
+    click(&mut app);
+    assert!(app.world().resource::<Rays>().0.is_empty(), "closed");
+    app.world_mut().resource_mut::<ConsoleOpen>().0 = true;
+    app.update();
+    click(&mut app);
+    let rays = app.world().resource::<Rays>().0.clone();
+    assert_eq!(rays.len(), 1, "one click, one ray");
+    assert!(rays[0].origin.distance(eye) < 0.5, "{rays:?}");
+    let d = *rays[0].direction;
+    assert!(d.x < -0.1 && d.y < -0.1 && d.z < -0.5, "left and down: {d}");
+    assert_eq!(last_line(&app), "nothing there");
 }

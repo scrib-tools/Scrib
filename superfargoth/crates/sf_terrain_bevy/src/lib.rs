@@ -429,13 +429,13 @@ pub const TERRAIN_SAND_LOOK: Def<&'static str> = def!(choice "terrain.sand_look.
     .lifetime(Lifetime::Live);
 
 /// `terrain.sand_look.ripple_steps`: relaxation steps of the sand's ripple envelope bake, wind field then wave field.
-/// A bake value: the maps are made once, when the terrain first needs them.
+/// The maps are made once a run, when the terrain first needs them; nothing of them is kept.
 pub const TERRAIN_SAND_RIPPLE_STEPS: Def<u32> = def!(count "terrain.sand_look.ripple_steps" = 1300)
     .range(100, 4000)
     .unit(Unit::Count)
     .help("Relaxation steps of the sand ripples' baked envelope (wind field first, then the waves'): more = smoother ripples, a longer first load")
     .source(Source::Reference("Swash 3ff9796 src/sand/SandMaps.ts WAVE_STEPS"))
-    .lifetime(Lifetime::Bake);
+    .lifetime(Lifetime::Restart);
 
 /// `terrain.sand_look.wind_steps`: of those, the steps that relax the wind's ripples before the waves' take over.
 pub const TERRAIN_SAND_WIND_STEPS: Def<u32> = def!(count "terrain.sand_look.wind_steps" = 420)
@@ -443,7 +443,7 @@ pub const TERRAIN_SAND_WIND_STEPS: Def<u32> = def!(count "terrain.sand_look.wind
     .unit(Unit::Count)
     .help("Of the ripple bake's relaxation steps, those spent on the wind's ripples before the waves' (more = the wind's pattern reaches further into the waves')")
     .source(Source::Reference("Swash 3ff9796 src/sand/SandMaps.ts WIND_STEPS"))
-    .lifetime(Lifetime::Bake);
+    .lifetime(Lifetime::Restart);
 
 /// The sand look of sand layers ([`TERRAIN_SAND_LOOK`], `P_GROUND_SAND.z`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

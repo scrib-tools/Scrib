@@ -32,11 +32,25 @@ a console and BRP for agents.
 - **Perf suite** (`apps/bevyrrowind/src/perf/cli.rs`): `perf list | args | sweep | suite | trace | spikes | nsys`.
   `SCENARIOS` (`:25`: `balmora`, `balmora_walk`, `balmora_night`, ...) run with `--repeat N`; results under
   `<out>/<tag>/`; `--bench` runs take `--bench-out`, `--bench-baseline`, `--bench-seconds`, `--resolution WxH`. Run the profiling build
-  from the repo root. Frame sections: see frame-and-views. Counters come from `sf_diag_bevy`.
+  from the repo root. A scenario's `budgets` name one gate file per graphics preset (`sf_diag` `Scenario::load`, `gates_at`;
+  `benchmarks/budget.<level>.json`). Frame sections: see frame-and-views. Counters come from `sf_diag_bevy`.
+- **Nightly check:** `bevyrrowind/tools/nightly_bench.mjs` benches the built profiling exe against the last good night and logs a confirmed
+  loss over 0.5 ms (`frame-budget.md` section 6). Nothing starts it by itself yet.
+- **Work without a cause:** `sf_diag_bevy::still::Still` watches the systems of the main and fixed schedules (not `RunFixedMainLoop`, state transitions or the render world) in a headless app and counts those
+  that ran and changed nothing, and those that mark something every frame. Over the whole game: `mw_exterior_bevy` `still_world`
+  (`--features bevy/debug`, ignored: a measurement).
 - **Dev tools** (`mw_devtools_bevy`, `lib.rs:1`): `live_ab` (A/B keys and one-line overlay, `view`/`scene` only; F1 help, F3 perf panel below;
   help), `console` (backquote; game commands, other lines run as MWScript), `remote` (BRP, feature `remote` inside
   `dev`, never release), `pipeline_watch` (logs pipelines still compiling; a draw with a pending pipeline is skipped),
   `ready`, `perf`.
+- **Names from files**: `sf.console.alias` records give commands other names (`bevyrrowind/base/records/console_aliases.ron`:
+  `coe`, `twf`, `tfow`, `tgm`, `tai` (`ai.run`: nobody thinks); any mod adds one line; an on/off tunable needs only `runs: "toggle <name>"`), live on save in dev builds (`mw_exterior_bevy/src/console_names.rs`). `set x to y` works;
+  a name that is no variable goes to MWScript whole.
+- **Click-select** (console open, left click below the panel): asks the pickers registered with `add_console_picker`
+  (`sf_console_bevy/src/pick.rs`) and the readable meshes, selects the nearest and logs `selected ...`, `nothing to select: <record>`
+  or `nothing there` (`sf_console_bevy/src/overlay/select.rs` `apply_pick`). The game's picker: `mw_player_bevy/src/console_pick.rs`
+  (actors by capsule, things by collision body, reach `console.pick.reach_m`); `ai.use` / `ai.sendto` take the selected actor
+  unless `ai.select` chose one. Plain statics have no entity. Tested headless, not yet seen in the running game.
 - **BRP**: loopback, port `BEVYRROWIND_BRP_PORT` (default `15712`, `remote.rs:40`; shown in the window title). Agent tools
   `bevyrrowind/status` (scene, hour, switches, camera, settled flag) and `bevyrrowind/set`, plus `bevy_brp_extras`
   (keys, mouse, frame diagnostics). Sub-agents never launch the game (CONTRIBUTING).
@@ -129,27 +143,34 @@ Feature switches (every feature's live on/off, `toggle`, `features`, Ctrl+F3 pan
 `--off <parts>`, `--bench`, `--resolution`, `--hitch-ms`/`BEVYRROWIND_HITCH_MS`, `BEVYRROWIND_BRP_PORT`.
 Live A/B and console variables as above.
 
-**Tunables** (spec `superfargoth/docs/specs/tunables.md`; index `docs/tunables-index.md`, regenerate with
-`bevyrrowind tunables --md`, `--json` for tools): `view`/`scene` (so benches) take `--set name=value` (repeatable) and
+**Tunables** (spec `superfargoth/docs/specs/tunables.md`; index: not in git, `bevyrrowind tunables --md`
+writes a current one, `--json` for tools): `view`/`scene` (so benches) take `--set name=value` (repeatable) and
 `--tunables <file.toml>` at the command-line layer (`PerfFlags`, `mw_devtools_bevy/src/perf/tunables.rs`), applied in
 `Plugin::finish` once every plugin registered; a refused name or value logs and exits 2 before the first frame.
 Interactive runs (no `--bench`/`--screenshot`, `main.rs` `is_interactive`) also read `<user data>/tunables.toml`
-(logged); benches only the files they are passed. A def's `env_alias` (deprecated env switch) sets the same layer at
+(logged); benches only the files they are passed. To find and keep values, edit the generated folder
+`<user data>/mods/my-tunables/tunables/my/`, one file per system: a dev run refreshes it at start and prints its path,
+`bevyrrowind tunables --my` does so without a window. It loads last, in interactive runs only, outside the bake fingerprint
+and what a save records (`mw_boot_bevy/src/mods.rs` `MyTunables`, `sf_mods/src/personal.rs`). A baked value (`Lifetime::Bake`) is help text there; a line for one is not applied, with a warning. A def's `env_alias` (deprecated env switch) sets the same layer at
 registration. Console: `vars` (value, unit, kind/range, layer), `help <name>` (source, lifetime, env alias, layers),
 `tunables diff`. Perf: `--set` in `perf suite` and `--arm`, `perf sweep --var set:<name>`; every run report gets a
 "Tunables" section (report meta `tunables`). A crate's `TUNABLES` list goes in `perf/tunables.rs` `CATALOG` (a run
-warns about a declared tunable missing from it).
+warns about a declared tunable missing from it; CI fails: `tools/tunables-catalog.mjs --check` names it and the line to add). `mw_exterior_bevy` lies above that crate: its tunables go in its own `quality_presets::CATALOG`
+(in the folder, not in the index). Layers, weak to strong: default, content (a game setting, a class record), mod, preset, config,
+command line, code, console. A mod's value for a tunable that a later plugin registers waits in the store and is there in the
+next line (`sf_tunables/src/presets.rs` `apply_mod_values`); one still not in effect after start-up is a warning.
 
 **Graphics presets, live** (tunables T5b; `mw_exterior_bevy/src/quality_presets.rs`, `sf_tunables/src/presets.rs`):
 levels `extremely_low`, `low`, `medium`, `high`, `ultra` of `sf.graphics_preset`, which sets the groups `sg.view_distance`,
 `sg.shadows`, `sg.lighting`, `sg.post`, `sg.textures`, `sg.effects`, `sg.water`, `sg.sky` (values: the builtin mod's
-`bevyrrowind/base/records/graphics_presets.ron`, table in `docs/tunables-index.md`). Start level
+`bevyrrowind/base/records/graphics_presets.ron`, table in the index `tunables --md` writes). Start level
 `--quality <level>` (`extremely-low` too; `BEVYRROWIND_QUALITY`; beats the menu's saved levels). Switch while running:
 **Esc > Options > Graphics** (overall + one row per group, live behind the menu, saved per machine in
 `<user data>/machine.toml`, T5d; overlay note says what changed); console `preset` (list), `preset ultra`, `preset shadows low`, or
 `set sf.graphics_preset ultra` / `set sg.shadows low`; BRP `sf.tunables/set`; `--set sf.graphics_preset=ultra` at start.
 A level writes the `Preset` layer, so console/`--set`/`--off` values stay above it and the driver reads `custom`; `reset
-<name>` goes back. Not live: `texture.max_size_px`, `far.handoff_scale`, `render.gi.probes` (`Restart`: stored, the
+<name>` goes back. A tunable set by a mod after the preset's (the person's folder is last) stays in effect at every level
+and the driver keeps its name. Not live: `texture.max_size_px`, `far.handoff_scale`, `render.gi.probes` (`Restart`: stored, the
 note says "applies on restart"). F3 shows the level.
 
 Shaders in a dev build: the framework's WGSL files are embedded (`embedded_asset!` / `load_shader_library!`) and the app's

@@ -355,6 +355,7 @@ fn start_new_game(commands: &mut Commands, stack: &mut ScreenStackRes, phase: &m
             Ok(()) => info!("main menu: new game from baseline"),
             Err(e) => error!("main menu: new game: the baseline did not apply: {e}"),
         }
+        lift_console_switches(world);
         mw_rpg_bevy::dialogue::start_calendar(world);
         if let Some(c) = character
             && let Err(e) = mw_rpg_bevy::chargen_made::become_new(world, HOST_KEY, c.identity, c.made.as_ref())
@@ -365,6 +366,19 @@ fn start_new_game(commands: &mut Commands, stack: &mut ScreenStackRes, phase: &m
     });
     stack.0.close(MAIN_MENU);
     phase.set(AppPhase::Loading);
+}
+
+/// The console's `ai.run off` and `god on` belong to the last game (host state, in no save section): a new one starts
+/// with people who think and a player who can be hurt. Said whatever is so now: a word no tick has heard yet (the console
+/// over the main menu) comes before this one, and the last counts.
+fn lift_console_switches(world: &mut World) {
+    use sf_stats_bevy::{KeepHealth, sf_stats::StatOwner};
+    if world.contains_resource::<Messages<sf_ai_bevy::RunAi>>() {
+        world.write_message(sf_ai_bevy::RunAi(true));
+    }
+    if world.contains_resource::<Messages<KeepHealth>>() {
+        world.write_message(KeepHealth { owner: StatOwner::Player(HOST_KEY), on: false });
+    }
 }
 
 /// The creation screen's confirmed character starts the new game.
@@ -479,6 +493,40 @@ pub(crate) mod tests {
         // Play: Esc is the pause menu now.
         tap(&mut app, KeyCode::Escape);
         assert!(open(&app, PAUSE) && paused(&app));
+    }
+
+    /// What the console switched off for the last game is not the new one's.
+    #[test]
+    fn a_new_game_thinks_and_can_be_hurt_again() {
+        use bevy::app::{FixedPreUpdate, FixedUpdate};
+        use sf_stats_bevy::{HealthKeepers, KeepHealth, SfStatsPlugin, sf_stats::StatOwner};
+        let player = StatOwner::Player(HOST_KEY);
+        let mut app = app_with(|app| {
+            app.add_plugins(AppPhasePlugin::default());
+            if !app.is_plugin_added::<SfStatsPlugin>() {
+                app.add_plugins(SfStatsPlugin);
+            }
+            if !app.world().contains_resource::<sf_ai_bevy::AiThinking>() {
+                sf_ai_bevy::think::add(app);
+            }
+            add(app, true);
+        });
+        let switches = |app: &App| (app.world().resource::<sf_ai_bevy::AiThinking>().0, app.world().resource::<HealthKeepers>().contains(player));
+        let tick = |app: &mut App| {
+            app.world_mut().run_schedule(FixedPreUpdate);
+            app.world_mut().run_schedule(FixedUpdate);
+        };
+        app.world_mut().write_message(sf_ai_bevy::RunAi(false));
+        app.world_mut().write_message(KeepHealth { owner: player, on: true });
+        tick(&mut app);
+        assert_eq!(switches(&app), (false, true), "as `tai` and `tgm` leave them");
+        // Said again over the menu, heard by no tick yet.
+        app.world_mut().write_message(sf_ai_bevy::RunAi(false));
+        app.world_mut().write_message(KeepHealth { owner: player, on: true });
+        choose(&mut app, NEW_GAME);
+        frames(&mut app, 2);
+        tick(&mut app);
+        assert_eq!(switches(&app), (true, false));
     }
 
     #[test]
@@ -999,7 +1047,9 @@ pub(crate) mod tests {
                 // The cascade reads the windows' messages.
                 app.add_plugins(WindowPlugin { primary_window: None, exit_condition: bevy::window::ExitCondition::DontExit, ..default() });
                 mw_boot_bevy::ui_theme::add(app, &db);
-                crate::quality_presets::reapply_mod_records(app, Some(db));
+                // As `quality_presets::apply` does; a value waits for a tunable that is registered later.
+                let mut tunables = app.world_mut().resource_mut::<sf_tunables_bevy::Tunables>();
+                let _ = mw_environment_bevy::shadow_tunables::apply_mod_records(&mut tunables, &db);
                 app.add_plugins(AppPhasePlugin::default());
                 add(app, true);
                 if look != "classic" {

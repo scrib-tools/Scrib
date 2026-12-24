@@ -226,7 +226,7 @@ impl<G: GroundProbe + Resource> Plugin for AiConcernPlugin<G> {
             .init_resource::<crate::AiActorConcerns>()
             .init_resource::<crate::AiLoiterConfig>()
             .init_resource::<crate::AiPersonalSpaceConfig>()
-            .configure_sets(FixedUpdate, AiConcernSystems.after(AiPerceptionSystems::Sight))
+            .configure_sets(FixedUpdate, AiConcernSystems.in_set(crate::AiThinkSystems).after(AiPerceptionSystems::Sight))
             .add_systems(
                 FixedUpdate,
                 (

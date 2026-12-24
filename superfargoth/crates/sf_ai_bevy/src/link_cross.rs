@@ -290,7 +290,7 @@ impl Plugin for LinkCrossPlugin {
             .init_resource::<LinkQueue>()
             .add_systems(
                 FixedUpdate,
-                (end_crossings.run_if(links_awake), begin_crossings)
+                (end_crossings.run_if(links_awake), begin_crossings.in_set(crate::AiThinkSystems))
                     .chain()
                     // No order with the corridor: a host may step its walkers after the actions, and a
                     // link reached is crossed a tick later then.
@@ -409,6 +409,26 @@ pub(crate) fn end_crossings(
 fn doing(rules: &RuleSet, c: &ActionCharacter) -> (bool, bool) {
     let kind = rules.get(c.state.mov).map(|r| r.rule.kind);
     (kind == Some(MoveKind::Traversal), matches!(kind, Some(MoveKind::Locomotion | MoveKind::Sneak)))
+}
+
+/// Everybody's thinking stops ([`crate::think`]): who waits or lines up at a link lets go of it and asks again later; who is in
+/// its move, or in the air, lands.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+pub(crate) fn let_go_of_links(
+    mut commands: Commands,
+    rules: Option<Res<ActionRules>>,
+    queue: Option<ResMut<LinkQueue>>,
+    mut bodies: Query<(Entity, &mut ActionCharacter, &ActionBody), With<Crossing>>,
+) {
+    let (Some(rules), Some(mut queue)) = (rules, queue) else { return };
+    for (e, mut c, body) in &mut bodies {
+        let (in_move, free) = doing(&rules.rules, &c);
+        if free && !in_move && rests(&body.loco) {
+            c.command = Command::empty(c.command.tick);
+            queue.0.release(e);
+            commands.entity(e).remove::<(Crossing, Operated)>();
+        }
+    }
 }
 
 type Crossers = (

@@ -5564,6 +5564,7 @@ dependencies = [
  "sf_shore",
  "sf_sky_bevy",
  "sf_stage_bevy",
+ "sf_stats_bevy",
  "sf_surface_bevy",
  "sf_terrain_bevy",
  "sf_texture",
@@ -5658,6 +5659,7 @@ dependencies = [
  "mw_weather",
  "mw_world",
  "schemars",
+ "semver",
  "serde",
  "sf_action",
  "sf_action_bevy",
@@ -5674,6 +5676,7 @@ dependencies = [
  "sf_effects_bevy",
  "sf_emitters",
  "sf_fx",
+ "sf_mods",
  "sf_physics_bevy",
  "sf_records",
  "sf_sky_bevy",
@@ -6001,6 +6004,7 @@ dependencies = [
  "sf_base",
  "sf_calendar",
  "sf_combat",
+ "sf_console",
  "sf_crime",
  "sf_effects",
  "sf_emitters",
@@ -8954,6 +8958,7 @@ dependencies = [
 name = "sf_console"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "sf_tunables",
  "thiserror 2.0.21",
 ]
@@ -9603,6 +9608,7 @@ dependencies = [
  "semver",
  "serde",
  "sf_records",
+ "sf_tunables",
  "sf_vfs",
  "tempfile",
  "thiserror 2.0.21",
@@ -10409,6 +10415,7 @@ dependencies = [
  "bevy_ecs",
  "bevy_log",
  "bevy_time",
+ "sf_console_bevy",
  "sf_stats",
  "workspace-hack",
 ]
@@ -10624,9 +10631,13 @@ dependencies = [
  "bevy_ecs",
  "bevy_log",
  "bevy_remote",
+ "semver",
  "serde_json",
+ "sf_mods",
  "sf_records",
  "sf_tunables",
+ "sf_vfs",
+ "tempfile",
  "toml",
  "workspace-hack",
 ]

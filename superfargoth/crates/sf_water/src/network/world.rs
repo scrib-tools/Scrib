@@ -34,7 +34,7 @@ pub const SOLIDS: Def<bool> = def!(bool "water.network.solids" = true)
     .help("The world's waters go round rocks, piers and quays (off: over bare ground). Read by the bake. Off until the Odai comes to rest with them")
     .source(Source::Measured("2026-12-17: the Odai at 0.5 m cells not at rest after 4000 steps, 721 s; bare 114 s"))
     .scope(Scope::Dev)
-    .lifetime(Lifetime::Restart)
+    .lifetime(Lifetime::Bake)
     .group(Group::Water);
 
 /// Registers [`KIND`] with `db`.

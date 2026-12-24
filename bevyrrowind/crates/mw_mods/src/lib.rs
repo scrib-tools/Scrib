@@ -84,9 +84,11 @@ pub fn base_folders() -> Result<[PathBuf; 2], sf_base::MissingBase> {
     Ok([sf_base::FRAMEWORK.dir()?.to_path_buf(), mw_base::GAME.dir()?.to_path_buf()])
 }
 
-/// Registers the tunables record kinds (`sf.tunable`, `sf.tunable_preset`).
+/// Registers the tunables record kinds (`sf.tunable`, `sf.tunable_preset`) and the console's names (`sf.console.alias`).
 pub fn register_tunable_kinds(db: &mut RecordDb) -> Result<(), sf_records::RecordError> {
     use sf_tunables::presets::{PRESET_KIND, PresetRecord, TUNABLE_KIND, TunableRecord};
+    // Other names for the dev console's commands (`sf.console.alias`; any mod may add or patch them, console.md).
+    db.register_serde::<sf_console::AliasRecord>(sf_console::ALIAS_KIND)?;
     db.register_serde::<TunableRecord>(TUNABLE_KIND)?;
     db.register_serde::<PresetRecord>(PRESET_KIND)
 }

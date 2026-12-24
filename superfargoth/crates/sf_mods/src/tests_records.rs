@@ -237,3 +237,58 @@ fn an_empty_record_folder_is_a_warning() {
     assert_eq!(found, [IssueKind::EmptyRecordFolder { path: "records/".into() }]);
     assert!(repo.is_valid(&id("a")), "the mod still loads");
 }
+
+/// `tunables/*.toml`: no manifest entry, one record per line, the later mod wins, a bad line is a warning
+/// at its place, and a file edited, added or removed while the profile is loaded is routed and applied.
+#[test]
+fn tunables_files_become_records() {
+    use sf_tunables::presets::{RecordValue, TUNABLE_KIND, TunableRecord};
+
+    struct Kinds;
+    impl ContentAdapter for Kinds {
+        fn name(&self) -> &'static str {
+            "kinds"
+        }
+        fn register_kinds(&self, db: &mut RecordDb) {
+            db.register_serde::<TunableRecord>(TUNABLE_KIND).unwrap();
+        }
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let mods = tmp.path().join("mods");
+    for m in ["a", "b"] {
+        write_mod(&mods, m, "x.ron", r#"[define(kind: "sf.tunable", id: "kite.tail", value: (value: 1))]"#);
+        std::fs::create_dir_all(mods.join(m).join("data/tunables/deep")).unwrap();
+    }
+    let file = |m: &str, name: &str| mods.join(m).join("data/tunables").join(name);
+    std::fs::write(file("a", "kite.toml"), "kite.pull = 4 # a's\nkite.tail = 2\nkite.turns = 9\n").unwrap();
+    std::fs::write(file("b", "deep/any name.toml"), "# mine\nkite.pull = 5.5 # b's\nkite.turns 9\n").unwrap();
+    std::fs::write(file("b", "readme.txt"), "not read").unwrap();
+
+    let adapters: [&dyn ContentAdapter; 3] = [&Kinds, &Pack, &NativeRecords];
+    let repo = ModRepository::scan(std::slice::from_ref(&mods), &adapters);
+    let mut loaded = load_profile(&repo, &Profile::new("p", ["base", "a", "b"].map(id)), &adapters, &API);
+    let get = |l: &LoadedProfile, name: &str| l.records.get::<TunableRecord>(&RecordId::new(name)).cloned();
+    let pull = get(&loaded, "kite.pull").unwrap();
+    let expected = TunableRecord { value: RecordValue::Float(5.5), source: "b's".into(), at: "tunables/deep/any name.toml:2".into() };
+    assert_eq!(pull, expected, "the later mod's file");
+    assert_eq!(get(&loaded, "kite.turns").unwrap().value, RecordValue::Int(9), "its bad line does not hide the earlier mod's value");
+    assert_eq!(get(&loaded, "kite.tail").unwrap().value, RecordValue::Int(1), "load order counts over file type");
+    let skipped: Vec<_> = loaded.report.issues.iter().filter(|i| matches!(i.kind, IssueKind::SkippedLine { .. })).collect();
+    assert_eq!((skipped.len(), skipped[0].severity(), &skipped[0].mod_id), (1, Severity::Warning, &Some(id("b"))));
+    assert_eq!(skipped[0].kind.to_string(), "record file tunables/deep/any name.toml:3: expected `name = value`");
+
+    let step = |l: &mut LoadedProfile, path: &str, owner: &str| {
+        let (next, changes) = l.vfs.rebuild(&|_| true).unwrap();
+        assert_eq!(l.route(&changes).records, [(id(owner), VfsPath::new(path).unwrap())]);
+        l.reload_records(Arc::new(next), &adapters);
+    };
+    std::fs::write(file("a", "kite.toml"), "kite.pull = 4 # a's\nkite.turns = 12\n").unwrap();
+    step(&mut loaded, "tunables/kite.toml", "a");
+    assert_eq!(get(&loaded, "kite.turns").unwrap().value, RecordValue::Int(12));
+    std::fs::write(file("b", "new.toml"), "kite.new = true").unwrap();
+    step(&mut loaded, "tunables/new.toml", "b");
+    assert_eq!(get(&loaded, "kite.new").unwrap().value, RecordValue::Bool(true));
+    std::fs::remove_file(file("b", "new.toml")).unwrap();
+    step(&mut loaded, "tunables/new.toml", "b");
+    assert_eq!(get(&loaded, "kite.new"), None);
+}

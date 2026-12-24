@@ -86,6 +86,12 @@ pub const SHARED_REVEAL: Def<bool> = gameplay(
     Source::Guess,
 );
 
+/// `map.cover.enabled`: [`MapParams::cover_enabled`].
+pub const COVER_ENABLED: Def<bool> = presentation(
+    def!(bool "map.cover.enabled" = true)
+        .help("The map covers the land nobody explored; off shows all of it and changes nothing of what was explored"),
+);
+
 /// `map.screen.max_magnify`: [`MapParams::max_magnify`].
 pub const MAX_MAGNIFY: Def<f32> = presentation(
     def!(float "map.screen.max_magnify" = 4.0)
@@ -158,6 +164,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &PINS_MAX,
     &PINS_TRACKED_MAX,
     &SHARED_REVEAL,
+    &COVER_ENABLED,
     &MAX_MAGNIFY,
     &LABEL_GAP_PX,
     &RESIDENT_TILES,
@@ -179,6 +186,7 @@ pub struct MapParams {
     pub pins_max: u32,
     pub pins_tracked_max: u32,
     pub shared_reveal: bool,
+    pub cover_enabled: bool,
     pub max_magnify: f32,
     pub label_gap_px: f32,
     pub resident_tiles: u32,
@@ -200,6 +208,7 @@ impl Default for MapParams {
             pins_max: PINS_MAX.default_value(),
             pins_tracked_max: PINS_TRACKED_MAX.default_value(),
             shared_reveal: SHARED_REVEAL.default_value(),
+            cover_enabled: COVER_ENABLED.default_value(),
             max_magnify: MAX_MAGNIFY.default_value(),
             label_gap_px: LABEL_GAP_PX.default_value(),
             resident_tiles: RESIDENT_TILES.default_value(),
@@ -231,6 +240,7 @@ impl MapParams {
             pins_max: n(&PINS_MAX)?,
             pins_tracked_max: n(&PINS_TRACKED_MAX)?,
             shared_reveal: store.read(store.id_of(&SHARED_REVEAL)?),
+            cover_enabled: store.read(store.id_of(&COVER_ENABLED)?),
             max_magnify: f(&MAX_MAGNIFY)?,
             label_gap_px: f(&LABEL_GAP_PX)?,
             resident_tiles: n(&RESIDENT_TILES)?,

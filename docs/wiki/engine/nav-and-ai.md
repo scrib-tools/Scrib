@@ -332,6 +332,10 @@ and a line in `drive_tests.rs` `what_waits_for_a_cause_does_not_run`, which read
 Resources and console commands only; gizmos behind feature `debug`. No Bevy navmesh crate (surveyed in the spec).
 
 ## Switches and counters
+- **AI off**: console `ai.run [on|off]` (`tai`) turns `AiThinking` on the fixed tick (`sf_ai_bevy/src/think.rs`). Every set that senses, decides
+  or steers is in `AiThinkSystems` (one run condition; order nothing against it): a new AI set or drive joins it with `.in_set`. In the
+  game: directives, wander, reactions, greetings, activities, lamps, errands, gestures, door passes, tier 0. Outside: slot uses (who sits
+  down sits; an approach whose claim lapses picks again), script orders, link crossings in their move, head tracking. console.md "AI off".
 `nav.stats` (tiles per class, polys, MiB, queue/tick stats, and a `ring` part: pending, empty, unbaked, waiting, building, built, failed, loaded, dropped, last ms),
 `nav.draw tiles|paths|links|off` (outlines along the detail mesh, `TileGeometry::for_each_edge`; `links` = variable `nav.draw.links`,
 the generated links and why there is none elsewhere, `sf_nav_bevy/src/link_view.rs`, levels only: the host gives `NavLinkReports`,

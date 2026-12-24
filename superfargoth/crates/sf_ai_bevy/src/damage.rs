@@ -46,7 +46,7 @@ pub(crate) fn source_target(perceivable: Option<&Perceivable>, actor: Option<&Ai
 /// Adds [`AiDamaged`] and [`apply_damage`] in [`AiPerceptionSystems::Damage`] (called by the sight plugin).
 pub(crate) fn add(app: &mut App) {
     app.add_message::<AiDamaged>()
-        .configure_sets(FixedUpdate, AiPerceptionSystems::Damage.after(AiPerceptionSystems::Hearing))
+        .configure_sets(FixedUpdate, AiPerceptionSystems::Damage.in_set(crate::AiThinkSystems).after(AiPerceptionSystems::Hearing))
         .add_systems(FixedUpdate, apply_damage.in_set(AiPerceptionSystems::Damage).run_if(crate::rest::any::<AiDamaged>));
 }
 

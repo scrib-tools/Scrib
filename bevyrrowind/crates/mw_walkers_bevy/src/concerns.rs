@@ -63,7 +63,12 @@ pub(crate) fn discover(
 }
 
 /// This tick's world changes, into the AI's inbox.
-fn forward_changes(mut changes: MessageReader<WorldChanged>, mut inbox: ResMut<AiConcernInbox>) {
+fn forward_changes(mut changes: MessageReader<WorldChanged>, mut inbox: ResMut<AiConcernInbox>, thinking: Option<Res<sf_ai_bevy::AiThinking>>) {
+    if thinking.is_some_and(|t| !t.0) {
+        // Nobody notices what happens meanwhile, nor later.
+        changes.clear();
+        return;
+    }
     for c in changes.read() {
         inbox.push(c.0, None);
     }

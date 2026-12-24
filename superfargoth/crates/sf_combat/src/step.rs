@@ -1082,6 +1082,9 @@ fn land<R: CombatRules + ?Sized>(
             sw.landed.push((p.hit, did));
         }
         if !a.fighter.dead() {
+            if a.fight.keeps_health {
+                outcome.attacker.health = outcome.attacker.health.max(0.0);
+            }
             a.fighter.vitals.apply(outcome.attacker);
         }
     }
@@ -1091,6 +1094,9 @@ fn land<R: CombatRules + ?Sized>(
     }
     let victim = &mut units[p.defender];
     let poise_before = victim.fighter.vitals.poise;
+    if victim.fight.keeps_health {
+        outcome.defender.health = outcome.defender.health.max(0.0);
+    }
     victim.fighter.vitals.apply(outcome.defender);
     let guard = match (outcome.guarded, outcome.guard_break) {
         (false, _) => GuardResult::Unguarded,

@@ -9,6 +9,7 @@ license.workspace = true
 doctest = false
 
 [dependencies]
+serde.workspace = true
 sf_tunables.workspace = true
 thiserror.workspace = true
 

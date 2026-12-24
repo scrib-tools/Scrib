@@ -139,6 +139,7 @@ pub const WATER_UNDERWATER_SKY_FILL: Def<f32> = def!(float "water.underwater.sky
 /// `water.underwater.post`: [`WaterMediumSettings::post`], the underwater post (U3) on a camera fully
 /// under the water. Not in [`crate::TUNABLES`]: the host drives the field from its A/B switches
 /// (`--off underwater`), so a live binding would fight them.
+// tunables: not in the catalog (the host's `--off underwater` switch drives it, a stored value would fight that)
 pub const WATER_UNDERWATER_POST: Def<bool> = def!(bool "water.underwater.post" = true)
     .help("Draw the underwater post on a camera fully under the water; off = drawn as above the water (an A/B)")
     .source(Source::Owner("2026-11-17: underwater pass, water.md \"Underwater\" Plan"))

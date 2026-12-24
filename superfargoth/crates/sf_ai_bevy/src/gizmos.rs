@@ -39,6 +39,7 @@ const TEXT_LIFT: f32 = 2.1;
 const RING_RADIUS: f32 = 0.55;
 
 pub(crate) fn add(app: &mut App) {
+    // tunables: not in the catalog (console switch of a debug overlay, for one session)
     let var = app.add_console_var(VarSpec::bool("ai.gizmos", true).help("Draw the selected AI actor's plan overlay"));
     crate::perception_gizmos::add(app);
     app.insert_resource(AiGizmoVar(var))

@@ -1,0 +1,23 @@
+{
+  "source": "superfargoth/docs/specs/frame-budget.md sections 1 and 2, High: the owner's floors (2026-12-21) and the budget column; the untimed line has no gate",
+  "gates": [
+    {"gate": "max_frame_stat", "stat": "median", "ms": 16.7},
+    {"gate": "max_frame_stat", "stat": "p99", "ms": 20.0},
+    {"gate": "max_sum", "line": "Main pass", "counters": ["render/main_opaque_pass_3d/elapsed_gpu"], "stat": "median", "max": 4.0},
+    {"gate": "max_sum", "line": "DLSS Super Resolution", "counters": ["render/dlss_super_resolution/elapsed_gpu"], "stat": "median", "max": 2.1},
+    {"gate": "max_sum", "line": "Depth prepass", "counters": ["render/early prepass/elapsed_gpu"], "stat": "median", "max": 0.75},
+    {"gate": "max_sum", "line": "Transmissive", "counters": ["render/main_transmissive_pass_3d/elapsed_gpu"], "stat": "median", "max": 0.4},
+    {"gate": "max_sum", "line": "Sky light", "counters": ["render/sky_visibility/elapsed_gpu"], "stat": "median", "max": 0.9},
+    {"gate": "max_sum", "line": "Sun visibility", "counters": ["render/sun_visibility/elapsed_gpu"], "stat": "median", "max": 0.5},
+    {"gate": "max_sum", "line": "Clouds", "counters": ["render/clouds_composite/elapsed_gpu", "render/clouds_fog_light/elapsed_gpu", "render/clouds_irradiance/elapsed_gpu", "render/clouds_resolve/elapsed_gpu", "render/clouds_shadow/elapsed_gpu", "render/clouds_trace/elapsed_gpu"], "stat": "median", "max": 0.9},
+    {"gate": "max_sum", "line": "Atmosphere and fog", "counters": ["render/atmosphere_luts/elapsed_gpu", "render/atmosphere_environment/elapsed_gpu", "render/atmos_froxel_inject/elapsed_gpu", "render/atmos_froxel_integrate/elapsed_gpu", "render/render_sky/elapsed_gpu"], "stat": "median", "max": 0.8},
+    {"gate": "max_sum", "line": "Water", "counters": ["render/water_caustics/elapsed_gpu", "render/water_velocity/elapsed_gpu", "render/water_fft/elapsed_gpu", "render/water_sspr/elapsed_gpu", "render/water_snapshot/elapsed_gpu", "render/water_mips/elapsed_gpu", "render/surface_trail/elapsed_gpu"], "stat": "median", "max": 1.0},
+    {"gate": "max_sum", "line": "Post", "counters": ["render/ssao/elapsed_gpu", "render/bloom/elapsed_gpu", "render/tonemapping/elapsed_gpu", "render/upscaling/elapsed_gpu"], "stat": "median", "max": 0.85},
+    {"gate": "max_rest", "line": "Passes without a line", "suffix": "/elapsed_gpu", "stat": "median", "max": 0.65},
+    {"gate": "max_sum", "line": "Main thread: PostUpdate", "counters": ["stage/main/post_update"], "stat": "median", "max": 3.5},
+    {"gate": "max_sum", "line": "Main thread: fixed step", "counters": ["stage/main/fixed_main_loop"], "stat": "median", "max": 1.0},
+    {"gate": "max_sum", "line": "Main thread: Update", "counters": ["stage/main/update"], "stat": "median", "max": 1.5},
+    {"gate": "max_sum", "line": "Main thread: PreUpdate", "counters": ["stage/main/pre_update"], "stat": "median", "max": 0.4},
+    {"gate": "max_sum", "line": "Main thread: First and Last", "counters": ["stage/main/first", "stage/main/last"], "stat": "median", "max": 0.9}
+  ]
+}

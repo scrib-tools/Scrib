@@ -9,13 +9,13 @@ use bevy_app::App;
 use bevy_ecs::prelude::*;
 use bevy_math::Vec3;
 use bevy_transform::components::Transform;
-use sf_ai_bevy::AiSightPlugin;
+use sf_ai_bevy::{AiSightPlugin, AiThinking};
 use sf_anim::fixtures::{biped, gait};
 use sf_anim::{ClipRules, CookSettings, Event, cook_clip};
 use sf_anim_bevy::{AnimAsset, AnimLod, AnimTier, Animator, SfAnimPlugin};
 use sf_anim_graph::{CompileSource, compile_str};
 use sf_bake::ProductKey;
-use sf_controller_bevy::{Held, Mover};
+use sf_controller_bevy::{Held, MoveIntent, Mover};
 use sf_ids::GameInstant;
 use sf_interaction_bevy::{ActiveUse, Furniture, PieceState};
 use sf_physics_bevy::ImpactOnCharacter;
@@ -24,7 +24,7 @@ use sf_sky_bevy::GameClock;
 use sf_world::PlacementId;
 
 use super::activity_tests::{demote, mortal, promote};
-use super::drive_tests::Floor;
+use super::drive_tests::{Floor, Thinks};
 use super::lead_in_tests::{OPEN_MIN, PULL, PUSH, UNTIL_MIN, chair_at, holds_claim, setup, spawn_user_with};
 use super::slot_use_tests::{HZ, LOOP, using};
 use crate::physics::KNOCKDOWN_IMPULSE;
@@ -170,6 +170,71 @@ fn a_body_taken_while_it_moves_its_chair_keeps_nothing_of_it() {
             }
         }
     }
+}
+
+/// `ai.run off` while it pulls its chair out: the piece comes to rest, and so does its body, with nobody left to steer it.
+#[test]
+fn a_body_stands_once_its_chair_is_out_though_nobody_thinks() {
+    let (mut app, _, npc, _) = stage();
+    until_moving(&mut app, npc, MOVES[0].0, 12);
+    app.world_mut().resource_mut::<Thinks>().0 = false;
+    assert!((0..10 * HZ).any(|_| {
+        app.update();
+        !runs(&app, npc, MOVES[0].0)
+    }), "the chair is never out");
+    for _ in 0..HZ {
+        app.update();
+    }
+    assert_eq!(app.world().get::<MoveIntent>(npc).unwrap().0.desired_velocity, Vec3::ZERO);
+    let at = app.world().get::<Mover>(npc).unwrap().loco.position;
+    for _ in 0..HZ {
+        app.update();
+    }
+    let slid = app.world().get::<Mover>(npc).unwrap().loco.position.delta_f32(at).length();
+    assert!(slid < 0.01, "it slid {slid} m");
+}
+
+/// `ai.run off` for longer than a stuck walk may last, once its chair is out: it stands where it is and does not get into the
+/// seat from there. On again, it walks round the chair and sits.
+#[test]
+fn a_body_waits_behind_its_chair_while_nobody_thinks_and_then_walks_round_it() {
+    let (mut app, _, npc, _) = stage();
+    let think = |app: &mut App, on: bool| {
+        app.world_mut().resource_mut::<Thinks>().0 = on;
+        app.insert_resource(AiThinking(on));
+    };
+    let at = |app: &App| app.world().get::<Mover>(npc).unwrap().loco.position;
+    until_moving(&mut app, npc, MOVES[0].0, 12);
+    think(&mut app, false);
+    assert!((0..10 * HZ).any(|_| {
+        app.update();
+        !runs(&app, npc, MOVES[0].0)
+    }), "the chair is never out");
+    for _ in 0..HZ {
+        app.update();
+    }
+    let stood = at(&app);
+    for _ in 0..10 * HZ {
+        app.update();
+        assert_eq!(using(&app, npc), None, "it sat down with nobody thinking");
+    }
+    let slid = at(&app).delta_f32(stood).length();
+    assert!(slid < 0.01, "it went {slid} m");
+    assert!(app.world().get::<WalkerSlotUse>(npc).is_some_and(|u| u.round_intent().is_some()), "its way round is kept");
+
+    think(&mut app, true);
+    let mut walked = 0.0_f32;
+    let mut was = stood;
+    assert!((0..20 * HZ).any(|_| {
+        app.update();
+        let now = at(&app);
+        if app.world().get::<WalkerSlotUse>(npc).is_some_and(|u| u.round_intent().is_some()) {
+            walked += now.delta_f32(was).length();
+        }
+        was = now;
+        using(&app, npc).is_some()
+    }), "it never sat");
+    assert!(walked > 0.5, "it sat after {walked} m round the chair");
 }
 
 /// The hands' and the trunk's reach goes with the walker's hand feed, whatever the body was at: here a plain `UseNear` sitter's, set on the

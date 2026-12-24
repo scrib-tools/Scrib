@@ -3,12 +3,13 @@
 //! "Values: layers". `sf_console` re-exports it as its variable store (`Vars`, `Var`, `VarId`,
 //! `VarSpec`).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 
 use thiserror::Error;
 
 use crate::meta::{Group, Lifetime, Meta, Net, Scope, Source, Unit};
+use crate::presets::HeldRecord;
 use crate::value::{ArgKind, Value};
 
 /// Layers a value can be set on, weakest first (UE `ECVF_SetBy*`). Each tunable holds one
@@ -20,7 +21,11 @@ pub enum SetBy {
     /// The registered default.
     #[default]
     Default,
-    /// A mod's record (load order: the later mod wins).
+    /// What the game's own content says in its own format (a class record, a game setting), handed over by game
+    /// code: under a mod's record, so removing the record gives this value back.
+    Content,
+    /// A mod's record (load order: the later mod wins). It is in effect over a `Preset` value whose
+    /// record comes from an earlier mod ([`Tunables::set_ordered`]).
     Mod,
     /// The level a preset driver wrote.
     Preset,
@@ -36,8 +41,9 @@ pub enum SetBy {
 
 impl SetBy {
     /// Every layer, weakest first.
-    pub const ALL: [SetBy; 7] = [
+    pub const ALL: [SetBy; 8] = [
         SetBy::Default,
+        SetBy::Content,
         SetBy::Mod,
         SetBy::Preset,
         SetBy::User,
@@ -53,6 +59,7 @@ impl SetBy {
     pub fn describe(self) -> &'static str {
         match self {
             SetBy::Default => "default",
+            SetBy::Content => "content",
             SetBy::Mod => "mod",
             SetBy::Preset => "preset",
             SetBy::User => "config",
@@ -267,6 +274,8 @@ impl Spec {
 pub struct Layer {
     pub value: Value,
     pub note: Option<String>,
+    /// Where the mod whose record this is stands in the load order; `None`: no record, or not known.
+    pub mod_order: Option<u32>,
 }
 
 /// A registered tunable.
@@ -274,7 +283,7 @@ pub struct Layer {
 pub struct Tunable {
     spec: Spec,
     /// Indexed by [`SetBy`]; `Default` is never stored here (it is `spec.default`).
-    layers: [Option<Layer>; 7],
+    layers: [Option<Layer>; 8],
     value: Value,
     set_by: SetBy,
     generation: u64,
@@ -331,9 +340,31 @@ impl Tunable {
             .and_then(|l| l.note.as_deref())
     }
 
+    /// The `Mod` value, when its mod loads after `preset`, the place in the load order of the mod a
+    /// preset's value comes from: that value then gives way. Without both places the preset stands.
+    pub(crate) fn mod_over(&self, preset: Option<u32>) -> Option<&Value> {
+        let layer = self.layers[SetBy::Mod.index()].as_ref()?;
+        (layer.mod_order? > preset?).then_some(&layer.value)
+    }
+
+    /// Whether what is in effect holds back a preset's value: a stronger layer, or a later mod.
+    pub fn above_preset(&self) -> bool {
+        self.set_by > SetBy::Preset || (self.set_by == SetBy::Mod && self.layer(SetBy::Preset).is_some())
+    }
+
+    /// The layers as they rank for this tunable, weakest first.
+    fn ranked(&self) -> [SetBy; 8] {
+        let mut order = SetBy::ALL;
+        let preset = self.layers[SetBy::Preset.index()].as_ref().and_then(|l| l.mod_order);
+        if self.mod_over(preset).is_some() {
+            order.swap(SetBy::Mod.index(), SetBy::Preset.index());
+        }
+        order
+    }
+
     /// The layers that hold a value, weakest first, `Default` included.
     pub fn layers(&self) -> impl Iterator<Item = (SetBy, &Value)> {
-        SetBy::ALL
+        self.ranked()
             .into_iter()
             .filter_map(|l| self.layer(l).map(|v| (l, v)))
     }
@@ -362,7 +393,7 @@ impl Tunable {
 
     /// Recomputes the effective value from the layers; true if it changed.
     fn settle(&mut self) -> bool {
-        let (by, value) = SetBy::ALL[1..]
+        let (by, value) = self.ranked()[1..]
             .iter()
             .rev()
             .find_map(|&l| self.layers[l.index()].as_ref().map(|v| (l, &v.value)))
@@ -387,6 +418,8 @@ pub struct Tunables {
     changed: Vec<TunableId>,
     pending: Vec<bool>,
     revision: u64,
+    /// Mods' records that are not in effect, by tunable name: not registered yet, or refused.
+    pub(crate) held: BTreeMap<String, HeldRecord>,
 }
 
 /// Lowercases `name` and checks it: a lowercase letter, then letters, digits, `_`, `.`, `-`
@@ -406,7 +439,8 @@ pub fn check_name(name: &str) -> Result<String, RegisterError> {
 
 impl Tunables {
     /// Registers a tunable: checks the name (lowercased), that it is new, and that the
-    /// default fits the kind.
+    /// default fits the kind. A mod's record that came first ([`crate::presets::apply_mod_values`]) is in
+    /// effect at once.
     pub fn register(&mut self, mut spec: Spec) -> Result<TunableId, RegisterError> {
         spec.name = check_name(&spec.name)?;
         if self.by_name.contains_key(&spec.name) {
@@ -420,6 +454,7 @@ impl Tunables {
         }
         let id = TunableId(u32::try_from(self.list.len()).map_err(|_| RegisterError::Full)?);
         self.by_name.insert(spec.name.clone(), id);
+        let held = self.held.remove(&spec.name);
         self.list.push(Tunable {
             value: spec.default.clone(),
             spec,
@@ -428,7 +463,16 @@ impl Tunables {
             generation: 0,
         });
         self.pending.push(false);
+        if let Some(held) = held {
+            held.retry(self, id);
+        }
         Ok(id)
+    }
+
+    /// Why each mod's record that is not in effect isn't, by tunable name: no such tunable, or a value its
+    /// kind refuses. Once every plugin has registered its tunables these are mistakes to report.
+    pub fn refused_records(&self) -> impl Iterator<Item = &str> {
+        self.held.values().map(HeldRecord::why)
     }
 
     /// Finds a tunable by name (case-insensitive).
@@ -490,6 +534,20 @@ impl Tunables {
         layer: SetBy,
         note: Option<String>,
     ) -> Result<SetOutcome, String> {
+        self.set_ordered(id, value, layer, note, None)
+    }
+
+    /// [`Tunables::set_noted`] for a value from a mod's record, with the mod's place in the load order. It
+    /// decides between the `Mod` and `Preset` layers: a `Mod` value is in effect over the `Preset` value of
+    /// an earlier mod, whichever was set first. A value without a place never moves.
+    pub fn set_ordered(
+        &mut self,
+        id: TunableId,
+        value: Value,
+        layer: SetBy,
+        note: Option<String>,
+        mod_order: Option<u32>,
+    ) -> Result<SetOutcome, String> {
         no_default(layer)?;
         let kind = &self.var(id).spec.kind;
         let value = match (kind, value) {
@@ -501,7 +559,7 @@ impl Tunables {
         if !kind.accepts(&value) {
             return Err(format!("expected {}, got {value}", kind.describe()));
         }
-        Ok(self.store(id, Layer { value, note }, layer))
+        Ok(self.store(id, Layer { value, note, mod_order }, layer))
     }
 
     /// Parses and sets a value typed in the console ([`SetBy::Console`]).
@@ -520,7 +578,7 @@ impl Tunables {
     ) -> Result<SetOutcome, String> {
         no_default(layer)?;
         let value = self.var(id).spec.kind.parse(text)?;
-        Ok(self.store(id, Layer { value, note: None }, layer))
+        Ok(self.store(id, Layer { value, note: None, mod_order: None }, layer))
     }
 
     /// Clears one layer (peels it): the next one down takes effect. Returns whether the
@@ -536,6 +594,9 @@ impl Tunables {
     /// Clears `layer` on every tunable (a preset driver rewriting its level, a mod unloaded).
     /// Returns how many effective values changed.
     pub fn clear_layer(&mut self, layer: SetBy) -> usize {
+        if layer == SetBy::Mod {
+            self.held.clear();
+        }
         (0..self.list.len())
             .filter(|&i| {
                 self.clear(
@@ -560,10 +621,10 @@ impl Tunables {
             SetOutcome::Changed
         } else {
             let top = self.var(id).set_by;
-            if top > layer {
-                SetOutcome::Outranked(top)
-            } else {
+            if top == layer {
                 SetOutcome::Unchanged
+            } else {
+                SetOutcome::Outranked(top)
             }
         }
     }
