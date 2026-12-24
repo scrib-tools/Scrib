@@ -127,7 +127,8 @@ fn shine(mut commands: Commands, has: Res<Belongings>, doings: Res<Doings>, held
     for (entity, _) in held.iter().filter(|(_, before)| *before != now.as_ref()) {
         match now {
             Some(shines) => _ = commands.entity(entity).insert(shines),
-            None => _ = commands.entity(entity).remove::<Shines>(),
+            // With the light the view hung on it: the next item in the hand may look the same and keep the entity.
+            None => _ = commands.entity(entity).remove::<(Shines, PointLight)>(),
         }
     }
 }

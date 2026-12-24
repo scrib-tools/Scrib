@@ -107,6 +107,33 @@ fn a_lamp_burns_in_the_hand_and_dims() {
     assert_eq!(fuel, Some(AttrValue::Float(left)), "put away, it does not burn");
 }
 
+/// Two items that look the same share the drawn thing in the hand, but not its light.
+#[test]
+fn a_dark_twin_of_the_lamp_gives_no_light() {
+    let mut content = Content::load("start").expect("the sample's files load");
+    let source = content.records.add_source("test", &[]);
+    let twin = r#"[define(kind: "sample.item", id: "test/twin", value: (
+        name: "Twin", interact: "sample/item", shape: Cylinder(radius: 0.08, height: 0.25), material: Yellow, hold: (0.4, 0.8, 0.3),
+    ))]"#;
+    let read = apply_record_file(&mut content.records, source, twin, RecordFormat::Ron).expect("the records parse");
+    assert!(read.errors.is_empty(), "{:?}", read.errors);
+    content.items = sf_sample::items(&content.records);
+    let mut run = Run::new(content);
+    run.frames(60);
+    let mut has = run.app.world_mut().resource_mut::<Belongings>();
+    let [lamp, dark] = ["sample/lamp", "test/twin"].map(|id| has.0.loadout.add(RecordId::new(id), 1, Attrs::new()).expect("room"));
+    has.hold(lamp);
+    run.frames(2);
+    let world = run.app.world_mut();
+    let held = world.query_filtered::<Entity, With<Shines>>().single(world).expect("the lamp shines");
+    // What the view does; there is none in a test.
+    world.entity_mut(held).insert(PointLight::default());
+    world.resource_mut::<Belongings>().hold(dark);
+    run.frames(2);
+    let there = run.app.world().get_entity(held).expect("it looks the same, so it stays");
+    assert!(!there.contains::<Shines>() && !there.contains::<PointLight>());
+}
+
 /// Put down, picked up, saved and loaded: the fuel is the same.
 #[test]
 fn a_used_one_stays_used_in_the_world_and_in_a_save() {
