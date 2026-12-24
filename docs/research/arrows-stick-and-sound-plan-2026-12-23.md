@@ -113,7 +113,7 @@ depth)`. Evict by `breakable::remove_broken`, never one still queued (cap at lea
 **A4** `stick` records token -> (placement, final pose) only when it placed something; the look goes in the frame its `ItemPivot` exists, or after `handoff_s` (2 s rather than 0.5).
 **Later**: a removing `Destroyed` frees arrows stuck in the broken body. The focus is one thin ray: a 2 cm shaft may be hard to aim at, test the tolerance.
 
-## D. State and what A3 and A4 need (2026-12-23, after building A1 and A2)
+## D. State and what is left (2026-12-24, after building A1 to A4)
 **Built.** A1: `sf_combat::projectile::{WorldHit, Impact, Impacts}`, `Ended.{surface, on_mover}`, `ProjectileSpec.impact`; `projectiles.ron` has no `impact` yet, so nothing changes in play.
 A2: no hold blob needed (a test shows it). `sf_physics_bevy::SMALL_STATE_OWNER` (`physics.small`, empty blob) = `DEBRIS`.
 A3 (2026-12-24): `sf_combat::stuck` (`Rest`, `over_cap`), `RPG/shot_stick.rs`, `projectiles.ron` `impact` of arrow, bolt, thrown. Where it differs from A and C:
@@ -121,8 +121,10 @@ A3 (2026-12-24): `sf_combat::stuck` (`Rest`, `over_cap`), `RPG/shot_stick.rs`, `
 - `Flying.spent` carries `impact`, `radius` and the piece as a `LooseItem`; extra properties go with it. It breaks when its condition is no number, its stack has a script's memory,
   its model has no body, or the app has no overlay or physics.
 - Over the cap the first go, but not one that `Streaming::is_pending_spawn` or whose cell is `in_flight`; `StoppedShots.over` keeps `stick` running until those have gone too.
-- What falls is `physics.small` as well. `stick.enabled` stays off until A4 is in.
+- What falls is `physics.small` as well.
 
-**A4** starts in `shot_stick::place`: there the final pose (`transform`) and `placement.id` are known; `Stopped` needs the flight's token (`Stopping::stop` has `ended.token`), and
-`follow_flights` must run after `shot_stick::stick` (no order yet). A shot may wait a few ticks for its model's front, so the look also holds while its token is queued. `FlightLook` keeps its last tick's place; `stick` leaves token -> (final pose, placement, ticks left) for looks that exist. `follow_flights` moves the look there (`prev = curr`, `curr` = final) and drops it on the first
-tick that finds the `ItemPivot`: a frame of both at one pose instead of a gap. A clear drops the entries. The focus ray is thin and has no tolerance (mw_player_bevy/src/lib.rs `focus_ray`): measure on a 2 cm shaft.
+A4 (2026-12-24): `flight_look.rs` `HeldLooks`, `mw.combat.ranged.stick.handoff_s` (2 s), `stick.enabled` on (`mw.combat.ranged.enabled` stays off). Where it differs from A and C:
+- The look takes the final pose at once, not over a tick: the `ItemPivot` spawns in the frame the item is placed, so an interpolated last step showed the arrow 0.3 m behind the item.
+- `handoff_s` counts from the placement on; the wait for the model's front does not use it up. An item taken out of the overlay before its pivot was seen ends the hold too.
+
+**Left:** A5 (arrows in bodies) and part B (sounds). The focus ray is thin and has no tolerance (mw_player_bevy/src/lib.rs `focus_ray`): measure on a 2 cm shaft.

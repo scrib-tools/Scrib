@@ -87,8 +87,11 @@ attacker as `Contact.attacker` (stand-in `Fighter` if the owner is gone, like En
 - **Stick, the thing that is left** (2026-12-24, decided by the agents, owner to confirm): `sf_combat::stuck`. `Rest::of` gives the tip: the point the sphere touched
   (`at - normal * radius`) plus `depth_m` along the flight, so no angle makes it float; what falls starts at the sphere's centre. `Rest::origin(front)` places a model by the
   measured distance from its origin to its tip. `over_cap` picks the first ones over a cap, never one whose entity is still to come (`Streaming::is_pending_spawn`, `in_flight`).
-  The game's half: `mw_rpg_bevy/src/shot_stick.rs`, one item placement a shot, `mw.combat.ranged.stick.{enabled,max}` (off, 64). Not yet: the look between the flight and the thing
-  (plan A4), arrows in bodies (A5), a breakable or door that goes from under one.
+  The game's half: `mw_rpg_bevy/src/shot_stick.rs`, one item placement a shot, `mw.combat.ranged.stick.{enabled,max}` (on under
+  `mw.combat.ranged.enabled`, which is off; 64). Not yet: arrows in bodies (plan A5), a breakable or door that goes from under one.
+- **Stick, the hand-over** (2026-12-24, decided by the agents, owner to confirm): the look of the flight outlives it (`mw_rpg_bevy/src/flight_look.rs` `HeldLooks`). It
+  stays put while the model is measured, takes the item's pose in the frame the item is placed (no last interpolated step: the item can be drawn in that same frame) and
+  goes on the first tick that finds its `ItemPivot`. It goes at once with a shot that breaks, a clear or an item that is taken, and after `stick.handoff_s` (2 s, guess).
 
 **Built, the shell:** `sf_combat_bevy/src/projectile.rs`, `SfProjectilePlugin<G>`. After `CombatSystems::Step`: `Launch` (messages `LaunchProjectile`,
 `ClearProjectiles` in), `Targets` (the host's system; runs only while something flies), `Delivery` (the step). Out: `ProjectileSpawned`, then one

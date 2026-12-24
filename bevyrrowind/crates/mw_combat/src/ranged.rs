@@ -78,7 +78,7 @@ pub const GRAVITY_MULT: Def<f32> = def!(float "mw.combat.ranged.gravity_mult" = 
     .lifetime(Lifetime::Live);
 
 /// `mw.combat.ranged.stick.enabled`: what a shot leaves where the world stops it (its projectile record's `impact`); needs [`ENABLED`] too.
-pub const STICK_ENABLED: Def<bool> = def!(bool "mw.combat.ranged.stick.enabled" = false)
+pub const STICK_ENABLED: Def<bool> = def!(bool "mw.combat.ranged.stick.enabled" = true)
     .help("Arrows, bolts and thrown weapons that miss stay in what they hit and can be taken (needs mw.combat.ranged.enabled); off: they are gone")
     .source(Source::Guess)
     .scope(Scope::Dev)
@@ -92,6 +92,15 @@ pub const STICK_MAX: Def<u32> = def!(count "mw.combat.ranged.stick.max" = 64)
     .source(Source::Guess)
     .scope(Scope::Dev)
     .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+pub const STICK_HANDOFF_S: Def<f32> = def!(float "mw.combat.ranged.stick.handoff_s" = 2.0)
+    .range(0.0, 10.0)
+    .unit(Unit::Seconds)
+    .help("How long the arrow that flew is still drawn where it stopped while the one that can be taken is not there yet; 0: it goes at once, and the other appears a moment later")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
     .lifetime(Lifetime::Live);
 
 /// The game settings of the launch speed, units/s, and what they are worth in a content without them.

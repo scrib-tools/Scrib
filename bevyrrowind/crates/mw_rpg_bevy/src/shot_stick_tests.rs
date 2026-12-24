@@ -124,75 +124,81 @@ impl Drop for Field {
     }
 }
 
+/// Streams a place with a post in it into `app` round [`here`]. `body`: models have one, once the switch it gives is on.
+fn stream(app: &mut App, body: bool) -> Arc<AtomicBool> {
+    let post = Placement {
+        id: POST,
+        base: RecordRef::new("STAT", "a_post"),
+        model: None,
+        transform: WorldTransform { pos: here(), ..WorldTransform::IDENTITY },
+        class: PlacementClass::Static,
+        flags: PlacementFlags::empty(),
+    };
+    let params = IndexParams { far_min_radius: f32::MAX, ..IndexParams::default() };
+    let (pages, _) = sf_world::build_pages(&params, vec![post], &|_| None);
+    let directory = sf_world::build_directory(ws(), &params, &pages);
+    let mut index = MemoryIndex::new();
+    index.insert(&sf_world::WorldIndex { directory, pages, stats: sf_world::IndexStats::default() });
+    let (open, shape) = (Arc::new(AtomicBool::new(true)), stick_shape());
+    let gate = open.clone();
+    let loader = move |_: &str| {
+        while !gate.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        body.then(|| shape.clone())
+    };
+    app.add_plugins((WorldStreamingPlugin { config: StreamingConfig::default() }, PhysicsPlugin::default()))
+        .insert_resource(WorldIndexSource(Arc::new(index)))
+        .insert_resource(ActiveWorldspace(Some(ws())))
+        .insert_resource(PhysicsBodySource { loader: Arc::new(loader), items: Arc::new(Items), supports: None })
+        .insert_resource(PhysicsShapeSource(Arc::new(|_: &str| None)))
+        .init_resource::<WorldOverlay>()
+        .init_resource::<ActivePlacements>()
+        .add_systems(PostStartup, (hook_placements, |mut s: ResMut<PlacementSpawners>| hook_physics(&mut s, &[PlacementClass::Dynamic])).chain());
+    let mut spawners = PlacementSpawners::default();
+    spawners.set_default(Some(Arc::new(Draw)));
+    for class in [PlacementClass::Static, PlacementClass::Dynamic] {
+        spawners.set(class, Arc::new(Draw));
+    }
+    app.insert_resource(spawners);
+    let root = WorldspaceRegistry::ensure_in(app.world_mut(), &ws()).root;
+    let (cell, transform) = to_grid(here());
+    app.world_mut().spawn((cell, transform, StreamingAnchor::visual(), FloatingOrigin, ChildOf(root)));
+    app.world_mut().spawn((cell, transform, StreamingAnchor::gameplay(), ChildOf(root)));
+    open
+}
+
 impl Field {
     /// A loaded place with a post in it, both switches on. `body`: models have one.
     fn new(body: bool) -> Self {
-        let post = Placement {
-            id: POST,
-            base: RecordRef::new("STAT", "a_post"),
-            model: None,
-            transform: WorldTransform { pos: here(), ..WorldTransform::IDENTITY },
-            class: PlacementClass::Static,
-            flags: PlacementFlags::empty(),
-        };
-        let params = IndexParams { far_min_radius: f32::MAX, ..IndexParams::default() };
-        let (pages, _) = sf_world::build_pages(&params, vec![post], &|_| None);
-        let directory = sf_world::build_directory(ws(), &params, &pages);
-        let mut index = MemoryIndex::new();
-        index.insert(&sf_world::WorldIndex { directory, pages, stats: sf_world::IndexStats::default() });
         let mut surfaces = Surfaces::default();
         let zorpstuff = surfaces.0.id("zorpstuff").0;
-        let open = Arc::new(AtomicBool::new(true));
-        let (gate, shape, db) = (open.clone(), stick_shape(), records());
-        let loader = move |_: &str| {
-            while !gate.load(Ordering::Relaxed) {
-                std::thread::sleep(Duration::from_millis(1));
-            }
-            body.then(|| shape.clone())
-        };
-
+        let db = records();
         let mut app = App::new();
         app.add_plugins((TimePlugin, TaskPoolPlugin::default(), AssetPlugin::default(), MeshPlugin))
             .init_asset::<StandardMaterial>()
-            .add_plugins((WorldStreamingPlugin { config: StreamingConfig::default() }, PhysicsPlugin::default()))
             .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)))
             .insert_resource(Time::<Fixed>::from_hz(60.0))
-            .insert_resource(WorldIndexSource(Arc::new(index)))
-            .insert_resource(ActiveWorldspace(Some(ws())))
-            .insert_resource(PhysicsBodySource { loader: Arc::new(loader), items: Arc::new(Items), supports: None })
-            .insert_resource(PhysicsShapeSource(Arc::new(|_: &str| None)))
             .insert_resource(surfaces)
             .insert_resource(CombatTuning { ranged: true, ..CombatTuning::default() })
-            .init_resource::<WorldOverlay>()
             .init_resource::<OverlayReset>()
-            .init_resource::<ActivePlacements>()
             .init_resource::<ShotsInFlight>()
             .init_resource::<Told>()
             .add_message::<ProjectileEnded>()
             .add_message::<ClearProjectiles>()
             .add_message::<CameOut>()
-            .add_systems(PostStartup, (hook_placements, |mut s: ResMut<PlacementSpawners>| hook_physics(&mut s, &[PlacementClass::Dynamic])).chain())
             .add_systems(FixedUpdate, land)
             .add_systems(Last, |mut told: MessageReader<CameOut>, mut n: ResMut<Told>| n.0 += told.read().count());
+        let open = stream(&mut app, body);
         crate::inventory::add(&mut app, Some(db.clone()));
         app.insert_resource(Rpg::new(db.clone()).unwrap()).insert_resource(ItemRecords(db));
         add(&mut app);
         app.finish();
         app.cleanup();
-        let mut spawners = PlacementSpawners::default();
-        spawners.set_default(Some(Arc::new(Draw)));
-        for class in [PlacementClass::Static, PlacementClass::Dynamic] {
-            spawners.set(class, Arc::new(Draw));
-        }
-        app.insert_resource(spawners);
-        let root = WorldspaceRegistry::ensure_in(app.world_mut(), &ws()).root;
-        let (cell, transform) = to_grid(here());
-        app.world_mut().spawn((cell, transform, StreamingAnchor::visual(), FloatingOrigin, ChildOf(root)));
-        app.world_mut().spawn((cell, transform, StreamingAnchor::gameplay(), ChildOf(root)));
         let mut field = Self { app, open, zorpstuff };
         field.until("the place is loaded", |f| f.drawn(POST) == 1);
         // Not before: the first update writes the declared values.
-        field.app.insert_resource(StickSettings { enabled: true, max: 64 });
+        field.app.insert_resource(StickSettings { enabled: true, max: 64, ..StickSettings::default() });
         field
     }
 
@@ -412,6 +418,9 @@ fn a_store_gives_the_piece_as_it_was() {
     let _ = store.add(dart.clone(), 1, said(mw_rpg::ATTR_RESTOCK, AttrValue::Int(1))).unwrap();
     assert_eq!(crate::shot::take_piece(&mut store, &dart), Ok(Some(LooseItem { health: None, ..worn(3) })));
 }
+
+#[path = "shot_handoff_tests.rs"]
+mod handoff;
 
 /// From the drawn bow of [`crate::shot_tests`] on.
 mod bow {

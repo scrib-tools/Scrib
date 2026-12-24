@@ -12,7 +12,9 @@
 //!   small ([`SMALL_STATE_OWNER`]): feet and later shots pass them. Not owned by anybody, and `Ephemeral` like a spill.
 //! - **Cap**: `mw.combat.ranged.stick.max` over all places, by the number in the [`MARK`] blob, so it survives a load. One whose
 //!   entity is still to come (its model or its cell loads) is not removed before it is there: it would come back as a ghost.
-//! - **Clear** (another place, a load): what is queued is gone, as the flights are.
+//! - **Hand-over**: the arrow drawn in the air stays until the item is drawn ([`HeldLooks`]), at most `mw.combat.ranged.stick.handoff_s`
+//!   once it is placed. One that leaves nothing after all takes its look along on that tick.
+//! - **Clear** (another place, a load): what is queued is gone, as the flights are, and every held look with it.
 
 use std::collections::BTreeMap;
 use std::sync::PoisonError;
@@ -26,11 +28,12 @@ use bevy_transform::components::Transform;
 use mw_combat::ranged;
 use mw_interaction::{LooseItem, spill_draw};
 use mw_player_bevy::combat::CombatTuning;
+use sf_action::ClockTime;
 use sf_combat::projectile::{Ended, Impacts};
 use sf_combat::stuck::{Rest, over_cap};
 use sf_controller::{SurfaceId, SurfaceNames};
 use sf_controller_bevy::Surfaces;
-use sf_coords::WorldTransform;
+use sf_coords::{WorldPos, WorldTransform};
 use sf_physics_bevy::{PhysicsBodySource, SMALL_STATE_OWNER};
 use sf_records::RecordId;
 use sf_tunables_bevy::TunablesAppExt;
@@ -38,6 +41,7 @@ use sf_world::{PlacementId, PlacementOverlay, ResetClass, WorldspaceId};
 use sf_world_bevy::{ActiveWorldspace, OverlayReset, Streaming, WorldOverlay};
 
 use crate::breakable::{lay_loose, place_loose, remove_broken, spawn_live};
+use crate::flight_look::{FlightLook, HeldLooks};
 use crate::inventory::ItemRecords;
 
 /// The overlay owner of a shot's mark: its number, `u64` LE, one more than the highest in the world.
@@ -45,15 +49,27 @@ use crate::inventory::ItemRecords;
 pub(crate) const MARK: &str = "mw.shot";
 
 /// The live values of `mw.combat.ranged.stick.*`.
-#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct StickSettings {
     pub enabled: bool,
     pub max: u32,
+    pub handoff_s: f32,
+}
+
+impl StickSettings {
+    /// How many ticks a look waits for its item; 0 only for no time at all.
+    fn handoff(self) -> u32 {
+        ClockTime::from_secs(self.handoff_s).0.div_ceil(ClockTime::TICK.0)
+    }
 }
 
 impl Default for StickSettings {
     fn default() -> Self {
-        Self { enabled: ranged::STICK_ENABLED.default_value(), max: ranged::STICK_MAX.default_value() }
+        Self {
+            enabled: ranged::STICK_ENABLED.default_value(),
+            max: ranged::STICK_MAX.default_value(),
+            handoff_s: ranged::STICK_HANDOFF_S.default_value(),
+        }
     }
 }
 
@@ -71,6 +87,8 @@ pub struct Spent {
 /// A shot that stays, on its way to its placement.
 #[derive(Clone, Debug)]
 struct Stopped {
+    /// Its flight's.
+    token: u64,
     ammo: RecordId,
     piece: LooseItem,
     rest: Rest,
@@ -83,6 +101,15 @@ enum Front {
     Meters(f32),
     /// It has no body.
     NoBody,
+}
+
+/// What became of a shot on its way.
+enum Fate {
+    /// Its model is not measured yet.
+    Waits,
+    /// Broken for want of something.
+    Breaks,
+    Lies(PlacementId, WorldPos),
 }
 
 /// The shots that wait for [`stick`] (host state, not saved: a load clears them as it does the flights).
@@ -104,12 +131,14 @@ impl StoppedShots {
 }
 
 pub(crate) fn add(app: &mut App) {
+    crate::flight_look::add(app);
     app.init_resource::<StickSettings>().init_resource::<StoppedShots>().add_systems(
         FixedUpdate,
-        stick.after(crate::shot::land).run_if(|stopped: Res<StoppedShots>| stopped.waits()),
+        stick.after(crate::shot::land).before(crate::flight_look::follow_flights).run_if(|stopped: Res<StoppedShots>| stopped.waits()),
     );
     let _ = app.add_tunable(&ranged::STICK_ENABLED).bind_resource(|s: &mut StickSettings, v| s.enabled = v);
     let _ = app.add_tunable(&ranged::STICK_MAX).bind_resource(|s: &mut StickSettings, v| s.max = v);
+    let _ = app.add_tunable(&ranged::STICK_HANDOFF_S).bind_resource(|s: &mut StickSettings, v| s.handoff_s = v);
 }
 
 /// Both switches are on.
@@ -119,20 +148,23 @@ fn on(settings: StickSettings, tuning: Option<&CombatTuning>) -> bool {
 
 /// What [`crate::shot::land`] hands a shot over with.
 #[derive(SystemParam)]
-pub(crate) struct Stopping<'w> {
+pub(crate) struct Stopping<'w, 's> {
     settings: Res<'w, StickSettings>,
     tuning: Option<Res<'w, CombatTuning>>,
     surfaces: Option<Res<'w, Surfaces>>,
     active: Option<Res<'w, ActiveWorldspace>>,
     stopped: ResMut<'w, StoppedShots>,
+    looks: Query<'w, 's, &'static FlightLook>,
+    held: ResMut<'w, HeldLooks>,
 }
 
-impl Stopping<'_> {
-    /// Every shot on its way is gone.
+impl Stopping<'_, '_> {
+    /// Every shot on its way is gone, and what is still seen of one that lies.
     pub(crate) fn clear(&mut self) {
         if self.stopped.waits() {
             self.stopped.queue.clear();
         }
+        self.held.clear();
     }
 
     /// The shot of `ammo` `ended`: if the world keeps it, it is placed next.
@@ -143,7 +175,10 @@ impl Stopping<'_> {
         let surface = self.surfaces.as_ref().map_or(SurfaceNames::DEFAULT, |s| s.0.name(SurfaceId(ended.surface)));
         let Some(rest) = Rest::of(&spent.impact, ended, spent.radius, surface, spill_draw(ended.token, 0, 0)) else { return };
         let (Some(piece), Some(worldspace)) = (spent.piece, self.active.as_ref().and_then(|a| a.0.clone())) else { return };
-        self.stopped.queue.push(Stopped { ammo: ammo.clone(), piece, rest, worldspace });
+        if self.settings.handoff() > 0 && self.looks.iter().any(|l| l.token == ended.token) {
+            self.held.hold(ended.token);
+        }
+        self.stopped.queue.push(Stopped { token: ended.token, ammo: ammo.clone(), piece, rest, worldspace });
     }
 }
 
@@ -153,28 +188,40 @@ pub(crate) fn stick(world: &mut World) {
     let mut stopped = std::mem::take(&mut *world.resource_mut::<StoppedShots>());
     if on(settings, world.get_resource::<CombatTuning>()) {
         let max = settings.max as usize;
-        stopped.queue.retain(|shot| max > 0 && !place(world, &mut stopped.fronts, shot));
+        stopped.queue.retain(|shot| {
+            let fate = if max > 0 { place(world, &mut stopped.fronts, shot) } else { Fate::Breaks };
+            let mut held = world.resource_mut::<HeldLooks>();
+            match fate {
+                Fate::Waits => return true,
+                Fate::Breaks => held.let_go(shot.token),
+                Fate::Lies(id, at) => held.hand_over(shot.token, id, at, shot.rest.dir, settings.handoff()),
+            }
+            false
+        });
         stopped.over = remove_first(world, max);
     } else {
-        stopped.queue.clear();
+        let mut held = world.resource_mut::<HeldLooks>();
+        stopped.queue.drain(..).for_each(|shot| held.let_go(shot.token));
         stopped.over = false;
     }
     *world.resource_mut::<StoppedShots>() = stopped;
 }
 
-/// `shot` is in the world, or broken for want of something; `false`: its model is not measured yet.
-fn place(world: &mut World, fronts: &mut BTreeMap<String, Front>, shot: &Stopped) -> bool {
+/// Puts `shot` in the world, if it can.
+fn place(world: &mut World, fronts: &mut BTreeMap<String, Front>, shot: &Stopped) -> Fate {
     let (Some(db), Some(bodies), Some(overlay)) =
         (world.get_resource::<ItemRecords>().map(|r| r.0.clone()), world.get_resource::<PhysicsBodySource>(), world.get_resource::<WorldOverlay>())
     else {
-        return true;
+        return Fate::Breaks;
     };
-    let Some(model) = mw_world::source::resolve_base(&db, shot.ammo.as_str()).and_then(|b| sf_vfs::VfsPath::new(&b.model?).ok()) else { return true };
+    let Some(model) = mw_world::source::resolve_base(&db, shot.ammo.as_str()).and_then(|b| sf_vfs::VfsPath::new(&b.model?).ok()) else {
+        return Fate::Breaks;
+    };
     let front = match front_of(fronts, bodies, model.as_str()) {
-        Front::Loading(_) => return false,
+        Front::Loading(_) => return Fate::Waits,
         Front::NoBody => {
             info!("shot: {} breaks: {model} has no body, so it could not be taken", shot.ammo);
-            return true;
+            return Fate::Breaks;
         }
         Front::Meters(front) => *front,
     };
@@ -185,7 +232,7 @@ fn place(world: &mut World, fronts: &mut BTreeMap<String, Front>, shot: &Stopped
     let placement = {
         let mut overlay = overlay.0.write().unwrap_or_else(PoisonError::into_inner);
         let number = marks(&overlay).map(|(n, _)| n).max().map_or(0, |n| n + 1);
-        let Some(placement) = put(&mut overlay, &db, &shot.worldspace, &shot.ammo, &shot.piece, transform) else { return true };
+        let Some(placement) = put(&mut overlay, &db, &shot.worldspace, &shot.ammo, &shot.piece, transform) else { return Fate::Breaks };
         overlay.set_state(placement.id, SMALL_STATE_OWNER, Vec::new());
         overlay.set_state(placement.id, MARK, number.to_le_bytes().to_vec());
         if let Some(reset) = world.get_resource::<OverlayReset>() {
@@ -194,8 +241,9 @@ fn place(world: &mut World, fronts: &mut BTreeMap<String, Front>, shot: &Stopped
         placement
     };
     info!("shot: {} {} as {:032x}", shot.ammo, if shot.rest.stuck { "sticks" } else { "falls" }, placement.id.0);
+    let fate = Fate::Lies(placement.id, placement.transform.pos);
     spawn_live(world, &shot.worldspace, vec![placement]);
-    true
+    fate
 }
 
 /// [`Front`] of `model` as far as it is known now; the first time asks for it.
