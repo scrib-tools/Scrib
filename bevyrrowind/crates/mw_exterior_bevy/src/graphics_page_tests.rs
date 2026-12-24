@@ -132,7 +132,7 @@ fn picks_apply_live_and_rows_follow_the_drivers() {
         let sf_ui_screens::OptionKind::Choice(options) = &overall.kind else { panic!("choice") };
         let labels: Vec<&str> = options.iter().map(|(_, l)| l.as_str()).collect();
         assert_eq!(labels, ["Extremely Low", "Low", "Medium", "High", "Ultra", "Custom"]);
-        assert_eq!(page.rows[2].label, "Shadows");
+        assert_eq!(model.row("sg.shadows").expect("shadows").label, "Shadows");
     }
     assert_eq!(row(&mut app, tp::GRAPHICS_PRESET.name()), ("high".into(), true), "the run's level, restart badge");
     for (key, restart) in [
