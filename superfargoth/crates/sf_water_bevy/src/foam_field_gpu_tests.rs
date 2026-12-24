@@ -614,7 +614,7 @@ fn the_contact_foam_is_still_there_in_the_carried_arm() {
     }
     // In order: made in place, then handed over to the carried foam, then the amount cuts the texture.
     let at = |s: &str| src.find(s).unwrap_or_else(|| panic!("{s}"));
-    assert!(at(contact[1]) < at(contact[3]) && at(contact[3]) < at(contact[6]) && at(contact[6]) < at("let amount = saturate(foam * water.foam_look4.z);"));
+    assert!(at(contact[1]) < at(contact[3]) && at(contact[3]) < at(contact[6]) && at(contact[6]) < at("var amount = saturate(foam * water.foam_look4.z);"));
     // The surf uniform's contact switch of the twin is there too (`surf5`'s reach, `look.contact`).
     assert!(src.contains("let reach = look.contact * (1.0 + water.surf5.z);"));
 }
