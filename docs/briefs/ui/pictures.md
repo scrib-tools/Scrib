@@ -21,5 +21,7 @@ Next, in this order:
 2. States still missing: a list with nothing, one thing and fifty things (today 12 or fewer). They go into a file of their own beside `demo/sizes.rs`: a row in its tables also enters
    the clip tests' lists. The keys of a disabled entry are only in the pause menu and main menu as they are.
 3. The demo opens `inventory`, `inventory count` and `trade` at the upper left, because the game's host gives them their place. The pictures show no fault of the screens there.
-4. `text over text` also counts words under a tooltip, which is meant to cover them. Nobody has gone through the findings one by one.
+4. `text over text` also counts words under a tooltip, which is meant to cover them. Most of the 145 findings are that (inventory, wear); "nothing to press" is a remark,
+   no fault. Nobody has gone through them one by one.
+5. Seen in the pictures: `compose` (for `magic`): the names of the rows ("Range", "Strength", "Time") stand letter under letter, in everyday words. `container` (for `loot`): the tooltip lies on the next items.
 Not tested: the pictures against the running game, on a graphics card, or on Windows.
