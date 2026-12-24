@@ -509,6 +509,7 @@ fn add(app: &mut App) {
                 .after(TransformSystems::Propagate)
                 .before(VisibilitySystems::VisibilityPropagate),
         );
+    crate::local_lights::add(app);
     crate::shadow_atlas::add(app);
     crate::lamp_cache::add(app);
     crate::local_shadows::add(app);

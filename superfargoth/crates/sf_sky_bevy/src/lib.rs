@@ -33,6 +33,7 @@ mod env_refresh;
 pub mod exposure;
 mod gpu_culled_casters;
 pub mod lamp_cache;
+pub mod local_lights;
 pub mod local_shadows;
 mod night;
 mod path;

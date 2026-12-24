@@ -198,7 +198,11 @@ beside them in other crates.
 - **Player view** (MF-6): Graphics > Advanced, rows generated from player-scope switches (`advanced_page.rs`).
 - **FS-L6** (2026-12-25): `weather.precip.enabled` (`sf_precip_bevy::PRECIP`): neither system runs, the boxes are hidden, the occlusion map is
   not redrawn; back on, a new map at once. The weather goes on (wetness, sound, lightning). `--off precipocc` stays for the map alone.
-- Open: Hides switches to make skip (surface, night sky, terrain RO-16 set), FS-L4, L5, L7, L8, FS-C2 cost tags to GPU timers,
+- **FS-L7** (2026-12-25): `mw.particles.enabled` (`mw_assets::particles::SWITCH`): the emitter instances go, none of the module's systems runs,
+  nothing is uploaded; back on, every emitter starts prewarmed. `--off particles` still takes the emitters off their nodes (not built).
+- **FS-L8** (2026-12-25): `light.local.enabled` (`sf_sky_bevy::local_lights::SWITCH`): every point and spot light reads hidden, so clustering, shadow
+  budget, lamp cache, GI list and flicker skip it; back on, each is as its host wants it now. Flames, glowing meshes and far light sprites stay.
+- Open: Hides switches to make skip (surface, night sky, terrain RO-16 set), FS-L4, L5, FS-C2 cost tags to GPU timers,
   FS-P presets, `set part.x` bypasses the refusal, `--off sky` leaves cloud/fog/night switches "available", groundcover
   and other pre-existing tunables missing from the perf CATALOG (needs a devtools dependency).
 

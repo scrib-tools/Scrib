@@ -14,7 +14,8 @@ same tunable. Flipping a switch with a panel open measures the frame change; the
   sent in `TunableSystems::Apply` (also for switches whose requirement flipped).
 - **Skipping is the owner's job**: run conditions, despawning, or a resource that makes the pass return. Live skips today:
   groundcover (`sf_groundcover_bevy/src/tunables.rs`, `groundcover.enabled`), froxels (`sf_atmos_bevy`,
-  `sky.froxels.enabled`), terrain far map (`sf_terrain_bevy/src/far_map.rs`, `shadow.terrain_far.enabled`).
+  `sky.froxels.enabled`), terrain far map (`sf_terrain_bevy/src/far_map.rs`, `shadow.terrain_far.enabled`), the models' particles (`mw_assets/src/particles.rs`, `mw.particles.enabled`),
+  all point and spot lights (`sf_sky_bevy/src/local_lights.rs`, `light.local.enabled`).
 - **Registered**: 14 next to their tunables (sky, shadows, SSAO, upscaling, bloom, water, surface); 22 live A/B
   switches as interim game tunables synced both ways with `Switch` (`mw_devtools_bevy/src/live_switches.rs`); every
   startup `Part` (`mw_devtools_bevy/src/part_switches.rs`): mapped to its switch (`--off` writes it at `CommandLine`, or

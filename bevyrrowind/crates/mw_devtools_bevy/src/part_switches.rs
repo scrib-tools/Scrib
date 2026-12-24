@@ -38,7 +38,7 @@ pub enum Kind {
 }
 
 /// The parts with a live feature switch: `(part, switch, kind)`.
-pub const MAPPED: [(Part, &str, Kind); 29] = [
+pub const MAPPED: [(Part, &str, Kind); 31] = [
     // GC-2b3: `--off groundcover` adds none of the renderer (mw_exterior_bevy groundcover.rs).
     (Part::Groundcover, "groundcover.enabled", Kind::Removed),
     // FS-L2: the froxel resources are still built (exterior.rs writes the tunable; live off skips
@@ -91,6 +91,10 @@ pub const MAPPED: [(Part, &str, Kind); 29] = [
     (Part::FarShadows, "shadow.terrain_far.enabled", Kind::Removed),
     // `--off shadows` turns the sun's shadow maps off every frame (perf.rs `no_shadows`).
     (Part::Shadows, "shadow.sun.enabled", Kind::Removed),
+    // `--off particles` takes every emitter off its node (perf.rs `no_particles`): the live switch (FS-L7) finds none.
+    (Part::Particles, "mw.particles.enabled", Kind::Removed),
+    // `--off lights` places no light (exterior.rs `no_lights`): the live switch (FS-L8) finds none of them.
+    (Part::Lights, "light.local.enabled", Kind::Removed),
     // `--off gi` adds no GI plugin: `render.gi` can't bring it back (console.rs).
     (Part::Gi, "render.gi", Kind::Removed),
 ];
