@@ -924,7 +924,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     mw_rpg_bevy::map_ui::add(&mut app, map);
     mw_rpg_bevy::item_pictures::add(&mut app, &vfs, Some(options.store.root().to_owned()));
     // The pause (escape) menu and the options screen (`pause_menu.rs`; after the UI plugins).
-    crate::leave::add(&mut app, options.start_in_main_menu);
+    sf_menu_bevy::leave::add(&mut app, options.start_in_main_menu);
     // A crash's report, and what the next start says of it (`crash_report.rs`; after `DefaultPlugins`, whose panic hook it goes before).
     crate::crash_report::add(&mut app, options.start_in_main_menu);
     // The Display page (`display_page.rs`) before the store is made; the release start opens the window as saved.

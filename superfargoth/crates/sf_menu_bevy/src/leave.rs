@@ -1,10 +1,15 @@
-//! Leaving a release game (superfargoth `save.md` "Save on quit"): the pause menu's Quit and Main menu and the window's
-//! close button ask `sf_save_bevy` to save first. Dev runs (`view`, `scene`) leave at once and never save by themselves
-//! ([`Autosave::enabled`]): their world is not the one Continue should offer.
+//! Leaving a game (`save.md` "Save on quit"): the pause menu's Quit and Main menu and the window's close button ask
+//! `sf_save_bevy` to save first. A run that is no game of the player's (a test level, a benchmark) leaves at once and never
+//! saves by itself ([`Autosave::enabled`]): its world is not the one Continue should offer.
+//!
+//! Its words are Fluent `leave-saving`, `leave-not-saved`, `leave-went-unsaved`, and `pause-confirm-quit` and
+//! `pause-confirm-main-menu`, each with `-saves` when leaving saves.
 
-use bevy::ecs::system::SystemParam;
-use bevy::prelude::*;
-use bevy::window::WindowCloseRequested;
+use bevy_app::{App, AppExit, Update};
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
+use bevy_log::{info, warn};
+use bevy_window::WindowCloseRequested;
 use sf_app_bevy::AppPhase;
 use sf_app_bevy::bevy_state::prelude::NextState;
 use sf_save_bevy::{Autosave, LeaveEvent, LeaveRequest, LeaveSave, LeaveTo, SaveOnExit, leaving_saves};
@@ -12,16 +17,21 @@ use sf_ui::Layer;
 use sf_ui_bevy::{ScreenStackRes, Toasts, UiLocalizer};
 use sf_ui_screens::{PauseMenuScreen, ScreenLabels, ScreenSystems};
 
-/// A release run: leaving saves first.
+/// A game of the player's: leaving saves first.
 #[derive(Resource)]
 struct ReleaseRun;
 
-/// `release`: its window must not close by itself (`WindowPlugin::close_when_requested` off).
-pub(crate) fn add(app: &mut App, release: bool) {
+/// The window's close button and the notices, in `Update`: a game's own notices of a save go after them.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct LeaveSystems;
+
+/// `release`: a game of the player's. Its window must not close by itself (`WindowPlugin::close_when_requested` off): it closes
+/// here, also in a game without saves.
+pub fn add(app: &mut App, release: bool) {
     app.add_message::<LeaveRequest>().add_message::<LeaveEvent>().add_message::<WindowCloseRequested>();
     if release {
         app.insert_resource(ReleaseRun)
-            .add_systems(Update, (close_window, go_on.run_if(resource_exists::<ScreenStackRes>)).run_if(someone_leaves))
+            .add_systems(Update, (close_window, go_on.run_if(resource_exists::<ScreenStackRes>)).run_if(someone_leaves).in_set(LeaveSystems))
             .add_systems(Update, questions.before(ScreenSystems::Spawn).run_if(any_with_component::<PauseMenuScreen>));
     } else {
         app.world_mut().get_resource_or_init::<Autosave>().enabled = false;
@@ -30,7 +40,7 @@ pub(crate) fn add(app: &mut App, release: bool) {
 
 /// The way out: through the exit save, or at once.
 #[derive(SystemParam)]
-pub(crate) struct WayOut<'w> {
+pub struct WayOut<'w> {
     release: Option<Res<'w, ReleaseRun>>,
     saves: Option<Res<'w, SaveOnExit>>,
     requests: MessageWriter<'w, LeaveRequest>,
@@ -39,7 +49,7 @@ pub(crate) struct WayOut<'w> {
 
 impl WayOut<'_> {
     /// `false`: nothing to save here, the caller leaves itself.
-    pub(crate) fn ask(&mut self, to: LeaveTo) -> bool {
+    pub fn ask(&mut self, to: LeaveTo) -> bool {
         let saves = self.release.is_some() && self.saves.is_some();
         if saves {
             self.requests.write(LeaveRequest(to));
@@ -47,9 +57,28 @@ impl WayOut<'_> {
         saves
     }
 
-    pub(crate) fn quit(&mut self) {
+    /// Out of the app.
+    pub fn quit(&mut self) {
         if !self.ask(LeaveTo::Desktop) {
             self.exit.write(AppExit::Success);
+        }
+    }
+}
+
+/// Back to the app's front end, without a save. Leaving the world tears it down; the front end opens the main menu.
+#[derive(SystemParam)]
+pub struct ToFrontEnd<'w> {
+    stack: ResMut<'w, ScreenStackRes>,
+    phase: Option<ResMut<'w, NextState<AppPhase>>>,
+}
+
+impl ToFrontEnd<'_> {
+    pub fn go(&mut self) {
+        self.stack.0.clear(Layer::Menu);
+        if let Some(phase) = self.phase.as_mut() {
+            phase.set(AppPhase::Frontend);
+        } else {
+            warn!("no app phases, no main menu to return to");
         }
     }
 }
@@ -68,8 +97,7 @@ fn close_window(mut closed: MessageReader<WindowCloseRequested>, mut out: WayOut
 /// The notices, and the front end once the save is done.
 fn go_on(
     mut events: MessageReader<LeaveEvent>,
-    mut stack: ResMut<ScreenStackRes>,
-    mut phase: Option<ResMut<NextState<AppPhase>>>,
+    mut front: ToFrontEnd,
     mut toasts: Option<ResMut<Toasts>>,
     localizer: Option<Res<UiLocalizer>>,
     mut promised: Local<bool>,
@@ -87,10 +115,7 @@ fn go_on(
                 if *promised && matches!(save, LeaveSave::Skipped(_)) {
                     say("leave-went-unsaved");
                 }
-                stack.0.clear(Layer::Menu);
-                if let Some(phase) = phase.as_mut() {
-                    phase.set(AppPhase::Frontend);
-                }
+                front.go();
             }
             LeaveEvent::Go { .. } => {}
         }

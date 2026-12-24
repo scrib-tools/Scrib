@@ -152,6 +152,8 @@ impl Plugin for SamplePlugin {
             SfCameraPlugin::<Physics>::default(),
         ));
         place::add(app);
+        // The window's close button too ([`Content::window`]), whether there is anything to save or not.
+        sf_menu_bevy::leave::add(app, benchmark.is_none());
         tunables::add(app);
         controls::add(app);
         usable::add(app, &content);

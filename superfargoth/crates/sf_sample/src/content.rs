@@ -228,10 +228,11 @@ impl Content {
         &self.vfs
     }
 
-    /// The window the game opens in. Set it on Bevy's `DefaultPlugins`.
+    /// The window the game opens in. Set it on Bevy's `DefaultPlugins`. Its close button is the game's, which saves first
+    /// (`sf_menu_bevy::leave`); a benchmark's window closes at once.
     #[must_use]
     pub fn window(&self) -> WindowPlugin {
-        self.benchmark.as_ref().map(Benchmark::window).unwrap_or_default()
+        self.benchmark.as_ref().map_or_else(|| WindowPlugin { close_when_requested: false, ..WindowPlugin::default() }, Benchmark::window)
     }
 
     /// The loading screen's pictures.

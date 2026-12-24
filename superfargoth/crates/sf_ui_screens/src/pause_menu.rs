@@ -75,6 +75,27 @@ impl PauseChoice {
         Self::Quit,
     ];
 
+    /// Every entry there is, for [`Self::named`]: one more variant is one more line here.
+    const EVERY: [Self; 12] = [
+        Self::Resume,
+        Self::LevelUp,
+        Self::Character,
+        Self::Magic,
+        Self::Journal,
+        Self::Rest,
+        Self::Save,
+        Self::Load,
+        Self::Options,
+        Self::HudLayout,
+        Self::MainMenu,
+        Self::Quit,
+    ];
+
+    /// The entry a `ui.menu_entry` record names by its word, which is also its class (`level-up`).
+    pub fn named(word: &str) -> Option<Self> {
+        Self::EVERY.into_iter().find(|c| c.class() == word)
+    }
+
     /// Choosing it asks yes/no first.
     pub fn asks(self) -> bool {
         matches!(self, Self::MainMenu | Self::Quit)

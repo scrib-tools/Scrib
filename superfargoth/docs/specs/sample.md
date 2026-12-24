@@ -155,7 +155,7 @@ Menus (decided by the agents, owner to confirm):
 - **Leaving saves first** (Main menu and Quit in the pause; `sf_save_bevy::leave`, switch `save.on_exit`), after one question that says so.
   Nothing is lost, so Continue goes on from there, in the middle of a fight too (the creatures are whole and at their places, as after
   any load). Endless Sky saves on quitting too, when landed (v0.10.12 `source/main.cpp:502`); engine side: `save.md` "Save on quit". A save that fails keeps
-  one in the game once; the second time one leaves without. The window's own close button saves nothing yet.
+  one in the game once; the second time one leaves without. The window's own close button does the same.
 - Save in the pause writes a new save at once, no list to pick from: nothing is overwritten. These are kept until deleted.
 - F5 is refused behind the main menu; F9 works there, as in the game.
 - The list says how long ago a save was made, not the date: the engine knows no local time zone.
@@ -244,7 +244,7 @@ Benchmark (decided by the agents, owner to confirm):
 | `assets/tactics/*.ron` | how a creature picks its moves: how often, how far they reach, pauses |
 | `assets/animation/weapon.ron`, `body.ron` | where the weapon and a creature's body go during a move, as timed points |
 | `assets/l10n/en/sample.ftl` | the words: prompt, list, death screen, menus, everything people say |
-| `assets/records/ui.ron`, `assets/ui/theme.css` | the screens of the HUD, the list, the talk, the death and the menus, the theme; its colours |
+| `assets/records/ui.ron`, `assets/ui/theme.css` | the screens of the HUD, the list, the talk, the death and the menus, the pause menu's entries and their order, the theme; its colours |
 | `assets/records/options.ron` | the rows of the options: one more is a row named after a tunable, and its words |
 | `assets/controls.toml` | keys and pad buttons, saving and loading too, and the windows' own (`[ui]`); what a reset brings back |
 | `assets/loading/` | pictures for the loading screen (png, tga, bmp, dds), one at random; the sample brings none |
@@ -311,7 +311,7 @@ Found only in the game part, so every new game writes it again. Numbers stay (ot
 17. **Quest host:** carrying out a stage, following a quest and telling the HUD (`mw_rpg_bevy/src/quest_track.rs:136` `follow`, `:73` `tell_hud`; here `src/jobs.rs:115`, `:125`), and rules that move a quest on
     by themselves (here `src/talk.rs:272` `Host::go_on`; the other game's are its scripts). `sf.quest.steps` has no name for its quest, so each host finds one elsewhere (here the word `job-<id>`).
 18. **Lamps and doors in a save:** no section holds them. They can be set (`LightRest`, `DoorRest`; `src/usable.rs:95` `rest`), so it is only a section.
-19. **Menu host:** phases to screens, carrying out the entries, the list of saves with its words (`mw_exterior_bevy/src/main_menu.rs:226`, `:308`, `pause_menu.rs:173`, `:199`, `leave.rs:69`,
+19. **Menu host:** the pause menu and leaving are the engine's (`sf_menu_bevy/src/pause.rs`, `leave.rs`) and both games use them; its entries are `ui.menu_entry` records. Still each game's: phases to screens, the main menu, the list of saves with its words (`mw_exterior_bevy/src/main_menu.rs:226`, `:308`, own pause entries `pause_menu.rs` `host_pause_menu`,
     `teardown.rs:79`, `mw_saves_bevy/src/menu.rs:389`, `:452`; here `src/menu.rs`).
 20. **Words in a rule:** `response` is a record id (`sf_rpg/src/rules/rule.rs:178`), which is folded to small letters (`sf_records/src/id.rs:14`): a first line needs a words file as well.
     A name that is not in it is shown as it is; nothing says so at the start.

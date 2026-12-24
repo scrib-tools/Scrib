@@ -48,4 +48,19 @@
 
   // Questions the player must answer.
   define(kind: "ui.screen", id: "sf.message_box", value: (layer: Modal, input: "modal", implementation: Template("message_box"))),
+
+  // The pause menu's entries, lower first. Those that make no sense now are left out as it opens: Level up without a level
+  // ready, Main menu in a run without one (`mw_exterior_bevy` `pause_menu.rs`).
+  define(kind: "ui.menu_entry", id: "pause.resume", value: (menu: "pause", entry: "resume", order: 10)),
+  define(kind: "ui.menu_entry", id: "pause.level_up", value: (menu: "pause", entry: "level-up", order: 20)),
+  define(kind: "ui.menu_entry", id: "pause.character", value: (menu: "pause", entry: "character", order: 30)),
+  define(kind: "ui.menu_entry", id: "pause.magic", value: (menu: "pause", entry: "magic", order: 40)),
+  define(kind: "ui.menu_entry", id: "pause.journal", value: (menu: "pause", entry: "journal", order: 50)),
+  define(kind: "ui.menu_entry", id: "pause.rest", value: (menu: "pause", entry: "rest", order: 60)),
+  define(kind: "ui.menu_entry", id: "pause.save", value: (menu: "pause", entry: "save", order: 70)),
+  define(kind: "ui.menu_entry", id: "pause.load", value: (menu: "pause", entry: "load", order: 80)),
+  define(kind: "ui.menu_entry", id: "pause.options", value: (menu: "pause", entry: "options", order: 90)),
+  define(kind: "ui.menu_entry", id: "pause.hud_layout", value: (menu: "pause", entry: "hud-layout", order: 100)),
+  define(kind: "ui.menu_entry", id: "pause.main_menu", value: (menu: "pause", entry: "main-menu", order: 110)),
+  define(kind: "ui.menu_entry", id: "pause.quit", value: (menu: "pause", entry: "quit", order: 120)),
 ]

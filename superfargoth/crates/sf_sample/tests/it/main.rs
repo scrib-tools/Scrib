@@ -16,6 +16,7 @@ mod job;
 mod loading;
 mod menu;
 mod options;
+mod pause;
 mod playtest;
 mod save;
 mod search;

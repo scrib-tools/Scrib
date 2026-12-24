@@ -169,7 +169,7 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   - *Edit mode* (`sf_ui_screens/src/hud_edit.rs` `HudEditScreen`, draft and undo in `sf_ui/src/hud_edit.rs` `HudEdit`): spawn it on
     the record `hud_edit` (`bevyrrowind/base/records/screens.ron`). Shows its draft by `HudLayout::set_player`, writes by `keep`, puts
     back on removal (`on_hud_edit_gone`). Boxes: `HudBoxes::arranged` (physical pixels). `UiNavEvent::repeated` tells a held
-    direction. Opened by `PauseChoice::HudLayout` (`mw_exterior_bevy/src/pause_menu.rs` `open_hud_edit`), the pause menu stays under it.
+    direction. Opened by `PauseChoice::HudLayout` (`sf_menu_bevy/src/pause.rs` `open_hud_edit`), the pause menu stays under it.
     Mouse: observers on `HudEditBox`; a pointer's `distance` is in window pixels, times `scale_factor() / UiScale` it is physical.
     Lining up: `sf_ui/src/hud_edit.rs` `snapped`. HUD nodes over a menu (toasts) are `Pickable::IGNORE`, or they take its presses.
 - **Followed quest on the HUD** (`sf_ui_screens/src/quest_line.rs`, `QuestLinePlugin`): slot `hud.quest`, its own node under
@@ -178,6 +178,11 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 
 - **Player view rows** (Gameplay page, group `view`): mouse and controller sensitivity, invert up and down, field of view: `ui.setting` rows of
   `base/ui/options.ron` named after their tunables (`mw_rpg_bevy/src/player_options.rs`), to the camera in [locomotion-and-action](locomotion-and-action.md).
+
+- **Pause menu's host** (`sf_menu_bevy/src/pause.rs` `add`, both games): keeps the play screen open if the game wants it, opens the menu on its
+  `OpenMenu` when the game's condition says yes, lists the `ui.menu_entry` records (`UiRegistry::menu_entries`), carries out Quit, Main menu,
+  Options, HUD layout. A game leaves out or greys an entry in `PauseMenuSystems::Offer`, carries out its own in `::Answer`.
+- **Leaving** (`sf_menu_bevy/src/leave.rs` `add`, both games): exit save, its notices, the window's close button (`close_when_requested` off).
 
 - **Play by gamepad**: the game's actions are `Control` rows of the `gameplay` context (`mw_controls_bevy/src/lib.rs`), each with
   its pad button, stick, or a named other way (a pause menu entry); the layout is in `ui-adapter.md` "Gamepad in play". D-pad up is `Control::ZoomHold`: tap switches the view, hold and

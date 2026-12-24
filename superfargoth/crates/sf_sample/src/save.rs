@@ -116,7 +116,7 @@ pub(crate) fn add(app: &mut App, root: PathBuf, game: Option<&ModId>, level: &st
         .add_systems(PostUpdate, bind)
         // What a new game brings back (`menu.rs`).
         .add_systems(PostStartup, capture_baseline)
-        .add_systems(Update, (keys, tell).chain());
+        .add_systems(Update, (keys, tell.after(sf_menu_bevy::leave::LeaveSystems)).chain());
 }
 
 fn now(world: &World) -> DialogueTick {
