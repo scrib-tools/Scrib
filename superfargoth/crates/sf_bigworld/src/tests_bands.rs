@@ -1,6 +1,6 @@
 //! Tier band tests (spec big-world-rendering.md "Tiers"): tunables golden, view scale, switch distances, fades.
 
-use crate::tunables::{CANOPY_RADIUS_M, CANOPY_TEXEL_M, AGGREGATE_END_PX, AGGREGATE_SWITCH_PX, CANOPY_BLEND_TEXELS, CANOPY_HOTSPOT_DEG, CANOPY_LIFT, CANOPY_ROUGHNESS, CANOPY_SHADE, CANOPY_SHADE_FLOOR, CANOPY_TINT, DENSITY_SCALE, FADE_BAND, IMPOSTOR_ALPHA_CUTOFF, IMPOSTOR_UPDATE_M, MESH_SWITCH_PX, MESH_UPDATE_M, STAND_IN_TRUNK_WIDTH, TILE_M, TUNABLES};
+use crate::tunables::{CANOPY_RADIUS_M, CANOPY_TEXEL_M, AGGREGATE_END_PX, AGGREGATE_SWITCH_PX, CANOPY_BLEND_TEXELS, CANOPY_HOTSPOT_DEG, CANOPY_LIFT, CANOPY_ROUGHNESS, CANOPY_SHADE, CANOPY_SHADE_FLOOR, CANOPY_TINT, WIND_BRANCH, WIND_BRANCH_HZ, WIND_FULL_MPS, WIND_LEAF, WIND_LEAF_HZ, WIND_LEAN, WIND_MIN_PX, WIND_SWAY, WIND_SWAY_HZ, DENSITY_SCALE, FADE_BAND, IMPOSTOR_ALPHA_CUTOFF, IMPOSTOR_UPDATE_M, MESH_SWITCH_PX, MESH_UPDATE_M, STAND_IN_TRUNK_WIDTH, TILE_M, TUNABLES};
 use crate::{BandSettings, Bands, SpeciesDims, TierFades, ViewScale};
 
 // tunables: const (test fixture: the High preset's internal render height)
@@ -55,6 +55,15 @@ fn tunables_golden() {
         (&CANOPY_HOTSPOT_DEG, "bigworld.canopy.hotspot_deg", 12.0, (0.5, 60.0)),
         (&CANOPY_ROUGHNESS, "bigworld.canopy.roughness", 0.95, (0.1, 1.0)),
         (&CANOPY_TINT, "bigworld.canopy.tint", 0.25, (0.0, 1.0)),
+        (&WIND_LEAN, "bigworld.wind.lean", 0.004, (0.0, 0.03)),
+        (&WIND_SWAY, "bigworld.wind.sway", 0.35, (0.0, 1.0)),
+        (&WIND_SWAY_HZ, "bigworld.wind.sway_hz", 0.25, (0.02, 2.0)),
+        (&WIND_BRANCH, "bigworld.wind.branch", 0.003, (0.0, 0.05)),
+        (&WIND_BRANCH_HZ, "bigworld.wind.branch_hz", 0.6, (0.05, 4.0)),
+        (&WIND_LEAF, "bigworld.wind.leaf", 0.01, (0.0, 0.1)),
+        (&WIND_LEAF_HZ, "bigworld.wind.leaf_hz", 2.5, (0.1, 10.0)),
+        (&WIND_FULL_MPS, "bigworld.wind.full_mps", 20.0, (2.0, 60.0)),
+        (&WIND_MIN_PX, "bigworld.wind.min_px", 40.0, (0.0, 400.0)),
         (&MESH_UPDATE_M, "bigworld.mesh.update_m", 1.0, (0.0, 16.0)),
         (&STAND_IN_TRUNK_WIDTH, "bigworld.stand_in.trunk_width", 0.06, (0.0, 0.5)),
         (&IMPOSTOR_ALPHA_CUTOFF, "bigworld.impostor.alpha_cutoff", 0.5, (0.05, 0.95)),
@@ -65,10 +74,10 @@ fn tunables_golden() {
         assert_eq!(def.default_value(), default, "{name}");
         assert_eq!(def.bounds(), Some(bounds), "{name}");
     }
-    // The rest are six switches, a colour and ten counts: `bigworld.ring.hysteresis_tiles` (`tests_ring.rs`),
+    // The rest are eight switches, a colour and ten counts: `bigworld.ring.hysteresis_tiles` (`tests_ring.rs`),
     // `bigworld.canopy.texels` (`tests_canopy_clip.rs`), the near trees' and the impostors' (`sf_bigworld_bevy`), and what a frame and the
     // worker threads take on (`sf_bigworld_bevy`).
-    assert_eq!(TUNABLES.len(), table.len() + 17);
+    assert_eq!(TUNABLES.len(), table.len() + 19);
     let mut names: Vec<_> = TUNABLES.iter().map(|d| d.name()).collect();
     names.sort_unstable();
     names.dedup();

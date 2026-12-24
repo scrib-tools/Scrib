@@ -22,7 +22,7 @@ use bevy_material::{AlphaMode, OpaqueRendererMethod};
 use bevy_math::{UVec4, Vec3, Vec4};
 use bevy_mesh::{Indices, Mesh, MeshVertexBufferLayoutRef, PrimitiveTopology};
 use bevy_pbr::gpu_instance_batch::GpuInstanceBatchPlugin;
-use bevy_pbr::{Material, MaterialPipeline, MaterialPipelineKey, MaterialPlugin, StandardMaterial};
+use bevy_pbr::{MATERIAL_BIND_GROUP_INDEX, Material, MaterialPipeline, MaterialPipelineKey, MaterialPlugin, StandardMaterial};
 use bevy_reflect::TypePath;
 use bevy_render::render_resource::{AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError};
 use bevy_render::storage::ShaderBuffer;
@@ -35,6 +35,7 @@ use sf_lod_bevy::{OctaShaderPlugin, atlas_arrays, depth_equal_main_pass, shade_a
 use sf_diag_bevy::DiagCounters;
 use sf_terrain_bevy::{TerrainCamera, TerrainOrigin, TerrainSystems};
 use sf_tunables_bevy::TunablesAppExt;
+use sf_wind_bevy::{WindBuffer, wind_shader_defs};
 
 use crate::canopy::CanopyMathPlugin;
 use crate::far_trees::{self, TreeImpostorsStats};
@@ -42,6 +43,7 @@ use crate::models::{self, TreeModel};
 use crate::near::{self, NearTreesReach};
 use crate::upload::{self, SlotUploads};
 use crate::view::{self, MainPassHeights, ViewData};
+use crate::wind::{self, TreeWindLook, TreeWindSettings};
 use crate::{CanopyForest, CanopySettings, NearTreesSettings};
 
 const SHADER: &str = "embedded://sf_bigworld_bevy/shaders/tree_impostor.wesl";
@@ -108,9 +110,12 @@ pub struct TreeImpostorParams {
     pub reach: Vec4,
     /// x: share of the mesh's reach over which a card comes in under it; y metres within which no mesh is missing.
     pub fade: Vec4,
+    /// Read while [`TreeImpostorMaterial::windy`].
+    pub wind: TreeWindLook,
 }
 
 /// The cards of a forest, all species in one material: their pictures are the layers of two texture arrays.
+#[allow(clippy::struct_excessive_bools, reason = "one switch each")]
 #[derive(Asset, TypePath, AsBindGroup, Clone, Debug)]
 #[bind_group_data(TreeImpostorKey)]
 pub struct TreeImpostorMaterial {
@@ -133,26 +138,33 @@ pub struct TreeImpostorMaterial {
     #[texture(6, dimension = "2d_array")]
     #[sampler(7)]
     pub shade: Option<Handle<Image>>,
+    /// `sf_wind_bevy::WindBuffer`, or anything while not `windy`.
+    #[storage(8, read_only)]
+    pub wind: Handle<ShaderBuffer>,
     /// The main pass tests depth-equal and never discards ([`depth_equal_main_pass`]). Not a binding: the pipeline key.
     pub depth_equal: bool,
     /// Light goes through some of the leaves. Not a binding either.
     pub transmits: bool,
     /// `shade` is read. Not a binding either.
     pub shaded: bool,
+    /// The wind moves the cards. Not a binding either.
+    pub windy: bool,
 }
 
 /// The pipeline key of [`TreeImpostorMaterial`].
+#[allow(clippy::struct_excessive_bools, reason = "one switch each")]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct TreeImpostorKey {
     depth_equal: bool,
     transmits: bool,
     shaded: bool,
+    windy: bool,
 }
 
 impl From<&TreeImpostorMaterial> for TreeImpostorKey {
     fn from(m: &TreeImpostorMaterial) -> Self {
-        Self { depth_equal: m.depth_equal, transmits: m.transmits, shaded: m.shaded }
+        Self { depth_equal: m.depth_equal, transmits: m.transmits, shaded: m.shaded, windy: m.windy }
     }
 }
 
@@ -194,6 +206,17 @@ impl Material for TreeImpostorMaterial {
         }
         if key.bind_group_data.shaded && let Some(fragment) = &mut descriptor.fragment {
             fragment.shader_defs.push("CROWN_SHADE".into());
+        }
+        if key.bind_group_data.windy {
+            // tunables: const (binding of `TreeImpostorMaterial::wind`)
+            const WIND_BINDING: u32 = 8;
+            #[allow(clippy::cast_possible_truncation, reason = "3")]
+            let mut defs = wind_shader_defs(MATERIAL_BIND_GROUP_INDEX as u32, WIND_BINDING).to_vec();
+            defs.push("TREE_WIND".into());
+            if let Some(fragment) = &mut descriptor.fragment {
+                fragment.shader_defs.extend_from_slice(&defs);
+            }
+            descriptor.vertex.shader_defs.append(&mut defs);
         }
         if key.bind_group_data.depth_equal {
             depth_equal_main_pass(descriptor, key.mesh_key);
@@ -357,6 +380,8 @@ pub(crate) struct TreeCards {
     pub shade: bool,
     /// As the material has them.
     pub params: TreeImpostorParams,
+    /// Bound in the wind's place while it does not blow.
+    calm: Handle<ShaderBuffer>,
 }
 
 /// Absent in an app that draws nothing.
@@ -375,6 +400,7 @@ impl TreeCards {
             pool: UVec4::new(1 + CLUSTER_CARDS, 0, 0, 0),
             ..TreeImpostorParams::default()
         };
+        let calm = buffers.add(ShaderBuffer::new(vec![[0.0_f32; 4]; sf_wind_bevy::DATA_VEC4S], RenderAssetUsages::default()));
         let material = TreeImpostorMaterial {
             params,
             // Until `TreeCards::light`.
@@ -387,8 +413,10 @@ impl TreeCards {
             transmits: false,
             shade: None,
             shaded: false,
+            wind: calm.clone(),
+            windy: false,
         };
-        Self { mesh: meshes.add(cluster_mesh()), material: materials.add(material), species, surfaces: Vec::new(), shade: false, params }
+        Self { mesh: meshes.add(cluster_mesh()), material: materials.add(material), species, surfaces: Vec::new(), shade: false, params, calm }
     }
 
     /// `surfaces` into the material, if they are not there.
@@ -408,13 +436,14 @@ impl TreeCards {
     }
 
     /// `params` and the switches into the material, if they are not there.
-    fn show(&mut self, params: TreeImpostorParams, (depth_equal, crown_shade): (bool, bool), materials: &mut Assets<TreeImpostorMaterial>) {
+    fn show(&mut self, params: TreeImpostorParams, (depth_equal, crown_shade): (bool, bool), wind: Option<&WindBuffer>, materials: &mut Assets<TreeImpostorMaterial>) {
         let shaded = crown_shade && self.shade;
-        let same = materials.get(&self.material).is_some_and(|m| m.params == params && (m.depth_equal, m.shaded) == (depth_equal, shaded));
+        let now = (depth_equal, shaded, wind.is_some());
+        let same = materials.get(&self.material).is_some_and(|m| m.params == params && (m.depth_equal, m.shaded, m.windy) == now);
         if !same && let Some(mut m) = materials.get_mut(&self.material) {
             m.params = params;
-            m.depth_equal = depth_equal;
-            m.shaded = shaded;
+            (m.depth_equal, m.shaded, m.windy) = now;
+            m.wind = wind.map_or_else(|| self.calm.clone(), |w| w.0.clone());
         }
         self.params = params;
     }
@@ -442,6 +471,7 @@ impl Plugin for TreeImpostorsPlugin {
         embedded_asset!(app, "shaders/tree_impostor_prepass.wesl");
         register(app);
         view::add(app);
+        wind::add(app);
         app.add_plugins(MaterialPlugin::<TreeImpostorMaterial>::default())
             .init_resource::<TreeImpostorsSettings>()
             .init_resource::<NearTreesSettings>()
@@ -488,7 +518,7 @@ fn reach(view: ViewScale, crown_m: f32, near: &NearTreesSettings, canopy: &Canop
 }
 
 /// See the module docs.
-#[allow(clippy::needless_pass_by_value)] // system parameters
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 pub(crate) fn update(
     (set, near, canopy): (Res<TreeImpostorsSettings>, Res<NearTreesSettings>, Res<CanopySettings>),
     meshes: Res<NearTreesReach>,
@@ -497,6 +527,7 @@ pub(crate) fn update(
     heights: Res<MainPassHeights>,
     (assets, near_materials): (Option<DrawAssets>, Option<Res<Assets<StandardMaterial>>>),
     mut trees: ResMut<TreeImpostors>,
+    (blowing, field): (Res<TreeWindSettings>, Option<Res<WindBuffer>>),
 ) {
     let (Some(forest), Some(mut assets)) = (forest.filter(|_| set.enabled), assets) else {
         if trees.of.is_some() {
@@ -557,11 +588,13 @@ pub(crate) fn update(
     }
     let Some((entity, camera, Projection::Perspective(lens), _)) = cameras.iter().next() else { return };
     let Some(view) = heights.scale(entity, camera, lens) else { return };
+    let field = field.filter(|_| blowing.enabled);
     let params = TreeImpostorParams {
         look: Vec4::new(cards.params.look.x, set.alpha_cutoff, f32::from(u8::from(set.mesh_light)), 0.0),
         reach: reach(view, crown_m, &near, &canopy),
         fade: Vec4::new(set.fade_band, meshes.all_within_m, 0.0, 0.0),
+        wind: if field.is_some() { TreeWindLook::of(&blowing, view) } else { TreeWindLook::default() },
         ..cards.params
     };
-    cards.show(params, (set.depth_equal, set.crown_shade), &mut assets.3);
+    cards.show(params, (set.depth_equal, set.crown_shade), field.as_deref(), &mut assets.3);
 }

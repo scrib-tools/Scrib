@@ -7,10 +7,19 @@ import super::tree_impostor_common::{Card, Vertex, card_hole, card_sample, card_
 import bevy_pbr::prepass::bindings::previous_view_uniforms;
 @if(MOTION_VECTOR_PREPASS)
 import bevy_pbr::render::mesh_view_bindings::view;
+@if(TREE_WIND)
+import bevy_render::globals::Globals;
+
+// As `near_tree_prepass.wesl`.
+@if(TREE_WIND)
+@group(0) @binding(1) var<uniform> globals: Globals;
 
 @vertex
 fn vertex(v: Vertex) -> Card {
-    return card_vertex(v);
+@if(TREE_WIND)
+    return card_vertex(v, vec2<f32>(globals.time, globals.time - globals.delta_time));
+@else
+    return card_vertex(v, vec2<f32>(0.0));
 }
 
 // The tree's normal, if this pixel is the tree's.
@@ -39,9 +48,12 @@ fn fragment(in: Card) -> PrepassFragmentOutput {
     out.normal = vec4<f32>(n * 0.5 + vec3<f32>(0.5), 1.0);
 @if(MOTION_VECTOR_PREPASS) {
     let clip = view.unjittered_clip_from_world * in.world_position;
-    // Static: last frame's position is this one, moved into last frame's render space on a floating-origin shift frame
+    var last = in.world_position.xyz;
+@if(TREE_WIND)
+    last += in.moved;
+    // But for the wind static: last frame's position is this one, moved into last frame's render space on a floating-origin shift frame
     // (`origin_rebase`, vendored bevy_render), as `sf_lod_bevy`'s impostor_prepass.wesl.
-    let previous = previous_view_uniforms.unjittered_clip_from_world * vec4<f32>(in.world_position.xyz + view.origin_rebase, 1.0);
+    let previous = previous_view_uniforms.unjittered_clip_from_world * vec4<f32>(last + view.origin_rebase, 1.0);
     out.motion_vector = (clip.xy / clip.w - previous.xy / previous.w) * vec2<f32>(0.5, -0.5);
 }
     return out;

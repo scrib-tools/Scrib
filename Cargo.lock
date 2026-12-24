@@ -8764,6 +8764,7 @@ dependencies = [
  "sf_model_bevy",
  "sf_terrain_bevy",
  "sf_tunables_bevy",
+ "sf_wind_bevy",
  "sf_world",
  "wesl",
  "wgpu",

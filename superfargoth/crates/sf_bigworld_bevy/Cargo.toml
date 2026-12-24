@@ -48,6 +48,8 @@ sf_diag_bevy.workspace = true
 # CanopyLayer, ClipmapWrites, TerrainCamera, TerrainOrigin: what the plugin fills and follows.
 sf_terrain_bevy.workspace = true
 sf_tunables_bevy.workspace = true
+# WindBuffer and the wind's shader modules: the one field the trees sway in.
+sf_wind_bevy.workspace = true
 workspace-hack.workspace = true
 
 # Minimal Bevy (ARCHITECTURE §8b rule 6): the same umbrella features as every framework example, so the crate stays

@@ -90,12 +90,12 @@ fn leaves(rgb: [u8; 3]) -> TextureImage {
     TextureImage { width: 64, height: 64, rgba: texels }
 }
 
-fn parts(height_m: Option<f32>, rgb: [u8; 3]) -> TreeParts {
+pub(crate) fn parts(height_m: Option<f32>, rgb: [u8; 3]) -> TreeParts {
     let texture = |path: &str| (path == "leaves.dds").then(|| leaves(rgb));
     TreeParts::from_cooked("made-up", &cooked(), (0.5, height_m), texture).expect("a tree")
 }
 
-fn model(parts: TreeParts, app: &mut bevy_app::App) -> Arc<TreeModel> {
+pub(crate) fn model(parts: TreeParts, app: &mut bevy_app::App) -> Arc<TreeModel> {
     app.world_mut().resource_scope(|world, mut meshes: bevy_ecs::prelude::Mut<Assets<Mesh>>| {
         let mut materials = world.resource_mut::<Assets<StandardMaterial>>();
         let name = |m: &Material| if m.name == "bark" { 0.9 } else { 0.4 };

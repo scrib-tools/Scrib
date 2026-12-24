@@ -19,6 +19,15 @@ Kit(
       Toggle( id: "fade-out", label: "Near trees fade out as their pictures come in", tunable: "bigworld.mesh.fade_out" ),
       Slider( id: "fade", label: "Share of the near trees' reach they come in over", tunable: "bigworld.fade_band", min: 0, max: 0.5, step: 0.05, unit: "x" ),
     ]),
+    ( name: "Wind in the trees", rows: [
+      Toggle( id: "tree-wind", label: "The wind moves the trees", tunable: "bigworld.wind.enabled" ),
+      Slider( id: "wind-lean", label: "Lean with the wind (share of height per m/s)", tunable: "bigworld.wind.lean", min: 0, max: 0.03, step: 0.001, unit: "x" ),
+      Slider( id: "wind-sway", label: "Swing about the lean", tunable: "bigworld.wind.sway", min: 0, max: 1, step: 0.05, unit: "x" ),
+      Slider( id: "wind-sway-hz", label: "Swings a second", tunable: "bigworld.wind.sway_hz", min: 0.05, max: 2, step: 0.05, unit: "Hz" ),
+      Slider( id: "wind-branch", label: "Branches swing", tunable: "bigworld.wind.branch", min: 0, max: 0.05, step: 0.001, unit: "x" ),
+      Slider( id: "wind-leaf", label: "Leaves flutter", tunable: "bigworld.wind.leaf", min: 0, max: 0.1, step: 0.005, unit: "x" ),
+      Slider( id: "wind-rest", label: "Still when smaller than this", tunable: "bigworld.wind.min_px", min: 0, max: 400, step: 10, unit: "px" ),
+    ]),
     ( name: "Far forest", rows: [
       Toggle( id: "canopy-on", label: "Far forest", tunable: "bigworld.canopy.enabled" ),
       Slider( id: "density", label: "Trees (fills in again after a change)", tunable: "bigworld.density_scale", min: 0, max: 2, step: 0.1, unit: "x" ),

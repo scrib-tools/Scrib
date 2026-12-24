@@ -6,31 +6,37 @@
 //! every batch's slots are written again. A species with a [`TreeModel`] draws one of its LOD levels, chosen per tree by the
 //! rule of the game's other models ([`TreeLodScreen`]), every part of it a batch of its own; one without is a stand-in
 //! ([`stand_in`]).
+//!
+//! While the wind moves them (`crate::wind`) every batch is drawn with a twin of its material; a switch makes the batches anew.
 
 use std::sync::Arc;
 
 use bevy_app::{App, Last, Plugin, PostUpdate};
-use bevy_asset::{Assets, Handle, RenderAssetUsages};
+use bevy_asset::{AssetEvent, AssetId, Assets, Handle, RenderAssetUsages};
 use bevy_camera::Projection;
+use bevy_ecs::message::{MessageCursor, Messages};
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::SystemParam;
 use bevy_light::TransmittedShadowReceiver;
 use bevy_math::{DVec3, Mat3, Quat, Vec3};
 use bevy_mesh::{Indices, Mesh, PrimitiveTopology};
 use bevy_pbr::gpu_instance_batch::{GpuBatchInstanceFade, GpuBatchedMesh3d, GpuInstanceBatchPlugin, instance_fade_tag};
 use bevy_pbr::{MeshMaterial3d, StandardMaterial};
 use bevy_transform::TransformSystems;
-use sf_bigworld::{CanopySpecies, Instance, RingSettings, StandInShape, TileKey, ViewScale, stand_in, tunables};
+use sf_bigworld::{CanopySpecies, Instance, RingSettings, StandInShape, TileKey, TreeFrame, ViewScale, stand_in, tunables};
 use sf_coords::WorldPos;
 use sf_diag_bevy::{DiagCounters, sf_diag::unit};
 use sf_model::{LodScreen, lod_ranges};
 use sf_terrain_bevy::{TerrainCamera, TerrainOrigin, TerrainSystems};
 use sf_tunables_bevy::TunablesAppExt;
+use sf_wind_bevy::WindBuffer;
 
 use crate::CanopyForest;
 use crate::models::{self, TreeLodScreen, TreeModel, TreeStand};
 use crate::tiles::TreeTiles;
 use crate::upload::{self, SLOT_BYTES, SlotUploads, SlotWrite, WriteTarget};
 use crate::view::{self, MainPassHeights, ViewData};
+use crate::wind::{self, TreeWind, TreeWindLook, TreeWindParams, TreeWindSettings, WindyTreeMaterial};
 
 /// The near trees' settings, each field one tunable of `sf_bigworld::tunables`.
 #[derive(Resource, Clone, Debug, PartialEq)]
@@ -118,6 +124,7 @@ impl Plugin for NearTreesPlugin {
         }
         register(app);
         view::add(app);
+        wind::add(app);
         app.init_resource::<NearTreesSettings>()
             .init_resource::<NearTreesStats>()
             .init_resource::<NearTreesReach>()
@@ -208,6 +215,8 @@ pub(crate) struct Near {
     models: Vec<Option<Arc<TreeModel>>>,
     looks: Vec<Look>,
     levels: Vec<Level>,
+    /// While the wind moves them.
+    wind: Option<TreeWindLook>,
     /// The stand-ins'.
     material: Handle<StandardMaterial>,
     written: Option<Written>,
@@ -224,11 +233,15 @@ struct Look {
     first: usize,
     /// Of each level, metres at scale 1.
     errors: Vec<f32>,
+    /// Of its models.
+    frame: TreeFrame,
 }
 
 struct Part {
     mesh: Handle<Mesh>,
     material: Handle<StandardMaterial>,
+    /// What draws it instead while the wind moves it.
+    windy: Option<Handle<WindyTreeMaterial>>,
     /// Its material lets light through.
     leaf: bool,
 }
@@ -250,12 +263,14 @@ fn looks(forest: &CanopyForest, shape: &StandInShape, material: &Handle<Standard
             let mesh = mesh_of(species, shape);
             #[allow(clippy::cast_possible_truncation, reason = "a few triangles")]
             let triangles = mesh.indices().map_or(0, |i| i.len() / 3) as u32;
-            looks.push(Look { stand: TreeStand { lift_m: 0.0, scale: 1.0 }, first, errors: vec![0.0] });
-            levels.push(Level { parts: vec![Part { mesh: meshes.add(mesh), material: material.clone(), leaf: false }], triangles, batches: [None, None] });
+            let frame = TreeFrame { lift_m: 0.0, height_m: species.dims.height_m };
+            looks.push(Look { stand: TreeStand { lift_m: 0.0, scale: 1.0 }, first, errors: vec![0.0], frame });
+            levels.push(Level { parts: vec![Part { mesh: meshes.add(mesh), material: material.clone(), windy: None, leaf: false }], triangles, batches: [None, None] });
             continue;
         };
-        looks.push(Look { stand: model.stand, first, errors: model.lods.iter().map(|l| l.error_m * model.stand.scale).collect() });
-        let part = |(mesh, material): &(Handle<Mesh>, Handle<StandardMaterial>)| Part { mesh: mesh.clone(), material: material.clone(), leaf: model.leaves.contains(material) };
+        let frame = TreeFrame { lift_m: model.stand.lift_m, height_m: species.dims.height_m / model.stand.scale };
+        looks.push(Look { stand: model.stand, first, errors: model.lods.iter().map(|l| l.error_m * model.stand.scale).collect(), frame });
+        let part = |(mesh, material): &(Handle<Mesh>, Handle<StandardMaterial>)| Part { mesh: mesh.clone(), material: material.clone(), windy: None, leaf: model.leaves.contains(material) };
         levels.extend(model.lods.iter().map(|l| Level { parts: l.parts.iter().map(part).collect(), triangles: l.triangles, batches: [None, None] }));
     }
     (looks, levels)
@@ -286,10 +301,61 @@ impl Near {
             models: forest.models.clone(),
             looks,
             levels,
+            wind: None,
             material,
             written: None,
             cut_m: f32::MAX,
             refilling: false,
+        }
+    }
+
+    /// Its batches go; the next write makes them anew.
+    fn drop_batches(&mut self, commands: &mut Commands, uploads: &mut SlotUploads) {
+        for part in self.levels.iter_mut().flat_map(|l| std::mem::take(&mut l.batches)).flatten().flat_map(|b| b.parts) {
+            commands.entity(part).despawn();
+            uploads.drop_target(WriteTarget::Batch(part));
+        }
+        self.written = None;
+    }
+
+    /// Every part's material for the wind `look`, or back to its own.
+    fn blow(&mut self, look: Option<(TreeWindLook, &WindBuffer)>, bases: &Assets<StandardMaterial>, windy: &mut Assets<WindyTreeMaterial>) {
+        self.wind = look.map(|(l, _)| l);
+        let ends: Vec<usize> = self.looks.iter().skip(1).map(|l| l.first).chain([self.levels.len()]).collect();
+        for (of, end) in self.looks.iter().zip(ends) {
+            // One per material of a species: its levels share them.
+            let mut made: Vec<(Handle<StandardMaterial>, Handle<WindyTreeMaterial>)> = Vec::new();
+            for part in self.levels[of.first..end].iter_mut().flat_map(|l| &mut l.parts) {
+                part.windy = look.map(|(look, buffer)| {
+                    if let Some((_, twin)) = made.iter().find(|(base, _)| *base == part.material) {
+                        return twin.clone();
+                    }
+                    // A material that is still loading keeps the tree still until `follow` hears of it.
+                    let base = bases.get(&part.material).cloned().unwrap_or_default();
+                    let extension = TreeWind { params: TreeWindParams::new(look, of.frame), wind: buffer.0.clone() };
+                    let twin = windy.add(WindyTreeMaterial { base, extension });
+                    made.push((part.material.clone(), twin.clone()));
+                    twin
+                });
+            }
+        }
+    }
+
+    /// The settings and the materials of the `edited` into the twins.
+    fn follow(&mut self, look: TreeWindLook, edited: &[AssetId<StandardMaterial>], bases: &Assets<StandardMaterial>, windy: &mut Assets<WindyTreeMaterial>) {
+        let all = self.wind.replace(look) != Some(look);
+        for part in self.levels.iter().flat_map(|l| &l.parts) {
+            let of = part.material.id();
+            let base = bases.get(of).filter(|_| edited.contains(&of));
+            if (all || base.is_some())
+                && let Some(twin) = &part.windy
+                && let Some(mut twin) = windy.get_mut(twin)
+            {
+                twin.extension.params.look = look;
+                if let Some(base) = base {
+                    twin.base = base.clone();
+                }
+            }
         }
     }
 }
@@ -379,7 +445,11 @@ fn write_batches(near: &mut Near, slots: Vec<[Vec<u8>; 2]>, commands: &mut Comma
                 if let Some(b) = &level.batches[fades] {
                     return commands.entity(b.parts[k]).insert(mesh).id();
                 }
-                let mut batch = commands.spawn((mesh, MeshMaterial3d(part.material.clone()), NearTreeBatch));
+                let mut batch = commands.spawn((mesh, NearTreeBatch));
+                match &part.windy {
+                    Some(windy) => batch.insert(MeshMaterial3d(windy.clone())),
+                    None => batch.insert(MeshMaterial3d(part.material.clone())),
+                };
                 if part.leaf {
                     // Else a leaf in another's shadow glows as if the sun were behind it.
                     batch.insert(TransmittedShadowReceiver);
@@ -407,6 +477,40 @@ fn write_batches(near: &mut Near, slots: Vec<[Vec<u8>; 2]>, commands: &mut Comma
 /// Absent in an app that draws nothing.
 type DrawAssets<'w> = (ResMut<'w, Assets<Mesh>>, ResMut<'w, Assets<StandardMaterial>>);
 
+/// What the wind needs. Without the field or something to draw it with the trees stand still.
+#[derive(SystemParam)]
+pub(crate) struct WindDraws<'w, 's> {
+    set: Res<'w, TreeWindSettings>,
+    buffer: Option<Res<'w, WindBuffer>>,
+    windy: Option<ResMut<'w, Assets<WindyTreeMaterial>>>,
+    edits: Option<Res<'w, Messages<AssetEvent<StandardMaterial>>>>,
+    read: Local<'s, MessageCursor<AssetEvent<StandardMaterial>>>,
+}
+
+impl WindDraws<'_, '_> {
+    /// The wind onto the trees' materials, or off them.
+    fn onto(&mut self, near: &mut Near, view: ViewScale, bases: &Assets<StandardMaterial>, commands: &mut Commands, uploads: &mut SlotUploads) {
+        let blows = self.set.enabled && self.buffer.is_some();
+        let look = blows.then(|| TreeWindLook::of(&self.set, view));
+        let Some(windy) = self.windy.as_mut() else { return };
+        let heard: Vec<AssetId<StandardMaterial>> = self.edits.as_ref().map_or_else(Vec::new, |edits| {
+            let of = |e: &AssetEvent<StandardMaterial>| match e {
+                AssetEvent::Added { id } | AssetEvent::Modified { id } => Some(*id),
+                _ => None,
+            };
+            self.read.read(edits).filter_map(of).collect()
+        });
+        match (look, near.wind) {
+            (Some(look), Some(_)) => near.follow(look, &heard, bases, windy),
+            (None, None) => {}
+            (look, _) => {
+                near.drop_batches(commands, uploads);
+                near.blow(look.zip(self.buffer.as_deref()), bases, windy);
+            }
+        }
+    }
+}
+
 /// See the module docs.
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 pub(crate) fn update(
@@ -419,17 +523,15 @@ pub(crate) fn update(
     assets: Option<DrawAssets>,
     mut uploads: ResMut<SlotUploads>,
     (mut stats, mut reach): (ResMut<NearTreesStats>, ResMut<NearTreesReach>),
+    mut wind: WindDraws,
 ) {
     let shape = set.shape();
     let stale = |n: &Near| {
         let shown = |f: &Res<CanopyForest>| f.species == n.species && models::same(&f.models, &n.models);
         n.shape != shape || n.tile_m.to_bits() != set.tile_m.to_bits() || !set.enabled || !forest.as_ref().is_some_and(shown)
     };
-    if let Some(old) = near.take_if(|n| stale(n)) {
-        for part in old.levels.into_iter().flat_map(|l| l.batches).flatten().flat_map(|b| b.parts) {
-            commands.entity(part).despawn();
-            uploads.drop_target(WriteTarget::Batch(part));
-        }
+    if let Some(mut old) = near.take_if(|n| stale(n)) {
+        old.drop_batches(&mut commands, &mut uploads);
         *stats = NearTreesStats::default();
         *reach = NearTreesReach::default();
     }
@@ -448,6 +550,7 @@ pub(crate) fn update(
     {
         m.perceptual_roughness = set.roughness;
     }
+    wind.onto(n, view, &materials, &mut commands, &mut uploads);
 
     let now = Written {
         eye: origin.0.offset(at.translation()).to_f64(),

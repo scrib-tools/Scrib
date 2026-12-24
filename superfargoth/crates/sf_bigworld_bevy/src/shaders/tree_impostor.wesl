@@ -6,6 +6,8 @@
 
 import super::tree_impostor_common::{Card, Vertex, card_hole, card_sample, card_vertex, params, shade_atlas, shade_sampler, species};
 import super::packed_instance::turned_back;
+@if(TREE_WIND)
+import bevy_pbr::render::mesh_view_bindings::globals;
 import bevy_pbr::render::{
     pbr_types::{PbrInput, pbr_input_new, STANDARD_MATERIAL_FLAGS_FOG_ENABLED_BIT},
     pbr_functions::{apply_pbr_lighting, main_pass_post_lighting_processing, calculate_view},
@@ -16,7 +18,10 @@ import bevy_pbr::render::{
 
 @vertex
 fn vertex(v: Vertex) -> Card {
-    return card_vertex(v);
+@if(TREE_WIND)
+    return card_vertex(v, vec2<f32>(globals.time, globals.time - globals.delta_time));
+@else
+    return card_vertex(v, vec2<f32>(0.0));
 }
 
 // One of the normals whose mean the pictures hold: on the cone around it whose mean is just as long, turned by the texel of the

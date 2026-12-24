@@ -9,10 +9,10 @@ use bevy_ecs::prelude::Resource;
 use bevy_math::{Vec2, Vec3, Vec4};
 use bevy_mesh::Mesh;
 use bevy_pbr::StandardMaterial;
-use sf_bigworld::{CanopySpecies, SpeciesDims};
+use sf_bigworld::{CanopySpecies, SpeciesDims, TreeFrame};
 use sf_lod::{CaptureMesh, ImpostorAtlas, ImpostorSettings, OctaMode, ShadeAtlas, Skin, capture, capture_lit, capture_shade};
 use sf_lod::{TextureImage, bake::capture_mesh, texture::srgb_to_linear};
-use sf_model::{CookedModel, LodScreen, Material};
+use sf_model::{AlphaMode, CookedModel, CookedSubmesh, LodScreen, Material};
 
 /// How errors of LOD levels become distances: the rule of the game's other models ([`sf_model::lod_ranges`]). The host keeps
 /// it equal to theirs.
@@ -176,6 +176,7 @@ impl TreeParts {
             p.y += lift_m;
         }
         let material = |m: u32| model.materials.get(m as usize).cloned().unwrap_or_default();
+        let cut_out = |m: &Material| !matches!(m.alpha, AlphaMode::Opaque);
         let skins = first.submeshes.iter().zip(cutoffs).map(|(s, cutoff)| {
             let m = material(s.material);
             let skin = Skin { double_sided: m.double_sided, leaf: 0.0 };
@@ -190,9 +191,17 @@ impl TreeParts {
         }
         measured.dims.height_m *= scale;
         measured.dims.crown_m *= scale;
+        let frame = TreeFrame { lift_m, height_m: measured.dims.height_m / scale };
         let mut lods = Vec::new();
         for lod in &model.lods {
-            let mesh = |s| sf_model_bevy::submesh_to_mesh(model, s, RenderAssetUsages::RENDER_WORLD, true);
+            let mesh = |s: &CookedSubmesh| {
+                let mut mesh = sf_model_bevy::submesh_to_mesh(model, s, RenderAssetUsages::RENDER_WORLD, true)?;
+                let (vertices, indices) = s.decode()?;
+                let at: Vec<[f32; 3]> = vertices.iter().map(|v| v.position).collect();
+                let of = material(s.material);
+                crate::wind::paint(&mut mesh, &at, &indices, frame, cut_out(&of) || of.double_sided);
+                Ok(mesh)
+            };
             let parts = lod.submeshes.iter().map(|s| Ok((mesh(s)?, material(s.material)))).collect::<Result<_, sf_model::FormatError>>();
             lods.push((lod.error, lod.triangle_count(), parts.map_err(|e| e.to_string())?));
         }

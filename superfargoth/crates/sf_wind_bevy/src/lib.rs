@@ -46,6 +46,23 @@ pub const DATA_VEC4S: usize = 2 * (PARAMS_VEC4S + SOURCE_VEC4S * MAX_SOURCES);
 /// Size of [`WindBuffer`] in bytes.
 pub const DATA_BYTES: usize = DATA_VEC4S * 16;
 
+/// The WESL modules alone. For a consumer whose shaders import them: a shader waits for all it imports, also for what its
+/// defs leave out, and an app may have no [`WindPlugin`]. Add it unless it is there already, as [`WindPlugin`] does.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct WindShadersPlugin;
+
+impl Plugin for WindShadersPlugin {
+    fn build(&self, app: &mut App) {
+        if let Some(mut shaders) = app.world_mut().get_resource_mut::<Assets<Shader>>() {
+            // `embedded://<package>/<module>.wesl` → module path `sf_wind::field`.
+            shaders
+                .insert(&FIELD_SHADER, Shader::from_wesl(sf_wind::WESL, "embedded://sf_wind/field.wesl"))
+                .expect("uuid handles always insert");
+            load_shader_library!(app, "wind.wesl");
+        }
+    }
+}
+
 /// Adds [`WindField`], [`WindOrigin`], [`WindStats`] and the advance system;
 /// with rendering (`Assets<Shader>` / `Assets<ShaderBuffer>` present, so add
 /// it after `DefaultPlugins`) also the WESL modules and [`WindBuffer`].
@@ -162,12 +179,8 @@ impl Plugin for WindPlugin {
             .init_resource::<WindOrigin>()
             .init_resource::<WindStats>()
             .add_systems(PostUpdate, advance.in_set(WindSystems::Advance));
-        if let Some(mut shaders) = app.world_mut().get_resource_mut::<Assets<Shader>>() {
-            // `embedded://<package>/<module>.wesl` → module path `sf_wind::field`.
-            shaders
-                .insert(&FIELD_SHADER, Shader::from_wesl(sf_wind::WESL, "embedded://sf_wind/field.wesl"))
-                .expect("uuid handles always insert");
-            load_shader_library!(app, "wind.wesl");
+        if !app.is_plugin_added::<WindShadersPlugin>() {
+            app.add_plugins(WindShadersPlugin);
         }
         if let Some(mut buffers) = app.world_mut().get_resource_mut::<Assets<ShaderBuffer>>() {
             let mut buffer = ShaderBuffer::new(vec![[0.0_f32; 4]; DATA_VEC4S], RenderAssetUsages::default());
