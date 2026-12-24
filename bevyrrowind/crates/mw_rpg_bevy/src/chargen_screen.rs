@@ -1,18 +1,19 @@
 //! The creation screen's host (`superfargoth/docs/specs/character-creation.md`): the flow `new_game` over Morrowind's
-//! records, on the framework's `sf_ui_screens::chargen_screen`: a tab per step. The flow's `show: windows` (or
+//! records, on the framework's `sf_ui_screens::chargen_screen`: one question after another. The flow's `show: windows` (or
 //! [`OpenChargen::show`]) asks the same picks in one window after another ([`crate::chargen_windows`]).
 //!
 //! - **Open** ([`OpenChargen`]): the flow's defaults picked (in a running game: who the player is). The providers list
 //!   the playable races and classes, both sexes and every birthsign, by name; an option's text is its record's
-//!   description and what it gives. The heads and hairs are those of the race and sex picked, so they follow both; a
+//!   description, its facts are what it gives, its picture the first file of the step's `pictures` that the player's data has. The heads and hairs are those of the race and sex picked, so they follow both; a
 //!   pick that no longer fits becomes the first that does. Their records have no names: they are numbered.
-//! - **Preview**: the sheet and spells [`crate::stats::preview`] builds, the code a new game starts with.
-//! - **The figure** beside it: the body of the picks ([`crate::chargen_figure`]).
+//! - **Review**: the answers, and the sheet and spells [`crate::stats::preview`] builds, the code a new game starts with.
+//! - **The figure** beside them: the body of the picks ([`crate::chargen_figure`]).
 //! - **A suggested name** comes from the people of that race and sex: one's first name, another's last.
 //! - **Confirm** → [`ChargenConfirmed`], once every required text (the name) was asked: a default is no answer. A new game is the main menu's to start (`mw_exterior_bevy::main_menu`); in a
 //!   running game (console `chargen screen`) the player becomes that character here.
 
 use bevy_app::prelude::*;
+use bevy_asset::AssetServer;
 use bevy_ecs::prelude::*;
 use bevy_log::{info, warn};
 use mw_game_core::player::HOST_KEY;
@@ -22,7 +23,9 @@ use sf_rpg::chargen::{ChargenChoices, ChargenFlow, ChargenShow, ChargenStep, Cha
 use sf_stats_bevy::Stats;
 use sf_ui::{FluentArgs, Localizer};
 use sf_ui_bevy::{ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot};
+use sf_ui_screens::chargen_screen::{ChargenAnswer, ChargenFacts};
 use sf_ui_screens::{ChargenBody, ChargenIntent, ChargenOptionView, ChargenScreen, ChargenScreenEvent, ChargenScreenModel, ChargenTab, ChargenWindowsEvent, ChargenWindowsScreen, ScreenSystems};
+use sf_vfs::VfsPath;
 use tes3::esp::{Birthsign, Class, ClassFlags, Npc, NpcFlags, Race, RaceFlags, Spell};
 
 use crate::chargen::{NEW_GAME_FLOW, PlayerIdentity, identity_of, look_of};
@@ -35,8 +38,8 @@ use crate::stats::MwStats;
 /// The creation screen's id.
 pub const CHARGEN: &str = "chargen";
 
-/// How many of the character's best skills the preview lists.
-const PREVIEW_SKILLS: usize = 10; // tunables: const (UI layout, rows)
+/// How many of the character's best skills the review lists.
+const BEST_SKILLS: usize = 10; // tunables: const (UI layout, rows)
 
 /// Opens the creation screen. `new_game`: the main menu starts the game on confirm.
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
@@ -222,7 +225,7 @@ fn numbered(l: Option<&Localizer>, provider: &str, n: usize) -> ChargenOptionVie
     let mut args = FluentArgs::new();
     args.set("n", n);
     let name = l.filter(|l| l.has(&key)).map_or_else(|| format!("{key} {n}"), |l| l.format(&key, Some(&args)).into_owned());
-    ChargenOptionView { name, text: String::new() }
+    ChargenOptionView { name, ..ChargenOptionView::default() }
 }
 
 /// Registers the host (after `stats::add`; without stats or a flow nothing opens).
@@ -308,7 +311,13 @@ fn open(world: &mut World) {
     let l = world.get_resource::<UiLocalizer>().map(|l| &l.0);
     let asked = world.get_resource::<IniQuestions>().map_or(&[][..], |q| &q.0);
     let ways = if walk.is_some() { Ways::open(&stats, l, &mut flow, asked, seed()) } else { Ways::default() };
-    let mut options: Vec<_> = flow.steps.iter().map(|s| options_of(&stats.db, l, s.source.as_ref())).collect();
+    let mut options: Vec<_> = flow.steps.iter().map(|s| options_of(&stats.db, l, &flow, s)).collect();
+    // The windows show none.
+    if walk.is_none() {
+        for (step, offered) in flow.steps.iter().zip(&mut options) {
+            picture(world, &stats.db, step, offered);
+        }
+    }
     // A class of the player's own is nobody else's to pick (`charactercreation.cpp`: it never enters the lists).
     if let Some(created) = world.get_resource::<CreatedRecords>() {
         for offered in &mut options {
@@ -414,22 +423,13 @@ fn model(world: &mut World, stats: &MwStats, host: &ChargenHost) -> ChargenScree
     let ready = identity_of(&stats.db, &host.flow, &host.choices).is_ok();
     let sheet = preview_of(world, stats, host);
     let l = world.get_resource::<UiLocalizer>().map(|l| &l.0);
-    let review = host
-        .flow
-        .steps
-        .iter()
-        .enumerate()
-        .filter(|(_, s)| s.kind != StepKind::Review)
-        .map(|(i, s)| format!("{}: {}", tr(l, &s.title), host.picked_name(&stats.db, i).unwrap_or_else(|| "-".to_owned())))
-        .collect::<Vec<_>>()
-        .join("\n");
-    let tabs = host
-        .flow
-        .steps
-        .iter()
-        .enumerate()
+    let steps = || host.flow.steps.iter().enumerate();
+    let answer = |i: usize| host.picked_name(&stats.db, i).unwrap_or_default();
+    let tabs = steps()
         .map(|(i, s)| ChargenTab {
             title: tr(l, &s.title),
+            question: tr(l, s.question.as_ref().unwrap_or(&s.title)),
+            answer: answer(i),
             missing: missing.contains(&s.id.as_str()),
             must_see: s.required && s.kind == StepKind::Text,
             body: match s.kind {
@@ -439,22 +439,22 @@ fn model(world: &mut World, stats: &MwStats, host: &ChargenHost) -> ChargenScree
                     suggest: suggests(s).then(|| tr(l, "chargen-suggest")),
                 },
                 StepKind::PickOne => ChargenBody::Options { options: host.options[i].iter().map(|o| o.1.clone()).collect(), picked: host.picked(i) },
-                StepKind::Review => ChargenBody::Review(review.clone()),
+                StepKind::Review => ChargenBody::Review {
+                    rows: steps()
+                        .filter(|(_, s)| s.kind != StepKind::Review)
+                        .map(|(tab, s)| ChargenAnswer { label: tr(l, &s.title), value: answer(tab), tab })
+                        .collect(),
+                    facts: sheet.as_ref().map(|(_, sheet, spells)| numbers(l, stats, sheet, spells)).unwrap_or_default(),
+                },
             },
         })
         .collect();
-    let note = if missing.is_empty() {
-        tr(l, "chargen-note-ready")
-    } else {
-        let titles: Vec<String> = host.flow.steps.iter().filter(|s| missing.contains(&s.id.as_str())).map(|s| tr(l, &s.title)).collect();
-        format!("{} {}", tr(l, "chargen-note-missing"), titles.join(", "))
-    };
+    let titles: Vec<String> = host.flow.steps.iter().filter(|s| missing.contains(&s.id.as_str())).map(|s| tr(l, &s.title)).collect();
     ChargenScreenModel {
-        heading: tr(l, "chargen-heading"),
         tabs,
-        preview: sheet.map(|(i, sheet, spells)| preview_text(l, stats, &i, &sheet, &spells)).unwrap_or_default(),
         figure: host.character.is_some() && world.contains_resource::<sf_character_bevy::Characters>(),
-        note,
+        note: if titles.is_empty() { String::new() } else { format!("{} {}", tr(l, "chargen-note-missing"), titles.join(", ")) },
+        next_label: tr(l, "chargen-go-on"),
         confirm_label: tr(l, if host.new_game { "chargen-confirm" } else { "chargen-confirm-change" }),
         ready,
     }
@@ -467,78 +467,60 @@ pub(crate) fn preview_of(world: &mut World, stats: &MwStats, host: &ChargenHost)
     Some((identity, sheet, spells))
 }
 
-/// Who the character is and what they start with.
-fn preview_text(l: Option<&Localizer>, stats: &MwStats, identity: &PlayerIdentity, sheet: &Stats, spells: &[RecordId]) -> String {
-    let db = &stats.db;
-    let mut out = vec![identity.name.clone()];
-    let race = db.get::<Race>(&identity.race).map_or("", |r| r.name.as_str());
-    let class = db.get::<Class>(&identity.class).map_or("", |c| c.name.as_str());
-    let sex = tr(l, if identity.female { "chargen-sex-female" } else { "chargen-sex-male" });
-    out.push(format!("{sex} {race} {class}"));
-    out.push(String::new());
-    out.push(numbers_text(l, stats, sheet, spells));
-    out.join("\n")
+/// What the character starts with, one block of lines under another.
+pub(crate) fn numbers_text(l: Option<&Localizer>, stats: &MwStats, sheet: &Stats, spells: &[RecordId]) -> String {
+    let line = |(words, value): &(String, String)| format!("{words}  {value}").trim_end().to_owned();
+    let block = |f: ChargenFacts| std::iter::once(f.title).chain(f.lines.iter().map(line)).collect::<Vec<_>>().join("\n");
+    numbers(l, stats, sheet, spells).into_iter().map(block).collect::<Vec<_>>().join("\n\n")
 }
 
 /// What the character starts with.
-pub(crate) fn numbers_text(l: Option<&Localizer>, stats: &MwStats, sheet: &Stats, spells: &[RecordId]) -> String {
+fn numbers(l: Option<&Localizer>, stats: &MwStats, sheet: &Stats, spells: &[RecordId]) -> Vec<ChargenFacts> {
     let db = &stats.db;
     let table = &stats.table.table;
     let idx = &stats.table.idx;
     let v = sheet.view(table);
-    let mut out = Vec::new();
-    for (key, pool) in [("chargen-health", idx.health), ("chargen-magicka", idx.magicka), ("chargen-fatigue", idx.fatigue)] {
-        out.push(format!("{}  {:.0}", tr(l, key), v.max(pool)));
-    }
-    out.push(String::new());
     let named = |i| {
         let key = table.def(i).key.as_str();
         (stat_name(db, key).unwrap_or_else(|| key.to_owned()), v.modified(i))
     };
-    out.extend(idx.attributes.iter().map(|i| named(*i)).map(|(name, value)| format!("{name}  {value:.0}")));
-    out.push(String::new());
-    out.push(tr(l, "chargen-best-skills"));
+    let shown = |(name, value): (String, f32)| (name, format!("{value:.0}"));
+    let pools = [("chargen-health", idx.health), ("chargen-magicka", idx.magicka), ("chargen-fatigue", idx.fatigue)];
     let mut skills: Vec<(String, f32)> = idx.skills.iter().map(|i| named(*i)).collect();
     skills.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    out.extend(skills.into_iter().take(PREVIEW_SKILLS).map(|(name, value)| format!("{name}  {value:.0}")));
-    let spells = spell_names(db, spells.iter());
-    if !spells.is_empty() {
-        out.push(String::new());
-        out.push(tr(l, "chargen-spells"));
-        out.extend(spells);
-    }
-    out.join("\n")
+    let groups = [
+        ("chargen-pools", pools.into_iter().map(|(key, pool)| shown((tr(l, key), v.max(pool)))).collect()),
+        ("chargen-start-attributes", idx.attributes.iter().map(|i| shown(named(*i))).collect()),
+        ("chargen-best-skills", skills.into_iter().take(BEST_SKILLS).map(shown).collect()),
+        ("chargen-spells", spell_names(db, spells.iter()).into_iter().map(|name| (name, String::new())).collect::<Vec<_>>()),
+    ];
+    groups.into_iter().filter(|(_, lines)| !lines.is_empty()).map(|(key, lines)| ChargenFacts { title: tr(l, key), lines }).collect()
 }
 
 pub(crate) fn spell_names<'a>(db: &RecordDb, ids: impl Iterator<Item = &'a RecordId>) -> Vec<String> {
     ids.filter_map(|id| db.get::<Spell>(id)).map(|s| s.name.clone()).filter(|n| !n.is_empty()).collect()
 }
 
-/// A step's options (module docs). An option group of records: none yet (slice 4).
-fn options_of(db: &RecordDb, l: Option<&Localizer>, source: Option<&StepSource>) -> Vec<(String, ChargenOptionView)> {
-    let Some(StepSource::Host(provider)) = source else { return Vec::new() };
+/// A step's options (module docs), without their pictures ([`picture`]). An option group of records: none yet (slice 4).
+fn options_of(db: &RecordDb, l: Option<&Localizer>, flow: &ChargenFlow, step: &ChargenStep) -> Vec<(String, ChargenOptionView)> {
+    let Some(StepSource::Host(provider)) = &step.source else { return Vec::new() };
+    let option = |id: &RecordId, name: &str, text: &str| {
+        let facts = crate::chargen_windows::facts_of(db, l, flow, provider, id);
+        (id.as_str().to_owned(), ChargenOptionView { name: name.to_owned(), text: text.trim().to_owned(), picture: None, facts })
+    };
     let mut options: Vec<(String, ChargenOptionView)> = match provider.as_str() {
-        "race" => db
-            .iter::<Race>()
-            .filter(|(_, r)| r.data.flags.contains(RaceFlags::PLAYABLE))
-            .map(|(id, r)| (id.as_str().to_owned(), ChargenOptionView { name: r.name.clone(), text: race_text(db, l, r) }))
-            .collect(),
-        "class" => db
-            .iter::<Class>()
-            .filter(|(_, c)| c.data.flags.contains(ClassFlags::PLAYABLE))
-            .map(|(id, c)| (id.as_str().to_owned(), ChargenOptionView { name: c.name.clone(), text: class_text(db, l, c) }))
-            .collect(),
-        "birthsign" => db
-            .iter::<Birthsign>()
-            .map(|(id, b)| {
-                let spells: Vec<RecordId> = b.spells.iter().map(|s| RecordId::new(s)).collect();
-                let text = paragraphs(&b.description, &[line(l, "chargen-gives", &spell_names(db, spells.iter()))]);
-                (id.as_str().to_owned(), ChargenOptionView { name: b.name.clone(), text })
-            })
-            .collect(),
+        "race" => {
+            let playable = db.iter::<Race>().filter(|(_, r)| r.data.flags.contains(RaceFlags::PLAYABLE));
+            playable.map(|(id, r)| option(id, &r.name, &r.description)).collect()
+        }
+        "class" => {
+            let playable = db.iter::<Class>().filter(|(_, c)| c.data.flags.contains(ClassFlags::PLAYABLE));
+            playable.map(|(id, c)| option(id, &c.name, &c.description)).collect()
+        }
+        "birthsign" => db.iter::<Birthsign>().map(|(id, b)| option(id, &b.name, &b.description)).collect(),
         "sex" => {
             // content: code (the sex provider's two answers)
-            return ["female", "male"].map(|id| (id.to_owned(), ChargenOptionView { name: tr(l, &format!("chargen-sex-{id}")), text: String::new() })).to_vec();
+            return ["female", "male"].map(|id| (id.to_owned(), ChargenOptionView { name: tr(l, &format!("chargen-sex-{id}")), ..ChargenOptionView::default() })).to_vec();
         }
         // A name is typed; heads and hairs follow the race and sex picked (`follow_picks`).
         "name" | "head" | "hair" => return Vec::new(),
@@ -551,16 +533,28 @@ fn options_of(db: &RecordDb, l: Option<&Localizer>, source: Option<&StepSource>)
     options
 }
 
-/// `label: a, b, c`; empty without items.
-fn line(l: Option<&Localizer>, key: &str, items: &[String]) -> String {
-    if items.is_empty() { String::new() } else { format!("{}: {}", tr(l, key), items.join(", ")) }
+/// Each option gets the first of the step's picture files that the player's data has.
+fn picture(world: &World, db: &RecordDb, step: &ChargenStep, options: &mut [(String, ChargenOptionView)]) {
+    if step.pictures.is_empty() {
+        return;
+    }
+    let (Some(vfs), Some(server)) = (world.get_resource::<mw_assets::SharedVfs>(), world.get_resource::<AssetServer>()) else { return };
+    for (id, option) in options {
+        let file = picture_file(db, step, id, |file| VfsPath::new(file).is_ok_and(|p| vfs.0.contains(&p)));
+        option.picture = file.map(|file| server.load(format!("sf_ui_content://{file}")));
+    }
 }
 
-fn paragraphs(description: &str, lines: &[String]) -> String {
-    let mut out = vec![description.trim().to_owned()];
-    out.extend(lines.iter().cloned());
-    out.retain(|p| !p.is_empty());
-    out.join("\n\n")
+/// The first of the step's picture files for the option `id` that is `there`. `{picture}`: what the option's record names, without
+/// its ending; only signs name one.
+pub(crate) fn picture_file(db: &RecordDb, step: &ChargenStep, id: &str, there: impl Fn(&str) -> bool) -> Option<String> {
+    let named = match &step.source {
+        Some(StepSource::Host(provider)) if provider == "birthsign" => db.get::<Birthsign>(&RecordId::new(id)).map(|b| b.texture.replace('\\', "/")),
+        _ => None,
+    };
+    let named = named.unwrap_or_default();
+    let stem = named.rsplit_once('.').map_or(named.as_str(), |(stem, _)| stem);
+    step.picture_files(&[("id", id), ("picture", stem)]).find(|file| there(file))
 }
 
 /// The display name of the skill `index` (ESM order), if it is one.
@@ -568,8 +562,8 @@ fn skill_name(db: &RecordDb, index: i32) -> Option<String> {
     stat_name(db, mw_stats::SKILLS.get(usize::try_from(index).ok()?)?)
 }
 
-/// The race's skill bonuses, `<skill> +<n>`.
-pub(crate) fn bonuses_of(db: &RecordDb, race: &Race) -> Vec<String> {
+/// The race's skill bonuses: the skill and `+<n>`.
+pub(crate) fn bonuses_of(db: &RecordDb, race: &Race) -> Vec<(String, String)> {
     let b = &race.data.skill_bonuses;
     let bonuses = [
         (b.skill_0, b.bonus_0),
@@ -580,7 +574,7 @@ pub(crate) fn bonuses_of(db: &RecordDb, race: &Race) -> Vec<String> {
         (b.skill_5, b.bonus_5),
         (b.skill_6, b.bonus_6),
     ];
-    bonuses.iter().filter(|(_, n)| *n != 0).filter_map(|(s, n)| Some(format!("{} +{n}", skill_name(db, *s as i32)?))).collect()
+    bonuses.iter().filter(|(_, n)| *n != 0).filter_map(|(s, n)| Some((skill_name(db, *s as i32)?, format!("{n:+}")))).collect()
 }
 
 pub(crate) fn skills_of(db: &RecordDb, skills: [tes3::esp::SkillId; 5]) -> Vec<String> {
@@ -591,24 +585,6 @@ pub(crate) fn skills_of(db: &RecordDb, skills: [tes3::esp::SkillId; 5]) -> Vec<S
 pub(crate) fn attributes_of(db: &RecordDb, class: &Class) -> Vec<String> {
     let name = |a| stat_name(db, mw_stats::ATTRIBUTES.get(usize::try_from(a as i32).ok()?)?);
     [class.data.attribute1, class.data.attribute2].into_iter().filter_map(name).collect()
-}
-
-fn race_text(db: &RecordDb, l: Option<&Localizer>, race: &Race) -> String {
-    let powers: Vec<RecordId> = race.spells.iter().map(|s| RecordId::new(s)).collect();
-    paragraphs(&race.description, &[line(l, "chargen-skills", &bonuses_of(db, race)), line(l, "chargen-gives", &spell_names(db, powers.iter()))])
-}
-
-fn class_text(db: &RecordDb, l: Option<&Localizer>, class: &Class) -> String {
-    let d = &class.data;
-    paragraphs(
-        &class.description,
-        &[
-            line(l, "chargen-specialization", &specialization_of(db, class)),
-            line(l, "chargen-attributes", &attributes_of(db, class)),
-            line(l, "chargen-major", &skills_of(db, [d.major1, d.major2, d.major3, d.major4, d.major5])),
-            line(l, "chargen-minor", &skills_of(db, [d.minor1, d.minor2, d.minor3, d.minor4, d.minor5])),
-        ],
-    )
 }
 
 /// The game settings that name [`mw_stats::SPECIALIZATIONS`].

@@ -275,6 +275,9 @@ pub struct ChargenStep {
     pub id: String,
     /// Fluent id of the tab's title.
     pub title: String,
+    /// Fluent id of what the screen asks while the step is open; absent: its title.
+    #[serde(default)]
+    pub question: Option<String>,
     pub kind: StepKind,
     /// Where the step's options come from; `None` for a step without any.
     #[serde(default)]
@@ -285,6 +288,28 @@ pub struct ChargenStep {
     /// The character can't be confirmed without a pick.
     #[serde(default)]
     pub required: bool,
+    /// The files an option's picture may be in, tried in order: the first that is there. `{id}` stands for the option's id, other names in
+    /// braces for what the host knows of it ([`Self::picture_files`]).
+    #[serde(default)]
+    pub pictures: Vec<String>,
+}
+
+impl ChargenStep {
+    /// [`Self::pictures`] with the names in braces replaced by `words`; a file with a name nobody knows is left out.
+    pub fn picture_files<'a>(&'a self, words: &'a [(&'a str, &'a str)]) -> impl Iterator<Item = String> + 'a {
+        self.pictures.iter().filter_map(move |file| {
+            let mut out = String::new();
+            let mut rest = file.as_str();
+            while let Some((before, after)) = rest.split_once('{') {
+                let (name, after) = after.split_once('}')?;
+                out.push_str(before);
+                out.push_str(words.iter().find(|(n, w)| *n == name && !w.is_empty())?.1);
+                rest = after;
+            }
+            out.push_str(rest);
+            Some(out)
+        })
+    }
 }
 
 /// What a step does (the verbs).
@@ -502,5 +527,13 @@ mod tests {
         assert_eq!(ids(1.0, 2.0), [("crumb".into(), 3, false), ("ball".into(), 2, false), ("cap".into(), 1, true)]);
         assert_eq!(ids(2.0, 2.0), [("crumb".into(), 3, false), ("flute".into(), 1, true)]);
         assert_eq!(item_grants(&grants, &|_| None).len(), 1, "no known stat: no best");
+    }
+
+    #[test]
+    fn a_chargen_step_names_its_picture_files_in_order_and_leaves_out_what_nobody_knows() {
+        let pictures = ["hats/{id}.png", "{shelf}/{id}.png", "hats/{odd.png", "{lost}.png", "plain.png"].map(str::to_owned).into();
+        let step = ChargenStep { id: "hat".into(), title: "t-hat".into(), question: None, kind: StepKind::PickOne, source: None, default: None, required: false, pictures };
+        let files: Vec<String> = step.picture_files(&[("id", "bowler"), ("shelf", "top"), ("lost", "")]).collect();
+        assert_eq!(files, ["hats/bowler.png", "top/bowler.png", "plain.png"]);
     }
 }

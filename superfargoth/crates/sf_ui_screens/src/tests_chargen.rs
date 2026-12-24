@@ -6,19 +6,19 @@ use bevy::text::EditableText;
 use bevy::window::Ime;
 
 use super::*;
+use crate::chargen_screen::ChargenAnswer;
 use crate::{ChargenBody, ChargenIntent, ChargenOptionView, ChargenPart, ChargenScreen, ChargenScreenEvent, ChargenScreenModel, ChargenScreenParts, ChargenTab};
 
 pub(super) fn model() -> ChargenScreenModel {
-    let options = (0..40).map(|i| ChargenOptionView { name: format!("Sort {i}"), text: format!("About sort {i}") }).collect();
-    let tab = |title: &str, body| ChargenTab { title: title.into(), missing: false, must_see: false, body };
+    let options = (0..40).map(|i| ChargenOptionView { name: format!("Sort {i}"), text: format!("About sort {i}"), ..ChargenOptionView::default() }).collect();
+    let tab = |title: &str, body| ChargenTab { title: title.into(), question: format!("Which {title}?"), answer: format!("My {title}"), missing: false, must_see: false, body };
     ChargenScreenModel {
-        heading: "Who are you?".into(),
         tabs: vec![
             tab("Moniker", ChargenBody::Text { value: "Ash".into(), hint: "Any name".into(), suggest: Some("Another".into()) }),
             tab("Sort", ChargenBody::Options { options, picked: Some(35) }),
         ],
-        preview: "Health 40".into(),
-        note: "All set".into(),
+        note: String::new(),
+        next_label: "Go on".into(),
         confirm_label: "Begin".into(),
         ready: true,
         figure: true,
@@ -118,13 +118,39 @@ fn a_pad_alone_suggests_picks_and_confirms() {
     press(&mut ui, GamepadButton::DPadRight);
     assert_eq!(ui.world().get::<ChargenScreen>(root).unwrap().focus(), Some(ChargenPart::Option(35)));
     assert!(ui.text_of(root).contains("About sort 35"));
-    press(&mut ui, GamepadButton::DPadDown);
     intents(&mut ui);
+    press(&mut ui, GamepadButton::DPadDown);
+    assert_eq!(intents(&mut ui), [ChargenIntent::Pick { tab: 1, option: 36 }], "moving picks");
+    assert!(ui.text_of(root).contains("About sort 36"));
+    // The last step: on the pick, South goes to Confirm.
     press(&mut ui, GamepadButton::South);
-    assert_eq!(intents(&mut ui), [ChargenIntent::Pick { tab: 1, option: 36 }]);
-    ui.world_mut().get_mut::<ChargenScreen>(root).unwrap().activate(ChargenPart::Confirm);
+    assert_eq!(ui.world().get::<ChargenScreen>(root).unwrap().focus(), Some(ChargenPart::Confirm));
     ui.frames(2);
     press(&mut ui, GamepadButton::South);
+    assert_eq!(intents(&mut ui), [ChargenIntent::Confirm]);
+}
+
+/// South alone, from the first step over a review to Confirm on the last one; the line of steps says the answers all the way.
+#[test]
+fn a_pad_alone_gets_from_the_first_chargen_step_to_confirm() {
+    let mut ui = typing_ui();
+    let mut all = model();
+    let mut review = all.tabs[0].clone();
+    let rows = vec![ChargenAnswer { label: "Sort".into(), value: "Sort 35".into(), tab: 0 }];
+    review.body = ChargenBody::Review { rows, facts: Vec::new() };
+    all.tabs.rotate_left(1);
+    all.tabs.insert(1, review);
+    let root = ui.open("lockpick", ChargenScreen::new(all));
+    ui.frames(3);
+    let at = |ui: &Ui| ui.world().get::<ChargenScreen>(root).map(|s| (s.tab(), s.focus())).unwrap();
+    assert!(ui.text_of(root).contains("My Moniker") && ui.text_of(root).contains("Which Sort?"), "{}", ui.text_of(root));
+    let order = [(1, ChargenPart::Next), (2, ChargenPart::Text), (2, ChargenPart::Confirm)];
+    for (tab, part) in order {
+        ui.tap(GamepadButton::South);
+        assert_eq!(at(&ui), (tab, Some(part)));
+    }
+    intents(&mut ui);
+    ui.tap(GamepadButton::South);
     assert_eq!(intents(&mut ui), [ChargenIntent::Confirm]);
 }
 
@@ -138,10 +164,10 @@ fn a_pad_alone_is_asked_for_the_text_it_never_saw_before_confirm_finishes() {
     let root = ui.open("lockpick", ChargenScreen::new(asked));
     ui.frames(3);
     let at = |ui: &Ui| ui.world().get::<ChargenScreen>(root).map(|s| (s.tab(), s.focus())).unwrap();
-    for _ in 0..5 {
+    for _ in 0..6 {
         ui.tap(GamepadButton::DPadDown);
     }
-    assert_eq!(at(&ui), (0, Some(ChargenPart::Confirm)), "past the last of the list");
+    assert_eq!(at(&ui), (0, Some(ChargenPart::Confirm)), "past the last of the list and Go on");
     intents(&mut ui);
     ui.tap(GamepadButton::South);
     assert_eq!((at(&ui), intents(&mut ui)), ((1, Some(ChargenPart::Text)), vec![]), "the name first");
@@ -187,12 +213,14 @@ fn a_pick_leaves_the_theme_colour_of_the_other_rows() {
     if let ChargenBody::Options { picked, .. } = &mut next.tabs[1].body {
         *picked = Some(7);
     }
-    next.preview = "Health 50".into();
+    next.note = "Another".into();
     ui.world_mut().get_mut::<ChargenScreen>(root).unwrap().model = next;
     ui.frames(2);
     let color = |ui: &Ui, e| ui.world().get::<TextColor>(e).unwrap().0;
     assert_eq!(color(&ui, still), theme, "a row whose state did not change");
-    assert_ne!(color(&ui, old), theme, "the old pick is no longer the pick");
+    assert_eq!(color(&ui, old), theme, "nor one whose state did: that is a class");
+    let selected = |ui: &Ui, e: Entity| ui.world().get::<sf_ui_css::UiClass>(ui.world().get::<ChildOf>(e).unwrap().parent()).unwrap().0.contains("selected");
+    assert!(!selected(&ui, old) && selected(&ui, label(&ui, 7)));
 }
 
 #[test]
@@ -208,4 +236,27 @@ fn the_figure_has_room_only_while_there_is_one() {
     ui.world_mut().get_mut::<ChargenScreen>(root).unwrap().model.figure = false;
     ui.frames(2);
     assert_eq!(display(&ui), Display::None);
+}
+
+/// The picture takes room only while there is one whose size is known, and the wheel's places turn the figure round.
+#[test]
+fn a_chargen_picture_has_room_only_while_there_is_one() {
+    let mut ui = typing_ui_with(|app| {
+        app.init_resource::<Assets<Image>>();
+    });
+    let picture = ui.world_mut().resource_mut::<Assets<Image>>().add(Image::default());
+    let mut shown = model();
+    shown.tabs.rotate_left(1);
+    let ChargenBody::Options { options, .. } = &mut shown.tabs[0].body else { panic!() };
+    options[34].picture = Some(picture);
+    let root = ui.open("lockpick", ChargenScreen::new(shown));
+    ui.frames(4);
+    let node = |ui: &Ui| ui.world().get::<Node>(ui.world().get::<ChargenScreenParts>(root).unwrap().picture()).unwrap().clone();
+    assert_eq!(node(&ui).display, Display::None);
+    ui.tap(GamepadButton::DPadUp);
+    ui.frames(3);
+    assert_eq!((node(&ui).display, node(&ui).max_width), (Display::Flex, Val::Px(2.0)), "one pixel, at most twice");
+    ui.tap(GamepadButton::DPadUp);
+    ui.frames(3);
+    assert_eq!(node(&ui).display, Display::None);
 }

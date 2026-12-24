@@ -634,10 +634,17 @@ chargen-step-class = Class
 chargen-step-birthsign = Birthsign
 chargen-step-review = Review
 # The creation screen (mw_rpg_bevy::chargen_screen). Records' own names and descriptions are shown as they are.
-chargen-heading = Who are you?
+chargen-question-race = What people do you come from?
+chargen-question-sex = Are you a man or a woman?
+chargen-question-head = Which face is yours?
+chargen-question-hair = How do you wear your hair?
+chargen-question-class = What is your trade?
+chargen-question-birthsign = Under which sign were you born?
+chargen-question-review = Is all of this right?
+chargen-question-name = What is your name?
+chargen-go-on = Go on
 chargen-confirm = Begin
 chargen-confirm-change = Become this character
-chargen-note-ready = Change anything, in any order.
 chargen-note-missing = Still to choose:
 # The creation's windows, where the player's game has no text of its own for it.
 chargen-window-missing = Something is still to choose here.
@@ -666,6 +673,8 @@ chargen-minor = Minor skills
 chargen-health = Health
 chargen-magicka = Magicka
 chargen-fatigue = Fatigue
+chargen-pools = Body and mind
+chargen-start-attributes = Attributes
 chargen-best-skills = Best skills
 chargen-spells = Spells and powers
 

@@ -6,8 +6,11 @@
 // `skip: true` beside `steps`: New Game starts as the defaults without asking.
 // `grants`: what every new character starts with. `item(id, count, wear)`; `best_of([(<stat>, [<grants>]), ..])` gives those of
 // the listed stat the character is best at (a tie: the first). One more weapon or gift is one more line.
+// `question`: the Fluent text over the step on the full screen; without one its title. `pictures`: the files an option's picture may be in, tried in
+// order; the first that the player's data has is shown, none takes no room. `{id}` is the option's record id, `{picture}` the file its record
+// names, without the ending (birthsigns only).
 // The steps are asked in this order; the name is the last (owner 2026-12-23). A `required` text is always asked: Confirm leads to it first.
-// `show`: `tabs`, or `windows`: the original's order, one window after another with Back, its texts the player's game settings.
+// `show`: `tabs` (the full screen, one question at a time, any step open at any time), or `windows`: the original's order, one window after another with Back, its texts the player's game settings.
 // `windows` are asked from the top; another order is a line moved. A window has its `steps` side by side, a `title` (what the
 // review calls it), what it says when a pick is `missing`, and its `size`: OpenMW's layouts, a quarter larger as our text is.
 // `ways`: a menu before the window, a button each: `pick` is its steps, `build(..)` a form that makes one's own (chargen_class.ron),
@@ -21,14 +24,16 @@
 // Race and sex match the `player` record (avatar and dialogue still read it).
 [
   define(kind: "sf.chargen.flow", id: "new_game", value: (steps: [
-    (id: "race", title: "chargen-step-race", kind: pick_one, source: Some(Host("race")), default: Some("Dark Elf"), required: true),
-    (id: "sex", title: "chargen-step-sex", kind: pick_one, source: Some(Host("sex")), default: Some("male"), required: true),
-    (id: "head", title: "chargen-step-head", kind: pick_one, source: Some(Host("head"))),
-    (id: "hair", title: "chargen-step-hair", kind: pick_one, source: Some(Host("hair"))),
-    (id: "class", title: "chargen-step-class", kind: pick_one, source: Some(Host("class")), default: Some("Spellsword"), required: true),
-    (id: "birthsign", title: "chargen-step-birthsign", kind: pick_one, source: Some(Host("birthsign")), default: Some("Lady's Favor"), required: true),
-    (id: "review", title: "chargen-step-review", kind: review),
-    (id: "name", title: "chargen-step-name", kind: text, source: Some(Host("name")), default: Some("Varen"), required: true),
+    (id: "race", title: "chargen-step-race", question: Some("chargen-question-race"), kind: pick_one, source: Some(Host("race")), default: Some("Dark Elf"), required: true),
+    (id: "sex", title: "chargen-step-sex", question: Some("chargen-question-sex"), kind: pick_one, source: Some(Host("sex")), default: Some("male"), required: true),
+    (id: "head", title: "chargen-step-head", question: Some("chargen-question-head"), kind: pick_one, source: Some(Host("head"))),
+    (id: "hair", title: "chargen-step-hair", question: Some("chargen-question-hair"), kind: pick_one, source: Some(Host("hair"))),
+    (id: "class", title: "chargen-step-class", question: Some("chargen-question-class"), kind: pick_one, source: Some(Host("class")), default: Some("Spellsword"), required: true,
+      pictures: ["textures/levelup/{id}.dds", "textures/levelup/warrior.dds"]),
+    (id: "birthsign", title: "chargen-step-birthsign", question: Some("chargen-question-birthsign"), kind: pick_one, source: Some(Host("birthsign")), default: Some("Lady's Favor"), required: true,
+      pictures: ["textures/{picture}.dds"]),
+    (id: "review", title: "chargen-step-review", question: Some("chargen-question-review"), kind: review),
+    (id: "name", title: "chargen-step-name", question: Some("chargen-question-name"), kind: text, source: Some(Host("name")), default: Some("Varen"), required: true),
   ], show: tabs, words: {
     "next": Host("sNext"), "ok": Host("sOK"), "back": Host("sBack"), "cancel": Host("sCancel"), "written": Host("sInputMenu1"),
     "race_skills": Host("sBonusSkillTitle"), "race_powers": Host("sRaceMenu7"),

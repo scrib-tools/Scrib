@@ -7,8 +7,8 @@
 //! - It wears what the character will: over a running game what the player wears, else the `player` record's own clothes;
 //!   never what covers or hides the head or the hair ([`bare_head`]): those are being picked.
 //! - The shots are `inv.framing` rows: slot `chargen_<step>` for the open tab, else `chargen`.
-//! - In the windows it is there while the open one has a picture; its shot is slot `chargen_window_<window>`, and its body is turned as
-//!   the slider stands (`sf_ui::turn`). The body, not the root: camera and lights go with the root.
+//! - In the windows it is there while the open one has a picture; its shot is slot `chargen_window_<window>`.
+//! - Its body is turned as the screen says (`sf_ui::turn`). The body, not the root: camera and lights go with the root.
 //! - It goes with the screen's [`ChargenHost`], however that goes. Without a screen nothing here runs.
 
 use bevy_app::prelude::*;
@@ -145,10 +145,11 @@ fn preview(mut commands: Commands, bodies: Query<&CharacterBody, (With<ChargenFi
     }
 }
 
-/// The body is turned as the slider of its window stands. A new body stands straight, so what it has is looked at, not a change.
-fn turn(screens: Query<(&ChargenWindowsScreen, &Shown)>, bodies: Query<&CharacterBody>, mut places: Query<&mut Transform>) {
-    for (screen, shown) in &screens {
-        let (Some(turned), Ok(dressed)) = (screen.turned(), bodies.get(shown.figure)) else { continue };
+/// The body is turned as its screen says. A new body stands straight, so what it has is looked at, not a change.
+fn turn(screens: Query<(Option<&ChargenWindowsScreen>, Option<&ChargenScreen>, &Shown)>, bodies: Query<&CharacterBody>, mut places: Query<&mut Transform>) {
+    for (windows, tabs, shown) in &screens {
+        let turned = windows.and_then(ChargenWindowsScreen::turned).or_else(|| tabs.and_then(ChargenScreen::turned));
+        let (Some(turned), Ok(dressed)) = (turned, bodies.get(shown.figure)) else { continue };
         let wanted = Quat::from_rotation_y(sf_ui::turn::angle(turned));
         if let Ok(mut place) = places.get_mut(dressed.body)
             && place.rotation != wanted
