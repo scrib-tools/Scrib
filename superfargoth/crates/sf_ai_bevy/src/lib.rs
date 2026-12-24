@@ -102,7 +102,7 @@ pub use ambient::{
 pub use exec::{
     AiExecPlugin, AiExecSettings, AiExecTick, AiExecutor, AiLinkCrossed, AiLinkStats, AiSystems, AiTraversing, EXEC_ARRIVE_DIST_M,
     EXEC_FACE_TOLERANCE_RAD, EXEC_PROGRESS_MIN_M, EXEC_STUCK_TIMEOUT_S, add_exec_tunables,
-    to_controller_gait,
+    clear_corridor_goal, nav_move_state, to_controller_gait,
 };
 #[cfg(feature = "debug")]
 pub use gizmos::AiGizmoVar;

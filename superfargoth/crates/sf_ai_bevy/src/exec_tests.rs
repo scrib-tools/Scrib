@@ -563,3 +563,37 @@ fn a_walk_stands_at_a_tile_being_built_and_goes_on_or_gives_up_with_it() {
         }), "never {ends:?}");
     }
 }
+
+/// Somebody held up on the way to a tile still being built is stuck like anybody else: it is not the tile they wait for.
+#[test]
+fn a_walk_held_up_before_a_tile_being_built_gives_up_as_ever() {
+    let mut app = build_room_app();
+    next_tile(&mut app, TileState::Building);
+    let mut ops = Operators::new();
+    let op_ids = register_move_operators(&mut ops);
+    let (actor, at) = (ActorKey(204), wpos(2.0, 0.0, 8.0));
+    let kind = OperatorKind::MoveTo { goal: loc(13.5, 0.0, 8.0), gait: ExecGait::Walk, speed: 2.2 };
+    let walker = app
+        .world_mut()
+        .spawn((
+            AiActor(actor),
+            Mover::new(at, 0.0, MoverParams::default(), WorldPos::ORIGIN),
+            MoveIntent::default(),
+            NavCorridor::new(actor, H, ws(), 2.2).with_filter(filter()),
+            AiExecutor::with_operators(ws(), [(op_ids.move_to, kind)]),
+        ))
+        .id();
+    let ends = (0..240).any(|_| {
+        app.update();
+        let mut mover = app.world_mut().get_mut::<Mover>(walker).unwrap();
+        mover.loco.position = at;
+        mover.loco.motion.velocity = Vec3::ZERO;
+        mover.snap();
+        let nav = app.world().get::<NavCorridor>(walker).unwrap();
+        assert!(!nav.stands_for_tiles());
+        app.world().get::<AiExecutor>(walker).unwrap().is_failed()
+    });
+    assert!(ends && app.world().get::<NavCorridor>(walker).is_some());
+    let exec = app.world().get::<AiExecutor>(walker).unwrap();
+    assert_eq!(exec.last_path(), PathState::Failed(PathFailure::NoProgress));
+}
