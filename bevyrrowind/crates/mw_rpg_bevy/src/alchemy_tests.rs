@@ -335,3 +335,10 @@ fn the_bag_offers_a_tool_only_while_brewing_is_on() {
     };
     assert_eq!((verbs(true), verbs(false)), (1, 0));
 }
+
+/// Content without the record brews by the same rule as the shipped one.
+#[test]
+fn the_shipped_way_is_the_usual_one() {
+    use mw_crafting::alchemy::{WAY, usual_way};
+    assert_eq!(content().get::<sf_crafting::Way>(&RecordId::new(WAY)), Some(&usual_way()));
+}

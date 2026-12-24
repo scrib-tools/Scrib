@@ -20,6 +20,7 @@
 //! Behaviour from `OpenMW` `ca5e2576bfeb8fa64b53fdc8a31fefc360decc2f` `apps/openmw/mwmechanics/alchemy.cpp` (`create`,
 //! `createSingle`, `getReadyStatus`) and `apps/openmw/mwworld/actionalchemy.cpp` (not in a fight).
 
+use std::borrow::Cow;
 use std::ops::{Deref, DerefMut};
 
 use bevy_app::prelude::*;
@@ -239,9 +240,9 @@ impl Brewer<'_, '_> {
         self.rpg.state.pc.loadout.inventory()
     }
 
-    /// How ingredients go in; `None` when the content has no such record.
-    pub(crate) fn way(&self) -> Option<&Way> {
-        self.db().get(&RecordId::new(alchemy::WAY))
+    /// How ingredients go in; without a record, as in Morrowind.
+    pub(crate) fn way(&self) -> Cow<'_, Way> {
+        self.db().get(&RecordId::new(alchemy::WAY)).map_or_else(|| Cow::Owned(alchemy::usual_way()), Cow::Borrowed)
     }
 
     /// The bag's ingredients: stack, record, pieces.
@@ -324,8 +325,7 @@ impl Brewer<'_, '_> {
             most: brew.most(self.bag()),
             ..Plan::default()
         };
-        let (Some(way), Some(fx), Some(stats), Some((skill, intelligence, luck))) = (self.way(), &self.effects, &self.stats, self.skill())
-        else {
+        let (Some(fx), Some(stats), Some((skill, intelligence, luck))) = (&self.effects, &self.stats, self.skill()) else {
             plan.refusal = Some(Refusal::Impossible);
             return plan;
         };
@@ -340,7 +340,7 @@ impl Brewer<'_, '_> {
         };
         plan.refusal = if tools.mortar.is_none() {
             Some(Refusal::NoMortar)
-        } else if brew.ready(way, self.bag()).is_err() {
+        } else if brew.ready(&self.way(), self.bag()).is_err() {
             Some(Refusal::TooFew)
         } else if plan.shared.is_empty() {
             Some(Refusal::NothingInCommon)
@@ -390,14 +390,10 @@ pub fn apply_requests(
         match request {
             AlchemyRequest::Fill(stack) => {
                 let Ok(brewer) = brewers.get(world) else { continue };
-                let added = brewer.way().map(|way| {
-                    brew.staged.add(way, brewer.bag(), stack, |item| brewer.db().get::<Ingredient>(item).is_some())
-                });
-                match added {
-                    Some(Err(NotStaged::Full)) => event = Some(AlchemyEvent::Refused(Refusal::Full)),
-                    // Not in the bag, not an ingredient, or its twin is staged: the screen offers none of these.
-                    Some(_) => {}
-                    None => event = Some(AlchemyEvent::Refused(Refusal::Impossible)),
+                let is_ingredient = |item: &RecordId| brewer.db().get::<Ingredient>(item).is_some();
+                // Else not in the bag, not an ingredient, or its twin is staged: the screen offers none of these.
+                if brew.staged.add(&brewer.way(), brewer.bag(), stack, is_ingredient) == Err(NotStaged::Full) {
+                    event = Some(AlchemyEvent::Refused(Refusal::Full));
                 }
             }
             AlchemyRequest::Clear(slot) => brew.remove(slot),

@@ -113,7 +113,7 @@ fn model(brewer: &Brewer, brew: &Brew) -> CraftScreenModel {
             known.extend(brewer.known_effects(ingredient).into_iter().flatten());
         }
     }
-    let places = brewer.way().map_or(0, |way| usize::from(way.places));
+    let places = usize::from(brewer.way().places);
     slots.resize_with(places.max(slots.len()), || CraftSlotView { text: tr("alchemy-slot-empty"), filled: false });
     // A second stack of a staged ingredient cannot join it: left out too.
     for (id, _, ingredient, count) in brewer.ingredients().filter(|(_, item, ..)| !plan.ingredients.contains(item)) {

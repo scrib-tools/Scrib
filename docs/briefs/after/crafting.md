@@ -11,8 +11,10 @@ State 2026-12-24, second session. Order: the top of `docs/briefs/lanes/screens.m
 Brewing as before: `cargo dev scene level-alchemy` (AL-1). The mixing itself has no caller: `cargo test -p sf_crafting`.
 
 ## Checked
-Tests green: `sf_crafting` 10, `mw_crafting` 20, `mw_rpg_bevy` alchemy 18 (files unchanged). Both censuses, wiki refs.
-Still to run: clippy of the three crates, the brewing tests of `mw_exterior_bevy` and `mw_saves_bevy`, `mw_mods`.
+Green: `sf_crafting` 10, `mw_crafting` 20, `mw_mods` 24 (before the last small change), the tests named alchemy, brew or potion in
+`mw_rpg_bevy`, `mw_exterior_bevy` (one needs an install, not run) and `mw_saves_bevy`; no existing brewing test was changed, one is new. Clippy
+of `sf_crafting`, `mw_crafting`, `mw_rpg_bevy` with all targets. Both censuses, wiki refs.
+Content without the record `mw.alchemy` brews by `mw_crafting::alchemy::usual_way`; a test keeps it equal to the shipped record.
 **CI never ran on this branch.** Not run: `cargo hakari`, `cargo deny`; no Morrowind install here, and nobody has seen it run.
 
 ## Next, in this order
