@@ -563,3 +563,18 @@ fn with_the_switch_off_or_no_free_hands_it_is_flat() {
     app.update();
     flat(&mut app, "no body");
 }
+
+/// Reading turns the camera to the sheet, which sways with the hands: the arrow keeps the way the player looked.
+#[test]
+fn the_arrow_on_the_sheet_is_where_the_player_looked() {
+    let (mut app, _, camera) = with_hands();
+    stand(&mut app, mw_world::ids::exterior(), 1.0, 2.0);
+    app.world_mut().get_mut::<PlayerCamera>(camera).unwrap().set_look(sf_camera::Look::new(std::f32::consts::FRAC_PI_2, 0.0));
+    press(&mut app, KeyCode::KeyM);
+    let here = |app: &mut App| screen(app).here.unwrap().1;
+    let before = here(&mut app);
+    assert!((before - 90.0).abs() < 1e-3, "{before}");
+    app.world_mut().get_mut::<Transform>(camera).unwrap().rotation = Quat::from_rotation_y(1.0);
+    app.update();
+    assert_eq!(here(&mut app).to_bits(), before.to_bits());
+}
