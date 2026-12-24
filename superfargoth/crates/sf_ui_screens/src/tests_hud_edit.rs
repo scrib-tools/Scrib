@@ -315,7 +315,7 @@ impl Mouse {
         frames(app, 2);
     }
 
-    fn turn(&self, app: &mut App, y: f32) {
+    pub(crate) fn turn(&self, app: &mut App, y: f32) {
         self.does(app, PointerAction::Scroll { unit: MouseScrollUnit::Line, x: 0.0, y, phase: TouchPhase::Moved });
         frames(app, 2);
     }

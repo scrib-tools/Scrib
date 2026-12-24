@@ -8,10 +8,14 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use sf_records::{RecordDb, RecordError};
+use sf_records::{RecordDb, RecordError, RecordId};
 
+pub mod build;
+pub mod questions;
 pub mod walk;
 
+pub use build::{ChargenForm, FORM_RECORD, FieldKind, FormField, FormValues};
+pub use questions::{Asking, QUESTIONS_RECORD, Question, QuestionSource, Questionnaire};
 pub use walk::{ChargenWalk, WalkStep};
 
 /// The record kind of [`ChargenFlow`].
@@ -33,6 +37,10 @@ pub struct ChargenFlow {
     /// The windows of [`ChargenShow::Windows`], in order; the tabs never look at them.
     #[serde(default)]
     pub windows: Vec<ChargenWindow>,
+    /// The host's own words in the windows (its buttons, the headings over what a pick gives) by the host's names for them;
+    /// one that is not here is the host's.
+    #[serde(default)]
+    pub words: BTreeMap<String, WindowText>,
 }
 
 /// How a flow is asked.
@@ -58,9 +66,86 @@ pub struct ChargenWindow {
     /// Width and height (px at the text size 100 %); absent: the screen's own for what is in it.
     #[serde(default)]
     pub size: Option<(u16, u16)>,
-    /// Said when Done finds a required step without a pick; absent: nothing is said.
+    /// Said when Done finds a required step of it without a pick; absent: the host's own words.
     #[serde(default)]
     pub missing: Option<WindowText>,
+    /// Ways to the pick of its first step, one button each in a menu that opens before anything else; none: the steps are
+    /// asked at once.
+    #[serde(default)]
+    pub ways: Vec<ChargenWay>,
+    #[serde(default)]
+    pub layout: WindowLayout,
+}
+
+/// Where a window has what it shows.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WindowLayout {
+    /// Its steps side by side, what the picks give in a text beside them.
+    #[default]
+    Columns,
+    /// A picture of the character with a slider that turns it, under them the window's steppers ([`WindowStep::stepper`]); beside
+    /// it the other steps, and what the picks give under headings of their own.
+    Portrait {
+        /// Over the picture; absent: nothing.
+        #[serde(default)]
+        title: Option<WindowText>,
+        /// Where the slider stands when the window opens: a place of 0 to 999, the middle is the front.
+        #[serde(default = "front")]
+        turned: u16,
+        /// What stands under the steps, by the host's names ([`ChargenFlow::words`]); the rest is beside them.
+        #[serde(default)]
+        under: Vec<String>,
+    },
+}
+
+fn front() -> u16 {
+    500
+}
+
+/// One way to the pick of a window ([`ChargenWindow::ways`]).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChargenWay {
+    /// Its button in the menu.
+    pub title: WindowText,
+    pub way: Way,
+    /// As [`ChargenWindow::size`], for the window this way opens (of a questionnaire the one that says the result: a question is as
+    /// high as its text); the window's own is the menu's.
+    #[serde(default)]
+    pub size: Option<(u16, u16)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Way {
+    /// The window's steps, as without ways.
+    Pick,
+    /// This form ([`FORM_RECORD`]); the host makes the pick out of what is in it.
+    Build(String),
+    /// The questions of this record ([`QUESTIONS_RECORD`]); what the answers come to is the pick.
+    Questionnaire(String),
+}
+
+impl Way {
+    /// Why nobody can go this way. The questions of a host's provider are the host's to check ([`Questionnaire::problem`]).
+    #[must_use]
+    pub fn problem(&self, db: &RecordDb) -> Option<String> {
+        match self {
+            Self::Pick => None,
+            Self::Build(form) => match db.get::<ChargenForm>(&RecordId::new(form)) {
+                Some(record) => record.problem().map(|p| format!("the form {form:?}: {p}")),
+                None => Some(format!("no form {form:?}")),
+            },
+            Self::Questionnaire(id) => match db.get::<Questionnaire>(&RecordId::new(id)) {
+                Some(record) => match &record.questions {
+                    QuestionSource::Asked(questions) => record.problem(questions).map(|p| format!("the questionnaire {id:?}: {p}")),
+                    QuestionSource::Host(_) => None,
+                },
+                None => Some(format!("no questionnaire {id:?}")),
+            },
+        }
+    }
 }
 
 /// A step in a window.
@@ -75,6 +160,12 @@ pub struct WindowStep {
     /// A new character starts without the step's default.
     #[serde(default)]
     pub blank: bool,
+    /// A text step: beside its field a button puts a text of the host's in, if the host has any (a pad alone types nothing).
+    #[serde(default)]
+    pub suggest: bool,
+    /// A step with a list: one line with the pick and an arrow either side, that goes round; not the whole list.
+    #[serde(default)]
+    pub stepper: bool,
 }
 
 /// A text of a window.
@@ -93,6 +184,12 @@ impl ChargenFlow {
         self.steps.iter().position(|s| s.id == id)
     }
 
+    /// The place in `windows` of the first one that asks the step `id`.
+    #[must_use]
+    pub fn window_of(&self, id: &str) -> Option<usize> {
+        self.windows.iter().position(|w| w.steps.iter().any(|s| s.id == id))
+    }
+
     /// Why the windows cannot make a character: none, a step that is not there, or a required one nobody asks for.
     #[must_use]
     pub fn windows_problem(&self) -> Option<String> {
@@ -102,6 +199,16 @@ impl ChargenFlow {
         let asked = || self.windows.iter().flat_map(|w| &w.steps);
         if let Some(step) = asked().find(|s| self.step(&s.id).is_none()) {
             return Some(format!("a window asks for {:?}, which is no step", step.id));
+        }
+        if let Some(empty) = self.windows.iter().find(|w| !w.ways.is_empty() && w.steps.is_empty()) {
+            return Some(format!("the window {:?} has ways to nothing", empty.id));
+        }
+        let lists = |s: &WindowStep| self.step(&s.id).is_some_and(|i| self.steps[i].kind == StepKind::PickOne);
+        if let Some(step) = asked().find(|s| s.stepper && !lists(s)) {
+            return Some(format!("{:?} has no list to step through", step.id));
+        }
+        if let Some(wide) = self.windows.iter().find(|w| matches!(w.layout, WindowLayout::Portrait { turned: 1000.., .. })) {
+            return Some(format!("the picture of the window {:?} opens past the slider's end", wide.id));
         }
         let unasked = self.steps.iter().find(|s| s.required && s.kind != StepKind::Review && s.default.is_none() && !asked().any(|a| a.id == s.id));
         unasked.map(|s| format!("no window asks for {:?}, which is required and has no default", s.id))
@@ -248,9 +355,11 @@ impl ChargenChoices {
     }
 }
 
-/// Registers [`FLOW_RECORD`] with `db`.
+/// Registers [`FLOW_RECORD`], [`FORM_RECORD`] and [`QUESTIONS_RECORD`] with `db`.
 pub fn register_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
-    db.register_serde::<ChargenFlow>(FLOW_RECORD)
+    db.register_serde::<ChargenFlow>(FLOW_RECORD)?;
+    db.register_serde::<ChargenForm>(FORM_RECORD)?;
+    db.register_serde::<Questionnaire>(QUESTIONS_RECORD)
 }
 
 #[cfg(test)]
@@ -309,25 +418,74 @@ mod tests {
         assert_eq!(flow().show, ChargenShow::Tabs);
         assert!(flow().windows_problem().is_some(), "no windows to show");
         let rows = [
-            r#"(id: "who", title: Host("Called"), steps: [(id: "moniker", title: Some(Text("t-moniker")), blank: true)], missing: Some(Host("NoName"))),"#,
+            r#"(id: "who", title: Host("Called"), steps: [(id: "moniker", title: Some(Text("t-moniker")), blank: true, suggest: true)], missing: Some(Host("NoName"))),"#,
             r#"(id: "keep", title: Text("t-keep"), steps: [(id: "keepsake", blank: true), (id: "hat")], size: Some((640, 400))),"#,
             r#"(id: "end", title: Text("t-sum"), steps: [(id: "summary")]),"#,
         ];
-        let with = |order: [usize; 3]| parse(&FILE.replace("], grants: [", &format!("], show: windows, windows: [{}], grants: [", order.map(|i| rows[i]).concat())));
+        let with = |order: [usize; 3]| parse(&FILE.replace("], grants: [", &format!("], show: windows, words: {{\"onward\": Host(\"Go\")}}, windows: [{}], grants: [", order.map(|i| rows[i]).concat())));
         let flow = with([0, 1, 2]);
         assert_eq!((flow.show, flow.windows_problem()), (ChargenShow::Windows, None));
         let ids = |f: &ChargenFlow| f.windows.iter().map(|w| w.id.clone()).collect::<Vec<_>>();
         assert_eq!(ids(&flow), ["who", "keep", "end"]);
         assert_eq!(ids(&with([1, 0, 2])), ["keep", "who", "end"], "one line moved");
+        assert_eq!((flow.window_of("hat"), flow.window_of("shoe")), (Some(1), None));
+        assert!(flow.windows[0].steps[0].suggest && !flow.windows[1].steps[0].suggest, "only where the file says so");
+        assert_eq!(flow.words.get("onward"), Some(&WindowText::Host("Go".into())));
         assert_eq!(ChargenChoices::defaults(&flow).get("keepsake"), Some("locket"));
         assert_eq!(ChargenChoices::for_windows(&flow).get("keepsake"), None, "it starts blank");
 
+        let mut nothing = flow.clone();
+        nothing.windows[2] = ChargenWindow { steps: Vec::new(), ways: vec![ChargenWay { title: WindowText::Text("t".into()), way: Way::Pick, size: None }], ..nothing.windows[2].clone() };
+        assert!(nothing.windows_problem().unwrap().contains("end"));
         let mut unasked = flow.clone();
         unasked.windows.remove(0);
         assert!(unasked.windows_problem().unwrap().contains("moniker"), "nobody could finish");
         let mut unknown = flow;
         unknown.windows[1].steps[1].id = "shoe".into();
         assert!(unknown.windows_problem().unwrap().contains("shoe"));
+    }
+
+    #[test]
+    fn a_window_has_the_layout_the_file_gives_it() {
+        let with = |layout: &str, step: &str| {
+            let window = format!("], windows: [(id: \"keep\", title: Text(\"t-keep\"), steps: [(id: \"{step}\", stepper: true)]{layout})], grants: [");
+            parse(&FILE.replace("], grants: [", &window))
+        };
+        let flow = with("", "keepsake");
+        assert!(flow.windows[0].steps[0].stepper && flow.windows[0].layout == WindowLayout::Columns);
+        let flow = with(", layout: portrait(title: Some(Host(\"Looks\")), turned: 600, under: [\"tunes\"])", "keepsake");
+        let own = WindowLayout::Portrait { title: Some(WindowText::Host("Looks".into())), turned: 600, under: vec!["tunes".into()] };
+        assert_eq!(flow.windows[0].layout, own);
+        assert!(!flow.windows_problem().unwrap_or_default().contains("list"));
+        let plain = with(", layout: portrait()", "keepsake").windows.remove(0).layout;
+        assert_eq!(plain, WindowLayout::Portrait { title: None, turned: 500, under: Vec::new() }, "the front");
+        assert!(with("", "moniker").windows_problem().unwrap().contains("moniker"), "a text has no list");
+        assert!(with(", layout: portrait(turned: 1000)", "keepsake").windows_problem().unwrap().contains("keep"));
+    }
+
+    #[test]
+    fn a_window_has_the_ways_the_file_gives_it_and_one_without_its_form_is_told() {
+        let window = r#"], windows: [(id: "keep", title: Text("t-keep"), steps: [(id: "keepsake")], ways: [
+            (title: Host("Choose"), way: pick, size: Some((640, 400))), (title: Text("t-carve"), way: build("carving")),
+            (title: Text("t-ask"), way: questionnaire("riddles")),
+        ])], grants: ["#;
+        let flow = parse(&FILE.replace("], grants: [", window));
+        let ways: Vec<&Way> = flow.windows[0].ways.iter().map(|w| &w.way).collect();
+        assert_eq!(ways, [&Way::Pick, &Way::Build("carving".into()), &Way::Questionnaire("riddles".into())]);
+        let mut db = RecordDb::new();
+        register_kinds(&mut db).unwrap();
+        assert_eq!(ways[0].problem(&db), None);
+        assert!(ways[1].problem(&db).unwrap().contains("carving"));
+        assert!(ways[2].problem(&db).unwrap().contains("riddles"));
+        let source = db.add_source("test", &[]);
+        db.define(source, RecordId::new("carving"), ChargenForm::default()).unwrap();
+        assert!(ways[1].problem(&db).unwrap().contains("no fields"));
+        let mut riddles = Questionnaire { questions: QuestionSource::Asked(Vec::new()), leanings: vec!["wit".into()], shuffled: false, results: Vec::new(), otherwise: "locket".into() };
+        db.define(source, RecordId::new("riddles"), riddles.clone()).unwrap();
+        assert!(ways[2].problem(&db).unwrap().contains("no questions"));
+        riddles.questions = QuestionSource::Host("elder".into());
+        db.define(source, RecordId::new("riddles"), riddles).unwrap();
+        assert_eq!(ways[2].problem(&db), None, "the host's questions are the host's to check");
     }
 
     #[test]

@@ -868,6 +868,7 @@ impl ViewFlags {
             start_in_main_menu: false,
             prepare_again: false,
             movies: mw_exterior_bevy::main_menu::MenuMovies::from_ini(|key| install.ini.as_ref().and_then(|ini| ini.get("Movies", key))),
+            questions: mw_exterior_bevy::exterior::IniQuestions::from_ini(|section, key| install.ini.as_ref().and_then(|ini| ini.get(section, key))),
             day_cycle: mw_exterior_bevy::ai_ambient::day_cycle(mw_weather::ambient::day_times(install.ini.as_ref())),
             bodies: self.bodies,
             cloth: self.cloth,

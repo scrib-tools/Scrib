@@ -2,7 +2,7 @@
 #![allow(clippy::float_cmp)] // half of four knots
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::SeqCst};
 use std::time::{Duration, Instant};
@@ -51,10 +51,14 @@ impl Harbour {
     }
 
     fn plan(&self, place: &str) -> SetupPlan {
+        self.plan_of(STEPS, place)
+    }
+
+    fn plan_of(&self, steps: &str, place: &str) -> SetupPlan {
         let mut db = RecordDb::new();
         crate::register_kinds(&mut db).unwrap();
         let source = db.add_source("harbour", &[]);
-        let out = apply_record_file(&mut db, source, &format!("[{STEPS}{}]", self.more), RecordFormat::Ron).unwrap();
+        let out = apply_record_file(&mut db, source, &format!("[{steps}{}]", self.more), RecordFormat::Ron).unwrap();
         assert!(out.errors.is_empty(), "{:?}", out.errors);
         let (knots, changed) = (self.knots.clone(), self.changed.clone());
         let check = move |_: &_| match knots.load(SeqCst) {
@@ -413,4 +417,42 @@ fn the_folder_list_reads_off_the_frame() {
     assert_eq!(page.at.as_deref(), Some(harbour.dir.path()));
     assert_eq!(page.folders, [harbour.at("empty"), harbour.at("game")]);
     assert_eq!(page.up, harbour.dir.path().parent().map(|p| FolderSpot::In(p.into())));
+}
+
+/// A harbour that is there, but without the oars a whole one has.
+const OARS: (&str, &str) = (r#"missing: "the bell""#, r#"missing: "the bell", expects: [(path: "oars.dat")]"#);
+
+#[test]
+fn a_whole_folder_found_later_comes_before_one_that_lacks_something() {
+    let harbour = Harbour::new();
+    fs::create_dir_all(harbour.at("copy/quay")).unwrap();
+    fs::write(harbour.at("copy/quay/bell.dat"), "").unwrap();
+    let start = |whole: &str, given: bool| {
+        fs::remove_file(harbour.at("game/oars.dat")).ok();
+        fs::remove_file(harbour.at("copy/oars.dat")).ok();
+        if !whole.is_empty() {
+            fs::write(harbour.at(whole).join("oars.dat"), "").unwrap();
+        }
+        let mut plan = harbour.plan_of(&STEPS.replacen(OARS.0, OARS.1, 1), "copy");
+        plan.places[0].given = given;
+        plan.places.push(SetupPlace { path: harbour.at("game"), given: false, ..plan.places[0].clone() });
+        let run = SetupRun::start(plan);
+        (run.folders().get("harbour").map(Path::to_path_buf), run.lacking("harbour").len())
+    };
+    assert_eq!(start("game", false), (Some(harbour.at("game")), 0), "the whole one");
+    assert_eq!(start("copy", false), (Some(harbour.at("copy")), 0));
+    assert_eq!(start("", false), (Some(harbour.at("copy")), 1), "none is whole: the first");
+    assert_eq!(start("game", true), (Some(harbour.at("copy")), 1), "what the host was given stays");
+}
+
+#[test]
+fn a_failure_does_not_name_what_came_meanwhile() {
+    let harbour = Harbour::new();
+    let mut run = SetupRun::start(harbour.plan_of(&STEPS.replacen(OARS.0, OARS.1, 1), "game"));
+    assert_eq!(run.lacking("harbour"), ["oars.dat"]);
+    fs::write(harbour.at("game/oars.dat"), "").unwrap();
+    harbour.trouble.store(1, SeqCst);
+    run.prepare();
+    assert!(matches!(settled(&mut run), SetupState::Failed { .. }));
+    assert!(run.lacking("harbour").is_empty());
 }

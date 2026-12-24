@@ -634,6 +634,12 @@ chargen-window-missing = Something is still to choose here.
 chargen-back = Back
 chargen-next = Next
 chargen-ok = OK
+chargen-cancel = Cancel
+chargen-found = Your answers come to:
+# What the answers came to is not in the player's data ($pick: its id).
+chargen-found-gone = Your answers come to { $pick }, which this game does not have. Choose another way.
+# A class of one's own that could not be kept: the character is not the one that was made.
+chargen-class-lost = Your class could not be saved. You start as someone else.
 chargen-text-hint = Type a name, or take a suggested one. Suggestions follow your race and sex.
 chargen-suggest = Suggest a name
 chargen-sex-female = Female

@@ -10,7 +10,14 @@
 // `show`: `tabs`, or `windows`: the original's order, one window after another with Back, its texts the player's game settings.
 // `windows` are asked from the top; another order is a line moved. A window has its `steps` side by side, a `title` (what the
 // review calls it), what it says when a pick is `missing`, and its `size`: OpenMW's layouts, a quarter larger as our text is.
+// `ways`: a menu before the window, a button each: `pick` is its steps, `build(..)` a form that makes one's own (chargen_class.ron),
+// `questionnaire(..)` questions that find the pick (chargen_questions.ron; its `size` is the result's window). Out: the steps at once.
+// `layout: portrait(..)`: the figure at the left, its slider at `turned` (0 to 999, 500 is the front) when the window opens; what the
+// pick gives stands beside the lists, `under` them what is named there (names as in `words`); its shot is the `inv.framing` row of slot
+// `chargen_window_<id>`. `stepper: true` on a step of any window: one line with arrows instead of the list.
 // `Host(..)` names a game setting, `Text(..)` a Fluent message. `blank: true`: a new character starts without the default.
+// `suggest: true`: under the field a button puts in a name of that people. The original has none; without it a pad alone does not get
+// past the first window. `words`: the buttons and the headings over what a pick gives; one left out is ours.
 // Race and sex match the `player` record (avatar and dialogue still read it).
 [
   define(kind: "sf.chargen.flow", id: "new_game", value: (steps: [
@@ -22,15 +29,25 @@
     (id: "birthsign", title: "chargen-step-birthsign", kind: pick_one, source: Some(Host("birthsign")), default: Some("Lady's Favor"), required: true),
     (id: "review", title: "chargen-step-review", kind: review),
     (id: "name", title: "chargen-step-name", kind: text, source: Some(Host("name")), default: Some("Varen"), required: true),
-  ], show: tabs, windows: [
-    (id: "name", title: Host("sName"), steps: [(id: "name", title: Some(Host("sName")), blank: true)], missing: Some(Host("sNotifyMessage37"))),
+  ], show: tabs, words: {
+    "next": Host("sNext"), "ok": Host("sOK"), "back": Host("sBack"), "cancel": Host("sCancel"), "written": Host("sInputMenu1"),
+    "race_skills": Host("sBonusSkillTitle"), "race_powers": Host("sRaceMenu7"),
+    "specialization": Host("sChooseClassMenu1"), "attributes": Host("sChooseClassMenu2"), "major": Host("sChooseClassMenu3"), "minor": Host("sChooseClassMenu4"),
+    "found": Host("sMessageQuestionAnswer1"), "found_ok": Host("sMessageQuestionAnswer2"), "found_back": Host("sMessageQuestionAnswer3"),
+    "sign_abilities": Host("sBirthsignmenu1"), "sign_powers": Host("sPowers"), "sign_spells": Host("sBirthsignmenu2"),
+  }, windows: [
+    (id: "name", title: Host("sName"), steps: [(id: "name", title: Some(Host("sName")), blank: true, suggest: true)], missing: Some(Host("sNotifyMessage37"))),
     (id: "race", title: Host("sRace"), steps: [
       (id: "race", title: Some(Host("sRaceMenu5"))),
-      (id: "sex", title: Some(Host("sRaceMenu2"))),
-      (id: "head", title: Some(Host("sRaceMenu3"))),
-      (id: "hair", title: Some(Host("sRaceMenu4"))),
-    ], size: Some((800, 541))),
-    (id: "class", title: Host("sClass"), steps: [(id: "class")], size: Some((614, 395))),
+      (id: "sex", title: Some(Host("sRaceMenu2")), stepper: true),
+      (id: "head", title: Some(Host("sRaceMenu3")), stepper: true),
+      (id: "hair", title: Some(Host("sRaceMenu4")), stepper: true),
+    ], layout: portrait(title: Some(Host("sRaceMenu1")), turned: 600, under: ["race_powers"]), size: Some((800, 541))),
+    (id: "class", title: Host("sClass"), steps: [(id: "class")], ways: [
+      (title: Host("sClassChoiceMenu1"), way: questionnaire("class_questions"), size: Some((361, 320))),
+      (title: Host("sClassChoiceMenu2"), way: pick, size: Some((614, 395))),
+      (title: Host("sClassChoiceMenu3"), way: build("class_form")),
+    ]),
     (id: "birthsign", title: Host("sBirthSign"), steps: [(id: "birthsign")], size: Some((659, 473))),
     (id: "review", title: Text("chargen-step-review"), steps: [(id: "review")], size: Some((676, 535))),
   ], grants: [

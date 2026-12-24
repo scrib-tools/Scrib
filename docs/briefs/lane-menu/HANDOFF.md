@@ -9,8 +9,11 @@ Built, all behind options with today's look as the default, none seen running:
 - `AUDIT.md`, `RESEARCH.md`: read from code and sources before row 1; `[S]` = seen only as a search result.
 - `DESIGN-HUD.md`, `DESIGN-SIZES.md`: what to build next, slice by slice.
 
-- Character creation as in the original (`bevyrrowind/docs/specs/chargen-classic.md`): **piece 1 built**, off (`show: tabs`). Next: piece 2, a made class (gaps 1 to 3 of the plan first, saves tested
-  and reviewed before the look), then 3 (questions). To see piece 1: `show: windows` in `base/records/chargen.ron`, New Game; or `chargen screen windows` in a running game.
+- Character creation as in the original (`bevyrrowind/docs/specs/chargen-classic.md`, its as-built lines): **pieces 1 to 4 built**, off (`show: tabs`), never run in the game.
+  To see them: `show: windows` in `base/records/chargen.ron`, New Game; or `chargen screen windows` in a running game.
+  - Left: piece 5 (pictures, voice, tooltips, the review's columns), then slice 2 (the opening by the original's scripts).
+  - For the owner: windows as default or not, the suggested name, Back in a question.
+  - Not proven: `sf_ui_screens/src/quest_line.rs:271` reads a text's broken lines the way the size check did before ad278ad3b and may cut a line wrongly.
 
 ## How to work here
 - A first build takes about 22 minutes on the cloud machine, the game crate's tests 12 more. Start `cargo test --no-run` for the crates of the row in the background first. Environment: `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0`; clang and lld are installed.

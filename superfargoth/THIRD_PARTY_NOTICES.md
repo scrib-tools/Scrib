@@ -125,8 +125,11 @@ SOFTWARE.
   review handlers), `textinput.cpp` (`onOkClicked`), `race.cpp`, `class.cpp`, `birth.cpp`, `review.cpp` (what each window
   shows) and the sizes of `files/data/mygui/openmw_chargen_*.layout`.
 - Licence: GPL-3.0, as above. Holder: the OpenMW contributors.
-- Ported into: `superfargoth/crates/sf_rpg/src/chargen/walk.rs` (the order of windows, for any list of them),
-  `bevyrrowind/crates/mw_rpg_bevy/src/chargen_windows.rs` and `bevyrrowind/base/records/chargen.ron`.
+- Ported into: `superfargoth/crates/sf_rpg/src/chargen/walk.rs` (the order of windows, for any list of them), `questions.rs` (the
+  walk through questions) and `build.rs` (values that change places) beside it,
+  `bevyrrowind/crates/mw_rpg_bevy/src/chargen_windows.rs`, `chargen_ways.rs`, `chargen_questions.rs` (and its tests: the table of
+  results) beside it, `bevyrrowind/base/records/chargen.ron` and `chargen_questions.ron` (that table as data);
+  `superfargoth/crates/sf_ui/src/turn.rs` (the slider that turns the figure, `race.cpp`).
 
 ## OpenMW (eating an ingredient)
 

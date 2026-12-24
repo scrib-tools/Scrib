@@ -1,7 +1,8 @@
 # Character creation as in the original: build plan
 
 Status: **piece 1 (the walk and the plain windows) built 2026-12-23**, headless only, off: `show: tabs` in `base/records/chargen.ron` is the default; nobody has
-seen it. Next: piece 2. Order: `origin/claude/orders:docs/briefs/lanes/menu.md`, "New row (2026-12-23, 22:35)". Framework spec:
+seen it. Its review's repairs are in (2026-12-24, "Repairs" under piece 1). **Piece 2 (make a class) is built (2026-12-24)**, headless only
+and off like the rest. **Piece 3 (ten questions) is built (2026-12-24)**, headless only and off too: the class window is a menu of three ways. Order: `origin/claude/orders:docs/briefs/lanes/menu.md`, "New row (2026-12-23, 22:35)". Framework spec:
 `superfargoth/docs/specs/character-creation.md`. READY and green by 2026-12-24 13:00 UTC, else version 1 ships today's tabs.
 
 Source: OpenMW @ `00c983a732bc910914db6693f82f9d4a0664ba89` (master, 2026-12-23), GPL-3.0. `cc` = `apps/openmw/mwgui/charactercreation.cpp`;
@@ -167,13 +168,43 @@ Each is one commit, green, with the tabs untouched and default. Sizes are the pl
    *Tests:* made-up flow of four windows: every row of the table in section 1, both starts; order changed by the file; `tabs` when `show` is
    missing; `chargen.ron` parses. Host: name, race, class, sign, going back, reopening from the review give the same `PlayerIdentity` as the tabs.
    *Player:* the original's order with Back, Next and review; race with sex, face and hair as plain lists; class from the list.
+   *Repairs (2026-12-24):* every event names its window (`ChargenWindowsEvent::window`) and one for a window that is closed is dropped; typing goes out before what
+   was pressed, which waits a frame for a letter of its own frame. A press on the field takes the focus. `suggest: true` on a window's step: a button under the
+   field puts in a name of that people. **The original has none**; without it a pad alone cannot pass the first window (decided by the agents, the owner to
+   confirm; off is the word taken out of the file). Before the race is asked it is a name of the quick start's race and sex. Done in the review with something
+   missing opens the window that asks for it, which says what; its Done returns to the review. The buttons' words and the headings over what a pick gives are
+   the file's `words`.
 2. **Make a class.** `chargen/build.rs`, form body, gaps 1-3. *Tests:* made-up form: swap inside a set, across major and minor, first values,
    empty name refused; adapter: a made class gives the numbers of section 1 by hand calculation for one race and sign, and **survives save and
    load** (`mw_saves_bevy` tests); a second New Game has none left. Save data: tested and reviewed before the look. *Player:* two of three ways.
+   *As built so far (2026-12-24):* `sf_rpg/src/chargen/build.rs` (form, values, swap); `ChargenWindow.ways` with `Way::{Pick, Build}` and `Way::problem`;
+   `mw_rpg_bevy/src/chargen_made.rs`: the class is the pick `draft:class` until the character is taken, `with_class` is the stats with it for the preview (gap 3),
+   `become_new` makes the record and then the character, for New Game (after the baseline) and the running game alike (gap 2; `ChargenConfirmed.made`, today always
+   none); `created::show` hands the records to `MwStats` (gap 1). Save, load, New Game and an old save are tested. 
+   *Windows as built (2026-12-24):* screen: `ChargenWindowPart::Buttons` makes a window "stacked" (text and fields over columns, one scrolling body), `Done` is optional, a
+   `long` text has several lines. Host: `mw_rpg_bevy/src/chargen_ways.rs` (menu, form, chooser, description; a way that cannot be gone is left out with a warning).
+   Files: the class window's `ways` in `chargen.ron`, the form in `chargen_class.ron`. Made classes are in no list; tabs and review read their name. *Tests:*
+   `chargen_ways_tests.rs` (menu to character by directions and confirm, all 8 attributes, 27 skills and health by hand; Back, Cancel, no name; a field more by the
+   file), `tests_chargen_windows.rs` (the same screen by keys, mouse and pad). *Other than the original:* OK without a name says what is missing, Back without one takes no class;
+   skills in the chooser stand by name; Escape closes the description and keeps it; no tooltips (piece 5). *Not checked:* the texts of `sCancel`, `sCreateClassMenu1`,
+   `sInputMenu1`, `sAttributesMenu1`, `sSkillsMenu1`, `sSpecializationMenu1` in real data (one that is missing shows its own name or our word), and any look.
 3. **Ten questions.** `chargen/questions.rs`, table rows, ini provider, buttons body, result window. *Tests:* made-up two-question
    record; all 66 tallies against a test-only port of cc:554-648; a fixed seed's order; no ini: way missing. *Player:* all three ways.
-4. **Race window as it was.** Portrait body, arrows, skills and powers panels, turning. `chargen_figure.rs` has no turning today: a yaw on the figure, by slider and
-   wheel. *Tests:* wrap, race change resets to the first part (the tabs keep one that fits), angle at 0, 500, 600, 999.
+   *As built (2026-12-24):* `Way::Questionnaire(<record>)`; the record and the original's results are `base/records/chargen_questions.ron`; the player's questions are
+   `IniQuestions` (`mw_rpg_bevy/src/chargen_questions.rs`), read by the app and handed over in `ExteriorOptions::questions`; questions and result are views of
+   `chargen_ways.rs`, the way's `size` is the result's. A new order of the answers each time it is entered (the clock's seed). No ini, or a question that is not
+   whole: the way is not in the menu, one warning each time the windows open. *Tests:* `chargen_questions_tests.rs`. *Other than the original:* **a question has a
+   Back** (button, Escape, a pad's B) to the class menu, which forgets the answers and takes nothing: there one must answer all ten, and nobody should be locked in
+   (decided by the agents, the owner to confirm); a class that the player's data lacks is said in the menu and not taken (there it is taken unchecked); no picture and no
+   voice yet (piece 5; the voice's name is already in `Question::voice`). *Not checked:* real questions and the texts of `sClassChoiceMenu1`,
+   `sMessageQuestionAnswer1`-`3` in real data, and any look.
+4. **Race window as it was (built).** *As built (2026-12-24):* a window's `layout: portrait(title, turned, under)` and a step's `stepper: true` (any window, any
+   list) in `chargen.ron`; screen `sf_ui_screens/src/chargen_figure.rs` (picture, slider, stepper line), `ChargenWindowPart::{Stepper, Lines}`; numbers `sf_ui/src/turn.rs`,
+   `ui.turn.page` and `ui.turn.stick`. The screen keeps the slider's place (`ChargenWindowsScreen::turned`), `mw_rpg_bevy/src/chargen_figure.rs` turns the body, not the
+   root (camera and lights go with the root), and has a figure only while the open window shows one. Shot: `inv.framing` slot `chargen_window_race`. A pick of another race
+   or sex: `ChargenHost::pick_anew`; the tabs keep a part that fits. *Focus:* it begins in the races; left leads to the slider, down through the lines, up from the slider back.
+   *Other than the original:* the line says the pick too ("Male", a number); no tilt of 6 degrees; our own shot and light of the head; a pad has no buttons of its own for sex,
+   face and hair; the skills are text without tooltips. *Not checked:* the figure's camera and light while it turns (only the body's yaw is tested), real data, any look.
 5. **Pictures, sound, small texts.** Class and sign pictures, question voice, effect lines under a sign, tooltips, the review's columns in full.
    *Tests:* picture path and fallback, review groups for one character.
 
@@ -217,6 +248,6 @@ menu locks, saved. (c) The five menus, one window each. (d) Button answers, fade
 4. Another agent builds in this checkout: `main_menu.rs` and `sf_ui_screens/src/lib.rs` are the likely collisions.
 5. Texts and pictures exist only with the player's data: CI sees made-up ones, the laptop the real ones.
 6. Open for the owner: do the windows replace the tabs as default, once seen? Do New Game's start weapon and suggested names stay with them (the original has
-   neither)? Until answered: weapon stays, no suggestion button in the windows.
+   neither)? Until answered: weapon stays, and the windows offer a name too (`suggest`, one word in the file).
 7. Not read: `widgets.cpp` in detail, `autocalcspell.cpp`, tooltips, what Escape does in these windows, `controlswitch.cpp`, our figure's camera, whether `Class`
    survives `get_or_create`'s store-and-read-back (piece 2's first test).
