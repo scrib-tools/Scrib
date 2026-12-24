@@ -22,13 +22,14 @@ use serde::Deserialize;
 use sf_action::ActionClass;
 use sf_action_bevy::{ActionBody, PlayerControls};
 use sf_coords::WorldPos;
+use sf_crime_bevy::ObjectLaws;
 use sf_nav::{Goal, PathQuery, QueryFilter};
 use sf_nav_bevy::NavMeshes;
 use sf_physics_bevy::Physics;
 use sf_playtest::{Hands, Key, Progress, Tap, Travel, Way};
 use sf_playtest_bevy::{Guide, HeardAsKeys, Now, PlaytestAppExt, PlaytestPlugin, Verb};
 use sf_save_bevy::SaveConfig;
-use sf_world::Location;
+use sf_world::{LinkEnd, Location};
 use sf_world_bevy::{ActiveWorldspace, DoorLinks};
 
 /// A door's name for the engine's verbs, before the place it leads to.
@@ -162,15 +163,21 @@ fn place(world: &World, name: &str) -> Option<DVec3> {
     jump::find(world, name).filter(|s| s.space == here.as_str()).map(|s| s.at)
 }
 
-/// The nearest door to `door:<worldspace>` in the place the player is in.
+/// The nearest door to `door:<worldspace>` in the place the player is in; a locked one only if there is no other.
 fn door_to(world: &World, name: &str) -> Option<DVec3> {
     let to = name.strip_prefix(DOOR)?;
     let here = world.get_resource::<ActiveWorldspace>()?.0.as_ref()?;
     let mut players = world.try_query_filtered::<&ActionBody, With<PlayerControls>>()?;
     let me = players.iter(world).next()?.loco.position.to_f64();
     let doors = world.get_resource::<DoorLinks>()?.0.iter().flat_map(sf_world::DoorLink::exits);
-    let there = doors.filter(|(from, end)| from.worldspace == *here && end.worldspace.as_str() == to).map(|(from, _)| from.frame.pos.to_f64());
-    there.min_by(|a, b| a.distance_squared(me).total_cmp(&b.distance_squared(me)))
+    let there = doors.filter(|(from, end)| from.worldspace == *here && end.worldspace.as_str() == to).map(|(from, _)| (locked(world, from), from.frame.pos.to_f64()));
+    there.min_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.distance_squared(me).total_cmp(&b.1.distance_squared(me)))).map(|(_, at)| at)
+}
+
+/// A door that is locked as the world is now: a person who finds it so goes to another one.
+fn locked(world: &World, end: &LinkEnd) -> bool {
+    let law = world.get_resource::<ObjectLaws>().zip(end.door).and_then(|(laws, door)| laws.get(door));
+    law.and_then(|law| law.lock.as_ref()).is_some_and(|lock| lock.locked)
 }
 
 /// The way over the navmesh, as `nav.path` shows it.

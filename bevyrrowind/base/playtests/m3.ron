@@ -19,6 +19,8 @@
         (do: "choose", with: (row: "death-load-recent"), expect: [Screen("hud"), Not(Screen("death"))], limit: 7200),
         (do: "press", with: Key("gameplay.ready_weapon"), limit: 120),
         (do: "press", with: Button(Cast), limit: 120),
+        // The load puts the player back at the door, and she is not in view from there.
+        (do: "go_to", with: (to: Thing("tanisie verethi"), near: 6.0), limit: 3600),
         (do: "fight", with: (foe: "tanisie verethi"), expect: [Died("tanisie verethi")], limit: 10800),
         (do: "press", with: Key("gameplay.ready_weapon"), limit: 120),
         (do: "go_in", with: (to: "@exterior", near: 1.8, says: ["Open"]), expect: [Screen("hud")], limit: 7200),

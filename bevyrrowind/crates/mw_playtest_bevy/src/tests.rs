@@ -151,6 +151,21 @@ fn a_jump_finds_who_is_not_loaded_and_asks_for_the_travel_of_a_door() {
     assert_eq!((one_way.at.x, one_way.yaw), (20.0, None));
     app.world_mut().resource_mut::<DoorLinks>().0[0].two_way = true;
     assert_eq!(at(&app, "front:zz nowhere"), None);
+    // A nearer door to the same place that is locked: the other one, until there is only that.
+    let shut = mw_world::ids::placement_id("zz.esp", 9);
+    let back = LinkEnd { door: Some(shut), ..end(&yard, 3.0) };
+    app.world_mut().resource_mut::<DoorLinks>().0.push(DoorLink { a: back, b: end(&barn, 40.0), two_way: true });
+    let law = |on: bool| sf_crime::ObjectLaw { lock: Some(sf_crime::LockState { level: 50, locked: on, ..Default::default() }), ..Default::default() };
+    app.init_resource::<sf_crime_bevy::ObjectLaws>();
+    let walks = |app: &App| crate::door_to(app.world(), "door:zz barn").map(|at| at.x);
+    for (on, front, walk) in [(true, 21.0, 20.0), (false, 4.0, 3.0)] {
+        app.world_mut().resource_mut::<sf_crime_bevy::ObjectLaws>().insert_base(shut, law(on));
+        assert_eq!((at(&app, "front:zz barn"), walks(&app)), (Some(("zz yard".to_owned(), front)), Some(walk)), "locked: {on}");
+    }
+    app.world_mut().resource_mut::<sf_crime_bevy::ObjectLaws>().insert_base(shut, law(true));
+    app.world_mut().resource_mut::<DoorLinks>().0.swap_remove(0);
+    assert_eq!(walks(&app), Some(3.0), "no other door");
+    app.world_mut().resource_mut::<DoorLinks>().0 = vec![DoorLink { a: end(&yard, 20.0), b: end(&barn, 30.0), two_way: true }];
     let metres = |what: &str| (app.world().resource::<sf_playtest_bevy::Tally>().count)(app.world(), what).expect("it is measured");
     assert_eq!((metres("metres:door:zz barn"), metres("metres:door:zz yard"), metres("metres:zz smith")), (20, i64::MAX, i64::MAX));
     (jumps.go)(app.world_mut(), &door);

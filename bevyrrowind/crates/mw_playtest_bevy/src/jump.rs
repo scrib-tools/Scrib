@@ -6,6 +6,7 @@
 //! Who is loaded where the player is counts as they stand; else the overlay (moved, brought by a script), else the world index, which
 //! is read whole once, at the first name that needs it.
 
+use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::sync::{OnceLock, PoisonError};
 
@@ -21,7 +22,7 @@ use sf_playtest_bevy::Jumps;
 use sf_world::{CellDirectory, IndexPage, Location, PlacementClass, PlacementId, WorldspaceId};
 use sf_world_bevy::{ActiveWorldspace, DoorLinks, FadeTransition, StartTravel, Streaming, WorldIndexSource, WorldOverlay, WorldspaceRecords, WorldspaceRegistry};
 
-use crate::{DOOR, FRONT};
+use crate::{DOOR, FRONT, locked};
 use crate::rule::fell;
 
 /// The ground around a place that must be there before a free spot is looked for, m.
@@ -77,11 +78,12 @@ pub(crate) fn find(world: &World, name: &str) -> Option<Spot> {
     let spot = |ws: &WorldspaceId, at: DVec3| Spot { space: ws.as_str().to_owned(), at, yaw: None };
     let front = name.strip_prefix(FRONT);
     if let Some(to) = front.or_else(|| name.strip_prefix(DOOR)) {
-        // From here the nearest door there; else any, the first of the content.
+        // From here the nearest door there, a locked one last; else any, the first of the content.
         let links = &world.get_resource::<DoorLinks>()?.0;
         let doors = || links.iter().flat_map(sf_world::DoorLink::exits);
         let far = |from: &sf_world::LinkEnd| if Some(&from.worldspace) == active(world) { from.frame.pos.to_f64().distance(me) } else { f64::INFINITY };
-        let (from, end) = doors().filter(|(_, end)| end.worldspace.as_str() == to).min_by(|a, b| far(a.0).total_cmp(&far(b.0)))?;
+        let key = |from: &sf_world::LinkEnd| (far(from) == f64::INFINITY, locked(world, from), far(from));
+        let (from, end) = doors().filter(|(_, end)| end.worldspace.as_str() == to).min_by(|a, b| key(a.0).partial_cmp(&key(b.0)).unwrap_or(Ordering::Equal))?;
         if front.is_some() {
             // Where one stands who comes out of it, turned round to it: the door's own place is in the wall, and either side of that is as near.
             if doors().any(|(back, out)| std::ptr::eq(back, end) && std::ptr::eq(out, from)) {
