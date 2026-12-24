@@ -125,7 +125,7 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 - Do: draw the club, hit the crate until it breaks, then the barrel, then the pot; the cup with fists or the bow; take a bottle; save, load.
 - Ask (yes/no): (1) Does each thing break and is it gone at once, so that you can walk where it stood? (2) Do the barrel's bottles lie on the ground, and can you take one? (3) Is the number of hits right? (4) After the load, is all of it still gone and the loot still there?
 - Known, not part of this check: the look and the sound of a blow are first guesses (the sound needs `audio.impact.enabled`); pieces sink as they go, their size kept (BG-155); the crate may be empty.
-- Status: awaiting owner.
+- Status: blocked, not ready for the owner: run 2026-12-25 on batch 18, a swung club breaks nothing (BG-566).
 
 ### IN-MOVE: The player moves furniture (`owner_launch.sh scene level-furniture-lab`; IN6)
 - Kind: test scene `level-furniture-lab`, noon, clear, `mw.rules.interaction.move_furniture` on (off in the game until this look). West to east: stool, chair, bench, table, bar counter.
