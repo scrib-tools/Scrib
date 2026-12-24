@@ -182,3 +182,7 @@ A weather with `sky.sun_breaks` keeps the whole sun in its beam; the cloud shado
 `mw_exterior_bevy/src/strike_land.rs` (terrain and placed objects, the same for every co-op peer). `sf_weather_bevy/src/lightning.rs` draws the ribbons, the
 flash (a light without shadows) and the cloud glow from one envelope, at most `sky.lightning.max_flashes` a second. The flash and the glow are capped against
 what the camera shows as white (`sky.lightning.flash_max`), with the exposure from before the flash. Scene `lightning`. `CallLightning` aims one.
+Without lightning `apply_lightning` and `draw_bolts` do not run (`lightning_waits`: a strike this frame, one that shows, thunder to come, the bolts
+not hidden yet, or the precipitation switch turned), and the gauge `weather/fx/ms` has no value in such a frame. What they keep between frames is in
+`LightningDue` and `BoltPool`: something new that has to end after a flash goes there and into the condition. Indoors, where the host may take
+`CloudCamera` away first, `draw_bolts` puts the pool away without a camera, so nothing runs there either.

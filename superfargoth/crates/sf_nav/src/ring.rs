@@ -224,6 +224,9 @@ pub struct RingCounts {
 pub struct NavRing {
     layout: RingLayout,
     known: BTreeMap<TileKey, TileState>,
+    /// Tiles settled so far, and which one each was: what came in after a moment.
+    settled: u64,
+    since: BTreeMap<TileKey, u64>,
 }
 
 impl NavRing {
@@ -231,6 +234,8 @@ impl NavRing {
         Self {
             layout,
             known: BTreeMap::new(),
+            settled: 0,
+            since: BTreeMap::new(),
         }
     }
 
@@ -240,12 +245,25 @@ impl NavRing {
 
     /// Records what reading (or attaching) `key` found.
     pub fn settle(&mut self, key: TileKey, state: TileState) {
+        self.settled += 1;
+        self.since.insert(key.clone(), self.settled);
         self.known.insert(key, state);
     }
 
     /// Forgets `key` (it left the ring), returning what it was.
     pub fn forget(&mut self, key: &TileKey) -> Option<TileState> {
+        self.since.remove(key);
         self.known.remove(key)
+    }
+
+    /// A moment for [`Self::settled_after`].
+    pub fn moment(&self) -> u64 {
+        self.settled
+    }
+
+    /// Whether `key` was settled (last) after `moment`.
+    pub fn settled_after(&self, key: &TileKey, moment: u64) -> bool {
+        self.since.get(key).is_some_and(|at| *at > moment)
     }
 
     pub fn state(&self, key: &TileKey) -> Option<TileState> {
@@ -281,5 +299,6 @@ impl NavRing {
     /// Forgets every outcome.
     pub fn clear(&mut self) {
         self.known.clear();
+        self.since.clear();
     }
 }

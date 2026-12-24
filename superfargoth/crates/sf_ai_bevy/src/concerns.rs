@@ -230,10 +230,10 @@ impl<G: GroundProbe + Resource> Plugin for AiConcernPlugin<G> {
             .add_systems(
                 FixedUpdate,
                 (
-                    raise_concerns::<G>,
-                    crate::loiter::track_loiter,
+                    raise_concerns::<G>.run_if(crate::rest::board_awake),
+                    crate::loiter::track_loiter.run_if(crate::rest::loiter_awake),
                     crate::personal_space::track_personal_space,
-                    crate::actor_concerns::raise_actor_concerns::<G>,
+                    crate::actor_concerns::raise_actor_concerns::<G>.run_if(crate::rest::states_awake),
                 )
                     .chain()
                     .in_set(AiConcernSystems),
@@ -313,7 +313,7 @@ fn owned_by_other(change: &WorldChange) -> bool {
 }
 
 #[allow(clippy::needless_pass_by_value)]
-fn raise_concerns<G: GroundProbe + Resource>(
+pub(crate) fn raise_concerns<G: GroundProbe + Resource>(
     clock: Res<AiPerceptClock>,
     feeds: Res<AiConcernFeeds>,
     mut inbox: ResMut<AiConcernInbox>,

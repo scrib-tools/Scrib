@@ -22,6 +22,7 @@ use crate::levels::FarLevels;
 use crate::node::{FIRST_LEVEL, NodeKey};
 use crate::policy::{FarLight, FarPolicy, FarSource, ModelSummary, far_eligible};
 use crate::FormatError;
+use crate::submeshes::{LIMIT_BYTES, Submeshes};
 
 /// Everything that changes node bytes (part of every `lod.*` bake key).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -196,6 +197,19 @@ pub fn build_l1(
     source: &dyn FarSource,
     settings: &FarBakeSettings,
 ) -> Result<NodeBlob, FormatError> {
+    build_l1_keeping(LIMIT_BYTES, partition, cell, placements, models, source, settings)
+}
+
+/// [`build_l1`], keeping at most `keep` bytes of geometry decoded between placements (0: each placement decodes its own).
+pub(crate) fn build_l1_keeping(
+    keep: usize,
+    partition: Partition,
+    cell: IVec3,
+    placements: &[IndexedPlacement],
+    models: &dyn Fn(&VfsPath) -> Option<FarModel>,
+    source: &dyn FarSource,
+    settings: &FarBakeSettings,
+) -> Result<NodeBlob, FormatError> {
     let key = NodeKey::of_cell(cell);
     let eligible: Vec<&IndexedPlacement> = placements.iter().filter(|p| far_eligible(&p.placement)).collect();
     let center = node_center(key, partition, eligible.iter().map(|p| p.placement.transform.pos));
@@ -225,6 +239,8 @@ pub fn build_l1(
     // (`NodeHeader::unrepresented`: they keep their own range, no handoff).
     let mut drawn: BTreeSet<&str> = BTreeSet::new();
     let mut seen: BTreeSet<&str> = BTreeSet::new();
+    let placed = eligible.iter().filter(|p| p.radius >= min_radius).filter_map(|p| p.placement.model.as_ref()).map(VfsPath::as_str);
+    let mut submeshes = Submeshes::new(placed, false, keep);
     for p in eligible {
         let t = &p.placement.transform;
         let pivot = rel(center, t.pos);
@@ -265,23 +281,23 @@ pub fn build_l1(
                 // triangles, LOD0 4.1M, at the same bake time.
                 let Some(lod) = cooked.lods.first() else { continue };
                 let to_node = Affine3A::from_scale_rotation_translation(t.scale, t.rotation, pivot);
-                for sub in &lod.submeshes {
+                for (k, sub) in lod.submeshes.iter().enumerate() {
                     let material = cooked.materials.get(sub.material as usize).cloned().unwrap_or_default();
                     match material.alpha {
                         AlphaMode::Opaque => {
-                            let (v, i) = sub.decode().map_err(|e| FormatError::Mesh(e.to_string()))?;
+                            let g = submeshes.get(path.as_str(), (0, k), sub).map_err(|e| FormatError::Mesh(e.to_string()))?;
                             let albedo = model
                                 .albedo
                                 .get(sub.material as usize)
                                 .map_or(material.base_color, |a| [a[0], a[1], a[2], material.base_color[3]]);
-                            cluster.add(&v, &i, to_node, albedo, lod.error * scale);
+                            cluster.add(&g.vertices, &g.indices, to_node, albedo, lod.error * scale);
                             drawn.insert(path.as_str());
                         }
                         AlphaMode::Blend => {
                             // B5a: keep alpha-blended parts in a separate proxy submesh grouped by
                             // emitter class (E1c), quantised emissive and double-sidedness.
-                            let (v, i) = sub.decode().map_err(|e| FormatError::Mesh(e.to_string()))?;
-                            let (i, folded) = fold_back_faces(&v, &i);
+                            let g = submeshes.get(path.as_str(), (0, k), sub).map_err(|e| FormatError::Mesh(e.to_string()))?;
+                            let (i, folded) = fold_back_faces(&g.vertices, &g.indices);
                             let tex_albedo = model.albedo.get(sub.material as usize);
                             let albedo = tex_albedo
                                 .map_or(material.base_color, |a| [a[0], a[1], a[2], material.base_color[3] * a[3]]);
@@ -290,7 +306,7 @@ pub fn build_l1(
                                 .emitter_class(path.as_str(), &material)
                                 .map(|class| BlendEmitter { class, colour: blend_emitter_colour(&material, tex_albedo) });
                             let group = blends.entry(blend_key(emissive, material.double_sided || folded > 0, emitter)).or_default();
-                            group.add(&v, &i, to_node, albedo, lod.error * scale);
+                            group.add(&g.vertices, &i, to_node, albedo, lod.error * scale);
                             drawn.insert(path.as_str());
                         }
                         // Phase 1: no far textures, so alpha-tested parts (leaf cards) stay out of
@@ -298,6 +314,7 @@ pub fn build_l1(
                         AlphaMode::Mask(_) => {}
                     }
                 }
+                submeshes.placed(path.as_str());
             }
         }
     }

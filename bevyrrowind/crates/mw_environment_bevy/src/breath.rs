@@ -1,6 +1,9 @@
 //! Breath and drowning (SW-8, `swimming.md` "Breath and drowning"): each fixed tick, every awake,
-//! non-flying [`Mover`] and every [`ActionBody`] that is the player or an NPC asks the CPU water
+//! non-flying [`Mover`] and every [`ActionBody`] that is the player or an NPC and is in the water asks the CPU water
 //! query whether its capsule is submerged and runs the pure breath rule (`sf_water::breath`, SW-7).
+//! Who is in the water is [`crate::swim::InWater`], this tick's: nobody else can be submerged, whatever `swim.breath.submerged_fraction`
+//! says (`breath::submerged` asks for a depth over 0). With nobody there and nobody holding a [`Breath`] nothing runs
+//! ([`anybody_in_water`]).
 //! A body gets a [`Breath`] the first tick it is submerged and loses it once its breath is full again
 //! out of the water, so the query stays small. Damage goes to the body's sheet as one
 //! [`StatCommand`] per tick (`PoolAdjust` on the table's health role, clamped at 0 as `OpenMW`'s
@@ -28,7 +31,7 @@ use mw_actors::NPC_KIND;
 use mw_game_core::player::{HOST_KEY, PlayerBody, PlayerCharacter};
 use sf_action_bevy::ActionBody;
 use sf_character_bevy::Character;
-use sf_controller_bevy::{Dormant, Mover, MoverMode};
+use sf_controller_bevy::{ControllerSystems, Dormant, Mover, MoverMode};
 use sf_effects_bevy::Effects;
 use sf_effects_bevy::sf_effects::EffectKey;
 use sf_stats_bevy::sf_stats::{CauseKind, Role, StatIdx, StatOp, StatOwner};
@@ -41,11 +44,16 @@ pub use sf_water::breath::TUNABLES;
 use sf_world::WorldspaceId;
 use sf_world_bevy::ActiveWorldspace;
 
+use crate::swim::InWater;
 use crate::water::Water;
 
 #[cfg(test)]
 #[path = "breath_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "breath_crowd_tests.rs"]
+mod crowd_tests;
 
 /// The breath rule's settings, bound live from the `swim.breath.*` tunables, and the effect that
 /// stops drowning.
@@ -80,7 +88,8 @@ pub(crate) struct BreathGmsts {
 }
 
 /// Registers and binds the `swim.breath.*` tunables, applies the game settings ([`set_game_settings`]),
-/// and adds [`breathe`] after the swim systems, before `StatSystems::Apply`.
+/// and adds [`breathe`] after the swim systems, before `StatSystems::Apply`, and before the movers go on from where
+/// [`InWater`] found them.
 pub(crate) fn add(app: &mut App, gmsts: BreathGmsts) {
     type S = BreathSettings;
     app.init_resource::<S>();
@@ -89,7 +98,15 @@ pub(crate) fn add(app: &mut App, gmsts: BreathGmsts) {
     let _damage = app.add_tunable(&DAMAGE_PER_S).bind_resource(|s: &mut S, v| s.params.damage_per_s = v);
     let _fraction = app.add_tunable(&SUBMERGED_FRACTION).bind_resource(|s: &mut S, v| s.params.submerged_fraction = v);
     set_game_settings(&mut app.world_mut().resource_mut::<Tunables>(), gmsts);
-    app.add_systems(FixedUpdate, breathe.after(crate::swim::swim).after(crate::swim::swim_bodies).before(StatSystems::Apply));
+    app.add_systems(
+        FixedUpdate,
+        breathe
+            .after(crate::swim::swim)
+            .after(crate::swim::swim_bodies)
+            .before(ControllerSystems::Step)
+            .before(StatSystems::Apply)
+            .run_if(anybody_in_water),
+    );
 }
 
 /// The game settings as what the content says of the `swim.breath.*` tunables: a mod's line stands above them.
@@ -149,20 +166,24 @@ impl Drowners<'_, '_> {
     }
 }
 
-/// One body's breath this tick: the new [`Breath`] (`None` = remove) and the damage; `None` when
-/// the body has nothing to do (dry and no breath held).
-fn tick_one(p: &BreathParams, submerged: bool, held: Option<&Breath>, water_breathing: bool, dt: f32) -> Option<(Option<Breath>, f32)> {
-    if held.is_none() && !submerged {
-        return None;
-    }
+/// The breath this tick of a body that is submerged or holds one: the new [`Breath`] (`None` = remove) and the damage.
+fn tick_one(p: &BreathParams, submerged: bool, held: Option<&Breath>, water_breathing: bool, dt: f32) -> (Option<Breath>, f32) {
     let mut b = held.map_or_else(|| breath::Breath::full(p), |h| breath::Breath { left_s: h.left_s });
     let input = BreathInput { submerged, water_breathing, knocked_out_in_water: false };
     let damage = breath::step(&mut b, input, p, dt);
     let keep = submerged || !b.is_full(p);
-    Some((keep.then_some(Breath { left_s: b.left_s, hold_s: p.hold_s }), damage))
+    (keep.then_some(Breath { left_s: b.left_s, hold_s: p.hold_s }), damage)
 }
 
-/// The breath rule on every drowning body (module docs).
+/// Somebody [`breathe`] reaches is in the water or still holds a [`Breath`]. Without [`InWater`] (no swim rule) everybody may be.
+type Holding = (With<Breath>, Or<(With<ActionBody>, (With<Mover>, Without<Dormant>))>);
+
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn anybody_in_water(in_water: Option<Res<InWater>>, holders: Query<(), Holding>) -> bool {
+    in_water.is_none_or(|w| !w.0.is_empty()) || !holders.is_empty()
+}
+
+/// The breath rule on every drowning body in the water or holding a [`Breath`] (module docs).
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::type_complexity)] // system parameters
 fn breathe(
     mut commands: Commands,
@@ -173,6 +194,8 @@ fn breathe(
     time: Res<Time>,
     mut exterior: Local<Option<WorldspaceId>>,
     drowners: Drowners,
+    in_water: Option<Res<InWater>>,
+    holders: Query<Entity, Holding>,
     mut movers: Query<(Entity, &Mover, Option<&mut Breath>), (Without<Dormant>, Without<ActionBody>)>,
     mut bodies: Query<(Entity, &ActionBody, Has<PlayerBody>, Option<&mut Breath>)>,
     mut out: MessageWriter<StatCommand>,
@@ -181,16 +204,28 @@ fn breathe(
     let ws = crate::swim::worldspace(&active, &mut exterior);
     let dt = time.delta_secs();
     let p = &settings.params;
-    let movers = movers.iter_mut().map(|(e, m, b)| (e, &m.loco, &m.params, false, b));
-    let bodies = bodies.iter_mut().map(|(e, a, player, b)| (e, &a.loco, &a.params, player, b));
-    for (e, loco, params, player, held) in movers.chain(bodies) {
+    let who: Vec<Entity> = match &in_water {
+        Some(w) => w.0.iter().copied().chain(holders.iter().filter(|e| !w.0.contains(e))).collect(),
+        None => movers.iter().map(|(e, ..)| e).chain(bodies.iter().map(|(e, ..)| e)).collect(),
+    };
+    for e in who {
+        let (loco, params, player, held) = if let Ok((_, m, b)) = movers.get_mut(e) {
+            (&m.loco, &m.params, false, b)
+        } else if let Ok((_, a, player, b)) = bodies.get_mut(e) {
+            (&a.loco, &a.params, player, b)
+        } else {
+            continue; // gone or put to sleep since
+        };
         if matches!(loco.mode, MoverMode::Fly { .. }) {
             continue;
         }
-        let Some(who) = drowners.of(e, player, &settings.water_breathing) else { continue };
         let immersion = water.world.immersion(ws, crate::swim::capsule(loco.position, params));
         let submerged = breath::submerged(&immersion, params.height, p);
-        let Some((next, damage)) = tick_one(p, submerged, held.as_deref(), who.water_breathing, dt) else { continue };
+        if held.is_none() && !submerged {
+            continue;
+        }
+        let Some(who) = drowners.of(e, player, &settings.water_breathing) else { continue };
+        let (next, damage) = tick_one(p, submerged, held.as_deref(), who.water_breathing, dt);
         match (next, held) {
             (Some(b), Some(mut h)) => {
                 if *h != b {

@@ -17,12 +17,13 @@ use mw_walkers_bevy::hidden::HiddenClasses;
 use sf_console_bevy::sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_console_bevy::sf_tunables_bevy::{Tunables, TunablesAppExt};
 use sf_console_bevy::{ConsoleAppExt, PickHit};
+use sf_interaction_bevy::aim::{self, AIM_LAYERS, Met};
 use sf_physics::{BodyId, Layer};
 use sf_physics_bevy::PhysicsBody;
 use sf_world::{PlacementId, WorldspaceId};
 use sf_world_bevy::WorldPosOf;
 
-use crate::{Aimable, FOCUS_LAYERS, LastOwner, Met, first_met};
+use crate::{Aimable, LastOwner};
 
 /// `console.pick.reach_m`: how far from the camera a click with the console open selects.
 pub const REACH_M: Def<f32> = def!(float "console.pick.reach_m" = 300.0)
@@ -85,9 +86,9 @@ fn cast(
     let reach = tunables.and_then(|t| t.id_of(&REACH_M).ok().map(|id| t.read(id))).unwrap_or(REACH_M.default_value());
     let (shapes, _) = aimable.actor_shapes(&here, reach + 2.0);
     let ws = &here.worldspace;
-    let (met, distance) = first_met(aimable.physics.world(ws), FOCUS_LAYERS | Layer::TERRAIN, here.pos, *ray.direction, reach, &shapes)?;
+    let (met, distance) = aim::first_met(aimable.physics.world(ws), AIM_LAYERS | Layer::TERRAIN, here.pos, *ray.direction, reach, &shapes)?;
     let (handle, visual) = match met {
-        Met::Actor(handle) => (Some(handle), None),
+        Met::Character(handle) => (Some(handle), None),
         Met::Body(body) => {
             let visual = loose.iter().find(|(_, b)| b.id == body && b.worldspace == *ws).map(|(e, _)| e);
             let visual = visual.or_else(|| fixed.iter().find(|(_, b)| b.id == body && b.worldspace == *ws).map(|(e, _)| e));

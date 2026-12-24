@@ -631,6 +631,25 @@ fn worldspaces_get_layer_pairs_and_a_traveling_camera_never_carries_a_shadow_lay
     assert_eq!(app.world().get::<RenderLayers>(camera), Some(&RenderLayers::from_layers(&[0, 1])));
 }
 
+/// BG-536: the black lies over every other UI unless the app lowers it, and one already on screen follows.
+#[test]
+fn the_black_lies_where_the_app_puts_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = streaming_app(dir.path());
+    app.world_mut().resource_mut::<FadeTransition>().fade_secs = 1000.0;
+    app.world_mut().write_message(StartBlackout);
+    let layer = |app: &mut App| {
+        app.update();
+        app.world_mut().query::<&GlobalZIndex>().iter(app.world()).map(|z| z.0).collect::<Vec<_>>()
+    };
+    app.update();
+    assert_eq!(layer(&mut app), [FADE_Z]);
+    app.world_mut().resource_mut::<FadeTransition>().z = 7;
+    assert_eq!(layer(&mut app), [7]);
+    app.world_mut().resource_mut::<FadeTransition>().z = FADE_Z;
+    assert_eq!(layer(&mut app), [FADE_Z]);
+}
+
 /// BG-233: a door changes what decides the camera's look (the active worldspace, which the game's
 /// look follows, and the camera's layers) only in a frame the fade reports fully black, never while
 /// it fades out; the hold that follows writes one `RevealCover`, so the last reveal's after-reveal

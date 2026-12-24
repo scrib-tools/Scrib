@@ -265,13 +265,13 @@ pub(crate) fn hide_covered_roots(
     }
 }
 
-/// Focus remembered per screen,/// Focus remembered per screen, restored when the screen is the input target
+/// Focus remembered per screen, restored when the screen is the input target
 /// again (a closed modal returns focus to the menu button that opened it).
 #[derive(Resource, Debug, Default)]
 pub(crate) struct FocusMemory(Vec<(ScreenId, Entity)>);
 
 /// A focusable or screen root spawned since the last run.
-type NewNavigable = Or<(Added<UiFocusable>, Added<UiScreenRoot>, Added<UiOwnsFocus>)>;
+pub(crate) type NewNavigable = Or<(Added<UiFocusable>, Added<UiScreenRoot>, Added<UiOwnsFocus>)>;
 
 /// Keeps directional navigation inside the input target: only its
 /// [`UiFocusable`]s carry `AutoDirectionalNavigation` (Bevy's navigation is
@@ -428,7 +428,7 @@ pub(crate) fn dispatch_actions(
     typing: Res<Typing>,
     mut out: MessageWriter<UiActionEvent>,
 ) {
-    let Some(target) = stack.0.input_target().cloned() else {
+    let Some(target) = stack.0.input_target() else {
         return;
     };
     let mut close = false;
@@ -470,6 +470,7 @@ pub(crate) fn dispatch_actions(
         }
     }
     if close {
-        stack.0.close(target.id.as_str());
+        let id = target.id.clone();
+        stack.0.close(id.as_str());
     }
 }

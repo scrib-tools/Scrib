@@ -173,11 +173,27 @@ impl Plugin for SfDeathPlugin {
             .add_message::<LoadDone>()
             .init_resource::<PlayerDeath>()
             .init_resource::<DeathTiming>()
-            .add_systems(Update, (revive, die, step, load_most_recent, note_loads).chain().in_set(DeathSystems));
+            .add_systems(Update, (revive, die, step, load_most_recent, note_loads).chain().in_set(DeathSystems).run_if(cycle_has_work));
         app.register_tunables(TUNABLES);
         let _bound = app.add_tunable(&BEAT_S).bind_resource(|t: &mut DeathTiming, v| t.beat_s = v);
         let _bound = app.add_tunable(&FADE_S).bind_resource(|t: &mut DeathTiming, v| t.fade_s = v);
     }
+}
+
+/// Whether the cycle has anything to do this frame: the player is dead, or a death or a load came. Asked once for the
+/// whole chain, which is left out otherwise.
+///
+/// Every reader is emptied every frame, also while the player is dead: a message the systems have read must not start
+/// them again later. A request that [`load_most_recent`] writes itself starts one more frame, which finds nothing.
+fn cycle_has_work(
+    state: Res<PlayerDeath>,
+    mut deaths: MessageReader<CombatantDied>,
+    mut asks: MessageReader<LoadMostRecent>,
+    mut requests: MessageReader<LoadRequest>,
+    mut done: MessageReader<LoadDone>,
+) -> bool {
+    let came = [deaths.read().count(), asks.read().count(), requests.read().count(), done.read().count()];
+    state.is_dead() || came.iter().any(|&n| n > 0)
 }
 
 /// `CombatantDied` of the [`DeathCycle`] body, still dead → the cycle starts.

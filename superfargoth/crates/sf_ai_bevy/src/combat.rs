@@ -47,6 +47,7 @@ use crate::damage::source_target;
 use crate::discovery::AiDrives;
 use crate::discovery::AiRelations;
 use crate::perception::{AiAwareness, Perceivable};
+use crate::rest::{CombatStage, combat_awake};
 use crate::sight::{AiPerceptClock, AiPerceptionSystems};
 use crate::{AiActor, AiConcernFeeds, AiConcernRules, AiDamaged, AiDirectives};
 
@@ -236,6 +237,11 @@ impl AiHostilities {
         self.0.values().all(Hostilities::is_empty)
     }
 
+    /// Whether there is no list at all, not even an empty one the next tick drops.
+    pub(crate) fn no_lists(&self) -> bool {
+        self.0.is_empty()
+    }
+
     /// Replaces every list with a loaded section's, rebased to `now_tick` (module docs).
     pub fn restore<'a>(&mut self, saved: impl IntoIterator<Item = (ActorKey, &'a Hostilities)>, now_tick: u64) {
         self.0.clear();
@@ -295,7 +301,8 @@ pub(crate) fn add(app: &mut App) {
         .init_resource::<AiHostilities>()
         .add_message::<AiFleeRequest>()
         .configure_sets(FixedUpdate, AiCombatSystems.in_set(crate::AiThinkSystems).after(AiPerceptionSystems::Damage))
-        .add_systems(FixedUpdate, (answer_hits, tick_hostilities, decide_combat).chain().in_set(AiCombatSystems));
+        .configure_sets(FixedUpdate, CombatStage.in_set(AiCombatSystems).run_if(combat_awake))
+        .add_systems(FixedUpdate, (answer_hits, tick_hostilities, decide_combat).chain().in_set(CombatStage));
     let _ = app.add_tunable(&MAX_HOSTILE).bind_resource(|c: &mut C, v| c.0.max_hostile = v);
     let _ = app.add_tunable(&FORGET_S).bind_resource(|c: &mut C, v| c.0.forget_s = v);
     let _ = app.add_tunable(&THREAT_HALF_S).bind_resource(|c: &mut C, v| c.0.threat_half_s = v);

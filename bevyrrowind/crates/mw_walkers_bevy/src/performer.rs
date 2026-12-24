@@ -138,6 +138,13 @@ impl WalkerBody {
     }
 }
 
+/// [`WalkerBody::set`], only when `part` asked for something else until now: a body is marked changed for a reason.
+pub(crate) fn ask_for(body: &mut Mut<WalkerBody>, part: Part, ask: Option<Ask>) {
+    if body.asked(part) != ask {
+        body.set(part, ask);
+    }
+}
+
 /// An ask that displaces: `needs`, and what it keeps from being lent.
 pub(crate) const fn displace(needs: Channels, keeps: Channels) -> Ask {
     Ask { strength: Strength::Displace, needs, keeps }

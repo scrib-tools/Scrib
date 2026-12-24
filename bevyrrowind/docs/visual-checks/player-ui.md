@@ -45,6 +45,7 @@ Open visual checks: player, inventory, saves, input, dialogue and journal, conso
 ### FP-5: First person, round two: the camera's feel (`bevyrrowind scene level-first-person`, noon, clear; first-person-eye.md "Round two" FR1)
 - Kind: test scene, player mode. F11 drops the player, Tab = first person, Insert = panel (first row: the view before the redesign against the new one; "All camera motion together" turns every layer down, not the sneaking height).
 - Look for: run and sprint on the open floor (each foot lifts and tips the view a little, 2.8 cm and 0.4 deg; a nod when the run starts; the view leans into a strafe; it widens as soon as the sprint starts); the stairs up and down; sneak, also under the 1.9 m beam; jump, then drop from 1, 2, 4 and 8 m.
+- Run 2 (BG-529), first: (a) panel row "Walking and running", as before against calmer: is the calmer view right? (b) stopping, does the view stay where it is? (c) do empty hands show in a sprint only, and far enough apart?
 - Questions: (1) running, do you feel each foot, without it making you sick? (2) running, and drawing or putting away a weapon (F), do you see your hands, and is it clear what they do? (3) dropping from 8 m, no arm in front of the camera, and the landing still heavy enough (it is shallower than before, to stay clear of the arms)? (4) looking down, do arms and body fit together, with no gap and no second sleeve? Also: does the wider view start with the sprint now; attacking, does the blow land when the blade crosses the view; hands while walking empty-handed, wanted or not?
 - Known: running while looking steeply down, an arm can still cross the view for a moment (3 cm, measured). The arms are first person's own since (FR2; switch `camera.fp.arms`); a lit torch's flame still sits on the body's torch; spells and shooting do not exist in the game yet.
 - Owner on the first half, 2026-12-17: sneaking height right; landing "okay", the arm clipped from very high; wider view "good but it's taking too long to start".
@@ -190,6 +191,17 @@ Load ask before loading another? Is the wording plain? Reached headless: `contin
 - Look for: is each word true and clear, does the line hide anything at the bottom of a menu, does it fit on one line in a trade?
 - Reach: `sf_ui_screens` `tests_legend` (`every_stock_screen_names_its_buttons`), `mw_rpg_bevy` `an_override_turns_the_legend_on`. Without the flag there is no line.
 - Questions: (1) Does each button do what the line says? (2) Does the line cover anything you need? (3) Should it be on for everybody?
+
+### SNK-1: An eye says whether the sneaking player is seen (`bevyrrowind scene level-sneak-eye`, noon, clear)
+- Kind: test level, awaiting owner (built 2026-12-23, not run: no display). F11 drops the player at the start; Insert has the switch and the times.
+- Do: sneak. Right of the grey wall: behind the guard, round into his sight, then behind the orange wall and wait. Left: behind the other man,
+  then in front of him, close and far (whoever sees you can witness a theft, so the eye is open at any distance). Draw a weapon
+  in front of the guard: the eye stays open. Stand up.
+- Look for: shut, half open, open; it opens at once and closes half a second after things got quieter; no eye while standing, swimming or dead.
+- Reach: `mw_player_bevy` `sneak_use::tests` (a guard, one who took up arms, a passer-by near and far, a follower, the dead, the switch), `mw_exterior_bevy` `level::sneak_eye_tests`,
+  `sf_ui_screens` `stealth_eye::tests`. Off in the game: `--set ui.stealth.enabled=true`. Not checked: the drawn shape, a real person's sight in the level.
+- Questions: (1) Can you tell the three apart without looking at it? (2) Does it say what you expect of both men? (3) Is the place right?
+  (4) With the eye on, do you still want the dark edges?
 
 ## Dialogue and journal (superfargoth `journal-ui.md`, `ui.md`; ROADMAP 2.4 / 2.2; `.sessions/dialogue2.md`)
 

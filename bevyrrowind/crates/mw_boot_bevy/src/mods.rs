@@ -263,18 +263,26 @@ fn print_vfs(vfs: &Vfs, elapsed: std::time::Duration) {
     }
 }
 
-/// VFS and records of the selected profile, its fingerprint, and its VFS sources' texture
-/// profiles (each mod's `[texture]`, textures-adapter.md §8).
-pub fn load_content(
-    install: &MorrowindInstall,
-    verbose: bool,
-) -> Result<(Vfs, LoadedContent, [u8; 32], mw_bake::texture_profiles::TextureSources)> {
+/// What [`load_content`] resolved.
+pub struct ProfileContent {
+    pub vfs: Vfs,
+    pub content: LoadedContent,
+    pub fingerprint: [u8; 32],
+    /// The VFS sources' texture profiles (each mod's `[texture]`, textures-adapter.md §8).
+    pub textures: mw_bake::texture_profiles::TextureSources,
+    /// Content files and archives that are there and could not be read this time. The fingerprint does not show them.
+    pub unread: Vec<String>,
+}
+
+/// VFS and records of the selected profile, and what a bake needs to know of them.
+pub fn load_content(install: &MorrowindInstall, verbose: bool) -> Result<ProfileContent> {
     let start = Instant::now();
     let mods = open(install, true)?;
     let mut loaded = load(&mods);
     if let Some(mine) = MY_TUNABLES_RUN.get() {
         refresh_my_tunables(mine, &folder_in(&mods.user, mine.namespaces), &loaded.records);
     }
+    let unread = loaded.report.unread().map(ToString::to_string).chain(mods.adapter.take_unread()).collect();
     let fingerprint_start = Instant::now();
     let fingerprint = mods.fingerprint(&loaded);
     let fingerprint_time = fingerprint_start.elapsed();
@@ -314,7 +322,7 @@ pub fn load_content(
     // Dev builds keep the profile (records and VFS moved out) for record hot reload (M5 A4).
     #[cfg(feature = "dev")]
     crate::hot_reload::keep_profile(mods, loaded);
-    Ok((vfs, LoadedContent { db, files, warnings }, fingerprint, textures))
+    Ok(ProfileContent { vfs, content: LoadedContent { db, files, warnings }, fingerprint, textures, unread })
 }
 
 #[cfg(test)]

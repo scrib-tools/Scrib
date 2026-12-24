@@ -376,16 +376,16 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     crate::console_names::add(&mut app, options.actors.clone());
     let (presets, start_values) = {
         let mut tunables = app.world_mut().resource_mut::<sf_tunables_bevy::Tunables>();
-        let book = crate::quality_presets::apply(&mut tunables, options.actors.as_deref(), options.quality, &perf.off, options.texture_cap);
-        let saved = match crate::graphics_page::machine_file() {
-            Some(path) if options.menu_graphics && !bench => crate::graphics_page::load_saved(&path, &book),
-            _ => Vec::new(),
+        let saved = crate::graphics_page::machine_file().filter(|_| options.menu_graphics && !bench);
+        let choice = crate::quality_presets::StartChoice {
+            quality: options.quality,
+            quality_set: options.quality_set,
+            saved: saved.as_deref(),
+            off: &perf.off,
+            texture_cap: options.texture_cap,
+            overrides: &perf.tunables,
         };
-        let quality = options.quality_set.then(|| options.quality.name());
-        for line in crate::graphics_page::apply_start_levels(&mut tunables, &book, &saved, quality) {
-            info!("graphics preset at start: {line}");
-        }
-        let start = crate::quality_presets::start_values(&mut tunables, &book, &perf.tunables);
+        let (book, start) = crate::quality_presets::at_start(&mut tunables, options.actors.as_deref(), &choice);
         mw_assets::set_parallax(crate::quality_presets::tunables_parallax(&tunables));
         (book, start)
     };
@@ -446,6 +446,10 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
         plugins = plugins
             .disable::<bevy::winit::WinitPlugin>()
             .set(bevy::render::RenderPlugin { render_creation, ..default() });
+    } else {
+        let memory_hints = crate::quality_presets::memory_hints(start_values.memory_block_mib);
+        let settings = bevy::render::settings::WgpuSettings { memory_hints, ..default() };
+        plugins = plugins.set(bevy::render::RenderPlugin { render_creation: settings.into(), ..default() });
     }
     // Threading A/B switches (M2, `superfargoth/docs/research/cpu-frame-audit-2026-11-15.md`), off by default:
     // `--env BEVYRROWIND_COMPUTE_THREADS=<n>` sizes Bevy's compute pool (default: cores left after IO and async
@@ -812,10 +816,8 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     // Terrain layer arrays under the preset's texture cap (textures.md §9 T6) and always under the
     // framework's memory budget, Ultra too: uncapped, its BC5 arrays reached 1520 MiB and the Ultra
     // walk ran out of GPU memory on an 8 GB laptop (ledger perf.md 2026-11-15). Log line `terrain layers:`.
-    let layer_cap = sf_terrain_bevy::sf_terrain::LayerCap {
-        max_edge: start_values.texture_cap,
-        budget: Some(sf_terrain_bevy::DEFAULT_LAYER_BUDGET),
-    };
+    // The bake makes what this leaves (`mw_bake::world::ground_cap`).
+    let layer_cap = sf_terrain_bevy::sf_terrain::LayerCap::preset(start_values.texture_cap);
     let select_gate = TerrainSettings::select_gate_quanta(select_gate);
     // `--off gputerrain`: a generated world goes through CPU tiles (the G1 path, worldgen G2 A/B).
     let gpu_fill = !perf.off.has(Part::GpuTerrain);
@@ -851,8 +853,8 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
         // wanted (`phase.rs`: at once on dev runs, after New game on the release start).
         .add_systems(Startup, setup_spawners.in_set(SpawnersSetup))
         .add_systems(OnEnter(WorldAlive), setup.in_set(WorldSetup))
-        .add_systems(Update, (follow_pose, follow_player).chain().before(StreamingSystems::Drive).run_if(in_state(WorldAlive)))
-        .add_systems(Update, (light_layers, status).run_if(in_state(WorldAlive)))
+        .configure_sets(Update, InWorld.run_if(in_state(WorldAlive)))
+        .add_systems(Update, (follow_player.before(StreamingSystems::Drive), light_layers, status).in_set(InWorld))
         .add_systems(
             PostUpdate,
             sync_origin
@@ -980,9 +982,11 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     }
     app.add_systems(Update, reload_interaction_data.run_if(resource_exists_and_changed::<mw_boot_bevy::hot_reload::LiveRecords>));
     // `--use-door` and the `BEVYRROWIND_AUTO` dev hook (physics.rs) wait for it.
-    app.add_systems(Update, mark_settled.run_if(in_state(WorldAlive)));
+    app.add_systems(Update, mark_settled.run_if(in_state(WorldAlive).and_then(not(resource_exists::<Settled>))));
     mw_devtools_bevy::live_ab::add(&mut app, !bench && options.screenshot.is_none());
     if bench {
+        // Only a bench flies a path.
+        app.add_systems(Update, follow_pose.in_set(InWorld).before(follow_player));
         app.add_systems(Update, (hold_warmup, counters)).add_systems(OnEnter(WorldAlive), |mut s: ResMut<Streaming>| s.begin_burst());
     } else if let Some(path) = options.screenshot {
         app.insert_resource(Capture {
@@ -1476,6 +1480,11 @@ fn sync_origin(
 }
 
 type SkyLights = Or<(With<SunLight>, With<MoonLight>)>;
+
+/// Systems of `Update` that need a world, under one condition.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct InWorld;
+
 type CameraNotPlayer = (With<ExteriorCamera>, Without<Player>);
 
 /// The sky's sun and moon light (and shadow) the active worldspace while it shows the
@@ -1524,8 +1533,9 @@ fn follow_player(
     mut players: Query<(Entity, &mut CellCoord, &mut Transform, &ChildOf), With<Player>>,
 ) {
     if let (Ok((c, t, root)), Ok((player, mut pc, mut pt, player_root))) = (cams.single(), players.single_mut()) {
-        *pc = *c;
-        *pt = *t;
+        // Standing still is no change: what follows the anchor's place would work it out again.
+        pc.set_if_neq(*c);
+        pt.set_if_neq(*t);
         if player_root.parent() != root.parent() {
             commands.entity(player).insert(ChildOf(root.parent()));
         }
@@ -2241,6 +2251,39 @@ pub(crate) fn test_world_setup(app: &mut App) {
 pub(crate) fn run_setup_once(world: &mut World) {
     use bevy::ecs::system::RunSystemOnce;
     world.run_system_once(setup).expect("world setup runs");
+}
+
+#[cfg(test)]
+mod follow_player_tests {
+    use super::*;
+
+    type MovedAnchor = (With<Player>, Or<(Changed<Transform>, Changed<CellCoord>)>);
+
+    /// The streaming anchor's place is written when the camera moved, not in the hundred frames it stood still.
+    #[test]
+    fn an_anchor_at_rest_is_not_written() {
+        #[derive(Resource, Default)]
+        struct Written(usize);
+        let mut app = App::new();
+        app.init_resource::<Written>().add_systems(
+            Update,
+            (follow_player, |moved: Query<(), MovedAnchor>, mut n: ResMut<Written>| n.0 += moved.iter().count()).chain(),
+        );
+        let root = app.world_mut().spawn_empty().id();
+        let place = (CellCoord::default(), Transform::default(), ChildOf(root));
+        let camera = app.world_mut().spawn((ExteriorCamera, place.clone())).id();
+        let anchor = app.world_mut().spawn((Player, place)).id();
+        app.update();
+        app.world_mut().resource_mut::<Written>().0 = 0;
+        for _ in 0..100 {
+            app.update();
+        }
+        assert_eq!(app.world().resource::<Written>().0, 0);
+        app.world_mut().get_mut::<Transform>(camera).unwrap().translation.x = 3.0;
+        app.update();
+        assert_eq!(app.world().resource::<Written>().0, 1);
+        assert!((app.world().get::<Transform>(anchor).unwrap().translation.x - 3.0).abs() < 1e-6);
+    }
 }
 
 #[cfg(test)]

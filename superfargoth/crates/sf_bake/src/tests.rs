@@ -1047,3 +1047,45 @@ fn an_object_that_vanished_during_the_bake_is_stored_again() {
     assert_eq!(get(&b, "upper", "a,b"), b"ALPHA BETA ");
     assert_eq!(runs(&f.concat), 3, "a,b twice, c once");
 }
+
+/// `top` needs every `leaf` and every `mid`; a `mid` needs its `leaf`. Nothing takes time, so leaves finish while the bake is
+/// still being started.
+struct Tier(&'static str);
+impl Step for Tier {
+    fn id(&self) -> &'static str {
+        self.0
+    }
+    fn version(&self) -> u32 {
+        1
+    }
+    fn plan(&self, subject: &str, cx: &mut PlanCx) -> Result<(), BakeError> {
+        match self.0 {
+            "top" => (0..24).for_each(|i| {
+                cx.product("leaf", i.to_string()).product("mid", i.to_string());
+            }),
+            "mid" => {
+                cx.product("leaf", subject);
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+    fn run(&self, subject: &str, _: &mut RunCx<'_>) -> Result<Vec<u8>, BakeError> {
+        Ok(subject.as_bytes().to_vec())
+    }
+}
+
+#[test]
+fn a_product_freed_while_the_bake_starts_is_made_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path()).unwrap();
+    for _ in 0..200 {
+        let mut baker = Baker::new(store.clone(), Arc::new(World::default()));
+        baker.register(Tier("leaf")).register(Tier("mid")).register(Tier("top"));
+        let report = baker.bake(&[ProductKey::new("top", "all")]);
+        assert_eq!(report.failures().count(), 0);
+        for (step, s) in &report.steps {
+            assert_eq!((s.duplicates, s.hits + s.built), (0, if *step == "top" { 1 } else { 24 }), "{step}");
+        }
+    }
+}

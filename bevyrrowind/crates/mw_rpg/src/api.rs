@@ -16,9 +16,10 @@
 //! disposition, `Choice`/`Goodbye`, `MessageBox`/`PlaySound` events, stats.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
-use mw_script::{AiCall, CrimeFn, StatCall, WorldRead};
-use mw_script::ast::{Ident, Target as AstTarget, VarRef, VarType};
+use mw_script::{AiCall, CrimeFn, MoveCall, PlaceRead, StatCall, WorldRead};
+use mw_script::ast::{Axis, Ident, Target as AstTarget, VarRef, VarType};
 use mw_script::interp::store;
 use mw_ui::message::{MessageArg, message_box_from_args};
 use serde::{Deserialize, Serialize};
@@ -30,6 +31,7 @@ use crate::activation::UseVerb;
 use crate::barter::gold_as_001;
 use crate::filter::ActorFacts;
 use crate::script_ai::{AiPush, MwAi, NoAi, fights, pushes_to};
+use crate::script_pose::ScriptPose;
 use crate::script_stats::StatOverlay;
 use crate::stats::{MwSheets, NoSheets};
 use crate::text::GlobalNumber;
@@ -158,6 +160,9 @@ pub enum GameOp {
     /// `Enable` (`on`) or `Disable`: `target` is back in the world, or out of it with its state kept. Never the player or
     /// an inventory item, and only when that changes something.
     SetEnabled { target: Target, on: bool },
+    /// A script turned or slid `placement` to `pose` ([`MoveCall`]). Absolute, and only when that changes something: of
+    /// several in a tick the last one holds.
+    MoveObject { placement: u128, pose: ScriptPose },
 }
 
 /// A crime script call ([`GameOp::Crime`]); `mw_rpg`'s own enum, so it needs no crime crate.
@@ -251,6 +256,19 @@ pub trait MwWorld {
         false
     }
 
+    /// The object `target` names, if scripts can move it: its placement, its pose now and where its record has it. A name
+    /// and the object's own script give the same placement. Default: `None` (nothing moves).
+    fn script_pose(&self, ctx: &ConversationCtx, target: &Target) -> Option<(u128, ScriptPose, ScriptPose)> {
+        let _ = (ctx, target);
+        None
+    }
+
+    /// Where `target`, which no script can move, is or was placed ([`PlaceRead`]). Default: `None` (not known).
+    fn script_place(&self, ctx: &ConversationCtx, target: &Target, read: PlaceRead, axis: Axis) -> Option<f64> {
+        let _ = (ctx, target, read, axis);
+        None
+    }
+
     /// A read of the moment or the place ([`WorldRead`]; `target`: whose distance). Default: 0 (no clock, no places).
     fn world_read(&self, ctx: &ConversationCtx, target: &Target, read: WorldRead<'_>) -> f64 {
         let _ = (ctx, target, read);
@@ -316,8 +334,6 @@ pub struct Overlay {
     items: HashMap<(Target, RecordId), i64>,
     vars: HashMap<(Target, RecordId), f32>,
     globals: HashMap<RecordId, f32>,
-    /// The run's copies of the sheets it changed.
-    stats: StatOverlay,
     /// A `GoToJail` ran: `GetPCInJail` reads 1 for the rest of the run (`OpenMW` sets
     /// `mPlayerInJail` at the first call).
     jailed: bool,
@@ -325,21 +341,35 @@ pub struct Overlay {
     deaths_seen: Vec<Target>,
     /// Who this run showed (`true`) or hid. By key: an object and its own name are the same one.
     enabled: HashMap<ActorKey, bool>,
+    /// Where this run moved things to, by placement: an object and its own name are the same one.
+    poses: HashMap<u128, ScriptPose>,
 }
 
 /// A point a [`GameRun`] can return to ([`GameRun::rollback`]): the script host drops a faulted
 /// script's writes while keeping the earlier scripts' of the same tick.
 #[derive(Debug)]
 pub struct Checkpoint {
-    overlay: Overlay,
+    overlay: Arc<Overlay>,
+    stats: StatOverlay,
     ops: usize,
+}
+
+#[cfg(test)]
+impl Checkpoint {
+    /// Whether `run`'s writes are still this checkpoint's, not a copy.
+    pub(crate) fn shares(&self, run: &GameRun) -> bool {
+        Arc::ptr_eq(&self.overlay, &run.overlay)
+    }
 }
 
 /// One run: reads through the [`Overlay`] of its own writes over a [`GameView`], ops in call
 /// order. Methods that write and can fail say so (`false`: unknown variable, dropped).
 pub struct GameRun<'a> {
     view: GameView<'a>,
-    overlay: Overlay,
+    /// Shared with the last [`Checkpoint`] until a write copies it.
+    overlay: Arc<Overlay>,
+    /// The run's copies of the sheets it changed.
+    stats: StatOverlay,
     ops: Vec<GameOp>,
 }
 
@@ -347,7 +377,8 @@ impl<'a> GameRun<'a> {
     pub fn new(view: GameView<'a>) -> Self {
         Self {
             view,
-            overlay: Overlay::default(),
+            overlay: Arc::default(),
+            stats: StatOverlay::default(),
             ops: Vec::new(),
         }
     }
@@ -367,17 +398,24 @@ impl<'a> GameRun<'a> {
         self.ops
     }
 
-    /// The run as it is now (copies the overlay: it holds only this run's writes).
+    /// The run as it is now; costs nothing until a write follows, which copies the overlay once.
     pub fn checkpoint(&self) -> Checkpoint {
         Checkpoint {
-            overlay: self.overlay.clone(),
+            overlay: Arc::clone(&self.overlay),
+            stats: self.stats.clone(),
             ops: self.ops.len(),
         }
+    }
+
+    /// The overlay to write to.
+    fn writes(&mut self) -> &mut Overlay {
+        Arc::make_mut(&mut self.overlay)
     }
 
     /// Back to `checkpoint`: the writes and ops since are dropped.
     pub fn rollback(&mut self, checkpoint: Checkpoint) {
         self.overlay = checkpoint.overlay;
+        self.stats = checkpoint.stats;
         self.ops.truncate(checkpoint.ops);
     }
 
@@ -398,7 +436,7 @@ impl<'a> GameRun<'a> {
             return false;
         };
         let value = stored_value(global_type(global), value);
-        self.overlay.globals.insert(name.clone(), value);
+        self.writes().globals.insert(name.clone(), value);
         self.ops.push(GameOp::SetGlobal {
             name: name.clone(),
             value,
@@ -421,7 +459,7 @@ impl<'a> GameRun<'a> {
             return false;
         };
         let value = stored_value(var.ty, value);
-        self.overlay
+        self.writes()
             .vars
             .insert((target.clone(), name.clone()), value);
         self.ops.push(GameOp::SetLocal {
@@ -446,7 +484,7 @@ impl<'a> GameRun<'a> {
     /// `Journal`: raises the stage, never lowers it ([`journal_stage`]).
     pub fn journal(&mut self, quest: &RecordId, index: i32) {
         let stage = journal_stage(self.quest_stage(quest), index);
-        self.overlay.stages.insert(quest.clone(), stage);
+        self.writes().stages.insert(quest.clone(), stage);
         self.ops.push(GameOp::Journal {
             quest: quest.clone(),
             index,
@@ -455,7 +493,7 @@ impl<'a> GameRun<'a> {
 
     /// `SetJournalIndex`: sets the stage, lower or higher.
     pub fn set_journal_index(&mut self, quest: &RecordId, index: i32) {
-        self.overlay.stages.insert(quest.clone(), index);
+        self.writes().stages.insert(quest.clone(), index);
         self.ops.push(GameOp::SetJournalIndex {
             quest: quest.clone(),
             index,
@@ -515,7 +553,7 @@ impl<'a> GameRun<'a> {
 
     fn shift_items(&mut self, target: &Target, item: &RecordId, delta: i64) {
         *self
-            .overlay
+            .writes()
             .items
             .entry((target.clone(), item.clone()))
             .or_default() += delta;
@@ -583,9 +621,7 @@ impl<'a> GameRun<'a> {
     /// Runs a stat function on `target`: what it reads (0 for writes); a write appends its
     /// [`GameOp::Stats`] and later reads in the run see it.
     pub fn stat(&mut self, target: &Target, call: &StatCall) -> f64 {
-        self.overlay
-            .stats
-            .call(self.view.ctx, self.view.env, target, call, &mut self.ops)
+        self.stats.call(self.view.ctx, self.view.env, target, call, &mut self.ops)
     }
 
     // Crime and map (dialogue-crime-hooks.md).
@@ -594,7 +630,7 @@ impl<'a> GameRun<'a> {
     /// puts the player in jail for the rest of the run ([`GameRun::pc_in_jail`]).
     pub fn crime(&mut self, call: CrimeCall) {
         if call == CrimeCall::GoToJail {
-            self.overlay.jailed = true;
+            self.writes().jailed = true;
         }
         self.ops.push(GameOp::Crime(call));
     }
@@ -638,7 +674,7 @@ impl<'a> GameRun<'a> {
         if self.overlay.deaths_seen.contains(target) || !self.view.env.died_unseen(self.view.ctx, target) {
             return false;
         }
-        self.overlay.deaths_seen.push(target.clone());
+        self.writes().deaths_seen.push(target.clone());
         self.ops.push(GameOp::DeathSeen { target: target.clone() });
         true
     }
@@ -663,9 +699,35 @@ impl<'a> GameRun<'a> {
     pub fn set_enabled(&mut self, target: &Target, on: bool) {
         let Some(key) = self.view.env.actor(self.view.ctx, target) else { return };
         if self.disabled(target) == on {
-            self.overlay.enabled.insert(key, on);
+            self.writes().enabled.insert(key, on);
             self.ops.push(GameOp::SetEnabled { target: target.clone(), on });
         }
+    }
+
+    /// A [`MoveCall`] on `target`: appends [`GameOp::MoveObject`] when that changes its pose. `None`: scripts do not move it.
+    pub fn move_object(&mut self, target: &Target, call: MoveCall) -> Option<()> {
+        let (placement, now, start) = self.pose_of(target)?;
+        let pose = now.change(call, &start, self.world_read(target, WorldRead::SecondsPassed));
+        if pose != now {
+            self.writes().poses.insert(placement, pose);
+            self.ops.push(GameOp::MoveObject { placement, pose });
+        }
+        Some(())
+    }
+
+    /// Where `target` is or was placed, as this run sees it; `None`: not known.
+    pub fn placed(&self, target: &Target, read: PlaceRead, axis: Axis) -> Option<f64> {
+        let Some((_, now, start)) = self.pose_of(target) else {
+            return self.view.env.script_place(self.view.ctx, target, read, axis);
+        };
+        let of = if matches!(read, PlaceRead::Angle | PlaceRead::Pos) { now } else { start };
+        Some(of.read(read, axis))
+    }
+
+    /// [`MwWorld::script_pose`] with this run's own moves.
+    fn pose_of(&self, target: &Target) -> Option<(u128, ScriptPose, ScriptPose)> {
+        let (placement, now, start) = self.view.env.script_pose(self.view.ctx, target)?;
+        Some((placement, self.overlay.poses.get(&placement).copied().unwrap_or(now), start))
     }
 
     /// `ShowMap`: appends its [`GameOp::ShowMap`]; `false` (and no op) for an empty prefix, which

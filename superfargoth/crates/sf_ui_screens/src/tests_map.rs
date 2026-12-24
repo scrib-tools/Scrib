@@ -1,9 +1,20 @@
 //! The map (`map_screen.rs`): the arrow and the target sit where the world says, tiles fill the screen, drag and zoom move it.
 
+use bevy::camera::visibility::VisibilityPlugin;
+use bevy::camera::{CameraProjectionPlugin, CameraUpdateSystems};
+use bevy::ecs::system::RunSystemOnce;
+use bevy::input::ButtonState;
+use bevy::input::mouse::{MouseButtonInput, MouseScrollUnit, MouseWheel};
 use bevy::math::CompassOctant;
 use bevy::picking::events::PointerPress;
+use bevy::picking::input::PointerInputPlugin;
 use bevy::picking::pointer::PointerButton;
+use bevy::render::camera::camera_system;
+use bevy::render::texture::ManualTextureViews;
+use bevy::ui::UiScale;
+use bevy::window::{PrimaryWindow, WindowEvent, WindowPlugin};
 use sf_map::{MapLayer, MapLayerId, MapParams, PinId, Rect2, RevealGrid, TileId};
+use sf_ui_bevy::page::{Page, PageAim, PagePointer, Pages};
 use sf_ui_bevy::{Device, InputMode, UiNavEvent};
 
 use super::*;
@@ -91,8 +102,8 @@ fn directions_move_it_the_tab_buttons_zoom_and_the_edge_holds() {
     assert!(view(&ui).zoom > before.zoom);
     ui.tap(GamepadButton::LeftTrigger);
     assert!((view(&ui).zoom - before.zoom).abs() < 1e-4);
-    ui.world_mut().write_message(bevy::input::mouse::MouseWheel {
-        unit: bevy::input::mouse::MouseScrollUnit::Line,
+    ui.world_mut().write_message(MouseWheel {
+        unit: MouseScrollUnit::Line,
         x: 0.0,
         y: 1.0,
         window: Entity::PLACEHOLDER,
@@ -427,8 +438,8 @@ fn the_ring_is_there_only_without_a_mouse() {
     let ring = parts(&ui, root).ring;
     let hint = |ui: &Ui| ui.text_of(parts(ui, root).hint().0);
     let notch = |ui: &mut Ui| {
-        ui.world_mut().write_message(bevy::input::mouse::MouseWheel {
-            unit: bevy::input::mouse::MouseScrollUnit::Line,
+        ui.world_mut().write_message(MouseWheel {
+            unit: MouseScrollUnit::Line,
             x: 0.0,
             y: 1.0,
             window: Entity::PLACEHOLDER,
@@ -453,4 +464,75 @@ fn the_ring_is_there_only_without_a_mouse() {
     assert!(shown(&ui, ring));
     let keys = hint(&ui);
     assert!(!keys.is_empty() && keys != mouse && keys != pad, "{keys}");
+}
+
+fn map(ui: &Ui, root: Entity) -> &MapScreen {
+    ui.world().get::<MapScreen>(root).unwrap()
+}
+
+/// The map on a page in the world: it is as large as the page, and the wheel, a drag and a right press are where the mouse is on
+/// the page, whatever the interface size and the page's sharpness.
+#[test]
+fn on_a_page_it_fills_the_page_and_the_mouse_is_where_it_points() {
+    const LOGICAL: Vec2 = Vec2::new(900.0, 600.0);
+    for (ui_scale, image_height) in [(1.0, 600), (1.5, 600), (1.5, 1377)] {
+        let mut ui = Ui::with(|app| {
+            app.add_plugins((WindowPlugin { primary_window: None, ..default() }, CameraProjectionPlugin, PointerInputPlugin))
+                .init_asset::<Mesh>()
+                .init_asset::<bevy::mesh::skinning::SkinnedMeshInverseBindposes>()
+                .add_plugins(VisibilityPlugin)
+                .init_resource::<ManualTextureViews>()
+                .insert_resource(UiScale(ui_scale))
+                .add_systems(PostUpdate, camera_system.in_set(CameraUpdateSystems));
+        });
+        let window = ui.world_mut().spawn((Window { resolution: (1600, 900).into(), ..default() }, PrimaryWindow)).id();
+        let sheet = ui.world_mut().spawn(Transform::default()).id();
+        let page = Page { image_height, ..Page::new(Vec2::new(0.6, 0.4), LOGICAL) };
+        let surface = ui.world_mut().run_system_once(move |mut pages: Pages| pages.open(sheet, page)).unwrap();
+        let root = ui.open("lockpick", (screen(), UiTargetCamera(surface.camera)));
+        let on = format!("interface {ui_scale}, {image_height} rows");
+        let size = map(&ui, root).viewport();
+        assert!(size.distance(LOGICAL) < 1.5, "{on}: the page, not the window: {size}");
+        let land = |ui: &Ui, at: Vec2| map(ui, root).view().screen_to_world(at, map(ui, root).viewport());
+        let aim = |ui: &mut Ui, at: Vec2| {
+            let to = page.point(at / LOGICAL);
+            ui.world_mut().resource_mut::<PagePointer>().aim = PageAim::Ray(Ray3d::new(to + Vec3::Z, Dir3::NEG_Z));
+            ui.frames(2);
+        };
+        let wheel = |ui: &mut Ui| {
+            ui.world_mut().write_message(MouseWheel { unit: MouseScrollUnit::Line, x: 0.0, y: 1.0, window, phase: bevy::input::touch::TouchPhase::Moved });
+            ui.frames(2);
+        };
+        let button = |ui: &mut Ui, button, state| {
+            ui.world_mut().write_message(WindowEvent::MouseButtonInput(MouseButtonInput { button, state, window }));
+            ui.frames(1);
+        };
+
+        let at = Vec2::new(200.0, 450.0);
+        aim(&mut ui, at);
+        let (spot, zoom) = (land(&ui, at), map(&ui, root).view().zoom);
+        wheel(&mut ui);
+        assert!(map(&ui, root).view().zoom > zoom);
+        assert!(land(&ui, at).distance(spot) < 2.0, "{on}: the land under the mouse stays: {spot} is now {}", land(&ui, at));
+
+        button(&mut ui, MouseButton::Right, ButtonState::Pressed);
+        let pinned = asked(&mut ui);
+        assert!(matches!(pinned[..], [MapIntent::Pin(p)] if p.distance(spot) < 2.0), "{on}: {pinned:?} for {spot}");
+        button(&mut ui, MouseButton::Right, ButtonState::Released);
+
+        button(&mut ui, MouseButton::Left, ButtonState::Pressed);
+        let to = Vec2::new(330.0, 380.0);
+        aim(&mut ui, to);
+        button(&mut ui, MouseButton::Left, ButtonState::Released);
+        assert!(land(&ui, to).distance(spot) < 2.0, "{on}: the land comes with the mouse: {spot} is at {}", on_screen(&ui, root, spot));
+
+        // Off the page the mouse is the window's, and the wheel zooms at the middle.
+        let window_mouse = Vec2::new(1500.0, 100.0);
+        ui.world_mut().get_mut::<Window>(window).unwrap().set_cursor_position(Some(window_mouse));
+        ui.world_mut().resource_mut::<PagePointer>().aim = PageAim::Off;
+        ui.frames(3);
+        let middle = land(&ui, size * 0.5);
+        wheel(&mut ui);
+        assert!(land(&ui, size * 0.5).distance(middle) < 2.0, "{on}: {middle} is now {}", land(&ui, size * 0.5));
+    }
 }

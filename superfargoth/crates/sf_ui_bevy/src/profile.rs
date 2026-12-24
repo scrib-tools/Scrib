@@ -239,6 +239,17 @@ const _: fn() = || {
     reflectable::<GamepadAxis>();
 };
 
+/// Run condition of [`sync_profile`]: settings or bindings changed, a save waits for the menus to close, or the game ends.
+pub(crate) fn profile_due(
+    profile: Option<Res<UiProfile>>,
+    store: Option<Res<UiSettingsStore>>,
+    keymap: Res<UiKeymap>,
+    mut exit: MessageReader<AppExit>,
+) -> bool {
+    let exiting = exit.read().count() > 0;
+    exiting || keymap.is_changed() || store.is_some_and(|s| s.is_changed()) || profile.is_some_and(|p| p.dirty || p.is_added())
+}
+
 /// Writes changed settings and bindings into [`UiProfile`], and the profile to
 /// disk once no Menu or Modal screen takes input (or on exit).
 pub(crate) fn sync_profile(

@@ -470,6 +470,10 @@ sized to the object instead of one generic set per material:
   `.density_kg_m3` (wood 500, clay 2000, glass 2500: Engineering ToolBox solid densities, `Source`; cloth 300,
   `Guess`: woven fabric with its air, not the fibre's ~1500). Each piece is a `ShapeRef::Box(half)` body
   (`sf_physics/src/shape.rs:158`) at `local` in the object frame, a `DebrisPieceDef`.
+  **Round things** (BG-526, 2026-12-23): `round: (sides, ends, hoops: (count, of, width_m, parts))` in a class's `pieces`
+  cuts upright convex prisms instead (`round.rs`): staves mitred on the outline's polygon, the ends sawn into boards,
+  hoops as bent arcs outside them in a material of their own (`metal`, flat colour). Bodies are compounds of hulls
+  (`fit_authored`); the record's counts stand, `pieces_max` trims only a box's strips.
 - **Set key**: the destructible's stage names `mw_debris:<base>`, so the shell's debris spawn (which looks the set up
   from the registered def's crossed stage, `sf_interaction_bevy/src/debris.rs` "Pieces") finds it with no base id in
   `Destroyed`. Sets are in **model space** (the placement's scale divided out), so every client builds the same set

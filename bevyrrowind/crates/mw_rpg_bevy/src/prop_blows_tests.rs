@@ -15,6 +15,7 @@ use sf_interaction_bevy::{Destroyed, DestructionRules, Destructibles, IndexChang
 use sf_physics_bevy::sf_physics::{BodyDesc, Layer, ShapeRef};
 use sf_physics_bevy::{Physics, PhysicsStreaming};
 use sf_records::{RecordDb, RecordId};
+use sf_stats_bevy::sf_stats::{Inputs, StatOp};
 use sf_world::{PlacementId, WorldspaceId};
 use tes3::esp::{WeaponData, WeaponType};
 
@@ -118,4 +119,31 @@ fn a_fighter_that_uses_nothing_is_named_by_its_sheet() {
     app.world_mut().run_schedule(FixedUpdate);
     let blows: Vec<_> = app.world_mut().resource_mut::<Messages<Blow>>().drain().collect();
     assert!(blows.len() == 1 && blows[0].culprit == Some(UserKey::Actor(key)), "{blows:?}");
+}
+
+#[test]
+fn strength_and_skill_count_with_a_weapon_and_without() {
+    let skills = std::array::from_fn(|_| mw_stats::SkillInfo { governing: 0, specialization: 0, use_values: [1.0, 0.0, 0.0, 0.0] });
+    let table = mw_stats::MwTable::with_skills(skills).expect("a table");
+    let stat_rules = Arc::new(mw_stats::openmw_rules(&table, &mw_stats::MwGmst::vanilla()));
+    let worth = |held: Option<&str>, skill: &str, value: f32| {
+        let (mut app, who) = yard(held);
+        let (owner, inputs) = (StatOwner::Actor(sf_rpg::ActorKey(78)), Inputs::default());
+        let ops = ["strength", skill].map(|key| StatOp::SetBase { stat: table.table.find(key).expect("a stat"), value });
+        let sheet = mw_stats::new_sheet(&table, &stat_rules, owner, &inputs, &ops).0;
+        app.init_resource::<Time>()
+            .add_plugins(sf_stats_bevy::SfStatsPlugin)
+            .insert_resource(StatTableRes(Arc::new(table.table.clone())))
+            .insert_resource(sf_stats_bevy::StatRules(stat_rules.clone()));
+        app.world_mut().spawn(Stats::new(owner, sheet, inputs));
+        app.world_mut().entity_mut(who).insert(CombatSheet::of(owner));
+        let rays = vec![(WorldPos::ORIGIN.offset(Vec3::Y * 0.5), Vec3::Z * 1.5)];
+        app.world_mut().write_message(BladeSwept { attacker: who, swing: Tick(1), mov: RuleKey::of("t"), hit: 0, kind: sf_action::TagId::of("chop"), mv: 1.0, strength: 1.0, rays, radius: 0.05 });
+        app.world_mut().run_schedule(FixedUpdate);
+        app.world_mut().resource_mut::<Messages<Blow>>().drain().next().expect("a blow").amount
+    };
+    for (held, skill) in [(None, "handtohand"), (Some("t_maul"), "bluntweapon")] {
+        let [weak, strong] = [20.0, 90.0].map(|p| worth(held, skill, p));
+        assert!(weak > 0.0 && strong > weak * 1.3, "{held:?}: {weak} {strong}");
+    }
 }

@@ -67,9 +67,9 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use glam::{Affine3A, DVec2, IVec3, Vec3};
-use sf_bake::{BakeError, BakeReport, Baker, Digest, PlanCx, ProductKey, RunCx, Step};
+use sf_bake::{BakeError, BakeReport, Baker, Decoded, Digest, PlanCx, ProductKey, ProductSource, RunCx, Step};
 use sf_coords::{GRID_CELL, WorldPos};
-use sf_model::steps::MeshCookStep;
+use sf_model::steps::{MeshCookStep, SharedCook, read_cooked};
 use sf_model::{Aabb as ModelAabb, AlphaMode, Cooked, CookedLod, CookedModel, CookedSubmesh, Material, Vertex};
 use sf_terrain::bake::{TILE_STEP, tile_subject};
 use sf_terrain::{BASE_SPACING, BLOCK_QUADS, BLOCKS, BlockBounds, MAX_QUANT_STEP, TileCoord, TileProduct};
@@ -795,15 +795,42 @@ impl Step for ChainsStep {
     }
     fn run(&self, subject: &str, cx: &mut RunCx<'_>) -> Result<Vec<u8>, BakeError> {
         let (model, part) = parse_chain_subject(subject).ok_or_else(|| chain_err(subject, "malformed subject"))?;
-        let bytes = cx.product(MeshCookStep::ID, model)?;
-        let cook_err = |e| BakeError::step(&ProductKey::new(MeshCookStep::ID, model), e);
-        let Cooked::Static(cooked) = Cooked::from_bytes(&bytes).map_err(cook_err)? else {
+        let SharedCook::Static(cooked) = read_cooked(cx, MeshCookStep::ID, model)? else {
             // Only a static cook has chains; `scene.cells` never names any other kind.
             return Err(chain_err(subject, "the chain's model is not a static cook"));
         };
         let chain = build_chain_mesh(&cooked, part).map_err(|e| chain_err(subject, e))?;
         Ok(Cooked::Static(chain).to_bytes())
     }
+}
+
+/// What [`PartSpheres`] holds at most: the spheres of about 100,000 models.
+// tunables: const (a memory bound of the build tool; a smaller one only costs second decodes)
+const SPHERES_LIMIT_BYTES: usize = 16 * 1024 * 1024;
+
+/// [`part_spheres`] by the digest of the model's `mesh.cook`, shared by the cells of a bake: making them decodes LOD0.
+struct PartSpheres(Decoded<PartList>);
+
+/// A model's [`part_spheres`].
+type PartList = Vec<Option<Sphere>>;
+
+impl Default for PartSpheres {
+    fn default() -> Self {
+        Self(Decoded::new(SPHERES_LIMIT_BYTES))
+    }
+}
+
+/// [`part_spheres`] of `model`, the `mesh.cook` of `path`.
+fn shared_part_spheres(cx: &mut RunCx<'_>, path: &str, model: &CookedModel) -> Result<Arc<PartList>, BakeError> {
+    let digest = cx.product_digest(MeshCookStep::ID, path)?;
+    let shared = cx.shared::<PartSpheres>();
+    if let Some(parts) = shared.0.get(&digest) {
+        return Ok(parts);
+    }
+    let parts = Arc::new(part_spheres(model).map_err(|e| BakeError::step(&ProductKey::new(MeshCookStep::ID, path), e))?);
+    // With what an entry costs beside its spheres.
+    shared.0.insert(digest, parts.clone(), 128 + size_of_val(parts.as_slice()));
+    Ok(parts)
 }
 
 /// `scene.cells`.
@@ -838,18 +865,16 @@ impl Step for CellsStep {
         let placements: Vec<Placement> =
             page.cell(cell).map(|c| c.placements.iter().map(|p| p.placement.clone()).collect()).unwrap_or_default();
         // Each model once: its cook and, for a static cook, its parts' LOD0 spheres.
-        let mut cooked: BTreeMap<&str, (Cooked, Vec<Option<Sphere>>)> = BTreeMap::new();
+        let mut cooked: BTreeMap<&str, (SharedCook, Arc<PartList>)> = BTreeMap::new();
         for p in placements.iter().filter(|p| p.class == PlacementClass::Static) {
             let Some(path) = &p.model else { continue };
             if cooked.contains_key(path.as_str()) {
                 continue;
             }
-            let bytes = cx.product(MeshCookStep::ID, path.as_str())?;
-            let cook_err = |e| BakeError::step(&ProductKey::new(MeshCookStep::ID, path.as_str()), e);
-            let model = Cooked::from_bytes(&bytes).map_err(cook_err)?;
+            let model = read_cooked(cx, MeshCookStep::ID, path.as_str())?;
             let parts = match &model {
-                Cooked::Static(m) => part_spheres(m).map_err(cook_err)?,
-                _ => Vec::new(),
+                SharedCook::Static(m) => shared_part_spheres(cx, path.as_str(), m)?,
+                _ => Arc::default(),
             };
             cooked.insert(path.as_str(), (model, parts));
         }
@@ -857,9 +882,9 @@ impl Step for CellsStep {
             .iter()
             .map(|p| match p.model.as_ref().filter(|_| p.class == PlacementClass::Static).and_then(|m| cooked.get_key_value(m.as_str())) {
                 None => CellModel::None,
-                Some((&path, (Cooked::Static(model), parts))) => CellModel::Static { path, model, parts },
-                Some((_, (Cooked::Skinned(_), _))) => CellModel::Skinned,
-                Some((_, (Cooked::Skipped { .. }, _))) => CellModel::Skipped,
+                Some((&path, (SharedCook::Static(model), parts))) => CellModel::Static { path, model, parts },
+                Some((_, (SharedCook::Skinned(_), _))) => CellModel::Skinned,
+                Some((_, (SharedCook::Skipped, _))) => CellModel::Skipped,
             })
             .collect();
         let origin_cell = page.partition.cell_origin(cell).cell;

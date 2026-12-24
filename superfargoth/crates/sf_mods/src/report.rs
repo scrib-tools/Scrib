@@ -35,6 +35,17 @@ pub struct ModIssue {
     /// The mod it belongs to; `None` for folder-level problems before an id is known.
     pub mod_id: Option<ModId>,
     pub kind: IssueKind,
+    /// A file that is there could not be read this time ([`could_not_read`]): the next load may find it, with the same
+    /// fingerprint, so nothing made from this load may count as finished.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub unread: bool,
+}
+
+/// Whether `error` is about the reading (held by another program, a lost disk) and not about what the file holds, which
+/// would be the same the next time.
+pub fn could_not_read(error: &std::io::Error) -> bool {
+    use std::io::ErrorKind::{InvalidData, InvalidInput, UnexpectedEof};
+    !matches!(error.kind(), InvalidData | InvalidInput | UnexpectedEof)
 }
 
 /// Every issue type of pipeline steps 1-4 (scripts and UI add theirs in L2/U2).
@@ -238,7 +249,7 @@ impl fmt::Display for IssueKind {
 
 impl ModIssue {
     pub fn new(mod_id: Option<&ModId>, kind: IssueKind) -> Self {
-        Self { mod_id: mod_id.cloned(), kind }
+        Self { mod_id: mod_id.cloned(), kind, unread: false }
     }
 
     pub fn severity(&self) -> Severity {
@@ -295,6 +306,11 @@ pub struct ModReport {
 impl ModReport {
     pub fn count(&self, severity: Severity) -> usize {
         self.issues.iter().filter(|i| i.severity() == severity).count()
+    }
+
+    /// What could not be read this time ([`ModIssue::unread`]).
+    pub fn unread(&self) -> impl Iterator<Item = &ModIssue> {
+        self.issues.iter().filter(|i| i.unread)
     }
 
     pub fn has_errors(&self) -> bool {

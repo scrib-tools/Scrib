@@ -11,7 +11,7 @@ use bevy_ecs::prelude::*;
 use bevy_math::{Affine3A, Vec3, Vec4};
 use bevy_transform::prelude::*;
 use mw_game_core::player::PlayerBody;
-use mw_graphs::first_person::{FirstPersonBody, Part, builtin_first_person};
+use mw_graphs::first_person::{FirstPersonBody, Part};
 use sf_action::VIEW_FACING_TUNABLES;
 use sf_anim_bevy::{AnimSystems, Animator};
 use sf_camera::{BodyPart, ViewChoice};
@@ -30,11 +30,12 @@ use {crate::camera_tune::tune_bodies as tune_facing, mw_combat::sf_tunables::Def
 pub(crate) struct BodyJoints(pub(crate) FirstPersonBody);
 
 impl BodyJoints {
-    /// `text`, or the shipped file (logged) where it does not read.
+    /// `text` (a mod's that does not read was already passed over for the shipped one, `PlayerFiles`). Where that does not
+    /// read either, as with an exe older or newer than its files, the game goes on without: the eye is the fixed one (BG-534).
     fn read(text: &str) -> Self {
         Self(FirstPersonBody::parse(text).unwrap_or_else(|e| {
-            bevy_log::error!("first person: {e}; the shipped file is used");
-            FirstPersonBody::parse(&builtin_first_person()).expect("the shipped file reads")
+            bevy_log::error!("first person: {e}; no eye on the drawn head and no arms of their own");
+            FirstPersonBody::default()
         }))
     }
 }
@@ -130,6 +131,8 @@ fn anchor(
 mod tests {
     use sf_console_bevy::sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
 
+    use mw_graphs::first_person::builtin_first_person;
+
     use super::*;
 
     #[test]
@@ -149,6 +152,15 @@ mod tests {
         app.world_mut().write_message(SetTunable::new("camera.fp.rig", "off", SetBy::Console));
         app.update();
         assert_eq!(eye(&app), None, "off: the fixed eye");
+    }
+
+    #[test]
+    fn a_file_that_does_not_read_leaves_the_game_running_without_it() {
+        let shipped = builtin_first_person();
+        assert_ne!(BodyJoints::read(&shipped).0, FirstPersonBody::default());
+        let newer = shipped.replacen("head:", "a_later_word: 1, head:", 1);
+        assert_ne!(newer, shipped);
+        assert_eq!(BodyJoints::read(&newer).0, FirstPersonBody::default());
     }
 
     /// The stock body of the last bake (skipped without one), sneaking every way and looking level to

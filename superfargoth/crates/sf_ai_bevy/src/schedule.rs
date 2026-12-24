@@ -24,6 +24,9 @@
 //!   pushed and the cache is rebuilt from the new `now`; edges before each stack's clock stay
 //!   skipped, so schedules resume when the clock passes the old instant.
 //!
+//! - **At rest** nothing is looked at: the stacks are walked only when one came, went or was replaced, somebody entered
+//!   or left tier 0, the rules changed, the clock moved back, or the earliest cached edge has come.
+//!
 //! Nothing here is saved: the cache is derived.
 
 use std::collections::BTreeMap;
@@ -31,7 +34,7 @@ use std::collections::BTreeMap;
 use bevy_app::{App, FixedUpdate};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
-use sf_ai::{ActorKey, DirectiveDone, DirectiveSource, GameTime, NoSchedules, ScheduleRules, StackPolicy, reconcile};
+use sf_ai::{ActorKey, DirectiveDone, DirectiveSource, DirectiveStack, GameTime, NoSchedules, ScheduleRules, StackPolicy, reconcile};
 use sf_controller_bevy::ControllerSystems;
 use sf_ids::GameInstant;
 
@@ -79,6 +82,21 @@ pub struct AiScheduleEdges {
     next: BTreeMap<ActorKey, Option<GameInstant>>,
     last: Option<GameInstant>,
     had_rules: bool,
+    /// Who was stored where at the last walk (`None`: walk).
+    members: Option<Members>,
+    /// The earliest edge of `next`.
+    soonest: Option<GameInstant>,
+    walks: u64,
+}
+
+/// Who has a stack and who is tier 0, as counts of their changes: equal ones = the same actors.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Members(u64, u64);
+
+impl Members {
+    pub(crate) fn of(directives: &AiDirectives, store: &AiLogical) -> Self {
+        Self(directives.revision, store.revision())
+    }
 }
 
 impl AiScheduleEdges {
@@ -90,6 +108,13 @@ impl AiScheduleEdges {
     /// Drops the cache: every stack gets `next_edge(now)` on the next tick.
     pub fn clear(&mut self) {
         self.next.clear();
+        self.members = None;
+    }
+
+    /// How many ticks walked the stacks so far (at rest none does).
+    #[must_use]
+    pub fn walks(&self) -> u64 {
+        self.walks
     }
 }
 
@@ -119,17 +144,41 @@ pub fn apply_schedule_edges(
     policy: &dyn StackPolicy,
     events: &mut Vec<DirectiveDone>,
 ) -> ScheduleEdgeStats {
+    apply_schedule_edges_noting(edges, directives, store, schedules, rules_changed, now, policy, events, &mut |_| {})
+}
+
+/// [`apply_schedule_edges`]; `note` gets each stack just before its first edit of this tick (what it served, for the
+/// game's script reads), and may get one that then stays as it was.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_schedule_edges_noting(
+    edges: &mut AiScheduleEdges,
+    directives: &mut AiDirectives,
+    store: &mut AiLogical,
+    schedules: Option<&AiSchedules>,
+    rules_changed: bool,
+    now: GameInstant,
+    policy: &dyn StackPolicy,
+    events: &mut Vec<DirectiveDone>,
+    note: &mut dyn FnMut(&DirectiveStack),
+) -> ScheduleEdgeStats {
     let mut out = ScheduleEdgeStats::default();
     let back = edges.last.is_some_and(|last| now < last);
     edges.last = Some(now);
     let changed = rules_changed || edges.had_rules != schedules.is_some();
     edges.had_rules = schedules.is_some();
     if back || changed {
-        edges.next.clear();
+        edges.clear();
     }
     if back {
         return out;
     }
+    let members = Some(Members::of(directives, store));
+    if edges.members == members && edges.soonest.is_none_or(|e| e > now) {
+        return out;
+    }
+    edges.members = members;
+    edges.soonest = None;
+    edges.walks += 1;
     let minute = GameTime::from_instant(now);
     let rules: &dyn ScheduleRules = schedules.map_or(&NoSchedules, AiSchedules::rules);
 
@@ -137,9 +186,12 @@ pub fn apply_schedule_edges(
         let key = stack.actor();
         let tier0 = store.contains(key);
         let caught_up = tier0 && edges.next.remove(&key).is_some();
+        let mut noted = false;
         if changed || caught_up {
             if stack.clock() <= minute {
                 out.reconciled += 1;
+                note(stack);
+                noted = true;
                 if let Some(s) = schedules {
                     let r = reconcile(stack, rules.schedule_of(key), s.calendar(), now, policy, events);
                     out.pushed += usize::from(r.pushed);
@@ -164,6 +216,9 @@ pub fn apply_schedule_edges(
         while let Some(e) = next.filter(|e| *e <= now) {
             if GameTime::from_instant(e) >= stack.clock() {
                 out.reconciled += 1;
+                if !std::mem::replace(&mut noted, true) {
+                    note(stack);
+                }
                 let r = reconcile(stack, sched, cal, e, policy, events);
                 out.pushed += usize::from(r.pushed);
                 out.cancelled += r.cancelled;
@@ -171,6 +226,7 @@ pub fn apply_schedule_edges(
             next = sched.and_then(|r| r.next_edge(cal, e));
         }
         edges.next.insert(key, next);
+        edges.soonest = edges.soonest.into_iter().chain(next).min();
     }
     if edges.next.len() > directives.len() {
         edges.next.retain(|k, _| directives.get(*k).is_some());
@@ -200,8 +256,19 @@ impl AiScheduleTick<'_> {
 
     /// [`apply_schedule_edges`] at `now` with the game's `policy`; directive ends go to `events`.
     pub fn apply(&mut self, now: GameInstant, policy: &dyn StackPolicy, events: &mut Vec<DirectiveDone>) -> ScheduleEdgeStats {
+        self.apply_noting(now, policy, events, &mut |_| {})
+    }
+
+    /// [`apply_schedule_edges_noting`] at `now`.
+    pub fn apply_noting(
+        &mut self,
+        now: GameInstant,
+        policy: &dyn StackPolicy,
+        events: &mut Vec<DirectiveDone>,
+        note: &mut dyn FnMut(&DirectiveStack),
+    ) -> ScheduleEdgeStats {
         let changed = self.schedules.as_ref().is_some_and(DetectChanges::is_changed);
-        apply_schedule_edges(
+        apply_schedule_edges_noting(
             &mut self.edges,
             &mut self.directives,
             &mut self.store,
@@ -210,6 +277,7 @@ impl AiScheduleTick<'_> {
             now,
             policy,
             events,
+            note,
         )
     }
 }

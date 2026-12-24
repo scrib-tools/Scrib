@@ -47,7 +47,7 @@ pub(crate) fn source_target(perceivable: Option<&Perceivable>, actor: Option<&Ai
 pub(crate) fn add(app: &mut App) {
     app.add_message::<AiDamaged>()
         .configure_sets(FixedUpdate, AiPerceptionSystems::Damage.in_set(crate::AiThinkSystems).after(AiPerceptionSystems::Hearing))
-        .add_systems(FixedUpdate, apply_damage.in_set(AiPerceptionSystems::Damage));
+        .add_systems(FixedUpdate, apply_damage.in_set(AiPerceptionSystems::Damage).run_if(crate::rest::any::<AiDamaged>));
 }
 
 /// This tick's [`AiDamaged`] as `Stimulus::Damage`, then a forced sight check (module docs).

@@ -36,6 +36,7 @@ use sf_combat::{CompiledSheet, DrawSpec, HitSource, HurtShape, MoveSpec, SocketS
 use sf_controller::MoverMode;
 use sf_coords::WorldPos;
 
+use crate::rest::{FightStage, fights_awake};
 use crate::npc_shot::{Launcher, ShotAim, ShotRun, passes_now, played, shot_at};
 use crate::shot_line::{ShotLine, ShotLineSettings};
 use crate::{CombatData, CombatSystems, Combatant, HitLanded};
@@ -166,6 +167,13 @@ pub struct TokenLedger {
     pub releases: Vec<TokenRelease>,
 }
 
+impl TokenLedger {
+    /// Nobody holds, asks for or gives back a token.
+    pub(crate) fn idle(&self) -> bool {
+        self.requests.is_empty() && self.releases.is_empty() && self.book.pools.values().all(|p| p.holders.is_empty())
+    }
+}
+
 /// The NPC fight tunables (`combat.npc.*`, declared in `sf_combat`; the host rebuilds them from the store).
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct NpcTuning {
@@ -270,18 +278,19 @@ impl Plugin for NpcFightPlugin {
             .init_resource::<TokenLedger>()
             .add_message::<TokenNote>()
             .configure_sets(FixedUpdate, CombatSystems::Tokens.after(ActionSystems::Command).before(CombatSystems::Gate))
-            .add_systems(FixedUpdate, (let_go, fight).chain().in_set(NpcFightSystems).in_set(ActionSystems::Command))
-            .add_systems(FixedUpdate, step_tokens.in_set(CombatSystems::Tokens));
+            .configure_sets(FixedUpdate, FightStage.run_if(fights_awake))
+            .add_systems(FixedUpdate, (let_go, fight).chain().in_set(NpcFightSystems).in_set(ActionSystems::Command).in_set(FightStage))
+            .add_systems(FixedUpdate, step_tokens.in_set(CombatSystems::Tokens).in_set(FightStage));
     }
 }
 
 /// One fixed tick of the token book (combat-npc.md "Tokens"), with the difficulty row's caps.
-fn step_tokens(tick: Res<ActionTick>, tuning: Res<NpcTuning>, data: Res<CombatData>, mut ledger: ResMut<TokenLedger>, mut notes: MessageWriter<TokenNote>) {
-    let tokens = data.difficulty.as_ref().map_or(tuning.tokens, |row| sf_combat::difficulty::token_caps(row, &tuning.tokens));
-    let TokenLedger { book, requests, releases } = &mut *ledger;
-    if requests.is_empty() && releases.is_empty() && book.pools.values().all(|p| p.holders.is_empty()) {
+pub(crate) fn step_tokens(tick: Res<ActionTick>, tuning: Res<NpcTuning>, data: Res<CombatData>, mut ledger: ResMut<TokenLedger>, mut notes: MessageWriter<TokenNote>) {
+    if ledger.idle() {
         return;
     }
+    let tokens = data.difficulty.as_ref().map_or(tuning.tokens, |row| sf_combat::difficulty::token_caps(row, &tuning.tokens));
+    let TokenLedger { book, requests, releases } = &mut *ledger;
     let events = token_step(book, &tokens, requests, releases, tick.0);
     requests.clear();
     releases.clear();
@@ -370,7 +379,7 @@ type FighterItem<'a> = (
 
 /// A fighter another owner begins to move (a crossing over a link) attacks nobody meanwhile: its tokens go to the
 /// others, and it decides anew when it has its body back.
-fn let_go(mut ledger: ResMut<TokenLedger>, mut taken: Query<(&ActionCharacter, &mut NpcBrain, &mut FighterIntent), Added<Operated>>) {
+pub(crate) fn let_go(mut ledger: ResMut<TokenLedger>, mut taken: Query<(&ActionCharacter, &mut NpcBrain, &mut FighterIntent), Added<Operated>>) {
     for (ch, mut brain, mut intent) in &mut taken {
         ledger.releases.push(TokenRelease::Fighter { who: ch.id, reason: ReleaseReason::Takeover });
         brain.guarding = None;
@@ -381,7 +390,7 @@ fn let_go(mut ledger: ResMut<TokenLedger>, mut taken: Query<(&ActionCharacter, &
 
 /// Fixed tick, `ActionSystems::Command`: every [`NpcEngage`] fighter's command (module docs).
 #[allow(clippy::needless_pass_by_value, clippy::too_many_lines, clippy::too_many_arguments, clippy::type_complexity)] // system parameters; one tick's flow
-fn fight(
+pub(crate) fn fight(
     tick: Res<ActionTick>,
     tuning: Res<NpcTuning>,
     tables: Res<TacticsBook>,

@@ -156,7 +156,7 @@ impl LeadIns<'_, '_> {
     pub fn plan(&self, animator: Option<&Animator>, slot: SlotRef, verb: TagId, seat: Quat) -> Option<LeadPlan> {
         let (data, furniture) = (self.data.as_deref()?, self.furniture.as_deref()?);
         let piece = furniture.get(slot.placement)?;
-        let u = lead_in(data.table(), &piece.class, verb)?;
+        let u = lead_in(data.table(), piece.class.as_ref()?, verb)?;
         let out = travel(u, seat, &piece.placement.transform, self.homes.stored(slot.placement).as_ref()).is_some_and(|m| m <= self.homes.near_m());
         if !out {
             self.playable(animator, &u.id)?;
@@ -229,7 +229,7 @@ impl LeadIns<'_, '_> {
     #[must_use]
     pub fn piece_use(&self, placement: PlacementId, name: &str) -> Option<RecordId> {
         let piece = self.furniture.as_deref()?.get(placement)?;
-        Some(self.data.as_deref()?.table().use_of(&piece.class, name)?.id.clone())
+        Some(self.data.as_deref()?.table().use_of(piece.class.as_ref()?, name)?.id.clone())
     }
 
     /// Whether a body drawn by `animator` has a clip of `use_id`'s family (no warning).

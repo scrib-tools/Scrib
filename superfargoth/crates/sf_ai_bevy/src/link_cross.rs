@@ -22,6 +22,8 @@ use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_world::Location;
 
+use crate::rest::links_awake;
+
 /// `ai.nav.link.timeout_s`: [`CrossRules::timeout_s`].
 pub const LINK_TIMEOUT_S: Def<f32> = def!(float "ai.nav.link.timeout_s" = 4.0)
     .range(0.5, 30.0)
@@ -278,7 +280,7 @@ pub fn rests(loco: &Locomotion) -> bool {
 
 /// How long a walker has stood at a link without an action body.
 #[derive(Component, Clone, Copy, Debug, Default)]
-struct Bodyless(f32);
+pub(crate) struct Bodyless(f32);
 
 pub struct LinkCrossPlugin;
 
@@ -288,13 +290,13 @@ impl Plugin for LinkCrossPlugin {
             .init_resource::<LinkQueue>()
             .add_systems(
                 FixedUpdate,
-                (end_crossings, begin_crossings.in_set(crate::AiThinkSystems))
+                (end_crossings.run_if(links_awake), begin_crossings.in_set(crate::AiThinkSystems))
                     .chain()
                     // No order with the corridor: a host may step its walkers after the actions, and a
                     // link reached is crossed a tick later then.
                     .before(ActionSystems::Command),
             )
-            .add_systems(FixedUpdate, cross_links.in_set(ActionSystems::Command));
+            .add_systems(FixedUpdate, cross_links.in_set(ActionSystems::Command).run_if(links_awake));
         let _timeout_s = app.add_tunable(&LINK_TIMEOUT_S).bind_resource(|s: &mut LinkCrossSettings, v| s.rules.timeout_s = v);
         let _timeout_per_m_s = app.add_tunable(&LINK_TIMEOUT_PER_M_S).bind_resource(|s: &mut LinkCrossSettings, v| s.rules.timeout_per_m_s = v);
         let _start_s = app.add_tunable(&LINK_START_S).bind_resource(|s: &mut LinkCrossSettings, v| s.rules.start_s = v);
@@ -335,7 +337,7 @@ fn can(link: &CorridorLink, c: &ActionCharacter, body: &ActionBody) -> bool {
 
 /// Bodies at a link that begin; walkers without an action body wait for one.
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity)]
-fn begin_crossings(
+pub(crate) fn begin_crossings(
     mut commands: Commands,
     time: Res<Time>,
     settings: Res<LinkCrossSettings>,
@@ -382,7 +384,7 @@ type Ending = (Entity, Option<&'static mut NavCorridor>, Has<ActionBody>);
 /// Crossings whose body lost its action rules (its host took them, it died) or whose corridor went
 /// away end where the body is.
 #[allow(clippy::needless_pass_by_value)]
-fn end_crossings(
+pub(crate) fn end_crossings(
     mut commands: Commands,
     mut queue: ResMut<LinkQueue>,
     mut crossings: Query<Ending, With<Crossing>>,
@@ -441,7 +443,7 @@ type Crossers = (
 
 /// One tick of every crossing: the body's command, and at the end the corridor's answer.
 #[allow(clippy::needless_pass_by_value)]
-fn cross_links(
+pub(crate) fn cross_links(
     mut commands: Commands,
     time: Res<Time>,
     tick: Res<ActionTick>,

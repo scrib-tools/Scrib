@@ -8,9 +8,16 @@ use bevy::image::{CompressedImageFormats, ImageLoader};
 use bevy::input::{ButtonState, gamepad::{Gamepad, GamepadButton}, keyboard::{Key, KeyCode, KeyboardInput}};
 use bevy::math::DVec3;
 use bevy::prelude::*;
-use mw_game_core::player::PlayerMode;
+use mw_game_core::player::{PlayerBody, PlayerMode};
+use sf_action::{ActionState, CharacterId, CharacterParams, RuleKey};
+use sf_action_bevy::ActionCharacter;
 use sf_bake::{Manifest, ProductKey, Store};
+use sf_camera_bevy::{CameraFrame, PlayerCamera};
 use sf_coords::WorldPos;
+use sf_held_page_bevy::{HeldPagePlugin, HolderStruck, PageInHands, PageTaken};
+use sf_interaction_bevy::sf_interaction::Frame;
+use sf_interaction_bevy::sf_interaction::data::Vocabulary;
+use sf_interaction_bevy::{ActiveUse, HolderBody, HolderBones, InteractionPlugin as ObjectUsePlugin, ObjectUseData, ObjectUser, UseClock, rebuild_object_use_data};
 use mw_world::map::{CELL_M, PlaceRule};
 use sf_map::{MapLayer, MapLayerId, PlaceKind, Rect2, TileId};
 use sf_map_bake::{INDEX_FORMAT, MapIndex, index_subject, tile_subject};
@@ -19,6 +26,7 @@ use sf_model_bevy::{BAKED_SOURCE, BakedManifest, baked_source};
 use sf_records::{RecordDb, RecordId};
 use sf_texture::ktx2_out::{Bc7Quality, bc7_ktx2};
 use sf_tunables_bevy::{SetBy, SetTunable};
+use sf_ui_bevy::page::PageSurface;
 use sf_ui_bevy::{ScreenStackRes, UiRegistryRes};
 use sf_ui_screens::{MapScreen, MapScreenParts};
 use sf_world_bevy::{
@@ -120,6 +128,10 @@ fn playing(data: Option<MapData>, source: Option<(Store, Manifest)>) -> App {
 
 /// Before its first frame.
 fn starting(data: Option<MapData>, source: Option<(Store, Manifest)>) -> App {
+    starting_with(data, source, |_| {})
+}
+
+fn starting_with(data: Option<MapData>, source: Option<(Store, Manifest)>, extra: impl FnOnce(&mut App)) -> App {
     let mut app = App::new();
     if let Some((store, manifest)) = source {
         let extensions = BTreeMap::from([(TILE_EXT.0.to_owned(), TILE_EXT.1.to_owned())]);
@@ -139,6 +151,7 @@ fn starting(data: Option<MapData>, source: Option<(Store, Manifest)>) -> App {
         .insert_resource(mw_controls_bevy::strings())
         .init_resource::<PlayerPlace>();
     super::add(&mut app, data);
+    extra(&mut app);
     let registry = app.world().resource::<UiRegistryRes>().0.clone();
     app.world_mut().resource_mut::<ScreenStackRes>().0.push(&registry, "hud").unwrap();
     app.finish();
@@ -478,4 +491,121 @@ fn a_baked_tile_is_found_and_the_coarsened_resolution_is_used() {
     assert_eq!(image.width(), 16);
     press(&mut app, KeyCode::KeyM);
     assert!(screen(&mut app).notice.is_empty());
+}
+
+/// The bones the shipped `map.read` asks for, on a body of the test.
+const HANDS: &str = r#"[define(kind: "sf.anim.hand_frame", id: "humanoid", value: (left_bone: "hand_l", right_bone: "hand_r",
+    points: { "mouth": (bone: "head"), "chest": (bone: "chest") }))]"#;
+
+/// The game with a body that can hold a page, its camera and the shipped object uses; `map.hand.enabled` is on.
+fn with_hands() -> (App, Entity, Entity) {
+    let mut app = starting_with(Some(unbaked()), None, |app| {
+        app.add_plugins((ObjectUsePlugin, HeldPagePlugin))
+            .init_asset::<Mesh>()
+            .init_asset::<StandardMaterial>()
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(20)))
+            .add_observer(|taken: On<PageTaken>, mut commands: Commands| {
+                let at = |x: f32, y: f32| Frame { translation: Vec3::new(x, y, 0.0), rotation: Quat::IDENTITY };
+                let bones = [("hand_l", at(0.3, 1.0)), ("hand_r", at(-0.3, 1.0)), ("chest", at(0.0, 1.3)), ("head", at(0.0, 1.6))];
+                let body = HolderBody { rotation: Quat::IDENTITY, scale: Vec3::ONE };
+                #[allow(clippy::default_trait_access, reason = "the tags' SmallVec is not a dependency here")]
+                let user = ObjectUser { skeleton: "humanoid".into(), right_handed: true, tags: Default::default() };
+                commands.entity(taken.holder).insert((user, HolderBones(bones.map(|(n, f)| (n.to_owned(), f)).into(), Some(body)), UseClock::default()));
+            });
+    });
+    let mut db = RecordDb::new();
+    sf_interaction_bevy::sf_interaction::data::register_kinds(&mut db).unwrap();
+    for (name, text) in [("shipped", mw_base::GAME.text("records/object_use.ron")), ("made up", HANDS.to_owned())] {
+        let source = db.add_source(name, &[]);
+        assert!(sf_records::apply_record_file(&mut db, source, &text, sf_records::RecordFormat::Ron).unwrap().errors.is_empty());
+    }
+    assert!(rebuild_object_use_data(app.world_mut(), &db, &Vocabulary::default()));
+    let character = ActionCharacter::new(CharacterId(1), ActionState::new(RuleKey::of("loco")), CharacterParams::default());
+    let body = app.world_mut().spawn((PlayerBody, character, Transform::default())).id();
+    let camera = app.world_mut().spawn((PlayerCamera::new(body), Transform::default())).id();
+    app.world_mut().write_message(SetTunable::new("map.hand.enabled", "true", SetBy::Console));
+    (0..3).for_each(|_| app.update());
+    (app, body, camera)
+}
+
+/// The camera the open map is drawn by, if it is not the window's.
+fn drawn_by(app: &mut App) -> Option<Entity> {
+    app.world_mut().query_filtered::<Option<&UiTargetCamera>, With<MapScreen>>().single(app.world()).unwrap().map(|c| c.0)
+}
+
+fn sheets(app: &mut App) -> usize {
+    app.world_mut().query::<&PageInHands>().iter(app.world()).count()
+}
+
+#[test]
+fn the_shipped_page_of_the_map_has_its_use() {
+    let (app, ..) = with_hands();
+    let data = app.world().resource::<ObjectUseData>();
+    assert!(data.issues().is_empty(), "{:?}", data.issues());
+    let page = data.page(&RecordId::new(MAP)).expect("the map's page");
+    assert!(data.get(&page.use_id).is_some());
+}
+
+/// One way to end reading, given the body.
+type Close = fn(&mut App, Entity);
+
+#[test]
+fn with_the_switch_on_the_map_is_on_a_sheet_and_every_way_out_ends_both() {
+    let (mut app, body, camera) = with_hands();
+    let ways: [(&str, Close); 3] = [
+        ("the key", |app, _| press(app, KeyCode::KeyM)),
+        ("back", |app, _| press(app, KeyCode::Escape)),
+        ("a hit", |app, body| {
+            app.world_mut().write_message(HolderStruck { holder: body });
+        }),
+    ];
+    for (way, close) in ways {
+        press(&mut app, KeyCode::KeyM);
+        assert!(open(&app), "{way}");
+        let (sheet, surface) = app.world_mut().query::<(&PageInHands, &PageSurface)>().single(app.world()).map(|(p, s)| (p.clone(), s.clone())).unwrap();
+        assert_eq!((sheet.holder, sheet.camera, drawn_by(&mut app)), (body, camera, Some(surface.camera)), "{way}: drawn on the sheet");
+        assert!(app.world().get::<ActiveUse>(body).is_some_and(|u| u.use_id.as_str() == "map.read"), "{way}");
+        close(&mut app, body);
+        (0..4).for_each(|_| app.update());
+        assert!(!open(&app), "{way}");
+        assert_eq!((app.world_mut().query::<&MapScreen>().iter(app.world()).count(), sheets(&mut app)), (0, 0), "{way}: a screen or a sheet is left");
+        assert!(app.world().get::<ActiveUse>(body).is_none() && app.world().get::<CameraFrame>(camera).is_none(), "{way}");
+    }
+}
+
+#[test]
+fn with_the_switch_off_or_no_free_hands_it_is_flat() {
+    let flat = |app: &mut App, why: &str| {
+        press(app, KeyCode::KeyM);
+        assert!(open(app), "{why}");
+        assert_eq!((drawn_by(app), sheets(app)), (None, 0), "{why}");
+        press(app, KeyCode::KeyM);
+        assert!(!open(app), "{why}");
+    };
+    let (mut app, body, _) = with_hands();
+    app.world_mut().get_mut::<ActionCharacter>(body).unwrap().state.mode.combat = true;
+    flat(&mut app, "a weapon is drawn");
+    app.world_mut().get_mut::<ActionCharacter>(body).unwrap().state.mode.combat = false;
+    app.world_mut().write_message(SetTunable::new("map.hand.enabled", "false", SetBy::Console));
+    app.update();
+    flat(&mut app, "off");
+    app.world_mut().write_message(SetTunable::new("map.hand.enabled", "true", SetBy::Console));
+    app.world_mut().despawn(body);
+    app.update();
+    flat(&mut app, "no body");
+}
+
+/// Reading turns the camera to the sheet, which sways with the hands: the arrow keeps the way the player looked.
+#[test]
+fn the_arrow_on_the_sheet_is_where_the_player_looked() {
+    let (mut app, _, camera) = with_hands();
+    stand(&mut app, mw_world::ids::exterior(), 1.0, 2.0);
+    app.world_mut().get_mut::<PlayerCamera>(camera).unwrap().set_look(sf_camera::Look::new(std::f32::consts::FRAC_PI_2, 0.0));
+    press(&mut app, KeyCode::KeyM);
+    let here = |app: &mut App| screen(app).here.unwrap().1;
+    let before = here(&mut app);
+    assert!((before - 90.0).abs() < 1e-3, "{before}");
+    app.world_mut().get_mut::<Transform>(camera).unwrap().rotation = Quat::from_rotation_y(1.0);
+    app.update();
+    assert_eq!(here(&mut app).to_bits(), before.to_bits());
 }

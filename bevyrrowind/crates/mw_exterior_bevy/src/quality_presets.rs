@@ -39,7 +39,7 @@ use sf_tunables_bevy::sf_tunables::Def;
 use sf_tunables_bevy::{Presets, SetBy, TunableSystems, Tunables, TunablesAppExt, Value};
 use sf_texture_bevy::sf_texture::stream as texture_stream;
 
-pub use mw_environment_bevy::quality_tunables::{BIND_GROUP_WALK_ONCE, KEEP_GPU_CLUSTER_BUFFERS, CLOUD_MAP_PER_SAMPLE, DEPTH_ONLY_SKIP_MATERIAL, GI_PROBES, PUDDLES, SHELTER, TEXTURE_MAX_SIZE};
+pub use mw_environment_bevy::quality_tunables::{BIND_GROUP_WALK_ONCE, MEMORY_BLOCK_MIB, STAGING_IN_HOST_MEMORY, KEEP_GPU_CLUSTER_BUFFERS, CLOUD_MAP_PER_SAMPLE, DEPTH_ONLY_SKIP_MATERIAL, GI_PROBES, PUDDLES, SHELTER, TEXTURE_MAX_SIZE};
 pub use mw_game_core::exterior::Quality;
 
 /// The overall driver's name (`sf.graphics_preset`).
@@ -61,6 +61,8 @@ pub fn register(app: &mut App) {
         // `sg.shadows` sizes the lamp atlas per level (shadow fix F4); also registered by the
         // shadow plugin (the same def: one tunable).
         &sf_sky_bevy::sf_sky::shadow_atlas::STATIC_SIZE_PX,
+        // `sg.post` picks the network DLSS runs.
+        &sf_sky_bevy::quality::DLSS_MODEL,
         // `sg.water` writes the shore window's cells (S1b) and the clipmap's rings (M4).
         &sf_shore::tunables::CELLS,
         &sf_water_bevy::WATER_CLIPMAP_BASE_SPACING,
@@ -274,6 +276,8 @@ pub struct StartValues {
     pub gi: bool,
     /// `texture.stream.floor_px` when `texture.stream.enabled` (`None`: no streaming).
     pub texture_stream_floor: Option<u32>,
+    /// `render.wgpu.memory_block_mib`.
+    pub memory_block_mib: u32,
 }
 
 /// The `Restart` tunables' effective values, after the run's `--set` / `--tunables` overrides for
@@ -289,6 +293,8 @@ pub fn start_values(tunables: &mut Tunables, book: &PresetBook, overrides: &[Ove
         GI_PROBES.name(),
         DEPTH_ONLY_SKIP_MATERIAL.name(),
         BIND_GROUP_WALK_ONCE.name(),
+        STAGING_IN_HOST_MEMORY.name(),
+        MEMORY_BLOCK_MIB.name(),
         texture_stream::ENABLED.name(),
         texture_stream::FLOOR_PX.name(),
     ];
@@ -310,7 +316,66 @@ pub fn start_values(tunables: &mut Tunables, book: &PresetBook, overrides: &[Ove
         texture_stream_floor: tunables
             .read::<bool>(tunables.id_of(&texture_stream::ENABLED).expect("registered"))
             .then(|| tunables.read(tunables.id_of(&texture_stream::FLOOR_PX).expect("registered"))),
+        memory_block_mib: tunables.read(tunables.id_of(&MEMORY_BLOCK_MIB).expect("registered")),
     }
+}
+
+/// How wgpu's allocator takes card memory for `render.wgpu.memory_block_mib`: blocks from an eighth of it up to it;
+/// at 256 wgpu's own default.
+#[must_use]
+pub fn memory_hints(block_mib: u32) -> bevy::render::settings::MemoryHints {
+    use bevy::render::settings::MemoryHints;
+    let bytes = |mib: u32| u64::from(mib) * 1024 * 1024; // tunables: const (MiB to bytes)
+    if block_mib >= 256 {
+        return MemoryHints::Performance;
+    }
+    MemoryHints::Manual { suballocated_device_memory_block_size: bytes((block_mib / 8).max(4))..bytes(block_mib) }
+}
+
+/// What decides the graphics level of a start: the level asked for, the options menu's saved picks, the run's own values.
+#[derive(Clone, Copy, Debug)]
+pub struct StartChoice<'a> {
+    pub quality: Quality,
+    /// `quality` was asked for (`--quality`, the environment): it wins over the saved picks.
+    pub quality_set: bool,
+    /// The machine settings file with the saved picks (`None`: a run that does not read it).
+    pub saved: Option<&'a std::path::Path>,
+    pub off: &'a Off,
+    /// `--texture-cap`.
+    pub texture_cap: Option<u32>,
+    /// `--set` and the tunables files, weakest first.
+    pub overrides: &'a [OverrideSet],
+}
+
+/// The levels and the `Restart` values a start with `choice` reads: [`apply`], the saved picks
+/// ([`crate::graphics_page::apply_start_levels`], logged), [`start_values`]. The game and the bake (what it prepares for)
+/// both come through here.
+pub fn at_start(tunables: &mut Tunables, db: Option<&RecordDb>, choice: &StartChoice) -> (PresetBook, StartValues) {
+    let book = apply(tunables, db, choice.quality, choice.off, choice.texture_cap);
+    let saved = choice.saved.map(|path| crate::graphics_page::load_saved(path, &book)).unwrap_or_default();
+    let quality = choice.quality_set.then(|| choice.quality.name());
+    for line in crate::graphics_page::apply_start_levels(tunables, &book, &saved, quality) {
+        bevy::log::info!("graphics preset at start: {line}");
+    }
+    let start = start_values(tunables, &book, choice.overrides);
+    (book, start)
+}
+
+/// What the player's next start reads, for the bake: [`at_start`] with `--quality` as given, over the machine's saved picks.
+/// `catalog`: a store with the whole catalog; also given back as that start leaves it.
+pub fn next_start(catalog: &sf_tunables_bevy::sf_tunables::Tunables, db: &RecordDb, quality: Option<Quality>, overrides: &[OverrideSet]) -> (StartValues, Tunables) {
+    let mut tunables = Tunables(catalog.clone());
+    let saved = crate::graphics_page::machine_file();
+    let choice = StartChoice {
+        quality: Quality::resolve(quality),
+        quality_set: quality.is_some() || std::env::var_os(Quality::ENV).is_some(),
+        saved: saved.as_deref(),
+        off: &Off::default(),
+        texture_cap: None,
+        overrides,
+    };
+    let (_, start) = at_start(&mut tunables, Some(db), &choice);
+    (start, tunables)
 }
 
 /// The streaming screen from the `lod.*` tunables' effective values.
@@ -591,6 +656,12 @@ pub fn add_gates(app: &mut App, select_gate_off: bool) -> bool {
         tunables.id_of(&BIND_GROUP_WALK_ONCE).is_ok_and(|id| tunables.read(id))
     };
     bevy::render::renderer::encode_timing::set_bind_group_walk_once(walk_once);
+    // `render.wgpu.staging_in_host_memory` (vendored wgpu-hal, gfx-rs/wgpu#11416): likewise.
+    let staging = {
+        let tunables = app.world().resource::<Tunables>();
+        tunables.id_of(&STAGING_IN_HOST_MEMORY).is_ok_and(|id| tunables.read(id))
+    };
+    bevy::render::renderer::encode_timing::set_staging_in_host_memory(staging);
     let tunables = app.world().resource::<Tunables>();
     tunables.read(tunables.id_of(&SELECT_GATE).expect("registered"))
 }
@@ -598,6 +669,16 @@ pub fn add_gates(app: &mut App, select_gate_off: bool) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// BG-537: small blocks reach wgpu; 256 is wgpu's own default.
+    #[test]
+    fn the_block_size_reaches_the_allocator() {
+        use bevy::render::settings::MemoryHints;
+        const MIB: u64 = 1 << 20;
+        assert!(matches!(memory_hints(64), MemoryHints::Manual { suballocated_device_memory_block_size: r } if r == (8 * MIB..64 * MIB)));
+        assert!(matches!(memory_hints(4), MemoryHints::Manual { suballocated_device_memory_block_size: r } if r == (4 * MIB..4 * MIB)));
+        assert!(matches!(memory_hints(256), MemoryHints::Performance));
+    }
 
     /// A `MinimalPlugins` app with the render settings' tunables, the table's, the gates and
     /// `quality`'s level, and every consumer the game-side bindings reach.
@@ -882,7 +963,7 @@ mod tests {
             assert_eq!(level_parallax(quality), old_parallax, "{quality:?} level parallax");
             let book = app.world().resource::<Presets>().0.clone();
             let start = start_values(&mut app.world_mut().resource_mut::<Tunables>(), &book, &[]);
-            assert_eq!(start, StartValues { texture_cap: cap, far_handoff_scale: bias, gi, texture_stream_floor: None }, "{quality:?} start values");
+            assert_eq!(start, StartValues { texture_cap: cap, far_handoff_scale: bias, gi, texture_stream_floor: None, memory_block_mib: 64 }, "{quality:?} start values");
         }
     }
 
@@ -959,7 +1040,7 @@ mod tests {
             overrides: vec![sf_tunables_bevy::overrides::Override { name: "far.handoff_scale".into(), value: "1.5".into() }],
         }];
         let start = start_values(&mut t, &book, &sets);
-        assert_eq!(start, StartValues { texture_cap: Some(1024), far_handoff_scale: 1.5, gi: false, texture_stream_floor: None });
+        assert_eq!(start, StartValues { texture_cap: Some(1024), far_handoff_scale: 1.5, gi: false, texture_stream_floor: None, memory_block_mib: 64 });
         let _ = apply(&mut t, None, Quality::Ultra, &Off::default(), Some(0));
         assert_eq!(start_values(&mut t, &book, &[]).texture_cap, None, "--texture-cap 0: none");
     }
@@ -1106,6 +1187,7 @@ mod tests {
             (qt::BLOOM.name(), Value::Bool(!low)),
             (qt::BLOOM_INTENSITY.name(), Value::Float(0.1)),
             (q::UPSCALING.name(), text(upscaling)),
+            (q::DLSS_MODEL.name(), text(if quality == Quality::Medium { "k" } else { "default" })),
             (CLOUD_MAP_PER_SAMPLE.name(), Value::Bool(high)),
             (qt::WATER_QUALITY.name(), text(water)),
             (
@@ -1261,7 +1343,7 @@ mod tests {
             overrides: vec![sf_tunables_bevy::overrides::Override { name: "sf.graphics_preset".into(), value: "ultra".into() }],
         }];
         let start = start_values(&mut app.world_mut().resource_mut::<Tunables>(), &book, &sets);
-        assert_eq!(start, StartValues { texture_cap: None, far_handoff_scale: 1.0, gi: true, texture_stream_floor: None });
+        assert_eq!(start, StartValues { texture_cap: None, far_handoff_scale: 1.0, gi: true, texture_stream_floor: None, memory_block_mib: 64 });
     }
 
     /// FS-2b: the live bindings register the puddles, shelter and bloom switches; one follows a

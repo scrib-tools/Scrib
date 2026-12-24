@@ -1,0 +1,193 @@
+import re
+R='/home/user/Scrib/'
+def sub(p, pairs):
+    s=open(R+p).read()
+    for a,b in pairs:
+        assert s.count(a)>=1,(p,a)
+        s=s.replace(a,b,1)
+    open(R+p,'w').write(s)
+sub('superfargoth/crates/sf_nav/src/service.rs',[
+('''    fn covers(&self, class: AgentClassId, at: &Location) -> bool;
+}
+''','''    fn covers(&self, class: AgentClassId, at: &Location) -> bool;
+
+    /// The first tile on the straight line from `from` to `to` that isn't known and may still come in.
+    fn open_tile(&self, _class: AgentClassId, _from: &Location, _to: &Location) -> Option<OpenTile> {
+        None
+    }
+}
+
+/// A tile a path that fell short may wait for ([`NavCoverage::open_tile`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpenTile {
+    pub key: TileKey,
+    /// What was known of it: [`TileState::Building`], or nothing (not read yet, or beyond the ring).
+    pub state: Option<TileState>,
+}
+'''),
+('''            .any(|k| matches!(self.state(k), Some(TileState::Resident | TileState::Empty)))
+    }
+''','''            .any(|k| matches!(self.state(k), Some(TileState::Resident | TileState::Empty)))
+    }
+
+    fn open_tile(&self, class: AgentClassId, from: &Location, to: &Location) -> Option<OpenTile> {
+        let open = |key: TileKey| {
+            let state = self.state(&key);
+            matches!(state, None | Some(TileState::Building)).then_some(OpenTile { key, state })
+        };
+        self.layout().tiles_between(class, from, to).find_map(open)
+    }
+'''),
+('''    pub at_ring_edge: bool,
+}
+
+/// What one''','''    pub at_ring_edge: bool,
+    /// Of a path that failed or fell short: the first tile past its end, on the straight line to the goal, that may
+    /// still come in. While it is being built, the answer is "not yet", not "no way".
+    pub open: Option<OpenTile>,
+}
+
+/// What one'''),
+('''            report.finished += 1;
+            self.totals.finished += 1;
+''','''            let end = match &result {
+                Ok(r) if r.status == PathStatus::Partial => Some(r.waypoints.last().unwrap_or(&pending.query.from)),
+                Ok(_) => None,
+                Err(_) => Some(&pending.query.from),
+            };
+            let goal = pending.query.goal.nearest_to(&pending.query.from);
+            let open = end.zip(goal).and_then(|(end, goal)| coverage.open_tile(pending.query.class, end, goal));
+            report.finished += 1;
+            self.totals.finished += 1;
+'''),
+('''                    at_ring_edge: pending.at_ring_edge,
+                },''','''                    at_ring_edge: pending.at_ring_edge,
+                    open,
+                },'''),
+('self.commit(batch)\n','self.commit(batch, coverage)\n'),
+('self.commit(batch);\n','self.commit(batch, coverage);\n'),
+])
+sub('superfargoth/crates/sf_nav/src/ring.rs',[('''    /// The anchor's XZ distance to `key`'s tile;''','''    /// The tiles of `class` under the straight line from `from` to `to`, in its order, region by region.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss, reason = "tile indices of a region (<= 16 km) are small")]
+    pub fn tiles_between<'a>(&'a self, class: AgentClassId, from: &'a Location, to: &Location) -> impl Iterator<Item = TileKey> + 'a {
+        let size = self.tiling(class).map_or(0.0, |c| c.tile_size);
+        let regions = if size > 0.0 && from.worldspace == to.worldspace { self.regions_of(&from.worldspace) } else { &[] };
+        let to = to.pos;
+        regions.iter().flat_map(move |r| {
+            let local = |p: WorldPos| {
+                let d = r.origin.delta_f32(p);
+                Vec2::new(d.x, d.z) / size
+            };
+            let (a, b) = (local(from.pos), local(to));
+            let (step, last) = ((b - a).signum(), b.floor());
+            let mut at = a.floor();
+            let mut left = ((last - at).abs().element_sum()) as u32;
+            let mut next = Some(at);
+            std::iter::from_fn(move || {
+                let tile = next?;
+                next = (left > 0).then(|| {
+                    left -= 1;
+                    // How far along the line each axis crosses into its next tile.
+                    let edge = at + step.max(Vec2::ZERO);
+                    let t = |a: f32, b: f32, edge: f32, at: f32, last: f32| if at == last { f32::INFINITY } else { (edge - a) / (b - a) };
+                    if t(a.x, b.x, edge.x, at.x, last.x) <= t(a.y, b.y, edge.y, at.y, last.y) { at.x += step.x } else { at.y += step.y }
+                    at
+                });
+                Some(TileKey { ws: from.worldspace.clone(), class, region: r.region, x: tile.x as i32, z: tile.y as i32 })
+            })
+        })
+    }
+
+    /// The anchor's XZ distance to `key`'s tile;''')])
+sub('superfargoth/crates/sf_nav_bevy/src/queries.rs',[('service.commit(batch)','service.commit(batch, coverage)')])
+sub('superfargoth/crates/sf_nav_bevy/src/corridor.rs',[
+('''    mesh_changed_since_request: bool,
+    waits: Option<LinkWait>,
+''','''    mesh_changed_since_request: bool,
+    /// The last answer failed or fell short before this tile, which may still come in ([`PathReply::open`]).
+    open: Option<OpenTile>,
+    /// It did, or came to be something else than it was: worth another request.
+    open_changed: bool,
+    waits: Option<LinkWait>,
+'''),
+('''            mesh_changed_since_request: false,
+            waits: None,''','''            mesh_changed_since_request: false,
+            open: None,
+            open_changed: false,
+            waits: None,'''),
+('''    /// No request in flight, and not failed (or a mesh change re-armed one retry).
+    fn may_request(&self) -> bool {
+        self.pending.is_none() && (self.failed.is_none() || self.mesh_changed_since_request)
+    }
+''','''    /// The last answer failed or falls short because navmesh is still being built on the way to the goal
+    /// ([`sf_nav::TileState::Building`]): "not yet", not "no way". The corridor asks again by itself once the tile is there
+    /// or won't be, so whoever gives up on [`Self::failed`] or [`Self::falls_short`] waits instead; the wait ends with the
+    /// build.
+    #[must_use]
+    pub fn awaits_tiles(&self) -> bool {
+        self.open.as_ref().is_some_and(|o| o.state == Some(TileState::Building))
+    }
+
+    /// No request in flight, and not failed (or a mesh change re-armed one retry).
+    fn may_request(&self) -> bool {
+        self.pending.is_none() && (self.failed.is_none() || self.mesh_changed_since_request || self.open_changed)
+    }
+
+    /// Notes what changed since the last frame: the mesh, and the tile the last answer ended before.
+    fn note_changes(&mut self, mesh_changed: bool, ring: Option<&NavRing>) {
+        self.mesh_changed_since_request |= mesh_changed;
+        if let (Some(ring), Some(open)) = (ring, &self.open) {
+            self.open_changed |= ring.state(&open.key) != open.state;
+        }
+    }
+
+    /// At the end of a path that fell short: whether another request may lead on. With a tile known to be in the way only
+    /// that tile matters, not every one that comes in anywhere.
+    fn may_lead_on(&self) -> bool {
+        if self.open.is_some() { self.open_changed } else { self.mesh_changed_since_request }
+    }
+'''),
+('(at_short_end && nav.mesh_changed_since_request)','(at_short_end && leads_on)'),
+('''    let may_replan = nav.may_request();
+''','''    let may_replan = nav.may_request();
+    let leads_on = nav.may_lead_on();
+'''),
+('''        if mesh_changed && !nav.mesh_changed_since_request {
+            nav.mesh_changed_since_request = true;
+        }
+        let body''','''        nav.note_changes(mesh_changed, ring);
+        let body'''),
+('''        if mesh_changed && !nav.mesh_changed_since_request {
+            nav.mesh_changed_since_request = true;
+        }
+''','''        nav.note_changes(mesh_changed, ring);
+'''),
+('''    meshes: Option<Res<NavMeshes>>,
+    mut queries: Option<ResMut<NavQueries>>,
+    mut debug_paths: Option<ResMut<NavDebugPaths>>,
+''','''    meshes: Option<Res<NavMeshes>>,
+    ring: Option<Res<BakedNavRing>>,
+    mut queries: Option<ResMut<NavQueries>>,
+    mut debug_paths: Option<ResMut<NavDebugPaths>>,
+'''),
+('''    let mesh_changed = meshes.is_changed();
+''','''    let mesh_changed = meshes.is_changed();
+    let ring = ring.as_ref().map(|r| r.ring());
+'''),
+('''    nav.pending = None;
+    match reply.result {
+''','''    nav.pending = None;
+    (nav.open, nav.open_changed) = (reply.open, false);
+    match reply.result {
+'''),
+])
+sub('superfargoth/crates/sf_ai_bevy/src/chase.rs',[
+('''/// answer yet, or none to be had from off the mesh.''','''/// answer yet, or none to be had from off the mesh or while navmesh on the way is being built.'''),
+('''    if nav.pending.is_some() {
+        return None;
+    }
+    if let Some(e) = &nav.failed {''','''    if nav.pending.is_some() || nav.awaits_tiles() {
+        return None;
+    }
+    if let Some(e) = &nav.failed {'''),
+])

@@ -6,6 +6,7 @@ Kit(
       Toggle( id: "hold", label: "Hold the sheet (off: let go)", action: "hold" ),
       Slider( id: "reach", label: "Hands reach the sheet in", tunable: "interact.use.reach_s", min: 0.05, max: 1, step: 0.05, unit: "s" ),
       Slider( id: "let-go", label: "Hands let go, half-life", tunable: "interact.use.let_go_halflife_s", min: 0.02, max: 0.5, step: 0.02, unit: "s" ),
+      Toggle( id: "map-in-hand", label: "Map in your hands (this level has none: in the real game)", tunable: "map.hand.enabled" ),
     ]),
   ],
   checks: [

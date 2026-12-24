@@ -52,6 +52,8 @@ pub mod world_graph;
 #[cfg(test)]
 mod corridor_tests;
 #[cfg(test)]
+mod far_tests;
+#[cfg(test)]
 mod link_tests;
 #[cfg(test)]
 mod link_view_tests;

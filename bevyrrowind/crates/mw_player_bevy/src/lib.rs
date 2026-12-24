@@ -26,8 +26,8 @@
 //! - **Activation.** [`Focus`] is `OpenMW`'s focus ray (`World::getFocusObject`): a camera ray
 //!   through the screen centre, as long as `iMaxActivateDist` plus the camera's arm length, the
 //!   arm subtracted from the hit distance; what has a name is activatable ([`activatable`]).
-//!   The ray is cast on the physics world ([`focus_ray`]: statics, doors, items, the hit body
-//!   mapped back to its placement) plus the actors' capsules ([`ActorShape`]); the nearest hit
+//!   The ray is cast on the physics world ([`aim::by_eye`]: statics, doors, items, the hit body
+//!   mapped back to its placement) plus the actors' capsules ([`AimBody`]); the nearest hit
 //!   is the focus. Its raw hit ([`FocusHit`]) is the player's focus candidate for the
 //!   interaction shell (`mw_interaction_bevy`, `IN32c1`), which also gives furniture its verb
 //!   prompt. `mw_interaction_bevy` latches the interact keys (`IN47c2`; `--activate` presses into [`UsePresses`]), never while paused;
@@ -64,6 +64,7 @@ mod fp_eye;
 pub mod fp_feel;
 pub mod grip;
 pub mod held;
+pub mod held_page;
 pub mod hit_feel;
 pub mod hit_tint;
 pub mod hud;
@@ -118,6 +119,7 @@ use sf_camera_bevy::{CameraAction, LookDevice, PlayerCamera, SfCameraPlugin, spa
 use sf_character_bevy::CharacterPlacement;
 use sf_combat::CompiledSheet;
 use sf_console_bevy::ConsoleOpen;
+use sf_interaction_bevy::aim::{self, AimBody};
 use sf_interaction_bevy::sf_interaction::data::ClipFamilies;
 use sf_controller::{GroundHit, GroundProbe, Locomotion, MoverParams, ProbeQuery};
 use sf_controller_bevy::{AvoidObstacle, Mover};
@@ -494,6 +496,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
         .add_systems(PostUpdate, (avatar::link, avatar::feed::<Physics>, grip::feed).chain().in_set(sf_anim_bevy::AnimSystems::Probe));
     add_ground_guards::<Physics>(app);
     held::add(app);
+    held_page::add(app);
     add_focus(app, db);
     // FP-2b: the view copies' material (first person with `ComfortSettings::view_model`).
     if !app.is_plugin_added::<sf_character_bevy::ViewModelPlugin>() {
@@ -1510,9 +1513,9 @@ pub(crate) struct Aimable<'w, 's> {
 
 impl Aimable<'_, '_> {
     /// The actors within `near` metres of `here`, and which of them are dead.
-    fn actor_shapes(&self, here: &Location, near: f32) -> (Vec<ActorShape>, Vec<ScriptHandle>) {
+    fn actor_shapes(&self, here: &Location, near: f32) -> (Vec<AimBody<ScriptHandle>>, Vec<ScriptHandle>) {
         let mut dead = Vec::new();
-        let mut shapes: Vec<ActorShape> = self
+        let mut shapes: Vec<AimBody<ScriptHandle>> = self
             .actors
             .iter()
             .filter(|(m, _, space, _)| space.0 == here.worldspace && here.pos.delta_f32(m.loco.render_position()).length() < near)
@@ -1520,13 +1523,13 @@ impl Aimable<'_, '_> {
                 if is_dead {
                     dead.push(ScriptHandle(p.0.0));
                 }
-                ActorShape { handle: ScriptHandle(p.0.0), feet: m.loco.render_position(), radius: m.params.radius, height: m.params.height }
+                AimBody { handle: ScriptHandle(p.0.0), feet: m.loco.render_position(), radius: m.params.radius, height: m.params.height }
             })
             .collect();
         for (c, p, space) in &self.corpses {
             if space.0 == here.worldspace && here.pos.delta_f32(c.feet).length() < near {
                 dead.push(ScriptHandle(p.0.0));
-                shapes.push(ActorShape { handle: ScriptHandle(p.0.0), feet: c.feet, radius: c.radius, height: c.height });
+                shapes.push(AimBody { handle: ScriptHandle(p.0.0), feet: c.feet, radius: c.radius, height: c.height });
             }
         }
         (shapes, dead)
@@ -1593,7 +1596,7 @@ impl LastOwner {
 /// 4e718b50): from the camera through the screen centre, `iMaxActivateDist` plus the camera
 /// distance long; the hit distance minus the camera distance must be within `iMaxActivateDist`.
 /// Ours starts at the player's own depth: somebody between the camera and the player is behind them, not in reach (BG-405).
-/// The first thing the ray hits is the focus ([`focus_ray`]): a wall or a static in front
+/// The first thing the ray hits is the focus ([`aim::by_eye`]): a wall or a static in front
 /// blocks, and what it hits shows a prompt only if it is [`activatable`]. Terrain doesn't
 /// block (`OpenMW`'s default `terrain obstructs focus` is off).
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
@@ -1608,10 +1611,11 @@ fn update_focus(
     mut names: Local<HashMap<String, Option<Activatable>>>,
     (bodies, rules): (Query<&ActionCharacter, With<PlayerBody>>, Option<Res<ActionRules>>),
     localizer: Option<Res<sf_ui_bevy::UiLocalizer>>,
-    mut last: Local<LastOwner>,
-    #[cfg(test)] mut scans: Option<ResMut<OwnerScans>>,
+    (mut last, mut called): (Local<LastOwner>, Local<LastName>),
+    #[cfg(test)] (mut scans, mut words): (Option<ResMut<OwnerScans>>, Option<ResMut<WordsBuilt>>),
 ) {
-    focus.target = None;
+    // Its words are used again while the player looks at the same thing.
+    let shown = focus.target.take();
     focus.hit = None;
     focus.at = None;
     let Some(db) = activation.db.as_deref() else { return };
@@ -1637,117 +1641,61 @@ fn update_focus(
         })
     };
     let world = aimable.physics.world(&here.worldspace);
-    let picked = focus_ray(world, here.pos, global.forward().as_vec3(), arm, reach, owner, &shapes);
+    let picked = aim::by_eye(world, here.pos, global.forward().as_vec3(), arm, reach, owner, &shapes);
     let Some((handle, distance)) = picked else { return };
     focus.hit = Some(FocusHit { handle, distance });
     focus.at = Some(here.pos.offset(global.forward().as_vec3() * (arm + distance)));
     // Its verbs are its def's alone: the interaction adapter's prompt fills them in.
     if let Some(b) = aimable.listed.of(&here.worldspace, PlacementId(handle.0)) {
-        let name = focus_bodies::name(b, localizer.as_deref());
-        focus.target = Some(FocusTarget { handle, record: b.record.clone(), name, verb: None, distance, extras: PromptExtras::default() });
+        let name = called.of(b, localizer.as_ref(), || {
+            #[cfg(test)]
+            if let Some(n) = words.as_mut() {
+                n.0 += 1;
+            }
+        });
+        let (record, name) = same_words(shown, handle, &b.record, name);
+        focus.target = Some(FocusTarget { handle, record, name, verb: None, distance, extras: PromptExtras::default() });
         return;
     }
     let Some(placed) = aimable.placements.loaded.get(&handle) else { return };
-    let cached = names.entry(placed.record.clone()).or_insert_with(|| activatable(db, &placed.record));
-    let Some((name, verb)) = cached else { return };
+    if !names.contains_key(&placed.record) {
+        names.insert(placed.record.clone(), activatable(db, &placed.record));
+    }
+    let Some(Some((name, verb))) = names.get(&placed.record) else { return };
     // A dead body offers its search, whatever the living record offers.
     let verb = if dead.contains(&handle) { dead_body_verb(db, &placed.record) } else { *verb };
-    focus.target = Some(FocusTarget { handle, record: placed.record.clone(), name: name.clone(), verb: verb.map(Cow::Borrowed), distance, extras: PromptExtras::default() });
+    let (record, name) = same_words(shown, handle, &placed.record, name);
+    focus.target = Some(FocusTarget { handle, record, name, verb: verb.map(Cow::Borrowed), distance, extras: PromptExtras::default() });
 }
 
-/// What the focus ray hits in the physics world: placed statics, doors and items. Terrain is
-/// left out (see [`update_focus`]), characters are tested as [`ActorShape`]s, and a held item
-/// (`Layer::HELD`) doesn't hide what is behind it.
-const FOCUS_LAYERS: Layer = Layer::STATIC.union(Layer::PROP).union(Layer::DEBRIS);
-
-/// An actor as the focus ray sees it: an upright capsule at the mover's feet. Actors are tested
-/// analytically, not through the physics world: a character's kinematic capsule exists only
-/// while its mover simulates (`sf_physics_bevy` skips `Dormant` movers), a standing NPC out
-/// of processing range must still be talked to, and the player's own capsule must not catch
-/// the third-person ray.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct ActorShape {
-    pub handle: ScriptHandle,
-    pub feet: WorldPos,
-    pub radius: f32,
-    pub height: f32,
-}
-
-/// The nearest thing a ray from `eye` along `dir` (normalized) hits past the player, who stands `arm` metres down the ray
-/// (0 in first person), within `max` meters of them:
-/// a physics body of `world` ([`FOCUS_LAYERS`], mapped to its placement by `owner`; a body
-/// with no placement blocks) or an actor. Returns the hit's handle and distance from the player.
-pub(crate) fn focus_ray(
-    world: Option<&PhysicsWorld>,
-    eye: WorldPos,
-    dir: Vec3,
-    arm: f32,
-    max: f32,
-    owner: impl FnOnce(BodyId) -> Option<ScriptHandle>,
-    actors: &[ActorShape],
-) -> Option<(ScriptHandle, f32)> {
-    let (met, distance) = first_met(world, FOCUS_LAYERS, eye.offset(dir * arm), dir, max, actors)?;
-    let handle = match met {
-        Met::Actor(handle) => handle,
-        Met::Body(body) => owner(body)?,
-    };
-    Some((handle, distance))
-}
-
-/// What a ray meets first.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Met {
-    Actor(ScriptHandle),
-    Body(BodyId),
-}
-
-/// The nearest of `world`'s bodies on `layers` and the `actors` along `dir` (normalized) from `origin`, within `max`
-/// meters, and how far it is.
-pub(crate) fn first_met(world: Option<&PhysicsWorld>, layers: Layer, origin: WorldPos, dir: Vec3, max: f32, actors: &[ActorShape]) -> Option<(Met, f32)> {
-    let mut best = world.and_then(|w| w.probe(layers).cast(&ProbeQuery::ray(origin, dir, max))).map(|(body, hit)| (Met::Body(body), hit.distance));
-    for a in actors {
-        let base = origin.delta_f32(a.feet);
-        let r = a.radius.max(0.05);
-        let lo = base + Vec3::Y * r;
-        let hi = base + Vec3::Y * (a.height - r).max(r);
-        if let Some(t) = ray_capsule(dir, lo, hi, r)
-            && t <= max
-            && best.is_none_or(|(_, bt)| t < bt)
-        {
-            best = Some((Met::Actor(a.handle), t));
-        }
+/// The record and name of the target `handle`: those of `shown`, the frame before's, while they still say the same.
+fn same_words(shown: Option<FocusTarget>, handle: ScriptHandle, record: &str, name: &str) -> (String, String) {
+    match shown {
+        Some(t) if t.handle == handle && t.record == record && t.name == name => (t.record, t.name),
+        _ => (record.to_owned(), name.to_owned()),
     }
-    best
 }
 
-/// Distance along `dir` (normalized, from the origin) to the capsule around the segment
-/// `lo`-`hi` of radius `r`: the cylinder side and the end spheres, nearest first. `None` when
-/// the ray misses or starts inside.
-fn ray_capsule(dir: Vec3, lo: Vec3, hi: Vec3, r: f32) -> Option<f32> {
-    let sphere = |center: Vec3| {
-        let along = center.dot(dir);
-        let disc = along * along - (center.length_squared() - r * r);
-        (disc >= 0.0).then(|| along - disc.sqrt()).filter(|t| *t >= 0.0)
-    };
-    let mut best = sphere(lo).into_iter().chain(sphere(hi)).reduce(f32::min);
-    let len = (hi - lo).length();
-    if len > 1e-4 {
-        // The infinite cylinder around the axis, in the plane perpendicular to it.
-        let axis = (hi - lo) / len;
-        let flat_dir = dir - axis * dir.dot(axis);
-        let flat_origin = -lo + axis * lo.dot(axis);
-        let qa = flat_dir.length_squared();
-        let qb = flat_dir.dot(flat_origin);
-        let disc = qb * qb - qa * (flat_origin.length_squared() - r * r);
-        if qa > 1e-8 && disc >= 0.0 {
-            let t = (-qb - disc.sqrt()) / qa;
-            let along_axis = (dir * t - lo).dot(axis);
-            if t >= 0.0 && (0.0..=len).contains(&along_axis) {
-                best = Some(best.map_or(t, |s| s.min(t)));
-            }
+/// What the prompt called the last [`FocusBody`], so that its text key is looked up once per thing looked at
+/// and language, not once per frame.
+#[derive(Default)]
+struct LastName(Option<(FocusBody, Option<bevy_ecs::change_detection::Tick>, String)>);
+
+/// How often [`LastName`] looked a name up.
+#[cfg(test)]
+#[derive(Resource, Default)]
+struct WordsBuilt(usize);
+
+impl LastName {
+    /// The name of `body` in `localizer`'s words; `built` is told when it was looked up.
+    fn of(&mut self, body: &FocusBody, localizer: Option<&Res<sf_ui_bevy::UiLocalizer>>, built: impl FnOnce()) -> &str {
+        let written = localizer.map(DetectChanges::last_changed);
+        if !self.0.as_ref().is_some_and(|(b, w, _)| b == body && *w == written) {
+            built();
+            self.0 = Some((body.clone(), written, focus_bodies::name(body, localizer.map(|l| &**l))));
         }
+        self.0.as_ref().map_or("", |(.., name)| name)
     }
-    best
 }
 
 /// The highest a body starts over the ground when it drops in under the camera, metres: no fall that hurts.

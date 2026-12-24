@@ -200,7 +200,7 @@ pub(crate) fn add(app: &mut App) {
             FixedUpdate,
             AiPerceptionSystems::Hearing.in_set(crate::AiThinkSystems).after(AiPerceptionSystems::Sight).before(ControllerSystems::Drive),
         )
-        .add_systems(FixedUpdate, hear_noise.in_set(AiPerceptionSystems::Hearing));
+        .add_systems(FixedUpdate, hear_noise.in_set(AiPerceptionSystems::Hearing).run_if(crate::rest::any::<NoiseEvent>));
 }
 
 #[allow(
@@ -209,7 +209,7 @@ pub(crate) fn add(app: &mut App) {
     clippy::cast_precision_loss,
     clippy::too_many_arguments
 )]
-fn hear_noise(
+pub(crate) fn hear_noise(
     settings: Res<AiPerceptionSettings>,
     clock: Res<AiPerceptClock>,
     propagation: Res<NoisePropagation>,

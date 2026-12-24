@@ -11,12 +11,16 @@ use bevy_ecs::prelude::*;
 use bevy_math::{IVec3, Vec3};
 use bevy_time::{Fixed, Time, TimePlugin, TimeUpdateStrategy};
 use mw_game_core::player::HOST_KEY;
-use sf_ai::PerceptTarget;
+use sf_ai::{LightSource, PerceptTarget};
 use sf_ai_bevy::{AiLightExposure, AiLightInputs, Perceivable, PerceivablePose};
+use sf_character::{Hand, HeldItem, HeldLight, Mount};
+use sf_character_bevy::{HeldProp, HeldProps};
+use sf_controller_bevy::{Mover, MoverParams};
 use sf_coords::{WorldPos, WorldTransform};
 use sf_ids::ActorKey;
 use sf_physics::{BodyDesc, Layer, PhysicsParams, PhysicsWorlds, ShapeRef};
 use sf_physics_bevy::Physics;
+use sf_records::RecordId;
 use sf_sky_bevy::CurrentSky;
 use sf_sky_bevy::sf_sky::{SkyClock, SkySettings, Weather};
 use sf_world::{IndexedPlacement, Placement, PlacementClass, PlacementFlags, PlacementId, RecordRef, WorldspaceId};
@@ -24,9 +28,11 @@ use sf_world_bevy::{ActivateCx, ActiveWorldspace, PlacementSpawner, SpawnCx};
 use tes3::esp::{Light, LightFlags};
 
 use super::{
-    ASTRONOMICAL_TWILIGHT_DEG, CIVIL_TWILIGHT_DEG, LightHook, LightInputSettings, LightRecords, exterior_sky, horizontal_lux,
-    interior_sky, light_record, log_level, twilight_lux, weather_dimming,
+    ASTRONOMICAL_TWILIGHT_DEG, CIVIL_TWILIGHT_DEG, LightHook, LightInputSettings, LightRecords, PlacedLights, PlacedLightsRead, exterior_sky,
+    horizontal_lux, interior_sky, light_record, log_level, twilight_lux, weather_dimming,
 };
+
+use crate::walkers::ActorSpace;
 
 const HZ: f64 = 60.0;
 /// The `LIGH` radius of both fixtures, game units (256 u = 3.66 m).
@@ -250,4 +256,89 @@ fn a_disabled_lamp_stops_lighting_its_neighbour_next_tick() {
     through_hook(&mut app, &ws, 1, "lit_lamp", origin, true);
     app.update();
     assert!((exposure(&app) - lit).abs() < 1e-6, "enabled again: {} vs {lit}", exposure(&app));
+}
+
+/// Times the placed lights were gone over since the start.
+fn read(app: &App) -> u64 {
+    app.world().resource::<PlacedLightsRead>().0
+}
+
+/// The inputs' sources, and what gathering all of them from nothing gives: the placed ones in their map's order, then `carried`.
+fn sources(app: &App, ws: &WorldspaceId, carried: &[WorldPos]) -> (Vec<LightSource>, Vec<LightSource>) {
+    let (world, s) = (app.world(), app.world().resource::<LightInputSettings>());
+    let source = |pos, radius_m, on| LightSource { pos, radius_m, intensity: s.lamp_intensity, on };
+    let placed = world.resource::<PlacedLights>().0.values().filter(|l| l.worldspace == *ws);
+    let mut all: Vec<_> = placed.map(|l| source(l.origin.offset(Vec3::Y * s.source_lift_m), l.record.radius_m, l.record.on)).collect();
+    all.extend(carried.iter().map(|p| source(*p, TORCH_M, true)));
+    (world.resource::<AiLightInputs>().sources.clone(), all)
+}
+
+const TORCH_M: f32 = 5.0;
+
+/// Somebody at `feet` in `ws` holding one item, a torch when `lit`.
+fn carrier(app: &mut App, ws: &WorldspaceId, feet: WorldPos, lit: bool) -> Entity {
+    let model = sf_vfs::VfsPath::new("meshes/held.nif").unwrap();
+    let mut item = HeldItem::always(RecordId::new("held"), model, Hand::Off, Mount::at("Shield Bone"));
+    item.light = lit.then_some(HeldLight { attach_node: None, color: Vec3::ONE, radius: TORCH_M });
+    let mut held = HeldProps::default();
+    held.props.push(HeldProp::bare(item, Entity::PLACEHOLDER));
+    app.world_mut().spawn((held, Mover::new(feet, 0.0, MoverParams::default(), WorldPos::ORIGIN), ActorSpace(ws.clone()))).id()
+}
+
+/// A hundred ticks with a torch going by: the placed lights are not gone over again, the torch is at its carrier each tick.
+#[test]
+fn placed_lights_stay_while_a_torch_goes_by() {
+    let ws = WorldspaceId::new("light_yard");
+    let mut app = app(&ws);
+    for n in 0..40_u8 {
+        activate(&mut app, &ws, 1 + u128::from(n), if n % 3 == 0 { "dark_lamp" } else { "lit_lamp" }, at(f32::from(n), 0.0, 0.0));
+    }
+    let torch = carrier(&mut app, &ws, at(0.0, 0.0, 5.0), true);
+    carrier(&mut app, &ws, at(0.0, 0.0, 6.0), false);
+    app.update();
+    let before = read(&app);
+    for n in 0..100_u8 {
+        let feet = at(f32::from(n) * 0.1, 0.0, 5.0);
+        app.world_mut().get_mut::<Mover>(torch).unwrap().loco.position = feet;
+        app.update();
+        let chest = feet.offset(Vec3::Y * (crate::sight::CHEST_RATIO * MoverParams::default().height));
+        let (is, all) = sources(&app, &ws, &[chest]);
+        assert_eq!(is.len(), 41);
+        assert_eq!(is, all, "tick {n}");
+    }
+    assert_eq!(read(&app) - before, 0, "gone over with nothing placed, taken or set");
+}
+
+/// Everything the placed sources are made of brings them up to date in the next tick: a light that comes or goes, a setting,
+/// the worldspace (another, none, its resource gone), and somebody else's hand in the inputs.
+#[test]
+fn placed_lights_are_gathered_again_for_each_cause() {
+    let (ws, other) = (WorldspaceId::new("light_yard"), WorldspaceId::new("next_door"));
+    let mut app = app(&ws);
+    for n in 0..8_u8 {
+        activate(&mut app, if n < 5 { &ws } else { &other }, 1 + u128::from(n), "lit_lamp", at(f32::from(n), 0.0, 0.0));
+    }
+    app.update();
+    let nowhere = WorldspaceId::new("nowhere");
+    let mut check = |cause: &str, here: &WorldspaceId, n: usize, change: &dyn Fn(&mut App)| {
+        let before = read(&app);
+        change(&mut app);
+        app.update();
+        let (is, all) = sources(&app, here, &[]);
+        assert_eq!((is.len(), read(&app) - before), (n, 1), "{cause}");
+        assert_eq!(is, all, "{cause}");
+        app.update();
+        assert_eq!(read(&app) - before, 1, "{cause}: once");
+    };
+    check("one comes", &ws, 6, &|app| activate(app, &ws, 20, "lit_lamp", at(0.0, 0.0, 9.0)));
+    check("one goes", &ws, 5, &|app| through_hook(app, &ws, 20, "lit_lamp", at(0.0, 0.0, 9.0), false));
+    check("the lift", &ws, 5, &|app| app.world_mut().resource_mut::<LightInputSettings>().source_lift_m = 0.7);
+    check("the intensity", &ws, 5, &|app| app.world_mut().resource_mut::<LightInputSettings>().lamp_intensity = 0.4);
+    check("another worldspace", &other, 3, &|app| app.world_mut().resource_mut::<ActiveWorldspace>().0 = Some(other.clone()));
+    check("none", &nowhere, 0, &|app| app.world_mut().resource_mut::<ActiveWorldspace>().0 = None);
+    check("back", &ws, 5, &|app| app.world_mut().resource_mut::<ActiveWorldspace>().0 = Some(ws.clone()));
+    check("no worldspace resource", &nowhere, 0, &|app| drop(app.world_mut().remove_resource::<ActiveWorldspace>()));
+    check("the resource again", &ws, 5, &|app| app.world_mut().insert_resource(ActiveWorldspace(Some(ws.clone()))));
+    check("somebody else's sources", &ws, 5, &|app| app.world_mut().resource_mut::<AiLightInputs>().sources.clear());
+    check("inputs put in anew", &ws, 5, &|app| app.world_mut().insert_resource(AiLightInputs::default()));
 }

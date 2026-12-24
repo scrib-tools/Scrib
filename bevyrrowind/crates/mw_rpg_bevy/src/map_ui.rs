@@ -1,6 +1,7 @@
 //! The map's host (`superfargoth/docs/specs/map.md`, ui-adapter.md "Map"): the `open_map` action opens and closes
 //! `sf_ui_screens::map_screen` with the baked layer, where the player is and the target. Time keeps running (owner,
-//! map-in-hand.md).
+//! map-in-hand.md). With `map.hand.enabled` on it opens on a sheet in the player's hands (`sf_held_page_bevy`, the
+//! `sf.interact.page` record of the screen's id), over the whole screen where the hands can't hold one.
 //!
 //! - [`MapData`]: the layer as it was baked and where its tiles are, read once at the start. No layer (a test level, a
 //!   generated world): the action answers with a line instead of a map. No bake: the map opens empty and says what to run.
@@ -28,12 +29,13 @@ use bevy_asset::AssetServer;
 use bevy_ecs::prelude::*;
 use bevy_log::{info, warn};
 use bevy_math::Vec2;
-use bevy_transform::prelude::GlobalTransform;
-use mw_game_core::player::PlayerMode;
+use bevy_ui::UiTargetCamera;
+use mw_game_core::player::{PlayerBody, PlayerMode};
 use mw_player_bevy::hud::heading_degrees;
 use sf_bake::{Manifest, Store};
 use sf_camera_bevy::PlayerCamera;
 use sf_console_bevy::ConsoleOpen;
+use sf_held_page_bevy::HeldPages;
 use sf_map::{MapBook, MapCommand, MapError, MapLayer, MapLayerId, MapPlace, MapRegion, NewPin, PinError, PinOp, PlaceFilter, PlaceKind, RevealRecord, TileId};
 /// The map bake's tunables, for the game catalog.
 pub use sf_map_bake::TUNABLES as MAP_BAKE_TUNABLES;
@@ -43,7 +45,7 @@ use sf_model_bevy::baked_path;
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::PlayerId;
 use sf_tunables_bevy::TunableSystems;
-use sf_ui::{Layer, UiRegistry};
+use sf_ui::Layer;
 use sf_ui_bevy::{ScreenStackRes, Toasts, UiAction, UiActionEvent, UiLocalizer, UiRegistryRes, UiScreenRoot};
 use sf_ui_screens::{LoadingScreen, MapIntent, MapLabel, MapScreen, MapScreenEvent, MapTiles, ScreenSystems};
 use sf_world_bevy::{FadeTransition, PlayerPlace};
@@ -62,13 +64,6 @@ const PIN_ICON: &str = "map.pin";
 
 /// Whose map it is. TODO(net): the player at this machine.
 const ME: PlayerId = PlayerId::HOST;
-
-const SCREENS: &str = r#"
-[[define]]
-kind = "ui.screen"
-id = "map"
-value = { layer = "Menu", implementation = { Template = "map" } }
-"#;
 
 /// The map of the outside world, as it was baked.
 #[derive(Resource, Clone, Debug)]
@@ -148,9 +143,7 @@ pub fn add(app: &mut App, data: Option<MapData>) {
     if let Some(mut data) = data {
         app.insert_resource(std::mem::take(&mut data.places)).insert_resource(data);
     }
-    if let Some(mut registry) = app.world_mut().get_resource_mut::<UiRegistryRes>() {
-        registry.0.extend_screens(&screens());
-    }
+    mw_boot_bevy::ui_screens::add(app);
     let ready = resource_exists::<UiRegistryRes>.and_then(resource_exists::<ScreenStackRes>);
     // Once, before anything of the first `Update` (a load) needs the book.
     app.add_systems(PreUpdate, index_places.after(TunableSystems::Bind).run_if(resource_exists::<MapPlaces>));
@@ -169,15 +162,6 @@ pub fn add(app: &mut App, data: Option<MapData>) {
         )
             .chain(),
     );
-}
-
-fn screens() -> UiRegistry {
-    let mut db = RecordDb::new();
-    sf_ui::register_kinds(&mut db).expect("UI record kinds register");
-    let base = db.add_source("bevyrrowind", &[]);
-    let outcome = sf_records::apply_record_file(&mut db, base, SCREENS, sf_records::RecordFormat::Toml).expect("map screen");
-    assert!(outcome.errors.is_empty(), "map screen: {:?}", outcome.errors);
-    UiRegistry::build(&db).0
 }
 
 /// The places and the settled tunables (a fog cell's size, the default discovery radius) → the [`MapBookRes`].
@@ -267,6 +251,9 @@ fn toggle(
     localizer: Option<Res<UiLocalizer>>,
     toasts: Option<ResMut<Toasts>>,
     loading: Query<(), With<LoadingScreen>>,
+    mut pages: HeldPages,
+    bodies: Query<Entity, With<PlayerBody>>,
+    cameras: Query<(Entity, &PlayerCamera)>,
 ) {
     if !actions.read().any(|a| a.action == UiAction::OpenMap) {
         return;
@@ -292,14 +279,18 @@ fn toggle(
     if data.index.is_none() {
         screen.notice = text("map-not-baked");
     }
-    commands.spawn((UiScreenRoot(MAP.into()), screen));
+    let mut root = commands.spawn((UiScreenRoot(MAP.into()), screen));
+    let reader = || cameras.iter().find_map(|(eye, c)| bodies.get(c.follow).ok().map(|body| (body, eye)));
+    if let Some(page) = settings.0.in_hand.then(reader).flatten().and_then(|(body, eye)| pages.take(body, eye, &RecordId::new(MAP), MAP)) {
+        root.insert(UiTargetCamera(page.camera));
+    }
     if let Err(e) = stack.0.push(&registry.0, MAP) {
         warn!("map: {e:?}");
     }
 }
 
-/// The open map follows the marks, the camera's heading (the compass's), what the player explored, discovered and pinned, and
-/// whether unexplored land is covered.
+/// The open map follows the marks, the player's look (the compass's heading), what the player explored, discovered and pinned,
+/// and whether unexplored land is covered.
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 fn show(
     marks: Res<MapMarks>,
@@ -307,11 +298,12 @@ fn show(
     known: Res<MapRevealRes>,
     settings: Res<MapSettings>,
     localizer: Option<Res<UiLocalizer>>,
-    cameras: Query<&GlobalTransform, With<PlayerCamera>>,
+    cameras: Query<&PlayerCamera>,
     mut screens: Query<&mut MapScreen>,
     mut zoom: Local<f32>,
 ) {
-    let heading = cameras.iter().next().and_then(|t| heading_degrees(*t.forward())).unwrap_or(0.0);
+    // The player's look, not the camera's own way: before a page the camera faces the page, which sways with the hands.
+    let heading = cameras.iter().next().and_then(|c| heading_degrees(c.look().forward())).unwrap_or(0.0);
     for mut screen in &mut screens {
         let on = |spot: &Option<MapSpot>| spot.as_ref().filter(|s| s.layer == screen.layer.id).map(|s| s.at);
         let (here, target) = (on(&marks.here).map(|at| (at, heading)), on(&marks.target));

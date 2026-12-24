@@ -191,7 +191,8 @@ an install or a bake: the test returns. `RecordDb` is not `Clone`: a test that r
 fixed ticks, a red run once more with the same seed, exit code 1 if it is not green; `--window`: once, in the real window. Its saves lie in
 `target/playtest/user/<name>`, emptied at each run; a failed step's page is `target/playtest/<name>-<seed>.txt`. The runner is
 `sf_playtest_bevy::Play` (`superfargoth/crates/sf_playtest_bevy/src/play.rs`), the game's verbs (`talk`, `buy`, `rest`, `go_in`) and what it tells the walker (doors, navmesh)
-`bevyrrowind/crates/mw_playtest_bevy/src/lib.rs`. A window closed before the last
+`bevyrrowind/crates/mw_playtest_bevy/src/lib.rs`. A file travels by `Jump` (default: next to its goal in one step, by a door's
+travel, `bevyrrowind/crates/mw_playtest_bevy/src/jump.rs`) or says `travel: Walk`. A window closed before the last
 step is a red run; `--stay` leaves it open after the end. Files and verbs: `superfargoth/docs/specs/playtest.md`. Every run writes what its frames cost per step: `target/playtest/<name>-<seed>-frames.md` (`superfargoth/crates/sf_playtest/src/frames.rs`).
 
 ## Known limits

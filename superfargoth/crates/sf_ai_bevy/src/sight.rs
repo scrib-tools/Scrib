@@ -195,7 +195,7 @@ struct SightHit {
 
 /// Reused buffers (no per-tick allocation once warm).
 #[derive(Resource)]
-struct SightScratch {
+pub(crate) struct SightScratch {
     global: EffectivePerception,
     targets: Vec<TargetSnap>,
     pending: HashMap<(ActorKey, PerceptTarget), PendingSight>,
@@ -296,7 +296,14 @@ impl<G: GroundProbe + Resource> Plugin for AiSightPlugin<G> {
             .configure_sets(FixedUpdate, AiPerceptionSystems::Sight.in_set(crate::AiThinkSystems).before(ControllerSystems::Drive))
             .add_systems(
                 FixedUpdate,
-                (begin_tick, resolve_profiles, sample_light::<G>, queue_sight, cast_rays::<G>, apply_sight)
+                (
+                    begin_tick,
+                    resolve_profiles.run_if(crate::rest::profiles_awake),
+                    sample_light::<G>,
+                    queue_sight,
+                    cast_rays::<G>.run_if(crate::rest::rays_awake),
+                    apply_sight,
+                )
                     .chain()
                     .in_set(AiPerceptionSystems::Sight),
             );
@@ -311,7 +318,7 @@ impl<G: GroundProbe + Resource> Plugin for AiSightPlugin<G> {
 /// Timers that start counting this tick: fresh, or their actor's tier changed.
 type RestartedTimers<'w, 's> = Query<'w, 's, &'static mut AiSightTimer, Or<(Added<AiSightTimer>, Changed<AiTier>)>>;
 
-fn begin_tick(
+pub(crate) fn begin_tick(
     fixed: Option<Res<Time<Fixed>>>,
     settings: Res<AiPerceptionSettings>,
     mut clock: ResMut<AiPerceptClock>,
@@ -330,11 +337,14 @@ fn begin_tick(
             t.0.force();
         }
     }
-    scratch.global = global_perception(&settings, clock.tick);
+    // Without states nothing in it expires: the same until a setting changes.
+    if settings.is_changed() {
+        scratch.global = global_perception(&settings, clock.tick);
+    }
 }
 
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity)]
-fn resolve_profiles(
+pub(crate) fn resolve_profiles(
     mut commands: Commands,
     settings: Res<AiPerceptionSettings>,
     defs: Res<AiPerceptionStateDefs>,
@@ -387,7 +397,7 @@ fn cell_of(p: WorldPos, cell_m: f64) -> (i64, i64) {
 }
 
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity, clippy::too_many_arguments, clippy::too_many_lines, clippy::cast_precision_loss)]
-fn queue_sight(
+pub(crate) fn queue_sight(
     settings: Res<AiPerceptionSettings>,
     clock: Res<AiPerceptClock>,
     mut rays: ResMut<AiRays>,
@@ -535,7 +545,7 @@ fn queue_sight(
 }
 
 #[allow(clippy::needless_pass_by_value)]
-fn cast_rays<G: GroundProbe + Resource>(
+pub(crate) fn cast_rays<G: GroundProbe + Resource>(
     settings: Res<AiPerceptionSettings>,
     clock: Res<AiPerceptClock>,
     probe: Option<Res<G>>,
@@ -572,7 +582,7 @@ fn cast_rays<G: GroundProbe + Resource>(
 }
 
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity)]
-fn apply_sight(
+pub(crate) fn apply_sight(
     clock: Res<AiPerceptClock>,
     mut scratch: ResMut<SightScratch>,
     mut observers: Query<
@@ -590,6 +600,9 @@ fn apply_sight(
         let _ = meter.0.apply(cfg, &stimulus, now);
     }
     for (mut meter, eff, timer) in &mut observers {
+        if meter.0.at_rest() {
+            continue;
+        }
         let cfg = eff.map_or(&global.cfg, |e| &e.0.cfg);
         // A delivered notify that raised the meter forces a sight check next tick (`MA15a`, ai.md
         // "Tier 2 sight": damage, noise or notify force a check next tick).

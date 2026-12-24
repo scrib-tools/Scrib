@@ -84,11 +84,24 @@ pub struct RecordFileError {
     pub message: String,
     pub line: Option<u32>,
     pub column: Option<u32>,
+    /// [`ModIssue::unread`].
+    pub unread: bool,
 }
 
 impl RecordFileError {
     pub fn new(message: impl Into<String>) -> Self {
-        Self { message: message.into(), line: None, column: None }
+        Self { message: message.into(), line: None, column: None, unread: false }
+    }
+
+    /// The file's bytes could not be had.
+    pub fn read(error: &io::Error) -> Self {
+        Self { unread: crate::could_not_read(error), ..Self::new(format!("read failed: {error}")) }
+    }
+
+    /// The issue of record file `path` of `mod_id`.
+    pub(crate) fn issue(self, mod_id: &ModId, path: String) -> ModIssue {
+        let kind = IssueKind::RecordFile { path, line: self.line, column: self.column, message: self.message };
+        ModIssue { unread: self.unread, ..ModIssue::new(Some(mod_id), kind) }
     }
 
     #[must_use]
@@ -217,8 +230,7 @@ impl RecordCx<'_> {
     /// Reports an error in `file` and keeps applying it (for formats whose
     /// operations apply independently; return `Err` to reject the whole file).
     pub fn error(&mut self, file: &VfsPath, error: RecordFileError) {
-        let kind = IssueKind::RecordFile { path: file.to_string(), line: error.line, column: error.column, message: error.message };
-        self.issues.push(ModIssue::new(Some(&self.manifest.id), kind));
+        self.issues.push(error.issue(&self.manifest.id, file.to_string()));
     }
 
     /// Reports a line of `file` that was skipped while the rest applies. A warning: consumers of a

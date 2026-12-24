@@ -119,7 +119,7 @@ impl<G: GroundProbe + Resource> Plugin for SfLockOnPlugin<G> {
         app.init_resource::<LockConfig>()
             .configure_sets(FixedUpdate, CombatSystems::Lock.after(ActionSystems::Command).before(ActionSystems::Step))
             .add_systems(RunFixedMainLoop, gather.in_set(ActionSystems::Gather))
-            .add_systems(FixedUpdate, update_locks::<G>.in_set(CombatSystems::Lock));
+            .add_systems(FixedUpdate, update_locks::<G>.in_set(CombatSystems::Lock).run_if(crate::rest::locks_awake));
     }
 }
 
@@ -157,7 +157,7 @@ type LockQuery = (
 
 /// One tick of every owner's lock (module docs).
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn update_locks<G: GroundProbe + Resource>(
+pub(crate) fn update_locks<G: GroundProbe + Resource>(
     mut commands: Commands,
     config: Res<LockConfig>,
     data: Option<Res<CombatData>>,

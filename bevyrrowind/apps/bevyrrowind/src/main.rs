@@ -320,6 +320,9 @@ enum Command {
         /// With `--only-map`: write the assembled whole-map pictures into this folder.
         #[arg(long, requires = "only_map")]
         map_png: Option<PathBuf>,
+        /// Prepare the ground textures for this graphics preset (default: the options menu's, else high).
+        #[arg(long, value_parser = parse_quality, conflicts_with = "only_map")]
+        quality: Option<Quality>,
         /// Set a tunable the bake reads, `name=value` (repeatable), e.g. `ai.nav.link.enabled=true`.
         #[arg(long = "set", value_name = "NAME=VALUE", conflicts_with = "only_map")]
         set: Vec<String>,
@@ -376,7 +379,8 @@ enum Command {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         extra: Vec<String>,
     },
-    /// Plays a file of `base/playtests/` (`m1`, `m2`, `m3`) from its start and prints its steps and the result; exit code 1 on a red one.
+    /// Plays a file of `base/playtests/` (`m1`, `m3`, `quests/m2`) from its start and prints its steps and the result; exit code 1 on a red one.
+    /// A folder (`quests`): every file in it, one after the other in one start of the game, with one line each.
     /// Without a window and as fast as it goes; a failed step's page goes to `target/playtest/`. Its saves are its own.
     Playtest {
         name: String,
@@ -1097,9 +1101,16 @@ fn run(cli: Cli) -> Result {
             unreachable!()
         }
         Command::Info { conflicts } => info(&install, &origin, conflicts),
-        Command::Bake { cache, only_map: false, full, set, tunables, .. } => {
-            use mw_devtools_bevy::perf::tunables::{run_overrides, store_with};
-            mw_boot_bevy::bake::run(&install, cache, &store_with(&run_overrides(&set, &tunables, true, None)?)?, full)
+        Command::Bake { cache, only_map: false, full, quality, set, tunables, .. } => {
+            use mw_devtools_bevy::perf::tunables::{USER_FILE_NAME, run_overrides, store_with};
+            let store = store_with(&run_overrides(&set, &tunables, true, None)?)?;
+            // The next start reads the user's own file too.
+            let user_file = mw_boot_bevy::mods::user_data().map(|dir| dir.join(USER_FILE_NAME));
+            let overrides = run_overrides(&set, &tunables, false, user_file.as_deref())?;
+            mw_boot_bevy::bake::run(&install, cache, &store, full, |db| {
+                let (start, next) = mw_exterior_bevy::quality_presets::next_start(&store, db, quality, &overrides);
+                mw_bake::world::ground_cap(start.texture_cap, &next)
+            })
         }
         Command::Bake { cache, only_map: true, map_out, map_png, .. } => mw_boot_bevy::bake::run_map(&install, cache, map_out, map_png),
         Command::Weather { command } => mw_environment_bevy::weather::run(&install, command),

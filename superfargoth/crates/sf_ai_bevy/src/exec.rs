@@ -301,6 +301,8 @@ fn nav_move_state(nav: &NavCorridor) -> NavMoveState {
         NavMoveState::Failed
     } else if nav.is_arrived() {
         NavMoveState::Arrived
+    } else if nav.awaits_tiles() {
+        NavMoveState::Waiting
     } else if nav.corridor().is_some() {
         NavMoveState::Following
     } else if nav.pending.is_some() || nav.goal.is_some() {

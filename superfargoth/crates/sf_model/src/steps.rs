@@ -2,10 +2,12 @@
 
 use std::sync::Arc;
 
-use sf_bake::{BakeError, PlanCx, ProductKey, RunCx, Step};
+use sf_bake::{BakeError, Decoded, DecodeStats, PlanCx, ProductKey, ProductSource, RunCx, Step};
 
 use crate::cooked::KEY_FORMAT;
-use crate::{CookSettings, Material, Model, ModelImporter, ModelInfo, cook_rest_with, cook_rig_with, cook_with};
+use crate::{
+    CookSettings, Cooked, CookedModel, CookedSkinned, Material, Model, ModelImporter, ModelInfo, cook_rest_with, cook_rig_with, cook_with,
+};
 
 /// The registered importers, chosen by file extension.
 #[derive(Clone, Default)]
@@ -211,4 +213,90 @@ impl Step for MeshRigStep {
         let cooked = cook_rig_with(&model, &self.settings, &tangents).map_err(|e| BakeError::step(&ProductKey::new(Self::ID, subject), e))?;
         Ok(cooked.to_bytes())
     }
+}
+
+/// A [`Cooked`] product other steps share ([`read_cooked`]).
+#[derive(Clone, Debug)]
+pub enum SharedCook {
+    Static(Arc<CookedModel>),
+    Skipped,
+    Skinned(Arc<CookedSkinned>),
+}
+
+impl SharedCook {
+    /// The geometry (skinned: in bind space); `None` for a skipped cook.
+    pub fn model(&self) -> Option<&CookedModel> {
+        match self {
+            Self::Static(m) => Some(m),
+            Self::Skinned(s) => Some(&s.model),
+            Self::Skipped => None,
+        }
+    }
+}
+
+impl From<Cooked> for SharedCook {
+    fn from(cooked: Cooked) -> Self {
+        match cooked {
+            Cooked::Static(m) => Self::Static(Arc::new(m)),
+            Cooked::Skipped { .. } => Self::Skipped,
+            Cooked::Skinned(s) => Self::Skinned(Arc::new(s)),
+        }
+    }
+}
+
+/// What [`CookedModels`] holds at most, with the geometry still encoded.
+// tunables: const (a memory bound of the build tool; a smaller one only costs second decodes)
+const COOKED_LIMIT_BYTES: usize = 256 * 1024 * 1024;
+
+/// The cooked models the steps of one baker share ([`sf_bake::Baker::shared`]); its host drops them once no later step
+/// reads models ([`sf_bake::Baker::drop_shared`]).
+pub struct CookedModels(Decoded<SharedCook>);
+
+impl Default for CookedModels {
+    fn default() -> Self {
+        Self(Decoded::new(COOKED_LIMIT_BYTES))
+    }
+}
+
+impl CookedModels {
+    pub fn stats(&self) -> DecodeStats {
+        self.0.stats()
+    }
+
+    /// Bytes held now.
+    pub fn bytes(&self) -> usize {
+        self.0.bytes()
+    }
+}
+
+/// `model`'s [`Cooked`] product of `step` ([`MeshCookStep`], [`MeshRestStep`], [`MeshRigStep`]), decoded once for all steps
+/// that read it while [`CookedModels`] holds it. In a step the read is a recorded dependency each time.
+pub fn read_cooked(from: &mut impl ProductSource, step: &str, model: &str) -> Result<SharedCook, BakeError> {
+    let models = from.shared::<CookedModels>();
+    let cook = models.0.read(from, (step, model), |bytes| {
+        let cooked = Cooked::from_bytes(bytes).map_err(|e| e.to_string())?;
+        let size = held_bytes(&cooked, bytes.len());
+        Ok((cooked.into(), size))
+    })?;
+    Ok((*cook).clone())
+}
+
+/// What `cooked` holds in memory: its encoded buffers as allocated, and everything small (materials, names, joints) by its
+/// types' sizes plus `encoded` bytes, the length of the product it came from.
+fn held_bytes(cooked: &Cooked, encoded: usize) -> usize {
+    let (model, streams) = match cooked {
+        Cooked::Static(m) => (m, 0),
+        Cooked::Skinned(s) => {
+            let streams = s.streams.iter().flatten().map(|c| c.skin.capacity() + c.morphs.as_ref().map_or(0, Vec::capacity)).sum();
+            (&s.model, streams)
+        }
+        Cooked::Skipped { .. } => return size_of::<Cooked>(),
+    };
+    let submeshes = model.lods.iter().flat_map(|l| &l.submeshes);
+    let (buffers, used, count) = submeshes.fold((0, 0, 0), |(held, used, n), s| {
+        let buffers = [&s.vertices, &s.indices, &s.tangents];
+        (held + buffers.map(Vec::capacity).iter().sum::<usize>(), used + buffers.map(Vec::len).iter().sum::<usize>(), n + 1)
+    });
+    let small = encoded.saturating_sub(used);
+    size_of::<Cooked>() + buffers + streams + small + count * size_of::<crate::CookedSubmesh>() + model.materials.len() * size_of::<Material>()
 }
