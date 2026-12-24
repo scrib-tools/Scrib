@@ -345,7 +345,8 @@ finished work over; no step records is a failure (`SetupPlan::faults`).
 **Parts of a step's work** (`sf_ui/src/setup_parts.rs`): `Work(parts: [...])` names each part's `work` (a stage, or work the verb tells with
 `Progress::begin_work` / `end_work`, which may run side by side) and `steps` (the kinds of product it owns), `can_wait` and `without`. `SetupRun::parts` gives each its state,
 clock, size (`SetupVerbs::stocks`, from the host) and failures (`Progress::failed(step, line)` goes to the part that owns the kind). The last time and the failures are kept in
-`SetupChoices::parts`. A step without parts is listed as one.
+`SetupChoices::parts`. A step without parts is listed as one. The game's parts: `base/records/setup_steps.ron`; `mw_boot_bevy/src/parts.rs` `Telling::during` wraps each work in `bake.rs` `run`
+and `Telling::failed` tells what failed; the sizes are `sf_bake` `Store::sizes`. A new chain or step of the bake needs its name in one part: `bake_tests.rs` runs a whole bake of an empty game and says which has none.
 **The start page** (`sf_ui_screens/src/start_page.rs`, its systems in `start_page_view.rs`, its words `StartLabels`; no game opens it yet): `StartPage` is a view over `StartPageModel`
 (title, version, whether the game can start, the run under way, `Vec<PartNow>`); presses come out as `StartPageEvent`, the host answers. Home has the large button (Play, else Prepare,
 else Cancel), Details a row per part, Mods a row per `StartMod` (`start_mods.rs`; plain rows, so the crate needs no `sf_mods`: a host maps `ModRow`, with names for ids).

@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use sf_bake::{Manifest, ProductKey};
 use sf_ui::Localizer;
+use sf_ui::setup_parts::{PartState, SetupPartDef};
 use sf_ui::setup::{SetupKind, SetupReason, SetupRun, SetupState, SetupStep, SetupWhy};
 use tempfile::TempDir;
 
@@ -71,7 +72,7 @@ impl Machine {
             let exterior = mw_world::ids::exterior();
             let mut made = Manifest::default();
             for (step, subject) in [(sf_world::bake::DIR_STEP, exterior.as_str().to_owned()), (sf_terrain::bake::TILE_STEP, format!("{}|0|0|0", exterior.as_str()))] {
-                made.products.insert(ProductKey::new(step, &subject), Digest::of(subject.as_bytes()));
+                made.products.insert(ProductKey::new(step, &subject), store.put(subject.as_bytes(), false)?);
             }
             let profile = mw_bake::profile_name(install);
             store.save_manifest(&profile, &made)?;
@@ -92,6 +93,12 @@ impl Machine {
         settled(&mut run);
         run
     }
+}
+
+/// The parts of the bake in the shipped record.
+pub(crate) fn shipped_parts() -> Vec<SetupPartDef> {
+    let (steps, _) = steps();
+    steps.into_iter().find_map(|s| if let SetupKind::Work { parts, .. } = s.def.kind { Some(parts) } else { None }).unwrap()
 }
 
 fn settled(run: &mut SetupRun) -> SetupState {
@@ -127,6 +134,13 @@ fn the_shipped_steps_read_and_every_phase_of_the_bake_has_its_stage_and_its_word
     assert_eq!((steps[0].id.as_str(), run.as_str(), needs[0].as_str()), (FOLDER_STEP, BAKE_VERB, FOLDER_STEP));
     for stage in stages {
         said(&stage.label);
+    }
+    for part in shipped_parts() {
+        said(&part.label);
+        assert_eq!(part.can_wait, !part.without.is_empty(), "{}", part.id);
+        if part.can_wait {
+            said(&part.without);
+        }
     }
     for origin in [Origin::Explicit, Origin::Environment, Origin::Registry(String::new()), Origin::Steam] {
         said(&places(vec![Candidate { origin, path: PathBuf::new() }])[0].origin);
@@ -228,6 +242,21 @@ fn nothing_to_do_shows_nothing_and_hands_the_content_on() {
     run.prepare();
     assert_eq!(settled(&mut run), DONE);
     assert_eq!(machine.baked.load(SeqCst), 2);
+}
+
+#[test]
+fn the_parts_of_the_world_are_listed_with_what_the_store_holds_of_each() {
+    let machine = Machine::new();
+    let missing = machine.start("game").parts();
+    assert_eq!(missing.len(), shipped_parts().len());
+    assert!(missing.iter().all(|p| p.state == PartState::Missing), "{missing:#?}");
+    machine.prepared();
+    // A later start says the same of what is there, before anything runs.
+    let parts = machine.start("game").parts();
+    assert!(parts.iter().all(|p| p.state == PartState::Ready), "{parts:#?}");
+    let stock = |id: &str| parts.iter().find(|p| p.id == id).unwrap().stock.unwrap();
+    assert_eq!((stock("ground").count, stock("models").count), (2, 0));
+    assert!(stock("ground").bytes > 0);
 }
 
 #[test]

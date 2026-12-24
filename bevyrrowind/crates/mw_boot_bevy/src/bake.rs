@@ -3,6 +3,7 @@
 //! `superfargoth/docs/specs/bake.md`, `streaming.md`, `terrain.md`), and
 //! saves the profile manifest the viewer and streaming load from.
 
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
@@ -14,6 +15,7 @@ use sf_bake::{CHAINS_AT_ONCE, Chain, Store};
 use sf_ui::progress::Progress;
 
 use crate::Result;
+use crate::parts::{Telling, each};
 use crate::prepare::{Gate, Stopped, counting, side_by_side};
 
 /// The cache root: `--cache`, else the platform's local data dir.
@@ -24,7 +26,7 @@ pub fn cache_root(explicit: Option<PathBuf>) -> Result<PathBuf> {
 /// `tunables`: the run's store, for what the bake reads from it (`ai.nav.link.*`, `ai.nav.route.*`). `full`: look at every
 /// product even when nothing changed since the last finished bake ([`mw_bake::finish`]). `ground`: the ground texture arrays the
 /// game will load, told once the content's records are there ([`world::ground_cap`]). `progress`: told each phase, and asked on the
-/// way whether to stop (`prepare.rs`; [`Stopped`]).
+/// way whether to stop (`prepare.rs`; [`Stopped`]), and told when the work of each part ran and what failed of it (`parts.rs`).
 #[allow(clippy::too_many_lines)]
 pub fn run(
     install: &MorrowindInstall,
@@ -118,6 +120,12 @@ pub fn run(
     keys.extend(mw_bake::collision::collision_keys(&paths));
     phase("models", keys.len(), true)?;
     let report = counting(&baker, &keys, progress, || baker.bake(&keys));
+    let tell = Telling { progress, baker: &baker };
+    // What the summary at the end counts as failed: a model that is not there at all is none.
+    let unmade = |gone: bool| report.failures().filter(move |(k, e)| k.step == sf_model::steps::MeshCookStep::ID && mw_bake::is_missing(e) == gone);
+    let subjects = |gone: bool| unmade(gone).map(|(k, _)| k.subject.as_str()).collect::<HashSet<_>>();
+    let (missing, broken) = (subjects(true), subjects(false));
+    tell.failed("models", unmade(false));
     let nav_setup = mw_bake::nav::NavSetup::new(&vfs, tunables)?;
     let at_once = tunables.id_of(&CHAINS_AT_ONCE).map_or(CHAINS_AT_ONCE.default_value(), |id| tunables.read(id)) as usize;
     let ext = [world::exterior()];
@@ -129,64 +137,119 @@ pub fn run(
     let (items, scripts, images, still, catalog) = (OnceLock::new(), OnceLock::new(), OnceLock::new(), OnceLock::new(), OnceLock::new());
     let before = side_by_side(progress, at_once, vec![
         Chain::new("ground", &[], || {
-            let _ = exterior.set(world::bake_exterior(&mut baker.clone(), &db, terrain, layers, &paths, ground));
+            tell.during("ground", || {
+                let made = world::bake_exterior(&mut baker.clone(), &db, terrain, layers, &paths, ground);
+                tell.failed("ground", each(&made.failures));
+                if let Some(line) = lost_links(&made) {
+                    progress.failed("ground", line);
+                }
+                let _ = exterior.set(made);
+            });
         }),
         // Navmeshes (nav.md "Bake"): after the terrain, which the tiles read (and the collision cook above).
         Chain::new("nav", &["ground"], || {
-            let _ = nav.set(mw_bake::nav::bake_nav(&mut baker.clone(), &db, &paths, nav_setup));
+            tell.during("nav", || {
+                let made = mw_bake::nav::bake_nav(&mut baker.clone(), &db, &paths, nav_setup);
+                tell.failed("nav", each(&made.failures));
+                let _ = nav.set(made);
+            });
         }),
         Chain::new("actors", &[], || {
             let mut baker = baker.clone();
             // Furniture interactable defs (interaction-adapter.md "Defs from the census"): census models measured.
-            let _ = interact.set(mw_bake::interact::bake_interact(&mut baker, &db));
+            tell.during("furniture", || {
+                let made = mw_bake::interact::bake_interact(&mut baker, &db);
+                tell.failed("furniture", each(&made.failures));
+                let _ = interact.set(made);
+            });
             // Lamp emitters (local-shadows.md 3.7, BG-119): where each lamp model lights from, its enclosure.
-            let _ = lamps.set(mw_bake::lamps::bake_lamp_emitters(&mut baker, &db));
+            tell.during("lamps", || {
+                let made = mw_bake::lamps::bake_lamp_emitters(&mut baker, &db);
+                tell.failed("lamps", each(&made.failures));
+                let _ = lamps.set(made);
+            });
             if progress.stopped() {
                 return;
             }
             // Animation (bake-adapter.md "Animation"): skeletons, clips and graphs of every actor.
-            let _ = actors.set(bake_actors(&mut baker, &db, &vfs, &anim_sources));
+            tell.during("actors", || {
+                let made = bake_actors(&mut baker, &db, &vfs, &anim_sources);
+                tell.failed("actors", each(&made.anim.failures));
+                tell.failed("actors", each(&made.rig_failures));
+                tell.lines(sf_ragdoll::steps::RAGDOLL_COOK, made.ragdolls.failed.iter().map(|(s, e)| (s.as_str(), e)));
+                let _ = actors.set(made);
+            });
         }),
         // Item bodies and the settle test of placed items (physics-adapter.md "Items"): on the index's pages and the terrain.
         Chain::new("items", &["ground"], || {
-            let bodies = mw_bake::body::bake_bodies(&baker, &db, &paths);
-            let _ = items.set((bodies, mw_bake::body::check_items(&mut baker.clone(), &db)));
+            tell.during("items", || {
+                let bodies = mw_bake::body::bake_bodies(&baker, &db, &paths);
+                let modelled = bodies.failed.iter().filter(|(path, _)| !missing.contains(path.as_str()));
+                tell.lines(mw_bake::body::BODY_COOK, modelled.map(|(path, e)| (path.as_str(), e)));
+                let checked = mw_bake::body::check_items(&mut baker.clone(), &db);
+                tell.lines(mw_bake::body::ITEMS_CHECK, checked.failed.iter().map(|(page, e)| (page.as_str(), e)));
+                let _ = items.set((bodies, checked));
+            });
         }),
         // Legacy scripts (scripting-adapter.md, M5 W2): MWScript -> Luau modules + bytecode, coverage report.
         Chain::new("scripts", &[], || {
-            let _ = scripts.set(mw_bake::script::bake_scripts(&mut baker.clone(), &store, &db));
+            tell.during("scripts", || {
+                let made = mw_bake::script::bake_scripts(&mut baker.clone(), &store, &db);
+                tell.lines("scripts", made.failures.iter().chain(&made.report.compile_errors).map(|line| ("", line)));
+                let _ = scripts.set(made);
+            });
         }),
         // After the ground for the memory alone: the layer arrays and 4096² textures would not fit beside each other.
         Chain::new("textures", &["ground"], || {
             let mut baker = baker.clone();
-            // Albedo de-lighting (bake.md "De-lighting"): roles per model, de-lit BC7 KTX2 per texture, the layer's index.
-            let delight = mw_bake::delight::bake_delight(&mut baker, &vfs, &paths, mw_bake::delight::DEFAULT_STRENGTH, &textures);
-            if progress.stopped() {
-                return;
-            }
-            // Texture cook (textures.md §5): every other referenced texture as BCn KTX2, after de-light (it skips de-lit ones).
-            let cook = mw_bake::cook::bake_cook(&mut baker, &vfs, &delight, &textures);
-            let _ = images.set((delight, cook));
+            tell.during("textures", || {
+                // Albedo de-lighting (bake.md "De-lighting"): roles per model, de-lit BC7 KTX2 per texture, the layer's index.
+                let delight = mw_bake::delight::bake_delight(&mut baker, &vfs, &paths, mw_bake::delight::DEFAULT_STRENGTH, &textures);
+                tell.failed("textures", each(&delight.failures).filter(|(k, _)| k.step != mw_bake::delight::ROLES_STEP));
+                if progress.stopped() {
+                    return;
+                }
+                // Texture cook (textures.md §5): every other referenced texture as BCn KTX2, after de-light (it skips de-lit ones).
+                let cook = mw_bake::cook::bake_cook(&mut baker, &vfs, &delight, &textures);
+                tell.failed("textures", each(&cook.failures));
+                let _ = images.set((delight, cook));
+            });
         }),
         // Static scene (static-scene.md, scene-runtime-plan.md §3.3): one `scene.cells` table per
         // exterior cell, then the geometry of every chain they name. After the terrain (each cell's
         // land minimum) and the de-light (per-texture alpha classes): `bake_scene` refuses otherwise.
         Chain::new("scene", &["ground", "textures"], || {
             let mut baker = baker.clone();
-            let scene = mw_bake::scene::bake_scene(&mut baker, &db, &ext);
-            if progress.stopped() {
-                return;
-            }
-            let chains = scene.as_ref().ok().map(|_| mw_bake::scene::bake_chains(&baker, &ext));
-            // Texture demand (textures.md §6, S3b): UV density per model + clusters per cell, after the cook (companions). It
-            // drops the shared decoded models: no other chain here reads them.
-            let _ = still.set((scene, chains, mw_bake::demand::bake_demand(&mut baker, &ext)));
+            tell.during("scene", || {
+                let scene = mw_bake::scene::bake_scene(&mut baker, &db, &ext);
+                match &scene {
+                    Ok(cells) => tell.failed("scene", cells.failures()),
+                    Err(e) => tell.lines("scene", [("", e)]),
+                }
+                if progress.stopped() {
+                    return;
+                }
+                let chains = scene.as_ref().ok().map(|_| mw_bake::scene::bake_chains(&baker, &ext));
+                tell.failed("scene", chains.iter().flat_map(sf_bake::BakeReport::failures));
+                // Texture demand (textures.md §6, S3b): UV density per model + clusters per cell, after the cook (companions). It
+                // drops the shared decoded models: no other chain here reads them.
+                let demand = mw_bake::demand::bake_demand(&mut baker, &ext);
+                match &demand {
+                    Ok(d) => tell.failed("scene", each(&d.failures)),
+                    Err(e) => tell.lines("scene", [("", e)]),
+                }
+                let _ = still.set((scene, chains, demand));
+            });
         }),
         // Pipeline warm-up catalog (pipeline-warmup.md §7, W4a): the distinct specimens of the cooked
         // models and rigs, after the texture bake (alpha classes, companions).
         Chain::new("catalog", &["actors", "textures"], || {
-            let models = mw_bake::catalog::catalog_models(&db, &paths, &actors.get().expect("the actors ended").rig_keys);
-            let _ = catalog.set(mw_bake::catalog::bake_catalog(&mut baker.clone(), mw_bake::catalog::MwCatalogSource::new(models)));
+            tell.during("catalog", || {
+                let models = mw_bake::catalog::catalog_models(&db, &paths, &actors.get().expect("the actors ended").rig_keys);
+                let made = mw_bake::catalog::bake_catalog(&mut baker.clone(), mw_bake::catalog::MwCatalogSource::new(models));
+                tell.lines("catalog", made.as_ref().err().map(|e| ("", e)));
+                let _ = catalog.set(made);
+            });
         }),
     ])
     .map_err(leave)?;
@@ -210,18 +273,27 @@ pub fn run(
         // Far field (far-field.md): L1-L3 proxies and impostors over the exterior. It drops the shared decoded models at its
         // end: the other chain has none.
         Chain::new("far", &[], || {
-            let _ = far.set(mw_bake::far::bake_far(&mut baker.clone(), &db, &ext));
+            tell.during("far", || {
+                let made = mw_bake::far::bake_far(&mut baker.clone(), &db, &ext);
+                tell.failed("far", made.failures());
+                let _ = far.set(made);
+            });
         }),
         // The one chain here that prints, as it goes.
         Chain::new("rocks, map, water", &[], || {
             // Rock variant libraries (rockgen.md "When generation runs", RG-2b): every class at the tunables' defaults.
-            let _ = rocks.set(bake_rock_libraries(&mut baker.clone()));
+            tell.during("rocks", || {
+                let made = bake_rock_libraries(&mut baker.clone());
+                tell.failed("rocks", made.failures());
+                let _ = rocks.set(made);
+            });
             if progress.stopped() {
                 return;
             }
             // The world map (map.md "Map bake"): its own Baker over the products above, so no other step's key moves; a map that
             // cannot bake is reported, never a failed bake (the game starts without one).
-            let map = map_part(&db, &store, &store, &manifest, inputs.clone(), None, &mut finishing.left);
+            let view = mw_bake::map::ProductView { store: store.clone(), manifest: manifest.clone() };
+            let map = tell.during("map", || map_part(&db, &view, &store, inputs.clone(), None, &mut finishing.left, progress));
             if let Some(m) = &map {
                 manifest.merge(m);
             }
@@ -230,34 +302,39 @@ pub fn run(
             }
             // The world's running waters on the baked ground and what stands on it (water-adapter.md): solved once, kept beside the
             // store for the game.
-            let waters = Instant::now();
-            let mut baker = baker.clone();
-            mw_bake::water::register(&mut baker, &db, nav.world.clone());
-            let baker = Arc::new(baker);
-            let solids = |ws: &str| {
-                let unsolid = unsolid.clone();
-                sf_water::solids::baked(baker.clone(), sf_world::WorldspaceId::new(ws), move |e| {
-                    eprintln!("what stands in the water, {e}; left out");
-                    unsolid.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(e);
-                })
-            };
-            let terrain = |ws: &str| sf_terrain::bake::BakedTerrain::new(store.clone(), &manifest, sf_world::WorldspaceId::new(ws));
-            sf_water::network::world::solve_ahead(&db, store.root(), terrain, solids, |id, a| {
-                finishing.left.passing.extend(a.trouble.iter().map(|t| format!("water {id}: {t}")));
-                match &a.network {
-                    Ok(n) => println!(
-                        "water {id}: {} cells, {}, at rest: {}, {:.2} m3/s in, {:.2?} out, {} falls, left out {:?} ({:.1?} so far)",
-                        n.cells().count(), if a.loaded { "kept" } else { "solved" }, n.rest.settled, n.rest.inflow, n.rest.outflow, n.falls().len(), n.dropped, waters.elapsed()
-                    ),
-                    Err(e) => {
-                        eprintln!("water {id}: no water, {e:?}; the world keeps its own");
-                        finishing.left.lasting.push(format!("water {id}: no water, {e:?}"));
+            tell.during("water", || {
+                let waters = Instant::now();
+                let mut baker = baker.clone();
+                mw_bake::water::register(&mut baker, &db, nav.world.clone());
+                let baker = Arc::new(baker);
+                let solids = |ws: &str| {
+                    let unsolid = unsolid.clone();
+                    sf_water::solids::baked(baker.clone(), sf_world::WorldspaceId::new(ws), move |e| {
+                        eprintln!("what stands in the water, {e}; left out");
+                        unsolid.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(e);
+                    })
+                };
+                let terrain = |ws: &str| sf_terrain::bake::BakedTerrain::new(store.clone(), &manifest, sf_world::WorldspaceId::new(ws));
+                sf_water::network::world::solve_ahead(&db, store.root(), terrain, solids, |id, a| {
+                    finishing.left.passing.extend(a.trouble.iter().map(|t| format!("water {id}: {t}")));
+                    match &a.network {
+                        Ok(n) => println!(
+                            "water {id}: {} cells, {}, at rest: {}, {:.2} m3/s in, {:.2?} out, {} falls, left out {:?} ({:.1?} so far)",
+                            n.cells().count(), if a.loaded { "kept" } else { "solved" }, n.rest.settled, n.rest.inflow, n.rest.outflow, n.falls().len(), n.dropped, waters.elapsed()
+                        ),
+                        Err(e) => {
+                            eprintln!("water {id}: no water, {e:?}; the world keeps its own");
+                            finishing.left.lasting.push(format!("water {id}: no water, {e:?}"));
+                            progress.failed("water", format!("{id}: {e:?}"));
+                        }
                     }
-                }
+                });
             });
         }),
     ])
     .map_err(leave)?;
+    #[cfg(test)]
+    tests::saw_steps(&baker);
     phase("finish", 0, false)?;
     let (far, rocks) = (ended(far), ended(rocks));
     // What failed without failing the bake: a step's refusal comes again with the same inputs, the disk's may not.
@@ -398,13 +475,13 @@ pub fn run(
         manifest.products.len(),
         started.elapsed()
     );
+    // Cooked, but not to be read back: only the summary looked.
+    tell.lines(sf_model::steps::MeshCookStep::ID, summary.failed.iter().filter(|(path, _)| !broken.contains(path.as_str())).map(|(path, e)| (path.as_str(), e)));
     let mut errors = Vec::new();
     if !summary.failed.is_empty() {
         errors.push(format!("{} models failed to bake", summary.failed.len()));
     }
-    if exterior.unresolved_link_ends > 0 {
-        errors.push(format!("{} door link ends lead to unindexed worldspaces", exterior.unresolved_link_ends));
-    }
+    errors.extend(lost_links(&exterior));
     if !exterior.failures.is_empty() {
         errors.push(format!("{} exterior products failed", exterior.failures.len()));
     }
@@ -456,29 +533,33 @@ pub fn run(
     if errors.is_empty() { Ok(()) } else { Err(errors.join("; ").into()) }
 }
 
-/// Bakes the map layers the records name (every `sf.map.layer`), each in its own style, reading `read` through `manifest` and
-/// writing `write`. Returns the map steps' manifest; prints the report, `left` keeps what did not bake. `pictures`: where to put the assembled images.
+/// The line of the door links that lead nowhere.
+fn lost_links(exterior: &world::ExteriorReport) -> Option<String> {
+    (exterior.unresolved_link_ends > 0).then(|| format!("{} door link ends lead to unindexed worldspaces", exterior.unresolved_link_ends))
+}
+
+/// Bakes the map layers the records name (every `sf.map.layer`), each in its own style, reading `view` and
+/// writing `write`. Returns the map steps' manifest; prints the report, `left` keeps what did not bake and `progress` is told of it. `pictures`: where to put the assembled images.
 fn map_part(
     db: &Arc<sf_records::RecordDb>,
-    read: &Store,
+    view: &mw_bake::map::ProductView,
     write: &Store,
-    manifest: &sf_bake::Manifest,
     inputs: Arc<dyn sf_bake::Inputs>,
     pictures: Option<&std::path::Path>,
     left: &mut sf_bake::Leftovers,
+    progress: &Progress,
 ) -> Option<sf_bake::Manifest> {
-    use mw_bake::map::{ProductView, assemble_image, bake_map, write_png};
+    use mw_bake::map::{assemble_image, bake_map, write_png};
     let layers: Vec<sf_map::MapLayerId> = db.iter::<sf_map::MapLayer>().map(|(id, _)| sf_map::MapLayerId(id.clone())).collect();
     if layers.is_empty() {
         println!("map: no sf.map.layer record; not baked");
         return None;
     }
-    let view = ProductView { store: read.clone(), manifest: manifest.clone() };
     let mut merged = sf_bake::Manifest::default();
     for layer in layers {
         let styles: Vec<sf_records::RecordId> =
             if pictures.is_some() { db.iter::<sf_map_bake::MapStyle>().map(|(id, _)| id.clone()).collect() } else { Vec::new() };
-        match bake_map(write.clone(), inputs.clone(), db.clone(), &view, &layer, &styles) {
+        match bake_map(write.clone(), inputs.clone(), db.clone(), view, &layer, &styles) {
             Ok(reports) => {
                 for r in reports {
                     println!("{r}");
@@ -501,6 +582,7 @@ fn map_part(
             Err(e) => {
                 eprintln!("map {}: not baked: {e}", layer.0.as_str());
                 left.error(&format!("map {}: not baked", layer.0.as_str()), &e);
+                progress.failed("map", format!("{}: {e}", layer.0.as_str()));
             }
         }
     }
@@ -525,7 +607,8 @@ pub fn run_map(install: &MorrowindInstall, cache: Option<PathBuf>, map_out: Opti
     // The memo of file hashes goes beside the map products, never over the profile's own.
     let inputs = Arc::new(VfsInputs::new(vfs, install, write_root.join("filehash.memo")).with_records(db.clone()));
     let pictures = map_png.or_else(|| separate.then(|| write_root.join("pictures")));
-    let map = map_part(&db, &read, &write, &manifest, inputs.clone(), pictures.as_deref(), &mut sf_bake::Leftovers::default());
+    let view = mw_bake::map::ProductView { store: read, manifest: manifest.clone() };
+    let map = map_part(&db, &view, &write, inputs.clone(), pictures.as_deref(), &mut sf_bake::Leftovers::default(), &Progress::default());
     inputs.save()?;
     let Some(map) = map.filter(|m| !m.products.is_empty()) else {
         return Err("no map baked".into());
@@ -700,3 +783,7 @@ fn print_animation(anim: &mw_bake::anim::AnimBakeReport) {
         println!("  rejected: {clip} ({} skeletons{which}): {why}", skeletons.len());
     }
 }
+
+#[cfg(test)]
+#[path = "bake_tests.rs"]
+mod tests;

@@ -173,7 +173,9 @@ fn decode_cooked(report: &BakeReport, store: &Store) -> Vec<Option<(u64, Result<
         .collect()
 }
 
-fn is_missing(error: &BakeError) -> bool {
+/// Whether a file that is not there is all that is wrong: content names some that never shipped, so it is no failure.
+#[must_use]
+pub fn is_missing(error: &BakeError) -> bool {
     match error {
         BakeError::MissingInput(_) => true,
         BakeError::Dependency { source, .. } => is_missing(source),

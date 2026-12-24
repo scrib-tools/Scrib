@@ -38,7 +38,7 @@ pub use digest::Digest;
 pub use finish::{Finish, FolderFile, InputStamp, Leftovers, Look, folder_files, hash_file};
 pub use memo::{FileHashMemo, StatKey};
 pub use pin::NoInputs;
-pub use store::{GcReport, Manifest, ObjectTail, Store};
+pub use store::{GcReport, Manifest, ObjectTail, StepSize, Store};
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
@@ -488,6 +488,13 @@ impl Baker {
         self
     }
 
+    /// The ids of every step registered so far, sorted.
+    pub fn step_ids(&self) -> Vec<&'static str> {
+        let mut ids: Vec<&'static str> = self.steps.read().unwrap_or_else(PoisonError::into_inner).keys().copied().collect();
+        ids.sort_unstable();
+        ids
+    }
+
     pub fn store(&self) -> &Store {
         &self.store
     }
@@ -900,5 +907,7 @@ mod tests;
 mod handover_tests;
 #[cfg(test)]
 mod side_by_side_tests;
+#[cfg(test)]
+mod sizes_tests;
 #[cfg(test)]
 mod store_layout_tests;

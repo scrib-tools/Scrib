@@ -326,6 +326,31 @@ impl Store {
         write_atomic(&self.manifest_path(profile).with_extension("fingerprint"), &fingerprint.0)
     }
 
+    /// How much is stored of each step of `manifest`. No object is opened, only the folders are listed: a file's length is
+    /// the bytes as stored, mostly compressed. A product whose object is gone counts for nothing. An object several subjects
+    /// of a step share counts once there; one that several steps share counts in each, so the sums may come to more than the
+    /// store.
+    pub fn sizes(&self, manifest: &Manifest) -> BTreeMap<String, StepSize> {
+        let length = |digest: Digest, file: &fs::DirEntry| Some((digest, file.metadata().ok()?.len()));
+        let lengths: HashMap<Digest, u64> = walk_objects(&self.root.join("objects"), length);
+        let mut sizes: BTreeMap<String, StepSize> = BTreeMap::new();
+        let mut seen = HashSet::new();
+        let mut last = "";
+        // Sorted by step.
+        for (key, digest) in &manifest.products {
+            let Some(bytes) = lengths.get(digest) else { continue };
+            if key.step != last {
+                last = &key.step;
+                seen.clear();
+                sizes.insert(last.to_owned(), StepSize::default());
+            }
+            let size = sizes.get_mut(last).expect("put in just above");
+            size.products += 1;
+            size.bytes += if seen.insert(*digest) { *bytes } else { 0 };
+        }
+        sizes
+    }
+
     /// Deletes objects no profile manifest references, oldest first, until
     /// the store is at most `cap_bytes`. Referenced objects are never
     /// deleted. Temporary files from interrupted writes older than an hour
@@ -384,6 +409,13 @@ impl Store {
         }
         Ok(report)
     }
+}
+
+/// What the store holds of a step ([`Store::sizes`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StepSize {
+    pub products: u64,
+    pub bytes: u64,
 }
 
 /// What [`Store::gc`] did.
@@ -560,8 +592,15 @@ fn parse_record(bytes: &[u8], pos: usize) -> Option<(ProductKey, Range<usize>, u
 
 /// Every object digest in the store: one directory listing per shard, in parallel.
 fn list_objects(objects: &Path) -> HashSet<Digest> {
-    let Ok(shards) = fs::read_dir(objects) else { return HashSet::new() };
-    let shards: Vec<(String, PathBuf)> = shards
+    walk_objects(objects, |digest, _| Some(digest))
+}
+
+/// What `each` makes of every object's folder entry. An entry's own length is known from the listing on Windows, and costs
+/// one call elsewhere.
+fn walk_objects<T: Send, C: FromParallelIterator<T>>(objects: &Path, each: impl Fn(Digest, &fs::DirEntry) -> Option<T> + Sync) -> C {
+    let shards: Vec<(String, PathBuf)> = fs::read_dir(objects)
+        .into_iter()
+        .flatten()
         .filter_map(Result::ok)
         .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
         .map(|e| (e.file_name().to_string_lossy().into_owned(), e.path()))
@@ -573,7 +612,7 @@ fn list_objects(objects: &Path) -> HashSet<Digest> {
                 .into_iter()
                 .flatten()
                 .filter_map(Result::ok)
-                .filter_map(|f| parse_digest(prefix, &f.file_name().to_string_lossy()))
+                .filter_map(|f| each(parse_digest(prefix, &f.file_name().to_string_lossy())?, &f))
                 .collect::<Vec<_>>()
         })
         .collect()

@@ -53,7 +53,7 @@ pub mod world;
 
 pub use importer::{DROP_FRACTION, Dynamic, NifImporter, dynamic_parts, extras, to_model};
 pub use inputs::VfsInputs;
-pub use summary::{BakeSummary, LodLevelStats};
+pub use summary::{BakeSummary, LodLevelStats, is_missing};
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

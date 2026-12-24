@@ -34,6 +34,7 @@ use sf_bake::{BakeError, BakeReport, Baker, Digest, ProductKey};
 use sf_model::{AlphaMode, Material};
 use sf_records::RecordDb;
 use sf_scene::bake::{CellFacts, SceneBake, SceneMaterial, SceneSettings, SceneSource};
+pub use sf_scene::{CELLS_STEP, CHAINS_STEP};
 use sf_scene::{ClassKind, MaterialKind, MaterialTraits, SceneEligibility};
 use sf_terrain::bake::{TILE_STEP, parse_tile_subject};
 use sf_world::{PlacementClass, PlacementFlags, WorldspaceId};

@@ -11,6 +11,7 @@ use mw_records::LoadedContent;
 use sf_bake::{Digest, Store};
 use sf_ui::progress::Progress;
 use sf_ui::setup::{Folders, SETUP_STEP_KIND, SetupCheck, SetupChoices, SetupError, SetupPlace, SetupPlan, SetupVerbs, setup_steps};
+use sf_ui::setup_parts::Stocks;
 use sf_vfs::Vfs;
 
 use crate::prepare::Stopped;
@@ -148,6 +149,17 @@ fn check(folders: &Folders, prepared: &Prepared, cache: Option<PathBuf>) -> Setu
     if found.fingerprint == Some(made_for.0) { SetupCheck::Done } else { SetupCheck::Changed { usable: true } }
 }
 
+/// What there is of each step's products for the folder. The content is not read: only the profile's name and its manifest.
+fn stocks(folders: &Folders, cache: Option<PathBuf>) -> Stocks {
+    let found = || {
+        let install = MorrowindInstall::open(folders.get(FOLDER_STEP)?).ok()?;
+        let store = Store::open(crate::bake::cache_root(cache).ok()?).ok()?;
+        let manifest = store.load_manifest(&mw_bake::profile_name(&install)).ok()?;
+        Some(crate::parts::stocks(&store, &manifest))
+    };
+    found().unwrap_or_default()
+}
+
 type Bake = dyn Fn(&MorrowindInstall, &Progress) -> Result + Send + Sync;
 
 fn work(folders: &Folders, progress: &Progress, prepared: &Prepared, bake: &Bake) -> std::result::Result<(), SetupError> {
@@ -198,13 +210,15 @@ fn plan_on(host: Host, again: bool) -> (SetupPlan, Prepared) {
     let prepared = Prepared::default();
     let (steps, faults) = steps();
     let (look, make, seen) = (prepared.clone(), prepared.clone(), prepared.clone());
+    let kept = cache.clone();
     let verbs = SetupVerbs::default()
         .with(BAKE_VERB, move |folders| check(folders, &look, cache.clone()), move |folders, progress| work(folders, progress, &make, &*bake))
         .made_from(BAKE_VERB, move |folders| {
             let found = seen.found();
             let same = folders.get(FOLDER_STEP) == Some(found.folder.as_path());
             Some(Digest(found.fingerprint.filter(|_| same)?).hex())
-        });
+        })
+        .stocks(BAKE_VERB, move |folders| stocks(folders, kept.clone()));
     let choices = user.map(|dir| dir.join(CHOICES_FILE));
     (SetupPlan { steps, places: places(candidates), verbs, choices, faults, again, ..SetupPlan::default() }, prepared)
 }
