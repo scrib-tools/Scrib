@@ -78,7 +78,6 @@ const RESIZED: &[KnownResized] = &[
 
 /// As above, on the smallest screen. A larger interface is 107 % at most there.
 const RESIZED_SMALLEST: &[KnownResized] = &[
-    ("craft", "sf-craft-text", 150, 150, Long), // the right column is fuller than the window is high
     ("main menu classic", "sf-main-menu-entry", 150, 150, Long), // long entries on 1200x675 px; whole at 100 %
 ];
 
