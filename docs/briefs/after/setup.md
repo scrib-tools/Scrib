@@ -6,25 +6,28 @@
 - `sf_mods::ModList` (`list.rs`): switches, order, who wins a file, needs, refusals, `add_mods`. `cargo test -p sf_mods tests_list`.
 - Parts as data: `sf_ui/src/setup_parts.rs`; the wiki's setup part says how.
 - The page: `sf_ui_screens/src/start_page.rs` (model, buttons, focus), `start_page_view.rs` (nodes, systems), `start_mods.rs`, `start_labels.rs`; Home, Details, Mods. `StartPage::new(model)` on a
-  root with the screen `start`; presses come as `StartPageEvent`. `cargo test -p sf_ui_screens tests_start`. No legend list for the pad yet (`legend.rs`), as with the old setup screen.
+  root with the screen `start`; presses come as `StartPageEvent`. `cargo test -p sf_ui_screens tests_start`. No pad legend yet (`legend.rs`).
+- The test scene: `cargo run -p sf_ui_screens --example start_page` (Insert: six states; `cargo test` with the same words). Check UI-START.
 
 **Next, in this order:**
-1. **The test scene (slice 2c, not begun).** Smallest way found: an example of `sf_ui_screens` (`examples/start_page.rs`, set up as `examples/screens.rs`) with `sf_scenekit_bevy` and `sf_scenekit` as
-   dev-dependencies (then `cargo hakari generate --diff`; cargo-hakari is not installed here). Insert `ActiveKit` with a `Kit::parse`d text file beside the example, one `Choice` row bound to an
-   action (`KitAppExt::kit_action` gets the index, `kit_value` shows it). States: first time, preparing (progress that moves), a part left for later, a part failed, a mod added, everything
-   ready. The demo answers the events itself (switch, move, save, leave). The panel opens with Ctrl+Backspace by default (`scenekit.open_key`); the example sets it to Insert. Made-up parts: `demo/sizes.rs` `start`.
-   Its screen record is there too (`MORE_SCREENS`, `sizes::registry()`). Entry in `bevyrrowind/docs/visual-checks/player-ui.md`.
-2. **The game's parts:** `parts` in `setup_steps.ron`; in `bake.rs` `begin_work` / `end_work` around each chain and `failed(step, line)` for each product that failed; `SetupVerbs::stocks`
-   from `Store::load_manifest` grouped by step.
+1. **The game's parts** (nothing written yet):
+   - `bake.rs` `run`: a guard per chain, `begin_work`, and `end_work` in its `Drop`. Rocks, map and water get one each inside their shared chain, furniture and lamps too inside "actors". The stages `content` and
+     `models` go to a part; `places`, `distance`, `finish` to none.
+   - `failed`: every line `run` prints as failed or puts in `errors`, not only the first ten, without `ROLES_STEP`; also the map's and the waters' "not baked". A step no part has becomes an issue (`setup/parts.rs`).
+   - Sizes: the file's length (as stored, often compressed) needs no reading. `Store::gc` walks `objects/` with `metadata()`; do the same. Time 100,000 files: `SetupRun::start` looks on the calling thread.
+   - The test: `Machine` in `first_start_tests.rs` has an empty `Morrowind.esm` that `load_content` reads. Try `run` itself on it, untried: `Progress::works()` has the chains. Clones of a `Baker` share their register, but
+     nothing lists it yet. The map and the waters have bakers of their own; `early::LATER` names the map's steps.
+   - `can_wait`: far, rocks, map, water. See first whether the game reads the rock libraries (`sf_rockgen` `placed.rs`), else `without` says nothing true.
+2. **For row 5 to decide:** "Save and play" with mods that need preparing. The example prepares, then plays.
 3. **Leave for later.** Only what lies behind `mw_bake::early::may_start` can wait: far, rocks, map, water (`early::LATER`). `run` in `mw_boot_bevy/src/bake.rs` skips those chains; `ended()`
    panics on an empty cell, so their results become optional. `save_early` already lists the old products; the end must keep them and write neither the finish nor the fingerprint. The parts
-   before that point belong together: preparing one runs them all. Nothing sets `PartState::Left` yet.
+   before that point are prepared together. Nothing sets `PartState::Left` yet.
 4. **Prepare again** for one part: `Store::verify` its products, drop the broken ones, then 3. Today a damaged file is not noticed.
-   3 and 4 can destroy data: tests on a made-up store first, then one review by a fresh agent.
-5. **The switch**, off, and the game: `apps/bevyrrowind/src/main.rs` `start`, `setup_window.rs`, `first_start.rs`. With it on the page opens at every start. The host maps `ModRow` to `StartMod`
+   3 and 4 can destroy data: tests on a made-up store, then one review.
+5. **The switch**, off, and the game: `apps/bevyrrowind/src/main.rs` `start`, `setup_window.rs`, `first_start.rs`. On: the page opens at every start. The host maps `ModRow` to `StartMod`
    (names for ids) and `SetupRun::parts` to the model (clocks in whole seconds, texts translated). `mw`, `morrowind-data`, `morrowind-weather` and `morrowind.esm` are the `fixed` ones of `ModList`.
-   "Add mods" can open today's `SetupScreen` with a `SetupFolderPage`. The mods folder is watched, 600 ms to settle (Hookshot). Then the texts `setup-*` of `bevyrrowind.ftl` rewritten by row 3 of the order.
+   "Add mods" can open today's `SetupScreen` with a `SetupFolderPage`. The mods folder is watched, 600 ms to settle. Then the texts `setup-*` by row 3 of the order.
 
-**Known limits:** a folder without `mod.toml` (most old Morrowind mods) is not a mod for `add_mods`. The fingerprint says only that something changed, so after a mod is switched every part reads "to check".
+**Known limits:** a folder without `mod.toml` (most old Morrowind mods) is not a mod for `add_mods`. The fingerprint says only that something changed: after a mod is switched every part is "to check".
 
-**Lines for the shared files:** CHANGELOG: "Start page: Play, the parts of the preparation and the mods on one screen (`sf_ui_screens` `StartPage`), not opened by the game yet."
+**Lines for the shared files:** `visual-checks.md`: `UI-START | awaiting owner | [player-ui](visual-checks/player-ui.md) | Start page: six states on the panel; example start_page (2026-12-24)`. CHANGELOG: "Start page: Play, the parts of the preparation and the mods on one screen (`sf_ui_screens` `StartPage`), not opened by the game yet."
