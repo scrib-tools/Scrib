@@ -13,12 +13,22 @@ the main menu `modern`, whose automatic background never enlarges the small vide
 - **The ground** was too light: Bevy mixes light, not colour values. `--quiet-ground`, `--quiet-raised`, `--quiet-hover` are set for that.
 - **The main menu** in `quiet/menu.css`: the edge of the grid, the three text sizes, the accent only for the focus.
 
+**New, 2026-12-25 05:20:**
+- **Sounds and the way in for every screen** (`sf_ui_screens/src/feel.rs`; rows `screen.*` of `ui.feel`; `ui-style.md` "Motion and sound"). No screen needs to do
+  anything: moving, choosing, going back and a refusal are told by the shared layer, the body of `kit::full_screen` glides in. A screen without the grid puts `ScreenBody`
+  on its root. The sounds are the original's one click, quieter for moving and going back. **Nobody has heard them**: the loudness is a guess.
+- **The main menu, looked at in every state** (pictures: rest, hover, click, keys, pad, long, 1280x720, text at 75 and 150 %). Repaired: an entry that is off looked like
+  the others; the game's name was smaller than the entries and out of line with them. `findings.tsv` is empty.
+  Taken from others (opened in this run): OpenMW `mwgui/mainmenu.cpp` and Skyrim (notes of `jjgroenendijk/opensky`): Load and Continue only when there is a save, a question
+  before Quit; Skyrim (measured in `jtattersall09403/skyrim-argonia`): the chosen entry is the light one, the others grey. No source on Red Dead Redemption 2, The Witcher 3 or
+  Baldur's Gate 3 could be opened: their hosts are blocked here.
+
 ## Next, in this order
-1. **The main menu**, steps 1 to 3 of `UI-PASS.md`: not done as a player would (every state, sources of two or three games). Only pictures of `rest`, `click`, 720 and 1440 lines were looked at.
-2. The way in and out of a screen (at most 0.2 s, none with "Reduce motion"), and the sounds (move, choose, back, refused).
-3. A row with a small picture at its start; a large picture beside a title (asked by `magic`).
-4. The footers of the bag, the worn view and the crate draw their own hints: these cannot be clicked. `LegendKey` on a hint's root does it.
-5. The pull request from `claude/ui` into `main`, one CI run per merge round. **None is open yet.**
+1. The pull request from `claude/ui` into `main`. **None is open.** The coordination runs CI by hand on `ci/ui1` (run 51673228577): read its verdict first, repair what is red.
+2. A row with a small picture at its start; a large picture beside a title (asked by `magic`).
+3. The footers of the bag, the worn view and the crate draw their own hints: these cannot be clicked. `LegendKey` on a hint's root does it.
+4. The lanes' own workarounds for `kit::row` (`flex_grow: 1`, `flex_basis: 0` in `dialogue.rs`, `rest_screen.rs`, `list_screen.rs`) can go: the kit has it.
+5. A shadow or a plate for text over the open world, as a token (asked by `hud`).
 
 The cloud can draw: `apt-get update`, then `apt-get install mesa-vulkan-drivers libwayland-dev libasound2-dev libudev-dev libxkbcommon-dev` (the last four also to compile at
 all). The picture command: `docs/briefs/ui/pictures.md`.
