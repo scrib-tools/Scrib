@@ -159,8 +159,8 @@ pub(super) fn spawn(commands: &mut Commands, screen: Entity, layout: JournalLayo
         if side == 0 {
             index = commands.spawn((part("sf-journal-leaf-list"), Node { row_gap: Val::Px(6.0), ..body(Display::None) }, ChildOf(leaf))).id();
         }
-        // Its height is the same with and without the Follow button, so that one moves no line of the page.
-        let foot = Node { height: text_px(FOOT_PX), flex_shrink: 0.0, align_items: AlignItems::End, column_gap: Val::Px(8.0), ..Node::default() };
+        // As high with the Follow button as without it, so that one moves no line of the page; higher only for words that need two lines.
+        let foot = Node { min_height: text_px(FOOT_PX), flex_shrink: 0.0, align_items: AlignItems::End, column_gap: Val::Px(8.0), ..Node::default() };
         feet[side] = commands.spawn((part("sf-journal-foot"), foot, ChildOf(leaf))).id();
     }
     // The corners turn the pages; each number stands beside its corner.
@@ -169,13 +169,13 @@ pub(super) fn spawn(commands: &mut Commands, screen: Entity, layout: JournalLayo
         commands.spawn((part("sf-journal-page-number"), Text::new(""), colors.font(1.0), TextColor(colors.text), node, ChildOf(foot))).id()
     };
     let (prev, _) = spawn_button(commands, Some(feet[0]), "sf-reader-prev", labels.prev.clone(), colors);
-    commands.entity(prev).insert(JournalButton(JournalIntent::Prev));
+    commands.entity(prev).insert(JournalButton(JournalIntent::Prev)).entry::<Node>().and_modify(|mut n| n.flex_shrink = 1.0);
     numbers[0] = number(commands, feet[0], UiRect::ZERO);
     let (track, _) = spawn_button(commands, Some(feet[1]), "sf-journal-track", "", colors);
     commands.entity(track).entry::<Node>().and_modify(|mut n| (n.display, n.flex_shrink) = (Display::None, 1.0));
     numbers[1] = number(commands, feet[1], UiRect::left(Val::Auto));
     let (next, _) = spawn_button(commands, Some(feet[1]), "sf-reader-next", labels.next.clone(), colors);
-    commands.entity(next).insert((JournalButton(JournalIntent::Next), UiDefaultFocus));
+    commands.entity(next).insert((JournalButton(JournalIntent::Next), UiDefaultFocus)).entry::<Node>().and_modify(|mut n| n.flex_shrink = 1.0);
 
     let row = |gap| Node { flex_wrap: FlexWrap::Wrap, flex_shrink: 0.0, column_gap: Val::Px(gap), ..Node::default() };
     let filters = commands.spawn((part("sf-journal-filters"), row(4.0), ChildOf(index))).id();
@@ -244,7 +244,7 @@ impl BookParts {
     }
 
     /// The left leaf shows the list or a page, and the ribbon of what is open is marked.
-    pub(super) fn sync(&mut self, commands: &mut Commands, ui: &JournalUi, labels: &ScreenLabels, left_body: Entity, nodes: &mut Query<&mut Node>) {
+    pub(super) fn sync(&mut self, commands: &mut Commands, ui: &mut JournalUi, labels: &ScreenLabels, left_body: Entity, nodes: &mut Query<&mut Node>) {
         for (entity, shown) in [(self.index, ui.list_open), (left_body, !ui.list_open)] {
             if let Ok(mut node) = nodes.get_mut(entity) {
                 show(&mut node, shown);

@@ -193,7 +193,10 @@ fn the_screens_of_the_check_wear_the_shipped_sheet() {
         let mut texts = app.world_mut().query_filtered::<&TextFont, With<Text>>();
         let fonts: Vec<&TextFont> = texts.iter(app.world()).collect();
         assert!(fonts.len() > 10, "{}", fonts.len());
-        assert!(fonts.iter().all(|f| f.font != FontSource::default() && f.font_size == FontSize::Px(30.0)), "{theme}");
+        // The screen's own words, and the page's: 2.2 % of the screen's height, half as large again.
+        let sizes = [FontSize::Px(30.0), FontSize::Vh(2.2 * 1.5)];
+        assert!(fonts.iter().all(|f| f.font != FontSource::default() && sizes.contains(&f.font_size)), "{theme}: {:?}", fonts.iter().map(|f| f.font_size).collect::<Vec<_>>());
+        assert!(sizes.iter().all(|s| fonts.iter().any(|f| f.font_size == *s)), "{theme}");
         let issues = &app.world().resource::<UiCssReport>().issues;
         assert!(issues.is_empty(), "{issues:?}");
     }

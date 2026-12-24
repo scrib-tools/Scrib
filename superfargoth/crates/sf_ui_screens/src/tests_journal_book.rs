@@ -433,9 +433,6 @@ fn the_book_works_with_keys_and_with_a_pad() {
     }
 }
 
-/// What a page of 920 x 640 has no room for: the node, the smallest text size (percent) it shows at, whether only in long words.
-const KNOWN: &[(&str, u16, bool)] = &[("sf-journal-track", 125, true)]; // the foot is one line; beside the number and Next a wordy Follow takes two
-
 #[test]
 fn no_text_is_clipped_in_the_book() {
     let mut wrong = Vec::new();
@@ -447,7 +444,7 @@ fn no_text_is_clipped_in_the_book() {
             let mut labels = held.app.world_mut().resource_mut::<ScreenLabels>();
             (labels.track, labels.active, labels.finished) = (LONG_BUTTON.into(), LONG_BUTTON.into(), LONG_BUTTON.into());
         }
-        for text in [75, 100, 125, 150] {
+        for text in [75_u16, 100, 125, 150] {
             held.app.world_mut().resource_mut::<UiSettings>().text_scale = f32::from(text) / 100.0;
             held.frames(8);
             let topic = BookContent::Topic(RecordId::new("amber"));
@@ -458,9 +455,7 @@ fn no_text_is_clipped_in_the_book() {
                 let screen = held.px();
                 assert!(shown_texts(held.app.world_mut()).len() > 5);
                 for f in clip_faults(held.app.world_mut(), screen) {
-                    if !KNOWN.iter().any(|k| k.0 == f.node && text >= k.1 && (long || !k.2)) {
-                        wrong.push(format!("text {text} %, interface {ui_scale}, long {long}: {} {:?} by {} in {}: {:?}", f.node, f.kind, f.over, f.inside, f.words));
-                    }
+                    wrong.push(format!("text {text} %, interface {ui_scale}, long {long}: {} {:?} by {} in {}: {:?}", f.node, f.kind, f.over, f.inside, f.words));
                 }
             }
         }

@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use bevy::camera::{ComputedCameraValues, RenderTargetInfo, Viewport};
 use bevy::prelude::*;
-use bevy::text::{ComputedTextBlock, FontSize, FontSource, TextSpan};
+use bevy::text::{ComputedTextBlock, FontSource, RemSize, TextSpan};
 use bevy::time::TimeUpdateStrategy;
 use bevy_enhanced_input::prelude::EnhancedInputPlugin;
 use sf_tunables::SetBy;
@@ -90,12 +90,12 @@ fn views_when_drawn(app: &mut App, reader: Entity, px: f32) -> usize {
     for _ in 0..1000 {
         app.update();
         let mut runs = app.world_mut().query_filtered::<&TextFont, (With<TextSpan>, Without<ReaderFragment>)>();
-        let themed = runs.iter(app.world()).all(|f| (f.font_size.eval(TARGET.as_vec2(), bevy::text::RemSize::default()) - px).abs() < 0.01 && f.font != FontSource::default());
+        let themed = runs.iter(app.world()).all(|f| (f.font_size.eval(TARGET.as_vec2(), RemSize::default()) - px).abs() < 0.01 && f.font != FontSource::default());
         seen = texts(app);
         if themed && !seen.is_empty() && seen.iter().all(fits) {
             let state = app.world().get::<ReaderState>(reader).unwrap();
             let pagination = state.pagination().unwrap();
-            let (filled, page): (f32, f32) = (pagination.pages()[0].items.iter().map(|i| i.height).sum(), pagination.format().height);
+            let (filled, page): (f32, f32) = (pagination.pages()[0].items.iter().map(|i| i.height).sum(), pagination.format().height.unwrap());
             assert!(filled <= page && filled > page * 0.75, "{px}: {filled} of {page} px");
             return state.view_count();
         }
