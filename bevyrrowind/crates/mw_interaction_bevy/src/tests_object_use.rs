@@ -81,7 +81,7 @@ fn the_shipped_map_and_journal_are_held_by_their_two_short_edges_from_behind() {
     apply(&mut db);
     let app = rebuilt(&db);
     let table = app.world().resource::<ObjectUseData>().table().clone();
-    for (name, half) in [("map.read", Vec3::new(0.3, 0.0, 0.21)), ("book.hold_open", Vec3::new(0.23, 0.0, 0.16))] {
+    for (name, half) in [("map.read", Vec3::new(0.3, 0.0, 0.21)), ("book.hold_open", Vec3::new(0.23, 0.0, 0.16)), ("map.read", Vec3::new(0.15, 0.0, 0.19))] {
         let u = table.get(&RecordId::new(name)).expect(name);
         let class = table.class(&u.class).expect("its class");
         assert!(matches!(&u.prop_motion, PropMotion::BeforeBody { point, at } if table.frames[SKELETON].points.contains_key(point) && at.translation.z > 0.0));

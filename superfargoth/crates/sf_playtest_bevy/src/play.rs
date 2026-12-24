@@ -1,6 +1,8 @@
 //! A playthrough from its start to its result, without a window and as fast as it goes.
 
+use std::any::Any;
 use std::fmt;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -11,6 +13,7 @@ use log::warn;
 use sf_action::Tick;
 use sf_playtest::{About, Difference, EventLog, Failure, Frames, Playthrough, Skill, Start, State, Travel};
 
+use crate::verbs::fights;
 use crate::{Playtest, begin};
 
 /// More updates than ticks, once the limits of all steps are through, before the player's clock counts as standing still.
@@ -18,7 +21,10 @@ const SPARE: u64 = 600; // tunables: const (ten seconds; a run makes one tick pe
 /// Between two looks at a host that loads.
 const NAP: Duration = Duration::from_millis(2); // tunables: const (the disk's threads get the machine)
 /// A host that loads longer than this never will.
-const LOADS_MOST: Duration = Duration::from_secs(600); // tunables: const (a stop for a run nobody watches)
+pub const LOADS_MOST: Duration = Duration::from_secs(600); // tunables: const (a stop for a run nobody watches)
+
+/// How often a host that loads says what it waits for.
+const TELLS: Duration = Duration::from_secs(10); // tunables: const (a line in a developer's log)
 
 /// One life of a game on one user's folder: [`Play::run`] asks for a fresh one per run. A closure that builds the app is one.
 pub trait Host {
@@ -33,6 +39,16 @@ pub trait Host {
     /// for a loading screen; the game's goes on.
     fn loads(&self, _: &World) -> bool {
         false
+    }
+
+    /// What it waits for while it [`Self::loads`], for the log and the page of a run that ends there.
+    fn waits_for(&self, _: &World) -> String {
+        "it does not say for what".to_owned()
+    }
+
+    /// Panics so far in this process, on any thread: one on a background thread never reaches the runner.
+    fn panics(&self) -> u64 {
+        0
     }
 
     /// The game of a playthrough that passed, for the next one ([`batch`]): at its start again, as for a new player, with nothing kept of
@@ -108,12 +124,15 @@ pub enum Outcome {
         /// Where the logs of the two part.
         parts: Option<Difference>,
     },
+    /// The game broke off with this message. Not played again: there is no log to compare.
+    Panics(String),
 }
 
 impl fmt::Display for Outcome {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Passed => write!(f, "passed"),
+            Self::Panics(why) => write!(f, "the game panics: {why}"),
             Self::Fails(failure) => write!(f, "fails, twice the same: {failure}"),
             Self::NotRepeatable { first, then, parts } => {
                 write!(f, "does not repeat: first {first}; with the same seed ")?;
@@ -143,20 +162,31 @@ impl Play<'_> {
         begin(app.world_mut(), self.play, self.skill)?;
         let mut left = self.play.steps.iter().map(|s| u64::from(s.limit) + 1).sum::<u64>() + SPARE;
         let mut loads_since = None;
+        let mut told = Duration::ZERO;
+        let panics = host.panics();
         let from = app.world().resource::<Playtest>().sight.tick;
         while *app.world().resource::<Playtest>().state() == State::Running {
             let loads = host.loads(app.world());
             app.world_mut().resource_mut::<Playtest>().waits = loads;
             app.update();
-            let mut test = app.world_mut().resource_mut::<Playtest>();
+            if host.panics() > panics {
+                app.world_mut().resource_mut::<Playtest>().give_up("something in the game panicked on another thread: see the log");
+                break;
+            }
             if loads {
-                if loads_since.get_or_insert_with(Instant::now).elapsed() > LOADS_MOST {
-                    test.give_up("the game loads and loads");
+                let since = loads_since.get_or_insert_with(Instant::now).elapsed();
+                if since > LOADS_MOST {
+                    let why = format!("the game loads and loads: {}", host.waits_for(app.world()));
+                    app.world_mut().resource_mut::<Playtest>().give_up(&why);
+                } else if since > told + TELLS {
+                    told = since;
+                    warn!("playtest: loading for {} s: {}", since.as_secs(), host.waits_for(app.world()));
                 }
                 std::thread::sleep(NAP);
                 continue;
             }
-            (loads_since, left) = (None, left - 1);
+            (loads_since, told, left) = (None, Duration::ZERO, left - 1);
+            let mut test = app.world_mut().resource_mut::<Playtest>();
             if left == 0 {
                 test.give_up("the player's clock stands still");
             }
@@ -282,33 +312,40 @@ impl fmt::Display for Line {
             write!(f, ", by jumps")?;
         }
         write!(f, " ({} ticks, {:.1} s)", self.ticks, self.took.as_secs_f64())?;
+        if self.after.is_empty() {
+            return Ok(());
+        }
         match &self.outcome {
-            Ok(Outcome::NotRepeatable { .. }) if !self.after.is_empty() => write!(f, "; the first run came after {} in the same game, the second was alone", self.after.join(", ")),
+            // What another left behind may have helped it as well.
+            Ok(Outcome::Passed | Outcome::Panics(_)) => write!(f, "; in one game after {}", self.after.join(", ")),
+            Ok(Outcome::NotRepeatable { .. }) => write!(f, "; the first run came after {} in the same game, the second was alone", self.after.join(", ")),
             _ => Ok(()),
         }
     }
 }
 
+/// What a panic said.
+fn said(panic: &(dyn Any + Send)) -> String {
+    let text = panic.downcast_ref::<String>().map(String::as_str).or_else(|| panic.downcast_ref::<&str>().copied());
+    text.unwrap_or("without a word").to_owned()
+}
+
 /// Plays one after the other, as [`Play::run`] does each, and tells `told` the line of each as soon as it is known. While they pass and begin in
-/// the same place they share one life of the game ([`Host::back`]); after a red one the next begins in a fresh one, and what can't be played does not stop the others.
-pub fn batch<H: Host>(plays: &[Listed], reports: &Path, after: u32, mut host: impl FnMut(&Playthrough) -> H, mut told: impl FnMut(&Line)) -> Vec<Line> {
+/// the same place they share one life of the game ([`Host::back`]); after a red one the next begins in a fresh one, and what can't be played, or panics, does not stop the others.
+/// One with a real fight ([`fights`]) begins in a fresh one too, so that it goes as it does alone. `alone`: all do, which shows whether a green one leans on those before it.
+pub fn batch<H: Host>(plays: &[Listed], reports: &Path, after: u32, alone: bool, mut host: impl FnMut(&Playthrough) -> H, mut told: impl FnMut(&Line)) -> Vec<Line> {
     let mut lines = Vec::new();
-    // The game as the last one left it, where that began, and who has played in it.
-    let mut kept: Option<(H, App, Start, Vec<String>)> = None;
-    for (name, files) in plays {
+    // The next one may play in the game of one that began at `start`.
+    let shares = |next: Option<&Listed>, start: &Start| !alone && matches!(next, Some((_, Ok((play, _)))) if play.start == *start && !play.steps.iter().any(fights));
+    // The game at its start again, and who has played in it.
+    let mut kept: Option<(H, App, Vec<String>)> = None;
+    for (at, (name, files)) in plays.iter().enumerate() {
         let since = Instant::now();
         let (mut ticks, mut before) = (0, Vec::new());
-        let outcome = files.clone().and_then(|(play, skill)| {
+        let mut play_it = |(play, skill): (Playthrough, Skill)| {
             let todo = Play { name, play: &play, skill: &skill, reports, after };
             todo.forget();
-            let again = kept.take().filter(|(_, _, start, _)| *start == play.start).and_then(|(mut host, app, _, played)| match host.back(app) {
-                Ok(app) => Some((host, app, played)),
-                Err(e) => {
-                    warn!("playtest: a fresh game for {name}: {e}");
-                    None
-                }
-            });
-            let (mut life, app, mut played) = if let Some(again) = again {
+            let (mut life, app, mut played) = if let Some(again) = kept.take() {
                 again
             } else {
                 let mut life = host(&play);
@@ -318,15 +355,21 @@ pub fn batch<H: Host>(plays: &[Listed], reports: &Path, after: u32, mut host: im
             before.clone_from(&played);
             let (run, left) = todo.play_in(app, &mut life)?;
             ticks = run.ticks;
-            if let Some(app) = left.filter(|_| run.state == State::Passed) {
+            if let Some(app) = left.filter(|_| run.state == State::Passed && shares(plays.get(at + 1), &play.start)) {
                 played.push(name.clone());
-                kept = Some((life, app, play.start.clone(), played));
+                // Still this one's: a panic of its world on the way out is not the next one's.
+                match life.back(app) {
+                    Ok(app) => kept = Some((life, app, played)),
+                    Err(e) => warn!("playtest: a fresh game after {name}: {e}"),
+                }
             } else {
                 // Its files are closed before the next life of the game.
                 drop(life);
             }
             Ok(todo.settle(run, || host(&play))?.0)
-        });
+        };
+        // The app it broke in is gone with it; the next begins in a fresh one.
+        let outcome = files.clone().and_then(|files| catch_unwind(AssertUnwindSafe(|| play_it(files))).unwrap_or_else(|panic| Ok(Outcome::Panics(said(&*panic)))));
         let jumps = files.as_ref().is_ok_and(|(play, _)| play.travel == Travel::Jump);
         let line = Line { name: name.clone(), outcome, ticks, took: since.elapsed(), jumps, after: before };
         told(&line);

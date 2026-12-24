@@ -39,6 +39,19 @@ impl<'s, R> Chain<'s, R> {
     }
 }
 
+impl<'s> Chain<'s> {
+    /// Left undone when `stopped` says so at its turn; the chains after it take theirs. For a `stopped` that never goes back.
+    #[must_use]
+    pub fn unless(self, stopped: impl Fn() -> bool + Send + 's) -> Self {
+        let Self { name, after, work } = self;
+        Self::new(name, after, move || {
+            if !stopped() {
+                work();
+            }
+        })
+    }
+}
+
 /// When a chain ran, counted from the start of the call.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChainTime {

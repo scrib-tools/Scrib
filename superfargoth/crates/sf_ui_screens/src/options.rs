@@ -2,7 +2,8 @@
 //! registry's `ui.setting` records: [`OptionsModel::from_settings`] groups them into pages (the
 //! record's `page`, else the owning mod's id; in the order of the `ui.option_page` records, then
 //! those without one in first-definition order), each row a toggle, a choice or a slider (int or float) at the
-//! store's current value. Text settings have no editor here and are left out.
+//! store's current value, or an action: a row without a value, whose activation goes out as [`OptionsChange::Activate`].
+//! Text settings have no editor here and are left out.
 //!
 //! A row that acts at once is not applied here: a change updates the row it shows and goes out as an
 //! [`OptionsEvent`] ([`OptionsChange::Set`]); the app writes the store (`UiSettingsStore`),
@@ -25,7 +26,7 @@
 //! (while enabled), Apply and Revert (while a row is staged) and Back (no wrap); left and right change the focused row (a toggle flips, a choice cycles, a slider
 //! steps, clamped to its range; a preset driver's `custom` option, [`sf_ui::CUSTOM_LEVEL`], is
 //! derived, so it is shown but stepped over); confirm or a click flips a toggle and cycles a
-//! choice forward; the arrow buttons step; tab prev / next (Q / E, the triggers) switch pages, wrapping. A
+//! choice forward, and activates an action; the arrow buttons step; tab prev / next (Q / E, the triggers) switch pages, wrapping. A
 //! disabled row (its record's `enabled_if` fails, or the app sets `enabled = false`) is shown
 //! greyed and skipped.
 //!
@@ -103,6 +104,9 @@ pub const OPTIONS_FRAME: WindowFrame =
 /// one line, so a value change never resizes its row.
 const VALUE_WIDTH: f32 = 160.0; // tunables: const (UI layout width, px)
 
+/// The room a row's label asks for beside the controls (px); with less left, the controls go on a line below it.
+const LABEL_WIDTH: f32 = 160.0; // tunables: const (UI layout width, px)
+
 /// How a row edits its value.
 #[derive(Clone, Debug, PartialEq)]
 pub enum OptionKind {
@@ -119,6 +123,8 @@ pub enum OptionKind {
         max: f64,
         step: f64,
     },
+    /// No value: activating the row is all it does.
+    Action,
 }
 
 /// One setting as the screen shows it.
@@ -216,7 +222,7 @@ impl OptionRow {
                 let next = (min + n * step).clamp(*min, *max);
                 Some(SettingValue::Float((next * 1e9).round() / 1e9))
             }
-            OptionKind::Toggle | OptionKind::Choice(_) => None,
+            OptionKind::Toggle | OptionKind::Choice(_) | OptionKind::Action => None,
         }
     }
 
@@ -259,6 +265,7 @@ impl OptionRow {
 
     fn format(&self, value: &SettingValue, labels: &ScreenLabels) -> String {
         match (&self.kind, value) {
+            (OptionKind::Action, _) => String::new(),
             (OptionKind::Toggle, SettingValue::Bool(on)) => {
                 if *on {
                     labels.on.clone()
@@ -315,6 +322,7 @@ impl OptionRow {
             OptionKind::Toggle => "toggle",
             OptionKind::Choice(_) => "choice",
             OptionKind::Int { .. } | OptionKind::Float { .. } => "slider",
+            OptionKind::Action => "action",
         }
     }
 }
@@ -469,7 +477,8 @@ impl OptionsModel {
                         SettingValue::Text(default.clone()),
                     )
                 }
-                SettingKind::Text { .. } | SettingKind::Action => continue,
+                SettingKind::Action => (OptionKind::Action, SettingValue::Bool(false)),
+                SettingKind::Text { .. } => continue,
             };
             let local = key.strip_prefix(&format!("{}.", def.owner)).unwrap_or(key);
             let value = store.and_then(|s| s.get(key)).unwrap_or(&default).clone();
@@ -522,7 +531,7 @@ impl OptionsModel {
         for page in &mut pages {
             page.rows.sort_by_key(|r| rules.get(&r.key).map(|rule| rule.rank));
         }
-        // Settings a condition reads that have no row (text settings, actions): their stored
+        // Settings a condition reads that have no row (text settings): their stored
         // value, as at build.
         let mut outside: Vec<(String, SettingValue)> = Vec::new();
         for rule in rules.values() {
@@ -738,6 +747,8 @@ pub enum OptionsChange {
     /// Reset page: these settings of the current page go back to their defaults (the screen
     /// already shows them); the app resets each in the store. Staged rows are not among them.
     Reset(Vec<String>),
+    /// An action's row was activated, by setting key; the app does what it stands for.
+    Activate(String),
     /// Open the keybinds screen.
     OpenKeybinds,
     /// The screen has closed.
@@ -981,9 +992,10 @@ pub enum OptionsPart {
 }
 
 /// The parts of a row whose content changes.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Default, Clone, Copy)]
 struct RowParts {
-    value: Entity,
+    /// None for an action.
+    value: Option<Entity>,
     /// Left, right (sliders and choices; a toggle has its checkbox instead).
     arrows: Option<[Entity; 2]>,
     /// A slider row's [`Slider`](bevy_ui_widgets::Slider) (also its [`StatBar`]) and thumb.
@@ -1040,7 +1052,11 @@ fn pane_text(row: Option<&OptionRow>, labels: &ScreenLabels) -> PaneText {
         } else {
             String::new()
         },
-        format!("{}: {}", labels.default, row.default_text(labels)),
+        if row.kind == OptionKind::Action {
+            String::new()
+        } else {
+            format!("{}: {}", labels.default, row.default_text(labels))
+        },
     ]
 }
 
@@ -1087,9 +1103,9 @@ impl OptionsParts {
         self.rows.get(&key.to_owned())
     }
 
-    /// A row's value text.
+    /// A row's value text (`None` for an action).
     pub fn value(&self, key: &str) -> Option<Entity> {
-        self.row_parts.get(key).map(|p| p.value)
+        self.row_parts.get(key).and_then(|p| p.value)
     }
 
     /// A row's left and right arrows (sliders and choices; `None` for a toggle).
@@ -1405,26 +1421,30 @@ fn spawn_pane(commands: &mut Commands, body: Entity, colors: &ScreenColors) -> O
     }
 }
 
-/// A row: label, left arrow, value (and a bar for sliders), right arrow.
+/// A row: label, left arrow, value (and a bar for sliders), right arrow; an action's is its label alone.
 fn spawn_row(
     commands: &mut Commands,
     row: &OptionRow,
     labels: &ScreenLabels,
     colors: &ScreenColors,
 ) -> (Entity, RowParts) {
-    let row_node = commands
-        .spawn((
-            button("sf-options-row", row.label.clone(), colors),
-            OptionsPart::Row(row.key.clone()),
-        ))
-        .insert(Node {
+    let (row_node, text) = spawn_button(commands, None, "sf-options-row", row.label.clone(), colors);
+    commands.entity(row_node).insert((
+        OptionsPart::Row(row.key.clone()),
+        Node {
             padding: UiRect::axes(Val::Px(8.0), Val::Px(4.0)),
             column_gap: Val::Px(16.0),
+            row_gap: Val::Px(4.0),
+            flex_wrap: FlexWrap::Wrap,
             align_items: AlignItems::Center,
             justify_content: JustifyContent::SpaceBetween,
             ..Node::default()
-        })
-        .id();
+        },
+    ));
+    if row.kind == OptionKind::Action {
+        return (row_node, RowParts::default());
+    }
+    commands.entity(text).insert(Node { flex_basis: text_px(LABEL_WIDTH), flex_grow: 1.0, ..Node::default() });
     // The label is the button's first child (relabelled in place); the controls follow it.
     let controls = commands
         .spawn((
@@ -1432,6 +1452,8 @@ fn spawn_row(
             Node {
                 column_gap: Val::Px(8.0),
                 align_items: AlignItems::Center,
+                // On a line of their own that is still too short, the slider gives way.
+                min_width: Val::Px(0.0),
                 ..Node::default()
             },
             ChildOf(row_node),
@@ -1458,13 +1480,7 @@ fn spawn_row(
             .id()
     });
     let less = checkbox.is_none().then(|| {
-        let (less, _) = spawn_button(
-            commands,
-            Some(controls),
-            "sf-options-less",
-            &labels.prev,
-            colors,
-        );
+        let (less, _) = spawn_button(commands, Some(controls), "sf-options-less", &labels.prev, colors);
         commands
             .entity(less)
             .insert(OptionsPart::Less(row.key.clone()));
@@ -1490,13 +1506,7 @@ fn spawn_row(
         made
     });
     let arrows = less.map(|less| {
-        let (more, _) = spawn_button(
-            commands,
-            Some(controls),
-            "sf-options-more",
-            &labels.next,
-            colors,
-        );
+        let (more, _) = spawn_button(commands, Some(controls), "sf-options-more", &labels.next, colors);
         commands
             .entity(more)
             .insert(OptionsPart::More(row.key.clone()));
@@ -1505,7 +1515,7 @@ fn spawn_row(
     (
         row_node,
         RowParts {
-            value,
+            value: Some(value),
             arrows,
             slider,
             checkbox,
@@ -1521,6 +1531,11 @@ type RowWidgets<'w, 's> = (
     Query<'w, 's, &'static mut Node>,
     Query<'w, 's, Has<Checked>, With<Checkbox>>,
 );
+
+/// Run condition: a setting changed, or one is on trial (its seconds show).
+pub(crate) fn store_moves(store: Option<Res<UiSettingsStore>>) -> bool {
+    store.is_some_and(|s| s.is_changed() || s.0.trial_left().is_some())
+}
 
 /// Model and page → tabs, rows (keyed by setting key), values, and focus. Writes only what
 /// changed.
@@ -1623,8 +1638,10 @@ pub(crate) fn sync_options(
                 let text = row.value_text(labels);
                 let flags = [row.enabled, row.staged()];
                 let was = parts.shown.get(&row.key).cloned();
-                if was.as_ref().map(|(t, _)| t) != Some(&text) {
-                    commands.entity(made.value).insert(Text::new(text.clone()));
+                if let Some(value) = made.value
+                    && was.as_ref().map(|(t, _)| t) != Some(&text)
+                {
+                    commands.entity(value).insert(Text::new(text.clone()));
                 }
                 // The widgets follow the model (a step, a flip, an app's new model).
                 if let (Some((slider, thumb)), Some((current, max)), Some((range, _, value))) =
@@ -1680,7 +1697,9 @@ pub(crate) fn sync_options(
                     relabel(&mut commands, entity, row.label.clone(), color);
                     let staged = row.enabled && row.staged();
                     let color = if staged { colors.new } else { color };
-                    commands.entity(made.value).insert(TextColor(color));
+                    if let Some(value) = made.value {
+                        commands.entity(value).insert(TextColor(color));
+                    }
                 }
                 parts.shown.insert(row.key.clone(), (text, flags));
             }
@@ -1688,8 +1707,8 @@ pub(crate) fn sync_options(
         }
 
         let left = store.as_ref().and_then(|s| s.0.trial_left());
-        if left.is_some() || screen.asking.is_some() {
-            screen.follow_trial(left);
+        if (left.is_some() || screen.asking.is_some()) && screen.bypass_change_detection().follow_trial(left) {
+            screen.set_changed();
         }
         // Focus: a stop of the current page, else its home.
         if !screen.stops().contains(&screen.focus) {
@@ -1925,11 +1944,12 @@ pub(crate) fn on_options_part(
         OptionsPart::Row(key) => {
             focus_row(&mut screen, key);
             // Confirm flips a toggle and cycles a choice; a slider steps with the arrows.
-            let pick = screen.rows().iter().any(|r| {
-                r.key == *key
-                    && !matches!(r.kind, OptionKind::Int { .. } | OptionKind::Float { .. })
-            });
-            if pick { screen.change(key, 1) } else { None }
+            let row = screen.rows().iter().find(|r| r.key == *key && r.enabled);
+            match row.map(|r| &r.kind) {
+                Some(OptionKind::Action) => Some(OptionsChange::Activate(key.clone())),
+                Some(OptionKind::Toggle | OptionKind::Choice(_)) => screen.change(key, 1),
+                _ => None,
+            }
         }
         OptionsPart::Less(key) => {
             focus_row(&mut screen, key);
