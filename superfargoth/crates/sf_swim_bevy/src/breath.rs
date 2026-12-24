@@ -32,10 +32,9 @@ use sf_tunables_bevy::TunablesAppExt;
 use sf_water::breath::{self, BreathInput, BreathParams, DAMAGE_PER_S, HOLD_S, REFILL_S, SUBMERGED_FRACTION};
 /// The breath rule's tunables (`swim.breath.*`), for the app's tunables catalog.
 pub use sf_water::breath::TUNABLES;
-use sf_world_bevy::ActiveWorldspace;
 
 use crate::swim::{InWater, capsule};
-use crate::{Bodies, SwimEffects, SwimSystems, SwimWater, immersion};
+use crate::{Bodies, SwimEffects, SwimSystems, SwimWater, Place, immersion};
 
 #[cfg(test)]
 #[path = "breath_tests.rs"]
@@ -162,7 +161,7 @@ impl Drowners<'_, '_> {
 fn breathe<W: SwimWater>(
     mut commands: Commands,
     water: Res<W>,
-    active: Res<ActiveWorldspace>,
+    place: Place,
     settings: Res<BreathSettings>,
     time: Res<Time>,
     drowners: Drowners,
@@ -172,7 +171,7 @@ fn breathe<W: SwimWater>(
     mut bodies: Query<(Entity, &ActionBody, Option<&mut Breath>)>,
     mut out: MessageWriter<Drowning>,
 ) {
-    let (query, ws) = (water.query(), water.worldspace(&active));
+    let (query, ws) = (water.query(), place.get());
     let dt = time.delta_secs();
     let p = &settings.params;
     let who: Vec<Entity> = match &in_water {

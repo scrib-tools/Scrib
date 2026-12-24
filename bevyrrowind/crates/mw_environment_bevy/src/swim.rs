@@ -10,19 +10,16 @@
 //!   reaches that share of its height, the same setting the nav bake's swim level uses
 //!   (`mw_bake/src/nav.rs`).
 
-use std::sync::LazyLock;
-
 use bevy_app::{App, FixedUpdate};
 use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::prelude::*;
 use mw_game_core::player::{HOST_KEY, PlayerBody, PlayerCharacter};
 use mw_world::ids;
 use sf_effects_bevy::sf_effects::EffectKey;
-use sf_swim_bevy::{SheetElsewhere, SwimEffects, SwimPlugin, SwimSystems, SwimWater};
+use sf_swim_bevy::{HomeWorldspace, SheetElsewhere, SwimEffects, SwimPlugin, SwimSystems};
 /// The swim systems' settings and tunables lists, for the app's tunables catalog.
 pub use sf_swim_bevy::swim::{SPEED_TUNABLES, STROKE_TUNABLES, SwimSettings, TUNABLES};
 use sf_tunables_bevy::{SetBy, Tunables};
-use sf_water::WaterQuery;
 use sf_water::swim::ENTER_FRACTION;
 use sf_world::WorldspaceId;
 use sf_world_bevy::ActiveWorldspace;
@@ -48,18 +45,6 @@ mod water_walk_tests;
 #[cfg(test)]
 #[path = "wading_tests.rs"]
 mod wading_tests;
-
-static EXTERIOR: LazyLock<WorldspaceId> = LazyLock::new(ids::exterior);
-
-impl SwimWater for Water {
-    fn query(&self) -> &dyn WaterQuery {
-        &self.world
-    }
-
-    fn worldspace<'a>(&'a self, active: &'a ActiveWorldspace) -> Option<&'a WorldspaceId> {
-        Some(active.0.as_ref().unwrap_or(&EXTERIOR))
-    }
-}
 
 /// The key of the effect `name` of the game's table.
 fn key(name: &str) -> EffectKey {
@@ -94,6 +79,7 @@ pub fn effects() -> SwimEffects {
 /// to `swim.enter_fraction`.
 pub(crate) fn add(app: &mut App, swim_height_scale: Option<f32>) {
     app.insert_resource(effects())
+        .insert_resource(HomeWorldspace(ids::exterior()))
         .add_plugins(SwimPlugin::<Water>::default())
         .configure_sets(FixedUpdate, SwimSystems::Swim.after(crate::water::step))
         .add_observer(link_body)

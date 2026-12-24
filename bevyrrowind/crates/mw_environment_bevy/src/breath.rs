@@ -19,7 +19,7 @@ use mw_game_core::player::PlayerBody;
 use sf_character_bevy::Character;
 /// The breath rule's settings, what it writes, and its tunables (`swim.breath.*`) for the app's tunables catalog.
 pub use sf_swim_bevy::breath::{Breath, BreathSettings, TUNABLES};
-use sf_swim_bevy::{BreathPlugin, Drowns};
+use sf_swim_bevy::{BreathPlugin, Drowns, HomeWorldspace};
 use sf_tunables_bevy::{SetBy, Tunables};
 use sf_water::breath::{DAMAGE_PER_S, HOLD_S, SUBMERGED_FRACTION};
 
@@ -47,6 +47,7 @@ pub(crate) struct BreathGmsts {
 /// Adds the engine's breath rule over [`Water`], who drowns, and applies the game settings on the `Mod` layer.
 pub(crate) fn add(app: &mut App, gmsts: BreathGmsts) {
     app.insert_resource(crate::swim::effects())
+        .insert_resource(HomeWorldspace(mw_world::ids::exterior()))
         .add_plugins(BreathPlugin::<Water>::default())
         .add_observer(mark_player)
         .add_observer(mark_character)

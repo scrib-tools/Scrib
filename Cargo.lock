@@ -5682,6 +5682,7 @@ dependencies = [
  "sf_water",
  "sf_water_bevy",
  "sf_water_fx_bevy",
+ "sf_water_host_bevy",
  "sf_weather",
  "sf_weather_bevy",
  "sf_world",
@@ -10105,6 +10106,8 @@ dependencies = [
  "sf_ui_screens",
  "sf_vfs",
  "sf_water",
+ "sf_water_bevy",
+ "sf_water_host_bevy",
  "sf_world",
  "sf_world_bevy",
  "tempfile",
@@ -11005,6 +11008,29 @@ dependencies = [
  "sf_water_bevy",
  "sf_world_bevy",
  "wgpu",
+ "workspace-hack",
+]
+
+[[package]]
+name = "sf_water_host_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_camera",
+ "bevy_ecs",
+ "bevy_log",
+ "bevy_math",
+ "bevy_time",
+ "bevy_transform",
+ "sf_buoyancy_bevy",
+ "sf_coords",
+ "sf_sky_bevy",
+ "sf_swim_bevy",
+ "sf_tunables_bevy",
+ "sf_water",
+ "sf_water_bevy",
+ "sf_world",
+ "sf_world_bevy",
  "workspace-hack",
 ]
 

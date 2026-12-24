@@ -36,10 +36,22 @@ mod testing;
 /// systems only read it.
 pub trait SwimWater: Resource {
     fn query(&self) -> &dyn WaterQuery;
+}
 
-    /// The worldspace the bodies are in, `None`: nowhere, everybody is dry. For a game that has one to fall back on while none is active.
-    fn worldspace<'a>(&'a self, active: &'a ActiveWorldspace) -> Option<&'a WorldspaceId> {
-        active.0.as_ref()
+/// The worldspace a game means while none is active. Without it nobody is anywhere then, and everybody is dry.
+#[derive(Resource, Clone, Debug, PartialEq, Eq)]
+pub struct HomeWorldspace(pub WorldspaceId);
+
+/// The worldspace the bodies are in.
+#[derive(bevy_ecs::system::SystemParam)]
+pub(crate) struct Place<'w> {
+    active: Res<'w, ActiveWorldspace>,
+    home: Option<Res<'w, HomeWorldspace>>,
+}
+
+impl Place<'_> {
+    pub(crate) fn get(&self) -> Option<&WorldspaceId> {
+        self.active.0.as_ref().or_else(|| self.home.as_ref().map(|h| &h.0))
     }
 }
 

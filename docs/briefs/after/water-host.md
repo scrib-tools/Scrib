@@ -1,7 +1,6 @@
 # Water host: a level's water, drawn and felt, is made by the engine
 
-Row `water-host` of `NEXT.md`, lane `answers`. Branch `claude/after-water-host`. **Claimed, nothing built yet:** the run that claimed it reached its context limit after the pause menu. Below is
-what it found by reading; nothing of it was compiled or run. The plan is a proposal.
+Row `water-host` of `NEXT.md`, lane `answers`. Branch `claude/after-water-host`. **Slice 1 (the pool) is written and compiles; its tests are running, clippy and the rest of the checks are not done.**
 
 ## First: merge, in this order
 1. `claude/after-menu-host` (holds `after-hosts`, `after-level-host`, `after-sample`).

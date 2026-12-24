@@ -6,6 +6,11 @@ The water surface drawn by `WaterPlugin`: GPU FFT ocean, clipmap, debug views, c
 
 ## How it works
 
+**Host** (`superfargoth/crates/sf_water_host_bevy/src/lib.rs`, both games): `add` = the query (`Water`) and the active worldspace's still pool (`Pools`),
+no renderer needed; `add_step` = its fixed step, only for water that moves; `add_drawn::<Camera>` = `WaterPlugin`, the live tunables (`tunables.rs`), the
+camera's medium, the cover feed, the sky's light. A game hands in its pools (level, look, extent), `HomeWorldspace`, `SeaPlace`, `WaterOrigin`. The sea, its
+bed, the shore bake and the optics are still the game's.
+
 **Water**: `WaterPlugin` (`sf_water_bevy/src/lib.rs:280`). The host supplies `OceanSpectrum`, `WaterFrame`, `WaterLook`,
 `WaterShoreInput`, `WaterRegionsInput`, `WaterQuality` and marks `WaterCamera`, `OceanSurface`, `WaterSurface`. GPU FFT
 cascades share `h0` with the CPU twin (`sf_water/src/twin.rs`, `spectrum.rs`): waves are a pure function of seed, inputs,
@@ -25,7 +30,7 @@ and the CPU query) adds three Gerstner trains rolling in along the baked shorewa
 sea state (W-GERSTNER; the shore field is `Rgba16Float`: distance, openness, direction), shoaling over the local bed slope β = depth / shore distance baked from the adapter's depths (W-GERSTNER-DEPTH, `ShoreField::bed_slope`, `shore.rs`: a second `R16Float` texture, clamped 0.02-0.3, the 1:20 `beach_slope` where unknown).  The shore foam band follows the local breaking energy (`ShoreWave::breaking`, W-FOAM-GATE), so calm and enclosed water has none. The sea follows the weather's 10 m mean
 wind (W-WIND, `sf_water/src/sea_wind.rs`): low-passed (30 s) and blended between two `h0` sets of one seed (6 s transitions, new
 `h0` on a worker thread), the CPU twin and shore waves blended alike; the exterior copies `WindField` into `WaterWind`. Morrowind wiring:
-`mw_environment_bevy/src/water.rs:141` (`add`; fixed-tick `step`, `bed`, `pools`, `sync`); `mw_water` gives bodies (sea at 0,
+`mw_environment_bevy/src/water.rs:141` (`add`; fixed-tick `step_sea`, then the host's `step`; `spawn_ocean`, `bed`, `shore_done`); `mw_water` gives bodies (sea at 0,
 interiors at `WHGT`), optics by region (`optics::*`), `SEA_FETCH_M` 20 km, shore settings. The live shore square
 (Swash port, `sf_shore`) replaces the query inside its cut: a coarse `surface` mip (`shore.readback_texels`) is read
 back each frame into `ShoreLevel` (`sf_shore::ShoreSurface`: height, depth, tilt normal, and from B1 the flow
@@ -42,7 +47,7 @@ flow are being rehosted as inputs of one water surface drawn by our clipmap (`wa
 Each still mesh body has a material of its own, uploaded and bound every frame: about 0.075 ms a frame each on a dev build (BG-542). A host that looks for its bodies must see parked ones too (`Allow<Disabled>`, BG-543).
 **Debug views** (`water.show`, dev; panel "Show only"): each part of the light alone, the largest part, `normals`, `rings and wakes` (only the reactive slope, weak ones turned up, dark = not simulated).
 
-**Carried foam** (FO-2, `water.foam.field`, on): the host hands the active worldspace's water over (`feed_cover`, `mw_environment_bevy/src/water.rs`); `sf_water_bevy/src/water_map.rs` keeps a map of it (level, depth, current, agitation)
+**Carried foam** (FO-2, `water.foam.field`, on): the host hands the active worldspace's water over (`feed_cover`, `sf_water_host_bevy/src/lib.rs`); `sf_water_bevy/src/water_map.rs` keeps a map of it (level, depth, current, agitation)
 under two camera-centred grids (0.25 m and 2 m texels, 512 px); `foam_field.rs` + `foam_field_pass.rs` run `water_foam_field.wesl` after the waves; `water_material.wesl` `carried_at` reads the result. Extra sources: `WaterFoamSources`, refilled every frame.
 **Whitecaps** (`water.whitecaps`, framework default on, off in the game's base mod until WA-47 passes; BG-325): the fold (Jacobian) of the *summed* cascades, not of each alone, is found after the FFT by `water_whitecaps.wesl` (`sf_water_bevy/src/whitecaps.rs`, GPU span `water_whitecaps`; CPU twin `sf_water/src/whitecaps.rs`) into one image read by the material (binding 133) and by `water_foam_field.wesl` (binding 6); tunables `water.whitecaps.threshold` 0.71, `.gain` 16, `.decay_s` 2.5, `water.choppiness` 0.8. Off = no pass, no read, whitecap 0. Bound in `mw_environment_bevy/src/water.rs` `bind_whitecaps`. Test scene `level-open-sea` (deep sea, no shore).
 

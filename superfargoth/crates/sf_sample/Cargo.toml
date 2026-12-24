@@ -61,6 +61,8 @@ sf_ui_css.workspace = true
 sf_ui_screens.workspace = true
 sf_vfs = { workspace = true, features = ["bevy"] }
 sf_water.workspace = true
+# A level's water: the query and the drawn pool.
+sf_water_host_bevy.workspace = true
 sf_world.workspace = true
 sf_world_bevy.workspace = true
 toml.workspace = true
@@ -71,6 +73,8 @@ workspace-hack.workspace = true
 sf_playtest.workspace = true
 sf_playtest_bevy.workspace = true
 sf_save.workspace = true
+# `WaterSurface`: what the pool is drawn from.
+sf_water_bevy.workspace = true
 tempfile.workspace = true
 
 [lints]

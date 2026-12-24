@@ -51,9 +51,8 @@ pub use sf_water::swim::TUNABLES;
 use sf_water::swim::{sunk, walk_floor};
 use sf_water::{Capsule, SwimMedium, SwimParams, WaterQuery, swim_medium};
 use sf_world::WorldspaceId;
-use sf_world_bevy::ActiveWorldspace;
 
-use crate::{Bodies, Sinks, SwimEffects, SwimSystems, SwimWater, immersion};
+use crate::{Bodies, Sinks, SwimEffects, SwimSystems, SwimWater, Place, immersion};
 
 #[cfg(test)]
 #[path = "swim_tests.rs"]
@@ -211,14 +210,14 @@ fn water_of(water: &dyn WaterQuery, ws: Option<&WorldspaceId>, settings: &SwimSe
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::type_complexity)] // system parameters
 pub(crate) fn swim<W: SwimWater>(
     water: Res<W>,
-    active: Res<ActiveWorldspace>,
+    place: Place,
     settings: Res<SwimSettings>,
     mut fx: BodyEffects,
     mut in_water: ResMut<InWater>,
     mut movers: Query<(Entity, &mut Mover, Has<ActionBody>, Has<Sinks>), Without<Dormant>>,
     bodies: Query<(Entity, &ActionBody)>,
 ) {
-    let (query, ws) = (water.query(), water.worldspace(&active));
+    let (query, ws) = (water.query(), place.get());
     fx.renew();
     in_water.0.clear();
     for (e, mut mover, led, sinks) in &mut movers {
@@ -265,12 +264,12 @@ pub(crate) fn swim<W: SwimWater>(
 #[allow(clippy::needless_pass_by_value)] // system parameters
 pub(crate) fn swim_bodies<W: SwimWater>(
     water: Res<W>,
-    active: Res<ActiveWorldspace>,
+    place: Place,
     settings: Res<SwimSettings>,
     mut fx: BodyEffects,
     mut bodies: Query<(Entity, &mut ActionBody, Has<Sinks>)>,
 ) {
-    let (query, ws) = (water.query(), water.worldspace(&active));
+    let (query, ws) = (water.query(), place.get());
     fx.renew();
     for (entity, mut body, sinks) in &mut bodies {
         let Spelled { walks, stroke } = fx.of(entity);

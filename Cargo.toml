@@ -331,6 +331,7 @@ sf_view_picture_bevy = { path = "superfargoth/crates/sf_view_picture_bevy", vers
 sf_video = { path = "superfargoth/crates/sf_video", version = "0.1.0" }
 sf_video_bevy = { path = "superfargoth/crates/sf_video_bevy", version = "0.1.0" }
 sf_water = { path = "superfargoth/crates/sf_water", version = "0.1.0" }
+sf_water_host_bevy = { path = "superfargoth/crates/sf_water_host_bevy", version = "0.1.0" }
 sf_water_bevy = { path = "superfargoth/crates/sf_water_bevy", version = "0.1.0" }
 sf_water_fx_bevy = { path = "superfargoth/crates/sf_water_fx_bevy", version = "0.1.0" }
 sf_weather = { path = "superfargoth/crates/sf_weather", version = "0.1.0" }

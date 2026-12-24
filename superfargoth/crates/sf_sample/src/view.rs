@@ -29,8 +29,10 @@ impl Plugin for ViewPlugin {
         app.add_plugins((HudPlugin, LampPlugin, RevealGatePlugin, SkyPlugin { settings, clock, render_path: RenderPath::Raster }))
             .add_systems(PostStartup, sky_camera)
             .add_systems(Update, sky_lights)
-            .add_systems(Update, crate::pool::draw.run_if(resource_exists_and_changed::<crate::pool::WaterLook>))
             .add_systems(Update, (draw_player.run_if(resource_changed::<Feel>.or_else(any_match_filter::<Added<Figure>>)), draw_items, draw_people, draw_creatures, draw_blades));
+        if app.world().contains_resource::<sf_water_host_bevy::Water>() {
+            sf_water_host_bevy::add_drawn::<PlayerCamera>(app);
+        }
         if app.world().contains_resource::<DiagScenario>() {
             crate::bench::add_view(app);
         }

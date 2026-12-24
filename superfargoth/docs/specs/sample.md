@@ -106,6 +106,7 @@ Water (`src/pool.rs`; decided by the agents, owner to confirm):
 
 - A level's `water` line is one still plane over its ground; who falls off the level falls. `levels/pool.ron` is a basin of boxes. Without the
   line none of the swim or breath systems is there, only their tunables, so that a record for one is no mistake.
+- The query, the drawn surface and sight under water are the engine's (`sf_water_host_bevy`), with its plain look, over the ground's rectangle.
 - Swimming, breath and its bar are the engine's (`sf_swim_bevy`; [swimming](swimming.md)). Up is the jump key; down is `dive`, left Control and
   pad left bumper, which sneaks on land. There is no pulling oneself out over an edge: the sample has no climbing rules, so stairs or a ramp.
 - Who drowns and who sinks is a `sample.swimmer` record with the id of a creature or `sample/player`; without one, one swims and needs no
@@ -206,11 +207,11 @@ Another game's level (decided by the agents, owner to confirm):
 
 - A level called by a word that ends in `.ron` is that file, unchanged, on the command line or as a benchmark's `level`. A relative path starts at
   the mod's folder; without a mod at the folder the program runs in, for a benchmark at the sample's own `base/`.
-- What the level asks for and the sample lacks is left out and named once in the log (`src/foreign.rs`, `Content::left_out`): water, sea, shore, trees, ground
+- What the level asks for and the sample lacks is left out and named once in the log (`src/foreign.rs`, `Content::left_out`): sea, shore, trees, ground
   layers, actors, weather and so on by the format's word, a `placed` or `interact` without a record by its id. A `Terrain` land stands as one plain mesh, however big it is.
 - A level called by its name is as strict as before: an unknown `placed` or `interact` stops the start. Every level needs a spawn `start`.
-- Where the other game has water one walks on its bed: **no water is drawn or felt here.**
-- Tests: `tests/it/foreign.rs`, on the other game's `river-lab`.
+- Its still `water` is drawn and swum in. A `sea`, a shore or a land's water is not: there one walks on the bed.
+- Tests: `tests/it/foreign.rs`, on the other game's `river-lab` and `water-lab`.
 
 Benchmark (decided by the agents, owner to confirm):
 
@@ -345,5 +346,5 @@ Found only in the game part, so every new game writes it again. Numbers stay (ot
     `quality_presets.rs:172`). None here.
 30. **People who live:** the engine has the orders (`sf_ai_bevy` `AiDirectives`); what makes one walk, sit and work is the game's (`mw_walkers_bevy/src/directive_drive.rs`, `slot_use.rs`, `activity.rs`,
     the last without a Morrowind crate). Here people stand (`src/people.rs:69`).
-31. **Water host:** a level's still `water` to the water query and to something drawn (`mw_exterior_bevy/src/level.rs:172`; here `src/pool.rs`), harm to
-    who has no stat sheet, a death move without a blow (here `drown`), and sight under water (the sample shows none).
+31. **Water host:** still water is the engine's, and both games use it (`sf_water_host_bevy`: query, pool, sight under water, tunables). Still the other game's: the sea, its bed, the shore
+    and the optics by region (`mw_environment_bevy/src/water.rs` `add`), and the quality tier. Each game's: harm to who has no stat sheet, a death move without a blow (here `src/pool.rs` `drown`).

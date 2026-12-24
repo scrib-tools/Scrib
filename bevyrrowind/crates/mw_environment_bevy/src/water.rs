@@ -20,22 +20,19 @@ use bevy_app::{App, FixedUpdate, PostUpdate, Update};
 use bevy_camera::visibility::{RenderLayers, Visibility};
 use bevy_ecs::prelude::*;
 use bevy_log::{error, info};
-use bevy_math::{Vec2, Vec3};
-use bevy_time::{Fixed, Time, Virtual};
+use bevy_math::Vec2;
+use bevy_time::{Fixed, Time};
 use bevy_transform::components::Transform;
 use mw_water::{optics, optics_records, MwWaterSource, WaterIni};
 use mw_world::ids;
 use sf_records::RecordDb;
 use sf_terrain_bevy::{TerrainHeightsMap, TerrainOrigin, TerrainSystems};
-use sf_water::{BedHeights, Cascades, WaterQuery, OpticsMap, SeaWind, SeaWindSettings, ShoreField, ShoreSettings, ShoreWaves, WaterSource, WaterWorld, WaveTwin, WetMask, WindInput, WorldspaceWater, TWIN_RESOLUTION};
-use sf_water_bevy::{
-    OceanSpectrum, OceanSurface, WaterCamera, WaterFrame, WaterLook, WaterPlugin, WaterQuality, WaterReflections, WaterRegionsInput, WaterShoreInput,
-    WaterLightTransmittance, WaterMediums, WaterSurface, WaterSystems,
-};
-use sf_sky_bevy::sf_sky::{RenderPath, SkyLight};
-use sf_sky_bevy::{ActiveRenderPath, CurrentSky, MoonLight, SunLight};
+use sf_water::{BedHeights, Cascades, OpticsMap, SeaWind, SeaWindSettings, ShoreField, ShoreSettings, ShoreWaves, WaterSource, WaterWorld, WaveTwin, WetMask, WindInput, WorldspaceWater, TWIN_RESOLUTION};
+use sf_water_bevy::{OceanSpectrum, OceanSurface, WaterFrame, WaterLook, WaterQuality, WaterReflections, WaterRegionsInput, WaterShoreInput, WaterSystems};
 use sf_world::{Worldspace, WorldspaceId};
-use sf_world_bevy::{ActiveWorldspace, WorldspaceRegistry};
+#[cfg(test)]
+use sf_world_bevy::ActiveWorldspace;
+use sf_world_bevy::WorldspaceRegistry;
 use tes3::esp::{Cell, GameSetting, GameSettingValue, Landscape};
 
 use mw_game_core::exterior::ExteriorCamera;
@@ -129,12 +126,14 @@ const DEFAULT_WIND: f32 = 7.0;
 /// One seed for the GPU ocean and the CPU twin (the twin is the GPU's cascade 0 by construction).
 pub const SEED: u32 = 0x5EA0_0001;
 
-/// The CPU water query and its clock.
-#[derive(Resource)]
-pub struct Water {
-    pub world: WaterWorld,
-    pub time: f64,
-}
+/// The engine's host of the water (`sf_water_host_bevy`): the query and its clock, the pools, the cameras, the frame.
+pub use sf_water_host_bevy::{SeaPlace, Water, add_interiors};
+use sf_water_host_bevy::{HomeWorldspace, Pool, Pools, WaterHostSystems, WaterOrigin};
+pub(crate) use sf_water_host_bevy::step;
+#[cfg(test)]
+pub(crate) use sf_water_host_bevy::tunables::{bind_caustics, bind_clipmap, bind_flow, bind_foam, bind_gate, bind_lens, bind_level_map, bind_medium, bind_passes, bind_reactive, bind_shafts, bind_whitecaps};
+#[cfg(test)]
+use sf_water_host_bevy::{add_light_transmittance, feed_cover, medium, sky_light_transmittance};
 
 /// The folder of river files ([`WaterInputs::with_rivers`]).
 pub const RIVERS_DIR: &str = "water";
@@ -175,14 +174,6 @@ pub struct SeaInput {
     pub level: f32,
     /// The wind that raises its swell (`water.sea_wind_mps` starts at its speed, at the preset layer).
     pub wind: WindInput,
-}
-
-/// Where the sea is: the exterior's, or a level's ([`SeaInput`]). Read by the systems that drive the one sea.
-#[derive(Resource, Clone, Debug, PartialEq)]
-pub struct SeaPlace {
-    pub worldspace: WorldspaceId,
-    /// World Y of the rest surface, metres.
-    pub level: f32,
 }
 
 /// The pictures the foam can be cut from (FO-1): every `.png` of [`sf_water_bevy::foam::FOAM_DIR`] in the files, a mod's
@@ -328,15 +319,6 @@ type ShoreProduct = (ShoreField, Option<OpticsMap>);
 /// Exterior cell bounds and `REGN` names by cell grid.
 type CellRegions = ((i32, i32, i32, i32), HashMap<(i32, i32), String>);
 
-/// Interior water levels (engine Y, metres) by worldspace (`HAS_WATER` + `WHGT`).
-#[derive(Resource)]
-struct Pools {
-    levels: HashMap<WorldspaceId, f32>,
-    look: WaterLook,
-    /// The pool entity of the active interior.
-    current: Option<(WorldspaceId, Entity)>,
-}
-
 /// The FFT tier: `water.quality` (the quality preset's level) bound live into `WaterQuality`, which
 /// re-sizes the wave images when it changes, and `water.cascades` over its cascade count (BG-523).
 /// Returns the start's tier (insert it with the plugin).
@@ -348,158 +330,6 @@ pub fn bind_quality(app: &mut App) -> WaterQuality {
     let _bound = app.add_tunable(&WATER_QUALITY).bind_resource(|q: &mut WaterQuality, v| *q = water_quality(v));
     let _cascades = app.add_tunable(&sf_water_bevy::WATER_CASCADES).bind_resource(|c: &mut sf_water_bevy::WaterCascades, v| c.0 = v);
     tier
-}
-
-/// The water chain's visibility gate (CW-10a, `sf_water_bevy::gate`): `water.gate.visible` (off by
-/// default), its box margin and the idle FFT period, live both ways into `WaterGateSettings`.
-pub(crate) fn bind_gate(app: &mut App) {
-    use sf_tunables_bevy::TunablesAppExt;
-    use sf_water_bevy::{WaterGateSettings, WATER_GATE_IDLE_FFT_S, WATER_GATE_MARGIN_M, WATER_GATE_VISIBLE};
-    let _on = app.add_tunable(&WATER_GATE_VISIBLE).bind_resource(|g: &mut WaterGateSettings, v| g.enabled = v);
-    let _margin = app.add_tunable(&WATER_GATE_MARGIN_M).bind_resource(|g: &mut WaterGateSettings, v| g.margin_m = v);
-    let _idle = app.add_tunable(&WATER_GATE_IDLE_FFT_S).bind_resource(|g: &mut WaterGateSettings, v| g.idle_fft_s = v);
-}
-
-/// How the water's screen passes run (`sf_water_bevy::WaterPassSettings`; cost switches, same
-/// picture): `water.velocity.depth_test` and `water.targets.render_resolution`, live.
-pub(crate) fn bind_passes(app: &mut App) {
-    use sf_tunables_bevy::TunablesAppExt;
-    use sf_water_bevy::{WaterPassSettings as P, WATER_TARGETS_RENDER_RESOLUTION, WATER_VELOCITY_DEPTH_TEST};
-    let _velocity = app.add_tunable(&WATER_VELOCITY_DEPTH_TEST).bind_resource(|p: &mut P, v| p.velocity_depth_test = v);
-    let _targets = app.add_tunable(&WATER_TARGETS_RENDER_RESOLUTION).bind_resource(|p: &mut P, v| p.targets_render_resolution = v);
-}
-
-/// The water level map's layout (`sf_water::level_map::{LEVELS, TEXELS, FINEST_M}`, M1-M2): live into
-/// `sf_water_bevy::LevelMapSettings`; the render world rebuilds the map's textures when it changes.
-pub(crate) fn bind_level_map(app: &mut App) {
-    use sf_tunables_bevy::TunablesAppExt;
-    use sf_water::level_map::{FINEST_M, LEVELS, TEXELS};
-    use sf_water_bevy::LevelMapSettings as L;
-    let _levels = app.add_tunable(&LEVELS).bind_resource(|s: &mut L, v| s.levels = v);
-    let _texels = app.add_tunable(&TEXELS).bind_resource(|s: &mut L, v| s.texels = v);
-    let _finest = app.add_tunable(&FINEST_M).bind_resource(|s: &mut L, v| s.finest_m = v);
-}
-
-/// The clipmap's shape (M4, `sf_water_bevy::{WATER_CLIPMAP_BASE_SPACING, WATER_CLIPMAP_RINGS}`):
-/// read at start into `ClipmapSettings` (the mesh is built once from it, the shader reads it live).
-pub(crate) fn bind_clipmap(app: &mut App) {
-    use sf_tunables_bevy::TunablesAppExt;
-    use sf_water_bevy::{ClipmapSettings, WATER_CLIPMAP_BASE_SPACING, WATER_CLIPMAP_RINGS};
-    let _base = app.add_tunable(&WATER_CLIPMAP_BASE_SPACING).bind_resource(|c: &mut ClipmapSettings, v| c.base_spacing = v);
-    let _rings = app.add_tunable(&WATER_CLIPMAP_RINGS).bind_resource(|c: &mut ClipmapSettings, v| c.rings = v);
-}
-
-/// The camera medium (underwater U1, `sf_water_bevy::WaterMedium`): `water.underwater` (on by
-/// default; off = always above) and its 1 cm hysteresis, live into `WaterMediumSettings`; the
-/// underwater post's light falloff and sky fill (U3), live too.
-pub(crate) fn bind_medium(app: &mut App) {
-    use sf_tunables_bevy::TunablesAppExt;
-    use sf_water::waterline::{CREST_HS, FILM_STRENGTH, FILM_TINT, MARGIN_M, MENISCUS_PX, REFRACT_BAND_PX, REFRACT_PX, SOFT_BAND, SOFT_DARK, SOFT_SKY};
-    use sf_water_bevy::{WaterMediumSettings, WATER_MEDIUM_HYSTERESIS_M, WATER_UNDERWATER, WATER_UNDERWATER_KD_SCALE, WATER_UNDERWATER_SKY_FILL};
-    let _on = app.add_tunable(&WATER_UNDERWATER).bind_resource(|m: &mut WaterMediumSettings, v| m.enabled = v);
-    app.add_feature_switch(&sf_water_bevy::UNDERWATER);
-    let _band = app.add_tunable(&WATER_MEDIUM_HYSTERESIS_M).bind_resource(|m: &mut WaterMediumSettings, v| m.hysteresis_m = v);
-    let _kd = app.add_tunable(&WATER_UNDERWATER_KD_SCALE).bind_resource(|m: &mut WaterMediumSettings, v| m.kd_scale = v);
-    let _fill = app.add_tunable(&WATER_UNDERWATER_SKY_FILL).bind_resource(|m: &mut WaterMediumSettings, v| m.sky_fill = v);
-    // U4a: the waterline on a split camera (live switch; `--off waterline` writes it off), its grid.
-    let _line = app.add_tunable(&sf_water_bevy::WATER_WATERLINE).bind_resource(|m: &mut WaterMediumSettings, v| m.waterline = v);
-    app.add_feature_switch(&sf_water_bevy::WATERLINE);
-    // U2: the surface seen from below (live switch; `--off waterbelow` writes it off).
-    let _below = app.add_tunable(&sf_water_bevy::WATER_BELOW).bind_resource(|m: &mut WaterMediumSettings, v| m.below = v);
-    app.add_feature_switch(&sf_water_bevy::BELOW);
-    // WT-3b: the water fog on translucents (live switch; off = they keep the air's fog under water).
-    let _translucents = app.add_tunable(&sf_water_bevy::WATER_TRANSLUCENT_FOG).bind_resource(|m: &mut WaterMediumSettings, v| m.translucent_fog = v);
-    app.add_feature_switch(&sf_water_bevy::TRANSLUCENT_FOG);
-    let _grid = app.add_tunable(&sf_water::waterline::WATERLINE_GRID).bind_resource(|m: &mut WaterMediumSettings, v| m.waterline_grid = v);
-    let _steps = app.add_tunable(&sf_water::waterline::WATERLINE_ITERATIONS).bind_resource(|m: &mut WaterMediumSettings, v| m.waterline_iterations = v);
-    // U4c: the meniscus film and its refraction above the line (the water quality tier zeroes the
-    // refraction below High in the render world).
-    let _film_w = app.add_tunable(&MENISCUS_PX).bind_resource(|m: &mut WaterMediumSettings, v| m.meniscus_px = v);
-    let _film_k = app.add_tunable(&FILM_STRENGTH).bind_resource(|m: &mut WaterMediumSettings, v| m.film_strength = v);
-    let _film_tint = app.add_tunable(&FILM_TINT).bind_resource(|m: &mut WaterMediumSettings, v| m.film_tint = v);
-    let _refract = app.add_tunable(&REFRACT_PX).bind_resource(|m: &mut WaterMediumSettings, v| m.refract_px = v);
-    let _band = app.add_tunable(&REFRACT_BAND_PX).bind_resource(|m: &mut WaterMediumSettings, v| m.refract_band_px = v);
-    // U4e: the soft line across the lens (live switch; off = the film above).
-    let _soft = app.add_tunable(&sf_water_bevy::WATER_WATERLINE_SOFT).bind_resource(|m: &mut WaterMediumSettings, v| m.soft = v);
-    app.add_feature_switch(&sf_water_bevy::WATERLINE_SOFT);
-    let _soft_band = app.add_tunable(&SOFT_BAND).bind_resource(|m: &mut WaterMediumSettings, v| m.soft_band = v);
-    let _soft_dark = app.add_tunable(&SOFT_DARK).bind_resource(|m: &mut WaterMediumSettings, v| m.soft_dark = v);
-    let _soft_sky = app.add_tunable(&SOFT_SKY).bind_resource(|m: &mut WaterMediumSettings, v| m.soft_sky = v);
-    // U4d: the drive band (the post runs wherever a wave may cross the lens).
-    let _crest = app.add_tunable(&CREST_HS).bind_resource(|m: &mut WaterMediumSettings, v| m.crest_hs = v);
-    let _margin = app.add_tunable(&MARGIN_M).bind_resource(|m: &mut WaterMediumSettings, v| m.margin_m = v);
-    // W-LENS2: the lens droplets after surfacing.
-    bind_lens(app);
-    // U5b2: the caustics under the water.
-    bind_caustics(app);
-    // U6b2: the light shafts under the water.
-    bind_shafts(app);
-}
-
-/// W-LENS2: the lens droplets after surfacing (live switch; `--off lensdrops` writes it off), the
-/// wetness rule and the drops' look, live into `WaterLensSettings`.
-fn bind_lens(app: &mut App) {
-    use sf_tunables_bevy::TunablesAppExt;
-    use sf_water::lens::{BLUR, DENSITY, DURATION_S, FULL_AFTER_S, MIN_WET, REFRACT, TRAIL_SPEED};
-    use sf_water_bevy::WaterLensSettings as L;
-    let _on = app.add_tunable(&sf_water_bevy::WATER_LENS).bind_resource(|l: &mut L, v| l.lens.enabled = v);
-    app.add_feature_switch(&sf_water_bevy::LENS);
-    let _dry = app.add_tunable(&DURATION_S).bind_resource(|l: &mut L, v| l.lens.duration_s = v);
-    let _full = app.add_tunable(&FULL_AFTER_S).bind_resource(|l: &mut L, v| l.lens.full_after_s = v);
-    let _dip = app.add_tunable(&MIN_WET).bind_resource(|l: &mut L, v| l.lens.min_wet = v);
-    let _cells = app.add_tunable(&DENSITY).bind_resource(|l: &mut L, v| l.density = v);
-    let _refract = app.add_tunable(&REFRACT).bind_resource(|l: &mut L, v| l.refract = v);
-    let _blur = app.add_tunable(&BLUR).bind_resource(|l: &mut L, v| l.blur = v);
-    let _speed = app.add_tunable(&TRAIL_SPEED).bind_resource(|l: &mut L, v| l.trail_speed = v);
-}
-
-/// U5b2: the caustics raster (`sf_water_bevy::caustics`): `water.caustics` (live switch; `--off caustics`
-/// writes it off), its planes, fold clamp and landing margin, and the plane depths and fades
-/// (`sf_water::caustics`), live into `WaterCausticsSettings`. The tier comes from [`bind_quality`]'s
-/// `WaterQuality`, which the pass reads in extract (Low: none; it caps the planes).
-fn bind_caustics(app: &mut App) {
-    use sf_tunables_bevy::TunablesAppExt;
-    use sf_water::caustics::{DEPTH_MAX_M, DEPTH_MIN_M, FADE_IN_M, FADE_START_M, MIP_BLEND_M, MIP_PLANE_M, VIEW_FADE_END_M, VIEW_FADE_START_M};
-    use sf_water_bevy::{
-        WaterCausticsSettings as C, WATER_CAUSTICS, WATER_CAUSTICS_LAND_ONCE, WATER_CAUSTICS_MARGIN_M, WATER_CAUSTICS_MAX_RATIO, WATER_CAUSTICS_PLANES, WATER_CAUSTICS_EVERY_PLANE,
-        WATER_CAUSTICS_STRENGTH, WATER_CAUSTICS_DEPTH_MODE, WATER_CAUSTICS_MIP_DOWNSAMPLE,
-    };
-    let _on = app.add_tunable(&WATER_CAUSTICS).bind_resource(|c: &mut C, v| c.enabled = v);
-    app.add_feature_switch(&sf_water_bevy::CAUSTICS);
-    let _planes = app.add_tunable(&WATER_CAUSTICS_PLANES).bind_resource(|c: &mut C, v| c.planes = v);
-    let _clamp = app.add_tunable(&WATER_CAUSTICS_MAX_RATIO).bind_resource(|c: &mut C, v| c.max_ratio = v);
-    let _margin = app.add_tunable(&WATER_CAUSTICS_MARGIN_M).bind_resource(|c: &mut C, v| c.margin_m = v);
-    let _strength = app.add_tunable(&WATER_CAUSTICS_STRENGTH).bind_resource(|c: &mut C, v| c.strength = v);
-    let _land = app.add_tunable(&WATER_CAUSTICS_LAND_ONCE).bind_resource(|c: &mut C, v| c.land_once = v);
-    let _every = app.add_tunable(&WATER_CAUSTICS_EVERY_PLANE).bind_resource(|c: &mut C, v| c.every_plane = v);
-    app.add_feature_switch(&sf_water_bevy::CAUSTICS_EVERY_PLANE);
-    let _mode = app.add_tunable(&WATER_CAUSTICS_DEPTH_MODE).bind_resource(|c: &mut C, v| c.depth_mode = sf_water_bevy::CausticsDepthMode::from_name(v));
-    let _plane = app.add_tunable(&MIP_PLANE_M).bind_resource(|c: &mut C, v| c.look.mip_plane_m = v);
-    let _blend = app.add_tunable(&MIP_BLEND_M).bind_resource(|c: &mut C, v| c.look.mip_blend_m = v);
-    let _chain = app.add_tunable(&WATER_CAUSTICS_MIP_DOWNSAMPLE).bind_resource(|c: &mut C, v| c.mip_downsample = v);
-    let _min = app.add_tunable(&DEPTH_MIN_M).bind_resource(|c: &mut C, v| c.look.depth_min_m = v);
-    let _max = app.add_tunable(&DEPTH_MAX_M).bind_resource(|c: &mut C, v| c.look.depth_max_m = v);
-    let _in = app.add_tunable(&FADE_IN_M).bind_resource(|c: &mut C, v| c.look.fade_in_m = v);
-    let _out = app.add_tunable(&FADE_START_M).bind_resource(|c: &mut C, v| c.look.fade_start_m = v);
-    let _near = app.add_tunable(&VIEW_FADE_START_M).bind_resource(|c: &mut C, v| c.look.view_fade_start_m = v);
-    let _far = app.add_tunable(&VIEW_FADE_END_M).bind_resource(|c: &mut C, v| c.look.view_fade_end_m = v);
-}
-
-/// U6b2: the shafts volume (`sf_water_bevy::shafts`): `water.shafts` (live switch; `--off watershafts`
-/// writes it off), its slices and history weight, and its near, far and strength (`sf_water::shafts`),
-/// live into `WaterShaftsSettings`. The tier comes from [`bind_quality`]'s `WaterQuality`, which the
-/// pass reads in extract (Low and Medium: none).
-fn bind_shafts(app: &mut App) {
-    use sf_tunables_bevy::TunablesAppExt;
-    use sf_water::shafts::{FAR_M, NEAR_M, STRENGTH};
-    use sf_water_bevy::{WaterShaftsSettings as S, WATER_SHAFTS, WATER_SHAFTS_HISTORY, WATER_SHAFTS_SLICES};
-    let _on = app.add_tunable(&WATER_SHAFTS).bind_resource(|s: &mut S, v| s.enabled = v);
-    app.add_feature_switch(&sf_water_bevy::SHAFTS);
-    let _slices = app.add_tunable(&WATER_SHAFTS_SLICES).bind_resource(|s: &mut S, v| s.slices = v);
-    let _history = app.add_tunable(&WATER_SHAFTS_HISTORY).bind_resource(|s: &mut S, v| s.history = v);
-    let _near = app.add_tunable(&NEAR_M).bind_resource(|s: &mut S, v| s.core.near_m = v);
-    let _far = app.add_tunable(&FAR_M).bind_resource(|s: &mut S, v| s.core.far_m = v);
-    let _strength = app.add_tunable(&STRENGTH).bind_resource(|s: &mut S, v| s.core.strength = v);
 }
 
 /// The shore product's tunables (TUN-W), registered so the console and `--set` reach them: the surf
@@ -549,27 +379,10 @@ pub(crate) fn enclosed_below(app: &mut App) -> f32 {
     app.world().resource::<sf_tunables_bevy::Tunables>().read(id)
 }
 
-/// Falling water (`sf_water_bevy::fall`): `water.falls` and `water.fall.*` live into `WaterFallSettings`.
-fn bind_falls(app: &mut App) {
+/// The falls' droplets and mist (`sf_water_fx_bevy`).
+pub(crate) fn bind_spray(app: &mut App) {
     use sf_water_fx_bevy::{WATER_FALL_MIST_HEIGHT, WATER_FALL_MIST_LIFE_S, WATER_FALL_MIST_OPACITY, WATER_FALL_SHADE_REACH_M, WATER_FALL_SHADE_STEPS, WATER_FALL_SPRAY, WATER_FALL_SPRAY_AMOUNT, WATER_FALL_SPRAY_CAP, WATER_FALL_SPRAY_REACH_M, WATER_FALL_SPRAY_SIZE, WaterSpraySettings as S};
     use sf_tunables_bevy::TunablesAppExt;
-    use sf_water_bevy::fall_foot::{WaterFootSettings as T, WATER_FALL_FOAM, WATER_FALL_FOAM_WIDTH, WATER_FALL_NEAR, WATER_FALL_PLUNGE, WATER_FALL_PULSE_S};
-    use sf_water_bevy::fall::{WATER_FALL_HOLES, WATER_FALL_RELIEF, WATER_FALL_STRAND_M, WATER_FALL_STREAK, WATER_FALL_WHITE, WATER_FALLS, WaterFallSettings as F};
-    app.init_resource::<F>();
-    let _shown = app.add_tunable(&WATER_FALLS).bind_resource(|f: &mut F, v| f.shown = v);
-    let _white = app.add_tunable(&WATER_FALL_WHITE).bind_resource(|f: &mut F, v| f.white = v);
-    let _holes = app.add_tunable(&WATER_FALL_HOLES).bind_resource(|f: &mut F, v| f.holes = v);
-    let _strand = app.add_tunable(&WATER_FALL_STRAND_M).bind_resource(|f: &mut F, v| f.strand_m = v);
-    let _streak = app.add_tunable(&WATER_FALL_STREAK).bind_resource(|f: &mut F, v| f.streak = v);
-    let _relief = app.add_tunable(&WATER_FALL_RELIEF).bind_resource(|f: &mut F, v| f.relief = v);
-    // Where it lands: foam and rings.
-    app.init_resource::<T>();
-    let _foam = app.add_tunable(&WATER_FALL_FOAM).bind_resource(|f: &mut T, v| f.foam = v);
-    let _plunge = app.add_tunable(&WATER_FALL_PLUNGE).bind_resource(|f: &mut T, v| f.plunge = v);
-    let _pulse = app.add_tunable(&WATER_FALL_PULSE_S).bind_resource(|f: &mut T, v| f.pulse_s = v);
-    let _width = app.add_tunable(&WATER_FALL_FOAM_WIDTH).bind_resource(|f: &mut T, v| f.foam_width = v);
-    let _near = app.add_tunable(&WATER_FALL_NEAR).bind_resource(|f: &mut T, v| f.near = usize::try_from(v).unwrap_or(0));
-    // The droplets and the mist.
     app.init_resource::<S>();
     let _spray = app.add_tunable(&WATER_FALL_SPRAY).bind_resource(|f: &mut S, v| f.on = v);
     let _amount = app.add_tunable(&WATER_FALL_SPRAY_AMOUNT).bind_resource(|f: &mut S, v| f.amount = v);
@@ -583,136 +396,11 @@ fn bind_falls(app: &mut App) {
     let _cap = app.add_tunable(&WATER_FALL_SPRAY_CAP).bind_resource(|f: &mut S, v| f.cap = v);
 }
 
-/// River flow shading (`sf_water_bevy::flow`): `water.flow.*` live both ways into `WaterFlowSettings` (the
-/// advected normals and speed foam of meshes with a flow attribute, the generated world's rivers), and
-/// `water.join.fade` (FL-4b: the ribbon thinning out at a join; 0 = the hard end).
-pub(crate) fn bind_flow(app: &mut App) {
-    use sf_tunables_bevy::TunablesAppExt;
-    use sf_water_bevy::{
-        WaterFlowSettings as F, WATER_FLOW_ADVECT_SCALE, WATER_FLOW_CYCLE_S, WATER_FLOW_FOAM, WATER_FLOW_FOAM_FULL_MPS, WATER_FLOW_FOAM_START_MPS,
-        WATER_FLOW_ANISOTROPY, WATER_FLOW_DIRECTIONS, WATER_FLOW_DRIFT_MPS, WATER_FLOW_FINE_RATIO, WATER_FLOW_NOISE_CELL_M, WATER_FLOW_NORMAL_GAIN, WATER_FLOW_PHASE_NOISE,
-        WATER_FLOW_RIPPLES, WATER_FLOW_RIPPLE_FULL_MPS, WATER_FLOW_RIPPLE_SLOPE, WATER_FLOW_RIPPLE_TILE_M, WATER_FLOW_STREAK, WATER_JOIN_FADE,
-    };
-    let _cycle = app.add_tunable(&WATER_FLOW_CYCLE_S).bind_resource(|f: &mut F, v| f.cycle_s = v);
-    let _advect = app.add_tunable(&WATER_FLOW_ADVECT_SCALE).bind_resource(|f: &mut F, v| f.advect_scale = v);
-    let _noise = app.add_tunable(&WATER_FLOW_PHASE_NOISE).bind_resource(|f: &mut F, v| f.phase_noise = v);
-    let _cell = app.add_tunable(&WATER_FLOW_NOISE_CELL_M).bind_resource(|f: &mut F, v| f.noise_cell_m = v);
-    let _gain = app.add_tunable(&WATER_FLOW_NORMAL_GAIN).bind_resource(|f: &mut F, v| f.normal_gain = v);
-    let _start = app.add_tunable(&WATER_FLOW_FOAM_START_MPS).bind_resource(|f: &mut F, v| f.foam_start_mps = v);
-    let _full = app.add_tunable(&WATER_FLOW_FOAM_FULL_MPS).bind_resource(|f: &mut F, v| f.foam_full_mps = v);
-    let _foam = app.add_tunable(&WATER_FLOW_FOAM).bind_resource(|f: &mut F, v| f.foam = v);
-    let _join = app.add_tunable(&WATER_JOIN_FADE).bind_resource(|f: &mut F, v| f.join_fade = v);
-    // FL-2 + RF-3: the rivers' own ripples.
-    let _own = app.add_tunable(&WATER_FLOW_RIPPLES).bind_resource(|f: &mut F, v| f.ripples = v);
-    let _slope = app.add_tunable(&WATER_FLOW_RIPPLE_SLOPE).bind_resource(|f: &mut F, v| f.ripple_slope = v);
-    let _tile = app.add_tunable(&WATER_FLOW_RIPPLE_TILE_M).bind_resource(|f: &mut F, v| f.ripple_tile_m = v);
-    let _fine = app.add_tunable(&WATER_FLOW_FINE_RATIO).bind_resource(|f: &mut F, v| f.fine_ratio = v);
-    let _streak = app.add_tunable(&WATER_FLOW_STREAK).bind_resource(|f: &mut F, v| f.streak = v);
-    let _drift = app.add_tunable(&WATER_FLOW_DRIFT_MPS).bind_resource(|f: &mut F, v| f.drift_mps = v);
-    let _aniso = app.add_tunable(&WATER_FLOW_ANISOTROPY).bind_resource(|f: &mut F, v| f.anisotropy = v);
-    // RF-6b: the same ripples on a network's one mesh.
-    let _directions = app.add_tunable(&WATER_FLOW_DIRECTIONS).bind_resource(|f: &mut F, v| f.directions = v);
-    let _calm = app.add_tunable(&WATER_FLOW_RIPPLE_FULL_MPS).bind_resource(|f: &mut F, v| f.ripple_full_mps = v);
-    bind_falls(app);
-    bind_foam(app);
-    bind_whitecaps(app);
-    bind_reactive(app);
-    // What a ripple that reflects downwards shows, on every water.
-    let _slip = app.add_tunable(&sf_water_bevy::WATER_REFLECTION_SLIP).bind_resource(|r: &mut WaterReflections, v| r.slip = v);
-    let _bounce = app.add_tunable(&sf_water_bevy::WATER_REFLECTION_SECOND_BOUNCE).bind_resource(|r: &mut WaterReflections, v| r.second_bounce = v);
-    let _show = app.add_tunable(&sf_water_bevy::WATER_SHOW).bind_resource(|s: &mut sf_water_bevy::WaterShow, v| *s = sf_water_bevy::WaterShow::named(v));
-}
-
-/// The foam's look (FO-1, `sf_water_bevy::foam`): `water.foam.*` live both ways into `WaterFoamSettings`.
-pub(crate) fn bind_foam(app: &mut App) {
-    use sf_tunables_bevy::TunablesAppExt;
-    use sf_water_bevy::foam::{self as f, WaterFoamSettings as F};
-    let _look = app.add_tunable(&f::WATER_FOAM_LOOK).bind_resource(|s: &mut F, v| s.look = v);
-    let _texture = app.add_tunable(&f::WATER_FOAM_TEXTURE).bind_resource(|s: &mut F, v| v.clone_into(&mut s.texture));
-    let _amount = app.add_tunable(&f::WATER_FOAM_AMOUNT).bind_resource(|s: &mut F, v| s.amount = v);
-    let _tile = app.add_tunable(&f::WATER_FOAM_TILE_M).bind_resource(|s: &mut F, v| s.tile_m = v);
-    let _patch = app.add_tunable(&f::WATER_FOAM_PATCH_M).bind_resource(|s: &mut F, v| s.patch_m = v);
-    let _soft = app.add_tunable(&f::WATER_FOAM_SOFT_FRESH).bind_resource(|s: &mut F, v| s.soft_fresh = v);
-    let _aged = app.add_tunable(&f::WATER_FOAM_SOFT_AGED).bind_resource(|s: &mut F, v| s.soft_aged = v);
-    let _blur = app.add_tunable(&f::WATER_FOAM_BLUR_MIPS).bind_resource(|s: &mut F, v| s.blur_mips = v);
-    let _relief = app.add_tunable(&f::WATER_FOAM_RELIEF_M).bind_resource(|s: &mut F, v| s.relief_m = v);
-    let _albedo = app.add_tunable(&f::WATER_FOAM_ALBEDO).bind_resource(|s: &mut F, v| s.albedo = v);
-    let _albedo_aged = app.add_tunable(&f::WATER_FOAM_ALBEDO_AGED).bind_resource(|s: &mut F, v| s.albedo_aged = v);
-    let _tint = app.add_tunable(&f::WATER_FOAM_AGED_TINT).bind_resource(|s: &mut F, v| s.aged_tint = v);
-    let _rough = app.add_tunable(&f::WATER_FOAM_ROUGHNESS).bind_resource(|s: &mut F, v| s.roughness = v);
-    let _air = app.add_tunable(&f::WATER_FOAM_AIR).bind_resource(|s: &mut F, v| s.air = v);
-    let _depth = app.add_tunable(&f::WATER_FOAM_AIR_DEPTH_M).bind_resource(|s: &mut F, v| s.air_depth_m = v);
-    let _exponent = app.add_tunable(&f::WATER_FOAM_BLEND_EXPONENT).bind_resource(|s: &mut F, v| s.blend_exponent = v);
-    let _grain = app.add_tunable(&f::WATER_FOAM_GRAIN).bind_resource(|s: &mut F, v| s.grain = v);
-    let _style = app.add_tunable(&f::WATER_FOAM_STYLE).bind_resource(|s: &mut F, v| {
-        s.rayengine = v == "rayengine";
-        s.swash = v == "swash";
-    });
-    let _bubble = app.add_tunable(&f::WATER_FOAM_BUBBLE_M).bind_resource(|s: &mut F, v| s.bubble_m = v);
-    let _color = app.add_tunable(&f::WATER_FOAM_COLOR).bind_resource(|s: &mut F, v| s.color = v);
-    let _whitewater = app.add_tunable(&f::WATER_FOAM_WHITEWATER_M).bind_resource(|s: &mut F, v| s.whitewater_m = v);
-    let _cover_rough = app.add_tunable(&f::WATER_FOAM_COVER_ROUGHNESS).bind_resource(|s: &mut F, v| s.cover_roughness = v);
-    bind_foam_field(app);
-}
-
-/// The sea's whitecaps and the sharpness of its crests (`water.whitecaps*`, `water.choppiness`), live into `WhitecapSettings`.
-fn bind_whitecaps(app: &mut App) {
-    use sf_tunables_bevy::TunablesAppExt;
-    use sf_water_bevy::whitecaps::{self as w, WhitecapSettings as S};
-    let _on = app.add_tunable(&w::WATER_WHITECAPS).bind_resource(|s: &mut S, v| s.on = v);
-    let _threshold = app.add_tunable(&w::WATER_WHITECAPS_THRESHOLD).bind_resource(|s: &mut S, v| s.threshold = v);
-    let _gain = app.add_tunable(&w::WATER_WHITECAPS_GAIN).bind_resource(|s: &mut S, v| s.gain = v);
-    let _decay = app.add_tunable(&w::WATER_WHITECAPS_DECAY_S).bind_resource(|s: &mut S, v| s.decay_s = v);
-    let _chop = app.add_tunable(&w::WATER_CHOPPINESS).bind_resource(|s: &mut S, v| s.choppiness = v);
-}
-
-/// Binds the reacting water's tunables (`water.reactive*`, RF-5).
-fn bind_reactive(app: &mut App) {
-    use sf_tunables_bevy::TunablesAppExt;
-    use sf_water_bevy::reactive::{self as r, WaterReactiveSettings as S};
-    let _on = app.add_tunable(&r::WATER_REACTIVE).bind_resource(|s: &mut S, v| s.on = v);
-    let _strength = app.add_tunable(&r::WATER_REACTIVE_STRENGTH).bind_resource(|s: &mut S, v| s.strength = v);
-    let _lasts_s = app.add_tunable(&r::WATER_REACTIVE_LASTS_S).bind_resource(|s: &mut S, v| s.lasts_s = v);
-    let _wave_m = app.add_tunable(&r::WATER_REACTIVE_WAVE_M).bind_resource(|s: &mut S, v| s.wave_m = v);
-    let _splash = app.add_tunable(&r::WATER_REACTIVE_SPLASH).bind_resource(|s: &mut S, v| s.splash = v);
-    let _max_height_m = app.add_tunable(&r::WATER_REACTIVE_MAX_HEIGHT_M).bind_resource(|s: &mut S, v| s.max_height_m = v);
-    let _texel_m = app.add_tunable(&r::WATER_REACTIVE_TEXEL_M).bind_resource(|s: &mut S, v| s.texel_m = v);
-    let _across = app.add_tunable(&r::WATER_REACTIVE_ACROSS).bind_resource(|s: &mut S, v| s.across = u32::try_from(v).unwrap_or(1));
-    let _rim_m = app.add_tunable(&r::WATER_REACTIVE_RIM_M).bind_resource(|s: &mut S, v| s.rim_m = v);
-    let _smooth = app.add_tunable(&r::WATER_REACTIVE_SMOOTH).bind_resource(|s: &mut S, v| s.smooth = v);
-    let _bodies = app.add_tunable(&r::WATER_REACTIVE_BODIES).bind_resource(|s: &mut S, v| s.bodies = usize::try_from(v).unwrap_or(1));
-    let _rest_mps = app.add_tunable(&r::WATER_REACTIVE_REST_MPS).bind_resource(|s: &mut S, v| s.rest_mps = v);
-    let _settle_s = app.add_tunable(&r::WATER_REACTIVE_SETTLE_S).bind_resource(|s: &mut S, v| s.settle_s = v);
-    let _max_ticks = app.add_tunable(&r::WATER_REACTIVE_MAX_TICKS).bind_resource(|s: &mut S, v| s.max_ticks = u32::try_from(v).unwrap_or(1));
-    let _foam = app.add_tunable(&r::WATER_REACTIVE_FOAM).bind_resource(|s: &mut S, v| s.foam = v);
-    let _foam_start_mps = app.add_tunable(&r::WATER_REACTIVE_FOAM_START_MPS).bind_resource(|s: &mut S, v| s.foam_start_mps = v);
-    let _foam_full_mps = app.add_tunable(&r::WATER_REACTIVE_FOAM_FULL_MPS).bind_resource(|s: &mut S, v| s.foam_full_mps = v);
-    let _clear_m = app.add_tunable(&r::WATER_REACTIVE_CLEAR_M).bind_resource(|s: &mut S, v| s.clear_m = v);
-}
-
-/// The carried foam (FO-2, `sf_water_bevy::foam_field`) and the water's map it reads.
-fn bind_foam_field(app: &mut App) {
-    use sf_tunables_bevy::TunablesAppExt;
-    use sf_water_bevy::foam_field::{self as f, FoamFieldSettings as F};
-    let _on = app.add_tunable(&f::WATER_FOAM_FIELD).bind_resource(|s: &mut F, v| s.on = v);
-    let _near = app.add_tunable(&f::WATER_FOAM_TEXEL_M).bind_resource(|s: &mut F, v| s.texel_m[0] = v);
-    let _far = app.add_tunable(&f::WATER_FOAM_FAR_TEXEL_M).bind_resource(|s: &mut F, v| s.texel_m[1] = v);
-    let _every = app.add_tunable(&f::WATER_FOAM_FAR_EVERY_S).bind_resource(|s: &mut F, v| s.far_every_s = v);
-    let _settled = app.add_tunable(&f::WATER_FOAM_SETTLED_S).bind_resource(|s: &mut F, v| s.rates.settled_s = v);
-    let _fresh = app.add_tunable(&f::WATER_FOAM_FRESH_S).bind_resource(|s: &mut F, v| s.rates.fresh_s = v);
-    let _crests = app.add_tunable(&f::WATER_FOAM_CRESTS).bind_resource(|s: &mut F, v| s.rates.crests = v);
-    let _shore = app.add_tunable(&f::WATER_FOAM_SHORE).bind_resource(|s: &mut F, v| s.rates.shore = v);
-    let _churn = app.add_tunable(&f::WATER_FOAM_CHURN).bind_resource(|s: &mut F, v| s.rates.agitation = v);
-    let _start = app.add_tunable(&f::WATER_FOAM_CHURN_START_MPS).bind_resource(|s: &mut F, v| s.rates.agitation_start = v);
-    let _full = app.add_tunable(&f::WATER_FOAM_CHURN_FULL_MPS).bind_resource(|s: &mut F, v| s.rates.agitation_full = v);
-    let _wash = app.add_tunable(&f::WATER_FOAM_WASH_M).bind_resource(|s: &mut F, v| s.rates.wash_m = v);
-    let _contact = app.add_tunable(&f::WATER_FOAM_CONTACT).bind_resource(|s: &mut F, v| s.rates.contact = v);
-    let _still = app.add_tunable(&f::WATER_FOAM_CONTACT_STILL).bind_resource(|s: &mut F, v| s.rates.contact_still = v);
-    let _rate = app.add_tunable(&f::WATER_FOAM_CONTACT_RATE).bind_resource(|s: &mut F, v| s.rates.contact_rate = v);
-    let _cover = app.add_tunable(&f::WATER_FOAM_CONTACT_COVER).bind_resource(|s: &mut F, v| s.rates.contact_cover = v);
-    let _slope = app.add_tunable(&f::WATER_FOAM_CONTACT_SLOPE).bind_resource(|s: &mut F, v| s.contact_slope = v);
-    let _moves = app.add_tunable(&f::WATER_FOAM_CONTACT_FULL_MPS).bind_resource(|s: &mut F, v| s.rates.contact_full_mps = v);
-    let _map = app.add_tunable(&sf_water_bevy::water_map::WATER_MAP_REFRESH_S).bind_resource(|s: &mut F, v| s.map_refresh_s = v);
+/// The falls with their spray, for the tests.
+#[cfg(test)]
+fn bind_falls(app: &mut App) {
+    sf_water_host_bevy::tunables::bind_falls(app);
+    bind_spray(app);
 }
 
 /// `--off underwater` (U3): the camera's medium is still tracked, but the frame is drawn as above
@@ -725,11 +413,9 @@ fn underwater_switch(off: Res<mw_game_core::perf::Off>, mut settings: ResMut<sf_
     }
 }
 
-/// Each water camera's medium (above / split / under) from the CPU query of the active worldspace,
-/// in the state of the last physics step; in a flooded interior its still pool (IP-1).
-fn medium(water: Res<Water>, active: Res<ActiveWorldspace>, origin: Res<TerrainOrigin>, mut media: WaterMediums) {
-    let ws = active.0.clone().unwrap_or_else(ids::exterior);
-    media.update(origin.0.cell, |p| water.world.sample(&ws, p));
+/// The engine's water follows the terrain's floating origin.
+fn follow_origin(terrain: Res<TerrainOrigin>, mut water: ResMut<WaterOrigin>) {
+    water.set_if_neq(WaterOrigin(terrain.0.cell));
 }
 
 /// The records' running waters that are kept on disk, and the rivers of those that are not.
@@ -853,13 +539,16 @@ pub fn add(
     });
     crate::worldgen_water::add(app, inputs.guide.zip(resolved), look_of(crate::worldgen_water::LOOK), guide_settings, ground);
     let tier = bind_quality(app);
-    bind_gate(app);
-    bind_passes(app);
-    bind_level_map(app);
-    bind_clipmap(app);
-    bind_medium(app);
-    bind_flow(app);
-    app.add_plugins((WaterPlugin, sf_water_fx_bevy::WaterFxPlugin))
+    // The interiors' pools: the engine draws the one of the active worldspace.
+    let interior = look_of(optics::INTERIOR);
+    let pools = levels.into_iter().map(|(ws, level)| (ws, Pool { level, look: interior, bounds: None })).collect();
+    sf_water_host_bevy::add(app, world, Pools::new(pools));
+    sf_water_host_bevy::add_step(app);
+    app.configure_sets(FixedUpdate, WaterHostSystems::Step.before(sf_physics_bevy::PhysicsSystems::Step));
+    sf_water_host_bevy::add_drawn::<ExteriorCamera>(app);
+    bind_spray(app);
+    app.insert_resource(HomeWorldspace(exterior)).init_resource::<WaterOrigin>()
+        .add_plugins(sf_water_fx_bevy::WaterFxPlugin)
         .insert_resource(spectrum)
         .insert_resource(WaterWind { weather: None, sea })
         .insert_resource(sea_sync)
@@ -869,19 +558,15 @@ pub fn add(
         .insert_resource(sf_water_bevy::WaterSurfFoam(settings.surf_foam)).insert_resource(sf_water_bevy::foam::WaterFoamFiles(inputs.foam_files))
         .insert_resource(WaterRegionsInput { map: inputs.regions.map(Arc::new), looks })
         .insert_resource(ShoreBake(bake))
-        .insert_resource(Pools { levels, look: look_of(optics::INTERIOR), current: None })
-        .insert_resource(Water { world, time: 0.0 })
         .insert_resource(place)
-        .add_systems(FixedUpdate, step.before(sf_physics_bevy::PhysicsSystems::Step));
+        .add_systems(FixedUpdate, step_sea.before(step));
     crate::swim::add(app, inputs.swim_height_scale);
     crate::breath::add(app, crate::breath::BreathGmsts { hold_s: inputs.hold_breath, damage_per_s: inputs.suffocation, swim_height_scale: inputs.swim_height_scale });
     crate::float::add(app, inputs.items);
-    app.add_systems(Update, (spawn_ocean, mark_camera, bed, shore_done, pools))
-        .add_systems(PostUpdate, (sync, feed_cover).after(TerrainSystems::Update).before(WaterSystems::Drive))
-        .add_systems(PostUpdate, medium.after(TerrainSystems::Update).in_set(WaterSystems::Medium))
+    app.add_systems(Update, (spawn_ocean, bed, shore_done))
+        .add_systems(PostUpdate, follow_origin.after(TerrainSystems::Update).before(WaterHostSystems::Frame).before(WaterSystems::Medium))
         .add_systems(PostUpdate, underwater_switch.run_if(resource_exists_and_changed::<mw_game_core::perf::Off>).before(WaterSystems::Medium));
     crate::reactive_bodies::add(app);
-    add_light_transmittance(app);
 }
 
 /// `water.sea_wind_mps` pins the sea's wind toward `toward` when above 0, else `pinned` (the command line's, or none: the
@@ -920,75 +605,6 @@ pub fn sea_parts(place: &SeaPlace, wind: WindInput) -> (sf_water::SpectrumParams
 #[must_use]
 pub fn shore_settings() -> ShoreSettings {
     mw_water::shore_settings()
-}
-
-/// U3-T (`water-underwater.md`): the sky's sun and moon carry the atmosphere's share
-/// ([`WaterLightTransmittance`], required, 1 until the first write), and one system copies it from
-/// the evaluated sky before the water reads the lights. At build: a requirement must be registered
-/// before the first `SunLight` exists (`spawn_sky` is `Startup`); `try_` leaves an earlier one.
-pub(crate) fn add_light_transmittance(app: &mut App) {
-    let _ = app.try_register_required_components::<SunLight, WaterLightTransmittance>();
-    let _ = app.try_register_required_components::<MoonLight, WaterLightTransmittance>();
-    app.add_systems(PostUpdate, light_transmittance.before(WaterSystems::Medium));
-}
-
-/// The share of a sky light's `colour × illuminance` that reaches the water: on the raster path the
-/// light is above the atmosphere (`sf_sky_bevy` `write_light`: colour `tint`, illuminance above it;
-/// Bevy's PBR applies the transmittance per pixel), so the share is the transmittance without the
-/// light's own tint (the moon's `transmittance` holds it, the sun's tint is 1); a channel with no
-/// tint has no light, 0. Under a storm's deck the water keeps what the deck leaves (`SkyLight::deck_share`): its own
-/// terms do not all read the cloud shadow. Off raster (Solari) the light is the ground light already: 1.
-#[must_use]
-pub(crate) fn sky_light_transmittance(light: &SkyLight, raster: bool) -> Vec3 {
-    if !raster {
-        return Vec3::ONE;
-    }
-    let lit = light.tint.cmpgt(Vec3::splat(TINT_EPSILON));
-    Vec3::select(lit, light.transmittance / light.tint.max(Vec3::splat(TINT_EPSILON)), Vec3::ZERO) * light.deck_share
-}
-
-/// A tint channel at or under this has no light (a division guard, not a look).
-const TINT_EPSILON: f32 = 1e-6;
-
-type SunShare<'w, 's> = Query<'w, 's, &'static mut WaterLightTransmittance, (With<SunLight>, Without<MoonLight>)>;
-type MoonShare<'w, 's> = Query<'w, 's, &'static mut WaterLightTransmittance, (With<MoonLight>, Without<SunLight>)>;
-
-/// Writes each sky light's [`sky_light_transmittance`] when it changes (no sky: nothing).
-fn light_transmittance(sky: Option<Res<CurrentSky>>, path: Option<Res<ActiveRenderPath>>, mut suns: SunShare, mut moons: MoonShare) {
-    let Some(sky) = sky else { return };
-    let raster = path.is_none_or(|p| p.0 == RenderPath::Raster);
-    let sun = WaterLightTransmittance(sky_light_transmittance(&sky.0.sun, raster));
-    let moon = WaterLightTransmittance(sky_light_transmittance(&sky.0.moon, raster));
-    for mut share in &mut suns {
-        share.set_if_neq(sun);
-    }
-    for mut share in &mut moons {
-        share.set_if_neq(moon);
-    }
-}
-
-/// IP-1: every interior with a water level (`HAS_WATER` + `WHGT`) answers the CPU query, one still
-/// pool per worldspace as `source` makes it (water.md "Water bodies at any height": a `Bounds` pool,
-/// no waves, no bed), so the medium, swimming and the floaters read it like the sea. Returns the
-/// levels (world Y, metres) the drawn pools ([`pools`]) sit at.
-pub fn add_interiors(
-    world: &mut WaterWorld,
-    source: &impl WaterSource,
-    worldspaces: &std::collections::BTreeMap<WorldspaceId, Worldspace>,
-    exterior: &WorldspaceId,
-) -> HashMap<WorldspaceId, f32> {
-    let mut levels = HashMap::new();
-    for (id, ws) in worldspaces.iter().filter(|(id, ws)| !ws.has_terrain && *id != exterior) {
-        let Some(level) = ws.sea_level else { continue };
-        let mut bodies = Vec::new();
-        source.bodies(id, ws, &mut bodies);
-        if bodies.is_empty() {
-            continue;
-        }
-        world.insert(id.clone(), WorldspaceWater::new(bodies));
-        levels.insert(id.clone(), level);
-    }
-    levels
 }
 
 /// Tests (IP-2): the CPU water of one flooded interior `name` at `level` (world Y, m), as the game
@@ -1045,26 +661,6 @@ fn shore_done(place: Res<SeaPlace>, mut bake: ResMut<ShoreBake>, mut water: ResM
     shore.field = Some(field);
 }
 
-/// The active interior's water (water-adapter.md "Interiors"): a still pool at the cell's level in
-/// the interior's render layers, replaced on every worldspace change. The level follows the
-/// floating origin in [`sync`].
-fn pools(mut commands: Commands, active: Res<ActiveWorldspace>, registry: Res<WorldspaceRegistry>, mut pools: ResMut<Pools>) {
-    let want = active.0.as_ref().filter(|ws| pools.levels.contains_key(*ws));
-    if pools.current.as_ref().map(|(ws, _)| ws) == want {
-        return;
-    }
-    if let Some((_, e)) = pools.current.take() {
-        commands.entity(e).despawn();
-    }
-    let Some(ws) = want.cloned() else { return };
-    let Some(entry) = registry.get(&ws) else { return };
-    let e = commands
-        .spawn((WaterSurface::pool(pools.levels[&ws], pools.look), Transform::IDENTITY, Visibility::Visible, RenderLayers::layer(entry.layer)))
-        .id();
-    info!("water: interior pool in {} at {:.2} m", ws.as_str(), pools.levels[&ws]);
-    pools.current = Some((ws, e));
-}
-
 /// The CPU query's copy of the GPU sea state (W-WIND): rebuilt when [`OceanSpectrum`] changes,
 /// blended at the twin's own time like the GPU.
 #[derive(Resource)]
@@ -1075,9 +671,8 @@ pub(crate) struct SeaSync {
     shore: [ShoreWaves; 2],
 }
 
-/// The query's state for this physics step (water.md "The water query": same 60 Hz step). The
-/// twin and the shore waves follow the GPU's sea state and transition (W-WIND).
-pub(crate) fn step(place: Res<SeaPlace>, time: Res<Time<Fixed>>, spectrum: Res<OceanSpectrum>, shore: Res<WaterShoreInput>, mut sync: ResMut<SeaSync>, mut water: ResMut<Water>) {
+/// The sea's twin and shore waves follow the GPU's sea state and transition (W-WIND), before the query's [`step`].
+fn step_sea(place: Res<SeaPlace>, time: Res<Time<Fixed>>, spectrum: Res<OceanSpectrum>, shore: Res<WaterShoreInput>, mut sync: ResMut<SeaSync>, mut water: ResMut<Water>) {
     let t = time.elapsed_secs_f64();
     let exterior = &place.worldspace;
     let settings = shore.field.as_ref().map_or(sync.settings, |f| f.settings);
@@ -1100,8 +695,6 @@ pub(crate) fn step(place: Res<SeaPlace>, time: Res<Time<Fixed>>, spectrum: Res<O
         }
         ws.set_shore_waves(Some(ShoreWaves::blend(&from, &to, w)));
     }
-    water.time = t;
-    water.world.step(t);
 }
 
 /// The ocean once the exterior's root exists; again for each new world ([`despawn_world`]).
@@ -1113,22 +706,12 @@ fn spawn_ocean(mut commands: Commands, place: Res<SeaPlace>, registry: Res<World
     commands.spawn((OceanSurface, Transform::IDENTITY, Visibility::Visible, RenderLayers::layer(entry.layer)));
 }
 
-/// Leaving the world (menus.md "App phases", F2a): the ocean and the interior pool go (they are
-/// free-standing, on the old registry's layers); the next world spawns its own.
+/// Leaving the world (menus.md "App phases", F2a): the engine's surfaces and the generated bodies go; the next world spawns its own.
 pub fn despawn_world(world: &mut World) {
-    let surfaces: Vec<Entity> =
-        world.query_filtered::<Entity, Or<(With<OceanSurface>, With<WaterSurface>, With<crate::worldgen_water::GuideWaterBody>)>>().iter(world).collect();
-    for e in surfaces {
+    sf_water_host_bevy::despawn_world(world);
+    let bodies: Vec<Entity> = world.query_filtered::<Entity, With<crate::worldgen_water::GuideWaterBody>>().iter(world).collect();
+    for e in bodies {
         world.despawn(e);
-    }
-    if let Some(mut pools) = world.get_resource_mut::<Pools>() {
-        pools.current = None;
-    }
-}
-
-fn mark_camera(mut commands: Commands, cameras: Query<Entity, (With<ExteriorCamera>, Without<WaterCamera>)>) {
-    for e in &cameras {
-        commands.entity(e).insert(WaterCamera);
     }
 }
 
@@ -1143,51 +726,6 @@ fn bed(place: Res<SeaPlace>, heights: Option<Res<TerrainHeightsMap>>, mut water:
     let bed: Arc<dyn BedHeights> = Arc::new(h.clone());
     if let Some(ws) = water.world.get_mut(&place.worldspace) {
         ws.set_bed(Some(bed));
-    }
-}
-
-/// Hands the water of the active worldspace to the GPU grids that lie on it (`sf_water_bevy::water_map`: carried foam, ripples)
-/// whenever the place, its water or its ground changed; otherwise one comparison.
-pub(crate) fn feed_cover(water: Res<Water>, active: Res<ActiveWorldspace>, mut input: ResMut<sf_water_bevy::water_map::WaterCoverInput>, mut last: Local<Option<WorldspaceId>>) {
-    let id = active.0.clone().unwrap_or_else(ids::exterior);
-    let now = water.world.get(&id);
-    let moved = last.as_ref() != Some(&id);
-    if !moved && input.cover.is_some() == now.is_some() && now.is_none_or(|w| w.revision() == input.revision) {
-        return;
-    }
-    let place = input.place + u64::from(moved);
-    *input = sf_water_bevy::water_map::WaterCoverInput { place, revision: now.map_or(0, WorldspaceWater::revision), cover: now.map(WorldspaceWater::cover) };
-    *last = Some(id);
-}
-
-/// The GPU ocean's frame inputs: the same clock as the twin (virtual time; the fixed steps follow
-/// it), the floating origin's cell (as `sync_origin` set it this frame, so the waves' phase moves
-/// with the origin in the same frame), the sea level in render space, and the interior pool's
-/// level in render space.
-fn sync(
-    place: Res<SeaPlace>,
-    time: Res<Time<Virtual>>,
-    origin: Res<TerrainOrigin>,
-    active: Res<ActiveWorldspace>,
-    pools: Res<Pools>,
-    mut surfaces: Query<&mut WaterSurface>,
-    mut frame: ResMut<WaterFrame>,
-) {
-    let cell = origin.0.cell;
-    let at_sea = active.0.as_ref().is_none_or(|ws| *ws == place.worldspace);
-    #[allow(clippy::cast_precision_loss)]
-    let base = -(cell.y as f32) * sf_coords::GRID_CELL;
-    let next = WaterFrame { enabled: at_sea, time: time.elapsed_secs_f64(), origin_cell: cell, level: base + place.level };
-    if *frame != next {
-        *frame = next;
-    }
-    if let Some((ws, e)) = &pools.current
-        && let Ok(mut surface) = surfaces.get_mut(*e)
-    {
-        let level = pools.levels[ws] + base;
-        if (surface.level - level).abs() > f32::EPSILON {
-            surface.level = level;
-        }
     }
 }
 
@@ -1532,7 +1070,7 @@ mod tests {
         let mut world = WaterWorld::new();
         world.insert(super::ids::exterior(), WorldspaceWater::new(Vec::new()));
         app.insert_resource(super::Water { world, time: 0.0 }).insert_resource(super::ActiveWorldspace(None)).init_resource::<WaterCoverInput>();
-        app.add_systems(bevy_app::Update, super::feed_cover);
+        app.insert_resource(super::HomeWorldspace(super::ids::exterior())).add_systems(bevy_app::Update, super::feed_cover);
         app.update();
         let first = app.world().resource::<WaterCoverInput>().clone();
         assert!(first.cover.is_some());

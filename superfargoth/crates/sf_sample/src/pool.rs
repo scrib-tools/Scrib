@@ -1,6 +1,6 @@
 //! Water (a level's `water`): the engine's swimming and breath (`sf_swim_bevy`) on it. The sample's own part: where the water is, who
 //! drowns and who sinks (`sample.swimmer`, `records/swimming.ron`; without a record one swims and needs no air), what drowning does to
-//! health, and what is seen of it. A level without water runs none of this.
+//! health, and the breath on the HUD. The query and the drawn pool are the engine's (`sf_water_host_bevy`). A level without water runs none of this.
 
 use std::collections::BTreeMap;
 
@@ -14,16 +14,16 @@ use sf_controller_bevy::ControllerSystems;
 use sf_level::Level;
 use sf_records::{RecordDb, RecordId};
 use sf_swim_bevy::breath::Breath;
-use sf_swim_bevy::{BreathPlugin, Drowning, Drowns, Sinks, SwimPlugin, SwimWater, breath, swim};
+use sf_swim_bevy::{BreathPlugin, Drowning, Drowns, Sinks, SwimPlugin, breath, swim};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_ui_bevy::UiLocalizer;
 use sf_ui_screens::HudBar;
-use sf_water::{WaterBody, WaterKind, WaterQuery, WaterShape, WaterWorld, WaveTerms, WorldspaceWater};
+use sf_water::{WaterBody, WaterKind, WaterShape, WaterWorld, WaveTerms, WorldspaceWater};
+use sf_water_host_bevy::{Pool, Pools, Water, WaterLook};
 use sf_world::WorldspaceId;
 
 use crate::fight::{Creature, PLAYER, Placed};
-use crate::tunables::WATER_OPACITY;
-use crate::{ActiveLevel, Player};
+use crate::Player;
 
 /// The record kind of how one is in water.
 pub const SWIMMER_KIND: &str = "sample.swimmer";
@@ -38,24 +38,8 @@ pub struct Swimmer {
     pub sinks: bool,
 }
 
-/// The level's water.
-#[derive(Resource)]
-struct Water(WaterWorld);
-
-impl SwimWater for Water {
-    fn query(&self) -> &dyn WaterQuery {
-        &self.0
-    }
-}
-
 #[derive(Resource)]
 struct Swimmers(BTreeMap<RecordId, Swimmer>);
-
-/// How the water's surface is drawn, live from `sample.water.*`; there only where there is water.
-#[derive(Resource)]
-pub(crate) struct WaterLook {
-    opacity: f32,
-}
 
 /// # Errors
 /// A `sample.swimmer` record is nobody's.
@@ -75,10 +59,13 @@ fn ground(level: &Level) -> (Vec2, Vec2) {
 
 /// Needs the engine's combat and action plugins.
 pub(crate) fn add(app: &mut App, level: &Level, records: &RecordDb) {
+    for list in sf_water_host_bevy::tunables::LISTS {
+        app.register_tunables(list);
+    }
     let Some(water) = level.water else {
         // Known all the same: a value in the records for one is no mistake.
         app.register_tunables(swim::TUNABLES).register_tunables(swim::SPEED_TUNABLES).register_tunables(swim::STROKE_TUNABLES);
-        app.register_tunables(breath::TUNABLES).register_tunables(&[&WATER_OPACITY]);
+        app.register_tunables(breath::TUNABLES);
         return;
     };
     let (lo, hi) = ground(level);
@@ -97,10 +84,11 @@ pub(crate) fn add(app: &mut App, level: &Level, records: &RecordDb) {
         flow: None,
     };
     let mut world = WaterWorld::new();
-    world.insert(id, WorldspaceWater::new(vec![body]));
-    app.insert_resource(Water(world))
-        .insert_resource(Swimmers(records.iter::<Swimmer>().map(|(id, s)| (id.clone(), *s)).collect()))
-        .insert_resource(WaterLook { opacity: WATER_OPACITY.default_value() })
+    world.insert(id.clone(), WorldspaceWater::new(vec![body]));
+    // As wide as the outline, no wider: it is seen where it is felt.
+    let drawn = Pool { level: water.level, look: WaterLook::default(), bounds: Some([lo, hi]) };
+    sf_water_host_bevy::add(app, world, Pools::new([(id, drawn)].into_iter().collect()));
+    app.insert_resource(Swimmers(records.iter::<Swimmer>().map(|(id, s)| (id.clone(), *s)).collect()))
         .configure_sets(FixedUpdate, ControllerSystems::Drive.after(ActionSystems::Move))
         .add_plugins((SwimPlugin::<Water>::default(), BreathPlugin::<Water>::default()))
         .add_observer(player_in)
@@ -112,7 +100,6 @@ pub(crate) fn add(app: &mut App, level: &Level, records: &RecordDb) {
                 sink_dead.after(CombatSystems::Apply).run_if(on_message::<CombatantDied>),
             ),
         );
-    let _ = app.add_tunable(&WATER_OPACITY).bind_resource(|l: &mut WaterLook, v| l.opacity = v);
 }
 
 fn mark(commands: &mut Commands, body: Entity, Swimmer { drowns, sinks }: Swimmer) {
@@ -166,37 +153,4 @@ pub(crate) fn breath_bar(breath: Option<&Breath>, strings: &UiLocalizer) -> Opti
     let breath = breath.filter(|b| b.is_short())?;
     let label = strings.0.text("hud-breath").unwrap_or_default();
     Some(HudBar { id: "breath".into(), label, current: (100.0 * breath.share()).round(), max: 100.0 })
-}
-
-/// The drawn surface.
-#[derive(Component)]
-pub(crate) struct Surface;
-
-/// The surface, seen from above and from below.
-pub(crate) fn draw(
-    mut commands: Commands,
-    level: Res<ActiveLevel>,
-    look: Res<WaterLook>,
-    drawn: Query<&MeshMaterial3d<StandardMaterial>, With<Surface>>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-) {
-    let Some(water) = level.0.water else { return };
-    let [r, g, b] = sf_level::Material::Blue.srgb();
-    let base_color = Color::srgba(r, g, b, look.opacity);
-    if let Ok(old) = drawn.single() {
-        if let Some(mut old) = materials.get_mut(&old.0) {
-            old.base_color = base_color;
-        }
-        return;
-    }
-    let (lo, hi) = ground(&level.0);
-    let at = 0.5 * (lo + hi);
-    commands.spawn((
-        Surface,
-        Name::new("water"),
-        Mesh3d(meshes.add(Plane3d::new(Vec3::Y, 0.5 * (hi - lo)))),
-        MeshMaterial3d(materials.add(StandardMaterial { base_color, alpha_mode: AlphaMode::Blend, cull_mode: None, double_sided: true, ..default() })),
-        Transform::from_xyz(at.x, water.level, at.y),
-    ));
 }

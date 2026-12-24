@@ -5,7 +5,7 @@
 Terrain: baked canonical heightfield tiles, streamed into GPU clipmaps and drawn as CDLOD patches (one shared grid mesh,
 batched indirect draws), plus a far shadow map and CPU height queries. Water: a GPU FFT ocean with a CPU twin
 (`WaterQuery`) shared by rendering, buoyancy, swimming and sound, plus lakes and interior pools at their own level.
-Crates: `sf_terrain`, `sf_terrain_bevy`, `sf_water`, `sf_water_bevy`; Morrowind facts in `mw_water`.
+Crates: `sf_terrain`, `sf_terrain_bevy`, `sf_water`, `sf_water_bevy`, `sf_water_host_bevy` (a game's host of it); Morrowind facts in `mw_water`.
 
 Detail pages:
 

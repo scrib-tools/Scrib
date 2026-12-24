@@ -85,3 +85,20 @@ fn a_named_level_is_as_strict_as_ever() {
     let why = Content::load("nowhere/at-all.ron").err().expect("there is none").to_string();
     assert!(why.contains("at-all.ron: no such file"), "{why}");
 }
+
+/// The other game's still pool: felt, and its surface is the engine's.
+#[test]
+fn another_game_s_pool_is_swum_in_and_has_its_surface() {
+    let file = river().with_file_name("water-lab.ron");
+    let content = Content::load(utf8(&file)).expect("it loads");
+    let says = |what: &str| content.left_out.iter().filter(|l| l.contains(what)).count();
+    assert_eq!(["`water`", "`weather`", "`active_bubbles00`", "`light_tikitorch00`"].map(says), [0, 1, 1, 1], "{:#?}", content.left_out);
+    let mut run = Run::new(content);
+    run.frames(60);
+    let world = run.app.world_mut();
+    let surface = world.query::<&sf_water_bevy::WaterSurface>().single(world).expect("one pool");
+    assert!(surface.level.abs() < 1e-6 && surface.look == sf_water_bevy::WaterLook::default());
+    assert!(run.until(&[KeyCode::KeyW], 1800, |r| matches!(r.body().loco.mode, sf_controller::MoverMode::Swim { .. })), "at {}", run.feet());
+    let visit = folder(&[("assets/benchmarks/pool.ron", &walk(utf8(&file)))]);
+    assert_eq!(Content::load_benchmark(Some(visit.path()), "pool").expect("it loads").level.name, "water-lab");
+}
