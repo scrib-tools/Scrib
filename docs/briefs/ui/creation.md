@@ -101,8 +101,6 @@ Decided here: Enter on an option nobody picked yet picks it and goes on. A revie
 - Tests over made-up records: `mw_rpg_bevy/src/chargen_aside_tests.rs`. Pictures looked at: every `creation *` row at rest, some of them long, 1280x720, text 150, pad. One finding: a text 1 px wider than its column at 2560x1440 (`creation window lists`).
 
 Nobody has seen slice 3 in the game (no data here): the real questions, their length, the real words of the buttons (`sClassChoiceMenu1` and `3`).
-- With a pad the way to the two buttons leads down through the list, and moving picks: the old pick is then the last class of the list. The mouse has no such trouble. A key of its own
-  would solve it; a key is the owner's call.
 - While a way is open the body is not shown; coming back builds it again.
 - The questions have no "3 of 10", and one cannot go back a single question.
 
@@ -117,8 +115,17 @@ For `docs/bugs.md`: nothing.
 **In `claude/ui` since 2026-12-25 05:25 (Bangkok), all three slices.** Green on the merged tree: `sf_ui_screens -- chargen sizes idle legend list` 111, `sf_rpg chargen` 15, `mw_rpg_bevy chargen` 54, clippy
 of the three crates; no finding in the pictures. No CI run (lane `menu` starts it). `made_up_install.rs` and the playtests were not run.
 
+**2026-12-24, later: keys and pad reach the two class buttons without losing the pick.** They stand where they stood, under the list. Arriving on one puts back the pick the walk set
+off from (spec: "Other ways to a pick"); "Go on" and "Begin" below them keep it, too.
+Tried and not taken: the two as the first rows. The way up passes classes as the way down does, so the rule is needed either way; kept in sight over the list they leave less than one row of it at
+1280x720 with text and interface at 150 %, and inside the list they are out of sight when it opens on a pick far down. Left and right change the step everywhere; a key is the owner's call.
+Known limit: who comes down to a class and goes on down within `ui.chargen.stay_s` (1 s, a guess) gets the class from before; standing still or turning round counts as choosing.
+
 Next for whoever goes on, small first:
-1. Keys and pad reach the two class buttons only through the list, and moving picks, so Back keeps the last class of the list. A way without a new key: put the two as the first rows of the list.
-2. The ten questions: "3 of 10", and one question back.
-3. `cargo test -p bevyrrowind --test made_up_install` (the scripts that press Begin twice).
-4. A body per people passed while a key is held: build it once the focus rests.
+1. The ten questions: "3 of 10" and one question back. Plan: `sf_rpg::chargen::Asking` keeps the place of each answer; `back()` takes the last one off its tally and gives its place.
+   `chargen_ways.rs`: Back in a question does that and starts the focus on the earlier answer; on the first question as now, in both callers. The count is a Fluent message with
+   two numbers (`at() + 1`, how many there are) in a small text over the question, a new field of `ChargenWindowsModel`. Its tests in `chargen_questions_tests.rs` ("back_leads_to_the_menu_from_a_question")
+   and `chargen_aside_tests.rs` press Back once after several answers and must change.
+2. A body per people passed while a key is held (repeat: 0.08 s): in `dress` (`mw_rpg_bevy/src/chargen_figure.rs`) keep the wanted person and when it was first wanted (real time), and
+   build once it stood for a tunable of about 0.15 s; the first body at once. The system runs each frame while the screen is there, so nothing has to wake it.
+3. `cargo test -p bevyrrowind --test made_up_install` (the scripts that press Begin twice): not run.
