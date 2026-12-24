@@ -44,8 +44,8 @@ screen and Continue.
   Here that is `mw_saves_bevy/src/capture.rs` (once a frame, both sides of `SaveSystems`) over `sf_view_picture_bevy`
   ([frame-and-views](frame-and-views.md#a-picture-of-the-view)); without a renderer there is no source. When no save `waits_for(id)` it gives up.
   A load skips the section, so it is never dormant. The list (`mw_saves_bevy/src/pictures.rs`): `read_picture` per row on the
-  IO pool (`read_section`: the file's head and that section only), kept while the screen is open; no or a bad one: the
-  empty frame; switched off, the rows have no frame (`SaveLoadModel::pictures`).
+  IO pool (`read_section`: the file's head and that section only), kept while the screen is open; no or a bad one: no
+  room is kept. Shown beside the list for the chosen save only, never enlarged; switched off, not at all (`SaveLoadModel::pictures`).
 - **Game sections** (`mw_saves_bevy/src/lib.rs:1-60`): `sf/overlay` (taken/removed placements by `PlacementId`; v2:
   each may carry a reset stamp, class + born game ms, that a cell load's `reconcile` expires; v3: the hidden ones,
   `set_disabled`, none in an older save; `sf_world/src/overlay.rs`),
@@ -67,6 +67,9 @@ screen and Continue.
 - **At rest** neither the list's nor the death screen's systems run: `menu.rs` `menu_waits` (an unread `OpenSaveLoad`,
   `SaveLoadEvent`, `VerifyDone` or `SaveDone`, the open screen, reads of a closed one), `death.rs` `death_waits` (dead, or dead a
   frame ago, the open screen, its answer). A new message or cause of theirs goes into these conditions too.
+- **Look**: `sf_ui_screens/src/saveload.rs` is a full screen (`kit.rs`): rows (place, in-game date, kind) at the left, the chosen save's
+  `SaveEntryView::facts` and the buttons at the right. `SaveMeta::character_name` comes from `PlayerIdentity` (`menu.rs` `display`; empty in
+  saves before 2026-12-25) and stands in the rows when the list holds several characters.
 - **Screens**: `mw_saves_bevy/src/menu.rs` (`OpenSaveLoad`, `LoadChosen`, `DeferLoads`) serves the pause and main
   menus, both lists in `newest_first` order, a `.bak` beside its save no row (`Folder::list`); damage behind the
   head is marked later (`checks.rs`: whole files through `sf_save::is_damaged` on the IO pool, top row first, one at a time, a verdict

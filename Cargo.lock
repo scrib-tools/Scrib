@@ -6289,6 +6289,7 @@ dependencies = [
  "sf_ai_bevy",
  "sf_anim_bevy",
  "sf_anim_graph",
+ "sf_app_bevy",
  "sf_audio_bevy",
  "sf_bake",
  "sf_calendar",

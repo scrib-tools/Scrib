@@ -415,7 +415,7 @@ fn draw_row(commands: &mut Commands, row: Entity, entry: Option<&SaveEntryView>,
         commands.spawn((kit::small_text("sf-saveload-subtitle", about, colors), Pickable::IGNORE, ChildOf(text)));
     }
     if !kind.is_empty() {
-        let node = Node { max_width: Val::Percent(50.0), margin: UiRect::left(text_px(GAP[2])), ..Node::default() };
+        let node = Node { flex_shrink: 0.0, max_width: Val::Percent(50.0), margin: UiRect::left(text_px(GAP[2])), ..Node::default() };
         commands.spawn((kit::small_text("sf-saveload-reason", kind, colors), node, Pickable::IGNORE, ChildOf(row)));
     }
 }
@@ -439,7 +439,7 @@ fn draw_detail(commands: &mut Commands, parent: Entity, detail: &Detail, colors:
     let facts = Node { flex_direction: FlexDirection::Column, flex_shrink: 0.0, row_gap: text_px(GAP[1]), ..kit::reading_width() };
     let facts = commands.spawn((part("sf-saveload-facts"), facts, ChildOf(parent))).id();
     for (name, value) in &detail.facts {
-        let line = Node { align_items: AlignItems::Baseline, column_gap: text_px(GAP[2]), ..Node::default() };
+        let line = Node { align_items: AlignItems::FlexStart, column_gap: text_px(GAP[2]), ..Node::default() };
         let line = commands.spawn((part("sf-saveload-fact"), line, ChildOf(facts))).id();
         let share = |share: f32| Node { flex_grow: share, flex_basis: Val::Px(0.0), min_width: Val::Px(0.0), ..Node::default() };
         commands.spawn((kit::small_text("sf-saveload-fact-name", name.clone(), colors), share(SHARES[0]), ChildOf(line)));
@@ -491,7 +491,8 @@ pub(crate) fn sync_saveload(
                                 width: Val::Percent(100.0),
                                 flex_shrink: 0.0,
                                 justify_content: JustifyContent::SpaceBetween,
-                                align_items: AlignItems::Center,
+                                // The kind beside the title's first line.
+                                align_items: AlignItems::FlexStart,
                                 padding: UiRect::axes(text_px(GAP[1] * 2.0), text_px(GAP[1])),
                                 ..Node::default()
                             },

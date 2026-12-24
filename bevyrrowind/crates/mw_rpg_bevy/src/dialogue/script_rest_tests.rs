@@ -416,3 +416,39 @@ fn a_timer_wakes_nobody() {
         assert_eq!(runs(&app), 1);
     }
 }
+
+/// BG-563: a question of the game one has left does not stand over the main menu, whether it was asked in the frame of the
+/// leaving, under the black of a load that ended there, or in the frame after; nor does it come up in the next game. That
+/// game's own questions do.
+#[test]
+fn a_question_of_a_left_game_never_stands_over_the_main_menu() {
+    use sf_app_bevy::AppPhase;
+    use sf_app_bevy::bevy_state::prelude::State;
+    use sf_ui_bevy::MessageBoxes;
+    use sf_world_bevy::FadeTransition;
+
+    let mut app = app(RecordDb::new(), false);
+    let ask = |app: &mut App, text: &str| {
+        let question = mw_rpg::Question { text: text.into(), buttons: vec!["Ok".into()] };
+        app.world_mut().resource_mut::<GlobalScripts>().questions.pose(None, question);
+    };
+    let shown = |app: &mut App| {
+        app.update();
+        app.world().resource::<MessageBoxes>().0.current().map(|b| b.text.clone())
+    };
+    app.insert_resource(State::new(AppPhase::InGame));
+    app.insert_resource(FadeTransition::begun());
+    ask(&mut app, "Asked under the black");
+    assert_eq!(shown(&mut app), None, "held");
+
+    app.insert_resource(State::new(AppPhase::Frontend));
+    app.insert_resource(FadeTransition::default());
+    assert_eq!(shown(&mut app), None, "in the frame of the leaving");
+    ask(&mut app, "Asked in the frame after");
+    assert_eq!(shown(&mut app), None, "in the frame after");
+
+    app.insert_resource(State::new(AppPhase::InGame));
+    assert_eq!(shown(&mut app), None, "nothing of it in the next game");
+    ask(&mut app, "The next game's own");
+    assert_eq!(shown(&mut app).as_deref(), Some("The next game's own"));
+}

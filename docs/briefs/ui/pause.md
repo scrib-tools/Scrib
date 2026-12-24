@@ -3,11 +3,11 @@
 ## What was wrong (read from the code; no picture seen yet)
 - Escape menu: eleven to thirteen entries in one small framed window; most were windows of the game, not things one does with a paused game. **Changed.**
 - "I am stuck" and the HUD layout stood in it. **Now in Options** (Gameplay; Interface).
-- Save and load: a framed window of 720 px; place, date, level, time played and the real date run together in one line under each save. Open.
-- Save and load: a row without its picture keeps an empty frame; the picture is 256 px wide, too small to show large. Open.
-- Save and load, from the main menu: the saves of every character stand in one list and no row says whose it is (`SaveMeta::character_name` is there, nothing shows it). Open.
-- Save mode: the first row reads "New save (Day 24 - ...)", the date in brackets. Open.
-- Death: a framed window of 320 px in the middle of a dark screen; the line about the newest save repeats the place, date, level, time and stamp in one run. Open.
+- Save and load: a framed window of 720 px; place, date, level, time played and the real date in one line under each save. **Changed:** a full screen.
+- Save and load: a row without its picture kept an empty frame. **Changed:** the picture stands beside the list, only for a save that has one.
+- Save and load, from the main menu: no row said whose save it is (the game never wrote the name into a save). **Changed**, for saves made from now on.
+- Save mode: "New save (Day 24 - ...)", the date in brackets. **Changed:** a small line under it.
+- Death: a framed window of 320 px; the newest save's place, date, level, time and stamp in one run. **Changed.**
 - The question (leave, overwrite, delete) is a framed box over the entries; the shared part belongs to `menu`. Open.
 
 ## Other games
@@ -23,11 +23,18 @@ Resume, Save, Load, Options, Main menu, Quit. Under a gap, smaller: only the win
 - A shared full-screen column (title, large entries, line of keys): `sf-pause` draws its own until then (`bevyrrowind/base/ui/morrowind/theme.css`, section "pause menu", on the `--menu-*` tokens).
 - The question as a shared part in the quiet style.
 
+## Save and load, death
+- At the left the saves, newest first: place, under it the in-game date, at the right the kind (Quicksave, Autosave). With saves of several characters the name stands before the date.
+- At the right the chosen save: picture (at its own size, never enlarged), place, then character, level, date, time played, when it was saved; Load or Save, Delete, Back.
+- Keys and pad: up and down choose, right goes to the buttons, left back to the same save. A click chooses, a second click loads.
+- Death: title, "Load the most recent save" with that save's place and date small under it, then the other entries, in the Escape menu's column.
+- **Back** is still a button there: with mouse and keys no line of keys shows yet. It goes when `menu` has built step 2 of `kit.md`.
+- The pictures are still off in the game (`save.thumbnail.on`) and 256 px wide (`save.thumbnail.width`): too small to show large. More width is a bigger save; not decided here.
+
 ## Next, in this order
-1. Save and load full screen: the list at the left (place, then the in-game date; kind of save), the chosen save's facts and picture at the right (`saveload.rs`, `SaveEntryView`; host `mw_saves_bevy/src/menu.rs`). No empty frames.
-2. Whose save it is, in the main menu's list.
-3. Death: no window, a large title, the entries under it, one short line about the newest save (`death_screen.rs`, `mw_saves_bevy/src/death.rs`).
-4. Pictures of all four from `playtest`'s command; merge `claude/ui` and take `ui-style.md` over.
+1. **BG-563**: a box of the game one has left stands over the main menu. Not started. `tear_down` clears the boxes (`mw_exterior_bevy/src/teardown.rs`), so one is opened after it;
+   candidates that show boxes: `mw_rpg_bevy/src/dialogue/questions.rs`, and whoever hands it its questions. Test: a box asked for in the frame of the leaving and in the one after.
+2. The new shared question and line of keys, when `menu` has them; then the Back button goes.
 
 ## Handoff, 2026-12-25
 **Done, in `claude/ui`: the Escape menu.** Named by the owner "too many items in the Escape menu": closed, but for the windows without a key (above).
