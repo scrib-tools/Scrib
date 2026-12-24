@@ -9209,6 +9209,7 @@ dependencies = [
  "bevy_transform",
  "sf_coords",
  "sf_fx",
+ "sf_precip_bevy",
  "sf_records",
  "sf_render_order_bevy",
  "sf_tunables_bevy",

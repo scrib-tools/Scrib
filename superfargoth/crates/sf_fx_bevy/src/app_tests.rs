@@ -105,6 +105,11 @@ const GREEN: [f32; 4] = [0.0, 1.0, 0.0, 1.0];
 
 impl Stage {
     fn new(effects: Vec<(String, EmitterDef)>) -> Self {
+        Self::with(effects, |_| {})
+    }
+
+    /// With the plugins `more` adds.
+    fn with(effects: Vec<(String, EmitterDef)>, more: impl FnOnce(&mut App)) -> Self {
         let mut app = App::new();
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let info = bevy::tasks::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).expect("an adapter, llvmpipe will do").get_info();
@@ -135,6 +140,7 @@ impl Stage {
         .add_plugins((sf_world_bevy::big_space::plugin::BigSpaceMinimalPlugins, TunablesPlugin, FxPlugin))
         .insert_resource(ClearColor(Color::BLACK))
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)));
+        more(&mut app);
         let world = app.world_mut();
         let mut image = Image::new_target_texture(SIZE.x, SIZE.y, TextureFormat::Rgba8UnormSrgb, None);
         image.texture_descriptor.usage |= TextureUsages::COPY_SRC;

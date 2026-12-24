@@ -1,6 +1,5 @@
 //! What is born where falling things land (`Shape::Landing`), from a made-up map: a roof of 4 m by 4 m, 3 m over the ground.
 
-use bevy::prelude::*;
 use sf_fx::{EmitterDef, On, Shape, Spawn};
 use sf_render_order_bevy::{Landing, LandingMap};
 use sf_wind_bevy::WindOrigin;
@@ -24,8 +23,9 @@ fn origin() -> WorldPos {
 /// Seen from above, the middle of the map under the middle of the picture.
 fn clip_from_render() -> Mat4 {
     let middle = origin().delta_f32(there(0.0, 0.0));
-    let view = Mat4::look_to_rh(middle + Vec3::Y * 100.0, Vec3::NEG_Y, Vec3::NEG_Z);
-    Mat4::orthographic_rh(-HALF, HALF, -HALF, HALF, RANGE, 0.0) * view
+    // Up in the map is -Z; 1 is 100 m over the middle, 0 at the far end of the range.
+    let axes = Mat4::from_cols(Vec4::X / HALF, Vec4::Z / RANGE, Vec4::NEG_Y / HALF, Vec4::new(0.0, 0.0, 1.0 - 100.0 / RANGE, 1.0));
+    axes * Mat4::from_translation(-middle)
 }
 
 /// The picture a copied map of heights `at(right, toward the eye)` gives; `None`: nothing there.
@@ -47,6 +47,7 @@ fn half_float(v: f32) -> u16 {
     if v < 6.2e-5 { 0 } else { u16::try_from((v.to_bits() >> 13) - (112 << 10)).unwrap() }
 }
 
+#[allow(clippy::unnecessary_wraps)] // one of the maps there can be
 fn roof(right: f32, near: f32) -> Option<f32> {
     Some(if right.abs() < 2.0 && near.abs() < 2.0 { ROOF } else { GROUND })
 }
@@ -176,4 +177,40 @@ fn an_amount_scales_what_runs() {
     stage.run(70);
     let half = stage.stats().particles;
     assert!((12..=18).contains(&half), "{half}");
+}
+
+/// The whole way: rain over a real roof, its map drawn by the shadow pass, copied, read by the births.
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn real_rain_lands_on_a_real_roof() {
+    let mut stage = Stage::with(vec![("it".into(), lands(On::Ground, GREEN))], |app| {
+        app.add_plugins(sf_precip_bevy::PrecipPlugin).insert_resource(WindOrigin(origin()));
+    });
+    let black = StandardMaterial { base_color: Color::BLACK, unlit: true, ..default() };
+    let world = stage.app.world_mut();
+    let material = world.resource_mut::<Assets<StandardMaterial>>().add(black);
+    // The roof is below the eye here, which so sees its top.
+    let low = -0.5;
+    for (size, top) in [(Vec3::new(40.0, 0.2, 40.0), GROUND), (Vec3::new(4.0, 0.2, 4.0), low)] {
+        let mesh = world.resource_mut::<Assets<Mesh>>().add(Cuboid::from_size(size));
+        world.spawn((Mesh3d(mesh), MeshMaterial3d(material.clone()), to_grid(there(0.0, f64::from(top) - 0.1)), ChildOf(stage.root)));
+    }
+    let sun = Transform::default().looking_to(Vec3::NEG_Y, Vec3::X);
+    world.spawn((DirectionalLight { shadow_maps_enabled: true, ..default() }, sun, ChildOf(stage.root)));
+    // The level stands before it rains: nothing has a place yet.
+    stage.run(5);
+    let mut precip = stage.app.world_mut().resource_mut::<sf_precip_bevy::Precip>();
+    // Rain nobody sees: no opacity.
+    precip.slots[0] = Some(sf_precip_bevy::PrecipSlot { intensity: 1.0, color: Vec4::ZERO, ..default() });
+    stage.play("it", FxPlace::World(there(0.0, 0.0)), Some(1));
+    stage.wait(100);
+    // Until the map's own pipelines are there and it was drawn again.
+    for _ in 0..200 {
+        stage.run(1);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let seen = bands(&stage.shoot());
+    let (on_roof, on_ground, all) = (sum(&seen, -1.0..0.0, -3.0..3.0), sum(&seen, -4.0..-1.0, -6.0..6.0), sum(&seen, -4.0..4.0, -6.0..6.0));
+    eprintln!("real rain: roof {on_roof}, ground {on_ground}, all {all}, {:?}", stage.app.world().resource::<sf_precip_bevy::PrecipOcclusionStats>());
+    assert!(on_roof > 50 && on_ground > 50 && on_roof + on_ground == all, "{seen:?}");
 }

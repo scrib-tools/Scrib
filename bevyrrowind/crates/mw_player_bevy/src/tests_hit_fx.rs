@@ -54,7 +54,7 @@ fn fight() -> (App, Entity, Entity) {
         app.init_resource::<Asked>().add_systems(Last, |mut m: MessageReader<FxRequest>, mut asked: ResMut<Asked>| {
             asked.0.extend(m.read().map(|r| match r {
                 FxRequest::Play(p) => p.clone(),
-                FxRequest::Stop(_) => panic!("a hit's effect ends by itself"),
+                FxRequest::Stop(_) | FxRequest::Amount(..) => panic!("a hit's effect ends by itself"),
             }));
         });
     });

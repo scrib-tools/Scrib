@@ -27,6 +27,7 @@ fn class(particles: u32) -> u32 {
 
 /// What of an emitter picks its asset.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[allow(clippy::struct_excessive_bools)] // each picks a piece of the shader
 pub(crate) struct Variant {
     pub blend: Blend,
     pub facing: Facing,

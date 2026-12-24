@@ -65,7 +65,7 @@ fn armed_with(level: &str, text: &str, with: bool, more: impl FnOnce(&mut App)) 
         app.init_resource::<Asked>().add_systems(Last, |mut m: MessageReader<FxRequest>, mut asked: ResMut<Asked>| {
             asked.0.extend(m.read().map(|r| match r {
                 FxRequest::Play(p) => p.clone(),
-                FxRequest::Stop(_) => panic!("a blow's effect ends by itself"),
+                FxRequest::Stop(_) | FxRequest::Amount(..) => panic!("a blow's effect ends by itself"),
             }));
         });
     });

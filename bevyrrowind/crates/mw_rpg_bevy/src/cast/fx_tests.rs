@@ -36,7 +36,7 @@ impl Rig {
         rig.app.init_resource::<Asked>().add_systems(Last, |mut m: MessageReader<FxRequest>, mut asked: ResMut<Asked>| {
             asked.0.extend(m.read().map(|r| match r {
                 FxRequest::Play(p) => p.clone(),
-                FxRequest::Stop(_) => panic!("everything a spell plays ends by itself"),
+                FxRequest::Stop(_) | FxRequest::Amount(..) => panic!("everything a spell plays ends by itself"),
             }));
         });
         rig.save(DEFAULTS);

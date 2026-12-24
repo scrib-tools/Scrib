@@ -34,6 +34,8 @@ sf_world_bevy.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]
+# The real map of where rain lands (`landing_tests.rs`).
+sf_precip_bevy.workspace = true
 bevy = { workspace = true, features = ["3d", "png", "tonemapping_luts"] }
 sf_wind.workspace = true
 wgpu = { workspace = true, features = ["std", "wgsl", "dx12", "vulkan", "metal"] }

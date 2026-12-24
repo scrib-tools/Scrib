@@ -57,7 +57,7 @@ fn show(level: &Level) -> App {
     app.add_plugins(GameFxPlugin(Some(Arc::new(base_record_db())))).add_systems(Last, |mut m: MessageReader<FxRequest>, mut asked: ResMut<Asked>| {
         asked.0.extend(m.read().map(|r| match r {
             FxRequest::Play(p) => p.clone(),
-            FxRequest::Stop(_) => panic!("a round ends with its carriers"),
+            FxRequest::Stop(_) | FxRequest::Amount(..) => panic!("a round ends with its carriers"),
         }));
     });
     // Before the world is there, nothing stands anywhere.
