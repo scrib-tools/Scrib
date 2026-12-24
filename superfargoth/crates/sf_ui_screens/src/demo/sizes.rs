@@ -229,6 +229,7 @@ pub const WINDOWS: &[SizeCase] = &[
     SizeCase { name: "inventory", open: inventory },
     SizeCase { name: "inventory count", open: inventory_count },
     SizeCase { name: "container", open: container },
+    SizeCase { name: "container count", open: container_count },
     SizeCase { name: "trade", open: trade },
     SizeCase { name: "craft", open: |w, long| craft(w, long, 12) },
     SizeCase { name: "craft one", open: |w, long| craft(w, long, 1) },
@@ -492,11 +493,22 @@ fn container(w: &mut World, long: bool) -> Entity {
     open(w, "container", screen)
 }
 
+/// The amount box over the chest: three of a stack of three.
+fn container_count(w: &mut World, long: bool) -> Entity {
+    let root = container(w, long);
+    let mut screen = w.get_mut::<crate::ContainerScreen>(root).expect("the chest's screen");
+    let (stack, row) = screen.container.rows().iter().find(|(_, r)| r.stack.count > 1).expect("a stack of several");
+    let (stack, all) = (*stack, row.stack.count);
+    screen.count = QuantityPicker::new(1, all, all).map(|p| (crate::ContainerSide::Container, stack, p));
+    root
+}
+
 fn trade(w: &mut World, long: bool) -> Entity {
     let mut bag = bag(w, long);
     let _ = bag.loadout.add(id("gold"), 100, Attrs::new());
     let config = TradeConfig { currency: Currency { item: id("gold") }, haggle: true };
-    let mut view = TradeView::new(SessionId(4), DemoContainer::default().view(&bag), bag.view(), &config, MerchantMoney::Pool(500));
+    let chest = DemoContainer::default();
+    let mut view = TradeView::new(SessionId(4), chest.view(&bag), bag.view(), &config, MerchantMoney::Pool(500));
     for (pane, price) in [(TradePane::Provider, 10), (TradePane::Player, 5)] {
         let stacks: Vec<_> = view.pane(pane).rows().iter().map(|(k, _)| *k).collect();
         // The last thing of each side is not traded.
@@ -513,7 +525,20 @@ fn trade(w: &mut World, long: bool) -> Entity {
         lines.push(TradeLine { side, source: view.pane(pane).holder(), stack, item, attrs: Attrs::new(), count, price });
     }
     view.apply_event(&ServiceEventKind::TradeQuoted { session: SessionId(4), lines, merchant_offer: -5, balance: -5 });
-    open(w, "container", TradeScreen::new(view).with_title(pick(long, "Trader", LONG_NAME)))
+    open(w, "container", compared(TradeScreen::new(view).with_title(pick(long, "Trader", LONG_NAME)), &chest, &bag))
+}
+
+/// `screen` on the first of the trader's things that can be worn, compared with what the player wears.
+fn compared(mut screen: TradeScreen, chest: &DemoContainer, bag: &DemoInventory) -> TradeScreen {
+    let theirs = TradePane::Provider;
+    let shown = screen.view.shown(theirs);
+    let [goods, mine] = [theirs, TradePane::Player].map(|pane| screen.view.pane(pane));
+    let compare = shown.into_iter().find_map(|stack| goods.compare_with(stack, &chest.loadout, mine, &bag.loadout, &bag.equip, &bag.catalog));
+    if let Some(compare) = compare {
+        screen.view.focus_row(theirs, compare.candidate);
+        screen.compare = Some((theirs, compare));
+    }
+    screen.with_data(bag_data())
 }
 
 /// Something to mend, to learn, a way to go, something too dear, over again up to `rows`.

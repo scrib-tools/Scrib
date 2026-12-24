@@ -684,10 +684,12 @@
     font-size: 6.4vh;
 }
 
+.sf-list-change.better,
 .sf-carry-delta.better {
     color: var(--quiet-better);
 }
 
+.sf-list-change.worse,
 .sf-carry-delta.worse {
     color: var(--quiet-worse);
 }
