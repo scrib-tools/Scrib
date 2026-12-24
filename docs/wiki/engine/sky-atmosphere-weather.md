@@ -105,6 +105,9 @@ cover, fog, precipitation and wind, so changes glide. Volumetric clouds, fog and
   mean transmittance), froxels on or off (BG-16; Hillaire 2020 EGSR 5.4). Cloud taps and sun visibility are read once per column (`CloudColumn`, `sun_vis_column`). `sky.translucent_fog.depth_cut` (on, BG-357): each column stops one slice past the furthest solid pixel of its tile and the 8 around it (`column_end`; off with MSAA), so **texels behind the scene depth hold old data: only depth-tested fragments may read the volume**. Switch `sky.translucent_fog.far_media` (Features
   panel; off = the froxels alone). Blended `StandardMaterial`s are swapped to `FroxelFogMaterial` (`transparent.rs`,
   `fog_translucents.rs`).
+- **Weather that travels (off in the game).** `WeatherBook::set_moving` (`superfargoth/crates/sf_weather/src/regime.rs`): one main weather for
+  a world, and rain, storms and fog as patches that drift over it, from records (`bevyrrowind/base/weather/moving.ron`). The map of it:
+  `sf_weather/src/chart.rs`, `bevyrrowind weather map`. Spec: `superfargoth/docs/specs/weather/patches.md`.
 - **Weather.** `WeatherPlugin` (`superfargoth/crates/sf_weather_bevy/src/lib.rs:184`): `evaluate` into
   `CurrentWeather` (`:223`), then `apply_sky` (`:318`), `apply_clouds` (`:354`), `apply_fog` (`:379`), `apply_wind` (`:427`),
   precipitation, lightning flash and sound cues (`fx.rs`). Distant weather: a world weather map mirrored to

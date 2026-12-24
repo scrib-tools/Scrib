@@ -78,7 +78,9 @@ pub fn share_of_time(book: &WeatherBook, state: &WeatherState, raster: &ClimateR
                 asked[p.0 as usize] += f64::from(*w);
             }
             let total: f64 = asked.iter().sum::<f64>().max(f64::MIN_POSITIVE);
-            asked.iter_mut().for_each(|a| *a /= total);
+            for a in &mut asked {
+                *a /= total;
+            }
             (ShareOfTime { climate, asked, got: vec![0.0; presets] }, places)
         })
         .collect();
@@ -269,6 +271,20 @@ fn centres(min: DVec2, size: DVec2, [w, h]: [u32; 2]) -> impl Iterator<Item = DV
     (0..w * h).map(move |i| min + size * DVec2::new((f64::from(i % w) + 0.5) / f64::from(w), (f64::from(i / w) + 0.5) / f64::from(h)))
 }
 
+/// Every square's region: 0 sea, else its number in `shares` from 1. One picture after another of a single
+/// point, so each square is told by the one before. More than 25 regions use numbers again.
+#[allow(clippy::cast_possible_truncation)]
+fn drawn_land(raster: &ClimateRaster, shares: &[ShareOfTime]) -> String {
+    let (w, h) = raster.squares();
+    let mut land = Packed::new(26, 1);
+    for square in 0..w * h {
+        let owner = raster.climate((square % w).cast_signed(), (square / w).cast_signed());
+        let owner = owner.filter(|_| raster.is_land(raster.square_min(square) + 0.5 * raster.cell_m()));
+        land.push(0, owner.and_then(|c| shares.iter().position(|s| s.climate == c)).map_or(0, |i| (i % 25 + 1) as u8));
+    }
+    land.done()
+}
+
 /// The page, as one HTML file.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 pub fn page(input: &ChartInput) -> String {
@@ -325,17 +341,6 @@ pub fn page(input: &ChartInput) -> String {
         })
         .collect();
 
-    let (w, h) = raster.squares();
-    let mut land = Packed::new(26, 1);
-    for square in 0..w * h {
-        let p = raster.square_min(square) + 0.5 * raster.cell_m();
-        let owner = raster.climate((square % w) as i32, (square / w) as i32).filter(|_| raster.is_land(p));
-        let number = owner.and_then(|c| shares.iter().position(|s| s.climate == c)).map_or(0, |i| i + 1);
-        // One picture after another of a single point: each square against the one before. A world of more than 25
-        // climates uses numbers again (`Packed` counts to 26).
-        land.push(0, if number == 0 { 0 } else { ((number - 1) % 25 + 1) as u8 });
-    }
-
     let mut regimes = Vec::new();
     let mut t = input.from;
     while t <= until {
@@ -372,8 +377,8 @@ pub fn page(input: &ChartInput) -> String {
         levels: LEVELS,
         directions: DIRECTIONS,
         regions,
-        squares: [w, h],
-        land: land.done(),
+        squares: raster.squares().into(),
+        land: drawn_land(raster, &shares),
         places: input.places.iter().map(|(n, p)| (n.as_str(), whole(*p)[0], whole(*p)[1])).collect(),
         layers: pictures.into_iter().zip(&LAYERS).filter(|(p, _)| p.any).map(|(p, l)| PageLayer { key: l.key, name: l.name, data: p.done() }).collect(),
         wind_to: to.done(),

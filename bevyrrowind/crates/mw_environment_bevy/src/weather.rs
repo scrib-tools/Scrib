@@ -28,6 +28,20 @@ pub enum WeatherCommand {
         #[arg(long, default_value_t = 0.0)]
         from: f64,
     },
+    /// The weather map: writes one HTML file with rain, storms and fog travelling over the island.
+    Map {
+        #[arg(long, default_value = "weather-map.html")]
+        out: std::path::PathBuf,
+        /// Game days to draw.
+        #[arg(long, default_value_t = 10.0)]
+        days: f64,
+        /// World weather seed (the save's `WeatherState::seed`).
+        #[arg(long, default_value_t = 0)]
+        seed: u64,
+        /// Start, in game hours since the weather clock's zero.
+        #[arg(long, default_value_t = 0.0)]
+        from: f64,
+    },
 }
 
 pub fn run(install: &MorrowindInstall, command: WeatherCommand) -> Result {
@@ -38,7 +52,67 @@ pub fn run(install: &MorrowindInstall, command: WeatherCommand) -> Result {
             seed,
             from,
         } => forecast(install, &region, days, seed, from),
+        WeatherCommand::Map { out, days, seed, from } => {
+            let (_, content) = mw_boot_bevy::load(install, false)?;
+            let html = map_page(&content.db, days, seed, from)?;
+            std::fs::write(&out, &html)?;
+            println!("{}: {} KB", out.display(), html.len() / 1024);
+            Ok(())
+        }
     }
+}
+
+/// The weather map of the exterior with its travelling weather on (`sf_weather::chart`).
+fn map_page(db: &sf_records::RecordDb, days: f64, seed: u64, from: f64) -> std::result::Result<String, String> {
+    let setup = WeatherSetup::build(db, glam::DVec3::ZERO, from, None, seed);
+    let raster = setup.raster().ok_or("no region in the exterior")?;
+    let mut book = (*setup.book).clone();
+    if !book.set_moving(Some(&raster)) {
+        return Err(format!("no travelling weather in the records ({})", mw_weather::MOVING_RECORDS));
+    }
+    for w in &book.warnings {
+        eprintln!("warning: {w}");
+    }
+    let name = |id: &RecordId| {
+        let region = db.iter::<tes3::esp::Region>().find(|(_, r)| climate_id(&r.id) == *id).map(|(_, r)| r.name.clone()).filter(|n| !n.is_empty());
+        region.unwrap_or_else(|| preset_name_of(id).map_or_else(|| sf_weather::chart::plain_name(id), str::to_owned))
+    };
+    Ok(sf_weather::chart::page(&sf_weather::chart::ChartInput {
+        title: "The weather over the island",
+        note: "Rain, thunderstorms and fog are pieces that drift with the wind; the clouds, ash and snow under them belong to each region. Press Play, or drag the time. The game does not use this yet.",
+        book: &book,
+        state: &setup.state,
+        raster: &raster,
+        places: &towns(db),
+        name: &name,
+        from,
+        days,
+        step_hours: 0.5,
+        table_days: 100.0,
+    }))
+}
+
+/// Interiors a place needs to count as a town on the weather map.
+const TOWN_INTERIORS: usize = 6; // tunables: const (which names a developer's page shows)
+
+/// The exterior's named places that several interiors are named after ("Balmora, ..."), at the middle of their cells.
+#[allow(clippy::cast_precision_loss)]
+fn towns(db: &sf_records::RecordDb) -> Vec<(String, glam::DVec2)> {
+    let mut interiors = std::collections::HashMap::<&str, usize>::new();
+    let mut cells = std::collections::BTreeMap::<&str, Vec<glam::DVec2>>::new();
+    let size = mw_world::convert::CELL_UNITS * mw_world::convert::UNIT_METERS_F64;
+    for (_, c) in db.iter::<tes3::esp::Cell>() {
+        if c.is_interior() {
+            if let Some((town, _)) = c.name.split_once(',') {
+                *interiors.entry(town).or_default() += 1;
+            }
+        } else if !c.name.is_empty() {
+            let (x, y) = c.data.grid;
+            cells.entry(&c.name).or_default().push(glam::DVec2::new(f64::from(x) + 0.5, -f64::from(y) - 0.5) * size);
+        }
+    }
+    let known = cells.into_iter().filter(|(n, _)| interiors.get(n).is_some_and(|i| *i >= TOWN_INTERIORS));
+    known.map(|(n, at)| (n.to_owned(), at.iter().sum::<glam::DVec2>() / at.len() as f64)).collect()
 }
 
 fn forecast(install: &MorrowindInstall, region: &str, days: f64, seed: u64, from: f64) -> Result {
@@ -361,6 +435,34 @@ pub(crate) mod tests {
         db.define(esm, RecordId::new("Test Cell"), cell).unwrap();
         let source = mw_weather::MwWeather::build(&db, None).define_into(&mut db, &[esm]).unwrap();
         (db, source)
+    }
+
+    /// The shipped travelling weather over a region that rains: no unknown names, the regimes keep the regions'
+    /// chances, and the map page is written with its rain.
+    #[test]
+    fn the_shipped_travelling_weather_makes_a_map() {
+        let (mut db, source) = db();
+        let text = mw_base::GAME.text(mw_weather::MOVING_RECORDS);
+        let applied = sf_records::apply_record_file(&mut db, source, &text, sf_records::RecordFormat::Ron).unwrap();
+        assert!(applied.errors.is_empty(), "{:?}", applied.errors);
+        let regimes: Vec<_> = db.iter::<sf_weather::Regime>().map(|(_, r)| r.clone()).collect();
+        assert!(!regimes.is_empty());
+        for ty in mw_weather::WeatherType::ALL {
+            let of = |r: &sf_weather::Regime| r.presets.iter().find(|p| p.0 == ty.preset_id()).map_or(1.0, |p| p.1);
+            let sum: f32 = regimes.iter().map(|r| r.weight * of(r)).sum();
+            assert!((sum - 1.0).abs() < 1e-3, "{}: the factors times the weights add up to {sum}", ty.name());
+        }
+        let owner = db.add_source("owner", &[]);
+        let wet = "[patch(kind: \"weather.climate\", id: \"mw_region/test region\", set: { \"weights\": [(\"mw_weather/clear\", 50.0), (\"mw_weather/rain\", 50.0)] })]";
+        let applied = sf_records::apply_record_file(&mut db, owner, wet, sf_records::RecordFormat::Ron).unwrap();
+        assert!(applied.errors.is_empty(), "{:?}", applied.errors);
+        let mut book = sf_weather::WeatherBook::from_db(&db);
+        let setup = super::WeatherSetup::build(&db, glam::DVec3::ZERO, 0.0, None, 1);
+        assert!(!setup.book.is_moving(), "off in the game");
+        assert!(book.set_moving(setup.raster().as_ref()));
+        assert!(book.warnings.iter().all(|w| !w.contains("patch") && !w.contains("regime")), "{:?}", book.warnings);
+        let html = super::map_page(&db, 3.0, 1, 0.0).unwrap();
+        assert!(html.contains("Test Region") && html.contains("\"key\":\"rain\""));
     }
 
     #[test]

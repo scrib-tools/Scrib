@@ -224,6 +224,22 @@ fn the_land_gets_its_share_of_the_travelling_weather() {
     }
 }
 
+/// A land much smaller than a patch gets its rain too, and no more than that.
+#[test]
+fn a_speck_of_land_gets_its_share() {
+    let mut b = WeatherBook::new(presets(), island_climates(), precip());
+    let west = b.climate(&id("west"));
+    let mut cells = [None; 81];
+    cells[40] = west;
+    let r = ClimateRaster::new(DVec2::ZERO, 100.0, 9, 9, &cells, 256.0).unwrap();
+    b.set_moving_records(records());
+    assert!(b.set_moving(Some(&r)));
+    let share = &chart::share_of_time(&b, &WeatherState::new(5), &r, 0.0, 400.0)[0];
+    let travels: f64 = b.patch_rows().map(|row| share.got[b.patch_preset(row).unwrap().0 as usize]).sum();
+    println!("a speck: {travels:.3}, asked 0.40");
+    assert!((0.25..0.5).contains(&travels), "{travels}");
+}
+
 /// The page holds the world's own numbers: unpacking a picture gives what the map says there.
 #[test]
 fn the_page_draws_what_the_field_says() {

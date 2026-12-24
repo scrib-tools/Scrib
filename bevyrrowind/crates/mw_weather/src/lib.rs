@@ -153,6 +153,10 @@ pub const EXTRA_PRESET_RECORDS: &str = "weather/extra-presets.ron";
 /// (`clouds.genus`), applied after the presets are generated and patched.
 pub const CLOUD_RECORDS: &str = "weather/clouds.ron";
 
+/// VFS path of the weather mod's travelling weather (weather/patches.md): the island's main
+/// weathers and what drifts over it, applied after the presets.
+pub const MOVING_RECORDS: &str = "weather/moving.ron";
+
 /// The preset record id of a preset name, `mw_weather/<name>` (lowercase), Morrowind's or an extra.
 pub fn preset_id_of(name: &str) -> RecordId {
     RecordId::new(&format!("mw_weather/{name}"))

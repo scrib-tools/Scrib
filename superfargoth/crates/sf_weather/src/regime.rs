@@ -29,10 +29,8 @@ use crate::state::{CHANNELS, CLOUDS, CUES, FOG, PRECIP, SKY, WIND, WeatherState,
 const RATE_HEADROOM: f64 = 2.0; // tunables: const (how far candidates are thinned; changes no rate)
 /// A share of the time nearer to 1 than this can't be reached with patches that overlap.
 const MOST_SHARE: f64 = 0.9;
-/// Places tried to learn how much of a kind's patches falls on land, and the least that counts (a
-/// speck of land in a wide sea would ask for a sky full of patches).
-const LAND_TRIES: u64 = 2048; // tunables: const (sample count of an estimate)
-const LEAST_ON_LAND: f64 = 0.2; // tunables: const (bound of an estimate)
+/// Patches tried to learn how much of the land they reach.
+const LAND_TRIES: u64 = 4096; // tunables: const (sample count of an estimate)
 
 /// The records as loaded, sorted by id so that load order changes nothing.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -191,8 +189,7 @@ impl WeatherBook {
             let most = factors.iter().copied().fold(0.0, f64::max);
             let demands: Vec<f64> = land.iter().map(|(c, s)| demand(chance(&self.c(*c).weights, preset)) * s.len() as f64).collect();
             let mean_demand = demands.iter().sum::<f64>() / squares as f64;
-            let on_land = share_on_land(main, k, raster, &land, &demands);
-            let rate = if mean_factor > 0.0 { rate_for(k, mean_demand, land_m2) / on_land * most / mean_factor * RATE_HEADROOM } else { 0.0 };
+            let rate = if mean_factor > 0.0 { rate_for(k, mean_demand, land_m2, land_reach(main, k, raster, &land, &demands)) * most / mean_factor * RATE_HEADROOM } else { 0.0 };
             let every_hours = if rate > 0.0 { 1.0 / rate } else { f64::INFINITY };
             let accept = factors.iter().map(|f| if most > 0.0 { f / most / RATE_HEADROOM } else { 0.0 }).collect();
             let t = &self.p(preset).record.transition;
@@ -285,31 +282,45 @@ fn demand(share: f64) -> f64 {
     -(1.0 - share.clamp(0.0, MOST_SHARE)).ln()
 }
 
-/// Patches per game hour that lie `demand` deep over `land_m2`, if they never leave it.
-fn rate_for(k: &PatchKind, demand: f64, land_m2: f64) -> f64 {
+/// Patches per game hour that lie `demand` deep over a land of `land_m2`.
+fn rate_for(k: &PatchKind, demand: f64, land_m2: f64, reach: LandReach) -> f64 {
     let [a, b] = k.radius_m.map(f64::from);
     let area = std::f64::consts::PI * (a * a + a * b + b * b) / 3.0;
     let life = f64::midpoint(f64::from(k.life_hours[0]), f64::from(k.life_hours[1])) * (1.0 - f64::from(k.fade.clamp(0.0, 0.5)));
-    let covers = area * life;
-    if covers <= 0.0 { 0.0 } else { demand * land_m2 / covers * f64::from(k.amount.max(0.0)) }
+    // The part of the land one patch lies over: two estimates, the one that more tries hit is the surer.
+    let part = if reach.over_land > reach.over_place { reach.over_land * area / land_m2 } else { reach.over_place };
+    let covers = part * life;
+    if covers <= 0.0 { 0.0 } else { demand / covers * f64::from(k.amount.max(0.0)) }
 }
 
-/// The part of what a kind's patches cover over their lives that is land, by trying some.
-/// `pull` says how many are meant for each entry of `land`.
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
-fn share_on_land(main: &MainWeather, k: &PatchKind, raster: &ClimateRaster, land: &[(ClimateIx, Vec<u32>)], pull: &[f64]) -> f64 {
-    let mut on_land = 0;
+/// How a kind's patches meet the land, over their lives.
+#[derive(Clone, Copy)]
+struct LandReach {
+    /// The part of what they cover that is land (patches that are small against the land).
+    over_land: f64,
+    /// How often one lies over a given place of the land (patches that are large against it).
+    over_place: f64,
+}
+
+/// Tries some patches; `pull` says how many are meant for each entry of `land`.
+#[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+fn land_reach(main: &MainWeather, k: &PatchKind, raster: &ClimateRaster, land: &[(ClimateIx, Vec<u32>)], pull: &[f64]) -> LandReach {
+    let sizes: Vec<f64> = land.iter().map(|(_, s)| s.len() as f64).collect();
+    let (mut over_land, mut over_place) = (0_u32, 0_u32);
     for n in 0..LAND_TRIES {
         let u = |j: u64| hash::unit(hash::mix(hash::mix(n) ^ j));
-        let Some(squares) = drawn(pull, u(1)).map(|at| &land[at].1) else { return 1.0 };
+        let (Some(aim), Some(place)) = (drawn(pull, u(1)), drawn(&sizes, u(13))) else { break };
         let angle = f64::from(main.drift_deg + main.drift_jitter_deg * (2.0 * u(2) - 1.0) as f32 + k.spread_deg * (2.0 * u(3) - 1.0) as f32).to_radians();
         let fade = f64::from(k.fade.clamp(0.0, 0.5));
         let way = lerp(k.speed_m_per_hour, u(4)) * lerp(k.life_hours, u(5)) * (1.0 - fade) * (u(6) - 0.5);
-        let (around, out) = (u(7) * std::f64::consts::TAU, lerp(k.radius_m, u(8)) * u(9).sqrt());
-        let p = place_in(raster, squares, u(10), DVec2::new(u(11), u(12))) + DVec2::new(angle.cos(), angle.sin()) * way + DVec2::new(around.cos(), around.sin()) * out;
-        on_land += u64::from(raster.is_land(p));
+        let centre = place_in(raster, &land[aim].1, u(10), DVec2::new(u(11), u(12))) + DVec2::new(angle.cos(), angle.sin()) * way;
+        let (around, radius) = (u(7) * std::f64::consts::TAU, lerp(k.radius_m, u(8)));
+        over_land += u32::from(raster.is_land(centre + DVec2::new(around.cos(), around.sin()) * radius * u(9).sqrt()));
+        let q = place_in(raster, &land[place].1, u(14), DVec2::new(u(15), u(16)));
+        over_place += u32::from(q.distance_squared(centre) < radius * radius);
     }
-    (on_land as f64 / LAND_TRIES as f64).max(LEAST_ON_LAND)
+    let tries = LAND_TRIES as f64;
+    LandReach { over_land: f64::from(over_land) / tries, over_place: f64::from(over_place) / tries }
 }
 
 /// The entry of `weights` that `u` in `[0, 1)` draws (`None`: they are all 0).

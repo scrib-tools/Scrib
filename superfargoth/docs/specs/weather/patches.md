@@ -1,6 +1,6 @@
 # Island weather and drifting patches
 
-Spec, 2026-12-15; the core of WP1 is built (2026-12-24, "As built"), the page, WP2 and WP3 are not. Owner: one main weather for the whole island with local twists; rain, storms and fog ("foggy cloud") as
+Spec, 2026-12-15; WP1 is built (2026-12-24, "As built"), WP2 and WP3 are not. Owner: one main weather for the whole island with local twists; rain, storms and fog ("foggy cloud") as
 patches that drift across regions; a weather map to watch the simulation. Supersedes "regions first" (distant-weather.md, WE4 owner
 decisions). Sources and the code read: `docs/research/weather-simulation-2026-12-15.md`, `local-weather-storm-light-2026-12-15.md`.
 
@@ -43,8 +43,8 @@ Cost target: at most a dozen live patches; resolve pass within its 0.01 ms, CPU 
 ## As built (WP1 core, 2026-12-24)
 
 `sf_weather`: records in `moving.rs` (`weather.main`, `weather.regime`, `weather.patch`), regimes, rates and events in `regime.rs`, shape and
-blend in `patch.rs`, tests on a made-up island in `tests/moving.rs`. **Off** until `WeatherBook::set_moving(Some(&raster))`; nothing in the game
-calls it, and Morrowind has no such records yet. Where it differs from the design above (decided by the agents, owner to confirm):
+blend in `patch.rs`, tests on a made-up island in `tests/moving.rs`. **Off** until `WeatherBook::set_moving(Some(&raster))`; only the page
+calls it, not the game. Where it differs from the design above (decided by the agents, owner to confirm):
 
 - **Regime odds** are `weight x sum(mean chance x factor)`, the mean over the land. If the weighted factors of a preset add up to one over the
   regimes, a climate with the mean chances keeps them exactly.
@@ -56,8 +56,12 @@ calls it, and Morrowind has no such records yet. Where it differs from the desig
 - **Edges** use the preset's own lead and lag: clouds reach farther than rain. `parts: [Fog]` brings fog without a cloud deck.
 - **Patches are rows** of the table after the climates, one per kind. The CPU map blends them; **`map.wgsl` does not yet** (WP2), nor do
   `world_strikes`, the surface wetness grid and the camera's `WorldWeatherMap::site_at`.
-- **Measured on the made-up island:** the wet west (chance 0.40) is under a patch 26 % of the time, the dry east (0.05) 4 %: patches drift out to
-  sea and off their target. Raise `amount`, or correct the rate for it, on the page.
+- **The rate makes up for the sea:** each climate asks for `-ln(1 - chance)` patches over it, and patches that drift off the land are replaced by
+  more of them. Over 400 days the made-up island is under 0.157 of rain and storms where its records ask 0.169. Single regions still differ: a
+  wet region gives some of its rain to its neighbours (wet west 17 % rain for 25 % asked, high ground 6 % for none).
+- **The page** is `sf_weather::chart` (`chart.html` draws, Rust samples). Made-up world: two text files in `examples/weather_page/`;
+  `cargo run -p sf_weather --example weather_page -- <out.html> [world.ron] [records.ron]`. Morrowind: records in `bevyrrowind/base/weather/moving.ron`,
+  page by `bevyrrowind weather map --out weather-map.html` (needs the install). Nothing of it has been seen by the owner.
 
 ## The weather map
 
