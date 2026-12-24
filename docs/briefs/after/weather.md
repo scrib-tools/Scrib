@@ -1,4 +1,4 @@
-# After V1, the weather map: state (2026-12-24)
+# After V1, the weather map: state (2026-12-25)
 
 Branch `claude/after-weather`. Order: `climb.md` on `claude/orders`. CI never ran on this branch. Merges clean with main 01880ee3e.
 
@@ -7,17 +7,15 @@ Branch `claude/after-weather`. Order: `climb.md` on `claude/orders`. CI never ra
 As built: `superfargoth/docs/specs/weather/patches.md` "As built".
 
 **The switch:** `weather.moving` on: the patches lie over the camera and the map alike, people seek shelter from a shower that passes, a
-storm has its own lightning, and rain wets the ground it passes over. Only tests have seen it; there is no test level yet (1 below).
+storm has its own lightning, and rain wets the ground it passes over. Only tests have seen it.
 
-**This run:**
-- *Lightning* (`sf_weather/src/storm.rs`): each patch strikes inside itself; 21 an hour over a whole storm, whose weather says 30 (its soft
-  edge has less). The climates' own strikes give way under patches. Test: `a_storm_that_drifts_brings_its_own_lightning`.
-- *Wet ground* (`sf_surface/src/rained.rs`): rain, puddles, snow and ash of patches, stepped every 128 m and blended. Not saved: a loaded game
-  rains the last 8 h again (twice what a full puddle takes to dry), so the save's shape did not change. Tests: `rained_tests.rs`. In the cloud, on 8 km of
-  land with 40 % rain: 1.3 ms per step (one step in 10 game minutes), 36 ms after a night, 0.4 s after three days. The laptop was not asked.
+**This run: the test level** `weather-lab` (WE-27): a plate with towers and climates of its own, drawn as letters (`levels/weather-lab.climates.ron`, records
+`weather/level-climates.ron`, level field `climates`, `sf_weather/src/drawing.rs`). Panel: the switch, "Go to when the next one comes" (a button per kind of
+patch in the records, `WeatherState::next_over`), speed of the day, what is over you. One more level, climate or kind: a text file.
+Tested: `sf_weather` (55, with the graphics card twin), `mw_exterior_bevy weather_lab` (2), `bevyrrowind scenes` (8). Never run in a window.
 
 **How to try it:**
-- In the game, once it is ready: start with `--set weather.moving=true` (seen only in tests).
+- `scene level-weather-lab`, then Insert. In the game: `--set weather.moving=true`.
 - The made-up island: open `docs/reviews/sheet-weather-map-2026-12-24.html`. Written by
   `cargo run -p sf_weather --example weather_page -- docs/reviews/sheet-weather-map-2026-12-24.html`.
 - Morrowind's own, on the laptop: `cargo run --release -p bevyrrowind -- weather map --out weather-map.html` (`--days 10 --seed 0`), then open the file.
@@ -32,9 +30,7 @@ In the cloud install `mesa-vulkan-drivers` first, or the two GPU tests skip and 
 libxkbcommon-dev libasound2-dev libudev-dev`. The pass inside the game (`sf_atmos_bevy/src/weather_map.rs`) was compiled, never run.
 
 **Next (none of it is written):**
-1. **A test level** with the switch on its panel. To check first: whether a level has a world weather map (`WorldWeatherMap`, its raster),
-   without which nothing moves; the climates and records of the level must be made up. A kit's `Ab(` row does the switch
-   (`bevyrrowind/base/levels/valley-fog.kit.ron`), the text of the entry goes in `visual-checks/`.
+1. The laptop starts `level-weather-lab` once and reads the log (visual-checks WE-27).
 2. **WP3**, the map in the dev panel (`WeatherMap::sample` as the page does). The dev panel is being moved (`claude/after-dev-panel`): look there first.
 3. `called_strike` takes its cloud base from the climate, not from a patch over the place.
 4. Parked patches need a new `Override` variant, which changes the save's golden shape (`sf_save_bevy/tests/shapes/sf.weather.v2.json`).
