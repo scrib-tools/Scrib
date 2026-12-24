@@ -231,6 +231,11 @@ running move, draw or sheathe before it changes (`Wielded`). `defense.rs` `refre
 chop, slash and thrust numbers while `mw.combat.weapon_damage.enabled` is on (default; off: a flat 10).
 A creature's own attack deals a value inside its record's range for that attack, even over the range and picked per swing (`NaturalAttacks`, `Contact::luck`; the hit row's `kind` `attack1`..`attack3` in
 `creature.ron` names the range) while `mw.combat.creature_damage.enabled` is on (default).
+- **Keys to actions**: the player's keymap (`sf_ui::Keymap`) onto `PlayerAction` and `CameraAction`:
+  `superfargoth/crates/sf_player_bevy/src/lib.rs` `spawn_player_controls`, `spawn_camera_controls` (axes, dead zone 0.2 on every
+  stick; the game names a keymap action for each, or leaves it unbound), over `sf_ui_bevy::bind_action` (inputs, hold / toggle).
+  `Rebind` spawns them anew when the keymap changes, with the game's own additions: `mw_player_bevy/src/lib.rs` `spawn_controls`,
+  `sf_sample/src/controls.rs` `spawn`.
 - **Look and lens settings**: `sf_camera/src/player.rs` (`camera.look.*`, `camera.fov_deg`) -> `mw_player_bevy/src/camera_tune.rs` `tune` ->
   `sf_camera_bevy` `LookInput` (scales on `LookDevice` bindings, up/down on the look action) and `ComfortSettings::fov_world`.
   `CameraSystems::Fov` is the one writer of a player camera's `Projection` fov: the setting, wider with speed (camera.md "Player view settings").

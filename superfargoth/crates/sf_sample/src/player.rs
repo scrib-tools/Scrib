@@ -82,7 +82,7 @@ impl Entrance<'_, '_> {
             self.commands.entity(body).insert((combatant, foes::seen(self.feel.height)));
             fight::blade(&mut self.commands, body, blade);
         }
-        controls::bind(&mut self.commands, &self.controls, &self.feel, body);
+        controls::spawn(&mut self.commands, &self.controls.0, body);
         // A fresh one too: it cuts to the new place.
         let mut camera = PlayerCamera::new(body);
         camera.params.orbit.distance.normal = self.feel.distance;

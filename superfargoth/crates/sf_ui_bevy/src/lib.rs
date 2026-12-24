@@ -96,7 +96,7 @@ use sf_ui::{
 
 pub use actions::UiActionTag;
 pub use actions::{
-    HUD_SCOPE, UiAction, UiBindings, UiKeymap, is_vertical_axis, keymap_bindings, press_condition,
+    HUD_SCOPE, UiAction, UiBindings, UiKeymap, bind_action, bind_inputs, is_vertical_axis, keymap_bindings, press_condition,
     ui_keymap,
 };
 pub use font_fallback::{FallbackFontPlugin, FallbackFonts};

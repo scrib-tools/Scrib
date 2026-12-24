@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 mod attack;
+mod controls;
 mod death;
 mod door;
 mod fight;

@@ -3,14 +3,15 @@
 use std::collections::BTreeMap;
 
 use bevy::prelude::*;
-use bevy_enhanced_input::prelude::*;
 use sf_action::ActionClass;
-use sf_action_bevy::{PlayerAction, spawn_player_actions};
-use sf_camera_bevy::{CameraAction, spawn_camera_actions};
-use sf_ui::{ActionDef, ActionRef};
-use sf_ui_bevy::{UiKeymap, is_vertical_axis, keymap_bindings};
+use sf_action_bevy::PlayerAction;
+use sf_camera::LookSpeed;
+use sf_camera_bevy::{CameraAction, LookInput};
+use sf_player_bevy::{MoveInputs, Rebind, spawn_camera_controls, spawn_player_controls};
+use sf_ui::{ActionDef, ActionRef, Keymap};
+use sf_ui_bevy::{UiKeymap, bind_action};
 
-use crate::Feel;
+use crate::{Feel, Player};
 
 const CONTEXT: &str = "gameplay";
 /// What a key can be bound to (the verbs); which key is `controls.toml`'s.
@@ -49,88 +50,39 @@ pub(crate) fn keymap(tables: &BTreeMap<String, toml::Table>) -> Result<UiKeymap,
     if issues.is_empty() { Ok(UiKeymap(keymap)) } else { Err(format!("controls.toml: {issues:?}")) }
 }
 
-pub(crate) fn inputs(controls: &UiKeymap, name: &str) -> Vec<Binding> {
-    keymap_bindings(&controls.0, &ActionRef::new(CONTEXT, name))
+/// What a named action of the sample is bound to, on the action entity `action`.
+pub(crate) fn bind(commands: &mut Commands, controls: &UiKeymap, name: &str, action: Entity) {
+    bind_action(commands, &controls.0, &ActionRef::new(CONTEXT, name), action, |_, _| {});
 }
 
 /// Spawns `body`'s actions with their bindings.
-pub(crate) fn bind(commands: &mut Commands, controls: &UiKeymap, feel: &Feel, body: Entity) {
-    let inputs = |name: &str| inputs(controls, name);
-    for (tag, action) in spawn_player_actions(commands, body) {
+pub(crate) fn spawn(commands: &mut Commands, keymap: &Keymap, body: Entity) {
+    let id = |name: &str| ActionRef::new(CONTEXT, name);
+    let moves = MoveInputs { right: id("move_right"), left: id("move_left"), forward: id("move_forward"), back: id("move_back"), stick: id("move") };
+    spawn_player_controls(commands, keymap, body, &moves, |tag| {
         let name = match tag {
-            PlayerAction::Stick => {
-                for (name, turn, back) in [("move_forward", true, false), ("move_back", true, true), ("move_left", false, true), ("move_right", false, false)] {
-                    for binding in inputs(name) {
-                        let mut e = commands.spawn((BindingOf(action), binding));
-                        // A key is +x: the vertical ones move to y, back and left turn round.
-                        match (turn, back) {
-                            (true, true) => e.insert((Negate::all(), SwizzleAxis::YXZ)),
-                            (true, false) => e.insert(SwizzleAxis::YXZ),
-                            (false, true) => e.insert(Negate::all()),
-                            (false, false) => &mut e,
-                        };
-                    }
-                }
-                for binding in inputs("move") {
-                    let mut e = commands.spawn((BindingOf(action), binding));
-                    stick_axis(&binding, &mut e);
-                }
-                continue;
-            }
             PlayerAction::Button(ActionClass::Jump) => "jump",
             PlayerAction::Button(ActionClass::Sprint) => "sprint",
             PlayerAction::Button(ActionClass::Interact) => USE,
             PlayerAction::Button(ActionClass::Light) => ATTACK,
             PlayerAction::Walk => "walk",
-            PlayerAction::Button(_) | PlayerAction::DodgeSprint => continue,
+            PlayerAction::Button(_) | PlayerAction::DodgeSprint | PlayerAction::Stick => return None,
         };
-        for binding in inputs(name) {
-            commands.spawn((BindingOf(action), binding));
-        }
-    }
-    for (tag, action) in spawn_camera_actions(commands, body) {
-        let name = match tag {
-            CameraAction::Look => "look",
-            CameraAction::Zoom => "zoom",
-            CameraAction::ZoomHold | CameraAction::ZoomStick | CameraAction::ToggleView | CameraAction::SwapShoulder => continue,
-        };
-        for binding in inputs(name) {
-            let mut e = commands.spawn((BindingOf(action), binding));
-            match (tag, binding) {
-                (CameraAction::Zoom, _) => {
-                    e.insert(SwizzleAxis::YXZ);
-                }
-                // Mouse counts are a step already; a stick is a rate.
-                (_, Binding::MouseMotion { .. }) => {
-                    e.insert((LookScale::Mouse, Scale::splat(feel.mouse), Negate::y()));
-                }
-                _ => {
-                    stick_axis(&binding, &mut e);
-                    e.insert((LookScale::Stick, DeltaScale::default(), Scale::splat(feel.stick)));
-                }
-            }
-        }
-    }
+        Some(id(name))
+    });
+    spawn_camera_controls(commands, keymap, body, |tag| match tag {
+        CameraAction::Look => Some(id("look")),
+        CameraAction::Zoom => Some(id("zoom")),
+        CameraAction::ZoomHold | CameraAction::ZoomStick | CameraAction::ToggleView | CameraAction::SwapShoulder => None,
+    });
 }
 
-fn stick_axis(binding: &Binding, e: &mut EntityCommands<'_>) {
-    if is_vertical_axis(binding) {
-        e.insert(SwizzleAxis::YXZ);
-    }
+/// A key bound anew works at once.
+pub(crate) fn rebind(mut controls: Rebind, players: Query<Entity, With<Player>>) {
+    controls.on_change(players.single().ok(), spawn);
 }
 
-/// Which look speed a binding follows.
-#[derive(Component, Clone, Copy)]
-pub(crate) enum LookScale {
-    Mouse,
-    Stick,
-}
-
-pub(crate) fn look_speed(feel: Res<Feel>, mut bindings: Query<(&LookScale, &mut Scale)>) {
-    for (kind, mut scale) in &mut bindings {
-        *scale = Scale::splat(match kind {
-            LookScale::Mouse => feel.mouse,
-            LookScale::Stick => feel.stick,
-        });
-    }
+/// The sample's look speeds, for the camera's bindings.
+pub(crate) fn look_speed(feel: Res<Feel>, mut look: ResMut<LookInput>) {
+    look.set_if_neq(LookInput(LookSpeed { mouse: feel.mouse, stick: feel.stick, invert_y: false }));
 }

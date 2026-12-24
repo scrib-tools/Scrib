@@ -31,7 +31,7 @@ use bevy::prelude::*;
 use bevy_enhanced_input::prelude::EnhancedInputPlugin;
 use sf_app_bevy::{AppPhase, AppPhasePlugin};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionInputPlugin, ActionSystems, SfActionPlugin};
-use sf_camera_bevy::{PlayerCamera, SfCameraPlugin};
+use sf_camera_bevy::{CameraSystems, PlayerCamera, SfCameraPlugin};
 use sf_combat::HurtShape;
 use sf_combat_bevy::Combatant;
 use sf_controller::{CollisionMesh, SurfaceId};
@@ -147,7 +147,8 @@ impl Plugin for SamplePlugin {
             // The body rides what the physics step has just moved (`sf_action_bevy`, crate docs).
             .configure_sets(FixedUpdate, PhysicsSystems::Step.before(ActionSystems::Sample))
             .add_systems(Startup, (collide, player::enter, people::stand, search::stand, fight::place).chain())
-            .add_systems(PreUpdate, (tune, controls::look_speed).run_if(resource_changed::<Feel>).after(sf_tunables_bevy::TunableSystems::Bind));
+            .add_systems(PreUpdate, (tune, controls::look_speed).run_if(resource_changed::<Feel>).after(sf_tunables_bevy::TunableSystems::Bind).before(CameraSystems::Input))
+            .add_systems(Update, controls::rebind);
     }
 }
 
