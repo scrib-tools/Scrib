@@ -14,6 +14,8 @@ doctest = false
 debug = ["sf_combat_bevy/debug", "bevy_input/keyboard"]
 
 [dependencies]
+# The shipped files in place of a mod's broken ones (`PlayerFiles::from_base`).
+mw_base.workspace = true
 # Sub-crates, as the framework's plugin crates take them (superfargoth ARCHITECTURE §8b rule 6).
 bevy_app = { workspace = true, features = ["std"] }
 bevy_asset.workspace = true
@@ -100,12 +102,13 @@ sf_vfs.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]
+# The test player of the first fights (`tests_first_fights.rs`).
+sf_playtest.workspace = true
+sf_playtest_bevy.workspace = true
 # Long tests: what the world holds more of after every round.
 sf_diag_bevy.workspace = true
 # The last bake's real body (`fp_eye.rs`).
 mw_testkit.workspace = true
-# The shipped records, for tests.
-mw_base.workspace = true
 # The shipped framework rule files (`sf_base::FRAMEWORK`), for the slice 4 tests.
 sf_base.workspace = true
 # The HUD test: the UI, text and picking plugins the stock screens run on.

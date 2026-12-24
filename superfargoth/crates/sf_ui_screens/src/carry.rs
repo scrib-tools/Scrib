@@ -1,13 +1,13 @@
 //! The Carry view (inventory.md "Two views"): the whole screen for going through the bag. The category icons and the sort
 //! control on top, the grid on the left (a cell is an icon, a count and at most one marker, never a name), the focused
-//! item on the right (picture, name, one number with its difference, one line) and the footer (its verbs, the load, the
-//! money). The only words on the screen belong to the focused item.
+//! item on the right (picture, name, one number with its difference, one line). The load and the money stand in the head
+//! (`slide.rs`), the verbs ([`verbs`]) in the line of keys (`legend.rs`).
 //!
-//! The focused item ([`Detail`]) and the footer ([`Footer`]) are the Wear view's too (`wear.rs`).
+//! The focused item ([`Detail`]) is the Wear view's and the container's too (`wear.rs`, `container.rs`).
 //!
 //! The grid, the focus and the input are the inventory screen's (`inventory.rs`); this module spawns the layout
-//! ([`spawn`]) and fills what is not the grid ([`sync_carry`]). Sizes are shares of the screen's height, so the view looks
-//! the same on every resolution; colours and fonts are fallbacks a theme sheet overrides (`.sf-carry-*`).
+//! ([`spawn`]) and fills what is not the grid ([`sync_carry`]). Edges, gaps and text sizes are the kit's (`kit.rs`), the cells
+//! a share of the screen's height; colours and fonts are fallbacks a theme sheet overrides (`.sf-carry-*`).
 
 use bevy_asset::AssetServer;
 use bevy_color::Color;
@@ -22,27 +22,29 @@ use sf_ui_inventory::{Comparison, InventoryData, InventoryView, ItemRow, SideVer
 
 use crate::inventory::{GridPane, InventoryButton, InventoryLayout, InventoryParts, InventoryScreen, ItemPicture, PictureRank, set_picture};
 use crate::keyed::KeyedChildren;
-use crate::kit::{self, GAP};
+use crate::kit::{self, EDGE, GAP};
 use crate::labels::ScreenLabels;
-use crate::widgets::{ScreenColors, StatBar, breaks_words, classes, part, show, spawn_bar, spawn_button, text_px};
+use crate::widgets::{ScreenColors, breaks_words, classes, part, part_as, role, show, spawn_button, text_px};
 
-/// The text sizes of the quiet style, percent of the screen's height (a count is the small size, in a cell's corner).
-// tunables: const (fallback look; a theme sheet sets the sizes)
-pub(crate) const COUNT: f32 = 1.6;
-// tunables: const (fallback look, as above)
-pub(crate) const SMALL: f32 = 1.9;
-// tunables: const (fallback look, as above)
-pub(crate) const NAME: f32 = 3.2;
-// tunables: const (fallback look, as above)
-const NUMBER: f32 = 6.4;
-
+/// The least side of a category's tab, px at the text size 100 %, as the kit's.
+// tunables: const (layout grid)
+const TAB: f32 = 40.0;
 /// The grid's share of the width, percent.
 // tunables: const (layout proportion of the shipped screen; a theme sheet may override it)
 const GRID_WIDTH: f32 = 61.0;
 
-/// Verbs the footer has room for: three of the item and the list, and the other view.
-// tunables: const (layout capacity, inventory.md "Footer")
-pub(crate) const HINTS: usize = 5;
+/// An item's headline number, px at the text size 100 %, twice the title (ui-style.md has no size for it yet).
+// tunables: const (fallback look; a theme sheet sets the sizes)
+const NUMBER: f32 = 72.0;
+/// Room for a name of two lines, and for the number, px as above. A line is 1.2 times its size (Bevy's default line height).
+// tunables: const (as above)
+const NAME_ROOM: f32 = 88.0;
+/// Room for what is said under the number, a line and two of facts, px as above: the picture is as small for an item of few words.
+// tunables: const (as above)
+const WORDS_ROOM: f32 = 80.0;
+/// The picture's height in the Carry view and the container screen, percent of the screen's.
+// tunables: const (as above)
+pub(crate) const PICTURE: f32 = 26.0;
 
 /// The parts of the Carry view beside the grid.
 #[derive(Debug)]
@@ -54,23 +56,11 @@ pub(crate) struct CarryParts {
     fit: (Entity, Entity),
     fit_seen: Option<String>,
     detail: Detail,
-    pub(crate) footer: Footer,
     /// The keys of the category before and after, at the ends of the band: plate and glyph.
     tab_keys: [(Entity, Entity); 2],
     tab_keys_seen: [String; 2],
     tabs_seen: Option<(u64, usize, usize)>,
     sort_seen: Option<String>,
-}
-
-/// The footer of both views: the focused item's verbs, the load, the money.
-#[derive(Debug)]
-pub(crate) struct Footer {
-    pub(crate) hints: [Hint; HINTS],
-    pub(crate) money: Entity,
-    pub(crate) weight_text: Entity,
-    pub(crate) weight_bar: Entity,
-    hints_seen: Vec<(String, String)>,
-    money_seen: Option<i64>,
 }
 
 /// What the focused item's panel was filled from: whose stack (an id belongs to one holder), its row version, the
@@ -109,13 +99,9 @@ impl<'a> Shown<'a> {
 #[derive(Debug)]
 pub(crate) struct Detail {
     pub(crate) root: Entity,
-    /// The box the picture stands in.
-    pub(crate) stage: Entity,
     pub(crate) picture: Entity,
     pub(crate) name: Entity,
     pub(crate) number: Entity,
-    /// The row of the number, the arrow and the difference.
-    numbers: Entity,
     arrow: Entity,
     pub(crate) delta: Entity,
     pub(crate) line: Entity,
@@ -126,7 +112,7 @@ pub(crate) struct Detail {
     shown: Option<ItemPicture>,
 }
 
-/// One verb of the footer: the glyph on its plate and the word.
+/// One verb of the line of keys: the glyph on its plate and the word.
 #[derive(Debug)]
 pub(crate) struct Hint {
     pub(crate) root: Entity,
@@ -147,8 +133,6 @@ pub struct CarryView {
     pub line: Entity,
     /// The facts line's text.
     pub facts: Entity,
-    pub money: Entity,
-    pub hints: [Entity; HINTS],
     /// The glyphs of the previous and next category keys.
     pub tab_keys: [Entity; 2],
 }
@@ -166,19 +150,14 @@ impl CarryParts {
             delta: d.delta,
             line: d.line,
             facts: d.facts,
-            money: self.footer.money,
-            hints: self.footer.hint_roots(),
             tab_keys: self.tab_keys.map(|k| k.1),
         }
     }
 }
 
-pub(crate) fn font(size: f32) -> TextFont {
-    TextFont { font_size: FontSize::Vh(size), ..TextFont::default() }
-}
-
-pub(crate) fn text(commands: &mut Commands, parent: Entity, name: &'static str, size: f32, color: Color) -> Entity {
-    commands.spawn((part(name), Text::new(""), font(size), TextColor(color), Pickable::IGNORE, ChildOf(parent))).id()
+/// A text of `share` times the body size (`kit.rs`: `TITLE`, 1, `SMALL`), empty yet.
+pub(crate) fn text(commands: &mut Commands, parent: Entity, name: &'static str, share: f32, color: Color, colors: &ScreenColors) -> Entity {
+    commands.spawn((part(name), Text::new(""), colors.font(share), TextColor(color), Pickable::IGNORE, ChildOf(parent))).id()
 }
 
 pub(crate) fn row(commands: &mut Commands, parent: Entity, name: &'static str, node: Node) -> Entity {
@@ -198,7 +177,8 @@ pub(crate) struct Spawned {
 pub(crate) fn spawn(commands: &mut Commands, root: Entity, colors: &ScreenColors) -> Spawned {
     let wrapper = commands
         .spawn((
-            part("sf-carry"),
+            // Its ground comes and goes with the page; the screen's dim stays still behind both.
+            part_as("sf-carry", role::SCREEN),
             Node {
                 position_type: PositionType::Absolute,
                 left: Val::Px(0.0),
@@ -206,60 +186,58 @@ pub(crate) fn spawn(commands: &mut Commands, root: Entity, colors: &ScreenColors
                 width: Val::Percent(100.0),
                 height: Val::Percent(100.0),
                 flex_direction: FlexDirection::Column,
-                padding: UiRect { left: Val::Vw(4.0), right: Val::Vw(4.0), top: Val::Vh(crate::slide::HEADER_ROOM), bottom: Val::Vh(4.0) },
-                row_gap: Val::Vh(2.5),
+                padding: crate::slide::page_edges(Val::Vw(EDGE[0])),
+                row_gap: text_px(GAP[2]),
                 ..Node::default()
             },
-            // The scrim is the screen's dim node, behind both pages.
             BackgroundColor(Color::NONE),
             ChildOf(root),
         ))
         .id();
     let root = wrapper;
+    crate::slide::spawn_head_room(commands, root);
 
     let top = row(
         commands,
         root,
         "sf-carry-top",
-        Node { width: Val::Percent(GRID_WIDTH), column_gap: Val::Vh(2.0), flex_shrink: 0.0, ..Node::default() },
+        Node { width: Val::Percent(GRID_WIDTH), flex_wrap: FlexWrap::Wrap, column_gap: text_px(GAP[2]), row_gap: text_px(GAP[0]), flex_shrink: 0.0, ..Node::default() },
     );
     let before = spawn_key(commands, top, colors);
-    let tabs = row(commands, top, "sf-carry-tabs", Node { column_gap: Val::Vh(1.0), ..Node::default() });
+    let tabs = row(commands, top, "sf-carry-tabs", Node { column_gap: text_px(GAP[1]), ..Node::default() });
     let after = spawn_key(commands, top, colors);
-    let tab_name = text(commands, top, "sf-carry-tab-name", SMALL, colors.text);
+    let tab_name = text(commands, top, "sf-carry-tab-name", 1.0, colors.text, colors);
     let (sort, sort_name) = spawn_button(commands, Some(top), "sf-carry-sort", "", colors);
     commands.entity(sort).insert((
         Node { margin: UiRect::left(Val::Auto), flex_shrink: 0.0, ..Node::default() },
         InventoryButton::Sort,
     ));
-    commands.entity(sort_name).insert((part("sf-carry-sort-name"), font(SMALL)));
+    commands.entity(sort_name).insert((part("sf-carry-sort-name"), colors.font(1.0)));
     // The cut of the list to one slot ("see all" of the Character view): shown only while there is one; a click takes it off.
     let (chip, chip_name) = spawn_button(commands, Some(top), "sf-carry-fit", "", colors);
     commands.entity(chip).insert((
-        Node { display: Display::None, margin: UiRect::left(Val::Vh(2.0)), flex_shrink: 0.0, ..Node::default() },
+        Node { display: Display::None, flex_shrink: 0.0, ..Node::default() },
         InventoryButton::ClearFit,
     ));
-    commands.entity(chip_name).insert((part("sf-carry-fit-name"), font(SMALL)));
+    commands.entity(chip_name).insert((part("sf-carry-fit-name"), colors.font(1.0)));
 
     let body = commands
         .spawn((
             part("sf-carry-body"),
             // The grid scrolls inside it; the view never grows past the screen.
-            Node { flex_grow: 1.0, min_height: Val::Px(0.0), column_gap: Val::Vw(3.0), ..Node::default() },
+            Node { flex_grow: 1.0, min_height: Val::Px(0.0), column_gap: text_px(GAP[3]), ..Node::default() },
             ChildOf(root),
         ))
         .id();
     let left = commands
         .spawn((
             part("sf-carry-left"),
-            Node { width: Val::Percent(GRID_WIDTH), flex_shrink: 0.0, column_gap: Val::Vh(0.8), ..Node::default() },
+            Node { width: Val::Percent(GRID_WIDTH), flex_shrink: 0.0, column_gap: text_px(GAP[1]), ..Node::default() },
             ChildOf(body),
         ))
         .id();
     let grid = GridPane::spawn_quiet(commands, left, colors);
-    let detail = spawn_detail(commands, body, colors);
-
-    let footer = Footer::spawn(commands, root, colors);
+    let detail = spawn_detail(commands, body, colors, PICTURE);
 
     Spawned {
         wrapper,
@@ -272,58 +250,11 @@ pub(crate) fn spawn(commands: &mut Commands, root: Entity, colors: &ScreenColors
             fit: (chip, chip_name),
             fit_seen: None,
             detail,
-            footer,
             tab_keys: [before, after],
             tab_keys_seen: Default::default(),
             tabs_seen: None,
             sort_seen: None,
         },
-    }
-}
-
-impl Footer {
-    pub(crate) fn spawn(commands: &mut Commands, parent: Entity, colors: &ScreenColors) -> Self {
-        let footer = row(
-            commands,
-            parent,
-            "sf-carry-footer",
-            Node { column_gap: Val::Vh(3.0), flex_shrink: 0.0, ..Node::default() },
-        );
-        let hints = std::array::from_fn(|_| spawn_hint(commands, footer, colors));
-        let spacer = Node { flex_grow: 1.0, ..Node::default() };
-        commands.spawn((part("sf-carry-footer-space"), spacer, ChildOf(footer)));
-        let weight_text = text(commands, footer, "sf-carry-weight", SMALL, colors.text);
-        let load = StatBar { current: 0.0, max: 0.0, kind: String::new() };
-        let weight_bar = spawn_bar(commands, footer, "sf-carry-load", load, colors);
-        let money = text(commands, footer, "sf-carry-money", SMALL, colors.text);
-        Self { hints, money, weight_text, weight_bar, hints_seen: Vec::new(), money_seen: None }
-    }
-
-    pub(crate) fn hint_roots(&self) -> [Entity; HINTS] {
-        std::array::from_fn(|i| self.hints[i].root)
-    }
-
-    /// The verbs with their keys, the money, and whether the load has a limit to fill up to (without one the number alone
-    /// says it).
-    pub(crate) fn sync(
-        &mut self,
-        commands: &mut Commands,
-        nodes: &mut Query<&mut Node>,
-        screen: &InventoryScreen,
-        labels: &ScreenLabels,
-        localizer: Option<&UiLocalizer>,
-        glyph: &dyn Fn(UiAction) -> String,
-    ) {
-        if let Ok(mut node) = nodes.get_mut(self.weight_bar) {
-            show(&mut node, screen.view.encumbrance().capacity.is_some());
-        }
-        let hints: Vec<(String, String)> =
-            verbs(screen, labels, localizer).into_iter().take(HINTS).map(|(a, word)| (glyph(a), word)).collect();
-        write_hints(commands, nodes, &self.hints, &mut self.hints_seen, hints);
-        if self.money_seen != Some(screen.money) {
-            self.money_seen = Some(screen.money);
-            commands.entity(self.money).insert(Text::new(format!("{} {}", labels.money, screen.money)));
-        }
     }
 }
 
@@ -362,7 +293,8 @@ pub(crate) fn glyphs(
     move |action| keymap.and_then(|k| k.glyph(action, device, family)).map(|g| g.label).unwrap_or_default()
 }
 
-pub(crate) fn spawn_detail(commands: &mut Commands, body: Entity, colors: &ScreenColors) -> Detail {
+/// The focused item's panel; the picture's box is `picture` percent of the screen's height, less where the words need the room.
+pub(crate) fn spawn_detail(commands: &mut Commands, body: Entity, colors: &ScreenColors, picture_height: f32) -> Detail {
     let root = commands
         .spawn((
             part("sf-carry-detail"),
@@ -371,9 +303,13 @@ pub(crate) fn spawn_detail(commands: &mut Commands, body: Entity, colors: &Scree
                 flex_grow: 1.0,
                 flex_basis: Val::Px(0.0),
                 min_width: Val::Px(0.0),
-                row_gap: Val::Vh(1.2),
+                row_gap: text_px(GAP[1]),
+                // What does not fit scrolls, as every column of a full screen does; it never runs over the line of keys.
+                min_height: Val::Px(0.0),
+                overflow: Overflow::scroll_y(),
                 ..Node::default()
             },
+            ScrollArea,
             ChildOf(body),
         ))
         .id();
@@ -381,8 +317,9 @@ pub(crate) fn spawn_detail(commands: &mut Commands, body: Entity, colors: &Scree
         .spawn((
             part("sf-carry-stage"),
             Node {
-                height: Val::Vh(34.0),
-                flex_shrink: 0.0,
+                // A small window with large text has no room for all of it: the picture gives way, never the words.
+                height: Val::Vh(picture_height),
+                min_height: Val::Px(0.0),
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
                 ..Node::default()
@@ -393,87 +330,39 @@ pub(crate) fn spawn_detail(commands: &mut Commands, body: Entity, colors: &Scree
     let picture = commands
         .spawn((
             part("sf-carry-picture"),
-            Node { width: Val::Vh(26.0), height: Val::Vh(26.0), display: Display::None, ..Node::default() },
+            Node { height: Val::Percent(100.0), aspect_ratio: Some(1.0), display: Display::None, ..Node::default() },
             ImageNode::default(),
             Pickable::IGNORE,
             ChildOf(stage),
         ))
         .id();
-    let name = text(commands, root, "sf-carry-name", NAME, colors.text);
-    let numbers = row(commands, root, "sf-carry-numbers", Node { column_gap: Val::Vh(1.2), ..Node::default() });
-    let number = text(commands, numbers, "sf-carry-number", NUMBER, colors.text);
+    // Room for a name of two lines and for the number of an item that has none, so that what stands below keeps its place from item to
+    // item. A box around the text: a least height on the text itself cuts larger text.
+    let boxed = |height| Node { min_height: text_px(height), flex_direction: FlexDirection::Column, row_gap: text_px(GAP[1]), flex_shrink: 0.0, ..Node::default() };
+    let name_room = commands.spawn((part("sf-carry-name-room"), boxed(NAME_ROOM), ChildOf(root))).id();
+    let name = text(commands, name_room, "sf-carry-name", kit::TITLE, colors.text, colors);
+    let numbers = Node { min_height: text_px(NAME_ROOM), flex_shrink: 0.0, column_gap: text_px(GAP[1]), ..Node::default() };
+    let numbers = row(commands, root, "sf-carry-numbers", numbers);
+    let number = text(commands, numbers, "sf-carry-number", 1.0, colors.text, colors);
+    commands.entity(number).insert(TextFont { font_size: FontSize::Px(NUMBER), ..TextFont::default() });
     // Its picture (a triangle up or down) is the theme's; without one the delta's sign says the direction.
     let arrow = commands
         .spawn((
             part("sf-carry-arrow"),
-            Node { width: Val::Vh(2.2), height: Val::Vh(2.2), display: Display::None, ..Node::default() },
+            Node { width: text_px(GAP[2]), height: text_px(GAP[2]), display: Display::None, ..Node::default() },
             ImageNode::default(),
             Pickable::IGNORE,
             ChildOf(numbers),
         ))
         .id();
-    let delta = text(commands, numbers, "sf-carry-delta", NAME, colors.text);
-    let line = text(commands, root, "sf-carry-line", SMALL, colors.text);
-    let facts = text(commands, root, "sf-carry-facts", SMALL, colors.text);
-    Detail { root, stage, picture, name, number, numbers, arrow, delta, line, facts, seen: None, shown: None }
-}
-
-/// The detail panel as the Wear view has it: the picture smaller and the panel only as tall as its content, so that the
-/// "All" grid takes the rest of the column. The same in every entry: switching entries moves nothing.
-pub(crate) fn compact_detail(commands: &mut Commands, detail: &Detail, stage: f32, picture: f32) {
-    commands.entity(detail.root).entry::<Node>().and_modify(|mut n| (n.flex_grow, n.flex_shrink, n.flex_basis) = (0.0, 0.0, Val::Auto));
-    commands.entity(detail.stage).entry::<Node>().and_modify(move |mut n| n.height = Val::Vh(stage));
-    commands.entity(detail.picture).entry::<Node>().and_modify(move |mut n| (n.width, n.height) = (Val::Vh(picture), Val::Vh(picture)));
-}
-
-/// The headline number in the container screen, px at the text size 100 %, twice the title (ui-style.md has no size for it yet).
-// tunables: const (fallback look; a theme sheet sets the sizes)
-const STEADY_NUMBER: f32 = 72.0;
-/// Room for a name of two lines and for the number, px as above. A line is 1.2 times its size (Bevy's default line height).
-// tunables: const (as above)
-const STEADY_ROOM: f32 = 88.0;
-
-/// Room for what is said under the number, a line and two of facts, px as above: the picture is as small for an item of few words.
-// tunables: const (as above)
-const STEADY_WORDS: f32 = 80.0;
-/// The picture's height there, percent of the screen's.
-// tunables: const (as above)
-const STEADY_PICTURE: f32 = 26.0;
-
-/// The detail panel as the container screen has it, in the sizes and gaps of `kit.rs`: room for a name of two lines and for the
-/// number of an item that has none, so that what stands below keeps its place from item to item.
-pub(crate) fn steady_detail(commands: &mut Commands, detail: &Detail, colors: &ScreenColors) {
-    // The name's room is a box around it: a least height on the text itself cuts larger text.
-    let room = Node { min_height: text_px(STEADY_ROOM), flex_direction: FlexDirection::Column, flex_shrink: 0.0, ..Node::default() };
-    let room = commands.spawn((part("sf-carry-name-room"), room)).id();
-    commands.entity(detail.root).insert_children(1, &[room]);
-    commands.entity(room).add_child(detail.name);
-    let words = Node { min_height: text_px(STEADY_WORDS), flex_direction: FlexDirection::Column, row_gap: text_px(GAP[1]), flex_shrink: 0.0, ..Node::default() };
-    commands.spawn((part("sf-carry-words-room"), words, ChildOf(detail.root))).add_children(&[detail.line, detail.facts]);
-    // What still does not fit scrolls, as every column of a full screen does; it never runs over the footer.
-    commands.entity(detail.root).insert(ScrollArea).entry::<Node>().and_modify(|mut n| {
-        (n.row_gap, n.min_height, n.overflow) = (text_px(GAP[1]), Val::Px(0.0), Overflow::scroll_y());
-    });
-    // A small window with large text has no room for all of it: the picture gives way, never the words.
-    commands.entity(detail.stage).entry::<Node>().and_modify(|mut n| {
-        (n.height, n.min_height, n.flex_shrink) = (Val::Vh(STEADY_PICTURE), Val::Px(0.0), 1.0);
-    });
-    commands.entity(detail.picture).entry::<Node>().and_modify(|mut n| {
-        (n.width, n.height, n.aspect_ratio) = (Val::Auto, Val::Percent(100.0), Some(1.0));
-    });
-    commands.entity(detail.numbers).entry::<Node>().and_modify(|mut n| {
-        (n.min_height, n.flex_shrink, n.column_gap) = (text_px(STEADY_ROOM), 0.0, text_px(GAP[1]));
-    });
-    for (text, font) in [
-        (detail.name, colors.font(kit::TITLE)),
-        (detail.number, TextFont { font_size: FontSize::Px(STEADY_NUMBER), ..TextFont::default() }),
-        (detail.delta, colors.font(kit::TITLE)),
-        (detail.line, colors.font(1.0)),
-        (detail.facts, colors.font(1.0)),
-    ] {
-        commands.entity(text).insert((font, breaks_words()));
-        commands.entity(text).entry::<Node>().and_modify(|mut n| n.flex_shrink = 0.0);
+    let delta = text(commands, numbers, "sf-carry-delta", kit::TITLE, colors.text, colors);
+    let words = commands.spawn((part("sf-carry-words-room"), boxed(WORDS_ROOM), ChildOf(root))).id();
+    let line = text(commands, words, "sf-carry-line", 1.0, colors.text, colors);
+    let facts = text(commands, words, "sf-carry-facts", 1.0, colors.text, colors);
+    for text in [name, number, delta, line, facts] {
+        commands.entity(text).insert((Node { flex_shrink: 0.0, ..Node::default() }, breaks_words()));
     }
+    Detail { root, picture, name, number, arrow, delta, line, facts, seen: None, shown: None }
 }
 
 /// A key or button on its plate: the plate and the glyph's text.
@@ -481,24 +370,24 @@ pub(crate) fn spawn_key(commands: &mut Commands, parent: Entity, colors: &Screen
     let plate = commands
         .spawn((
             part("sf-carry-key"),
-            Node { padding: UiRect::axes(Val::Vh(0.8), Val::Vh(0.2)), flex_shrink: 0.0, ..Node::default() },
+            Node { padding: UiRect::horizontal(text_px(GAP[1])), flex_shrink: 0.0, ..Node::default() },
             BackgroundColor(colors.text),
             Pickable::IGNORE,
             ChildOf(parent),
         ))
         .id();
-    (plate, text(commands, plate, "sf-carry-glyph", SMALL, colors.ink))
+    (plate, text(commands, plate, "sf-carry-glyph", kit::SMALL, colors.ink, colors))
 }
 
-pub(crate) fn spawn_hint(commands: &mut Commands, footer: Entity, colors: &ScreenColors) -> Hint {
+pub(crate) fn spawn_hint(commands: &mut Commands, line: Entity, colors: &ScreenColors) -> Hint {
     let root = row(
         commands,
-        footer,
+        line,
         "sf-carry-hint",
-        Node { column_gap: Val::Vh(0.9), display: Display::None, ..Node::default() },
+        Node { column_gap: text_px(GAP[1]), display: Display::None, ..Node::default() },
     );
     let (_, glyph) = spawn_key(commands, root, colors);
-    let word = text(commands, root, "sf-carry-verb", SMALL, colors.text);
+    let word = text(commands, root, "sf-carry-verb", kit::SMALL, colors.text, colors);
     Hint { root, glyph, word }
 }
 
@@ -572,8 +461,9 @@ pub(crate) fn facts<'a>(shown: &Shown<'a>, stack: StackId, labels: &ScreenLabels
     out
 }
 
-/// The footer's verbs: the focused item's, then sort and back.
-fn verbs(screen: &InventoryScreen, labels: &ScreenLabels, localizer: Option<&UiLocalizer>) -> Vec<(UiAction, String)> {
+/// What the keys do now in both views (checked against [`crate::inventory::inventory_input`]): the focused item's verbs, then sort and
+/// back.
+pub(crate) fn verbs(screen: &InventoryScreen, labels: &ScreenLabels, localizer: Option<&UiLocalizer>) -> Vec<(UiAction, String)> {
     let mut out = Vec::new();
     let wear = screen.layout == InventoryLayout::Wear;
     if let Some((stack, verb)) = screen.focused().and_then(|s| Some((s, if wear { screen.equip_verb(s) } else { screen.primary(s) }?))) {
@@ -588,8 +478,8 @@ fn verbs(screen: &InventoryScreen, labels: &ScreenLabels, localizer: Option<&UiL
     if wear && screen.wear_slot().is_some() && !screen.on_all() {
         out.push((UiAction::Context2, labels.verb_see_all.clone()));
     }
-    // Only when the focused slot wears something.
-    if wear && screen.worn_here().is_some() {
+    // Only when the focused slot wears something, and not that very item: then the main verb says it already.
+    if wear && screen.worn_here().is_some_and(|worn| screen.focused() != Some(worn)) {
         out.push((UiAction::Context3, labels.verb_take_off.clone()));
     }
     if !wear && screen.view.fit().is_some() {
@@ -603,7 +493,7 @@ fn verbs(screen: &InventoryScreen, labels: &ScreenLabels, localizer: Option<&UiL
     out
 }
 
-/// The category icons, the sort, the focused item and the footer of every open Carry view.
+/// The category icons, the sort and the focused item of every open Carry view.
 #[allow(clippy::too_many_arguments)] // system parameters
 pub(crate) fn sync_carry(
     mut commands: Commands,
@@ -655,8 +545,6 @@ pub(crate) fn sync_carry(
             }
             carry.tab_keys_seen = tab_keys;
         }
-
-        carry.footer.sync(&mut commands, &mut nodes, screen, &labels, localizer, &glyph);
     }
 }
 
@@ -683,9 +571,9 @@ fn sync_tabs(
             .spawn((
                 part("sf-carry-tab"),
                 Node {
-                    height: Val::Vh(4.6),
-                    min_width: Val::Vh(4.6),
-                    padding: UiRect::all(Val::Vh(0.6)),
+                    min_height: text_px(TAB),
+                    min_width: text_px(TAB),
+                    padding: UiRect::all(text_px(GAP[0])),
                     border: UiRect::bottom(Val::Px(2.0)),
                     justify_content: JustifyContent::Center,
                     align_items: AlignItems::Center,
@@ -712,13 +600,13 @@ fn sync_tabs(
         if let Some(image) = image {
             commands.spawn((
                 part("sf-carry-tab-icon"),
-                Node { width: Val::Vh(3.0), height: Val::Vh(3.0), ..Node::default() },
+                Node { width: text_px(GAP[2]), height: text_px(GAP[2]), ..Node::default() },
                 ImageNode::new(image).with_color(color),
                 Pickable::IGNORE,
                 ChildOf(entity),
             ));
         } else {
-            let word = text(commands, entity, "sf-carry-tab-word", SMALL, color);
+            let word = text(commands, entity, "sf-carry-tab-word", 1.0, color, colors);
             commands.entity(word).insert(Text::new(words_for(&tab.label)));
         }
     }
