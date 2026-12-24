@@ -51,9 +51,10 @@ Resume, Save, Load, Options, Main menu, Quit. Under a gap, smaller: only the win
 
 **Second slice, 05:00 to 05:50 (Bangkok):** Back button gone, empty list, row height, Escape menu and death on the grid and the text sizes.
 - Closed from the list of the real game: rows readable behind the quit question; the save's place far from "Load the most recent save".
-- Green on merges with `claude/ui`: `sf_ui_screens` whole (393); `sf_sample` menu and death; `mw_saves_bevy` menu; `mw_exterior_bevy` menu but one;
+- Green on merges with `claude/ui`: `sf_ui_screens` whole (402); `sf_sample` menu and death; `mw_saves_bevy` menu; `mw_exterior_bevy` menu but one;
   clippy on `sf_ui_screens` and `mw_exterior_bevy`. Not run: CI, the game.
 - Red there and not of this lane: `menu`: `the_shipped_sheet_sizes_the_entries_and_draws_the_scrim` (`mw_exterior_bevy` `main_menu.rs`) wants the old 3.7vh, the entry is 36 px now.
+  Also `menu`, new with the merge of 05:50: `quiet_menus` and `quiet_menus_on_the_smallest` in `mw_boot_bevy`: a long main menu title spills at 150 % text.
   `gaps`: four `ui_theme::sizes_tests::*_small*` in `mw_boot_bevy`: "creation window lists: sf-chargen-option is whole at 100 %, take it off the list" (`KNOWN`).
 - Nobody has judged the look: for the owner.
 - Cloud build: `apt-get install libwayland-dev libxkbcommon-dev libudev-dev libasound2-dev`, `CARGO_INCREMENTAL=0`, debug info off; the first build takes about 20 minutes.
