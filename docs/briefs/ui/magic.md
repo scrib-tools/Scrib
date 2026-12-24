@@ -138,3 +138,9 @@ No new spells, effects or ways to cast (`COMMON.md` point 4). No new key: whethe
 - `people`: `sheet_screen.rs` stays theirs; magic, repair and recharging leave it.
 - `playtest`: pages for magic and repair, and empty / one / fifty for magic, alchemy and repair.
 - Coordination: alchemy, repair by hand and lockpicking are off in the game. On or off for version 1 is not mine to decide.
+
+## First for the next run (25th, 06:20 Bangkok)
+1. The map, with the two faults seen in the game (`UI-PASS.md`, third round): "Mouse Right Pin" stands above the line of keys, over the map, in
+   another style; the place's name cannot be read over the drawn map. And the command line a player reads without a bake.
+2. Clippy on `sf_ui_screens`, `mw_rpg_bevy`, `mw_crime_bevy`, `mw_exterior_bevy`: green before the last merges, not run after them.
+3. Spellmaking, if there is time before 13:30. Then back to `claude/after-weather` (`docs/briefs/after/weather.md` there).
