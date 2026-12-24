@@ -208,12 +208,13 @@ as `view level:<name>` does, with the player in it. Neither has run with an inst
 
 **Without an install the game itself plays here too:** `apps/bevyrrowind/tests/made_up_install.rs` writes a content file and box models (one village, two rooms), bakes
 them and runs `bevyrrowind playtest` on them: main menu, character creation, the bag, a door opened by hand, a save, quit, Continue, in under a minute. Found by it: the loading
-screen waited 120 s of game time for pipelines nobody compiles; the save screen closes at the second Back; `use` looks down at what lies low (`Use::search`). Open: a cup on the
-floor gets no prompt although the view is on it. The people there have bones but no clips and no body.
+screen waited 120 s of game time for pipelines nobody compiles; the save screen closes at the second Back; `use` looks down at what lies low (`Use::search`). A second quest there, `errand`,
+talks, takes money, rides, opens a door by hand, kills by rule, is paid and waits two hours: `ask`, `talk`, `buy`, `go_in`, `kill` and `rest` against the game's own screens. Its people have
+bones and clips of standing still (without clips the bake makes no graph, and nobody gets a body), no mesh. Open: a cup on the floor gets no prompt although the view is on it.
 
 **Nothing here has run on the original's content.** Proven: the three files parse, every verb takes its arguments, keys are in
 the game's keymap, text keys in its language file (`mw_playtest_bevy` tests); chain, guide and `dismiss` play in the sample. `talk`, `buy`, `rest` and `go_in` have
-not been played against any screen.
+met the screens on the made-up install only.
 
 - A verb made of others is a chain (`Make::chain`): `talk` = `go_to`, `use`, the dialogue; `buy` = a service, a row, the answers; `rest` = the pause
   menu, hours by left and right, Rest or Wait; `go_in` = the nearest door that leads to a place, until the player is there.

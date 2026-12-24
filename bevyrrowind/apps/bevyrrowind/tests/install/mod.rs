@@ -7,7 +7,7 @@ use tes3::esp::{
     TravelDestination, VertexHeights,
 };
 use tes3::nif::glam::{Mat3, Vec2, Vec3};
-use tes3::nif::{NiAVObject, NiGeometry, NiGeometryData, NiLink, NiNode, NiObject, NiObjectNET, NiStream, NiTriBasedGeom, NiTriBasedGeomData, NiTriShape, NiTriShapeData};
+use tes3::nif::{NiAVObject, NiExtraData, NiGeometry, NiGeometryData, NiKeyframeController, NiKeyframeData, NiLinPosKey, NiLink, NiNode, NiObject, NiObjectNET, NiPosData, NiPosKey, NiSequenceStreamHelper, NiStream, NiStringExtraData, NiTextKey, NiTextKeyExtraData, NiTimeController, NiTriBasedGeom, NiTriBasedGeomData, NiTriShape, NiTriShapeData};
 
 /// The game's first village and the office a new player leaves.
 const VILLAGE: &str = "Seyda Neen";
@@ -46,7 +46,9 @@ pub fn write(root: &Path) {
     }
     for body in ["base_anim", "base_anim_female", "base_animkna", "base_anim.1st", "base_anim_female.1st", "base_animkna.1st"] {
         put(&format!("meshes/{body}.nif"), skeleton());
+        put(&format!("meshes/x{body}.kf"), clips("Bip01", Vec3::new(0.0, 0.0, 66.0)));
     }
+    put("meshes/made/xrat.kf", clips("Root", Vec3::ZERO));
     let (floor, wall) = (Vec3::new(300.0, 300.0, 8.0), 100.0);
     put(
         "meshes/made/room.nif",
@@ -122,6 +124,42 @@ fn skeleton() -> Vec<u8> {
     let root = stream.insert(NiNode { base: named("Root"), children, ..NiNode::default() });
     stream.roots.push(root.cast::<NiObject>());
     stream.save_bytes().expect("a skeleton")
+}
+
+/// What a body does, by the names the game's animation graphs ask for; ways to go come on top ([`groups`]).
+const STANDS: [&str; 29] = [
+    "Idle", "Idle2", "Idle3", "Idle4", "Idle5", "Idle6", "Idle7", "Idle8", "Idle9", "IdleSneak", "IdleSwim", "IdleSpell", "Jump", "Torch", "Hit1", "Hit2", "Hit3", "Hit4", "Hit5", "Death1", "Death2", "Death3", "Death4", "Death5", "Knockdown", "Knockout",
+    "SwimDeath", "SwimKnockdown", "SwimKnockout",
+];
+
+/// Without clips the bake makes no graph, and without a graph nobody has a body.
+fn groups() -> Vec<String> {
+    let ways = ["Walk", "Run", "Sneak", "SwimWalk", "SwimRun"].into_iter().flat_map(|gait| ["Forward", "Back", "Left", "Right"].map(|way| format!("{gait}{way}")));
+    let turns = ["TurnLeft", "TurnRight", "SwimTurnLeft", "SwimTurnRight", "SpellTurnLeft", "SpellTurnRight"];
+    STANDS.into_iter().chain(turns).map(str::to_owned).chain(ways).collect()
+}
+
+/// [`groups`], each a second of standing still, with one bone keyed, where it rests.
+fn clips(bone: &str, at: Vec3) -> Vec<u8> {
+    let mut stream = NiStream::new();
+    let groups = groups();
+    let last = f32::from(u8::try_from(groups.len()).expect("few groups"));
+    let key = |time: f32, group: &str, mark: &str| NiTextKey { time, value: format!("{group}: {mark}") };
+    let keys = groups.iter().zip(0_u8..).flat_map(|(group, i)| {
+        let from = f32::from(i);
+        [(0.0, "Start"), (0.1, "Loop Start"), (0.8, "Loop Stop"), (0.9, "Stop")].map(|(after, mark)| key(from + after, group, mark))
+    });
+    let keys = keys.collect();
+    let places = [0.0, last].map(|time| NiLinPosKey { time, value: at }).to_vec();
+    let data = NiKeyframeData { translations: NiPosData { keys: NiPosKey::LinKey(places), ..NiPosData::default() }, ..NiKeyframeData::default() };
+    let data = stream.insert(data);
+    let base = NiTimeController { stop_time: last, ..NiTimeController::default() };
+    let controller = stream.insert(NiKeyframeController { base, data }).cast();
+    let next = stream.insert(NiStringExtraData { value: bone.into(), ..NiStringExtraData::default() }).cast();
+    let extra_data = stream.insert(NiTextKeyExtraData { base: NiExtraData { next, ..NiExtraData::default() }, keys }).cast();
+    let root = stream.insert(NiSequenceStreamHelper { base: NiObjectNET { extra_data, controller, ..NiObjectNET::default() } });
+    stream.roots.push(root.cast::<NiObject>());
+    stream.save_bytes().expect("clips")
 }
 
 fn named(name: &str) -> NiAVObject {
