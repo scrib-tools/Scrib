@@ -1,7 +1,7 @@
 # After version 1: a stormy sea (row `sea`, lane playtest)
 Branch `claude/after-sea`, from `main` 01880ee3e; merges clean with it. CI never ran. Diagnosis and the six slices: `docs/reviews/storm-sea-diagnosis-2026-12-21.md`, section 5. Numbers of each slice: end of `docs/ledger/water.md`.
 
-## What works (all off in the game, on in the scenes)
+## What works (2 to 5 of six slices are looks; all off in the game, on in the scenes)
 - 1, whitecaps: on `main` before, waits for the owner's look (WA-47).
 - 2, foam past the shore square also with the Swash foam look.
 - 3, `water.sea_far_waves`: waves stand out to 900 m; the sea went flat at 320 to 500 m.
@@ -21,13 +21,13 @@ Branch `claude/after-sea`, from `main` 01880ee3e; merges clean with it. CI never
 Slices 2 to 4: see the commits. Slice 5: `sf_water` (301) and `sf_water_bevy` (154) whole, `sf_shore` whole but for one check rewritten since and green by name, the GPU twin, wiki refs, both censuses. In the game the switches' binding, `swash_lab`, `open_sea` and the water query around the square; clippy on `sf_water`, `sf_water_bevy`, `sf_shore`, `sf_shore_bevy`, `mw_environment_bevy` (not on `mw_exterior_bevy`). All green.
 Not run: `sf_shore_bevy`'s and `sf_buoyancy_bevy`'s tests, `cargo deny` and `hakari` (not installed; `sf_shore` got two dev-dependencies of ours, `sf_coords`, `sf_world`), the app, a window.
 
-Nobody is at work here (the commit `Free: playtest`).
+Slice 6, the test of BG-351 (`sf_shore_bevy` `sea_drive_tests`): five sets of phases, 60 s each, for the swell that goes in (CPU, runs in CI) and for the solver (needs a real GPU, skipped in CI; here run by hand on the software card, numbers in the ledger).
 
-## Next: slice 6, the test of BG-351
-Several phase sets and 5 minutes in `sf_shore_bevy/src/sea_drive_tests.rs`: Hs(30 m/s) = Hs(12 m/s) within 10 % at the cap (diagnosis, sections 4, 5). Then the row is done but for:
+## Next: the row is done. Left for whoever goes on
 - The game's fetch and storm curve, after the owner's look (data: `water.sea_fetch_m`, `water.sea_state_curve.*`).
 - The displacement ends at 900 m because the clipmap ends at 1 km: two more rings (`water.clipmap.rings`) and `ClipmapSettings::displacement_range`.
 - For `docs/bugs.md`: the wave tiles hold 5 to 13 % too much height where few bins cross the peak; average the density over each bin in `H0::generate`, behind `water.sea_long_swell`.
+- For `docs/bugs.md`: BG-351 closed, the test was wrong, not the solver; repaired on `claude/after-sea`.
 
 On Linux: `apt-get install mesa-vulkan-drivers libwayland-dev libxkbcommon-dev libasound2-dev libudev-dev pkg-config`.
 
