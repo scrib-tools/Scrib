@@ -237,7 +237,7 @@ fn a_take_after_a_rest_is_filed_and_judged_on_its_tick() {
 fn a_break_and_a_sale_after_a_rest_are_heard_on_their_tick() {
     let (mut app, _) = town();
     rest(&mut app);
-    let culprit = sf_interaction::UserKey::Player(HOST_KEY);
+    let culprit = UserKey::Player(HOST_KEY);
     let piece = PlacementId(77);
     app.world_mut().write_message(Broke { placement: SHELF, culprit, lost: Vec::new() });
     app.world_mut().write_message(CameOut { from: SHELF, piece });
