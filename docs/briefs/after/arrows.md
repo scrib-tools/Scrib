@@ -13,20 +13,26 @@ Branch `claude/after-arrows`; it holds `claude/lane-combat` 00332bb22 (melee, pu
   gone. Its place is told from the tick of the hit, so a door that swings on while the model loads is no matter. Game: `mw_rpg_bevy/src/shot_stick.rs`; engine: `sf_physics_bevy/src/rides.rs` (`host_of`, `RideHost::ride`).
   In test levels loose objects and those with a hook are placements to physics now (`level.rs` `place`).
 
+- **Sounds** of a release, a flight and an impact by surface: record `sf.audio.flight` (`base/records/flight_sounds.ron`), engine `sf_audio_bevy/src/flight.rs`, 12 loops at most (`audio.flight.max_loops`).
+  The entries ship empty: real sound names need an install, so nothing is heard yet. One more needs: a file.
+
 ## How to try it
 `bevyrrowind scene level-archery` (CB-26): F, hold and let go LMB at a person, then look at them walk, kill and search them. The switches are on the panel (Insert). Left of the near one: shoot the yellow gate, then open it; shoot the orange box, then walk into it. The wooden wall keeps an arrow, the stone one beside it turns it away.
 
 ## Nobody has seen
 Any of it. Not tested either: a real save and load between hit and death; real travel; a real ragdoll with something in it (from the code it follows); a dodge; a shot too close to have a look yet; layers on real models.
-`cargo hakari` and `cargo deny` were not run (`mw_rpg_bevy` has `sf_anim` as a new dev-dependency): run both before a merge.
+`cargo hakari` is clean (2026-12-24, 17:50 UTC); `cargo deny` was not run: run it before a merge.
 The player, when hit, shows no arrow: in first person one in the head would hang before the eye.
 
 ## Next
-The session of 2026-12-24, 15:15 UTC has ended (its context is full); nobody is at work, whatever the age of the last commit.
 1. Not checked for riders: the take prompt on one that moved (a take by request works), lifts, a crate carried in the hand, a real door with its real body, a crate broken by a blow in play (removal is tested).
    A piece whose model is still loading hangs in the air where it struck until it is there; the thing may move away under it for those ticks.
-2. A surface word for the real game's walls, by material in the bake (proposal in section D of the plan below): without it nothing bounces there.
-3. Sounds, B2 to B5 of `docs/research/arrows-stick-and-sound-plan-2026-12-23.md`.
+2. A surface word for the real game's walls: section E of `docs/research/arrows-stick-and-sound-plan-2026-12-23.md`, slices 1 and 2. Without it nothing bounces there.
+3. Sounds: fill `flight_sounds.ron` on an install, by ear. B4 (spells) waits for the magic spec; B5 (what the AI hears of a shot) is open.
+   From the code: a loop is cut, not faded, and may click; it plays on in a pause; an arrow on a breakable will sound twice once `audio.impact.enabled` is on.
 
 ## Lines to add
 CHANGELOG: Arrows, bolts and thrown weapons bounce off stone, clay, metal and glass where a level names them. Arrows, bolts and thrown weapons stay in the bodies they hit; some can be got back from the dead (`mw.combat.ranged.stick.bodies.enabled`, off). ROADMAP: C8b A5 built, not seen. Arrows, bolts and thrown weapons stay in doors and crates and go along with them (`mw.combat.ranged.stick.movers.enabled`, off).
+CHANGELOG: Arrows, bolts and thrown weapons can sound as they leave, fly and strike, by surface, from a record file (empty as shipped).
+
+Merges clean with main 01880ee3e.

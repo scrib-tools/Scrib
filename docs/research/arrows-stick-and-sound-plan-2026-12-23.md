@@ -145,3 +145,23 @@ Name it there from the mesh's texture file by a record table (keyword to word, a
 Per object (`ItemContent::surface`, `mw_walkers_bevy/src/item_surfaces.rs`) stays for items: one word for a house of stone, wood and straw is wrong, and the bodies of triangle meshes do not ask it.
 
 **Left:** B4, B5 (the sounds of flying spells, noise for the AI), and the ids in `flight_sounds.ron`. The focus ray is thin and has no tolerance (mw_player_bevy/src/lib.rs `focus_ray`): measure on a 2 cm shaft.
+
+## E. A surface word for real walls: the proposal of D checked against the code (2026-12-24, reading only). Where it differs, this wins
+**Two changes.** The bake stores texture names, not words: words are looked up at load, so saving the table needs no rebake. And `COLLISION_FORMAT` stays: nav tiles record the collision products
+(`mw_bake/src/nav.rs:801`) and mods' `.sfcol` would become unreadable. The names go into a side product; an old bake loads as before, unnamed.
+**Facts**
+- `CollisionMesh.surfaces` is one `SurfaceId` a triangle already (`sf_controller/src/statics.rs:31-37`), `MeshShape.surfaces` at runtime (`sf_physics/src/shape.rs:28-32`). The bake writes DEFAULT
+  (`mw_bake/src/collision.rs:215`; `support.cook`: `sf_physics/src/steps.rs:290`).
+- Sphere casts (arrows), rays (swings) and contacts read the triangle's (`sf_physics/src/probe.rs:167-218`, `world.rs:762`); capsule casts return DEFAULT on purpose. Footsteps ask only the footwear.
+- Terrain hits are always DEFAULT; `SURFACE_RULES` says `rock` where `projectiles.ron` says `stone`. Share the words, not the table, for now.
+- `nif.materials[mesh.material].base_texture` is a normalized path (`mw_nif/src/material.rs:46`). 3,168 models collide with an authored `RootCollisionNode`, often without a texture (guess).
+- In play nothing changes: arrows, swing effects (`fx.enabled`) and impact sounds (`audio.impact.enabled`) are all off. No code was found where friction, climbing or steps read a surface.
+
+**Slices**
+1. *Names in the bake.* `statics.rs`: `SurfaceSheet { names, triangles }` with bytes, `CollisionMesh::name_surfaces(&sheet, FnMut(&str) -> SurfaceId)`, nothing when the counts differ. `steps.rs`: step
+   `collision.surface`. `mw_bake/src/collision.rs`: the palette is the texture's file stem, the report counts unnamed triangles per `Source`. `collision.cook`'s bytes stay the same.
+2. *Table and loading.* Record `sf.surface.texture`, id = keyword, `(surface: "..")`, the longest keyword wins, ties by id. `mw_walkers_bevy/src/physics.rs` applies it; all words are interned first
+   (shapes load off the thread); a saved file also reaches models that are loaded (`PhysicsStreaming.shapes` caches).
+3. *Only if slice 1's count on an install shows them:* an untextured collision triangle takes the name of the nearest textured one it is drawn with.
+
+**Needs an install:** the share of untextured triangles (first; it decides slice 3), the keywords that fit the real names, bake time and size. Short keywords misfire ("ash" in "wash").
