@@ -86,8 +86,9 @@ fn the_chosen_file_is_loaded_reloaded_and_swapped() {
     let put = |app: &mut App, path: &str, image: Image| {
         let handle = app.world().resource::<AssetServer>().load::<Image>(path.to_owned());
         app.world_mut().resource_mut::<Assets<Image>>().insert(&handle, image).expect("insert");
+        handle
     };
-    put(&mut app, &a, picture(64, TextureFormat::R8Unorm, &[100]));
+    let _a = put(&mut app, &a, picture(64, TextureFormat::R8Unorm, &[100]));
     for _ in 0..3 {
         app.update();
     }
@@ -99,7 +100,8 @@ fn the_chosen_file_is_loaded_reloaded_and_swapped() {
     }
     assert_eq!(side(&app), Some(32), "a saved edit is read again");
     app.world_mut().resource_mut::<WaterFoamSettings>().texture = "b".to_owned();
-    put(&mut app, &b, picture(16, TextureFormat::R8Unorm, &[100]));
+    // Held here: with only the pending load task holding it, the picture is freed when that task ends first (red on a busy CI runner).
+    let _b = put(&mut app, &b, picture(16, TextureFormat::R8Unorm, &[100]));
     for _ in 0..3 {
         app.update();
     }
