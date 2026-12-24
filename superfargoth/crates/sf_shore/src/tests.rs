@@ -553,7 +553,7 @@ fn the_look_tunables_default_to_the_old_constants_and_reach_the_uniform() {
     let s = ShoreSettings::read(&mut store).expect("registers");
     let l = s.look;
     assert_eq!((l.wet_depth, l.film, l.spread, l.film_time, l.dry_time, l.front_reach), (0.0001, 0.08, 0.45, 7.0, 300.0, 1.1));
-    assert_eq!((l.spray_min_px, l.spray_phase_rays), (0.62, 60_000));
+    assert_eq!((l.spray_amount, l.spray_min_px, l.spray_phase_rays), (1.0, 0.62, 60_000));
     assert_eq!(t::AUDIO_SOFT_LIMIT.default_value(), 44);
     assert_eq!((t::AUDIO_CONTRAST.default_value(), t::AUDIO_DEEP_GAIN.default_value(), t::AUDIO_WIND_SCALE.default_value()), (1.5, 0.39, 0.00052));
     let id = store.id_of(&t::STONE_DRY_TIME).expect("registered");

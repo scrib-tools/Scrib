@@ -83,3 +83,5 @@ the first dispatch) and wrong: `evolve` (`shaders/shore_sand_grid.wesl`) reads i
 sand heights become 0, while DX12 and Vulkan on an RTX 4060 agree. CI keeps the shader compile, layout, sand map bake,
 level map mip and surf sense tests. So shore changes are checked locally, on a GPU, before a push. To see what CI sees:
 `WGPU_FORCE_FALLBACK_ADAPTER=1`.
+
+**Spray of the simulated shore** (`sf_shore_bevy/src/spray.rs`, `render.rs` `spray_step`, `spray_draw`): drawn after the transparents, before the upscaler, into the pixels the main pass covers (`main_pass_extent`: under DLSS a corner of the target). Its light (`spray_light`): the strongest light above the horizon less the atmosphere's share, the sky as `light_of` counts it, handed over in the target's exposure. Not there yet: motion vectors and Swash's `reactive` output for the upscaler.

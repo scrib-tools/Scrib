@@ -10,12 +10,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bevy_app::{App, Plugin, Update};
 use bevy_asset::{AssetApp, Assets, Handle, RenderAssetUsages, embedded_asset, load_embedded_asset};
-use bevy_camera::Camera;
+use bevy_camera::{Camera, MainPassResolutionOverride};
 use bevy_core_pipeline::core_3d::main_transparent_pass_3d;
 use bevy_core_pipeline::schedule::{Core3d, Core3dSystems};
 use bevy_ecs::prelude::*;
 use bevy_image::Image;
-use bevy_light::{DirectionalLight, GlobalAmbientLight};
+use bevy_light::{AmbientLight, GlobalAmbientLight};
 use bevy_math::{DVec2, Mat4, Vec2, Vec3};
 use bevy_render::camera::ExtractedCamera;
 use bevy_render::gpu_readback::{Readback, ReadbackComplete};
@@ -43,6 +43,7 @@ use sf_shore::{
     swell_from_sea,
 };
 use sf_terrain_bevy::{GroundWindow, GroundWindowFrame, TerrainHeightWindows, TerrainHeightsGpu};
+use sf_render_order_bevy::{LightItem, light_pairs, view_ambient};
 use sf_water_bevy::foam_swash::{FoamLookHandles, WaterFoamLook, ensure_look_images};
 use sf_water_bevy::{LocalSwell, OceanSpectrum, WaterLocalSwell};
 use sf_tunables_bevy::{Tunables, TunablesAppExt};
@@ -154,6 +155,8 @@ pub(crate) struct SprayFrameOut {
     pub(crate) light: SprayLightOut,
     pub(crate) bursts: Vec<SprayBurst>,
     pub(crate) counts: [u32; 4],
+    /// `shore.spray.amount`.
+    pub(crate) amount: f32,
     /// `shore.spray.min_px`.
     pub(crate) min_px: f32,
     /// `shore.spray.phase_rays`, used when the spray's GPU side is first built.
@@ -1363,6 +1366,22 @@ fn on_level(read: On<ReadbackComplete>, runtime: Option<Res<ShoreRuntime>>, fram
     level.reads = level.reads.saturating_add(1);
 }
 
+/// The spray's one light in 10 klx (Swash's unit), in world space: the strongest directional light that is above the
+/// horizon, less what the atmosphere keeps ([`LightTransmittance`](sf_render_order_bevy::LightTransmittance)), and the
+/// sky's light on level ground. `ambient` is a radiance (cd/m², [`view_ambient`]) and Swash's an illuminance, hence π;
+/// `sky_fill` is the sky's share of the level light, as every other spray takes it (`light_of`).
+pub(crate) fn spray_light(lights: &[(Vec3, Vec3)], ambient: Vec3, sky_fill: f32) -> SprayLightOut {
+    let up = |toward: Vec3| (toward.y / 0.02).clamp(0.0, 1.0);
+    let strongest = lights.iter().map(|&(l, toward)| (l * up(toward), toward)).max_by(|a, b| a.0.element_sum().total_cmp(&b.0.element_sum()));
+    let (sun, toward) = strongest.unwrap_or((Vec3::ZERO, Vec3::Y));
+    let level: Vec3 = lights.iter().map(|&(l, toward)| l * toward.y.max(0.0)).sum();
+    let sky = ambient * std::f32::consts::PI + level * sky_fill.max(0.0);
+    SprayLightOut { sun: toward, illuminance: (sun / SPRAY_LUX).to_array(), ambient: (sky / SPRAY_LUX).to_array(), ground: None }
+}
+
+/// Lux in one unit of Swash's light, 10 klx.
+const SPRAY_LUX: f32 = 10_000.0; // tunables: const (unit: Swash counts light in 10 klx)
+
 /// The spray's per-frame inputs from the main world (`SprayInputs` of `Spray.ts:29-36`): the first active camera's
 /// eye and forward in the shore's local frame, the wind tunables in that frame, the light in 10 klx, and the bursts
 /// queued on [`ShoreSpray`]. Runs after [`drive_shore`]; no camera, no spray frame.
@@ -1371,9 +1390,9 @@ fn drive_spray(
     runtime: Option<Res<ShoreRuntime>>,
     mut spray: ResMut<ShoreSpray>,
     mut clock: ResMut<ShoreSprayClock>,
-    cameras: Query<(&GlobalTransform, &Camera), sf_view_bevy::GameView>,
-    lights: Query<(&DirectionalLight, &GlobalTransform)>,
-    ambient: Option<Res<GlobalAmbientLight>>,
+    cameras: Query<(&GlobalTransform, &Camera, Option<&AmbientLight>), sf_view_bevy::GameView>,
+    lights: Query<LightItem>,
+    (ambient, medium): (Option<Res<GlobalAmbientLight>>, Option<Res<sf_water_bevy::WaterMediumSettings>>),
     light_override: Option<Res<ShoreSprayLight>>,
     mut tunables: ResMut<Tunables>,
     time: Res<Time>,
@@ -1386,7 +1405,7 @@ fn drive_spray(
         return;
     };
     let Ok(settings) = ShoreSettings::read(&mut tunables.0) else { return };
-    let Some((transform, _)) = cameras.iter().find(|(_, c)| c.is_active) else {
+    let Some((transform, _, own_ambient)) = cameras.iter().find(|(_, c, _)| c.is_active) else {
         out.spray = None;
         out.sense_listener = None;
         return;
@@ -1415,21 +1434,9 @@ fn drive_spray(
     let light = if let Some(l) = light_override.as_deref() {
         SprayLightOut { sun: local_from_world_dir(l.sun).normalize_or_zero(), illuminance: l.illuminance, ambient: l.ambient, ground: l.ground }
     } else {
-        let best = lights.iter().max_by(|a, b| a.0.illuminance.total_cmp(&b.0.illuminance));
-        let (sun_w, e) = match best {
-            Some((l, t)) => {
-                let c = l.color.to_linear();
-                let scale = l.illuminance / 10_000.0;
-                (t.rotation() * Vec3::Z, [c.red * scale, c.green * scale, c.blue * scale])
-            }
-            None => (Vec3::Y, [1.0, 1.0, 1.0]),
-        };
-        let a = ambient.as_deref().map_or([0.0; 3], |g| {
-            let c = g.color.to_linear();
-            let s = g.brightness / 10_000.0;
-            [c.red * s, c.green * s, c.blue * s]
-        });
-        SprayLightOut { sun: local_from_world_dir(sun_w).normalize_or_zero(), illuminance: e, ambient: a, ground: None }
+        let sky_fill = medium.map_or_else(|| sf_water_bevy::WaterMediumSettings::default().sky_fill, |m| m.sky_fill);
+        let light = spray_light(&light_pairs(lights.iter()), view_ambient(own_ambient, ambient.as_deref()), sky_fill);
+        SprayLightOut { sun: local_from_world_dir(light.sun).normalize_or_zero(), ..light }
     };
     let dt = time.delta_secs();
     clock.time += dt;
@@ -1445,6 +1452,7 @@ fn drive_spray(
         light,
         bursts,
         counts: spray.counts,
+        amount: settings.look.spray_amount,
         min_px: settings.look.spray_min_px,
         phase_rays: settings.look.spray_phase_rays,
     }));
@@ -2598,6 +2606,7 @@ fn spray_step(
     };
     let Some(landing) = spray_landing.as_ref() else { return };
     let (Some(ring), Some(speck)) = (cache.get_render_pipeline(landing.ring), cache.get_render_pipeline(landing.speck)) else { return };
+    spray.surf_gain = out.amount;
     spray.min_px = out.min_px;
     spray.note_counts(out.counts[0], out.counts[1], out.counts[2], out.counts[3], out.time);
     for b in &out.bursts {
@@ -2636,7 +2645,7 @@ fn spray_step(
 /// `depthScene` and `depthWater` (no opaque snapshot yet; "Where we differ").
 #[allow(clippy::too_many_arguments)]
 fn spray_draw(
-    view: ViewQuery<(&ViewTarget, &ViewDepthStencilTexture, &ExtractedView, &ExtractedCamera)>,
+    view: ViewQuery<(&ViewTarget, &ViewDepthStencilTexture, &ExtractedView, &ExtractedCamera, Option<&MainPassResolutionOverride>)>,
     frame: Res<ShoreRenderFrame>,
     cache: Res<PipelineCache>,
     device: Res<RenderDevice>,
@@ -2644,7 +2653,7 @@ fn spray_draw(
     mut gpu: ResMut<ShoreRenderGpu>,
     mut ctx: RenderContext,
 ) {
-    let (target, depth, extracted, camera) = view.into_inner();
+    let (target, depth, extracted, camera, resolution) = view.into_inner();
     if camera.viewport.is_some() {
         return;
     }
@@ -2667,10 +2676,13 @@ fn spray_draw(
         return;
     };
     let Some(depth_view) = depth.attachment.depth_stencil_views().depth_only_view() else { return };
-    let size = camera.physical_target_size.unwrap_or(bevy_math::UVec2::ONE);
+    // An upscaler (DLSS) draws the main pass into the corner of a full-size target: the spray goes there too.
+    let size = sf_water_bevy::main_pass_extent(None, resolution, camera.physical_target_size.unwrap_or(bevy_math::UVec2::ONE));
     let view_proj = extracted.clip_from_world.unwrap_or_else(|| extracted.clip_from_view * extracted.world_from_view.to_matrix().inverse());
     let cam = SprayCamera { view_proj, position: extracted.world_from_view.translation(), world_from_local: out.world_from_local };
-    let light = SprayLight { sun: out.light.sun, illuminance: out.light.illuminance, ambient: out.light.ambient, ground: out.light.ground };
+    // The target holds exposed light, Swash's shader writes 10 klx: its lights are handed over exposed.
+    let exposed = |l: [f32; 3]| l.map(|c| c * SPRAY_LUX * camera.exposure);
+    let light = SprayLight { sun: out.light.sun, illuminance: exposed(out.light.illuminance), ambient: exposed(out.light.ambient), ground: out.light.ground.map(exposed) };
     let targets = SprayTargets {
         color_view: target.main_texture_view(),
         color_format: format,

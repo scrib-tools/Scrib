@@ -151,6 +151,7 @@ shore_float!(STONE_FILM_TIME, "shore.stone.film_time", 7.0, 1.0, 60.0, Unit::Sec
 shore_float!(STONE_DRY_TIME, "shore.stone.dry_time", 300.0, 30.0, 1800.0, Unit::Seconds, "Swash 339d120 src/sim/surf.wgsl DAMP_DRY", "Seconds a soaked stone takes to dry, about as long as the sand beside it after a bucket, s");
 shore_float!(FRONT_REACH, "shore.front.reach", 1.1, 0.3, 1.1, Unit::Meters, "Swash 339d120 src/sim/surf.wgsl FRONT_REACH", "The widest face of a front, m (at most 1.1: the spread kernel's 5 blocks cover no more)");
 shore_float!(SPRAY_MIN_PX, "shore.spray.min_px", 0.62, 0.2, 2.0, Unit::Pixels, "Swash 3ff9796 src/sim/spray/drops.wgsl SPRAY_MIN_PX", "Smallest radius in pixels a spray drop is drawn at; thinner ones keep that size and lose opacity, px");
+shore_float!(SPRAY_AMOUNT, "shore.spray.amount", 1.0, 0.0, 4.0, Unit::Ratio, "Swash 3ff9796 src/render/spray/Spray.ts:116 surfGain", "How much spray breaking waves and rocks throw up (0 = none)");
 /// `shore.spray.phase_rays`: rays traced per colour channel to bake the spray's phase table (Swash `optics.ts` `RAYS`).
 pub const SPRAY_PHASE_RAYS: Def<u32> = def!(count "shore.spray.phase_rays" = 60_000)
     .range(5_000, 400_000)
@@ -175,7 +176,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &WINDOW_SIZE, &WINDOW_ENGAGE_M, &WINDOW_RELEASE_M, &WINDOW_MIN_DEPTH, &WINDOW_RECENTRE_M, &WINDOW_FADE_S, &WINDOW_WARMUP_PER_FRAME, &WINDOW_BACKGROUND, &WINDOW_FOLLOW,
     &JOIN_RIVER_RIM, &JOIN_MIN_DEPTH, &JOIN_REACH_WIDTHS,
     &AUDIO_OUTPUT_GAIN, &AUDIO_WIND_SCALE, &AUDIO_CONTRAST, &AUDIO_CONTRAST_SECONDS, &AUDIO_SETTLE_SECONDS, &AUDIO_GRAIN_REACH, &AUDIO_FOAM_MARGIN,
-    &STONE_WET_DEPTH, &STONE_FILM, &STONE_SPREAD, &STONE_FILM_TIME, &STONE_DRY_TIME, &FRONT_REACH, &SPRAY_MIN_PX, &SPRAY_PHASE_RAYS,
+    &STONE_WET_DEPTH, &STONE_FILM, &STONE_SPREAD, &STONE_FILM_TIME, &STONE_DRY_TIME, &FRONT_REACH, &SPRAY_AMOUNT, &SPRAY_MIN_PX, &SPRAY_PHASE_RAYS,
     &AUDIO_EAR_HEIGHT, &AUDIO_REFERENCE_DISTANCE, &AUDIO_SOFTEN_HZ, &AUDIO_DEEP_GAIN, &AUDIO_DEEP_WIDTH, &AUDIO_SOFT_LIMIT,
 ];
 
@@ -227,6 +228,8 @@ pub struct LookSettings {
     pub dry_time: f32,
     /// The widest face of a front, m.
     pub front_reach: f32,
+    /// Scales the spray the surf makes on its own (`shore.spray.amount`).
+    pub spray_amount: f32,
     /// Smallest radius a spray drop is drawn at, px (`shore.spray.min_px`).
     pub spray_min_px: f32,
     /// Rays traced to bake the spray's phase table (`shore.spray.phase_rays`, read at the first build).
@@ -340,6 +343,7 @@ impl ShoreSettings {
                 film_time: f(store, &STONE_FILM_TIME)?,
                 dry_time: f(store, &STONE_DRY_TIME)?,
                 front_reach: f(store, &FRONT_REACH)?,
+                spray_amount: f(store, &SPRAY_AMOUNT)?,
                 spray_min_px: f(store, &SPRAY_MIN_PX)?,
                 spray_phase_rays: c(store, &SPRAY_PHASE_RAYS)?,
             },
