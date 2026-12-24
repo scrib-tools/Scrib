@@ -5503,6 +5503,7 @@ dependencies = [
  "clap",
  "mw_assets",
  "mw_base",
+ "mw_boot_bevy",
  "mw_combat",
  "mw_doors_bevy",
  "mw_environment_bevy",

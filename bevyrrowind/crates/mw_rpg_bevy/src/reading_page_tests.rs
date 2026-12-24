@@ -24,6 +24,10 @@ const COPY: PlacementId = PlacementId(7);
 /// How the copy is drawn before anybody reads it: not the default, so that giving it back shows.
 const DRAWN: Visibility = Visibility::Visible;
 
+/// Every text opened and every copy asked for, since last looked at.
+#[derive(Resource, Default)]
+struct Told(Vec<BookOpened>, Vec<PlacementId>);
+
 struct Reading {
     game: Game,
     copy: Entity,
@@ -43,6 +47,10 @@ impl Reading {
         let app = &mut game.app;
         app.insert_resource(ItemRecords(Arc::new(db))).init_resource::<ScriptPlacements>().add_message::<TakeRequest>();
         crate::reading::add(app);
+        app.init_resource::<Told>().add_systems(Last, |mut opened: MessageReader<BookOpened>, mut takes: MessageReader<TakeRequest>, mut told: ResMut<Told>| {
+            told.0.extend(opened.read().cloned());
+            told.1.extend(takes.read().map(|t| t.target));
+        });
         let pivot = ItemPivot { worldspace: "test".into(), id: COPY, origin: sf_coords::WorldPos::ORIGIN };
         let copy = app.world_mut().spawn((pivot, DRAWN, Transform::default())).id();
         app.world_mut().write_message(SetTunable::new("reading.hand.enabled", if in_hand { "true" } else { "false" }, SetBy::Console));
@@ -93,7 +101,7 @@ impl Reading {
     }
 
     fn takes(&mut self) -> Vec<PlacementId> {
-        self.game.app.world_mut().resource_mut::<Messages<TakeRequest>>().drain().map(|t| t.target).collect()
+        std::mem::take(&mut self.game.app.world_mut().resource_mut::<Told>().1)
     }
 }
 
@@ -101,12 +109,11 @@ impl Reading {
 fn a_book_is_two_pages_and_a_note_one_sheet_and_both_lie_there_again() {
     let mut r = Reading::new(true, 1.0);
     for (record, page, view) in [("zorp tome", BOOK_PAGE, PageView::Spread), ("zorp note", NOTE_PAGE, PageView::Single)] {
-        r.game.app.world_mut().resource_mut::<Messages<BookOpened>>().clear();
         r.use_copy(record);
         r.assert_held(page, record);
         let (reader, _) = r.readers().remove(0);
         assert_eq!((reader.layout, reader.view, reader.takeable, reader.fills), (ReaderLayout::Book, Some(view), true, true), "{record}");
-        let opened: Vec<BookOpened> = r.game.app.world_mut().resource_mut::<Messages<BookOpened>>().drain().collect();
+        let opened = std::mem::take(&mut r.game.app.world_mut().resource_mut::<Told>().0);
         assert_eq!(opened, [BookOpened(RecordId::new(record))], "what a text teaches hangs on this");
         r.game.key(KeyCode::Escape);
         r.assert_laid_back(record);
