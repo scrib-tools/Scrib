@@ -17,6 +17,7 @@ mod list;
 mod menu;
 mod people;
 mod player;
+mod meters;
 mod save;
 mod search;
 mod talk;
@@ -45,6 +46,7 @@ use sf_world::WorldspaceId;
 use sf_world_bevy::ActiveWorldspace;
 
 use fight::Fights;
+use meters::Doings;
 use search::Loot;
 use talk::Known;
 
@@ -52,7 +54,8 @@ pub use content::{BASE, Content, items};
 pub use fight::{Blade, CREATURE_KIND, Creature, Fight, Figure, MoveFiles, PLAYER_KIND, PlayerFight, SlotTime};
 pub use hud::HudPlugin;
 pub use jobs::Jobs;
-pub use items::{Belongings, Held, Item, Items, Look, Lying};
+pub use items::{Belongings, Held, Item, Items, Laid, Look, Lying};
+pub use meters::Shines;
 pub use people::{People, Person, Standing};
 pub use player::Player;
 pub use search::{CONTAINER_KIND, Container, Search, Searched};
@@ -70,10 +73,11 @@ pub struct SamplePlugin {
     saves: Option<PathBuf>,
     menu: bool,
     seed: u64,
+    warnings: Vec<String>,
 }
 
 /// The files, and what was read and checked from them.
-type Parts = (Content, UiKeymap, People, Lines, Jobs, Fights, Loot);
+type Parts = (Content, UiKeymap, People, Lines, Jobs, Fights, Loot, Doings);
 
 impl SamplePlugin {
     /// # Errors
@@ -82,13 +86,21 @@ impl SamplePlugin {
         let keymap = controls::keymap(&std::mem::take(&mut content.controls))?;
         player::start(&content.level)?;
         let people = people::people(&content.records);
-        let fights = Fights::read(&content.moves, &content.records)?;
+        let (fights, mut warnings) = Fights::read(&content.moves, &content.records)?;
         let jobs = Jobs::read(&content.records, &content.strings)?;
         let known = Known { items: &content.items, people: &people, creatures: fights.creatures(), jobs: &jobs };
-        let loot = Loot::read(&content.records, &known)?;
+        let (loot, odd) = Loot::read(&content.records, &known)?;
+        warnings.extend(odd);
         items::check(&content.level, &content.records, &content.items, &people, fights.creatures(), &loot)?;
+        let doings = Doings::read(&content.records, &content.items)?;
         let lines = Lines::read(&content.records, &known, &content.strings)?;
-        Ok(Self { parts: Mutex::new(Some((content, keymap, people, lines, jobs, fights, loot))), saves: None, menu: false, seed: 0 })
+        Ok(Self { parts: Mutex::new(Some((content, keymap, people, lines, jobs, fights, loot, doings))), saves: None, menu: false, seed: 0, warnings })
+    }
+
+    /// What [`Self::new`] found odd, but stops nothing; for whoever starts the game to tell: there is no log yet.
+    #[must_use]
+    pub fn warnings(&self) -> &[String] {
+        &self.warnings
     }
 
     /// Saves go below `folder`, those of a mod's game in a place of their own there; without one the game saves nothing.
@@ -113,7 +125,7 @@ impl SamplePlugin {
 impl Plugin for SamplePlugin {
     fn build(&self, app: &mut App) {
         let taken = self.parts.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
-        let (content, keymap, people, lines, jobs, fights, loot) = taken.expect("a plugin builds once");
+        let (content, keymap, people, lines, jobs, fights, loot, doings) = taken.expect("a plugin builds once");
         app.add_plugins((
             AppPhasePlugin { after_boot: if self.menu && self.saves.is_some() { AppPhase::Frontend } else { AppPhase::InGame } },
             TunablesPlugin,
@@ -131,6 +143,7 @@ impl Plugin for SamplePlugin {
         doors::add(app);
         search::add(app, loot, self.seed);
         fights.add(app);
+        meters::add(app, doings);
         if let Some(folder) = &self.saves {
             save::add(app, folder.clone(), content.game.as_ref(), &content.level.name);
         }

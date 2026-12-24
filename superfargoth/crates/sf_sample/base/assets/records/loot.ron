@@ -8,6 +8,8 @@
   define(kind: "sf.rpg.loot", id: "sample/chest", value: (pick: All, entries: {
     "pearls": (item: "sample/pearl", count: (2, 5)),
     "oddment": (list: "sample/oddments"),
+    "blade": (item: "sample/blade"),
+    "lamp": (item: "sample/lamp"),
   })),
   define(kind: "sf.rpg.loot", id: "sample/oddments", value: (entries: {
     "stone": (item: "sample/stone", weight: 3),

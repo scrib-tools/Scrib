@@ -71,6 +71,7 @@ impl ContentAdapter for Kinds {
         db.register_serde::<Person>(PERSON_KIND).expect("no other adapter registers the person kind");
         db.register_serde::<Creature>(CREATURE_KIND).expect("no other adapter registers the creature kind");
         db.register_serde::<Container>(CONTAINER_KIND).expect("no other adapter registers the container kind");
+        sf_effects::item::register_kinds(db).expect("no other adapter registers what items do");
         sf_rpg::loot::register_kinds(db).expect("no other adapter registers the loot lists");
         db.register_serde::<PlayerFight>(PLAYER_KIND).expect("no other adapter registers the player kind");
         db.register_serde::<RuleDef>(RULE_RECORD).expect("no other adapter registers the dialogue rules");

@@ -31,6 +31,7 @@ sf_combat_bevy.workspace = true
 sf_controller.workspace = true
 sf_coords.workspace = true
 sf_death_bevy.workspace = true
+sf_effects.workspace = true
 sf_ids.workspace = true
 sf_interaction_bevy.workspace = true
 sf_level.workspace = true

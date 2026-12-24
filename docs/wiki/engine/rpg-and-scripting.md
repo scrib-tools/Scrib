@@ -12,6 +12,8 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   worked out again only when `QuestLog::revision` or `Journal::revision` moved (`Topics::revision` is the third, for the journal screen): the scripts' fixed tick marks `Rpg` changed every time), `DialogueSession` state machine (`dialogue.rs:182`), services (`service/`).
   No rules or formats: hooks `DialogueRules`, `EquipRules`, `LinkRules`, `ServiceRules`. All saved data is plain serde
   keyed by stable ids.
+- **Meters** (`sf_rpg/src/meter.rs`; `sf_effects/src/item.rs`, `sf.effects.item`; spec rpg.md "Meters"): an item's fuel, edge or growth, moved
+  at the triggers' moments, kept as an attribute of its stack. Only the sample uses them (`sf_sample/src/meters.rs`); Morrowind's wear and charge do not.
 - **Loot lists** (`sf_rpg/src/loot.rs`, `sf.rpg.loot`; spec rpg.md "Loot lists"): weighted, nested lists with conditions, checked at load, drawn from a
   seed. The sample's chest and dead creatures are filled from them (`sf_sample/src/search.rs`); Morrowind's levelled lists still run on `mw_rpg/src/levelled.rs`.
 - **Dialogue rules and barks** (`sf_rpg::rules`, `sf_rpg::barks`; spec dialogue-rules.md): a rule DB queried by

@@ -131,7 +131,7 @@ pub(crate) struct Fights {
 #[derive(Resource)]
 pub(crate) struct Cast {
     pub creatures: BTreeMap<RecordId, Creature>,
-    player: Fight,
+    pub player: Fight,
 }
 
 fn list(errors: &[impl ToString]) -> String {
@@ -140,8 +140,8 @@ fn list(errors: &[impl ToString]) -> String {
 
 impl Fights {
     /// # Errors
-    /// A file is wrong, or a sheet or a record names something that isn't there.
-    pub(crate) fn read(files: &MoveFiles, records: &RecordDb) -> Result<Self, String> {
+    /// A file is wrong, or a sheet or a record names something that isn't there. What is only odd comes back beside the fights.
+    pub(crate) fn read(files: &MoveFiles, records: &RecordDb) -> Result<(Self, Vec<String>), String> {
         let len = |slot: &str| if let Some(SlotTime::Once(s)) = files.slots.get(slot) { Some(*s) } else { None };
         let sockets = SocketTracks::from_ron(&files.weapon, &len).map_err(|e| format!("animation/weapon.ron: {e}"))?;
         let body = SocketTracks::from_ron(&files.body, &len).map_err(|e| format!("animation/body.ron: {e}"))?;
@@ -168,7 +168,7 @@ impl Fights {
             slots = sheet.fill(slots);
             data.movesets.insert(sheet);
         }
-        let mut book = TacticsBook::default();
+        let (mut book, mut odd) = (TacticsBook::default(), Vec::new());
         for (path, text) in &files.tactics {
             let table = Tactics::from_ron(text).map_err(|e| format!("{path}: {e}"))?;
             let sheet = data.movesets.sheets.get(&MovesetKey::of(&table.sheet)).ok_or_else(|| format!("{path}: no moveset `{}` in combat/", table.sheet))?;
@@ -176,9 +176,7 @@ impl Fights {
             if !missing.is_empty() {
                 return Err(list(&missing));
             }
-            for w in short {
-                warn!("{w}");
-            }
+            odd.extend(short.iter().map(ToString::to_string));
             book.insert(sheet, table);
         }
         let sheet = |who: &str, fight: &Fight| {
@@ -203,7 +201,7 @@ impl Fights {
             }
         }
         let rules = ActionRules { rules: rules.build().map_err(|e| format!("move rules: {e:?}"))?, slots: Box::new(slots) };
-        Ok(Self { rules, data, body: BodyPaths(body), book, cast: Cast { creatures, player } })
+        Ok((Self { rules, data, body: BodyPaths(body), book, cast: Cast { creatures, player } }, odd))
     }
 
     pub(crate) fn creatures(&self) -> &BTreeMap<RecordId, Creature> {

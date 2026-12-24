@@ -17,7 +17,7 @@ use sf_world_bevy::ActiveWorldspace;
 
 use crate::usable::Usables;
 use crate::people::Standing;
-use crate::{ActiveLevel, Blade, Creature, Feel, Figure, HudPlugin, Look, Player};
+use crate::{ActiveLevel, Blade, Creature, Feel, Figure, HudPlugin, Look, Player, Shines};
 
 /// The hour of a level that names none.
 const DEFAULT_HOUR: f64 = 12.0; // tunables: const (a level's own `hour` replaces it)
@@ -35,7 +35,7 @@ impl Plugin for ViewPlugin {
         app.add_plugins((HudPlugin, SkyPlugin { settings, clock, render_path: RenderPath::Raster }))
             .add_systems(PostStartup, (draw_level, sky_camera))
             .add_systems(Update, draw_lights.run_if(resource_changed::<Lights>.or_else(resource_changed::<Feel>)))
-            .add_systems(Update, (draw_player.run_if(resource_changed::<Feel>.or_else(any_match_filter::<Added<Figure>>)), hang_doors, draw_items, draw_people, draw_creatures, draw_blades, hold_cursor));
+            .add_systems(Update, (draw_player.run_if(resource_changed::<Feel>.or_else(any_match_filter::<Added<Figure>>)), hang_doors, draw_items, light_held.run_if(resource_changed::<Feel>.or_else(any_match_filter::<Changed<Shines>>)), draw_people, draw_creatures, draw_blades, hold_cursor));
     }
 }
 
@@ -56,6 +56,14 @@ fn mesh(shape: &Shape) -> Mesh {
 fn draw_items(mut commands: Commands, items: Query<(Entity, &Look), Added<Look>>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
     for (entity, look) in &items {
         commands.entity(entity).insert((Mesh3d(meshes.add(mesh(&look.shape))), grey(&mut materials, look.material.srgb())));
+    }
+}
+
+/// The light of what is in the hand, as strong as its meters leave it.
+fn light_held(mut commands: Commands, feel: Res<Feel>, held: Query<(Entity, &Shines, &Look)>) {
+    for (entity, shines, look) in &held {
+        let [r, g, b] = look.material.srgb();
+        commands.entity(entity).insert(PointLight { color: Color::srgb(r, g, b), intensity: feel.lamp_lumens * shines.0, ..default() });
     }
 }
 
