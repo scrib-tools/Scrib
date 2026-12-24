@@ -50,18 +50,26 @@ No fault: `moves on hover` for `sf-carry-name` in `findings.tsv` (same place and
 - Is the bag's and this screen's own footer all right? The rule says the line of keys is `legend.rs`; that one is for the pad only, off by default, and is not clicked.
 
 ## Next
-1. **Slice 2, amount box and tooltip.** Faults in the pictures (`inventory count`, `trade`), none repaired:
-   - 1280x720: Cancel stands 39 px outside the box; at every size `-` and `+` stand in one row with OK and Cancel, nothing is aligned to an edge.
-   - The box says neither which item it is about nor has it the kit's text sizes; the number is as small as the rest. It is not in the pictures over a crate: the demo has no such row.
-   - The tooltip (trade): one size of text for name and facts, over the "Buying" list and its frame. `kit::tip` and `kit::tip_place` are there for it.
-   - Code notes: `trade.rs` (lane answers) calls `SplitDialog::spawn`, `::sync`, `Tooltip::sync`: keep the signatures. `spawn_slider` fits; a drag comes as `On<ValueChange<f32>>`
-     (`chargen_figure.rs:129`), `QuantityPicker::set` takes it, one observer per screen; the trade window needs its own from its lane. Then the four `inventory count` rows of
-     `ui_theme_sizes_tests.rs` go, if cured.
+1. **Slice 2, amount box and tooltip: done, seen in pictures by an agent, not by the owner.** Code: `inventory/amount.rs` (`SplitDialog`), `Tooltip` in `inventory.rs`, rules in
+   `themes/quiet/loot.css`, words `count-*`. Pictures: `--screen count` (bag and crate), `trade`. The box is over the whole screen, wherever its window stands.
+   - Its number uses the 72 px of the item's headline number (asked of `menu` above).
+   - For lane `answers`: the trade window has the box with name and drag without a change of `trade.rs`; keep `SplitDialog::sync` and `TradeScreen::view`. It still asks "How many?":
+     say buy or sell in `ServiceLabels::how_many` if wanted. `Tooltip::sync` no longer needs `geometry` and `screen`: drop both when you touch it.
+   - For `menu`: `.sf-tip` lets a little of the words behind through (`--mw-panel` is 90 %).
 2. **Bag and worn view.** They still have edges of 4 % and sizes in `vh`. For the text sizes: take `.sf-container` off the selectors in `loot.css` and give `carry::spawn` the kit's gaps.
    The old bag (`inventory`, the small window) draws names over the pictures and counts; ask whether anything still opens it before touching it.
-3. **Sources** for two or three games for this very screen, opened in that run, one line each here.
+3. **Sources** (opened 2026-12-25). SkyUI's own code (github.com/schlangster/skyui 8354287): the amount slider stands in the item's own card, so one always sees of what
+   (`src/ItemMenus/ItemCard.as`): taken, the box names its item. Page keys and shoulder buttons jump a quarter of the stack (`src/Common/QuantitySlider.as`): not built, worth it for
+   arrows and gold. A plain take asks "how many" only from 6 pieces up, a setting (`build/skyui/config.txt`:32): ours asks on its own key. "Take all" stands in the line of keys: the same.
+   Pages on The Witcher 3 and Kingdom Come 2 were found, but the network of the cloud blocks them: nothing is claimed about them.
 
 ## See it
 - Picture, 10 s: `cargo run -p mw_boot_bevy --example ui_pictures -- /tmp/ui --theme quiet --screen container` (more: `pictures.md`).
 - In the game: `bash bevyrrowind/tools/owner_launch.sh view "Seyda Neen, Census and Excise Office"`, go outside to the barrel near the office (cell -2,-9) and press E: one
   ring in it, titled "Barrel". The office's own chests and crates show the owned colour. Not tried in this run: no game data in the cloud.
+
+## Handoff (2026-12-25, 04:45 Bangkok)
+The loot screen is in `claude/ui` (1512d9f9a). The next run starts at "Next" 1. Read by ranges: `container.rs`, `inventory.rs` and `tests.rs` fill a context.
+**Red in `claude/ui`, for lane `climb`:** `ui_theme` of `mw_boot_bevy`, `{morrowind,quiet}_windows_on_the_smallest`: the row `craft` / `sf-craft-text` in `RESIZED_SMALLEST`
+(`ui_theme_sizes_tests.rs`:81) is cured, probably by ba84335da, and must go. Still there at your start and nobody at it: delete the line, run `ui_theme`.
+Not rerun after the last two merges: the tests of `mw_rpg_bevy`, `mw_crime_bevy`, `sf_ui_inventory` (green on 81629012b).
