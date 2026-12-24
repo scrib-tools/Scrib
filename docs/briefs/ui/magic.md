@@ -38,7 +38,7 @@ or `lock.by_hand` on and a lockpick on a locked chest.
 
 **Next.**
 1. **Map** (`S/map_screen.rs`, `R/map_ui.rs`), decided, not built:
-   - The line of keys for mouse and keys is `menu`'s (`claude/ui-kit` 5a9360e1b, not in `claude/ui` on the 24th at 21:50 UTC): with it zoom and Back are named and can be clicked. Nothing to build for that here.
+   - The line of keys now shows for mouse and keys too (`menu`): zoom and Back are named and can be clicked. Nothing to build for that here.
    - `legend_of` gets a `MapScreen::legend`: Confirm "Pin" / "Remove pin" only while the ring shows (needs `InputMode` there), Context1 "Find me" only with `here`, which centres the view.
      The hint at the lower right stays for the right mouse button alone; it and the notice (5 % from the bottom) move above `kit::KEYS_ROOM`, else the new line covers them.
    - Target: filled with `colors.new`, edge `colors.ink`, as the pins are (BG-441).
@@ -48,7 +48,7 @@ or `lock.by_hand` on and a lockpick on a locked chest.
 Changed in files of other lanes, only what the new screen needs to run: `lib.rs`, `open.rs`, `legend.rs` (its keys), `demo/sizes.rs` (four rows, as `pictures.md` allows),
 `tests_idle.rs` (two rows), and two lines of a test in `mw_exterior_bevy/src/pause_menu.rs` that reads the Magic window.
 Also: `kit.rs` `EDGE` and `KEYS_ROOM` are `pub(crate)`, the same change as on `claude/ui-kit`.
-With mouse and keys nothing on the screen says how to choose or leave until `menu`'s line of keys is in `claude/ui`.
+The line of keys shows for mouse and keys too since `menu`'s merge.
 
 Steps 1 and 2 of `UI-PASS.md`, **read in the code** of `origin/ci/batch18` (250c1871c) and `origin/claude/ui-kit` (cd658bd9f).
 No picture was drawn and nothing was compiled: what is said about looks is what the code lays out, to be checked in the pictures.

@@ -10,7 +10,7 @@ Kit(
       Slider( id: "fall", label: "Hand on its way back", tunable: "mw.use_gesture.fall_s", min: 0.02, max: 2, step: 0.02, unit: "s" ),
       Toggle( id: "motion", label: "Lever, button and bell move", tunable: "interact.motion.enabled" ),
       Slider( id: "motion_s", label: "Lever's way over and back", tunable: "interact.motion.move_s", min: 0, max: 2, step: 0.05, unit: "s" ),
-      Toggle( id: "particles", label: "Particle effects", tunable: "fx.enabled" ),
+      Toggle( id: "particles", label: "Particle effects of uses and blows", tunable: "fx.enabled" ),
     ]),
     ( name: "Things that break", rows: [
       Slider( id: "crate_hp", label: "Crate holds", tunable: "mw.rules.interaction.break_crate_hp", min: 1, max: 60, step: 1 ),
