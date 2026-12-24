@@ -52,6 +52,10 @@ What the owner named, each to be closed by its lane with one line in the handoff
 - `tools`: idle remarks of people nearby ("Sniff.") stand as subtitles under an open talk, training and the pause menu. HUD layout: "Replies" and "Boss health" lie on each other in the default arrangement.
 - `solid`: the rows of the pause menu stay readable above and below the quit question.
 - `climb`: repair by hand with nothing damaged says "You have nothing left that needs repair", as if something had been repaired. The race power Ancestor Guardian says "This does nothing yet" to a new character: a power without effect says so in one quiet place, not as its description.
+- Second round, 04:33. `answers`: travel names each place twice ("Ald-ruhn, Guild of Mages" / "Ald-ruhn, Guild of Mages, 0 h") and says "0 h"; "Nothing on offer." is in the tree among four offers; repair and travel are still small windows over the person.
+- `people`: "You are ready to advance. Level up from the menu." stays under the level-up screen itself.
+- `solid`: death: the save's place, day and time stand below "Main menu", far from "Load the most recent save", which they belong to.
+- `tools`: the idle remark also stands over the death screen, the greeting under repair: no subtitle of a bystander over any full screen.
 - Switched off on purpose, change nothing: `alchemy.enabled`, `self_repair.enabled`, `magic.bolt.enabled` wait for the owner's look.
 
 **Pictures for every lane, ready now:** `claude/ui-pictures` has the command (`docs/briefs/ui/pictures.md` there): your screen in ten states in about 5 seconds, with a list of cut and overlapping texts. Use it before you call a screen finished.
