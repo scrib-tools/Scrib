@@ -520,7 +520,7 @@ fn ai_off_stops_a_walker_within_a_tick_and_on_it_goes_on_and_a_dead_one_stays_de
     let steer = |app: &App| app.world().get::<MoveIntent>(walker).unwrap().0.desired_velocity.length();
     let ticks = |app: &mut App, n: usize| (0..n).for_each(|_| app.update());
     let turn = |app: &mut App, on: bool| {
-        app.world_mut().write_message(crate::RunAi(on));
+        app.world_mut().write_message(RunAi(on));
         app.update();
         app.update();
     };

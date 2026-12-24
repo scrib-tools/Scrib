@@ -796,6 +796,8 @@ pub(crate) mod tests {
         register(&mut app);
         register_mwscript(&mut app);
         register_cheats(&mut app);
+        // `ai.run` comes with the game's `AiPlugin`.
+        sf_ai_bevy::think::add(&mut app);
         let shipped = console_names(mw_environment_bevy::shadow_tunables::base_records());
         assert!(shipped.iter().any(|(name, _)| name == "coe"), "the shipped names: {shipped:?}");
         let refused = sf_console_bevy::set_console_aliases(app.world_mut(), shipped);
@@ -869,9 +871,6 @@ pub(crate) mod tests {
     #[test]
     fn tai_stops_everybodys_thinking() {
         let mut app = app();
-        if !app.is_plugin_added::<sf_ai_bevy::AiPlugin>() {
-            app.add_plugins(sf_ai_bevy::AiPlugin::default());
-        }
         app.insert_resource(bevy_time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(50)));
         app.update();
         let thinks = |app: &App| app.world().resource::<sf_ai_bevy::AiThinking>().0;

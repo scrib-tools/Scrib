@@ -44,8 +44,8 @@ fn thinks(on: Res<AiThinking>) -> bool {
     on.0
 }
 
-/// Adds the switch and its command (called by [`crate::AiPlugin`]).
-pub(crate) fn add(app: &mut App) {
+/// Adds the switch and its command (called by [`crate::AiPlugin`]; alone, a console knows the word and nobody is there to stop).
+pub fn add(app: &mut App) {
     app.init_resource::<AiThinking>()
         .add_message::<RunAi>()
         .configure_sets(FixedUpdate, AiThinkSystems.run_if(thinks))
