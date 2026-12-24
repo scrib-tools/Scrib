@@ -132,7 +132,7 @@ Live A/B and console variables as above.
 
 **Tunables** (spec `superfargoth/docs/specs/tunables.md`; index `docs/tunables-index.md`, regenerate with
 `bevyrrowind tunables --md`, `--json` for tools): `view`/`scene` (so benches) take `--set name=value` (repeatable) and
-`--tunables <file.toml>` at the command-line layer (`PerfFlags`, `mw_devtools_bevy/src/perf/tunables.rs`), applied in
+`--tunables <file.toml>` at the command-line layer (`PerfFlags`, `mw_devtools_bevy/src/perf/tunables.rs`; the engine's `sf_devpanel_bevy/src/run_tunables.rs` over a game's `sf_tunables_bevy/src/catalog.rs`), applied in
 `Plugin::finish` once every plugin registered; a refused name or value logs and exits 2 before the first frame.
 Interactive runs (no `--bench`/`--screenshot`, `main.rs` `is_interactive`) also read `<user data>/tunables.toml`
 (logged); benches only the files they are passed. A def's `env_alias` (deprecated env switch) sets the same layer at

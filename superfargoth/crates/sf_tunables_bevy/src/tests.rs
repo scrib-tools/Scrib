@@ -615,3 +615,38 @@ fn a_switch_without_its_tunable_panics() {
     let mut app = App::new();
     app.add_plugins(TunablesPlugin).add_feature_switch(&ORPHAN);
 }
+
+const LAMPS: &[&dyn AnyDef] = &[&FADE, &COUNT];
+
+/// Two made-up crates; one def comes from a table, and one is listed twice.
+fn lamp_catalog() -> crate::Catalog {
+    crate::Catalog::new(&[("lamps", LAMPS)]).with("table", [&CONTACT as &'static dyn AnyDef, &COUNT])
+}
+
+#[test]
+fn a_catalog_knows_names_and_ranges_without_the_game() {
+    let catalog = lamp_catalog();
+    assert_eq!(catalog.store().unwrap().len(), 3, "listed twice counts once");
+    assert!(catalog.check_set("test.lamp.count=5").is_ok());
+    assert!(catalog.check_set("test.lamp.count=99").is_err(), "out of range");
+    assert!(catalog.check_set("test.lamp.count").is_err(), "no value");
+    assert!(catalog.check_set("feature.of.the.run=on").is_ok(), "an unknown name is the run's to judge");
+}
+
+#[test]
+fn a_catalog_store_takes_a_runs_sets_and_says_what_they_changed() {
+    use crate::catalog::{non_default_label, run_overrides};
+    let catalog = lamp_catalog();
+    let store = |arg: &str| catalog.store_with(&run_overrides(&[arg.to_owned()], &[], false, None).unwrap());
+    let changed = store("test.lamp.count=5").unwrap();
+    assert!(non_default_label(&changed).starts_with("test.lamp.count=5 ("), "{}", non_default_label(&changed));
+    assert_eq!(non_default_label(&catalog.store().unwrap()), "none");
+    assert!(store("test.lamp.cuont=5").unwrap_err().contains("no such tunable"));
+}
+
+#[test]
+fn a_registered_tunable_no_list_holds_is_named() {
+    let store = lamp_catalog().store().unwrap();
+    assert!(lamp_catalog().uncatalogued(&store).is_empty());
+    assert_eq!(crate::Catalog::new(&[("lamps", LAMPS)]).uncatalogued(&store), ["test.contact"]);
+}

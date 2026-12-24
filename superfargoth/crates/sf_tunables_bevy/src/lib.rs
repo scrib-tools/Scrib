@@ -19,6 +19,7 @@
 //!   [`TunablesAppExt::add_feature_switch`], the [`feature_on`] run condition and
 //!   [`FeatureToggled`] (`docs/specs/feature-switches.md`).
 //! - [`overrides`]: `--set name=value` and `--tunables <file.toml>` parsing (pure; app wiring is T3).
+//! - [`catalog`]: every tunable of a game without starting it, from the lists it hands in; what a run was given.
 //! - [`brp`]: the `sf.tunables/list|get|set|reset` handlers as pure JSON functions; the `remote`
 //!   feature registers them with Bevy Remote.
 //! - [`presets`]: presets as data (slice T5b): [`PresetsPlugin`] applies the `sf.graphics_preset` /
@@ -37,10 +38,12 @@ pub use sf_tunables;
 pub use sf_tunables::{AnyDef, Def, Id, SetBy, SetOutcome, TunableId, Type, Value};
 
 pub mod brp;
+pub mod catalog;
 mod feature;
 pub mod overrides;
 pub mod presets;
 
+pub use catalog::Catalog;
 pub use feature::{FeatureSwitches, FeatureToggled, feature_on};
 pub use presets::{PresetApplied, Presets, PresetsPlugin};
 pub use sf_tunables::{

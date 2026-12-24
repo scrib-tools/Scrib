@@ -334,7 +334,7 @@ build is its own Bevy: bevy_utils `debug`), today covered by the pure handlers' 
 `register_tunables`/`add_tunable` read it for a freshly registered def (`TunableEnv`: process env, tests swap a map;
 empty = unset), set `CommandLine` noted `env X (deprecated: --set name=value)` with one info line; a bad value goes to
 `OverrideRefusals`. `CommandLineOverrides(Vec<OverrideSet>)` applies sets in order at `CommandLine` in `Plugin::finish`
-(after every `build`), refusals to the same resource. Game side `mw_devtools_bevy/src/perf/tunables.rs`: `PerfFlags`
+(after every `build`), refusals to the same resource. For any game: `sf_tunables_bevy::Catalog` (its lists) and `sf_devpanel_bevy::run_tunables::RunTunables`. Game side `mw_devtools_bevy/src/perf/tunables.rs`: `PerfFlags`
 `--set`/`--tunables` (every `view`/`scene`/bench run), order user file < `--tunables` files < `--set`; the user dev file
 `<user data>/tunables.toml` only in interactive runs (`main.rs` `is_interactive`: no `--bench`, no `--screenshot`;
 `run_overrides` drops it for benches too); `FailOnRefusals` logs each refusal and exits 2 before the first frame;

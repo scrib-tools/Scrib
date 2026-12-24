@@ -11,11 +11,13 @@
 //! - The host inserts [`Presets`] (a [`PresetBook`] built from its records: [`preset_records`],
 //!   [`mod_values`] read them from a [`RecordDb`]); without it the drivers are plain tunables.
 
+use std::fmt::Write as _;
+
 use bevy_app::{App, Plugin, PreUpdate};
 use bevy_ecs::prelude::*;
 use bevy_log::{info, warn};
 use sf_records::RecordDb;
-use sf_tunables::presets::{PresetBook, PresetRecord, TunableRecord};
+use sf_tunables::presets::{LEVELS, PresetBook, PresetRecord, TunableRecord};
 
 use crate::{SetBy, TunableSystems, Tunables, TunablesAppExt};
 
@@ -111,6 +113,27 @@ pub fn preset_records(db: &RecordDb) -> Vec<(PresetRecord, String)> {
         .collect();
     out.sort_by_key(|(order, ..)| *order);
     out.into_iter().map(|(_, r, owner)| (r, owner)).collect()
+}
+
+/// The value each level writes, per driver, as a markdown table; drivers that only set other drivers are left out.
+pub fn levels_markdown(book: &PresetBook) -> String {
+    let mut out = format!("| group | tunable | {} |\n|---|---|{}\n", LEVELS.join(" | "), "---|".repeat(LEVELS.len()));
+    for driver in book.drivers.iter().filter(|d| d.levels.iter().all(|l| l.values.iter().all(|m| !m.driver))) {
+        let mut names: Vec<&str> = driver.levels.iter().flat_map(|l| l.values.iter().map(|m| m.name.as_str())).collect();
+        names.sort_unstable();
+        names.dedup();
+        for name in names {
+            let cells: Vec<String> = LEVELS
+                .iter()
+                .map(|level| {
+                    let value = driver.level(level).and_then(|l| l.values.iter().find(|m| m.name == name));
+                    value.map_or_else(|| "-".to_owned(), |m| m.value.to_string())
+                })
+                .collect();
+            let _ = writeln!(out, "| `{}` | `{name}` | {} |", driver.name, cells.join(" | "));
+        }
+    }
+    out
 }
 
 /// Registers the two record kinds (`sf.tunable`, `sf.tunable_preset`) in `db`.
