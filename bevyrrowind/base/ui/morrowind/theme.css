@@ -547,8 +547,7 @@
 }
 
 .sf-hud-prompt.owned #sf-hud-prompt-text,
-.sf-hud-prompt.owned #sf-hud-prompt-secondary,
-.sf-container-pane.owned #sf-container-pane-title {
+.sf-hud-prompt.owned #sf-hud-prompt-secondary {
     color: var(--mw-owned);
 }
 
@@ -713,23 +712,27 @@
     -bevy-image-color: var(--quiet-worse);
 }
 
-/* loot */
-.sf-container-pane-title {
-    color: var(--quiet-text);
-    font-size: 3.2vh;
-}
-
+/* loot. The sizes of the shared parts are in the theme `quiet`; here only the colours. The name of the pane in use is light, the other
+   one's quiet; what taking would steal is over both. */
+.sf-container .sf-container-pane-title,
 .sf-container-capacity,
+.sf-container-weight,
 .sf-container-empty {
     color: var(--quiet-muted);
-    font-size: 1.9vh;
 }
 
-/* The pane in use, and what a click would do. */
-.sf-container-pane.active .sf-container-pane-title,
-.sf-container-take-all:hover .sf-carry-verb,
-.sf-container-close:hover .sf-carry-verb {
-    color: var(--quiet-accent);
+.sf-container .sf-container-pane-title.active {
+    color: var(--quiet-text);
+}
+
+.sf-container .sf-container-pane-title.owned {
+    color: var(--mw-owned);
+}
+
+/* What a click would do. */
+.sf-container-take-all:hover,
+.sf-container-close:hover {
+    background-color: var(--quiet-plate);
 }
 
 /* Taking all of it would be a theft: over the verb's own colour. */

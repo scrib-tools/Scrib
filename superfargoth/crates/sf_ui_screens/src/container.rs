@@ -1,7 +1,7 @@
 //! The container (loot) screen (inventory.md "Container and barter"), full screen in the Carry view's quiet style: the
 //! container's grid on the left, the player's on the right, each under its name, and between them the focused item's
 //! panel (`carry.rs`, compared with what the player wears). One footer: the keys with their words, each on its own fixed
-//! place, and the player's load. Only the panel names an item; every part has a fixed share of the width, so nothing
+//! place. The player's load stands under their name. Only the panel names an item; every part has a fixed share of the width, so nothing
 //! moves on hover. Two [`InventoryView`]s with the inventory screen's grid, quantity dialog and drag ghost.
 //!
 //! The app owns both holders: this screen sends [`ContainerEvent`]s (move part or all of a
@@ -21,6 +21,7 @@ use bevy_ecs::prelude::*;
 use bevy_input::mouse::{MouseScrollUnit, MouseWheel};
 use bevy_input_focus::{FocusCause, InputFocus};
 use bevy_math::CompassOctant;
+use bevy_picking::Pickable;
 use bevy_picking::events::{
     PointerDrag, PointerDragDrop, PointerDragEnd, PointerDragStart, PointerOver, PointerPress,
 };
@@ -36,14 +37,15 @@ use sf_ui_bevy::{
 };
 use sf_ui_inventory::{Comparison, Encumbrance, InventoryData, InventoryGrid, InventoryView, QuantityPicker};
 
-use crate::carry::{self, Detail, HINTS, Hint, NAME, SMALL, Shown};
+use crate::carry::{self, Detail, HINTS, Hint, Shown};
 use crate::inventory::{
     GridPane, InventoryCell, InventoryGridStyle, SplitDialog, Tracks, drag_bar, move_ghost,
     press_bar, spawn_ghost, weight_text,
 };
+use crate::kit::{self, GAP};
 use crate::labels::ScreenLabels;
 use crate::legend::{Words, words};
-use crate::widgets::{ScreenColors, StatBar, classes, part, show, spawn_bar, spawn_button};
+use crate::widgets::{ScreenColors, StatBar, classes, part, role, show, spawn_bar, spawn_button, text_px};
 use crate::{is_target, screen_of};
 
 /// Which pane: the container (left) or the player (right).
@@ -358,69 +360,57 @@ impl ContainerParts {
 /// A pane's share of the width; the panel between them takes the rest.
 // tunables: const (fallback look; a theme sheet sets the sizes)
 const PANE_WIDTH: f32 = 35.0;
-/// Room for a name and the line under it, percent of the screen's height: both grids start at one height.
+/// A footer hint's place, percent of the width: an equal share for each of the [`HINTS`].
 // tunables: const (as above)
-const HEAD_HEIGHT: f32 = 7.0;
-/// A footer hint's place, percent of the width.
+const HINT_WIDTH: f32 = 20.0;
+/// The footer's least height. With the gap under it, it is the room the shared frame leaves for the line of keys.
 // tunables: const (as above)
-const HINT_WIDTH: f32 = 13.0;
+const FOOTER_HEIGHT: f32 = 40.0;
 
-/// One pane under `body`: its head with the name, its grid, and the words for an empty one. Also returns the head.
-fn spawn_pane(commands: &mut Commands, body: Entity, side: ContainerSide, colors: &ScreenColors) -> (PaneParts, Entity) {
+/// One pane under `body`: its grid, and the words for an empty one. Its name is `title`, in the head.
+fn spawn_pane(commands: &mut Commands, body: Entity, title: Entity, side: ContainerSide, colors: &ScreenColors) -> PaneParts {
     let root = commands
         .spawn((
             part("sf-container-pane"),
-            Node {
-                width: Val::Percent(PANE_WIDTH),
-                flex_shrink: 0.0,
-                min_height: Val::Px(0.0),
-                flex_direction: FlexDirection::Column,
-                row_gap: Val::Vh(1.2),
-                ..Node::default()
-            },
+            // The grid scrolls inside it.
+            Node { width: Val::Percent(PANE_WIDTH), flex_shrink: 0.0, min_height: Val::Px(0.0), column_gap: text_px(GAP[1]), ..Node::default() },
             ContainerPane(side),
             ChildOf(body),
         ))
         .id();
-    let head = commands
-        .spawn((
-            part("sf-container-head"),
-            Node { min_height: Val::Vh(HEAD_HEIGHT), flex_shrink: 0.0, flex_direction: FlexDirection::Column, ..Node::default() },
-            ChildOf(root),
-        ))
-        .id();
-    let title = carry::text(commands, head, "sf-container-pane-title", NAME, colors.text);
-    let stage = commands
-        .spawn((
-            part("sf-container-grid"),
-            // The grid scrolls inside it.
-            Node { flex_grow: 1.0, min_height: Val::Px(0.0), column_gap: Val::Vh(0.8), ..Node::default() },
-            ChildOf(root),
-        ))
-        .id();
-    let mut grid = GridPane::spawn_quiet(commands, stage, colors);
+    let mut grid = GridPane::spawn_quiet(commands, root, colors);
     // A press may become a drag to the other pane.
     grid.answer_release();
-    let empty = carry::text(commands, stage, "sf-container-empty", SMALL, colors.text);
-    commands.entity(empty).insert(Node {
-        position_type: PositionType::Absolute,
-        width: Val::Percent(100.0),
-        display: Display::None,
-        ..Node::default()
-    });
-    (PaneParts { root, title, empty, empty_seen: false, grid, seen: None }, head)
+    let nothing = Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), display: Display::None, ..Node::default() };
+    let empty = commands
+        .spawn((part("sf-container-empty"), Text::new(""), colors.font(1.0), TextColor(colors.muted), nothing, Pickable::IGNORE, ChildOf(root)))
+        .id();
+    PaneParts { root, title, empty, empty_seen: false, grid, seen: None }
+}
+
+/// A side's place in the head, over its grid: its name, and what is said under it. The container's reaches over the panel in the middle
+/// too: a long name takes few lines there, and leaves the grids their height on a small window.
+fn spawn_head(commands: &mut Commands, head: Entity, title: Entity, side: ContainerSide) -> Entity {
+    let column = Node { flex_direction: FlexDirection::Column, row_gap: text_px(GAP[0]), ..Node::default() };
+    let node = match side {
+        ContainerSide::Container => Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), min_width: Val::Px(0.0), ..column },
+        ContainerSide::Player => Node { width: Val::Percent(PANE_WIDTH), flex_shrink: 0.0, ..column },
+    };
+    let place = commands.spawn((part("sf-container-head"), node, ChildOf(head))).id();
+    commands.entity(place).add_child(title);
+    place
 }
 
 /// A hint in its place: a word that has no room beside its key (large text, a long key's name) goes under it.
 fn hint_node() -> Node {
-    Node { max_width: Val::Percent(100.0), flex_wrap: FlexWrap::Wrap, column_gap: Val::Vh(0.9), align_items: AlignItems::Center, ..Node::default() }
+    Node { max_width: Val::Percent(100.0), flex_wrap: FlexWrap::Wrap, column_gap: text_px(GAP[1]), align_items: AlignItems::Center, ..Node::default() }
 }
 
 /// A footer hint that is clicked too.
 fn spawn_hint_button(commands: &mut Commands, place: Entity, name: &'static str, does: ContainerButton, colors: &ScreenColors) -> Hint {
     let (root, word) = spawn_button(commands, Some(place), name, "", colors);
     commands.entity(root).insert((hint_node(), does));
-    commands.entity(word).insert((part("sf-carry-verb"), carry::font(SMALL)));
+    commands.entity(word).insert(part("sf-carry-verb"));
     let (key, glyph) = carry::spawn_key(commands, root, colors);
     commands.entity(root).insert_children(0, &[key]);
     Hint { root, glyph, word }
@@ -433,41 +423,36 @@ pub(crate) fn spawn_container(
     roots: Query<Entity, Added<ContainerScreen>>,
 ) {
     for root in &roots {
-        commands.entity(root).insert((
-            part("sf-container"),
-            Node {
-                position_type: PositionType::Absolute,
-                left: Val::Px(0.0),
-                top: Val::Px(0.0),
-                width: Val::Percent(100.0),
-                height: Val::Percent(100.0),
-                flex_direction: FlexDirection::Column,
-                padding: UiRect::axes(Val::Vw(4.0), Val::Vh(4.0)),
-                row_gap: Val::Vh(2.5),
-                ..Node::default()
-            },
-            BackgroundColor(colors.scrim),
-        ));
-        let body = commands
-            .spawn((
-                part("sf-container-panes"),
-                Node { flex_grow: 1.0, min_height: Val::Px(0.0), column_gap: Val::Vw(2.0), ..Node::default() },
-                ChildOf(root),
-            ))
-            .id();
-        let (theirs, head) = spawn_pane(&mut commands, body, ContainerSide::Container, &colors);
-        let capacity_text = carry::text(&mut commands, head, "sf-container-capacity", SMALL, colors.text);
-        let detail = carry::spawn_detail(&mut commands, body, &colors);
-        carry::steady_detail(&mut commands, &detail);
-        let (mine, _) = spawn_pane(&mut commands, body, ContainerSide::Player, &colors);
+        let screen = kit::full_screen(&mut commands, root, "sf-container", "", &colors);
+        // The footer stands in the room for the keys: its verbs are clicked too, and hold with any device.
+        commands.entity(root).entry::<Node>().and_modify(|mut n| n.padding.bottom = text_px(GAP[2]));
+        // One head over both panes, so that both grids start at one height however long a name is.
+        commands.entity(screen.head).entry::<Node>().and_modify(|mut n| {
+            (n.flex_wrap, n.align_items) = (FlexWrap::NoWrap, AlignItems::Start);
+        });
+        let their_head = spawn_head(&mut commands, screen.head, screen.title, ContainerSide::Container);
+        let capacity_text = commands.spawn((kit::small_text("sf-container-capacity", "", &colors), ChildOf(their_head))).id();
+        let my_title = commands.spawn(kit::title_text("sf-container-pane-title", "", &colors)).id();
+        let my_head = spawn_head(&mut commands, screen.head, my_title, ContainerSide::Player);
+        let load = Node { flex_wrap: FlexWrap::Wrap, column_gap: text_px(GAP[1]), ..Node::default() };
+        let load = carry::row(&mut commands, my_head, "sf-container-load", load);
+        let weight_text = commands.spawn((kit::small_text("sf-container-weight", "", &colors), ChildOf(load))).id();
+        let bar = StatBar { current: 0.0, max: 0.0, kind: String::new() };
+        let weight_bar = spawn_bar(&mut commands, load, "sf-carry-load", bar, &colors);
 
-        let footer = Node { width: Val::Percent(100.0), flex_shrink: 0.0, ..Node::default() };
+        let body = screen.body;
+        let theirs = spawn_pane(&mut commands, body, screen.title, ContainerSide::Container, &colors);
+        let detail = carry::spawn_detail(&mut commands, body, &colors);
+        carry::steady_detail(&mut commands, &detail, &colors);
+        let mine = spawn_pane(&mut commands, body, my_title, ContainerSide::Player, &colors);
+
+        let footer = Node { width: Val::Percent(100.0), min_height: text_px(FOOTER_HEIGHT), flex_shrink: 0.0, ..Node::default() };
         let footer = carry::row(&mut commands, root, "sf-container-footer", footer);
         // Each hint has its own place, so that one that does not hold now moves none of the others.
         let hints = std::array::from_fn(|i| {
-            let place = Node { width: Val::Percent(HINT_WIDTH), padding: UiRect::right(Val::Vh(1.0)), flex_shrink: 0.0, ..Node::default() };
+            let place = Node { width: Val::Percent(HINT_WIDTH), padding: UiRect::right(text_px(GAP[1])), flex_shrink: 0.0, ..Node::default() };
             let place = carry::row(&mut commands, footer, "sf-container-hint", place);
-            match i {
+            let hint = match i {
                 TAKE_ALL => spawn_hint_button(&mut commands, place, "sf-container-take-all", ContainerButton::TakeAll, &colors),
                 CLOSE => spawn_hint_button(&mut commands, place, "sf-container-close", ContainerButton::Close, &colors),
                 _ => {
@@ -475,21 +460,12 @@ pub(crate) fn spawn_container(
                     commands.entity(hint.root).insert(hint_node());
                     hint
                 }
+            };
+            for text in [hint.glyph, hint.word] {
+                commands.entity(text).insert(colors.font(1.0));
             }
+            hint
         });
-        let load = Node {
-            flex_grow: 1.0,
-            flex_basis: Val::Px(0.0),
-            min_width: Val::Px(0.0),
-            flex_wrap: FlexWrap::Wrap,
-            justify_content: JustifyContent::End,
-            column_gap: Val::Vh(1.5),
-            ..Node::default()
-        };
-        let load = carry::row(&mut commands, footer, "sf-container-load", load);
-        let weight_text = carry::text(&mut commands, load, "sf-carry-weight", SMALL, colors.text);
-        let bar = StatBar { current: 0.0, max: 0.0, kind: String::new() };
-        let weight_bar = spawn_bar(&mut commands, load, "sf-carry-load", bar, &colors);
 
         let count = SplitDialog::spawn(
             &mut commands,
@@ -587,16 +563,16 @@ pub(crate) fn sync_container(
                     "sf-container-pane",
                     &[("active", is_active), ("owned", owned)],
                 ));
+                // The pane in use is told as an open tab is: light, the other one quiet. The accent is the focused cell's alone.
                 let color = if owned {
                     colors.owned
                 } else if is_active {
-                    colors.new
-                } else {
                     colors.text
+                } else {
+                    colors.muted
                 };
-                commands
-                    .entity(pane.title)
-                    .insert((Text::new(key.2.clone()), TextColor(color)));
+                let class = classes("sf-container-pane-title", &[(role::TITLE, true), ("active", is_active), ("owned", owned)]);
+                commands.entity(pane.title).insert((Text::new(key.2.clone()), TextColor(color), class));
                 if side == ContainerSide::Container {
                     let button = &parts.hints[TAKE_ALL];
                     commands.entity(button.word).insert(TextColor(if owned { colors.owned } else { colors.text }));

@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-24 Interface pass, loot: crate and body fill the screen in the quiet style: their things, the chosen item compared with the worn one, yours; checked in pictures at all sizes. Amount box and tooltip are next. Not seen by the owner yet.
 - 2026-12-25 Interface pass, menu: the quiet look is the default, with the modern main menu; rules and shared parts for every full screen (`ui-style.md`, `kit.rs`). The old look stays a choice in Options. Not seen by the owner yet.
 - 2026-12-24 Batch 16, answers (#18): a quest script that asks with buttons hears the player's answer, each asker its own; an open question is kept in the save (new optional section `mw/questions`); closed windows and an open talk wake no systems. Shrines still do nothing: they need `Cast`. Headless.
 - 2026-12-24 Batch 16, solid (#17): loading, in play, a save from a place that is gone leads back to the main menu, says so, and costs no other save (BG-561). Headless.

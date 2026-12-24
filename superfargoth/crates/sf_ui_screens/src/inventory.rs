@@ -912,7 +912,8 @@ impl GridPane {
         }
         self.place_frame(nodes, frame);
         if let Ok(mut node) = nodes.get_mut(self.thumb) {
-            let (start, length) = frame.thumb.unwrap_or((0.0, 1.0));
+            // Nothing to scroll: no bar.
+            let (start, length) = frame.thumb.unwrap_or((0.0, 0.0));
             let (top, height) = (Val::Percent(start * 100.0), Val::Percent(length * 100.0));
             place(&mut node, None, Some(top), None, Some(height));
         }

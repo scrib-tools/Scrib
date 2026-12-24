@@ -151,6 +151,29 @@ fn hovering_moves_and_resizes_nothing() {
     assert!(numbers.len() > 2 && numbers.iter().all(|at| (*at - numbers[0]).length() < 0.5), "one place for the number: {numbers:?}");
 }
 
+/// Large text and a name of several lines: both grids still begin at one height, and what stands under an item's number keeps its
+/// place for an item that has none.
+#[test]
+fn large_text_and_a_long_name_keep_the_grids_level_and_the_panel_still() {
+    let (mut ui, root) = open_loot(12, demo::DemoContainer::default());
+    ui.world_mut().resource_mut::<UiSettings>().text_scale = 1.5;
+    ui.world_mut().get_mut::<ContainerScreen>(root).unwrap().title = "The weathered lantern of the seventh keeper at Harrow Bridge".into();
+    ui.frames(4);
+    let tops = ContainerSide::BOTH.map(|side| rect_of(&ui, container(&ui, root).1.cells(side).next().unwrap()).0.y);
+    assert!((tops[0] - tops[1]).abs() < 0.5, "{tops:?}");
+    let title = container(&ui, root).1.title(ContainerSide::Container);
+    let (min, max) = rect_of(&ui, title);
+    assert!(max.y - min.y > 70.0, "the case this is about: more than one line of large text, {min}..{max}");
+
+    let mut lines = Vec::new();
+    for name in ["blade 901", "bread"] {
+        let stack = stack_named(&ui, root, ContainerSide::Container, name);
+        focus_on(&mut ui, root, ContainerSide::Container, stack);
+        lines.push(rect_of(&ui, container(&ui, root).1.detail()[4]).0.y);
+    }
+    assert!((lines[0] - lines[1]).abs() < 0.5, "{lines:?}");
+}
+
 #[test]
 fn an_empty_chest_says_so() {
     let (mut ui, root) = open_loot(3, demo::DemoContainer { loadout: sf_rpg::Loadout::new() });

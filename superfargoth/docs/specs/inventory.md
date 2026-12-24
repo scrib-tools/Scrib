@@ -278,10 +278,10 @@ Carry's grid twice: the other holder's on the left, the player's on the right, o
 owner line. Barter adds the price column and the balance line from the existing trade view. One list model, three
 sources (OpenMW's `ItemModel`, Daggerfall Unity's trade-extends-inventory).
 
-**As built (2026-12-24), the container screen:** full screen in Carry's style: the container's grid (35 % of the width), the focused
+**As built (2026-12-24), the container screen:** on the shared frame (`ui-style.md`): both names in one head, the load under the player's; the container's grid (35 % of the width), the focused
 item (picture, name, number with its difference to what is worn, line, facts), the player's grid (35 %); one footer with the keys in
-fixed places and the load. The panel has room for a two-line name and for a number, so nothing moves on hover. An empty side says
-"Nothing here". The tooltip stays the trade window's. Not yet: the amount box (still the old one), the load after the move, a picture check.
+fixed places. The panel has room for a two-line name and for a number, so nothing moves on hover. An empty side says
+"Nothing here". The tooltip stays the trade window's. Not yet: the amount box (still the old one), the load after the move.
 
 **As built (2026-12-22), limits and owners:** its pane shows contents / limit (`InventoryView::set_capacity`; no limit, no line).
 The host refuses what does not fit: the whole stack asked for, never a part, with a toast over the paused window; taking out is never

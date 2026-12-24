@@ -15,14 +15,16 @@ use bevy_ecs::prelude::*;
 use bevy_picking::Pickable;
 use bevy_text::{FontSize, TextColor, TextFont};
 use bevy_ui::prelude::*;
+use bevy_ui_widgets::ScrollArea;
 use sf_rpg::{Holder, StackId};
 use sf_ui_bevy::{GamepadFamily, InputMode, RichImages, UiAction, UiKeymap, UiLocalizer};
 use sf_ui_inventory::{Comparison, InventoryData, InventoryView, ItemRow, SideVerb, Verb, Verdict};
 
 use crate::inventory::{GridPane, InventoryButton, InventoryLayout, InventoryParts, InventoryScreen, ItemPicture, PictureRank, set_picture};
 use crate::keyed::KeyedChildren;
+use crate::kit::{self, GAP};
 use crate::labels::ScreenLabels;
-use crate::widgets::{ScreenColors, StatBar, classes, part, show, spawn_bar, spawn_button};
+use crate::widgets::{ScreenColors, StatBar, breaks_words, classes, part, show, spawn_bar, spawn_button, text_px};
 
 /// The text sizes of the quiet style, percent of the screen's height (a count is the small size, in a cell's corner).
 // tunables: const (fallback look; a theme sheet sets the sizes)
@@ -424,16 +426,54 @@ pub(crate) fn compact_detail(commands: &mut Commands, detail: &Detail, stage: f3
     commands.entity(detail.picture).entry::<Node>().and_modify(move |mut n| (n.width, n.height) = (Val::Vh(picture), Val::Vh(picture)));
 }
 
-/// The detail panel as the container screen has it: room for a name of two lines and for the number of an item that has
-/// none, so that what stands below keeps its place from item to item.
-pub(crate) fn steady_detail(commands: &mut Commands, detail: &Detail) {
-    // A line of text is 1.2 times its size (Bevy's default line height). The name's room is a box around it: a least height on
-    // the text itself cuts larger text.
-    let room = Node { min_height: Val::Vh(NAME * 2.4), flex_direction: FlexDirection::Column, flex_shrink: 0.0, ..Node::default() };
+/// The headline number in the container screen, px at the text size 100 %, twice the title (ui-style.md has no size for it yet).
+// tunables: const (fallback look; a theme sheet sets the sizes)
+const STEADY_NUMBER: f32 = 72.0;
+/// Room for a name of two lines and for the number, px as above. A line is 1.2 times its size (Bevy's default line height).
+// tunables: const (as above)
+const STEADY_ROOM: f32 = 88.0;
+
+/// Room for what is said under the number, a line and two of facts, px as above: the picture is as small for an item of few words.
+// tunables: const (as above)
+const STEADY_WORDS: f32 = 80.0;
+/// The picture's height there, percent of the screen's.
+// tunables: const (as above)
+const STEADY_PICTURE: f32 = 26.0;
+
+/// The detail panel as the container screen has it, in the sizes and gaps of `kit.rs`: room for a name of two lines and for the
+/// number of an item that has none, so that what stands below keeps its place from item to item.
+pub(crate) fn steady_detail(commands: &mut Commands, detail: &Detail, colors: &ScreenColors) {
+    // The name's room is a box around it: a least height on the text itself cuts larger text.
+    let room = Node { min_height: text_px(STEADY_ROOM), flex_direction: FlexDirection::Column, flex_shrink: 0.0, ..Node::default() };
     let room = commands.spawn((part("sf-carry-name-room"), room)).id();
     commands.entity(detail.root).insert_children(1, &[room]);
     commands.entity(room).add_child(detail.name);
-    commands.entity(detail.numbers).entry::<Node>().and_modify(|mut n| (n.min_height, n.flex_shrink) = (Val::Vh(NUMBER * 1.2), 0.0));
+    let words = Node { min_height: text_px(STEADY_WORDS), flex_direction: FlexDirection::Column, row_gap: text_px(GAP[1]), flex_shrink: 0.0, ..Node::default() };
+    commands.spawn((part("sf-carry-words-room"), words, ChildOf(detail.root))).add_children(&[detail.line, detail.facts]);
+    // What still does not fit scrolls, as every column of a full screen does; it never runs over the footer.
+    commands.entity(detail.root).insert(ScrollArea).entry::<Node>().and_modify(|mut n| {
+        (n.row_gap, n.min_height, n.overflow) = (text_px(GAP[1]), Val::Px(0.0), Overflow::scroll_y());
+    });
+    // A small window with large text has no room for all of it: the picture gives way, never the words.
+    commands.entity(detail.stage).entry::<Node>().and_modify(|mut n| {
+        (n.height, n.min_height, n.flex_shrink) = (Val::Vh(STEADY_PICTURE), Val::Px(0.0), 1.0);
+    });
+    commands.entity(detail.picture).entry::<Node>().and_modify(|mut n| {
+        (n.width, n.height, n.aspect_ratio) = (Val::Auto, Val::Percent(100.0), Some(1.0));
+    });
+    commands.entity(detail.numbers).entry::<Node>().and_modify(|mut n| {
+        (n.min_height, n.flex_shrink, n.column_gap) = (text_px(STEADY_ROOM), 0.0, text_px(GAP[1]));
+    });
+    for (text, font) in [
+        (detail.name, colors.font(kit::TITLE)),
+        (detail.number, TextFont { font_size: FontSize::Px(STEADY_NUMBER), ..TextFont::default() }),
+        (detail.delta, colors.font(kit::TITLE)),
+        (detail.line, colors.font(1.0)),
+        (detail.facts, colors.font(1.0)),
+    ] {
+        commands.entity(text).insert((font, breaks_words()));
+        commands.entity(text).entry::<Node>().and_modify(|mut n| n.flex_shrink = 0.0);
+    }
 }
 
 /// A key or button on its plate: the plate and the glyph's text.

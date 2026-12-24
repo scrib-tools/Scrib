@@ -27,17 +27,41 @@ host `bevyrrowind/crates/mw_rpg_bevy/src/inventory_ui.rs`. Wiki: `docs/wiki/engi
 - Then bag and worn view: only faults one can point at in a picture.
 - No colour, size or font outside the theme's tokens and the shared parts of `widgets.rs`.
 
-## Still to do from the order
-Two or three games for this very screen, from sources opened in the run, one line each here; what is asked of `menu`; the state per item.
-
 ## State (2026-12-24)
-- **Slice 1, the screen: built, no picture seen yet.** `container.rs`, `carry.rs` (`Shown`, `steady_detail`), `compare_with` in
-  `sf_ui_inventory`, the game's `compare_loot`. Tests: `tests_loot.rs`, `item_magic_tests.rs`. The "other side" hint has its own fixed word,
-  not the container's name (a long name would change the footer's height).
-- Open for the picture: shares of the width (35 / rest / 35 %), the height of the heads, whether the panel stands too high beside the grids.
-- Not done: the sources for two or three games, what is asked of `menu`.
+- **Slice 1, the screen: done, seen in pictures by an agent, not by the owner.** It stands on `kit::full_screen` (`ui-style.md`): edges of 6 %, the ground of
+  every full screen, gaps of `kit::GAP`, the three text tokens. Code: `container.rs`, `carry.rs` (`steady_detail`), rules in `themes/quiet/loot.css`,
+  colours in the block `/* loot */` of `morrowind/theme.css`. Tests: `tests_loot.rs`, `item_magic_tests.rs`.
+- Changed against the design above, because the rules say so: the load stands under your name in the head, not in the footer; the name of the side in
+  use is light and the other quiet (the accent is only the focused cell's); hover on Take all and Back is a plate.
 
-## Notes for whoever builds (from the code, 2026-12-25, untested). Read by small line ranges, never whole files
-**Slice 2, amount box and tooltip.** `trade.rs` (lane answers) calls `SplitDialog::spawn`, `::sync`, `Tooltip::sync`: keep the signatures. `spawn_slider` fits; a drag comes as
-`On<ValueChange<f32>>` (`chargen_figure.rs:129`), `QuantityPicker::set` takes it, one observer per screen; the trade window needs its own from its lane. `Tooltip::sync`: limit the top to `root_h - tip_h`.
-Then the four `inventory count` rows of `ui_theme_sizes_tests.rs` go, if cured. **Slice 3:** pictures, wiki, spec.
+**What the pictures showed** (theme `quiet`: all ten states, and by a throwaway edit of the demo: an empty chest, both sides empty, one thing, 80 things, owned, with a limit, 1280x720 at 150 % with long names).
+Repaired:
+- The two grids began at different heights when the name took two lines or the text was at 150 %. One head over both now.
+- At 150 % the weight and value jumped up and down from item to item: the room kept for the number did not grow with the text.
+- The ground was lighter than that of the other full screens.
+- A scroll bar stood at full height beside a list with nothing to scroll (also in the bag and the worn view: `GridPane::bind`).
+- At 1280x720 with 150 % and very long names the item's words ran over the footer: the picture gives way first, then the panel scrolls.
+- The same window: a long container name in five lines left the grids less than one row (found by the clip test at 150 % interface size). It reaches over the middle now.
+Left, a fault: that panel scrolls by the mouse wheel only, so by keys or pad the end of such a name is not reached; whether the wheel there moves the grid too is not tried.
+No fault: `moves on hover` for `sf-carry-name` in `findings.tsv` (same place and size, another name), counts "clipped" in rows that are scrolled away.
+
+**Asked of `menu`:**
+- A size for the one headline number of an item (72 px in `loot.css`, twice the title): `ui-style.md` knows three sizes only.
+- Is the bag's and this screen's own footer all right? The rule says the line of keys is `legend.rs`; that one is for the pad only, off by default, and is not clicked.
+
+## Next
+1. **Slice 2, amount box and tooltip.** Faults in the pictures (`inventory count`, `trade`), none repaired:
+   - 1280x720: Cancel stands 39 px outside the box; at every size `-` and `+` stand in one row with OK and Cancel, nothing is aligned to an edge.
+   - The box says neither which item it is about nor has it the kit's text sizes; the number is as small as the rest. It is not in the pictures over a crate: the demo has no such row.
+   - The tooltip (trade): one size of text for name and facts, over the "Buying" list and its frame. `kit::tip` and `kit::tip_place` are there for it.
+   - Code notes: `trade.rs` (lane answers) calls `SplitDialog::spawn`, `::sync`, `Tooltip::sync`: keep the signatures. `spawn_slider` fits; a drag comes as `On<ValueChange<f32>>`
+     (`chargen_figure.rs:129`), `QuantityPicker::set` takes it, one observer per screen; the trade window needs its own from its lane. Then the four `inventory count` rows of
+     `ui_theme_sizes_tests.rs` go, if cured.
+2. **Bag and worn view.** They still have edges of 4 % and sizes in `vh`. For the text sizes: take `.sf-container` off the selectors in `loot.css` and give `carry::spawn` the kit's gaps.
+   The old bag (`inventory`, the small window) draws names over the pictures and counts; ask whether anything still opens it before touching it.
+3. **Sources** for two or three games for this very screen, opened in that run, one line each here.
+
+## See it
+- Picture, 10 s: `cargo run -p mw_boot_bevy --example ui_pictures -- /tmp/ui --theme quiet --screen container` (more: `pictures.md`).
+- In the game: `bash bevyrrowind/tools/owner_launch.sh view "Seyda Neen, Census and Excise Office"`, go outside to the barrel near the office (cell -2,-9) and press E: one
+  ring in it, titled "Barrel". The office's own chests and crates show the owned colour. Not tried in this run: no game data in the cloud.
