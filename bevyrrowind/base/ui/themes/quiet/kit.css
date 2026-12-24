@@ -6,6 +6,8 @@
     --text-title: 36px;
     --text-body: 20px;
     --text-small: 17px;
+    /* The one large number of a thing (an item's damage); one on a screen, never words. */
+    --text-number: 72px;
 
     /* The ground of a full screen, the plate of a thing on it, the plate under the pointer. */
     /* Bevy mixes light, not colour values: a little white shows far more than in a browser, and so does a bright world behind. */
@@ -73,7 +75,23 @@
     background-color: var(--quiet-dim);
 }
 
-/* The line of keys. A key's name in a thin box, then what it does. A ground of its own only over the game. */
+/* A key's name in a thin box, then what it does: the same wherever a screen names a key. */
+.sf-carry-key {
+    background-color: transparent;
+    outline-width: 1px;
+    outline-offset: -1px;
+    outline-color: var(--quiet-line);
+}
+
+.sf-carry-glyph {
+    color: var(--mw-normal);
+}
+
+.sf-carry-verb {
+    color: var(--quiet-muted);
+}
+
+/* The line of keys. A ground of its own only over the game. */
 .sf-legend {
     background-color: var(--quiet-ground);
 }
@@ -86,20 +104,8 @@
     background-color: var(--quiet-hover);
 }
 
-.sf-legend .sf-carry-key {
-    background-color: transparent;
-    outline-width: 1px;
-    outline-offset: -1px;
-    outline-color: var(--quiet-line);
-}
-
-.sf-legend .sf-carry-glyph {
-    color: var(--mw-normal);
-    font-size: var(--text-small);
-}
-
+.sf-legend .sf-carry-glyph,
 .sf-legend .sf-carry-verb {
-    color: var(--quiet-muted);
     font-size: var(--text-small);
 }
 
@@ -108,4 +114,9 @@
     outline-width: 1px;
     outline-offset: -1px;
     outline-color: var(--quiet-line);
+}
+
+/* A list that goes on: how much of it is in sight. */
+.sf-scroll-mark {
+    background-color: var(--quiet-line);
 }

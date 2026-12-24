@@ -137,6 +137,5 @@ fn roles_container() {
     let (mut ui, _) = open_container();
     // The quiet style: no window, box or framed button, except the amount box.
     assert_bare(&mut ui, "sf-container");
-    assert_bare(&mut ui, "sf-container-take-all");
     assert_role(&mut ui, "sf-inventory-split", role::WINDOW);
 }

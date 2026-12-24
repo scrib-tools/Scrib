@@ -58,6 +58,17 @@ fn the_right_side_follows_the_focus_from_row_to_row_and_group_to_group() {
 }
 
 #[test]
+fn a_row_with_a_remark_shows_it_at_the_right() {
+    let mut ui = Ui::new();
+    let mut model = model(&[2]);
+    model.groups[0].rows[1].detail.aside = "Nothing comes of it.".into();
+    let root = ui.open("lockpick", ListScreen::new(model));
+    ui.tap(GamepadButton::DPadDown);
+    ui.frames(1);
+    assert!(detail(&ui, root).contains("Nothing comes of it."), "{}", detail(&ui, root));
+}
+
+#[test]
 fn the_last_of_fifty_scrolls_into_view() {
     let mut ui = Ui::new();
     let root = ui.open("lockpick", ListScreen::new(model(&[5, 45])));
