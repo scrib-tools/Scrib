@@ -23,15 +23,22 @@ the main menu `modern`, whose automatic background never enlarges the small vide
   before Quit; Skyrim (measured in `jtattersall09403/skyrim-argonia`): the chosen entry is the light one, the others grey. No source on Red Dead Redemption 2, The Witcher 3 or
   Baldur's Gate 3 could be opened: their hosts are blocked here.
 
+**New, 2026-12-25 06:45:**
+- **Every scrolling list shows that it goes on** (`scroll_mark.rs`): a thin mark at its right edge, on every `ScrollArea` of a screen by itself, books excepted. No lane has to do
+  anything; a `scroll_mark::spawn` of one's own is gone. The same measure keeps the wheel from going past the last row.
+- **The first start stands on the grid** (`setup_screen.rs`): title, one column, buttons under it.
+- **One look for a key's name**, a thin box, also in the bag and the crate (`kit.css` `.sf-carry-key`). `--text-number` (72 px) is the one large number of an item (asked by `items`).
+- **The pull request is open: #42**, `claude/ui` into `main`. It stood in conflict with `main` (two docs), and a pull request in conflict starts no CI run.
+  `main` is merged in here.
+
 ## Next, in this order
-1. The pull request from `claude/ui` into `main`. **None is open.** The coordination ran CI by hand on `ci/ui1` (run 51673228577): red in `mw_exterior_bevy`, two tests that
-   want the old words of the save list. `continue_names_and_pictures_the_newest_save` is repaired here.
-   The other, `save_new_load_and_delete_from_the_pause_menu`, is repaired on `claude/ui-pause` (f18efd865), not in `claude/ui` yet.
-   **First thing for the next run:** once that is in `claude/ui`, open the pull request; it starts one CI run.
-2. A row with a small picture at its start; a large picture beside a title (asked by `magic`).
+1. #42: one run by a push without the mark when the known red tests are in; repair what it names. Its result is due before 13:30.
+2. A row with a small picture at its start (`list_screen.rs` `picture_row` is one: move it into the kit); a large picture beside a title (asked by `magic`).
 3. The footers of the bag, the worn view and the crate draw their own hints: these cannot be clicked. `LegendKey` on a hint's root does it.
+   In the crate Esc still stands far from Enter: the five hints are spread over the width (`items`).
 4. The lanes' own workarounds for `kit::row` (`flex_grow: 1`, `flex_basis: 0` in `dialogue.rs`, `rest_screen.rs`, `list_screen.rs`) can go: the kit has it.
 5. A shadow or a plate for text over the open world, as a token (asked by `hud`).
+6. Seen in the pictures: Load has a Back button beside the line of keys (`solid`), Options one at the upper right (`life`); setup buttons log a flair warning about a gradient set to None.
 
 The cloud can draw: `apt-get update`, then `apt-get install mesa-vulkan-drivers libwayland-dev libasound2-dev libudev-dev libxkbcommon-dev` (the last four also to compile at
 all). The picture command: `docs/briefs/ui/pictures.md`.

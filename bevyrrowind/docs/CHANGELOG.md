@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-25 Interface pass, menu: every list that is longer than its place shows a thin mark and ends at its last row; the first start stands on the grid of the other screens; keys are named in one look everywhere. Looked at in pictures by an agent, not by the owner.
 - 2026-12-25 Interface pass, menu: every screen has the same sounds (moving, choosing, going back, a refusal) and comes in with one short glide, none with "Reduce motion"; both are `ui.feel` rows a file can change. Headless.
 - 2026-12-25 Interface pass, save and load, death (`claude/ui-pause`): save and load fill the screen, the saves at the left, the chosen one's facts at the right; new saves carry the character's name; death has no window any more; a question of the game one has left no longer stands over the main menu (BG-563). Headless; not seen by the owner.
 - 2026-12-24 Interface pass, loot: crate and body fill the screen in the quiet style: their things, the chosen item compared with the worn one, yours; checked in pictures at all sizes. Amount box and tooltip are next. Not seen by the owner yet.
