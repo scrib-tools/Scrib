@@ -71,12 +71,17 @@ pub fn add(app: &mut App, level: &Level, worldspace: &WorldspaceId, look: WaterL
         }
     }
     info!("level: {} water volumes, {rooms} dry rooms", wet.len());
-    app.insert_resource(Settings { on: VOLUMES.default_value(), reach: VOLUME_REACH_M.default_value() });
-    let _on = app.add_tunable(&VOLUMES).bind_resource(|s: &mut Settings, v| s.on = v);
-    let _reach = app.add_tunable(&VOLUME_REACH_M).bind_resource(|s: &mut Settings, v| s.reach = v);
+    bind(app);
     app.insert_resource(LevelVolumes { worldspace: worldspace.clone(), look, wet, dry, told: None })
         .add_systems(Update, (hand_over, draw))
         .add_systems(PostUpdate, place.in_set(WaterHostSystems::Frame).before(WaterSystems::Drive));
+}
+
+/// Registers `water.volume.*` ([`add`] calls it: only a level with volumes has them).
+pub fn bind(app: &mut App) {
+    app.insert_resource(Settings { on: VOLUMES.default_value(), reach: VOLUME_REACH_M.default_value() });
+    let _on = app.add_tunable(&VOLUMES).bind_resource(|s: &mut Settings, v| s.on = v);
+    let _reach = app.add_tunable(&VOLUME_REACH_M).bind_resource(|s: &mut Settings, v| s.reach = v);
 }
 
 fn body(id: RecordId, worldspace: &WorldspaceId, v: &LevelVolume) -> WaterBody {
