@@ -148,6 +148,19 @@ fn nothing_pokes_through_on_any_body() {
     }
 }
 
+/// Also on a figure of square tubes, where a cloth's edges face no side of the body.
+#[test]
+fn trousers_hang_on_the_joints_under_them() {
+    let model = sample::made_up();
+    let (bound, _) = dressed(&model, &model, &["trousers"]);
+    for (p, s) in bound[0].garment.positions.iter().zip(&bound[0].skin) {
+        for (&j, _) in s.joints.iter().zip(s.weights).filter(|(_, w)| *w > 0.0) {
+            let joint = &model.joints[usize::from(j)];
+            assert!(p[1] < 0.6 || !joint.name.contains("foot"), "{p:?} hangs on {}", joint.name);
+        }
+    }
+}
+
 #[test]
 fn clothes_bend_with_the_limbs() {
     // Cloth as fine as the skin: a coarse one bends in straight pieces, and no fit can help that.

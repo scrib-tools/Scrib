@@ -65,7 +65,8 @@ pub fn bind(model: &HumanModel, garment: &Arc<Garment>, settings: &FitSettings) 
     let heights = offsets.iter().map(|(o, _)| o.length()).collect();
     let under = under(&rest, &triangles, &body, settings.cover).ok_or_else(empty)?;
     let cut = cut(model, &under, &rest, &triangles, &positions, settings);
-    let skin = skin(model, &template, body_triangles.clone(), &rest, &triangles, &plates, &point);
+    let near = near_skin(model, &anchors, &normals, &rest, &triangles, settings);
+    let skin = skin(model, &template, body_triangles.clone(), &rest, &triangles, &plates, &point, &near);
     let neighbours = neighbours(rest.len(), &triangles);
     Ok(BoundGarment { garment: Arc::clone(garment), skin, cut, under, point, triangles, rest, anchors, offsets, heights, neighbours, plates, body: body_triangles })
 }
@@ -166,7 +167,35 @@ fn cut(model: &HumanModel, under: &[bool], rest: &[Vec3], triangles: &[[u32; 3]]
     out
 }
 
-fn skin(model: &HumanModel, template: &EvaluatedHuman, body: Vec<[u32; 3]>, rest: &[Vec3], triangles: &[[u32; 3]], plates: &[Vec<u32>], point: &[u32]) -> Vec<SkinVertex> {
+/// For each point close to the skin and facing as it does: the joints of that very place. The transfer judges by flat faces, and on a
+/// blocky limb takes every edge for unsure and fills it from far away, a hip from an ankle.
+fn near_skin(model: &HumanModel, anchors: &[Place], normals: &[Vec3], rest: &[Vec3], triangles: &[[u32; 3]], settings: &FitSettings) -> Vec<Option<SkinVertex>> {
+    let limit = TransferSettings::default().max_angle.to_radians().cos();
+    let cloth = smooth_normals(rest, triangles);
+    let place = |(at, cloth): (&Place, &Vec3)| {
+        if at.distance > settings.loose.0 || at.of(normals).normalize_or_zero().dot(*cloth) < limit {
+            return None;
+        }
+        let mut sums: Vec<(u16, f32)> = Vec::new();
+        for (&v, share) in at.vertices.iter().zip(at.weights) {
+            let on = &model.skin[v as usize];
+            for (&j, w) in on.joints.iter().zip(on.weights).filter(|(_, w)| *w > 0.0) {
+                match sums.iter_mut().find(|(k, _)| *k == j) {
+                    Some(known) => known.1 += w * share,
+                    None => sums.push((j, w * share)),
+                }
+            }
+        }
+        sums.sort_by(|a, b| b.1.total_cmp(&a.1));
+        sums.resize(4, (0, 0.0));
+        let all: f32 = sums.iter().map(|s| s.1).sum();
+        (all > 0.0).then(|| SkinVertex { joints: std::array::from_fn(|i| sums[i].0), weights: std::array::from_fn(|i| sums[i].1 / all) })
+    };
+    anchors.iter().zip(&cloth).map(place).collect()
+}
+
+#[expect(clippy::too_many_arguments, reason = "what `bind` has at hand")]
+fn skin(model: &HumanModel, template: &EvaluatedHuman, body: Vec<[u32; 3]>, rest: &[Vec3], triangles: &[[u32; 3]], plates: &[Vec<u32>], point: &[u32], near: &[Option<SkinVertex>]) -> Vec<SkinVertex> {
     let (positions, normals) = vectors(template);
     let body = SkinSurface { positions, normals, triangles: body, skin: model.skin.clone() };
     let mut cloth = [SkinSurface {
@@ -178,6 +207,11 @@ fn skin(model: &HumanModel, template: &EvaluatedHuman, body: Vec<[u32; 3]>, rest
     }];
     transfer_weights(&[body], &mut cloth, &TransferSettings { max_distance: f32::MAX, ..TransferSettings::default() });
     let [mut cloth] = cloth;
+    for (skin, near) in cloth.skin.iter_mut().zip(near) {
+        if let Some(near) = near {
+            *skin = *near;
+        }
+    }
     for plate in plates {
         let mut sums: HashMap<u16, f32> = HashMap::new();
         for s in plate.iter().map(|&p| &cloth.skin[p as usize]) {

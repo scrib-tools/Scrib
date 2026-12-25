@@ -33,7 +33,7 @@ Opened 2026-12-25:
 ## Design
 All of it off the frame. **Once per garment** (`bind`), on the model's template:
 1. Vertices at one place are one *point* (a texture seam must not open).
-2. Each point: the nearest place on the body parts the garment names (`over`), and its offset from there. Joint weights by `transfer_weights`; a plate has one joint.
+2. Each point: the nearest place on the body parts the garment names (`over`), and its offset from there. Joint weights: near the skin and facing as it does, those of that place; else `transfer_weights`; a plate has one joint.
 3. Skin wholly under it, with a margin to its open edges and one ring of faces spared: `cut`. Cloth that hangs farther off than `cover` hides nothing: one looks under a skirt.
 
 **Once per person** (`wear`), garments from the inside out:
@@ -65,7 +65,8 @@ Scene `level-human` (check HUM-2): `worn` in the level's `humans`, a switch for 
 skin outside its garment 0, garment points inside the skin 0. With a bent elbow and knee the count is 0 **around those two joints only**: at hip and shoulder the
 made-up limbs stick in the trunk, so nothing can be counted there. Coarse cloth over fine skin does come through when a limb bends; the test uses cloth as fine as the skin.
 
-`lay_tests.rs`: clothes of the made-up human as an old body would have them (arms level, a fifth wider, a sixth shorter, one spine joint fewer) come back to within 2 cm, then the counts above.
+`lay_tests.rs`: clothes of the made-up human as an old body would have them (arms level, a fifth wider, a sixth shorter, one spine joint fewer) come back to within 2 cm (boots 2.5: a foot's bone runs aslant),
+then the counts above.
 
 ## Open
 - Never run on the real model: its time, its armpits and fingers.
