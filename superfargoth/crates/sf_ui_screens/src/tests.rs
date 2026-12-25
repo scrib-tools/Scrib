@@ -371,7 +371,6 @@ fn dialogue_syncs_entries_topics_and_choices_by_key() {
     assert!(kinds.iter().any(|c| c.contains("notice")), "{kinds:?}");
 }
 
-/// What the host tells beside the talk is a line of the log, in its words and the notice look.
 /// More topics than fit: a mark at the list's edge says so and follows it; with few there is none.
 #[test]
 fn a_long_list_of_topics_shows_that_there_is_more() {
@@ -381,9 +380,11 @@ fn a_long_list_of_topics_shows_that_there_is_more() {
         open(ui.world_mut(), false);
         ui.frames(5);
         let world = ui.world_mut();
-        let (mark, list) = world.query_filtered::<(Entity, &ChildOf), With<scroll_mark::ScrollMark>>().single(world).map(|(m, l)| (m, l.parent())).expect("one mark");
-        assert_eq!(world.get::<Node>(mark).unwrap().display == Display::Flex, more, "{case}");
-        if more {
+        let topics = |class: &sf_ui_css::UiClass| class.0.contains("sf-dialogue-list");
+        let list = world.query::<(Entity, &sf_ui_css::UiClass)>().iter(world).find(|(_, c)| topics(c)).expect("the topics").0;
+        let mark = world.query_filtered::<(Entity, &ChildOf, &Node), With<scroll_mark::ScrollMark>>().iter(world).find(|(_, l, n)| l.parent() == list && n.display == Display::Flex).map(|m| m.0);
+        assert_eq!(mark.is_some(), more, "{case}");
+        if let Some(mark) = mark {
             assert_eq!(world.get::<Node>(mark).unwrap().top, Val::Percent(0.0));
             world.get_mut::<ScrollPosition>(list).unwrap().y = 100.0;
             ui.frames(3);
@@ -393,6 +394,78 @@ fn a_long_list_of_topics_shows_that_there_is_more() {
     }
 }
 
+/// Scrolled as far as they go, the topics end at the list's edge and the words at the log's: no empty room below the last one.
+#[test]
+fn a_talk_does_not_scroll_past_its_last_line() {
+    let mut ui = Ui::new();
+    let open = demo::sizes::amounts::AMOUNTS.iter().find(|c| c.name == "dialogue fifty").expect("the demo has it").open;
+    let root = open(ui.world_mut(), false);
+    for i in 0..40 {
+        let said = format!("{i}: the river rose in the night, and the ferry at the old crossing has not come back since then, so the traders wait on this side.");
+        ui.world_mut().get_mut::<DialogueScreen>(root).unwrap().view.notice(said);
+    }
+    ui.frames(5);
+    let (list, log, topic, entry) = {
+        let parts = dialogue(&ui, root).1;
+        let topic = parts.topics().last().unwrap().1;
+        (ui.world().get::<ChildOf>(ui.world().get::<ChildOf>(topic).unwrap().parent()).unwrap().parent(), parts.log(), topic, parts.entries().last().unwrap().1)
+    };
+    for (area, last) in [(list, topic), (log, entry)] {
+        ui.world_mut().get_mut::<ScrollPosition>(area).unwrap().y = 1.0e6;
+        ui.frames(5);
+        let end = |e: Entity| ui.world().get::<UiGlobalTransform>(e).unwrap().translation.y + ui.world().get::<ComputedNode>(e).unwrap().size().y / 2.0;
+        assert!((end(area) - end(last)).abs() < 2.0, "the list ends at {}, its last line at {}", end(area), end(last));
+    }
+}
+
+/// Every list of a screen has the mark without asking for it, keeps one after its rows were made anew, and does not scroll past its last row.
+#[test]
+fn a_long_list_has_one_mark_and_ends_at_its_last_row() {
+    let mut ui = Ui::new();
+    let root = ui.open("journal", Name::new("a made-up screen"));
+    let list = {
+        let colors = ui.world().resource::<ScreenColors>().clone();
+        let mut commands = ui.world_mut().commands();
+        let frame = kit::full_screen(&mut commands, root, "sf-made-up", "Fifty", &colors);
+        kit::list(&mut commands, frame.body, "sf-made-up-list", 1.0)
+    };
+    ui.world_mut().flush();
+    let fill = |ui: &mut Ui, rows: usize| {
+        let colors = ui.world().resource::<ScreenColors>().clone();
+        let mut commands = ui.world_mut().commands();
+        commands.entity(list).despawn_children();
+        let rows: Vec<Entity> = (0..rows).map(|i| kit::row(&mut commands, list, "sf-made-up-row", format!("Row {i}"), "", &colors).button).collect();
+        ui.world_mut().flush();
+        ui.frames(5);
+        rows
+    };
+    let marks = |ui: &mut Ui| {
+        let world = ui.world_mut();
+        world.query_filtered::<(Option<&ChildOf>, &Node), With<scroll_mark::ScrollMark>>().iter(world).filter(|(_, n)| n.display == Display::Flex).map(|(l, _)| l.map(ChildOf::parent)).collect::<Vec<_>>()
+    };
+    fill(&mut ui, 3);
+    assert!(marks(&mut ui).is_empty(), "all of it is there");
+    for _ in 0..2 {
+        let rows = fill(&mut ui, 50);
+        assert_eq!(marks(&mut ui), [Some(list)]);
+        // Put in another order, as `KeyedChildren` does.
+        let turned: Vec<Entity> = rows.iter().rev().copied().collect();
+        ui.world_mut().entity_mut(list).replace_children(&turned);
+        ui.frames(5);
+        assert_eq!(marks(&mut ui), [Some(list)]);
+        ui.world_mut().entity_mut(list).insert(ScrollPosition(Vec2::new(0.0, 1.0e6)));
+        ui.frames(5);
+        let bottom = |e: Entity| {
+            let e = ui.world().entity(e);
+            e.get::<UiGlobalTransform>().unwrap().translation.y + e.get::<ComputedNode>().unwrap().size().y / 2.0
+        };
+        assert!((bottom(rows[0]) - bottom(list)).abs() < 2.0, "{} {}", bottom(rows[0]), bottom(list));
+    }
+    fill(&mut ui, 3);
+    assert!(marks(&mut ui).is_empty(), "it fits again");
+}
+
+/// What the host tells beside the talk is a line of the log, in its words and the notice look.
 #[test]
 fn dialogue_draws_a_hosts_notice() {
     let mut ui = Ui::new();
@@ -4276,6 +4349,27 @@ mod slide_tests {
         for old in slide.leaving() {
             let gap = (x_of(ui, old) - x_of(ui, current)).abs();
             assert!((gap - f32::from(u16::try_from(TARGET.x).unwrap_or(0))).abs() < 0.01, "the pages are {gap} apart");
+        }
+    }
+
+    /// No slide (its time at 0, or no row at all): the new page stands in its place at once, with reduced motion too.
+    #[test]
+    fn without_a_slide_the_new_page_is_there_at_once() {
+        for (row, reduce) in [(true, false), (true, true), (false, false), (false, true)] {
+            let (mut ui, root) = dressed(0.0);
+            let mut feel = ui.world_mut().resource_mut::<UiFeel>();
+            feel.style.reduce = reduce;
+            if !row {
+                feel.table = FeelTable::default();
+            }
+            for to in [InventoryLayout::Wear, InventoryLayout::Carry] {
+                ui.tap(GamepadButton::LeftTrigger2);
+                ui.frames(3);
+                assert_eq!(layout(&ui, root), to);
+                let slide = ui.world().get::<ViewSlide>(root).unwrap();
+                assert!(slide.leaving().is_empty(), "the old page went at once");
+                assert!(x_of(&ui, slide.current().unwrap()).abs() < 0.01, "{to:?} is off the screen (a row: {row}, reduced: {reduce})");
+            }
         }
     }
 

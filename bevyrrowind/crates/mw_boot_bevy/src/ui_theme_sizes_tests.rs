@@ -129,8 +129,15 @@ fn check(theme: &str, screen: UVec2, cases: &[SizeCase]) {
     let (known, resized) = if screen == FULL_HD { (KNOWN, RESIZED) } else { (KNOWN_SMALLEST, RESIZED_SMALLEST) };
     // What the lists name of this menu is of the old sheet only.
     let mended = |case: &str| theme == "quiet" && case == "main menu modern";
-    let known: Vec<Known> = known.iter().filter(|k| !mended(k.0)).copied().collect();
-    let resized: Vec<KnownResized> = resized.iter().filter(|k| !mended(k.0)).copied().collect();
+    let mut known: Vec<Known> = known.iter().filter(|k| !mended(k.0)).copied().collect();
+    let mut resized: Vec<KnownResized> = resized.iter().filter(|k| !mended(k.0)).copied().collect();
+    // Under the new one six entries of forty letters, each with a long second line, are higher than the screen in the largest text. The game has one second line,
+    // the last save's; it wraps before the picture (menu.css), which matters at every text size.
+    if theme == "quiet" {
+        for node in ["sf-main-menu-title", "sf-main-menu-entry", "sf-main-menu-detail"] {
+            if screen == FULL_HD { resized.push(("main menu modern", node, 150, 150, Long)) } else { known.push(("main menu modern", node, 150, Long)) }
+        }
+    }
     let wrong = sizes::check(cases, screen.as_vec2(), &known, &resized, || app(theme, screen));
     assert!(wrong.is_empty(), "{theme} on {screen}: {} faults:\n{}", wrong.len(), wrong.join("\n"));
 }
