@@ -17,7 +17,7 @@ question with yes and no.
 | Ground | whole window | near black, the game barely seen (`--quiet-ground`) |
 | Edge | 6 % of the width at both sides, 6 % of the height at the top | nothing stands in it |
 | Head | one line at the top | the title at the left; tabs, money or a load beside it |
-| Body | the rest | one to three columns (`kit::list`); a list at the left, what is chosen at the right. Too long: the column scrolls, never the screen, and a thin mark at its right edge says that it goes on (`scroll_mark.rs`, on every `ScrollArea` by itself) |
+| Body | the rest | one to three columns (`kit::list`); a list at the left, what is chosen at the right. Too long: the column scrolls, never the screen, and a thin mark at its right edge says that it goes on (`scroll_mark.rs`, on every `ScrollArea` by itself). At rest a `kit::list` begins and ends at a whole line; only a line of more than half the list may be cut |
 | Keys | 64 px at the bottom, kept free | the line of keys (`legend.rs`) draws itself there, for mouse, keys and pad; a click on a hint is its key, so no Back button is needed. A screen says its list in `legend_of`, and draws no line of its own |
 
 Gaps, `kit::GAP`: 4 inside a part, 8 between parts, 24 between groups, 48 between columns. No other number.
