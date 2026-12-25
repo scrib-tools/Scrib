@@ -53,6 +53,8 @@ get shadow maps (see [shadows](shadows.md)). Night readability comes from an amb
   and Foggy still do. Blizzard stays brighter than Overcast. Measure with `mw_exterior_bevy` `print_storm_fog` (GPU, ignored).
 - **Sky-side lights.** Sun, moon, lightning flash (`sf_weather_bevy/src/fx.rs`) and the cloud-shadow light are
   directional lights; see [sky-atmosphere-weather](sky-atmosphere-weather.md).
+- **Light on a face.** `light.face.enabled`, off in the game: `FaceLight` on a camera brings one spot light without shadow onto the person talked to, by the camera's exposure,
+  in dark places only (`sf_sky_bevy/src/face_light.rs`, `sf_sky/src/face_light.rs`; spec `talk-layout.md`).
 - **Ray-traced path.** `PointLightProxy` turns point lights into emissive spheres for Solari
   (`sf_sky_bevy/src/proxy.rs`); GI reads a 64-light list (`sf_gi/src/lights.rs`).
 
