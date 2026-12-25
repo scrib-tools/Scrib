@@ -2,6 +2,7 @@
 //! install: people and the sword are records made up under the level's ids. The weather that rains: `weather_pick_tests.rs`.
 
 use bevy::prelude::*;
+use mw_environment_bevy::swim::InWater;
 use mw_game_core::player::{HOST_KEY, PlayerAvatar, PlayerBody};
 use mw_player_bevy::PLAYER_CHARACTER;
 use mw_player_bevy::dummy::{self, Sparring, TrainingDummy};
@@ -247,6 +248,18 @@ fn a_body_burns_until_it_stands_in_the_puddle() {
     yard.put(yard.player, 3.5, 2.0);
     yard.seconds(1);
     assert!(!yard.is(yard.player, "state.burning"));
+}
+
+/// Whoever goes into a lake or the sea is no longer on fire (the level has none: the swim rule's answer is made up).
+#[test]
+fn deep_water_puts_a_body_out() {
+    let mut yard = yard();
+    let dummy = yard.dummy;
+    yard.cast_at_body("ember_dart", dummy);
+    assert!(yard.is(dummy, "state.burning.body"));
+    yard.app.insert_resource(InWater([dummy].into_iter().collect()));
+    yard.ticks(3);
+    assert!(!yard.is(dummy, "state.burning") && yard.is(dummy, "state.wet"));
 }
 
 /// Rain puts the fire out and wets the row.

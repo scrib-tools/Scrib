@@ -53,6 +53,7 @@ pub const IMPACT_ENABLED: Def<bool> = def!(bool "audio.impact.enabled" = false)
     .source(Source::Guess);
 
 /// `audio.step.enabled`: the switch of the ground, the landings, the strokes and the loudness of steps.
+// spec: superfargoth/docs/specs/step-sounds.md
 pub const STEP_ENABLED: Def<bool> = def!(bool "audio.step.enabled" = false)
     .help("Steps sound by the ground and the speed; landings and swimming are heard (off until the owner passed it: by the footwear alone)")
     .source(Source::Guess);

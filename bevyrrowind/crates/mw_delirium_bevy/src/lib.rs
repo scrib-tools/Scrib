@@ -479,7 +479,7 @@ fn start(
     animators: Query<(&Animator, Has<Ragdoll>)>,
     mut frames: ParamSet<(FrameQuery, Query<&mut Transform>)>,
     roots: Query<&WorldspaceRoot>,
-    ground: Option<Res<Physics>>,
+    (ground, down_rules): (Option<Res<Physics>>, sf_physics_bevy::knockdown::DownRules),
     (mut pushes, mut claims): (MessageReader<DeliriumPush>, MessageWriter<sf_anim_bevy::tint::TakeoverStarted>),
     mut commands: Commands,
 ) {
@@ -602,7 +602,13 @@ fn start(
             .as_deref()
             .and_then(|g| g.probe_one(ProbeQuery::down(sim.world_point(parts[0].translation), GROUND_RAY)))
             .map_or(0.0, |hit| sim.sim_point(hit.point).z);
-        let mut takeover = Takeover::start(&rig.body, &parts, Some((&before, prev.secs.max(1e-3))), Some((scale, weight)), ground_z, seed, Rules::default());
+        let mut rules = Rules::default();
+        // How long it lies is the engine's rule (knockdown.md), but for a fighter: combat's own.
+        if let Some(d) = down_rules.params().filter(|_| action.is_none()) {
+            let least = d.time.secs(prev.hit.map_or(0.0, |h| h.impulse.length()), root.to_bits());
+            rules.down_secs = (least, least + rules.down_secs.1);
+        }
+        let mut takeover = Takeover::start(&rig.body, &parts, Some((&before, prev.secs.max(1e-3))), Some((scale, weight)), ground_z, seed, rules);
         // The real world around it, built off the frame (D4): the flat floor at the ground until it is adopted.
         let mut feed = ground::GroundFeed::default();
         feed.ask(ground.as_deref(), &sim, parts[0].translation, None, &mut stats);

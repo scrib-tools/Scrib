@@ -60,7 +60,7 @@ const crateOf = (file) => file.split("/src/")[0].split("/").pop();
 /** The file without its inline test module and with comment lines emptied (the line numbers stay). */
 function code(text) {
   const test = text.search(/^#\[cfg\(test\)\]\s*\n(?:#\[.*\n)*(?:pub(?:\([a-z]+\))? )?mod \w+ \{/m);
-  return (test < 0 ? text : text.slice(0, test)).replace(/^\s*\/\/.*$/gm, "");
+  return (test < 0 ? text : text.slice(0, test)).replace(/^[ \t]*\/\/.*$/gm, "");
 }
 
 function items({ sources, levels, scenes }) {

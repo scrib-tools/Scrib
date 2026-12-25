@@ -1,0 +1,22 @@
+// Synthetic test level (docs/specs/test-levels.md): people of the ready-made human side by side (superfargoth parametric-human.md; visual
+// check HUM-1). Metres, y up, x east, z south; a person at yaw 0 faces south, at the cameras. The panel changes the first of `humans`.
+// `made-up` is a figure of square tubes, only there to test the sliders. A converted model is its file's name without the ending,
+// `target/human/<name>.sfhuman`: put that word in place of `made-up`. `worn`: garments of framework/human/wardrobe.ron. Open with `bevyrrowind scene level-human`.
+(
+    name: "human",
+    description: "three adjustable people on flat ground, dressed: as the model is, long legs, heavy with a cuirass; the panel changes the first",
+    weather: Some("clear"),
+    cameras: [
+        (name: "all", eye: (0.0, 1.4, 4.0), target: (0.0, 1.0, 0.0)),
+        (name: "head", eye: (-1.25, 1.65, 0.9), target: (-1.5, 1.6, 0.0)),
+    ],
+    spawns: [(name: "start", at: (0.0, 0.0, 4.0), yaw: 0.0)],
+    objects: [
+        (name: "floor", shape: Ground(size: (30.0, 30.0)), at: (0.0, 0.0, 0.0)),
+    ],
+    humans: [
+        (model: "made-up", at: (-1.5, 0.0, 0.0), worn: ["shirt", "trousers", "boots", "hair"]),
+        (model: "made-up", at: (0.0, 0.0, 0.0), shape: [("legs", 1.0)], worn: ["trousers", "boots", "hair"]),
+        (model: "made-up", at: (1.5, 0.0, 0.0), shape: [("body_000", 1.5)], worn: ["shirt", "cuirass", "trousers", "boots", "hair"]),
+    ],
+)

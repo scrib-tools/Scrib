@@ -1,0 +1,17 @@
+// The gait lab's controls (scene `level-gait-lab`; test-scene-kit.md). No keys: Insert (pad L3+R3) opens the panel.
+Kit(
+  title: "Gait lab",
+  sections: [
+    ( name: "Walk, jog, sprint", rows: [
+      Ab( id: "clips", label: "Moves", tunable: "anim.gait.new_loops", a: ( value: "false", label: "Morrowind's" ), b: ( value: "true", label: "the new ones" ) ),
+      Choice( id: "pace", label: "Pace", action: "pace", options: ["walk", "jog", "sprint"] ),
+    ]),
+  ],
+  checks: [
+    ( id: "ANIM-20", look_for: "unarmed, third person: pick a pace, close the panel and move; then the same with the other moves. Look from behind and from the side: elbows, back, feet", questions: [
+      "With the new moves, does the body face where you go, and do the feet stay put on the ground?",
+      "With the new moves, do the arms and the back look natural (elbows close to the body, not stiff)?",
+      "Are the new moves better than Morrowind's at walk, jog and sprint? If only at some, say which in the note.",
+    ]),
+  ],
+)

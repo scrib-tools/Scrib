@@ -10,7 +10,7 @@ use bevy_time::{Real, Time};
 use sf_tunables::{Def, Type};
 use sf_tunables_bevy::Tunables;
 use sf_world::{IndexedPlacement, PlacementClass, PlacementId};
-use sf_world_bevy::{ActivateCx, LoadedModel, PlacementSpawner, PlacementSpawners, SpawnCx, Streaming};
+use sf_world_bevy::{ActivateCx, LoadedModel, PlacementSpawner, PlacementSpawners, SpawnCx, StaticGpuCulling, Streaming};
 
 use crate::tunables;
 
@@ -33,6 +33,9 @@ pub struct ScatterView {
     understorey_m: f32,
     ground_m: f32,
     fade: f32,
+    batched: bool,
+    /// The app draws instance batches.
+    pub(crate) can_batch: bool,
 }
 
 impl Default for ScatterView {
@@ -59,6 +62,8 @@ impl ScatterView {
             understorey_m: read(store, &tunables::DRAW_UNDERSTOREY),
             ground_m: read(store, &tunables::DRAW_GROUND),
             fade: read(store, &tunables::DRAW_FADE),
+            batched: read(store, &tunables::BATCHED),
+            can_batch: false,
         }
     }
 
@@ -70,6 +75,13 @@ impl ScatterView {
         const SPAN: f64 = 4_294_967_296.0;
         let high = u32::try_from(id.0 >> 96).unwrap_or(u32::MAX);
         self.show[layer as usize] && f64::from(high) < f64::from(self.density) * SPAN
+    }
+
+    /// Whether plants are slots of an instance batch instead of an entity each. Batches draw only where every view culls on the
+    /// graphics card, which [`StaticGpuCulling`] says.
+    #[must_use]
+    pub fn batches(&self, world: &World) -> bool {
+        self.batched && self.can_batch && StaticGpuCulling::on(world)
     }
 
     /// The draw distance of `layer` and the fade band past it, m; `None`: only streaming and size culling end it.
@@ -125,7 +137,7 @@ pub fn gate(spawners: &mut PlacementSpawners, class: PlacementClass, layer: Scat
 
 /// The view a run starts with, before anything streams.
 pub(crate) fn start(tunables: Res<Tunables>, mut view: ResMut<ScatterView>) {
-    *view = ScatterView::of(&tunables.0);
+    *view = ScatterView { can_batch: view.can_batch, ..ScatterView::of(&tunables.0) };
 }
 
 /// A live change: once the wanted values stood still for `scatter.settle_s`, the view takes them and every resident
@@ -139,7 +151,7 @@ pub(crate) fn follow(
 ) {
     let now = time.elapsed();
     if tunables.is_changed() {
-        let want = ScatterView::of(&tunables.0);
+        let want = ScatterView { can_batch: view.can_batch, ..ScatterView::of(&tunables.0) };
         if want == *view {
             *wanted = None;
         } else if wanted.as_ref().is_none_or(|(w, _)| *w != want) {

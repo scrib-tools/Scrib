@@ -2,12 +2,13 @@
 //! shown in its window. The sample answers what a line may depend on ([`Says`]) and carries out what it does ([`Host::settle`]).
 //! What was said, which facts are set and how far each job is (`jobs.rs`) is [`Story`], plain data keyed by stable ids once saved ([`StorySave`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 use sf_action_bevy::TICK_HZ;
+use sf_ai::memory::FactKinds;
 use sf_combat_bevy::Combatant;
 use sf_death_bevy::DeathSystems;
 use sf_interaction_bevy::sf_interaction::TagId;
@@ -15,6 +16,7 @@ use sf_interaction_bevy::{ActivationSystems, InteractionTick, UseApproved};
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::loot::{LootAsk, LootTables};
 use sf_rpg::options::{OptionEnv, line_set};
+use sf_rpg::recall::{self, FactRef, KnowsKey, RecallEnv, RecallIssue, RecallParams};
 use sf_rpg::rules::{
     Concept, DialogueEffect, DialogueMemory, DialogueMemorySave, DialogueTick, FactKey, FactSpec, FactValue, Facts, LineRef, MemoryParams, NoResolver, Query as RuleQuery,
     QueryCtx, QuestField, Req, Rule, RuleDb, RuleDbBuilder, RuleDef, RuleIdx, Selection, Test, quest_fact, sym,
@@ -26,8 +28,8 @@ use sf_rpg::{
     TopicKind, WorldRpg,
 };
 use sf_rpg_ui::{DialogueRequest, DialogueView, OptionLabels, option_rows};
-use sf_tunables_bevy::TunableSystems;
-use sf_ui::Localizer;
+use sf_tunables_bevy::{TunableSystems, TunablesAppExt};
+use sf_ui::{FluentArgs, Localizer};
 use sf_ui_bevy::{UiCommands, UiLocalizer};
 use sf_ui_screens::ScreenSystems;
 use sf_ui_screens::talk_host::{self, DIALOGUE_SCREEN, MemorySettings, OpenTalk, OptionSettings, TalkEnd, TalkWindow};
@@ -38,6 +40,7 @@ use crate::fight::{Creature, Placed};
 use crate::items::{Belongings, Items};
 use crate::jobs::{self, Jobs};
 use crate::people::{People, Standing};
+use crate::word::Word;
 
 /// The verb that starts a conversation; its key and words are records.
 const TALK: &str = "talk"; // content: code (the verb this module runs)
@@ -52,7 +55,8 @@ const HZ: f32 = TICK_HZ as f32;
 pub struct Lines {
     rules: RuleDb,
     db: DialogueDb,
-    by_id: BTreeMap<RecordId, (RuleIdx, String)>,
+    /// Each line's rule, its words and their key.
+    by_id: BTreeMap<RecordId, (RuleIdx, String, String)>,
 }
 
 /// What the lines may name.
@@ -62,6 +66,8 @@ pub struct Known<'a> {
     pub people: &'a People,
     pub creatures: &'a BTreeMap<RecordId, Creature>,
     pub jobs: &'a Jobs,
+    /// What people may know of the player.
+    pub deeds: &'a FactKinds,
 }
 
 impl Lines {
@@ -74,7 +80,7 @@ impl Lines {
             def.id = id.clone();
             if let Some(line) = &mut def.line {
                 let key = std::mem::replace(&mut line.response, id.clone());
-                words.insert(id.clone(), strings.text(key.as_str()).unwrap_or_else(|| key.to_string()));
+                words.insert(id.clone(), (strings.text(key.as_str()).unwrap_or_else(|| key.to_string()), key.to_string()));
             }
             if let Concept::Topic(topic) = &def.concept {
                 let name = strings.text(&format!("topic-{topic}")).unwrap_or_else(|| topic.to_string());
@@ -83,6 +89,12 @@ impl Lines {
             builder.insert_def(&def, &NoResolver, HZ).map_err(|e| format!("{id}: {e}"))?;
         }
         let rules = builder.build();
+        let deeds: Vec<_> = known.deeds.iter().map(|(id, k)| (id.clone(), k.shareable)).collect();
+        // A kind nobody speaks of is no fault.
+        let unknown = |i: &RecallIssue| matches!(i, RecallIssue::UnknownKind { .. });
+        if let Some(issue) = recall::validate(&deeds, &rules, &BTreeSet::new()).into_iter().find(unknown) {
+            return Err(format!("{issue:?}"));
+        }
         let set: Vec<FactKey> = (0u32..).map(RuleIdx).take(rules.len()).flat_map(|idx| rules.rule(idx).writes.iter().map(|w| w.key)).collect();
         let mut by_id = BTreeMap::new();
         for idx in (0u32..).map(RuleIdx).take(rules.len()) {
@@ -90,7 +102,8 @@ impl Lines {
             if let Some(why) = refuse(rule, &rules, known, &set) {
                 return Err(format!("{}: {why}", rule.id));
             }
-            by_id.insert(rule.id.clone(), (idx, words.remove(&rule.id).unwrap_or_default()));
+            let (words, key) = words.remove(&rule.id).unwrap_or_default();
+            by_id.insert(rule.id.clone(), (idx, words, key));
         }
         Ok(Self { rules, db, by_id })
     }
@@ -113,6 +126,7 @@ fn refuse(rule: &Rule, rules: &RuleDb, known: &Known, set: &[FactKey]) -> Option
     let answered = |key: FactKey| match rules.table().spec(key) {
         Some(FactSpec::Event(_)) => true,
         Some(FactSpec::Memory { .. }) => set.contains(&key),
+        Some(FactSpec::Speaker(p)) if p.head == sym::KNOWS => KnowsKey::parse(p, rules.table()).is_some_and(|k| known.deeds.get(&k.kind).is_some()),
         Some(FactSpec::Speaker(p)) => p.head == sym::ID && p.arg.is_none(),
         spec => spec.is_some_and(|s| state_fact(s, known)),
     };
@@ -194,6 +208,9 @@ struct Says<'a> {
     dead: BTreeMap<&'a RecordId, i64>,
     now: DialogueTick,
     options: OptionSettings,
+    word: &'a Word<'a, 'a>,
+    /// What the speaker brings up instead of a greeting: the line, and its words.
+    brought_up: Option<(LineRef, String)>,
 }
 
 impl Says<'_> {
@@ -222,6 +239,11 @@ impl Facts for Says<'_> {
             _ => FactValue::Missing,
         }
     }
+
+    fn knows(&self, ctx: &QueryCtx, key: &KnowsKey, fact: Option<FactRef>) -> FactValue {
+        let (Some(recall), Some(who)) = (self.word.recall(), ctx.speaker) else { return FactValue::Missing };
+        recall::knows_fact(&recall, who, self.story.memory.player_key(ctx.player), key, fact, &|a| self.word.who(a).map(|p| p.id.clone()))
+    }
 }
 
 impl DialogueRules for Says<'_> {
@@ -234,11 +256,14 @@ impl DialogueRules for Says<'_> {
     }
 
     fn select_greeting(&self, _: &DialogueDb, ctx: &ConversationCtx) -> Option<(RecordId, RecordId)> {
-        self.pick(ctx, Concept::Greeting).map(|l| (l.topic, l.response))
+        self.brought_up.as_ref().map(|(l, _)| l.clone()).or_else(|| self.pick(ctx, Concept::Greeting)).map(|l| (l.topic, l.response))
     }
 
     fn render(&self, _: &ConversationCtx, _: &RecordId, response: &RecordId) -> String {
-        self.lines.by_id.get(response).map(|(_, words)| words.clone()).unwrap_or_default()
+        if let Some((_, words)) = self.brought_up.as_ref().filter(|(l, _)| l.response == *response) {
+            return words.clone();
+        }
+        self.lines.by_id.get(response).map(|(_, words, _)| words.clone()).unwrap_or_default()
     }
 
     fn option_set(&self, ctx: &ConversationCtx, _: &RecordId, response: &RecordId) -> Option<RecordId> {
@@ -259,6 +284,8 @@ pub(crate) struct Host<'w, 's> {
     creatures: Query<'w, 's, (&'static Placed, &'static Combatant)>,
     has: ResMut<'w, Belongings>,
     story: ResMut<'w, Story>,
+    word: Word<'w, 's>,
+    recall: Res<'w, RecallSettings>,
 }
 
 impl Host<'_, '_> {
@@ -267,7 +294,7 @@ impl Host<'_, '_> {
         for (Placed(_, creature), _) in self.creatures.iter().filter(|(_, c)| c.fighter.dead()) {
             *dead.entry(creature).or_default() += 1;
         }
-        Says { lines: &self.lines, has: &self.has, story: &self.story, dead, now: DialogueTick(self.tick.0.0), options: *self.options }
+        Says { lines: &self.lines, has: &self.has, story: &self.story, dead, now: DialogueTick(self.tick.0.0), options: *self.options, word: &self.word, brought_up: None }
     }
 
     /// Whether anything but time and deaths may have changed what the lines answer, since the asking system ran last.
@@ -339,10 +366,35 @@ impl Host<'_, '_> {
 
     fn open(&mut self, who: &Standing) -> (DialogueSession, DialogueView) {
         let ctx = ConversationCtx { player: PlayerId::HOST, speaker: ActorKey(who.placement.0), speaker_base: who.id.clone(), choice: None };
-        let (session, out) = DialogueSession::open(&self.lines.db, &self.says(), ctx);
+        let brought_up = self.bring_up(&ctx);
+        let (session, out) = DialogueSession::open(&self.lines.db, &Says { brought_up: brought_up.clone(), ..self.says() }, ctx);
         let mut view = DialogueView::new(self.words(&who.person.name));
         self.settle(&session, &mut view, &out, None);
         (session, view)
+    }
+
+    /// The deed of the player this person speaks of first, unless they have something of their own story to say.
+    fn bring_up(&self, ctx: &ConversationCtx) -> Option<(LineRef, String)> {
+        let (says, source) = (self.says(), self.word.recall()?);
+        let query = QueryCtx::from(ctx);
+        let greeting = self.lines.rules.select(&RuleQuery::new(Concept::Greeting, query.clone(), says.now), &says, &self.story.memory);
+        if let Selection::Picked(picks) = &greeting
+            && picks.first().is_some_and(|p| !self.lines.rules.yields_to_recall(p.rule))
+        {
+            return None;
+        }
+        // `settle` writes down what was said, so this only looks.
+        let env = RecallEnv { source: &source, params: self.recall.0, db: &self.lines.rules, facts: &says };
+        let mut look = DialogueMemory::restore(&self.story.memory.to_save(says.now), says.now, self.story.memory.params());
+        look.bind_player(PlayerId::HOST, PlayerKey(1));
+        let pick = recall::pick(recall::TALK_RECALL, &query, says.now, &[], &env, &mut look, &mut || true).pick?;
+        let line = pick.pick.response.line?;
+        let mut told = FluentArgs::new();
+        let teller = pick.known.teller.and_then(|t| self.word.who(t)).map(|p| self.words(&p.person.name));
+        told.set("teller", teller.unwrap_or_default());
+        told.set("value", pick.known.value);
+        let words = &self.lines.by_id.get(&line.response)?.2;
+        Some((line, self.strings.0.format(words, Some(&told)).into_owned()))
     }
 
     fn step(&mut self, session: &mut DialogueSession, view: &mut DialogueView, request: &DialogueRequest) {
@@ -371,7 +423,7 @@ impl Host<'_, '_> {
             }
             match o {
                 DialogueOutput::Line { response, .. } => {
-                    if let Some((idx, _)) = self.lines.by_id.get(response).filter(|_| !chosen) {
+                    if let Some((idx, ..)) = self.lines.by_id.get(response).filter(|_| !chosen) {
                         fired.push(*idx);
                         effects.extend(self.lines.rules.rule(*idx).effects.iter().cloned());
                     }
@@ -395,10 +447,23 @@ impl Host<'_, '_> {
     }
 }
 
+/// How people bring up what they know. How often: a line's own `once` and `cooldown` say.
+#[derive(Resource)]
+pub(crate) struct RecallSettings(RecallParams);
+
+impl Default for RecallSettings {
+    fn default() -> Self {
+        Self(RecallParams::defaults(HZ))
+    }
+}
+
 /// The engine's `dialogue.*` tunables, as far as the sample reads them.
 pub(crate) fn add_settings(app: &mut App) {
     talk_host::bind_options(app);
     talk_host::bind_memory(app);
+    app.init_resource::<RecallSettings>();
+    let _ = app.add_tunable(&recall::ON).bind_resource(|s: &mut RecallSettings, v| s.0.on = v);
+    let _ = app.add_tunable(&recall::MAX_CANDIDATES).bind_resource(|s: &mut RecallSettings, v| s.0.max_candidates = v);
     // A loaded story starts with the defaults.
     let due = resource_changed::<MemorySettings>.or_else(resource_changed::<Story>);
     app.add_systems(PreUpdate, limit_memory.run_if(due).after(TunableSystems::Bind));

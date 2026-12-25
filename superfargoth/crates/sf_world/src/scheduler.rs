@@ -237,7 +237,16 @@ pub struct SchedulerConfig {
     /// when an anchor moved [`STREAM_SELECT_MOVE_M`] or turned [`STREAM_SELECT_TURN_DEG`], or the cell
     /// state changed (see [`Scheduler::update`]). Off by default until the owner's A/B.
     pub select_gate: GateQuanta,
+    /// A burst ends when every cell is resident up to this level: `Near`, or `Far` ([`STREAM_BURST_FAR`]).
+    pub burst_to: Level,
 }
+
+/// `stream.burst.far`: [`SchedulerConfig::burst_to`]. Off, what is large and far comes in after the burst, a millisecond of work a
+/// frame: right where a far field stands there already, a long wait where every far tree is a placement.
+pub const STREAM_BURST_FAR: Def<bool> = def!(bool "stream.burst.far" = false)
+    .help("A load goes on at full speed until the large things far away are in too; off: only until everything near is in, the rest comes in bit by bit")
+    .source(Source::Guess)
+    .group(Group::ViewDistance);
 
 /// `stream.select.move_m`: [`SchedulerConfig::select_gate`] location quantum. UE5 World Partition
 /// quantises streaming sources to 400 cm before deciding whether to update streaming.
@@ -333,6 +342,7 @@ impl Default for SchedulerConfig {
             far_by_page: false,
             linger_secs: 5.0,
             select_gate: Self::select_gate_quanta(crate::select_gate::SELECT_GATE.default_value()),
+            burst_to: Level::Near,
         }
     }
 }
@@ -661,7 +671,12 @@ impl Scheduler {
         self.active = ws;
     }
 
-    /// Budgets ×`burst_factor` until R0 and R1 are resident (behind a fade:
+    /// How far a burst goes ([`SchedulerConfig::burst_to`]), also one that runs.
+    pub fn set_burst_to(&mut self, level: Level) {
+        self.config.burst_to = level;
+    }
+
+    /// Budgets ×`burst_factor` until R0 and R1 are resident (R2 too with [`SchedulerConfig::burst_to`]; behind a fade:
     /// teleport, fast travel, loading a save).
     pub fn begin_burst(&mut self) {
         self.burst = true;
@@ -931,7 +946,7 @@ impl Scheduler {
         if self.burst
             && !self.reloading()
             && !self.requests.values().any(|r| {
-                r.kind == RequestKind::Load && r.target >= Level::Near && active.is_none_or(|a| *a == r.worldspace)
+                r.kind == RequestKind::Load && r.target >= self.config.burst_to && active.is_none_or(|a| *a == r.worldspace)
             })
         {
             self.burst = false;
