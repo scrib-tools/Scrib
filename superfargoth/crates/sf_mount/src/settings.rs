@@ -1,0 +1,30 @@
+//! What the host binds: the mounts' tunables.
+
+use sf_tunables::{AnyDef, Cost, Def, Effect, FeatureSwitch, Group, Source, Unit, def};
+
+macro_rules! knob {
+    ($(#[$doc:meta])* $name:ident, $id:literal = $default:literal, $lo:literal..$hi:literal, $unit:ident, $help:literal) => {
+        $(#[$doc])*
+        pub const $name: Def<f32> = def!(float $id = $default).range($lo, $hi).unit(Unit::$unit).help($help).source(Source::Guess).group(Group::Characters);
+    };
+}
+
+/// `mounts.enabled`.
+pub const MOUNTS_ENABLED: Def<bool> = def!(bool "mounts.enabled" = false)
+    .help("Animals one can ride (off until the owner passed their look and their feel)")
+    .source(Source::Guess)
+    .group(Group::Characters);
+knob!(/// Onto its back, or down.
+    MOUNTS_CLIMB_S, "mounts.climb_s" = 0.6, 0.0..3.0, Seconds, "Mounts: how long the rider takes onto its back, and down again");
+knob!(/// Where a rider's hips are.
+    MOUNTS_HIPS, "mounts.hips" = 0.5, 0.2..0.8, Ratio, "Mounts: a rider's hips, as a share of its height; they rest on the saddle");
+knob!(/// The stand-in's legs.
+    MOUNTS_STRIDE, "mounts.stride" = 1.1, 0.2..4.0, Ratio, "Mounts, plain stand-in: one round of its legs, in heights of the animal");
+knob!(/// The stand-in's legs.
+    MOUNTS_SWING_DEG, "mounts.swing_deg" = 28.0, 0.0..60.0, Degrees, "Mounts, plain stand-in: how far its legs swing at its fastest gait");
+
+pub const TUNABLES: &[&dyn AnyDef] = &[&MOUNTS_ENABLED, &MOUNTS_CLIMB_S, &MOUNTS_HIPS, &MOUNTS_STRIDE, &MOUNTS_SWING_DEG];
+
+/// The switch, for the panel.
+pub const MOUNTS: FeatureSwitch =
+    FeatureSwitch::new(&MOUNTS_ENABLED).label("Mounts").effect(Effect::Skips).cost(&[Cost::Cpu("sf_mount_bevy::step"), Cost::Cpu("sf_mount_bevy::stand_in::draw")]).at(file!(), line!());

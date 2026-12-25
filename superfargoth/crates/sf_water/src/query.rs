@@ -109,6 +109,11 @@ pub trait WaterQuery {
             *o = self.sample(ws, *p);
         }
     }
+    /// The water round a hull, as if the dry spaces that move were not there: they are the hull's own rooms, and what it
+    /// pushes away is what carries it.
+    fn sample_round_hull(&self, ws: &WorldspaceId, at: WorldPos) -> Option<WaterSample> {
+        self.sample(ws, at)
+    }
     fn immersion(&self, ws: &WorldspaceId, capsule: Capsule) -> Immersion {
         let (lo, hi) = if capsule.a.delta(capsule.b).y >= 0.0 {
             (capsule.a, capsule.b)
@@ -312,6 +317,8 @@ pub struct WorldspaceWater {
     shore_waves: Option<crate::ShoreWaves>,
     /// Closed dry spaces (`water-volumes.md` V1): inside one the query has no water, before anything else.
     dry_spaces: Option<Arc<dyn DrySpaces>>,
+    /// The same for spaces that move (a ship's hold), from another owner.
+    moving_dry: Option<Arc<dyn DrySpaces>>,
     /// The simulated surface (S3c): inside its cut it answers before the networks and the bodies.
     sim_surface: Option<Arc<dyn SimSurface>>,
     /// The local swell around a shore square (S3b): within its ramp it takes the ocean's FFT swell's place.
@@ -352,6 +359,7 @@ impl WorldspaceWater {
             shore: None,
             shore_waves: None,
             dry_spaces: None,
+            moving_dry: None,
             sim_surface: None,
             local_swell: None,
             flows: HashMap::new(),
@@ -563,6 +571,11 @@ impl WorldspaceWater {
         self.dry_spaces = dry;
     }
 
+    /// Dry spaces that move ([`Self::set_dry_spaces`] are those that stand still); whoever moves them hands them over again.
+    pub fn set_moving_dry(&mut self, dry: Option<Arc<dyn DrySpaces>>) {
+        self.moving_dry = dry;
+    }
+
     /// A simulated surface (`shore-sim.md` S3c): inside its cut [`Self::sample`] answers with its height, depth and
     /// normal before the networks and the bodies (velocity zero); outside, or with `None`, the bodies answer as before.
     pub fn set_sim_surface(&mut self, surface: Option<Arc<dyn SimSurface>>) {
@@ -641,6 +654,15 @@ impl WorldspaceWater {
     /// the map with the sea (`surface_at`).
     #[must_use]
     pub fn sample(&self, at: WorldPos) -> Option<WaterSample> {
+        if self.moving_dry.as_ref().is_some_and(|d| d.is_dry(at)) {
+            return None;
+        }
+        self.sample_round_hull(at)
+    }
+
+    /// [`WaterQuery::sample_round_hull`].
+    #[must_use]
+    pub fn sample_round_hull(&self, at: WorldPos) -> Option<WaterSample> {
         if self.dry_spaces.as_ref().is_some_and(|d| d.is_dry(at)) {
             return None;
         }
@@ -879,5 +901,9 @@ impl WaterWorld {
 impl WaterQuery for WaterWorld {
     fn sample(&self, ws: &WorldspaceId, at: WorldPos) -> Option<WaterSample> {
         self.worldspaces.get(ws)?.sample(at)
+    }
+
+    fn sample_round_hull(&self, ws: &WorldspaceId, at: WorldPos) -> Option<WaterSample> {
+        self.worldspaces.get(ws)?.sample_round_hull(at)
     }
 }

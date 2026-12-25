@@ -130,6 +130,8 @@ pub fn batch_slots(generated: &Path, dir: &str, drop: Option<f32>) -> BTreeMap<S
                 pelvis_fit: None,
                 contacts: true,
                 foot_lock: true,
+                foot_lock_rule: None,
+                symmetric: false,
                 max_drop_m: drop,
                 yaw_only: false,
                 starts_from: String::new(),

@@ -30,11 +30,9 @@ Counts: call sites in the original, `scripting-adapter.md` "The corpus"; "?" = n
 2. `quest-effects`: compare `effects-adapter.md` with `mw_effects`; `GetEffect`, `Cast`, catching a disease, `AddToLev*`.
 3. `quest-factions`: `ModFactionReaction` with its save section. 4. `quest-host`.
 
-## Tests, 2026-12-25 14:40 (all of `mw_script`, `mw_rpg`, `mw_rpg_bevy`)
-Seven red in `mw_rpg_bevy`, none from this lane, left to their lanes:
-- `screens` (talk, 6ba597a6f turned Disposition and the layouts on): the five `standing_tests` still say "off in the game",
-  `player_options::the_item_size_option_reaches_the_grid` stops at `ui.dialogue.layout`.
-- the words of the map: `map_ui_tests.rs:188` waits for the old sentence of a map that is not drawn.
+## Tests, 2026-12-25 14:58, on `claude/after` f49eb1427
+`mw_rpg_bevy` whole: 831 green, none red. `mw_script`, `mw_rpg` whole and clippy of the three: green shortly before the last merge.
+MERGED: claude/after-quest-commands (first slice).
 
 ## For the laptop
 `cargo test -p mw_script --test real_install vanilla_corpus_interpreter_coverage -- --ignored --nocapture`: which missing functions the
