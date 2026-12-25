@@ -107,6 +107,10 @@
     value: "false",
     source: "decision: the far waves' look (WA-47) and cost are not passed yet (BG-325, 2026-12-24; framework default on)",
   )),
+  define(kind: "sf.tunable", id: "water.crest_light", value: (
+    value: "false",
+    source: "decision: the lit crests' look (WA-47) and cost are not passed yet (BG-325, 2026-12-25; framework default on)",
+  )),
   define(kind: "sf.tunable", id: "water.sea_long_swell", value: (
     value: "false",
     source: "decision: the storm sea's look (WA-47) and cost are not passed yet (BG-325, 2026-12-25; framework default on)",

@@ -75,3 +75,30 @@ fn what_is_wrong_is_left_out_and_told() {
     let sleep = RestPlan::new(24, RestKind::Sleep, 24);
     assert!((0..100).all(|s| come(&tables, sleep, 0, "wood", s, 1.0).is_none()));
 }
+
+/// How often they come depends on the area: a file, and a mod's patch adds one more area without naming the others.
+#[test]
+fn an_area_has_its_own_chance_and_a_mod_adds_one() {
+    let base = r#"[define(kind: "sf.rpg.visitor", id: "beasts", value: (chance: 10.0, areas: { "Farmland": 0.0, "Crater": 100.0 }, away: (6.0, 12.0), hostile: true))]"#;
+    let more = r#"[patch(kind: "sf.rpg.visitor", id: "beasts", set: { "areas.Zorp's Marsh": 50.0 })]"#;
+    let (tables, issues) = load(&[base, more]);
+    assert!(issues.is_empty(), "{issues:?}");
+    let night = RestPlan::new(8, RestKind::Sleep, 24);
+    let in_area = |area: &'static str| {
+        let mut facts = |key: FactKey, _: u32| if tables.facts().text(key) == "world.region" { FactValue::Id(RecordId::new(area)) } else { FactValue::Missing };
+        #[allow(clippy::cast_precision_loss)]
+        let came = (0..2000).filter(|s| tables.draw(&night, 1.0, *s, &mut facts).is_some()).count() as f32 / 2000.0;
+        (came, tables.risk(&night, 1.0, |v| v.hostile, &mut facts))
+    };
+    for (area, hourly) in [("farmland", 0.0_f32), ("crater", 1.0), ("zorp's marsh", 0.5), ("elsewhere", 0.1)] {
+        let (came, risk) = in_area(area);
+        assert!((risk - (1.0 - (1.0 - hourly).powi(8))).abs() < 1e-4, "{area}: {risk}");
+        assert!((came - risk).abs() < 0.04, "{area}: the draw comes to the risk: {came} and {risk}");
+    }
+    let mut nowhere = |_: FactKey, _: u32| FactValue::Missing;
+    assert!(tables.risk(&night, 1.0, |v| !v.hostile, &mut nowhere).abs() < 1e-6, "only who counts");
+    assert!(tables.risk(&RestPlan::new(8, RestKind::Wait, 24), 1.0, |_| true, &mut nowhere).abs() < 1e-6, "nobody comes to who is awake");
+
+    let (_, issues) = load(&[r#"[define(kind: "sf.rpg.visitor", id: "a", value: (chance: 5.0, areas: { "Marsh": 500.0 }, away: (6.0, 12.0)))]"#]);
+    assert!(issues.len() == 1 && issues[0].contains("Marsh"), "{issues:?}");
+}

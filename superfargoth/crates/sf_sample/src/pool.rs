@@ -7,9 +7,8 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
-use sf_action::Forced;
 use sf_action_bevy::{ActionCharacter, ActionSystems};
-use sf_combat::{Side, Tier};
+use sf_combat_bevy::harm::lose_health;
 use sf_combat_bevy::{CombatData, CombatSystems, Combatant, CombatantDied};
 use sf_controller_bevy::ControllerSystems;
 use sf_level::Level;
@@ -169,14 +168,7 @@ fn creature_in(new: On<Insert<Placed>>, who: Query<(&Placed, &Combatant)>, swimm
 fn drown(mut drowning: MessageReader<Drowning>, data: Res<CombatData>, mut bodies: Query<(&mut Combatant, &mut ActionCharacter)>, mut deaths: MessageWriter<CombatantDied>) {
     for d in drowning.read() {
         let Ok((mut combatant, mut character)) = bodies.get_mut(d.body) else { continue };
-        let fighter = &mut combatant.fighter;
-        if fighter.dead() {
-            continue;
-        }
-        fighter.vitals.health.cur = (fighter.vitals.health.cur - d.damage).max(0.0);
-        if fighter.dead() {
-            let death = data.movesets.sheets.get(&fighter.moveset).and_then(|s| s.reactions.lookup(Tier::Death, Side::Front));
-            character.state.forced = death.map(|rule| Forced { rule, side: Side::Front as u8 });
+        if lose_health(&data, &mut combatant, &mut character, d.damage) {
             deaths.write(CombatantDied { who: d.body, killer: None });
         }
     }

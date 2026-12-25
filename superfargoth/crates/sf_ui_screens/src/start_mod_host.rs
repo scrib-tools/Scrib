@@ -12,10 +12,11 @@ use std::time::{Duration, Instant};
 
 use bevy_log::warn;
 use notify_debouncer_full::notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher, recommended_watcher};
-use sf_mods::{AddedMods, ModId, ModList, ModRepository, Profile};
+use sf_mods::{AddedMods, ModId, ModList, ModRepository, ModRow, Profile};
 use sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_ui::setup::Folders;
 
+use crate::start_labels::StartLabels;
 use crate::start_mods::{StartMod, StartMods};
 
 /// How long the mods folder has to be quiet before it is read again.
@@ -166,14 +167,25 @@ impl StartModRun {
     }
 
     pub fn switch(&mut self, id: &str, on: bool) {
-        if let (Some(Shown { list, repo, .. }), Ok(id)) = (&mut self.shown, ModId::new(id)) {
-            list.set(&id, on, repo);
-        }
+        self.on_row(id, |list, id, repo| list.set(id, on, repo), |list, id, repo| list.set_download(id, on, repo));
     }
 
     pub fn shift(&mut self, id: &str, down: bool) {
-        if let (Some(Shown { list, repo, .. }), Ok(id)) = (&mut self.shown, ModId::new(id)) {
-            list.shift(&id, down, repo);
+        self.on_row(id, |list, id, repo| list.shift(id, down, repo), |list, id, repo| list.shift_download(id, down, repo));
+    }
+
+    /// Does `one` for a mod's row, `all` for a download's ([`download_id`]).
+    fn on_row(&mut self, id: &str, one: impl Fn(&mut ModList, &ModId, &ModRepository) -> bool, all: impl Fn(&mut ModList, &ModId, &ModRepository) -> bool) {
+        let Some(Shown { list, repo, .. }) = &mut self.shown else { return };
+        if let Ok(id) = ModId::new(id) {
+            one(list, &id, repo);
+            return;
+        }
+        let blocks = list.downloads();
+        let named = |n: &usize| blocks[*n].len() > 1 && download_id(blocks[*n][0], &blocks[..*n]) == id;
+        let first = (0..blocks.len()).find(named).map(|n| blocks[n][0].id.clone());
+        if let Some(first) = first {
+            all(list, &first, repo);
         }
     }
 
@@ -233,7 +245,7 @@ impl StartModRun {
 
     /// `ready`: nothing is to be prepared for the profile as it is saved. `made`: there is something the game runs with. `changed`: that
     /// was made from something else.
-    pub fn rows(&mut self, ready: bool, made: bool, changed: bool) -> StartMods {
+    pub fn rows(&mut self, ready: bool, made: bool, changed: bool, labels: &StartLabels) -> StartMods {
         let Some(Shown { repo, profile, list }) = &self.shown else { return StartMods { locked: true, ..StartMods::default() } };
         let saved = || profile.enabled.iter().filter(|id| !self.host.fixed.contains(id)).cloned().collect::<Vec<_>>();
         if ready {
@@ -242,7 +254,7 @@ impl StartModRun {
         let on: Vec<ModId> = list.rows().filter(|r| r.on).map(|r| r.id.clone()).collect();
         let prepare = made && self.prepared.as_ref().map_or_else(|| changed || on != saved(), |p| *p != on);
         let named = |ids: &[ModId]| ids.iter().map(|id| repo.get(id).map_or_else(|| id.to_string(), |m| m.name.clone())).collect();
-        let row = |r: &sf_mods::ModRow| StartMod {
+        let row = |r: &ModRow| StartMod {
             id: r.id.to_string(),
             name: r.name.clone(),
             version: r.version.clone(),
@@ -257,7 +269,43 @@ impl StartModRun {
             loses_to: named(&r.loses_to),
             errors: r.errors.clone(),
             unused: r.unused.clone(),
+            asks: r.asks,
+            parts: Vec::new(),
         };
-        StartMods { rows: list.rows().map(row).collect(), changed: list.changed(), prepare, locked: false }
+        let blocks = list.downloads();
+        let block = |(n, rows): (usize, &Vec<&ModRow>)| match rows[..] {
+            [one] => row(one),
+            _ => download(rows, download_id(rows[0], &blocks[..n]), rows.iter().map(|r| row(r)).collect(), labels),
+        };
+        StartMods { rows: blocks.iter().enumerate().map(block).collect(), changed: list.changed(), prepare, locked: false }
     }
+}
+
+/// The name of the download `row` came in: its folder's.
+fn download_name(row: &ModRow) -> String {
+    row.download.as_deref().and_then(Path::file_name).unwrap_or_default().to_string_lossy().into_owned()
+}
+
+/// The id of the row of a download, no mod's: a `/` is in it. `before`: the blocks over it. Mods the player moved apart in an older list
+/// stand in more than one, which are told apart by their number.
+fn download_id(first: &ModRow, before: &[Vec<&ModRow>]) -> String {
+    let same = before.iter().filter(|b| b.len() > 1 && b[0].download == first.download).count();
+    format!("{same}/{}", download_name(first))
+}
+
+/// The row that stands for all `rows` of a download.
+fn download(rows: &[&ModRow], id: String, mut parts: Vec<StartMod>, labels: &StartLabels) -> StartMod {
+    let name = download_name(rows[0]);
+    for part in &mut parts {
+        // What it is called alone has the download's name before it.
+        if part.name == name {
+            part.name.clone_from(&labels.mod_shared);
+        } else if let Some(own) = part.name.strip_prefix(&format!("{name}: ")) {
+            part.name = own.to_owned();
+        }
+    }
+    let on = parts.iter().any(|p| p.on);
+    // Asked is about what the switch would bring.
+    let asks = !on && parts.first().is_some_and(|p| p.asks);
+    StartMod { id, name, on, asks, new: parts.iter().all(|p| p.new), missing: false, parts, ..StartMod::default() }
 }

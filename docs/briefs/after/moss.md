@@ -13,6 +13,7 @@
 - New: `level/moss_tests.rs` (look loaded, off by default, moss over 0.1 on tops and shady faces of all 8 damp things, 0 on the 8 dry ones, no mark on crates and rolling stone, panel binds), `surface_looks_tests.rs`.
 - `sf_weather` lib 40, `mw_weather` lib 66 passed.
 - Clippy: no warning in the touched files. `-D warnings` stops at two older findings in `sf_controller_bevy` (`way.rs:40`, `lib.rs:1172`).
+- Not run: `mw_mods` (one more file in its list of weather records): the script allows three crates an hour.
 - `sf_surface_bevy` lib 68 passed. After the merge with `claude/after`: the moss, cover, prints and look tests again, 8 passed.
 
 ## Unproven

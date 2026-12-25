@@ -18,14 +18,14 @@ const GAME_FILE: &str = "Morrowind.esm";
 const BESIDE: [&str; 5] = ["docs", "fomod", "images", "omod conversion data", "screenshots"];
 /// How many folders in each other a download may be wrapped in.
 const DEEPEST: usize = 8; // tunables: const (search depth, folders)
-/// Folders that something beside the game reads, and what a player is told of them.
-const OTHERS: [(&str, &str); 3] = [
-    ("mwse", "Not used: scripts for MWSE. What they add is missing"),
-    ("mge3", "Not used: files for MGE XE"),
-    ("distantland", "Not used: distant land for MGE XE"),
+/// Folders that something beside the game reads, what a player is told of them, and whether a mod may do little without them.
+const OTHERS: [(&str, &str, bool); 3] = [
+    ("mwse", "Not used: scripts for MWSE. What they add is missing", true),
+    ("mge3", "Not used: files for MGE XE", false),
+    ("distantland", "Not used: distant land for MGE XE", false),
 ];
 /// The same for kinds of file.
-const OTHER_FILES: [(&str, &str); 1] = [("omwscripts", "Not used: scripts for OpenMW. What they add is missing")];
+const OTHER_FILES: [(&str, &str, bool); 1] = [("omwscripts", "Not used: scripts for OpenMW. What they add is missing", false)];
 
 /// One part of a download, most often all of it.
 pub(crate) struct ModPart {
@@ -116,17 +116,17 @@ fn data_root(dir: &Path) -> Option<(PathBuf, Vec<String>)> {
     })
 }
 
-/// What in `dir` other programs than the game read, in words, with the number of files. `skip`: folders told apart.
-pub(crate) fn unused(dir: &Path, skip: &[&Path]) -> Vec<(&'static str, usize)> {
-    fn look(dir: &Path, skip: &[&Path], left: usize, out: &mut BTreeMap<&'static str, usize>) {
+/// What in `dir` other programs than the game read, in words, with the number of files and the mark of [`OTHERS`]. `skip`: folders told apart.
+pub(crate) fn unused(dir: &Path, skip: &[&Path]) -> Vec<(&'static str, usize, bool)> {
+    fn look(dir: &Path, skip: &[&Path], left: usize, out: &mut BTreeMap<(&'static str, bool), usize>) {
         let (files, folders) = entries(dir);
-        for (_, words) in OTHER_FILES.iter().flat_map(|k| files.iter().filter(|f| has_extension(f, k.0)).map(move |_| k)) {
-            *out.entry(words).or_default() += 1;
+        for (_, words, asks) in OTHER_FILES.iter().flat_map(|k| files.iter().filter(|f| has_extension(f, k.0)).map(move |_| k)) {
+            *out.entry((*words, *asks)).or_default() += 1;
         }
         for folder in folders.iter().filter(|f| left > 0 && !skip.contains(&dir.join(f).as_path())) {
             let path = dir.join(folder);
-            if let Some((_, words)) = OTHERS.iter().find(|(name, _)| folder.eq_ignore_ascii_case(name)) {
-                *out.entry(words).or_default() += count(&path);
+            if let Some((_, words, asks)) = OTHERS.iter().find(|(name, ..)| folder.eq_ignore_ascii_case(name)) {
+                *out.entry((*words, *asks)).or_default() += count(&path);
             } else if !FOLDERS.iter().any(|known| folder.eq_ignore_ascii_case(known)) {
                 look(&path, skip, left - 1, out);
             }
@@ -134,7 +134,7 @@ pub(crate) fn unused(dir: &Path, skip: &[&Path]) -> Vec<(&'static str, usize)> {
     }
     let mut out = BTreeMap::new();
     look(dir, skip, DEEPEST, &mut out);
-    out.into_iter().filter(|(_, files)| *files > 0).collect()
+    out.into_iter().filter(|(_, files)| *files > 0).map(|((words, asks), files)| (words, files, asks)).collect()
 }
 
 fn count(dir: &Path) -> usize {

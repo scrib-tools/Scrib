@@ -5,17 +5,19 @@ Kit(
     ( name: "Mounts", rows: [
       Toggle( id: "on", label: "Mounts", tunable: "mounts.enabled" ),
       Readout( id: "now", label: "Now", action: "ride-now" ),
+      Button( id: "whistle", label: "Whistle", action: "ride-whistle" ),
       Choice( id: "camera-pick", label: "Go to camera", action: "camera-go", options_from: "cameras" ),
       Slider( id: "climb", label: "Time to get on or off", tunable: "mounts.climb_s", min: 0, max: 3, step: 0.1, unit: "s" ),
       Slider( id: "hips", label: "How deep the rider sits", tunable: "mounts.hips", min: 0.2, max: 0.8, step: 0.05 ),
+      Slider( id: "call", label: "How far a whistle carries", tunable: "mounts.call_m", min: 5, max: 300, step: 5, unit: "m" ),
     ]),
   ],
   checks: [
-    ( id: "RIDE-1", look_for: "two plain block animals ahead of you. Walk to one, press Use at the prompt Ride. Push the stick to go, tap Sprint for a faster gait, Sneak for a slower one, Jump over the ditch at a trot or faster. Ride up the yellow ramp and at the edge of the grey block. Press Use again to get off. Known: the rider stands in the saddle, there is no sitting pose yet.", questions: [
+    ( id: "RIDE-1", look_for: "three plain block animals ahead of you; the big grey one is slow and kneels to let you on. Walk to one, press Use at the prompt Ride. Push the stick to go, tap Sprint for a faster gait, Sneak for a slower one, Jump over the ditch at a trot or faster. Ride up the yellow ramp and at the edge of the grey block. Press Use again to get off. Walk away and whistle: H, or on a pad hold D-pad left; it comes and waits. Known: the rider stands in the saddle, there is no sitting pose yet.", questions: [
       "Does it feel like riding an animal with weight: slow to start, wide turns when fast?",
-      "Do you get over the ditch when you jump, and does it stop by itself when you do not?",
-      "Does it always stop at the edge of the grey block, also at a gallop?",
+      "Does it jump the ditch when you ask, and else always stop by itself there and at the edge of the grey block?",
       "Do you get on and off without a jerk, beside the animal and never inside something?",
+      "Does it come when you whistle, and stop beside you without pushing you?",
     ]),
   ],
 )

@@ -43,7 +43,7 @@ fn has(model: &HumanModel) -> bool {
 
 fn made(library: &HumanLibrary, tall: f32) -> Made {
     let shape = HumanShape(vec![("quux_tall".to_owned(), tall)]);
-    make(library, Wish { model: "quux".to_owned(), shape, worn: Vec::new(), on: None, version: 0 }).unwrap()
+    make(library, Wish { model: "quux".to_owned(), shape, worn: Vec::new(), member: None, on: None, version: 0 }).unwrap()
 }
 
 #[test]
@@ -109,4 +109,16 @@ fn an_older_sliders_file_is_still_read() {
     let old = lines.join("\n");
     assert_eq!(Sliders::from_text(&old).unwrap().fits(&model), None);
     assert!(has(&folder(tmp.path(), &model, Some(&old)).model("quux").model));
+}
+
+/// A face file beside the models gives its numbers, none past its own farthest; a name never leaves the folder.
+#[test]
+fn a_found_face_is_read_by_the_name_of_its_head() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::create_dir(tmp.path().join("faces")).unwrap();
+    let text = r#"(source: "x", numbers: [("face_000", 1.5), ("face_001", -9.0)], colours: {}, size: 1.0, sure: 0.5, error: (0.0, 0.0), fits: true, farthest: 2.0, notes: [])"#;
+    std::fs::write(tmp.path().join("faces/zz old head.face.ron"), text).unwrap();
+    let library = folder(tmp.path(), &model(), None);
+    assert_eq!(library.face("zz old head").unwrap().0, [("face_000".to_owned(), 1.5), ("face_001".to_owned(), -2.0)]);
+    assert!(library.face("nobody").is_err() && library.face("../quux").is_err() && HumanLibrary::default().face("zz old head").is_err());
 }

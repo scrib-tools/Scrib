@@ -40,9 +40,17 @@ What we take from it:
 
 ## Owner
 
-- Page with three options, not answered yet: `docs/reviews/sheet-sun-glare-2026-12-25.html`. Built so far is option A; what was changed after the research
-  (the 32 places) every option needs.
-- Off in the game until the look and its cost are passed (the rule of 2026-12-21).
+- Page with three options: `docs/reviews/sheet-sun-glare-2026-12-25.html`. Answer, 2026-12-25, about 18:35, as the coordination wrote it down: "KEEP today's look; its
+  strength is an option in Options (toggle, a slider from off to strong: yes). A is not taken."
+- So the light over silhouettes (option A, `sky.sun_glare.enabled`) stays off and is no choice of the player's; its code and test scene stay.
+- Read by the agents, owner to confirm: "today's look" is the glow in the sky as the weather gives it. Options, Graphics, Extras: "Sun glare" (on) and "Sun glare
+  strength" (0 to 200 %, 100 % = today; there while the first is on).
+
+## The player's glow
+
+`sky.sun_glow.enabled` and `.strength` (`sf_sky::glare`; resource `SunGlow`) multiply the weather's `sun_glare` in the night pass (`night.rs` `prepare_frame`) and, where
+the light over silhouettes is on, there too: off is off everywhere. The rows are `ui.setting` records of the game (`base/ui/options.ron`); another game adds the same
+two records. No pass is added and none is saved: the glow is part of the night pass.
 
 ## Design
 
@@ -58,4 +66,5 @@ fades as the sun leaves the picture (Unity makes that a choice). Cost not measur
 ## Tests
 
 `sf_sky --lib glare`; `sf_sky_bevy --lib glare`, and drawn on any adapter with `-- --ignored`: a dark pole beside the sun is lit, a wall hides all
-of it, an edge that passes the disk takes the light away in small even steps; `mw_exterior_bevy --lib sun_glare`: the scene shows the sun.
+of it, an edge that passes the disk takes the light away in small even steps; `mw_exterior_bevy --lib sun_glare`: the scene shows the sun;
+`mw_rpg_bevy --lib the_sun_glare_options`: the two rows start at today's look and reach the tunables.
