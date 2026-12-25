@@ -34,11 +34,17 @@ the main menu `modern`, whose automatic background never enlarges the small vide
 - **The modern main menu:** a long line about the last save ran under its picture on windows up to 1600 px wide; it wraps before it now. The price, **new on the clip test's list**
   (`ui_theme_sizes_tests.rs` `check`): with text at 150 % and six entries of forty letters that all have a second line, the top runs off the screen. The game has one such line.
 
+**New, 2026-12-25 08:15:**
+- **The main menu is whole without a picture**: the game's name, large (`--text-name` 88 px), from the content's Fluent file (`main-menu-title` in `base/l10n`; a mod's file
+  changes it), in the modern look only; the classic one has it in its picture. A sharp picture or video of a mod still stands behind it.
+- **The hard edge in its ground is gone**: the scrim's fade was one straight line that began at 69vh; it goes out in steps now (`--menu-scrim-1` to `-3`). Measured in the
+  picture: no two neighbouring pixels of an empty row differ by more than 1 of 255.
+- **One box for every question** (`role::QUESTION`, `.sf-question` in `kit.css`: 24 px, 28rem, solid; asked by `pause` and `options`). The rules for it in `pause.css` and
+  `options.css` can go; `options.css` has another black (0, 0, 0).
+
 ## Next, in this order
-1. **#42: read its CI run** 51689617692 (9c630c435, started 07:00 Bangkok), repair what it names in one push without the mark. No READY before 13:30.
-   Its `policy` job was red by the content census (`feel.rs`): repaired, pushed with the mark so that its test jobs go on. The next push without the mark, once they have ended, shows it green.
+1. **#42**: the last push of `menu` without the mark is its next full check (`git log origin/claude/ui`): read it, repair what it names. No READY before 13:30.
    `claude/ui` moves every few minutes: merge and push at once, test after; two pushes were lost to that.
-   Then the main menu's ground: a hard vertical edge left of the middle, seen in the game too (`pictures.md`; the gradient of `.modern .sf-main-menu-scrim`). Not looked into.
 2. A row with a small picture at its start (`list_screen.rs` `picture_row` is one: move it into the kit); a large picture beside a title (asked by `magic`).
 3. The footers of the bag, the worn view and the crate draw their own hints: these cannot be clicked. `LegendKey` on a hint's root does it.
    In the crate Esc still stands far from Enter: the five hints are spread over the width (`items`).

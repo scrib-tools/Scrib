@@ -33,8 +33,6 @@ Next, in this order:
 |---|---|---|
 | climb | `compose` | "Range", "Strength", "Time" letter under letter in every state; the ">" and "+" stand on or over the window's right edge at rest, and hang out of the row at 75 % text |
 | items | `inventory`, `inventory count` | The name runs into the count ("bread (10%)" and "5"); a long name is cut |
-| tools | `hud`, `hud edit`, 1280x720 | The list under the prompt ("Bread") lies on the notices ("The bell rings", "Mind the step, it is wet.") |
-| tools | `hud edit` | "Toasts" is higher than its box |
 | menu | `main menu classic`, long | The version line is cut |
 | menu | `main menu modern` | A hard vertical edge in the dark ground, left of the middle (seen in the game too) |
 | solid, life, answers, climb | `load`, `options`, `trade`, `service list`, `list`, `craft` with fifty | Nothing says that the list goes on below. The talk has a thin mark for it now, `sf_ui_screens/src/scroll_mark.rs`: use it |

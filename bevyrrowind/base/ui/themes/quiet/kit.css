@@ -8,6 +8,8 @@
     --text-small: 17px;
     /* The one large number of a thing (an item's damage); one on a screen, never words. */
     --text-number: 72px;
+    /* The game's name in its main menu, and nothing else. */
+    --text-name: 88px;
 
     /* The ground of a full screen, the plate of a thing on it, the plate under the pointer. */
     /* Bevy mixes light, not colour values: a little white shows far more than in a browser, and so does a bright world behind. */
@@ -68,6 +70,13 @@
 
 .sf-cell {
     background-color: var(--quiet-cell);
+}
+
+/* Every question's box: room around the words, no wider than one reads, and solid (the old sheet's window leaves 8 px and is as wide as its words). */
+.sf-question {
+    padding: 24px;
+    max-width: 28rem;
+    background-color: rgb(8, 8, 12);
 }
 
 /* Behind a question. */

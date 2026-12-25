@@ -22,6 +22,8 @@
 //!   (`menu_saves.rs`, off the frame). No Credits (no credits screen yet).
 //! - **Look** (`ui.main_menu.look`, the option "Main menu style"): classic or modern, one menu, two presentations
 //!   (`sf_ui_screens` `MainMenuLook`, `theme.css` `.classic` / `.modern`). A change applies at once ([`follow_look`]).
+//! - **Name**: the modern look writes the game's name over the entries, from the content's Fluent file (`main-menu-title`),
+//!   so the menu is whole without any picture.
 //! - **Art**, in the classic look only (in the modern one every entry is text; `OpenMW`'s `ImageButton`): New game, Load, Options and Quit show
 //!   `textures/menu_<newgame|loadgame|options|exitgame>.dds` with `_over` and `_pressed` instead
 //!   of their labels when all three files are in the VFS (else the label, never an empty entry);
@@ -63,6 +65,9 @@ pub const NEW_GAME: &str = "new";
 pub const LOAD: &str = "load";
 pub const OPTIONS: &str = "options";
 pub const QUIT: &str = "quit";
+
+/// The Fluent message with the game's name.
+const TITLE: &str = "main-menu-title";
 
 /// The start has a front end, so a game can go back to it; dev runs have none.
 #[derive(Resource, Clone, Copy, Debug)]
@@ -196,8 +201,8 @@ impl MenuArt {
 }
 
 /// The menu's model: the entries in `OpenMW`'s title order, labels localized (English
-/// fallbacks), Continue and Load as `saves` offers them, art where `art` has it; the version.
-pub(crate) fn model(localizer: Option<&UiLocalizer>, saves: &Offer, art: &MenuArt) -> MainMenuModel {
+/// fallbacks), Continue and Load as `saves` offers them, art where `art` has it; the game's name as `look` has it; the version.
+pub(crate) fn model(look: MainMenuLook, localizer: Option<&UiLocalizer>, saves: &Offer, art: &MenuArt) -> MainMenuModel {
     let label = |id: &str, fallback: &str| {
         let key = format!("main-menu-{id}");
         match localizer {
@@ -218,8 +223,18 @@ pub(crate) fn model(localizer: Option<&UiLocalizer>, saves: &Offer, art: &MenuAr
         entries.extend([entry(OPTIONS, "Options"), entry(QUIT, "Quit")]);
     }
     let mut model = MainMenuModel::new(entries).with_quit(QUIT);
+    model.title_text = name(look, localizer);
     model.version = format!("Bevyrrowind {}", env!("CARGO_PKG_VERSION"));
     model
+}
+
+/// The game's name over the entries, the content's own words (`main-menu-title`): in the modern look only, the classic one
+/// has it in its picture. A content without the message shows none.
+fn name(look: MainMenuLook, localizer: Option<&UiLocalizer>) -> String {
+    match localizer {
+        Some(l) if look == MainMenuLook::Modern && l.0.has(TITLE) => l.0.format(TITLE, None).into_owned(),
+        _ => String::new(),
+    }
 }
 
 #[allow(clippy::needless_pass_by_value)] // system parameters
@@ -234,7 +249,7 @@ fn open_main_menu(
 ) {
     let saves = MenuSaves::new(look.0, storage.as_deref(), config.as_deref());
     let art = MenuArt::of(look.0, vfs.as_deref(), assets.as_deref());
-    let screen = MainMenuScreen::new(model(localizer.as_deref(), &saves.offer(None, None), &art)).with_look(look.0);
+    let screen = MainMenuScreen::new(model(look.0, localizer.as_deref(), &saves.offer(None, None), &art)).with_look(look.0);
     spawn_menu(&mut commands, screen, art, saves);
     if let Err(e) = stack.0.push(&registry.0, MAIN_MENU) {
         warn!("main menu: {e:?}");
@@ -253,6 +268,7 @@ fn spawn_menu(commands: &mut Commands, screen: MainMenuScreen, art: MenuArt, sav
 fn follow_look(
     mut commands: Commands,
     look: Res<Look>,
+    localizer: Option<Res<UiLocalizer>>,
     (vfs, assets): (Option<Res<mw_assets::SharedVfs>>, Option<Res<AssetServer>>),
     mut menus: Query<(Entity, &MainMenuScreen, &mut MenuSaves)>,
 ) {
@@ -263,6 +279,7 @@ fn follow_look(
         info!("main menu: the {} look", look.0.id());
         let art = MenuArt::of(look.0, vfs.as_deref(), assets.as_deref());
         let mut screen = screen.clone().with_look(look.0);
+        screen.model.title_text = name(look.0, localizer.as_deref());
         for entry in &mut screen.model.entries {
             entry.images = art.get(&entry.id);
         }
@@ -1213,9 +1230,14 @@ pub(crate) mod tests {
         let mut parts = app.world_mut().query::<(&Name, &BackgroundGradient)>();
         let mut gradient = |name: &str| parts.iter(app.world()).find(|(n, _)| n.as_str() == name).map_or_else(|| panic!("{name}: no gradient"), |(_, g)| g.0.clone());
         let [Gradient::Linear(scrim)] = &gradient("sf-main-menu-scrim")[..] else { panic!("the scrim is one linear gradient") };
-        assert_eq!(scrim.stops.iter().map(|s| s.point).collect::<Vec<_>>(), [Val::Vh(0.0), Val::Vh(69.0), Val::Vh(110.0)]);
-        let alpha: Vec<f32> = scrim.stops.iter().map(|s| s.color.alpha()).collect();
-        assert!((alpha[0] - 0.84).abs() < 0.01 && (alpha[1] - 0.84).abs() < 0.01 && alpha[2].abs() < 0.01, "{alpha:?}");
+        let at = |s: &ColorStop| if let Val::Vh(vh) = s.point { vh } else { panic!("in vh, as the column: {:?}", s.point) };
+        let stops: Vec<(f32, f32)> = scrim.stops.iter().map(|s| (at(s), s.color.alpha())).collect();
+        assert!(stops[..2].iter().zip([0.0, 69.0]).all(|(s, vh)| (s.0 - vh).abs() < 0.01 && (s.1 - 0.84).abs() < 0.01), "whole under the column: {stops:?}");
+        assert!(stops.last().is_some_and(|s| s.1.abs() < 0.01), "{stops:?}");
+        // It leaves the column slowly, is steepest on its way and ends slowly: a straight fade shows an edge at its start.
+        let slopes: Vec<f32> = stops[1..].windows(2).map(|s| (s[0].1 - s[1].1) / (s[1].0 - s[0].0)).collect();
+        let steepest = slopes.iter().copied().fold(0.0, f32::max);
+        assert!(slopes.iter().all(|s| *s > 0.0) && slopes[0] < steepest && slopes[slopes.len() - 1] < steepest, "{slopes:?}");
         let issues = &app.world().resource::<sf_ui_css::UiCssReport>().issues;
         assert!(issues.is_empty(), "{issues:?}");
     }
@@ -1279,7 +1301,7 @@ pub(crate) mod tests {
         let mut app = release_with_vfs(&[]);
         let screen = menu(&mut app);
         assert!(screen.model.entries.iter().all(|e| e.images.is_none()));
-        let saves = model(None, &Offer::Saves { line: String::new(), picture: None }, &MenuArt::default());
+        let saves = model(MainMenuLook::Modern, None, &Offer::Saves { line: String::new(), picture: None }, &MenuArt::default());
         assert_eq!(saves.ids(), [CONTINUE, NEW_GAME, LOAD, OPTIONS, QUIT]);
         assert!(saves.entries.iter().all(|e| e.enabled && e.images.is_none()));
     }

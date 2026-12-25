@@ -102,7 +102,7 @@ pub use keybinds::{UiRebindEvent, UiRebinder, ui_input_open};
 pub use nav::{NavRepeat, UiDefaultFocus, UiFocusable, UiNavEvent, UiOwnsFocus, held_direction};
 pub use notify::{
     MESSAGE_BOX_Z, MessageBoxAnswer, MessageBoxButton, MessageBoxConfig, MessageBoxView,
-    MessageBoxes, NotifyColors, HUD_EDGE_PERCENT, ScreenOverPlay, SubtitleStack, SubtitleView, Subtitles, TOAST_Z, ToastStack, ToastView, Toasts, UnderToasts,
+    ClearOfToasts, MessageBoxes, NotifyColors, HUD_EDGE_PERCENT, ScreenOverPlay, SubtitleStack, SubtitleView, Subtitles, TOAST_Z, ToastStack, ToastView, Toasts, UnderToasts,
 };
 pub use display::DisplaySettingsPlugin;
 pub use page::{Page, PageAim, PagePoint, PagePointer, PageSettings, PageSurface, PageSystems, Pages, UiPagePlugin};
@@ -117,7 +117,7 @@ pub use profile::{
 };
 pub use reader::{
     FragmentCtx, ReaderAction, ReaderBody, ReaderButton, ReaderEvent, ReaderFragment, ReaderLabels,
-    ReaderLayout, ReaderState, ReaderTail, RichReader, UiPart, WHEEL_LINE, fragment_tails,
+    ReaderLayout, ReaderState, ReaderTail, ReaderTailSystems, RichReader, UiPart, WHEEL_LINE, fragment_tails,
     spawn_page, spawn_paragraph,
 };
 pub use router::{
@@ -409,6 +409,7 @@ impl Plugin for UiTextPlugin {
             .add_message::<UiActionEvent>()
             .add_message::<bevy_input::mouse::MouseWheel>()
             .add_observer(reader::on_reader_button)
+            .add_systems(PostUpdate, reader::hide_tails.run_if(reader::tails_inked).in_set(ReaderTailSystems))
             .add_observer(notify::on_message_box_button)
             .configure_sets(
                 Update,
@@ -444,6 +445,15 @@ impl Plugin for UiTextPlugin {
                 )
                     .chain()
                     .in_set(UiTextSystems::Draw),
+            )
+            .add_systems(
+                Last,
+                (
+                    notify::fade_lines::<Toasts>.run_if(notify::lines_drawn::<Toasts>),
+                    notify::fade_lines::<Subtitles>.run_if(notify::lines_drawn::<Subtitles>),
+                )
+                    .chain()
+                    .before(hud_layout::HudFadeSystems),
             );
     }
 }
