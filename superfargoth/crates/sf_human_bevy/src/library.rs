@@ -7,12 +7,12 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use bevy_ecs::prelude::*;
 use bevy_log::warn;
 use sf_human::fit::{BoundGarment, Garment, Wardrobe, bind};
-use sf_human::{HumanLook, HumanModel, JointMap, ModelError, sample};
+use sf_human::{HumanLook, HumanModel, JointMap, ModelError, Parts, sample};
 
 /// The model that is always there ([`sample::made_up`]).
 pub const MADE_UP: &str = "made-up";
 
-/// A model from the folder, read once by whichever build needs it first; or why it could not be.
+/// A model with its parts named, made ready once by whichever build needs it first; or why it could not be.
 type Slot = Arc<OnceLock<Result<Arc<HumanModel>, String>>>;
 
 /// A garment tied to a model, by the names of both, made by whichever build needs it first.
@@ -25,6 +25,7 @@ pub struct HumanLibrary {
     look: Arc<HumanLook>,
     wardrobe: Arc<Wardrobe>,
     joints: Arc<JointMap>,
+    parts: Arc<Parts>,
     /// Garments a game hands over, before the wardrobe's.
     garments: HashMap<String, Arc<Garment>>,
     tied: Arc<Mutex<HashMap<(String, String), Tied>>>,
@@ -58,7 +59,11 @@ impl HumanLibrary {
             warn!("the joints of humans: {e}");
             JointMap::default()
         });
-        Self { look: Arc::new(look), wardrobe: Arc::new(wardrobe), joints: Arc::new(joints), garments: HashMap::new(), tied: Arc::default(), given: HashMap::from([(MADE_UP.to_owned(), Arc::new(sample::made_up()))]), folder: None, read: Arc::default(), version: 0 }
+        let parts = Parts::framework().unwrap_or_else(|e| {
+            warn!("the parts of humans: {e}");
+            Parts::default()
+        });
+        Self { look: Arc::new(look), wardrobe: Arc::new(wardrobe), parts: Arc::new(parts), joints: Arc::new(joints), garments: HashMap::new(), tied: Arc::default(), given: HashMap::from([(MADE_UP.to_owned(), Arc::new(sample::made_up()))]), folder: None, read: Arc::default(), version: 0 }
     }
 
     #[must_use]
@@ -95,6 +100,14 @@ impl HumanLibrary {
         self.version += 1;
     }
 
+    /// Which joints make which part of a body, in place of the framework's own, as the host read it through its VFS.
+    pub fn set_parts(&mut self, parts: Parts) {
+        self.parts = Arc::new(parts);
+        self.read = Arc::default();
+        self.tied = Arc::default();
+        self.version += 1;
+    }
+
     /// A garment under its own name, before one of the wardrobe that has it.
     pub fn insert_garment(&mut self, garment: Garment) {
         self.garments.insert(garment.name.clone(), Arc::new(garment));
@@ -118,6 +131,10 @@ impl HumanLibrary {
     /// A model under its own name, in place of one that has it.
     pub fn insert(&mut self, model: HumanModel) -> Result<(), ModelError> {
         model.check()?;
+        // The others stay read. A map of its own: a build that still runs has the old one.
+        let mut read = self.read.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        read.remove(&model.name);
+        self.read = Arc::new(Mutex::new(read));
         self.given.insert(model.name.clone(), Arc::new(model));
         self.tied = Arc::default();
         self.version += 1;
@@ -134,20 +151,29 @@ impl HumanLibrary {
 
     /// The model called `name`, read from the folder when it must be (so off the frame). One that is not there: the made-up human, and why.
     pub(crate) fn model(&self, name: &str) -> (Arc<HumanModel>, Option<String>) {
-        if let Some(model) = self.given.get(name) {
-            return (Arc::clone(model), None);
-        }
-        let slot = Arc::clone(self.read.lock().unwrap_or_else(PoisonError::into_inner).entry(name.to_owned()).or_default());
-        match slot.get_or_init(|| self.load(name)) {
-            Ok(model) => (Arc::clone(model), None),
+        match self.ready(name) {
+            Ok(model) => (model, None),
             Err(why) => {
-                let stand_in = self.given.get(MADE_UP).cloned().unwrap_or_else(|| Arc::new(sample::made_up()));
+                let stand_in = self.ready(MADE_UP).unwrap_or_else(|_| Arc::new(sample::made_up()));
                 (stand_in, Some(format!("human model {name:?}: {why}; the made-up one is shown")))
             }
         }
     }
 
-    fn load(&self, name: &str) -> Result<Arc<HumanModel>, String> {
+    fn ready(&self, name: &str) -> Result<Arc<HumanModel>, String> {
+        let slot = Arc::clone(self.read.lock().unwrap_or_else(PoisonError::into_inner).entry(name.to_owned()).or_default());
+        slot.get_or_init(|| {
+            let mut model = match self.given.get(name) {
+                Some(given) => HumanModel::clone(given),
+                None => self.load(name)?,
+            };
+            model.add_parts(&self.parts);
+            Ok(Arc::new(model))
+        })
+        .clone()
+    }
+
+    fn load(&self, name: &str) -> Result<HumanModel, String> {
         let folder = self.folder.as_ref().ok_or("no folder of human models is set")?;
         // A name from a level or a save stays inside the folder.
         let plain = Path::new(name).components().all(|c| matches!(c, Component::Normal(_)));
@@ -156,6 +182,6 @@ impl HumanLibrary {
         }
         let path = folder.join(format!("{name}.sfhuman"));
         let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        HumanModel::from_bytes(&bytes).map(Arc::new).map_err(|e| format!("{}: {e}", path.display()))
+        HumanModel::from_bytes(&bytes).map_err(|e| format!("{}: {e}", path.display()))
     }
 }

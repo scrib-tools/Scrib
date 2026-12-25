@@ -24,6 +24,9 @@ pub struct HumanPlace {
     /// What the face does when the level opens: weights of expressions by name.
     #[serde(default)]
     pub face: Vec<(String, f32)>,
+    /// The host's names of what is worn. Empty: nothing.
+    #[serde(default)]
+    pub worn: Vec<String>,
 }
 
 impl HumanPlace {
@@ -35,6 +38,8 @@ impl HumanPlace {
             Some(format!("human {:?}: does has no name", self.model))
         } else if !(self.at.is_finite() && self.yaw.is_finite()) {
             Some(format!("human {:?}: position or yaw not finite", self.model))
+        } else if self.worn.iter().any(|w| w.trim().is_empty()) {
+            Some(format!("human {:?}: a garment without a name", self.model))
         } else {
             weights.find(|(name, w)| name.trim().is_empty() || !w.is_finite()).map(|(name, w)| format!("human {:?}: weight {name:?} {w}: needs a name and a finite number", self.model))
         }
