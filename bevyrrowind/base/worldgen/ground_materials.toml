@@ -1,0 +1,25 @@
+# Which of Morrowind's land textures (LTEX records, any case) stands for a material of a made-up world's ground (`view world:<folder>`): the first
+# one the bake has. A material without a row, or without a record that is there, shows its own colour. Read by
+# `mw_worldgen::ground_materials`; the materials are the worlds' (`superfargoth/base/framework/worldgen/worlds/*.materials.toml`). A mod's own
+# `worldgen/ground_materials.toml` replaces this file. `[world."<name>"]` rows come before `[all]`.
+#
+# The records are those this repository names elsewhere (`geology.toml`, `data/groundcover.ron`); which suits which material is a Guess.
+
+[all]
+"stony scrub" = ["wg_rockyscrub"]
+"grey rock" = ["wg_rock"]
+"scree" = ["wg_rockydirt"]
+"river gravel" = ["ac_darkgravel", "wg_rockydirt"]
+"trodden earth" = ["AI_Grass_Dirt", "tx_bc_dirt.tga"]
+"ploughed soil" = ["tx_bc_mud.tga", "tx_bc_dirt.tga"]
+"meadow" = ["AI_Grass", "GL_Grass_01"]
+"dry meadow" = ["GL_Grass_01"]
+"forest floor" = ["AC_dirt_grass_01", "GL_Dirt_Grass_01"]
+"moss" = ["Tx_BC_moss.tga"]
+"heath" = ["AC_dirt_grass_02", "wg_rockyscrub"]
+
+[world."Ashmother Isle"]
+"lava rock" = ["ma_lavarock", "ac_darkstone01"]
+"cinders" = ["ac_darkgravel"]
+"pale ash" = ["al_ash_01"]
+"black sand" = ["al_ash_02"]
