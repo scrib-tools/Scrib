@@ -18,7 +18,7 @@ Bevy, Rapier: nothing. `sf_ragdoll::react` settles a body (0.5 s under 0.2 m/s, 
 frame for a clip: kept. The clips exist (`getup.*`, `sources.ron`) and the humanoid graph chooses among them by its `get_up` number; only Delirium set it.
 
 ## Design
-- **Time down**, from lying still: `least + per_100ns x blow / 100`, at most `most`, times 1 +- `variation` by the person, so a crowd doesn't rise as one.
+- **Time down** (owner: none, up at once; the numbers below are for a game that wants more), from lying still: `least + per_100ns x blow / 100`, at most `most`, times 1 +- `variation` by the person, so a crowd doesn't rise as one.
 - **Ways up** come from the graph file: every transition that waits for the down flag to clear, into a clip that plays once. One with `Equals(choice, n)` is way `n`; one
   without is the plain way, `0`, and comes first. One more way up needs: a state in the graph file and its clip.
 - **Pick:** the way whose first pose has the pelvis tilted most like the body's (heading doesn't count: the frame turns). The first wins within `first_margin_deg`.
@@ -32,4 +32,5 @@ frame for a clip: kept. The clips exist (`getup.*`, `sources.ron`) and the human
 `body.down.enabled` (off), `.least_s`, `.per_100ns_s`, `.most_s`, `.variation`, `.first_margin_deg`: `Guess`.
 
 ## Owner
-Page: `docs/reviews/sheet-knockdown-2026-12-25.html`, not answered. The options are values of the same tunables.
+Page: `docs/reviews/sheet-knockdown-2026-12-25.html`. Answer, 2026-12-25 evening: B, quick: up again at once, not by the blow (`least_s` and `per_100ns_s` 0, the defaults).
+Rolling away while down: yes (not built: the player's knockdown is combat's move).
