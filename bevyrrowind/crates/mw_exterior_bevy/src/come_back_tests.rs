@@ -89,7 +89,6 @@ pub(crate) fn content_game(root: &Path, extra: impl FnOnce(&mut App)) -> App {
             .insert_resource(CreatedRecords::new(db.clone()))
             .init_resource::<WorldWeather>()
             .init_resource::<WorldSurface>()
-            .init_resource::<sf_wildlife_bevy::WildlifeLosses>()
             .insert_resource(WeatherRecords(Arc::default()))
             .init_resource::<AiDirectives>()
             .init_resource::<AiRuns>()
@@ -256,10 +255,6 @@ pub(crate) fn play(app: &mut App) {
     // `sf/clock`, `sf/weather`.
     w.resource_mut::<GameClock>().now = GameInstant(3 * 86_400_000 + 64_800_000);
     w.resource_mut::<SaveSession>().sim_tick = 4321;
-
-    // `sf/wildlife`: one of a herd was killed an hour ago.
-    w.resource_mut::<sf_wildlife_bevy::WildlifeLosses>().0.lose(valley().as_str(), 7, 3 * 86_400_000 + 61_200_000);
-
     let mut weather = w.resource_mut::<WorldWeather>();
     weather.0.seed = 0xBEEF;
     assert!(mw_weather::script::change_weather(&mut weather.0, "Mill Valley", 4, 30.5));
