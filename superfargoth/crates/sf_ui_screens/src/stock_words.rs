@@ -313,6 +313,7 @@ stock_words!(StartLabels {
     add_mods_note: "start-add-mods-note",
     no_mod_there: "start-no-mod-there",
     mods_there: "start-mods-there",
+    mods_refused: "start-mods-refused",
     mods_unread: "start-mods-unread",
     mods_not_saved: "start-mods-not-saved",
     folder_shut: "start-folder-shut",

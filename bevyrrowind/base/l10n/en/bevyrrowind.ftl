@@ -1324,6 +1324,7 @@ start-mod-loses = Some files replaced by: { $mods }
 start-add-mods-note = Choose a mod's folder, a folder of mods, or a zip or 7z file. They are copied to the mods folder.
 start-no-mod-there = No mod in this folder
 start-mods-there = Already in the mods folder: { $mods }
+start-mods-refused = Could not add from the mods folder: { $words }
 start-mods-unread = Could not read the mod list: { $words }
 start-mods-no-game = choose the Morrowind folder first
 start-mods-not-saved = Mods not saved: { $words }

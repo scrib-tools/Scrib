@@ -127,7 +127,8 @@ impl Harbour {
         let read = move |_: &Folders| {
             reads.fetch_add(1, SeqCst);
             let profile = if file.exists() { Profile::load(&file).map_err(|e| e.to_string())? } else { Profile::new("quay", []) };
-            Ok((ModRepository::scan(std::slice::from_ref(&folder), &[]), profile))
+            let refused = sf_mods::add_archives(&folder, &[]);
+            Ok(InstalledMods { repo: ModRepository::scan(std::slice::from_ref(&folder), &[]), profile, refused })
         };
         let into = self.at("user/mods");
         let add = move |_: &Folders, folder: &Path| sf_mods::add_mods(folder, &into, &[]).map_err(|e| e.to_string());
@@ -483,4 +484,13 @@ fn a_ready_part_is_prepared_again_on_its_row_and_no_row_asks_while_it_runs() {
     until(&mut ui, root, |m| m.play && m.run.is_none());
     assert_eq!((states(&ui, root), harbour.runs.load(SeqCst)), (vec![PartState::Ready; 2], 1));
     assert!(again(&ui, "knots") && again(&ui, "tar"));
+}
+
+#[test]
+fn an_archive_in_the_mods_folder_that_cannot_be_added_is_told() {
+    let quay = Harbour::new();
+    fs::write(quay.at("user/mods/Net.rar"), b"Rar!").unwrap();
+    let (ui, root) = quay.ready();
+    let trouble = page(&ui, root).model.trouble.clone().unwrap_or_default();
+    assert!(trouble.contains("Net.rar"), "{trouble:?}");
 }
