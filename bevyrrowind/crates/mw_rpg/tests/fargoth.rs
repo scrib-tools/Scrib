@@ -739,7 +739,8 @@ fn synthetic_ring_quest() {
             ResultEffect::PlaySound(id("item ring up")),
             ResultEffect::MessageBox {
                 text: "Disposition +50".into(),
-                buttons: vec![]
+                buttons: vec![],
+                asker: None,
             }
         ]
     );

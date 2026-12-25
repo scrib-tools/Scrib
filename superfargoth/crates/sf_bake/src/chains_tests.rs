@@ -13,9 +13,9 @@ fn six(limit: usize, burst: bool) -> (thread::Result<Vec<usize>>, Vec<String>, u
         Chain::new(name, after, move || {
             log.lock().unwrap().push(format!("{name} starts"));
             most.fetch_max(now.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
-            // The first chain stays until another ran beside it: on a busy machine the second thread may start late.
-            let until = Instant::now() + Duration::from_secs(10);
-            while limit > 1 && i == 0 && most.load(Ordering::SeqCst) < 2 && Instant::now() < until {
+            // Another chain is free beside the first: a slow machine gets the time to begin it, a runner that never does fails.
+            let begun = Instant::now();
+            while name == "a" && limit > 1 && most.load(Ordering::SeqCst) < 2 && begun.elapsed() < Duration::from_secs(20) {
                 thread::sleep(Duration::from_millis(1));
             }
             thread::sleep(Duration::from_millis(5 * (6 - i as u64)));

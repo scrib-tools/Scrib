@@ -16,7 +16,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_log::warn;
-use mw_effects::{EnchantTrigger, MwEffects, MwEnchantment, effect_label, flag};
+use mw_effects::{EnchantTrigger, FOOT_M, MagnitudeUnit, MwEffects, MwEnchantment, effect_label, flag, magnitude_unit};
 use mw_game_core::player::HOST_KEY;
 use sf_effects_bevy::sf_effects::page::{BookSection, ItemUse, Listed, arrange};
 use sf_effects_bevy::sf_effects::{ArgRef, CastFailReason, CastPlan, EffectDef, EffectEntry, EffectKey, EffectTable, Range, SourceClass, SourceDef, SourceTable};
@@ -219,6 +219,18 @@ pub(crate) fn number(v: f32) -> FluentValue<'static> {
     FluentValue::from((f64::from(v) * 10.0).round() / 10.0)
 }
 
+/// How strong an effect is, in its own unit; `low` under `high`: a range.
+pub(crate) fn magnitude_text(l: Option<&Localizer>, unit: MagnitudeUnit, low: f32, high: f32) -> String {
+    let (one, range, scale) = match unit {
+        MagnitudeUnit::Points => ("magic-effect-points", "magic-effect-range-points", 1.0),
+        MagnitudeUnit::Percent => ("magic-effect-percent", "magic-effect-range-percent", 1.0),
+        MagnitudeUnit::Feet => ("magic-effect-metres", "magic-effect-range-metres", FOOT_M),
+        MagnitudeUnit::Levels => ("magic-effect-levels", "magic-effect-range-levels", 1.0),
+        MagnitudeUnit::TimesIntelligence => ("magic-effect-times-int", "magic-effect-range-times-int", 0.1),
+    };
+    if low < high { say(l, range, &[("low", number(low * scale)), ("high", number(high * scale))]) } else { say(l, one, &[("points", number(high * scale))]) }
+}
+
 /// The charge `left` of `full`. Rounded down: one short of a use reads as short of it.
 pub(crate) fn charge_text(l: Option<&Localizer>, left: f32, full: f32) -> String {
     let whole = |v: f32| FluentValue::from(f64::from(v.floor()));
@@ -414,11 +426,7 @@ impl Page<'_> {
         let mut parts = vec![name];
         let (low, high) = e.magnitude;
         if has(flag::NO_MAGNITUDE) && high > 0.0 {
-            parts.push(if low < high {
-                say(self.l, "magic-effect-range-points", &[("low", number(low)), ("high", number(high))])
-            } else {
-                say(self.l, "magic-effect-points", &[("points", number(high))])
-            });
+            parts.push(magnitude_text(self.l, info.map_or_else(MagnitudeUnit::default, |i| magnitude_unit(i.index)), low, high));
         }
         if worn {
             return parts.join(", ");

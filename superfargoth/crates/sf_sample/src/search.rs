@@ -73,14 +73,13 @@ impl Games {
 }
 
 impl Loot {
+    /// Also what is odd in the lists, but stops nothing.
+    ///
     /// # Errors
     /// A list names what is not there or asks for what the sample does not know; the message names it.
-    pub fn read(records: &RecordDb, known: &Known) -> Result<Self, String> {
+    pub fn read(records: &RecordDb, known: &Known) -> Result<(Self, Vec<String>), String> {
         let (tables, issues) = LootTables::build(records, |id| known.items.0.contains_key(id), &NoResolver);
         let (told, wrong): (Vec<_>, Vec<_>) = issues.iter().partition(|i| i.harmless);
-        for issue in told {
-            warn!("{issue}");
-        }
         if !wrong.is_empty() {
             return Err(wrong.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n"));
         }
@@ -95,7 +94,7 @@ impl Loot {
                 return Err(format!("{id}: `loot` names no list: `{}`", search.loot));
             }
         }
-        Ok(Self { containers, tables })
+        Ok((Self { containers, tables }, told.iter().map(ToString::to_string).collect()))
     }
 }
 

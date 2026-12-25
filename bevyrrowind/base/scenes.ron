@@ -1090,7 +1090,7 @@
             hour: 10.0,
             kit: "world-walk",
             flags: ["--weather", "clear"],
-            description: "A world made from one text recipe and a seed (Skerry Sound, a made-up fjord coast), on foot from its start: its own rocks, trees, shrubs and ground plants; the plants are plain stand-ins. Bake it first: `cargo run --release -p sf_worldgen --bin scrib-worldgen -- world superfargoth/base/framework/worldgen/worlds/skerry_sound.world.toml --out target/worldgen/skerry_sound` (a few minutes); panel (Insert): density and one switch per layer",
+            description: "A world made from one text recipe and a seed (Skerry Sound, a made-up fjord coast), on foot from its start: its own rocks, trees, shrubs and ground plants; broadleaf trees, tall shrubs and some of the rocks are Morrowind's own models (`worldgen/scatter_models.toml`), the other plants plain stand-ins. Bake it first: `cargo run --release -p sf_worldgen --bin scrib-worldgen -- world superfargoth/base/framework/worldgen/worlds/skerry_sound.world.toml --out target/worldgen/skerry_sound` (a few minutes); panel (Insert): density and one switch per layer",
             look_for: "you stand on dry ground and can walk away from it; trees in groups with open ground between, rocks of many sizes and more of them under cliffs, nothing in water or floating; trunks and rocks stop you",
             checks: ["WG-G1"],
         ),

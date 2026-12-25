@@ -10,6 +10,7 @@ pub mod ai_concerns;
 pub mod ai_places;
 pub mod ai_schedules;
 mod catalog_warm;
+mod console_names;
 mod crash_report;
 pub mod exposure;
 pub mod exterior;
@@ -49,6 +50,8 @@ mod come_back_tests;
 mod hud_edit_reach_tests;
 #[cfg(test)]
 mod fixed_schedule_tests;
+#[cfg(test)]
+mod still_world_tests;
 #[cfg(test)]
 mod long_life_tests;
 #[cfg(test)]

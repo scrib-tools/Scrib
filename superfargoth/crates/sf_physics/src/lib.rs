@@ -45,7 +45,7 @@ pub use pontoons::{Pontoon, PontoonParams};
 pub use probe::PhysicsProbe;
 pub use cook::{BodyShape, BodySource, FitSettings, PartShape, ShapePart};
 pub use ride::Place;
-pub use shape::{HeightShape, MeshShape, ShapeRef};
+pub use shape::{BuiltShape, HeightShape, MeshShape, ShapeRef};
 
 #[cfg(feature = "bake")]
 pub mod steps;

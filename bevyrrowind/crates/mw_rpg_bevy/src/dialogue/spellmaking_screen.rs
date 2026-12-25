@@ -14,6 +14,7 @@ use sf_ui_screens::{ComposeScreen, ComposeScreenEvent, ScreenSystems};
 use super::Rpg;
 use super::spellmaking::{Maker, SpellmakingRequest, apply_requests, asks, model, open};
 use crate::effects::MwEffectsRes;
+use crate::window_work::WindowWork;
 
 /// The screen's id.
 pub const SPELLMAKING: &str = "spellmaking";
@@ -26,8 +27,8 @@ pub(super) fn add(app: &mut App) {
     app.add_systems(
         Update,
         (
-            forward.after(ScreenSystems::Input).before(apply_requests),
-            (follow, refresh).chain().after(open).after(apply_requests).before(ScreenSystems::Sync),
+            forward.after(ScreenSystems::Input).before(apply_requests).in_set(WindowWork::SpellRequests),
+            (follow, refresh).chain().after(open).after(apply_requests).before(ScreenSystems::Sync).in_set(WindowWork::Spellmaking),
         )
             .run_if(ready),
     );

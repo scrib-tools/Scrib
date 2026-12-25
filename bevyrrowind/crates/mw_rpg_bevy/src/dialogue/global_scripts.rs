@@ -41,7 +41,10 @@ use bevy_ecs::system::SystemParam;
 use bevy_log::prelude::*;
 use bevy_time::Time;
 use mw_script::InstanceHost as _;
-use mw_rpg::{ActivationFlags, GameView, NoSheets, ResultEffect, ScriptHost, ScriptReports, Target, UseRule, UseVerb, WorldEnv};
+use mw_rpg::{
+    ActivationFlags, AnswerRule, Asker, GameView, NoSheets, Question, ResultEffect, ScriptHost, ScriptQuestions, ScriptReports, Target,
+    UnreadAnswer, UseRule, UseVerb, WorldEnv,
+};
 use mw_script::ast::VarType;
 use mw_script::{
     FunctionTable, GlobalInstances, GlobalsSnapshot, Interpreter, LoadReport, LocalInstances, LocalKey, LocalsSnapshot,
@@ -49,6 +52,7 @@ use mw_script::{
 };
 use serde::{Deserialize, Serialize};
 use mw_walkers_bevy::follow_doors::StaysOutside;
+use sf_diag_bevy::{DiagCounters, sf_diag::unit};
 use sf_records::RecordId;
 use sf_rpg::{ActorKey, ConversationCtx, PlayerId};
 use sf_tunables_bevy::TunablesAppExt as _;
@@ -266,6 +270,11 @@ pub struct GlobalScripts {
     moved: HashMap<u128, (RegionCell, [f64; 3])>,
     /// The uses the placements' scripts answer ([`super::script_uses`]); not saved.
     uses: ActivationFlags,
+    /// What the scripts asked the player and the answers they have not read ([`super::questions`]). A save section of its own
+    /// ([`Self::unanswered_questions`]), not [`ScriptsSave`]'s.
+    pub(super) questions: ScriptQuestions,
+    /// Scripts that read answers but never ask with buttons ([`mw_rpg::questions::listens`]).
+    listeners: HashSet<String>,
     /// `mw.script.rest`: scripts whose reads did not change are skipped ([`mw_rpg::ScriptHost::with_rest`]).
     rest: bool,
     /// Moves whenever something a resting script read may have changed; not saved.
@@ -274,6 +283,8 @@ pub struct GlobalScripts {
     undisturbed: bool,
     /// Scripts the last tick ran.
     runs: usize,
+    /// See [`Self::rested`].
+    rested: usize,
     /// What the last tick applied, in order.
     #[cfg(test)]
     pub(super) last_ops: String,
@@ -302,6 +313,7 @@ impl GlobalScripts {
         let mut declared = HashMap::new();
         let mut missing = HashMap::new();
         let mut named = HashSet::new();
+        let mut listeners = HashSet::new();
         {
             let view = View { c: &rpg.content, s: &rpg.state, g: &rpg.script_locals, sheets: &NoSheets };
             let env = WorldEnv(&view);
@@ -315,6 +327,9 @@ impl GlobalScripts {
                 }
                 if let Some(script) = set.get(key.as_str()) {
                     names_in(script, &mut named);
+                    if mw_rpg::questions::listens(script, table) {
+                        listeners.insert(key.as_str().to_lowercase());
+                    }
                 }
                 declared.insert(key.as_str().to_lowercase(), locals.unwrap_or_default());
             }
@@ -345,10 +360,13 @@ impl GlobalScripts {
             moved: HashMap::new(),
             player: None,
             uses: ActivationFlags::default(),
+            questions: ScriptQuestions::default(),
+            listeners,
             rest: mw_script::REST.default_value(),
             version: 0,
             undisturbed: false,
             runs: 0,
+            rested: 0,
             #[cfg(test)]
             last_ops: String::new(),
             missing,
@@ -364,6 +382,7 @@ impl GlobalScripts {
         self.instances = start_list(&self.set, rpg);
         self.locals.clear();
         self.uses.clear();
+        self.forget_questions(rpg);
         rpg.script_uses = ScriptUses::default();
         self.load_reports.clear();
         self.local_load_reports.clear();
@@ -424,6 +443,7 @@ impl GlobalScripts {
         self.local_load_reports = local_reports;
         self.last_centre = None;
         self.uses.clear();
+        self.forget_questions(rpg);
         rpg.script_uses = ScriptUses::default();
         rpg.script_locals.writes.clear();
         rpg.script_locals.objects.writes.clear();
@@ -474,6 +494,45 @@ impl GlobalScripts {
         answers
     }
 
+    /// Every question is the old game's; the boxes go with the load ([`sf_ui_bevy::MessageBoxes::clear`]).
+    fn forget_questions(&mut self, rpg: &mut Rpg) {
+        self.questions.clear();
+        rpg.events.retain(|e| !matches!(e, ResultEffect::MessageBox { buttons, .. } if !buttons.is_empty()));
+    }
+
+    /// Button `index` was chosen on the box `shown`: its asker, asleep or not, reads it in the next tick.
+    pub(super) fn answer(&mut self, shown: u64, index: usize) {
+        let heard = self.questions.answer(shown, index);
+        self.version += u64::from(heard);
+    }
+
+    /// The questions a save keeps, in the order they were asked: those somebody still waits to hear the answer to.
+    #[must_use]
+    pub fn unanswered_questions(&self) -> Vec<(Option<Asker>, Question)> {
+        self.questions.unanswered().map(|o| (o.asker.clone(), o.question.clone())).collect()
+    }
+
+    /// The answers a save keeps: those nobody read yet.
+    #[must_use]
+    pub fn unread_answers(&self) -> Vec<UnreadAnswer> {
+        self.questions.answers().to_vec()
+    }
+
+    /// The questions a save keeps for a build that runs their scripts whole ([`ScriptQuestions::kept`]).
+    #[must_use]
+    pub fn kept_questions(&self) -> Vec<(Asker, Question)> {
+        self.questions.kept().to_vec()
+    }
+
+    /// A save's [`Self::unanswered_questions`], [`Self::unread_answers`] and [`Self::kept_questions`], after [`Self::load`]:
+    /// the boxes come up in the next frame, the answers are read in the next tick, which also asks the kept ones again whose
+    /// scripts run whole now. What a script asked that did not come back is dropped.
+    pub fn restore_questions(&mut self, open: Vec<(Option<Asker>, Question)>, answers: Vec<UnreadAnswer>, kept: Vec<(Asker, Question)>) {
+        let (globals, locals) = (&self.instances, &self.locals);
+        self.questions.restore(open, answers, kept, |asker| hears(globals, locals, asker));
+        self.version += u64::from(!self.questions.answers().is_empty());
+    }
+
     /// Nobody but [`Self::tick`] changed the [`Rpg`] since the last one: for the next tick only, scripts may rest over it.
     /// Unless it is said, every script runs.
     pub fn set_undisturbed(&mut self) {
@@ -483,6 +542,11 @@ impl GlobalScripts {
     /// How many scripts the last [`Self::tick`] ran; the others rested or were stopped.
     pub fn runs(&self) -> usize {
         self.runs
+    }
+
+    /// How many running scripts the last [`Self::tick`] left asleep.
+    pub fn rested(&self) -> usize {
+        self.rested
     }
 
     /// The player's position (engine metres; `None`: unknown), what the next [`Self::tick`]'s
@@ -540,7 +604,19 @@ impl GlobalScripts {
         for report in self.locals.sync(&self.set, self.centre.as_ref()) {
             warn!("local scripts: restore {report}");
         }
-        for key in self.locals.take_fresh() {
+        let fresh = self.locals.take_fresh();
+        // Another script than the one that was saved under this key (a load under other content) did not ask its questions.
+        let gone = &self.locals.gone;
+        self.questions.retain(|asker| !matches!(asker, Asker::Local(key) if fresh.contains(key) || gone.contains(key)));
+        let (locals, missing) = (&self.locals, &self.missing);
+        self.questions.ask_kept(|asker| {
+            let script = match asker {
+                Asker::Global(id) => Some(id.as_str()),
+                Asker::Local(key) => locals.script(*key),
+            };
+            script.is_some_and(|script| !missing.contains_key(script))
+        });
+        for key in fresh {
             let LocalKey::Placement(placement) = key else { continue };
             for (name, value) in take_seeds(rpg, placement) {
                 self.locals.instances.set_local(&self.set, key, &name, value);
@@ -565,14 +641,18 @@ impl GlobalScripts {
                 let blocked = missing.get(script).filter(|_| class != UseClass::Activator).map(String::as_str);
                 UseRule { blocked, always: class == UseClass::Holder }
             };
-            let mut host =
-                ScriptHost::new(game, &mut self.reports).with_ref_bases(&bases).with_uses(&mut self.uses, &rule);
+            let listeners = &self.listeners;
+            let answers = |script: &str| AnswerRule { barred: missing.get(script).map(String::as_str), listens: listeners.contains(script) };
+            let mut host = ScriptHost::new(game, &mut self.reports)
+                .with_ref_bases(&bases)
+                .with_uses(&mut self.uses, &rule)
+                .with_questions(&mut self.questions, &answers);
             if self.rest {
                 host = host.with_rest(self.version);
             }
             locals.tick(&self.set, &self.interp, &mut self.instances, &mut host);
             self.instances.tick(&self.set, &self.interp, &mut host);
-            self.runs = host.runs();
+            (self.runs, self.rested) = (host.runs(), host.rested());
             moved = host.version().is_some_and(|v| v != self.version);
             self.version = host.version().unwrap_or(self.version);
             host.into_ops()
@@ -588,9 +668,21 @@ impl GlobalScripts {
             self.last_ops = format!("{ops:?}");
         }
         for op in ops {
+            // A script's own question waits for the screen here, beside its answer, not among the events.
+            let op = match op {
+                ResultEffect::MessageBox { text, buttons, asker: Some(asker) } => {
+                    let text = rpg.text_for(ctx.player, &text, sheets);
+                    self.questions.pose(Some(asker), Question { text, buttons });
+                    continue;
+                }
+                op => op,
+            };
             // Journal and topic events reach the journal screen on its next change check.
             let _ = rpg.apply(None, &ctx, op, sheets);
         }
+        let (globals, locals) = (&self.instances, &self.locals);
+        self.questions.retain(|asker| hears(globals, locals, asker));
+        self.questions.end_tick();
         self.take_writes(rpg);
         self.publish(rpg, false);
         self.log_reports();
@@ -646,6 +738,14 @@ impl GlobalScripts {
                 warn!("{line}");
             }
         }
+    }
+}
+
+/// Whether `asker` still runs, so that an answer finds it: out of the region it waits, a failed one does not.
+fn hears(globals: &GlobalInstances, locals: &LocalScripts, asker: &Asker) -> bool {
+    match asker {
+        Asker::Global(id) => globals.is_running(id),
+        Asker::Local(key) => locals.instances.get(*key).map_or_else(|| locals.has(*key), |i| !i.paused),
     }
 }
 
@@ -757,12 +857,15 @@ struct ScriptWorld<'w, 's> {
 }
 
 /// `Rpg` counts as changed only when the scripts changed what its followers read: they run in every tick.
+/// While something reads the counters: the gauges `mwscript/ran` and `mwscript/slept`, running scripts of the frame's
+/// last tick.
 fn tick_global_scripts(
     mut rpg: ResMut<Rpg>,
     mut scripts: ResMut<GlobalScripts>,
     region: Res<ScriptRegion>,
     sheets: DialogueSheets,
     world: ScriptWorld,
+    counters: Option<Res<DiagCounters>>,
 ) {
     if !rpg.is_changed() {
         scripts.set_undisturbed();
@@ -776,6 +879,12 @@ fn tick_global_scripts(
     scripts.set_player_position(region.player);
     if scripts.tick(rpg.bypass_change_detection(), &sheets) {
         rpg.set_changed();
+    }
+    if let Some(counters) = counters {
+        #[expect(clippy::cast_precision_loss, reason = "gauges; exact below 2^53")]
+        let set = |name: &str, n: usize| counters.set_named(name, unit::COUNT, n as f64);
+        set("mwscript/ran", scripts.runs());
+        set("mwscript/slept", scripts.rested());
     }
 }
 

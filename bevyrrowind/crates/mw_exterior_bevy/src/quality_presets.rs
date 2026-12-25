@@ -28,6 +28,7 @@ use std::collections::BTreeMap;
 use bevy::log::warn;
 use bevy::pbr::{DepthOnlyMaterialSettings, SkinUploadSettings};
 use bevy::prelude::*;
+use mw_boot_bevy::hot_reload::{LiveRecords, RecordsChanged};
 use mw_devtools_bevy::perf::{Off, Part};
 use sf_console_bevy::sf_console::{ArgKind, CommandSpec, Param};
 use sf_records::RecordDb;
@@ -35,7 +36,7 @@ use sf_sky_bevy::quality as q;
 use sf_tunables_bevy::overrides::{OverrideSet, apply_overrides};
 use sf_tunables_bevy::sf_tunables::presets::{self as tp, MergedPresets, MergedValue, PresetBook, PresetRecord};
 use sf_tunables_bevy::sf_tunables::Def;
-use sf_tunables_bevy::{Presets, SetBy, Tunables, TunablesAppExt, Value};
+use sf_tunables_bevy::{Presets, SetBy, TunableSystems, Tunables, TunablesAppExt, Value};
 use sf_texture_bevy::sf_texture::stream as texture_stream;
 
 pub use mw_environment_bevy::quality_tunables::{BIND_GROUP_WALK_ONCE, MEMORY_BLOCK_MIB, STAGING_IN_HOST_MEMORY, KEEP_GPU_CLUSTER_BUFFERS, CLOUD_MAP_PER_SAMPLE, DEPTH_ONLY_SKIP_MATERIAL, GI_PROBES, PUDDLES, SHELTER, SINGLE_SUBMIT, TEXTURE_MAX_SIZE};
@@ -120,7 +121,7 @@ pub fn preset_db(db: Option<&RecordDb>) -> &RecordDb {
 /// `sg.post` record for builds without DLSS).
 pub fn merged(db: &RecordDb) -> MergedPresets {
     let records = sf_tunables_bevy::presets::preset_records(db);
-    MergedPresets::merge(records.iter().map(|(r, m)| (r, m.as_str())), mw_environment_bevy::render::capabilities())
+    MergedPresets::merge(records.iter().map(|(r, m)| (r, m)), mw_environment_bevy::render::capabilities())
 }
 
 /// Every non-driver value `quality`'s level writes, from the builtin mod's records (before any app
@@ -145,16 +146,32 @@ fn off_values() -> [(Part, &'static str, Value); 9] {
     ]
 }
 
-/// Writes the profile's `sf.tunable` values at the `Mod` layer again in `PreStartup`, after every plugin
-/// registered its tunables (the combat ones register with the player, BG-126), and warns about the
-/// ones refused (unknown names, bad values). Bindings pick the values up on the first frame.
-pub fn reapply_mod_records(app: &mut App, db: Option<std::sync::Arc<RecordDb>>) {
-    let Some(db) = db else { return };
-    app.add_systems(PreStartup, move |mut tunables: ResMut<Tunables>| {
-        for refused in mw_environment_bevy::shadow_tunables::apply_mod_records(&mut tunables, &db) {
-            warn!("{refused}");
+/// The loaded profile's `sf.tunable` records after [`apply`]: warns about the ones still refused once every plugin
+/// registered its tunables, and a record file saved while the game runs (dev builds) brings the `Mod` layer up to
+/// date ([`reload_mod_records`]).
+pub fn follow_mod_records(app: &mut App) {
+    app.add_systems(PostStartup, sf_tunables_bevy::presets::warn_refused_records)
+        .add_message::<RecordsChanged>()
+        .add_systems(PreUpdate, reload_mod_records.run_if(on_message::<RecordsChanged>).before(TunableSystems::Apply));
+}
+
+/// The `sf.tunable` and preset records of the reloaded profile, live (a mod's `tunables/*.toml`, `records/*.ron`).
+/// A value from a mod after the preset record's is in effect at every level; else the preset's, and the log says so.
+/// While a record file can't be read the presets stay as they are.
+fn reload_mod_records(
+    mut changed: MessageReader<RecordsChanged>,
+    live: Option<Res<LiveRecords>>,
+    presets: Option<ResMut<Presets>>,
+    mut tunables: ResMut<Tunables>,
+) {
+    let (Some(last), Some(live)) = (changed.read().last(), live) else { return };
+    if let Some(mut presets) = presets.filter(|_| last.errors.is_empty()) {
+        let (book, issues) = PresetBook::build(&tunables, &merged(preset_db(Some(&live.0))));
+        if book != presets.0 {
+            sf_tunables_bevy::presets::reload_presets(&mut tunables, &mut presets, book, &issues);
         }
-    });
+    }
+    sf_tunables_bevy::presets::reload_mod_values(&mut tunables, &live.0, &last.broken_mods());
 }
 
 fn set(tunables: &mut Tunables, name: &str, value: Value, layer: SetBy, note: String) {
@@ -166,17 +183,21 @@ fn set(tunables: &mut Tunables, name: &str, value: Value, layer: SetBy, note: St
 /// `Mod` layer), writes `quality`'s level at the `Preset` layer, the `--off` parts and
 /// `--texture-cap <px>` (`texture_cap`, 0: none) at `CommandLine`. After `RenderSettings::insert`
 /// and [`register`] (they register the tunables). Returns the book for `Presets`; problems in the
-/// records (a missing level) are warnings. The `Mod` values written here are the ones registered so
-/// far (what the build reads now); [`reapply_mod_records`] writes them all again once every plugin
-/// registered its own, and reports the refused ones.
+/// records (a missing level) are warnings. A `Mod` value for a tunable that a later plugin
+/// registers waits for it; [`follow_mod_records`] reports the ones refused in the end.
 pub fn apply(tunables: &mut Tunables, db: Option<&RecordDb>, quality: Quality, off: &Off, texture_cap: Option<u32>) -> PresetBook {
     if let Some(db) = db {
-        // Names of plugins built later are refused here; the late pass reports what stays refused.
+        // Tunables of plugins built later are refused here, and tried again when they are registered.
         let _ = mw_environment_bevy::shadow_tunables::apply_mod_records(tunables, db);
     }
     let (book, issues) = PresetBook::build(tunables, &merged(preset_db(db)));
     for issue in issues {
         warn!("{issue}");
+    }
+    for driver in &book.drivers {
+        if let Some(level) = tunables.var(driver.id).layer(SetBy::Mod) {
+            warn!("{} = {level} from a mod has no effect: a level is picked in the options menu, with --quality or in the console", driver.name);
+        }
     }
     if let Err(e) = book.apply(tunables, OVERALL, quality.name()) {
         warn!("graphics preset {}: {e}", quality.name());
@@ -191,6 +212,47 @@ pub fn apply(tunables: &mut Tunables, db: Option<&RecordDb>, quality: Quality, o
         set(tunables, TEXTURE_MAX_SIZE.name(), Value::Int(i64::from(px)), SetBy::CommandLine, "--texture-cap".to_owned());
     }
     book
+}
+
+/// The tunables of this crate, by module: `mw_devtools_bevy`'s `CATALOG` can't name them, as this crate depends on
+/// that one. `tools/tunables-catalog.mjs --check` reads both lists.
+pub const CATALOG: &[(&str, &[&dyn sf_tunables_bevy::AnyDef])] = &[
+    ("mw_exterior_bevy::worldgen", crate::worldgen::TUNABLES),
+    ("mw_exterior_bevy::worldgen_roads", crate::worldgen_roads::TUNABLES),
+];
+
+/// Both catalogs and the tunables of `db`'s emitter classes, at their defaults.
+fn every_tunable(db: &RecordDb) -> Result<Tunables, String> {
+    let mut store = Tunables(mw_devtools_bevy::perf::tunables::catalog_store()?);
+    for (module, defs) in CATALOG {
+        for def in *defs {
+            store.register_any(*def).map_err(|e| format!("{module}: {}: {e}", def.name()))?;
+        }
+    }
+    mw_environment_bevy::emitters::register_classes(&mut store, db);
+    Ok(store)
+}
+
+/// The tunables of both catalogs that a bake uses: a person's own folder cannot set them
+/// (`mw_boot_bevy::mods::MyTunables`).
+pub fn baked_tunables() -> std::collections::BTreeSet<String> {
+    let own = CATALOG.iter().flat_map(|(_, defs)| defs.iter().copied());
+    sf_tunables_bevy::sf_tunables::baked_names(mw_devtools_bevy::perf::tunables::catalog_defs().map(|(_, def)| def).chain(own))
+}
+
+/// Every tunable of the game at the value a start with `db`'s records gives it: the game settings, what the mods set, then the
+/// graphics levels saved in the options menu. The flags and environment of one run are left out: the
+/// person's tunables files show these values (`mw_boot_bevy::mods::MyTunables`) and stay the same from run
+/// to run.
+pub fn start_store(db: &RecordDb) -> Result<sf_tunables_bevy::sf_tunables::Tunables, String> {
+    let mut store = every_tunable(db)?;
+    mw_environment_bevy::water::set_game_settings(&mut store, db);
+    let book = apply(&mut store, Some(db), Quality::default(), &Off::default(), None);
+    if let Some(path) = crate::graphics_page::machine_file() {
+        let saved = crate::graphics_page::load_saved(&path, &book);
+        crate::graphics_page::apply_start_levels(&mut store, &book, &saved, None);
+    }
+    Ok(store.0)
 }
 
 /// The parallax new loads bind at a level (its `texture.parallax.*`), for `mw_assets::set_parallax`
@@ -434,7 +496,7 @@ pub fn add_console(app: &mut App) {
     );
 }
 
-/// One line per driver: its level, and for a group the members set above the preset.
+/// One line per driver: its level, and for a group the members set above the preset or by a later mod.
 pub fn preset_status(book: &PresetBook, tunables: &sf_tunables_bevy::sf_tunables::Tunables) -> Vec<String> {
     book.drivers
         .iter()
@@ -444,7 +506,7 @@ pub fn preset_status(book: &PresetBook, tunables: &sf_tunables_bevy::sf_tunables
                 .members
                 .iter()
                 .map(|id| tunables.var(*id))
-                .filter(|t| t.set_by() > SetBy::Preset)
+                .filter(|t| t.above_preset())
                 .map(|t| format!("{} {} ({})", t.name(), t.value(), t.set_by().describe()))
                 .collect();
             if above.is_empty() { format!("{}: {level}", d.name) } else { format!("{}: {level}; above the preset: {}", d.name, above.join(", ")) }
@@ -458,6 +520,7 @@ fn bind_terrain_blend(app: &mut App) {
         .add_tunable(&sf_terrain_bevy::blend::TERRAIN_BLEND_ENABLED)
         .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.blend.enabled = v);
     app.add_feature_switch(&sf_terrain_bevy::blend::TERRAIN_BLEND);
+    app.add_feature_switch(&sf_terrain_bevy::TERRAIN_RELIEF);
     let _blend_m = app
         .add_tunable(&sf_terrain_bevy::blend::TERRAIN_BLEND_BAND_M)
         .bind_resource(|t: &mut sf_terrain_bevy::TerrainSettings, v| t.blend.band_m = v);
@@ -672,6 +735,174 @@ mod tests {
         bind_live(&mut app);
         app.update();
         app
+    }
+
+    /// The person's folder over the real catalog: every tunable is in one file, at what a plain start gives it,
+    /// and with every `#` gone each file reads without a bad line and the registry takes every value. What a bake
+    /// uses, and only that, stands on a help line (`##`).
+    #[test]
+    fn the_tunables_folder_holds_the_whole_catalog() {
+        use sf_tunables_bevy::sf_tunables::place::parse;
+        let store = start_store(mw_environment_bevy::shadow_tunables::base_records()).expect("the catalog");
+        let tmp = tempfile::tempdir().unwrap();
+        let folder = sf_mods::TunablesFolder {
+            root: tmp.path().to_owned(),
+            id: sf_mods::ModId::new(mw_boot_bevy::mods::MY_TUNABLES).unwrap(),
+            namespaces: mw_boot_bevy::mods::TUNABLE_NAMESPACES,
+        };
+        folder.create().unwrap();
+        let done = folder.refresh(&store);
+        assert!(done.failed.is_empty(), "{:?}", done.failed);
+        assert!(folder.refresh(&store).written.is_empty(), "a second start writes nothing");
+
+        let baked = baked_tunables();
+        let mut held: BTreeMap<String, usize> = BTreeMap::new();
+        let mut fresh = every_tunable(mw_environment_bevy::shadow_tunables::base_records()).unwrap();
+        for path in &done.written {
+            let text = std::fs::read_to_string(path).unwrap();
+            let uncommented = |line: &str| {
+                let shown = line.strip_prefix("## ").filter(|l| l.contains("  # baked: "));
+                shown.or_else(|| line.strip_prefix('#').filter(|l| !l.starts_with('#'))).unwrap_or(line).to_owned()
+            };
+            let place = parse(&text.lines().map(uncommented).collect::<Vec<_>>().join("\n"));
+            assert!(place.bad.is_empty(), "{}: {:?}", path.display(), place.bad);
+            for line in place.lines {
+                *held.entry(line.name.clone()).or_default() += 1;
+                assert_eq!(line.reason.starts_with("baked: "), baked.contains(&line.name), "{}", line.name);
+                let record = tp::TunableRecord { value: line.value, source: String::new(), at: String::new() };
+                let refused = tp::apply_mod_values(&mut fresh, [(line.name.as_str(), &record, "mine")]);
+                assert!(refused.is_empty(), "{refused:?}");
+            }
+        }
+        for (id, t) in store.iter() {
+            assert_eq!(held.get(t.name()), Some(&1), "{}", t.name());
+            let read = fresh.get(fresh.id(t.name()).unwrap());
+            assert!(tp::values_match(read, store.get(id)), "{}: {read} is not {}", t.name(), t.value());
+        }
+        println!("{} tunables in {} files", held.len(), done.written.len());
+        // What the start's graphics level writes shows, not the default below it.
+        let level = level_values(Quality::default());
+        assert!(level.keys().any(|name| store.id(name).is_some_and(|id| store.var(id).value() != store.var(id).default())));
+    }
+
+    /// A saved record file (`RecordsChanged` with `LiveRecords`, as the dev watcher sends them) sets the value
+    /// the same frame; a line that is gone uncovers the default; a mod whose file broke keeps its values.
+    #[test]
+    fn a_saved_tunables_file_is_live() {
+        const PULL: Def<f32> = sf_tunables_bevy::sf_tunables::def!(float "kite.pull_n" = 3.0).range(0.0, 50.0);
+        #[derive(Resource, Default)]
+        struct Kite(f32);
+        let db = |value: Option<f64>| {
+            let mut db = RecordDb::new();
+            sf_tunables_bevy::presets::register_kinds(&mut db).unwrap();
+            let source = db.add_source("mine", &[]);
+            if let Some(x) = value {
+                let record = tp::TunableRecord { value: tp::RecordValue::Float(x), source: String::new(), at: "tunables/kite.toml:1".into() };
+                db.define(source, sf_records::RecordId::new("kite.pull_n"), record).unwrap();
+            }
+            std::sync::Arc::new(db)
+        };
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, sf_tunables_bevy::TunablesPlugin)).init_resource::<Kite>();
+        let _ = app.add_tunable(&PULL).bind_resource(|k: &mut Kite, v| k.0 = v);
+        let _ = mw_environment_bevy::shadow_tunables::apply_mod_records(&mut app.world_mut().resource_mut::<Tunables>(), &db(Some(4.0)));
+        follow_mod_records(&mut app);
+        app.update();
+        let mut seen = vec![app.world().resource::<Kite>().0];
+        for (value, errors) in [(Some(6.5), vec![]), (None, vec!["mine: record file x.ron: broken".to_owned()]), (None, vec!["other: broken".to_owned()])] {
+            app.insert_resource(LiveRecords(db(value)));
+            app.world_mut().write_message(RecordsChanged { files: Vec::new(), errors });
+            app.update();
+            seen.push(app.world().resource::<Kite>().0);
+        }
+        assert_eq!(seen, [4.0, 6.5, 6.5, 3.0]);
+    }
+
+    /// The folder has what the main catalog can't: this crate's tunables and one set per emitter class. It shows the game
+    /// settings, and a mod's line over one.
+    #[test]
+    #[allow(clippy::float_cmp)] // exact: values set by hand
+    fn the_folder_shows_the_game_settings_and_the_emitter_classes() {
+        use tes3::esp::{GameSetting, GameSettingValue};
+        let mut db = mw_mods::base_record_db();
+        db.register::<GameSetting>("GMST").unwrap();
+        let source = db.add_source("game", &[]);
+        for (name, value) in [("fSwimHeightScale", 0.875), ("fHoldBreathTime", 33.0)] {
+            let setting = GameSetting { value: GameSettingValue::Float(value), ..GameSetting::default() };
+            db.define(source, sf_records::RecordId::new(name), setting).unwrap();
+        }
+        let line = tp::TunableRecord { value: tp::RecordValue::Float(12.0), source: String::new(), at: String::new() };
+        db.define(source, sf_records::RecordId::new("swim.breath.hold_s"), line).unwrap();
+        let store = start_store(&db).expect("the catalog");
+        let shown = |name: &str| store.float(store.id(name).unwrap_or_else(|| panic!("{name} is not in the folder")));
+        assert_eq!([shown("swim.enter_fraction"), shown("swim.breath.hold_s")], [0.875, 12.0]);
+        assert!(shown("render.emitter.flame.nits") > 0.0);
+        assert_eq!(shown("worldgen.road_opacity"), 1.0);
+        assert_eq!(CATALOG.iter().map(|(_, defs)| defs.iter().filter(|d| store.id(d.name()).is_some()).count()).sum::<usize>(), 6);
+    }
+
+    /// The builtin mod's records with those of a mod after it: its lines `name = value`, its preset record.
+    fn with_mod(lines: &[(&str, i64)], preset: Option<PresetRecord>) -> std::sync::Arc<RecordDb> {
+        let mut db = mw_mods::base_record_db();
+        let source = db.add_source("mine", &[]);
+        for (name, value) in lines {
+            let record = tp::TunableRecord { value: tp::RecordValue::Int(*value), source: String::new(), at: String::new() };
+            db.define(source, sf_records::RecordId::new(name), record).unwrap();
+        }
+        if let Some(record) = preset {
+            db.define(source, sf_records::RecordId::new("mine/shadows"), record).unwrap();
+        }
+        std::sync::Arc::new(db)
+    }
+
+    /// A line saved for a tunable the graphics preset writes reaches the bound resource, stays through a switch of
+    /// level and gives way when it is gone; an edited preset record is live as well.
+    #[test]
+    fn a_saved_line_wins_over_the_graphics_preset() {
+        let mut app = app(Quality::High, &Off::default(), &[]);
+        app.add_message::<RecordsChanged>().add_systems(PreUpdate, reload_mod_records.run_if(on_message::<RecordsChanged>).before(TunableSystems::Apply));
+        let save = |app: &mut App, db, errors: &[&str]| {
+            app.insert_resource(LiveRecords(db));
+            let errors = errors.iter().map(|e| (*e).to_owned()).collect();
+            app.world_mut().write_message(RecordsChanged { files: Vec::new(), errors });
+            app.update();
+        };
+        let lamps = |app: &App| {
+            let t = app.world().resource::<Tunables>();
+            let level = |name: &str| t.text(t.id(name).expect(name)).to_owned();
+            (app.world().resource::<sf_sky_bevy::PointShadowBudget>().max, level("sg.shadows"), level("sf.graphics_preset"))
+        };
+        let at = |max: usize, level: &str| (max, level.to_owned(), level.to_owned());
+        assert_eq!(lamps(&app), at(48, "high"));
+        save(&mut app, with_mod(&[("shadow.lamp.count", 7)], None), &[]);
+        assert_eq!(lamps(&app), at(7, "high"), "the same frame, and the level still reads High");
+        console(&mut app, "sf.graphics_preset", "low");
+        assert_eq!(lamps(&app), at(7, "low"));
+        let status = preset_status(&app.world().resource::<Presets>().0, app.world().resource::<Tunables>());
+        assert!(status.iter().any(|l| l == "sg.shadows: low; above the preset: shadow.lamp.count 7 (mod)"), "{status:#?}");
+        save(&mut app, with_mod(&[], None), &[]);
+        assert_eq!(lamps(&app), at(0, "low"), "the line removed: what Low writes");
+
+        let low = |count| PresetRecord {
+            driver: "sg.shadows".into(),
+            levels: [("low".to_owned(), [("shadow.lamp.count".to_owned(), tp::RecordValue::Int(count))].into())].into(),
+            ..PresetRecord::default()
+        };
+        save(&mut app, with_mod(&[("shadow.lamp.count", 7)], Some(low(3))), &[]);
+        assert_eq!(lamps(&app), at(3, "low"), "of one mod's two, its preset");
+        save(&mut app, with_mod(&[("shadow.lamp.count", 7)], None), &["mine: record file x.ron: broken"]);
+        assert_eq!(lamps(&app), at(3, "low"), "a broken file: the presets stay");
+    }
+
+    /// At a start, and so in the values the generated files show.
+    #[test]
+    fn a_later_mods_line_wins_over_the_graphics_preset_at_the_start() {
+        let store = start_store(&with_mod(&[("shadow.lamp.count", 7), ("shadow.sun.cascades", 2)], None)).expect("the catalog");
+        let get = |name: &str| store.var(store.id(name).expect(name));
+        assert_eq!((get("shadow.lamp.count").value(), get("shadow.lamp.count").set_by()), (&Value::Int(7), SetBy::Mod));
+        assert_eq!(get("shadow.sun.cascades").value(), &Value::Int(2));
+        assert_eq!(get("shadow.lamp.map_size_px").set_by(), SetBy::Preset);
+        assert_ne!(get("sg.shadows").value().as_str(), Some(tp::CUSTOM));
     }
 
     fn console(app: &mut App, name: &str, value: &str) {
@@ -1185,7 +1416,7 @@ mod tests {
             let t = app.world().resource::<sf_terrain_bevy::TerrainSettings>();
             (t.detail_enabled, t.detail_displacement_m, t.detail_triangle_px)
         };
-        assert_eq!(get(&app), (false, 0.05, 8.0), "defaults: relief is opt-in (owner 2026-12-15)");
+        assert_eq!(get(&app), (false, 0.25, 8.0), "the base game's records: relief is opt-in (owner 2026-12-15)");
         console(&mut app, "terrain.detail.displacement_m", "0.3");
         console(&mut app, "terrain.detail.enabled", "true");
         console(&mut app, "terrain.detail.triangle_px", "32");
@@ -1198,10 +1429,16 @@ mod tests {
     fn the_terrain_blend_tunables_bind_live() {
         let mut app = app(Quality::High, &Off::default(), &[]);
         let get = |app: &App| app.world().resource::<sf_terrain_bevy::TerrainSettings>().blend;
-        assert_eq!(get(&app), sf_terrain_bevy::blend::BlendSettings::default());
-        assert!(get(&app).enabled, "on by default");
+        let base = sf_terrain_bevy::blend::BlendSettings { enabled: false, ..Default::default() };
+        assert_eq!(get(&app), base, "the base game's record switches it off");
+        console(&mut app, "terrain.blend.enabled", "true");
+        assert!(get(&app).enabled);
         let (switches, tunables) = (app.world().resource::<sf_tunables_bevy::FeatureSwitches>(), app.world().resource::<Tunables>());
         assert!(crate::advanced_page::is_player_switch(switches, tunables, "terrain.blend.enabled"), "a row in Options > Advanced");
+        // The ground's own relief has one too, right beside it.
+        let rows: Vec<&str> = crate::advanced_page::row_switches(switches, tunables).iter().map(|s| s.name()).collect();
+        let at = |name: &str| rows.iter().position(|r| *r == name).unwrap_or_else(|| panic!("{name}: {rows:?}"));
+        assert_eq!(at("terrain.detail.enabled"), at("terrain.blend.enabled") + 1, "{rows:?}");
         for (name, value) in [
             ("enabled", "false"),
             ("band_m", "1.5"),
@@ -1223,5 +1460,18 @@ mod tests {
             max_distance_m: 300.0,
         };
         assert_eq!(get(&app), want);
+    }
+
+    /// Not applied from a person's folder: what the saved water, ground and map were made with. What a start reads anew is.
+    #[test]
+    fn what_a_bake_uses_is_told_from_what_a_start_reads() {
+        let baked = baked_tunables();
+        for name in ["water.network.cell_m", "water.network.solids", "water.fall.min_drop_m", "water.solids.gap_m", "terrain.ground_shapes", "map.bake.m_per_px"] {
+            assert!(baked.contains(name), "{name}");
+        }
+        for name in ["water.network.world", "water.network.tile_m", "water.network.draw", "terrain.sand_look.ripple_steps", "map.reveal.cell_m"] {
+            assert!(!baked.contains(name), "{name}");
+        }
+        println!("{} baked: {baked:?}", baked.len());
     }
 }
