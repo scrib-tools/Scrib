@@ -27,7 +27,7 @@ Not in them (spec "One light near and far", "Shade of a crown on itself", "A sof
 `rain_darkens_a_mesh_and_its_card_alike`: soaked, a mesh keeps 0.793 of its light, its picture 0.796. The other seven ignored GPU tests ran before row 5 only.
 `cargo hakari` and `cargo deny` never ran; no new outside crate.
 **After the merge of batch 18** (33 conflicts, none in a file of the trees, all main's side): tests of `sf_bigworld`, `sf_bigworld_bevy`, `sf_lod`, `forest_lab` green (a count of switches in
-`sf_bigworld` was red since row 5, repaired); the three census checks and the wiki references too. The ignored GPU tests did not run again. Merges without conflict into `main` 238dcb31e and `claude/ui` (25th, 10:10).
+`sf_bigworld` was red since row 5, repaired); the three census checks, the wiki references and clippy of `sf_bigworld`, `sf_bigworld_bevy`, `sf_lod_bevy`, `sf_weather_bevy` too. The ignored GPU tests did not run again. Merges without conflict into `main` 238dcb31e and `claude/ui` (25th, 10:10).
 Never pressed in a game: the panel's console buttons.
 
 **Next:** all five rows are built. The owner's look at `level-forest`; until then a free row of `NEXT.md`.
