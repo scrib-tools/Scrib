@@ -404,7 +404,7 @@ fn step<G: GroundProbe + Resource>(
             m.rider = None;
             tags.remove(m.placement, RIDDEN);
         }
-        if m.rider.is_none() && m.knelt != [0.0; 2] {
+        if m.rider.is_none() && m.knelt.iter().any(|k| *k > 0.0) {
             m.knelt = [m.knelt[1], 0.0];
         }
         let idle = m.reins == Reins::default() && m.ride.gait().is_none() && m.speed() <= STILL && m.loco.grounded.is_some();
@@ -476,7 +476,7 @@ fn carry(
             RidePhase::On { t_s, .. } | RidePhase::Off { t_s, .. } => knelt(&mount.kind, share(t_s + dt, climb_s)),
             RidePhase::Up | RidePhase::Stopping => 0.0,
         };
-        if mount.knelt != [lowered; 2] {
+        if lowered > 0.0 || mount.knelt.iter().any(|k| *k > 0.0) {
             mount.knelt = [mount.knelt[1], lowered];
         }
         let yaw = mount.loco.motion.yaw;

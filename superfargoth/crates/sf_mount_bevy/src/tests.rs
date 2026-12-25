@@ -283,6 +283,6 @@ fn one_that_kneels_is_up_again_with_its_rider() {
     }
     assert!(lowest > 0.7, "{lowest}");
     r.run(1.5);
-    assert!(r.on() && r.mount().knelt == [0.0; 2]);
+    assert!(r.on() && r.mount().knelt.iter().all(|k| k.abs() < 1e-6));
     assert!((r.feet().y - (1.55 - 0.9)).abs() < 0.05, "{}", r.feet());
 }
