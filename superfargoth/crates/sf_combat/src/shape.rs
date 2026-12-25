@@ -220,23 +220,28 @@ impl HurtSet {
     }
 
     fn extent(&self, pose: &[sf_anim::Trs], from: Option<(f32, f32, f32)>) -> (f32, f32, f32) {
-        let (mut lo, mut hi, mut r) = from.map_or((f32::INFINITY, f32::NEG_INFINITY, 0.0), |(lo, hi, r)| (lo - r, hi + r, r));
-        for l in &self.limbs {
-            if let Some((p, q)) = Self::posed_ends(l, pose) {
-                for e in [p, q] {
-                    lo = lo.min(e.y - l.radius);
-                    hi = hi.max(e.y + l.radius);
-                    r = r.max(Vec3::new(e.x, 0.0, e.z).length() + l.radius);
-                }
-            }
+        // Every limb's end spheres: height, distance from the axis, radius.
+        let ends: smallvec::SmallVec<[(f32, f32, f32); 64]> = self
+            .limbs
+            .iter()
+            .filter_map(|l| Self::posed_ends(l, pose).map(|(p, q)| [p, q].map(|e| (e.y, e.x.hypot(e.z), l.radius))))
+            .flatten()
+            .collect();
+        if ends.is_empty() {
+            return from.unwrap_or_default();
         }
-        if !lo.is_finite() {
-            return (0.0, 0.0, 0.0);
+        let r = ends.iter().map(|&(_, out, radius)| out + radius).fold(from.map_or(0.0, |f| f.2), f32::max);
+        // An end sphere is inside when the axis comes within `r` less its radius of its centre: so far below and above it at
+        // most. A limb far out near the ground pulls the axis down to its own height, where a bound that only rested on the
+        // lowest point would round it off.
+        let (mut a, mut b) = from.map_or((f32::INFINITY, f32::NEG_INFINITY), |(a, b, _)| (a, b));
+        for (y, out, radius) in ends {
+            let play = ((r - radius).powi(2) - out * out).max(0.0).sqrt();
+            a = a.min(y + play);
+            b = b.max(y - play);
         }
-        // The axis runs between the end spheres' centres (a sphere when the body is shorter than
-        // its width).
-        let (a, b) = (lo + r, (hi - r).max(lo + r));
-        (a, b, r)
+        // One point does for all (a body lower than it is wide): a sphere.
+        if a > b { (a.midpoint(b), a.midpoint(b), r) } else { (a, b, r) }
     }
 
     fn posed_ends(l: &HurtLimb, pose: &[sf_anim::Trs]) -> Option<(Vec3, Vec3)> {
@@ -385,6 +390,39 @@ mod tests {
         let (gap, i, _) = HurtSet::nearest(&limbs, Vec3::new(0.6, 1.0, 0.0), Vec3::new(0.6, 1.6, 0.0), 0.05).unwrap();
         assert!(gap < 0.0 && i == 1);
         assert!(set.bound_gap(Vec3::ZERO, p, q, 0.05) <= 0.2);
+    }
+
+    /// The bound holds every limb whatever the body's build: long and low, long and high, wide at the ground, flat, before and
+    /// after a track widens it.
+    #[test]
+    fn the_bound_holds_every_limb() {
+        use sf_anim::{JointTracks, Trs};
+        let limb = |(a, b, r): (Vec3, Vec3, f32)| (0, (a.midpoint(b), Quat::from_rotation_arc(Vec3::Y, (b - a).normalize())), r, a.distance(b) * 0.5, 0);
+        let v = Vec3::new;
+        let bodies = [
+            ("long and low", vec![(v(0.0, 0.28, -0.25), v(0.0, 0.3, 0.2), 0.13), (v(0.0, 0.2, 0.3), v(0.0, 0.1, 0.6), 0.05)]),
+            ("tall, a hand out low", vec![(v(0.0, 0.2, 0.0), v(0.0, 1.7, 0.0), 0.15), (v(0.2, 0.2, 0.0), v(0.9, 0.05, 0.0), 0.05)]),
+            ("tall, a hand out high", vec![(v(0.0, 0.2, 0.0), v(0.0, 1.7, 0.0), 0.15), (v(0.2, 1.5, 0.0), v(0.9, 1.9, 0.0), 0.05)]),
+            ("flat", vec![(v(-0.8, 0.05, 0.0), v(0.8, 0.05, 0.0), 0.05)]),
+        ];
+        for (name, parts) in bodies {
+            let mut set = HurtSet::from_capsules(parts.into_iter().map(limb), vec!["core".into()], &[Trs::IDENTITY]);
+            let moved = Trs { translation: v(0.1, 0.3, 0.2), ..Trs::IDENTITY };
+            for frames in [vec![Trs::IDENTITY], vec![Trs::IDENTITY, moved]] {
+                set.grow_bound(&JointTracks { duration: 0.1, joints: 1, frames: frames.clone() });
+                for pose in &frames {
+                    let mut limbs = PosedLimbs::new();
+                    set.pose(std::slice::from_ref(pose), Vec3::ZERO, 0.0, &mut limbs);
+                    for (a, b, r) in limbs {
+                        for end in [a, b] {
+                            // A point at the end sphere's centre is at least that sphere's radius inside.
+                            let gap = set.bound_gap(Vec3::ZERO, end, end, 0.0);
+                            assert!(gap <= -r + 1e-5, "{name}: {end} sticks out {} m of {:?}", gap + r, set.bound);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]

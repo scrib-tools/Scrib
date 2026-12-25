@@ -72,6 +72,7 @@ step! {
     STEP_LAND_MIN_MPS: "audio.step.land_min_mps" = 2.0, 0.1..20.0, Unit::None, land_min_mps, "A landing at a slower fall is silent";
     STEP_LAND_FULL_MPS: "audio.step.land_full_mps" = 9.0, 0.2..60.0, Unit::None, land_full_mps, "A landing at this fall speed is at full volume";
     STEP_RANGE_M: "audio.step.range_m" = 15.0, 1.0..100.0, Unit::Meters, range_m, "Steps and landings are heard this far from the listener";
+    STEP_SNEAK_VOLUME: "audio.step.sneak_volume" = 0.0, 0.0..1.0, Unit::Ratio, sneak_volume, "Volume of a sneaking body's steps and landings; 0 silent (owner 2026-12-25)";
 }
 
 macro_rules! impact {
@@ -153,4 +154,5 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &STEP_LAND_MIN_MPS,
     &STEP_LAND_FULL_MPS,
     &STEP_RANGE_M,
+    &STEP_SNEAK_VOLUME,
 ];

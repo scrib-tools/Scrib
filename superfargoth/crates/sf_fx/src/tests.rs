@@ -393,3 +393,19 @@ fn what_lies_down_still_counts() {
         assert!(of(wrong).unwrap_err().contains(says), "{says}");
     }
 }
+
+/// Under water a card is lit by daylight and drawn plainly; an effect is below when all of it is.
+#[test]
+fn what_is_in_water_is_lit_and_plain() {
+    let speck = EmitterDef { in_water: true, light: Light::Lit, ..emitter(Spawn::Burst(1)) };
+    let of = |emitters: Vec<EmitterDef>| EffectDef { max_distance_m: 10.0, emitters };
+    assert!(of(vec![speck.clone()]).check().is_ok() && of(vec![speck.clone()]).below());
+    assert!(!of(vec![speck.clone(), EmitterDef { in_water: false, ..speck.clone() }]).below());
+    for (wrong, says) in [
+        (EmitterDef { light: Light::Glow { nits: 1.0, on_screen: 0.0 }, ..speck.clone() }, "Glow"),
+        (EmitterDef { cover: Some(0.5), ..speck.clone() }, "in_water goes with none"),
+        (EmitterDef { core: Some([1.0; 3]), ..speck }, "in_water goes with none"),
+    ] {
+        assert!(of(vec![wrong]).check().unwrap_err().contains(says), "{says}");
+    }
+}

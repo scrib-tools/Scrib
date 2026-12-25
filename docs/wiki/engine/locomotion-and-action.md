@@ -129,10 +129,10 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   `sweep_steps`, cap 64). Hurt volumes are per limb where the rig has a cooked ragdoll (character-shapes S1/S2/S5,
   2026-12-01): `sf_combat::HurtSet` (the ragdoll's capsules, `ShapeSet::from_ragdoll`) posed from the playing slot's
   baked joint tracks at the defender's clock (`sf_anim::JointTracks`, built at load; Loco: the drawn one-hand idle's
-  first frame), behind an upright bounding capsule (broad phase); else the mover capsule x0.8 + head. With `combat.lean.enabled` (on) a
+  first frame), behind an upright bounding capsule (broad phase, holds every limb, a low far one too); else the mover capsule x0.8 + head. With `combat.lean.enabled` (on) a
   moveset with a `lean:` bends blade and body toward a lower or higher target (`sf_combat/src/lean.rs`, `step.rs` `solve_lean`: the
   smallest bend whose blade goes its own radius deep into the target's limbs, where the target will be by then at its present
-  speed (stopped where the two bodies touch), solved until the first hit window opens, then held; no lock or soft aim: the nearest body within `seek` and `cone`, a
+  speed (stopped where the two bodies touch; the striker's own lunge counted), solved until the first hit window opens, then held; no lock or soft aim: the nearest body within `seek` and `cone`, a
   foe before a bystander). With `combat.lean.view_pitch.enabled` a command that
   points its swing (`Command::swing_pitch`, written in first person only) bends it to the look's pitch instead, followed through the
   windows, never held; spec combat.md "Blows up and down". `level-sparring` has a target 0.75 m above and one below to try both on. The blade is
@@ -286,6 +286,8 @@ A creature's own attack deals a value inside its record's range for that attack,
 roll, jump off a wall; `WallRun`). Its `Spent` exit or a class in its `breaks` ends it, never the stick or the clip. Records: `framework/rules/freerun.ron`. The shell
 probes a wall only in the air and a ceiling only while the body is low, both only with the switch on (`sf_action_bevy/src/lib.rs` `sense_wall`, `sense_low_ceiling`); a slide
 hands the mover a lower copy of its params. Straight sprinting builds up speed (`FreerunState::speed`), turns and hard landings cost it. Players only (`mw_player_bevy/src/freerun.rs`).
+The body shows the slot's clip (`mw_player_bevy/src/avatar.rs` `driven_clip`): loops wrap, a move of one clip and a fixed `time` plays all of it in that time, a wall run
+takes `<slot>.left` / `.right` by the side of the wall and keeps the record's `gap` from it. No baked clip: the graph's own states show. Scene: `level-parkour`.
 
 ## Mounts
 Off in the game (`mounts.enabled`), on in the scene `level-ride`. Kinds: `superfargoth/base/framework/mounts/mounts.toml`; a record `mount/<kind>` offers the verb `ride`.

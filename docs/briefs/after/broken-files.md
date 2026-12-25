@@ -14,9 +14,8 @@ meshes, `sf_model` glTF, `sf_anim` glTF and BVH.
 - `sf_video` Bink. Repaired: counts of tracks and frames, picture size, rate and frame places are held against the file
   (`bink.rs` `check_header`, `next_frame`); time stamps overflowed (`lib.rs` `frame_time_us`); a 16x16 block outside its plane
   ended the decode thread, so the decoder is vendored for that one check (`superfargoth/vendor/README.md`).
-- `sf_texture` cap and rewrap, KTX2 and DDS. Repaired: 64-bit sums and a count of levels from the file (`level_cap.rs`), a block
-  size past 64 bits (`ktx2_out.rs` `level_len`, `rewrap.rs` `read_dds`), a texel block of 256 texels, which `ktx2::Reader::new`
-  panics on (`check_descriptor`). `sf_texture_bevy` `read_for_stream` reserved what the file promised, up to 2^64 bytes.
+- `sf_texture` cap and rewrap, KTX2 and DDS; `sf_texture_bevy` `read_for_stream`. Repaired: sizes, level counts and block sizes from the file
+  that overflowed or were reserved unseen (`level_cap.rs`, `ktx2_out.rs`, `rewrap.rs`, `check_descriptor`).
 
 **Which readers a mod's file reaches** (slice 2; slice 1's are not traced yet):
 
@@ -26,17 +25,21 @@ meshes, `sf_model` glTF, `sf_anim` glTF and BVH.
 | KTX2 cap | `sf_texture_bevy/src/lib.rs` `load`, plugin at `mw_exterior_bevy/src/exterior.rs:484`; `mw_bake/src/cook.rs:564` |
 | DDS, KTX2 blocks | `mw_bake/src/cook.rs:540`, `:598` (rewrap), `mw_bake/src/textures.rs:97` (decode) |
 
+**Covered, slice 3** (points 3, 4 and most of 5):
+- `sf_mods` archives (`archive.rs`, zip and 7z): no crash, no large memory, nothing written outside the folder; nothing to repair. A mod
+  folder with an empty, cut, too deeply nested or non-text record file: the load names each one and loads the rest.
+- `sf_level` `scatter`: `per_ha` over 10,000 (a tree on each square metre) is refused; before, a mod could ask for any number.
+- `sf_fx` effects. Repaired: a flipbook of absurd columns or rows is refused (256 each way at most, `def.rs` `MAX_FRAMES`); its frame
+  count overflowed when the picture was cut up (`sf_fx_bevy/src/levels.rs:51`).
+- `sf_worldgen` world recipe, geology, cover, materials, bridges, species. Repaired: `nan` and `inf` passed the checks of all but the
+  species file (`recipe.rs` `numbers_toml`); a world of absurd size overflowed its count of samples (`world/recipe.rs` `dims`).
+
 **Not begun, in this order:**
-3. New since: `sf_mods/src/archive.rs` unpacks a mod's archive (lane `mods`); damaged and boastful archives are not tested here.
-   `sf_mods/src/load.rs`: a mod folder with one broken file of each kind; the load names it, the rest loads. Fixtures to copy:
-   `tests_records.rs` (`Pack`, `write_mod`). `repo.rs` `add_folder` and `record_step` report per file already, untested with damage.
-4. `sf_level/src/scatter.rs:96`: `per_ha` has no upper limit. Who plants: `mw_exterior_bevy/src/level/scatter.rs:32`
-   (`SyntheticForest`, times the most of `DENSITY_SCALE`). The densest level in the repo is `forest-lab.ron`, 220.
-5. `sf_fx`, `sf_human`, `sf_worldgen` (`src/world/*.rs` `parse_toml`): manifests name `sf_damage`, nothing uses it.
-6. `sf_model`'s 64 MB (three files used 25 MB, reason unknown); long runs of `sf_records`, `sf_mods`, `sf_level` to their end;
-   the table above for slice 1.
-7. After any new change of a manifest, `cargo hakari` and `cargo deny` again: clean after points 1 and 2
-   (2026-12-25, the vendored decoder included).
+1. `sf_human`: `tests.rs:142` already cuts and flips the cooked file; `sf_damage` is not in its manifest and its text files
+   (`parts.rs`, `look.rs`, `fit/wardrobe.rs`, `races`, `faces`) are not tested.
+2. `sf_model`'s 64 MB (three files used 25 MB, reason unknown); the long run of `sf_records` to its end; the table above for slice 1.
+3. `sf_worldgen`: the baked files of a world (`layers.rs`, `water.rs`, `dem.rs`, `guide.rs` and others) are not tested.
+4. After any new change of a manifest, `cargo hakari` and `cargo deny` again: slice 3 changed none.
 Then `mw_*` (first `mw_bake/src/textures.rs` `decode_dds`, `decode_ktx2`: the uncompressed ones) and the other Bevy loaders.
 
 **Read, not repaired:** a video that fails while it plays is named by its entity, not its file (`sf_video_bevy/src/lib.rs:404`, `:437`);
@@ -45,8 +48,9 @@ the intro logs the path the line before.
 **This box:** the tests of `sf_texture` and `sf_texture_bevy` do not link without the C++ library (`intel_tex_2`):
 `cargo rustc -p sf_texture --lib --profile test -- -C link-arg=-lstdc++`, then start the program in `target/debug/deps`.
 
-**Tested on the merge with `claude/after` of 25 December, 16:20 Bangkok:** clippy of the touched crates and their users; tests of the covered
-crates, `sf_human`, `mw_bake` (191, with the real clips: `git lfs pull --include='**/UAL?_RM.glb'` works here), one merge earlier
-`mw_exterior_bevy` `level` (328) and `sf_texture` (144). CI never ran; no real video or mod folder was tried.
+**Tested, slice 3 (25 December, 17:50 Bangkok, Linux):** clippy of `sf_mods`, `sf_level`, `sf_fx`, `sf_worldgen` with all targets; all their
+tests except the measurements. One fails, BG-399 (`field_stones_without_a_prior_are_todays`, Linux only, known, `main` too). The long runs
+of slice 3's readers passed to their end (20,000 to 50,000 copies each).
+No `mw_*` crate was changed or run. CI never ran; no real mod archive was tried.
 
-MERGED: `claude/after-broken-files` (points 1 and 2; go on with 3 on the same branch).
+MERGED: `claude/after-broken-files` (slices 1 to 3).

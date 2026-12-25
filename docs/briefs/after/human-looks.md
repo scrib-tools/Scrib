@@ -17,6 +17,9 @@ emitters (5eb7c893a, lane `touch`, particles).
 **Nobody has looked at it, CI never ran, no milliseconds.** `cargo hakari` is not installed here: not run.
 
 ## Next
+0. **Known fault, before the switch goes on in the game:** a person on the stage (inventory, creation) is not drawn there while `character.looks.enabled` is on. The stage
+   copies only meshes with a `StandardMaterial` (`sf_character_bevy/src/stage.rs` `Part`, `roles.rs`), and `dress` in `sf_skin_bevy` takes that off. The copy needs the mesh's own
+   material and its `BodyPart`. Found by reading, not seen.
 1. **The real model wears it** (needs lane `life`'s converted file, laptop): its outer eyes take `eye-brown`, the inner ones are hidden, by the surfaces' names in
    `human.ron`. Never run on the real file. Both eyes share one colour: eye colour per person comes with `human-creator`.
 2. **`human-lod`**: not begun, no branch. Research and spec first. `sf_lod` has the simplifier; the levels must follow every shape.

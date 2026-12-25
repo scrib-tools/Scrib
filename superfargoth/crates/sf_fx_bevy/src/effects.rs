@@ -12,6 +12,7 @@ use bevy_hanabi::{BoxedModifier, Modifier, RenderContext, RenderModifier, Shader
 use bevy_image::Image;
 use bevy_math::{Mat4, Quat, Vec2, Vec3, Vec4};
 use bevy_reflect::Reflect;
+use sf_render_order_bevy::{EyeMedium, NO_FOG};
 use sf_fx::{Blend, EmitterDef, Facing, Light, MAX_CAPACITY, MAX_COLOR_KEYS, MAX_KEYS, On, Shape};
 
 /// The amounts of particles an instance can hold, smallest first.
@@ -43,6 +44,8 @@ pub(crate) struct Variant {
     pub lands: bool,
     /// Turns any way, swings or lies down: it carries how it is turned ([`Loose`]).
     pub loose: bool,
+    /// Under water: the water hides it, not the air ([`Numbers::water`]).
+    pub water: bool,
     pub capacity: u32,
     /// Many emitters share an instance ([`Seats`]).
     pub shared: bool,
@@ -52,7 +55,7 @@ impl Variant {
     pub(crate) fn of(def: &EmitterDef) -> Self {
         let rich = def.erode.is_some() || def.core.is_some() || def.cover.is_some() || def.flipbook.is_some();
         let blend = if rich { Blend::Blend } else { def.blend };
-        Self { blend, facing: def.facing, textured: def.texture.is_some(), soft: def.soft_m > 0.0, rich, book: def.flipbook.map(|f| f.lit && def.light == Light::Lit), lands: def.shape.lands(), loose: def.facing == Facing::Tumble || def.sway.is_some() || def.lies_s.1 > 0.0, capacity: class(def.capacity), shared: false }
+        Self { blend, facing: def.facing, textured: def.texture.is_some(), soft: def.soft_m > 0.0, rich, book: def.flipbook.map(|f| f.lit && def.light == Light::Lit), lands: def.shape.lands(), loose: def.facing == Facing::Tumble || def.sway.is_some() || def.lies_s.1 > 0.0, water: def.in_water, capacity: class(def.capacity), shared: false }
     }
 
     /// For emitters like `def` that share it, `particles` in all.
@@ -67,7 +70,7 @@ impl Variant {
             [Facing::Camera, Facing::Velocity].into_iter().flat_map(move |facing| {
                 [(false, false), (true, false), (false, true), (true, true)]
                     .into_iter()
-                    .flat_map(move |(textured, soft)| CLASSES.into_iter().map(move |capacity| Self { blend, facing, textured, soft, rich: false, book: None, lands: false, loose: false, capacity, shared: false }))
+                    .flat_map(move |(textured, soft)| CLASSES.into_iter().map(move |capacity| Self { blend, facing, textured, soft, rich: false, book: None, lands: false, loose: false, water: false, capacity, shared: false }))
             })
         })
     }
@@ -93,7 +96,7 @@ impl Variant {
     /// stands still.
     pub(crate) fn asset(self) -> EffectAsset {
         let mut module = Module::default();
-        for (name, v) in (Numbers { rich: self.rich.then(Rich::default), key: self.lit_book().then_some([Vec3::ZERO; 2]), lean: self.upright().then_some(Vec3::ZERO), loose: self.loose.then(Loose::default), ..Numbers::default() }).slots() {
+        for (name, v) in (Numbers { rich: self.rich.then(Rich::default), key: self.lit_book().then_some([Vec3::ZERO; 2]), lean: self.upright().then_some(Vec3::ZERO), loose: self.loose.then(Loose::default), water: self.water.then(Default::default), ..Numbers::default() }).slots() {
             module.add_property(name, v.into());
         }
         if self.lands {
@@ -124,12 +127,12 @@ impl Variant {
             _ => AlphaMode::Blend,
         };
         EffectAsset::new(self.capacity, SpawnerSettings::rate(0.0.into()).with_starts_active(false), module)
-            .with_name(format!("fx {:?} {:?}{}{}{}{}{}{}{} {}", self.blend, self.facing, if self.textured { " textured" } else { "" }, if self.soft { " soft" } else { "" }, if self.rich { " rich" } else { "" }, match self.book { Some(true) => " lit book", Some(false) => " book", None => "" }, if self.lands { " lands" } else { "" }, if self.loose { " loose" } else { "" }, if self.shared { " shared" } else { "" }, self.capacity))
+            .with_name(format!("fx {:?} {:?}{}{}{}{}{}{}{}{} {}", self.blend, self.facing, if self.textured { " textured" } else { "" }, if self.soft { " soft" } else { "" }, if self.rich { " rich" } else { "" }, match self.book { Some(true) => " lit book", Some(false) => " book", None => "" }, if self.lands { " lands" } else { "" }, if self.loose { " loose" } else { "" }, if self.water { " in water" } else { "" }, if self.shared { " shared" } else { "" }, self.capacity))
             .with_simulation_space(SimulationSpace::Local)
             .with_simulation_condition(if self.shared { SimulationCondition::WhenVisible } else { SimulationCondition::Always })
             .with_alpha_mode(alpha)
-            .init(Motion { init: true, loose: self.loose, shared: self.shared, rich: self.rich, upright: self.upright(), book: self.book, landing })
-            .update(Motion { init: false, loose: self.loose, shared: self.shared, rich: self.rich, upright: self.upright(), book: self.book, landing })
+            .init(Motion { init: true, water: None, loose: self.loose, shared: self.shared, rich: self.rich, upright: self.upright(), book: self.book, landing })
+            .update(Motion { init: false, water: self.water.then_some(self.blend == Blend::Add), loose: self.loose, shared: self.shared, rich: self.rich, upright: self.upright(), book: self.book, landing })
             .render(look)
     }
 
@@ -182,6 +185,8 @@ fn attributes(more: [(bool, &'static [Attribute]); 4]) -> Cow<'static, [Attribut
 #[allow(clippy::struct_excessive_bools)] // each picks a piece of the shader
 struct Motion {
     init: bool,
+    /// In water; whether it only adds its light: the water's own is in the scene already.
+    water: Option<bool>,
     loose: bool,
     shared: bool,
     rich: bool,
@@ -243,6 +248,7 @@ impl Modifier for Motion {
             _ => "",
         };
         to.main_code += &main.replace("WORDS\n", &[words.as_str(), stands, key, if self.loose && self.init { include_str!("shaders/loose_init.wgsl") } else { "" }].concat())
+            .replace("WATER\n", &self.water.map_or_else(String::new, |adds| include_str!("shaders/water_update.wgsl").replace("HAZE", if adds { "" } else { " + s.water_light.rgb * (1.0 - clear)" })))
             .replace("LOOSE\n", if self.loose { include_str!("shaders/loose_update.wgsl") } else { "" })
             // On the ground its size and colour stay what they were.
             .replace("THROUGH", if self.loose { "select(clamp(particle.age / particle.lifetime, 0.0, 1.0), particle.f32x2_3.y, lies)" } else { "clamp(particle.age / particle.lifetime, 0.0, 1.0)" }).replace("SEAT\n", &seat.replace("SEATS", &SEATS.to_string())).replace("LANDING\n", &landing);
@@ -398,6 +404,9 @@ pub(crate) struct Numbers {
     pub rich: Option<Rich>,
     /// Of a card lit from the sides: the way to its light, and that light's share of all ([`Key`]).
     pub key: Option<[Vec3; 2]>,
+    /// Of one in water: what the water takes a metre, a channel each, and its surface's height over the anchor; the light it scatters to
+    /// the eye, and how fast daylight goes with depth, times what it takes; the eye, from the anchor. [`Self::seen_through`] says them.
+    pub water: Option<[Vec4; 3]>,
 }
 
 /// Of all the light that reaches a place, what comes from one side.
@@ -461,6 +470,18 @@ fn padded<T: Copy + Default, const N: usize>(keys: &[T]) -> [T; N] {
 }
 
 impl Numbers {
+    /// No water: the surface is under everything, so nothing in it is drawn.
+    const DRY: [Vec4; 3] = [Vec4::new(0.0, 0.0, 0.0, -1e9), Vec4::ZERO, Vec4::ZERO]; // tunables: const (format: the shader's word for none)
+
+    /// What is in water, seen by an eye at `eye` (from the anchor) in this one; the air's fog, `fog`, is for what is not.
+    pub(crate) fn seen_through(mut self, medium: Option<&EyeMedium>, eye: Vec3, fog: Vec4) -> Self {
+        self.fog = if self.water.is_some() { NO_FOG } else { fog };
+        self.water = self.water.map(|_| {
+            medium.map_or(Self::DRY, |m| [m.sigma_t.extend(eye.y + m.depth_m), m.light.extend(m.kd_scale), eye.extend(0.0)])
+        });
+        self
+    }
+
     /// What stays while it runs: `def` asked for in direction `dir`, with `tint` and `size` (ones for what does not inherit them).
     /// The sun and the sky come in through [`Self::lit`].
     pub(crate) fn of(def: &EmitterDef, dir: Vec3, tint: Vec3, size: f32) -> Self {
@@ -510,6 +531,7 @@ impl Numbers {
             loose: Variant::of(def).loose.then(|| Loose::of(def, size)),
             rich: Variant::of(def).rich.then(|| Rich::of(def, size)).map(|r| Rich { core: r.core * tint.extend(1.0), ..r }),
             key: Variant::of(def).lit_book().then_some([Vec3::ZERO; 2]),
+            water: def.in_water.then_some(Self::DRY),
             ..Self::default()
         }
     }
@@ -583,6 +605,7 @@ impl Numbers {
         .chain(self.loose.map(|l| l.slots()).into_iter().flatten())
         .chain(self.rich.map(|r| r.slots()).into_iter().flatten())
         .chain(self.key.map(|[way, share]| [("key_way", way.extend(0.0)), ("key", share.extend(0.0))]).into_iter().flatten())
+        .chain(self.water.map(|[takes, light, eye]| [("water", takes), ("water_light", light), ("water_eye", eye)]).into_iter().flatten())
     }
 
     pub(crate) fn properties(&self) -> EffectProperties {

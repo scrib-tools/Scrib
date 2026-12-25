@@ -42,6 +42,8 @@ workspace-hack.workspace = true
 
 [dev-dependencies]
 bevy = { workspace = true, features = ["3d"] }
+# The stage's layers.
+sf_view_bevy.workspace = true
 # A walk made in the test (`moving_tests.rs`).
 sf_anim_graph.workspace = true
 sf_bake.workspace = true
