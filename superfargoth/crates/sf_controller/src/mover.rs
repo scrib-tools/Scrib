@@ -74,12 +74,19 @@ pub const EDGE_SLIDE: Def<bool> = def!(bool "move.edge_slide.enabled" = true)
 /// The mover's tunables, for the game catalog ([`EDGE_SLIDE`] is in the list of its reader, `sf_physics_bevy::body_block`).
 pub const MOVER_TUNABLES: &[&dyn AnyDef] = &[&CRUSH_DEPTH_M, &SWIM_RISE_MPS, &SWIM_SPEED_SCALE];
 
+/// The least [`MoverParams::grip`] that counts.
+// tunables: const (numeric: keeps the division finite)
+const MIN_GRIP: f32 = 0.01;
+
 /// Shape and tuning of one character's mover. Defaults are generic
 /// human-scale values; adapters set their own (race scale, creature size).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MoverParams {
     pub springs: SpringParams,
+    /// How well the feet hold the ground (0..=1): 1 is firm; less is slippery, the velocity half-lives grow by
+    /// `1 / grip` and a turn drifts ([`MoverParams::footing`]). Hosts write it per body, from what it stands on.
+    pub grip: f32,
     /// Smoothing of the drawn height after a step up or down, seconds.
     pub halflife_height: f32,
     pub radius: f32,
@@ -125,6 +132,7 @@ impl Default for MoverParams {
     fn default() -> Self {
         Self {
             springs: SpringParams::default(),
+            grip: 1.0,
             halflife_height: 0.08,
             radius: 0.3,
             height: 1.8,
@@ -197,6 +205,22 @@ impl MoverParams {
         p.step_down = p.step_down.min(0.3 * top);
         p.swim_depth = 0.75 * top;
         p
+    }
+
+    /// The springs as the ground lets them act ([`Self::grip`]). On slippery ground the velocity springs in 2D without
+    /// the rate-capped steering, so it drifts through a turn; the body still turns at its own pace.
+    #[must_use]
+    pub fn footing(&self) -> SpringParams {
+        if self.grip >= 1.0 {
+            return self.springs;
+        }
+        let grip = self.grip.max(MIN_GRIP);
+        SpringParams {
+            halflife_velocity: self.springs.halflife_velocity / grip,
+            halflife_brake: self.springs.halflife_brake.map(|h| h / grip),
+            turn: None,
+            ..self.springs
+        }
     }
 
     /// Cosine of the slope limit: the lowest walkable normal Y.
@@ -860,7 +884,11 @@ fn begin(it: &mut MoveInput<'_>, dt: f32) -> Pending {
         }
     }
     let vy0 = loco.motion.velocity.y;
-    let mut d = loco.motion.advance(v_goal, yaw_goal, it.intent.gait, &it.params.springs, dt);
+    let springs = it.params.footing();
+    if it.params.grip < 1.0 {
+        loco.motion.lose_push(v_goal, &springs);
+    }
+    let mut d = loco.motion.advance(v_goal, yaw_goal, it.intent.gait, &springs, dt);
     let w = it.root.drive_weight.clamp(0.0, 1.0);
     if w > 0.0 && dt > 0.0 {
         // `Drive` root motion (animation.md "Root motion modes"): one frame
@@ -1269,7 +1297,7 @@ fn finish(it: &mut MoveInput<'_>, p: &Pending, cast: Cast, probe: &dyn GroundPro
     loco.on_water = floor.is_some_and(|f| loco.grounded.is_some_and(|g| g.body.is_none() && (g.point.to_f64().y - f.height).abs() < 1e-4));
     loco.position = feet;
     critical_spring(&mut loco.height_offset, &mut loco.height_offset_velocity, 0.0, params.halflife_height, dt);
-    loco.trajectory = loco.motion.predict(p.v_goal, p.yaw_goal, p.gait, &params.springs);
+    loco.trajectory = loco.motion.predict(p.v_goal, p.yaw_goal, p.gait, &params.footing());
     loco.moved = p.frame.delta_to(&loco.frame());
     lifted
 }
@@ -1340,7 +1368,7 @@ fn finish_free(it: &mut MoveInput<'_>, p: &Pending, free: Free, cast: Cast, prob
     loco.inherited = Vec3::ZERO;
     loco.traversing = free == Free::Traversal;
     critical_spring(&mut loco.height_offset, &mut loco.height_offset_velocity, 0.0, params.halflife_height, dt);
-    loco.trajectory = loco.motion.predict(p.v_goal, p.yaw_goal, p.gait, &params.springs);
+    loco.trajectory = loco.motion.predict(p.v_goal, p.yaw_goal, p.gait, &params.footing());
     loco.moved = p.frame.delta_to(&loco.frame());
 }
 
