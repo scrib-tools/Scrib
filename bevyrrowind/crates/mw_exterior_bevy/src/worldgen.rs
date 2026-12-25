@@ -46,7 +46,7 @@ pub use sf_world_host_bevy::{EYE_M, WORLDGEN_SHARP, WorldgenTiles, start_view, s
 use mw_assets::SharedVfs;
 use mw_assets::cooked::TextureCompanions;
 use mw_walkers_bevy::physics::PhysicsHooked;
-use mw_world::source::{ROCK_LIBRARY, SCATTER_PLANTS};
+use mw_world::source::{ROCK_LIBRARY, SCATTER_PLANTS, WORLD_HOUSES};
 use sf_rockgen::Libraries;
 use sf_rockgen_bevy::{RockDebug, RockLodSettings, RockMaterial, RockMaterialSettings, RockSpawner, RockgenPlugin};
 use sf_scenekit_bevy::KitAppExt;
@@ -304,9 +304,12 @@ fn register_rock_spawner(
 #[derive(Resource)]
 struct StandinLooks(HashMap<VfsPath, StandinLook>);
 
+/// The stand-ins a body cannot walk through.
+const SOLID_STANDINS: &[PlacementClass] = &[SCATTER_PLANTS[0], WORLD_HOUSES];
+
 /// The stand-in plants' spawners, the trees' trunks as shapes (physics added before) and the scatter layers' gates.
 fn add_standins(app: &mut App, looks: HashMap<VfsPath, StandinLook>) {
-    mw_walkers_bevy::physics::add_plant_shapes(app, SCATTER_PLANTS[0], looks.clone());
+    mw_walkers_bevy::physics::add_plant_shapes(app, SOLID_STANDINS, looks.clone());
     app.add_plugins(ScatterPlugin)
         .insert_resource(StandinLooks(looks))
         .add_systems(Startup, register_standin_spawners.after(crate::exterior::SpawnersSetup))
@@ -353,6 +356,8 @@ fn register_standin_spawners(
     for (class, layer) in SCATTER_PLANTS.into_iter().zip(PLANT_LAYERS) {
         spawners.set(class, Arc::new(plants.on(layer)));
     }
+    // Seen as far as a tree; no layer switch hides them.
+    spawners.set(WORLD_HOUSES, Arc::new(plants.on(ScatterLayer::Canopy)));
 }
 
 /// `PostStartup`, outside the physics hook ([`PhysicsHooked`]): what a gate hides is not solid either.
