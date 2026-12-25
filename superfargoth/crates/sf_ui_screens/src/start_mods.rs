@@ -87,7 +87,8 @@ impl StartLabels {
         let version = (!row.version.is_empty()).then(|| self.mod_version.replace("{version}", &row.version));
         let about = Some(row.about.clone()).filter(|a| !a.is_empty());
         let files = Some(self.mod_files.replace("{n}", &row.files.to_string()));
-        let unused = (!row.unused.is_empty()).then(|| row.unused.join("\n"));
+        // Of one that is on it stands among its problems.
+        let unused = (!row.on && !row.unused.is_empty()).then(|| row.unused.join("\n"));
         [version, about, files, named(&self.mod_loses, &row.loses_to), unused].into_iter().flatten().collect::<Vec<_>>().join("\n")
     }
 }
