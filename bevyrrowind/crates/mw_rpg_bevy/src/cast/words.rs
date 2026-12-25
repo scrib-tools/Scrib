@@ -28,11 +28,14 @@ use sf_controller_bevy::Mover;
 use sf_effects_bevy::sf_effects::{BrokenBy, CastInput, CastStep, SourceDef, SpellData, TriggerFact, When};
 use sf_effects_bevy::{ActiveCasts, CastCommand, CastStepMessage, Casts, EffectIndex, EffectSystems, Effects, TriggerFactMessage, WordsEnabled};
 use sf_records::{RecordDb, RecordId};
+use sf_save_bevy::sections::SAVE_NAMESPACE;
 use sf_stats_bevy::sf_stats::StatOwner;
 use sf_stats_bevy::{StatIndex, StatSystems, StatTableRes, Stats};
+use sf_ui::Localizer;
 use sf_ui_bevy::{Toasts, UiLocalizer};
 use sf_world_bevy::TravelArrived;
 
+use crate::character_sheet::text;
 use super::readied::{CastSettings, leaves_as, say, touch_target};
 
 /// A cast the player holds: the button has been down since its start.
@@ -65,9 +68,10 @@ pub fn offered_as(def: &SourceDef, bolts: bool, words: bool) -> Option<&'static 
     if words || !is_word(def) { leaves_as(def, bolts) } else { None }
 }
 
-/// The text key of the name of a spell made of words.
-pub(crate) fn title<'a>(db: &'a RecordDb, id: &RecordId) -> Option<&'a str> {
-    db.get::<SpellData>(id).map(|s| s.title.as_str()).filter(|t| !t.is_empty())
+/// The name of a spell made of words: the content's is a text key, a player's what they typed.
+pub(crate) fn title(db: &RecordDb, l: Option<&Localizer>, id: &RecordId) -> Option<String> {
+    let title = db.get::<SpellData>(id).map(|s| s.title.as_str()).filter(|t| !t.is_empty())?;
+    Some(if id.as_str().starts_with(SAVE_NAMESPACE) { title.to_owned() } else { text(db, l, title, &[]) })
 }
 
 /// The cast button and the clock behind it.

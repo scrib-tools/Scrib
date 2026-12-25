@@ -1,0 +1,23 @@
+<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Typing a name with a controller</title>
+<style>body{font:17px/1.5 system-ui;max-width:46rem;margin:2rem auto;padding:0 1rem;color:#222;background:#fafafa}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ccc;padding:.5rem;text-align:left;vertical-align:top}.r{background:#eef5e8}
+.k{background:#1c1a17;color:#eee;padding:1rem;display:inline-block;font:15px ui-monospace,monospace}.k b{display:inline-block;min-width:2rem;text-align:center;border:1px solid #555;margin:2px;padding:3px 5px;font-weight:400}.k .f{border-color:#d8b46a;color:#d8b46a}</style>
+<h1>Typing a name with a controller</h1>
+<p>Today a controller can only take the name the game suggests, or ask for another. Your own name for a character, a spell or a potion needs a keyboard.</p>
+<h2>Three ways</h2>
+<table><tr><th>Way<th>What it feels like<th>Cost and risk</tr>
+<tr class="r"><td>A. A keyboard on the screen (recommended)<td>Press A on the name and the letters come up. Move to a letter, press A. One button each deletes, makes a space, changes to capitals. Start is Done, B leaves the name as it was.<td>Slow for long texts, but everyone knows it.</tr>
+<tr><td>B. A wheel of letters<td>The stick points at a group of four letters, a face button takes one of them. No moving from letter to letter.<td>Has to be learned, for something one does a few times in a game. Accents and other alphabets need more wheels.</tr>
+<tr><td>C. Only suggested names<td>As today, perhaps with a list to choose from.<td>Nothing to build. Your own name stays impossible without a keyboard.</tr></table>
+<p>In A, and it can be clicked with the mouse too:</p>
+<div class="k">Rowan|<br><b>q</b><b>w</b><b>e</b><b class="f">r</b><b>t</b><b>y</b><b>u</b><b>i</b><b>o</b><b>p</b><br><b>a</b><b>s</b><b>d</b><b>f</b><b>g</b><b>h</b><b>j</b><b>k</b><b>l</b><b>-</b><br><b>z</b><b>x</b><b>c</b><b>v</b><b>b</b><b>n</b><b>m</b><b>'</b><b>,</b><b>.</b><br><b>Capitals</b><b>Symbols</b><b>Space</b><b>Delete</b><b>Done</b></div>
+<p>The first letter of each word comes as a capital by itself. Another alphabet or order of letters is one more entry in a text file. The suggested names stay, whatever you choose.</p>
+<h2>What others do</h2>
+<ul><li><a href="https://github.com/batocera-linux/batocera-emulationstation/blob/1554c079/es-core/src/guis/GuiTextEditPopupKeyboard.cpp">EmulationStation</a>, made for controllers only: way A, with buttons of their own for delete, space, capitals and done.</li>
+<li><a href="https://github.com/xbmc/xbmc/blob/62e93e67/system/keyboardlayouts/english.xml">Kodi</a>: way A; the letters stand in files, in QWERTY, AZERTY and ABC order.</li>
+<li><a href="https://github.com/rlabrecque/Steamworks.NET/blob/ea51b029a5dbcb47a99d3c1fac930b811672ed32/com.rlabrecque.steamworks.net/Runtime/autogen/isteamutils.cs">Steam</a> offers its own keyboard to games it starts, over the whole screen or beside the field. We cannot count on Steam being there.</li>
+<li><a href="https://github.com/Interkarma/daggerfall-unity/blob/509126a07fef1810df23238afc29442627b01064/Assets/Scripts/Game/UserInterfaceWindows/CreateCharNameSelect.cs">Daggerfall Unity</a>: a text field with a "Random" button beside it, as we have it today.</li>
+<li><a href="https://github.com/OpenMW/openmw/blob/6b464b5f/apps/openmw/mwgui/textinput.cpp">OpenMW</a>: a controller can only press OK. Way C without the names.</li></ul>
+<p>Not found out: how the big role-playing games do it. Their pages could not be opened from here.</p>
+<h2>Questions</h2>
+<ol><li>A, B or C?</li><li>If A: letters in QWERTY order for everyone, or AZERTY and ABC as a choice in Options? All three are there.</li></ol>
+<p>Way A is built and switched off until you answer, because our interface plan already asked for a keyboard on the screen.</p></html>

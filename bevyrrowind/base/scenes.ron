@@ -1256,7 +1256,7 @@
             hour: 19.0,
             description: "Greybox for fire and smoke that burn on, at dusk: two torches, one at a wall, a fire, a chimney, a hundred torches behind; for rain a roof on posts and a pool (cameras: front, torches, chimney, hundred, roof; Insert kit panel: on the graphics card or the old way, limits, weather from drizzle to storm and what lands)",
             look_for: "the switch on the panel starts every fire anew, and both ways look the same; the hundred torches all burn",
-            flags: ["--weather", "clear", "--set", "mw.particles.gpu=true", "--set", "fx.enabled=true"],
+            flags: ["--weather", "clear", "--set", "mw.particles.gpu=true", "--set", "fx.enabled=true", "--set", "heat.enabled=true"],
             checks: ["FX-2"],
         ),
         (
@@ -1334,6 +1334,16 @@
             checks: ["GLARE-1"],
         ),
         (
+            name: "level-ride",
+            level: "ride",
+            spec: "superfargoth/docs/specs/mounts.md",
+            hour: 10.0,
+            description: "Riding, on plain block animals: walk to one, Use gets on and off, tap Sprint for a faster gait, Sneak for a slower one, Jump over the ditch (cameras: start, ditch, overview; Insert panel: on / off, gait and speed, time to get on, how deep the rider sits)",
+            look_for: "it starts slowly and turns wide when fast; jumps the ditch when asked and stops before it when not; stops at the edge of the grey block; on and off without a jerk. The rider stands in the saddle: no sitting pose yet",
+            flags: ["--weather", "clear", "--set", "mounts.enabled=true"],
+            checks: ["RIDE-1"],
+        ),
+        (
             name: "level-wildlife",
             level: "wildlife",
             hour: 10.0,
@@ -1375,7 +1385,7 @@
             hour: 12.0,
             description: "Greybox room for having a spell made: a spellmaker (Estirdalin) 3 m in front of the player, who has 5,000 gold and knows Fire Damage, Fortify Attribute and Restore Health; spellmaking and target spells switched on (camera: room; talk to them, then Spellmaking; Insert kit panel: Spellmaking on / off)",
             look_for: "the conversation offers Spellmaking; the screen lists the effects you know, the ones in the spell with their values, what it costs to cast, the price and a name; Buy takes the gold and teaches the spell, or says what is missing",
-            flags: ["--set", "spellmaking.enabled=true", "--set", "magic.bolt.enabled=true"],
+            flags: ["--set", "spellmaking.enabled=true", "--set", "magic.bolt.enabled=true", "--set", "ui.typing.enabled=true"],
             checks: ["SPM-1"],
         ),
         (
@@ -2144,8 +2154,18 @@
             checks: ["PH-STUMBLE"],
         ),
         (
+            name: "level-brush-lab",
+            level: "brush-lab",
+            hour: 12.0,
+            flags: ["--weather", "clear", "--set", "body.brush.enabled=true", "--set", "body.stumble.enabled=true"],
+            description: "Brush lab: people walk, run and sprint into others, two pass shoulder to shoulder, one goes through a crowd (cameras row, crowd)",
+            look_for: "a touch turns the shoulder, a walk costs a step, a sprint a stumble or a fall",
+            checks: ["PH-BRUSH"],
+        ),
+        (
             name: "level-knockdown-lab",
             level: "knockdown-lab",
+            spec: "superfargoth/docs/specs/knockdown.md",
             hour: 12.0,
             flags: ["--weather", "clear", "--set", "body.down.enabled=true"],
             description: "Knockdown lab: people knocked down from four sides, people knocked down harder from left to right, two animals (cameras sides, harder, animals)",

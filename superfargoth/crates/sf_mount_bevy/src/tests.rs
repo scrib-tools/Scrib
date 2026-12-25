@@ -167,9 +167,12 @@ fn it_stops_at_the_ditch_and_jumps_it_when_asked() {
     r.run(12.0);
     let z = r.at().z;
     assert!((37.0..40.0).contains(&z) && r.at().y.abs() < 0.05 && r.mount().speed() < 0.2, "it stands before the ditch: {} {}", r.at(), r.mount().speed());
-    // Back for a run-up, then over.
+    // Back for a run-up, then over. It does not step over the edge as it turns.
     r.stick(0.0, -1.0);
-    r.run(4.0);
+    for _ in 0..200 {
+        r.run(0.02);
+        assert!(r.at().z < 40.0 && r.at().y.abs() < 0.05, "{}", r.at());
+    }
     r.stick(0.0, 1.0);
     while r.at().z < 36.0 {
         r.run(0.02);

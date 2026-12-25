@@ -4,6 +4,7 @@
 //!   that is a source of the records is selected. An id the records lack is warned and left out.
 //! - **Kit row** `fill_pools` ([`fill_pools`], every level): health and magicka of everyone in the level to their maximum (magicka does
 //!   not come back awake). The dead stay dead.
+//! - **Kit row** `make_spell`: the window that puts a spell together from words (`mw_rpg_bevy::cast::make`).
 
 use bevy::prelude::*;
 use mw_game_core::player::HOST_KEY;
@@ -21,7 +22,7 @@ struct ToLearn(Vec<RecordId>);
 
 /// Adds the kit row to a run of `level`, and the teaching to one with `player_known`.
 pub fn add(app: &mut App, level: &Level) {
-    app.kit_action("fill_pools", |w, _| fill_pools(w));
+    app.kit_action("fill_pools", |w, _| fill_pools(w)).kit_action("make_spell", |w, _| mw_rpg_bevy::cast::make::open(w));
     if level.player_known.is_empty() {
         return;
     }
