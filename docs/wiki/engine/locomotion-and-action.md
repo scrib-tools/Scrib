@@ -166,10 +166,12 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   `Outcome.buildup` per status (`StandardRules`: one flat absorb for every type, no buildup). `HitLanded.raw` is the blow before
   the defender's guard, armour and resistances, `absorbed` what the armour alone took off; the difficulty scales neither (for
   gear that wears: `bevyrrowind/crates/mw_rpg_bevy/src/wear.rs`). `StruckMaterial::place` is the part of the body a hit met, the same roll as its material.
-  Morrowind's rules (C13, `mw_combat/src/modern.rs`, resource `mw_player_bevy::combat::ModernRules`): armour rating
-  absorbs physical damage (`0.8 x AR / (AR + 60)`), resist - weakness scales each type, hit poise scales by weapon weight and
-  swing type; defence comes from records each tick (`mw_player_bevy/src/defense.rs`), attackers keep `offense.attack` until
-  fighters have equipped weapons.
+  The game's rules (resource `mw_player_bevy::combat::ModernRules`) are two sets, `RuleSet` in `mw_combat/src/modern.rs`, picked live by the
+  option "Combat rules" (`mw.combat.rules`): **Morrowind** (default, `mw_combat/src/classic.rs`, spec `combat-classic.md`): weapon range by
+  the draw, condition, Strength, armour, block, bare hands from fatigue, knockdown, its own difficulty slider; **modern**: the weapon's most x
+  the move's motion value, armour `0.8 x AR / (AR + 60)`, the engine's stamina and difficulty. In both the hit chance is a share
+  of the damage (`ModernRules::chance`; what touches takes at least 1), and poise and push scale by the weapon. Sheets, records and what
+  is in hand arrive each tick (`mw_player_bevy/src/defense.rs`); without a sheet a fighter has its flat `offense.attack`.
   **Poise** (C3a, `sf_combat/src/poise.rs`): with a pool (`Vitals.poise`), an unguarded hit flinches (`Additive`)
   until the pool empties, then breaks one tier up (or the fighter's `break_tier`; `Knockdown` on a big overflow), refills
   it and sets `poise_broken`; move `armor` windows scale poise damage; regen after a delay. No pool: the row's tier.

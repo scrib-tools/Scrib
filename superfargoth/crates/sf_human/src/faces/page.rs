@@ -5,7 +5,7 @@ use std::fmt::Write;
 use glam::Vec3;
 
 use super::old::Solid;
-use super::picture::{Eye, paint, painted};
+use super::picture::{Eye, painted};
 use super::{Fitter, Likeness, OldHead, Shot};
 
 pub struct PageRow<'a> {
@@ -38,7 +38,7 @@ pub fn page(fitter: &Fitter, rows: &[PageRow], exaggerate: &[f32], pixels: u32, 
         for turn in TURNS {
             let eye = Eye::new(solid.corners.iter().copied(), turn, pixels);
             show("Old, as painted", &painted(&solid, row.old, &eye));
-            show("Old, grey", &lit(&eye, &solid.corners, &solid.normals, &solid.triangles, [0.4; 3]));
+            show("Old, grey", &eye.lit(&solid.corners, &solid.normals, &solid.triangles, |_, _| [0.4; 3]));
             for &by in exaggerate {
                 show(&format!("New, features {by:.1}"), &new_head(fitter, f, by, turn, pixels));
             }
@@ -65,22 +65,15 @@ fn new_head(fitter: &Fitter, found: &Likeness, exaggerate: f32, turn: f32, pixel
         }
     }
     let eye = Eye::new(skin.iter().copied(), turn, pixels);
-    lit(&eye, &skin, &normals, &fitter.triangles, found.colours.get("skin").copied().unwrap_or([0.4; 3]))
+    let colour = found.colours.get("skin").copied().unwrap_or([0.4; 3]);
+    eye.lit(&skin, &normals, &fitter.triangles, |_, _| colour)
 }
 
-fn lit(eye: &Eye, corners: &[Vec3], normals: &[Vec3], triangles: &[[usize; 3]], colour: [f32; 3]) -> Shot {
-    paint(&eye.draw(corners, triangles), eye.pixels, |t, s| {
-        let [a, b, c] = triangles[t].map(|i| normals[i]);
-        let light = eye.light((a * s.x + b * s.y + c * s.z).normalize_or(Vec3::Z));
-        colour.map(|c| c * light)
-    })
-}
-
-fn escape(text: &str) -> String {
+pub(crate) fn escape(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('"', "&quot;")
 }
 
-fn base64(bytes: &[u8]) -> String {
+pub(crate) fn base64(bytes: &[u8]) -> String {
     const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for part in bytes.chunks(3) {
