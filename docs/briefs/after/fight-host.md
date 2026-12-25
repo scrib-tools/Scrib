@@ -25,7 +25,10 @@ menu closes. `hosts.md` names the same fault before this row; it was not run her
 Not run: `cargo hakari` (`sf_death_bevy` has new dependencies: `sf_ui_bevy`, `sf_ui_screens`), `cargo deny`, the app.
 
 ## On the merge in `claude/after`
-MERGE_STATE
+cb6ad2d88 holds cloth, lamps and this row. Clippy of the whole workspace with tests clean; the censuses, the tunables catalog and the wiki check green. Green tests: `mw_exterior_bevy` `level::`, `long_life`,
+`pause_menu`, `death` (317); `mw_player_bevy` whole (321), `sf_sample` whole (147, the two unsteady ones passed this time), `mw_fx_bevy`, `sf_level`, `sf_level_bevy`, `sf_cloth_bevy`, `sf_cloth_push_bevy`,
+`sf_cloth_world_bevy`, `sf_lamp_place_bevy` whole. Not run on the merge: `sf_sky_bevy`, `sf_ai_bevy`, `mw_saves_bevy`, `mw_walkers_bevy`, the ignored tests that draw, `cargo deny`, `cargo hakari`.
+Cleared by hand: the cloth's conflicts were lines added at the same place, all kept; `sf_level_bevy::place::collision` is public for a test; the sample names cloth, wind, shelters and movers of a level as things it lacks.
 
 ## Next
 The row is built. Next for the lane: a free row of `NEXT.md`.
