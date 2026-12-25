@@ -1,13 +1,13 @@
-//! A composing screen (`superfargoth/docs/specs/crafting.md` "UI"): on the left what can go in, on the right what is in it,
-//! one entry open with its values under it, below them what it comes to, a name and Make. The screen knows no rules and no
-//! words: the app fills [`ComposeScreenModel`] and answers each [`ComposeScreenEvent`] with a new one.
+//! A composing screen (`superfargoth/docs/specs/crafting.md` "UI"), full screen and quiet (`ui-style.md`): at the left what can go
+//! in, in the middle what is in it, one entry open with its values under it, at the right a name, what it comes to and Make. The
+//! screen knows no rules and no words: the app fills [`ComposeScreenModel`] and answers each [`ComposeScreenEvent`] with a new one.
 //!
 //! - **Values:** a [`ComposeRow`] that means nothing for its entry is not in the list. `Step` asks for so many steps from
 //!   the value the app has, so two presses in one frame both count; `Set` is for a slider that is dragged.
 //! - **A question** ([`ComposeQuestion`]) comes before an option that needs a second pick; while it is there it takes the
 //!   options' place, and nothing was added yet.
-//! - **Up and down** move over the left side or the right one (clamped), **left and right** between the two; on a value they
-//!   change it (held, they go on), and the buttons that stand side by side are also walked sideways.
+//! - **Up and down** move inside a column (clamped), **left and right** between the columns; on a value they change it (held, they
+//!   go on), and the open entry's two buttons are also walked sideways.
 //! - **The focus follows** what appears: a question's first answer, an entry's first value; and goes back to the option or
 //!   the entry it came from. When the part it is on goes, it takes the one now at its place.
 //! - **Back** closes the question, then the open values, then asks to close the screen. Confirm on the open entry closes
@@ -15,33 +15,30 @@
 
 use std::collections::HashMap;
 
-use bevy_camera::visibility::Visibility;
 use bevy_ecs::prelude::*;
 use bevy_input_focus::{FocusCause, InputFocus};
-use bevy_math::{CompassOctant, Vec2};
-use bevy_picking::Pickable;
+use bevy_math::CompassOctant;
 use bevy_picking::events::PointerPress;
-use bevy_text::{EditableText, TextLayout};
+use bevy_text::{EditableText, Justify, TextLayout};
 use bevy_ui::prelude::*;
-use bevy_ui_widgets::{Activate, ScrollArea, SliderRange, SliderStep, SliderValue, ValueChange};
+use bevy_ui_widgets::{Activate, SliderRange, SliderStep, SliderValue, ValueChange};
 use sf_ui_bevy::{ScreenStackRes, UiAction, UiActionEvent, UiHandlesBack, UiNavEvent, UiOwnsFocus, UiScreenRoot};
 
 use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
 use crate::legend::{LegendLabels, Words, words};
+use crate::craft_screen::make_line;
+use crate::kit::{self, FullScreen, GAP};
+use crate::list_screen::{DetailBlock, DetailLine, ListDetail, Painter, write_detail};
 use crate::widgets::{
-    ScreenColors, StatBar, button, centred_window, classes, column, framed_button, label, line, part, part_as, relabel, role, scroll_box, set_disabled,
-    set_label, spawn_slider, text_field, text_px, thumb_left,
+    ScreenColors, StatBar, classes, column, framed_button, label, line, part, relabel, role, set_disabled, set_label, spawn_slider, text_field, text_px, thumb_left,
 };
 use crate::{is_target, on_target, screen_of};
 
-/// The window and its right side (px at the text size 100 %); layout constants, a theme may restyle them.
-const WINDOW: Vec2 = Vec2::new(1120.0, 760.0); // tunables: const (UI layout size, px)
-const RIGHT_WIDTH: f32 = 620.0; // tunables: const (UI layout width, px)
-/// A value's text, so the sliders stand in one column; and the slider's own width ([`spawn_slider`]).
-const TEXT_WIDTH: f32 = 120.0; // tunables: const (UI layout width, px)
-const SLIDER_WIDTH: f32 = 160.0; // tunables: const (UI layout width, px)
-const GAP: f32 = 8.0; // tunables: const (UI layout width, px)
+/// The shares of the width: what can go in, what is in it, what it comes to.
+const SHARES: [f32; 3] = [3.0, 4.0, 3.0]; // tunables: const (layout grid)
+/// The least width of a choice's words, so the buttons beside them stand still from one to the next.
+const CHOICE_WIDTH: f32 = 120.0; // tunables: const (layout grid)
 /// The longest name (characters).
 const NAME_MAX: usize = 48; // tunables: const (field capacity)
 
@@ -126,6 +123,7 @@ pub struct ComposeScreenModel {
     /// What came of the last request, else what is missing.
     pub note: String,
     pub make_label: String,
+    /// What Back does with no question and no entry open, for the line of keys.
     pub close_label: String,
     /// Make can be pressed.
     pub ready: bool,
@@ -179,7 +177,6 @@ pub enum ComposePart {
     Remove,
     Name,
     Make,
-    Close,
 }
 
 /// On a screen root: the composing screen. The app writes `model` when it changes.
@@ -192,7 +189,8 @@ pub struct ComposeScreen {
     option: usize,
     answer: usize,
     value: usize,
-    /// Where on the right side the focus was last.
+    /// Where in the middle and at the right the focus was last.
+    middle: ComposePart,
     right: ComposePart,
     /// The model the focus last settled on had a question, and this entry open.
     asking: bool,
@@ -209,7 +207,7 @@ impl ComposeScreen {
     /// Focus on the first option once the screen shows.
     #[must_use]
     pub fn new(model: ComposeScreenModel) -> Self {
-        Self { model, focus: None, option: 0, answer: 0, value: 0, right: ComposePart::Make, asking: false, open: None }
+        Self { model, focus: None, option: 0, answer: 0, value: 0, middle: ComposePart::Entry(0), right: ComposePart::Make, asking: false, open: None }
     }
 
     #[must_use]
@@ -225,8 +223,8 @@ impl ComposeScreen {
         }
     }
 
-    /// The right side, top to bottom.
-    fn right_side(&self) -> Vec<ComposePart> {
+    /// The middle, top to bottom.
+    fn middle_side(&self) -> Vec<ComposePart> {
         let mut parts = Vec::new();
         for n in 0..self.model.entries.len() {
             parts.push(ComposePart::Entry(n));
@@ -235,8 +233,12 @@ impl ComposeScreen {
                 parts.extend([ComposePart::Done, ComposePart::Remove]);
             }
         }
-        parts.extend([ComposePart::Name, ComposePart::Make, ComposePart::Close]);
         parts
+    }
+
+    /// The columns, left to right, each top to bottom.
+    fn columns(&self) -> [Vec<ComposePart>; 3] {
+        [self.left_side(), self.middle_side(), vec![ComposePart::Name, ComposePart::Make]]
     }
 
     fn row(&self, key: u64) -> Option<&ComposeRow> {
@@ -247,6 +249,12 @@ impl ComposeScreen {
     fn left(&self) -> Option<ComposePart> {
         let (side, at) = (self.left_side(), if self.model.question.is_some() { self.answer } else { self.option });
         side.get(at.min(side.len().saturating_sub(1))).copied()
+    }
+
+    /// The part of the middle the focus goes to when it comes back; `None`: nothing is in it.
+    fn middle(&self) -> Option<ComposePart> {
+        let side = self.middle_side();
+        side.iter().find(|p| **p == self.middle).or(side.first()).copied()
     }
 
     /// The open entry's value at the place the focus was last.
@@ -264,11 +272,12 @@ impl ComposeScreen {
         match part {
             ComposePart::Option(_) => self.option = place.unwrap_or(self.option),
             ComposePart::Answer(_) | ComposePart::Cancel => self.answer = place.unwrap_or(self.answer),
+            ComposePart::Name | ComposePart::Make => self.right = part,
             _ => {
                 if let ComposePart::Value(key) = part {
                     self.value = self.model.rows.iter().position(|r| r.key == key).unwrap_or(self.value);
                 }
-                self.right = part;
+                self.middle = part;
             }
         }
     }
@@ -277,7 +286,7 @@ impl ComposeScreen {
     fn settle(&mut self) {
         let (asking, open) = (self.model.question.is_some(), self.model.open);
         let (asked, was) = (std::mem::replace(&mut self.asking, asking), std::mem::replace(&mut self.open, open));
-        let there = |part: &ComposePart| self.left_side().contains(part) || self.right_side().contains(part);
+        let there = |part: &ComposePart| self.columns().iter().any(|c| c.contains(part));
         let part = if asking && !asked {
             self.answer = 0;
             self.left()
@@ -306,8 +315,7 @@ impl ComposeScreen {
             CompassOctant::East | CompassOctant::West => return self.sideways(focus, direction == CompassOctant::East),
             _ => return None,
         };
-        let left = self.left_side();
-        let side = if left.contains(&focus) { left } else { self.right_side() };
+        let side = self.columns().into_iter().find(|c| c.contains(&focus))?;
         let at = side.iter().position(|p| *p == focus)?;
         if let Some(next) = at.checked_add_signed(step).and_then(|at| side.get(at)) {
             self.set_focus(*next);
@@ -316,17 +324,15 @@ impl ComposeScreen {
     }
 
     fn sideways(&mut self, focus: ComposePart, right: bool) -> Option<ComposeIntent> {
+        use ComposePart::{Answer, Cancel, Done, Make, Name, Option as Offered, Remove, Value};
         let to = match (focus, right) {
-            (ComposePart::Value(key), _) => return self.step(key, right),
-            (ComposePart::Option(_) | ComposePart::Answer(_) | ComposePart::Cancel, true) => {
-                let side = self.right_side();
-                side.iter().find(|p| **p == self.right).or(side.first()).copied()
-            }
-            (ComposePart::Done, true) => Some(ComposePart::Remove),
-            (ComposePart::Remove, false) => Some(ComposePart::Done),
-            (ComposePart::Make, true) => Some(ComposePart::Close),
-            (ComposePart::Close, false) => Some(ComposePart::Make),
-            (ComposePart::Option(_) | ComposePart::Answer(_) | ComposePart::Cancel, false) | (_, true) => None,
+            (Value(key), _) => return self.step(key, right),
+            (Offered(_) | Answer(_) | Cancel, true) => self.middle().or(Some(self.right)),
+            (Offered(_) | Answer(_) | Cancel, false) | (Name | Make, true) => None,
+            (Name | Make, false) => self.middle().or_else(|| self.left()),
+            (Done, true) => Some(Remove),
+            (Remove, false) => Some(Done),
+            (_, true) => Some(self.right),
             (_, false) => self.left(),
         };
         if let Some(to) = to {
@@ -359,7 +365,6 @@ impl ComposeScreen {
                 None
             }
             ComposePart::Make => self.model.ready.then_some(ComposeIntent::Make),
-            ComposePart::Close => Some(ComposeIntent::Close),
         }
     }
 
@@ -388,7 +393,7 @@ impl ComposeScreen {
     }
 }
 
-/// A line of the right side's list.
+/// A line of the middle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Line {
     Entry(usize),
@@ -416,11 +421,9 @@ pub(crate) struct ComposeSlider(u64);
 /// The screen's parts.
 #[derive(Component, Debug)]
 pub struct ComposeScreenParts {
-    heading: Entity,
+    screen: FullScreen,
     left_title: Entity,
     left: KeyedChildren<ComposePart>,
-    /// Of the options: drawn on one that is in already, so the colour is not the only sign.
-    marks: HashMap<ComposePart, Entity>,
     no_options: Entity,
     entries_title: Entity,
     no_entries: Entity,
@@ -429,13 +432,11 @@ pub struct ComposeScreenParts {
     rows: HashMap<u64, RowParts>,
     done: Option<Entity>,
     remove: Option<Entity>,
-    total_labels: Entity,
-    total_values: Entity,
     name_label: Entity,
     name: Entity,
+    totals: Entity,
     note: Entity,
     make: Entity,
-    close: Entity,
     seen: Option<ComposeScreenModel>,
 }
 
@@ -452,7 +453,6 @@ impl ComposeScreenParts {
             ComposePart::Remove => self.remove,
             ComposePart::Name => Some(self.name),
             ComposePart::Make => Some(self.make),
-            ComposePart::Close => Some(self.close),
         }
     }
 
@@ -465,54 +465,34 @@ impl ComposeScreenParts {
 
 pub(crate) fn spawn_compose_screen(mut commands: Commands, colors: Res<ScreenColors>, roots: Query<Entity, Added<ComposeScreen>>) {
     for root in &roots {
-        commands.entity(root).insert((
-            part("sf-compose"),
-            Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0), ..Node::default() },
-        ));
-        let window = Node {
-            padding: UiRect::all(Val::Px(16.0)),
-            width: text_px(WINDOW.x),
-            height: text_px(WINDOW.y),
-            max_width: Val::Percent(96.0),
-            max_height: Val::Percent(96.0),
-            ..column(10.0)
+        let c = &mut commands;
+        let screen = kit::full_screen(c, root, "sf-compose", "", &colors);
+        let columns = ["sf-compose-options", "sf-compose-entries", "sf-compose-right"];
+        let [left, middle, right] = std::array::from_fn(|i| kit::list(c, screen.body, columns[i], SHARES[i]));
+        let holder = |c: &mut Commands, name, parent| c.spawn((part(name), Node { flex_shrink: 0.0, ..column(0.0) }, ChildOf(parent))).id();
+        // In an empty list's place.
+        let nothing = |c: &mut Commands, parent| {
+            let place = Node { flex_shrink: 0.0, margin: UiRect::left(text_px(GAP[1])), ..kit::reading_width() };
+            c.spawn((label("sf-compose-none", "", &colors), crate::widgets::breaks_words(), ChildOf(parent))).insert(place).id()
         };
-        let window = commands.spawn((part_as("sf-compose-window", role::WINDOW), centred_window(window), BackgroundColor(colors.panel), ChildOf(root))).id();
-        let text = |commands: &mut Commands, name, parent| commands.spawn((label(name, "", &colors), ChildOf(parent))).id();
-        let heading = text(&mut commands, "sf-compose-heading", window);
-        let body = Node { column_gap: Val::Px(14.0), flex_grow: 1.0, flex_basis: Val::Px(0.0), min_height: Val::Px(0.0), ..Node::default() };
-        let body = commands.spawn((part("sf-compose-body"), body, ChildOf(window))).id();
-
-        let left = commands.spawn((part("sf-compose-left"), Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), ..column(6.0) }, ChildOf(body))).id();
-        let left_title = text(&mut commands, "sf-compose-title", left);
-        let options = commands.spawn((part_as("sf-compose-options", role::BOX), scroll_box(), ScrollArea, ChildOf(left))).id();
-        let no_options = text(&mut commands, "sf-compose-none", options);
-        let list = |commands: &mut Commands, parent| commands.spawn((part("sf-compose-list"), Node { flex_shrink: 0.0, ..column(2.0) }, ChildOf(parent))).id();
-        let options = list(&mut commands, options);
-
-        let right = commands.spawn((part("sf-compose-right"), Node { width: text_px(RIGHT_WIDTH), flex_shrink: 0.0, ..column(8.0) }, ChildOf(body))).id();
-        let entries_title = text(&mut commands, "sf-compose-title", right);
-        let entries = commands.spawn((part_as("sf-compose-entries", role::BOX), scroll_box(), ScrollArea, ChildOf(right))).id();
-        let no_entries = text(&mut commands, "sf-compose-none", entries);
-        let lines = list(&mut commands, entries);
-        let totals = commands.spawn((part("sf-compose-totals"), Node { column_gap: Val::Px(24.0), flex_shrink: 0.0, ..Node::default() }, ChildOf(right))).id();
-        let total_labels = text(&mut commands, "sf-compose-label", totals);
-        let total_values = text(&mut commands, "sf-compose-text", totals);
-        let named = commands.spawn((part("sf-compose-named"), line(), ChildOf(right))).id();
-        let name_label = text(&mut commands, "sf-compose-label", named);
-        let name = text_field(&mut commands, named, "sf-compose-input", NAME_MAX, &colors);
-        commands.entity(name).insert(ComposePart::Name);
-
-        let footer = commands.spawn((part("sf-compose-footer"), line(), ChildOf(window))).id();
-        let said = commands.spawn((part("sf-compose-said"), Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), ..Node::default() }, ChildOf(footer))).id();
-        let note = text(&mut commands, "sf-compose-note", said);
-        let make = commands.spawn((framed_button("sf-compose-make", "", &colors), ComposePart::Make, ChildOf(footer))).id();
-        let close = commands.spawn((framed_button("sf-compose-close", "", &colors), ComposePart::Close, ChildOf(footer))).id();
-        commands.entity(root).insert(ComposeScreenParts {
-            heading,
+        let left_title = kit::group(c, left, "sf-compose-title", "", &colors);
+        let no_options = nothing(c, left);
+        let options = holder(c, "sf-compose-list", left);
+        let entries_title = kit::group(c, middle, "sf-compose-title", "", &colors);
+        let no_entries = nothing(c, middle);
+        let lines = holder(c, "sf-compose-list", middle);
+        let name_label = kit::group(c, right, "sf-compose-title", "", &colors);
+        // In a line of its own: the field grows along its parent.
+        let named = c.spawn((part("sf-compose-named"), Node { flex_shrink: 0.0, ..Node::default() }, ChildOf(right))).id();
+        let name = text_field(c, named, "sf-compose-input", NAME_MAX, &colors);
+        c.entity(name).insert(ComposePart::Name);
+        let totals = holder(c, "sf-compose-totals", right);
+        let (make, note) = make_line(c, right, ["sf-compose-makes", "sf-compose-make", "sf-compose-note"], &colors);
+        c.entity(make).insert(ComposePart::Make);
+        c.entity(root).insert(ComposeScreenParts {
+            screen,
             left_title,
             left: KeyedChildren::new(options),
-            marks: HashMap::new(),
             no_options,
             entries_title,
             no_entries,
@@ -520,13 +500,11 @@ pub(crate) fn spawn_compose_screen(mut commands: Commands, colors: Res<ScreenCol
             rows: HashMap::new(),
             done: None,
             remove: None,
-            total_labels,
-            total_values,
             name_label,
             name,
+            totals,
             note,
             make,
-            close,
             seen: None,
         });
     }
@@ -540,32 +518,39 @@ fn slider_of(value: &ComposeValue) -> Option<(StatBar, (SliderRange, SliderStep,
     Some((bar, (SliderRange::new(min as f32, max as f32), SliderStep(step as f32), SliderValue(value as f32))))
 }
 
-/// A value's line: label, minus, the value in words, a slider for a number, plus.
-fn spawn_row(commands: &mut Commands, row: &ComposeRow, colors: &ScreenColors) -> RowParts {
-    let node = Node {
-        padding: UiRect { left: Val::Px(28.0), ..UiRect::axes(Val::Px(8.0), Val::Px(2.0)) },
-        column_gap: Val::Px(16.0),
-        align_items: AlignItems::Center,
-        justify_content: JustifyContent::SpaceBetween,
-        flex_shrink: 0.0,
-        ..Node::default()
-    };
-    let button = commands.spawn((button("sf-compose-row", row.label.clone(), colors), ComposePart::Value(row.key))).insert(node).id();
-    let controls = commands.spawn((part("sf-compose-controls"), Node { column_gap: Val::Px(GAP), flex_shrink: 0.0, ..line() }, ChildOf(button))).id();
-    let slider = slider_of(&row.value);
-    let step = |commands: &mut Commands, sign: &str, part| commands.spawn((framed_button("sf-compose-step", sign, colors), part, ChildOf(controls))).id();
-    let signs = if slider.is_some() { ["-", "+"] } else { ["<", ">"] };
-    let less = step(commands, signs[0], ComposePart::Less(row.key));
-    let width = if slider.is_some() { TEXT_WIDTH } else { TEXT_WIDTH + GAP + SLIDER_WIDTH };
-    let text = Node { width: text_px(width), flex_shrink: 0.0, overflow: Overflow::clip(), ..Node::default() };
-    let text = commands.spawn((label("sf-compose-value", "", colors), TextLayout::no_wrap(), text, ChildOf(controls))).id();
-    let slider = slider.map(|(bar, state)| {
-        let made = spawn_slider(commands, controls, ["sf-compose-slider", "sf-compose-thumb"], bar, state, colors);
-        commands.entity(made.0).insert(ComposeSlider(row.key));
-        made
+/// A value's line: its name and the value in words, a choice's between its two buttons; under a number a slider between them.
+fn spawn_row(c: &mut Commands, parent: Entity, row: &ComposeRow, colors: &ScreenColors) -> RowParts {
+    let made = kit::row(c, parent, "sf-compose-row", "", "", colors);
+    let side = GAP[1] * 2.0;
+    c.entity(made.button).insert(ComposePart::Value(row.key)).entry::<Node>().and_modify(move |mut node| {
+        // Set in, as it belongs to the entry above.
+        node.padding.left = text_px(side + GAP[2]);
+        node.flex_wrap = FlexWrap::Wrap;
+        node.row_gap = text_px(GAP[0]);
+        node.column_gap = text_px(GAP[1]);
     });
-    let more = step(commands, signs[1], ComposePart::More(row.key));
-    RowParts { button, less, text, more, slider }
+    let step = |c: &mut Commands, parent, sign: &str, part| {
+        let entity = c.spawn((framed_button("sf-compose-step", sign, colors), part, ChildOf(parent))).id();
+        c.entity(entity).entry::<Node>().and_modify(|mut node| node.flex_shrink = 0.0);
+        entity
+    };
+    let (less, more) = (ComposePart::Less(row.key), ComposePart::More(row.key));
+    let Some((bar, state)) = slider_of(&row.value) else {
+        c.entity(made.value).insert((Node { min_width: text_px(CHOICE_WIDTH), flex_shrink: 0.0, ..Node::default() }, TextLayout::justify(Justify::Center)));
+        let less = step(c, made.button, "<", less);
+        // Before the words, after the name, which stays the first child (`relabel`).
+        c.entity(made.button).insert_children(1, &[less]);
+        let more = step(c, made.button, ">", more);
+        return RowParts { button: made.button, less, text: made.value, more, slider: None };
+    };
+    let controls = c.spawn((part("sf-compose-controls"), Node { width: Val::Percent(100.0), column_gap: text_px(GAP[1]), ..line() }, ChildOf(made.button))).id();
+    let less = step(c, controls, "-", less);
+    let slider = spawn_slider(c, controls, ["sf-compose-slider", "sf-compose-thumb"], bar, state, colors);
+    c.entity(slider.0).insert(ComposeSlider(row.key)).entry::<Node>().and_modify(|mut node| {
+        (node.width, node.flex_grow, node.flex_basis, node.min_width) = (Val::Auto, 1.0, Val::Px(0.0), Val::Px(0.0));
+    });
+    let more = step(c, controls, "+", more);
+    RowParts { button: made.button, less, text: made.value, more, slider: Some(slider) }
 }
 
 /// Model and focus → texts, entries, classes and focus. Writes only what changed.
@@ -586,6 +571,11 @@ pub(crate) fn sync_compose_screen(
             screen.settle();
             let model = screen.model.clone();
             write_model(&mut commands, &model, parts, &colors);
+            if parts.seen.as_ref().is_none_or(|s| s.totals != model.totals) {
+                let line = |t: &ComposeTotal| DetailLine { name: t.label.clone(), value: t.value.clone(), ..DetailLine::default() };
+                let totals = ListDetail { blocks: vec![DetailBlock { title: String::new(), lines: model.totals.iter().map(line).collect() }], ..ListDetail::default() };
+                write_detail(&mut commands, parts.totals, ("", None), &totals, &mut Painter { images: None, server: None }, &colors);
+            }
             for row in &model.rows {
                 let Some(((slider, thumb), (bar, (range, step, value)))) = parts.rows.get(&row.key).and_then(|r| r.slider).zip(slider_of(&row.value)) else { continue };
                 commands.entity(slider).insert((range, step, value));
@@ -616,15 +606,12 @@ pub(crate) fn sync_compose_screen(
 fn write_model(commands: &mut Commands, model: &ComposeScreenModel, parts: &mut ComposeScreenParts, colors: &ScreenColors) {
     let question = model.question.as_ref();
     let when = |on: bool, text: &str| if on { text.to_owned() } else { String::new() };
-    let totals = |text: fn(&ComposeTotal) -> &str| model.totals.iter().map(text).collect::<Vec<_>>().join("\n");
     for (entity, text, color) in [
-        (parts.heading, model.heading.clone(), colors.text),
+        (parts.screen.title, model.heading.clone(), colors.text),
         (parts.left_title, question.map_or(&model.options_title, |q| &q.title).clone(), if question.is_some() { colors.text } else { colors.muted }),
         (parts.no_options, when(question.is_none() && model.options.is_empty(), &model.no_options), colors.muted),
         (parts.entries_title, model.entries_title.clone(), colors.muted),
         (parts.no_entries, when(model.entries.is_empty(), &model.no_entries), colors.muted),
-        (parts.total_labels, totals(|t| &t.label), colors.muted),
-        (parts.total_values, totals(|t| &t.value), colors.text),
         (parts.name_label, model.name_label.clone(), colors.muted),
         (parts.note, model.note.clone(), colors.text),
     ] {
@@ -632,7 +619,6 @@ fn write_model(commands: &mut Commands, model: &ComposeScreenModel, parts: &mut 
     }
     write_left(commands, model, parts, colors);
     write_lines(commands, model, parts, colors);
-    relabel(commands, parts.close, model.close_label.clone(), colors.text);
     relabel(commands, parts.make, model.make_label.clone(), if model.ready { colors.text } else { colors.muted });
     set_disabled(commands, parts.make, !model.ready);
 }
@@ -644,27 +630,21 @@ fn write_left(commands: &mut Commands, model: &ComposeScreenModel, parts: &mut C
     let options = options.map(|o| (if asked.is_some() { ComposePart::Answer(o.key) } else { ComposePart::Option(o.key) }, o));
     let keys = options.clone().map(|(part, _)| part).chain(asked.map(|_| ComposePart::Cancel));
     let keys: Vec<_> = keys.collect();
-    parts.marks.retain(|part, _| keys.contains(part));
-    let marks = &mut parts.marks;
+    let list = parts.left.parent();
     parts.left.sync(commands, keys, |commands, part_| {
         if *part_ == ComposePart::Cancel {
-            return commands.spawn((framed_button("sf-compose-cancel", "", colors), *part_)).insert(Node { align_self: AlignSelf::FlexStart, max_width: Val::Percent(100.0), padding: UiRect::axes(Val::Px(8.0), Val::Px(4.0)), ..Node::default() }).id();
+            let node = Node { align_self: AlignSelf::FlexStart, max_width: Val::Percent(100.0), margin: UiRect::top(text_px(GAP[1])), padding: UiRect::axes(Val::Px(8.0), Val::Px(4.0)), ..Node::default() };
+            return commands.spawn((framed_button("sf-compose-cancel", "", colors), *part_)).insert(node).id();
         }
-        let option = commands.spawn((button("sf-compose-option", "", colors), *part_)).id();
-        // After the name (`relabel` writes the first child), in the option's left padding.
-        let mark = Node { position_type: PositionType::Absolute, left: Val::Px(0.0), top: Val::Px(2.0), bottom: Val::Px(2.0), width: Val::Px(3.0), ..Node::default() };
-        let mark = commands.spawn((part("sf-compose-mark"), mark, BackgroundColor(colors.text), Pickable::IGNORE, ChildOf(option))).id();
-        marks.insert(*part_, mark);
-        option
+        let row = kit::row(commands, list, "sf-compose-option", "", "", colors).button;
+        commands.entity(row).insert(*part_);
+        row
     });
     for (part, option) in options {
         let Some(entity) = parts.left.get(&part) else { continue };
         relabel(commands, entity, option.name.clone(), if option.marked { colors.better } else { colors.text });
-        commands.entity(entity).insert(classes("sf-compose-option", &[("marked", option.marked)]));
-        let shown = if option.marked { Visibility::Inherited } else { Visibility::Hidden };
-        if let Some(mark) = parts.marks.get(&part) {
-            commands.entity(*mark).insert(shown);
-        }
+        // The plate, so the colour is not the only sign of one that is in already.
+        commands.entity(entity).insert(classes("sf-compose-option", &[(role::ROW, true), ("selected", option.marked), ("marked", option.marked)]));
     }
     if let Some((entity, q)) = parts.left.get(&ComposePart::Cancel).zip(asked) {
         relabel(commands, entity, q.cancel_label.clone(), colors.text);
@@ -687,17 +667,22 @@ fn write_lines(commands: &mut Commands, model: &ComposeScreenModel, parts: &mut 
     if !keys.contains(&Line::Buttons) {
         (parts.done, parts.remove) = (None, None);
     }
+    let list = parts.lines.parent();
     let (rows, done, remove) = (&mut parts.rows, &mut parts.done, &mut parts.remove);
     parts.lines.sync(commands, keys, |commands, line_| match *line_ {
-        Line::Entry(n) => commands.spawn((button("sf-compose-entry", "", colors), ComposePart::Entry(n))).id(),
+        Line::Entry(n) => {
+            let row = kit::row(commands, list, "sf-compose-entry", "", "", colors).button;
+            commands.entity(row).insert(ComposePart::Entry(n));
+            row
+        }
         Line::Choice(key) | Line::Number(key) => {
             let Some(row) = model.rows.iter().find(|r| r.key == key) else { return commands.spawn_empty().id() };
-            let made = spawn_row(commands, row, colors);
+            let made = spawn_row(commands, list, row, colors);
             rows.insert(key, made);
             made.button
         }
         Line::Buttons => {
-            let node = Node { padding: UiRect { left: Val::Px(28.0), ..UiRect::axes(Val::Px(8.0), Val::Px(4.0)) }, ..line() };
+            let node = Node { padding: UiRect { left: text_px(GAP[1] * 2.0 + GAP[2]), ..UiRect::axes(text_px(GAP[1] * 2.0), text_px(GAP[1])) }, flex_wrap: FlexWrap::Wrap, flex_shrink: 0.0, ..line() };
             let buttons = commands.spawn((part("sf-compose-buttons"), node)).id();
             *done = Some(commands.spawn((framed_button("sf-compose-done", "", colors), ComposePart::Done, ChildOf(buttons))).id());
             *remove = Some(commands.spawn((framed_button("sf-compose-remove", "", colors), ComposePart::Remove, ChildOf(buttons))).id());
@@ -707,7 +692,7 @@ fn write_lines(commands: &mut Commands, model: &ComposeScreenModel, parts: &mut 
     for (n, entry) in model.entries.iter().enumerate() {
         let Some(entity) = parts.lines.get(&Line::Entry(n)) else { continue };
         relabel(commands, entity, entry.clone(), colors.text);
-        commands.entity(entity).insert(classes("sf-compose-entry", &[("open", model.open == Some(n))]));
+        commands.entity(entity).insert(classes("sf-compose-entry", &[(role::ROW, true), ("selected", model.open == Some(n)), ("open", model.open == Some(n))]));
     }
     for row in &model.rows {
         let Some(made) = parts.rows.get(&row.key) else { continue };
