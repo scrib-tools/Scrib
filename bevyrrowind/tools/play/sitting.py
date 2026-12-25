@@ -1,6 +1,6 @@
 # sitting.py: opens the test levels of the owner's sitting (docs/reviews/sitting-2026-12-24.md) and proves that what a row asks can be done
 # there: the body moves, the row's switch takes both values, no error in the log. No verdict on the look.
-#   python bevyrrowind/tools/play/sitting.py sparring|sun|person|touch|swash|coast|fire|cloth|porch      one level each, under a minute
+#   python bevyrrowind/tools/play/sitting.py sparring|sun|person|touch|swash|coast|fire|cloth|porch|world      one level each, under a minute
 import os, re, sys, threading, time
 from drive import *
 
@@ -178,6 +178,20 @@ def porch():
         view('porch-' + on, (6, 1.7, 5), (6, .6, 0), 3)
     switch('shadow.lamp.enabled', 'false', 'true')
     switch('shadow.lamp.mover_redraw.enabled', 'false', 'true')
+
+
+def world():
+    opens('world-walk')
+    shot('sitting-world-start')
+    print('   at', feet(), flush=True)
+    step('the player walks', moves(2000) > 2, stop_on_fail=False)
+    shot('sitting-world-walked')
+    print('\n'.join(l for l in said(0) if 'worldgen' in l or 'budget' in l)[:1500], flush=True)
+    x, y, z = feet()
+    press('F11')
+    time.sleep(.3)
+    view('world-air', (x, y + 45, z), (x + 120, y - 10, z + 120), 3)
+    print('   status', status(), flush=True)
 
 
 if __name__ == '__main__':
