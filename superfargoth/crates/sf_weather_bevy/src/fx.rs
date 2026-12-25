@@ -23,7 +23,7 @@ use sf_wind_bevy::WindField;
 
 use crate::{CurrentWeather, LightningFlash, WeatherRecords};
 
-/// Loop volume change that sends a new [`WeatherSound::Loop`].
+/// Change of a loop's volume, or of how much an effect of the rain is played (`landing`), that is told on.
 pub const CUE_STEP: f32 = 0.02;
 
 /// A weather sound for the host's audio (messages; the weather never plays

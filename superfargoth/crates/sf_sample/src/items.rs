@@ -21,11 +21,12 @@ use sf_physics_bevy::{ItemPivot, Physics, SMALL_STATE_OWNER};
 use sf_player_bevy::{DropSettings, drop_place};
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::{Attrs, CharacterRpg, EquipPlacement, EquipRules, Holder, ItemStack, PlayerId, RpgCommand, SlotId, StackId};
-use sf_world::{IndexedPlacement, Partition, Placement, PlacementClass, PlacementFlags, PlacementId, RecordRef, WorldspaceId};
+use sf_world::{IndexedPlacement, Partition, Placement, PlacementClass, PlacementFlags, PlacementId, PlacementOverlay, RecordRef, WorldspaceId};
 use sf_world_bevy::{ActiveWorldspace, WorldOverlay};
 
 use crate::usable::{Usable, Usables};
 use crate::people::People;
+use crate::making::Tables;
 use crate::search::{self, Loot};
 use crate::{Creature, Feel, Player};
 
@@ -53,6 +54,9 @@ pub struct Item {
     pub material: Material,
     /// Where it is held, from the character's feet: to the right, up, ahead; meters.
     pub hold: Vec3,
+    /// The `sf.craft.page` that is read from it, if it is one.
+    #[serde(default)]
+    pub page: Option<String>,
 }
 
 /// Every kind of item.
@@ -136,15 +140,16 @@ pub(crate) fn placement(item: &RecordId, transform: WorldTransform) -> Placement
 
 /// # Errors
 /// The level places something no record defines, or a thing is of a usable kind no record defines.
-pub(crate) fn check(level: &Level, records: &RecordDb, items: &Items, people: &People, creatures: &BTreeMap<RecordId, Creature>, loot: &Loot) -> Result<(), String> {
+pub(crate) fn check(level: &Level, records: &RecordDb, items: &Items, people: &People, creatures: &BTreeMap<RecordId, Creature>, loot: &Loot, tables: &Tables) -> Result<(), String> {
     let things = items.0.iter().map(|(id, i)| (id.to_string(), &i.interact)).chain(people.0.iter().map(|(id, p)| (id.to_string(), &p.interact)));
+    let things = things.chain(tables.tables.iter().map(|(id, t)| (id.to_string(), &t.interact)));
     let objects = level.objects.iter().filter_map(|o| Some((format!("level {}: {}", level.name, o.name.as_deref().unwrap_or("an object")), o.interact.as_ref()?)));
     if let Some((who, kind)) = things.chain(objects).chain(search::kinds(loot, creatures)).find(|(_, kind)| records.get::<DefData>(&RecordId::new(kind)).is_none()) {
         return Err(format!("{who}: `interact` names no kind of usable object: `{kind}`"));
     }
-    let known = |id: &RecordId| items.0.contains_key(id) || people.0.contains_key(id) || creatures.contains_key(id) || loot.containers.contains_key(id);
+    let known = |id: &RecordId| items.0.contains_key(id) || people.0.contains_key(id) || creatures.contains_key(id) || loot.containers.contains_key(id) || tables.tables.contains_key(id);
     let unknown = level.placed.iter().find(|p| !known(&RecordId::new(&p.id)));
-    unknown.map_or(Ok(()), |p| Err(format!("level {}: no item, container, person or creature `{}`", level.name, p.id)))
+    unknown.map_or(Ok(()), |p| Err(format!("level {}: no item, container, table, person or creature `{}`", level.name, p.id)))
 }
 
 /// What the level places: the record, its stable id and where.
@@ -176,11 +181,29 @@ pub(crate) fn add(app: &mut App, level: &Level, items: Items) {
         );
 }
 
+/// Whether `thing`, which was seen lying there, still does: [`lay`] follows only later in the frame. One that was put down and
+/// taken is forgotten by the overlay, not marked as removed.
+pub(crate) fn lies(overlay: &PlacementOverlay, authored: &Authored, thing: &Placement) -> bool {
+    match overlay.placed(thing.id) {
+        Some((_, now)) => now == thing,
+        None => !overlay.is_removed(thing.id) && authored.0.iter().any(|a| a.placement == *thing),
+    }
+}
+
 /// A used item leaves the world and goes into the inventory.
-fn take(mut uses: MessageReader<UseApproved>, lying: Query<&Lying>, usables: Res<Usables>, mut overlay: ResMut<WorldOverlay>, mut has: ResMut<Belongings>, mut laid: ResMut<Laid>) {
+#[allow(clippy::too_many_arguments)] // system parameters
+fn take(
+    mut uses: MessageReader<UseApproved>,
+    lying: Query<&Lying>,
+    authored: Res<Authored>,
+    usables: Res<Usables>,
+    mut overlay: ResMut<WorldOverlay>,
+    mut has: ResMut<Belongings>,
+    mut laid: ResMut<Laid>,
+) {
     for used in uses.read().filter(|u| u.verb == Some(TagId::of(TAKE))) {
         let id = PlacementId(used.activation.target.0);
-        let there = lying.iter().any(|l| l.0.id == id) && !overlay.0.read().unwrap_or_else(PoisonError::into_inner).is_removed(id);
+        let there = lying.iter().any(|l| l.0.id == id && lies(&overlay.0.read().unwrap_or_else(PoisonError::into_inner), &authored, &l.0));
         let Some(item) = usables.0.iter().find(|u| u.placement == id).and_then(|u| u.item.clone()).filter(|_| there) else { continue };
         let add = RpgCommand::AddItem { holder: Holder::Player(PlayerId::HOST), item, count: 1, attrs: laid.0.get(&id).cloned().unwrap_or_default() };
         match has.0.apply(add) {

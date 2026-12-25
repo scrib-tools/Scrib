@@ -8,7 +8,7 @@ used objects ask too, each **off** by a switch of its own.
 
 ## How it works
 
-- **File.** Record kind `sf.fx.effect`, checked by `EffectDef::check` (`superfargoth/crates/sf_fx/src/def.rs:179`). Commented examples:
+- **File.** Record kind `sf.fx.effect`, checked by `EffectDef::check` (`superfargoth/crates/sf_fx/src/def.rs:274`). Commented examples:
   `bevyrrowind/base/records/fx/`. A mod's record folder works the same.
 - **Library.** `GameFxPlugin` (`bevyrrowind/crates/mw_fx_bevy/src/lib.rs:18`) fills `FxLibrary` from the loaded records and again on
   `RecordsChanged` (dev builds). A refused effect keeps its last good version; a reload with record errors changes nothing. What runs
@@ -18,6 +18,42 @@ used objects ask too, each **off** by a switch of its own.
   calls `add_message::<FxRequest>()` itself (harmless twice). Written before `FxSystems::Run` (`PostUpdate`) it plays in the same frame.
 - **Pool.** `take` (`superfargoth/crates/sf_fx_bevy/src/pool.rs:365`) starts one instance per emitter, `show` moves, lights and feeds it. Over
   `fx.max_instances` or `fx.max_particles` the smallest and farthest go. Both rest while nothing is asked for and nothing runs (`with_nothing_alive_nothing_runs`).
+- **Standing** (`superfargoth/crates/sf_fx_bevy/src/standing.rs`): the component `StandingFx` burns at its entity for as long as that is
+  there and shown; its streams (`Rate`) only. The source is a record (`FxSource::Record`, while `fx.enabled` is on) or an effect the caller
+  made (`Made`, the caller's own switch). The same emitters within `fx.share_m` sit on up to 16 seats of one instance (0: each its own).
+  Out of view an instance stands still, past `max_distance_m` or the budget it is given back; whoever comes into view is born
+  burning, moved on in closed form (`shaders/init.wgsl`). Entities are read only when they change. Counter: `StandingStats`.
+- **Models' own emitters** (torch flames, smoke, steam) run on the CPU (`bevyrrowind/crates/mw_assets/src/particles.rs`), or with
+  `mw.particles.gpu` (off; live, both ways) as `StandingFx` under their particle node: `convert`
+  (`bevyrrowind/crates/mw_assets/src/gpu_particles.rs`) says one as an effect, shared by all copies of the model. What it cannot say
+  (`Refusal`: emission windows, births along nodes, a moving emitter, a pull to a point, an animated material, over 8 colour keys) and what
+  an actor's animation steers stays on the CPU either way; the reason is a `debug!` line. Seen up to `mw.particles.gpu_distance_m` (200), an actor's up to its `ParticleRange`.
+- **New effects in their place** (`mw.particles.stand_ins`, off; needs `mw.particles.gpu`, not `fx.enabled`): a record `sf.fx.stand_in`
+  (`superfargoth/crates/sf_fx/src/stand_in.rs`; `bevyrrowind/base/records/fx_stand_ins.ron`) knows an emitter by its picture and by how high it reaches
+  (`height_m` in `gpu_particles.rs`) and names a record's effect, played as high as the emitter was (`StandingFx::size`), or `none`. It also takes emitters the format
+  has no word for, but none born along nodes or moving in the model. Shipped: only the made-up models of `level-fire`. Which pictures the real models have:
+  `cargo test -p mw_assets --test emitters_install every_emitter_of_the_models -- --ignored --nocapture` with an install.
+- **Where rain lands** (`shape: Landing(..)`): births read the rain's shelter map, its picture and matrix in `Landing`
+  (`superfargoth/crates/sf_render_order_bevy/src/landing.rs`, written by `superfargoth/crates/sf_precip_bevy/src/occlusion.rs`): the ground, water, edges, below edges
+  (`superfargoth/crates/sf_fx_bevy/src/shaders/landing_init.wgsl`). None until the map held still for two frames. What moves is not in the map: skinned meshes, a
+  body's rigid parts, loose items, debris (`bevyrrowind/crates/mw_exterior_bevy/src/shelter_casters.rs`). Not for `StandingFx`.
+  Who plays them: `superfargoth/crates/sf_weather_bevy/src/landing.rs`, what the falling kinds name in `PrecipKind.effects` (effect, from, full), around the eye,
+  once per effect with the kinds' intensities added up. Asked after `PrecipSystems` (silent under water and where nothing falls), again when the eye, its topmost
+  parent, the weather records or `fx.enabled` change; a steady rain asks for nothing. Switches: `weather.precip.landing` (off) and `fx.enabled` (on). Rain's five
+  files are `bevyrrowind/base/records/fx/rain_*.ron`, named in `bevyrrowind/base/weather/extra-presets.ron`. Limits: what the budget cuts stays away until asked
+  again; no flat rings on water; drip splashes do not wait for their drop.
+- **Soft edges** (`soft_m` in a file, metres; 0 = cut hard): the card fades before what is solid or water. hanabi binds no depth, so
+  `SceneDepth` (`superfargoth/crates/sf_render_order_bevy/src/scene_depth.rs`) copies the view's into a 960×540 picture that comes in as a texture slot; only
+  in frames in which something soft runs (`pool::soft` writes `seen_by`). Any translucent may bind it.
+- **Richer cards** (`erode`, `core`, `cover`; any of them: `Variant::rich`, one premultiplied shader for all three, `shaders/fragment_rich.wgsl`).
+  `erode: (cell_m, rise_m_s, bend, feather)`: noise that runs to the card's top pushes its picture aside (by the square of the height, nothing at
+  the sides) and bites into it. How much is left is the opacity: with `erode` it no longer says how see-through a card is. `core: (r, g, b)`
+  where it is thick, lit, glowing and tinted as `color`. `cover` 0 adds, 1 covers, in place of `blend`. 44 bytes more a particle.
+- **Upright cards** (`facing: Upright`, `shaders/facing_upright.wgsl`): stand on their place along the world's up, `tall` widths high, turned to the
+  eye round themselves alone. `lean` (seconds): the tip goes wind × `lean` aside, the card gets no longer. The wind is the one `wind` uses
+  (`Weather::wind`, one for all seats of an instance); with `lean` above 0 an instance's properties are written whenever it changes.
+- **Light on `Lit` ones**, one sum per instance on the CPU: sun, moon, sky (`light_of`) and the point lights in reach (`lamp_light`, both
+  `superfargoth/crates/sf_render_order_bevy/src/light.rs`). Nothing is gathered while nothing `Lit` runs.
 - **Eye, wind.** The camera is `sf_view_bevy::GameView` under a `WorldspaceRoot`; the wind is `WindField`, which the exterior keeps.
 
 ### Spells
@@ -75,20 +111,30 @@ highest step reached, its size the fourth root of energy over `from_j` (`WaterFx
 ## Switches and counters
 
 `fx.enabled` (true, all of them), who may ask: `fx.hits.enabled` (true), `fx.spells.enabled`, `fx.water.enabled`, `fx.uses.enabled` (a used
-object's `effect`) (false), `fx.amount`, `fx.distance_scale`, `fx.max_instances`, `fx.max_particles`, `fx.anchor_reach_m`, `fx.sky_fill`
+object's `effect`) (false), `fx.amount`, `fx.distance_scale`, `fx.max_instances`, `fx.max_particles`, `fx.anchor_reach_m`, `fx.sky_fill`, `fx.share_m`
 (`superfargoth/crates/sf_fx/src/settings.rs:6`). Counter: `FxStats`, on the panel of
-`scene level-particles` (FX-1): a stand for every loaded effect, a new file's too (`bevyrrowind/crates/mw_exterior_bevy/src/level/effects.rs`).
+`scene level-particles` (FX-1): a stand for every loaded effect, a new file's too, but for what lands with the rain and `Upright` flames (`bevyrrowind/crates/mw_exterior_bevy/src/level/effects.rs`).
+
+`scene level-fire` (FX-2, level `fire-lab`): the new `torch_flame` and `campfire` (`base/records/fx/`) beside made-up model emitters (`base/levels/fire-lab.emitters.ron`) played as a model's own, the switch
+`mw.particles.gpu` on the panel. Any level can say `standing: [(effect, at, size, copies, lamp_m, as_model)]`
+(`superfargoth/crates/sf_level/src/effects.rs` `StandingEffect`, `bevyrrowind/crates/mw_exterior_bevy/src/level/burning.rs`).
 
 ## Known limits
 
-- Asked for while off, too far away or with no eye: dropped, it never starts by itself later. A standing fire must be asked for again.
+- Asked for while off, too far away or with no eye: dropped, it never starts by itself later; `StandingFx` does.
+- Standing: one instance is one depth among glass and water, and one light; a flame that turns does not turn its `clings` particles.
 - `Rate` and `PerMetre` at a `World` place need a key. Played and stopped in one frame: nothing is born, a burst neither.
+- Rain's map: a door that swings or an arrow in flight stays in it, where it was, until the next redraw (6 m, or something new).
 - Spells: only the player casts so far. In first person `cast` plays at the body's hand, not the drawn arms'. `hit` ignores the body's size.
 - Hits: a person's own blood type is not read, bare skin always bleeds; a levelled list that shows a person is `flesh`.
 - World: Morrowind's statics and terrain are all `default` until the collision bake stores surface names (a new `COLLISION_FORMAT` and a
   re-bake). A chop into the floor puffs too. Loose things show nothing; a fast tip can pass a thin pole.
 - Splashes: a puddle splashes like the sea. Who dies in the water makes none, nor does a knocked-down or Delirium body (no floater).
-- No soft edge against geometry, no shadow on particles. Look not seen by the owner, cost not measured ([ledger](../../ledger/particles.md)).
+- Lamps: no spot lights, no shadows; one sum for all emitters that share an instance. The CPU path caps the sum at "fully lit", this one does not.
+- `mw.particles.gpu`: the models' own emitters stay hard-edged (`soft_m` 0). The cards of one instance are not sorted among themselves.
+- `erode`: up is the card's own, so `start_deg` and `spin_deg_s` turn it too; a translucent card that is eaten cannot be said.
+- An upright card is nearly gone from right above.
+- Soft edges hold in the game's own view; another camera that drew particles would read that view's depth. No shadow on particles. Look not seen by the owner, cost not measured ([ledger](../../ledger/particles.md)).
 
 ## Specs
 

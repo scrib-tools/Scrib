@@ -22,6 +22,8 @@
 // (mesh share 1, drawn by its own mesh), so where the window's texels (share 0) meet the body's, the clipmap's
 // held level meets the mesh's at one height (`water_common.wesl` `map_owner`).
 
+import package::shaders::shore_common::sample_smooth;
+
 struct LevelMapUniform {
     // Mirror of `sf_water_bevy::level_map::LevelMapUniform` (`water_level_map.wesl`): per level, render-space XZ
     // of the low corner of local texel (0, 0), its texel size in metres, the texture address of that texel; then
@@ -79,26 +81,6 @@ fn domain_uv(xz: vec2<f32>, domain: f32) -> vec2<f32> { return xz / domain + 0.5
 fn domain_mask(xz: vec2<f32>, domain: f32) -> f32 {
     let e = 0.5 * domain - max(abs(xz.x), abs(xz.y));
     return smoothstep(0.1, 3.0, e);
-}
-
-// Swash `common.wgsl:19-29`: B-spline filter in four bilinear taps.
-fn sample_smooth(t: texture_2d<f32>, smp: sampler, uv: vec2<f32>) -> vec4<f32> {
-    let size = vec2<f32>(textureDimensions(t));
-    let p = uv * size - 0.5;
-    let i = floor(p);
-    let f = p - i;
-    let f2 = f * f;
-    let f3 = f2 * f;
-    let w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0;
-    let w1 = (4.0 - 6.0 * f2 + 3.0 * f3) / 6.0;
-    let w3 = f3 / 6.0;
-    let w2 = 1.0 - w0 - w1 - w3;
-    let g0 = w0 + w1;
-    let g1 = w2 + w3;
-    let a = (i - 0.5 + w1 / g0) / size;
-    let b = (i + 1.5 + w3 / g1) / size;
-    return (textureSampleLevel(t, smp, vec2<f32>(a.x, a.y), 0.0) * g0.x + textureSampleLevel(t, smp, vec2<f32>(b.x, a.y), 0.0) * g1.x) * g0.y
-         + (textureSampleLevel(t, smp, vec2<f32>(a.x, b.y), 0.0) * g0.x + textureSampleLevel(t, smp, vec2<f32>(b.x, b.y), 0.0) * g1.x) * g1.y;
 }
 
 // Swash `water.wgsl:88-94`: the drawn surface (level, depth) as a mesh with `spacing` metres between vertices

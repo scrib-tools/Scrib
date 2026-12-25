@@ -102,14 +102,3 @@
 .sf-keybinds-row .sf-keybinds-reset:focus-visible {
     color: var(--quiet-accent);
 }
-
-/* ---------------------------------------------------------------- the questions of both screens
-   Solid, as the old sheet has them, so no word of the list behind shines through; the room around the words is the kit's (the old sheet gives 8px). */
-
-.sf-options-confirm,
-.sf-options-keep,
-.sf-keybinds-overlay,
-.sf-keybinds-confirm {
-    padding: 24px;
-    background-color: rgb(0, 0, 0);
-}

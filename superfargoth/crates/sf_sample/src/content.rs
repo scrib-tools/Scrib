@@ -22,6 +22,7 @@ use crate::bench::Benchmark;
 use crate::foreign::leave_out;
 use crate::fight::{CREATURE_KIND, Creature, MoveFiles, PLAYER_KIND, PlayerFight};
 use crate::items::{ITEM_KIND, Item, Items};
+use crate::making::{TABLE_KIND, Table};
 use crate::people::{PERSON_KIND, Person};
 use crate::search::{CONTAINER_KIND, Container};
 
@@ -90,6 +91,8 @@ impl ContentAdapter for Kinds {
         db.register_serde::<Creature>(CREATURE_KIND).expect("no other adapter registers the creature kind");
         db.register_serde::<Container>(CONTAINER_KIND).expect("no other adapter registers the container kind");
         db.register_serde::<ProjectileSpec>(PROJECTILE_KIND).expect("no other adapter registers how things fly");
+        db.register_serde::<Table>(TABLE_KIND).expect("no other adapter registers the table kind");
+        sf_crafting::register_kinds(db).expect("no other adapter registers the kinds of making");
         sf_effects::item::register_kinds(db).expect("no other adapter registers what items do");
         sf_rpg::loot::register_kinds(db).expect("no other adapter registers the loot lists");
         db.register_serde::<PlayerFight>(PLAYER_KIND).expect("no other adapter registers the player kind");

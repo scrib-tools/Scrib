@@ -146,10 +146,10 @@ fn the_small_windows_and_the_hud_show_their_words_whole_on_the_smallest_screen()
 #[test]
 fn a_list_at_rest_shows_whole_lines_only() {
     let mut moved = 0;
-    for (screen, percent) in [(SCREEN, 100), (SMALLEST, 100), (SMALLEST, 150)] {
+    for (screen, percent, long) in [(SCREEN, 100, false), (SCREEN, 100, true), (SMALLEST, 100, false), (SMALLEST, 150, false)] {
         for case in [WINDOWS, VIEWS, MENUS, SMALL, sizes::amounts::AMOUNTS].into_iter().flatten() {
             let mut app = app(screen);
-            case.show(&mut app, false);
+            case.show(&mut app, long);
             let size = sizes::SIZES.iter().find(|s| s.text == percent).unwrap();
             size.choose(&mut app);
             (0..8).for_each(|_| app.update());
@@ -178,11 +178,11 @@ fn a_list_at_rest_shows_whole_lines_only() {
                         let node = app.world().get::<Node>(e).unwrap();
                         let [top, bottom] = edges(&app, e);
                         let tall = bottom - top > room / 2.0 - 1.0;
-                        if tall && node.flex_direction == FlexDirection::Column && (e == list || app.world().get::<bevy::ui_widgets::ScrollArea>(e).is_none()) {
+                        if tall && scroll_mark::gives_its_lines(node) && (e == list || app.world().get::<bevy::ui_widgets::ScrollArea>(e).is_none()) {
                             open.extend(app.world().get::<Children>(e).into_iter().flatten().filter(|e| app.world().get::<scroll_mark::ScrollMark>(**e).is_none()));
                         }
                         let cut = at.0.iter().any(|edge| top < edge - 1.5 && bottom > edge + 1.5);
-                        assert!(!cut || tall, "{} {name} on {screen} at {percent} %, moved to {to:?}: {top} to {bottom} in {:?}", case.name, at.0);
+                        assert!(!cut || tall, "{} {name} on {screen} at {percent} %, long names {long}, moved to {to:?}: {top} to {bottom} in {:?}", case.name, at.0);
                     }
                     moved += usize::from(at.1 > 0.0);
                     (0..3).for_each(|_| app.update());

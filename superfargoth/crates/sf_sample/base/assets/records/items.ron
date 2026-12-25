@@ -6,6 +6,7 @@
 // `gravity_scale`: 0 flies straight. `life_s`: after so long in the air it is gone. `owner_grace_s`: so long it passes who threw it.
 // `impact`: what becomes of it where the world stops it, `default` or by surface: `Vanish`, `Break`, `Drop`, `Stick(depth_m: 0.1)` or
 // `Bounce(off: 0.3, along: 0.6, spin: 1.0)`, which here lies at once where it struck, as `Drop` does.
+// `page` (may be left out): the `sf.craft.page` one reads from it, taken in the hand.
 [
   define(kind: "sample.item", id: "sample/stone", value: (
     name: "item-stone", interact: "sample/item", shape: Box(size: (0.25, 0.2, 0.25)), material: Grey, hold: (0.4, 0.8, 0.25),

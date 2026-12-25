@@ -348,7 +348,8 @@ pub(crate) fn spawn_keybinds(
             row_gap: text_px(GAP[2]),
             ..Node::default()
         });
-        let overlay = c.spawn((panel_as("sf-keybinds-overlay", role::WINDOW, ask.0, &colors), ask.1, ZIndex(10), ChildOf(root))).id();
+        let question_box = format!("{} {}", role::WINDOW, role::QUESTION);
+        let overlay = c.spawn((panel_as("sf-keybinds-overlay", &question_box, ask.0, &colors), ask.1, ZIndex(10), ChildOf(root))).id();
         let text = (part("sf-keybinds-overlay-text"), Text::default(), colors.font(1.0), TextColor(colors.text), breaks_words());
         let overlay_text = c.spawn((text, ChildOf(overlay))).id();
         let choices = Node { flex_wrap: FlexWrap::Wrap, column_gap: text_px(GAP[1]), row_gap: text_px(GAP[1]), ..Node::default() };

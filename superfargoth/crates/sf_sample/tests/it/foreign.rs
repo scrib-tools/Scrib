@@ -78,7 +78,7 @@ fn a_named_level_is_as_strict_as_ever() {
     let visit = folder(&[("assets/levels/river.ron", &text)]);
     let content = Content::load_mod(visit.path(), "river").expect("the files are sound");
     let why = SamplePlugin::new(content).err().expect("it names things that are not there");
-    assert!(why.contains("no item, container, person or creature `misc_com_redware_cup`"), "{why}");
+    assert!(why.contains("no item, container, table, person or creature `misc_com_redware_cup`"), "{why}");
     for name in ["start", "duel", "town", "fling"] {
         assert_eq!(Content::load(name).expect("it loads").left_out, [""; 0], "{name}");
     }
