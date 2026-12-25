@@ -57,12 +57,14 @@ pub enum FlightBody {
 }
 
 /// What a flight is drawn as without a model; on its [`FlightBody`].
-#[derive(Component, Clone, Copy, Debug, PartialEq)]
+#[derive(Component, Clone, Debug, PartialEq)]
 pub enum StandIn {
     /// A ball that glows and shades nothing: it is a light. `emissive` and `exposure_weight` as [`StandardMaterial`] has them.
     Glow { radius: f32, emissive: LinearRgba, exposure_weight: f32 },
     /// A thin stick along the flight.
     Stick { length: f32, thick: f32, color: LinearRgba },
+    /// The thing itself, of a game that makes its shape without a file; its front along -Z.
+    Thing { mesh: Handle<Mesh>, material: Handle<StandardMaterial> },
 }
 
 /// What was already warned about: each fault once in a run.
@@ -308,7 +310,7 @@ struct Shapes<'w> {
 impl Shapes<'_> {
     /// Makes `body` a [`FlightBody`]: `model`, else `stand_in`.
     fn dress(&mut self, body: &mut EntityCommands, server: &AssetServer, model: Option<String>, stand_in: StandIn, layers: RenderLayers) {
-        body.insert((Transform::IDENTITY, Visibility::Inherited, SubtreeLayers(layers), stand_in));
+        body.insert((Transform::IDENTITY, Visibility::Inherited, SubtreeLayers(layers), stand_in.clone()));
         match model {
             Some(path) => _ = body.insert((FlightBody::Model, WorldAssetRoot(server.load(path)))),
             None => self.insert(body, stand_in),
@@ -326,6 +328,7 @@ impl Shapes<'_> {
                 let material = StandardMaterial { base_color: color.into(), perceptual_roughness: 1.0, ..StandardMaterial::default() };
                 body.insert((Mesh3d(self.meshes.add(Cuboid::new(thick, thick, length))), MeshMaterial3d(self.materials.add(material))));
             }
+            StandIn::Thing { mesh, material } => _ = body.insert((Mesh3d(mesh), MeshMaterial3d(material))),
         }
     }
 }
@@ -365,6 +368,6 @@ fn replace_failed(
         warned.once(format!("the model {:?} does not load, a plain shape flies", handle.path()));
         let mut body = commands.entity(body);
         body.remove::<WorldAssetRoot>();
-        shapes.insert(&mut body, *stand_in);
+        shapes.insert(&mut body, stand_in.clone());
     }
 }

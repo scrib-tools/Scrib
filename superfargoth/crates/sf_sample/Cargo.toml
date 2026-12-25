@@ -49,6 +49,7 @@ sf_rpg.workspace = true
 sf_rpg_ui.workspace = true
 sf_save_bevy.workspace = true
 sf_script_bevy.workspace = true
+sf_shots_bevy.workspace = true
 sf_sky_bevy.workspace = true
 sf_tunables.workspace = true
 sf_tunables_bevy.workspace = true

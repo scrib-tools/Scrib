@@ -233,16 +233,18 @@ struck (`sf_combat_bevy::projectile::StruckByShot`, NPC or creature) is promoted
 `mw_player_bevy/src/shot_aim.rs` (lock point, else what the screen's middle covers). `mw_player_bevy/src/aiming.rs` `PlayerAim` decides each
 frame whether the player draws or aims (Guard held, over a held lock) and sets `PlayerCamera::aim` (`sf_camera/src/aim.rs`, `camera.aim.*`:
 over the shoulder, closer, first person narrower), `Command.aim_view` (the body faces the view, standing too) and the HUD's ring
-(`sf_ui_screens` `HudReticle`). `sf_shots_bevy/src/hand.rs` draws the ammunition record's model along the flight (a stick without one).
+(`sf_ui_screens` `HudReticle`). `sf_shots_bevy/src/hand.rs` draws the ammunition record's model along the flight (without one `ShotItems::stand_in`, a stick).
 A class with `own_ammo` (`thrown.ron`) shoots the weapon in the main hand: `supply` in `shot.rs` picks that stack, only while it is the
 `Wielded` one; `LeftHand` (`hand.rs`) hides its prop until the throw's move ends (the arms' copy follows); after the last piece
 `arm` goes back to the default class. Seen in scene `level-archery`.
 What the world stops (`combat.ranged.stick.enabled`, on, but nothing flies while `combat.ranged.enabled` is off): `sf_shots_bevy/src/stick.rs` `stop` asks the record's `impact` what is left (`sf_combat/src/stuck.rs`), `stick` (runs
-only with a queue) waits for the model's front bound, then puts one item placement there at the flight's angle, the piece as worn as it was, taken like any other; it lies
+only with a queue) waits for the front bound (`ShotItems::bounds`, else the model's), then puts one item placement there at the flight's angle, the piece as worn as it was, taken like any other; it lies
 asleep until touched and is `physics.small`. Over `combat.ranged.stick.max` the first goes (`mw.shot` blob = its number), never one still spawning. A piece the
 player would miss (`breakable.rs` `missed`, as for a broken container's spill) gets neither that number nor the reset stamp: nothing clears it.
 What a shot thing is (what leaves and is spent, model, laid down, spawned, removed, missed, whose it is once a body took it, the number's blob) the game says through the trait `ShotItems`
-(`sf_shots_bevy/src/items.rs`, resource `ItemsShot`; the game's: `mw_rpg_bevy/src/shot_items.rs`). `ShotSystems::Loose` and `Land` are the sets of launch and landing.
+(`sf_shots_bevy/src/items.rs`, resource `ItemsShot`; the game's: `mw_rpg_bevy/src/shot_items.rs`; the sample's, whose items are shapes without files or physics: `sf_sample/src/shots.rs`).
+Three of its methods have defaults: `bounds` (how far the thing reaches; default: its body model's, from `PhysicsBodySource`), `stand_in` (what is drawn without a model; default: a stick; `StandIn::Thing` is a mesh
+of the host's), `fallen` (where what drops or bounces off comes to rest; default: physics moves it there). `ShotSystems::Loose` and `Land` are the sets of launch and landing.
 The arrow drawn in the air is handed over: `HeldLooks` (`sf_shots_bevy/src/look.rs`, for any kind of flight) keeps it where it was last drawn until the item is placed, puts it at
 the item's pose, and drops it on the first tick with the item's `ItemPivot`, at the latest after `combat.ranged.stick.handoff_s` (2 s).
 

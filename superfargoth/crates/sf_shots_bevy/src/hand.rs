@@ -1,7 +1,7 @@
 //! What is seen of a shot in the air and in the hand it left.
 //!
 //! - **In the air** ([`draw_arrows`]): the model the game names for it along its flight, facing as every flight's does
-//!   ([`crate::look::face`]). No light. None, or one that does not load: a thin stick.
+//!   ([`crate::look::face`]). No light. None, or one that does not load: what the game says stands in for it, else a thin stick.
 //! - **The hand** ([`LeftHand`]): a thrown weapon is not shown in the hand from its release until the throw's move has ended; then
 //!   the next piece of the stack is. The first-person arms' copy follows (`sf_character_bevy::view_arms`).
 
@@ -68,9 +68,10 @@ fn draw_arrows(mut drawing: Drawing, shots: Res<ShotsInFlight>, mut warned: ResM
         // Not a shot: whoever launched it draws it.
         let Some(flying) = shots.get(new.flight.token) else { continue };
         let ammo = &flying.ammo;
-        if flying.model.is_none() {
+        let stand_in = shots.stand_ins.get(&new.flight.token).cloned().unwrap_or(STICK);
+        if flying.model.is_none() && stand_in == STICK {
             warned.once(format!("{ammo} has no model, it flies as a stick"));
         }
-        drawing.spawn(&new, format!("arrow {ammo}"), flying.model.clone(), STICK, ArrowLook);
+        drawing.spawn(&new, format!("arrow {ammo}"), flying.model.clone(), stand_in, ArrowLook);
     }
 }

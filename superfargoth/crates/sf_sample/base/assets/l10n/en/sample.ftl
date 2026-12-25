@@ -99,6 +99,7 @@ keybind-ui-open_menu = Menu
 item-stone = Stone
 item-plank = Plank
 item-pearl = Pearl
+item-clod = Clod
 item-blade = Blade
 item-lamp = Lamp
 meter-edge = Edge

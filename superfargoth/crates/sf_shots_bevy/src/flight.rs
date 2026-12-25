@@ -35,6 +35,7 @@ use sf_rpg::Attrs;
 
 use crate::body::{BodyShots, measure};
 use crate::hand::LeftHand;
+use crate::look::StandIn;
 use crate::stick::{Spent, Stopping};
 use crate::{ItemsShot, ShotSettings, ShotSystems};
 
@@ -80,6 +81,8 @@ pub struct Landing {
 #[derive(Resource, Clone, Debug, Default)]
 pub struct ShotsInFlight {
     pub by_token: BTreeMap<u64, Flying>,
+    /// What each is drawn as without a model ([`ShotItems::stand_in`](crate::ShotItems::stand_in)).
+    pub stand_ins: BTreeMap<u64, StandIn>,
     pub landing: Vec<Landing>,
 }
 
@@ -149,13 +152,15 @@ fn launch(world: &mut World, r: &ShotReleased) -> Result<(), &'static str> {
     if thrown && let Ok(mut who) = world.get_entity_mut(r.who) {
         who.insert(LeftHand { item: item.clone(), by: r.mov });
     }
-    measure(world, &spec.impact, |world| items.body_model(world, &item));
+    measure(world, &spec.impact, |world| if items.bounds(world, &item).is_some() { None } else { items.body_model(world, &item) });
     if let Some(sounds) = sounds {
         world.write_message(FlightSound { token, by: r.who, sounds });
     }
     let spent = Spent { impact: spec.impact.clone(), radius: spec.radius, piece };
-    let model = items.model(world, &item);
-    world.resource_mut::<ShotsInFlight>().by_token.insert(token, Flying { shot, by: r.who, ammo: item, spent, model });
+    let (model, stand_in) = (items.model(world, &item), items.stand_in(world, &item));
+    let mut shots = world.resource_mut::<ShotsInFlight>();
+    shots.stand_ins.insert(token, stand_in);
+    shots.by_token.insert(token, Flying { shot, by: r.who, ammo: item, spent, model });
     world.write_message(LaunchProjectile(Launch { token, owner, spec, from, vel: dir * speed, burst_m: 0.0 }));
     Ok(())
 }
@@ -178,6 +183,7 @@ pub fn land(
         }
     }
     for end in ended.read() {
+        shots.stand_ins.remove(&end.ended.token);
         // Not a shot's: whoever launched it answers for it.
         let Some(Flying { mut shot, by, ammo, spent, .. }) = shots.by_token.remove(&end.ended.token) else { continue };
         info!("shot: {ammo} ends: {:?}", end.ended.end);

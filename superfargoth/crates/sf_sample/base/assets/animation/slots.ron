@@ -14,6 +14,12 @@
     "brute.slam": Once(1.7),
     "brute.hit": Once(0.5),
     "brute.death": Once(0.8),
+    "fling.draw": Once(0.6),
+    // While it aims; also `Once`, for a move needs an end.
+    "fling.hold": Once(1.0),
+    "fling.loose": Once(0.8),
+    "fling.hit": Once(0.4),
+    "fling.death": Once(0.6),
     "post.hit": Once(0.35),
     "post.death": Once(0.6),
 }

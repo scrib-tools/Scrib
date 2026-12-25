@@ -5,10 +5,10 @@
 //! - **What is left**: the projectile record's `impact` ([`sf_combat::stuck`]). [`land`](crate::flight::land) queues what
 //!   stays ([`Stopping::stop`]); [`stick`] places it, and only runs while something is queued. What a thing of the game is, the game says ([`ShotItems`]).
 //! - **The piece** is the one that was shot: what it says of itself lies with it. One the game cannot lay down breaks.
-//! - **Tip**: the front bound of the model's body shape (its box also says how far off the wall a bounce starts), read on the task pool, once a model; the shot waits for it. Without a
+//! - **Tip**: the front bound of the thing, as the game says it ([`ShotItems::bounds`]) or else of the model's body shape (its box also says how far off the wall a bounce starts), read on the task pool, once a model; the shot waits for it. Without a
 //!   shape nobody could take it, so it breaks.
 //! - **Lies as** a placement without a `physics` blob, asleep where it is until something touches it, or one that falls, or one that
-//!   leaves the wall with the velocity and spin of its bounce ([`ItemMotion`]): from there it is physics' own. All count as small ([`SMALL_STATE_OWNER`]): feet and later shots pass them. Not owned by anybody, and `Ephemeral`: time clears it.
+//!   leaves the wall with the velocity and spin of its bounce ([`ItemMotion`]): from there it is physics' own, unless the game says where it comes to rest ([`ShotItems::fallen`]). All count as small ([`SMALL_STATE_OWNER`]): feet and later shots pass them. Not owned by anybody, and `Ephemeral`: time clears it.
 //! - **On what moves**: with `combat.ranged.stick.movers.enabled` what sticks in a placement rides it ([`sf_physics_bevy::Ride`]): it
 //!   goes along with a door or a crate, and falls when that is gone. Its place is told from where the thing was on the tick of the hit,
 //!   for the item can come later. Any placement carries one, also a wall: it may break. Off, or in a mover that is no placement: it falls.
@@ -278,23 +278,23 @@ pub fn stick(world: &mut World) {
 
 /// Puts `shot` in the world, if it can. `litter`: also one nobody would miss.
 fn place(world: &mut World, items: &dyn ShotItems, fronts: &mut Fronts, shot: &Stopped, litter: bool) -> Fate {
-    let (Some(bodies), Some(overlay)) = (world.get_resource::<PhysicsBodySource>(), world.get_resource::<WorldOverlay>()) else {
-        return Fate::Breaks;
-    };
+    let Some(overlay) = world.get_resource::<WorldOverlay>() else { return Fate::Breaks };
     let kept = items.missed(world, &shot.ammo, &shot.piece);
     if !kept && !litter {
         return Fate::Breaks;
     }
-    let Some(model) = items.body_model(world, &shot.ammo) else {
-        return Fate::Breaks;
-    };
-    let bounds = match fronts.of(bodies, &model) {
-        Front::Loading(_) => return Fate::Waits,
-        Front::NoBody => {
-            info!("shot: {} breaks: {model} has no body, so it could not be taken", shot.ammo);
-            return Fate::Breaks;
+    let bounds = if let Some(bounds) = items.bounds(world, &shot.ammo) {
+        bounds
+    } else {
+        let (Some(bodies), Some(model)) = (world.get_resource::<PhysicsBodySource>(), items.body_model(world, &shot.ammo)) else { return Fate::Breaks };
+        match fronts.of(bodies, &model) {
+            Front::Loading(_) => return Fate::Waits,
+            Front::NoBody => {
+                info!("shot: {} breaks: {model} has no body, so it could not be taken", shot.ammo);
+                return Fate::Breaks;
+            }
+            Front::Fills(bounds) => *bounds,
         }
-        Front::Fills(bounds) => *bounds,
     };
     let mut facing = Transform::IDENTITY;
     crate::look::face(&mut facing, shot.rest.dir);
@@ -308,11 +308,14 @@ fn place(world: &mut World, items: &dyn ShotItems, fronts: &mut Fronts, shot: &S
         }
         ride
     });
+    let still = if shot.rest.how == Leaves::Stuck { None } else { items.fallen(world, &shot.worldspace, &transform) };
     let (motion, does) = match shot.rest.how {
         Leaves::Stuck => (None, "sticks"),
         Leaves::Falls => (Some(ItemMotion::DROPPED), "falls"),
         Leaves::Flung(f) => (Some(ItemMotion { asleep: false, linear: f.linear, angular: f.angular }), "bounces"),
     };
+    // The game laid it to rest: nothing moves it there.
+    let (motion, transform) = still.map_or((motion, transform), |at| (None, at));
     let placement = {
         let mut overlay = overlay.0.write().unwrap_or_else(PoisonError::into_inner);
         let Some(placement) = items.lay(world, &mut overlay, &shot.worldspace, &shot.ammo, &shot.piece, transform) else { return Fate::Breaks };

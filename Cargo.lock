@@ -10089,6 +10089,7 @@ dependencies = [
  "sf_save",
  "sf_save_bevy",
  "sf_script_bevy",
+ "sf_shots_bevy",
  "sf_sky_bevy",
  "sf_tunables",
  "sf_tunables_bevy",

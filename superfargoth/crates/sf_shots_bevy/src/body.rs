@@ -56,7 +56,11 @@ struct Struck {
     kept_by: Option<ActorKey>,
     /// What it is drawn as, once it is taken.
     model: Option<String>,
-    /// What that is to physics, which knows how far it reaches ([`Front`]).
+    /// What it is drawn as without one.
+    stand_in: StandIn,
+    /// How far it reaches, if the game says so.
+    bounds: Option<[Vec3; 2]>,
+    /// What it is to physics, which else knows how far it reaches ([`Front`]).
     body_model: Option<String>,
     stage: Stage,
 }
@@ -76,7 +80,7 @@ pub struct BodyShots(BTreeMap<u64, Struck>);
 
 impl BodyShots {
     pub(crate) fn strike(&mut self, token: u64, ammo: RecordId, piece: Option<Attrs>) {
-        self.0.insert(token, Struck { ammo, piece, kept_by: None, model: None, body_model: None, stage: Stage::Waits });
+        self.0.insert(token, Struck { ammo, piece, kept_by: None, model: None, stand_in: STICK, bounds: None, body_model: None, stage: Stage::Waits });
     }
 
     /// The hit of `token` went to this tick's combat step, or was dropped.
@@ -124,7 +128,7 @@ pub(crate) fn add(app: &mut App) {
 }
 
 /// Asks for the reach of a model as its shot leaves, so that it is known when it lands: `body_model` as
-/// [`ShotItems::body_model`](crate::ShotItems::body_model), of a shot that leaves what `impact` says.
+/// [`ShotItems::body_model`](crate::ShotItems::body_model), of a shot that leaves what `impact` says; `None`: there is nothing to ask.
 pub(crate) fn measure(world: &mut World, impact: &Impacts, body_model: impl FnOnce(&World) -> Option<String>) {
     if !world.resource::<StickSettings>().bodies || impact.body.depth_m <= 0.0 || !world.contains_resource::<PhysicsBodySource>() {
         return;
@@ -145,7 +149,8 @@ fn settle(world: &mut World, mut told: Local<MessageCursor<ShotTaken>>) {
         if let Some(ItemsShot(items)) = &items {
             shot.kept_by = shot.piece.take().and_then(|piece| items.keep(world, t, &shot.ammo, &piece));
             if hangs {
-                (shot.model, shot.body_model) = (items.model(world, &shot.ammo), items.body_model(world, &shot.ammo));
+                (shot.model, shot.stand_in) = (items.model(world, &shot.ammo), items.stand_in(world, &shot.ammo));
+                (shot.bounds, shot.body_model) = (items.bounds(world, &shot.ammo), items.body_model(world, &shot.ammo));
             }
         }
         info!("shot: {} stays in {}{}", shot.ammo, t.who, if shot.kept_by.is_some() { ", to be got back" } else { "" });
@@ -203,15 +208,15 @@ fn hang(
 ) {
     shots.0.retain(|token, shot| {
         let Stage::Taken(taken) = shot.stage else { return true };
-        let measured = shapes.as_ref().zip(shot.body_model.as_deref()).map(|(s, model)| fronts.of(s, model));
-        let front = match measured {
-            Some(Front::Loading(_)) => return true,
-            Some(Front::Fills(bounds)) => front(*bounds),
-            Some(Front::NoBody) | None => FRONT_M,
+        let measured = shapes.as_ref().zip(shot.body_model.as_deref()).filter(|_| shot.bounds.is_none()).map(|(s, model)| fronts.of(s, model));
+        let front = match (shot.bounds, measured) {
+            (Some(bounds), _) | (None, Some(&Front::Fills(bounds))) => front(bounds),
+            (None, Some(Front::Loading(_))) => return true,
+            (None, Some(Front::NoBody) | None) => FRONT_M,
         };
         held.let_go(*token);
         if let Some((joints, turn, layers)) = drawn.of(taken.who) {
-            let thing = bodies.take(&mut commands, *token, shot.model.take(), STICK, layers);
+            let thing = bodies.take(&mut commands, *token, shot.model.take(), shot.stand_in.clone(), layers);
             if let Some(by) = shot.kept_by {
                 commands.entity(thing).insert(KeptPiece { by, item: shot.ammo.clone() });
             }

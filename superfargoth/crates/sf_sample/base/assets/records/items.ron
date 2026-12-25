@@ -1,6 +1,11 @@
 // The items a level can place (`placed: [(id: "<id>", at: ...)]` in levels/*.ron). One more item is one more record.
 // `name`: a key of l10n/ or the words themselves. `interact`: the `sf.interact.def` of objects.ron it is used as.
 // `shape`, `material`: as in a level. `hold`: where it is held, from the feet: to the right, up, ahead (meters).
+// A creature can throw any of them (`throws` in creatures.ron) that also has a `sf.combat.projectile` record of the same id, which
+// says how it flies. `radius`: how thick it is in the air (meters). `speed`: meters per second of the weakest and of a full throw.
+// `gravity_scale`: 0 flies straight. `life_s`: after so long in the air it is gone. `owner_grace_s`: so long it passes who threw it.
+// `impact`: what becomes of it where the world stops it, `default` or by surface: `Vanish`, `Break`, `Drop`, `Stick(depth_m: 0.1)` or
+// `Bounce(off: 0.3, along: 0.6, spin: 1.0)`, which here lies at once where it struck, as `Drop` does.
 [
   define(kind: "sample.item", id: "sample/stone", value: (
     name: "item-stone", interact: "sample/item", shape: Box(size: (0.25, 0.2, 0.25)), material: Grey, hold: (0.4, 0.8, 0.25),
@@ -13,6 +18,12 @@
   )),
   define(kind: "sample.item", id: "sample/pearl", value: (
     name: "item-pearl", interact: "sample/item", shape: Box(size: (0.1, 0.1, 0.1)), material: White, hold: (0.4, 0.8, 0.25),
+  )),
+  define(kind: "sample.item", id: "sample/clod", value: (
+    name: "item-clod", interact: "sample/item", shape: Box(size: (0.15, 0.15, 0.15)), material: Orange, hold: (0.4, 0.8, 0.25),
+  )),
+  define(kind: "sf.combat.projectile", id: "sample/clod", value: (
+    radius: 0.07, speed: (6.0, 13.0), gravity_scale: 1.0, life_s: 4.0, owner_grace_s: 0.3, impact: (default: Drop),
   )),
   // What these two do by themselves: meters.ron.
   define(kind: "sample.item", id: "sample/blade", value: (
