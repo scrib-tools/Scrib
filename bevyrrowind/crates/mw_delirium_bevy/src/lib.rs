@@ -187,6 +187,12 @@ pub struct HitRules {
     pub gain: f32,
 }
 
+impl HitRules {
+    /// A push the walkers already know to cost steps (stumble.md): any strength, and only Delirium's own balance
+    /// decides whether it falls.
+    pub const STUMBLE: Self = Self { takeover: 0.0, certain_fall: f32::INFINITY, gain: 1.0 };
+}
+
 impl Default for HitRules {
     fn default() -> Self {
         Self { takeover: 10.0, certain_fall: 100.0, gain: 1.0 }

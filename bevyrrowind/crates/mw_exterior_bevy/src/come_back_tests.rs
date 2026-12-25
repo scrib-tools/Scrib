@@ -217,6 +217,7 @@ pub(crate) fn play(app: &mut App) {
         state.pc.loadout.add(id(test_records::MISC_ITEM), 7, default()).unwrap();
         state.deaths.counts.insert(id("mill rat"), 3);
         state.deaths.unseen.insert(ActorKey(0xF00 << 64 | 2));
+        state.talked.0.insert(MILLER);
         state.put_in.note(MILLER, id(test_records::MISC_ITEM));
         state.talked.0.insert(MILLER);
         assert!(rpg.track(sf_rpg::tracked::TrackCommand::Untrack), "`sf/quests`");

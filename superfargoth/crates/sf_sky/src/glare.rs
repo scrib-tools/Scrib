@@ -36,8 +36,23 @@ pub const SETTLE: Def<f32> = def!(float "sky.sun_glare.settle_s" = 0.1)
     .source(Source::Industry("renzora engine, crates/renzora_atmosphere/src/glare.rs: about a tenth of a second (commit b16ad202f)"))
     .group(Group::Effects);
 
+/// `sky.sun_glow.enabled`: the player's switch (owner, 2026-12-25).
+// spec: superfargoth/docs/specs/sun-glare.md
+pub const GLOW_ENABLED: Def<bool> = def!(bool "sky.sun_glow.enabled" = true)
+    .help("The glow round the sun, in the sky and wherever the sun glares")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
+/// `sky.sun_glow.strength`.
+pub const GLOW_STRENGTH: Def<f32> = def!(float "sky.sun_glow.strength" = 1.0)
+    .range(0.0, 2.0)
+    .unit(Unit::Ratio)
+    .help("How strong the glow round the sun is, times the weather's own (0 = none, 1 = as the weather gives it)")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
 /// This module's tunables.
-pub const TUNABLES: &[&dyn AnyDef] = &[&ENABLED, &STRENGTH, &SPREAD, &SETTLE];
+pub const TUNABLES: &[&dyn AnyDef] = &[&ENABLED, &STRENGTH, &SPREAD, &SETTLE, &GLOW_ENABLED, &GLOW_STRENGTH];
 
 /// The feature switch on [`ENABLED`].
 // spec: superfargoth/docs/specs/sun-glare.md

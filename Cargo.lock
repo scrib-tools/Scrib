@@ -2469,6 +2469,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "blake2s_simd"
+version = "1.0.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2380c0236432f7b22a70229df30f218f5293870c056beb76f5ca068e3273a366"
+dependencies = [
+ "arrayvec",
+ "constant_time_eq 0.4.2",
+]
+
+[[package]]
 name = "blake3"
 version = "1.8.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2477,7 +2487,7 @@ dependencies = [
  "arrayvec",
  "cc",
  "cfg-if",
- "constant_time_eq",
+ "constant_time_eq 0.6.2",
  "cpufeatures 0.3.1",
 ]
 
@@ -2853,6 +2863,12 @@ name = "const_soft_float"
 version = "0.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "87ca1caa64ef4ed453e68bb3db612e51cf1b2f5b871337f0fcab1c8f87cc3dff"
+
+[[package]]
+name = "constant_time_eq"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3d52eff69cd5e647efe296129160853a42795992097e8af39800e1060caeea9b"
 
 [[package]]
 name = "constant_time_eq"
@@ -6537,6 +6553,7 @@ dependencies = [
  "sf_vfs",
  "sf_view_picture_bevy",
  "sf_weather_bevy",
+ "sf_wildlife_bevy",
  "sf_world",
  "sf_world_bevy",
  "tempfile",
@@ -8235,6 +8252,21 @@ dependencies = [
  "static_assertions",
  "thiserror 2.0.21",
  "wide",
+]
+
+[[package]]
+name = "rars"
+version = "0.13.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3acb6933c3c4c46ca3700c8073c1e99e6af5615430eadfcba84847ec83c184b5"
+dependencies = [
+ "aho-corasick",
+ "blake2s_simd",
+ "crc32fast",
+ "libc",
+ "memchr",
+ "memmap2",
+ "rustix 1.1.6",
 ]
 
 [[package]]
@@ -10283,6 +10315,7 @@ name = "sf_mods"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "rars",
  "semver",
  "serde",
  "sevenz-rust2",
@@ -10327,11 +10360,14 @@ dependencies = [
  "sf_action",
  "sf_action_bevy",
  "sf_controller",
+ "sf_controller_bevy",
  "sf_coords",
  "sf_ids",
  "sf_interaction",
  "sf_interaction_bevy",
  "sf_mount",
+ "sf_nav",
+ "sf_nav_bevy",
  "sf_records",
  "sf_script_bevy",
  "sf_tunables_bevy",
@@ -12157,9 +12193,15 @@ dependencies = [
  "bevy_shape",
  "bevy_time",
  "bevy_transform",
+ "sf_action",
+ "sf_action_bevy",
+ "sf_combat",
+ "sf_combat_bevy",
  "sf_coords",
  "sf_ids",
+ "sf_interaction_bevy",
  "sf_level",
+ "sf_save_bevy",
  "sf_tunables_bevy",
  "sf_wildlife",
  "sf_world",
@@ -14235,7 +14277,7 @@ dependencies = [
  "cc",
  "cipher",
  "concurrent-queue",
- "constant_time_eq",
+ "constant_time_eq 0.6.2",
  "crc32fast",
  "crossbeam-channel",
  "crossbeam-utils",
@@ -14549,7 +14591,7 @@ version = "9.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2818a6b0a5ec71ca380f55ac6af397b26bfdb8e3764115e2e628245e096a6611"
 dependencies = [
- "constant_time_eq",
+ "constant_time_eq 0.6.2",
  "crc32fast",
  "flate2",
  "getrandom 0.4.3",
