@@ -24,23 +24,25 @@ Two more worlds, baked and opened the same way:
   five lines there. 31 km of tracks reach all of them.
 - **Ground materials** (WG-GM1, spec `superfargoth/docs/specs/worldgen-ground.md`): `<world>.materials.toml`, made by the bake's step `world-ground`; which of Morrowind's land textures
   stands for each: `bevyrrowind/base/worldgen/ground_materials.toml` (read at load; a missing record is named in the log and shows a plain colour).
-- **BG-580, the grass that did not show:** repaired. It waited for ground layers that such a world did not list; the rows of the file were right all along.
 - **Houses**, solid, off the water, with foundations on slopes. **Fields**, pastures, gardens, orchards with crops in rows.
-- Code: Scrib `sf_worldgen` (`water_beds`, `water_check`, `buildings`, `landuse`), `mw_worldgen/src/world_scatter.rs`,
-  `world_walk.rs`; tools: `crates/{water,sites,roads,houses,landuse,recipe}`. Why and what differs from the plans: the "As built"
-  parts of `superfargoth/docs/specs/worldgen.md`, `sites.md`, `worldgen-landuse.md`.
+- How and what differs from the plans: "As built" in `superfargoth/docs/specs/worldgen.md`, `sites.md`, `worldgen-landuse.md`.
 
 ## Known, not done
 
 - Plain houses, crops and walls are stand-ins, not a design: no research, no page.
 - `scrib-worldgen`: everything is on `claude/lane-world`; its `main` waits for whoever may merge there.
-- All of this shows only in the three made-up worlds, never in Morrowind's; so there is no switch for it.
-
 - Bridges are gaps in the track (the game draws no decks yet). Field strips have no furrows of their own.
 - Frame cost not measured: 47,000 to 130,000 crop plants a world, 2,500 to 7,000 wall pieces, 160 to 200 houses, 7 to 14 MB more ground data. Crops hide with the
   panel's ground plant switch; houses and walls have no switch.
-- Farmyards on slopes are not levelled (14 of 15 pads refused: more than 3 m to cut).
 - CI never ran on this branch. Clippy and the named tests of the touched crates ran here.
 
-**Next in this lane:** 1. the laptop's page for the human's sliders (`human-measures.md`). 2. BG-578: a made-up world is ready only after 83 s, because every plant is an entity: one mesh a model for scattered
-plants, the far ones as `sf_bigworld` draws forests (`mw_exterior_bevy/src/worldgen.rs`, scaffold `WorldgenPlacementStatics`). 3. BG-581 (five `worldgen.*` values missing from `CATALOG`).
+**BG-578 (ready only after 83 s): half a step, the cause is still not known.** Switch `scatter.batched` (panel "Plants in batches"), off: one draw for each kind of plant and
+cell instead of an entity for each plant. Proven: the same pixels as before (2 of 34,250 differ, software driver), the same solid trees. Making the 170,000 entities is not what
+takes the time: 0.47 s here without a renderer (0.21 s in batches). With a software renderer 60,000 plants stood after 10.7 s instead of 14.2 s, but each frame took longer (242 against 187 ms), which says
+little about a real card. **For the laptop, two starts, compare "ready after" and the frame time standing still:**
+`bash bevyrrowind/tools/owner_launch.sh scene world-walk --set scatter.batched=false`, then `=true`. Better: on in the three scenes. Little changed: the time goes elsewhere (plants of the game's own
+models are still entities; physics; pipelines), look there first. A batch throws no lamp shadow (as the near trees of `sf_bigworld`); whether it still keeps rain off was not checked.
+
+**Next in this lane:** 1. the laptop's pages: the human's sliders (`human-measures.md`), the peoples (`human-races.md`). 2. BG-578 after those two numbers. 3. BG-581 (five `worldgen.*` values missing from `CATALOG`).
+
+Lines to add. Ledger `worldgen.md`: "2026-12-25 | Stand-in plants as slots of one instance batch per kind and cell (`scatter.batched`) | headless, 170k plants: in after 0.47 -> 0.21 s; llvmpipe, 60k: 14.2 -> 10.7 s to settle, last frames 187 -> 242 ms; 2 of 34,250 pixels differ | kept, off; left: both numbers on a real card". `docs/bugs.md` BG-578: spawning is not the cause.

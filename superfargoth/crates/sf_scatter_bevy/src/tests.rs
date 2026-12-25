@@ -55,7 +55,7 @@ impl PlacementSpawner for SolidHook {
     }
 }
 
-fn placements() -> Vec<Placement> {
+pub(super) fn placements() -> Vec<Placement> {
     let mut out = Vec::new();
     for (k, (class, ..)) in CLASSES.iter().enumerate() {
         for i in 0..N {
@@ -74,22 +74,36 @@ fn placements() -> Vec<Placement> {
 }
 
 fn app(overrides: &[(&str, &str)]) -> App {
+    let mut app = built(overrides, placements());
+    settle(&mut app);
+    app
+}
+
+/// The app with `placements` round its one visitor, a load burst armed, no frame run.
+fn built(overrides: &[(&str, &str)], placements: Vec<Placement>) -> App {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default(), MeshPlugin, bevy::camera::visibility::VisibilityPlugin)).init_asset::<StandardMaterial>();
+    furnish(&mut app, overrides, placements);
+    // No renderer here: say that there is one that draws batches (`scatter.batched` still decides).
+    app.world_mut().resource_mut::<ScatterView>().can_batch = true;
+    app
+}
+
+/// Puts the streamed world of `placements` and its visitor into `app`; gives the world's root.
+pub(super) fn furnish(app: &mut App, overrides: &[(&str, &str)], placements: Vec<Placement>) -> Entity {
     let ws = WorldspaceId::new("test");
     let params = IndexParams::default();
     let info = |_: &VfsPath| Some(ModelInfo { min: Vec3::new(-1.0, 0.0, -1.0), max: Vec3::ONE, bytes: 0, lod_distance: 0.0 });
-    let (pages, _) = sf_world::build_pages(&params, placements(), &info);
+    let (pages, _) = sf_world::build_pages(&params, placements, &info);
     let directory = sf_world::build_directory(ws.clone(), &params, &pages);
     let mut index = MemoryIndex::new();
     index.insert(&sf_world::WorldIndex { directory, pages, stats: sf_world::IndexStats::default() });
-
-    let mut app = App::new();
-    app.add_plugins((MinimalPlugins, AssetPlugin::default(), MeshPlugin))
-        .init_asset::<StandardMaterial>()
-        .add_plugins((WorldStreamingPlugin::default(), ScatterPlugin))
+    app.add_plugins((WorldStreamingPlugin::default(), ScatterPlugin))
         .insert_resource(WorldIndexSource(Arc::new(index)))
         .insert_resource(ActiveWorldspace(Some(ws.clone())))
+        .insert_resource(sf_world_bevy::StaticGpuCulling(true))
         .init_resource::<Solid>();
-    set(&mut app, overrides);
+    set(app, overrides);
     let looks: Vec<_> = CLASSES.iter().enumerate().map(|(k, c)| (model(k), StandinLook::of_layer(c.2))).collect();
     let plants = app.world_mut().resource_scope(|w, mut meshes: Mut<Assets<Mesh>>| {
         StandinSpawner::new(looks.iter().map(|(m, l)| (m, l)), &mut meshes, &mut w.resource_mut::<Assets<StandardMaterial>>())
@@ -108,8 +122,7 @@ fn app(overrides: &[(&str, &str)]) -> App {
     app.world_mut().spawn((cell, transform, StreamingAnchor::visual(), sf_world_bevy::big_space::prelude::FloatingOrigin, ChildOf(root)));
     app.world_mut().spawn((cell, transform, StreamingAnchor::gameplay(), ChildOf(root)));
     app.world_mut().resource_mut::<Streaming>().begin_burst();
-    settle(&mut app);
-    app
+    root
 }
 
 fn set(app: &mut App, values: &[(&str, &str)]) {
@@ -185,6 +198,103 @@ fn a_live_change_reloads_the_resident_cells() {
     assert_eq!((n, solid.len()), ([N, N, N], 3 * N));
 }
 
+/// The plants as slots: how many, in how many batches; every slot was sent, and once.
+fn slots(app: &mut App) -> (usize, usize) {
+    use bevy::pbr::gpu_instance_batch::GpuBatchedMesh3d;
+    use sf_bigworld_bevy::upload::{SLOT_BYTES, SlotUploads, WriteTarget};
+    let mut sent = std::collections::HashMap::<Entity, Vec<bool>>::new();
+    for w in &app.world().resource::<SlotUploads>().0 {
+        let WriteTarget::Batch(batch) = w.target else { panic!("not a batch") };
+        let seen = sent.entry(batch).or_default();
+        let first = usize::try_from(w.offset).unwrap() / SLOT_BYTES;
+        seen.resize(seen.len().max(first + w.bytes.len() / SLOT_BYTES), false);
+        for s in &mut seen[first..first + w.bytes.len() / SLOT_BYTES] {
+            assert!(!*s, "a slot is sent twice");
+            *s = true;
+        }
+    }
+    let plants = batched_plants(app.world_mut());
+    let mut batches = 0;
+    let mut written = 0;
+    for (e, b) in app.world_mut().query_filtered::<(Entity, &GpuBatchedMesh3d), With<PlantBatch>>().iter(app.world()) {
+        let seen = &sent[&e];
+        assert!(seen.iter().all(|s| *s) && seen.len() <= b.max_capacity as usize);
+        batches += 1;
+        written += seen.len();
+    }
+    assert_eq!(written, plants, "every plant is on its way to the card");
+    (plants, batches)
+}
+
+#[test]
+fn batched_plants_are_the_same_plants_without_an_entity_each() {
+    let on = ("scatter.batched", "true");
+    let mut a = app(&[on]);
+    a.update();
+    let (plants, batches) = slots(&mut a);
+    assert_eq!((plants, a.world().resource::<Solid>().0.len()), (3 * N, 3 * N));
+    // Three kinds in the few cells round the origin.
+    assert!(batches <= 3 * 4, "{batches}");
+    assert_eq!(drawn(&mut a).0, [0; 3], "no entity for a plant");
+
+    let mut few = app(&[on, ("scatter.density", "0.2"), ("scatter.show.canopy", "false")]);
+    few.update();
+    let left = few.world().resource::<Solid>().0.len();
+    assert_eq!(slots(&mut few).0, left);
+    assert!(left > 0 && left < N);
+}
+
+#[test]
+fn the_switch_changes_between_entities_and_batches_live() {
+    let mut a = app(&[("scatter.settle_s", "0.05")]);
+    assert_eq!(slots(&mut a), (0, 0));
+    for (value, entities) in [("true", 0), ("false", 3 * N)] {
+        set(&mut a, &[("scatter.batched", value)]);
+        a.update();
+        std::thread::sleep(Duration::from_millis(60));
+        settle(&mut a);
+        a.update();
+        let (n, solid) = drawn(&mut a);
+        assert_eq!((n.iter().sum::<usize>(), solid.len()), (entities, 3 * N));
+        assert_eq!(slots(&mut a).0, 3 * N - entities, "the old cells took their batches with them");
+    }
+}
+
+/// Slots stand where the renderer draws: when the origin shifts, all of a cell's are sent again, at their new place.
+#[test]
+fn an_origin_shift_moves_every_slot_in_the_same_frame() {
+    use bevy::ecs::system::RunSystemOnce;
+    use sf_bigworld_bevy::upload::SlotUploads;
+    let mut world = World::new();
+    world.init_resource::<SlotUploads>();
+    let group = world.spawn(GlobalTransform::from_xyz(100.0, 0.0, 0.0)).id();
+    let spawn_batch = world.spawn(ChildOf(group)).id();
+    let (mesh, material, layers) = (Handle::default(), Handle::default(), bevy::camera::visibility::RenderLayers::default());
+    for x in [1.0, 2.0] {
+        let at = Transform::from_xyz(x, 5.0, 0.0).with_scale(Vec3::splat(2.0));
+        batch::add(&mut world, spawn_batch, &batch::Plant { mesh: &mesh, material: &material, layers: &layers, at, ends: [50.0, 60.0] });
+    }
+    let sent = |world: &mut World| -> Vec<f32> {
+        world.run_system_once(batch::send).unwrap();
+        // The first row of each slot ends with x.
+        let bytes: Vec<u8> = std::mem::take(&mut world.resource_mut::<SlotUploads>().0).into_iter().flat_map(|w| w.bytes).collect();
+        bytes.chunks(64).map(|slot| f32::from_le_bytes(slot[12..16].try_into().unwrap())).collect()
+    };
+    assert_eq!(sent(&mut world), [101.0, 102.0]);
+    assert!(sent(&mut world).is_empty(), "nothing moved, nothing is sent");
+    *world.get_mut::<GlobalTransform>(group).unwrap() = GlobalTransform::from_xyz(-900.0, 0.0, 0.0);
+    assert_eq!(sent(&mut world), [-899.0, -898.0]);
+}
+
+/// Without a renderer that culls on the card a batch would draw nothing.
+#[test]
+fn no_batches_where_they_would_not_draw() {
+    let mut a = built(&[("scatter.batched", "true")], placements());
+    a.insert_resource(sf_world_bevy::StaticGpuCulling(false));
+    settle(&mut a);
+    assert_eq!(drawn(&mut a).0, [N, N, N]);
+}
+
 /// Draws one entity per placement and keeps what it was given.
 #[derive(Resource, Default)]
 struct Drawn(Vec<(&'static str, PlacementClass, f32, f32)>);
@@ -237,4 +347,44 @@ fn a_games_model_draws_as_a_static_to_the_end_of_its_layer() {
         s.spawn(&mut world, &cx, &p);
     }
     assert_eq!(world.resource::<Drawn>().0, [("own", class, 1e5, 1e5), ("statics", PlacementClass::Static, end, end)]);
+}
+
+/// How long a world of plants takes to come in, without a renderer (its own share of each frame comes on top).
+#[test]
+#[ignore = "measurement: how long 200,000 plants take to come in"]
+fn measure_a_world_of_plants() {
+    const EACH: usize = 200_000 / 3;
+    let mut wide = placements();
+    let rows = wide.clone();
+    wide.clear();
+    for (k, first) in rows.iter().step_by(N).enumerate() {
+        for i in 0..EACH {
+            // A scattered look is not needed: 1.6 km square, a step apart.
+            let at = |v: usize| f64::from(u32::try_from(v).unwrap()) * 6.2 - 800.0;
+            let mut p = first.clone();
+            p.id = PlacementId::from_key("test", format!("{k}/{i}").as_bytes());
+            p.transform = WorldTransform::from_pos(WorldPos::from_f64(bevy::math::DVec3::new(at(i % 258), 0.0, at(i / 258))));
+            wide.push(p);
+        }
+    }
+    for batched in ["false", "true"] {
+        let mut app = built(&[("scatter.batched", batched)], wide.clone());
+        let (start, mut frames, mut last) = (std::time::Instant::now(), 0, 0.0);
+        loop {
+            let frame = std::time::Instant::now();
+            app.update();
+            frames += 1;
+            last = f32::max(last * 0.9, frame.elapsed().as_secs_f32());
+            if frames > 3 && app.world().resource::<Streaming>().is_idle() {
+                break;
+            }
+        }
+        let entities = app.world_mut().query_filtered::<(), With<Mesh3d>>().iter(app.world()).count();
+        println!(
+            "batched {batched}: in after {:.2} s, {frames} frames, the last ones {:.1} ms; {entities} mesh entities, {} batched plants",
+            start.elapsed().as_secs_f32(),
+            last * 1000.0,
+            batched_plants(app.world_mut())
+        );
+    }
 }
