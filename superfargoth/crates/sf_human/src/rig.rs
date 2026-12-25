@@ -20,6 +20,21 @@ pub struct JointMap {
     pub hands_together: (f32, f32),
 }
 
+impl JointMap {
+    /// Of the framework's own model, in the VFS and in [`sf_base::FRAMEWORK`].
+    pub const PATH: &str = "framework/human/gnm_joints.ron";
+
+    pub fn parse(text: &str) -> Result<Self, ron::error::SpannedError> {
+        ron::from_str(text)
+    }
+
+    /// The framework's own file from disk. A game reads [`Self::PATH`] through its VFS, where a mod's wins.
+    pub fn framework() -> Result<Self, String> {
+        let text = sf_base::FRAMEWORK.read(Self::PATH).map_err(|e| e.to_string())?;
+        Self::parse(&text).map_err(|e| format!("{}: {e}", Self::PATH))
+    }
+}
+
 /// A person ready to be moved by a game's clips.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HumanRig {

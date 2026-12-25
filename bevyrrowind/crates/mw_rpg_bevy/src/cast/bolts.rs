@@ -29,6 +29,7 @@ use std::collections::BTreeMap;
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::common_conditions::on_message;
 use bevy_ecs::system::SystemParam;
 use bevy_log::info;
 use bevy_math::Vec3;
@@ -54,6 +55,7 @@ use sf_stats_bevy::Stats;
 use sf_stats_bevy::sf_stats::StatOwner;
 use sf_tunables_bevy::TunablesAppExt;
 use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
+use sf_tunables_bevy::rest::when;
 use sf_world::WorldspaceId;
 use sf_world_bevy::{ActiveWorldspace, TravelArrived};
 
@@ -149,7 +151,7 @@ pub(super) fn add(app: &mut App) {
         .add_message::<TravelArrived>()
         .add_systems(FixedUpdate, clear_on_travel.before(CombatSystems::Launch))
         .add_systems(FixedUpdate, offer_targets.in_set(CombatSystems::Targets))
-        .add_systems(FixedUpdate, land.after(CombatSystems::Delivery));
+        .add_systems(FixedUpdate, land.after(CombatSystems::Delivery).run_if(when(on_message::<ProjectileEnded>)));
     let _ = app.add_tunable(&ENABLED).bind_resource(|s: &mut BoltSettings, v| s.enabled = v);
     let _ = app.add_tunable(&HEIGHT_FRAC).bind_resource(|s: &mut BoltSettings, v| s.height_frac = v);
     let _ = app.add_tunable(&BURST_HITS_CASTER).bind_resource(|s: &mut BoltSettings, v| s.burst_hits_caster = v);
