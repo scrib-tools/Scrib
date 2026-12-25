@@ -15,7 +15,7 @@
         life_s: (0.15, 0.3),
         size_m: [(0.0, 0.03), (1.0, 0.11)],
         color: [(0.0, (0.75, 0.8, 0.85, 0.7)), (1.0, (0.75, 0.8, 0.85, 0.0))],
-        capacity: 320,
+        capacity: 432,
       ),
       // The droplets, away from the surface to all sides.
       (
@@ -27,7 +27,7 @@
         size_m: [(0.0, 0.01), (1.0, 0.005)],
         color: [(0.0, (0.8, 0.85, 0.9, 0.8)), (1.0, (0.8, 0.85, 0.9, 0.2))],
         facing: Velocity, stretch_s: 0.03,
-        capacity: 256,
+        capacity: 288,
       ),
     ],
   )),

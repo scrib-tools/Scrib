@@ -50,6 +50,7 @@ pub mod weather_lab;
 pub mod day;
 pub mod cloth;
 pub mod effects;
+pub mod heat;
 pub mod movers;
 pub mod nav;
 mod pack;
@@ -71,6 +72,8 @@ pub mod steps;
 pub mod street_life;
 #[cfg(test)]
 mod fight_music_tests;
+#[cfg(test)]
+mod upscale_lab_tests;
 #[cfg(test)]
 mod impact_sounds_tests;
 #[cfg(test)]
@@ -383,6 +386,7 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     known::add(app, &setup.level);
     sparring_drinks::add(app, &setup.level);
     effects::add(app, &setup.level, &setup.worldspace);
+    heat::add(app, &setup.level, &setup.worldspace);
     burning::add(app, &setup.level, &setup.worldspace);
     cloth::add(app, &setup.level, &setup.worldspace);
     movers::add(app, &setup.level, &setup.worldspace);

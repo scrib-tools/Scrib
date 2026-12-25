@@ -725,6 +725,12 @@ Scene `level-impact-sounds` (`levels/impact-sounds.ron` + `.kit.ron`): a 20 m fl
 a wooden and a metal box on a plinth, seven other kinds of things in the pack; `audio.impact.enabled` on. No Rust of its own. A prop
 (`dynamic`) may name its `surface` now, as static objects do. Proof: `level/impact_sounds_tests.rs`.
 
+## Upscaler level (upscaler.md U5, 2026-12-25; awaiting owner, UP-1)
+
+Scene `level-upscale` (`levels/upscale-lab.ron` + `.kit.ron`): fences at 5, 16 and 40 m, wires, cables, thin steps, two trees, a runner behind the near
+fence, the effect stands at the right; FSR at Quality on. Panel: which upscaler, quality, FSR's sharpening, camera; the kit value `upscaler` (`level/kit.rs`) says
+what runs, for any kit. Proof: `level/upscale_lab_tests.rs`.
+
 ## Particle level (CHAIN-2b, 2026-12-22; awaiting owner, FX-1)
 
 Scene `level-particles` (`levels/particles.ron` + `.kit.ron`): 26 m floor at dusk, `fx.enabled` on. `level/effects.rs`, for any level with the
@@ -748,3 +754,9 @@ Scene `level-cloth-lab` (`levels/cloth-lab.ron` + `.kit.ron`): one row before a 
 wall, a sail, a booth with a lamp behind its cloth, and the same flag in a corner whose two walls stand before the wind. Cloths, wind and shelters
 are lines of the level file, for any level (superfargoth test-levels.md "Cloth and wind"). Panel: on / off, camera, strength, how many hang; wind
 speed, gustiness, direction, back to the level's own. Proof: `level/cloth_tests.rs`.
+
+## Heat haze level (HH-2, 2026-12-25; awaiting owner, HAZE-1)
+
+Scene `level-heat-haze` (`levels/heat-haze.ron` + `.kit.ron`): four plumes before a barred wall, a post before the largest, a 30 m hot slab
+seen at a flat angle; `heat.enabled` on. `level/heat.rs`, for any level with the word `heat`: a `HeatSource` at each place. The kinds of hot
+air are `records/heat.ron`, live in a dev build. Panel: on / off, camera, strength, speed. Proof: `level/heat_tests.rs`.

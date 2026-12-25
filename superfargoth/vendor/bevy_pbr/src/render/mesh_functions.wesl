@@ -118,6 +118,15 @@ fn mesh_tangent_local_to_world(world_from_local: mat4x4<f32>, vertex_tangent: ve
     }
 }
 
+// superfargoth patch (own, GS: instance fade)
+/// The dither level of an instance that leaves between the two distances of its tag (`GpuBatchInstanceFade`): 0 whole to 16
+/// gone, the end of a `VisibilityRange`.
+@if(VISIBILITY_RANGE_DITHER)
+fn instance_fade_level(tag: u32, away: f32) -> i32 {
+    let range = vec2<f32>(vec2<u32>(tag & 0xffffu, tag >> 16u)) / 16.0;
+    return i32(round(16.0 * saturate((away - range.x) / max(range.y - range.x, 1e-3))));
+}
+
 /// Returns an appropriate dither level for the current mesh instance.
 ///
 /// This looks up the LOD range in the `visibility_ranges` table and compares the
@@ -132,6 +141,13 @@ fn get_visibility_range_dither_level(instance_index: u32, world_position: vec4<f
     let visibility_buffer_array_len = VISIBILITY_RANGE_UNIFORM_BUFFER_SIZE;
 
     let visibility_buffer_index = mesh[instance_index].flags & 0xffffu;
+@if(!MESHLET_MESH_MATERIAL_PASS) {
+    // superfargoth patch (own, GS: instance fade)
+    // No range at all and still dithered: the instance has its own.
+    if (visibility_buffer_index == 0xffffu) {
+        return instance_fade_level(mesh[instance_index].tag, length(view.lod_view_world_position.xyz - world_position.xyz));
+    }
+}
     if (visibility_buffer_index > visibility_buffer_array_len) {
         return -16;
     }
