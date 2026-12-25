@@ -536,11 +536,12 @@ fn spawn_row(c: &mut Commands, parent: Entity, row: &ComposeRow, colors: &Screen
     };
     let (less, more) = (ComposePart::Less(row.key), ComposePart::More(row.key));
     let Some((bar, state)) = slider_of(&row.value) else {
-        c.entity(made.value).insert((Node { min_width: text_px(CHOICE_WIDTH), flex_shrink: 0.0, ..Node::default() }, TextLayout::justify(Justify::Center)));
-        let less = step(c, made.button, "<", less);
-        // Before the words, after the name, which stays the first child (`relabel`).
-        c.entity(made.button).insert_children(1, &[less]);
-        let more = step(c, made.button, ">", more);
+        // The name at its own width: with no room beside it the steps and the words go under it together.
+        c.entity(made.label).entry::<Node>().and_modify(|mut node| node.flex_basis = Val::Auto);
+        let controls = c.spawn((part("sf-compose-controls"), Node { flex_shrink: 0.0, column_gap: text_px(GAP[1]), margin: UiRect::left(Val::Auto), ..line() }, ChildOf(made.button))).id();
+        let less = step(c, controls, "<", less);
+        c.entity(made.value).insert((Node { min_width: text_px(CHOICE_WIDTH), flex_shrink: 0.0, ..Node::default() }, TextLayout::justify(Justify::Center), ChildOf(controls)));
+        let more = step(c, controls, ">", more);
         return RowParts { button: made.button, less, text: made.value, more, slider: None };
     };
     let controls = c.spawn((part("sf-compose-controls"), Node { width: Val::Percent(100.0), column_gap: text_px(GAP[1]), ..line() }, ChildOf(made.button))).id();

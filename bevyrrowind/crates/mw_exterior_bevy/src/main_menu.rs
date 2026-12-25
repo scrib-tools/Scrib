@@ -1113,7 +1113,9 @@ pub(crate) mod tests {
             assert!((new.min.x, new.max.x) == (736.0, 864.0) && (new.max.y - 880.0).abs() < 1.0, "{from}: {new:?}");
             let version = rect(&app, app.world().get::<MainMenuParts>(root).expect("drawn").version());
             assert_eq!(version, Rect::new(1320.0, 950.0, 1600.0, 1000.0), "{from}");
-            assert_eq!(app.world_mut().query::<&BackgroundGradient>().iter(app.world()).count(), 0, "{from}");
+            // A button of the quiet look has a gradient at rest that draws nothing.
+            let drawn = |g: &&BackgroundGradient| !g.0.iter().all(|g| matches!(g, Gradient::Linear(line) if line.stops.iter().all(|s| s.color.alpha() == 0.0)));
+            assert_eq!(app.world_mut().query::<&BackgroundGradient>().iter(app.world()).filter(drawn).count(), 0, "{from}");
         }
     }
 
