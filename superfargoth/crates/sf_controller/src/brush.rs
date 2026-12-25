@@ -33,14 +33,24 @@ pub const AGAIN_S: Def<f32> = def!(float "body.brush.again_s" = 0.8)
     .help("How long two bodies are apart before they can touch anew")
     .source(Source::Guess)
     .net(Net::Gameplay);
+pub const STEERED: Def<f32> = def!(float "body.brush.steered" = 0.6)
+    .range(0.0, 1.0)
+    .help("Share of a touch that moves the player and fighters; 0: they push and are not pushed")
+    .source(Source::Guess)
+    .net(Net::Gameplay);
 pub const TRUNK_FULL_NS: Def<f32> = def!(float "body.brush.trunk_full_ns" = 120.0)
     .range(10.0, 1000.0)
     .help("Push (N s) that turns the trunk as far as a solid blow; more: shoulders move less")
     .source(Source::Guess)
     .net(Net::Presentation);
+pub const WORD_NS: Def<f32> = def!(float "body.brush.word_ns" = 90.0)
+    .range(0.0, 1000.0)
+    .help("Push (N s) from which somebody the player runs into says an angry word; a walk is about 40, a sprint 180")
+    .source(Source::Guess)
+    .net(Net::Presentation);
 
 /// This module's tunables (a game's catalog lists them).
-pub const TUNABLES: &[&dyn AnyDef] = &[&ENABLED, &GIVE, &LEAST_MPS, &GAP_M, &AGAIN_S, &TRUNK_FULL_NS];
+pub const TUNABLES: &[&dyn AnyDef] = &[&ENABLED, &GIVE, &LEAST_MPS, &GAP_M, &AGAIN_S, &STEERED, &TRUNK_FULL_NS, &WORD_NS];
 
 /// How bodies touch (the tunables above) and what each weighs.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -49,6 +59,7 @@ pub struct BrushParams {
     pub least: f32,
     pub gap: f32,
     pub again: f32,
+    pub steered: f32,
     pub mass: f32,
 }
 
@@ -59,6 +70,7 @@ impl Default for BrushParams {
             least: LEAST_MPS.default_value(),
             gap: GAP_M.default_value(),
             again: AGAIN_S.default_value(),
+            steered: STEERED.default_value(),
             mass: crate::balance::MASS_KG.default_value(),
         }
     }

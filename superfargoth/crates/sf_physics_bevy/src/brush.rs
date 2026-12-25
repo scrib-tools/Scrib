@@ -3,7 +3,8 @@
 //!
 //! After both kinds have moved, the pairs whose outlines touch are looked up, with the speeds they came at one tick earlier (this
 //! tick's were already cut by `body_block`). Both get a [`Brushed`]: the trunk and what the game makes of it. A mover's feet get a
-//! [`Shove`]. The player and fighters push and are not pushed; a [`Rooted`] body keeps its feet. Two fighters are their game's.
+//! [`Shove`]. The player and fighters take a share of it as speed ([`brush::STEERED`]), which their own steering slows again,
+//! and none in the middle of a move; a [`Rooted`] body keeps its feet. Two fighters are their game's.
 //! Off ([`brush::ENABLED`]): the systems don't run.
 
 use std::collections::HashMap;
@@ -12,7 +13,7 @@ use bevy_app::{App, FixedUpdate};
 use bevy_ecs::entity::EntityHashMap;
 use bevy_ecs::prelude::*;
 use bevy_math::Vec3;
-use sf_action_bevy::{ActionBody, ActionSystems, NoClip, PhysicsHeld};
+use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems, NoClip, PhysicsHeld};
 use sf_controller::balance;
 use sf_controller::brush::{self, BrushParams};
 use sf_controller_bevy::{ControllerSystems, Dormant, Mover};
@@ -83,8 +84,14 @@ fn params(t: &Tunables) -> BrushParams {
         least: float(&brush::LEAST_MPS),
         gap: float(&brush::GAP_M),
         again: float(&brush::AGAIN_S),
+        steered: float(&brush::STEERED),
         mass: float(&balance::MASS_KG),
     }
+}
+
+/// Whether an action body's feet can be pushed: they are on the ground and no move of its own leads them.
+fn free_feet(b: &ActionBody, c: Option<&ActionCharacter>) -> bool {
+    b.loco.grounded.is_some() && !b.loco.traversing && c.is_none_or(|c| c.output.clip.is_none() && c.output.warp.is_none())
 }
 
 /// An action body that stands in the world: no ghost, none a physics layer holds.
@@ -96,7 +103,7 @@ fn meet(
     tunables: Res<Tunables>,
     active: Option<Res<ActiveWorldspace>>,
     movers: Query<(Entity, &Mover, Option<&BodySpace>, Has<Rooted>), Without<Dormant>>,
-    others: Query<(Entity, &ActionBody), Standing>,
+    mut others: Query<(Entity, &mut ActionBody, Option<&ActionCharacter>, Has<Rooted>), Standing>,
     mut memory: Local<Memory>,
     mut bodies: Local<Vec<Body>>,
     mut brushed: MessageWriter<Brushed>,
@@ -117,12 +124,12 @@ fn meet(
             bodies.push(body(e, m.loco.position, m.loco.motion.velocity, m.params.radius, m.params.height, !rooted, true));
         }
     }
-    for (e, b) in &others {
-        bodies.push(body(e, b.loco.position, b.loco.motion.velocity, b.params.radius, b.params.height, false, false));
+    for (e, b, c, rooted) in &others {
+        bodies.push(body(e, b.loco.position, b.loco.motion.velocity, b.params.radius, b.params.height, !rooted && free_feet(b, c), false));
     }
     memory.went.clear();
     memory.went.extend(movers.iter().map(|(e, m, ..)| (e, m.loco.motion.velocity)));
-    memory.went.extend(others.iter().map(|(e, b)| (e, b.loco.motion.velocity)));
+    memory.went.extend(others.iter().map(|(e, b, ..)| (e, b.loco.motion.velocity)));
 
     // Swept along x: a pair further apart than the two widest never meets.
     bodies.sort_unstable_by(|a, b| a.at.x.total_cmp(&b.at.x).then(a.entity.cmp(&b.entity)));
@@ -143,7 +150,14 @@ fn meet(
             for (one, other, way, feet) in [(a, b, -t.way, t.feet[0]), (b, a, t.way, t.feet[1])] {
                 let point = one.position.offset(Vec3::Y * (SHOULDER_AT * one.height) - way * one.radius);
                 brushed.write(Brushed { entity: one.entity, by: other.entity, push: way * t.push, point });
-                if one.pushed && feet > 0.0 {
+                if !one.pushed || feet <= 0.0 {
+                    continue;
+                }
+                if !one.mover {
+                    if let Ok((_, mut body, ..)) = others.get_mut(one.entity) {
+                        body.loco.motion.velocity += way * (feet * p.steered / p.mass);
+                    }
+                } else {
                     shoves.write(Shove { entity: one.entity, push: way * feet, at: Some(point) });
                 }
             }
