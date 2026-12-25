@@ -42,7 +42,8 @@
         rank: -10,
         slots: ["wall.run"],
         entry: (classes: [Jump], auto_in: [FreeRun], modes: [FreeRun], states: [AirRising, AirFalling], speed: Some((4.0, 1000.0)), vspeed: Some((-6.0, 1000.0)), probe: Some(Wall)),
-        drive: Some(WallRun(time: 1.3, rise: 1.5, gravity: 0.7)),
+        // The clips plant the feet about 0.7 m to the side.
+        drive: Some(WallRun(time: 1.3, rise: 1.5, gravity: 0.7, gap: 0.65)),
         breaks: [Jump],
         exits: [(on: Touchdown, to: Loco), (on: Spent, to: Loco)],
     ),

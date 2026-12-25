@@ -7,6 +7,8 @@
 //! - **A change** keeps the joints' entities and moves them. The new meshes and a new asset of inverse binds (the renderer keeps a
 //!   skin's matrices by that asset) come in together with them, once they had time to reach the graphics card.
 //! - **Render layers:** Bevy hands none to children, so every mesh takes those of the person's entity, now and when they change.
+//! - **On a stage** (`sf_character_bevy::OnStage` on the person's entity): that crate copies the meshes under whatever stands there. Its
+//!   look comes before the poses, so it is asked once more behind a new figure: the copies change in the frame it is shown.
 //! - **Expressions** only write the meshes' morph weights: nothing is built.
 //! - **Moved by a game's clips** (`docs/specs/human-rig.md`): [`HumanMover`] beside the [`Animator`] and its bones. The fit to the skeleton
 //!   is part of the same build, and mesh, binds, scale and proportions change in one frame, one in which the bones are written.
@@ -18,7 +20,7 @@ use std::sync::Arc;
 
 use bevy_app::{App, Plugin, PostUpdate};
 use bevy_asset::{Assets, Handle};
-use bevy_camera::visibility::{DynamicSkinnedMeshBounds, RenderLayers, Visibility};
+use bevy_camera::visibility::{DynamicSkinnedMeshBounds, RenderLayers, Visibility, VisibilitySystems};
 use bevy_color::Color;
 use bevy_ecs::prelude::*;
 use bevy_log::{debug, warn};
@@ -33,7 +35,7 @@ use bevy_transform::components::Transform;
 use futures_lite::future;
 use sf_anim_bevy::{AnimSystems, Animator, BodyProportions, BodyTwists, SkeletonBinding, spawn_twists};
 use sf_character::RigMap;
-use sf_character_bevy::SETTLE_FRAMES;
+use sf_character_bevy::{OnStage, SETTLE_FRAMES, StageCopySystems, sync_stage_copies};
 use sf_human::{HUMAN, HUMAN_ENABLED, HumanModel, HumanShape, SurfaceLook};
 use sf_tunables_bevy::TunablesAppExt;
 
@@ -201,6 +203,10 @@ impl SurfaceMaterials {
     }
 }
 
+/// When new figures come into the scene, in `PostUpdate`.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct HumanSystems;
+
 /// Shows every [`Human`]. After `TunablesPlugin` and the renderer's plugins.
 pub struct HumanPlugin;
 
@@ -222,6 +228,17 @@ impl Plugin for HumanPlugin {
                     // A new figure is shown between a clip's pose and the bones that are written from it.
                     .after(AnimSystems::Evaluate)
                     .before(AnimSystems::Apply)
+                    .in_set(HumanSystems)
+                    .before(TransformSystems::Propagate),
+            )
+            // The stage's own look came before this frame's poses, so before a new figure: else it would draw one frame of nobody.
+            .add_systems(
+                PostUpdate,
+                sync_stage_copies
+                    .run_if(|new: Query<(), (With<OnStage>, Changed<HumanBody>)>| !new.is_empty())
+                    .after(HumanSystems)
+                    .after(StageCopySystems)
+                    .before(VisibilitySystems::VisibilityPropagate)
                     .before(TransformSystems::Propagate),
             );
     }

@@ -1,6 +1,6 @@
 # What floats and rises under water: specks, breath, plunge, plume (row `water-below`)
 
-Status: researched and specified 2026-12-25, no code. Everything else of U1-U4 is built (`water-underwater.md`). Closes that spec's "Later: bubbles and particles".
+Status: researched and specified 2026-12-25; slice 1 built the same day (the word `in_water` and the eye's water), nothing asks for an effect with it yet. Everything else of U1-U4 is built (`water-underwater.md`). Closes that spec's "Later: bubbles and particles".
 
 ## Owner
 - 2026-11-15 (`water-underwater.md` "Reference for the look"): Abyssal Garden, among it "drifting particles and bubbles".
@@ -25,18 +25,20 @@ Journal of Fluid Mechanics paper "Liquid inertia versus bubble cloud buoyancy in
 - Tidewater's wrapped box as a pass of its own: not needed until a count over `fx.max_particles` is wanted.
 
 ## Design
-1. **Word `in_water: bool`** in `EmitterDef`, off by default; `check` refuses it with `Glow`, and `StandingFx` refuses it as it does `Landing`. It picks a shader variant; other files keep theirs.
-   In the update stage, per particle, from three more properties (`sigma_t` rgb and surface level; surface light rgb and `Kd` scale; eye from the anchor):
-   `c = colour * exp(-sigma_t Kd z) * T + L * (1 - T)`, `T = exp(-sigma_t d)`; `d` = its way to the eye, `z` = its depth, `L` = the post's in-scatter (`view_medium_texels`). Additive: `T` only.
-   Above the level its size is 0. Its fog params are `NO_FOG`. `L` is unexposed, like lit colour (`shown.x` = 1 nit). Mind `run.numbers.lit(lit)`: it folds the light into the colour keys first.
-2. **`EyeMedium`**, a main-world resource in `sf_render_order_bevy` (`Option`: `sigma_t`, `L`, `Kd` scale, level). `sf_water_bevy/src/medium.rs` writes it where `UnderwaterUniform::new` gets its
-   inputs (`camera_body`, `surface_sun`, `view_ambient`), only while `post_on`. `None`: an effect all of whose emitters are `in_water` is not started, and what runs is stopped. So above water nothing runs.
+1. **Word `in_water: bool`** in `EmitterDef` (built), off by default. `check` refuses it with `Glow` and with the richer cards (`erode`, `core`, `cover`, `flipbook`: their core's
+   colour and noise take another way through the shader); standing effects leave such an emitter out, as they do `Landing`. It picks a shader variant; other files keep their shader.
+   In the update stage, per particle, from three more properties (`water`, `water_light`, `water_eye`; `shaders/water_update.wgsl`):
+   `c = colour * exp(-sigma_t Kd z) * T + L * (1 - T)`, `T = exp(-sigma_t d)`; `d` = its way to the eye, `z` = its depth, `L` = the post's in-scatter. Additive: without `L`.
+   Over the level its size is 0. Its fog params are `NO_FOG`. `L` is unexposed, like lit colour. CPU twin: `EyeMedium::seen`.
+2. **`EyeMedium`** (built), a main-world resource in `sf_render_order_bevy`: `sigma_t`, `L`, `Kd` scale, the eye's depth. `sf_water_bevy` `medium::tell_eye` writes it with what `extract` tells the
+   render world, while the post draws and the eye is under the surface; else the resource is not there. Then an effect all of whose emitters are `in_water` is not started, and what runs is stopped;
+   the `in_water` part of a mixed one is hidden. The surface is flat for them, at the height it has over the eye: under waves a bubble can vanish a little under or over the drawn water.
 3. **Who asks:** `sf_water_fx_bevy/src/below.rs`, fed by the host as `WadingFeet` is: `Divers { rules, list: key, mouth, velocity, surface }`. Rules: `below` in the record `sf.fx.water`:
    `breath (every_s from-to, effect)`, `plunge` (steps by energy, as `splash`, played downward at the entry), `drift (effect, ahead_m)` round the eye, `plume (effect)` at each `FallSpray`'s foot.
 4. **Switch** `fx.below.enabled`, off in the game, on in `level-source-sea` with a row on its panel.
 
 ## Slices
-1. Word, variant, `EyeMedium`, its writer. Tests: CPU twin exact at three depths and distances (against `sf_water::underwater_colour`); shader text of files without the word unchanged; GPU count: nothing above
+1. **Built.** Word, variant, `EyeMedium`, its writer. Tests: CPU twin exact at three depths and distances (against `sf_water::underwater_colour`); shader text of files without the word unchanged; GPU count: nothing above
    the level, a rising card stops at a plane that faces down.
 2. `drift`: file `water_specks.ron`, followed eye. Test: starts on diving, stops on surfacing.
 3. `breath` and `plunge`: files `breath_bubbles.ron`, `plunge_bubbles.ron`; the player only, from the drawn head. Test over the real records.

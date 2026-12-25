@@ -8,7 +8,9 @@ use bevy::window::Ime;
 
 use super::*;
 use crate::chargen_screen::ChargenAnswer;
-use crate::{ChargenBody, ChargenIntent, ChargenOptionView, ChargenPart, ChargenScreen, ChargenScreenEvent, ChargenScreenModel, ChargenScreenParts, ChargenTab};
+use crate::chargen_rows::{RowArrow, RowSlider};
+use crate::tests_hud_edit::Mouse;
+use crate::{ChargenBody, ChargenIntent, ChargenOptionView, ChargenPart, ChargenRow, ChargenRowKind, ChargenScreen, ChargenScreenEvent, ChargenScreenModel, ChargenScreenParts, ChargenTab};
 
 pub(super) fn model() -> ChargenScreenModel {
     let options = (0..40).map(|i| ChargenOptionView { name: format!("Sort {i}"), text: format!("About sort {i}"), ..ChargenOptionView::default() }).collect();
@@ -50,11 +52,13 @@ pub(super) fn key(ui: &mut Ui, code: KeyCode, logical: Key) {
     }
 }
 
+fn keep(app: &mut App) {
+    app.init_resource::<Got>()
+        .add_systems(Last, |mut events: MessageReader<ChargenScreenEvent>, mut got: ResMut<Got>| got.0.extend(events.read().map(|e| e.intent.clone())));
+}
+
 fn typing_ui() -> Ui {
-    typing_ui_with(|app| {
-        app.init_resource::<Got>()
-            .add_systems(Last, |mut events: MessageReader<ChargenScreenEvent>, mut got: ResMut<Got>| got.0.extend(events.read().map(|e| e.intent.clone())));
-    })
+    typing_ui_with(keep)
 }
 
 /// The screens with Bevy's text input and a window.
@@ -352,4 +356,174 @@ fn a_chargen_picture_has_room_only_while_there_is_one() {
     ui.tap(GamepadButton::DPadUp);
     ui.frames(3);
     assert_eq!(node(&ui).display, Display::None);
+}
+
+/// A step of rows between two others: a choice, a slider, a button.
+fn rows(page: usize) -> ChargenScreenModel {
+    let row = |label: &str, value: &str, kind| ChargenRow { label: label.into(), value: value.into(), kind };
+    let slider = ChargenRowKind::Slider { at: 0.5, range: (0.0, 1.0), step: 0.25 };
+    let rows = vec![row("Start from", "Tall", ChargenRowKind::Choice), row("How much", "50 %", slider), row("Further", "", ChargenRowKind::Button)];
+    let mut model = model();
+    let last = ChargenTab { title: "Last".into(), ..model.tabs[1].clone() };
+    model.tabs.remove(0);
+    model.tabs.insert(0, last);
+    model.tabs.insert(1, ChargenTab { title: "Build".into(), body: ChargenBody::Rows { page, rows }, ..model.tabs[1].clone() });
+    model
+}
+
+pub(super) fn open_rows(ui: &mut Ui) -> Entity {
+    let mut screen = ChargenScreen::new(rows(0));
+    screen.open_tab(1);
+    let root = ui.open("lockpick", screen);
+    ui.frames(3);
+    root
+}
+
+fn stands(ui: &Ui, root: Entity) -> (usize, ChargenPart) {
+    let screen = ui.world().get::<ChargenScreen>(root).unwrap();
+    (screen.tab(), screen.focus().unwrap())
+}
+
+/// Where the slider of row 1 stands: in the model, and on the screen.
+fn slider_at(ui: &mut Ui, root: Entity) -> (f32, f32) {
+    let at = slider_at_model(ui, root);
+    let shown = ui.world_mut().query_filtered::<&bevy_ui_widgets::SliderValue, With<RowSlider>>().single(ui.world()).unwrap().0;
+    (at, shown)
+}
+
+#[test]
+fn keys_change_the_chargen_row_they_are_on() {
+    use ChargenIntent::{Press, Slide, Step};
+    use ChargenPart::{Next, Row};
+    let mut ui = typing_ui();
+    let root = open_rows(&mut ui);
+    let tap = |ui: &mut Ui, code, logical| {
+        key(ui, code, logical);
+        intents(ui)
+    };
+    assert_eq!(stands(&ui, root), (1, Row(0)));
+    let text = ui.text_of(ui.world().get::<ChargenScreenParts>(root).unwrap().entry(1, Row(0)).unwrap());
+    assert!(text.contains("Start from") && text.contains("Tall"), "{text}");
+    assert_eq!(tap(&mut ui, KeyCode::ArrowRight, Key::ArrowRight), [Step { tab: 1, row: 0, by: 1 }]);
+    assert_eq!(tap(&mut ui, KeyCode::ArrowLeft, Key::ArrowLeft), [Step { tab: 1, row: 0, by: -1 }]);
+    assert_eq!(tap(&mut ui, KeyCode::Enter, Key::Enter), [Step { tab: 1, row: 0, by: 1 }]);
+    assert_eq!(tap(&mut ui, KeyCode::ArrowDown, Key::ArrowDown), []);
+    assert_eq!(tap(&mut ui, KeyCode::ArrowRight, Key::ArrowRight), [Slide { tab: 1, row: 1, to: 0.75 }]);
+    assert_eq!(slider_at(&mut ui, root), (0.75, 0.75), "at once, no answer yet");
+    assert_eq!(tap(&mut ui, KeyCode::ArrowRight, Key::ArrowRight), [Slide { tab: 1, row: 1, to: 1.0 }]);
+    assert_eq!((tap(&mut ui, KeyCode::ArrowRight, Key::ArrowRight), stands(&ui, root)), (vec![], (1, Row(1))), "at its end it stays, and so does the step");
+    assert_eq!((tap(&mut ui, KeyCode::Enter, Key::Enter), stands(&ui, root)), (vec![], (1, Row(1))));
+    // The tab keys leave a slider alone.
+    key(&mut ui, KeyCode::KeyE, Key::Character("e".into()));
+    assert_eq!((ui.world().get::<ChargenScreen>(root).unwrap().tab(), intents(&mut ui)), (2, vec![]));
+    key(&mut ui, KeyCode::KeyQ, Key::Character("q".into()));
+    assert_eq!(stands(&ui, root), (1, Row(0)));
+    key(&mut ui, KeyCode::ArrowDown, Key::ArrowDown);
+    key(&mut ui, KeyCode::KeyQ, Key::Character("q".into()));
+    assert_eq!((ui.world().get::<ChargenScreen>(root).unwrap().tab(), slider_at_model(&ui, root)), (0, 1.0));
+    key(&mut ui, KeyCode::KeyE, Key::Character("e".into()));
+    // The button: Confirm presses it, left and right are the steps'.
+    for _ in 0..2 {
+        key(&mut ui, KeyCode::ArrowDown, Key::ArrowDown);
+    }
+    assert_eq!((tap(&mut ui, KeyCode::Enter, Key::Enter), stands(&ui, root)), (vec![Press { tab: 1, row: 2 }], (1, Row(2))));
+    key(&mut ui, KeyCode::ArrowDown, Key::ArrowDown);
+    assert_eq!(stands(&ui, root), (1, Next));
+    key(&mut ui, KeyCode::ArrowUp, Key::ArrowUp);
+    key(&mut ui, KeyCode::ArrowRight, Key::ArrowRight);
+    assert_eq!((ui.world().get::<ChargenScreen>(root).unwrap().tab(), intents(&mut ui)), (2, vec![]));
+}
+
+fn slider_at_model(ui: &Ui, root: Entity) -> f32 {
+    let ChargenBody::Rows { rows, .. } = &ui.world().get::<ChargenScreen>(root).unwrap().model.tabs[1].body else { panic!() };
+    let ChargenRowKind::Slider { at, .. } = rows[1].kind else { panic!() };
+    at
+}
+
+#[test]
+fn a_pad_walks_the_chargen_rows_and_goes_on() {
+    let mut ui = typing_ui();
+    let root = open_rows(&mut ui);
+    ui.tap(GamepadButton::DPadRight);
+    ui.tap(GamepadButton::DPadDown);
+    ui.tap(GamepadButton::DPadLeft);
+    ui.tap(GamepadButton::DPadDown);
+    ui.tap(GamepadButton::South);
+    let asked = [ChargenIntent::Step { tab: 1, row: 0, by: 1 }, ChargenIntent::Slide { tab: 1, row: 1, to: 0.25 }, ChargenIntent::Press { tab: 1, row: 2 }];
+    assert_eq!(intents(&mut ui), asked);
+    ui.tap(GamepadButton::DPadDown);
+    assert_eq!(stands(&ui, root), (1, ChargenPart::Next));
+    ui.tap(GamepadButton::South);
+    assert_eq!(ui.world().get::<ChargenScreen>(root).unwrap().tab(), 2);
+}
+
+/// A new value keeps every node; another page's rows are new, and the focus is on its first.
+#[test]
+fn a_chargen_row_keeps_its_nodes_until_another_page() {
+    let mut ui = typing_ui();
+    let root = open_rows(&mut ui);
+    key(&mut ui, KeyCode::ArrowDown, Key::ArrowDown);
+    let nodes = |ui: &Ui| -> Vec<Entity> {
+        let parts = ui.world().get::<ChargenScreenParts>(root).unwrap();
+        let rows = (0..3).map(|i| parts.entry(1, ChargenPart::Row(i)).unwrap());
+        rows.flat_map(|row| [row].into_iter().chain(ui.world().get::<Children>(row).unwrap().iter())).collect()
+    };
+    let before = nodes(&ui);
+    let mut answer = rows(0);
+    let ChargenBody::Rows { rows: changed, .. } = &mut answer.tabs[1].body else { panic!() };
+    changed[0].value = "Broad".into();
+    changed[1] = ChargenRow { value: "25 %".into(), kind: ChargenRowKind::Slider { at: 0.25, range: (0.0, 1.0), step: 0.25 }, ..changed[1].clone() };
+    ui.world_mut().get_mut::<ChargenScreen>(root).unwrap().model = answer;
+    ui.frames(3);
+    assert_eq!((nodes(&ui), stands(&ui, root)), (before.clone(), (1, ChargenPart::Row(1))));
+    assert_eq!(slider_at(&mut ui, root), (0.25, 0.25));
+    let text = ui.text_of(root);
+    assert!(text.contains("Broad") && !text.contains("Tall") && text.matches("25 %").count() == 2, "in its row and at the right: {text}");
+    ui.world_mut().get_mut::<ChargenScreen>(root).unwrap().model = rows(1);
+    ui.frames(3);
+    assert!(nodes(&ui).iter().all(|e| !before.contains(e)));
+    assert_eq!(stands(&ui, root), (1, ChargenPart::Row(0)));
+    assert_eq!(ui.focus(), Some(nodes(&ui)[0]));
+}
+
+/// A mouse over the real picking: the arrows, the slider dragged and its track pressed, the button.
+#[test]
+fn a_mouse_changes_the_chargen_rows() {
+    let mut ui = Ui::with(|app| {
+        app.add_plugins(bevy::ui_widgets::ButtonPlugin);
+        keep(app);
+    });
+    let mut mouse = Mouse::new(&mut ui.app, 1.0);
+    let root = open_rows(&mut ui);
+    let place = |ui: &Ui, e: Entity| (ui.world().get::<UiGlobalTransform>(e).unwrap().translation, ui.world().get::<ComputedNode>(e).unwrap().size());
+    for by in [1, -1] {
+        let arrow = ui.world_mut().query::<(Entity, &RowArrow)>().iter(ui.world()).find(|(_, a)| a.by == by).unwrap().0;
+        let (on, _) = place(&ui, arrow);
+        mouse.go(&mut ui.app, on);
+        mouse.press(&mut ui.app);
+        mouse.release(&mut ui.app);
+        assert_eq!((intents(&mut ui), stands(&ui, root)), (vec![ChargenIntent::Step { tab: 1, row: 0, by }], (1, ChargenPart::Row(0))));
+    }
+    let slider = ui.world_mut().query_filtered::<Entity, With<RowSlider>>().single(ui.world()).unwrap();
+    let (middle, size) = place(&ui, slider);
+    assert!(size.x > 150.0, "{size}");
+    let at = |share: f32| middle + Vec2::new((share - 0.5) * size.x, 0.0);
+    mouse.go(&mut ui.app, at(0.27));
+    mouse.press(&mut ui.app);
+    assert_eq!((slider_at(&mut ui, root), stands(&ui, root)), ((0.25, 0.25), (1, ChargenPart::Row(1))));
+    mouse.go(&mut ui.app, at(0.5));
+    mouse.go(&mut ui.app, at(0.76));
+    assert_eq!(slider_at(&mut ui, root), (0.75, 0.75));
+    mouse.go(&mut ui.app, at(2.0));
+    mouse.release(&mut ui.app);
+    assert_eq!(slider_at(&mut ui, root), (1.0, 1.0), "it stops at the end");
+    let asked = intents(&mut ui);
+    assert!(asked.iter().all(|i| matches!(i, ChargenIntent::Slide { tab: 1, row: 1, .. })) && asked.last() == Some(&ChargenIntent::Slide { tab: 1, row: 1, to: 1.0 }), "{asked:?}");
+    assert_eq!(ui.world().entity(slider).get::<RowSlider>(), Some(&RowSlider(1)), "the node the drag began on");
+    let button = ui.world().get::<ChargenScreenParts>(root).unwrap().entry(1, ChargenPart::Row(2)).unwrap();
+    let (on, _) = place(&ui, button);
+    mouse.go(&mut ui.app, on);
+    mouse.press(&mut ui.app);
+    mouse.release(&mut ui.app);
+    assert_eq!((intents(&mut ui), stands(&ui, root)), (vec![ChargenIntent::Press { tab: 1, row: 2 }], (1, ChargenPart::Row(2))));
 }

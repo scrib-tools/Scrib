@@ -520,6 +520,16 @@ Status: **step 1 confirmed by owner 2026-10-19** (no flame/glow shadow blobs in 
   ground about as bright as such a sky should make it?
 - Log: no shader error. Cost: `ab sky.clouds.env.enabled false,true`, camera still (GPU spans `clouds_env`, `clouds_env_apply`). Status: awaiting owner.
 
+## Falling leaves (superfargoth `docs/specs/fall-leaves.md`)
+
+### LEAF-1: Leaves and needles fall from the trees (2026-12-25)
+- Kind: test scene. Run: `bevyrrowind scene level-fall-leaves` (10:00, clear, camera `glade`; the scene turns `fx.leaves.enabled` on, it stays off in the game).
+- Do: Insert: Wind 0 to 15; Season autumn, winter; How many; Go to camera `ground`, `under`.
+- Questions: (1) Do they read as leaves and needles by how they rock, turn and drift? (2) Is a gust a flurry, and calm air about right? (3) Do they lie
+  flat on the slope and go quietly?
+- Log: no shader error, no `sf.fx.shed` or `sf.fx.effect` refused. Cost: console, camera still: `ab fx.leaves.enabled false,true`.
+- Reachable (headless): `mw_exterior_bevy` `level/fall_leaves_tests.rs`. Not proven: the look, a real card. Status: awaiting owner.
+
 ## Sun glare (superfargoth `docs/specs/sun-glare.md`)
 
 ### GLARE-1: A low sun bleeds over what stands before it (2026-12-25)
