@@ -7,8 +7,8 @@ use std::time::Duration;
 use bevy::ecs::message::Messages;
 use bevy::time::TimeUpdateStrategy;
 use mw_world::item_surfaces::ItemSurface;
-use sf_audio_bevy::sf_audio::{IMPACT_ENABLED, ImpactMap, ImpactSounds, SoundFile};
-use sf_audio_bevy::{AudioBank, AudioEvent, ContactAudio};
+use sf_audio_bevy::sf_audio::{CueDef, IMPACT_ENABLED, ImpactMap, ImpactSounds, SoundFile};
+use sf_audio_bevy::{AudioBank, AudioCues, AudioEvent, ContactAudio};
 use sf_physics_bevy::{Physics, PhysicsBody, PhysicsEvents};
 use sf_records::RecordId;
 use sf_scenekit_bevy::sf_scenekit::Kit;
@@ -33,13 +33,19 @@ fn room() -> App {
         .init_resource::<PhysicsEvents>()
         .init_resource::<Surfaces>()
         .add_message::<sf_anim_bevy::AnimEvent>();
-    mw_audio_bevy::add(&mut app, Some(Arc::new(mw_mods::base_record_db())), &Arc::new(sf_vfs::Vfs::builder().build()));
+    let db = Arc::new(mw_mods::base_record_db());
+    mw_audio_bevy::add(&mut app, Some(Arc::clone(&db)), &Arc::new(sf_vfs::Vfs::builder().build()));
     let cues: Vec<RecordId> = app.world().resource::<ContactAudio>().0.map.cues().into_iter().cloned().collect();
     assert!(!cues.is_empty(), "the game's records say how things sound");
     for cue in cues {
-        let file = SoundFile { path: format!("{}.wav", cue.as_str()), volume: 1.0 };
-        app.world_mut().resource_mut::<AudioBank>().0.0.insert(cue, file);
+        let sounds = db.get::<CueDef>(&cue).map_or_else(|| vec![cue.clone()], |c| c.sounds.iter().map(|s| RecordId::new(s)).collect());
+        for sound in sounds {
+            let file = SoundFile { path: format!("{}.wav", sound.as_str()), volume: 1.0 };
+            app.world_mut().resource_mut::<AudioBank>().0.0.insert(sound, file);
+        }
     }
+    let bank = app.world().resource::<AudioBank>().0.clone();
+    app.world_mut().resource_mut::<AudioCues>().0.load(&db, &bank);
     let setup = LevelSetup {
         level: Arc::new(level),
         worldspace: ws.clone(),
@@ -97,13 +103,13 @@ fn a_level_prop_keeps_its_surface() {
 fn a_knocked_box_sounds_as_the_records_say() {
     let mut app = room();
     let [wood, metal] = ["wooden box", "metal box"].map(|name| prop(&mut app, name));
-    assert_eq!(knock(&mut app, &wood), Vec::<String>::new(), "off in the game");
+    assert_eq!(knock(&mut app, &wood), Vec::<String>::new(), "off");
     app.world_mut().write_message(SetTunable::new("audio.impact.enabled", "true", SetBy::Console));
     app.update();
     let heard = knock(&mut app, &metal);
-    assert!(!heard.is_empty() && heard.iter().all(|c| c == "item armor heavy down"), "{heard:?}");
+    assert!(!heard.is_empty() && heard.iter().all(|c| c == "hit_metal_thing"), "{heard:?}");
     let heard = knock(&mut app, &wood);
-    assert!(!heard.is_empty() && heard.iter().all(|c| c == "item weapon blunt down"), "{heard:?}");
+    assert!(!heard.is_empty() && heard.iter().all(|c| c == "hit_wood"), "{heard:?}");
 }
 
 #[test]
@@ -112,7 +118,7 @@ fn the_scene_turns_the_impacts_on_and_the_panel_binds() {
     let scene = &scenes[scenes.find("name: \"level-impact-sounds\"").expect("the scene")..];
     let scene = &scene[..scene.find("\n        ),").expect("its end")];
     assert!(scene.contains("level: \"impact-sounds\"") && scene.contains("\"audio.impact.enabled=true\"") && scene.contains("\"AU-9\""));
-    assert!(!IMPACT_ENABLED.default_value(), "off in the game");
+    assert!(!IMPACT_ENABLED.default_value(), "off without the game's own override");
     let kit: Kit = kit::find(LEVEL).expect("the kit parses").expect("the level has a kit");
     let catalog = mw_devtools_bevy::perf::tunables::catalog_store().expect("the catalog");
     kit.check_bindings(|t| catalog.id(t).is_some(), |_| false).expect("every row is a tunable of the catalog");
@@ -130,9 +136,9 @@ fn every_surface_named_has_its_sound() {
     assert!(named.len() > 2);
     let silent: Vec<&String> = named.iter().filter(|n| db.get::<ImpactSounds>(&RecordId::new(n)).is_none()).collect();
     assert!(silent.is_empty(), "{silent:?}");
-    // The sounds are the inventory's drop sounds, ids the game already plays.
+    // The sounds are cues of ours or the inventory's drop sounds, ids the game already plays.
     let known = mw_base::GAME.text("records/inventory.ron").to_lowercase();
     for cue in ImpactMap::load(&db, |_| 0).cues() {
-        assert!(known.contains(&format!("\"{}\"", cue.as_str())), "{}", cue.as_str());
+        assert!(db.get::<CueDef>(cue).is_some() || known.contains(&format!("\"{}\"", cue.as_str())), "{}", cue.as_str());
     }
 }

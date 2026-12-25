@@ -1,7 +1,7 @@
 // What a fight sounds like (superfargoth/docs/specs/combat-hit-feel.md "Sounds"). A dev build takes a saved file at the next blow.
 //
 // `sf.audio.cue`: a sound under a name of its own. `sounds`: one is picked, never the same twice in a row; `volume` and `pitch`: least and
-// most, so that repeats differ; `max_instances`: at once. A sound the install lacks is one warning, the others play.
+// most, so that repeats differ; `levels` and `rates`: how loud and how fast each of `sounds` is beside the others; `max_instances`: at once. A sound the install lacks is one warning, the others play.
 // `sf.combat.weapon_sound`: by the weapon in hand (the words of `combat/weapon_classes.ron`; bare hands and creatures: `none`). `swing`: as
 // the blade starts to move; `hit`: on top of what is struck (`hit_feel.ron` `sound`). Left out: the row without a weapon; []: silent.
 // A miss is the swing alone.
@@ -10,23 +10,23 @@
 //
 // Sounds: "Weapon Swish" (OpenMW 1ae3e4ac, apps/openmw/mwmechanics/character.cpp 3097, there at pitch 0.75 to 1.15 by the strength of the
 // blow), "Hand To Hand Hit" and "Hand To Hand Hit 2" (mwmechanics/combat.cpp 527), "Light / Medium / Heavy Armor Hit" (142-148, a shield's
-// too) and "Health Damage" (files/data-mw/scripts/omw/combat/local.lua onHit); "Item Weapon ... Down" as in `impact_sounds.ron`. Every range is a
-// Guess until the owner heard it.
+// too) and "Health Damage" (files/data-mw/scripts/omw/combat/local.lua onHit); "Item Weapon ... Down" as in `impact_sounds.ron`. The swings,
+// armours, wound and ring are the owner's choice (25 December 2026); the other ranges are Guesses.
 [
-  define(kind: "sf.audio.cue", id: "blow_swing_light", value: (sounds: ["Weapon Swish"], pitch: (1.12, 1.28), volume: (0.7, 0.85), max_instances: 6)),
-  define(kind: "sf.audio.cue", id: "blow_swing_medium", value: (sounds: ["Weapon Swish"], pitch: (0.94, 1.06), volume: (0.8, 0.95), max_instances: 6)),
-  define(kind: "sf.audio.cue", id: "blow_swing_heavy", value: (sounds: ["Weapon Swish"], pitch: (0.72, 0.84), volume: (0.9, 1.0), max_instances: 6)),
+  define(kind: "sf.audio.cue", id: "blow_swing_light", value: (sounds: ["SwishS", "SwishM"], pitch: (1.02, 1.18), volume: (0.757, 0.926), max_instances: 6)),
+  define(kind: "sf.audio.cue", id: "blow_swing_medium", value: (sounds: ["SwishM", "SwishL"], pitch: (0.92, 1.04), volume: (0.850, 1.038), max_instances: 6)),
+  define(kind: "sf.audio.cue", id: "blow_swing_heavy", value: (sounds: ["SwishL", "SwishM"], pitch: (0.7, 0.82), volume: (0.953, 1.165), max_instances: 6)),
 
-  define(kind: "sf.audio.cue", id: "blow_wound", value: (sounds: ["Health Damage"], pitch: (0.93, 1.07), volume: (0.9, 1.0))),
-  define(kind: "sf.audio.cue", id: "blow_light_armor", value: (sounds: ["Light Armor Hit"], pitch: (0.94, 1.06), volume: (0.85, 1.0))),
-  define(kind: "sf.audio.cue", id: "blow_medium_armor", value: (sounds: ["Medium Armor Hit"], pitch: (0.94, 1.06), volume: (0.85, 1.0))),
-  define(kind: "sf.audio.cue", id: "blow_heavy_armor", value: (sounds: ["Heavy Armor Hit"], pitch: (0.94, 1.06), volume: (0.85, 1.0))),
+  define(kind: "sf.audio.cue", id: "blow_wound", value: (sounds: ["Health Damage"], pitch: (0.93, 1.07), volume: (0.757, 0.926))),
+  define(kind: "sf.audio.cue", id: "blow_light_armor", value: (sounds: ["Hand To Hand Hit", "Hand to Hand Hit 2", "Light Armor Hit"], levels: [1.0, 1.0, 0.85], rates: [1.0, 1.0, 0.94], pitch: (1.0, 1.12), volume: (0.818, 1.000))),
+  define(kind: "sf.audio.cue", id: "blow_medium_armor", value: (sounds: ["Light Armor Hit", "Medium Armor Hit"], levels: [1.0, 0.89], pitch: (0.94, 1.06), volume: (0.699, 0.854))),
+  define(kind: "sf.audio.cue", id: "blow_heavy_armor", value: (sounds: ["Heavy Armor Hit", "Medium Armor Hit", "scrib_item_armrhevy"], levels: [1.0, 1.0, 0.96], pitch: (0.94, 1.06), volume: (0.793, 0.969))),
   // What the weapon adds: a fist's smack, the dull thud of weight.
   define(kind: "sf.audio.cue", id: "blow_fist", value: (sounds: ["Hand To Hand Hit", "Hand To Hand Hit 2"], pitch: (0.95, 1.08), volume: (0.85, 1.0))),
   define(kind: "sf.audio.cue", id: "blow_thud", value: (sounds: ["Hand To Hand Hit", "Hand To Hand Hit 2"], pitch: (0.66, 0.78), volume: (0.85, 1.0))),
   // A guard: weapon on weapon, brighter than a blow on armour, and no wound under it.
   define(kind: "sf.audio.cue", id: "blow_guard_metal", value: (sounds: ["Heavy Armor Hit"], pitch: (1.22, 1.38), volume: (0.85, 1.0))),
-  define(kind: "sf.audio.cue", id: "blow_guard_ring", value: (sounds: ["Item Weapon Longblade Down", "Item Weapon Shortblade Down"], pitch: (0.95, 1.1), volume: (0.8, 1.0))),
+  define(kind: "sf.audio.cue", id: "blow_guard_ring", value: (sounds: ["Item Weapon Shortblade Down", "Item Weapon Longblade Down", "Item Weapon Spear Down"], levels: [1.0, 1.0, 1.00], rates: [1.0, 1.0, 0.98], pitch: (0.95, 1.1), volume: (0.818, 1.000))),
   define(kind: "sf.audio.cue", id: "blow_guard_wood", value: (sounds: ["Item Weapon Blunt Down", "Item Weapon Spear Down"], pitch: (0.95, 1.1), volume: (0.9, 1.0))),
   define(kind: "sf.audio.cue", id: "blow_guard_bare", value: (sounds: ["Light Armor Hit"], pitch: (1.05, 1.2), volume: (0.6, 0.75))),
 

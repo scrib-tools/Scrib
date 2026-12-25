@@ -6,6 +6,12 @@
 // `opens`: a screen of the game, by the name it gave itself (`rest`, `alchemy`); it keeps its own rules.
 // `effect`: a `records/fx/` record, at the object. A dev build takes a saved change while it runs.
 [
+  // What the things below sound like (the owner's choice, 25 December 2026).
+  define(kind: "sf.audio.cue", id: "lever_pulled", value: (sounds: ["scrib_lever1", "Open Lock"], levels: [1.0, 1.18], pitch: (0.95, 1.05), volume: (0.561, 0.686))),
+  define(kind: "sf.audio.cue", id: "cook_pot", value: (sounds: ["Bubbles", "mud bubbles"], levels: [1.0, 2.02], pitch: (0.95, 1.05), volume: (0.331, 0.404))),
+  define(kind: "sf.audio.cue", id: "pour_water", value: (sounds: ["scrib_item_potnpour", "Item Potion Down"], levels: [1.0, 0.82], pitch: (0.95, 1.05), volume: (0.602, 0.735))),
+  define(kind: "sf.audio.cue", id: "ring_bell", value: (sounds: ["bell5", "bell1"], levels: [1.0, 1.00], pitch: (0.95, 1.05), volume: (0.921, 1.126))),
+
   define(kind: "sf.interact.verb", id: "ring", value: (label: "Ring", priority: 1)),
   define(kind: "sf.interact.verb", id: "unpack", value: (label: "Unpack", priority: 1)),
   define(kind: "sf.interact.verb", id: "drink", value: (label: "Drink", priority: 1)),
@@ -30,7 +36,7 @@
     verb: "ring", def: Some("touch/bell"),
     adds: { "ringing": Secs(4.0) },
     noise: Some((reach_m: 40.0)),
-    sound: Some("Item Armor Heavy Down"), say: Some("touch-bell-rung"),
+    sound: Some("ring_bell"), say: Some("touch-bell-rung"),
   )),
 
   // A crate of supplies for the basin and the cookpot. It never runs out: the lab can be tried again.
@@ -52,7 +58,7 @@
   define(kind: "sf.interact.outcome", id: "touch/basin_fill", value: (
     verb: "fill", def: Some("touch/basin"),
     takes: { "misc_com_bottle_01": 1 }, gives: { "p_restore_health_b": 1 },
-    sound: Some("Item Potion Down"), say: Some("touch-basin-filled"),
+    sound: Some("pour_water"), say: Some("touch-basin-filled"),
   )),
 
   // A cookpot: two ingredients make a potion.
@@ -60,7 +66,7 @@
   define(kind: "sf.interact.outcome", id: "touch/cookpot_cook", value: (
     verb: "cook", def: Some("touch/cookpot"),
     takes: { "ingred_scrib_jelly_01": 1, "ingred_bonemeal_01": 1 }, gives: { "p_restore_health_s": 1 },
-    sound: Some("Item Apparatus Down"), clip: Some("use.interact"), say: Some("touch-cookpot-cooked"),
+    sound: Some("cook_pot"), clip: Some("use.interact"), say: Some("touch-cookpot-cooked"),
   )),
 
   // A shrine that blesses once a minute: a use too early is offered, and refused with the reason.
@@ -84,10 +90,10 @@
     "tilt": Some((while: (all: ["thrown"]), turn: Some((axis: (1.0, 0.0, 0.0), degrees: -40.0)))),
   })),
   define(kind: "sf.interact.outcome", id: "touch/lever_pull", value: (
-    verb: "pull", def: Some("touch/lever"), adds: { "thrown": UntilRemoved }, sound: Some("Item Apparatus Down"),
+    verb: "pull", def: Some("touch/lever"), adds: { "thrown": UntilRemoved }, sound: Some("lever_pulled"),
   )),
   define(kind: "sf.interact.outcome", id: "touch/lever_push_back", value: (
-    verb: "push_back", def: Some("touch/lever"), removes: ["thrown"], sound: Some("Item Apparatus Down"),
+    verb: "push_back", def: Some("touch/lever"), removes: ["thrown"], sound: Some("lever_pulled"),
   )),
   // The gate: a door that stays as it was left. It turns about its west edge, away from the row; a hand opens it too.
   define(kind: "sf.interact.def", id: "touch/gate", value: (
