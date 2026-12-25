@@ -104,3 +104,46 @@ fn rules_that_do_not_build_give_the_shipped_ones() {
     files.rules[0] = "(".into();
     assert!(rules_with(&files, &[], None).rules.get(RuleKey::of("loco")).is_some());
 }
+
+/// The game's difficulty steps are a file (`docs/briefs/ui/first-fights.md`): the shipped ones get harder in order, a mod's file wins, and
+/// its numbers reach what the fight reads; a broken one falls back.
+#[test]
+fn the_difficulty_steps_come_from_the_games_file() {
+    use sf_combat::difficulty::{BUILTIN_PATH, DifficultyTable};
+    use sf_combat_bevy::settings::CombatDifficulty;
+    let shipped = PlayerFiles::from_vfs(&vfs_with(MemSource::new("empty-mod"))).difficulty;
+    assert_eq!(shipped, mw_base::GAME.text(BUILTIN_PATH), "the game's file, not the framework's");
+    let table = DifficultyTable::from_ron(&shipped).unwrap();
+    let [story, normal, hard] = ["story", "normal", "hard"].map(|id| table.row(id).clone());
+    assert_eq!([&story.id, &normal.id, &hard.id, &table.default], ["story", "normal", "hard", "normal"]);
+    assert!(story.damage_to_player < normal.damage_to_player && normal.damage_to_player < hard.damage_to_player);
+    assert!(story.tokens.0 <= normal.tokens.0 && normal.tokens.0 < hard.tokens.0);
+
+    let one_step = r#"(default: "made_up", rows: [(id: "made_up", damage_to_player: 0.25)])"#;
+    let files = PlayerFiles::from_vfs(&vfs_with(MemSource::new("made-up-mod").with(BUILTIN_PATH, one_step)));
+    let mut app = bevy_app::App::new();
+    crate::combat::load_difficulty(&mut app, &files.difficulty);
+    let step = app.world().resource::<CombatDifficulty>().table.row("made_up").clone();
+    assert_eq!((step.id.as_str(), step.damage_to_player.to_bits()), ("made_up", 0.25_f32.to_bits()));
+
+    let broken = PlayerFiles::from_vfs(&vfs_with(MemSource::new("made-up-mod").with(BUILTIN_PATH, "(")));
+    assert_eq!(broken.difficulty, shipped);
+}
+
+/// Wired, not only declared: a live `combat.assist.windup_rate` reaches what the options hand the fight.
+#[test]
+fn an_override_of_the_slower_windups_reaches_the_options_bridge() {
+    use sf_combat_bevy::settings::CombatDifficulty;
+    use sf_console_bevy::sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
+    let mut app = bevy_app::App::new();
+    app.add_plugins(TunablesPlugin).init_resource::<crate::combat::CombatTuning>().init_resource::<CombatDifficulty>();
+    crate::combat::register_tunables(&mut app);
+    app.add_systems(bevy_app::Update, crate::combat::read_tunables);
+    app.update();
+    let rate = |app: &bevy_app::App| app.world().resource::<CombatDifficulty>().assist.windup_rate;
+    assert!((rate(&app) - 0.7).abs() < 1e-6, "as declared");
+    app.world_mut().write_message(SetTunable::new("combat.assist.windup_rate", "0.55", SetBy::Console));
+    app.update();
+    app.update();
+    assert!((rate(&app) - 0.55).abs() < 1e-6, "{}", rate(&app));
+}

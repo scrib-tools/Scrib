@@ -48,6 +48,7 @@ pub const POISE_KEY: &str = "sf.combat_hud_poise";
 #[derive(Resource, Clone, Debug)]
 pub struct CombatDifficulty {
     pub table: DifficultyTable,
+    /// `combat.assist.*`, copied in by the host.
     pub assist: AssistTuning,
     /// Players have the early buffer whatever their option says (`combat.assist.early_buffer.enabled`, copied in by the host).
     pub early_buffer: bool,
@@ -149,7 +150,7 @@ impl Plugin for CombatSettingsPlugin {
     }
 }
 
-/// Copies the settings into [`CombatData::difficulty`], each player's [`CombatAssists`] and its
+/// Copies the settings into [`CombatData::difficulty`] and [`CombatData::assist`], each player's [`CombatAssists`] and its
 /// early-buffer ticks, when the store or the table changed or a player appeared.
 pub fn difficulty_from_settings(
     store: Option<Res<UiSettingsStore>>,
@@ -167,6 +168,9 @@ pub fn difficulty_from_settings(
     assists.early_buffer |= difficulty.early_buffer;
     if data.difficulty.as_ref() != Some(&row) {
         data.difficulty = Some(row);
+    }
+    if data.assist != difficulty.assist {
+        data.assist = difficulty.assist;
     }
     let early = buffer_early_ticks(assists, &difficulty.assist);
     for (entity, mut character, current) in &mut players {

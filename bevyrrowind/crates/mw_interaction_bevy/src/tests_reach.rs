@@ -11,7 +11,7 @@ use std::sync::Arc;
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
 use glam::{DVec3, Quat};
-use mw_game_core::player::{ButtonEdges, InteractButtons};
+use sf_player_bevy::{ButtonEdges, InteractButtons};
 use mw_install::MorrowindInstall;
 use mw_player_bevy::{Focus, FocusHit, FocusRay, FocusTarget, PromptExtras, activatable};
 use sf_interaction_bevy::{ChangeOwners, FocusState, Lights};

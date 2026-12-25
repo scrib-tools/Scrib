@@ -35,7 +35,7 @@ impl MainMenuLook {
 }
 
 /// `ui.main_menu.look`: one of [`MainMenuLook`]'s ids.
-pub const MAIN_MENU_LOOK: Def<&'static str> = def!(choice "ui.main_menu.look" = "classic")
+pub const MAIN_MENU_LOOK: Def<&'static str> = def!(choice "ui.main_menu.look" = "modern")
     .choices(MainMenuLook::IDS)
     .help("How the main menu looks: classic (the game's button pictures) or modern (text with one lit entry over its own background)")
     .source(Source::Guess)

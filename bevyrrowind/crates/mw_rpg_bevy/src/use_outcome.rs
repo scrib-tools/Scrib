@@ -25,7 +25,7 @@ use mw_player_bevy::use_gesture::UseGestureAsked;
 use sf_audio_bevy::{AudioBank, AudioCues, PlaySound, SoundAt};
 use mw_rpg::gold_as_001;
 use sf_coords::WorldPos;
-use sf_fx::{FxPlace, FxRequest, PlayFx};
+use sf_fx::{FX_USES, FxPlace, FxRequest, PlayFx};
 use sf_interaction_bevy::sf_interaction::{HostEffects, TagId};
 use sf_interaction_bevy::{
     ActivationSystems, InteractionData, InteractionDefs, InteractionFrames, InteractionStateTags, OutcomeRequested, OutcomeSystems,
@@ -37,6 +37,7 @@ use sf_script_bevy::PLAYER;
 use sf_stats_bevy::StatCommand;
 use sf_stats_bevy::sf_stats::{CauseKind, StatKind, StatOp, StatOwner};
 use sf_ui_bevy::{Toasts, UiLocalizer};
+use sf_tunables_bevy::TunablesAppExt;
 use sf_world::PlacementId;
 use sf_world_bevy::WorldOrigin;
 use sf_world_bevy::coords::origin_relative;
@@ -74,6 +75,10 @@ pub struct UseScreenAsked {
 #[derive(Resource, Clone, Debug, Default)]
 pub struct UseScreens(BTreeSet<&'static str>);
 
+/// Bound live from `fx.uses.enabled`: whether a use shows its record's `effect`.
+#[derive(Resource)]
+pub(crate) struct UsesShow(bool);
+
 /// `screen` can be named by a record; who calls this reads [`UseScreenAsked`].
 pub fn add_screen(app: &mut App, screen: &'static str) {
     app.add_message::<UseScreenAsked>().init_resource::<UseScreens>();
@@ -82,6 +87,8 @@ pub fn add_screen(app: &mut App, screen: &'static str) {
 
 pub fn add(app: &mut App) {
     crate::use_loop::add(app);
+    app.insert_resource(UsesShow(FX_USES.default_value()));
+    let _ = app.add_tunable(&FX_USES).bind_resource(|s: &mut UsesShow, v| s.0 = v);
     app.init_resource::<UseScreens>()
         .add_message::<UseScreenAsked>()
         .add_message::<PlaySound>()
@@ -215,7 +222,7 @@ pub(crate) fn present(
     mut asked: MessageReader<OutcomeRequested>,
     (cues, bank): (Option<Res<AudioCues>>, Option<Res<AudioBank>>),
     (frames, origin): (Res<InteractionFrames>, Option<Res<WorldOrigin>>),
-    focus: Option<Res<Focus>>,
+    (focus, shows): (Option<Res<Focus>>, Res<UsesShow>),
     (mut sounds, mut effects, mut gestures): (MessageWriter<PlaySound>, MessageWriter<FxRequest>, MessageWriter<UseGestureAsked>),
     (screens, mut opened): (Res<UseScreens>, MessageWriter<UseScreenAsked>),
     (mut commands, mut logged): (Commands, Logged),
@@ -235,7 +242,7 @@ pub(crate) fn present(
                 sounds.write(PlaySound { cue, at: SoundAt::Point(origin_relative(cell, place)) });
             }
         }
-        if let (Some(name), Some(place)) = (&e.effect, place) {
+        if let (true, Some(name), Some(place)) = (shows.0, &e.effect, place) {
             effects.write(PlayFx::new(RecordId::new(name), FxPlace::World(place)).into());
         }
         if o.actor == PLAYER && o.by_hand {

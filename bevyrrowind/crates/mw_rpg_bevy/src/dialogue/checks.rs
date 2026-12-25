@@ -24,12 +24,13 @@ use mw_rpg::checks::stat_id;
 use mw_rpg::{MwRuleDialogue, MwSheets, MwSkillCheckRules, ResultEffect, Target};
 use sf_records::RecordId;
 use sf_rpg::checks::{self, CheckError, CheckMode, CheckTry};
-use sf_rpg::options::{self, OptionEnv};
-use sf_rpg::rules::{Concept, DialogueEffect, DialogueMemory, DialogueTick, MemoryView, Query, QueryCtx, Req, RuleFired, RuleIdx};
-use sf_rpg::{ConversationCtx, DialogueOutput, DialogueRules, RpgEvent};
-use sf_rpg_ui::{CheckShown, DialogueView, LIKELY_FROM, OddsEdges, UNLIKELY_BELOW, option_row};
+use sf_rpg::options::{self, OptionEnv, OptionRow};
+use sf_rpg::rules::{Concept, DialogueEffect, DialogueMemory, DialogueTick, MemoryView, Query, QueryCtx, Req, RuleIdx};
+use sf_rpg::{ConversationCtx, DialogueOutput, RpgEvent};
+use sf_rpg_ui::{CheckShown, DialogueView, option_rows};
 use sf_stats_bevy::StatCommand;
 use sf_stats_bevy::sf_stats::{CauseKind, StatOp, StatOwner};
+use sf_ui_screens::talk_host;
 use sf_tunables_bevy::TunablesAppExt;
 use sf_tunables_bevy::sf_tunables::{Def, Net, Scope, Source, Unit, def};
 
@@ -49,23 +50,34 @@ pub const PERCENT_PER_POINT: Def<f32> = def!(float "mw.check.percent_per_point" 
 // tunables: const (fixture of the owner check DJ-11)
 pub const LAB_RAISE: f32 = 5.0;
 
-/// The option and check tunables, bound live.
+/// [`PERCENT_PER_POINT`], bound live.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
+struct PercentPerPoint(f32);
+
+impl Default for PercentPerPoint {
+    fn default() -> Self {
+        Self(PERCENT_PER_POINT.default_value())
+    }
+}
+
+/// What the rows and checks of one step are made with: the engine's settings (read as this one's own) and Morrowind's odds.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct OptionSettings {
     pub percent_per_point: f32,
-    pub max: u32,
-    pub passive_max: u32,
-    pub edges: OddsEdges,
+    pub rows: talk_host::OptionSettings,
 }
 
 impl Default for OptionSettings {
     fn default() -> Self {
-        Self {
-            percent_per_point: PERCENT_PER_POINT.default_value(),
-            max: options::MAX.default_value(),
-            passive_max: options::PASSIVE_MAX.default_value(),
-            edges: OddsEdges::default(),
-        }
+        Self { percent_per_point: PERCENT_PER_POINT.default_value(), rows: talk_host::OptionSettings::default() }
+    }
+}
+
+impl std::ops::Deref for OptionSettings {
+    type Target = talk_host::OptionSettings;
+
+    fn deref(&self) -> &Self::Target {
+        &self.rows
     }
 }
 
@@ -97,17 +109,21 @@ pub(crate) struct OptionHost<'w> {
     pub mem: Option<ResMut<'w, DialogueMemory>>,
     pub tick: Option<Res<'w, DialogueTick>>,
     /// Defaults when absent (test apps that only host the window).
-    pub settings: Option<Res<'w, OptionSettings>>,
+    percent: Option<Res<'w, PercentPerPoint>>,
+    rows: Option<Res<'w, talk_host::OptionSettings>>,
+}
+
+impl OptionHost<'_> {
+    pub fn settings(&self) -> OptionSettings {
+        OptionSettings { percent_per_point: self.percent.as_deref().copied().unwrap_or_default().0, rows: self.rows.as_deref().copied().unwrap_or_default() }
+    }
 }
 
 /// Registers the settings and the lab controls (called by `dialogue::add`).
 pub(crate) fn add(app: &mut bevy_app::App) {
-    app.init_resource::<OptionSettings>().add_message::<LabCommand>().add_systems(bevy_app::Update, run_lab_commands);
-    let _ = app.add_tunable(&PERCENT_PER_POINT).bind_resource(|s: &mut OptionSettings, v| s.percent_per_point = v);
-    let _ = app.add_tunable(&options::MAX).bind_resource(|s: &mut OptionSettings, v| s.max = v);
-    let _ = app.add_tunable(&options::PASSIVE_MAX).bind_resource(|s: &mut OptionSettings, v| s.passive_max = v);
-    let _ = app.add_tunable(&UNLIKELY_BELOW).bind_resource(|s: &mut OptionSettings, v| s.edges.unlikely_below = v);
-    let _ = app.add_tunable(&LIKELY_FROM).bind_resource(|s: &mut OptionSettings, v| s.edges.likely_from = v);
+    talk_host::bind_options(app);
+    app.init_resource::<PercentPerPoint>().add_message::<LabCommand>().add_systems(bevy_app::Update, run_lab_commands);
+    let _ = app.add_tunable(&PERCENT_PER_POINT).bind_resource(|s: &mut PercentPerPoint, v| s.0 = v);
 }
 
 /// An answer's effect as the result-script op that applies it (the speaker and the context
@@ -171,9 +187,7 @@ impl Rpg {
 
     /// Reports fired rules to memory (`RuleFired`).
     fn report(&self, mem: &mut DialogueMemory, fired: &[RuleIdx], ctx: &ConversationCtx, now: DialogueTick) {
-        for &rule in fired {
-            mem.fire(&self.content.dialogue.rules.db, &RuleFired { rule, ctx: QueryCtx::from(ctx), tick: now, fact: None });
-        }
+        mem.fire_all(&self.content.dialogue.rules.db, fired, &QueryCtx::from(ctx), now);
     }
 
     /// The player picked option `value` of the open conversation (module docs).
@@ -294,27 +308,19 @@ impl Rpg {
         let labels = &self.words.options;
         let q = Query::new(Concept::Greeting, QueryCtx::from(ctx), now);
         let req_name = |r: &Req| self.stat_label(dlg.rules.db.table().text(r.key));
-        let rows = talk
-            .session
-            .options(&env)
-            .iter()
-            .filter_map(|row| {
-                let label = row.label.as_ref().map_or_else(String::new, |l| rules.render(ctx, &l.topic, &l.response));
-                let shown = row.check.as_ref().and_then(|id| dlg.rules.checks.get(id)).map(|c| {
-                    let have = dlg.rules.db.read_fact(c.stat, &q, rules.facts(), mem).number().unwrap_or(0.0);
-                    CheckShown {
-                        stat: self.stat_label(dlg.rules.db.table().text(c.stat)),
-                        odds: checks::odds(&rolls, c.spec, have),
-                        score: c.spec.mode == CheckMode::Score,
-                        have,
-                        dc: c.spec.dc,
-                        critical: c.critical,
-                    }
-                });
-                option_row(row, &label, shown.as_ref(), &req_name, labels, settings.edges)
+        let shown = |row: &OptionRow| {
+            let c = dlg.rules.checks.get(row.check.as_ref()?)?;
+            let have = dlg.rules.db.read_fact(c.stat, &q, rules.facts(), mem).number().unwrap_or(0.0);
+            Some(CheckShown {
+                stat: self.stat_label(dlg.rules.db.table().text(c.stat)),
+                odds: checks::odds(&rolls, c.spec, have),
+                score: c.spec.mode == CheckMode::Score,
+                have,
+                dc: c.spec.dc,
+                critical: c.critical,
             })
-            .collect();
-        view.set_options(rows);
+        };
+        view.set_options(option_rows(&talk.session, &env, &rules, &shown, &req_name, labels, settings.edges));
     }
 }
 
@@ -326,10 +332,7 @@ fn option_env<'a>(
     now: DialogueTick,
     settings: &OptionSettings,
 ) -> OptionEnv<'a> {
-    let mut env = OptionEnv::new(&dlg.rules.db, rules.facts(), mem, now).with_checks(&dlg.rules.checks);
-    env.max = options::max_options(settings.max);
-    env.passive_max = options::passive_count(settings.passive_max);
-    env
+    settings.limit(OptionEnv::new(&dlg.rules.db, rules.facts(), mem, now).with_checks(&dlg.rules.checks))
 }
 
 /// The lab controls ([`LabCommand`]).

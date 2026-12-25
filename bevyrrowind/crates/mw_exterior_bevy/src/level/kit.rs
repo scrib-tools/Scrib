@@ -164,5 +164,9 @@ mod tests {
         assert!(super::find("first-person").is_ok_and(|k| k.is_some()), "the kit is found by its level's name");
         let scenes = mw_base::GAME.text("scenes.ron");
         assert!(scenes.contains("level: \"first-person\"") && scenes.contains("checks: [\"FP-5\"]"));
+        // BG-569: it opens as the player on the ground, in first person, not as a flying view.
+        let scene = scenes.split("name: \"level-first-person\"").nth(1).and_then(|s| s.split("checks:").next()).expect("the scene");
+        assert!(!scene.contains("camera: \""), "a scene with a camera of its own starts as a flying view");
+        assert_eq!(level.player_view, Some(sf_level::PlayerView::FirstPerson));
     }
 }

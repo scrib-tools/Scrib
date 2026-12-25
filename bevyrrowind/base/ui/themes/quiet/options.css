@@ -1,0 +1,115 @@
+/* Theme `quiet`: Options and key bindings. Kept by lane `life`. Applied after kit.css, so a rule here wins over one of the same weight there. Only
+   what the shared parts of kit.css do not give; colours, sizes and gaps are its tokens (superfargoth/docs/specs/ui-style.md). */
+
+/* ---------------------------------------------------------------- the controls of a row
+   Values and marks in the text's greys; the accent stays the focus's. The slider's node is higher than its line, so it is easy to hit:
+   the line is drawn into it, with hard stops. */
+
+.sf-options-less:hover,
+.sf-options-more:hover {
+    background-color: var(--quiet-hover);
+}
+
+.sf-options-slider {
+    background-color: transparent;
+    background-image: linear-gradient(to bottom, transparent 3px, var(--quiet-line) 3px, var(--quiet-line) 7px, transparent 7px);
+}
+
+.sf-options-slider .sf-bar-fill {
+    background-color: transparent;
+    background-image: linear-gradient(to bottom, transparent 3px, var(--quiet-text) 3px, var(--quiet-text) 7px, transparent 7px);
+}
+
+.sf-options-thumb {
+    background-color: var(--mw-normal-over);
+}
+
+.sf-options-check {
+    border-color: var(--quiet-muted);
+    background-color: transparent;
+}
+
+.sf-options-check.checked {
+    background-color: var(--quiet-text);
+}
+
+.sf-options-row.disabled .sf-options-check {
+    border-color: var(--mw-dead);
+}
+
+.sf-options-row.disabled .sf-options-check.checked,
+.sf-options-row.disabled .sf-options-thumb {
+    background-color: var(--mw-dead);
+}
+
+.sf-options-row.disabled .sf-bar-fill {
+    background-image: linear-gradient(to bottom, transparent 3px, var(--mw-dead) 3px, var(--mw-dead) 7px, transparent 7px);
+}
+
+/* Changed and not applied yet: as light as a picked thing, beside the quiet values in force. */
+.sf-options-row.staged .sf-row-value {
+    color: var(--mw-normal-over);
+}
+
+.sf-options-row.disabled .sf-row-value,
+.sf-options-pane-reason {
+    color: var(--mw-dead);
+}
+
+.sf-options-pane-label {
+    color: var(--mw-header);
+}
+
+/* ---------------------------------------------------------------- key bindings
+   The inputs are values beside the actions' names; a cell is a plate, so an empty one can be seen and hit. */
+
+.sf-keybinds-slot,
+.sf-keybinds-press {
+    color: var(--quiet-muted);
+}
+
+.sf-keybinds-slot {
+    background-color: var(--quiet-raised);
+}
+
+.sf-keybinds-slot:hover,
+.sf-keybinds-press:hover,
+.sf-keybinds-reset:hover {
+    background-color: var(--quiet-hover);
+}
+
+/* What the player changed is as light as a picked thing. */
+.sf-keybinds-row.modified .sf-keybinds-slot {
+    color: var(--mw-normal-over);
+}
+
+.sf-keybinds-row .sf-keybinds-slot.unbound {
+    color: var(--mw-dead);
+}
+
+/* Two actions on one input: beside the sign after the name. */
+.sf-keybinds-row.conflicted .sf-keybinds-label {
+    color: var(--quiet-worse);
+}
+
+/* Nothing to reset: only the focus shows it. */
+.sf-keybinds-reset.off {
+    color: transparent;
+}
+
+.sf-keybinds-row .sf-keybinds-slot:focus-visible,
+.sf-keybinds-row .sf-keybinds-press:focus-visible,
+.sf-keybinds-row .sf-keybinds-reset:focus-visible {
+    color: var(--quiet-accent);
+}
+
+/* ---------------------------------------------------------------- the questions of both screens
+   Solid, as the old sheet has them, so no word of the list behind shines through; the room around the words is the kit's (the old sheet gives 8px). */
+
+.sf-options-confirm,
+.sf-options-keep,
+.sf-keybinds-overlay,
+.sf-keybinds-confirm {
+    padding: 24px;
+    background-color: rgb(0, 0, 0);
+}

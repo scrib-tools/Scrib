@@ -19,10 +19,12 @@ impl Plugin for HudPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((SfUiPlugin, UiTextPlugin, SfScreensPlugin, QuestLinePlugin, UiCssPlugin, EnemyBarsPlugin)).add_systems(OnEnter(AppPhase::InGame), open);
         crate::list::add(app);
+        crate::pause::add(app);
         crate::talk::add_window(app);
         crate::death::add_screen(app);
         crate::jobs::add_line(app);
         crate::menu::add(app);
+        crate::options::add_screens(app);
     }
 }
 

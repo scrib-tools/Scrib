@@ -148,7 +148,7 @@ As built (W1, 2026-12-16): the switch is T or LT; slots top to bottom, up and do
 its cast starts at least 1.5 clearances above the ground. Empty slots show the `icon` of their `inv.slot_layout` row (framework
 silhouettes `ui/icons/slot-*.png`). The world stays paused and the camera still glides.
 
-**Footer, both views:** the verbs of the focused item as glyph and one word, at most three; the load bar with its number; money.
+**Both views:** the verbs of the focused item stand in the shared line of keys (`legend.rs`); the load bar with its number and the money in the head.
 
 **Style (owner: quiet).** Near-black plates or none, one accent colour for focus and only for focus, item colours from
 `inv.category` / rules, one family of type in three sizes. All in `ui.theme` tokens. No frames, no ornament; the strength
@@ -278,7 +278,11 @@ Carry's grid twice: the other holder's on the left, the player's on the right, o
 owner line. Barter adds the price column and the balance line from the existing trade view. One list model, three
 sources (OpenMW's `ItemModel`, Daggerfall Unity's trade-extends-inventory).
 
-**As built (2026-12-22), today's container window:** its pane shows contents / limit (`InventoryView::set_capacity`; no limit, no line).
+**As built (2026-12-24), the container screen:** on the shared frame (`ui-style.md`): both names in one head, the load under the player's; the container's grid (35 % of the width), the focused
+item (picture, name, number with its difference to what is worn, line, facts), the player's grid (35 %); the keys in the shared line. The panel has room for a two-line name and for a number, so nothing moves on hover. An empty side says
+"Nothing here". The tooltip stays the trade window's. Not yet: the amount box (still the old one), the load after the move.
+
+**As built (2026-12-22), limits and owners:** its pane shows contents / limit (`InventoryView::set_capacity`; no limit, no line).
 The host refuses what does not fit: the whole stack asked for, never a part, with a toast over the paused window; taking out is never
 limited. An owned container reads "(owned)" and its button "Steal all", in the theme's owned colour.
 

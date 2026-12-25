@@ -1,7 +1,7 @@
 //! Enemy bars, nodes (C30b, `docs/specs/combat-hud.md` "Nodes"): the [`EnemyBars`] view-model drawn
 //! as Bevy UI. Presentation only, both views alike (constant pixel size, as the lock marker).
 //!
-//! - **Target bar**: one node tree (track, damage trail, health fill, optional poise strip) placed
+//! - **Target bar**: one node tree (track, damage trail, health fill, the part the last blow took, optional poise strip) placed
 //!   above the focus's [`Lockable::aim_height`] (default when it has none) plus
 //!   `combat.hud.target.above_m`, through the first active [`PlayerCamera`] ([`project_marker`]);
 //!   hidden behind the camera, off screen, or with no target. Its colours carry the view-model's
@@ -30,7 +30,7 @@ use bevy_ui::{BackgroundColor, Display, FlexDirection, Node, PositionType, UiRec
 use sf_camera_bevy::PlayerCamera;
 use sf_ui_bevy::{HudPart, UiStyleRoot};
 
-use crate::bars::{EnemyBars, EnemyBarsTuning, update_enemy_bars};
+use crate::bars::{EnemyBars, EnemyBarsTuning, Taken, update_enemy_bars};
 use crate::lock::Lockable;
 use crate::marker::project_marker;
 
@@ -51,6 +51,8 @@ pub struct EnemyBarNode {
     pub track: Entity,
     pub trail: Entity,
     pub health: Entity,
+    /// What the last blow took, lit (no width: nothing lit).
+    pub taken: Entity,
     /// The poise strip (`Display::None` without a meter) and its fill.
     pub poise: Entity,
     pub poise_fill: Entity,
@@ -68,7 +70,7 @@ pub struct BarColor {
 }
 
 /// The part names themes select (`#sf-enemy-<bar>-<part>`): `bar` is `target` or `boss`, `part` one
-/// of `bar` (the root), `track`, `trail`, `health`, `poise` (the strip), `poise-fill`, `name`.
+/// of `bar` (the root), `track`, `trail`, `health`, `taken` (lit by a blow), `poise` (the strip), `poise-fill`, `name`.
 #[must_use]
 pub fn part_name(kind: BarKind, part: &str) -> String {
     let bar = match kind {
@@ -90,9 +92,12 @@ pub struct EnemyBarStyle {
     pub poise_height: f32,
     /// Space between the health bar and the poise strip.
     pub gap: f32,
+    /// How far the lit part stands out above and below the bar.
+    pub taken_out: f32,
     pub track: Color,
     pub trail: Color,
     pub health: Color,
+    pub taken: Color,
     pub poise: Color,
 }
 
@@ -106,9 +111,12 @@ impl Default for EnemyBarStyle {
             boss_bottom: 72.0,
             poise_height: 3.0, // tunables: const (layout in logical px; hosts set EnemyBarStyle)
             gap: 2.0,
+            taken_out: 2.0, // tunables: const (layout in logical px; hosts set EnemyBarStyle)
             track: Color::srgba(0.0, 0.0, 0.0, 0.6),
             trail: Color::srgb(0.95, 0.8, 0.35),
             health: Color::srgb(0.75, 0.1, 0.1),
+            // The poise strip's pale white: the nearest there is until the theme has a colour for it.
+            taken: Color::srgb(0.95, 0.95, 0.85),
             poise: Color::srgb(0.95, 0.95, 0.85),
         }
     }
@@ -138,9 +146,10 @@ fn spawn_bars(mut commands: Commands, style: Res<EnemyBarStyle>) {
                 ))
                 .id()
         };
-        let (trail, health, poise_fill) =
-            (fill(&mut commands, "trail", style.trail), fill(&mut commands, "health", style.health), fill(&mut commands, "poise-fill", style.poise));
-        let track = commands.spawn((Name::new(part_name(kind, "track")), Node { width: Val::Percent(100.0), ..Node::default() }, colour(style.track))).add_children(&[trail, health]).id();
+        let (trail, health, taken) =
+            (fill(&mut commands, "trail", style.trail), fill(&mut commands, "health", style.health), fill(&mut commands, "taken", style.taken));
+        let poise_fill = fill(&mut commands, "poise-fill", style.poise);
+        let track = commands.spawn((Name::new(part_name(kind, "track")), Node { width: Val::Percent(100.0), ..Node::default() }, colour(style.track))).add_children(&[trail, health, taken]).id();
         let poise = commands
             .spawn((Name::new(part_name(kind, "poise")), Node { width: Val::Percent(100.0), display: Display::None, ..Node::default() }, colour(style.track)))
             .add_child(poise_fill)
@@ -149,7 +158,7 @@ fn spawn_bars(mut commands: Commands, style: Res<EnemyBarStyle>) {
             .then(|| commands.spawn((Name::new(part_name(kind, "name")), Text::new(""), Node { margin: UiRect::bottom(Val::Px(2.0)), ..Node::default() })).id());
         let root = commands
             .spawn((
-                EnemyBarNode { kind, track, trail, health, poise, poise_fill, name },
+                EnemyBarNode { kind, track, trail, health, taken, poise, poise_fill, name },
                 Name::new(part_name(kind, "bar")),
                 UiStyleRoot,
                 HudPart::new(match kind {
@@ -170,7 +179,7 @@ fn spawn_bars(mut commands: Commands, style: Res<EnemyBarStyle>) {
 /// [`EnemyBarStyle`] sizes and colours onto the nodes (a theme rule applied later wins).
 fn style_bars(style: Res<EnemyBarStyle>, roots: Query<(Entity, &EnemyBarNode)>, mut nodes: Query<&mut Node>, mut colours: Query<(&mut BackgroundColor, &mut BarColor)>) {
     for (root, bar) in &roots {
-        for (part, c) in [(bar.track, style.track), (bar.trail, style.trail), (bar.health, style.health), (bar.poise, style.track), (bar.poise_fill, style.poise)] {
+        for (part, c) in [(bar.track, style.track), (bar.trail, style.trail), (bar.health, style.health), (bar.taken, style.taken), (bar.poise, style.track), (bar.poise_fill, style.poise)] {
             if let Ok((mut bg, mut colour)) = colours.get_mut(part) {
                 *colour = BarColor { base: c, drawn: c };
                 bg.set_if_neq(BackgroundColor(c));
@@ -182,6 +191,10 @@ fn style_bars(style: Res<EnemyBarStyle>, roots: Query<(Entity, &EnemyBarNode)>, 
         };
         if let Ok(mut node) = nodes.get_mut(bar.track) {
             node.height = Val::Px(height);
+        }
+        if let Ok(mut node) = nodes.get_mut(bar.taken) {
+            node.top = Val::Px(-style.taken_out);
+            node.height = Val::Px(height + 2.0 * style.taken_out);
         }
         if let Ok(mut node) = nodes.get_mut(bar.poise) {
             node.height = Val::Px(style.poise_height);
@@ -232,6 +245,9 @@ pub(crate) fn draw_bars(
                 bg.set_if_neq(BackgroundColor(colour.drawn));
             }
         };
+        let mut left_of = None;
+        // The part from `to` up to `from`, as bright as its light.
+        let span = |taken: Option<Taken>| taken.map_or((0.0, 0.0, 0.0), |t| (t.to, t.from - t.to, t.light));
         let shown = match bar.kind {
             BarKind::Target => bars.target.and_then(|t| {
                 let (cam, camera, view) = camera?;
@@ -248,6 +264,9 @@ pub(crate) fn draw_bars(
                 fill(bar.track, Some(1.0), t.alpha);
                 fill(bar.trail, Some(t.trail), t.alpha);
                 fill(bar.health, Some(t.health), t.alpha);
+                let (at, width, light) = span(t.taken);
+                fill(bar.taken, Some(width), t.alpha * light);
+                left_of = Some((bar.taken, at));
                 fill(bar.poise_fill, Some(t.poise.unwrap_or(0.0)), t.alpha);
                 fill(bar.poise, None, t.alpha);
                 Some((Some(cam), t.poise.is_some()))
@@ -256,6 +275,9 @@ pub(crate) fn draw_bars(
                 fill(bar.track, Some(1.0), 1.0);
                 fill(bar.trail, Some(b.trail), 1.0);
                 fill(bar.health, Some(b.health), 1.0);
+                let (at, width, light) = span(b.taken);
+                fill(bar.taken, Some(width), light);
+                left_of = Some((bar.taken, at));
                 fill(bar.poise_fill, Some(b.poise.unwrap_or(0.0)), 1.0);
                 fill(bar.poise, None, 1.0);
                 if let Some(mut text) = bar.name.and_then(|n| texts.get_mut(n).ok())
@@ -270,6 +292,11 @@ pub(crate) fn draw_bars(
             visibility.set_if_neq(Visibility::Hidden);
             continue;
         };
+        if let Some((mut n, at)) = left_of.and_then(|(e, at)| Some((parts.get_mut(e).ok()?.0, Val::Percent(at * 100.0))))
+            && n.left != at
+        {
+            n.left = at;
+        }
         if let Ok((mut n, ..)) = parts.get_mut(bar.poise) {
             let display = if poise { Display::Flex } else { Display::None };
             if n.display != display {

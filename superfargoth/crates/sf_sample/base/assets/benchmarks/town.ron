@@ -1,0 +1,26 @@
+// A benchmark: `cargo run --release -p sf_sample -- --bench town`. One more is one more file here, for any level of levels/.
+// Numbers and way: a guess (superfargoth/docs/specs/sample.md, "Benchmark"). Other numbers measure something else: reports
+// from before no longer compare.
+(
+    level: "town",
+    // The window, in pixels.
+    resolution: Some((1920, 1080)),
+    // Not measured: at least this long and this many frames. Shaders compile and caches fill.
+    warmup: (seconds: 5.0, frames: 120),
+    // The camera passes these points in a smooth curve, `speed` metres a second, and looks where it goes. Instead of a way:
+    // `(kind: "duration", seconds: 30.0)` or `(kind: "frames", count: 1000)`, behind the player as in the game.
+    measure: (kind: "path", speed: 10.0, keyframes: [
+        // Down a street and round two corners.
+        (position: (3.0, 2.5, 150.0)),
+        (position: (3.0, 2.5, 50.0)),
+        (position: (12.0, 2.5, 38.0)),
+        (position: (75.0, 2.5, 37.0)),
+        (position: (83.0, 2.5, 28.0)),
+        (position: (83.0, 2.5, -60.0)),
+        // Up, and back over the whole town.
+        (position: (60.0, 30.0, -150.0)),
+        (position: (-40.0, 45.0, -140.0)),
+        (position: (-60.0, 35.0, -40.0)),
+        (position: (-20.0, 12.0, 60.0)),
+    ]),
+)
