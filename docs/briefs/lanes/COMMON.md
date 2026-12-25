@@ -17,7 +17,7 @@
 Read this first. It wins over the lane's order, its prompt and CONTRIBUTING.md where they differ. It changes: read it again at the start of every slice
 (`git fetch origin`, `git show origin/claude/orders:docs/briefs/lanes/COMMON.md`). Only the coordination writes on `claude/orders`.
 
-1. **End date: 2026-12-25 22:00 Asia/Bangkok.** It replaces every other date. If it has passed, end at once. **Version 1 is ready on the evening of the 25th** (owner, 2026-12-23):
+1. **End date: 2026-12-25 22:00 Asia/Bangkok.** It replaces every other date. **One exception (25th 23:25): lane `water` goes on until 2026-12-26 12:00 with the storm sea, `STORM.md`, and nothing else.** Every other lane: If it has passed, end at once. **Version 1 is ready on the evening of the 25th** (owner, 2026-12-23):
    - Until 2026-12-24 20:00: your rows. After 2026-12-24 12:00 start nothing that cannot be READY by 20:00.
    - From 2026-12-24 20:00: no new row for version 1 (new work comes from `NEXT.md`, point 5). Merge `origin/main`, clear conflicts, repair what the review and CI name, say exactly how to try it, name the READY hash.
      What is not finished stays behind its switch, off, or stays on the branch with its state written down for whoever goes on later.
