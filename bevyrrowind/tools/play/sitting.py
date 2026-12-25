@@ -1,6 +1,6 @@
 # sitting.py: opens the test levels of the owner's sitting (docs/reviews/sitting-2026-12-24.md) and proves that what a row asks can be done
 # there: the body moves, the row's switch takes both values, no error in the log. No verdict on the look.
-#   python bevyrrowind/tools/play/sitting.py sparring|sun|person|touch|swash|coast|fire|cloth|porch|world      one level each, under a minute
+#   python bevyrrowind/tools/play/sitting.py sparring|sun|person|touch|swash|coast|fire|cloth|porch|world|wade|haze|upscale|weather|archery|forest      one level each, under a minute
 import os, re, sys, threading, time
 from drive import *
 
@@ -188,6 +188,9 @@ def world():
     print('   at', feet(), flush=True)
     step('the player walks', moves(2000) > 2, stop_on_fail=False)
     shot('sitting-world-walked')
+    switch('groundcover.blades.enabled', 'false', 'true')
+    time.sleep(6)
+    shot('sitting-world-grass')
     print('\n'.join(l for l in said(0) if 'worldgen' in l or 'budget' in l)[:1500], flush=True)
     x, y, z = feet()
     press('F11')
@@ -196,8 +199,73 @@ def world():
     print('   status', status(), flush=True)
 
 
+def wade():
+    opens('level-wade')
+    switch('fx.wading.enabled', 'false', 'true')
+    look([12, .6, 10])
+    for ms in (1200, 1200, 1500):  # ankle, shin, thigh: the pool gets deeper to the east
+        ex('send_keys', keys=['KeyW'], duration_ms=ms)
+        time.sleep(ms / 1000 * .7)
+        shot(f'sitting-wade-{ms}-{feet()[0]:.0f}')
+        time.sleep(.6)
+    print('   walked to', feet(), flush=True)
+
+
+def haze():
+    opens('level-heat-haze')
+    press('F11')  # it starts with a body
+    time.sleep(.3)
+    for on in ('false', 'true'):
+        switch('heat.enabled', on)
+        view('haze-' + on, (0, 1.7, 9), (0, 2, -4))
+    view('haze-slab', (24, 1.4, 13), (24, .8, -22))
+
+
+def upscale():
+    opens('level-upscale')
+    for which in ('dlss', 'fsr'):
+        switch('render.upscaler', which)
+        view('upscale-' + which, (0, 1.7, 1), (0, 1.3, -10), 4)
+    view('upscale-fence', (0, 1.5, -2.5), (.6, .9, -6), 3)
+    switch('render.upscaling', 'taa', 'performance', 'quality')
+    print('\n'.join(l for l in said(0) if 'upscal' in l.lower() or 'fsr' in l.lower())[-900:], flush=True)
+
+
+def weather():
+    opens('level-weather-lab')
+    switch('weather.map.enabled', 'true')
+    switch('weather.patches.amount', '1', '4')
+    view('weather-tower', (-600, 120, 600), (-2500, 60, -400), 5)
+    for on in ('false', 'true'):
+        switch('weather.moving', on)
+    view('weather-high', (0, 1500, 3900), (0, 0, 0), 5)
+
+
+def archery():
+    opens('level-archery')
+    switch('combat.ranged.stick.bodies.enabled', 'false', 'true')
+    switch('combat.ranged.stick.movers.enabled', 'false', 'true')
+    press('KeyF')
+    time.sleep(2)
+    n = len(log().splitlines())
+    for name, at in (('body', (0, 1.2, 20)), ('wood', (3, 1.5, 20)), ('far', (-3.5, 1.2, 10))):
+        look(at)
+        ex('send_mouse_button', button='Left', duration_ms=1300)
+        time.sleep(3)
+        shot('sitting-archery-' + name)
+    print('\n'.join(said(n)[-14:]), flush=True)
+
+
+def forest():
+    opens('level-forest', wait=80)
+    for name in ('bigworld.impostor.mesh_light', 'bigworld.impostor.crown_shade', 'bigworld.mesh.fade_out', 'bigworld.wind.enabled', 'bigworld.impostor.wet'):
+        switch(name, 'false', 'true')
+    view('forest-glade', (1200, 392, 2800), (3160, 230, 5060), 5)
+    view('forest-wood', (3000, 222, 3000), (3400, 222, 3100), 5)
+
+
 if __name__ == '__main__':
-    limit = 190 if sys.argv[1] == 'world' else 85
+    limit = {'world': 190, 'forest': 130}.get(sys.argv[1], 85)
     late = threading.Timer(limit, lambda: (print(f'LATE: stopped after {limit} s', flush=True), stop(), os._exit(2)))
     late.daemon = True
     late.start()
