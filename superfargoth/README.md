@@ -8,7 +8,7 @@ a base game, is a mod.
 Status: early foundation work. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 for the vision, design, and milestones.
 
-To try it, write a small game of your own in text files: [docs/starter-guide.md](docs/starter-guide.md).
+To try it, write a small game of your own in text files: [docs/starter-guide.md](docs/starter-guide.md). Or change the sample a little, one file at a time: [docs/change-guide.md](docs/change-guide.md).
 
 ## Crates
 
