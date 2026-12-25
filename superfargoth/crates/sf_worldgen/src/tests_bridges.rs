@@ -100,6 +100,28 @@ fn a_kind_is_picked_by_road_and_water_and_no_water_needs_no_bridge() {
     assert!(net.segments[0].crossings.is_empty(), "the road lies on the ground there");
 }
 
+/// Two streets that cross on the brook: one deck where a walker loses nothing by it, two where the other's banks are far.
+#[test]
+fn of_two_decks_in_each_other_one_is_built() {
+    let (water, ground) = (river(10.0, -0.4), valley(10.0, 0.0));
+    let ids = |share: &str, class: &str, turn: f64| {
+        let kinds = BridgesFile::parse_toml(&KINDS.replacen("abutment_m = 1.5", &format!("abutment_m = 1.5\nshare_m = {share}"), 1)).unwrap();
+        let mut net = road("track");
+        let mut other = net.segments[0].clone();
+        (other.id, other.class) = (8, road(class).segments[0].class);
+        other.points = vec![[-30.0, -30.0 * turn], [30.0, 30.0 * turn]];
+        other.crossings[0].points.clone_from(&other.points);
+        net.segments.push(other);
+        let all = kinds.build(&mut net, &water, &ground);
+        assert!(net.segments.iter().all(|s| s.crossings.len() == 1), "no ribbon runs into the water");
+        all.into_iter().map(|b| b.id).collect::<Vec<_>>()
+    };
+    assert_eq!(ids("12", "track", 0.4), ["7#0"], "the shorter");
+    assert_eq!(ids("12", "main", 0.4), ["8#0"], "the greater road's");
+    assert_eq!(ids("0", "track", 0.4), ["7#0", "8#0"]);
+    assert_eq!(ids("2", "track", 0.9), ["7#0", "8#0"], "its banks are too far off");
+}
+
 #[test]
 fn what_does_not_hold_is_refused() {
     for (from, to) in [("format = 1", "format = 2"), ("post_m = 0.2", "post_m = 0"), ("grade_max = 0.4", "grade_max = nan"), ("[0.4, 0.4, 0.3]", "[4, 0.4, 0.3]")] {
