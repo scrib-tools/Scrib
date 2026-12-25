@@ -17,7 +17,8 @@ The page: `python3 tools/ui-pictures-page.py docs/reviews/ui-pictures-2026-12-25
 
 ## Handoff (lane playtest)
 Built: the command (96 screens in the quiet look: 3 min 30 s on four cores, one screen in 2 to 5 s) and the page: "before" is batch 18 in the old look, "now" is
-53395c495 (25 December, 08:51 Bangkok). Merged into `claude/ui` since then and not in the pictures: see `git log --first-parent`.
+97a12d7a0 (25 December, 09:21 Bangkok). Merged into `claude/ui` since then and not in the pictures: see `git log --first-parent`.
+The old look was drawn once more in full (68d102c87), its faults are in a table of their own below; the page shows only the quiet look as "now".
 Next, in this order:
 1. After merges into `claude/ui`, when it has been quiet for some minutes: `bash tools/ui-pictures-round.sh <folder> "<attribution>"`, about 8 minutes once built (the first build takes 15). It does
    everything, then mend the table below by its last lines. Last one by 13:30 Bangkok, 25 December. It pushes into `claude/ui` only if no code came in while it ran; otherwise merge, build, draw what came in, push.
@@ -28,7 +29,7 @@ Next, in this order:
 5. Meant, no faults: `creation window question` with a long text ends in half a line (it is prose one scrolls); `click` on `wear` finds texts off the screen (the view slides away to the bag); `hover` on `list`, `craft`, `trade`, `service list` and `container`
    says that something moves (it shows another row's facts).
 
-### Faults to point at, in 53395c495. Fixed on your branch already: ignore it.
+### Faults to point at, in 97a12d7a0. Fixed on your branch already: ignore it.
 | Lane | Screen | Fault |
 |---|---|---|
 | climb | `craft`, text at 150 % | The amount and "Make" are below the lower edge: one must scroll to find the button |
@@ -36,7 +37,7 @@ Next, in this order:
 | touch | `journal topics` | The list of topics ends in half a line in every state, after the keys at its upper edge |
 | menu | `setup folder`, `setup refused`, 1280x720 and 150 % | The list of folders ends in half a line |
 | menu | `main menu classic`, long | The version line is cut |
-| gaps | `creation options`, long names | The list ends in half a line |
+| climb | `mw_boot_bevy`, tests of `ui_theme` | Not a picture: four clip tests of `compose` are reported red by `life` (`options.md`), not run again here |
 | items | `inventory`, `inventory count` | The name runs into the count ("trinket 7" and "2"); a long name is cut |
 | items | `carry`, `wear`, `container` | The large number ("6") is in another typeface than everything around it |
 | tools | `hud edit`, text at 150 % | "Toasts" is higher than its box |
@@ -50,7 +51,7 @@ Next, in this order:
 | tools | `hud`, `hud edit` | 2560x1440: the subtitle lies on the list of verbs; the chosen verb is not marked; the lines at the upper right are gold on a bright sky and cannot be read |
 
 Gone since 8a8f7fd9e: lists that end in half a line in `load`, `options`, `trade`, `list`, `craft`, `keybinds`, `sheet`, and no sign that they go on; the HUD's list under the notice;
-the first start off the grid; the quit question without room; the map's second line of keys; the main menu's hard edge and missing name (68d102c87); the old spellmaking window (bedd99a25).
+the first start off the grid; the quit question without room; the map's second line of keys; the main menu's hard edge and missing name (68d102c87); the old spellmaking window (bedd99a25); the half line in `creation options` with long names (97a12d7a0).
 
 Found by the pictures and repaired here (8a8f7fd9e, in `claude/ui`): choosing a list row with a remark at the right (magic: a power without effect) ended the program.
 The page at 9a9dc5058 lacked 34 screens because of it; replaced.
