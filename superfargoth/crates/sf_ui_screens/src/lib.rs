@@ -118,6 +118,7 @@ mod stick_scroll;
 pub mod sweet_spot_screen;
 pub mod talk_host;
 pub mod talk_layout;
+pub mod type_screen;
 pub mod theme;
 pub mod trade;
 pub mod wear;
@@ -219,6 +220,7 @@ pub use trade::{
     ServiceIntent, ServiceLabels, ServiceScreenEvent, TradeBarRoot, TradeButton, TradeLinePart,
     TradePaneRoot, TradeParts, TradeRowPart, TradeScreen,
 };
+pub use type_screen::{TypeKeys, TypeScreen};
 pub use sweet_spot_screen::{SweetSpotEvent, SweetSpotFeel, SweetSpotModel, SweetSpotParts, SweetSpotScreen};
 pub use theme::ThemePlugin;
 pub use slide::{ViewHeader, ViewSlide, ViewTab};
@@ -273,6 +275,11 @@ impl Plugin for SfScreensPlugin {
             .init_resource::<sf_ui_bevy::HudLayout>()
             .init_resource::<talk_layout::TalkLayouts>()
             .register_tunables(&[&sf_rpg_ui::LAYOUT])
+            .register_tunables(sf_ui::typing::TYPING_TUNABLES)
+            .init_resource::<TypeKeys>()
+            .init_resource::<sf_ui_bevy::UiPadTyping>()
+            .add_message::<sf_ui_bevy::UiTypeText>()
+            .add_observer(type_screen::on_type_key)
             .add_message::<DialogueRequestEvent>()
             .add_message::<InventoryEvent>()
             .add_message::<ContainerEvent>()
@@ -423,6 +430,7 @@ impl Plugin for SfScreensPlugin {
                     compose_screen::spawn_compose_screen.in_set(New::Compose),
                     (
                         sweet_spot_screen::spawn_sweet_spot.in_set(New::SweetSpot),
+                        type_screen::spawn_type_screen.in_set(New::Type),
                         list_screen::spawn_list_screen.in_set(New::List),
                         main_menu::spawn_main_menu.in_set(New::MainMenu),
                         options::spawn_options.in_set(New::Options),
@@ -460,6 +468,8 @@ impl Plugin for SfScreensPlugin {
                     compose_screen::compose_screen_input.in_set(Told::Compose),
                     (
                         sweet_spot_screen::sweet_spot_input.in_set(Told::SweetSpot),
+                        type_screen::type_screen_input.in_set(Told::Type),
+                        type_screen::open_type_screen.run_if(on_message::<sf_ui_bevy::UiTypeText>),
                         list_screen::list_screen_input.in_set(Told::List),
                         main_menu::main_menu_input.in_set(Told::MainMenu),
                         options::options_input.in_set(Told::Options),
@@ -472,6 +482,7 @@ impl Plugin for SfScreensPlugin {
                     .in_set(ScreenSystems::Input),
             )
             .add_systems(Update, (
+                    type_screen::follow_choice.run_if(resource_exists_and_changed::<sf_tunables_bevy::Tunables>),
                     hud_layouts::offer_layouts.run_if(
                         resource_changed::<sf_ui_bevy::HudLayout>
                             .or_else(resource_exists_and_changed::<sf_ui_bevy::UiSettingsStore>)
@@ -529,6 +540,7 @@ impl Plugin for SfScreensPlugin {
                         craft_screen::sync_craft_screen.in_set(Moved::Craft),
                         compose_screen::sync_compose_screen.in_set(Moved::Compose),
                         sweet_spot_screen::sync_sweet_spot.in_set(Moved::SweetSpot),
+                        type_screen::sync_type_screen.in_set(Moved::Type),
                         list_screen::sync_list_screen.in_set(Moved::List),
                         setup_screen::sync_setup_screen.in_set(Moved::Setup),
                         start_page_view::sync_start_page.in_set(Moved::Start),

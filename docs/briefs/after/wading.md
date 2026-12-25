@@ -1,4 +1,5 @@
 # Feet that wade splash (row `wading`, lane touch)
+**Researched 25th, 16:10** (after it was built): spec `superfargoth/docs/specs/wading.md`, page `docs/reviews/sheet-wading-2026-12-25.html`. The build holds; three differences to others stand in the spec under "Left" and wait for the page's answer.
 **To test:** `bevyrrowind scene level-wade` (switch "Legs splash", Insert; on there, off in the game: `fx.wading.enabled`). You start on a dry deck, the pool gets
 deeper to the east, one person walks and one runs through it. Look for: a small splash at the foot at each step in shallow water, water thrown ahead of the
 legs where it is deeper, more at a run; a few drips back on the deck; nothing while you stand still.

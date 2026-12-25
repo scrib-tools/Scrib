@@ -1095,6 +1095,12 @@ legend-deal = The deal
 legend-move = Move
 legend-turn = Turn (hold)
 legend-auto = Try your luck
+legend-capitals = Capitals
+legend-symbols = Symbols
+legend-space = Space
+legend-delete = Delete
+legend-done = Done
+legend-type = Type
 
 # The fixed words of the engine's screens (sf_ui_screens stock_words.rs has each one's id; those not here are with their
 # screen above).
