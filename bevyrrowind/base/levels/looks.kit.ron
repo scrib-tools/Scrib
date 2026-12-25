@@ -5,6 +5,7 @@ Kit(
     ( name: "Looks", rows: [
       Toggle( id: "on", label: "Skin, eyes and hair react to light", tunable: "character.looks.enabled" ),
       Toggle( id: "full", label: "Fine detail (pores, light through ears and hair)", tunable: "character.looks.full" ),
+      Choice( id: "style", label: "Skin", tunable: "character.looks.style", options_from: "looks-styles" ),
       Choice( id: "camera-pick", label: "Go to camera", action: "camera-go", options_from: "cameras" ),
       Toggle( id: "lamp", label: "Lamp goes round", action: "lamps-turn" ),
     ]),
@@ -14,6 +15,7 @@ Kit(
       "Does the skin look alive with the switch on, and like paint with it off?",
       "Do the eyes look wet and deep, also from the side?",
       "Does the light on the hair run in bands across the strands?",
+      "Skin set to painted: warmer and brighter, but still skin and not wax?",
       "Is anything too strong: too red, too shiny, too bright?",
     ]),
   ],

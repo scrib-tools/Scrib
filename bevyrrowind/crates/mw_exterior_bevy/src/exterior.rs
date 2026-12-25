@@ -908,6 +908,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     app.add_plugins(mw_fx_bevy::GameHumanPlugin(vfs.clone()));
     // Skin, eyes and hair (skin-eyes-hair.md), `character.looks.enabled` off until the owner passed them.
     app.add_plugins(mw_fx_bevy::GameLooksPlugin(vfs.clone()));
+    crate::looks_option::add(&mut app);
     // Wild animals where a world or a level has some, `wildlife.enabled` off until the owner passed them.
     app.add_plugins(sf_wildlife_bevy::WildlifePlugin);
     // W-SEASTATE: `--off seastate` copies the weather's wind verbatim on the classic 20 km fetch.

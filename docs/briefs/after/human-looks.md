@@ -2,9 +2,10 @@
 
 **MERGED: claude/after-human-looks** (25th, with its scene).
 
-**To test (owner):** scene `level-looks`. Panel (Insert): "Skin, eyes and hair react to light" on / off, "Fine detail", cameras, "Lamp goes round".
+**To test (owner):** scene `level-looks`. Panel (Insert): "Skin, eyes and hair react to light" on / off, "Fine detail", "Skin" natural / painted, cameras, "Lamp goes round".
+Scene `level-human`: the three people wear it (skin, hair); the same two rows on its panel. In the game's options: Graphics, Extras, "Skin", only while the switch is on.
 Look for: red where light turns to shadow, an ear that glows with the lamp behind it, an iris under a wet surface, two bands of light on hair.
-Page: `docs/reviews/sheet-human-looks-2026-12-25.html` (two questions, no answer yet). Researched: yes. Spec: `superfargoth/docs/specs/skin-eyes-hair.md`.
+Page: `docs/reviews/sheet-human-looks-2026-12-25.html` (answered: Natural by default, Painted as the player's choice; built). Researched: yes. Spec: `superfargoth/docs/specs/skin-eyes-hair.md`.
 
 **State (25th):** crate `sf_skin_bevy` is in the game, `character.looks.enabled` and `.full` off, on in the scene. A mesh with
 `BodyPart("skin" | "eye-brown" | "eye-blue" | "hair")` takes a look of `base/framework/human/looks.ron` (a mod's file wins, live when saved).
@@ -13,17 +14,17 @@ Checked: all pipelines build on a software card and red light, not blue, comes r
 Merged state: clippy clean on the six touched crates; named tests green (level, looks, human, heat, catalog). The sample's own tests were not run.
 **Not ours, still red in `claude/after`:** `mw_fx_bevy` `tests::every_shipped_file_is_a_playable_effect`, `records/fx/smoke_column.ron` starts 0 of 1
 emitters (5eb7c893a, lane `touch`, particles).
-**Nobody has looked at it, CI never ran, no milliseconds. No person wears it yet.** `cargo hakari` is not installed here: not run.
+**Nobody has looked at it, CI never ran, no milliseconds.** `cargo hakari` is not installed here: not run.
 
 ## Next
-1. **The human wears it** (level `human` is in `claude/after`; the real model needs lane `life`'s converter). `SurfaceLook` of `human.ron` gets an optional
-   name of a look; `sf_human_bevy` `show` puts `BodyPart` on the mesh. The clear outer eye takes the look, the inner eye must be hidden (its texture
-   coordinates are uneven). Both eyes share one colour today: eye colour per person comes with `human-creator`.
+1. **The real model wears it** (needs lane `life`'s converted file, laptop): its outer eyes take `eye-brown`, the inner ones are hidden, by the surfaces' names in
+   `human.ron`. Never run on the real file. Both eyes share one colour: eye colour per person comes with `human-creator`.
 2. **`human-lod`**: not begun, no branch. Research and spec first. `sf_lod` has the simplifier; the levels must follow every shape.
 3. Skin thickness is one number per look: an ear and a cheek need it per point (a vertex colour or group). Lids darkening the eye.
 
 ## For the laptop
 `bevyrrowind scene level-looks`: any shader error? Then `ab character.looks.enabled false,true` and `ab character.looks.full false,true`, camera `all`.
+Then `bevyrrowind scene level-human` with the real body in place of `made-up`: are both irises in the middle of the eye?
 
 For `docs/ledger`: skin by a table of angle and roundness chosen over a blur on the screen: no second target, no pass; pores stay hard.
 CHANGELOG: "Skin, eyes and hair react to light (`sf_skin_bevy`, off); test scene `level-looks`."

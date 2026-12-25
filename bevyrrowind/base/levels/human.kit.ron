@@ -6,6 +6,8 @@ Kit(
   sections: [
     ( name: "Person", rows: [
       Toggle( id: "on", label: "People shown", tunable: "character.human.enabled" ),
+      Toggle( id: "looks", label: "Skin and hair react to light", tunable: "character.looks.enabled" ),
+      Choice( id: "style", label: "Skin", tunable: "character.looks.style", options: ["natural", "painted"] ),
       Choice( id: "does", label: "What they do", action: "human.does", options_from: "human-does" ),
       Choice( id: "camera-pick", label: "Go to camera", action: "camera-go", options_from: "cameras" ),
       Slider( id: "legs", label: "Leg length", action: "human.shape.legs", min: -1, max: 1.5, step: 0.05 ),

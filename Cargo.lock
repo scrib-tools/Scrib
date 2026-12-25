@@ -6441,6 +6441,7 @@ dependencies = [
  "sf_save_bevy",
  "sf_script_bevy",
  "sf_shots_bevy",
+ "sf_skin_bevy",
  "sf_sky_bevy",
  "sf_stage_bevy",
  "sf_stats_bevy",
@@ -9920,6 +9921,7 @@ dependencies = [
  "sf_character_bevy",
  "sf_human",
  "sf_model",
+ "sf_skin_bevy",
  "sf_tunables_bevy",
  "workspace-hack",
 ]

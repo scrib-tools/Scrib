@@ -115,10 +115,12 @@ pub(crate) fn make(library: &HumanLibrary, wish: Wish) -> Result<Made, String> {
             Ok(MadePart {
                 mesh: assembled_mesh_to_mesh(m, figure.outfit.has_colors, RenderAssetUsages::RENDER_WORLD, true).map_err(|e| e.to_string())?,
                 surface: m.material.name.clone(),
-                look: bound.iter().find(|b| b.garment.name == m.material.name).map_or_else(|| library.look().surface(&m.material.name), |b| b.garment.look),
+                look: bound.iter().find(|b| b.garment.name == m.material.name).map_or_else(|| library.look().surface(&m.material.name), |b| b.garment.look.clone()),
                 live: m.morph_targets.iter().map(|t| t.name.clone()).collect(),
             })
         })
+        // Made all the same, off the frame: the figure is cut before its look is known.
+        .filter(|p| !matches!(p, Ok(p) if p.look.hidden))
         .collect::<Result<_, String>>()?;
     told.extend(person.ignored.iter().map(|n| format!("human model {:?} has no shape {n:?}, or its weight is no number", model.name)));
     told.extend(figure.ignored.iter().map(|n| format!("human model {:?} has no expression {n:?} that could stay live", model.name)));

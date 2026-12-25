@@ -35,6 +35,7 @@ use sf_anim_bevy::{AnimSystems, Animator, BodyProportions, BodyTwists, SkeletonB
 use sf_character::RigMap;
 use sf_character_bevy::SETTLE_FRAMES;
 use sf_human::{HUMAN, HUMAN_ENABLED, HumanModel, HumanShape, SurfaceLook};
+use sf_skin_bevy::{BodyPart, SkinSystems};
 use sf_tunables_bevy::TunablesAppExt;
 
 mod library;
@@ -109,10 +110,17 @@ struct Ready {
     model: Arc<HumanModel>,
     hung: Option<Hung>,
     joints: Vec<Vec3>,
-    /// Mesh, material, live expressions.
-    parts: Vec<(Handle<Mesh>, Handle<StandardMaterial>, Vec<String>)>,
+    parts: Vec<ReadyPart>,
     bindposes: Handle<SkinnedMeshInverseBindposes>,
     from: u32,
+}
+
+struct ReadyPart {
+    mesh: Handle<Mesh>,
+    material: Handle<StandardMaterial>,
+    /// How it answers to light.
+    light: Option<String>,
+    live: Vec<String>,
 }
 
 impl HumanBody {
@@ -182,21 +190,21 @@ pub struct HumanStats {
 struct SurfaceMaterials(HashMap<String, (SurfaceLook, Handle<StandardMaterial>)>);
 
 impl SurfaceMaterials {
-    fn get(&mut self, name: &str, look: SurfaceLook, materials: &mut Assets<StandardMaterial>) -> Handle<StandardMaterial> {
+    fn get(&mut self, name: &str, look: &SurfaceLook, materials: &mut Assets<StandardMaterial>) -> Handle<StandardMaterial> {
         let [r, g, b] = look.color;
         let (color, roughness) = (Color::linear_rgb(r, g, b), look.roughness);
         if let Some((known, handle)) = self.0.get_mut(name) {
-            if *known != look
+            if known != look
                 && let Some(mut material) = materials.get_mut(&*handle)
             {
                 material.base_color = color;
                 material.perceptual_roughness = roughness;
-                *known = look;
+                known.clone_from(look);
             }
             return handle.clone();
         }
         let handle = materials.add(StandardMaterial { base_color: color, perceptual_roughness: roughness, ..StandardMaterial::default() });
-        self.0.insert(name.to_owned(), (look, handle.clone()));
+        self.0.insert(name.to_owned(), (look.clone(), handle.clone()));
         handle
     }
 }
@@ -222,6 +230,8 @@ impl Plugin for HumanPlugin {
                     // A new figure is shown between a clip's pose and the bones that are written from it.
                     .after(AnimSystems::Evaluate)
                     .before(AnimSystems::Apply)
+                    // A new mesh has its skin in the frame it is shown.
+                    .before(SkinSystems)
                     .before(TransformSystems::Propagate),
             );
     }
@@ -265,7 +275,12 @@ fn build(
                             warn!("{line}");
                         }
                     }
-                    let parts = made.parts.into_iter().map(|p| (meshes.add(p.mesh), surfaces.get(&p.surface, p.look, &mut materials), p.live)).collect();
+                    let parts = made.parts.into_iter().map(|p| ReadyPart {
+                        mesh: meshes.add(p.mesh),
+                        material: surfaces.get(&p.surface, &p.look, &mut materials),
+                        light: p.look.light,
+                        live: p.live,
+                    }).collect();
                     // The first figure has none to take the place of.
                     let wait = if b.root.is_some() { SETTLE_FRAMES } else { 0 };
                     let bindposes = bindposes.add(made.bindposes);
@@ -343,7 +358,7 @@ fn show(
     for old in body.parts.drain(..) {
         commands.entity(old.entity).try_despawn();
     }
-    for (mesh, material, live) in parts {
+    for ReadyPart { mesh, material, light, live } in parts {
         let mut e = commands.spawn((
             Mesh3d(mesh),
             MeshMaterial3d(material),
@@ -356,6 +371,9 @@ fn show(
         ));
         if let Some(layers) = layers {
             e.insert(layers.clone());
+        }
+        if let Some(light) = light {
+            e.insert(BodyPart(light));
         }
         if !live.is_empty() {
             e.insert(MeshMorphWeights::Value { weights: weights(human, &live).collect() });

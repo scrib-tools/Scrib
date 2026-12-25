@@ -243,6 +243,10 @@ set-feature-water-shafts = Underwater light rays
 set-feature-water-shafts-desc = Beams of sunlight when you dive.
 set-feature-water-lens = Water drops on screen
 set-feature-water-lens-desc = For a few seconds after you come up from the water.
+set-skin = Skin
+set-skin-natural = Natural
+set-skin-painted = Painted
+set-skin-desc = Painted has a warmer glow on skin and brighter eyes.
 
 set-page-graphics = Graphics
 set-graphics-preset = Quality
