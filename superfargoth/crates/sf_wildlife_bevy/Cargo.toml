@@ -22,9 +22,18 @@ bevy_pbr.workspace = true
 bevy_shape.workspace = true
 bevy_time = { workspace = true, features = ["std"] }
 bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
+# Whom an animal bites, and whether they dodge.
+sf_action.workspace = true
+sf_action_bevy.workspace = true
+sf_combat.workspace = true
+sf_combat_bevy.workspace = true
 sf_coords.workspace = true
 # The game's clock: awake when, thirsty after how long.
 sf_ids = { workspace = true, features = ["bevy"] }
+# `Blow`: every fighter's swings and shots, which hunt animals.
+sf_interaction_bevy.workspace = true
+# `sf/wildlife`: who is missing from the herds.
+sf_save_bevy.workspace = true
 # A test level's land and water under its animals (`level.rs`).
 sf_level.workspace = true
 sf_tunables_bevy.workspace = true

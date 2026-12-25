@@ -371,6 +371,7 @@ GLARE-1 | dropped: the owner kept today's look (2026-12-25) | [rendering](visual
 LEAF-1 | awaiting owner | [rendering](visual-checks/rendering.md) | Leaves and needles fall from the trees round a glade: how they fall and lie, a gust, calm air, seasons (scene level-fall-leaves, 2026-12-25)
 RIDE-1 | awaiting owner | [interaction](visual-checks/interaction.md) | Riding a plain block animal: on and off, gaits, a ditch to jump, an edge it refuses (scene level-ride, 2026-12-25)
 WILD-1 | awaiting owner | [rendering](visual-checks/rendering.md) | Wild animals round a pond as plain blocks: they wander, drink, flee from the player and the hunter (scene level-wildlife, 2026-12-25)
+WILD-2 | awaiting owner | [rendering](visual-checks/rendering.md) | Big animals warn, then charge; hunters kill and eat; a thinned herd stays small for three days (scene level-wildlife, 2026-12-25)
 HUM-1 | awaiting owner | [characters](visual-checks/characters.md) | The adjustable human: three figures of square tubes, sliders for legs, weight, jaw and mouth (scene level-human, 2026-12-25)
 HUM-3 | awaiting owner | [characters](visual-checks/characters.md) | Two made-up peoples, three persons of each, with their build and skin; the panel picks people and person (scene level-human-races, 2026-12-25)
 HUM-2 | awaiting owner | [characters](visual-checks/characters.md) | Clothes, a cuirass and hair on the adjustable human follow its body; on and off on the panel (scene level-human, 2026-12-25)
