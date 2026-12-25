@@ -803,7 +803,7 @@ mod bake {
     use sf_bake::{BakeError, Baker, Digest, Input, Inputs, ProductKey, RunCx, Step, Store};
     use sf_model::{CookSettings, LodPolicy, MeshData, Model, Node};
 
-    use crate::steps::{COLLISION_COOK, CollisionCookStep, CollisionRules, CollisionSettings};
+    use crate::steps::{COLLISION_COOK, COLLISION_SURFACE, CollisionCookStep, CollisionRules, CollisionSettings};
     use crate::*;
 
     #[derive(Default)]
@@ -869,7 +869,7 @@ mod bake {
         let mut node = Node::new("slab");
         node.mesh = Some(0);
         node.lod = LodPolicy::Simplify;
-        let material = sf_model::Material { name: "stone".into(), ..sf_model::Material::default() };
+        let material = sf_model::Material { name: "stone".into(), base_color_texture: Some("textures/tx_zorp.dds".into()), ..sf_model::Material::default() };
         Model { nodes: vec![node], meshes: vec![mesh], materials: vec![material] }
     }
 
@@ -908,10 +908,17 @@ mod bake {
         let hit = w.probe_one(ProbeQuery::down(sf_coords::WorldPos::ORIGIN.offset(glam::Vec3::new(0.3, 2.0, -0.2)), 5.0)).unwrap();
         assert!((hit.distance - 1.5).abs() < 0.01, "{hit:?}");
 
+        // Its sheet, a product of its own: the texture of every triangle.
+        let named = ProductKey::new(COLLISION_SURFACE, "props/slab.glb");
+        let sheet_of = |baker: &Baker| SurfaceSheet::from_bytes(&baker.store().get(&baker.product(&named).unwrap()).unwrap()).unwrap();
+        let sheet = sheet_of(&baker);
+        assert!(sheet.fits(&mesh) && sheet.unnamed() == 0);
+        assert_eq!(sheet.names, ["tx_zorp"]);
+
         // A warm session builds nothing; skipped models give empty collision.
         let again = session();
-        assert_eq!(again.bake(std::slice::from_ref(&key)).failures().count(), 0);
-        assert_eq!(again.step_stats()[COLLISION_COOK].built, 0);
+        assert_eq!(again.bake(&[key.clone(), named.clone()]).failures().count(), 0);
+        assert_eq!([COLLISION_COOK, COLLISION_SURFACE].map(|s| again.step_stats()[s].built), [0, 0]);
         let anim = ProductKey::new(COLLISION_COOK, "props/anim.glb");
         let empty = CollisionMesh::from_bytes(&again.store().get(&again.product(&anim).unwrap()).unwrap()).unwrap();
         assert!(empty.is_empty());
@@ -924,6 +931,7 @@ mod bake {
         let third = session();
         let got = CollisionMesh::from_bytes(&third.store().get(&third.product(&key).unwrap()).unwrap()).unwrap();
         assert_eq!(got, authored);
+        assert!(!sheet_of(&third).fits(&got), "the sheet is of the mesh the mod replaced");
     }
 }
 

@@ -332,7 +332,7 @@ Rules for every slice below: one deliverable plus its test; one build agent at a
   only / both (the player's case), median + p99 + hitches per minute, against the 0.8 ms budget.
 - **GC-4** streaming over the walk (tile blocks with the terrain rings), hitch check on the Seyda Neen → Balmora walk.
 - **GC-5** explicit placements from mods (adapter), priority vs procedural.
-- **GC-6** worldgen hook (WG-N3): rule table reads material fields on a generated world.
+- **GC-6** worldgen hook (WG-N3): rule table reads material fields on a generated world. Built 2026-12-25, unseen: `sf_worldgen::world::cover` (one file per world), `TerrainGround::with_fields`; rocks are no exclusions yet.
 - **GC-W1** (owner 2026-11-24: on the plan, much later) groundcover reads the snow/ash cover: plants shrink and hide
   by how far they stick out of the cover (it raises the terrain up to ~0.45 m, `surface-weather.md` SW-5c), the part
   above it frosted (snow) or greyed (ash), live as the weather changes; where a snow print exists the readers hold

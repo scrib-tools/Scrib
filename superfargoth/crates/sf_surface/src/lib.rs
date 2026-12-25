@@ -3,6 +3,7 @@
 //! - **State** ([`SurfaceState`]): wetness and puddle fill per climate ([`ClimateSurface`],
 //!   indexed by `sf_weather`'s [`ClimateIx`]); snow and ash cover per 32 m cell
 //!   ([`CellSurface`], sparse: only non-zero cells, per worldspace). All in `[0, 1]`.
+//!   Where weather drifts, the ground its rain has wetted comes on top ([`Rained`], not saved).
 //! - **Stepping** ([`advance`]): fixed steps of `step_h` game hours (10 game minutes) on a grid
 //!   anchored at game hour 0, so how the clock is split into calls never changes the result;
 //!   a long jump (rest, wait, load) runs as many steps, capped at `catch_up_h`. Each step reads
@@ -29,6 +30,7 @@ mod grid;
 pub mod kickup;
 pub mod layer;
 pub mod probe;
+mod rained;
 mod save;
 pub mod trail;
 pub mod view;
@@ -38,9 +40,10 @@ use std::collections::HashMap;
 use glam::{DVec2, IVec2};
 use serde::{Deserialize, Serialize};
 use sf_records::RecordId;
-use sf_weather::{ClimateIx, ClimateRaster, PRECIP, SurfaceRates, WeatherBook, WeatherState};
+use sf_weather::{ClimateIx, ClimateRaster, LivePatch, PRECIP, Site, SurfaceRates, WeatherBook, WeatherState};
 
 pub use grid::{CELL_M, CellGrid, SNOW_LINE_BLEND_M, SiteEntry, cell_of, smoothstep};
+pub use rained::Rained;
 pub use save::{QUANTUM, SavedCell, SavedCells, SurfaceSave};
 pub use sf_weather;
 
@@ -99,6 +102,12 @@ impl Default for SurfaceTuning {
 }
 
 impl SurfaceTuning {
+    /// How long a loaded game looks back for rain that drifted by, game hours: twice what a full puddle takes to dry, as
+    /// a preset may dry slower than `dry_h`.
+    pub fn rain_memory_h(&self) -> f64 {
+        2.0 * f64::from(self.dry_h / self.puddle_dry_mult.max(1e-3))
+    }
+
     /// The drying rate per hour under `rates`: none while water falls, else the blended presets'
     /// rate, else `1 / dry_h`.
     pub fn drying(&self, rates: &SurfaceRates) -> f32 {
@@ -172,11 +181,13 @@ pub struct SurfaceState {
     pub climates: Vec<ClimateSurface>,
     /// Per worldspace, the non-zero 32 m cells ([`cell_of`]). No empty inner maps.
     pub cells: HashMap<Worldspace, HashMap<IVec2, CellSurface>>,
+    /// Where drifting rain has wetted the world the player is in.
+    pub rained: Rained,
 }
 
 impl Default for SurfaceState {
     fn default() -> Self {
-        Self { t_h: f64::NEG_INFINITY, climates: Vec::new(), cells: HashMap::new() }
+        Self { t_h: f64::NEG_INFINITY, climates: Vec::new(), cells: HashMap::new(), rained: Rained::default() }
     }
 }
 
@@ -235,6 +246,7 @@ impl SurfaceState {
     pub fn clear(&mut self) {
         self.climates.iter_mut().for_each(|c| *c = ClimateSurface::default());
         self.cells.clear();
+        self.rained.dry();
     }
 }
 
@@ -244,6 +256,15 @@ pub trait RateSource {
     fn climate_count(&self) -> usize;
     /// The climate's rates (per game hour) at game hour `t_h`.
     fn rates(&self, climate: ClimateIx, t_h: f64) -> SurfaceRates;
+    /// The patches of drifting weather at `t_h` that bring rain, snow or ash.
+    fn patches(&self, _t_h: f64) -> Vec<LivePatch> {
+        Vec::new()
+    }
+    /// The climates of a place at world X, Z `at` with the patches `live` over them, and the share of the precipitation
+    /// each has. Rows that are no climates of the place have their rates from [`Self::rates`] too.
+    fn under_patches(&self, climates: &[(ClimateIx, f32)], _live: &[LivePatch], _at: DVec2, _t_h: f64) -> Site {
+        Site::from_slice(climates)
+    }
 }
 
 /// The weather's rates: each preset's [`SurfaceRates`] weighted by its precipitation channel
@@ -272,12 +293,21 @@ impl RateSource for WeatherRates<'_> {
         }
         r
     }
+
+    fn patches(&self, t_h: f64) -> Vec<LivePatch> {
+        self.state.rain_patches(self.book, t_h)
+    }
+
+    fn under_patches(&self, climates: &[(ClimateIx, f32)], live: &[LivePatch], at: DVec2, t_h: f64) -> Site {
+        self.state.precipitation_shares(self.book, climates, live, at, t_h)
+    }
 }
 
 /// Steps `state` to game hour `to_h` (surface-weather.md "Step"): every step of the grid
 /// `k · step_h` in `(t_h, to_h]`, at most `catch_up_h` of them; `grids` are the worldspaces
 /// whose cells step (others keep their cover until their grid is back). A clock that went
-/// back re-anchors the time without stepping. Returns the steps taken.
+/// back re-anchors the time without stepping. The first grid's world is the one that drifting rain wets; entering it
+/// steps the rain of the last hours first. Returns the steps taken.
 #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss, reason = "step indices of game hours stay far below 2^52")]
 pub fn advance(state: &mut SurfaceState, to_h: f64, rates: &dyn RateSource, grids: &[&CellGrid], tuning: &SurfaceTuning) -> u32 {
     let step = tuning.step_h.max(1e-6);
@@ -285,14 +315,18 @@ pub fn advance(state: &mut SurfaceState, to_h: f64, rates: &dyn RateSource, grid
     let max_steps = ((tuning.catch_up_h / step).round() as i64).max(1);
     let first = if state.started() {
         let done = (state.t_h / step).round() as i64;
+        let caught_up = grids.first().map_or(0, |g| rain_again(state, done, rates, g, tuning));
         if last <= done {
             if last < done {
                 state.t_h = last as f64 * step;
             }
-            return 0;
+            return caught_up;
         }
         done + 1
     } else {
+        if let Some(g) = grids.first() {
+            state.rained.enter(g);
+        }
         last - max_steps + 1
     };
     let first = first.max(last - max_steps + 1);
@@ -307,24 +341,56 @@ pub fn advance(state: &mut SurfaceState, to_h: f64, rates: &dyn RateSource, grid
         for (i, ri) in r.iter_mut().enumerate() {
             *ri = rates.rates(ClimateIx(u32::try_from(i).expect("climate index fits u32")), mid);
         }
-        step_climates(&mut state.climates, &r, dt, tuning);
-        for g in grids {
-            step_cells(&mut state.cells, g, &r, dt, tuning);
+        for (i, g) in grids.iter().enumerate() {
+            let falls = if i == 0 { rained::falls(g, rates, mid) } else { rained::Falls::default() };
+            if i == 0 {
+                let climates = &state.climates;
+                state.rained.step(g, &falls, &r, |ix| site_wetness(climates, g.site(ix)), dt, tuning);
+            }
+            step_cells(&mut state.cells, g, &r, &falls, dt, tuning);
         }
+        step_climates(&mut state.climates, &r, dt, tuning);
     }
     state.t_h = last as f64 * step;
     u32::try_from(last - first + 1).unwrap_or(u32::MAX)
 }
 
+/// Steps the drifting rain of the hours before step `done` over `grid`, once per world and loaded state. Returns the
+/// steps it took to find some.
+#[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+fn rain_again(state: &mut SurfaceState, done: i64, rates: &dyn RateSource, grid: &CellGrid, tuning: &SurfaceTuning) -> u32 {
+    if state.rained.holds(grid.worldspace()) {
+        return 0;
+    }
+    state.rained.enter(grid);
+    let step = tuning.step_h.max(1e-6);
+    let steps = (tuning.rain_memory_h().max(0.0) / step).round() as i64;
+    let mut r = vec![SurfaceRates::default(); rates.climate_count()];
+    for k in done - steps + 1..=done {
+        let mid = (k as f64 - 0.5) * step;
+        for (i, ri) in r.iter_mut().enumerate() {
+            *ri = rates.rates(ClimateIx(u32::try_from(i).expect("climate index fits u32")), mid);
+        }
+        let falls = rained::falls(grid, rates, mid);
+        state.rained.step(grid, &falls, &r, |_| ClimateSurface::default(), step as f32, tuning);
+    }
+    if state.rained.is_empty() { 0 } else { u32::try_from(steps).unwrap_or(u32::MAX) }
+}
+
+/// The climates' wetness over a cell's site.
+fn site_wetness(climates: &[ClimateSurface], site: &[SiteEntry]) -> ClimateSurface {
+    let mut out = ClimateSurface::default();
+    for e in site {
+        let c = climates.get(e.climate.0 as usize).copied().unwrap_or_default();
+        out.wet += c.wet * e.weight;
+        out.puddle += c.puddle * e.weight;
+    }
+    out
+}
+
 fn step_climates(climates: &mut [ClimateSurface], rates: &[SurfaceRates], dt: f32, t: &SurfaceTuning) {
     for (c, r) in climates.iter_mut().zip(rates) {
-        let d = t.drying(r);
-        c.wet = unit(c.wet + (r.wet - d) * dt);
-        c.puddle = unit(if r.puddle > 0.0 && c.wet >= t.puddle_from_wet {
-            c.puddle + r.puddle * dt
-        } else {
-            c.puddle - t.puddle_dry_mult * d * dt
-        });
+        c.step(r, dt, t);
     }
 }
 
@@ -345,9 +411,25 @@ fn falls(r: &SurfaceRates) -> bool {
     r.snow > 0.0 || r.ash > 0.0
 }
 
-fn step_cells(cells: &mut HashMap<Worldspace, HashMap<IVec2, CellSurface>>, grid: &CellGrid, r: &[SurfaceRates], dt: f32, t: &SurfaceTuning) {
+fn fall_on_cover(s: &mut CellSurface, b: &grid::CellRates, dt: f32, t: &SurfaceTuning) {
+    s.snow = cover(s.snow, b.snow, t.snow_melt_mult, b.drying, t.snow_wash * b.rain, dt);
+    s.ash = cover(s.ash, b.ash, t.ash_clear_mult, b.drying, t.ash_wash * b.rain, dt);
+}
+
+fn step_cells(cells: &mut HashMap<Worldspace, HashMap<IVec2, CellSurface>>, grid: &CellGrid, r: &[SurfaceRates], falls_on: &rained::Falls, dt: f32, t: &SurfaceTuning) {
     let falling = |c: ClimateIx| r.get(c.0 as usize).is_some_and(falls);
     let mut map = cells.remove(grid.worldspace()).unwrap_or_default();
+    // Cells only a patch covers this step.
+    let patch_covers = |cell: IVec2| falls_on.covers && falls_on.at(cell).is_some_and(|f| f.covers());
+    if falls_on.covers {
+        for ix in 0..grid.len() {
+            let (cell, site) = (grid.cell(ix), grid.site(ix));
+            if patch_covers(cell) && !site.iter().any(|e| falling(e.climate)) {
+                let b = grid::blend(site, r, falls_on.at(cell).as_ref(), t);
+                fall_on_cover(map.entry(cell).or_default(), &b, dt, t);
+            }
+        }
+    }
     // Cells some climate covers this step; each once, by the first such climate of its site.
     for (ci, rc) in r.iter().enumerate() {
         if !falls(rc) {
@@ -361,10 +443,8 @@ fn step_cells(cells: &mut HashMap<Worldspace, HashMap<IVec2, CellSurface>>, grid
                 continue;
             }
             let cell = grid.cell(ix);
-            let b = grid::blend(site, r, t);
-            let s = map.entry(cell).or_default();
-            s.snow = cover(s.snow, b.snow, t.snow_melt_mult, b.drying, t.snow_wash * b.rain, dt);
-            s.ash = cover(s.ash, b.ash, t.ash_clear_mult, b.drying, t.ash_wash * b.rain, dt);
+            let b = grid::blend(site, r, falls_on.at(cell).as_ref(), t);
+            fall_on_cover(map.entry(cell).or_default(), &b, dt, t);
         }
     }
     // The rest decay (and rain washes them).
@@ -373,10 +453,10 @@ fn step_cells(cells: &mut HashMap<Worldspace, HashMap<IVec2, CellSurface>>, grid
         let (d, rain) = match grid.index(*cell) {
             Some(ix) => {
                 let site = grid.site(ix);
-                if site.iter().any(|e| falling(e.climate)) {
+                if patch_covers(*cell) || site.iter().any(|e| falling(e.climate)) {
                     continue;
                 }
-                let b = grid::blend(site, r, t);
+                let b = grid::blend(site, r, falls_on.at(*cell).as_ref(), t);
                 (b.drying, b.rain)
             }
             None => (bare, 0.0),
@@ -411,19 +491,18 @@ impl SurfaceSample {
 }
 
 /// The surface at world X, Z `p` of worldspace `ws`: wetness and puddles blended over the
-/// climates of `raster.site_at(p)`, cover from `p`'s 32 m cell (no filtering: the GPU texture
+/// climates of `raster.site_at(p)`, or what drifting rain left in `p`'s 32 m cell where that is wetter; cover from `p`'s 32 m cell (no filtering: the GPU texture
 /// filters its own copy).
 pub fn sample(state: &SurfaceState, raster: &ClimateRaster, ws: &Worldspace, p: DVec2) -> SurfaceSample {
-    let mut out = SurfaceSample::default();
+    let mut base = ClimateSurface::default();
     for (c, w) in raster.site_at(p) {
         let s = state.climate(c);
-        out.wet += s.wet * w;
-        out.puddle += s.puddle * w;
+        base.wet += s.wet * w;
+        base.puddle += s.puddle * w;
     }
+    let ground = state.rained.over(ws, cell_of(p), base);
     let cell = state.cell(ws, cell_of(p));
-    out.snow = cell.snow;
-    out.ash = cell.ash;
-    out
+    SurfaceSample { wet: ground.wet, puddle: ground.puddle, snow: cell.snow, ash: cell.ash }
 }
 
 #[cfg(test)]
@@ -442,3 +521,5 @@ mod kickup_tests;
 mod raise_tests;
 #[cfg(test)]
 mod probe_tests;
+#[cfg(test)]
+mod rained_tests;

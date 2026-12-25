@@ -47,6 +47,7 @@ pub mod greeting;
 pub mod hidden;
 pub mod head_track;
 pub mod item_surfaces;
+pub mod texture_surfaces;
 pub mod labels;
 pub mod lamp_round;
 pub mod link_cross;

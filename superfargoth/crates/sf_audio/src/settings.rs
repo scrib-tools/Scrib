@@ -1,6 +1,6 @@
-//! What the host binds: the tunables of the music, the scripts' sounds and the impacts.
+//! What the host binds: the tunables of the music, the scripts' sounds, the impacts and the flights.
 
-use sf_tunables::{AnyDef, Def, Source, Unit, def};
+use sf_tunables::{AnyDef, Def, Net, Source, Unit, def};
 
 /// `audio.music.battle`: the switch of the moods of a fight and of the player's death.
 pub const MUSIC_BATTLE: Def<bool> = def!(bool "audio.music.battle" = false)
@@ -92,6 +92,14 @@ pub const IMPACT_MAX_PER_TICK: Def<i64> = def!(int "audio.impact.max_per_tick" =
     .help("Hit sounds that start in one frame at most, the loudest first")
     .source(Source::Guess);
 
+/// `audio.flight.max_loops`: how many projectiles are heard flying at once.
+pub const FLIGHT_MAX_LOOPS: Def<u32> = def!(count "audio.flight.max_loops" = 12)
+    .range(0, 64)
+    .unit(Unit::Count)
+    .help("Projectiles heard as they fly, at most: those nearest to the listener (0: none)")
+    .net(Net::Presentation)
+    .source(Source::Guess);
+
 /// This crate's tunables, for the plugin and the game's catalog.
 pub const TUNABLES: &[&dyn AnyDef] = &[
     &MUSIC_BATTLE,
@@ -115,4 +123,5 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &IMPACT_SLIDE_MIN_LEVEL,
     &IMPACT_SLIDE_HOLD_S,
     &IMPACT_SLIDE_FADE_S,
+    &FLIGHT_MAX_LOOPS,
 ];
