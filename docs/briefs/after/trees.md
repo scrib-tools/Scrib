@@ -1,5 +1,7 @@
 # Trees that look the same near and far: state (branch `claude/after-trees`, after version 1)
 
+**For the owner:** scene `level-forest`, camera `glade` or `wood`, panel with Insert: switch the five tree rows off and on. Do near and far trees look alike, change over without a jump, sway in the wind and get wet together?
+
 The order: `people.md` on `claude/orders`, "AFTER V1". Spec: `superfargoth/docs/specs/big-world-rendering.md`; tried and measured: `docs/ledger/bigworld.md`.
 The branch holds `main` 238dcb31e (batch 18) since 25 December, 10:00 Bangkok; the climb lane's near trees (#35) came with it. **CI never ran on it.**
 
