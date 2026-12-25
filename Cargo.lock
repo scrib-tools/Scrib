@@ -9609,6 +9609,7 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "glam 0.33.12",
+ "parry3d",
  "postcard",
  "ron",
  "serde",
