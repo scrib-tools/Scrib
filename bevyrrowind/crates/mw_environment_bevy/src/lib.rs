@@ -20,6 +20,7 @@ pub mod water_fx;
 pub mod water_network;
 pub mod weather;
 pub mod weather_reload;
+pub mod world_climates;
 pub mod worldgen_water;
 #[cfg(test)]
 mod counts;

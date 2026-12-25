@@ -765,3 +765,8 @@ speed, gustiness, direction, back to the level's own. Proof: `level/cloth_tests.
 Scene `level-heat-haze` (`levels/heat-haze.ron` + `.kit.ron`): four plumes before a barred wall, a post before the largest, a 30 m hot slab
 seen at a flat angle; `heat.enabled` on. `level/heat.rs`, for any level with the word `heat`: a `HeatSource` at each place. The kinds of hot
 air are `records/heat.ron`, live in a dev build. Panel: on / off, camera, strength, speed. Proof: `level/heat_tests.rs`.
+
+## Sun glare level (2026-12-25; awaiting owner, GLARE-1)
+
+Scene `level-sun-glare` (`levels/sun-glare.ron` + `.kit.ron`): the sun of 19:00 behind a bare tree, on a roof's ridge, between pillars, behind a
+wall; `sky.sun_glare.enabled` on. Panel: on / off, camera, strength, reach, time to follow. Proof: `level/sun_glare_tests.rs`.
