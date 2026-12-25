@@ -219,3 +219,20 @@ fn every_effect_a_shipped_splash_names_is_shipped() {
         }
     }
 }
+
+/// What a kind of tree sheds is a file: taken at the start and at a reload, one that names no effect is refused.
+#[test]
+fn what_a_tree_sheds_is_a_file() {
+    use sf_fx_bevy::sf_fx::{SHED_KIND, Sheds};
+    let file = |effect: &str, per_s: f32| {
+        let puff = self::effect("1.0, 2.0");
+        with(&format!("{}, define(kind: \"{SHED_KIND}\", id: \"made_up_tree\", value: (effect: \"{effect}\", per_s: {per_s:?}))]", puff.strip_suffix(']').expect("a list")))
+    };
+    let per_s = |app: &App| app.world().resource::<Sheds>().get(&RecordId::new("made_up_tree")).map(|k| (k.shed.per_s, k.rate_per_s));
+    let mut app = game(Some(Arc::new(file("made_up_puff", 2.0))));
+    assert_eq!(per_s(&app), Some((2.0, 10.0)));
+    reloaded(&mut app, file("made_up_puff", 3.0), Vec::new());
+    assert_eq!(per_s(&app), Some((3.0, 10.0)));
+    reloaded(&mut app, file("no_such_effect", 4.0), Vec::new());
+    assert_eq!(per_s(&app), Some((3.0, 10.0)), "the last good one stays");
+}

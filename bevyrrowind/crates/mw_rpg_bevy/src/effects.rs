@@ -39,7 +39,7 @@ use mw_game_core::player::PlayerCharacter;
 use sf_character_bevy::CharacterPlacement;
 use sf_effects_bevy::sf_effects::{
     EffectCtx, EffectDef, EffectEnv, EffectEvent, EffectOp, EffectOut, EffectRules, EffectTable, EffectsSave,
-    GameMinutes, Limits, MagicTables, SourceDef, SourceTable, WorldRules, refuse_rings,
+    GameMinutes, Limits, MagicTables, SourceClass, SourceDef, SourceTable, SpellData, Words, WorldRules, compile, refuse_rings,
 };
 use sf_effects_bevy::{
     EffectClock, EffectIds, EffectRulesRes, EffectSystems, EffectTableRes, Effects, LoadTables,
@@ -74,13 +74,35 @@ pub struct MwEffectGmstRes(pub MwEffectGmst);
 /// What [`SourceTableRes`] is made of: the content's own spells, those made of words ([`read_words`]), and the ones made in
 /// play ([`show_made_spells`]).
 #[derive(Resource)]
-struct ContentSources {
+pub(crate) struct ContentSources {
     own: Arc<SourceTable>,
     /// `own` and the spells made of words.
     all: Arc<SourceTable>,
     made: Vec<SourceDef>,
+    /// The sentences the player made: compiled as the table is built, so that a changed word changes them.
+    made_of_words: Vec<(RecordId, SpellData)>,
     /// What the words were read from last.
     words: Option<(Limits, MagicTables)>,
+}
+
+impl ContentSources {
+    /// The words of the content.
+    pub(crate) fn words(&self) -> Option<&Words> {
+        self.words.as_ref().map(|(_, magic)| &magic.words)
+    }
+
+    /// The sources of what the player made of words. One the words no longer give stays, with nothing in it: the book would drop a
+    /// spell without a source, and the word may come back.
+    fn compiled(&self, effects: &EffectTable) -> Vec<SourceDef> {
+        let Some((limits, magic)) = &self.words else { return Vec::new() };
+        let sources = |(id, spell): &(RecordId, SpellData)| {
+            compile(id, spell, &magic.words, effects, limits).unwrap_or_else(|e| {
+                warn!("magic: made in play: {e}");
+                vec![SourceDef::new(id.as_str(), SourceClass::Cast, <_>::default())]
+            })
+        };
+        self.made_of_words.iter().flat_map(sources).collect()
+    }
 }
 
 /// Re-registered modifiers: `(owner, op, cause)`.
@@ -119,7 +141,7 @@ pub fn add(app: &mut App, db: &RecordDb) {
     crate::worn::add(app, db, &fx, gmst);
     let sources = Arc::new(sources);
     app.insert_resource(EffectTableRes(Arc::new(fx.table().clone())))
-        .insert_resource(ContentSources { own: sources.clone(), all: sources.clone(), made: Vec::new(), words: None })
+        .insert_resource(ContentSources { own: sources.clone(), all: sources.clone(), made: Vec::new(), made_of_words: Vec::new(), words: None })
         .insert_resource(SourceTableRes(sources))
         .insert_resource(MwEffectsRes(Arc::new(fx)))
         .insert_resource(MwEffectGmstRes(gmst))
@@ -150,6 +172,8 @@ fn read_words(world: &mut World) {
     let (mut magic, mut issues) = MagicTables::build(&db, &stats, &limits);
     let own = content.own.clone();
     issues.extend(magic.refuse_taken(&db, |key| fx.table().get(key).is_some(), |id| own.get(id).is_some()));
+    // The records hold what the player made too; that is `show_made_spells`' to say.
+    magic.sources.retain(|s| content.made_of_words.iter().all(|(id, _)| s.id.as_str().strip_prefix(id.as_str()).is_none_or(|rest| !rest.is_empty() && !rest.starts_with('/'))));
     let same = content.words.as_ref().map_or(magic == MagicTables::default(), |(_, was)| *was == magic);
     let defs: Vec<EffectDef> = fx.table().defs().map(|(_, d)| d.clone()).chain(magic.effects.iter().cloned()).collect();
     let mut all: Vec<SourceDef> = own.defs().iter().chain(&magic.sources).cloned().collect();
@@ -182,11 +206,13 @@ fn read_words(world: &mut World) {
 /// [`SourceTableRes`] from [`ContentSources`]: a spell made in play stands ahead of a content one of the same id.
 fn show_sources(world: &mut World) {
     let Some(content) = world.get_resource::<ContentSources>() else { return };
-    let sources = if content.made.is_empty() {
+    let of_words = world.get_resource::<EffectTableRes>().map(|t| content.compiled(&t.0)).unwrap_or_default();
+    let made: Vec<&SourceDef> = content.made.iter().chain(&of_words).collect();
+    let sources = if made.is_empty() {
         content.all.clone()
     } else {
-        let theirs = content.all.defs().iter().filter(|d| content.made.iter().all(|m| m.id != d.id));
-        match SourceTable::new(theirs.chain(&content.made).cloned().collect()) {
+        let theirs = content.all.defs().iter().filter(|d| made.iter().all(|m| m.id != d.id));
+        match SourceTable::new(theirs.chain(made.iter().copied()).cloned().collect()) {
             Ok(table) => Arc::new(table),
             Err(e) => {
                 error!("the spells made in play are no sources: {e:?}");
@@ -203,7 +229,7 @@ fn show_sources(world: &mut World) {
 /// is empty, `created.rs`), ahead of a content spell of the same id. Built whole each time, so that a load leaves none of
 /// the last game's behind. Called by [`crate::created`] as it hands out the records: on a load that is before the
 /// characters, whose book drops a spell the table lacks (`sf_effects::save`).
-pub(crate) fn show_made_spells(world: &mut World, made: &[(RecordId, Spell)]) {
+pub(crate) fn show_made_spells(world: &mut World, made: &[(RecordId, Spell)], of_words: Vec<(RecordId, SpellData)>) {
     let (Some(fx), Some(gmst)) = (world.get_resource::<MwEffectsRes>(), world.get_resource::<MwEffectGmstRes>()) else { return };
     let mut defs = Vec::new();
     for (id, spell) in made {
@@ -215,7 +241,7 @@ pub(crate) fn show_made_spells(world: &mut World, made: &[(RecordId, Spell)]) {
         defs.push(source.source_def(&fx.0));
     }
     let Some(mut content) = world.get_resource_mut::<ContentSources>() else { return };
-    content.made = defs;
+    (content.made, content.made_of_words) = (defs, of_words);
     show_sources(world);
 }
 

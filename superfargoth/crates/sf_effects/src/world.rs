@@ -7,6 +7,8 @@
 //!   had before; then all they take ends, then all they give starts. So the order of the records does not matter.
 //! - **Spreading** is no rule: a state gives off tags ([`GivesOff`]), and those meet whoever stands near.
 //! - **Harm** is the effect layer's: a state releases a source on the character that carries it ([`Pulse`]).
+//! - **Made of** ([`ThingData`], `sf.effects.thing`): which tags a usable object has that nobody gave any, by its material and
+//!   by being a lamp ([`WorldRules::made_of`]).
 //! - **Things** (fire-and-things.md): a state wears its thing down ([`Harms`]), is a lamp's light ([`StateData::lamp`]) and
 //!   gets out when the thing breaks ([`Spills`]). What that does to an object is the host's.
 //!
@@ -25,6 +27,8 @@ use crate::ActorRef;
 pub const STATE_RECORD: &str = "sf.effects.state";
 /// The record kind of [`ReactionData`].
 pub const REACTION_RECORD: &str = "sf.effects.reaction";
+/// The record kind of [`ThingData`].
+pub const THING_RECORD: &str = "sf.effects.thing";
 /// The tag with a meaning in code: the ground where something strikes is a carrier of this one tag.
 pub const GROUND: &str = "place.ground";
 /// The salt of a pulse's rolls.
@@ -142,6 +146,19 @@ pub struct ReactionData {
     pub gives: Option<String>,
 }
 
+/// What a usable object is to the reactions, by what its own def says. Every record that fits gives its tags.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ThingData {
+    /// The material of its def (`wood`); none: any, and also none.
+    #[serde(default)]
+    pub material: Option<String>,
+    /// Only what is a lamp.
+    #[serde(default)]
+    pub lamp: bool,
+    pub tags: Vec<Tag>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 struct State {
     id: RecordId,
@@ -161,6 +178,7 @@ pub struct WorldRules {
     /// By id.
     states: Vec<State>,
     reactions: Vec<Reaction>,
+    things: Vec<ThingData>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -259,7 +277,19 @@ impl WorldRules {
                 Err(message) => issues.push(issue::<ReactionData>(db, REACTION_RECORD, id, message)),
             }
         }
-        (Self { states, reactions }, issues)
+        let mut things = Vec::new();
+        for (id, data) in db.iter::<ThingData>() {
+            let wrong = if data.tags.is_empty() {
+                "tags: names none, so it does nothing"
+            } else if data.material.is_none() && !data.lamp {
+                "fits every object: name a material, or lamp: true"
+            } else {
+                things.push(data.clone());
+                continue;
+            };
+            issues.push(issue::<ThingData>(db, THING_RECORD, id, wrong.to_owned()));
+        }
+        (Self { states, reactions, things }, issues)
     }
 
     /// The state at `place`.
@@ -283,6 +313,16 @@ impl WorldRules {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.reactions.is_empty()
+    }
+
+    /// The tags of an object nobody gave any: `material` says whether its def has the material of that name. None: it does
+    /// not react.
+    pub fn made_of(&self, material: impl Fn(&str) -> bool, lamp: bool) -> Vec<Tag> {
+        let fits = |t: &&ThingData| (lamp || !t.lamp) && t.material.as_deref().is_none_or(&material);
+        let mut own: Vec<Tag> = self.things.iter().filter(fits).flat_map(|t| t.tags.iter().cloned()).collect();
+        own.sort_unstable();
+        own.dedup();
+        own
     }
 
     /// Something that is `own`, at rest.

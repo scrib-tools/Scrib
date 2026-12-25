@@ -1,0 +1,6 @@
+// What one can do with a mount (superfargoth mounts.md): a def `mount/<kind>` for each kind of `framework/mounts/mounts.toml`. Its
+// name on the prompt: `object-mount-<kind>` in `l10n/en/bevyrrowind.ftl`. `ridden`: somebody is on it already.
+[
+  define(kind: "sf.interact.verb", id: "ride", value: (label: "Ride", priority: 1)),
+  define(kind: "sf.interact.def", id: "mount/strider", value: (verbs: { "ride": Some((requires: Some((none: ["ridden"])))) })),
+]

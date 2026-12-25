@@ -26,6 +26,7 @@ use serde::{Deserialize, Serialize};
 
 mod body_part;
 mod cloth;
+mod cover;
 mod descent;
 #[cfg(test)]
 mod descent_tests;
@@ -41,6 +42,7 @@ mod land_tests;
 mod lights;
 mod mesh;
 mod movers;
+mod prints;
 mod repeat;
 #[cfg(test)]
 mod repeat_tests;
@@ -52,6 +54,7 @@ mod tests;
 
 pub use body_part::{BodyForm, BodyPartPlace};
 pub use cloth::{LevelCloth, LevelShelter, LevelWind};
+pub use cover::LevelCover;
 pub use descent::{Descent, Stones};
 pub use effects::{EffectStands, StandingEffect};
 pub use heat::HeatPlace;
@@ -63,6 +66,7 @@ pub use law::{Kept, LevelLaw};
 pub use lights::{Interior, LightLayout, LightRig};
 pub use mesh::MeshData;
 pub use movers::{LevelMover, MoverShape, Points};
+pub use prints::{LevelPrints, LevelStep};
 pub use repeat::Repeat;
 pub use scatter::{Clearing, Scatter, ScatterModel, ScatterSpecies};
 
@@ -160,6 +164,12 @@ pub struct Level {
     /// that weather can travel over it; opaque here. `None`: the host's own.
     #[serde(default)]
     pub climates: Option<String>,
+    /// Snow or ash that lies from the start (see [`LevelCover`]); `None`: what the host's weather leaves. Needs `climates`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover: Option<LevelCover>,
+    /// Lines of steps already in the snow or ash (see [`LevelPrints`]). Empty: none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub prints: Vec<LevelPrints>,
     /// One still water plane over the whole level (see [`LevelWater`]); `None`: dry.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub water: Option<LevelWater>,
@@ -849,6 +859,13 @@ impl Level {
         out.extend(self.body_parts.iter().filter_map(BodyPartPlace::problem));
         self.volume_problems(out);
         self.cloth_problems(out);
+        self.cover_problems(out);
+    }
+
+    /// What is wrong with the snow or ash that lies here, and the steps in it.
+    fn cover_problems(&self, out: &mut Vec<String>) {
+        out.extend(self.cover.and_then(|c| c.problem(self.climates.is_some())).map(str::to_owned));
+        out.extend(self.prints.iter().filter_map(|p| p.problem().map(|why| format!("prints {:?}: {why}", p.shape))));
     }
 
     /// What is wrong with the still water, the volumes and the dry rooms.
@@ -1051,3 +1068,6 @@ impl Shape {
         }
     }
 }
+
+#[cfg(test)]
+mod tests_damage;
