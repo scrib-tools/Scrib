@@ -34,7 +34,7 @@ struct Rain {
 fn stand() -> Rain {
     let level = Arc::new(find(LEVEL).expect("the level loads").1);
     let ws = worldspace(LEVEL);
-    let db = super::cloud_lab::tests::db_with(&mw_base::GAME.text(mw_weather::CLOUD_RECORDS));
+    let db = cloud_lab::tests::db_with(&mw_base::GAME.text(mw_weather::CLOUD_RECORDS));
     let setup = mw_environment_bevy::weather::WeatherSetup::build(&db, bevy::math::DVec3::ZERO, 13.0, None, 7);
     let map = WorldWeatherMap::new(setup.raster().expect("a climate raster"));
     let kit = kit::find(LEVEL).expect("the kit parses").expect("the level has a kit");
