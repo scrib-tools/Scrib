@@ -169,7 +169,7 @@ fn the_players_numbers_arrive_and_follow_its_sheet_and_its_blade() {
 const POOLS: [f32; 3] = [1000.0, 50.0, 100_000.0];
 
 /// Values for [`KEYS`]: this Strength, Agility, Luck, skill (Long Blade, Hand to Hand and Block alike); Endurance 40, nothing carried.
-fn sheet_of(strength: f32, agility: f32, luck: f32, skill: f32) -> [f32; 11] {
+pub(crate) fn sheet_of(strength: f32, agility: f32, luck: f32, skill: f32) -> [f32; 11] {
     [strength, 40.0, agility, luck, skill, skill, skill, 0.0, 0.0, 0.0, 200.0]
 }
 
@@ -207,17 +207,12 @@ impl Duel {
         let equip = mw_actors::equip::EquipRules::from_db(&db);
 
         let (mut app, player) = armed_as(&mw_base::GAME.text("levels/flat-slopes.ron"), pools, |app| {
-            let mut defs = ["health", "magicka", "fatigue"]
-                .map(|key| StatDef { key: key.into(), kind: StatKind::Pool { depleted_below: 0.0, rebase: Rebase::KeepRatio }, group: "test".into(), public: false, label: String::new() })
-                .to_vec();
-            defs.extend(KEYS.map(|key| StatDef { key: key.into(), kind: StatKind::Value { min: 0.0, cap: None }, group: "test".into(), public: false, label: String::new() }));
-            let roles = [(Role::Health, "health"), (Role::Mana, "magicka"), (Role::Stamina, "fatigue"), (Role::Encumbrance, "encumbrance"), (Role::CarryCapacity, "capacity")];
-            app.insert_resource(StatTableRes(Arc::new(StatTable::new(defs, &roles.map(|(role, key)| (role, key.into()))).unwrap())));
+            stat_table(app);
             mw_walkers_bevy::sight::add::<Statics>(app);
         });
         defense::systems(&mut app, DefenseRecords::new(Arc::new(db), equip, 1.0));
         tests_sparring::light1_only(&mut app, 1.0);
-        let host = app.world_mut().query_filtered::<Entity, With<mw_game_core::player::PlayerCharacter>>().single(app.world()).unwrap();
+        let host = players_sheet(&mut app);
         set_values(&mut app, host, values);
         if let Some(own) = own {
             let avatar = app.world_mut().spawn((npc(), ChildOf(player))).id();
@@ -232,7 +227,7 @@ impl Duel {
             }
             Foe::Beast => {
                 let who = creature(&mut app, player, ahead.z, "zorp", creature_asset(&["Attack1", "Hit1"]));
-                let rested = crate::vitals::testing::sheet(&app, StatOwner::Actor(ActorKey(u128::from(who.to_bits()))), POOLS);
+                let rested = vitals::testing::sheet(&app, StatOwner::Actor(ActorKey(u128::from(who.to_bits()))), POOLS);
                 app.world_mut().entity_mut(who).insert(rested);
                 wait_rig(&mut app, "zorp");
                 who
@@ -278,8 +273,23 @@ impl Duel {
     }
 }
 
-/// `who`'s sheet with `values` for [`KEYS`].
-fn set_values(app: &mut App, who: Entity, values: [f32; 11]) {
+/// The harness's three pools and [`KEYS`], for sheets made after it.
+pub(crate) fn stat_table(app: &mut App) {
+    let mut defs = ["health", "magicka", "fatigue"]
+        .map(|key| StatDef { key: key.into(), kind: StatKind::Pool { depleted_below: 0.0, rebase: Rebase::KeepRatio }, group: "test".into(), public: false, label: String::new() })
+        .to_vec();
+    defs.extend(KEYS.map(|key| StatDef { key: key.into(), kind: StatKind::Value { min: 0.0, cap: None }, group: "test".into(), public: false, label: String::new() }));
+    let roles = [(Role::Health, "health"), (Role::Mana, "magicka"), (Role::Stamina, "fatigue"), (Role::Encumbrance, "encumbrance"), (Role::CarryCapacity, "capacity")];
+    app.insert_resource(StatTableRes(Arc::new(StatTable::new(defs, &roles.map(|(role, key)| (role, key.into()))).unwrap())));
+}
+
+/// The player's sheet, after [`armed_as`].
+pub(crate) fn players_sheet(app: &mut App) -> Entity {
+    app.world_mut().query_filtered::<Entity, With<mw_game_core::player::PlayerCharacter>>().single(app.world()).unwrap()
+}
+
+/// `who`'s sheet with `values` for [`KEYS`] ([`sheet_of`]).
+pub(crate) fn set_values(app: &mut App, who: Entity, values: [f32; 11]) {
     let (table, rules) = (app.world().resource::<StatTableRes>().0.clone(), app.world().resource::<StatRules>().0.clone());
     let ops: Vec<StatOp> = KEYS.iter().zip(values).map(|(k, value)| StatOp::SetBase { stat: table.find(k).unwrap(), value }).collect();
     let mut stats = app.world_mut().get_mut::<Stats>(who).expect("a sheet");
@@ -367,6 +377,18 @@ fn a_swing_costs_fatigue_and_never_stops_the_next() {
     }
     near(full, 2.0);
     assert!(least <= 0.5, "{least}");
+}
+
+/// The modern set has the same chance both ways, and no other term of the skill: the blade's most, 10, x 1.1 for Strength 60 x 65 %; back
+/// 10 x 0.9 x 35 % (the chances as above; a light swing's motion value is 1).
+#[test]
+fn the_modern_set_has_the_same_chance_both_ways() {
+    let mut d = Duel::new(Some("zorp_ten"), sheet_of(60.0, 40.0, 40.0, 50.0), &Foe::Person(&["zorp_ten"]), sheet_of(40.0, 40.0, 20.0, 30.0), POOLS);
+    d.app.world_mut().resource_mut::<combat::ModernRules>().0.set = mw_combat::modern::RuleSet::Modern;
+    let there = d.blow().0.damage.total();
+    let back = next_hit(&mut d.app, d.foe, d.player, 0).damage.total();
+    near(there, 7.15);
+    near(back, 3.15);
 }
 
 /// No skill, no Agility, no Luck against Agility 40: the chance is 0, and the blow that touches still takes 1.

@@ -20,6 +20,7 @@ use sf_stats_bevy::sf_stats::{ActorKey, StatOwner};
 
 use super::*;
 use crate::combat::PlayerCombat;
+use crate::tests_combat_person::{players_sheet, set_values, sheet_of, stat_table};
 use crate::npc_fighters::{NPC_FIGHTER_IDS, NpcFighter};
 use crate::tests::{action, app_on, hold_key, mock};
 use crate::vitals::CombatSheet;
@@ -830,7 +831,9 @@ fn a_weapons_own_numbers_reach_the_contact_only_with_the_switch_on() {
     use sf_console_bevy::sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
     let (mut app, player) = armed_with(|app| {
         app.add_plugins(TunablesPlugin);
+        stat_table(app);
     });
+    skilled(&mut app, 100.0);
     app.world_mut().write_message(SetTunable::new("mw.combat.rules", "modern", SetBy::Console));
     let blade = tests_weapon_class::hold(&mut app, player, "zorp_blade");
     assert!(app.world().get::<Character>(blade).is_some());
@@ -852,18 +855,21 @@ fn a_weapons_own_numbers_reach_the_contact_only_with_the_switch_on() {
     }
 }
 
-/// Two people the host gave nothing strike with their records' own weapons: a dagger of 1-3 and a long blade of 4-17 take their own
-/// numbers off the player, bare hands the flat 10.
+/// Two people the host gave nothing strike with their records' own weapons: a blade of 1-3 and one of 4-17 take their own
+/// numbers off the player, bare hands the flat 10. They are skilled enough to always hit.
 #[test]
 fn two_people_strike_with_their_own_records_weapons() {
     use tes3::esp::{Weapon, WeaponType};
     let struck_by = |own: &[&str]| {
-        let (mut app, player) = armed_with(mw_walkers_bevy::sight::add::<tests::Statics>);
+        let (mut app, player) = armed_with(|app| {
+            stat_table(app);
+            mw_walkers_bevy::sight::add::<tests::Statics>(app);
+        });
         by_the_modern_rules(&mut app);
         let mut db = RecordDb::new();
         db.register::<Weapon>("WEAP").unwrap();
         let src = db.add_source("test", &[]);
-        for (id, weapon_type, r) in [("zorp_dagger", WeaponType::ShortBladeOneHand, (1, 3)), ("zorp_long", WeaponType::LongBladeOneHand, (4, 17))] {
+        for (id, weapon_type, r) in [("zorp_small", WeaponType::LongBladeOneHand, (1, 3)), ("zorp_long", WeaponType::LongBladeOneHand, (4, 17))] {
             let data = tes3::esp::WeaponData { weapon_type, chop_min: r.0, chop_max: r.1, slash_min: r.0, slash_max: r.1, thrust_min: r.0, thrust_max: r.1, ..Default::default() };
             db.define(src, RecordId::new(id), Weapon { id: id.into(), data, ..Default::default() }).unwrap();
         }
@@ -872,20 +878,21 @@ fn two_people_strike_with_their_own_records_weapons() {
         tests_sparring::light1_only(&mut app, 1.0);
         let npc = walker(&mut app, player, 1.2);
         app.world_mut().entity_mut(npc).insert((sf_ai_bevy::AiActor(ActorKey(7)), mw_walkers_bevy::sight::observer(1.8)));
+        set_values(&mut app, npc, sheet_of(50.0, 0.0, 0.0, 100.0));
         tests_hit_fx::carries(&mut app, npc, own);
         tap_f(&mut app);
         frames(&mut app, 5);
         strike(&mut app, npc, 1, 6);
         next_hit(&mut app, npc, player, 0).damage.total()
     };
-    for (own, want) in [(&["zorp_dagger"][..], 3.0), (&["zorp_long"], 17.0), (&[], 10.0)] {
+    for (own, want) in [(&["zorp_small"][..], 3.0), (&["zorp_long"], 17.0), (&[], 10.0)] {
         let got = struck_by(own);
         assert!((got - want).abs() < 1e-3, "{own:?}: {got} of {want}");
     }
 }
 
 /// The Strength and the skill of that weapon on the person's own sheet count: Strength 80 is x 1.3 (`fDamageStrengthBase` 0.5,
-/// `fDamageStrengthMult` 0.1), a skill of 60 is x 1.05; the long blade's skill does nothing for a dagger.
+/// `fDamageStrengthMult` 0.1), the skill of 60 aims it; the long blade's skill does nothing for a dagger.
 #[test]
 fn a_persons_own_strength_and_skill_count_for_its_own_weapon() {
     use sf_stats_bevy::sf_stats::{ApplyCtx, Cause, CauseKind, Inputs, Settle, Sheet, StatDef, StatKind, StatOp, StatTable, TestModel, apply};
@@ -924,32 +931,33 @@ fn a_persons_own_strength_and_skill_count_for_its_own_weapon() {
         tests_hit_fx::carries(&mut app, npc, &[own]);
     }
     app.world_mut().run_schedule(FixedUpdate);
+    let skill = |i: u64| app.world().resource::<combat::ModernRules>().0.stats[&CharacterId(i)].person.expect("it has a sheet").skill;
     let attack = |i: u64| app.world().resource::<combat::ModernRules>().0.stats[&CharacterId(i)].attack.expect("it has a weapon");
     let (dagger, long) = (attack(1), attack(2));
-    assert!((dagger.str_term - 1.3).abs() < 1e-5 && (dagger.skill_term - 1.05).abs() < 1e-5, "{dagger:?}");
-    assert!((long.str_term - 0.8).abs() < 1e-5 && (long.skill_term - 0.8).abs() < 1e-5, "{long:?}");
+    assert!((dagger.str_term - 1.3).abs() < 1e-5 && skill(1) == 60.0, "{dagger:?}");
+    assert!((long.str_term - 0.8).abs() < 1e-5 && skill(2) == 10.0, "{long:?}");
 }
 
 /// A creature's bite takes what its record says (a made-up beast of 2-3), live with `mw.combat.creature_damage.enabled`:
 /// off, the flat 10. A clumsy beast's bite is worth
-/// the share the original's hit roll gives its combat skill (`mw.combat.creature_damage.hit_roll`).
+/// the share the original's hit chance gives its Combat value: 40 x 1.25 is 50 %, 1 to 1.5.
 #[test]
 fn a_creatures_bite_deals_its_records_damage() {
-    let bite = |on: bool, combat: u32| {
+    let bite = |on: bool, combat: f32| {
         let (mut app, player, beast) = beast_of_2_to_3(on, combat);
         next_hit(&mut app, beast, player, 0).damage.total()
     };
-    assert!((2.0..=3.0).contains(&bite(true, 200)));
-    let clumsy = bite(true, 40);
-    assert!((0.1..2.0).contains(&clumsy), "{clumsy}");
-    assert!((bite(false, 200) - 10.0).abs() < 1e-3);
+    assert!((2.0..=3.0).contains(&bite(true, 200.0)));
+    let clumsy = bite(true, 40.0);
+    assert!((1.0..=1.5).contains(&clumsy), "{clumsy}");
+    assert!((bite(false, 200.0) - 10.0).abs() < 1e-3);
 }
 
 /// A shot is worth what it left with, never a roll of its shooter's own attacks, also when a beast that bites for 2-3 shot
 /// it; the beast's next bite is its own again.
 #[test]
 fn a_beasts_shot_deals_the_shots_damage_and_its_next_bite_its_own() {
-    let (mut app, player, beast) = beast_of_2_to_3(true, 200);
+    let (mut app, player, beast) = beast_of_2_to_3(true, 200.0);
     let from = app.world().resource::<Log>().hits.len();
     land_shot(&mut app, beast, player, 9.0);
     frames(&mut app, 2);
@@ -959,6 +967,12 @@ fn a_beasts_shot_deals_the_shots_damage_and_its_next_bite_its_own() {
     assert_eq!((log[at].1.defender, log[at].1.damage.total()), (player, 9.0));
     let bite = next_hit(&mut app, beast, player, at + 1);
     assert!(bite.kind != shot && (2.0..=3.0).contains(&bite.damage.total()), "{bite:?}");
+}
+
+/// The player at Strength 50 and with `skill`, no Agility or Luck.
+fn skilled(app: &mut App, skill: f32) {
+    let who = players_sheet(app);
+    set_values(app, who, sheet_of(50.0, 0.0, 0.0, skill));
 }
 
 fn by_the_modern_rules(app: &mut App) {
@@ -977,19 +991,23 @@ pub(crate) fn next_hit(app: &mut App, by: Entity, on: Entity, from: usize) -> Hi
 }
 
 /// `(app, player, beast)`: a made-up beast whose record bites for 2-3, struck once by the player, so it fights back;
-/// `on`: `mw.combat.creature_damage.enabled`; `combat`: its combat skill (200 never misses in the original).
-fn beast_of_2_to_3(on: bool, combat: u32) -> (App, Entity, Entity) {
-    let (mut app, player) = armed_with(mw_walkers_bevy::sight::add::<tests::Statics>);
+/// `on`: `mw.combat.creature_damage.enabled`; `combat`: its Combat value (200 never misses in the original).
+fn beast_of_2_to_3(on: bool, combat: f32) -> (App, Entity, Entity) {
+    let (mut app, player) = armed_with(|app| {
+        stat_table(app);
+        mw_walkers_bevy::sight::add::<tests::Statics>(app);
+    });
     by_the_modern_rules(&mut app);
     let mut db = RecordDb::new();
     db.register::<tes3::esp::Creature>("CREA").unwrap();
     let src = db.add_source("test", &[]);
-    let data = tes3::esp::CreatureData { attack1: (2, 3), combat, ..Default::default() };
+    let data = tes3::esp::CreatureData { attack1: (2, 3), ..Default::default() };
     db.define(src, RecordId::new("zorp"), tes3::esp::Creature { id: "zorp".into(), data, ..Default::default() }).unwrap();
     let rules = mw_actors::equip::EquipRules::from_db(&db);
     defense::systems(&mut app, defense::DefenseRecords::new(Arc::new(db), rules, 1.0));
     app.world_mut().resource_mut::<combat::CombatTuning>().creature_damage = on;
     let beast = creature(&mut app, player, 1.2, "zorp", creature_asset(&["Attack1", "Hit1"]));
+    set_values(&mut app, beast, sheet_of(50.0, 0.0, 0.0, combat));
     wait_rig(&mut app, "zorp");
     app.world_mut().entity_mut(beast).insert((sf_ai_bevy::AiActor(ActorKey(7)), mw_walkers_bevy::sight::observer(1.8)));
     tap_f(&mut app);

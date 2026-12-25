@@ -1,7 +1,7 @@
 //! Swings at breakable objects (combat-adapter.md "Prop targets (C14)"): the blade's way of every fighter (`sf_combat_bevy`
 //! `BladeSwept`) as a blow of the interaction shell (`sf_interaction_bevy` `Blow`), which finds the object and counts it once.
 //!
-//! - **Amount**: the held weapon's record by the swing's direction, condition, Strength and skill ([`attack_stats`], whatever
+//! - **Amount**: the held weapon's record by the swing's direction, condition and Strength ([`attack_stats`], whatever
 //!   `mw.combat.weapon_damage.enabled` says: that switch is about people), times the row's motion value. Bare hands:
 //!   `mw.rules.interaction.bash_fist_force` by Strength and Hand-to-hand, times it. A creature: its record's attack, even odds inside the range.
 //! - **Kind**: [`weapon_kind`] (blunt or blade); no weapon is `hand`. What each does to a material: `DestructionRules`.
@@ -20,7 +20,7 @@ use mw_combat::modern::SwingType;
 use mw_interaction::breakable::kind;
 use mw_interaction::weapon_kind;
 use mw_player_bevy::combat::{ModernRules, Wielded};
-use mw_player_bevy::defense::{DefenseRecords, HeldCondition, attack_stats, own_terms};
+use mw_player_bevy::defense::{DefenseRecords, HeldCondition, attack_stats, own_strength};
 use mw_player_bevy::vitals::CombatSheet;
 use sf_combat::projectile::End;
 use sf_combat_bevy::projectile::{ProjectileEnded, ProjectileSpawned, Projectiles};
@@ -42,9 +42,6 @@ const SHOT_NR: u64 = 1 << 63;
 /// How far past where it stopped a flight is asked: it stopped as its sphere touched, a hair before the object.
 // tunables: const (contact slop)
 const TOUCH_M: f32 = 0.05;
-/// The stat of a blow without a weapon.
-// content: code (a stat's key, as `mw_player_bevy::skill_use` has them)
-const BARE_HANDS: &str = "handtohand";
 
 /// Needs the combat layer, the interaction shell and [`crate::bash::add`].
 pub fn add(app: &mut App) {
@@ -82,17 +79,17 @@ fn swings(
         let armed = || -> Option<(f32, TagId)> {
             let (records, rules) = (records.as_ref()?, rules.as_ref()?);
             let weapon = records.db().get::<Weapon>(wielded?.weapon.as_ref()?)?;
-            let a = attack_stats(records, (weapon, condition), sheet, &rules.0.params);
+            let a = attack_stats(records, (weapon, condition), sheet);
             let way = a.weapon.swing(SwingType::of_kind(s.kind)?, rules.0.params.dir_min_frac);
-            Some((a.weapon.max(way) * a.weapon.condition * a.str_term * a.skill_term, weapon_kind(weapon.data.weapon_type)?))
+            Some((a.weapon.max(way) * a.weapon.condition * a.str_term, weapon_kind(weapon.data.weapon_type)?))
         };
         let natural = || {
             let own = rules.as_ref()?.0.stats.get(&who.fighter.id)?.natural?;
             Some((own.damage(s.kind, 0.5)?, kind::HAND)) // tunables: const (the middle of its range)
         };
         let fists = || {
-            let (strength, skill) = records.as_ref().zip(rules.as_ref()).map_or((1.0, 1.0), |(r, m)| own_terms(r, BARE_HANDS, sheet, &m.0.params));
-            (bash.0.fist_force * strength * skill, kind::HAND)
+            let strength = records.as_ref().map_or(1.0, |r| own_strength(r, sheet));
+            (bash.0.fist_force * strength, kind::HAND)
         };
         let (worth, kind) = armed().or_else(natural).unwrap_or_else(fists);
         let culprit = culprit(user, link);

@@ -30,7 +30,7 @@ fn weapon() -> WeaponStats {
 fn rules(by: PersonStats, to: PersonStats, armor_rating: f32) -> ModernRules {
     let mut r = ModernRules::of(RuleSet::Morrowind);
     // The two terms are the modern set's: Morrowind's reads neither.
-    let attack = AttackStats { weapon: weapon(), str_term: 9.0, skill_term: 9.0 };
+    let attack = AttackStats { weapon: weapon(), str_term: 9.0 };
     r.stats.insert(A, CombatStats { attack: Some(attack), person: Some(by), ..CombatStats::default() });
     r.stats.insert(D, CombatStats { defend: Some(DefendStats { armor_rating, ..DefendStats::default() }), person: Some(to), ..CombatStats::default() });
     r
@@ -135,7 +135,7 @@ fn normal_weapons_are_resisted() {
 fn a_beast_deals_its_records_range() {
     let mut r = rules(PersonStats { kind: Kind::Beast, held: Held::Nothing, skill: 200.0, strength: 500.0, ..person() }, person(), 0.0);
     let a = r.stats.get_mut(&A).expect("there");
-    (a.attack, a.natural) = (None, Some(NaturalAttacks { ranges: [(1.0, 1.0), (4.0, 8.0), (0.0, 0.0)], accuracy: 0.0 }));
+    (a.attack, a.natural) = (None, Some(NaturalAttacks { ranges: [(1.0, 1.0), (4.0, 8.0), (0.0, 0.0)] }));
     near(deal(&r, &Contact { kind: TagId::of("attack2"), ..chop() }).defender.health, -6.0);
 }
 
@@ -233,7 +233,7 @@ fn a_shot_keeps_its_shooters_aim() {
 #[test]
 fn a_shot_is_worth_bow_and_arrow() {
     let r = rules(PersonStats { skill: 45.0, strength: 80.0, held: Held::Launcher, ..person() }, person(), 0.0);
-    let bow = AttackStats { weapon: WeaponStats { condition: 0.5, silver: true, ..weapon() }, str_term: 9.0, skill_term: 9.0 };
+    let bow = AttackStats { weapon: WeaponStats { condition: 0.5, silver: true, ..weapon() }, str_term: 9.0 };
     let shot = r.shot_power(&fighter(A), &bow, &weapon(), 0.5);
     near(shot.damage, 26.0);
     near(shot.accuracy.expect("a known shooter"), 75.0);

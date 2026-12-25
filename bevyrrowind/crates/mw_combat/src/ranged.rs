@@ -2,7 +2,7 @@
 //! fast it leaves, from the launcher's and the ammunition's numbers. Bevy-free; the game launches with them.
 //!
 //! - **Damage** ([`power`]): the chop ranges of both, each `min + (max - min) x strength`, summed, then the launcher's
-//!   condition, Strength and skill terms, as `OpenMW` `apps/openmw/mwmechanics/combat.cpp:236-263` `projectileHit` (ca5e2576).
+//!   condition and Strength term, as `OpenMW` `apps/openmw/mwmechanics/combat.cpp:236-263` `projectileHit` (ca5e2576).
 //!   A throwing weapon is launcher and ammunition in one, so its range counts twice, as there.
 //!   No hit roll: the modern rules have none.
 //! - **Traits**: the ammunition's. What strikes is the arrow: a silver one shot from a plain bow is silver.
@@ -85,17 +85,17 @@ pub fn speed_units(gmst: [f32; 2], strength: f32) -> f32 {
     lerp((gmst[0], gmst[1]), strength)
 }
 
-/// What a shot of `ammo` from `launcher`, drawn to `strength`, is worth (module docs).
+/// What a shot of `ammo` from `launcher`, drawn to `strength` and aimed with `aim` ([`ShotPower::accuracy`]), is worth (module docs).
 #[must_use]
-pub fn power(launcher: &AttackStats, ammo: &WeaponStats, strength: f32, p: &ModernParams) -> ShotPower {
+pub fn power(aim: Option<f32>, launcher: &AttackStats, ammo: &WeaponStats, strength: f32, p: &ModernParams) -> ShotPower {
     let chop = |w: &WeaponStats| lerp(w.ranges[SwingType::Chop as usize], strength);
     let w = &launcher.weapon;
     ShotPower {
-        damage: (chop(w) + chop(ammo)) * w.condition * launcher.str_term * launcher.skill_term,
+        damage: (chop(w) + chop(ammo)) * w.condition * launcher.str_term,
         poise: p.poise_mult(w, SwingType::Thrust),
-        skill: launcher.skill_term,
+        skill: crate::push::skill_of(aim),
         traits: ammo.traits(),
-        accuracy: None,
+        accuracy: aim,
     }
 }
 
@@ -116,16 +116,16 @@ mod tests {
     /// the stick's plainness does not.
     #[test]
     fn a_shot_adds_both_chop_ranges_at_its_strength() {
-        let bow = AttackStats { weapon: weapon((2.0, 10.0)), str_term: 1.0, skill_term: 1.0 };
+        let bow = AttackStats { weapon: weapon((2.0, 10.0)), str_term: 1.0 };
         let twig = WeaponStats { normal: false, silver: true, ..weapon((1.0, 5.0)) };
         let p = ModernParams::default();
         for (strength, want) in [(0.0, 3.0), (0.5, 9.0), (1.0, 15.0), (2.0, 15.0)] {
-            assert!((power(&bow, &twig, strength, &p).damage - want).abs() < 1e-5, "{strength}");
+            assert!((power(None, &bow, &twig, strength, &p).damage - want).abs() < 1e-5, "{strength}");
         }
-        assert_eq!(power(&bow, &twig, 1.0, &p).traits, SILVER);
-        assert_eq!(power(&bow, &weapon((1.0, 5.0)), 1.0, &p).traits, NORMAL);
-        let worn = AttackStats { weapon: WeaponStats { condition: 0.5, ..bow.weapon }, str_term: 1.2, ..bow };
-        assert!((power(&worn, &twig, 1.0, &p).damage - 9.0).abs() < 1e-5);
+        assert_eq!(power(None, &bow, &twig, 1.0, &p).traits, SILVER);
+        assert_eq!(power(None, &bow, &weapon((1.0, 5.0)), 1.0, &p).traits, NORMAL);
+        let worn = AttackStats { weapon: WeaponStats { condition: 0.5, ..bow.weapon }, str_term: 1.2 };
+        assert!((power(None, &worn, &twig, 1.0, &p).damage - 9.0).abs() < 1e-5);
     }
 
     #[test]

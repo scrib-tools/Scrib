@@ -246,7 +246,7 @@ impl Making<'_, '_> {
         let arrow = weapon(ammo).ok_or("no record of its ammunition")?;
         let (Some(defense), Some(rules), Some(data)) = (&self.defense, &self.rules, &self.data) else { return Err("no combat rules in this run") };
         let sheet = link.zip(self.index.as_ref()).and_then(|(l, i)| self.sheets.get(i.get(l.owner)?).ok()).zip(self.stats.as_ref().map(|t| &*t.0));
-        let bow_stats = attack_stats(defense, (bow, condition), sheet, &rules.0.params);
+        let bow_stats = attack_stats(defense, (bow, condition), sheet);
         let power = rules.0.shot_power(&combatant.fighter, &bow_stats, &weapon_stats(arrow), r.strength);
         let mut shot = Shot::of(&data.movesets, &combatant.fighter, player, (r.mov, r.hit), r.strength, power).ok_or("its move has no such shot")?;
         shot.note = Some(shot_note(bow.data.weapon_type));

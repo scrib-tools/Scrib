@@ -16,7 +16,7 @@ use sf_combat::{CombatRules, StandardRules};
 use sf_tunables::{Def, Net, Source, def};
 
 use crate::STAMINA_PER_FATIGUE;
-use crate::modern::{AttackStats, DefendStats, ModernRules, NORMAL, NaturalAttacks, PHYSICAL, SILVER, SwingType, WeaponStats, hit_term, resist_mult, str_term};
+use crate::modern::{AttackStats, DefendStats, ModernRules, NORMAL, NaturalAttacks, PHYSICAL, SILVER, SwingType, WeaponStats, hit_term, least_mult, resist_mult, str_term};
 
 /// `mw.combat.classic.hit_roll.enabled`: the original's roll to hit instead of the chance as a share of the damage.
 pub const HIT_ROLL: Def<bool> = def!(bool "mw.combat.classic.hit_roll.enabled" = false)
@@ -292,7 +292,7 @@ impl ClassicParams {
         ShotPower {
             damage: by.map_or(both * w.condition * launcher.str_term, |(p, _)| self.weapon_damage(both, w.condition, p.strength)),
             poise,
-            skill: launcher.skill_term,
+            skill: crate::push::skill_of(by.map(|(p, fatigue)| self.attack_term(p, fatigue))),
             // A launcher that is no normal weapon itself bypasses the resistance too.
             traits: ammo.traits() & if w.normal { u32::MAX } else { !NORMAL },
             accuracy: by.map(|(p, fatigue)| self.attack_term(p, fatigue)),
@@ -334,6 +334,18 @@ impl ModernRules {
         self.stats.get(&id)?.person.as_ref()
     }
 
+    /// `who`'s side of the hit chance now ([`ClassicParams::attack_term`]); `None` without its sheet.
+    pub(crate) fn aim(&self, who: &Fighter) -> Option<f32> {
+        self.person(who.id).map(|p| self.classic.attack_term(p, self.classic.fatigue_term(who)))
+    }
+
+    /// The hit chance of a blow aimed with `aim` ([`Self::aim`]) on `defender`, in both sets; `None` without both sheets.
+    pub(crate) fn chance(&self, c: &Contact, aim: Option<f32>, defender: &Fighter) -> Option<f32> {
+        let to = self.person(c.defender)?;
+        let evasion = if c.defender_state.down { 0.0 } else { self.classic.evasion(to, self.classic.fatigue_term(defender)) };
+        Some(hit_chance(aim?, evasion))
+    }
+
     fn strike(&self, c: &Contact, attacker: &Fighter) -> Strike {
         let s = drawn(c.drawn, c.luck);
         if let Some(power) = c.shot {
@@ -344,7 +356,7 @@ impl ModernRules {
         let attack = stats.and_then(|s| s.attack.as_ref());
         let by = stats.and_then(|s| s.person.as_ref());
         let swing = self.swing_of(attack, c.kind).or_else(|| Some(attack?.weapon.swing(NaturalAttacks::swing_of(c.kind)?, self.params.dir_min_frac)));
-        let power = |damage, traits| ShotPower { traits, ..self.blow(damage, attack, swing) };
+        let power = |damage, traits| ShotPower { traits, ..self.blow(damage, attack, swing, self.aim(attacker)) };
         if let Some(by) = by.filter(|b| b.held == Held::Nothing && b.kind != Kind::Beast) {
             let down = c.defender_state.down;
             return Strike { power: power(p.fist_damage(by.hand_to_hand, s, down), 0), weight: 0.0, drawn: s, tires: !down };
@@ -375,8 +387,7 @@ impl ModernRules {
         let defend = self.stats.get(&c.defender).and_then(|s| s.defend.as_ref());
         let state = &c.defender_state;
 
-        let accuracy = c.shot.map_or_else(|| by.map(|b| p.attack_term(b, by_fatigue)), |s| s.accuracy);
-        let chance = accuracy.zip(to).map_or(1.0, |(a, d)| hit_chance(a, if state.down { 0.0 } else { p.evasion(d, to_fatigue) }));
+        let chance = self.chance(c, c.shot.map_or_else(|| self.aim(attacker), |s| s.accuracy), defender).unwrap_or(1.0);
         let share = if self.hit_roll { 1.0 } else { chance };
         if self.hit_roll && draw(SALT_HIT, c) >= chance {
             return Outcome::miss();
@@ -423,10 +434,8 @@ impl ModernRules {
             // A share of 0 still lands: the least below lifts it.
             add_capped(&mut damage, ty, amount * mult * share.max(f32::EPSILON));
         }
-        let total = packet_sum(&damage);
-        let least = if total > 0.0 { (1.0 / total).max(1.0) } else { 1.0 };
         let player = |who: Option<&PersonStats>| who.is_some_and(|w| w.player);
-        let scale = least * p.difficulty(self.difficulty, player(by), player(to));
+        let scale = least_mult(&damage) * p.difficulty(self.difficulty, player(by), player(to));
         for (_, amount) in &mut damage {
             *amount *= scale;
         }
