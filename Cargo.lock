@@ -8565,6 +8565,7 @@ dependencies = [
  "sf_records",
  "sf_rpg",
  "sf_world",
+ "smallvec",
  "thiserror 2.0.21",
 ]
 
