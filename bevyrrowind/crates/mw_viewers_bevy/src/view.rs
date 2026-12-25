@@ -205,7 +205,7 @@ pub fn run(vfs: Arc<Vfs>, options: ViewOptions) -> Result<(), Box<dyn std::error
         app.add_systems(Update, despawn_point_lights);
     }
     app.add_observer(animated_nodes_move);
-    perf.add_plugins(&mut app)?;
+    perf.add_plugins(&mut app, &[])?;
     app.run();
     Ok(())
 }
