@@ -213,6 +213,8 @@ def wade():
 
 def haze():
     opens('level-heat-haze')
+    press('F11')  # it starts with a body
+    time.sleep(.3)
     for on in ('false', 'true'):
         switch('heat.enabled', on)
         view('haze-' + on, (0, 1.7, 9), (0, 2, -4))
