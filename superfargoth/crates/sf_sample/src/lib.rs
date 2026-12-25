@@ -20,6 +20,8 @@ mod lamps;
 mod list;
 mod making;
 mod menu;
+#[cfg(feature = "net")]
+pub mod net;
 mod options;
 mod pause;
 mod people;
