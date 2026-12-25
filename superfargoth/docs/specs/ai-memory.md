@@ -238,6 +238,8 @@ at one exchange and the next talk, each with one other at a time, the longest un
 "Gossip" above: company is by distance, not by a shared scene (no scene asks for it yet), and the period is real seconds (20, the 600 game seconds
 at x30), so it runs with the clock stopped. `ai.gossip.confidence_mul` and `max_hops` are gossip's own, not shouts'. `sf/aimemory` is
 `sections::ai_memory`. People no mover moves have `AiStands`. The sample speaks it (`sf_sample/src/{word,talk}.rs`, `records/deeds.ron`).
+Who tells another says it aloud (`AiNewsTold::cue`, a `ChatCue` of the concept `chat.gossip.<kind>` with `event.fact`, `event.hops` and
+`event.teller`; the sample's host is `sf_sample/src/chat.rs`): the two turn to each other, the speaker gestures, the player reads along.
 Not built: relations, vendettas, tier 0 meetings (also none while time is skipped), settlements, factions, silencing, Morrowind.
 
 ## Build plan

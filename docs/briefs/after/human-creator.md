@@ -21,6 +21,9 @@ character back, nothing is left when the screen closes, the stage keeps the last
 
 **Left out:** the steps "head" and "hair" still offer Morrowind's faces while a shaped person stands there, who does not show them (whole body, no error). The person has no idle animation.
 
+**What the test scene still needs from the game** (`direction.md` 25th 17:50, finding 2; row `level-hosts-home`): `bevyrrowind/crates/mw_exterior_bevy/src/level/human.rs` takes its files through `mw_assets::SharedVfs`
+and waits for the game's `exterior::WorldSetup`; `human_moves.rs` beside it cooks its clips with `mw_bake::anim` and `mw_bake::sources` and reloads on `mw_boot_bevy::hot_reload::DataChanged`. No code moved.
+
 **Next** (design: `superfargoth/docs/specs/human-creator.md`):
 1. `change_look`: the same screen over a flow of its own, and a way to it in a test level.
 2. The body in the world: whoever was shaped still walks around in Morrowind's body.
@@ -28,3 +31,6 @@ character back, nothing is left when the screen closes, the stage keeps the last
 CHANGELOG line, once the owner has seen it: "Character creation shows the person you shape (switch `character.human.enabled`, off)."
 
 MERGED: claude/after-human-creator into claude/after (25 December). On the merged state: `mw_rpg_bevy` 852, `sf_human_bevy` 13 green, clippy of the touched crates clean; CI never ran, `cargo hakari` is not installed in the cloud (new edges: `mw_rpg_bevy` on `sf_human_bevy`, two dev-dependencies).
+
+Checked again on `claude/after` (25 December, 18:35): at d261098e4 all of `mw_rpg_bevy` 856, `sf_human` 64, `sf_human_bevy` 13; at a69cd3764 in `mw_exterior_bevy` the tests named human, cloth and chargen (18), and the
+cloth tests of `sf_cloth_world_bevy` and `sf_cloth_push_bevy` (3): green. `all_walk_on_the_ground_and_the_panel_makes_them_stand` needs the real clips: in the cloud first `git lfs pull -I 'bevyrrowind/assets/animation/quaternius/**'`.

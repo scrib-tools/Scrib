@@ -8,6 +8,8 @@ use sf_ai::GameTime;
 use sf_ai::memory::{Deed, FactKinds};
 use sf_ids::{ActorKey, PlayerKey};
 use sf_records::{RecordDb, RecordFormat, RecordId, apply_record_file};
+use sf_rpg::exchange::ChatCue;
+use sf_rpg::rules::{DialogueTick, FactValue, event};
 use std::time::Duration;
 
 use crate::memory::*;
@@ -76,6 +78,14 @@ fn who_saw_it_knows_and_word_goes_down_the_row() {
     assert_eq!(hops(&app), [Some(0), Some(1), Some(2)]);
     let told: Vec<_> = app.world().resource::<Messages<AiNewsTold>>().iter_current_update_messages().map(|t| (t.teller.0, t.listener.0)).collect();
     assert_eq!(told, [(SEER, FRIEND), (FRIEND, OTHER)]);
+    // Said aloud, the first had it from nobody and the second from one.
+    let settings = AiMemorySettings { enabled: true, ..AiMemorySettings::default() };
+    let memory = app.world().resource::<AiMemory>();
+    let cues: Vec<_> = app.world().resource::<Messages<AiNewsTold>>().iter_current_update_messages()
+        .map(|t| t.cue(memory, &settings, GameTime::default(), DialogueTick(7)).unwrap()).collect();
+    let hops = |c: &ChatCue| c.context.iter().find(|(k, _)| *k == event::HOPS).map(|(_, v)| v.clone());
+    assert_eq!([hops(&cues[0]), hops(&cues[1])], [Some(FactValue::Int(0)), Some(FactValue::Int(1))]);
+    assert!(cues.iter().all(|c| c.concept.as_str().starts_with(NEWS_CONCEPT) && c.tick == DialogueTick(7)));
 }
 
 /// Somebody whose own body is a wall to sight still sees past it.

@@ -29,7 +29,11 @@ fn fragment(in: VertexOutput, @builtin(front_facing) is_front: bool) -> Fragment
     var pbr = pbr_input_from_standard_material(in, is_front);
     pbr.material.base_color = alpha_discard(pbr.material.flags, pbr.material.alpha_cutoff, pbr.material.base_color);
 @if(SURFACE_WEATHER)
-    apply_surface_weather(&pbr, surface_input_of(pbr, CLASS_FAR));
+    var surface = surface_input_of(pbr, CLASS_FAR);
+@if(SURFACE_WEATHER)
+    surface.grows = true;
+@if(SURFACE_WEATHER)
+    apply_surface_weather(&pbr, surface);
     let far = far_map_shadow(in.world_position, pbr.N, in.position.xy, far_map, far_sampler, far_params);
     pbr.directional_shadow_factor = far.factor;
     pbr.world_position = far.position;
