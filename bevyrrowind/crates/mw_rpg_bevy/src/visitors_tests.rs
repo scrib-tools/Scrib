@@ -175,8 +175,7 @@ fn note(app: &mut App) -> String {
     app.world_mut().write_message(RestOpen { bed: false });
     app.update();
     let mut screens = app.world_mut().query::<&sf_ui_screens::RestScreen>();
-    let note = screens.iter(app.world()).next().expect("the screen is open").model.note.clone();
-    note
+    screens.iter(app.world()).next().expect("the screen is open").model.note.clone()
 }
 
 /// The rest screen says that a place is unsafe: where its area makes a visit likely, not where it does not, and only of a foe.
