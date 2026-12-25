@@ -2,7 +2,8 @@
 
 **To test, new (25th): fire in the engine's own sample, without Morrowind.** `cargo run -p sf_sample fire`: a fire and two torches at dusk. Look for: flames that stand on the logs and on the posts, smoke, light round them; E puts one out
 and lights it again. Built: `sf_sample/src/flames.rs`; which kind of lamp burns with which effect is a record (`sample.flame`, `records/effects.ron`), so one more needs a file. No switch: it is the sample's own level.
-Not compiled and not tested yet (25th, 20:15).
+Tested 25th, 20:25 (Bangkok), green: in `sf_sample` the tests of flames, lamps, usable objects and developer tools (19; the other 180 not run), and the program itself opened on `fire` in a window without a graphics card (llvmpipe) for
+75 s: no error, no missing picture. Nobody looked at it; no milliseconds, no CI, no hakari (the tool is not in the cloud), no `cargo deny`. Seen there, older than this: about 15 tunables of light, sun glare and gait are missing in `sf_sample/src/dev.rs` `TUNABLES`.
 Next there: legs that splash in its pool (`WadingFeet`), sparks of blows; the two effects are copies of the game's `fx/torch_flame.ron` and `campfire.ron`: the originals belong in `superfargoth/base/framework/records/`, for both.
 For `level-hosts-home` (`direction.md`, 25th 17:50): `mw_exterior_bevy/src/level/burning.rs` needs of the game only the lamp (`mw_world::LightInfo`), `mw_assets::gpu_particles` for the old arm, and `SharedVfs`.
 
