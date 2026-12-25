@@ -1,5 +1,6 @@
 //! The adjustable human in a scene (`docs/specs/parametric-human.md`, "In a scene"). [`Human`] on an entity says who stands there: a
-//! model of [`HumanLibrary`], weights of its shapes by name, weights of its live expressions.
+//! model of [`HumanLibrary`], weights of its shapes by name, weights of its live expressions,
+//! what it wears (`docs/specs/human-dress.md`).
 //!
 //! - **Built off the frame**, one build at a time for each person; the newest wish is next, so a slider that is dragged shows each
 //!   person that got finished and ends with the last.
@@ -53,12 +54,14 @@ pub struct Human {
     pub shape: HumanShape,
     /// What the face does: weights of the live expressions of the library's look. A change costs nothing to build.
     pub expressions: HumanShape,
+    /// What is worn: garments of the library by name, in any order. A change makes the person anew.
+    pub worn: Vec<String>,
 }
 
 impl Default for Human {
     /// The made-up human as it is.
     fn default() -> Self {
-        Self { model: MADE_UP.to_owned(), shape: HumanShape::default(), expressions: HumanShape::default() }
+        Self { model: MADE_UP.to_owned(), shape: HumanShape::default(), expressions: HumanShape::default(), worn: Vec::new() }
     }
 }
 
@@ -244,7 +247,7 @@ fn build(
         b.stale |= human.is_changed() || library.is_changed();
         if b.stale && b.task.is_none() {
             b.stale = false;
-            let wish = Wish { model: human.model.clone(), shape: human.shape.clone(), version: library.version };
+            let wish = Wish { model: human.model.clone(), shape: human.shape.clone(), worn: human.worn.clone(), version: library.version };
             if b.asked.as_ref() != Some(&wish) {
                 b.asked = Some(wish.clone());
                 let library = library.clone();

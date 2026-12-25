@@ -24,6 +24,9 @@ enum PosIn {
     Absolute([f64; 3]),
 }
 
+/// Cells, and metres in a cell, that no real position has (half of what an `i32` holds).
+const FAR: i32 = 1 << 30; // tunables: const (a format's limit)
+
 impl Serialize for WorldPos {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         Grid { cell: self.cell.to_array(), local: self.local.to_array() }.serialize(s)
@@ -34,6 +37,11 @@ impl<'de> Deserialize<'de> for WorldPos {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         if !d.is_human_readable() {
             let Grid { cell, local } = Grid::deserialize(d)?;
+            // It may come from another machine: a wrong one is an error, not a panic.
+            let near = cell.iter().all(|c| (-FAR..FAR).contains(c)) && local.iter().all(|l| f64::from(l.abs()) < f64::from(FAR));
+            if !near {
+                return Err(serde::de::Error::custom("a position outside the grid"));
+            }
             return Ok(WorldPos::new(IVec3::from_array(cell), Vec3::from_array(local)));
         }
         Ok(match PosIn::deserialize(d)? {

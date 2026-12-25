@@ -1,5 +1,6 @@
-// Synthetic test level (docs/specs/test-levels.md): the low sun behind a bare tree, a roof, pillars and a wall (superfargoth
-// sky-lighting.md "Glare over silhouettes"; visual check GLARE-1). Meters, y up, x east, z south. The sun stands west-north-west at
+// spec: superfargoth/docs/specs/sun-glare.md
+// Synthetic test level (docs/specs/test-levels.md): the low sun behind a bare tree, a roof, pillars and a wall (visual
+// check GLARE-1). Meters, y up, x east, z south. The sun stands west-north-west at
 // 19:00; each camera looks at it. Open with `bevyrrowind scene level-sun-glare`.
 (
     name: "sun-glare",

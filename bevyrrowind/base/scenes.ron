@@ -1326,7 +1326,7 @@
             name: "level-night-camp",
             level: "night-camp",
             hour: 21.0,
-            description: "Open ground at night, the player with a sword; visitors at night switched on (camera: camp; pause menu, Rest / Wait; Insert kit panel: Somebody may come, How often)",
+            description: "Open ground at night, the player with a sword; visitors at night switched on (camera: camp; pause menu, Rest or wait; Insert kit panel: Somebody may come, How often)",
             look_for: "a rest of eight hours is broken off: a line says so, less time has passed, a creature or two stand 7 to 12 m away and attack; switched off, the night passes whole",
             flags: ["--set", "rest.visitors.enabled=true"],
             checks: ["IN-NIGHT"],
@@ -1723,7 +1723,7 @@
             hour: 12.0,
             description: "Talk lab (DQ-39d): an Imperial guard, a trader (Arrille) and a scout (Elone) from the real records, 20 m apart, facing the lane, noon, clear (F11 player at the camera; walk up to one to be greeted; 1-4 or the D-pad picks a quick reply; wait or walk on to ignore; cameras talk, overview)",
             look_for: "each greeting shows 2-3 replies under its subtitle with a shrinking bar while you keep walking; a pick stays highlighted a moment, then the NPC answers; the guard's 'I'd like a word.' opens the dialogue window; waiting or walking 15 m away lets the panel fade",
-            flags: ["--weather", "clear", "--set", "ui.dialogue.standing=true"],
+            flags: ["--weather", "clear"],
             checks: ["DJ-15", "DJ-19"],
         ),
         // ---- life actions (levels/life-actions.ron, MQ23 first ambient batch) ----

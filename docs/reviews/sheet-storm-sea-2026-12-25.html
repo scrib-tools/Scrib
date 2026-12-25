@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The sea in a storm: decision sheet (2026-12-25)</title>
+<style>
+  :root { color-scheme: light dark; --ink:#1b1d1f; --muted:#5f666c; --line:#d5d9dc; --bg:#f6f7f8; --card:#fff; --accent:#1f5f8b; --pick:#2f5d3a; --head:#e9edf0; }
+  @media (prefers-color-scheme: dark) { :root { --ink:#e6e9eb; --muted:#9aa3aa; --line:#3a4147; --bg:#15181a; --card:#1e2225; --accent:#8cc0e6; --pick:#8fc79c; --head:#2a3035; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 system-ui, sans-serif; overflow-wrap: break-word; }
+  main { max-width: 860px; margin: 0 auto; padding: 36px 20px 60px; }
+  h1 { font-size: 28px; line-height: 1.2; margin: 0 0 10px; } h2 { font-size: 20px; margin: 34px 0 10px; } h3 { font-size: 17px; margin: 0; }
+  p { margin: 0 0 12px; max-width: 70ch; } a { color: var(--accent); } .note { color: var(--muted); font-size: 14.5px; } .rec { color: var(--pick); font-weight: 600; }
+  canvas { display: block; width: 100%; height: auto; border-radius: 6px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+  button { font: inherit; color: var(--ink); background: var(--head); border: 1px solid var(--line); border-radius: 6px; padding: 8px 14px; min-height: 44px; cursor: pointer; }
+  button[aria-pressed="true"] { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+  button:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  label { display: block; margin: 12px 0 0; } input[type=range] { width: 100%; min-height: 32px; accent-color: var(--accent); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px; }
+  .card, .q { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; } .card p { margin: 8px 0 0; font-size: 15.5px; } .card.pick { border: 2px solid var(--pick); }
+  .q { margin: 10px 0; } .q p { margin: 4px 0 0; } li { margin: 0 0 8px; max-width: 70ch; }
+</style>
+</head>
+<body>
+<main>
+<h1>The sea in a storm</h1>
+<p>Until now the sea stayed tame in any wind, had no white on its crests and lay flat a few hundred metres out. Hills of water out to the horizon, up to about 9 m in a strong gale, and white crests are built and switched off until you have seen them. <b>What you choose here is the look: like a real sea, or painted a little, as in Sea of Thieves.</b></p>
+<p><span class="rec">We recommend B.</span> The waves stay believable, and the two things people remember from Sea of Thieves, the lit crests and the soft foam, come on top.</p>
+
+<h2>Try it</h2>
+<p class="note">A sketch from the side to compare the ideas, not a picture from the game. The sun stands behind the waves.</p>
+<div class="row" role="group" aria-label="Look">
+  <button data-o="A" aria-pressed="false">A: real sea</button><button data-o="B" aria-pressed="true">B: lit crests, soft foam</button><button data-o="C" aria-pressed="false">C: storybook storm</button>
+</div>
+<canvas id="c" width="1640" height="620" role="img" aria-label="Side view of waves in the chosen look and wind"></canvas>
+<label for="w">Wind: <span id="wt"></span></label>
+<input id="w" type="range" min="2" max="26" step="1" value="20">
+
+<h2>The three looks</h2>
+<div class="grid">
+  <div class="card"><h3>A: real sea</h3><p>Dark water, a thin glow where the sun shines through a crest. White crests appear with the wind, fade where they lie and are gone after a few seconds.</p><p class="note">Cost: almost everything is built. Risk: grey and stern, little to remember.</p></div>
+  <div class="card pick"><h3>B: lit crests, soft foam</h3><p>The same waves. Toward the sun the crests glow green and blue. Foam spreads as it fades and leaves soft veils between the waves; a calm sea has none.</p><p class="note">Cost: two small steps more. Risk: too much glow looks like glass, so its strength gets a slider.</p></div>
+  <div class="card"><h3>C: storybook storm</h3><p>As B, with waves half as high again as the wind would make them and drawn foam shapes.</p><p class="note">Cost: the most, with drawn foam pictures to make. Risk: boats, swimmers and beaches must cope with 14 m waves, and it fits a realistic coast less well.</p></div>
+</div>
+
+<h2>How others do it</h2>
+<ul>
+  <li><b>Sea of Thieves:</b> foam starts at the peaks and around things in the water. It is blurred again and again, so that it spreads and gets a soft edge, then mixed with drawn pictures. Calm, normal and stormy seas each have their own foam. (<a href="https://history.siggraph.org/wp-content/uploads/2022/09/2018-Talks-Ang_The-Technical-Art-of-Sea-of-Thieves.pdf">Talk by its makers, 2018</a>; we read it on 18 December, today the page could not be opened.)</li>
+  <li><b>Crest</b>, a sea many Unity games use: crests light up when you look toward the sun, and foam drifts with the current. Its waves are half as high again as its own wind formula gives. (<a href="https://github.com/wave-harmonic/crest/tree/03cad6837584918bfcc9c8cb54b8888b987178cc/crest/Assets/Crest/Crest/Shaders">Its code</a>)</li>
+  <li><b>Unity's own water:</b> the higher and thinner a crest, the brighter it is; foam on the water and foam under it are two layers. (<a href="https://github.com/Unity-Technologies/Graphics/tree/09e812d2cbd497aa507fe67c07319cd9e384388c/Packages/com.unity.render-pipelines.high-definition/Runtime/Water/Shaders">Its code</a>)</li>
+  <li><b>An open sea for the Godot engine:</b> greenish light through the crests, and spray where the foam is thick. (<a href="https://github.com/2Retr0/GodotOceanWaves/tree/a171446f8174348895aaafc426576c26261058b9">Its code</a>)</li>
+</ul>
+
+<h2>Three questions</h2>
+<div class="q"><b>1. Which look: A, B or C?</b><p>Without an answer: B.</p></div>
+<div class="q"><b>2. How high may Morrowind's thunderstorm go?</b><p>Today its waves are about 2 m. With hundreds of kilometres of open sea around the island they would be about 5 m. Without an answer: 5 m out at sea; at the beach they break and stay small.</p></div>
+<div class="q"><b>3. Should spray fly off the crests in a storm?</b><p>You missed it on 18 December. Without an answer: yes, after the foam.</p></div>
+</main>
+<script>
+(() => {
+  const c = document.getElementById('c'), g = c.getContext('2d'), w = document.getElementById('w'), wt = document.getElementById('wt');
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let look = 'B', W = c.width, H = c.height, t = 0;
+  const words = v => v < 6 ? 'light breeze' : v < 12 ? 'fresh wind' : v < 18 ? 'thunderstorm' : 'strong gale';
+  // Wave height as the built sea has it with 300 km of open water: grown to 16 m/s (5.5 m), then up to 9.2 m at 26 m/s.
+  const height = v => (v <= 16 ? 0.0214 * v * v : 5.5 + 0.37 * (v - 16)) * (look === 'C' ? 1.5 : 1);
+  function draw() {
+    const v = +w.value, hs = height(v), px = 13, base = [290, 390, 510];
+    wt.textContent = v + ' m/s, ' + words(v) + ', waves about ' + (hs < 1 ? hs.toFixed(1) : Math.round(hs)) + ' m';
+    const sky = g.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, '#56636f'); sky.addColorStop(.5, '#c9b99a'); g.fillStyle = sky; g.fillRect(0, 0, W, H);
+    const sun = g.createRadialGradient(1130, 130, 8, 1130, 130, 260); sun.addColorStop(0, 'rgba(255,244,214,1)'); sun.addColorStop(.12, 'rgba(255,232,180,.7)'); sun.addColorStop(1, 'rgba(255,232,180,0)'); g.fillStyle = sun; g.fillRect(0, 0, W, H);
+    base.forEach((y0, k) => {
+      const s = .45 + .4 * k, len = (180 + 26 * v) * s, amp = hs * px * s / 2;
+      const f = x => { const p = (x / len) * 6.283 + k * 2 + t * (.5 + .1 * k); return (Math.pow((1 + Math.sin(p)) / 2, 1.8) * 2 - .8) * (.75 + .25 * Math.sin(p * .37 + k)); };
+      const Y = x => y0 - amp * f(x);
+      g.beginPath(); g.moveTo(0, H); for (let x = 0; x <= W; x += 6) g.lineTo(x, Y(x)); g.lineTo(W, H); g.closePath();
+      const d = g.createLinearGradient(0, y0 - amp, 0, H); d.addColorStop(0, ['#4c6470', '#33505c', '#1f3b47'][k]); d.addColorStop(1, '#0e2029'); g.fillStyle = d; g.fill();
+      const glow = look === 'A' ? .16 : .75, foam = Math.max(0, Math.min(1, (v - 6) / 14));
+      for (let x = 0; x <= W; x += 6) {
+        const q = f(x), y = Y(x);
+        if (q > .15) { const a = glow * Math.min(1, (q - .15) * 1.2) * Math.min(1, amp / 25), h = 10 + amp * .5 * q, L = g.createLinearGradient(0, y, 0, y + h); L.addColorStop(0, 'rgba(92,206,178,' + a + ')'); L.addColorStop(1, 'rgba(92,206,178,0)'); g.fillStyle = L; g.fillRect(x, y, 6, h); }
+        const r = Math.abs(Math.sin(x * 12.9898 + k * 7) * 43758.5453) % 1;
+        if (q > .85) { g.fillStyle = 'rgba(244,248,248,' + foam * .95 + ')'; g.fillRect(x, y - 2, 6, (4 + 9 * r) * s * 1.6); }
+        else if (look !== 'A' && q < .85 && r < .55) { g.fillStyle = 'rgba(236,244,244,' + foam * .3 + ')'; g.beginPath(); g.ellipse(x, y + 8 + 34 * r * s, 16 * s, 3.5 * s, 0, 0, 7); g.fill(); }
+        if (look === 'C' && q > .95 && r < .25) { g.strokeStyle = 'rgba(255,255,255,' + foam + ')'; g.lineWidth = 3 * s; g.beginPath(); g.arc(x, y + 10 * s, 11 * s, 3.4, 6.2); g.stroke(); }
+      }
+    });
+  }
+  document.querySelectorAll('button[data-o]').forEach(b => b.onclick = () => { look = b.dataset.o; document.querySelectorAll('button[data-o]').forEach(o => o.setAttribute('aria-pressed', o === b)); draw(); });
+  w.oninput = draw; draw();
+  if (!still) { let last = 0; const step = n => { if (n - last > 33) { t -= Math.min(.1, (n - last) / 1000); last = n; draw(); } requestAnimationFrame(step); }; requestAnimationFrame(step); }
+})();
+</script>
+</body>
+</html>
