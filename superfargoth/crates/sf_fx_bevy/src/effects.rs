@@ -406,7 +406,7 @@ impl Rich {
     #[allow(clippy::cast_precision_loss)] // frames
     fn of(def: &EmitterDef, size: f32) -> Self {
         let book = |f: sf_fx::Flipbook| Vec4::new(f.columns as f32, f.rows as f32, f.per_s, f.motion);
-        let erode = def.flipbook.map(book).unwrap_or_else(|| def.erode.map_or(Vec4::ZERO, |e| Vec4::new(e.cell_m * size, e.rise_m_s * size, e.bend, e.feather)));
+        let erode = def.flipbook.map_or_else(|| def.erode.map_or(Vec4::ZERO, |e| Vec4::new(e.cell_m * size, e.rise_m_s * size, e.bend, e.feather)), book);
         let cover = def.cover.unwrap_or(if def.blend == Blend::Add { 0.0 } else { 1.0 });
         Self { erode, core: Vec3::from_array(def.core.unwrap_or_default()).extend(cover) }
     }
