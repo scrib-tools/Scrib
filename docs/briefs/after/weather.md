@@ -31,7 +31,7 @@ towns, whether their names overlap on the panel, and the printed warnings. All n
 
 **New on the 25th, morning:** three sliders in the lab's panel (`weather.patches.amount`, `.size`, `.speed`; live, also in the console), "Let one stand here
 for four hours" (a parked patch, `WeatherState::park`), and a called strike takes the storm that drifts over its place. Saves: `sf/weather` is v3
-(parked patches), older saves open through a step; new golden `weather-v3.sfsave`. Lint of the five touched crates and the save tests are green; the lab level's own test: see the last commit.
+(parked patches), older saves open through a step; new golden `weather-v3.sfsave`. Green on the 25th: clippy of the five touched crates, the named tests of sf_weather, sf_weather_bevy, sf_weathermap_bevy, the saves and the lab level.
 
 **Next:**
 1. The laptop starts `level-weather-lab` once and reads the log (visual-checks WE-27).
