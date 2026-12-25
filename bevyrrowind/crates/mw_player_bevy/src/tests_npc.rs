@@ -966,7 +966,7 @@ fn by_the_modern_rules(app: &mut App) {
 }
 
 /// The first of the logged hits from `from` on that `by` lands on `on`, waited for.
-fn next_hit(app: &mut App, by: Entity, on: Entity, from: usize) -> HitLanded {
+pub(crate) fn next_hit(app: &mut App, by: Entity, on: Entity, from: usize) -> HitLanded {
     for _ in 0..300 {
         frames(app, 1);
         if let Some((_, h)) = app.world().resource::<Log>().hits.iter().skip(from).find(|(_, h)| h.attacker == by && h.defender == on) {
