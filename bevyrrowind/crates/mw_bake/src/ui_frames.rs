@@ -143,6 +143,18 @@ pub fn enlarged(img: &Rgba8, by: u32) -> Rgba8 {
     resampled(img, img.width * by, img.height * by, |x, y| (x / by, y / by))
 }
 
+/// `img` as large as `width` x `height`, every pixel the nearest of its own.
+#[must_use]
+pub fn stretched(img: &Rgba8, width: u32, height: u32) -> Rgba8 {
+    resampled(img, width, height, |x, y| (x * img.width / width, y * img.height / height))
+}
+
+/// `img` side by side with itself until it is `width` x `height`; what is over is cut.
+#[must_use]
+pub fn repeated(img: &Rgba8, width: u32, height: u32) -> Rgba8 {
+    resampled(img, width, height, |x, y| (x % img.width, y % img.height))
+}
+
 /// A picture whose pixel (x, y) is `src`'s at `from(x, y)`.
 fn resampled(src: &Rgba8, width: u32, height: u32, from: impl Fn(u32, u32) -> (u32, u32)) -> Rgba8 {
     let mut rgba = Vec::with_capacity(width as usize * height as usize * 4);

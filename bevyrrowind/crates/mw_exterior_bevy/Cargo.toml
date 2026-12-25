@@ -103,6 +103,8 @@ sf_groundcover_bevy.workspace = true
 sf_heat_bevy.workspace = true
 # `level/human.rs`: a level's adjustable people; already in the graph through `mw_fx_bevy`.
 sf_human_bevy.workspace = true
+# `level/body_parts.rs`: pieces with a look; already in the graph through `mw_fx_bevy`.
+sf_skin_bevy.workspace = true
 # `level/wildlife.rs`: a level's wild animals.
 sf_wildlife_bevy.workspace = true
 # The AI lab's owned objects into `ChangeOwners` (AI-19, `level/ai_lab.rs`).
