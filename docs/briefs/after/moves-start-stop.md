@@ -20,6 +20,8 @@ step goes backwards in the data and is refused; the player stops in 12 cm, too s
 ## Red in the last cut (`ci/after24`, d938c2221), repair ready
 `level::foot_steps_tests::the_panel_has_the_switch_and_its_sliders_and_no_key` (`mw_exterior_bevy`) lists six rows, the panel has seven since `fit_pace` came in.
 Only the test is wrong. Repair: `git cherry-pick 272f2a85d` (one line, on `claude/after-moves-start-stop`; not in `claude/after` or the cut yet).
+Checked 25 December, 21:40, on c2475b3ea (`claude/after` of 21:05 plus this line): `mw_exterior_bevy` `level::foot_steps_tests` 3, all pass. Still missing in `ci/after26` too.
+It waits because only a repair of a test the run names may go into `claude/after`, and `test (2)` of `ci/after24` had not ended.
 
 ## What was tested
 25 December, 20:55, on 83fb7ef95: `mw_exterior_bevy` `foot_steps_tests`, `kit::tests`, `gait_lab` 7; `mw_walkers_bevy` `foot_steps_tests` 3 and its drive, moves, performer,
