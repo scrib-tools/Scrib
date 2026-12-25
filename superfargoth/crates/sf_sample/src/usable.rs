@@ -11,7 +11,7 @@ use sf_coords::WorldPos;
 use sf_ids::PlayerKey;
 use sf_interaction_bevy::aim::{Facing, by_facing};
 use sf_interaction_bevy::sf_interaction::data::Vocabulary;
-use sf_interaction_bevy::sf_interaction::{Button, Frame, GestureInput, LightState, UserKey};
+use sf_interaction_bevy::sf_interaction::{Button, Frame, GestureInput, LightState, TagId, UserKey};
 use sf_interaction_bevy::{
     ActivateCommand, ActivationSystems, Door, DoorRest, Doors, FocusCandidates, FocusState, InteractInput, InteractionData, InteractionPlugin, InteractionSettings, InteractionSystems,
     InteractionUser, LightRest, Lights, ObjectStatesRest, PlayerFocus, rebuild_interaction_data,
@@ -35,6 +35,9 @@ use crate::{Content, Feel, Player, controls};
 const LIT: &str = "lit"; // content: code (the engine's light state)
 /// The same for a door that is open or opening.
 const DOOR_OPEN: &str = "door.open"; // content: code (the engine's door state)
+
+/// Whoever carries an item has this state with the item's id behind it, so a record can ask for a key: `has.<item>`.
+const HAS: &str = "has."; // content: code (a state kept here)
 
 /// A level object that names a kind (`interact`), or an item that lies in the world.
 pub(crate) struct Usable {
@@ -92,6 +95,7 @@ pub(crate) fn add(app: &mut App, content: &Content) {
     app.add_plugins((ScriptsPlugin, InteractionPlugin));
     let mut words = Vocabulary::default();
     words.tags.extend([LIT, DOOR_OPEN, crate::pot::TAKES, crate::pot::NEAR, crate::pot::FILLED].map(str::to_owned));
+    words.tags.extend(content.items.0.keys().map(|item| format!("{HAS}{item}")));
     rebuild_interaction_data(app.world_mut(), &content.records, &words);
     for issue in app.world().resource::<InteractionData>().issues() {
         warn!("{issue:?}");
@@ -102,6 +106,7 @@ pub(crate) fn add(app: &mut App, content: &Content) {
         .init_resource::<HudView>()
         .init_resource::<InteractLatch>()
         .add_systems(RunFixedMainLoop, latch.in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop))
+        .add_systems(FixedUpdate, carry.run_if(resource_changed::<Belongings>.or_else(any_match_filter::<Added<InteractionUser>>)).before(aim))
         .add_systems(FixedUpdate, aim.after(ActionSystems::Move).before(InteractionSystems::Focus))
         .add_systems(FixedUpdate, (list_open, press).after(InteractionSystems::Focus).before(InteractionSystems::Activate))
         .add_systems(Update, prompt.after(ActivationSystems::Default).after(crate::items::lay).before(ScreenSystems::Sync));
@@ -124,6 +129,13 @@ fn latch(
     mut latch: ResMut<InteractLatch>,
 ) {
     latch.gather(&buttons, players.iter().any(|a| **a), &settings.0, time.delta_secs());
+}
+
+/// What the player has, as states a verb can ask for.
+fn carry(has: Res<Belongings>, mut users: Query<&mut InteractionUser, With<Player>>) {
+    for mut user in &mut users {
+        user.tags = has.0.loadout.inventory().stacks().iter().map(|s| TagId::of(&format!("{HAS}{}", s.item))).collect();
+    }
 }
 
 /// The list's keys are live while it is open.

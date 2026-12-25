@@ -166,6 +166,7 @@ impl Watched {
         let state = match self.exposure {
             Exposure::Hidden => EyeState::Shut,
             Exposure::Caution => EyeState::Half,
+            Exposure::Searched => EyeState::Searched,
             Exposure::Detected => EyeState::Open,
         };
         StealthEye { state, level: self.level }
