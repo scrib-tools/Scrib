@@ -62,6 +62,13 @@ impl Plugin for BurningThingsPlugin {
         app.init_resource::<Things>()
             .init_resource::<InteractionStateTags>()
             .init_resource::<Lights>()
+            // A host whose reactions come later, or not at all.
+            .init_resource::<ReactionSettings>()
+            .init_resource::<WorldRulesRes>()
+            .add_message::<StatesChanged>()
+            .add_message::<Worn>()
+            .add_message::<Told>()
+            .add_message::<Stimulus>()
             .add_message::<OutcomeRequested>()
             .add_message::<Destroyed>()
             .add_message::<PropDamage>()
