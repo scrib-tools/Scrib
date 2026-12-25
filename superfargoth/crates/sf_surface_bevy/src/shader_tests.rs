@@ -300,7 +300,7 @@ fn dithered_lods_link_with_the_fixed_lod_distance() {
 fn view_module_declares_every_binding() {
     for defs in [with(HIGH, &[]), with(HIGH, &["SURFACE_WEATHER"])] {
         let wgsl = compile_with("sf_surface_bevy::view", &defs, false).unwrap_or_else(|e| panic!("{e}"));
-        for decl in ["var surface_cover: texture_2d_array<f32>", "var surface_cover_sampler: sampler", "var surface_trail: texture_2d<f32>", "var surface_trail_previous: texture_2d<f32>"] {
+        for decl in ["var surface_cover: texture_2d_array<f32>", "var surface_cover_sampler: sampler", "var surface_trail: texture_2d<f32>", "var surface_trail_previous: texture_2d<f32>", "var surface_prints: texture_2d<f32>"] {
             assert!(wgsl.contains(decl), "{decl} missing:\n{wgsl}");
         }
     }
@@ -353,6 +353,7 @@ fn view_bindings_match_the_bevy_pbr_patch() {
             binding("surface_trail"),
             binding("surface_trail_previous"),
             binding("surface_sky"),
+            binding("surface_prints"),
         ],
         [
             bevy_pbr::SURFACE_WEATHER_UNIFORM_BINDING,
@@ -367,6 +368,7 @@ fn view_bindings_match_the_bevy_pbr_patch() {
             bevy_pbr::SURFACE_WEATHER_TRAIL_BINDING,
             bevy_pbr::SURFACE_WEATHER_TRAIL_PREVIOUS_BINDING,
             bevy_pbr::SURFACE_WEATHER_SKY_BINDING,
+            bevy_pbr::SURFACE_WEATHER_PRINTS_BINDING,
         ]
     );
 }
@@ -630,7 +632,7 @@ fn trail_pass_runs_before_every_camera() {
     assert!(trail.contains("RenderGraph,trail_pass.in_set(TrailPassSystems).in_set(RenderGraphSystems::Render).before(camera_driver),"));
     assert!(!trail.contains("Core3d"), "the ring pass no longer runs inside a camera's graph");
     let lib = squash(&std::fs::read_to_string(PathBuf::from(CRATE).join("src/lib.rs")).expect("lib.rs"));
-    assert!(lib.contains("(trail::extract,trail::publish_views,exposure::extract,sky_visibility::extract,render::extract_view).chain()"));
+    assert!(lib.contains("(trail::extract,trail::publish_views,prints::extract,exposure::extract,sky_visibility::extract,render::extract_view).chain()"));
 }
 
 /// WT-4a (`water-translucents.md`): the kick-up draw links `view_fog` (the water's fog while the

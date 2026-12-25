@@ -27,6 +27,7 @@ sf_records.workspace = true
 sf_rpg.workspace = true
 # `Location` and `PlacementId` in `DirectiveKind` (AI4).
 sf_world.workspace = true
+smallvec.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
