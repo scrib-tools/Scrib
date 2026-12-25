@@ -803,7 +803,7 @@ Scene `level-looks` (`levels/looks.ron` + `.kit.ron`): skin, an ear, eyes and ha
 Scene `level-fall-leaves` (`levels/fall-leaves.ron` + `.kit.ron`): a glade on a wooded slope; `sheds` of a `scatter` species names a `sf.fx.shed` record. Panel: on / off,
 how many, reach, ceilings, wind, season (`level/season.rs`, any kit's row with the action `season`). Proof: `level/fall_leaves_tests.rs`.
 
-## Sun glare level (2026-12-25; awaiting owner, GLARE-1)
+## Sun glare level (2026-12-25; GLARE-1 dropped, the owner kept today's look)
 
 Scene `level-sun-glare` (`levels/sun-glare.ron` + `.kit.ron`): the sun of 19:00 behind a bare tree, on a roof's ridge, between pillars, behind a
-wall; `sky.sun_glare.enabled` on. Panel: on / off, camera, strength, reach, time to follow. Proof: `level/sun_glare_tests.rs`.
+wall; `sky.sun_glare.enabled` on. Panel: on / off, the glow round the sun and its strength, camera, strength, reach, time to follow. Proof: `level/sun_glare_tests.rs`.

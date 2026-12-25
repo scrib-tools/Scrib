@@ -365,7 +365,7 @@ FX-1 | awaiting owner | [rendering](visual-checks/rendering.md) | Every particle
 FX-2 | awaiting owner | [rendering](visual-checks/rendering.md) | Torches, a fire, chimney smoke: the old way and on the graphics card, by a switch (scene level-fire, 2026-12-24)
 CLO-1 | awaiting owner | [rendering](visual-checks/rendering.md) | Cloth in the wind: flag, banner, tent wall, sail, lamp behind cloth, a sheltered flag (scene level-cloth-lab, 2026-12-24)
 ENV-CLOUDS-1 | awaiting owner | [rendering](visual-checks/rendering.md) | Clouds in the light and reflections from the sky: metal, water and white blocks, switch on the panel (scene level-env-clouds, 2026-12-25)
-GLARE-1 | awaiting owner | [rendering](visual-checks/rendering.md) | The low sun bleeds over a bare tree, a roof and pillars, not over a wall that hides it; strength and reach (scene level-sun-glare, 2026-12-25)
+GLARE-1 | dropped: the owner kept today's look (2026-12-25) | [rendering](visual-checks/rendering.md) | The low sun bleeds over a bare tree, a roof and pillars, not over a wall that hides it; strength and reach (scene level-sun-glare, 2026-12-25)
 LEAF-1 | awaiting owner | [rendering](visual-checks/rendering.md) | Leaves and needles fall from the trees round a glade: how they fall and lie, a gust, calm air, seasons (scene level-fall-leaves, 2026-12-25)
 RIDE-1 | awaiting owner | [interaction](visual-checks/interaction.md) | Riding a plain block animal: on and off, gaits, a ditch to jump, an edge it refuses (scene level-ride, 2026-12-25)
 WILD-1 | awaiting owner | [rendering](visual-checks/rendering.md) | Wild animals round a pond as plain blocks: they wander, drink, flee from the player and the hunter (scene level-wildlife, 2026-12-25)

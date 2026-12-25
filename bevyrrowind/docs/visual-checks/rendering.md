@@ -539,7 +539,7 @@ Status: **step 1 confirmed by owner 2026-10-19** (no flame/glow shadow blobs in 
 - Questions: (1) Does the tree look seen through a lens, not cut out of paper? (2) Does the glare come and go softly at the pillars, no flicker?
   (3) Is the wall free of it? (4) Right strength and reach?
 - Log: no shader error. Cost: console, camera still: `ab sky.sun_glare.enabled false,true`.
-- Reachable (headless): `mw_exterior_bevy` `level/sun_glare_tests.rs`. Not proven: the look, a real card. Status: awaiting owner.
+- Reachable (headless): `mw_exterior_bevy` `level/sun_glare_tests.rs`. Not proven: the look, a real card. Status: dropped, the owner kept today's look (2026-12-25).
 
 ## Wild animals (superfargoth `sf_wildlife`)
 
