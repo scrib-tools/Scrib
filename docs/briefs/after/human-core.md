@@ -49,8 +49,8 @@ Lines to add. CHANGELOG: "The ready-made human: a body and face by named weights
 MERGED: claude/after-human-core into claude/after.
 
 25th, 20:43 Bangkok, on 374c07116 (`claude/after` after the last cut; Linux): all tests of `sf_human` (85), `sf_human_bevy` (22), `mw_boot_bevy` (98) and the scene's (`mw_exterior_bevy` `level::human`, 9, with the real clips) passed.
-huggingface.co still answered 403 at 19:42. Test the four crates in one cargo command (`-p` each, `--lib`): `sf_human_bevy` alone builds a second Bevy.
+huggingface.co still answered 403 to the cloud at 19:42; the laptop has converted the real body since (BG-594, BG-595 in `docs/bugs.md`: what it showed), so "The real file" under Next is done there. Test the four crates in one cargo command (`-p` each, `--lib`): `sf_human_bevy` alone builds a second Bevy.
 
 Red on that commit, not this lane's feature:
-- `come_back_tests` (2 tests): the new saved part `sf/wildlife` had no data in `play`. Repaired on `claude/after-human-core`; the part does come back.
+- `come_back_tests` (2 tests): the saved part `sf/wildlife` had no data in `play`; repaired in `claude/after` by 18f999aac.
 - `level::foot_steps_tests::the_panel_has_the_switch_and_its_sliders_and_no_key`: does not know the slider `fit`. Repaired by lane `moves`: 272f2a85d on `claude/after-moves-start-stop`.
