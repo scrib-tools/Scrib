@@ -43,7 +43,7 @@ fn has(model: &HumanModel) -> bool {
 
 fn made(library: &HumanLibrary, tall: f32) -> Made {
     let shape = HumanShape(vec![("quux_tall".to_owned(), tall)]);
-    make(library, Wish { model: "quux".to_owned(), shape, worn: Vec::new(), on: None, version: 0 }).unwrap()
+    make(library, Wish { model: "quux".to_owned(), shape, worn: Vec::new(), member: None, on: None, version: 0 }).unwrap()
 }
 
 #[test]
