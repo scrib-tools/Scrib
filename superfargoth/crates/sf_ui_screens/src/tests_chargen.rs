@@ -1,24 +1,25 @@
 //! The creation screen (`chargen_screen.rs`): typing stays in the field, a pad alone gets through, long lists scroll.
 
 use bevy::input::ButtonState;
+use bevy::math::CompassOctant;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::text::EditableText;
 use bevy::window::Ime;
 
 use super::*;
+use crate::chargen_screen::ChargenAnswer;
 use crate::{ChargenBody, ChargenIntent, ChargenOptionView, ChargenPart, ChargenScreen, ChargenScreenEvent, ChargenScreenModel, ChargenScreenParts, ChargenTab};
 
 pub(super) fn model() -> ChargenScreenModel {
-    let options = (0..40).map(|i| ChargenOptionView { name: format!("Sort {i}"), text: format!("About sort {i}") }).collect();
-    let tab = |title: &str, body| ChargenTab { title: title.into(), missing: false, must_see: false, body };
+    let options = (0..40).map(|i| ChargenOptionView { name: format!("Sort {i}"), text: format!("About sort {i}"), ..ChargenOptionView::default() }).collect();
+    let tab = |title: &str, body| ChargenTab { title: title.into(), question: format!("Which {title}?"), answer: format!("My {title}"), missing: false, must_see: false, body, ways: Vec::new() };
     ChargenScreenModel {
-        heading: "Who are you?".into(),
         tabs: vec![
             tab("Moniker", ChargenBody::Text { value: "Ash".into(), hint: "Any name".into(), suggest: Some("Another".into()) }),
             tab("Sort", ChargenBody::Options { options, picked: Some(35) }),
         ],
-        preview: "Health 40".into(),
-        note: "All set".into(),
+        note: String::new(),
+        next_label: "Go on".into(),
         confirm_label: "Begin".into(),
         ready: true,
         figure: true,
@@ -118,13 +119,39 @@ fn a_pad_alone_suggests_picks_and_confirms() {
     press(&mut ui, GamepadButton::DPadRight);
     assert_eq!(ui.world().get::<ChargenScreen>(root).unwrap().focus(), Some(ChargenPart::Option(35)));
     assert!(ui.text_of(root).contains("About sort 35"));
-    press(&mut ui, GamepadButton::DPadDown);
     intents(&mut ui);
+    press(&mut ui, GamepadButton::DPadDown);
+    assert_eq!(intents(&mut ui), [ChargenIntent::Pick { tab: 1, option: 36 }], "moving picks");
+    assert!(ui.text_of(root).contains("About sort 36"));
+    // The last step: on the pick, South goes to Confirm.
     press(&mut ui, GamepadButton::South);
-    assert_eq!(intents(&mut ui), [ChargenIntent::Pick { tab: 1, option: 36 }]);
-    ui.world_mut().get_mut::<ChargenScreen>(root).unwrap().activate(ChargenPart::Confirm);
+    assert_eq!(ui.world().get::<ChargenScreen>(root).unwrap().focus(), Some(ChargenPart::Confirm));
     ui.frames(2);
     press(&mut ui, GamepadButton::South);
+    assert_eq!(intents(&mut ui), [ChargenIntent::Confirm]);
+}
+
+/// South alone, from the first step over a review to Confirm on the last one; the line of steps says the answers all the way.
+#[test]
+fn a_pad_alone_gets_from_the_first_chargen_step_to_confirm() {
+    let mut ui = typing_ui();
+    let mut all = model();
+    let mut review = all.tabs[0].clone();
+    let rows = vec![ChargenAnswer { label: "Sort".into(), value: "Sort 35".into(), tab: 0 }];
+    review.body = ChargenBody::Review { rows, facts: Vec::new() };
+    all.tabs.rotate_left(1);
+    all.tabs.insert(1, review);
+    let root = ui.open("lockpick", ChargenScreen::new(all));
+    ui.frames(3);
+    let at = |ui: &Ui| ui.world().get::<ChargenScreen>(root).map(|s| (s.tab(), s.focus())).unwrap();
+    assert!(ui.text_of(root).contains("My Moniker") && ui.text_of(root).contains("Which Sort?"), "{}", ui.text_of(root));
+    let order = [(1, ChargenPart::Next), (2, ChargenPart::Text), (2, ChargenPart::Confirm)];
+    for (tab, part) in order {
+        ui.tap(GamepadButton::South);
+        assert_eq!(at(&ui), (tab, Some(part)));
+    }
+    intents(&mut ui);
+    ui.tap(GamepadButton::South);
     assert_eq!(intents(&mut ui), [ChargenIntent::Confirm]);
 }
 
@@ -138,10 +165,10 @@ fn a_pad_alone_is_asked_for_the_text_it_never_saw_before_confirm_finishes() {
     let root = ui.open("lockpick", ChargenScreen::new(asked));
     ui.frames(3);
     let at = |ui: &Ui| ui.world().get::<ChargenScreen>(root).map(|s| (s.tab(), s.focus())).unwrap();
-    for _ in 0..5 {
+    for _ in 0..6 {
         ui.tap(GamepadButton::DPadDown);
     }
-    assert_eq!(at(&ui), (0, Some(ChargenPart::Confirm)), "past the last of the list");
+    assert_eq!(at(&ui), (0, Some(ChargenPart::Confirm)), "past the last of the list and Go on");
     intents(&mut ui);
     ui.tap(GamepadButton::South);
     assert_eq!((at(&ui), intents(&mut ui)), ((1, Some(ChargenPart::Text)), vec![]), "the name first");
@@ -151,6 +178,58 @@ fn a_pad_alone_is_asked_for_the_text_it_never_saw_before_confirm_finishes() {
     assert_eq!(at(&ui), (1, Some(ChargenPart::Confirm)), "the text as it is");
     ui.tap(GamepadButton::South);
     assert_eq!(intents(&mut ui), [ChargenIntent::Confirm]);
+}
+
+/// Chooses a sort, walks down to the first of the other ways and presses it: `press` does down and confirm.
+fn walks_to_another_way(press: fn(&mut Ui, CompassOctant)) -> Ui {
+    let mut ui = typing_ui();
+    let mut with_ways = model();
+    with_ways.tabs.rotate_left(1);
+    with_ways.tabs[0].ways = vec!["Ask me".into(), "Make my own".into()];
+    let root = ui.open("lockpick", ChargenScreen::new(with_ways));
+    ui.frames(3);
+    let focus = |ui: &Ui| ui.world().get::<ChargenScreen>(root).unwrap().focus();
+    assert_eq!(focus(&ui), Some(ChargenPart::Option(35)), "the step opens on its pick");
+    press(&mut ui, CompassOctant::South);
+    press(&mut ui, CompassOctant::South);
+    ui.frames(80);
+    intents(&mut ui);
+    for _ in 0..60 {
+        if focus(&ui) == Some(ChargenPart::Way(0)) {
+            break;
+        }
+        press(&mut ui, CompassOctant::South);
+    }
+    assert_eq!(focus(&ui), Some(ChargenPart::Way(0)));
+    let way = ui.world().get::<ChargenScreenParts>(root).unwrap().entry(0, ChargenPart::Way(0));
+    assert_eq!(ui.focus(), way, "the button has the focus");
+    press(&mut ui, CompassOctant::East);
+    ui
+}
+
+/// The last pick asked for is the one they stood on, though every one below it was passed on the way.
+fn check_kept(ui: &mut Ui, kept: usize) {
+    let got = intents(ui);
+    assert!(got.contains(&ChargenIntent::Pick { tab: 0, option: 39 }), "the way leads over the last: {got:?}");
+    assert_eq!(got[got.len() - 2..], [ChargenIntent::Pick { tab: 0, option: kept }, ChargenIntent::Way { tab: 0, way: 0 }]);
+}
+
+#[test]
+fn keys_alone_reach_another_way_and_the_pick_stays() {
+    let mut ui = walks_to_another_way(|ui, way| {
+        tap_key(ui, match way {
+            CompassOctant::South => KeyCode::ArrowDown,
+            _ => KeyCode::Enter,
+        });
+        ui.frames(2);
+    });
+    check_kept(&mut ui, 37);
+}
+
+#[test]
+fn a_pad_alone_reaches_another_way_and_the_pick_stays() {
+    let mut ui = walks_to_another_way(|ui, way| ui.tap(if way == CompassOctant::South { GamepadButton::DPadDown } else { GamepadButton::South }));
+    check_kept(&mut ui, 37);
 }
 
 #[test]
@@ -168,6 +247,46 @@ fn a_long_list_scrolls_to_the_pick_inside_the_window() {
 
 /// BG-386: a theme writes a label's colour once; a later pick must not put the unthemed one back over it on the rows
 /// it did not touch.
+/// The list gets shorter after the pick was scrolled to: what stands under it comes or grows. The pick is whole all the same.
+#[test]
+fn the_pick_stays_whole_when_the_list_gets_shorter() {
+    for ways_at_once in [false, true] {
+        let mut ui = typing_ui();
+        let mut first = model();
+        let ways = vec!["Answer some questions".to_owned(), "Make one".to_owned()];
+        if ways_at_once {
+            first.tabs[1].ways.clone_from(&ways);
+        }
+        let root = ui.open("lockpick", ChargenScreen::new(first));
+        ui.world_mut().get_mut::<ChargenScreen>(root).unwrap().open_tab(1);
+        ui.frames(5);
+        let check = |ui: &Ui, when: &str| {
+            let row = ui.world().get::<ChargenScreenParts>(root).unwrap().entry(1, ChargenPart::Option(35)).unwrap();
+            let list = ui.world().get::<ChildOf>(row).unwrap().parent();
+            let edges = |e: Entity| {
+                let (at, half) = (ui.world().get::<UiGlobalTransform>(e).unwrap().translation.y, ui.world().get::<ComputedNode>(e).unwrap().size().y / 2.0);
+                (at - half, at + half)
+            };
+            let (row, list) = (edges(row), edges(list));
+            assert!(row.0 >= list.0 - 0.5 && row.1 <= list.1 + 0.5, "{when}, ways at once {ways_at_once}: the row {row:?}, the list {list:?}");
+        };
+        check(&ui, "open");
+        let mut screen = ui.world_mut().get_mut::<ChargenScreen>(root).unwrap();
+        screen.model.tabs[1].ways = ways;
+        screen.model.note = "Still to be answered: your name, your sign, your people and your face.".into();
+        ui.frames(5);
+        check(&ui, "with more under it");
+        // Back from another way: the screen is made anew, the focus on the way's button.
+        let mut screen = ui.world_mut().get_mut::<ChargenScreen>(root).unwrap();
+        screen.activate(ChargenPart::Way(0), false);
+        let back = screen.clone();
+        ui.world_mut().entity_mut(root).remove::<(ChargenScreen, ChargenScreenParts)>().insert(back);
+        ui.frames(5);
+        assert_eq!(ui.world().get::<ChargenScreen>(root).unwrap().focus(), Some(ChargenPart::Way(0)));
+        check(&ui, "back from another way");
+    }
+}
+
 #[test]
 fn a_pick_leaves_the_theme_colour_of_the_other_rows() {
     let mut ui = typing_ui();
@@ -187,12 +306,14 @@ fn a_pick_leaves_the_theme_colour_of_the_other_rows() {
     if let ChargenBody::Options { picked, .. } = &mut next.tabs[1].body {
         *picked = Some(7);
     }
-    next.preview = "Health 50".into();
+    next.note = "Another".into();
     ui.world_mut().get_mut::<ChargenScreen>(root).unwrap().model = next;
     ui.frames(2);
     let color = |ui: &Ui, e| ui.world().get::<TextColor>(e).unwrap().0;
     assert_eq!(color(&ui, still), theme, "a row whose state did not change");
-    assert_ne!(color(&ui, old), theme, "the old pick is no longer the pick");
+    assert_eq!(color(&ui, old), theme, "nor one whose state did: that is a class");
+    let selected = |ui: &Ui, e: Entity| ui.world().get::<sf_ui_css::UiClass>(ui.world().get::<ChildOf>(e).unwrap().parent()).unwrap().0.contains("selected");
+    assert!(!selected(&ui, old) && selected(&ui, label(&ui, 7)));
 }
 
 #[test]
@@ -208,4 +329,27 @@ fn the_figure_has_room_only_while_there_is_one() {
     ui.world_mut().get_mut::<ChargenScreen>(root).unwrap().model.figure = false;
     ui.frames(2);
     assert_eq!(display(&ui), Display::None);
+}
+
+/// The picture takes room only while there is one whose size is known, and the wheel's places turn the figure round.
+#[test]
+fn a_chargen_picture_has_room_only_while_there_is_one() {
+    let mut ui = typing_ui_with(|app| {
+        app.init_resource::<Assets<Image>>();
+    });
+    let picture = ui.world_mut().resource_mut::<Assets<Image>>().add(Image::default());
+    let mut shown = model();
+    shown.tabs.rotate_left(1);
+    let ChargenBody::Options { options, .. } = &mut shown.tabs[0].body else { panic!() };
+    options[34].picture = Some(picture);
+    let root = ui.open("lockpick", ChargenScreen::new(shown));
+    ui.frames(4);
+    let node = |ui: &Ui| ui.world().get::<Node>(ui.world().get::<ChargenScreenParts>(root).unwrap().picture()).unwrap().clone();
+    assert_eq!(node(&ui).display, Display::None);
+    ui.tap(GamepadButton::DPadUp);
+    ui.frames(3);
+    assert_eq!((node(&ui).display, node(&ui).max_width), (Display::Flex, Val::Px(2.0)), "one pixel, at most twice");
+    ui.tap(GamepadButton::DPadUp);
+    ui.frames(3);
+    assert_eq!(node(&ui).display, Display::None);
 }

@@ -1,21 +1,16 @@
-//! A level's land (`land:` in the level file, `sf_level::Land`): the drawn ground and its rocks, their colliders, and the
-//! water that runs over them until it rests (`mw_environment_bevy::water_network`, RF-6). Any level with a `land` gets it.
+//! A level's land (`land:` in the level file, `sf_level::Land`): the drawn ground and its rocks, their colliders
+//! (`sf_level_bevy::place`), and the water that runs over them until it rests (`mw_environment_bevy::water_network`, RF-6). Any level with a `land` gets it.
 
 use std::sync::Arc;
 
-use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 use mw_environment_bevy::water_network::{self, NetworkLine, Waters};
 use sf_app_bevy::WorldAlive;
 use sf_bake::Store;
-use sf_controller::{CollisionMesh, SurfaceId};
-use sf_coords::{WorldPos, WorldTransform};
-use sf_level::{Level, MeshData};
-use sf_physics::{BodyDesc, Layer, MeshShape, ShapeRef};
-use sf_physics_bevy::Physics;
+use sf_level::Level;
+use sf_level_bevy::place::LevelHost;
 use sf_water::network::{Area, Inflow, Outlet};
 use sf_world::WorldspaceId;
-use sf_world_bevy::{WorldspaceRegistry, to_grid};
 
 #[derive(Resource)]
 struct Ground(Arc<Level>, WorldspaceId);
@@ -54,21 +49,8 @@ pub fn waters(level: &Arc<Level>, worldspace: &WorldspaceId, store: &Store) -> O
     })
 }
 
-/// The land's pieces: the ground, then each rock, in world metres.
-pub fn pieces(land: &sf_level::Land) -> impl Iterator<Item = (String, sf_level::Material, MeshData)> + '_ {
-    std::iter::once(("land".to_owned(), land.material, land.mesh())).chain(land.rocks.iter().enumerate().map(|(i, r)| (format!("rock {i}"), land.rock_material, land.rock_mesh(r))))
-}
-
-#[allow(clippy::too_many_arguments)] // system parameters
-fn spawn(
-    mut commands: Commands,
-    ground: Res<Ground>,
-    mut registry: ResMut<WorldspaceRegistry>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    mut images: ResMut<Assets<Image>>,
-    mut physics: Option<ResMut<Physics>>,
-) {
+/// The greybox ground and rocks (`sf_level_bevy::place`), marked as what they are to this game's lamps and rain.
+fn spawn(mut host: LevelHost, ground: Res<Ground>) {
     let Ground(level, ws) = &*ground;
     let Some(land) = &level.land else { return };
     // Terrain levels draw no greybox ground or rock meshes and add no trimesh colliders: the terrain plugin streams
@@ -80,33 +62,8 @@ fn spawn(
         );
         return;
     }
-    let entry = registry.ensure(&mut commands, ws);
-    let grid = images.add(super::grid_image());
-    let mut paint = |m: sf_level::Material| {
-        let [r, g, b] = m.srgb();
-        materials.add(StandardMaterial { base_color: Color::srgb(r, g, b), base_color_texture: Some(grid.clone()), perceptual_roughness: 0.85, ..StandardMaterial::default() })
-    };
-    let (earth, stone) = (paint(land.material), paint(land.rock_material));
-    let (cell, transform) = to_grid(WorldPos::from_f64(bevy::math::DVec3::ZERO));
-    for (i, (name, _, data)) in pieces(land).enumerate() {
-        if let Some(physics) = physics.as_deref_mut() {
-            let mesh = CollisionMesh { positions: data.positions.clone(), triangles: data.triangles(), surfaces: vec![SurfaceId::DEFAULT; data.indices.len() / 3] };
-            if let Some(shape) = MeshShape::new(&mesh) {
-                physics.insert(ws, &BodyDesc::fixed(WorldTransform { pos: WorldPos::ORIGIN, rotation: Quat::IDENTITY, scale: Vec3::ONE }, ShapeRef::Mesh(shape), Layer::STATIC));
-            }
-        }
-        commands.spawn((
-            Name::new(name),
-            super::LevelObject,
-            Mesh3d(meshes.add(super::render_mesh(&data))),
-            MeshMaterial3d(if i == 0 { earth.clone() } else { stone.clone() }),
-            cell,
-            transform,
-            RenderLayers::layer(entry.layer),
-            ChildOf(entry.root),
-            sf_sky_bevy::lamp_cache::LampShadowMobility::Static,
-            sf_surface_bevy::NoSurfaceShelter,
-        ));
+    for piece in host.place_land(level, ws) {
+        host.commands.entity(piece).insert((sf_sky_bevy::lamp_cache::LampShadowMobility::Static, sf_surface_bevy::NoSurfaceShelter));
     }
     info!("level {}: land {} x {} m, {} shapes, {} rocks", level.name, land.size.x, land.size.y, land.shapes.len(), land.rocks.len());
 }

@@ -433,7 +433,7 @@ fn line(world: &mut World) {
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+pub(crate) mod tests {
     use std::sync::Arc;
 
     use bevy::prelude::*;
@@ -447,7 +447,7 @@ pub(super) mod tests {
     use super::{genus_options, hold, is_edited, live_text, register, track, weather_options, CloudLab, Looks, ACTIONS, GENERA, LOOKS, WEATHERS};
 
     /// The shipped weather records (the book's presets, and the clouds file's text) over one test region.
-    pub(in crate::level) fn db_with(clouds: &str) -> RecordDb {
+    pub(crate) fn db_with(clouds: &str) -> RecordDb {
         let mut db = RecordDb::new();
         db.register::<tes3::esp::Region>("REGN").unwrap();
         db.register::<tes3::esp::Cell>("CELL").unwrap();

@@ -43,8 +43,7 @@ fn no_standing_no_bar_and_no_gap() {
     let full = height(&ui, log);
     assert_eq!((height(&ui, row), ui.world().get::<Node>(row).unwrap().display), (0.0, Display::None));
     set(&mut ui, root, Some(Standing::new(50, 100)));
-    let shown = height(&ui, row);
-    assert!(shown > 0.0 && height(&ui, log) < full, "the row takes its place: {shown}");
+    assert!(height(&ui, row) > 0.0, "beside the name");
     set(&mut ui, root, None);
     assert_eq!((height(&ui, row), height(&ui, log)), (0.0, full));
 }

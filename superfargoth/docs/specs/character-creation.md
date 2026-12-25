@@ -5,7 +5,7 @@ comparison with shipped games: [`../research/character-creation-2026-12-22.md`](
 
 ## Decision
 
-One screen, one tab per step, any order, a live preview beside it, a final confirm. "Quick start" takes the defaults. Steps and
+One full screen, one question at a time, the steps in any order, the character in the middle, a final confirm ("The full screen" below). "Quick start" takes the defaults. Steps and
 their options are records, so a game or a mod adds a step ("keepsake", "lifepath") by saving a file. Later, a script opens a single
 step by its id: that is Morrowind's census office, with no second system.
 
@@ -29,7 +29,7 @@ Confirm finishes from any tab. A default there is a proposal, not an answer. Oth
 | Part | Where | Knows |
 |---|---|---|
 | Flow, options, choices (`ChargenChoices`: step id to pick), "what is missing", merge of grants | `sf_rpg` (Bevy-free), beside `level_up.rs` | no game, no UI |
-| The screen: tabs, list, text of the focused entry, preview column, Confirm | `sf_ui_screens`, pattern `level_up_screen.rs` (model in, events out, no words) | no rules |
+| The screen: line of steps, list, figure, the chosen one with its picture, "go on", Confirm | `sf_ui_screens`, pattern `level_up_screen.rs` (model in, events out, no words) | no rules |
 | The host: provider for `race`, `sex`, `head`, `hair`, `class`, `birthsign`; preview; apply | `mw_rpg_bevy`, pattern `level_up.rs` | Morrowind |
 
 **The preview is the result.** Host builds the sheet with the code that starts the game (`new_player`: `chargen_ops`, start spells,
@@ -66,7 +66,7 @@ Slice 3 comes before the feature is called done: a creator whose choice nobody n
 
 ## Windows instead of tabs (built 2026-12-23, headless only, off)
 
-`show: windows` on the flow asks the same steps in one window after another, in the order of its `windows` (`ChargenWindow`: id, title, steps, size,
+`show: windows` on the flow asks the same steps in one window after another, in the order of its `windows` (`ChargenWindow`: id, title, steps,
 what it says when a pick is missing). `ChargenWalk` (`sf_rpg/src/chargen/walk.rs`) is the stage machine: Done, Back, reopened from the review; `chained` for a
 new game, `scripted` where a script opens each window. The screen is `sf_ui_screens/src/chargen_windows.rs`. Windows that cannot make a character
 (`windows_problem`) are not shown: the tabs are, with a warning. Morrowind's use and what is still to come: `bevyrrowind/docs/specs/chargen-classic.md`.
@@ -88,6 +88,33 @@ Two steps of the flow, `Host("head")` and `Host("hair")`: no new step kind, no t
   owner to confirm)
 - Dialogue has no head or hair filter, so it gets neither.
 
+## The full screen (built 2026-12-24; `show: tabs`)
+
+- **Head:** the open step's question (`question`, a Fluent id; without one the title), under it every step's name with what was answered.
+- **Left:** the list, the field or the review's rows; under it, never scrolled away, what is missing, "Go on" (not on the last step) and Confirm (every step).
+- **Middle:** the figure, turned by the wheel, a drag (the picture's whole width is once round) and the scroll stick; it goes round without an end.
+- **Right:** the chosen one's name, picture, description and facts (words and a value, under small headings). The numbers stand only in the review.
+- **Coming onto an option picks it.** Enter or a pad's confirm on it goes on, so does the second click. Up from the buttons leads to the pick. In a review
+  the focus opens on "Go on"; a row opens its step.
+- **Pictures** are the step's `pictures`: files tried in order, `{id}` the option's record id, `{picture}` the file its record names. Never wider than
+  twice the picture's own pixels, in its own shape; none, or one still loading, takes no room.
+- **Other ways to a pick** (2026-12-24): a step that is the first of a window with `ways` in the file gets a button for each but `pick`, under its list, in
+  the file's words. Keys and pad reach them by going down through the list. Walking there chooses nothing:
+  the pick is again the one the walk set off from, which is where the step opened, where the player turned round, came into the list, or stood for `ui.chargen.stay_s`.
+  The way opens on the screen below in place of the question; Done comes back with its result (focus on "Go on"), Back always with the old pick (focus on
+  the way's button), also from a finished result or form, where `show: windows` takes it as the original does. A form keeps what is in it. What the form
+  made stands first in the list: moving through the list picks, so a class that is no line of it would be lost.
+
+## The windows as full screens (built 2026-12-24)
+
+`ChargenWindowsScreen` serves `show: windows` and the ways. A window is a page on the grid of `ui-style.md`: the title is the question of its first step (in a chooser what
+the field asks), its lists, answers, form fields and review are `kit::row`s in columns no wider than a reading line, texts stand free, Back and Done at the bottom left. A
+window has no size of its own any more: `size` is gone from `chargen.ron`, and a file that still has it is refused as every unknown field is.
+
+A question of a questionnaire says which of how many it is, small under the title (`ChargenWindowsModel::progress`; the count is the data's). Back in it opens the one
+before, its answers in the order they had and the focus on the one that was given, which no longer counts (`Asking::back`); in the first one Back leaves the questions,
+to the class step or the menu. The result is not a question: Back there leaves too.
+
 ## The figure (built 2026-12-22, headless only; nobody has seen it)
 
 A column of the screen shows the body of the picks, in New Game and over a running game (`mw_rpg_bevy/src/chargen_figure.rs`).
@@ -97,14 +124,16 @@ A column of the screen shows the body of the picks, in New Game and over a runni
   camera and lights. The screen pauses the game clock, so the body animates as an `AnimPreview`, on real time.
 - **It is nobody in the game:** a ready recipe (`Character::Recipe`), not a record character, so nothing gives it stats, a voice or
   talk; on no render layer; no physics. It goes with the screen's `ChargenHost`, by an observer; no screen, no cost.
+- **When:** the first body at once; another once the picks have stood for `ui.chargen.body_rest_s` (0.15 s, a guess, over the 0.08 s between two steps of a held key).
+  Until then the one before stays, so a held key passes a list of peoples, faces or hair without a body for each.
 - **Framing** is data: `inv.framing` rows with the slot `chargen_<step id>`, else `chargen` (whole body). Shipped: `head` and `hair`
   frame the head. Their numbers are guesses until seen.
 - **Clothes:** the `player` record's own in New Game (what a new game wears), the worn ones over a running game; empty hands.
   Never what fills or hides the head or hair slot (a helmet, a hood): those are being picked. The living body keeps it on.
 - **Over a running game** the living body no longer follows the picks, only the figure does: nothing to put back on leaving.
   (decided by the agents, owner to confirm: one picture in both cases, and the living body was mostly behind the window)
-- **Not built:** turning the body by drag (the inventory has no such mechanism), the graph's idle gestures, blinking.
+- **Not built:** the graph's idle gestures, blinking.
 
 ## Tunables
 
-None expected in slice 1. Slice 2: screen width and preview layout are layout constants; the flow and defaults are records.
+`ui.chargen.stay_s`, `ui.chargen.body_rest_s` (above). Else none: slice 2, screen width and preview layout are layout constants; the flow and defaults are records.

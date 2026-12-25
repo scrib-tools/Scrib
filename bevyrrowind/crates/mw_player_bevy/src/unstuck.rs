@@ -1,9 +1,9 @@
-//! "I am stuck" of the pause menu (BG-421): the player's body goes to the nearest free ground (`sf_nav_bevy::free_place`: the
+//! "I am stuck" of the options (BG-421): the player's body goes to the nearest free ground (`sf_nav_bevy::free_place`: the
 //! navmesh's, on an open way from where it is, with room for it). None there: where it last stood, if that is not here, else
 //! where the player came in, as after a fall ([`crate::guard_fall`]). Asked again soon and near where it was put (a pit, whose
 //! floor is the nearest ground every time): where the player came in comes first. Came in right here and no way out (a save made
 //! inside a wall): the nearest place with room, whatever is between. Not while dead, with a fight on, seated or in the middle of
-//! a climb (the menu's entry is grey then, `mw_exterior_bevy::pause_menu`).
+//! a climb (a notice says so, `mw_exterior_bevy::pause_menu`).
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;

@@ -551,8 +551,8 @@ impl Rpg {
         };
         Some(TradeQuotes {
             money: MerchantMoney::of(rules.purse_base(&ctx), &self.services, ctx.provider),
-            provider: pane_prices(&env, Side::Buy, Holder::Actor(ctx.provider)),
-            player: pane_prices(&env, Side::Sell, Holder::Player(ctx.player)),
+            provider: pane_prices(&env, session, Side::Buy, Holder::Actor(ctx.provider)),
+            player: pane_prices(&env, session, Side::Sell, Holder::Player(ctx.player)),
         })
     }
 

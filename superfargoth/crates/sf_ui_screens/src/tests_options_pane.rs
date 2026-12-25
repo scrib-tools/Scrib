@@ -34,11 +34,8 @@ fn pane(ui: &Ui, root: Entity) -> [String; 5] {
         pane.default,
     ]
     .map(|entity| {
-        assert_ne!(
-            ui.world().get::<Node>(entity).unwrap().display,
-            Display::None,
-            "an empty line keeps its place"
-        );
+        let hidden = ui.world().get::<Node>(entity).unwrap().display == Display::None;
+        assert_eq!(hidden, ui.text_of(entity).is_empty(), "an empty line takes no room");
         ui.text_of(entity)
     })
 }
@@ -92,9 +89,10 @@ fn options_pane_shows_the_focused_row_and_follows_the_focus() {
         lines(["Subtitles", "", "", "", "Default: On"]),
         "the reason shows only while disabled"
     );
-    // Key bindings and Back describe nothing.
+    // The acts below the rows describe nothing.
+    ui.tap(GamepadButton::DPadRight);
     ui.tap(GamepadButton::DPadDown);
-    assert_eq!(ui.focus(), Some(options_parts(&ui, root).keybinds()));
+    assert_eq!(ui.focus(), Some(options_parts(&ui, root).reset_page()));
     assert_eq!(pane(&ui, root), lines(["", "", "", "", ""]));
 }
 
@@ -232,8 +230,8 @@ fn options_window_keeps_its_frame_on_hover_value_and_page_change_and_its_rows_sc
     ui.frames(2);
     let frame = window_rect(&ui, root);
     let viewport = TARGET.as_vec2();
-    assert_eq!(frame.0, Vec2::new(960.0, 700.0), "60% x 70% of 1600 x 1000");
-    assert!((frame.1 - viewport / 2.0).length() < 1.0, "centred: {}", frame.1);
+    assert_eq!(frame.0, viewport, "the whole screen");
+    assert!((frame.1 - viewport / 2.0).length() < 1.0, "{}", frame.1);
 
     let same = |ui: &mut Ui, what: &str| {
         ui.frames(2);
@@ -291,11 +289,8 @@ fn options_window_keeps_its_frame_on_hover_value_and_page_change_and_its_rows_sc
 }
 
 #[test]
-fn keybinds_window_opens_in_the_options_frame_and_its_rows_scroll() {
-    let (ui, options) = open_options();
-    let frame = window_rect(&ui, options);
-    drop(ui);
-
+fn keybinds_fill_the_screen_and_its_rows_scroll() {
+    let frame = (TARGET.as_vec2(), TARGET.as_vec2() / 2.0);
     // A bare root, as the app spawns it (the screen places its own window); enough actions to
     // overflow any window.
     let mut ui = Ui::new();
@@ -312,7 +307,7 @@ fn keybinds_window_opens_in_the_options_frame_and_its_rows_scroll() {
     assert_eq!(
         window_rect(&ui, root),
         frame,
-        "keybinds opens in the options window's frame"
+        "the whole screen"
     );
 
     // Focus down the list: the rows scroll, the window stays put.
@@ -323,7 +318,8 @@ fn keybinds_window_opens_in_the_options_frame_and_its_rows_scroll() {
     assert_ne!(ui.focus(), Some(first));
     ui.frames(2);
     assert_eq!(window_rect(&ui, root), frame, "the window moved on focus");
-    let row = ui.world().get::<ChildOf>(ui.focus().unwrap()).unwrap().parent();
+    let slots = ui.world().get::<ChildOf>(ui.focus().unwrap()).unwrap().parent();
+    let row = ui.world().get::<ChildOf>(slots).unwrap().parent();
     let rows = ui.world().get::<ChildOf>(row).unwrap().parent();
     assert!(
         ui.world().get::<ScrollPosition>(rows).unwrap().y > 0.0,
@@ -341,4 +337,50 @@ fn keybinds_window_opens_in_the_options_frame_and_its_rows_scroll() {
         Overflow::scroll_y()
     );
     assert!(ui.world().get::<bevy_ui_widgets::ScrollArea>(rows).is_some());
+}
+
+/// Where the mark of the list `list` begins and how long it is, percent; `None` while there is none to see.
+fn mark_of(ui: &mut Ui, root: Entity, list: &str) -> Option<(f32, f32)> {
+    ui.frames(4);
+    let list = with_class(ui, root, list)[0];
+    let marks: Vec<Entity> = ui.world().get::<Children>(list).unwrap().iter().filter(|e| ui.world().get::<scroll_mark::ScrollMark>(*e).is_some()).collect();
+    assert!(marks.len() < 2, "{} marks", marks.len());
+    let mark = *marks.first()?;
+    let node = ui.world().get::<Node>(mark).unwrap();
+    let (Val::Percent(top), Val::Percent(height)) = (node.top, node.height) else { return None };
+    (node.display == Display::Flex).then_some((top, height))
+}
+
+#[test]
+fn a_long_page_of_options_shows_that_there_is_more() {
+    let mut model = OptionsModel::from_settings(&demo::registry(), None, Some(&localizer()));
+    let long = model.pages.iter().position(|p| p.id == "display").unwrap();
+    let row = model.pages[long].rows[0].clone();
+    model.pages[long].rows.extend((0..60).map(|i| OptionRow { key: format!("demo.filler{i}"), ..row.clone() }));
+    let (mut ui, root) = open_options_with(model);
+    // The mark outlives every change of page, there and back.
+    for _ in 0..2 {
+        show_options_page(&mut ui, root, "gameplay");
+        assert_eq!(mark_of(&mut ui, root, "sf-options-rows"), None, "a short page fits");
+        show_options_page(&mut ui, root, "display");
+        let (top, height) = mark_of(&mut ui, root, "sf-options-rows").expect("a long page goes on");
+        assert!(top == 0.0 && height < 60.0, "{top} {height}");
+    }
+    let list = with_class(&ui, root, "sf-options-rows")[0];
+    ui.world_mut().get_mut::<ScrollPosition>(list).unwrap().y = 200.0;
+    assert!(mark_of(&mut ui, root, "sf-options-rows").unwrap().0 > 1.0, "it goes along");
+}
+
+#[test]
+fn a_long_list_of_keys_shows_that_there_is_more() {
+    let mut ui = Ui::new();
+    {
+        let mut keymap = ui.world_mut().resource_mut::<UiKeymap>();
+        for i in 0..60 {
+            let _ = keymap.0.register(sf_ui::ActionDef::button("filler", &format!("a{i}"), []));
+        }
+    }
+    let root = ui.open("keybinds", KeybindsScreen::new(None));
+    let (top, height) = mark_of(&mut ui, root, "sf-keybinds-rows").expect("the list goes on");
+    assert!(top == 0.0 && height < 60.0, "{top} {height}");
 }
