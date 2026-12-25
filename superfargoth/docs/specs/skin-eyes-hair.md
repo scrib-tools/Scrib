@@ -59,6 +59,8 @@ Not reachable from the build machine: Epic's, Unity's and Jimenez' own pages. No
   one. The options row "Skin" is there only while the switch is on.
 - **On a person**: a surface of `human.ron` or a garment of `wardrobe.ron` names its look in `light`; `sf_human_bevy` puts `BodyPart` on the mesh before
   `SkinSystems` of the same frame, so a new mesh never shows without. `hidden` leaves a surface out.
+- **On a copy** (stage, view model): it takes the part's own material, `Undressed` or not, and its `BodyPart`; `SkinSystems` runs after the copies, so
+  a copy wears the look in its first frame. The first-person view model has a shader of its own and shows the plain material.
 
 ## Limits
 - Scattered light behind the shadow line is cut by the shadow map, as it hides what faces away.

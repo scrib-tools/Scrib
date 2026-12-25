@@ -14,19 +14,22 @@ Checked: all pipelines build on a software card and red light, not blue, comes r
 Checked 25th, 18:20, merged state: compiles with all test targets; named tests green (`sf_skin_bevy`, `sf_human_bevy`, `mw_fx_bevy` looks and human, `mw_rpg_bevy`
 player_options, `mw_exterior_bevy` looks_option, body_parts, kit, graphics_page). **Not run:** all tests of `mw_fx_bevy` and `mw_rpg_bevy` (the test gate refused a
 fourth and fifth crate in the hour); the sample's. `level::human` `all_walk_on_the_ground...` fails in the cloud only: the walking clips are Git LFS pointers here.
+**Repaired 25th, 19:30:** a person on the stage (inventory, creation) was not drawn there while the switch was on, and first-person arms would have been missing;
+copies now take the part's own material and its look (`sf_character_bevy/src/roles.rs`, `stage.rs`). **Not compiled or tested yet; not in `claude/after`.**
 **Nobody has looked at it, CI never ran, no milliseconds.** `cargo hakari` is not installed here: not run.
 
 ## Next
-0. **Known fault, before the switch goes on in the game:** a person on the stage (inventory, creation) is not drawn there while `character.looks.enabled` is on. The stage
-   copies only meshes with a `StandardMaterial` (`sf_character_bevy/src/stage.rs` `Part`, `roles.rs`), and `dress` in `sf_skin_bevy` takes that off. The copy needs the mesh's own
-   material and its `BodyPart`. Found by reading, not seen.
 1. **The real model wears it** (needs lane `life`'s converted file, laptop): its outer eyes take `eye-brown`, the inner ones are hidden, by the surfaces' names in
    `human.ron`. Never run on the real file. Both eyes share one colour: eye colour per person comes with `human-creator`.
 2. **`human-lod`**: not begun, no branch. Research and spec first. `sf_lod` has the simplifier; the levels must follow every shape.
 3. Skin thickness is one number per look: an ear and a cheek need it per point (a vertex colour or group). Lids darkening the eye.
+4. **The test scene's host** (`direction.md` 17:50, finding 2; row `level-hosts-home`): `mw_exterior_bevy/src/level/body_parts.rs` names no `mw_*` type. It needs of the
+   game crate `crate::exterior::WorldSetup` (when to spawn) and `super::LampTurn` (the lamp that goes round). The file reader, `mw_fx_bevy/src/looks.rs`, needs
+   `mw_boot_bevy::hot_reload::DataChanged`.
 
 ## For the laptop
 `bevyrrowind scene level-looks`: any shader error? Then `ab character.looks.enabled false,true` and `ab character.looks.full false,true`, camera `all`.
+In the game with `character.looks.enabled true` and the ready-made human on: open the inventory; is the person there, with the same skin as in the world?
 Then `bevyrrowind scene level-human` with the real body in place of `made-up`: are both irises in the middle of the eye?
 
 For `docs/ledger`: skin by a table of angle and roundness chosen over a blur on the screen: no second target, no pass; pores stay hard.
