@@ -7,7 +7,9 @@
   `tests_legend.rs` `STOCK`). The HUD's edit mode and the folder screen have pad tests of their own.
 
 **New here:** `every_control_in_view_is_reached_by_pad` (`tests_pad.rs`): walks each screen of `STOCK` with the cross and the shoulder
-buttons and names each control in view that never gets the focus. Written, not yet run: its result is not known.
+buttons and names each control in view that never gets the focus. Green: nothing is out of reach.
+What the cross does not touch has another button, listed in `OTHER_WAY` (tabs by the shoulders, minus and plus by left and right, the trade's offer by a click
+of the right stick; that list was read from the code, not pressed by this test). About 50 s, four threads. It never presses A, so what opens behind a control is not walked.
 
 ## Left
 1. **A name cannot be typed with a pad.** The fields of character creation, spell making and crafting (`EditableText`) take a
@@ -25,4 +27,9 @@ buttons and names each control in view that never gets the focus. Written, not y
    row there.
 3. BG-46's live check with a real pad: the owner's.
 
-**What ran:** nothing yet, the tests are building. CI, hakari and deny never ran.
+**What ran:** `sf_ui_screens` `tests_pad` (3) on the merge with `claude/after`, clippy of `sf_ui_screens` with all targets, content and tunables census. CI, hakari and deny never ran.
+
+**Red in the policy job, not from here:** `node tools/design-census.mjs --check` names level `knockdown-lab` and switch `body.down.enabled`
+(`sf_physics_bevy/src/knockdown.rs`) without a spec: the lane that built them.
+
+MERGED: `claude/after-pad-all`. Next: the page and the spec for typing with a pad (Left, 1).
