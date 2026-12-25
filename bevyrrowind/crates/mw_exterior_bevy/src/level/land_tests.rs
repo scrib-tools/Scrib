@@ -32,7 +32,12 @@ fn falls_of(app: &App) -> &NetworkFalls {
 
 /// The level's land and water as the game adds them, run until the water rests; kept in `store`.
 fn at_rest(level: &Arc<sf_level::Level>, store: &sf_bake::Store) -> App {
-    let ws = crate::level::worldspace(LEVEL);
+    at_rest_of(LEVEL, level, store)
+}
+
+/// The same for the level of that name.
+pub(super) fn at_rest_of(name: &str, level: &Arc<sf_level::Level>, store: &sf_bake::Store) -> App {
+    let ws = crate::level::worldspace(name);
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, AssetPlugin::default(), TunablesPlugin))
         .init_asset::<Mesh>()

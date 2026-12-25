@@ -20,14 +20,15 @@
         // Middle and radius of the iris in the part's texture coordinates, and how deep it lies behind the front (a share of its radius).
         // Measured on the clear outer surface of the ready-made human's eye: 5.23 mm at 43.4 mm for a whole step, 2.95 mm deep.
         middle: (0.5, 0.5), radius: 0.122, depth: 0.56,
-        iris: (0.16, 0.07, 0.03), white: (0.72, 0.66, 0.62),
+        // A quarter brighter than in life, so that it reads from across a room (owner, 2026-12-25).
+        iris: (0.2, 0.0875, 0.0375), white: (0.72, 0.66, 0.62),
         // Shares of the iris: the pupil, the dark ring.
         pupil: 0.5, ring: 0.16,
         fibres: 0.45, bowl: 0.6, wetness: 0.92,
     )),
     "eye-blue": Eye((
         middle: (0.5, 0.5), radius: 0.122, depth: 0.56,
-        iris: (0.12, 0.24, 0.38), white: (0.72, 0.66, 0.62),
+        iris: (0.15, 0.3, 0.475), white: (0.72, 0.66, 0.62),
         pupil: 0.48, ring: 0.18,
         fibres: 0.6, bowl: 0.6, wetness: 0.92,
     )),

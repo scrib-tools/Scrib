@@ -36,7 +36,7 @@ fn live(app: &App) -> Vec<String> {
 fn a_mods_look_wins_a_saved_one_counts_and_a_bad_one_changes_nothing() {
     let tmp = tempfile::tempdir().unwrap();
     let mut app = App::new();
-    app.add_plugins((TaskPoolPlugin::default(), TimePlugin, TunablesPlugin, GameHumanPlugin(vfs(tmp.path(), Some(MOD)))));
+    app.add_plugins((TaskPoolPlugin::default(), TimePlugin, TunablesPlugin, GameHumanPlugin(vfs(tmp.path(), Some(MOD)), None)));
     app.update();
     assert_eq!(live(&app), ["quux_grin"]);
     assert!(!app.world().resource::<HumanSettings>().enabled, "off in the game");
@@ -60,7 +60,7 @@ fn a_mods_wardrobe_is_the_one_that_is_worn_from() {
     let text = mw_base::GAME.dir().unwrap().join("../../superfargoth/base").join(Wardrobe::PATH);
     let text = std::fs::read_to_string(text).unwrap().replace("\"shirt\"", "\"quux_vest\"");
     let app = &mut App::new();
-    app.add_plugins((TaskPoolPlugin::default(), TimePlugin, TunablesPlugin, GameHumanPlugin(vfs(tmp.path(), None))));
+    app.add_plugins((TaskPoolPlugin::default(), TimePlugin, TunablesPlugin, GameHumanPlugin(vfs(tmp.path(), None), None)));
     let has = |app: &App, name: &str| app.world().resource::<HumanLibrary>().wardrobe().garments.iter().any(|g| g.name == name);
     assert!(has(app, "shirt"));
     let file = tmp.path().join(Wardrobe::PATH);
@@ -77,7 +77,7 @@ fn a_mods_wardrobe_is_the_one_that_is_worn_from() {
 fn a_mods_joints_are_the_ones_people_are_moved_by() {
     let tmp = tempfile::tempdir().unwrap();
     let app = &mut App::new();
-    app.add_plugins((TaskPoolPlugin::default(), TimePlugin, TunablesPlugin, GameHumanPlugin(vfs(tmp.path(), None))));
+    app.add_plugins((TaskPoolPlugin::default(), TimePlugin, TunablesPlugin, GameHumanPlugin(vfs(tmp.path(), None), None)));
     let has = |app: &App, name: &str| app.world().resource::<HumanLibrary>().joints().bones.iter().any(|(joint, _)| joint == name);
     assert!(has(app, "left_knee") && !has(app, "quux_knee"));
     let text = std::fs::read_to_string(framework().join(JointMap::PATH)).unwrap().replace("\"left_knee\"", "\"quux_knee\"");

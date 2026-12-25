@@ -18,7 +18,7 @@ use sf_ui_bevy::{ScreenStackRes, UiScreenRoot};
 use crate::chargen_screen::{ChargenBody, ChargenIntent, ChargenPart, ChargenScreen, ChargenScreenEvent, entry_row, half};
 use crate::kit::GAP;
 use crate::labels::ScreenLabels;
-use crate::widgets::{ScreenColors, StatBar, breaks_words, line, part, set_label, spawn_button, spawn_slider, text_px, thumb_left};
+use crate::widgets::{ScreenColors, StatBar, breaks_as_measured, line, part, set_label, spawn_button, spawn_slider, text_px, thumb_left};
 use crate::{on_target, screen_of};
 
 /// What a row is, and what it stands on.
@@ -157,7 +157,11 @@ pub(crate) fn spawn_row(commands: &mut Commands, list: Entity, index: usize, kin
             };
             let less = arrow(commands, "sf-chargen-less", &labels.prev, -1);
             let more = arrow(commands, "sf-chargen-more", &labels.next, 1);
-            commands.entity(made.value).insert(breaks_words().with_justify(Justify::Center)).entry::<Node>().and_modify(|mut node| node.margin = UiRect::ZERO);
+            let (text, rounding) = breaks_as_measured();
+            commands.entity(made.value).insert((text.with_justify(Justify::Center), rounding)).entry::<Node>().and_modify(|mut node| {
+                node.margin = UiRect::ZERO;
+                node.min_width = Val::Px(0.0);
+            });
             commands.entity(holder).add_children(&[less, made.value, more]);
         }
         ChargenRowKind::Slider { at, range, step } => {
