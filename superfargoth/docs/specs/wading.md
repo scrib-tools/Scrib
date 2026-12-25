@@ -1,6 +1,6 @@
 # Wading: what a leg does to the water it goes through
 
-Status 2026-12-25 (lane `touch`): slice 1 built, off, seen by nobody; researched after it was built, compared below; the owner has answered, slice 2 is under "Left". Switch `fx.wading.enabled`, scene `level-wade`.
+Status 2026-12-25 (lane `touch`): slice 1 built, off, seen by nobody; researched after it was built, compared below; the owner has answered, slice 2 (spray, foam in a river) is built. Switches `fx.wading.enabled`, `water.reactive.foam_current`; scenes `level-wade`, `level-wade-river`.
 How it works now: [particles.md](../../../docs/wiki/engine/particles.md) "Splashes". The surface itself (rings, wakes, wet clothes): [water.md](water.md).
 
 ## Industry comparison
@@ -16,9 +16,9 @@ Code opened on 2026-12-25. Pages of makers (Unreal's on Still Wakes the Deep, Ir
 |---|---|---|
 | Who makes it | each foot | finer than all four, which take the body; keep |
 | Strength | the foot's speed; thrown height goes with its square (v²/2g) | as Half-Life 2; keep |
-| Weak contact | nothing under 1.2 m/s | the others ring the surface there: drops and rings belong together (Left, 1) |
-| Moving water | the foot's own speed, by the owner's row WH-1 ("never the wave's") | Crest takes the current off: a leg planted in a rapid does nothing here (question 2 of the page) |
-| Depth | full down to `to_depth_m`, then none | Crest fades; ours can cut visibly on a slope (Left, 2) |
+| Weak contact | nothing under 1.2 m/s | the others ring the surface there: so do we, by the body (`water.reactive`) |
+| Moving water | the foot's own speed, by the owner's row WH-1 ("never the wave's") | Crest takes the current off: no drops off a planted leg here either, foam instead (As built, 2) |
+| Depth | full down to `to_depth_m`, then none | Crest fades; ours can cut visibly on a slope (Left) |
 | Put elsewhere | over 40 m/s: nothing | as Crest; keep |
 
 ## Reuse check
@@ -33,14 +33,15 @@ round standing legs: yes."
 ## Design
 Field `wade` of the record `sf.fx.water`: `goes_in`, `pushes`, `comes_out` (speeds and the effect from each on), `drips`, `reach_m`, `max_size`. One more look needs: a file.
 
-## Left, by the answer
-Read in the code on 2026-12-25, not tried: half of it stands already, by the body and not by the leg.
-`mw_environment_bevy/src/reactive_bodies.rs` `person` lists everybody in the water as one round body, and
-`sf_water_bevy/src/reactive.rs` `follow` makes rings of its speed *less the current* (from `water.reactive.rest_mps` 0.08) and foam from
-`water.reactive.foam_start_mps` 1.2, all of it at 4 m/s. So who stands in a river of over 1.2 m/s should foam today.
-1. **Spray (data only):** a second, higher step in `pushes.steps` and `goes_in` for a runner's foot, with an effect file of its own.
-2. **River:** a test that a standing person in a current of 2 m/s gives a foam source and in 0.5 m/s none, and a river strip on `level-wade`
-   (today a still pool). Whether 1.2 m/s is "fast" is the owner's look. Drops off a standing leg only if the foam is not enough.
-3. **Rings under a slow foot:** the body's ring is there. A ring per foot would be more `WaterBody`s, of 16 at once (`water.reactive.bodies`), and
-   a foot is smaller than a texel (0.125 m; 0.25 m on Medium): look at the body's ring first.
-4. `pushes` weaker towards `to_depth_m`.
+## As built, by the answer (2026-12-25; seen by nobody, off in the game)
+1. **Spray:** `fx/wade_spray.ron`, played by a foot from 5 m/s on (a runner's; a walker's swinging foot has about 3): a step more in `goes_in` and `pushes.steps`.
+2. **River:** who stands in a current did foam before, from 1.2 m/s, but at 2 m/s only at 0.57 a second, half of what a post there makes (`water.foam.contact_rate`),
+   and is under the water for a third of a second: hardly to be seen (worked out, not looked at). New: `water.reactive.foam_current` (per second, 0 = as before, 4 = about
+   a post's at 2 m/s), by the lesser of the current and the speed against it: standing and going upstream foam, being carried does not (`WaterReactiveSettings::foam_rate`). On in
+   `level-wade-river`, a level of its own: a level's `volumes` give no foam (`water-bodies.md`), so the river had to be a solved one, not a strip on `level-wade`.
+3. **Rings under a slow foot:** nothing built; the body's ring (`water.reactive`) is on both scenes' panels to be judged first.
+
+## Left
+- The owner's look: is 1.2 m/s "fast", is 4 a second enough, is the spray too much for a long run?
+- Rings per foot, only if the body's ring is not enough: a foot is smaller than a texel (0.125 m; 0.25 m on Medium).
+- `pushes` weaker towards `to_depth_m`.

@@ -46,12 +46,12 @@ use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, d
 use sf_world_bevy::coords::WorldPosOf;
 
 use crate::ambient::{AmbientShelters, roof_query};
-use crate::head_track::{HeadCandidate, HeadTrackSettings, engaged_with_player, host_hidden_magnitudes, notices, seen_player, sight_window};
+use crate::head_track::{HeadCandidate, HeadTrackSettings, engaged_with_player, fallen, host_hidden_magnitudes, notices, seen_player, sight_window};
 use sf_people_bevy::in_view::AiViewer;
 use sf_people_bevy::body_lost::BodyLost;
 use sf_people_bevy::performer::{HostSystems, Part, WalkerBody};
 use sf_people_bevy::standing::{self, How};
-use crate::physics::Dead;
+use sf_combat_bevy::Combatant;
 use crate::walkers::{ActorSpace, Ground, Walker};
 
 pub const MANNERISMS: Def<bool> = def!(bool "mw.rules.ai.mannerisms" = true)
@@ -184,7 +184,7 @@ pub(crate) struct About<'w, 's> {
     percept: Option<Res<'w, AiPerceptClock>>,
     perception: Option<Res<'w, AiPerceptionSettings>>,
     controller: Option<Res<'w, ControllerSettings>>,
-    players: Query<'w, 's, (&'static ActionBody, Has<Dead>), With<PlayerBody>>,
+    players: Query<'w, 's, (&'static ActionBody, Option<&'static Combatant>), With<PlayerBody>>,
     /// With `stats` and `sheets`, whether magic hides the player, as the heads that follow it read it.
     heads: Option<Res<'w, HeadTrackSettings>>,
     stats: Option<Res<'w, StatTableRes>>,
@@ -197,9 +197,9 @@ pub(crate) struct About<'w, 's> {
 impl About<'_, '_> {
     /// The player as somebody to notice, not `seen` yet.
     fn player(&self) -> Option<HeadCandidate> {
-        let (body, dead) = self.players.iter().next()?;
+        let (body, fighter) = self.players.iter().next()?;
         let (invisibility, chameleon) = host_hidden_magnitudes(self.stats.as_deref(), self.sheets.iter());
-        Some(HeadCandidate { feet: body.loco.position, dead, invisibility, chameleon, seen: false })
+        Some(HeadCandidate { feet: body.loco.position, dead: fallen(fighter), invisibility, chameleon, seen: false })
     }
 
     /// Where the world is seen from: the players' views, else the free camera.

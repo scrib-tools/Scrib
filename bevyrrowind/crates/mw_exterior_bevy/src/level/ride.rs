@@ -1,5 +1,5 @@
 //! A level's mounts (superfargoth `mounts.md`): the file beside it (`levels/<name>.mounts.toml`, `sf_mount::places`) says which
-//! kind stands where on the level's land. Ridden while `mounts.enabled` is on. **Kit value** `ride-now`.
+//! kind stands where on the level's land. Ridden while `mounts.enabled` is on. **Kit value** `ride-now`, **action** `ride-whistle`.
 
 use std::sync::Arc;
 
@@ -10,7 +10,7 @@ use sf_app_bevy::WorldAlive;
 use sf_coords::WorldPos;
 use sf_level::Level;
 use sf_mount_bevy::sf_mount::{MountFile, PlacesFile, Stands};
-use sf_mount_bevy::{Coat, Mount, Riding};
+use sf_mount_bevy::{Coat, Mount, Riding, Whistle};
 use sf_scenekit_bevy::KitAppExt;
 use sf_scenekit_bevy::sf_scenekit::KitValue;
 use sf_world::{PlacementId, WorldspaceId};
@@ -43,6 +43,11 @@ pub fn add(app: &mut App, level: &Level, worldspace: &WorldspaceId) {
     app.insert_resource(mounts)
         .add_systems(OnEnter(WorldAlive), spawn.after(super::spawn))
         .add_systems(OnExit(WorldAlive), take_down)
+        .kit_action("ride-whistle", |w, _| {
+            let riders: Vec<_> = w.query_filtered::<Entity, With<PlayerBody>>().iter(w).collect();
+            w.write_message_batch(riders.into_iter().map(|rider| Whistle { rider }));
+            "whistled".to_owned()
+        })
         .kit_value("ride-now", |w| {
             let mut riders = w.try_query_filtered::<&Riding, With<PlayerBody>>()?;
             let on = riders.iter(w).next().and_then(|r| w.get::<Mount>(r.mount));

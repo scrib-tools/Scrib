@@ -1,0 +1,35 @@
+// Water thrown up by a leg that runs: a fan of large drops and a breath of spray over it. As it is here for a foot of 5 m/s, up to 2.5
+// times as large (`wade` in `water_fx.ron`). Slower feet play `wade_push` and `splash_small`, which are about this large at 5 m/s.
+// (`sf.fx.effect`; every word is explained in spark_burst.ron.) Every value is a Guess until the owner looked.
+[
+  define(kind: "sf.fx.effect", id: "wade_spray", value: (
+    max_distance_m: 25.0,
+    emitters: [
+      (
+        spawn: Burst(40),
+        shape: Cone(radius: 0.12, angle_deg: 36.0),
+        speed: (1.2, 3.4),
+        life_s: (0.3, 0.7),
+        gravity: 1.0,
+        drag: 0.4,
+        size_m: [(0.0, 0.018), (0.7, 0.014), (1.0, 0.0)],
+        color: [(0.0, (0.9, 0.93, 0.95, 0.9)), (1.0, (0.9, 0.93, 0.95, 0.45))],
+        facing: Velocity, stretch_s: 0.02,
+        capacity: 64,
+      ),
+      // The spray over it.
+      (
+        spawn: Burst(6),
+        shape: Disc(radius: 0.1),
+        speed: (0.3, 0.9),
+        life_s: (0.3, 0.7),
+        gravity: 0.1,
+        drag: 2.5,
+        wind: 0.5,
+        size_m: [(0.0, 0.08), (1.0, 0.32)],
+        color: [(0.0, (0.9, 0.93, 0.95, 0.2)), (1.0, (0.9, 0.93, 0.95, 0.0))],
+        capacity: 32,
+      ),
+    ],
+  )),
+]

@@ -10,7 +10,7 @@ use sf_model::{CookError, CookSettings, Cooked, FormatError, MORPH_EPSILON, Mate
 use crate::fit::Worn;
 use crate::evaluate::{normal_sums, triangle_normal, weights};
 use crate::model::Surface;
-use crate::{EvaluatedHuman, HumanLook, HumanModel, HumanRig, HumanShape, ShapeKind, TwistRig};
+use crate::{EvaluatedHuman, HumanLook, HumanModel, HumanRig, HumanShape, ShapeKind, SurfaceLook, TwistRig};
 
 /// A person ready to be drawn.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -88,6 +88,9 @@ fn drawn(model: &HumanModel, person: &EvaluatedHuman, look: &HumanLook, worn: &W
     if !worn.cut.is_empty() && worn.cut.len() != vertices {
         return Err(FigureError::Person { what: "places for its clothes", found: worn.cut.len(), wanted: vertices });
     }
+    if !person.colors.is_empty() && person.colors.len() != vertices {
+        return Err(FigureError::Person { what: "colours", found: person.colors.len(), wanted: vertices });
+    }
     for (what, found, wanted) in [("positions", person.positions.len(), vertices), ("normals", person.normals.len(), vertices), ("joints", person.joints.len(), model.joints.len())] {
         if found != wanted {
             return Err(FigureError::Person { what, found, wanted });
@@ -110,14 +113,14 @@ fn drawn(model: &HumanModel, person: &EvaluatedHuman, look: &HumanLook, worn: &W
         .collect();
     let (live, ignored) = live(model, person, look);
     for (material, surface) in (0..).zip(&model.surfaces) {
-        let color = look.surface(&surface.name).color;
+        let SurfaceLook { color, toned, .. } = look.surface(&surface.name);
         out.materials.push(Material { name: surface.name.clone(), base_color: [color[0], color[1], color[2], 1.0], ..Material::default() });
         let (moving, still) = parts(model, surface, &live, &worn.cut);
         for (triangles, live, name) in [(still, &[][..], surface.name.clone()), (moving, &live[..], format!("{} (live)", surface.name))] {
             if triangles.is_empty() {
                 continue;
             }
-            let mut mesh = mesh(model, person, skin, &triangles, live);
+            let mut mesh = mesh(model, person, skin, &triangles, live, toned && !person.colors.is_empty());
             mesh.material = material;
             mesh.skin.get_or_insert_default().joints.clone_from(&joints);
             let index = u32::try_from(out.meshes.len()).ok();
@@ -217,8 +220,8 @@ fn parts(model: &HumanModel, surface: &Surface, live: &[Live], cut: &[bool]) -> 
     surface.triangles.iter().filter(seen).partition(|t| model.vertices_of(**t).iter().any(|&v| live.iter().any(|l| l.touched[v])))
 }
 
-/// Triangles of a surface with the corners they use, and the expressions that move one of them.
-fn mesh(model: &HumanModel, person: &EvaluatedHuman, skin: &[SkinVertex], triangles: &[[u32; 3]], live: &[Live]) -> MeshData {
+/// Triangles of a surface with the corners they use, and the expressions that move one of them; `colored`: with the person's colours.
+fn mesh(model: &HumanModel, person: &EvaluatedHuman, skin: &[SkinVertex], triangles: &[[u32; 3]], live: &[Live], colored: bool) -> MeshData {
     let mut used: Vec<u32> = triangles.iter().flatten().copied().collect();
     used.sort_unstable();
     used.dedup();
@@ -237,6 +240,7 @@ fn mesh(model: &HumanModel, person: &EvaluatedHuman, skin: &[SkinVertex], triang
         positions: pick(&person.positions),
         normals: Some(pick(&person.normals)),
         uvs: Some(corners.iter().map(|c| c.uv).collect()),
+        colors: colored.then(|| pick(&person.colors).into_iter().map(|[r, g, b]| [r, g, b, 1.0]).collect()),
         skinned: true,
         indices: triangles.iter().flatten().map(|&c| place[c as usize]).collect(),
         skin: Some(MeshSkin { joints: Vec::new(), influences }),

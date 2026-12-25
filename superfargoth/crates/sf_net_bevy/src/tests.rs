@@ -236,10 +236,23 @@ fn a_host_that_falls_silent_is_lost() {
     assert_eq!((session(&ben), heard(&mut ben)), (Session::Alone, vec![Happened::Lost]));
 }
 
-/// Four ports next to each other for this test alone; nobody else on the network plays this made-up game.
+/// Four ports next to each other for this test alone; nobody else on the network plays this made-up game. They lie below the
+/// ones a system hands out by itself (Linux from 32768, Windows from 49152): from those, the games' own sockets and the tests
+/// beside this one took a neighbour, and the second game had no ear.
 fn near(game: &str) -> NearConfig {
-    let first = std::net::UdpSocket::bind("0.0.0.0:0").and_then(|s| s.local_addr()).expect("a network").port().min(u16::MAX - 3);
-    NearConfig { game: format!("{game}-{first}"), ports: first..=first + 3 }
+    use std::sync::atomic::{AtomicU16, Ordering};
+    static NEXT: AtomicU16 = AtomicU16::new(0);
+    // Another run of the tests on this computer begins elsewhere and plays another game, also one started right after this.
+    let run = std::process::id();
+    let begin = u16::try_from(run % 250 * 8).expect("small");
+    let first = std::iter::repeat_with(|| 20_000 + (begin + NEXT.fetch_add(1, Ordering::Relaxed)) % 2000 * 4)
+        .take(2000)
+        .find(|&first| {
+            let all: Vec<_> = (first..=first + 3).map(|port| std::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, port))).collect();
+            all.iter().all(Result::is_ok)
+        })
+        .expect("four free ports");
+    NearConfig { game: format!("{game}-{run}-{first}"), ports: first..=first + 3 }
 }
 
 fn seen(app: &App) -> Vec<(String, u8)> {

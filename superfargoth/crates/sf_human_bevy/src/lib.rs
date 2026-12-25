@@ -37,6 +37,7 @@ use futures_lite::future;
 use sf_anim_bevy::{AnimSystems, Animator, BodyProportions, BodyTwists, SkeletonBinding, spawn_twists};
 use sf_character::RigMap;
 use sf_character_bevy::{OnStage, SETTLE_FRAMES, StageCopySystems, sync_stage_copies};
+use sf_human::races::RaceMember;
 use sf_human::{HUMAN, HUMAN_ENABLED, HumanModel, HumanShape, SurfaceLook};
 use sf_skin_bevy::{BodyPart, SkinSystems};
 use sf_tunables_bevy::TunablesAppExt;
@@ -48,6 +49,8 @@ mod make;
 mod library_tests;
 #[cfg(test)]
 mod moving_tests;
+#[cfg(test)]
+mod stage_look_tests;
 #[cfg(test)]
 mod tests;
 
@@ -68,12 +71,14 @@ pub struct Human {
     pub expressions: HumanShape,
     /// What is worn: garments of the library by name, in any order. A change makes the person anew.
     pub worn: Vec<String>,
+    /// Someone of a people of the library, with its build and skin; `shape` comes on top. A change makes the person anew.
+    pub member: Option<RaceMember>,
 }
 
 impl Default for Human {
     /// The made-up human as it is.
     fn default() -> Self {
-        Self { model: MADE_UP.to_owned(), shape: HumanShape::default(), expressions: HumanShape::default(), worn: Vec::new() }
+        Self { model: MADE_UP.to_owned(), shape: HumanShape::default(), expressions: HumanShape::default(), worn: Vec::new(), member: None }
     }
 }
 
@@ -147,6 +152,12 @@ impl HumanBody {
         self.shown.as_ref().map(|(wish, _)| &wish.shape)
     }
 
+    /// Of which people the figure is that is shown, and who of them.
+    #[must_use]
+    pub fn member(&self) -> Option<&RaceMember> {
+        self.shown.as_ref()?.0.member.as_ref()
+    }
+
     /// Whether a game's clips move it ([`HumanMover`]).
     #[must_use]
     pub fn moved(&self) -> bool {
@@ -218,9 +229,12 @@ impl Default for HumanMaterials {
     }
 }
 
-/// One material for each surface, and for each picture of a garment, for all people.
+/// A surface's name; the bits of its colour where that is a person's own; the number of its picture.
+type SurfaceKey = (String, Option<[u32; 3]>, Option<usize>);
+
+/// One material for each surface and for each picture of a garment, for all people, and one more for each colour of skin.
 #[derive(Resource, Default)]
-struct SurfaceMaterials(HashMap<(String, Option<usize>), Surface>);
+struct SurfaceMaterials(HashMap<SurfaceKey, Surface>);
 
 struct Surface {
     look: SurfaceLook,
@@ -237,7 +251,7 @@ impl SurfaceMaterials {
             let made = painted.map_or_else(|| StandardMaterial { base_color: Color::linear_rgb(r, g, b), ..StandardMaterial::default() }, |m| (mapping.0)(m, assets));
             StandardMaterial { perceptual_roughness: look.roughness, ..made }
         };
-        let key = (part.surface.clone(), part.painted.as_ref().map(|(i, _)| *i));
+        let key = (part.surface.clone(), part.own.then(|| look.color.map(f32::to_bits)), part.painted.as_ref().map(|(i, _)| *i));
         if let Some(known) = self.0.get_mut(&key) {
             if (&known.look != look || known.painted.as_ref() != painted)
                 && let Some(mut material) = materials.get_mut(&known.handle)
@@ -248,6 +262,8 @@ impl SurfaceMaterials {
             }
             return known.handle.clone();
         }
+        // The colours of people who are gone go too.
+        self.0.retain(|(_, own, _), known| own.is_none() || matches!(&known.handle, Handle::Strong(held) if Arc::strong_count(held) > 1));
         let handle = materials.add(new());
         self.0.insert(key, Surface { look: look.clone(), painted: painted.cloned(), handle: handle.clone() });
         handle
@@ -292,6 +308,7 @@ impl Plugin for HumanPlugin {
                     .run_if(|new: Query<(), (With<OnStage>, Changed<HumanBody>)>| !new.is_empty())
                     .after(HumanSystems)
                     .after(StageCopySystems)
+                    .before(SkinSystems)
                     .before(VisibilitySystems::VisibilityPropagate)
                     .before(TransformSystems::Propagate),
             );
@@ -360,7 +377,7 @@ fn build(
         b.stale |= human.is_changed() || library.is_changed() || b.asked.as_ref().is_some_and(|w| w.on != on);
         if b.stale && b.task.is_none() {
             b.stale = false;
-            let wish = Wish { model: human.model.clone(), shape: human.shape.clone(), worn: human.worn.clone(), on, version: library.version };
+            let wish = Wish { model: human.model.clone(), shape: human.shape.clone(), worn: human.worn.clone(), member: human.member.clone(), on, version: library.version };
             if b.asked.as_ref() != Some(&wish) {
                 b.asked = Some(wish.clone());
                 let library = library.clone();
