@@ -48,7 +48,7 @@ fn lab() -> App {
         .insert_resource(ActiveKit { scene: "level-gait-lab".into(), kit })
         .add_plugins(ScenekitPlugin);
     app.insert_resource(Tunables(catalog_store().expect("the catalog")));
-    add(&mut app);
+    add(&mut app, &crate::level::find(LEVEL).expect("the level loads").1);
     app
 }
 

@@ -7,6 +7,7 @@ use bevy::prelude::*;
 use mw_game_core::player::PlayerBody;
 use sf_action::ActionClass;
 use sf_action_bevy::{ActionCharacter, ActionSystems};
+use sf_level::Level;
 use sf_scenekit_bevy::KitAppExt;
 use sf_scenekit_bevy::sf_scenekit::KitValue;
 
@@ -30,7 +31,11 @@ impl Pace {
     pub const ALL: [Self; 3] = [Self::Walk, Self::Jog, Self::Sprint];
 }
 
-pub fn add(app: &mut App) {
+/// Adds the pace to the gait lab; nothing in another level.
+pub fn add(app: &mut App, level: &Level) {
+    if level.name != LEVEL {
+        return;
+    }
     app.init_resource::<Pace>().add_systems(FixedUpdate, apply_pace.in_set(ActionSystems::Command));
     app.kit_action("pace", |world, value| {
         if let Some(KitValue::Index(i)) = value {
