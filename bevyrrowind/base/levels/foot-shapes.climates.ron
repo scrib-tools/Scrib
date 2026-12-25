@@ -1,3 +1,4 @@
+// spec: superfargoth/docs/specs/foot-shapes.md
 // The climate under the foot shapes level (level field `climates`): one dry kind, everywhere round the rows. The records: weather/level-climates.ron.
 (
     cell_m: 256.0,
