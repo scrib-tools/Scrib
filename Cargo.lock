@@ -6050,6 +6050,7 @@ dependencies = [
  "sf_emitters",
  "sf_fx",
  "sf_heat",
+ "sf_human",
  "sf_interaction",
  "sf_map",
  "sf_map_bake",
@@ -6753,9 +6754,11 @@ dependencies = [
  "png 0.18.1",
  "serde",
  "serde_json",
+ "sf_base",
  "sf_coords",
  "sf_records",
  "sf_rockgen",
+ "sf_terrain",
  "sf_vfs",
  "sf_world",
  "sf_worldgen",
@@ -8565,6 +8568,7 @@ dependencies = [
  "sf_records",
  "sf_rpg",
  "sf_world",
+ "smallvec",
  "thiserror 2.0.21",
 ]
 

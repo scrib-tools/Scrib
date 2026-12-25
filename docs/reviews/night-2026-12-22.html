@@ -12,7 +12,7 @@
 <tr><td>Balmora, standing, Medium, new interface</td><td>13.0 ms, 77 fps (11.1: missed)</td><td>16.1 and 14.7 ms (13.3: missed)</td></tr>
 </table>
 <p>Two runs each. High is version 12, 24 December; nothing later was measured on High, so not what you play this afternoon. Medium is a trial build of the new interface, 25 December. The interface costs nothing that can be measured in the street or in a fight against one opponent. Since version 9 Medium lost about 0.4 ms, the cause is not known (BG-564).</p>
-<p>The gain that is measured is the memory repair: whenever the graphics card was full, frames took 2 to 3 ms longer. When you stand, the graphics card is the limit; walking on Medium it is the processor, with about 1,600 small jobs on every frame, none of them large (BG-565). The slowest frames come mostly when new textures and models of a street arrive. Four changes to the picture wait for your look: two on Medium save 0.8 ms together, two on High 0.65 and 0.3 ms.</p>
+<p>The gain that is measured is the memory repair: whenever the graphics card was full, frames took 2 to 3 ms longer. Standing, the graphics card is the limit; walking on Medium, the processor, with about 1,600 small jobs a frame (BG-565). The slowest frames come when a street's textures and models arrive. Four changes to the picture wait for your look: two on Medium save 0.8 ms together, two on High 0.65 and 0.3 ms.</p>
 
 <h2>What you can do now</h2>
 <p>Seen in the running game, unless a line says otherwise.</p>
@@ -27,7 +27,7 @@
 <li><b>Fight, die, try again.</b> In the smugglers' cave outside the first village: guard blows, die, load the last save, cast a spell, win and walk out. It is hard: see "Still wrong".</li>
 <li><b>Get stronger.</b> Pay a trainer for ten lessons, raise your level from the pause menu, choose three attributes. Played with gold and health from the console; earning the gold yourself is not played yet.</li>
 <li><b>Get caught.</b> Thefts and attacks are reported, a bounty is set, a guard comes, and you can pay, go to jail or resist.</li>
-<li><b>Look things up:</b> letters and notes from your bag, a map (M) of where you have been, a magic window.</li>
+<li><b>Look things up:</b> letters and notes, a map (M) of where you have been, a magic window.</li>
 <li><b>Pull a lever, press a button, climb a ladder</b>: the lever opens its gate, the button rings its bell, the ladder takes you up onto the platform.</li>
 <li><b>Choose window or full screen</b>, size and vertical sync, under Options, Display. A change you do not confirm goes back after 15 seconds.</li>
 </ul>
@@ -36,19 +36,19 @@
 <li>From your look: a broken pot leaves shards, a broken barrel staves and hoops; Carry takes whatever the prompt offers; bare hands break things by your strength and skill; the first-person view is calmer (stopping after a run pulls it back 8 cm instead of 26), with sliders in its test place.</li>
 <li>Follow a quest: "Track this quest" in the journal.</li>
 <li>Mouse and controller sensitivity, inverted look and field of view, under Options, Gameplay.</li>
-<li>Skill books teach once. Taking something that belongs to somebody says Steal before you do it, and a witness says something.</li>
+<li>Skill books teach once. Taking what belongs to somebody says Steal first, and a witness speaks up.</li>
 <li>People follow you or attack when a quest says so.</li>
 </ul>
 <h2>New today, after version 1</h2>
 <p>In trial builds since 11:00. A script opened each test place and turned its switches both ways; the log showed no error. Nobody has judged the look, and no frame time was measured. All of it is in the list for this afternoon.</p>
 <ul>
 <li><b>The shore:</b> its simulated square moves beside the frame instead of stalling it, wet sand reaches under the waves, and a river keeps its own colour down to the sea.</li>
-<li><b>New flames and smoke</b> for candles, torches, fires and chimneys, off. Tried by script on a candle and a torch in Balmora, and on the lighthouse fire and a chimney in Seyda Neen; how they look is yours to judge.</li>
+<li><b>New flames and smoke</b> for candles, torches, fires and chimneys, off. Tried by script in Balmora and Seyda Neen.</li>
 <li><b>A generated world to walk in</b>, with trees, shrubs and rocks. It takes about 80 seconds to fill. Its new grass did not show where the script stood; rivers and hamlets are built and not opened yet.</li>
 <li><b>Wading</b> splashes, pushes water ahead and drips; <b>heat haze</b> over fires; <b>arrows</b> stay in the people they hit; <b>weather that travels</b>, with a map of it; <b>trees</b> that look alike near and far and move in the wind; <b>FSR</b>, an upscaler for graphics cards that are not from NVIDIA. All off in the game.</li>
 <li><b>The engine sample without Morrowind</b> opens and plays: search a crate, look at what you have, talk to somebody.</li>
 <li><b>Rain that splashes and drips</b> is built. The splashes were too small to see and are larger now, but still too dark (BG-577), so it is not on your list yet.</li>
-<li><b>Making things</b> (throw things into a pot, taste, find pages) is built for the engine's own small sample game. Not run here yet.</li>
+<li><b>Making things</b> (throw things into a pot, taste) is built for the engine's sample game. Not run here yet.</li>
 </ul>
 <h2>Built, switched off until you have seen it</h2>
 <p>Type these in the console. What to judge is in <code>docs/reviews/sitting-2026-12-24.md</code>: eight launches, about 90 minutes, then a longer list for later.</p>
@@ -70,8 +70,8 @@
 <ul>
 <li><b>An enemy below a ledge comes to you now</b>, also by climbing or jumping down; before, she stood there for good (BG-572). On from the next build; for the old way <code>set ai.nav.link.fighters false</code>.</li>
 <li>A crash or a full disk could lose your mod list, options and keys. They are now written whole or not at all (BG-570; tests only).</li>
-<li><b>The game no longer gets slower the longer you play.</b> Frames went from 17 to 105 ms in half an hour, because of copies of a lake outside. Now they stay at 17 to 21 ms.</li>
-<li><b>The game no longer runs out of graphics memory.</b> It closed by itself in 4 of 12 starts on a walk through Balmora; now in none of 10 (BG-537).</li>
+<li><b>The game no longer gets slower the longer you play.</b> Frames went from 17 to 105 ms in half an hour. Now they stay at 17 to 21 ms.</li>
+<li><b>The game no longer runs out of graphics memory.</b> It closed by itself in 4 of 12 starts; now in none of 10 (BG-537).</li>
 <li><b>Loading a game shows its picture again</b>, where the window was black for ten seconds.</li>
 <li>You could lock on only to training dummies, so your guard faced the wrong way. Now it works on everybody, with the middle mouse button, and a held guard cuts blows of about 10 to between 3 and 6 (BG-436).</li>
 <li>People swung at the air with short weapons, from where a longsword would reach. Now they step in as close as the blade in their hand needs (BG-454): a dagger that missed 26 times out of 26 now lands about half its swings.</li>
@@ -79,7 +79,7 @@
 <h2>Still wrong</h2>
 <ul>
 <li><b>Your sword misses rats about half the time</b>, 3 to 57 cm beside the body. The cause is not known (BG-434).</li>
-<li><b>The smugglers' cave is hard, and nobody has played it with today's rules.</b> As you asked, no milder numbers: people strike with the weapon they really hold, with their own strength and skill, and a new character starts with empty hands. If it is too hard: Options, Gameplay, Difficulty, Story (nobody played on it yet).</li>
+<li><b>The smugglers' cave is hard, and nobody has played it with today's rules.</b> As you asked, no milder numbers: people strike with the weapon they really hold, with their own strength and skill, and a new character starts with empty hands. The nearest weapon, an iron dagger that belongs to nobody, lies in the Census and Excise Office beside the start, a few steps inside. If it is too hard: Options, Gameplay, Difficulty, Story (nobody played on it yet).</li>
 <li><b>The fourth milestone is not passed:</b> ten lessons cost about 3,600 gold and the scripted run earned about 100, so no level is in it.</li>
 <li><b>Walking through Balmora still stutters a little on High:</b> 9 to 12 slow frames in 65 seconds at 1440p, the worst 64 ms (BG-356).</li>
 <li>Guards can be slow to notice you (BG-378), nobody flees unless you switch it on (<code>set ai.flight.enabled true</code>, BG-376), and you can get wedged in an archway at the strider port (BG-421).</li>
@@ -88,15 +88,14 @@
 <ul>
 <li>A save you chose is never replaced by another without asking. Three automatic and two quick saves are kept; your own are never removed.</li>
 <li>Someone you attack always knows who did it. Other witnesses may not recognise you in poor light, and then there is no bounty.</li>
-<li>With a bow, the guard button aims and never cancels the shot. Letting go too early keeps the arrow.</li>
 <li>A creature's blow is worth its damage times its chance to land in Morrowind. For the full damage: <code>set mw.combat.creature_damage.hit_roll 0</code>.</li>
 </ul>
 <h2>Where it stands</h2>
 <p>Version 18 is on <code>main</code>. On 25 December a script ran it in the game: no crash and no error in the log. <b>What you play this afternoon is not version 18</b> but everything after it (1,559 changed files). Its full test run failed 25 tests at 12:47; the repairs were not proven at 13:35, and nobody had opened that build. The fallback is <code>target/night/xui4</code>. Tried on version 18:</p>
 <ul>
-<li>"I am stuck" in the pause menu moved the player 1.6 m beside the archway at the strider port, and they walked on. Out of a pit or a wall is tested only.</li>
+<li>"I am stuck" in the pause menu freed the player at the strider port's archway. Out of a pit or a wall is tested only.</li>
 <li>Loading a save from a place whose mod is gone brings you to the main menu with a line that says why, and no save is lost (BG-561).</li>
 </ul>
 <p>The interface has two themes that change live, text and interface size (Options, Interface), and a HUD you can rearrange. If you add a mod, use "Prepare the world again" in the main menu's Options.</p>
-<p>On 25 December a scripted player played 59 minutes (stopped early on your order, so not a pass of the sixth milestone): no crash and no error, but memory rose by about 0.4 GB in 20 minutes, twice, each time until a planned restart (BG-574, not looked into).</p>
+<p>On 25 December a scripted player played 59 minutes (stopped early on your order): no crash and no error, but memory rose by about 0.4 GB in 20 minutes, twice, each time until a planned restart (BG-574, not looked into).</p>
 </body></html>

@@ -1,5 +1,5 @@
 //! While the talk screen is open the player's camera shows the person talked to ([`CameraTalk`]; superfargoth
-//! dialogue-presentation.md "As built: the first shot"): the screen keeps its middle clear for them. The shot itself, and its
+//! dialogue-presentation.md "As built: the first shot"): they stand where the screen's layout leaves room for them. The shot itself, and its
 //! switch `camera.talk.on`, are the camera's. Somebody whose body is taken (a seat, work in hand) does not turn to the player
 //! (`mw_walkers_bevy::greeting`): the camera hears which way they face.
 
@@ -17,6 +17,7 @@ use sf_controller::forward;
 use sf_controller_bevy::Mover;
 use sf_interaction_bevy::sf_interaction::performer::Channels;
 use sf_ui_bevy::ScreenStackRes;
+use sf_ui_screens::talk_layout::TalkLayouts;
 
 use super::{ActiveTalk, Talkable, key};
 
@@ -36,11 +37,13 @@ pub(crate) fn show_speaker(
     mut commands: Commands,
     active: Option<Res<ActiveTalk>>,
     stack: Res<ScreenStackRes>,
+    layouts: Option<Res<TalkLayouts>>,
     speakers: Query<Speaker<'_>, With<Talkable>>,
     players: Query<(&ActionBody, &Transform, &GlobalTransform, Option<&Perceivable>), With<PlayerBody>>,
     cameras: Query<(Entity, &PlayerCamera, Option<&CameraTalk>)>,
 ) {
     let speaker = active.filter(|_| stack.0.is_open("dialogue")).and_then(|a| speakers.iter().find(|(e, placement, ..)| key(*e, *placement) == a.talk.speaker));
+    let at = layouts.map_or(0.0, |l| l.person());
     let eyes = |p: Option<&Perceivable>| Vec3::Y * p.map_or(EYE_LINE_M, |p| p.head_m);
     for (camera, cam, now) in &cameras {
         let next = speaker.zip(players.get(cam.follow).ok()).map(|((_, _, them, their, walker), (body, drawn, me, my))| {
@@ -50,6 +53,7 @@ pub(crate) fn show_speaker(
                 mine: feet.offset(eyes(my)),
                 theirs: feet.offset(them.translation() - me.translation() + eyes(their)),
                 facing: fixed.map(|(_, mover)| forward(mover.loco.motion.yaw)),
+                at,
             }
         });
         match next {

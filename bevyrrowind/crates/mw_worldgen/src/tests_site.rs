@@ -171,6 +171,7 @@ fn guide_fixture(dir: &std::path::Path) {
         default_layer: "@default".into(),
         global: grid([5.0, 645.0], [16, 16], 40.0, global),
         stamps: vec![(0, grid([95.0, 505.0], [5, 5], 10.0, vec![2; 25])), (1, grid([195.0, 505.0], [5, 5], 10.0, vec![1; 25]))],
+        colors: BTreeMap::default(),
     }
     .write(dir)
     .unwrap();

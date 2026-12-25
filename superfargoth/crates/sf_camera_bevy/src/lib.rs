@@ -181,6 +181,13 @@ pub struct CameraTalk {
     pub theirs: WorldPos,
     /// The way they face, if they cannot turn to the player (seated, at work): the camera goes to where their face is seen.
     pub facing: Option<Vec3>,
+    /// Where they stand in the picture: -1 at its left edge, 0 in the middle, 1 at the right.
+    pub at: f32,
+}
+
+/// The turn about the vertical that moves what is in the middle of the picture to `at` of its width.
+fn aside(at: f32, fov: f32, aspect: f32) -> f32 {
+    (at * (0.5 * fov).tan() * aspect).atan()
 }
 
 /// The drawn head joint of a followed character, relative to its drawn root in world axes, metres
@@ -347,6 +354,8 @@ pub struct PlayerCamera {
     /// What `frame` last eased onto was a [`CameraTalk`], not a page.
     frame_talk: bool,
     talk: Option<TalkRig>,
+    /// The view's width over its height, for a talk. Feature `projection` keeps it current; else the host does.
+    pub aspect: f32,
     pose: Option<CameraPose>,
 }
 
@@ -385,6 +394,7 @@ impl PlayerCamera {
             frame_near: 0.0,
             frame_talk: false,
             talk: None,
+            aspect: 16.0 / 9.0, // tunables: const (until the view is known)
             pose: None,
         }
     }
@@ -823,18 +833,20 @@ fn update_rig<G: GroundProbe + Resource>(
             (eye, rotation, f.ease_s)
         });
         let talk = talk.filter(|t| wanted.is_none() && p.talk.frames(t.mine, t.theirs));
+        let fov = sf_camera::feel::widened(cam.settings.fov_world.to_radians(), cam.fov_widening());
+        let turn = talk.map_or(0.0, |t| aside(t.at, fov, cam.aspect));
         let shot = talk.filter(|_| cam.settings.view == ViewChoice::ThirdPerson).map(|t| {
             let pose = cam.talk.get_or_insert_default().update(&probe, t.mine, t.theirs, t.facing, &p.talk, &p.collision, dt);
             // Out of the own eyes the body is laid out as for them; beside it, never.
             cam.frame_near = if pose.own_eyes { p.talk.nearest } else { -1.0 };
-            (pose.eye, pose.rotation, p.talk.ease_s)
+            (pose.eye, Quat::from_rotation_y(turn) * pose.rotation, p.talk.ease_s)
         });
         if shot.is_none() {
             cam.talk = None;
         }
         if let (Some(t), ViewChoice::FirstPerson) = (talk, cam.settings.view) {
             // The player's own look turns, so arms and body go with it.
-            let goal = Look::from_dir(eye.delta_f32(look_point(t.theirs, &p.talk)));
+            let goal = Look::from_dir(Quat::from_rotation_y(turn) * eye.delta_f32(look_point(t.theirs, &p.talk)));
             let fp = p.first_person;
             let goal = Look { pitch: goal.pitch.clamp(fp.pitch_min, fp.pitch_max), ..goal };
             cam.look = cam.look.eased(goal, p.talk.look_halflife, dt);
@@ -888,7 +900,14 @@ fn apply_fov(mut cameras: Query<(&PlayerCamera, &mut bevy_camera::Projection)>) 
 
 /// A framed rectangle has to fit the view as wide as it is now.
 #[cfg(feature = "projection")]
-fn frame_aspect(mut cameras: Query<(&mut CameraFrame, &bevy_camera::Projection)>) {
+fn frame_aspect(mut cameras: Query<(&mut CameraFrame, &bevy_camera::Projection)>, mut players: Query<(&mut PlayerCamera, &bevy_camera::Projection)>) {
+    for (mut cam, projection) in &mut players {
+        if let bevy_camera::Projection::Perspective(p) = projection
+            && p.aspect_ratio.to_bits() != cam.aspect.to_bits()
+        {
+            cam.aspect = p.aspect_ratio;
+        }
+    }
     for (mut frame, projection) in &mut cameras {
         if let bevy_camera::Projection::Perspective(p) = projection
             && p.aspect_ratio.to_bits() != frame.aspect.to_bits()
