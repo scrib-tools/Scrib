@@ -286,6 +286,8 @@ A creature's own attack deals a value inside its record's range for that attack,
 roll, jump off a wall; `WallRun`). Its `Spent` exit or a class in its `breaks` ends it, never the stick or the clip. Records: `framework/rules/freerun.ron`. The shell
 probes a wall only in the air and a ceiling only while the body is low, both only with the switch on (`sf_action_bevy/src/lib.rs` `sense_wall`, `sense_low_ceiling`); a slide
 hands the mover a lower copy of its params. Straight sprinting builds up speed (`FreerunState::speed`), turns and hard landings cost it. Players only (`mw_player_bevy/src/freerun.rs`).
+The body shows the slot's clip (`mw_player_bevy/src/avatar.rs` `driven_clip`): loops wrap, a move of one clip and a fixed `time` plays all of it in that time, a wall run
+takes `<slot>.left` / `.right` by the side of the wall and keeps the record's `gap` from it. No baked clip: the graph's own states show. Scene: `level-parkour`.
 
 ## Mounts
 Off in the game (`mounts.enabled`), on in the scene `level-ride`. Kinds: `superfargoth/base/framework/mounts/mounts.toml`; a record `mount/<kind>` offers the verb `ride`.
