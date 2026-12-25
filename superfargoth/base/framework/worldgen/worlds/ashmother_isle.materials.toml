@@ -1,0 +1,106 @@
+# What the ground of Ashmother Isle is made of (made up). Format: sf_worldgen::world::materials (spec worldgen-ground.md). The first row that
+# fits a point counts. One more material needs its [material.<name>] and a [[ground]] row. Every number and colour is a Guess: nobody has
+# judged the look. A game's own textures: its `worldgen/ground_materials.toml`.
+format = 1
+cell_m = 4
+blend_m = 4
+wander = { m = 14, scale_m = 60 }
+default = "dry apron"
+
+[material."lava rock"]
+color = [0.19, 0.18, 0.18]
+
+[material."cinders"]
+color = [0.24, 0.21, 0.2]
+
+[material."pale ash"]
+color = [0.44, 0.42, 0.4]
+
+[material."river gravel"]
+color = [0.3, 0.29, 0.28]
+
+[material."black sand"]
+color = [0.2, 0.19, 0.19]
+
+[material."trodden earth"]
+color = [0.33, 0.27, 0.22]
+
+[material."ploughed soil"]
+color = [0.24, 0.17, 0.13]
+
+[material."forest floor"]
+color = [0.2, 0.19, 0.12]
+
+[material."moss"]
+color = [0.21, 0.28, 0.11]
+
+[material."meadow"]
+color = [0.3, 0.33, 0.16]
+
+[material."dry apron"]
+color = [0.41, 0.36, 0.24]
+
+# Lake floors, river beds and their banks.
+[[ground]]
+material = "river gravel"
+water_m = [-1, 2.5]
+
+# Trodden round the houses and beside the tracks.
+[[ground]]
+material = "trodden earth"
+house_m = 2
+
+[[ground]]
+material = "trodden earth"
+road_m = 0.8
+
+# Worked land.
+[[ground]]
+material = "ploughed soil"
+land = ["field", "garden"]
+
+[[ground]]
+material = "black sand"
+sea_m = [-2000, 2]
+
+[[ground]]
+material = "lava rock"
+cliff = true
+
+[[ground]]
+material = "lava rock"
+slope_deg = [40, 90]
+
+[[ground]]
+material = "cinders"
+slope_deg = [31, 40]
+
+[[ground]]
+material = "meadow"
+land = ["pasture", "meadow", "orchard", "commons"]
+
+# The dry side: ash in the hollows of the lava.
+[[ground]]
+material = "pale ash"
+rocks = ["ash", "tuff"]
+classes = ["desert"]
+
+[[ground]]
+material = "cinders"
+classes = ["desert"]
+patches = { share = 0.4, scale_m = 40 }
+
+# The wet side.
+[[ground]]
+material = "moss"
+classes = ["rainforest", "temperate rainforest"]
+patches = { share = 0.4, scale_m = 20 }
+
+[[ground]]
+material = "forest floor"
+classes = ["rainforest", "temperate rainforest", "temperate forest", "seasonal forest"]
+
+[[ground]]
+material = "cinders"
+rocks = ["basalt"]
+patches = { share = 0.25, scale_m = 30 }
