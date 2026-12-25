@@ -157,6 +157,11 @@ pub fn thing_word(db: &RecordDb, id: &RecordId) -> Option<&'static str> {
     }
 }
 
+/// The sound a door opens with: doors of one make share it, and nothing else of the record says what they are made of.
+pub fn door_opens_with<'a>(db: &'a RecordDb, id: &RecordId) -> Option<&'a str> {
+    db.get::<Door>(id).map(|d| d.open_sound.as_str()).filter(|s| !s.is_empty())
+}
+
 /// `SNDG` kind as a cue suffix.
 pub fn kind_name(kind: SoundGenType) -> &'static str {
     match kind {

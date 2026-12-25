@@ -7,6 +7,7 @@ use std::f32::consts::PI;
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 
+mod alone;
 mod sail;
 mod station;
 #[cfg(test)]
