@@ -929,6 +929,7 @@ fn start_mod(long: bool, i: usize) -> StartMod {
         on: i != 3,
         new: i == 2,
         missing: i == 4,
+        absent: if i == 1 { vec![name(long, i, "Tar")] } else { Vec::new() },
         needs: (0..i % 3).map(|n| name(long, n, "Rope")).collect(),
         refuses: (0..i % 2).map(|n| name(long, n + 2, "Old rope")).collect(),
         loses_to: vec![name(long, i + 1, "Best knots")],

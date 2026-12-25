@@ -132,6 +132,7 @@ impl Plugin for NearTreesPlugin {
             .init_resource::<SlotUploads>()
             .init_resource::<TerrainOrigin>()
             .add_systems(PostUpdate, update.after(TransformSystems::Propagate).after(TerrainSystems::Origin))
+            .add_systems(PostUpdate, crate::crowns::list)
             .add_systems(Last, publish_counters.run_if(resource_exists::<DiagCounters>));
     }
 

@@ -1,4 +1,5 @@
 //! Wild animals of a world, Bevy-free.
+// spec: superfargoth/docs/specs/wildlife.md
 //!
 //! - [`kinds`]: the text file beside a world's species file (`<world>.wildlife.toml`): which kinds live there, in which
 //!   climate and ground, how many, awake when, what they fear and hunt.

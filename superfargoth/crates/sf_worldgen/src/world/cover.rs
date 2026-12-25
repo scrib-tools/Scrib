@@ -105,7 +105,7 @@ fn bad(what: String) -> Error {
 impl CoverFile {
     /// Parses and checks what the file says of itself; its classes and rocks are checked by [`WorldCover::load`].
     pub fn parse_toml(text: &str) -> Result<Self> {
-        let f: Self = toml::from_str(text).map_err(|e| bad(e.to_string()))?;
+        let f: Self = crate::recipe::numbers_toml(text).map_err(|e| bad(e.to_string()))?;
         if f.format != FORMAT {
             return Err(bad(format!("format {} (v{FORMAT} expected)", f.format)));
         }
