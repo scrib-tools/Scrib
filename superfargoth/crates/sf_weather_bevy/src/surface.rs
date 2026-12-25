@@ -214,7 +214,7 @@ pub(crate) fn register_console(app: &mut App) {
     app.add_console_command(
         CommandSpec::new("surface")
             .help(
-                "Surface weather (host): `surface dump`, `surface clear`, `surface set <wet|puddle|snow|ash> <0..1> [here|<climate>]` \
+                "Surface weather (host): `surface dump`, `surface clear`, `surface set <wet|puddle|snow|ash> <0..1> [here|all|<climate>]` \
                  (here: the camera's climates; snow/ash set every cell those climates weigh); \
                  `surface debug <off|exposure|cells|porosity|trails>` (tint: shelter exposure, 32 m cells, porosity, trail ring); \
                  `surface probe [x z] [half_m]` (reads the shelter depth maps back from the GPU and prints them as text grids \
@@ -279,6 +279,8 @@ pub fn set(world: &mut World, channel: Channel, value: f32, target: &str) -> Res
             return Err("surface: no camera site yet (name a climate)".into());
         }
         site
+    } else if target.eq_ignore_ascii_case("all") {
+        (0..u32::try_from(book.climate_count()).expect("climates are few")).map(ClimateIx).collect()
     } else {
         vec![book.climate(&RecordId::new(target)).ok_or_else(|| format!("surface: unknown climate {target:?}"))?]
     };

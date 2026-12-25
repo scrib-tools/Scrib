@@ -1372,6 +1372,9 @@ pub struct RenderMeshInstanceBatch {
     /// Empty until the renderer can initialize this frame's inputs.
     pub input_range: Range<u32>,
     pub world_center: Vec3,
+    // superfargoth patch (own, GS: instance fade)
+    /// Its instances dither out by their tags (`GpuBatchInstanceFade`).
+    pub instance_fade: bool,
     // superfargoth patch (own, GS: ranges)
     /// One entry per geometry range, in slot order, together tiling
     /// `input_range`. A batch with no ranges has exactly one span, the whole
