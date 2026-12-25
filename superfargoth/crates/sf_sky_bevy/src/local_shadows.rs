@@ -122,9 +122,9 @@ pub(crate) fn add(app: &mut App) {
         .add_systems(
             PostUpdate,
             (
-                stand_down.after(LampShadowTurn).before(LampAdmission).run_if(fell_asleep.or(awake.and(not(v2_active)))),
+                stand_down.after(LampShadowTurn).before(LampAdmission).run_if(fell_asleep.or_else(awake.and_then(not(v2_active)))),
                 local_shadows
-                    .run_if(awake.and(v2_active))
+                    .run_if(awake.and_then(v2_active))
                     .after(LampShadowTurn)
                     .after(budget_shadows)
                     .after(LampAdmission)

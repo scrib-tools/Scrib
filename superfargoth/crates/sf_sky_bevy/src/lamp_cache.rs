@@ -756,7 +756,7 @@ pub(crate) fn add(app: &mut App) {
                 admit_lamps.run_if(awake).in_set(LampAdmission).after(LampShadowTurn).after(budget_shadows).after(TransformSystems::Propagate).before(VisibilitySystems::VisibilityPropagate),
                 // Local shadows v2 drives the lamps (and drains the atlas feedback) instead.
                 track_lamps
-                    .run_if(awake.and(not(crate::local_shadows::v2_active)))
+                    .run_if(awake.and_then(not(crate::local_shadows::v2_active)))
                     .after(admit_lamps)
                     .after(SimulationLightSystems::CheckLightVisibility)
                     .after(GpuBatchedLightVisibility)

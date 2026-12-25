@@ -82,8 +82,9 @@ fn shadow(app: &App, lamp: Entity) -> (bool, f32, bool) {
     (slot.held, slot.fade, lamp.contains::<AtlasPointShadowMap>())
 }
 
-fn range(app: &App, lamp: Entity) -> f32 {
-    app.world().get::<PointLight>(lamp).expect("a light").range
+/// It shines as far as `reach` (which the budget writes within a tenth of a millimetre).
+fn shines(app: &App, lamp: Entity, reach: f32) -> bool {
+    (app.world().get::<PointLight>(lamp).expect("a light").range - reach).abs() < 1e-3
 }
 
 #[test]
@@ -99,7 +100,7 @@ fn off_the_shadows_fade_then_nothing_runs_and_on_they_are_drawn_anew() {
         assert!(fade > 0.0 && fade < 1.0, "it fades like a light that loses its slot: {fade}");
         run(&mut app, 10);
         assert_eq!(lamps.map(|l| shadow(&app, l)), [(false, 0.0, false); 2]);
-        assert_eq!(lamps.map(|l| range(&app, l)), [REACH.unshadowed; 2]);
+        assert!(lamps.iter().all(|l| shines(&app, *l, REACH.unshadowed)));
         assert_eq!(run(&mut app, 50), 0, "nothing of the chain runs");
 
         // One that streams in shines without a shadow; the wall moves to another side of the first lamp.
@@ -107,15 +108,15 @@ fn off_the_shadows_fade_then_nothing_runs_and_on_they_are_drawn_anew() {
         let side = if round == 0 { Vec3::NEG_X } else { Vec3::X } * 3.0;
         *app.world_mut().get_mut::<GlobalTransform>(wall).unwrap() = GlobalTransform::from_translation(side);
         assert_eq!(run(&mut app, 5), 0);
-        assert_eq!((shadow(&app, late).0, range(&app, late)), (false, REACH.unshadowed));
+        assert!(!shadow(&app, late).0 && shines(&app, late, REACH.unshadowed));
 
         switch(&mut app, true);
         run(&mut app, 20);
         assert_eq!(lamps.map(|l| shadow(&app, l)), [(true, 1.0, true); 2]);
-        assert_eq!(lamps.map(|l| range(&app, l)), [REACH.shadowed; 2]);
+        assert!(lamps.iter().all(|l| shines(&app, *l, REACH.shadowed)));
         let lists = app.world().get::<CubemapVisibleEntities>(lamps[0]).unwrap();
         let faces: Vec<bool> = (0..2).map(|f| lists.get(f).entities.contains(&wall)).collect();
-        assert_eq!(faces[usize::from(round == 0)], true, "the wall casts from where it stands now: {faces:?}");
+        assert!(faces[usize::from(round == 0)], "the wall casts from where it stands now: {faces:?}");
     }
 }
 
