@@ -522,7 +522,7 @@ fn name_mark(
         Some(items.name(&item.stack.item))
     } else {
         let content = |id: &RecordId| stats.as_ref().and_then(|s| s.db.get::<tes3::esp::Spell>(id)).map(|s| s.name.clone());
-        let made_of_words = |id: &RecordId| stats.as_ref().and_then(|s| title(&s.db, id)).map(|t| say(localizer.as_deref(), t, None));
+        let made_of_words = |id: &RecordId| stats.as_ref().and_then(|s| title(&s.db, localizer.as_deref().map(|l| &l.0), id));
         let name = |id: &RecordId| items.spell_name(id).or_else(|| content(id)).or_else(|| made_of_words(id)).unwrap_or_else(|| id.to_string());
         readied.source.as_ref().map(name)
     };
