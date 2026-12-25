@@ -4,7 +4,8 @@
 waits for one that drifts by. Look for: it is seen coming, passes, goes, and the ground is wet where it went. Switches: `weather.moving` (the weather travels),
 `weather.map.enabled` (the map, lower left). Both off in the game.
 
-Branch `claude/after-weather`. Order: `climb.md` on `claude/orders`. CI never ran here. `main` 01880ee3e and later (batch 18) is merged in.
+Branch `claude/after-weather`, in `claude/after` since the 25th, 11:40. Order: `climb.md` on `claude/orders`. CI never ran here. `main` 238dcb31e (batch 18) and `claude/ui` are in it.
+On that merge: workspace check clean, the lab's and the weather's tests green; one merge earlier (e2d9732f4) workspace clippy and 76 named tests.
 
 **Works (rows 1 and 2, WP1, most of WP2 and WP3):** main weathers, drifting patches and the CPU field in `sf_weather`; Morrowind's records in
 `bevyrrowind/base/weather/moving.ron`; the map page; the map in the running game. All of it is **off in the game**.
