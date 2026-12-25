@@ -104,7 +104,7 @@ fn a_sheet_with_sides_is_lit_from_where_the_light_stands() {
 #[ignore = "needs a GPU adapter"]
 fn a_far_sheet_is_read_from_its_smaller_copies() {
     let stripes = |_: usize, _: usize, x: f32, _: f32| {
-        let on = f32::from(u8::from((x * SIDE as f32) as usize % 2 == 0));
+        let on = f32::from(u8::from(((x * SIDE as f32) as usize).is_multiple_of(2)));
         [on, on, 0.5, 0.5]
     };
     let texture = sheet("stripes.png", 1, 1, stripes);
