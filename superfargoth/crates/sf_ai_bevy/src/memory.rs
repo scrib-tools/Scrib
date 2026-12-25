@@ -39,6 +39,7 @@ macro_rules! gameplay {
     };
 }
 
+// spec: superfargoth/docs/specs/ai-memory.md
 pub const ENABLED: Def<bool> = gameplay!(def!(bool "ai.memory.enabled" = false).help("People remember deeds they saw and tell each other"));
 pub const PER_NPC: Def<u32> = gameplay!(def!(count "ai.memory.per_npc" = 32).range(4, 256).unit(Unit::Count).help("Deeds one person keeps in mind"));
 pub const FACTS_MAX: Def<u32> = gameplay!(def!(count "ai.memory.facts_max" = 16384).range(1024, 262_144).unit(Unit::Count).help("Deeds the world keeps in all"));
