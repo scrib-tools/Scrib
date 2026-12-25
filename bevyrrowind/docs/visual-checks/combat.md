@@ -246,7 +246,7 @@ Reachable: `mw_combat` `tests::roll::the_sword_rolls_by_load_class`; `sf_action_
 
 ### LV-1: Level up (BG-340)
 - Scene `level-sparring`, panel (Insert) tab Level up: Fill the level tally. No new key.
-- Built: a full tally shows a quiet "Ready to advance" line top right and one message; Esc lists "Level up" after Resume; its screen offers the attributes (name, now -> next, xN), three picks (a fourth replaces the last), Confirm raises them and the level. The panel rows Offer in the pause menu / after sleep / after wait / Quiet mark are the data rows `level.offer.*`, `level.cue`. Reach: `mw_exterior_bevy` `level::sparring_lab::tests::the_level_up_rows_fill_the_tally_and_move_the_offer`, `pause_menu::tests::the_pause_menu_level_up_entry_opens_the_screen_and_three_picks_apply`.
+- Built: a full tally shows a quiet "Ready to level up" line top right and one message; Esc lists "Level up" after Resume; its screen offers the attributes (name, now -> next, xN), three picks (a fourth replaces the last), Confirm raises them and the level. The panel rows Offer in the pause menu / after sleep / after wait / Quiet mark are the data rows `level.offer.*`, `level.cue`. Reach: `mw_exterior_bevy` `level::sparring_lab::tests::the_level_up_rows_fill_the_tally_and_move_the_offer`, `pause_menu::tests::the_pause_menu_level_up_entry_opens_the_screen_and_three_picks_apply`.
 - (1) After Fill, does a quiet line show top right, and is it not in the way?
 - (2) Does Esc list Level up after Resume, and do three picks plus Confirm raise the picked stats and the level?
 - (3) After Confirm, are the line and the entry gone?
@@ -366,3 +366,11 @@ Reachable: `mw_combat` `tests::roll::the_sword_rolls_by_load_class`; `sf_action_
 - Known: the arm keeps its own time, so Great Ember leaves after the arm is down (M3); no sound of their own yet.
 - Is each way of casting clear? Does the ward answer whoever strikes you? Do you understand when a cast was broken?
 - Reachable: `mw_exterior_bevy` `level/known_tests.rs` `the_spell_words_level_teaches_its_four_spells`, `level/spell_words_tests.rs` (bolt, attacker, ward, costs); `mw_rpg_bevy` `cast/words_tests.rs`.
+
+## CB-REACTS: the world reacts to magic (magic.md "The world reacts")
+
+- `bevyrrowind scene level-world-reacts` (14:00, clear, camera `row`; the scene turns `magic.world.enabled`, the words, the bolts and the particles on; all stay off in the game).
+- Do: X casts, the next-spell key or the magic window picks. Ember Dart on a crate, wait; Water Dart on one that burns; Frost Dart on the floor, walk over it; stand beside a fire until you burn, step into the puddle; on the panel (Insert) let the one on the right come and strike them with Frost Dart; then rain; "Everything as at the start" begins again.
+- Known: ice and wet ground show by particles only, no surface changes its look; a burnt crate stays whole; no sounds of their own; states are not in saves.
+- Can you tell what burns, is wet, is frozen, has burnt out? Does fire spread at a good pace? Is ice clear and worth using? Do water, puddle and rain put fire out as you expect?
+- Reachable: `mw_exterior_bevy` `level/world_reacts_tests.rs`. Status: awaiting owner.

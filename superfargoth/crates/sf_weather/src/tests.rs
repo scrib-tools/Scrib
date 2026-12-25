@@ -513,6 +513,7 @@ fn thunder_delay_and_strokes_are_pure() {
     assert!(s.strokes().flash(3.0, 3.016) < 0.01, "fades out");
 }
 
+mod classes;
 mod map;
 mod land;
 mod moving;

@@ -163,12 +163,12 @@ fn a_filled_place_gives_its_ingredient_back_to_the_list() {
 #[test]
 fn an_unskilled_brewer_is_told_nothing_hidden() {
     let mut app = brewing(&[(MORTAR, 1), (LEAF, 1), (ROOT, 1)], 10.0);
-    assert_eq!(items(&shown(&mut app)), [("test_leaf × 1", "One effect you cannot tell yet", false), ("test_root × 1", "2 effects you cannot tell yet", false)].map(|(name, effects, matches)| (name.to_owned(), effects.to_owned(), matches)));
+    assert_eq!(items(&shown(&mut app)), [("test_leaf × 1", "One unknown effect", false), ("test_root × 1", "2 unknown effects", false)].map(|(name, effects, matches)| (name.to_owned(), effects.to_owned(), matches)));
     tap(&mut app, South);
     assert!(!shown(&mut app).items[0].matches);
     tap(&mut app, South);
     let model = shown(&mut app);
-    assert_eq!((model.result.blocks[0].lines[0].name.as_str(), model.name.as_str()), ("One effect you cannot tell yet", "Unknown potion"), "{model:?}");
+    assert_eq!((model.result.blocks[0].lines[0].name.as_str(), model.name.as_str()), ("One unknown effect", "Unknown potion"), "{model:?}");
 }
 
 /// Use on a tool plays its own sound, not the drink's; the shipped rows.

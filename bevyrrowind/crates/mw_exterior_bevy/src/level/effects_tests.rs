@@ -179,7 +179,7 @@ fn rounds_that_wait_for_their_shaders_do_not_pile_up() {
     assert_eq!(most, emitters, "one round's, all of them");
 }
 
-/// The budget of the game holds the shipped effects twice over (the round that ends and the one that starts, in one frame) and
+/// The game's budget of particles and the emitters the scene allows hold the shipped effects twice over (the round that ends and the one that starts, in one frame) and
 /// whatever of the rounds before still lives; else stands would knock each other out.
 #[test]
 fn the_shipped_effects_fit_the_games_budget() {
@@ -195,8 +195,11 @@ fn the_shipped_effects_fit_the_games_budget() {
         }
     }
     println!("{instances} emitters, {particles} particles at most");
+    let scenes = mw_base::GAME.text("scenes.ron");
+    let scene = scenes.split("name: \"level-particles\"").nth(1).expect("the scene").split("name: \"").next().unwrap();
+    let set = scene.split('"').find_map(|s| s.strip_prefix("fx.max_instances=")).map(|n| n.parse().expect("a number"));
     #[allow(clippy::cast_precision_loss)]
-    let (room, for_particles) = (FX_MAX_INSTANCES.default_value() as f32, FX_MAX_PARTICLES.default_value() as f32);
+    let (room, for_particles) = (set.unwrap_or(FX_MAX_INSTANCES.default_value()) as f32, FX_MAX_PARTICLES.default_value() as f32);
     assert!(instances <= room && particles <= for_particles, "{instances} emitters, {particles} particles: a longer `every_s` in the level, or more `fx.max_instances` in its scene's flags");
 }
 

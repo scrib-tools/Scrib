@@ -1,0 +1,112 @@
+# What the ground of Skerry Sound is made of (made up). Format: sf_worldgen::world::materials (spec worldgen-ground.md). The first row that
+# fits a point counts. One more material needs its [material.<name>] and a [[ground]] row. Every number and colour is a Guess: nobody has
+# judged the look. A game's own textures: its `worldgen/ground_materials.toml`.
+format = 1
+cell_m = 4
+blend_m = 4
+wander = { m = 14, scale_m = 60 }
+default = "heath"
+
+[material."grey rock"]
+color = [0.4, 0.4, 0.39]
+
+[material."stony scrub"]
+color = [0.36, 0.35, 0.27]
+
+[material."scree"]
+color = [0.42, 0.41, 0.38]
+
+[material."river gravel"]
+color = [0.38, 0.37, 0.33]
+
+[material."shingle"]
+color = [0.45, 0.43, 0.38]
+
+[material."trodden earth"]
+color = [0.36, 0.29, 0.21]
+
+[material."ploughed soil"]
+color = [0.29, 0.21, 0.14]
+
+[material."meadow"]
+color = [0.27, 0.32, 0.15]
+
+[material."forest floor"]
+color = [0.22, 0.21, 0.13]
+
+[material."moss"]
+color = [0.24, 0.29, 0.13]
+
+[material."heath"]
+color = [0.31, 0.3, 0.18]
+
+# Lake floors, river beds and their banks.
+[[ground]]
+material = "river gravel"
+water_m = [-1, 2.5]
+
+# Trodden round the houses and beside the tracks.
+[[ground]]
+material = "trodden earth"
+house_m = 2
+
+[[ground]]
+material = "trodden earth"
+road_m = 0.8
+
+# Worked land.
+[[ground]]
+material = "ploughed soil"
+land = ["field", "garden"]
+
+# Beaches, and the floor of the sounds.
+[[ground]]
+material = "shingle"
+sea_m = [-2000, 1.5]
+
+# Bare faces, and what falls from them.
+[[ground]]
+material = "grey rock"
+cliff = true
+
+[[ground]]
+material = "grey rock"
+slope_deg = [47, 90]
+
+[[ground]]
+material = "scree"
+slope_deg = [37, 47]
+patches = { share = 0.55, scale_m = 40 }
+
+# Grazed ground.
+[[ground]]
+material = "meadow"
+land = ["pasture", "meadow", "orchard", "commons"]
+
+# The high fells: stones, with heath between.
+[[ground]]
+material = "stony scrub"
+classes = ["tundra", "cold desert"]
+patches = { share = 0.6, scale_m = 35 }
+
+[[ground]]
+material = "grey rock"
+rocks = ["gneiss", "greenstone"]
+slope_deg = [22, 90]
+patches = { share = 0.35, scale_m = 22 }
+
+# Under the trees.
+[[ground]]
+material = "moss"
+classes = ["taiga", "temperate forest", "temperate rainforest"]
+patches = { share = 0.3, scale_m = 18 }
+
+[[ground]]
+material = "forest floor"
+classes = ["taiga", "woodland", "temperate forest", "temperate rainforest"]
+patches = { share = 0.6, scale_m = 70 }
+
+# The deep soil of the vales.
+[[ground]]
+material = "meadow"
+rocks = ["till"]

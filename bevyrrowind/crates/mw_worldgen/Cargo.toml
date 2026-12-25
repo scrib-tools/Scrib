@@ -23,6 +23,8 @@ sf_coords.workspace = true
 sf_records.workspace = true
 # RG-P2 library rocks as placements: the decoded variant libraries (`sf_rockgen::Libraries`); Bevy-free, no features.
 sf_rockgen.workspace = true
+# The bake's terrain layer table (`ground_materials`); in sf_worldgen's graph.
+sf_terrain.workspace = true
 sf_vfs.workspace = true
 sf_world.workspace = true
 sf_worldgen.workspace = true
@@ -37,6 +39,8 @@ mw_base.workspace = true
 mw_install.workspace = true
 mw_nif.workspace = true
 mw_vfs.workspace = true
+# The made-up worlds of the framework's base folder.
+sf_base.workspace = true
 tempfile.workspace = true
 
 [lints]

@@ -307,6 +307,8 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
         app.insert_resource(sf_audio_bevy::SessionMute(true));
     }
     app.insert_resource(sf_character_bevy::CharacterSettings { bodies: options.bodies });
+    // Rain wets and puts out (`magic.world.enabled`, off).
+    crate::reacts::add(&mut app);
     // `--off farnpcs`: characters past the crowd C0 threshold hide (crowd-lod.md CROWD-1 ceiling).
     app.insert_resource(sf_character_bevy::CrowdSettings { hide_far: perf.off.has(Part::FarNpcs) });
     // CW-2 selection gates and CW-7 skin uploads as live tunables (`select.gate`,
@@ -793,7 +795,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
             ..sf_atmos_bevy::sf_atmos::StormShape::default()
         }));
         app.add_plugins(crate::fog_ground::FogGroundPlugin);
-        app.add_plugins(crate::strike_land::StrikeLandPlugin { store: options.store.clone(), manifest: manifest.clone() });
+        app.add_plugins(crate::strike_land::StrikeLandPlugin { store: options.store.clone(), manifest: manifest.clone(), world: options.worldgen.as_ref().map(|w| w.ground.clone()) });
         if !perf.off.has(Part::FarShadows) {
             app.add_systems(
                 PostUpdate,
