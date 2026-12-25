@@ -1,5 +1,7 @@
 # Night audit 10:20, 2026-12-25
 
+**Corrected 10:45:** the cave fights were 9 won of 11, not 3. The script missed six of its own wins (BG-575). Claim 2's "it did not work" is wrong.
+
 Read-only, 44bb19d8a to e5096cfeb (`trial/ui2`), six working sessions (06:28 to 10:14, 27 dollars), `origin/claude/ui`
 and `origin/claude/after` (36dc1e604, 432 code files against `main`).
 

@@ -1,6 +1,6 @@
 # sitting.py: opens the test levels of the owner's sitting (docs/reviews/sitting-2026-12-24.md) and proves that what a row asks can be done
 # there: the body moves, the row's switch takes both values, no error in the log. No verdict on the look.
-#   python bevyrrowind/tools/play/sitting.py sparring|sun|person|touch      one level each, under a minute
+#   python bevyrrowind/tools/play/sitting.py sparring|sun|person|touch|swash|coast|fire      one level each, under a minute
 import os, re, sys, threading, time
 from drive import *
 
@@ -9,8 +9,8 @@ log = lambda: re.sub(r'\x1b\[[0-9;]*m', '', LOG.read_text('utf8', 'replace'))
 said = lambda n: [l[28:200] for l in log().splitlines()[n:] if ' INFO ' in l or ' WARN ' in l]
 
 
-def opens(level):
-    step(f'{level} opens', start(OUT / time.strftime(f'{level}-%m%d-%H%M%S'), 'scene', level) and until(lambda: status()['ready'] and not find('Preparing shaders'), 60))  # not `in_world`: some levels have no HUD
+def opens(level, *flags):
+    step(f'{level} opens', start(OUT / time.strftime(f'{level}-%m%d-%H%M%S'), 'scene', level, *flags) and until(lambda: status()['ready'] and not find('Preparing shaders'), 60))  # not `in_world`: some levels have no HUD
     body = until(lambda: named('player'), 10)
     print('   a body' if body else '   no body, only a view', '| the game says', [w for w in words() if 'Insert' in w], flush=True)
     time.sleep(1)
@@ -73,8 +73,9 @@ def sun():
 
 def person():
     opens('level-first-person')
-    press('F11')
-    time.sleep(1)
+    if not named('player'):  # since the interface pass it starts on the ground: F11 would lift one off it
+        press('F11')
+        time.sleep(1)
     step('walks', moves() > .5, stop_on_fail=False)
     step('sprints', moves(900, 'ShiftLeft', 'KeyW') > 1.5, stop_on_fail=False)
     switch('camera.fp.feel.travel', '1', '0.35')
@@ -114,6 +115,46 @@ def touch():
     press('KeyW', ms=3000)
     step('the ladder is climbed', feet()[1] - low > 2, f'{feet()[1] - low:.1f} m up', stop_on_fail=False)
     shot('sitting-touch-ladder')
+
+
+def view(name, eye, at, wait=2):
+    """The free camera at `eye` looking at `at` (a level opens on it), then a picture."""
+    call('bevyrrowind/set', {'camera': ','.join(map(str, (*eye, *at)))})
+    time.sleep(wait)
+    shot('sitting-' + name)
+
+
+def swash():
+    opens('level-swash')
+    for name in ('shore.window.background', 'terrain.sand_look.water_depth'):
+        switch(name, 'false', 'true')
+    view('swash-surf', (7, 2.1, 9), (-8, .1, 0), 4)
+    view('swash-along', (3, 1.4, 30), (1, .2, -20))
+    view('swash-above', (14, 80, 22), (2, 0, 0))
+    view('swash-far', (7, 2.1, 90), (-8, .1, 60), 4)  # the square follows the camera: a move of it
+    print('\n'.join(l for l in said(0) if 'shore: window move' in l)[-900:], flush=True)
+
+
+def coast():
+    opens('level-coast')
+    switch('water.join.look', 'false')
+    view('coast-mouth-off', (35, 3.2, 130), (0, .3, 112), 4)
+    switch('water.join.look', 'true')
+    view('coast-mouth-on', (35, 3.2, 130), (0, .3, 112), 4)
+
+
+def fire():
+    opens('level-fire', '--weather', 'rain')
+    shot('sitting-fire-old')
+    switch('weather.precip.landing', 'true')
+    switch('mw.particles.stand_ins', 'true')
+    time.sleep(4)
+    shot('sitting-fire-new')
+    press('F11')
+    for on in ('false', 'true'):  # the ground close by, in the rain
+        switch('weather.precip.landing', on)
+        view('rain-landing-' + on, (0, 1.2, 6), (0, 0, 3), 4)
+    switch('mw.particles.gpu', 'false', 'true')
 
 
 if __name__ == '__main__':
