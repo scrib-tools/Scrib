@@ -157,7 +157,7 @@ impl BridgesFile {
     /// # Errors
     /// A file that does not read, another format, a row without a sound size or colour.
     pub fn parse_toml(text: &str) -> Result<Self> {
-        let f: Self = toml::from_str(text).map_err(|e| Error::Invalid(format!("{FILE}: {e}")))?;
+        let f: Self = crate::recipe::numbers_toml(text).map_err(|e| Error::Invalid(format!("{FILE}: {e}")))?;
         if f.format != FORMAT || !(f.abutment_m.is_finite() && f.abutment_m > 0.0) {
             return Err(Error::Invalid(format!("{FILE}: format {FORMAT} and an abutment_m over 0 expected")));
         }

@@ -9,6 +9,8 @@ pub const KIND: &str = "sf.fx.effect";
 pub const MAX_KEYS: usize = 4; // tunables: const (format: the shader's key slots)
 /// The most keys `color` takes.
 pub const MAX_COLOR_KEYS: usize = 8; // tunables: const (format: the shader's key slots)
+/// The most frames a flipbook has along one side of its picture.
+const MAX_FRAMES: u32 = 256; // tunables: const (safety capacity of the format)
 /// The most particles one emitter can have alive.
 pub const MAX_CAPACITY: u32 = 4096; // tunables: const (capacity: the largest slab an emitter gets)
 
@@ -381,8 +383,8 @@ impl Flipbook {
                 wrong.push(format!("flipbook {name} {v} must be 0 or more"));
             }
         }
-        if self.columns == 0 || self.rows == 0 {
-            wrong.push(format!("flipbook of {} x {} frames", self.columns, self.rows));
+        if !(1..=MAX_FRAMES).contains(&self.columns) || !(1..=MAX_FRAMES).contains(&self.rows) {
+            wrong.push(format!("flipbook of {} x {} frames, 1 to {MAX_FRAMES} each way", self.columns, self.rows));
         }
         if on.texture.is_none() {
             wrong.push("flipbook needs a texture".to_owned());
