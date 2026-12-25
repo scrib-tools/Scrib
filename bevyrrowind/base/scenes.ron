@@ -1279,6 +1279,16 @@
             checks: ["WA-48"],
         ),
         (
+            name: "level-wade-river",
+            level: "wade-river",
+            spec: "superfargoth/docs/specs/wading.md",
+            hour: 12.0,
+            description: "Wading in a river, slow where it is wide and fast where it is narrow, one person standing in each. You start as the player on the bank (Insert kit panel: foam round who stands, from which current, legs splash, ripples, cameras start, fast, slow, overview)",
+            look_for: "the fast stretch foams round standing legs and trails downstream, the slow one stays clear",
+            flags: ["--weather", "clear", "--set", "fx.enabled=true", "--set", "fx.wading.enabled=true", "--set", "water.reactive=true", "--set", "water.reactive.foam_current=4", "--set", "water.foam.look=true", "--set", "water.foam.field=true"],
+            checks: ["WA-51"],
+        ),
+        (
             name: "level-upscale",
             level: "upscale-lab",
             camera: "front",
@@ -1325,6 +1335,16 @@
             flags: ["--weather", "clear", "--set", "character.human.enabled=true", "--set", "character.looks.enabled=true", "--set", "character.looks.full=true"],
             checks: ["HUM-1", "HUM-2"],
             spec: "superfargoth/docs/specs/parametric-human.md",
+        ),
+        (
+            name: "level-human-races",
+            level: "human-races",
+            hour: 12.0,
+            description: "Two made-up peoples, three persons of each, with the build and skin of their people (cameras: all, near; Insert kit panel: people shown, of which people the left one is and who of them, leg length, skin reacts to light). The figures are square tubes, only there to test",
+            look_for: "two peoples told apart at once, persons of one people alike but not the same, hands and feet of their own tone, nothing blinks",
+            flags: ["--weather", "clear", "--set", "character.human.enabled=true", "--set", "character.looks.enabled=true", "--set", "character.looks.full=true"],
+            checks: ["HUM-3"],
+            spec: "superfargoth/docs/specs/human-races.md",
         ),
         (
             name: "level-looks",

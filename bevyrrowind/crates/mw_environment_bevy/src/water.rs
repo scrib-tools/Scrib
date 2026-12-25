@@ -840,6 +840,7 @@ mod tests {
             ("water.reactive.foam", "1"),
             ("water.reactive.foam_start_mps", "1.5"),
             ("water.reactive.foam_full_mps", "5"),
+            ("water.reactive.foam_current", "3"),
             ("water.reactive.clear_m", "3"),
             ("water.reactive.held_lift", "0.5"),
         ] {
@@ -850,7 +851,7 @@ mod tests {
         assert!(!s.on);
         assert_eq!((s.strength, s.lasts_s, s.wave_m, s.splash, s.max_height_m, s.texel_m, s.across), (0.5, 4.0, 3.0, 1.5, 0.2, 0.25, 128));
         assert_eq!((s.rim_m, s.smooth, s.bodies, s.rest_mps, s.settle_s, s.max_ticks), (2.0, 0.02, 8, 0.1, 0.7, 2));
-        assert_eq!((s.foam, s.foam_start_mps, s.foam_full_mps, s.clear_m, s.held_lift), (1.0, 1.5, 5.0, 3.0, 0.5));
+        assert_eq!((s.foam, s.foam_start_mps, s.foam_full_mps, s.foam_current, s.clear_m, s.held_lift), (1.0, 1.5, 5.0, 3.0, 3.0, 0.5));
     }
 
     /// RF-6 step c: `water.fall.{foam,plunge,pulse_s,near}` reach `WaterFootSettings`, live.
