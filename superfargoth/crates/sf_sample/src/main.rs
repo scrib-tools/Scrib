@@ -5,7 +5,7 @@
 //! `--set <name>=<value>` and `--tunables <file.toml>`, as often as one likes, change the game's numbers for this run.
 //! `cargo run --release -p sf_sample -- [--mod <folder>] --bench <name>` measures `benchmarks/<name>.ron` and prints where its report is.
 //! `cargo run -p sf_sample --features net -- --host [port]` opens a game to others (`levels/together.ron` unless a level is named),
-//! `-- --join <address>[:port]` goes to it, `--name <name>` says who one is; both on one computer need two names.
+//! `-- --join <address>[:port]` goes to it (the main menu's "Join a game" and the pause menu's "Play together" do the same), `--name <name>` says who one is; both on one computer need two names.
 //! With `--ab <name>=<A>,<B>`, as often as one likes, a benchmark without a way compares two values of a number in one run.
 
 use std::error::Error;
@@ -111,12 +111,13 @@ fn run() -> Result<AppExit, Box<dyn Error>> {
         eprintln!("{warning}");
     }
     #[cfg(feature = "net")]
-    let together = meeting
-        .map(|meeting| {
+    // A benchmark and a generated world are played alone; asked for all the same, the latter says so.
+    let together = (benchmark.is_none() && (meeting.is_some() || content.can_be_shared()))
+        .then(|| {
             // Whoever is logged in, unless they say another name.
             let name = player.or_else(|| ["USER", "USERNAME"].into_iter().find_map(|v| std::env::var(v).ok())).unwrap_or_default();
             let key = sf_sample::net::key(&user_folder(), &name);
-            Together::new(&content, meeting, name, key)
+            Together::new(&content, meeting, name, key).map(|together| together.keeping_in(user_folder()))
         })
         .transpose()?;
     let (styles, window) = (content.styles(), content.window());

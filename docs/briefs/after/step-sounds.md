@@ -25,8 +25,7 @@ Start the scene once and look for `sf.audio.step names sounds that are not there
 1. The rest of the laptop's choices (`claude/orders`, `docs/briefs/lanes/sounds_ready.ron`, `sounds_new.ron`), not brought in: blows, impacts, shots, the interface and the
    bag's levels. They replace what the game plays today, and the order says off in the game until the owner has picked. So first a switch: a record "this cue
    instead of that one" that `CueBank::resolve` follows while a tunable is on; then the files as such rows.
-2. What is silent: locked doors, chests, a lock opened or failed, a trap disarmed, a skill raised. The outcomes are in `sf_crime/src/lock.rs` `LockOutcome` and
-   `mw_crime_bevy/src/lock_view.rs`; no code plays a sound there. The cues are in the laptop's files (`door_locked_*`, `chest_*`, `lock_*`, `trap_disarmed`).
+2. Locks, traps, chests and raised skills: built, `event-sounds.md`.
 3. Terrain layers get a surface word each, then snow, ash and wet ground.
 4. The systems of `steps.rs` move into `sf_audio_bevy` (feature `steps`); a walker of the sample is heard.
 5. A falling body: `Sound:` keys of death clips are played for shooters only (`clip_sounds.rs`); limp bodies are silent. Cues `fall_*` are in the laptop's files.

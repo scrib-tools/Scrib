@@ -125,7 +125,7 @@ fn a_mods_frame_set_is_offered_and_picked() {
     let mut app = app(&loaded, Some("golden"));
     let key = "ui.frames.active";
     let ids: Vec<_> = choices(&app, key).into_iter().map(|(id, _)| id).collect();
-    assert_eq!(ids, ["default", "original", "driftwood"]);
+    assert_eq!(ids, ["default", "original", "closest", "grey", "driftwood"]);
     assert!(css(&app).contains("golden/frames/driftwood.css"), "{}", css(&app));
     let mut tunables = app.world_mut().resource_mut::<Tunables>();
     let id = tunables.id(key).unwrap();

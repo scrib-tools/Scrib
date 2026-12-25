@@ -2,8 +2,12 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{FitError, FitSettings, Garment, Shell, shell};
+use super::{FitError, LaySettings, FitSettings, Garment, Shell, shell::shell};
 use crate::{HumanModel, SurfaceLook};
+
+/// [`FitSettings::rounds`] and [`FitSettings::lifts`] of a file.
+// tunables: const (a limit of the format: a file that asks for billions would never end)
+const MAX_ROUNDS: u32 = 256;
 
 /// The framework's own is [`Wardrobe::PATH`]; a mod's file of that path takes its place.
 /// The default, for when there is no file, has no garment.
@@ -11,6 +15,8 @@ use crate::{HumanModel, SurfaceLook};
 #[serde(deny_unknown_fields)]
 pub struct Wardrobe {
     pub fit: FitSettings,
+    /// How garments made for another body are laid onto the model.
+    pub lay: LaySettings,
     pub garments: Vec<GarmentRow>,
 }
 
@@ -22,6 +28,12 @@ pub struct GarmentRow {
     #[serde(default)]
     pub model: Option<String>,
     pub layer: u8,
+    /// [`Garment::kind`].
+    #[serde(default)]
+    pub kind: String,
+    /// [`Garment::flattens`].
+    #[serde(default)]
+    pub flattens: Vec<String>,
     pub look: SurfaceLook,
     pub shell: Shell,
 }
@@ -34,6 +46,8 @@ pub enum WardrobeError {
     Text(#[from] ron::error::SpannedError),
     #[error("framework/human/wardrobe.ron: {0}")]
     Number(&'static str),
+    #[error("framework/human/wardrobe.ron: colour and roughness of {0:?} go from 0 to 1")]
+    Look(String),
 }
 
 impl Wardrobe {
@@ -47,6 +61,16 @@ impl Wardrobe {
         if lengths.iter().any(|l| !l.is_finite() || *l < 0.0) || f.reach == 0.0 {
             return Err(WardrobeError::Number("the lengths of `fit` are numbers from 0, and `reach` is more than 0"));
         }
+        if f.rounds > MAX_ROUNDS || f.lifts > MAX_ROUNDS {
+            return Err(WardrobeError::Number("`rounds` and `lifts` go to 256 at most"));
+        }
+        if let Some(row) = out.garments.iter().find(|g| !g.look.in_bounds()) {
+            return Err(WardrobeError::Look(row.name.clone()));
+        }
+        let l = &out.lay;
+        if ![l.size.0, l.size.1, l.short, l.crease].iter().all(|n| n.is_finite() && *n > 0.0) || l.size.0 > l.size.1 {
+            return Err(WardrobeError::Number("the numbers of `lay` are more than 0, and `size` goes from small to large"));
+        }
         Ok(out)
     }
 
@@ -59,6 +83,6 @@ impl Wardrobe {
     #[must_use]
     pub fn garment(&self, model: &HumanModel, name: &str) -> Option<Result<Garment, FitError>> {
         let row = self.garments.iter().find(|g| g.name == name && g.model.as_ref().is_none_or(|m| *m == model.name))?;
-        Some(shell(model, &row.name, row.layer, row.look.clone(), &row.shell))
+        Some(shell(model, row))
     }
 }

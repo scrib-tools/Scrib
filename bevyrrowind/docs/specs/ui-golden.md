@@ -38,13 +38,12 @@ needed: the colours below are the order itself. The font stays. No picture of Mo
 
 ## Frame sets
 **Owner** (2026-12-25, on the drawn sets): "closest. but we should allow people to use the others if they want to (or a black and white, or any of their liking really)". On the
-chosen line: "maybe textured but the texture should be less opaque so it stays readable". So no page of options; whether the set "closest" may be in this repository is still open,
-and no set is added here.
+chosen line: "maybe textured but the texture should be less opaque so it stays readable". So no page of options; "closest" and its black and white form
+  may be in this repository (owner, 2026-12-25, 19:10), as our own drawings: `bevyrrowind/base/ui/frames/`, made by `draw_frames.py` there, which opens no picture.
 
 - **A set is a record and a folder.** `ui.frames` (engine, `superfargoth/docs/specs/ui.md` "Frame sets"): `name`, `folder`, `prefer`, `strip`. The folder holds pieces under the
   original's names (`menu_thick_border_top.png`, ...), as `.dds`, `.png`, `.tga` or `.bmp`. One more set needs a folder and a record, in a mod too. New sets are read at the next start.
-- **Options, Interface, "Frames"** lists every set and changes live. "Standard" is the set with the highest `prefer`: the game's own has 0, so "closest" is the default as
-  soon as it is there with more. A set that is gone shows Standard, and the choice is kept.
+- **Options, Interface, "Frames"** lists every set and changes live. "Standard" is the set with the highest `prefer`: the game's own has 0, "closest" 1. A set that is gone shows Standard, and the choice is kept.
 - **A piece a set lacks** is the game's own, brought to the set's thickness. Do the pieces still not fit, the whole frame is the game's own; lacks the data that too, the thin line of Quiet stays.
 - **Finer art:** pieces up to any multiple of the original's thickness; the drawn size stays.
 - **The chosen line:** with `strip: true` it is the set's `menu_head_block` with its `_middle` in place of plain gold. The words on it are dark or light, whichever has the higher
