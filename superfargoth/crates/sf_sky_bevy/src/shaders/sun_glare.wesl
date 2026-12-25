@@ -28,7 +28,9 @@ struct Glare {
 
 const PI: f32 = 3.14159265;
 const RING: u32 = 9u; // tunables: const (layout: places read beside the sun)
-const DISK: u32 = 7u; // tunables: const (layout: places read on the disk)
+// Unity's lens flare reads 32 places on its disk, OpenMW counts every pixel of the sun: fewer, and a twig makes the light step.
+const DISK: u32 = 32u; // tunables: const (layout: places read on the disk)
+const TURN: f32 = 2.39996323; // tunables: const (maths: the golden angle, spreads the places evenly)
 // Disk over sky: below the first it is covered (a cloud's bright edge is a few times the sky), above the second it is the sun.
 const COVERED: f32 = 4.0; // tunables: const (maths: tells a sun from a cloud, no look)
 const SEEN: f32 = 40.0; // tunables: const (maths: tells a sun from a cloud, no look)
@@ -69,11 +71,9 @@ fn measure(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     // A place outside the picture counts as covered, so the glare goes with the sun and does not pop.
     var seen = 0.0;
     for (var i = 0u; i < DISK; i += 1u) {
-        var p = sun;
-        if i > 0u {
-            let a = f32(i - 1u) * 2.0 * PI / f32(DISK - 1u);
-            p += vec2(cos(a), sin(a)) * disk * 0.6;
-        }
+        // Each place stands for the same share of the disk. Not up to its rim, which is half a pixel of sky.
+        let a = f32(i) * TURN;
+        let p = sun + vec2(cos(a), sin(a)) * disk * 0.9 * sqrt((f32(i) + 0.5) / f32(DISK));
         if all(p >= vec2(0.0)) && all(p < size) && is_sky(p / size) {
             seen += smoothstep(COVERED, SEEN, luminance(textureLoad(source, vec2<i32>(p), 0).rgb) / max(sky, 1e-4));
         }

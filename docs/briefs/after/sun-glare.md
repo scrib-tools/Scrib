@@ -3,11 +3,14 @@
 **For the owner to try:** scene `level-sun-glare`, switch "Glare over silhouettes" on its panel (Insert): light from the low sun spills over the
 dark tree and the roof's ridge; a wall that hides the sun has none.
 
+**Researched** (25 December, second pass): spec `superfargoth/docs/specs/sun-glare.md`, page for the owner `docs/reviews/sheet-sun-glare-2026-12-25.html` (hazy lens as
+built, like the eye, like Morrowind; two questions, no answer yet). Changed after it: the sun's disk is measured at 32 places, was 7.
+
 State 2026-12-25: **built, off in the game** (`sky.sun_glare.enabled`). Nobody has looked at it, no milliseconds, CI never ran.
 
 ## What works
 - Candidate 2 of the Renzora survey, ported (MIT OR Apache-2.0, `THIRD_PARTY_NOTICES.md`): `sf_sky::glare` (settings, maths),
-  `sf_sky_bevy/src/sun_glare.rs`, `shaders/sun_glare.wesl`. Spec: `sky-lighting.md` "Glare over silhouettes".
+  `sf_sky_bevy/src/sun_glare.rs`, `shaders/sun_glare.wesl`.
 - Not drawn twice: our night pass has a glow in the sky already. Over the sky only a wide part is added; over what stands before the sun that and
   the same glow, as far as the disk is seen.
 - Any game with `SkyPlugin` has it. The game gives nothing but its weather's `sun_glare` (0 = none), as before.
@@ -28,7 +31,7 @@ None with MSAA, in a sub-viewport or an orthographic camera. Deep in leaves, wit
 Its order against the heat haze's pass is not fixed: both are after the upscaler and before bloom.
 
 ## Next
-The owner's look (GLARE-1), then its cost: console, camera still, `ab sky.sun_glare.enabled false,true`.
+The owner's answer to the page and the look (GLARE-1), then its cost: console, camera still, `ab sky.sun_glare.enabled false,true`.
 
 ## Lines for the coordinator
 ROADMAP: sun glare over silhouettes `[~]`, built, off, GLARE-1 awaiting owner. CHANGELOG: the low sun bleeds over trees, roofs and ridges, off
