@@ -136,13 +136,13 @@ pub fn call_out(
     let speaks = |c: Option<&Combatant>, meter: &AiAwareness, flight: Option<&AiFlight>| {
         health(c).is_none_or(|h| h > 0.0) && !meter.0.asleep() && flight.is_none_or(|f| f.over)
     };
-    let named = |e: Entity| names.get(e).ok().and_then(|(p, a)| source_target(p, a));
+    let who_is = |e: Entity| names.get(e).ok().and_then(|(p, a)| source_target(p, a));
 
     for death in deaths.read() {
-        let Some(dead) = named(death.who) else { continue };
+        let Some(dead) = who_is(death.who) else { continue };
         // Nobody gives up on the dead.
         watches.retain(|_, (w, _)| w.target != dead);
-        let Some(killer) = death.killer.and_then(named) else { continue };
+        let Some(killer) = death.killer.and_then(who_is) else { continue };
         if let PerceptTarget::Actor(key) = killer
             && book.hostile(key, dead)
         {
