@@ -292,6 +292,7 @@ fn a_tint_gives_every_region_its_tone_in_colours_up_to_one() {
             assert!((share[c] * tint.color[c] - (factor[c] * skin.tone[c]).min(1.0)).abs() < 1e-6);
         }
     }
+    let skin_tone = skin.tone;
     let plain = super::tint(&human, &SkinTones { regions: BTreeMap::new(), ..skin }, &rule);
-    assert!(plain.shares.is_empty() && plain.color == [0.6, 0.4, 0.0]);
+    assert!(plain.shares.is_empty() && plain.color.iter().zip(skin_tone).all(|(a, b)| (a - b).abs() < 1e-6));
 }

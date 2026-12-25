@@ -412,8 +412,8 @@ fn folk(app: &mut App, tone: [f32; 3]) {
     library.set_races(races);
 }
 
-fn member(person: u64) -> Option<RaceMember> {
-    Some(RaceMember { race: "reed folk.slim".to_owned(), person })
+fn member(person: u64) -> RaceMember {
+    RaceMember { race: "reed folk.slim".to_owned(), person }
 }
 
 /// Waits for that member, then: how high the head is, the skin's colour, and whether its meshes have colours of their own.
@@ -432,23 +432,23 @@ fn a_member_of_a_people_has_its_build_and_skin_and_the_same_number_is_the_same_p
     let mut app = app(true);
     folk(&mut app, [0.3, 0.2, 0.1]);
     let plain = person(&mut app, Human::default());
-    let first = person(&mut app, Human { member: member(1), ..Human::default() });
-    let again = person(&mut app, Human { member: member(1), ..Human::default() });
-    let other = person(&mut app, Human { member: member(2), ..Human::default() });
+    let first = person(&mut app, Human { member: Some(member(1)), ..Human::default() });
+    let again = person(&mut app, Human { member: Some(member(1)), ..Human::default() });
+    let other = person(&mut app, Human { member: Some(member(2)), ..Human::default() });
     let (low, grey, bare) = seen(&mut app, plain, None);
-    let (tall, tone, colored) = seen(&mut app, first, member(1).as_ref());
+    let (tall, tone, colored) = seen(&mut app, first, Some(&member(1)));
     assert!(!bare && colored && tone != grey);
     assert!((tall - low).abs() > 1e-3, "its own legs");
-    assert_eq!(seen(&mut app, again, member(1).as_ref()), (tall, tone, true));
-    let (_, second, _) = seen(&mut app, other, member(2).as_ref());
+    assert_eq!(seen(&mut app, again, Some(&member(1))), (tall, tone, true));
+    let (_, second, _) = seen(&mut app, other, Some(&member(2)));
     assert_ne!(second, tone);
     // On top of who they are.
     app.world_mut().get_mut::<Human>(first).unwrap().shape = weights(&[("legs", 1.0)]);
-    let higher = seen(&mut app, first, member(1).as_ref()).0;
+    let higher = seen(&mut app, first, Some(&member(1))).0;
     assert!((higher - tall - 0.4).abs() < 1e-3, "{tall} to {higher}");
     // The people was read anew.
     folk(&mut app, [0.1, 0.2, 0.3]);
-    assert_ne!(seen(&mut app, first, member(1).as_ref()).1, tone);
+    assert_ne!(seen(&mut app, first, Some(&member(1))).1, tone);
     // Back to nobody's: the shared colour, no colours in the mesh.
     app.world_mut().get_mut::<Human>(first).unwrap().member = None;
     let (_, color, colored) = seen(&mut app, first, None);
@@ -459,10 +459,10 @@ fn a_member_of_a_people_has_its_build_and_skin_and_the_same_number_is_the_same_p
 fn colours_of_people_who_are_gone_do_not_pile_up_and_a_people_nobody_knows_is_the_model() {
     let mut app = app(true);
     folk(&mut app, [0.3, 0.2, 0.1]);
-    let who = person(&mut app, Human { member: member(0), ..Human::default() });
+    let who = person(&mut app, Human { member: Some(member(0)), ..Human::default() });
     for n in 1..12 {
-        app.world_mut().get_mut::<Human>(who).unwrap().member = member(n);
-        seen(&mut app, who, member(n).as_ref());
+        app.world_mut().get_mut::<Human>(who).unwrap().member = Some(member(n));
+        seen(&mut app, who, Some(&member(n)));
     }
     let count = app.world().resource::<Assets<StandardMaterial>>().len();
     assert!(count <= 3, "{count} materials for one person");
