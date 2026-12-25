@@ -173,14 +173,13 @@ impl HumanLibrary {
     fn ready(&self, name: &str) -> Result<ReadyModel, String> {
         let slot = Arc::clone(self.read.lock().unwrap_or_else(PoisonError::into_inner).entry(name.to_owned()).or_default());
         slot.get_or_init(|| {
-            let (mut model, sliders) = match self.given.get(name) {
-                Some(given) => (HumanModel::clone(given), Ok(None)),
-                None => {
-                    let path = self.path(name)?;
-                    let mut model = load(&path)?;
-                    let sliders = load_sliders(&path.with_extension("sliders.ron"), &mut model);
-                    (model, sliders)
-                }
+            let (mut model, sliders) = if let Some(given) = self.given.get(name) {
+                (HumanModel::clone(given), Ok(None))
+            } else {
+                let path = self.path(name)?;
+                let mut model = load(&path)?;
+                let sliders = load_sliders(&path.with_extension("sliders.ron"), &mut model);
+                (model, sliders)
             };
             model.add_parts(&self.parts);
             // Better a person whose sliders do nothing than none.
