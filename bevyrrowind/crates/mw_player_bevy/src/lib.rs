@@ -1680,6 +1680,8 @@ mod tests_idle;
 #[cfg(test)]
 mod tests_avatar;
 #[cfg(test)]
+mod tests_facing;
+#[cfg(test)]
 mod tests_console_pick;
 #[cfg(test)]
 mod tests_held;
