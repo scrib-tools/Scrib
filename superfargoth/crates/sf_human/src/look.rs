@@ -14,19 +14,25 @@ pub struct HumanLook {
     pub other: SurfaceLook,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SurfaceLook {
     /// Linear red, green, blue.
     pub color: [f32; 3],
     /// 0 a mirror, 1 dull.
     pub roughness: f32,
+    /// How it answers to light: a name of the host's looks for skin, eyes and hair; none: as any other thing.
+    #[serde(default)]
+    pub light: Option<String>,
+    /// Not drawn: it lies behind another surface.
+    #[serde(default)]
+    pub hidden: bool,
 }
 
 impl Default for SurfaceLook {
     /// A plain grey, for when there is no file.
     fn default() -> Self {
-        Self { color: [0.5; 3], roughness: 0.5 } // tunables: const (stand-in for a missing file; the values are in the file)
+        Self { color: [0.5; 3], roughness: 0.5, light: None, hidden: false } // tunables: const (stand-in for a missing file; the values are in the file)
     }
 }
 
@@ -62,6 +68,6 @@ impl HumanLook {
 
     #[must_use]
     pub fn surface(&self, name: &str) -> SurfaceLook {
-        self.surfaces.iter().find(|(n, _)| n == name).map_or(self.other, |(_, s)| *s)
+        self.surfaces.iter().find(|(n, _)| n == name).map_or_else(|| self.other.clone(), |(_, s)| s.clone())
     }
 }

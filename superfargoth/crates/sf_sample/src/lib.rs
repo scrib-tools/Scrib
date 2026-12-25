@@ -6,6 +6,7 @@
 
 mod bench;
 mod bodies;
+mod chat;
 mod content;
 mod controls;
 mod death;
@@ -200,6 +201,7 @@ impl Plugin for SamplePlugin {
         pot::add(app);
         fights.add(app);
         word::add(app, &content.records);
+        chat::add(app);
         meters::add(app, doings);
         pool::add(app, &content.level, &content.records);
         ships::add(app, &content.level);

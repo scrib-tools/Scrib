@@ -56,6 +56,10 @@
     (name: "strafing", kind: Bool(false)),
     // The new walk, jog and sprint (`gait.new`), for everybody while this switch is on.
     (name: "new_loops", kind: Bool(false), switch: Some("anim.gait.new_loops")),
+    // The first and the last step of the walk's own clip, by the metres gone since the body stood and (below zero) left to its stop.
+    (name: "clip_parts", kind: Bool(false), switch: Some("anim.steps.clip_parts")),
+    (name: "way_gone", kind: Float(0.0)),
+    (name: "way_left", kind: Float(-1000.0)),
     (name: "get_up", kind: Float(0.0)),
     (name: "speed_match", kind: Float(1.0)),
     (name: "stride_warp", kind: Float(1.0)),
@@ -83,7 +87,9 @@
     // Walk
     "WalkBack": None, "WalkBack1h": "WalkBack", "WalkBack2c": "WalkBack", "WalkBack2w": "WalkBack",
     "WalkBackhh": "WalkBack", "WalkForward": None, "WalkForward1h": "WalkForward", "WalkForward2c": "WalkForward",
-    "WalkForward2w": "WalkForward", "WalkForwardhh": "WalkForward", "WalkLeft": None, "WalkLeft1h": "WalkLeft",
+    "WalkForward2w": "WalkForward", "WalkForwardhh": "WalkForward", "WalkForward@head": None, "WalkForward@tail": None,
+    "WalkForward1h@head": None, "WalkForward1h@tail": None, "WalkForward2c@head": None,
+    "WalkForward2w@head": None, "WalkForward2w@tail": None, "WalkLeft": None, "WalkLeft1h": "WalkLeft",
     "WalkLeft2c": "WalkLeft", "WalkLeft2w": "WalkLeft", "WalkLefthh": "WalkLeft", "WalkRight": None,
     "WalkRight1h": "WalkRight", "WalkRight2c": "WalkRight", "WalkRight2w": "WalkRight", "WalkRighthh": "WalkRight",
     // Run
@@ -196,38 +202,30 @@
     // Walk. Unarmed and spell stances play Morrowind's clips (owner 2026-12-09). The generated walk / jog / sprint are the
     // `.gait` nodes: to play them, name `walk.none` and `walk.spell.lower` here again, and the same two under Run.
     // The `.set` nodes play Morrowind's, and `gait.new` while the switch `anim.gait.new_loops` is on (not while locked on).
+    // Blends, not state machines: a skeleton without walk clips of its own has nothing for a first state (BG-588).
     "gait.new": BlendSpace1D(x: "speed", samples: [
       (clip: "loco.new.walk.cycle", at: 1.6), (clip: "loco.new.jog.cycle", at: 4.5), (clip: "loco.new.sprint.cycle", at: 7.0),
     ], smoothing: 0.05, sync: (group: "gait"), rate_clamp: (0.8, 1.25)),
-    "walk.none.set": StateMachine(
-      states: [(name: "own", node: "walk.none.directional"), (name: "new", node: "gait.new")],
-      transitions: [
-        (from: "own", to: "new", when: [IsTrue("new_loops"), IsFalse("strafing")], blend: Inertialize(0.2)),
-        (from: "new", to: "own", when: [IsFalse("new_loops")], blend: Inertialize(0.2)),
-        (from: "new", to: "own", when: [IsTrue("strafing")], blend: Inertialize(0.2)),
-      ]),
-    "walk.spell.lower.set": StateMachine(
-      states: [(name: "own", node: "walk.spell.lower.directional"), (name: "new", node: "gait.new")],
-      transitions: [
-        (from: "own", to: "new", when: [IsTrue("new_loops"), IsFalse("strafing")], blend: Inertialize(0.2)),
-        (from: "new", to: "own", when: [IsFalse("new_loops")], blend: Inertialize(0.2)),
-        (from: "new", to: "own", when: [IsTrue("strafing")], blend: Inertialize(0.2)),
-      ]),
-    "run.none.set": StateMachine(
-      states: [(name: "own", node: "run.none.directional"), (name: "new", node: "gait.new")],
-      transitions: [
-        (from: "own", to: "new", when: [IsTrue("new_loops"), IsFalse("strafing")], blend: Inertialize(0.2)),
-        (from: "new", to: "own", when: [IsFalse("new_loops")], blend: Inertialize(0.2)),
-        (from: "new", to: "own", when: [IsTrue("strafing")], blend: Inertialize(0.2)),
-      ]),
-    "run.spell.lower.set": StateMachine(
-      states: [(name: "own", node: "run.spell.lower.directional"), (name: "new", node: "gait.new")],
-      transitions: [
-        (from: "own", to: "new", when: [IsTrue("new_loops"), IsFalse("strafing")], blend: Inertialize(0.2)),
-        (from: "new", to: "own", when: [IsFalse("new_loops")], blend: Inertialize(0.2)),
-        (from: "new", to: "own", when: [IsTrue("strafing")], blend: Inertialize(0.2)),
-      ]),
+    "walk.none.set": Blend(a: "walk.none.directional", b: "walk.none.new", alpha: "new_loops", smoothing: 0.2),
+    "walk.none.new": Blend(a: "gait.new", b: "walk.none.directional", alpha: "strafing", smoothing: 0.2),
+    "walk.spell.lower.set": Blend(a: "walk.spell.lower.directional", b: "walk.spell.lower.new", alpha: "new_loops", smoothing: 0.2),
+    "walk.spell.lower.new": Blend(a: "gait.new", b: "walk.spell.lower.directional", alpha: "strafing", smoothing: 0.2),
+    "run.none.set": Blend(a: "run.none.directional", b: "run.none.new", alpha: "new_loops", smoothing: 0.2),
+    "run.none.new": Blend(a: "gait.new", b: "run.none.directional", alpha: "strafing", smoothing: 0.2),
+    "run.spell.lower.set": Blend(a: "run.spell.lower.directional", b: "run.spell.lower.new", alpha: "new_loops", smoothing: 0.2),
+    "run.spell.lower.new": Blend(a: "gait.new", b: "run.spell.lower.directional", alpha: "strafing", smoothing: 0.2),
     "walk": Switch(on: "stance", blend: Inertialize(0.25), cases: {"none": "walk.none.set", "hh": "walk.hh", "1h": "walk.1h", "2c": "walk.2c", "2w": "walk.2w", "crossbow": "walk.crossbow", "spell": "walk.spell"}),
+    // The walk's way in and way out around its loop, each played by the way the body goes (foot-steps.md "Design of 3"). Only
+    // of the stances (0 none, 2 1h, 3 2c, 4 2w) whose standing pose they begin or end in
+    // (docs/research/realdata/9-first-last-step.md): the way out of 2c ends 16 cm off it, hh has neither here. A body whose clip lacks them, or goes another way in them, goes
+    // straight into the loop. A run needs none: a body sets off and comes to rest below the speed of a run.
+    "walk_off.none": Clip(clip: "WalkForward@head", looping: false, distance: (value: "way_gone", rate_clamp: (0.05, 3.0))),
+    "walk_out.none": Clip(clip: "WalkForward@tail", looping: false, distance: (value: "way_left", rate_clamp: (0.05, 3.0))),
+    "walk_off.1h": Clip(clip: "WalkForward1h@head", looping: false, distance: (value: "way_gone", rate_clamp: (0.05, 3.0))),
+    "walk_out.1h": Clip(clip: "WalkForward1h@tail", looping: false, distance: (value: "way_left", rate_clamp: (0.05, 3.0))),
+    "walk_off.2c": Clip(clip: "WalkForward2c@head", looping: false, distance: (value: "way_gone", rate_clamp: (0.05, 3.0))),
+    "walk_off.2w": Clip(clip: "WalkForward2w@head", looping: false, distance: (value: "way_gone", rate_clamp: (0.05, 3.0))),
+    "walk_out.2w": Clip(clip: "WalkForward2w@tail", looping: false, distance: (value: "way_left", rate_clamp: (0.05, 3.0))),
     "walk.none": Blend(a: "walk.none.gait", b: "walk.none.directional", alpha: "strafing", smoothing: 0.1),
     "walk.none.gait": BlendSpace1D(x: "speed", samples: [
       (clip: "loco.walk.cycle", at: 1.6), (clip: "loco.jog.cycle", at: 4.5), (clip: "loco.sprint.cycle", at: 7.0),
@@ -446,6 +444,13 @@
         (name: "idle", node: "idle", enter: [IsFalse("swimming"), IsTrue("on_ground"), IsFalse("sneaking"), IsFalse("moving"), Less("turn", 0.5), Greater("turn", -0.5), Less("turn_clip", 0.5)]),
         (name: "walk", node: "walk", enter: [IsFalse("swimming"), IsTrue("on_ground"), IsFalse("sneaking"), IsTrue("moving"), IsFalse("running")]),
         (name: "run", node: "run", enter: [IsFalse("swimming"), IsTrue("on_ground"), IsFalse("sneaking"), IsTrue("moving"), IsTrue("running")]),
+        (name: "walk_off.none", node: "walk_off.none", enter: [IsTrue("clip_parts"), IsFalse("swimming"), IsTrue("on_ground"), IsFalse("sneaking"), IsTrue("moving"), IsFalse("running"), IsFalse("strafing"), IsFalse("new_loops"), Equals("stance", 0), WayFits(0.6)]),
+        (name: "walk_out.none", node: "walk_out.none", enter: [IsTrue("clip_parts"), IsFalse("swimming"), IsTrue("on_ground"), IsFalse("sneaking"), IsTrue("moving"), IsFalse("strafing"), IsFalse("new_loops"), Equals("stance", 0), PhaseNear(0.0, 0.08), WayFits(0.3)]),
+        (name: "walk_off.1h", node: "walk_off.1h", enter: [IsTrue("clip_parts"), IsFalse("swimming"), IsTrue("on_ground"), IsFalse("sneaking"), IsTrue("moving"), IsFalse("running"), IsFalse("strafing"), IsFalse("new_loops"), Equals("stance", 2), WayFits(0.6)]),
+        (name: "walk_out.1h", node: "walk_out.1h", enter: [IsTrue("clip_parts"), IsFalse("swimming"), IsTrue("on_ground"), IsFalse("sneaking"), IsTrue("moving"), IsFalse("strafing"), IsFalse("new_loops"), Equals("stance", 2), PhaseNear(0.0, 0.08), WayFits(0.3)]),
+        (name: "walk_off.2c", node: "walk_off.2c", enter: [IsTrue("clip_parts"), IsFalse("swimming"), IsTrue("on_ground"), IsFalse("sneaking"), IsTrue("moving"), IsFalse("running"), IsFalse("strafing"), IsFalse("new_loops"), Equals("stance", 3), WayFits(0.6)]),
+        (name: "walk_off.2w", node: "walk_off.2w", enter: [IsTrue("clip_parts"), IsFalse("swimming"), IsTrue("on_ground"), IsFalse("sneaking"), IsTrue("moving"), IsFalse("running"), IsFalse("strafing"), IsFalse("new_loops"), Equals("stance", 4), WayFits(0.6)]),
+        (name: "walk_out.2w", node: "walk_out.2w", enter: [IsTrue("clip_parts"), IsFalse("swimming"), IsTrue("on_ground"), IsFalse("sneaking"), IsTrue("moving"), IsFalse("strafing"), IsFalse("new_loops"), Equals("stance", 4), PhaseNear(0.0, 0.08), WayFits(0.3)]),
         (name: "turn_left", node: "turn_left", enter: [IsFalse("swimming"), IsTrue("on_ground"), IsFalse("sneaking"), IsFalse("moving"), Greater("turn", 0.5), Less("turn_clip", 0.5)]),
         (name: "turn_right", node: "turn_right", enter: [IsFalse("swimming"), IsTrue("on_ground"), IsFalse("sneaking"), IsFalse("moving"), Less("turn", -0.5), Less("turn_clip", 0.5)]),
         (name: "turn_left_90", node: "turn_left_90", root_motion: Ignore, enter: [IsFalse("swimming"), IsTrue("on_ground"), IsFalse("sneaking"), IsFalse("moving"), Equals("turn_clip", 1)]),
@@ -485,10 +490,16 @@
       groups: {
         "turn_clips": ["turn_left_90", "turn_right_90", "turn_left_180", "turn_right_180"],
         "moves": ["idle", "walk", "run", "turn_left", "turn_right", "turn_clips", "sneak", "sneak_idle", "swim_idle", "swim_walk", "swim_run", "swim_turn_left", "swim_turn_right"],
+        // Not of the moves: a part goes on while another movement applies, until its own rules below end it.
+        "first_steps": ["walk_off.none", "walk_off.1h", "walk_off.2c", "walk_off.2w"],
+        "last_steps": ["walk_out.none", "walk_out.1h", "walk_out.2w"],
+        "clip_steps": ["first_steps", "last_steps"],
+        "strides": ["walk", "run"],
+        "off_line": ["turn_left", "turn_right", "turn_clips", "sneak", "sneak_idle", "swim_idle", "swim_walk", "swim_run", "swim_turn_left", "swim_turn_right"],
         "air": ["jump", "fall"],
         "all_moves": ["moves", "air"],
         "hits": ["hit1", "hit2", "hit3", "hit4", "hit5"],
-        "standing": ["all_moves", "land", "hits"],
+        "standing": ["all_moves", "clip_steps", "land", "hits"],
         "get_ups": ["get_up_supine", "get_up_prone", "get_up_side_right"],
         "falls": ["knockdown", "swim_knockdown", "knockout_end", "get_ups"],
         "out_cold": ["knockout", "swim_knockout"],
@@ -519,6 +530,18 @@
         (from: "land", to: "all_moves", when: [Finished], blend: Inertialize(0.2)),
         // Movement. Jump and fall never swap in the air.
         (from: "moves", to: "air", blend: Join("air")),
+        // The first step of a walk, and its last one where the way left and the feet fit it.
+        (from: "idle", to: "first_steps", blend: Join("gait")),
+        (from: "strides", to: "last_steps", blend: Join("gait")),
+        (from: "clip_steps", to: "air", blend: Join("air")),
+        (from: "clip_steps", to: "jump", when: [IsFalse("swimming"), IsFalse("on_ground")], enter: false, blend: Join("air")),
+        (from: "clip_steps", to: "off_line", blend: Join("gait")),
+        (from: "clip_steps", to: "strides", when: [IsFalse("clip_parts")], blend: Join("gait")),
+        (from: "clip_steps", to: "strides", when: [IsTrue("strafing")], blend: Join("gait")),
+        // The loop goes on where the first step ends; the last one ends as the body stands, or walks on.
+        (from: "first_steps", to: "strides", when: [Finished], at: Some(0.0), blend: Join("gait")),
+        (from: "last_steps", to: "strides", when: [Less("way_left", -500.0)], blend: Join("gait")),
+        (from: "clip_steps", to: "idle", blend: Join("stand")),
         (from: "all_moves", to: "moves", blend: Join("gait")),
         // A turn ends standing: the closer rule wins over the one above.
         (from: "turn_clips", to: "idle", blend: Join("stand")),

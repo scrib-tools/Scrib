@@ -559,6 +559,8 @@ fn game_names() -> crate::AnimParamNames {
         turn: Some("turn".into()),
         speed: Some("speed".into()),
         strafing: None,
+        way_gone: Some("way_gone".into()),
+        way_left: Some("way_left".into()),
         turn_clips: None,
     }
 }
@@ -836,4 +838,51 @@ fn a_walker_stops_at_a_blocking_body_and_passes_beside_it() {
     // Another floor is free, and one that stands still is not pushed out.
     assert!((walk_into(Vec3::new(2.0, 3.0, 0.0), walk).0 - free).length() < 1e-3);
     assert!(walk_into(Vec3::X * 0.1, Vec3::ZERO).0.with_y(0.0).length() < 1e-4);
+}
+
+/// The first and the last step of a gait are played by the way a body has gone since it stood and has left to its stop: both
+/// true to the metres it is drawn to go, in the skeleton's own size, and far off while nobody brakes.
+#[test]
+fn a_walker_is_fed_the_way_gone_and_the_way_left() {
+    use sf_anim_bevy::{AnimLod, AnimTier, Animator};
+    use sf_controller::LocomotionIntent;
+    const SCALE: f32 = 1.25;
+    let mut app = app();
+    app.add_plugins(sf_anim_bevy::SfAnimPlugin);
+    app.world_mut().resource_mut::<ControllerSettings>().params = game_names();
+    let params = humanoid_params() + r#", (name: "way_gone", kind: Float(0.0)), (name: "way_left", kind: Float(-1000.0))"#;
+    let e = walker(&mut app, 0.0, Vec3::ZERO);
+    let anim = app.world_mut().spawn((Animator::new(walk_asset_with(&params)), AnimLod::forced(AnimTier::A0))).id();
+    {
+        let mut m = app.world_mut().get_mut::<Mover>(e).unwrap();
+        (m.animator, m.body_scale) = (Some(anim), Vec3::splat(SCALE));
+    }
+    // Per frame: where the body is drawn, the way gone, the way left.
+    let mut run = |velocity: Vec3, frames: usize| -> Vec<(f32, f32, f32)> {
+        app.world_mut().get_mut::<MoveIntent>(e).unwrap().0 = LocomotionIntent { desired_velocity: velocity, ..LocomotionIntent::IDLE };
+        (0..frames)
+            .map(|_| {
+                app.update();
+                let a = app.world().get::<Animator>(anim).unwrap();
+                let get = |name: &str| a.instance.params.get(a.param(name).unwrap())[0];
+                let at = WorldPos::ORIGIN.delta_f32(app.world().get::<Mover>(e).unwrap().drawn().position);
+                (at.z, get("way_gone"), get("way_left"))
+            })
+            .collect()
+    };
+    let stood = *run(Vec3::ZERO, 30).last().unwrap();
+    assert_eq!(stood.1.to_bits(), 0.0f32.to_bits());
+    let go = run(Vec3::Z * 1.4, 90);
+    for f in &go {
+        assert!((f.1 - (f.0 - stood.0) / SCALE).abs() < 2e-3, "{f:?}");
+        assert_eq!(f.2.to_bits(), crate::WAY_FAR.to_bits());
+    }
+    let stop = run(Vec3::ZERO, 120);
+    let end = stop.last().unwrap().0;
+    // The first frame may be drawn before the next tick has heard of the stop.
+    for f in &stop[2..] {
+        assert!((f.2 + (end - f.0) / SCALE).abs() < 5e-3, "{f:?}, it stops at {end}");
+    }
+    assert!(stop[2].2 < -0.05, "it brakes over a way: {:?}", stop[2]);
+    assert_eq!(stop.last().unwrap().1.to_bits(), 0.0f32.to_bits(), "it stands again");
 }
