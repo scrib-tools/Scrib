@@ -4,8 +4,8 @@ Hair, clothes and armour follow a person of any shape ([parametric-human.md](par
 (`character.human.enabled`). Code: `sf_human/src/fit/`.
 
 ## Owner
-- 2026-12-25: "we'll provide humanoit - like solution"; the order of the day: the human "wears hair, clothes and armour that follow every body shape".
-- 2026-12-25: "no soft bodies"; robes stay out of the wind.
+- 2026-12-25: "we'll provide humanoit - like solution"; one body for all peoples and sizes. The words fix the direction.
+- Coordination's order of the same day: the human wears hair, clothes and armour that follow every body shape; no soft bodies; robes stay out of the wind.
 - What a player sees of it (armour on a heavy body): page `docs/reviews/sheet-human-dress-2026-12-25.html` (repo root), **not answered yet**. Built until then: what every option needs.
 
 ## Industry comparison

@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use bevy_ecs::prelude::*;
 use bevy_log::warn;
+use sf_human::fit::{BoundGarment, Garment, Wardrobe, bind};
 use sf_human::{HumanLook, HumanModel, ModelError, sample};
 
 /// The model that is always there ([`sample::made_up`]).
@@ -14,11 +15,18 @@ pub const MADE_UP: &str = "made-up";
 /// A model from the folder, read once by whichever build needs it first; or why it could not be.
 type Slot = Arc<OnceLock<Result<Arc<HumanModel>, String>>>;
 
+/// A garment tied to a model, by the names of both, made by whichever build needs it first.
+type Tied = Arc<OnceLock<Result<Arc<BoundGarment>, String>>>;
+
 /// The human models by name and how they are drawn. The host may add models, name the folder of the cooked ones and give the look it
 /// read through its VFS; people that are shown are made again after each such change.
 #[derive(Resource, Clone)]
 pub struct HumanLibrary {
     look: Arc<HumanLook>,
+    wardrobe: Arc<Wardrobe>,
+    /// Garments a game hands over, before the wardrobe's.
+    garments: HashMap<String, Arc<Garment>>,
+    tied: Arc<Mutex<HashMap<(String, String), Tied>>>,
     given: HashMap<String, Arc<HumanModel>>,
     folder: Option<PathBuf>,
     read: Arc<Mutex<HashMap<String, Slot>>>,
@@ -41,7 +49,11 @@ impl HumanLibrary {
     /// The made-up human, drawn as `look` says.
     #[must_use]
     pub fn new(look: HumanLook) -> Self {
-        Self { look: Arc::new(look), given: HashMap::from([(MADE_UP.to_owned(), Arc::new(sample::made_up()))]), folder: None, read: Arc::default(), version: 0 }
+        let wardrobe = Wardrobe::framework().unwrap_or_else(|e| {
+            warn!("the wardrobe of humans: {e}");
+            Wardrobe::default()
+        });
+        Self { look: Arc::new(look), wardrobe: Arc::new(wardrobe), garments: HashMap::new(), tied: Arc::default(), given: HashMap::from([(MADE_UP.to_owned(), Arc::new(sample::made_up()))]), folder: None, read: Arc::default(), version: 0 }
     }
 
     #[must_use]
@@ -54,10 +66,43 @@ impl HumanLibrary {
         self.version += 1;
     }
 
+    #[must_use]
+    pub fn wardrobe(&self) -> &Arc<Wardrobe> {
+        &self.wardrobe
+    }
+
+    /// In place of the framework's own, as the host read it through its VFS.
+    pub fn set_wardrobe(&mut self, wardrobe: Wardrobe) {
+        self.wardrobe = Arc::new(wardrobe);
+        self.tied = Arc::default();
+        self.version += 1;
+    }
+
+    /// A garment under its own name, before one of the wardrobe that has it.
+    pub fn insert_garment(&mut self, garment: Garment) {
+        self.garments.insert(garment.name.clone(), Arc::new(garment));
+        self.tied = Arc::default();
+        self.version += 1;
+    }
+
+    /// The garment called `name`, tied to `model` once (off the frame); or why it cannot be worn.
+    pub(crate) fn garment(&self, model: &HumanModel, name: &str) -> Result<Arc<BoundGarment>, String> {
+        let slot = Arc::clone(self.tied.lock().unwrap_or_else(PoisonError::into_inner).entry((model.name.clone(), name.to_owned())).or_default());
+        slot.get_or_init(|| {
+            let garment = match self.garments.get(name) {
+                Some(garment) => Arc::clone(garment),
+                None => Arc::new(self.wardrobe.garment(model, name).ok_or_else(|| format!("no garment {name:?} for the human model {:?}", model.name))?.map_err(|e| e.to_string())?),
+            };
+            bind(model, &garment, &self.wardrobe.fit).map(Arc::new).map_err(|e| e.to_string())
+        })
+        .clone()
+    }
+
     /// A model under its own name, in place of one that has it.
     pub fn insert(&mut self, model: HumanModel) -> Result<(), ModelError> {
         model.check()?;
         self.given.insert(model.name.clone(), Arc::new(model));
+        self.tied = Arc::default();
         self.version += 1;
         Ok(())
     }
@@ -66,6 +111,7 @@ impl HumanLibrary {
     pub fn set_folder(&mut self, folder: impl Into<PathBuf>) {
         self.folder = Some(folder.into());
         self.read = Arc::default();
+        self.tied = Arc::default();
         self.version += 1;
     }
 

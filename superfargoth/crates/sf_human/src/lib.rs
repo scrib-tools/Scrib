@@ -9,6 +9,7 @@ mod deltas;
 mod evaluate;
 mod figure;
 mod file;
+pub mod fit;
 mod look;
 pub mod measures;
 mod model;
@@ -25,7 +26,7 @@ mod tests;
 
 pub use deltas::Deltas;
 pub use evaluate::{EvaluatedHuman, evaluate};
-pub use figure::{FigureError, HumanFigure, figure, figure_model};
+pub use figure::{FigureError, HumanFigure, figure, figure_model, figure_wearing};
 pub use file::{FileError, MAGIC, VERSION};
 pub use look::{HumanLook, LookError, SurfaceLook};
 pub use model::{Corner, HumanModel, Joint, Mix, ModelError, Shape, ShapeKind, Surface, Twist, TwistRig, VertexGroup};

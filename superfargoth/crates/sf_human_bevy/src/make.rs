@@ -8,7 +8,8 @@ use bevy_math::Vec3;
 use bevy_mesh::Mesh;
 use bevy_mesh::skinning::SkinnedMeshInverseBindposes;
 use sf_character_bevy::{assembled_mesh_to_mesh, outfit_inverse_bindposes};
-use sf_human::{HumanModel, HumanShape, SurfaceLook, evaluate, figure};
+use sf_human::fit::wear;
+use sf_human::{HumanModel, HumanShape, SurfaceLook, evaluate, figure_wearing};
 
 use crate::HumanLibrary;
 
@@ -17,6 +18,7 @@ use crate::HumanLibrary;
 pub(crate) struct Wish {
     pub model: String,
     pub shape: HumanShape,
+    pub worn: Vec<String>,
     /// Of the library.
     pub version: u32,
 }
@@ -46,7 +48,17 @@ pub(crate) fn make(library: &HumanLibrary, wish: Wish) -> Result<Made, String> {
     let (model, missing) = library.model(&wish.model);
     let start = Instant::now();
     let person = evaluate(&model, &wish.shape);
-    let figure = figure(&model, &person, library.look()).map_err(|e| e.to_string())?;
+    let mut told: Vec<String> = missing.into_iter().collect();
+    let mut bound = Vec::new();
+    for name in &wish.worn {
+        // One that cannot be worn is left out: better a person without a hat than none.
+        match library.garment(&model, name) {
+            Ok(garment) => bound.push(garment),
+            Err(why) => told.push(why),
+        }
+    }
+    let worn = wear(&model, &person, &bound, &library.wardrobe().fit).map_err(|e| e.to_string())?;
+    let figure = figure_wearing(&model, &person, library.look(), &worn).map_err(|e| e.to_string())?;
     let bindposes = outfit_inverse_bindposes(&figure.outfit).map_err(|e| e.to_string())?;
     let parts = figure
         .outfit
@@ -55,12 +67,11 @@ pub(crate) fn make(library: &HumanLibrary, wish: Wish) -> Result<Made, String> {
             Ok(MadePart {
                 mesh: assembled_mesh_to_mesh(m, figure.outfit.has_colors, RenderAssetUsages::RENDER_WORLD, true).map_err(|e| e.to_string())?,
                 surface: m.material.name.clone(),
-                look: library.look().surface(&m.material.name),
+                look: bound.iter().find(|b| b.garment.name == m.material.name).map_or_else(|| library.look().surface(&m.material.name), |b| b.garment.look),
                 live: m.morph_targets.iter().map(|t| t.name.clone()).collect(),
             })
         })
         .collect::<Result<_, String>>()?;
-    let mut told: Vec<String> = missing.into_iter().collect();
     told.extend(person.ignored.iter().map(|n| format!("human model {:?} has no shape {n:?}, or its weight is no number", model.name)));
     told.extend(figure.ignored.iter().map(|n| format!("human model {:?} has no expression {n:?} that could stay live", model.name)));
     let joints = person.local_joints(&model).into_iter().map(Vec3::from).collect();

@@ -7,6 +7,7 @@ use glam::{Mat4, Vec3};
 use sf_character::{AssembledOutfit, AssemblyPart, assemble};
 use sf_model::{CookError, CookSettings, Cooked, FormatError, MORPH_EPSILON, Material, MeshData, MeshSkin, Model, MorphKind, MorphTarget, Node, SkinJoint, cook};
 
+use crate::fit::Worn;
 use crate::evaluate::{normal_sums, triangle_normal, weights};
 use crate::model::Surface;
 use crate::{EvaluatedHuman, HumanLook, HumanModel, HumanShape, ShapeKind};
@@ -35,7 +36,12 @@ pub enum FigureError {
 
 /// What a renderer needs of `person`, who is one of `model`. Off the frame.
 pub fn figure(model: &HumanModel, person: &EvaluatedHuman, look: &HumanLook) -> Result<HumanFigure, FigureError> {
-    let (drawn, ignored) = figure_model(model, person, look)?;
+    figure_wearing(model, person, look, &Worn::default())
+}
+
+/// [`figure`] with garments on: a mesh for each, whose material has the garment's name, and without the skin they hide.
+pub fn figure_wearing(model: &HumanModel, person: &EvaluatedHuman, look: &HumanLook, worn: &Worn) -> Result<HumanFigure, FigureError> {
+    let (drawn, ignored) = figure_model(model, person, look, worn)?;
     // Coarser levels are not cut from a person: the model brings its own (row `human-lod`).
     let cooked = match cook(&drawn, &CookSettings { max_lods: 1, ..CookSettings::default() })? {
         Cooked::Skinned(cooked) => cooked,
@@ -48,8 +54,11 @@ pub fn figure(model: &HumanModel, person: &EvaluatedHuman, look: &HumanLook) -> 
 
 /// The person as a model of the framework: a node for each joint, then for each surface its still and its live part; and the live names
 /// left out.
-pub fn figure_model(model: &HumanModel, person: &EvaluatedHuman, look: &HumanLook) -> Result<(Model, Vec<String>), FigureError> {
+pub fn figure_model(model: &HumanModel, person: &EvaluatedHuman, look: &HumanLook, worn: &Worn) -> Result<(Model, Vec<String>), FigureError> {
     let vertices = model.positions.len();
+    if !worn.cut.is_empty() && worn.cut.len() != vertices {
+        return Err(FigureError::Person { what: "places for its clothes", found: worn.cut.len(), wanted: vertices });
+    }
     for (what, found, wanted) in [("positions", person.positions.len(), vertices), ("normals", person.normals.len(), vertices), ("joints", person.joints.len(), model.joints.len())] {
         if found != wanted {
             return Err(FigureError::Person { what, found, wanted });
@@ -65,7 +74,7 @@ pub fn figure_model(model: &HumanModel, person: &EvaluatedHuman, look: &HumanLoo
     for (material, surface) in (0..).zip(&model.surfaces) {
         let color = look.surface(&surface.name).color;
         out.materials.push(Material { name: surface.name.clone(), base_color: [color[0], color[1], color[2], 1.0], ..Material::default() });
-        let (moving, still) = parts(model, surface, &live);
+        let (moving, still) = parts(model, surface, &live, &worn.cut);
         for (triangles, live, name) in [(still, &[][..], surface.name.clone()), (moving, &live[..], format!("{} (live)", surface.name))] {
             if triangles.is_empty() {
                 continue;
@@ -77,6 +86,16 @@ pub fn figure_model(model: &HumanModel, person: &EvaluatedHuman, look: &HumanLoo
             out.nodes.push(Node { mesh: index, ..Node::new(name) });
             out.meshes.push(mesh);
         }
+    }
+    for garment in worn.garments.iter().filter(|g| !g.triangles.is_empty()) {
+        let of = &garment.bound.garment;
+        let color = of.look.color;
+        let mut mesh = garment.mesh();
+        mesh.material = u32::try_from(out.materials.len()).unwrap_or(u32::MAX);
+        mesh.skin.get_or_insert_default().joints.clone_from(&joints);
+        out.materials.push(Material { name: of.name.clone(), base_color: [color[0], color[1], color[2], 1.0], ..Material::default() });
+        out.nodes.push(Node { mesh: u32::try_from(out.meshes.len()).ok(), ..Node::new(of.name.clone()) });
+        out.meshes.push(mesh);
     }
     Ok((out, ignored))
 }
@@ -150,9 +169,10 @@ impl Live {
 }
 
 /// The surface's triangles that a live expression moves or turns, and the rest. Where the two meet nothing moves and nothing turns, so
-/// no edge shows.
-fn parts(model: &HumanModel, surface: &Surface, live: &[Live]) -> (Vec<[u32; 3]>, Vec<[u32; 3]>) {
-    surface.triangles.iter().partition(|t| model.vertices_of(**t).iter().any(|&v| live.iter().any(|l| l.touched[v])))
+/// no edge shows. Without what clothes hide (`cut`, or none).
+fn parts(model: &HumanModel, surface: &Surface, live: &[Live], cut: &[bool]) -> (Vec<[u32; 3]>, Vec<[u32; 3]>) {
+    let seen = |t: &&[u32; 3]| cut.is_empty() || !model.vertices_of(**t).iter().all(|&v| cut[v]);
+    surface.triangles.iter().filter(seen).partition(|t| model.vertices_of(**t).iter().any(|&v| live.iter().any(|l| l.touched[v])))
 }
 
 /// Triangles of a surface with the corners they use, and the expressions that move one of them.
