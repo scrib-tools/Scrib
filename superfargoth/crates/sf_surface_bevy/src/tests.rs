@@ -515,9 +515,9 @@ fn cover_array_packs_layers_and_placeholder() {
     use crate::cover::{
         COVER_SIZE, CoverChannel, LayerImage, NEUTRAL_ALBEDO, NEUTRAL_NRAO, SurfaceLayer, cover_slots, pack,
     };
-    let empty = pack(&[None, None]);
+    let empty = pack(&[None, None, None]);
     assert_eq!((empty.size, empty.mips, empty.slices, empty.data.as_slice()), (1, 1, 1, &NEUTRAL_ALBEDO[..]));
-    assert_eq!(cover_slots(&[None, None]), [Vec4::ZERO; 2]);
+    assert_eq!(cover_slots(&[None, None, None]), [Vec4::ZERO; 2]);
 
     // Ash only: a flat sRGB grey 2×2 albedo with height 200, no normal or arm map.
     let mut layer = SurfaceLayer::new(CoverChannel::Ash, "ash.dds");
@@ -530,7 +530,7 @@ fn cover_array_packs_layers_and_placeholder() {
         normal: None,
         arm: None,
     };
-    let layers = [None, Some(source)];
+    let layers = [None, Some(source), None];
     let array = pack(&layers);
     let per_slice: usize = (0..10).map(|m| (512usize >> m).pow(2) * 4).sum();
     assert_eq!((array.size, array.mips, array.slices, array.data.len()), (COVER_SIZE, 10, 4, per_slice * 4));

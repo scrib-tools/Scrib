@@ -228,7 +228,7 @@ pub struct WeatherSetup {
     pub sounds: sf_audio::SoundBank,
     /// The exterior's snow and ash cover looks (surface weather W5a: `mw_weather::cover`'s
     /// pick, resolved; the host decodes their textures for `sf_surface_bevy::CoverLayers`).
-    pub cover: [Option<mw_weather::sf_surface::cover::SurfaceLayer>; 2],
+    pub cover: [Option<mw_weather::sf_surface::cover::SurfaceLayer>; mw_weather::sf_surface::cover::CoverChannel::COUNT],
     /// The exterior's towns, world X, Z: names on the weather map.
     towns: Vec<(String, glam::DVec2)>,
     /// Climates of a level or a generated world and the worldspace they lie in, instead of the exterior's ([`WeatherSetup::draw`]).
