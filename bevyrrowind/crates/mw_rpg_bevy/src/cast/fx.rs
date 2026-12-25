@@ -36,7 +36,7 @@ use sf_controller::forward;
 use sf_controller_bevy::Mover;
 use sf_coords::WorldPos;
 use sf_effects_bevy::sf_effects::{CastFailReason, EffectEntry, EffectEvent, EffectKey, SourceClass};
-use sf_effects_bevy::{EffectIndex, EffectMessage, EffectSystems, SourceTableRes};
+use sf_effects_bevy::{EffectIndex, EffectMessage, SourceTableRes};
 use sf_fx::{FX_SPELLS, FxPlace, FxRequest, PlayFx, SpellFx, SpellPart};
 use sf_records::RecordId;
 use sf_shots_bevy::look::{FlightLook, NewLooks};

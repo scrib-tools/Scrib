@@ -19,7 +19,7 @@ use sf_action_bevy::ActionBody;
 use sf_ai_bevy::AiDamaged;
 use sf_coords::WorldPos;
 use sf_effects_bevy::sf_effects::EffectEvent;
-use sf_effects_bevy::{EffectIndex, EffectMessage, EffectSystems, EffectTableRes};
+use sf_effects_bevy::{EffectIndex, EffectMessage, EffectTableRes};
 use sf_stats_bevy::sf_stats::{Role, StatOwner};
 use sf_stats_bevy::{StatSystems, StatTableRes, Stats};
 

@@ -19,6 +19,7 @@ Not covered: `.dds` and `.tga` (Bevy's loader), the far field's and precombines'
 
 ## For the laptop
 - Balmora walk, Medium: `ab stream.arrivals.paced false,true`, then `ab stream.reveal.spread false,true` (p99, frames over 25 ms).
+- Balmora walk, Medium, camera still: `ab app.idle.rest false,true` (expected: under the noise; it says whether more of it in `Update` is worth anything).
 - Look once: walking fast across cells with the spread on, does anything pop that did not before?
 
 ## Next
