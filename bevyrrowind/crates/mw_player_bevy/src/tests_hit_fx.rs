@@ -179,7 +179,6 @@ pub(crate) fn carries(app: &mut App, npc: Entity, items: &[&str]) {
 }
 
 /// BG-417: an NPC whose weapon is its record's own guards with it; one with nothing (or no weapon) in hand with its body.
-/// Its blows keep their numbers: the attack still asks the given weapon only.
 #[test]
 fn an_npc_guards_with_its_records_own_weapon() {
     let (mut app, _, npc) = fight();
