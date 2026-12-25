@@ -21,6 +21,10 @@ records), clippy of these five libraries with `--all-targets`, the censuses. Not
 ## For the laptop
 Start the scene once and look for `sf.audio.step names sounds that are not there` and `no such sound` in the log: no file name of `sounds.ron` was seen by this session.
 
+## State at 13:13 UTC, 25th
+In `claude/after` at c7d461999. Green before the last merges: `sf_audio` whole, `mw_audio` whole, `mw_mods` base records, the sound, touch lab, break-in and feel tests of
+`mw_exterior_bevy` and `mw_rpg_bevy` (then two expectations were corrected). Clippy, `cargo deny`, hakari and CI: not run. The result on the merged tree: the last commits of this branch.
+
 ## The approved sounds (owner, 25th, 19:20: "all the sounds seem very good", both for variety)
 In the game and on: `audio.step.enabled`, `audio.event.enabled`, `audio.impact.enabled` are `true` in `base/records/tunables.ron`; delete a row there to
 turn one off. Cues with two choices hold both (`levels`, `rates`: each at the loudness and speed it was heard at); signals (screens, a lock that opens, a trap
