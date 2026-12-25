@@ -2,7 +2,7 @@
 
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
-use sf_ship::ShipDef;
+use sf_ship::{Controls, ShipDef};
 
 /// One ship.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -16,6 +16,9 @@ pub struct LevelShip {
     #[serde(default)]
     pub yaw: f32,
     pub ship: ShipDef,
+    /// How its sails, wheel and anchor stand at the start; without it, sails rolled up and anchor down.
+    #[serde(default)]
+    pub controls: Option<Controls>,
 }
 
 impl LevelShip {
@@ -24,6 +27,8 @@ impl LevelShip {
             Some("needs a name")
         } else if !(self.at.is_finite() && self.yaw.is_finite()) {
             Some("place and turn must be finite")
+        } else if self.controls.as_ref().is_some_and(|c| c.sails.len() != self.ship.sails.len()) {
+            Some("controls: one entry of `sails` per sail of the ship")
         } else {
             self.ship.problem()
         }

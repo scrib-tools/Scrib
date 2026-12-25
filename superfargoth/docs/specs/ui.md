@@ -362,6 +362,19 @@ define(kind: "ui.theme", id: "dusk", value: (name: "Dusk at sea", stylesheet: "u
   stays stored and is offered as "(not installed)".
 - A mod's `[ui] styles` sheets lie over every theme. Not read yet: `fonts` (it would repaginate books), `icons`, `sounds`, `presets`.
 
+### Frame sets
+
+The pictures around windows, boxes and buttons are the player's choice apart from the theme (2026-12-25; owner's words, comparison and reuse check: the game's spec `ui-golden.md` "Frame sets").
+
+```ron
+define(kind: "ui.frames", id: "driftwood", value: (name: "Driftwood", folder: "ui/frames/driftwood", prefer: 1, strip: true))
+```
+
+- `folder`: the pieces, by the names the game gives them; the game makes one sheet per set from it. `strip`: the set also draws the focused line.
+- A theme takes part by a sheet whose path holds `{frames}`: the id of the set in use stands there. No set: the sheet is left out.
+- `ui.frames.active` holds the pick, live; `default` is the set with the highest `prefer` (the later one of two equals), and so is an id no record has, which stays stored.
+- The list for a choice is `ui.frame_sets`.
+
 ### HUD layout
 
 The HUD's parts stand where a layout puts them (2026-12-22; the player's file, the setting and the edit mode by keys and pad 2026-12-23; not yet: its mouse, its pause menu entry).

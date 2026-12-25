@@ -130,7 +130,9 @@ the streamed view: Shift+J mover gizmos, K foot placement on/off. `--off walkers
 - Do: Insert: drag Leg length, Weight, Jaw, Open mouth (they change the left figure); Go to camera `head`; People shown on / off.
 - Questions: (1) Does the left figure follow Leg length and Weight while you drag, its feet on the ground? (2) Does it stay whole while it changes:
   no blink, no gap, no jump? (3) At camera `head`: do Jaw and Open mouth change the face?
-- Log: `level: 3 people`, no `human` warning, no shader error. Cost: console, camera still: `ab character.human.enabled false,true`.
+  (4) Do all three walk on the spot with their feet on the ground, also while you drag Leg length? (The feet are stiff blocks: the tips dip into the
+  ground where a toe would bend, most on the heavy one.) "What they do" on the panel: walk or stand.
+- Log: `level: the people can stand, walk`; `level: 3 people`, no `human` warning, no shader error. Cost: console, camera still: `ab character.human.enabled false,true`.
 - Reachable (headless): `mw_exterior_bevy` `level/human_tests.rs`. Not proven: the look, a real card. Status: awaiting owner.
 
 ### HUM-2: Clothes follow the adjustable body (2026-12-25)

@@ -572,3 +572,7 @@ pub fn read_section<R: Read + Seek>(reader: &mut R, limits: &Limits, key: &Secti
     reader.seek(SeekFrom::Start(preamble.area_start() + e.offset))?;
     Ok((e.version, raw_of(e, &read_stored(reader, e)?)?))
 }
+
+#[cfg(test)]
+#[path = "tests_damage.rs"]
+mod tests_damage;

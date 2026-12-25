@@ -86,3 +86,17 @@ fn counters_sum_loaded_capped_and_bytes() {
         "texture.cap: 1024 px, 3 ktx2 loaded, 1 capped, 0 uncappable, 3.0 MiB loaded, 4.0 MiB skipped"
     );
 }
+
+#[test]
+fn a_header_that_promises_more_than_the_file_holds_is_an_error() {
+    let good = file(BlockFormat::Bc1, 64, 64);
+    let read = |at: usize, value: &[u8]| {
+        let mut bytes = good.clone();
+        bytes[at..at + value.len()].copy_from_slice(value);
+        futures_lite::future::block_on(read_capped(&mut VecReader::new(bytes), Some(16)))
+    };
+    // The count of levels, then the length of a level that is kept: room for it would end the program.
+    assert!(matches!(read(40, &u32::MAX.to_le_bytes()), Err(CappedKtx2Error::Cap(CapError::Header(_)))));
+    let third = HEADER_LEN + 2 * 24 + 8;
+    assert!(matches!(read(third, &(1u64 << 60).to_le_bytes()), Err(CappedKtx2Error::Cap(CapError::Truncated))));
+}
