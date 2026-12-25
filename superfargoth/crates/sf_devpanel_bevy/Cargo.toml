@@ -34,6 +34,8 @@ sf_diag_bevy = { workspace = true, features = ["render", "views"] }
 # `ControlsPause`: the game's one seam for every panel.
 sf_scenekit_bevy.workspace = true
 sf_tunables_bevy.workspace = true
+# `window_growth`: the panel grows with the window as the interface does.
+sf_ui_bevy.workspace = true
 workspace-hack.workspace = true
 
 [lints]

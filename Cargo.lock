@@ -9144,6 +9144,7 @@ dependencies = [
  "sf_diag_bevy",
  "sf_scenekit_bevy",
  "sf_tunables_bevy",
+ "sf_ui_bevy",
  "workspace-hack",
 ]
 
