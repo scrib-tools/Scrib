@@ -30,16 +30,20 @@ mod land;
 mod land_tests;
 mod lights;
 mod mesh;
+mod repeat;
+#[cfg(test)]
+mod repeat_tests;
 mod scatter;
 #[cfg(test)]
 mod scatter_tests;
 #[cfg(test)]
 mod tests;
 
-pub use effects::EffectStands;
+pub use effects::{EffectStands, StandingEffect};
 pub use land::{CoursePoint, Drain, Land, LandShape, LandWater, Rock, Spring, Wave};
 pub use lights::{Interior, LightLayout, LightRig};
 pub use mesh::MeshData;
+pub use repeat::Repeat;
 pub use scatter::{Clearing, Scatter, ScatterModel, ScatterSpecies};
 
 /// A level file.
@@ -64,6 +68,9 @@ pub struct Level {
     /// Content records the host places as it places them in its own world (see [`Placed`]).
     #[serde(default)]
     pub placed: Vec<Placed>,
+    /// Pieces of the level many times over (see [`Repeat`]). Empty once parsed: the copies are in `objects` and `placed`.
+    #[serde(default)]
+    pub repeat: Vec<Repeat>,
     /// Items the player holds equipped in this level (host item ids: a
     /// weapon, a shield), shown when the host draws them. Empty: the
     /// player's own equipment.
@@ -93,6 +100,9 @@ pub struct Level {
     /// A stand for every particle effect the host has loaded (see [`EffectStands`]).
     #[serde(default)]
     pub effects: Option<EffectStands>,
+    /// Effects that burn on in their places (see [`StandingEffect`]).
+    #[serde(default)]
+    pub standing: Vec<StandingEffect>,
     /// Enclosed: no sky, this ambient (see [`Interior`]).
     #[serde(default)]
     pub interior: Option<Interior>,
@@ -617,13 +627,13 @@ pub enum LevelError {
 }
 
 impl Level {
-    /// Parses and validates a level file.
+    /// Parses and validates a level file, and writes out what it repeats.
     pub fn parse(text: &str) -> Result<Self, LevelError> {
-        let level: Self = ron::Options::default()
+        let file: Self = ron::Options::default()
             .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
             .from_str(text)?;
-        let problems = level.problems();
-        if problems.is_empty() { Ok(level) } else { Err(LevelError::Invalid { level: level.name, problems }) }
+        let name = file.name.clone();
+        file.built().map_err(|problems| LevelError::Invalid { level: name, problems })
     }
 
     /// Everything wrong with the level (empty when valid).
@@ -699,7 +709,7 @@ impl Level {
             }
         }
         out.extend(self.lights.as_ref().and_then(LightRig::problem));
-        out.extend(self.effects.as_ref().and_then(EffectStands::problem));
+        out.extend(self.effects.as_ref().and_then(EffectStands::problem).into_iter().chain(self.standing.iter().filter_map(StandingEffect::problem)));
         if self.interior.as_ref().is_some_and(|i| !i.ambient.is_finite()) {
             out.push("interior: ambient not finite".to_owned());
         }

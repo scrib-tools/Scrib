@@ -57,6 +57,8 @@ mw_graphs.workspace = true
 mw_crime.workspace = true
 # What a brew makes, and its chance (`alchemy`; Bevy-free).
 mw_crafting.workspace = true
+# What is staged, by any rules (crafting.md "The session").
+sf_crafting.workspace = true
 # The verb rule of the talk and take defaults (`runs_default`, IN32c2; Bevy-free).
 mw_interaction.workspace = true
 mw_records.workspace = true
@@ -71,6 +73,8 @@ mw_world.workspace = true
 mw_walkers_bevy.workspace = true
 # Overlay `stats` blobs (`stats`).
 postcard.workspace = true
+# Where what the player drops lands, and the step out of the bag (`item_drop`); already in the graph through `mw_player_bevy`.
+sf_player_bevy.workspace = true
 serde.workspace = true
 # `ExchangeHost::players_near` returns a `SmallVec` (`dialogue::exchanges`, DQ-45c); already in the graph.
 smallvec.workspace = true

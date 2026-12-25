@@ -52,7 +52,8 @@ fn example_reads() {
     let short = r#"[
         define(kind: "sf.fx.effect", id: "made_up_dust", value: (emitters: [
             (spawn: Rate(20), life_s: (1, 2), size_m: [(0, 0.5)], color: [(0, (1, 1, 1, 0.2))]),
-            (spawn: PerMetre(3.5), shape: Box(half: (1, 2, 3)), life_s: (1, 2), size_m: [(0, 0.5)], color: [(0, (1, 1, 1, 0.2))], texture: "fx/puff.png"),
+            (spawn: PerMetre(3.5), shape: Box(half: (1, 2, 3)), life_s: (1, 2), size_m: [(0, 0.5)], color: [(0, (1, 1, 1, 0.2))], texture: "fx/puff.png",
+             erode: (cell_m: 0.12, rise_m_s: 1.5, bend: 0.3, feather: 0.2), core: (1, 0.8, 0.3), cover: 0.4, facing: Upright, tall: 2, lean: 0.05),
         ])),
         patch(kind: "sf.fx.effect", id: "ember_puff", set: { "max_distance_m": 25.0 }),
     ]"#;
@@ -62,6 +63,13 @@ fn example_reads() {
     let dust = library.get(&RecordId::new("made_up_dust")).unwrap();
     assert_eq!((dust.emitters[0].light, dust.emitters[0].shape, dust.emitters[0].most()), (Light::Lit, Shape::Point, 40));
     assert_eq!((dust.emitters[1].shape, dust.emitters[1].texture.as_deref()), (Shape::Box { half: [1.0, 2.0, 3.0] }, Some("fx/puff.png")));
+    let said = |e: &EmitterDef| (e.erode, e.core, e.cover);
+    assert_eq!(said(&dust.emitters[0]), (None, None, None));
+    assert_eq!(said(&dust.emitters[1]), (Some(Erode { cell_m: 0.12, rise_m_s: 1.5, bend: 0.3, feather: 0.2 }), Some([1.0, 0.8, 0.3]), Some(0.4)));
+    let stands = |e: &EmitterDef| (e.facing, e.tall, e.lean, e.feels_wind());
+    assert_eq!(stands(&dust.emitters[0]), (Facing::Camera, 1.0, 0.0, false));
+    assert_eq!(stands(&dust.emitters[1]), (Facing::Upright, 2.0, 0.05, true));
+    assert_eq!(dust.check(), Ok(()));
     assert!(!dust.ends());
     assert_eq!(library.get(&RecordId::new("ember_puff")).unwrap().max_distance_m, 25.0);
 }
@@ -89,7 +97,30 @@ fn bad_values_are_refused() {
     refused(&|d| d.emitters[0].capacity = 8, "does not fit");
     refused(&|d| d.emitters[0].spawn = Spawn::Rate(0.0), "above 0");
     refused(&|d| d.emitters[0].shape = Shape::Cone { radius: 0.0, angle_deg: 200.0 }, "180");
+    refused(&|d| d.emitters[0].shape = Shape::Landing { half_m: -1.0, on: On::Ground, angle_deg: 0.0 }, "half_m");
+    refused(&|d| d.emitters[0].shape = Shape::Landing { half_m: 1.0, on: On::Edge, angle_deg: 200.0 }, "180");
     refused(&|d| d.emitters[0].light = Light::Glow { nits: -5.0, on_screen: 0.0 }, "nits");
+    let erode = Erode { cell_m: 0.1, rise_m_s: 1.0, bend: 0.2, feather: 0.1 };
+    for (bad, says) in [
+        (Erode { cell_m: 0.0, ..erode }, "erode cell_m"),
+        (Erode { cell_m: -0.1, ..erode }, "erode cell_m"),
+        (Erode { cell_m: f32::NAN, ..erode }, "erode cell_m"),
+        (Erode { rise_m_s: -1.0, ..erode }, "erode rise_m_s"),
+        (Erode { bend: f32::INFINITY, ..erode }, "erode bend"),
+        (Erode { feather: f32::NAN, ..erode }, "erode feather"),
+    ] {
+        refused(&|d| d.emitters[0].erode = Some(bad), says);
+    }
+    refused(&|d| d.emitters[0].core = Some([1.0, -0.1, 0.0]), "core");
+    refused(&|d| d.emitters[0].core = Some([1.0, f32::NAN, 0.0]), "core");
+    for bad in [0.0, -1.0, f32::NAN, f32::INFINITY] {
+        refused(&|d| d.emitters[0].tall = bad, "tall");
+    }
+    refused(&|d| d.emitters[0].lean = -0.1, "lean");
+    refused(&|d| d.emitters[0].lean = f32::NAN, "lean");
+    for bad in [-0.1, 1.1, f32::NAN] {
+        refused(&|d| d.emitters[0].cover = Some(bad), "cover");
+    }
     // Smoke rises.
     let mut up = example();
     up.emitters[0].gravity = -0.2;
@@ -260,5 +291,62 @@ fn a_wrong_splash_record_is_told() {
     for bad in ["max_size: 3.0, splash: [(from_j: 0.0, effect: \"a_drop\")]", "max_size: -1.0, splash: []", "max_size: 3.0, splash: [], splish: 1.0", "max_size: 3.0, splash: [(form_j: 2.0, effect: \"a_drop\")]"] {
         let (db, errors) = read(&[&format!("[define(kind: \"sf.fx.water\", id: \"default\", value: ({bad}))]")]);
         assert_eq!((errors.len(), WaterFx::of(&db)), (1, None), "{bad}: {errors:?}");
+    }
+}
+
+/// A box that aims, a pull, a turning card, seconds of growing: read, and refused when they are no numbers.
+#[test]
+fn aim_pull_and_spin_read() {
+    let text = r#"[define(kind: "sf.fx.effect", id: "flame", value: (max_distance_m: 60, emitters: [(
+      spawn: Rate(40), shape: Aimed(half: (0.1, 0.0, 0.1), tilt_deg: (-10, 10), turn_deg: (0, 180)), life_s: (0.5, 1.5), speed: (0.5, 1.0),
+      pull: (0.0, 1.0, 0.0), grow_s: 0.2, fade_s: 0.3, start_deg: (0, 360), spin_deg_s: 90, clings: true, capacity: 30,
+      size_m: [(0, 0.1)], color: [(0, (1, 1, 1, 0)), (0.1, (1, 1, 1, 1)), (0.2, (1, 1, 1, 1)), (0.3, (1, 1, 1, 1)), (1, (1, 1, 1, 0))],
+    )]))]"#;
+    let (db, errors) = read(&[text]);
+    assert!(errors.is_empty(), "{errors:?}");
+    let good = db.get::<EffectDef>(&RecordId::new("flame")).unwrap().clone();
+    good.check().unwrap();
+    let e = &good.emitters[0];
+    // 40 a second for a second on average do not fit 30.
+    assert!((e.shape.reach_m() - 0.1414).abs() < 1e-3 && (e.steady() - 30.0).abs() < 1e-3 && (e.flies_m() - (1.5 + 0.5 * 2.25)).abs() < 1e-3, "{} {}", e.steady(), e.flies_m());
+    let refused = |change: &dyn Fn(&mut EmitterDef), why: &str| {
+        let mut bad = good.clone();
+        change(&mut bad.emitters[0]);
+        let said = bad.check().unwrap_err();
+        assert!(said.contains(why), "{said}");
+    };
+    refused(&|e| e.pull[1] = f32::NAN, "pull");
+    refused(&|e| e.fade_s = -1.0, "fade_s");
+    refused(&|e| e.spin_deg_s = f32::INFINITY, "spin_deg_s");
+    refused(&|e| e.start_deg.1 = f32::NAN, "start_deg");
+    refused(&|e| e.shape = Shape::Aimed { half: [0.0; 3], tilt_deg: (f32::NAN, 0.0), turn_deg: (0.0, 0.0) }, "tilt_deg");
+    refused(&|e| e.color = vec![(0.0, [1.0; 4]); 9], "9 keys");
+}
+
+const STAND_INS: &str = r#"[
+    define(kind: "sf.fx.stand_in", id: "b_all", value: (pictures: ["art/*"], play: [(effect: "haze", height_m: 1.0)])),
+    define(kind: "sf.fx.stand_in", id: "a_glimm", value: (pictures: ["art/glimm_?.png", "other.png"], play: [
+        (from_m: 2.0, effect: "blaze", height_m: 4.0), (from_m: 0.5, effect: "wick", height_m: 0.25), (from_m: 9.0, effect: "none", height_m: 1.0),
+    ])),
+]"#;
+
+/// The first record that names the picture, its highest step within reach, as high as the emitter was.
+#[test]
+fn a_stand_in_goes_by_picture_and_height() {
+    let (db, errors) = read(&[STAND_INS]);
+    assert!(errors.is_empty(), "{errors:?}");
+    let all = StandIns::of(&db);
+    let of = |picture: &str, high: f32| match all.pick(picture, high) {
+        StandIn::Own => "own".to_owned(),
+        StandIn::Nothing => "nothing".to_owned(),
+        StandIn::Effect(id, size) => format!("{} {size}", id.as_str()),
+    };
+    assert_eq!([0.4, 0.5, 1.0, 2.0, 8.0, 9.0].map(|high| of("Art\\GLIMM_1.png", high)), ["own", "wick 2", "wick 4", "blaze 0.5", "blaze 2", "nothing"]);
+    assert_eq!([of("art/else.png", 3.0), of("other.png", 1.0), of("unknown.png", 1.0)], ["haze 3", "wick 4", "own"]);
+    assert_eq!([0.0, -1.0, f32::NAN, f32::INFINITY].map(|high| of("art/else.png", high)), ["own"; 4]);
+    assert_eq!(StandIns::of(&RecordDb::new()).pick("other.png", 1.0), StandIn::Own, "no records at all");
+    for wrong in ["height_m: 0.0", "height_m: 1.0, from_m: -1.0", "from_m: 1.0"] {
+        let text = format!(r#"[define(kind: "sf.fx.stand_in", id: "wrong", value: (pictures: [], play: [(effect: "x", {wrong})]))]"#);
+        assert_eq!(read(&[&text]).1.len(), 1, "{wrong}");
     }
 }

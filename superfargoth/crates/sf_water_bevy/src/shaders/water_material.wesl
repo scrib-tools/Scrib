@@ -20,7 +20,7 @@
 // aerial perspective, clouds and fog run after the water by its depth (W-ORDER, render-order.md).
 // Optics shading follows bevy-aqua's structure (MIT OR Apache-2.0).
 
-import super::water_common::{SurfInput, WATER_IOR, WaterParams, caustics_at, caustics_fade, caustics_view_fade, clipmap_xz, covered_by_finer, cascade_phase, cascade_uv, cascade_scale, local_swell_at, map_depth_smooth, map_owner, map_sample, medium_at_infinity, mirror_share, ring_spacing, shore_at, shore_foam_weight, shore_normal_scales, shore_scales, shore_slope, shore_waves, surf_birth, snell, surf_foam, surface_at, sw_cells, swash_edge, sw_hash, sw_noise};
+import super::water_common::{SurfInput, WATER_IOR, WaterParams, caustics_at, caustics_fade, caustics_view_fade, clipmap_xz, covered_by_finer, cascade_phase, cascade_uv, cascade_scale, local_swell_at, map_depth_smooth, map_owner, map_sample, medium_at_infinity, mirror_share, reacts_level, reacts_lift, ring_spacing, shore_at, shore_foam_weight, shore_normal_scales, shore_scales, shore_slope, shore_waves, surf_birth, snell, surf_foam, surface_at, sw_cells, swash_edge, sw_hash, sw_noise};
 import sf_render_order_bevy::rain_rings::rain_ripples;
 import bevy_pbr::render::mesh_view_bindings::{lights, view};
 @if(LIGHT_TEXTURES) import bevy_pbr::render::mesh_view_bindings::{clustered_decals, clustered_decal_textures, clustered_decal_sampler};
@@ -192,8 +192,9 @@ fn vertex(v: WaterVertex) -> WaterVarying {
     var out: WaterVarying;
     out.world_position = vec4(p.xyz, 1.0);
     // Wakes raise it, but not close to the camera: the waterline on the lens is found without them.
-    let raised = reacts_at(x0, water.clip.w).x;
-    if raised != 0.0 {
+    if water.reactive2.y > 0.5 {
+        let m = map_sample(level_map_a, level_map_b, water, x0, ring_spacing(water, ring));
+        let raised = reacts_at(x0, reacts_level(m, water.clip.w)).x * reacts_lift(m, water.reactive2.y - 1.0);
         out.world_position.y += raised * smoothstep(0.5, 1.0, distance(p.xyz, view.world_position) / water.reactive2.z);
     }
     out.position = view.clip_from_world * out.world_position;
@@ -260,9 +261,10 @@ struct Look {
 
 fn table_look(i: u32) -> Look {
     let j = min(i, 7u) * 3u;
-    let a = water.looks[j];
-    let b = water.looks[j + 1u];
-    let c = water.looks[j + 2u];
+    return look_of(water.looks[j], water.looks[j + 1u], water.looks[j + 2u]);
+}
+
+fn look_of(a: vec4<f32>, b: vec4<f32>, c: vec4<f32>) -> Look {
     return Look(a.xyz, b.xyz, a.w, b.w, c.x, c.y, c.z);
 }
 
@@ -292,6 +294,15 @@ fn look_at(xz: vec2<f32>) -> Look {
         out = added(out, scaled(table_look(textureLoad(region_map, q, 0).r), w));
     }
     return out;
+}
+
+// The look where the map holds `held` (0-1) of a river's or lake's water: that water's own, as its mesh draws it outside the
+// shore square (BG-350), mixed with the sea's over the mouth.
+fn look_with_held(sea: Look, held: f32) -> Look {
+    if water.held_look[2].w < 0.5 || held <= 0.0 {
+        return sea;
+    }
+    return added(scaled(sea, 1.0 - held), scaled(look_of(water.held_look[0], water.held_look[1], water.held_look[2]), held));
 }
 
 // The key light's directional light: the one toward `to_light` (`water.caustics2`, the CPU's
@@ -768,7 +779,6 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     let scales = shore_scales(water, sh.xy, in.lagrangian);
     // The normal keeps wind wavelets up to the shoreline where the displacement settles (W-SHORE).
     let nscales = shore_normal_scales(water, sh.xy, in.lagrangian);
-    let look = look_at(in.world_position.xz);
     let to_camera = camera - in.world_position.xyz;
     let d = length(to_camera);
     let V = to_camera / max(d, 1e-4);
@@ -805,6 +815,7 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
         }
     }
     let sea_look = mix(1.0, ms.sea_share, ms.weight);
+    let look = look_with_held(look_at(in.world_position.xz), 1.0 - sea_look);
     let look_scales = scales * sea_look;
     // The wind's wavelets in the normal are not the sea's own: held water keeps them as a river's own mesh does
     // (`WATER_MESH`, map weight 0), so a river reads the same on both sides of the shore square's cut (J5-look); the
@@ -953,7 +964,7 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     let sim = window_slope(in.lagrangian);
     s += vec4<f32>(lsw.yz * sea_look * (1.0 - sim.z) + sim.xy * sim.z, 0.0, 0.0);
     // Wakes and ripples of who is in the water, until a pixel spans several of their texels.
-    var own_level = water.clip.w;
+    var own_level = reacts_level(ms, water.clip.w);
     @if(WATER_MESH) own_level = in.world_position.y;
     let reacts = reacts_at(in.lagrangian, own_level);
     s = vec4(s.xy + reacts.yz * (1.0 - smoothstep(3.0, 10.0, footprint / max(water.reactive2.w, 1e-3))), s.zw);
