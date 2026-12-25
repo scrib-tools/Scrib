@@ -456,7 +456,8 @@ fn map_ranges(
                 first_slot: r.first_slot,
                 slot_count: r.slot_count,
                 material,
-                flags: if blend.is_some_and(|b| chain.blends(&b.0)) { MeshFlags::TERRAIN_BLEND.bits() } else { 0 },
+                // The scene holds statics only: moss may grow on all of them.
+                flags: (MeshFlags::SURFACE_GROWTH | if blend.is_some_and(|b| chain.blends(&b.0)) { MeshFlags::TERRAIN_BLEND } else { MeshFlags::NONE }).bits(),
             })
         })
         .collect::<Option<Vec<_>>>()?;

@@ -102,7 +102,7 @@ fn every_pipeline_builds_and_skin_reddens_past_the_edge_of_the_light() {
     app.cleanup();
     let px_per_m = 64.0 / PIECE_M;
     for (enabled, full) in [(false, false), (true, false), (true, true)] {
-        *app.world_mut().resource_mut::<BodySettings>() = BodySettings { enabled, full };
+        *app.world_mut().resource_mut::<BodySettings>() = BodySettings { enabled, full, ..BodySettings::default() };
         app.update();
         settle(&mut app);
         let picture = shoot(&mut app, &target);

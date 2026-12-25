@@ -6,20 +6,29 @@
 <p>At your 2560x1440, full screen, plugged in. Your targets are in brackets.</p>
 <table>
 <tr><th>Scene</th><th>Typical frame</th><th>Slowest 1 %</th></tr>
-<tr><td>Balmora, walking, High</td><td>14.0 and 14.3 ms, 70 fps (16.7: met)</td><td>19.1 and 21.7 ms (20: missed on one of two runs)</td></tr>
+<tr><td>Balmora, walking, High</td><td>14.0 and 14.3 ms, 70 fps (16.7: met on version 12)</td><td>19.1 and 21.7 ms (20: missed on one of two)</td></tr>
 <tr><td>Balmora, walking, Medium, new interface</td><td>12.4 and 12.0 ms, 81 to 83 fps (11.1: missed)</td><td>18.6 and 16.9 ms (13.3: missed)</td></tr>
-<tr><td>Balmora, standing, High</td><td>16.6 and 16.7 ms, 60 fps (16.7: met, at the limit)</td><td>18.7 and 19.1 ms (20: met)</td></tr>
+<tr><td>Balmora, standing, High</td><td>16.6 and 16.7 ms, 60 fps (16.7: at the limit on version 12)</td><td>18.7 and 19.1 ms (20: met)</td></tr>
 <tr><td>Balmora, standing, Medium, new interface</td><td>13.0 ms, 77 fps (11.1: missed)</td><td>16.1 and 14.7 ms (13.3: missed)</td></tr>
 </table>
-<p>Two runs each. High is version 12, 24 December; nothing later was measured on High, so not what you play this afternoon. Medium is a trial build of the new interface, 25 December. The interface costs nothing that can be measured. Since version 9 Medium lost about 0.4 ms, the cause is not known (BG-564).</p>
-<p>The gain that is measured is the memory repair: whenever the graphics card was full, frames took 2 to 3 ms longer. Standing, the graphics card is the limit; walking on Medium, the processor, with about 1,600 small jobs a frame (BG-565). The slowest frames come when a street's textures and models arrive. Four changes to the picture wait for your look: together 0.8 ms on Medium, 0.95 on High.</p>
+<p>Two runs each. High is version 12, 24 December. No frame of today's two builds was measured: for what you play, neither is known. Medium is a trial build of the new interface, 25 December. Since version 9 Medium lost about 0.4 ms, the cause is not known (BG-564).</p>
+<p>The gain that is measured is the memory repair: whenever the graphics card was full, frames took 2 to 3 ms longer. The slowest frames come when a street's textures and models arrive. Four changes to the picture wait for your look: together 0.8 ms on Medium, 0.95 on High.</p>
+
+<h2>Going on without agents</h2>
+<p>In PowerShell, in <code>D:\Gamedev\Bevyrrowind</code>, once version 20 is on <code>main</code>. These steps have not been tried one after the other yet.</p>
+<ol>
+<li>Get it: <code>git fetch</code>, then <code>git switch main</code>, then <code>git pull</code>.</li>
+<li>Build it, prepare the game data once: <code>cargo run --profile profiling -p bevyrrowind --features dlss -- bake</code>. The last such build took 70 minutes.</li>
+<li>Play: the same line without <code>-- bake</code>. This uses your real saves and settings. Your two builds of today use a copy.</li>
+<li>After each later <code>git pull</code>: steps 2 and 3 again.</li>
+</ol>
+<p>What to look at first: <code>docs/reviews/sitting-2026-12-24.md</code>, rows 5 and 6 (play), then 3 (the speed-ups that wait for your look). The start commands in <code>target/night</code> exist on this laptop only and are not in the project: do not delete that folder while you use them.</p>
 
 <h2>What you can do now</h2>
 <p>Seen in the running game, unless a line says otherwise.</p>
 <ul>
 <li><b>Make a character.</b> New Game asks for name, race, sex, class and birthsign. Your body, hands and height follow. You start with your class's skills and spells, and with empty hands.</li>
 <li><b>Leave and come back.</b> Quitting saves first; Continue brings you back to the same place, day, bag and journal. A damaged save no longer stops you: the newest good one loads and a line says so.</li>
-<li><b>Travel by silt strider</b>, for gold and hours.</li>
 <li><b>Do the first job of the Fighters Guild</b>, to the 100 gold.</li>
 <li><b>Cast spells.</b> X casts, Z (the key marked W on your keyboard) changes spell. On yourself and by touch.</li>
 <li><b>Buy spells.</b> Marayn Dren in Balmora's Guild of Mages sold Buoyancy for 19 gold. Spells that do nothing yet are now greyed out with the reason and not sold.</li>
@@ -28,27 +37,22 @@
 <li><b>Get stronger.</b> Pay a trainer for ten lessons, raise your level from the pause menu, choose three attributes. Played with gold and health from the console only.</li>
 <li><b>Get caught.</b> Thefts and attacks are reported, a bounty is set, a guard comes, and you can pay, go to jail or resist.</li>
 <li><b>Look things up:</b> letters and notes, a map (M) of where you have been, a magic window.</li>
-<li><b>Pull a lever, press a button, climb a ladder</b>.</li>
-<li><b>Choose window or full screen</b>, size and vertical sync, under Options, Display. A change you do not confirm goes back after 15 seconds.</li>
+<li><b>Pull a lever, press a button, climb a ladder</b>. Window or full screen, size and vertical sync are under Options, Display.</li>
 </ul>
 <h2>Tested, not yet tried in the game</h2>
 <ul>
-<li>From your look: a broken pot leaves shards, a broken barrel staves and hoops; Carry takes whatever the prompt offers; bare hands break things by your strength and skill; the first-person view is calmer (stopping after a run pulls it back 8 cm instead of 26), with sliders in its test place.</li>
-<li>Follow a quest: "Track this quest" in the journal.</li>
-<li>Mouse and controller sensitivity, inverted look and field of view, under Options, Gameplay.</li>
-<li>Skill books teach once. Taking what belongs to somebody says Steal first, and a witness speaks up.</li>
+<li>From your look: a broken pot leaves shards, a broken barrel staves and hoops; Carry takes whatever the prompt offers; bare hands break things by your strength and skill; the first-person view is calmer (stopping after a run pulls it back 8 cm instead of 26).</li>
+<li>Taking what belongs to somebody says Steal first, and a witness speaks up.</li>
 <li>People follow you or attack when a quest says so.</li>
 </ul>
 <h2>New today, after version 1</h2>
-<p>In trial builds since 11:00. A script opened each test place and turned its switches both ways; the log showed no error. Nobody has judged the look, and no frame time was measured. All of it is in the list for this afternoon.</p>
+<p>Only in the second build: step sounds by the ground, spells made of words, people who settle their feet and catch themselves when pushed, a river from its spring to the sea, skin and eyes that answer to light, a break-in from start to end. A script opened each place once for half a minute, without an error. Nothing in them was played, judged or measured.</p>
 <ul>
 <li><b>The shore:</b> its simulated square moves beside the frame instead of stalling it, wet sand reaches under the waves, and a river keeps its own colour down to the sea.</li>
 <li><b>New flames and smoke</b> for candles, torches, fires and chimneys, off. </li>
-<li><b>A generated world to walk in</b>, with trees, shrubs and rocks. It takes about 80 seconds to fill. Rivers and hamlets are built and not opened yet.</li>
+<li><b>A generated world to walk in</b>, with trees, shrubs and rocks. It takes about 80 seconds to fill.</li>
 <li><b>Wading</b> splashes, pushes water ahead and drips; <b>heat haze</b> over fires; <b>arrows</b> stay in the people they hit; <b>weather that travels</b>, with a map of it; <b>trees</b> that look alike near and far and move in the wind; <b>FSR</b>, an upscaler for graphics cards that are not from NVIDIA. All off in the game.</li>
 <li><b>The engine sample without Morrowind</b> opens and plays: search a crate, look at what you have, talk to somebody.</li>
-<li><b>Rain that splashes and drips</b> is built. The splashes are still too dark (BG-577), so it is not on your list yet.</li>
-<li><b>Making things</b> (throw things into a pot, taste) is built for the engine's sample game. Not run here yet.</li>
 </ul>
 <h2>Built, switched off until you have seen it</h2>
 <p>Type these in the console. What to judge is in <code>docs/reviews/sitting-2026-12-24.md</code>: eight launches, about 90 minutes, then a longer list for later.</p>
@@ -59,7 +63,6 @@
 <tr><td>Items and scrolls that cast</td><td><code>set magic.items.enabled true</code></td></tr>
 <tr><td>Picking a lock by hand (only a test opened one this way)</td><td><code>set lock.by_hand true</code></td></tr>
 <tr><td>Repairing your gear with a hammer from the bag (batch 7)</td><td><code>set self_repair.enabled true</code></td></tr>
-<tr><td>A bar that shows how much a person likes you (batch 7)</td><td><code>set ui.dialogue.standing true</code></td></tr>
 <tr><td>Small ripples on Medium's water</td><td><code>set water.cascades 4</code></td></tr>
 <tr><td>The followed quest on screen</td><td><code>set quests.hud.tracked_line always</code></td></tr>
 <tr><td>Bows: draw, aim, shoot (one arrow tried in the test level, it hit)</td><td><code>set mw.combat.ranged.enabled true</code></td></tr>
@@ -69,7 +72,6 @@
 <h2>Bugs fixed</h2>
 <ul>
 <li><b>An enemy below a ledge comes to you now</b>, also by climbing or jumping down (BG-572). On from the next build; the old way: <code>set ai.nav.link.fighters false</code>.</li>
-<li>A crash or a full disk could lose your mod list, options and keys. They are now written whole or not at all (BG-570; tests only).</li>
 <li><b>The game no longer gets slower the longer you play.</b> Frames went from 17 to 105 ms in half an hour. Now they stay at 17 to 21 ms.</li>
 <li><b>The game no longer runs out of graphics memory.</b> It closed by itself in 4 of 12 starts; now in none of 10 (BG-537).</li>
 <li>You could lock on only to training dummies, so your guard faced the wrong way. Now it works on everybody, with the middle mouse button, and a held guard cuts blows of about 10 to between 3 and 6 (BG-436).</li>
@@ -77,6 +79,7 @@
 </ul>
 <h2>Still wrong</h2>
 <ul>
+<li><b>In both of today's builds, scripts of things and people get no dice and no spells:</b> every throw is 0, and no script can give, take or notice a spell or illness (BG-593). Repaired for the next build, tests still running.</li>
 <li><b>Your sword misses rats about half the time</b>, 3 to 57 cm beside the body. The cause is not known (BG-434).</li>
 <li><b>The smugglers' cave is hard, and nobody has played it with today's rules.</b> As you asked, no milder numbers: people strike with the weapon they really hold, with their own strength and skill, and a new character starts with empty hands. The nearest weapon, an iron dagger that belongs to nobody, lies in the Census and Excise Office beside the start, a few steps inside. If it is too hard: Options, Gameplay, Difficulty, Story (nobody played on it yet).</li>
 <li><b>The fourth milestone is not passed:</b> ten lessons cost about 3,600 gold and the scripted run earned about 100, so no level is in it.</li>
@@ -90,11 +93,8 @@
 <li>A creature's blow is worth its damage times its chance to land in Morrowind. For the full damage: <code>set mw.combat.creature_damage.hit_roll 0</code>.</li>
 </ul>
 <h2>Where it stands</h2>
-<p>Version 19 is on <code>main</code> since 15:54 today, every test green, not run in the game as such. <b>What you play this afternoon</b> is <code>target/night/ow15</code>, ready since 14:37: opened once in Balmora for a minute, no crash and no error; New Game, a fight and the frame rate are not tried in it. Version 19 is that build plus repairs for eight failed tests (the weather map on an older graphics interface, night visitors, two water switches). In your build nobody visits your camp at night. Start: <code>bash target/night/owner_ow15.sh</code>; your saves stay untouched. The fallback is <code>target/night/xui4</code>. Tried on version 18 by a script, without a crash or an error:</p>
-<ul>
-<li>"I am stuck" in the pause menu freed the player at the strider port's archway.</li>
-<li>Loading a save from a place whose mod is gone brings you to the main menu with a line that says why, and no save is lost (BG-561).</li>
-</ul>
-<p>If you add a mod, use "Prepare the world again" in the main menu's Options.</p>
-<p>On 25 December a scripted player played 59 minutes: no crash and no error, but memory rose by about 0.4 GB in 20 minutes, twice (BG-574, not looked into).</p>
+<p>Version 19 is on <code>main</code> since 15:54, every test green. Version 20 is being tested once more, with repairs, due about 20:00. The tools that make worlds from text files are on their own <code>main</code> since 18:39, tests green. <b>What you play now is your second build</b>, ready since 18:01: <code>bash target/night/owner_ow16.sh</code>. A script opened its main menu and seven test places. New Game, a fight and the frame rate are not tried in it. The place with the river and the sea stands still for about 12 seconds after it opens (BG-589). The first build still works: <code>bash target/night/owner_ow15.sh</code>. Your saves stay untouched by both.</p>
+<p><b>Start both only with these commands:</b> each puts its own prepared game data in place. Started another way, on data that does not fit, everybody stands without movement (BG-590). A repair is written, not yet tried in the game.</p>
+<p>Tried on version 18 by a script: "I am stuck" in the pause menu freed the player at the strider port's archway, and a save from a place whose mod is gone brings you to the main menu with a line that says why (BG-561). If you add a mod, use "Prepare the world again" in the main menu's Options.</p>
+<p>In a scripted hour of play nothing crashed, but memory rose by about 0.4 GB in 20 minutes, twice (BG-574, cause not known).</p>
 </body></html>

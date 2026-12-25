@@ -126,7 +126,7 @@ fn the_player_is_fed_the_way_gone_and_the_way_left() {
     assert!((last.1 - last.0.distance(from)).abs() < 0.02 && last.2 < -500.0, "{last:?} from {from}");
     let stop = run(Vec2::ZERO, 90);
     let end = stop.last().unwrap();
-    assert_eq!(end.1, 0.0, "it stands");
+    assert_eq!(end.1.to_bits(), 0.0f32.to_bits(), "it stands");
     // From the third frame on: the first ones may be drawn before the tick has heard of the stop.
     for f in &stop[3..] {
         assert!((f.2 + f.0.distance(end.0)).abs() < 0.01, "{f:?}, it stops at {end:?}");
