@@ -28,11 +28,11 @@ pub(crate) fn channels() -> ConnectionConfig {
     ConnectionConfig { server_channels_config: both.clone(), client_channels_config: both, ..ConnectionConfig::default() }
 }
 
-fn clock() -> Duration {
+pub(crate) fn clock() -> Duration {
     SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default()
 }
 
-fn socket(at: SocketAddr) -> io::Result<UdpSocket> {
+pub(crate) fn socket(at: SocketAddr) -> io::Result<UdpSocket> {
     let socket = UdpSocket::bind(at)?;
     socket.set_nonblocking(true)?;
     Ok(socket)

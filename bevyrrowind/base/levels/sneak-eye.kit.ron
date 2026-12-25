@@ -7,12 +7,13 @@ Kit(
       Toggle( id: "eye", label: "An eye while you sneak", tunable: "ui.stealth.enabled" ),
       Slider( id: "hold", label: "Closes after it was quieter for", tunable: "ui.stealth.hold_s", min: 0, max: 5, step: 0.1, unit: "s" ),
       Slider( id: "ease", label: "The lid takes", tunable: "ui.stealth.ease_s", min: 0, max: 2, step: 0.05, unit: "s" ),
+      Slider( id: "glance", label: "Searched for: a look to both sides takes", tunable: "ui.stealth.glance_s", min: 0, max: 6, step: 0.1, unit: "s" ),
       Slider( id: "edges", label: "Dark edges while hidden", tunable: "camera.edges.hidden", min: 0, max: 2, step: 0.05, unit: "" ),
     ]),
   ],
   checks: [
-    ( id: "SNK-1", look_for: "F11, then sneak. Right of the wall: behind the guard, round into his sight, then behind the orange wall and wait. Left of it: behind the other man, then in front of him, close and far. Draw a weapon before the guard. Stand up", questions: [
-      "Can you tell shut, half open and open apart without looking straight at the eye?",
+    ( id: "SNK-1", look_for: "F11, then sneak. Right of the wall: behind the guard, round into his sight, then behind the orange wall and wait there while he comes to look. Left of it: behind the other man, then in front of him, close and far. Draw a weapon before the guard. Stand up", questions: [
+      "Can you tell shut, half open, searched for (the pupil looks about) and open apart without looking straight at the eye?",
       "Does it say what you expect, with the guard and with the man who does not mind you?",
       "Is it in a good place, or in the way of the crosshair and the use prompt?",
       "With the eye on, do you still want the dark edges?",

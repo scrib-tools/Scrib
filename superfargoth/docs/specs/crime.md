@@ -523,8 +523,8 @@ Moved to [crime-locks.md](crime-locks.md) (LW0c, decisions 8-10): `LockState`, `
 Option<LockView>, trapped: bool, pickpocket: Option<PickChanceView> }` (LW8) is built from the host's own pure functions
 (`use_allowed`, `gate_activation`, `LockRules` preview), so the prompt cannot disagree with the outcome. Owned and
 crime-if-taken marks the crosshair and the item row; `LockView` shows the tier label. `StealthView { sneaking,
-exposure: Hidden | Caution | Detected }` (LW12) drives one sneak eye: exposure = `PlayerDetection.band` (ai.md "Net,
-saves, HUD"): Unaware is Hidden; Curious, Suspicious, Searching are Caution; Alerted is Detected. Classic shows
+exposure: Hidden | Caution | Searched | Detected }` (LW12, [stealth-eye.md](stealth-eye.md)) drives one sneak eye: exposure = `PlayerDetection.band` (ai.md "Net,
+saves, HUD"): Unaware is Hidden; Curious, Suspicious are Caution; Searching is Searched; Alerted is Detected. Classic shows
 Morrowind's sneak icon only. `BountyView { jurisdiction, name, bounty }` shows the `CurrentJurisdiction`'s bounty
 (hidden at 0); the stats screen lists every nonzero jurisdiction with its causes (LW17). Screens send intents only;
 themes style `sf-crime-*` parts.
