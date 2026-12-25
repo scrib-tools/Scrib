@@ -1,22 +1,32 @@
 # human-creator: shaping a person in character creation (branch `claude/after-human-creator`)
 
-For the owner: nothing to look at yet. You chose way C (pick a person, mix in a second one, "Shape further"). With `character.human.enabled` on (off as shipped) the creation asks "Whose build is yours?"
-after the sex, and what you make is kept and saved; but the figure in the middle still shows Morrowind's body, so you would shape blind. With it off New Game asks what it asked before.
+**For the owner, how to see it.** Open the console and type `set character.human.enabled true`. Then New Game (or, in a running game, `chargen screen` in the console).
+After race and sex comes "Whose build is yours?". The first entry is the game's own look: the figure in the middle is Morrowind's body, as always. Choose one of the people: the figure becomes that person.
+Mix in a second one, move sliders, open "Shape further": the figure changes with each move. Go back to the game's own look: Morrowind's body is back.
 
-**Works (tests only):** the step through the creation screen: a ready person, "a little like" a second one (40 % at first), sliders, the parts of "Shape further", back, confirm; the shape is in `PlayerIdentity::shape`.
-The game's own look is no shape; a living character starts on "As you are"; the step is left out with the switch off and in the windows.
-**Nobody has seen:** anything.
+**What you will see is a stand-in:** a figure of square tubes in a shirt and trousers, standing still, until the real human model is converted. Do not judge its looks.
 
-**Built:** 1. the screen's rows (`sf_ui_screens`); 2. the host (`mw_rpg_bevy/src/chargen_shape.rs`, called by `chargen_screen.rs`); 4. the step in `chargen.ron`, the words, the wiki row (not the framing row, see below).
+What to look for:
+1. Does the figure follow a slider while you drag it, without going blank or blinking?
+2. Does it change over to the person and back without an empty moment or two figures at once?
+3. Does the bar that turns the figure turn the person too?
+4. With "Shape further" on the face, does the picture come close to the head, and go back to the whole body for the body part?
 
-**Next** (design: `superfargoth/docs/specs/human-creator.md`, "Design (way C)", "Built so far"):
-3. **Figure** (`chargen_figure.rs`): `Human` in place of `Character`. **The stage draws only copies** (`sf_stage_bevy/src/stage.rs`, `Bodies::parts`: `StageCopy` meshes under the subject, made by
-   `sf_character_bevy` for a character while `OnStage` is on its root). A `Human`'s meshes have none, so with `Human` alone the picture stays empty: the stage has to count
-   them, or `sf_human_bevy` marks its meshes while `OnStage` is there. Settle this first; it is more than render layers.
-   `stage` and `turn` ask for `CharacterBody`; a human has `HumanBody::root()`, new meshes at each build.
-   With it: a row `inv.framing` for slot `chargen_person` (without one the whole body is framed). The shape to show: `ChargenHost::draft()`'s `shape`, empty for the game's own look (then `Character`, as now).
-4. **`change_look`**: the same screen over a flow of its own, and a way to it in a test level.
+**Works (tests only):** all of the above but the drawing itself: the figure is the person with the shape of the picks, a slider reaches it in the same frame, the switch off or the own look brings the
+character back, nothing is left when the screen closes, the stage keeps the last picture until the next figure can be drawn. A living character who has a shape is shown with it.
+**Nobody has seen:** anything of it, on any graphics card.
 
-**Found, not touched:** `cargo test -p mw_mods` fails in 17 tests on this branch: `framework/records/human_faces.ron` has the kind `sf.human.face_fit`, which `mw_mods` does not register.
+**Where:** `bevyrrowind/crates/mw_rpg_bevy/src/chargen_figure.rs`; who stands there and in what: `model` and `worn` in the step `person` of `bevyrrowind/base/records/chargen.ron`; the shots: `chargen_body`,
+`chargen_person_face` in `records/inventory.ron`. When the real model is there, change `model` and `worn` (its garments are in `framework/human/wardrobe.ron`).
 
-CHANGELOG line: none yet; the switch is off and nothing the player meets has changed.
+**Left out:** the steps "head" and "hair" still offer Morrowind's faces while a shaped person stands there, who does not show them (whole body, no error). The person has no idle animation.
+
+**Found, not touched:** the test `the_shipped_chargen_step_people_and_words_fit_together` (`mw_rpg_bevy`) is red since `claude/after` was merged: the races for the human (`e9eb72d84`) brought sliders of a new
+part, `proportions`, which "Shape further" does not offer. It needs `("proportions", "chargen-part-proportions")` in the step's `pages`, and words for the part and for its sliders.
+
+**Next** (design: `superfargoth/docs/specs/human-creator.md`):
+1. The part `proportions`, as above.
+2. `change_look`: the same screen over a flow of its own, and a way to it in a test level.
+3. The body in the world: whoever was shaped still walks around in Morrowind's body.
+
+CHANGELOG line, once the owner has seen it: "Character creation shows the person you shape (switch `character.human.enabled`, off)."

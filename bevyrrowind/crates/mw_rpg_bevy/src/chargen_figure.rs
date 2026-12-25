@@ -154,8 +154,7 @@ fn dress(
     characters: Res<Characters>,
     (time, rest): (Res<Time<Real>>, Res<BodyRest>),
     stats: Option<Res<MwStats>>,
-    human: Option<Res<HumanSettings>>,
-    mut humans: Query<&mut Human, With<ChargenFigure>>,
+    (human, mut humans): (Option<Res<HumanSettings>>, Query<&mut Human, With<ChargenFigure>>),
     mut screens: Query<(Entity, Ref<ChargenHost>, Option<&mut Shown>, Has<ChargenScreen>, Option<&ChargenWindowsScreen>)>,
     avatars: Query<&Character, With<PlayerAvatar>>,
 ) {
@@ -185,7 +184,7 @@ fn dress(
             shown = None;
         }
         // A window may have got its picture after the last pick, and the human its switch.
-        let new = (pictured && shown.is_none()) || (back && human.as_ref().is_some_and(|s| s.is_changed()));
+        let new = (pictured && shown.is_none()) || (back && human.as_ref().is_some_and(DetectChanges::is_changed));
         let picked = (host.is_changed() || new).then(|| host.draft().and_then(|i| i.person(&stats.db))).flatten();
         let person = if let Some(shown) = &mut shown {
             if let Some(picked) = picked {
@@ -271,16 +270,21 @@ pub(crate) fn rows<'a>(db: &'a RecordDb, shots: &[&str]) -> Vec<&'a FramingDef> 
     own.chain(of(RecordId::new(SLOT))).collect()
 }
 
+/// The shot of the first of [`rows`] whose bone the figure has.
+pub(crate) fn framed(db: &RecordDb, shots: &[&str], bone: impl Fn(&str) -> Option<Vec3>) -> Option<StageShot> {
+    rows(db, shots).into_iter().find_map(|f| shot_of(f, &bone))
+}
+
 /// A shaped person's joints.
 #[derive(SystemParam)]
-struct PersonJoints<'w, 's> {
+pub(crate) struct PersonJoints<'w, 's> {
     people: Query<'w, 's, (&'static GlobalTransform, &'static HumanBody)>,
     places: Query<'w, 's, &'static GlobalTransform>,
 }
 
 impl PersonJoints<'_, '_> {
     /// As [`BodyBones::find_on`].
-    fn find_on(&self, person: Entity, name: &str) -> Option<Vec3> {
+    pub(crate) fn find_on(&self, person: Entity, name: &str) -> Option<Vec3> {
         let (root, body) = self.people.get(person).ok()?;
         let joint = *body.joints().get(usize::from(body.model()?.joint(name)?))?;
         let at = root.affine().inverse().transform_point3(self.places.get(joint).ok()?.translation());
@@ -317,8 +321,7 @@ fn stage(
         }
         let shots: Vec<&str> = shots.iter().map(String::as_str).collect();
         let bone = |name: &str| bones.find_on(shown.figure, name).or_else(|| joints.find_on(shown.figure, name));
-        let found = rows(db, &shots).into_iter().find_map(|f| shot_of(f, bone));
-        let Some(shot) = found.or(shown.shot) else { continue };
+        let Some(shot) = framed(db, &shots, bone).or(shown.shot) else { continue };
         let shot = shown.shot.filter(|l| settles(l, &shot, settings.shot_slack_m)).unwrap_or(shot);
         shown.shot = Some(shot);
         let lights = rules.as_ref().and_then(|r| r.0.light_set(LIGHTS)).unwrap_or_default();

@@ -1,6 +1,6 @@
 # Shaping a person in character creation
 
-Status 2026-12-25: the owner answered the page (way C); design below. Built: the data, the rules, the screen's rows, the host and the words ("Built so far"). Not built: the figure, so with `character.human.enabled` on the step is asked and kept, but the shape is not seen. The human itself is
+Status 2026-12-25: the owner answered the page (way C); design below. Built: the data, the rules, the screen's rows, the host and the words ("Built so far"). The figure too; nobody has seen it. The human itself is
 `parametric-human.md` (row `human-core`), its named sliders and presets the row `human-measures`. The screen it goes into: [`character-creation.md`](character-creation.md).
 
 ## Owner
@@ -76,9 +76,11 @@ a second person moves. Sliders and people are the records `sf.human.slider` and 
   for the windows; a character then keeps the shape they have. "How much" stands only while there is a second person: without one it would move nothing. Lists go round their ends. One press moves a slider by
   `ui.chargen.slider_step` (0.05 of its length, Guess).
 - The shipped step `person` after `sex` in `bevyrrowind/base/records/chargen.ron`, its words in `bevyrrowind.ftl`: `chargen-person-<id>`, `chargen-slider-<id>`. A test holds step, people, sliders and words together.
+- The figure (`mw_rpg_bevy/src/chargen_figure.rs`): a `Human` while the picks have a shape and the switch is on, else the character. Each kind is an entity of its own; the old one stays until the stage
+  has turned to the new one. `ShapeStep::model` and `worn` say who stands there and in what. The stage needed nothing: `sf_character_bevy` copies whatever stands under `OnStage`; `HumanPlugin` only runs
+  before it. Shots by joint name, `chargen_person_face` while that part is open.
 
 ## Next
 
-1. The rest of this design: the figure (`docs/briefs/after/human-creator.md`).
-2. `change_look` and a way to it in a test level.
-3. The body in the world: `human-core` with `human-rig`.
+1. `change_look` and a way to it in a test level.
+2. The body in the world: `human-core` with `human-rig`.

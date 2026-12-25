@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::RunSystemOnce;
 use bevy_math::CompassOctant::{self, East, South, West};
 use bevy::prelude::{Assets, Mesh, StandardMaterial, Transform, TransformPlugin};
 use sf_character_bevy::Character;
@@ -15,7 +16,7 @@ use sf_ui_screens::{ChargenPart, ChargenScreen};
 use super::*;
 use crate::chargen::{NEW_GAME_FLOW, PlayerIdentity};
 use crate::chargen_screen::looks_tests::{app_over, db, flow_file, names, open_screen, send, tab};
-use crate::chargen_figure::ChargenFigure;
+use crate::chargen_figure::{ChargenFigure, PersonJoints, framed};
 use crate::chargen_screen::{ChargenConfirmed, ChargenHost, OpenChargen};
 
 const PEOPLE: &str = r#"[
@@ -384,5 +385,38 @@ fn chargen_the_figure_of_a_person_is_turned_and_framed() {
     app.update();
     let wanted = bevy_math::Quat::from_rotation_y(sf_ui::turn::angle(900.0));
     assert!(at(&app).angle_between(wanted) < 1e-3 && straight.angle_between(wanted) > 0.1);
-    println!("parts: {}", app.world().get::<sf_ui_screens::ChargenScreenParts>(screen).is_some());
+
+    // The shipped shots, wherever the person stands.
+    let mut db = RecordDb::new();
+    sf_ui_inventory::register_kinds(&mut db).unwrap();
+    let source = db.add_source("shots", &[]);
+    // Its patches of the framework's records have nothing to patch here.
+    apply_record_file(&mut db, source, &mw_base::GAME.text("records/inventory.ron"), RecordFormat::Ron).unwrap();
+    app.world_mut().get_mut::<Transform>(person).unwrap().translation = bevy_math::Vec3::new(5.0, -2.0, 3.0);
+    app.update();
+    let head = app.world().get::<HumanBody>(person).unwrap().model().unwrap().joint("head").unwrap();
+    let head = app.world().get::<HumanBody>(person).unwrap().joints()[usize::from(head)];
+    let head = app.world().get::<bevy_transform::components::GlobalTransform>(head).unwrap().translation().y + 2.0;
+    let shots = move |joints: PersonJoints| {
+        let shot = |shots: &[&str]| framed(&db, shots, |name| joints.find_on(person, name)).expect("a picture");
+        [shot(&["person"]), shot(&["head"]), shot(&["person_body", "person"]), shot(&["person_face", "person"])]
+    };
+    let [whole, head_step, body_part, face_part] = app.world_mut().run_system_once(shots).unwrap();
+    assert_eq!((head_step, body_part), (whole, whole), "a bone only the game's bodies have");
+    assert!((face_part.shown.y - head).abs() < 1e-3 && face_part.shown.x.abs() < 1e-3, "{face_part:?} for a head at {head}");
+    assert!(face_part.eye.z < whole.eye.z, "closer");
+}
+
+/// The shipped step's person has a model, and what they wear fits it.
+#[test]
+fn chargen_the_shipped_person_wears_what_there_is_for_their_model() {
+    let mut app = creation(false, Some(true));
+    let screen = open_screen(&mut app, true);
+    let human = app.world().get::<ChargenHost>(screen).unwrap().human.clone();
+    assert_eq!(human.model, sf_human_bevy::MADE_UP, "until a real one is there");
+    let (library, model) = (sf_human_bevy::HumanLibrary::default(), sf_human_bevy::sf_human::sample::made_up());
+    assert!(!human.worn.is_empty());
+    for name in &human.worn {
+        assert!(library.wardrobe().garment(&model, name).is_some_and(|g| g.is_ok()), "{name}");
+    }
 }
