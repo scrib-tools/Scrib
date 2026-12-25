@@ -1,6 +1,7 @@
 //! Two of the sample in one process, over 127.0.0.1.
 
 use sf_action_bevy::ActionCharacter;
+use sf_anim_bevy::Animator;
 use sf_combat_bevy::Combatant;
 use sf_net::{MAX_PLAYERS, PlayerKey};
 use sf_net_bevy::{Person, Session};
@@ -88,6 +89,93 @@ fn two_walk_in_one_yard_and_who_comes_back_is_where_they_were() {
     assert!(ben.feet().distance(gone) < 0.15, "Ben is back at {}, was at {gone}", ben.feet());
 }
 
+impl Run {
+    /// A number the game told the model's graph.
+    fn graph_number(&self, model: Entity, name: &str) -> f32 {
+        let animator = self.app.world().get::<Animator>(model).expect("animated");
+        animator.instance.params.get(animator.asset.graph.param(name).expect("such a number"))[0]
+    }
+
+    /// Which clip's state it is in.
+    fn graph_state(&self, model: Entity) -> String {
+        let animator = self.app.world().get::<Animator>(model).expect("animated");
+        let node = animator.asset.graph.node("body").expect("the graph's states");
+        ["ground", "air", "water"][animator.instance.current_state(node).expect("a state")].to_owned()
+    }
+
+    /// The model the one other person wears.
+    fn their_model(&mut self) -> Option<Entity> {
+        let worn = self.worn();
+        let world = self.app.world();
+        worn.into_iter().find(|w| world.get::<ChildOf>(*w).is_some_and(|of| world.get::<Person>(of.parent()).is_some()))
+    }
+}
+
+/// `walker` walks, jumps and stops; `watcher` sees their legs do it.
+fn legs_follow(walker: &mut Run, watcher: &mut Run) {
+    let model = watcher.their_model().expect("dressed");
+    let still = |walker: &mut Run, watcher: &mut Run| {
+        let (mut least, mut most) = (f32::MAX, f32::MIN);
+        for _ in 0..60 {
+            both(walker, watcher, 1);
+            let apart = watcher.apart(model);
+            (least, most) = (least.min(apart), most.max(apart));
+            assert_eq!((watcher.graph_state(model).as_str(), watcher.graph_number(model, "air")), ("ground", 0.0));
+        }
+        (most - least, watcher.graph_number(model, "speed"))
+    };
+    let (swing, speed) = still(walker, watcher);
+    assert!(swing < 0.05 && speed < 0.05, "at rest: {swing} m, {speed} m/s");
+
+    walker.key(KeyCode::KeyW, true);
+    both(walker, watcher, 40);
+    let from = walker.feet();
+    let (swing, speed) = still(walker, watcher);
+    let own = from.distance(walker.feet());
+    assert!(swing > 0.5 && (speed - own).abs() < 0.15 * own, "they go {own} m/s, seen: {swing} m, {speed} m/s");
+
+    walker.key(KeyCode::Space, true);
+    let mut flew = false;
+    for _ in 0..60 {
+        both(walker, watcher, 1);
+        flew |= watcher.graph_state(model) == "air";
+    }
+    assert!(flew, "no jump seen");
+    walker.key(KeyCode::Space, false);
+    walker.key(KeyCode::KeyW, false);
+    both(walker, watcher, 90);
+    let (swing, speed) = still(walker, watcher);
+    assert!(swing < 0.05 && speed < 0.05, "at rest again: {swing} m, {speed} m/s");
+}
+
+/// On the host the other's body moves them, on the guest the host's poses do.
+#[test]
+fn each_sees_the_other_walk_jump_and_stand_as_a_body() {
+    let port = free_port();
+    let open = |meeting, name: &str, key| {
+        let content = Content::load("together").expect("the level loads");
+        let together = Together::new(&content, meeting, name, PlayerKey(key)).expect("a level");
+        Run::built(content, None, false, |app| {
+            bodies::drawn(app);
+            app.add_plugins(together);
+        })
+    };
+    let mut ann = open(Meeting::Host(port), "Ann", 1);
+    let mut ben = open(Meeting::Join(format!("127.0.0.1:{port}")), "Ben", 2);
+    let begun = std::time::Instant::now();
+    while ann.their_model().is_none() || ben.their_model().is_none() {
+        assert!(begun.elapsed() < Duration::from_secs(120), "nobody was dressed");
+        std::thread::sleep(Duration::from_millis(20));
+        both(&mut ann, &mut ben, 1);
+    }
+    both(&mut ann, &mut ben, 90);
+    legs_follow(&mut ben, &mut ann);
+    legs_follow(&mut ann, &mut ben);
+
+    drop(ben);
+    ann.frames(5);
+    assert_eq!(ann.worn().len(), 1, "who leaves takes their body along");
+}
 
 /// A screen takes the keys and the click, not the time: the others go on.
 #[test]

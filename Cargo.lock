@@ -5625,6 +5625,7 @@ dependencies = [
  "sf_scatter_bevy",
  "sf_scenekit_bevy",
  "sf_shore",
+ "sf_skin_bevy",
  "sf_sky_bevy",
  "sf_stage_bevy",
  "sf_stats_bevy",
@@ -5887,6 +5888,7 @@ dependencies = [
  "sf_script_bevy",
  "sf_shore",
  "sf_shore_host_bevy",
+ "sf_skin_bevy",
  "sf_sky_bevy",
  "sf_stats_bevy",
  "sf_surface_bevy",
@@ -5948,6 +5950,7 @@ dependencies = [
  "sf_human_bevy",
  "sf_mods",
  "sf_records",
+ "sf_skin_bevy",
  "sf_sky_bevy",
  "sf_tunables_bevy",
  "sf_vfs",
@@ -11242,6 +11245,7 @@ dependencies = [
  "sf_tunables_bevy",
  "thiserror 2.0.21",
  "wesl",
+ "wgpu",
  "workspace-hack",
 ]
 
