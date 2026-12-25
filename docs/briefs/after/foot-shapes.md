@@ -1,31 +1,33 @@
-**For the owner:** nothing to look at yet. The ground can now hold sharp prints with toes and treads, but no foot in the game leaves one until the next slice; then the scene is `level-foot-shapes` and the switch `surface.prints.enabled`.
+**For the owner:** no scene to look at yet. In the real game, where snow lies, the switch `surface.prints.enabled` (off) now lets every walking character press its own foot: boot, bare foot, paw, claw or hoof, left and right. The scene `level-foot-shapes` comes next.
 
-Spec: `superfargoth/docs/specs/foot-shapes.md`. Branch `claude/after-foot-shapes`. Slices 1 and 2 are built, slice 3 is not started.
+Spec: `superfargoth/docs/specs/foot-shapes.md`. Branch `claude/after-foot-shapes`. Slices 1 and 2 are built; of slice 3 the files and the marks are built, the scene is not.
 
-## What works (tests run on Linux, 2026-12-25)
-- `sf_surface/src/print.rs`: record `sf.surface.print` (`PrintShape`), its picture, the CPU twin, the memory of prints. 10 tests green.
-- `sf_surface_bevy/src/prints.rs`, `prints.wgsl`: ring of 16 m at 1/64 m, tunables `surface.prints.enabled` (off), `.memory`, `.relief`, `.scale`, all live. The pass equals the CPU twin on lavapipe (ignored test
-  `the_gpu_ring_is_the_cpu_ring`; it runs the shader with full floats in place of the half floats the game uses).
-- Shading in `layer.wesl` (`surface_print_of`, `surface_print_cut`), mesh-view binding 58, uniform slots 25 and 26. The shaders link and validate per preset. The shading itself has only run as its CPU twin.
+## Built in slice 3
+- Shapes: `bevyrrowind/base/records/foot_prints/{boot,bare,paw,claw,hoof}.ron` (`sf.surface.print`). Rules: `records/foot_rules.ron` (`mw.foot.print`): worn boots or shoes first, then race; creatures by id, then by model file. Taken again from `LiveRecords`. One more shape or rule needs a file.
+- `mw_actors::foot_prints::rule_of` finds the rule; `mw_actors::equip::worn_boots` is shared with the footstep sounds. `mw_exterior_bevy/src/foot_shapes.rs` puts `FootShape { shape, size }` on the animator, again after a change of boots.
+- `trails.rs` `foot_stamps` writes a `PrintMark` beside the `TrailStamp`. Left: the foot's rest place on the rig has x > 0. It now reads the ground of the active worldspace, so a level with terrain (`land_draw: Terrain`) gets prints too.
 
-## Different from the spec, on purpose
-- A is not a plain 1: it is how much of the print the snow has not filled yet, so the oval underneath cannot show again before it is gone.
-- The game's snow is 0.45 m deep, so a 1 cm tread would have been invisible: what is left at the bottom counts as opaque from 2 cm (`PRINT_OPAQUE_M`), and the slope of a wall is capped at 2 (`PRINT_MAX_SLOPE`). Both are guesses about the look.
-- `PrintMark` carries the body's `scale` and the oval's `half_m`; the shape is a `RecordId`.
+## Tests run (Linux, 2026-12-25)
+- `mw_exterior_bevy` 12 passed (filters foot, trails::, boots, equip): a made-up walker with two legs and one with four press left and right marks of the shape their rule names; off, only ovals; every rule of the game's files names a shape that draws, and all five are used. Not run: the rest of the crate.
+- `mw_actors` 3 passed (the nearest rule counts), `mw_audio_bevy` with its `dev` feature 2 passed (the footstep class still follows the boots).
+- Clippy clean on the six touched crates. Not tested: that a saved file changes a walker's shape (the reload copies `item_surfaces.rs`), nor a change of boots on a living character.
 
-## Nobody has seen
-Any of it on a screen. No frame cost measured.
+## Next: the scene (nothing of it exists)
+1. Snow that lies: a level cannot ask for it yet. Add `snow: Option<f32>` to `sf_level::Level` (also the list in `sf_sample/src/foreign.rs`) and hold it: after `WeatherSystems::Evaluate`, when a cell differs, call `sf_weather_bevy::surface_set(world, Channel::Snow, v, "all")`. It needs cells: give the level `climates` (`levels/foot-shapes.climates.ron`, as `weather-lab`), else it fails with "no cover cells". Snow melts within about 6 game hours if it is not held.
+2. `levels/foot-shapes.ron`: `land_draw: Terrain`, flat `land` (as `swash-lab.ron`), `surface_weather: true`, `weather: "clear"`. No terrain, no prints.
+3. Walkers with `path` (`PingPong`): `fargoth` with `common_shoes_01` (boot), `elone` with an outfit without shoes (bare), a Khajiit such as `ajira` (paw), an Argonian such as `huleeya` (claw), `guar`, `nix-hound`. Hoof: only Bloodmoon's boar has one; add `foot: Option<String>` to `sf_level::Actor`, a shape given by the level, so that the lane is never empty.
+4. Kit: switch `surface.prints.enabled`, sliders `.relief`, `.scale`. `scenes.ron` with `--set surface.prints.enabled=true` and `spec:`; visual-check entry "awaiting owner".
+5. Test: the level's cell under each lane has snow > 0 and a mark there reaches `PrintFrame`. (Mark to ring: so far tested only in `sf_surface_bevy`.)
 
-## Next: slice 3, in this order
-1. Register the kind: `sf_surface::print::register_kinds(db)` in `mw_mods/src/lib.rs` near line 742. Fill `PrintShapes::set` at start and when `LiveRecords` changes: copy `mw_exterior_bevy/src/item_surfaces.rs`.
-2. `bevyrrowind/base/records/foot_prints.ron`: boot, bare foot, paw, claw, hoof, and rules (worn boots, race, creature) to a shape. A small adapter puts `FootShape(RecordId)` on the animator's entity.
-   Worn boots are already followed by `boots_footwear` in `mw_audio_bevy/src/lib.rs` (about line 330 to 370): use the same source.
-3. `foot_stamps` in `mw_exterior_bevy/src/trails.rs`: write a `PrintMark` beside the `TrailStamp`. A body faces +Z, so its right is -X: `left = model.x > 0`. Check it against a rig.
-4. The level, its kit, the `scenes.ron` entry with the switch on and a panel (switch, relief, size), the visual-check entry.
+## Unproven
+- Nobody has seen a print. No frame cost measured. Which creatures' rigs have legs with contact curves is only known on the laptop; without legs there are no prints, as before.
+- Sizes of creatures' feet, and the shapes, are guesses. The model names come from the owner's files (`docs/research/realdata/3-clips.md` section 5).
 
-## Lines for the ROADMAP and bugs
-- ROADMAP: foot shapes: slices 1 and 2 built behind `surface.prints.enabled` (off), slice 3 (who leaves which print, scene) open.
-- Bugs: none found.
+## Lines to add
+- CHANGELOG: "Characters press the print of their own foot in snow and ash (`surface.prints.enabled`, off)."
+- ROADMAP: foot shapes: slice 3 has files and marks, the scene is open.
 
 ## For the laptop
-Nothing to run yet. After slice 3: `bash bevyrrowind/tools/owner_launch.sh scene level-foot-shapes`, then `ab surface.prints.enabled false,true` in the console for the cost.
+- `bash bevyrrowind/tools/owner_launch.sh view "Skaal Village" --set surface.prints.enabled=true`, console `surface set snow 1`, walk. Do guars, wolves and boars leave prints, with the toes forward?
+- The record id of Bloodmoon's Tusked Bristleback (model `mount`).
+- Cost: `ab surface.prints.enabled false,true` in the console.

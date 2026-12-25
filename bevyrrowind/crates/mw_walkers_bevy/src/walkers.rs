@@ -1272,6 +1272,24 @@ pub fn add_body_tunables(app: &mut App) {
     let _ = app.add_tunable(&BODY_LEAN_SCALE).bind_resource(|b: &mut AnimBody, v| b.0.lean_scale = v);
 }
 
+/// The switches a graph file may name (`anim.gait.new_loops`; bound by `SfAnimPlugin`), for the game catalog.
+pub const SWITCH_TUNABLES: &[&dyn AnyDef] = sf_anim_bevy::SWITCH_TUNABLES;
+
+/// The tunables of [`add_step_tunables`].
+pub const STEP_TUNABLES: &[&dyn AnyDef] = sf_anim_bevy::STEP_TUNABLES;
+
+/// Binds the settle steps' tunables (`anim.steps.*`) to every animated character's graph updates (the player's too).
+pub fn add_step_tunables(app: &mut App) {
+    use sf_anim_bevy::AnimSteps;
+    use sf_anim_graph::foot_steps::{STEPS_HEIGHT, STEPS_HEIGHT_MAX, STEPS_MIN, STEPS_ON, STEPS_TIME};
+    app.init_resource::<AnimSteps>();
+    let _ = app.add_tunable(&STEPS_ON).bind_resource(|s: &mut AnimSteps, v| s.0.on = v);
+    let _ = app.add_tunable(&STEPS_MIN).bind_resource(|s: &mut AnimSteps, v| s.0.min = v);
+    let _ = app.add_tunable(&STEPS_TIME).bind_resource(|s: &mut AnimSteps, v| s.0.time = v);
+    let _ = app.add_tunable(&STEPS_HEIGHT).bind_resource(|s: &mut AnimSteps, v| s.0.height = v);
+    let _ = app.add_tunable(&STEPS_HEIGHT_MAX).bind_resource(|s: &mut AnimSteps, v| s.0.height_max = v);
+}
+
 /// The tunables of [`add_join_tunables`].
 pub const JOIN_TUNABLES: &[&dyn AnyDef] = sf_anim_bevy::JOIN_TUNABLES;
 
@@ -1352,6 +1370,7 @@ pub fn add(app: &mut App, db: Arc<RecordDb>, store: Store, manifest: Manifest, p
     add_turn_tunables(app);
     add_foot_tunables(app);
     add_body_tunables(app);
+    add_step_tunables(app);
     add_join_tunables(app);
     app.insert_resource(GroundOnPhysics(physics))
         .insert_resource(ControllerSettings {

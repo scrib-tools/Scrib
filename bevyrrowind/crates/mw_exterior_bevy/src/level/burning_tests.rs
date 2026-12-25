@@ -38,7 +38,7 @@ fn everything_the_level_names_stands_and_can_go_either_way() {
     let level = level();
     let mut app = show(&level);
     let places: usize = level.standing.iter().map(|s| s.places().count()).sum();
-    assert_eq!(places, 108, "what FX-2 says the log says");
+    assert_eq!(places, 110, "what FX-2 says the log says");
     let world = app.world_mut();
     let emitters: Vec<ParticleEmitter> = world.query::<&ParticleEmitter>().iter(world).cloned().collect();
     let by_name = world.query::<&StandingFx>().iter(world).filter(|s| matches!(s.effect, FxSource::Record(_))).count();

@@ -6,7 +6,7 @@
 use glam::{DVec2, DVec3, Vec3};
 use serde::{Deserialize, Serialize};
 
-use crate::{Material, MeshData, Scatter};
+use crate::{Descent, Material, MeshData, Scatter, descent};
 
 /// The ground falls away from a rock's rim by this share of its height, so the rim is buried on a slope too.
 const RIM: f64 = 0.35; // tunables: const (maths: the shape of a half-buried stone)
@@ -120,6 +120,9 @@ pub struct CoursePoint {
     pub at: DVec2,
     pub bed: f64,
     pub half: f64,
+    /// How the bed goes down from here to the next point.
+    #[serde(default)]
+    pub down: Descent,
 }
 
 /// A stone standing on the land.
@@ -216,7 +219,7 @@ impl LandShape {
                     .map(|w| {
                         let along = w[1].at - w[0].at;
                         let t = ((p - w[0].at).dot(along) / along.length_squared().max(1e-12)).clamp(0.0, 1.0);
-                        (p.distance(w[0].at + along * t), w[0].bed + (w[1].bed - w[0].bed) * t, w[0].half + (w[1].half - w[0].half) * t)
+                        (p.distance(w[0].at + along * t), w[0].down.bed(w[0].bed, w[1].bed, along.length(), t), w[0].half + (w[1].half - w[0].half) * t)
                     })
                     .min_by(|a, b| a.0.total_cmp(&b.0));
                 match nearest {
@@ -241,6 +244,9 @@ impl LandShape {
         }
         if self.layer().is_some_and(|l| l.trim().is_empty()) {
             return Some(format!("{self:?}: empty layer name"));
+        }
+        if let Self::Course { points, .. } = self {
+            return descent::problem(points).map(|p| format!("{self:?}: {p}"));
         }
         None
     }

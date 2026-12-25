@@ -161,3 +161,8 @@ strength 0.40)`, sanity shot `shots/p9/hit.png` at the hit; the flinch itself ne
   or a bounced bottle hit you and bounce off, never pass through you? (4) Carrying a bottle, or a basket you stood on, are
   you never pushed or sunk into the floor (if you sink: first or third person, view or body)?
 - Status: awaiting owner (physics-pass, 2026-11-29).
+
+### PH-STUMBLE: pushed people catch themselves (`owner_launch.sh scene level-stumble-lab`; superfargoth/docs/specs/stumble.md)
+- Kind: test scene `level-stumble-lab`, noon. The switch "People catch themselves with steps" is on; it is on the panel (Insert).
+- Look for: left to right 15, 50, 80, 125, 200 N s: gives way, steps, more steps, stumbles, falls and gets up. Off: as before.
+- Reachable: `sf_physics_bevy` `stumble::tests`; `mw_walkers_bevy` `physics_tests` for the game's side.

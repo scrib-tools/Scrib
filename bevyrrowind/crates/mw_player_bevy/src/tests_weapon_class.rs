@@ -36,7 +36,7 @@ pub(crate) fn hold(app: &mut App, player: Entity, item: &str) -> Entity {
 }
 
 /// `avatar` holds `item` from now on.
-fn give(app: &mut App, avatar: Entity, item: &str) {
+pub(crate) fn give(app: &mut App, avatar: Entity, item: &str) {
     let held = HeldItem { item: RecordId::new(item), model: sf_vfs::VfsPath::new("a.nif").unwrap(), hand: Hand::Main, drawn: None, sheathed: None, light: None };
     let mut c = app.world_mut().get_mut::<Character>(avatar).unwrap();
     let Character::Record { state, .. } = &mut *c else { panic!("a record character") };

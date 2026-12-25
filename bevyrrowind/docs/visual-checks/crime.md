@@ -18,3 +18,11 @@ Open checks for crime, law, stolen goods, locks and traps (crime lane, ROADMAP 2
 - Ask (yes/no): (1) With the bounty, does the guard greet you with Pay Gold / Go to Jail / Resist Arrest? (2) After Pay Gold, is your gold lower and does the guard then greet you normally? (3) After Go to Jail and Goodbye, does the screen fade to a prison, a day pass, and you stand released inside it, greeted normally by guards after? (4) With a Balmora bounty, does a Sadrith Mora guard greet you normally while a Balmora guard arrests you again?
 - Known, not part of this check: no guard warns or comes to you yet (the NPC side's pursuit); "Resist Arrest." starts combat, which is not this lane's; no screen lists your bounty or its causes yet (LW17's rows wait for the UI).
 - Status: **PASS 2026-12-01** (owner, exe main 7406906a): (1) Pay / Jail / Resist offered; (2) gold lower, greeted normally after; (3) fade to the prison, a day passes, released, greeted normally; (4) a Sadrith Mora guard greets normally while a Balmora guard arrests again.
+
+### LW-10: A break-in from start to end (`bevyrrowind scene level-break-in`, 22:00, clear; superfargoth crime.md, crime-locks.md)
+- Kind: synthetic level, player mode (F11), controls on the panel (Insert). Never run: built in a session without the game's files.
+- Reachable (headless): `mw_exterior_bevy` `level::break_in_tests` (owners, lock, jail, evidence chest, panel); `mw_crime_bevy` `given::tests` (they reach the crime host). The steps themselves: `mw_crime_bevy` `tests_locks`, `tests_takes`, `tests_witness`, `tests_arrest`, `tests_jail`; the walk: `sf_crime_bevy` `tests_walk_report`.
+- Do: sneak round the crates and behind the house, pick the chest, take the cuirass. Then take the sword from the counter in front of the trader and wait. Pay once, go to jail once, resist once.
+- Log: `crime: offence ...`, `crime: assessed ... saw [..]`, `crime: report .. is ..`, `crime: arrest ...`, `crime: jail ...`.
+- Ask (yes/no): (1) Behind the house, does nobody notice? (2) At the counter, does somebody walk to the guard, and does he come? (3) Do paying and jail both end it, the stolen things gone? (4) Is anything in the way from one step to the next?
+- Status: awaiting owner.

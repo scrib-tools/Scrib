@@ -31,14 +31,17 @@ is an event and an `info!` line.
 - **Morrowind content** (`mw_audio`, Bevy-free): every `SOUN` is a bank entry and a one-variant positional cue
   (range bytes in metres via `fAudio*` GMSTs); `SNDG` creature cues `<creature>/<kind>`; door sounds; loop emitters
   from lights with a sound and the vanilla `PlayLoopSound3D` activator idiom (`loop_script`, a named scaffold until
-  the script runtime plays them); footsteps by boots weight class; a music folder's tracks via the VFS (`vfs_tracks`); NPC voices (`voice.rs`): INFO selection, idle chatter timing (quiet while a greeting is in progress),
+  the script runtime plays them); the word for the boots' weight class (`Footwear::word`); a music folder's tracks via the VFS (`vfs_tracks`); NPC voices (`voice.rs`): INFO selection, idle chatter timing (quiet while a greeting is in progress),
   lip-sync envelope. The greeting itself (when to say Hello, stop, turn) is the walkers'
   (`mw_walkers_bevy/src/greeting.rs`, MA4c2), not `voice.rs`.
 - **Game glue** (`mw_audio_bevy::add`, `lib.rs:84`, called at `mw_exterior_bevy/src/exterior.rs:288`): listener on the
   door-using camera; door open sound travels with the player through a load; `LoopEmitter` children spawned with the
-  cell's near level and unloaded with it (`emitter_census` logs counts); music (below); footsteps from clip
-  `SoundGen` text keys (graph `footstep` events; walkers and action bodies alike, found from the animator up to its `Footsteps`), else a `StrideTimer`; a swing door's open or close sound on each toggle
+  cell's near level and unloaded with it (`emitter_census` logs counts); music (below); a swing door's open or close sound on each toggle
   (`swing_door_sounds`, from the door shell's `DoorChanged`, IN33c3; travel doors: `door_sounds`).
+- **Steps** (`mw_audio_bevy/src/steps.rs`; `sf_audio/src/footsteps.rs` `StepRows`): the clips' `SoundGen` keys (graph `footstep` events; walkers and
+  action bodies alike, found from the animator up to its `Footsteps`), else a `StrideTimer`, play the rows of `sf.audio.step`
+  (`base/records/step_sounds.ron`): by event, ground and footwear, the best fit of each layer. `audio.step.enabled` (off): the ground (`water` for feet
+  in it, `InWater`), louder the faster, `land` after a fall, swimming strokes. Off: the footwear alone. Terrain has no surface word yet.
 - **A shooter's clips** (`mw_audio_bevy/src/clip_sounds.rs` `anim_sounds`): the `Sound: <id>` keys (`mw_anim::events::SOUND`) of a move's clip play on
   the body whose `Wielded` class shoots (`ArmedClass::shoots`): the pull and the release, as the clip has them. Each key once, whatever the clip's weight
   (it may still blend in); never those of the first-person arms, a walk or a melee class. An id without a cue is silent. While `combat.ranged.enabled`

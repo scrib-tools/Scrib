@@ -36,6 +36,8 @@ pub struct ParamDef {
     pub name: String,
     pub ty: ParamType,
     pub default: [f32; 2],
+    /// The yes-or-no tunable it follows ([`crate::asset::ParamSpec::switch`]).
+    pub switch: Option<String>,
 }
 
 /// A clip the graph plays: the product it is loaded from, plus the facts
@@ -687,7 +689,7 @@ pub const LEAN_COUNTER_MAX: usize = 8;
 
 const MAGIC: &[u8; 4] = b"SFAG";
 /// Version of the compiled graph format: raised with every change of a type in it (`format_tests.rs` fails otherwise).
-pub const GRAPH_FORMAT: u32 = 23;
+pub const GRAPH_FORMAT: u32 = 24;
 
 impl CompiledGraph {
     #[cfg(feature = "bake")]
