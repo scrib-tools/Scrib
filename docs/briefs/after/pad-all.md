@@ -28,4 +28,10 @@ two questions, **not answered yet**. Spec: `superfargoth/docs/specs/pad-typing.m
 clippy with all targets of `sf_ui`, `sf_ui_bevy`, `sf_ui_screens`, `mw_mods`, `mw_player_bevy`, `mw_rpg_bevy`, `mw_devtools_bevy`; the four censuses. Not run: the other tests of
 those game crates, `mw_exterior_bevy` `spellmaking_lab_tests` (its scene has one more flag), CI, hakari, deny. Nobody has seen the keyboard on a screen.
 
+**Third run (25 December, evening), repairs:** the keyboard is in the table of text sizes (`demo/sizes.rs` "typing"); it found the tenth letter of a row on a
+line of its own at some sizes, which pushed Done out of the window: letters stay in one row now. The creation's windows showed no line of buttons: they do
+("Select", and Back in the window's own word). Four of them and the list screen are in `STOCK`, so opening, moving, leaving and reaching every control by pad are
+tested. All 491 tests of `sf_ui_screens` and its clippy; the game's tests: see the commit that merges this. Nobody has seen it on a screen: look at character
+creation with a controller, the hints at the bottom.
+
 MERGED: `claude/after-pad-all`. Next: the owner's answer to the page, then Left, 1.
