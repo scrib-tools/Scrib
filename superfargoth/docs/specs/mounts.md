@@ -1,6 +1,6 @@
 # Mounts: get on an animal and ride it
 
-Status 2026-12-25: `sf_mount` (rules) and `sf_mount_bevy` (body, getting on and off, plain stand-in) built; no scene yet. Replaces section 8 of
+Status 2026-12-25: `sf_mount` (rules) and `sf_mount_bevy` (body, getting on and off, plain stand-in) built; scene `level-ride` (RIDE-1, awaiting owner). Replaces section 8 of
 [interaction-vehicles.md](interaction-vehicles.md) where they differ; decks and ships stay there and in [ships.md](ships.md).
 
 ## Industry comparison
@@ -51,7 +51,7 @@ Game Developer, Wikipedia. Nothing here is quoted from them. Open them first whe
 ## Slices
 
 1. `sf_mount`: the rules. **Built**, 7 tests.
-2. `ride-seat` + `ride-steer`: `sf_mount_bevy` **built**, 4 tests; open: the scene `level-ride` (hills, a ditch, a cliff, a wall), get on and off, ride; saved: a rider loads standing beside its mount, the mount where it stood.
+2. `ride-seat` + `ride-steer`: `sf_mount_bevy` **built**, 5 tests, and the scene `level-ride` (hills, a ditch, a cliff, a wall); open: saved: a rider loads standing beside its mount, the mount where it stood.
 3. The rider sits: pose, hands, feet by IK; the body leans with the ground from its front and hind feet.
 4. `ride-call`: whistle, it comes round obstacles (navmesh) and waits; follows a road.
 5. Legs that follow the ground, stamina, throwing the rider off (only if the owner picks C).

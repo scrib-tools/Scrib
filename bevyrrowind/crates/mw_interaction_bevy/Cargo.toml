@@ -70,6 +70,7 @@ sf_effects.workspace = true
 sf_interaction.workspace = true
 sf_interaction_bevy.workspace = true
 # `KinematicPlacements`: a swing door's body is kinematic.
+sf_mount_bevy.workspace = true
 sf_physics_bevy.workspace = true
 # The use keys and the list of verbs, from the keymap to a fixed tick's input.
 sf_player_bevy.workspace = true

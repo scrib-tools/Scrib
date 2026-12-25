@@ -119,7 +119,7 @@ fn a_new_player_buys_a_first_trip_in_the_whole_game() {
     let cli = Cli::try_parse_from(std::iter::once("bevyrrowind").chain(ARGS)).expect("the check's command line");
     let Some(Command::View { cell, flags, .. }) = cli.command else { panic!("view") };
     let (vfs, content) = super::load(&install, false).unwrap();
-    let vfs = flags.delight(&install, vfs).unwrap();
+    let vfs = flags.delight(&install, vfs, &content.db).unwrap();
     let (label, center) = super::exterior_place(&content.db, &cell).expect("the place");
     let options = super::exterior_start(&install, &vfs, content.db, (&label, center), flags).unwrap();
     let mut app = mw_exterior_bevy::exterior::build(std::sync::Arc::new(vfs), options, true).expect("the game builds");

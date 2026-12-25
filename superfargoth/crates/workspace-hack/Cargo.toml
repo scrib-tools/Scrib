@@ -81,6 +81,7 @@ event-listener = { version = "5" }
 event-listener-strategy = { version = "0.5" }
 fastrand = { version = "2" }
 fixedbitset = { version = "0.5" }
+flate2 = { version = "1", features = ["zlib-rs"] }
 foldhash = { version = "0.2", default-features = false, features = ["std"] }
 futures-core = { version = "0.3" }
 futures-lite = { version = "2" }

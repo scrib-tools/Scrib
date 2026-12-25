@@ -21,6 +21,8 @@ mod material;
 pub mod profile;
 
 #[cfg(test)]
+mod render_tests;
+#[cfg(test)]
 mod shader_tests;
 #[cfg(test)]
 mod tests;

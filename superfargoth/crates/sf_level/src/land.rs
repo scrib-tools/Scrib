@@ -16,6 +16,9 @@ const SQUARE: f64 = 2.8; // tunables: const (maths: as above)
 const ROCK_RINGS: u32 = 6; // tunables: const (maths: a greybox stone)
 const ROCK_SIDES: u32 = 18; // tunables: const (maths: as above)
 
+/// More squares of drawn ground than this is a slip of the pen, not a land: its mesh would only fill the memory.
+const MOST_CELLS: f64 = 16_777_216.0; // tunables: const (a limit of the format: 4096 by 4096)
+
 /// The land of a level; heights are world Y, places world (x, z), all metres.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -393,6 +396,10 @@ impl Land {
         let mut out: Vec<String> = self.shapes.iter().filter_map(LandShape::problem).collect();
         if !(self.at.is_finite() && positive(self.size.x) && positive(self.size.y) && self.height.is_finite() && positive(self.cell)) {
             out.push("needs a finite place and height, size and cell > 0".into());
+        }
+        let cells = (self.size / self.cell).ceil().max(DVec2::ONE);
+        if cells.x * cells.y > MOST_CELLS {
+            out.push(format!("size {} over cell {}: {MOST_CELLS} squares at most", self.size, self.cell));
         }
         if self.rough.is_some_and(|(up, wide)| !(up.is_finite() && positive(wide))) {
             out.push("rough needs a finite height and a width > 0".into());
