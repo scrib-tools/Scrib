@@ -8,7 +8,7 @@ use super::colours::colours;
 use super::likeness::{Likeness, source};
 use super::old::{Hit, Solid, bounds, nearest_shares};
 use super::picture::Eye;
-use super::{FaceRule, Marks, OldHead, OldHeadError, Place};
+use super::{FaceRule, FittedHead, Marks, OldHead, OldHeadError, Place};
 use crate::HumanModel;
 use crate::measures::fit::numbers;
 use crate::measures::ruler::spot;
@@ -23,10 +23,12 @@ pub enum FitError {
     Model(String),
     #[error("the fit found no answer: the old head and the rule do not go together")]
     NoAnswer,
+    #[error("the fitted head has {found} vertices, the model's {group:?} has {wanted}: it was made with another model")]
+    Fitted { group: String, wanted: usize, found: usize },
 }
 
 /// Turn, shift and size: 3 + 3 + 1 unknowns after the numbers.
-const PLACE: usize = 7;
+pub(super) const PLACE: usize = 7;
 
 /// Where the old head sits on the new one: `turn * p * size + shift`.
 #[derive(Clone, Copy, Debug)]
@@ -48,17 +50,20 @@ impl Seat {
 
 /// A place of the model that the numbers move.
 #[derive(Clone, Debug)]
-struct Moving {
-    rest: Vec3,
+pub(super) struct Moving {
+    pub(super) rest: Vec3,
     by: Vec<Vec3>,
 }
 
 impl Moving {
-    fn at(&self, z: &[f64]) -> Vec3 {
+    pub(super) fn at(&self, z: &[f64]) -> Vec3 {
         #[expect(clippy::cast_possible_truncation, reason = "a weight")]
         self.by.iter().zip(z).fold(self.rest, |p, (b, z)| p + *b * *z as f32)
     }
 }
+
+/// A place of the model, where it belongs on the old head, and how far that may be off (one standard deviation).
+pub(super) type Held = (Moving, Vec3, f32);
 
 /// A model made ready to be laid on any number of old heads.
 pub struct Fitter<'a> {
@@ -67,29 +72,29 @@ pub struct Fitter<'a> {
     pub(super) points: &'a BTreeMap<String, Point>,
     names: Vec<String>,
     /// The skin that is looked at.
-    skin: Vec<Moving>,
+    pub(super) skin: Vec<Moving>,
     /// Its share of the whole skin's surface.
-    areas: Vec<f32>,
+    pub(super) areas: Vec<f32>,
     /// The triangles around each, by places in `skin_all`.
     around: Vec<Vec<[usize; 3]>>,
     /// All skin vertices, for normals.
     skin_all: Vec<Moving>,
     /// Where a vertex of the model is among them.
-    place: HashMap<usize, usize>,
-    sample: Vec<usize>,
+    pub(super) place: HashMap<usize, usize>,
+    pub(super) sample: Vec<usize>,
     pub(super) triangles: Vec<[usize; 3]>,
     border: Vec<bool>,
 }
 
-struct System {
-    matrix: Vec<Vec<f64>>,
-    column: Vec<f64>,
+pub(super) struct System {
+    pub(super) matrix: Vec<Vec<f64>>,
+    pub(super) column: Vec<f64>,
     /// Twice the negative logarithm of how likely this is, without the prior.
-    cost: f64,
+    pub(super) cost: f64,
 }
 
 impl System {
-    fn new(size: usize) -> Self {
+    pub(super) fn new(size: usize) -> Self {
         Self { matrix: vec![vec![0.0; size]; size], column: vec![0.0; size], cost: 0.0 }
     }
 
@@ -101,13 +106,61 @@ impl System {
         }
         self.cost += weight * rest * rest;
     }
+
+    /// Holds the numbers with `prior`, fills the other half and solves; `None` without an answer.
+    pub(super) fn answer(&mut self, prior: f32) -> Option<Vec<f64>> {
+        let size = self.column.len();
+        for i in 0..size {
+            // Turn, shift and size are held by nothing but this when too little is seen.
+            self.matrix[i][i] += if i + PLACE < size { f64::from(prior) + 1e-6 } else { 1e-6 };
+            for j in 0..i {
+                self.matrix[j][i] = self.matrix[i][j];
+            }
+        }
+        let x = solve(&self.matrix, std::slice::from_ref(&self.column))?.pop()?;
+        x.iter().all(|v| v.is_finite()).then_some(x)
+    }
 }
 
-struct Try {
-    seat: Seat,
-    z: Vec<f64>,
-    cost: f64,
-    matrix: Vec<Vec<f64>>,
+/// Writes what a pair of places says into a [`System`].
+pub(super) struct Rows {
+    row: Vec<f64>,
+    numbers: usize,
+    middle: Vec3,
+}
+
+impl Rows {
+    pub(super) fn new(fitter: &Fitter) -> Self {
+        Self { row: vec![0.0; fitter.names.len() + PLACE], numbers: fitter.names.len(), middle: fitter.middle() }
+    }
+
+    fn add(&mut self, system: &mut System, m: &Moving, q: Vec3, along: Vec3, weight: f32) {
+        for (r, b) in self.row.iter_mut().zip(&m.by) {
+            *r = f64::from(b.dot(along));
+        }
+        let arm = q - self.middle;
+        let place = [arm.cross(along), along].map(|v| (-v).to_array());
+        for (r, v) in self.row[self.numbers..].iter_mut().zip(place.iter().flatten().chain([&-arm.dot(along)])) {
+            *r = f64::from(*v);
+        }
+        system.add(&self.row, f64::from(along.dot(q - m.rest)), f64::from(weight));
+    }
+
+    pub(super) fn held(&mut self, system: &mut System, held: &[Held], seat: Seat) {
+        for (m, at, sigma) in held {
+            for along in [Vec3::X, Vec3::Y, Vec3::Z] {
+                self.add(system, m, seat.to_new(*at), along, sigma.powi(-2));
+            }
+        }
+    }
+}
+
+pub(super) struct Try {
+    pub(super) seat: Seat,
+    pub(super) z: Vec<f64>,
+    pub(super) cost: f64,
+    /// Of the numbers and the place, with the prior in it.
+    pub(super) matrix: Vec<Vec<f64>>,
 }
 
 impl<'a> Fitter<'a> {
@@ -192,11 +245,14 @@ impl<'a> Fitter<'a> {
         };
         let tries = starts.into_iter().filter_map(|s| self.follow(&solid, &marks, s));
         let best = tries.min_by(|a, b| a.cost.total_cmp(&b.cost)).ok_or(FitError::NoAnswer)?;
+        self.told(old, &solid, best, source, notes)
+    }
 
+    /// What there is to say about an answer.
+    pub(super) fn told(&self, old: &OldHead, solid: &Solid, best: Try, source: String, mut notes: Vec<String>) -> Result<Likeness, FitError> {
         let place = self.skin_of(&best.z);
         // A snout can be had with a nose nobody has: what counts is the face that will be shown.
-        let farthest = f64::from(self.rule.farthest.max(0.0));
-        let shown = self.skin_of(&best.z.iter().map(|z| z.clamp(-farthest, farthest)).collect::<Vec<_>>());
+        let shown = self.skin_of(&self.inside(&best.z));
         let mut far: Vec<f32> = (0..solid.corners.len())
             .filter(|&c| !solid.open[c])
             .filter_map(|c| self.off(&shown, best.seat.to_new(solid.corners[c])))
@@ -212,19 +268,33 @@ impl<'a> Fitter<'a> {
         Ok(Likeness {
             source,
             numbers,
-            colours: colours(self, old, &solid, best.seat, &place, &best.z, &mut notes),
+            colours: colours(self, old, solid, best.seat, &place, &best.z, &mut notes),
             size: best.seat.size,
             sure: self.sure(best.matrix).ok_or(FitError::NoAnswer)?,
             error,
             fits,
+            farthest: self.rule.farthest,
+            gap: None,
             notes,
         })
+    }
+
+    /// The numbers as they will be shown.
+    pub(super) fn inside(&self, z: &[f64]) -> Vec<f64> {
+        let farthest = f64::from(self.rule.farthest.max(0.0));
+        z.iter().map(|z| z.clamp(-farthest, farthest)).collect()
     }
 
     /// Names a head, its points, the model and the rule: a [`Likeness`] made from them [is for it](Likeness::is_for).
     #[must_use]
     pub fn source(&self, old: &OldHead, marks: &Marks) -> String {
-        source(self, old, marks)
+        source(self, old, marks, None)
+    }
+
+    /// [`Self::source`], with a head fitted elsewhere when there is one.
+    #[must_use]
+    pub fn source_of(&self, old: &OldHead, marks: &Marks, fitted: Option<&FittedHead>) -> String {
+        source(self, old, marks, fitted)
     }
 
     /// The person's skin with these numbers, by places of [`Self::triangles`].
@@ -273,7 +343,7 @@ impl<'a> Fitter<'a> {
         self.named(name).map(|m| m.at(z))
     }
 
-    fn marks(&self, solid: &Solid, marks: &Marks, notes: &mut Vec<String>) -> Vec<(Moving, Vec3, f32)> {
+    pub(super) fn marks(&self, solid: &Solid, marks: &Marks, notes: &mut Vec<String>) -> Vec<Held> {
         let mut out = Vec::new();
         let mut views = HashMap::new();
         for mark in &marks.0 {
@@ -298,7 +368,7 @@ impl<'a> Fitter<'a> {
     }
 
     /// Starts without points: both heads upright, faces forward, tops and faces on one another.
-    fn seats(&self, solid: &Solid) -> Vec<Seat> {
+    pub(super) fn seats(&self, solid: &Solid) -> Vec<Seat> {
         let (low, high) = solid.bounds();
         let (new_low, new_high) = bounds(self.skin.iter().map(|m| m.rest));
         let wide = (new_high.x - new_low.x) / (high.x - low.x).max(f32::MIN_POSITIVE);
@@ -310,27 +380,14 @@ impl<'a> Fitter<'a> {
         self.rule.sizes.iter().map(seat).collect()
     }
 
-    fn follow(&self, solid: &Solid, marks: &[(Moving, Vec3, f32)], mut seat: Seat) -> Option<Try> {
+    fn follow(&self, solid: &Solid, marks: &[Held], mut seat: Seat) -> Option<Try> {
         let count = self.names.len();
         let mut z = vec![0.0; count];
         let mut last = None;
         for step in &self.rule.steps {
             for _ in 0..step.times {
                 let mut system = self.system(solid, marks, seat, &z, step.reach);
-                for i in 0..count {
-                    system.matrix[i][i] += f64::from(step.prior);
-                }
-                for i in 0..count + PLACE {
-                    // Turn, shift and size are held by nothing but this when too little is seen.
-                    system.matrix[i][i] += 1e-6;
-                    for j in 0..i {
-                        system.matrix[j][i] = system.matrix[i][j];
-                    }
-                }
-                let x = solve(&system.matrix, std::slice::from_ref(&system.column))?.pop()?;
-                if !x.iter().all(|v| v.is_finite()) {
-                    return None;
-                }
+                let x = system.answer(step.prior)?;
                 z.copy_from_slice(&x[..count]);
                 seat = self.moved(seat, &x[count..]);
                 last = Some(system);
@@ -347,7 +404,7 @@ impl<'a> Fitter<'a> {
     }
 
     #[expect(clippy::cast_possible_truncation, reason = "a small change of place")]
-    fn moved(&self, seat: Seat, x: &[f64]) -> Seat {
+    pub(super) fn moved(&self, seat: Seat, x: &[f64]) -> Seat {
         let v = |i: usize| Vec3::new(x[i] as f32, x[i + 1] as f32, x[i + 2] as f32);
         let turn = Quat::from_scaled_axis(v(0));
         // A size never turns inside out in one step.
@@ -356,27 +413,11 @@ impl<'a> Fitter<'a> {
         Seat { turn: (turn * seat.turn).normalize(), shift: turn * (seat.shift - middle) * size + middle + v(3), size: seat.size * size }
     }
 
-    fn system(&self, solid: &Solid, marks: &[(Moving, Vec3, f32)], seat: Seat, z: &[f64], reach: f32) -> System {
+    pub(super) fn system(&self, solid: &Solid, marks: &[Held], seat: Seat, z: &[f64], reach: f32) -> System {
         let count = self.names.len();
         let mut system = System::new(count + PLACE);
-        let middle = self.middle();
-        let mut row = vec![0.0; count + PLACE];
-        let mut add = |system: &mut System, m: &Moving, q: Vec3, along: Vec3, weight: f32| {
-            for (r, b) in row.iter_mut().zip(&m.by) {
-                *r = f64::from(b.dot(along));
-            }
-            let arm = q - middle;
-            let place = [arm.cross(along), along].map(|v| (-v).to_array());
-            for (r, v) in row[count..].iter_mut().zip(place.iter().flatten().chain([&-arm.dot(along)])) {
-                *r = f64::from(*v);
-            }
-            system.add(&row, f64::from(along.dot(q - m.rest)), f64::from(weight));
-        };
-        for (m, at, sigma) in marks {
-            for along in [Vec3::X, Vec3::Y, Vec3::Z] {
-                add(&mut system, m, seat.to_new(*at), along, sigma.powi(-2));
-            }
-        }
+        let mut rows = Rows::new(self);
+        rows.held(&mut system, marks, seat);
         let place = self.skin_of(z);
         let normals: Vec<Vec3> = self.around.iter().map(|ts| normal(ts, &place)).collect();
         #[expect(clippy::cast_precision_loss, reason = "a count of corners")]
@@ -391,9 +432,9 @@ impl<'a> Fitter<'a> {
                 return;
             }
             let weight = weight * near * near;
-            add(system, m, q, n, weight * (1.0 - self.rule.slide));
+            rows.add(system, m, q, n, weight * (1.0 - self.rule.slide));
             for along in [Vec3::X, Vec3::Y, Vec3::Z] {
-                add(system, m, q, along, weight * self.rule.slide);
+                rows.add(system, m, q, along, weight * self.rule.slide);
             }
         };
         for (i, m) in self.skin.iter().enumerate() {
@@ -471,7 +512,7 @@ fn normal(triangles: &[[usize; 3]], place: &[Vec3]) -> Vec3 {
     triangles.iter().map(one).sum::<Vec3>().normalize_or(Vec3::Y)
 }
 
-fn share_of(sorted: &[f32], part: usize, of: usize) -> f32 {
+pub(super) fn share_of(sorted: &[f32], part: usize, of: usize) -> f32 {
     sorted.get(sorted.len() * part / of).or(sorted.last()).copied().unwrap_or(f32::MAX)
 }
 
@@ -484,11 +525,11 @@ fn pixel(at: [f32; 2], pixels: u32) -> Option<usize> {
 /// The best turn, shift and size for the points (Horn 1987, the quaternion as the strongest direction of a 4 x 4 matrix). `None`: fewer than
 /// three, or all in a line.
 #[expect(clippy::many_single_char_names, reason = "Horn's own letters")]
-fn seat_of(marks: &[(Moving, Vec3, f32)]) -> Option<Seat> {
+pub(super) fn seat_of(marks: &[Held]) -> Option<Seat> {
     // tunables: const (maths: when the second spread is nothing beside the first, the points lie in a line)
     const LINE: f32 = 1e-4;
     let weight: f32 = marks.iter().map(|m| m.2.powi(-2)).sum();
-    let middle = |of: fn(&(Moving, Vec3, f32)) -> Vec3| marks.iter().map(|m| of(m) * m.2.powi(-2)).sum::<Vec3>() / weight;
+    let middle = |of: fn(&Held) -> Vec3| marks.iter().map(|m| of(m) * m.2.powi(-2)).sum::<Vec3>() / weight;
     let (new, old) = (middle(|m| m.0.rest), middle(|m| m.1));
     let mut s = Mat3::ZERO;
     let mut spread = 0.0;
