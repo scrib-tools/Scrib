@@ -15,6 +15,7 @@ use crate::facts::Conditions;
 use crate::settings::Limits;
 use crate::trigger::{Toward, When};
 use crate::words::{Words, compile};
+use crate::world::{REACTION_RECORD, ReactionData, STATE_RECORD, StateData};
 
 /// The record kind of [`EffectData`].
 pub const EFFECT_RECORD: &str = "sf.effects.effect";
@@ -197,14 +198,16 @@ pub struct SpellData {
     pub tags: Vec<Tag>,
 }
 
-/// Registers [`EFFECT_RECORD`], [`WORD_RECORD`] and [`SPELL_RECORD`].
+/// Registers [`EFFECT_RECORD`], [`WORD_RECORD`], [`SPELL_RECORD`], [`STATE_RECORD`] and [`REACTION_RECORD`].
 ///
 /// # Errors
 /// A kind of that name that is there already.
 pub fn register_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
     db.register_serde::<EffectData>(EFFECT_RECORD)?;
     db.register_serde::<WordData>(WORD_RECORD)?;
-    db.register_serde::<SpellData>(SPELL_RECORD)
+    db.register_serde::<SpellData>(SPELL_RECORD)?;
+    db.register_serde::<StateData>(STATE_RECORD)?;
+    db.register_serde::<ReactionData>(REACTION_RECORD)
 }
 
 /// A record that was left out, and why. Shown: kind, record, field and cure.

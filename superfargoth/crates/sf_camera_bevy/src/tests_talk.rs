@@ -11,7 +11,7 @@ const EYES: Vec3 = Vec3::new(0.0, 1.6, 0.0);
 /// The talk of a player whose feet are at `me` with someone `apart` metres before them, `turn` radians off the look.
 fn talk(me: Vec3, look: Look, apart: f32, turn: f32) -> CameraTalk {
     let to = Look::new(look.yaw + turn, 0.0).forward() * apart;
-    CameraTalk { mine: WorldPos::ORIGIN.offset(me + EYES), theirs: WorldPos::ORIGIN.offset(me + to + EYES) }
+    CameraTalk { mine: WorldPos::ORIGIN.offset(me + EYES), theirs: WorldPos::ORIGIN.offset(me + to + EYES), at: 0.0 }
 }
 
 /// How far off the picture's middle they are, radians.
@@ -74,5 +74,26 @@ fn switched_off_or_too_far_away_nothing_moves() {
         app.world_mut().entity_mut(camera).insert(t);
         run(&mut app, 60);
         assert_eq!((before.eye, before.rotation.to_euler(EulerRot::YXZ)), (pose(&app, camera).eye, pose(&app, camera).rotation.to_euler(EulerRot::YXZ)), "on {on}, {apart} m");
+    }
+}
+
+/// `at` of the picture's width, in either view: left of the middle is left on the screen.
+#[test]
+fn they_stand_where_the_talk_wants_them() {
+    for view in [ViewChoice::ThirdPerson, ViewChoice::FirstPerson] {
+        for at in [-0.4_f32, 0.0, 0.4] {
+            let mut app = app(60);
+            let (player, camera) = spawn_at(&mut app, "open");
+            camera_mut(&mut app, camera).set_view(view);
+            run(&mut app, 120);
+            let look = camera_mut(&mut app, camera).look();
+            let t = CameraTalk { at, ..talk(root(&app, player), look, 1.5, 0.5) };
+            app.world_mut().entity_mut(camera).insert(t);
+            run(&mut app, 120);
+            let (seen, cam) = (pose(&app, camera), camera_mut(&mut app, camera));
+            let half = (0.5 * cam.settings.fov_world.to_radians()).tan() * cam.aspect;
+            let to = seen.rotation.inverse() * seen.eye.delta_f32(look_point(t.theirs, &TalkParams::default()));
+            assert!((to.x / -to.z / half - at).abs() < 0.03, "{view:?} {at}: {}", to.x / -to.z / half);
+        }
     }
 }

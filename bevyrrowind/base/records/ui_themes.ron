@@ -6,7 +6,7 @@
   define(kind: "ui.theme", id: "morrowind", value: (
     name: "theme-morrowind", stylesheet: "ui/themes/morrowind/theme.css", fonts: { "body": ["Mystic Cards"] }, shows_focus: true,
   )),
-  // The game's look (superfargoth/docs/specs/ui-style.md). No small picture enlarged: plates, thin lines and drawn pages. `sheets`
+  // Black, white and thin lines (superfargoth/docs/specs/ui-style.md). No small picture enlarged: plates, thin lines and drawn pages. `sheets`
   // come after `stylesheet`, in this order: the shared parts, then one file per screen.
   define(kind: "ui.theme", id: "quiet", value: (
     name: "theme-quiet", stylesheet: "ui/themes/quiet/theme.css", based_on: "morrowind", shows_focus: true, styles_loading: true,
@@ -25,5 +25,10 @@
       "ui/themes/quiet/magic.css",
       "ui/themes/quiet/hud.css",
     ],
+  )),
+  // The game's look: `quiet` in Morrowind's colours and frames (bevyrrowind/docs/specs/ui-golden.md). `frames.css` is made at start from the data's pictures.
+  define(kind: "ui.theme", id: "golden", value: (
+    name: "theme-golden", stylesheet: "ui/themes/golden/theme.css", based_on: "quiet", shows_focus: true, styles_loading: true,
+    sheets: ["ui/themes/golden/frames.css"],
   )),
 ]
