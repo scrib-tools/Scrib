@@ -141,7 +141,7 @@ pub use caustics_below::{CausticsBody, UnderwaterCaustics, UnderwaterCausticsUni
 pub use shafts::{ShaftsBody, ShaftsFrame, ShaftsHistory, ShaftsStep, ShaftsUniform, WaterShaftsSettings, SHAFTS, SHAFTS_TILES, SHAFTS_TUNABLES, ULTRA_SLICES, WATER_SHAFTS, WATER_SHAFTS_HISTORY, WATER_SHAFTS_SLICES};
 pub use lens::{LensUniform, WaterLens, WaterLensSettings, LENS, WATER_LENS};
 pub use medium::{
-    post_on, sky_occluded, soft_line_on, surface_light, view_medium_texels, MediumCue, UnderwaterUniform, WaterBelow, BELOW, TRANSLUCENT_FOG, WATER_BELOW, WATER_TRANSLUCENT_FOG, WaterMedium, WaterMediumCue, WaterMediumSettings, WaterMediumUniform, WaterMediums, WaterWaveHeight, LINE_FLAT, LINE_GRID, LINE_WHOLE, NO_WATER_DEPTH_M,
+    eye_medium, post_on, sky_occluded, soft_line_on, surface_light, view_medium_texels, MediumCue, UnderwaterUniform, WaterBelow, BELOW, TRANSLUCENT_FOG, WATER_BELOW, WATER_TRANSLUCENT_FOG, WaterMedium, WaterMediumCue, WaterMediumSettings, WaterMediumUniform, WaterMediums, WaterWaveHeight, LINE_FLAT, LINE_GRID, LINE_WHOLE, NO_WATER_DEPTH_M,
     UNDERWATER, WATERLINE, WATER_MEDIUM_HYSTERESIS_M, WATER_UNDERWATER, WATER_UNDERWATER_KD_SCALE, WATER_UNDERWATER_SKY_FILL, WATER_WATERLINE, WATER_WATERLINE_SOFT, WATERLINE_SOFT,
 };
 

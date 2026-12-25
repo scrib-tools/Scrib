@@ -43,13 +43,19 @@ archive in, sees it in the list, switches it on, is told in plain words what doe
   the limit is an error; nothing of it stays. `is_archive(name)`, and which kinds are known but not read.
 - `add_mods` takes a folder or an archive; an archive becomes a folder of its own name, whole or not at all.
 - `ModManifest::choice`: a part of a download that is off until the player wants it.
+- `ModManifest::names`: what a player knows a needed mod by (a file's name). `ModRow::absent` names those that are not installed, apart from those that are only off.
 - `IssueKind::NotUsed { what, files }`: files of a mod that this game does nothing with. A warning, beside the mod in the list; never a refusal.
 
 **Morrowind (`mw_mods/src/folder.rs`)**
 - Way down: the folder, its `Data Files`, or the one folder in it, as deep as that goes.
 - Parts: two or more folders that each hold data, or numbered ones (`00 Core`). By name; the first is on, the others are choices and load after those before them.
   A part's root is its own folder, so the rest of the pipeline sees an ordinary mod.
+- Parts in parts, named with the folders above them (`02 Options/01 Snow`): in a plain folder those that are a choice (several, or numbered); beside data only
+  numbered ones. All of it in one folder alone is that folder's own, so a folder of downloads is not taken for a mod.
+- `.omwaddon` is a content file. OpenMW's editor writes version 1.3 and no format mark ([writer](https://gitlab.com/OpenMW/openmw/-/blob/master/apps/opencs/model/doc/savingstages.cpp),
+  [header](https://gitlab.com/OpenMW/openmw/-/blob/master/components/esm3/loadtes3.cpp)); the three of OpenMW's [example suite](https://gitlab.com/OpenMW/example-suite) were read
+  on 25 December 2026, no record left out. Beside an `.esp` or `.esm` it starts off: decided by the agents, owner to confirm.
 - The same content file in two parts: the second's id has the part's name behind it, and the two refuse to run together.
-- Not used, and said: MWSE (`MWSE/`), MGE XE (`mge3/`, `distantland/`), OpenMW's scripts and content files (`*.omwscripts`, `*.omwaddon`).
+- Not used, and said: MWSE (`MWSE/`), MGE XE (`mge3/`, `distantland/`), OpenMW's scripts (`*.omwscripts`).
 
-**Limits:** guided installers (`fomod`) are not run: their folders are offered as parts when they look like data. A part in a part is not looked for.
+**Limits:** guided installers (`fomod`) are not run: their folders are offered as parts when they look like data. Two content files in one part that exclude each other are both offered; nothing says that only one may be on.
