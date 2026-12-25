@@ -35,6 +35,7 @@ pub struct EffectDef {
 /// One kind of particle of an effect: how it is born, moves and looks.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[allow(clippy::struct_excessive_bools)] // words of the file
 pub struct EmitterDef {
     pub spawn: Spawn,
     #[serde(default)]
