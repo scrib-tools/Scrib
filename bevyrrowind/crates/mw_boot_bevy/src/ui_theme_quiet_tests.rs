@@ -195,6 +195,16 @@ fn no_mark_stays_on_a_row_the_focus_and_the_choice_have_left() {
             focus(&mut app, None);
             settle(&mut app);
             assert_eq!(look(&app, first), plain, "{theme}, {kind}: the first focus left it");
+            // The focus only passes over it, on the first frame it is drawn or later.
+            for wait in 0..4 {
+                let passed = part(&mut app, root, kind, true);
+                (0..wait).for_each(|_| app.update());
+                focus(&mut app, Some(passed));
+                app.update();
+                focus(&mut app, None);
+                settle(&mut app);
+                assert_eq!(look(&app, passed), plain, "{theme}, {kind}: the focus passed over it after {wait} frames");
+            }
         }
     }
 }
