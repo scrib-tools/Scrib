@@ -30,6 +30,12 @@ Counts: call sites in the original, `scripting-adapter.md` "The corpus"; "?" = n
 2. `quest-effects`: compare `effects-adapter.md` with `mw_effects`; `GetEffect`, `Cast`, catching a disease, `AddToLev*`.
 3. `quest-factions`: `ModFactionReaction` with its save section. 4. `quest-host`.
 
+## Tests, 2026-12-25 14:40 (all of `mw_script`, `mw_rpg`, `mw_rpg_bevy`)
+Seven red in `mw_rpg_bevy`, none from this lane, left to their lanes:
+- `screens` (talk, 6ba597a6f turned Disposition and the layouts on): the five `standing_tests` still say "off in the game",
+  `player_options::the_item_size_option_reaches_the_grid` stops at `ui.dialogue.layout`.
+- the words of the map: `map_ui_tests.rs:188` waits for the old sentence of a map that is not drawn.
+
 ## For the laptop
 `cargo test -p mw_script --test real_install vanilla_corpus_interpreter_coverage -- --ignored --nocapture`: which missing functions the
 real data uses, by count (last: 62.8 % of call sites on 2026-11-25). Paste the "top unbound" list here.
