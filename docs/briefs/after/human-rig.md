@@ -32,3 +32,6 @@ not measured. CI never ran.
 3. Then `claude/after-parkour`: nothing newer than its handoff.
 
 Lines to add. CHANGELOG: "The ready-made human plays the clips a game has, whatever its proportions (`sf_human::rig`, `sf_anim::Proportions`)."
+
+MERGED: claude/after-human-rig into claude/after. After the merge: tests of `sf_human` (23) and clippy of `sf_human`, `sf_anim_bevy` green; the 17 tests of
+`sf_anim_bevy` and clippy of `sf_anim` ran just before it.
