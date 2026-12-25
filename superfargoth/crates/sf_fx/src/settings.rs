@@ -94,6 +94,7 @@ pub const FX_SHARE_M: Def<f32> = def!(float "fx.share_m" = 12.0)
     .source(Source::Guess)
     .group(Group::Effects);
 
+// spec: superfargoth/docs/specs/fall-leaves.md
 /// `fx.leaves.enabled`.
 pub const FX_LEAVES: Def<bool> = def!(bool "fx.leaves.enabled" = false)
     .help("Leaves and needles come loose from the trees near you, more in a gust; needs fx.enabled")

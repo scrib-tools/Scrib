@@ -9,7 +9,11 @@ Spec: `superfargoth/docs/specs/fall-leaves.md`. Page: `docs/reviews/sheet-fall-l
 2. `sf_fx/src/shed.rs` (record `sf.fx.shed`, the rule, `Sheds`), `sf_fx/src/crowns.rs` (`SheddingCrowns`), `sf_weather_bevy/src/leaves.rs` (who asks, `SeasonPin`),
    `GameFxPlugin` fills `Sheds` and reloads them. Tunables `fx.leaves.*`; Morrowind's `tunables.ron` turns `fx.leaves.seasons` off.
 
-**Tested:** see the end of this file.
+**Tested 25th** (CI never ran): new tests in `sf_fx/src/shed.rs`, `sf_weather_bevy/src/leaves_tests.rs` and `what_a_tree_sheds_is_a_file` in `mw_fx_bevy`; clippy of
+`sf_fx` and `sf_weather_bevy` with all targets. Clippy of `mw_fx_bevy` did not run.
+**Red, not from this work:** `mw_fx_bevy` `every_shipped_file_is_a_playable_effect` at `smoke_column.ron` ("left 0, right 1"), each time. Likely since the smoke sheet
+(5eb7c893a, lane `touch`): the headless test app cannot read `framework/fx/smoke.png`, and an effect whose picture cannot be read is dropped (`picture` in
+`sf_fx_bevy/src/pool.rs`). Not repaired; not checked whether the game itself finds the picture.
 
 **Next, slices 3 and 4 together, so that there is something to see**
 - `sf_bigworld_bevy`: a new file `crowns.rs`. When `SheddingCrowns::wanted` changes, read `CanopyForest::source.tile(..)` round it and `list` a `Crown` for each tree whose species sheds.
