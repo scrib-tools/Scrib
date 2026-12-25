@@ -1,0 +1,23 @@
+// The moss level's controls (scene `level-moss`; test-scene-kit.md). No keys: Insert (pad L3+R3) opens the panel.
+Kit(
+  title: "Moss",
+  sections: [
+    ( name: "Moss", rows: [
+      Toggle( id: "on", label: "Moss grows", tunable: "surface.moss.enabled" ),
+      Choice( id: "camera-pick", label: "Go to camera", action: "camera-go", options_from: "cameras" ),
+      Slider( id: "amount", label: "How much moss", tunable: "surface.moss.amount", min: 0, max: 3, step: 0.1, unit: "x" ),
+      Slider( id: "side", label: "How much on the shady side (0: tops only)", tunable: "surface.moss.side_share", min: 0, max: 1, step: 0.05 ),
+      Slider( id: "bare", label: "How many bare gaps", tunable: "surface.moss.threshold", min: 0, max: 0.9, step: 0.05 ),
+      Slider( id: "patch", label: "Size of the patches", tunable: "surface.moss.patch_m", min: 0.1, max: 4, step: 0.1, unit: "m" ),
+      Choice( id: "send", label: "Roll a stone past", action: "mover-send", options_from: "movers" ),
+    ]),
+  ],
+  checks: [
+    ( id: "SW-10", look_for: "left damp, right dry: moss on the tops and the side towards you on the left only; the orange crates stay bare", questions: [
+      "Is there moss on the damp stones, wall and posts, and none on the dry ones?",
+      "Does it look like moss that grew there, on top and on the shady side?",
+      "Do the crate and the rolling stone stay bare?",
+      "Is the amount right (else: which numbers)?",
+    ]),
+  ],
+)
