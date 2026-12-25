@@ -38,7 +38,21 @@ screen are those of `sf_ui_screens/src/dialogue.rs`, moved and not made anew. Th
 
 The numbers are guesses, nobody has seen them (decided by the agents, owner to confirm).
 
+## The light on the person
+
+The order for the column asks for a person who is "seen from the front and lit"; at night and in cellars they stood in the dark. Off in the game
+(`light.face.enabled`) until the owner has seen it; on in the scene `level-talk-night`.
+
+- **Where.** `FaceLight` on the camera (`sf_sky_bevy/src/face_light.rs`; numbers and settings `sf_sky/src/face_light.rs`): both faces from the camera's place. A spot light hangs on the
+  camera, `side_deg` beside it on the player's side and `up_deg` above the face, so a face has a lit and a shaded half. Its reach ends shortly behind the person.
+- **How bright.** `level` is what it alone draws something white at, through the camera's own exposure, so no lumens are tuned per place. The exposure is taken once, as the light
+  comes: a light that followed the meter it moves would drive itself up.
+- **When.** Whole at `dark_ev100` and darker, none at `bright_ev100` and brighter, by the place's reference exposure (indoors 7). It comes and goes over `fade_s`.
+- No shadow, none in the light probes (`sf_gi_bevy` leaves it out), nothing runs without a talk. The game says who (`talk_camera.rs` `light_speaker`). Its cost is not measured.
+- **Compared:** no shipped game. The pages found (a film guide to lighting dialogue, two papers on automatic character lighting, Epic's guide, a mod's thread) are all on hosts the cloud
+  sessions cannot open, so nothing is claimed from them. Every number is a guess. Open: that comparison, before it is ever on by default.
+
 ## Not built yet
 
-`face_to_face` (words as a subtitle below, topics beside the person) and `band` (face above, one wide frame below); a light on the person in dark places;
+`face_to_face` (words as a subtitle below, topics beside the person) and `band` (face above, one wide frame below);
 the sample's row and scene with all layouts on its panel. The game's frame art on `.sf-dialogue-box.framed` comes with the golden theme.

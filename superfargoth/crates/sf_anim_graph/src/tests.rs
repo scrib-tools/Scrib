@@ -322,6 +322,8 @@ fn compile_rejects_bad_graphs() {
         bad(&wrap(r#""a": BlendSpace1D(x: "f", samples: [(clip: "walk", at: 1.0), (clip: "run", at: 1.0)])"#, r#"(node: "a")"#))
             .contains("same position")
     );
+    let switched = r#"(params: [(name: "f", kind: Float(0.0), switch: Some("x.on"))], nodes: { "a": Clip(clip: "walk") }, layers: [(node: "a")])"#;
+    assert!(bad(switched).contains("it is a Bool"));
 }
 
 #[test]
@@ -544,6 +546,35 @@ fn state_machine_transitions_triggers_and_crossfades() {
     assert_eq!(inst.current_state(sm), Some(0));
     step(&rig, &mut inst, &mut out, dt);
     assert_eq!(inst.current_state(sm), Some(1));
+}
+
+/// A second set of clips behind a state machine that never leaves its first state changes no bit of the pose, the root
+/// motion or the events: a graph may gain one without its characters moving differently.
+#[test]
+fn a_set_that_is_never_asked_for_changes_nothing() {
+    let graph = |top: &str| {
+        Rig::new(&format!(
+            r#"(params: [(name: "second", kind: Bool(false), switch: Some("x.on")), (name: "go", kind: Bool(false))], nodes: {{
+                "top": StateMachine(states: [(name: "stand", node: "i"), (name: "move", node: "{top}")], transitions: [
+                    (from: "stand", to: "move", when: [IsTrue("go")], blend: Inertialize(0.2)),
+                    (from: "move", to: "stand", when: [IsFalse("go")], blend: Inertialize(0.2))]),
+                "set": StateMachine(states: [(name: "own", node: "w"), (name: "new", node: "r")], transitions: [
+                    (from: "own", to: "new", when: [IsTrue("second")], blend: Inertialize(0.2))]),
+                "i": Clip(clip: "idle"), "w": Clip(clip: "walk"), "r": Clip(clip: "run") }}, layers: [(node: "top")])"#
+        ))
+    };
+    let run = |rig: &Rig| {
+        let mut inst = GraphInstance::new(&rig.binding());
+        let mut out = GraphOutput::new(&rig.graph);
+        let mut seen = Vec::new();
+        for frame in 0..150 {
+            inst.params.set_bool(rig.param("go"), (20..60).contains(&frame) || frame > 90);
+            step(rig, &mut inst, &mut out, 1.0 / 60.0);
+            seen.push(format!("{:?} {:?} {}", out.pose, out.root, out.events.len()));
+        }
+        seen
+    };
+    assert_eq!(run(&graph("w")), run(&graph("set")));
 }
 
 /// Foot positions of a run through a state machine that switches walk →

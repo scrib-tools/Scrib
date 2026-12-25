@@ -1,0 +1,33 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Shouts in a fight</title>
+<style>:root{color-scheme:light dark}body{font:17px/1.55 system-ui,sans-serif;max-width:900px;margin:2rem auto;padding:0 1rem}h1{font-size:1.7rem}button{font:inherit;padding:.4rem .9rem;margin:.4rem .4rem .4rem 0;border:1px solid #888;border-radius:6px;background:none;color:inherit;cursor:pointer}button[aria-pressed=true]{background:#7a4a2a;color:#fff}ol#l{list-style:none;padding:.6rem 1rem;border:1px solid #8886;border-radius:8px;min-height:15rem}.q{opacity:.45}</style></head><body>
+<h1>What foes shout in a fight and on a search: how much?</h1>
+<p>25 December 2026. Two questions.</p>
+<h2>What you get</h2>
+<p>You hear what a foe knows. It suspects something, loses you, finds you again, gives up, is badly hurt, sees a friend fall. You can hide by ear. Two never say the same thing at once, and nobody is heard through a wall.</p>
+<h2>The options</h2>
+<p>The same fight, three ways. Two guards; you strike one, hide, are found, and one falls. The words are examples.</p>
+<div><button data-o="0">A: Sparing</button><button data-o="1">B: Clear</button><button data-o="2">C: Talkative</button></div>
+<ol id="l" aria-live="polite"></ol>
+<ul>
+<li><b>A: sparing.</b> Only what helps you hide: lost you, found you, gave up. Feels cold and tense. Risk: fights stay mute.</li>
+<li><b>B: clear.</b> A, and a friend down, and one cry when badly hurt. Each says the same thing again after 20 seconds at the earliest. Risk: few.</li>
+<li><b>C: talkative.</b> B, and most blows, and a word on every suspicion, again after 8 seconds. Feels lively. Risk: with few lines it repeats itself soon.</li>
+</ul>
+<p>The cost to the computer is about the same for all three. Nothing was measured.</p>
+<h2>How others do it</h2>
+<ul>
+<li><a href="https://github.com/ValveSoftware/source-sdk-2013/blob/20709ee115380dea9bdab5da70243262d25ae1dd/src/game/server/hl2/npc_combine.cpp#L2596">Half-Life 2</a>: soldiers say when they lose you (another line after 10 seconds), find you again and lose a man; one cry when health falls below a quarter. After a line the whole squad is quiet for a moment.</li>
+<li><a href="https://github.com/stgatilov/darkmod_src/blob/0684701ddaa826f81af7704367ab6bdb91b2461d/game/ai/States/IdleState.cpp#L376">The Dark Mod</a>: a searching guard mutters again and again, with other words in company, and says so when they give up.</li>
+<li><a href="https://github.com/OpenMW/openmw/blob/6b464b5f36209d6026e945d9b568a23cc26ffc90/apps/openmw/mwmechanics/aicombat.cpp#L689">Morrowind, as OpenMW rebuilds it</a>: a taunt in a fight, a cry when fleeing, dying words. Nothing for losing or searching.</li>
+</ul>
+<h2>Recommendation</h2>
+<p><b>B.</b> You learn what you need, and Morrowind's few voices do not wear out.</p>
+<h2>The questions</h2>
+<ol><li><b>A, B or C?</b></li><li><b>Morrowind has no voices for "lost you" and "gave up". Shall we show those as subtitles without a voice, or leave them out there?</b> Our suggestion: subtitles, so that hiding works by the same signs everywhere.</li></ol>
+<p>It stays off in the game until you have seen it.</p>
+<script>
+const F=[['You are heard behind a crate',2,'Guard 1: Who is there?'],['You strike the first guard',2,'Guard 1: Argh!'],['You slip away behind the house',0,'Guard 2: Where did they go?'],['They search the yard',2,'Guard 1: Come out!'],['They see you again',0,'Guard 2: There!'],['The first guard is badly hurt',1,'Guard 1: I cannot take much more!'],['The first guard falls',1,'Guard 2: They killed him!'],['You are gone for good',0,'Guard 2: Must have run off.']];
+const l=document.getElementById('l'),B=[...document.querySelectorAll('[data-o]')];
+function pick(o){B.forEach((b,i)=>b.setAttribute('aria-pressed',i===o));l.innerHTML='';for(const [e,n,s] of F){const i=document.createElement('li');i.innerHTML='<span class="q">'+e+'</span> '+(n<=o?'<b>'+s+'</b>':'<span class="q">(silence)</span>');l.append(i)}}
+B.forEach((b,i)=>b.onclick=()=>pick(i));pick(1);
+</script></body></html>

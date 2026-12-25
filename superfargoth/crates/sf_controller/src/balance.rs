@@ -8,6 +8,7 @@
 use glam::Vec2;
 use sf_tunables::{AnyDef, Def, Net, Source, Unit, def};
 
+// spec: superfargoth/docs/specs/stumble.md
 pub const ENABLED: Def<bool> = def!(bool "body.stumble.enabled" = false)
     .help("A pushed body takes steps to catch itself and falls when it can't; off: pushes don't move anybody's feet")
     .source(Source::Guess)

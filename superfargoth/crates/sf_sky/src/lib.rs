@@ -33,6 +33,7 @@ mod celestial;
 mod clock;
 mod curve;
 pub mod exposure;
+pub mod face_light;
 pub mod fill;
 pub mod glare;
 pub mod lamp_cache;

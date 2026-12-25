@@ -6,7 +6,7 @@ use sf_bake::Digest;
 use crate::{Blend, CompiledGraph, Condition, GRAPH_FORMAT, NodeKind, Op};
 
 /// The format number and the digest of [`EVERYTHING`]'s bytes after it.
-const PINNED: (u32, &str) = (23, "c714afc26f331af4");
+const PINNED: (u32, &str) = (24, "23d95382a3c69f9c");
 
 const RAISE: &str = "the compiled graph format changed. A graph baked before would not decode, or would decode wrongly, and \
     every character would stand without animation: raise GRAPH_FORMAT (compiled.rs) by one, give the fixture here the new \
@@ -14,7 +14,7 @@ const RAISE: &str = "the compiled graph format changed. A graph baked before wou
 
 const EVERYTHING: &str = r#"(
   name: "g", skeleton: (7), joint_count: 2, root_joint: 1,
-  params: [(name: "f", ty: Float, default: (1.0, 2.0)), (name: "b", ty: Bool, default: (1.0, 0.0)), (name: "v", ty: Vec2, default: (0.5, 0.25)), (name: "t", ty: Trigger, default: (0.0, 0.0))],
+  params: [(name: "f", ty: Float, default: (1.0, 2.0), switch: None), (name: "b", ty: Bool, default: (1.0, 0.0), switch: Some("x.on")), (name: "v", ty: Vec2, default: (0.5, 0.25), switch: None), (name: "t", ty: Trigger, default: (0.0, 0.0), switch: None)],
   clips: [(reference: "a", product: (step: "s", subject: "c"), duration: 1.5, additive: true, provenance: (source: "x", license: "y", redistributable: false))],
   resolutions: [(name: "a", missing: ["m"], slot: Some(0))],
   masks: [[0.5, 1.0]],
