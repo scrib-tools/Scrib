@@ -14,3 +14,10 @@ solid trig_01GJDxVPAqoY4CaHPiTBX6sY claude/lane-solid claude/ui-pause
 tools trig_01RgZC1fCGChn5Y4mptVj64U claude/lane-tools claude/ui-hud
 touch trig_01WFtSxksFkBhDqpr7vcQaKa claude/lane-touch claude/after-particles claude/ui-books
 world trig_01GbCb97PLn5qk3SPQxmLR51 claude/after-world
+ship trig_01QqcTEG5ohqLsj2JMJYjUHn claude/after-ship-float
+ride trig_01B9mmcVmdd1XCb5MfT3g261 claude/after-ride-seat
+sound trig_01R5S8SmsXfEDi43EySQ9aY9 claude/after-sound-table
+mods trig_015P4mh1aH8RtJa8jhgZuTdH claude/after-mod-install
+net trig_01UfPsdNcHkWJNEdCVQyDsYc claude/after-net-spike
+minds trig_01AwC85E7HCakBxb1TGmafXF claude/after-minds
+hands trig_014E2FWjkMKEjDHk9gtW1WuU claude/after-hands
