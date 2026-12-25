@@ -25,6 +25,9 @@
       (prior: 1.0, reach: 0.025, times: 8),
       (prior: 1.0, reach: 0.015, times: 10),
     ],
+    // A head that a better program fitted before (`<head>.fitted.obj`, spec "A head fitted elsewhere"): it has the vertices of this group. How far its
+    // skin may be off, and as how many separate places all of it counts (Google's detector sees 729). Guess.
+    fitted: (group: "head", sigma: 0.002, places: 700.0, times: 6),
     // Without points: sizes to try, times the one that makes both heads equally wide. Guess: old heads differ by ears and by neck.
     sizes: [0.85, 0.92, 1.0, 1.08, 1.17],
     // No number of a face goes past this, however much it is exaggerated: 3 holds nearly everybody.
