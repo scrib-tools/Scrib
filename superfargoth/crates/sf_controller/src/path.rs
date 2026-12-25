@@ -147,7 +147,7 @@ pub struct PathFollower {
     plan_speed: f32,
     plan_accel: f32,
     /// [`Self::last_coast`] and what it was worked out for.
-    coast: Option<([f32; 3], f32)>,
+    coast: Option<([u32; 3], f32)>,
 }
 
 impl PathFollower {
@@ -213,7 +213,8 @@ impl PathFollower {
     /// How far the body still goes once a stop from cruising speed no longer asks for motion, metres: the plan run ahead once
     /// per speed.
     fn last_coast(&mut self) -> f32 {
-        let key = [self.speed, self.arrival.deceleration(self.gait), self.halflife_velocity];
+        let brake = self.arrival.deceleration(self.gait);
+        let key = [self.speed, brake, self.halflife_velocity].map(f32::to_bits);
         if let Some((k, coast)) = self.coast
             && k == key
         {
@@ -221,7 +222,7 @@ impl PathFollower {
         }
         let (mut x, mut v, mut a) = (Vec3::ZERO, Vec3::X * self.speed, Vec3::ZERO);
         // From further away than any braking takes.
-        let end = 1.0 + ArrivalParams::coast_distance(self.halflife_velocity, self.speed, 0.0) + self.speed * self.speed / (2.0 * key[1]).max(1e-3);
+        let end = 1.0 + ArrivalParams::coast_distance(self.halflife_velocity, self.speed, 0.0) + self.speed * self.speed / (2.0 * brake).max(1e-3);
         let mut coast = ArrivalParams::coast_distance(self.halflife_velocity, v.x, a.x);
         for _ in 0..AHEAD_STEPS {
             coast = ArrivalParams::coast_distance(self.halflife_velocity, v.x, a.x);
