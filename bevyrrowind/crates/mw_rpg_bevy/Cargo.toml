@@ -122,6 +122,8 @@ sf_interaction_bevy.workspace = true
 sf_people_bevy.workspace = true
 # The map in the player's hands (`map_ui`); already in the graph through `mw_player_bevy`.
 sf_held_page_bevy.workspace = true
+# The creation's step of shaping a person (`chargen_shape`): its switch, and through it the people and sliders (`sf_human`).
+sf_human_bevy.workspace = true
 # The inventory's pictures of items (`item_pictures`): the studio, and the nodes that show them.
 sf_item_pictures_bevy.workspace = true
 sf_picture_bevy.workspace = true
