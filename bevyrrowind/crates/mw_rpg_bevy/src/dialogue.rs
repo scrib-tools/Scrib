@@ -155,6 +155,8 @@ mod speaker_cell_tests;
 #[cfg(test)]
 mod standing_tests;
 mod talk_camera;
+#[cfg(test)]
+mod talked_tests;
 pub mod talk_requests;
 pub mod trade_screen;
 mod travel;
@@ -282,7 +284,13 @@ pub struct RpgState {
     pub globals: BTreeMap<RecordId, f32>,
     pub deaths: Deaths,
     pub put_in: PutIn,
+    pub talked: Talked,
 }
+
+/// Who has talked with a player before, for the `TalkedToPc` condition: from their first greeting on (`OpenMW`'s
+/// `hasTalkedToPlayer`, `mwdialogue/dialoguemanagerimp.cpp` `startDialogue` @ 6b464b5f). TODO(co-op): the host's only.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Talked(pub std::collections::BTreeSet<ActorKey>);
 
 /// What players put into containers, by container: a break never destroys or clears it (`breakable.rs` "Kept"). By item, not
 /// by piece: pieces that joined loot of the same kind are not told apart, so the whole stack counts as put in.
@@ -369,6 +377,8 @@ struct Content {
     travelling: std::collections::BTreeSet<PlayerId>,
     /// Speakers the `Alarmed` filter reads as 1: a guard crime sent to arrest the player ([`talk_requests`]).
     alarmed: talk_requests::Alarmed,
+    /// Who is in their first talk with the player: they count as strangers until it ends or greets again.
+    first_talk: Option<ActorKey>,
     /// The game's placement overlay, where scripts hide and show placements ([`sync_overlay`]); its own without a world.
     overlay: WorldOverlay,
 }
@@ -897,6 +907,7 @@ impl Rpg {
                 in_jail: crime_hooks::InJail::new(),
                 travelling: std::collections::BTreeSet::new(),
                 alarmed: talk_requests::Alarmed::new(),
+                first_talk: None,
                 overlay: WorldOverlay::default(),
             },
             state: RpgState::default(),
@@ -1248,6 +1259,9 @@ impl Rpg {
             let rules = MwRuleDialogue::new(&self.content.dialogue, &view);
             DialogueSession::open(&self.content.dialogue.db, &rules, ctx)
         };
+        if !session.history().is_empty() {
+            self.content.first_talk = self.state.talked.0.insert(speaker).then_some(speaker);
+        }
         let mut talk = Talk {
             session,
             speaker,
@@ -1354,6 +1368,7 @@ impl Rpg {
         if talk.regreeting {
             return;
         }
+        self.content.first_talk = None;
         self.write_arrest_globals(talk.session.ctx().player, sheets);
         let ctx = ConversationCtx { choice: None, ..talk.session.ctx().clone() };
         let (session, out) = {
