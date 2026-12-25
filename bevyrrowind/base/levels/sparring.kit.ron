@@ -103,7 +103,7 @@ Kit(
       "Do both get up where they landed, standing on the floor?",
     ]),
     ( id: "LV-1", look_for: "Level up tab: Fill the level tally; then Esc; Offer rows for the classic way", questions: [
-      "After Fill, does a quiet 'Ready to advance' line show top right with one message, and is it not in the way?",
+      "After Fill, does a quiet 'Ready to level up' line show top right with one message, and is it not in the way?",
       "Does Esc list 'Level up' right after Resume, and does it open a screen where three picks (a fourth replaces the last) and Confirm raise the level?",
       "After Confirm, do the line and the menu entry go away and the picked stats rise?",
       "Offer in the pause menu off + Offer after sleep on: is the entry gone, and does sleeping (rest) offer it instead?",
