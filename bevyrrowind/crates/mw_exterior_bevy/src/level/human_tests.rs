@@ -13,7 +13,7 @@ use sf_scenekit_bevy::sf_scenekit::Kit;
 use sf_scenekit_bevy::{KitActions, ScenekitPlugin, current, press};
 use sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
 use sf_world_bevy::big_space::plugin::BigSpaceMinimalPlugins;
-use sf_world_bevy::big_space::prelude::FloatingOrigin;
+use sf_world_bevy::big_space::prelude::{CellCoord, FloatingOrigin};
 
 use super::*;
 
@@ -79,7 +79,7 @@ fn every_person_of_the_level_is_shown_as_the_file_says() {
     let all: Vec<_> = world.query::<(&HumanBody, &Transform)>().iter(world).map(|(b, t)| (b.shape().unwrap().0.clone(), t.translation, b.meshes().collect::<Vec<_>>())).collect();
     for place in &level.humans {
         let (cell, at) = to_grid(WorldPos::from_f64(place.at.as_dvec3()));
-        assert_eq!(cell, Default::default(), "near the middle: the places compare as they are");
+        assert_eq!(cell, CellCoord::default(), "near the middle: the places compare as they are");
         let found = all.iter().filter(|(shape, there, _)| *shape == place.shape && there.distance(at.translation) < 1e-4).count();
         assert_eq!(found, 1, "{place:?}");
     }
