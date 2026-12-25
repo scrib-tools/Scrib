@@ -4,6 +4,7 @@ use std::time::Duration;
 
 mod attack;
 mod bench;
+mod bodies;
 mod controls;
 mod death;
 mod dev;
@@ -24,6 +25,7 @@ mod playtest;
 mod pool;
 mod save;
 mod search;
+mod ship;
 mod shots;
 mod start;
 mod talk;

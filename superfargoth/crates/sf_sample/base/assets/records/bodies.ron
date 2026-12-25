@@ -1,0 +1,14 @@
+// Who shows a model instead of a capsule. A `sample.body` has the id of a person (people.ron), of a creature (creatures.ron) or
+// `sample/player`. Who has none stays a capsule. The figure is as tall as its wearer's `height`.
+//   model   a .glb below assets/: metres, facing +z, standing on y = 0, with a skeleton and its clips (models/person.glb: a free figure by
+//           Quaternius, CC0; superfargoth/tools/make_sample_person.py made it)
+//   graph   which of the model's clips plays when (animation/person.animgraph.ron)
+//   paint   the model's materials that take the wearer's `material`; the others keep their own colour
+//   root    the joint that carries the figure along in clips that travel
+[
+  define(kind: "sample.body", id: "sample/player", value: (model: "models/person.glb", graph: "animation/person.animgraph.ron", paint: ["M_Main"], root: Some("root"))),
+  define(kind: "sample.body", id: "sample/ann", value: (model: "models/person.glb", graph: "animation/person.animgraph.ron", paint: ["M_Main"], root: Some("root"))),
+  define(kind: "sample.body", id: "sample/ben", value: (model: "models/person.glb", graph: "animation/person.animgraph.ron", paint: ["M_Main"], root: Some("root"))),
+  define(kind: "sample.body", id: "sample/brute", value: (model: "models/person.glb", graph: "animation/person.animgraph.ron", paint: ["M_Main"], root: Some("root"))),
+  define(kind: "sample.body", id: "sample/flinger", value: (model: "models/person.glb", graph: "animation/person.animgraph.ron", paint: ["M_Main"], root: Some("root"))),
+]
