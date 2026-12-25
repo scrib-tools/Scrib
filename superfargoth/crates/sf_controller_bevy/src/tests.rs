@@ -871,11 +871,11 @@ fn a_walker_is_fed_the_way_gone_and_the_way_left() {
             .collect()
     };
     let stood = *run(Vec3::ZERO, 30).last().unwrap();
-    assert_eq!(stood.1, 0.0);
+    assert_eq!(stood.1.to_bits(), 0.0f32.to_bits());
     let go = run(Vec3::Z * 1.4, 90);
     for f in &go {
         assert!((f.1 - (f.0 - stood.0) / SCALE).abs() < 2e-3, "{f:?}");
-        assert_eq!(f.2, crate::WAY_FAR);
+        assert_eq!(f.2.to_bits(), crate::WAY_FAR.to_bits());
     }
     let stop = run(Vec3::ZERO, 120);
     let end = stop.last().unwrap().0;
@@ -884,5 +884,5 @@ fn a_walker_is_fed_the_way_gone_and_the_way_left() {
         assert!((f.2 + (end - f.0) / SCALE).abs() < 5e-3, "{f:?}, it stops at {end}");
     }
     assert!(stop[2].2 < -0.05, "it brakes over a way: {:?}", stop[2]);
-    assert_eq!(stop.last().unwrap().1, 0.0, "it stands again");
+    assert_eq!(stop.last().unwrap().1.to_bits(), 0.0f32.to_bits(), "it stands again");
 }

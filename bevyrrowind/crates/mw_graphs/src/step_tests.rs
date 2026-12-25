@@ -6,7 +6,7 @@ use std::sync::Arc;
 use glam::Vec3;
 use sf_anim::fixtures::{biped, sampled};
 use sf_anim::{Clip, ClipRules, CookSettings, DistanceCurve, DistanceRules, Looping, Skeleton, SourceClip, SourceTrack, cook_clip};
-use sf_anim_graph::asset::{GraphAsset, JointRef, NodeSpec};
+use sf_anim_graph::asset::{GraphAsset, JointRef, NodeSpec, ProfileLimbs};
 use sf_anim_graph::{CompileSource, compile};
 use sf_bake::ProductKey;
 
@@ -17,6 +17,8 @@ const DT: f32 = 1.0 / 60.0;
 /// Seconds and metres of the way in, and of the way out; the loop between them has a second.
 const PART: (f32, f32) = (0.4, 0.3);
 const SPEED: f32 = 1.5;
+/// How fast the body slows down, m/s2.
+const BRAKE: f32 = 2.2;
 
 /// Clips by name: every one the graph must have stands still.
 struct Clips(Skeleton, Vec<Clip>);
@@ -79,7 +81,7 @@ fn body(parts: bool, out: f32) -> Sim {
     LOCOMOTION.clone_into(&mut asset.layers[0].node);
     asset.procedural.clear();
     asset.legs.clear();
-    asset.profile_limbs = Default::default();
+    asset.profile_limbs = ProfileLimbs::default();
     for rule in asset.masks.values_mut().flat_map(|m| &mut m.rules) {
         rule.joint = JointRef::Joint("chest".into());
     }
@@ -95,7 +97,6 @@ fn body(parts: bool, out: f32) -> Sim {
 /// controller feeds it. The states it went through.
 fn walk(sim: &mut Sim, updates: &[usize]) -> Vec<String> {
     let (mut speed, mut gone, mut states) = (0.0f32, 0.0f32, Vec::<String>::new());
-    const BRAKE: f32 = 2.2;
     for (k, &n) in updates.iter().enumerate() {
         let go = k % 2 == 0;
         for _ in 0..n {
