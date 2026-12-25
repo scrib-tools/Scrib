@@ -742,3 +742,16 @@ THE SOFTWARE.
 - Source: https://github.com/renzora/engine, commit `b16ad202f`, `crates/renzora_atmosphere/src/glare.{rs,wesl}`.
 - Licence: MIT OR Apache-2.0 (http://www.apache.org/licenses/LICENSE-2.0); Copyright (c) 2025 Nixi Studios.
 - Adapted into: `crates/sf_sky_bevy/src/sun_glare.rs`, `src/shaders/sun_glare.wesl`, with the changes the head of the shader lists.
+
+## Quaternius, Universal Animation Library (the sample's person)
+
+- Source: https://quaternius.itch.io/universal-animation-library, the copy in `bevyrrowind/assets/animation/quaternius/` (`UAL1_RM.glb`, its `PROVENANCE.md`).
+- Licence: CC0 1.0 Universal (public domain dedication); credit is not asked for and gladly given.
+- Used as: `crates/sf_sample/base/assets/models/person.glb`, the figure and seven of its clips, cut down by `tools/make_sample_person.py`.
+
+## Community Shaders (skin and hair light)
+
+- Source: https://github.com/doodlum/skyrim-community-shaders, commit `dd2677fc4020db1da91b39cebef3dbfbe8913983`,
+  `features/Skin/Shaders/Skin/Skin.hlsli`, `features/Hair Specular/Shaders/Hair/Hair.hlsli`. None of its textures.
+- Licence: GPL-3.0 with the additional permissions of its `EXCEPTIONS.md`.
+- Adapted into: `crates/sf_skin_bevy/src/shaders/body_light.wesl`, `src/profile.rs`.
