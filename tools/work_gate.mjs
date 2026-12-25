@@ -11,8 +11,9 @@
 //
 // Length: the context size is the last usage in the caller's own transcript. A subagent is told from 200k tokens to finish
 // and commit (again every 20k); from 260k every call is refused except git to commit, writing in `.sessions/`, and
-// reporting. A main session (the owner's, or a headless run) gets the same from 200k, refused from 300k (owner
-// 2026-12-20: 36% of a week's input tokens were sent past 240k). CONTRIBUTING "How to run a piece of work". Limits:
+// reporting. A main session (the owner's, or a headless run) gets the same from 300k, refused from 350k (owner
+// 2026-12-26; tools/loop/context_cost.py: starting again costs more than carrying on until about there).
+// CONTRIBUTING "How to run a piece of work". Limits:
 // SCRIB_AGENT_WARN_K, SCRIB_AGENT_STOP_K, SCRIB_MAIN_WARN_K, SCRIB_MAIN_STOP_K.
 //
 // Briefs:
@@ -189,7 +190,7 @@ function brief() {
 
 const LIMITS = {
   agent: { warn: Number(process.env.SCRIB_AGENT_WARN_K ?? 200) * 1000, stop: Number(process.env.SCRIB_AGENT_STOP_K ?? 260) * 1000 },
-  main: { warn: Number(process.env.SCRIB_MAIN_WARN_K ?? 200) * 1000, stop: Number(process.env.SCRIB_MAIN_STOP_K ?? 300) * 1000 },
+  main: { warn: Number(process.env.SCRIB_MAIN_WARN_K ?? 300) * 1000, stop: Number(process.env.SCRIB_MAIN_STOP_K ?? 350) * 1000 },
 };
 const STEP = 20_000;
 

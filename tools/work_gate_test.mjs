@@ -82,10 +82,11 @@ try {
   assert.equal(hook(206_000, 'PostToolUse', 'Read', {}), '', 'told once per step');
   assert.equal(hook(255_000, 'PreToolUse', 'Read', {}), '');
   assert.match(hook(261_000, 'PreToolUse', 'Read', { file_path: 'x.rs' }), /deny/);
-  assert.equal(hook(261_000, 'PreToolUse', 'Read', {}, ''), '', 'a main session runs to 300k');
-  assert.match(hook(205_000, 'PostToolUse', 'Read', {}, ''), /handoff in your .sessions/);
-  assert.match(hook(301_000, 'PreToolUse', 'Read', { file_path: 'x.rs' }, ''), /deny/);
-  assert.equal(hook(301_000, 'PreToolUse', 'AskUserQuestion', {}, ''), '', 'a main session can still ask the owner');
+  assert.equal(hook(261_000, 'PreToolUse', 'Read', {}, ''), '', 'a main session runs to 350k');
+  assert.equal(hook(299_000, 'PostToolUse', 'Read', {}, ''), '', 'a main session is told from 300k');
+  assert.match(hook(305_000, 'PostToolUse', 'Read', {}, ''), /handoff in your .sessions/);
+  assert.match(hook(351_000, 'PreToolUse', 'Read', { file_path: 'x.rs' }, ''), /deny/);
+  assert.equal(hook(351_000, 'PreToolUse', 'AskUserQuestion', {}, ''), '', 'a main session can still ask the owner');
   assert.ok(finishes('Bash', { command: 'cd /d/x && git commit -m "fix cargo" -- a.rs' }));
   assert.ok(finishes('Write', { file_path: 'D:\\x\\.sessions\\a.md' }));
   assert.ok(!finishes('Bash', { command: 'bash bevyrrowind/tools/cargo_turn.sh test -p a' }));

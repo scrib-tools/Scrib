@@ -58,3 +58,6 @@ Measured 2026-11-29 over 215 loop sessions (`context_cost.py`): a fresh session 
 a pass) reading before its first edit; each request then re-sends the whole context at $0.20 per million tokens.
 Handing off at ~240k costs least per unit of work: +4 % at 200k or 300k, +13 % at 175k, +39 % at 150k, +18 % at 400k.
 Model: `docs/reviews/context-handoff-2026-11-26.html`.
+
+Measured again 2026-12-26 on 23 sessions of the main folder (not loops): $2.16 before the first edit, best at ~363k, +4 % at 300k,
++18 % at 250k. Main sessions therefore hand off at ~300k; loops and agents were not measured again and keep their limits.
