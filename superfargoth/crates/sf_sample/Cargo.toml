@@ -64,6 +64,7 @@ sf_shore_host_bevy.workspace = true
 sf_sky_bevy.workspace = true
 # Swimming and breath, where a level has water.
 sf_swim_bevy.workspace = true
+sf_terrain_bevy.workspace = true
 sf_tunables.workspace = true
 sf_tunables_bevy.workspace = true
 sf_ui.workspace = true
@@ -77,6 +78,8 @@ sf_water_bevy.workspace = true
 sf_water_host_bevy.workspace = true
 sf_world.workspace = true
 sf_world_bevy.workspace = true
+# A generated world's folder instead of a level.
+sf_world_host_bevy.workspace = true
 toml.workspace = true
 workspace-hack.workspace = true
 
@@ -85,6 +88,8 @@ workspace-hack.workspace = true
 sf_playtest.workspace = true
 sf_playtest_bevy.workspace = true
 sf_save.workspace = true
+# Makes the small world the tests open.
+sf_worldgen.workspace = true
 tempfile.workspace = true
 
 [lints]

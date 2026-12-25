@@ -29,7 +29,11 @@ impl Plugin for ViewPlugin {
         let hour = app.world().resource::<ActiveLevel>().0.hour.unwrap_or(DEFAULT_HOUR);
         let mut clock = GameClock::at(SUMMER_DAY, hour, settings.calendar.day_ms());
         clock.paused = true;
-        app.add_plugins((HudPlugin, LampPlugin, RevealGatePlugin, SkyPlugin { settings, clock, render_path: RenderPath::Raster }))
+        // The streaming of a generated world brings it along.
+        if !app.is_plugin_added::<RevealGatePlugin>() {
+            app.add_plugins(RevealGatePlugin);
+        }
+        app.add_plugins((HudPlugin, LampPlugin, SkyPlugin { settings, clock, render_path: RenderPath::Raster }))
             .add_systems(PostStartup, sky_camera)
             .add_systems(Update, sky_lights)
             .add_systems(Update, (draw_player.run_if(resource_changed::<Feel>.or_else(any_match_filter::<Added<Figure>>)), draw_items, light_held.run_if(resource_changed::<Feel>.or_else(any_match_filter::<Changed<Shines>>)), draw_people, draw_creatures, draw_blades));
