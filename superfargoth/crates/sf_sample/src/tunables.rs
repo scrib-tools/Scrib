@@ -94,6 +94,8 @@ impl Feel {
         }
         (c.height, c.radius, c.gravity, c.jump_height) = (self.height, self.radius, self.gravity, self.jump_height);
         (m.height, m.radius, m.gravity) = (self.height, self.radius, self.gravity);
+        // It floats with the same share of itself out of the water, whatever its size.
+        m.swim_depth *= self.height / MoverParams::default().height;
         (c.arrival, c.halflife_velocity) = (m.arrival, m.springs.halflife_velocity);
         (c, m)
     }

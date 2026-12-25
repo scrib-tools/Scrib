@@ -105,6 +105,7 @@ impl Yard {
             raw: 0.0,
             absorbed: 0.0,
             note: None,
+            token: None,
         };
         self.app.world_mut().write_message(hit);
         self.ticks(4);

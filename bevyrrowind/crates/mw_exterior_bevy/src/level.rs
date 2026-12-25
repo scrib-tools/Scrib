@@ -38,6 +38,8 @@ use sf_level::Shape;
 use sf_physics::Layer;
 #[cfg(test)]
 use sf_physics_bevy::Physics;
+#[cfg(test)]
+pub(crate) use sf_level_bevy::place::prop_id;
 
 pub use sf_level_bevy::place::{self, LevelHost, LevelObject, LevelProp, PlacedAs, grid_image, render_mesh};
 
@@ -46,6 +48,7 @@ pub mod ai_lab;
 pub mod ai_lab_data;
 pub mod burning;
 pub mod cloud_lab;
+pub mod weather_lab;
 pub mod day;
 pub mod cloth;
 pub mod effects;
@@ -123,7 +126,7 @@ pub mod scatter;
 mod forest_lab_tests;
 pub mod shore;
 pub mod terrain;
-pub mod standing;
+pub use sf_water_host_bevy::standing;
 #[cfg(test)]
 mod land_tests;
 #[cfg(test)]
@@ -199,19 +202,7 @@ pub fn sea(setup: &LevelSetup) -> Option<(mw_environment_bevy::water::SeaInput, 
     sea_of(&setup.level, &setup.worldspace)
 }
 
-/// [`sea`] of a level in `worldspace`.
-#[must_use]
-#[allow(clippy::cast_possible_truncation)]
-pub fn sea_of(level: &Level, worldspace: &WorldspaceId) -> Option<(mw_environment_bevy::water::SeaInput, Option<sf_water::WetMask>)> {
-    let sea = level.sea?;
-    let wind = sf_water::WindInput { speed: sea.wind, toward: sea.toward.normalize() };
-    let input = mw_environment_bevy::water::SeaInput { worldspace: worldspace.clone(), level: sea.level as f32, wind };
-    let mask = level.land.as_ref().map(|land| {
-        let (lo, hi) = land.bounds();
-        sf_water::WetMask::from_ground(lo, hi, sea.cell, sea.level, |p| land.ground(p))
-    });
-    Some((input, mask))
-}
+pub use sf_water_host_bevy::level::sea_of;
 
 /// The worldspaces the water adapter reads: `world`'s (the doors' map, never edited), plus a wet
 /// level's ([`water_worldspace`]) in a copy, only when there is one.
@@ -398,7 +389,7 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     day::add(app, &setup.worldspace);
     land::add(app, &setup.level, &setup.worldspace, store);
     scatter::add(app, &setup.level);
-    shore::add(app, &setup.level);
+    shore::add(app, &setup.level, &setup.worldspace);
     standing::add(app, &setup.level, &setup.worldspace);
     if setup.level.name == street_life::LEVEL {
         street_life::add(app, &setup.worldspace);
@@ -410,6 +401,9 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     }
     if setup.level.name == cloud_lab::LEVEL {
         cloud_lab::add(app);
+    }
+    if setup.level.climates.is_some() {
+        weather_lab::add(app);
     }
     if setup.level.name == screen_edges_lab::LEVEL {
         screen_edges_lab::add(app);

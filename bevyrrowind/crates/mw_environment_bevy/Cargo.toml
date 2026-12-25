@@ -43,7 +43,7 @@ mw_actors.workspace = true
 # The content's emitter classes for its materials (`emitters`, emitters.md E1); the exterior's light calibration in tests.
 mw_assets.workspace = true
 mw_boot_bevy.workspace = true
-# The `WaterBreathing` effect key (`breath`, SW-8); Bevy-free, already in the app's graph.
+# The effect keys of `swim`; Bevy-free, already in the app's graph.
 mw_effects.workspace = true
 mw_game_core.workspace = true
 mw_install.workspace = true
@@ -69,7 +69,7 @@ sf_character_bevy.workspace = true
 # Movers the water makes swim and carries (`swim`, FL-5c); already in the app's graph.
 sf_controller_bevy.workspace = true
 sf_coords.workspace = true
-# Water breathing from the sheet's effects (`breath`, SW-8); already in the app's graph.
+# The effect keys that change swimming and breath (`swim`); already in the app's graph.
 sf_effects_bevy.workspace = true
 # How a splash is asked for (`water_fx`): the message and the records, no renderer.
 sf_fx = { workspace = true, features = ["bevy"] }
@@ -78,14 +78,16 @@ sf_lamp_place_bevy.workspace = true
 sf_physics_bevy = { workspace = true, features = ["ragdoll"] }
 sf_records.workspace = true
 sf_sky_bevy.workspace = true
+# The swim systems (`swim`) and the breath rule (`breath`).
+sf_swim_bevy.workspace = true
 sf_terrain_bevy.workspace = true
-# Drowning damage as stat commands (`breath`, SW-8); already in the app's graph.
-sf_stats_bevy.workspace = true
 # Shadow and light tunables: the game's alias copies, Mod and Preset layer values (tunables T4).
 sf_tunables_bevy.workspace = true
 sf_vfs.workspace = true
 sf_water.workspace = true
 sf_water_bevy.workspace = true
+# The water itself: the query, the pools, the cameras, the frame.
+sf_water_host_bevy.workspace = true
 # The waterfalls' droplets and mist (`water_network`, RF-6), with bevy_hanabi.
 sf_water_fx_bevy.workspace = true
 sf_weather.workspace = true
@@ -99,6 +101,8 @@ tes3 = { workspace = true, features = ["esp"] }
 workspace-hack.workspace = true
 
 [dev-dependencies]
+# The sheets of the swim and breath tests.
+sf_stats_bevy.workspace = true
 mw_base.workspace = true
 semver.workspace = true
 sf_mods.workspace = true

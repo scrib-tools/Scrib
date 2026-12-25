@@ -8,13 +8,15 @@ use std::sync::Arc;
 
 use bevy::window::WindowPlugin;
 use sf_base::BaseFolder;
+use sf_combat::projectile::{PROJECTILE_KIND, ProjectileSpec};
 use sf_level::Level;
+use sf_menu_bevy::loading::LoadingPictures;
 use sf_mods::{ContentAdapter, LoadedProfile, ModId, ModRepository, NativeRecords, Profile, Severity, load_profile};
 use sf_records::RecordDb;
 use sf_rpg::rules::{RULE_RECORD, RuleDef};
 use sf_tunables::presets::{Owner, TunableRecord};
 use sf_ui::{Localizer, UiRegistry};
-use sf_ui_css::UiCssSourcePlugin;
+use sf_ui_css::{CONTENT_SOURCE, UiCssSourcePlugin};
 use sf_vfs::{Vfs, VfsPath};
 
 use crate::bench::Benchmark;
@@ -23,6 +25,7 @@ use crate::fight::{CREATURE_KIND, Creature, MoveFiles, PLAYER_KIND, PlayerFight}
 use crate::items::{ITEM_KIND, Item, Items};
 use crate::making::{TABLE_KIND, Table};
 use crate::people::{PERSON_KIND, Person};
+use crate::pool::{SWIMMER_KIND, Swimmer};
 use crate::search::{CONTAINER_KIND, Container};
 
 /// The sample's own folder: `base/sample` beside the exe, else this crate's `base/`.
@@ -35,6 +38,8 @@ const LOCALE: &str = "en";
 const MOVESETS: &str = "combat/";
 /// Every file here says how one with a moveset picks its moves.
 const TACTICS: &str = "tactics/";
+/// Every image here may stand on the loading screen; the sample brings none, a mod can.
+const PICTURES: &str = "loading/";
 
 /// Everything the sample reads from disk.
 pub struct Content {
@@ -88,7 +93,9 @@ impl ContentAdapter for Kinds {
         db.register_serde::<Item>(ITEM_KIND).expect("no other adapter registers the item kind");
         db.register_serde::<Person>(PERSON_KIND).expect("no other adapter registers the person kind");
         db.register_serde::<Creature>(CREATURE_KIND).expect("no other adapter registers the creature kind");
+        db.register_serde::<Swimmer>(SWIMMER_KIND).expect("no other adapter registers the swimmer kind");
         db.register_serde::<Container>(CONTAINER_KIND).expect("no other adapter registers the container kind");
+        db.register_serde::<ProjectileSpec>(PROJECTILE_KIND).expect("no other adapter registers how things fly");
         db.register_serde::<Table>(TABLE_KIND).expect("no other adapter registers the table kind");
         sf_crafting::register_kinds(db).expect("no other adapter registers the kinds of making");
         sf_effects::item::register_kinds(db).expect("no other adapter registers what items do");
@@ -229,10 +236,16 @@ impl Content {
         &self.vfs
     }
 
-    /// The window the game opens in. Set it on Bevy's `DefaultPlugins`.
+    /// The window the game opens in. Set it on Bevy's `DefaultPlugins`. Its close button is the game's, which saves first
+    /// (`sf_menu_bevy::leave`); a benchmark's window closes at once.
     #[must_use]
     pub fn window(&self) -> WindowPlugin {
-        self.benchmark.as_ref().map(Benchmark::window).unwrap_or_default()
+        self.benchmark.as_ref().map_or_else(|| WindowPlugin { close_when_requested: false, ..WindowPlugin::default() }, Benchmark::window)
+    }
+
+    /// The loading screen's pictures.
+    pub(crate) fn pictures(&self) -> LoadingPictures {
+        LoadingPictures::new(Arc::clone(&self.vfs), PICTURES).from_source(CONTENT_SOURCE)
     }
 
     /// Where the HUD's stylesheet is read from. Add it before Bevy's asset plugin.

@@ -2,7 +2,7 @@
 //! with `senses` attacks (`foes.rs`). Both
 //! it and the player fight on the engine's combat (`sf_combat_bevy`): what they can do is a moveset sheet (`combat/*.ron`), how
 //! long it lasts `animation/slots.ron`, and since there are no clips, where the weapon and the body go meanwhile
-//! `animation/weapon.ron` and `animation/body.ron`. Who has no health left, or fell out of the level, is dead ([`fall`]).
+//! `animation/weapon.ron` and `animation/body.ron`. What a creature throws is an item (`shots.rs`). Who has no health left, or fell out of the level, is dead ([`fall`]).
 
 use std::collections::BTreeMap;
 
@@ -14,8 +14,10 @@ use sf_action_bevy::{ActionBody, ActionCharacter, ActionRules, ActionSystems};
 use sf_camera_bevy::Lockable;
 use sf_combat::lint::{SheetWarning, TelegraphFloors, telegraph};
 use sf_combat::npc::Tactics;
-use sf_combat::{CompiledSheet, Defense, Fighter, HurtShape, Offense, Pool, PoiseSpec, Side, SocketSource, SocketTracks, Tier, Vitals, WeaponShape};
+use sf_combat::projectile::{PROJECTILE_KIND, ProjectileSpec};
+use sf_combat::{CompiledSheet, Defense, Fighter, HitSource, HurtShape, Offense, Pool, PoiseSpec, Side, SocketSource, SocketTracks, Tier, Vitals, WeaponShape};
 use sf_combat_bevy::npc::TacticsBook;
+use sf_combat_bevy::projectile::ClearProjectiles;
 use sf_ai_bevy::AiHostilities;
 use sf_combat_bevy::{CombatData, CombatSystems, Combatant, CombatantDied, SfCombatPlugin, StandardCombat};
 use sf_death_bevy::SfDeathPlugin;
@@ -28,19 +30,21 @@ use sf_level::Material;
 use sf_interaction_bevy::InteractionUser;
 use sf_physics_bevy::{BodyFellOut, CorpseShape, lie_down, report_fallen};
 use sf_records::{RecordDb, RecordId};
+use sf_swim_bevy::breath::Breath;
 use sf_tunables_bevy::TunablesAppExt;
 use sf_world::PlacementId;
 
-use crate::items::{self, Held};
+use crate::items::{self, Held, Item};
 use crate::search::Search;
-use crate::{ActiveLevel, Feel, Player, foes};
+use crate::shots::{self, Flights, Throws};
+use crate::{ActiveLevel, Feel, Player, foes, pool};
 
 /// The record kind of a creature.
 pub const CREATURE_KIND: &str = "sample.creature";
 /// The record kind of how the player fights.
 pub const PLAYER_KIND: &str = "sample.player";
 /// The player's own record.
-const PLAYER: &str = "sample/player"; // content: code (the one record of its kind this module reads)
+pub(crate) const PLAYER: &str = "sample/player"; // content: code (the one record of its kind this module reads)
 /// The character id of the level's first `placed` line; the player's is below it.
 const FIRST: u64 = 2;
 
@@ -61,6 +65,18 @@ pub struct Fight {
     /// Hits only make it flinch once they have used this up (`combat.poise.per_mv` each); 0: every hit does.
     #[serde(default)]
     pub poise: f32,
+    /// What its sheet's hits of `source: Shot` throw; only creatures do.
+    #[serde(default)]
+    pub throws: Option<Throw>,
+}
+
+/// What one throws, and how many of it.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Throw {
+    /// A `sample.item`; the `sf.combat.projectile` record of the same id says how it flies.
+    pub item: String,
+    pub count: u32,
 }
 
 /// How the player fights (`sample.player`).
@@ -125,6 +141,7 @@ pub(crate) struct Fights {
     body: BodyPaths,
     book: TacticsBook,
     cast: Cast,
+    flights: Flights,
 }
 
 /// The creatures and the player as the records define them.
@@ -160,8 +177,12 @@ impl Fights {
             if !sheet.warnings.is_empty() {
                 return Err(format!("{path}: {} (animation/slots.ron)", list(&sheet.warnings)));
             }
-            let hits = |info: &SlotInfo| info.windows.iter().any(|w| matches!(w.kind, WindowKind::Hit(_)));
-            if let Some((slot, _)) = sheet.slots.iter().find(|(slot, info)| hits(info) && data.sockets.socket(SlotKey::of(slot)).is_none()) {
+            // A shot is no part of the weapon's way.
+            let hits = |slot: &str, info: &SlotInfo| {
+                let mut moves = sheet.moves.moves.values().filter(|m| m.slots.iter().any(|s| s.key == SlotKey::of(slot)));
+                moves.any(|m| info.windows.iter().any(|w| matches!(w.kind, WindowKind::Hit(n) if m.hits.get(usize::from(n)).is_some_and(|h| h.source != HitSource::Shot))))
+            };
+            if let Some((slot, _)) = sheet.slots.iter().find(|(slot, info)| hits(slot, info) && data.sockets.socket(SlotKey::of(slot)).is_none()) {
                 return Err(format!("{path}: slot `{slot}` hits, but has no path in animation/weapon.ron"));
             }
             sheet.add_rules(&mut rules, &Origin::Framework);
@@ -184,10 +205,22 @@ impl Fights {
         };
         let player = records.iter::<PlayerFight>().find(|(id, _)| id.as_str() == PLAYER).map(|(_, p)| p.0.clone());
         let player = player.ok_or_else(|| format!("no `{PLAYER_KIND}` record `{PLAYER}`"))?;
-        sheet(PLAYER, &player)?;
+        if player.throws.is_some() || shoots(sheet(PLAYER, &player)?) {
+            return Err(format!("{PLAYER}: only creatures throw (`throws`, and a sheet with a hit of `source: Shot`)"));
+        }
         let creatures: BTreeMap<_, _> = records.iter::<Creature>().map(|(id, c)| (id.clone(), c.clone())).collect();
+        let mut flights = Flights::default();
         for (id, creature) in &creatures {
             let sheet = sheet(id.as_str(), &creature.fight)?;
+            match (&creature.fight.throws, shoots(sheet)) {
+                (Some(throws), true) => {
+                    let (item, spec) = flight(throws, records).map_err(|e| format!("{id}: throws: {e}"))?;
+                    flights.0.insert(item, spec);
+                }
+                (Some(_), false) => return Err(format!("{id}: it `throws`, but moveset `{}` has no hit of `source: Shot`", creature.fight.moveset)),
+                (None, true) => return Err(format!("{id}: moveset `{}` has a hit of `source: Shot`, but the record says not what it `throws`", creature.fight.moveset)),
+                (None, false) => {}
+            }
             if let Some(senses) = &creature.senses {
                 senses.validate().map_err(|e| format!("{id}: senses: {e:?}"))?;
                 if !book.tables.contains_key(&sheet.key) {
@@ -201,7 +234,7 @@ impl Fights {
             }
         }
         let rules = ActionRules { rules: rules.build().map_err(|e| format!("move rules: {e:?}"))?, slots: Box::new(slots) };
-        Ok((Self { rules, data, body: BodyPaths(body), book, cast: Cast { creatures, player } }, odd))
+        Ok((Self { rules, data, body: BodyPaths(body), book, cast: Cast { creatures, player }, flights }, odd))
     }
 
     pub(crate) fn creatures(&self) -> &BTreeMap<RecordId, Creature> {
@@ -214,6 +247,7 @@ impl Fights {
             app.register_tunables(&[*def]);
         }
         foes::add(app, self.book);
+        shots::add(app, self.flights);
         app.add_plugins((SfCombatPlugin::<StandardCombat>::default(), SfDeathPlugin))
             .init_resource::<StandardCombat>()
             .init_resource::<Returned>()
@@ -226,13 +260,27 @@ impl Fights {
     }
 }
 
-/// Whether a tunable of the engine's combat changes something here, where nobody shoots and nothing is locked on: how a creature picks
-/// its moves, the bar over who is fought, what a gamepad feels, the lean of a sheet that has one. The engine's plugins follow the values.
+/// Whether a move of `sheet` lets something fly.
+fn shoots(sheet: &CompiledSheet) -> bool {
+    sheet.moves.moves.values().flat_map(|m| &m.hits).any(|h| h.source == HitSource::Shot)
+}
+
+/// What flies, and how.
+fn flight(throws: &Throw, records: &RecordDb) -> Result<(RecordId, ProjectileSpec), String> {
+    let id = RecordId::new(&throws.item);
+    records.get::<Item>(&id).ok_or_else(|| format!("no item `{}`", throws.item))?;
+    let spec = records.get::<ProjectileSpec>(&id).ok_or_else(|| format!("no `{PROJECTILE_KIND}` record `{}` says how it flies", throws.item))?;
+    if spec.speed_at(1.0) <= 0.0 {
+        return Err(format!("its `{PROJECTILE_KIND}` record `{}` has no `speed`", throws.item));
+    }
+    Ok((id, spec.clone()))
+}
+
+/// Whether a tunable of the engine's combat changes something here, where nothing is locked on: how a creature picks its moves
+/// and aims what it throws, the bar over who is fought, what a gamepad feels, the lean of a sheet that has one. The engine's plugins follow the values.
 fn obeyed(name: &str) -> bool {
-    const SHOTS: [&str; 2] = ["combat.npc.aim.", "combat.npc.tokens.ranged"];
     const GROUPS: [&str; 6] = ["combat.npc.", "combat.hud.", "combat.feel.rumble.enabled", "combat.feel.thud.", "combat.lean.enabled", "combat.lean.rate_deg_s"];
-    let of = |names: &[&str]| names.iter().any(|n| name.starts_with(n));
-    of(&GROUPS) && !of(&SHOTS)
+    GROUPS.iter().any(|n| name.starts_with(n))
 }
 
 /// `fight` on a body of this size, with the moves it names.
@@ -293,7 +341,10 @@ pub(crate) fn place(
     mut returned: ResMut<Returned>,
     mut book: ResMut<AiHostilities>,
     there: Query<(Entity, &Placed, &Combatant)>,
+    mut clears: MessageWriter<ClearProjectiles>,
 ) {
+    // What was in the air belongs to the game before.
+    clears.write(ClearProjectiles);
     let loaded = returned.0.take();
     let (dead, living): (Vec<_>, Vec<_>) = there.iter().partition(|(.., c)| loaded.is_none() && c.fighter.dead());
     for (entity, ..) in living {
@@ -330,6 +381,9 @@ pub(crate) fn place(
             .with_child((Figure, figure, Visibility::default()))
             .id();
         blade(&mut commands, body, Blade(sheet.weapon));
+        if let Some(throws) = &creature.fight.throws {
+            commands.entity(body).insert(Throws { item: RecordId::new(&throws.item), left: throws.count });
+        }
         foes::calm(&mut book, ActorKey(placement.0));
         if lies.is_none() {
             foes::wake(&mut commands, body, ActorKey(placement.0), creature, (pos, yaw));
@@ -360,13 +414,13 @@ fn let_go(mut players: Query<(&mut Combatant, &ActionCharacter), With<Player>>) 
     }
 }
 
-/// The player's health on the engine's HUD.
-fn show_health(players: Query<&Combatant, With<Player>>, strings: Res<UiLocalizer>, mut hud: ResMut<HudView>) {
+/// The player's health on the engine's HUD, and their breath under water.
+fn show_health(players: Query<(&Combatant, Option<&Breath>), With<Player>>, strings: Res<UiLocalizer>, mut hud: ResMut<HudView>) {
     let bar = |c: &Combatant| {
         let Pool { cur, max } = c.fighter.vitals.health;
         HudBar { id: "health".into(), label: strings.0.text("hud-health").unwrap_or_default(), current: cur, max }
     };
-    let bars: Vec<_> = players.iter().map(bar).collect();
+    let bars: Vec<_> = players.iter().flat_map(|(c, breath)| std::iter::once(bar(c)).chain(pool::breath_bar(breath, &strings))).collect();
     if hud.bars != bars {
         hud.bars = bars;
     }

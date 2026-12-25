@@ -100,7 +100,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("(census {:.2?})", t.elapsed());
         return Ok(());
     }
-    let mut report = collision::report(&store, &manifest, inputs.as_ref(), &models);
+    let mut report = collision::report(&store, &manifest, &models);
     report.step = collision_report.steps.get("collision.cook").map(|s| (*s, collision_time));
     print!("{report}");
     println!("(report classification {:.2?})", t.elapsed());

@@ -28,7 +28,7 @@ use crate::widgets::{ScreenColors, classes, part, role, show, text_px};
 use crate::{
     ChargenPart, ChargenScreen, ComposeScreen, ContainerScreen, CraftScreen, DeathScreen, DialogueScreen, InventoryScreen, JournalUi,
     KeybindsScreen, LevelUpPart, LevelUpScreen, ListScreen, MainMenuScreen, MapScreen, OptionsScreen, PauseMenuScreen, RestScreen,
-    SaveLoadScreen, ServiceLabels, ServiceListScreen, SheetScreen, SweetSpotScreen, TradeScreen, screen_of,
+    SaveLoadScreen, ServiceLabels, ServiceListScreen, SheetScreen, StartPage, StartView, SweetSpotScreen, TradeScreen, screen_of,
 };
 
 /// The legend is shown (`ui.legend.enabled`; the game binds it).
@@ -102,6 +102,7 @@ pub(crate) struct Screens<'w, 's> {
     map: Query<'w, 's, &'static MapScreen>,
     chargen: Query<'w, 's, &'static ChargenScreen>,
     saves: Query<'w, 's, &'static SaveLoadScreen>,
+    start: Query<'w, 's, &'static StartPage>,
     options: Query<'w, 's, &'static OptionsScreen>,
     keybinds: Query<'w, 's, (&'static KeybindsScreen, &'static KeybindsParts)>,
     keybind_cells: Query<'w, 's, &'static KeybindCell>,
@@ -234,6 +235,9 @@ fn legend_of(root: Entity, on_pad: bool, screens: &Screens, labels: &ScreenLabel
             say(s.model.can_delete && saved, UiAction::Context1, &labels.delete);
             say(true, UiAction::Back, &labels.back);
         }
+    } else if let Ok(s) = screens.start.get(root) {
+        say(s.focus().is_some_and(|act| !s.model.off(act)), UiAction::Confirm, &l.select);
+        say(s.view() != StartView::Home, UiAction::Back, &labels.back);
     } else if let Ok(s) = screens.options.get(root) {
         return s.legend(labels, l);
     } else if let (Ok((s, parts)), Some(keymap)) = (screens.keybinds.get(root), &screens.keymap) {

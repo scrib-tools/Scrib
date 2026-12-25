@@ -23,9 +23,9 @@ impl SurfaceNames {
     /// The name of [`SurfaceId::DEFAULT`]: whatever has no surface of its own.
     pub const DEFAULT: &'static str = "default"; // content: code (format word)
 
-    /// The id of `name` (case does not matter), a new one if it is new. Out of ids: the default's.
+    /// The id of `name` (case does not matter), a new one if it is new. No name, or out of ids: the default's.
     pub fn id(&mut self, name: &str) -> SurfaceId {
-        if name.eq_ignore_ascii_case(Self::DEFAULT) {
+        if name.is_empty() || name.eq_ignore_ascii_case(Self::DEFAULT) {
             return SurfaceId::DEFAULT;
         }
         let at = self.0.iter().position(|n| n.eq_ignore_ascii_case(name)).unwrap_or(self.0.len());
@@ -34,6 +34,11 @@ impl SurfaceNames {
             self.0.push(name.to_ascii_lowercase().into());
         }
         SurfaceId(id)
+    }
+
+    /// The names in the order of their ids, the first one's being 1.
+    pub fn iter(&self) -> impl Iterator<Item = &str> {
+        self.0.iter().map(|n| &**n)
     }
 
     /// The name of `id`; the default's for one nobody named.
@@ -124,12 +129,16 @@ pub struct GroundHit {
     /// only, like the velocities.
     #[serde(skip)]
     pub base_pose: Option<WorldTransform>,
+    /// The body hit, also one that never moves ([`Self::body`] names only those that can): what a thing that stays in the surface
+    /// hangs on. `None` for ground without one. Runtime only.
+    #[serde(skip)]
+    pub struck: Option<GroundBody>,
 }
 
 impl GroundHit {
     /// A hit on static ground: no body, no velocity.
     pub fn new(point: WorldPos, normal: Vec3, distance: f32, surface: SurfaceId) -> Self {
-        Self { point, normal, distance, surface, body: None, velocity: Vec3::ZERO, angular_velocity: Vec3::ZERO, base_pose: None }
+        Self { point, normal, distance, surface, body: None, velocity: Vec3::ZERO, angular_velocity: Vec3::ZERO, base_pose: None, struck: None }
     }
 
     /// The same hit on `body`, moving with point velocity `velocity` (m/s) and

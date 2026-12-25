@@ -460,7 +460,7 @@ pub(crate) fn spawn_live(world: &mut World, ws: &WorldspaceId, placed: Vec<Place
 }
 
 /// Whether the player would miss a piece of `item` that says `attrs`, whoever put it there (module docs, "Kept"). A shot asks it too
-/// (`crate::shot_stick`).
+/// (`sf_shots_bevy::stick`).
 pub(crate) fn missed(world: &World, db: &RecordDb, item: &RecordId, attrs: &Attrs) -> bool {
     let named = world.get_resource::<SpillHost>().copied().unwrap_or_default().named;
     let own = |k: &RecordId| ![ATTR_HEALTH, ATTR_CHARGE, ATTR_RESTOCK].contains(&k.as_str());

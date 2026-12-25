@@ -47,7 +47,7 @@ use bevy_platform::time::Instant;
 use sf_atmos_bevy::sf_atmos::{CloudWeather, FogBanks, FogLayer, FogSettings};
 use sf_diag_bevy::DiagCounters;
 use sf_sky_bevy::{GameClock, SkyConfig, SkySystems};
-use sf_weather::{ClimateIx, ClimateRaster, MAP_SIZE, Site, WeatherBook, WeatherFrame, WeatherInput, WeatherMap, WeatherState, evaluate_into};
+use sf_weather::{ClimateIx, ClimateRaster, MAP_SIZE, PatchScale, Site, WeatherBook, WeatherFrame, WeatherInput, WeatherMap, WeatherState, evaluate_into};
 use sf_wind_bevy::WindField;
 use sf_wind_bevy::sf_wind::{Wind, WindSourceId};
 use sf_tunables::{AnyDef, Def, Group, Lifetime, Source, Unit, def};
@@ -60,6 +60,7 @@ pub use sf_weather;
 mod fx;
 mod landing;
 mod lightning;
+mod request;
 mod surface;
 #[cfg(test)]
 mod tests;
@@ -121,6 +122,42 @@ pub const FOG_VALLEY: Def<bool> = def!(bool "sky.fog.valley" = true)
     .group(Group::Sky)
     .lifetime(Lifetime::Live);
 
+/// `weather.moving` (weather/patches.md): one main weather for the whole world, with rain, storms and fog that drift over
+/// it. Off: every climate has its own weather on its own clock (the classic setting). A world without a `weather.main`
+/// record has none either way. The same seed gives the same weather each time it is switched on.
+pub const MOVING: Def<bool> = def!(bool "weather.moving" = false)
+    .help("Weather travels: rain, storms and fog drift across the land and its regions share one main weather; off: each region has its own")
+    .source(Source::Reference("off until the owner has judged it (specs/weather/patches.md)"))
+    .group(Group::Sky)
+    .lifetime(Lifetime::Live);
+
+/// `weather.patches.amount` ([`MOVING`]): x how much of the time a place lies under drifting weather.
+pub const PATCH_AMOUNT: Def<f32> = def!(float "weather.patches.amount" = 1.0)
+    .range(0.0, 4.0)
+    .unit(Unit::Ratio)
+    .help("How often rain, storms and fog drift by (1 = as the weather records say, 0 = never); another value draws other weather")
+    .source(Source::Reference("identity: the weather records unchanged"))
+    .group(Group::Sky)
+    .lifetime(Lifetime::Live);
+
+/// `weather.patches.size` ([`MOVING`]): x the radius of the drifting patches; larger ones are fewer.
+pub const PATCH_SIZE: Def<f32> = def!(float "weather.patches.size" = 1.0)
+    .range(0.5, 4.0)
+    .unit(Unit::Ratio)
+    .help("Size of the rain, storms and fog that drift by (1 = as the weather records say); larger ones are fewer, so it rains as often")
+    .source(Source::Reference("identity: the weather records unchanged"))
+    .group(Group::Sky)
+    .lifetime(Lifetime::Live);
+
+/// `weather.patches.speed` ([`MOVING`]): x the speed of the drifting patches.
+pub const PATCH_SPEED: Def<f32> = def!(float "weather.patches.speed" = 1.0)
+    .range(0.0, 4.0)
+    .unit(Unit::Ratio)
+    .help("How fast rain, storms and fog drift by (1 = as the weather records say, 0 = they stand)")
+    .source(Source::Reference("identity: the weather records unchanged"))
+    .group(Group::Sky)
+    .lifetime(Lifetime::Live);
+
 /// `weather.precip.landing`: what falls plays the effects its kind names where it lands (`landing.rs`). Needs `fx.enabled`.
 pub const PRECIP_LANDING: Def<bool> = def!(bool "weather.precip.landing" = false)
     .help("Rain splashes on the ground, rings the water and drips off edges; needs fx.enabled")
@@ -130,7 +167,7 @@ pub const PRECIP_LANDING: Def<bool> = def!(bool "weather.precip.landing" = false
 
 /// This crate's tunables (the game catalog lists them).
 pub const TUNABLES: &[&dyn AnyDef] = &[
-    &HAZE_SCALE, &FOG_SCALE, &FOG_PRECIP_LOCAL, &FOG_PRECIP_REACH, &FOG_VALLEY, &PRECIP_LANDING,
+    &HAZE_SCALE, &FOG_SCALE, &FOG_PRECIP_LOCAL, &FOG_PRECIP_REACH, &FOG_VALLEY, &MOVING, &PATCH_AMOUNT, &PATCH_SIZE, &PATCH_SPEED, &PRECIP_LANDING,
     &BOLT_BRIGHTNESS, &BOLT_PX, &BOLT_NEAR, &BOLT_FAR, &CLOUD_GLOW, &CLOUD_GLOW_REACH, &FLASH_MAX, &MAX_FLASHES, &REDUCED, &REDUCED_LEVEL, &REDUCED_FLASHES,
 ];
 
@@ -143,6 +180,10 @@ pub struct WeatherLookScale {
     pub precip_reach_m: f32,
     /// [`FOG_VALLEY`].
     pub valley: bool,
+    /// [`MOVING`].
+    pub moving: bool,
+    /// [`PATCH_AMOUNT`], [`PATCH_SIZE`], [`PATCH_SPEED`].
+    pub patches: PatchScale,
 }
 
 impl Default for WeatherLookScale {
@@ -153,10 +194,13 @@ impl Default for WeatherLookScale {
             precip_local: FOG_PRECIP_LOCAL.default_value(),
             precip_reach_m: FOG_PRECIP_REACH.default_value(),
             valley: FOG_VALLEY.default_value(),
+            moving: MOVING.default_value(),
+            patches: PatchScale { amount: PATCH_AMOUNT.default_value(), size: PATCH_SIZE.default_value(), speed: PATCH_SPEED.default_value() },
         }
     }
 }
 
+pub use request::WeatherRequest;
 pub use surface::{ProbeRequest, ProbeStatus, SurfaceDebug, SurfaceProbe, WorldSurface, dump as surface_dump, set as surface_set};
 pub use fx::{
     CUE_STEP, WeatherSound, assign_slots, precip_brightness, precip_slot, PrecipWind, capped_slot,
@@ -191,7 +235,8 @@ pub struct WorldWeather(pub WeatherState);
 
 /// Where the weather is evaluated: the camera's climates with their spatial
 /// weights (one, or two across a border band) and its altitude (meters
-/// above sea level). Written by the app; empty keeps the last weather.
+/// above sea level). Written by the app; empty keeps the last weather. Climates only: the patches of
+/// a travelling weather are added where it is read ([`WorldWeatherMap::under_patches`]).
 #[derive(Resource, Clone, Debug, Default)]
 pub struct WeatherSite {
     pub climates: SmallVec<[(ClimateIx, f32); 2]>,
@@ -290,6 +335,16 @@ impl WorldWeatherMap {
         self.map.raster().site_at(p)
     }
 
+    /// The camera's `climates` ([`WeatherSite`]) with the patches that lie over the camera at `hours`: the same climates while
+    /// no weather travels or the camera is not placed. For whoever asks what the weather is where the player stands. The
+    /// patches' rows belong to this `book` as it is now ([`MOVING`] takes them away): use the site at once, don't keep it.
+    pub fn under_patches(&self, book: &WeatherBook, state: &WeatherState, climates: &[(ClimateIx, f32)], hours: f64) -> Site {
+        match self.camera {
+            Some(at) if !climates.is_empty() => state.site_under_patches(book, climates, at, hours),
+            _ => Site::from_slice(climates),
+        }
+    }
+
     /// Every climate of the raster, once each.
     pub fn climates(&self) -> &[ClimateIx] {
         self.map.raster().climates()
@@ -330,6 +385,7 @@ impl Plugin for WeatherPlugin {
             .init_resource::<lightning::LightningDue>()
             .init_resource::<lightning::BoltPool>()
             .add_message::<CallLightning>()
+            .add_message::<WeatherRequest>()
             .init_resource::<PrecipWind>()
             .init_resource::<WorldSurface>()
             .init_resource::<SurfaceDebug>()
@@ -343,7 +399,7 @@ impl Plugin for WeatherPlugin {
                     .before(SkySystems::Apply),
             )
             .configure_sets(Update, LightningSystems.after(WeatherSystems::Evaluate).run_if(lightning::lightning_waits))
-            .add_systems(Update, (valley_switch, evaluate, update_map, surface::advance).chain().in_set(WeatherSystems::Evaluate))
+            .add_systems(Update, (valley_switch, moving_switch, request::carry_out.run_if(on_message::<WeatherRequest>), evaluate, update_map, surface::advance).chain().in_set(WeatherSystems::Evaluate))
             .add_systems(
                 Update,
                 (
@@ -363,11 +419,16 @@ impl Plugin for WeatherPlugin {
         let _read_where_used = app.add_tunable(&PRECIP_LANDING);
         app.add_systems(bevy_app::Last, surface::probe_to_console);
         surface::register_console(app);
+        request::register_console(app);
         let _bound = app.add_tunable(&HAZE_SCALE).bind_resource(|s: &mut WeatherLookScale, v| s.haze = v);
         let _bound = app.add_tunable(&FOG_SCALE).bind_resource(|s: &mut WeatherLookScale, v| s.fog = v);
         let _bound = app.add_tunable(&FOG_PRECIP_LOCAL).bind_resource(|s: &mut WeatherLookScale, v| s.precip_local = v);
         let _bound = app.add_tunable(&FOG_PRECIP_REACH).bind_resource(|s: &mut WeatherLookScale, v| s.precip_reach_m = v);
         let _bound = app.add_tunable(&FOG_VALLEY).bind_resource(|s: &mut WeatherLookScale, v| s.valley = v);
+        let _bound = app.add_tunable(&MOVING).bind_resource(|s: &mut WeatherLookScale, v| s.moving = v);
+        let _bound = app.add_tunable(&PATCH_AMOUNT).bind_resource(|s: &mut WeatherLookScale, v| s.patches.amount = v);
+        let _bound = app.add_tunable(&PATCH_SIZE).bind_resource(|s: &mut WeatherLookScale, v| s.patches.size = v);
+        let _bound = app.add_tunable(&PATCH_SPEED).bind_resource(|s: &mut WeatherLookScale, v| s.patches.speed = v);
         lightning::add_tunables(app);
     }
 }
@@ -376,6 +437,20 @@ impl Plugin for WeatherPlugin {
 fn valley_switch(scale: Res<WeatherLookScale>, mut records: ResMut<WeatherRecords>) {
     if records.0.valley_fog != scale.valley {
         Arc::make_mut(&mut records.0).valley_fog = scale.valley;
+    }
+}
+
+/// Turns the book's travelling weather on for the map's world, or off ([`MOVING`]); compared every frame, as a hot reload
+/// brings a new book and another world another map. A slider on the patches ([`PATCH_SIZE`]) resolves them anew.
+fn moving_switch(scale: Res<WeatherLookScale>, map: Option<Res<WorldWeatherMap>>, mut records: ResMut<WeatherRecords>) {
+    let wanted = scale.moving && records.0.moving_records().main.is_some();
+    let raster = map.as_deref().filter(|_| wanted).map(|m| m.map.raster());
+    let done = raster.map_or(!records.0.is_moving(), |r| records.0.moves_over(r, scale.patches));
+    if !done {
+        // What is wrong in the records stands in the book's warnings, which the map page's tool prints.
+        let book = Arc::make_mut(&mut records.0);
+        book.set_patch_scale(scale.patches);
+        book.set_moving(raster);
     }
 }
 
@@ -410,7 +485,7 @@ fn evaluate(
         prev_hours: prev,
         hour_of_day: config.sky_clock(&time).hour(calendar),
         altitude: site.altitude,
-        climates: &site.climates,
+        climates: &world_map.as_deref().map_or_else(|| site.climates.clone(), |m| m.under_patches(&records.0, &world.0, &site.climates, hours)),
     };
     let current = &mut *current;
     evaluate_into(&records.0, &world.0, &input, &mut current.frame);
