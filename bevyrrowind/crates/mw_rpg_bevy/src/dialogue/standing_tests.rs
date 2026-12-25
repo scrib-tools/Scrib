@@ -7,9 +7,10 @@ use sf_rpg_ui::{ActionId, DialogueRequest, DialogueView, Standing};
 use super::services::tests::{MERCHANT, SELLER, host, open_barter, request, stack_of, test_sheets};
 use super::{PERSUASION_ACTION, Rpg, Talk, View};
 
-/// A host with the row on, talking to the merchant (record disposition 50, both of Personality 50).
+/// A host whose row went off and on again, talking to the merchant (record disposition 50, both of Personality 50).
 fn talking(sheets: &dyn MwSheets) -> (Rpg, Talk, DialogueView) {
     let (mut rpg, talk, mut view) = host(None, MERCHANT, sheets);
+    assert!(view.standing().is_some(), "on in the game (owner, 2026-12-25)");
     rpg.show_standing = false;
     rpg.refresh_actions(&talk, &mut view, sheets);
     assert_eq!(view.standing(), None, "switched off");
