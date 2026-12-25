@@ -34,9 +34,9 @@ fn cells(app: &mut App) -> Vec<(CellKey, String)> {
 fn fire_goes_over_the_meadow_stops_at_its_edge_and_it_grows_back() {
     let mut app = meadow();
     strike(&mut app, "heat", 0.1);
-    assert_eq!(cells(&mut app), [((0, 0), "flaring".to_owned())], "only where it struck");
+    assert_eq!(cells(&mut app), [((0, -1), "flaring".to_owned()), ((0, 0), "flaring".to_owned())], "only where it struck: on the border of two");
     wait(&mut app, 0.6);
-    assert_eq!(cells(&mut app).len(), 9, "and then all around it");
+    assert_eq!(cells(&mut app).len(), 12, "and then all around them");
     wait(&mut app, 6.0);
     let all = cells(&mut app);
     assert!(all.iter().all(|((x, _), _)| *x < 8), "bare ground from 12 m on: {all:?}");
@@ -69,7 +69,7 @@ fn the_cells_are_as_wide_as_the_tunable_says() {
     let mut app = meadow();
     set(&mut app, "magic.world.turf_cell_m", 4.0);
     strike(&mut app, "heat", 9.0);
-    assert_eq!(cells(&mut app), [((2, 0), "flaring".to_owned())]);
+    assert_eq!(cells(&mut app), [((2, -1), "flaring".to_owned()), ((2, 0), "flaring".to_owned())]);
 }
 
 #[test]
