@@ -49,7 +49,7 @@
         (id: "ground", label: "setup-part-ground", work: ["ground"],
           steps: ["world.region", "world.layout", "world.page", "world.dir", "terrain.tile", "terrain.pyramid", "terrain.macro",
             "terrain.layer_table", "terrain.layers", "terrain.rt_proxy"]),
-        (id: "paths", label: "setup-part-paths", work: ["nav"],
+        (id: "paths", label: "setup-part-paths", work: ["nav", "walking tiles"],
           steps: ["mw.nav.agents", "mw.nav.cell", "mw.nav.links", "mw.nav.space", "nav.tiles", "nav.links", "nav.routes"]),
         (id: "people", label: "setup-part-people", work: ["actors"],
           steps: ["skeleton.cook", "rig.profile", "mesh.rig", "ragdoll.cook", "anim.cook", "anim.retarget", "animgraph.compile",

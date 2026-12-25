@@ -10,12 +10,12 @@
 //!   ([`OfferTrigger::Asked`]). An ask the rule allows while a level is ready becomes one [`LevelUpOffered`]
 //!   (the screen opens on it).
 //! - **Screen** ([`LEVEL_UP`], `sf_ui_screens::level_up_screen`): opened on an offer, one row per stat the rule
-//!   set's `LevelingModel::offer` lists (Fluent `stat-<key>` name, base now and after, `xN` gain), the offer's pick
-//!   count; Confirm → [`LevelUpChosen`]; Back closes it and the level stays ready. The pause menu lists it while
+//!   set's `LevelingModel::offer` lists (Fluent `stat-<key>` name, base now and after, `stat-<key>-about` at the right), the
+//!   class's picture, the offer's pick count; Confirm → [`LevelUpChosen`]; Back closes it and the level stays ready. The pause menu lists it while
 //!   `menu_entry` (`mw_exterior_bevy::pause_menu`, no key: CONTRIBUTING "Avoid keys").
 //! - **Cue** (`level.cue`): the HUD's quiet mark ([`HudMarks`] id [`LEVEL_UP`], `level-up-mark`) while ready, and one
 //!   toast when it becomes ready, worded for the way in the rule allows (`level-up-ready-menu`, `-sleep`, `-other`;
-//!   the sleep text is `OpenMW`'s `sLevelUpMsg` idea).
+//!   the sleep text is `OpenMW`'s `sLevelUpMsg` idea). The toast goes when the screen is offered or the level is taken.
 //! - **Apply** ([`LevelUpChosen`]): the picks go to the player's sheet as `StatOp::LevelUp` (cause `Rules`); the
 //!   rule set checks them (refused picks change nothing) and resets the tally.
 
@@ -23,10 +23,13 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_log::{info, warn};
 use mw_game_core::player::HOST_KEY;
-use sf_ui::{FluentArgs, FluentValue, Localizer};
+use sf_ui::{FluentArgs, FluentValue, Localizer, ToastId};
+use sf_vfs::VfsPath;
 use sf_ui_bevy::{ScreenStackRes, Toasts, UiLocalizer, UiRegistryRes, UiScreenRoot};
-use sf_ui_screens::{HudMarks, LevelUpRow, LevelUpScreen, LevelUpScreenEvent, LevelUpScreenModel, ScreenSystems};
+use sf_ui_screens::{HudMarks, LevelUpRow, LevelUpScreen, LevelUpScreenEvent, LevelUpScreenModel, ListDetail, ScreenSystems};
 pub use sf_rpg::level_up::OfferTrigger;
+use sf_records::{RecordDb, RecordId};
+use sf_rpg::chargen::{ChargenFlow, ChargenStep, StepSource};
 use sf_rpg::level_up::{CUE, LevelOfferRule, OFFER_MENU, OFFER_SLEEP, OFFER_WAIT, TUNABLES as OFFER_TUNABLES};
 use sf_stats_bevy::sf_stats::{CauseKind, StatIdx, StatOp, StatOwner};
 use sf_stats_bevy::{StatCommand, StatIndex, StatRules, StatTableRes, Stats};
@@ -34,8 +37,11 @@ use sf_tunables_bevy::TunablesAppExt;
 use sf_tunables_bevy::sf_tunables::AnyDef;
 use smallvec::SmallVec;
 
+use crate::chargen::PlayerIdentity;
+use crate::chargen_screen::picture_file;
 use crate::rest::RestEnded;
 use crate::stats::MwStats;
+use crate::window_work::{WindowWork, came};
 
 /// The level-up screen's id, also the HUD mark's id.
 pub const LEVEL_UP: &str = "level_up";
@@ -106,9 +112,27 @@ pub fn add(app: &mut App) {
                 .chain()
                 .in_set(LevelUpSystems::Offer)
                 .before(ScreenSystems::Spawn),
-            (host_level_up.run_if(resource_exists::<ScreenStackRes>), apply_choice).chain().after(ScreenSystems::Input).before(ScreenSystems::Sync),
+            (host_level_up.run_if(resource_exists::<ScreenStackRes>), apply_choice)
+                .chain()
+                .after(ScreenSystems::Input)
+                .before(ScreenSystems::Sync)
+                .in_set(WindowWork::LevelUp)
+                .run_if(at_work),
         ),
     );
+}
+
+/// Whether the screen is there, or picks came ([`crate::window_work`]). Picks are applied without a screen stack too; what the
+/// screen says waits for one.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn at_work(
+    stack: Option<Res<ScreenStackRes>>,
+    screens: Query<(), With<LevelUpScreen>>,
+    mut events: MessageReader<LevelUpScreenEvent>,
+    mut chosen: MessageReader<LevelUpChosen>,
+) -> bool {
+    let answered = stack.is_some() && came(&mut events);
+    came(&mut chosen) || answered || !screens.is_empty()
 }
 
 /// Dev and test scenes: fills the player's level tally (progress to `iLevelUpTotal`, Strength's tally 5, Endurance's
@@ -164,16 +188,23 @@ fn track_ready(
     }
 }
 
-/// The cue (module docs): the HUD mark while shown, one toast when it turns on.
+/// The cue (module docs): the HUD mark while shown, one toast when it turns on. The toast goes when the level-up is offered: it says how to get there.
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn cue(
     state: Res<LevelUpState>,
     settings: Res<LevelUpSettings>,
     mut marks: ResMut<HudMarks>,
     localizer: Option<Res<UiLocalizer>>,
-    toasts: Option<ResMut<Toasts>>,
-    mut shown: Local<bool>,
+    mut toasts: Option<ResMut<Toasts>>,
+    mut offered: MessageReader<LevelUpOffered>,
+    (mut shown, mut told): (Local<bool>, Local<Option<ToastId>>),
 ) {
+    let over = offered.read().count() > 0 || (*shown && !state.cue);
+    if over
+        && let (Some(toasts), Some(id)) = (toasts.as_mut(), told.take())
+    {
+        toasts.dismiss(id);
+    }
     if state.cue == *shown {
         return;
     }
@@ -191,9 +222,7 @@ fn cue(
     } else {
         "level-up-ready-other"
     };
-    if let Some(mut toasts) = toasts {
-        toasts.push(tr(l, key, &[]));
-    }
+    *told = toasts.map(|mut toasts| toasts.push(tr(l, key, &[])));
 }
 
 /// A rest that ended → an ask (sleep or wait).
@@ -213,6 +242,25 @@ fn offer(settings: Res<LevelUpSettings>, state: Res<LevelUpState>, mut asks: Mes
     }
 }
 
+/// What a stat does, in our own words (Fluent `stat-<key>-about`), where there are any.
+pub(crate) fn about(l: Option<&Localizer>, key: &str) -> Option<String> {
+    let key = format!("stat-{key}-about");
+    l.filter(|l| l.has(&key)).map(|l| l.format(&key, None).into_owned())
+}
+
+/// The class's own picture, of the files the character creation's records name for a class; none for a class that has only the stand-in.
+pub(crate) fn class_picture(db: &RecordDb, class: &RecordId, there: impl Fn(&str) -> bool) -> Option<String> {
+    let mut steps = db.iter::<ChargenFlow>().flat_map(|(_, flow)| &flow.steps).filter(|s| matches!(&s.source, Some(StepSource::Host(p)) if p == "class"));
+    let id = class.as_str().to_lowercase();
+    // Nobody's class (no character was made) is in every file's name.
+    if id.is_empty() {
+        return None;
+    }
+    // A name without `{id}` stands in for every class but the one it names.
+    let own = |step: &ChargenStep, file: &str| file.contains(&id) || !step.pictures.iter().any(|p| p == file);
+    steps.find_map(|step| picture_file(db, step, &id, |file| own(step, file) && there(file)))
+}
+
 /// The screen's model for the player's sheet now: the rule set's offer, worded (module docs).
 pub fn screen_model(l: Option<&Localizer>, stats: &MwStats, rules: &StatRules, sheet: &Stats) -> (LevelUpScreenModel, Vec<StatIdx>) {
     let table = &stats.table.table;
@@ -224,19 +272,11 @@ pub fn screen_model(l: Option<&Localizer>, stats: &MwStats, rules: &StatRules, s
         .map(|&(stat, gain)| {
             let key = table.def(stat).key.as_str().to_owned();
             let name = tr(l, &format!("stat-{key}"), &[]);
-            let name = if name.starts_with("stat-") { key } else { name };
+            let name = if name.starts_with("stat-") { key.clone() } else { name };
             let value = view.base(stat);
-            let text = tr(
-                l,
-                "level-up-row",
-                &[
-                    ("name", name.into()),
-                    ("value", f64::from(value).into()),
-                    ("next", f64::from(value + gain).into()),
-                    ("gain", f64::from(gain).into()),
-                ],
-            );
-            LevelUpRow { text, pickable: true }
+            let value = tr(l, "level-up-row", &[("value", f64::from(value).into()), ("next", f64::from(value + gain).into())]);
+            let detail = ListDetail { notes: about(l, &key).into_iter().collect(), ..ListDetail::default() };
+            LevelUpRow { name, value, detail, pickable: true }
         })
         .collect();
     let level = f64::from(view.base(stats.table.idx.level) + 1.0);
@@ -245,6 +285,7 @@ pub fn screen_model(l: Option<&Localizer>, stats: &MwStats, rules: &StatRules, s
         note: tr(l, "level-up-note", &[("left", i64::from(offer.picks).into())]),
         rows,
         picks: offer.picks,
+        picture: None,
         confirm_label: tr(l, "level-up-confirm", &[]),
     };
     (model, offer.gains.iter().map(|g| g.0).collect())
@@ -262,13 +303,16 @@ fn open_level_up(
     index: Option<Res<StatIndex>>,
     sheets: Query<&Stats>,
     localizer: Option<Res<UiLocalizer>>,
+    (identity, vfs): (Option<Res<PlayerIdentity>>, Option<Res<mw_assets::SharedVfs>>),
 ) {
     if offers.read().count() == 0 || stack.0.is_open(LEVEL_UP) {
         return;
     }
     let (Some(stats), Some(rules), Some(index)) = (stats, rules, index) else { return };
     let Some(sheet) = index.get(StatOwner::Player(HOST_KEY)).and_then(|e| sheets.get(e).ok()) else { return };
-    let (model, stats_of_rows) = screen_model(localizer.as_deref().map(|l| &l.0), &stats, &rules, sheet);
+    let (mut model, stats_of_rows) = screen_model(localizer.as_deref().map(|l| &l.0), &stats, &rules, sheet);
+    let there = |file: &str| VfsPath::new(file).is_ok_and(|p| vfs.as_ref().is_some_and(|v| v.0.contains(&p)));
+    model.picture = identity.and_then(|i| class_picture(&stats.db, &i.class, there)).map(|file| format!("sf_ui_content://{file}"));
     commands.spawn((UiScreenRoot(LEVEL_UP.into()), LevelUpScreen::new(model), LevelUpRows(stats_of_rows)));
     if let Err(e) = stack.0.push(&registry.0, LEVEL_UP) {
         warn!("level-up screen: {e:?}");

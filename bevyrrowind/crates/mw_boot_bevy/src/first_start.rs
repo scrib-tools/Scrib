@@ -103,7 +103,7 @@ fn switched(db: &RecordDb, own: &[OverrideSet]) -> bool {
 /// The values of the game's records, then the player's, over those tunables that `store` has.
 pub(crate) fn values_over(store: &mut Tunables, db: &RecordDb, own: &[OverrideSet]) {
     let values = sf_tunables_bevy::presets::mod_values(db);
-    let values = values.iter().map(|(name, value, owner)| (name.as_str(), value, owner.as_str()));
+    let values = values.iter().map(|(name, value, owner)| (name.as_str(), value, owner));
     // Most are the game's systems', which are not here.
     let _ = sf_tunables::presets::apply_mod_values(store, values);
     for set in own {

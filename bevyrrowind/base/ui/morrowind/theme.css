@@ -79,6 +79,7 @@
 }
 
 /* Popups over other parts stay readable: opaque (`MW_DialogNoTransp`) or panel black. */
+.sf-question,
 .sf-dialogue-submenu-panel,
 .sf-main-menu-confirm,
 .sf-options-confirm,
@@ -183,6 +184,10 @@
     --menu-focus: rgb(255, 250, 238);
     --menu-mark: rgb(223, 201, 159);
     --menu-scrim: rgba(8, 8, 12, 0.84);
+    /* Its way out, in steps that start and end slowly: one straight fade shows an edge where it begins. */
+    --menu-scrim-3: rgba(8, 8, 12, 0.7);
+    --menu-scrim-2: rgba(8, 8, 12, 0.42);
+    --menu-scrim-1: rgba(8, 8, 12, 0.14);
     --menu-clear: rgba(8, 8, 12, 0);
     --menu-back-low: rgb(9, 9, 12);
     --menu-back-high: rgb(38, 35, 34);
@@ -196,7 +201,7 @@
 }
 
 .modern .sf-main-menu-scrim {
-    background-image: linear-gradient(to right, var(--menu-scrim) 0vh, var(--menu-scrim) 69vh, var(--menu-clear) 110vh);
+    background-image: linear-gradient(to right, var(--menu-scrim) 0vh, var(--menu-scrim) 69vh, var(--menu-scrim-3) 84vh, var(--menu-scrim-2) 104vh, var(--menu-scrim-1) 126vh, var(--menu-clear) 150vh);
 }
 
 .modern .sf-main-menu-entries {
@@ -252,6 +257,32 @@
     color: var(--menu-quiet);
     font-size: var(--menu-version-size);
     text-shadow: 1px 1px black;
+}
+
+/* ---------------------------------------------------------------- pause menu
+   The same column as the modern main menu's, over the stopped game: large entries, and under a gap the smaller windows aside. */
+
+.sf-pause {
+    background-color: var(--mw-panel);
+}
+
+.sf-pause-entry {
+    color: var(--menu-quiet);
+    font-size: 1.5rem;
+    padding: 4px 0px 4px 14px;
+}
+
+.sf-pause-entry.aside {
+    font-size: 1rem;
+}
+
+.sf-pause-entry:hover,
+.sf-pause-entry:focus-visible {
+    color: var(--menu-focus);
+}
+
+.sf-pause-entry.disabled {
+    color: var(--mw-dead);
 }
 
 .sf-dialogue-speaker {
@@ -316,60 +347,41 @@
     justify-content: center;
 }
 
-/* ---------------------------------------------------------------- journal
-   Geometry from OpenMW's `files/data/mygui/openmw_journal.layout` (commit c47a48e2), in its
-   565x390 book units, drawn here at x1.5: tx_menubook stretched over 705x390 at x = -70 (the
-   art's side margins hang outside the book), pages 240x320 at (30, 22) and (295, 22), the
-   prev / next row at y = 350. So: image 1057.5x585 with -105 px side margins (the book takes
-   847.5 px in the row), pages 360x480 at (150, 33) and (547.5, 33), 37.5 px apart, nav row
-   48 px high from y = 525, centred under the spread. The window gets its full size (an absolute
-   box at left: 50% would otherwise shrink to the half screen) and nothing in it shrinks. */
+/* ---------------------------------------------------------------- books, notes and the journal
+   Over the whole screen on a dark ground. The framework gives the paper its size (shares of the screen's height); this sheet has the
+   art and the inks. tx_menubook is 705x390 with 70 clear at each side and its text 30 further in (OpenMW `files/data/mygui/openmw_journal.layout`,
+   commit c47a48e2), so the art's edges are padding here. scroll.dds: `openmw_scroll.layout`, 512x372, text from (60, 84). */
 
-.sf-journal {
+.sf-journal,
+.sf-reading {
+    background-color: rgba(4, 4, 6, 0.92);
+}
+
+.sf-journal-head {
+    color: var(--mw-normal);
+}
+
+.sf-journal-spread,
+.sf-reading-book,
+.sf-reading-scroll {
     background-color: transparent;
-    align-items: center;
-    width: 1167.5px;
-    height: 609px;
-}
-
-.sf-journal-book {
-    width: 1057.5px;
-    height: 585px;
-    flex-shrink: 0;
-    margin: 0px -105px;
-    padding: 33px 150px 12px 150px;
-    row-gap: 12px;
-    background-image: url("sf_ui_content://textures/tx_menubook.dds");
     -bevy-image-mode: stretch;
-    /* Bevy draws a node image in its content box by default: the art spans the whole box. */
     -bevy-image-visual-box: border-box;
     color: var(--mw-journal-topic);
+    font-size: 2.2vh;
 }
 
-/* ---------------------------------------------------------------- reading
-   A book is drawn as the journal is (the same art and pages). A scroll's geometry is OpenMW's
-   `files/data/mygui/openmw_scroll.layout` (commit c47a48e2), 512x372 drawn at x1.5: text 615x352 at (90, 126). */
-
+.sf-journal-spread,
 .sf-reading-book {
-    width: 1057.5px;
-    height: 585px;
-    flex-shrink: 0;
-    padding: 33px 150px 12px 150px;
+    width: 146vh;
+    padding: 3vh 14.5vh 1vh 14.5vh;
     background-image: url("sf_ui_content://textures/tx_menubook.dds");
-    -bevy-image-mode: stretch;
-    -bevy-image-visual-box: border-box;
-    color: var(--mw-journal-topic);
 }
 
 .sf-reading-scroll {
-    width: 768px;
-    height: 558px;
-    flex-shrink: 0;
-    padding: 126px 63px 12px 90px;
+    width: 108vh;
+    padding: 24vh 9vh 2vh 12vh;
     background-image: url("sf_ui_content://textures/scroll.dds");
-    -bevy-image-mode: stretch;
-    -bevy-image-visual-box: border-box;
-    color: var(--mw-journal-topic);
 }
 
 .sf-reader-scroll {
@@ -427,15 +439,6 @@
     }
 }
 
-/* The index / quest panel beside the book, as tall as the spread and its nav row. */
-.sf-journal-index {
-    width: 280px;
-    height: 525px;
-    flex-shrink: 0;
-    padding: 10px;
-    color: var(--mw-normal);
-}
-
 /* A step that still needs a pick; the open tab keeps the "selected" colour. */
 .sf-chargen-tab.missing {
     color: var(--mw-negative);
@@ -465,6 +468,11 @@
 .sf-journal-open {
     background-color: transparent;
     color: var(--mw-journal-topic);
+}
+
+/* The mark of a long list is light, for dark grounds; on paper it is ink. */
+.sf-journal-open .sf-scroll-mark {
+    background-color: var(--mw-journal-link);
 }
 
 .sf-journal-open .sf-button {
@@ -507,6 +515,12 @@
     color: var(--mw-normal);
 }
 
+/* The two steps beside a value and beside an amount: bare signs, so the value has the room. */
+.sf-compose-step,
+.sf-craft-step {
+    min-width: 40px;
+}
+
 /* ---------------------------------------------------------------- HUD
    Vanilla's corner: three thin framed bars bottom left (health, magicka, fatigue, the ini
    `color_health/magic/fatigue`), no labels (the labels stay in the tree for other themes). */
@@ -546,10 +560,34 @@
     color: var(--mw-normal);
 }
 
+/* Text over the open world has no ground of its own: a shadow holds it on a pale sky. */
+.sf-hud-mark,
+#sf-hud-quest-name,
+#sf-hud-quest-step,
+#sf-hud-compass-heading,
+#sf-hud-prompt-text,
+#sf-hud-prompt-secondary,
+#sf-hud-prompt .sf-glyph,
+.sf-hud-prompt-row,
+#sf-hud-replies-rows,
+.sf-hud-part #sf-hud-text {
+    text-shadow: 1px 1px black;
+}
+
+/* Room for the mark of the picked one, in every row, so none moves. */
+.sf-hud-prompt-row {
+    padding-left: 12px;
+    padding-right: 12px;
+}
+
+/* The row a release of the key picks: the focus. */
+.sf-hud-prompt-row.highlight {
+    color: var(--quiet-accent);
+    background-image: linear-gradient(to right, var(--quiet-accent) 0px, var(--quiet-accent) 3px, transparent 3px, transparent 100%);
+}
+
 .sf-hud-prompt.owned #sf-hud-prompt-text,
-.sf-hud-prompt.owned #sf-hud-prompt-secondary,
-.sf-container-pane.owned #sf-container-pane-title,
-.sf-container-take-all.owned {
+.sf-hud-prompt.owned #sf-hud-prompt-secondary {
     color: var(--mw-owned);
 }
 
@@ -599,7 +637,7 @@
 
 /* ---------------------------------------------------------------- inventory, Carry view
    The quiet style (inventory.md "Style"): no frames, near-black plates, one accent for the focus and only for it, three text
-   sizes. Sizes are shares of the screen's height. The scrim and layout are the framework's (`sf_ui_screens` carry.rs). */
+   sizes. The scrim and layout are the framework's (`sf_ui_screens` carry.rs). */
 
 :root {
     --quiet-text: rgb(238, 240, 244);
@@ -655,7 +693,7 @@
 .sf-carry-weight,
 .sf-carry-money {
     color: var(--quiet-text);
-    font-size: 1.9vh;
+    font-size: 20px;
 }
 
 .sf-carry-line {
@@ -664,12 +702,12 @@
 
 .sf-carry-count {
     color: var(--quiet-text);
-    font-size: 1.6vh;
+    font-size: 17px;
 }
 
 .sf-carry-glyph {
     color: rgb(20, 20, 26);
-    font-size: 1.9vh;
+    font-size: 17px;
 }
 
 /* The menus' button legend, at the bottom of the screen. */
@@ -677,21 +715,36 @@
     background-color: var(--quiet-plate);
 }
 
+.sf-inventory-view-tab-name {
+    font-size: 36px;
+}
+
+/* The open view's name is light, the other one's quiet. */
+.sf-inventory-view-tab {
+    color: var(--quiet-muted);
+}
+
+.sf-inventory-view-tab.selected {
+    color: var(--quiet-text);
+}
+
 .sf-carry-name,
 .sf-carry-delta {
     color: var(--quiet-text);
-    font-size: 3.2vh;
+    font-size: 36px;
 }
 
 .sf-carry-number {
     color: var(--quiet-text);
-    font-size: 6.4vh;
+    font-size: 72px;
 }
 
+.sf-list-change.better,
 .sf-carry-delta.better {
     color: var(--quiet-better);
 }
 
+.sf-list-change.worse,
 .sf-carry-delta.worse {
     color: var(--quiet-worse);
 }
@@ -714,6 +767,23 @@
     -bevy-image-color: var(--quiet-worse);
 }
 
+/* loot. The sizes of the shared parts are in the theme `quiet`; here only the colours. The name of the pane in use is light, the other
+   one's quiet; what taking would steal is over both. */
+.sf-container .sf-container-pane-title,
+.sf-container-capacity,
+.sf-container-weight,
+.sf-container-empty {
+    color: var(--quiet-muted);
+}
+
+.sf-container .sf-container-pane-title.active {
+    color: var(--quiet-text);
+}
+
+.sf-container .sf-container-pane-title.owned {
+    color: var(--mw-owned);
+}
+
 /* ---------------------------------------------------------------- map
    Land nobody explored is blank paper: lighter than any land of the painted style (`background` of mw.map.style.painted), so
    it is not taken for a plain. The names are dark, over the paper and the painted land alike; the text colour of `:root` is
@@ -723,6 +793,7 @@
     --map-cover: rgb(226, 208, 168);
     --map-ink: rgb(20, 20, 26);
     --map-pin: rgb(176, 44, 34);
+    --map-plate: rgba(226, 208, 168, 0.8);
 }
 
 .sf-map-cover {
@@ -738,8 +809,14 @@
     border-color: var(--map-ink);
 }
 
+.sf-map-target {
+    border-color: var(--map-ink);
+}
+
+/* A strip of the paper under each name: the painted land may be as dark as the ink. */
 .sf-map-name {
     color: var(--map-ink);
+    background-color: var(--map-plate);
 }
 
 /* ---------------------------------------------------------------- rows that cannot be picked

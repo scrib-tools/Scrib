@@ -243,7 +243,7 @@ mod tests {
         let dead = sheet.find(".sf-button.disabled {").expect("a rule for dead rows");
         assert!(!sheet[dead + 1..].contains("\n.sf-button"), "a later button rule wins over it");
         let opaque = sheet.split('}').find(|r| r.contains(".sf-dialogue-submenu-panel")).expect("the opaque popups");
-        for question in [".sf-main-menu-confirm", ".sf-options-confirm", ".sf-pause-confirm", ".sf-saveload-confirm", ".sf-service-confirm"] {
+        for question in [".sf-question", ".sf-main-menu-confirm", ".sf-options-confirm", ".sf-pause-confirm", ".sf-saveload-confirm", ".sf-service-confirm"] {
             assert!(opaque.contains(question), "{question} shows the rows behind it");
         }
         assert!(opaque.contains("background-color: rgb(0, 0, 0)"));

@@ -19,7 +19,7 @@
 //! Magic as files (magic.md): tags ([`Tagged`]), `needs` ([`Conditions`]), and spells as sentences of words ([`MagicTables`],
 //! [`compile`]); [`Trigger`]s ([`fire`], [`every`]) release one source from another, and
 //! [`run_cast`] keeps the time of a cast.
-//! Worn items: [`worn_ops`]; casting an item and its charge come later.
+//! Worn items: [`worn_ops`]; casting an item and its charge come later. What moves an item's meters: [`item`].
 
 pub use sf_records::RecordId;
 
@@ -29,6 +29,7 @@ mod casting;
 mod data;
 mod def;
 mod facts;
+pub mod item;
 mod op;
 pub mod page;
 mod rules;
@@ -105,3 +106,5 @@ mod tests_trigger;
 mod tests_words;
 #[cfg(test)]
 mod tests_ops;
+#[cfg(test)]
+mod tests_item;

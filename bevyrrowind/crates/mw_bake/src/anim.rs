@@ -314,6 +314,7 @@ impl GroupInfo {
                 .iter()
                 .find(|(n, ..)| n == p)
                 .map(|(_, range, base)| mw_graphs::ClipPart { range: *range, base: *base }.rules(&self.name, p)),
+            Some(p) if let Some(offset) = mw_graphs::offset_part(self.duration, p) => Some(offset.rules(&self.name, p)),
             Some(s) => self.sections.iter().find(|(n, ..)| n == s).map(|(_, a, b)| once((*a, *b))),
         }
     }
@@ -1297,6 +1298,10 @@ mod tests {
         assert_eq!((antic.range, antic.additive), (Some((0.4, 0.4)), Some(sf_anim::AdditiveBase::Time(0.2))));
         assert!(!antic.root_motion.extract);
         assert!(g.rules(Some("chop.over")).is_none());
+        // An offset pose anywhere in the group, from its first frame.
+        let offset = g.rules(Some("offset50")).unwrap();
+        assert_eq!((offset.range, offset.additive), (Some((1.5, 1.5)), Some(sf_anim::AdditiveBase::Time(0.0))));
+        assert!(!offset.root_motion.extract && g.rules(Some("offset101")).is_none() && g.rules(Some("offset")).is_none());
         // A zero-length loop (`Jump`) splits the group at its hold point.
         let jump = GroupInfo { name: "Jump".into(), duration: 0.667, loop_range: Some((0.267, 0.267)), sections: vec![], ..g };
         assert_eq!(jump.rules(Some("head")).unwrap().range, Some((0.0, 0.267)));

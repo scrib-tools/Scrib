@@ -112,14 +112,16 @@ fn mod_host(selection: Selection, no_game: String) -> Option<StartModHost> {
     };
     let read = move |folders: &Folders| {
         let install = install(folders)?;
-        let read = mods::open_as(&selection, &install, false).map_err(|e| e.to_string())?;
+        let read = mods::open_as(&install, false, &selection, None).map_err(|e| e.to_string())?;
         Ok((read.repo, read.profile))
     };
     let game_file = mw_records::mod_id_for(GAME_FILE).expect("a mod's id");
+    // The player's own values are a folder beside the mods, which every start takes in by itself: no row, for its switch would do nothing.
+    let own = sf_mods::ModId::new(mods::MY_TUNABLES).expect("a mod's id");
     Some(StartModHost {
         folder: user.mods(),
         profiles: user.profiles(),
-        fixed: vec![mw_mods::builtin_id(), mw_mods::data_id(), mw_mods::weather_id(), game_file],
+        fixed: vec![mw_mods::builtin_id(), mw_mods::data_id(), mw_mods::weather_id(), game_file, own],
         read: Arc::new(read),
         add: Arc::new(add),
         show: Some(Arc::new(show)),

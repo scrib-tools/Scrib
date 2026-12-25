@@ -17,8 +17,10 @@
 //!   backend needed).
 //!
 //! Parallelism is `sf_bake`'s: every tile is its own product on the rayon pool. A game that builds
-//! single tiles while it runs uses [`TileBuilder`] ([`builder`]).
+//! single tiles while it runs uses [`TileBuilder`] ([`builder`]). A host that lets the game start
+//! before all tiles are made asks [`area`] which come first.
 
+pub mod area;
 pub mod builder;
 #[cfg(test)]
 mod builder_tests;
@@ -346,8 +348,10 @@ impl Step for TilesStep {
         TILES
     }
 
+    /// 2: an agent's record says how closely a tile follows the ground, and a source may leave out
+    /// ground nobody can get to.
     fn version(&self) -> u32 {
-        1
+        2
     }
 
     fn plan(&self, subject: &str, cx: &mut PlanCx) -> Result<(), BakeError> {
@@ -375,12 +379,16 @@ impl Step for TilesStep {
         if blob.is_empty() {
             return Ok(Vec::new());
         }
-        let decoded = self
-            .0
-            .backend
-            .read_tile_blob(&blob)
-            .map_err(|e| nav_err(TILES, subject, &e))?;
-        let doors = door_polys(&decoded, &doors, cfg.cell_height);
+        let doors = if doors.is_empty() {
+            Vec::new()
+        } else {
+            let decoded = self
+                .0
+                .backend
+                .read_tile_blob(&blob)
+                .map_err(|e| nav_err(TILES, subject, &e))?;
+            door_polys(&decoded, &doors, cfg.cell_height)
+        };
         BakedTile { blob, doors }
             .encode()
             .map_err(|e| BakeError::step(&ProductKey::new(TILES, subject), e))

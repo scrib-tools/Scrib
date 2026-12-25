@@ -20,6 +20,8 @@
 //! - Game input systems gate on [`console_closed`] while the overlay is open.
 //! - Feature switches ([`features`]): `toggle <name>` flips one at the console layer (an on/off
 //!   variable that is no switch flips as before), `features [filter]` lists them.
+//! - An app says what a click in its world selects with [`ConsoleAppExt::add_console_picker`]
+//!   ([`pick`]).
 //!
 //! The in-game front end (input line, scrollback, completion popup, click-select,
 //! inspector) is the `overlay` feature: [`overlay::ConsoleOverlayPlugin`].
@@ -28,17 +30,20 @@ use std::ops::{Deref, DerefMut};
 
 use bevy_app::{App, Plugin, PreUpdate};
 use bevy_ecs::prelude::*;
+use bevy_shape::Ray3d;
 
 pub use sf_console;
 pub use sf_console::SetBy;
 use sf_console::{CommandSpec, Console, Invocation, Value, VarId, VarSpec};
 pub use sf_tunables_bevy;
 pub use sf_tunables_bevy::Tunables;
+pub use pick::{ConsolePickers, PickHit};
 use sf_tunables_bevy::{TunableChanged, TunableSystems, TunablesPlugin, tunable_changed};
 
 pub mod features;
 #[cfg(feature = "overlay")]
 pub mod overlay;
+pub mod pick;
 
 #[cfg(test)]
 mod tests;
@@ -205,6 +210,22 @@ fn run_console(world: &mut World) {
     });
 }
 
+/// Replaces the names from files ([`Console::set_aliases`]): call it once every plugin has
+/// registered its commands, and again when the files change. The refused ones are returned and
+/// written to the console as warnings.
+pub fn set_console_aliases(
+    world: &mut World,
+    list: impl IntoIterator<Item = (String, String)>,
+) -> Vec<String> {
+    with_console(world, |console, _| {
+        let refused = console.set_aliases(list);
+        for line in &refused {
+            console.log_mut().warn(line);
+        }
+        refused
+    })
+}
+
 /// Every tunable change of the frame (the tunables plugin reports them) as a console message.
 fn forward_changes(
     mut changes: MessageReader<TunableChanged>,
@@ -236,6 +257,12 @@ pub trait ConsoleAppExt {
         spec: CommandSpec,
         handler: impl FnMut(Invocation<'_, World>) -> Result<(), String> + Send + Sync + 'static,
     ) -> &mut Self;
+
+    /// Registers a system that finds what a click's ray meets first ([`pick`]).
+    fn add_console_picker<M>(
+        &mut self,
+        picker: impl IntoSystem<In<Ray3d>, Option<PickHit>, M> + 'static,
+    ) -> &mut Self;
 }
 
 impl ConsoleAppExt for App {
@@ -264,6 +291,18 @@ impl ConsoleAppExt for App {
                 .add_command(spec, handler)
                 .unwrap_or_else(|e| panic!("{e}"));
         });
+        self
+    }
+
+    fn add_console_picker<M>(
+        &mut self,
+        picker: impl IntoSystem<In<Ray3d>, Option<PickHit>, M> + 'static,
+    ) -> &mut Self {
+        let id = self.world_mut().register_system(picker);
+        self.world_mut()
+            .get_resource_or_init::<ConsolePickers>()
+            .0
+            .push(id);
         self
     }
 }

@@ -366,6 +366,7 @@ fn warmup_tunable_overrides_reach_the_gate_and_the_play_limit() {
         let gate = app.world().resource::<RevealGate>();
         assert!(gate.precompile);
         assert_eq!(gate.precompile_max_secs, 120.0);
+        assert_eq!(gate.words_after_secs, 1.0);
     }
     assert_eq!(limit(&app), Some(1), "one background compile in play by default");
     {
@@ -373,6 +374,7 @@ fn warmup_tunable_overrides_reach_the_gate_and_the_play_limit() {
         for (def, value) in [
             (tunables.id_of(&sf_world::warmup::PRECOMPILE).expect("registered").untyped(), false.to_value()),
             (tunables.id_of(&sf_world::warmup::PRECOMPILE_MAX_S).expect("registered").untyped(), 30.0_f32.to_value()),
+            (tunables.id_of(&sf_world::warmup::WORDS_AFTER_S).expect("registered").untyped(), 4.0_f32.to_value()),
             (tunables.id_of(&sf_world::warmup::PLAY_IN_FLIGHT).expect("registered").untyped(), 2_u32.to_value()),
         ] {
             tunables.set(def, value).expect("in range");
@@ -383,6 +385,7 @@ fn warmup_tunable_overrides_reach_the_gate_and_the_play_limit() {
     let gate = app.world().resource::<RevealGate>();
     assert!(!gate.precompile);
     assert_eq!(gate.precompile_max_secs, 30.0);
+    assert_eq!(gate.words_after_secs, 4.0);
     assert_eq!(app.world().resource::<crate::PipelineCompileThreads>().play_in_flight, 2);
     // Never more than the async compute threads there are: a 4-core CI runner has one.
     let threads = bevy::tasks::AsyncComputeTaskPool::get().thread_num();

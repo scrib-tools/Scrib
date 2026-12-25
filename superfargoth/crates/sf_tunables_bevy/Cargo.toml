@@ -35,6 +35,11 @@ workspace-hack.workspace = true
 [dev-dependencies]
 # MinimalPlugins for headless tests.
 bevy = { workspace = true }
+# A mod's file on disk, edited, through the load pipeline to the bound resource (`tests_place`).
+semver.workspace = true
+sf_mods.workspace = true
+sf_vfs.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true

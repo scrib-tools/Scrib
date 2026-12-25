@@ -37,6 +37,8 @@ if [ "$brief" = 1 ]; then
 fi
 # Only `scene` and `view` take `--mute` (clip-preview has no audio and rejects it).
 case "${kept[0]:-}" in scene|view) [ "$sound" = 1 ] || kept+=("--mute") ;; esac
+# A real place looked at by the owner: the letter keys for weather and clock work there as in a test scene (BG-394).
+[ "${kept[0]:-}" != view ] || kept+=("--set" "mw.dev.letter_keys=true")
 set -- "${kept[@]}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"   # bevyrrowind/, the game's working dir
 # The build of the checkout this script runs from (the workspace `target`; here a junction to its own build folder,

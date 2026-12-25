@@ -24,6 +24,9 @@ pub struct ScreenLabels {
     /// `journal-track`, `journal-untrack`: the button of an open quest.
     pub track: String,
     pub untrack: String,
+    /// `journal-empty`, `journal-none`: a diary without an entry, a list without a row.
+    pub journal_empty: String,
+    pub journal_none: String,
     /// `journal-tracked`: the followed quest's row (`{quest}` replaced).
     pub tracked: String,
     /// `book-prev`, `book-next`
@@ -31,7 +34,7 @@ pub struct ScreenLabels {
     pub next: String,
     /// `keybinds-press`: shown while capturing.
     pub press_input: String,
-    /// `keybinds-conflict`: "{input} is also bound to {action}." (`{input}`, `{action}` replaced)
+    /// `keybinds-conflict`: "{input} is already used for {action}." (`{input}`, `{action}` replaced)
     pub conflict: String,
     pub swap: String,
     pub unbind: String,
@@ -39,10 +42,14 @@ pub struct ScreenLabels {
     pub cancel: String,
     pub reset: String,
     pub reset_all: String,
+    /// `keybinds-confirm-reset-all`: asked before it.
+    pub confirm_reset_all: String,
     /// The hold / toggle cell of an action that offers the choice.
     pub hold: String,
     pub toggle: String,
-    /// `keybinds-unbound`: an empty slot.
+    /// `keybinds-needed`: an input that may not go (`{action}` replaced).
+    pub needed: String,
+    /// `keybinds-unbound`: an empty slot; not a sign a key may have.
     pub unbound: String,
     /// `keybinds-kbm`, `keybinds-gamepad`: column headings.
     pub kbm: String,
@@ -84,7 +91,19 @@ pub struct ScreenLabels {
     pub take_all_owned: String,
     pub container_owned: String,
     pub take_count: String,
+    /// `count-split`, `count-drop`, `count-take`, `count-put`: what the amount box asks, under the item's name.
+    pub count_split: String,
+    pub count_drop: String,
+    pub count_take: String,
+    pub count_put: String,
+    /// `count-of`: beside the amount picked (`{total}`: the whole stack).
+    pub count_of: String,
     pub inventory: String,
+    /// `container-verb-take`, `container-verb-put`, `container-other-side`: what Confirm does in the container's pane and in
+    /// the player's, and the way to the other pane.
+    pub verb_take: String,
+    pub verb_put: String,
+    pub container_other_side: String,
     /// `saveload-save-title`, `saveload-load-title`: the save/load screen's heading.
     pub save_title: String,
     pub load_title: String,
@@ -106,7 +125,7 @@ pub struct ScreenLabels {
     /// `pause-title`: the pause menu's heading.
     pub pause_title: String,
     /// `pause-resume`, `pause-level-up`, `pause-character`, `pause-magic`, `pause-journal`, `pause-rest`, `pause-save`, `pause-load`, `pause-options`,
-    /// `pause-hud-layout`, `pause-main-menu`, `pause-quit`: its entries.
+    /// `pause-main-menu`, `pause-quit`: its entries.
     pub resume: String,
     pub pause_level_up: String,
     pub pause_character: String,
@@ -116,7 +135,6 @@ pub struct ScreenLabels {
     pub pause_save: String,
     pub pause_load: String,
     pub options: String,
-    pub pause_hud_layout: String,
     pub main_menu: String,
     pub quit: String,
     /// `pause-confirm-quit`, `pause-no`: the question before quitting.
@@ -159,6 +177,7 @@ pub struct ScreenLabels {
 }
 
 impl Default for ScreenLabels {
+    #[allow(clippy::too_many_lines)] // one line per word
     fn default() -> Self {
         let s = |t: &str| t.to_owned();
         Self {
@@ -174,22 +193,26 @@ impl Default for ScreenLabels {
             all: s("All"),
             track: s("Track this quest"),
             untrack: s("Stop tracking"),
+            journal_empty: s("Nothing written yet."),
+            journal_none: s("Nothing here yet."),
             tracked: s("{quest} (tracked)"),
             prev: s("<"),
             next: s(">"),
-            press_input: s("Press an input..."),
-            conflict: s("{input} is also bound to {action}."),
+            press_input: s("Press a key or button for {action}, or wait to keep the old one."),
+            conflict: s("{input} is already used for {action}."),
             swap: s("Swap"),
             unbind: s("Unbind the other"),
             keep_both: s("Keep both"),
             cancel: s("Cancel"),
             reset: s("Reset"),
             reset_all: s("Reset all"),
+            confirm_reset_all: s("Set every key and button back to its default?"),
             hold: s("Hold"),
             toggle: s("Toggle"),
-            unbound: s("-"),
-            kbm: s("Keyboard / mouse"),
-            gamepad: s("Gamepad"),
+            needed: s("{action} needs at least one key or button."),
+            unbound: s("·"),
+            kbm: s("Keyboard and mouse"),
+            gamepad: s("Pad"),
             split: s("Split stack"),
             ok: s("OK"),
             weight: s("Weight"),
@@ -210,7 +233,15 @@ impl Default for ScreenLabels {
             take_all: s("Take all"),
             take_all_owned: s("Steal all"),
             container_owned: s("{name} (owned)"),
+            verb_take: s("Take"),
+            verb_put: s("Put"),
+            container_other_side: s("Other side"),
             take_count: s("How many?"),
+            count_split: s("How many to split off?"),
+            count_drop: s("How many to drop?"),
+            count_take: s("How many to take?"),
+            count_put: s("How many to put in?"),
+            count_of: s("of {total}"),
             inventory: s("Inventory"),
             save_title: s("Save game"),
             load_title: s("Load game"),
@@ -234,7 +265,6 @@ impl Default for ScreenLabels {
             pause_save: s("Save game"),
             pause_load: s("Load game"),
             options: s("Options"),
-            pause_hud_layout: s("HUD layout"),
             main_menu: s("Main menu"),
             quit: s("Quit"),
             confirm_quit: s("Quit the game? Unsaved progress will be lost."),

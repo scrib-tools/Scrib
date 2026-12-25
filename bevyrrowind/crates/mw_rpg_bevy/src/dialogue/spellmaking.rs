@@ -39,10 +39,11 @@ use sf_stats_bevy::StatTick;
 use sf_stats_bevy::sf_stats::StatOwner;
 use sf_tunables_bevy::TunablesAppExt;
 use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, def};
-use sf_ui_bevy::{Toasts, UiLocalizer};
-use sf_ui_screens::{ComposeIntent, ComposeOption, ComposeQuestion, ComposeRow, ComposeScreenModel, ComposeTotal, ComposeValue, ScreenSystems};
+use sf_ui_bevy::{ScreenStackRes, Toasts, UiLocalizer};
+use sf_ui_screens::{ComposeIntent, ComposeOption, ComposeQuestion, ComposeRow, ComposeScreenEvent, ComposeScreenModel, ComposeTotal, ComposeValue, ScreenSystems};
 use tes3::esp::{Effect, EffectRange, Spell};
 
+use super::spellmaking_screen::SPELLMAKING;
 use super::services::{PaidSpell, ServiceEventMessage, send_service_events, teach_spells};
 use super::{ActiveTalk, DialogueSheets, Rpg, View, end_closed_talk, gmst_text, host_dialogue, id};
 use crate::cast::readied::Plans;
@@ -50,6 +51,7 @@ use crate::character_sheet::{stat_name, text};
 use crate::effects::{MwEffectGmstRes, MwEffectsRes};
 use crate::inventory::GOLD;
 use crate::magic_window::{SpellTexts, idle_of, say, shown, unmarked};
+use crate::window_work::{WindowWork, came};
 
 /// `spellmaking.enabled`: spellmakers offer their service.
 pub const ENABLED: Def<bool> = def!(bool "spellmaking.enabled" = false)
@@ -153,16 +155,38 @@ pub fn add(app: &mut App) {
         .add_message::<SpellmakingRequest>()
         .add_message::<SpellmakingEvent>()
         .add_message::<PlaySound>()
+        .add_message::<ComposeScreenEvent>()
+        .configure_sets(Update, (WindowWork::SpellRequests.run_if(asked), WindowWork::Spellmaking.run_if(at_work)))
         .add_systems(
             Update,
             (
                 offer.before(host_dialogue),
-                (end_in_a_fight, apply_requests).chain().after(ScreenSystems::Input).after(end_closed_talk).before(teach_spells),
-                open.after(send_service_events),
+                (end_in_a_fight, apply_requests)
+                    .chain()
+                    .after(ScreenSystems::Input)
+                    .after(end_closed_talk)
+                    .before(teach_spells)
+                    .in_set(WindowWork::SpellRequests),
+                open.after(send_service_events).in_set(WindowWork::Spellmaking),
             ),
         );
     super::spellmaking_screen::add(app);
     let _ = app.add_tunable(&ENABLED).bind_resource(|s: &mut SpellmakingSettings, v| s.enabled = v);
+}
+
+/// Whether a spell is being made, or the player asked something of it ([`crate::window_work`]). A request without a session is
+/// read all the same: it means nothing to the next one.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn asked(rpg: Res<Rpg>, mut events: MessageReader<ComposeScreenEvent>, mut requests: MessageReader<SpellmakingRequest>) -> bool {
+    (came(&mut events) | came(&mut requests)) || rpg.making().is_some()
+}
+
+/// Whether a session or its screen is there, or the host said something of a service. Once more after that: the screen's
+/// `follow` remembers the session it showed, and has to see that one gone before the next.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn at_work(rpg: Res<Rpg>, stack: Option<Res<ScreenStackRes>>, mut events: MessageReader<ServiceEventMessage>, mut last: Local<bool>) -> bool {
+    let now = came(&mut events) || rpg.making().is_some() || stack.is_some_and(|s| s.0.is_open(SPELLMAKING));
+    std::mem::replace(&mut *last, now) || now
 }
 
 impl Rpg {

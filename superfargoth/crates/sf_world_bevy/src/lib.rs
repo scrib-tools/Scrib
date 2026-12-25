@@ -148,6 +148,9 @@ impl Plugin for WorldStreamingPlugin {
             let _cap = app
                 .add_tunable(&sf_world::warmup::PRECOMPILE_MAX_S)
                 .bind_resource(|g: &mut RevealGate, v| g.precompile_max_secs = v);
+            let _words = app
+                .add_tunable(&sf_world::warmup::WORDS_AFTER_S)
+                .bind_resource(|g: &mut RevealGate, v| g.words_after_secs = v);
             let _blend = app
                 .add_tunable(&sf_world::terrain_blend::TERRAIN_BLEND_MIN_HEIGHT_M)
                 .bind_resource(|b: &mut TerrainBlend, v| b.0.min_height_m = v);

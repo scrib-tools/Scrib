@@ -261,6 +261,7 @@ impl Plugin for AiExecPlugin {
             .configure_sets(
                 FixedUpdate,
                 AiSystems::Execute
+                    .in_set(crate::AiThinkSystems)
                     .in_set(ControllerSystems::Drive)
                     .after(NavSystems::Publish)
                     .before(NavSystems::Corridor),
@@ -269,6 +270,7 @@ impl Plugin for AiExecPlugin {
             .add_systems(
                 FixedUpdate,
                 apply_idle_intent
+                    .in_set(crate::AiThinkSystems)
                     .in_set(ControllerSystems::Drive)
                     .after(NavSystems::Corridor),
             );

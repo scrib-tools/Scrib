@@ -123,7 +123,7 @@ fn a_start_without_a_copy_says_where_it_looked_in_the_games_look() {
     let issues = &app.world().resource::<UiCssReport>().issues;
     assert!(issues.is_empty(), "{issues:?}");
     let tunables = app.world().resource::<Tunables>();
-    assert_eq!(tunables.id("ui.theme.active").map(|id| tunables.get(id).to_string()), Some("morrowind".into()));
+    assert_eq!(tunables.id("ui.theme.active").map(|id| tunables.get(id).to_string()), Some("quiet".into()));
     assert_eq!(ended.get(), None);
 }
 

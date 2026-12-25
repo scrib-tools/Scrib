@@ -100,7 +100,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `PropDamage` per blow and object plus `BlowLanded`. It goes through the registered objects once per blow, for those near it. An arrow or a throw is one `Flight` blow along its way
   (`prop_blows.rs` `flights`: kind `arrow`, the shot's own damage; it breaks a light pot and flies on). End to end: `mw_rpg_bevy/src/prop_attack_tests.rs`. In the touch lab (IN-BREAK): `mw_exterior_bevy/src/level/touch_lab_tests/breaks.rs`; only a level's `placed` records break, its greybox objects are no placements.
 - **What a blow looks and sounds like (C14).** Two readers of `BlowLanded`, each the record named by the object's material tag, else `default`:
-  `mw_player_bevy/src/surface_fx.rs` (`sf.fx.surface`, `fx.enabled`) and `mw_audio_bevy/src/impacts.rs` `blows` (`sf.audio.impact` as a hit of
+  `mw_player_bevy/src/surface_fx.rs` (`sf.fx.surface`, `fx.hits.enabled`) and `mw_audio_bevy/src/impacts.rs` `blows` (`sf.audio.impact` as a hit of
   `audio.impact.blow_ns`, `audio.impact.enabled`, off by default). The same whether it breaks or stands. A fixed crate is a wall to the swing too: a
   `SwingMetWorld` on the body of an object struck in the last 30 ticks shows nothing. One more material: a record in each file.
 - **Whose the loot is (C14).** `breakable.rs` tells every spilled piece (`CameOut`; not what a player put in, by item as `PutIn` knows it) and what stays
@@ -177,13 +177,14 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
 - **Down, no verbs** (BG-344). A player whose body is down (`sf_action_bevy::ActionRules::down`: its current move
   is an `Owner::Physics` one, a knockdown or death) is offered nothing: `focus.rs` treats its candidates as empty, and
   the game's focus ray (`mw_player_bevy` `update_focus`) shows no prompt.
-- **Carry keys** (IN-CARRY-KEYS, `mw_interaction_bevy/src/carry.rs`): a loose item (def-less, class verb take or read)
+- **Carry keys** (IN-CARRY-KEYS, `mw_interaction_bevy/src/carry.rs`): a loose item (def-less or with a def that only says how it breaks, `input.rs` `has_uses`; class verb take or read)
   gets Carry as its second class verb (`InteractInput::class_second`, shell `focus.rs` `class_slots`): `E Take  Q Carry`.
   Its command is not an activation: `input.rs` `commands` turns it into `CarryInput::GrabAt` the prompt's target (`Grab`, the holder's own ray, only when that has no body). While the body's
   `Holder` holds something, `hide_focus` clears the focus (`Focus::carrying`; HUD `<attack> Throw  <interact> Put down`),
-  `put_down` turns an interact press into `CarryInput::Drop`, and `mw_walkers_bevy` `carry_commands` turns the tick
+  `put_down` turns an interact press into `CarryInput::PutDown` (lowered at 1.5 m/s at most, so pottery stays whole; `Drop` lets it fall), and `mw_walkers_bevy` `carry_commands` turns the tick
   command's attack press into a throw and its guard press into a drop, stripping attack, heavy and guard (no swing).
-  The free camera keeps the dev keys (hold left mouse, `V`).
+  The free camera keeps the dev keys (hold left mouse, `V`). The developer's plain letters rest in the game: they work in a
+  test scene or with `mw.dev.letter_keys` on (`mw_game_core/src/dev_keys.rs`).
 - **Held prop (IN35)**: a grab links the item to the body (`mw_interaction_bevy/src/held.rs` `link`:
   `sf_interaction_bevy::HeldProp { prop, class, gates }`, the class from the data layers' bindings on the pivot's
   `ItemBase`). The class's `<class>.carry` use names a `sf.interact.carry_class` (speed, sprint, roll; base mod

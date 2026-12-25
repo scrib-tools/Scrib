@@ -36,7 +36,7 @@
 //!   [`ReaderEvent`]s.
 //! - **Fallback fonts** ([`font_fallback`]): a sign the text's font lacks comes from [`FallbackFonts`].
 //! - **Notifications** ([`notify`]): modal [`MessageBoxes`] answered as [`MessageBoxAnswer`]
-//!   messages, and timed [`Toasts`].
+//!   messages, and timed [`Toasts`] and [`Subtitles`].
 
 pub mod actions;
 pub mod device;
@@ -90,6 +90,7 @@ use sf_ui::{
     UiRegistry,
 };
 
+pub use sf_ui::window_growth;
 pub use actions::UiActionTag;
 pub use actions::{
     HUD_SCOPE, UiAction, UiBindings, UiKeymap, is_vertical_axis, keymap_bindings, press_condition,
@@ -101,7 +102,7 @@ pub use keybinds::{UiRebindEvent, UiRebinder, ui_input_open};
 pub use nav::{NavRepeat, UiDefaultFocus, UiFocusable, UiNavEvent, UiOwnsFocus, held_direction};
 pub use notify::{
     MESSAGE_BOX_Z, MessageBoxAnswer, MessageBoxButton, MessageBoxConfig, MessageBoxView,
-    MessageBoxes, NotifyColors, TOAST_Z, ToastStack, ToastView, Toasts, UnderToasts,
+    ClearOfToasts, MessageBoxes, NotifyColors, HUD_EDGE_PERCENT, ScreenOverPlay, SubtitleStack, SubtitleView, Subtitles, TOAST_Z, ToastStack, ToastView, Toasts, UnderToasts,
 };
 pub use display::DisplaySettingsPlugin;
 pub use page::{Page, PageAim, PagePoint, PagePointer, PageSettings, PageSurface, PageSystems, Pages, UiPagePlugin};
@@ -116,11 +117,11 @@ pub use profile::{
 };
 pub use reader::{
     FragmentCtx, ReaderAction, ReaderBody, ReaderButton, ReaderEvent, ReaderFragment, ReaderLabels,
-    ReaderLayout, ReaderState, ReaderTail, RichReader, UiPart, WHEEL_LINE, fragment_tails,
+    ReaderLayout, ReaderState, ReaderTail, ReaderTailSystems, RichReader, UiPart, WHEEL_LINE, fragment_tails,
     spawn_page, spawn_paragraph,
 };
 pub use router::{
-    SCREEN_Z_STEP, UI_CONTEXT_PRIORITY, UiActionEvent, UiCovered, UiHandlesBack,
+    SCREEN_Z_STEP, UI_CONTEXT_PRIORITY, UiActionEvent, UiActionPress, UiCovered, UiHandlesBack,
     UiInputContexts, UiKeepWhenClosed, UiScreenInput, UiScreenRoot, UiSeenOpen, UiStyleRoot,
     screen_z,
 };
@@ -279,6 +280,7 @@ impl Plugin for SfUiPlugin {
             .init_resource::<InputFocus>()
             .init_resource::<AutoNavigationConfig>()
             .add_message::<UiActionEvent>()
+            .add_message::<UiActionPress>()
             .add_message::<UiRebindEvent>()
             .add_message::<UiNavEvent>()
             .init_resource::<UiScrollSpeed>()
@@ -322,6 +324,7 @@ impl Plugin for SfUiPlugin {
                     )
                         .chain()
                         .run_if(rest::action_live),
+                    router::dispatch_presses.run_if(on_message::<UiActionPress>),
                     scroll::scroll_areas.run_if(on_message::<UiScrollEvent>),
                 )
                     .chain()
@@ -399,11 +402,14 @@ impl Plugin for UiTextPlugin {
             .init_resource::<MessageBoxConfig>()
             .init_resource::<NotifyColors>()
             .init_resource::<Toasts>()
+            .init_resource::<Subtitles>()
+            .init_resource::<ScreenOverPlay>()
             .add_message::<ReaderEvent>()
             .add_message::<MessageBoxAnswer>()
             .add_message::<UiActionEvent>()
             .add_message::<bevy_input::mouse::MouseWheel>()
             .add_observer(reader::on_reader_button)
+            .add_systems(PostUpdate, reader::hide_tails.run_if(reader::tails_inked).in_set(ReaderTailSystems))
             .add_observer(notify::on_message_box_button)
             .configure_sets(
                 Update,
@@ -431,13 +437,23 @@ impl Plugin for UiTextPlugin {
                         .chain()
                         .run_if(reader::readers_moved),
                     notify::sync_message_box.run_if(resource_changed::<MessageBoxes>),
-                    (notify::tick_toasts, notify::sync_toasts)
-                        .chain()
-                        .run_if(notify::toasts_live),
-                    notify::lift_toasts.run_if(notify::column_moved),
+                    (notify::place_column::<Toasts>, notify::place_column::<Subtitles>).run_if(resource_changed::<ScreenOverPlay>),
+                    (notify::tick_lines::<Toasts>, notify::sync_lines::<Toasts>).chain().run_if(notify::lines_live::<Toasts>),
+                    (notify::tick_lines::<Subtitles>, notify::sync_lines::<Subtitles>).chain().run_if(notify::lines_live::<Subtitles>),
+                    notify::lift_lines::<Toasts>.run_if(notify::column_moved::<Toasts>),
+                    notify::lift_lines::<Subtitles>.run_if(notify::column_moved::<Subtitles>),
                 )
                     .chain()
                     .in_set(UiTextSystems::Draw),
+            )
+            .add_systems(
+                Last,
+                (
+                    notify::fade_lines::<Toasts>.run_if(notify::lines_drawn::<Toasts>),
+                    notify::fade_lines::<Subtitles>.run_if(notify::lines_drawn::<Subtitles>),
+                )
+                    .chain()
+                    .before(hud_layout::HudFadeSystems),
             );
     }
 }

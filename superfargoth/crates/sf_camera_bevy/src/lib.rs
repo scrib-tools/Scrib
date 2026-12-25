@@ -19,7 +19,8 @@
 //!    through the ground probe resource `G` (the mover's statics: same collision as gameplay),
 //!    trauma shake from [`CameraShake`] messages, the first-person eye on its [`EyeAnchor`] with
 //!    the feel layers ([`PlayerCamera::feel_events`]), and the camera's `Transform`, plus its
-//!    `CellCoord` when it sits on a `big_space` grid. A [`CameraFrame`] beside it eases all of that onto a flat rectangle.
+//!    `CellCoord` when it sits on a `big_space` grid. A [`CameraFrame`] beside it eases all of that onto a flat rectangle, a
+//!    [`CameraTalk`] onto the person talked to.
 
 mod input;
 #[cfg(test)]
@@ -28,6 +29,8 @@ mod tests;
 mod tests_aim;
 #[cfg(test)]
 mod tests_frame;
+#[cfg(test)]
+mod tests_talk;
 #[cfg(test)]
 mod tests_mantle;
 
@@ -47,7 +50,7 @@ use sf_action::{Mode, ViewDir};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionRules, ActionSystems, PlayerAction, PlayerControls, PlayerInput};
 use sf_camera::{
     AimParams, AimRig, AimStage, ArmCollision, BodyPart, CollisionParams, ComfortSettings, EyeParams, EyeRig, FeelEvents, FeelInput, FeelOffset, FeelParams, FeelRig, FirstPersonLook, FrameRect, FrameRig, LockParams, Look, LookLimits, OrbitParams, OrbitRig,
-    RecentreParams, RigMode, ShakeParams, Shoulder, TraumaShake, ViewChoice, ViewKick, NearDisc, clear_depth, clear_of_body, enters_body, frame_distance, frame_pose, locked_look, recentre_behind,
+    RecentreParams, RigMode, ShakeParams, Shoulder, TalkParams, TalkRig, TraumaShake, ViewChoice, ViewKick, NearDisc, clear_depth, clear_of_body, enters_body, frame_distance, frame_pose, locked_look, look_point, recentre_behind,
 };
 use sf_controller::{Gait, GroundHit, GroundProbe, ProbeQuery};
 use sf_coords::WorldPos;
@@ -63,6 +66,8 @@ pub use sf_camera::feel::TUNABLES as FEEL_TUNABLES;
 /// The player's own view settings (`camera.look.*`, `camera.fov_deg`), for the host to register.
 pub use sf_camera::player::TUNABLES as PLAYER_VIEW_TUNABLES;
 pub use sf_camera::frame;
+/// The talk camera's tunables (`camera.talk.*`), for the host to register.
+pub use sf_camera::talk::TUNABLES as TALK_TUNABLES;
 pub use input::{CameraAction, CameraLook, CameraSwapShoulder, CameraToggleView, CameraZoom, CameraZoomHold, CameraZoomStick, LookDevice, LookInput, spawn_camera_actions};
 
 /// The shell's sets (see the crate docs).
@@ -163,6 +168,16 @@ pub struct CameraFrame {
     pub aspect: f32,
 }
 
+/// The player talks to someone, beside [`PlayerCamera`]: the camera shows them ([`sf_camera::talk`]). The host adds it when the
+/// talk begins, keeps both pairs of eyes current, and removes it: the camera eases back to the rig. Look, zoom and view input
+/// wait meanwhile. A [`CameraFrame`] goes before it.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct CameraTalk {
+    /// The player's eyes and the other person's: steady points over their feet, not the animated heads.
+    pub mine: WorldPos,
+    pub theirs: WorldPos,
+}
+
 /// The drawn head joint of a followed character, relative to its drawn root in world axes, metres
 /// (on the `ActionBody` entity). The host writes it each frame once the pose is final and before
 /// [`CameraSystems::Rig`], so the eye is on this frame's head. `None` (no pose yet) or no
@@ -235,6 +250,8 @@ pub struct CameraParams {
     pub zoom: ZoomParams,
     /// Drawing and aiming ([`PlayerCamera::aim`]).
     pub aim: AimParams,
+    /// Talking ([`CameraTalk`]).
+    pub talk: TalkParams,
 }
 
 /// The camera's pose this frame (read it for the body's dither fade, a centre dot, audio).
@@ -243,6 +260,8 @@ pub struct CameraPose {
     pub eye: WorldPos,
     /// Final rotation, shake included (camera -Z forward).
     pub rotation: Quat,
+    /// The rotation without the tilt of a blow taken ([`PlayerCamera::set_tilt`]): where shots aim.
+    pub aim: Quat,
     /// The framing look before shake.
     pub look: Look,
     pub view: ViewChoice,
@@ -315,9 +334,14 @@ pub struct PlayerCamera {
     shake: TraumaShake,
     /// First-person view kick (C29 hit feel); applied in first person only.
     kick: ViewKick,
+    /// The next frame's tilt of a blow taken, radians: pitch (up), roll ([`Self::set_tilt`]); applied in first person only.
+    tilt: (f32, f32),
     /// The ease onto a [`CameraFrame`].
     frame: FrameRig,
     frame_near: f32,
+    /// What `frame` last eased onto was a [`CameraTalk`], not a page.
+    frame_talk: bool,
+    talk: Option<TalkRig>,
     pose: Option<CameraPose>,
 }
 
@@ -351,8 +375,11 @@ impl PlayerCamera {
             first_person: FirstPersonLook::new(),
             shake: TraumaShake::new(0x5f3c_a2b1),
             kick: ViewKick::default(),
+            tilt: (0.0, 0.0),
             frame: FrameRig::default(),
             frame_near: 0.0,
+            frame_talk: false,
+            talk: None,
             pose: None,
         }
     }
@@ -451,6 +478,12 @@ impl PlayerCamera {
     /// feel). Shown only while the view is first person; presentation, never in the look.
     pub fn add_kick(&mut self, deg: f32, secs: f32) {
         self.kick.add(deg, secs);
+    }
+
+    /// Tilts the first-person view for its next frame: `pitch` up, `roll` counter-clockwise, radians, scaled by the shake
+    /// setting. Presentation: neither the look nor [`CameraPose::aim`] has it.
+    pub fn set_tilt(&mut self, pitch: f32, roll: f32) {
+        self.tilt = (pitch, roll);
     }
 
     /// The shake trauma left (0..1).
@@ -557,13 +590,13 @@ type Follower<'a> = (
 #[allow(clippy::needless_pass_by_value)]
 fn update_look(
     time: Res<Time<Virtual>>,
-    mut cameras: Query<(&mut PlayerCamera, Has<CameraFrame>)>,
+    mut cameras: Query<(&mut PlayerCamera, Has<CameraFrame>, Has<CameraTalk>)>,
     mut followers: Query<Follower<'_>>,
     camera_actions: Query<(&CameraAction, &ActionValue, &ActionEvents)>,
     player_actions: Query<(&PlayerAction, &ActionValue)>,
 ) {
     let dt = time.delta_secs();
-    for (mut cam, framed) in &mut cameras {
+    for (mut cam, framed, talking) in &mut cameras {
         let cam = &mut *cam;
         let Ok((body, mut player, actions)) = followers.get_mut(cam.follow) else { continue };
 
@@ -576,8 +609,8 @@ fn update_look(
                 stick = Some(value.as_axis2d());
             }
         }
-        if framed {
-            // A page before the eyes: nothing turns the view behind it, and a button held into it is no tap.
+        if framed || talking {
+            // A page before the eyes, or someone who talks: nothing turns the view behind it, and a button held into it is no tap.
             input = input::CameraInput::default();
             cam.zoom_held = None;
         }
@@ -637,6 +670,9 @@ fn update_look(
 /// What the rig reads of the body it follows.
 type Followed<'a> = (&'a ActionBody, Option<&'a LockOn>, Option<&'a EyeAnchor>, Option<&'a EyeBody>);
 
+/// A player camera, where it stands and what it is asked to look at.
+type Rigged<'a> = (&'a mut PlayerCamera, &'a mut Transform, Option<&'a mut CellCoord>, Option<&'a CameraFrame>, Option<&'a CameraTalk>);
+
 /// No collision (the app has no ground probe resource yet).
 struct NoProbe;
 
@@ -651,7 +687,7 @@ fn update_rig<G: GroundProbe + Resource>(
     time: Res<Time<Virtual>>,
     ground: Option<Res<G>>,
     mut shakes: MessageReader<CameraShake>,
-    mut cameras: Query<(&mut PlayerCamera, &mut Transform, Option<&mut CellCoord>, Option<&CameraFrame>)>,
+    mut cameras: Query<Rigged<'_>>,
     characters: Query<&ActionCharacter>,
     bodies: Query<Followed<'_>>,
     lockables: Query<&Lockable>,
@@ -663,7 +699,7 @@ fn update_rig<G: GroundProbe + Resource>(
         Some(g) => &**g,
         None => &NoProbe,
     };
-    for (mut cam, mut transform, cell, frame) in &mut cameras {
+    for (mut cam, mut transform, cell, frame, talk) in &mut cameras {
         let cam = &mut *cam;
         let (Ok((body, lock_on, anchor, drawn)), Some(root)) = (bodies.get(cam.follow), positions.get(cam.follow)) else { continue };
         let p = cam.params;
@@ -770,14 +806,42 @@ fn update_rig<G: GroundProbe + Resource>(
         let kick = cam.kick.update(&cam.settings, dt);
         let kick = if cam.settings.view == ViewChoice::FirstPerson { kick } else { Quat::IDENTITY };
         let rotation = look.rotation() * Quat::from_rotation_x(feel.pitch) * Quat::from_rotation_z(feel.roll) * cam.shake.update(&p.shake, &cam.settings, dt) * kick;
+        let aim = rotation;
+        let tilt = std::mem::take(&mut cam.tilt);
+        let (pitch, roll) = if cam.settings.view == ViewChoice::FirstPerson { tilt } else { (0.0, 0.0) };
+        let by = cam.settings.shake_scale();
+        let rotation = if (pitch, roll) == (0.0, 0.0) { rotation } else { rotation * Quat::from_rotation_x(pitch * by) * Quat::from_rotation_z(roll * by) };
         let wanted = frame.map(|f| {
             let fov = sf_camera::feel::widened(cam.settings.fov_world.to_radians(), cam.fov_widening());
             let (eye, rotation) = frame_pose(&f.rect, frame_distance(&f.rect, f.fill, fov, f.aspect));
             cam.frame_near = f.near;
             (eye, rotation, f.ease_s)
         });
+        let talk = talk.filter(|t| wanted.is_none() && p.talk.frames(t.mine, t.theirs));
+        let shot = talk.filter(|_| cam.settings.view == ViewChoice::ThirdPerson).map(|t| {
+            let pose = cam.talk.get_or_insert_default().update(&probe, t.mine, t.theirs, &p.talk, &p.collision, dt);
+            // Out of the own eyes the body is laid out as for them; beside it, never.
+            cam.frame_near = if pose.own_eyes { p.talk.nearest } else { -1.0 };
+            (pose.eye, pose.rotation, p.talk.ease_s)
+        });
+        if shot.is_none() {
+            cam.talk = None;
+        }
+        if let (Some(t), ViewChoice::FirstPerson) = (talk, cam.settings.view) {
+            // The player's own look turns, so arms and body go with it.
+            let goal = Look::from_dir(eye.delta_f32(look_point(t.theirs, &p.talk)));
+            let fp = p.first_person;
+            let goal = Look { pitch: goal.pitch.clamp(fp.pitch_min, fp.pitch_max), ..goal };
+            cam.look = cam.look.eased(goal, p.talk.look_halflife, dt);
+        }
+        if wanted.is_some() || shot.is_some() {
+            cam.frame_talk = shot.is_some();
+        }
+        let wanted = wanted.or(shot);
         let (eye, rotation) = cam.frame.update((eye, rotation), wanted, dt);
         let at_page = cam.frame.left(eye).is_some_and(|left| left <= cam.frame_near);
+        // Beside its own body the camera has room, whatever the rig behind it is pushed into.
+        let fade = if cam.frame_talk { fade * (1.0 - cam.frame.weight()) } else { fade };
         let (view, fade) = if at_page { (ViewChoice::FirstPerson, 1.0) } else { (cam.settings.view, fade) };
 
         match cell {
@@ -794,6 +858,7 @@ fn update_rig<G: GroundProbe + Resource>(
         cam.pose = Some(CameraPose {
             eye,
             rotation,
+            aim: if cam.frame.weight() > 0.0 { rotation } else { aim },
             look,
             view,
             mode,
@@ -802,7 +867,7 @@ fn update_rig<G: GroundProbe + Resource>(
             fade,
             in_body: on_rig && cam.hidden > 0.0,
             locked: cam.locked,
-            framed: cam.frame.weight(),
+            framed: if cam.frame_talk { 0.0 } else { cam.frame.weight() },
         });
     }
 }

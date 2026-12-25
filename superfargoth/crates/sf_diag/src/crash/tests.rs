@@ -28,12 +28,17 @@ fn a_panic_on_a_worker_thread_leaves_a_report() {
         (0..50).for_each(|i| current().unwrap().log_line(&format!("line {i}")));
         current().unwrap().log_line("the last line");
         hook(); // twice in front: still written once
-        panic_on_worker("first");
-        panic_on_worker("second");
+        let mut counted = vec![panics()];
+        for text in ["first", "second"] {
+            panic_on_worker(text);
+            counted.push(panics());
+        }
+        fs::write(dir.join("grew"), format!("{}", counted.is_sorted_by(|a, b| a < b))).unwrap();
         std::process::abort();
     }
     let dir = tempfile::tempdir().unwrap();
     child("a_panic_on_a_worker_thread_leaves_a_report", dir.path());
+    assert_eq!(fs::read_to_string(dir.path().join("grew")).unwrap(), "true", "a runner sees each of them by the count");
     let last = untold(dir.path(), 20).expect("the run died");
     // The compiler names the source file with the build machine's own slashes.
     let text = fs::read_to_string(&last.report).unwrap().replace('\\', "/");
