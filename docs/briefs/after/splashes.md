@@ -17,3 +17,9 @@ Tested: `sf_fx` whole (16), clippy on it with `bevy`; `sf_fx_bevy` and `sf_water
 
 ## Lines to add
 None yet: nothing a player can see.
+
+## Draft of step 1 (touch, 25th 10:15 Bangkok), never compiled
+`docs/briefs/after/splashes-draft/wading.rs.txt` and `wading_tests.rs.txt` go to `sf_water_fx_bevy/src/`: `WadingPlugin`, `WadingFeet` (the host lists the feet each frame), `Wading`
+(the feet that are followed; `busy(key)` = still drips, go on listing it). They need `sf_fx` (feature `bevy`), `sf_coords`, `sf_records` (tests) and `bevy_time` in the crate's manifest, `cargo hakari generate`.
+Step 2, read in the code: go by `animator.output.posed`, not `posed()`, which is false in every frame a far body's animation skips, so its feet would be forgotten.
+Before building: merge `claude/after` in; it holds the particles, and this branch meets them in `sf_fx/src/lib.rs` alone.
