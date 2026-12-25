@@ -24,6 +24,7 @@ mod playtest;
 mod pool;
 mod save;
 mod search;
+mod shots;
 mod start;
 mod talk;
 mod use_objects;

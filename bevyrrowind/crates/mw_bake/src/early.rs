@@ -18,7 +18,10 @@ use sf_terrain::bake::BakedTerrain;
 ///
 /// Not here: the walking tiles that may follow too ([`crate::nav::first`]). An old one would hide a wall a mod moved, so the
 /// ones that still hold are found out before the point and listed as made; one that is missing the game builds itself.
-pub const LATER: &[&str] = &[
+pub const LATER: [&str; 13] = joined([FAR, MAP, WATER]);
+
+/// The far field's steps in [`LATER`].
+const FAR: &[&str] = &[
     sf_lod::products::TEXTURE_STEP,
     sf_lod::products::POLICY_STEP,
     sf_lod::products::IMPOSTOR_STEP,
@@ -27,12 +30,38 @@ pub const LATER: &[&str] = &[
     sf_lod::products::L3_STEP,
     sf_lod::products::DIR_STEP,
     sf_lod::products::NEAR_STEP,
-    sf_map_bake::MAP_INDEX,
-    sf_map_bake::MAP_PX,
-    sf_map_bake::MAP_TILE,
-    sf_map_bake::MAP_REGIONS,
-    sf_water::solids::STEP,
 ];
+/// The map's.
+const MAP: &[&str] = &[sf_map_bake::MAP_INDEX, sf_map_bake::MAP_PX, sf_map_bake::MAP_TILE, sf_map_bake::MAP_REGIONS];
+/// The running waters'.
+const WATER: &[&str] = &[sf_water::solids::STEP];
+
+/// The `lists` one after another; does not compile unless they come to `N`.
+const fn joined<const N: usize, const M: usize>(lists: [&[&'static str]; M]) -> [&'static str; N] {
+    let mut all = [""; N];
+    let (mut n, mut list) = (0, 0);
+    while list < M {
+        let mut i = 0;
+        while i < lists[list].len() {
+            all[n] = lists[list][i];
+            (n, i) = (n + 1, i + 1);
+        }
+        list += 1;
+    }
+    assert!(n == N);
+    all
+}
+
+/// The steps of [`LATER`] that `work` makes, by the name the bake asks for it; none for another work.
+#[must_use]
+pub fn steps_of(work: &str) -> &'static [&'static str] {
+    match work {
+        "far" => FAR,
+        "map" => MAP,
+        "water" => WATER,
+        _ => &[],
+    }
+}
 
 /// Whether `manifest` has what the game refuses to open without (`mw_exterior_bevy` `exterior::build`).
 #[must_use]
@@ -51,7 +80,7 @@ pub fn may_start(baker: &Baker, profile: &str, also: &[&str], partly: Option<&st
         println!("the game cannot start on this bake yet: the exterior's index or ground is missing; the end says why");
         return Ok(false);
     }
-    let kept = baker.store().save_early(profile, &made, &[LATER, also].concat())?;
+    let kept = baker.store().save_early(profile, &made, &[&LATER, also].concat())?;
     let missing = match baker.failures().len() {
         0 => String::new(),
         n => format!(", {n} could not be made (the end says which matter)"),

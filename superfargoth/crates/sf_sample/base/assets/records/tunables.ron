@@ -1,7 +1,7 @@
 // The character's shape and speeds, the camera, what it uses. Names, units and ranges: `src/tunables.rs`; `interact.*`
 // are the engine's own (`sf_interaction_bevy`), and so are `ai.*` (`sf_ai_bevy`: noticing), `death.*` (`sf_death_bevy`), `combat.npc.*` (`sf_combat`: how
 // creatures pick their moves), `combat.hud.*` (the bar over who is fought), `combat.feel.rumble.enabled` and `combat.feel.thud.*` (what a gamepad
-// feels), `combat.lean.enabled` and `combat.lean.rate_deg_s` (for a sheet in combat/ with a `lean`), and `quests.hud.*` (`sf_rpg_ui`: the line that says what a job asks for),
+// feels), `combat.lean.enabled` and `combat.lean.rate_deg_s` (for a sheet in combat/ with a `lean`), `combat.ranged.*` (`sf_combat`: whether anything is thrown and what of it stays) and `quests.hud.*` (`sf_rpg_ui`: the line that says what a job asks for),
 // `dialogue.options.max`, `dialogue.recency_window_s` and `dialogue.memory.*` (`sf_rpg`: choices under a line, what people remember); any of theirs can be set here.
 [
   define(kind: "sf.tunable", id: "sample.body.height_m", value: (value: "1.8", source: "guess: an adult")),
@@ -22,6 +22,8 @@
   define(kind: "sf.tunable", id: "interact.door.swing_s", value: (value: "0.6", source: "guess: a light inner door")),
   define(kind: "sf.tunable", id: "death.beat_s", value: (value: "1.5", source: "guess: seen to fall, then the screen")),
   define(kind: "sf.tunable", id: "death.fade_s", value: (value: "0.5", source: "guess")),
+  define(kind: "sf.tunable", id: "combat.ranged.enabled", value: (value: "true", source: "guess: creatures throw")),
+  define(kind: "sf.tunable", id: "combat.ranged.stick.enabled", value: (value: "true", source: "guess: what misses can be picked up")),
   define(kind: "sf.tunable", id: "ai.perception.sight_range_m", value: (value: "10", source: "guess: a few seconds to see it first")),
   define(kind: "sf.tunable", id: "ai.perception.lose_sight_range_m", value: (value: "14", source: "guess: beyond this it gives up")),
   define(kind: "sf.tunable", id: "ai.awareness.alert_hold_s", value: (value: "3", source: "guess: it soon looks where one was last")),

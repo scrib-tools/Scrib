@@ -6,11 +6,13 @@
 //! shift, fault and cliff knobs), `[coast]`, `[[ridge]]`, `[[trough]]`, `[[bed]]`, `[[scarp]]`, `[values]`.
 //! Stages: sketch fields -> uplift against erosion ([`ground`]) -> troughs and hard beds ([`sketch`]) -> scarps and
 //! shelves ([`crate::cliffs`]) -> faults, talus and the rock map ([`crate::placed`]) -> climate and classes ->
-//! rocks and plants ([`scatter`], when the recipe names a species file).
+//! rocks and plants ([`scatter`], when the recipe names a species file). The grass file ([`cover`]) is checked and
+//! copied; it grows at run time.
 //!
 //! Every file is a function of the texts, the values and the seed; run times go to `timings.json` alone, which
 //! `world.json` does not hash.
 
+pub mod cover;
 pub mod ground;
 pub mod recipe;
 pub mod models;
@@ -186,6 +188,8 @@ pub fn run_world(req: &WorldRequest) -> Result<WorldReport> {
     }
     table.check()?;
     let species = r.species.as_ref().map(|name| species_text(&req.recipe.with_file_name(name), &r, &req.sets)).transpose()?;
+    let cover = r.cover.as_ref().map(|name| std::fs::read_to_string(req.recipe.with_file_name(name))).transpose()?;
+    let cover = cover.map(|text| cover::CoverFile::parse_toml(&text).map(|_| text)).transpose()?;
     if species.is_none() && r.values.keys().chain(req.sets.iter().map(|(k, _)| k)).any(|k| k.starts_with("scatter.")) {
         return Err(Error::Invalid("world recipe: a scatter value without a species file".into()));
     }
@@ -346,6 +350,19 @@ pub fn run_world(req: &WorldRequest) -> Result<WorldReport> {
         names.extend(product_files(out, crate::scatter_product::DIR, crate::scatter_calib::FILE)?);
         stats.scatter = Some(baked.stats);
         lap(if baked.reused { "scatter (read)" } else { "scatter" });
+    }
+    match &cover {
+        Some(text) => {
+            std::fs::write(out.join(cover::FILE), text)?;
+            names.push(cover::FILE.into());
+            // Its classes and rocks are this world's.
+            cover::WorldCover::load(out)?;
+        }
+        // An earlier bake into this folder may have left one.
+        None => match std::fs::remove_file(out.join(cover::FILE)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+            _ => {}
+        },
     }
     let (files, hash) = hash_files(out, names)?;
     json("world.json", &serde_json::json!({

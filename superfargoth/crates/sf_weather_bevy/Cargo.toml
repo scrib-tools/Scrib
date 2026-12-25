@@ -12,6 +12,8 @@ doctest = false
 [dependencies]
 bevy_app = { workspace = true, features = ["std"] }
 bevy_ecs = { workspace = true, features = ["std"] }
+# A request the records cannot answer.
+bevy_log.workspace = true
 # Instant for the evaluate timer.
 bevy_platform = { workspace = true, features = ["std"] }
 # Counters (`weather/...`) when the app runs `SfDiagPlugin`.

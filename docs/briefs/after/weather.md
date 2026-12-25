@@ -1,0 +1,56 @@
+# After V1, the weather map: state (2026-12-25, noon, Bangkok)
+
+**For the owner, to try:** `scene level-weather-lab`, panel (Insert): "Let one stand here for four hours" brings a storm over you, "Go to when the next one comes"
+waits for one that drifts by. Look for: it is seen coming, passes, goes, and the ground is wet where it went. Switches: `weather.moving` (the weather travels),
+`weather.map.enabled` (the map, lower left). Both off in the game.
+
+Branch `claude/after-weather`, in `claude/after` since the 25th, 11:40. Order: `climb.md` on `claude/orders`. CI never ran here. `main` 238dcb31e (batch 18) and `claude/ui` are in it.
+On that merge: workspace check clean, the lab's and the weather's tests green; one merge earlier (e2d9732f4) workspace clippy and 76 named tests.
+
+**Works (rows 1 and 2, WP1, most of WP2 and WP3):** main weathers, drifting patches and the CPU field in `sf_weather`; Morrowind's records in
+`bevyrrowind/base/weather/moving.ron`; the map page; the map in the running game. All of it is **off in the game**.
+As built: `superfargoth/docs/specs/weather/patches.md`.
+
+**The switch** `weather.moving` (console, live): patches over the camera and the map alike, people seek shelter, storms have their own lightning,
+rain wets the ground it passes over. Only tests have seen it.
+
+**New this run: the panel**, crate `sf_weathermap_bevy`, switch `weather.map.enabled` (Features panel under Debug, weather lab's panel, console).
+Lower left: the world from above with towns and the player's mark, now or `weather.map.ahead_h` hours ahead; under it the main weather, what drifts over
+you, what comes next within `weather.map.next_h`. Closed: no system runs. Open: one picture a second while the clock goes on. Added beside the weather
+in `mw_exterior_bevy/src/exterior.rs`; the towns come from `WeatherSetup::towns`. Tests: 6 in the crate (it opens, closes, costs nothing closed;
+hours ahead equal what comes; the next weather it names arrives).
+
+**New at noon: a talk brings a storm.** A line in a rule file: `effects: [Weather(kind: "mw_weather/patch_thunderstorm", radius_m: 1500, minutes: 240, grow_minutes: 30)]`, over the
+player; `WeatherEnds("mw_weather/patch_thunderstorm")` lets it go. Console: `weather.park mw_weather/patch_rain 4`, `weather.let_go mw_weather/patch_rain`. Seen only while
+`weather.moving` is on. No talk of the game uses it yet; the sample refuses the effect. Code: `sf_weather_bevy/src/request.rs`, `mw_exterior_bevy/src/weather_effects.rs`.
+
+**The test level** `weather-lab` (WE-27): a plate with towers and climates of its own (`levels/weather-lab.climates.ron`). Panel: the switch, a button per
+kind of patch that jumps to the next one, speed of the day, the map and its hours ahead. One more level, climate or kind: a text file.
+
+**How to try it:**
+- `scene level-weather-lab`, then Insert. In the game: `--set weather.moving=true --set weather.map.enabled=true`.
+- The made-up island: open `docs/reviews/sheet-weather-map-2026-12-24.html` (`cargo run -p sf_weather --example weather_page -- <out.html>`).
+- Morrowind's own, on the laptop: `cargo run --release -p bevyrrowind -- weather map --out weather-map.html` (`--days 10 --seed 0`), then open the file.
+
+**Nobody has seen** the panel, nor the page but the agent that checked that it opens and plays. Morrowind's was never written: check that the towns are
+towns, whether their names overlap on the panel, and the printed warnings. All numbers are guesses, no cost in the game was measured.
+
+**In the cloud** install `mesa-vulkan-drivers` first, or the two GPU tests of `sf_weather` skip and still say "ok"; building the Bevy crates needs
+`libwayland-dev libxkbcommon-dev libasound2-dev libudev-dev`. The pass inside the game was compiled, never run.
+
+**New on the 25th, morning:** three sliders in the lab's panel (`weather.patches.amount`, `.size`, `.speed`; live, also in the console), "Let one stand here
+for four hours" (a parked patch, `WeatherState::park`), and a called strike takes the storm that drifts over its place. Saves: `sf/weather` is v3
+(parked patches), older saves open through a step; new golden `weather-v3.sfsave`. Green on the 25th: clippy of the five touched crates, the named tests of sf_weather, sf_weather_bevy, sf_weathermap_bevy, the saves and the lab level.
+
+**Next:**
+1. The laptop starts `level-weather-lab` once and reads the log (visual-checks WE-27).
+2. **What people say follows the weather**: a fact `world.weather` for rule files. The key is known (`sf_rpg/src/rules/facts.rs`), nobody answers it (looked at on the
+   25th, nothing built). It has to be the weather over the player, patches included (`WorldWeatherMap::under_patches`), not the region's own.
+3. `live_weather` (status, `mw_environment_bevy/src/weather.rs`) reports the region's own draw, not a patch over the camera; its caller sits in `live_ab.rs`,
+   which `after-dev-panel` moves: after that. `mw_weather::script::current_weather` the same; nothing in the game calls it yet.
+4. CI, `cargo deny` and `cargo hakari` never ran here; `sf_weather_bevy` now names `bevy_log`: run `cargo hakari generate --diff` once.
+
+**Lines for later.** CHANGELOG: 2026-12-24 weather that travels: one main weather for a world; rain, storms and fog drift over it, with their own
+lightning and wet ground; a page and a panel in the game show it (`bevyrrowind weather map`, `weather.map.enabled`); off in the game. DECISIONS (decided by
+the agents, owner to confirm): patch rates come from the climates' chances, made up for what drifts out to sea; wet ground under patches is worked out
+again, not saved; the weather map is a small crate of its own, not a tab of the dev panel.

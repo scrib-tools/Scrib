@@ -93,7 +93,7 @@ fn a_shooters_clip_sounds_once_and_a_blades_does_not() {
     assert_eq!(heard(&mut app, vec![key(animator, true)]), [""; 0], "nobody armed");
 }
 
-/// The switch `mw.combat.ranged.enabled` off: the bow is of the default class and plays the sword's sheet.
+/// The switch `combat.ranged.enabled` off: the bow is of the default class and plays the sword's sheet.
 #[test]
 fn a_bow_that_strikes_as_a_sword_stays_silent() {
     let mut app = app();

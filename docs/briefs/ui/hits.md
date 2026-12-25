@@ -2,7 +2,7 @@
 The owner, after the cave fight: "it also lacks feedback: we don't have a lot of info to know when we actually hit (FX, sound?)", and "felt very hard without changing my stats".
 
 ## State (2026-12-25) and next step
-- Points 1, 2 and 3 are built; the hits are in `claude/ui` since 9dcbe184e. Point 3 is `first-fights.md`: Normal is milder. Its aim is only
+- Points 1, 2 and 3 are built; the hits are in `claude/ui` since 9dcbe184e. Point 3 is `first-fights.md`: a milder Normal, taken back by the owner on 2026-12-25. Its aim was only
   half met (two foes at once still win, and care does not pay more than swinging): that needs a rule, so a word from the owner.
 - **Dust on a wall: repaired** (fourth round in the real game). It was too faint and too small, and it stayed behind the striker's back: on a
   middle-grey wall nothing of it could be told apart 0.2 s after the blow, and none of it ever came 0.35 m aside. The puffs of a plain and of a
@@ -19,7 +19,7 @@ The owner, after the cave fight: "it also lacks feedback: we don't have a lot of
 - Decided by the agents, owner to confirm: a held guard lights nothing on the bar although a third of the damage gets through; with a lock the bar stays with the locked foe.
 - Not solved: a wall's sound comes from whoever swung; a crate that can break is silent while `audio.impact.enabled` is off; no cries of pain or death; the sparring dummy refills as it dies, so its last blow may light nothing.
 - CI never ran on this branch; `cargo deny` was not run. `sf_fx_bevy`'s drawing tests pass here on a software renderer (4 passed, 5 ignored).
-- CHANGELOG lines: A hit, a guard, a miss and a struck wall each have their own sound. Blows show blood, sparks, splinters or dust (`fx.hits.enabled`, on). Light hits show on the struck body, and swings lean to a lower or higher foe (both on now). The foe's bar lights up what a blow took. On Normal foes strike one at a time and do 0.6 of the damage; Story 0.4.
+- CHANGELOG lines: A hit, a guard, a miss and a struck wall each have their own sound. Blows show blood, sparks, splinters or dust (`fx.hits.enabled`, on). Light hits show on the struck body, and swings lean to a lower or higher foe (both on now). The foe's bar lights up what a blow took.
 
 ## What plays when a blow lands, before this branch (read from the code of batch 18, 2026-12-25)
 | What | Before | On in the game | Seen or heard by the owner |
