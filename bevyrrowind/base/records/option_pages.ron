@@ -10,7 +10,7 @@
     ]),
     (id: "details", rows: [
       "groundcover.enabled", "terrain.blend.enabled", "terrain.detail.enabled", "sky.froxels.enabled", "water.caustics",
-      "water.shafts", "water.lens",
+      "water.shafts", "water.lens", "character.looks.style",
     ]),
   ])),
   define(kind: "ui.option_page", id: "audio", value: (order: 20, groups: [

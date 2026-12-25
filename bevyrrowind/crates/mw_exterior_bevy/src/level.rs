@@ -70,6 +70,8 @@ pub mod screen_edges_lab;
 mod sun_glare_tests;
 #[cfg(test)]
 mod fall_leaves_tests;
+#[cfg(test)]
+mod moss_tests;
 mod season;
 pub mod shadow_lab;
 pub mod talk_lab;

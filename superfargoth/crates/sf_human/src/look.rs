@@ -14,19 +14,32 @@ pub struct HumanLook {
     pub other: SurfaceLook,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SurfaceLook {
     /// Linear red, green, blue.
     pub color: [f32; 3],
     /// 0 a mirror, 1 dull.
     pub roughness: f32,
+    /// How it answers to light: a name of the host's looks for skin, eyes and hair; none: as any other thing.
+    #[serde(default)]
+    pub light: Option<String>,
+    /// Not drawn: it lies behind another surface.
+    #[serde(default)]
+    pub hidden: bool,
+}
+
+impl SurfaceLook {
+    /// Colour and roughness go from 0 to 1.
+    pub(crate) fn in_bounds(&self) -> bool {
+        self.color.iter().chain([&self.roughness]).all(|v| (0.0..=1.0).contains(v))
+    }
 }
 
 impl Default for SurfaceLook {
     /// A plain grey, for when there is no file.
     fn default() -> Self {
-        Self { color: [0.5; 3], roughness: 0.5 } // tunables: const (stand-in for a missing file; the values are in the file)
+        Self { color: [0.5; 3], roughness: 0.5, light: None, hidden: false } // tunables: const (stand-in for a missing file; the values are in the file)
     }
 }
 
@@ -48,7 +61,7 @@ impl HumanLook {
         let look: Self = ron::from_str(text)?;
         let named = look.surfaces.iter().map(|(name, s)| (name.as_str(), s));
         for (name, s) in named.chain([("other", &look.other)]) {
-            if s.color.iter().chain([&s.roughness]).any(|v| !(0.0..=1.0).contains(v)) {
+            if !s.in_bounds() {
                 return Err(LookError::Number(name.to_owned()));
             }
         }
@@ -62,6 +75,6 @@ impl HumanLook {
 
     #[must_use]
     pub fn surface(&self, name: &str) -> SurfaceLook {
-        self.surfaces.iter().find(|(n, _)| n == name).map_or(self.other, |(_, s)| *s)
+        self.surfaces.iter().find(|(n, _)| n == name).map_or_else(|| self.other.clone(), |(_, s)| s.clone())
     }
 }
