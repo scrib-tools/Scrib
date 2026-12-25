@@ -4338,8 +4338,6 @@ dependencies = [
 [[package]]
 name = "infinitier_bik_decoder"
 version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "750bd26c7ea60cd4e5bbea11cdb1373b87ea45f2bba818c49327454187dcc51e"
 dependencies = [
  "bitflags 2.13.2",
  "hound",
@@ -4858,6 +4856,12 @@ checksum = "f56455fff36934a9500d69062aec1c77037179b6f0669e4d5d6b72b84722d6a3"
 dependencies = [
  "twox-hash",
 ]
+
+[[package]]
+name = "lzma-rust2"
+version = "0.26.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "77b1ef24c57b441d91c7f70c72848ba55b1cf17838843d0a4ea75a9115284221"
 
 [[package]]
 name = "mach2"
@@ -5613,6 +5617,7 @@ dependencies = [
  "sf_lamp_place_bevy",
  "sf_lod_bevy",
  "sf_map",
+ "sf_mount",
  "sf_people_bevy",
  "sf_physics_bevy",
  "sf_picture_bevy",
@@ -5624,6 +5629,7 @@ dependencies = [
  "sf_scatter_bevy",
  "sf_scenekit_bevy",
  "sf_shore",
+ "sf_skin_bevy",
  "sf_sky_bevy",
  "sf_stage_bevy",
  "sf_stats_bevy",
@@ -5863,6 +5869,7 @@ dependencies = [
  "sf_model",
  "sf_model_bevy",
  "sf_mods",
+ "sf_mount_bevy",
  "sf_nav",
  "sf_nav_bake",
  "sf_nav_bevy",
@@ -5885,6 +5892,7 @@ dependencies = [
  "sf_script_bevy",
  "sf_shore",
  "sf_shore_host_bevy",
+ "sf_skin_bevy",
  "sf_sky_bevy",
  "sf_stats_bevy",
  "sf_surface_bevy",
@@ -5946,6 +5954,7 @@ dependencies = [
  "sf_human_bevy",
  "sf_mods",
  "sf_records",
+ "sf_skin_bevy",
  "sf_sky_bevy",
  "sf_tunables_bevy",
  "sf_vfs",
@@ -6064,6 +6073,7 @@ dependencies = [
  "sf_ids",
  "sf_interaction",
  "sf_interaction_bevy",
+ "sf_mount_bevy",
  "sf_physics_bevy",
  "sf_player_bevy",
  "sf_records",
@@ -6214,6 +6224,7 @@ dependencies = [
  "sf_interaction_bevy",
  "sf_level",
  "sf_mods",
+ "sf_mount_bevy",
  "sf_nav",
  "sf_nav_bevy",
  "sf_nav_recast",
@@ -8020,6 +8031,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "ppmd-rust"
+version = "1.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4edb17caef3dff99bf51ec861740f49c9f101414b977badc7799eaa8e3f5784c"
+
+[[package]]
 name = "precomputed-hash"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8705,6 +8722,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "sevenz-rust2"
+version = "0.27.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2e668242e054ba8b7360918104c30c6685bdedf847909a784cf267d002f40a6a"
+dependencies = [
+ "crc32fast",
+ "flate2",
+ "js-sys",
+ "lzma-rust2",
+ "ppmd-rust",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "sf_action"
 version = "0.1.0"
 dependencies = [
@@ -8817,6 +8848,8 @@ dependencies = [
  "serde",
  "sf_anim",
  "sf_bake",
+ "sf_damage",
+ "sf_gltf",
  "sf_tunables",
  "tempfile",
  "thiserror 2.0.21",
@@ -9068,6 +9101,7 @@ name = "sf_burning_things_bevy"
 version = "0.1.0"
 dependencies = [
  "bevy_app",
+ "bevy_camera",
  "bevy_ecs",
  "bevy_math",
  "bevy_time",
@@ -9488,6 +9522,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_damage"
+version = "0.1.0"
+
+[[package]]
 name = "sf_death_bevy"
 version = "0.1.0"
 dependencies = [
@@ -9629,6 +9667,7 @@ dependencies = [
  "glam 0.33.12",
  "serde",
  "sf_coords",
+ "sf_damage",
  "sf_records",
  "sf_tunables",
 ]
@@ -9697,6 +9736,13 @@ dependencies = [
  "sf_gi",
  "sf_sky_bevy",
  "workspace-hack",
+]
+
+[[package]]
+name = "sf_gltf"
+version = "0.1.0"
+dependencies = [
+ "gltf",
 ]
 
 [[package]]
@@ -9866,8 +9912,14 @@ dependencies = [
  "bevy_tasks",
  "bevy_transform",
  "futures-lite",
+ "sf_anim",
+ "sf_anim_bevy",
+ "sf_anim_graph",
+ "sf_bake",
+ "sf_character",
  "sf_character_bevy",
  "sf_human",
+ "sf_model",
  "sf_tunables_bevy",
  "workspace-hack",
 ]
@@ -9976,6 +10028,7 @@ dependencies = [
  "serde",
  "sf_controller",
  "sf_coords",
+ "sf_damage",
  "sf_ship",
  "thiserror 2.0.21",
 ]
@@ -10181,6 +10234,8 @@ dependencies = [
  "rayon",
  "serde",
  "sf_bake",
+ "sf_damage",
+ "sf_gltf",
  "tempfile",
  "thiserror 2.0.21",
 ]
@@ -10215,12 +10270,15 @@ dependencies = [
  "blake3",
  "semver",
  "serde",
+ "sevenz-rust2",
+ "sf_damage",
  "sf_records",
  "sf_tunables",
  "sf_vfs",
  "tempfile",
  "thiserror 2.0.21",
  "toml",
+ "zip",
 ]
 
 [[package]]
@@ -10229,6 +10287,7 @@ version = "0.1.0"
 dependencies = [
  "glam 0.33.12",
  "serde",
+ "sf_base",
  "sf_tunables",
  "toml",
 ]
@@ -10671,6 +10730,7 @@ dependencies = [
  "postcard",
  "ron",
  "serde",
+ "sf_damage",
  "smallvec",
  "thiserror 2.0.21",
  "toml",
@@ -10865,6 +10925,7 @@ dependencies = [
  "lz4_flex",
  "postcard",
  "serde",
+ "sf_damage",
  "tempfile",
  "thiserror 2.0.21",
 ]
@@ -11085,6 +11146,7 @@ dependencies = [
  "bevy_time",
  "glam 0.33.12",
  "sf_buoyancy_bevy",
+ "sf_controller",
  "sf_coords",
  "sf_physics",
  "sf_physics_bevy",
@@ -11237,6 +11299,7 @@ dependencies = [
  "sf_tunables_bevy",
  "thiserror 2.0.21",
  "wesl",
+ "wgpu",
  "workspace-hack",
 ]
 
@@ -11494,6 +11557,7 @@ dependencies = [
  "ktx2",
  "ron",
  "serde",
+ "sf_damage",
  "sf_tunables",
  "texpresso",
 ]
@@ -11788,6 +11852,7 @@ name = "sf_video"
 version = "0.1.0"
 dependencies = [
  "infinitier_bik_decoder",
+ "sf_damage",
  "thiserror 2.0.21",
 ]
 
@@ -12210,6 +12275,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sf_base",
+ "sf_damage",
  "sf_groundcover",
  "sf_terrain",
  "sf_world",
@@ -14158,6 +14224,7 @@ dependencies = [
  "event-listener-strategy",
  "fastrand",
  "fixedbitset",
+ "flate2",
  "foldhash 0.2.0",
  "futures-core",
  "futures-lite",
