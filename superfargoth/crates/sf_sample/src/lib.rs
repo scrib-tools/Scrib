@@ -29,6 +29,7 @@ mod meters;
 mod pool;
 mod save;
 mod search;
+mod ships;
 mod shots;
 mod talk;
 mod tunables;
@@ -193,6 +194,7 @@ impl Plugin for SamplePlugin {
         fights.add(app);
         meters::add(app, doings);
         pool::add(app, &content.level, &content.records);
+        ships::add(app, &content.level);
         if let Some(folder) = &content.world {
             world::add(app, folder);
         }

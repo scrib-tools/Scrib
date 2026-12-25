@@ -144,3 +144,7 @@ frame; now in one step. `a_list_at_rest_shows_whole_lines_only` runs with long n
 Ran: all of `sf_ui_screens` (432) before the last merge of `claude/ui`, its `sizes chargen scroll_mark idle` (68) and clippy after it, both censuses. `mw_boot_bevy ui_theme`: 32 pass, 4 fail
 (`morrowind_windows`, `quiet_windows`, both `_on_the_smallest`), all four name `compose` (lane `climb`, known), nothing of creation. Pictures of all `creation` rows: one finding left, `creation window question`,
 long text, which is meant. In `claude/ui` with this. Next: only faults the trial builds name.
+
+**No figure at Race about a second after opening (trial 5dba9ef0a): late, not missing, by the code; not seen running.** Race is the first step, and nothing in its way is its own: the same `dress` and `stage`
+(`mw_rpg_bevy/src/chargen_figure.rs`), and the same shot as Class and Review (`inv.framing` `chargen_body`; only head and hair have another). The first body is asked for at once (`body_rest_s` waits only for later ones), but
+it must be loaded and its first picture drawn whole; the steps opened after it use that body. Nothing changed. Should it still be empty after five seconds, that is a fault: then the log's "chargen: no figure".
