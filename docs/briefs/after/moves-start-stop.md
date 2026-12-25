@@ -31,6 +31,9 @@ d7470e02b and the panel fix after it: `mw_exterior_bevy` `foot_steps_tests` 3 (t
 1. The owner's look, then the cost in the running game (`ab anim.steps.on true,false`, the same for `start_phase` and `clip_parts`).
 2. `moves-slope`, `moves-first-person`, `moves-slide`: **not begun and free**. Slope: stairs have no test yet. `moves-slide` touches `people`'s parkour.
 
+3. For the row `level-hosts-home`: `bevyrrowind/crates/mw_exterior_bevy/src/level/gait_lab.rs` needs one thing of the game, `mw_game_core::player::PlayerBody`
+   (line 7, to find the player's `ActionCharacter` in `apply_pace`). All else in it is `sf_*`. Its tests also use `mw_base`, `mw_player_bevy` and `mw_devtools_bevy`.
+
 ## Lines for the shared files
 - CHANGELOG: `2026-12-25 (animation): a body that stops or turns on its spot can step into its stance instead of sliding (anim.steps.on), one that sets off starts on the foot that stands (anim.steps.start_phase), and the walk's own first and last step play where they fit (anim.steps.clip_parts); all off; scene level-steps, ANIM-24.`
 - ROADMAP: settle steps, start on the right foot, first and last step built, off, awaiting owner (ANIM-24).
