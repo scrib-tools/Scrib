@@ -5709,6 +5709,7 @@ dependencies = [
  "sf_world",
  "sf_world_bevy",
  "sf_worldgen",
+ "tempfile",
  "tes3",
  "workspace-hack",
 ]
@@ -9607,6 +9608,7 @@ dependencies = [
  "postcard",
  "ron",
  "serde",
+ "sf_anim",
  "sf_base",
  "sf_character",
  "sf_model",
