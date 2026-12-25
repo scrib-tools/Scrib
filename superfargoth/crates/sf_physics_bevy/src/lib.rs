@@ -43,6 +43,8 @@ pub mod carry;
 #[cfg(feature = "controller")]
 pub mod body_block;
 #[cfg(feature = "controller")]
+pub mod brush;
+#[cfg(feature = "controller")]
 pub mod character;
 #[cfg(feature = "debug")]
 mod debug;
@@ -314,6 +316,8 @@ impl Plugin for PhysicsPlugin {
         fallen::add(app);
         #[cfg(feature = "controller")]
         stumble::add(app);
+        #[cfg(feature = "controller")]
+        brush::add(app);
         #[cfg(feature = "controller")]
         proxies::add(app);
         #[cfg(feature = "ragdoll")]
