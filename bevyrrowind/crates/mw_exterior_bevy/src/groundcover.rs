@@ -32,11 +32,12 @@ use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 use bevy::tasks::{AsyncComputeTaskPool, Task, futures::check_ready};
 use bevy::world_serialization::WorldAsset;
-use mw_world::groundcover::{BladeOverrides, BladeStyleDef, GroundcoverData, SubSpeciesDef};
+use mw_world::groundcover::{BladeStyleDef, GroundcoverData};
 use mw_world::ids;
 use sf_bake::{Manifest, Store};
 use sf_groundcover::{OverrideSet, Overrides, RenderKind};
-use sf_groundcover_bevy::blades::{BladeBlock, BladeStyles, BladesPlugin, GrassBlade, GrassSpecies, GrassStyle};
+use sf_groundcover_bevy::blades::{BladeBlock, BladeStyles, BladesPlugin};
+use sf_groundcover_bevy::styles::blade_style;
 use sf_groundcover_bevy::{
     GroundcoverBatch, GroundcoverModel, GroundcoverModels, GroundcoverPlugin, GroundcoverSource, GroundcoverViewer,
     LayerChannels, TerrainGround, TerrainGroundPlugin, TerrainGroundRef,
@@ -45,6 +46,7 @@ use sf_terrain_bevy::TerrainCamera;
 use sf_terrain_bevy::sf_terrain::LayerTable;
 use sf_terrain_bevy::sf_terrain::bake::BakedTerrain;
 use sf_world::WorldspaceId;
+use sf_worldgen::world::cover::WorldCover;
 use sf_world_bevy::{WorldIndexSource, WorldspaceRecords, WorldspaceRegistry};
 
 use crate::groundcover_statics::{self as statics, FootprintSettings};
@@ -56,6 +58,8 @@ pub struct GroundcoverGamePlugin {
     pub manifest: Arc<Manifest>,
     /// `--off groundcover`.
     pub off: bool,
+    /// A generated world's own plants; they replace the content's (its land textures are not there).
+    pub world: Option<Arc<WorldCover>>,
 }
 
 /// What [`setup`] reads.
@@ -64,6 +68,8 @@ pub struct GroundcoverInputs {
     pub off: bool,
     /// The bake's terrain layer table; `None`: not baked (nothing is planted).
     pub table: Option<LayerTable>,
+    /// [`GroundcoverGamePlugin::world`].
+    pub world: Option<Arc<WorldCover>>,
 }
 
 /// The bake [`setup`] reads the statics' model bounds and the terrain under them from.
@@ -105,7 +111,7 @@ impl Plugin for GroundcoverGamePlugin {
         use sf_tunables_bevy::TunablesAppExt;
         if self.off {
             info!("groundcover: off (--off groundcover)");
-            app.insert_resource(GroundcoverInputs { off: true, table: None });
+            app.insert_resource(GroundcoverInputs { off: true, ..default() });
             // FS-2c: the switch stays in the list, marked not built (mw_devtools_bevy part_switches).
             app.register_tunables(&[&sf_groundcover_bevy::tunables::ENABLED])
                 .add_feature_switch(&sf_groundcover_bevy::tunables::GROUNDCOVER);
@@ -128,7 +134,7 @@ impl Plugin for GroundcoverGamePlugin {
             app.add_plugins(bevy::pbr::gpu_instance_batch::GpuInstanceBatchPlugin);
         }
         app.add_plugins((GroundcoverPlugin, TerrainGroundPlugin, BladesPlugin))
-            .insert_resource(GroundcoverInputs { off: false, table })
+            .insert_resource(GroundcoverInputs { off: false, table, world: self.world.clone() })
             .add_systems(Startup, setup)
             .add_systems(Update, ((poll_build, load_models).run_if(still_building), press_demand))
             // After the batches and blade fields spawn (both `Drive` sets), before visibility: never a frame on a stale layer.
@@ -201,108 +207,6 @@ pub fn ground_from_color(
     Ok(Some(sum.map(|v| v / n)))
 }
 
-/// Most sub-species a style lists: `bevy_grass` mixes at most 16 species, the style's own blades included.
-// tunables: const (a capacity: bevy_grass mixes at most 16 species per field)
-const MAX_SUB_SPECIES: usize = 15;
-
-/// One [`BladeStyleDef`] as a `GrassStyle`. A non-empty `species` list replaces the preset's own ([`sub_species`]).
-fn blade_style(def: &BladeStyleDef) -> Result<GrassStyle, String> {
-    let mut s = GrassStyle::preset(&def.base.to_ascii_uppercase()).ok_or_else(|| {
-        format!("groundcover data: blade style {:?} starts from preset {:?}, which bevy_grass does not have", def.name, def.base)
-    })?;
-    let srgb = |c: [f32; 3]| Color::srgb(c[0], c[1], c[2]);
-    apply_blade(&mut s.blade, &def.blade);
-    let (v, o) = (&mut s.variation, &def.variation);
-    set(&mut v.patch_color, o.patch_color.map(srgb));
-    set(&mut v.patch_amount, o.patch_amount);
-    set(&mut v.patch_size, o.patch_size_m);
-    set(&mut v.dry_tips, o.dry_tips);
-    set(&mut v.dead_share, o.dead_share);
-    set(&mut v.tufts, o.tufts);
-    set(&mut v.tuft_spacing, o.tuft_spacing_m);
-    set(&mut v.bare_share, o.bare_share);
-    set(&mut v.bare_patch_size, o.bare_patch_size_m);
-    set(&mut s.ground_tint.color, def.ground_tint.color.map(srgb));
-    set(&mut s.ground_tint.amount, def.ground_tint.amount);
-    set(&mut s.toon_bands, def.toon_bands);
-    if !def.species.is_empty() {
-        if def.species.len() > MAX_SUB_SPECIES {
-            return Err(format!(
-                "groundcover data: blade style {:?} lists {} species, more than the {MAX_SUB_SPECIES} bevy_grass mixes with its own",
-                def.name,
-                def.species.len()
-            ));
-        }
-        let species = def.species.iter().map(|sp| sub_species(def, sp)).collect::<Result<Vec<_>, _>>()?;
-        s.species = species.into();
-    }
-    Ok(s)
-}
-
-/// One [`SubSpeciesDef`] of `style` as a `GrassSpecies`: its base blade (a species preset by lower-case name, or
-/// `style:<preset>` for a style preset's own blade) with its overrides. An unknown base is an error naming it.
-fn sub_species(style: &BladeStyleDef, def: &SubSpeciesDef) -> Result<GrassSpecies, String> {
-    let base = match def.base.strip_prefix("style:") {
-        Some(preset) => GrassStyle::preset(&preset.to_ascii_uppercase()).map(|p| p.blade),
-        None => species_preset(&def.base),
-    };
-    let mut blade = base.ok_or_else(|| {
-        format!(
-            "groundcover data: blade style {:?} mixes in species {:?}, which bevy_grass does not have (a species preset, or style:<preset>)",
-            style.name, def.base
-        )
-    })?;
-    apply_blade(&mut blade, &def.blade);
-    Ok(GrassSpecies::new(blade, def.share).clustered(def.clustering))
-}
-
-/// The `bevy_grass` species preset (a `GrassBlade` constant) by its lower-case name.
-fn species_preset(name: &str) -> Option<GrassBlade> {
-    Some(match name {
-        "seed_heads" => GrassBlade::SEED_HEADS,
-        "white_flowers" => GrassBlade::WHITE_FLOWERS,
-        "yellow_flowers" => GrassBlade::YELLOW_FLOWERS,
-        "clover" => GrassBlade::CLOVER,
-        "broad_leaf" => GrassBlade::BROAD_LEAF,
-        "moss" => GrassBlade::MOSS,
-        "fern" => GrassBlade::FERN,
-        "bracken" => GrassBlade::BRACKEN,
-        "leaf_litter" => GrassBlade::LEAF_LITTER,
-        "cotton_grass" => GrassBlade::COTTON_GRASS,
-        "cattail" => GrassBlade::CATTAIL,
-        "cornflower" => GrassBlade::CORNFLOWER,
-        "poppy" => GrassBlade::POPPY,
-        _ => return None,
-    })
-}
-
-/// The data's blade overrides on `b`.
-fn apply_blade(b: &mut GrassBlade, o: &BladeOverrides) {
-    let srgb = |c: [f32; 3]| Color::srgb(c[0], c[1], c[2]);
-    set(&mut b.height, o.height_m.map(Vec2::from));
-    set(&mut b.width, o.width_m);
-    set(&mut b.lean, o.lean);
-    set(&mut b.stiffness, o.stiffness);
-    set(&mut b.root_color, o.root_color.map(srgb));
-    set(&mut b.tip_color, o.tip_color.map(srgb));
-    set(&mut b.root_occlusion, o.root_occlusion);
-    set(&mut b.translucency, o.translucency);
-    set(&mut b.specular, o.specular);
-    set(&mut b.twist, o.twist);
-    set(&mut b.droop, o.droop);
-    set(&mut b.fold, o.fold);
-    set(&mut b.head_length, o.head_length);
-    set(&mut b.head_width, o.head_width_m);
-    set(&mut b.head_color, o.head_color.map(srgb));
-}
-
-/// `*field = value` when the data gives one.
-fn set<T>(field: &mut T, value: Option<T>) {
-    if let Some(v) = value {
-        *field = v;
-    }
-}
-
 /// The source and the terrain ground for `table` with `exclusions` (the statics' footprints), and what matched.
 pub fn build_source(
     data: &GroundcoverData,
@@ -348,6 +252,25 @@ pub struct Built {
     keys: Vec<String>,
 }
 
+/// What a generated world's own plant file grows, on the streamed terrain of `ws`: blades only, no model to load.
+fn build_world(world: &WorldCover, ws: WorldspaceId, sea_level: Option<f32>) -> Result<Built, String> {
+    let mut styles = BladeStyles::default();
+    for def in world.styles() {
+        styles.0.insert(def.name.clone(), blade_style(def)?);
+    }
+    let cover = world.cover().clone();
+    let report = SetupReport {
+        species: cover.len(),
+        channels_matched: world.rows(),
+        channels: world.rows(),
+        blade_species: cover.len(),
+        ..default()
+    };
+    let ground = Arc::new(TerrainGround::with_fields(ws, sea_level, world.fields()));
+    let source = GroundcoverSource { cover: Arc::new(cover), overrides: Arc::new(Overrides::none()), ground: ground.clone() };
+    Ok(Built { source, ground, report, styles, keys: Vec::new() })
+}
+
 /// `Startup`: spawns the [`GroundcoverBuild`] task, which builds `GroundcoverSource` (with the statics' exclusions
 /// when the bake and the world index are there) off the main thread; [`poll_build`] then inserts it with the data's
 /// `BladeStyles`, `TerrainGroundRef` and the model list ([`GroundcoverLoading`]). Nothing under the off switch or
@@ -362,6 +285,14 @@ pub fn setup(
 ) {
     let Some(inputs) = inputs else { return };
     if inputs.off {
+        return;
+    }
+    if let Some(world) = &inputs.world {
+        let sea = records.as_ref().and_then(|r| r.0.get(&ids::exterior())).and_then(|w| w.sea_level);
+        match build_world(world, ids::exterior(), sea) {
+            Ok(built) => commands.insert_resource(GroundcoverBuild(AsyncComputeTaskPool::get().spawn(async move { Ok(built) }))),
+            Err(e) => error!("groundcover: {e}"),
+        }
         return;
     }
     let Some(table) = &inputs.table else { return };
@@ -625,6 +556,8 @@ fn viewer_off(remove: On<Remove<TerrainCamera>>, mut commands: Commands) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use mw_world::groundcover::{BladeOverrides, SubSpeciesDef};
+    use sf_groundcover_bevy::blades::{GrassBlade, GrassStyle};
     use bevy::ecs::system::RunSystemOnce;
     use mw_world::groundcover::{GroundTintOverrides, VariationOverrides};
     use sf_terrain_bevy::sf_terrain::{LayerInfo, layer_id};
@@ -667,7 +600,7 @@ mod tests {
     #[test]
     fn setup_maps_the_grass_layers() {
         let mut world = World::new();
-        world.insert_resource(GroundcoverInputs { off: false, table: Some(table()) });
+        world.insert_resource(GroundcoverInputs { off: false, table: Some(table()), world: None });
         assert!(run_setup(&mut world), "a build task is pending after Startup");
         let source = world.get_resource::<GroundcoverSource>().expect("source inserted");
         assert!(!source.cover.is_empty());
@@ -911,7 +844,7 @@ mod tests {
     #[test]
     fn off_inserts_nothing() {
         let mut world = World::new();
-        world.insert_resource(GroundcoverInputs { off: true, table: Some(table()) });
+        world.insert_resource(GroundcoverInputs { off: true, table: Some(table()), world: None });
         world.run_system_once(setup).unwrap();
         assert!(!world.contains_resource::<GroundcoverBuild>(), "no task under the off switch");
         assert!(!world.contains_resource::<GroundcoverSource>());
@@ -932,7 +865,7 @@ mod tests {
         let viewer = app.world_mut().spawn(GroundcoverViewer).id();
         app.update();
         assert!(!press(&app), "not built");
-        app.world_mut().insert_resource(GroundcoverInputs { off: false, table: Some(table()) });
+        app.world_mut().insert_resource(GroundcoverInputs { off: false, table: Some(table()), world: None });
         run_setup(app.world_mut());
         app.update();
         assert!(press(&app), "built, on, viewed");
@@ -952,7 +885,7 @@ mod tests {
         assert!(!press(&app), "no viewer (interior)");
         // `--off groundcover`: the plugin builds no source.
         let mut world = World::new();
-        world.insert_resource(GroundcoverInputs { off: true, table: Some(table()) });
+        world.insert_resource(GroundcoverInputs { off: true, table: Some(table()), world: None });
         world.init_resource::<sf_surface_bevy::TrailDemand>();
         world.run_system_once(setup).unwrap();
         world.spawn(GroundcoverViewer);
@@ -968,7 +901,7 @@ mod tests {
         let mut world = World::new();
         let works = |world: &mut World| world.run_system_cached(still_building).unwrap();
         assert!(!works(&mut world), "--off groundcover");
-        world.insert_resource(GroundcoverInputs { off: false, table: Some(table()) });
+        world.insert_resource(GroundcoverInputs { off: false, table: Some(table()), world: None });
         world.run_system_once(setup).unwrap();
         assert!(works(&mut world), "the build runs");
         world.remove_resource::<GroundcoverBuild>();
@@ -981,7 +914,7 @@ mod tests {
     #[test]
     fn no_table_spawns_no_task() {
         let mut world = World::new();
-        world.insert_resource(GroundcoverInputs { off: false, table: None });
+        world.insert_resource(GroundcoverInputs { off: false, table: None, world: None });
         world.run_system_once(setup).unwrap();
         assert!(!world.contains_resource::<GroundcoverBuild>());
         assert!(!world.contains_resource::<GroundcoverSource>());
