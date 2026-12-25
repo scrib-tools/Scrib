@@ -13,7 +13,8 @@ use sf_tunables::Tunables;
 
 use crate::spray::{
     CAPACITY, GRID, LANDING_SIZE, PHASE_SIZE, RINGS, SPECKS, SPRAY_FRAME_SIZE, SPRAY_LANDING_FRAME_SIZE, SPRAY_VIEW_SIZE,
-    SprayComputePipelines, SprayFrame, SprayGpu, SprayInputs, SprayLandingFrame, SprayLandingPipelines, SprayVeilPipelines,
+    SprayCamera, SprayComputePipelines, SprayDrawPipelines, SprayFrame, SprayGpu, SprayInputs, SprayLandingFrame, SprayLandingPipelines, SprayLight,
+    SprayTargets, SprayVeilPipelines,
     SprayView, phase_table, copy_layout, drop_layout, landing_layout, shade_layout, shadow_layout, sheet_layout, sim_args_layout, sim_layout,
     veil_make_layout, veil_shrink_layout,
 };
@@ -272,6 +273,8 @@ fn settings_with(swell: f32, ramp: f32) -> ShoreSettings {
 
 /// Eye over the seaward half of the beach looking out to sea; its emission grid covers the waterline and the sea.
 const EYE: [f32; 3] = [0.0, 2.5, 25.0];
+/// Eye four metres from the splash of the picture test.
+const NEAR: [f32; 3] = [0.0, 1.5, 8.0];
 const FORWARD: [f32; 3] = [0.0, -0.2, -1.0];
 const WIND: [f32; 2] = [1.6, 2.77];
 
@@ -368,6 +371,139 @@ fn a_cpu_splash_emits_particles_sheets_and_lands_in_the_map() {
     }
     assert!(kinds_seen[0], "drops emitted");
     assert!(rings_seen > 0, "drops landing on the water left rings in the landing map: {rings_seen}");
+}
+
+/// The spray draws into the view's own part of the target: under an upscaler (DLSS) the main pass fills only a corner of
+/// it. Before, the drops were laid over the whole target, a half larger and beside the waves that threw them (BG-560).
+#[test]
+fn the_spray_stays_in_an_upscalers_smaller_picture() {
+    // Still sea: one splash a few metres in front of the eye.
+    let Some(mut rig) = Rig::new(settings_with(0.0, 0.0)) else { return };
+    let readback = readback_buffer(&rig.sim.device);
+    let dt = 1.0 / 60.0;
+    let frame = |rig: &mut Rig, k: u16| {
+        let time = f32::from(k) * dt;
+        let c = rig.frame(dt, time, NEAR, FORWARD, WIND, &readback);
+        rig.spray.note_counts(c[0], c[1], c[2], c[3], time);
+    };
+    frame(&mut rig, 1);
+    rig.spray.splashes.add(SprayBurst::new(BurstKind::Splash, [0.0, 1.0, 4.0], [0.0, 0.7, -0.7], 3.0, 0.5, 800.0, 0.0021, 0.075));
+    for k in 2..60 {
+        frame(&mut rig, k);
+        if rig.spray.alive > 200 {
+            break;
+        }
+    }
+    assert!(rig.spray.alive > 200, "the splash is in the air: {}, {} ordered", rig.spray.alive, rig.spray.splashes.total);
+    let (view, target) = ([320u32, 180u32], [480u32, 270u32]);
+    let whole = rig.picture(view, view);
+    let corner = rig.picture(view, target);
+    let lit = |p: &[f32; 4]| p[0] + p[1] + p[2] > 1e-3;
+    let drawn = whole.iter().filter(|p| lit(p)).count();
+    assert!(drawn > 50, "the spray is in the picture: {drawn} pixels");
+    for (k, p) in corner.iter().enumerate() {
+        let (x, y) = (k as u32 % target[0], k as u32 / target[0]);
+        if x < view[0] && y < view[1] {
+            let q = whole[(y * view[0] + x) as usize];
+            assert!((0..3).all(|c| (p[c] - q[c]).abs() < 0.02 * (1.0 + q[c].abs())), "({x}, {y}): {p:?}, alone {q:?}");
+        } else {
+            assert!(!lit(p), "({x}, {y}) lies outside the view's picture: {p:?}");
+        }
+    }
+}
+
+/// The light the spray is handed: the strongest light above the horizon as it arrives, the sky as an illuminance.
+#[test]
+fn the_spray_takes_the_light_that_arrives() {
+    use bevy_math::Vec3;
+    let (noon, below) = (Vec3::new(0.0, 0.8, 0.6), Vec3::new(0.6, -0.8, 0.0));
+    let l = crate::render::spray_light(&[(Vec3::splat(20_000.0), noon), (Vec3::splat(90_000.0), below)], Vec3::splat(100.0), 0.25);
+    assert_eq!((l.sun, l.illuminance), (noon, [2.0; 3]), "a sun below the horizon lights nothing");
+    let sky = (100.0 * std::f32::consts::PI + 0.25 * 0.8 * 20_000.0) / 10_000.0;
+    assert!((l.ambient[0] - sky).abs() < 1e-5, "{} against {sky}", l.ambient[0]);
+    let dark = crate::render::spray_light(&[], Vec3::ZERO, 0.25);
+    assert_eq!((dark.illuminance, dark.ambient), ([0.0; 3], [0.0; 3]), "no light, no glow");
+}
+
+impl Rig {
+    /// The spray of the last frame over black, seen from [`NEAR`]: a view of `view` pixels in the corner of a `target`.
+    fn picture(&mut self, view: [u32; 2], target: [u32; 2]) -> Vec<[f32; 4]> {
+        let (device, queue) = (self.sim.device.clone(), self.sim.queue.clone());
+        let over = wgpu::BlendState {
+            color: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha, operation: wgpu::BlendOperation::Add },
+            alpha: wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Zero, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add },
+        };
+        let on = |format, blend| wgpu::ColorTargetState { format, blend, write_mask: wgpu::ColorWrites::ALL };
+        let half = wgpu::TextureFormat::Rgba16Float;
+        let (strip, list) = (wgpu::PrimitiveTopology::TriangleStrip, wgpu::PrimitiveTopology::TriangleList);
+        let copies = module(&device, "spray.copy", "sf_shore_bevy::shaders::shore_spray_copy");
+        let drops = module(&device, "spray.drops", "sf_shore_bevy::shaders::shore_spray_drops");
+        let copy = render(&device, &copies, "spray.copy", "spray_copy_vs", "spray_copy_fs", &raw_layout(&device, &copy_layout()), list, on(half, None));
+        let drop = render(&device, &drops, "spray.drop", "spray_drop_vs", "spray_drop_fs", &raw_layout(&device, &drop_layout()), strip, on(half, Some(over)));
+        let sheet = render(&device, &drops, "spray.sheet", "spray_sheet_vs", "spray_sheet_fs", &raw_layout(&device, &sheet_layout()), list, on(half, Some(over)));
+        let shade = render(&device, &drops, "spray.shade", "spray_shade_vs", "spray_shade_fs", &raw_layout(&device, &shade_layout()), strip, on(wgpu::TextureFormat::R8Unorm, None));
+        let shadow = render(&device, &drops, "spray.shadow", "spray_shadow_vs", "spray_shadow_fs", &raw_layout(&device, &shadow_layout()), list, on(half, None));
+        let make = |label, format, usage| {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d { width: target[0], height: target[1], depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: usage | wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+        };
+        // Both start as zeros: black, and nothing in front (reversed depth).
+        let color = make("picture", half, wgpu::TextureUsages::COPY_SRC);
+        let depth = make("depth", wgpu::TextureFormat::Depth32Float, wgpu::TextureUsages::empty());
+        let (color_view, depth_view) = (color.create_view(&wgpu::TextureViewDescriptor::default()), depth.create_view(&wgpu::TextureViewDescriptor::default()));
+        let eye = bevy_math::Vec3::from(NEAR);
+        let clip_from_view = glam::camera::rh::proj::directx::perspective_infinite_reverse(1.0, view[0] as f32 / view[1] as f32, 0.1);
+        let camera = SprayCamera {
+            view_proj: clip_from_view * glam::camera::rh::view::look_to_mat4(eye, bevy_math::Vec3::from(FORWARD).normalize(), bevy_math::Vec3::Y),
+            position: eye,
+            world_from_local: bevy_math::Mat4::IDENTITY,
+        };
+        let light = SprayLight { sun: bevy_math::Vec3::new(0.0, 0.8, 0.6), illuminance: [5.0; 3], ambient: [1.0; 3], ground: None };
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("spray.picture") });
+        let targets = SprayTargets {
+            color_view: &color_view,
+            color_format: half,
+            width: view[0],
+            height: view[1],
+            depth_scene_view: &depth_view,
+            depth_water_view: &depth_view,
+            scene_offset: [0, 0],
+            surface_view: &self.sim.solver.surface_levels[0],
+            sand_view: &self.sim.solver.sand_view,
+        };
+        let pipes = SprayDrawPipelines { copy: &copy, drop: &drop, sheet: &sheet, shade: &shade, shadow: &shadow };
+        self.spray.encode_draw(&device, &queue, &mut encoder, &targets, &camera, &light, &pipes);
+        let row = (target[0] * 8).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let out = device.create_buffer(&wgpu::BufferDescriptor { label: Some("picture.read"), size: u64::from(row * target[1]), usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC, mapped_at_creation: false });
+        encoder.copy_texture_to_buffer(
+            color.as_image_copy(),
+            wgpu::TexelCopyBufferInfo { buffer: &out, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None } },
+            color.size(),
+        );
+        queue.submit([encoder.finish()]);
+        let words = read_u32s(&device, &queue, &out, (row * target[1] / 4) as usize);
+        let f16 = |h: u32| {
+            let (e, m) = ((h >> 10) & 31, (h & 1023) as f32);
+            let v = if e == 0 { m * (-24f32).exp2() } else { (1.0 + m / 1024.0) * (e as f32 - 15.0).exp2() };
+            if h & 0x8000 == 0 { v } else { -v }
+        };
+        let at = |x: u32, y: u32| (y * row / 4 + x * 2) as usize;
+        (0..target[1])
+            .flat_map(|y| (0..target[0]).map(move |x| (x, y)))
+            .map(|(x, y)| {
+                let (a, b) = (words[at(x, y)], words[at(x, y) + 1]);
+                [f16(a & 0xffff), f16(a >> 16), f16(b & 0xffff), f16(b >> 16)]
+            })
+            .collect()
+    }
 }
 
 impl SprayGpu {

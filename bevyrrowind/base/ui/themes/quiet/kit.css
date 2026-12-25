@@ -14,6 +14,8 @@
     /* The ground of a full screen, the plate of a thing on it, the plate under the pointer. */
     /* Bevy mixes light, not colour values: a little white shows far more than in a browser, and so does a bright world behind. */
     --quiet-ground: rgba(8, 8, 12, 0.985);
+    /* A small box over other words: nothing shines through. */
+    --quiet-solid: rgb(8, 8, 12);
     --quiet-raised: rgba(238, 240, 244, 0.02);
     --quiet-hover: rgba(238, 240, 244, 0.035);
     --quiet-dim: rgba(8, 8, 12, 0.6);
@@ -76,7 +78,7 @@
 .sf-question {
     padding: 24px;
     max-width: 28rem;
-    background-color: rgb(8, 8, 12);
+    background-color: var(--quiet-solid);
 }
 
 /* Behind a question. */
@@ -119,7 +121,7 @@
 }
 
 .sf-tip {
-    background-color: var(--mw-panel);
+    background-color: var(--quiet-solid);
     outline-width: 1px;
     outline-offset: -1px;
     outline-color: var(--quiet-line);

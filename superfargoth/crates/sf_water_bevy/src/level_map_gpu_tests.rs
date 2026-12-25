@@ -21,7 +21,7 @@ const LEVELS: u32 = 3;
 const FINEST: f32 = 0.25;
 
 const HARNESS: &str = "
-import package::shaders::water_common::map_texel;
+import package::shaders::water_common::{MapSample, map_texel, reacts_level, reacts_lift};
 import package::shaders::water_level_map::{LevelMapUniform, map_address, texel_centre};
 
 struct Disc {
@@ -59,6 +59,17 @@ fn write_disc(@builtin(global_invocation_id) id: vec3<u32>) {
 fn read_centres(@builtin(global_invocation_id) id: vec3<u32>) {
     let xz = texel_centre(read_map, id.z, id.xy);
     textureStore(seen, vec2<i32>(id.xy), i32(id.z), map_texel(stored, id.z, xz, read_map.origins[id.z]));
+}
+
+// Per water (level, weight, sea share, how far ripples raise held water): (the level its ripples are matched against, how far they raise it).
+@group(0) @binding(7) var<storage, read> waters: array<vec4<f32>>;
+@group(0) @binding(8) var<storage, read_write> reacts: array<vec4<f32>>;
+
+@compute @workgroup_size(1)
+fn react(@builtin(global_invocation_id) id: vec3<u32>) {
+    let w = waters[id.x];
+    let m = MapSample(w.x, w.x - 1.0, w.y, vec2<f32>(0.0), 0.0, w.z);
+    reacts[id.x] = vec4<f32>(reacts_level(m, 0.0), reacts_lift(m, w.w), 0.0, 0.0);
 }
 ";
 
@@ -423,4 +434,50 @@ fn a_disc_written_at_level_0_3_reads_back_and_survives_a_move() {
         near(read_b(&b, &layout, eye2, level, inside2(level)), [0.2, -0.4, 0.6, 0.25], 2e-3, "rewritten disc B");
         near(read_a(&a, &layout, eye2, level, outside2(level)), [0.0, -0.99976, 0.0, 0.0], 1e-3, "rewritten outside A");
     }
+}
+
+/// BG-349: where the clipmap draws a river (the shore square), a wader's ripples show as on the river's own mesh: matched against the
+/// river's level and by light only. The sea is raised by them as before, inside the square and outside the map.
+#[test]
+fn ripples_raise_the_sea_and_not_a_river_the_clipmap_draws() {
+    let Some(adapter) = crate::foam_gpu_tests::adapter() else {
+        eprintln!("SKIPPED: no wgpu adapter");
+        return;
+    };
+    let (device, queue) = futures_lite::future::block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())).expect("device");
+    let module = compile_module(&device, &["shaders", "level_map_test"]);
+    let pipeline = compute_pipeline(&device, &module, "react");
+    // Outside the map, the sea in the square, a river 3 m up, halfway through its mouth, the river with the switch at 1.
+    let waters: [[f32; 4]; 5] = [[9.0, 0.0, 1.0, 0.0], [0.4, 1.0, 1.0, 0.0], [3.0, 1.0, 0.0, 0.0], [1.0, 1.0, 0.5, 0.0], [3.0, 1.0, 0.0, 1.0]];
+    let want: [[f32; 2]; 5] = [[0.0, 1.0], [0.0, 1.0], [3.0, 0.0], [0.5, 0.5], [3.0, 1.0]];
+    let data: Vec<u8> = waters.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
+    let input = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents: &data, usage: wgpu::BufferUsages::STORAGE });
+    let size = data.len() as u64;
+    let buffer = |usage| device.create_buffer(&wgpu::BufferDescriptor { label: None, size, usage, mapped_at_creation: false });
+    let output = buffer(wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC);
+    let back = buffer(wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST);
+    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: None,
+        layout: &pipeline.get_bind_group_layout(0),
+        entries: &[wgpu::BindGroupEntry { binding: 7, resource: input.as_entire_binding() }, wgpu::BindGroupEntry { binding: 8, resource: output.as_entire_binding() }],
+    });
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    {
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor::default());
+        pass.set_pipeline(&pipeline);
+        pass.set_bind_group(0, &group, &[]);
+        pass.dispatch_workgroups(waters.len() as u32, 1, 1);
+    }
+    encoder.copy_buffer_to_buffer(&output, 0, &back, 0, size);
+    queue.submit([encoder.finish()]);
+    back.map_async(wgpu::MapMode::Read, .., |r| r.expect("mapped"));
+    device.poll(wgpu::PollType::wait_indefinitely()).expect("poll");
+    let got: Vec<f32> = back.get_mapped_range(..).expect("mapped").as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
+    for (k, w) in want.iter().enumerate() {
+        assert!((got[4 * k] - w[0]).abs() < 1e-5 && (got[4 * k + 1] - w[1]).abs() < 1e-5, "water {k}: {:?}, wanted {w:?}", &got[4 * k..4 * k + 2]);
+    }
+    // Both halves of the draw go by them.
+    let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/shaders/water_material.wesl")).expect("source");
+    assert!(src.contains("reacts_at(x0, reacts_level(m, water.clip.w)).x * reacts_lift(m, water.reactive2.y - 1.0)"), "the clipmap's vertices");
+    assert!(src.contains("var own_level = reacts_level(ms, water.clip.w);"), "the clipmap's light");
 }
