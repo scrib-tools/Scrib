@@ -69,6 +69,7 @@ pub(crate) fn add(app: &mut App, folder: &WorldFolder) {
 /// What stands free, its place counted from the world's zero.
 type Free<T> = (With<T>, Without<ChildOf>);
 
+#[allow(clippy::type_complexity)] // system parameters
 /// What stands free goes under the world's root, where the origin floats; the character waits there for its ground.
 fn adopt(
     mut commands: Commands,
@@ -103,6 +104,7 @@ fn adopt(
     }
 }
 
+#[allow(clippy::type_complexity)] // system parameters
 /// The character moves once there is ground under it.
 fn let_go(mut commands: Commands, physics: Res<Physics>, waiting: Query<(Entity, &ActionBody), (With<Player>, With<AwaitingGround>)>) {
     for (entity, body) in &waiting {

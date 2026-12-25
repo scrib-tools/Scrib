@@ -6,16 +6,17 @@ use bevy::render::RenderPlugin;
 use bevy::render::settings::{RenderCreation, WgpuSettings};
 use bevy::window::ExitCondition;
 use sf_action_bevy::AwaitingGround;
+use sf_world::Level;
 use sf_world_bevy::big_space::prelude::{CellCoord, FloatingOrigin};
 use sf_world_bevy::{ActiveWorldspace, Streaming};
 use sf_worldgen::world::{WorldRequest, run_world};
 
 use super::*;
 
-/// As `sf_world_host_bevy`'s own test: a hill by a sea, made in a moment.
+/// As `sf_world_host_bevy`'s own test, but low hills: with 200 m of relief slopes of 45 degrees stop a straight walk.
 const RECIPE: &str = "format = 1\nname = \"Small Walk\"\nseed = 5\nextent_m = [1600, 1600]\nspacing_m = 16\nsea_level_m = 0\n\
     geology = \"rocks.toml\"\nspecies = \"plants.toml\"\nstart_m = [300, 0]\n[values]\n\"world.margin_m\" = 300\n\"world.young_steps\" = 80\n\
-    [ground]\nrelief_m = 200\n[coast]\nsea = [[[-3000, -3000], [-500, -3000], [-500, 3000], [-3000, 3000]]]\n";
+    [ground]\nrelief_m = 40\n[coast]\nsea = [[[-3000, -3000], [-500, -3000], [-500, 3000], [-3000, 3000]]]\n";
 
 /// Frames until the ground has to be there: other threads make it, so each also waits a little.
 const PATIENCE: u32 = 6000;
@@ -52,9 +53,10 @@ impl Run {
         self.app.world().get::<AwaitingGround>(self.player).is_some()
     }
 
+    /// The cells near enough to be solid; those further off are only drawn.
     fn cells(&self) -> std::collections::BTreeSet<[i32; 3]> {
         let ws = self.app.world().resource::<ActiveWorldspace>().0.clone().expect("a world");
-        self.app.world().resource::<Streaming>().scheduler().resident(&ws).map(|(cell, _)| cell.to_array()).collect()
+        self.app.world().resource::<Streaming>().scheduler().resident(&ws).filter(|(_, level)| *level >= Level::Active).map(|(cell, _)| cell.to_array()).collect()
     }
 }
 
@@ -98,7 +100,7 @@ fn a_generated_world_is_stood_on_and_walked_across() {
     assert!(worst > -1.5, "{worst} m under the ground on the way");
     assert_ne!(origin, camera_cell(&mut run), "the origin floats with the camera");
     let now = run.cells();
-    assert!(cells.difference(&now).next().is_some() && now.difference(&cells).next().is_some(), "cells come and go");
+    assert!(cells.difference(&now).next().is_some() && now.difference(&cells).next().is_some(), "solid ground comes and goes: {cells:?}, then {now:?}");
     // Drawn where it is: the body's own cell and place are the mover's.
     let of = run.app.world().entity(run.player);
     let (cell, at) = (of.get::<CellCoord>().expect("a cell"), of.get::<Transform>().expect("a place"));
@@ -108,7 +110,7 @@ fn a_generated_world_is_stood_on_and_walked_across() {
 
 fn camera_cell(run: &mut Run) -> [i32; 3] {
     let cell = *run.app.world_mut().query_filtered::<&CellCoord, With<FloatingOrigin>>().single(run.app.world()).expect("one origin");
-    [cell.x, cell.y, cell.z].map(|c| i32::try_from(c).expect("small"))
+    [cell.x, cell.y, cell.z]
 }
 
 #[test]
