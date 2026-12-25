@@ -9,16 +9,17 @@ use sf_world::Location;
 
 /// How far from where it asked a body still stands on the same spot, m.
 // tunables: const (maths: a tolerance far below the search extent and a step)
-pub(crate) const SAME_PLACE_M: f32 = 0.01;
+pub const SAME_PLACE_M: f32 = 0.01;
 
 /// Counts the changes of [`NavMeshes`] (tiles come and go, doors change their polygons). A count, not change detection:
 /// a walker that was paused while the mesh changed still sees it when it goes on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct MeshRevision(u64);
+pub struct MeshRevision(u64);
 
 impl MeshRevision {
     /// Call once per run of the system that keeps it.
-    pub(crate) fn note(&mut self, meshes: Option<&Res<NavMeshes>>) -> Self {
+    #[must_use = "this run's revision"]
+    pub fn note(&mut self, meshes: Option<&Res<NavMeshes>>) -> Self {
         if meshes.is_some_and(DetectChanges::is_changed) {
             self.0 += 1;
         }
@@ -37,11 +38,11 @@ struct Asked {
 
 /// The last question and its answer.
 #[derive(Clone, Debug, Default)]
-pub(crate) struct MeshMemo(Option<Asked>);
+pub struct MeshMemo(Option<Asked>);
 
 impl MeshMemo {
     /// Whether `at` is on the navmesh: the kept answer, else `ask`'s.
-    pub(crate) fn on(&mut self, revision: MeshRevision, at: &Location, (class, filter): (AgentClassId, &QueryFilter), ask: impl FnOnce() -> bool) -> bool {
+    pub fn on(&mut self, revision: MeshRevision, at: &Location, (class, filter): (AgentClassId, &QueryFilter), ask: impl FnOnce() -> bool) -> bool {
         if let Some(a) = &self.0
             && a.revision == revision
             && a.at.worldspace == at.worldspace

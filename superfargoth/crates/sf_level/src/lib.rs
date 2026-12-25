@@ -26,6 +26,7 @@ use serde::{Deserialize, Serialize};
 
 mod cloth;
 mod effects;
+mod heat;
 mod land;
 #[cfg(test)]
 mod land_tests;
@@ -43,6 +44,7 @@ mod tests;
 
 pub use cloth::{LevelCloth, LevelShelter, LevelWind};
 pub use effects::{EffectStands, StandingEffect};
+pub use heat::HeatPlace;
 pub use land::{CoursePoint, Drain, Land, LandShape, LandWater, Rock, Spring, Wave};
 pub use lights::{Interior, LightLayout, LightRig};
 pub use mesh::MeshData;
@@ -119,6 +121,9 @@ pub struct Level {
     /// Things sent on their way when asked (see [`LevelMover`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub movers: Vec<LevelMover>,
+    /// Hot air at places of the level (see [`HeatPlace`]). Empty: none.
+    #[serde(default)]
+    pub heat: Vec<HeatPlace>,
     /// Enclosed: no sky, this ambient (see [`Interior`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interior: Option<Interior>,
@@ -779,6 +784,7 @@ impl Level {
     /// What does not stand still: effects, cloth and what is sent through it.
     fn problems_of_what_moves(&self, out: &mut Vec<String>) {
         out.extend(self.effects.as_ref().and_then(EffectStands::problem).into_iter().chain(self.standing.iter().filter_map(StandingEffect::problem)));
+        out.extend(self.heat.iter().filter_map(HeatPlace::problem));
         self.cloth_problems(out);
     }
 

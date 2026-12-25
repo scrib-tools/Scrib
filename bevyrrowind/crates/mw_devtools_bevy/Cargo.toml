@@ -110,6 +110,7 @@ sf_effects.workspace = true
 sf_cloth.workspace = true
 sf_fx.workspace = true
 sf_gi_bevy.workspace = true
+sf_heat.workspace = true
 sf_lamp_place_bevy.workspace = true
 sf_lod_bevy.workspace = true
 sf_physics_bevy = { workspace = true }
@@ -122,6 +123,7 @@ sf_bigworld.workspace = true
 sf_groundcover.workspace = true
 sf_groundcover_bevy.workspace = true
 # perf/tunables.rs CATALOG: the AI perception, executor, light, noise and wander tunables; crime stealth.
+sf_people_bevy.workspace = true
 mw_walkers_bevy.workspace = true
 sf_ai_bevy.workspace = true
 sf_crime_bevy.workspace = true

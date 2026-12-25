@@ -17,4 +17,26 @@
       (from_m: 3.0, effect: "smoke_column", height_m: 5.0),
     ],
   )),
+  // The models of the game, by the list of that test (2026-12-25): 114 emitters of lamps, lanterns and torches with the first picture,
+  // 29 candles with the two after it, all small; one picture on a wick and on a torch, so the height tells them apart.
+  define(kind: "sf.fx.stand_in", id: "flames", value: (
+    pictures: ["textures/tx_firealpha01.*", "textures/tx_firealpha02.*", "textures/tx_firealpha03.*"],
+    play: [
+      (effect: "candle_flame", height_m: 0.1),
+      (from_m: 0.2, effect: "torch_flame", height_m: 0.55),
+    ],
+  )),
+  // Fire pits, braziers and hearths.
+  define(kind: "sf.fx.stand_in", id: "fires", value: (
+    pictures: ["textures/tx_firealpha10.*", "textures/tx_firealpha00a.*"],
+    play: [
+      (effect: "torch_flame", height_m: 0.55),
+      (from_m: 0.8, effect: "campfire", height_m: 0.9),
+    ],
+  )),
+  // Chimneys. The other smoke, `tx_smokealpha00`, is in too many kinds of model (spells, creatures) and keeps its own.
+  define(kind: "sf.fx.stand_in", id: "chimneys", value: (
+    pictures: ["textures/tx_smokealpha00a.*"],
+    play: [(from_m: 2.0, effect: "smoke_column", height_m: 5.0)],
+  )),
 ]

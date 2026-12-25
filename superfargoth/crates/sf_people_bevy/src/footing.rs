@@ -1,5 +1,5 @@
 //! Where a walker's body can stand beside a slot: the spec's `EndPoseFree` capsule test for NPCs (superfargoth
-//! `interaction.md` "Using a slot", 1 and 4). [`crate::slot_use`] asks it before it sends a body to an entrance and before
+//! `interaction.md` "Using a slot", 1 and 4). The slot host asks it before it sends a body to an entrance and before
 //! it puts one down at an exit.
 //!
 //! **Canonical technique:** UE Smart Objects validate a slot's entrance by navigation *and* by the user's capsule, for
@@ -35,7 +35,7 @@ const RING: u8 = 16;
 const SAME_EPS: f32 = 1e-3;
 
 /// The walker's world and body for the tests (module docs). No physics: every place is free.
-pub(crate) struct Footing<'a, F> {
+pub struct Footing<'a, F> {
     physics: Option<&'a Physics>,
     world: Option<&'a PhysicsWorld>,
     body: MoverParams,
@@ -44,12 +44,12 @@ pub(crate) struct Footing<'a, F> {
 }
 
 impl<'a, F: Fn(Vec3) -> bool> Footing<'a, F> {
-    pub(crate) fn new(physics: Option<&'a Physics>, world: Option<&'a PhysicsWorld>, body: &MoverParams, floor: F) -> Self {
+    pub fn new(physics: Option<&'a Physics>, world: Option<&'a PhysicsWorld>, body: &MoverParams, floor: F) -> Self {
         Self { physics, world, body: *body, floor }
     }
 
     /// Whether the body can stand at `feet`.
-    pub(crate) fn free(&self, feet: Vec3) -> bool {
+    pub fn free(&self, feet: Vec3) -> bool {
         let Some(w) = self.world else { return true };
         let skin = MoverParams { radius: self.body.radius + self.body.skin, ..self.body };
         stands_free(w, feet, &skin, None) && ((self.floor)(feet) || self.ground(feet))
@@ -64,7 +64,7 @@ impl<'a, F: Fn(Vec3) -> bool> Footing<'a, F> {
 
     /// Whether the body walks straight from `from` to `to` and can stand there, swept from either end (a body against its
     /// piece is stopped by it at once the one way, at the end of it the other).
-    pub(crate) fn walks(&self, from: Vec3, to: Vec3) -> bool {
+    pub fn walks(&self, from: Vec3, to: Vec3) -> bool {
         let Some(w) = self.world else { return true };
         let to = to.with_y(from.y);
         let sweep = |a: Vec3, b: Vec3| swept(w, WorldPos::from_f64(a.as_dvec3()), b, &self.body, None).distance(b) <= self.body.skin + SAME_EPS;
@@ -83,7 +83,7 @@ impl<'a, F: Fn(Vec3) -> bool> Footing<'a, F> {
 
     /// Where to stand for the entrance at `approach` of the slot at `seat` on `piece` (module docs); `None`: nowhere. `way`:
     /// whether the body gets on from a place; a place with no way on is the last choice.
-    pub(crate) fn beside(&self, seat: Vec3, approach: Vec3, piece: Option<BodyId>, way: impl Fn(Vec3) -> bool) -> Option<Vec3> {
+    pub fn beside(&self, seat: Vec3, approach: Vec3, piece: Option<BodyId>, way: impl Fn(Vec3) -> bool) -> Option<Vec3> {
         let mut dead_end = None;
         for p in around(seat, approach) {
             if !(self.free(p) && self.open(seat.with_y(approach.y), p, piece)) {
@@ -99,7 +99,7 @@ impl<'a, F: Fn(Vec3) -> bool> Footing<'a, F> {
 }
 
 /// The places round `seat`, `by` farther from it than `place` is, the nearest to `feet` first.
-pub(crate) fn ring(seat: Vec3, place: Vec3, by: f32, feet: Vec3) -> Vec<Vec3> {
+pub fn ring(seat: Vec3, place: Vec3, by: f32, feet: Vec3) -> Vec<Vec3> {
     let out = (place - seat).with_y(0.0);
     let arm = out.normalize_or(Vec3::Z) * (out.length() + by);
     let turn = std::f32::consts::TAU / f32::from(RING);

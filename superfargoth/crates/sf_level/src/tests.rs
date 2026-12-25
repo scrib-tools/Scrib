@@ -1,6 +1,6 @@
 use glam::Vec3;
 
-use crate::{Level, LevelError, LevelShore, Material, Shape, WornItem};
+use crate::{HeatPlace, Level, LevelError, LevelShore, Material, Shape, WornItem};
 
 const SAMPLE: &str = r#"
 (
@@ -436,6 +436,22 @@ fn effect_stands_parse_with_defaults_and_are_checked() {
         assert!(matches!(with(bad), Err(LevelError::Invalid { .. })), "{bad}");
     }
     assert!(matches!(with("ids: []"), Err(LevelError::Parse(_))), "no list");
+}
+
+/// `heat` is a list of places under the host's record ids; what could never show, or nowhere, is refused.
+#[test]
+fn hot_places_parse_with_defaults_and_are_checked() {
+    let with = |list: &str| Level::parse(&SAMPLE.replace("objects:", &format!("heat: [{list}],\n    objects:")));
+    assert_eq!(Level::parse(SAMPLE).unwrap().heat, []);
+    let heat = with(r#"(source: "zz_fire", at: (1.0, 0.5, -2.0)), (source: "zz_embers", at: (0.0, 0.0, 4.0), yaw: 30.0, size: 2.0, area: (3.0, 1.0))"#).expect("parses").heat;
+    assert_eq!(heat, [
+        HeatPlace { source: "zz_fire".to_owned(), at: Vec3::new(1.0, 0.5, -2.0), yaw: 0.0, size: 1.0, area: glam::Vec2::ZERO },
+        HeatPlace { source: "zz_embers".to_owned(), at: Vec3::new(0.0, 0.0, 4.0), yaw: 30.0, size: 2.0, area: glam::Vec2::new(3.0, 1.0) },
+    ]);
+    for bad in [r#"source: " ""#, r#"source: "a", size: 0.0"#, r#"source: "a", size: -1.0"#, r#"source: "a", yaw: NaN"#, r#"source: "a", area: (-1.0, 1.0)"#, r#"source: "a", area: (1.0, inf)"#] {
+        assert!(matches!(with(&format!("({bad}, at: (0.0, 0.0, 0.0))")), Err(LevelError::Invalid { .. })), "{bad}");
+    }
+    assert!(matches!(with(r#"(source: "a")"#), Err(LevelError::Parse(_))), "no place");
 }
 
 #[test]

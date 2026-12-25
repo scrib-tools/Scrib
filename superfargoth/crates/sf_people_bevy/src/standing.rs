@@ -1,4 +1,4 @@
-//! A clip on the whole of a body that stands where it is: an everyday gesture ([`crate::mannerism`]) and, with [`SpotClips`],
+//! A clip on the whole of a body that stands where it is: an everyday gesture (the game's) and, with [`SpotClips`],
 //! what an activity plays over a base at a spot ([`crate::activity`], "Clips over a spot"). Both play it the same way: in the
 //! graph's full-body slot, with the person's own pace and the gestures' blend, the feet where they stand, and both stop only
 //! a clip that is still theirs.
@@ -11,34 +11,36 @@ use sf_anim_bevy::Animator;
 use sf_anim_graph::join::JoinSpec;
 use sf_anim_graph::slot::LOOP_FOREVER;
 use sf_anim_graph::{MontageClip, MontageId, SlotId, SlotRequest};
+use sf_ai_bevy::AiActor;
 use sf_controller_bevy::Mover;
 use sf_interaction_bevy::mannerism::MannerismSettings;
 use sf_interaction_bevy::sf_interaction::data::ClipSettle;
+use sf_interaction_bevy::sf_interaction::mannerism::Person as Habits;
 
 use crate::activity::WalkerActivity;
-use crate::mannerism::Mannerisms;
+use crate::names::slots;
 
 fn full_slot(a: &Animator) -> Option<SlotId> {
-    a.asset.graph.slot(mw_graphs::names::slots::FULL)
+    a.asset.graph.slot(slots::FULL)
 }
 
 /// Whether this body has `clip`.
-pub(crate) fn has(a: &Animator, clip: &str) -> bool {
+pub fn has(a: &Animator, clip: &str) -> bool {
     a.asset.graph.slot_clip(clip).is_some()
 }
 
 /// Whether nothing plays on the whole body.
-pub(crate) fn free(a: &Animator) -> bool {
+pub fn free(a: &Animator) -> bool {
     full_slot(a).is_some_and(|s| a.instance.montage(s).is_none())
 }
 
-pub(crate) fn plays(a: &Animator, id: MontageId) -> bool {
+pub fn plays(a: &Animator, id: MontageId) -> bool {
     full_slot(a).is_some_and(|s| a.instance.montage(s).is_some_and(|m| m.id == id))
 }
 
 /// How a clip is played.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct How {
+pub struct How {
     pub rate: f32,
     pub blend_s: f32,
     pub settle: ClipSettle,
@@ -47,7 +49,7 @@ pub(crate) struct How {
 }
 
 /// Plays `clip` in place of what plays there. `Err`: why not.
-pub(crate) fn play(a: &mut Animator, clip: &str, how: How) -> Result<MontageId, String> {
+pub fn play(a: &mut Animator, clip: &str, how: How) -> Result<MontageId, String> {
     let slot = full_slot(a).ok_or("this body has no full-body slot")?;
     let asset = a.asset.clone();
     let bound = asset.graph.slot_clip(clip).ok_or("this body has no such clip")?;
@@ -65,7 +67,7 @@ pub(crate) fn play(a: &mut Animator, clip: &str, how: How) -> Result<MontageId, 
 }
 
 /// Blends `id` out, if it still plays.
-pub(crate) fn stop(a: &mut Animator, id: MontageId, blend_s: f32, settle: ClipSettle) {
+pub fn stop(a: &mut Animator, id: MontageId, blend_s: f32, settle: ClipSettle) {
     let asset = a.asset.clone();
     if plays(a, id)
         && let Some(slot) = full_slot(a)
@@ -76,7 +78,7 @@ pub(crate) fn stop(a: &mut Animator, id: MontageId, blend_s: f32, settle: ClipSe
 
 /// Where a clip that is played once is.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Once {
+pub enum Once {
     Asked,
     Plays,
     Over,
@@ -85,7 +87,7 @@ pub(crate) enum Once {
 
 /// What an activity plays over its base at a spot.
 #[derive(Debug, Default)]
-pub(crate) struct SpotClips {
+pub struct SpotClips {
     /// The base's loop.
     pub hold: Option<String>,
     /// A clip over it, in its place.
@@ -157,15 +159,16 @@ impl SpotClips {
 
 /// `FixedUpdate`, right after the activities: plays, replaces and stops their clips (module docs).
 #[allow(clippy::needless_pass_by_value)] // system parameters
-pub(crate) fn play_spot_clips(
+pub fn play_spot_clips(
     set: Option<Res<MannerismSettings>>,
-    mut bodies: Query<(&mut WalkerActivity, &Mover, Option<&Mannerisms>)>,
+    mut bodies: Query<(&mut WalkerActivity, &Mover, &AiActor)>,
     mut animators: Query<&mut Animator>,
 ) {
     let set = set.map_or_else(MannerismSettings::default, |s| *s);
-    for (mut w, mover, habits) in &mut bodies {
+    for (mut w, mover, actor) in &mut bodies {
         let Some((entity, mut animator)) = mover.animator.and_then(|a| Some((a, animators.get_mut(a).ok()?))) else { continue };
-        let rate = habits.map_or(1.0, |h| h.pace(&set));
+        // Its own pace, the one of its gestures: of its key alone, whenever it came.
+        let rate = Habits::new(actor.0.0, 0).pace(&set.habits);
         let how = How { rate, blend_s: set.blend_s, settle: ClipSettle::default(), loops: false };
         w.clips.step(&mut animator, (entity, mover.turning()), how);
     }
@@ -173,7 +176,7 @@ pub(crate) fn play_spot_clips(
 
 /// An activity that is over, or lost with its body, leaves no clip of its own.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-pub(crate) fn stop_on_remove(removed: On<Remove<WalkerActivity>>, runs: Query<&WalkerActivity>, mut animators: Query<&mut Animator>) {
+pub fn stop_on_remove(removed: On<Remove<WalkerActivity>>, runs: Query<&WalkerActivity>, mut animators: Query<&mut Animator>) {
     let Some(p) = runs.get(removed.entity).ok().and_then(|w| w.clips.now.as_ref()) else { return };
     if let Ok(mut a) = animators.get_mut(p.animator) {
         stop(&mut a, p.id, p.blend_s, ClipSettle::default());

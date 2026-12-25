@@ -225,6 +225,9 @@ leaves out ([sample](sample.md), "Another game's level").
   the front row, on the ground; rows go toward -z), `size` (front stand), `rise` (each row higher), `lift` (effect over its stand), `speed`
   and `circle` (the upright circle an effect born by the metre is carried on). All play every `every_s`, one that never ends the first half
   of it. Validation: `per_row` 1..=64, sizes and times > 0, `spacing` wider than a stand.
+- `heat` (`[HeatPlace]`, 2026-12-25, heat haze level): `heat: [(source: "campfire", at: (0.0, 0.3, 0.0), size: 2.0)]`, hot air of the host's
+  record `source` (a plume's foot, or the middle of a layer's surface with `area`, its half sides, turned by `yaw`). Left out: size 1, no
+  area, no turn. Validation: a source, a finite place, size > 0, area 0 or more.
 
 ## Water (WL-S, 2026-11-29, water lab; built WL-1)
 

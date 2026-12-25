@@ -2,7 +2,7 @@
 //! performed before its clip exists, so the logic can be built, run and watched. One generic mechanism, never tuned per
 //! move and never made to look good: it puts the hand, the prop and the marks in the right place at the right time.
 //!
-//! - **What plays.** A held use the activity host ([`crate::activity`]) runs with no clip for this body, or with a clip
+//! - **What plays.** A held use the activity host runs with no clip for this body, or with a clip
 //!   that cannot play over the body's base (a full-body clip while it sits or leans: only an upper-body clip plays on the
 //!   hands over the base's loop), runs on a [`StandIn`]: the held host ([`crate::held_host`]) gives the object-use
 //!   runtime the stand-in's [`timeline`] in place of a clip's, and plays no clip, so the body keeps its base's loop (or
@@ -10,20 +10,20 @@
 //!   IK rises to the grip by the grasp moment, the prop goes onto the hand at `attach` (a take) or onto its destination
 //!   by `release` (a put-back), and the hand eases off. A held move (a drink) keeps the prop in the hand; its marks fire
 //!   on the record's `at_s` and it ends at the record's `length_s`.
-//! - **A base's settle** (`crate::slot_use` "Settle"): a use that moves the slot's own piece (a chair drawn up with its
+//! - **A base's settle** (the slot use host "Settle"): a use that moves the slot's own piece (a chair drawn up with its
 //!   sitter in it) runs on a [`Reach::Track`] timeline: the hands reach the grips by their contact at `reach_s`, the
 //!   runtime slides the piece from there to the end (`length_s` of the record).
 //! - **A base** with no loop clip for this body: no part of this module, the body stands on its own feet on the slot's
-//!   frame, or at its spot (`crate::slot_use`, `crate::activity`), and the moves over it are the ones above.
+//!   frame, or at its spot (the slot use host, the activity host), and the moves over it are the ones above.
 //! - **In place** ([`InPlace`]): in a base the body does not leave it: no stand pose, no align
 //!   (`npc_hold::link`). Whether the thing is within the arm's reach is the activity host's to decide before it asks
 //!   (out of reach: the job fails with the numbers, the brain picks something else).
 //! - **Not done**: no look of its own (no reach clip, no pose, no tuning per move), no mouth or other target of a held
 //!   move (the hand stays where the base's loop has it), nothing for a move with no hand but its timing and its label.
 //! - **Switch**: `perform.stand_ins` ([`PERFORM_STAND_INS`]): on in dev builds (debug assertions) and test levels
-//!   (`mw_exterior_bevy::level`), off otherwise, where a move with no clip is not playable (`Failed`).
+//!   (the host turns it on there), off otherwise, where a move with no clip is not playable (`Failed`).
 //! - **Label**: the AI debug label of a body running one says `stand-in <move>`, in a base held by one `stand-in base <base>`
-//!   (`crate::labels`).
+//!   (the labels host).
 
 use std::sync::Arc;
 
@@ -83,7 +83,7 @@ pub enum Reach {
     Place,
     /// Keeps the thing in the hand (a move on it).
     Hold,
-    /// Moves the thing along its use's track (a chair slid with its sitter in it, [`crate::slot_use`] "Settle"): the hands
+    /// Moves the thing along its use's track (a chair slid with its sitter in it, the slot use host "Settle"): the hands
     /// reach its grips by the contact, the thing moves from there to the end.
     Track,
 }
@@ -123,7 +123,7 @@ pub fn timeline(reach: Reach, reach_s: f32, length_s: Option<f32>, marks: &[Mark
 }
 
 /// Registers the settings and binds `perform.stand_ins`.
-pub(crate) fn add(app: &mut App) {
+pub fn add(app: &mut App) {
     app.init_resource::<StandInSettings>();
     let _on = app.add_tunable(&PERFORM_STAND_INS).bind_resource(|s: &mut StandInSettings, v| s.on = v);
 }
