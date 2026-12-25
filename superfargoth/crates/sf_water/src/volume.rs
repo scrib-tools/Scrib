@@ -318,6 +318,7 @@ impl Volume {
     }
 
     /// Where the vertical line through `p` meets triangle `t`, and the triangle's normal turned upward.
+    #[allow(clippy::many_single_char_names)] // a triangle, its normal, its edge
     fn crossing(&self, t: &[u32; 3], p: Vec3) -> Option<(f32, Vec3)> {
         let [a, b, c] = t.map(|i| self.turned[i as usize]);
         let mut inside = false;
