@@ -4,7 +4,8 @@
 
 **Next, first of all: burning grass** (owner, 25th 15:19: A, fire burns friends too, "burning grass early", frozen lakes later).
 The design is in `superfargoth/docs/specs/reacting-world.md`, "Burning grass": start with the cells in `sf_reactions_bevy`. **No code of it exists.**
-Also open: a test that a friend catches fire. Read in the code: nothing asks for sides when a state is given; whether a bolt flies past a friend was not looked at.
+Friends burn too: read in the code (neither the bolts nor the reactions ask who is a friend); the test `a_friend_burns_too` (your own bolt, a crate you lit) is written, not run yet.
+Not tested: whether a friend you burn turns on you.
 
 **Researched (2026-12-25, after the building).** Page for the owner, answered: `docs/reviews/sheet-world-reacts-2026-12-25.html` (A as built, B wild, C spells only).
 What the comparison changed: every lake, river and sea puts out who burns (`place.water`, `Bathed`), before only a level's puddle did.

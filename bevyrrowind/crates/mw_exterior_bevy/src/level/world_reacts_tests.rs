@@ -11,6 +11,8 @@ use mw_rpg_bevy::cast::readied::PickSpell;
 use mw_rpg_bevy::effects::test_records::{NPC, words_db};
 use sf_action::{ActionState, CharacterParams, RuleKey, ViewDir};
 use sf_action_bevy::{ActionBody, ActionCharacter};
+use sf_ai::{DirectiveKind, DirectiveSource, DirectiveSpec, DirectiveStack, GameTime, ModernPolicy};
+use sf_ai_bevy::AiDirectives;
 use sf_character_bevy::Character;
 use sf_combat_bevy::{CastCue, CastMoment};
 use sf_controller::{Locomotion, MoverParams};
@@ -18,9 +20,9 @@ use sf_coords::WorldPos;
 use sf_effects_bevy::sf_effects::{Tag, WorldRules};
 use sf_effects_bevy::{EffectIndex, Effects, SourceTableRes};
 use sf_records::RecordId;
-use sf_reactions_bevy::{Carrying, Patch, Rain, Reacts, WorldRulesRes};
+use sf_reactions_bevy::{Carrying, Patch, Rain, Reacts, StartOver, WorldRulesRes};
 use sf_scenekit_bevy::{ActiveKit, KitActions, press};
-use sf_stats_bevy::sf_stats::{Role, StatOwner};
+use sf_stats_bevy::sf_stats::{ActorKey, Role, StatOwner};
 use sf_stats_bevy::{StatTableRes, Stats};
 use sf_tunables_bevy::{SetBy, SetTunable, Tunables};
 use tes3::esp::WeaponType;
@@ -248,6 +250,35 @@ fn a_body_burns_until_it_stands_in_the_puddle() {
     yard.put(yard.player, 3.5, 2.0);
     yard.seconds(1);
     assert!(!yard.is(yard.player, "state.burning"));
+}
+
+/// Fire asks for no side (owner 2026-12-25: "Fire can burn us and our friends"): who follows the player burns from the player's own
+/// bolt, and from a crate the player lit.
+#[test]
+fn a_friend_burns_too() {
+    let mut yard = yard();
+    let friend = yard.dummy;
+    let StatOwner::Actor(key) = yard.app.world().get::<CombatSheet>(friend).unwrap().owner else { panic!("the dummy is an actor") };
+    let mut stack = DirectiveStack::new(key, GameTime::default());
+    let follow = DirectiveKind::Follow(ActorKey::player(HOST_KEY));
+    stack.push(DirectiveSpec::new(follow, DirectiveSource::Script), GameTime::default(), &ModernPolicy, &mut Vec::new());
+    yard.app.world_mut().get_resource_or_init::<AiDirectives>().insert(stack);
+
+    let whole = yard.health(friend);
+    yard.cast_at_body("ember_dart", friend);
+    assert!(yard.is(friend, "state.burning.body"));
+    yard.seconds(2);
+    assert!(yard.health(friend) < whole, "it hurts");
+    yard.put(friend, 3.5, 2.0);
+    yard.seconds(1);
+    assert!(!yard.is(friend, "state.burning"));
+
+    yard.app.world_mut().write_message(StartOver);
+    yard.ticks(3);
+    yard.cast_at_crate("ember_dart", 3);
+    yard.put(friend, -0.75, -1.0);
+    yard.seconds(3);
+    assert!(yard.is(friend, "state.burning.body"), "from the crate");
 }
 
 /// Whoever goes into a lake or the sea is no longer on fire (the level has none: the swim rule's answer is made up).
