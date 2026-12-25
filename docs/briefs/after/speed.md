@@ -14,6 +14,9 @@ Proof: counts in headless tests (`sf_arrivals_bevy`, `sf_world_bevy` `tests_arri
 Also green: clippy of the five crates, the loaders' named tests, `check` of `mw_exterior_bevy`, `sf_sample`, `sf_lod_bevy`, `sf_scene_bevy`.
 
 MERGED: claude/after-speed-reveal, claude/after-speed-idle (first slice), claude/after-speed-memory (two slices)
+NOT merged, on `claude/after-speed-memory` only (written after the last cut of 20:11): the ray tracer's copies of materials that are gone are given
+back (`sf_sky_bevy/src/path.rs`, `solari` build only). Merge it with the first batch after tonight; it touches nothing else.
+Evening check, 25th 21:04, on `claude/after` 4de71fbb2: `mw_boot_bevy` `ui_theme` 50, `sf_sample` `dev` 11, `sf_world_bevy` 160 tests, all green (Linux).
 
 Not covered: `.dds` and `.tga` (Bevy's loader), the far field's and precombines' files, the static scene's upload of a cell (one item).
 
