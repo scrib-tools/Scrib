@@ -164,9 +164,10 @@ struct Scrollback;
 struct InputLine;
 #[derive(Component)]
 struct Popup;
-/// A panel that takes clicks: no click-select through it.
-#[derive(Component)]
-pub(crate) struct BlocksPick;
+/// A panel that takes clicks: no click-select through it. The console's own have it; an app puts it on the root node of
+/// each panel of its own that stays up while the console is open.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct BlocksPick;
 
 fn spawn_overlay(mut commands: Commands, style: Res<ConsoleStyle>) {
     let font = style.font.clone();

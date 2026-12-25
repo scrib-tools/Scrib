@@ -220,7 +220,7 @@ fn out_of_the_water_the_breath_refills_and_goes() {
 }
 
 #[test]
-fn game_settings_land_on_the_mod_layer() {
+fn game_settings_land_on_the_content_layer() {
     let gmsts = BreathGmsts { hold_s: Some(30.0), damage_per_s: Some(5.0), swim_height_scale: Some(0.8) };
     let mut a = app(gmsts);
     a.update();
@@ -229,7 +229,7 @@ fn game_settings_land_on_the_mod_layer() {
     let tunables = a.world().resource::<Tunables>();
     for name in ["swim.breath.hold_s", "swim.breath.damage_per_s", "swim.breath.submerged_fraction"] {
         let id = tunables.id(name).expect("registered");
-        assert_eq!(tunables.var(id).set_by(), SetBy::Mod, "{name}");
+        assert_eq!(tunables.var(id).set_by(), SetBy::Content, "{name}");
     }
     let mut none = app(BreathGmsts::default());
     none.update();

@@ -484,6 +484,10 @@ pub fn apply_identity(world: &mut World, key: sf_rpg::PlayerKey, identity: Playe
     set_player_character(world, key, (sheet, fx));
     if key == HOST_KEY {
         crate::reading::set_books_used(world, std::collections::BTreeSet::default());
+        // `show_identity` sees no change when a new game's identity equals the last one's.
+        if let Some(mut rpg) = world.get_resource_mut::<crate::dialogue::Rpg>() {
+            rpg.set_player_identity(Some(&identity));
+        }
         world.insert_resource(identity);
     }
     Ok(())

@@ -5,7 +5,7 @@
 //!
 //! A column of entries (keyed by [`PauseChoice`]): focus starts on Resume (else the first
 //! enabled entry), up and down skip disabled entries (clamped, no wrap), confirm or a click
-//! chooses. Main menu and Quit ask first (No focused, the question names the entry); No or Back
+//! chooses. I am stuck, Main menu and Quit ask first (No focused, the question names the entry); No or Back
 //! answers no and returns focus to the entry that asked. Back otherwise means Resume. Resume, chosen or by Back, sends [`PauseChoice::Resume`] and closes
 //! the screen; the other choices leave it open (the app closes it when it quits or returns to
 //! its main menu, and the save/load or options screen it opens covers it until closed). An app
@@ -58,6 +58,9 @@ pub enum PauseChoice {
     /// Opens the HUD's edit mode ([`crate::HudEditScreen`]) on top. Not in [`PauseChoice::ALL`]: an app whose HUD stays in view
     /// under it lists it.
     HudLayout,
+    /// Puts a player who cannot get out of where they are on free ground near (after a yes/no). Not in [`PauseChoice::ALL`]:
+    /// an app that can do it lists it.
+    Stuck,
     /// Back to the app's front end (after a yes/no: unsaved progress is lost).
     MainMenu,
     Quit,
@@ -76,7 +79,7 @@ impl PauseChoice {
     ];
 
     /// Every entry there is, for [`Self::named`]: one more variant is one more line here.
-    const EVERY: [Self; 12] = [
+    const EVERY: [Self; 13] = [
         Self::Resume,
         Self::LevelUp,
         Self::Character,
@@ -87,6 +90,7 @@ impl PauseChoice {
         Self::Load,
         Self::Options,
         Self::HudLayout,
+        Self::Stuck,
         Self::MainMenu,
         Self::Quit,
     ];
@@ -98,7 +102,7 @@ impl PauseChoice {
 
     /// Choosing it asks yes/no first.
     pub fn asks(self) -> bool {
-        matches!(self, Self::MainMenu | Self::Quit)
+        matches!(self, Self::Stuck | Self::MainMenu | Self::Quit)
     }
 
     fn label(self, labels: &ScreenLabels) -> &str {
@@ -113,6 +117,7 @@ impl PauseChoice {
             Self::Load => &labels.pause_load,
             Self::Options => &labels.options,
             Self::HudLayout => &labels.pause_hud_layout,
+            Self::Stuck => &labels.pause_stuck,
             Self::MainMenu => &labels.main_menu,
             Self::Quit => &labels.quit,
         }
@@ -131,6 +136,7 @@ impl PauseChoice {
             Self::Load => "load",
             Self::Options => "options",
             Self::HudLayout => "hud-layout",
+            Self::Stuck => "stuck",
             Self::MainMenu => "main-menu",
             Self::Quit => "quit",
         }
@@ -139,6 +145,7 @@ impl PauseChoice {
     /// The question its choice asks ([`Self::asks`]).
     fn question(self, labels: &ScreenLabels) -> &str {
         match self {
+            Self::Stuck => &labels.confirm_stuck,
             Self::MainMenu => &labels.confirm_main_menu,
             _ => &labels.confirm_quit,
         }

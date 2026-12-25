@@ -61,6 +61,7 @@
   define(kind: "ui.menu_entry", id: "pause.load", value: (menu: "pause", entry: "load", order: 80)),
   define(kind: "ui.menu_entry", id: "pause.options", value: (menu: "pause", entry: "options", order: 90)),
   define(kind: "ui.menu_entry", id: "pause.hud_layout", value: (menu: "pause", entry: "hud-layout", order: 100)),
+  define(kind: "ui.menu_entry", id: "pause.stuck", value: (menu: "pause", entry: "stuck", order: 105)),
   define(kind: "ui.menu_entry", id: "pause.main_menu", value: (menu: "pause", entry: "main-menu", order: 110)),
   define(kind: "ui.menu_entry", id: "pause.quit", value: (menu: "pause", entry: "quit", order: 120)),
 ]

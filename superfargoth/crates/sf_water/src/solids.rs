@@ -44,7 +44,7 @@ pub const SOLID_GAP_M: Def<f64> = def!("water.solids.gap_m" = 0.3_f64)
     .help("Rocks, piers and quays in a running water: one that begins less than this over the ground, or over the one below it, stands on it, and no water runs under it")
     .source(Source::Guess)
     .scope(Scope::Dev)
-    .lifetime(Lifetime::Restart)
+    .lifetime(Lifetime::Bake)
     .group(Group::Water);
 
 /// Side of a tile, metres, and its columns along a side.

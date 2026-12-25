@@ -86,6 +86,8 @@ pub(crate) fn cfg(id: AgentClassId) -> BuildConfig {
         cell_size: 0.2,
         cell_height: 0.1,
         tile_cells: 40,
+        detail_spacing: 1.2,
+        detail_error: 0.1,
     }
 }
 
@@ -885,6 +887,16 @@ fn tile_residency_errors_and_stale_refs() {
         b.add_tile(unknown, &t0),
         Err(NavError::InvalidTile { .. })
     ));
+    // Of a bake whose tiles had another size: the same number, another place.
+    let halves = BuildConfig {
+        tile_cells: cfg(H).tile_cells / 2,
+        ..cfg(H)
+    };
+    let half = b.build_tile(&s.input(1, 0), &halves, &table()).unwrap();
+    assert!(matches!(
+        b.add_tile(key(1, 0), &half),
+        Err(NavError::InvalidTile { reason, .. }) if reason.contains("a tile of 4 m")
+    ));
     assert!(matches!(
         b.add_tile(key(1, 0), &[1, 2, 3]),
         Err(NavError::InvalidTile { .. })
@@ -1085,6 +1097,8 @@ fn measure_bake_and_queries() {
         cell_size: 0.15,
         cell_height: 0.1,
         tile_cells: 128,
+        detail_spacing: 0.9,
+        detail_error: 0.1,
     };
     let n = 6;
     let side = f32::from(real.tile_cells) * real.cell_size * n as f32;

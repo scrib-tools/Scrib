@@ -105,6 +105,8 @@ pub fn add(app: &mut App, db: Option<&RecordDb>) {
     app.add_message::<mw_rpg_bevy::character_sheet::CharacterOpen>();
     // The magic window's (`mw_rpg_bevy::magic_window`).
     app.add_message::<mw_rpg_bevy::magic_window::MagicOpen>();
+    // The way out for a stuck player (`mw_player_bevy::unstuck`).
+    app.add_message::<mw_player_bevy::unstuck::FreePlayer>();
     // The journal's (`mw_rpg_bevy::dialogue::journal_open`).
     app.add_message::<mw_rpg_bevy::dialogue::journal_open::JournalOpen>();
 }
@@ -127,11 +129,14 @@ fn may_open(In(pressed): In<bool>, mode: Option<Res<PlayerMode>>, console: Optio
 }
 
 /// Main menu only with a front end to return to; Level up only while a level-up is ready and the offer rule lists it
-/// (`mw_rpg_bevy::level_up`, `level.offer.menu`).
+/// (`mw_rpg_bevy::level_up`, `level.offer.menu`). The way out for a stuck player is grey in a fight, dead or held (`mw_player_bevy::unstuck`).
+#[allow(clippy::type_complexity)] // system parameters
 fn offer(
     mut opened: Query<&mut PauseMenuScreen, Added<PauseMenuScreen>>,
     level_up: Option<Res<mw_rpg_bevy::level_up::LevelUpState>>,
     front_end: Option<Res<crate::main_menu::FrontEnd>>,
+    fights: mw_rpg_bevy::fight_gate::FightGate,
+    bodies: Query<(Has<mw_player_bevy::unstuck::Dead>, Option<&sf_action_bevy::ActionCharacter>), With<mw_player_bevy::PlayerBody>>,
 ) {
     let level_up = level_up.is_some_and(|l| l.menu_entry);
     for mut menu in &mut opened {
@@ -140,6 +145,10 @@ fn offer(
             PauseChoice::MainMenu => front_end.is_some(),
             _ => true,
         });
+        let may_free = !fights.fighting() && !bodies.iter().any(|(dead, character)| dead || character.is_some_and(mw_player_bevy::unstuck::held));
+        for entry in menu.model.entries.iter_mut().filter(|e| e.choice == PauseChoice::Stuck) {
+            entry.enabled = may_free;
+        }
     }
 }
 
@@ -156,9 +165,15 @@ fn host_pause_menu(
         MessageWriter<mw_rpg_bevy::magic_window::MagicOpen>,
         MessageWriter<mw_rpg_bevy::dialogue::journal_open::JournalOpen>,
     ),
+    mut free: MessageWriter<mw_player_bevy::unstuck::FreePlayer>,
 ) {
     for event in choices.read() {
         match event.choice {
+            // The menu closes, then the body is put on free ground (`mw_player_bevy::unstuck`).
+            PauseChoice::Stuck => {
+                stack.0.close(PAUSE);
+                free.write(mw_player_bevy::unstuck::FreePlayer);
+            }
             // Rest / Wait: the menu closes, then the rest screen opens as the bed's Sleep would (anywhere: the
             // screen offers Wait only where sleeping is not allowed).
             // Level up: the menu closes, then the level-up screen opens (the offer rule allowed the menu: listed).
@@ -454,6 +469,7 @@ pub(crate) mod tests {
             PauseChoice::Load,
             PauseChoice::Options,
             PauseChoice::HudLayout,
+            PauseChoice::Stuck,
             PauseChoice::Quit,
         ];
         assert_eq!(screen.model.choices(), dev, "no Main menu without a front end");
@@ -689,7 +705,8 @@ pub(crate) mod tests {
         assert!(paused(&app));
         assert!(app.should_exit().is_none());
 
-        // Options -> HUD layout -> Quit; it asks (No focused); left to Yes; confirm.
+        // Options -> HUD layout -> I am stuck -> Quit; it asks (No focused); left to Yes; confirm.
+        tap(&mut app, KeyCode::ArrowDown);
         tap(&mut app, KeyCode::ArrowDown);
         tap(&mut app, KeyCode::ArrowDown);
         tap(&mut app, KeyCode::Enter);
@@ -753,7 +770,7 @@ pub(crate) mod tests {
         let screen = |app: &mut App| app.world_mut().query::<&PauseMenuScreen>().single(app.world()).expect("pause menu").clone();
         let mut every = PauseChoice::ALL.to_vec();
         every.splice(1..1, [PauseChoice::Character, PauseChoice::Magic, PauseChoice::Journal]);
-        every.insert(every.len() - 2, PauseChoice::HudLayout);
+        every.splice(every.len() - 2..every.len() - 2, [PauseChoice::HudLayout, PauseChoice::Stuck]);
         assert_eq!(screen(&mut app).model.choices(), every);
 
         // Main menu asks, No focused; No stays in game.
@@ -776,6 +793,44 @@ pub(crate) mod tests {
         assert!(open(&app, main_menu));
         assert_eq!(roots(&mut app, main_menu), 1);
         assert!(app.should_exit().is_none());
+    }
+
+    /// BG-421: by keys alone from Esc to "I am stuck", which asks first; Yes closes the menu and asks for the body to be freed, once.
+    /// With the player dead or seated the entry is grey.
+    #[test]
+    fn a_stuck_player_reaches_the_way_out_and_a_dead_one_does_not() {
+        use mw_player_bevy::unstuck::FreePlayer;
+        use sf_action::{ActionState, CharacterId, CharacterParams, RuleKey, SeatState, TargetId};
+        let mut app = app();
+        let asked = |app: &mut App| app.world_mut().resource_mut::<Messages<FreePlayer>>().drain().count();
+        let menu = |app: &mut App| app.world_mut().query::<&PauseMenuScreen>().single(app.world()).expect("pause menu").clone();
+        tap(&mut app, KeyCode::Escape);
+        pick_entry(&mut app, PauseChoice::Stuck);
+        assert_eq!(menu(&mut app).asking(), Some(PauseChoice::Stuck));
+        tap(&mut app, KeyCode::Enter);
+        assert!(open(&app, PAUSE) && asked(&mut app) == 0, "No is what a stray press says");
+        tap(&mut app, KeyCode::Enter);
+        tap(&mut app, KeyCode::ArrowLeft);
+        tap(&mut app, KeyCode::Enter);
+        assert!(!open(&app, PAUSE) && !paused(&app));
+        assert_eq!(asked(&mut app), 1);
+
+        let body = app.world_mut().spawn((mw_player_bevy::PlayerBody, sf_death_bevy::Dead)).id();
+        tap(&mut app, KeyCode::Escape);
+        assert!(!menu(&mut app).model.is_enabled(PauseChoice::Stuck));
+        tap(&mut app, KeyCode::Escape);
+
+        // Alive: open again; seated: one stands up first.
+        let mut who = sf_action_bevy::ActionCharacter::new(CharacterId(1), ActionState::new(RuleKey::of("loco")), CharacterParams::default());
+        app.world_mut().entity_mut(body).remove::<sf_death_bevy::Dead>().insert(who.clone());
+        tap(&mut app, KeyCode::Escape);
+        assert!(menu(&mut app).model.is_enabled(PauseChoice::Stuck));
+        tap(&mut app, KeyCode::Escape);
+        let (target, pose) = (TargetId(1), default());
+        who.state.seat = Some(SeatState { target, slot: 0, back: pose, yaw: 0.0, entered: true, stand: pose, blend_s: 0.0 });
+        app.world_mut().entity_mut(body).insert(who);
+        tap(&mut app, KeyCode::Escape);
+        assert!(!menu(&mut app).model.is_enabled(PauseChoice::Stuck));
     }
 
     /// Save on quit: Main menu tears the world down only after the exit save, Continue's save is that one; Quit

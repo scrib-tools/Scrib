@@ -22,6 +22,7 @@ mod options;
 mod pause;
 mod people;
 mod player;
+mod meters;
 mod pool;
 mod save;
 mod search;
@@ -50,6 +51,7 @@ use sf_world::WorldspaceId;
 use sf_world_bevy::{ActiveWorldspace, WorldspacePlugin};
 
 use fight::Fights;
+use meters::Doings;
 use search::Loot;
 use talk::Known;
 
@@ -59,7 +61,8 @@ pub use fight::{Blade, CREATURE_KIND, Creature, Fight, Figure, MoveFiles, PLAYER
 pub use hud::HudPlugin;
 pub use jobs::Jobs;
 pub use lamps::LampPlugin;
-pub use items::{Belongings, Held, Item, Items, Look, Lying};
+pub use items::{Belongings, Held, Item, Items, Laid, Look, Lying};
+pub use meters::Shines;
 pub use people::{People, Person, Standing};
 pub use player::Player;
 pub use pool::{SWIMMER_KIND, Swimmer};
@@ -80,10 +83,11 @@ pub struct SamplePlugin {
     menu: bool,
     loading: bool,
     seed: u64,
+    warnings: Vec<String>,
 }
 
 /// The files, and what was read and checked from them.
-type Parts = (Content, UiKeymap, People, Lines, Jobs, Fights, Loot);
+type Parts = (Content, UiKeymap, People, Lines, Jobs, Fights, Loot, Doings);
 
 impl SamplePlugin {
     /// # Errors
@@ -92,14 +96,22 @@ impl SamplePlugin {
         let keymap = controls::keymap(&std::mem::take(&mut content.controls))?;
         player::start(&content.level)?;
         let people = people::people(&content.records);
-        let fights = Fights::read(&content.moves, &content.records)?;
+        let (fights, mut warnings) = Fights::read(&content.moves, &content.records)?;
         pool::check(&content.records, fights.creatures())?;
         let jobs = Jobs::read(&content.records, &content.strings)?;
         let known = Known { items: &content.items, people: &people, creatures: fights.creatures(), jobs: &jobs };
-        let loot = Loot::read(&content.records, &known)?;
+        let (loot, odd) = Loot::read(&content.records, &known)?;
+        warnings.extend(odd);
         items::check(&content.level, &content.records, &content.items, &people, fights.creatures(), &loot)?;
+        let doings = Doings::read(&content.records, &content.items)?;
         let lines = Lines::read(&content.records, &known, &content.strings)?;
-        Ok(Self { parts: Mutex::new(Some((content, keymap, people, lines, jobs, fights, loot))), saves: None, menu: false, loading: false, seed: 0 })
+        Ok(Self { parts: Mutex::new(Some((content, keymap, people, lines, jobs, fights, loot, doings))), saves: None, menu: false, loading: false, seed: 0, warnings })
+    }
+
+    /// What [`Self::new`] found odd, but stops nothing; for whoever starts the game to tell: there is no log yet.
+    #[must_use]
+    pub fn warnings(&self) -> &[String] {
+        &self.warnings
     }
 
     /// Saves go below `folder`, those of a mod's game in a place of their own there; without one the game saves nothing.
@@ -131,7 +143,7 @@ impl SamplePlugin {
 impl Plugin for SamplePlugin {
     fn build(&self, app: &mut App) {
         let taken = self.parts.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
-        let (mut content, keymap, people, lines, jobs, fights, loot) = taken.expect("a plugin builds once");
+        let (mut content, keymap, people, lines, jobs, fights, loot, doings) = taken.expect("a plugin builds once");
         for line in &content.left_out {
             warn!("{line}");
         }
@@ -166,13 +178,14 @@ impl Plugin for SamplePlugin {
         doors::add(app);
         search::add(app, loot, seed);
         fights.add(app);
+        meters::add(app, doings);
         pool::add(app, &content.level, &content.records);
         if let Some(folder) = saves {
             save::add(app, folder.clone(), content.game.as_ref(), &content.level.name);
         }
         // After every plugin that declares a tunable: a value for one not declared yet is refused.
         let mut registry = app.world_mut().resource_mut::<Tunables>();
-        let records = content.tunables.iter().map(|(name, record, owner)| (name.as_str(), record, owner.as_str()));
+        let records = content.tunables.iter().map(|(name, record, owner)| (name.as_str(), record, owner));
         for refused in sf_tunables::presets::apply_mod_values(&mut registry, records) {
             warn!("{refused}");
         }

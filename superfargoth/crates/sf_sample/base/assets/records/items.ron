@@ -14,4 +14,11 @@
   define(kind: "sample.item", id: "sample/pearl", value: (
     name: "item-pearl", interact: "sample/item", shape: Box(size: (0.1, 0.1, 0.1)), material: White, hold: (0.4, 0.8, 0.25),
   )),
+  // What these two do by themselves: meters.ron.
+  define(kind: "sample.item", id: "sample/blade", value: (
+    name: "item-blade", interact: "sample/item", shape: Box(size: (0.05, 0.1, 0.8)), material: White, hold: (0.4, 0.8, 0.35),
+  )),
+  define(kind: "sample.item", id: "sample/lamp", value: (
+    name: "item-lamp", interact: "sample/item", shape: Cylinder(radius: 0.08, height: 0.25), material: Yellow, hold: (0.4, 0.8, 0.3),
+  )),
 ]

@@ -4795,3 +4795,5 @@ mod tests_setup;
 mod tests_stick;
 #[path = "tests_pad.rs"]
 mod tests_pad;
+#[path = "tests_ways_out.rs"]
+mod tests_ways_out;

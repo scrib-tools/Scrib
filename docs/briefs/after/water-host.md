@@ -17,9 +17,10 @@ CI never ran on it. Nobody has seen the picture of either game with it.
 on these six crates. Not run: `cargo deny`, the ignored tests (they need the install). Two tests of the game changed beyond paths: one inserts `HomeWorldspace`, one binds the falls' spray by itself, as `add` does. Censuses, wiki refs and hakari are clean. In a window on a
 software renderer `water-lab` ran 75 s without a shader error or a crash; nobody judged the picture.
 
-**Merging:** clean with `origin/main` 01880ee3e. 17 files conflict with `origin/ci/batch18` 250c1871c, most from the branches below this one; of this row: `mw_environment_bevy/src/{breath,swim,swim_tests}.rs`,
-`sf_sample/{Cargo.toml,src/lib.rs,src/view.rs}`, `sample.md`, `Cargo.lock`. The others: `mw_exterior_bevy/src/{level,pause_menu}.rs`, `mw_game_core/src/lib.rs`, two wiki pages (`app-and-dev-tools`, `ui-and-menus`),
-`sf_sample/src/{items,list,main}.rs`, `sf_sample/tests/it/main.rs`, `tools/tunables-baseline.json`. `water.rs` merges by itself: batch 18 changes nothing in the code that moved.
+**Merging (25 December):** `origin/main` 238dcb31e (batch 18) is merged in, and with it the lane's `after-level-host` and `after-menu-host`, which this branch holds. Carried over by hand into moved code:
+the game settings of swimming and breath stand below a mod's line (`set_game_settings`); a level's fixed objects carry `BodyVisual` for the console's click; "I am stuck" is a record of the pause
+menu (`pause.stuck`, `PauseChoice::EVERY`), grey in a fight, dead or held (`offer`); in the sample a piece put down keeps its meters (`Laid`). `claude/ui` changes `pause_menu.rs` and the sample's `menu.rs`
+again: merge `main` once more when the interface pass is in it.
 
 ## Next
 2. **Sea:** `spawn_ocean`, `bed`, `bind_sea_wind`, `SeaSync`, `step_sea` (all in the game's `water.rs`). The spectrum and the body stay the game's (`WaterSource` is an engine trait). `bed` reads

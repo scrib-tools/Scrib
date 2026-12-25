@@ -44,7 +44,7 @@ pub(crate) struct BreathGmsts {
     pub swim_height_scale: Option<f32>,
 }
 
-/// Adds the engine's breath rule over [`Water`], who drowns, and applies the game settings on the `Mod` layer.
+/// Adds the engine's breath rule over [`Water`], who drowns, and applies the game settings ([`set_game_settings`]).
 pub(crate) fn add(app: &mut App, gmsts: BreathGmsts) {
     app.insert_resource(crate::swim::effects())
         .insert_resource(HomeWorldspace(mw_world::ids::exterior()))
@@ -52,17 +52,21 @@ pub(crate) fn add(app: &mut App, gmsts: BreathGmsts) {
         .add_observer(mark_player)
         .add_observer(mark_character)
         .add_observer(unmark_character);
-    let mut tunables = app.world_mut().resource_mut::<Tunables>();
+    set_game_settings(&mut app.world_mut().resource_mut::<Tunables>(), gmsts);
+}
+
+/// The game settings as what the content says of the `swim.breath.*` tunables: a mod's line stands above them.
+pub(crate) fn set_game_settings(tunables: &mut Tunables, gmsts: BreathGmsts) {
+    use crate::shadow_tunables::set_layer;
     // Clamped to each def's range (a modded setting out of range would panic the store).
     if let Some(hold) = gmsts.hold_s {
-        crate::shadow_tunables::set_layer(&mut tunables, &HOLD_S, hold.clamp(1.0, 600.0), SetBy::Mod, "fHoldBreathTime");
+        set_layer(tunables, &HOLD_S, hold.clamp(1.0, 600.0), SetBy::Content, "fHoldBreathTime");
     }
     if let Some(damage) = gmsts.damage_per_s {
-        crate::shadow_tunables::set_layer(&mut tunables, &DAMAGE_PER_S, damage.clamp(0.0, 100.0), SetBy::Mod, "fSuffocationDamage");
+        set_layer(tunables, &DAMAGE_PER_S, damage.clamp(0.0, 100.0), SetBy::Content, "fSuffocationDamage");
     }
     if let Some(scale) = gmsts.swim_height_scale.filter(|s| *s > 0.0) {
-        let fraction = (1.0 / scale).clamp(0.5, 1.5);
-        crate::shadow_tunables::set_layer(&mut tunables, &SUBMERGED_FRACTION, fraction, SetBy::Mod, "1 / fSwimHeightScale");
+        set_layer(tunables, &SUBMERGED_FRACTION, (1.0 / scale).clamp(0.5, 1.5), SetBy::Content, "1 / fSwimHeightScale");
     }
 }
 

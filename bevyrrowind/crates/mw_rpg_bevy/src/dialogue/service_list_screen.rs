@@ -48,6 +48,7 @@ use super::{ActiveTalk, DialogueSheets, Rpg, host_dialogue, id};
 use crate::inventory::GOLD;
 use crate::inventory_ui::item_info;
 use crate::magic_window::{Page, SpellTexts};
+use crate::window_work::{WindowWork, came};
 
 /// The service list screen's id (`records/screens.ron`).
 pub const SERVICE_SCREEN: &str = "service";
@@ -82,9 +83,14 @@ pub fn add(app: &mut App) {
                 .after(host_dialogue)
                 .before(relist_services)
                 .before(send_service_events),
-            (list_events, close_list).chain().after(send_service_events),
+            (list_events, close_list).chain().after(send_service_events).in_set(WindowWork::ServiceList).run_if(at_work),
         ),
     );
+}
+
+/// Whether a list is open, or the host said something of a service ([`crate::window_work`]).
+fn at_work(mut events: MessageReader<ServiceEventMessage>, lists: Query<(), With<OpenServiceList>>) -> bool {
+    came(&mut events) || !lists.is_empty()
 }
 
 /// The screen's requests → [`Rpg::service_request`] with the open conversation; Close → the

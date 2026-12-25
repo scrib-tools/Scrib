@@ -15,6 +15,7 @@ mod items;
 mod job;
 mod loading;
 mod menu;
+mod meters;
 mod options;
 mod pause;
 mod playtest;

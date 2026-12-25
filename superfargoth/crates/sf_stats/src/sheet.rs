@@ -93,6 +93,7 @@ pub enum Settle {
 
 /// One character's stats. Every change goes through [`crate::apply`] or [`crate::tick`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[allow(clippy::struct_excessive_bools)] // independent facts, not a state machine
 pub struct Sheet {
     pub(crate) values: Vec<ValueStat>,
     pub(crate) pools: Vec<PoolStat>,
@@ -109,6 +110,9 @@ pub struct Sheet {
     pub(crate) last_inputs: Option<crate::Inputs>,
     /// Saves store only sheets changed since their init (NPCs re-initialise from records).
     pub(crate) changed_since_init: bool,
+    /// See [`Sheet::set_keeps_health`].
+    #[serde(skip)]
+    pub(crate) keeps_health: bool,
 }
 
 impl Sheet {
@@ -134,7 +138,19 @@ impl Sheet {
             building: true,
             last_inputs: None,
             changed_since_init: false,
+            keeps_health: false,
         }
+    }
+
+    /// While on, nothing but a [`crate::CauseKind::Load`] or [`crate::CauseKind::Debug`] change lowers the
+    /// [`Role::Health`] pool's current, so it is never depleted; it still follows a maximum that falls, down to the least
+    /// that is not depleted. Set by the host ("god mode"), never saved.
+    pub fn set_keeps_health(&mut self, on: bool) {
+        self.keeps_health = on;
+    }
+
+    pub fn keeps_health(&self) -> bool {
+        self.keeps_health
     }
 
     /// Ends building: recomputes without rebasing, then fills pools (new character) or keeps the

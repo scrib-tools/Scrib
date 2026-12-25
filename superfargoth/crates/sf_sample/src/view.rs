@@ -11,7 +11,7 @@ use sf_sky_bevy::{GameClock, SkyCamera, SkyPlugin, sf_sky::{RenderPath, SkySetti
 use sf_world_bevy::{ActiveWorldspace, RevealGatePlugin, WorldspaceRegistry};
 
 use crate::people::Standing;
-use crate::{ActiveLevel, Blade, Creature, Feel, Figure, HudPlugin, LampPlugin, Look, Player};
+use crate::{ActiveLevel, Blade, Creature, Feel, Figure, HudPlugin, LampPlugin, Look, Player, Shines};
 
 /// The hour of a level that names none.
 const DEFAULT_HOUR: f64 = 12.0; // tunables: const (a level's own `hour` replaces it)
@@ -29,7 +29,7 @@ impl Plugin for ViewPlugin {
         app.add_plugins((HudPlugin, LampPlugin, RevealGatePlugin, SkyPlugin { settings, clock, render_path: RenderPath::Raster }))
             .add_systems(PostStartup, sky_camera)
             .add_systems(Update, sky_lights)
-            .add_systems(Update, (draw_player.run_if(resource_changed::<Feel>.or_else(any_match_filter::<Added<Figure>>)), draw_items, draw_people, draw_creatures, draw_blades));
+            .add_systems(Update, (draw_player.run_if(resource_changed::<Feel>.or_else(any_match_filter::<Added<Figure>>)), draw_items, light_held.run_if(resource_changed::<Feel>.or_else(any_match_filter::<Changed<Shines>>)), draw_people, draw_creatures, draw_blades));
         if app.world().contains_resource::<sf_water_host_bevy::Water>() {
             sf_water_host_bevy::add_drawn::<PlayerCamera>(app);
         }
@@ -56,6 +56,14 @@ fn mesh(shape: &Shape) -> Mesh {
 fn draw_items(mut commands: Commands, items: Query<(Entity, &Look), Added<Look>>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
     for (entity, look) in &items {
         commands.entity(entity).insert((Mesh3d(meshes.add(mesh(&look.shape))), grey(&mut materials, look.material.srgb())));
+    }
+}
+
+/// The light of what is in the hand, as strong as its meters leave it.
+fn light_held(mut commands: Commands, feel: Res<Feel>, held: Query<(Entity, &Shines, &Look)>) {
+    for (entity, shines, look) in &held {
+        let [r, g, b] = look.material.srgb();
+        commands.entity(entity).insert(PointLight { color: Color::srgb(r, g, b), intensity: feel.lamp_lumens * shines.0, ..default() });
     }
 }
 

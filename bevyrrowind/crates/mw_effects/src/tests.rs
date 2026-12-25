@@ -70,6 +70,25 @@ fn key(k: &str) -> StatKey {
     StatKey::new(k)
 }
 
+/// BG-409: chameleon, resistances and reflection are percent, telekinesis and the detections a distance.
+#[test]
+fn each_effect_counts_its_magnitude_in_its_own_unit() {
+    let of = |name: &str| magnitude_unit(effect_index(name).expect(name));
+    assert_eq!(of("FortifyMaximumMagicka"), MagnitudeUnit::TimesIntelligence);
+    for name in ["Telekinesis", "DetectAnimal", "DetectEnchantment", "DetectKey"] {
+        assert_eq!(of(name), MagnitudeUnit::Feet, "{name}");
+    }
+    for name in ["CommandCreature", "CommandHumanoid"] {
+        assert_eq!(of(name), MagnitudeUnit::Levels, "{name}");
+    }
+    for name in ["WeaknessToFire", "Chameleon", "Blind", "Dispel", "Reflect", "ResistFire", "ResistParalysis"] {
+        assert_eq!(of(name), MagnitudeUnit::Percent, "{name}");
+    }
+    for name in ["FireDamage", "FortifyAttribute", "Sound", "Light"] {
+        assert_eq!(of(name), MagnitudeUnit::Points, "{name}");
+    }
+}
+
 #[test]
 fn keys_labels_and_indices() {
     assert_eq!(effect_key(79), Some(EffectKey::new("fortifyattribute")));

@@ -90,6 +90,15 @@ pub struct BodyMemory {
     pub fall_height: f32,
 }
 
+impl BodyMemory {
+    /// The body was put somewhere else by hand: the fall it was in is over, so its next touch of the ground is not that
+    /// fall's landing (no hard landing, no damage).
+    pub fn forget_fall(&mut self) {
+        self.fall_height = 0.0;
+        self.air_vspeed = 0.0;
+    }
+}
+
 /// One character's action state. Contains no Bevy types and no singleton: every character,
 /// local, remote or AI, owns one.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -1,6 +1,7 @@
 //! A benchmark (`benchmarks/<name>.ron`): the camera flies a fixed way through a level while `sf_diag` measures, writes its report
 //! and ends the game. The game itself runs as always, but knows nothing of who plays it: no saves, no kept options, one seed.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
@@ -82,6 +83,9 @@ impl Benchmark {
             spike_factor: file.spike_factor,
             tolerance: Tolerance::default(),
             ab: None,
+            // The sample has no quality levels.
+            budgets: BTreeMap::new(),
+            level_gates: BTreeMap::new(),
         };
         ScenarioRun::new(scenario.clone()).map_err(|e| wrong(&e))?;
         Ok(Self { level: file.level, resolution: file.resolution, scenario })

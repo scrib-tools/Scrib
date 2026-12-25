@@ -84,9 +84,13 @@ pub(crate) fn add(app: &mut App, swim_height_scale: Option<f32>) {
         .configure_sets(FixedUpdate, SwimSystems::Swim.after(crate::water::step))
         .add_observer(link_body)
         .add_observer(link_character);
+    set_game_settings(&mut app.world_mut().resource_mut::<Tunables>(), swim_height_scale);
+}
+
+/// `fSwimHeightScale` as what the content says of `swim.enter_fraction`: a mod's line stands above it.
+pub(crate) fn set_game_settings(tunables: &mut Tunables, swim_height_scale: Option<f32>) {
     if let Some(scale) = swim_height_scale {
-        let mut tunables = app.world_mut().resource_mut::<Tunables>();
-        crate::shadow_tunables::set_layer(&mut tunables, &ENTER_FRACTION, scale.clamp(0.0, 1.0), SetBy::Mod, "fSwimHeightScale");
+        crate::shadow_tunables::set_layer(tunables, &ENTER_FRACTION, scale.clamp(0.0, 1.0), SetBy::Content, "fSwimHeightScale");
     }
 }
 

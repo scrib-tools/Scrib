@@ -42,7 +42,7 @@ const FRAMES: u32 = 60 * 180;
 static FAILED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
 /// Updates until `done`; panics with `what` when it never comes.
-fn until(app: &mut App, what: &str, mut done: impl FnMut(&mut World) -> bool) {
+pub(super) fn until(app: &mut App, what: &str, mut done: impl FnMut(&mut World) -> bool) {
     for frame in 0..FRAMES {
         app.update();
         answer_box(app.world_mut());
@@ -75,7 +75,7 @@ fn print_failed() -> BTreeSet<String> {
     failed
 }
 
-fn key(app: &mut App, state: ButtonState) {
+pub(super) fn key(app: &mut App, state: ButtonState) {
     let world = app.world_mut();
     let window = world.query_filtered::<Entity, With<PrimaryWindow>>().single(world).expect("the window's entity");
     let logical_key = Key::Character("e".into());
@@ -83,7 +83,7 @@ fn key(app: &mut App, state: ButtonState) {
 }
 
 /// Turns the player's view to the nearest person, as the mouse would; how far they are, m.
-fn look_at_nearest(world: &mut World) -> f32 {
+pub(super) fn look_at_nearest(world: &mut World) -> f32 {
     let eye = world.query_filtered::<&GlobalTransform, With<DoorUser>>().single(world).expect("the camera").translation();
     let mut people = world.query::<(&GlobalTransform, &sf_character_bevy::CharacterPlacement)>();
     let rpg = world.resource::<Rpg>();

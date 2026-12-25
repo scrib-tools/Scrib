@@ -153,6 +153,7 @@ impl Plugin for MapPlugin {
         bind!(app, PINS_MAX, pins_max);
         bind!(app, PINS_TRACKED_MAX, pins_tracked_max);
         bind!(app, SHARED_REVEAL, shared_reveal);
+        bind!(app, COVER_ENABLED, cover_enabled);
         bind!(app, MAX_MAGNIFY, max_magnify);
         bind!(app, LABEL_GAP_PX, label_gap_px);
         bind!(app, RESIDENT_TILES, resident_tiles);
