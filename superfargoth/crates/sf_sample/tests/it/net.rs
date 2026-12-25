@@ -9,7 +9,7 @@ use sf_sample::net::{Meeting, Together, key};
 use sf_app_bevy::AppPhase;
 use sf_save_bevy::SaveConfig;
 use sf_ui_bevy::Toasts;
-use sf_ui_screens::{MainMenuScreen, PauseChoice, PauseMenuScreen, SheetScreen, SheetTyped};
+use sf_ui_screens::{MainMenuScreen, NameTag, PauseChoice, PauseMenuScreen, SheetScreen, SheetTyped};
 
 use super::save::files;
 use super::*;
@@ -46,6 +46,11 @@ fn both(a: &mut Run, b: &mut Run, frames: u32) {
     }
 }
 
+/// Whoever stands next to one has a name to show, and nobody else has.
+fn name_tags(run: &mut Run) -> Vec<String> {
+    run.app.world_mut().query::<&NameTag>().iter(run.app.world()).map(|t| t.text.clone()).collect()
+}
+
 /// The test's own port, so that nothing on this machine is in the way: ports 0 are any free one, and nobody learns which.
 fn free_port() -> u16 {
     std::net::UdpSocket::bind("0.0.0.0:0").and_then(|s| s.local_addr()).expect("a network").port()
@@ -61,6 +66,7 @@ fn two_walk_in_one_yard_and_who_comes_back_is_where_they_were() {
     assert!(matches!(ben.session(), Session::Joined(_)), "{:?} {:?}", ben.session(), ben.messages());
     assert!(ann.messages().contains(&"Ben is here.".to_owned()), "{:?}", ann.messages());
     assert!(ben.messages().contains(&"You are in the game.".to_owned()), "{:?}", ben.messages());
+    assert_eq!((name_tags(&mut ann), name_tags(&mut ben)), (vec!["Ben".to_owned()], vec!["Ann".to_owned()]), "names over heads");
     let start = ben.feet();
     assert!((start.x - 1.5).abs() < 0.1 && (start.z - 8.0).abs() < 0.1, "Ben starts at {start}");
 
