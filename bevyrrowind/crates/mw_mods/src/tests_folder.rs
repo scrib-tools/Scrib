@@ -131,6 +131,7 @@ fn several_content_files_are_choices_and_one_the_install_has_does_not_win() {
     assert_eq!(new, [("lost.esp", true), ("only_art", true), ("tide", true), ("tide.esm", false), ("broken.esp", false), ("tide_a.esp", false)]);
     let wants = list.rows().find(|r| r.id.as_str() == "lost.esp").unwrap();
     assert_eq!(wants.needs.iter().map(ModId::as_str).collect::<Vec<_>>(), ["nowhere.esm"]);
+    assert_eq!(wants.absent, ["Nowhere.esm"], "by the file's own name");
 
     let (_, loaded) = game.load();
     assert_eq!(ids(&loaded)[5..], ["only_art", "tide", "tide.esm", "tide_a.esp"]);
@@ -221,4 +222,73 @@ fn a_folder_of_downloads_is_several_mods_and_what_cannot_run_is_told() {
     game.put("user/mods/Tent/MWSE/mods/tent/main.lua", b"");
     let told = game.open().repo.issues.iter().map(|i| i.kind.to_string()).collect::<Vec<_>>();
     assert!(told.iter().any(|t| t.contains("MWSE")), "{told:?}");
+}
+
+fn new_rows(game: &Game) -> Vec<(String, bool)> {
+    let mods = game.open();
+    ModList::new(&mods.repo, &mods.profile, []).rows().filter(|r| r.new).map(|r| (r.name.clone(), r.on)).collect()
+}
+
+fn named(rows: &[(&str, bool)]) -> Vec<(String, bool)> {
+    rows.iter().map(|(name, on)| ((*name).to_owned(), *on)).collect()
+}
+
+#[test]
+fn choices_in_folders_inside_folders_are_offered() {
+    let game = Game::new();
+    let town = "user/mods/Town";
+    game.put(&format!("{town}/01 Core/Town.esp"), &rock(&["Morrowind.esm"], "town.nif"));
+    game.put(&format!("{town}/01 Core/Extra/01 Lamps/Textures/lamp.dds"), b"lamps");
+    game.put(&format!("{town}/02 Options/01 Snow/Textures/wall.dds"), b"snow");
+    game.put(&format!("{town}/02 Options/02 Moss/MWSE/a.lua"), b"");
+    game.put(&format!("{town}/02 Options/02 Moss/Textures/wall.dds"), b"moss");
+    game.put(&format!("{town}/Patches/For Coast/Coast Patch.esp"), &rock(&["Coast.esp", "Town.esp"], "patch.nif"));
+    game.put(&format!("{town}/Patches/For Others/Icons/i.dds"), b"");
+    game.put(&format!("{town}/Sources/Paint/Textures/raw.dds"), b"one plain folder in another is no choice");
+    let rows = [
+        ("Town.esp (01 Core)", true),
+        ("Town: 01 Core/Extra/01 Lamps", false),
+        ("Town: 02 Options/01 Snow", false),
+        ("Town: 02 Options/02 Moss", false),
+        ("Coast Patch.esp (Patches/For Coast)", false),
+        ("Town: Patches/For Others", false),
+    ];
+    assert_eq!(new_rows(&game), named(&rows));
+    let mods = game.open();
+    let list = ModList::new(&mods.repo, &mods.profile, []);
+    let told: Vec<_> = list.rows().filter(|r| !r.unused.is_empty()).map(|r| r.name.as_str()).collect();
+    assert_eq!(told, ["Town: 02 Options/02 Moss"], "beside the part it belongs to, once");
+    let (_, loaded) = game.load();
+    assert_eq!((errors(&loaded), mesh(&loaded), read(&loaded, "textures/wall.dds")), (vec![], "patch.nif".into(), "moss".into()));
+    assert_eq!(read(&loaded, "textures/lamp.dds"), "lamps");
+}
+
+#[test]
+fn choices_beside_a_whole_mod_are_offered_and_a_folder_of_downloads_is_none() {
+    let game = Game::new();
+    game.put("user/mods/Well/Well.esp", &rock(&["Morrowind.esm"], "well.nif"));
+    game.put("user/mods/Well/Optional/01 Rust/Textures/wall.dds", b"rust");
+    game.put("user/mods/Well/Optional/Plain/Textures/wall.dds", b"plain");
+    assert_eq!(new_rows(&game), named(&[("Well.esp", true), ("Well: Optional/01 Rust", false)]));
+    let (_, loaded) = game.load();
+    assert_eq!((errors(&loaded), read(&loaded, "textures/wall.dds")), (vec![], "rust".into()));
+
+    game.put("down/Bridge/00 Core/Textures/b.dds", b"");
+    game.put("down/Bridge/01 Rope/Textures/b.dds", b"");
+    game.put("down/Holiday/photo.jpg", b"");
+    let mods = game.open();
+    assert_eq!(add_mods(&game.at("down"), &game.at("user/mods"), &mods.adapters()).unwrap().added, ["Bridge"]);
+}
+
+#[test]
+fn an_add_on_of_openmw_is_a_content_file_and_beside_another_a_choice() {
+    let game = Game::new();
+    game.put("user/mods/Pier/Pier.omwaddon", &rock(&["Morrowind.esm"], "pier.nif"));
+    game.put("user/mods/Raft/Raft.OMWADDON", &rock(&["Morrowind.esm"], "add_on.nif"));
+    game.put("user/mods/Raft/Raft.esp", &rock(&["Morrowind.esm"], "raft.nif"));
+    game.put("user/mods/Raft/raft.omwscripts", b"");
+    assert_eq!(new_rows(&game), named(&[("Pier.omwaddon", true), ("Raft", true), ("Raft.esp", true), ("Raft.OMWADDON", false)]));
+    fs::remove_dir_all(game.at("user/mods/Raft")).unwrap();
+    let (_, loaded) = game.load();
+    assert_eq!((errors(&loaded), mesh(&loaded).as_str()), (vec![], "pier.nif"));
 }
