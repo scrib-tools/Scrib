@@ -13,6 +13,9 @@
 //! so the upscaler never sees the drops) and before `Core3dSystems::PostProcess` (bloom, so refracted
 //! highlights bloom; tonemapping), on `post_process_write`. On a view the underwater post splits
 //! (U4a) the drops are masked to the pixels above the waterline (the post's grid or flat line).
+//! Rain on the screen (`screen-rain.md`, [`LENS_RAIN`], off): the host tells the rain at the camera ([`WaterLensSky`]), and the same
+//! pass draws its drops towards the picture's edges.
+//!
 //! A camera with a sub-viewport gets no drops (`post_process_write` would lose the other cameras'
 //! pixels outside it). GPU-timed as `water_lens`; dry and not split, nothing is extracted and the pass is skipped.
 
@@ -23,7 +26,7 @@ use bevy_asset::{load_embedded_asset, Handle};
 use bevy_core_pipeline::schedule::{Core3d, Core3dSystems};
 use bevy_core_pipeline::FullscreenShader;
 use bevy_ecs::prelude::*;
-use bevy_math::Vec4;
+use bevy_math::{Vec3, Vec4};
 use bevy_render::camera::ExtractedCamera;
 use bevy_render::diagnostic::RecordDiagnostics;
 use bevy_render::globals::{GlobalsBuffer, GlobalsUniform};
@@ -38,8 +41,10 @@ use bevy_render::sync_world::RenderEntity;
 use bevy_render::view::{ViewTarget, ViewUniform, ViewUniformOffset, ViewUniforms};
 use bevy_render::{Extract, ExtractSchedule, Render, RenderApp, RenderStartup, RenderSystems};
 use bevy_shader::Shader;
+use bevy_transform::components::GlobalTransform;
 use sf_tunables::{def, Cost, Def, Effect, FeatureSwitch, Group, Lifetime, Scope, Source};
 use sf_water::lens::{LensSettings, LensWetness};
+use sf_water::lens_rain::{LensRainSettings, LensSky};
 
 use crate::medium::{MediumCue, WaterMediumCue};
 use crate::render::UnderwaterBindings;
@@ -57,11 +62,29 @@ pub const WATER_LENS: Def<bool> = def!(bool "water.lens" = true)
 /// lens stays dry and the pass never runs.
 pub const LENS: FeatureSwitch = FeatureSwitch::new(&WATER_LENS).label("Lens droplets").effect(Effect::Skips).cost(&[Cost::Gpu("water_lens")]).at(file!(), line!());
 
+/// `water.lens.rain.enabled`: [`WaterLensSettings::rain`]`.enabled`, rain on the screen (`screen-rain.md`).
+pub const WATER_LENS_RAIN: Def<bool> = def!(bool "water.lens.rain.enabled" = false)
+    .help("In heavy rain drops land on the screen's edges and run down; none under a roof, while aiming or in a fight")
+    .source(Source::Owner("2026-12-25: at the edges, only outside, fading while aiming and fighting (screen-rain.md)"))
+    .scope(Scope::Dev)
+    .lifetime(Lifetime::Live)
+    .group(Group::Water);
+
+/// The feature switch on [`WATER_LENS_RAIN`]. Off: no rain on the lens, and nobody looks for a roof.
+// spec: superfargoth/docs/specs/screen-rain.md
+pub const LENS_RAIN: FeatureSwitch = FeatureSwitch::new(&WATER_LENS_RAIN).label("Rain on the screen").effect(Effect::Skips).cost(&[Cost::Gpu("water_lens")]).at(file!(), line!());
+
+/// The rain at the camera, written by the host (dry by default; [`LensSky::intensity`] 0 indoors).
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct WaterLensSky(pub LensSky);
+
 /// The lens settings (bound live by the host from [`WATER_LENS`] and `sf_water::lens::TUNABLES`).
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct WaterLensSettings {
     /// The wetness rule (switch, drying time, full-wet time, a dip's wetness).
     pub lens: LensSettings,
+    /// The rain's rule and drops (`sf_water::lens_rain::TUNABLES`), its switch [`WATER_LENS_RAIN`].
+    pub rain: LensRainSettings,
     /// Drop cells across the screen height (`sf_water::lens::DENSITY`).
     pub density: u32,
     /// Refraction inside a drop, screen heights (`sf_water::lens::REFRACT`).
@@ -76,6 +99,7 @@ impl Default for WaterLensSettings {
     fn default() -> Self {
         Self {
             lens: LensSettings { enabled: WATER_LENS.default_value(), ..LensSettings::default() },
+            rain: LensRainSettings { enabled: WATER_LENS_RAIN.default_value(), ..LensRainSettings::default() },
             density: sf_water::lens::DENSITY.default_value(),
             refract: sf_water::lens::REFRACT.default_value(),
             blur: sf_water::lens::BLUR.default_value(),
@@ -108,6 +132,8 @@ pub struct LensUniform {
     pub motion: Vec4,
     /// The soft waterline (U4e): (1 = on, band in screen heights, dark stripe 0-1, rim 0-1).
     pub line: Vec4,
+    /// The rain (wet 0-1, how much of the middle stays clear 0-1, a drop's speed in screen heights per s, the film's thinning s).
+    pub rain: Vec4,
 }
 
 impl LensUniform {
@@ -115,10 +141,11 @@ impl LensUniform {
     #[must_use]
     pub fn of(lens: &WaterLens, settings: &WaterLensSettings) -> Option<Self> {
         let wet = lens.wet().clamp(0.0, 1.0);
-        (settings.lens.enabled && wet > 0.0).then(|| {
+        let rain = if settings.rain.enabled { (lens.wetness.rain * settings.rain.strength).clamp(0.0, 1.0) } else { 0.0 };
+        (settings.lens.enabled && (wet > 0.0 || rain > 0.0)).then(|| {
             #[allow(clippy::cast_precision_loss)] // a small count
             let density = settings.density.max(1) as f32;
-            Self { look: Vec4::new(wet, density, settings.refract.max(0.0), settings.blur.max(0.0)), motion: Vec4::new(settings.trail_speed.max(0.0), 0.0, 0.0, 0.0), line: Vec4::ZERO }
+            Self { look: Vec4::new(wet, density, settings.refract.max(0.0), settings.blur.max(0.0)), motion: Vec4::new(settings.trail_speed.max(0.0), 0.0, 0.0, 0.0), line: Vec4::ZERO, rain: Vec4::new(rain, settings.rain.centre_clear.clamp(0.0, 1.0), settings.rain.run_speed.max(0.0), settings.rain.film_s) }
         })
     }
 
@@ -138,13 +165,13 @@ impl LensUniform {
 #[derive(Resource, Default)]
 struct LensClock(Option<f64>);
 
-/// Steps every water camera's lens by the water clock's delta with this frame's `underwater` cues.
-fn update_lens(settings: Res<WaterLensSettings>, frame: Res<WaterFrame>, mut clock: ResMut<LensClock>, mut cues: MessageReader<WaterMediumCue>, mut lenses: Query<(Entity, &mut WaterLens), With<WaterCamera>>) {
+/// Steps every water camera's lens by the water clock's delta with this frame's `underwater` cues and the rain at the camera.
+fn update_lens(settings: Res<WaterLensSettings>, sky: Res<WaterLensSky>, frame: Res<WaterFrame>, mut clock: ResMut<LensClock>, mut cues: MessageReader<WaterMediumCue>, mut lenses: Query<(Entity, &mut WaterLens, Option<&GlobalTransform>), With<WaterCamera>>) {
     #[allow(clippy::cast_possible_truncation)] // a frame's seconds
     let dt = clock.0.map_or(0.0, |last| (frame.time - last).max(0.0) as f32);
     clock.0 = Some(frame.time);
     let cues: Vec<WaterMediumCue> = cues.read().copied().collect();
-    for (camera, mut lens) in &mut lenses {
+    for (camera, mut lens, at) in &mut lenses {
         let cue = cues.iter().rev().find_map(|c| match c.cue {
             MediumCue::Underwater { entered } if c.camera == camera => Some(entered),
             _ => None,
@@ -152,6 +179,7 @@ fn update_lens(settings: Res<WaterLensSettings>, frame: Res<WaterFrame>, mut clo
         let before = lens.wetness;
         let mut next = before;
         next.update(cue, dt, &settings.lens);
+        next.step_rain(&sky.0, at.map_or(Vec3::NEG_Z, |t| t.forward().as_vec3()), dt, &settings.lens, &settings.rain);
         if next != before {
             lens.wetness = next;
         }
@@ -160,6 +188,7 @@ fn update_lens(settings: Res<WaterLensSettings>, frame: Res<WaterFrame>, mut clo
 
 pub(crate) fn build(app: &mut App) {
     app.init_resource::<WaterLensSettings>()
+        .init_resource::<WaterLensSky>()
         .init_resource::<LensClock>()
         .add_systems(PostUpdate, update_lens.after(WaterSystems::Medium).before(WaterSystems::Drive));
     let Some(render_app) = app.get_sub_app_mut(RenderApp) else { return };
@@ -314,7 +343,7 @@ fn prepare(
             uniform.line.x = 0.0;
             (p.no_medium.clone(), p.no_grid.clone())
         };
-        if uniform.look.x <= 0.0 && uniform.line.x <= 0.0 {
+        if uniform.look.x <= 0.0 && uniform.line.x <= 0.0 && uniform.rain.x <= 0.0 {
             commands.entity(entity).remove::<LensBindings>();
             continue;
         }

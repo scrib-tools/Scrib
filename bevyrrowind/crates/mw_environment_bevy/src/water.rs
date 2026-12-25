@@ -52,6 +52,7 @@ pub use sf_water::shafts::TUNABLES as WATER_SHAFTS_LOOK_TUNABLES;
 /// (`water.waterline.*`), for the app's tunables catalog.
 pub use sf_water::TUNABLES as WATER_CORE_TUNABLES;
 pub use sf_water::lens::TUNABLES as WATER_LENS_LOOK_TUNABLES;
+pub use sf_water::lens_rain::TUNABLES as WATER_LENS_RAIN_TUNABLES;
 pub use sf_water::waterline::TUNABLES as WATERLINE_TUNABLES;
 /// The water level map's layout (`water.level_map.*`, M1), read into `sf_water::LevelMapLayout`.
 pub use sf_water::level_map::TUNABLES as WATER_LEVEL_MAP_TUNABLES;
@@ -62,6 +63,7 @@ pub use sf_water::level_map::TUNABLES as WATER_LEVEL_MAP_TUNABLES;
 pub const LANE_TUNABLES: &[(&str, &[&dyn sf_tunables_bevy::sf_tunables::AnyDef])] = &[
     ("sf_water", WATER_CORE_TUNABLES),
     ("sf_water::lens", WATER_LENS_LOOK_TUNABLES),
+    ("sf_water::lens_rain", WATER_LENS_RAIN_TUNABLES),
     ("sf_water::waterline", WATERLINE_TUNABLES),
     ("sf_water::caustics", WATER_CAUSTICS_LOOK_TUNABLES),
     ("sf_water::shafts", WATER_SHAFTS_LOOK_TUNABLES),
@@ -978,6 +980,29 @@ mod tests {
         assert!(!l.lens.enabled);
         assert_eq!((l.lens.duration_s, l.lens.full_after_s, l.lens.min_wet), (2.0, 0.5, 0.25));
         assert_eq!((l.density, l.refract, l.blur, l.trail_speed), (20, 0.01, 0.002, 0.5));
+    }
+
+    /// Rain on the screen: off by default, the switch and every value follow a set live.
+    #[test]
+    fn lens_rain_switch_and_tunables_live() {
+        use sf_water_bevy::WaterLensSettings as L;
+        let mut app = App::new();
+        app.add_plugins(TunablesPlugin).init_resource::<L>();
+        super::bind_lens(&mut app);
+        app.update();
+        assert!(app.world().resource::<FeatureSwitches>().get("water.lens.rain.enabled").is_some());
+        let before = app.world().resource::<L>().rain;
+        assert_eq!(before, L::default().rain);
+        assert!(!before.enabled);
+        app.world_mut().write_message(SetTunable::new("water.lens.rain.enabled", "on", SetBy::Console));
+        for def in super::WATER_LENS_RAIN_TUNABLES {
+            app.world_mut().write_message(SetTunable::new(def.name(), "0.7", SetBy::Console));
+        }
+        app.update();
+        let r = app.world().resource::<L>().rain;
+        assert!(r.enabled);
+        let all = [r.strength, r.from, r.full, r.side_share, r.fill_s, r.busy_fade_s, r.centre_clear, r.run_speed, r.film_s];
+        assert!(all.iter().all(|v| (v - 0.7).abs() < 1e-6), "{all:?}");
     }
 
     /// The passes' cost switches (`water.velocity.depth_test`, `water.targets.render_resolution`): on

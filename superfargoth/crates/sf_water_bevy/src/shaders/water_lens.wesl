@@ -8,6 +8,10 @@
 // On a view the underwater post splits (`drops.motion.y` = 1) drops are kept only where the near-plane
 // point is above the surface (`signed_height` > 0, the post's waterline grid or flat line).
 
+// Rain on the screen (screen-rain.md, `drops.rain.x` > 0): drops of its own beside the dive's. Beads land, sit and dry in time
+// slots; bigger ones hold, let go and run down a bent path, losing water, and leave a film that thins. The middle of the picture
+// stays clear. Twins of `sf_water::lens_rain` `run`, `film`, `edge`.
+
 // The soft waterline (U4e, `drops.line.x` = 1 on such a view) goes under the drops: ported from Sierra
 // Water (https://git.patch.gg/rehan/sierra-water.git at f154e61, MIT, src/waterline.js `glassLine`), with
 // the distance to the line in place of its coverage mask and no light of its own in the rim.
@@ -25,6 +29,8 @@ struct Lens {
     motion: vec4<f32>,
     // The soft waterline (1 = on, band screen heights, dark stripe 0-1, rim 0-1).
     line: vec4<f32>,
+    // The rain on the lens (wet 0-1, how much of the middle stays clear 0-1, a drop's speed screen heights per s, film's thinning s).
+    rain: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> view: View;
@@ -127,6 +133,98 @@ fn running(p: vec2<f32>, height: f32, t: f32, wet: f32, speed: f32) -> vec3<f32>
     return d;
 }
 
+// Twins of `sf_water::lens_rain`'s constants.
+const PERIOD_S: f32 = 10.0; // tunables: const (format: procedural pattern, one event per column and slot)
+const HOLD_MIN_S: f32 = 0.6; // tunables: const (format: procedural pattern shape)
+const HOLD_MAX_S: f32 = 3.0; // tunables: const (format: procedural pattern shape)
+const START_S: f32 = 0.8; // tunables: const (format: procedural pattern shape)
+const START_ROWS: f32 = 0.6; // tunables: const (format: procedural pattern shape)
+const DROP_MIN_R: f32 = 0.1; // tunables: const (format: procedural pattern shape, size set by water.lens.density)
+const DROP_MAX_R: f32 = 0.2; // tunables: const (format: procedural pattern shape, size set by water.lens.density)
+const LOSS: f32 = 0.6; // tunables: const (format: procedural pattern shape)
+const RAIN_SPEED_MIN: f32 = 0.6; // tunables: const (format: procedural pattern shape)
+const RAIN_SPEED_MAX: f32 = 1.4; // tunables: const (format: procedural pattern shape)
+const APPEAR: f32 = 0.15; // tunables: const (format: hash band over which a drop grows in as the lens gets wetter)
+const EDGE_IN: f32 = 0.3; // tunables: const (format: width of the fade towards the clear middle)
+const EDGE_OUT: f32 = 0.1; // tunables: const (format: width of the fade towards the rim)
+// The path's sideways bend, columns, and how fast it winds down the rows.
+const BEND: f32 = 0.08; // tunables: const (format: procedural pattern shape)
+const BEND_WIND: f32 = 1.7; // tunables: const (format: procedural pattern shape)
+// The film's width against its drop's and how much of the frame it covers when fresh.
+const FILM_WIDTH: f32 = 0.6; // tunables: const (format: procedural pattern shape)
+const FILM_COVER: f32 = 0.6; // tunables: const (format: procedural pattern shape)
+
+// The share of drops at `m` = how far out a place lies, 0 the middle, 1 the rim.
+fn rain_edge(m: f32) -> f32 {
+    let clear = drops.rain.y;
+    return select(smoothstep(clear - EDGE_IN, clear + EDGE_OUT, m), 1.0, clear <= 0.0);
+}
+
+// How much of a drop is there: its hash against how wet the lens is, growing in over a band.
+fn rain_there(hash: f32, wet: f32) -> f32 {
+    return saturate((hash - (1.0 - wet)) / APPEAR);
+}
+
+// Drops that stay where they land, at `p` (cell units); each cell has a new one every slot. `size` the picture in cells.
+fn rain_beads(p: vec2<f32>, size: vec2<f32>, t: f32) -> vec3<f32> {
+    let cell = floor(p);
+    let out = abs((cell + 0.5) / size * 2.0 - 1.0);
+    let wet = drops.rain.x * rain_edge(max(out.x, out.y));
+    let u = t / PERIOD_S + hash12(cell + 5.0);
+    let slot = floor(u);
+    let age = (u - slot) * PERIOD_S;
+    let event = cell + vec2(slot * 131.0, slot * 57.0);
+    let life = smoothstep(0.0, 0.15, age) * (1.0 - smoothstep(0.5 * PERIOD_S, PERIOD_S, age));
+    let radius = mix(BEAD_MIN_R, BEAD_MAX_R, hash12(event + 17.0)) * rain_there(hash12(event), wet) * life;
+    if radius <= 0.01 {
+        return vec3(0.0);
+    }
+    return cap((fract(p) - 0.5 - (hash22(event) - 0.5) * BEAD_JITTER) / radius);
+}
+
+// Drops that run, at `p` (cell units); one column in `RUN_SCALE` of a cell has at most one at a time.
+fn rain_runs(p: vec2<f32>, size: vec2<f32>, t: f32) -> vec3<f32> {
+    let q = p * RUN_SCALE;
+    let rows = size.y * RUN_SCALE;
+    let column = floor(q.x);
+    let wet = drops.rain.x * rain_edge(abs((column + 0.5) / (size.x * RUN_SCALE) * 2.0 - 1.0));
+    let u = t / PERIOD_S + hash12(vec2(column, 19.0));
+    let slot = floor(u);
+    let age = (u - slot) * PERIOD_S;
+    let there = rain_there(hash12(vec2(column, slot + 31.0)), wet);
+    if there <= 0.0 {
+        return vec3(0.0);
+    }
+    let big = hash12(vec2(column, slot + 1031.0));
+    let start = hash12(vec2(column, slot + 2063.0)) * START_ROWS * rows;
+    let hold = mix(HOLD_MAX_S, HOLD_MIN_S, big);
+    let speed = drops.rain.z * rows * mix(RAIN_SPEED_MIN, RAIN_SPEED_MAX, big);
+    let running = max(age - hold, 0.0);
+    let way = speed * running * running / (running + START_S);
+    let life = smoothstep(0.0, 0.15, age) * (1.0 - smoothstep(PERIOD_S - 1.0, PERIOD_S, age));
+    let full = mix(DROP_MIN_R, DROP_MAX_R, big) * there * life;
+    let radius = full * max(1.0 - LOSS * way / rows, 0.0);
+    // Sideways room for the drop and its bend inside the column.
+    let room = 1.0 - 2.0 * (DROP_MAX_R + BEND);
+    let x = fract(q.x) - 0.5 - (hash12(vec2(column, slot + 3079.0)) - 0.5) * room - BEND * sin(q.y * BEND_WIND + big * 40.0);
+    let head = start + way;
+    var d = vec3(0.0);
+    if radius > 0.01 {
+        d = cap(vec2(x, (q.y - head) / RUN_STRETCH) / radius);
+    }
+    let down = q.y - start;
+    if down >= 0.0 && q.y <= head && speed > 0.0 {
+        // When the drop passed here, and how wide it was then.
+        let passed = (down + sqrt(down * down + 4.0 * speed * START_S * down)) / (2.0 * speed);
+        let thin = exp(-max(running - passed, 0.0) / max(drops.rain.w, 0.001));
+        let across = x / max(FILM_WIDTH * full * max(1.0 - LOSS * down / rows, 0.0), 0.001);
+        if abs(across) < 1.0 {
+            d = strongest(d, vec3(across * thin, 0.0, FILM_COVER * thin * (1.0 - across * across)));
+        }
+    }
+    return d;
+}
+
 // The near-plane point at viewport `uv` (reverse Z: the near plane is NDC z = 1).
 fn near_point(uv: vec2<f32>) -> vec3<f32> {
     let w = view.world_from_clip * vec4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 1.0, 1.0);
@@ -204,13 +302,21 @@ fn lens(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     }
     let aspect = size.x / max(size.y, 1.0);
     let wet = drops.look.x;
-    if wet <= 0.0 {
+    let rain = drops.rain.x;
+    if wet <= 0.0 && rain <= 0.0 {
         return base;
     }
     let density = drops.look.y;
     // Cell units, square on screen.
     let p = vec2(in.uv.x * aspect, in.uv.y) * density;
-    var d = strongest(beads(p, wet), running(p, density, globals.time, wet, drops.motion.x));
+    var d = vec3(0.0);
+    if wet > 0.0 {
+        d = strongest(beads(p, wet), running(p, density, globals.time, wet, drops.motion.x));
+    }
+    if rain > 0.0 {
+        let cells = vec2(aspect, 1.0) * density;
+        d = strongest(d, strongest(rain_beads(p, cells, globals.time), rain_runs(p, cells, globals.time)));
+    }
     if drops.motion.y > 0.5 && s <= 0.0 {
         d = vec3(0.0);
     }
