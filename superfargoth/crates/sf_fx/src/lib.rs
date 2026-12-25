@@ -18,7 +18,7 @@ mod wade;
 mod water;
 
 pub use budget::{Budget, Load};
-pub use def::{Blend, EffectDef, EmitterDef, Erode, Facing, KIND, Light, MAX_CAPACITY, MAX_COLOR_KEYS, MAX_KEYS, On, Shape, Spawn, register_kinds};
+pub use def::{Blend, EffectDef, EmitterDef, Erode, Facing, Flipbook, KIND, Light, MAX_CAPACITY, MAX_COLOR_KEYS, MAX_KEYS, On, Shape, Spawn, Sway, register_kinds};
 pub use emission::Emission;
 pub use library::Library;
 #[cfg(feature = "bevy")]

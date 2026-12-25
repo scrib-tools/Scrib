@@ -52,6 +52,12 @@ pub const DRAW_FADE: Def<f32> = def!(float "scatter.draw.fade" = 0.15)
     .source(Source::Guess)
     .lifetime(Lifetime::Live);
 
+// spec: none (the same picture for less: how the plants are drawn, not what)
+pub const BATCHED: Def<bool> = def!(bool "scatter.batched" = false)
+    .help("Plants without a model of their own: one draw for each kind and cell instead of an entity for each plant. Loads faster; the picture is meant to be the same")
+    .source(Source::Guess)
+    .lifetime(Lifetime::Live);
+
 pub const SETTLE_S: Def<f32> = def!(float "scatter.settle_s" = 0.4)
     .range(0.0, 5.0)
     .unit(Unit::Seconds)
@@ -69,5 +75,6 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &DRAW_UNDERSTOREY,
     &DRAW_GROUND,
     &DRAW_FADE,
+    &BATCHED,
     &SETTLE_S,
 ];

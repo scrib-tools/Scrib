@@ -1,0 +1,17 @@
+<!DOCTYPE html><html lang="en"><meta charset="utf-8"><title>When somebody is shoved</title>
+<style>body{font:17px/1.5 system-ui;max-width:46em;margin:2em auto;padding:0 1em;color:#222;background:#fbfaf7}section{border:1px solid #ccc;border-radius:8px;padding:.2em 1em;margin:1em 0}.pick{border:2px solid #2a6}canvas{width:100%;background:#eee;border-radius:6px}button{font:inherit;margin:.3em}</style>
+<h1>When somebody is shoved</h1>
+<p>Today a person who is hit by something either twitches or drops. In between there is nothing. New: people take steps to catch themselves, and fall when the push is too strong. Downhill they fall sooner.</p>
+<p>Try it (a sketch, not the game): <br><span id="b"></span></p><canvas id="c" width="800" height="200"></canvas>
+<section class="pick"><h2>A. Steady (recommended)</h2><p>A shove costs one or two quick steps. Only a real blow puts someone down. Fights keep their rhythm. Risk: light pushes may look small.</p></section>
+<section><h2>B. Loose</h2><p>Long stumbles of up to six steps, people fall more often. Funnier and more physical. Risk: in a fight you wait for people to find their feet.</p></section>
+<section><h2>C. Heavy</h2><p>Nobody steps, the upper body gives way, hard blows still knock down. Closest to today. Risk: a shove means little.</p></section>
+<h2>How others do it</h2><ul>
+<li>GTA V: the body steps to where its balance is going, and gives up after a number of steps or when it leans too far. <a href="https://gist.github.com/alexguirre/915f90002f44622e09dc5c793c18b3ef">Its balance settings</a></li>
+<li>Overgrowth: being hit is a state of its own; whoever is down stays down for at least a second and gets up only once at rest. <a href="https://github.com/WolfireGames/overgrowth/blob/main/Data/Scripts/aschar.as">The makers' code</a></li></ul>
+<p>Only these two could be opened; the pages on other games were blocked.</p>
+<p>Cost: next to nothing for people who stand; a few numbers for each one who stumbles. Not measured yet.</p>
+<h2>Questions</h2><ol><li>A, B or C?</li><li>Should you be shoved off your feet too, or only other people?</li></ol>
+<script>const S={A:[.7,.25,4],B:[.6,.28,6],C:[0,.25,0]},x=c.getContext("2d");let t;
+for(const o in S)for(const[n,v]of[["shove",1],["hard blow",1.7],["very hard",2.4]]){const e=document.createElement("button");e.textContent=o+": "+n;e.onclick=()=>go(S[o],v);b.append(e)}
+function go([L,T,M],v){cancelAnimationFrame(t);let w=3.15,p=v/w,q=0,f=0,k=0,n=0,down=p>.12&&(!L?v>1.7:p>L/(Math.exp(w*T)-1)),a=0;(function r(){const d=1/60;let s=Math.abs(p)>.12&&L;p+=w*(p-Math.min(p,.12))*d*(L?1:0);q+=w*(p-q)*d;if(s){k+=d;if(k>=T){k=0;n++;let m=Math.min(L,p);f+=m;p-=m;q-=m;if(n>=M&&p>.12)down=1}}if(down)a=Math.min(1.5,a+.05);x.clearRect(0,0,800,200);const X=150+(f+(down?0:0))*180;x.lineWidth=8;x.lineCap="round";x.strokeStyle="#357";x.beginPath();x.moveTo(X,185);const h=Math.max(a,Math.min(.5,q*.9));x.lineTo(X+Math.sin(h)*130,185-Math.cos(h)*130);x.stroke();x.fillText(down?"falls":n+" steps",20,20);t=requestAnimationFrame(r)})()}</script></html>

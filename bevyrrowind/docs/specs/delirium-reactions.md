@@ -66,7 +66,7 @@ The rules compute the push like damage, per landed contact; the framework only c
 - `mv × charge`: the move row's motion value and the swing's strength (sheet data: heavies push more);
 - `weapon`: `ModernParams::poise_mult` (weight against the reference weight ^ exponent, swing type, blunt): the weapon's own data;
   1 until attack stats are wired (C3: no gameplay equipment source yet, `mw_player_bevy::defense` "Not yet");
-- `attacker`: `(Strength / ref)^str_exp × skill_term^skill_exp` (the damage formula's weapon skill term; 1 until C3);
+- `attacker`: `(Strength / ref)^str_exp × skill^skill_exp` (`skill`: the hit chance's attack term over an average one's, 81.25);
 - `footing` (defender): `(Agility / ref)^agi_exp × (tired + (1 - tired) × stamina share)`, at least 0.1. Agility and low reserves
   are Delirium's own inputs for a weak reaction (`nm::balance_set(agility, health, ..)`, `weapon_set(w, agility)`).
 
