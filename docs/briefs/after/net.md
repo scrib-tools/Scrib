@@ -34,6 +34,8 @@ Play together, Let others join; the second copy: Join a game. On one computer gi
    Walls do not hide it (as in Luanti, Veloren, Xonotic): right? Two names in one line cover each other.
 5. **Who swims** (BG-586 (a)): `Pose` and `Seen` say it (`swims`), `PROTOCOL` is 2, the level `pool` has a second start. **On `claude/after-net-spike` only, not in `claude/after`**: it came after the
    last cut. Try it: both commands above with the word `pool` at the end; let one swim. **Look for:** does the other one swim, not fall, at the top and under water?
+   Ran, 25 December 21:53: `sf_net` (28) and `sf_net_bevy` (8) whole, `sf_sample` `net::` (10) and `pool::` (9), clippy with the feature. Not run: CI, `cargo hakari` (`sf_controller` is now a normal
+   dependency of `sf_net_bevy`), the two windows. Merges clean with `claude/after` a4edcdfbe or later: merging it is the next step.
 Next, each its own commit:
 6. The owner's look at two walking together; `net.*` by eye. BG-586 (b). N3: replay instead of shift. N4: hits, creatures.
 
