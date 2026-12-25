@@ -143,7 +143,8 @@ fn one_who_fell_off_climbs_back_aboard_by_the_ladder_on_either_side() {
         let key = if side > 0.0 { KeyCode::KeyA } else { KeyCode::KeyD };
         assert!(run.until(&[key], 240, |r| r.prompt() == Some(("E", "Climb Ladder"))), "no ladder in reach from {}, but {:?}", run.on_ship(), run.prompt());
         run.tap(KeyCode::KeyE);
-        run.frames(40);
+        // Longer than the glide onto it: a claim does not end because the ship moves.
+        run.frames(120);
         assert!(run.app.world().get::<Carried>(run.player).is_some(), "on the ladder");
         run.until(&[KeyCode::KeyW], 900, |r| r.app.world().get::<Carried>(r.player).is_none());
         run.frames(120);

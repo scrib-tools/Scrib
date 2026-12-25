@@ -25,7 +25,7 @@ use sf_interaction_bevy::held::HeldUses;
 use sf_interaction_bevy::rules::InteractionObjectStates;
 use sf_interaction_bevy::sf_interaction::data::ObjectFacts;
 use sf_interaction_bevy::sf_interaction::{Frame, InvalidReason, TagId};
-use sf_interaction_bevy::{IndexChange, InteractionData, InteractionDefs, InteractionSystems, InteractionUser, Resolved};
+use sf_interaction_bevy::{IndexChange, InteractionData, InteractionDefs, InteractionFrames, InteractionSystems, InteractionUser, Resolved};
 use sf_physics_bevy::{Physics, PhysicsBody};
 use sf_records::RecordId;
 use sf_ship::{Control, ShipDef};
@@ -81,6 +81,7 @@ fn berth(
     physics: Res<Physics>,
     defs: Res<InteractionDefs>,
     mut data: ResMut<InteractionData>,
+    mut frames: ResMut<InteractionFrames>,
     mut index: MessageWriter<IndexChange>,
 ) {
     let generation = data.generation();
@@ -95,6 +96,8 @@ fn berth(
                 Some((by, at)) if *by == generation && defs.get(placement).is_some() => {
                     if *at != object {
                         *at = object;
+                        // Whoever holds it, or hangs on its ladder, rides along: its way counts from here.
+                        frames.reanchor(placement, object);
                         index.write(IndexChange::Move { placement, object });
                     }
                 }
