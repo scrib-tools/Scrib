@@ -22,8 +22,11 @@ The order by masters and the names of missing masters were there already (`decla
 - The words of `NotUsed` and of an archive's errors are English in the code, like the other reasons of `sf_mods`; not Fluent.
 - A zip that is still being copied in is refused and read again at the next change of the folder.
 
-**Tested** (25 December, on a merge with `claude/after`): clippy of `sf_mods`, `mw_mods`, `sf_ui_screens`, `mw_boot_bevy`; all tests of `sf_mods` (48) and `mw_mods` (35), the start
-page's of `sf_ui_screens` (33), the setup's of `mw_boot_bevy`. All with made-up mods. **Not tested:** a real download, the real game, Windows, CI.
+**Tested** (25 December, second run, on a merge with `claude/after`): clippy of `sf_mods`, `mw_mods`, `mw_records`, `sf_ui_screens`, `mw_boot_bevy`; all tests of `sf_mods`,
+`mw_mods`, `mw_records`; the start page's of `sf_ui_screens`; all of `mw_boot_bevy`. Mods made up, three real `.omwaddon` files of OpenMW's example suite read.
+**Not tested:** a download from Nexus in this code, the running game, Windows, CI.
+**Red, not from here:** six `ui_theme::sizes_tests::*_small*` of `mw_boot_bevy`: the page "creation shape" (character creator, lane of `claude/after-human-creator`): a row's value
+is squeezed ("The weathered lantern ..." by 24 px at 100 %, "A tall one" by 3 px at 150 % on 1280x720).
 To build on a cloud machine: `apt-get update`, then `libwayland-dev libasound2-dev libudev-dev libxkbcommon-dev`.
 Seen on the way, not ours: `design-census --check` named `move.freerun.enabled` and `mw.combat.classic.hit_roll.enabled` without a spec.
 
