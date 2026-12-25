@@ -20,7 +20,7 @@ step goes backwards in the data and is refused; the player stops in 12 cm, too s
 `tests_avatar` 22, all pass; clippy `--all-targets` of these, `sf_anim_bevy`, `mw_anim`, `mw_bake`, `mw_walkers_bevy` clean; `check -p bevyrrowind`; censuses, catalog, wiki refs.
 7c0988c94 (older): `mw_bake` `anim` 7 of 8; `the_climb_and_use_slots_cook_from_the_bundled_pack` fails where `UAL1_RM.glb` is only an LFS pointer.
 Before the merges: `sf_anim_graph` with `bake` 180 (3 ignored), `mw_walkers_bevy` `foot_steps_tests` 3.
-**Not run:** `mw_devtools_bevy`, `mw_exterior_bevy` `foot_steps_tests` (its panel row list was changed), CI.
+d7470e02b and the panel fix after it: `mw_exterior_bevy` `foot_steps_tests` 3 (the one over real bodies skips), `mw_devtools_bevy` `tunables` 13. **Not run:** the rest of both, CI.
 
 ## What is next
 1. The owner's look, then the cost in the running game (`ab anim.steps.on true,false`, the same for `start_phase` and `clip_parts`).
