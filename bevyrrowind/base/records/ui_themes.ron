@@ -6,7 +6,7 @@
   define(kind: "ui.theme", id: "morrowind", value: (
     name: "theme-morrowind", stylesheet: "ui/themes/morrowind/theme.css", fonts: { "body": ["Mystic Cards"] }, shows_focus: true,
   )),
-  // The game's look (superfargoth/docs/specs/ui-style.md). No small picture enlarged: plates, thin lines and drawn pages. `sheets`
+  // Black, white and thin lines (superfargoth/docs/specs/ui-style.md). No small picture enlarged: plates, thin lines and drawn pages. `sheets`
   // come after `stylesheet`, in this order: the shared parts, then one file per screen.
   define(kind: "ui.theme", id: "quiet", value: (
     name: "theme-quiet", stylesheet: "ui/themes/quiet/theme.css", based_on: "morrowind", shows_focus: true, styles_loading: true,
@@ -26,4 +26,13 @@
       "ui/themes/quiet/hud.css",
     ],
   )),
+  // The game's look: `quiet` in Morrowind's colours and frames (bevyrrowind/docs/specs/ui-golden.md). The last sheet is
+  // the frame set in use, made at start from its pieces.
+  define(kind: "ui.theme", id: "golden", value: (
+    name: "theme-golden", stylesheet: "ui/themes/golden/theme.css", based_on: "quiet", shows_focus: true, styles_loading: true,
+    sheets: ["ui/themes/golden/frames/{frames}.css"],
+  )),
+  // A frame set (`ui.frames`, ui-golden.md "Frame sets"): a folder with pieces under the original's names. One more is a folder and a record, here or in a mod.
+  // The highest `prefer` is the default. `strip: true`: the chosen line is the set's `menu_head_block` with its `_middle`, else plain gold.
+  define(kind: "ui.frames", id: "original", value: (name: "frames-original", folder: "textures")),
 ]

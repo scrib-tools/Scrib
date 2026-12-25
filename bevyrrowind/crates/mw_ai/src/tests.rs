@@ -1022,3 +1022,59 @@ fn an_actor_turned_on_its_post_turns_back() {
         assert_eq!(facing(&mut driver, off, 1.0), None);
     }
 }
+
+/// Two of the same mind, one resting through its idles, one with the full step every tick: the same outputs, choices and
+/// counts each tick, so the same idles end on the same ticks. For a wanderer, and for one on post that something turns away.
+#[test]
+fn resting_through_an_idle_changes_nothing() {
+    use sf_ai::{ExecConfig, ExecContext, NavCommand, NavMoveState};
+    use sf_world::{Location, WorldspaceId};
+
+    let graph = interior(&lattice(5, 128));
+    let home = graph.position(12);
+    let cfg = ExecConfig::default();
+    let (yard, hall) = (WorldspaceId::new("yard"), WorldspaceId::new("hall"));
+    for on_post in [false, true] {
+        let wander = Wander { idle_chances: [40, 40, 40, 40, 0, 0, 0, 0], ..no_idles(if on_post { 0.0 } else { 400.0 }) };
+        let mut planner = WanderPlanner::new(wander, home);
+        planner.facing = on_post.then_some(0.0);
+        planner.idle_seconds = [2.3; 8];
+        let mut full = WanderDriver::with_vocab(planner, 2.0, 42, yard.clone(), wander_library());
+        let mut rests = full.clone();
+        let (mut nav, mut walked, mut turned) = (NavMoveState::Idle, 0, 0);
+        let (mut rested, mut stood) = (0_u64, 0_u64);
+        for tick in 0..12_000 {
+            // Now and then somebody turns it for a while, or it is somewhere else.
+            let yaw = if tick % 700 < 40 { 1.0 } else { 0.0 };
+            let ws = if tick % 1000 < 500 { &yard } else { &hall };
+            let ctx = ExecContext { location: Location::new(ws.clone(), home), yaw, dt: 1.0 / 60.0, nav, decide: tick % 9 == 0 };
+            let want = full.step_htn(Some(&graph), &ctx, &cfg, None);
+            let got = if let Some(out) = rests.step_rest(ws, home, yaw, ctx.dt, &cfg) {
+                rested += 1;
+                out
+            } else {
+                rests.step_htn(Some(&graph), &ctx, &cfg, None)
+            };
+            assert_eq!(got, want, "tick {tick}");
+            assert_eq!(format!("{:?}", rests.runner()), format!("{:?}", full.runner()), "tick {tick}");
+            let mind = |d: &WanderDriver| (d.state().clone(), d.arrival_count(), d.stuck_count(), d.current_goal(), d.abandoned(), d.is_walking());
+            assert_eq!(mind(&rests), mind(&full), "tick {tick}");
+            stood += u64::from(want.nav == NavCommand::Stop && want.operator.is_some());
+            turned += i32::from(on_post && want.facing == Some(0.0));
+            // A walk arrives, one in three fails.
+            nav = if matches!(want.nav, NavCommand::MoveTo { .. }) {
+                walked += 1;
+                match walked % 300 {
+                    100 | 200 => NavMoveState::Arrived,
+                    0 => NavMoveState::Failed,
+                    _ => NavMoveState::Following,
+                }
+            } else {
+                NavMoveState::Idle
+            };
+        }
+        assert!(rested * 10 > stood * 9 && rested > 3000, "{rested} of {stood} standing ticks rested");
+        assert_eq!(rests.planner_steps() + rested, full.planner_steps(), "each tick steps one or the other");
+        assert!(if on_post { turned > 300 } else { full.arrival_count() > 3 && full.stuck_count() > 0 }, "{turned} {}", full.arrival_count());
+    }
+}

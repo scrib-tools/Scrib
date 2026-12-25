@@ -75,6 +75,10 @@ pub struct GraphAsset {
 pub struct ParamSpec {
     pub name: String,
     pub kind: ParamKind,
+    /// The live switch (a yes-or-no tunable, by name) this `Bool` follows, instead of the host: a graph plays another set of
+    /// clips, or drops a layer, for every character while the switch is on (`sf_anim_bevy` `param_switch.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub switch: Option<String>,
 }
 
 /// A parameter type and its default.
@@ -505,6 +509,10 @@ pub struct TransitionSpec {
     /// Whether the target state's `enter` conditions apply.
     #[serde(default = "yes", skip_serializing_if = "is_yes")]
     pub enter: bool,
+    /// Where in their cycle (0-1) the target's looping players begin, in place of their own start: the point the state left ends
+    /// on, so a clip's way in goes over into its loop ([`crate::instance`]'s `parts`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<f32>,
     /// Whether a group's rule, or one from any state (`"*"`), also takes a state to itself, from its start.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub restart: bool,
@@ -527,6 +535,11 @@ pub enum ConditionSpec {
     Event(String),
     /// Normalized time in the current cycle is at least this.
     PhaseAtLeast(f32),
+    /// Normalized time in the current cycle is at most the second number from the first, the short way round.
+    PhaseNear(f32, f32),
+    /// The target state plays one distance-matched clip, and the way its distance says fits it: it lies on the clip's curve,
+    /// within this first share of the clip's moving time, and the body goes the way the clip's root goes.
+    WayFits(f32),
     /// At most this many seconds left (non-looping players; UE's automatic rule).
     TimeLeft(f32),
     /// A non-looping player reached its end.

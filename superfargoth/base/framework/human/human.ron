@@ -1,0 +1,18 @@
+// How the ready-made human is drawn (docs/specs/parametric-human.md, "The figure"). One more expression or surface is one more row.
+(
+    // The expressions that can move while the person is shown, by the name of the model's shape or mix. Each costs memory and time for
+    // every point of the part it moves; all the others are summed into the person once. A name the model does not have is said in the log.
+    live: ["mouth_open"],
+    // Colour (linear red, green, blue) and roughness (0 a mirror, 1 dull) of a surface of the model. Guesses until skin has textures.
+    // `light`: how it answers to light while `character.looks.enabled` is on, a name of looks.ron. `hidden`: not drawn.
+    surfaces: [
+        ("skin", (color: (0.55, 0.36, 0.27), roughness: 0.55, light: Some("skin"))),
+        // An eye is two surfaces, one inside the other; the look draws iris and pupil on the outer one.
+        ("left_eye_exterior", (color: (0.72, 0.66, 0.62), roughness: 0.1, light: Some("eye-brown"))),
+        ("right_eye_exterior", (color: (0.72, 0.66, 0.62), roughness: 0.1, light: Some("eye-brown"))),
+        ("left_eye_interior", (color: (0.72, 0.66, 0.62), roughness: 0.5, hidden: true)),
+        ("right_eye_interior", (color: (0.72, 0.66, 0.62), roughness: 0.5, hidden: true)),
+    ],
+    // Any surface not named above.
+    other: (color: (0.60, 0.58, 0.55), roughness: 0.5),
+)

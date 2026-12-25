@@ -15,5 +15,10 @@ sf_level.workspace = true
 sf_tunables.workspace = true
 sf_water = { path = "../sf_water", version = "0.1.0" }
 
+[dev-dependencies]
+# The sea around the square as the water query answers it.
+sf_coords.workspace = true
+sf_world.workspace = true
+
 [lints]
 workspace = true

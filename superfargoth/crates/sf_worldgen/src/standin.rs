@@ -4,6 +4,10 @@
 //!
 //! The mesh is a unit one in the engine frame (Y up, base at the origin): height 1, crown radius 1, so an instance
 //! scales it by (crown radius, height, crown radius).
+//!
+//! **Houses** ([`Shape::Gable`], [`Shape::Block`]; [`crate::buildings`]): the unit house is 1 long (X, along the ridge),
+//! 1 across (Z) and 1 high, its walls [`FOUNDATION`] deep under the base so it stands on a slope; `trunk_color` is the
+//! walls', `color` the roof's, `crown_from` the eaves. All of it is solid.
 
 use serde::{Deserialize, Serialize};
 
@@ -17,6 +21,9 @@ pub const PREFIX: &str = "standin/";
 /// How far the trunk reaches under the base, share of the height: no gap on a slope.
 // tunables: const (geometry of a stand-in mesh)
 const FOOT: f32 = 0.05;
+/// How far a house's walls reach under its base, share of its height.
+// tunables: const (geometry of a stand-in mesh)
+const FOUNDATION: f32 = 1.0;
 /// Sides of a trunk and of a crown.
 // tunables: const (tessellation of a stand-in mesh)
 const SIDES: [usize; 2] = [6, 9];
@@ -35,6 +42,19 @@ pub enum Shape {
     Ellipsoid,
     /// Blades leaning out from the base.
     Tuft,
+    /// A house under a ridge.
+    Gable,
+    /// A house under a flat roof.
+    Block,
+    /// A beam or board: no foundation, closed below.
+    Box,
+}
+
+impl Shape {
+    #[must_use]
+    pub fn is_house(self) -> bool {
+        matches!(self, Self::Gable | Self::Block | Self::Box)
+    }
 }
 
 /// The `look` table of a species row.
@@ -135,9 +155,45 @@ impl StandinMesh {
     }
 }
 
-/// The trunk alone (what a body walks into); `None` without one.
+/// A house: four walls and a roof (closed below by nothing: its foot lies in the ground).
+fn house(look: &StandinLook) -> StandinMesh {
+    let mut m = StandinMesh::default();
+    let beam = look.shape == Shape::Box;
+    let (h, foot) = (0.5, if beam { 0.0 } else { -FOUNDATION });
+    let ridge = look.shape == Shape::Gable;
+    let eaves = if ridge { look.crown_from } else { 1.0 };
+    for side in [-1.0f32, 1.0] {
+        let z = side * h;
+        // Along the ridge.
+        m.tri([[-h, foot, z], [h, foot, z], [h, eaves, z]], [0.0, 0.0, side], look.trunk_color);
+        m.tri([[-h, foot, z], [h, eaves, z], [-h, eaves, z]], [0.0, 0.0, side], look.trunk_color);
+        // The gable ends.
+        let x = side * h;
+        m.tri([[x, foot, -h], [x, foot, h], [x, eaves, h]], [side, 0.0, 0.0], look.trunk_color);
+        m.tri([[x, foot, -h], [x, eaves, h], [x, eaves, -h]], [side, 0.0, 0.0], look.trunk_color);
+        if ridge {
+            m.tri([[x, eaves, -h], [x, eaves, h], [x, 1.0, 0.0]], [side, 0.0, 0.0], look.trunk_color);
+            m.tri([[-h, eaves, z], [h, eaves, z], [h, 1.0, 0.0]], [0.0, 1.0, side], look.color);
+            m.tri([[-h, eaves, z], [h, 1.0, 0.0], [-h, 1.0, 0.0]], [0.0, 1.0, side], look.color);
+        }
+    }
+    if !ridge {
+        m.tri([[-h, 1.0, -h], [h, 1.0, -h], [h, 1.0, h]], [0.0, 1.0, 0.0], look.color);
+        m.tri([[-h, 1.0, -h], [h, 1.0, h], [-h, 1.0, h]], [0.0, 1.0, 0.0], look.color);
+    }
+    if beam {
+        m.tri([[-h, foot, -h], [h, foot, -h], [h, foot, h]], [0.0, -1.0, 0.0], look.trunk_color);
+        m.tri([[-h, foot, -h], [h, foot, h], [-h, foot, h]], [0.0, -1.0, 0.0], look.trunk_color);
+    }
+    m
+}
+
+/// The part a body walks into: a plant's trunk, a whole house; `None` for a plant without a trunk.
 #[must_use]
 pub fn trunk(look: &StandinLook) -> Option<StandinMesh> {
+    if look.shape.is_house() {
+        return Some(house(look));
+    }
     let mut m = StandinMesh::default();
     let top = look.crown_from.midpoint(1.0);
     m.lathe(&[[look.trunk, -FOOT], [look.trunk, top], [0.0, top + FOOT * 0.5]], SIDES[0], look.trunk_color);
@@ -147,6 +203,9 @@ pub fn trunk(look: &StandinLook) -> Option<StandinMesh> {
 /// The whole stand-in.
 #[must_use]
 pub fn mesh(look: &StandinLook) -> StandinMesh {
+    if look.shape.is_house() {
+        return house(look);
+    }
     let mut m = trunk(look).unwrap_or_default();
     let from = look.crown_from;
     match look.shape {
@@ -170,6 +229,7 @@ pub fn mesh(look: &StandinLook) -> StandinMesh {
                 m.tri([foot[0], foot[1], tip], [c, -1.0, s], look.color);
             }
         }
+        Shape::Gable | Shape::Block | Shape::Box => {}
     }
     m
 }
@@ -196,5 +256,27 @@ mod tests {
             assert!(t.positions.iter().zip(&t.normals).all(|(p, n)| p[0] * n[0] + p[2] * n[2] >= -1e-6));
         }
         assert!(trunk(&StandinLook::of_layer(Layer::Ground)).is_none());
+    }
+
+    #[test]
+    fn a_unit_beam_is_a_closed_box_on_its_base() {
+        let m = mesh(&StandinLook { shape: Shape::Box, crown_from: 0.0, ..StandinLook::of_layer(Layer::Canopy) });
+        assert_eq!(m.indices.len(), 3 * 12);
+        assert!(m.positions.iter().all(|p| [p[0], p[1] - 0.5, p[2]].iter().all(|c| (c.abs() - 0.5).abs() < 1e-6)));
+        assert!(m.positions.iter().zip(&m.normals).all(|(p, n)| p[0] * n[0] + (p[1] - 0.5) * n[1] + p[2] * n[2] > 0.0));
+    }
+
+    #[test]
+    fn a_unit_house_is_one_long_wide_and_high_and_faces_out() {
+        for (shape, triangles) in [(Shape::Gable, 14), (Shape::Block, 10)] {
+            let look = StandinLook { shape, crown_from: 0.6, ..StandinLook::of_layer(Layer::Canopy) };
+            let m = mesh(&look);
+            assert_eq!(m.indices.len(), 3 * triangles);
+            assert_eq!(trunk(&look).as_ref(), Some(&m));
+            for (p, n) in m.positions.iter().zip(&m.normals) {
+                assert!(p[0].abs() <= 0.5 && p[2].abs() <= 0.5 && (-FOUNDATION..=1.0).contains(&p[1]));
+                assert!(n[1] > 0.0 || p[0] * n[0] + p[2] * n[2] > 0.0, "{shape:?} {p:?} {n:?}");
+            }
+        }
     }
 }

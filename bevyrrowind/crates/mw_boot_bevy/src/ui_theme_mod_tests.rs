@@ -114,6 +114,27 @@ pub(super) fn choices(app: &App, key: &str) -> Vec<(String, String)> {
     options.clone()
 }
 
+/// A mod's frame set is a folder and a record: in the list, the default as it asks to be, and the player's pick changes the sheet at once.
+#[test]
+fn a_mods_frame_set_is_offered_and_picked() {
+    let dir = tempfile::tempdir().unwrap();
+    let toml = "id = \"drift\"\nname = \"Drift\"\nversion = \"1.0.0\"\ndescription = \"test\"\n[content]\nassets = [\"assets\"]\nrecords = [\"records/look.ron\"]\n";
+    let row = r#"[define(kind: "ui.frames", id: "driftwood", value: (name: "Driftwood", folder: "ui/drift", prefer: 1))]"#;
+    let mut loaded = with_a_mod(dir.path(), "drift", &[("mod.toml", toml.as_bytes()), ("assets/records/look.ron", row.as_bytes())]);
+    loaded.vfs = Arc::new(crate::ui_frames::mount(loaded.vfs.with_top_layer(Arc::new(MemSource::new("none"))), &crate::ui_frames::sets(&loaded.records)));
+    let mut app = app(&loaded, Some("golden"));
+    let key = "ui.frames.active";
+    let ids: Vec<_> = choices(&app, key).into_iter().map(|(id, _)| id).collect();
+    assert_eq!(ids, ["default", "original", "driftwood"]);
+    assert!(css(&app).contains("golden/frames/driftwood.css"), "{}", css(&app));
+    let mut tunables = app.world_mut().resource_mut::<Tunables>();
+    let id = tunables.id(key).unwrap();
+    tunables.set_noted(id, Value::Str("original".into()), SetBy::User, None).unwrap();
+    app.update();
+    app.update();
+    assert!(css(&app).contains("golden/frames/original.css") && !css(&app).contains("driftwood"), "{}", css(&app));
+}
+
 #[test]
 fn a_mods_theme_is_offered_picked_and_left_again() {
     let dir = tempfile::tempdir().unwrap();
@@ -121,7 +142,7 @@ fn a_mods_theme_is_offered_picked_and_left_again() {
     let mut app = app(&loaded, Some("morrowind"));
     let ids: Vec<_> = choices(&app, KEY);
     let pair = |id: &str, label: &str| (id.to_owned(), label.to_owned());
-    assert_eq!(ids, [pair("morrowind", "Theme morrowind"), pair("quiet", "Theme quiet"), pair("dusk", "Dusk at sea"), pair("bare", "Bare look")]);
+    assert_eq!(ids, [pair("morrowind", "Theme morrowind"), pair("quiet", "Theme quiet"), pair("golden", "Theme golden"), pair("dusk", "Dusk at sea"), pair("bare", "Bare look")]);
 
     // The old look: one theme sheet, no ring of the framework's.
     let own = "@import url(\"sf_ui_content://ui/themes/morrowind/theme.css\") layer(theme);\n";
@@ -151,8 +172,19 @@ fn a_mods_theme_is_offered_picked_and_left_again() {
 fn a_theme_that_is_gone_shows_the_games_own_and_stays_chosen() {
     let dir = tempfile::tempdir().unwrap();
     let app = app(&with_the_mod(dir.path()), Some("gone"));
-    assert_eq!(app.world().resource::<UiSettings>().theme.as_str(), "quiet");
+    assert_eq!(app.world().resource::<UiSettings>().theme.as_str(), "golden");
     let store = &app.world().resource::<UiSettingsStore>().0;
     assert_eq!(store.get(KEY), Some(&SettingValue::Text("gone".into())));
     assert_eq!(choices(&app, KEY).last().unwrap(), &("gone".to_owned(), "gone (not installed)".to_owned()));
+}
+
+/// What the base's record files hold, a game that starts can read too: a kind registered for the base alone is lost in play, with only a line in the log.
+#[test]
+fn a_loaded_game_knows_every_kind_of_the_base() {
+    let dir = tempfile::tempdir().unwrap();
+    let loaded = with_the_mod(dir.path());
+    let base = mw_mods::base_record_db();
+    let known = loaded.records.kind_names();
+    let lost: Vec<_> = base.kind_names().into_iter().filter(|kind| !known.contains(kind)).collect();
+    assert!(lost.is_empty(), "{lost:?}");
 }

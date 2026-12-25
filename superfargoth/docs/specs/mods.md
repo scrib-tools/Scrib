@@ -13,6 +13,8 @@ patch files and field-level conflicts), `sf_bake` (profile fingerprint), `sf_scr
 > Read next: "Pipeline (startup)" for load order; "Validation and conflict reports"; "Hot reload"; "Bake cache interaction"; "As built (A1)".
 <!-- /agent-summary -->
 
+Downloads (archives, parts to choose from, what is not used): [mod-install.md](mod-install.md).
+
 ## Goal
 
 ARCHITECTURE §6: **everything is a mod**, freely combining asset overrides, record patches, Luau
@@ -224,6 +226,13 @@ its builtin mod mounts like any other mod's; nothing is compiled in.
 - **Order between folders** is the order of the entries: framework defaults first, then the game's.
 
 First user and build plan: `bevyrrowind/docs/specs/base-content.md`.
+
+## A modern model over an old one (built 2026-12-25)
+
+A `.glb` at the path of an old model takes its place by load order, as a `.png` does a `.dds`'s (`Vfs::resolve_preferring`,
+`Vfs::replacements`). The product keeps the old path as its subject, so nothing that names the model changes; the mesh steps read the
+new file (`sf_model::steps::ModelSwaps`), the steps with rules for the old format (collision, attach points) the old one. A model
+that moves keeps its own shape (`Model::moves`). Which formats replace which is the adapter's list.
 
 ## Bake cache interaction
 

@@ -160,6 +160,12 @@ pub const MOVING_RECORDS: &str = "weather/moving.ron";
 /// VFS path of the made-up climates that test levels draw (`levels/<name>.climates.ron`); no region of the game has one.
 pub const LEVEL_CLIMATES: &str = "weather/level-climates.ron";
 
+/// VFS path of the climates of generated worlds; no region of the game has one.
+pub const WORLD_CLIMATES: &str = "weather/world-climates.ron";
+
+/// VFS path of the list that gives each climate class of a generated world its climate (`sf_weather::ClassClimates`).
+pub const WORLD_CLASSES: &str = "weather/world-classes.ron";
+
 /// The preset record id of a preset name, `mw_weather/<name>` (lowercase), Morrowind's or an extra.
 pub fn preset_id_of(name: &str) -> RecordId {
     RecordId::new(&format!("mw_weather/{name}"))
@@ -172,6 +178,15 @@ pub fn preset_names() -> impl Iterator<Item = (&'static str, RecordId)> {
         .into_iter()
         .map(|t| (t.name(), t.preset_id()))
         .chain(EXTRA_PRESETS.iter().map(|(name, _)| (*name, preset_id_of(name))))
+}
+
+/// The original weather a preset stands for: one of Morrowind's ten, or the base of an extra one (Windy: Cloudy,
+/// [`EXTRA_PRESETS`]). `None` for a mod's.
+pub fn type_of_preset(id: &RecordId) -> Option<WeatherType> {
+    WeatherType::ALL
+        .into_iter()
+        .find(|ty| ty.preset_id() == *id)
+        .or_else(|| EXTRA_PRESETS.iter().find(|(name, _)| preset_id_of(name) == *id).map(|(_, base)| *base))
 }
 
 /// The name of one of this adapter's presets (`Thunderstorm`, `Windy`), from its record id.

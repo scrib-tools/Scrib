@@ -45,7 +45,7 @@
       // `during`). `steps`: the kinds of product it owns, for its size and its failures. Every one of either has one part.
       parts: [
         (id: "models", label: "setup-part-models", work: ["content", "models"],
-          steps: ["model.info", "mesh.cook", "mesh.rest", "collision.cook"]),
+          steps: ["model.info", "mesh.cook", "mesh.rest", "collision.cook", "collision.surface"]),
         (id: "ground", label: "setup-part-ground", work: ["ground"],
           steps: ["world.region", "world.layout", "world.page", "world.dir", "terrain.tile", "terrain.pyramid", "terrain.macro",
             "terrain.layer_table", "terrain.layers", "terrain.rt_proxy"]),

@@ -45,6 +45,8 @@ sf_cloth.workspace = true
 sf_fx.workspace = true
 # The `sf.heat.source` record kind (heat haze; Bevy-free).
 sf_heat.workspace = true
+# The sliders and ready people of the human (`sf.human.*`).
+sf_human.workspace = true
 # `ui.backdrop`; already in the graph through `sf_ui_inventory`.
 sf_ui.workspace = true
 sf_ui_inventory.workspace = true

@@ -6,7 +6,7 @@
 use glam::{DVec2, DVec3, Vec3};
 use serde::{Deserialize, Serialize};
 
-use crate::{Material, MeshData, Scatter};
+use crate::{Descent, Material, MeshData, Scatter, descent};
 
 /// The ground falls away from a rock's rim by this share of its height, so the rim is buried on a slope too.
 const RIM: f64 = 0.35; // tunables: const (maths: the shape of a half-buried stone)
@@ -15,6 +15,9 @@ const SQUARE: f64 = 2.8; // tunables: const (maths: as above)
 /// Rings and sides of a rock's mesh.
 const ROCK_RINGS: u32 = 6; // tunables: const (maths: a greybox stone)
 const ROCK_SIDES: u32 = 18; // tunables: const (maths: as above)
+
+/// More squares of drawn ground than this is a slip of the pen, not a land: its mesh would only fill the memory.
+const MOST_CELLS: f64 = 16_777_216.0; // tunables: const (a limit of the format: 4096 by 4096)
 
 /// The land of a level; heights are world Y, places world (x, z), all metres.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -120,6 +123,9 @@ pub struct CoursePoint {
     pub at: DVec2,
     pub bed: f64,
     pub half: f64,
+    /// How the bed goes down from here to the next point.
+    #[serde(default)]
+    pub down: Descent,
 }
 
 /// A stone standing on the land.
@@ -216,7 +222,7 @@ impl LandShape {
                     .map(|w| {
                         let along = w[1].at - w[0].at;
                         let t = ((p - w[0].at).dot(along) / along.length_squared().max(1e-12)).clamp(0.0, 1.0);
-                        (p.distance(w[0].at + along * t), w[0].bed + (w[1].bed - w[0].bed) * t, w[0].half + (w[1].half - w[0].half) * t)
+                        (p.distance(w[0].at + along * t), w[0].down.bed(w[0].bed, w[1].bed, along.length(), t), w[0].half + (w[1].half - w[0].half) * t)
                     })
                     .min_by(|a, b| a.0.total_cmp(&b.0));
                 match nearest {
@@ -241,6 +247,9 @@ impl LandShape {
         }
         if self.layer().is_some_and(|l| l.trim().is_empty()) {
             return Some(format!("{self:?}: empty layer name"));
+        }
+        if let Self::Course { points, .. } = self {
+            return descent::problem(points).map(|p| format!("{self:?}: {p}"));
         }
         None
     }
@@ -387,6 +396,10 @@ impl Land {
         let mut out: Vec<String> = self.shapes.iter().filter_map(LandShape::problem).collect();
         if !(self.at.is_finite() && positive(self.size.x) && positive(self.size.y) && self.height.is_finite() && positive(self.cell)) {
             out.push("needs a finite place and height, size and cell > 0".into());
+        }
+        let cells = (self.size / self.cell).ceil().max(DVec2::ONE);
+        if cells.x * cells.y > MOST_CELLS {
+            out.push(format!("size {} over cell {}: {MOST_CELLS} squares at most", self.size, self.cell));
         }
         if self.rough.is_some_and(|(up, wide)| !(up.is_finite() && positive(wide))) {
             out.push("rough needs a finite height and a width > 0".into());

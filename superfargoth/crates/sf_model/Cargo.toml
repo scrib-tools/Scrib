@@ -11,7 +11,7 @@ doctest = false
 [features]
 default = ["gltf"]
 # The framework's glTF / GLB importer.
-gltf = ["dep:gltf"]
+gltf = ["dep:gltf", "dep:sf_gltf"]
 
 [dependencies]
 # MikkTSpace tangents for normal-mapped materials (Bevy's own Bevy-free port; already in the lock via bevy_mesh).
@@ -24,9 +24,11 @@ postcard.workspace = true
 rayon.workspace = true
 serde.workspace = true
 sf_bake.workspace = true
+sf_gltf = { workspace = true, optional = true }
 thiserror.workspace = true
 
 [dev-dependencies]
+sf_damage.workspace = true
 tempfile.workspace = true
 
 [lints]

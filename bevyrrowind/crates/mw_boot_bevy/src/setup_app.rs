@@ -15,7 +15,7 @@ use sf_tunables_bevy::overrides::OverrideSet;
 use sf_tunables_bevy::{Tunables, TunablesAppExt, TunablesPlugin};
 use sf_ui::setup::{Folders, SetupPlan, SetupRun};
 use sf_ui_bevy::{ScreenStackRes, SfUiPlugin, UiLocalizer, UiRegistryRes, UiScreenRoot, UiTextPlugin};
-use sf_ui_screens::{LegendShown, SetupDriver, SetupEvent, SetupPlugin, SetupScreen, SfScreensPlugin, StartDriver, StartEnd, StartModHost, StartPage, StartRunPlugin};
+use sf_ui_screens::{InstalledMods, LegendShown, SetupDriver, SetupEvent, SetupPlugin, SetupScreen, SfScreensPlugin, StartDriver, StartEnd, StartModHost, StartPage, StartRunPlugin};
 use sf_vfs::{DirSource, Vfs};
 
 use crate::first_start::{FOLDER_STEP, values_over};
@@ -107,15 +107,20 @@ fn mod_host(selection: Selection, no_game: String) -> Option<StartModHost> {
         let folder = folders.get(FOLDER_STEP).ok_or_else(|| no_game.clone())?;
         MorrowindInstall::open(folder).map_err(|e| e.to_string())
     };
-    let (game, into) = (install.clone(), user.mods());
+    let (game, into, selected) = (install.clone(), user.mods(), user.mods());
     let add = move |folders: &Folders, folder: &Path| {
         let adapter = mw_mods::MwAdapter::new(game(folders)?, Vec::new());
         sf_mods::add_mods(folder, &into, &[&adapter]).map_err(|e| e.to_string())
     };
     let read = move |folders: &Folders| {
         let install = install(folders)?;
+        // An archive put into the mods folder by hand is unpacked beside itself, once.
+        let refused = sf_mods::add_archives(&selected, &[&mw_mods::MwAdapter::new(install.clone(), Vec::new())]);
+        for words in &refused {
+            warn!("mods folder: {words}");
+        }
         let read = mods::open_as(&install, false, &selection, None).map_err(|e| e.to_string())?;
-        Ok((read.repo, read.profile))
+        Ok(InstalledMods { repo: read.repo, profile: read.profile, refused })
     };
     let game_file = mw_records::mod_id_for(GAME_FILE).expect("a mod's id");
     // The player's own values are a folder beside the mods, which every start takes in by itself: no row, for its switch would do nothing.

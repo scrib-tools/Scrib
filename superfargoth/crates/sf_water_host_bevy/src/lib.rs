@@ -35,6 +35,9 @@ pub mod standing;
 #[cfg(test)]
 mod tests;
 pub mod tunables;
+pub mod volumes;
+#[cfg(test)]
+mod volumes_tests;
 
 pub use light::{add_light_transmittance, sky_light_transmittance};
 pub use sea::{Sea, ShoreOptics, add_sea, add_shore, sea_parts};
@@ -107,6 +110,7 @@ pub enum WaterHostSystems {
 
 /// The water that is felt, and the surface entity of the active worldspace's pool. Needs no renderer.
 pub fn add(app: &mut App, world: WaterWorld, pools: Pools) {
+    volumes::bind(app);
     app.insert_resource(Water { world, time: 0.0 })
         .insert_resource(pools)
         .init_resource::<WaterFrame>()

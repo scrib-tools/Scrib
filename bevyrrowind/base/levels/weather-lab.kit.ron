@@ -9,6 +9,7 @@ Kit(
       Slider( id: "amount", label: "How often they come (1 = the records)", tunable: "weather.patches.amount", min: 0, max: 4, step: 0.25 ),
       Slider( id: "size", label: "Their size (1 = the records)", tunable: "weather.patches.size", min: 0.5, max: 4, step: 0.25 ),
       Slider( id: "pace", label: "Their speed (1 = the records)", tunable: "weather.patches.speed", min: 0, max: 4, step: 0.25 ),
+      Slider( id: "land", label: "What the ridge does to them (0 = nothing)", tunable: "weather.patches.land", min: 0, max: 2, step: 0.25 ),
       Slider( id: "speed", label: "Speed of the day (30 = the game's)", action: "weather-lab.speed", min: 1, max: 600, step: 1 ),
       Readout( id: "now", label: "Now", action: "weather-lab.now" ),
       Toggle( id: "map", label: "Weather map (lower left)", tunable: "weather.map.enabled" ),
@@ -20,7 +21,7 @@ Kit(
       "Does the shower come over the plate as a thing of its own, seen from afar before it is there?",
       "Is it as wet, dark and foggy when it is over you as it looked from outside, without a jump?",
       "Does the ground stay wet where it went, and dry where it did not?",
-      "Are they the right size and speed?",
+      "Are they the right size and speed, and does it rain more west of the ridge than behind it?",
     ]),
   ],
 )

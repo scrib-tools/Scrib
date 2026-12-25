@@ -1,0 +1,21 @@
+// The controls of the level for skin, eyes and hair (scene `level-looks`; test-scene-kit.md). No keys: Insert (pad L3+R3) opens the panel.
+Kit(
+  title: "Skin, eyes and hair",
+  sections: [
+    ( name: "Looks", rows: [
+      Toggle( id: "on", label: "Skin, eyes and hair react to light", tunable: "character.looks.enabled" ),
+      Toggle( id: "full", label: "Fine detail (pores, light through ears and hair)", tunable: "character.looks.full" ),
+      Choice( id: "style", label: "Skin", tunable: "character.looks.style", options_from: "looks-styles" ),
+      Choice( id: "camera-pick", label: "Go to camera", action: "camera-go", options_from: "cameras" ),
+      Toggle( id: "lamp", label: "Lamp goes round", action: "lamps-turn" ),
+    ]),
+  ],
+  checks: [
+    ( id: "LOOKS-1", look_for: "a lamp goes round the pieces in a dark room. Skin: red where light turns to shadow, most on the finger, least on the head. Ear: red with the lamp behind it. Eyes: the iris lies deeper than the wet surface. Hair: two bands of light that move with the lamp", questions: [
+      "Does the skin look alive with the switch on, and like paint with it off?",
+      "Do the eyes look wet and deep, also from the side?",
+      "Does the light on the hair run in bands across the strands?",
+      "Is anything too strong, also with Skin set to painted: too red, too shiny, like wax?",
+    ]),
+  ],
+)

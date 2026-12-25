@@ -14,7 +14,7 @@ doctest = false
 # from `build -p bevyrrowind` (build-perf.md "Feature unification"). Crates ask for `gltf` by name.
 default = []
 # The framework's glTF / GLB skeleton and clip importer.
-gltf = ["dep:gltf"]
+gltf = ["dep:gltf", "dep:sf_gltf"]
 # The framework's BVH skeleton and clip importer (own parser, no dependencies). Bake only.
 bvh = []
 # The framework's FBX skeleton and clip importer, on ufbx (needs a C compiler). Bake only.
@@ -26,11 +26,13 @@ gltf = { workspace = true, optional = true }
 postcard.workspace = true
 serde.workspace = true
 sf_bake.workspace = true
+sf_gltf = { workspace = true, optional = true }
 sf_tunables.workspace = true
 thiserror.workspace = true
 ufbx = { workspace = true, optional = true }
 
 [dev-dependencies]
+sf_damage.workspace = true
 # This crate's own tests keep the glTF importer (`default` used to carry it).
 sf_anim = { path = ".", features = ["gltf"] }
 rayon.workspace = true

@@ -228,10 +228,10 @@ pub struct WeatherSetup {
     pub sounds: sf_audio::SoundBank,
     /// The exterior's snow and ash cover looks (surface weather W5a: `mw_weather::cover`'s
     /// pick, resolved; the host decodes their textures for `sf_surface_bevy::CoverLayers`).
-    pub cover: [Option<mw_weather::sf_surface::cover::SurfaceLayer>; 2],
+    pub cover: [Option<mw_weather::sf_surface::cover::SurfaceLayer>; mw_weather::sf_surface::cover::CoverChannel::COUNT],
     /// The exterior's towns, world X, Z: names on the weather map.
     towns: Vec<(String, glam::DVec2)>,
-    /// Climates drawn for a level and the worldspace they lie in, instead of the exterior's ([`WeatherSetup::draw`]).
+    /// Climates of a level or a generated world and the worldspace they lie in, instead of the exterior's ([`WeatherSetup::draw`]).
     drawn: Option<(sf_weather::ClimateRaster, RecordId)>,
 }
 
@@ -278,20 +278,24 @@ impl WeatherSetup {
     /// Lays the climates of `drawing` under the level in `worldspace` instead of the exterior's; `force` and `hours` as in
     /// [`WeatherSetup::build`].
     pub fn draw(&mut self, drawing: &sf_weather::ClimateDrawing, worldspace: RecordId, force: Option<&RecordId>, hours: f64) -> std::result::Result<(), String> {
-        let raster = drawing.raster(&self.book)?;
+        self.lay(drawing.raster(&self.book)?, worldspace, force, hours);
+        Ok(())
+    }
+
+    /// Lays `raster` under `worldspace` instead of the exterior's regions; `force` and `hours` as in [`WeatherSetup::build`].
+    pub fn lay(&mut self, raster: sf_weather::ClimateRaster, worldspace: RecordId, force: Option<&RecordId>, hours: f64) {
         if let Some(t) = force.filter(|t| self.book.preset(t).is_some()) {
             hold_from_the_start(&self.book, &mut self.state, raster.climates(), t, hours);
         }
         self.drawn = Some((raster, worldspace));
-        Ok(())
     }
 
-    /// The worldspace the weather map covers: the exterior, or the level with climates of its own.
+    /// The worldspace the weather map covers: the exterior, or the level or generated world with climates of its own.
     pub fn worldspace(&self) -> RecordId {
         self.drawn.as_ref().map_or_else(|| mw_world::ids::exterior().0, |d| d.1.clone())
     }
 
-    /// The towns of the world the weather map covers: none on a level.
+    /// The towns of the world the weather map covers: none on a level or a generated world.
     pub fn towns(&self) -> &[(String, glam::DVec2)] {
         if self.drawn.is_some() { &[] } else { &self.towns }
     }

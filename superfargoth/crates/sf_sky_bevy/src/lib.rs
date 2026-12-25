@@ -31,6 +31,7 @@ mod cascades;
 mod caster_table;
 mod env_refresh;
 pub mod exposure;
+pub mod face_light;
 mod gpu_culled_casters;
 pub mod lamp_cache;
 pub mod lamp_shadow_switch;
@@ -43,6 +44,7 @@ pub mod quality;
 pub mod shadow_atlas;
 mod shadow_budget;
 mod sun_gate;
+mod sun_glare;
 mod sun_step;
 pub mod sun_view;
 mod upscale;
@@ -99,6 +101,7 @@ use bevy_transform::TransformSystems;
 
 pub use sf_sky;
 use sf_calendar::CalendarView;
+use sf_render_order_bevy::{DeckShare, SkyIrradiance};
 use sf_sky::{MediumScales, RenderPath, SkyClock, SkyLight, SkySettings, SkyState, Weather};
 use sf_tunables::{AnyDef, Def, Group, Net, Scope, Source, Unit, def};
 use sf_tunables_bevy::TunablesAppExt;
@@ -121,6 +124,7 @@ pub use background::ExposedBackground;
 pub use exposure::{AutoExposureSupport, CameraExposureConfig, CameraPlace, ExposureCut, ExposureReadout};
 pub use quality::{ShadowQualityPlugin, SunShadowQuality, ViewPrepassBase, ViewQuality, ViewQualityCamera, ViewQualityParam};
 pub use shadow_atlas::{LampShadowAtlas, LampShadowAtlasReports, LampShadowAtlasStats};
+pub use sun_glare::{SunGlare, SunGlareSettings};
 pub use sun_gate::{ShadowGateState, SunLightOcclusion, SunShadowGateStats, SunShadowGating};
 pub use sun_step::{SunDirectionStepping, bind_tunables as bind_sun_step_tunables};
 
@@ -423,6 +427,8 @@ impl Plugin for SkyPlugin {
             .init_resource::<WeatherState>()
             .init_resource::<SkyRenderOptions>()
             .init_resource::<CurrentSky>()
+            .init_resource::<SkyIrradiance>()
+            .init_resource::<DeckShare>()
             .init_resource::<ActiveRenderPath>()
             .init_resource::<MediumState>()
             .init_resource::<MediumStats>()
@@ -477,6 +483,8 @@ impl Plugin for SkyPlugin {
         sun_gate::build(app);
         sun_step::build(app);
         night::build(app);
+        sun_glare::build(app);
+        face_light::build(app);
         env_refresh::build(app);
         exposure::build(app);
         background::build(app);
@@ -941,7 +949,7 @@ type GateInputs<'w> = (
 
 #[expect(clippy::float_cmp, reason = "exact: only skips redundant writes")]
 fn apply_lights(
-    (sky, path): (Res<CurrentSky>, Res<ActiveRenderPath>),
+    (sky, path, mut irradiance, mut deck): (Res<CurrentSky>, Res<ActiveRenderPath>, ResMut<SkyIrradiance>, ResMut<DeckShare>),
     sky_cameras: Query<(), With<SkyCamera>>,
     (gating, occlusion, options, time, mut stats): GateInputs,
     (stepping, mut held): (Res<SunDirectionStepping>, Local<sun_step::HeldDirections>),
@@ -950,6 +958,8 @@ fn apply_lights(
     mut commands: Commands,
 ) {
     let active = !sky_cameras.is_empty();
+    irradiance.set_if_neq(SkyIrradiance(active.then(|| sky.0.sky_irradiance())));
+    deck.set_if_neq(DeckShare(sky.0.deck_share()));
     // Solari's directional lights ignore the atmosphere: give them the
     // transmitted light (and no shadow maps: ray tracing replaces them).
     let raster = path.0 == RenderPath::Raster;

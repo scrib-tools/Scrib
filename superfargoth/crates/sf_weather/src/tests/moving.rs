@@ -65,7 +65,7 @@ fn map(b: &WeatherBook, r: &ClimateRaster, s: &WeatherState, hours: f64) -> Weat
 
 /// A time with a patch near its height, and the patch.
 fn a_patch(b: &WeatherBook, s: &WeatherState) -> PatchEvent {
-    s.patches_between(b, 0.0, 60.0 * DAY)[3]
+    s.patches_between(b, 0.0, 60.0 * DAY).swap_remove(3)
 }
 
 #[test]
@@ -85,6 +85,27 @@ fn the_same_seed_and_clock_give_the_same_patches() {
         assert_eq!(s.patches(&b2, t), live, "record order");
     }
     assert_ne!(WeatherState::new(6).patches_between(&b, 0.0, 30.0 * DAY), all, "the seed changes them");
+}
+
+/// Under the middle of a patch the weather has the patch's name, before and after it the land's own.
+#[test]
+fn the_weather_over_a_place_is_called_by_the_patch_that_covers_it() {
+    let (b, r) = island();
+    let s = WeatherState::new(5);
+    let mut named = 0;
+    for e in s.patches_between(&b, 0.0, 60.0 * DAY) {
+        let site = r.site_at(e.target);
+        let over = s.site_under_patches(&b, &site, e.target, e.mid);
+        // One patch alone, whole and right over the place.
+        if site.len() != 1 || over.len() != 2 || over[1].1 < 0.9 {
+            continue;
+        }
+        named += 1;
+        assert_eq!(s.prevailing(&b, &over, e.mid), s.current(&b, e.row, e.mid), "at {} h", e.mid);
+        assert_ne!(s.prevailing(&b, &site, e.mid), s.current(&b, e.row, e.mid), "the land's own weather does not travel");
+    }
+    assert!(named > 3, "{named} patches looked at");
+    assert_eq!(s.prevailing(&b, &[], 12.0), None);
 }
 
 /// The local weather and the map are one sample, under patches too.
@@ -373,7 +394,7 @@ fn a_storm_that_drifts_brings_its_own_lightning() {
     assert!((0.6..1.2).contains(&(rate / per_hour)), "{rate} of {per_hour}");
 
     // A strike called under it comes from it, whatever the climate there has; the fair land beside it lends its own clouds.
-    let e = storms[0];
+    let e = storms[0].clone();
     let east = b.climate(&id("east")).unwrap();
     let called = |at: DVec2, t: f64| called_strike(&b, &s, &StrikeGround::default(), east, DVec2::ZERO, t, (at, Some(0.0)), 1);
     let site = s.site_under_patches(&b, &[(east, 1.0)], e.target, e.mid);
@@ -417,6 +438,7 @@ fn climates_are_drawn_as_letters() {
         corner: (-150.0, -100.0),
         legend: letters.into_iter().map(|(l, c)| (l, id(c).as_str().to_owned())).collect(),
         squares: rows.map(str::to_owned).to_vec(),
+        relief: None,
     };
     let r = drawn([('w', "west"), ('e', "east")], ["wwe", " w"]).raster(&b).unwrap();
     assert_eq!((r.squares(), r.bounds().0), ((3, 2), DVec2::new(-150.0, -100.0)));

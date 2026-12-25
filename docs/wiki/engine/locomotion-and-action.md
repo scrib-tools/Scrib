@@ -66,7 +66,8 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   let go within `camera.zoom.tap_s` switches the view, held longer `CameraZoomStick` (the look stick's vertical axis, read before the look and
   not taken from it) zooms at `camera.zoom.stick_rate` while the look holds still, locked on too. `CameraToggleView` (Tab) switches on press.
 - **Who one talks to** (`CameraTalk` beside `PlayerCamera`; maths `sf_camera/src/talk.rs`, `camera.talk.*`): third person eases before the other's
-  eyes, the player's back out of the line of sight, walls hold it closer or send it into the player's own eyes; first person turns the look. The game's
+  eyes, the player's back out of the line of sight, walls hold it closer or send it into the player's own eyes; somebody who cannot turn (`CameraTalk::facing`: seated, at work) is shown from
+  at most `camera.talk.face_deg` beside their face; first person turns the look. The game's
   part: `mw_rpg_bevy/src/dialogue/talk_camera.rs`.
 - **A page before the eyes** (`CameraFrame` beside `PlayerCamera`; maths `sf_camera/src/frame.rs`): the camera eases straight in front of a flat
   rectangle, over the rig, which goes on underneath; look, zoom and view input wait. Within `near` of it `CameraPose::view` says first person
@@ -128,10 +129,10 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   `sweep_steps`, cap 64). Hurt volumes are per limb where the rig has a cooked ragdoll (character-shapes S1/S2/S5,
   2026-12-01): `sf_combat::HurtSet` (the ragdoll's capsules, `ShapeSet::from_ragdoll`) posed from the playing slot's
   baked joint tracks at the defender's clock (`sf_anim::JointTracks`, built at load; Loco: the drawn one-hand idle's
-  first frame), behind an upright bounding capsule (broad phase); else the mover capsule x0.8 + head. With `combat.lean.enabled` (on) a
+  first frame), behind an upright bounding capsule (broad phase, holds every limb, a low far one too); else the mover capsule x0.8 + head. With `combat.lean.enabled` (on) a
   moveset with a `lean:` bends blade and body toward a lower or higher target (`sf_combat/src/lean.rs`, `step.rs` `solve_lean`: the
   smallest bend whose blade goes its own radius deep into the target's limbs, where the target will be by then at its present
-  speed (stopped where the two bodies touch), solved until the first hit window opens, then held; no lock or soft aim: the nearest body within `seek` and `cone`, a
+  speed (stopped where the two bodies touch; the striker's own lunge counted), solved until the first hit window opens, then held; no lock or soft aim: the nearest body within `seek` and `cone`, a
   foe before a bystander). With `combat.lean.view_pitch.enabled` a command that
   points its swing (`Command::swing_pitch`, written in first person only) bends it to the look's pitch instead, followed through the
   windows, never held; spec combat.md "Blows up and down". `level-sparring` has a target 0.75 m above and one below to try both on. The blade is
@@ -165,10 +166,12 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   `Outcome.buildup` per status (`StandardRules`: one flat absorb for every type, no buildup). `HitLanded.raw` is the blow before
   the defender's guard, armour and resistances, `absorbed` what the armour alone took off; the difficulty scales neither (for
   gear that wears: `bevyrrowind/crates/mw_rpg_bevy/src/wear.rs`). `StruckMaterial::place` is the part of the body a hit met, the same roll as its material.
-  Morrowind's rules (C13, `mw_combat/src/modern.rs`, resource `mw_player_bevy::combat::ModernRules`): armour rating
-  absorbs physical damage (`0.8 x AR / (AR + 60)`), resist - weakness scales each type, hit poise scales by weapon weight and
-  swing type; defence comes from records each tick (`mw_player_bevy/src/defense.rs`), attackers keep `offense.attack` until
-  fighters have equipped weapons.
+  The game's rules (resource `mw_player_bevy::combat::ModernRules`) are two sets, `RuleSet` in `mw_combat/src/modern.rs`, picked live by the
+  option "Combat rules" (`mw.combat.rules`): **Morrowind** (default, `mw_combat/src/classic.rs`, spec `combat-classic.md`): weapon range by
+  the draw, condition, Strength, armour, block, bare hands from fatigue, knockdown, its own difficulty slider; **modern**: the weapon's most x
+  the move's motion value, armour `0.8 x AR / (AR + 60)`, the engine's stamina and difficulty. In both the hit chance is a share
+  of the damage (`ModernRules::chance`; what touches takes at least 1), and poise and push scale by the weapon. Sheets, records and what
+  is in hand arrive each tick (`mw_player_bevy/src/defense.rs`); without a sheet a fighter has its flat `offense.attack`.
   **Poise** (C3a, `sf_combat/src/poise.rs`): with a pool (`Vitals.poise`), an unguarded hit flinches (`Additive`)
   until the pool empties, then breaks one tier up (or the fighter's `break_tier`; `Knockdown` on a big overflow), refills
   it and sets `poise_broken`; move `armor` windows scale poise damage; regen after a delay. No pool: the row's tier.
@@ -278,6 +281,22 @@ A creature's own attack deals a value inside its record's range for that attack,
 - **Look and lens settings**: `sf_camera/src/player.rs` (`camera.look.*`, `camera.fov_deg`) -> `mw_player_bevy/src/camera_tune.rs` `tune` ->
   `sf_camera_bevy` `LookInput` (scales on `LookDevice` bindings, up/down on the look action) and `ComfortSettings::fov_world`.
   `CameraSystems::Fov` is the one writer of a player camera's `Projection` fov: the setting, wider with speed (camera.md "Player view settings").
+
+**Free run** (`parkour.md`, off: `move.freerun.enabled`): a Sim rule with a `drive` keeps its own speed (`sf_action/src/drive.rs`: `Glide` = slide, long jump,
+roll, jump off a wall; `WallRun`). Its `Spent` exit or a class in its `breaks` ends it, never the stick or the clip. Records: `framework/rules/freerun.ron`. The shell
+probes a wall only in the air and a ceiling only while the body is low, both only with the switch on (`sf_action_bevy/src/lib.rs` `sense_wall`, `sense_low_ceiling`); a slide
+hands the mover a lower copy of its params. Straight sprinting builds up speed (`FreerunState::speed`), turns and hard landings cost it. Players only (`mw_player_bevy/src/freerun.rs`).
+The body shows the slot's clip (`mw_player_bevy/src/avatar.rs` `driven_clip`): loops wrap, a move of one clip and a fixed `time` plays all of it in that time, a wall run
+takes `<slot>.left` / `.right` by the side of the wall and keeps the record's `gap` from it. No baked clip: the graph's own states show. Scene: `level-parkour`.
+
+## Mounts
+Off in the game (`mounts.enabled`), on in the scene `level-ride`. Kinds: `superfargoth/base/framework/mounts/mounts.toml`; a record `mount/<kind>` offers the verb `ride`.
+- `sf_mount_bevy/src/lib.rs:258` `climb_on`: an approved use links rider and mount; `:315` `steer`: the rider's command becomes `Reins`, the use key gets off;
+  `:375` `step`: the mount's own `KinematicMover`; `:445` `carry`: the rider is `Carried` at the saddle.
+- Rules without Bevy: gaits `sf_mount/src/reins.rs:58`, stopping before a drop `sf_mount/src/ground.rs:18` (looked at under its middle and both flanks).
+- The game: a mount has no physics body, so the focus ray gets its circles (`mw_player_bevy/src/lib.rs:1450`) and its name from `FocusBodies::insert_loose`;
+  who may not get on: `mw_interaction_bevy/src/ride.rs:52`; a level's mounts: `mw_exterior_bevy/src/level/ride.rs:53`.
+- Limits: the rider stands in the saddle, townspeople walk through a mount, its place is not saved.
 
 ## Bevy features used
 `FixedUpdate` and `Time<Fixed>`, `RunFixedMainLoop` sets, `bevy_enhanced_input`, `big_space` grids for `WorldPos`.

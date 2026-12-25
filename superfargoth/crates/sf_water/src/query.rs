@@ -14,6 +14,7 @@ use sf_world::WorldspaceId;
 
 use crate::records::{WaterBody, WaterKind, WaterShape};
 use crate::twin::WaveTwin;
+use crate::volume::{Placement, VOLUME_REACH_M, Volume, VolumeSet};
 
 /// The query result.
 #[derive(Clone, Debug, PartialEq)]
@@ -99,13 +100,19 @@ impl BedHeights for TerrainHeights {
 
 /// The query contract.
 pub trait WaterQuery {
-    /// The water column at `at`'s XZ (its Y is ignored), in the state of the last step.
+    /// The water column at `at`'s XZ, in the state of the last step. Its Y tells the volumes and dry spaces over each other
+    /// apart (`water-volumes.md`): pass the point that is asked about, not the ground or 0.
     fn sample(&self, ws: &WorldspaceId, at: WorldPos) -> Option<WaterSample>;
     /// `sample` for many points (buoyancy pontoons).
     fn sample_many(&self, ws: &WorldspaceId, at: &[WorldPos], out: &mut [Option<WaterSample>]) {
         for (p, o) in at.iter().zip(out.iter_mut()) {
             *o = self.sample(ws, *p);
         }
+    }
+    /// The water round a hull, as if the dry spaces that move were not there: they are the hull's own rooms, and what it
+    /// pushes away is what carries it.
+    fn sample_round_hull(&self, ws: &WorldspaceId, at: WorldPos) -> Option<WaterSample> {
+        self.sample(ws, at)
     }
     fn immersion(&self, ws: &WorldspaceId, capsule: Capsule) -> Immersion {
         let (lo, hi) = if capsule.a.delta(capsule.b).y >= 0.0 {
@@ -137,9 +144,9 @@ pub trait WaterQuery {
 
 /// Axis-aligned XZ box.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Aabb2 {
-    min: DVec2,
-    max: DVec2,
+pub(crate) struct Aabb2 {
+    pub(crate) min: DVec2,
+    pub(crate) max: DVec2,
 }
 
 impl Aabb2 {
@@ -169,14 +176,14 @@ enum Node {
 
 /// A 2D bounding volume hierarchy over the finite bodies (median split on the longer axis).
 #[derive(Default)]
-struct Bvh {
+pub(crate) struct Bvh {
     nodes: Vec<Node>,
 }
 
 impl Bvh {
     const LEAF: usize = 4;
 
-    fn build(items: &[(u32, Aabb2)]) -> Self {
+    pub(crate) fn build(items: &[(u32, Aabb2)]) -> Self {
         let mut bvh = Self::default();
         if !items.is_empty() {
             let mut v = items.to_vec();
@@ -218,7 +225,7 @@ impl Bvh {
         at
     }
 
-    fn query(&self, p: DVec2, out: &mut impl FnMut(u32)) {
+    pub(crate) fn query(&self, p: DVec2, out: &mut impl FnMut(u32)) {
         if self.nodes.is_empty() {
             return;
         }
@@ -310,6 +317,8 @@ pub struct WorldspaceWater {
     shore_waves: Option<crate::ShoreWaves>,
     /// Closed dry spaces (`water-volumes.md` V1): inside one the query has no water, before anything else.
     dry_spaces: Option<Arc<dyn DrySpaces>>,
+    /// The same for spaces that move (a ship's hold), from another owner.
+    moving_dry: Option<Arc<dyn DrySpaces>>,
     /// The simulated surface (S3c): inside its cut it answers before the networks and the bodies.
     sim_surface: Option<Arc<dyn SimSurface>>,
     /// The local swell around a shore square (S3b): within its ramp it takes the ocean's FFT swell's place.
@@ -320,6 +329,10 @@ pub struct WorldspaceWater {
     networks: Arc<Vec<(WaterBody, Arc<crate::Network>)>>,
     /// Over the networks' own boxes.
     network_bvh: Arc<Bvh>,
+    /// Water in closed shapes at any height (`water-volumes.md` V1), each with the current in its own axes, m/s.
+    volumes: VolumeSet<(WaterBody, Vec3)>,
+    /// `water.volume.reach`; `None` = its default.
+    volume_reach: Option<f32>,
     /// Counts the changes of the water at rest and of its bed ([`Self::revision`]).
     revision: u64,
 }
@@ -346,11 +359,14 @@ impl WorldspaceWater {
             shore: None,
             shore_waves: None,
             dry_spaces: None,
+            moving_dry: None,
             sim_surface: None,
             local_swell: None,
             flows: HashMap::new(),
             networks: Arc::default(),
             network_bvh: Arc::default(),
+            volumes: VolumeSet::default(),
+            volume_reach: None,
             revision: 0,
         }
     }
@@ -470,6 +486,51 @@ impl WorldspaceWater {
         })
     }
 
+    /// Water in a closed shape at any height and tilt (`water-volumes.md` V1). `body` names it and gives its optics; its shape,
+    /// level and waves are not read. `current`: its flow in the shape's own axes, m/s. The same id again replaces it.
+    /// [`Self::cover`] leaves volumes out: it is what the map of the water seen from above is made of.
+    pub fn add_volume(&mut self, body: WaterBody, volume: Volume, current: Vec3) {
+        self.volumes.put(body.id.clone(), volume, (body, current));
+    }
+
+    /// The thing volume `id` belongs to moved; `false` if there is none.
+    pub fn place_volume(&mut self, id: &RecordId, placement: Placement) -> bool {
+        self.volumes.place(id, placement)
+    }
+
+    pub fn remove_volume(&mut self, id: &RecordId) -> bool {
+        self.volumes.remove(id)
+    }
+
+    /// `water.volume.reach`: how far over a volume a point still gets its surface, m.
+    pub fn set_volume_reach(&mut self, reach: f32) {
+        self.volume_reach = Some(reach);
+    }
+
+    /// The highest surface among the volumes that hold `p` or lie within reach under it, and its body's priority.
+    #[allow(clippy::cast_possible_truncation)]
+    fn volume_at(&self, p: glam::DVec3) -> Option<(WaterSample, i32)> {
+        let reach = self.volume_reach.unwrap_or(VOLUME_REACH_M.default_value());
+        let mut best = None;
+        self.volumes.over(DVec2::new(p.x, p.z), &mut |v, with| {
+            if let Some(c) = v.column(p, reach)
+                && best.as_ref().is_none_or(|(b, ..): &(crate::volume::Column, _, _)| c.surface > b.surface)
+            {
+                best = Some((c, v.placement().rotation, with));
+            }
+        });
+        best.map(|(c, turn, (body, current))| {
+            let sample = WaterSample { body: body.id.clone(), kind: body.kind, height: c.surface, normal: c.normal, velocity: turn * *current, depth: (c.surface - c.floor) as f32 };
+            (sample, body.priority)
+        })
+    }
+
+    /// The record of the water a sample names.
+    #[must_use]
+    pub fn body(&self, id: &RecordId) -> Option<&WaterBody> {
+        self.bodies.iter().chain(self.networks.iter().map(|(b, _)| b)).find(|b| b.id == *id).or_else(|| self.volumes.get(id).map(|(b, _)| b))
+    }
+
     pub fn set_bed(&mut self, bed: Option<Arc<dyn BedHeights>>) {
         self.bed = bed;
         self.revision += 1;
@@ -508,6 +569,11 @@ impl WorldspaceWater {
     /// readback, the rest bodies, the bodies and the sea (`water-seams.md` "5. Query").
     pub fn set_dry_spaces(&mut self, dry: Option<Arc<dyn DrySpaces>>) {
         self.dry_spaces = dry;
+    }
+
+    /// Dry spaces that move ([`Self::set_dry_spaces`] are those that stand still); whoever moves them hands them over again.
+    pub fn set_moving_dry(&mut self, dry: Option<Arc<dyn DrySpaces>>) {
+        self.moving_dry = dry;
     }
 
     /// A simulated surface (`shore-sim.md` S3c): inside its cut [`Self::sample`] answers with its height, depth and
@@ -581,16 +647,38 @@ impl WorldspaceWater {
     }
 
     /// The water at `at`, in the order of `water-seams.md` "5. Query" (the same order as the water level map's
-    /// raster): dry spaces (no water), then the window's readback, then the rest bodies (the simulated networks,
+    /// raster): dry spaces (no water), then a volume that holds the point and lies higher than the rest (or has the higher
+    /// priority), then the window's readback, then the rest bodies (the simulated networks,
     /// priority then id), then the bodies by priority (the sea last), then the sea's own waves. Inside the window's
     /// blend mask (its last 3 m) the readback is mixed with the water outside by its weight, as the clipmap mixes
     /// the map with the sea (`surface_at`).
-    #[allow(clippy::many_single_char_names)]
+    #[must_use]
     pub fn sample(&self, at: WorldPos) -> Option<WaterSample> {
+        if self.moving_dry.as_ref().is_some_and(|d| d.is_dry(at)) {
+            return None;
+        }
+        self.sample_round_hull(at)
+    }
+
+    /// [`WaterQuery::sample_round_hull`].
+    #[must_use]
+    pub fn sample_round_hull(&self, at: WorldPos) -> Option<WaterSample> {
         if self.dry_spaces.as_ref().is_some_and(|d| d.is_dry(at)) {
             return None;
         }
         let p = at.to_f64();
+        let below = self.map_sample(at, p);
+        let Some((volume, priority)) = self.volume_at(p) else { return below };
+        // A pool on a hill inside the shore square, or on a deck at sea: the higher water is the one a body is in.
+        match below {
+            Some(b) if b.height >= volume.height && self.body(&b.body).is_none_or(|o| o.priority >= priority) => Some(b),
+            _ => Some(volume),
+        }
+    }
+
+    /// The water that is seen from above: the window's readback, the rest bodies, the bodies, the sea.
+    #[allow(clippy::many_single_char_names)]
+    fn map_sample(&self, at: WorldPos, p: glam::DVec3) -> Option<WaterSample> {
         let xz = DVec2::new(p.x, p.z);
         if let Some(sim) = &self.sim_surface
             && let Some(s) = sim.sample(xz)
@@ -647,8 +735,7 @@ impl WorldspaceWater {
             // S3b: the local swell around a shore square takes the FFT swell's and the shore trains' place as their
             // complement, keeping the last `1 - weight` of both (the clipmap's `local_swell_at`, `shore_scales`).
             let local = self.local_swell.as_deref();
-            let wl = local.map_or(0.0, |l| l.weight(xz));
-            let keep = 1.0 - wl;
+            let [wl, keep] = local.map_or([0.0, 1.0], |l| l.shares(xz));
             if body.waves.amplitude > 0.0
                 && let Some(w) = &self.waves
             {
@@ -814,5 +901,9 @@ impl WaterWorld {
 impl WaterQuery for WaterWorld {
     fn sample(&self, ws: &WorldspaceId, at: WorldPos) -> Option<WaterSample> {
         self.worldspaces.get(ws)?.sample(at)
+    }
+
+    fn sample_round_hull(&self, ws: &WorldspaceId, at: WorldPos) -> Option<WaterSample> {
+        self.worldspaces.get(ws)?.sample_round_hull(at)
     }
 }

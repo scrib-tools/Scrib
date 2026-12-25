@@ -48,12 +48,17 @@ cover, fog, precipitation and wind, so changes glide. Volumetric clouds, fog and
   frames (`sf_sky_bevy/src/env_refresh.rs:24`), so it costs ~0.09 ms a frame. Bevy timings appear only on frames a pass
   runs: the perf report shows `GPU ms/run` and `runs/frame` and sums the per-frame share (`sf_diag` `PassTiming`).
   A run still lands on one frame (a ~0.7 ms spike every 8th); spreading it over frames (UE-style) is not done.
+- **Clouds in the env map** (off, `sky.clouds.env.enabled`): `superfargoth/crates/sf_atmos_bevy/src/env_clouds.rs` marches one cube face a frame into a kept
+  layer and blends it over the sky's cube before each filtering; surfaces of that camera then keep
+  only `sky.clouds.env.flat_share` (0) of the flat deck light (`thin_flat_light`, render world only); spec `clouds-in-sky-light.md`.
 - **Night sky.** Stars, textured moons and sun glare are drawn after the water and before the cloud composite (`night.rs`); the moon
   light is separate from the drawn disks. Morrowind's moons follow OpenMW's path model (`mw_weather/src/moons.rs`) under
   `MoonHorizon::Rise` (default since 2026-11-17): opaque and textured from the horizon, dimmed by the atmosphere's
   transmittance; `OpenMwFade` (hidden below 30-40°) is the classic rule. Each moon also draws its own small glow under
   its disk (`sf_sky::Moon::glow`, NS-3c), hued by its texture's average colour on the GPU and scaled by its own light at
   its phase and the transmittance; the single moonlight (and its white atmosphere halo) is unchanged. Raster or Solari path switch: `path.rs`; DLSS/TAA: `upscale.rs`.
+- **Sun glare over silhouettes** (off, `sky.sun_glare.enabled`): after the upscaler a one-pixel measurement of how much of the disk is seen, then
+  light added over what stands before the sun (`superfargoth/crates/sf_sky_bevy/src/sun_glare.rs`; spec sun-glare.md).
 - **Clouds and fog.** `CloudsPlugin` (`sf_atmos_bevy/src/lib.rs:229`): a half-res raymarch lit through the atmosphere
   LUTs, temporal resolve, depth-aware composite after the water (Bevy's transmissive pass) and `render_sky`, before
   transparents; the trace and composite read a depth that holds the water, so weather covers sea like land (W-ORDER,
@@ -110,8 +115,11 @@ cover, fog, precipitation and wind, so changes glide. Volumetric clouds, fog and
   `sf_weather/src/chart.rs`, `bevyrrowind weather map`; in the running game: `sf_weathermap_bevy/src/lib.rs` (switch `weather.map.enabled`, off; pixels from `sf_weather/src/picture.rs`). Spec: `superfargoth/docs/specs/weather/patches.md`.
   Test level: `weather-lab` (`mw_exterior_bevy/src/level/weather_lab.rs`), climates drawn as letters (`sf_weather/src/drawing.rs`, level field `climates`).
   The resolve pass blends the patches too (`sf_weather/src/map.wgsl`, `WeatherMap::gpu_patches`); redrawn when they have moved enough to show.
-  Live factors on the patches: `weather.patches.amount/size/speed`; one put over a place for a time: `WeatherRequest`
+  The land steers them (`superfargoth/crates/sf_weather/src/ground.rs`: slopes, rain shadow, valleys, way inland; heights from
+  `bevyrrowind/crates/mw_exterior_bevy/src/strike_land.rs`, or a drawn land's `relief`).
+  Live factors on the patches: `weather.patches.amount/size/speed/land`; one put over a place for a time: `WeatherRequest`
   (`sf_weather_bevy/src/request.rs`), from a rule file's effect `Weather(..)`, the console's `weather.park` or the lab's panel.
+  A generated world has its own climates and heights: `sf_weather/src/classes.rs`, `mw_environment_bevy/src/world_climates.rs`, `bevyrrowind/base/weather/world-classes.ron`.
   Where the player stands: `WorldWeatherMap::under_patches`. A patch's own lightning: `sf_weather/src/storm.rs`; the ground its
   rain wets: `sf_surface/src/rained.rs` (128 m nodes, not saved: a loaded game steps the last hours again).
 - **Weather.** `WeatherPlugin` (`superfargoth/crates/sf_weather_bevy/src/lib.rs:184`): `evaluate` into
@@ -171,6 +179,7 @@ cover, fog, precipitation and wind, so changes glide. Volumetric clouds, fog and
 Tunables (T5a, quality level at `Preset`): `sky.clouds.map_per_sample` (live, into `Clouds.settings.quality`), `surface.puddles`
 and `surface.shelter` (live, `SurfaceSettings`; `--off puddles|shelter` at `CommandLine`), declared in
 `mw_environment_bevy/src/quality_tunables.rs`, bound by `quality_presets::bind_live`.
+Moss (`surface.moss.*`, off; `sf_surface_bevy/src/moss.rs`, `layer.wesl` `surface_moss_amount`): a third cover look, how much from `Climate.moss` in layer 1 of the cells texture; grows only on the ground and on meshes marked `SurfaceGrowthReceiver`. The game loads no moss look yet.
 Puddle water level is a share of the surface's own relief (terrain: `surface.wesl` `relief`, from each layer's mean and p90 height), capped under the tops; hollows flood from `surface.puddle.flood_start_m`, terrain keeps `surface.wet.ground_film` of the wet film (uniform slot `puddle`). Cap: `surface.puddle.level_cap` (0.6, `sf_surface_bevy/src/puddle.rs`,
 uniform `misc.z`), lifted by terrain hollows (`layer.wesl` `surface_puddle`); twin `sf_surface::layer::puddle_level`.
 

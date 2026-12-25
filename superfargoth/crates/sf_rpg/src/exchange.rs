@@ -211,6 +211,8 @@ pub struct ExchangeLine {
     pub duration_s: f32,
     /// Players who hear it (only they get the subtitle); empty: nobody, nothing to replicate.
     pub heard: SmallVec<[PlayerId; 4]>,
+    /// What the cue was about ([`ChatCue::context`]), for the words.
+    pub context: SmallVec<[(FactKey, FactValue); 4]>,
     pub tick: DialogueTick,
 }
 
@@ -432,6 +434,11 @@ impl ExchangeRunner {
         self.running.iter().find(|r| r.has(actor)).map(|r| r.id)
     }
 
+    /// Whom `actor` is talking with, if anybody.
+    pub fn partner_of(&self, actor: ActorKey) -> Option<ActorKey> {
+        self.running.iter().find(|r| r.has(actor)).map(|r| r.partner(actor))
+    }
+
     /// Nothing waiting or running.
     pub fn is_idle(&self) -> bool {
         self.cues.is_empty() && self.running.is_empty()
@@ -592,6 +599,7 @@ impl ExchangeRunner {
             line,
             duration_s,
             heard,
+            context: r.context.clone(),
             tick: now,
         });
         r.index = r.index.saturating_add(1);

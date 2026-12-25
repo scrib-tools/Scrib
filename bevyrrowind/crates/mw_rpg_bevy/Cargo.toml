@@ -66,6 +66,8 @@ mw_world.workspace = true
 # Script AI pushes onto the actors' directive stacks and the AI reads (`script_ai`, MA2c2); already
 # in the graph through `mw_scripts_bevy` -> `mw_player_bevy`.
 mw_walkers_bevy.workspace = true
+# Which of the ten weathers a preset is (the `Weather` dialogue filter).
+mw_weather.workspace = true
 # Overlay `stats` blobs (`stats`).
 postcard.workspace = true
 # Where what the player drops lands, and the step out of the bag (`item_drop`); already in the graph through `mw_player_bevy`.
@@ -111,11 +113,17 @@ sf_controller_bevy.workspace = true
 sf_coords.workspace = true
 # Magic effects on the characters (`effects`).
 sf_effects_bevy.workspace = true
+# What a bolt does to the world it strikes (`cast::world`); its set runs behind the bolts.
+sf_reactions_bevy.workspace = true
 # `UseApproved` and `ActivationSystems`: talk and take run on an approved use (IN32c2); already in
 # the graph through `mw_doors_bevy`.
 sf_interaction_bevy.workspace = true
+# Whether a person can turn to the player (`dialogue::talk_camera`); already in the graph through `mw_walkers_bevy`.
+sf_people_bevy.workspace = true
 # The map in the player's hands (`map_ui`); already in the graph through `mw_player_bevy`.
 sf_held_page_bevy.workspace = true
+# The creation's step of shaping a person (`chargen_shape`): its switch, and through it the people and sliders (`sf_human`).
+sf_human_bevy.workspace = true
 # The inventory's pictures of items (`item_pictures`): the studio, and the nodes that show them.
 sf_item_pictures_bevy.workspace = true
 sf_picture_bevy.workspace = true
@@ -167,6 +175,7 @@ sf_texture.workspace = true
 tempfile.workspace = true
 # The edge cues' tunables, for the options rows' test.
 sf_camera.workspace = true
+sf_skin_bevy.workspace = true
 # The moved tests: the RPG state round trip and the installed game's records.
 mw_install.workspace = true
 mw_vfs.workspace = true

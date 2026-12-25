@@ -6,7 +6,7 @@ use std::sync::Arc;
 use mw_actors::Look::{Hair, Head};
 use mw_actors::{MwActors, PartModel, wearable_id};
 use mw_game_core::player::PlayerAvatar;
-use sf_character::Person;
+use sf_character::{Person, ShapeWeights};
 use sf_character_bevy::Character;
 use sf_records::{RecordFormat, apply_record_file};
 use sf_ui_screens::ChargenPart;
@@ -82,18 +82,18 @@ pub(crate) fn app_over(db: Arc<RecordDb>) -> (App, Entity) {
     (app, avatar)
 }
 
-fn open_screen(app: &mut App, new_game: bool) -> Entity {
+pub(crate) fn open_screen(app: &mut App, new_game: bool) -> Entity {
     app.world_mut().write_message(OpenChargen { new_game, show: None });
     app.update();
     app.world_mut().query_filtered::<Entity, With<ChargenHost>>().single(app.world()).unwrap()
 }
 
-fn send(app: &mut App, screen: Entity, intent: ChargenIntent) {
+pub(crate) fn send(app: &mut App, screen: Entity, intent: ChargenIntent) {
     app.world_mut().write_message(ChargenScreenEvent { screen, intent });
     app.update();
 }
 
-fn tab(app: &App, screen: Entity, step: &str) -> usize {
+pub(crate) fn tab(app: &App, screen: Entity, step: &str) -> usize {
     app.world().get::<ChargenHost>(screen).unwrap().flow.steps.iter().position(|s| s.id == step).unwrap_or_else(|| panic!("no step {step}"))
 }
 
@@ -157,7 +157,7 @@ fn a_head_is_called_by_its_number() {
 /// covers is the game's own answer.
 struct Names(MwActors);
 
-fn names(db: Arc<RecordDb>) -> sf_character_bevy::Characters {
+pub(crate) fn names(db: Arc<RecordDb>) -> sf_character_bevy::Characters {
     let actors = MwActors::with_probe(db, Arc::new(sf_vfs::Vfs::builder().build()), Box::new(|_| Some(PartModel::new(true))));
     sf_character_bevy::Characters::new(Arc::new(Names(actors)))
 }
@@ -177,7 +177,7 @@ impl sf_character::CharacterSource for Names {
             scale: bevy_math::Vec3::ONE,
             graph: path("a.ron"),
             tint: sf_character::TintParams::default(),
-            shape: sf_character::ShapeWeights::default(),
+            shape: ShapeWeights::default(),
             first_person: None,
         })
     }
@@ -365,8 +365,10 @@ fn a_step_is_framed_by_its_row_or_the_whole_body() {
     let row = |id: &str, slot: &str, fov: f32| format!("define(kind: \"inv.framing\", id: \"{id}\", value: (slots: [\"{slot}\"], offset: (0.0, 1.0, 1.0), aim: (0.0, 1.0, 0.0), fov_deg: {fov:?})),");
     let text = format!("[{}{}{}]", row("near", "chargen_nose", 20.0), row("all", "chargen", 30.0), row("hat", "hat", 40.0));
     assert!(apply_record_file(&mut db, src, &text, RecordFormat::Ron).unwrap().errors.is_empty());
-    let fovs = |step| crate::chargen_figure::rows(&db, step).iter().map(|f| f.fov_deg).collect::<Vec<_>>();
+    let fovs = |step: Option<&str>| crate::chargen_figure::rows(&db, step.as_slice()).iter().map(|f| f.fov_deg).collect::<Vec<_>>();
     assert_eq!((fovs(Some("nose")), fovs(Some("class")), fovs(None)), (vec![20.0, 30.0], vec![30.0], vec![30.0]));
+    let part = crate::chargen_figure::rows(&db, &["nose_tip", "nose"]).iter().map(|f| f.fov_deg).collect::<Vec<_>>();
+    assert_eq!(part, [20.0, 30.0], "a part without a row of its own has its step's");
 }
 
 #[test]
@@ -435,6 +437,33 @@ fn the_console_changes_the_head_and_refuses_one_that_does_not_fit() {
     console(app.world_mut(), "sex female").unwrap();
     app.update();
     assert_eq!(looks_of(body(&app, avatar)), both("hill_face_kind", "hill_hair_braid"));
+}
+
+/// The shape goes to the living body, stays with a character whose looks are picked again, and is not a new character's.
+#[test]
+fn the_shape_is_the_characters_own() {
+    let (mut app, avatar) = app(&[]);
+    let said = console(app.world_mut(), "shape jaw width -0.5").unwrap();
+    assert!(said.contains("jaw width -0.5"), "{said}");
+    app.update();
+    let shape = body(&app, avatar).unwrap().shape;
+    assert_eq!(shape.get("jaw width"), Some(-0.5));
+    assert!(console(app.world_mut(), "shape jaw width NaN").is_err());
+    let drafted = |app: &App, screen| app.world().get::<ChargenHost>(screen).unwrap().draft().unwrap().shape.clone();
+    let screen = open_screen(&mut app, false);
+    assert_eq!(drafted(&app, screen), shape, "on the figure too");
+    pick(&mut app, screen, "race", 1);
+    send(&mut app, screen, ChargenIntent::Confirm);
+    let made: Vec<ChargenConfirmed> = app.world_mut().resource_mut::<Messages<ChargenConfirmed>>().drain().collect();
+    assert_eq!(made[0].identity.shape, shape);
+    console(app.world_mut(), "shape none").unwrap();
+    app.update();
+    assert_eq!(body(&app, avatar).unwrap().shape, ShapeWeights::default());
+    // A new game over a character that has one.
+    let (mut app, _) = self::app(&[]);
+    console(app.world_mut(), "shape jaw width -0.5").unwrap();
+    let screen = open_screen(&mut app, true);
+    assert_eq!(drafted(&app, screen), ShapeWeights::default());
 }
 
 /// The owner's order (2026-12-23): who the character is first, the name last, then Confirm.

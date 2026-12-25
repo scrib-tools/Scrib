@@ -20,8 +20,8 @@
 //! ```
 //!
 //! [`CoverFields`] answers a point: per row, the bilinear share of the grid's four samples whose class and rock take
-//! it, so one kind of grass thins out as the next begins. Mapped cliffs, water, roads and building sites grow
-//! nothing. The slope limit is read off the shown ground by the scatter itself.
+//! it, so one kind of grass thins out as the next begins. Mapped cliffs, water, roads, building sites
+//! (each house, where the folder knows them) and worked fields ([`crate::landuse`]) grow nothing. The slope limit is read off the shown ground by the scatter itself.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -31,8 +31,10 @@ use serde::Deserialize;
 use sf_groundcover::styles::BladeStyleDef;
 use sf_groundcover::{ChannelRule, GroundFields, GroundSample, Groundcover, RangeClass, RenderKind, RuleTable, ShadowClass, Span, Species, WeightedSpecies};
 
+use crate::buildings::Buildings;
 use crate::climate_map::ClimateMap;
 use crate::geology::GeologyGrid;
+use crate::landuse::LandUse;
 use crate::reach::VALID_FILE;
 use crate::scatter::WaterMask;
 use crate::sites::SitesFile;
@@ -103,7 +105,7 @@ fn bad(what: String) -> Error {
 impl CoverFile {
     /// Parses and checks what the file says of itself; its classes and rocks are checked by [`WorldCover::load`].
     pub fn parse_toml(text: &str) -> Result<Self> {
-        let f: Self = toml::from_str(text).map_err(|e| bad(e.to_string()))?;
+        let f: Self = crate::recipe::numbers_toml(text).map_err(|e| bad(e.to_string()))?;
         if f.format != FORMAT {
             return Err(bad(format!("format {} (v{FORMAT} expected)", f.format)));
         }
@@ -174,6 +176,8 @@ pub struct CoverFields {
     rows: usize,
     water: WaterMask,
     clearings: Option<Clearings>,
+    /// Fields and gardens: crops stand there, no grass.
+    worked: Option<LandUse>,
 }
 
 impl GroundFields for CoverFields {
@@ -184,7 +188,9 @@ impl GroundFields for CoverFields {
         let y = -z;
         let (col, row) = ((x - self.origin_m[0]) / self.spacing_m, (self.origin_m[1] - y) / self.spacing_m);
         let (cols, rows) = ((self.w - 1) as f64, (self.h - 1) as f64);
-        if !(0.0..=cols).contains(&col) || !(0.0..=rows).contains(&row) || self.clearings.as_ref().is_some_and(|c| c.contains(x, y)) {
+        if !(0.0..=cols).contains(&col) || !(0.0..=rows).contains(&row) || self.clearings.as_ref().is_some_and(|c| c.contains(x, y))
+            || self.worked.as_ref().and_then(|w| w.cover_at(x, y)).is_some_and(|c| c.clear)
+        {
             return;
         }
         if let Some(d) = self.water.distance_within_m(x, y, SHORE_MAX_M) {
@@ -247,6 +253,10 @@ impl WorldCover {
             Some(p) => SitesFile::read(&p)?.sites,
             None => Vec::new(),
         };
+        let sites = match Buildings::read(dir)? {
+            Some(houses) => houses.apart(sites),
+            None => sites,
+        };
         let roads = crate::roads::RoadNetwork::read(dir)?;
         let values = ClearingValues { road_m: file.road_m, ..ClearingValues::default() };
         let clearings = Some(Clearings::new(&sites, roads.as_ref(), &values)).filter(|c| !c.is_empty());
@@ -259,6 +269,7 @@ impl WorldCover {
             rows: file.grow.len(),
             water,
             clearings,
+            worked: LandUse::read(dir)?,
         };
         Ok(Some(Self { cover: file.groundcover()?, file, fields: Arc::new(fields) }))
     }

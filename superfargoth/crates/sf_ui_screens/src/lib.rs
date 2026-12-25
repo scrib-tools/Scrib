@@ -67,6 +67,7 @@
 mod carry;
 pub mod chargen_screen;
 pub mod chargen_figure;
+pub mod chargen_rows;
 pub mod chargen_windows;
 pub mod compose_screen;
 pub mod container;
@@ -117,6 +118,8 @@ mod stock_words;
 mod stick_scroll;
 pub mod sweet_spot_screen;
 pub mod talk_host;
+pub mod talk_layout;
+pub mod type_screen;
 pub mod theme;
 pub mod trade;
 pub mod wear;
@@ -155,6 +158,7 @@ pub use chargen_screen::{
     ChargenBody, ChargenIntent, ChargenOptionView, ChargenPart, ChargenScreen, ChargenScreenEvent, ChargenScreenModel, ChargenScreenParts, ChargenTab,
 };
 pub use chargen_figure::ChargenTurnPace;
+pub use chargen_rows::{ChargenRow, ChargenRowKind};
 pub use chargen_windows::{
     ChargenFigure, ChargenLink, ChargenWindowPart, ChargenWindowsEvent, ChargenWindowsIntent, ChargenWindowsModel, ChargenWindowsPart, ChargenWindowsParts, ChargenWindowsScreen,
 };
@@ -198,7 +202,7 @@ pub use setup_screen::{
 };
 pub use list_screen::{DetailBlock, DetailLine, ListDetail, ListGroup, ListPart, ListPicture, ListRow, ListRowChosen, ListScreen, ListScreenModel, ListScreenParts};
 pub use start_labels::StartLabels;
-pub use start_mod_host::{MODS_SETTLE_S, START_TUNABLES, StartModHost};
+pub use start_mod_host::{InstalledMods, MODS_SETTLE_S, START_TUNABLES, StartModHost};
 pub use start_mods::{StartMod, StartMods};
 pub use start_page::{PartId, StartAct, StartIntent, StartPage, StartPageEvent, StartPageModel, StartRow, StartRun, StartView};
 pub use start_page_view::StartPageParts;
@@ -218,6 +222,7 @@ pub use trade::{
     ServiceIntent, ServiceLabels, ServiceScreenEvent, TradeBarRoot, TradeButton, TradeLinePart,
     TradePaneRoot, TradeParts, TradeRowPart, TradeScreen,
 };
+pub use type_screen::{TypeKeys, TypeScreen};
 pub use sweet_spot_screen::{SweetSpotEvent, SweetSpotFeel, SweetSpotModel, SweetSpotParts, SweetSpotScreen};
 pub use theme::ThemePlugin;
 pub use slide::{ViewHeader, ViewSlide, ViewTab};
@@ -270,6 +275,13 @@ impl Plugin for SfScreensPlugin {
             .init_resource::<SetupLabels>()
             .init_resource::<StartLabels>()
             .init_resource::<sf_ui_bevy::HudLayout>()
+            .init_resource::<talk_layout::TalkLayouts>()
+            .register_tunables(&[&sf_rpg_ui::LAYOUT])
+            .register_tunables(sf_ui::typing::TYPING_TUNABLES)
+            .init_resource::<TypeKeys>()
+            .init_resource::<sf_ui_bevy::UiPadTyping>()
+            .add_message::<sf_ui_bevy::UiTypeText>()
+            .add_observer(type_screen::on_type_key)
             .add_message::<DialogueRequestEvent>()
             .add_message::<InventoryEvent>()
             .add_message::<ContainerEvent>()
@@ -319,6 +331,8 @@ impl Plugin for SfScreensPlugin {
             .add_observer(hud_edit::on_hud_edit_gone)
             .add_observer(map_screen::on_map_right_press)
             .add_observer(chargen_screen::on_chargen_screen_part)
+            .add_observer(chargen_rows::on_row_arrow)
+            .add_observer(chargen_rows::on_row_slider)
             .add_observer(chargen_windows::on_chargen_windows_part)
             .add_observer(chargen_windows::on_chargen_windows_press)
             .add_observer(chargen_figure::on_chargen_slider)
@@ -420,6 +434,7 @@ impl Plugin for SfScreensPlugin {
                     compose_screen::spawn_compose_screen.in_set(New::Compose),
                     (
                         sweet_spot_screen::spawn_sweet_spot.in_set(New::SweetSpot),
+                        type_screen::spawn_type_screen.in_set(New::Type),
                         list_screen::spawn_list_screen.in_set(New::List),
                         main_menu::spawn_main_menu.in_set(New::MainMenu),
                         options::spawn_options.in_set(New::Options),
@@ -457,6 +472,8 @@ impl Plugin for SfScreensPlugin {
                     compose_screen::compose_screen_input.in_set(Told::Compose),
                     (
                         sweet_spot_screen::sweet_spot_input.in_set(Told::SweetSpot),
+                        type_screen::type_screen_input.in_set(Told::Type),
+                        type_screen::open_type_screen.run_if(on_message::<sf_ui_bevy::UiTypeText>),
                         list_screen::list_screen_input.in_set(Told::List),
                         main_menu::main_menu_input.in_set(Told::MainMenu),
                         options::options_input.in_set(Told::Options),
@@ -469,8 +486,15 @@ impl Plugin for SfScreensPlugin {
                     .in_set(ScreenSystems::Input),
             )
             .add_systems(Update, (
+                    type_screen::follow_choice.run_if(resource_exists_and_changed::<sf_tunables_bevy::Tunables>),
                     hud_layouts::offer_layouts.run_if(
                         resource_changed::<sf_ui_bevy::HudLayout>
+                            .or_else(resource_exists_and_changed::<sf_ui_bevy::UiSettingsStore>)
+                            .or_else(resource_exists_and_changed::<sf_ui_bevy::UiLocalizer>),
+                    ),
+                    talk_layout::follow_choice.run_if(resource_exists_and_changed::<sf_tunables_bevy::Tunables>),
+                    talk_layout::offer.after(talk_layout::follow_choice).run_if(
+                        resource_changed::<talk_layout::TalkLayouts>
                             .or_else(resource_exists_and_changed::<sf_ui_bevy::UiSettingsStore>)
                             .or_else(resource_exists_and_changed::<sf_ui_bevy::UiLocalizer>),
                     ),
@@ -496,6 +520,7 @@ impl Plugin for SfScreensPlugin {
                 Update,
                 (
                     (dialogue::sync_dialogue, dialogue::scroll_dialogue).chain().in_set(Moved::Dialogue),
+                    talk_layout::arrange.run_if(talk_layout::moved),
                     hud_systems(),
                     keybinds::sync_keybinds.in_set(Moved::Keybinds),
                     inventory::sync_inventory.in_set(Moved::Inventory),
@@ -519,6 +544,7 @@ impl Plugin for SfScreensPlugin {
                         craft_screen::sync_craft_screen.in_set(Moved::Craft),
                         compose_screen::sync_compose_screen.in_set(Moved::Compose),
                         sweet_spot_screen::sync_sweet_spot.in_set(Moved::SweetSpot),
+                        type_screen::sync_type_screen.in_set(Moved::Type),
                         list_screen::sync_list_screen.in_set(Moved::List),
                         setup_screen::sync_setup_screen.in_set(Moved::Setup),
                         start_page_view::sync_start_page.in_set(Moved::Start),

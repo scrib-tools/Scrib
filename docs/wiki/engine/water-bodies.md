@@ -60,3 +60,17 @@ ocean, not the rest body under it (`docs/bugs.md` BG-328).
 
 **Water that reacts** (RF-5, `water.reactive*`, on; spec `water-river-flow.md` RF-5 "As built"): the host fills `WaterBodies` every frame (`mw_environment_bevy/src/reactive_bodies.rs` `feed_bodies`, PostUpdate before `WaterSystems::Drive`): focus = the player's feet; people = every `ActionBody` and awake `Mover` with water over its feet (round, half = capsule radius, draft = water over the feet, `velocity.y` taken against the surface); things = every `Floater` body (items, loose props, corpse bones) from its pontoons (axis and halves from their spread, draft = surface minus the lowest). Left out: dry feet, a top deeper than `water.reactive.wave_m` under the surface, anything beyond the window's reach. `sf_water_bevy::reactive::follow` then drops what rests (`rest_mps`, `settle_s`); the rest is the framework's. Ripples raise the sea's clipmap; a river or lake shows them by light only, on its own mesh and where the clipmap draws it (the shore square; `water.reactive.held_lift` 1 raises it like the sea; `water_common.wesl` `reacts_level`, `reacts_lift`, BG-349). Measured slope (central difference, cap 1.5) round a 0.3 m wader: 1.5 at the outline, 1.1 one texel out, 0.36 at 0.5 m at walking speed.
 
+## Volumes and dry rooms
+
+Water in a closed shape at any height and tilt, and rooms without water under water (`superfargoth/docs/specs/water-volumes.md`).
+- `sf_water/src/volume.rs`: `VolumeShape` (a closed mesh, a sheet closed by a depth, a box), `Volume` (a shape at a place; `column`, `holds`, `top`), `DryVolumes`.
+- `sf_water/src/query.rs` `sample`: a dry room first, then the higher of the volume and the water on the map, unless the lower has the higher priority. The point's height counts.
+- A level file names them (`volumes`, `dry`: `sf_level/src/volumes.rs`); `sf_water_host_bevy/src/volumes.rs` hands them to the water and draws each top with the water material on a mesh of its own.
+- Swimming, breath, floating and the camera ask the same query, so none knows of volumes. Foam and the level map do not see them.
+- Not drawn: water outside an open door, seen from a dry room. A sea's surface is still drawn through a hold that is only half under it.
+
+## Falls and rapids as words
+
+A point of a level's `Course` says how the bed goes down to the next one (`superfargoth/docs/specs/water-falls-rapids.md`):
+`down: Fall(at, drop, face, pool)` or `Rapids(steps, pool, stones)` (`sf_level/src/descent.rs` `Descent`, `Stones`). Only ground:
+the solve makes the quick ramps, the falls and the foam. Reading the file writes the stones out as `rocks`. Scene `level-source-sea`.

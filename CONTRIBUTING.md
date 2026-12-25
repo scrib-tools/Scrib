@@ -23,6 +23,8 @@ No script can check the first five. Reread them before you write a plan or a bri
 5. **The smallest piece that can be seen or committed.** One agent, one commit-sized deliverable, handed off at ~240k tokens.
 6. **Narrow tests while working.** The tests of what you changed, by name; wide runs are CI's. Scripts refuse the rest: see
    "What scripts enforce". A refusal means do less, never reword or split to get past it.
+7. **Research, options, spec, then code. Every feature, every time** (owner 2026-12-25). Three sources opened, a page with
+   options for whatever a player notices, a spec with "Industry comparison", "Reuse check", "Owner", named by switch, level and crate.
 
 ### What scripts enforce
 
@@ -36,6 +38,8 @@ No script can check the first five. Reread them before you write a plan or a bri
 | `tools/review_gate.mjs` (hook) | a review before the owner's look, or a second one per branch or session | a line `REVIEW-GATE: <reason>` |
 | `tools/{tunables,content}-census.mjs --check` (CI) | more hardcoded tunables or content | none |
 | `tools/tunables-catalog.mjs --check` (CI) | a declared tunable missing from `CATALOG` | a comment `// tunables: not in the catalog (reason)` |
+| `tools/design-census.mjs --check` (CI) | a new switch, test level or crate without a spec as in rule 7 (`--spec <path>` checks one) | `spec: none (<reason>)` in its place |
+| `tools/work_gate.mjs` (hook) | a new agent's brief that builds a feature and names no spec | a line `DESIGN-GATE: <reason>` |
 | `bevyrrowind/tools/worktree.sh` | worktrees | none |
 
 ## The repo
@@ -62,8 +66,7 @@ Read in this order, and only what your task needs:
    section of `docs/bugs.md`.
 3. **`docs/SYSTEMS.md`:** your system's row (wiki, ledger, specs, crates, IDs). Read specs by heading (`grep -n "^#"`).
 4. **`bevyrrowind/docs/ROADMAP.md`:** grep your task's ID. Work comes from the current phase; parked `[p]` items wait for the
-   owner. `superfargoth/docs/ARCHITECTURE.md` for structural work, `WISHLIST.md` for feature targets. A major system without a
-   spec gets one first.
+   owner. `superfargoth/docs/ARCHITECTURE.md` for structural work, `WISHLIST.md` for feature targets.
 5. **History on demand:** research docs, briefs, archives, `*-history.md`, the CHANGELOG, only when a page sends you there. The root
    `.ignore` hides them from searches: open by path, or `git grep` / `rg --no-ignore-dot`.
 
@@ -74,20 +77,17 @@ Read in this order, and only what your task needs:
 
 ## How we decide what to build
 
-0. **Research per big feature, never per row.** A big feature is a lane or new capability the owner approved. It gets one
-   research pass that writes rules 1-3 into its spec ("Reuse check", "Industry comparison") and checks that spec against the code.
-   Below that, method is the agent's judgement: a row under a spec builds against it; tools, test levels and overlays just build;
-   a fix is diagnose, fix, test. Research a row only when its design is open and the spec has no answer, in the same pass as
-   the build. One line in the commit or handoff says what was decided and why. Briefs give a goal, a definition of done and the
-   guardrails, not step lists.
+0. **Research per feature, never per row.** A feature gets one research pass that writes rules 1-3 into its spec and checks that
+   spec against the code. Below that, method is the agent's judgement: a row under a spec builds against it; tools and overlays
+   just build; a fix is diagnose, fix, test; a row whose design is open is researched in the same pass as the build. One line in
+   the commit or handoff says what was decided and why. Briefs give a goal, a definition of done and the guardrails, not steps.
 
    **Guardrails stay hard:** scope is the owner's; research is sourced; no visual verdicts by agents; a check is proven
    reachable first; tunables declared and wired, content as data; compile only through `cargo_turn.sh`; commit only your paths;
    never revert others' work.
 1. **Research first, and challenge our docs.** How does the industry do it today (papers, talks, engine docs, OpenMW, mods,
    crates and their Bevy version)? Our specs are not gospel: a better way updates the spec and ARCHITECTURE.md §10. Every claim
-   about a game, engine, crate or guideline cites a source read in that run, never memory. Thin results mean searching harder;
-   an unsourced claim is dropped.
+   about a game, engine, crate or guideline cites a source read in that run, never memory. An unsourced claim is dropped.
 2. **Reuse before building: Bevy, then crates, then close GitHub projects, then our own.** Bevy's docs, examples and source of our
    version; then maintained, licence-compatible crates; then open-source projects close to ours, searched for on GitHub each time
    (engine rewrites, remakes, other Bevy games, any language; Mudcrab; OpenMW for Morrowind behaviour): read their code, then port or
@@ -205,10 +205,10 @@ Several sessions may work in the same working tree.
    `git commit`.
 5. **Don't revert changes you didn't make:** check `.sessions/` and adapt.
 6. **No coordinator sessions** that relay between sessions or open them. The owner talks to each working session.
-7. **Every cloud lane always has work** (owner 2026-12-24). A lane that is done takes the first free row of `docs/briefs/lanes/NEXT.md` (branch
-   `claude/orders`); whoever coordinates keeps five rows free there and starts quiet lanes at once: `node tools/lanes.mjs`, told at every session start.
-8. **A general reviewer** (owner 2026-12-24; `direction.md` there) checks every four hours that we build the right engine: no nitpicks, the
-   architecture, the engine and Morrowind split. Its STOP and CHANGE lines come before a lane's next row; they never overrule the owner.
+7. **Every cloud lane always has work** (owner 2026-12-24). A lane that is done takes the first free row of
+   `docs/briefs/lanes/NEXT.md` (branch `claude/orders`); the coordination keeps five free and starts quiet lanes: `node tools/lanes.mjs`.
+8. **A general reviewer** (owner 2026-12-24; `direction.md` there) checks every four hours that we build the right engine. Its STOP
+   and CHANGE lines come before a lane's next row; they never overrule the owner.
 
 ## Tests and visual checks
 

@@ -33,7 +33,8 @@ use bevy_log::{info, warn};
 use bevy_reflect::TypePath;
 use bevy_time::{Real, Time};
 use futures_lite::AsyncReadExt;
-use sf_texture::level_cap::{CapError, CapPlan, HEADER_LEN, Layout, level_index_len, level_size, trim};
+use sf_texture::level_cap::{CapError, CapPlan, HEADER_LEN, Layout, check_descriptor, level_index_len, level_size, trim};
+use sf_arrivals_bevy::ArrivalGate;
 
 /// Loads KTX2 levels from the cap down (see the crate docs). `cap`: largest side of level 0 in
 /// texels, `None` for the full chain.
@@ -108,11 +109,20 @@ pub struct CappedKtx2Loader {
     counters: Arc<CapCounters>,
     /// Streaming: the floor edge and the catalog the streamer reads (S4).
     stream: Option<(u32, StreamCatalog)>,
+    /// Where a finished image waits for its frame (open unless a host paces it).
+    gate: ArrivalGate,
 }
 
 impl CappedKtx2Loader {
     pub fn new(formats: CompressedImageFormats, cap: Option<u32>, counters: Arc<CapCounters>) -> Self {
-        Self { inner: ImageLoader::new(formats), cap, counters, stream: None }
+        Self { inner: ImageLoader::new(formats), cap, counters, stream: None, gate: ArrivalGate::default() }
+    }
+
+    /// The same loader handing its images over through `gate`.
+    #[must_use]
+    pub fn gated(mut self, gate: ArrivalGate) -> Self {
+        self.gate = gate;
+        self
     }
 
     /// The same loader loading streamable files at their floor (`floor_px`) into `catalog`.
@@ -169,6 +179,7 @@ impl AssetLoader for CappedKtx2Loader {
         let floor = self.stream.as_ref().map(|(floor, _)| *floor);
         let (bytes, plan, streamable) = read_for_stream(reader, self.cap, floor).await?;
         self.counters.record(&plan);
+        check_descriptor(&bytes)?;
         let mut trimmed = VecReader::new(bytes);
         let mut image = self.inner.load(&mut trimmed, settings, load_context).await.map_err(CappedKtx2Error::Image)?;
         if let (Some(file), Some((_, catalog))) = (streamable, &self.stream) {
@@ -176,6 +187,7 @@ impl AssetLoader for CappedKtx2Loader {
             image.texture_descriptor.usage |= bevy_render::render_resource::TextureUsages::COPY_SRC;
             catalog.insert(load_context.path().clone(), file);
         }
+        self.gate.admit(image.data.as_ref().map_or(0, |d| d.len() as u64)).await;
         Ok(image)
     }
 
@@ -223,8 +235,11 @@ pub async fn read_for_stream(
     let read_len = usize::try_from(read_len).map_err(|_| CapError::Truncated)?;
     let start = bytes.len();
     if read_len > start {
-        bytes.resize(read_len, 0);
-        reader.read_exact(&mut bytes[start..]).await?;
+        // The length is the file's word: the room grows with what is really there.
+        (&mut *reader).take((read_len - start) as u64).read_to_end(&mut bytes).await?;
+        if bytes.len() < read_len {
+            return Err(CapError::Truncated.into());
+        }
     }
     let trimmed = trim(&bytes, &layout, &plan)?;
     Ok((trimmed, plan, streamable))
@@ -273,7 +288,8 @@ impl Plugin for TextureCapPlugin {
             |support| support.0,
         );
         let counters = app.world().resource::<TextureCapStats>().counters.clone();
-        let mut loader = CappedKtx2Loader::new(formats, self.cap, counters);
+        let gate = app.world_mut().get_resource_or_init::<ArrivalGate>().clone();
+        let mut loader = CappedKtx2Loader::new(formats, self.cap, counters).gated(gate);
         if let Some(floor) = self.stream_floor_px {
             let catalog = app.world_mut().get_resource_or_init::<StreamCatalog>().clone();
             loader = loader.streaming(floor, catalog);

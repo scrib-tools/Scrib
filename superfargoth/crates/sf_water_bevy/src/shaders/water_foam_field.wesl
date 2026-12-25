@@ -5,7 +5,7 @@
 // where this one has nothing, none on dry ground), ocean-renderer-godot-csharp bea668b `foam_field.glsl:76-132` (MIT: all foam and
 // its fresh part, the wash at the moving water's edge) and tekano/shoreline c567748 `simulation.js:121-159` (MIT: foam from the
 // water's own turbulence, carried by its current).
-import package::shaders::water_common::{WaterParams, behind_crest, bore_profile, cascade_uv, shore_at, shore_scales, shore_slope, shore_waves, surf_birth, swash_edge};
+import package::shaders::water_common::{WaterParams, local_swell_weight, outer_surf, behind_crest, bore_profile, cascade_uv, shore_at, shore_scales, shore_slope, shore_waves, surf_birth, swash_edge};
 
 struct FoamTick {
     // Render-space XZ of the window's low corner (m), texel (m), seconds of this tick.
@@ -101,6 +101,10 @@ fn foam_tick(@builtin(global_invocation_id) id: vec3<u32>) {
             crest += textureSampleLevel(whitecaps, wave_sampler, cascade_uv(water, 0u, xz + aside), 0, 0.0).x * scales.x / f32(taps);
         }
         birth += tick.rates.z * saturate(crest * water.foam.x);
+        // Waves that break on the way to the shore square (in the square the solver makes the foam).
+        if water.local_swell.step.w > 0.0 && local_swell_weight(water.local_swell, xz) < 1.0 {
+            birth += tick.rates.w * outer_surf(water, xz) * saturate(water.misc2.w);
+        }
         // Breakers and the wash: the bore behind the breaking crest, and the thin sheet at the edge that runs up and down the beach.
         if water.swash2.x > 0.0 || water.swash2.y > 0.0 {
             let gw = shore_waves(water, sh, shore_slope(water, shore_bed, edge_sampler, xz), xz, water.misc2.x, 3.14159265 / tick.place.z);

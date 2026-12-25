@@ -176,10 +176,26 @@ fn rounds_that_wait_for_their_shaders_do_not_pile_up() {
         app.update();
         most = most.max(app.world().resource::<FxStats>().running);
     }
-    assert_eq!(most, emitters, "one round's, all of them");
+    // Nothing here loads a picture: an emitter with one is dropped, sooner or later.
+    let pictured: usize = library("").iter().filter(|(_, e)| has_stand(e)).map(|(_, e)| e.emitters.iter().filter(|e| e.texture.is_some()).count()).sum();
+    assert!((emitters - pictured..=emitters).contains(&most), "one round's, all of them: {most} of {emitters}, {pictured} with a picture");
 }
 
-/// The budget of the game holds the shipped effects twice over (the round that ends and the one that starts, in one frame) and
+/// A picture that is not there would leave its emitter unseen.
+#[test]
+fn the_pictures_of_the_shipped_effects_are_shipped() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+    let mut seen = 0;
+    for (id, effect) in library("").iter() {
+        for picture in effect.emitters.iter().filter_map(|e| e.texture.as_deref()) {
+            assert!(["superfargoth/base", "bevyrrowind/base"].iter().any(|base| root.join(base).join(picture).is_file()), "{}: no {picture}", id.as_str());
+            seen += 1;
+        }
+    }
+    assert!(seen > 0);
+}
+
+/// The game's budget of particles and the emitters the scene allows hold the shipped effects twice over (the round that ends and the one that starts, in one frame) and
 /// whatever of the rounds before still lives; else stands would knock each other out.
 #[test]
 fn the_shipped_effects_fit_the_games_budget() {
@@ -195,8 +211,11 @@ fn the_shipped_effects_fit_the_games_budget() {
         }
     }
     println!("{instances} emitters, {particles} particles at most");
+    let scenes = mw_base::GAME.text("scenes.ron");
+    let scene = scenes.split("name: \"level-particles\"").nth(1).expect("the scene").split("name: \"").next().unwrap();
+    let set = scene.split('"').find_map(|s| s.strip_prefix("fx.max_instances=")).map(|n| n.parse().expect("a number"));
     #[allow(clippy::cast_precision_loss)]
-    let (room, for_particles) = (FX_MAX_INSTANCES.default_value() as f32, FX_MAX_PARTICLES.default_value() as f32);
+    let (room, for_particles) = (set.unwrap_or(FX_MAX_INSTANCES.default_value()) as f32, FX_MAX_PARTICLES.default_value() as f32);
     assert!(instances <= room && particles <= for_particles, "{instances} emitters, {particles} particles: a longer `every_s` in the level, or more `fx.max_instances` in its scene's flags");
 }
 

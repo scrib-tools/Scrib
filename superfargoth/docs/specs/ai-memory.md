@@ -170,7 +170,7 @@ merges two sorted lists of ≤ `per_npc` entries. Budget: ai.md's "facts 0.05 ms
 | `ai.memory.per_npc` / `relations_per_npc` / `facts_max` | 32 / 8 / 16384 | count, 4-256 / 0-64 / 1024-262144 | Guess |
 | `ai.memory.forget_below` | 0.05 | salience, 0-1 | Guess |
 | `ai.memory.describe_confidence` | 160 | q8, 0-255 | Guess |
-| `ai.gossip.swap_period_s` | 600 | game s, 10-7200 | Guess (one exchange per 10 game minutes at a table) |
+| `ai.gossip.swap_period_s` | 20 | real s, 0.1-600 | Guess (one exchange per 10 game minutes at x30) |
 | `ai.gossip.swap_n` / `swaps_per_tick` | 2 / 32 | count, 0-16 / 1-1024 | Guess |
 | `ai.gossip.min_share_confidence` | 64 | q8, 0-255 | Guess |
 | `ai.rep.settlement_facts` / `spread_full_holders` | 64 / 8 | count, 8-1024 / 1-256 | Guess |
@@ -207,8 +207,40 @@ Measurement: `#[ignore = "measurement: gossip spread"]` prints hours until half 
 | Dwarf Fortress (adventure mode) | rumours carry who told whom, spread by conversation and travellers | `heard_from`, hops, travellers | **match** (no mutation in ours) |
 | Watch Dogs: Legion | NPCs remember harm to their relatives (press only) | relations by fact rules | **match** (press only) |
 
-Sources: UESP (fame, infamy, crime); Warhorse KCD2 codex and GDC 2025 (press); Monolith Nemesis talks (press); Bay 12
+**Opened for the build (2026-12-25).** Read in this run: the code of *Talk of the Town*
+([talktown](https://github.com/james-owen-ryan/talktown) at `e8751ffa`, MIT: `config/salience_config.py`, `relationship.py:280`): there
+salience belongs to the person talked about (closeness, rank) and grows with each meeting; ours belongs to the deed and fades, because we ask
+"which deed", not "which neighbour". Read by the research run of 2026-11-30 (`docs/research/gameplay-2026-11-30/dialogue-beyond.md` §9), **not
+opened again: this session's network refused the hosts**: [Ryan and others 2015](https://cdn.aaai.org/ojs/12825/12825-52-16341-1-2-20201228.pdf)
+(people who know a deed before word could spread break belief: only a holder's own `Known` is ever spoken),
+[Gossamer 2023](https://mkremins.github.io/publications/Gossamer_CoG2023.pdf) (witness, pass on, decay, cull),
+[KCD reputation](https://kingdomcomedeliverance.wiki.gg/wiki/Reputation) (per town and group),
+[Watch Dogs: Legion](https://www.gamedeveloper.com/design/how-watch-dogs-legion-s-play-as-anyone-simulation-works) (memories spread to friends).
+
+Older sources: UESP (fame, infamy, crime); Warhorse KCD2 codex and GDC 2025 (press); Monolith Nemesis talks (press); Bay 12
 DF v0.40 notes (rumours); `docs/research/gameplay-2026-11-25/ai.md` §5 and `ecswind.md`.
+
+## Owner
+
+- 2026-11-25 (`DECISIONS.md`): "gossip spreads reputation". 2026-11-26 (`DECISIONS.md`): "gossip silencing drops one fact"; the roadmap's
+  decision 8 gives the bounds. No sheet: these words fix what the player gets. How each line is worded is still the owner's look.
+
+## As built (`sf_ai::memory`, 2026-12-25)
+
+`MemoryStore` holds the deeds and what each actor knows; `FactKinds` are the records `sf.ai.fact_kind`; `Recall` answers dialogue's
+`RecallSource`. Differs from the draft above: `retracted` is no flag, the fact leaves the table (ids are never used again) and holders drop
+the dead reference; `Known` also carries `at`, the deed's time as heard, which decides what is newer; kinds are named by record id, so a save
+outlives a changed mod list. 
+
+**In the running game (`sf_ai_bevy::memory`, 2026-12-25), off (`ai.memory.enabled`), on in the sample.** A host writes `AiDeedDone`; the witness
+query is asked at that moment, and who saw the culprit knows it, surer the better they saw them. `AiMingles` people within `ai.gossip.company_m`
+at one exchange and the next talk, each with one other at a time, the longest unspoken first; who walks past hears nothing. Differs from
+"Gossip" above: company is by distance, not by a shared scene (no scene asks for it yet), and the period is real seconds (20, the 600 game seconds
+at x30), so it runs with the clock stopped. `ai.gossip.confidence_mul` and `max_hops` are gossip's own, not shouts'. `sf/aimemory` is
+`sections::ai_memory`. People no mover moves have `AiStands`. The sample speaks it (`sf_sample/src/{word,talk}.rs`, `records/deeds.ron`).
+Who tells another says it aloud (`AiNewsTold::cue`, a `ChatCue` of the concept `chat.gossip.<kind>` with `event.fact`, `event.hops` and
+`event.teller`; the sample's host is `sf_sample/src/chat.rs`): the two turn to each other, the speaker gestures, the player reads along.
+Not built: relations, vendettas, tier 0 meetings (also none while time is skipped), settlements, factions, silencing, Morrowind.
 
 ## Build plan
 

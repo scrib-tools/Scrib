@@ -72,6 +72,8 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   (Options, Interface): `sf_ui_screens/src/theme.rs` `ThemePlugin` writes `UiSettings::theme`, offers the choices (`options_from: "ui.themes"`) and
   turns the framework's focus ring off for a theme with `shows_focus`. An id nobody defines shows the game's own (`sf.tunable` record) and stays
   stored. A mod's `[ui] styles` sheets come from `mw_boot_bevy::mods::ui_sheets`. `ThemeDef::fonts`, `icons`, `sounds`, `presets` have no reader.
+- **Frame sets**: `ui.frames` records, picked by `ui.frames.active` (Options, Interface; `default` = the highest `prefer`). `ThemePlugin` writes `UiSettings::frames`; a sheet
+  path of a theme with `{frames}` in it follows (`sf_ui_css/src/plugin.rs` `composition`). The game makes one sheet per set at start (`mw_boot_bevy/src/ui_frames.rs` `golden_sheet`).
 - **Full screens** (`superfargoth/docs/specs/ui-style.md`, the rules): `sf_ui_screens/src/kit.rs` `full_screen`, `list`, `row`, `tab`, `tip`; a theme styles their role
   classes (`widgets.rs` `role`). A `ui.theme` record may name more `sheets` after its `stylesheet`: `quiet` has `kit.css` and one per screen.
 - **The theme `quiet`** (the default): `bevyrrowind/base/ui/themes/quiet/theme.css` on top of the game's sheet; served at `ui/themes/quiet/theme.css` because
@@ -164,7 +166,7 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   list tracks it or stops, sent out as `TrackAsked`; the game applies it (`mw_rpg_bevy/src/quest_track.rs`). What is
   followed and what may be comes from `JournalSource::{tracked, is_tracked, can_track}`; the default offers no button.
 - **Sneak eye** (`sf_ui_screens/src/stealth_eye.rs`, part of `hud.crosshair`): drawn from `StealthEyeView`, which `mw_player_bevy/src/sneak_use.rs`
-  writes with the Sneak skill's own look at the observers (walkers and fighters, at any distance for the eye); off (`ui.stealth.enabled`), scene `level-sneak-eye`.
+  writes with the Sneak skill's own look at the observers (walkers and fighters, at any distance for the eye); four states, `Searched` with a pupil that looks about (`ui.stealth.glance_s`); off (`ui.stealth.enabled`), scene `level-sneak-eye`.
 - **Two layouts of the journal** (`JournalLayout`): `JournalUi::new` is the window, `JournalUi::book` (`journal/book.rs`) an open book that fills
   what it is drawn on (a page in the world): ribbons Journal / Quests / Topics, an open list on the left page, one page at a time beside it. Its parts have their own names (`sf-journal-open`, `-leaf`, `-foot`, `-ribbon`) because the themes give the window's their pixels.
   Both follow the world's revisions (`quests`, `journal`, `topics`), the followed quest and `JournalSource::labels_version()`, never `is_changed()`:
@@ -244,7 +246,7 @@ rest are stored. No console in screenshot or benchmark runs. Visual state of men
 
 ## Death screen (2026-12-18)
 `sf_ui_screens/src/death_screen.rs`: backdrop fade (0..1 from the app), window at 1, entries Load most recent save (absent without a
-save), then those in `DeathScreenModel::offers` (default Choose a save, Main menu; `Respawn` "Come back" for a game whose dead
+save), then those in `DeathScreenModel::offers` (default Choose a save, Main menu; `Respawn` "Respawn" for a game whose dead
 return, as `sf_sample/src/death.rs`); Back ignored, no timeout. Its life is `sf_death_bevy/src/screen.rs`
 (`DeathWindow::keep` in one system of the game's, after `DeathSystems`, behind `death_screen_waits`; `load_chosen`); the game hands in the offers and the
 last save's line (`mw_saves_bevy::death`, the sample's `death.rs`). Record "death" (Menu layer, no pause); Fluent `death-*`. Spec `player-death.md`.
@@ -361,6 +363,8 @@ In the tabs, Confirm leads first to a tab the player never opened when it must b
 
 **Text fields**: Bevy's `TextInput` (its plugin is in `DefaultPlugins`). While an `EditableText` has the focus and the keyboard is in use, `sf_ui_bevy/src/router.rs` `Typing` leaves it the letters, Backspace, left and right; up, down, Enter and Escape still reach the screen. First user: the creation screen (`sf_ui_screens/src/chargen_screen.rs`).
 
+**Typing with a pad** (`ui.typing.enabled`, off; `superfargoth/docs/specs/pad-typing.md`): Confirm on a focused `EditableText` while the pad is in use makes the router send `UiTypeText` instead of `Activate` (`sf_ui_bevy/src/router.rs` `PadTyping`). `sf_ui_screens/src/type_screen.rs` opens the Modal screen `sf.typing` with its own copy of the text (`sf_ui/src/typing.rs` `Typist`); Done writes it into the field, Back does not. The letters are `ui.type_keys` records (`base/framework/records/type_keys.ron`), `ui.typing.keys` names the one in use; the game hands them in with `TypeKeys::set_records`. No screen record or no letters: Confirm activates the field.
+
 **Level-up screen and HudMarks** (BG-340): `sf_ui_screens::level_up_screen` fills the screen on `kit::full_screen`: a `kit::row` per stat (name, value, `ListDetail`, pickable) with Confirm fixed under them, at the right the class's picture (own pixels at most) and what the focused stat does; the mouse focuses too, a picked row is `selected` with a mark, a pick past the count replaces the last, Back closes and `HudMarks` a quiet top-right line any system keys by id (`level-up-mark`); the host is `mw_rpg_bevy::level_up`, the pause entry follows `LevelUpState.menu_entry`. Test scene `level-sparring`, panel tab Level up.
 
 **Enemy bars are themeable** (a5c40628, BG-126): each part of the target and boss bars carries the name `#sf-enemy-<target|boss>-<part>` under `sf_ui_bevy::UiStyleRoot`, which `sf_ui_css` gives the theme sheet, so a sheet rule restyles it. A colour the sheet writes becomes the bar's base colour (`BarColor`); the fade multiplies that base, never replaces it.
@@ -400,7 +404,7 @@ and `Telling::failed` tells what failed; the sizes are `sf_bake` `Store::sizes`.
 stage `LOOK_STAGE`; the part is Running meanwhile. Kept as `PartKept::again` until a run came to its end with the look, so a stop or a kill asks again. In the game `bake.rs` `look_over` over
 `sf_bake` `Store::look_over`: a bake takes a stored object as good without reading it, so the look reads each, deletes what is damaged (read twice, wrong twice) and first takes the profile's finish and
 fingerprint away; the bake then makes what is gone. What cannot be read stays and is told on the part.
-**Leave for later:** `SetupRun::leave` / `take_back` for a part with `can_wait`, until its work begins (`PartNow::can_leave`); kept in `SetupChoices::parts` (`PartKept::left`), a wrong entry is told and ignored.
+**Skip for now:** `SetupRun::leave` / `take_back` for a part with `can_wait`, until its work begins (`PartNow::can_leave`); kept in `SetupChoices::parts` (`PartKept::left`), a wrong entry is told and ignored.
 The verb asks `Progress::wants(work)` right before each work and answers `SetupCheck::DoneButLeft` once it went without some; a stage's `holds` says what each costs the bar. The bake: `Telling::unless_left`,
 then `sf_bake` `Store::save_without`: old products of the left steps (`mw_bake::early::steps_of`) stay listed, a mark only `Store::ended_without` knows stands in place of the fingerprint, no finish is stamped.
 Leaving a part after a stop calls the rest ready only where the verb itself said that the work ended (`SetupRun::ended`).

@@ -16,8 +16,9 @@
 //!   player react to a theft (`bark.thief`), "Fight starts" start a fight (`bark.attack`), through the real
 //!   bark queue (`mw_rpg_bevy::dialogue::lab_voices`: stand-ins for crime's witnesses and the AI's combat
 //!   start, not built yet).
-//! - How much a person likes the player (DJ-19): on in this scene (`ui.dialogue.standing`, off in the game); the
+//! - How much a person likes the player (DJ-19): on, as in the game (`ui.dialogue.standing`); the
 //!   panel's switch shows and hides it under the name in the open window.
+//! - The light on the person talked to (DJ-20): `light.face.enabled`, on in the scene `level-talk-night`, this level at midnight.
 
 use bevy::prelude::*;
 use mw_rpg_bevy::dialogue::Rpg;
@@ -86,9 +87,10 @@ mod tests {
         let kit = app.world().resource::<ActiveKit>().kit.clone();
         let actions = app.world().resource::<sf_scenekit_bevy::KitActions>();
         let standing = mw_rpg_bevy::dialogue::RPG_UI_TUNABLES.iter().map(|d| d.name()).find(|n| *n == "ui.dialogue.standing");
+        let light: Vec<&str> = sf_sky_bevy::sf_sky::face_light::TUNABLES.iter().map(|d| d.name()).collect();
         let camera = sf_camera_bevy::TALK_TUNABLES.iter().map(|d| d.name()).find(|n| *n == "camera.talk.on");
-        kit.check_bindings(|t| Some(t) == standing || Some(t) == camera, |a| actions.has(a)).expect("every row is an action, or one of the two switches");
-        assert_eq!(kit.tunables().collect::<Vec<_>>(), ["ui.dialogue.standing", "camera.talk.on"]);
+        kit.check_bindings(|t| Some(t) == standing || Some(t) == camera || light.contains(&t), |a| actions.has(a)).expect("every row is an action, or a tunable");
+        assert_eq!(kit.tunables().collect::<Vec<_>>(), ["ui.dialogue.standing", "camera.talk.on", "light.face.enabled", "light.face.level"]);
         let keys: Vec<u8> = kit.quick_keys().iter().map(|(k, _)| k.digit()).collect();
         assert_eq!(keys, [5, 6, 7, 8, 9]);
         let sent = |app: &mut App| app.world_mut().resource_mut::<Messages<LabCommand>>().drain().collect::<Vec<_>>();
@@ -104,6 +106,6 @@ mod tests {
         }
         sf_scenekit_bevy::set_open(app.world_mut(), true);
         app.update();
-        assert_eq!(app.world_mut().query::<&sf_scenekit_bevy::KitRowNode>().iter(app.world()).count(), 7, "the panel opens on the lab's five buttons and the two switches");
+        assert_eq!(app.world_mut().query::<&sf_scenekit_bevy::KitRowNode>().iter(app.world()).count(), 9, "the panel opens on the lab's five buttons and the four settings");
     }
 }

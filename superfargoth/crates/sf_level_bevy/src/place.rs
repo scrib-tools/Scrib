@@ -15,7 +15,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_image::{Image, ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
 use bevy_mesh::{Indices, Mesh, Mesh3d, PrimitiveTopology};
-use bevy_pbr::{MeshMaterial3d, StandardMaterial};
+use bevy_pbr::{MeshMaterial3d, StandardMaterial, SurfaceGrowthReceiver};
 use bevy_render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use glam::{Quat, Vec3};
 use sf_controller::{CollisionMesh, SurfaceId, SurfaceNames};
@@ -226,6 +226,7 @@ impl LevelHost<'_, '_> {
                 movers.insert(p.placement, if let Some(id) = body { mover.with_body(ws.clone(), pose, id) } else { mover });
                 PlacedAs::Mover
             } else {
+                spawned.insert(SurfaceGrowthReceiver);
                 PlacedAs::Still
             };
             placed.push(PlacedObject { index, entity: spawned.id(), name, kind, triangles, point, body });
@@ -252,7 +253,7 @@ impl LevelHost<'_, '_> {
             }
             let mut spawned = self.commands.spawn((Name::new(name), LevelObject, cell, transform, RenderLayers::layer(entry.layer), ChildOf(entry.root)));
             if let Some(brush) = &mut brush {
-                spawned.insert(brush.draw(&data, colour));
+                spawned.insert((brush.draw(&data, colour), SurfaceGrowthReceiver));
             }
             entities.push(spawned.id());
         }
@@ -310,8 +311,9 @@ fn paint(
     let [r, g, b] = colour.srgb();
     let h = materials.add(StandardMaterial {
         base_color: Color::srgb(r, g, b),
-        base_color_texture: Some(grid.clone()),
-        perceptual_roughness: 0.85,
+        base_color_texture: (!colour.is_metal()).then(|| grid.clone()),
+        perceptual_roughness: colour.roughness(),
+        metallic: if colour.is_metal() { 1.0 } else { 0.0 },
         ..StandardMaterial::default()
     });
     palette.push((colour, h.clone()));

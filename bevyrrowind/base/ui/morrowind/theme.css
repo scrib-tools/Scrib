@@ -305,8 +305,7 @@
     color: var(--mw-normal);
 }
 
-.sf-dialogue-log,
-.sf-dialogue-side {
+.sf-dialogue-log {
     padding: 8px;
 }
 
@@ -631,6 +630,7 @@
     border-color: var(--quiet-muted);
 }
 
+.sf-hud-stealth-lid.searched,
 .sf-hud-stealth-lid.detected {
     border-color: var(--quiet-accent);
 }
@@ -639,6 +639,7 @@
     background-color: var(--quiet-text);
 }
 
+.sf-hud-stealth-pupil.searched,
 .sf-hud-stealth-pupil.detected {
     background-color: var(--quiet-accent);
 }

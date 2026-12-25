@@ -31,6 +31,7 @@ mod actor_index;
 pub mod actor_states;
 pub mod ambient;
 pub mod bodiless;
+mod brushed;
 pub mod concerns;
 pub mod crossing;
 pub mod deaths;
@@ -57,6 +58,8 @@ pub mod mannerism;
 pub mod moves;
 pub mod nav;
 pub mod nav_tiles;
+#[cfg(test)]
+mod foot_steps_tests;
 #[cfg(test)]
 mod nav_tiles_tests;
 pub mod noise_emitters;

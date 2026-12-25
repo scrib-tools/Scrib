@@ -1,0 +1,156 @@
+/* The theme `golden` (records/ui_themes.ron; bevyrrowind/docs/specs/ui-golden.md): the screens of `quiet` in Morrowind's colours, the focus a gold strip with
+   dark ink. Only colours and the frames' room are here; the frames come after it from ui/themes/golden/frames/, a sheet per set, made at start. */
+
+:root {
+    --gold-text: rgb(202, 165, 96);
+    --gold-header: rgb(223, 201, 159);
+    --gold-over: rgb(243, 237, 221);
+    --gold-ink: rgb(10, 7, 4);
+    /* The words on the strip; a frame set with a strip of its own sets it (frames/<set>.css). */
+    --gold-strip-ink: var(--gold-ink);
+
+    --mw-panel: rgba(10, 7, 4, 0.92);
+    --mw-normal: var(--gold-text);
+    --mw-normal-over: var(--gold-over);
+    --mw-normal-pressed: var(--gold-over);
+    --mw-disabled: rgb(168, 142, 94);
+    --mw-dead: rgb(128, 114, 86);
+    --mw-link: rgb(143, 155, 218);
+    --mw-link-over: rgb(175, 184, 228);
+    --mw-answer: rgb(222, 132, 100);
+    --mw-answer-over: var(--gold-over);
+    --mw-answer-pressed: var(--gold-over);
+    --mw-header: var(--gold-header);
+    --mw-notify: var(--gold-header);
+    --mw-frame-thin: rgba(202, 165, 96, 0.45);
+
+    --quiet-text: var(--gold-text);
+    --quiet-muted: rgb(168, 142, 94);
+    --quiet-accent: var(--gold-over);
+    --quiet-line: rgba(202, 165, 96, 0.4);
+    --quiet-cell: rgb(28, 21, 13);
+    --quiet-plate: rgba(10, 7, 4, 0.6);
+    --quiet-ground: rgba(10, 7, 4, 0.985);
+    --quiet-solid: var(--gold-ink);
+    --quiet-raised: rgba(202, 165, 96, 0.03);
+    --quiet-hover: rgba(202, 165, 96, 0.05);
+    --quiet-dim: rgba(10, 7, 4, 0.6);
+    --quiet-slot-takes: rgba(202, 165, 96, 0.28);
+    --quiet-slot-over: rgba(202, 165, 96, 0.6);
+    --quiet-slot-aside: rgba(10, 7, 4, 0.2);
+
+    --menu-quiet: rgb(168, 142, 94);
+    --menu-focus: var(--gold-over);
+    --menu-mark: var(--gold-text);
+    --menu-scrim: rgba(10, 7, 4, 0.84);
+    --menu-scrim-3: rgba(10, 7, 4, 0.7);
+    --menu-scrim-2: rgba(10, 7, 4, 0.42);
+    --menu-scrim-1: rgba(10, 7, 4, 0.14);
+    --menu-clear: rgba(10, 7, 4, 0);
+    --menu-back-low: var(--gold-ink);
+    --menu-back-high: rgb(40, 29, 16);
+}
+
+/* Small boxes over other words are solid. */
+.sf-question,
+.sf-dialogue-submenu-panel,
+.sf-main-menu-confirm,
+.sf-options-confirm,
+.sf-pause-confirm,
+.sf-saveload-confirm,
+.sf-service-confirm,
+#sf-message-box-panel {
+    background-color: var(--quiet-solid);
+}
+
+/* Room between the words and the frame, which is thicker than a line. */
+.sf-framed,
+#sf-message-box-button {
+    padding: 7px 12px;
+}
+
+.sf-carry-key {
+    padding: 4px 9px;
+}
+
+/* ---------------------------------------------------------------- the focus: a gold strip, dark ink on it
+   Four stops, as every mark of `quiet` has: a shorter gradient leaves the longer one's last stops standing. Cells keep their own edge. */
+
+.sf-chargen-tab,
+.sf-chargen-option,
+.sf-chargen-choice,
+.sf-chargen-link,
+.sf-chargen-row,
+.sf-chargen-way,
+.sf-chargen-suggest,
+.sf-chargen-next,
+.sf-chargen-confirm,
+.sf-chargen-back,
+.sf-chargen-done {
+    background-image: linear-gradient(to right, transparent 0px, transparent 3px, transparent 3px, transparent 100%);
+}
+
+.sf-chargen-tab.selected,
+.sf-chargen-option.picked,
+.sf-chargen-choice.picked {
+    background-image: linear-gradient(to top, var(--gold-text) 0px, var(--gold-text) 2px, transparent 2px, transparent 100%);
+}
+
+.sf-button:not(.sf-inventory-cell):not(.sf-carry-cell):not(.sf-wear-slot):focus-visible,
+.sf-main-menu.modern .sf-main-menu-entry.focused,
+.sf-main-menu.modern .sf-main-menu-entry.focused:hover,
+.sf-hud-prompt .sf-hud-prompt-row.highlight,
+.sf-hud-prompt-row.highlight {
+    color: var(--gold-strip-ink);
+    background-image: linear-gradient(to right, var(--gold-text) 0px, var(--gold-text) 3px, var(--gold-text) 3px, var(--gold-text) 100%);
+}
+
+.sf-button:not(.sf-inventory-cell):not(.sf-carry-cell):not(.sf-wear-slot):focus-visible *,
+.sf-main-menu.modern .sf-main-menu-entry.focused .sf-main-menu-detail,
+.sf-hud-prompt-row.highlight * {
+    color: var(--gold-strip-ink);
+}
+
+.sf-hud-prompt-row.highlight {
+    text-shadow: 0px 0px transparent;
+}
+
+/* What is drawn, not written, on the strip: the slider's line and its fill, the tick box, the arrow, a key's edge. */
+.sf-button:not(.sf-inventory-cell):focus-visible .sf-options-slider {
+    background-image: linear-gradient(to bottom, transparent 3px, var(--quiet-line) 3px, var(--quiet-line) 7px, transparent 7px);
+}
+
+.sf-button:not(.sf-inventory-cell):focus-visible .sf-options-slider .sf-bar-fill {
+    background-image: linear-gradient(to bottom, transparent 3px, var(--gold-strip-ink) 3px, var(--gold-strip-ink) 7px, transparent 7px);
+}
+
+.sf-button:not(.sf-inventory-cell):focus-visible .sf-options-thumb,
+.sf-button:not(.sf-inventory-cell):focus-visible .sf-options-check.checked {
+    background-color: var(--gold-strip-ink);
+}
+
+.sf-button:not(.sf-inventory-cell):focus-visible .sf-options-check {
+    border-color: var(--gold-strip-ink);
+}
+
+.sf-button:not(.sf-inventory-cell):focus-visible .sf-carry-arrow {
+    -bevy-image-color: var(--gold-strip-ink);
+}
+
+/* The strip is the main menu's mark. */
+.sf-main-menu.modern .sf-main-menu-marker {
+    background-color: transparent;
+}
+
+/* ---------------------------------------------------------------- words over the open world
+   Gold on a pale sky or sand cannot be read: the lightest of the text colours, with the shadow the HUD's words have. */
+
+.sf-hud-mark,
+#sf-hud-quest-name,
+#sf-hud-quest-step,
+#sf-hud-compass-heading,
+#sf-hud-prompt-text,
+.sf-hud-prompt-row,
+.sf-hud-part #sf-hud-text {
+    color: var(--gold-over);
+}

@@ -330,9 +330,9 @@ toggle comes first if question 5 is no); moss, lichen and cover colours (RG-9h, 
 
 ### WG-G1: a world from one recipe, on foot (built 2026-12-22; specs `worldgen.md` WG-G1, `worldgen-scatter.md` "As built")
 Status: **awaiting owner.** Rocks need `bevyrrowind bake`'s rock libraries, the viewer the Morrowind install.
-Bake: `cargo run --release -p sf_worldgen --bin scrib-worldgen -- world superfargoth/base/framework/worldgen/worlds/skerry_sound.world.toml --out target/worldgen/skerry_sound`
+Bake (since 2026-12-25 the whole world, water to fields; about 2 minutes): in `scrib-worldgen`, branch `claude/lane-world`: `bash tools/bake-world.sh skerry_sound`
 Launch: `bash bevyrrowind/tools/owner_launch.sh scene world-walk` (10:00, clear, on foot; Insert: density, one switch per layer; F11 flies).
-The dry one: the same with `redstep_tableland`, then `... view "world:target/worldgen/redstep_tableland" --hour 10`.
+The others, baked the same way by their folder's name: scene `world-walk-dry` (`redstep_tableland`), `world-walk-volcano` (`ashmother_isle`).
 Stand-ins: a plant without a row in `scatter_models.toml` (`look` in the species file). Log: `worldgen scatter: seed ..., start ...`, no shader errors.
 Reachable: `world_walk.rs` `a_baked_folder_streams_its_scatter_and_starts_on_the_ground`, `tests_world_scatter.rs` (start, walkable patch, counts).
 1. Do the trees stand together as woods with edges and clearings, not spread evenly?
@@ -345,6 +345,12 @@ tree per habitat, the game's own models where `scatter_models.toml` names them. 
 5. Do rocks read as groups, a big one with smaller ones at its foot?
 6. Do the lone big rocks on far slopes look right without small stones round them?
 7. Can you tell the woods apart by their tree, and is one kind on the wet slopes too few?
+Since 2026-12-25: rivers, lakes, hamlets, farms, tracks, fields. The start is beside Alderstead, between its road and the lake.
+8. Do the brooks lie in the ground, with banks, all the way to the lake or the sound?
+9. Does Alderstead read as a hamlet: houses along its streets, a track out to the farms, fields round it? (Houses, crops and walls are plain shapes.)
+10. Is a house in the air, in the water or on a road? Say which place.
+Bridges (bake again first; plain planks on posts, page `docs/reviews/sheet-bridges-2026-12-25.html`):
+11. Can you walk over a bridge from bank to bank without a step or a gap?
 
 ### WG-P-look: generated wilderness sites (planned 2026-11-26, after WG-P3b; spec `sites.md`)
 Not built yet: nothing to launch. Launch then: `bash bevyrrowind/tools/owner_launch.sh view "world:target/worldgen/x10s"`

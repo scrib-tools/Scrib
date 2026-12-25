@@ -397,6 +397,18 @@ Reachable: WA-19's `scenes::caustics_reach_tests` (the raster runs here on High,
 `sf_water_bevy` `half_the_planes_round_robin_when_not_every_plane`. No lab level has an ocean bed yet, so this reuses
 WA-19's proven view scene. Bad: off looks blurrier, doubled or jerkier than on.
 
+### WA-50: A river from its spring to the sea (`water-falls-rapids.md` slice 1, 2026-12-25)
+- Kind: test scene. Run: `bevyrrowind scene level-source-sea` (11:00, clear, camera `fall`). Rapids, a 9 m fall, a pool to dive in, a riffle, the mouth.
+- Do: Insert, Go to camera `rapids`, `fall`, `riffle`, `mouth`, `under`; then dive in the pool under the fall and in the sea, look up.
+- Questions: (1) One water from spring to sea, no gap, step or seam? (2) Do the rapids look like water over stones? (3) Can you dive in both?
+- Reach: `source_sea_tests` (the water rests, one fall, the pool and the sea are deep enough). Status: awaiting owner.
+### WA-49: Water in any shape at any height, a dry room under water (V1, V4, V5, 2026-12-25)
+- Kind: test scene. Run: `bevyrrowind scene level-raised-water` (12:00, clear, camera `overview`). A pool 5 m up on a block, a chute from it into
+  the basin, an orange room on the basin's floor with an open door.
+- Do: walk up the stairs into the pool, down the chute, dive to the room, walk in. Insert: on / off, Go to camera.
+- Questions: (1) Do you swim in the high pool, and does the chute carry you down? (2) In the room: do you stand, breathe and see clearly?
+  (3) Does the water of pool and chute look like the basin's? Known: water outside the open door is not drawn as a wall (V3 and the spec).
+- Log: `level: 2 water volumes, 1 dry rooms`, no `water: volume` warning. Status: awaiting owner.
 ### WA-48: Legs that wade splash (`scene level-wade`; particles.md "Who asks", `fx.wading.enabled`)
 
 Status: awaiting owner (built 2026-12-25; headless only, off in the game).

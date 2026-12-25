@@ -15,7 +15,7 @@
 }
 
 #sf-message-box-panel {
-    background-color: rgb(8, 8, 12);
+    background-color: var(--quiet-solid);
 }
 
 #sf-message-box-button {

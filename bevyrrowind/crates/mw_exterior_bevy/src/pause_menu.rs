@@ -162,7 +162,7 @@ fn host_pause_menu(
 ) {
     for event in choices.read() {
         match event.choice {
-            // Rest / Wait: the menu closes, then the rest screen opens as the bed's Sleep would (anywhere: the
+            // Rest or wait: the menu closes, then the rest screen opens as the bed's Sleep would (anywhere: the
             // screen offers Wait only where sleeping is not allowed).
             // Level up: the menu closes, then the level-up screen opens (the offer rule allowed the menu: listed).
             PauseChoice::LevelUp => {
@@ -236,6 +236,7 @@ pub(crate) fn settings_store(registry: &UiRegistry, profile: Option<&sf_mods::Pr
         warn!("settings: {issue:?}");
     }
     crate::prepare_again::not_offered(&mut store);
+    crate::looks_option::not_offered(&mut store);
     UiSettingsStore(store)
 }
 
@@ -501,7 +502,7 @@ pub(crate) mod tests {
         assert!(open(&app, HUD));
     }
 
-    /// Rest / Wait is the pause menu's second entry (no key): the menu closes and the rest screen opens, there
+    /// Rest or wait is the pause menu's second entry (no key): the menu closes and the rest screen opens, there
     /// as anywhere: no bed, no sleep rule fed, so the screen is the one the bed opens.
     /// BG-340, the level-up end to end on the player's real sheet (the game's content): no entry before the tally is
     /// full; filled, the HUD shows the quiet mark and the pause menu lists Level up first among those aside; it opens the level-up
@@ -1082,7 +1083,7 @@ pub(crate) mod tests {
         let labels: Vec<&str> = options.model.pages.iter().map(|p| p.label.as_str()).collect();
         assert_eq!(labels, ["Graphics", "Sound", "Controls", "Interface"], "in the records' order, labels from the builtin strings");
         let master = sf_ui::audio_volume_key("master");
-        assert_eq!(options.model.row(&master).expect("master row").label, "All sound");
+        assert_eq!(options.model.row(&master).expect("master row").label, "Master volume");
 
         // The next page's first row is the master volume: left steps it down.
         tap(&mut app, KeyCode::KeyE);

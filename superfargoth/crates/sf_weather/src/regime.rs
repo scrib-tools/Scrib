@@ -18,10 +18,11 @@ use sf_records::{RecordDb, RecordId};
 use smallvec::SmallVec;
 
 use crate::book::{BookClimate, ClimateIx, Clock, PresetIx, WeatherBook};
+use crate::ground::{GroundTable, wind_of};
 use crate::hash::{self, salt};
 use crate::map::{ClimateRaster, Site};
-use crate::moving::{MainWeather, PatchKind, PatchScale, Regime};
-use crate::patch::{LivePatch, PatchEvent, Windows, add_patches, lerp, over};
+use crate::moving::{GroundEffect, MainWeather, PatchKind, PatchScale, Regime};
+use crate::patch::{LivePatch, PatchEvent, PatchGround, Windows, add_patches, lerp, over};
 use crate::records::Climate;
 use crate::state::{Blend, CHANNELS, CLOUDS, CUES, FOG, PRECIP, Override, ParkedPatch, SKY, WIND, WeatherState, Weights, pick};
 
@@ -31,6 +32,9 @@ const RATE_HEADROOM: f64 = 2.0; // tunables: const (how far candidates are thinn
 const MOST_SHARE: f64 = 0.9;
 /// Patches tried to learn how much of the land they reach.
 const LAND_TRIES: u64 = 4096; // tunables: const (sample count of an estimate)
+
+/// Places compared for a patch's birth where the land has a say.
+const BIRTH_PLACES: u64 = 6; // tunables: const (how closely births follow the land's factor)
 
 /// The records as loaded, sorted by id so that load order changes nothing.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -82,6 +86,8 @@ struct BookKind {
     accept: Vec<f64>,
     /// Land-weighted [`demand`] for the preset in the records.
     mean_demand: f64,
+    /// The land it drifts over (its wind is each patch's own).
+    ground: Option<PatchGround>,
 }
 
 /// One world's main weather and patch kinds.
@@ -174,10 +180,13 @@ impl WeatherBook {
         }
 
         let land_m2 = squares as f64 * raster.cell_m() * raster.cell_m();
+        // Every record's, known or not: the table goes by the kept kinds' own number in it.
+        let scaled: Vec<PatchKind> = records.patches.iter().map(|(_, k)| self.patch_scale.of(k)).collect();
+        let ground = GroundTable::new(raster, &main.land, scaled.iter().map(|k| &k.ground)).map(Arc::new);
         let mut kinds: Vec<BookKind> = Vec::new();
         let mut rows = Vec::new();
-        for (id, k) in &records.patches {
-            let k = &self.patch_scale.of(k);
+        for (at, ((id, _), k)) in records.patches.iter().zip(&scaled).enumerate() {
+            let on = ground.as_ref().filter(|_| k.ground != GroundEffect::default()).map(|t| PatchGround { table: t.clone(), kind: ix(at), wind: 0.0 });
             let Some(preset) = self.preset(&k.preset) else {
                 warnings.push(format!("patch kind {id}: unknown preset {}", k.preset));
                 continue;
@@ -198,7 +207,7 @@ impl WeatherBook {
             let most = factors.iter().copied().fold(0.0, f64::max);
             let demands: Vec<f64> = land.iter().map(|(c, s)| demand(chance(&self.c(*c).weights, preset)) * s.len() as f64).collect();
             let mean_demand = demands.iter().sum::<f64>() / squares as f64;
-            let rate = if mean_factor > 0.0 { rate_for(k, mean_demand, land_m2, land_reach(main, k, raster, &land, &demands)) * most / mean_factor * RATE_HEADROOM } else { 0.0 };
+            let rate = if mean_factor > 0.0 { rate_for(k, mean_demand, land_m2, land_reach(main, k, raster, on.as_ref(), &land, &demands)) * most / mean_factor * RATE_HEADROOM } else { 0.0 };
             let every_hours = if rate > 0.0 { 1.0 / rate } else { f64::INFINITY };
             let accept = factors.iter().map(|f| if most > 0.0 { f / most / RATE_HEADROOM } else { 0.0 }).collect();
             let t = &self.p(preset).record.transition;
@@ -206,7 +215,7 @@ impl WeatherBook {
             for (ch, window) in [(CLOUDS, t.clouds), (SKY, t.sky), (WIND, t.wind), (FOG, t.fog), (PRECIP, t.precipitation), (CUES, t.cues)] {
                 windows[ch] = k.brings(ch).then_some(window);
             }
-            kinds.push(BookKind { windows, key: hash::key(id.as_str()), record: k.clone(), preset, under, every_hours, accept, mean_demand });
+            kinds.push(BookKind { windows, key: hash::key(id.as_str()), record: k.clone(), preset, under, every_hours, accept, mean_demand, ground: on });
             rows.push(BookClimate::new(id.clone(), Climate { weights: vec![(k.preset.clone(), 1.0)], ..Climate::default() }, vec![(preset, 1.0)]));
         }
 
@@ -318,23 +327,27 @@ struct LandReach {
 
 /// Tries some patches; `pull` says how many are meant for each entry of `land`.
 #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
-fn land_reach(main: &MainWeather, k: &PatchKind, raster: &ClimateRaster, land: &[(ClimateIx, Vec<u32>)], pull: &[f64]) -> LandReach {
+fn land_reach(main: &MainWeather, k: &PatchKind, raster: &ClimateRaster, ground: Option<&PatchGround>, land: &[(ClimateIx, Vec<u32>)], pull: &[f64]) -> LandReach {
     let sizes: Vec<f64> = land.iter().map(|(_, s)| s.len() as f64).collect();
-    let (mut over_land, mut over_place) = (0_u32, 0_u32);
+    let (mut over_land, mut over_place) = (0.0_f64, 0.0_f64);
     for n in 0..LAND_TRIES {
         let u = |j: u64| hash::unit(hash::mix(hash::mix(n) ^ j));
         let (Some(aim), Some(place)) = (drawn(pull, u(1)), drawn(&sizes, u(13))) else { break };
         let angle = f64::from(main.drift_deg + main.drift_jitter_deg * (2.0 * u(2) - 1.0) as f32 + k.spread_deg * (2.0 * u(3) - 1.0) as f32).to_radians();
         let fade = f64::from(k.fade.clamp(0.0, 0.5));
         let way = lerp(k.speed_m_per_hour, u(4)) * lerp(k.life_hours, u(5)) * (1.0 - fade) * (u(6) - 0.5);
-        let centre = place_in(raster, &land[aim].1, u(10), DVec2::new(u(11), u(12))) + DVec2::new(angle.cos(), angle.sin()) * way;
+        let ground = ground.map(|g| PatchGround { wind: wind_of(angle), ..g.clone() });
+        // How much of a patch is left at a place: one that the land halves covers it half.
+        let left = |p: DVec2| ground.as_ref().map_or(1.0, |g| f64::from(g.table.gain(g.kind, g.wind, p).min(1.0)));
+        let centre = birth_place(raster, &land[aim].1, ground.as_ref(), &u, [10, 11, 12]) + DVec2::new(angle.cos(), angle.sin()) * way;
         let (around, radius) = (u(7) * std::f64::consts::TAU, lerp(k.radius_m, u(8)));
-        over_land += u32::from(raster.is_land(centre + DVec2::new(around.cos(), around.sin()) * radius * u(9).sqrt()));
+        let p = centre + DVec2::new(around.cos(), around.sin()) * radius * u(9).sqrt();
+        over_land += if raster.is_land(p) { left(p) } else { 0.0 };
         let q = place_in(raster, &land[place].1, u(14), DVec2::new(u(15), u(16)));
-        over_place += u32::from(q.distance_squared(centre) < radius * radius);
+        over_place += if q.distance_squared(centre) < radius * radius { left(q) } else { 0.0 };
     }
     let tries = LAND_TRIES as f64;
-    LandReach { over_land: f64::from(over_land) / tries, over_place: f64::from(over_place) / tries }
+    LandReach { over_land: over_land / tries, over_place: over_place / tries }
 }
 
 /// The entry of `weights` that `u` in `[0, 1)` draws (`None`: they are all 0).
@@ -345,6 +358,16 @@ fn drawn(weights: &[f64], u: f64) -> Option<usize> {
         x < 0.0
     });
     at.or_else(|| weights.iter().rposition(|w| *w > 0.0))
+}
+
+/// Where in `squares` a patch lies in the middle of its life: anywhere alike, or where the land feeds it. `first` are
+/// the draws of `u` for the one place, those from 32 on for the others.
+fn birth_place(raster: &ClimateRaster, squares: &[u32], ground: Option<&PatchGround>, u: &impl Fn(u64) -> f64, first: [u64; 3]) -> DVec2 {
+    let place = |[a, b, c]: [u64; 3]| place_in(raster, squares, u(a), DVec2::new(u(b), u(c)));
+    let Some(g) = ground else { return place(first) };
+    let places: SmallVec<[DVec2; 8]> = (0..BIRTH_PLACES).map(|k| if k == 0 { place(first) } else { place([29 + 3 * k, 30 + 3 * k, 31 + 3 * k]) }).collect();
+    let gains: SmallVec<[f64; 8]> = places.iter().map(|p| f64::from(g.table.gain(g.kind, g.wind, *p))).collect();
+    places[drawn(&gains, u(31)).unwrap_or(0)]
 }
 
 /// A place in one of `squares`.
@@ -423,6 +446,8 @@ impl Moving {
             edge: radius * f64::from(kind.record.edge.max(0.01)),
             ragged: radius * f64::from(kind.record.ragged.max(0.0)),
             strength: 1.0,
+            // A script's word stands wherever it is put.
+            ground: None,
             seed: hash::mix(key ^ p.start.to_bits() ^ p.at[0].to_bits().rotate_left(21) ^ p.at[1].to_bits().rotate_left(42)) as u32,
         })
     }
@@ -448,8 +473,9 @@ impl Moving {
         }
         // The climate it is meant for, by that climate's own chance, and a place there.
         let (climate, land) = &self.land[drawn(&pull, u(4)).unwrap_or(0)];
-        let target = place_in(&self.raster, land, u(5), DVec2::new(u(6), u(7)));
         let angle = f64::from(self.drift(state, mid) + k.spread_deg.to_radians() * (2.0 * u(8) - 1.0) as f32);
+        let ground = kind.ground.as_ref().map(|g| PatchGround { wind: wind_of(angle), ..g.clone() });
+        let target = birth_place(&self.raster, land, ground.as_ref(), &u, [5, 6, 7]);
         let radius = lerp(k.radius_m, u(9)).max(1.0);
         Some(PatchEvent {
             row: ClimateIx(self.first_row + ix(i)),
@@ -465,6 +491,7 @@ impl Moving {
             ragged: radius * f64::from(k.ragged.max(0.0)),
             strength: lerp(k.strength, u(11)).clamp(0.0, 1.0),
             seed: hash::mix(h ^ 0xC) as u32,
+            ground,
         })
     }
 }
@@ -546,6 +573,13 @@ impl WeatherState {
         let mut site = Site::from_slice(climates);
         add_patches(&mut site, live, p, |c| self.forced_share(book, c, t));
         over(&site, |c| book.patch_windows(c)).into_iter().map(|(c, share)| (c, share[PRECIP])).collect()
+    }
+
+    /// What one calls the weather at a place: the preset that counts most over all its blend channels ([`Self::blend_at`]).
+    /// Halfway through a change it is the one there is more of. `None` without a climate that has presets.
+    pub fn prevailing(&self, book: &WeatherBook, site: &[(ClimateIx, f32)], t: f64) -> Option<PresetIx> {
+        let blend = self.blend_at(book, site, t);
+        blend.iter().map(|(p, w)| (*p, w.iter().sum::<f32>())).filter(|e| e.1 > 0.0).max_by(|a, b| a.1.total_cmp(&b.1)).map(|e| e.0)
     }
 
     /// The presets at a place and how much each counts per blend channel: every entry of `site` (climates, patches over

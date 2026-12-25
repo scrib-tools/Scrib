@@ -34,6 +34,8 @@
 //! Where it lands (`landing`, particles.md "Rain on the ground"): the effects a precipitation kind names, asked for with
 //! `sf_fx::FxRequest` around the eye (`weather.precip.landing`, off).
 //!
+//! Leaves (`leaves`, fall-leaves.md): what the wind shakes loose from the crowns a host lists (`fx.leaves.enabled`, off).
+//!
 //! Surface weather (`surface`, surface-weather.md W1): [`WorldSurface`] (wetness and puddles per
 //! climate, snow and ash per 32 m cell of the map's worldspace) steps on the game clock after
 //! `evaluate`, from the same seed, overrides and clock; console `surface set/dump/clear`.
@@ -59,6 +61,7 @@ pub use sf_weather;
 
 mod fx;
 mod landing;
+mod leaves;
 mod lightning;
 mod request;
 mod surface;
@@ -68,6 +71,8 @@ mod tests;
 mod counts;
 #[cfg(test)]
 mod landing_tests;
+#[cfg(test)]
+mod leaves_tests;
 #[cfg(test)]
 mod lightning_tests;
 #[cfg(test)]
@@ -158,6 +163,15 @@ pub const PATCH_SPEED: Def<f32> = def!(float "weather.patches.speed" = 1.0)
     .group(Group::Sky)
     .lifetime(Lifetime::Live);
 
+/// `weather.patches.land` ([`MOVING`]): x what the land does to the drifting patches (`sf_weather::GroundEffect`).
+pub const PATCH_LAND: Def<f32> = def!(float "weather.patches.land" = 1.0)
+    .range(0.0, 2.0)
+    .unit(Unit::Ratio)
+    .help("How much mountains, valleys and the way inland change the rain, storms and fog that drift by (1 = as the weather records say, 0 = as over a plain)")
+    .source(Source::Reference("identity: the weather records unchanged"))
+    .group(Group::Sky)
+    .lifetime(Lifetime::Live);
+
 /// `weather.precip.landing`: what falls plays the effects its kind names where it lands (`landing.rs`). Needs `fx.enabled`.
 pub const PRECIP_LANDING: Def<bool> = def!(bool "weather.precip.landing" = false)
     .help("Rain splashes on the ground, rings the water and drips off edges; needs fx.enabled")
@@ -167,7 +181,7 @@ pub const PRECIP_LANDING: Def<bool> = def!(bool "weather.precip.landing" = false
 
 /// This crate's tunables (the game catalog lists them).
 pub const TUNABLES: &[&dyn AnyDef] = &[
-    &HAZE_SCALE, &FOG_SCALE, &FOG_PRECIP_LOCAL, &FOG_PRECIP_REACH, &FOG_VALLEY, &MOVING, &PATCH_AMOUNT, &PATCH_SIZE, &PATCH_SPEED, &PRECIP_LANDING,
+    &HAZE_SCALE, &FOG_SCALE, &FOG_PRECIP_LOCAL, &FOG_PRECIP_REACH, &FOG_VALLEY, &MOVING, &PATCH_AMOUNT, &PATCH_SIZE, &PATCH_SPEED, &PATCH_LAND, &PRECIP_LANDING,
     &BOLT_BRIGHTNESS, &BOLT_PX, &BOLT_NEAR, &BOLT_FAR, &CLOUD_GLOW, &CLOUD_GLOW_REACH, &FLASH_MAX, &MAX_FLASHES, &REDUCED, &REDUCED_LEVEL, &REDUCED_FLASHES,
 ];
 
@@ -182,7 +196,7 @@ pub struct WeatherLookScale {
     pub valley: bool,
     /// [`MOVING`].
     pub moving: bool,
-    /// [`PATCH_AMOUNT`], [`PATCH_SIZE`], [`PATCH_SPEED`].
+    /// [`PATCH_AMOUNT`], [`PATCH_SIZE`], [`PATCH_SPEED`], [`PATCH_LAND`].
     pub patches: PatchScale,
 }
 
@@ -195,13 +209,14 @@ impl Default for WeatherLookScale {
             precip_reach_m: FOG_PRECIP_REACH.default_value(),
             valley: FOG_VALLEY.default_value(),
             moving: MOVING.default_value(),
-            patches: PatchScale { amount: PATCH_AMOUNT.default_value(), size: PATCH_SIZE.default_value(), speed: PATCH_SPEED.default_value() },
+            patches: PatchScale { amount: PATCH_AMOUNT.default_value(), size: PATCH_SIZE.default_value(), speed: PATCH_SPEED.default_value(), ground: PATCH_LAND.default_value() },
         }
     }
 }
 
 pub use request::WeatherRequest;
 pub use surface::{ProbeRequest, ProbeStatus, SurfaceDebug, SurfaceProbe, WorldSurface, dump as surface_dump, set as surface_set};
+pub use leaves::SeasonPin;
 pub use fx::{
     CUE_STEP, WeatherSound, assign_slots, precip_brightness, precip_slot, PrecipWind, capped_slot,
 };
@@ -417,6 +432,8 @@ impl Plugin for WeatherPlugin {
         app.add_message::<sf_fx::FxRequest>()
             .add_systems(Update, landing::play.after(WeatherSystems::Apply).after(sf_precip_bevy::PrecipSystems));
         let _read_where_used = app.add_tunable(&PRECIP_LANDING);
+        leaves_resources(app);
+        app.add_systems(Update, leaves::shed.after(WeatherSystems::Apply));
         app.add_systems(bevy_app::Last, surface::probe_to_console);
         surface::register_console(app);
         request::register_console(app);
@@ -429,8 +446,20 @@ impl Plugin for WeatherPlugin {
         let _bound = app.add_tunable(&PATCH_AMOUNT).bind_resource(|s: &mut WeatherLookScale, v| s.patches.amount = v);
         let _bound = app.add_tunable(&PATCH_SIZE).bind_resource(|s: &mut WeatherLookScale, v| s.patches.size = v);
         let _bound = app.add_tunable(&PATCH_SPEED).bind_resource(|s: &mut WeatherLookScale, v| s.patches.speed = v);
+        let _bound = app.add_tunable(&PATCH_LAND).bind_resource(|s: &mut WeatherLookScale, v| s.patches.ground = v);
         lightning::add_tunables(app);
     }
+}
+
+/// What `leaves` reads: the crowns, the season of a panel, its tunables.
+fn leaves_resources(app: &mut App) {
+    app.init_resource::<sf_fx::SheddingCrowns>().init_resource::<SeasonPin>();
+    let _read_where_used = app.add_tunable(&sf_fx::FX_LEAVES);
+    let _read_where_used = app.add_tunable(&sf_fx::FX_LEAVES_SEASONS);
+    let _read_where_used = app.add_tunable(&sf_fx::FX_LEAVES_AMOUNT);
+    let _read_where_used = app.add_tunable(&sf_fx::FX_LEAVES_REACH_M);
+    let _read_where_used = app.add_tunable(&sf_fx::FX_LEAVES_MAX_CROWNS);
+    let _read_where_used = app.add_tunable(&sf_fx::FX_LEAVES_MAX);
 }
 
 /// Sets the book's [`FOG_VALLEY`] switch; a hot reload brings a new book, so it is compared every frame.

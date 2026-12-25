@@ -29,12 +29,12 @@ pub fn plant_shapes(inner: ShapeLoader, looks: impl IntoIterator<Item = (VfsPath
     })
 }
 
-/// Makes the plants of `class` solid by the trunks of `looks`. Call after [`super::add`]; without physics nothing.
-pub fn add_plant_shapes(app: &mut App, class: PlacementClass, looks: impl IntoIterator<Item = (VfsPath, StandinLook)>) {
+/// Makes the placements of `classes` (trees, plain houses) solid by the trunks of `looks`. Call after [`super::add`]; without physics nothing.
+pub fn add_plant_shapes(app: &mut App, classes: &'static [PlacementClass], looks: impl IntoIterator<Item = (VfsPath, StandinLook)>) {
     let Some(inner) = app.world().get_resource::<PhysicsShapeSource>().map(|s| s.0.clone()) else { return };
     let hook = move |spawners: Option<ResMut<PlacementSpawners>>| {
         if let Some(mut s) = spawners {
-            hook_physics(&mut s, &[class]);
+            hook_physics(&mut s, classes);
         }
     };
     app.insert_resource(PhysicsShapeSource(plant_shapes(inner, looks))).add_systems(PostStartup, hook.in_set(super::PhysicsHooked));

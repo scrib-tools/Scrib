@@ -9,7 +9,12 @@
   // The themes are the `ui.theme` records of the game and its mods (`records/ui_themes.ron`); the default as in `records/tunables.ron`.
   define(kind: "ui.setting", id: "ui.theme.active", value: (
     label: "set-theme", description: "set-theme-desc", page: "interface", group: "menu",
-    kind: Choice(default: "quiet", options_from: "ui.themes"),
+    kind: Choice(default: "golden", options_from: "ui.themes"),
+  )),
+  // The sets are the `ui.frames` records of the game and its mods (`records/ui_themes.ron`); "default" is the one they prefer. Quiet and Classic use none of them.
+  define(kind: "ui.setting", id: "ui.frames.active", value: (
+    label: "set-frames", description: "set-frames-desc", page: "interface", group: "menu",
+    kind: Choice(default: "default", options: ["default"], options_from: "ui.frame_sets"),
   )),
   define(kind: "ui.setting", id: "ui.size.text", value: (
     label: "set-text-size", description: "set-text-size-desc", page: "interface", group: "text",
@@ -33,6 +38,11 @@
     label: "set-hud-layout", description: "set-hud-layout-desc", page: "interface", group: "hud",
     kind: Choice(default: "default", options: ["default"], options_from: "hud.layouts"),
   )),
+  // The layouts are the `ui.talk_layout` records of the engine and the mods.
+  define(kind: "ui.setting", id: "ui.dialogue.layout", value: (
+    label: "set-talk-layout", description: "set-talk-layout-desc", page: "interface", group: "menu",
+    kind: Choice(default: "column", options_from: "talk.layouts"),
+  )),
   define(kind: "ui.setting", id: "ui.motion.reduce", value: (
     label: "set-reduce-motion", description: "set-reduce-motion-desc", page: "interface", group: "inventory",
     kind: Bool(default: false),
@@ -40,6 +50,15 @@
   define(kind: "ui.setting", id: "combat.feel.rumble.enabled", value: (
     label: "set-rumble", description: "set-rumble-desc", page: "interface", group: "edges",
     kind: Bool(default: true),
+  )),
+  define(kind: "ui.setting", id: "mw.combat.rules", value: (
+    label: "set-combat-rules", description: "set-combat-rules-desc", page: "gameplay", group: "fight",
+    kind: Choice(default: "morrowind", options: ["morrowind", "modern"]),
+  )),
+  define(kind: "ui.setting", id: "mw.combat.classic.difficulty", value: (
+    label: "set-damage-slider", description: "set-damage-slider-desc", page: "gameplay", group: "fight",
+    kind: Int(default: 0, min: -100, max: 100, step: 5),
+    visible_if: [(setting: "mw.combat.rules", is: "morrowind")],
   )),
   define(kind: "ui.setting", id: "camera.edges.sprint", value: (
     label: "set-edges-sprint", description: "set-edges-sprint-desc", page: "interface", group: "edges",
@@ -68,6 +87,12 @@
   define(kind: "ui.setting", id: "camera.fov_deg", value: (
     label: "set-fov", description: "set-fov-desc", page: "gameplay", group: "view",
     kind: Float(default: 70.0, min: 30.0, max: 110.0, step: Some(1.0)),
+  )),
+  // The styles are `framework/human/look_styles.ron`: one more there is one more option here. Shown while people have such skin (`looks_option.rs`).
+  define(kind: "ui.setting", id: "character.looks.style", value: (
+    label: "set-skin", description: "set-skin-desc", page: "graphics", group: "details",
+    kind: Choice(default: "natural", options: ["natural", "painted"]),
+    visible_if: [(trait: "looks")],
   )),
   define(kind: "ui.setting", id: "save.autosave.interval_min", value: (
     label: "set-autosave-interval", description: "set-autosave-interval-desc", page: "gameplay", group: "saves",

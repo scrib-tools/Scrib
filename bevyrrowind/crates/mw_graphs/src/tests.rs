@@ -168,6 +168,29 @@ fn a_gait_clip_can_follow_each_of_the_players_speeds() {
     }
 }
 
+/// The new gait loops play behind their switch alone: every walk and run that holds them plays Morrowind's clips while the
+/// switch is off or the body is locked on. Without the loops' files Morrowind's clips are left on both sides.
+#[test]
+fn the_new_gait_loops_play_only_behind_their_switch() {
+    let a = names::asset(Template::Humanoid);
+    let param = a.params.iter().find(|q| q.name == "new_loops").unwrap();
+    assert_eq!((&param.kind, param.switch.as_deref()), (&ParamKind::Bool(false), Some("anim.gait.new_loops")));
+    let NodeSpec::BlendSpace1D { samples: new, .. } = &a.nodes["gait.new"] else { panic!("a gait blend") };
+    assert_eq!(new.iter().map(|s| s.at).collect::<Vec<_>>(), names::gait_lanes().iter().map(|l| l.1).collect::<Vec<_>>());
+    for s in new {
+        assert!(matches!(a.clips[&s.clip].fallback, Some(sf_anim_graph::asset::ClipFallback::Drop)) && a.clips[&s.clip].optional, "{}", s.clip);
+    }
+    // Blends: either side may be missing (BG-588: two creatures have no walk clips, and a first state without clips fails the graph).
+    for name in ["walk.none", "walk.spell.lower", "run.none", "run.spell.lower"] {
+        let (own, new) = (format!("{name}.directional"), format!("{name}.new"));
+        for (node, first, second, by) in [(format!("{name}.set"), own.as_str(), new.as_str(), "new_loops"), (new.clone(), "gait.new", own.as_str(), p::STRAFING)] {
+            let NodeSpec::Blend { a: from, b: to, alpha, mask: None, .. } = &a.nodes[&node] else { panic!("{node}: a blend of whole poses") };
+            assert_eq!((from.as_str(), to.as_str()), (first, second), "{node}");
+            assert!(matches!(alpha, sf_anim_graph::asset::ValueSpec::Param(n) if n == by), "{node}: {alpha:?}");
+        }
+    }
+}
+
 /// Every shipped graph's short notation writes out, and every node it names exists.
 #[test]
 fn the_shipped_graphs_write_out() {

@@ -55,6 +55,15 @@ placement ends at the far handoff if far-eligible, else its ring's unload radius
 **Reveal.** A cell group stays `Visibility::Hidden` until `reveal` in the `Upload` stage (`stream.rs:1575`); `RevealGate`
 (`reveal.rs`) is what loading and door fades wait on.
 
+**What a burst waits for.** Until R0 and R1 are in; then R2 (things of 4 m radius and more, out to 3 km) comes at 1 ms of spawning a frame. Fine
+where a far field stands there; a generated world has none and most of its trees are R2. `stream.burst.far` (off; on in the `world-walk` scenes): the burst waits for R2 too
+(`SchedulerConfig::burst_to`), so a start's loading screen stays longer and nothing drips in after it.
+
+**Spread over frames (2026-12-25, off by default).** `stream.arrivals.paced`: the `.ktx2` and `.sfmesh` loaders await
+`ArrivalGate::admit` (`superfargoth/crates/sf_arrivals_bevy/src/lib.rs`) before they return, under `stream.arrivals.mib_per_frame`; no
+budget while a reveal holds or in a burst (`sf_world_bevy/src/arrivals.rs`). `stream.reveal.spread`: `reveal` hides a near group's batches again
+and `show_batches` (`stream.rs`) shows `stream.reveal.batches_per_frame` a frame; `is_idle` waits for them.
+
 **Re-homing a placement (AI10c3b1).** `Streaming::rehome` (`stream.rs:677`) moves one placement's entry from loaded
 cell A's Active list to cell B's (only when B is Active: `Rehomed::listed`) and returns B's near group and origin
 (`Rehomed`, `stream.rs:463`); the caller swaps `ChildOf`, the local transform and its own frame fields in the same
@@ -178,7 +187,7 @@ stale instance offsets in 0.20).
 - A generated world's rocks and plants (`view world:<folder>`, `superfargoth/crates/sf_scatter_bevy/src/lib.rs:1`): a live
   change of `scatter.*` reloads the resident cells with no fade; stand-in plants have no LOD.
 - **Roots without streaming:** `WorldspacePlugin` (`sf_world_bevy/src/worldspace.rs`) is `big_space`, the `WorldspaceRegistry` and the origins' upkeep; `WorldStreamingPlugin` adds it. A host alone with it (`sf_sample`) keeps its camera outside the root, so the origin stays on the root's `OriginProxy` at cell 0 and everything under the root has absolute world transforms.
-- **Worldspace lifetime (fixed 2026-11-15, door-crash):** a worldspace that is fully streamed out (not active, nothing resident or pending, no cell) is released at the end of each streaming update (`Streaming::release_unloaded`, `stream.rs`): `WorldspaceRegistry::release_in` (`worldspace.rs`) despawns its root and returns its render-layer pair to a FIFO free list (refused while the root holds more than its proxy); its index directory stays. Runtime layers use the growing constructor (`dynamic_layer`), so > 31 worldspaces loaded at once only allocate (one-time warning "render layers past 63 spill"). Before: pairs were never freed and `RenderLayers::layer(64)` panicked after ~31 interiors passed (ROADMAP 1.1). Open: per-worldspace physics worlds may never be freed (`sf_physics world.rs:979`); never-entered prefetched roots still tick (left ones park with CW-9).
+- **Worldspace lifetime (fixed 2026-11-15, door-crash):** a worldspace that is fully streamed out (not active, nothing resident or pending, no cell) is released at the end of each streaming update (`Streaming::release_unloaded`, `stream.rs`): `WorldspaceRegistry::release_in` (`worldspace.rs`) despawns its root and returns its render-layer pair to a FIFO free list (refused while the root holds more than its proxy); its index directory stays. Runtime layers use the growing constructor (`dynamic_layer`), so > 31 worldspaces loaded at once only allocate (one-time warning "render layers past 63 spill"). Before: pairs were never freed and `RenderLayers::layer(64)` panicked after ~31 interiors passed (ROADMAP 1.1). The physics world of a released worldspace goes too, once it holds no body (`sf_physics_bevy/src/lib.rs` `sync_active`, `PhysicsWorlds::release_empty`; ids of its bodies stay dead). Open: never-entered prefetched roots still tick (left ones park with CW-9).
 
 ## Specs
 

@@ -1,0 +1,54 @@
+# Handoff: `bodies` (branches `claude/after-bodies-stumble`, `claude/after-bodies-knockdown`, `claude/after-bodies-crowd`, from `claude/after`)
+
+**For the owner, to try:**
+1. Scene `level-stumble-lab`, switch "People catch themselves with steps": five people pushed harder from left to right step, stumble, or fall. Page: `docs/reviews/sheet-stumble-2026-12-25.html`.
+2. Scene `level-knockdown-lab`, switch "Harder blows keep people down longer": people knocked down from four sides, and harder from left to right; two animals behind.
+   Page with three ways and two questions: `docs/reviews/sheet-knockdown-2026-12-25.html`.
+3. Scene `level-brush-lab`, switch "People give way when touched": people walk, run and sprint into others, one goes through a crowd. Do it yourself too.
+   Page with three ways and three questions: `docs/reviews/sheet-brush-2026-12-25.html`.
+All are on in their scene, off in the game. Nobody has seen any. No cost measured. CI never ran.
+
+**Researched:** stumble partly (two sources), knockdown (three code sources; other hosts were blocked). brush (three code sources; talks and papers blocked). Specs: `superfargoth/docs/specs/{stumble,knockdown,brush}.md`.
+
+## `bodies-knockdown`
+- Rule `sf_ragdoll/src/rise.rs`: seconds down from the blow, different per person; the way up whose first pose lies most like the body.
+- `sf_anim_graph/src/exits.rs`: reads the ways up out of the graph file. One more way needs: a state in the graph and its clip.
+- `sf_physics_bevy` `ragdoll.rs`, `knockdown.rs`: the engine's own ragdoll uses both; switch `body.down.enabled`.
+- Game: `mw_walkers_bevy` `knockdown` hands over the graph's ways instead of one named clip; `mw_delirium_bevy` `start` takes the time down for walkers.
+  People already chose their way up in Delirium, so there the switch changes only the time; the choice by side is new for the engine's ragdoll.
+- Tests green before the merge: `sf_ragdoll` `rise::` (4), `sf_anim_graph` `exits::` (1), `sf_physics_bevy` `ragdoll::` and `stumble::` (13), `mw_walkers_bevy` `physics::` (24);
+  clippy of these, `mw_delirium_bevy` and `mw_devtools_bevy`; wiki and census checks. Not run: the tests of `mw_delirium_bevy` and `mw_devtools_bevy`, the rest of
+  `mw_walkers_bevy` (the script refuses the whole), `cargo deny`, hakari (no manifest changed).
+
+- After the merge: the whole game compiles (`check -p bevyrrowind`), the level files parse (`mw_exterior_bevy` `level::tests::`, 9).
+- MERGED into `claude/after`: `claude/after-bodies-stumble`, `claude/after-bodies-knockdown` (b41fa18c7), `claude/after-bodies-crowd`.
+
+## `bodies-crowd`
+- Rule `sf_controller/src/brush.rs`; host `sf_physics_bevy/src/brush.rs` (`Brushed`, `Rooted`, sends `Shove`); switch `body.brush.enabled`.
+- `sf_people_bevy` `slot_use.rs` `ask_slots` marks a body a slot has as `Rooted`. Stumble's other pushes (a thrown thing) don't ask for it yet.
+- Game: `mw_walkers_bevy/src/brushed.rs` turns the trunk. No damage, no crime, no word: `Brushed` is there for whoever wants one (lanes `law`, `talk`).
+- Tests green: `sf_controller` `brush::` (4), `sf_physics_bevy` `brush::` and `stumble::` (8), `sf_people_bevy` (23), `mw_walkers_bevy` `physics::` and `performer` (29),
+  `mw_devtools_bevy` (70), `mw_exterior_bevy` `level::tests::` (9); clippy of these but the last; game and sample compile. Not run: the rest of `mw_walkers_bevy`
+  and `mw_exterior_bevy` (the script refuses the whole). No test plays the lab or the trunk's half (`brushed.rs`).
+
+## Not in it
+- **Turning the shoulder** to slip through a narrow gap (page, option C), and rubbing along in a glancing touch.
+- **Fighters and the player:** combat's own knockdown and get-up; its numbers are lane `combat`'s. The player waits for the pages' questions.
+- Knocked out until something ends it (OpenMW: fatigue under zero): the engine can hold a body down (`Sensed::can_get_up`), nobody asks for it.
+- Animals have one way up or none in their graph; without one they rise from a made-up lying pose, as before.
+
+## Next
+1. The owner's answers as tunable values (three pages). 2. `hit-host`: `hit-host-draft.md` in this folder, not started. 3. Cost of `meet` with a full town, before it goes on in the game.
+
+## For the laptop
+- `bevyrrowind scene level-stumble-lab`: do the feet step or slide sideways and backward? Does the right one get up?
+- `bevyrrowind scene level-knockdown-lab`: does everybody in the front row fall at 250 N s, and is one of them flipped over on the way up? Do the two guars fall and rise?
+
+- `bevyrrowind scene level-brush-lab`: do the standing people go back to their places after a push? Does the sprinter's victim fall and get up? Is the crowd calm?
+
+## Lines for others
+- CHANGELOG: "2026-12-25: people who touch give way with the shoulder, a step or a fall (off, `body.brush.enabled`; scene `level-brush-lab`)."
+- CHANGELOG: "2026-12-25: pushed people catch themselves with steps or fall (off, `body.stumble.enabled`; scene `level-stumble-lab`)."
+- CHANGELOG: "2026-12-25: a harder blow keeps a body down longer, and it gets up from the side it lies on (off, `body.down.enabled`; scene `level-knockdown-lab`)."
+- ROADMAP 3.2: stumble step and time down built, off; D5's hit-specific reactions still open.
+- `tools/tunables-catalog.mjs --check` fails on `claude/after` for `character.human.enabled` (`sf_human/src/settings.rs`): the human lane's line in `CATALOG`.

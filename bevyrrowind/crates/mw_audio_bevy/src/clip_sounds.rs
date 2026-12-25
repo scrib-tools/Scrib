@@ -14,7 +14,7 @@ use sf_audio_bevy::{PlaySound, SoundAt};
 use sf_character_bevy::ViewArms;
 use sf_records::RecordId;
 
-use crate::stepper;
+use crate::steps::stepper;
 
 #[allow(clippy::needless_pass_by_value)] // system parameters
 pub(super) fn anim_sounds(

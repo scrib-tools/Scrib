@@ -115,6 +115,10 @@ pub struct WorldRecipe {
     pub species: Option<String>,
     /// The grass file, beside the recipe ([`super::cover`]); none: no grass.
     pub cover: Option<String>,
+    /// What the ground is made of, beside the recipe ([`super::materials`]); none: one look everywhere.
+    pub materials: Option<String>,
+    /// What carries roads over water, beside the recipe ([`crate::bridges`]); none: a road stops at a river.
+    pub bridges: Option<String>,
     /// Where a player might start (moved to the nearest gentle dry ground).
     pub start_m: Option<[f64; 2]>,
     /// Declared values by full name (`world.*`, `cliffs.*`, `place.*`, `geology.*`, `climate.*`, `scatter.*`).
@@ -146,7 +150,7 @@ impl WorldRecipe {
     /// # Errors
     /// Unknown words, a size out of range, a line with too few points, a name used twice.
     pub fn parse_toml(text: &str) -> Result<Self> {
-        let r: Self = toml::from_str(text)?;
+        let r: Self = crate::recipe::numbers_toml(text)?;
         if r.format != FORMAT {
             return Err(bad(format!("format {} (v{FORMAT} expected)", r.format)));
         }
@@ -194,7 +198,7 @@ impl WorldRecipe {
 
     /// Samples `[w, h]` of the output grid.
     pub fn dims(&self) -> [usize; 2] {
-        self.extent_m.map(|e| (e / self.spacing_m).round().max(0.0) as usize + 1)
+        self.extent_m.map(|e| ((e / self.spacing_m).round().max(0.0) as usize).saturating_add(1))
     }
 
     /// The declared values of one group (`world`, `cliffs`, ...): defaults, then `[values]`, then `sets`.

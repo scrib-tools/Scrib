@@ -7,10 +7,14 @@ use std::sync::Arc;
 
 use mw_exterior_bevy::worldgen::WorldgenContent;
 use mw_worldgen::scatter_models::{self, GameModel};
-use mw_worldgen::world_scatter::placements;
+use mw_worldgen::world_scatter::{BRIDGE_LIST, FIELD_LISTS, HOUSE_LIST, bridges, fields, houses, placements};
 use sf_rockgen::Libraries;
+use sf_worldgen::bridges::{Bridge, BridgesFile};
+use sf_worldgen::buildings::Buildings;
 use sf_worldgen::filter::FilterParams;
+use sf_worldgen::roads::RoadNetwork;
 use sf_worldgen::scatter::Params;
+use sf_worldgen::water::GuideWater;
 use sf_worldgen::world::models::ModelTable;
 use sf_worldgen::world::scatter::{self, WorldScatter};
 
@@ -73,7 +77,34 @@ pub(crate) fn own_scatter(
         }
     };
     let (ws, game) = with_game_models(ws, dir, game, listed);
-    let out = placements(&ws, prm, start, libs.as_deref(), &game);
+    let mut out = placements(&ws, prm, start, libs.as_deref(), &game);
+    match Buildings::read(dir) {
+        Ok(None) => {}
+        Ok(Some(all)) => {
+            let (placed, models, looks) = houses(&all, &|x, y| ws.ground_m(x, y));
+            out.lists.push((HOUSE_LIST.to_owned(), placed));
+            out.models.extend(models);
+            out.looks.extend(looks);
+        }
+        Err(e) => eprintln!("warning: world:{d}: {e}; its places stand without houses"),
+    }
+    match world_bridges(dir, &|x, y| ws.ground_m(x, y)) {
+        Ok(None) => {}
+        Ok(Some((kinds, all))) => {
+            let (placed, models, looks) = bridges(&kinds, &all);
+            out.lists.push((BRIDGE_LIST.to_owned(), placed));
+            out.models.extend(models);
+            out.looks.extend(looks);
+        }
+        Err(e) => eprintln!("warning: world:{d}: {e}; its roads stop at the water"),
+    }
+    let roads = RoadNetwork::read(dir).ok().flatten().map(|n| n.segments.into_iter().map(|s| s.points).collect::<Vec<_>>());
+    let land = fields(&ws, &roads.unwrap_or_default());
+    if !land.models.is_empty() {
+        out.lists.extend(FIELD_LISTS.iter().map(|n| (*n).to_owned()).zip([land.crops, land.walls]));
+        out.models.extend(land.models);
+        out.looks.extend(land.looks);
+    }
     let start = start.map_or("none".to_owned(), |[x, y]| format!("({x:.0} east, {y:.0} north)"));
     let counts: Vec<String> = out.lists.iter().map(|(name, l)| format!("{name} {}", l.len())).collect();
     println!(
@@ -85,6 +116,14 @@ pub(crate) fn own_scatter(
     );
     let about = format!("seed {seed}: {}", counts.join(", "));
     Some(WorldgenContent { about, extra: out.lists, models: out.models, rock_libraries: libs, standins: out.looks, ..Default::default() })
+}
+
+/// The kinds of bridge and the bridges of the world folder `dir` on the shown ground; `None` without roads or kinds.
+fn world_bridges(dir: &Path, ground: &dyn Fn(f64, f64) -> f64) -> sf_worldgen::Result<Option<(BridgesFile, Vec<Bridge>)>> {
+    let (Some(kinds), Some(mut roads)) = (BridgesFile::read(dir)?, RoadNetwork::read(dir)?) else { return Ok(None) };
+    let water = GuideWater::read(dir)?.unwrap_or_default();
+    let all = kinds.build(&mut roads, &water, ground);
+    Ok(Some((kinds, all)))
 }
 
 #[cfg(test)]
@@ -118,7 +157,7 @@ mod tests {
             std::fs::copy(worlds.join(from), tmp.path().join(to)).unwrap();
         }
         let dir = tmp.path().join("out");
-        run_world(&WorldRequest { recipe: tmp.path().join("small.toml"), seed: None, out: dir.clone(), sets: Vec::new() }).unwrap();
+        run_world(&WorldRequest { recipe: tmp.path().join("small.toml"), seed: None, out: dir.clone(), sets: Vec::new(), bare: false }).unwrap();
 
         let ext = mw_world::ids::exterior();
         let tiles = GuideTiles::open(&dir, ext.clone()).unwrap();
@@ -158,6 +197,13 @@ mod tests {
         // No rock libraries: the plants alone.
         let rockless = own_scatter(&dir, &shown, None, &prm, None, &none, &shipped).unwrap();
         assert!(rockless.extra[0].1.is_empty() && !rockless.extra[1].1.is_empty());
+        // Houses, once a place has some: solid stand-ins of a class of their own.
+        let house = r#"{ "format": 1, "looks": { "plain": { "shape": "block", "color": [0.5, 0.5, 0.5] } },
+            "buildings": [{ "id": "a", "site": "a", "look": "plain", "at": [310, 20], "size_m": [8, 6], "height_m": 4 }] }"#;
+        std::fs::write(dir.join("buildings.json"), house).unwrap();
+        let settled = own_scatter(&dir, &shown, None, &prm, None, &none, &shipped).unwrap();
+        let (name, list) = settled.extra.last().unwrap();
+        assert!(name == HOUSE_LIST && list.len() == 1 && settled.standins.contains_key(list[0].model.as_ref().unwrap()));
         std::fs::remove_dir_all(dir.join("scatter")).unwrap();
         assert!(own_scatter(&dir, &shown, None, &prm, None, &none, &shipped).is_none());
     }

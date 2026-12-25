@@ -90,13 +90,47 @@ pub struct CapPlan {
     pub uncappable: Option<Uncappable>,
 }
 
+/// Levels a chain can have: the sides are 32-bit numbers, halved per level (KTX2 §3.6).
+const MAX_LEVELS: u32 = 32; // tunables: const (file layout)
+
+/// `levelCount` as entries of the level index.
+fn level_entries(header: &Header) -> Result<usize, CapError> {
+    if header.level_count > MAX_LEVELS {
+        return Err(CapError::Header(format!("{} levels", header.level_count)));
+    }
+    Ok(header.level_count.max(1) as usize)
+}
+
+/// Refuses a KTX2 file whose data format descriptor names a texel block of 256 texels a side, which `ktx2::Reader::new`
+/// panics on: call it before the file goes there, or to a loader that uses it.
+///
+/// # Errors
+/// [`CapError::Truncated`] or [`CapError::Header`].
+pub fn check_descriptor(bytes: &[u8]) -> Result<(), CapError> {
+    let fixed: &[u8; HEADER_LEN] = bytes.first_chunk().ok_or(CapError::Truncated)?;
+    let index = Header::from_bytes(fixed).map_err(|e| CapError::Header(format!("{e:?}")))?.index;
+    let start = index.dfd_byte_offset as usize;
+    let end = start.checked_add(index.dfd_byte_length as usize).ok_or(CapError::Truncated)?;
+    // Its own length, then blocks: what kind, the version and the block's length, then what the kind says.
+    let mut blocks = bytes.get(start..end).and_then(|dfd| dfd.get(4..)).ok_or(CapError::Truncated)?;
+    while let Some([kind @ .., _, _, a, b]) = blocks.first_chunk::<8>() {
+        let length = usize::from(u16::from_le_bytes([*a, *b]));
+        let block = blocks.get(..length).filter(|_| length >= 8).ok_or(CapError::Truncated)?;
+        if *kind == [0; 4] && block.get(12..16).is_some_and(|sides| sides.contains(&u8::MAX)) {
+            return Err(CapError::Header("a texel block of 256 texels".into()));
+        }
+        blocks = &blocks[length..];
+    }
+    Ok(())
+}
+
 /// Bytes of the level index following the header, read from the header's `levelCount`.
 ///
 /// # Errors
-/// [`CapError::Header`] when `head` isn't a KTX2 header.
+/// [`CapError::Header`] when `head` isn't a KTX2 header, or promises more levels than a texture can have.
 pub fn level_index_len(head: &[u8; HEADER_LEN]) -> Result<usize, CapError> {
     let header = Header::from_bytes(head).map_err(|e| CapError::Header(format!("{e:?}")))?;
-    Ok(LevelIndex::LENGTH * header.level_count.max(1) as usize)
+    Ok(LevelIndex::LENGTH * level_entries(&header)?)
 }
 
 impl Layout {
@@ -108,7 +142,7 @@ impl Layout {
     pub fn parse(head: &[u8]) -> Result<Self, CapError> {
         let fixed: &[u8; HEADER_LEN] = head.get(..HEADER_LEN).and_then(|h| h.try_into().ok()).ok_or(CapError::Truncated)?;
         let header = Header::from_bytes(fixed).map_err(|e| CapError::Header(format!("{e:?}")))?;
-        let count = header.level_count.max(1) as usize;
+        let count = level_entries(&header)?;
         let index = head.get(HEADER_LEN..HEADER_LEN + LevelIndex::LENGTH * count).ok_or(CapError::Truncated)?;
         let levels = index.as_chunks::<{ LevelIndex::LENGTH }>().0.iter().map(LevelIndex::from_bytes).collect();
         let block = if header.level_count == 0 {
@@ -133,8 +167,9 @@ impl Layout {
     /// The plan under `cap` (largest side of level 0 in texels; `None`: no cap).
     pub fn plan(&self, cap: Option<u32>) -> CapPlan {
         let (width, height) = (self.header.pixel_width, self.header.pixel_height);
-        let gpu = |l: &LevelIndex| l.uncompressed_byte_length;
-        let total: u64 = self.levels.iter().map(gpu).sum();
+        // The lengths and offsets are the file's word: a sum beyond 64 bits stays at the end, where `trim` finds nothing.
+        let gpu = |levels: &[LevelIndex]| levels.iter().fold(0u64, |sum, l| sum.saturating_add(l.uncompressed_byte_length));
+        let total = gpu(&self.levels);
         let whole = CapPlan {
             skip: 0,
             width,
@@ -160,7 +195,7 @@ impl Layout {
         let kept = &self.levels[skip as usize..];
         let read_len = kept
             .iter()
-            .map(|l| l.byte_offset + l.byte_length)
+            .map(|l| l.byte_offset.saturating_add(l.byte_length))
             .chain([self.meta_end()])
             .max()
             .unwrap_or(0);
@@ -169,8 +204,8 @@ impl Layout {
             width: level_size(width, skip),
             height: if height == 0 { 0 } else { level_size(height, skip) },
             levels: self.header.level_count - skip,
-            bytes_kept: kept.iter().map(gpu).sum(),
-            bytes_skipped: self.levels[..skip as usize].iter().map(gpu).sum(),
+            bytes_kept: gpu(kept),
+            bytes_skipped: gpu(&self.levels[..skip as usize]),
             read_len: Some(read_len),
             uncappable: None,
         }
@@ -185,7 +220,7 @@ impl Layout {
         let i = &self.header.index;
         let dfd = u64::from(i.dfd_byte_offset) + u64::from(i.dfd_byte_length);
         let kvd = if i.kvd_byte_length == 0 { 0 } else { u64::from(i.kvd_byte_offset) + u64::from(i.kvd_byte_length) };
-        let sgd = if i.sgd_byte_length == 0 { 0 } else { i.sgd_byte_offset + i.sgd_byte_length };
+        let sgd = if i.sgd_byte_length == 0 { 0 } else { i.sgd_byte_offset.saturating_add(i.sgd_byte_length) };
         dfd.max(kvd).max(sgd).max(self.meta_start())
     }
 }
@@ -235,9 +270,11 @@ pub fn trim(prefix: &[u8], layout: &Layout, plan: &CapPlan) -> Result<Vec<u8>, C
     }
     let range = |start: u64, len: u64| -> Result<&[u8], CapError> {
         let s = usize::try_from(start).map_err(|_| CapError::Truncated)?;
-        let e = usize::try_from(start + len).map_err(|_| CapError::Truncated)?;
+        let e = start.checked_add(len).and_then(|end| usize::try_from(end).ok()).ok_or(CapError::Truncated)?;
         prefix.get(s..e).ok_or(CapError::Truncated)
     };
+    // Before anything is worked out from its end.
+    let meta = range(meta_start, meta_end - meta_start)?;
 
     let mut header = layout.header;
     header.pixel_width = plan.width;
@@ -268,7 +305,7 @@ pub fn trim(prefix: &[u8], layout: &Layout, plan: &CapPlan) -> Result<Vec<u8>, C
     for entry in &new_index {
         out.extend_from_slice(&entry.as_bytes());
     }
-    out.extend_from_slice(range(meta_start, meta_end - meta_start)?);
+    out.extend_from_slice(meta);
     for (offset, bytes) in data {
         out.resize(usize::try_from(offset).map_err(|_| CapError::Truncated)?, 0);
         out.extend_from_slice(bytes);
@@ -303,3 +340,6 @@ const fn gcd(mut a: u64, mut b: u64) -> u64 {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+#[path = "tests_damage.rs"]
+mod tests_damage;

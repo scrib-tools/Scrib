@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Visitors at night: decision sheet (2026-12-25)</title>
+<style>
+  :root { color-scheme: light dark; --ink:#1d1b18; --muted:#6b645a; --line:#ddd6cb; --bg:#faf7f2; --card:#fff; --accent:#7a3e1d; --pick:#2f5d3a; }
+  @media (prefers-color-scheme: dark) {
+    :root { --ink:#ece6dc; --muted:#a89f92; --line:#443d34; --bg:#1a1815; --card:#24211d; --accent:#e0a37c; --pick:#8fc79c; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.55 Georgia, "Iowan Old Style", serif; overflow-wrap: break-word; }
+  main { max-width: 880px; margin: 0 auto; padding: 40px 20px 64px; }
+  h1 { font-size: 29px; line-height: 1.2; margin: 0 0 8px; }
+  h2 { font-size: 21px; margin: 38px 0 10px; color: var(--accent); border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+  h3 { font-size: 17px; margin: 0 0 4px; }
+  a { color: var(--accent); }
+  .muted { color: var(--muted); font-size: 15px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; }
+  .card p { margin: 6px 0 0; font-size: 15.5px; }
+  .card.pick { border: 2px solid var(--pick); }
+  .rec { color: var(--pick); }
+  .wide { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; }
+  th, td { text-align: left; vertical-align: top; padding: 8px 10px; border-top: 1px solid var(--line); }
+  .q { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 6px; padding: 12px 16px; margin: 10px 0; }
+  svg { display: block; width: 100%; height: auto; max-width: 520px; margin: 0 auto; }
+  svg text { fill: var(--ink); font: 13px Georgia, serif; }
+</style>
+</head>
+<body>
+<main>
+<h1>Visitors at night</h1>
+<p>You sleep in the wild. Sometimes something finds you before morning. <b>What you decide here: how much of a risk a night outside is, and whether you see it coming.</b></p>
+<p class="rec"><b>We recommend B:</b> about one night in four in the wild, never under a roof, and you wake with time to draw your weapon.</p>
+
+<h2>How other games do it</h2>
+<p class="muted">Read in the code of their open rebuilds, today. The odds for eight hours are worked out from that code.</p>
+<div class="wide"><table>
+<tr><th>Game</th><th>How likely, eight hours</th><th>Where and who</th><th>What the player gets</th></tr>
+<tr><td>Morrowind (<a href="https://github.com/OpenMW/openmw/blob/6b464b5f36209d6026e945d9b568a23cc26ffc90/apps/openmw/mwgui/waitdialog.cpp">OpenMW</a>)</td><td>One in four, always after six hours. Up to three hours: never.</td><td>Outdoors only; each region has its own list of creatures.</td><td>A line of text; the creature stands about three metres away. The game saves before the sleep.</td></tr>
+<tr><td>Daggerfall (<a href="https://github.com/Interkarma/daggerfall-unity/blob/509126a07fef1810df23238afc29442627b01064/Assets/Scripts/Game/Entities/PlayerEntity.cs">Daggerfall Unity</a>)</td><td>In the wild about four in five by night, two in three by day.</td><td>The wild, streets by night, and dungeons whose dwellers are alarmed. Never while swimming.</td><td>The rest stops; the foe appears ten metres away or more.</td></tr>
+<tr><td>Baldur's Gate and Icewind Dale (<a href="https://github.com/gemrb/gemrb/blob/ca0f85f51ad4134508db18af0b91c135cd909265/gemrb/core/Map.cpp">GemRB</a>)</td><td>Each place has its own chance, one for day and one for night.</td><td>Each place has its own list; Baldur's Gate sends more against a stronger party.</td><td>A line that belongs to the creature, with a sound.</td></tr>
+</table></div>
+
+<h2>Three ways</h2>
+<div class="grid">
+<div class="card"><h3>A. As in 2002</h3><p>One night in four, and the creature is right beside you when you open your eyes.</p><p><b>Feels like:</b> a bad surprise. <b>Cost:</b> none. <b>Risk:</b> you are hit before you can act.</p></div>
+<div class="card pick"><h3>B. Woken in time <span class="rec">(recommended)</span></h3><p>The same odds, any hour of the night. It stands 8 to 14 metres off, in front of you where there is room. The rest screen says beforehand when a place is unsafe.</p><p><b>Feels like:</b> a scare you can answer. <b>Cost:</b> small, most of it is built. <b>Risk:</b> a creature that casts or shoots still gets the first blow.</p></div>
+<div class="card"><h3>C. A camp you prepare</h3><p>A fire, shelter and a companion on watch change the odds; some visitors come in peace, to trade or to warm themselves.</p><p><b>Feels like:</b> nights become a part of travelling. <b>Cost:</b> large. <b>Risk:</b> one more chore before every sleep.</p></div>
+</div>
+
+<h2>A and B from above</h2>
+<svg viewBox="0 0 520 190" role="img" aria-label="Seen from above: in A the creature stands three metres from the sleeper, in B eight to fourteen metres away">
+  <path d="M212 25A170 170 0 0 1 212 165M310 5A280 280 0 0 1 310 185" fill="none" stroke="var(--muted)" stroke-width="2" stroke-dasharray="5 5"/>
+  <circle cx="40" cy="95" r="8" fill="var(--pick)"/><text x="28" y="125">You</text>
+  <circle cx="106" cy="95" r="8" fill="var(--accent)"/><text x="88" y="125">A: 3 m</text>
+  <circle cx="280" cy="95" r="8" fill="var(--accent)"/><text x="250" y="125">B: 8 to 14 m</text>
+</svg>
+
+<h2>Questions</h2>
+<div class="q"><b>1. How often, in the wild?</b><br>One night in four, as in Morrowind, or rarer?<br><span class="rec">Our pick: one in four.</span></div>
+<div class="q"><b>2. Should the rest screen say beforehand that a place is unsafe?</b><br><span class="rec">Our pick: yes, one short line, no number.</span></div>
+<div class="q"><b>3. Later, also visitors who come in peace?</b><br><span class="rec">Our pick: yes, after you have seen the hostile ones.</span></div>
+
+<h2>What is there today</h2>
+<p>B without the line on the rest screen. It is switched off in the game and on in its test level, and nobody has seen it running yet. A and B differ only in numbers in a text file.</p>
+<p class="muted">Not looked at: Red Dead Redemption 2, Kingdom Come and Skyrim. The pages about them could not be opened from here, so nothing is claimed about them.</p>
+</main>
+</body>
+</html>

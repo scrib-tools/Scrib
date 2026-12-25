@@ -16,7 +16,7 @@ use bevy_log::warn;
 use sf_tunables_bevy::TunablesAppExt;
 use sf_ui::setup::{SetupReason, SetupRun, SetupState, SetupWhy};
 use sf_ui::setup_parts::PartState;
-use sf_ui_bevy::{ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot};
+use sf_ui_bevy::{FileDragAndDrop, ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot};
 
 use crate::setup_labels::SetupLabels;
 use crate::setup_run::{FolderWalk, SetupDriver, SetupPlugin, SetupRules};
@@ -137,6 +137,14 @@ impl StartDriver {
         }
     }
 
+    /// Something dropped on the page itself: as if it had been chosen on the folder page, which says how it went.
+    fn dropped(&mut self, path: PathBuf, labels: &StartLabels) {
+        if self.adding.is_none() && self.mods.is_some() {
+            self.answer(StartIntent::AddMods, labels);
+            self.answer_folder(SetupIntent::Take(path));
+        }
+    }
+
     fn answer_folder(&mut self, intent: SetupIntent) -> Option<StartEnd> {
         let Some(adding) = &mut self.adding else {
             return self.setup.answer(intent).map(|_| StartEnd::Quit);
@@ -169,7 +177,7 @@ impl StartDriver {
                 self.adding = None;
                 return true;
             }
-            Err(_) if !adding.chosen.is_dir() => SetupReason::NoFolder,
+            Err(_) if !adding.chosen.exists() => SetupReason::NoFolder,
             Err(words) => SetupReason::File(words),
         };
         adding.walk.refused(adding.chosen.clone());
@@ -229,7 +237,8 @@ impl StartDriver {
             _ => None,
         };
         let unread = self.mods.as_ref().and_then(|m| m.unread.as_ref()).map(|words| labels.mods_unread.replace("{words}", words));
-        self.model.trouble = self.told.clone().or(unread).or(failed);
+        let refused = self.mods.as_ref().filter(|m| !m.refused.is_empty()).map(|m| labels.mods_refused.replace("{words}", &m.refused.join("\n")));
+        self.model.trouble = self.told.clone().or(unread).or(failed).or(refused);
         let ready = matches!(state, SetupState::Finished { .. });
         let changed = matches!(state, SetupState::Ready { why: SetupWhy::Changed, .. });
         match &mut self.mods {
@@ -277,7 +286,7 @@ fn drive_start(
     mut folders: MessageReader<SetupScreenEvent>,
     mut pages: Query<&mut StartPage>,
     mut screens: Query<&mut SetupScreen>,
-    mut out: MessageWriter<StartEnd>,
+    (mut out, mut drops): (MessageWriter<StartEnd>, MessageReader<FileDragAndDrop>),
 ) {
     let driver = &mut *driver;
     if rules.is_changed() {
@@ -286,6 +295,12 @@ fn drive_start(
     let words = labels.is_changed() || setup_labels.is_changed() || strings.as_ref().is_some_and(DetectChanges::is_changed);
     let text = |key: &str| strings.as_ref().and_then(|s| s.0.text(key)).unwrap_or_else(|| key.to_owned());
     let (mut end, mut news) = (None, words);
+    // The folder page, while it is open, takes them itself.
+    let dropped = drops.read().filter_map(|d| if let FileDragAndDrop::DroppedFile { path_buf, .. } = d { Some(path_buf.clone()) } else { None }).last();
+    if let Some(path) = dropped.filter(|_| driver.folder_page.is_none()) {
+        driver.dropped(path, &labels);
+        news = true;
+    }
     for event in asked.read() {
         end = end.or(driver.answer(event.intent.clone(), &labels));
         news = true;

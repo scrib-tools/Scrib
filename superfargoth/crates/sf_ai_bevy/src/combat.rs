@@ -20,7 +20,7 @@
 //!   score too). While `combat` wins the actor carries [`AiCombat`] (target, method, its last known position, the
 //!   ring radius) and [`AiPin`]`(Pin::Combat)`; the host's movement acts it out (walkers: `mw_walkers_bevy::reaction`;
 //!   fighters: `AI15c`). The first engage of a fight cues [`crate::barks::ATTACK`] at `Combat` urgency. When the
-//!   drive drops (target forgotten, band fallen below Searching) both are removed and the host gives the actor back to
+//!   drive drops (target forgotten or fallen ([`Fallen`]), band fallen below Searching) both are removed and the host gives the actor back to
 //!   its routine.
 //! - **Tunables** (`ai.combat.*`, [`COMBAT_TUNABLES`]): bound to [`AiCombatConfig`] by [`crate::AiConcernPlugin`].
 //!   The ring and alert values (`ai.ring.*`, `shout_m`) are declared by the rows that read them (`AI36`).
@@ -33,6 +33,7 @@ use sf_ai::{
     ActorKey, ArbiterState, AttackAnswer, CombatConfig, CombatMethod, CombatTarget, Hostilities, PerceptClock, PerceptTarget, Pin,
     TargetCandidate, answer_attack, arbitrate, choose_target, combat_method, engageable, target_score,
 };
+use sf_combat_bevy::Combatant;
 use sf_controller_bevy::Dormant;
 use sf_coords::WorldPos;
 use sf_rpg::rules::DialogueTick;
@@ -237,6 +238,11 @@ impl AiHostilities {
         self.0.values().all(Hostilities::is_empty)
     }
 
+    /// The actors somebody is hostile to (players left out), one entry per hostility.
+    pub(crate) fn actor_targets(&self) -> impl Iterator<Item = ActorKey> + '_ {
+        self.0.values().flat_map(Hostilities::iter).filter_map(|h| if let PerceptTarget::Actor(a) = h.target { Some(a) } else { None })
+    }
+
     /// Whether there is no list at all, not even an empty one the next tick drops.
     pub(crate) fn no_lists(&self) -> bool {
         self.0.is_empty()
@@ -391,6 +397,20 @@ pub fn tick_hostilities(
     book.0.retain(|_, h| !h.is_empty());
 }
 
+/// Who has fallen, by the target perception knows it as (BG-323): nobody turns hostile to a dead body or goes on fighting it.
+#[derive(bevy_ecs::system::SystemParam)]
+pub struct Fallen<'w, 's> {
+    bodies: Query<'w, 's, (&'static Combatant, Option<&'static Perceivable>, Option<&'static AiActor>)>,
+}
+
+impl Fallen<'_, '_> {
+    /// The fallen targets now, few at any time.
+    #[must_use]
+    pub fn targets(&self) -> Vec<PerceptTarget> {
+        self.bodies.iter().filter(|(c, ..)| c.fighter.dead()).filter_map(|(_, p, a)| source_target(p, a)).collect()
+    }
+}
+
 /// Target, drive and method for every actor with an engageable hostile (module docs).
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity, clippy::too_many_arguments)]
 pub fn decide_combat(
@@ -415,6 +435,7 @@ pub fn decide_combat(
         Without<Dormant>,
     >,
     chases: Query<&AiChase>,
+    fallen: Fallen,
     mut cues: MessageWriter<BarkCue>,
     mut commands: Commands,
     mut values: Local<Vec<f32>>,
@@ -422,6 +443,7 @@ pub fn decide_combat(
     let cfg = &cfg.0;
     let now = clock.clock();
     let retarget_ticks = ticks(cfg.retarget_s, now.tick_s);
+    let fallen = if book.is_empty() { Vec::new() } else { fallen.targets() };
     for (entity, actor, meter, body, reach, mut fight, mut drive, pin, flight) in &mut actors {
         let key = actor.0;
         let hostile = book.get(key);
@@ -433,6 +455,7 @@ pub fn decide_combat(
         let candidates: Vec<TargetCandidate> = hostile
             .into_iter()
             .flat_map(Hostilities::iter)
+            .filter(|h| !fallen.contains(&h.target))
             .filter_map(|h| {
                 let a = meter.0.get(h.target).filter(|a| engageable(a.band))?;
                 // Only a target it went for and found no way to is out of reach: nobody asks for a path per candidate.
