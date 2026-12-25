@@ -17,11 +17,11 @@ Designs 1, 2 and 3 of `superfargoth/docs/specs/foot-steps.md`, every animated bo
 Nobody has seen any of it; proven on made-up bodies only. Known limits: on the made-up clip 16 of 60 stops find the right foot by chance, 30 after a 1.5 m walk to a known place, 60 after 5 m; the women's last
 step goes backwards in the data and is refused; the player stops in 12 cm, too short for the clip's last step; no parts for a run (never entered).
 
-## Red in the last cut (`ci/after24`, d938c2221), repair ready
+## Red in the last cut (`ci/after24`, d938c2221), repaired in `claude/after`
 `level::foot_steps_tests::the_panel_has_the_switch_and_its_sliders_and_no_key` (`mw_exterior_bevy`) lists six rows, the panel has seven since `fit_pace` came in.
-Only the test is wrong. Repair: `git cherry-pick 272f2a85d` (one line, on `claude/after-moves-start-stop`; not in `claude/after` or the cut yet).
+Only the test is wrong. Repair: `git cherry-pick 272f2a85d` (one line, for a cut that lacks it).
 Checked 25 December, 21:40, on c2475b3ea (`claude/after` of 21:05 plus this line): `mw_exterior_bevy` `level::foot_steps_tests` 3, all pass. Still missing in `ci/after26` too.
-It waits because only a repair of a test the run names may go into `claude/after`, and `test (2)` of `ci/after24` had not ended.
+`test (2)` of `ci/after24` named it at 21:39, so the repair went into `claude/after` with this merge. **The cuts up to `ci/after26` do not have it:** they need 272f2a85d.
 
 ## What was tested
 25 December, 20:55, on 83fb7ef95: `mw_exterior_bevy` `foot_steps_tests`, `kit::tests`, `gait_lab` 7; `mw_walkers_bevy` `foot_steps_tests` 3 and its drive, moves, performer,
