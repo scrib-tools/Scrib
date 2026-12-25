@@ -96,6 +96,7 @@ fn card(spawn: Spawn, color: [f32; 4], life: f32) -> EmitterDef {
         lean: 0.0,
         sway: None,
         lies_s: (0.0, 0.0),
+        in_water: false,
         soft_m: 0.0,
         texture: None,
         erode: None,
@@ -595,6 +596,8 @@ mod rich_tests;
 
 #[path = "loose_tests.rs"]
 mod loose_tests;
+#[path = "water_tests.rs"]
+mod water_tests;
 
 /// How much of an effect one sees against a wall of a plain colour in the same light: `FX_FILE` names a file of `sf.fx.effect` records (its whole path).
 /// A line per wall and moment: the area that differs by more than 10 of 255 levels, how much of it lies more than 0.35 m aside (where the

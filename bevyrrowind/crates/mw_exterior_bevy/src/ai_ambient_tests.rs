@@ -316,11 +316,16 @@ fn a_shower_that_passes_over_is_rain_for_the_people() {
         .insert_resource(map)
         .insert_resource(AiAmbient::new(rules, CalendarView::new(&Calendar::default()).unwrap()))
         .init_resource::<AmbientReader>()
-        .add_systems(Update, read_ambient);
+        .insert_resource(mw_rpg_bevy::dialogue::Rpg::new(Arc::new(db)).unwrap())
+        .add_systems(Update, (read_ambient, super::tell_the_talk).chain());
+    let told = |app: &App| app.world().resource::<mw_rpg_bevy::dialogue::Rpg>().outside().clone();
+    let (rain, clear) = (Some(WeatherType::Rain.preset_id()), Some(WeatherType::Clear.preset_id()));
     clock_at(&mut app, shower.birth() - 0.01);
     app.world_mut().resource_mut::<WeatherSite>().climates.clear();
     clock_at(&mut app, shower.mid);
     assert!(keys(&app).rain && !keys(&app).storm, "{:?}", app.world().resource::<AmbientReader>().last);
+    assert_eq!((told(&app).weather, told(&app).raining), (rain, true), "people speak of the shower");
     clock_at(&mut app, dry);
+    assert_eq!((told(&app).weather, told(&app).raining), (clear, false));
     assert!(!keys(&app).rain, "{:?}", app.world().resource::<AmbientReader>().last);
 }

@@ -150,7 +150,7 @@ impl WorldRecipe {
     /// # Errors
     /// Unknown words, a size out of range, a line with too few points, a name used twice.
     pub fn parse_toml(text: &str) -> Result<Self> {
-        let r: Self = toml::from_str(text)?;
+        let r: Self = crate::recipe::numbers_toml(text)?;
         if r.format != FORMAT {
             return Err(bad(format!("format {} (v{FORMAT} expected)", r.format)));
         }
@@ -198,7 +198,7 @@ impl WorldRecipe {
 
     /// Samples `[w, h]` of the output grid.
     pub fn dims(&self) -> [usize; 2] {
-        self.extent_m.map(|e| (e / self.spacing_m).round().max(0.0) as usize + 1)
+        self.extent_m.map(|e| ((e / self.spacing_m).round().max(0.0) as usize).saturating_add(1))
     }
 
     /// The declared values of one group (`world`, `cliffs`, ...): defaults, then `[values]`, then `sets`.

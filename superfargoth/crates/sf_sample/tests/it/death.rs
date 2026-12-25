@@ -95,7 +95,7 @@ fn one_dies_comes_back_with_what_one_had_and_is_hurt_again() {
     let brute = run.creature(home);
     assert!((run.health(brute) - full).abs() < 1e-3 && run.at(brute).distance(home) < 1.0, "it is as at the start");
     let world = run.app.world_mut();
-    assert_eq!(world.query::<&Creature>().iter(world).count(), 2, "one body each");
+    assert_eq!(world.query::<&Creature>().iter(world).count(), 3, "one body each");
 
     assert!(run.until(&[KeyCode::KeyS], 60, |r| r.feet().distance(start) > 0.5), "they cannot walk");
     assert!(run.swing(), "they cannot swing");

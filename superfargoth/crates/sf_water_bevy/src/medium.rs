@@ -29,7 +29,7 @@ use bevy_render::{Extract, ExtractSchedule, RenderApp};
 use bevy_transform::components::GlobalTransform;
 use bevy_transform::TransformSystems;
 use sf_coords::WorldPos;
-use sf_render_order_bevy::{medium_texels, view_ambient, ViewMedium, MEDIUM_PLANE, MEDIUM_WHOLE, NO_MEDIUM};
+use sf_render_order_bevy::{medium_texels, view_ambient, EyeMedium, ViewMedium, MEDIUM_PLANE, MEDIUM_WHOLE, NO_MEDIUM};
 use sf_tunables::{def, Cost, Def, Effect, FeatureSwitch, Group, Scope, Source, Unit};
 use sf_water::waterline::Drive;
 use sf_water::{optics_index_at, sun_term, CameraMedium, MediumState, NearPlane, WaterKind, WaterSample};
@@ -414,6 +414,13 @@ pub fn view_medium_texels(u: &UnderwaterUniform) -> [Vec4; 3] {
     medium_texels(optics.extinction(), light, mode, u.line.y)
 }
 
+/// The same medium for what is drawn in it and reads no texture (the particles under water).
+#[must_use]
+pub fn eye_medium(u: &UnderwaterUniform) -> EyeMedium {
+    let [takes, light, _] = view_medium_texels(u);
+    EyeMedium { sigma_t: takes.truncate(), light: light.truncate(), kd_scale: u.params.y, depth_m: u.params.x }
+}
+
 /// The underwater post draws for this camera: the post is on and the camera's drive (U4d) is
 /// [`Drive::Deep`] (uniform state 2), or [`Drive::Waterline`] (1) with the waterline on (U4a: the
 /// post fogs the pixels below the line); off (0) nothing.
@@ -566,9 +573,39 @@ pub(crate) fn build(app: &mut App) {
         .init_resource::<WaterBelow>()
         .add_message::<WaterMediumCue>()
         .configure_sets(PostUpdate, WaterSystems::Medium.after(TransformSystems::Propagate).before(WaterSystems::Drive))
-        .add_systems(PostUpdate, below_light.in_set(WaterSystems::Medium));
+        .add_systems(PostUpdate, (below_light.in_set(WaterSystems::Medium), tell_eye.after(WaterSystems::Medium).before(WaterSystems::Drive)));
     if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
         render_app.add_systems(ExtractSchedule, extract);
+    }
+}
+
+/// Keeps [`EyeMedium`]: the water round the first camera wholly or partly under it, as [`extract`] tells the render world; none, and
+/// the light is not looked up.
+#[allow(clippy::type_complexity, clippy::too_many_arguments, clippy::needless_pass_by_value)] // system parameters
+pub(crate) fn tell_eye(
+    mut commands: Commands,
+    settings: Res<WaterMediumSettings>,
+    (ocean, frame, regions): (Res<WaterLook>, Res<WaterFrame>, Res<WaterRegionsInput>),
+    global: Option<Res<GlobalAmbientLight>>,
+    lights: Query<crate::caustics::LightItem, Without<sf_view_bevy::Offscreen>>,
+    surfaces: Query<(Option<&WaterSurface>, crate::BodyMesh, &InheritedVisibility)>,
+    cameras: Query<(&WaterMedium, &GlobalTransform, Option<&AmbientLight>), (With<WaterCamera>, With<bevy_camera::Camera3d>)>,
+    told: Option<ResMut<EyeMedium>>,
+) {
+    let under = cameras.iter().find(|&(m, ..)| m.medium.depth > 0.0 && post_on(&settings, &WaterMediumUniform::from(m)));
+    let Some((m, at, ambient)) = under else {
+        if told.is_some() {
+            commands.remove_resource::<EyeMedium>();
+        }
+        return;
+    };
+    let eye = at.translation();
+    let (look, _) = camera_body(m, eye, (&ocean, frame.level), &regions, surfaces.iter().filter_map(|(s, mesh, v)| Some((held_by(s, mesh)?, v))));
+    let sun = surface_sun(&crate::caustics::light_pairs(lights.iter()));
+    let now = eye_medium(&UnderwaterUniform::new(m, &look, sun, view_ambient(ambient, global.as_deref()), &settings, eye.y));
+    match told {
+        Some(mut told) => _ = told.set_if_neq(now),
+        None => commands.insert_resource(now),
     }
 }
 

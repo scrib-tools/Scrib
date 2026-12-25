@@ -1,6 +1,6 @@
 # Moss on stones, walls and trunks
 
-Status 2026-12-25: researched and designed, no code. Switch `surface.moss.enabled` (off in the game), scene `level-moss`.
+Status 2026-12-25: slice 1 (rules, records) built; no shader, switch or scene yet (`docs/briefs/after/moss.md`). Switch `surface.moss.enabled` (off in the game), scene `level-moss`.
 Part of [surface-weather.md](surface-weather.md) "Shader integration": one more look in the cover layer, which never comes and goes with the weather.
 
 ## Goal
@@ -45,7 +45,7 @@ Snow, ash, wet and puddle fill the cells texture, so binding 44 becomes an array
 
     facing = max(ramp(up), side_share x ramp(dot(n, shade_dir)) x (1 - |up|))     0 on faces that look down
     damp   = place x (1 + leaf_gain x leaves overhead) x dry_under_roof(exposure)
-    amount = saturate(damp x facing x age + patch noise - threshold)
+    amount = saturate((damp x facing x age x patch noise - threshold) / (1 - threshold))     noise multiplies: a dry place stays bare
 
 `shade_dir` is the side of the sky the sun never reaches, one value per world, not today's sun (moss does not wander during the day). `age` and the patches are world-fixed noise. Then the height blend of snow: moss starts in the hollows.
 Pictures are read from above and from the stronger side, blended by the normal, so a wall shows no stretched stripes.

@@ -238,6 +238,25 @@ const SOURCES: [&str; 6] = [
     "BevyDefault(",
 ];
 
+/// Reads a TOML file whose numbers are all numbers: TOML can write `nan` and `inf`, which pass a comparison such as `width <= 0`
+/// and are found minutes later in a bake.
+pub(crate) fn numbers_toml<T: serde::de::DeserializeOwned>(text: &str) -> Result<T> {
+    fn odd(v: &toml::Value) -> bool {
+        match v {
+            toml::Value::Float(f) => !f.is_finite(),
+            toml::Value::Array(a) => a.iter().any(odd),
+            toml::Value::Table(t) => t.values().any(odd),
+            _ => false,
+        }
+    }
+    let read = toml::from_str(text)?;
+    let table: toml::Table = toml::from_str(text)?;
+    match table.iter().find(|(_, v)| odd(v)) {
+        Some((name, _)) => Err(Error::Invalid(format!("{name}: nan or inf is no number"))),
+        None => Ok(read),
+    }
+}
+
 pub(crate) fn check_source(name: &str, s: &str) -> Result<()> {
     if s == "Guess"
         || SOURCES[1..]

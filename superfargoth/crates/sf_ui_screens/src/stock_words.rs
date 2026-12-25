@@ -162,6 +162,12 @@ stock_words!(LegendLabels {
     move_item: "legend-move",
     turn: "legend-turn",
     auto: "legend-auto",
+    capitals: "legend-capitals",
+    symbols: "legend-symbols",
+    space: "legend-space",
+    delete: "legend-delete",
+    done: "legend-done",
+    type_letter: "legend-type",
 });
 
 // `texts` are the host's, by the label keys its rows carry.
