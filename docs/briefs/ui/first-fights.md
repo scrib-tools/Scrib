@@ -38,6 +38,8 @@ careless one does better than the careful one everywhere: no number tried change
   guess. The foes come straight on, without a sidestep.
 - In the game itself `careful` won 3 of 5 before this change (BG-456, `playtest m3`): the cave is kinder than the rig. Run it again.
 
-**Found, not touched:** `startup_rate` of the difficulty and the slow-windups row in Options reach nothing.
+**Repaired 2026-12-25:** "Slower enemy attacks" in Options did nothing, nor did Story's own slower rate: a foe's swing now runs up at 0.7 of its
+speed against a player who has it on (`combat.assist.windup_rate`, live), at 0.85 on Story. The table above has neither in it.
+**Still without effect:** the row "wide parry" in Options (`sf.combat_assist_wide_parry`); no parry is built. For lane `life`: leave it out until then.
 **Proposal for the owner:** a person with its record's own weapon hits for a flat 10 whatever it holds (`refresh_attack` in `defense.rs`); using
 the weapon's own numbers would make a dagger a dagger. Not measured.
