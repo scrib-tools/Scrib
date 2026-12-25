@@ -168,9 +168,8 @@ fn a_gait_clip_can_follow_each_of_the_players_speeds() {
     }
 }
 
-/// The new gait loops play behind their switch alone: every walk and run that holds them starts on Morrowind's clips, leaves
-/// those only while the switch is on, and goes back when it is off or the body is locked on. Without the loops' files the
-/// new state drops and nothing is left of it.
+/// The new gait loops play behind their switch alone: every walk and run that holds them plays Morrowind's clips while the
+/// switch is off or the body is locked on. Without the loops' files Morrowind's clips are left on both sides.
 #[test]
 fn the_new_gait_loops_play_only_behind_their_switch() {
     let a = names::asset(Template::Humanoid);
@@ -181,20 +180,14 @@ fn the_new_gait_loops_play_only_behind_their_switch() {
     for s in new {
         assert!(matches!(a.clips[&s.clip].fallback, Some(sf_anim_graph::asset::ClipFallback::Drop)) && a.clips[&s.clip].optional, "{}", s.clip);
     }
-    for (set, own) in [
-        ("walk.none.set", "walk.none.directional"),
-        ("walk.spell.lower.set", "walk.spell.lower.directional"),
-        ("run.none.set", "run.none.directional"),
-        ("run.spell.lower.set", "run.spell.lower.directional"),
-    ] {
-        let NodeSpec::StateMachine { states, transitions, .. } = &a.nodes[set] else { panic!("{set}: a state machine") };
-        assert_eq!(states.iter().map(|s| s.node.as_str()).collect::<Vec<_>>(), [own, "gait.new"], "{set}");
-        let goes = |from: &str, on: f32, strafing: f32| {
-            let values = [("new_loops", on), (p::STRAFING, strafing)].into();
-            transitions.iter().any(|t| t.from == from && t.when.iter().all(|c| holds(c, &values)))
-        };
-        assert_eq!([goes("own", 0.0, 0.0), goes("own", 0.0, 1.0), goes("own", 1.0, 0.0), goes("own", 1.0, 1.0)], [false, false, true, false], "{set}");
-        assert_eq!([goes("new", 1.0, 0.0), goes("new", 0.0, 0.0), goes("new", 1.0, 1.0)], [false, true, true], "{set}");
+    // Blends: either side may be missing (BG-588: two creatures have no walk clips, and a first state without clips fails the graph).
+    for name in ["walk.none", "walk.spell.lower", "run.none", "run.spell.lower"] {
+        let (own, new) = (format!("{name}.directional"), format!("{name}.new"));
+        for (node, first, second, by) in [(format!("{name}.set"), own.as_str(), new.as_str(), "new_loops"), (new.clone(), "gait.new", own.as_str(), p::STRAFING)] {
+            let NodeSpec::Blend { a: from, b: to, alpha, mask: None, .. } = &a.nodes[&node] else { panic!("{node}: a blend of whole poses") };
+            assert_eq!((from.as_str(), to.as_str()), (first, second), "{node}");
+            assert!(matches!(alpha, sf_anim_graph::asset::ValueSpec::Param(n) if n == by), "{node}: {alpha:?}");
+        }
     }
 }
 
