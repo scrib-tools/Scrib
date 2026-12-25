@@ -152,6 +152,8 @@ pub struct SkyLight {
     /// ([`SkySettings::sky_fill`]): the fill a sky lit by this light adds (Bevy's atmosphere
     /// environment map). Cloud cover dims it with [`Self::under_deck`]. Zero below the horizon.
     pub sky_fill: f32,
+    /// Linear RGB colour of [`Self::sky_fill`], luminance 1: what the medium scatters of the light, blue in clear air and greyer in haze.
+    pub sky_tint: Vec3,
     /// Share of [`Self::illuminance`] that lights what the beam does not reach straight: the sky, the haze, the cloud
     /// deck, and the land under it where nothing shades the beam in its place. `1` unless the weather lets the beam
     /// through its gaps ([`Weather::sun_breaks`]).
@@ -168,6 +170,7 @@ impl Default for SkyLight {
             casts_shadows: false,
             tint: Vec3::ONE,
             sky_fill: 0.0,
+            sky_tint: Vec3::ONE,
             deck_share: 1.0,
         }
     }
@@ -234,9 +237,22 @@ pub struct SkyState {
 }
 
 impl SkyState {
+    /// The light the sky itself sends onto level ground, linear RGB lux: what its sun and its moon light
+    /// ([`SkyLight::sky_fill`]), without the flat ambient.
+    pub fn sky_irradiance(&self) -> Vec3 {
+        self.sun.sky_tint * self.sun.sky_fill.max(0.0) + self.moon.sky_tint * self.moon.sky_fill.max(0.0)
+    }
+
     /// The whole flat ambient on the scene, nits: the floor and the cloud deck's light.
     pub fn flat_ambient(&self) -> f32 {
         self.ambient + self.cloud_ambient
+    }
+
+    /// The part of [`Self::flat_ambient`] that is the cloud deck's light, `[0, 1]`; 0 without any.
+    #[must_use]
+    pub fn deck_share(&self) -> f32 {
+        let whole = self.flat_ambient();
+        if whole > 0.0 { (self.cloud_ambient / whole).clamp(0.0, 1.0) } else { 0.0 }
     }
 }
 
@@ -268,6 +284,7 @@ impl SkySettings {
             casts_shadows: false,
             tint: Vec3::ONE,
             sky_fill: 0.0,
+            sky_tint: Vec3::ONE,
             // Exactly 1 without breaks: every other weather's numbers stay bit for bit.
             deck_share: if weather.breaks_at(pos.elevation) > 0.0 {
                 weather.sun_light_factor(pos.elevation) / weather.beam_factor(pos.elevation).max(f32::MIN_POSITIVE)
@@ -277,10 +294,12 @@ impl SkySettings {
         };
         let mut sun = light(celestial.sun, self.sun_illuminance, self.sun_angular_size);
         sun.sky_fill = self.sky_fill(sun.under_deck(), sun.elevation, weather);
+        sun.sky_tint = self.sky_tint(&sun, weather);
         let night = self.evaluate_night(*clock, weather, celestial.sun.elevation_deg(), horizon);
         let gain = self.moonlight.gain(&self.moon_list());
         let mut moon = moonlight(night.moons(), gain, weather.moonlight_tint);
         moon.sky_fill = self.sky_fill(moon.illuminance, moon.elevation, weather);
+        moon.sky_tint = self.sky_tint(&moon, weather);
         let sun_deg = celestial.sun.elevation_deg();
         if sun_deg > self.sun_shadow_min_elevation_deg {
             sun.casts_shadows = true;
@@ -316,6 +335,16 @@ impl SkySettings {
         }
         let share = self.atmosphere.scattered_fraction(self.observer_altitude, elevation, &weather.medium(), TRANSMITTANCE_SAMPLES);
         illuminance * elevation.sin() * luminance(share) * SKY_FILL_DOWNWARD
+    }
+
+    /// The colour of the sky light of `light` (luminance 1): its own times what the medium scatters of each channel.
+    fn sky_tint(&self, light: &SkyLight, weather: &Weather) -> Vec3 {
+        if light.sky_fill <= 0.0 {
+            return Vec3::ONE;
+        }
+        let share = self.atmosphere.scattered_fraction(self.observer_altitude, light.elevation, &weather.medium(), TRANSMITTANCE_SAMPLES) * light.tint;
+        let whole = luminance(share);
+        if whole > 0.0 { share / whole } else { Vec3::ONE }
     }
 
     /// The moons to draw: [`Self::moons`], or the Earth-like default.
@@ -416,6 +445,7 @@ fn moonlight(moons: &[MoonState], gain: f32, weather_tint: Option<Vec3>) -> SkyL
         casts_shadows: false,
         tint,
         sky_fill: 0.0,
+        sky_tint: Vec3::ONE,
         deck_share: 1.0,
     }
 }

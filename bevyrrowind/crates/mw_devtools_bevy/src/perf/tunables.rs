@@ -38,6 +38,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_heat", sf_heat::TUNABLES),
     ("sf_wildlife", sf_wildlife::settings::TUNABLES),
     ("sf_effects", sf_effects::TUNABLES),
+    ("sf_reactions_bevy", sf_reactions_bevy::TUNABLES),
     ("sf_audio", sf_audio::TUNABLES),
     ("mw_assets", mw_assets::TUNABLES),
     ("sf_character_bevy", sf_character_bevy::TUNABLES),
