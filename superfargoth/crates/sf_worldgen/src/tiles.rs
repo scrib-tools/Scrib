@@ -303,6 +303,18 @@ impl GuideTiles {
         Ok(self)
     }
 
+    /// These tiles with their ground's material names turned into a game's layer records ([`GuideLayers::renamed`]); before
+    /// [`Self::with_layer_arrays`].
+    ///
+    /// # Errors
+    /// As [`Self::with_layers`].
+    pub fn with_layer_names(self, f: &dyn Fn(&str) -> Option<String>) -> Result<Self> {
+        match self.layers.as_ref().map(|l| l.layers().clone()) {
+            Some(l) => self.with_layers(l.renamed(f)),
+            None => Ok(self),
+        }
+    }
+
     /// The ground layers, when the guide has any.
     pub fn layers(&self) -> Option<&LayerField> {
         self.layers.as_deref()
@@ -920,7 +932,7 @@ fn mix(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
     [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
 }
 
-/// Scaffold `FALLBACK_LOOK` (removal path: every guide carries ground layers, `crate::layers`; until then it is
+/// Scaffold `FALLBACK_LOOK` (removal path: every guide carries ground layers, `crate::layers`; made-up worlds write them with `crate::world::materials`; until then it is
 /// the look of guides without them): linear albedos and their height (m above sea) and slope (rise over run)
 /// breaks.
 // tunables: const (scaffold FallbackLook: a placeholder palette until generated ground layers exist)

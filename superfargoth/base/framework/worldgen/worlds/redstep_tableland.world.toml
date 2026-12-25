@@ -9,6 +9,7 @@ sea_level_m = 0
 geology = "redstep_tableland.geology.toml"
 species = "redstep_tableland.species.toml"
 cover = "redstep_tableland.cover.toml"
+materials = "redstep_tableland.materials.toml"
 # Beside Underwall (scrib-worldgen recipes/worlds/redstep_tableland/sites.toml).
 start_m = [-1470, 1800]
 

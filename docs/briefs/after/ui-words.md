@@ -15,3 +15,10 @@ Row `ui-words` of `NEXT.md`, lane `answers`, branch `claude/after-ui-words`, 25 
 
 ## Lines to add
 - CHANGELOG: "Clearer words in menus, options, setup and the sample: one name per thing."
+
+## Tests (Linux, 25 December, on the merge with `claude/after` of 13:47)
+Green: `sf_ui_screens` whole (473), the sample's `making`, `mw_rpg_bevy` alchemy, recharge, item magic, magic window, services, words (97), `mw_exterior_bevy` menus (46), `mw_boot_bevy` setup and `ui_` but one, clippy of these crates.
+Red: `golden_windows_on_the_smallest`, the crafting window at 150 % text and interface with long words (`sf-craft-note`, `sf-craft-slot`). This branch does not touch that window; the test was green before the last merge. For lane `screens`.
+Not run: CI, either game's window.
+
+MERGED: `claude/after-ui-words`.

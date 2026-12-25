@@ -259,7 +259,7 @@ pub fn guide_layers(
         }
     }
     grids.sort_by_key(|(k, _)| *k);
-    let layers = GuideLayers { palette: src.palette.clone(), default_layer: DEFAULT_LAYER.to_owned(), global, stamps: grids };
+    let layers = GuideLayers { palette: src.palette.clone(), default_layer: DEFAULT_LAYER.to_owned(), global, stamps: grids, colors: std::collections::BTreeMap::default() };
     Ok((layers, skipped))
 }
 

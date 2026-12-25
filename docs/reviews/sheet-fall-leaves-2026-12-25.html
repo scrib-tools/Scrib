@@ -1,0 +1,42 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Falling leaves</title>
+<style>:root{color-scheme:light dark}body{font:17px/1.55 system-ui,sans-serif;max-width:900px;margin:2rem auto;padding:0 1rem}h1{font-size:1.7rem}canvas{width:100%;border:1px solid #8886;border-radius:8px;display:block}button{font:inherit;padding:.4rem .9rem;margin:.6rem .4rem .6rem 0;border:1px solid #888;border-radius:6px;background:none;color:inherit;cursor:pointer}button[aria-pressed=true]{background:#567a3a;color:#fff}</style></head><body>
+<h1>Falling leaves: how many, and how long do they lie?</h1>
+<p>25 December 2026. Two questions.</p>
+<h2>What you get</h2>
+<p>Leaves and needles come loose from the trees around you, rock and turn on their way down, drift with the wind, lie on the ground for a while and fade. A gust shakes more of them loose. Each kind of tree has its own leaf, amount and season, written in a file.</p>
+<h2>The options</h2>
+<p>A rough drawing, not the game. Choose an option, then send a gust.</p>
+<div><button data-o="0">A: Quiet</button><button data-o="1">B: Lively</button><button data-o="2">C: Autumn storm</button><button id="g">Gust</button></div>
+<canvas id="c" width="900" height="380" role="img" aria-label="Two trees that lose leaves"></canvas>
+<ul>
+<li><b>A: quiet.</b> Now and then a single leaf, a few more in a gust; they lie about 3 seconds. You notice it when you stand still. Lowest cost. Risk: many players never see it.</li>
+<li><b>B: lively.</b> Always a few in the air, a clear flurry in a gust; they lie about 8 seconds. You can see a gust come through the wood. Medium cost.</li>
+<li><b>C: autumn storm.</b> The air is full of leaves whenever the wind blows; they lie about 20 seconds and gather under the trees. Most mood, highest cost. Risk: it distracts in a fight, and looks wrong in summer.</li>
+</ul>
+<p>The costs are only ranked by the number of leaves. Nothing is built or measured yet.</p>
+<h2>How others do it</h2>
+<ul>
+<li><a href="https://github.com/veloren/veloren/blob/7534cf6630c8a670aa5b5e21090ec59cd4479d25/voxygen/src/scene/particle.rs#L3587">Veloren</a>: a steady, light fall from all trees near you, in any season. The leaves drift with the wind and sink through the ground.</li>
+<li><a href="https://github.com/RandomMcSomethin/fallingleaves/blob/7b629fd58248ba64f52a75be9302de836036fe6d/src/main/java/randommcsomethin/fallingleaves/util/LeafUtil.java#L57">Falling Leaves</a>, a Minecraft mod: nearly twice as many in autumn, a tenth in winter; each kind of tree has its own amount. They stay where they land and float on water.</li>
+<li><a href="https://github.com/Chailotl/particular/blob/661589151cd94ac6f77dd6abacf49447c00b9adb/src/main/java/com/chailotl/particular/particles/leaves/LeafParticle.java#L79">Particular</a>, another Minecraft mod: leaves rock as they fall, lie flat for about 5 seconds and fade. Needles drop faster.</li>
+</ul>
+<p>In the code we read, none of the three sheds more leaves in a gust; ours will. Ghost of Tsushima is the obvious model, but its makers' pages could not be opened from here, so nothing is said about it.</p>
+<h2>Recommendation</h2>
+<p><b>B</b> as the normal state. A windy autumn day can reach C by itself, because wind and season raise the amount.</p>
+<h2>The questions</h2>
+<ol><li><b>A, B or C?</b></li><li><b>Should the season count?</b> Our suggestion: yes, most in autumn, few in winter, some all year from evergreens.</li></ol>
+<p>It stays off in the game until you have seen it.</p>
+<script>
+const O=[{n:.5,g:3,l:3},{n:4,g:25,l:8},{n:18,g:70,l:20}],T=[[250,130,95],[610,110,110]],c=document.getElementById('c'),x=c.getContext('2d');
+let o=1,gust=0,L=[],last=performance.now(),due=0;const B=[...document.querySelectorAll('[data-o]')];
+function pick(i){o=i;L=[];B.forEach((b,k)=>b.setAttribute('aria-pressed',k===i))}
+B.forEach((b,i)=>b.onclick=()=>pick(i));document.getElementById('g').onclick=()=>gust=1;pick(1);
+function frame(now){const dt=Math.min(.05,(now-last)/1000);last=now;gust=Math.max(0,gust-dt/3);const w=15+170*gust,p=O[o];
+due+=dt*(p.n+(p.g-p.n)*gust);while(due>1){due--;const t=T[Math.random()*2|0],a=Math.random()*6.28,r=t[2]*Math.sqrt(Math.random());
+L.push({x:t[0]+Math.cos(a)*r,y:t[1]+Math.abs(Math.sin(a))*r*.8,v:0,s:Math.random()*6.28,f:32+Math.random()*22,h:25+Math.random()*60,e:330+Math.random()*25,d:0})}
+x.fillStyle='#b9cad3';x.fillRect(0,0,900,380);x.fillStyle='#76804f';x.fillRect(0,325,900,55);
+for(const t of T){x.fillStyle='#5a4634';x.fillRect(t[0]-9,t[1],18,335-t[1]);x.fillStyle='#5f7a35';x.beginPath();x.ellipse(t[0]+gust*8,t[1],t[2],t[2]*.8,0,0,7);x.fill()}
+L=L.filter(l=>l.d<p.l&&l.x<920);for(const l of L){if(l.y<l.e){l.s+=dt*3;l.v+=(w-l.v)*dt*1.5;l.x+=(l.v+Math.cos(l.s)*35)*dt;l.y+=l.f*dt}else l.d+=dt;
+x.globalAlpha=Math.min(1,p.l-l.d);x.fillStyle=`hsl(${l.h} 65% 38%)`;x.beginPath();x.ellipse(l.x,l.y,6,l.y<l.e?1+3*Math.abs(Math.sin(l.s)):2,Math.cos(l.s)*.7,0,7);x.fill()}
+x.globalAlpha=1;requestAnimationFrame(frame)}requestAnimationFrame(frame);
+</script></body></html>
