@@ -57,6 +57,11 @@ pub mod stumble;
 pub mod knockdown;
 #[cfg(feature = "ragdoll")]
 pub mod ragdoll;
+/// The knockdown's tunables, for a catalog that is written the same with and without `ragdoll`: none without it.
+#[cfg(feature = "ragdoll")]
+pub const KNOCKDOWN_TUNABLES: &[&dyn sf_tunables::AnyDef] = knockdown::TUNABLES;
+#[cfg(not(feature = "ragdoll"))]
+pub const KNOCKDOWN_TUNABLES: &[&dyn sf_tunables::AnyDef] = &[];
 #[cfg(feature = "controller")]
 pub mod proxies;
 #[cfg(all(test, feature = "controller"))]

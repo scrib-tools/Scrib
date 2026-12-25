@@ -35,6 +35,8 @@ sf_character.workspace = true
 # An assembled outfit as Bevy meshes, and how long a new one settles.
 sf_character_bevy.workspace = true
 sf_human.workspace = true
+# `BodyPart`: which mesh is skin, an eye or hair.
+sf_skin_bevy.workspace = true
 sf_tunables_bevy.workspace = true
 workspace-hack.workspace = true
 

@@ -4,7 +4,9 @@
 
 use std::collections::HashMap;
 
-use crate::ast::{Ident, Target, VarRef, VarType};
+use crate::askfn::AskCall;
+use crate::ast::{Call, Ident, Target, VarRef, VarType};
+use crate::functions::Function;
 use crate::instances::{
     GlobalInstances, GlobalsSnapshot, InstanceHost, LoadReport, LocalType, Report, ScriptSet,
 };
@@ -49,6 +51,15 @@ impl Host for Game {
     fn mod_disposition(&mut self, _: &Target, _: i32) {}
     fn message_box(&mut self, _: &str, _: &[MessageArg]) {}
     fn play_sound(&mut self, _: &Ident) {}
+    fn ask(&mut self, target: &Target, call: &AskCall) -> Option<f64> {
+        let ids: Vec<&str> = call.ids.iter().map(|i| i.key.as_str()).collect();
+        self.log.push(format!("ask {} {target:?} {ids:?} {}", call.function.name(), call.value));
+        Some(7.0)
+    }
+    fn unhandled(&mut self, function: &Function, _: &Call) -> f64 {
+        self.log.push(format!("unhandled {}", function.name));
+        0.0
+    }
 }
 
 impl InstanceHost for Game {
@@ -123,6 +134,24 @@ fn globals_run_in_start_order_and_see_earlier_writes() {
         g.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(),
         ["c_scr", "a_scr", "b_scr"]
     );
+}
+
+/// The running script's host passes the reads and the spell orders on, so a throw, a race or a spell reaches the game.
+#[test]
+fn a_running_script_reaches_the_games_reads() {
+    let text = "Begin a_scr\nset g to Random 100\nset seen to GetInterior\nPlayer->AddSpell \"made up rash\"\nEnd\n";
+    let set = set_of(&[("a_scr", text)]);
+    let interp = Interpreter::new(FunctionTable::vanilla());
+    let mut g = GlobalInstances::default();
+    g.start(&set, "a_scr", None);
+    let mut game = Game::default();
+    g.tick(&set, &interp, &mut game);
+    let asked: Vec<&String> = game.log.iter().filter(|l| l.starts_with("ask ")).collect();
+    assert_eq!(asked.len(), 3, "{:?}", game.log);
+    assert!(asked[0].starts_with("ask Random ") && asked[0].ends_with(" 100"), "{asked:?}");
+    assert!(asked[2].contains("made up rash"), "{asked:?}");
+    assert!(!game.log.iter().any(|l| l.starts_with("unhandled ")), "{:?}", game.log);
+    assert_eq!((game.globals["g"], game.globals["seen"]), (7.0, 7.0));
 }
 
 #[test]
