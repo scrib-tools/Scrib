@@ -6,7 +6,9 @@
 **Built.** Spec `superfargoth/docs/specs/sample-model.md`. `sf_sample/src/bodies.rs`; files `records/bodies.ron`, `models/person.glb` (Quaternius, CC0, 0.8 MB, made by `superfargoth/tools/make_sample_person.py`),
 `animation/person.animgraph.ron`. One more person with a model needs: a record. No switch: the sample is the engine's own scene, the game does not use it.
 
-TESTS
+**Tests** (Linux, no graphics card, 25 December, 15:00): all 183 of `sf_sample` (2 ignored) and its clippy on a merge with `claude/after`, both censuses, wiki refs. Three are new: everyone with a record wears the
+model at their own height, the legs swing when the player goes and rest when they rest, one more body is a mod's record. After the last merge: compiled, the three and the ship's again.
+Not run: hakari, deny, CI, the game's own tests (nothing in `bevyrrowind/` changed).
 
 **Not known:** nobody has seen it in a window. No cost was measured; in the benchmark town the people whose records have a body are models now, so older numbers of `--bench town` do not compare.
 
@@ -19,3 +21,5 @@ TESTS
    For the guide: `superfargoth/docs/starter-guide.md` exists.
 
 Lines to add. CHANGELOG: "The engine's sample has people with a skeleton instead of capsules (`sample.body`, SAMPLE-1)."
+
+MERGED: `claude/after-sample-model` into `claude/after`.
