@@ -15,13 +15,15 @@ pub mod sample;
 #[cfg(test)]
 mod rig_tests;
 #[cfg(test)]
+mod rig_twist_tests;
+#[cfg(test)]
 mod tests;
 
 pub use deltas::Deltas;
 pub use evaluate::{EvaluatedHuman, evaluate};
 pub use file::{FileError, MAGIC, VERSION};
 pub use model::{Corner, HumanModel, Joint, Mix, ModelError, Shape, ShapeKind, Surface, Twist, TwistRig, VertexGroup};
-pub use rig::{HumanRig, JointMap, RigError, rig};
+pub use rig::{HumanRig, JointMap, RigError, TWIST_JOINT, TwistedRig, rig};
 
 /// A person: weights of shapes and mixes by name. The type a character's recipe already carries, so a save survives a new model.
 /// A name that comes twice counts once, with its last weight ([`ShapeWeights::get`](sf_character::ShapeWeights::get)).
