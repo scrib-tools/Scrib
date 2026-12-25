@@ -13,7 +13,7 @@ this run did not write is never written over. `sf_level_bevy::place::LevelPart` 
 from where the file put it, not from where it was pushed. What is selected has the console's box, not an outline of its shape (HOUSE-4).
 The console's own `setpos` and `delete` still change the drawn thing only: its body stays.
 
-**Tested:** nothing yet; the first build is running (WIP).
+**Tested,** Linux, headless: all of `sf_level`, `sf_level_bevy`, `sf_level_edit_bevy` green (60). The sample's named tests and clippy are still running (WIP).
 
 **Next:**
 1. The game: add `LevelEditPlugin` after the console in `mw_exterior_bevy/src/level.rs` `add`, with `built` = what `spawn` there does to each object (`mark`, `BodyVisual`; not
