@@ -9,7 +9,9 @@ the sample is the engine's own scene.
 
 **Decided here, owner to confirm:** the lie cannot be taken back; Gwen pays with her blade; she stays in the yard, whose door is open.
 
-**Tests:** choice B: still running on the merge with `claude/after`.
+**Tests:** Linux, no graphics card, 25 December, 19:05, on the merge with `claude/after` at 04898eda7: all of `sf_sample`, 195 passed, 2 ignored; its clippy with `--all-targets`; the four censuses.
+New: `the_lie_is_paid_by_gwen_once_and_both_remember_it`; the older two hold the truth. The played run (`playtests/quests/yard.ron`) still ends at the key. Not run: hakari, deny, CI, the game's own tests (nothing of the
+game changed).
 
 **Not known:** nobody has seen it in a window. After a load the door is locked again (`sample.md` "What the engine lacks" 18); the key stays with the player.
 
@@ -22,4 +24,4 @@ Nothing.
 
 Lines to add. CHANGELOG: "The sample has a quest with a locked door, its key and a choice at the end, in one file (`records/yard.ron`, SAMPLE-1)."
 
-Not merged yet: choice B. Course A is in `claude/after`.
+MERGED: `claude/after-sample-quest` into `claude/after`.
