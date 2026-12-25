@@ -18,9 +18,13 @@ chair: it burns and lights its neighbours; an urn does not. Water puts lamps and
 - Content only in files: `records/fire_things.ron`, `levels/fire-things*.ron`. One more thing that burns needs a def and an object, no Rust.
 
 ## Checks
+25th, 19:28, `claude/after` of 19:19 with this in it: the tests of `mw_exterior_bevy` on reactions, fire things, picked weather, burning, steps, panels and the
+spellmaker's room (24). 18:47: all of `sf_interaction` (218), `sf_burning_things_bevy` (6), `sf_reactions_bevy` (8). 19:18, all of `level::`: 348 green, 4 red, none of
+them ours: three are repaired since; `human::tests::all_walk_on_the_ground..` needs the real clips, a cloud session has only their Git LFS pointers.
+Clippy was not run again after the change of 18:30 (a record file and a test).
 25th, 18:16, merged state 68f3ca92e: all tests of `mw_interaction_bevy` (131), `sf_interaction_bevy` (224), `sf_burning_things_bevy` (6); clippy
 `--all-targets` of these and `sf_reactions_bevy`; the census scripts, wiki refs. 16:28, older state: `mw_exterior_bevy` (335 by module: `level::`,
-`reacts`, `teardown`), `sf_effects`, hakari. **Not run:** `cargo deny`, the tests of the Bevy-free `sf_interaction`. `Bodies` in `reacts.rs` has no
+`reacts`, `teardown`), `sf_effects`, hakari. **Not run:** `cargo deny`. `Bodies` in `reacts.rs` has no
 test of its own (the measuring under it, `live_boxes`, has).
 
 ## Known gaps
