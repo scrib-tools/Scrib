@@ -1,6 +1,6 @@
 # Sample world: the sample opens a generated world
 
-Row `sample-world`, branch `claude/after-sample-world`. **Not done: the sample cannot open a world folder yet.** What it needs from the engine is built (a, b); `sf_sample` is untouched (c to e are left).
+Row `sample-world`, branch `claude/after-sample-world`. **Not done: the sample cannot open a world folder yet.** The engine's side is built (a, b); `sf_sample` is untouched (c to e are left).
 
 ## Built
 - **a. Ground everywhere** (`sf_world/src/index.rs`): `ground_cells` gives every cell the ground passes through, `build_pages_over` indexes them beside the placements. Only for who asks. The game's generated worlds could:
@@ -10,10 +10,11 @@ Row `sample-world`, branch `claude/after-sample-world`. **Not done: the sample c
 - Partition corners are at -128 m, not 0: use `Partition::cell_origin`.
 
 **Ran (Linux):** `sf_world` index and scheduler tests; the host's folder test (bakes a small world: dry start, every place of the ground in a cell that holds it); clippy clean on `sf_world`, the host, `sf_player_bevy`, `mw_player_bevy`,
-`mw_exterior_bevy`, `bevyrrowind`; hakari, censuses, catalog, wiki refs. **Not run:** the game's player and exterior tests, `cargo deny`, a window. Nobody has seen the game with it.
+`mw_exterior_bevy`, `bevyrrowind`; hakari, censuses, catalog, wiki refs;
+of the game `a_baked_folder_...` and `a_hidden_tree_is_not_solid`. **Not run:** its other tests (none cover `regrid` or `sync_origin` by name), `cargo deny`, a window. Nobody has seen the game with it.
 
 ## Left of slice 1
-Read, not run, except where it says so:
+Read, not run:
 1. `sf_sample/src/content.rs` `over`: where it takes a `.ron` file, a folder with `world.json` (`sf_world_host_bevy::FILE`) too. It makes a `Level` with the folder's name, a camera and a spawn `start` at `WorldFolder::start`
    (yaw to the summit), and keeps the `WorldFolder` in `Content`. The command line and a benchmark's `level` both go through there.
 2. New `sf_sample/src/world.rs`, when there is a folder: `WorldIndexSource` (a `MemoryIndex` with `ground()`), `WorldStreamingPlugin`, `TerrainPlugin`, `TerrainWorld::new(tiles)`, `add_origin`, `add_filter`. `view.rs` adds
