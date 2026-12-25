@@ -27,7 +27,9 @@ struct PrintParams {
     marks: array<Mark, 64>,
 }
 
+// tunables: const (a format: hides the coarse ring's bilinear bleed; twin print.rs)
 const ZONE_FADE: f32 = 0.15;
+// tunables: const (a format: the last quarter of A is the blend; twin print.rs)
 const ZONE_GAIN: f32 = 4.0;
 
 @group(0) @binding(0) var<uniform> p: PrintParams;

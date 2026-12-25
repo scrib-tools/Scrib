@@ -669,9 +669,12 @@ struct SurfacePrint {
 }
 
 /// `sf_surface::print::ZONE_GAIN`.
+// tunables: const (a format; twin print.rs)
 const PRINT_ZONE_GAIN: f32 = 4.0;
 /// `sf_surface::print::PRINT_OPAQUE_M`, `PRINT_MAX_SLOPE`.
+// tunables: const (optics; twin print.rs)
 const PRINT_OPAQUE_M: f32 = 0.02;
+// tunables: const (a limit of normal shading; twin print.rs)
 const PRINT_MAX_SLOPE: f32 = 2.0;
 
 /// The fine ring at `p`, faded out over the last metres before its edge and where a pixel is wider
