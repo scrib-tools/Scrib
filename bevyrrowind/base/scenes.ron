@@ -1179,6 +1179,7 @@
         (
             name: "level-world-reacts",
             level: "world-reacts",
+            spec: "superfargoth/docs/specs/reacting-world.md",
             hour: 14.0,
             description: "Greybox for magic that changes the world: six wooden crates in a row, a stone block, a puddle, a dummy on the left and one on the right who comes at the player when the panel says so; the player knows a fire, a water and a frost bolt (cameras: row, side; X cast, Tab view, Insert kit panel: switch, weather, start over)",
             look_for: "Ember Dart lights a crate and about 3 s later the next one catches; Water Dart puts a crate out and it stays wet, so the fire stops there; Frost Dart on the floor makes a slippery patch and on somebody makes them slow; who burns stops burning in the puddle; rain puts all out",
@@ -1754,6 +1755,16 @@
             look_for: "each greeting shows 2-3 replies under its subtitle with a shrinking bar while you keep walking; a pick stays highlighted a moment, then the NPC answers; the guard's 'I'd like a word.' opens the dialogue window; waiting or walking 15 m away lets the panel fade",
             flags: ["--weather", "clear"],
             checks: ["DJ-15", "DJ-19"],
+        ),
+        (
+            name: "level-talk-night",
+            level: "talk-lab",
+            camera: "talk",
+            hour: 0.0,
+            description: "Talk lab at midnight: the same five people, for the light on the person talked to (talk-layout.md); F11 player at the camera",
+            look_for: "talk to the trader: a soft warm light comes onto the face from beside the camera and goes with the talk; the panel switches it during a talk",
+            flags: ["--weather", "clear", "--set", "light.face.enabled=true"],
+            checks: ["DJ-20"],
         ),
         // ---- life actions (levels/life-actions.ron, MQ23 first ambient batch) ----
         (

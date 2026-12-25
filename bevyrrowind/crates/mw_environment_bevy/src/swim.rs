@@ -17,8 +17,8 @@ use mw_game_core::player::{HOST_KEY, PlayerBody, PlayerCharacter};
 use mw_world::ids;
 use sf_effects_bevy::sf_effects::EffectKey;
 use sf_swim_bevy::{HomeWorldspace, SheetElsewhere, SwimEffects, SwimPlugin, SwimSystems};
-/// The swim systems' settings and tunables lists, for the app's tunables catalog.
-pub use sf_swim_bevy::swim::{SPEED_TUNABLES, STROKE_TUNABLES, SwimSettings, TUNABLES};
+/// The swim systems' settings and tunables lists, for the app's tunables catalog, and who is in the water.
+pub use sf_swim_bevy::swim::{InWater, SPEED_TUNABLES, STROKE_TUNABLES, SwimSettings, TUNABLES};
 use sf_tunables_bevy::{SetBy, Tunables};
 use sf_water::swim::ENTER_FRACTION;
 use sf_world::WorldspaceId;
