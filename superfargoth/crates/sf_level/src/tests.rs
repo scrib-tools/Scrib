@@ -567,3 +567,32 @@ fn movers_parse_with_defaults_and_are_checked() {
     }
     assert!(matches!(with(&line("a", to, "1.0", ball, ", colour: 1")), Err(LevelError::Parse(_))), "an unknown word");
 }
+
+/// A level written out and read again is the same level, whatever it holds.
+#[test]
+fn a_written_level_reads_back() {
+    let text = r#"(name: "yard", description: "say \"hello\"", hour: 7.5, player_items: [("rope", 2)],
+        cameras: [(name: "all", eye: (5.0, 5.0, 5.0), target: (0.0, 0.0, 0.0))], spawns: [(name: "start", at: (0.1, 0.0, 2.0), yaw: 30.0)],
+        objects: [
+            (name: "floor", shape: Ground(size: (20.0, 20.0)), no_shelter: true, surface: "gravel"),
+            (shape: Stairs(width: 1.2, steps: 7, rise: 0.17, run: 0.29), at: (0.1, 0.2, -0.3), yaw: 12.34, material: Orange),
+            (name: "ghost", shape: Cylinder(radius: 0.3, height: 1.0), collide: false),
+            (name: "crate", shape: Box(size: (0.5, 0.5, 0.5)), dynamic: 5.0, interact: "made/bell"),
+        ],
+        repeat: [(name: "post", count: (2, 2), spacing: (3.0, 3.0), objects: [(name: "p", shape: Box(size: (0.2, 1.0, 0.2)))])])"#;
+    let level = Level::parse(text).expect("it parses");
+    let written = level.to_text().expect("it is written");
+    assert_eq!(Level::parse(&written).expect("what was written parses"), level, "{written}");
+    assert!(!written.contains("interact: None") && written.contains("collide: false"), "{written}");
+}
+
+#[test]
+fn a_scaled_shape_keeps_its_form() {
+    let ramp = Shape::Ramp { width: 2.0, rise: 1.0, angle: 30.0 };
+    for shape in [ramp, Shape::Stairs { width: 1.0, steps: 5, rise: 0.2, run: 0.3 }, Shape::Cylinder { radius: 0.5, height: 2.0 }] {
+        let twice = shape.scaled(2.0);
+        let near = |a: f32, b: f32| (a - 2.0 * b).abs() < 1e-5;
+        assert!(near(twice.length(), shape.length()) && near(twice.height(), shape.height()) && near(twice.footprint().0, shape.footprint().0), "{twice:?}");
+        assert!(twice.problem().is_none());
+    }
+}

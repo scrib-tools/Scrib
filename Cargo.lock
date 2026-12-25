@@ -9709,6 +9709,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_level_edit_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "bevy_shape",
+ "bevy_transform",
+ "glam 0.33.12",
+ "sf_console_bevy",
+ "sf_controller",
+ "sf_coords",
+ "sf_level",
+ "sf_level_bevy",
+ "sf_physics",
+ "sf_physics_bevy",
+ "sf_world",
+ "sf_world_bevy",
+ "workspace-hack",
+]
+
+[[package]]
 name = "sf_lod"
 version = "0.1.0"
 dependencies = [
@@ -10354,6 +10375,7 @@ dependencies = [
  "sf_interaction_bevy",
  "sf_level",
  "sf_level_bevy",
+ "sf_level_edit_bevy",
  "sf_mods",
  "sf_physics",
  "sf_physics_bevy",
