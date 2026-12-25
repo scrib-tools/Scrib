@@ -44,7 +44,7 @@ fn give(app: &mut App, avatar: Entity, item: &str) {
     state.held = Some(vec![held]);
 }
 
-/// Every type plays the sword's sheet but the launchers with `mw.combat.ranged.enabled` on; their own sheets need their clips.
+/// Every type plays the sword's sheet but the launchers with `combat.ranged.enabled` on; their own sheets need their clips.
 #[test]
 fn the_shipped_classes_cover_every_weapon_type_and_only_launchers_leave_the_sword_sheet() {
     let sheet = sf_combat::load(&mw_combat::SWORD_1H, &|_: &str| Some(1.0)).unwrap();

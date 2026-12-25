@@ -175,6 +175,7 @@ fn base_kinds() -> RecordDb {
     mw_world::changes::register_kinds(&mut db).expect("placement change kind registers once");
     mw_world::start::register_kinds(&mut db).expect("start place kind registers once");
     mw_world::item_surfaces::register_kinds(&mut db).expect("item surface kind registers once");
+    sf_controller::register_surface_kinds(&mut db).expect("texture surface kind registers once");
     sf_world::terrain_blend::register_kinds(&mut db).expect("terrain blend kind registers once");
     register_map_kinds(&mut db).expect("map kinds register once");
     sf_ui::records::register_option_page_kind(&mut db).expect("option page kind registers once");
@@ -726,6 +727,8 @@ impl ContentAdapter for MwAdapter {
         mw_world::start::register_kinds(db).expect("start place kind registers once");
         // What an item is made of, by its class or its id (`mw.item.surface`; any mod may add or patch them, audio.md "Impacts").
         mw_world::item_surfaces::register_kinds(db).expect("item surface kind registers once");
+        // What a model is made of, by a word in its textures' names (`sf.surface.texture`; any mod may add or patch them, audio.md "Impacts").
+        sf_controller::register_surface_kinds(db).expect("texture surface kind registers once");
         // What breaks, as what (`mw.break.class` / `.object` / `.whole`; any mod may add or patch them, interaction-adapter.md "Breakables").
         mw_interaction::break_class::register_kinds(db).expect("breakable kinds register once");
         sf_world::terrain_blend::register_kinds(db).expect("terrain blend kind registers once");
@@ -766,8 +769,8 @@ impl ContentAdapter for MwAdapter {
         sf_heat::register_kinds(db).expect("hot air kind registers once");
         // Which placed fires have it (`mw.light.heat`; any mod may add or patch them, heat-haze.md).
         mw_world::light_heat::register_kinds(db).expect("light heat kind registers once");
-        // Which music when, how a surface sounds when it is hit (`sf.audio.music`, `sf.audio.impact`; any mod may add or patch
-        // them, audio.md "Moods", "Impacts").
+        // Which music when, how a surface sounds when it is hit, and a projectile as it flies (`sf.audio.music`, `sf.audio.impact`,
+        // `sf.audio.flight`; any mod may add or patch them, audio.md "Moods", "Impacts", "Flights").
         sf_audio::register_kinds(db).expect("audio kinds register once");
     }
 

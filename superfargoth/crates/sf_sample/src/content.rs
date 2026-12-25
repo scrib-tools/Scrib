@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use bevy::window::WindowPlugin;
 use sf_base::BaseFolder;
+use sf_combat::projectile::{PROJECTILE_KIND, ProjectileSpec};
 use sf_level::Level;
 use sf_mods::{ContentAdapter, LoadedProfile, ModId, ModRepository, NativeRecords, Profile, Severity, load_profile};
 use sf_records::RecordDb;
@@ -89,6 +90,7 @@ impl ContentAdapter for Kinds {
         db.register_serde::<Person>(PERSON_KIND).expect("no other adapter registers the person kind");
         db.register_serde::<Creature>(CREATURE_KIND).expect("no other adapter registers the creature kind");
         db.register_serde::<Container>(CONTAINER_KIND).expect("no other adapter registers the container kind");
+        db.register_serde::<ProjectileSpec>(PROJECTILE_KIND).expect("no other adapter registers how things fly");
         db.register_serde::<Table>(TABLE_KIND).expect("no other adapter registers the table kind");
         sf_crafting::register_kinds(db).expect("no other adapter registers the kinds of making");
         sf_effects::item::register_kinds(db).expect("no other adapter registers what items do");

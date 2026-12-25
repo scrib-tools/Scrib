@@ -87,6 +87,10 @@ Fighting (decided by the agents, owner to confirm):
   Out of sight it looks where one was last, then goes back to its place and turns as it stood.
 - It walks straight, as there is no navmesh: something between them stops it.
 - Its moves are picked by a table per moveset (`tactics/*.ron`). A name that is not there stops the start; too short a windup is a warning.
+- A creature can throw (`throws` in its record; `src/shots.rs`): an item of `items.ron`, as many as the record says. The engine draws, aims, flies
+  and lands it (`sf_shots_bevy`, `sf_combat_bevy::npc_shot`). In the air it is drawn as the item it is. What misses lies in the world as any item, in nobody's
+  way, and is picked up; what hits is gone. The last 64 stay (`combat.ranged.stick.max`). Nothing here moves by physics, so what falls or bounces off lies on the
+  floor below at once. A new body, after a load or a death, has all of them again, and what was in the air is gone. The player throws nothing.
 - Health does not come back by itself (the simplest rule; the engine has no other one yet), only with a return from death.
 
 Dying and coming back (decided by the agents, owner to confirm):
@@ -245,11 +249,12 @@ What items do by themselves (`src/meters.rs`; decided by the agents, owner to co
 |---|---|
 | `mod.toml` | name, version, where the files are; a mod of one's own has one too ([starter guide](../starter-guide.md)) |
 | `assets/levels/start.ron` | ground, boxes, ramps, stairs, the hour of the sun, the spawn, usable objects (`interact`), items, containers, people and creatures (`placed`) ([format](test-levels.md)) |
+| `assets/levels/duel.ron`, `fling.ron` | a bare yard with the brute, and one with the flinger, who throws |
 | `assets/benchmarks/town.ron` | a benchmark: its level, the window's size, warm-up, the camera's way and speed, or seconds or frames |
 | `assets/levels/town.ron` | the level it measures: what is repeated, how often, how far apart |
-| `assets/records/tunables.ron` | height, radius, walk, run and sprint speed, jump height, gravity, camera distance, use reach and angle, lamp brightness, door swing time, where an item is put down, how far creatures see, how long after a death the screen comes; any of the engine's own (`quests.hud.*`: when the job's line shows) |
+| `assets/records/tunables.ron` | height, radius, walk, run and sprint speed, jump height, gravity, camera distance, use reach and angle, lamp brightness, door swing time, where an item is put down, how far creatures see, whether anything is thrown and what misses stays, how long after a death the screen comes; any of the engine's own (`quests.hud.*`: when the job's line shows) |
 | `assets/records/objects.ron` | kinds of usable object (light, hinge, verbs) and the verbs |
-| `assets/records/items.ron` | kinds of item: name, shape, colour, where it is held, how it is used |
+| `assets/records/items.ron` | kinds of item: name, shape, colour, where it is held, how it is used; how one flies that is thrown (`sf.combat.projectile`, the same id) |
 | `assets/records/meters.ron` | what an item does by itself: its meters, what empties or fills them, what they give |
 | `assets/records/containers.ron` | what can be searched besides the dead: name, shape, colour, its loot list |
 | `assets/records/making.ron`, `making_items.ron` | making: tables (shape, name, way, factor), ways, traits, what comes out, powers, pages ([format](crafting.md)); its items |
@@ -257,8 +262,8 @@ What items do by themselves (`src/meters.rs`; decided by the agents, owner to co
 | `assets/records/loot.ron` | what containers and dead creatures hold: weights, numbers, lists in lists, conditions |
 | `assets/records/people.ron` | people, their topics, lines, choices and what those need, give, take and remember |
 | `assets/records/jobs.ron` | jobs: what each asks for step by step, who gives it, what moves it on, what it pays |
-| `assets/records/creatures.ron` | creatures: size, colour, health, attack, poise, moveset, senses (with them it attacks), what it has on it (`search`); the same for how the player fights |
-| `assets/combat/*.ron` | moveset sheets: moves, when each hits, how hard, what follows it, reactions |
+| `assets/records/creatures.ron` | creatures: size, colour, health, attack, poise, moveset, senses (with them it attacks), what it throws and how many (`throws`), what it has on it (`search`); the same for how the player fights |
+| `assets/combat/*.ron` | moveset sheets: moves, when each hits, how hard, what follows it, reactions; a draw and what it lets fly (`fling.ron`) |
 | `assets/tactics/*.ron` | how a creature picks its moves: how often, how far they reach, pauses |
 | `assets/animation/weapon.ron`, `body.ron` | where the weapon and a creature's body go during a move, as timed points |
 | `assets/l10n/en/sample.ftl` | the words: prompt, list, death screen, menus, everything people say |
@@ -278,6 +283,7 @@ One more benchmark, box, lamp, door, item, meter, container, loot list, person, 
 5. **A person to talk to** (built, awaiting the owner's look): greeting, topics, choices that take, give and are remembered.
 6. **One creature to fight.** 6a (built, awaiting the owner's look): something to hit that stands still and can be beaten.
    6b (built, awaiting the owner's look): the brute beyond the ramp and the stairs notices, comes, attacks and is beaten; health on the HUD.
+   6c (built, awaiting the owner's look): one that throws, in a level of its own (`sf_sample fling`).
 7. **Dying and coming back** (built, awaiting the owner's look).
 8. **Save and load** (built, awaiting the owner's look).
 9. **A small job** with a reward (built, awaiting the owner's look): Ben wants the brute beaten and pays with a medal.
@@ -303,7 +309,7 @@ Found only in the game part, so every new game writes it again. Numbers stay (ot
 4. **Movement feel as tunables:** the framework's speeds and gravity are plain defaults; the game part has constants (`mw_player_bevy/src/feel.rs:19`; here `src/tunables.rs:84`).
 5. **Capsule feed:** the engine feeds only `Mover`s; bodies push, and doors stop for, an action-driven character only if the host writes its `CharacterCapsule`
    (`mw_walkers_bevy/src/physics.rs:602` `action_capsules`; here `src/doors.rs` `capsule`, the same few lines).
-6. **Slot times without clips:** the base move rules name clips; with none, the host must invent their lengths (here `src/fight.rs:99` `SlotTime`). The weapon's path has a reader (`SocketTracks::from_ron`).
+6. **Slot times without clips:** the base move rules name clips; with none, the host must invent their lengths (here `src/fight.rs:114` `SlotTime`). The weapon's path has a reader (`SocketTracks::from_ron`).
 7. **Focus query:** the keys are the engine's, and both games use them (`sf_player_bevy/src/interact.rs`: two keys, the list of verbs, `InteractLatch`). What a player faces is each game's choice of query
    (`mw_player_bevy/src/lib.rs` `update_focus`, a camera ray; here `src/usable.rs` `aim`, by facing), as are the systems that send candidates, keys and commands
    (`mw_interaction_bevy/src/input.rs` `candidates`, `commands`).
@@ -320,7 +326,7 @@ Found only in the game part, so every new game writes it again. Numbers stay (ot
     `src/talk.rs` `Host::settle`). The sample shows no interjections, so `dialogue.passive.max` does nothing here; barks, exchanges and quick replies are the other game's alone, with their tunables.
 12. **Combat host:** sheets, slot times and tracks into `ActionRules` and `CombatData`, a `Fighter` from a record (`mw_player_bevy/src/combat.rs:706` `add`, `:896` `arm`; here `src/fight.rs:144`
     `Fights::read`, `:229` `combatant`). The live `combat.*` numbers follow by themselves in both games since 2026-12-25
-    (`sf_combat_bevy/src/tuning.rs`): a game registers what it obeys, the game all of them, the sample `combat.npc.*`, the bar's, the thuds' and the lean's (`src/fight.rs` `obeyed`).
+    (`sf_combat_bevy/src/tuning.rs`): a game registers what it obeys, the game all of them, the sample `combat.npc.*` (and `SfShotsPlugin` its `combat.ranged.*`), the bar's, the thuds' and the lean's (`src/fight.rs` `obeyed`).
 13. **The dead:** a body that lies and blocks no one, and an action-driven body that falls out of the world, are the engine's since 2026-12-25, and both games use them (`sf_physics_bevy/src/fallen.rs`:
     `lie_down`, `CorpseShape`; `report_fallen` tells `BodyFellOut` once per fall). Still each game's: when a dead one lies and what it loses (`mw_player_bevy/src/npc_fighters.rs` `bury`, a ragdoll takes it;
     here `src/fight.rs` `fall`, once it is on the ground), and what follows a fall (`mw_player_bevy/src/lib.rs` `return_fallen`, back to the last ground; here death). The other game's two narrower guards, a
@@ -360,3 +366,5 @@ Found only in the game part, so every new game writes it again. Numbers stay (ot
     `quality_presets.rs:172`). None here.
 30. **People who live:** the engine has the orders (`sf_ai_bevy` `AiDirectives`); what makes one walk, sit and work is the game's (`mw_walkers_bevy/src/directive_drive.rs`, `slot_use.rs`, `activity.rs`,
     the last without a Morrowind crate). Here people stand (`src/people.rs:69`).
+31. **Who shoots:** each host says, tick by tick, that a fighter has something to shoot (`Launcher`: `mw_rpg_bevy/src/shot.rs:141`; here `src/shots.rs` `ready`), and what its things are through
+    `sf_shots_bevy::ShotItems`. The flight, its look, the hit and what stays are the engine's, and both games use them.
