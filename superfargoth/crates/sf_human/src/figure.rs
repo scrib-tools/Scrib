@@ -39,7 +39,7 @@ pub fn figure(model: &HumanModel, person: &EvaluatedHuman, look: &HumanLook) -> 
     figure_wearing(model, person, look, &Worn::default())
 }
 
-/// [`figure`] with garments on: a mesh for each, whose material has the garment's name, and without the skin they hide.
+/// [`figure`] with garments on: a mesh for each, or for each of its pictures, whose material has the garment's name, and without the skin they hide.
 pub fn figure_wearing(model: &HumanModel, person: &EvaluatedHuman, look: &HumanLook, worn: &Worn) -> Result<HumanFigure, FigureError> {
     assembled(model, person, look, worn, None)
 }
@@ -125,15 +125,19 @@ fn drawn(model: &HumanModel, person: &EvaluatedHuman, look: &HumanLook, worn: &W
             out.meshes.push(mesh);
         }
     }
-    for garment in worn.garments.iter().filter(|g| !g.triangles.is_empty()) {
+    for garment in &worn.garments {
         let of = &garment.bound.garment;
         let color = of.look.color;
-        let mut mesh = garment.mesh(finer.is_some());
-        mesh.material = u32::try_from(out.materials.len()).unwrap_or(u32::MAX);
-        mesh.skin.get_or_insert_default().joints.clone_from(&joints);
-        out.materials.push(Material { name: of.name.clone(), base_color: [color[0], color[1], color[2], 1.0], ..Material::default() });
-        out.nodes.push(Node { mesh: u32::try_from(out.meshes.len()).ok(), ..Node::new(of.name.clone()) });
-        out.meshes.push(mesh);
+        let plain = Material { name: of.name.clone(), base_color: [color[0], color[1], color[2], 1.0], ..Material::default() };
+        let painted = (0..).zip(&of.paints).map(|(i, p)| (Some(i), Material { base_color_texture: Some(p.picture.clone()), alpha: p.alpha, double_sided: p.double_sided, ..plain.clone() }));
+        for (paint, material) in std::iter::once((None, plain.clone())).chain(painted) {
+            let Some(mut mesh) = garment.mesh(paint, finer.is_some()) else { continue };
+            mesh.material = u32::try_from(out.materials.len()).unwrap_or(u32::MAX);
+            mesh.skin.get_or_insert_default().joints.clone_from(&joints);
+            out.materials.push(material);
+            out.nodes.push(Node { mesh: u32::try_from(out.meshes.len()).ok(), ..Node::new(of.name.clone()) });
+            out.meshes.push(mesh);
+        }
     }
     Ok((out, ignored))
 }

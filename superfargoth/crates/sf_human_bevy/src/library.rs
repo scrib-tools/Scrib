@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use bevy_ecs::prelude::*;
 use bevy_log::warn;
-use sf_human::fit::{BoundGarment, Garment, Wardrobe, bind};
+use sf_human::fit::{BoundGarment, Garment, GarmentFile, Wardrobe, bind};
 use sf_human::measures::Sliders;
 use sf_human::{HumanLook, HumanModel, JointMap, ModelError, Parts, sample};
 
@@ -131,13 +131,31 @@ impl HumanLibrary {
     pub(crate) fn garment(&self, model: &HumanModel, name: &str) -> Result<Arc<BoundGarment>, String> {
         let slot = Arc::clone(self.tied.lock().unwrap_or_else(PoisonError::into_inner).entry((model.name.clone(), name.to_owned())).or_default());
         slot.get_or_init(|| {
-            let garment = match self.garments.get(name) {
-                Some(garment) => Arc::clone(garment),
+            let garment = match self.garments.get(name).cloned().map_or_else(|| self.garment_file(model, name), |g| Ok(Some(g)))? {
+                Some(garment) => garment,
                 None => Arc::new(self.wardrobe.garment(model, name).ok_or_else(|| format!("no garment {name:?} for the human model {:?}", model.name))?.map_err(|e| e.to_string())?),
             };
             bind(model, &garment, &self.wardrobe.fit).map(Arc::new).map_err(|e| e.to_string())
         })
         .clone()
+    }
+
+    /// The garment made for this model as a file; none when there is no such file. One of another body is refused: it would sit beside the skin.
+    fn garment_file(&self, model: &HumanModel, name: &str) -> Result<Option<Arc<Garment>>, String> {
+        let Some(folder) = self.folder.as_ref().filter(|_| is_file_name(name) && is_file_name(&model.name)) else { return Ok(None) };
+        let path = folder.join(&model.name).join(format!("{name}.sfgarment"));
+        let at = |e: String| format!("{}: {e}", path.display());
+        let bytes = match std::fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(at(e.to_string())),
+        };
+        let file = GarmentFile::from_bytes(&bytes).map_err(|e| at(e.to_string()))?;
+        if !file.fits(model) {
+            return Err(at(format!("made for another body ({:?}), make the garment again", file.model)));
+        }
+        // A person names it as the file is called.
+        Ok(Some(Arc::new(Garment { name: name.to_owned(), ..file.garment })))
     }
 
     /// A model under its own name, in place of one that has it.
@@ -153,7 +171,8 @@ impl HumanLibrary {
         Ok(())
     }
 
-    /// Where `<name>.sfhuman` stands for every other model, and `<name>.sliders.ron` with its fitted sliders beside it. What was read before is read again.
+    /// Where `<name>.sfhuman` stands for every other model, `<name>.sliders.ron` with its fitted sliders beside it, and the garments made for it
+    /// as `<name>/<garment>.sfgarment`, before those of the wardrobe. What was read before is read again.
     pub fn set_folder(&mut self, folder: impl Into<PathBuf>) {
         self.folder = Some(folder.into());
         self.read = Arc::default();
@@ -193,12 +212,16 @@ impl HumanLibrary {
     fn path(&self, name: &str) -> Result<PathBuf, String> {
         let folder = self.folder.as_ref().ok_or("no folder of human models is set")?;
         // A name from a level or a save stays inside the folder.
-        let plain = Path::new(name).components().all(|c| matches!(c, Component::Normal(_)));
-        if !plain || name.is_empty() || name.contains(['/', '\\']) {
+        if !is_file_name(name) {
             return Err("that is no name of a file".to_owned());
         }
         Ok(folder.join(format!("{name}.sfhuman")))
     }
+}
+
+fn is_file_name(name: &str) -> bool {
+    let plain = Path::new(name).components().all(|c| matches!(c, Component::Normal(_)));
+    plain && !name.is_empty() && !name.contains(['/', '\\'])
 }
 
 fn load(path: &Path) -> Result<HumanModel, String> {

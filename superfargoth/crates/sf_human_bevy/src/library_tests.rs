@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use sf_human::fit::{GarmentFile, Paint};
 use sf_human::measures::{Axis, Book, Measure, Population, Reading, Slider, Sliders, Unit, fit};
 use sf_human::{HumanModel, HumanShape, evaluate, sample};
 
@@ -109,4 +110,34 @@ fn an_older_sliders_file_is_still_read() {
     let old = lines.join("\n");
     assert_eq!(Sliders::from_text(&old).unwrap().fits(&model), None);
     assert!(has(&folder(tmp.path(), &model, Some(&old)).model("quux").model));
+}
+
+/// A file of the folder is worn before the wardrobe's garment of that name, with its picture; one of another body and a broken one are told.
+#[test]
+fn a_garment_beside_its_model_is_worn_with_its_picture() {
+    let (tmp, model) = (tempfile::tempdir().unwrap(), model());
+    let library = folder(tmp.path(), &model, None);
+    let ready = library.model("quux").model;
+    let mut shirt = library.wardrobe().garment(&ready, "shirt").unwrap().unwrap();
+    shirt.paints.push(Paint { picture: "cloth/quux.dds".to_owned(), ..Paint::default() });
+    shirt.painted = vec![Some(0); shirt.triangles.len()];
+    let put = |bytes: &[u8]| {
+        std::fs::create_dir_all(tmp.path().join("quux")).unwrap();
+        std::fs::write(tmp.path().join("quux").join("shirt.sfgarment"), bytes).unwrap();
+        let mut library = library.clone();
+        library.set_folder(tmp.path());
+        make(&library, Wish { model: "quux".to_owned(), shape: HumanShape::default(), worn: vec!["shirt".to_owned(), "../shirt".to_owned()], on: None, version: 0 }).unwrap()
+    };
+    let picture = |made: &Made| made.parts.iter().filter(|p| p.surface == "shirt").map(|p| p.painted.as_ref().and_then(|(_, m)| m.base_color_texture.clone())).collect::<Vec<_>>();
+
+    let good = put(&GarmentFile::new(&ready, shirt.clone()).to_bytes().unwrap());
+    assert_eq!(picture(&good), [Some("cloth/quux.dds".to_owned())]);
+    assert!(good.told.len() == 1 && good.told[0].contains("../shirt"), "a name never leaves the folder: {:?}", good.told);
+    let mut other = HumanModel::clone(&ready);
+    other.positions[0][0] += 0.01;
+    for (bytes, why) in [(GarmentFile::new(&other, shirt).to_bytes().unwrap(), "another body"), (b"nothing".to_vec(), "no garment file")] {
+        let made = put(&bytes);
+        assert!(made.told.iter().any(|t| t.contains(why)), "{:?}", made.told);
+        assert!(picture(&made).is_empty() && !made.parts.is_empty(), "the person is shown without it");
+    }
 }

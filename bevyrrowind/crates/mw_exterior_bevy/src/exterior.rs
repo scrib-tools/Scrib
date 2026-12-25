@@ -559,8 +559,9 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
             .add_tunable(&sf_character_bevy::FINISH_PER_FRAME)
             .bind_resource(|b: &mut sf_character_bevy::CharacterFinishBudget, n| b.per_frame = n);
     }
-    let mapper_vfs = vfs.clone();
-    app.insert_resource(ModelMaterials(Arc::new(mw_assets::cooked::material_mapper(mapper_vfs))));
+    let mapper = Arc::new(mw_assets::cooked::material_mapper(vfs.clone()));
+    // The clothes of the adjustable human find their pictures as everything else does.
+    app.insert_resource(ModelMaterials(mapper.clone())).insert_resource(sf_human_bevy::HumanMaterials(mapper));
     // Pipeline warm-up W4b1: the baked catalog precached on `Loading` (the reveal waits on it).
     crate::catalog_warm::add(&mut app, options.store.clone(), manifest.clone(), vfs.clone());
 

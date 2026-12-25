@@ -9916,6 +9916,7 @@ dependencies = [
  "bevy_color",
  "bevy_ecs",
  "bevy_log",
+ "bevy_material",
  "bevy_math",
  "bevy_mesh",
  "bevy_pbr",

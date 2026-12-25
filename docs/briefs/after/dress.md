@@ -15,6 +15,13 @@ Researched: yes. Spec `superfargoth/docs/specs/human-dress.md`. Off in the game 
 - **A second fault repaired:** trousers of the square figure hung on the ankles at the hip (`transfer_weights` judges by flat faces and fills blocky edges from far away). Cloth near the skin now takes the joints
   of the skin under it (`near_skin` in `fit/bind.rs`); the real, smooth body was probably hardly touched by it.
 
+**Built 25th, 19:05 to the end of this run:** a garment as a file. `sf_human/src/fit/file.rs` (`GarmentFile`, `.sfgarment`), read by `HumanLibrary` from `<models' folder>/<model>/<name>.sfgarment`
+before the wardrobe's row of that name; `Garment::paints` and `painted`: pictures by path, several on one garment; `OldPiece::paint` carries them through `lay`; `HumanMaterials` (set in
+`mw_exterior_bevy/src/exterior.rs`) makes the material as for any other model. Nothing to see yet: no such file exists until step 1 below.
+
+**Of the engine, hosted in the game** (`direction.md` 17:50, finding 2): `mw_exterior_bevy/src/level/human.rs` needs `mw_assets::SharedVfs` (only to hand the clips' files to `human_moves.rs`) and
+the game's `crate::exterior::WorldSetup` (order of the spawn). All else in it is `sf_*`.
+
 **Checks:** `sf_human` `fit::`, `parts::`, `races::` (24), all of `sf_human_bevy`; `mw_exterior_bevy` `level::human` (8), clippy of the three, `check -p bevyrrowind`. MERGED: `claude/after-human-dress`.
 On a fresh cloud machine first `git lfs pull --include "bevyrrowind/assets/animation/quaternius/**"` (else nobody walks in the scene's test) and
 `apt-get install libwayland-dev libxkbcommon-dev libasound2-dev libudev-dev`, or nothing with Bevy's window compiles.
@@ -22,13 +29,12 @@ On a fresh cloud machine first `git lfs pull --include "bevyrrowind/assets/anima
 - `level/human_tests.rs`: the walking test gave each person's limit to whoever a query named first; it now pairs them by place. The disk of a cloud machine fills up: `CARGO_INCREMENTAL=0`.
 
 **Next** (this session's room is used up: a fresh one goes on here)
-1. A garment as a file (`.sfgarment`, as `file.rs` does for a model), read by `HumanLibrary` from the models' folder. `Garment` needs pictures, one for each piece (`OldPart::picture` has them; the look has only
-   a colour): a surface for each picture in `figure_model`, and `sf_human_bevy/src/make.rs` finds a garment's look by the material's name.
-2. The adapter: an example in `mw_bake` beside `old_bodies.rs`, whose `old_body` and `old_part` already read a race and a part from the install; `lay` takes just those. One shirt, one cuirass.
+1. The adapter: an example in `mw_bake` beside `old_bodies.rs`, whose `old_body` and `old_part` already read a race and a part from the install; `lay` takes just those: `Person` as there, `CharacterState::worn` = `mw_actors::wearable_id(item, female)`, its parts from
+   `Wearable::parts`; `Paint` from the cooked material (path, alpha, both sides); then `GarmentFile::new(..).to_bytes()`. Look: white, so that the picture keeps its colours. One shirt, one cuirass.
    Which pieces are stiff and what a slot lies over belongs in a file beside `bevyrrowind/base/bake/old_bodies.ron`.
-3. `human-peoples`: the page waits for its answer; the spec is not written. What every option needs: an extra shape from a few pulled points with soft reach, the reach measured **along the skin**, or a pulled ear
+2. `human-peoples`: the page waits for its answer; the spec is not written. What every option needs: an extra shape from a few pulled points with soft reach, the reach measured **along the skin**, or a pulled ear
    drags the scalp behind it (Blender's falloffs and its walk over the triangles: `transform_generics.cc`, `transform_convert_mesh.cc` in its repository). MakeHuman's ear files are CC0, but number another mesh.
-4. `hair-colliders`, `head-rig`: not begun.
+3. `hair-colliders`, `head-rig`: not begun.
 
 ## For the laptop
 After `human-core.md` "The real body": put `gnm_body` in place of `made-up` in `bevyrrowind/base/levels/human.ron` (do not commit) and open `level-human`. Wanted: every log line with `human` in it

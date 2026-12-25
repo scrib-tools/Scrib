@@ -28,6 +28,8 @@ pub struct WornGarment {
     pub normals: Vec<[f32; 3]>,
     /// Its triangles that no garment over it hides.
     pub triangles: Vec<[u32; 3]>,
+    /// For each of these the number of its paint ([`Garment::painted`]).
+    pub painted: Vec<Option<u16>>,
 }
 
 /// What lies under a garment, and which of its vertices the garment covers.
@@ -83,11 +85,14 @@ pub fn wear(model: &HumanModel, person: &EvaluatedHuman, garments: &[Arc<BoundGa
         for (over, places) in flat {
             flatten(points, &mut hidden, bound, &normals, (over, places), settings);
         }
-        let seen = |t: &&[u32; 3]| !t.iter().all(|&v| hidden[bound.point[v as usize] as usize]);
+        let seen = |(t, _): &([u32; 3], Option<u16>)| !t.iter().all(|&v| hidden[bound.point[v as usize] as usize]);
+        let numbers = bound.garment.painted.iter().copied().chain(std::iter::repeat(None));
+        let (triangles, painted) = bound.garment.triangles.iter().copied().zip(numbers).filter(seen).unzip();
         out.garments.push(WornGarment {
             positions: bound.point.iter().map(|&p| points[p as usize].to_array()).collect(),
             normals: turned(bound, points),
-            triangles: bound.garment.triangles.iter().filter(seen).copied().collect(),
+            triangles,
+            painted,
             bound: Arc::clone(bound),
         });
     }
@@ -246,18 +251,32 @@ fn turned(bound: &BoundGarment, points: &[Vec3]) -> Vec<[f32; 3]> {
 }
 
 impl WornGarment {
-    /// What is drawn of it, its weights naming the model's joints, or with `finer` those of its [`TwistRig`](crate::TwistRig).
-    pub(crate) fn mesh(&self, finer: bool) -> MeshData {
+    /// What is drawn of it with this paint, or none when nothing is; its weights naming the model's joints, or with `finer` those of its [`TwistRig`](crate::TwistRig).
+    pub(crate) fn mesh(&self, paint: Option<u16>, finer: bool) -> Option<MeshData> {
+        let mut place: Vec<Option<u32>> = vec![None; self.positions.len()];
+        let mut used: Vec<usize> = Vec::new();
+        let mut indices = Vec::new();
+        for (t, _) in self.triangles.iter().zip(&self.painted).filter(|(_, p)| **p == paint) {
+            indices.extend(t.map(|v| {
+                *place[v as usize].get_or_insert_with(|| {
+                    used.push(v as usize);
+                    u32::try_from(used.len() - 1).unwrap_or(u32::MAX)
+                })
+            }));
+        }
+        if indices.is_empty() {
+            return None;
+        }
         let skin = if finer { &self.bound.finer_skin } else { &self.bound.skin };
-        let influences = skin.iter().map(|s| s.joints.into_iter().zip(s.weights).filter(|(_, w)| *w > 0.0).collect()).collect();
-        MeshData {
-            positions: self.positions.clone(),
-            normals: Some(self.normals.clone()),
-            uvs: Some(self.bound.garment.uvs.clone()),
+        let influences = used.iter().map(|&v| &skin[v]).map(|s| s.joints.into_iter().zip(s.weights).filter(|(_, w)| *w > 0.0).collect()).collect();
+        Some(MeshData {
+            positions: used.iter().map(|&v| self.positions[v]).collect(),
+            normals: Some(used.iter().map(|&v| self.normals[v]).collect()),
+            uvs: Some(used.iter().map(|&v| self.bound.garment.uvs[v]).collect()),
             skinned: true,
-            indices: self.triangles.iter().flatten().copied().collect(),
+            indices,
             skin: Some(MeshSkin { joints: Vec::new(), influences }),
             ..MeshData::default()
-        }
+        })
     }
 }

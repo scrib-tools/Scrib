@@ -9,6 +9,7 @@ on in the scene `level-human`. Nobody has seen it. The real model is not convert
   runs before the poses, so `HumanPlugin` runs it once more behind a new figure: the copies are there in the frame it is shown.
 - **Render layers** of the person go to its meshes (`:438`): Bevy hands none to children.
 - **Models:** `HumanLibrary` (`superfargoth/crates/sf_human_bevy/src/library.rs:66`); any name but `made-up` is `<name>.sfhuman` in the host's folder. Missing: a warning, and `made-up`.
+- **Garments:** the host's own mesh, else `<model>/<name>.sfgarment` in that folder (`superfargoth/crates/sf_human/src/fit/file.rs`, refused on another body), else a row of `wardrobe.ron`. Pictures are paths; `HumanMaterials` makes their materials.
 - **Sliders of a converted model:** `<name>.sliders.ron` beside it (`load_sliders` in the same file), written by `cargo run -p sf_human --release --example human_sliders -- <model>`. They become names one can
   weigh in `Human::shape` (`height`, `weight`, `age`: `framework/records/human.ron`), and every person passes `Sliders::limit` before the build. Made for another body or broken: a warning, the person
   stands without them. `made-up` has stand-ins of eight names.
