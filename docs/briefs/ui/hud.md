@@ -41,5 +41,5 @@ something with several verbs, open the HUD layout (Messages, Subtitles, Boss hea
 8. A subtitle that went above the prompt stays there until no line is up, also when the list closes: a line being read never drops.
 
 ## State
-2026-12-25, 08:40 (Bangkok), merged with `claude/ui`. Ran: `sf_ui_bevy` text tests, `sf_ui_screens` tests `hud`, `sizes`, `idle`, the quiet theme's tests in `mw_boot_bevy`,
+2026-12-25, 08:30 (Bangkok), merged with `claude/ui`. Ran: all `sf_ui_bevy` tests, `sf_ui_screens` tests `hud`, `sizes`, `idle`, the quiet theme's tests in `mw_boot_bevy`,
 clippy of both `sf_ui` crates, the censuses. Seen as pictures on llvmpipe: HUD, HUD layout, message box, loading screen. Not run: the whole suites, CI, the game.
