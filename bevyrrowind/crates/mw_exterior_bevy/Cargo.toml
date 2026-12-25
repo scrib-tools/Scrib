@@ -101,6 +101,8 @@ sf_groundcover.workspace = true
 sf_groundcover_bevy.workspace = true
 # `level/heat.rs`: a level's hot places; already in the graph through `mw_fx_bevy`.
 sf_heat_bevy.workspace = true
+# `level/wildlife.rs`: a level's wild animals.
+sf_wildlife_bevy.workspace = true
 # The AI lab's owned objects into `ChangeOwners` (AI-19, `level/ai_lab.rs`).
 sf_interaction_bevy.workspace = true
 # The far forest and a level's trees (`level/scatter.rs`).
