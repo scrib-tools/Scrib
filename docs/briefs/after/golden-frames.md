@@ -25,6 +25,6 @@ Checked again 2026-12-25, 18:06, on `claude/after` as merged in 55b17af30: `sf_u
 Clippy of the whole workspace was clean at c87972838, one merge earlier. `mw_boot_bevy` changed by five lines since c2afe69f3 and was not run again. Nothing to repair.
 
 Left: a set added while the game runs is in the list, but has frames only after a restart. The block is 30 px high; a lower row draws its edge a little thinner (Bevy).
-Night camp's page (`docs/reviews/sheet-night-visitors-2026-12-25.html`) still waits for its answer.
+**Owner, 25th about 19:00:** "Closest" and its black and white form may go into the public project, our own drawing only. The pictures are on the laptop, not in git: they go in from there, as above.
 
 CHANGELOG: "Window frames are sets one can choose in Options and add with a folder and a record". ROADMAP, DECISIONS: nothing.
