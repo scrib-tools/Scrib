@@ -136,7 +136,7 @@ fn slid(feet: &[[Vec3; 2]], from: usize, n: usize) -> f32 {
     way(0).min(way(1))
 }
 
-const START: StepTuning = StepTuning { on: false, min: 0.08, time: 0.28, height: 0.2, height_max: 0.1, start_phase: true, start_swing: 0.1 };
+const START: StepTuning = StepTuning { on: false, min: 0.08, time: 0.28, height: 0.2, height_max: 0.1, start_phase: true, start_swing: 0.1, fit_pace: 0.0 };
 
 /// Both feet in the world and the playheads after `script`, as [`play`], with the start on and off.
 fn both(rig: &Rig, script: &[(usize, usize, f32)]) -> [(Vec<[Vec3; 2]>, Vec<f32>); 2] {

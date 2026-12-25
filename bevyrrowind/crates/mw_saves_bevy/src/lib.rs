@@ -26,6 +26,7 @@
 //!   - `sf/quests` ([`quests`]): the quest each player follows; a save without it follows none until the next frame picks.
 //!   - `sf/map`: what each player uncovered and found on the map, their pins, where they last stood outside
 //!     (`sf_map_bevy::map_section`); an old save without it loads an empty map.
+//!   - `sf/wildlife`: who was killed in the herds of wild animals (`sf_wildlife_bevy::save`); without it nobody is missing.
 //!   - `mw/rpg` ([`MwRpgSave`]): the rest of `RpgState`: NPC dialogue state (disposition changes,
 //!     greetings), container inventories, script locals and globals. Actor keys that are not
 //!     placement ids (entity bits of spawned characters: `dialogue.rs` `actor_key`) are left out.
@@ -506,6 +507,7 @@ pub fn register(app: &mut App) {
     app.add_systems(First, sync_identity);
     app.on_load_reset(close_menus);
     app.on_load_reset(sf_map_bevy::forget_map);
+    app.on_load_reset(sf_wildlife_bevy::save::forget_wildlife);
     app.on_load_reset(forget_rest);
     app.on_load_reset(forget_new_game_toggles);
     // NPC and creature sheets ride the overlay (`mw_rpg_bevy::stats`).
@@ -574,6 +576,8 @@ pub fn register(app: &mut App) {
     ))
     // What the players uncovered and found on the map.
     .add_save_section(sf_map_bevy::map_section())
+    // Who was killed in the herds, until they have grown back.
+    .add_save_section(sf_wildlife_bevy::save::wildlife_section())
     // Every actor's directive stack (scripted AITravel, followers...), by stable actor key.
     .add_save_section(sections::ai(sf_ai_bevy::ai_save, sf_ai_bevy::ai_load))
     // Locks, traps and ownership play changed, each player's stolen goods (crime LW7, LW-WIRE).

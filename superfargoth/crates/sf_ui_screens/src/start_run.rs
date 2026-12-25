@@ -242,7 +242,7 @@ impl StartDriver {
         let ready = matches!(state, SetupState::Finished { .. });
         let changed = matches!(state, SetupState::Ready { why: SetupWhy::Changed, .. });
         match &mut self.mods {
-            Some(mods) => self.model.mods = mods.rows(ready, self.model.play, changed),
+            Some(mods) => self.model.mods = mods.rows(ready, self.model.play, changed, labels),
             None => self.model.mods.locked = true,
         }
     }

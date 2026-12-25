@@ -1,7 +1,7 @@
 //! The plain stand-in of an animal: a body, a head and four legs that swing with the way it goes, sized and coloured by its kind.
 
 use std::collections::HashMap;
-use std::f32::consts::TAU;
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use bevy_asset::{Assets, Handle};
 use bevy_camera::visibility::{RenderLayers, Visibility};
@@ -16,10 +16,15 @@ use bevy_time::{Fixed, Time};
 use bevy_transform::components::Transform;
 use sf_coords::WorldPos;
 use sf_wildlife::kinds::Kind;
+use sf_wildlife::mind::Act;
 use sf_world_bevy::big_space::prelude::CellCoord;
 use sf_world_bevy::{WorldspaceEntry, to_grid};
 
 use crate::{Herds, Stood, WildlifeSettings};
+
+/// How wide the drawn body is, a share of its height.
+// tunables: const (the drawing of a block animal)
+const BODY_WIDE: f32 = 0.34;
 
 /// A wild animal's stand-in.
 #[derive(Component, Clone, Debug)]
@@ -32,6 +37,10 @@ pub struct WildAnimal {
     /// How far its legs swing now, 0 (it stands) to 1.
     going: f32,
     at: DVec2,
+    /// How far it has fallen over: 0 (alive) to 1 (it lies).
+    fallen: f32,
+    /// Seconds it has been warning somebody.
+    warning: f32,
 }
 
 /// The drawing's assets, each made once. Without them (a run without a renderer) the animals live undrawn.
@@ -64,7 +73,7 @@ impl Shapes<'_, '_> {
             }
         };
         // It looks along -z. The shares of its height and length are the drawing of a four-legged animal, not settings.
-        part("body", Transform::from_xyz(0.0, 0.62 * h, 0.05 * l).with_scale(Vec3::new(0.34 * h, 0.36 * h, 0.72 * l)), root);
+        part("body", Transform::from_xyz(0.0, 0.62 * h, 0.05 * l).with_scale(Vec3::new(BODY_WIDE * h, 0.36 * h, 0.72 * l)), root);
         part("neck", Transform::from_xyz(0.0, 0.8 * h, -0.34 * l).with_rotation(Quat::from_rotation_x(-0.5)).with_scale(Vec3::new(0.16 * h, 0.36 * h, 0.16 * h)), root);
         part("head", Transform::from_xyz(0.0, 0.92 * h, -0.42 * l).with_scale(Vec3::new(0.18 * h, 0.18 * h, 0.2 * l)), root);
         // A leg hangs from its hip: a joint without a size of its own that swings, and the drawn leg under it.
@@ -77,7 +86,7 @@ impl Shapes<'_, '_> {
             }
             hip
         });
-        commands.entity(root).insert(WildAnimal { kind: kind.name.clone(), height_m: h, legs, walked: 0.0, going: 0.0, at: now.at });
+        commands.entity(root).insert(WildAnimal { kind: kind.name.clone(), height_m: h, legs, walked: 0.0, going: 0.0, at: now.at, fallen: 0.0, warning: 0.0 });
         root
     }
 }
@@ -104,10 +113,24 @@ pub(crate) fn draw(
     mut joints: Query<&mut Transform, Without<WildAnimal>>,
 ) {
     let share = fixed.overstep_fraction_f64();
-    for (before, now, entity) in herds.living.values().flat_map(|l| &l.members) {
+    let dt = time.delta_secs();
+    let all = herds.living.values().flat_map(|l| l.members.iter().zip(&l.herd.members).map(|(m, a)| (m, a.dead.is_some(), l.herd.act == Act::Warn)));
+    for ((before, now, entity), dead, warns) in all {
         let Ok((mut animal, mut cell, mut transform)) = animals.get_mut(*entity) else { continue };
         let s = between(*before, *now, share);
-        let (to_cell, to) = place(s);
+        let (to_cell, mut to) = place(s);
+        let settle = dt / settings.settle_s.max(f32::EPSILON);
+        animal.fallen = if dead { (animal.fallen + settle).min(1.0) } else { 0.0 };
+        animal.warning = if warns && !dead { animal.warning + dt } else { 0.0 };
+        if animal.fallen > 0.0 {
+            // On its side, half its width over the ground.
+            to.rotation *= Quat::from_rotation_z(animal.fallen * FRAC_PI_2);
+            to.translation.y += animal.fallen * BODY_WIDE * animal.height_m / 2.0;
+        } else if animal.warning > 0.0 {
+            // Up on its hind legs and down again, over and over.
+            let up = (animal.warning / settings.rear_s.max(f32::EPSILON) * PI).sin().abs();
+            to.rotation *= Quat::from_rotation_x(up * settings.rear_deg.to_radians());
+        }
         #[allow(clippy::cast_possible_truncation)] // one frame's way
         let way = animal.at.distance(s.at) as f32;
         if animal.going <= 0.0 && way <= 0.0 && *cell == to_cell && *transform == to {
@@ -115,7 +138,6 @@ pub(crate) fn draw(
         }
         (*cell, *transform) = (to_cell, to);
         animal.at = s.at;
-        let settle = time.delta_secs() / settings.settle_s.max(f32::EPSILON);
         animal.going = if way > 0.0 { animal.going + settle } else { animal.going - settle }.clamp(0.0, 1.0);
         animal.walked = (animal.walked + way) % (settings.stride * animal.height_m).max(f32::EPSILON);
         let swing = (animal.walked / (settings.stride * animal.height_m).max(f32::EPSILON) * TAU).sin() * settings.swing_deg.to_radians() * animal.going;

@@ -100,7 +100,7 @@ fn steps_begun(set: &[(&'static dyn AnyDef, Value)]) -> (StepTuning, u32) {
 
 #[test]
 fn the_step_tunables_reach_the_feet() {
-    assert_eq!(STEP_TUNABLES.len(), 7);
+    assert_eq!(STEP_TUNABLES.len(), 8);
     assert_eq!(steps_begun(&[]), (StepTuning::default(), 0), "off by default, and the feet glide");
     let on: (&dyn AnyDef, Value) = (&STEPS_ON, Value::Bool(true));
     assert_eq!(steps_begun(std::slice::from_ref(&on)).1, 2, "each foot once");
