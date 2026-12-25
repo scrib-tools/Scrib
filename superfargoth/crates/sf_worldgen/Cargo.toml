@@ -33,6 +33,7 @@ toml.workspace = true
 sf_base.workspace = true
 
 [dev-dependencies]
+sf_damage.workspace = true
 glam.workspace = true
 tempfile.workspace = true
 # GPU twin of the runtime tiles (tests/gpu_twin.rs): naga validates the composed fill shader, a headless wgpu

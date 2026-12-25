@@ -39,11 +39,11 @@ impl AnimImporter for GltfAnimImporter {
 
     fn import(&self, path: &str, bytes: &[u8]) -> Result<AnimSource, ImportError> {
         let err = |message: String| ImportError { path: path.to_owned(), message };
-        let gltf = gltf::Gltf::from_slice(bytes).map_err(|e| err(e.to_string()))?;
-        let mut buffers = Vec::new();
+        let gltf = sf_gltf::open(bytes, sf_gltf::Part::Clips).map_err(err)?;
+        let mut buffers: Vec<&[u8]> = Vec::new();
         for buffer in gltf.document.buffers() {
             match buffer.source() {
-                BufferSource::Bin => buffers.push(gltf.blob.clone().ok_or_else(|| err("missing BIN chunk".into()))?),
+                BufferSource::Bin => buffers.push(gltf.blob.as_deref().ok_or_else(|| err("missing BIN chunk".into()))?),
                 BufferSource::Uri(uri) => {
                     return Err(err(format!("external buffer {uri:?}: ship a .glb instead")));
                 }
@@ -52,7 +52,7 @@ impl AnimImporter for GltfAnimImporter {
         let doc = &gltf.document;
         let names = node_names(doc);
         let skeleton = skeleton(doc, &names);
-        let get = |b: gltf::Buffer<'_>| buffers.get(b.index()).map(Vec::as_slice);
+        let get = |b: gltf::Buffer<'_>| buffers.get(b.index()).copied();
         let mut clips = Vec::new();
         for (anim, name) in doc.animations().zip(clip_names(doc)) {
             let mut tracks: BTreeMap<usize, SourceTrack> = BTreeMap::new();
@@ -163,7 +163,7 @@ fn skeleton(doc: &gltf::Document, names: &[String]) -> Option<Vec<SourceJoint>> 
 /// The clip names a glTF file holds, in file order, as
 /// [`GltfAnimImporter`] names them (no buffers are read).
 pub fn list_gltf_clips(path: &str, bytes: &[u8]) -> Result<Vec<String>, ImportError> {
-    let gltf = gltf::Gltf::from_slice(bytes).map_err(|e| ImportError { path: path.to_owned(), message: e.to_string() })?;
+    let gltf = sf_gltf::open(bytes, sf_gltf::Part::Names).map_err(|message| ImportError { path: path.to_owned(), message })?;
     Ok(clip_names(&gltf.document))
 }
 

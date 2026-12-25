@@ -15,6 +15,7 @@ pub const MAX_CAPACITY: u32 = 4096; // tunables: const (capacity: the largest sl
 /// Registers [`KIND`] and who asks for effects ([`crate::SPELL_KIND`]) with `db`.
 pub fn register_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
     db.register_serde::<EffectDef>(KIND)?;
+    db.register_serde::<crate::Shed>(crate::SHED_KIND)?;
     db.register_serde::<crate::SpellFx>(crate::SPELL_KIND)?;
     db.register_serde::<crate::StandInFx>(crate::STAND_IN_KIND)?;
     db.register_serde::<crate::SurfaceFx>(crate::SURFACE_KIND)?;
