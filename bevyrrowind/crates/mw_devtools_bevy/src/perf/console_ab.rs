@@ -331,11 +331,7 @@ fn collect_meta(world: &mut World) -> Meta {
         .iter(world)
         .next()
         .and_then(|(c, o)| o.map(|o| (o.0.x, o.0.y)).or_else(|| c.physical_target_size().map(|s| (s.x, s.y))));
-    let upscaler = world.get_resource::<ActiveUpscaling>().map(|a| match a.0 {
-        Upscaling::Off => "MSAA".to_owned(),
-        Upscaling::Taa => "TAA".to_owned(),
-        Upscaling::Dlss(q) => format!("DLSS {}", q.name()),
-    });
+    let upscaler = world.get_resource::<ActiveUpscaling>().map(|a| a.0.to_string());
     Meta {
         date: civil_date(secs),
         tree: tree_label(),

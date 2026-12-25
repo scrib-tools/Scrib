@@ -10357,6 +10357,7 @@ dependencies = [
  "sf_sky",
  "sf_tunables",
  "sf_tunables_bevy",
+ "sf_upscale_bevy",
  "sf_view_bevy",
  "sf_world",
  "sf_world_bevy",

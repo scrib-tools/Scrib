@@ -511,11 +511,7 @@ fn upscaling_parses_and_falls_back() {
     );
     assert!(Upscaling::parse("fsr").is_err());
     let q = Upscaling::Dlss(UpscaleQuality::Balanced);
-    assert_eq!(q.resolve(true), q);
-    assert_eq!(q.resolve(false), Upscaling::Taa, "no DLSS: the temporal resolve stays");
     assert_eq!(Upscaling::parse("TAA"), Ok(Upscaling::Taa));
-    assert_eq!(Upscaling::Taa.resolve(false), Upscaling::Taa);
-    assert_eq!(Upscaling::Off.resolve(true), Upscaling::Off);
     assert!(Upscaling::Taa.is_temporal() && q.is_temporal() && !Upscaling::Off.is_temporal());
     assert_eq!(q.label(), "balanced");
     for (name, quality) in UpscaleQuality::NAMES {
@@ -523,6 +519,36 @@ fn upscaling_parses_and_falls_back() {
     }
     let json = serde_json::to_string(&q).unwrap();
     assert_eq!(serde_json::from_str::<Upscaling>(&json).unwrap(), q);
+}
+
+#[test]
+fn every_machine_and_choice_gets_its_upscaler() {
+    use crate::{UpscaleQuality, Upscaler, Upscalers, Upscaling};
+    let q = UpscaleQuality::Balanced;
+    let (dlss, fsr, taa) = (Upscaling::Dlss(q), Upscaling::Fsr(q), Upscaling::Taa);
+    // The machine has: nothing, FSR, DLSS, both.
+    let machines = [(false, false), (false, true), (true, false), (true, true)].map(|(dlss, fsr)| Upscalers { dlss, fsr });
+    for (name, runs) in [("dlss", [taa, taa, dlss, dlss]), ("auto", [taa, fsr, dlss, dlss]), ("fsr", [taa, fsr, taa, fsr])] {
+        let choice = Upscaler::parse(name).expect(name);
+        assert_eq!(machines.map(|m| dlss.resolve(choice, m)), runs, "{name}");
+        for machine in machines {
+            assert_eq!(taa.resolve(choice, machine), taa);
+            assert_eq!(Upscaling::Off.resolve(choice, machine), Upscaling::Off);
+        }
+    }
+    assert!(Upscaler::NAMES.iter().all(|n| Upscaler::parse(n).is_some()));
+    assert_eq!(Upscaler::default(), Upscaler::Dlss, "FSR waits for the owner's look");
+    assert!(fsr.is_temporal());
+    assert_eq!(fsr.label(), "fsr balanced");
+    assert_eq!([Upscaling::Off, taa, dlss, fsr].map(|u| u.to_string()), ["MSAA", "TAA", "DLSS balanced", "FSR balanced"]);
+}
+
+#[test]
+fn an_automatic_quality_goes_by_the_size_of_the_picture() {
+    use crate::UpscaleQuality::{Auto, Quality};
+    let ratios = [[1280, 720], [1920, 1080], [2560, 1440], [3840, 2160]].map(|size| Auto.ratio(size));
+    assert_eq!(ratios, [1.0, 1.5, 2.0, 3.0]);
+    assert_eq!(Quality.ratio([3840, 2160]), 1.5);
 }
 
 #[test]

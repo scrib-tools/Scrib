@@ -138,7 +138,7 @@ impl RenderSettings {
         match self.upscaling {
             Upscaling::Off => path.to_owned(),
             Upscaling::Taa => format!("{path} taa"),
-            u @ Upscaling::Dlss(_) => format!("{path} dlss={}", u.label()),
+            u @ (Upscaling::Dlss(_) | Upscaling::Fsr(_)) => format!("{path} dlss={}", u.label()),
         }
     }
 
