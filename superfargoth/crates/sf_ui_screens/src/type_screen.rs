@@ -160,7 +160,10 @@ pub(crate) fn spawn_type_screen(mut commands: Commands, colors: Res<ScreenColors
         let text = c.spawn((label("sf-type-text", "", &colors), ChildOf(window))).id();
         let mut keys = Vec::new();
         for (row, len) in screen.typist.shape().into_iter().enumerate() {
-            let line = Node { column_gap: text_px(GAP[0]), justify_content: JustifyContent::Center, flex_wrap: FlexWrap::Wrap, ..Node::default() };
+            // Only the words may need a second line; a row of letters as wide as the window would break by a rounding.
+            let words = screen.typist.verb(TypeSpot { row, at: 0 }).is_some();
+            let flex_wrap = if words { FlexWrap::Wrap } else { FlexWrap::NoWrap };
+            let line = Node { column_gap: text_px(GAP[0]), justify_content: JustifyContent::Center, flex_wrap, ..Node::default() };
             let line = c.spawn((part("sf-type-row"), line, ChildOf(window))).id();
             for at in 0..len {
                 let spot = TypeSpot { row, at };

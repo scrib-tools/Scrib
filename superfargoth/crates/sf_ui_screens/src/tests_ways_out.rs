@@ -12,7 +12,7 @@ struct Leaving(bool);
 fn note<M: Message + std::fmt::Debug>(mut events: MessageReader<M>, mut leaving: ResMut<Leaving>) {
     leaving.0 |= events.read().any(|e| {
         let e = format!("{e:?}");
-        ["Close", "Leave", "Goodbye"].iter().any(|w| e.contains(w))
+        ["Close", "Leave", "Goodbye", "intent: Back"].iter().any(|w| e.contains(w))
     });
 }
 
@@ -24,7 +24,7 @@ fn ui() -> Ui {
             .add_systems(Last, (note::<ChargenScreenEvent>, note::<ComposeScreenEvent>, note::<ContainerEvent>, note::<CraftScreenEvent>))
             .add_systems(Last, (note::<DialogueRequestEvent>, note::<InventoryEvent>, note::<LevelUpScreenEvent>, note::<MapScreenEvent>))
             .add_systems(Last, (note::<OptionsEvent>, note::<PauseMenuEvent>, note::<RestScreenEvent>, note::<SaveLoadEvent>))
-            .add_systems(Last, (note::<SweetSpotEvent>, note::<ServiceScreenEvent>, note::<crate::ChargenWindowsEvent>));
+            .add_systems(Last, (note::<SweetSpotEvent>, note::<ServiceScreenEvent>, note::<ChargenWindowsEvent>));
     })
 }
 
