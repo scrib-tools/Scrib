@@ -18,7 +18,8 @@ Nobody has seen any of it; proven on made-up bodies only. Known limits: on the m
 step goes backwards in the data and is refused; the player stops in 12 cm, too short for the clip's last step; no parts for a run (never entered).
 
 ## What was tested
-Fitted strides (25th, 19:15): see the last lines of this section.
+Fitted strides, on cdb3bcb8f: clippy of the whole workspace with `--all-targets`; `sf_anim_graph` with `bake` 181 (3 ignored), `sf_controller` 134, `mw_walkers_bevy` `foot_steps_tests` 3; one merge
+earlier `sf_controller_bevy` 16, `mw_graphs` `step_tests` 4. Not run: the rest of `mw_walkers_bevy`, `sf_nav_bevy`, `sf_people_bevy`, CI, hakari, deny. No test over a real person or in the level.
 74c017522 and the clippy fixes after it: `sf_controller_bevy` 16 (1 ignored), `mw_graphs` `step_tests` 4, `sf_anim_graph` `parts` 7, `mw_player_bevy`
 `tests_avatar` 22, all pass; clippy `--all-targets` of these, `sf_anim_bevy`, `mw_anim`, `mw_bake`, `mw_walkers_bevy` clean; `check -p bevyrrowind`; censuses, catalog, wiki refs.
 7c0988c94 (older): `mw_bake` `anim` 7 of 8; `the_climb_and_use_slots_cook_from_the_bundled_pack` fails where `UAL1_RM.glb` is only an LFS pointer.
