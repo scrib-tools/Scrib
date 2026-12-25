@@ -86,6 +86,7 @@ pub mod swim_keys;
 pub mod unstuck;
 pub mod takeover;
 pub mod vitals;
+pub mod whistle;
 pub mod encumbrance;
 
 use std::borrow::Cow;
@@ -700,6 +701,8 @@ pub fn spawn_controls(commands: &mut Commands, keymap: &sf_ui::Keymap, body: Ent
     bind(commands, keymap, Control::ReadyWeapon, ready, |_, _| {});
     let next = commands.spawn((ActionOf::<PlayerControls>::new(body), Action::<combat::NextSpellAction>::new())).id();
     bind(commands, keymap, Control::NextSpell, next, |_, _| {});
+    let whistle = commands.spawn((ActionOf::<PlayerControls>::new(body), Action::<whistle::WhistleAction>::new())).id();
+    bind(commands, keymap, Control::Whistle, whistle, |_, _| {});
     combat::spawn_lock(commands, keymap, body);
     spawn_camera_controls(commands, keymap, body, |tag| {
         let control = match tag {

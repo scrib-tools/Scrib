@@ -37,7 +37,8 @@ fn mark(mut commands: Commands, bodies: Query<Entity, (With<PlayerBody>, Without
 }
 
 fn load(s: &WildlifeStats) -> String {
-    format!("{} in {} herds; {} fleeing, {} hunting, {} drinking", s.animals, s.herds, s.fleeing, s.hunting, s.drinking)
+    let WildlifeStats { herds, animals, fleeing, hunting, drinking, warning, charging, dead } = s;
+    format!("{animals} in {herds} herds; {fleeing} fleeing, {hunting} hunting, {drinking} drinking, {warning} warning, {charging} charging; {dead} dead")
 }
 
 #[cfg(test)]

@@ -12,6 +12,12 @@ Said aloud: `sf_sample/src/chat.rs` over the engine's `ExchangeRunner`; `exchang
 the research is in `dialogue-exchanges.md` and `ai-memory.md`, none was done again. Ran for it on 25 December: all tests of `sf_ai_bevy`, `sf_sample` and `mw_rpg_bevy` (the one red
 one, the new gossip test, was repaired and is green), the exchange tests of `sf_rpg`, the three of `talk_host`, clippy of the five crates. CI, hakari and deny did not run.
 Known: news told while one of the two still talks is not said aloud (it is known all the same); at 20 s between swaps that is rare.
+**25 December, evening run: no new slice (order of 17:50), only a check of the common branch.** Tests of `sf_ai_bevy`, `sf_sample` and `mw_rpg_bevy` at a5b038df3: 1 red,
+`dev::the_list_has_every_tunable_of_a_run` (`sf_sample/tests/it/dev.rs`:165), repaired by other lanes since. All green again at 7b996c0a9 (12:10 UTC): 860, 264 and 193 passed.
+**Second evening run, 12:22 to 13:20 UTC, again only a check:** at b2005aaa8 all of `mw_rpg_bevy` 863, `sf_ai_bevy` 268 and `sf_sample` 194 green; clippy of these stopped at 9dfa4171a on two lints of `sf_sky_bevy` (`night.rs`, `sun_glare.rs`; from the sun glare), repair being checked.
+`all_walk_on_the_ground...` (`level::human`) is green with the real clips: `git lfs pull -I 'bevyrrowind/assets/animation/quaternius/**'`. The other red tests of `ci/after17` and `21` have their repairs, but
+the page "creation shape" (`ui_theme::sizes_tests::*_small*`) was still in another lane's hands (93b6f35fe).
+Finding 2 of `direction.md` 17:50 names `mw_exterior_bevy/src/level/cover.rs` for minds or combat: that file lays snow and ash (lane `ground`), not people's cover, and names no `mw_*`.
 **Nobody has looked at the scene.** To judge by eye: whether the turning looks natural, and whether the gesture starts and ends well.
 
 ## The nine stages

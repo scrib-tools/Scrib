@@ -18,6 +18,12 @@ pub const SHIPPED: &str = "framework/wildlife/minds.ron";
 #[allow(clippy::struct_excessive_bools)] // the planner's conditions, each its own bit
 pub struct Needs {
     pub afraid: bool,
+    /// Its warning has run out, or somebody struck it and it is fit to fight.
+    pub provoked: bool,
+    /// Somebody it guards against is too near.
+    pub crowded: bool,
+    /// What it killed lies there.
+    pub fed: bool,
     pub prey: bool,
     pub thirsty: bool,
     pub asleep: bool,
@@ -27,6 +33,10 @@ pub struct Needs {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Act {
     Flee,
+    Charge,
+    /// Stands and faces whom it warns.
+    Warn,
+    Eat,
     Chase,
     Drink,
     Rest,
@@ -34,8 +44,19 @@ pub enum Act {
 }
 
 /// The operators a mind's tasks may name.
-const OPERATORS: [(&str, Act); 5] =
-    [("flee", Act::Flee), ("chase", Act::Chase), ("drink", Act::Drink), ("rest", Act::Rest), ("wander", Act::Wander)];
+const OPERATORS: [(&str, Act); 8] = [
+    ("flee", Act::Flee), ("charge", Act::Charge), ("warn", Act::Warn), ("eat", Act::Eat),
+    ("chase", Act::Chase), ("drink", Act::Drink), ("rest", Act::Rest), ("wander", Act::Wander),
+];
+
+/// The conditions a mind's methods may name, in the order of [`Needs::bits`].
+const BITS: [&str; 7] = ["afraid", "provoked", "crowded", "fed", "prey", "thirsty", "asleep"];
+
+impl Needs {
+    fn bits(self) -> [bool; BITS.len()] {
+        [self.afraid, self.provoked, self.crowded, self.fed, self.prey, self.thirsty, self.asleep]
+    }
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -48,8 +69,8 @@ struct MindFile {
 pub struct Minds {
     library: Library,
     keys: StateKeys,
-    /// `afraid`, `prey`, `thirsty`, `asleep`.
-    bits: [BitKey; 4],
+    /// Of [`BITS`].
+    bits: Vec<BitKey>,
 }
 
 impl Minds {
@@ -57,8 +78,7 @@ impl Minds {
     pub fn parse(text: &str) -> Result<Self, String> {
         let file: MindFile = ron::from_str(text).map_err(|e| format!("minds: {e}"))?;
         let mut keys = StateKeys::new();
-        let mut bit = |name| keys.add_bit(name).map_err(|e| format!("minds: {e}"));
-        let bits = [bit("afraid")?, bit("prey")?, bit("thirsty")?, bit("asleep")?];
+        let bits = BITS.iter().map(|name| keys.add_bit(name).map_err(|e| format!("minds: {e}"))).collect::<Result<_, _>>()?;
         let mut operators = Operators::new();
         for (name, _) in OPERATORS {
             operators.add(name);
@@ -86,7 +106,7 @@ impl Minds {
     #[must_use]
     pub fn decide(&self, mind: &str, needs: Needs) -> Act {
         let mut state = WorldState::new(&self.keys);
-        for (key, on) in self.bits.into_iter().zip([needs.afraid, needs.prey, needs.thirsty, needs.asleep]) {
+        for (key, on) in self.bits.iter().copied().zip(needs.bits()) {
             state.set_bit(key, on);
         }
         self.library

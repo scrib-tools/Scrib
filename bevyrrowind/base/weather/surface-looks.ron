@@ -1,0 +1,14 @@
+// Looks of the surface weather that no plugin of the game brings (`surface.layer`; superfargoth/docs/specs/moss.md). Snow and ash are made
+// from the game's own ground pictures (`mw_weather::cover`). A dev build takes a saved change at once.
+[
+  // Moss on stones, walls and trunks (`surface.moss.enabled`). `drawn`: a picture made from noise, from the colour of the gaps to the colour of
+  // the tips; name a file in `albedo_height` instead for a painted one. `ground_share`: what grows on the ground beside a stone, against the stone.
+  define(kind: "surface.layer", id: "mw_surface/moss", value: (
+    channel: moss,
+    drawn: Some((low: (34, 42, 16), high: (112, 128, 52), tufts: 24, seed: 7)),
+    tiling_m: 1.2,
+    roughness: 0.95,
+    contrast: 2.0,
+    ground_share: 0.5,
+  )),
+]

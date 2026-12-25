@@ -277,6 +277,8 @@ sample's, look at the name and the folder of your `start.ron`.
 
 ## Where to go on
 
+Seven small changes to the sample itself, and what you see after each: [change-guide.md](change-guide.md).
+
 The sample is made of the same kind of files, with notes in them. Look there, and copy what you like into files of your own, with an
 `id` of your own. They are in `superfargoth/crates/sf_sample/base/assets/`:
 
@@ -288,6 +290,7 @@ The sample is made of the same kind of files, with notes in them. Look there, an
 | a chest to search, and what is in it | `records/containers.ron` and `records/loot.ron`, and `sample/chest` under `placed` in `levels/start.ron` |
 | a job with a reward | `records/jobs.ron` |
 | a quest with two people, a foe and a locked door | `records/yard.ron`, all of it in one file, and the lines with `yard` in `levels/start.ron` |
+| a choice between two people, which both remember | `records/yard.ron`, the rules `yard/free`, `yard/lie` and those of `gwen/` |
 | a door that needs a key | `sample/yard_door` in `records/yard.ron` |
 | a lamp, a door, stairs, a ramp | `levels/start.ron` |
 | faster running, higher jumps | `records/tunables.ron` |
