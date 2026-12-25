@@ -207,6 +207,50 @@ mod tests {
         assert!(holds(&mut rpg, &sick, "Player->HasItemEquipped \"tin ring\" == 0"), "carried is not worn");
     }
 
+    /// A line with Morrowind's own weather condition is said in that weather and not in another: the original's filter
+    /// and `world.*` read the same sky. Before the host tells of any weather the filter has no answer.
+    #[test]
+    fn people_greet_by_the_weather() {
+        use sf_rpg::rules::{FactPath, FactValue, Outside, sym};
+        use tes3::esp::{Dialogue, DialogueInfo, DialogueType2, Filter, FilterComparison, FilterType, FilterValue};
+        let mut db = RecordDb::new();
+        mw_records::register_kinds(&mut db).unwrap();
+        let src = db.add_source("test", &[]);
+        db.define(src, id("healer"), Npc { id: "healer".into(), name: "Healer".into(), ..Npc::default() }).unwrap();
+        let dial = Dialogue { id: "Greeting 1".into(), dialogue_type: DialogueType2::Greeting, ..Dialogue::default() };
+        db.define(src, id("Greeting 1"), dial.clone()).unwrap();
+        let rain = Filter {
+            filter_type: FilterType::Function,
+            function: FilterFunction::Weather,
+            comparison: FilterComparison::Equal,
+            value: FilterValue::Integer(4),
+            ..Filter::default()
+        };
+        for (n, text, filters) in [("1", "You are dripping.", vec![rain]), ("2", "Good day.", Vec::new())] {
+            let mut info = DialogueInfo { id: n.into(), text: text.into(), filters, ..DialogueInfo::default() };
+            (info.data.speaker_rank, info.data.player_rank) = (-1, -1);
+            db.define(src, mw_records::keys::info(&dial, &info), info).unwrap();
+        }
+        let mut rpg = Rpg::new(Arc::new(db)).unwrap();
+        assert!(rpg.add_actor(HEALER, &id("healer"), ""));
+        let sick = Sick(Vec::new());
+        let mut greets = |weather: Option<RecordId>| {
+            rpg.set_outside(Outside { weather, raining: false, night: false });
+            let (talk, _) = rpg.open(HEALER, &sick).expect("the healer greets");
+            talk.session.history()[0].text.clone()
+        };
+        let of = |name: &str| Some(mw_weather::preset_id_of(name));
+        assert_eq!(greets(None), "Good day.");
+        assert_eq!(greets(of("Clear")), "Good day.");
+        assert_eq!(greets(of("Rain")), "You are dripping.");
+        assert_eq!(greets(Some(id("a mod's own"))), "Good day.");
+
+        rpg.set_outside(Outside { weather: of("Rain"), raining: true, night: false });
+        let v = View { c: &rpg.content, s: &rpg.state, g: &rpg.script_locals, sheets: &sick };
+        let raining = FactPath { head: sym::RAINING, arg: None, tail: None };
+        assert_eq!(mw_rpg::MwView::outside(&v).and_then(|o| o.fact(&raining)), Some(FactValue::Int(1)));
+    }
+
     #[test]
     fn a_cure_leaves_the_book_and_an_unknown_spell_changes_nothing() {
         let mut rpg = game();

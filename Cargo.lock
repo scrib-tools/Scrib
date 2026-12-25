@@ -6383,6 +6383,7 @@ dependencies = [
  "mw_ui",
  "mw_vfs",
  "mw_walkers_bevy",
+ "mw_weather",
  "mw_world",
  "postcard",
  "serde",
