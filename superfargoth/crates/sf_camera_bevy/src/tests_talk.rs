@@ -11,7 +11,7 @@ const EYES: Vec3 = Vec3::new(0.0, 1.6, 0.0);
 /// The talk of a player whose feet are at `me` with someone `apart` metres before them, `turn` radians off the look.
 fn talk(me: Vec3, look: Look, apart: f32, turn: f32) -> CameraTalk {
     let to = Look::new(look.yaw + turn, 0.0).forward() * apart;
-    CameraTalk { mine: WorldPos::ORIGIN.offset(me + EYES), theirs: WorldPos::ORIGIN.offset(me + to + EYES) }
+    CameraTalk { mine: WorldPos::ORIGIN.offset(me + EYES), theirs: WorldPos::ORIGIN.offset(me + to + EYES), facing: None }
 }
 
 /// How far off the picture's middle they are, radians.

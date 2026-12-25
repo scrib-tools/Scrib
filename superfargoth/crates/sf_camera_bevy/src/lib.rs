@@ -176,6 +176,8 @@ pub struct CameraTalk {
     /// The player's eyes and the other person's: steady points over their feet, not the animated heads.
     pub mine: WorldPos,
     pub theirs: WorldPos,
+    /// The way they face, if they cannot turn to the player (seated, at work): the camera goes to where their face is seen.
+    pub facing: Option<Vec3>,
 }
 
 /// The drawn head joint of a followed character, relative to its drawn root in world axes, metres
@@ -819,7 +821,7 @@ fn update_rig<G: GroundProbe + Resource>(
         });
         let talk = talk.filter(|t| wanted.is_none() && p.talk.frames(t.mine, t.theirs));
         let shot = talk.filter(|_| cam.settings.view == ViewChoice::ThirdPerson).map(|t| {
-            let pose = cam.talk.get_or_insert_default().update(&probe, t.mine, t.theirs, &p.talk, &p.collision, dt);
+            let pose = cam.talk.get_or_insert_default().update(&probe, t.mine, t.theirs, t.facing, &p.talk, &p.collision, dt);
             // Out of the own eyes the body is laid out as for them; beside it, never.
             cam.frame_near = if pose.own_eyes { p.talk.nearest } else { -1.0 };
             (pose.eye, pose.rotation, p.talk.ease_s)
