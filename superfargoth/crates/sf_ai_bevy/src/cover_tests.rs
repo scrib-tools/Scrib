@@ -144,6 +144,40 @@ fn an_archer_goes_behind_a_wall_comes_out_shoots_and_goes_back() {
     assert!(!app.world().resource::<AiCoverDesk>().0.book.free(ActorKey(9), place.hide, 0.5, app.world().resource::<AiPerceptClock>().tick));
 }
 
+/// It loses its foe behind the wall, as the drive tells it (`Search`, the foe where it was last seen).
+#[test]
+fn an_archer_that_loses_its_foe_looks_from_beside_the_wall_and_then_goes_searching() {
+    let mut app = yard(&walls(), true);
+    let (_, e) = pair(&mut app, true);
+    until(&mut app, e, CoverPhase::Hidden, 600);
+    let place = app.world().get::<AiCover>(e).unwrap().place().unwrap();
+    let last_seen = WorldPos::ORIGIN.offset(FOE + Vec3::X * 2.0);
+    let search = |app: &mut App, on: bool| {
+        let mut fight = app.world_mut().get_mut::<AiCombat>(e).unwrap();
+        (fight.method, fight.goal) = (if on { CombatMethod::Search } else { CombatMethod::Engage }, last_seen);
+    };
+    search(&mut app, true);
+    until(&mut app, e, CoverPhase::Out, 3);
+    app.update();
+    assert_eq!(app.world().get::<NpcLook>(e), Some(&NpcLook(last_seen)), "it looks where it last saw it");
+    // It sees it again: the same place, its face to the foe.
+    search(&mut app, false);
+    until(&mut app, e, CoverPhase::Hidden, 400);
+    assert_eq!(app.world().get::<AiCover>(e).unwrap().place(), Some(place));
+    assert!(app.world().get::<NpcLook>(e).is_none());
+    // It does not: out of cover, on its way to where the foe was, and the place is anybody's.
+    search(&mut app, true);
+    until(&mut app, e, CoverPhase::Out, 3);
+    let before = feet(&app, e).distance(FOE);
+    for _ in 0..240 {
+        app.update();
+    }
+    let w = app.world();
+    assert!(w.get::<AiCover>(e).is_some_and(|c| c.place().is_none()) && w.get::<HoldsFire>(e).is_none());
+    assert!(w.resource::<AiCoverDesk>().0.book.is_empty(), "nor closed");
+    assert!(feet(&app, e).distance(FOE) < before - 2.0, "it searches: {} from {before}", feet(&app, e).distance(FOE));
+}
+
 /// Where it stands and what it was told, every tick.
 fn walked(blocks: &[Block], on: bool, uses: bool) -> Vec<(Vec3, Option<NpcSteer>)> {
     let mut app = yard(blocks, on);

@@ -210,6 +210,7 @@ pub(super) fn add(app: &mut App) {
     if !app.is_plugin_added::<SfTravelPlugin>() {
         app.add_plugins(SfTravelPlugin);
     }
+    super::script_places::add(app);
     app.add_systems(
         Update,
         (

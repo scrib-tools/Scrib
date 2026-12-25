@@ -260,3 +260,25 @@ fn two_launchers_in_the_air_at_once_never_share_a_token() {
     }
     assert_eq!(ends(&app).len(), 6);
 }
+
+/// A strike needs no flight to find the bodies; each is answered once, a cleared one too.
+#[test]
+fn a_field_strikes_fighters_and_the_hosts_bodies_on_its_tick() {
+    use sf_combat::field::{Field, Strike};
+    #[derive(Resource, Default)]
+    struct Out(Vec<FieldStruck>);
+    let mut app = app();
+    app.init_resource::<Out>().add_systems(FixedUpdate, (|mut m: MessageReader<FieldStruck>, mut out: ResMut<Out>| out.0.extend(m.read().cloned())).after(CombatSystems::Delivery));
+    let other = app.world_mut().spawn_empty().id();
+    app.insert_resource(mover(other, 3.0));
+    app.update();
+    let strike = Strike { field: Field::Beam { length_m: 9.0, radius_m: 0.2 }, from: WorldPos::ORIGIN.offset(Vec3::Y * 1.2), dir: Vec3::Z, grow_m: 0.0, owner: CASTER, spares_owner: true };
+    app.world_mut().write_message(StrikeField { token: 4, strike });
+    (0..5).for_each(|_| app.update());
+    app.world_mut().write_message(StrikeField { token: 5, strike });
+    app.world_mut().write_message(ClearProjectiles);
+    (0..5).for_each(|_| app.update());
+    let out = &app.world().resource::<Out>().0;
+    let got: Vec<(u64, bool, Vec<Entity>)> = out.iter().map(|f| (f.token, f.went.is_some(), f.reached.iter().map(|r| r.entity).collect())).collect();
+    assert_eq!(got, [(4, true, vec![other]), (5, false, vec![])]);
+}

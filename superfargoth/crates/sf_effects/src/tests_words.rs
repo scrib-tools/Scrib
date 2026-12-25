@@ -66,7 +66,7 @@ fn the_four_spells_have_the_numbers_and_costs_of_their_words() {
     let (t, issues) = built(&[CONTENT], &Limits::default());
     assert_eq!((issues, t.sources.len()), (vec![], 5));
     let dart = source(&t, "ember_dart");
-    assert_eq!((dart.cost, dart.casting, dart.travel.clone()), (Some(9.0), Some(Casting::Instant), Some("spell_bolt".into())));
+    assert_eq!((dart.cost, dart.casting, dart.travel.clone()), (Some(9.0), Some(Casting::Instant), Some(Shape::Bolt("spell_bolt".into()))));
     assert_eq!((dart.effects[0].range, dart.effects[0].magnitude), (Range::Target, (8.0, 12.0)));
     // The second `stronger` acts with 0.7 of its half, at full price.
     let great = source(&t, "great_ember");
@@ -276,4 +276,30 @@ fn a_spell_goes_whole_when_the_game_has_one_of_its_names() {
     let whole = "sf.effects.spell `ember_ward`: the game has one of this name; give this one another id (wards.mod)";
     assert_eq!(refused("", "ember_ward"), (vec![whole.to_owned()], 2, false));
     assert_eq!(refused("lab_burn", "").0, ["sf.effects.effect `lab_burn`: the game has one of this name; give this one another id (wards.mod)"]);
+}
+
+/// The shapes that strike at once reach the source whole; one that strikes nobody, or is no cone, is refused by name.
+#[test]
+fn a_shape_that_strikes_at_once_is_carried_to_the_source_and_checked() {
+    let word = |shape: &str| format!(r#"define(kind: "sf.effects.word", id: "wave", value: (word: Travels(shape: {shape})))"#);
+    let spell = r#"define(kind: "sf.effects.spell", id: "x", value: (words: ["wave", "flame", "wide"]))"#;
+    for (text, shape) in [
+        ("Around(radius_m: 4.0)", Shape::Around { radius_m: 4.0 }),
+        ("Cone(angle_deg: 60.0, length_m: 5.0)", Shape::Cone { angle_deg: 60.0, length_m: 5.0 }),
+        ("Beam(length_m: 12.0, radius_m: 0.2)", Shape::Beam { length_m: 12.0, radius_m: 0.2 }),
+        ("AtPoint(range_m: 20.0, radius_m: 2.0)", Shape::AtPoint { range_m: 20.0, radius_m: 2.0 }),
+    ] {
+        let (t, issues) = built(&[CONTENT, &format!("[{}, {spell}]", word(text))], &Limits::default());
+        let x = source(&t, "x");
+        assert_eq!((issues, &x.travel, x.effects[0].range, x.effects[0].area), (vec![], &Some(shape), Range::Target, 3.0));
+    }
+    for (text, wrong) in [
+        ("Around(radius_m: 0.0)", "shape: radius_m"),
+        ("Cone(angle_deg: 270.0, length_m: 5.0)", "shape: angle_deg: must be 180 or less"),
+        ("Beam(length_m: 12.0, radius_m: -1.0)", "shape: radius_m"),
+        ("AtPoint(range_m: 0.0, radius_m: 2.0)", "shape: range_m"),
+    ] {
+        let said = issue(&word(text));
+        assert!(said.contains(wrong), "{said}");
+    }
 }
