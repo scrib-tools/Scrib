@@ -13,6 +13,9 @@
         // How often the guard looks again after it lifted something.
         lifts: 20,
     ),
+    // A garment made for another body: each limb's cloth becomes at least and at most `size` times as wide and long; joints nearer than `short`
+    // to each other do not say where a limb points (m); faces that meet at more than `crease` degrees keep a hard edge.
+    lay: (size: (0.4, 2.5), short: 0.05, crease: 50.0),
     garments: [
         (name: "shirt", layer: 100, look: (color: (0.20, 0.27, 0.32), roughness: 0.9),
             shell: (over: ["torso", "left_arm", "right_arm"], off: 0.012)),
@@ -22,7 +25,13 @@
             shell: (over: ["left_leg", "left_foot", "right_leg", "right_foot"], off: 0.018, between: Some((-0.1, 0.51)))),
         (name: "cuirass", layer: 150, look: (color: (0.40, 0.39, 0.37), roughness: 0.35),
             shell: (over: ["torso"], off: 0.030, plate: true)),
-        (name: "hair", layer: 60, look: (color: (0.05, 0.03, 0.02), roughness: 0.6, light: Some("hair")),
+        // A helmet names in `flattens` the kinds of things that give way under it: they show only where they hang out.
+        (name: "helmet", layer: 160, flattens: ["hair"], look: (color: (0.40, 0.39, 0.37), roughness: 0.35),
+            shell: (over: ["scalp"], off: 0.012, between: Some((1.58, 2.0)), plate: true)),
+        // `within`: only what lies in one of these boxes, here the crown and the back of the neck.
+        (name: "long_hair", kind: "hair", layer: 60, look: (color: (0.16, 0.08, 0.03), roughness: 0.6, light: Some("hair")),
+            shell: (over: ["scalp", "nape"], off: 0.018, within: [((-1.0, 1.58, -1.0), (1.0, 2.0, 1.0)), ((-1.0, 1.45, -1.0), (1.0, 1.62, 0.02))])),
+        (name: "hair", kind: "hair", layer: 60, look: (color: (0.05, 0.03, 0.02), roughness: 0.6, light: Some("hair")),
             shell: (over: ["scalp"], off: 0.015, between: Some((1.58, 2.0)))),
     ],
 )

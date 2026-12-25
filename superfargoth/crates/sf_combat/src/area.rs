@@ -46,18 +46,24 @@ pub struct Reach {
 /// stands between the burst and that point.
 #[must_use]
 pub fn reach(centre: WorldPos, radius: f32, targets: &[Target], except: Option<CharacterId>, max: usize, mut sees: impl FnMut(WorldPos) -> bool) -> Vec<Reach> {
-    let mut near: Vec<Reach> = targets
+    let near = targets
         .iter()
         .enumerate()
         .filter(|(_, t)| !t.evading && Some(t.id) != except)
         .map(|(index, t)| Reach { index, distance: t.hurt.gap(centre.delta_f32(t.feet), t.yaw, Vec3::ZERO, Vec3::ZERO, 0.0).max(0.0) })
         .filter(|r| r.distance <= radius)
-        .collect();
-    near.sort_by(|a, b| a.distance.total_cmp(&b.distance).then(targets[a.index].id.cmp(&targets[b.index].id)));
+        .map(|r| (r.distance, r));
+    nearest(near.collect(), targets, max, &mut sees)
+}
+
+/// Of `near`, each with how far off it is: the `max` nearest that are seen, by id.
+pub(crate) fn nearest(mut near: Vec<(f32, Reach)>, targets: &[Target], max: usize, mut sees: impl FnMut(WorldPos) -> bool) -> Vec<Reach> {
+    near.sort_by(|a, b| a.0.total_cmp(&b.0).then(targets[a.1.index].id.cmp(&targets[b.1.index].id)));
     near.truncate(max);
+    let mut near: Vec<Reach> = near.into_iter().map(|(_, r)| r).collect();
     near.retain(|r| {
         let t = &targets[r.index];
-        sees(centre.offset(t.hurt.core(centre.delta_f32(t.feet), t.yaw)))
+        sees(t.feet.offset(t.hurt.core(Vec3::ZERO, t.yaw)))
     });
     near.sort_by_key(|r| targets[r.index].id);
     near
