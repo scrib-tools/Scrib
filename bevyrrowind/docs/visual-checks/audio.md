@@ -33,6 +33,14 @@ synthetic and app tests cover selection, timing and routing (`mw_audio` voice te
   character (a hybrid); research and pick in `audio` spec before changing.
 - Status: known bug (owner pass 2026-10-30).
 
+### AU-11: Locks and chests are heard (`scene level-break-in`, with `--sound`)
+- Kind: test level. F11 drops you under the camera. The chest in the back room is locked: use it, then pick it, then open it. Panel (Insert), section
+  "Locks": "Locks and chests are heard" on / off.
+- Asks: does the locked chest rattle; do a failed and a successful try sound different; does the chest open with a sound, from where it stands?
+- Log: `audio: locked on com_chest_01`, `audio: lock.opened on ...`, `audio: opened on ...`; `sf.audio.event names sounds that are not there` if one is missing.
+- Reach: `break_in_tests` (lock, pick, switch, panel), `mw_audio_bevy` `events_tests` (what plays when, where). Not checked: the sounds.
+- Status: awaiting owner.
+
 ### AU-10: Feet sound by the ground (`scene level-step-sounds`, with `--sound`)
 - Kind: test level. Soft ground with strips to walk on: wood on the left, stone and metal on the right; at their end blocks of 0.5, 1.5 and 3 m to
   jump from. Panel (Insert): on / off, how loud, how far. In the game: console `audio.step.enabled true`, then walk into water and swim.
