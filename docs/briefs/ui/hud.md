@@ -17,6 +17,14 @@
 - "A spoken line or notice still stays on top of repair, level up and death" (`UI-PASS.md`, third round) was seen in 60d4a2588, which did not have the subtitle's half yet
   (f7892d4b9 came after it). From there on no subtitle shows over a full screen. A **notice** still does, at the lower middle, on purpose: "Your game was saved" has to be read.
 
+- **A subtitle no longer lies on the list of verbs** (hold the use key while somebody speaks, small window or large text): it goes above the prompt when it would reach
+  into it (`ClearOfToasts`, `sf_ui_bevy/src/notify.rs`); with room it stays low.
+- **Notices and subtitles take the theme's colours** (`hud.css`): plate `--mw-panel`, text as everywhere. `fade_lines` fades whatever colour a sheet gave (before, the code's own
+  brown plate won every frame).
+- A part a mod adds has the shadow and the colour of the others. The question's dim is the shared token.
+- The message box had no focus only in the pictures: the demo lacked its screen record; the game has it.
+- HUD layout: a name higher than its box is no longer squeezed.
+
 To try: pick something up (upper left), be greeted (lower middle), open the bag or the pause menu during a greeting (the line goes), hold the use key on
 something with several verbs, open the HUD layout (Messages, Subtitles, Boss health each have a place).
 
@@ -24,15 +32,14 @@ something with several verbs, open the HUD layout (Messages, Subtitles, Boss hea
 1. Step 2 of `UI-PASS.md` (how other games do it): the pages could not be opened from the cloud session (network), so nothing is claimed. Places are decided from
    `ui-style.md` and the pictures (decided by the agents, owner to confirm).
 2. The compass is letters only; a strip or a needle would be a new design.
-3. `notify.rs` writes the colours of a line every frame (its fade): a sheet cannot colour it, `NotifyColors` wins.
-4. HUD layout: with a corner part picked at the bottom, its panel stands at the top and at 150 % interface size covers part of the upper corners; a part there is
-   picked with the tab keys. In the demo the name "Toasts" is 4 px higher than its box (there without the game's `sample` size).
-5. The picture `message box` / `keys` shows no focus: not looked into whether only the demo lacks it.
-6. A part a mod adds (`.sf-hud-part`, "Lantern" in the picture) has no shadow and stands at 2.5 %, not 6 %.
-7. Boss health at the top was not drawn: the demo has no enemy bars.
-
-8. The words on a journey: seen by nobody. A black that ends just after the second shows them for a moment; if that flickers, raise the tunable.
+3. HUD layout: with a corner part picked at the bottom, its panel stands at the top and at 150 % interface size covers part of the upper corners; a part there is
+   picked with the tab keys.
+4. A part a mod adds without an offset stands at the layout's own margin (2.5 %), not at 6 %: that margin is what every saved arrangement counts from, so it stays.
+5. Boss health at the top was not drawn: the demo has no enemy bars.
+6. The words on a journey: seen by nobody. A black that ends just after the second shows them for a moment; if that flickers, raise the tunable.
+7. A very long subtitle runs over 88 % of the width, wider than the 640 px of running text: narrower, two long ones at the largest text no longer fit.
+8. A subtitle that went above the prompt stays there until no line is up, also when the list closes: a line being read never drops.
 
 ## State
-2026-12-25, 07:35 (Bangkok), merged with `claude/ui`. Tests by name: fade and reveal gate (21), HUD (14), loading (13), teardown (2); clippy of `sf_world`, `sf_world_bevy`, `mw_player_bevy`, `mw_exterior_bevy`.
-Not run: the whole suites, CI, the game. Next, if somebody goes on: "Not done" 5, 6, 3, then the two faults of `pictures.md` for `tools`.
+2026-12-25, 08:30 (Bangkok), merged with `claude/ui`. Ran: all `sf_ui_bevy` tests, `sf_ui_screens` tests `hud`, `sizes`, `idle`, the quiet theme's tests in `mw_boot_bevy`,
+clippy of both `sf_ui` crates, the censuses. Seen as pictures on llvmpipe: HUD, HUD layout, message box, loading screen. Not run: the whole suites, CI, the game.
