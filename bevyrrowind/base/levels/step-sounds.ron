@@ -1,3 +1,4 @@
+// spec: superfargoth/docs/specs/step-sounds.md
 // Synthetic test level (docs/specs/test-levels.md): feet on four grounds and off a height (superfargoth step-sounds.md; visual check
 // AU-10). Meters, y up, x east, z south; spawn yaw in degrees, 0 faces -z. Strips 3 m wide run north, blocks to jump from stand at their end.
 (
