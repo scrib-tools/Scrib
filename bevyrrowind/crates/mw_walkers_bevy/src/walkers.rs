@@ -1272,6 +1272,9 @@ pub fn add_body_tunables(app: &mut App) {
     let _ = app.add_tunable(&BODY_LEAN_SCALE).bind_resource(|b: &mut AnimBody, v| b.0.lean_scale = v);
 }
 
+/// The switches a graph file may name (`anim.gait.new_loops`; bound by `SfAnimPlugin`), for the game catalog.
+pub const SWITCH_TUNABLES: &[&dyn AnyDef] = sf_anim_bevy::SWITCH_TUNABLES;
+
 /// The tunables of [`add_join_tunables`].
 pub const JOIN_TUNABLES: &[&dyn AnyDef] = sf_anim_bevy::JOIN_TUNABLES;
 

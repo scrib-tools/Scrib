@@ -43,7 +43,7 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
   the code's side (parameters, slots, states it looks at) is `mw_graphs/src/names.rs`; `upper` and `full` slots; torch arm layer; above both slots, 24 attack accent `Additive` nodes (`upper` mask, one-frame `<G>@<s>.antic|.over` key poses, params `accent.<group>.<section>.*`, default 0; AN34b, driven by `mw_player_bevy` from the playing Morrowind section clip).
   Op stack order: `SpeedMatch` (0.5-2.2, `rate_share` 0.5, `gate speed_match`), `StrideWarp` (max 1.2, `gate
   stride_warp`), `BodySway` (the lean, 0.5 degrees per m/s², max 5, `gate on_ground`; counts only with `anim.body.lean` on, the default), `FootPlacement` (unplant 20 deg, `gate on_ground`; `keep_length` 1, `stretch` 0.5, `land` 0.3, `rise_halflife` 0.3 count only with `anim.body.hips` on, the default), `Lean` (grade up 0.3, max 0.15 rad, rise with speed 0.2-1.2 m/s (none standing); trunk chest .45, upperChest .4, neck
-  .15, then `counter` head .9 and upper arms .85 turned back toward their pre-lean pose, `GRAPH_FORMAT` 12 then, 22 today (`compiled.rs`); `gate lean`), `LookAt`, `FullBodyIk` (hands onto `hand_l`/`hand_r`, weights
+  .15, then `counter` head .9 and upper arms .85 turned back toward their pre-lean pose, `GRAPH_FORMAT` 12 then, 24 today (`compiled.rs`); `gate lean`), `LookAt`, `FullBodyIk` (hands onto `hand_l`/`hand_r`, weights
   `hand_body_l`/`_r`, feet pinned, A0; an object use's host raises them past the arm's reach, 2026-12-07), `HandIk` x2,
   then `HitReact` and `SpringBones` (not in first person).
 - **Gait set** (A3, 2026-11-12; nodes `walk.none.gait`... of the graph file): humanoid free
@@ -56,6 +56,11 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
   Without the library the slots drop and the Morrowind sets play; weapon stances, sneak and swim keep them.
   **Since 2026-12-09 (owner) the shipped graph plays Morrowind's walk and run there too**: the cases `none` and `spell` name the
   `directional` nodes, so the `.gait` nodes above are in the file but unused. The idle and turns in place stay generated. Tests: `mw_graphs/tests/it/gait_set.rs`; A1 tables `slope_walk player_gaits` (`A1_CLASSIC=1`: Morrowind).
+- **New gait set behind a switch** (BG-38, 2026-12-25; off): `walk`/`run` `.none` and `.spell` play through a `.set` state machine:
+  Morrowind's directional node, or `gait.new` (slots `loco.new.<gait>.cycle`, Kimodo loco3, cooked `symmetric` with their own
+  `foot_lock_rule`) while the parameter `new_loops` is on and nothing is locked on; 0.2 s inertialized, the step's phase not matched.
+  Nobody sends `new_loops`: a `Bool` parameter with `switch: Some("<tunable>")` follows that tunable on every character
+  (`sf_anim_bevy/src/param_switch.rs`: on a tunable's change, and as an `Animator` is inserted; `rebind` carries it over).
 - **Hub idle** (BG-192, 2026-12-03; node `idle.none` of the graph file): the humanoid's unarmed idle plays `loco.stand.cycle` (a Kimodo loop on the `stand.idle` hub, cooked
   `in_place`), and fidget n (`idle_variant` + `fidget`, fired by greetings, and by the AI wander under Classic, on a body without `life.*` clips or with a torch in the hand: `interaction.md` "Everyday gestures") plays slot `idle.fidget.<n>`,
   a generated action on the same hub, so every standing action joins the idle with no stance change. Free-standing
