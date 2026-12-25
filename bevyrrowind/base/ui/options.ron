@@ -9,7 +9,7 @@
   // The themes are the `ui.theme` records of the game and its mods (`records/ui_themes.ron`); the default as in `records/tunables.ron`.
   define(kind: "ui.setting", id: "ui.theme.active", value: (
     label: "set-theme", description: "set-theme-desc", page: "interface", group: "menu",
-    kind: Choice(default: "quiet", options_from: "ui.themes"),
+    kind: Choice(default: "golden", options_from: "ui.themes"),
   )),
   define(kind: "ui.setting", id: "ui.size.text", value: (
     label: "set-text-size", description: "set-text-size-desc", page: "interface", group: "text",

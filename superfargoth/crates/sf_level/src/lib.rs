@@ -493,6 +493,9 @@ pub struct Object {
     /// What its collider or its body is made of, a word of the host's records ("stone", or any other); `None`: the host's default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub surface: Option<String>,
+    /// What it is to the host's rules (made of wood, ground that is wet): open words, dots from wide to narrow; none: nothing.
+    #[serde(default)]
+    pub tags: Vec<String>,
     /// A prop: a dynamic body of this mass (kg) instead of a static
     /// collider (boxes only).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -532,6 +535,11 @@ impl Object {
         let empty = self.surface.as_ref().is_some_and(|s| s.trim().is_empty());
         let nowhere = self.surface.is_some() && !self.collide && self.dynamic.is_none();
         [(empty, "empty surface"), (nowhere, "a surface needs a collider")].into_iter().filter_map(|(wrong, what)| wrong.then_some(what))
+    }
+
+    /// What is wrong with `tags`.
+    fn tag_problems(&self) -> impl Iterator<Item = &'static str> {
+        self.tags.iter().filter(|t| t.trim().is_empty()).map(|_| "empty tag")
     }
 
     /// What is wrong with `held` (its holder: [`Level::problems`]).
@@ -642,6 +650,8 @@ pub enum Material {
     Blue,
     Red,
     Purple,
+    /// Polished metal, without the grid: it shows the light and the reflections of what stands around.
+    Metal,
 }
 
 impl Material {
@@ -658,7 +668,20 @@ impl Material {
             Self::Blue => [0.22, 0.42, 0.80],
             Self::Red => [0.75, 0.18, 0.16],
             Self::Purple => [0.52, 0.30, 0.70],
+            Self::Metal => [0.92, 0.92, 0.90],
         }
+    }
+
+    /// Whether it is bare metal.
+    #[must_use]
+    pub fn is_metal(self) -> bool {
+        matches!(self, Self::Metal)
+    }
+
+    /// How rough it is (perceptual, `[0, 1]`).
+    #[must_use]
+    pub fn roughness(self) -> f32 {
+        if self.is_metal() { 0.08 } else { 0.85 }
     }
 }
 
@@ -731,7 +754,7 @@ impl Level {
             if let Some(p) = o.shape.problem() {
                 out.push(format!("object {label}: {p}"));
             }
-            out.extend(o.surface_problems().chain(o.held_problems()).map(|p| format!("object {label}: {p}")));
+            out.extend(o.surface_problems().chain(o.tag_problems()).chain(o.held_problems()).map(|p| format!("object {label}: {p}")));
             if let Some(by) = o.held.as_ref().and_then(|h| h.by.as_ref())
                 && !self.actors.iter().any(|a| a.spawn.eq_ignore_ascii_case(by))
             {

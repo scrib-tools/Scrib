@@ -3,6 +3,8 @@
 // `bevyrrowind scene --list` lists them. Fields:
 //   name, cell (view's cell: interior name, exterior name or grid "x,y"),
 //   or level instead of cell (a synthetic test level, levels/<name>.ron; camera may name one of its cameras),
+//   spec (a level's: the spec of what it shows, "superfargoth/docs/specs/<feature>.md", or "none (<reason>)"; a new
+//   level without one fails tools/design-census.mjs),
 //   camera ("ex,ey,ez,tx,ty,tz" meters; "+h" = h above ground, exteriors),
 //   hour (exteriors; the clock starts paused), flags (more view flags),
 //   build (cargo features the exe needs), description, look_for, checks (visual-checks.md ids),
@@ -1175,6 +1177,15 @@
             checks: ["CB-WORDS"],
         ),
         (
+            name: "level-world-reacts",
+            level: "world-reacts",
+            hour: 14.0,
+            description: "Greybox for magic that changes the world: six wooden crates in a row, a stone block, a puddle, a dummy on the left and one on the right who comes at the player when the panel says so; the player knows a fire, a water and a frost bolt (cameras: row, side; X cast, Tab view, Insert kit panel: switch, weather, start over)",
+            look_for: "Ember Dart lights a crate and about 3 s later the next one catches; Water Dart puts a crate out and it stays wet, so the fire stops there; Frost Dart on the floor makes a slippery patch and on somebody makes them slow; who burns stops burning in the puddle; rain puts all out",
+            flags: ["--weather", "clear", "--set", "magic.bolt.enabled=true", "--set", "magic.words.enabled=true", "--set", "magic.world.enabled=true", "--set", "fx.enabled=true", "--set", "fx.spells.enabled=true", "--set", "mw.combat.sparring.enabled=false"],
+            checks: ["CB-REACTS"],
+        ),
+        (
             name: "level-archery",
             level: "archery",
             hour: 12.0,
@@ -1216,7 +1227,7 @@
             hour: 19.0,
             description: "Greybox for the particle effects at dusk: every loaded effect on a stand with its name, played again every 2.5 s, trails on a circle (cameras: front, left, middle, right; Insert kit panel: on / off, amount, limits)",
             look_for: "every stand shows its effect again and again; trails go round, end and start again; nothing pops, flickers or glares",
-            flags: ["--weather", "clear", "--set", "fx.enabled=true"],
+            flags: ["--weather", "clear", "--set", "fx.enabled=true", "--set", "fx.max_instances=128"],
             checks: ["FX-1"],
         ),
         (
@@ -1266,6 +1277,24 @@
             checks: ["HAZE-1"],
         ),
         (
+            name: "level-env-clouds",
+            level: "env-clouds",
+            hour: 13.0,
+            description: "Clouds in the sky's light and reflections: a metal block and pillar, white and dark blocks and still water under a cloudy sky (cameras: metal, water, white; Insert kit panel: on / off, sharpness, samples, flat light)",
+            look_for: "with the switch on, metal and water mirror the clouds overhead; off, they mirror a clear blue sky; no flicker, no edges of a cube",
+            flags: ["--weather", "cloudy", "--set", "sky.clouds.env.enabled=true"],
+            checks: ["ENV-CLOUDS-1"],
+        ),
+        (
+            name: "level-sun-glare",
+            level: "sun-glare",
+            hour: 19.0,
+            description: "Greybox for the sun's glare in the evening: a low sun behind a bare tree, on a roof's ridge, between pillars, behind a wall (cameras: tree, roof, pillars, wall; Insert kit panel: on / off, strength, reach, time to follow)",
+            look_for: "light spills over the trunk, twigs and ridge near the sun and fades away from it; walking past the pillars it comes and goes softly; nothing over the wall that hides the sun",
+            flags: ["--weather", "clear", "--set", "sky.sun_glare.enabled=true"],
+            checks: ["GLARE-1"],
+        ),
+        (
             name: "level-wildlife",
             level: "wildlife",
             hour: 10.0,
@@ -1277,6 +1306,7 @@
         (
             name: "level-inventory",
             level: "inventory",
+            spec: "superfargoth/docs/specs/inventory.md",
             hour: 12.0,
             description: "Greybox room for the inventory: the player in the middle with a stocked pack, items on the floor (camera: room; I / pad Y opens the inventory, Insert kit panel: Add 1,000 items, Move to a tight corner, Fill past capacity)",
             look_for: "I opens the Carry view over the dimmed room: category icons and the sort order on top, a grid of icons with counts, the focused item on the right (picture, name, one number and its difference, one line), verbs, load and gold at the bottom; 1,000 items only make it scroll",
