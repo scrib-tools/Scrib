@@ -23,7 +23,9 @@ Researched: spec `superfargoth/docs/specs/ships.md`, page `docs/reviews/sheet-sh
   Not run: the whole suites of `sf_water`, `sf_buoyancy_bevy`, `sf_level` and the sample, `cargo deny`, `cargo hakari` (`sf_ship_bevy` got the dependency `sf_controller`), CI.
 
 - Row `ship-crew`: `stations` in the level file, `sf_ship_bevy::crew`, and four kinds of use in the sample's `records/objects.ron`. One more place needs an entry in the level
-  file. Tests, Linux, 25 December: @@TESTS@@
+  file. Tests, Linux, 25 December: `sf_ship` 9, `sf_ship_bevy` 10, the sample by module on the merge (`ship`, `use_objects`, `host`, `items`, `making`, `search`) 32: a player finds each place by its
+  prompt, works it with the keys, and the ship sails over 10 m in 15 s. Clippy of the three crates. Not run: the sample's other tests, `sf_level`, all `mw_*` (none changed), `cargo deny`,
+  `cargo hakari` (`sf_ship_bevy` got `sf_action_bevy`, `sf_interaction_bevy`, `sf_records`, `log`), CI. Nobody has seen it.
 
 ## Known, not done
 - The prompt does not say which way to push, and no picture on the screen shows how far the sail is down or the anchor up: one sees it on the sail and the turning gear.

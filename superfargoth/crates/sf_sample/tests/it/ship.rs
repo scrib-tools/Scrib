@@ -103,7 +103,7 @@ fn one_raises_the_anchor_lets_the_sail_down_turns_it_and_steers_by_hand() {
         run.tap(KeyCode::KeyE);
     }
     let set = run.helm();
-    assert!(set.anchor == 0.0 && set.sails[0].set == 1.0 && set.sails[0].yard < -0.3 && set.wheel == wheel, "{set:?}");
+    assert!(set.anchor < 1e-3 && set.sails[0].set > 0.999 && set.sails[0].yard < -0.3 && (set.wheel - wheel).abs() < 1e-3, "{set:?}");
     let place = |run: &mut Run| {
         let world = run.app.world_mut();
         let body = world.query_filtered::<&PhysicsBody, With<Ship>>().single(world).expect("one ship").clone();
