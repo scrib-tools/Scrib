@@ -100,6 +100,7 @@ use bevy_transform::TransformSystems;
 
 pub use sf_sky;
 use sf_calendar::CalendarView;
+use sf_render_order_bevy::SkyIrradiance;
 use sf_sky::{MediumScales, RenderPath, SkyClock, SkyLight, SkySettings, SkyState, Weather};
 use sf_tunables::{AnyDef, Def, Group, Net, Scope, Source, Unit, def};
 use sf_tunables_bevy::TunablesAppExt;
@@ -425,6 +426,7 @@ impl Plugin for SkyPlugin {
             .init_resource::<WeatherState>()
             .init_resource::<SkyRenderOptions>()
             .init_resource::<CurrentSky>()
+            .init_resource::<SkyIrradiance>()
             .init_resource::<ActiveRenderPath>()
             .init_resource::<MediumState>()
             .init_resource::<MediumStats>()
@@ -944,7 +946,7 @@ type GateInputs<'w> = (
 
 #[expect(clippy::float_cmp, reason = "exact: only skips redundant writes")]
 fn apply_lights(
-    (sky, path): (Res<CurrentSky>, Res<ActiveRenderPath>),
+    (sky, path, mut irradiance): (Res<CurrentSky>, Res<ActiveRenderPath>, ResMut<SkyIrradiance>),
     sky_cameras: Query<(), With<SkyCamera>>,
     (gating, occlusion, options, time, mut stats): GateInputs,
     (stepping, mut held): (Res<SunDirectionStepping>, Local<sun_step::HeldDirections>),
@@ -953,6 +955,7 @@ fn apply_lights(
     mut commands: Commands,
 ) {
     let active = !sky_cameras.is_empty();
+    irradiance.set_if_neq(SkyIrradiance(active.then(|| sky.0.sky_irradiance())));
     // Solari's directional lights ignore the atmosphere: give them the
     // transmitted light (and no shadow maps: ray tracing replaces them).
     let raster = path.0 == RenderPath::Raster;
