@@ -30,7 +30,7 @@ the bar with its number beside it, rows without frames, red and green by class. 
 
 **Known limits:** Save loses comments in a profile; the game reads the content twice; a content list with another profile name reads "missing" in every part; after a mod is switched every part is "to check". Mods without `mod.toml`: packed files (zip, 7z, rar) are not opened; numbered packages ("00 Core") come in as one mod a folder; their archives are read whole for each bake's check; a folder that grows from one plugin to several needs Save once.
 
-**Merge:** in `claude/after` since 25 December (`moves.md` has the hash). CI never ran on it. "Walking tiles" is a work of the part `paths`; `my-tunables` is no row of the mods page.
-Checked: @@CHECKED@@
+**Merge:** in `claude/after` since 25 December . CI never ran on it. "Walking tiles" is a work of the part `paths`; `my-tunables` is no row of the mods page.
+Checked: workspace clippy and the censuses on the merge; whole unit tests of `sf_ui_screens` (469), `mw_boot_bevy` (78), `sf_ui`, `sf_bake`, `sf_mods`, `mw_devtools_bevy`, `sf_sample` one merge earlier, the named ones again after it with `mw_mods` whole (30). Not run: the binary's own tests (`cargo test -p bevyrrowind --bin bevyrrowind setup`), hakari, deny.
 
 **Lines for the shared files:** `visual-checks.md`: `UI-START | awaiting owner | [player-ui](visual-checks/player-ui.md) | Start page: six states on the panel; example start_page (2026-12-24)` and `UI-START-GAME | awaiting owner | [player-ui](visual-checks/player-ui.md) | Start page before the real game; bevyrrowind --setup page (2026-12-24)`. CHANGELOG: "Start page: Play, the preparation's parts and the mods on one screen (`sf_ui_screens` `StartPage`), in the game with `--setup page` or `ui.setup.start_page`, off as shipped."
