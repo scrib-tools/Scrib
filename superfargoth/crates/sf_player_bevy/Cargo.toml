@@ -16,7 +16,10 @@ bevy_ecs = { workspace = true, features = ["std"] }
 bevy_enhanced_input.workspace = true
 bevy_math = { workspace = true, features = ["std"] }
 bevy_time = { workspace = true, features = ["std"] }
+# `regrid` writes the drawn body.
+bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
 bevy_window = { workspace = true, features = ["std"] }
+big_space.workspace = true
 sf_action.workspace = true
 sf_action_bevy.workspace = true
 sf_camera.workspace = true
@@ -35,7 +38,6 @@ workspace-hack.workspace = true
 
 [dev-dependencies]
 bevy_input = { workspace = true, features = ["std", "bevy_reflect", "keyboard", "mouse", "gamepad"] }
-bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
 
 [lints]
 workspace = true
