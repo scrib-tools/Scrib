@@ -11,25 +11,22 @@ buttons and names each control in view that never gets the focus. Green: nothing
 What the cross does not touch has another button, listed in `OTHER_WAY` (tabs by the shoulders, minus and plus by left and right, the trade's offer by a click
 of the right stick; that list was read from the code, not pressed by this test). About 50 s, four threads. It never presses A, so what opens behind a control is not walked.
 
+## Typing a name with a pad (25 December, second run)
+
+**For the owner:** scene `level-spellmaking`, switch "Type with the controller" on its panel (on there, off in the game: `ui.typing.enabled`). Talk to the mage,
+Spellmaking, go to the name with the controller, press A: a keyboard comes up. The page with the three ways: `docs/reviews/sheet-pad-typing-2026-12-25.html`,
+two questions, **not answered yet**. Spec: `superfargoth/docs/specs/pad-typing.md`. Works in every screen with a text field: creation, spell making, crafting.
+
 ## Left
-1. **A name cannot be typed with a pad.** The fields of character creation, spell making and crafting (`EditableText`) take a
-   keyboard only; `superfargoth/docs/specs/ui.md` "Input" asks for an on-screen keyboard and default names, nothing is built. By `COMMON.md` 12: page and
-   spec first. **The page is not made, the spec is not written, no code.** Research so far, sources opened on 25 December:
-   - batocera's EmulationStation (`es-core/src/guis/GuiTextEditPopupKeyboard.cpp` at 1554c079): a grid of letters, layouts per language in code;
-     left shoulder deletes, right shoulder is a space, Y shifts, X empties the field, Start accepts, Back leaves.
-   - Kodi (`system/keyboardlayouts/english.xml` at 62e93e67): layouts are files, rows of letters per state (plain, shift, symbol, both), so one more
-     language needs a file. The model to follow for "content is a file".
-   - OpenMW (`apps/openmw/mwgui/textinput.cpp` at 6b464b5f): on a pad only A for OK; no letters.
-   - Not opened, blocked from the cloud: Valve's Steam Deck rules, Microsoft's accessibility guidelines, any shipped RPG. Open them on the laptop.
-   - Where it hooks in: `sf_ui_bevy/src/router.rs` `act`, Confirm on a focused `EditableText` while `InputMode` is a pad; a Modal screen over the field, whose
-     value the screens already read back (`Changed<EditableText>`).
+1. **After the owner's answer:** switch it on in the game; if they want the order of letters in Options, a row that names `ui.typing.keys` (the way of
+   `ui.dialogue.layout`: `sf_ui_screens/src/talk_layout.rs` `offer`). The sample has no `sf.typing` record yet. The keyboard is not in the table of text sizes
+   (`sf_ui_screens/src/demo/sizes.rs`) nor in `STOCK`: nobody has checked that nothing is cut at 150 %. No theme styles `sf-type-*` by itself.
 2. `STOCK` lacks the creation's windows (`chargen_windows.rs`) and the list screen (magic): add them. Nothing checks that a new `ui.screen` record has a
    row there.
 3. BG-46's live check with a real pad: the owner's.
 
-**What ran:** `sf_ui_screens` `tests_pad` (3) on the merge with `claude/after`, clippy of `sf_ui_screens` with all targets, content and tunables census. CI, hakari and deny never ran.
+**What ran (second run):** all of `sf_ui_screens` (482, five of them new: `tests_type.rs`), `sf_ui` `typing` (5), named tests of `mw_mods` and `mw_rpg_bevy` (16),
+clippy with all targets of `sf_ui`, `sf_ui_bevy`, `sf_ui_screens`, `mw_mods`, `mw_player_bevy`, `mw_rpg_bevy`, `mw_devtools_bevy`; the four censuses. Not run: the other tests of
+those game crates, `mw_exterior_bevy` `spellmaking_lab_tests` (its scene has one more flag), CI, hakari, deny. Nobody has seen the keyboard on a screen.
 
-**Red in the policy job, not from here:** `node tools/design-census.mjs --check` names level `knockdown-lab` and switch `body.down.enabled`
-(`sf_physics_bevy/src/knockdown.rs`) without a spec: the lane that built them.
-
-MERGED: `claude/after-pad-all`. Next: the page and the spec for typing with a pad (Left, 1).
+MERGED: `claude/after-pad-all`. Next: the owner's answer to the page, then Left, 1.

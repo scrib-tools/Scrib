@@ -4,6 +4,7 @@ Kit(
   sections: [
     ( name: "Spellmaking", rows: [
       Toggle( id: "spellmaking", label: "Spellmaking", tunable: "spellmaking.enabled" ),
+      Toggle( id: "typing", label: "Type with the controller", tunable: "ui.typing.enabled" ),
     ]),
   ],
   checks: [

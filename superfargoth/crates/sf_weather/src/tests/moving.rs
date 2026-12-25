@@ -87,6 +87,27 @@ fn the_same_seed_and_clock_give_the_same_patches() {
     assert_ne!(WeatherState::new(6).patches_between(&b, 0.0, 30.0 * DAY), all, "the seed changes them");
 }
 
+/// Under the middle of a patch the weather has the patch's name, before and after it the land's own.
+#[test]
+fn the_weather_over_a_place_is_called_by_the_patch_that_covers_it() {
+    let (b, r) = island();
+    let s = WeatherState::new(5);
+    let mut named = 0;
+    for e in s.patches_between(&b, 0.0, 60.0 * DAY) {
+        let site = r.site_at(e.target);
+        let over = s.site_under_patches(&b, &site, e.target, e.mid);
+        // One patch alone, whole and right over the place.
+        if site.len() != 1 || over.len() != 2 || over[1].1 < 0.9 {
+            continue;
+        }
+        named += 1;
+        assert_eq!(s.prevailing(&b, &over, e.mid), s.current(&b, e.row, e.mid), "at {} h", e.mid);
+        assert_ne!(s.prevailing(&b, &site, e.mid), s.current(&b, e.row, e.mid), "the land's own weather does not travel");
+    }
+    assert!(named > 3, "{named} patches looked at");
+    assert_eq!(s.prevailing(&b, &[], 12.0), None);
+}
+
 /// The local weather and the map are one sample, under patches too.
 #[test]
 fn the_map_at_the_camera_is_the_current_weather_under_patches() {

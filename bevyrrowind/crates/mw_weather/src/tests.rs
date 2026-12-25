@@ -803,11 +803,11 @@ fn cover_layers_pick_land_textures() {
     let mut db = full;
     MwWeather::build(&db, None).define_into(&mut db, &[]).unwrap();
     let ws = RecordId::new("any worldspace");
-    let [s, a] = active_layers().resolve(&db, &ws);
+    let [s, a, _] = active_layers().resolve(&db, &ws);
     assert_eq!((s, a), (Some(&snow), Some(&ash)));
     let mut db = modded;
     MwWeather::build(&db, None).define_into(&mut db, &[]).unwrap();
-    let [s, a] = active_layers().resolve(&db, &ws);
+    let [s, a, _] = active_layers().resolve(&db, &ws);
     assert_eq!((s.is_none(), a.map(|l| l.albedo_height.as_str())), (true, Some("textures/my_ash_a.dds")));
 }
 
