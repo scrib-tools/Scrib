@@ -31,7 +31,8 @@ Interface (reading, HUD, edges of the picture, menus).
 
 ## Asked of `menu`
 - Done: "Back" is gone from the head of both screens (the line of keys is the mouse's way back; test `a_click_on_the_line_leaves_options_and_key_bindings`).
-- Done: the box of the four questions of these screens is the kit's `sf-question`; the copy in `options.css` is gone.
+- Done: the box of the four questions of these screens is the kit's `sf-question`; the copy in `options.css` is gone. In the old look every `sf-question` is black now: the rows showed through
+  the three of the key bindings (`pictures.md`).
 - `kit::row` with an empty value: the label stands letter under letter (seen in the picture of an options row that only acts). `options.rs` gives the label
   a `flex_basis` and `flex_grow: 1`; the same belongs into the kit (`compose` shows the same fault).
 - The old look (`morrowind`) has no text sizes for `sf-title` and `sf-small`: title, tabs and headings are all the same size there.

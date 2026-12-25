@@ -79,6 +79,7 @@
 }
 
 /* Popups over other parts stay readable: opaque (`MW_DialogNoTransp`) or panel black. */
+.sf-question,
 .sf-dialogue-submenu-panel,
 .sf-main-menu-confirm,
 .sf-options-confirm,
