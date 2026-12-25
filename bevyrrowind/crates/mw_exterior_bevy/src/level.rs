@@ -159,6 +159,9 @@ mod spell_words_tests;
 #[cfg(test)]
 mod world_reacts_tests;
 #[cfg(test)]
+#[path = "level/fire_things_tests.rs"]
+mod fire_things_tests;
+#[cfg(test)]
 mod open_sea_tests;
 
 /// `view level:<name>`.
@@ -428,6 +431,7 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
         app.insert_resource(crate::exterior::LevelSurface);
     }
     app.init_resource::<Surfaces>();
+    sf_level_bevy::broken::add(app);
     app.insert_resource(WorldIndexSource(Arc::new(LevelIndex::new(&setup.worldspace, base, placements))))
         .insert_resource(ActiveLevel(setup))
         .add_systems(PreStartup, interior_environment)
@@ -460,9 +464,12 @@ fn forget_aims(mut aims: ResMut<FocusBodies>) {
 }
 
 /// What only this game reads of an object, on its entity: what it is to the reactions, the lamp shadows', the surface weather's and the held boxes'.
-fn mark(spawned: &mut EntityCommands, object: &sf_level::Object, kind: PlacedAs) {
+fn mark(spawned: &mut EntityCommands, object: &sf_level::Object, kind: PlacedAs, point: Option<&sf_level_bevy::points::Point>) {
     if let Some(reacts) = crate::reacts::of(object, kind) {
         spawned.insert(reacts);
+        if let Some(thing) = crate::reacts::thing(point) {
+            spawned.insert(thing);
+        }
     }
     if kind == PlacedAs::Prop {
         return;
@@ -494,7 +501,7 @@ fn spawn(mut host: LevelHost, level: Res<ActiveLevel>, aims: Option<ResMut<Focus
         if let (Some(point), Some(body)) = (&p.point, p.body) {
             aims.insert(ws, body, FocusBody { placement: point.placement, record: point.def.as_str().to_owned(), fallback: p.name.clone() });
         }
-        mark(&mut host.commands.entity(p.entity), &level.objects[p.index], p.kind);
+        mark(&mut host.commands.entity(p.entity), &level.objects[p.index], p.kind, p.point.as_ref());
         if p.kind != PlacedAs::Prop
             && let Some(id) = p.body
         {

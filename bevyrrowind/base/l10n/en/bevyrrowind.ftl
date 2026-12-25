@@ -444,6 +444,9 @@ use-refused-move-heavy = It is too heavy to move.
 use-refused-move-stuck = It does not move.
 ## The touch lab's objects (records/touch.ron): a name is `object-` and the def's id.
 object-touch-bell = Bell
+object-fire-crate = Crate
+object-fire-pit = Fire pit
+object-fire-lamp = Lamp
 object-touch-ladder = Ladder
 object-touch-supplies = Supply crate
 object-touch-basin = Basin

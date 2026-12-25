@@ -5823,6 +5823,7 @@ dependencies = [
  "sf_audio_bevy",
  "sf_bake",
  "sf_bigworld_bevy",
+ "sf_burning_things_bevy",
  "sf_calendar",
  "sf_camera",
  "sf_camera_bevy",
@@ -6053,6 +6054,7 @@ dependencies = [
  "sf_controller",
  "sf_controller_bevy",
  "sf_coords",
+ "sf_effects",
  "sf_ids",
  "sf_interaction",
  "sf_interaction_bevy",
@@ -8972,6 +8974,31 @@ dependencies = [
  "sf_tunables",
  "sf_tunables_bevy",
  "sf_water",
+ "sf_world",
+ "sf_world_bevy",
+ "workspace-hack",
+]
+
+[[package]]
+name = "sf_burning_things_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "bevy_math",
+ "bevy_time",
+ "bevy_transform",
+ "glam 0.33.12",
+ "sf_controller",
+ "sf_coords",
+ "sf_effects",
+ "sf_effects_bevy",
+ "sf_interaction",
+ "sf_interaction_bevy",
+ "sf_reactions_bevy",
+ "sf_records",
+ "sf_script_bevy",
+ "sf_tunables_bevy",
  "sf_world",
  "sf_world_bevy",
  "workspace-hack",

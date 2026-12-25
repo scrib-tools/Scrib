@@ -207,3 +207,25 @@ fn a_state_that_is_left_out_takes_along_who_leaves_it() {
     assert_eq!(rules, WorldRules::default());
     assert_eq!(issues.len(), 3, "{issues:?}");
 }
+
+#[test]
+fn a_state_wears_its_thing_down_from_its_first_turn_on_and_a_host_can_set_it() {
+    let mut db = RecordDb::new();
+    register_kinds(&mut db).unwrap();
+    let source = db.add_source("test", &[]);
+    let text = r#"[
+      define(kind: "sf.effects.state", id: "rust", value: (tag: "state.rust", harms: Some((amount: 1.0, every_s: 0.5, kind: "rust")), lamp: ["zz.lamp"])),
+      define(kind: "sf.effects.state", id: "bad_a", value: (tag: "state.a", harms: Some((amount: 1.0, every_s: 0.0, kind: "rust")))),
+      define(kind: "sf.effects.state", id: "bad_b", value: (tag: "state.b", spills: Some((tags: [])))),
+    ]"#;
+    assert_eq!(apply_record_file(&mut db, source, text, RecordFormat::Ron).unwrap().errors, []);
+    let (rules, issues) = WorldRules::build(&db, |_| true);
+    assert_eq!(issues.len(), 2, "{issues:?}");
+    let own = [Tag::new("zz.lamp.oil")];
+    let rust = rules.lamp_of(&own).expect("a narrower tag is a lamp too");
+    let mut thing = rules.carrier(&own);
+    assert!(rules.set(&mut thing, rust, true) && !rules.set(&mut thing, rust, true));
+    let due: Vec<bool> = (0..4).map(|_| !rules.tick(&mut thing, 0.25).harms.is_empty()).collect();
+    assert_eq!(due, [false, true, false, true]);
+    assert!(rules.is_busy(&thing) && rules.set(&mut thing, rust, false) && !rules.is_busy(&thing));
+}

@@ -1,32 +1,42 @@
 # `claude/after-hands`: the interaction roadmap to its end (lane hands, 2026-12-25)
 
-**For the owner:** nothing new to try yet from this lane. What is in the build already: scene `level-touch-lab` (lever, gate, button, bell,
-ladder, a crate, a barrel and a pot to break) and `level-world-reacts` (fire, water, frost).
+**For the owner:** scene `level-fire-things`, switch "Things burn, break and light each other" on its panel (`magic.world.enabled`, off in the game).
+Look for: "Set alight" on a crate, it burns, falls apart after about 8 s and lights the next; Water Dart puts out crates and lamps; the lit lamp on the ground,
+broken with the club, sets the crate beside it on fire. Nobody has seen it yet.
 
-**State:** the stages were read from the code, the first missing part is researched and has its spec. **No code written, nothing compiled, no
-test run.** Spec: `superfargoth/docs/specs/fire-and-things.md`.
+**State: see "Checks" below.** Spec: `superfargoth/docs/specs/fire-and-things.md`, slices 1 and 2. CI never ran.
 
-## What the code has (read, not run; "game" = wired there)
+## What was built
+- `sf_burning_things_bevy` (new): `Thing(PlacementId)` ties a carrier (`Reacts`) to a usable object; tags for verbs, wear, `meets`, lamps, spilling.
+- `sf.effects.state`: `harms`, `lamp`, `spills`. `sf.interact.outcome`: `meets`. `sf_reactions_bevy`: messages `Told`, `StatesChanged`, `Worn`.
+  `sf_interaction_bevy`: message `SetLight`. `sf_level_bevy::broken`: a level object that breaks for good is hidden and its body removed.
+- Content only in files: `records/fire_things.ron`, `levels/fire-things*.ron`. One more thing that burns needs a def and an object, no Rust.
+
+## Checks
+CHECKS
+
+## Known gaps
+- A level's broken crate vanishes with its flames: no pieces fly (`DebrisSets` is filled only for the game's `breakables.ron`).
+- "Put out all fires" does not bring back what broke. States are not saved.
+- `after-world-reacts` (items) changes the same `step` and `world_reacts.ron`: one conflict is likely in `anything_to_do`; keep both conditions.
+
+## What the code has (read, not run)
 | Stage | Built, and in the game | Missing |
 |---|---|---|
-| 1 use | sit, lie, lean, doors, containers, verbs as records (`interaction.ron`, `touch.ron`) | nothing found; old looks wait for the owner |
-| 2 hands | carry, drag, throw, furniture moved by the player (`furniture_carry.rs`), breaking and spilling, impacts, noise, bash | thrown things hurt people: built, switch `interact.impact.hurts_people` is off. Whether the sample can carry and break: not checked |
-| 3 light, fire | lamps out and lit (`light.rs`); fire, water, frost on test objects and bodies (`sf_reactions_bevy`, off) | **fire does not touch lamps, breakables or anything used**; real Morrowind things are no carriers; ground does not burn (IN40, IN41) |
-| 4 people | seats, held things, activities as records; slot kind `Workstation` exists as data | no code found that runs a `Workstation` slot; the player's side of a forge or bench (IN42), its queue with a person at work |
-| 5 levers, ladders | levers, buttons, links (`link.rs`, `outcome.rs`), ladders (`ladder.rs`, `ladder_climb.rs`), saved; scene `level-touch-lab` | people climbing ladders: not checked |
+| 1 use | sit, lie, lean, doors, containers, verbs as records | nothing found |
+| 2 hands | carry, drag, throw, furniture, breaking, spilling, noise, bash | thrown things hurt people: built, `interact.impact.hurts_people` is off |
+| 3 light, fire | lamps out and lit; fire, water, frost; usable things burn in the level | Morrowind's own things (slice 3); ground does not burn (IN40, IN41) |
+| 4 people | seats, held things, activities; slot kind `Workstation` as data | nothing runs a `Workstation` slot; forge and bench (IN42) |
+| 5 levers, ladders | levers, buttons, links, ladders, saved; `level-touch-lab` | people climbing ladders: not checked |
 
-`sf_interaction_bevy`'s own `fire.rs` and `rules.rs` have no host and run on nothing. Do not feed them: the spec says what replaces them.
+`sf_interaction_bevy`'s own `fire.rs` and `rules.rs` have no host. Do not feed them.
 
-## Next, in this order
-1. Slices 1 and 2 of the spec (fire, breakables, lamps). The seams, read already: `HostEffects` and `OutcomeData` in `sf_interaction/src/outcome.rs`
-   (built in one place, line 226); `StateData` in `sf_effects/src/world.rs`; `step` in `sf_reactions_bevy/src/lib.rs`; a level's carriers in
-   `mw_exterior_bevy/src/reacts.rs` `of`, called by `mark` in `level.rs`; an object's placement: `sf_level_bevy::points::points` (`Point::index`). Copy the
-   harness of `level/world_reacts_tests.rs`. The new level names this spec, or `tools/design-census.mjs` refuses it.
-2. Slice 3, Morrowind's own things.
-3. The forge: owner's answer of 2026-11-25: people visibly work at it, the player uses the same object for its Morrowind function, no new crafting.
-   It needs its own research and spec first; `opens` of an outcome already opens a screen (`touch/brewing_table`).
-Must be in `claude/after` by 18:30 Bangkok, off in the game. After 17:00 no new slice.
+## Next
+1. Slice 3: a real breakable gets `Reacts` and `Thing` by the material of its class (`breakables.ron`), a lamp by its light def.
+2. The forge: owner, 2026-11-25: people visibly work at it, the player uses the same object for its Morrowind function, no new crafting. Research and spec first.
+
+## Lines to add when merged
+CHANGELOG: "Fire on usable things: what burns breaks, lamps are lit and put out by fire, water and hand, a broken lit lamp sets fire (off; scene `level-fire-things`)."
 
 ## Machine
-The first build stopped for want of `wayland-client`: `apt-get install libwayland-dev libxkbcommon-dev libudev-dev libasound2-dev` first
-(`lamps.md`), then about 12 minutes for the first Bevy build on 4 cores. Read less than this run did: the table above and the spec replace the roadmap.
+`apt-get install libwayland-dev libxkbcommon-dev libudev-dev libasound2-dev` first; the first Bevy build takes about 12 minutes on 4 cores.

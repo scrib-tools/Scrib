@@ -346,6 +346,7 @@ SPM-1 | awaiting owner | [crafting](visual-checks/crafting.md) | Having a spell 
 WR-1 | awaiting owner | [combat](visual-checks/combat.md) | Gear that breaks in a fight: sword, shield and armour come off with a message and cannot be put on again (scene level-gear-wear, 2026-12-22)
 CB-29 | awaiting owner | [combat](visual-checks/combat.md) | Blows at a target 0.75 m higher and one 0.75 m lower, with the lean on and off; in first person the blow goes up and down with the look; the wider turn; the early click; light hits that show on the struck body; both views (scene level-sparring, 2026-12-24)
 CB-WORDS | awaiting owner | [combat](visual-checks/combat.md) | Spells made of words: three ways of casting, a ward that answers, a broken cast (scene level-spell-words, 2026-12-23)
+IN-FIRE | awaiting owner | [combat](visual-checks/combat.md) | Fire on things that can be used: crates set alight that fall apart, lamps, a fire pit (scene level-fire-things, 2026-12-25)
 CB-REACTS | awaiting owner | [combat](visual-checks/combat.md) | The world reacts to magic: crates that burn and spread, water, ice, a puddle, rain (scene level-world-reacts, 2026-12-25)
 CB-25 | awaiting owner | [combat](visual-checks/combat.md) | A target spell in flight: model, light, glare, facing, hit on a target and a wall (scene level-spell-range, 2026-12-22)
 CB-26 | awaiting owner | [combat](visual-checks/combat.md) | Bow, crossbow, throwing knives: the flight, where it lands, click against hold, the reload, the empty hand (scene level-archery, 2026-12-22)

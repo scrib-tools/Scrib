@@ -256,7 +256,7 @@ pub use forget::forget_world;
 pub use blow::{BLOW_LAYERS, Blow, BlowId, BlowLanded, BlowSystems, BlowWay};
 #[cfg(feature = "physics")]
 pub use impact::{CharacterStruck, ImpactCursor, ImpactSystems, StrikeSystems, Thrown, ThrownBy};
-pub use light::{GameplayLight, GameplayLights, Light, LightChanged, LightRest, LightSystems, Lights};
+pub use light::{GameplayLight, GameplayLights, Light, LightChanged, LightRest, LightSystems, Lights, SetLight};
 pub use noise::{InteractionMaterials, InteractionNoise, NOISE_BREAK, NOISE_DOOR, NoiseInbox, NoiseSystems, source_key};
 #[cfg(feature = "physics")]
 pub use noise::NoiseCursor;
@@ -1053,6 +1053,7 @@ impl Plugin for InteractionPlugin {
                     step,
                     // The three registers start only when something came, went, moved or is put at rest.
                     (door::register, light::register, destroy::register).chain().run_if(any_registered),
+                    light::set_lights.run_if(on_message::<light::SetLight>),
                 )
                     .chain()
                     .in_set(InteractionSystems::Apply),
@@ -1087,6 +1088,7 @@ impl Plugin for InteractionPlugin {
             .init_resource::<Lights>()
             .init_resource::<GameplayLights>()
             .add_message::<LightChanged>()
+            .add_message::<SetLight>()
             .add_message::<LightRest>()
             .configure_sets(Update, LightSystems.after(ActivationSystems::Default))
             .add_systems(Update, light::light_default.in_set(LightSystems).in_set(UseReaders))
