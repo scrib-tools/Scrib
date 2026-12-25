@@ -445,11 +445,23 @@ of delay, a cubic curve and a clock held within 10 %. renetcode 2.0.0 gives a to
 
 *Finding, leaving, names* (2026-12-25). Opened: Luanti's `src/client/camera.cpp`, `drawNametags`
 ([source](https://github.com/luanti-org/luanti/blob/master/src/client/camera.cpp)): the name's place is projected and drawn as flat text over the picture, skipped behind the camera; no
-limit of distance and no test for walls. **Still owed:** two more opened sources, one shipped game's rules for leaving and names.
+limit of distance and no test for walls. Veloren's `voxygen/src/hud/mod.rs:228-237, 2441-2468`
+([source](https://gitlab.com/veloren/veloren/-/blob/master/voxygen/src/hud/mod.rs)): a name shows over whom one aims at or has selected, over one's group and over the hurt; up to 40 m,
+the group up to 1000 m; no test for walls there. Xonotic's `qcsrc/client/shownames.qc:54-134`
+([source](https://gitlab.com/xonotic/xonotic-data.pk3dir/-/blob/master/qcsrc/client/shownames.qc)): friends without a test for walls, enemies with one; if set, only near the crosshair and
+for a time after (`crosshairdistance_time`); fades in a quarter of a second, also at the screen's edge. *Leaving:* Veloren saves the character and takes the body out of the world
+(`server/src/events/player.rs:43-50, 293-304`), as answer 2 A.
+
+### Names over heads
+
+Answer 3 A, built 2026-12-25 (`sf_ui_screens/src/name_tags.rs`): `NameTag { text, height }` on whoever has a name, `NameTagsPlugin<C>` for the camera with a `C`. The engine's part knows nothing
+of a session. Shown while the look passes within `ui.names.look_deg` of the body, anywhere from feet to head, and `ui.names.hold_s` longer; or while the body is further than `ui.names.far_m`.
+No upper distance: a friend is found again however far (decided by the agents after Veloren's group range, owner to confirm). Walls do not hide a name, as in all three games read. It fades over
+`ui.names.fade_s`, stands under every screen, and has a node only while it is seen. A sheet styles `.sf-name-tag`. Known gap: two names in one line of sight cover each other (Xonotic fades the further one).
 
 ### Reuse check
 
-Ours already: `CommandFeed`, `ActionBody::reconcile`, `Carried`, `OtherBodies`. Taken: `renet`, `renet_netcode`. Written: the four types above;
+Names: Bevy's `Camera::world_to_viewport` and UI text; the enemy bars' way of fading under a theme's colours (`sf_combat_bevy/src/bar_nodes.rs`). Ours already: `CommandFeed`, `ActionBody::reconcile`, `Carried`, `OtherBodies`. Taken: `renet`, `renet_netcode`. Written: the four types above;
 no crate offers them without its whole stack (prior art, section 2). Netahoy has no licence: described, not copied.
 
 ### Not shared yet (N4 and later)
