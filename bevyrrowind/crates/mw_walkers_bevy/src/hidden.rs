@@ -12,6 +12,8 @@
 //!   [`forget_hidden`] takes them from tier 0, so nobody walks on unseen. Their orders and their script go on.
 //! - **In**: from the overlay's pose, else from where the list had them ([`HiddenPlacements`]), by
 //!   `Streaming::spawn_when_ready`. A cell that is not loaded brings them at its next load.
+//! - **Put elsewhere** (`Position`, `PositionCell`: [`Moved`]): out as above, but no fight ends; then the overlay has them
+//!   at the new place, and they come in there as above, or with its next load.
 //! - **A load** replaces the overlay and reloads every cell: nothing is left to settle ([`forget_on_load`]).
 //!
 //! **One more class**: an entry in [`HiddenClasses`], how to find an entity of a placement (things: `mw_rpg_bevy`
@@ -29,7 +31,7 @@ use sf_tunables_bevy::rest::when;
 use sf_ai_bevy::{AiActor, AiLogical};
 use sf_character_bevy::CharacterPlacement;
 use sf_ids::ActorKey;
-use sf_world::{IndexedPlacement, Level, PlacementClass, PlacementId, WorldspaceId};
+use sf_world::{IndexedPlacement, Level, Placement, PlacementClass, PlacementId, WorldspaceId};
 use sf_world_bevy::{HiddenPlacements, PlacementSpawners, StreamCell, Streaming, StreamingSystems, TravelArrived, WorldOverlay};
 
 use crate::poses::{ResidentActors, held_placement};
@@ -47,6 +49,22 @@ impl Toggled {
     /// `id` was hidden or shown: the overlay says which.
     pub fn push(&mut self, id: PlacementId) {
         self.0.entry(id).or_default();
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+/// Placements a script put elsewhere: where to, and whether they left where they were. The last word on one wins.
+#[derive(Resource, Debug, Default)]
+pub struct Moved(BTreeMap<PlacementId, (WorldspaceId, Placement, bool)>);
+
+impl Moved {
+    /// `placement` stands at its transform in `worldspace` from now on.
+    pub fn push(&mut self, worldspace: WorldspaceId, placement: Placement) {
+        self.0.insert(placement.id, (worldspace, placement, false));
     }
 
     #[must_use]
@@ -78,11 +96,19 @@ pub struct HideWaits(pub Waits);
 /// Adds the live hide and show.
 pub fn add(app: &mut App) {
     app.init_resource::<Toggled>()
+        .init_resource::<Moved>()
         .init_resource::<HiddenClasses>()
         .add_message::<ScriptFight>()
         .add_message::<TravelArrived>()
         // The end of the tick: no other system's commands wait for an entity that goes here.
-        .add_systems(FixedLast, settle_toggled.run_if(when(|toggled: Res<Toggled>| !toggled.is_empty())))
+        .add_systems(
+            FixedLast,
+            (
+                settle_moved.run_if(when(|moved: Res<Moved>| !moved.is_empty())),
+                settle_toggled.run_if(when(|toggled: Res<Toggled>| !toggled.is_empty())),
+            )
+                .chain(),
+        )
         .add_systems(Update, forget_on_load.after(StreamingSystems::Transition));
 }
 
@@ -123,11 +149,38 @@ pub fn settle_toggled(world: &mut World) {
     world.resource_mut::<Toggled>().0.append(&mut toggled);
 }
 
+/// `FixedLast`, exclusive: takes who is in [`Moved`] out of where they are and brings them in where they go.
+pub fn settle_moved(world: &mut World) {
+    if !world.contains_resource::<Streaming>() {
+        return;
+    }
+    let (Some(spawners), Some(overlay)) = (world.get_resource::<PlacementSpawners>().cloned(), world.get_resource::<WorldOverlay>().cloned())
+    else {
+        return;
+    };
+    let mut moved = std::mem::take(&mut world.resource_mut::<Moved>().0);
+    world.resource_scope(|world, mut streaming: Mut<Streaming>| {
+        moved.retain(|id, (ws, placement, out)| {
+            if !*out {
+                if !hide(world, &mut streaming, &spawners, *id, &mut FightsEnded(true)) {
+                    return true;
+                }
+                *out = true;
+                // After the body went: its going writes where it stood.
+                overlay.0.write().unwrap_or_else(PoisonError::into_inner).place(ws.clone(), placement.clone());
+            }
+            !(is_hidden(world, *id) || show(world, &mut streaming, &spawners, *id))
+        });
+    });
+    world.resource_mut::<Moved>().0.append(&mut moved);
+}
+
 /// `Update`, once the fade reloaded the world: what was toggled before is the old one's.
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn forget_on_load(mut arrived: MessageReader<TravelArrived>, mut toggled: ResMut<Toggled>) {
+fn forget_on_load(mut arrived: MessageReader<TravelArrived>, mut toggled: ResMut<Toggled>, mut moved: ResMut<Moved>) {
     if arrived.read().filter(|t| t.reload).count() > 0 {
         toggled.0.clear();
+        moved.0.clear();
     }
 }
 
