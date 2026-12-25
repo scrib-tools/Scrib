@@ -72,11 +72,13 @@ fn app(files: &[&str], on: bool, ground: bool, interior: bool) -> App {
         .init_resource::<ScreenStackRes>()
         .init_resource::<Toasts>()
         .init_resource::<WorldOverlay>()
-        .insert_resource(GameClock { now: GameInstant(22 * MS_PER_HOUR), ..GameClock::default() })
+        .init_resource::<GameClock>()
+        .add_message::<sf_ui_screens::RestScreenEvent>()
         .insert_resource(ActiveWorldspace(Some(ws)))
         .insert_resource(physics)
         .insert_resource(ItemRecords(Arc::new(db)))
         .insert_resource(PlayerCell(Some(CellHere { interior, grid: None, name: String::new(), region: Some("moor".into()), sleep_illegal: false })));
+    app.world_mut().resource_mut::<GameClock>().now = GameInstant(22 * MS_PER_HOUR);
     crate::rest::add(&mut app);
     app.finish();
     let mut tunables = app.world_mut().resource_mut::<Tunables>();
@@ -96,7 +98,9 @@ fn rest(app: &mut App, kind: RestKind) -> (u64, Vec<(PlacementId, String, f32)>)
     let ended = app.world_mut().resource_mut::<Messages<RestEnded>>().drain().last().expect("it ended");
     assert_eq!(u64::from(ended.plan.passed_hours()), passed);
     let overlay = app.world().resource::<WorldOverlay>().0.read().unwrap();
-    let there = overlay.deltas().filter_map(|(id, _)| {
+    // The ids the overlay gives what is spawned, in order.
+    let spawned = (0..8_u64).map(|n| PlacementId::from_key("sf.spawned", &n.to_le_bytes())).filter(|id| overlay.is_spawned(*id));
+    let there = spawned.filter_map(|id| {
         let (_, p) = overlay.placed(id)?;
         Some((id, p.base.id.to_string(), WorldPos::ORIGIN.delta(p.transform.pos).as_vec3().length()))
     });
