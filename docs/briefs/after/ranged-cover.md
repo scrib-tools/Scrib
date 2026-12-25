@@ -8,6 +8,8 @@ SHEET FOR THE OWNER: docs/reviews/sheet-ranged-cover-2026-12-25.html
 - New: who takes cover is a file, `bevyrrowind/base/records/cover.ron` (guards, archers, casters gladly; townsfolk seldom; people who charge, and creatures, never).
   Keys as in `temperaments.ron`. A level actor's `cover: Some("glad")` wins over it; an unknown name is one error line.
 
+**In `claude/after` since 935ce9314** (25th, 18:35 Bangkok), off. Whoever goes on: this branch, start with 1 below; until 1 and 2 stand the switch is not worth trying.
+
 **Not proven:** the real brain moving a body to cover; several archers sharing 2 shooting tokens; any of it on screen.
 
 **Left of slice 2, in this order**
