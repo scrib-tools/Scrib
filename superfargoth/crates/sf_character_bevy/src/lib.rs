@@ -461,7 +461,7 @@ pub struct CharacterStats {
 /// Uploads settle this many frames before a new outfit replaces an old one
 /// (Bevy prepares a new mesh in a later render frame than its spawn when the
 /// per-frame upload budget is spent).
-const SETTLE_FRAMES: u32 = 2;
+pub const SETTLE_FRAMES: u32 = 2; // tunables: const (the frames a mesh needs from its asset to the graphics card)
 
 /// Loaded animation assets by (skeleton, graph); errors are cached too.
 type AnimationCache = HashMap<(String, String), Result<Arc<AnimAsset>, String>>;

@@ -1,0 +1,23 @@
+[package]
+name = "sf_net"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Bevy-free co-op core: the messages, who may join, the host's queue of a guest's commands, how other people's and one's own body are drawn from the host's poses (net.md \"First build\"); no sockets"
+
+[lib]
+doctest = false
+
+[dependencies]
+glam = { workspace = true, features = ["serde"] }
+postcard.workspace = true
+serde.workspace = true
+# `Command`, `CommandFeed`, `Tick`, `RuleKey`.
+sf_action.workspace = true
+sf_coords.workspace = true
+sf_ids.workspace = true
+sf_tunables.workspace = true
+
+[lints]
+workspace = true

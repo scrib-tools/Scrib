@@ -27,10 +27,15 @@ fn world(boxes: &[(Vec3, Vec3)]) -> StaticWorld {
 
 /// They stand at the origin, the player at `me` (eyes).
 fn frames(rig: &mut TalkRig, world: &StaticWorld, me: Vec3, frames: usize) -> TalkPose {
+    facing(rig, world, me, None, frames)
+}
+
+/// [`frames`] with somebody who cannot turn from the way they face.
+fn facing(rig: &mut TalkRig, world: &StaticWorld, me: Vec3, way: Option<Vec3>, frames: usize) -> TalkPose {
     let p = TalkParams::default();
     let mut pose = None;
     for _ in 0..frames {
-        pose = Some(rig.update(world, at(me), at(EYES), &p, &CollisionParams::default(), DT));
+        pose = Some(rig.update(world, at(me), at(EYES), way, &p, &CollisionParams::default(), DT));
     }
     pose.unwrap()
 }
@@ -101,4 +106,55 @@ fn eyes_on_one_spot_are_no_fault_and_far_ones_no_shot() {
     let p = TalkParams::default();
     assert!(p.frames(at(EYES), at(EYES + Vec3::X * 7.9)) && !p.frames(at(EYES), at(EYES + Vec3::X * 8.1)));
     assert!(!TalkParams { on: false, ..p }.frames(at(EYES), at(EYES + Vec3::X)));
+}
+
+/// How far off the way they face (+Z) the camera stands, degrees; and how far the player is from its line of sight, if they are nearer than the other.
+fn off_face(pose: &TalkPose, me: Vec3) -> (f32, f32) {
+    let eye = at(EYES).delta_f32(pose.eye);
+    let sight = (-eye * Vec3::new(1.0, 0.0, 1.0)).normalize();
+    let mine = pose.eye.delta_f32(at(me)) * Vec3::new(1.0, 0.0, 1.0);
+    let ahead = mine.dot(sight);
+    (eye.x.atan2(eye.z).to_degrees(), if (0.0..(eye * Vec3::new(1.0, 0.0, 1.0)).length()).contains(&ahead) { (mine - sight * ahead).length() } else { f32::INFINITY })
+}
+
+#[test]
+fn the_face_of_someone_who_cannot_turn_is_seen_from_wherever_the_player_stands() {
+    let (p, open) = (TalkParams::default(), world(&[]));
+    for apart in [0.8, 1.2, 2.0, 4.0] {
+        for degrees in (-12..12_i16).map(|n| f32::from(n) * 15.0) {
+            let turn = degrees.to_radians();
+            let me = EYES + Vec3::new(turn.sin(), 0.0, turn.cos()) * apart;
+            let pose = facing(&mut TalkRig::default(), &open, me, Some(Vec3::Z), 1);
+            let (off, beside) = off_face(&pose, me);
+            // Within the limit, or beside a player who is within it.
+            let most = p.face.to_degrees() + if turn.abs() > p.face { 0.1 } else { 45.0 };
+            assert!(off.abs() <= most && !pose.own_eyes, "player at {degrees} deg, {apart} m: the camera at {off}");
+            assert!(beside > 0.3, "player at {degrees} deg, {apart} m: {beside} m beside the line of sight");
+        }
+    }
+    // From behind, without the word that they cannot turn: they are about to.
+    let me = EYES - Vec3::Z * 1.5;
+    assert!(off_face(&frames(&mut TalkRig::default(), &open, me, 1), me).0.abs() > 120.0);
+}
+
+#[test]
+fn before_a_face_it_takes_the_side_with_room() {
+    let me = EYES - Vec3::Z * 1.5;
+    for x in [0.5_f32, -0.5] {
+        let wall = world(&[(Vec3::new(x.min(4.0 * x), 0.0, 0.0), Vec3::new(x.max(4.0 * x), 3.0, 6.0))]);
+        let (off, _) = off_face(&facing(&mut TalkRig::default(), &wall, me, Some(Vec3::Z), 1), me);
+        assert!(off * x < 0.0, "wall at {x}: the camera at {off}");
+    }
+}
+
+#[test]
+fn it_waits_before_it_follows_someone_who_can_turn_again() {
+    let (open, me) = (world(&[]), EYES - Vec3::Z * 1.5);
+    let mut rig = TalkRig::default();
+    let sat = facing(&mut rig, &open, me, Some(Vec3::Z), 60);
+    let up = facing(&mut rig, &open, me, None, 15);
+    assert!(sat.eye.delta_f32(up.eye).length() < 1e-4, "gone at once");
+    let turned = facing(&mut rig, &open, me, None, 30);
+    assert!(off_face(&turned, me).0.abs() > 120.0, "the player's side again");
+    assert_eq!(turned, facing(&mut rig, &open, me, None, 60), "and stays");
 }

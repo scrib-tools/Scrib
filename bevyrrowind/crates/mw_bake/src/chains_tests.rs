@@ -47,7 +47,7 @@ fn bake(at_once: usize) -> (Manifest, Vec<String>) {
         }),
         Chain::new("textures", &[], || {
             let mut baker = baker.clone();
-            let delight = crate::delight::bake_delight(&mut baker, &vfs, &paths, crate::delight::DEFAULT_STRENGTH, &sources);
+            let delight = crate::delight::bake_delight(&mut baker, &crate::importers(), &vfs, &paths, crate::delight::DEFAULT_STRENGTH, &sources);
             let cook = crate::cook::bake_cook(&mut baker, &vfs, &delight, &sources);
             alpha.set(delight.alpha_classes).unwrap();
             format!("{:?} {:?}", delight.failures, cook.failures)

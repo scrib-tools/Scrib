@@ -18,9 +18,9 @@
 //!   player's rank in a faction, `None` outside it.
 //!
 //! Every other function is `None` here (the rules' neutral 0, logged): the magic-effect ones
-//! (`PcCorprus`, `PcVampire`, `PcCommonDisease`, `PcBlightDisease`) until the effect runtime,
-//! and the non-stat ones (`PcSex`, `SameSex`, `SameRace`, AI settings, `Weather`, ...). The host
-//! adds `PcClothingModifier` from the player's equipment ([`crate::clothing_value`]).
+//! (`PcCorprus`, `PcVampire`), and the non-stat ones (`Weather`, `TalkedToPc`, ...). The host adds `PcSex`, `SameSex`,
+//! `SameRace`, `PcCommonDisease` and `PcBlightDisease` (`mw_rpg_bevy` `dialogue/script_reads.rs`), and
+//! `PcClothingModifier` from the player's equipment ([`crate::clothing_value`]).
 //! No sheet (no stats loaded, an unknown player or speaker) is neutral too, never a default
 //! character.
 
@@ -143,6 +143,11 @@ pub fn sheet_function(
             let theirs = npc().and_then(|n| rank_in(&n, f)).unwrap_or(speaker.rank);
             Some((rank_in(&s, f).unwrap_or(-1) - theirs) as f32)
         }
+        // The script functions' order (`AI_STATS`): Hello, Fight, Flee, Alarm.
+        F::Hello => npc().map(|s| s.modified(idx.ai_settings[0])),
+        F::Fight => npc().map(|s| s.modified(idx.ai_settings[1])),
+        F::Flee => npc().map(|s| s.modified(idx.ai_settings[2])),
+        F::Alarm => npc().map(|s| s.modified(idx.ai_settings[3])),
         F::Level => npc().map(|s| s.modified(idx.level)),
         F::Reputation if !speaker.npc => Some(0.0),
         F::Reputation => npc().map(|s| s.modified(idx.reputation)),

@@ -349,6 +349,8 @@ one TOML recipe and a seed give a guide v1 folder: `meta.json`, `heights.f32`, `
   is copied to `scatter_species.toml` (recipe or `--set` `scatter.*` values written in). `bake` reads `water.json`,
   sites, roads, stamps when present, plus a caller's `Exclusion` (closure + digest). Same inputs: `scatter/` is read.
   `scrib-worldgen world-scatter <dir>` runs it again on a finished folder. Reader: `WorldScatter::load(dir)`, `place`.
+- **Ground:** `materials = "<file>"` says what the ground is made of ([worldgen-ground.md](worldgen-ground.md)); `scrib-worldgen world-ground <dir>`
+  writes it once water, roads and fields are in.
 - **Cliff map:** the fault pass marks its own faces alone (0.05 % of land); a sketch world marks all ground of
   `world.cliff_deg` (50) or more. Rocks also read the slope themselves, so talus did not depend on it.
 - **Trees per ha:** dry classes after Brandt et al. 2020 (abstract, by search), temperate rainforest in 230-540 (Andrews

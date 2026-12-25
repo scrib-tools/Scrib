@@ -51,6 +51,7 @@ pub mod spring;
 pub mod steps;
 mod symmetric;
 pub mod tint;
+mod twist_share;
 mod warp;
 
 pub use annotate::{
@@ -96,6 +97,7 @@ pub use skeleton::{
 };
 pub use symmetric::{Symmetric, SymmetricError, symmetric_frame_clip};
 pub use socket::{JointTracks, SocketTrack, sample_joint_tracks, sample_socket_track};
+pub use twist_share::{Bound, TwistShare};
 pub use warp::{RootChain, RootPath, RootPose, WarpPlan, WarpProfile, WarpRefused, WarpWaypoint};
 pub use source::{AnimSource, BoundSource, Curve, CurveValue, Interpolation, SourceClip, SourceCurve, SourceTrack};
 

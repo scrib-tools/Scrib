@@ -174,7 +174,7 @@ fn a_gem_recharges_the_chosen_item_and_the_last_one_closes_the_list() {
     use_gem(&mut app, gem);
     assert_eq!(rows(&mut app), [(short.0.to_string(), "4 / 50".to_owned())], "neither the full ring nor the scroll");
     let shown = model(&mut app);
-    assert_eq!((shown.title.as_str(), shown.groups[0].title.as_str()), ("Recharge an item", "Items short of charge"));
+    assert_eq!((shown.title.as_str(), shown.groups[0].title.as_str()), ("Recharge an item", "Items to recharge"));
     let detail = &shown.groups[0].rows[0].detail;
     let [charge, spent, effects] = detail.blocks.as_slice() else { panic!("{detail:?}") };
     assert_eq!((charge.lines[0].name.as_str(), charge.lines[0].fraction), ("Charge", Some(4.0 / MAX)));
@@ -217,7 +217,7 @@ fn a_failed_try_spends_the_gem_and_trains_too() {
     assert_eq!(told(&app).done.iter().map(|d| (d.gained, d.last)).collect::<Vec<_>>(), [(None, false)]);
     assert_eq!((rings(&app), gems(&app, GEM), is_open(&app)), (vec![(1, 4.0)], vec![(1, true)], true));
     assert_eq!((told(&app).trained.len(), told(&app).sounds.clone()), (1, vec!["test_lost".to_owned()]));
-    assert_eq!(toasts(&app), [format!("That did not work. {RING} got no charge, and the soul is gone.")]);
+    assert_eq!(toasts(&app), [format!("Recharge failed. The soul is lost, and {RING} gained no charge.")]);
 }
 
 /// Full is full, however much soul is left; a gem that lasts comes back empty; and with nothing short the list says so.
@@ -230,7 +230,7 @@ fn a_lasting_gem_comes_back_empty_and_no_item_gets_more_than_it_holds() {
     choose(&mut app, ring);
     assert_eq!((rings(&app), gems(&app, LASTING)), (vec![(1, MAX)], vec![(1, false), (1, true)]));
     let shown = model(&mut app);
-    assert!(is_open(&app) && shown.rows().next().is_none() && shown.empty == "None of your items is short of charge." && !shown.rest.blocks.is_empty(), "{shown:?}");
+    assert!(is_open(&app) && shown.rows().next().is_none() && shown.empty == "All your items are fully charged." && !shown.rest.blocks.is_empty(), "{shown:?}");
     // The bag changes underneath: the open list has it at once.
     let ring = give_ring(&mut app, 1, 0.0);
     frames(&mut app);
