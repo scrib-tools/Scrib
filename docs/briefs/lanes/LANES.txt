@@ -16,7 +16,7 @@ touch trig_01WFtSxksFkBhDqpr7vcQaKa claude/lane-touch claude/after-particles cla
 world trig_01GbCb97PLn5qk3SPQxmLR51 claude/after-world
 ship trig_01QqcTEG5ohqLsj2JMJYjUHn claude/after-ship-float
 ride trig_01B9mmcVmdd1XCb5MfT3g261 claude/after-ride-seat
-sound trig_01R5S8SmsXfEDi43EySQ9aY9 claude/after-sound-table
+sound trig_01R5S8SmsXfEDi43EySQ9aY9 claude/after-step-sounds
 mods trig_015P4mh1aH8RtJa8jhgZuTdH claude/after-mod-install
 net trig_01UfPsdNcHkWJNEdCVQyDsYc claude/after-net-spike
 minds trig_01AwC85E7HCakBxb1TGmafXF claude/after-minds

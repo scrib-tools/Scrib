@@ -12,3 +12,4 @@ Rows: `mod-install` (a zip with odd folders inside: find the data root as Mod Or
 4. One mod can be several downloads laid over each other in a given order (The Doors of Oblivion: four); another ships two plugins of which only one should be on (Expanded Sounds).
 5. No zip or 7z reading was found in our crates; Graphic Herbalism is a 7z.
 Tests with made-up folders of these shapes. Real files come after the owner's yes to the ten mods.
+6. BTB's Game Improvements has numbered folders too (`00 Core` with four esp, `01 Rational Names Addendum/MWSE/...`): three of the ten mods seen so far. **The owner said yes to all ten**, they are being downloaded; the results of reading the real files follow in this file.
