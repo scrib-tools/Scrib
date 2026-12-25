@@ -120,6 +120,7 @@ WA-26 | passed 2026-12-15 | [terrain-water](visual-checks/terrain-water.md) | Ca
 WA-25 | awaiting owner | [terrain-water](visual-checks/terrain-water.md) | Caustics drawn on half their planes a frame (U5-P): `scene wa-caustics`, docks at noon, from above then 1 m under; live toggle Ctrl+F3 Water "Caustics: every plane every frame" (2026-12-06)
 UI-1 | awaiting owner | [player-ui](visual-checks/player-ui.md) | UI fix pass 1: message box cursor, dialogue keyword hover/plain names; `view "Seyda Neen" --open-ui message` (2026-11-29)
 UI-2 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Inventory: icons at once, equip/take off by click, equipped frame, F draws the equipped dagger; `view "Seyda Neen" --open-ui inventory` (2026-11-29)
+AU-11 | awaiting owner | [audio](visual-checks/audio.md) | Locks, traps, chests and a raised skill are heard (scene level-break-in, with sound)
 AU-10 | awaiting owner | [audio](visual-checks/audio.md) | Feet sound by the ground, landings and swimming are heard (scene level-step-sounds, with sound)
 AU-9 | awaiting owner | [audio](visual-checks/audio.md) | Thrown, knocked and dropped things sound when they hit something, each kind its own way (scene level-impact-sounds, with sound)
 AU-8 | awaiting owner | [audio](visual-checks/audio.md) | What a script plays is heard: a line from its speaker, a track over the fight's music (scene level-fight-music, with sound)
