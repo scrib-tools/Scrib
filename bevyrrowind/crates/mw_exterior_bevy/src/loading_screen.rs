@@ -15,7 +15,10 @@
 //!   save's load still placing the player).
 //! - **Hint**: while the first load compiles the known pipelines behind this screen
 //!   (`sf_world_bevy::RevealGate::precompiling`, pipeline-warmup.md W7), Fluent `loading-shaders`
-//!   with the count left; empty otherwise (a later slice adds tips as Fluent keys).
+//!   with the count left; else `loading` or, on a journey, `loading-place` (a later slice adds tips as Fluent keys).
+//! - **On a journey** (a trip, a door, a load in the running game): once the black between two places has stood for
+//!   `stream.fade.words_after_s`, the same screen comes over it with the name of the place, in every kind of run, and goes with
+//!   the hold ([`tell_journey`]). The world's sound goes on behind it.
 //! - **Over the black**: a save's load is held by the fade between places, whose black lies over every other UI; while this
 //!   screen stands it lies under it ([`black_under`], BG-536). The screen goes with the end of that hold (`phase::loading_done`),
 //!   and the world then comes out of the black.
@@ -28,6 +31,7 @@ use sf_app_bevy::bevy_state::prelude::{DespawnOnExit, OnEnter, in_state};
 use sf_ui_screens::{LoadingModel, LoadingScreen, ScreenSystems, loading_z};
 use sf_world::{Level, RequestKind};
 use sf_ui_bevy::UiLocalizer;
+use mw_rpg_bevy::inventory::ItemRecords;
 use sf_world_bevy::{ActiveWorldspace, FADE_Z, FadeTransition, RevealGate, Streaming, StreamingSystems};
 
 /// Image extensions the asset server decodes for a splash.
@@ -36,13 +40,18 @@ const IMAGE_EXTENSIONS: [&str; 4] = ["tga", "dds", "bmp", "png"];
 /// The loading screens' folder (VFS paths are lowercase; compared case-insensitively anyway).
 const SPLASH_DIR: &str = "splash/";
 
-/// `open`: the release start (its front end leads into `Loading`), as `main_menu::add`.
+/// `open`: the release start (its front end leads into `Loading`), as `main_menu::add`. Without it only journeys show the screen.
 pub fn add(app: &mut App, open: bool) {
-    if !open {
-        return;
+    app.add_systems(
+        Update,
+        (
+            black_under.before(StreamingSystems::Transition),
+            (tell_journey.after(StreamingSystems::Transition), feed_progress.run_if(any_with_component::<LoadingScreen>)).chain().before(ScreenSystems::Sync),
+        ),
+    );
+    if open {
+        app.add_systems(OnEnter(AppPhase::Loading), open_loading_screen).add_systems(Update, hush.before(AudioSystems));
     }
-    app.add_systems(OnEnter(AppPhase::Loading), open_loading_screen)
-        .add_systems(Update, (feed_progress.run_if(in_state(AppPhase::Loading)).before(ScreenSystems::Sync), hush.before(AudioSystems), black_under.before(StreamingSystems::Transition)));
 }
 
 /// The fade's black under the loading screen while it stands, over everything again in the frame it goes.
@@ -63,7 +72,7 @@ const SILENT_DB: f32 = 100.0;
 
 /// Nothing sounds behind the loading screen (BG-298: the weather's loops and the music run on real time, so the paused
 /// world did not stop them): silent at once, then everything fades in with the world over the audio's own fade.
-fn hush(screens: Query<(), With<LoadingScreen>>, ducking: Option<ResMut<AudioDucking>>) {
+fn hush(screens: Query<(), (With<LoadingScreen>, Without<Journey>)>, ducking: Option<ResMut<AudioDucking>>) {
     let Some(mut ducking) = ducking else { return };
     let loading = !screens.is_empty();
     if ducking.0.is_held(LOADING_HOLD) == loading {
@@ -123,11 +132,61 @@ fn seed(counter: &mut u64) -> u64 {
 #[derive(Component, Debug, Default)]
 struct LoadingPeak(usize);
 
+/// What the hint line says while there is nothing more exact to tell.
+#[derive(Component, Debug, Default)]
+struct LoadingWords(String);
+
+/// The loading screen over a journey's black, not the one of [`AppPhase::Loading`].
+#[derive(Component, Debug)]
+struct Journey;
+
+/// "Loading", with the place's name if it has one.
+fn loading_words(localizer: Option<&UiLocalizer>, place: Option<&str>) -> String {
+    let Some(l) = localizer else { return String::new() };
+    match place.filter(|p| !p.is_empty()).zip(l.0.template("loading-place", &["place"])) {
+        Some((place, words)) => words.replace("{place}", place),
+        None => l.0.format("loading", None).into_owned(),
+    }
+}
+
+/// The screen comes over a journey's black when that has stood long enough, and goes with the hold. Not over the one of
+/// [`AppPhase::Loading`], which stands from the first frame.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn tell_journey(
+    mut commands: Commands,
+    fade: Option<Res<FadeTransition>>,
+    gate: Option<Res<RevealGate>>,
+    records: Option<Res<ItemRecords>>,
+    localizer: Option<Res<UiLocalizer>>,
+    screens: Query<(Entity, Has<Journey>), With<LoadingScreen>>,
+) {
+    let to = fade.as_deref().zip(gate.as_deref()).and_then(|(f, g)| f.long_wait(g.words_after_secs));
+    let Some(to) = to else {
+        for (screen, _) in screens.iter().filter(|(_, journey)| *journey) {
+            commands.entity(screen).despawn();
+        }
+        return;
+    };
+    if !screens.is_empty() {
+        return;
+    }
+    let place = records.and_then(|r| mw_world::place::cell_here(&r.0, &to.worldspace, to.pos)).map(|c| c.name);
+    let words = loading_words(localizer.as_deref(), place.as_deref());
+    commands.spawn((
+        Name::new("loading screen (journey)"),
+        Journey,
+        LoadingScreen::new(LoadingModel { image: None, progress: None, hint: words.clone() }),
+        LoadingWords(words),
+        LoadingPeak::default(),
+    ));
+}
+
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn open_loading_screen(
     mut commands: Commands,
     vfs: Option<Res<mw_assets::SharedVfs>>,
     assets: Option<Res<AssetServer>>,
+    localizer: Option<Res<UiLocalizer>>,
     mut counter: Local<u64>,
 ) {
     let splash = vfs.as_deref().and_then(|vfs| pick_splash(vfs.0.paths().map(sf_vfs::VfsPath::as_str), seed(&mut counter)));
@@ -142,9 +201,11 @@ fn open_loading_screen(
         }
         (None, _) => None,
     };
+    let words = loading_words(localizer.as_deref(), None);
     commands.spawn((
         Name::new("loading screen"),
-        LoadingScreen::new(LoadingModel { image, progress: None, hint: String::new() }),
+        LoadingScreen::new(LoadingModel { image, progress: None, hint: words.clone() }),
+        LoadingWords(words),
         LoadingPeak::default(),
         DespawnOnExit(AppPhase::Loading),
     ));
@@ -176,16 +237,13 @@ fn feed_progress(
     active: Option<Res<ActiveWorldspace>>,
     gate: Option<Res<RevealGate>>,
     localizer: Option<Res<UiLocalizer>>,
-    mut screens: Query<(&mut LoadingScreen, &mut LoadingPeak)>,
+    mut screens: Query<(&mut LoadingScreen, &mut LoadingPeak, &LoadingWords)>,
 ) {
-    // Written only while precompiling (W7), so another hint is never clobbered.
-    let left = gate.as_deref().and_then(RevealGate::precompiling);
-    if left.is_some() {
-        let hint = shaders_hint(localizer.as_deref(), left);
-        for (mut screen, _) in &mut screens {
-            if screen.model.hint != hint {
-                screen.model.hint.clone_from(&hint);
-            }
+    let shaders = shaders_hint(localizer.as_deref(), gate.as_deref().and_then(RevealGate::precompiling));
+    for (mut screen, _, words) in &mut screens {
+        let hint = if shaders.is_empty() { &words.0 } else { &shaders };
+        if screen.model.hint != *hint {
+            screen.model.hint.clone_from(hint);
         }
     }
     let Some(streaming) = streaming else { return };
@@ -195,7 +253,7 @@ fn feed_progress(
         .requests()
         .filter(|r| r.kind == RequestKind::Load && r.target >= Level::Near && active.is_none_or(|a| *a == r.worldspace))
         .count();
-    for (mut screen, mut peak) in &mut screens {
+    for (mut screen, mut peak, _) in &mut screens {
         peak.0 = peak.0.max(pending);
         let progress = fraction(pending, peak.0, screen.model.progress);
         if screen.model.progress != progress {
@@ -247,9 +305,8 @@ mod tests {
         assert_eq!(pick_splash(["textures/menu_morrowind.dds", "splash/notes.txt"], 7), None);
     }
 
-    /// The hint: the Fluent template with the count while pipelines precompile, else empty.
-    #[test]
-    fn shaders_hint_counts_what_is_left() {
+    /// The game's own words.
+    fn words() -> UiLocalizer {
         let en: sf_ui::LanguageIdentifier = "en".parse().expect("a locale");
         let source = sf_ui::L10nSource {
             mod_id: "bevyrrowind".into(),
@@ -259,7 +316,13 @@ mod tests {
         };
         let (localizer, issues) = sf_ui::Localizer::build(&[en], &[source], false);
         assert!(issues.is_empty(), "{issues:?}");
-        let localizer = UiLocalizer(localizer);
+        UiLocalizer(localizer)
+    }
+
+    /// The hint: the Fluent template with the count while pipelines precompile, else empty.
+    #[test]
+    fn shaders_hint_counts_what_is_left() {
+        let localizer = words();
         assert_eq!(shaders_hint(Some(&localizer), Some(42)), "Preparing shaders: 42 left");
         assert_eq!(shaders_hint(Some(&localizer), Some(0)), "");
         assert_eq!(shaders_hint(Some(&localizer), None), "");
@@ -274,6 +337,53 @@ mod tests {
         // More work found: the peak grows, the bar holds.
         assert_eq!(fraction(15, 20, Some(0.5)), Some(0.5));
         assert_eq!(fraction(0, 20, Some(0.5)), Some(1.0));
+    }
+
+    /// A door's short black shows nothing; a journey's long one says where it leads, over the black, and goes with it. In any
+    /// kind of run, with the world's sound left alone.
+    #[test]
+    fn a_long_black_between_places_says_that_it_loads() {
+        for open in [false, true] {
+            let mut app = App::new();
+            app.add_plugins((MinimalPlugins, AppPhasePlugin { after_boot: AppPhase::Frontend }))
+                .init_resource::<FadeTransition>()
+                .init_resource::<RevealGate>()
+                .init_resource::<AudioDucking>()
+                .insert_resource(words());
+            add(&mut app, open);
+            app.update();
+            app.update();
+            go(&mut app, AppPhase::Loading);
+            go(&mut app, AppPhase::InGame);
+            let after = app.world().resource::<RevealGate>().words_after_secs;
+            let traveler = app.world_mut().spawn_empty().id();
+            let to = sf_world::Location::new(sf_world::WorldspaceId::new("harbour"), sf_coords::WorldPos::default());
+            app.insert_resource(FadeTransition::held(traveler, to.clone(), after * 0.5));
+            app.update();
+            assert_eq!(screens(&mut app), 0, "a door");
+            app.insert_resource(FadeTransition::held(traveler, to, after));
+            app.update();
+            app.update();
+            assert_eq!(screens(&mut app), 1, "one, however long it lasts");
+            let hint = app.world_mut().query::<&LoadingScreen>().single(app.world()).unwrap().model.hint.clone();
+            assert_eq!(hint, "Loading", "a place without a name");
+            assert!(app.world().resource::<FadeTransition>().z < loading_z(), "over the black");
+            assert!(!app.world().resource::<AudioDucking>().0.is_held(LOADING_HOLD));
+            app.insert_resource(FadeTransition::default());
+            app.update();
+            app.update();
+            assert_eq!(screens(&mut app), 0);
+            assert_eq!(app.world().resource::<FadeTransition>().z, FADE_Z);
+        }
+    }
+
+    #[test]
+    fn the_loading_words_name_the_place() {
+        let localizer = words();
+        assert_eq!(loading_words(Some(&localizer), Some("Quiet Harbour")), "Loading Quiet Harbour");
+        assert_eq!(loading_words(Some(&localizer), Some("")), "Loading");
+        assert_eq!(loading_words(Some(&localizer), None), "Loading");
+        assert_eq!(loading_words(None, Some("Quiet Harbour")), "");
     }
 
     fn screens(app: &mut App) -> usize {
