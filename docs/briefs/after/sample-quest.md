@@ -6,7 +6,8 @@ Finn and the thief without help? Does "Locked" say enough? The page with three c
 **Built.** Course A of the page, which B and C contain. Spec `superfargoth/docs/specs/sample-quest.md`. All of it in `records/yard.ron`, places in `levels/start.ron`, words in `sample.ftl`. The one change of code
 (`sf_sample/src/usable.rs` `carry`): who has an item has the state `has.<item>`, which a verb of a record can ask for. One more locked door needs: a file. No switch: the sample is the engine's own scene.
 
-**Tests:** none ran yet, the first build is under way; not in `claude/after` before they are green.
+**Tests** (Linux, no graphics card): all of `sf_sample` ran once, 181 passed, 10 failed, 2 ignored. Two were a fault in the quest, eight counted who stands in the start level; all ten repaired and green in a second
+run of their files. Clippy of the crate, the four censuses, wiki refs: green. Three tests are new (`tests/it/yard.rs`), and `playtests/quests/yard.ron`. On the merge with `claude/after`: running.
 Not run: hakari, deny, CI, the game's own tests.
 
 **Repaired on the way:** the design census was red for `knockdown-lab` and `body.down.enabled` (they named no spec; the spec was there).
