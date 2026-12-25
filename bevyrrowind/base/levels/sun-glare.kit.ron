@@ -1,0 +1,21 @@
+// The sun glare level's controls (scene `level-sun-glare`; test-scene-kit.md). No keys: Insert (pad L3+R3) opens the panel.
+Kit(
+  title: "Sun glare",
+  sections: [
+    ( name: "Glare", rows: [
+      Toggle( id: "on", label: "Glare over silhouettes", tunable: "sky.sun_glare.enabled" ),
+      Choice( id: "camera-pick", label: "Go to camera", action: "camera-go", options_from: "cameras" ),
+      Slider( id: "strength", label: "Strength", tunable: "sky.sun_glare.strength", min: 0, max: 4, step: 0.1, unit: "x" ),
+      Slider( id: "spread", label: "Reach", tunable: "sky.sun_glare.spread_deg", min: 0.5, max: 30, step: 0.5, unit: "deg" ),
+      Slider( id: "settle", label: "Time to follow the sun", tunable: "sky.sun_glare.settle_s", min: 0, max: 2, step: 0.05, unit: "s" ),
+    ]),
+  ],
+  checks: [
+    ( id: "GLARE-1", look_for: "camera tree: light spills over the dark trunk and twigs near the sun; camera roof: over the ridge; camera pillars: walk sideways, it comes and goes with the sun; camera wall: the sun is hidden and the wall has none", questions: [
+      "Does the tree before the sun look seen through a lens, and not cut out of paper?",
+      "Does the glare come and go softly as you pass the pillars, without a flicker?",
+      "Is the wall free of it?",
+      "Is it about the right strength and reach (else: which numbers)?",
+    ]),
+  ],
+)

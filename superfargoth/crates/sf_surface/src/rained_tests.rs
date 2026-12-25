@@ -18,7 +18,7 @@ struct Passing {
 }
 
 fn shower_at(t_h: f64) -> LivePatch {
-    LivePatch { row: SHOWER, centre: DVec2::new(400.0 * t_h, 1000.0), radius: 300.0, edge: 100.0, ragged: 0.0, weight: 1.0, phase: 0.0, seed: 1 }
+    LivePatch { row: SHOWER, centre: DVec2::new(400.0 * t_h, 1000.0), radius: 300.0, edge: 100.0, ragged: 0.0, weight: 1.0, phase: 0.0, seed: 1, ground: None }
 }
 
 impl RateSource for Passing {
@@ -132,7 +132,7 @@ fn rainy_island() -> (WeatherBook, ClimateRaster) {
 fn the_weathers_own_patches_wet_the_ground() {
     let (book, raster) = rainy_island();
     let (g, state) = (CellGrid::new(ws(), &raster), WeatherState::new(5));
-    let e = state.patches_between(&book, 200.0, 400.0)[0];
+    let e = state.patches_between(&book, 200.0, 400.0).swap_remove(0);
     let src = WeatherRates { book: &book, state: &state };
     let mut s = SurfaceState { t_h: e.birth() - 6.0, ..SurfaceState::default() };
     advance(&mut s, e.mid, &src, &[&g], &SurfaceTuning::default());

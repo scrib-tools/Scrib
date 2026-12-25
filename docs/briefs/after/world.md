@@ -11,7 +11,7 @@ cd /d/Gamedev/Bevyrrowind && git switch claude/after
 bash bevyrrowind/tools/owner_launch.sh scene world-walk
 ```
 
-The bake took 100 s on 4 cloud cores, 80 s of it rocks and plants; the first run also builds the tools (some minutes).
+The bake took 75 to 130 s a world on 4 cloud cores, most of it rocks and plants; the first run also builds the tools (some minutes).
 Two more worlds, baked and opened the same way:
 - `ashmother_isle`, scene `world-walk-volcano`: a volcano island with a crater, a harbour village, flat-roofed houses.
 - `redstep_tableland`, scene `world-walk-dry`: mesas and canyons with rivers, three villages.
@@ -36,7 +36,7 @@ Two more worlds, baked and opened the same way:
 - All of this shows only in the three made-up worlds, never in Morrowind's; so there is no switch for it.
 
 - Bridges are gaps in the track (the game draws no decks yet). Fields have no ground of their own, only crops.
-- Frame cost not measured: 113,000 crop plants, 2,500 wall pieces, 200 houses, 7 MB more ground data. Crops hide with the
+- Frame cost not measured: 47,000 to 130,000 crop plants a world, 2,500 to 7,000 wall pieces, 160 to 200 houses, 7 to 14 MB more ground data. Crops hide with the
   panel's ground plant switch; houses and walls have no switch.
 - Farmyards on slopes are not levelled (14 of 15 pads refused: more than 3 m to cut).
 - CI never ran on this branch. Clippy and the named tests of the touched crates ran here.

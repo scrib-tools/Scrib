@@ -5565,6 +5565,7 @@ dependencies = [
  "sf_people_bevy",
  "sf_physics_bevy",
  "sf_picture_bevy",
+ "sf_reactions_bevy",
  "sf_records",
  "sf_rockgen",
  "sf_rockgen_bevy",
@@ -5584,6 +5585,7 @@ dependencies = [
  "sf_ui_bevy",
  "sf_weather_bevy",
  "sf_weathermap_bevy",
+ "sf_wildlife",
  "sf_world",
  "sf_world_bevy",
  "tes3",
@@ -5815,6 +5817,7 @@ dependencies = [
  "sf_physics",
  "sf_physics_bevy",
  "sf_player_bevy",
+ "sf_reactions_bevy",
  "sf_records",
  "sf_render_order_bevy",
  "sf_rockgen",
@@ -5848,6 +5851,7 @@ dependencies = [
  "sf_water_host_bevy",
  "sf_weather_bevy",
  "sf_weathermap_bevy",
+ "sf_wildlife_bevy",
  "sf_wind_bevy",
  "sf_world",
  "sf_world_bevy",
@@ -6359,6 +6363,7 @@ dependencies = [
  "sf_physics_bevy",
  "sf_picture_bevy",
  "sf_player_bevy",
+ "sf_reactions_bevy",
  "sf_records",
  "sf_rpg",
  "sf_rpg_ui",
@@ -9594,6 +9599,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_human"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.12",
+ "postcard",
+ "serde",
+ "sf_character",
+ "sf_model",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "sf_ids"
 version = "0.1.0"
 dependencies = [
@@ -10278,6 +10295,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_reactions_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_camera",
+ "bevy_ecs",
+ "bevy_math",
+ "bevy_time",
+ "bevy_transform",
+ "sf_action_bevy",
+ "sf_controller",
+ "sf_controller_bevy",
+ "sf_coords",
+ "sf_effects",
+ "sf_effects_bevy",
+ "sf_fx",
+ "sf_records",
+ "sf_stats_bevy",
+ "sf_tunables",
+ "sf_tunables_bevy",
+ "sf_world",
+ "sf_world_bevy",
+ "workspace-hack",
+]
+
+[[package]]
 name = "sf_records"
 version = "0.1.0"
 dependencies = [
@@ -10676,9 +10719,11 @@ version = "0.1.0"
 dependencies = [
  "glam 0.33.12",
  "rayon",
+ "sf_coords",
  "sf_level",
  "sf_tunables",
  "sf_water",
+ "sf_world",
 ]
 
 [[package]]
@@ -11570,6 +11615,48 @@ dependencies = [
  "sf_tunables_bevy",
  "sf_weather",
  "sf_weather_bevy",
+ "workspace-hack",
+]
+
+[[package]]
+name = "sf_wildlife"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.12",
+ "ron",
+ "serde",
+ "sf_ai",
+ "sf_base",
+ "sf_records",
+ "sf_tunables",
+ "thiserror 2.0.21",
+ "toml",
+]
+
+[[package]]
+name = "sf_wildlife_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_app",
+ "bevy_asset",
+ "bevy_camera",
+ "bevy_color",
+ "bevy_ecs",
+ "bevy_log",
+ "bevy_math",
+ "bevy_mesh",
+ "bevy_pbr",
+ "bevy_shape",
+ "bevy_time",
+ "bevy_transform",
+ "sf_coords",
+ "sf_ids",
+ "sf_level",
+ "sf_tunables_bevy",
+ "sf_wildlife",
+ "sf_world",
+ "sf_world_bevy",
  "workspace-hack",
 ]
 

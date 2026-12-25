@@ -28,7 +28,7 @@ fn made(tmp: &Path) -> PathBuf {
         std::fs::copy(worlds.join(from), tmp.join(to)).expect("copied");
     }
     let dir = tmp.join("small-walk");
-    run_world(&WorldRequest { recipe: tmp.join("small.toml"), seed: None, out: dir.clone(), sets: Vec::new() }).expect("a world");
+    run_world(&WorldRequest { recipe: tmp.join("small.toml"), seed: None, out: dir.clone(), sets: Vec::new(), bare: false }).expect("a world");
     dir
 }
 

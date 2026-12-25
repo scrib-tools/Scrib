@@ -141,3 +141,24 @@ fn no_region_has_a_level_climate() {
     assert!(text.matches("id: \"").count() > 0 && text.matches("id: \"").count() == text.matches("id: \"level/").count());
     assert!(!mw_weather::climate_id("Bitter Coast Region").as_str().starts_with(RecordId::new("level/").as_str()));
 }
+
+/// WE-27 reach: the lab's ridge is in its climates' relief and the game's records heed it: the rain and storms that come lean on it.
+#[test]
+fn the_labs_ridge_steers_the_travelling_weather() {
+    let app = lab();
+    let w = app.world();
+    let raster = w.resource::<WorldWeatherMap>().map.raster();
+    let (squares, heights) = (raster.squares(), raster.heights().expect("a relief"));
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a square of the lab")]
+    let at = |x: f64| heights[(((x + 6000.0) / 500.0) as u32 + 8 * squares.0) as usize];
+    assert!(at(2250.0) > 250.0 && at(0.0) < 1.0 && at(3500.0) < 1.0, "the ridge stands where the level's boxes do");
+    let (book, state) = (&w.resource::<WeatherRecords>().0, &w.resource::<WorldWeather>().0);
+    let (mut before, mut behind) = (0.0, 0.0);
+    for i in 0..3000 {
+        for p in state.rain_patches(book, f64::from(i) * 2.0) {
+            before += p.weight_at(DVec2::new(1750.0, 0.0));
+            behind += p.weight_at(DVec2::new(3000.0, 0.0));
+        }
+    }
+    assert!(before > 1.3 * behind, "{before} before the ridge, {behind} behind it");
+}
