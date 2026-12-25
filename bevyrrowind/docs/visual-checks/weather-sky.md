@@ -672,3 +672,12 @@ weather against RDR2 references by live tuning.
 - Reachable: `every_travelling_weather_comes_over_the_start_camera` (`mw_exterior_bevy` `level/weather_lab_tests.rs`).
 - Log: no `weather:` warning, no shader error. Cost: `ab weather.moving false,true`, camera still.
 - Status: awaiting owner. Never run in a window.
+
+### SW-9 Prints with the shape of the foot (2026-12-25, awaiting owner)
+
+- **Scene:** `scene level-foot-shapes` (camera rows, 10:00, clear, `surface.prints.enabled` on; it is off in the game).
+- **Look for:** five rows of prints in the snow, toes away from you, from the left: boot, bare foot, paw, claw, hoof. Fargoth walks in shoes on
+  the left, Elone with bare feet and Ajira on the right. Panel (Insert): the switch (off: plain ovals), a camera over each row, how
+  clear, how large, how much snow, press the rows again. F11: your own body.
+- **Questions:** all five kinds told apart? Left and right mirrored? Do the people leave their own feet? Size and depth right?
+- **Reach:** `level/prints_tests.rs`: snow under every print, all of them in the ring near the camera, the panel binds.

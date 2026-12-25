@@ -17,7 +17,7 @@ Look for: do they wander, drink, flee and calm down like animals; does the dark 
 Members of a herd set out one after the other (`wildlife.straggle_s`); stands of up to 60 s, were 20 (0 A.D.). Fright, hunt and water still move all at once. The crates, the level and the switch name the spec.
 
 ## What ran
-On Linux, 25th afternoon: all tests of `sf_wildlife` (8). The tests of `sf_wildlife_bevy`, `mw_exterior_bevy` `level::wildlife` and clippy were still running at this commit.
+On Linux, 25th afternoon: all tests of `sf_wildlife` (8) and `sf_wildlife_bevy` (5), `mw_exterior_bevy` `level::wildlife` (4), clippy of the two and `mw_devtools_bevy`; the design, tunables, content and wiki checks.
 **Not run:** the scene in a window, hakari, `cargo deny`, CI.
 
 ## What it does not do

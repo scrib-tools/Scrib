@@ -189,6 +189,8 @@
   "crate sf_weather",
   "crate sf_weather_bevy",
   "crate sf_weathermap_bevy",
+  "crate sf_wildlife",
+  "crate sf_wildlife_bevy",
   "crate sf_wind",
   "crate sf_wind_bevy",
   "crate sf_world",
@@ -264,7 +266,7 @@
   "level water-lab",
   "level weather-lab",
   "level weather-lab.climates",
-  "level world-reacts",
+  "level wildlife",
   "switch ai.flight.enabled",
   "switch ai.nav.link.enabled",
   "switch ai.nav.rebuild.enabled",
@@ -343,6 +345,7 @@
   "switch shore.enabled",
   "switch sky.aerial.shadow",
   "switch sky.breaks.enabled",
+  "switch sky.clouds.env.enabled",
   "switch sky.clouds.forms.enabled",
   "switch sky.froxels.enabled",
   "switch sky.shafts.enabled",
@@ -370,6 +373,7 @@
   "switch water.waterline",
   "switch water.waterline.soft",
   "switch weather.map.enabled",
-  "switch weather.precip.enabled"
+  "switch weather.precip.enabled",
+  "switch wildlife.enabled"
  ]
 }
