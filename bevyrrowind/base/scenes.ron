@@ -1344,6 +1344,17 @@
             checks: ["GLARE-1"],
         ),
         (
+            name: "level-fall-leaves",
+            level: "fall-leaves",
+            camera: "glade",
+            spec: "superfargoth/docs/specs/fall-leaves.md",
+            hour: 10.0,
+            description: "Leaves and needles come loose from the trees round a small glade on a slope, drift with the wind, lie about 8 seconds and fade (cameras: glade, under, ground; Insert panel: on / off, how many, wind and gusts, season)",
+            look_for: "always a few leaves in the air, a clear flurry when the wind rises; they rock and turn on their way, lie flat on the slope and fade",
+            flags: ["--weather", "clear", "--set", "fx.enabled=true", "--set", "fx.leaves.enabled=true", "--set", "fx.leaves.seasons=true", "--set", "bigworld.mesh.enabled=true", "--set", "bigworld.impostor.enabled=true", "--set", "bigworld.wind.enabled=true"],
+            checks: ["LEAF-1"],
+        ),
+        (
             name: "level-ride",
             level: "ride",
             spec: "superfargoth/docs/specs/mounts.md",

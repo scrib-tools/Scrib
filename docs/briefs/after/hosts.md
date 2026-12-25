@@ -32,7 +32,7 @@ the same, with the console and F11; talk to people, leave by goodbye, by Esc and
 - Then of 9: taking an item, and what is kept with a piece that lies there. 13 to 15 are the row `fight-host`, 25's rest waits for 29.
 
 ## Merging
-- From 16:00 on the 25th: merge `main` with the interface pass in it (before that `claude/ui`, 32 commits further at 09:30 Bangkok), no new slice (`AFTER-V1.md` 3).
+- `claude/after` holds this branch whole (c837c0d80). Go on here, merge `claude/after` before and after each slice, push there too (`moves.md`). New slices until 19:00 Bangkok on the 25th, then merging and handoffs only (`COMMON.md`).
 - `claude/after-swim-host`: 4 and `claude/after-arrows`: `level.rs`, both measured before this merge.
 
 ## Lines to add

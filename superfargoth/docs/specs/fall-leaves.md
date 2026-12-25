@@ -1,7 +1,7 @@
 # Leaves and needles that come loose
 
-Status 2026-12-25: slices 1 and 2 built (the words of the effect file; the rule, the record `sf.fx.shed` and who asks). Nobody lists crowns and no
-kind of tree is shipped yet, so there is nothing to see. Switch: `fx.leaves.enabled` (off). Scene, not there yet: `level-fall-leaves`.
+Status 2026-12-25: slices 1 to 4 built; the game's own trees (5) not. Switch: `fx.leaves.enabled` (off). Scene: `level-fall-leaves` (check LEAF-1),
+not seen by anybody yet.
 
 ## Goal
 Leaves and needles come loose from tree crowns, more in a gust, drift down with the shared wind, lie a moment and are gone. Which tree sheds what,
@@ -72,8 +72,8 @@ stopped, its leaves in the air live on. The births are scaled down so that no mo
 ## Slices
 1. `sf_fx`, `sf_fx_bevy`: the four missing words, each with a drawn test on llvmpipe; files without them make the same shaders as before. Lane `touch` works in these crates: new shader files, small additions.
 2. Built: the rule, the record, who asks; `sf_weather_bevy/src/leaves_tests.rs`.
-3. Scene `level-fall-leaves`: planted trees (`scatter`, `species.sheds` names a kind), a broad one and a conifer, a slope; wind, season and the options on the panel.
-4. (with 3) `CanopyForest`'s near trees as crowns. 5. Morrowind's trees named in a file of `bevyrrowind/base`.
+3. Built: scene `level-fall-leaves`: planted trees (`scatter`, `species.sheds` names a kind), a broad one and a conifer, a slope; wind, season and the options on the panel.
+4. Built (with 3): `CanopyForest`'s near trees as crowns (`sf_bigworld_bevy/src/crowns.rs`), sized as the stand-in's; `ForestSheds` says what a kind sheds. 5. Morrowind's trees named in a file of `bevyrrowind/base`.
 
 ## Not in it
 A carpet of leaves that stays, leaves kicked up by feet, bare trees in winter.
