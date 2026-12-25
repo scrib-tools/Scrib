@@ -11,7 +11,7 @@ Spec: `superfargoth/docs/specs/magic.md`, "Making a spell". **Nobody has seen th
 Checked for the shapes: all tests of `sf_combat`, `sf_combat_bevy`, `sf_effects`; all of `mw_rpg_bevy` on the merge 4d24e12ae (one failed, a count of resting listeners that these shapes raise by one, corrected and run
 again by name); `level::known::` of `mw_exterior_bevy`. After later merges only the named tests, clippy and the build of the game.
 Checked for the magic window's row (ee14aaa17): `cast::`, `magic_window`, `recharge`, `spellmaking` of `mw_rpg_bevy`; legend, list and compose of `sf_ui_screens`; `level::known`, `level::spell_words` and the pause menu's magic entry of
-`mw_exterior_bevy`; clippy of these and of the game. Not run: the size tests of `sf_ui_screens` (`demo/sizes.rs` got one field). `MERGED: claude/after-magic-words`.
+`mw_exterior_bevy`; clippy of these and of the game. The size tests of `sf_ui_screens` pass too. `MERGED: claude/after-magic-words`.
 
 ## Built
 - Engine: `SpellDraft`, `SentenceError`, `Word::Casts` (`sf_effects`); headings and refused options in `sf_ui_screens::compose_screen` (any composing window can use them).
