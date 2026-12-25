@@ -11,7 +11,7 @@ use bevy_transform::prelude::*;
 use sf_anim::fixtures::{biped, sampled};
 use sf_anim::{ClipRules, CookSettings, SourceClip, SourceCurve, SourceTrack, cook_clip};
 use sf_anim_bevy::{AnimAsset, AnimLod, AnimSteps, AnimTier, Animator, SfAnimPlugin, StepTuning, spawn_rig};
-use sf_anim_graph::foot_steps::{STEPS_HEIGHT, STEPS_HEIGHT_MAX, STEPS_MIN, STEPS_ON, STEPS_TIME};
+use sf_anim_graph::foot_steps::{STEPS_HEIGHT, STEPS_HEIGHT_MAX, STEPS_MIN, STEPS_ON, STEPS_START_PHASE, STEPS_START_SWING, STEPS_TIME};
 use sf_anim_graph::{CompileSource, GroundSample, compile_str};
 use sf_bake::ProductKey;
 use sf_tunables_bevy::sf_tunables::{AnyDef, Value};
@@ -100,7 +100,7 @@ fn steps_begun(set: &[(&'static dyn AnyDef, Value)]) -> (StepTuning, u32) {
 
 #[test]
 fn the_step_tunables_reach_the_feet() {
-    assert_eq!(STEP_TUNABLES.len(), 5);
+    assert_eq!(STEP_TUNABLES.len(), 7);
     assert_eq!(steps_begun(&[]), (StepTuning::default(), 0), "off by default, and the feet glide");
     let on: (&dyn AnyDef, Value) = (&STEPS_ON, Value::Bool(true));
     assert_eq!(steps_begun(std::slice::from_ref(&on)).1, 2, "each foot once");
@@ -111,8 +111,14 @@ fn the_step_tunables_reach_the_feet() {
         (&STEPS_HEIGHT, Value::Float(0.4)),
         (&STEPS_HEIGHT_MAX, Value::Float(0.2)),
     ]);
-    assert_eq!(set, StepTuning { on: true, min: 0.25, time: 0.5, height: 0.4, height_max: 0.2 });
+    assert_eq!(set, StepTuning { on: true, min: 0.25, time: 0.5, height: 0.4, height_max: 0.2, ..StepTuning::default() });
     assert_eq!(begun, 2);
     // A wider threshold than the feet are off lets them stand.
     assert_eq!(steps_begun(&[(&STEPS_ON, Value::Bool(true)), (&STEPS_MIN, Value::Float(0.3))]).1, 0);
+}
+
+#[test]
+fn the_start_tunables_reach_the_bodies() {
+    let (set, _) = steps_begun(&[(&STEPS_START_PHASE, Value::Bool(true)), (&STEPS_START_SWING, Value::Float(0.5))]);
+    assert_eq!(set, StepTuning { start_phase: true, start_swing: 0.5, ..StepTuning::default() });
 }

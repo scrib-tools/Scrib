@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Magic that changes the world: decision sheet (2026-12-25)</title>
+<style>
+  :root { color-scheme: light dark; --ink:#1b1d1f; --muted:#5f666c; --line:#d5d9dc; --bg:#f6f7f8; --card:#fff; --accent:#1f5f8b; --pick:#2f5d3a; --head:#e9edf0; }
+  @media (prefers-color-scheme: dark) { :root { --ink:#e6e9eb; --muted:#9aa3aa; --line:#3a4147; --bg:#15181a; --card:#1e2225; --accent:#8cc0e6; --pick:#8fc79c; --head:#2a3035; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 system-ui, sans-serif; overflow-wrap: break-word; }
+  main { max-width: 860px; margin: 0 auto; padding: 36px 20px 60px; }
+  h1 { font-size: 28px; line-height: 1.2; margin: 0 0 10px; } h2 { font-size: 20px; margin: 34px 0 10px; } h3 { font-size: 17px; margin: 0; }
+  p { margin: 0 0 12px; max-width: 70ch; } a { color: var(--accent); } .note { color: var(--muted); font-size: 14.5px; } .rec { color: var(--pick); font-weight: 600; }
+  canvas { display: block; width: 100%; height: auto; border-radius: 6px; cursor: crosshair; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
+  button { font: inherit; color: var(--ink); background: var(--head); border: 1px solid var(--line); border-radius: 6px; padding: 8px 14px; min-height: 44px; cursor: pointer; }
+  button[aria-pressed="true"] { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+  button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; } .card p { margin: 8px 0 0; font-size: 15.5px; } .card.pick { border: 2px solid var(--pick); }
+  li { margin: 0 0 8px; max-width: 70ch; }
+</style>
+</head>
+<body>
+<main>
+<h1>Magic that changes the world</h1>
+<p>Fire lights wood, water puts it out, frost makes the floor slippery and people slow. That is built and off in the game. <b>What you choose is how far it goes by itself</b> once a spell has started it.</p>
+<p><span class="rec">We recommend A.</span> It is built, and a player can foresee what happens.</p>
+
+<h2>Try it</h2>
+<div class="row" role="group" aria-label="Option">
+  <button type="button" data-o="A" aria-pressed="true">A: Predictable</button>
+  <button type="button" data-o="B" aria-pressed="false">B: Wild</button>
+  <button type="button" data-o="C" aria-pressed="false">C: Spells only</button>
+</div>
+<div class="row" role="group" aria-label="Spell">
+  <button type="button" data-s="fire" aria-pressed="true">Fire</button>
+  <button type="button" data-s="water" aria-pressed="false">Water</button>
+  <button type="button" data-s="frost" aria-pressed="false">Frost</button>
+  <button type="button" id="again">Start over</button>
+</div>
+<div class="row" role="group" aria-label="Cast at">
+  <button type="button" data-t="2">Cast at a crate</button>
+  <button type="button" data-t="p">Cast at the person</button>
+  <button type="button" data-t="g">Cast at the floor</button>
+</div>
+<canvas id="c" width="800" height="300" role="img" aria-label="A drawing of eight crates, a person and a pond, seen from the side"></canvas>
+<p class="note">Or click into the picture. A drawing of the idea, not a picture of the game: nobody has looked at it in the game yet.</p>
+
+<h2>The three options</h2>
+<div class="grid">
+  <div class="card pick"><h3>A. Predictable</h3>
+    <p>Fire goes from crate to crate at an even pace, always the same. Someone who burns is hurt until it ends or they reach water, but lights nothing.</p>
+    <p><b>Cost:</b> none more, it is built. <b>Risk:</b> tidy; it surprises nobody.</p></div>
+  <div class="card"><h3>B. Wild</h3>
+    <p>Burning people run for water and light what they touch. Wind drives the fire. A small spell can become a big one.</p>
+    <p><b>Cost:</b> the largest: people need the running and its movements. <b>Risk:</b> a shop burns down that you did not mean to burn, and people blame you.</p></div>
+  <div class="card"><h3>C. Spells only</h3>
+    <p>Only what the spell strikes burns, gets wet or freezes. Nothing goes on by itself.</p>
+    <p><b>Cost:</b> almost none. <b>Risk:</b> the world feels like scenery again.</p></div>
+</div>
+<p style="margin-top:12px">In all three, as you said in November, a town's houses do not burn: crates, furniture, banners and grass do.</p>
+
+<h2>How others do it</h2>
+<ul>
+  <li><b>Brogue</b> is close to B: every kind of ground has its chance to catch fire, and someone who burns lights the grass they run through. <a href="https://github.com/tmewett/BrogueCE/blob/6a28a1e045ffc50e74ed68bbecb75144208bbb42/src/brogue/Time.c">Code</a></li>
+  <li><b>Veloren:</b> wet people cannot burn, any water puts you out, fire jumps to whoever you touch. Where players cannot hurt each other, it does not jump to friends. <a href="https://github.com/veloren/veloren/blob/7534cf6630c8a670aa5b5e21090ec59cd4479d25/common/systems/src/buff.rs">Code</a></li>
+  <li><b>Cataclysm: Dark Days Ahead:</b> small, middle and raging fires; wind says where they go. <a href="https://github.com/CleverRaven/Cataclysm-DDA/blob/f41132807c8400c8029dc2da98f024f18e141aa6/src/map_field.cpp">Code</a></li>
+  <li><b>Space Station 14:</b> each thing says whether it passes fire on. You can drop and roll for two seconds to put yourself out. <a href="https://github.com/space-wizards/space-station-14/blob/c3b41a2d336b82b05f04c18605e943fd04dc599e/Content.Shared/Atmos/Components/FlammableComponent.cs">Code</a></li>
+  <li><b>Luanti</b> (the open Minecraft-like): spreading fire is off by default as soon as several people play. <a href="https://github.com/luanti-org/minetest_game/blob/2617ea9081882955f16a98bb0298fab656e351eb/mods/fire/init.lua">Code</a></li>
+  <li><b>NetHack:</b> frost turns a moat into ice you can walk over; fire boils water away. <a href="https://github.com/NetHack/NetHack/blob/b63ec1faa7ed7589c5d3f2dc19c154ab6e13f800/src/zap.c">Code</a></li>
+</ul>
+<p class="note">Zelda, Divinity, Baldur's Gate 3 and Far Cry 2 are the best known for this, but their pages could not be opened for this sheet, so nothing is claimed about them.</p>
+<p>One thing changed after reading these: in our game only a puddle put out someone who burns. Now every lake, river and sea does.</p>
+
+<h2>Three questions</h2>
+<ol>
+  <li>A, B or C? We would say A now, and from B the running for water later.</li>
+  <li>Does your own fire burn you and your friends too? We would say yes for you, and for friends a setting that starts off.</li>
+  <li>Should frost freeze lakes and rivers, so that you can walk over them? We would say yes, but later: today it freezes only puddles and floor.</li>
+</ol>
+<p class="note">Until you answer nothing is added that only one option needs.</p>
+</main>
+<script>
+const cv = document.getElementById('c'), g = cv.getContext('2d'), G = 240;
+let option = 'A', spell = 'fire', things, last = 0;
+const DUR = { burning: 7, wet: 9, frozen: 8, chilled: 5 };
+function start() {
+  things = [];
+  for (let i = 0; i < 8; i++) things.push({ kind: 'crate', x: 60 + i * 52, state: '', t: 0, next: 0 });
+  things.push({ kind: 'person', x: 540, state: '', t: 0, home: 540 });
+  things.push({ kind: 'floor', x: 610, state: '', t: 0 });
+}
+function set(o, s) { o.state = s; o.t = 0; o.next = 2; }
+function meet(o, s) {
+  if (s === 'fire') { if (o.kind === 'floor') { if (o.state === 'frozen') set(o, 'wet'); return; } if (o.state === '' || o.state === 'chilled') set(o, 'burning'); else if (o.state === 'wet') set(o, ''); else if (o.state === 'frozen') set(o, 'wet'); }
+  if (s === 'spread' && o.kind !== 'floor' && o.state === '') set(o, 'burning');
+  if (s === 'water' && o.state !== 'burnt' && o.state !== 'frozen') set(o, 'wet');
+  if (s === 'frost') { if (o.state === 'burning') set(o, 'wet'); else if (o.kind === 'person') set(o, 'chilled'); else if (o.kind === 'floor' || o.state === 'wet') set(o, 'frozen'); }
+}
+function step(dt) {
+  for (const o of things) {
+    o.t += dt;
+    if (o.state === 'burning') {
+      const passes = o.kind === 'crate' ? option !== 'C' : option === 'B';
+      if (passes && o.t > o.next) {
+        o.next = o.t + .6;
+        for (const n of things) if (n !== o && Math.abs(n.x - o.x) < (option === 'B' && n.x > o.x ? 100 : 56)) meet(n, 'spread');
+      }
+      if (o.kind === 'person' && option === 'B') { o.x += 45 * dt; if (o.x > 700) set(o, 'wet'); }
+    } else if (o.kind === 'person' && o.state === '' && o.x > o.home) o.x = Math.max(o.home, o.x - 30 * dt);
+    if (DUR[o.state] && o.t > DUR[o.state]) set(o, o.state === 'burning' && o.kind === 'crate' ? 'burnt' : o.state === 'frozen' ? 'wet' : '');
+  }
+}
+function flame(x, y, s, time) { for (let i = 0; i < 3; i++) { const h = s * (1 + .25 * Math.sin(time * 9 + i * 2 + x)); g.fillStyle = ['#d9480f', '#f08c00', '#ffe066'][i]; g.beginPath(); g.ellipse(x, y - h * .5, s * (.42 - i * .11), h * (.62 - i * .15), 0, 0, 7); g.fill(); } }
+function draw(time) {
+  g.fillStyle = '#26323b'; g.fillRect(0, 0, 800, 300); g.fillStyle = '#5a5348'; g.fillRect(0, G, 800, 60);
+  g.fillStyle = '#2f7fa8'; g.fillRect(690, G, 110, 34);
+  for (const o of things) {
+    if (o.kind === 'floor') { if (o.state) { g.fillStyle = o.state === 'frozen' ? '#cfeaf5' : '#3f6f86'; g.fillRect(o.x - 34, G, 68, 6); } continue; }
+    const c = { burnt: '#1c1a18', wet: '#5b4a35', frozen: '#bfdce8', chilled: '#a9cfe0' }[o.state];
+    if (o.kind === 'crate') { g.fillStyle = c || '#a87b43'; g.fillRect(o.x - 18, G - 36, 36, 36); g.strokeStyle = '#0006'; g.lineWidth = 2; g.strokeRect(o.x - 17, G - 35, 34, 34); g.beginPath(); g.moveTo(o.x - 17, G - 35); g.lineTo(o.x + 17, G - 1); g.stroke(); if (o.state === 'burning') flame(o.x, G - 30, 40, time); }
+    else { g.fillStyle = o.state === 'wet' ? '#7d95a3' : c || '#d8c3a5'; g.beginPath(); g.arc(o.x, G - 66, 9, 0, 7); g.fill(); g.fillRect(o.x - 9, G - 55, 18, 55); if (o.state === 'burning') flame(o.x, G - 26, 46, time); }
+    if (o.state === 'wet') { g.fillStyle = '#8fd0f0'; for (let i = -1; i < 2; i++) g.fillRect(o.x + i * 10, G - 8 - (time * 30 + i * 9 + 40) % 24, 2, 6); }
+  }
+}
+function cast(o) { if (o) meet(o, spell); }
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+function loop(now) { const t = now / 1000; step(Math.min(.05, t - last)); last = t; draw(still ? 0 : t); requestAnimationFrame(loop); }
+const press = (k, b) => document.querySelectorAll(`[data-${k}]`).forEach(o => o.setAttribute('aria-pressed', o === b));
+document.querySelectorAll('[data-o]').forEach(b => b.onclick = () => { option = b.dataset.o; press('o', b); start(); });
+document.querySelectorAll('[data-s]').forEach(b => b.onclick = () => { spell = b.dataset.s; press('s', b); });
+document.querySelectorAll('[data-t]').forEach(b => b.onclick = () => cast(b.dataset.t === 'p' ? things[8] : b.dataset.t === 'g' ? things[9] : things[2]));
+document.getElementById('again').onclick = start;
+cv.onclick = e => { const x = (e.clientX - cv.getBoundingClientRect().left) * 800 / cv.clientWidth; cast(things.reduce((a, b) => Math.abs(b.x - x) < Math.abs(a.x - x) ? b : a)); };
+start(); requestAnimationFrame(loop);
+</script>
+</body>
+</html>

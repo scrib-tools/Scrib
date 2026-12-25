@@ -4,15 +4,17 @@
 //! - **What can be used** ([`thing`]): one with a def too burns, breaks and is lit as its records say (`sf_burning_things_bevy`).
 //! - **Rain** ([`rain`]): what falls and wets the ground, however the weather came. Kept while the camera is indoors, as the
 //!   weather is; a roof keeps it off.
+//! - **Water** ([`bathed`]): who wades or swims, as the swim rule says.
 //! - **Kit action** `start_over`: a test level's button that puts everything back as at the start.
 
 use bevy::prelude::*;
+use mw_environment_bevy::swim::InWater;
 use sf_burning_things_bevy::{BurningThingsPlugin, Thing};
 use sf_effects_bevy::sf_effects::Tag;
 use sf_level::Object;
 use sf_level_bevy::place::PlacedAs;
 use sf_level_bevy::points::Point;
-use sf_reactions_bevy::{Rain, Reacts, StartOver};
+use sf_reactions_bevy::{Bathed, Rain, ReactionSettings, ReactionSystems, Reacts, StartOver};
 use sf_scenekit_bevy::KitAppExt;
 use sf_weather_bevy::sf_weather::SurfaceChannel;
 use sf_weather_bevy::{CurrentWeather, WeatherRecords};
@@ -24,6 +26,7 @@ const LEAST_HEIGHT_M: f32 = 0.25;
 pub fn add(app: &mut App) {
     app.add_plugins(BurningThingsPlugin);
     app.init_resource::<Rain>().add_systems(FixedPreUpdate, rain);
+    app.init_resource::<Bathed>().add_systems(FixedUpdate, bathed.before(ReactionSystems).run_if(|s: Option<Res<ReactionSettings>>| s.is_some_and(|s| s.enabled)));
     app.add_message::<StartOver>().kit_action("start_over", |world, _| {
         world.write_message(StartOver);
         "As at the start".to_owned()
@@ -55,6 +58,15 @@ fn rain(current: Option<Res<CurrentWeather>>, records: Option<Res<WeatherRecords
     let (Some(current), Some(records)) = (current.filter(|c| c.valid), records) else { return };
     let falls = current.frame.precip.iter().filter(|p| records.0.precip_kind(p.kind).accumulates == SurfaceChannel::Wet);
     rain.set_if_neq(Rain(falls.map(|p| p.intensity).sum()));
+}
+
+/// Kept as it is while the same bodies are in the water, so that they wake nobody.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn bathed(water: Option<Res<InWater>>, mut bathed: ResMut<Bathed>) {
+    let Some(water) = water else { return };
+    if water.0 != bathed.0 {
+        bathed.0.clone_from(&water.0);
+    }
 }
 
 #[cfg(test)]
