@@ -4,9 +4,11 @@ use std::sync::Arc;
 
 use bevy_app::Update;
 use mw_rpg::NoSheets;
+use sf_people_bevy::performer::Part;
 use sf_controller::{Locomotion, MoverParams};
 use sf_ai::PerceptTarget;
 use sf_coords::WorldPos;
+use sf_interaction_bevy::sf_interaction::performer::{Ask, Strength};
 use sf_records::RecordDb;
 use sf_rpg::ActorKey;
 use sf_rpg::talk::TalkCause;
@@ -64,6 +66,18 @@ fn the_camera_has_the_speaker_while_the_talk_is_open() {
     near(shown(&mut app), Vec3::Y * 1.7, Vec3::new(0.0, 1.9, 1.5));
     app.world_mut().entity_mut(speaker).insert(GlobalTransform::from_translation(drawn + Vec3::X));
     near(shown(&mut app), Vec3::Y * 1.7, Vec3::new(1.0, 1.4, 0.0));
+
+    // Free to turn: no word of the way they face. In a seat: there is one.
+    let facing = |app: &mut App| {
+        app.update();
+        app.world().get::<CameraTalk>(camera).expect("a talk before the camera").facing
+    };
+    let mover = Mover::new(feet, std::f32::consts::FRAC_PI_2, MoverParams::default(), feet);
+    app.world_mut().entity_mut(speaker).insert((WalkerBody::default(), mover));
+    assert_eq!(facing(&mut app), None);
+    let seat = Ask { strength: Strength::Displace, needs: Channels::POSE, keeps: Channels::POSE };
+    app.world_mut().get_mut::<WalkerBody>(speaker).unwrap().set(Part::Slot, Some(seat));
+    assert!(facing(&mut app).is_some_and(|f| f.distance(Vec3::X) < 1e-3));
 
     app.world_mut().resource_mut::<ScreenStackRes>().0.close("dialogue");
     assert_eq!(shown(&mut app), None, "the talk is over");

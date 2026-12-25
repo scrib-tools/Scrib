@@ -437,7 +437,7 @@ Today, by family:
 | Control flow, locals, globals, `Return` | live in results and console | object/global scripts: DQ-4/DQ-5 |
 | `OnActivate`, `Activate` | live for the script's own object, the player's uses (`script_uses.rs`); `ref->` not bound | DQ-6 |
 | `ShowRestMenu` | live: the rest screen, on a bed; an owned bed is no crime yet | DQ-8 |
-| `Random`, `GetInterior` | not bound (neutral) | DQ-4, DQ-8 |
+| `Random`, `GetSquareRoot`, `GetInterior`, `GetRace`, `GetDisposition`, `SameFaction`, `GetFactionReaction`, `HasItemEquipped`, `GetSpell`, `AddSpell`, `RemoveSpell`, `GetCommonDisease`, `GetBlightDisease` | live (`Host::ask`, `askfn.rs`; the game's answers `dialogue/script_reads.rs`) | changed faction reactions; other magic |
 | `MenuMode`, `GetSecondsPassed`, `GetPCCell`, `CellChanged`, `GetDistance` | live (`Host::world`, `WorldRead`); distance from a loaded actor's body, else from its record's place | - |
 | `StartScript`/`StopScript`/`ScriptRunning`, start scripts | **not live**: no runtime use | DQ-4 |
 | `Lock`/`Unlock`/`GetLocked` | not bound | DQ-7 |
