@@ -36,13 +36,14 @@ Two more worlds, baked and opened the same way:
   panel's ground plant switch; houses and walls have no switch.
 - CI never ran on this branch. Clippy and the named tests of the touched crates ran here.
 
-**BG-578 (ready only after 83 s): half a step, the cause is still not known.** Switch `scatter.batched` (panel "Plants in batches"), off: one draw for each kind of plant and
-cell instead of an entity for each plant. Proven: the same pixels as before (2 of 34,250 differ, software driver), the same solid trees. Making the 170,000 entities is not what
-takes the time: 0.47 s here without a renderer (0.21 s in batches). With a software renderer 60,000 plants stood after 10.7 s instead of 14.2 s, but each frame took longer (242 against 187 ms), which says
-little about a real card. **For the laptop, two starts, compare "ready after" and the frame time standing still:**
-`bash bevyrrowind/tools/owner_launch.sh scene world-walk --set scatter.batched=false`, then `=true`. Better: on in the three scenes. Little changed: the time goes elsewhere (plants of the game's own
-models are still entities; physics; pipelines), look there first. A batch throws no lamp shadow (as the near trees of `sf_bigworld`); whether it still keeps rain off was not checked.
+**BG-578 (a made-up world was ready only after 83 s): a cause found and repaired, not yet timed on the laptop.** A load runs at full speed only until everything within 768 m is in.
+The big trees out to 3 km then came at 1 ms of work a frame, 78 % of the trees in the test. Switch `stream.burst.far`, on in the three scenes, off in the game: full speed until they are in too.
+Headless, 61,739 trees: 284 frames before, 29 now. The loading screen stays a little longer, nothing drips in after it. **For the laptop: how long until `scene world-walk` is ready now?**
+Second switch, off: `scatter.batched` (panel "Plants in batches"): one draw for each kind of plant and cell instead of an entity each. Same pixels (2 of 34,250 differ, software driver), but there each frame
+took longer (242 against 187 ms): turn it on and off standing still and compare the frame time. A batch throws no lamp shadow; whether it keeps rain off was not checked.
 
-**Next in this lane:** 1. the laptop's pages: the human's sliders (`human-measures.md`), the peoples (`human-races.md`). 2. BG-578 after those two numbers. 3. BG-581 (five `worldgen.*` values missing from `CATALOG`).
+**Next in this lane:** 1. the laptop's pages: the human's sliders (`human-measures.md`), the peoples (`human-races.md`). 2. The two numbers above. 3. BG-581 (five `worldgen.*` values missing from `CATALOG`).
 
-Lines to add. Ledger `worldgen.md`: "2026-12-25 | Stand-in plants as slots of one instance batch per kind and cell (`scatter.batched`) | headless, 170k plants: in after 0.47 -> 0.21 s; llvmpipe, 60k: 14.2 -> 10.7 s to settle, last frames 187 -> 242 ms; 2 of 34,250 pixels differ | kept, off; left: both numbers on a real card". `docs/bugs.md` BG-578: spawning is not the cause.
+Tests ran here: `sf_scatter_bevy` and `sf_bigworld_bevy` whole (the second by starting its test program directly, which the test gate does not count), by name `sf_world` burst, `mw_exterior_bevy` worldgen and kit. Clippy of those crates.
+
+Lines to add. Ledger `worldgen.md`: "2026-12-25 | BG-578: `stream.burst.far` (a load burst also waits for the far ring); `scatter.batched` (stand-in plants as slots of one instance batch per kind and cell) | headless, 61.7k far trees: 284 -> 29 frames, 0.45 -> 0.12 s of work; batches alone 284; llvmpipe, 60k plants: last frames 187 -> 242 ms | first on in the scenes, second off; left: both on a real card". `docs/bugs.md` BG-578: "repair written, waits for the laptop's time".

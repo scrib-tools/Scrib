@@ -286,6 +286,45 @@ fn an_origin_shift_moves_every_slot_in_the_same_frame() {
     assert_eq!(sent(&mut world), [-899.0, -898.0]);
 }
 
+/// The large and far come in with the burst or after it (`stream.burst.far`), and a game's start waits for the end of the burst.
+#[test]
+fn a_burst_goes_on_until_the_far_trees_are_in_when_told_to() {
+    let ws = WorldspaceId::new("test");
+    // Tall trees all over the far ring, more than one frame of a burst can place.
+    let at = |v: u32| (f64::from(v) - 100.0) * 26.0;
+    let mut tree = placements()[0].clone();
+    tree.transform.scale = Vec3::splat(6.0);
+    let trees: Vec<Placement> = (0..40_000_u32)
+        .map(|i| {
+            let mut p = tree.clone();
+            p.id = PlacementId::from_key("far", &i.to_le_bytes());
+            p.transform.pos = WorldPos::from_f64(bevy::math::DVec3::new(at(i % 200), 0.0, at(i / 200)));
+            p
+        })
+        .collect();
+    let mut drawn_in_the_end = Vec::new();
+    for (far, all_in) in [("false", false), ("true", true)] {
+        let mut app = built(&[("stream.burst.far", far)], trees.clone());
+        while !app.world().resource::<Streaming>().has_directory(&ws) {
+            app.update();
+        }
+        app.world_mut().resource_mut::<Streaming>().begin_burst();
+        for _ in 0..5000 {
+            app.update();
+            if !app.world().resource::<Streaming>().in_burst() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let streaming = app.world().resource::<Streaming>();
+        assert!(!streaming.in_burst());
+        assert_eq!(streaming.is_idle(), all_in, "burst far {far}");
+        settle(&mut app);
+        drawn_in_the_end.push(drawn(&mut app).0.iter().sum::<usize>());
+    }
+    assert!(drawn_in_the_end[0] > 30_000 && drawn_in_the_end[0] == drawn_in_the_end[1], "the same trees either way: {drawn_in_the_end:?}");
+}
+
 /// Without a renderer that culls on the card a batch would draw nothing.
 #[test]
 fn no_batches_where_they_would_not_draw() {
@@ -351,40 +390,44 @@ fn a_games_model_draws_as_a_static_to_the_end_of_its_layer() {
 
 /// How long a world of plants takes to come in, without a renderer (its own share of each frame comes on top).
 #[test]
-#[ignore = "measurement: how long 200,000 plants take to come in"]
+#[ignore = "measurement: how long a world of plants takes to come in"]
 fn measure_a_world_of_plants() {
-    const EACH: usize = 200_000 / 3;
-    let mut wide = placements();
-    let rows = wide.clone();
-    wide.clear();
-    for (k, first) in rows.iter().step_by(N).enumerate() {
-        for i in 0..EACH {
-            // A scattered look is not needed: 1.6 km square, a step apart.
-            let at = |v: usize| f64::from(u32::try_from(v).unwrap()) * 6.2 - 800.0;
-            let mut p = first.clone();
-            p.id = PlacementId::from_key("test", format!("{k}/{i}").as_bytes());
-            p.transform = WorldTransform::from_pos(WorldPos::from_f64(bevy::math::DVec3::new(at(i % 258), 0.0, at(i / 258))));
-            wide.push(p);
-        }
-    }
-    for batched in ["false", "true"] {
-        let mut app = built(&[("scatter.batched", batched)], wide.clone());
-        let (start, mut frames, mut last) = (std::time::Instant::now(), 0, 0.0);
-        loop {
-            let frame = std::time::Instant::now();
-            app.update();
-            frames += 1;
-            last = f32::max(last * 0.9, frame.elapsed().as_secs_f32());
-            if frames > 3 && app.world().resource::<Streaming>().is_idle() {
-                break;
+    // Small plants round the visitor, all in the near ring; and tall trees out to the end of the far one.
+    for (what, kinds, each, step, scale) in [("near plants", 3, 66_000_u32, 6.2, 1.0), ("far trees", 1, 68_000, 21.0, 6.0)] {
+        let first = placements();
+        let rows = each.isqrt();
+        let at = |v: u32| (f64::from(v) - f64::from(rows) / 2.0) * step;
+        let mut wide = Vec::new();
+        for k in 0..kinds {
+            for i in 0..each {
+                let mut p = first[k * N].clone();
+                p.id = PlacementId::from_key("test", format!("{k}/{i}").as_bytes());
+                p.transform = WorldTransform::from_pos(WorldPos::from_f64(bevy::math::DVec3::new(at(i % rows), 0.0, at(i / rows))));
+                p.transform.scale = Vec3::splat(scale);
+                wide.push(p);
             }
         }
-        let entities = app.world_mut().query_filtered::<(), With<Mesh3d>>().iter(app.world()).count();
-        println!(
-            "batched {batched}: in after {:.2} s, {frames} frames, the last ones {:.1} ms; {entities} mesh entities, {} batched plants",
-            start.elapsed().as_secs_f32(),
-            last * 1000.0,
-            batched_plants(app.world_mut())
-        );
+        for (batched, far) in [("false", "false"), ("true", "false"), ("false", "true"), ("true", "true")] {
+            let mut app = built(&[("scatter.batched", batched), ("stream.burst.far", far)], wide.clone());
+            let (start, mut frames, mut burst) = (std::time::Instant::now(), 0, None);
+            // As a game's start does: armed once the directory is in, or it would end at once.
+            while !app.world().resource::<Streaming>().has_directory(&WorldspaceId::new("test")) {
+                app.update();
+            }
+            app.world_mut().resource_mut::<Streaming>().begin_burst();
+            loop {
+                app.update();
+                frames += 1;
+                let streaming = app.world().resource::<Streaming>();
+                if burst.is_none() && !streaming.in_burst() {
+                    burst = Some((frames, streaming.stats().placements_spawned));
+                }
+                if frames > 3 && streaming.is_idle() {
+                    break;
+                }
+            }
+            let all = app.world().resource::<Streaming>().stats().placements_spawned;
+            println!("{what}, batched {batched}, burst far {far}: {all} in after {:.2} s, {frames} frames; the burst ended (frame, placements in) {burst:?}", start.elapsed().as_secs_f32());
+        }
     }
 }
