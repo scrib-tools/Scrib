@@ -9,8 +9,10 @@ line of the panel says what really runs. In the game: console `render.upscaler f
 
 **Nobody has seen it**, and it never ran on a real graphics card or on DirectX 12. No milliseconds measured.
 
-**Checked:** all tests of `sf_sky_bevy` (170), the upscaler tests of `sf_sky`, hakari, the three census checks, wiki references.
-**Not yet:** the level's test (`mw_exterior_bevy` `upscale_lab`) and clippy were still compiling when this was written; `cargo deny` advisories; the whole workspace.
+**Checked:** all tests of `sf_sky_bevy` (170), the upscaler tests of `sf_sky`, the level's test, the preset, kit, console A/B, tunables and render settings
+tests of `mw_exterior_bevy`, `mw_devtools_bevy`, `mw_environment_bevy`; clippy of those five crates; hakari, the three census checks, wiki references.
+**Not:** a build with `--features dlss`, `cargo deny` advisories, the whole workspace, the level opened in a running game (its trees and runner are
+Morrowind's). Merges without conflict into `main` 238dcb31e and `claude/ui` fd8925491.
 
 **Next:** the owner's look (UP-1). Then U6, the cost: console `ab render.upscaler dlss,fsr` at 1440p. Only then `auto` as the default, with the two edits the
 spec names under "As built, U4". Not needed for the look: U7 (newer shaders), U8 (a mask for particles and rain; without it they may smear, with DLSS too).
