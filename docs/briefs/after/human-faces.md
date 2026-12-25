@@ -15,6 +15,9 @@
 Built: `sf_human/src/faces/fitted.rs` (spec "A head fitted elsewhere"), `HumanLibrary::face`, the word `head` of a level's `humans`. On the made-up head of 196 triangles whose nose our own fit loses, the
 right face is found again to under 0.5 mm. Nothing of it has seen a real head. No person of the game wears such a face yet.
 
+**In `claude/after` since 87c4a500f** (25th, 19:35 Bangkok). Green there or one merge before: 28 named tests of the four crates, clippy of the five with all targets. CI has not run on it yet.
+huggingface.co was still refused for the cloud session that wrote this (403, about 18:40 Bangkok), although the owner said yes: with it open, a cloud session can run the converter and the script itself.
+
 **The text below is from the afternoon; the choice on its page is made (B).**
 
 **For the owner:** a program that takes an old painted head and finds the realistic one nearest to it, with skin, brow, lip and eye colour. Nobody has seen a real result:
