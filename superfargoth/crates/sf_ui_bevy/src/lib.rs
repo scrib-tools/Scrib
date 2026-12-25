@@ -409,7 +409,7 @@ impl Plugin for UiTextPlugin {
             .add_message::<UiActionEvent>()
             .add_message::<bevy_input::mouse::MouseWheel>()
             .add_observer(reader::on_reader_button)
-            .add_systems(PostUpdate, reader::hide_tails.run_if(reader::tails_inked).in_set(reader::ReaderTailSystems))
+            .add_systems(PostUpdate, reader::hide_tails.run_if(reader::tails_inked).in_set(ReaderTailSystems))
             .add_observer(notify::on_message_box_button)
             .configure_sets(
                 Update,
