@@ -9,7 +9,8 @@ human (`parametric-human.md`). Status 2026-12-25: material and lighting built, o
   version".
 - Page with the ways: `docs/reviews/sheet-human-looks-2026-12-25.html` (repo root). Answer of 2026-12-25, 15:19: "we should offer
   between Natural (default) and Painted I think": ways 1 and 2, the player's choice, 1 by default. Way 3 (a blur on the screen) was not mentioned: not
-  built. The question about the eyes was not answered: Natural keeps them true to life, Painted has the brighter ones its text on the page promised.
+  built. Eyes, answered 19:12: "a little brighter, so they read
+  from across a room": the iris of both looks is 1.25 times its colour in life (a guess); Painted 1.28 times that, as bright as it was.
 
 ## Industry comparison
 Opened 2026-12-25:

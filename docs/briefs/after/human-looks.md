@@ -5,7 +5,7 @@
 **To test (owner):** scene `level-looks`. Panel (Insert): "Skin, eyes and hair react to light" on / off, "Fine detail", "Skin" natural / painted, cameras, "Lamp goes round".
 Scene `level-human`: the three people wear it (skin, hair); the same two rows on its panel. In the game's options: Graphics, Extras, "Skin", only while the switch is on.
 Look for: red where light turns to shadow, an ear that glows with the lamp behind it, an iris under a wet surface, two bands of light on hair.
-Page: `docs/reviews/sheet-human-looks-2026-12-25.html` (answered: Natural by default, Painted as the player's choice; built). Researched: yes. Spec: `superfargoth/docs/specs/skin-eyes-hair.md`.
+Page: `docs/reviews/sheet-human-looks-2026-12-25.html` (answered: eyes a little brighter; Natural by default, Painted as the player's choice; built). Researched: yes. Spec: `superfargoth/docs/specs/skin-eyes-hair.md`.
 
 **State (25th):** crate `sf_skin_bevy` is in the game, `character.looks.enabled` and `.full` off, on in the scene. A mesh with
 `BodyPart("skin" | "eye-brown" | "eye-blue" | "hair")` takes a look of `base/framework/human/looks.ron` (a mod's file wins, live when saved).
@@ -15,7 +15,9 @@ Checked 25th, 18:20, merged state: compiles with all test targets; named tests g
 player_options, `mw_exterior_bevy` looks_option, body_parts, kit, graphics_page). **Not run:** all tests of `mw_fx_bevy` and `mw_rpg_bevy` (the test gate refused a
 fourth and fifth crate in the hour); the sample's. `level::human` `all_walk_on_the_ground...` fails in the cloud only: the walking clips are Git LFS pointers here.
 **Repaired 25th, 19:30:** a person on the stage (inventory, creation) was not drawn there while the switch was on, and first-person arms would have been missing;
-copies now take the part's own material and its look (`sf_character_bevy/src/roles.rs`, `stage.rs`). **Not compiled or tested yet; not in `claude/after`.**
+copies now take the part's own material and its look (`sf_character_bevy/src/roles.rs`, `stage.rs`).
+Tests of `sf_skin_bevy`, `sf_character_bevy`, `sf_human_bevy` all green, clippy of them and `sf_stage_bevy` clean; the game crates only compiled, their tests not run.
+**Eyes (owner, 19:12: "a little brighter, so they read from across a room"):** the iris is a quarter brighter (`looks.ron`, a guess to judge in `level-looks`).
 **Nobody has looked at it, CI never ran, no milliseconds.** `cargo hakari` is not installed here: not run.
 
 ## Next
