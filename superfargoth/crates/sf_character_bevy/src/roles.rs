@@ -23,6 +23,7 @@
 //! off the main view goes to its worldspace's shadow-only layer (FP-1b): its lights carry it, no
 //! camera does.
 
+use bevy_asset::Handle;
 use bevy_camera::primitives::Aabb;
 use bevy_camera::visibility::{DynamicSkinnedMeshBounds, NoAutoAabb, NoFrustumCulling, RenderLayers, Visibility};
 use bevy_ecs::prelude::*;
@@ -34,6 +35,7 @@ use bevy_pbr::{MeshMaterial3d, StandardMaterial};
 use bevy_transform::components::Transform;
 use sf_character::ViewRole;
 use sf_model_bevy::NoRayTracing;
+use sf_skin_bevy::{BodyPart, Undressed};
 
 use crate::stage::StageCopy;
 use crate::stage_double::Twin;
@@ -183,10 +185,18 @@ pub struct CharacterLayerSystems;
 type Roots<'a> =
     (Entity, Ref<'a, RoleLayers>, Option<Ref<'a, RenderLayers>>, Option<Ref<'a, ShadowLayers>>, Option<Ref<'a, CharacterBody>>, Option<Ref<'a, HeldProps>>);
 
+/// A part's own material, also while it is drawn with a look of `sf_skin_bevy`, and that look's name.
+type Own<'a> = (Option<&'a MeshMaterial3d<StandardMaterial>>, Option<&'a Undressed>, Option<&'a BodyPart>);
+
+/// The material a part came with: what it is drawn with, or what a look took off it.
+fn own<'a>(drawn: Option<&'a MeshMaterial3d<StandardMaterial>>, undressed: Option<&'a Undressed>) -> Option<&'a Handle<StandardMaterial>> {
+    drawn.map(|m| &m.0).or_else(|| undressed.map(Undressed::material))
+}
+
 /// What a view copy is made from (its part).
 pub(crate) type Source<'a> = (
     &'a Mesh3d,
-    Option<&'a MeshMaterial3d<StandardMaterial>>,
+    Own<'a>,
     Option<&'a SkinnedMesh>,
     Option<&'a MeshMorphWeights>,
     Option<&'a Aabb>,
@@ -243,13 +253,13 @@ pub(crate) fn sync_role_layers(
 
 /// A [`Source`] query item.
 pub(crate) type SourceItem<'a> =
-    (&'a Mesh3d, Option<&'a MeshMaterial3d<StandardMaterial>>, Option<&'a SkinnedMesh>, Option<&'a MeshMorphWeights>, Option<&'a Aabb>, bool, bool);
+    (&'a Mesh3d, Own<'a>, Option<&'a SkinnedMesh>, Option<&'a MeshMorphWeights>, Option<&'a Aabb>, bool, bool);
 
 /// A view copy of `part` on `layers`: same mesh, material, joints, morph weights and bounds.
 /// With `view_model` (`ViewModelPlugin`) the material is a [`ViewCopyMaterial`], turned into the
 /// derived view-model material by `view_model::derive_view_model_materials`.
 pub(crate) fn spawn_copy(commands: &mut Commands, part: Entity, source: SourceItem<'_>, layers: RenderLayers, view_model: bool) -> Entity {
-    let (mesh, material, skin, morph, aabb, no_auto_aabb, dynamic) = source;
+    let (mesh, (drawn, undressed, look), skin, morph, aabb, no_auto_aabb, dynamic) = source;
     let mut e = commands.spawn((
         Name::new("view copy"),
         ViewCopy { source: part },
@@ -266,11 +276,15 @@ pub(crate) fn spawn_copy(commands: &mut Commands, part: Entity, source: SourceIt
         NoFrustumCulling,
         ChildOf(part),
     ));
-    if let Some(material) = material {
+    if let Some(material) = own(drawn, undressed) {
         if view_model {
-            e.insert(ViewCopyMaterial(material.0.clone()));
+            // The view model's own shader: no look there.
+            e.insert(ViewCopyMaterial(material.clone()));
         } else {
-            e.insert(material.clone());
+            e.insert(MeshMaterial3d(material.clone()));
+            if let Some(look) = look {
+                e.insert(look.clone());
+            }
         }
     }
     if let Some(skin) = skin {
@@ -294,6 +308,7 @@ pub(crate) fn spawn_copy(commands: &mut Commands, part: Entity, source: SourceIt
 type Followed<'a> = (
     Ref<'a, Mesh3d>,
     Option<Ref<'a, MeshMaterial3d<StandardMaterial>>>,
+    Option<Ref<'a, Undressed>>,
     Option<Ref<'a, SkinnedMesh>>,
     Option<Ref<'a, MeshMorphWeights>>,
     Option<Ref<'a, Aabb>>,
@@ -307,14 +322,15 @@ type Followed<'a> = (
 #[allow(clippy::type_complexity)] // system parameters
 pub(crate) fn follow_view_copies(
     mut commands: Commands,
-    copies: Query<(Entity, &ViewCopy, Has<DynamicSkinnedMeshBounds>, Has<StageCopy>, Has<Twin>)>,
+    copies: Query<(Entity, &ViewCopy, Has<DynamicSkinnedMeshBounds>, Has<StageCopy>, Has<Twin>, Own<'_>)>,
     parts: Query<Followed<'_>>,
     view_model: Option<Res<ViewModelMaterials>>,
 ) {
-    for (copy, of, has_dynamic, on_stage, on_double) in &copies {
-        let Ok((mesh, material, skin, morph, aabb, dynamic)) = parts.get(of.source) else { continue };
+    for (copy, of, has_dynamic, on_stage, on_double, (copy_drawn, copy_undressed, _)) in &copies {
+        let Ok((mesh, drawn, undressed, skin, morph, aabb, dynamic)) = parts.get(of.source) else { continue };
+        let swapped = drawn.as_ref().is_some_and(Ref::is_changed) || undressed.as_ref().is_some_and(Ref::is_changed);
         let changed = mesh.is_changed()
-            || material.as_ref().is_some_and(Ref::is_changed)
+            || swapped
             || skin.as_ref().is_some_and(Ref::is_changed)
             || morph.as_ref().is_some_and(Ref::is_changed)
             || (!dynamic && aabb.as_ref().is_some_and(Ref::is_changed))
@@ -326,11 +342,12 @@ pub(crate) fn follow_view_copies(
         if mesh.is_changed() {
             e.try_insert(Mesh3d::clone(&mesh));
         }
-        if let Some(material) = material.filter(Ref::is_changed) {
+        if swapped && let Some(material) = own(drawn.as_deref(), undressed.as_deref()) {
             if view_model.is_some() && !on_stage {
-                e.try_insert(ViewCopyMaterial(material.0.clone()));
-            } else {
-                e.try_insert(MeshMaterial3d::clone(&material));
+                e.try_insert(ViewCopyMaterial(material.clone()));
+            } else if own(copy_drawn, copy_undressed) != Some(material) {
+                // A look that only came or went is the copy's own to put on or take off: written here too, it would be drawn twice.
+                e.try_insert(MeshMaterial3d(material.clone()));
             }
         }
         // On the stage's double the skin names other joints (`stage_double`).

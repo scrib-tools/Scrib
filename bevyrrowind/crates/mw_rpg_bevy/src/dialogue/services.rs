@@ -377,6 +377,8 @@ impl Rpg {
         self.making = None;
         self.paid_spells.clear();
         self.spell_orders.clear();
+        self.placed.clear();
+        self.player_placed = None;
     }
 
     /// Closes `player`'s list with `provider` (the list screen's Back).

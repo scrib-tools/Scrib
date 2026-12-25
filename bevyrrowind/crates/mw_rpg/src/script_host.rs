@@ -42,7 +42,7 @@ use std::fmt;
 use mw_script::ast::{Axis, Call, Ident, Target as AstTarget, VarRef};
 use mw_script::functions::Function;
 use mw_script::interp::{CrimeFn, Host, MessageArg, ScriptOp};
-use mw_script::{AiCall, AskCall, InstanceHost, LocalKey, MoveCall, PlaceRead, StatCall, WorldRead};
+use mw_script::{AiCall, AskCall, InstanceHost, LocalKey, MoveCall, PlaceCall, PlaceRead, StatCall, WorldRead};
 use mw_ui::message::MessageArg as UiArg;
 use sf_records::RecordId;
 
@@ -668,6 +668,15 @@ impl Host for ScriptHost<'_> {
         self.restless();
         let Some(t) = self.bind(target, call.name()) else { return Some(()) };
         self.run.move_object(&t, call)
+    }
+
+    /// No self: nobody goes anywhere.
+    fn place(&mut self, target: &AstTarget, to: PlaceCall) -> Option<()> {
+        self.restless();
+        if let Some(t) = self.bind(target, to.name()) {
+            self.run.place(&t, to);
+        }
+        Some(())
     }
 
     /// No self: 0.
