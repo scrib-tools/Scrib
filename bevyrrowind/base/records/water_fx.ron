@@ -25,5 +25,19 @@
       drips: Some((effect: "wade_drip", every_s: 0.12, for_s: 1.6)),
       max_size: 2.5,
     )),
+    // What floats and rises under water. Drawn while the eye is under it and `fx.enabled` and `fx.below.enabled` are on; its effects say `in_water`.
+    below: Some((
+      reach_m: 25.0,
+      // Round the eye, by how much light the water takes a metre (mean of its three colours; the clear sea about 0.2).
+      drift: [(from_per_m: 0.0, effect: "water_specks"), (from_per_m: 0.45, effect: "water_specks_murky")],
+      // From the mouth of whoever needs air: a string of puffs every `every_s` seconds, every `empty_every_s` as the last air goes.
+      breath: Some((effect: "breath_bubbles", every_s: 4.0, empty_every_s: 0.9, puffs: 3, gap_s: 0.13)),
+      // By how fast the mouth goes under; an eye that goes under within `waits_s` still sees it begin.
+      plunge: Some((steps: [(from_mps: 2.0, effect: "plunge_bubbles")], waits_s: 0.7, max_size: 1.6)),
+      // Off hands and feet, by each one's own speed: a fast swim, not a slow one.
+      trail: Some((every_m: 0.7, steps: [(from_mps: 2.2, effect: "swim_bubbles")], max_size: 1.6)),
+      // Under a fall, by how fast its water lands.
+      plume: Some((steps: [(from_mps: 4.0, effect: "fall_bubbles")], max_size: 1.8, max_amount: 5.0)),
+    )),
   )),
 ]

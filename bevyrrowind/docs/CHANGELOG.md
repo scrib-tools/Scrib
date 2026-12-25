@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-25 Under water: specks that drift past, breath bubbles that quicken as air runs out, air off fast hands and feet, clouds under jumps and falls (`fx.below.enabled`, off; on in `level-source-sea`, WA-51). Unseen.
 - 2026-12-25 Relay: scripts of things, people and the world throw dice and read and give spells at last; the calls never reached the game (BG-593). How far a script's walk goes is the game's setting (BG-582). Headless.
 - 2026-12-25 Relay: after an update that reads another format, a normal start offers to prepare the world again instead of playing without movements (BG-590).
 - 2026-12-25 Moss in the surface shader, on what stands still (`surface.moss.enabled`, off; no picture is loaded and no scene exists yet).

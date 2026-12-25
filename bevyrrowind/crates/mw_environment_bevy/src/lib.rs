@@ -2,6 +2,7 @@
 //! the weather records, CLI, live control (`weather`) and hot reload (`weather_reload`), Masser, Secunda and the sun disk
 //! (`night_sky`), and the view's render settings (`render`: ray tracing, upscaling, shadows).
 
+mod below;
 pub mod breath;
 pub mod emitters;
 pub mod float;

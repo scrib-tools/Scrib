@@ -120,6 +120,8 @@ highest step reached, its size the fourth root of energy over `from_j` (`WaterFx
   after `mw.water_fx.again_after_s` (1 s) wholly out of the water. A wave over a thing at rest: nothing (`EnteredWater::fall`).
 - **People** (`ActionBody`, awake `Mover`): the tick the feet go under after one in the air, at that tick's falling speed. Mass: 75 kg by
   the capsule's volume against a person's. Wading, swimming, flying, a teleport, walking on water: nothing.
+- **Under water** (`fx.below.enabled`, off): the record's `below` (`superfargoth/crates/sf_fx/src/below.rs`), played by `superfargoth/crates/sf_water_fx_bevy/src/below.rs` while the
+  eye is under: specks round it by murk, breath by the air left, plunge, limbs, falls. Fed by `bevyrrowind/crates/mw_environment_bevy/src/below.rs`.
 - **Legs that wade** (`fx.wading.enabled`, off): the record's `wade` (`Wade`, `superfargoth/crates/sf_fx/src/wade.rs`). By each foot's own speed: it
   goes in, throws water ahead while pushed through, comes out, drips ever slower. A standing foot under a wave: nothing. `WadingPlugin`
   (`superfargoth/crates/sf_water_fx_bevy/src/wading.rs`, no renderer) follows the feet a host lists each frame in `WadingFeet`; `drawn_feet`
@@ -132,7 +134,7 @@ highest step reached, its size the fourth root of energy over `from_j` (`WaterFx
 
 ## Switches and counters
 
-`fx.enabled` (true, all of them), who may ask: `fx.hits.enabled` (true), `fx.spells.enabled`, `fx.water.enabled`, `fx.wading.enabled`, `fx.uses.enabled` (a used
+`fx.enabled` (true, all of them), who may ask: `fx.hits.enabled` (true), `fx.spells.enabled`, `fx.water.enabled`, `fx.wading.enabled`, `fx.below.enabled`, `fx.uses.enabled` (a used
 object's `effect`) (false), `fx.amount`, `fx.distance_scale`, `fx.max_instances`, `fx.max_particles`, `fx.anchor_reach_m`, `fx.sky_fill`, `fx.share_m`
 (`superfargoth/crates/sf_fx/src/settings.rs:6`). Counter: `FxStats`, on the panel of
 `scene level-particles` (FX-1): a stand for every loaded effect, a new file's too, but for what lands with the rain and `Upright` flames (`bevyrrowind/crates/mw_exterior_bevy/src/level/effects.rs`).

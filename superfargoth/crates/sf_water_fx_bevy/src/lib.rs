@@ -9,8 +9,10 @@
 //! What the land keeps of a light comes from the host ([`FallShade`]); other shadows do not reach the spray. Fogged like every
 //! translucent, from [`TranslucentFog`] (not the water's own fog: with the eye right at the waterline the spray takes the air's).
 //!
-//! Beside it, on its own: what legs do to the water they walk through ([`WadingPlugin`]).
+//! Beside it, on its own: what legs do to the water they walk through ([`WadingPlugin`]), and what floats and rises
+//! under the surface ([`BelowPlugin`]).
 
+mod below;
 mod effects;
 mod settings;
 mod wading;
@@ -36,6 +38,7 @@ use sf_water::waterline::Drive;
 use sf_water_bevy::{WaterCamera, WaterMedium, WaterMediumSettings, WaterQuality, WaterWind};
 
 use effects::{CAPACITY, Kind, Look};
+pub use below::*;
 pub use settings::*;
 pub use wading::*;
 

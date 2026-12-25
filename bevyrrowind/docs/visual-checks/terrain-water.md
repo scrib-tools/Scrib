@@ -397,6 +397,11 @@ Reachable: WA-19's `scenes::caustics_reach_tests` (the raster runs here on High,
 `sf_water_bevy` `half_the_planes_round_robin_when_not_every_plane`. No lab level has an ocean bed yet, so this reuses
 WA-19's proven view scene. Bad: off looks blurrier, doubled or jerkier than on.
 
+### WA-51: Specks and bubbles under water (`water-below-life.md`, `fx.below.enabled`, 2026-12-25)
+- Kind: test scene. Run: `bevyrrowind scene level-source-sea`. Off in the game. Panel: "Under water", switch "Specks and bubbles".
+- Do: jump into the pool under the fall, swim fast and slow, stay down until the breath bar is short; then the sea (cameras `under`, `under-fall`, `deep`).
+- Questions: (1) Do the specks show that you move, without hiding what is ahead? (2) Do the bubbles alone tell that your air runs out? (3) Do the jump and the fall make a cloud like air in water?
+- Reach: `source_sea_tests` (effects exist, panel binds), `below_fx_tests` (who breathes, how often). Status: awaiting owner.
 ### WA-50: A river from its spring to the sea (`water-falls-rapids.md` slice 1, 2026-12-25)
 - Kind: test scene. Run: `bevyrrowind scene level-source-sea` (11:00, clear, camera `fall`). Rapids, a 9 m fall, a pool to dive in, a riffle, the mouth.
 - Do: Insert, Go to camera `rapids`, `fall`, `riffle`, `mouth`, `under`; then dive in the pool under the fall and in the sea, look up.

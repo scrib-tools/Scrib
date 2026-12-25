@@ -1,0 +1,23 @@
+// One puff of air from the mouth of somebody under water; a breath is a string of them (`below: breath` in `water_fx.ron`).
+// A bubble rises at 9.81 x -`gravity` / `drag` m/s and lies under the surface for `lies_s`.
+// (`sf.fx.effect`; every word is explained in spark_burst.ron.) Every value is a Guess until the owner looked.
+[
+  define(kind: "sf.fx.effect", id: "breath_bubbles", value: (
+    max_distance_m: 25.0,
+    emitters: [
+      (
+        in_water: true,
+        spawn: Burst(6),
+        shape: Sphere(radius: 0.03),
+        speed: (0.05, 0.3),
+        life_s: (2.0, 4.0),
+        gravity: -0.16, drag: 5.0,
+        sway: Some((aside_m: 0.03, every_s: 0.7)),
+        lies_s: (0.2, 0.8), fade_s: 0.15, grow_s: 0.1,
+        size_m: [(0.0, 0.007), (1.0, 0.014)],
+        color: [(0.0, (0.85, 0.93, 0.97, 0.75))],
+        capacity: 16,
+      ),
+    ],
+  )),
+]

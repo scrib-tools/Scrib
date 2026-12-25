@@ -90,7 +90,7 @@ fn the_scene_its_panel_and_its_shore_are_there() {
     for name in kit.tunables() {
         assert!(catalog.id(name).is_some(), "{name} is not in the game's catalog");
     }
-    assert!(kit.quick_keys().is_empty() && kit.checks.iter().any(|c| c.id == "WA-50"));
+    assert!(kit.quick_keys().is_empty() && kit.["WA-50", "WA-51"].iter().all(|id| kit.checks.iter().any(|c| c.id == *id)));
     assert!(mw_base::GAME.text("scenes.ron").contains("level: \"source-sea\""));
     let level = crate::level::find(LEVEL).expect("the level parses").1;
     let setup = crate::level::shore::setup_of(&level, 64).expect("the shore builds");
@@ -100,5 +100,25 @@ fn the_scene_its_panel_and_its_shore_are_there() {
         let ground = land.ground(DVec2::new(f64::from(spawn.at.x), f64::from(spawn.at.z))).expect("on the land");
         println!("{} stands {:.2} over the ground", spawn.name, f64::from(spawn.at.y) - ground);
         assert!((0.0..1.0).contains(&(f64::from(spawn.at.y) - ground)), "{}: {} over {ground}", spawn.name, spawn.at.y);
+    }
+}
+
+/// What the shipped record asks for under water exists, says so, and ends by itself where nobody stops it.
+#[test]
+fn the_shipped_effects_under_water_are_in_water() {
+    use sf_fx_bevy::sf_fx::{SpeedStep, WaterFx};
+    let library = super::effects::tests::library("");
+    let db = mw_mods::base_record_db();
+    let below = WaterFx::of(&db).and_then(|fx| fx.below.clone()).expect("something is to be seen under water");
+    let of = |steps: &[SpeedStep]| steps.iter().map(|s| s.effect.clone()).collect::<Vec<_>>();
+    let (breath, plunge, trail, plume) = (below.breath.expect("breath"), below.plunge.expect("a plunge"), below.trail.expect("a trail"), below.plume.expect("a plume"));
+    let ending = [vec![breath.effect], of(&plunge.steps), of(&trail.steps)].concat();
+    let streams = [below.drift.iter().map(|d| d.effect.clone()).collect(), of(&plume.steps)].concat();
+    assert!(ending.len() >= 3 && streams.len() >= 3);
+    for (ids, ends) in [(ending, true), (streams, false)] {
+        for id in ids {
+            let effect = library.get(&id).unwrap_or_else(|| panic!("no effect {id:?}"));
+            assert!(effect.below() && effect.ends() == ends, "{id:?}");
+        }
     }
 }
