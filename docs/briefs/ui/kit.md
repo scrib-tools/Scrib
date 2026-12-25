@@ -42,15 +42,23 @@ the main menu `modern`, whose automatic background never enlarges the small vide
 - **One box for every question** (`role::QUESTION`, `.sf-question` in `kit.css`: 24 px, 28rem, solid; asked by `pause` and `options`). The rules for it in `pause.css` and
   `options.css` can go; `options.css` has another black (0, 0, 0).
 
+**New, 2026-12-25 09:35:**
+- **The first start's page stands still at whole lines** (`setup_screen.rs`, `WholeLines`): the folder list ended in half a row on 1280x720 and at 150 % text.
+- **The old look shows the chosen row and the open page** (`.sf-row.selected`, `.sf-tab.selected` in `morrowind/theme.css`); the focus keeps its own colour on them.
+- **A tooltip is solid** (`--quiet-solid`, also the question's ground).
+- **Every button of the quiet look says that it has no mark at rest** (`.sf-button` in `quiet/theme.css`), as bevy_flair asks: its warnings "Cannot set property ... to None" are
+  gone (setup screens: 11 before, 0 after). `gaps` had seen a bar stay on rows the focus had left; **not reproduced in a test here**, also not with a focus of one frame.
+- `main menu classic`, long: the cut version line is meant (OpenMW's box of 280x50, on the clip test's list).
+
 ## Next, in this order
-1. **#42: read its full check, run 51703002842** (a04fe9170, started 08:38 Bangkok; at 08:46 policy and clippy green, the three test jobs still running): repair what it names, in one push without the mark. No READY before 13:30.
-   `claude/ui` moves every few minutes: merge and push at once, test after; two pushes were lost to that.
+1. #42's full check of a04fe9170 (run 51703002842) is **green, all five jobs**. The next one: one push without the mark when `claude/ui` is quiet. No READY before the coordination says so (about 13:30).
+   `claude/ui` moves every few minutes: merge and push at once, test after.
 2. A row with a small picture at its start (`list_screen.rs` `picture_row` is one: move it into the kit); a large picture beside a title (asked by `magic`).
 3. The footers of the bag, the worn view and the crate draw their own hints: these cannot be clicked. `LegendKey` on a hint's root does it.
    In the crate Esc still stands far from Enter: the five hints are spread over the width (`items`).
 4. The lanes' own workarounds for `kit::row` (`flex_grow: 1`, `flex_basis: 0` in `dialogue.rs`, `rest_screen.rs`, `list_screen.rs`) can go: the kit has it.
 5. A shadow or a plate for text over the open world, as a token (asked by `hud`).
-6. Seen in the pictures: Load has a Back button beside the line of keys (`solid`), Options one at the upper right (`life`); setup buttons log a flair warning about a gradient set to None.
+6. Seen in the pictures: Load has a Back button beside the line of keys (`solid`), Options one at the upper right (`life`).
 
 The cloud can draw: `apt-get update`, then `apt-get install mesa-vulkan-drivers libwayland-dev libasound2-dev libudev-dev libxkbcommon-dev` (the last four also to compile at
 all). The picture command: `docs/briefs/ui/pictures.md`.
