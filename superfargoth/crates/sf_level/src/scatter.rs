@@ -44,6 +44,9 @@ pub struct ScatterSpecies {
     /// Metres every one of its models is made to stand high at scale 1; none: a model keeps its own size.
     #[serde(default)]
     pub fit_height: Option<f32>,
+    /// What comes loose from its crown in the wind: the id of a `sf.fx.shed` record; none: nothing.
+    #[serde(default)]
+    pub sheds: Option<String>,
 }
 
 /// One of a species' models.

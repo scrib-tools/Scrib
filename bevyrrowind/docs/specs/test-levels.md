@@ -792,6 +792,11 @@ Scene `level-looks` (`levels/looks.ron` + `.kit.ron`): skin, an ear, eyes and ha
 `character.looks.enabled` and `.full` on. `level/body_parts.rs`, for any level with the word `body_parts`: a piece with a look of
 `framework/human/looks.ron`, live in a dev build. Panel: on / off, fine detail, camera, lamp. Proof: `level/body_parts_tests.rs`.
 
+## Falling leaves level (2026-12-25; awaiting owner, LEAF-1)
+
+Scene `level-fall-leaves` (`levels/fall-leaves.ron` + `.kit.ron`): a glade on a wooded slope; `sheds` of a `scatter` species names a `sf.fx.shed` record. Panel: on / off,
+how many, reach, ceilings, wind, season (`level/season.rs`, any kit's row with the action `season`). Proof: `level/fall_leaves_tests.rs`.
+
 ## Sun glare level (2026-12-25; awaiting owner, GLARE-1)
 
 Scene `level-sun-glare` (`levels/sun-glare.ron` + `.kit.ron`): the sun of 19:00 behind a bare tree, on a roof's ridge, between pillars, behind a

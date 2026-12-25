@@ -6,7 +6,7 @@ use std::path::Path;
 use bevy_app::TaskPoolPlugin;
 use bevy_asset::{AssetApp, AssetPlugin};
 use bevy_camera::Camera3d;
-use bevy_image::Image;
+use bevy_image::{CompressedImageFormats, Image, ImageLoader};
 use bevy_mesh::Mesh;
 use bevy_shader::Shader;
 use bevy_time::TimePlugin;
@@ -25,11 +25,13 @@ use super::*;
 
 const EYE: WorldPos = WorldPos::ORIGIN;
 
-/// The game's plugin over `db`, with an eye in a world.
+/// The game's plugin over `db`, with an eye in a world, and the framework's pictures: an effect whose picture can not be read does not play.
 fn game(db: Option<Arc<RecordDb>>) -> App {
     let mut app = App::new();
-    app.add_plugins((TaskPoolPlugin::default(), TimePlugin, AssetPlugin::default(), sf_world_bevy::big_space::plugin::BigSpaceMinimalPlugins, TunablesPlugin))
+    let pictures = mw_base::GAME.dir().unwrap().join("../../superfargoth/base").to_string_lossy().into_owned();
+    app.add_plugins((TaskPoolPlugin::default(), TimePlugin, AssetPlugin { file_path: pictures, ..Default::default() }, sf_world_bevy::big_space::plugin::BigSpaceMinimalPlugins, TunablesPlugin))
         .init_asset::<Image>()
+        .register_asset_loader(ImageLoader::new(CompressedImageFormats::NONE))
         .init_asset::<Mesh>()
         .init_asset::<Shader>()
         .add_plugins(GameFxPlugin(db));

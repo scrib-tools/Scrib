@@ -1,34 +1,30 @@
 # Handoff: fall-leaves (lane playtest, 2026-12-25)
 
-Row `fall-leaves` of `NEXT.md`, branch `claude/after-fall-leaves`, from `claude/after`. **Researched, spec and page written, the owner answered (B, lively; seasons
-count, but off for Morrowind by default). Slices 1 and 2 of 5 built.** Nothing to look at yet: no kind of tree is shipped, nobody lists crowns.
+**To look at: `bevyrrowind scene level-fall-leaves`, switch `fx.leaves.enabled` (on in the scene, off in the game).** Look for: always a few leaves in the
+air, a flurry when the wind rises, they lie flat on the slope about 8 seconds and fade. Panel (Insert): on / off, how many, wind and gusts, season, cameras.
+Check LEAF-1. **Nobody has seen it**: the look, the colours, the sizes and the numbers are guesses; no real card, no cost measured.
+
+Row `fall-leaves` of `NEXT.md`, branch `claude/after-fall-leaves`, from `claude/after`. Researched, spec and page written, the owner answered (B, lively; seasons
+count, but off for Morrowind by default). **Slices 1 to 4 of 5 built.**
 Spec: `superfargoth/docs/specs/fall-leaves.md`. Page: `docs/reviews/sheet-fall-leaves-2026-12-25.html`.
 
 **Built**
 1. The words of an effect file: `facing: Tumble`, `sway`, `lies_s`; `PlayFx::spread` and `ground` (wiki "Particles", "Leaves, shards").
-2. `sf_fx/src/shed.rs` (record `sf.fx.shed`, the rule, `Sheds`), `sf_fx/src/crowns.rs` (`SheddingCrowns`), `sf_weather_bevy/src/leaves.rs` (who asks, `SeasonPin`),
-   `GameFxPlugin` fills `Sheds` and reloads them. Tunables `fx.leaves.*`; Morrowind's `tunables.ron` turns `fx.leaves.seasons` off.
+2. `sf_fx/src/shed.rs` (record `sf.fx.shed`, the rule), `sf_fx/src/crowns.rs` (`SheddingCrowns`), `sf_weather_bevy/src/leaves.rs` (who asks, `SeasonPin`).
+3. `sf_bigworld_bevy/src/crowns.rs`: the planted woods' near trees as crowns, from worker threads, while near trees are drawn (`bigworld.mesh.enabled`).
+   `ForestSheds` says what a kind sheds and how high the ground is. A level names it: `sheds` of a `scatter` species.
+4. `bevyrrowind/base/records/`: `fx/leaf_fall.ron`, `fx/needle_fall.ron`, `falling_leaves.ron` (`broad_leaf`, `conifer`). One more kind of tree: one more entry.
+   Pictures: `superfargoth/tools/leaf_cards`. The scene, its panel, the season row for any kit (`level/season.rs`).
 
-**Tested 25th** (CI never ran): new tests in `sf_fx/src/shed.rs`, `sf_weather_bevy/src/leaves_tests.rs` and `what_a_tree_sheds_is_a_file` in `mw_fx_bevy`; clippy of
-`sf_fx`, `sf_weather_bevy` and `mw_fx_bevy` with all targets; all library tests of the three with `claude/after` merged in, green but for:
-**Red, not from this work:** `mw_fx_bevy` `every_shipped_file_is_a_playable_effect` at `smoke_column.ron` ("left 0, right 1"), each time. Likely since the smoke sheet
-(5eb7c893a, lane `touch`): the headless test app cannot read `framework/fx/smoke.png`, and an effect whose picture cannot be read is dropped (`picture` in
-`sf_fx_bevy/src/pool.rs`). Not repaired; not checked whether the game itself finds the picture.
+**Tested 25th** (CI never ran): TESTED
 
-**Next, slices 3 and 4 together, so that there is something to see**
-- `sf_bigworld_bevy`: a new file `crowns.rs`. When `SheddingCrowns::wanted` changes, read `CanopyForest::source.tile(..)` round it and `list` a `Crown` for each tree whose species sheds.
-  Size from `CanopySpecies` (`dims`, `rho`, as `sf_bigworld/src/stand_in.rs` places the crown) times the instance's scale. Which kind a species sheds, and the
-  ground's height for the plane, come in a resource from the host; without a height a slope looks wrong. Needs `sf_fx` with `bevy` in its Cargo.toml.
-- `sf_level` `ScatterSpecies`: a field `sheds`. `bevyrrowind/.../level/scatter.rs` hands it over; `TreeKinds` makes one kind per model, so map through its `Variants::kinds()`.
-- Two effects and two `sf.fx.shed` records (broad leaf, needles) in `bevyrrowind/base/records/fx/`, streams (`Rate`), `lies_s` about 8, `max_distance_m` above the reach.
-  Leaf and needle pictures: made by a small script beside `superfargoth/tools/fluid_sheet`, into `superfargoth/base/framework/fx/`.
-- Level `fall-leaves`, its kit (wind rows as `cloth-lab.kit.ron`; season as a choice that writes `SeasonPin`), `level-fall-leaves` in `scenes.ron` with
-  `fx.leaves.enabled`, `fx.leaves.seasons` and `bigworld.mesh.enabled` on; the visual check, and a reach test as `level/sun_glare_tests.rs`.
-- Morrowind's calendar has no seasons (`seasons: []` in `calendar.ron`), so the switch does nothing there until four are written in.
-Then slice 5, Morrowind's own trees.
+**Next, slice 5: Morrowind's own trees.** They are placed objects, not a planted wood: a lister of its own (as `sf_bigworld_bevy/src/crowns.rs`), a file that
+names the record per tree model, the crown's size from the model's box, none in interiors or under a roof.
+Morrowind's calendar has no seasons (`seasons: []` in `calendar.ron`), so the season switch does nothing there until four are written in.
 
-**Limits:** the ground is a plane; a leaf is lit as its whole crown is, not by the way it faces.
+**Limits:** the ground is a plane under each tree; a leaf is lit as its whole crown is, not by the way it faces; leaves are born in a box round the crown, so a
+few start just outside its round shape; a tree at the edge of the reach joins up to a tenth of the reach late.
 
 **Cloud:** `apt-get install mesa-vulkan-drivers libwayland-dev libasound2-dev libudev-dev` first. The first build takes over 15 minutes on 4 cores.
 
-**ROADMAP line:** falling leaves `[~]`, effect words and the shedding rule built, off; next the scene.
+**ROADMAP line:** falling leaves `[~]`, scene `level-fall-leaves` awaits the owner; next Morrowind's own trees.
