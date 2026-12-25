@@ -10,7 +10,7 @@ use mw_install::{Candidate, MorrowindInstall, Origin};
 use mw_records::LoadedContent;
 use sf_bake::{Digest, Store};
 use sf_ui::progress::Progress;
-use sf_ui::setup::{Folders, SETUP_STEP_KIND, SetupCheck, SetupChoices, SetupError, SetupPlace, SetupPlan, SetupVerbs, setup_steps};
+use sf_ui::setup::{Folders, SETUP_STEP_KIND, SetupCheck, SetupChoices, SetupError, SetupLook, SetupPlace, SetupPlan, SetupReason, SetupVerbs, setup_steps};
 use sf_vfs::Vfs;
 
 use crate::prepare::Stopped;
@@ -123,16 +123,17 @@ fn made_before(store: &Store) -> bool {
     entries.into_iter().any(|entry| entry.path().extension().is_some_and(|e| e == "fingerprint"))
 }
 
-/// How the bake stands for the folder; the content is read only where there are products to compare it with. What cannot be read is work
-/// to do: the work says why it fails.
-fn check(folders: &Folders, prepared: &Prepared, cache: Option<PathBuf>) -> SetupCheck {
+/// How the bake stands for the folder; the content is read only where there are products to compare it with. A folder or a store that
+/// cannot be read is work to do: the work says why it fails. Content that does not read (a mod list with a typing mistake) is told here: the
+/// data is there, and the work would trip over the same.
+fn check(folders: &Folders, prepared: &Prepared, cache: Option<PathBuf>) -> SetupLook {
     let mut found = prepared.found();
     let before = std::mem::take(&mut *found);
-    let Some(folder) = folders.get(FOLDER_STEP) else { return SetupCheck::Missing };
+    let Some(folder) = folders.get(FOLDER_STEP) else { return Ok(SetupCheck::Missing) };
     folder.clone_into(&mut found.folder);
-    let Some(store) = crate::bake::cache_root(cache).ok().and_then(|root| Store::open(&root).ok()) else { return SetupCheck::Missing };
+    let Some(store) = crate::bake::cache_root(cache).ok().and_then(|root| Store::open(&root).ok()) else { return Ok(SetupCheck::Missing) };
     let Some((install, made_for)) = MorrowindInstall::open(folder).ok().and_then(|i| stored(&store, &i).map(|f| (i, f))) else {
-        return if made_before(&store) { SetupCheck::Changed { usable: false } } else { SetupCheck::Missing };
+        return Ok(if made_before(&store) { SetupCheck::Changed { usable: false } } else { SetupCheck::Missing });
     };
     if before.fresh && before.folder == folder {
         found.fingerprint = before.fingerprint;
@@ -141,11 +142,11 @@ fn check(folders: &Folders, prepared: &Prepared, cache: Option<PathBuf>) -> Setu
             Ok(read) => (found.fingerprint, found.content) = (Some(read.fingerprint), Some((read.vfs, read.content))),
             Err(e) => {
                 eprintln!("setup: {e}");
-                return SetupCheck::Missing;
+                return Err(SetupReason::Said(e.to_string()));
             }
         }
     }
-    if found.fingerprint == Some(made_for.0) { SetupCheck::Done } else { SetupCheck::Changed { usable: true } }
+    Ok(if found.fingerprint == Some(made_for.0) { SetupCheck::Done } else { SetupCheck::Changed { usable: true } })
 }
 
 type Bake = dyn Fn(&MorrowindInstall, &Progress) -> Result + Send + Sync;
