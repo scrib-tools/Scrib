@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Archers and mages who use cover: decision sheet (2026-12-25)</title>
+<style>
+  :root { color-scheme: light dark; --ink:#1d1b18; --muted:#6b645a; --line:#ddd6cb; --bg:#faf7f2; --card:#fff; --accent:#7a3e1d; --pick:#2f5d3a; --ground:#ece5d6; --wall:#8d8474; --foe:#a33a2a; --you:#2c5f8a; }
+  @media (prefers-color-scheme: dark) {
+    :root { --ink:#ece6dc; --muted:#a89f92; --line:#443d34; --bg:#1a1815; --card:#24211d; --accent:#e0a37c; --pick:#8fc79c; --ground:#332e26; --wall:#80776a; --foe:#e0806f; --you:#86b8e0; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.55 Georgia, "Iowan Old Style", serif; overflow-wrap:break-word; }
+  main { max-width:880px; margin:0 auto; padding:40px 20px 64px; }
+  h1 { font-size:29px; line-height:1.2; margin:0 0 8px; }
+  h2 { font-size:21px; margin:38px 0 10px; color:var(--accent); border-bottom:1px solid var(--line); padding-bottom:6px; }
+  h3 { font-size:17px; margin:12px 0 4px; }
+  p { margin:0 0 12px; }
+  a { color:var(--accent); }
+  .lede, .note { color:var(--muted); }
+  .note { font-size:14.5px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px 16px; margin:0 0 14px; }
+  .card.pick { border:2px solid var(--pick); }
+  .card p { margin:6px 0 0; }
+  .rec { color:var(--pick); }
+  ul { padding-left:20px; margin:0; }
+  li { margin:0 0 9px; }
+  .q { background:var(--card); border:1px solid var(--line); border-left:4px solid var(--accent); border-radius:6px; padding:12px 16px; margin:10px 0; }
+  .q p { margin:4px 0 0; }
+  svg { display:block; width:100%; height:auto; border-radius:6px; background:var(--ground); }
+  svg text { font:12px Georgia, serif; fill:var(--ink); }
+  .w { fill:var(--wall); } .f { fill:var(--foe); } .y { fill:var(--you); }
+  .ghost { fill:none; stroke:var(--foe); stroke-width:1.5; stroke-dasharray:3 3; }
+  .go { fill:none; stroke:var(--foe); stroke-width:2; } .shot { stroke:var(--ink); stroke-width:1.5; stroke-dasharray:6 4; }
+</style>
+</head>
+<body>
+<main>
+<h1>Archers and mages who use cover</h1>
+<p class="lede">The list of next features asks for this: people who shoot or cast look for something near that hides them, go there, come out to shoot and go back. The places come from the world as it stands, nobody marks them by hand, and every move is animated. That much is settled. <b>What is yours to choose: how far they take it, and how easily you can drive them out.</b></p>
+<p><span class="rec"><b>We recommend B:</b></span> each one uses cover alone. It changes the fight the most for the least risk, and C can grow out of it later.</p>
+
+<h2>What you get</h2>
+<ul>
+<li>A bandit with a bow runs behind a rock, steps out, shoots and steps back. While they are out, you can hit them.</li>
+<li>Walk around the rock and they notice, then look for another place. Come close and they leave it, or draw a blade.</li>
+<li>Behind something low they crouch, and stand up to shoot. Behind something tall they step to the side.</li>
+<li>With nothing near, they keep their distance as they do today.</li>
+<li>A guard does this gladly, a hothead seldom, a wild creature never. You can change that for each kind of person in a text file.</li>
+<li>Two people never pick the same place.</li>
+</ul>
+
+<h2>The options</h2>
+<p class="note">Seen from above. Blue is you, red are the shooters, grey is rock or wall, the broken line is the shot.</p>
+
+<section class="card">
+<svg viewBox="0 0 640 170" role="img" aria-label="A shooter in the open steps straight back while you come closer">
+<rect class="w" x="330" y="20" width="70" height="34" rx="6"/>
+<circle class="y" cx="90" cy="110" r="10"/><text x="76" y="140">you</text>
+<circle class="ghost" cx="420" cy="110" r="10"/><circle class="f" cx="530" cy="110" r="10"/>
+<path class="go" d="M434 110H512M504 104l8 6-8 6"/><line class="shot" x1="106" y1="104" x2="408" y2="104"/>
+<text x="440" y="140">steps back, stays in the open</text></svg>
+<h3>A. Keep distance, as today</h3>
+<p><b>Feels like:</b> a shooter stands in the open and backs away when you come near. The rock beside them means nothing.</p>
+<p><b>Cost:</b> none. <b>Risk:</b> fights with archers all look alike, and chasing someone who only walks backwards is dull.</p>
+</section>
+
+<section class="card pick">
+<svg viewBox="0 0 640 170" role="img" aria-label="A shooter behind a rock steps out to the side, shoots and steps back">
+<rect class="w" x="430" y="60" width="38" height="66" rx="6"/>
+<circle class="y" cx="90" cy="92" r="10"/><text x="76" y="122">you</text>
+<circle class="f" cx="496" cy="92" r="10"/><circle class="ghost" cx="496" cy="34" r="10"/>
+<path class="go" d="M490 78V50M485 57l5-8 5 8M502 50V78M497 71l5 8 5-8"/><line class="shot" x1="106" y1="87" x2="482" y2="35"/>
+<text x="516" y="38">out, shoots</text><text x="516" y="97">back, hidden</text></svg>
+<h3>B. Behind something near, and out to shoot <span class="rec">(recommended)</span></h3>
+<p><b>Feels like:</b> a rhythm you can read. Hidden for two or three seconds, then out for at least one. You wait for the moment, or go around and flush them out.</p>
+<p><b>Cost:</b> medium. It uses the moves we have: walking sideways, crouching, drawing the bow. The search for a place is spread over several moments, so it should not cause a stutter. This still has to be measured.</p>
+<p><b>Risk:</b> someone who hides too long or runs from rock to rock gets tiresome. So they must come out, and after a few changes of place they stand and fight.</p>
+</section>
+
+<section class="card">
+<svg viewBox="0 0 640 170" role="img" aria-label="One shooter keeps you busy from cover while a second one moves around to another rock">
+<rect class="w" x="420" y="24" width="38" height="50" rx="6"/><rect class="w" x="300" y="118" width="60" height="32" rx="6"/>
+<circle class="y" cx="90" cy="86" r="10"/><text x="76" y="116">you</text>
+<circle class="f" cx="484" cy="84" r="10"/><line class="shot" x1="106" y1="86" x2="470" y2="84"/><text x="504" y="82">shoots</text>
+<circle class="ghost" cx="560" cy="134" r="10"/><circle class="f" cx="384" cy="134" r="10"/>
+<path class="go" d="M546 134H402M410 128l-8 6 8 6"/><text x="452" y="156">moves meanwhile</text></svg>
+<h3>C. The group works together</h3>
+<p><b>Feels like:</b> soldiers. One keeps you busy while another moves to your side. Tense, and hard when you are alone.</p>
+<p><b>Cost:</b> large. It needs all of B first, then a mind for the group. <b>Risk:</b> bandits who fight like a trained squad feel wrong, and being shot at from two sides without a pause feels unfair.</p>
+</section>
+
+<h2>How others do it</h2>
+<ul>
+<li><b>Half-Life 2</b> looks around the person, first within about 5 metres, then 12, and takes the first place that hides them. After 8 to 16 seconds they may pick another. <a href="https://github.com/ValveSoftware/source-sdk-2013/blob/master/src/game/server/ai_behavior_standoff.cpp">The makers' code</a></li>
+<li><b>F.E.A.R.</b> closes a place for ten seconds after somebody left it, and gives a person two seconds in a new place before your aim can drive them off, so that they get to shoot. <a href="https://github.com/xfw5/Fear-SDK-1.08/blob/master/Game/ObjectDLL/AINode.cpp">The makers' code</a></li>
+<li><b>The Dark Mod</b>, a medieval game, only counts a place as cover when both head and feet are hidden. People stay there for a random time and come out again. <a href="https://github.com/stgatilov/darkmod_src/blob/trunk/game/ai/AI.cpp">The makers' code</a></li>
+<li><b>Fallout: New Vegas</b> stores for each way of fighting how far to look for cover and how likely someone is to take it. We want the same in our files. <a href="https://github.com/TES5Edit/TES5Edit/blob/dev-4.1.6/Core/wbDefinitionsFNV.pas">The list of its settings</a></li>
+<li><b>Veloren</b>, seen from behind the hero like ours, has no cover for its ordinary archers. They back off under 7 metres and stop at 12, much like option A. <a href="https://github.com/veloren/veloren/blob/master/server/agent/src/attack.rs">The makers' code</a></li>
+</ul>
+<p class="note">Pages on Killzone, The Last of Us and Elden Ring, and most player forums, could not be opened from here, so nothing on this page rests on them.</p>
+
+<h2>Questions for you</h2>
+<div class="q"><b>1. A, B or C?</b><p class="rec">We suggest B.</p></div>
+<div class="q"><b>2. How easily should you be able to flush someone out?</b><p>Easily: walking around or coming near is enough. Hard: they hold their place until you are almost upon them.</p><p class="rec">We suggest easily.</p></div>
+<div class="q"><b>3. When they have been driven out a few times, what then?</b><p>They stand and fight, or they keep running to the next place.</p><p class="rec">We suggest that they stand and fight after the third time.</p></div>
+</main>
+</body>
+</html>

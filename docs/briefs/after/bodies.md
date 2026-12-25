@@ -21,13 +21,15 @@ All are on in their scene, off in the game. Nobody has seen any. No cost measure
   `mw_walkers_bevy` (the script refuses the whole), `cargo deny`, hakari (no manifest changed).
 
 - After the merge: the whole game compiles (`check -p bevyrrowind`), the level files parse (`mw_exterior_bevy` `level::tests::`, 9).
-- MERGED into `claude/after`: `claude/after-bodies-stumble`, `claude/after-bodies-knockdown` (b41fa18c7).
+- MERGED into `claude/after`: `claude/after-bodies-stumble`, `claude/after-bodies-knockdown` (b41fa18c7), `claude/after-bodies-crowd`.
 
 ## `bodies-crowd`
 - Rule `sf_controller/src/brush.rs`; host `sf_physics_bevy/src/brush.rs` (`Brushed`, `Rooted`, sends `Shove`); switch `body.brush.enabled`.
 - `sf_people_bevy` `slot_use.rs` `ask_slots` marks a body a slot has as `Rooted`. Stumble's other pushes (a thrown thing) don't ask for it yet.
 - Game: `mw_walkers_bevy/src/brushed.rs` turns the trunk. No damage, no crime, no word: `Brushed` is there for whoever wants one (lanes `law`, `talk`).
-- TESTS_HERE
+- Tests green: `sf_controller` `brush::` (4), `sf_physics_bevy` `brush::` and `stumble::` (8), `sf_people_bevy` (23), `mw_walkers_bevy` `physics::` and `performer` (29),
+  `mw_devtools_bevy` (70), `mw_exterior_bevy` `level::tests::` (9); clippy of these but the last; game and sample compile. Not run: the rest of `mw_walkers_bevy`
+  and `mw_exterior_bevy` (the script refuses the whole). No test plays the lab or the trunk's half (`brushed.rs`).
 
 ## Not in it
 - **Turning the shoulder** to slip through a narrow gap (page, option C), and rubbing along in a glancing touch.

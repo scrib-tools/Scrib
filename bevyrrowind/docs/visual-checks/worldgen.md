@@ -349,6 +349,8 @@ Since 2026-12-25: rivers, lakes, hamlets, farms, tracks, fields. The start is be
 8. Do the brooks lie in the ground, with banks, all the way to the lake or the sound?
 9. Does Alderstead read as a hamlet: houses along its streets, a track out to the farms, fields round it? (Houses, crops and walls are plain shapes.)
 10. Is a house in the air, in the water or on a road? Say which place.
+Bridges (bake again first; plain planks on posts, page `docs/reviews/sheet-bridges-2026-12-25.html`):
+11. Can you walk over a bridge from bank to bank without a step or a gap?
 
 ### WG-P-look: generated wilderness sites (planned 2026-11-26, after WG-P3b; spec `sites.md`)
 Not built yet: nothing to launch. Launch then: `bash bevyrrowind/tools/owner_launch.sh view "world:target/worldgen/x10s"`

@@ -2,7 +2,7 @@
 //! and gets everybody's poses back. The rules are `sf_net`'s; here are the socket, the systems and the bodies.
 //!
 //! [`host`], [`join`], [`leave`]; [`Session`] says where one is, [`Happened`] what the player should hear of. While
-//! [`Session::Alone`] no system of this crate runs.
+//! [`Session::Alone`] no system of this crate runs, but the one that looks for open games between [`look_near`] and [`look_away`].
 //!
 //! What a game does: it marks its own player's body [`OwnBody`]. On the host it gives each [`Person`] that has an [`Arrival`] a body
 //! (`ActionCharacter`, `ActionBody`, a `Transform`, no `PlayerInput`): their commands arrive in [`ActionSystems::Command`]. On a guest
@@ -24,11 +24,13 @@ use sf_tunables_bevy::{Def, Tunables, TunablesAppExt, Type};
 mod guest;
 mod host;
 mod line;
+mod near;
 #[cfg(test)]
 mod tests;
 
 use guest::Guest;
 use host::Host;
+pub use near::{NearConfig, NearGames, look_away, look_near};
 
 /// Where this machine is.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -96,6 +98,8 @@ pub struct HostConfig {
     pub stage: Stage,
     /// Where each player comes in the first time, by [`PlayerId::index`]; the last one serves for the rest.
     pub starts: Vec<Place>,
+    /// Others on this network find it ([`look_near`]); `None`: only who knows the address.
+    pub near: Option<NearConfig>,
 }
 
 /// Opens the game on this machine to others; whatever was before is left first. The port it listens on.
@@ -144,7 +148,9 @@ impl Plugin for NetPlugin {
         let visiting = resource_exists::<Guest>;
         app.register_tunables(sf_net::TUNABLES)
             .init_resource::<Session>()
+            .init_resource::<NearGames>()
             .add_message::<Happened>()
+            .add_systems(RunFixedMainLoop, near::listen.run_if(resource_exists::<near::Look>).in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop))
             .add_systems(RunFixedMainLoop, (host::listen.run_if(hosting), guest::listen.run_if(visiting)).in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop))
             .add_systems(FixedUpdate, host::command.in_set(ActionSystems::Command).run_if(hosting))
             // Whatever the game still changes of the own command in `Command` is in it.

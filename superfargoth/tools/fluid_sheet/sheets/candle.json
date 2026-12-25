@@ -1,0 +1,17 @@
+{
+  "kind": "wick",
+  "seed": 5,
+  "frames": [8, 8],
+  "frame_px": [64, 128],
+  "per_s": 24,
+  "foot": 0.05,
+  "tall": 1.55,
+  "radius": 0.17,
+  "sway": 0.09,
+  "sways": 4,
+  "stretch": 0.07,
+  "grows": 7,
+  "dark_to": 0.45,
+  "glow": 2.6,
+  "flame_covers": 1.6
+}
