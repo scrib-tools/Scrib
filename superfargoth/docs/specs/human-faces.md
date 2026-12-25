@@ -1,0 +1,67 @@
+# An old head becomes a person (`human-faces`)
+
+A game or a mod has people with old heads: a few hundred triangles and a painted picture. This part finds the numbers of the ready-made human
+([`parametric-human.md`](parametric-human.md)) that come nearest to such a head, and its colours. Once per head, off the game, one text file each.
+For any game and any model. Code: `sf_human::faces`; data: `framework/records/human_faces.ron`.
+
+## Owner
+- 2026-12-25, 13:40: "the google model to adapt to each character (having each Morrowind face fed into the model might be enough for it to tune it and
+  produce the realistic looking version)"; "the big challenge is to have the body fit the texture, size and build of each race".
+- 2026-12-25: `docs/reviews/sheet-human-faces-2026-12-25.html` asks how much of the old look a new face keeps. **No answer yet**; built is what every
+  answer needs: shape, colours, how sure we are, and the page with old and new side by side.
+
+## Industry comparison
+Opened 2026-12-25. The survey of tools and licences is `docs/research/gnm-fitting-2026-12-25.md`; read here is code that does this very step:
+- [Basel Face Registration Pipeline `Registration.scala`](https://github.com/unibas-gravis/basel-face-pipeline/blob/master/src/main/scala/registration/Registration.scala)
+  (Apache-2.0): a face model laid onto a foreign mesh. Similarity from clicked points, the points as a condition on the model, then the surface in six steps with the
+  prior from 1 down to 1e-6; from the fourth step on only pairs nearer than 4, 2, 1 mm count, and none within 8 mm of an open edge. **Taken: steps that loosen the prior
+  and tighten the distance, no pairs at open edges.** Their last prior is for scans of 100,000 points; ours stays, see "Few polygons".
+- [eos `linear_shape_fitting.hpp`](https://github.com/patrikhuber/eos/blob/master/include/eos/fitting/linear_shape_fitting.hpp) (Apache-2.0): shape from points as one
+  regularised linear system, every row weighted by 1/sigma^2, unknowns in standard deviations. **Taken: the weights are sigmas in metres, so the prior needs no taste.**
+- [menpo3d `nicp.py`](https://github.com/menpo/menpo3d/blob/master/menpo3d/correspond/nicp.py) (BSD): "active" non-rigid ICP: points first, then nearest surface,
+  each step put back into the model's span. **Taken: the result is always a person of the model.** Free vertices after that (its unprojected form) would copy the old polygons.
+- [GNM `regularized_least_squares.py`](https://github.com/google/GNM/blob/69a73d4e70c0daacdb2af9e71cc8e52260868781/gnm/shape/fitting_utils/regularized_least_squares.py): the same system, one
+  number for the prior. [GNM Prediction](https://github.com/google/GNM/blob/69a73d4e70c0daacdb2af9e71cc8e52260868781/gnm/prediction/README.md): 729 points with a sigma each from a picture.
+  **Taken as an input**: its points and sigmas can be laid beside a head (see "Points").
+- Not opened: Unreal's Mesh to MetaHuman (pages blocked in this session). No project was found that did this for old game heads.
+
+## Reuse check
+- `sf_human`: `Deltas`, `evaluate`, the named points (`sf.human.point`, 68 of the face are Google's own), the Cholesky of `measures`.
+- `parry3d` (in the workspace) has nearest point on a mesh; an old head has a few hundred triangles, a plain loop is enough and keeps `sf_human` light.
+- `eos`, `scalismo`, `menpo3d`: C++, Scala, Python. The solve is one small linear system; the way is theirs, the code ours.
+- `png` (MIT/Apache, already built through `image`) for the page, in the tool only.
+
+## How
+Unknown: the numbers `z` of the face (standard deviations, `numbers` in the record) and where the old head sits (turn, shift, one size). The model is a sum, so each step
+is one linear system `(I + sum JtJ / sigma^2) x = sum Jt r / sigma^2`, turn, shift and size free, `z` held by the prior.
+1. **Start.** With at least three points not in a line: the best turn, shift and size for them (Horn's quaternion). Else the head faces +Z, Y up: top, front and width are laid on the average head's, from several
+   sizes; the one that ends nearest wins.
+2. **Points**, when there are any: `sigma` each.
+3. **Surface**, both ways: skin of the model to the nearest place of the old head, and the old head's own corners to the model's skin. Along the normal in full, across it hardly
+   (`slide`). A pair counts when both face the same way, lie nearer than the step's `reach`, and not at an open edge (the neck).
+4. Steps from `prior` stiff to 1 and `reach` wide to narrow, from the record.
+
+**Few polygons say little.** A thousand pairs on one flat cheek are one observation. All pairs together weigh as much as the old head has corners in play, so a head of 80 corners pulls less than one of 800, and
+what it does not say stays the average person's.
+
+**How sure.** `sure` = the share of how faces differ that this head pins down: 1 minus (spread left after the fit / spread among people), summed over the skin of the face. 0: we know nothing, 1: everything.
+`error`: how far the old corners lie from the new skin (middle and worst twentieth), in metres. A head far from any adult human (a snout) has a large `error`: it is written, marked `fits: false`, and the reason is said.
+
+**Exaggeration.** `person(exaggerate)`: the numbers times one factor, each held inside `farthest`. The file keeps the numbers as found, so the factor can change without a new solve.
+
+**Colours.** A colour is a record line: a name, the points it is read around, a radius, which share of the light to dark texels counts. Each point goes from the new face to the old mesh, its picture is read there. Skin takes the middle,
+brows the dark, so painted shadows do not count as skin. Read in linear light.
+
+## Points
+A text file beside the head, optional. Names: a `sf.human.point`, or `head#1234` (vertex by its place in a group, so a detector's vertex numbers work as they are). Where:
+`At` a place on the mesh, `Picture` a place in the head's own picture, `View` a pixel of one of the views the tool draws (front, two three-quarter).
+The last form is for detectors and for clicking by hand.
+
+## The file (`<head>.face.ron`)
+`source` (hash of head, points, model and records: `is_for` says when it is old), `numbers`, `colours` (linear), `size`, `sure`, `error`, `fits`, `notes`. A person's file names its head; hair and beard stay parts.
+
+## Open
+- **No real head and no real model has been opened by this.** Proven is: a made-up head whose numbers are known is found again, also from few polygons and from a wrong start.
+- Painted features (wrinkles, tattoos, a painted eye line) are not in the shape. Whether they come over is the page's question.
+- An old head with an open mouth or a painted smile: expression is not solved, it goes into the shape.
+- Size: the old head may be larger than life. `size` is written, not used: whether a game keeps large heads is `human-races`' choice.
