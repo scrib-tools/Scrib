@@ -369,3 +369,7 @@ against `wait_s`, the 30 m case inside `run_range_m`, hold/cut, deadline freeze)
   (one per player, `DialogueError::WalkingTalkOpen`; `claim` on it turns it standing), `ResumeRecord.next`,
   `sf/walktalk` v1 (`WalkTalksSave`, `paused_age` in ticks; a pending choice is not saved: the talk reloads at its next
   step). Tests: 8 in `sf_rpg/src/tests_walking.rs`, 2 in `sf_save_bevy` `tests_dialogue.rs` + shape `sf.walktalk.v1`.
+
+**Gossip aloud (AI42b, 2026-12-25).** `sf_ai_bevy::memory` makes the cue from a real swap (`AiNewsTold::cue`); `ExchangeLine::context` carries what
+the cue was about, so a presenter can name who told it; `ExchangeRunner::partner_of` says whom somebody faces. The `exchanges.*` settings are the
+engine's (`sf_ui_screens::talk_host::bind_exchanges`), used by both hosts. The sample's host is `sf_sample/src/chat.rs`; Morrowind sends no gossip yet.

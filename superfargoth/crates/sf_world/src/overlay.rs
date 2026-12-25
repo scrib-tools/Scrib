@@ -132,6 +132,11 @@ impl PlacementOverlay {
         self.removed.contains(&id)
     }
 
+    /// Every removed placement of the built world, in id order (a spawned one is forgotten instead).
+    pub fn removed(&self) -> impl Iterator<Item = PlacementId> + Clone + '_ {
+        self.removed.iter().copied()
+    }
+
     /// Hides a placement, or shows it again (module docs). Returns whether that changed anything. A
     /// live entity of it is the caller's: this is what the next cell load and the save read.
     pub fn set_disabled(&mut self, id: PlacementId, disabled: bool) -> bool {
