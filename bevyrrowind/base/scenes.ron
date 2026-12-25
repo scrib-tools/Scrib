@@ -1334,6 +1334,16 @@
             checks: ["GLARE-1"],
         ),
         (
+            name: "level-ride",
+            level: "ride",
+            spec: "superfargoth/docs/specs/mounts.md",
+            hour: 10.0,
+            description: "Riding, on plain block animals: walk to one, Use gets on and off, tap Sprint for a faster gait, Sneak for a slower one, Jump over the ditch (cameras: start, ditch, overview; Insert panel: on / off, gait and speed, time to get on, how deep the rider sits)",
+            look_for: "it starts slowly and turns wide when fast; jumps the ditch when asked and stops before it when not; stops at the edge of the grey block; on and off without a jerk. The rider stands in the saddle: no sitting pose yet",
+            flags: ["--weather", "clear", "--set", "mounts.enabled=true"],
+            checks: ["RIDE-1"],
+        ),
+        (
             name: "level-wildlife",
             level: "wildlife",
             hour: 10.0,
@@ -2045,6 +2055,19 @@
             description: "Cloud lab: an 8 km flat plate with a 50 m white tower every km, nothing else, under the live clouds at 07:16 (cameras tower, ground, horizon, top). One panel, no lab keys: tab Weather (a button per weather of the book, starts on Cloudy; sliders are that weather's own clouds.ron values, an edit changes only that weather, Reset, Save to clouds.ron), tab All weathers (the shared cloud look), tab Scene (sky shafts, hour)",
             look_for: "each weather button shows its own cloud shape and genus (bottom line), Windy moves faster than Clear; a slider edits only the picked weather (line says edited), Reset restores it; domed, crisp-edged billows with dark creases; every shadow lies on the plate along the sun line from its cloud; no shimmer on edges",
             checks: ["WE-20", "FG-13", "WE-22", "WE-26"],
+        ),
+        // ---- foot shapes (levels/foot-shapes.ron; superfargoth foot-shapes.md) ----
+        (
+            name: "level-foot-shapes",
+            level: "foot-shapes",
+            camera: "rows",
+            hour: 10.0,
+            kit: "foot-shapes",
+            spec: "superfargoth/docs/specs/foot-shapes.md",
+            description: "Prints in snow: five rows of prints, from the left boot, bare foot, paw, claw, hoof; people walk beside them. Panel (Insert): prints show the foot on / off, camera per row, how clear, how large, how much snow (F11: your own body)",
+            look_for: "each row reads as its own kind of foot, left and right; the people walking leave their own",
+            flags: ["--weather", "clear", "--set", "surface.prints.enabled=true", "--set", "surface.prints.memory=8192"],
+            checks: ["SW-9"],
         ),
         (
             name: "level-weather-lab",
