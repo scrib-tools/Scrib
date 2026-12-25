@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use bevy_asset::{AssetServer, Assets, Handle};
+use bevy_asset::{AssetId, AssetServer, Assets, Handle};
 use bevy_camera::Camera;
 use bevy_camera::primitives::Aabb;
 use bevy_camera::visibility::{InheritedVisibility, ViewVisibility, Visibility};
@@ -211,6 +211,8 @@ pub(crate) struct Pool {
     idle: Vec<(Skin, Entity)>,
     assets: HashMap<Variant, Handle<EffectAsset>>,
     cards: HashMap<String, Handle<Image>>,
+    /// Those of `cards` that are sheets of frames, and how they are divided.
+    pub(crate) sheets: HashMap<AssetId<Image>, crate::levels::Grid>,
     /// Shaders that have drawn.
     warm: HashSet<Variant>,
     /// Where the instances are.
@@ -297,6 +299,9 @@ impl Pool {
             let numbers = def.flipbook.is_some();
             if numbers { server.load_builder().with_settings(|s: &mut ImageLoaderSettings| s.is_srgb = false).load(path.clone()) } else { server.load(path.clone()) }
         }).clone());
+        if let (Some(card), Some(book)) = (&card, &def.flipbook) {
+            self.sheets.entry(card.id()).or_insert_with(|| crate::levels::Grid::of(book));
+        }
         Skin { variant: Variant { textured: card.is_some(), ..Variant::of(def) }, card }
     }
 
