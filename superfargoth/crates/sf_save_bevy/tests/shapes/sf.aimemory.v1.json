@@ -1,0 +1,120 @@
+{
+  "ActorKey": {
+    "NEWTYPESTRUCT": "U128"
+  },
+  "Deed": {
+    "STRUCT": [
+      {
+        "kind": "STR"
+      },
+      {
+        "subject": {
+          "TYPENAME": "ActorKey"
+        }
+      },
+      {
+        "about": {
+          "OPTION": {
+            "TYPENAME": "ActorKey"
+          }
+        }
+      },
+      {
+        "place": {
+          "OPTION": "STR"
+        }
+      },
+      {
+        "value": "I32"
+      }
+    ]
+  },
+  "Fact": {
+    "STRUCT": [
+      {
+        "deed": {
+          "TYPENAME": "Deed"
+        }
+      },
+      {
+        "at": {
+          "TYPENAME": "GameTime"
+        }
+      }
+    ]
+  },
+  "GameTime": {
+    "STRUCT": [
+      {
+        "day": "U32"
+      },
+      {
+        "minute": "U16"
+      }
+    ]
+  },
+  "Known": {
+    "STRUCT": [
+      {
+        "fact": "U64"
+      },
+      {
+        "heard_from": {
+          "OPTION": {
+            "TYPENAME": "ActorKey"
+          }
+        }
+      },
+      {
+        "hops": "U8"
+      },
+      {
+        "confidence": "U8"
+      },
+      {
+        "value": "I32"
+      },
+      {
+        "at": {
+          "TYPENAME": "GameTime"
+        }
+      },
+      {
+        "learned_at": {
+          "TYPENAME": "GameTime"
+        }
+      }
+    ]
+  },
+  "MemoryStore": {
+    "STRUCT": [
+      {
+        "facts": {
+          "MAP": {
+            "KEY": "U64",
+            "VALUE": {
+              "TYPENAME": "Fact"
+            }
+          }
+        }
+      },
+      {
+        "next": "U64"
+      },
+      {
+        "known": {
+          "MAP": {
+            "KEY": {
+              "TYPENAME": "ActorKey"
+            },
+            "VALUE": {
+              "SEQ": {
+                "TYPENAME": "Known"
+              }
+            }
+          }
+        }
+      }
+    ]
+  }
+}
