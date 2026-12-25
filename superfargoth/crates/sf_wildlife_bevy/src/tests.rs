@@ -5,7 +5,7 @@ use std::time::Duration;
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use bevy_math::{DVec2, DVec3};
-use sf_action::{ActionState, CharacterId, CharacterParams, MovesetKey, RuleKey, TagId};
+use sf_action::{ActionState, CharacterId, CharacterParams, MovesetKey, RuleKey};
 use sf_action_bevy::ActionCharacter;
 use sf_combat::{Defense, Fighter, HurtShape, Offense, PoiseSpec, Pool, Tier, Vitals, WeaponShape};
 use sf_combat_bevy::{CombatData, CombatantDied, HitLanded};
@@ -263,7 +263,7 @@ fn blow(app: &mut App, who: Entity, nr: u64, amount: f32, way: BlowWay) {
     let at = first(app).1;
     let from = WorldPos::from_f64(DVec3::new(at.x - 1.0, 2.5, at.y));
     let id = BlowId { by: who.to_bits(), nr, part: 0 };
-    app.world_mut().write_message(Blow { id, amount, kind: TagId::of("blade"), culprit: None, rays: vec![(from, Vec3::X * 2.0)], radius: 0.1, way });
+    app.world_mut().write_message(Blow { id, amount, kind: sf_interaction_bevy::sf_interaction::TagId::of("blade"), culprit: None, rays: vec![(from, Vec3::X * 2.0)], radius: 0.1, way });
 }
 
 #[test]

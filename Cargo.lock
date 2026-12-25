@@ -6533,6 +6533,7 @@ dependencies = [
  "sf_vfs",
  "sf_view_picture_bevy",
  "sf_weather_bevy",
+ "sf_wildlife_bevy",
  "sf_world",
  "sf_world_bevy",
  "tempfile",
