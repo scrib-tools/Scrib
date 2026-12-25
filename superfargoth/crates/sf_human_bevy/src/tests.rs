@@ -445,7 +445,7 @@ fn a_member_of_a_people_has_its_build_and_skin_and_the_same_number_is_the_same_p
     // On top of who they are.
     app.world_mut().get_mut::<Human>(first).unwrap().shape = weights(&[("legs", 1.0)]);
     let higher = seen(&mut app, first, member(1).as_ref()).0;
-    assert!((higher - tall - 0.2).abs() < 1e-3, "{tall} to {higher}");
+    assert!((higher - tall - 0.4).abs() < 1e-3, "{tall} to {higher}");
     // The people was read anew.
     folk(&mut app, [0.1, 0.2, 0.3]);
     assert_ne!(seen(&mut app, first, member(1).as_ref()).1, tone);
