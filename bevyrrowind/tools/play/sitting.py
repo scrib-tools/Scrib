@@ -73,8 +73,9 @@ def sun():
 
 def person():
     opens('level-first-person')
-    press('F11')
-    time.sleep(1)
+    if not named('player'):  # since the interface pass it starts on the ground: F11 would lift one off it
+        press('F11')
+        time.sleep(1)
     step('walks', moves() > .5, stop_on_fail=False)
     step('sprints', moves(900, 'ShiftLeft', 'KeyW') > 1.5, stop_on_fail=False)
     switch('camera.fp.feel.travel', '1', '0.35')
@@ -149,6 +150,10 @@ def fire():
     switch('mw.particles.stand_ins', 'true')
     time.sleep(4)
     shot('sitting-fire-new')
+    press('F11')
+    for on in ('false', 'true'):  # the ground close by, in the rain
+        switch('weather.precip.landing', on)
+        view('rain-landing-' + on, (0, 1.2, 6), (0, 0, 3), 4)
     switch('mw.particles.gpu', 'false', 'true')
 
 
