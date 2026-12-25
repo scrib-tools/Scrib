@@ -98,6 +98,7 @@ fn saved_shapes_match_their_goldens() {
     let overlay = OverlaySave { overlay: a.world().resource::<Overlay>().0.clone(), blob_versions: [("actor".to_owned(), 1)].into() };
     check_golden(&v(sections::OVERLAY, sections::OVERLAY_VERSION), &shape(Some(&overlay), &[]));
     check_golden(&v(sections::RPG, sections::RPG_VERSION), &shape::<WorldRpg>(None, &[]));
+    check_golden("sf.aimemory.v1", &shape::<sf_ai::memory::MemoryStore>(None, &[]));
     check_golden(
         &v(sections::AI, sections::AI_VERSION),
         &shape::<sf_ai::AiSave>(

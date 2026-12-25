@@ -51,6 +51,12 @@ pub struct PlayFx {
     pub tint: Vec3,
     /// Times the size of the emitters that take it: cards, shape and speeds.
     pub size: f32,
+    /// The half size of what its particles are born in, metres, +Y its direction, in place of the one its file says: a tree's
+    /// crown, however large its leaves. For [`crate::Shape::Sphere`] and [`crate::Shape::Box`].
+    pub spread: Option<Vec3>,
+    /// The ground below it: a place on it, and the way up from it. Particles that lie down ([`crate::EmitterDef::lies_s`]) do so there;
+    /// without one they never do.
+    pub ground: Option<(WorldPos, Vec3)>,
     /// What already runs under this key stops.
     pub key: Option<FxKey>,
 }
@@ -59,7 +65,7 @@ impl PlayFx {
     /// `effect` as its file says, upward.
     #[must_use]
     pub fn new(effect: RecordId, at: FxPlace) -> Self {
-        Self { effect, at, dir: Vec3::Y, tint: Vec3::ONE, size: 1.0, key: None }
+        Self { effect, at, dir: Vec3::Y, tint: Vec3::ONE, size: 1.0, spread: None, ground: None, key: None }
     }
 }
 
