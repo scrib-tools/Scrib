@@ -4,7 +4,8 @@
 //! - **Opening.** [`OpenTalk::show`] and a push of [`DIALOGUE_SCREEN`]. One conversation at a time: ask for no [`OpenTalk`] first.
 //! - **While it is open.** [`TalkWindow::answer`]: what this window asked, and the window closes with its view.
 //! - **Its end.** [`TalkEnd::settle`], once, whoever closed the window and whenever; it writes [`TalkClosed`] where that message is known.
-//! - **Settings.** [`OptionSettings`] ([`bind_options`]) and [`MemorySettings`] ([`bind_memory`]): the engine's `dialogue.*` tunables, live.
+//! - **Settings.** [`OptionSettings`] ([`bind_options`]), [`MemorySettings`] ([`bind_memory`]) and, for people who talk among themselves,
+//!   [`ExchangeSettings`] ([`bind_exchanges`]): the engine's `dialogue.*` and `exchanges.*` tunables, live.
 //!
 //! Run the systems with these two while there is an [`OpenTalk`] (`resource_exists`), the end after the answers.
 
@@ -12,8 +13,9 @@ use bevy_app::App;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use sf_rpg::DialogueSession;
+use sf_rpg::exchange::{self as x, ExchangeParams};
 use sf_rpg::options::{self, OptionEnv};
-use sf_rpg::rules::{MAX_ENTRIES, MemoryParams, PER_SPEAKER, RECENCY_WINDOW_S};
+use sf_rpg::rules::{MAX_ENTRIES, MemoryParams, PER_SPEAKER, RECENCY_WINDOW_S, secs_to_ticks};
 use sf_rpg::talk::{TalkCause, TalkClosed};
 use sf_rpg_ui::{DialogueRequest, DialogueView, LIKELY_FROM, OddsEdges, UNLIKELY_BELOW};
 use sf_tunables_bevy::TunablesAppExt;
@@ -174,6 +176,97 @@ pub fn bind_memory(app: &mut App) {
     let _ = app.add_tunable(&PER_SPEAKER).bind_resource(|s: &mut MemorySettings, v| s.per_speaker = v);
 }
 
+/// The `exchanges.*` tunables, kept live by [`bind_exchanges`]; the host hands [`ExchangeSettings::params`] to its `ExchangeRunner`.
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct ExchangeSettings {
+    pub max_concurrent: u32,
+    pub run_range_m: f32,
+    pub hear_m: f32,
+    pub occluded_mul: f32,
+    pub apart_m: f32,
+    pub cue_ttl_s: f32,
+    pub wait_s: f32,
+    pub line_gap_s: f32,
+    pub max_lines: u32,
+    pub read_cps: f32,
+    pub read_base_s: f32,
+    pub min_line_s: f32,
+    pub max_line_s: f32,
+    pub max_queries_per_tick: u32,
+    pub tick_budget_ms: f32,
+}
+
+impl Default for ExchangeSettings {
+    fn default() -> Self {
+        Self {
+            max_concurrent: x::MAX_CONCURRENT.default_value(),
+            run_range_m: x::RUN_RANGE_M.default_value(),
+            hear_m: x::HEAR_M.default_value(),
+            occluded_mul: x::OCCLUDED_MUL.default_value(),
+            apart_m: x::APART_M.default_value(),
+            cue_ttl_s: x::CUE_TTL_S.default_value(),
+            wait_s: x::WAIT_S.default_value(),
+            line_gap_s: x::LINE_GAP_S.default_value(),
+            max_lines: x::MAX_LINES.default_value(),
+            read_cps: x::READ_CPS.default_value(),
+            read_base_s: x::READ_BASE_S.default_value(),
+            min_line_s: x::MIN_LINE_S.default_value(),
+            max_line_s: x::MAX_LINE_S.default_value(),
+            max_queries_per_tick: x::MAX_QUERIES_PER_TICK.default_value(),
+            tick_budget_ms: x::TICK_BUDGET_MS.default_value(),
+        }
+    }
+}
+
+/// Seconds to ticks rounded up; 0 stays 0.
+fn ticks(secs: f32, hz: f32) -> u64 {
+    if secs > 0.0 { u64::from(secs_to_ticks(secs, hz)) } else { 0 }
+}
+
+impl ExchangeSettings {
+    #[must_use]
+    pub fn params(&self, tick_hz: f32) -> ExchangeParams {
+        ExchangeParams {
+            max_concurrent: self.max_concurrent,
+            run_range_m: self.run_range_m,
+            hear_m: self.hear_m,
+            occluded_mul: self.occluded_mul,
+            apart_m: self.apart_m,
+            cue_ttl_ticks: ticks(self.cue_ttl_s, tick_hz),
+            wait_ticks: ticks(self.wait_s, tick_hz),
+            line_gap_ticks: ticks(self.line_gap_s, tick_hz),
+            max_lines: self.max_lines,
+            read_cps: self.read_cps,
+            read_base_s: self.read_base_s,
+            min_line_s: self.min_line_s,
+            max_line_s: self.max_line_s,
+            max_queries_per_tick: self.max_queries_per_tick,
+            tick_budget_ms: self.tick_budget_ms,
+            tick_hz,
+        }
+    }
+}
+
+/// Registers the exchange tunables and keeps [`ExchangeSettings`] at their values.
+pub fn bind_exchanges(app: &mut App) {
+    app.init_resource::<ExchangeSettings>();
+    let _ = app.add_tunable(&x::MAX_CONCURRENT).bind_resource(|s: &mut ExchangeSettings, v| s.max_concurrent = v);
+    let _ = app.add_tunable(&x::RUN_RANGE_M).bind_resource(|s: &mut ExchangeSettings, v| s.run_range_m = v);
+    let _ = app.add_tunable(&x::HEAR_M).bind_resource(|s: &mut ExchangeSettings, v| s.hear_m = v);
+    let _ = app.add_tunable(&x::OCCLUDED_MUL).bind_resource(|s: &mut ExchangeSettings, v| s.occluded_mul = v);
+    let _ = app.add_tunable(&x::APART_M).bind_resource(|s: &mut ExchangeSettings, v| s.apart_m = v);
+    let _ = app.add_tunable(&x::CUE_TTL_S).bind_resource(|s: &mut ExchangeSettings, v| s.cue_ttl_s = v);
+    let _ = app.add_tunable(&x::WAIT_S).bind_resource(|s: &mut ExchangeSettings, v| s.wait_s = v);
+    let _ = app.add_tunable(&x::LINE_GAP_S).bind_resource(|s: &mut ExchangeSettings, v| s.line_gap_s = v);
+    let _ = app.add_tunable(&x::MAX_LINES).bind_resource(|s: &mut ExchangeSettings, v| s.max_lines = v);
+    let _ = app.add_tunable(&x::READ_CPS).bind_resource(|s: &mut ExchangeSettings, v| s.read_cps = v);
+    let _ = app.add_tunable(&x::READ_BASE_S).bind_resource(|s: &mut ExchangeSettings, v| s.read_base_s = v);
+    let _ = app.add_tunable(&x::MIN_LINE_S).bind_resource(|s: &mut ExchangeSettings, v| s.min_line_s = v);
+    let _ = app.add_tunable(&x::MAX_LINE_S).bind_resource(|s: &mut ExchangeSettings, v| s.max_line_s = v);
+    let _ = app.add_tunable(&x::MAX_QUERIES_PER_TICK).bind_resource(|s: &mut ExchangeSettings, v| s.max_queries_per_tick = v);
+    let _ = app.add_tunable(&x::TICK_BUDGET_MS).bind_resource(|s: &mut ExchangeSettings, v| s.tick_budget_ms = v);
+}
+
 #[cfg(test)]
 mod tests {
     use bevy_app::Update;
@@ -284,7 +377,8 @@ mod tests {
         app.add_plugins(sf_tunables_bevy::TunablesPlugin);
         bind_options(&mut app);
         bind_memory(&mut app);
-        for (name, value) in [("dialogue.options.max", "2"), ("dialogue.passive.max", "0"), ("dialogue.memory.per_speaker", "3")] {
+        bind_exchanges(&mut app);
+        for (name, value) in [("exchanges.max_lines", "3"), ("dialogue.options.max", "2"), ("dialogue.passive.max", "0"), ("dialogue.memory.per_speaker", "3")] {
             app.world_mut().write_message(sf_tunables_bevy::SetTunable::new(name, value, sf_tunables_bevy::SetBy::Console));
         }
         app.update();
@@ -293,5 +387,6 @@ mod tests {
         let env = app.world().resource::<OptionSettings>().limit(OptionEnv::new(&rules, &Nothing, &memory, sf_rpg::rules::DialogueTick(0)));
         assert_eq!((env.max, env.passive_max), (2, 0));
         assert_eq!(app.world().resource::<MemorySettings>().params(1.0).per_speaker, 3);
+        assert_eq!(app.world().resource::<ExchangeSettings>().params(1.0).max_lines, 3);
     }
 }

@@ -2,7 +2,9 @@
 
 use sf_ai_bevy::memory::{AiMemory, AiMemorySettings};
 use sf_combat_bevy::Combatant;
+use sf_anim_bevy::Animator;
 use sf_sample::Standing;
+use sf_ui_bevy::Subtitles;
 
 use super::*;
 
@@ -91,4 +93,45 @@ fn a_save_remembers_what_people_know() {
     run.tap(KeyCode::F9);
     run.frames(120);
     assert_eq!(run.knows(), knew);
+}
+
+#[test]
+fn news_is_said_aloud_face_to_face() {
+    let content = Content::load("gossip").expect("the level loads");
+    let mut run = Run::dressed(content);
+    run.app.world_mut().resource_mut::<AiMemorySettings>().swap_period_s = 1.0;
+    let (before, dora) = (run.stands("sample/cora").rotation, run.stands("sample/dora").translation);
+    run.kill_the_goat();
+    let (mut heard, mut faced, mut gestured) = (Vec::<String>::new(), false, false);
+    for _ in 0..1500 {
+        run.frames(1);
+        let shown: Vec<_> = run.app.world().resource::<Subtitles>().queue().visible().iter().map(|t| t.text.clone()).collect();
+        for line in shown {
+            if !heard.contains(&line) {
+                heard.push(line);
+            }
+        }
+        let cora = run.stands("sample/cora");
+        faced |= (cora.rotation * Vec3::Z).dot((dora - cora.translation).with_y(0.0).normalize()) > 0.99;
+        gestured |= run.talks();
+    }
+    let told = ["Cora: That stranger killed my goat. I saw it.", "Dora: Then I will keep my eyes open.", "Dora: Cora says that stranger killed a goat.", "Emil: Then I will keep my eyes open."];
+    assert_eq!(heard, told);
+    assert!(faced, "Cora never faced Dora");
+    assert!(gestured, "nobody moved while speaking");
+    assert!(!run.talks(), "somebody still gestures");
+    assert!(run.stands("sample/cora").rotation.angle_between(before) < 0.01, "Cora does not stand as before");
+}
+
+impl Run {
+    fn stands(&mut self, who: &str) -> Transform {
+        let world = self.app.world_mut();
+        *world.query::<(&Standing, &Transform)>().iter(world).find(|(p, _)| p.id.as_str() == who).expect("they stand there").1
+    }
+
+    /// Whether anybody's figure is told that it speaks.
+    fn talks(&mut self) -> bool {
+        let world = self.app.world_mut();
+        world.query::<&Animator>().iter(world).any(|a| a.param("talk").is_some_and(|id| a.instance.params.get(id)[0] > 0.0))
+    }
 }
