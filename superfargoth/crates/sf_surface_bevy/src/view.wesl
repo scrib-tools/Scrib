@@ -14,6 +14,7 @@ import bevy_pbr::render::pbr_types::{
     STANDARD_MATERIAL_FLAGS_ALPHA_MODE_MASK,
     STANDARD_MATERIAL_FLAGS_ALPHA_MODE_ALPHA_TO_COVERAGE,
 };
+import bevy_pbr::render::mesh_types::MESH_FLAGS_SURFACE_GROWTH_BIT;
 import sf_surface_bevy::layer::{
     SurfaceUniform, SurfaceInput, CLASS_STATIC, CLASS_DYNAMIC, FLAG_PUDDLE, FLAG_RAISE, apply_surface_layer,
     surface_porosity, surface_height_of, surface_raise_amounts, surface_raise_tops, surface_raise_of,
@@ -22,7 +23,7 @@ import sf_surface_bevy::layer::{
 };
 
 @group(0) @binding(43) var<uniform> surface_uniform: SurfaceUniform;
-@group(0) @binding(44) var surface_cells: texture_2d<f32>;
+@group(0) @binding(44) var surface_cells: texture_2d_array<f32>;
 @group(0) @binding(45) var surface_shelter: texture_2d<f32>;
 @group(0) @binding(46) var surface_noise: texture_2d<f32>;
 @group(0) @binding(47) var surface_sampler: sampler;
@@ -152,6 +153,7 @@ fn surface_input_of(pbr: PbrInput, surface_class: u32) -> SurfaceInput {
     s.porosity = surface_porosity(pbr.material.metallic, pbr.material.perceptual_roughness);
     s.surface_class = surface_class;
     s.instance_wet = 0.0;
+    s.grows = false;
     s.footprint = 0.0;
     s.dpdx = vec3(0.0);
     s.dpdy = vec3(0.0);
@@ -185,6 +187,8 @@ fn apply_surface_weather_standard(pbr: ptr<function, PbrInput>) {
     s.dpdx = dx;
     s.dpdy = dy;
     s.level_up = surface_face_up(dx, dy, (*pbr).world_normal);
+    // Moss: only what is marked as standing still, and no cut-out leaves.
+    s.grows = ((*pbr).flags & MESH_FLAGS_SURFACE_GROWTH_BIT) != 0u && alpha == STANDARD_MATERIAL_FLAGS_ALPHA_MODE_OPAQUE;
     apply_surface_weather(pbr, s);
 }
 

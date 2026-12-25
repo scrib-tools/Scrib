@@ -55,7 +55,7 @@ pub struct CoverSource {
 /// The active cover looks of the surface camera's worldspace, in [`CoverChannel::ALL`] order
 /// (the host inserts it; the array is repacked when it changes).
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
-pub struct CoverLayers(pub [Option<CoverSource>; 2]);
+pub struct CoverLayers(pub [Option<CoverSource>; CoverChannel::COUNT]);
 
 /// A packed array: `slices` × the full mip chain of `size`², slice-major (each slice's mips
 /// in a row, Bevy's default data order).
@@ -131,14 +131,15 @@ pub fn normal_from_height(albedo_height: &LayerImage) -> LayerImage {
     LayerImage { width: w as u32, height: h as u32, rgba }
 }
 
-/// Packs the layers into the array (CPU, once per change: ~4 × 512² mip chains).
-pub fn pack(layers: &[Option<CoverSource>; 2]) -> CoverArray {
+/// Packs the layers into the array (CPU, once per change: ~4 × 512² mip chains; moss's two slices only with a moss look).
+pub fn pack(layers: &[Option<CoverSource>; CoverChannel::COUNT]) -> CoverArray {
     if layers.iter().all(Option::is_none) {
         return CoverArray { size: 1, mips: 1, slices: 1, data: NEUTRAL_ALBEDO.to_vec() };
     }
     let size = COVER_SIZE;
     let mut data = Vec::new();
-    for source in layers {
+    let channels = if layers[CoverChannel::Moss.index()].is_some() { CoverChannel::COUNT } else { CoverChannel::Moss.index() };
+    for source in &layers[..channels] {
         let Some(s) = source else {
             data.extend(mip_chain(&one(NEUTRAL_ALBEDO), size, MapKind::Linear));
             data.extend(mip_chain(&one(NEUTRAL_NRAO), size, MapKind::Linear));
@@ -161,13 +162,13 @@ pub fn pack(layers: &[Option<CoverSource>; 2]) -> CoverArray {
             data.extend_from_slice(&[n[0], n[1], a[1], a[0]]);
         }
     }
-    CoverArray { size, mips: size.trailing_zeros() + 1, slices: SLICES_PER_CHANNEL * 2, data }
+    CoverArray { size, mips: size.trailing_zeros() + 1, slices: SLICES_PER_CHANNEL * u32::try_from(channels).expect("a handful"), data }
 }
 
-/// The uniform's cover slots, per channel: x `1 / tiling_m` (0: no layer), y depth (m), z
+/// The uniform's cover slots, per weather channel (snow, ash): x `1 / tiling_m` (0: no layer), y depth (m), z
 /// sparkle, w contrast.
-pub fn cover_slots(layers: &[Option<CoverSource>; 2]) -> [Vec4; 2] {
-    layers.each_ref().map(|s| match s {
+pub fn cover_slots(layers: &[Option<CoverSource>; CoverChannel::COUNT]) -> [Vec4; 2] {
+    [CoverChannel::Snow, CoverChannel::Ash].map(|c| match &layers[c.index()] {
         Some(s) if s.layer.tiling_m > 0.0 => {
             Vec4::new(1.0 / s.layer.tiling_m, s.layer.depth_m(), s.layer.sparkle, s.layer.contrast)
         }

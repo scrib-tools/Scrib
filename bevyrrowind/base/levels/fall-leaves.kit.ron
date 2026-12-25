@@ -1,0 +1,32 @@
+// The falling leaves level's controls (scene `level-fall-leaves`; test-scene-kit.md). No keys: Insert (pad L3+R3) opens the panel.
+Kit(
+  title: "Falling leaves",
+  sections: [
+    ( name: "Leaves", rows: [
+      Toggle( id: "on", label: "Falling leaves", tunable: "fx.leaves.enabled" ),
+      Choice( id: "camera-pick", label: "Go to camera", action: "camera-go", options_from: "cameras" ),
+      Slider( id: "amount", label: "How many", tunable: "fx.leaves.amount", min: 0, max: 8, step: 0.25, unit: "x" ),
+      Slider( id: "reach", label: "How far away a tree still sheds", tunable: "fx.leaves.reach_m", min: 5, max: 200, step: 5, unit: "m" ),
+      Slider( id: "crowns", label: "Most trees that shed at once", tunable: "fx.leaves.max_crowns", min: 0, max: 64, step: 1 ),
+      Slider( id: "most", label: "Most leaves at once", tunable: "fx.leaves.max", min: 0, max: 6000, step: 100 ),
+    ]),
+    ( name: "Season", rows: [
+      Toggle( id: "seasons", label: "The season counts", tunable: "fx.leaves.seasons" ),
+      // The first is the calendar's own; the others by name, as the records say them.
+      Choice( id: "season", label: "Season", action: "season", options: ["As the calendar says", "Spring", "Summer", "Autumn", "Winter"] ),
+    ]),
+    ( name: "Wind", rows: [
+      Slider( id: "speed", label: "Wind", action: "wind.speed", min: 0, max: 25, step: 0.5, unit: "m/s" ),
+      Slider( id: "gusts", label: "Gustiness", action: "wind.gustiness", min: 0, max: 1, step: 0.05 ),
+      Slider( id: "toward", label: "Blows toward (0 north, 90 west)", action: "wind.toward", min: 0, max: 355, step: 5, unit: "deg" ),
+      Button( id: "own", label: "The level's own wind", action: "wind.own" ),
+    ]),
+  ],
+  checks: [
+    ( id: "LEAF-1", look_for: "camera glade: a few leaves always in the air; slide the wind from 0 to 15 m/s; season autumn, then winter; camera ground: how they lie; camera under: how they leave the crown", questions: [
+      "Do they read as leaves and needles, by the way they rock, turn and drift?",
+      "Do you see a gust come through as a flurry, and is it about the right number in calm air (else: which number)?",
+      "Do they lie flat on the slope and go quietly, none floating or sunk in?",
+    ]),
+  ],
+)

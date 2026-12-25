@@ -5,7 +5,7 @@ use glam::Vec3;
 use sf_coords::WorldPos;
 use sf_terrain::{TerrainHeights, WorldRay};
 
-use crate::probe::HeightSurface;
+use crate::probe::{HeightSurface, SurfaceId};
 
 impl HeightSurface for TerrainHeights {
     fn height(&self, p: WorldPos) -> Option<f32> {
@@ -16,5 +16,8 @@ impl HeightSurface for TerrainHeights {
     }
     fn raycast(&self, origin: WorldPos, dir: Vec3, max: f32) -> Option<(f32, Vec3)> {
         TerrainHeights::raycast(self, WorldRay { origin, dir }, max).map(|h| (h.distance, h.normal))
+    }
+    fn surface(&self, _p: WorldPos) -> SurfaceId {
+        SurfaceId::GROUND
     }
 }

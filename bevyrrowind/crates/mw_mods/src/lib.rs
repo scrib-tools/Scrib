@@ -9,7 +9,7 @@
 //!   under `scripts/mw/`).
 //!   [`pin_builtin`] keeps it first in every profile, so it mounts lowest and
 //!   any mod overrides its files;
-//! - one mod per **content file** (ESM/ESP) in `Data Files`, id from
+//! - one mod per **content file** (ESM, ESP, `OpenMW`'s add-ons) in `Data Files`, id from
 //!   [`mw_records::mod_id_for`] (`morrowind.esm`): masters are dependencies,
 //!   [`mw_records::KNOWN_ORDER`] adds `load_after` hints, `content.records`
 //!   lists the file, and its archive (the `Morrowind.ini` BSA with the same
@@ -148,6 +148,8 @@ pub fn base_record_db() -> RecordDb {
 
 fn base_kinds() -> RecordDb {
     let mut db = RecordDb::new();
+    // The game's own kinds: a base file can name a file of the install as a sound (`records/sounds.ron`).
+    mw_records::register_kinds(&mut db).expect("TES3 kinds register once");
     register_tunable_kinds(&mut db).expect("tunables kinds register once");
     sf_calendar::register_kinds(&mut db).expect("calendar kind registers once");
     mw_ai::schedules::register_schedule_kinds(&mut db).expect("schedule kinds register once");
@@ -167,6 +169,7 @@ fn base_kinds() -> RecordDb {
     mw_interaction::break_class::register_kinds(&mut db).expect("breakable kinds register once");
     sf_ui::register_hud_kinds(&mut db).expect("HUD kinds register once");
     sf_ui::talk_layout::register_talk_layout_kind(&mut db).expect("talk layout kind registers once");
+    sf_ui::typing::register_type_keys_kind(&mut db).expect("type keys kind registers once");
     sf_ui::register_look_kinds(&mut db).expect("theme and preset kinds register once");
     sf_ui::setup::register_setup_kind(&mut db).expect("setup step kind registers once");
     sf_ui::register_screen_kind(&mut db).expect("screen kind registers once");
@@ -490,9 +493,7 @@ impl MwAdapter {
                     .filter_map(Result::ok)
                     .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
                     .filter_map(|e| e.file_name().into_string().ok())
-                    .filter(|n| {
-                        Path::new(n).extension().is_some_and(|e| e.eq_ignore_ascii_case("esm") || e.eq_ignore_ascii_case("esp"))
-                    })
+                    .filter(|n| mw_records::is_content_file(n))
                     .collect()
             })
             .unwrap_or_default();
@@ -559,6 +560,7 @@ impl MwAdapter {
                 manifest.name = format!("{name} ({part})");
             }
             manifest.conflicts.extend(rivals.into_iter().map(|id| (id, VersionReq::STAR)));
+            manifest.choice = folder::is_addon(name) && part.plugins.iter().any(|p| !folder::is_addon(p));
             manifest.content.records.push(name.clone());
             match &shared {
                 Some(shared) => _ = manifest.dependencies.insert(shared.id.clone(), VersionReq::STAR),
@@ -579,6 +581,7 @@ fn declare_order(manifest: &mut ModManifest, masters: &[String], issues: &mut Ve
     let name = manifest.name.clone();
     for master in masters {
         if let Ok(dep) = mod_id_for(master) {
+            manifest.names.insert(dep.clone(), master.clone());
             manifest.dependencies.insert(dep, VersionReq::STAR);
         } else {
             let message = format!("{name}: master {master:?} has no valid mod id");
@@ -690,6 +693,7 @@ impl ContentAdapter for MwAdapter {
             return Vec::new();
         }
         let shown = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let roots: Vec<&Path> = parts.iter().filter(|p| p.name.is_some()).map(|p| p.root.as_path()).collect();
         let mut mods: Vec<ModManifest> = Vec::new();
         for (i, part) in parts.iter().enumerate() {
             let mut own = self.part_mods(part, &shown, &mods, issues);
@@ -697,16 +701,15 @@ impl ContentAdapter for MwAdapter {
             // By number, unless a part before it needs this one.
             let after: Vec<ModId> = if mods.iter().any(before) { Vec::new() } else { mods.iter().map(|m| m.id.clone()).collect() };
             for m in &mut own {
-                m.choice = i > 0;
+                m.choice |= i > 0;
                 m.load_after.extend(after.iter().filter(|id| !m.conflicts.contains_key(id)).cloned());
             }
             if let Some(first) = own.first().filter(|_| part.name.is_some()) {
-                issues.extend(unused(Some(&first.id), &part.root, &[]));
+                issues.extend(unused(Some(&first.id), &part.root, &roots));
             }
             mods.append(&mut own);
         }
         // Beside the parts, or all of a mod without any: on the first.
-        let roots: Vec<&Path> = parts.iter().filter(|p| p.name.is_some()).map(|p| p.root.as_path()).collect();
         issues.extend(unused(mods.first().map(|m| &m.id), folder, &roots));
         self.folders.lock().unwrap_or_else(PoisonError::into_inner).insert(folder.to_path_buf());
         mods
@@ -738,7 +741,7 @@ impl ContentAdapter for MwAdapter {
     }
 
     fn record_extensions(&self) -> &[&str] {
-        &["esm", "esp", "mwweather"]
+        &["esm", "esp", "omwaddon", "mwweather"]
     }
 
     fn register_kinds(&self, db: &mut RecordDb) {
@@ -822,6 +825,8 @@ impl ContentAdapter for MwAdapter {
         sf_ui::register_hud_kinds(db).expect("HUD kinds register once");
         // How a conversation stands on the screen (`ui.talk_layout`; any mod may add or patch them, talk-layout.md).
         sf_ui::talk_layout::register_talk_layout_kind(db).expect("talk layout kind registers once");
+        // The letters of the keyboard on the screen (`ui.type_keys`; any mod may add or patch them, pad-typing.md).
+        sf_ui::typing::register_type_keys_kind(db).expect("type keys kind registers once");
         // Themes and layout presets of the UI (`ui.theme`, `ui.preset`; any mod may add or patch them, ui.md "Themes from mods").
         sf_ui::register_look_kinds(db).expect("theme and preset kinds register once");
         sf_ui::setup::register_setup_kind(db).expect("setup step kind registers once");

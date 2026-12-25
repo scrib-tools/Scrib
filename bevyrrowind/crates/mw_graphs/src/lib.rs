@@ -122,4 +122,6 @@ pub fn coverage(rows: &[Coverage]) -> String {
 }
 
 #[cfg(test)]
+mod step_tests;
+#[cfg(test)]
 mod tests;

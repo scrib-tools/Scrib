@@ -4,6 +4,8 @@
 //   salience        how much it is worth telling, 0 to 1; `half_life_days`: until it is worth half as much, then it is forgotten.
 // A line's concept is Named("talk.recall.<deed>"), said instead of a greeting. `voice: Some(Saw)`: only who saw it says it;
 // Some(Heard): only who was told, and its words may use { $teller }. `once_per: Fact`: once for each deed.
+// What one says aloud to another who did not know (dialogue-exchanges.md) is a line of Named("chat.gossip.<deed>"); `event.hops`: through
+// how many mouths the speaker had it, 0 for who saw it. `then`: what the other answers.
 [
   define(kind: "sf.ai.fact_kind", id: "sample/goat_killed", value: (shareable: true, max_hops: 3, salience: 0.8, half_life_days: 10.0)),
 
@@ -27,5 +29,22 @@
   )),
   define(kind: "sf.dialogue.rule", id: "goat/heard", value: (
     concept: Named("talk.recall.sample/goat_killed"), voice: Some(Heard), line: Some((topic: "greeting", response: "goat-heard")),
+  )),
+
+  // Said to one another.
+  define(kind: "sf.dialogue.rule", id: "goat/news-saw", value: (
+    concept: Named("chat.gossip.sample/goat_killed"), criteria: ["event.hops == 0"],
+    line: Some((topic: "chat", response: "goat-news-saw")), then: Some((concept: "chat.gossip.answer", who: Listener)),
+  )),
+  define(kind: "sf.dialogue.rule", id: "goat/news-cora", value: (
+    concept: Named("chat.gossip.sample/goat_killed"), criteria: ["event.hops == 0", "speaker.id is sample/cora"],
+    line: Some((topic: "chat", response: "goat-news-cora")), then: Some((concept: "chat.gossip.answer", who: Listener)),
+  )),
+  define(kind: "sf.dialogue.rule", id: "goat/news-heard", value: (
+    concept: Named("chat.gossip.sample/goat_killed"), criteria: ["event.hops >= 1"],
+    line: Some((topic: "chat", response: "goat-news-heard")), then: Some((concept: "chat.gossip.answer", who: Listener)),
+  )),
+  define(kind: "sf.dialogue.rule", id: "goat/news-answer", value: (
+    concept: Named("chat.gossip.answer"), line: Some((topic: "chat", response: "goat-news-answer")),
   )),
 ]

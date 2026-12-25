@@ -274,6 +274,12 @@ every half hour (a minute at the game's own speed): `ai/labs/climb-lab.ron` name
 takes the ramp or gives up, and a fighter, who stands where its shortest way is a climb. One more top is an object and a line in the hours.
 Proof: `level/climb_lab_tests.rs`, on the level's own tiles; the cast's records need an install (`#[ignore]`d there).
 
+## Parkour lab (parkour.md PK0, 2026-12-25; awaiting owner, MOVE-PK)
+
+Scene `level-parkour` (`levels/parkour-lab.ron` + `.kit.ron`, no keys): four lanes north from one line: a beam 1.2 m up (green, slide),
+gaps of 3, 4.5 and 5.5 m (blue, long jump), a 4 m drop (orange, roll), a 9 m gap beside a long wall (purple, wall run). The scene turns
+`move.freerun.enabled` on. Proof: `level/parkour_lab_tests.rs`, one run down each lane on the level's own bodies.
+
 ## Turns in place (2026-12-08; awaiting owner, ANIM-22)
 
 `levels/turns.ron` + `.kit.ron`, scene `level-turns` (cameras `row`, `feet`), owner check ANIM-22: NPCs turning on their spot with the
@@ -294,8 +300,8 @@ any later set of gait clips too. Proof: `level/gait_lab_tests.rs`.
 ## Settle steps (2026-12-25; awaiting owner, ANIM-24)
 
 `levels/steps.ron` + `.kit.ron`, scene `level-steps` (cameras `row`, `feet`): four NPCs go a short way and stop, over and over, at 1.0, 1.7 and 1.4 m/s
-and at a run, one of them stopping turned off its way; the player is free on the same floor. The scene's flags set `anim.steps.on`; the panel has the
-switch and the sliders, no key. Reachability: `level/foot_steps_tests.rs`.
+and at a run, one of them stopping turned off its way; the player is free on the same floor. The scene's flags set `anim.steps.on`, `start_phase` and `clip_parts`; the panel has the
+switches and the sliders, no key. Reachability: `level/foot_steps_tests.rs`.
 
 ## Body lab (2026-12-08; ANIM-23, PASS)
 
@@ -791,6 +797,11 @@ Scene `level-human` (`levels/human.ron` + `.kit.ron`): three people of the model
 Scene `level-looks` (`levels/looks.ron` + `.kit.ron`): skin, an ear, eyes and hair in a dark room under a lamp that goes round;
 `character.looks.enabled` and `.full` on. `level/body_parts.rs`, for any level with the word `body_parts`: a piece with a look of
 `framework/human/looks.ron`, live in a dev build. Panel: on / off, fine detail, camera, lamp. Proof: `level/body_parts_tests.rs`.
+
+## Falling leaves level (2026-12-25; awaiting owner, LEAF-1)
+
+Scene `level-fall-leaves` (`levels/fall-leaves.ron` + `.kit.ron`): a glade on a wooded slope; `sheds` of a `scatter` species names a `sf.fx.shed` record. Panel: on / off,
+how many, reach, ceilings, wind, season (`level/season.rs`, any kit's row with the action `season`). Proof: `level/fall_leaves_tests.rs`.
 
 ## Sun glare level (2026-12-25; awaiting owner, GLARE-1)
 

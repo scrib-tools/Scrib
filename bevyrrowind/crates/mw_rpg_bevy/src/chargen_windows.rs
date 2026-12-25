@@ -190,7 +190,8 @@ pub(crate) fn model(world: &mut World, stats: &MwStats, host: &ChargenHost, wind
             let stepper = shown.steps.iter().any(|s| s.stepper && s.id == host.flow.steps[i].id);
             if stepper { ChargenWindowPart::Stepper { title, options, picked } } else { ChargenWindowPart::List { title, options, picked } }
         }
-        StepKind::Review => ChargenWindowPart::Links(links(db, l, host, window)),
+        // No window asks for a shape.
+        StepKind::Review | StepKind::Shape => ChargenWindowPart::Links(links(db, l, host, window)),
     });
     let mut parts: Vec<ChargenWindowPart> = parts.collect();
     let mut figure = None;
