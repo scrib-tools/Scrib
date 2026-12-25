@@ -10,6 +10,8 @@ doctest = false
 
 [dependencies]
 blake3.workspace = true
+# rar downloads (`archive.rs`): only what reads.
+rars.workspace = true
 semver.workspace = true
 # 7z and zip downloads (`archive.rs`): only what reads.
 sevenz-rust2.workspace = true
