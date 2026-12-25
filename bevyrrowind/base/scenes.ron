@@ -1209,6 +1209,15 @@
             checks: ["FX-2"],
         ),
         (
+            name: "level-wade",
+            level: "wade",
+            hour: 12.0,
+            description: "Wading: a still pool over terraces from ankle to chest depth; one person walks, one runs through it. You start as the player on the dry deck in the west (Insert kit panel: legs splash, who jumps in, ripples, how many drops, cameras start, ankle, shin, overview)",
+            look_for: "each step in shallow water splashes at the foot; deeper the legs throw water ahead, more at a run; back on the deck the feet drip and stop; standing still does nothing",
+            flags: ["--weather", "clear", "--set", "fx.enabled=true", "--set", "fx.wading.enabled=true", "--set", "fx.water.enabled=true", "--set", "water.reactive=true"],
+            checks: ["WA-48"],
+        ),
+        (
             name: "level-inventory",
             level: "inventory",
             hour: 12.0,

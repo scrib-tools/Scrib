@@ -325,7 +325,7 @@ impl CompileSource for Walk {
 }
 
 /// The fixture biped walking (as `sf_physics_bevy`'s R0 ragdoll test).
-fn walk_asset() -> Arc<AnimAsset> {
+pub(crate) fn walk_asset() -> Arc<AnimAsset> {
     let skeleton = biped();
     let src = gait(&skeleton, "walk", 1.0, 1.4, 0.5, 0.6, &[("thigh_l", "foot_l", 0.0), ("thigh_r", "foot_r", 0.5)]);
     let rules = ClipRules { looping: Looping::Whole, root_motion: RootMotionRules { mode: RootMotionMode::Drive, ..RootMotionRules::default() }, ..ClipRules::default() };
