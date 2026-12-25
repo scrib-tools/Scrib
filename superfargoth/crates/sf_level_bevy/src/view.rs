@@ -13,7 +13,7 @@ pub fn add(app: &mut App, level: &Level) {
         Some(PlayerView::FirstPerson) => ViewChoice::FirstPerson,
         Some(PlayerView::ThirdPerson) => ViewChoice::ThirdPerson,
     };
-    app.add_observer(move |on: On<Add, PlayerCamera>, mut cameras: Query<&mut PlayerCamera>| {
+    app.add_observer(move |on: On<Add<PlayerCamera>>, mut cameras: Query<&mut PlayerCamera>| {
         if let Ok(mut camera) = cameras.get_mut(on.entity) {
             camera.set_view(view);
         }
