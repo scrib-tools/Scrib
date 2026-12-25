@@ -24,6 +24,9 @@
 - A part a mod adds has the shadow and the colour of the others. The question's dim is the shared token.
 - The message box had no focus only in the pictures: the demo lacked its screen record; the game has it.
 - HUD layout: a name higher than its box is no longer squeezed.
+- **A raised subtitle gives way again**: raised over one thing, it stayed there when a list of verbs opened on that very place, or the window changed its size, and lay on the
+  list (`lift_lines`; test `a_subtitle_never_lies_on_the_list_of_verbs`).
+- **The old look is readable too**: the texts over the world have a shadow, the picked verb has its mark (the rules moved from `hud.css` into the old sheet, which quiet lies on).
 
 To try: pick something up (upper left), be greeted (lower middle), open the bag or the pause menu during a greeting (the line goes), hold the use key on
 something with several verbs, open the HUD layout (Messages, Subtitles, Boss health each have a place).
@@ -39,7 +42,9 @@ something with several verbs, open the HUD layout (Messages, Subtitles, Boss hea
 6. The words on a journey: seen by nobody. A black that ends just after the second shows them for a moment; if that flickers, raise the tunable.
 7. A very long subtitle runs over 88 % of the width, wider than the 640 px of running text: narrower, two long ones at the largest text no longer fit.
 8. A subtitle that went above the prompt stays there until no line is up, also when the list closes: a line being read never drops.
+9. HUD layout at 150 % text: "Toasts" stands 3 px out of its box above and below. Meant: the box shows the part's true size, a name is not squeezed into it.
 
 ## State
-2026-12-25, 08:30 (Bangkok), merged with `claude/ui`. Ran: all `sf_ui_bevy` tests, `sf_ui_screens` tests `hud`, `sizes`, `idle`, the quiet theme's tests in `mw_boot_bevy`,
-clippy of both `sf_ui` crates, the censuses. Seen as pictures on llvmpipe: HUD, HUD layout, message box, loading screen. Not run: the whole suites, CI, the game.
+2026-12-25, 09:25 (Bangkok), merged with `claude/ui`. Ran: `sf_ui_bevy` tests `notify`, `hud`; `sf_ui_screens` tests `hud`, `sizes`, `idle`; the theme tests in `mw_boot_bevy`
+(four red ones were spellmaking's, not the HUD's); clippy of both `sf_ui` crates; the censuses. Seen as pictures on llvmpipe: HUD, HUD layout, message box, loading screen, in both looks. Not run: the whole
+suites, CI, the game.
