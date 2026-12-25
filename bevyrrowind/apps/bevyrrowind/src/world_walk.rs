@@ -7,12 +7,14 @@ use std::sync::Arc;
 
 use mw_exterior_bevy::worldgen::WorldgenContent;
 use mw_worldgen::scatter_models::{self, GameModel};
-use mw_worldgen::world_scatter::{FIELD_LISTS, HOUSE_LIST, fields, houses, placements};
+use mw_worldgen::world_scatter::{BRIDGE_LIST, FIELD_LISTS, HOUSE_LIST, bridges, fields, houses, placements};
 use sf_rockgen::Libraries;
+use sf_worldgen::bridges::{Bridge, BridgesFile};
 use sf_worldgen::buildings::Buildings;
 use sf_worldgen::filter::FilterParams;
 use sf_worldgen::roads::RoadNetwork;
 use sf_worldgen::scatter::Params;
+use sf_worldgen::water::GuideWater;
 use sf_worldgen::world::models::ModelTable;
 use sf_worldgen::world::scatter::{self, WorldScatter};
 
@@ -86,6 +88,16 @@ pub(crate) fn own_scatter(
         }
         Err(e) => eprintln!("warning: world:{d}: {e}; its places stand without houses"),
     }
+    match world_bridges(dir, &|x, y| ws.ground_m(x, y)) {
+        Ok(None) => {}
+        Ok(Some((kinds, all))) => {
+            let (placed, models, looks) = bridges(&kinds, &all);
+            out.lists.push((BRIDGE_LIST.to_owned(), placed));
+            out.models.extend(models);
+            out.looks.extend(looks);
+        }
+        Err(e) => eprintln!("warning: world:{d}: {e}; its roads stop at the water"),
+    }
     let roads = RoadNetwork::read(dir).ok().flatten().map(|n| n.segments.into_iter().map(|s| s.points).collect::<Vec<_>>());
     let land = fields(&ws, &roads.unwrap_or_default());
     if !land.models.is_empty() {
@@ -104,6 +116,14 @@ pub(crate) fn own_scatter(
     );
     let about = format!("seed {seed}: {}", counts.join(", "));
     Some(WorldgenContent { about, extra: out.lists, models: out.models, rock_libraries: libs, standins: out.looks, ..Default::default() })
+}
+
+/// The kinds of bridge and the bridges of the world folder `dir` on the shown ground; `None` without roads or kinds.
+fn world_bridges(dir: &Path, ground: &dyn Fn(f64, f64) -> f64) -> sf_worldgen::Result<Option<(BridgesFile, Vec<Bridge>)>> {
+    let (Some(kinds), Some(mut roads)) = (BridgesFile::read(dir)?, RoadNetwork::read(dir)?) else { return Ok(None) };
+    let water = GuideWater::read(dir)?.unwrap_or_default();
+    let all = kinds.build(&mut roads, &water, ground);
+    Ok(Some((kinds, all)))
 }
 
 #[cfg(test)]

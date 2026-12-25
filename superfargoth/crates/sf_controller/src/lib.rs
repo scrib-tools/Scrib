@@ -30,6 +30,7 @@
 
 mod avoid;
 pub mod balance;
+pub mod brush;
 mod body_turn;
 mod clear;
 mod context;

@@ -63,6 +63,7 @@ use crate::ktx2_out::{
     Bc7Quality, BlockFormat, MipLevel, encode_bc7, is_block_aligned, level_len, mip_chain,
     mip_count, preserve_coverage, write_ktx2,
 };
+use crate::level_cap::check_descriptor;
 use crate::remap::{ChannelMap, RemapError, Src, plan};
 
 /// The file a block-compressed source came in.
@@ -240,7 +241,8 @@ fn read_dds(bytes: &[u8]) -> Result<Option<BcSource<'_>>, SkipReason> {
     let mut levels = Vec::with_capacity(count);
     for level in 0..count {
         let (w, h) = level_size(width, height, level);
-        let Some(blocks) = bytes.get(data..data + level_len(format, w, h)) else {
+        let end = data.checked_add(level_len(format, w, h));
+        let Some(blocks) = end.and_then(|end| bytes.get(data..end)) else {
             break;
         };
         levels.push(blocks);
@@ -324,6 +326,7 @@ const KTX2_FORMATS: [(Format, BlockFormat, bool); 12] = [
 ];
 
 fn read_ktx2(bytes: &[u8]) -> Result<Option<BcSource<'_>>, SkipReason> {
+    check_descriptor(bytes).map_err(|error| SkipReason::Malformed(format!("KTX2: {error}")))?;
     let reader =
         Reader::new(bytes).map_err(|error| SkipReason::Malformed(format!("KTX2: {error:?}")))?;
     let header = reader.header();

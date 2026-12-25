@@ -32,7 +32,7 @@ use crate::chargen_screen::{ChargenAnswer, ChargenFacts};
 use crate::journal::{JournalIntent, JournalPanel};
 use crate::reading::{Paper, spawn_reading};
 use crate::{
-    ChargenBody, ChargenFigure, ChargenLink, ChargenOptionView, ChargenScreen, ChargenScreenModel, ChargenTab, ChargenWindowPart, ChargenWindowsModel, ChargenWindowsScreen, ComposeOption, ComposeQuestion, ComposeRow,
+    ChargenBody, ChargenFigure, ChargenLink, ChargenOptionView, ChargenRow, ChargenRowKind, ChargenScreen, ChargenScreenModel, ChargenTab, ChargenWindowPart, ChargenWindowsModel, ChargenWindowsScreen, ComposeOption, ComposeQuestion, ComposeRow,
     ComposeScreen, ComposeScreenModel, ComposeTotal, ComposeValue, CraftItemView, CraftPageView, CraftScreen, CraftScreenModel, CraftSlotView,
     DeathScreen, DeathScreenModel, DialogueScreen,
     HudEditScreen, HudMarks, HudScreen, InventoryLayout, InventoryScreen, JournalUi, KeybindsScreen, LevelUpRow, LevelUpScreen,
@@ -295,6 +295,7 @@ pub const SMALL: &[SizeCase] = &[
     SizeCase { name: "creation text", open: |w, long| creation(w, long, 0) },
     SizeCase { name: "creation options", open: |w, long| creation(w, long, 1) },
     SizeCase { name: "creation review", open: |w, long| creation(w, long, 2) },
+    SizeCase { name: "creation shape", open: |w, long| creation(w, long, 3) },
     SizeCase { name: "creation window text", open: creation_window_text },
     SizeCase { name: "creation window lists", open: creation_window_lists },
     SizeCase { name: "creation window portrait", open: creation_window_portrait },
@@ -624,7 +625,7 @@ fn craft(w: &mut World, long: bool, count: usize) -> Entity {
 /// A composing screen: an entry open with a choice and two numbers, or a question in the options' place.
 fn compose(w: &mut World, long: bool, asking: bool) -> Entity {
     let button = |plain| pick(long, plain, LONG_BUTTON);
-    let option = |i: usize| ComposeOption { key: i as u64, name: name(long, i, "Warmth"), marked: i == 1 };
+    let option = |i: usize| ComposeOption { key: i as u64, name: name(long, i, "Warmth"), marked: i == 1, ..ComposeOption::default() };
     let row = |key: usize, plain: &str, text: &str, value| ComposeRow { key: key as u64, label: name(long, key, plain), text: text.into(), value };
     let number = |value, max| ComposeValue::Number { value, min: 1, max, step: 1 };
     let question = ComposeQuestion { title: name(long, 0, "Which one?"), options: (0..8).map(option).collect(), cancel_label: button("Cancel") };
@@ -1167,6 +1168,15 @@ fn creation(w: &mut World, long: bool, tab: usize) -> Entity {
     let text = ChargenBody::Text { value: name(long, 0, "Ash"), hint: name(long, 1, "Any name"), suggest: Some(pick(long, "Another", LONG_BUTTON)) };
     let rows = (0..3).map(|i| ChargenAnswer { label: pick(long, "Moniker", LONG_BUTTON), value: name(long, i, "Ash"), tab: i }).collect();
     let review = ChargenBody::Review { rows, facts: vec![facts("Body", lines(0, 3, "40")), facts("Mind", lines(3, 8, "35")), facts("Gives", lines(5, 2, ""))] };
+    let slider = |at| ChargenRowKind::Slider { at, range: (0.0, 1.0), step: 0.05 };
+    let row = |label: &str, i: usize, value: &str, kind| ChargenRow { label: pick(long, label, LONG_BUTTON), value: if value.is_empty() { String::new() } else { name(long, i, value) }, kind };
+    let rows = vec![
+        row("Start from", 0, "A tall one", ChargenRowKind::Choice),
+        row("A little like", 1, "Nobody", ChargenRowKind::Choice),
+        row("How much", 2, "40 %", slider(0.4)),
+        row("Height", 3, "1.80 m", slider(1.0)),
+        row("Shape further", 4, "", ChargenRowKind::Button),
+    ];
     let page = |title: &str, i: usize, missing: bool, body| ChargenTab {
         title: pick(long, title, LONG_BUTTON),
         question: name(long, i, "Which one are you?"),
@@ -1181,7 +1191,7 @@ fn creation(w: &mut World, long: bool, tab: usize) -> Entity {
         page("Moniker", 0, false, text),
         page("Sort", 1, false, ChargenBody::Options { options, picked: Some(1) }),
         page("All", 2, true, review),
-        more("Kin", 3),
+        page("Build", 3, false, ChargenBody::Rows { page: 0, rows }),
         more("Looks", 4),
         more("Trade", 5),
         more("Star", 6),

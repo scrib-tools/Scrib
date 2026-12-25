@@ -129,7 +129,7 @@ pub use reader::{
 };
 pub use router::{
     SCREEN_Z_STEP, UI_CONTEXT_PRIORITY, UiActionEvent, UiActionPress, UiCovered, UiHandlesBack,
-    UiInputContexts, UiKeepWhenClosed, UiScreenInput, UiScreenRoot, UiSeenOpen, UiStyleRoot,
+    UiInputContexts, UiKeepWhenClosed, UiPadTyping, UiScreenInput, UiScreenRoot, UiSeenOpen, UiStyleRoot, UiTypeText,
     screen_z,
 };
 /// A file or folder dropped on the window, for a screen that takes one.
@@ -292,6 +292,8 @@ impl Plugin for SfUiPlugin {
             .init_resource::<AutoNavigationConfig>()
             .add_message::<UiActionEvent>()
             .add_message::<UiActionPress>()
+            .init_resource::<UiPadTyping>()
+            .add_message::<UiTypeText>()
             .add_message::<UiRebindEvent>()
             .add_message::<UiNavEvent>()
             .init_resource::<UiScrollSpeed>()
