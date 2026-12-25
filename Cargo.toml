@@ -224,6 +224,7 @@ sf_anim_bevy = { path = "superfargoth/crates/sf_anim_bevy", version = "0.1.0", f
 sf_app_bevy = { path = "superfargoth/crates/sf_app_bevy", version = "0.1.0" }
 sf_anim_graph = { path = "superfargoth/crates/sf_anim_graph", version = "0.1.0", features = ["bake"] }
 sf_atmos = { path = "superfargoth/crates/sf_atmos", version = "0.1.0" }
+sf_arrivals_bevy = { path = "superfargoth/crates/sf_arrivals_bevy", version = "0.1.0" }
 sf_atmos_bevy = { path = "superfargoth/crates/sf_atmos_bevy", version = "0.1.0" }
 sf_audio = { path = "superfargoth/crates/sf_audio", version = "0.1.0" }
 sf_audio_bevy = { path = "superfargoth/crates/sf_audio_bevy", version = "0.1.0", features = ["physics", "projectiles", "settings", "weather"] }
