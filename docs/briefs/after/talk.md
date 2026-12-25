@@ -1,6 +1,7 @@
 # Talk layouts (lane `menu`, branch `claude/after-talk`)
 
-Spec: `superfargoth/docs/specs/talk-layout.md`. CI never ran; the named tests did.
+Spec: `superfargoth/docs/specs/talk-layout.md`. CI never ran. Green on the merge with `claude/after`: the talk tests, all screens at the smallest and largest size
+(`mw_boot_bevy` `sizes_tests`, so point 2 below is half done), clippy of ten crates. In `claude/after` since 25th, about 13:45.
 
 **To try:** `scene level-talk-lab`, talk to the trader. Options, Interface: "Conversation layout". Look for: the person at the left with a free face, everything
 else in one frame at the right, "Disposition 40/100" with its bar beside the name, topics that scroll. Nobody has seen it; every number is a guess.
