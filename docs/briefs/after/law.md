@@ -22,7 +22,8 @@ Nobody has seen it run: this session had no game files and no graphics card.
 ## Built: `noticed` (25th 16:30)
 Scenes `level-sneak-eye` (SNK-1) and `level-break-in`: a fourth state, further open with a pupil that looks from side to side while somebody comes to
 look for you. Slider "Searched for: a look to both sides takes"; reduced motion: it rests at one side. No page: the owner's words of 2026-11-25 fix the design.
-Tests of this slice: running, not green yet; not merged into `claude/after` yet.
+Tests (Linux, 25th 17:15): `sf_ui_screens` eye 11, `sf_ai` band table, `mw_player_bevy` 336, `mw_exterior_bevy` `level::` 343 passed and 1 failed: `level::human` walks
+with clips this session does not have (Git LFS). Clippy on the three changed crates, check of game and sample. CI never ran; nobody has seen it.
 
 ## Built before: a level's own law
 A level file says whose a thing is, its lock, key and trap, and whose law holds, where the jail is and where stolen goods go
