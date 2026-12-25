@@ -52,6 +52,30 @@ impl Default for ViewMedium {
     }
 }
 
+/// The water the eye is in, for what is drawn in it and fogs itself on the CPU's word (particles read no medium texture). The
+/// medium's owner inserts it while the eye is under and takes it away when it is not: no such resource, nothing to see in it.
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct EyeMedium {
+    /// What it takes a metre, a channel each (`σt`).
+    pub sigma_t: Vec3,
+    /// What it scatters to the eye over a way without end (`L∞`), linear, not exposed.
+    pub light: Vec3,
+    /// Daylight goes with depth `kd_scale` times as fast as light on its way to the eye.
+    pub kd_scale: f32,
+    /// How deep the eye is, metres.
+    pub depth_m: f32,
+}
+
+impl EyeMedium {
+    /// How something of `colour` (as daylight at the surface would show it) looks from `way_m` away, itself `depth_m` deep: the CPU twin
+    /// of `sf_fx_bevy`'s `water_update.wgsl`.
+    #[must_use]
+    pub fn seen(&self, colour: Vec3, way_m: f32, depth_m: f32) -> Vec3 {
+        let through = (-self.sigma_t * way_m.max(0.0)).exp();
+        colour * (-self.sigma_t * (self.kd_scale * depth_m.max(0.0))).exp() * through + self.light * (Vec3::ONE - through)
+    }
+}
+
 /// The three texels: 0 = (σt rgb per metre, mode), 1 = (in-scatter at full depth `L∞` rgb, linear and
 /// not exposed, 0), 2 = (the surface plane's level, render-space y, 0, 0). `translucent_fog.wesl`
 /// reads them in this order.

@@ -39,6 +39,8 @@ fn layer_records_parse_with_defaults() {
         get(&db, "snow_fresh"),
         SurfaceLayer {
             channel: CoverChannel::Snow,
+            drawn: None,
+            ground_share: 1.0,
             albedo_height: "textures/snow_ah.png".into(),
             normal: Some("textures/snow_n.png".into()),
             arm: Some("textures/snow_arm.png".into()),
@@ -79,14 +81,14 @@ fn active_pick_per_worldspace_and_channel() {
     let db = db();
     let (snow, ash) = (RecordId::new("snow_fresh"), RecordId::new("ash_grey"));
     let (main, north) = (RecordId::new("main"), RecordId::new("north"));
-    let mut active = ActiveLayers { default: [None, Some(ash.clone())], ..ActiveLayers::default() };
+    let mut active = ActiveLayers { default: [None, Some(ash.clone()), None], ..ActiveLayers::default() };
     // North: snow only; a pick of the wrong channel resolves to none.
-    active.worldspaces.insert(north.clone(), [Some(snow.clone()), Some(snow.clone())]);
+    active.worldspaces.insert(north.clone(), [Some(snow.clone()), Some(snow.clone()), None]);
     assert_eq!(active.pick(&main, CoverChannel::Ash), Some(&ash));
     assert_eq!(active.pick(&main, CoverChannel::Snow), None);
-    let [s, a] = active.resolve(&db, &main);
+    let [s, a, _] = active.resolve(&db, &main);
     assert_eq!((s, a.map(|l| l.albedo_height.as_str())), (None, Some("textures/ash.dds")));
-    let [s, a] = active.resolve(&db, &north);
+    let [s, a, _] = active.resolve(&db, &north);
     assert_eq!((s.map(|l| l.channel), a), (Some(CoverChannel::Snow), None));
     // A pick of a missing record: none.
     active.default[0] = Some(RecordId::new("gone"));

@@ -562,6 +562,14 @@
       vertical: true,
       fallback: Drop,
     ),
+    // Free run (superfargoth parkour.md; rules `framework/rules/freerun.ron`): the mover carries the body, so the root's
+    // travel is dropped. A wall run has one clip per side of the wall. The roll ends where its travel does (1.1 s): the
+    // rest is standing up, and the whole of it plays in the rule's 0.6 s.
+    "move.slide.start": (graph: "humanoid", candidates: [(source: "quaternius_ual2", clip: "Slide_Start")], root: Progress, fallback: Drop),
+    "move.slide.loop": (graph: "humanoid", candidates: [(source: "quaternius_ual2", clip: "Slide_Loop")], looping: Whole, root: Progress, fallback: Drop),
+    "air.land.roll": (graph: "humanoid", candidates: [(source: "quaternius_ual1", clip: "Roll", range: Some((0.0, 1.1)))], root: Progress, fallback: Drop),
+    "wall.run.left": (graph: "humanoid", candidates: [(source: "quaternius_ual2", clip: "WallRun_L_Loop")], looping: Whole, root: Progress, fallback: Drop),
+    "wall.run.right": (graph: "humanoid", candidates: [(source: "quaternius_ual2", clip: "WallRun_R_Loop")], looping: Whole, root: Progress, fallback: Drop),
     // Climb up from a hang (B3; unused until then): a top-out that rises
     // ~2.5 m straight up with no forward travel.
     "traverse.climb.up": (

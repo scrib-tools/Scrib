@@ -59,8 +59,13 @@ const _: () = assert!(
         && SURFACE_WEATHER_SKY_BINDING > super::point_shadow_atlas::POINT_SHADOW_ATLAS_TILES_BINDING
 );
 
-/// What a view reads: a uniform buffer (layout owned by the provider), a filterable 2D cell
-/// texture, an unfilterable-float 2D shelter depth texture (`Depth32Float` is fine), a filterable
+/// On a mesh entity (main world): it stands still for good, so what grows on surfaces (moss) may grow on it; its
+/// instance carries [`MeshFlags::SURFACE_GROWTH`](crate::MeshFlags::SURFACE_GROWTH). Without it nothing grows.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SurfaceGrowthReceiver;
+
+/// What a view reads: a uniform buffer (layout owned by the provider), a filterable 2D array of cell
+/// textures, an unfilterable-float 2D shelter depth texture (`Depth32Float` is fine), a filterable
 /// 2D noise texture, a filtering sampler (cells, noise), a non-filtering one (shelter, canopy),
 /// an unfilterable-float 2D canopy depth texture, a filterable 2D array (the cover layers) and
 /// its filtering sampler, a filterable 2D trail ring and last frame's ring, the sky visibility map
@@ -101,7 +106,7 @@ pub(crate) fn surface_weather_layout_entries(
     let vf = ShaderStages::VERTEX_FRAGMENT;
     entries.extend_with_indices((
         (SURFACE_WEATHER_UNIFORM_BINDING, uniform_buffer_sized(false, None).visibility(vf)),
-        (SURFACE_WEATHER_CELLS_BINDING, texture_2d(TextureSampleType::Float { filterable: true }).visibility(vf)),
+        (SURFACE_WEATHER_CELLS_BINDING, texture_2d_array(TextureSampleType::Float { filterable: true }).visibility(vf)),
         (SURFACE_WEATHER_SHELTER_BINDING, texture_2d(TextureSampleType::Float { filterable: false }).visibility(vf)),
         (SURFACE_WEATHER_NOISE_BINDING, texture_2d(TextureSampleType::Float { filterable: true }).visibility(vf)),
         (SURFACE_WEATHER_SAMPLER_BINDING, sampler(SamplerBindingType::Filtering).visibility(vf)),
