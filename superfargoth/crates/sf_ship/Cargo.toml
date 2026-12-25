@@ -1,0 +1,16 @@
+[package]
+name = "sf_ship"
+description = "Bevy-free ships for superfargoth (ships.md): what a hull is made of, what of it displaces water, and its dry rooms, as data"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+glam = { workspace = true, features = ["serde"] }
+serde.workspace = true
+
+[lints]
+workspace = true

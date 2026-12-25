@@ -29,6 +29,7 @@ mod book;
 mod casting;
 mod data;
 mod def;
+mod draft;
 mod facts;
 pub mod item;
 mod op;
@@ -83,7 +84,8 @@ pub use settings::{
 };
 pub use tags::{Carried, SILENCED, Tagged};
 pub use trigger::{Released, Toward, Trigger, TriggerClock, TriggerEnv, TriggerFact, When, every, fire, refuse_rings};
-pub use words::{Words, compile};
+pub use draft::{Grammar, SpellDraft};
+pub use words::{At, SentenceError, Words, compile};
 pub use world::{GROUND, GivesOff, Pulse, REACTION_RECORD, ReactionData, STATE_RECORD, StateData, Ticked, WorldRules, WorldStates, pulse_op};
 pub use worn::{WornSource, worn_ops};
 
