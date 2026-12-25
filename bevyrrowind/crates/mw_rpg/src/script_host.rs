@@ -42,7 +42,7 @@ use std::fmt;
 use mw_script::ast::{Axis, Call, Ident, Target as AstTarget, VarRef};
 use mw_script::functions::Function;
 use mw_script::interp::{CrimeFn, Host, MessageArg, ScriptOp};
-use mw_script::{AiCall, InstanceHost, LocalKey, MoveCall, PlaceRead, StatCall, WorldRead};
+use mw_script::{AiCall, AskCall, InstanceHost, LocalKey, MoveCall, PlaceRead, StatCall, WorldRead};
 use mw_ui::message::MessageArg as UiArg;
 use sf_records::RecordId;
 
@@ -541,6 +541,16 @@ impl Host for ScriptHost<'_> {
             || if *call == AiCall::CurrentPackage { -1.0 } else { 0.0 },
             |t| self.run.ai(&t, call),
         ))
+    }
+
+    /// No self: 0.
+    fn ask(&mut self, target: &AstTarget, call: &AskCall) -> Option<f64> {
+        self.restless();
+        if !call.function.on_target() {
+            return self.run.ask(&Target::Player, call);
+        }
+        let Some(t) = self.bind(target, call.function.name()) else { return Some(0.0) };
+        self.run.ask(&t, call)
     }
 
     /// Crime is the player's, never a self's: no `bind` needed.
