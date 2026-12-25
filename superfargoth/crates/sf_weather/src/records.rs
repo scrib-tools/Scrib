@@ -812,7 +812,9 @@ pub struct PrecipKind {
     pub size: [f32; 2],
     /// VFS path of the texture.
     pub texture: String,
-    pub splash: Option<String>,
+    /// What it does where it lands: (effect, from, full). The particle effect (`sf.fx.effect`) starts at the intensity `from` and is
+    /// as much as its file says at `full`. Kinds that name the same one share it: their intensities add up.
+    pub effects: Vec<(RecordId, f32, f32)>,
     pub accumulates: SurfaceChannel,
     /// Extinction at intensity 1, 1/m (heavy rain ≈ 2e-3: about 2 km
     /// visibility; snow and ash much more). Feeds `visibility_m`.
@@ -828,7 +830,7 @@ impl Default for PrecipKind {
             fall_speed: 7.0,
             size: [0.002, 0.004],
             texture: String::new(),
-            splash: None,
+            effects: Vec::new(),
             accumulates: SurfaceChannel::Wet,
             extinction: 2e-3,
             tint: [0.55, 0.6, 0.65, 0.3],

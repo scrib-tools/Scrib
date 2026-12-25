@@ -13,7 +13,7 @@
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_log::warn;
-use mw_crafting::alchemy::{EffectUse, SLOTS};
+use mw_crafting::alchemy::EffectUse;
 use mw_effects::magnitude_unit;
 use sf_records::RecordId;
 use sf_rpg::StackId;
@@ -62,6 +62,8 @@ fn forward(
                 Ok(stack) => AlchemyRequest::Fill(StackId(stack)),
                 Err(_) => continue,
             },
+            // Brewing shows no pages and offers no taste.
+            CraftIntent::Page(_) | CraftIntent::Taste(_) => continue,
             CraftIntent::Remove(slot) => AlchemyRequest::Clear(*slot),
             CraftIntent::Name(name) => AlchemyRequest::Name(name.clone()),
             CraftIntent::Less => AlchemyRequest::Count(count.saturating_sub(1)),
@@ -122,7 +124,7 @@ fn model(brewer: &Brewer, brew: &Brew) -> CraftScreenModel {
         filled: true,
     };
     let mut slots: Vec<_> = staged.iter().map(slot).collect();
-    slots.resize_with(SLOTS.max(slots.len()), || CraftSlotView { text: tr("alchemy-slot-empty"), ..CraftSlotView::default() });
+    slots.resize_with(usize::from(brewer.way().places).max(slots.len()), || CraftSlotView { text: tr("alchemy-slot-empty"), ..CraftSlotView::default() });
     // A second stack of a staged ingredient cannot join it: left out too.
     let free = brewer.ingredients().filter(|(_, item, ..)| !plan.ingredients.contains(item));
     let mut items: Vec<_> = free
@@ -135,6 +137,7 @@ fn model(brewer: &Brewer, brew: &Brew) -> CraftScreenModel {
                 value: pieces(count),
                 matches: has.iter().flatten().any(|key| known.contains(key)),
                 detail: effects(brewer, &has, &known),
+                taste: false,
             }
         })
         .collect();
@@ -160,6 +163,7 @@ fn model(brewer: &Brewer, brew: &Brew) -> CraftScreenModel {
         add_label: tr("alchemy-add"),
         remove_label: tr("alchemy-remove"),
         ready: plan.refusal.is_none(),
+        ..CraftScreenModel::default()
     }
 }
 

@@ -354,6 +354,8 @@ fn map_flow_reads_the_river_look_from_the_water_level_map() {
         "@if(WATER_MAP_FLOW) let map_flow = ms.flow * ms.weight;",
         "@if(WATER_MAP_FLOW) speed = length(map_flow);",
         "@if(WATER_MAP_FLOW) {\n        foam = max(foam, water.flow3.x * smoothstep(water.flow2.z, water.flow2.w, speed));",
+        // BG-350: held water has its own look on the clipmap, by the share the sea does not have.
+        "let look = look_with_held(look_at(in.world_position.xz), 1.0 - sea_look);",
         "@if(WATER_MAP_FLOW) hit *= mix(1.0, mirror_share(ms.level - water.reflection.z",
         // J5-look: the heading ripples are added on the map path too (they were computed and dropped: the river drawn
         // by the clipmap lost the wind's wavelets to the current and got none of its own).
