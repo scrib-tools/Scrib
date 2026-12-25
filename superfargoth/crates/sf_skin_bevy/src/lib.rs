@@ -59,9 +59,16 @@ pub const LOOKS: FeatureSwitch = FeatureSwitch::new(&ENABLED).label("Skin, eyes 
 #[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct BodyPart(pub String);
 
-/// The material the mesh came with.
-#[derive(Component)]
+/// On a mesh while it wears a look, in place of its `MeshMaterial3d<StandardMaterial>`: the material it came with. What copies a mesh takes
+/// this one and the [`BodyPart`], and the copy is dressed as its part is.
+#[derive(Component, Clone, Debug, PartialEq, Eq)]
 pub struct Undressed(Handle<StandardMaterial>);
+
+impl Undressed {
+    pub fn material(&self) -> &Handle<StandardMaterial> {
+        &self.0
+    }
+}
 
 /// The looks there are. Written anew by the host when its file changes: every part follows.
 #[derive(Resource, Clone, Debug, Default)]

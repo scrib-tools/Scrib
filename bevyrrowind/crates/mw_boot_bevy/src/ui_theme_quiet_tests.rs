@@ -15,6 +15,9 @@ use crate::ui_frames::{FRAME_SETS, FRAMES_CSS, GOLDEN_DIR, STRIP_ON, css_rule, g
 const SHEET: &str = "ui/themes/quiet/theme.css";
 const GOLDEN: &str = "ui/themes/golden/theme.css";
 
+/// The set of frames nobody picked (`ui.frames`, the highest `prefer`): these tests put their pictures in its place.
+const SHOWN: &str = "closest";
+
 /// The game's loaded content with the packed frames' sheet on top, as an install has it.
 fn loaded(dir: &std::path::Path) -> sf_mods::LoadedProfile {
     let mut loaded = with_the_mod(dir);
@@ -22,7 +25,7 @@ fn loaded(dir: &std::path::Path) -> sf_mods::LoadedProfile {
     let path = |name: &str| format!("ui/themes/morrowind/frames/{name}.png");
     let css: String = FRAME_SETS.iter().map(|set| css_rule(set, &path(set.name), insets)).collect();
     let golden: String = FRAME_SETS.iter().map(|set| golden_rule(set, &path(set.name), insets)).collect();
-    loaded.vfs = Arc::new(loaded.vfs.with_top_layer(Arc::new(MemSource::new("frames").with(FRAMES_CSS, css).with(&format!("{GOLDEN_DIR}/original.css"), golden))));
+    loaded.vfs = Arc::new(loaded.vfs.with_top_layer(Arc::new(MemSource::new("frames").with(FRAMES_CSS, css).with(&format!("{GOLDEN_DIR}/{SHOWN}.css"), golden))));
     loaded
 }
 
@@ -366,7 +369,7 @@ fn a_frame_set_may_draw_the_strip() {
         pieces.insert(&format!("driftwood/menu_head_block{suffix}.png"), solid(w, h, [60, 50, 40, 255])).unwrap();
     }
     pieces.insert("driftwood/menu_head_block_middle.png", solid(64, 16, [60, 50, 40, 128])).unwrap();
-    let set = crate::ui_frames::Pieces { id: "original".into(), folder: "driftwood".into(), strip: true };
+    let set = crate::ui_frames::Pieces { id: SHOWN.into(), folder: "driftwood".into(), strip: true };
     let (layer, _) = crate::ui_frames::source(&Vfs::builder().mount(pieces).build(), &[set]);
     content.vfs = Arc::new(content.vfs.with_top_layer(Arc::new(layer)));
     let mut app = app(&content, Some("golden"));
@@ -381,7 +384,7 @@ fn a_frame_set_may_draw_the_strip() {
         app.world_mut().resource_mut::<InputFocus>().set(button, FocusCause::Navigated);
         until(&mut app, "the strip", |app| picture(app, button).is_some());
         let lit = look(&app);
-        assert!(lit.1.as_deref().is_some_and(|p| p.replace('\\', "/").ends_with("frames/original/head_block.png")), "{lit:?}");
+        assert!(lit.1.as_deref().is_some_and(|p| p.replace('\\', "/").ends_with(&format!("frames/{SHOWN}/head_block.png"))), "{lit:?}");
         assert_eq!(lit.0.to_srgba().to_u8_array(), [243, 237, 221, 255], "{kind}: pale on a dark strip");
         let Some(Gradient::Linear(under)) = app.world().get::<BackgroundGradient>(button).and_then(|g| g.0.first()) else { panic!("{kind}") };
         assert!(under.stops.iter().all(|s| s.color.alpha() == 0.0), "{kind}: {under:?}");
