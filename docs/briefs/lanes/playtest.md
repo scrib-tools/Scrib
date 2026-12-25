@@ -1,5 +1,7 @@
 # Lane `claude/lane-playtest`
 
+**25th, 12:15 (owner: "Will we still have very long and useless "gameplay sessions" where an agent tries to play the game clumsily ? I hope not."). No.** No playthroughs of any length, no win rates, no walking to prove a quest, also not the measured playthrough below. A quest or a rule is proven by a headless test that jumps to the place and sets the state, in seconds. What a scene shows is opened once and looked at by the owner. Your work: the running merge of the pictures, then rows of `NEXT.md`.
+
 **First, since 2026-12-23, 15:45: the hard optimization pass.** Read `docs/briefs/lanes/PERF.md` on `claude/orders`. Your part: not a crate but the measured playthrough. (1) `m1` and the cave playthrough write the frame numbers while they play (median, p99, stutters a minute, the main stages), per step, in one file, so that a milestone is proven at its frame rate. (2) Two bench scenarios as data, a village street with people and a fight of the player against three (frame-budget rows FB-2: both were never measured). (3) Then your quest rows, in their order: they are needed to prove version 1.
 This is not done, so "lane DONE" does not end the lane. The rows below wait until it is.
 

@@ -12,6 +12,8 @@ You look at the whole, not at lines of code: `review` does those. You edit no co
 4. **Built but not there.** Built, never added to the running game or the sample; switches that nobody will ever turn on; two arms of one switch kept without a reason.
 5. **Balance.** What does an engine of this kind need that no lane builds and no row names? Compare with what UE5, Decima or RAGE ship, from sources opened in this run or from `docs/wiki/industry/`. Which work of today is the least important?
 
+6. **The procedure** (owner, 2026-12-25: "it's very important we follow this procedure every time and that it's enforced"). `COMMON.md` 12: was each feature of the last hours researched with opened sources, shown to the owner as options or fixed by their own words, specified, and only then built? Look at the dates in git, not at the handoffs. A lane that skipped a step gets CHANGE with the step. Two lines in the report: how many followed it, which did not.
+
 ## Write
 One file on the branch `claude/direction` (create it from `origin/main`), replaced each time, `docs/reviews/direction.md`, under 6 KB, every claim with `path:line` or a commit you opened, checked by yourself:
 - line 1: the time, the hash of `main`, and one sentence: are we building the right thing, yes or no, and why;
