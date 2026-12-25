@@ -6,7 +6,7 @@ use std::sync::Arc;
 use mw_actors::Look::{Hair, Head};
 use mw_actors::{MwActors, PartModel, wearable_id};
 use mw_game_core::player::PlayerAvatar;
-use sf_character::Person;
+use sf_character::{Person, ShapeWeights};
 use sf_character_bevy::Character;
 use sf_records::{RecordFormat, apply_record_file};
 use sf_ui_screens::ChargenPart;
@@ -82,18 +82,18 @@ pub(crate) fn app_over(db: Arc<RecordDb>) -> (App, Entity) {
     (app, avatar)
 }
 
-fn open_screen(app: &mut App, new_game: bool) -> Entity {
+pub(crate) fn open_screen(app: &mut App, new_game: bool) -> Entity {
     app.world_mut().write_message(OpenChargen { new_game, show: None });
     app.update();
     app.world_mut().query_filtered::<Entity, With<ChargenHost>>().single(app.world()).unwrap()
 }
 
-fn send(app: &mut App, screen: Entity, intent: ChargenIntent) {
+pub(crate) fn send(app: &mut App, screen: Entity, intent: ChargenIntent) {
     app.world_mut().write_message(ChargenScreenEvent { screen, intent });
     app.update();
 }
 
-fn tab(app: &App, screen: Entity, step: &str) -> usize {
+pub(crate) fn tab(app: &App, screen: Entity, step: &str) -> usize {
     app.world().get::<ChargenHost>(screen).unwrap().flow.steps.iter().position(|s| s.id == step).unwrap_or_else(|| panic!("no step {step}"))
 }
 

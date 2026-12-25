@@ -1,6 +1,6 @@
 # Shaping a person in character creation
 
-Status 2026-12-25: the owner answered the page (way C); design below. Built: the data and the rules ("Built so far"). Not built: the screen's rows, the host, the figure, so nothing is to be seen in the game. The human itself is
+Status 2026-12-25: the owner answered the page (way C); design below. Built: the data, the rules, the screen's rows, the host and the words ("Built so far"). Not built: the figure, so with `character.human.enabled` on the step is asked and kept, but the shape is not seen. The human itself is
 `parametric-human.md` (row `human-core`), its named sliders and presets the row `human-measures`. The screen it goes into: [`character-creation.md`](character-creation.md).
 
 ## Owner
@@ -71,10 +71,14 @@ a second person moves. Sliders and people are the records `sf.human.slider` and 
 - `sf_rpg::chargen`: `StepKind::Shape`, `ChargenStep::shape` (`ShapeStep`: `front`, `pages`, `mixes`, `first_mix` in percent, 40 when absent). It never counts as missing.
 - `sf_human::measures::Shaping` and `Start` (`Own`, `Now(shape)`, `Preset(id)`): `choose`, `liken`, `mix`, `slide`, `value`, `shape`. Only the game's own look gives an empty shape.
 - `sf_human::sample`: stand-in mixes `height`, `weight`, `build`, `age`, `jaw_width`, `cheeks_width`, `mouth_width` on the made-up model.
-- The game's `open` (`mw_rpg_bevy/src/chargen_screen.rs`) takes every shape step out until the screen has rows; the shipped flow has none yet.
+- `sf_ui_screens`: `ChargenBody::Rows` (`chargen_rows.rs`).
+- The host: `mw_rpg_bevy/src/chargen_shape.rs` (`ShapeHost`: rows, asks, words; one function says which rows stand), used by `chargen_screen.rs`. `open` takes the step out while `HumanSettings::enabled` is not on, and
+  for the windows; a character then keeps the shape they have. "How much" stands only while there is a second person: without one it would move nothing. Lists go round their ends. One press moves a slider by
+  `ui.chargen.slider_step` (0.05 of its length, Guess).
+- The shipped step `person` after `sex` in `bevyrrowind/base/records/chargen.ron`, its words in `bevyrrowind.ftl`: `chargen-person-<id>`, `chargen-slider-<id>`. A test holds step, people, sliders and words together.
 
 ## Next
 
-1. The rest of this design: `ChargenBody::Rows` on the screen, the host, the figure, the step in `chargen.ron` with its words.
+1. The rest of this design: the figure (`docs/briefs/after/human-creator.md`).
 2. `change_look` and a way to it in a test level.
 3. The body in the world: `human-core` with `human-rig`.

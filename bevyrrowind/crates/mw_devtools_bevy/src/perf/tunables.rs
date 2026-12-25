@@ -182,6 +182,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_player_bevy::drop", mw_rpg_bevy::item_drop::TUNABLES),
     ("mw_rpg_bevy::alchemy", mw_rpg_bevy::alchemy::TUNABLES),
     ("mw_rpg_bevy::chargen_figure", mw_rpg_bevy::chargen_figure::TUNABLES),
+    ("mw_rpg_bevy::chargen_shape", mw_rpg_bevy::chargen_shape::TUNABLES),
     ("mw_rpg_bevy::rest", mw_rpg_bevy::rest::TUNABLES),
     ("mw_rpg_bevy::visitors", mw_rpg_bevy::visitors::TUNABLES),
     ("mw_rpg_bevy::self_repair", mw_rpg_bevy::self_repair::TUNABLES),

@@ -11,6 +11,8 @@
 //! - **Other ways to a pick**: a step that is the first of a window with `ways` offers them all but the list itself. One opens in
 //!   the place of the question ([`crate::chargen_ways`], on the windows' screen) and the question comes back after it: with what it
 //!   led to, or by Back as it was. A class of their own stands first in the list from then on ([`ChargenHost::list_made`]).
+//! - **The person's shape** ([`crate::chargen_shape`]): rows of choices and sliders, only while `character.human.enabled` is on and only here,
+//!   never in the windows. Without the step a character keeps the shape they have.
 //! - **A suggested name** comes from the people of that race and sex: one's first name, another's last.
 //! - **Confirm** → [`ChargenConfirmed`], once every required text (the name) was asked: a default is no answer. A new game is the main menu's to start (`mw_exterior_bevy::main_menu`); in a
 //!   running game (console `chargen screen`) the player becomes that character here.
@@ -21,7 +23,7 @@ use bevy_ecs::prelude::*;
 use bevy_log::{info, warn};
 use mw_game_core::player::HOST_KEY;
 use mw_rpg::checks::stat_name;
-use sf_character::ShapeWeights;
+use sf_human_bevy::HumanSettings;
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::chargen::{ChargenChoices, ChargenFlow, ChargenShow, ChargenStep, ChargenWalk, StepKind, StepSource, WalkStep, Way};
 use sf_stats_bevy::Stats;
@@ -36,6 +38,7 @@ use tes3::esp::{Birthsign, Class, ClassFlags, Npc, NpcFlags, Race, RaceFlags, Sp
 use crate::chargen::{NEW_GAME_FLOW, PlayerIdentity, identity_of, look_of};
 use crate::chargen_made::{DRAFT, with_class};
 use crate::chargen_questions::IniQuestions;
+use crate::chargen_shape::{ShapeHost, SliderShare};
 use crate::chargen_ways::{Ways, titled};
 use crate::created::CreatedRecords;
 use crate::stats::MwStats;
@@ -78,8 +81,9 @@ pub struct ChargenHost {
     /// Per step: option id and view.
     pub(crate) options: Vec<Vec<(String, ChargenOptionView)>>,
     new_game: bool,
-    /// The shape of the character's body and face; no step asks for it, so it stays theirs. A new game's has none.
-    shape: ShapeWeights,
+    /// The shape of the character's body and face, and what the step that asks for it stands on. Without that step it stays theirs, and a
+    /// new game's has none.
+    shape: ShapeHost,
     /// Names suggested so far.
     suggested: usize,
     /// The character the picks make, once there is one (a blank name does not matter).
@@ -251,6 +255,9 @@ impl ChargenHost {
 
     /// The step's pick as the player reads it. A class of one's own is in no list.
     pub(crate) fn picked_name(&self, db: &RecordDb, step: usize) -> Option<String> {
+        if self.flow.steps[step].kind == StepKind::Shape {
+            return Some(self.shape.answer());
+        }
         let pick = self.choices.get(&self.flow.steps[step].id)?;
         match self.flow.steps[step].kind {
             StepKind::PickOne => self.name_of(db, step, pick),
@@ -299,7 +306,7 @@ impl ChargenHost {
 
     /// The character `choices` make, in their shape.
     fn identity(&self, db: &RecordDb, choices: &ChargenChoices) -> Result<PlayerIdentity, String> {
-        Ok(PlayerIdentity { shape: self.shape.clone(), ..identity_of(db, &self.flow, choices)? })
+        Ok(PlayerIdentity { shape: self.shape.shape(), ..identity_of(db, &self.flow, choices)? })
     }
 }
 
@@ -316,6 +323,7 @@ fn numbered(l: Option<&Localizer>, provider: &str, n: usize) -> ChargenOptionVie
 pub(crate) fn tune(app: &mut App) {
     app.register_tunables(CHARGEN_TUNABLES).init_resource::<ChargenStay>();
     let _ = app.add_tunable(&STAY_S).bind_resource(|s: &mut ChargenStay, v| s.0 = v);
+    crate::chargen_shape::tune(app);
 }
 
 /// Registers the host (after `stats::add`; without stats or a flow nothing opens).
@@ -392,13 +400,14 @@ fn open(world: &mut World) {
     if world.resource::<ScreenStackRes>().0.is_open(CHARGEN) {
         return;
     }
-    // The screen has no rows for it yet (superfargoth/docs/specs/human-creator.md, "Next"): asked, it would be an empty page.
-    flow.steps.retain(|s| s.kind != StepKind::Shape);
     let identity = world.get_resource::<PlayerIdentity>().filter(|_| !ask.new_game).cloned();
     let mut show_as = ask.show.unwrap_or(flow.show);
     if show_as == ChargenShow::Windows && crate::chargen_windows::unshowable(&flow) {
         show_as = ChargenShow::Tabs;
     }
+    // Without the human nothing would show the shape; the windows ask what they always asked.
+    let shaped = show_as == ChargenShow::Tabs && world.get_resource::<HumanSettings>().is_some_and(|s| s.enabled);
+    flow.steps.retain(|s| s.kind != StepKind::Shape || (shaped && s.shape.is_some()));
     let walk = (show_as == ChargenShow::Windows).then(|| ChargenWalk::chained(flow.windows.len()));
     let choices = picks_of(&flow, show_as, identity.as_ref());
     let l = world.get_resource::<UiLocalizer>().map(|l| &l.0);
@@ -425,6 +434,7 @@ fn open(world: &mut World) {
         }
     }
     let shape = identity.map(|i| i.shape).unwrap_or_default();
+    let shape = flow.steps.iter().find_map(|s| s.shape.as_ref()).map_or_else(|| ShapeHost::kept(&shape), |step| ShapeHost::asked(&stats.db, l, step, &shape));
     let host = ChargenHost { flow, choices, options, new_game: ask.new_game, shape, suggested: 0, character: None, walk, refused: None, ways, aside: None };
     let root = world.spawn(UiScreenRoot(CHARGEN.into())).id();
     show(world, &stats, root, host);
@@ -518,8 +528,12 @@ fn host(world: &mut World) {
                 confirm(world, &stats, &host);
                 continue;
             }
-            // No step of the host shows rows yet.
-            ChargenIntent::Step { .. } | ChargenIntent::Slide { .. } | ChargenIntent::Press { .. } => continue,
+            asked @ (ChargenIntent::Step { tab, .. } | ChargenIntent::Slide { tab, .. } | ChargenIntent::Press { tab, .. }) => {
+                let Some(step) = host.flow.steps.get(tab).and_then(|s| s.shape.as_ref()) else { continue };
+                if !host.shape.ask(step, &asked) {
+                    continue;
+                }
+            }
         }
         show(world, &stats, event.screen, host);
     }
@@ -542,6 +556,7 @@ fn model(world: &mut World, stats: &MwStats, host: &ChargenHost) -> ChargenScree
     let ready = identity_of(&stats.db, &host.flow, &host.choices).is_ok();
     let sheet = preview_of(world, stats, host);
     let l = world.get_resource::<UiLocalizer>().map(|l| &l.0);
+    let share = world.get_resource::<SliderShare>().copied().unwrap_or_default().0;
     let steps = || host.flow.steps.iter().enumerate();
     let answer = |i: usize| host.picked_name(&stats.db, i).unwrap_or_default();
     let tabs = steps()
@@ -561,8 +576,8 @@ fn model(world: &mut World, stats: &MwStats, host: &ChargenHost) -> ChargenScree
                     suggest: suggests(s).then(|| tr(l, "chargen-suggest")),
                 },
                 StepKind::PickOne => ChargenBody::Options { options: host.options[i].iter().map(|o| o.1.clone()).collect(), picked: host.picked(i) },
-                // `open` takes a shape step out.
-                StepKind::Review | StepKind::Shape => ChargenBody::Review {
+                StepKind::Shape => s.shape.as_ref().map_or_else(|| ChargenBody::Rows { page: 0, rows: Vec::new() }, |step| host.shape.body(l, step, share)),
+                StepKind::Review => ChargenBody::Review {
                     rows: steps()
                         .filter(|(_, s)| s.kind != StepKind::Review)
                         .map(|(tab, s)| ChargenAnswer { label: tr(l, &s.title), value: answer(tab), tab })

@@ -9,6 +9,10 @@
 // `question`: the Fluent text over the step on the full screen; without one its title. `pictures`: the files an option's picture may be in, tried in
 // order; the first that the player's data has is shown, none takes no room. `{id}` is the option's record id, `{picture}` the file its record
 // names, without the ending (birthsigns only).
+// `kind: shape`: shaping a person (superfargoth/docs/specs/human-creator.md), asked only while `character.human.enabled` is on. `front`: the
+// `sf.human.slider` records in front; `pages`: the parts (a slider's `page`) and their Fluent titles; `mixes`: the parts a second person
+// changes; `first_mix`: how much of them there is at first, percent (40). The words of a person and a slider are `chargen-person-<id>` and
+// `chargen-slider-<id>` in the l10n file, dashes for underscores; without one the id is shown.
 // The steps are asked in this order; the name is the last (owner 2026-12-23). A `required` text is always asked: Confirm leads to it first.
 // `show`: `tabs` (the full screen, one question at a time, any step open at any time), or `windows`: the original's order, one window after another with Back, its texts the player's game settings.
 // `windows` are asked from the top; another order is a line moved. A window has its `steps` side by side, a `title` (what the
@@ -27,6 +31,8 @@
   define(kind: "sf.chargen.flow", id: "new_game", value: (steps: [
     (id: "race", title: "chargen-step-race", question: Some("chargen-question-race"), kind: pick_one, source: Some(Host("race")), default: Some("Dark Elf"), required: true),
     (id: "sex", title: "chargen-step-sex", question: Some("chargen-question-sex"), kind: pick_one, source: Some(Host("sex")), default: Some("male"), required: true),
+    (id: "person", title: "chargen-step-person", question: Some("chargen-question-person"), kind: shape,
+      shape: Some((front: ["height", "build", "age"], pages: [("body", "chargen-part-body"), ("face", "chargen-part-face")], mixes: ["face"]))),
     (id: "head", title: "chargen-step-head", question: Some("chargen-question-head"), kind: pick_one, source: Some(Host("head"))),
     (id: "hair", title: "chargen-step-hair", question: Some("chargen-question-hair"), kind: pick_one, source: Some(Host("hair"))),
     (id: "class", title: "chargen-step-class", question: Some("chargen-question-class"), kind: pick_one, source: Some(Host("class")), default: Some("Spellsword"), required: true,
