@@ -1,6 +1,6 @@
 # Rain on the screen
 
-Status 2026-12-25: slices 1 and 2 (rule, roof, drops, the game's host) written, never seen; state in `docs/briefs/after/screen-rain.md`. Switch `water.lens.rain.enabled` (off in the game), scene `level-screen-rain`.
+Status 2026-12-25: slices 1 to 3 (rule, roof, drops, the game's host, the scene) written, never seen; state in `docs/briefs/after/screen-rain.md`. Switch `water.lens.rain.enabled` (off in the game), scene `level-screen-rain`.
 Part of [water-underwater.md](water-underwater.md) "W-LENS": the drops after surfacing are built and on; this gives them a second source, the rain, and better runnels.
 
 ## Goal
@@ -61,5 +61,5 @@ Refraction comes from the slope of the drop. New drops land in time slots by has
 ## Slices
 1. The rule and the seam (`sf_water`, `sf_water_bevy`), fed by the host. Tests: dry gives no uniform and asks for no ray; a roof empties the lens; looking down is drier than up; the dive's own values are unchanged.
 2. The drops: hold, release, run, film. Test: at a fixed time the twin's drop moves only down and its film only thins; the shader compiles.
-3. Scene `level-screen-rain`: a storm, an open yard, a porch, a tower to look down from; panel with switch, strength, clear middle, wind.
+3. Scene `level-screen-rain`: a storm, an open yard, a porch, a tower to look down from; panel with switch, weather, cameras, strength, clear middle, speed, trails, times (no wind row yet).
 4. After the page's answer: values of the chosen option, fading while aiming if wanted.
