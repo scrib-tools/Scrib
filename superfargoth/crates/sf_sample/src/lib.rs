@@ -66,7 +66,7 @@ use search::Loot;
 use talk::Known;
 
 pub use bench::Benchmark;
-pub use bodies::{BODY_KIND, BodiesPlugin, Body, Dressed, Worn};
+pub use bodies::{BODY_KIND, BodiesPlugin, Body, Dressed, Gait, Other, Worn};
 pub use content::{BASE, Content, items};
 pub use fight::{Blade, CREATURE_KIND, Creature, Fight, Figure, MoveFiles, PLAYER_KIND, PlayerFight, SlotTime, Throw};
 pub use dev::DevTools;
