@@ -51,7 +51,8 @@ sample and the game. CI never ran on it. A fresh cloud session first needs `apt-
 
 ## For the laptop
 - `bevyrrowind scene level-break-in`: does the log say `crime: offence`, `assessed`, `report ... Walking`, `arrest`, `jail`? Does "Go to Jail" move the
-  player into the pen (travel inside one worldspace was never tried)? The only question still open.
+  player into the pen? The only question still open. Read in the code 25th 19:05: it should. `jail.rs` `travel_to` asks for the door fade, and neither its cut
+  (`sf_world_bevy/src/fade.rs` `Cut::travel`) nor the body's `arrive` (`mw_player_bevy/src/lib.rs`) asks whether the worldspace is another one.
 - Answered 25th (`docs/research/realdata/4-crime.md` section 5): the scene's records exist, the claymore is worth 80 (an arrest); fence for slice 4
   `sottilde` or `hinald`; trap for a second chest `trap_shock00`.
 
