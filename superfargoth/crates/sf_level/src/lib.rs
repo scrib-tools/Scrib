@@ -27,6 +27,7 @@ use serde::{Deserialize, Serialize};
 mod cloth;
 mod effects;
 mod heat;
+mod volumes;
 mod land;
 #[cfg(test)]
 mod land_tests;
@@ -45,6 +46,7 @@ mod tests;
 pub use cloth::{LevelCloth, LevelShelter, LevelWind};
 pub use effects::{EffectStands, StandingEffect};
 pub use heat::HeatPlace;
+pub use volumes::{LevelVolume, VolumeForm};
 pub use land::{CoursePoint, Drain, Land, LandShape, LandWater, Rock, Spring, Wave};
 pub use lights::{Interior, LightLayout, LightRig};
 pub use mesh::MeshData;
@@ -140,6 +142,12 @@ pub struct Level {
     /// One still water plane over the whole level (see [`LevelWater`]); `None`: dry.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub water: Option<LevelWater>,
+    /// Water in closed shapes at any height (see [`LevelVolume`]). Empty: none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub volumes: Vec<LevelVolume>,
+    /// Closed shapes with no water in them, whatever water is round them. Empty: none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dry: Vec<LevelVolume>,
     /// An open sea at the level's edge with its swell (see [`LevelSea`]); `None`: no sea. Not with `water`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sea: Option<LevelSea>,
@@ -804,7 +812,19 @@ impl Level {
     fn problems_of_what_moves(&self, out: &mut Vec<String>) {
         out.extend(self.effects.as_ref().and_then(EffectStands::problem).into_iter().chain(self.standing.iter().filter_map(StandingEffect::problem)));
         out.extend(self.heat.iter().filter_map(HeatPlace::problem));
+        self.volume_problems(out);
         self.cloth_problems(out);
+    }
+
+    /// What is wrong with the volumes and the dry rooms.
+    fn volume_problems(&self, out: &mut Vec<String>) {
+        let mut names = HashSet::new();
+        for v in self.volumes.iter().chain(&self.dry) {
+            if !names.insert(v.name.to_ascii_lowercase()) {
+                out.push(format!("volume {:?} defined twice", v.name));
+            }
+            out.extend(v.problem().map(|p| format!("volume {:?}: {p}", v.name)));
+        }
     }
 
     /// What is wrong with the cloths, the wind and its shelters, and what is sent through them.

@@ -5851,6 +5851,7 @@ dependencies = [
  "sf_wind_bevy",
  "sf_world",
  "sf_world_bevy",
+ "sf_world_host_bevy",
  "sf_worldgen",
  "tempfile",
  "tes3",
@@ -10162,6 +10163,7 @@ dependencies = [
  "bevy_time",
  "bevy_transform",
  "bevy_window",
+ "big_space",
  "sf_action",
  "sf_action_bevy",
  "sf_camera",
@@ -10439,6 +10441,7 @@ dependencies = [
  "sf_shots_bevy",
  "sf_sky_bevy",
  "sf_swim_bevy",
+ "sf_terrain_bevy",
  "sf_tunables",
  "sf_tunables_bevy",
  "sf_ui",
@@ -10451,6 +10454,8 @@ dependencies = [
  "sf_water_host_bevy",
  "sf_world",
  "sf_world_bevy",
+ "sf_world_host_bevy",
+ "sf_worldgen",
  "tempfile",
  "toml",
  "workspace-hack",
@@ -11466,10 +11471,12 @@ name = "sf_water_host_bevy"
 version = "0.1.0"
 dependencies = [
  "bevy_app",
+ "bevy_asset",
  "bevy_camera",
  "bevy_ecs",
  "bevy_log",
  "bevy_math",
+ "bevy_mesh",
  "bevy_time",
  "bevy_transform",
  "sf_buoyancy_bevy",
@@ -11659,6 +11666,29 @@ dependencies = [
  "sf_world",
  "tempfile",
  "wesl",
+ "workspace-hack",
+]
+
+[[package]]
+name = "sf_world_host_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "bevy_log",
+ "bevy_math",
+ "bevy_render",
+ "bevy_time",
+ "bevy_transform",
+ "sf_coords",
+ "sf_diag_bevy",
+ "sf_sky_bevy",
+ "sf_terrain_bevy",
+ "sf_tunables_bevy",
+ "sf_world",
+ "sf_world_bevy",
+ "sf_worldgen",
+ "tempfile",
  "workspace-hack",
 ]
 

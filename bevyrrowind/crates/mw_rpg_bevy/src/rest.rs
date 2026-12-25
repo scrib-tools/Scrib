@@ -21,7 +21,7 @@
 //!   `Actors::restoreDynamicStats`); a [`RestEnded`] follows (`mw_saves_bevy` autosaves on it).
 //!
 //! Ported from `OpenMW` `4e718b5` `apps/openmw/mwgui/waitdialog.cpp` (`startWaiting`, `onWaitingProgressChanged`,
-//! `setCanRest`). Not here: the random encounter while sleeping (the plan's `interrupt_at` seam), "until healed", other actors' restoration while the player waits.
+//! `setCanRest`). Who comes by and breaks it off: `crate::visitors`. Not here: "until healed", other actors' restoration while the player waits.
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -136,6 +136,7 @@ struct RestOpenFor {
 pub fn add(app: &mut App) {
     mw_boot_bevy::ui_screens::add(app);
     add_screen(app, REST);
+    crate::visitors::add(app);
     app.init_resource::<RestSettings>()
         .init_resource::<RestPlace>()
         .init_resource::<RestPending>()
@@ -341,7 +342,8 @@ fn host_rest(
 
 /// Passes a pending rest (module docs): at the fade's cut, or at once without a fade.
 pub fn apply_pending_rest(world: &mut World) {
-    let Some(plan) = world.get_resource_mut::<RestPending>().and_then(|mut p| p.0.take()) else { return };
+    let Some(mut plan) = world.get_resource_mut::<RestPending>().and_then(|mut p| p.0.take()) else { return };
+    let visit = crate::visitors::expect(world, &mut plan);
     let ms = plan.span_ms();
     if let Some(mut rpg) = world.get_resource_mut::<Rpg>() {
         rpg.pass_time_ms(ms);
@@ -357,6 +359,9 @@ pub fn apply_pending_rest(world: &mut World) {
     let hours = plan.passed_hours() as f32;
     if let Some(mut commands) = world.get_resource_mut::<Messages<StatCommand>>() {
         commands.write(StatCommand::new(StatOwner::Player(HOST_KEY), CauseKind::Rest, vec![StatOp::Rest { hours, sleep: plan.sleep() }]));
+    }
+    if let Some(visit) = visit {
+        crate::visitors::arrive(world, visit, plan.sleep());
     }
     world.write_message(RestEnded { plan });
     info!("rest: {} {} h", if plan.sleep() { "slept" } else { "waited" }, plan.passed_hours());
