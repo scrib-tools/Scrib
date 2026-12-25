@@ -28,6 +28,7 @@ fn scene() -> App {
         .init_resource::<ParticleBuffers>()
         .add_observer(release_slot);
     add_tunables(&mut app);
+    gpu_particles::add_tunables(&mut app);
     add_update(&mut app);
     let material = app.world_mut().resource_mut::<Assets<StandardMaterial>>().add(StandardMaterial::default());
     let system = ParticleSystem {
@@ -127,4 +128,20 @@ fn off_from_the_start_none_starts() {
     switch(&mut app, true);
     frame(&mut app);
     assert_eq!(alive(&mut app).len(), FLAMES);
+}
+
+/// One that burns on the graphics card goes with the others, and its node starts anew.
+#[test]
+fn switched_off_an_emitter_on_the_graphics_card_goes_too() {
+    let mut app = scene();
+    frame(&mut app);
+    let animation = app.world_mut().query::<&ParticleEmitter>().iter(app.world()).next().unwrap().animation.clone();
+    let node = app.world_mut().query_filtered::<Entity, With<ParticlesStarted>>().iter(app.world()).next().unwrap();
+    let flame = app.world_mut().spawn((gpu_particles::GpuEmitter { animation, system: 0, range: None }, ChildOf(node))).id();
+    frame(&mut app);
+    assert!(app.world().get_entity(flame).is_ok());
+    switch(&mut app, false);
+    frame(&mut app);
+    assert!(app.world().get_entity(flame).is_err());
+    assert!(app.world().get::<ParticlesStarted>(node).is_none());
 }

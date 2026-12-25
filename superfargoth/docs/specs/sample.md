@@ -252,6 +252,8 @@ What items do by themselves (`src/meters.rs`; decided by the agents, owner to co
 | `assets/records/items.ron` | kinds of item: name, shape, colour, where it is held, how it is used |
 | `assets/records/meters.ron` | what an item does by itself: its meters, what empties or fills them, what they give |
 | `assets/records/containers.ron` | what can be searched besides the dead: name, shape, colour, its loot list |
+| `assets/records/making.ron`, `making_items.ron` | making: tables (shape, name, way, factor), ways, traits, what comes out, powers, pages ([format](crafting.md)); its items |
+| `assets/levels/making.ron` | a crate, a pot and a bench (`cargo run -p sf_sample making`) |
 | `assets/records/loot.ron` | what containers and dead creatures hold: weights, numbers, lists in lists, conditions |
 | `assets/records/people.ron` | people, their topics, lines, choices and what those need, give, take and remember |
 | `assets/records/jobs.ron` | jobs: what each asks for step by step, who gives it, what moves it on, what it pays |
@@ -283,6 +285,7 @@ One more benchmark, box, lamp, door, item, meter, container, loot list, person, 
     awaiting the owner's look): options and keys, from both menus, kept between runs.
 11. **Starter guide** (built, awaiting the owner's look): [starter-guide.md](../starter-guide.md), from an empty folder to a room with
     one item and one person, by files alone; a test follows its files.
+    **Making** (CR4 of [crafting.md](crafting.md), built, awaiting the owner's look): a table, the making screen, the notebook; `levels/making.ron`.
 12. **Benchmark scene** (built, awaiting the owner's look and the laptop's numbers): `--bench town`, a big level from a short file, with `sf_diag`'s report.
 
 ## What the engine lacks

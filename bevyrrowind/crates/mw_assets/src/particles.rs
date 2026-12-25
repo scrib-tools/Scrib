@@ -42,6 +42,7 @@ use sf_tunables_bevy::TunablesAppExt;
 use sf_tunables_bevy::sf_tunables::{Cost, Def, Effect, FeatureSwitch, Group, Source, Unit, def};
 
 use crate::animation::{ModelAnimation, NifAnimation, seed_unit};
+use crate::gpu_particles;
 
 /// `mw.particles.upload_gap`: written runs of the particle buffer closer than this go to the GPU as one write. A
 /// write costs about as much as copying a few kilobytes, so near runs are cheaper joined. At its maximum
@@ -143,19 +144,19 @@ pub(crate) fn add_update(app: &mut App) {
         Update,
         (
             stop_particles.run_if(switched_off),
-            (sync_materials, start_particles, simulate_particles).chain().run_if(enabled),
+            (sync_materials, gpu_particles::switch, gpu_particles::refresh, start_particles, simulate_particles).chain().run_if(enabled),
             upload_particles.run_if(|on: Res<Enabled>| on.0 || on.is_changed()),
         )
             .chain(),
     );
 }
 
-/// Switched off: every emitter instance goes, and its node counts as not started, so [`start_particles`] makes it anew
+/// Switched off: every emitter instance goes, on the processor or the graphics card, and its node counts as not started, so [`start_particles`] makes it anew
 /// (prewarmed: a torch burns at once). The made materials go too: nobody follows their sources meanwhile.
 fn stop_particles(
     mut commands: Commands,
     started: Query<Entity, With<ParticlesStarted>>,
-    instances: Query<Entity, With<ParticleInstance>>,
+    instances: Query<Entity, gpu_particles::EitherPath>,
     mut buffers: ResMut<ParticleBuffers>,
 ) {
     for instance in &instances {
@@ -783,6 +784,7 @@ pub(crate) fn start_particles(
     nodes: Query<&NifNode>,
     animations: Res<Assets<NifAnimation>>,
     (standard, assets): (Res<Assets<StandardMaterial>>, Res<AssetServer>),
+    mut gpu: crate::gpu_particles::Gpu,
     (fog, medium): (Res<TranslucentFog>, Res<TranslucentMedium>),
     mut buffers: ResMut<ParticleBuffers>,
     mut materials: ResMut<Assets<ParticleMaterial>>,
@@ -812,6 +814,16 @@ pub(crate) fn start_particles(
             };
             if (!system.auto_play && !actor) || system.max_particles == 0 {
                 continue; // driven by gameplay (spell effects): not yet
+            }
+            // Who asks it when to emit, or from where, needs the CPU's.
+            let hosted = gate.is_some_and(|g| g.emits(index).is_some()) || live.is_some_and(|l| l.systems.iter().any(|s| s.system == index));
+            if !hosted && let Some(burns) = gpu.emitter((&emitter.animation, animation), index, range.map(|r| r.0), &standard) {
+                let (ours, effect) = burns;
+                let mut child = commands.spawn((ours, Transform::IDENTITY, Visibility::Inherited, ChildOf(entity)));
+                if let Some(effect) = effect {
+                    child.insert(effect);
+                }
+                continue;
             }
             let Some(material) = animation.materials.get(system.material).and_then(|m| buffers.material(m, (&standard, &assets), (&fog, &medium), &mut materials))
             else {

@@ -17,6 +17,7 @@ pub mod animation;
 pub mod billboard;
 pub mod cooked;
 pub mod emitters;
+pub mod gpu_particles;
 pub mod leaf_light;
 pub mod lights;
 pub mod map_ab;
@@ -154,6 +155,7 @@ impl Plugin for MwAssetsPlugin {
         // it on from code (tests, A/B tools).
         animation::add_live_gate(app);
         particles::add_tunables(app);
+        gpu_particles::add_tunables(app);
         particles::add_update(app);
         lights::add_emitter_attach(app);
         emitters::add(app);

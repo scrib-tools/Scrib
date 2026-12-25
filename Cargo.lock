@@ -5075,9 +5075,12 @@ dependencies = [
  "mw_testkit",
  "mw_world",
  "naga",
+ "ron",
  "sf_emitters",
+ "sf_fx",
  "sf_model",
  "sf_model_bevy",
+ "sf_records",
  "sf_render_order_bevy",
  "sf_sky_bevy",
  "sf_tunables_bevy",
@@ -5321,6 +5324,7 @@ dependencies = [
  "mw_effects",
  "mw_stats",
  "serde",
+ "sf_crafting",
  "sf_records",
  "tes3",
 ]
@@ -5745,6 +5749,7 @@ dependencies = [
  "mw_walkers_bevy",
  "mw_weather",
  "mw_world",
+ "ron",
  "serde",
  "sf_action",
  "sf_action_bevy",
@@ -6310,6 +6315,7 @@ dependencies = [
  "sf_controller",
  "sf_controller_bevy",
  "sf_coords",
+ "sf_crafting",
  "sf_diag_bevy",
  "sf_effects_bevy",
  "sf_fx",
@@ -9053,6 +9059,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_crafting"
+version = "0.1.0"
+dependencies = [
+ "postcard",
+ "ron",
+ "serde",
+ "sf_effects",
+ "sf_records",
+ "sf_rpg",
+]
+
+[[package]]
 name = "sf_crime"
 version = "0.1.0"
 dependencies = [
@@ -9255,6 +9273,7 @@ dependencies = [
  "bevy_transform",
  "sf_coords",
  "sf_fx",
+ "sf_precip_bevy",
  "sf_records",
  "sf_render_order_bevy",
  "sf_tunables_bevy",
@@ -10100,6 +10119,7 @@ dependencies = [
  "sf_console_bevy",
  "sf_controller",
  "sf_coords",
+ "sf_crafting",
  "sf_death_bevy",
  "sf_devpanel_bevy",
  "sf_diag",
@@ -11056,6 +11076,7 @@ dependencies = [
  "sf_console_bevy",
  "sf_coords",
  "sf_diag_bevy",
+ "sf_fx",
  "sf_precip_bevy",
  "sf_records",
  "sf_render_order_bevy",
@@ -11063,6 +11084,7 @@ dependencies = [
  "sf_surface",
  "sf_tunables",
  "sf_tunables_bevy",
+ "sf_view_bevy",
  "sf_weather",
  "sf_wind_bevy",
  "smallvec",

@@ -1,5 +1,7 @@
 # `claude/after-switches`: live switches for what needed a restart (lane solid, 2026-12-25)
 
+**For the owner:** any place with lamps, or rain; Ctrl+F3, the rows named under "To try them": each goes and comes back at once, with nothing left behind.
+
 Row `switches` of `docs/briefs/lanes/NEXT.md`, `superfargoth/docs/specs/feature-switches.md` FS-L4 to FS-L8. Not for version 1. CI never ran on
 this branch.
 
@@ -44,10 +46,7 @@ and `sf_tunables_bevy`). Nobody has seen any of it run. What each saves is not k
 
 **Lines for the shared files.** CHANGELOG: Rain, the models' flames and smoke, all lamps and their shadows can be switched off and on in the running game (FS-L4, L6 to L8).
 
-**Merge:** `main` 238dcb31e (batch 18) is merged in, no conflict. Tried on 25 December, 08:09: clean with `origin/claude/ui`; `claude/after-lamps` only
-`Cargo.lock`; `claude/after-particles` two files.
-With `claude/after-particles`: in `sf_precip_bevy/src/occlusion.rs` keep both (its `tell_landing` must go on running when the switch is off, so that it
-sees the empty map). In `mw_assets/src/lib.rs` the particle systems moved into `particles::add_update`: put its `gpu_particles::switch` and `refresh`
-there, after `sync_materials`, and let `stop_particles` despawn its `EitherPath` children, or GPU emitters outlive the switch.
+**Merge:** goes into `claude/after` with `claude/after-dev-panel`. The two conflicts with `claude/after-particles` are cleared: emitters on the graphics card go with
+`mw.particles.enabled` too (a test shows it), and splashes learn that the rain's map is gone when `weather.precip.enabled` is off.
 **Lane solid:** the interface part `pause` is done and in `claude/ui` (`docs/briefs/ui/pause.md` there). `claude/after-dev-panel` is done, its handoff is
 there; from 16:00 it merges `main` (`AFTER-V1.md` 3).

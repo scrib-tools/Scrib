@@ -19,6 +19,17 @@
     "surface.drying": 0.75,
   }),
 
+  // Drizzle: a quarter of a cloudburst from Overcast's deck. No region has it; it is picked by hand (scene `level-fire`, `--weather
+  // mw_weather/drizzle`). Every value but the clouds (Overcast's, `clouds.ron`) is a Guess.
+  define(kind: "weather.preset", id: "mw_weather/drizzle", value: (
+    clouds: (genus: Some("mw_weather/stratocumulus"), coverage: 0.75, base: 1980.0, thickness: 250.0, density: 3.0, wetness: 1.0, cirrus: 1.0, speed: 80.0),
+    sky: (overcast_dimming: 0.5),
+    fog: (height_density: 0.0005, precip_share: 0.2),
+    precipitation: [(kind: "mw_precip/rain", intensity: 0.25)],
+    wind: (speed: (2.0, 4.0)),
+    surface: (wet: 0.5, puddle: 0.3),
+  )),
+
   // Rain fog (WE-23): `fog.precip_share` is the part of a weather's fog that is the rain's own. It surrounds the player
   // where it rains and lives under the rain cells farther out (`sky.fog.precip_local`), so distant storms show through
   // the rest. Rain and Thunderstorm keep Overcast's 8 km fog as their dry share: 1 - (3.912 / 8000) / their own
@@ -43,5 +54,9 @@
   patch(kind: "weather.preset", id: "mw_weather/blight", set: { "sky.deck_light": (0.87, 0.5), "sky.fog_light": 0.25 }),
   patch(kind: "weather.preset", id: "mw_weather/blizzard", set: { "sky.deck_light": (1.0, 0.55), "sky.fog_light": 0.45 }),
   // RDR2 tuning (2026-12-14): rain reads as thin faint streaks, not bright rods.
-  patch(kind: "weather.precip", id: "mw_precip/rain", set: { "tint": (0.55, 0.6, 0.65, 0.14), "size": (0.001, 0.002) }),
+  patch(kind: "weather.precip", id: "mw_precip/rain", set: { "tint": (0.55, 0.6, 0.65, 0.14), "size": (0.001, 0.002),
+    // What it does where it lands (`weather.precip.landing`, off): (effect in `records/fx/`, the intensity it starts at, the one from which
+    // on it is as much as its file says). Rain is about 0.7, Thunderstorm 1. A roof soon runs as much as it can; the mist is the storm's
+    // alone. All Guesses. Snow, ash and blight name none.
+    "effects": [("rain_splash", 0.0, 1.0), ("rain_water", 0.0, 1.0), ("rain_drip", 0.1, 0.6), ("rain_drip_splash", 0.1, 0.6), ("rain_mist", 0.75, 1.0)] }),
 ]
