@@ -602,7 +602,7 @@ fn a_tile_that_goes_and_comes_back_under_a_stander_is_asked_for() {
         app.update();
     }
     let asked = |app: &App| app.world().get::<DirectiveDrive>(e).unwrap().stats.navmesh_asked;
-    let walks = |app: &App| app.world().get::<crate::performer::WalkerBody>(e).unwrap().asked(crate::performer::Part::Walk).is_some();
+    let walks = |app: &App| app.world().get::<sf_people_bevy::performer::WalkerBody>(e).unwrap().asked(sf_people_bevy::performer::Part::Walk).is_some();
     let before = asked(&app);
     app.update();
     assert_eq!((asked(&app), walks(&app)), (before, true), "it stands");

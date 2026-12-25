@@ -638,7 +638,7 @@ fn tier2_cap_sweep() {
 #[test]
 fn nobody_noticed_is_not_stepped_and_nothing_of_theirs_is_marked() {
     use bevy_ecs::prelude::*;
-    use crate::performer::WalkerBody;
+    use sf_people_bevy::performer::WalkerBody;
     use crate::reaction::ReactionsStepped;
 
     let mut app = app(false);
