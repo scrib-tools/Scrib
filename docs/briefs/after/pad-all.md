@@ -19,10 +19,9 @@ two questions, **not answered yet**. Spec: `superfargoth/docs/specs/pad-typing.m
 
 ## Left
 1. **After the owner's answer:** switch it on in the game; if they want the order of letters in Options, a row that names `ui.typing.keys` (the way of
-   `ui.dialogue.layout`: `sf_ui_screens/src/talk_layout.rs` `offer`). The sample has no `sf.typing` record yet. The keyboard is not in the table of text sizes
-   (`sf_ui_screens/src/demo/sizes.rs`) nor in `STOCK`: nobody has checked that nothing is cut at 150 %. No theme styles `sf-type-*` by itself.
-2. `STOCK` lacks the creation's windows (`chargen_windows.rs`) and the list screen (magic): add them. Nothing checks that a new `ui.screen` record has a
-   row there.
+   `ui.dialogue.layout`: `sf_ui_screens/src/talk_layout.rs` `offer`). The sample has no `sf.typing` record yet.
+   No theme styles `sf-type-*` by itself.
+2. Nothing checks that a new `ui.screen` record has a row in `STOCK` (`tests_legend.rs`): a new screen adds its own.
 3. BG-46's live check with a real pad: the owner's.
 
 **What ran (second run):** all of `sf_ui_screens` (482, five of them new: `tests_type.rs`), `sf_ui` `typing` (5), named tests of `mw_mods` and `mw_rpg_bevy` (16),

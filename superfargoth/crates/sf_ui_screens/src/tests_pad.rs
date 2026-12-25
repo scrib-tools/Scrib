@@ -37,7 +37,8 @@ fn pad_ui() -> Ui {
             .add_systems(Last, (note::<ChargenScreenEvent>, note::<ComposeScreenEvent>, note::<ContainerEvent>, note::<CraftScreenEvent>))
             .add_systems(Last, (note::<DeathScreenEvent>, note::<DialogueRequestEvent>, note::<InventoryEvent>, note::<LevelUpScreenEvent>))
             .add_systems(Last, (note::<MainMenuEvent>, note::<MapScreenEvent>, note::<OptionsEvent>, note::<PauseMenuEvent>))
-            .add_systems(Last, (note::<RestScreenEvent>, note::<SaveLoadEvent>, note::<SweetSpotEvent>, note::<ServiceScreenEvent>));
+            .add_systems(Last, (note::<RestScreenEvent>, note::<SaveLoadEvent>, note::<SweetSpotEvent>, note::<ServiceScreenEvent>))
+            .add_systems(Last, (note::<crate::ChargenWindowsEvent>, note::<crate::ListRowChosen>));
     })
 }
 

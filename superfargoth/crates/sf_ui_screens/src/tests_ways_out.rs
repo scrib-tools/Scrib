@@ -24,7 +24,7 @@ fn ui() -> Ui {
             .add_systems(Last, (note::<ChargenScreenEvent>, note::<ComposeScreenEvent>, note::<ContainerEvent>, note::<CraftScreenEvent>))
             .add_systems(Last, (note::<DialogueRequestEvent>, note::<InventoryEvent>, note::<LevelUpScreenEvent>, note::<MapScreenEvent>))
             .add_systems(Last, (note::<OptionsEvent>, note::<PauseMenuEvent>, note::<RestScreenEvent>, note::<SaveLoadEvent>))
-            .add_systems(Last, (note::<SweetSpotEvent>, note::<ServiceScreenEvent>));
+            .add_systems(Last, (note::<SweetSpotEvent>, note::<ServiceScreenEvent>, note::<crate::ChargenWindowsEvent>));
     })
 }
 

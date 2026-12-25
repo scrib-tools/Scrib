@@ -76,6 +76,11 @@ pub struct TypeScreen {
 }
 
 impl TypeScreen {
+    /// `keys`: usable; `most` characters, `None`: no end.
+    pub(crate) fn new(field: Entity, keys: TypeKeysDef, text: String, most: Option<usize>) -> Self {
+        Self { field, typist: Typist::new(keys, text, most) }
+    }
+
     #[must_use]
     pub const fn typist(&self) -> &Typist {
         &self.typist
@@ -129,8 +134,8 @@ pub(crate) fn open_type_screen(
             commands.trigger(Activate { entity: field });
             continue;
         };
-        let typist = Typist::new(keys.clone(), text.value().to_string(), text.max_characters);
-        commands.spawn((UiScreenRoot(TYPE_SCREEN.into()), TypeScreen { field, typist }));
+        let screen = TypeScreen::new(field, keys.clone(), text.value().to_string(), text.max_characters);
+        commands.spawn((UiScreenRoot(TYPE_SCREEN.into()), screen));
     }
 }
 

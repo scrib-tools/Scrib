@@ -22,6 +22,7 @@ use sf_ui::progress::WorkFailure;
 use sf_ui::setup_parts::{PartNow, PartState, Stock};
 use sf_ui::setup::{SetupNow, SetupPlace, SetupReason, SetupWhy};
 use sf_ui::setup_folders::{FolderPage, FolderSpot};
+use sf_ui::typing::TypeKeysDef;
 use sf_ui::{Align, Block, PageView, Paragraph, RichDoc, RunStyle};
 use sf_ui_bevy::{InterfaceLimits, MessageBoxConfig, MessageBoxes, RichImages, RichReader, ScreenStackRes, Subtitles, Toasts, UiKeymap, UiRegistryRes, UiScreenRoot, UiSettings};
 use sf_ui_inventory::{InventoryData, QuantityPicker};
@@ -30,7 +31,9 @@ use super::clip::{ClipFault, clip_faults, shown_texts};
 use super::{ActorKey, DemoContainer, DemoInventory, PlayerId, RecordDb, RecordFormat, apply_record_file, id, open_dialogue, world};
 use crate::chargen_screen::{ChargenAnswer, ChargenFacts};
 use crate::journal::{JournalIntent, JournalPanel};
+use crate::legend::LegendLabels;
 use crate::reading::{Paper, spawn_reading};
+use crate::type_screen::{TYPE_SCREEN, TypeScreen};
 use crate::{
     ChargenBody, ChargenFigure, ChargenLink, ChargenOptionView, ChargenRow, ChargenRowKind, ChargenScreen, ChargenScreenModel, ChargenTab, ChargenWindowPart, ChargenWindowsModel, ChargenWindowsScreen, ComposeOption, ComposeQuestion, ComposeRow,
     ComposeScreen, ComposeScreenModel, ComposeTotal, ComposeValue, CraftItemView, CraftPageView, CraftScreen, CraftScreenModel, CraftSlotView,
@@ -60,6 +63,8 @@ const MORE_SCREENS: &str = r#"[
   define(kind: "ui.screen", id: "reading", value: (layer: Menu, pause: WhileOpen, implementation: Template("reading"))),
   // content: code (the engine's own message box, which each game's records place: the demo is a game of its own)
   define(kind: "ui.screen", id: "sf.message_box", value: (layer: Modal, input: "modal", implementation: Template("message_box"))),
+  // content: code (the engine's own keyboard, placed as the message box above)
+  define(kind: "ui.screen", id: "sf.typing", value: (layer: Modal, implementation: Template("typing"))),
   define(kind: "ui.setting", id: "ui.size.text", value: (label: "Text size", page: "interface", kind: Float(default: 100, min: 75, max: 150, step: 25))),
 ]"#;
 
@@ -308,6 +313,7 @@ pub const SMALL: &[SizeCase] = &[
     SizeCase { name: "creation window long text", open: creation_window_long_text },
     SizeCase { name: "loading", open: loading },
     SizeCase { name: "message box", open: message_box },
+    SizeCase { name: "typing", open: typing },
     SizeCase { name: "hud", open: hud },
     SizeCase { name: "quick replies", open: quick_replies },
     SizeCase { name: "quick replies picked", open: quick_replies_picked },
@@ -1306,6 +1312,25 @@ fn creation_window_review(w: &mut World, long: bool) -> Entity {
 
 fn loading(w: &mut World, long: bool) -> Entity {
     w.spawn(LoadingScreen::new(LoadingModel { image: None, progress: Some(0.4), hint: pick(long, "Loading", &description()) })).id()
+}
+
+/// The keyboard with rows as long as the shipped letters, a name half typed.
+fn typing(w: &mut World, long: bool) -> Entity {
+    if long {
+        let l = &mut *w.resource_mut::<LegendLabels>();
+        for word in [&mut l.capitals, &mut l.symbols, &mut l.space, &mut l.delete, &mut l.done] {
+            *word = LONG_BUTTON.into();
+        }
+    }
+    let rows = |rows: [&str; 3]| rows.map(str::to_owned).to_vec();
+    let keys = TypeKeysDef {
+        order: 0,
+        small: rows(["abcdefghij", "klmnopqrst", "uvwxyzmwmw"]),
+        capitals: rows(["ABCDEFGHIJ", "KLMNOPQRST", "UVWXYZMWMW"]),
+        symbols: rows(["1234567890", "àâäçéèêëîï", "ñôöùûüß:/-"]),
+    };
+    let field = w.spawn_empty().id();
+    open(w, TYPE_SCREEN, TypeScreen::new(field, keys, name(long, 0, "Ash"), None))
 }
 
 fn message_box(w: &mut World, long: bool) -> Entity {
