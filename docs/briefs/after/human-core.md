@@ -1,6 +1,7 @@
-# human-core (lane life), 25 December, 16:00 Bangkok
+# human-core (lane life), 25 December, evening
 
-**For the owner:** scene `level-human`, Insert opens the panel: People shown, Leg length, Weight, Jaw, Open mouth change the left of three people.
+**For the owner:** scene `level-human`, Insert opens the panel: People shown, Height, Leg length, Weight, Build, Age, Jaw width, Open mouth change the left of three people
+("Converted body only": Shoulders, Hips, Muscle; they do nothing to the square figures).
 All three walk on the spot; the row What they do makes them stand. Off in the game (`character.human.enabled`). Until the real body is converted they are plain figures of square tubes, only there to try the sliders.
 Nobody has seen any of it yet.
 
@@ -12,7 +13,11 @@ Nobody has seen any of it yet.
 
 Keep both printed pages: "NOT AS THE DOCUMENTS SAY" lists what is different from what we assumed. Compare the printed SHA-256 with the model's page and pin it in
 `superfargoth/crates/sf_human/src/convert/gnm_body.sha256`. Then put `gnm_body` in place of `made-up` in `bevyrrowind/base/levels/human.ron` (do not commit).
-Weight and Jaw should act on it; Leg length and Open mouth are names of the made-up body only.
+The third command writes `gnm_body.sliders.ron` beside the model: all sliders of the panel then act on the real body. Without that file they do nothing (a warning names each).
+A file made before this evening is still taken; run the command again after every new conversion: sliders of another body are refused. Open mouth is a name of the made-up body only.
+
+**New this evening:** `HumanLibrary` reads `<name>.sliders.ron` beside a model and passes each person through `Sliders::limit`; `gnm_joints.ron` comes through the VFS, so a mod can replace it.
+The made-up body has stand-ins for eight sliders (the same lines as on `claude/after-human-creator`).
 
 **Built:** `sf_human::figure` (skinned figure, a few live expressions, `base/framework/human/human.ron`), `sf_human_bevy` (`Human`, `HumanLibrary`), the level's word `humans`,
 `GameHumanPlugin` (`mw_fx_bevy`), walking (`HumanMover` beside an `Animator`; moves are `bevyrrowind/base/human/moves.ron`; the clips are the Quaternius ones in the repo, by Git LFS:
@@ -30,9 +35,7 @@ if they stand and the log says why, `git lfs pull`), the converter (`sf_human`, 
   Morrowind skeleton, clothes while walking, the live reload of `moves.ron`; cost not measured.
 
 **Next**
-0. The joint map `gnm_joints.ron` through the VFS (`HumanLibrary::set_joints` in `mw_fx_bevy/src/human.rs`), so that a mod can replace it. Then walking along a way, not on the spot.
-1. `HumanLibrary` reads `<name>.sliders.ron` beside a model (`Sliders::from_text`, `is_for`, `add_to`), so that height, legs, shoulders and age are sliders on the real body; rows for them in
-   the level's kit; a person passes through `Sliders::limit`.
+1. Walking along a way, not on the spot.
 2. Run `human_convert` once on a made-up archive written to disk; the measurement above.
 3. Pick the live expressions from the converter's page.
 4. Two people with the same weights are built twice: share the figure by its key.
