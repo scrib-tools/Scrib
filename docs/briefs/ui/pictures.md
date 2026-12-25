@@ -37,7 +37,7 @@ Next, in this order:
 | touch | `journal topics` | The list of topics ends in half a line in every state, after the keys at its upper edge |
 | menu | `setup folder`, `setup refused`, 1280x720 and 150 % | The list of folders ends in half a line |
 | menu | `main menu classic`, long | The version line is cut |
-| gaps | `creation options`, long names | The list ends in half a line |
+| climb | `mw_boot_bevy`, tests of `ui_theme` | Not a picture: four clip tests of `compose` are reported red by `life` (`options.md`), not run again here |
 | items | `inventory`, `inventory count` | The name runs into the count ("trinket 7" and "2"); a long name is cut |
 | items | `carry`, `wear`, `container` | The large number ("6") is in another typeface than everything around it |
 | tools | `hud edit`, text at 150 % | "Toasts" is higher than its box |
@@ -51,7 +51,7 @@ Next, in this order:
 | tools | `hud`, `hud edit` | 2560x1440: the subtitle lies on the list of verbs; the chosen verb is not marked; the lines at the upper right are gold on a bright sky and cannot be read |
 
 Gone since 8a8f7fd9e: lists that end in half a line in `load`, `options`, `trade`, `list`, `craft`, `keybinds`, `sheet`, and no sign that they go on; the HUD's list under the notice;
-the first start off the grid; the quit question without room; the map's second line of keys; the main menu's hard edge and missing name (68d102c87); the old spellmaking window (bedd99a25).
+the first start off the grid; the quit question without room; the map's second line of keys; the main menu's hard edge and missing name (68d102c87); the old spellmaking window (bedd99a25); the half line in `creation options` with long names (97a12d7a0).
 
 Found by the pictures and repaired here (8a8f7fd9e, in `claude/ui`): choosing a list row with a remark at the right (magic: a power without effect) ended the program.
 The page at 9a9dc5058 lacked 34 screens because of it; replaced.
