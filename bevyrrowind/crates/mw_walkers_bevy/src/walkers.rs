@@ -1278,13 +1278,15 @@ pub const STEP_TUNABLES: &[&dyn AnyDef] = sf_anim_bevy::STEP_TUNABLES;
 /// Binds the settle steps' tunables (`anim.steps.*`) to every animated character's graph updates (the player's too).
 pub fn add_step_tunables(app: &mut App) {
     use sf_anim_bevy::AnimSteps;
-    use sf_anim_graph::foot_steps::{STEPS_HEIGHT, STEPS_HEIGHT_MAX, STEPS_MIN, STEPS_ON, STEPS_TIME};
+    use sf_anim_graph::foot_steps::{STEPS_HEIGHT, STEPS_HEIGHT_MAX, STEPS_MIN, STEPS_ON, STEPS_START_PHASE, STEPS_START_SWING, STEPS_TIME};
     app.init_resource::<AnimSteps>();
     let _ = app.add_tunable(&STEPS_ON).bind_resource(|s: &mut AnimSteps, v| s.0.on = v);
     let _ = app.add_tunable(&STEPS_MIN).bind_resource(|s: &mut AnimSteps, v| s.0.min = v);
     let _ = app.add_tunable(&STEPS_TIME).bind_resource(|s: &mut AnimSteps, v| s.0.time = v);
     let _ = app.add_tunable(&STEPS_HEIGHT).bind_resource(|s: &mut AnimSteps, v| s.0.height = v);
     let _ = app.add_tunable(&STEPS_HEIGHT_MAX).bind_resource(|s: &mut AnimSteps, v| s.0.height_max = v);
+    let _ = app.add_tunable(&STEPS_START_PHASE).bind_resource(|s: &mut AnimSteps, v| s.0.start_phase = v);
+    let _ = app.add_tunable(&STEPS_START_SWING).bind_resource(|s: &mut AnimSteps, v| s.0.start_swing = v);
 }
 
 /// The tunables of [`add_join_tunables`].
