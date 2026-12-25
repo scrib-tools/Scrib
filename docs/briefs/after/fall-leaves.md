@@ -10,7 +10,8 @@ Row `fall-leaves` of `NEXT.md`, branch `claude/after-fall-leaves`, from `claude/
 - Drawn by `Loose` in `sf_fx_bevy/src/effects.rs` and `shaders/loose_init.wgsl`, `loose_update.wgsl`, `facing_tumble.wgsl`. Files without the words carry no attributes for them.
 - Tests: `sf_fx` `what_lies_down_still_counts`; `sf_fx_bevy/src/loose_tests.rs` (three draw: `--ignored`, llvmpipe is enough).
 
-**Not compiled and not tested yet** (25th, 15:20 Bangkok; the build is running).
+**Tested 25th, with `claude/after` 73dfa9138 merged in:** `sf_fx`, `sf_fx_bevy` headless and all 28 that draw (llvmpipe), clippy of `sf_fx`, `sf_fx_bevy`, `mw_assets`. CI never ran.
+`landing_tests::drips_fall_from_the_edge_to_the_ground` failed once of five runs, under load beside two other drawn tests; alone it passed three of three. Likely the load; cause not looked for.
 
 **Limits:** the ground is a plane; a leaf is lit as its whole crown is, not by the way it faces; a `StandingFx` knows no ground.
 

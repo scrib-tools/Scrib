@@ -168,11 +168,13 @@ const KEY: &[Attribute] = &[Attribute::F32X3_3, Attribute::F32_0, Attribute::F32
 /// chance and how far through its life it lay down (below 0: not yet); which way its card faces.
 const LOOSE: &[Attribute] = &[Attribute::F32X2_2, Attribute::F32X2_3, Attribute::AXIS_Z];
 
-fn attributes(rich: bool, upright: bool, lit_book: bool, loose: bool) -> Cow<'static, [Attribute]> {
-    match (rich, upright || loose) {
-        (false, false) => Cow::Borrowed(ATTRIBUTES),
-        _ => [ATTRIBUTES, if rich { RICH } else { &[] }, if upright { UPRIGHT } else { &[] }, if lit_book { KEY } else { &[] }, if loose { LOOSE } else { &[] }].concat().into(),
+/// What every one carries, and what those of `more` do that count.
+fn attributes(more: [(bool, &'static [Attribute]); 4]) -> Cow<'static, [Attribute]> {
+    if more.iter().all(|(counts, _)| !counts) {
+        return Cow::Borrowed(ATTRIBUTES);
     }
+    let more = more.into_iter().filter(|(counts, _)| *counts).flat_map(|(_, of)| of);
+    ATTRIBUTES.iter().chain(more).copied().collect()
 }
 
 /// How particles are born, and how they move.
@@ -195,7 +197,7 @@ impl Modifier for Motion {
     }
 
     fn attributes(&self) -> Cow<'_, [Attribute]> {
-        attributes(self.rich, self.upright, self.book == Some(true), self.loose)
+        attributes([(self.rich, RICH), (self.upright, UPRIGHT), (self.book == Some(true), KEY), (self.loose, LOOSE)])
     }
 
     fn boxed_clone(&self) -> BoxedModifier {
@@ -289,7 +291,7 @@ impl Modifier for Look {
     }
 
     fn attributes(&self) -> Cow<'_, [Attribute]> {
-        attributes(self.rich, self.facing == Facing::Upright, self.book == Some(true), self.loose)
+        attributes([(self.rich, RICH), (self.facing == Facing::Upright, UPRIGHT), (self.book == Some(true), KEY), (self.loose, LOOSE)])
     }
 
     fn boxed_clone(&self) -> BoxedModifier {
