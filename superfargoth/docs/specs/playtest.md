@@ -77,7 +77,9 @@ assets finish in real time; budgets by `Instant::now` (`mw_rpg_bevy` `barks.rs:3
 cause, the runner holds the tick while the world loads, as a player waits for a loading screen.
 
 - `TimeUpdateStrategy::FixedTimesteps(1)`: one tick per update.
-- The player looks and presses in `FixedPreUpdate`, hits and deaths are read in `FixedLast`: no order against gameplay is left open.
+- The player looks and presses in `FixedPreUpdate`, hits and deaths are read in `FixedLast`: no order against gameplay is left open. The screens are read
+  between `PostUpdate` and `Last`. In `Last` it was unordered against the save driver, which closes the menus on a load: `main_menu closes` came one tick
+  early or late by the threads' chance (found 2026-12-25).
 - **One seed varies both** (decided by the agents, owner to confirm): `begin` sets `NpcTuning.seed` and the player's own dice (salted, one row per
   step) from it. A foe that always does the same would be learned by heart. The AI's search has its own seed (actor and tick), so it repeats too.
 
