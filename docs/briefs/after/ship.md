@@ -1,11 +1,14 @@
-# Ships (lane `ship`, branch `claude/after-ship-float`)
+# Ships (lane `ship`, branch `claude/after-ship-sail`)
 
 **To see it:** `cargo run -p sf_sample ship` (the engine's sample, made-up content). One starts on the deck of a wooden ship on a swell. No switch: without a ship in
-the level nothing of it runs, and no level of Morrowind has one. Look for: does it ride the waves calmly, does one stay on the deck, can one walk while it rolls?
+the level nothing of it runs, and no level of Morrowind has one. It is under sail from the start. Look for: does it make way at a good pace, does it lean without lying down, does one stay on the deck, can one walk while it sails?
+Nobody can steer it yet: that is the next row.
 Researched: spec `superfargoth/docs/specs/ships.md`, page `docs/reviews/sheet-ships-2026-12-25.html` (three ways to sail, two questions, no answer yet).
 
 ## Works (row `ship-float`)
 - `sf_ship`: a ship as data (parts, what displaces water, mass, dry rooms). `sf_ship_bevy`: `launch` and the rooms that follow the hull.
+- Row `ship-sail`: sails, rudder, anchor and the hull's glide are values of the ship in the level file; `Helm::controls` says how they stand (sail set and turned, wheel, anchor),
+  `controls` in the level how they stand at the start. The sea's wind pushes them (`ShipWind`, written by the host). `forgiving` is option B (over 0) or C (0) of the page.
 - Level word `ships` (`sf_level/src/ships.rs`). One more ship needs an entry in a level file.
 - `Layer::VESSEL` (`sf_physics`): ground for whoever is aboard, no force from characters, keeps its mass (items are clamped to 60 kg), hits the bed and docks.
 - `WorldspaceWater::set_moving_dry`: dry rooms that move, beside a level's own.
@@ -21,12 +24,12 @@ Researched: spec `superfargoth/docs/specs/ships.md`, page `docs/reviews/sheet-sh
 - Not saved. No splash, wake or sound. Nobody has seen it, no cost is measured.
 
 ## Next
-1. `ship-sail`: `sails`, `keel`, `rudder`, `anchor` in `ShipDef`; forces in `sf_ship` (pure), applied with `PhysicsWorld::push_at` in the set `BuoyancySystems::Apply`, wind from
-   `sf_wind`. Drag of the pontoons is the same in all directions today; the keel adds the sideways part. Its tests are in the spec, "Slices" 2.
-2. The drawn sea out of the hull. 3. `ship-crew`. 4. `ship-aboard` (IN11c3a: ride with pitch and roll; a ladder on the hull).
+1. `ship-crew`, branch `claude/after-ship-crew`: wheel, ropes, anchor as things to use. What was read in the code for it: spec, "Crew".
+2. The drawn sea out of the hull (V3 of `water-volumes.md`).
+3. `ship-aboard` (IN11c3a: ride with pitch and roll; a ladder on the hull).
 
 ## Lines for the shared files
 - CHANGELOG: Ships float: a hull from a level file rides the waves, its hold stays dry, one stands on its deck (`cargo run -p sf_sample ship`).
 - SYSTEMS: a row "Ships": ships.md, `sf_ship`, `sf_ship_bevy`.
 
-MERGED: `claude/after-ship-float`. The row is done; the next run takes `claude/after-ship-sail`.
+STATE: `ship-sail` is written, not compiled or tested yet, not in `claude/after`. `ship-float` is in it.
