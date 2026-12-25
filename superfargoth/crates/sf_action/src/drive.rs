@@ -12,8 +12,9 @@ use crate::ids::{TICK_HZ, Tick};
 use crate::rule::{CompiledRule, Mode};
 use crate::step::{ActionOutput, Sense};
 use crate::CharacterParams;
-use sf_controller::LocomotionIntent;
+use sf_controller::{LocomotionIntent, Side};
 
+// spec: superfargoth/docs/specs/parkour.md
 /// The live switch of all of it: rules with a [`Drive`] and the built-up speed.
 pub const FREERUN: Def<bool> = def!(bool "move.freerun.enabled" = false)
     .help("Sprinting builds up speed; crouch at a sprint slides, a sprinting jump goes far, crouch before a landing rolls, a jump along a wall runs on it")
@@ -169,7 +170,15 @@ pub enum Drive {
     /// Along the sensed wall ([`Sense::wall`]) with the speed it starts with, for `time` seconds. It
     /// starts at `rise` m/s up at least; gravity comes in from nothing to `gravity` (a share of the
     /// character's) at the end. Spent when the time is over, the wall ends or the stick lets go.
-    WallRun { time: f32, rise: f32, gravity: f32 },
+    /// Its clips may come one per side of the wall ([`FreerunState::wall_side`]): `<slot>.left`, `<slot>.right`.
+    /// `gap`: how far the body's centre line keeps from the wall, metres (0: against it), as its clips plant the feet.
+    WallRun {
+        time: f32,
+        rise: f32,
+        gravity: f32,
+        #[serde(default)]
+        gap: f32,
+    },
 }
 
 fn whole() -> f32 {
@@ -183,7 +192,7 @@ impl Drive {
             Self::Glide { boost, brake, steer_deg, end, time, height, off_wall } => {
                 [boost, brake, steer_deg, end, off_wall].into_iter().all(ok) && time.is_none_or(|t| ok(t) && t > 0.0) && height > 0.0 && height <= 1.0
             }
-            Self::WallRun { time, rise, gravity } => ok(time) && time > 0.0 && ok(rise) && ok(gravity),
+            Self::WallRun { time, rise, gravity, gap } => ok(time) && time > 0.0 && ok(rise) && ok(gravity) && ok(gap),
         }
     }
 }
@@ -193,6 +202,8 @@ impl Drive {
 pub struct WallSense {
     /// Horizontal, unit, away from the wall.
     pub normal: Vec3,
+    /// From the body's centre line, metres.
+    pub distance: f32,
 }
 
 /// What the free run remembers between ticks. Not saved: a load starts at a plain sprint.
@@ -218,6 +229,8 @@ struct Run {
     rise: f32,
     age: f32,
     wall: Option<Vec3>,
+    /// Speed toward the wall this tick.
+    hold: f32,
     spent: bool,
 }
 
@@ -239,6 +252,14 @@ impl FreerunState {
     #[must_use]
     pub fn wall(&self) -> Option<Vec3> {
         self.run.and_then(|r| r.wall)
+    }
+
+    /// The side of the body the wall being run on is, seen along the run.
+    #[must_use]
+    pub fn wall_side(&self) -> Option<Side> {
+        let run = self.run?;
+        let way = Vec3::new(run.velocity.x, 0.0, run.velocity.y);
+        Some(if way.cross(Vec3::Y).dot(run.wall?) > 0.0 { Side::Left } else { Side::Right })
     }
 
     /// A drive runs: the shell senses what it needs ([`Sense::wall`], [`Sense::low_ceiling`]).
@@ -316,13 +337,13 @@ impl FreerunState {
         self.run = Some(match drive {
             Drive::Glide { boost, off_wall, .. } => {
                 let push = before.and_then(|b| b.wall).map_or(Vec2::ZERO, |n| Vec2::new(n.x, n.z) * off_wall);
-                Run { velocity: way * (sense.planar_speed + boost) + push, rise: 0.0, age: 0.0, wall: None, spent: false }
+                Run { velocity: way * (sense.planar_speed + boost) + push, rise: 0.0, age: 0.0, wall: None, hold: 0.0, spent: false }
             }
             Drive::WallRun { rise, .. } => {
                 let n = sense.wall.map_or(Vec3::ZERO, |w| w.normal);
                 self.last_wall = Some(n);
                 let along = way - Vec2::new(n.x, n.z) * way.dot(Vec2::new(n.x, n.z));
-                Run { velocity: along.normalize_or_zero() * sense.planar_speed, rise: sense.vertical_speed.max(rise), age: 0.0, wall: Some(n), spent: false }
+                Run { velocity: along.normalize_or_zero() * sense.planar_speed, rise: sense.vertical_speed.max(rise), age: 0.0, wall: Some(n), hold: 0.0, spent: false }
             }
         });
     }
@@ -348,7 +369,7 @@ impl FreerunState {
                 run.spent = !sense.low_ceiling && ((brake > 0.0 && speed <= end) || time.is_some_and(|t| run.age >= t));
                 out.body_height = (height < 1.0).then_some(height);
             }
-            Drive::WallRun { time, gravity, .. } => {
+            Drive::WallRun { time, gravity, gap, .. } => {
                 let time = time * p.freerun.wall_time.max(1e-3);
                 if let Some(w) = sense.wall {
                     // Round a bend of the wall: the way turns with it, the speed stays.
@@ -356,6 +377,7 @@ impl FreerunState {
                     let speed = run.velocity.length();
                     run.velocity = (run.velocity - n * run.velocity.dot(n)).normalize_or_zero() * speed;
                     run.wall = Some(w.normal);
+                    run.hold = ((w.distance - gap) / HOLD_S).clamp(-WALL_HOLD_MPS, WALL_HOLD_MPS);
                     self.last_wall = Some(w.normal);
                 }
                 run.rise -= p.gravity * gravity * (run.age / time).clamp(0.0, 1.0) * DT;
@@ -363,8 +385,8 @@ impl FreerunState {
                 out.rise = Some(run.rise);
             }
         }
-        // Held against the wall a little, so a wall that bends away is followed.
-        let hold = run.wall.map_or(Vec2::ZERO, |n| Vec2::new(-n.x, -n.z) * WALL_HOLD_MPS);
+        // Held at its gap from the wall, so a wall that bends away is followed.
+        let hold = run.wall.map_or(Vec2::ZERO, |n| Vec2::new(-n.x, -n.z) * run.hold);
         let v = run.velocity + hold;
         out.intent.desired_velocity = Vec3::new(v.x, 0.0, v.y);
         out.intent.desired_facing = (run.velocity.length_squared() > 1e-6).then(|| run.velocity.x.atan2(run.velocity.y));
@@ -375,5 +397,8 @@ impl FreerunState {
 /// Cosine within which two walls are the same one (~25 degrees).
 const SAME_WALL_COS: f32 = 0.9; // tunables: const (a facing wall and a corner count as new ones)
 
-/// Speed toward the wall while running on it, m/s.
-const WALL_HOLD_MPS: f32 = 0.5; // tunables: const (keeps contact, too small to see)
+/// Highest speed toward or away from the wall while running on it, m/s.
+const WALL_HOLD_MPS: f32 = 1.5; // tunables: const (a step to the side within the run)
+
+/// The time in which a body off its gap is back at it, seconds.
+const HOLD_S: f32 = 0.1; // tunables: const (a few ticks: no overshoot)

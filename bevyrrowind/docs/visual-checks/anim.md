@@ -282,6 +282,14 @@ yes/no. Reachable: `level::life_actions_reach_tests` (all four stations land on 
 - Ask (yes/no): (1) Up and down the ramp and stairs: with `Alt+5` on, does the walk look less crouched, with the feet still on the ground? (2) Does the body bob more than you like at a walk uphill? (3) Start, stop and turn at a jog: with `Alt+6` on, does the body lean into it without looking drunk or stiff? (4) Do the controls feel exactly the same on and off?
 - **PASS (owner 2026-12-08), hips and lean:** "I think it's alright for both. The hips is not very noticeable but I think it works." Both are on by default since. Seen on the player only, not yet on NPCs.
 
+### MOVE-PK: slide, long jump, roll, wall run (`owner_launch.sh scene level-parkour`)
+- Kind: test scene `level-parkour` (dev build, after a `bevyrrowind bake`: five new clips), 10:00, clear, you are the player. Panel (Insert): the moves on / off (`move.freerun.enabled`; on here, off in the game), slide length, time on a wall, extra speed, time until top speed, how early to crouch for a roll.
+- Built: four lanes straight ahead, one move each: a low beam, three gaps, a 4 m drop, a pit beside a wall. The body shows a slide, a roll and a wall run for each side.
+- Do: hold sprint down each lane. Green: crouch before the beam. Blue: jump at each edge. Orange: jump off, crouch just before the ground. Purple: jump at the edge close to the wall; jump again to leave it.
+- Reachable (headless): `mw_exterior_bevy` `level::parkour_lab_tests`. That the clips look right on the body: seen by nobody.
+- Ask (yes/no): (1) Does every move start when you mean it, and never when you do not? (2) Do they go about as far as they should? (3) Does the body fit the move? (4) Does the speed that builds up feel good?
+- Status: awaiting owner (2026-12-25).
+
 ### ANIM-24: a body that stops steps, it does not slide (`owner_launch.sh scene level-steps`)
 - Kind: test scene `level-steps` (dev build, after a `bevyrrowind bake`), noon, cameras `row` and `feet`, F11 for the player on the same floor. Panel (Insert): `Step into the stance` on / off (`anim.steps.on`; on in this scene, off in the game), time of a step, lift, how near a foot stays.
 - Built: when somebody stops, each foot stays where it stands; one that is more than 8 cm off its place is lifted and set there, one after the other, 0.28 s each. The same after a small turn or a push. Everybody has it, the player too.

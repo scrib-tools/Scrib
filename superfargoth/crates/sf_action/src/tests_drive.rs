@@ -67,7 +67,7 @@ impl Sim {
             grounded: self.grounded,
             vertical_speed: self.v.y,
             planar_speed: Vec2::new(self.v.x, self.v.z).length(),
-            wall: (at(self.wall, self.pos.z) && self.pos.x < 0.5 && !self.grounded).then_some(WallSense { normal: Vec3::X }),
+            wall: (at(self.wall, self.pos.z) && self.pos.x < 0.5 && !self.grounded).then_some(WallSense { normal: Vec3::X, distance: 0.3 }),
             low_ceiling: at(self.beam, self.pos.z),
             ..Sense::default()
         };
@@ -254,7 +254,10 @@ fn a_wall_carries_one_run_and_a_jump_leaves_it() {
     s.run(jump());
     s.sprint(30);
     assert_eq!(s.rule(), "wall.run", "{:?}", s.seen);
+    // Running toward +Z, the wall is at -X: on the right.
+    assert_eq!(s.state.freerun.wall_side(), Some(sf_controller::Side::Right));
     s.until_ground();
+    assert_eq!(s.state.freerun.wall_side(), None);
     assert_eq!(s.seen.iter().filter(|r| *r == "wall.run").count(), 1, "{:?}", s.seen);
 
     s.sprint(30);
