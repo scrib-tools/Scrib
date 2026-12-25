@@ -221,6 +221,9 @@ impl Host for Recorder {
     fn move_object(&mut self, target: &Target, call: crate::MoveCall) -> Option<()> {
         self.stats.then(|| self.log.push(format!("{} {call:?}", who(target))))
     }
+    fn place(&mut self, target: &Target, to: crate::PlaceCall) -> Option<()> {
+        self.stats.then(|| self.log.push(format!("{} {to:?}", who(target))))
+    }
     fn placed(&mut self, target: &Target, read: crate::PlaceRead, axis: crate::ast::Axis) -> Option<f64> {
         self.stats.then(|| self.log.push(format!("{} {read:?} {axis:?}", who(target))))?;
         Some(4.0)
