@@ -375,8 +375,11 @@ smoothing. Earlier reading: [crates](../research/coop/crates-2026-12-17.md), [pr
 ### Owner
 
 the topology and the shared world are the owner's (2026-10-19, above). On 2026-12-25 the owner lifted the parking; the lane's order for the
-night: "started twice on one machine; both walk, see each other move with our clips, one leaves and comes back". How friends find each other, and what
-is seen of somebody who left, is open: a page with options comes before any screen is built. Until then only the command line joins.
+night: "started twice on one machine; both walk, see each other move with our clips, one leaves and comes back". On 2026-12-25, 15:19, the owner
+answered [the page](../../../docs/reviews/sheet-together-2026-12-25.html): "recommended options", so A, A, A:
+1. *Finding each other:* "Join a game" lists the open games on the same network by themselves; friends elsewhere type the host's address, and the game remembers it.
+2. *Leaving:* the character is gone and comes back where it stood; a line says who left. (Built.)
+3. *Names:* only over a friend one looks at, or who is far away.
 
 ### As built
 
@@ -401,6 +404,11 @@ is seen of somebody who left, is open: a page with options comes before any scre
 - *From the wire.* `sound` leaves out commands no machine makes; a `WorldPos` outside the grid is a read error now (it was a panic: any guest could have ended the
   host's game).
 
+- *Open games near by* (`near.rs`). Who looks asks the whole network every `net.near.ask_s` on four fixed ports; an open game listens on the first free one and answers with a
+  `Notice` (host's name, level, version, how many play, port). `NearList` has one line a game, by name, and drops who is silent for `net.near.forget_s`. An answer is never
+  longer than the 512-byte question and carries its number, so a host cannot be used to flood somebody and stray answers are not taken. The layout has a mark of its own: a game of another
+  protocol is still listed, and its refusal says why. Asking, not announcing: the asker needs no fixed port, so two players on one computer both see the list.
+
 **`sf_net_bevy`** (built 2026-12-25; tested with two and three `App`s over 127.0.0.1): `host` / `join` / `leave` on the `World`, a `Session` (alone, hosting,
 joining, joined), `Happened` for what a player should hear of. Every system has a run condition, so alone nothing runs.
 - Before the fixed loop, on `Time<Real>`: the transport and its messages; a guest's corrections. In `Last`: packets out. At `AppExit` and on drop: disconnect.
@@ -413,6 +421,8 @@ joining, joined), `Happened` for what a player should hear of. Every system has 
   game marks its own body `OwnBody`; another entity (a respawn) clears `OwnPath`.
 - The transport lets in more than four, or `Full` would never be heard. An I/O error of the guest's socket is not the end (Windows reports a closed port that way):
   `net.line.silence_s` without a word is. The connect token is made by us: the transport's own one fails when two computers' clocks are five minutes apart.
+- `look_near`, `look_away`, `NearGames`; `HostConfig::near` makes a game answer (`near.rs`). The question goes to 255.255.255.255 and to this machine. Known gaps: a computer in several
+  networks asks only in the one its system picks; a network that keeps its computers apart shows nothing, there one types the address.
 - IPv4 when hosting. Somebody whose program died hears `AlreadyHere` until the host's silence is over.
 
 **`sf_sample`**, feature `net` (not default; `src/net.rs`, `Together`): `--host [port]` (24650), `--join <address>[:port]`, `--name <name>`, level `together` unless another
@@ -420,7 +430,8 @@ is named (its spawns `start`, `start-2` .. are the places of newcomers). Hosting
 would end the connection. A player's key is a random number in `players/` of the user folder, one per name: it finds the place again. `Stage`: the crate's version, each
 mod with a hash of its files in `records/`, `combat/`, `tactics/`, `animation/`, the level's text, all without `\r`; not seen: other code of the same version, `--set`.
 A guest's body on the host has `fight::arm`'s fighter, so that sprinting tires it on both sides. Nobody swings in a session (`Combatant::withheld`): a blow would count on one machine
-only (N4). No pause while in a session; a screen still takes the keys. A generated world cannot be played together yet. Others are capsules, a colour each.
+only (N4). No pause while in a session; a screen still takes the keys. A generated world cannot be played together yet. Others wear the `sample.body`
+records marked `others: true`, in turn and in a colour each (`bodies.rs`); their clips follow `ActionBody` on the host and `Shown` on a guest. Without such a body: a capsule.
 
 **Tunables** (`net.*`, all `Guess`, `sf_net/src/tunables.rs`): send rate, command repeats; view delay, run-on, snap distance, speed-up, settling; host reserve and shortening; own tolerance and patience; the line's silence.
 
@@ -431,6 +442,10 @@ the web pages of Valve and Gaffer On Games could not be opened from the cloud). 
 (`lightyear_interpolation/src/timeline.rs:39`) and runs a guest ahead by half the round trip plus jitter (`lightyear_sync/src/timeline/sync.rs:172`). Netahoy, the closest game code read
 ([prior art](../research/coop/prior-art-2026-12-17.md), 17 December), lets the host's queue absorb the timing instead, repeats 8 commands, keeps 3 ticks
 of delay, a cubic curve and a clock held within 10 %. renetcode 2.0.0 gives a token without a key 300 s and a line 15 s (`renetcode/src/client.rs:98`), and the host compares it with its own clock (`renetcode/src/server.rs:252`): we make the token ourselves. We take the queue for now: hits by tick (N4) will need lightyear's run-ahead.
+
+*Finding, leaving, names* (2026-12-25). Opened: Luanti's `src/client/camera.cpp`, `drawNametags`
+([source](https://github.com/luanti-org/luanti/blob/master/src/client/camera.cpp)): the name's place is projected and drawn as flat text over the picture, skipped behind the camera; no
+limit of distance and no test for walls. **Still owed:** two more opened sources, one shipped game's rules for leaving and names.
 
 ### Reuse check
 

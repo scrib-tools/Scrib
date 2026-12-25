@@ -95,6 +95,36 @@ fn a_hit_fighter_engages_the_player_steers_to_its_standoff_and_lets_go_when_the_
     assert!(w.get::<NpcEngage>(npc).is_none() && w.get::<NpcSteer>(npc).is_none() && w.get::<AiEngaged>(npc).is_none());
 }
 
+/// BG-323: the target it fights falls, still in plain sight: it lets go of the body and does not take the fight up again, and
+/// one that would fight on sight does not begin. Once the target is up again the fight goes on.
+#[test]
+fn nobody_fights_a_target_that_has_fallen() {
+    let mut app = app();
+    let npc = fighter(&mut app, 1);
+    let other = fighter(&mut app, 2);
+    let target = player(&mut app, Vec3::new(0.0, 0.0, 4.0));
+    step(&mut app);
+    hit(&mut app, npc, target);
+    steps(&mut app, 30);
+    assert!(app.world().get::<AiCombat>(npc).is_some(), "it fights");
+
+    app.world_mut().entity_mut(target).insert(sf_combat_bevy::Combatant::new(crate::link_cross_tests::dead()));
+    app.world_mut().entity_mut(other).insert(crate::AiFightsOnSight(PLAYER));
+    hit(&mut app, npc, target);
+    for i in 0..60 {
+        step(&mut app);
+        assert!(i == 0 || app.world().get::<AiCombat>(npc).is_none(), "it fights a body at tick {i}");
+    }
+    let w = app.world();
+    // It may still look at what it noticed there ([`AiWary`]), engaged with nobody.
+    assert!(w.get::<NpcEngage>(npc).is_none_or(|e| e.target.is_none()) && w.get::<AiEngaged>(npc).is_none(), "its body stands down too");
+    assert!(!w.resource::<AiHostilities>().hostile(ActorKey(2), PLAYER), "nobody new turns on a body");
+
+    app.world_mut().entity_mut(target).remove::<sf_combat_bevy::Combatant>();
+    steps(&mut app, 30);
+    assert!(app.world().get::<AiCombat>(npc).is_some(), "the enemy is up again");
+}
+
 /// Combat counts a fighter as a foe from its first target on; the module takes that back once nobody is its enemy.
 #[test]
 fn a_fighter_is_a_foe_until_it_is_hostile_to_nobody() {
