@@ -59,7 +59,8 @@ under it; at the right the name, what it costs, Buy. Left and right walk between
 `level-spellmaking`; demo pages `compose`, `compose question`.
 **Alchemy**: with fewer than two ingredients chosen the line "Brew 1 of 0" is not there; the note says "Choose at least two ingredients.".
 
-**Being checked:** the merge with `claude/ui` of 25 December, 08:25 Bangkok, is not compiled or tested yet; the slice before the merge ran green in its named tests.
+**Ran green on the merge with `claude/ui`, 25 December, 08:30 Bangkok:** tests by name of `sf_ui_screens` (compose, craft, legend, idle, pad, sizes) and `mw_rpg_bevy` (alchemy, spellmaking, Magic),
+clippy `-D warnings` of both, both censuses. Pictures of `compose` and `craft`, quiet: no text cut or overlapping. **Not run:** any scene in the game; the old look's pictures.
 
 **Next.** All screens of this part are built. Only what the next look in the game names; then `claude/after-weather` (its handoff: `docs/briefs/after/weather.md`).
 

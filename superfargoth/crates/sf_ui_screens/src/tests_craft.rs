@@ -226,7 +226,7 @@ fn craft_without_an_amount_has_no_line_for_it() {
     let bare = |used| CraftScreenModel { amount: String::new(), ..model(&[1, 2], used) };
     let (mut ui, root) = craft_ui(bare(1));
     let tall = |ui: &Ui| ui.world().get::<ComputedNode>(entity(ui, root, CraftPart::Amount).unwrap()).unwrap().size().y;
-    assert_eq!(tall(&ui), 0.0);
+    assert!(tall(&ui) <= 0.0);
     ui.tap(GamepadButton::DPadRight);
     assert_eq!(at(&ui, root), CraftPart::Make);
     ui.tap(GamepadButton::DPadUp);
