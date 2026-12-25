@@ -10,6 +10,8 @@ on it, jump again leaves it, crouch just before landing rolls. There are no clip
 **How it works:** `docs/wiki/engine/locomotion-and-action.md`, "Free run"; records in `superfargoth/base/framework/rules/freerun.ron`; spec `parkour.md`.
 Research: done as far as the cloud reaches; the makers' interviews, Epic and EA are blocked there and were not read again (said in the spec).
 
+MERGED: `claude/after-parkour` (25 December, 15:35 Bangkok).
+
 **Next**
 1. PK0: level `parkour-lab` and scene `level-parkour` with the switch on its panel (pattern: `climb-lab`). It comes first: the owner has no scene yet.
 2. Clips: slots `move.slide.start`, `move.slide.loop`, `air.land.roll`, `wall.run` in `bevyrrowind/base/animation/sources.ron` (UAL2 `Slide_*`, `WallRun_L/R_Loop`, UAL1 `Roll`).
