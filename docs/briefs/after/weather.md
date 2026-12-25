@@ -1,4 +1,8 @@
-# After V1, the weather map: state (2026-12-25, morning, Bangkok)
+# After V1, the weather map: state (2026-12-25, noon, Bangkok)
+
+**For the owner, to try:** `scene level-weather-lab`, panel (Insert): "Let one stand here for four hours" brings a storm over you, "Go to when the next one comes"
+waits for one that drifts by. Look for: it is seen coming, passes, goes, and the ground is wet where it went. Switches: `weather.moving` (the weather travels),
+`weather.map.enabled` (the map, lower left). Both off in the game.
 
 Branch `claude/after-weather`. Order: `climb.md` on `claude/orders`. CI never ran here. `main` 01880ee3e and later (batch 18) is merged in.
 
@@ -14,6 +18,10 @@ Lower left: the world from above with towns and the player's mark, now or `weath
 you, what comes next within `weather.map.next_h`. Closed: no system runs. Open: one picture a second while the clock goes on. Added beside the weather
 in `mw_exterior_bevy/src/exterior.rs`; the towns come from `WeatherSetup::towns`. Tests: 6 in the crate (it opens, closes, costs nothing closed;
 hours ahead equal what comes; the next weather it names arrives).
+
+**New at noon: a talk brings a storm.** A line in a rule file: `effects: [Weather(kind: "mw_weather/patch_thunderstorm", radius_m: 1500, minutes: 240, grow_minutes: 30)]`, over the
+player; `WeatherEnds("mw_weather/patch_thunderstorm")` lets it go. Console: `weather.park mw_weather/patch_rain 4`, `weather.let_go mw_weather/patch_rain`. Seen only while
+`weather.moving` is on. No talk of the game uses it yet; the sample refuses the effect. Code: `sf_weather_bevy/src/request.rs`, `mw_exterior_bevy/src/weather_effects.rs`.
 
 **The test level** `weather-lab` (WE-27): a plate with towers and climates of its own (`levels/weather-lab.climates.ron`). Panel: the switch, a button per
 kind of patch that jumps to the next one, speed of the day, the map and its hours ahead. One more level, climate or kind: a text file.
@@ -35,16 +43,11 @@ for four hours" (a parked patch, `WeatherState::park`), and a called strike take
 
 **Next:**
 1. The laptop starts `level-weather-lab` once and reads the log (visual-checks WE-27).
-2. **A quest parks a patch** (code read on the 25th, nothing built). Not through Luau: parked by the owner. Plan:
-   - `sf_weather_bevy`: a message `WeatherRequest` (`Park { kind, at: Option<[f64; 2]>, radius_m, hours, grow_hours }`, `LetGo { kind }`), applied by the plugin to
-     `WorldWeather` at the game clock; no place = over the camera; an unknown kind is a warning. The lab's button (`level/weather_lab.rs` `park`) sends it too.
-   - a console command `weather.park` / `weather.let_go` that sends it (pattern: `surface.rs` `register_console`).
-   - `sf_rpg/src/rules/rule.rs` `DialogueEffect::Weather { .. }`: a line of a rule file does it. `DialogueEffect` is `Eq`: whole numbers (meters, minutes). The game
-     applies it in `mw_rpg_bevy/src/dialogue/checks.rs` `apply_dialogue_effects`: it is no result script's op, so keep it for a system that writes the message.
-     The sample refuses effects it does not know (`sf_sample/src/talk.rs`), nothing to do there. Test under a made-up name.
+2. **What people say follows the weather**: a fact `world.weather` for rule files. The key is known (`sf_rpg/src/rules/facts.rs`), nobody answers it (looked at on the
+   25th, nothing built). It has to be the weather over the player, patches included (`WorldWeatherMap::under_patches`), not the region's own.
 3. `live_weather` (status, `mw_environment_bevy/src/weather.rs`) reports the region's own draw, not a patch over the camera; its caller sits in `live_ab.rs`,
    which `after-dev-panel` moves: after that. `mw_weather::script::current_weather` the same; nothing in the game calls it yet.
-4. From 16:00 on the 25th: merge `main` with the interface pass in it. Conflict known so far: `bevyrrowind/docs/visual-checks.md` (against `claude/ui`).
+4. CI, `cargo deny` and `cargo hakari` never ran here; `sf_weather_bevy` now names `bevy_log`: run `cargo hakari generate --diff` once.
 
 **Lines for later.** CHANGELOG: 2026-12-24 weather that travels: one main weather for a world; rain, storms and fog drift over it, with their own
 lightning and wet ground; a page and a panel in the game show it (`bevyrrowind weather map`, `weather.map.enabled`); off in the game. DECISIONS (decided by
