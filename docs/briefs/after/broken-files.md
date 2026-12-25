@@ -17,13 +17,8 @@ meshes, `sf_model` glTF, `sf_anim` glTF and BVH.
 - `sf_texture` cap and rewrap, KTX2 and DDS; `sf_texture_bevy` `read_for_stream`. Repaired: sizes, level counts and block sizes from the file
   that overflowed or were reserved unseen (`level_cap.rs`, `ktx2_out.rs`, `rewrap.rs`, `check_descriptor`).
 
-**Which readers a mod's file reaches** (slice 2; slice 1's are not traced yet):
-
-| Reader | Way |
-|---|---|
-| Bink | `mw_exterior_bevy/src/intro.rs:204` and `menu_backdrop.rs:143` (VFS), `sf_video_bevy/src/lib.rs:533` |
-| KTX2 cap | `sf_texture_bevy/src/lib.rs` `load`, plugin at `mw_exterior_bevy/src/exterior.rs:484`; `mw_bake/src/cook.rs:564` |
-| DDS, KTX2 blocks | `mw_bake/src/cook.rs:540`, `:598` (rewrap), `mw_bake/src/textures.rs:97` (decode) |
+**The way of a mod's file** (slice 2): Bink `mw_exterior_bevy/src/intro.rs:204`, `menu_backdrop.rs:143`, `sf_video_bevy/src/lib.rs:533`; KTX2 and DDS
+`sf_texture_bevy/src/lib.rs` `load`, `mw_bake/src/cook.rs:540`, `:564`, `:598`, `mw_bake/src/textures.rs:97`. Slice 4: `mw_fx_bevy/src/human.rs:45`.
 
 **Covered, slice 3** (points 3, 4 and most of 5):
 - `sf_mods` archives (`archive.rs`, zip and 7z): no crash, no large memory, nothing written outside the folder; nothing to repair. A mod
@@ -34,13 +29,16 @@ meshes, `sf_model` glTF, `sf_anim` glTF and BVH.
 - `sf_worldgen` world recipe, geology, cover, materials, bridges, species. Repaired: `nan` and `inf` passed the checks of all but the
   species file (`recipe.rs` `numbers_toml`); a world of absurd size overflowed its count of samples (`world/recipe.rs` `dims`).
 
+**Covered, slice 4** (`sf_human/src/tests_damage.rs`; each copy is read, then used: a person made, dressed, drawn, put on a skeleton):
+the cooked model, its fitted sliders, the files for looks (`human.ron`), parts, joints and wardrobe, the records of measures, sliders, ready people, races, and face marks.
+Repaired: a wardrobe could ask for billions of `rounds` or `lifts` and never end (256 each at most, `fit/wardrobe.rs`); `inf` and `NaN` passed
+in a garment's colour, in the distances of `hands_together`, in a race's skin (`numbers.rs`), in a model's picture places and twist shares (`model.rs` `check`).
+
 **Not begun, in this order:**
-1. `sf_human`: `tests.rs:142` already cuts and flips the cooked file; `sf_damage` is not in its manifest and its text files
-   (`parts.rs`, `look.rs`, `fit/wardrobe.rs`, `races`, `faces`) are not tested.
-2. `sf_model`'s 64 MB (three files used 25 MB, reason unknown); the long run of `sf_records` to its end; the table above for slice 1.
-3. `sf_worldgen`: the baked files of a world (`layers.rs`, `water.rs`, `dem.rs`, `guide.rs` and others) are not tested.
-4. After any new change of a manifest, `cargo hakari` and `cargo deny` again: slice 3 changed none.
-Then `mw_*` (first `mw_bake/src/textures.rs` `decode_dds`, `decode_ktx2`: the uncompressed ones) and the other Bevy loaders.
+1. `sf_model`'s 64 MB (three files used 25 MB, reason unknown); the long run of `sf_records` to its end; the table above for slice 1.
+2. `sf_worldgen`: the baked files of a world (`layers.rs`, `water.rs`, `dem.rs`, `guide.rs` and others) are not tested.
+3. The converter of `sf_human` (`convert/`) and its solvers for old bodies and heads: tools, never run in the game.
+Then `mw_*` (first `mw_bake/src/textures.rs` `decode_dds`, `decode_ktx2`: the uncompressed ones; read on the 25th, no fault seen, no test yet) and the other Bevy loaders.
 
 **Read, not repaired:** a video that fails while it plays is named by its entity, not its file (`sf_video_bevy/src/lib.rs:404`, `:437`);
 the intro logs the path the line before.
@@ -48,9 +46,9 @@ the intro logs the path the line before.
 **This box:** the tests of `sf_texture` and `sf_texture_bevy` do not link without the C++ library (`intel_tex_2`):
 `cargo rustc -p sf_texture --lib --profile test -- -C link-arg=-lstdc++`, then start the program in `target/debug/deps`.
 
-**Tested, slice 3 (25 December, 17:50 Bangkok, Linux):** clippy of `sf_mods`, `sf_level`, `sf_fx`, `sf_worldgen` with all targets; all their
-tests except the measurements. One fails, BG-399 (`field_stones_without_a_prior_are_todays`, Linux only, known, `main` too). The long runs
-of slice 3's readers passed to their end (20,000 to 50,000 copies each).
-No `mw_*` crate was changed or run. CI never ran; no real mod archive was tried.
+**Tested, slice 4 (25 December, 19:00 Bangkok, Linux):** clippy of `sf_human` with all targets; all its tests; the long runs of its readers to
+their end (3,000 to 20,000 copies each) and those of `sf_human_bevy`. Earlier slices: their crates' tests and clippy; BG-399 fails on Linux, known.
+`cargo hakari` and `cargo deny` are not on this box: slice 4 adds only `sf_damage` as a dev-dependency, both crates are in hakari's `final-excludes`.
+No `mw_*` crate was compiled or run. CI never ran on this branch; no real mod archive and no real `.sfhuman` was tried.
 
-MERGED: `claude/after-broken-files` (slices 1 to 3).
+MERGED: `claude/after-broken-files` (slices 1 to 4).
