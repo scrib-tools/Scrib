@@ -19,7 +19,7 @@ lock-free index. `Vfs::read` `:195`, `resolve_preferring` `:210`. Changed layers
 (`apply_record_file`, `file.rs`; `register_serde`, or `register` then `add_serde_codec`), patched by field path (`PatchOp`, `patch.rs:14`), so the conflict report separates real
 conflicts from disjoint-field merges (`report.rs`).
 
-**Mods.** `ContentAdapter` (`sf_mods/src/adapter.rs:19`) synthesizes manifests and record loaders for legacy formats.
+**Mods.** `ContentAdapter` (`sf_mods/src/adapter.rs:19`) synthesizes manifests and record loaders for legacy formats. Downloads: `add_mods` (`sf_mods/src/list.rs`) takes a folder, zip or 7z; a part of one is a mod with `choice`, off until switched on; `IssueKind::NotUsed` says what does nothing here (`mod-install.md`).
 `ModRepository::scan`, `Profile`, `resolve_load_order` (`order.rs:37`, keeps profile order where constraints allow), then
 `load_profile` (`load.rs:179`) mounts the VFS, applies records and returns `LoadedProfile` with a `ModReport`. Manifest:
 `ModManifest` (`manifest.rs:53`). Host-side game wiring: `mw_boot_bevy/src/mods.rs`, hot reload `hot_reload.rs`.

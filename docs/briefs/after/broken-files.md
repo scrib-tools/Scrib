@@ -27,7 +27,8 @@ meshes, `sf_model` glTF, `sf_anim` glTF and BVH.
 | DDS, KTX2 blocks | `mw_bake/src/cook.rs:540`, `:598` (rewrap), `mw_bake/src/textures.rs:97` (decode) |
 
 **Not begun, in this order:**
-3. `sf_mods/src/load.rs`: a mod folder with one broken file of each kind; the load names it, the rest loads. Fixtures to copy:
+3. New since: `sf_mods/src/archive.rs` unpacks a mod's archive (lane `mods`); damaged and boastful archives are not tested here.
+   `sf_mods/src/load.rs`: a mod folder with one broken file of each kind; the load names it, the rest loads. Fixtures to copy:
    `tests_records.rs` (`Pack`, `write_mod`). `repo.rs` `add_folder` and `record_step` report per file already, untested with damage.
 4. `sf_level/src/scatter.rs:96`: `per_ha` has no upper limit. Who plants: `mw_exterior_bevy/src/level/scatter.rs:32`
    (`SyntheticForest`, times the most of `DENSITY_SCALE`). The densest level in the repo is `forest-lab.ron`, 220.

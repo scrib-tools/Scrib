@@ -26,9 +26,13 @@
       "ui/themes/quiet/hud.css",
     ],
   )),
-  // The game's look: `quiet` in Morrowind's colours and frames (bevyrrowind/docs/specs/ui-golden.md). `frames.css` is made at start from the data's pictures.
+  // The game's look: `quiet` in Morrowind's colours and frames (bevyrrowind/docs/specs/ui-golden.md). The last sheet is
+  // the frame set in use, made at start from its pieces.
   define(kind: "ui.theme", id: "golden", value: (
     name: "theme-golden", stylesheet: "ui/themes/golden/theme.css", based_on: "quiet", shows_focus: true, styles_loading: true,
-    sheets: ["ui/themes/golden/frames.css"],
+    sheets: ["ui/themes/golden/frames/{frames}.css"],
   )),
+  // A frame set (`ui.frames`, ui-golden.md "Frame sets"): a folder with pieces under the original's names. One more is a folder and a record, here or in a mod.
+  // The highest `prefer` is the default. `strip: true`: the chosen line is the set's `menu_head_block` with its `_middle`, else plain gold.
+  define(kind: "ui.frames", id: "original", value: (name: "frames-original", folder: "textures")),
 ]
