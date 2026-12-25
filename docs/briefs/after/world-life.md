@@ -12,7 +12,8 @@ Look for: do they wander, drink, flee and calm down like animals; does the dark 
 - One more herd, kind or level with animals needs: a file.
 
 ## What ran
-RAN_HERE
+On Linux, on the merge with `claude/after`: all tests of `sf_wildlife` (7) and `sf_wildlife_bevy` (5); `mw_exterior_bevy` `level::wildlife` (4: herds drink, hunt, flee, stay out of the pond; the player drives a herd away; panel and scene bind), `level::tests`, `level::kit`;
+clippy of these, `mw_devtools_bevy` and the game's binary; content, tunables, catalog and wiki checks. **Not run:** the scene in a window, hakari, `cargo deny`, CI.
 
 ## What it does not do
 - A hunter runs up to its prey and stops: no bite, no damage, no death. Animals pass through trees, each other and the player (no body in the physics). No swimming, no fliers, no sounds, no models.
