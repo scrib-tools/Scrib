@@ -70,10 +70,10 @@ pub struct HairLook {
 pub enum LooksError {
     #[error(transparent)]
     Missing(#[from] std::io::Error),
-    #[error("framework/human/looks.ron: {0}")]
-    Text(#[from] ron::error::SpannedError),
-    #[error("framework/human/looks.ron: {name:?}: {what} is out of its range")]
-    Number { name: String, what: &'static str },
+    #[error("{file}: {error}")]
+    Text { file: &'static str, error: ron::error::SpannedError },
+    #[error("{file}: {name:?}: {what} is out of its range")]
+    Number { file: &'static str, name: String, what: &'static str },
 }
 
 /// Looks by name.
@@ -85,13 +85,7 @@ impl Looks {
     pub const PATH: &str = "framework/human/looks.ron";
 
     pub fn parse(text: &str) -> Result<Self, LooksError> {
-        let looks: BTreeMap<String, BodyLook> = ron::from_str(text)?;
-        for (name, look) in &looks {
-            if let Some(what) = look.fault() {
-                return Err(LooksError::Number { name: name.clone(), what });
-            }
-        }
-        Ok(Self(looks))
+        named(Self::PATH, text, BodyLook::fault).map(Self)
     }
 
     /// The framework's own file from disk. A game reads [`Self::PATH`] through its VFS, where a mod's wins.
@@ -100,7 +94,81 @@ impl Looks {
     }
 }
 
+/// How strongly skin and eyes answer, for all looks at once: times a look's own numbers.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Style {
+    pub scatter: f32,
+    pub through: f32,
+    /// Of the second shine's share.
+    pub oil: f32,
+    /// Brightness of the iris.
+    pub iris: f32,
+}
+
+impl Default for Style {
+    /// The looks as they are.
+    fn default() -> Self {
+        Self { scatter: 1.0, through: 1.0, oil: 1.0, iris: 1.0 } // tunables: const (times one: no change)
+    }
+}
+
+/// Styles by name.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Styles(pub BTreeMap<String, Style>);
+
+impl Styles {
+    /// In the VFS and in [`sf_base::FRAMEWORK`].
+    pub const PATH: &str = "framework/human/look_styles.ron";
+
+    pub fn parse(text: &str) -> Result<Self, LooksError> {
+        named(Self::PATH, text, Style::fault).map(Self)
+    }
+
+    /// The framework's own file from disk, as [`Looks::framework`].
+    pub fn framework() -> Result<Self, LooksError> {
+        Self::parse(&sf_base::FRAMEWORK.read(Self::PATH)?)
+    }
+}
+
+impl Style {
+    fn fault(&self) -> Option<&'static str> {
+        let checks = [("scatter", self.scatter), ("through", self.through), ("oil", self.oil), ("iris", self.iris)];
+        // The table of light is made for the scatter, which must be some.
+        checks.into_iter().find(|&(what, v)| !(v.is_finite() && (v > 0.0 || v == 0.0 && what != "scatter"))).map(|(what, _)| what)
+    }
+}
+
+/// A file of rows by name, each of which `fault` finds nothing wrong with.
+fn named<T: for<'de> Deserialize<'de>>(file: &'static str, text: &str, fault: impl Fn(&T) -> Option<&'static str>) -> Result<BTreeMap<String, T>, LooksError> {
+    let rows: BTreeMap<String, T> = ron::from_str(text).map_err(|error| LooksError::Text { file, error })?;
+    match rows.iter().find_map(|(name, row)| fault(row).map(|what| (name.clone(), what))) {
+        Some((name, what)) => Err(LooksError::Number { file, name, what }),
+        None => Ok(rows),
+    }
+}
+
 impl BodyLook {
+    /// This look in a style; shares and colours end at 1. Hair is the same in all.
+    #[must_use]
+    pub fn styled(mut self, style: &Style) -> Self {
+        match &mut self {
+            Self::Skin(s) => {
+                s.scatter *= style.scatter;
+                s.through.1 = (s.through.1 * style.through).min(1.0);
+                s.oil.1 = (s.oil.1 * style.oil).min(1.0);
+            }
+            Self::Eye(e) => {
+                // One factor for all three, so that the colour stays what it is.
+                let most = e.iris.into_iter().fold(0.0, f32::max);
+                let times = if most > 0.0 { style.iris.min(1.0 / most) } else { 1.0 };
+                e.iris = e.iris.map(|c| (c * times).min(1.0));
+            }
+            Self::Hair(_) => {}
+        }
+        self
+    }
+
     /// The first value the shader cannot use.
     fn fault(&self) -> Option<&'static str> {
         let share = |v: f32| (0.0..=1.0).contains(&v);

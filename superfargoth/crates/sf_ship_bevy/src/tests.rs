@@ -13,12 +13,12 @@ use sf_world_bevy::ActiveWorldspace;
 
 use super::*;
 
-fn ws() -> WorldspaceId {
+pub(crate) fn ws() -> WorldspaceId {
     WorldspaceId::new("made-up")
 }
 
 /// 4 m wide, 12 m long, 2.5 m high, open above, half as heavy as the water it can displace.
-fn barge() -> ShipDef {
+pub(crate) fn barge() -> ShipDef {
     let part = |size: [f32; 3], at: [f32; 3]| Part { size: size.into(), at: at.into() };
     ShipDef {
         mass_kg: 60_000.0,
@@ -36,10 +36,11 @@ fn barge() -> ShipDef {
         forgiving: 0.0,
         rudder: Some(Rudder { at: Vec3::new(0.0, 0.5, 6.0), area_m2: 8.0, swing_deg: 35.0 }),
         anchor: Some(Anchor { at: Vec3::new(0.0, 1.0, -6.0), chain_m: 40.0, slack_m: 4.0, holds_n: 200_000.0 }),
+        stations: Vec::new(),
     }
 }
 
-fn afloat(def: &ShipDef, height: f32, rotation: Quat) -> (App, Entity) {
+pub(crate) fn afloat(def: &ShipDef, height: f32, rotation: Quat) -> (App, Entity) {
     let mut world = WaterWorld::new();
     let lake = WaterBody { id: RecordId::new("lake"), worldspace: ws(), kind: WaterKind::Lake, shape: WaterShape::Bounds, level: 0.0, priority: 0, optics: None, waves: WaveTerms::FLAT, flow: None };
     world.insert(ws(), WorldspaceWater::new(vec![lake]));
@@ -56,11 +57,11 @@ fn afloat(def: &ShipDef, height: f32, rotation: Quat) -> (App, Entity) {
     (app, ship)
 }
 
-fn run(app: &mut App, seconds: u32) {
+pub(crate) fn run(app: &mut App, seconds: u32) {
     (0..seconds * 60).for_each(|_| app.update());
 }
 
-fn pose(app: &App, ship: Entity) -> WorldTransform {
+pub(crate) fn pose(app: &App, ship: Entity) -> WorldTransform {
     let body = app.world().get::<PhysicsBody>(ship).expect("its body");
     app.world().resource::<Physics>().world(&ws()).and_then(|w| w.pose(body.id)).expect("a pose")
 }

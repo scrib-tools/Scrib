@@ -296,7 +296,7 @@ fn a_last_step_that_goes_backwards_is_refused() {
 fn an_optional_part_that_goes_nowhere_drops() {
     let skeleton = biped();
     let mut src = source(&skeleton);
-    let still = ClipRules { root_motion: sf_anim::RootMotionRules { extract: false, ..Default::default() }, ..part((0.0, PART), DistanceCurve::Start) };
+    let still = ClipRules { root_motion: RootMotionRules { extract: false, ..Default::default() }, ..part((0.0, PART), DistanceCurve::Start) };
     src.clips.insert("still".into(), clip(&skeleton, "still", 1.0 + 2.0 * PART, trot_in_place, still));
     let ron = |optional: &str| {
         format!(

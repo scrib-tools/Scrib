@@ -146,8 +146,8 @@ the streamed view: Shift+J mover gizmos, K foot placement on/off. `--off walkers
 ### LOOKS-1: Skin, eyes and hair react to light (human-looks, 2026-12-25)
 - Kind: test scene. Run: `bevyrrowind scene level-looks` (a dark room, camera `all`; the scene turns `character.looks.enabled` and
   `character.looks.full` on, both stay off in the game). Balls of skin as round as a head, a fist and a finger, an ear, eyes large and true to size, hair.
-- Do: Insert: the switch on / off; Fine detail on / off; Go to camera; Lamp goes round (off: it stands).
+- Do: Insert: the switch on / off; Fine detail on / off; Skin natural / painted; Go to camera; Lamp goes round (off: it stands).
 - Questions: (1) Does the skin look alive with the switch on, like paint with it off? (2) Do the eyes look wet and deep, also from the side?
-  (3) Does the light on the hair run in bands across the strands? (4) Is anything too strong: too red, too shiny, too bright?
+  (3) Does the light on the hair run in bands across the strands? (4) Is anything too strong, also with Skin set to painted: too red, too shiny, like wax?
 - Log: `level: 12 body parts`, no `no look` warning, no shader error. Cost: console, camera still: `ab character.looks.enabled false,true`.
 - Reachable (headless): `mw_exterior_bevy` `level/body_parts_tests.rs`. Not proven: the look, a real card. Status: awaiting owner.
