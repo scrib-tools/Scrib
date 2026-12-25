@@ -86,7 +86,7 @@ pub struct TradeRow {
     pub stack: StackId,
     /// Pieces not staged yet (the count the grid shows).
     pub available: u32,
-    /// The host's quote for the whole stack (the price column); `None` = not traded.
+    /// The host's quote for what the deal leaves of the stack (the price column); `None` = not traded.
     pub price: Option<i64>,
     /// Why it is greyed; `None` = it can be staged.
     pub blocked: Option<RowBlock>,
@@ -221,7 +221,7 @@ pub enum TradeNav {
 pub struct TradeView {
     session: SessionId,
     panes: [InventoryView; 2],
-    /// The host's whole-stack quotes per pane (`pane_prices`); missing = not priced yet.
+    /// The host's quotes per pane, of what the deal leaves of each stack (`pane_prices`); missing = not priced yet.
     prices: [BTreeMap<StackId, Option<i64>>; 2],
     currency: RecordId,
     haggle: bool,
@@ -362,7 +362,7 @@ impl TradeView {
         self.prices[pane.index()] = prices.into_iter().collect();
     }
 
-    /// The host's quote for a whole stack; `None` = not traded (or not priced yet).
+    /// The host's quote for what the deal leaves of a stack, all of it when nothing is left; `None` = not traded (or not priced yet).
     pub fn price(&self, pane: TradePane, stack: StackId) -> Option<i64> {
         self.prices[pane.index()].get(&stack).copied().flatten()
     }

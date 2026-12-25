@@ -111,6 +111,23 @@ fn by_mouse_and_keys_the_line_leaves_select_out_and_a_click_is_the_key() {
     assert!(!ui.world().resource::<ScreenStackRes>().0.is_open("lockpick"));
 }
 
+/// Options and Key bindings have no Back button: the line of keys is the mouse's way out.
+#[test]
+fn a_click_on_the_line_leaves_options_and_key_bindings() {
+    for name in ["options", "key bindings"] {
+        let mut ui = legend_ui(Device::Kbm);
+        (STOCK.iter().find(|s| s.0 == name).unwrap().2)(&mut ui);
+        let line = line(&mut ui);
+        assert!(line.contains(&"EscBack".to_owned()), "{name}: {line:?}");
+        let back = ui.world_mut().query::<(Entity, &LegendKey)>().iter(ui.world()).find(|(_, key)| key.0 == UiAction::Back).unwrap().0;
+        let (pointer, hit) = pointer_hit(&mut ui);
+        let button = PointerButton::Primary;
+        ui.world_mut().trigger(PointerClick { entity: back, pointer, hit, button, duration: Duration::ZERO, count: 1 });
+        ui.frames(2);
+        assert!(ui.world().resource::<ScreenStackRes>().0.input_target().is_none(), "{name}: closed as by Esc");
+    }
+}
+
 #[test]
 fn the_carry_views_verbs_stand_in_the_line() {
     let mut ui = legend_ui(Device::Gamepad);

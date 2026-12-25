@@ -30,7 +30,8 @@ fn lines(ui: &Ui, root: Entity) -> Vec<String> {
         Some(name) => format!("- {}", ui.text_of(*name)),
         None => ui.text_of(e),
     };
-    ui.world().get::<Children>(list).unwrap().iter().map(line).collect()
+    let kept = |e: &Entity| ui.world().get::<scroll_mark::ScrollMark>(*e).is_none();
+    ui.world().get::<Children>(list).unwrap().iter().filter(kept).map(line).collect()
 }
 
 /// The groups stand in the record's order with the rows in its order, an action of any context in any group; a name without an action and
@@ -153,6 +154,11 @@ fn whole(ui: &Ui, inner: Entity, outer: Entity) -> bool {
     top >= from - 1.0 && bottom <= to + 1.0
 }
 
+/// The first thing in `list` that is not its scroll mark.
+fn heading(ui: &Ui, list: Entity) -> Entity {
+    ui.world().get::<Children>(list).unwrap().iter().find(|e| ui.world().get::<scroll_mark::ScrollMark>(*e).is_none()).unwrap()
+}
+
 /// On the smallest window every row one steps to stands whole in the list, down to the last and up again to the first.
 #[test]
 fn every_focused_row_is_whole_on_the_smallest_window() {
@@ -177,7 +183,7 @@ fn every_focused_row_is_whole_on_the_smallest_window() {
             ui.frames(3);
         }
     }
-    let heading = ui.world().get::<Children>(list).unwrap()[0];
+    let heading = heading(&ui, list);
     assert!(whole(&ui, heading, list), "the first heading comes back");
 }
 
@@ -207,6 +213,6 @@ fn every_focused_option_is_whole_on_the_smallest_window() {
             assert!(whole(&ui, rows[i], list), "down {down}: {}", keys[i]);
         }
     }
-    let heading = ui.world().get::<Children>(list).unwrap()[0];
+    let heading = heading(&ui, list);
     assert!(whole(&ui, heading, list), "the first heading comes back");
 }

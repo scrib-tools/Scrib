@@ -338,3 +338,49 @@ fn keybinds_fill_the_screen_and_its_rows_scroll() {
     );
     assert!(ui.world().get::<bevy_ui_widgets::ScrollArea>(rows).is_some());
 }
+
+/// Where the mark of the list `list` begins and how long it is, percent; `None` while there is none to see.
+fn mark_of(ui: &mut Ui, root: Entity, list: &str) -> Option<(f32, f32)> {
+    ui.frames(4);
+    let list = with_class(ui, root, list)[0];
+    let marks: Vec<Entity> = ui.world().get::<Children>(list).unwrap().iter().filter(|e| ui.world().get::<scroll_mark::ScrollMark>(*e).is_some()).collect();
+    assert!(marks.len() < 2, "{} marks", marks.len());
+    let mark = *marks.first()?;
+    let node = ui.world().get::<Node>(mark).unwrap();
+    let (Val::Percent(top), Val::Percent(height)) = (node.top, node.height) else { return None };
+    (node.display == Display::Flex).then_some((top, height))
+}
+
+#[test]
+fn a_long_page_of_options_shows_that_there_is_more() {
+    let mut model = OptionsModel::from_settings(&demo::registry(), None, Some(&localizer()));
+    let long = model.pages.iter().position(|p| p.id == "display").unwrap();
+    let row = model.pages[long].rows[0].clone();
+    model.pages[long].rows.extend((0..60).map(|i| OptionRow { key: format!("demo.filler{i}"), ..row.clone() }));
+    let (mut ui, root) = open_options_with(model);
+    // The mark outlives every change of page, there and back.
+    for _ in 0..2 {
+        show_options_page(&mut ui, root, "gameplay");
+        assert_eq!(mark_of(&mut ui, root, "sf-options-rows"), None, "a short page fits");
+        show_options_page(&mut ui, root, "display");
+        let (top, height) = mark_of(&mut ui, root, "sf-options-rows").expect("a long page goes on");
+        assert!(top == 0.0 && height < 60.0, "{top} {height}");
+    }
+    let list = with_class(&ui, root, "sf-options-rows")[0];
+    ui.world_mut().get_mut::<ScrollPosition>(list).unwrap().y = 200.0;
+    assert!(mark_of(&mut ui, root, "sf-options-rows").unwrap().0 > 1.0, "it goes along");
+}
+
+#[test]
+fn a_long_list_of_keys_shows_that_there_is_more() {
+    let mut ui = Ui::new();
+    {
+        let mut keymap = ui.world_mut().resource_mut::<UiKeymap>();
+        for i in 0..60 {
+            let _ = keymap.0.register(sf_ui::ActionDef::button("filler", &format!("a{i}"), []));
+        }
+    }
+    let root = ui.open("keybinds", KeybindsScreen::new(None));
+    let (top, height) = mark_of(&mut ui, root, "sf-keybinds-rows").expect("the list goes on");
+    assert!(top == 0.0 && height < 60.0, "{top} {height}");
+}
