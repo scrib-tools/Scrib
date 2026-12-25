@@ -116,7 +116,8 @@ fn nobody_fights_a_target_that_has_fallen() {
         assert!(i == 0 || app.world().get::<AiCombat>(npc).is_none(), "it fights a body at tick {i}");
     }
     let w = app.world();
-    assert!(w.get::<NpcEngage>(npc).is_none() && w.get::<NpcSteer>(npc).is_none(), "its body stands down too");
+    // It may still look at what it noticed there ([`AiWary`]), engaged with nobody.
+    assert!(w.get::<NpcEngage>(npc).is_none_or(|e| e.target.is_none()) && w.get::<AiEngaged>(npc).is_none(), "its body stands down too");
     assert!(!w.resource::<AiHostilities>().hostile(ActorKey(2), PLAYER), "nobody new turns on a body");
 
     app.world_mut().entity_mut(target).remove::<sf_combat_bevy::Combatant>();

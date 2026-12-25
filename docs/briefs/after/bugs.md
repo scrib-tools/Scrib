@@ -2,11 +2,13 @@
 
 Repairs only: no switch, no scene. One commit per bug, each with a test that fails on the old code.
 
-## Written, NOT compiled or tested yet (the first build was still running)
+## Done
 - BG-337: people outdoors had the wrong place name, so lines meant for one town could be missing or said elsewhere.
-- BG-323: enemies went on fighting a player who had fallen.
+- BG-323: enemies went on fighting a player who had fallen. The engine's rule now (`sf_ai_bevy::combat::Fallen`), for any game.
 
-## Next, looked up already (start here, do not read again)
+Both new tests failed on the old code. Seven other tests of `mw_rpg_bevy` were red before this lane began: BG-585.
+
+## Next, looked up already
 - **BG-509** (a reward could come twice), cause confirmed in code: `LocalScripts::sync` (`mw_rpg_bevy/src/dialogue/local_scripts.rs`)
   picks instances from the records and the region only; `take_placement` (`inventory.rs`) marks the thing removed in `WorldOverlay`,
   and nobody drops its instance. Wanted: whoever is removed (`PlacementOverlay::is_removed`, not `is_disabled`: hidden ones run on)
@@ -17,9 +19,7 @@ Repairs only: no switch, no scene. One commit per bug, each with a test that fai
 - **BG-504 / BG-458**: levelled lists are sold already (`dialogue/shop_stock.rs`); left are owned chests and shelf wares. The seam
   is `MwTradeHost::owned_stock` (`mw_rpg/src/barter.rs`), which the game never fills.
 - **BG-476 / BG-463** (two people told to fight): `StartCombat` reaches `mw_walkers_bevy::script_fights`; look there first.
-- Found on the way, not checked further: `post.rs`, `mannerism.rs`, `greeting.rs` and `head_track.rs` of `mw_walkers_bevy` ask for
-  `physics::Dead` on the player, but the player's death sets another type (`sf_death_bevy::Dead`), so people may still greet and
-  watch a dead player. The crate does not depend on `sf_death_bevy`.
+- BG-586 (a dead player is still greeted): found on the way. `mw_walkers_bevy` does not depend on `sf_death_bevy`.
 - Then the lines without "repaired" or "fixed" in the sections Interaction, RPG, NPC AI, UI. Many others there are done and only
   wait to be moved to the archive.
 
