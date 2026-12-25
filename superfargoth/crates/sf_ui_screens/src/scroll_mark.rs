@@ -139,7 +139,8 @@ pub(crate) fn sync(
         let (shown, scrolled) = (node.size().y, node.scroll_position.y);
         let top = at.translation.y - shown / 2.0;
         let ends = parts.iter_many(children).flatten().filter(|(part, _)| part.size().y > 0.0).map(|(part, at)| at.translation.y + part.size().y / 2.0);
-        let whole = ends.fold(top, f32::max) - top + scrolled + node.padding().max_inset.y;
+        // Scrolled past all of it, its parts end above its top: it comes back in one step, not a screen a frame.
+        let whole = ends.reduce(f32::max).unwrap_or(top) - top + scrolled + node.padding().max_inset.y;
         // Only what is really scrolled: a place asked for this frame is not laid out yet.
         let last = (whole - shown).max(0.0);
         if shown > 0.0

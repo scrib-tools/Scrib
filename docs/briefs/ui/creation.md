@@ -137,3 +137,7 @@ clippy of `sf_ui_screens` and `mw_rpg_bevy`, content and tunables censuses. Next
 Open, for others:
 - Not this lane's file: `bevyrrowind/docs/specs/chargen-classic.md` (row 3 "Ten questions", "a question has a Back ... to the class menu, which forgets the answers") is out of date:
   Back opens the question before, and only in the first leaves.
+
+**2026-12-25, 09:10: a list with long names no longer ends in half a line** (`creation options`, from the pictures). The groups of facts beside each other counted as one tall line, which may be cut; now their
+lines count (`scroll_mark.rs` `gives_its_lines`, `whole`), for every list of the kit. Found on the way, older: a list sent far past its end showed nothing for up to 20 frames and came back a screen a
+frame; now in one step. `a_list_at_rest_shows_whole_lines_only` runs with long names too. `creation window lists` is off `KNOWN` already.
