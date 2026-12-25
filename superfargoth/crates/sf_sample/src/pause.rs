@@ -18,9 +18,14 @@ pub(crate) fn add(app: &mut App) {
 }
 
 /// The screens' records say whether the game waits for them (`pause`); without a game, all of it does.
-fn wait(stack: Res<ScreenStackRes>, phase: Res<State<AppPhase>>, tools: OpenTools, mut game: Standstill, mut player: Hearing<(With<Player>, Without<Dead>)>) {
+/// With others in the game (feature `net`) it goes on under every screen; the keys are the screen's all the same.
+fn wait(stack: Res<ScreenStackRes>, phase: Res<State<AppPhase>>, tools: OpenTools, mut game: Standstill, mut player: Hearing<(With<Player>, Without<Dead>)>, #[cfg(feature = "net")] session: Option<Res<sf_net_bevy::Session>>) {
     let waits = stack.0.pauses_game() || *phase.get() != AppPhase::InGame;
-    game.set(waits);
+    #[cfg(feature = "net")]
+    let shared = session.is_some_and(|s| s.shared());
+    #[cfg(not(feature = "net"))]
+    let shared = false;
+    game.set(waits && !shared);
     player.set(!waits && !tools.hold_keys());
 }
 

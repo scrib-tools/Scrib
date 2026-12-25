@@ -23,6 +23,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::{MultiThreadedExecutor, ScheduleLabel, SingleThreadedExecutor};
 use sf_tunables::{AnyDef, Def, Source, def};
 use sf_tunables_bevy::TunablesAppExt;
+use sf_tunables_bevy::rest::{self, IdleRest};
 
 const SOURCE: Source = Source::BevyDefault(
     "bevy_ecs SingleThreadedExecutor: 'trying minimize overhead'; bevy_app runs Main/FixedMain single-threaded",
@@ -72,6 +73,9 @@ impl Plugin for ScheduleExecutorPlugin {
         let _bound = app.add_tunable(&UPDATE).bind_resource(|s: &mut SingleThreaded, v| s.0[1] = v);
         let _bound = app.add_tunable(&POST_UPDATE).bind_resource(|s: &mut SingleThreaded, v| s.0[2] = v);
         let _bound = app.add_tunable(&FIXED_UPDATE).bind_resource(|s: &mut SingleThreaded, v| s.0[3] = v);
+        // The other half of the hand-off: a system with nothing to do is not started.
+        app.init_resource::<IdleRest>().register_tunables(rest::TUNABLES);
+        let _bound = app.add_tunable(&rest::REST).bind_resource(|s: &mut IdleRest, v| s.0 = v);
         app.add_systems(First, apply_executors.run_if(resource_changed::<SingleThreaded>));
     }
 }

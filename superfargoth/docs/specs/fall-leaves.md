@@ -1,6 +1,6 @@
 # Leaves and needles that come loose
 
-Status 2026-12-25: researched and designed, **no code yet**. Switch `fx.leaves.enabled` (off), scene `level-fall-leaves`.
+Status 2026-12-25: slice 1 built (the words of the effect file: `Tumble`, `sway`, `lies_s`, `PlayFx::spread` and `ground`); nobody asks for leaves yet. Switch, not there yet: `fx.leaves.enabled` (off), scene `level-fall-leaves`.
 
 ## Goal
 Leaves and needles come loose from tree crowns, more in a gust, drift down with the shared wind, lie a moment and are gone. Which tree sheds what,

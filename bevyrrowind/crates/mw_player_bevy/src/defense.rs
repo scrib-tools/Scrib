@@ -10,33 +10,39 @@
 //!   `(fUnarmoredBase1 × Unarmored) × (fUnarmoredBase2 × Unarmored)` on bare slots, `OpenMW` `npc.cpp`
 //!   1025-1080), resist − weakness per damage type and to normal weapons from the sheet's effect magnitudes.
 //! - **Weapons** ([`weapon_stats`]): a `WEAP` record's chop / slash / thrust ranges, weight, blunt type and
-//!   normal / silver flags (`OpenMW` `isNormalWeapon`, `combat.cpp` 180-207), condition full (no item
-//!   condition state yet).
+//!   normal / silver flags (`OpenMW` `isNormalWeapon`, `combat.cpp` 180-207), and how whole the piece in hand is
+//!   ([`HeldCondition`], the player's; everybody else's is whole).
 //! - **Body** (same system): Strength and Agility (modified) as the rules' `BodyStats`, for the hit push
 //!   (`mw_combat::push`: the attacker's Strength, the defender's footing).
 //! - **GMSTs**: `fWereWolfSilverWeaponDamageMult` sets the rules' silver multiplier.
 //! - **Attack** ([`refresh_attack`], same set, `mw.combat.weapon_damage.enabled`, on by default): the held weapon's
-//!   numbers with the sheet's Strength and weapon skill as the rules' `AttackStats`, for the player (its latched
+//!   numbers with the sheet's Strength as the rules' `AttackStats`, for the player (its latched
 //!   [`crate::combat::Wielded`]) and any `NPC_` body: the weapon it was given, else its record's own ([`weapon_in_hand`]).
-//!   Bare hands keep `offense.attack`.
+//!   Bare hands keep `offense.attack` in the modern set.
 //! - **Creatures** (same system, `mw.combat.creature_damage.enabled`): the record's three attack ranges as the rules'
-//!   `NaturalAttacks`; a levelled list's are those of the creature it shows.
-//! - Not yet: the Shield effect (no sheet stat)
-//!   and held shields (held items, not worn) add no rating; werewolves.
+//!   `NaturalAttacks`; a levelled list's are those of the creature it shows. One that carries a weapon has that as well.
+//! - **Person** (same system): what Morrowind's formulas read of everybody with a sheet (both rule sets), the modified values as they are now
+//!   (`mw_combat::classic::PersonStats`): attributes, the skill of what is in hand, Hand to Hand, Block, Sanctuary, encumbrance, whether a
+//!   shield is on the left arm ([`shield_in_hand`]) and the right hand leaves it free. A creature's sheet has its Combat, Magic and
+//!   Stealth values as its skills (`mw_stats::init::creature_ops`).
+//! - **Shield**: a carried shield counts in the armour rating, once, whether equipment put it on or the record's own loadout.
+//! - Not yet: the Shield effect (no sheet stat) adds no rating; a worn piece's condition; werewolves.
 
 use std::sync::Arc;
 
 use bevy_app::{App, FixedUpdate, Update};
 use bevy_ecs::prelude::*;
 use mw_actors::equip::{EquipRules, EquipSlot, Item, WeightClass, gmst};
-use mw_combat::modern::{DefendStats, FIRE, FROST, MAGICKA, NaturalAttacks, POISON, SHOCK, WeaponStats, armour_rating, hit_term};
+use mw_combat::classic::{ClassicParams, Held, Kind, PersonStats};
+use mw_combat::modern::{DefendStats, FIRE, FROST, MAGICKA, NaturalAttacks, POISON, SHOCK, WeaponStats, armour_rating};
 use mw_combat::poise::ArmourPart;
+use mw_game_core::player::PlayerBody;
 use sf_combat::DamageType;
 use sf_combat_bevy::{CombatSystems, Combatant};
 use sf_records::{RecordDb, RecordId};
-use sf_stats_bevy::sf_stats::{StatIdx, StatTable};
+use sf_stats_bevy::sf_stats::{Role, StatIdx, StatTable};
 use sf_stats_bevy::{StatIndex, StatTableRes, Stats};
-use tes3::esp::{Creature, Weapon, WeaponFlags, WeaponType};
+use tes3::esp::{Armor, ArmorType, Creature, CreatureFlags, Weapon, WeaponFlags, WeaponType};
 
 use crate::npc_fighters::Dressed;
 use crate::vitals::CombatSheet;
@@ -53,6 +59,22 @@ pub struct WornPiece {
 #[derive(Component, Clone, Debug, Default, PartialEq)]
 pub struct WornArmour(pub Vec<WornPiece>);
 
+/// How whole the weapon in a body's hand is, `0..=1`: whoever keeps its pieces writes it (the player's bag,
+/// `mw_rpg_bevy::wear`). A body without it, or with another weapon in hand by now, has a whole one.
+#[derive(Component, Clone, Debug, PartialEq)]
+pub struct HeldCondition {
+    pub weapon: RecordId,
+    pub share: f32,
+}
+
+impl HeldCondition {
+    /// How whole `weapon` is in the hand of a body with `this`.
+    #[must_use]
+    pub fn share_of(this: Option<&Self>, weapon: &str) -> f32 {
+        this.filter(|c| c.weapon == RecordId::new(weapon)).map_or(1.0, |c| c.share.clamp(0.0, 1.0))
+    }
+}
+
 /// The armour pieces an `NPC_` record wears (empty without the record).
 pub fn npc_armour(db: &RecordDb, rules: &EquipRules, id: &RecordId) -> Vec<WornPiece> {
     crate::hit_feel::with_npc_worn(db, rules, id, |worn| pieces_of(rules, worn)).unwrap_or_default()
@@ -60,17 +82,18 @@ pub fn npc_armour(db: &RecordDb, rules: &EquipRules, id: &RecordId) -> Vec<WornP
 
 /// The armour pieces among `worn`.
 fn pieces_of(rules: &EquipRules, worn: &[(EquipSlot, Item<'_>)]) -> Vec<WornPiece> {
-        worn.iter()
-            .filter_map(|(_, item)| match item {
-                #[allow(clippy::cast_precision_loss)]
-                Item::Armor(a) => Some(WornPiece {
-                    part: crate::poise::part_of(a.data.armor_type),
-                    rating: a.data.armor_rating as f32,
-                    class: (a.data.weight != 0.0).then(|| rules.weight_class(a)),
-                }),
-                Item::Clothing(_) => None,
-            })
-            .collect()
+    worn.iter()
+        .filter_map(|(_, item)| match item {
+            Item::Armor(a) => Some(piece_of(rules, a)),
+            Item::Clothing(_) => None,
+        })
+        .collect()
+}
+
+fn piece_of(rules: &EquipRules, a: &Armor) -> WornPiece {
+    #[allow(clippy::cast_precision_loss)] // small record numbers
+    let rating = a.data.armor_rating as f32;
+    WornPiece { part: crate::poise::part_of(a.data.armor_type), rating, class: (a.data.weight != 0.0).then(|| rules.weight_class(a)) }
 }
 
 /// A weapon record's numbers (module docs, "Weapons").
@@ -112,6 +135,20 @@ pub fn type_word(t: WeaponType) -> &'static str {
     }
 }
 
+/// The first shield among `items`.
+fn first_shield<'a, 'i>(db: &'a RecordDb, items: impl IntoIterator<Item = &'i sf_character::HeldItem>) -> Option<&'a Armor> {
+    let armour = |h: &sf_character::HeldItem| db.get::<Armor>(&RecordId::new(h.item.as_str().split('#').next()?));
+    items.into_iter().filter_map(armour).find(|a| a.data.armor_type == ArmorType::Shield)
+}
+
+/// The shield a dressed character carries, found as [`weapon_in_hand`] finds the weapon: the given one, else what its drawn body
+/// carries. With a weapon in both hands it hangs on the back.
+#[must_use]
+pub fn shield_in_hand<'a>(db: &'a RecordDb, character: &sf_character_bevy::Character, shown: Option<&sf_character_bevy::HeldProps>) -> Option<&'a Armor> {
+    let sf_character_bevy::Character::Record { state, .. } = character else { return None };
+    first_shield(db, state.held.iter().flatten()).or_else(|| first_shield(db, shown?.props.iter().map(|p| &p.item)))
+}
+
 /// The first weapon record among `items`.
 fn first_weapon<'a, 'i>(db: &'a RecordDb, items: impl IntoIterator<Item = &'i sf_character::HeldItem>) -> Option<(RecordId, &'a Weapon)> {
     items.into_iter().find_map(|h| {
@@ -145,71 +182,136 @@ pub fn weapon_in_hand<'a>(db: &'a RecordDb, character: &sf_character_bevy::Chara
     held_weapon(db, character).or_else(|| first_weapon(db, shown?.props.iter().map(|p| &p.item)).map(|(_, w)| w))
 }
 
-/// What a character with the stats `sheet` attacks with `w` for (module docs, "Attack"); without one its terms are 1.
+/// What a character with the stats `sheet` and `condition` in its hand attacks with `w` for (module docs, "Attack"); without a sheet its
+/// terms are 1.
 #[must_use]
-pub fn attack_stats(records: &DefenseRecords, w: &Weapon, sheet: Option<(&Stats, &StatTable)>, params: &mw_combat::modern::ModernParams) -> mw_combat::modern::AttackStats {
-    let (str_term, skill_term) = own_terms(records, crate::skill_use::weapon_skill(w.data.weapon_type), sheet, params);
-    mw_combat::modern::AttackStats { weapon: weapon_stats(w), str_term, skill_term }
+pub fn attack_stats(
+    records: &DefenseRecords,
+    (w, condition): (&Weapon, Option<&HeldCondition>),
+    sheet: Option<(&Stats, &StatTable)>,
+) -> mw_combat::modern::AttackStats {
+    let str_term = own_strength(records, sheet);
+    mw_combat::modern::AttackStats { weapon: WeaponStats { condition: HeldCondition::share_of(condition, &w.id), ..weapon_stats(w) }, str_term }
 }
 
-/// What Strength and the stat `skill` of the sheet multiply a blow by; 1 each without a sheet.
+/// What Strength multiplies a blow by; 1 without a sheet.
 #[must_use]
-pub fn own_terms(records: &DefenseRecords, skill: &str, sheet: Option<(&Stats, &StatTable)>, params: &mw_combat::modern::ModernParams) -> (f32, f32) {
-    let stat = |key: &str| sheet.and_then(|(s, t)| Some(s.view(t).modified(t.find(key)?)));
+pub fn own_strength(records: &DefenseRecords, sheet: Option<(&Stats, &StatTable)>) -> f32 {
     let (base, mult) = records.strength;
-    (stat("strength").map_or(1.0, |s| mw_combat::modern::str_term(s, base, mult)), stat(skill).map_or(1.0, |s| params.skill_term(s)))
+    sheet.and_then(|(s, t)| Some(mw_combat::modern::str_term(s.view(t).modified(t.find("strength")?), base, mult))).unwrap_or(1.0)
 }
 
-/// What each of a creature record's own attacks takes, least to most, and how well it aims (`None`: not a creature, or no
-/// such record).
-#[must_use]
-pub fn natural_attacks(db: &RecordDb, fatigue_base: f32, character: &sf_character_bevy::Character) -> Option<NaturalAttacks> {
+/// The creature record a character shows (`None`: not a creature, or no such record).
+fn creature_record<'a>(db: &'a RecordDb, character: &sf_character_bevy::Character) -> Option<&'a Creature> {
     let sf_character_bevy::Character::Record { kind, id, .. } = character else { return None };
     if ![mw_actors::CREATURE_KIND, mw_actors::LEVELED_CREATURE_KIND].contains(&&**kind) {
         return None;
     }
-    let d = &db.get::<Creature>(&mw_actors::leveled_pick(db, id)?.1)?.data;
-    #[allow(clippy::cast_precision_loss)] // small record numbers
-    Some(NaturalAttacks {
-        ranges: [d.attack1, d.attack2, d.attack3].map(|(min, max)| (min as f32, max as f32)),
-        accuracy: hit_term(d.combat as f32, d.agility as f32, d.luck as f32, fatigue_base),
-    })
+    db.get::<Creature>(&mw_actors::leveled_pick(db, id)?.1)
 }
 
-/// Each combatant's held weapon and a creature's own attacks in the rules' table (module docs, "Attack", "Creatures"); none while its switch is off.
-#[allow(clippy::needless_pass_by_value)] // system parameters
+/// What each of a creature record's own attacks takes, least to most.
+#[must_use]
+pub fn natural_attacks(creature: &Creature) -> NaturalAttacks {
+    let d = &creature.data;
+    #[allow(clippy::cast_precision_loss)] // small record numbers
+    NaturalAttacks {
+        ranges: [d.attack1, d.attack2, d.attack3].map(|(min, max)| (min as f32, max as f32)),
+    }
+}
+
+/// A body the rules' attack side is filled for.
+type Fighting = (Entity, &'static Combatant, Option<&'static CombatSheet>, Option<&'static crate::combat::Wielded>, Option<&'static HeldCondition>, Has<PlayerBody>);
+
+/// Each combatant's held weapon, a creature's own attacks and what Morrowind's formulas read of the sheet in the rules' table (module docs,
+/// "Attack", "Creatures", "Person"); none of the first two while its switch is off.
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 fn refresh_attack(
     records: Res<DefenseRecords>,
     tuning: Option<Res<crate::combat::CombatTuning>>,
     (table, index): (Option<Res<StatTableRes>>, Option<Res<StatIndex>>),
     rules: Option<ResMut<crate::combat::ModernRules>>,
     (dressed, shown): (Dressed, Query<&sf_character_bevy::HeldProps>),
-    fighters: Query<(Entity, &Combatant, Option<&CombatSheet>, Option<&crate::combat::Wielded>)>,
+    fighters: Query<Fighting>,
     sheets: Query<&Stats>,
+    mut stats: Local<Option<DefenseStats>>,
 ) {
     let Some(mut rules) = rules else { return };
+    if rules.0.classic != records.classic {
+        rules.0.classic = records.classic;
+    }
     let (on, creatures) = tuning.map_or((false, false), |t| (t.weapon_damage, t.creature_damage));
-    for (body, combatant, link, wielded) in &fighters {
+    for (body, combatant, link, wielded, condition, player) in &fighters {
+        let look = dressed.of(body).map(|(root, c)| (c, shown.get(root).ok()));
+        let creature = look.and_then(|(c, _)| creature_record(&records.db, c));
         let weapon = match wielded {
-            _ if !on => None,
             Some(w) => w.weapon.as_ref().and_then(|id| records.db.get::<Weapon>(id)),
-            None => dressed.of(body).and_then(|(root, c)| {
+            None => look.and_then(|(c, shown)| {
                 let npc = matches!(c, sf_character_bevy::Character::Record { kind, .. } if &**kind == mw_actors::NPC_KIND);
-                npc.then(|| weapon_in_hand(&records.db, c, shown.get(root).ok()))?
+                (npc || creature.is_some()).then(|| weapon_in_hand(&records.db, c, shown))?
             }),
         };
-        let attack = weapon.map(|w| {
-            let sheet = link.zip(index.as_ref()).and_then(|(l, i)| sheets.get(i.get(l.owner)?).ok()).zip(table.as_ref().map(|t| &*t.0));
-            attack_stats(&records, w, sheet, &rules.0.params)
+        let sheet = link.zip(index.as_ref()).and_then(|(l, i)| sheets.get(i.get(l.owner)?).ok()).zip(table.as_ref().map(|t| &*t.0));
+        let switch = if creature.is_some() { creatures } else { on };
+        let attack = weapon.filter(|_| switch).map(|w| attack_stats(&records, (w, condition), sheet));
+        let person = sheet.map(|(sheet, table)| {
+            let s = *stats.get_or_insert_with(|| DefenseStats::of(table));
+            let view = sheet.view(table);
+            let value = |i: Option<StatIdx>| i.map_or(0.0, |i| view.modified(i));
+            let kind = match creature {
+                None => Kind::Person,
+                Some(c) if c.creature_flags.contains(CreatureFlags::BIPED) => Kind::Biped,
+                Some(_) => Kind::Beast,
+            };
+            let shield = look.is_some_and(|(c, shown)| shield_in_hand(&records.db, c, shown).is_some());
+            person_stats(&s, kind, player, weapon, shield, value, |skill| value(table.find(skill)))
         });
+        let natural = creature.filter(|_| creatures).map(natural_attacks);
         let id = combatant.fighter.id;
-        if rules.0.stats.get(&id).and_then(|e| e.attack.as_ref()) != attack.as_ref() {
-            rules.0.stats.entry(id).or_default().attack = attack;
+        let is = rules.0.stats.get(&id);
+        if is.and_then(|e| e.attack.as_ref()) != attack.as_ref() || is.and_then(|e| e.natural) != natural || is.and_then(|e| e.person.as_ref()) != person.as_ref() {
+            let entry = rules.0.stats.entry(id).or_default();
+            (entry.attack, entry.natural, entry.person) = (attack, natural, person);
         }
-        let natural = dressed.of(body).filter(|_| creatures).and_then(|(_, c)| natural_attacks(&records.db, records.fatigue_base, c));
-        if rules.0.stats.get(&id).and_then(|e| e.natural) != natural {
-            rules.0.stats.entry(id).or_default().natural = natural;
-        }
+    }
+}
+
+/// One character's side of Morrowind's formulas (module docs, "Person"): `value` reads a stat of its sheet, `skill` one by name.
+fn person_stats(
+    s: &DefenseStats,
+    kind: Kind,
+    player: bool,
+    weapon: Option<&Weapon>,
+    shield: bool,
+    value: impl Fn(Option<StatIdx>) -> f32,
+    skill: impl Fn(&str) -> f32,
+) -> PersonStats {
+    use WeaponType::{MarksmanBow, MarksmanCrossbow, MarksmanThrown};
+    let held = match weapon.map(|w| w.data.weapon_type) {
+        None => Held::Nothing,
+        Some(MarksmanBow | MarksmanCrossbow | MarksmanThrown) => Held::Launcher,
+        Some(_) => Held::Weapon,
+    };
+    let (hand_to_hand, block) = (value(s.hand_to_hand), value(s.block));
+    PersonStats {
+        kind,
+        player,
+        held,
+        shield: shield && held != Held::Launcher && !weapon.is_some_and(|w| mw_actors::held::two_handed(w.data.weapon_type)),
+        skill: match weapon {
+            // Whatever a creature strikes with, its Combat value aims it (`mwclass/creature.cpp` 288), as Block does.
+            _ if kind != Kind::Person => block,
+            Some(w) => skill(crate::skill_use::weapon_skill(w.data.weapon_type)),
+            None => hand_to_hand,
+        },
+        hand_to_hand,
+        block,
+        strength: value(s.strength),
+        endurance: value(s.endurance),
+        agility: value(s.agility),
+        luck: value(s.luck),
+        sanctuary: value(s.sanctuary),
+        encumbrance: mw_stats::normalized_encumbrance(value(s.encumbrance), value(s.capacity)),
     }
 }
 
@@ -225,9 +327,13 @@ struct DefenseStats {
     /// Strength and Agility, for the hit push (`mw_combat::push`).
     strength: Option<StatIdx>,
     agility: Option<StatIdx>,
-    /// Luck and Sanctuary, with Agility, for a creature's hit chance.
     luck: Option<StatIdx>,
     sanctuary: Option<StatIdx>,
+    endurance: Option<StatIdx>,
+    block: Option<StatIdx>,
+    hand_to_hand: Option<StatIdx>,
+    encumbrance: Option<StatIdx>,
+    capacity: Option<StatIdx>,
 }
 
 impl DefenseStats {
@@ -243,6 +349,11 @@ impl DefenseStats {
             agility: f("agility"),
             luck: f("luck"),
             sanctuary: f("sanctuary"),
+            endurance: f("endurance"),
+            block: f("block"),
+            hand_to_hand: f("handtohand"),
+            encumbrance: table.role(Role::Encumbrance),
+            capacity: table.role(Role::CarryCapacity),
         }
     }
 }
@@ -256,8 +367,8 @@ pub struct DefenseRecords {
     pub silver_mult: f32,
     /// `fDamageStrengthBase`, `fDamageStrengthMult`.
     strength: (f32, f32),
-    /// `fFatigueBase`: what being rested multiplies both sides of the hit roll by.
-    fatigue_base: f32,
+    /// What Morrowind's formulas read.
+    classic: ClassicParams,
 }
 
 impl DefenseRecords {
@@ -265,8 +376,8 @@ impl DefenseRecords {
     pub fn new(db: Arc<RecordDb>, rules: EquipRules, silver_mult: f32) -> Self {
         // `OpenMW` `adjustWeaponDamage` (combat-adapter.md "Damage types"); the fallbacks are Morrowind.esm's values.
         let strength = (gmst(&db, "fDamageStrengthBase", 0.5), gmst(&db, "fDamageStrengthMult", 0.1));
-        let fatigue_base = gmst(&db, "fFatigueBase", 1.25);
-        Self { db, rules, silver_mult, strength, fatigue_base }
+        let classic = ClassicParams::from_settings(|name, default| gmst(&db, name, default));
+        Self { db, rules, silver_mult, strength, classic }
     }
 
     /// The game's records.
@@ -305,11 +416,11 @@ fn dress_armour(
 }
 
 /// A body's defence from its sheet's values (`value(stat)`: the modified value, 0 without the stat).
-fn defend_stats(rules: &EquipRules, fatigue_base: f32, s: &DefenseStats, worn: &[WornPiece], value: impl Fn(Option<StatIdx>) -> f32) -> DefendStats {
+fn defend_stats(rules: &EquipRules, s: &DefenseStats, worn: impl IntoIterator<Item = WornPiece>, value: impl Fn(Option<StatIdx>) -> f32) -> DefendStats {
     let unarmored_skill = value(s.unarmored);
     let unarmored = (rules.unarmored_base1 * unarmored_skill) * (rules.unarmored_base2 * unarmored_skill);
     let pieces: Vec<(ArmourPart, f32)> = worn
-        .iter()
+        .into_iter()
         .map(|p| {
             let rating = p.class.map_or(p.rating, |c| {
                 let skill = value(s.armour[c as usize]);
@@ -323,19 +434,18 @@ fn defend_stats(rules: &EquipRules, fatigue_base: f32, s: &DefenseStats, worn: &
         resist: s.resists.iter().map(|&(ty, r, w)| (ty, value(r) - value(w))).filter(|(_, p)| *p != 0.0).collect(),
         resist_normal: value(s.normal.0) - value(s.normal.1),
         werewolf: false,
-        // `OpenMW` `CreatureStats::getEvasion`: Sanctuary counts in full, 100 at most.
-        evasion: hit_term(0.0, value(s.agility), value(s.luck), fatigue_base) + value(s.sanctuary).min(100.0),
     }
 }
 
 /// Each combatant with a sheet gets its defence in the rules' table (module docs, "Defence").
-#[allow(clippy::needless_pass_by_value, clippy::float_cmp)] // system parameters; the silver copy is set once
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::float_cmp)] // system parameters; the silver copy is set once
 fn refresh_defense(
     records: Res<DefenseRecords>,
     table: Option<Res<StatTableRes>>,
     index: Option<Res<StatIndex>>,
     rules: Option<ResMut<crate::combat::ModernRules>>,
-    fighters: Query<(&Combatant, &CombatSheet, Option<&WornArmour>)>,
+    fighters: Query<(Entity, &Combatant, &CombatSheet, Option<&WornArmour>)>,
+    (dressed, shown): (Dressed, Query<&sf_character_bevy::HeldProps>),
     sheets: Query<&Stats>,
     mut stats: Local<Option<DefenseStats>>,
 ) {
@@ -345,10 +455,13 @@ fn refresh_defense(
     }
     let (Some(table), Some(index)) = (table, index) else { return };
     let s = *stats.get_or_insert_with(|| DefenseStats::of(&table.0));
-    for (combatant, link, worn) in &fighters {
+    for (body, combatant, link, worn) in &fighters {
         let Some(sheet) = index.get(link.owner).and_then(|e| sheets.get(e).ok()) else { continue };
         let view = sheet.view(&table.0);
-        let defend = defend_stats(&records.rules, records.fatigue_base, &s, worn.map_or(&[][..], |w| &w.0), |i| i.map_or(0.0, |i| view.modified(i)));
+        // The shield of a record's own loadout is not among what it wears; one that is counts once (`armour_rating`).
+        let shield = dressed.of(body).and_then(|(root, c)| shield_in_hand(&records.db, c, shown.get(root).ok()));
+        let pieces = worn.map(|w| &w.0).into_iter().flatten().copied().chain(shield.map(|a| piece_of(&records.rules, a)));
+        let defend = defend_stats(&records.rules, &s, pieces, |i| i.map_or(0.0, |i| view.modified(i)));
         let id = combatant.fighter.id;
         if rules.0.stats.get(&id).and_then(|e| e.defend.as_ref()) != Some(&defend) {
             rules.0.stats.entry(id).or_default().defend = Some(defend);
@@ -388,6 +501,11 @@ mod tests {
             agility: None,
             luck: None,
             sanctuary: None,
+            endurance: None,
+            block: None,
+            hand_to_hand: None,
+            encumbrance: None,
+            capacity: None,
         }
     }
 
@@ -401,11 +519,11 @@ mod tests {
             WornPiece { part: ArmourPart::Cuirass, rating: 40.0, class: Some(WeightClass::Heavy) },
             WornPiece { part: ArmourPart::Helmet, rating: 10.0, class: None },
         ];
-        let d = defend_stats(&rules(), 1.25, &stats(), &worn, |i| i.map_or(0.0, |i| values[usize::from(i.0)]));
+        let d = defend_stats(&rules(), &stats(), worn, |i| i.map_or(0.0, |i| values[usize::from(i.0)]));
         assert!((d.armor_rating - 26.56).abs() < 1e-4, "{d:?}");
         assert_eq!(d.resist, vec![(FIRE, 20.0)]);
         assert!((d.resist_normal + 25.0).abs() < 1e-6);
-        let bare = defend_stats(&rules(), 1.25, &stats(), &[], |i| i.map_or(0.0, |i| values[usize::from(i.0)]));
+        let bare = defend_stats(&rules(), &stats(), [], |i| i.map_or(0.0, |i| values[usize::from(i.0)]));
         assert!((bare.armor_rating - 2.6).abs() < 1e-4, "{bare:?}");
     }
 

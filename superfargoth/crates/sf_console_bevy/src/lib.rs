@@ -39,6 +39,7 @@ pub use sf_tunables_bevy;
 pub use sf_tunables_bevy::Tunables;
 pub use pick::{ConsolePickers, PickHit};
 use sf_tunables_bevy::{TunableChanged, TunableSystems, TunablesPlugin, tunable_changed};
+use sf_tunables_bevy::rest::when;
 
 pub mod features;
 #[cfg(feature = "overlay")]
@@ -65,7 +66,7 @@ impl Plugin for ConsolePlugin {
             .add_systems(
                 PreUpdate,
                 (
-                    run_console.in_set(ConsoleSystems),
+                    run_console.in_set(ConsoleSystems).run_if(when(|lines: Res<Messages<ConsoleSubmit>>| !lines.is_empty())),
                     forward_changes.in_set(TunableSystems::Bind),
                 ),
             );

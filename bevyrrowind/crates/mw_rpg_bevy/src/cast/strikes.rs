@@ -22,6 +22,7 @@
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::common_conditions::on_message;
 use bevy_ecs::system::SystemParam;
 use bevy_log::{info, warn};
 use mw_actors::body::body_inventory;
@@ -40,6 +41,7 @@ use sf_stats_bevy::sf_stats::{CauseKind, StatOp, StatOwner};
 use sf_stats_bevy::{StatCommand, StatSystems, StatTableRes, StatTick};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, def};
+use sf_tunables_bevy::rest::when;
 use sf_ui_bevy::{Toasts, UiLocalizer};
 use tes3::esp::Weapon;
 
@@ -105,7 +107,7 @@ pub(super) fn add(app: &mut App) {
     app.init_resource::<StrikeSettings>()
         .register_tunables(TUNABLES)
         .add_message::<HitLanded>()
-        .add_systems(FixedUpdate, cast_strikes.after(CombatSystems::Apply).after(StatSystems::Apply));
+        .add_systems(FixedUpdate, cast_strikes.after(CombatSystems::Apply).after(StatSystems::Apply).run_if(when(on_message::<HitLanded>)));
     let _ = app.add_tunable(&ENABLED).bind_resource(|s: &mut StrikeSettings, v| s.enabled = v);
 }
 

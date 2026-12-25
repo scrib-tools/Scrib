@@ -1003,8 +1003,8 @@ impl CombatRules for Counting {
     fn can_start(&self, who: &Fighter, class: ActionClass) -> bool {
         StandardRules::default().can_start(who, class)
     }
-    fn cost(&self, who: &Fighter, base: f32, strength: f32) -> PoolDelta {
-        StandardRules::default().cost(who, base, strength)
+    fn cost(&self, who: &Fighter, paid: sf_combat::Paid, base: f32, strength: f32) -> PoolDelta {
+        StandardRules::default().cost(who, paid, base, strength)
     }
     fn regen(&self, who: &Fighter, state: RegenState) -> PoolDelta {
         StandardRules::default().regen(who, state)
@@ -1483,7 +1483,7 @@ impl CombatRules for AlwaysMiss {
     fn can_start(&self, _: &Fighter, _: ActionClass) -> bool {
         true
     }
-    fn cost(&self, _: &Fighter, _: f32, _: f32) -> PoolDelta {
+    fn cost(&self, _: &Fighter, _: sf_combat::Paid, _: f32, _: f32) -> PoolDelta {
         PoolDelta::ZERO
     }
     fn regen(&self, _: &Fighter, _: RegenState) -> PoolDelta {
@@ -1651,8 +1651,8 @@ impl CombatRules for Classed {
     fn can_start(&self, w: &Fighter, c: ActionClass) -> bool {
         StandardRules::default().can_start(w, c)
     }
-    fn cost(&self, w: &Fighter, b: f32, s: f32) -> PoolDelta {
-        StandardRules::default().cost(w, b, s)
+    fn cost(&self, w: &Fighter, paid: sf_combat::Paid, b: f32, s: f32) -> PoolDelta {
+        StandardRules::default().cost(w, paid, b, s)
     }
     fn regen(&self, w: &Fighter, s: RegenState) -> PoolDelta {
         StandardRules::default().regen(w, s)
@@ -2183,6 +2183,8 @@ fn packet_contact(damage: DamageSplit, guarded: bool) -> Contact {
         side: Side::Front,
         defender_state: DefenderState { guarded, ..DefenderState::default() },
         luck: 0.5,
+        drawn: None,
+        facing: Vec3::Z,
         shot: None,
     }
 }
@@ -2257,8 +2259,8 @@ impl CombatRules for Recording {
     fn can_start(&self, who: &Fighter, class: ActionClass) -> bool {
         self.0.can_start(who, class)
     }
-    fn cost(&self, who: &Fighter, base: f32, strength: f32) -> PoolDelta {
-        self.0.cost(who, base, strength)
+    fn cost(&self, who: &Fighter, paid: sf_combat::Paid, base: f32, strength: f32) -> PoolDelta {
+        self.0.cost(who, paid, base, strength)
     }
     fn regen(&self, who: &Fighter, state: RegenState) -> PoolDelta {
         self.0.regen(who, state)

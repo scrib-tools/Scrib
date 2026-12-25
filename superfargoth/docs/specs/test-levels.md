@@ -137,6 +137,13 @@ is not rounded alike everywhere. Not there: a repeat in a repeat, places left ou
   animator's `moved`, so planted feet lock in the world. Off by default (a clip lying on furniture).
 - Host: `mw_exterior_bevy/src/level/steps.rs` (Bevyrrowind spec "Life lab").
 
+### Whose things are whose (2026-12-25)
+
+A placed record can say `kept: (owner: "<an actor's spawn>", lock: <level>, key: "<item>", trap: "<id>")`, each part optional, and the level
+`law: (authority: "<name>", jail: "<spawn>", evidence: "<placed name>")`. Ids are the host's; names of spawns and placed records are checked at
+load (`sf_level/src/law.rs`). The game hands both to its crime host (`mw_crime_bevy/src/given.rs`); the sample has no crime host yet and lists
+them as unread. First user: `break-in`.
+
 ## Headless runner (course tests)
 
 `crates/sf_level/tests/course.rs`, Bevy-free, the faith-runner model
@@ -231,6 +238,12 @@ leaves out ([sample](sample.md), "Another game's level").
 - `heat` (`[HeatPlace]`, 2026-12-25, heat haze level): `heat: [(source: "campfire", at: (0.0, 0.3, 0.0), size: 2.0)]`, hot air of the host's
   record `source` (a plume's foot, or the middle of a layer's surface with `area`, its half sides, turned by `yaw`). Left out: size 1, no
   area, no turn. Validation: a source, a finite place, size > 0, area 0 or more.
+- `humans` (`[HumanPlace]`, 2026-12-25, human level): `humans: [(model: "made-up", at: (0.0, 0.0, 0.0), yaw: 30.0, shape: [("legs", 1.0)],
+  face: [("mouth_open", 0.5)], worn: ["shirt"])]`, adjustable people of the host's models (parametric-human.md), feet at `at`, facing +z. Left out: no turn, no
+  weights. Validation: a model, a finite place, weights with a name and a finite number.
+- `body_parts` (`[BodyPartPlace]`, 2026-12-25, looks level): `body_parts: [(form: Ball(radius: 0.1), look: "skin", at: (0.0, 1.5, 0.0), color: (0.8, 0.6, 0.5))]`,
+  a smooth made-up piece of a body with a look of the host's (skin-eyes-hair.md), its middle at `at`. Forms: `Ball`, `Eye(radius)`,
+  `Lock(radius, length)`, `Disc(radius, thick)`. Left out: no turn, white. Validation: a look, a finite place, sizes > 0.
 
 ## Water (WL-S, 2026-11-29, water lab; built WL-1)
 

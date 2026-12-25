@@ -65,6 +65,8 @@ sf_bake.workspace = true
 sf_coords.workspace = true
 # `GameClock`: the overlay reset's clock (IN15b, module `reset`).
 sf_ids = { workspace = true, features = ["bevy"] }
+# The tags of the states of `sf.effects.state`: a verb may ask for them.
+sf_effects.workspace = true
 sf_interaction.workspace = true
 sf_interaction_bevy.workspace = true
 # `KinematicPlacements`: a swing door's body is kinematic.

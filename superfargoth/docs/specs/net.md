@@ -1,14 +1,14 @@
 # Co-op networking: host-authoritative 2-4 player co-op
 
-Status: **N1 done; of N2 the rules are built and tested (`sf_net`, 2026-12-25)**, the sockets (`sf_net_bevy`) and the sample's part are not:
-nobody can join anything yet. "First build". The rest is spec only.
-Crates: `sf_net` (no Bevy), `sf_net_bevy` (planned: sockets, session, systems). Steam transport: an opt-in feature in the game repo (N8).
+Status: **N1 and N2 built (2026-12-25): two copies of `sf_sample` (feature `net`, off by default) walk in one level**; tested headless, seen by nobody. Of N3 the shift of the
+own body stands, the replay does not. "First build". The rest is spec only.
+Crates: `sf_net` (no Bevy), `sf_net_bevy` (sockets, session, systems). Steam transport: an opt-in feature in the game repo (N8).
 Sources: the R12 co-op research (`../research/coop/README.md`, crate survey, prior art, "Owner
 decisions (2026-10-19)"), [action.md](action.md) "Co-op readiness" (R11b), [camera.md](camera.md),
 ARCHITECTURE.md §10.
 
 <!-- agent-summary -->
-> **Agent summary (2026-10-26).** Status: N1 done, `sf_net` (rules without sockets) built, nothing joins yet. Timing: N1-N5 after the current phase, N6-N8 after M7 (ROADMAP "[p] Co-op N1-N8"); design-only until after Phase 3. Net-ready rules bind every spec.
+> **Agent summary (2026-10-26).** Status: N1 and N2 built: `sf_net`, `sf_net_bevy`, `sf_sample --features net`; only people are shared. Timing: N1-N5 after the current phase, N6-N8 after M7 (ROADMAP "[p] Co-op N1-N8"); design-only until after Phase 3. Net-ready rules bind every spec.
 > `renet` carries it ("Crate decision"). Decisions: 2-4 players, host-authoritative with client prediction, no lockstep; shared world, own characters; direct IP/LAN first, Steam later as opt-in ("Owner decisions", "Topology and transport", "Quest model").
 > Read next: "Net-ready rules" before writing any system spec; "Ownership per system" and "Replication model" for state; "Prediction" for own character; "Crate decision (N1 spike)"; "Open questions (owner)".
 <!-- /agent-summary -->
@@ -372,9 +372,13 @@ smoothing. Earlier reading: [crates](../research/coop/crates-2026-12-17.md), [pr
 
 ## First build (N2 and the start of N3)
 
-**Owner:** the topology and the shared world are the owner's (2026-10-19, above). On 2026-12-25 the owner lifted the parking; the lane's order for the
+### Owner
+
+the topology and the shared world are the owner's (2026-10-19, above). On 2026-12-25 the owner lifted the parking; the lane's order for the
 night: "started twice on one machine; both walk, see each other move with our clips, one leaves and comes back". How friends find each other, and what
 is seen of somebody who left, is open: a page with options comes before any screen is built. Until then only the command line joins.
+
+### As built
 
 **`sf_net`** (no Bevy): all rules, tested without sockets.
 - *Handshake* (`wire.rs`). `Hello { stage: Stage { build, content: [Module { name, version, hash }], level: { name, hash } }, name, key }`.
@@ -411,22 +415,32 @@ joining, joined), `Happened` for what a player should hear of. Every system has 
   `net.line.silence_s` without a word is. The connect token is made by us: the transport's own one fails when two computers' clocks are five minutes apart.
 - IPv4 when hosting. Somebody whose program died hears `AlreadyHere` until the host's silence is over.
 
-**`sf_sample`**, feature `net` (not default): `--host [port]`, `--join <address>[:port]`, `--name <name>` (its own player key each, so two can start on one
-machine), level `together` (its spawns `start`, `start-2` .. are the places of newcomers). Hosting and joining begin
-with `AppPhase::InGame`: a loading screen longer than 5 s would end the connection. The welcomed player is put down by `Entrance::player`. No pause while in a session. Nothing but people is shared yet, so the level has nothing else that moves.
+**`sf_sample`**, feature `net` (not default; `src/net.rs`, `Together`): `--host [port]` (24650), `--join <address>[:port]`, `--name <name>`, level `together` unless another
+is named (its spawns `start`, `start-2` .. are the places of newcomers). Hosting and joining begin with `AppPhase::InGame`: a loading screen longer than the line's silence
+would end the connection. A player's key is a random number in `players/` of the user folder, one per name: it finds the place again. `Stage`: the crate's version, each
+mod with a hash of its files in `records/`, `combat/`, `tactics/`, `animation/`, the level's text, all without `\r`; not seen: other code of the same version, `--set`.
+A guest's body on the host has `fight::arm`'s fighter, so that sprinting tires it on both sides. Nobody swings in a session (`Combatant::withheld`): a blow would count on one machine
+only (N4). No pause while in a session; a screen still takes the keys. A generated world cannot be played together yet. Others wear the `sample.body`
+records marked `others: true`, in turn and in a colour each (`bodies.rs`); their clips follow `ActionBody` on the host and `Shown` on a guest. Without such a body: a capsule.
 
 **Tunables** (`net.*`, all `Guess`, `sf_net/src/tunables.rs`): send rate, command repeats; view delay, run-on, snap distance, speed-up, settling; host reserve and shortening; own tolerance and patience; the line's silence.
 
-**Industry comparison** (code opened on 2026-12-25: `lightyear_sync` and `lightyear_interpolation` 0.31.0, `renet` 2.0.1, `bevy_replicon` 0.45.11;
-the web pages of Valve and Gaffer On Games could not be opened from the cloud). Lightyear draws others 1.2 send intervals behind plus a margin for jitter
-(`timeline.rs` 39-74) and runs a guest ahead by half the round trip plus jitter (`timeline/sync.rs` 172-207). Netahoy, the closest game code read
-([prior art](../research/coop/prior-art-2026-12-17.md), 17 December), lets the host's queue absorb the timing instead, repeats 8 commands, keeps 3 ticks
-of delay, a cubic curve and a clock held within 10 %. We take the queue for now: hits by tick (N4) will need lightyear's run-ahead.
+### Industry comparison
 
-**Reuse check.** Ours already: `CommandFeed`, `ActionBody::reconcile`, `Carried`, `OtherBodies`. Taken: `renet`, `renet_netcode`. Written: the four types above;
+(Code opened on 2026-12-25: `lightyear_sync` and `lightyear_interpolation` 0.31.0, `renet` 2.0.1, `bevy_replicon` 0.45.11;
+the web pages of Valve and Gaffer On Games could not be opened from the cloud). Lightyear draws others 1.2 send intervals behind plus a margin for jitter
+(`lightyear_interpolation/src/timeline.rs:39`) and runs a guest ahead by half the round trip plus jitter (`lightyear_sync/src/timeline/sync.rs:172`). Netahoy, the closest game code read
+([prior art](../research/coop/prior-art-2026-12-17.md), 17 December), lets the host's queue absorb the timing instead, repeats 8 commands, keeps 3 ticks
+of delay, a cubic curve and a clock held within 10 %. renetcode 2.0.0 gives a token without a key 300 s and a line 15 s (`renetcode/src/client.rs:98`), and the host compares it with its own clock (`renetcode/src/server.rs:252`): we make the token ourselves. We take the queue for now: hits by tick (N4) will need lightyear's run-ahead.
+
+### Reuse check
+
+Ours already: `CommandFeed`, `ActionBody::reconcile`, `Carried`, `OtherBodies`. Taken: `renet`, `renet_netcode`. Written: the four types above;
 no crate offers them without its whole stack (prior art, section 2). Netahoy has no licence: described, not copied.
 
-**Not shared yet (N4 and later), found while reading:** creatures, items, doors, lamps, talk and jobs of the sample run on each machine for itself; a creature's target
+### Not shared yet (N4 and later)
+
+Found while reading: creatures, items, doors, lamps, talk and jobs of the sample run on each machine for itself; a creature's target
 is one fixed player (`foes.rs`, `PerceptTarget::Player(PlayerKey(1))`); the player's body is always `CharacterId(1)` and `PlayerId` 1 (`player.rs`); `Standstill`
 stops the clock for everyone on that machine; each run of the sample draws its chances from its own clock (`main.rs`, `seed`).
 

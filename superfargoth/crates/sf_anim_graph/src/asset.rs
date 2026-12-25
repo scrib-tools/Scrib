@@ -75,6 +75,10 @@ pub struct GraphAsset {
 pub struct ParamSpec {
     pub name: String,
     pub kind: ParamKind,
+    /// The live switch (a yes-or-no tunable, by name) this `Bool` follows, instead of the host: a graph plays another set of
+    /// clips, or drops a layer, for every character while the switch is on (`sf_anim_bevy` `param_switch.rs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub switch: Option<String>,
 }
 
 /// A parameter type and its default.
