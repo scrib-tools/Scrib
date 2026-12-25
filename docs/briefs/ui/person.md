@@ -72,6 +72,10 @@ goes when the level-up is offered (`R/level_up.rs` `cue`; test `the_word_that_a_
 The level-up's picture was the warrior's for a player who made no character (a scene opened without character creation): now none. The class picture is drawn up to
 twice its own pixels, as in the character creation (`S/level_up_screen.rs` `PICTURE_MOST`); it was small on 2560x1440.
 
+**In `claude/ui` since 6146ad072 (25 December, 07:24 Bangkok).** Run on the merge before it: this lane's tests, the scroll, legend, idle and clip tests of `sf_ui_screens`, `mw_rpg_bevy`
+and `mw_boot_bevy` (192 green, 2 measurements skipped), clippy of `sf_ui_screens` and `mw_rpg_bevy`. After the last two merges (combat, loot) only `cargo check -p mw_rpg_bevy`. The three
+screens drawn again: one line in `findings.tsv`, the line of keys moves on hover (`sf-carry-hint`, a shared part). No CI run. The notice and the pictures are not yet seen in the game.
+
 **Next:**
 - The owner looks at the three.
 - The skills are longer than a screen of 1080 lines: the mark that says so comes with `claude/ui-kit` (5114e00c1), for every scrolling list; nothing to do here.
