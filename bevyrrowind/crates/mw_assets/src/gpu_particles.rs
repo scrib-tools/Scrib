@@ -204,25 +204,33 @@ pub fn height_m(system: &ParticleSystem) -> f32 {
     system.speed.abs() * (system.lifespan + 0.5 * system.lifespan_variation) + system.initial_size
 }
 
-/// What burns in place of `system` with this `picture` (its path alone): `None` its own, `Some(None)` nothing.
-fn stand_in(modern: &Modern, system: &ParticleSystem, picture: &str, max_distance_m: f32) -> Option<Option<StandingFx>> {
+/// What is to be seen of an emitter with the new effects on.
+enum Seen {
+    /// The model's own.
+    Own,
+    Nothing,
+    New(StandingFx),
+}
+
+/// What burns in place of `system` with this `picture` (its path alone).
+fn stand_in(modern: &Modern, system: &ParticleSystem, picture: &str, max_distance_m: f32) -> Seen {
     // An effect has one place: births all over a model or from a node that moves are the model's own.
     if system.emit_from != EmitFrom::Box || system.animated_emitter {
-        return None;
+        return Seen::Own;
     }
     let (id, size) = match modern.stand_ins.pick(picture, height_m(system)) {
-        StandIn::Own => return None,
-        StandIn::Nothing => return Some(None),
+        StandIn::Own => return Seen::Own,
+        StandIn::Nothing => return Seen::Nothing,
         StandIn::Effect(id, size) => (id, size),
     };
     let Some(effect) = modern.effects.get(id) else {
         warn!("particles: no effect {} to stand in for {picture}: the model's own stays", id.as_str());
-        return None;
+        return Seen::Own;
     };
     let effect = if effect.max_distance_m <= max_distance_m { effect.clone() } else { Arc::new(EffectDef { max_distance_m, ..(**effect).clone() }) };
     let (_, turn, offset) = Affine3A::from_cols_array(&system.emitter_transform.to_cols_array()).to_scale_rotation_translation();
     let turn = if turn.is_finite() { turn.normalize() } else { Quat::IDENTITY };
-    Some(Some(StandingFx { effect: FxSource::Made(effect), offset, turn, size }))
+    Seen::New(StandingFx { effect: FxSource::Made(effect), offset, turn, size })
 }
 
 /// The way back: `emitter` as a system of a model, for a test level's made-up models. Drawn with material 0.
@@ -340,8 +348,10 @@ fn make(
     let material = animation.materials.get(system.material).and_then(|m| materials.get(m)).ok_or_else(missing)?;
     let path = material.base_color_texture.as_ref().and_then(|t| server.get_path(t.id()));
     let named = path.as_ref().map(|p| p.path().to_string_lossy().into_owned());
-    if let Some(stands) = modern.zip(named.as_deref()).and_then(|(m, picture)| stand_in(m, system, picture, distance_m)) {
-        return Ok(stands);
+    match modern.zip(named.as_deref()).map_or(Seen::Own, |(m, picture)| stand_in(m, system, picture, distance_m)) {
+        Seen::Own => {}
+        Seen::Nothing => return Ok(None),
+        Seen::New(fx) => return Ok(Some(fx)),
     }
     if animated_materials(&animation.controllers, animation.materials.len()).get(system.material) == Some(&true) {
         return Err(Refusal::Animated);

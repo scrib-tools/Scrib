@@ -214,7 +214,7 @@ fn every_emitter_of_the_models() {
     use bevy::prelude::{AlphaMode, StandardMaterial};
     let Some(game) = mw_testkit::game() else { return };
     let mut by_picture = std::collections::BTreeMap::<String, (usize, f32, f32, std::collections::BTreeMap<String, usize>, String)>::new();
-    for path in game.vfs.paths().filter(|p| p.as_str().ends_with(".nif")) {
+    for path in game.vfs.paths().filter(|p| sf_records::glob("*.nif", p.as_str())) {
         let Ok(bytes) = game.vfs.read(path) else { continue };
         let Ok(model) = mw_nif::load(&bytes) else { continue };
         for system in &model.particles {
@@ -224,7 +224,7 @@ fn every_emitter_of_the_models() {
             let drawn = StandardMaterial { alpha_mode: AlphaMode::Add, ..Default::default() };
             let told = mw_assets::gpu_particles::convert(system, &drawn, material.base_texture.clone(), None, 200.0).map_or_else(|why| why.to_string(), |_| "taken".to_owned());
             let high = mw_assets::gpu_particles::height_m(system);
-            let row = by_picture.entry(picture).or_insert_with(|| (0, f32::INFINITY, 0.0, Default::default(), path.to_string()));
+            let row = by_picture.entry(picture).or_insert_with(|| (0, f32::INFINITY, 0.0, std::collections::BTreeMap::default(), path.to_string()));
             (row.0, row.1, row.2) = (row.0 + 1, row.1.min(high), row.2.max(high));
             *row.3.entry(told).or_default() += 1;
         }
