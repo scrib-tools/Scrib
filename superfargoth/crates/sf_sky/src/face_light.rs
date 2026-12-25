@@ -159,8 +159,10 @@ mod tests {
     #[test]
     fn dark_places_get_it_and_bright_ones_do_not() {
         let s = FaceLightSettings::default();
-        assert_eq!((s.share(-2.0), s.share(s.dark_ev100), s.share(s.bright_ev100), s.share(15.0)), (1.0, 1.0, 0.0, 0.0));
-        let half = s.share(0.5 * (s.dark_ev100 + s.bright_ev100));
+        for (ev100, want) in [(-2.0, 1.0), (s.dark_ev100, 1.0), (s.bright_ev100, 0.0), (15.0, 0.0)] {
+            assert!((s.share(ev100) - want).abs() < 1e-5, "{ev100}");
+        }
+        let half = s.share(f32::midpoint(s.dark_ev100, s.bright_ev100));
         assert!((half - 0.5).abs() < 1e-5);
     }
 
@@ -181,6 +183,6 @@ mod tests {
     fn it_follows_the_exposure() {
         let s = FaceLightSettings::default();
         assert!((s.lumens(8.0) / s.lumens(7.0) - 2.0).abs() < 1e-4);
-        assert_eq!(FaceLightSettings { level: 0.0, ..s }.lumens(7.0), 0.0);
+        assert!(FaceLightSettings { level: 0.0, ..s }.lumens(7.0).abs() < 1e-6);
     }
 }
