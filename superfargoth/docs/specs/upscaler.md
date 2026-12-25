@@ -1,6 +1,7 @@
 # Vendor-neutral temporal upscaler
 
-Status: **U1, U2 and U3 built** (2026-12-25, crates `sf_upscale`, `sf_upscale_bevy`), run on a software Vulkan device only; no setting turns it on yet (U4).
+Status: **U1 to U5 built** (2026-12-25; `sf_upscale`, `sf_upscale_bevy`, the setting `render.upscaler`), run on a software Vulkan device only; off in the game.
+Next: the owner's look at `scene level-upscale` (UP-1), then U6.
 Spec of 2026-12-23, ROADMAP 1.24. Choices marked
 "(decided by the agents, owner to confirm)" are open.
 
@@ -142,6 +143,17 @@ U5 must come right after U3 and U4: the owner looks before U6 to U8.
   test that fails with the sign turned; the same for the motion vectors.
 - The mip bias is written every frame: camera extraction overwrites the render world's `MipBias` with the camera's own each frame.
 - A view that does not fill its target (split screen) is not upscaled.
+
+**As built, U4** (`sf_sky` `Upscaling`, `Upscaler`, `sf_sky_bevy/src/upscale.rs`; decided by the agents, owner to confirm):
+- Two settings: `render.upscaling` keeps its values (off, taa, a quality), `render.upscaler` says who serves a quality: `dlss` (default), `auto` (DLSS,
+  else FSR), `fsr`. What cannot run becomes TAA, also when FSR fails while it runs. Old saved values parse as before.
+- `Upscaling::Dlss(q)` stays the name of a request, so nothing that asks changes; `Upscaling::Fsr(q)` is only ever what runs (`ActiveUpscaling`).
+- `auto` as a *quality* picks by the size of the output, as DLSS does (native, 1.5, 2 or 3).
+- `render.fsr.sharpness` is 0 until somebody has looked (a guess). The ray-traced path never uses FSR: it does not denoise.
+- **When `auto` becomes the default:** in `bevyrrowind/base/records/graphics_presets.ron` the levels medium, high and ultra of `sg.post.no_dlss` go, and
+  `default_upscaling` (`mw_environment_bevy/src/render.rs`) says the same: until then a build without DLSS asks for `taa` there and never reaches FSR.
+
+**As built, U5:** `level-upscale` (`bevyrrowind/base/levels/upscale-lab.ron` + `.kit.ron`), check UP-1. The panel's first line says what really runs.
 
 ## Risks
 

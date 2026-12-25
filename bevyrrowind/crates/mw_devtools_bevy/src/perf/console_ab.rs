@@ -39,7 +39,6 @@ use mw_game_core::exterior::ExteriorCamera;
 use sf_console_bevy::sf_console::{ArgKind, CommandSpec, Param};
 use sf_console_bevy::{ConsoleAppExt, ConsoleOpen, DevConsole};
 use sf_diag_bevy::DiagScenario;
-use sf_sky_bevy::sf_sky::Upscaling;
 use sf_sky_bevy::ActiveUpscaling;
 use sf_diag_bevy::sf_diag::flip_ab::{AbDefaults, AbSchedule, AbSpec};
 use sf_diag_bevy::sf_diag::sweep::SweepSchedule;

@@ -724,6 +724,12 @@ Scene `level-impact-sounds` (`levels/impact-sounds.ron` + `.kit.ron`): a 20 m fl
 a wooden and a metal box on a plinth, seven other kinds of things in the pack; `audio.impact.enabled` on. No Rust of its own. A prop
 (`dynamic`) may name its `surface` now, as static objects do. Proof: `level/impact_sounds_tests.rs`.
 
+## Upscaler level (upscaler.md U5, 2026-12-25; awaiting owner, UP-1)
+
+Scene `level-upscale` (`levels/upscale-lab.ron` + `.kit.ron`): fences at 5, 16 and 40 m, wires, cables, thin steps, two trees, a runner behind the near
+fence, the effect stands at the right; FSR at Quality on. Panel: which upscaler, quality, FSR's sharpening, camera; the kit value `upscaler` (`level/kit.rs`) says
+what runs, for any kit. Proof: `level/upscale_lab_tests.rs`.
+
 ## Particle level (CHAIN-2b, 2026-12-22; awaiting owner, FX-1)
 
 Scene `level-particles` (`levels/particles.ron` + `.kit.ron`): 26 m floor at dusk, `fx.enabled` on. `level/effects.rs`, for any level with the

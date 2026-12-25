@@ -1200,6 +1200,16 @@
             checks: ["FX-1"],
         ),
         (
+            name: "level-upscale",
+            level: "upscale-lab",
+            camera: "front",
+            hour: 10.0,
+            description: "What an upscaler finds hard, in one view (upscaler.md, U5): fences at 5, 16 and 40 m, wires, cables, thin steps, two trees, a runner behind the near fence, every particle effect at the right. Panel: which upscaler, its quality, how much FSR sharpens (cameras front, fence, leaves, cables, particles)",
+            look_for: "with fsr thin lines are calm and whole, the runner leaves no trail behind the fence, leaves and particles do not smear; the panel's first line says what really runs",
+            flags: ["--weather", "clear", "--set", "render.upscaler=fsr", "--set", "render.upscaling=quality", "--set", "fx.enabled=true"],
+            checks: ["UP-1"],
+        ),
+        (
             name: "level-inventory",
             level: "inventory",
             hour: 12.0,
