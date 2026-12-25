@@ -170,6 +170,25 @@ fn saved_shapes_match_their_goldens() {
     }
 }
 
+#[test]
+fn the_crime_v1_shape_matches_its_golden() {
+    check_golden(
+        &format!("sf.{}.v1", sections::CRIME),
+        &shape::<sf_crime::save::legacy::v1::CrimeSave>(
+            None,
+            &[
+                &traced::<sf_crime::Owner>,
+                &traced::<sf_crime::OwnerKey>,
+                &traced::<sf_crime::Recognition>,
+                &traced::<sf_crime::ReportTarget>,
+                &traced::<sf_crime::ReportState>,
+                &traced::<sf_crime::CancelCause>,
+                &traced::<sf_crime::JailClock>,
+            ],
+        ),
+    );
+}
+
 /// Frozen older types keep their old shapes: their leaves are still live types, so a change to
 /// one (`ActionClock`, `Timers`, `Locomotion`) would silently break the migration's input.
 #[test]
@@ -248,21 +267,6 @@ fn legacy_shapes_match_their_goldens() {
                 &traced::<sf_ai::Serving>,
                 &traced::<sf_ai::ActivityRef>,
                 &traced::<sf_ai::Arrival>,
-            ],
-        ),
-    );
-    check_golden(
-        &format!("sf.{}.v1", sections::CRIME),
-        &shape::<sf_crime::save::legacy::v1::CrimeSave>(
-            None,
-            &[
-                &traced::<sf_crime::Owner>,
-                &traced::<sf_crime::OwnerKey>,
-                &traced::<sf_crime::Recognition>,
-                &traced::<sf_crime::ReportTarget>,
-                &traced::<sf_crime::ReportState>,
-                &traced::<sf_crime::CancelCause>,
-                &traced::<sf_crime::JailClock>,
             ],
         ),
     );
