@@ -46,12 +46,14 @@ pub enum Shape {
     Gable,
     /// A house under a flat roof.
     Block,
+    /// A beam or board: no foundation, closed below.
+    Box,
 }
 
 impl Shape {
     #[must_use]
     pub fn is_house(self) -> bool {
-        matches!(self, Self::Gable | Self::Block)
+        matches!(self, Self::Gable | Self::Block | Self::Box)
     }
 }
 
@@ -156,7 +158,8 @@ impl StandinMesh {
 /// A house: four walls and a roof (closed below by nothing: its foot lies in the ground).
 fn house(look: &StandinLook) -> StandinMesh {
     let mut m = StandinMesh::default();
-    let (h, foot) = (0.5, -FOUNDATION);
+    let beam = look.shape == Shape::Box;
+    let (h, foot) = (0.5, if beam { 0.0 } else { -FOUNDATION });
     let ridge = look.shape == Shape::Gable;
     let eaves = if ridge { look.crown_from } else { 1.0 };
     for side in [-1.0f32, 1.0] {
@@ -177,6 +180,10 @@ fn house(look: &StandinLook) -> StandinMesh {
     if !ridge {
         m.tri([[-h, 1.0, -h], [h, 1.0, -h], [h, 1.0, h]], [0.0, 1.0, 0.0], look.color);
         m.tri([[-h, 1.0, -h], [h, 1.0, h], [-h, 1.0, h]], [0.0, 1.0, 0.0], look.color);
+    }
+    if beam {
+        m.tri([[-h, foot, -h], [h, foot, -h], [h, foot, h]], [0.0, -1.0, 0.0], look.trunk_color);
+        m.tri([[-h, foot, -h], [h, foot, h], [-h, foot, h]], [0.0, -1.0, 0.0], look.trunk_color);
     }
     m
 }
@@ -222,7 +229,7 @@ pub fn mesh(look: &StandinLook) -> StandinMesh {
                 m.tri([foot[0], foot[1], tip], [c, -1.0, s], look.color);
             }
         }
-        Shape::Gable | Shape::Block => {}
+        Shape::Gable | Shape::Block | Shape::Box => {}
     }
     m
 }
@@ -249,6 +256,14 @@ mod tests {
             assert!(t.positions.iter().zip(&t.normals).all(|(p, n)| p[0] * n[0] + p[2] * n[2] >= -1e-6));
         }
         assert!(trunk(&StandinLook::of_layer(Layer::Ground)).is_none());
+    }
+
+    #[test]
+    fn a_unit_beam_is_a_closed_box_on_its_base() {
+        let m = mesh(&StandinLook { shape: Shape::Box, crown_from: 0.0, ..StandinLook::of_layer(Layer::Canopy) });
+        assert_eq!(m.indices.len(), 3 * 12);
+        assert!(m.positions.iter().all(|p| [p[0], p[1] - 0.5, p[2]].iter().all(|c| (c.abs() - 0.5).abs() < 1e-6)));
+        assert!(m.positions.iter().zip(&m.normals).all(|(p, n)| p[0] * n[0] + (p[1] - 0.5) * n[1] + p[2] * n[2] > 0.0));
     }
 
     #[test]

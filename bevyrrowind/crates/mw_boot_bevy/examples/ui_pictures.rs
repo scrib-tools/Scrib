@@ -132,7 +132,7 @@ static FILES: LazyLock<Arc<Vfs>> = LazyLock::new(|| {
     art.insert("textures/scroll.png", drawn(512, 256, |_, _| [214, 196, 156, 255])).expect("a plain path");
     art.insert("textures/menu_icon_equip.png", drawn(44, 44, |x, y| if x.min(y) < 3 || x.max(y) > 40 { [190, 160, 96, 255] } else { [0; 4] })).expect("a plain path");
     let folder = |name: &str, base: &sf_base::BaseFolder| DirSource::scan(name, base.dir().expect("a base folder")).expect("the base folder is read");
-    let files = ui_frames::mount(Vfs::builder().mount(folder("framework", &sf_base::FRAMEWORK)).mount(ui_theme::source(None)).mount(folder("game", &mw_base::GAME)).mount(art).build());
+    let files = ui_frames::mount(Vfs::builder().mount(folder("framework", &sf_base::FRAMEWORK)).mount(ui_theme::source(None)).mount(folder("game", &mw_base::GAME)).mount(art).build(), &ui_frames::sets(&RECORDS));
     // This build of Bevy reads no .dds.
     let sheet = files.read(&sf_vfs::VfsPath::new(ui_theme::STYLESHEET).expect("a plain path")).expect("the sheet");
     let sheet = String::from_utf8_lossy(&sheet).replace(".dds\"", ".png\"");

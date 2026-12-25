@@ -92,7 +92,7 @@ fn hello(name: &str, key: u128, hash: u64) -> Hello {
 
 fn hosting() -> (App, SocketAddr) {
     let mut app = app();
-    let config = HostConfig { port: 0, name: "Ann".into(), key: PlayerKey(1), stage: stage(7), starts: vec![at(0.0, 0.0), at(4.0, 0.0)] };
+    let config = HostConfig { port: 0, name: "Ann".into(), key: PlayerKey(1), stage: stage(7), starts: vec![at(0.0, 0.0), at(4.0, 0.0)], near: None };
     let port = host(app.world_mut(), config).expect("a free port");
     (app, (Ipv4Addr::LOCALHOST, port).into())
 }
@@ -234,4 +234,62 @@ fn a_host_that_falls_silent_is_lost() {
     heard(&mut ben);
     run(&mut [&mut ben], 7 * 60);
     assert_eq!((session(&ben), heard(&mut ben)), (Session::Alone, vec![Happened::Lost]));
+}
+
+/// Four ports next to each other for this test alone; nobody else on the network plays this made-up game.
+fn near(game: &str) -> NearConfig {
+    let first = std::net::UdpSocket::bind("0.0.0.0:0").and_then(|s| s.local_addr()).expect("a network").port().min(u16::MAX - 3);
+    NearConfig { game: format!("{game}-{first}"), ports: first..=first + 3 }
+}
+
+fn seen(app: &App) -> Vec<(String, u8)> {
+    app.world().resource::<NearGames>().0.iter().map(|g| (g.notice.name.clone(), g.notice.here)).collect()
+}
+
+#[test]
+fn an_open_game_is_found_joined_from_the_list_and_gone_when_it_closes() {
+    let near = near("near");
+    let open = |name: &str, near: &NearConfig| {
+        let mut app = app();
+        let config = HostConfig { port: 0, name: name.into(), key: PlayerKey(1), stage: stage(7), starts: vec![at(0.0, 0.0), at(4.0, 0.0)], near: Some(near.clone()) };
+        host(app.world_mut(), config).expect("a free port");
+        app
+    };
+    let (mut ann, mut cleo) = (open("Ann", &near), open("Cleo", &near));
+    let mut other = open("Dan", &NearConfig { game: "another game".into(), ..near.clone() });
+    let mut ben = app();
+    look_near(ben.world_mut(), near).expect("a network");
+    run(&mut [&mut ben, &mut ann, &mut cleo, &mut other], 10);
+    assert_eq!(seen(&ben), [("Ann".to_owned(), 1), ("Cleo".to_owned(), 1)], "two on one computer, and not the other game");
+
+    let address = ben.world().resource::<NearGames>().0[0].address;
+    let mut dora = app();
+    join(dora.world_mut(), address, hello("Dora", 2, 7)).expect("a network");
+    // Real time here is the frames' own: a second and more, for the next question.
+    run(&mut [&mut dora, &mut ann, &mut cleo, &mut ben], 90);
+    assert!(matches!(dora.world().resource::<Session>(), Session::Joined(_)));
+    assert_eq!(seen(&ben)[0], ("Ann".to_owned(), 2));
+
+    drop(ann);
+    run(&mut [&mut cleo, &mut ben], 300);
+    assert_eq!(seen(&ben), [("Cleo".to_owned(), 1)]);
+    look_away(ben.world_mut());
+    assert_eq!(seen(&ben), []);
+}
+
+#[test]
+fn how_long_a_silent_game_stays_on_the_list_is_the_tunables() {
+    let near = near("forget");
+    let (mut ann, mut ben) = (app(), app());
+    let config = HostConfig { port: 0, name: "Ann".into(), key: PlayerKey(1), stage: stage(7), starts: vec![], near: Some(near.clone()) };
+    host(ann.world_mut(), config).expect("a free port");
+    look_near(ben.world_mut(), near).expect("a network");
+    run(&mut [&mut ben, &mut ann], 10);
+    assert_eq!(seen(&ben).len(), 1);
+    let mut tunables = ben.world_mut().resource_mut::<Tunables>();
+    let forget = tunables.id_of(&sf_net::tunables::NEAR_FORGET_S).expect("registered");
+    tunables.write(forget, 0.5_f32, SetBy::Console).expect("in range");
+    drop(ann);
+    run(&mut [&mut ben], 40);
+    assert_eq!(seen(&ben), []);
 }

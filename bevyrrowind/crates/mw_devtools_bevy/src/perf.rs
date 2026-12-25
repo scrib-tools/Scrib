@@ -203,11 +203,12 @@ impl Perf {
         window
     }
 
-    /// Adds the benchmark plugins (with a scenario) and the A/B systems.
-    pub fn add_plugins(self, app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
+    /// Adds the benchmark plugins (with a scenario) and the A/B systems. `more`: the tunables of crates above this one,
+    /// which its catalog cannot name.
+    pub fn add_plugins(self, app: &mut App, more: &[sf_tunables_bevy::catalog::TunableList]) -> Result<(), Box<dyn std::error::Error>> {
         let poll = env_flag(std::env::var(ENV_POLL_BEFORE_SUBMIT).ok().as_deref());
         sf_diag_bevy::set_poll_before_submit(poll);
-        tunables::add(app, self.tunables, self.bench.is_some());
+        tunables::add(app, self.tunables, self.bench.is_some(), more);
         let ab = self.bench.as_ref().map(|(_, settings)| settings.ab.clone()).unwrap_or_default();
         if let Some((scenario, mut settings)) = self.bench {
             let gpu_timers = !env_flag(std::env::var(ENV_NO_GPU_TIMERS).ok().as_deref());

@@ -334,6 +334,33 @@ fn a_theme_over_its_base_restyles_live_and_leaves_nothing() {
     }
 }
 
+/// A theme's sheet for the frame set in use follows the set live, and without a set there is none.
+#[test]
+fn the_sheet_of_the_frame_set_follows_the_pick() {
+    let content = Dir::new(Path::new("").to_path_buf());
+    content.insert_asset_text(Path::new("plain.css"), "#target { left: 10px; }");
+    content.insert_asset_text(Path::new("frames/bark.css"), "#target { left: 20px; }");
+    content.insert_asset_text(Path::new("frames/reed.css"), "#target { left: 30px; }");
+    let mut app = app(&content);
+    let mut db = sf_records::RecordDb::new();
+    sf_ui::register_look_kinds(&mut db).unwrap();
+    let source = db.add_source("zoo", &[]);
+    let row = r#"[define(kind: "ui.theme", id: "plain", value: (name: "a", stylesheet: "plain.css", sheets: ["frames/{frames}.css"]))]"#;
+    sf_records::apply_record_file(&mut db, source, row, sf_records::RecordFormat::Ron).unwrap();
+    app.insert_resource(sf_ui_bevy::UiRegistryRes(sf_ui::UiRegistry::build(&db).0));
+    app.world_mut().resource_mut::<sf_ui_bevy::UiSettings>().theme = "plain".into();
+    spawn_screen(&mut app);
+    for (frames, want) in [("", 10.0), ("bark", 20.0), ("reed", 30.0), ("", 10.0)] {
+        frames.clone_into(&mut app.world_mut().resource_mut::<sf_ui_bevy::UiSettings>().frames);
+        let left = |app: &mut App| {
+            let mut q = app.world_mut().query::<(&Name, &Node)>();
+            q.iter(app.world()).find(|(n, _)| n.as_str() == "target").map(|(_, n)| n.left)
+        };
+        assert!(run_until(&mut app, |app| left(app) == Some(Val::Px(want))), "{frames:?}: {:?}", left(&mut app));
+    }
+    assert!(app.world().resource::<UiCssReport>().issues.is_empty());
+}
+
 /// The theme's file is saved while the player has moved a part: the part takes the theme's new size and stays where they put it,
 /// and it stands where the theme now says once they reset it.
 #[test]
