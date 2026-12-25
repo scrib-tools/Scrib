@@ -8,11 +8,15 @@ cd "$(dirname "$0")/.." || exit 1
 export CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
 join(){ git fetch -q; git merge -q --no-edit -m "Merge claude/ui into claude/ui-pictures [skip ci]" origin/claude/ui || { echo CONFLICT; exit 1; }; }
 join; git push -q origin claude/ui-pictures; hash=$(git log -1 --format=%h origin/claude/ui); echo "drawing $hash"
-cargo test -p sf_ui_screens > "$S"/test.log 2>&1; green=$?
-grep -E '^(error|test result|test .*FAILED)|panicked' "$S"/test.log | head -20
-cargo build -p mw_boot_bevy --example ui_pictures > "$S"/build.log 2>&1 || { grep -A5 '^error' "$S"/build.log | head -40; exit 1; }
+turn="bash bevyrrowind/tools/cargo_turn.sh"
+# One target folder: the two builds follow each other; what they built then runs side by side.
+$turn build -p mw_boot_bevy --example ui_pictures > "$S"/build.log 2>&1 || { grep -A5 '^error' "$S"/build.log | head -40; exit 1; }
+$turn test -p sf_ui_screens --no-run > "$S"/testbuild.log 2>&1 || { grep -A5 '^error' "$S"/testbuild.log | head -40; exit 1; }
 rm -rf "$S/ui/quiet"
-target/debug/examples/ui_pictures "$S"/ui --theme quiet > "$S"/draw.log 2>&1; drawn=$?
+target/debug/examples/ui_pictures "$S"/ui --theme quiet > "$S"/draw.log 2>&1 & drawing=$!
+$turn test -p sf_ui_screens > "$S"/test.log 2>&1; green=$?
+wait $drawing; drawn=$?
+grep -E '^(error|test result|test .*FAILED)|panicked' "$S"/test.log | head -20
 grep -E 'screens in|panicked' "$S"/draw.log
 [ $green = 0 ] && [ $drawn = 0 ] || { echo 'STOPPED: red tests or missing pictures, no page, nothing pushed'; exit 1; }
 P=docs/reviews/ui-pictures-2026-12-25.html
