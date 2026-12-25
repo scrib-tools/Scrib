@@ -184,6 +184,8 @@ pub fn convert(system: &ParticleSystem, material: &StandardMaterial, picture: Op
         stretch_s: 0.0,
         tall: 1.0,
         lean: 0.0,
+        sway: None,
+        lies_s: (0.0, 0.0),
         erode: None,
         flipbook: None,
         core: None,

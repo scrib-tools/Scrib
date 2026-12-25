@@ -706,6 +706,11 @@ impl Streaming {
         self.rt.config.lod_live_budget = chains.max(1);
     }
 
+    /// A burst goes on until the far ring is in too (`stream.burst.far` live).
+    pub fn set_burst_far(&mut self, on: bool) {
+        self.scheduler.set_burst_to(if on { Level::Far } else { Level::Near });
+    }
+
     /// Near cells shown over several frames, or at once (`stream.reveal.spread` live).
     pub fn set_reveal_spread(&mut self, on: bool) {
         self.rt.config.reveal_spread = on;

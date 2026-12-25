@@ -30,6 +30,7 @@ mod descent;
 mod descent_tests;
 mod effects;
 mod heat;
+mod human;
 mod ships;
 mod volumes;
 mod land;
@@ -52,6 +53,7 @@ pub use cloth::{LevelCloth, LevelShelter, LevelWind};
 pub use descent::{Descent, Stones};
 pub use effects::{EffectStands, StandingEffect};
 pub use heat::HeatPlace;
+pub use human::HumanPlace;
 pub use ships::LevelShip;
 pub use volumes::{LevelVolume, VolumeForm};
 pub use land::{CoursePoint, Drain, Land, LandShape, LandWater, Rock, Spring, Wave};
@@ -137,6 +139,9 @@ pub struct Level {
     /// Hot air at places of the level (see [`HeatPlace`]). Empty: none.
     #[serde(default)]
     pub heat: Vec<HeatPlace>,
+    /// Adjustable people (see [`HumanPlace`]). Empty: none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub humans: Vec<HumanPlace>,
     /// Enclosed: no sky, this ambient (see [`Interior`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interior: Option<Interior>,
@@ -835,6 +840,7 @@ impl Level {
     fn problems_of_what_moves(&self, out: &mut Vec<String>) {
         out.extend(self.effects.as_ref().and_then(EffectStands::problem).into_iter().chain(self.standing.iter().filter_map(StandingEffect::problem)));
         out.extend(self.heat.iter().filter_map(HeatPlace::problem));
+        out.extend(self.humans.iter().filter_map(HumanPlace::problem));
         self.volume_problems(out);
         self.cloth_problems(out);
     }
