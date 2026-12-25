@@ -66,7 +66,8 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   let go within `camera.zoom.tap_s` switches the view, held longer `CameraZoomStick` (the look stick's vertical axis, read before the look and
   not taken from it) zooms at `camera.zoom.stick_rate` while the look holds still, locked on too. `CameraToggleView` (Tab) switches on press.
 - **Who one talks to** (`CameraTalk` beside `PlayerCamera`; maths `sf_camera/src/talk.rs`, `camera.talk.*`): third person eases before the other's
-  eyes, the player's back out of the line of sight, walls hold it closer or send it into the player's own eyes; first person turns the look. The game's
+  eyes, the player's back out of the line of sight, walls hold it closer or send it into the player's own eyes; somebody who cannot turn (`CameraTalk::facing`: seated, at work) is shown from
+  at most `camera.talk.face_deg` beside their face; first person turns the look. The game's
   part: `mw_rpg_bevy/src/dialogue/talk_camera.rs`.
 - **A page before the eyes** (`CameraFrame` beside `PlayerCamera`; maths `sf_camera/src/frame.rs`): the camera eases straight in front of a flat
   rectangle, over the rig, which goes on underneath; look, zoom and view input wait. Within `near` of it `CameraPose::view` says first person

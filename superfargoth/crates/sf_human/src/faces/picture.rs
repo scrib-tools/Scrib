@@ -16,7 +16,7 @@ pub struct Shot {
 
 /// How a view looks at a head: always the whole of it, a little air around.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Eye {
+pub(crate) struct Eye {
     turn: Quat,
     middle: Vec3,
     /// Pixels for each unit of the mesh.
@@ -25,7 +25,7 @@ pub(super) struct Eye {
 }
 
 /// What a pixel shows.
-pub(super) type Seen = Option<(usize, Vec3)>;
+pub(crate) type Seen = Option<(usize, Vec3)>;
 
 impl Eye {
     #[expect(clippy::cast_precision_loss, reason = "a picture's size")]
@@ -78,6 +78,15 @@ impl Eye {
         out
     }
 
+    /// The surface in one colour for each triangle and place on it, lit by [`Self::light`].
+    pub fn lit(&self, corners: &[Vec3], normals: &[Vec3], triangles: &[[usize; 3]], colour: impl Fn(usize, Vec3) -> [f32; 3]) -> Shot {
+        paint(&self.draw(corners, triangles), self.pixels, |t, s| {
+            let [a, b, c] = triangles[t].map(|i| normals[i]);
+            let light = self.light((a * s.x + b * s.y + c * s.z).normalize_or(Vec3::Z));
+            colour(t, s).map(|c| c * light)
+        })
+    }
+
     /// The light of a surface that faces somewhere: from the eye and from above.
     pub fn light(&self, normal: Vec3) -> f32 {
         // tunables: const (the lamp of a drawing for the page and the tests, not of a game)
@@ -87,7 +96,7 @@ impl Eye {
 }
 
 /// Paints what was seen: `colour` gives linear light for a pixel's triangle and shares.
-pub(super) fn paint(seen: &[Seen], pixels: u32, colour: impl Fn(usize, Vec3) -> [f32; 3]) -> Shot {
+pub(crate) fn paint(seen: &[Seen], pixels: u32, colour: impl Fn(usize, Vec3) -> [f32; 3]) -> Shot {
     // tunables: const (the paper behind a drawn head)
     const PAPER: [u8; 3] = [54, 54, 56];
     let rgb = seen.iter().flat_map(|s| s.map_or(PAPER, |(t, shares)| colour(t, shares).map(to_srgb))).collect();
