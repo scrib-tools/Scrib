@@ -13,9 +13,15 @@ Records `sf.audio.step` in `bevyrrowind/base/records/step_sounds.ron`, lookup `s
 The sounds of wood, stone and metal are the boots' own at another pitch, a Guess. The ids of water, landing and strokes come from OpenMW's code; that the install has
 them is not checked (a missing one is one warning in the log).
 
+## Tested
+25th, green: `sf_audio`, `mw_audio`, `mw_audio_bevy` whole (feature `dev`) and clippy of them; `mw_exterior_bevy` `level::step_sounds_tests` alone; the censuses. Not run: CI, the
+other tests of `mw_exterior_bevy`, its clippy, `cargo deny`, hakari (one dependency was added to `mw_audio_bevy`: `sf_swim_bevy`), the game.
+
 ## Next
-1. The laptop's choice of files for wood steps, landings and splashes (154 files have no sound record). First the test that `define(kind: "SOUN", ..)` in a
-   base record file makes a sound that plays, with a made-up name: not written yet.
+1. The laptop's choices (`claude/orders`, `docs/briefs/lanes/sounds_ready.ron`, `sounds_new.ron`, `sounds-chosen.md`; the rules in `sound.md`). First the test that
+   `define(kind: "SOUN", ..)` in a base record file makes a sound that plays, with a made-up name: not written yet. Then the cues `step_<hard|soft>_<walk|run>_<boots>_<side>`
+   take the place of the rows and the pitched guesses here. A row knows the ground and the boots, not walk or run: it needs a word for the pace.
+   Then what is silent by that file: locked doors, chests, locks, traps, a skill raised.
 2. Terrain layers get a surface word (`HeightSurface::surface` says `default`), then snow, ash and wet ground.
 3. The systems of `steps.rs` move into `sf_audio_bevy` (feature `steps`); a walker of the sample is heard.
 4. A falling body: `Sound:` keys of death clips are played for shooters only (`clip_sounds.rs`); limp bodies are silent.
