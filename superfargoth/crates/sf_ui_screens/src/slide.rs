@@ -138,11 +138,10 @@ pub(crate) struct Switch {
 /// The slide's seconds, from the feel rows.
 pub(crate) fn seconds_of(feel: Option<&UiFeel>) -> (f32, bool) {
     let Some(feel) = feel else { return (0.0, false) };
-    if feel.style.reduce {
-        return (feel.style.reduced_fade_s, true);
-    }
     let row = feel.table.resolve(SWITCH_ACTION, None);
-    (row.motion.and(row.time).and_then(|t| feel.times.get(&t)).copied().unwrap_or(0.0), false)
+    let seconds = row.motion.and(row.time).and_then(|t| feel.times.get(&t)).copied().unwrap_or(0.0);
+    // Without a row that moves nothing fades either ([`sf_ui_bevy::motion`]).
+    if feel.style.reduce && seconds > 0.0 { (feel.style.reduced_fade_s, true) } else { (seconds, false) }
 }
 
 fn px(transform: &UiTransform) -> f32 {
@@ -162,7 +161,7 @@ fn disarm(commands: &mut Commands, node: Entity, children: &Query<&Children>) {
 
 impl ViewSlide {
     /// The page that shows goes out; the answer is where the page coming in starts (px from its place): the full width, or,
-    /// when the player turns round in mid-slide, where the page it brings back had got to.
+    /// when the player turns round in mid-slide, where the page it brings back had got to; 0 without a slide.
     pub(crate) fn retire(
         &mut self,
         commands: &mut Commands,
@@ -193,6 +192,10 @@ impl ViewSlide {
                     commands.entity(switch.root).try_remove::<WearStage>();
                 }
             }
+        }
+        if switch.seconds <= 0.0 {
+            // Nothing would move it: it stands in its place at once.
+            return 0.0;
         }
         resume.unwrap_or(if switch.to_wear { -switch.width } else { switch.width })
     }
