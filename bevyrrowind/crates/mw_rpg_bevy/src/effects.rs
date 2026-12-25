@@ -39,12 +39,13 @@ use mw_game_core::player::PlayerCharacter;
 use sf_character_bevy::CharacterPlacement;
 use sf_effects_bevy::sf_effects::{
     EffectCtx, EffectDef, EffectEnv, EffectEvent, EffectOp, EffectOut, EffectRules, EffectTable, EffectsSave,
-    GameMinutes, Limits, MagicTables, SourceDef, SourceTable, refuse_rings,
+    GameMinutes, Limits, MagicTables, SourceDef, SourceTable, WorldRules, refuse_rings,
 };
 use sf_effects_bevy::{
     EffectClock, EffectIds, EffectRulesRes, EffectSystems, EffectTableRes, Effects, LoadTables,
     SfEffectsPlugin, SourceTableRes, WordLimits, stat_commands,
 };
+use sf_reactions_bevy::WorldRulesRes;
 use sf_records::{RecordDb, RecordId};
 use sf_stats_bevy::sf_stats::{Cause, StatOp, StatOwner};
 use sf_stats_bevy::{StatCommand, StatTableRes, StatTick};
@@ -157,12 +158,20 @@ fn read_words(world: &mut World) {
         warn!("magic: {}: {issue}", if issue.by.is_empty() { "content" } else { &issue.by });
     }
     content.words = Some((limits, magic));
+    // What the world does with magic can change when the words do not.
+    let (rules, wrong) = WorldRules::build(&db, |id| all.iter().any(|d| d.id == *id));
+    for issue in &wrong {
+        warn!("magic: {}: {issue}", if issue.by.is_empty() { "content" } else { &issue.by });
+    }
+    if world.get_resource::<WorldRulesRes>().map_or(!rules.is_empty(), |now| now.0 != rules) {
+        world.insert_resource(WorldRulesRes(rules));
+    }
     if same {
         return;
     }
     match (SourceTable::new(all), EffectTable::new(defs)) {
         (Ok(sources), Ok(effects)) => {
-            content.all = Arc::new(sources);
+            world.resource_mut::<ContentSources>().all = Arc::new(sources);
             world.insert_resource(EffectTableRes(Arc::new(effects)));
             show_sources(world);
         }

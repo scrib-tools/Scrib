@@ -114,6 +114,8 @@ sf_controller_bevy.workspace = true
 sf_coords.workspace = true
 # Magic effects on the characters (`effects`).
 sf_effects_bevy.workspace = true
+# What a bolt does to the world it strikes (`cast::world`); its set runs behind the bolts.
+sf_reactions_bevy.workspace = true
 # `UseApproved` and `ActivationSystems`: talk and take run on an approved use (IN32c2); already in
 # the graph through `mw_doors_bevy`.
 sf_interaction_bevy.workspace = true

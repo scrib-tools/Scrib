@@ -506,7 +506,7 @@ type Held = (Entity, Option<&'static Carrying>, Option<&'static mut Mover>, Opti
 const FREE: (f32, f32) = (1.0, 1.0);
 
 /// Bodies on slippery ground get its grip, slowed ones their pace; the others move as ever.
-#[allow(clippy::needless_pass_by_value)] // system parameters
+#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
 fn hold(active: Res<ActiveWorldspace>, at: WorldPosOf, rules: Res<WorldRulesRes>, mut awake: ResMut<Awake>, mut bodies: Query<Held, Or<(With<Mover>, With<ActionBody>)>>) {
     let mut slips = false;
     for (entity, carrying, mover, action) in &mut bodies {
