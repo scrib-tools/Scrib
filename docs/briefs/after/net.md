@@ -19,7 +19,7 @@ Do the legs fit the way they go? The other one is the sample's figure in a colou
 - `sf_net` 28 and `sf_net_bevy` 7 (new: two open games on one computer are found over 127.0.0.1, joined from the list, gone when closed; a real network's broadcast nobody has tried).
 - Before that, in `sf_net_bevy` 5 and, in `sf_sample` with the feature, the 7 in `net::` (new: each sees the other's legs walk, jump and rest, both sides) and 4 in `bodies::`.
   `pause::` and `start::` green without the feature too. `sf_net` 25, `sf_coords` 10, `sf_save_bevy` 42 and `sf_world` 50 by name, `body_block` 3: before the last merges.
-- Clippy `-D warnings` with and without the feature, the census scripts, hakari. `cargo deny check` ok (after slice 2).
+- Clippy `-D warnings` with the feature (without it: before `near.rs`), the census scripts, hakari. `cargo deny check` ok (after slice 2).
 - One real run of two processes (Xvfb, software Vulkan), read from the logs only: Ben joined, was killed, came back to the same place, and heard that the line broke when the host
   was killed.
 - A second real run, one after the other walking and jumping by sent keys: each side's log had the other's clips at 4.57 m/s, in the air, and at rest again. It ran at ~14 pictures a second,
