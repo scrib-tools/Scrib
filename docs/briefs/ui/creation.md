@@ -141,3 +141,6 @@ Open, for others:
 **2026-12-25, 09:10: a list with long names no longer ends in half a line** (`creation options`, from the pictures). The groups of facts beside each other counted as one tall line, which may be cut; now their
 lines count (`scroll_mark.rs` `gives_its_lines`, `whole`), for every list of the kit. Found on the way, older: a list sent far past its end showed nothing for up to 20 frames and came back a screen a
 frame; now in one step. `a_list_at_rest_shows_whole_lines_only` runs with long names too. `creation window lists` is off `KNOWN` already.
+Ran: all of `sf_ui_screens` (432) before the last merge of `claude/ui`, its `sizes chargen scroll_mark idle` (68) and clippy after it, both censuses. `mw_boot_bevy ui_theme`: 32 pass, 4 fail
+(`morrowind_windows`, `quiet_windows`, both `_on_the_smallest`), all four name `compose` (lane `climb`, known), nothing of creation. Pictures of all `creation` rows: one finding left, `creation window question`,
+long text, which is meant. In `claude/ui` with this. Next: only faults the trial builds name.
