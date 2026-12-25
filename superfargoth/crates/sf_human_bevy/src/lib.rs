@@ -36,6 +36,7 @@ use futures_lite::future;
 use sf_anim_bevy::{AnimSystems, Animator, BodyProportions, BodyTwists, SkeletonBinding, spawn_twists};
 use sf_character::RigMap;
 use sf_character_bevy::{OnStage, SETTLE_FRAMES, StageCopySystems, sync_stage_copies};
+use sf_human::races::RaceMember;
 use sf_human::{HUMAN, HUMAN_ENABLED, HumanModel, HumanShape, SurfaceLook};
 use sf_skin_bevy::{BodyPart, SkinSystems};
 use sf_tunables_bevy::TunablesAppExt;
@@ -67,12 +68,14 @@ pub struct Human {
     pub expressions: HumanShape,
     /// What is worn: garments of the library by name, in any order. A change makes the person anew.
     pub worn: Vec<String>,
+    /// Someone of a people of the library, with its build and skin; `shape` comes on top. A change makes the person anew.
+    pub member: Option<RaceMember>,
 }
 
 impl Default for Human {
     /// The made-up human as it is.
     fn default() -> Self {
-        Self { model: MADE_UP.to_owned(), shape: HumanShape::default(), expressions: HumanShape::default(), worn: Vec::new() }
+        Self { model: MADE_UP.to_owned(), shape: HumanShape::default(), expressions: HumanShape::default(), worn: Vec::new(), member: None }
     }
 }
 
@@ -146,6 +149,12 @@ impl HumanBody {
         self.shown.as_ref().map(|(wish, _)| &wish.shape)
     }
 
+    /// Of which people the figure is that is shown, and who of them.
+    #[must_use]
+    pub fn member(&self) -> Option<&RaceMember> {
+        self.shown.as_ref()?.0.member.as_ref()
+    }
+
     /// Whether a game's clips move it ([`HumanMover`]).
     #[must_use]
     pub fn moved(&self) -> bool {
@@ -189,15 +198,19 @@ pub struct HumanStats {
     pub last_ms: f32,
 }
 
-/// One material for each surface, for all people.
+/// A surface's name; with the bits of its colour where that is a person's own.
+type SurfaceKey = (String, Option<[u32; 3]>);
+
+/// One material for each surface, for all people, and one more for each colour of skin.
 #[derive(Resource, Default)]
-struct SurfaceMaterials(HashMap<String, (SurfaceLook, Handle<StandardMaterial>)>);
+struct SurfaceMaterials(HashMap<SurfaceKey, (SurfaceLook, Handle<StandardMaterial>)>);
 
 impl SurfaceMaterials {
-    fn get(&mut self, name: &str, look: &SurfaceLook, materials: &mut Assets<StandardMaterial>) -> Handle<StandardMaterial> {
+    fn get(&mut self, name: &str, look: &SurfaceLook, own: bool, materials: &mut Assets<StandardMaterial>) -> Handle<StandardMaterial> {
         let [r, g, b] = look.color;
         let (color, roughness) = (Color::linear_rgb(r, g, b), look.roughness);
-        if let Some((known, handle)) = self.0.get_mut(name) {
+        let key = (name.to_owned(), own.then(|| look.color.map(f32::to_bits)));
+        if let Some((known, handle)) = self.0.get_mut(&key) {
             if known != look
                 && let Some(mut material) = materials.get_mut(&*handle)
             {
@@ -207,8 +220,10 @@ impl SurfaceMaterials {
             }
             return handle.clone();
         }
+        // The colours of people who are gone go too.
+        self.0.retain(|(_, own), (_, handle)| own.is_none() || matches!(handle, Handle::Strong(held) if Arc::strong_count(held) > 1));
         let handle = materials.add(StandardMaterial { base_color: color, perceptual_roughness: roughness, ..StandardMaterial::default() });
-        self.0.insert(name.to_owned(), (look.clone(), handle.clone()));
+        self.0.insert(key, (look.clone(), handle.clone()));
         handle
     }
 }
@@ -296,7 +311,7 @@ fn build(
                     }
                     let parts = made.parts.into_iter().map(|p| ReadyPart {
                         mesh: meshes.add(p.mesh),
-                        material: surfaces.get(&p.surface, &p.look, &mut materials),
+                        material: surfaces.get(&p.surface, &p.look, p.own, &mut materials),
                         light: p.look.light,
                         live: p.live,
                     }).collect();
@@ -318,7 +333,7 @@ fn build(
         b.stale |= human.is_changed() || library.is_changed() || b.asked.as_ref().is_some_and(|w| w.on != on);
         if b.stale && b.task.is_none() {
             b.stale = false;
-            let wish = Wish { model: human.model.clone(), shape: human.shape.clone(), worn: human.worn.clone(), on, version: library.version };
+            let wish = Wish { model: human.model.clone(), shape: human.shape.clone(), worn: human.worn.clone(), member: human.member.clone(), on, version: library.version };
             if b.asked.as_ref() != Some(&wish) {
                 b.asked = Some(wish.clone());
                 let library = library.clone();

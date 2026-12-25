@@ -2,7 +2,7 @@
 
 How a character's skin, eyes and hair answer to light, for any game's character. Rows `human-looks`, `human-lod` of the ready-made
 human (`parametric-human.md`). Status 2026-12-25: material and lighting built, off (`character.looks.enabled`), on in the scenes `level-looks` and
-`level-human`; nobody has seen it.
+`level-human` and `level-human-races`; nobody has seen it.
 
 ## Owner
 - 2026-12-25: no rounder old bodies, "we'll provide humanoit - like solution"; Morrowind's heads shall become "the realistic looking

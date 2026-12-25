@@ -368,6 +368,7 @@ LEAF-1 | awaiting owner | [rendering](visual-checks/rendering.md) | Leaves and n
 RIDE-1 | awaiting owner | [interaction](visual-checks/interaction.md) | Riding a plain block animal: on and off, gaits, a ditch to jump, an edge it refuses (scene level-ride, 2026-12-25)
 WILD-1 | awaiting owner | [rendering](visual-checks/rendering.md) | Wild animals round a pond as plain blocks: they wander, drink, flee from the player and the hunter (scene level-wildlife, 2026-12-25)
 HUM-1 | awaiting owner | [characters](visual-checks/characters.md) | The adjustable human: three figures of square tubes, sliders for legs, weight, jaw and mouth (scene level-human, 2026-12-25)
+HUM-3 | awaiting owner | [characters](visual-checks/characters.md) | Two made-up peoples, three persons of each, with their build and skin; the panel picks people and person (scene level-human-races, 2026-12-25)
 HUM-2 | awaiting owner | [characters](visual-checks/characters.md) | Clothes, a cuirass and hair on the adjustable human follow its body; on and off on the panel (scene level-human, 2026-12-25)
 HAZE-1 | awaiting owner | [rendering](visual-checks/rendering.md) | Heat haze: plumes before a barred wall, a post in front of one, a hot slab at a flat angle; strength and speed (scene level-heat-haze, 2026-12-25)
 LOOKS-1 | awaiting owner | [characters](visual-checks/characters.md) | Skin, an ear, eyes and hair under a lamp that goes round; on / off and fine detail on the panel (scene level-looks, 2026-12-25)

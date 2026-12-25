@@ -9,6 +9,7 @@ use bevy_ecs::prelude::*;
 use bevy_log::warn;
 use sf_human::fit::{BoundGarment, Garment, Wardrobe, bind};
 use sf_human::measures::Sliders;
+use sf_human::races::Races;
 use sf_human::{HumanLook, HumanModel, JointMap, ModelError, Parts, sample};
 
 /// The model that is always there ([`sample::made_up`]).
@@ -38,6 +39,7 @@ pub struct HumanLibrary {
     wardrobe: Arc<Wardrobe>,
     joints: Arc<JointMap>,
     parts: Arc<Parts>,
+    races: Arc<Races>,
     /// Garments a game hands over, before the wardrobe's.
     garments: HashMap<String, Arc<Garment>>,
     tied: Arc<Mutex<HashMap<(String, String), Tied>>>,
@@ -75,7 +77,11 @@ impl HumanLibrary {
             warn!("the parts of humans: {e}");
             Parts::default()
         });
-        Self { look: Arc::new(look), wardrobe: Arc::new(wardrobe), parts: Arc::new(parts), joints: Arc::new(joints), garments: HashMap::new(), tied: Arc::default(), given: HashMap::from([(MADE_UP.to_owned(), Arc::new(sample::made_up()))]), folder: None, read: Arc::default(), version: 0 }
+        let races = Races::framework().unwrap_or_else(|e| {
+            warn!("the rule for peoples: {e}");
+            Races::default()
+        });
+        Self { look: Arc::new(look), races: Arc::new(races), wardrobe: Arc::new(wardrobe), parts: Arc::new(parts), joints: Arc::new(joints), garments: HashMap::new(), tied: Arc::default(), given: HashMap::from([(MADE_UP.to_owned(), Arc::new(sample::made_up()))]), folder: None, read: Arc::default(), version: 0 }
     }
 
     #[must_use]
@@ -97,6 +103,17 @@ impl HumanLibrary {
     /// In place of the framework's own, as the host read it through its VFS.
     pub fn set_joints(&mut self, joints: JointMap) {
         self.joints = Arc::new(joints);
+        self.version += 1;
+    }
+
+    #[must_use]
+    pub fn races(&self) -> &Arc<Races> {
+        &self.races
+    }
+
+    /// The peoples there are, from the host's records.
+    pub fn set_races(&mut self, races: Races) {
+        self.races = Arc::new(races);
         self.version += 1;
     }
 

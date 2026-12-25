@@ -7,7 +7,7 @@ use sf_records::{RecordDb, RecordFormat, apply_record_file, glob};
 
 use super::{
     Built, OldBody, OldJoint, OldPart, Race, RaceFitter, RaceRow, RaceRule, RaceWish, SkinTones, apply_race_records, race_rule_of, page, read_tones, register_race_kinds,
-    skin_factors, tone_spread,
+    skin_factors, tint, tone_spread,
 };
 use crate::faces::Picture;
 use crate::measures::tests::{book, model};
@@ -277,4 +277,21 @@ fn the_page_shows_old_and_new_and_what_was_not_reached() {
     let paper = shots[0].rgb[..3].to_vec();
     let top = |s: &crate::faces::Shot| s.rgb.chunks(3).position(|p| p != paper).unwrap() / 64;
     assert!(top(&shots[0]).abs_diff(top(&shots[1])) <= 1, "{} {}", top(&shots[0]), top(&shots[1]));
+}
+
+/// What a renderer multiplies is the tone of each region, also where one is lighter than the person's tone or past white.
+#[test]
+fn a_tint_gives_every_region_its_tone_in_colours_up_to_one() {
+    let (human, rule) = (made().model, rule());
+    let skin = SkinTones { tone: [0.6, 0.4, 0.0], spread: 0.0, regions: [("face".to_owned(), [1.0; 3]), ("hand".to_owned(), [1.5, 0.5, 1.0]), ("foot".to_owned(), [2.0, 1.0, 1.0])].into() };
+    let (factors, tint) = (skin_factors(&human, &skin, &rule), tint(&human, &skin, &rule));
+    assert_eq!(tint.shares.len(), human.positions.len());
+    assert!(tint.shares.iter().flatten().chain(&tint.color).all(|c| (0.0..=1.0).contains(c)));
+    for (share, factor) in tint.shares.iter().zip(factors) {
+        for c in 0..3 {
+            assert!((share[c] * tint.color[c] - (factor[c] * skin.tone[c]).min(1.0)).abs() < 1e-6);
+        }
+    }
+    let plain = super::tint(&human, &SkinTones { regions: BTreeMap::new(), ..skin }, &rule);
+    assert!(plain.shares.is_empty() && plain.color == [0.6, 0.4, 0.0]);
 }

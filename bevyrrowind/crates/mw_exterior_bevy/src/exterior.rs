@@ -905,7 +905,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     // Hot air bends the picture behind it (heat-haze.md), `heat.enabled` off until the owner passed it.
     app.add_plugins(mw_fx_bevy::GameHeatPlugin(options.actors.clone()));
     // The adjustable human (parametric-human.md), `character.human.enabled` off until the owner passed it.
-    app.add_plugins(mw_fx_bevy::GameHumanPlugin(vfs.clone()));
+    app.add_plugins(mw_fx_bevy::GameHumanPlugin(vfs.clone(), options.actors.clone()));
     // Skin, eyes and hair (skin-eyes-hair.md), `character.looks.enabled` off until the owner passed them.
     app.add_plugins(mw_fx_bevy::GameLooksPlugin(vfs.clone()));
     crate::looks_option::add(&mut app);

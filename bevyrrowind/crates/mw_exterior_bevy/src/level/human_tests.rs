@@ -36,17 +36,21 @@ fn show(on: bool) -> App {
 
 /// The scene's people and panel as `level::add` puts them in.
 fn show_with(on: bool, vfs: Arc<sf_vfs::Vfs>) -> App {
-    let (level, ws) = (level(), crate::level::worldspace(LEVEL));
+    show_level(LEVEL, on, vfs)
+}
+
+fn show_level(name: &str, on: bool, vfs: Arc<sf_vfs::Vfs>) -> App {
+    let (level, ws) = (crate::level::find(name).expect("the level loads").1, crate::level::worldspace(name));
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, AssetPlugin::default(), BigSpaceMinimalPlugins, TunablesPlugin))
         .init_asset::<Mesh>()
         .init_asset::<StandardMaterial>()
         .init_asset::<SkinnedMeshInverseBindposes>()
-        .add_plugins((GameHumanPlugin(Arc::clone(&vfs)), ScenekitPlugin, sf_anim_bevy::SfAnimPlugin))
+        .add_plugins((GameHumanPlugin(Arc::clone(&vfs), None), ScenekitPlugin, sf_anim_bevy::SfAnimPlugin))
         .insert_resource(SharedVfs(vfs))
         .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(1.0 / 60.0)))
         .init_resource::<WorldspaceRegistry>();
-    crate::level::kit::add(&mut app, Some(LEVEL));
+    crate::level::kit::add(&mut app, Some(name));
     add(&mut app, &level, &ws);
     app.world_mut().run_system_cached(spawn).expect("it runs");
     let entry = WorldspaceRegistry::ensure_in(app.world_mut(), &ws);
@@ -292,4 +296,37 @@ fn without_their_clips_the_people_stand() {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(feet(app.world_mut()).is_empty() && !app.world().contains_resource::<moves::Moves>());
+}
+
+/// HUM-3: everyone of the scene is of a people that is loaded, and the panel picks another people and another person for the first.
+#[test]
+fn the_peoples_of_their_scene_are_there_and_the_panel_picks_among_them() {
+    const RACES_LEVEL: &str = "human-races";
+    let mut app = show_level(RACES_LEVEL, true, vfs());
+    let level = crate::level::find(RACES_LEVEL).unwrap().1;
+    let known = races(app.world());
+    let places: Vec<RaceMember> = level.humans.iter().map(|h| RaceMember { race: h.race.clone().expect("of a people"), person: h.person }).collect();
+    assert!(places.iter().all(|m| known.contains(&m.race)), "{known:?}");
+    until(&mut app, "not all are shown", |w| w.query::<&HumanBody>().iter(w).filter(|b| b.member().is_some()).count() == places.len());
+    let world = app.world_mut();
+    let shown: Vec<_> = world.query::<&HumanBody>().iter(world).filter_map(|b| b.member().cloned()).collect();
+    assert!(places.iter().all(|m| shown.contains(m)));
+    for body in world.query::<&HumanBody>().iter(world) {
+        assert!(body.meshes().all(|m| {
+            let mesh = &world.get::<Mesh3d>(m).unwrap().0;
+            world.resource::<Assets<Mesh>>().get(mesh).unwrap().contains_attribute(Mesh::ATTRIBUTE_COLOR)
+        }));
+    }
+    let kit = app.world().resource::<ActiveKit>().kit.clone();
+    let row = |id: &str| kit.rows().find(|r| r.id() == id).expect("its row");
+    let other = known.iter().position(|r| *r != places[0].race).expect("another people");
+    press(app.world_mut(), "race", Some(KitValue::Index(other))).expect("it is bound");
+    press(app.world_mut(), "person", Some(KitValue::Float(17.0))).expect("it is bound");
+    assert_eq!(current(app.world(), row("race")), Some(KitValue::Index(other)), "the panel shows it");
+    assert_eq!(current(app.world(), row("person")), Some(KitValue::Float(17.0)));
+    let wanted = RaceMember { race: known[other].clone(), person: 17 };
+    until(&mut app, "the first is another", |w| first(w).member() == Some(&wanted));
+    let catalog = mw_devtools_bevy::perf::tunables::catalog_store().expect("the catalog");
+    let actions = app.world().resource::<KitActions>();
+    kit.check_bindings(|t| catalog.id(t).is_some(), |a| actions.has(a)).expect("every row is bound");
 }

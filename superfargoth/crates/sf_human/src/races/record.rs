@@ -70,11 +70,17 @@ impl Race {
     /// The person of a number: the same each time, always one that can exist ([`Sliders::limit`]).
     #[must_use]
     pub fn person(&self, seed: u64, sliders: &Sliders) -> HumanShape {
+        sliders.limit(&self.drawn(seed))
+    }
+
+    /// [`Self::person`] before the limits.
+    #[must_use]
+    pub fn drawn(&self, seed: u64) -> HumanShape {
         let mut shape = self.shape.clone();
         for ((name, spread), n) in self.spread.iter().zip(normals(seed, self.spread.len())) {
             *shape.entry(name.clone()).or_default() += spread * narrow(n);
         }
-        sliders.limit(&HumanShape(shape.into_iter().collect()))
+        HumanShape(shape.into_iter().collect())
     }
 
     /// The race as one line of a records file, with what is said about it above.
@@ -103,6 +109,12 @@ impl SkinTones {
         // The lightest channel stops at 1 and the others keep their share, so the hue stays.
         let factor = (n * self.spread).exp().min(1.0 / self.tone.iter().copied().fold(1e-3, f32::max));
         self.tone.map(|c| c * factor)
+    }
+
+    /// These tones on the person of a number.
+    #[must_use]
+    pub fn of(&self, seed: u64) -> Self {
+        Self { tone: self.person(seed), ..self.clone() }
     }
 
     /// How light the tone is, 0 to 1.
@@ -139,4 +151,38 @@ pub fn apply_race_records(db: &mut RecordDb, source: SourceId) -> Result<FileOut
 #[must_use]
 pub fn race_rule_of(db: &RecordDb) -> Option<RaceRule> {
     db.iter::<RaceRule>().last().map(|(_, r)| r.clone())
+}
+
+/// Someone of a people: always the same build and skin for the same number.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RaceMember {
+    /// The id of a [`Race`].
+    pub race: String,
+    pub person: u64,
+}
+
+/// The peoples of a game, and the regions their skins name.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Races {
+    pub rule: RaceRule,
+    pub all: BTreeMap<String, Race>,
+}
+
+impl Races {
+    #[must_use]
+    pub fn from_records(db: &RecordDb) -> Self {
+        Self { rule: race_rule_of(db).unwrap_or_default(), all: db.iter::<Race>().map(|(id, race)| (id.as_str().to_owned(), race.clone())).collect() }
+    }
+
+    /// The framework's own: a rule, and no people.
+    ///
+    /// # Errors
+    /// [`RACE_RECORDS`] is missing or does not parse.
+    pub fn framework() -> Result<Self, String> {
+        let mut db = RecordDb::new();
+        register_race_kinds(&mut db).map_err(|e| e.to_string())?;
+        let source = db.add_source("framework", &[]);
+        let done = apply_race_records(&mut db, source).map_err(|e| e.message)?;
+        done.errors.first().map_or_else(|| Ok(Self::from_records(&db)), |e| Err(format!("{e:?}")))
+    }
 }

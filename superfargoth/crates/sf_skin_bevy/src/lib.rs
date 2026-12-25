@@ -185,7 +185,12 @@ fn dress(
         // Not loaded yet: the next frame.
         let Some(base) = standard.get(&own.0) else { continue };
         let Made { materials, tables } = &mut *made;
-        let handle = materials.entry((own.0.id(), part.0.clone())).or_insert_with(|| {
+        let key = (own.0.id(), part.0.clone());
+        if !materials.contains_key(&key) {
+            // Those of materials that are gone.
+            materials.retain(|(own, _), _| standard.contains(*own));
+        }
+        let handle = materials.entry(key).or_insert_with(|| {
             // The texture slot of an eye or of hair stays the renderer's white.
             let table = match &look {
                 BodyLook::Skin(s) => Some(tables.entry(s.scatter.to_bits()).or_insert_with(|| images.add(table_image(s.scatter))).clone()),
