@@ -9443,6 +9443,8 @@ dependencies = [
  "bevy_app",
  "bevy_ecs",
  "log",
+ "sf_camera",
+ "sf_camera_bevy",
  "sf_interaction_bevy",
  "sf_level",
  "sf_records",

@@ -11,7 +11,9 @@ The owner, after the cave fight: "it also lacks feedback: we don't have a lot of
   `FX_FILE=<whole path> cargo test -p sf_fx_bevy --lib how_much_a_burst_shows -- --ignored --nocapture` (10 s, a software renderer will do).
 - **"Slower enemy attacks" in Options works now** (it did nothing), and Story's foes wind up at 0.85: `first-fights.md`.
 - **Next step:** none open for version 1 in this part but what a look in the game or CI finds. After 16:00: `AFTER-V1.md`, `claude/after-arrows` (merge `main`, compile).
-- For lane `menu`: `node tools/content-census.mjs --check` is red in `claude/ui` on `sf_ui_screens/src/feel.rs`:22, 23 (`BACK`, `REFUSE`).
+- **Costs:** `combat.sound.swing.enabled` is marked as costing nothing (one comparison while a swing runs). `combat.sound.enabled` is not: while a
+  swing can hit, it looks for a wall before the blade, as `fx.hits.enabled` does. To measure it alone: `ab combat.sound.enabled true,false` with
+  `fx.hits.enabled` off, striking a wall. While nobody swings it only goes over the fighters once a tick.
 - **Try it:** `bevyrrowind scene level-sparring` with sound, Insert, or any fight. Strike, strike past, strike into a guard, strike a wall: can you tell the four apart with your eyes shut, and with the sound off?
 - Look first at: whether the swish and the fist sounds exist in the real install (a missing one is one warning in the log), whether the bursts are too much, whether a light hit's view kick is now too strong.
 - Decided by the agents, owner to confirm: a held guard lights nothing on the bar although a third of the damage gets through; with a lock the bar stays with the locked foe.
