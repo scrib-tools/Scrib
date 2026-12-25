@@ -12,7 +12,7 @@ triggers. No verb is made for one spell.
 
 ## Owner
 
-Pages: `docs/reviews/magic-brainstorm-2026-12-20.html` (answered), `docs/reviews/sheet-spell-words-2026-12-25.html` (open). The answers, 2026-12-23 (binding):
+Pages: `docs/reviews/magic-brainstorm-2026-12-20.html` (answered), `docs/reviews/sheet-spell-words-2026-12-25.html` (answered 2026-12-25). The answers, 2026-12-23 (binding):
 
 1. New magic: the basics are bought from trainers, rare words are only found by exploring.
 2. A spell is a sentence of words: how it travels, what it does, modifiers. Ready-made spells are finished sentences.
@@ -21,6 +21,7 @@ Pages: `docs/reviews/magic-brainstorm-2026-12-20.html` (answered), `docs/reviews
    Now only leave room for it: tags that a surface or a body can carry.
 5. It costs magicka, for now. (Proposal of the agents, not the owner's words: the cost names its resource, so that a mod can use another one.)
 6. In co-op, spells combine through that world state. Friendly fire is an option.
+7. (2026-12-25, about 18:00) "spell words: A (one window); anywhere outside a fight; free to make."
 
 ## Reuse check
 
@@ -417,7 +418,7 @@ The owner's look: is each way of casting clear, does the ward answer, is a broke
 **Reuse check:** `compile` judges, `sf_ui_screens::compose_screen` shows, the save's created records keep the sentence. Ars Nouveau's Java is read for the design only. No new crate.
 
 **Owner:** 2026-12-23, "Casting is instant, a wind-up, or held until the caster is hit, depending on the spell"; the lane's goal, 2026-12-25: "A player builds a spell from words (what, how it
-travels, on whom, how strong), chooses how it is cast". Open, on the page `docs/reviews/sheet-spell-words-2026-12-25.html`: the form of the window, where spells are made, whether making costs.
+travels, on whom, how strong), chooses how it is cast". The page `docs/reviews/sheet-spell-words-2026-12-25.html` is answered (2026-12-25): "A (one window); anywhere outside a fight; free to make".
 
 - **`Word::Casts { casting, what }`** is the way of casting as a word: directly behind the first word, once in a spell, never in a released sentence. Its changes and price count for every part, so a
   spell that is gathered can hit harder. One more way = a record. A spell with its own `casting` has no such word: both together are an error.
@@ -425,12 +426,14 @@ travels, on whom, how strong), chooses how it is cast". Open, on the page `docs/
 - **`SpellDraft`** (`sf_effects/src/draft.rs`, no Bevy) is the sentence under construction: `add`, `remove`, `offer` (each known word with the reason it does not fit now), `prices` (what
   each word added to the cost), `spell` (the record to keep). It never keeps a sentence that no further word can cure. Added words that travel or say the way of casting take the place of the one there.
 
-**The window (as built, 2026-12-25; opened from the panel of `level-spell-words` only, until the owner has answered where a spell is made and what it costs):**
+**The window (as built, 2026-12-25; the first row of the magic window opens it while `magic.words.enabled` is on, and the panel of `level-spell-words`):**
 
 - `sf_ui_screens::compose_screen`: options stand under headings (`group`), one that does not go in now (`refused`) is quiet, stays in reach and says why in the note.
 - The host (`bevyrrowind`, `mw_rpg_bevy/src/cast/make.rs`): words by kind, a line per word with what it added to the cost, the way of casting and every effect at the right. Each `SentenceError` has a player's text.
 - A made spell is a `sf.effects.spell` record of the save, its `title` the typed name. It is compiled whenever the sources are built, so a changed word changes it; one whose words no longer fit stays in the book
   as a source without effects.
+- Not in a fight (`mw_rpg_bevy` `FightGate`, as brewing and repairing): the row is quiet and says why, and a window that is open already makes nothing. Making is free.
+- The world waits while it is open. The new spell is listed and readied at once all the same: `Learning` (`cast/readied.rs`) reads what the waiting commands will teach; the book has it on the next fixed tick.
 - Missing: which words a player has found (every word not `Hidden` is offered).
 
 ## The world reacts

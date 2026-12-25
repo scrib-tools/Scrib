@@ -143,8 +143,7 @@ fn load_moon_images(config: Res<SkyConfig>, server: Option<Res<AssetServer>>, mu
 fn prepare_frame(
     sky: Res<CurrentSky>,
     config: Res<SkyConfig>,
-    weather: Res<WeatherState>,
-    glow: Res<crate::SunGlow>,
+    (weather, glow): (Res<WeatherState>, Res<crate::SunGlow>),
     images: Res<MoonImages>,
     time: Res<Time>,
     cameras: Query<(), With<SkyCamera>>,

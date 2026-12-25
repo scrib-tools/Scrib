@@ -19,6 +19,8 @@ Researched: yes. Spec `superfargoth/docs/specs/human-dress.md`. Off in the game 
 On a fresh cloud machine first `git lfs pull --include "bevyrrowind/assets/animation/quaternius/**"` (else nobody walks in the scene's test) and
 `apt-get install libwayland-dev libxkbcommon-dev libasound2-dev libudev-dev`, or nothing with Bevy's window compiles.
 
+- **Third fault, seen on the real body (25 December, 20:00):** cloth beside the open edge of what lies under it (waistband, hair) was lifted by its distance to that edge, again and again; a cuirass stood 14 cm off the skin (22 on a heavy body): `Surface::height` (`fit/surface.rs`) now gives none there.
+  Shell edges slide along the skin into a smoother line (`clean_edge`, `fit/shell.rs`), not cut through triangles. Numbers: `edges_on_a_converted_model` (ignored) in `fit/edge_tests.rs`. Not seen in the game since; the shirt still reaches down to the crotch, as `torso` does.
 - `level/human_tests.rs`: the walking test gave each person's limit to whoever a query named first; it now pairs them by place. The disk of a cloud machine fills up: `CARGO_INCREMENTAL=0`.
 
 **Next** (this session's room is used up: a fresh one goes on here)
