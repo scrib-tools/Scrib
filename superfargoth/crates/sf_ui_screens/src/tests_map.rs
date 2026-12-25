@@ -18,7 +18,8 @@ use sf_ui_bevy::page::{Page, PageAim, PagePointer, Pages};
 use sf_ui_bevy::{Device, InputMode, UiNavEvent};
 
 use super::*;
-use crate::{MapIntent, MapLabel, MapScreen, MapScreenEvent, MapScreenParts, MapTiles};
+use super::tests_legend::{legend_ui, line};
+use crate::{Legend, MapIntent, MapLabel, MapScreen, MapScreenEvent, MapScreenParts, MapTiles};
 
 /// 4 km square, 1 m a pixel: five levels.
 fn layer() -> MapLayer {
@@ -395,18 +396,18 @@ fn a_right_press_pins_the_spot_and_again_removes_it() {
 
 #[test]
 fn confirm_pins_the_middle() {
-    let mut ui = Ui::new();
+    let mut ui = legend_ui(Device::Gamepad);
     let root = ui.open("lockpick", screen());
     confirm(&mut ui);
     let made = answer(&mut ui, root);
     assert!(matches!(made[..], [MapIntent::Pin(p)] if p.distance(Vec2::new(300.0, -200.0)) < 0.5), "{made:?}");
     ui.frames(1);
-    let word = |ui: &Ui| ui.text_of(parts(ui, root).hint().1);
-    assert_eq!(word(&ui), "Remove pin", "what the next press does");
+    let last = |ui: &mut Ui| line(ui).pop().unwrap();
+    assert_eq!(last(&mut ui), "ARemove pin", "what the next press does");
     confirm(&mut ui);
     assert_eq!(answer(&mut ui, root), [MapIntent::Unpin(PinId(7))]);
     ui.frames(1);
-    assert_eq!(word(&ui), "Pin");
+    assert_eq!(last(&mut ui), "APin");
 }
 
 #[test]
@@ -433,10 +434,10 @@ fn a_press_off_the_land_does_nothing() {
 
 #[test]
 fn the_ring_is_there_only_without_a_mouse() {
-    let mut ui = Ui::new();
+    let mut ui = legend_ui(Device::Kbm);
     let root = ui.open("lockpick", screen());
     let ring = parts(&ui, root).ring;
-    let hint = |ui: &Ui| ui.text_of(parts(ui, root).hint().0);
+    let hint = |ui: &mut Ui| line(ui).pop().unwrap();
     let notch = |ui: &mut Ui| {
         ui.world_mut().write_message(MouseWheel {
             unit: MouseScrollUnit::Line,
@@ -447,23 +448,59 @@ fn the_ring_is_there_only_without_a_mouse() {
         });
         ui.frames(2);
     };
-    let mouse = hint(&ui);
+    let mouse = hint(&mut ui);
     assert!(!shown(&ui, ring) && mouse.contains("Mouse"), "a mouse until told otherwise: {mouse}");
     ui.tap(GamepadButton::DPadRight);
-    let pad = hint(&ui);
+    let pad = hint(&mut ui);
     assert!(shown(&ui, ring) && !pad.is_empty() && pad != mouse, "{pad}");
     let size = ui.world().get::<MapScreen>(root).unwrap().viewport();
     assert!(middle(&ui, ring).distance(size * 0.5) < 1.5, "around the middle");
     notch(&mut ui);
     assert!(!shown(&ui, ring), "the mouse again");
-    assert_eq!(hint(&ui), mouse);
+    ui.world_mut().resource_mut::<InputMode>().0 = Device::Kbm;
+    assert_eq!(hint(&mut ui), mouse);
     // The keyboard's own directions: the device stays the same, the ring comes.
     ui.world_mut().write_message(UiNavEvent { screen: "lockpick".into(), direction: CompassOctant::East, repeated: false });
     ui.frames(2);
     assert_eq!(ui.world().resource::<InputMode>().0, Device::Kbm);
     assert!(shown(&ui, ring));
-    let keys = hint(&ui);
+    let keys = hint(&mut ui);
     assert!(!keys.is_empty() && keys != mouse && keys != pad, "{keys}");
+}
+
+/// Dragged away, one key brings the player back to the middle at the same zoom; it is offered only where they are on the map.
+#[test]
+fn find_me_goes_back_to_the_player() {
+    let mut ui = legend_ui(Device::Gamepad);
+    let root = ui.open("lockpick", screen());
+    change(&mut ui, root, |s| {
+        s.zoom(2.0, None);
+        s.pan(Vec2::new(-300.0, 200.0));
+    });
+    let zoom = map(&ui, root).view().zoom;
+    assert!(map(&ui, root).view().centre.distance(Vec2::new(300.0, -200.0)) > 50.0);
+    assert!(line(&mut ui).contains(&"XFind me".to_owned()), "{:?}", line(&mut ui));
+    ui.tap(GamepadButton::West);
+    let view = map(&ui, root).view();
+    assert!(view.centre.distance(Vec2::new(300.0, -200.0)) < 0.5 && (view.zoom - zoom).abs() < 1e-6, "{view:?}");
+    change(&mut ui, root, |s| s.here = None);
+    assert!(line(&mut ui).iter().all(|h| !h.contains("Find me")));
+}
+
+/// The land ends where the line of keys begins, so its south edge can be read, and every key of the map stands in that line.
+#[test]
+fn the_line_of_keys_is_one_and_covers_no_land() {
+    let mut ui = legend_ui(Device::Kbm);
+    let root = ui.open("lockpick", screen());
+    let words = line(&mut ui);
+    for word in ["Zoom out", "Zoom in", "Find me", "Back", "Pin"] {
+        assert_eq!(words.iter().filter(|h| h.ends_with(word)).count(), 1, "{word}: {words:?}");
+    }
+    let bar = ui.world_mut().query_filtered::<Entity, With<Legend>>().single(ui.world()).unwrap();
+    let top = |ui: &Ui, e: Entity| middle(ui, e).y - ui.world().get::<ComputedNode>(e).unwrap().size().y * 0.5;
+    let surface = parts(&ui, root).surface;
+    let land = middle(&ui, surface).y + ui.world().get::<ComputedNode>(surface).unwrap().size().y * 0.5;
+    assert!(land <= top(&ui, bar) + 0.5, "land to {land}, keys from {}", top(&ui, bar));
 }
 
 fn map(ui: &Ui, root: Entity) -> &MapScreen {

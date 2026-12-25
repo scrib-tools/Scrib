@@ -33,6 +33,8 @@ bevy_time = { workspace = true, features = ["std"] }
 sf_diag_bevy.workspace = true
 sf_render_order_bevy = { path = "../sf_render_order_bevy", version = "0.1.0" }
 sf_sky_bevy.workspace = true
+sf_tunables.workspace = true
+sf_tunables_bevy.workspace = true
 # `GameView`: the camera that shows the game, next to off-screen ones.
 sf_view_bevy.workspace = true
 workspace-hack.workspace = true

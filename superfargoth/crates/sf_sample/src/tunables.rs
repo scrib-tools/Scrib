@@ -31,8 +31,10 @@ pub const PUT_HEIGHT: Def<f32> = tunable!("sample.items.put_height_m" = 0.9, 0.2
 pub const PUT_GAP: Def<f32> = tunable!("sample.items.put_gap_m" = 0.2, 0.0..2.0, Unit::Meters, Net::Gameplay, "Room between the character and an item it puts down");
 pub const PUT_DEPTH: Def<f32> = tunable!("sample.items.put_depth_m" = 1.0, 0.0..10.0, Unit::Meters, Net::Gameplay, "How far below the feet an item can be put down");
 
+pub const SKILL: Def<f32> = tunable!("sample.making.skill" = 0.5, 0.0..1.0, Unit::None, Net::Gameplay, "How well the character makes things: 0 no skill, 1 a master");
+
 /// Every tunable of the sample, for a game's catalog and the tests.
-pub const TUNABLES: &[&dyn AnyDef] = &[&HEIGHT, &RADIUS, &WALK, &RUN, &SPRINT, &JUMP, &GRAVITY, &DISTANCE, &MOUSE, &STICK, &USE_REACH, &USE_ANGLE, &LAMP_LUMENS, &PUT_HEIGHT, &PUT_GAP, &PUT_DEPTH];
+pub const TUNABLES: &[&dyn AnyDef] = &[&HEIGHT, &RADIUS, &WALK, &RUN, &SPRINT, &JUMP, &GRAVITY, &DISTANCE, &MOUSE, &STICK, &USE_REACH, &USE_ANGLE, &LAMP_LUMENS, &PUT_HEIGHT, &PUT_GAP, &PUT_DEPTH, &SKILL];
 
 /// The live values.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
@@ -53,6 +55,7 @@ pub struct Feel {
     pub put_height: f32,
     pub put_gap: f32,
     pub put_depth: f32,
+    pub skill: f32,
 }
 
 impl Default for Feel {
@@ -74,6 +77,7 @@ impl Default for Feel {
             put_height: PUT_HEIGHT.default_value(),
             put_gap: PUT_GAP.default_value(),
             put_depth: PUT_DEPTH.default_value(),
+            skill: SKILL.default_value(),
         }
     }
 }
@@ -113,4 +117,5 @@ pub(crate) fn add(app: &mut App) {
     let _ = app.add_tunable(&PUT_HEIGHT).bind_resource(|f: &mut Feel, v| f.put_height = v);
     let _ = app.add_tunable(&PUT_GAP).bind_resource(|f: &mut Feel, v| f.put_gap = v);
     let _ = app.add_tunable(&PUT_DEPTH).bind_resource(|f: &mut Feel, v| f.put_depth = v);
+    let _ = app.add_tunable(&SKILL).bind_resource(|f: &mut Feel, v| f.skill = v);
 }

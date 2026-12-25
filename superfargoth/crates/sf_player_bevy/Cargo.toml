@@ -1,0 +1,41 @@
+[package]
+name = "sf_player_bevy"
+description = "The player's host: a keymap's actions onto the player's and the camera's bevy_enhanced_input actions, respawned when the keymap changes; its body and view; where it puts things down; time, keys and cursor under an open screen (sample.md \"What the engine lacks\", 1, 2, 7, 9 and 10)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+# Minimal Bevy (ARCHITECTURE §8b rule 6). The actions are `sf_action_bevy`'s and `sf_camera_bevy`'s, the keymap `sf_ui`'s;
+# neither side knows the other, so what ties them together is here.
+[dependencies]
+bevy_app = { workspace = true, features = ["std"] }
+bevy_ecs = { workspace = true, features = ["std"] }
+bevy_enhanced_input.workspace = true
+bevy_math = { workspace = true, features = ["std"] }
+bevy_time = { workspace = true, features = ["std"] }
+bevy_window = { workspace = true, features = ["std"] }
+sf_action.workspace = true
+sf_action_bevy.workspace = true
+sf_camera.workspace = true
+sf_camera_bevy.workspace = true
+sf_controller.workspace = true
+sf_coords.workspace = true
+# `GestureInput`, what the interact keys become.
+sf_interaction.workspace = true
+# What a character puts down: from its bag (`drop`) into the world's changes.
+sf_rpg.workspace = true
+sf_tunables_bevy.workspace = true
+sf_ui.workspace = true
+sf_ui_bevy.workspace = true
+sf_world.workspace = true
+workspace-hack.workspace = true
+
+[dev-dependencies]
+bevy_input = { workspace = true, features = ["std", "bevy_reflect", "keyboard", "mouse", "gamepad"] }
+bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
+
+[lints]
+workspace = true

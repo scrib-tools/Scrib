@@ -219,6 +219,9 @@ pub struct ThemeDef {
     pub name: String,
     /// VFS path of the theme stylesheet (`ui/themes/<id>/theme.css`).
     pub stylesheet: String,
+    /// More sheets of this theme, after [`Self::stylesheet`] and in this order: a theme may keep one file per screen.
+    #[serde(default)]
+    pub sheets: Vec<String>,
     /// The theme this one changes: its sheets apply first, then this one's, so a rule here replaces a rule there of the same
     /// weight. An unknown one is left out, a circle ends where it closes ([`crate::UiConflict::ThemeBase`]).
     #[serde(default)]
@@ -287,12 +290,28 @@ impl PresetDef {
     }
 }
 
-/// `ui.option_page`: where a page of the options screen stands among its tabs. The record id is the page's id
+/// `ui.option_page`: a page of the options screen: its place among the tabs and what stands on it. The record id is the page's id
 /// ([`SettingDef::page`]); a page without settings is never shown, one without a record comes after those that have one.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OptionPageDef {
     /// Lower first; ties keep the order the pages first appear in.
     pub order: i32,
+    /// The page's groups from top to bottom. A setting named here stands here, whatever page and group its own record says, so
+    /// moving a row is moving its line. A setting no page names keeps its own page and group, after the named rows and groups.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<OptionGroupDef>,
+    /// Its rows are not shown (developers' settings). Their values are stored and count as ever.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
+}
+
+/// A group of rows on an [`OptionPageDef`]; its heading is the Fluent string `set-group-<id>`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OptionGroupDef {
+    pub id: String,
+    /// Setting keys, from top to bottom; one that does not exist is passed over.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rows: Vec<String>,
 }
 
 /// `ui.setting`: a setting the framework renders (MCM equivalent).
@@ -343,6 +362,19 @@ pub struct SettingDef {
     /// How the value is displayed.
     #[serde(default)]
     pub format: ValueFormat,
+    /// The setting has no row any more; another one says the same. A file from before still counts ([`ReplacedBy`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replaced_by: Option<ReplacedBy>,
+}
+
+/// What an old value of a setting without a row becomes ([`SettingDef::replaced_by`]): stored as `when`, it writes `value` into
+/// `setting` at load and goes back to its own default, so nothing stays in force that no row shows. Other values stay.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ReplacedBy {
+    /// The setting that has the row.
+    pub setting: String,
+    pub when: SettingValue,
+    pub value: SettingValue,
 }
 
 impl SettingDef {
@@ -363,6 +395,7 @@ impl SettingDef {
             keywords: None,
             reset: true,
             format: ValueFormat::default(),
+            replaced_by: None,
         }
     }
 }

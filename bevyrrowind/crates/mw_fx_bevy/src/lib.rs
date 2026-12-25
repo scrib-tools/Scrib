@@ -1,6 +1,6 @@
 //! Particle effects in the game (superfargoth `docs/specs/particles.md`): [`FxPlugin`] with its library filled from the loaded
 //! records (`sf.fx.effect`, by custom one file each in `records/fx/`), again after a records reload, so saving a file shows on what
-//! runs. Off until `fx.enabled` is on. The eye is the game's camera (`sf_view_bevy::GameView`), the wind the game's field.
+//! runs. `fx.enabled` is the switch of them all; who asks has one of its own (`fx.hits.enabled` ...). The eye is the game's camera (`sf_view_bevy::GameView`), the wind the game's field.
 
 use std::sync::Arc;
 

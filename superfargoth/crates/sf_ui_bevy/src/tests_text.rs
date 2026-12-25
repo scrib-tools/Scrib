@@ -976,6 +976,41 @@ fn toast_queue_timing() {
     assert!((views[0].1 - full).abs() < 1e-4);
 }
 
+/// A theme's sheet colours a line at any moment, also half faded: the line keeps that colour and goes on fading.
+#[test]
+fn a_line_fades_in_the_colour_a_sheet_gives_it() {
+    let mut app = ui_app(1.0);
+    let config = sf_ui::ToastConfig { base: 1.0, per_char: 0.0, min: 1.0, max: 1.0, fade_in: 0.4, fade_out: 0.4, ..default() };
+    app.insert_resource(Toasts::new(config));
+    app.world_mut().resource_mut::<Toasts>().push("Taken");
+    // Frames are 0.1 s of real time.
+    app.update();
+    app.update();
+    let world = app.world_mut();
+    let (plate, text) = world.query_filtered::<(Entity, &Children), With<ToastView>>().single(world).map(|(e, c)| (e, c[0])).unwrap();
+    let blue = Color::srgba(0.1, 0.2, 0.9, 0.5);
+    let red = Color::srgb(0.9, 0.1, 0.1);
+    world.get_mut::<BackgroundColor>(plate).unwrap().0 = blue;
+    world.get_mut::<TextColor>(text).unwrap().0 = red;
+    let colors = |app: &App| (app.world().get::<BackgroundColor>(plate).unwrap().0, app.world().get::<TextColor>(text).unwrap().0);
+    app.update();
+    let (p, t) = colors(&app);
+    assert!(p.alpha() < blue.alpha() && t.alpha() < 1.0, "still fading in: {p:?} {t:?}");
+    for _ in 0..4 {
+        app.update();
+    }
+    assert_eq!(colors(&app), (blue, red), "whole, in the sheet's colours");
+    for _ in 0..12 {
+        app.update();
+        if app.world().get_entity(plate).is_err() {
+            return;
+        }
+        let (p, t) = colors(&app);
+        assert_eq!((p.with_alpha(0.5), t.with_alpha(1.0)), (blue, red));
+    }
+    panic!("the line never went");
+}
+
 /// `(glyphs, boxes)` of a laid-out text: glyph 0 is the font's "missing" box.
 fn glyphs_and_boxes(app: &App, text: Entity) -> (usize, usize) {
     let block = app.world().get::<ComputedTextBlock>(text).unwrap();

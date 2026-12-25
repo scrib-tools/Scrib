@@ -1,4 +1,4 @@
-//! The button legend (`legend.rs`): a pad only, menus only, from the live keymap.
+//! The line of keys (`legend.rs`): menus only, from the live keymap; a click on a hint does what its key does.
 
 use std::sync::Arc;
 
@@ -8,9 +8,9 @@ use sf_ui_bevy::{GamepadFamily, InputMode, MessageBoxConfig, MessageBoxView, Mes
 use super::*;
 use super::{tests_chargen, tests_compose, tests_craft, tests_map};
 use crate::tests_services::{list_screen, trade_screen};
-use crate::{Legend, LegendShown, RestScreen, RestScreenModel, SheetRow, SheetScreen, SheetScreenModel, SheetSectionView};
+use crate::{Legend, LegendKey, LegendShown, RestScreen, RestScreenModel, SheetRow, SheetScreen, SheetScreenModel, SheetSectionView};
 
-fn legend_ui(device: Device) -> Ui {
+pub(super) fn legend_ui(device: Device) -> Ui {
     let mut ui = Ui::with(|app| {
         app.insert_resource(UiRegistryRes(registry_with_modal())).insert_resource(LegendShown(true));
     });
@@ -19,7 +19,7 @@ fn legend_ui(device: Device) -> Ui {
 }
 
 /// The words on screen, a button and what it does each; empty: no bar.
-fn line(ui: &mut Ui) -> Vec<String> {
+pub(super) fn line(ui: &mut Ui) -> Vec<String> {
     ui.frames(3);
     let Some(bar) = ui.world_mut().query_filtered::<Entity, With<Legend>>().iter(ui.world()).next() else { return Vec::new() };
     if !shown(ui, bar) {
@@ -90,20 +90,51 @@ fn saveload_model() -> SaveLoadScreen {
 }
 
 #[test]
-fn no_legend_for_mouse_and_keyboard_or_over_play() {
-    let mut ui = legend_ui(Device::Kbm);
-    ui.open("lockpick", sheet("ember"));
-    assert!(line(&mut ui).is_empty());
-    let mut ui = legend_ui(Device::Gamepad);
-    ui.open("hud", HudScreen);
-    assert!(line(&mut ui).is_empty());
+fn no_legend_over_play() {
+    for device in [Device::Kbm, Device::Gamepad] {
+        let mut ui = legend_ui(device);
+        ui.open("hud", HudScreen);
+        assert!(line(&mut ui).is_empty());
+    }
 }
 
 #[test]
-fn the_carry_view_has_no_second_legend() {
+fn by_mouse_and_keys_the_line_leaves_select_out_and_a_click_is_the_key() {
+    let mut ui = legend_ui(Device::Kbm);
+    ui.open("lockpick", sheet("ember"));
+    assert_eq!(line(&mut ui), ["EscBack"]);
+    let back = ui.world_mut().query_filtered::<Entity, With<LegendKey>>().iter(ui.world()).next().unwrap();
+    let (pointer, hit) = pointer_hit(&mut ui);
+    let button = PointerButton::Primary;
+    ui.world_mut().trigger(PointerClick { entity: back, pointer, hit, button, duration: Duration::ZERO, count: 1 });
+    assert!(line(&mut ui).is_empty(), "closed as by Esc");
+    assert!(!ui.world().resource::<ScreenStackRes>().0.is_open("lockpick"));
+}
+
+/// Options and Key bindings have no Back button: the line of keys is the mouse's way out.
+#[test]
+fn a_click_on_the_line_leaves_options_and_key_bindings() {
+    for name in ["options", "key bindings"] {
+        let mut ui = legend_ui(Device::Kbm);
+        (STOCK.iter().find(|s| s.0 == name).unwrap().2)(&mut ui);
+        let line = line(&mut ui);
+        assert!(line.contains(&"EscBack".to_owned()), "{name}: {line:?}");
+        let back = ui.world_mut().query::<(Entity, &LegendKey)>().iter(ui.world()).find(|(_, key)| key.0 == UiAction::Back).unwrap().0;
+        let (pointer, hit) = pointer_hit(&mut ui);
+        let button = PointerButton::Primary;
+        ui.world_mut().trigger(PointerClick { entity: back, pointer, hit, button, duration: Duration::ZERO, count: 1 });
+        ui.frames(2);
+        assert!(ui.world().resource::<ScreenStackRes>().0.input_target().is_none(), "{name}: closed as by Esc");
+    }
+}
+
+#[test]
+fn the_carry_views_verbs_stand_in_the_line() {
     let mut ui = legend_ui(Device::Gamepad);
-    open_carry(&mut ui, 5);
-    assert!(line(&mut ui).is_empty());
+    let root = open_carry(&mut ui, 5);
+    let line = line(&mut ui);
+    assert!(says(&line, "Take off") && says(&line, "Back"), "{line:?}");
+    assert_eq!(with_class(&ui, root, "sf-carry-verb").len(), 0, "no second line");
 }
 
 #[test]
@@ -167,7 +198,16 @@ fn a_slider_row_has_no_select_and_one_page_no_page_buttons() {
         ui.tap(GamepadButton::DPadDown);
     }
     let row = |k: &str| OptionsFocus::Row(k.into());
-    assert_eq!(seen, [(row("demo.difficulty"), false), (row("demo.subtitles"), true), (OptionsFocus::Keybinds, true)]);
+    assert_eq!(seen, [(row("demo.difficulty"), false), (row("demo.subtitles"), true), (row("demo.subtitles"), true)]);
+
+    // A staged row: Apply has a button of its own.
+    let subtitles = model.pages.iter_mut().flat_map(|p| &mut p.rows).find(|r| r.key == "demo.subtitles").unwrap();
+    subtitles.in_force = Some(sf_ui::SettingValue::Bool(false));
+    let (mut ui, root) = on_pad(OptionsScreen::new(model.clone()));
+    assert!(says(&line(&mut ui), "Apply"));
+    ui.world_mut().get_mut::<OptionsScreen>(root).unwrap().model.set_enabled("demo.subtitles", false);
+    ui.frames(2);
+    assert!(!says(&line(&mut ui), "Apply"));
 
     model.pages.truncate(1);
     let (mut ui, _) = on_pad(OptionsScreen::new(model));
@@ -179,25 +219,31 @@ fn a_slider_row_has_no_select_and_one_page_no_page_buttons() {
 fn a_count_dialog_offers_only_yes_and_no() {
     let inventory = DemoInventory::new(12);
     let (mut ui, root) = on_pad(demo::DemoContainer::default().screen(&inventory));
-    assert!(says(&line(&mut ui), "Take all"));
+    // The panes' keys are in the one line.
+    let footer = |ui: &mut Ui| {
+        assert_eq!(line(ui).len(), loot::footer(ui, root).len(), "all of them, once");
+        loot::footer(ui, root)
+    };
+    assert!(says(&footer(&mut ui), "Take all"));
     let several = {
         let screen = ui.world().get::<ContainerScreen>(root).unwrap();
         screen.container.rows().iter().find(|(_, r)| r.stack.count > 1).map(|(k, _)| *k).unwrap()
     };
     ui.world_mut().get_mut::<ContainerScreen>(root).unwrap().container.set_focus(Some(several));
-    assert!(says(&line(&mut ui), "How many?"));
+    assert!(says(&footer(&mut ui), "How many?"));
     ui.tap(GamepadButton::West);
     assert_eq!(line(&mut ui), ["AOK", "BCancel"]);
     ui.tap(GamepadButton::East);
-    assert!(says(&line(&mut ui), "Take all"), "back in the panes");
+    assert!(says(&footer(&mut ui), "Take all"), "back in the panes");
 }
 
 #[test]
 fn an_empty_container_has_no_take_all() {
     let inventory = DemoInventory::new(12);
     let screen = demo::DemoContainer { loadout: sf_rpg::Loadout::new() }.screen(&inventory);
-    let (mut ui, _) = on_pad(screen);
-    let list = line(&mut ui);
+    let (mut ui, root) = on_pad(screen);
+    ui.frames(3);
+    let list = loot::footer(&ui, root);
     assert!(!says(&list, "Take all") && says(&list, "Back"), "{list:?}");
 }
 
@@ -227,6 +273,8 @@ fn a_trade_names_what_each_part_of_it_does() {
     ui.tap(GamepadButton::RightThumb);
     let list = line(&mut ui);
     assert!(!says(&list, "The deal") && says(&list, "Trader") && says(&list, "BBack"), "{list:?}");
+    ui.tap(GamepadButton::East);
+    assert!(says(&line(&mut ui), "BCancel"), "from a pane Back leaves");
     assert!(ui.world().get::<TradeScreen>(root).is_some());
 }
 
@@ -307,7 +355,7 @@ pub(super) const STOCK: &[Stock] = &[
     // Its Back is the app's to give; the demo gives none.
     ("main menu", false, |ui| _ = ui.open("main_menu", MainMenuScreen::new(demo::main_menu()).with_look(sf_ui::MainMenuLook::Modern))),
     ("death", false, |ui| _ = ui.open("death", DeathScreen::new(DeathScreenModel { fade: 1.0, ..DeathScreenModel::default() }))),
-    ("rest", true, |ui| _ = ui.open("lockpick", RestScreen::new(RestScreenModel::default(), 1))),
+    ("rest", true, |ui| _ = ui.open("lockpick", RestScreen::new(RestScreenModel { can_sleep: true, max_hours: 24, ..RestScreenModel::default() }, 1))),
     ("level up", true, |ui| _ = ui.open("lockpick", LevelUpScreen::new(LevelUpScreenModel::default()))),
     ("sheet", true, |ui| _ = ui.open("lockpick", sheet("ember"))),
     ("creation", true, |ui| _ = ui.open("lockpick", ChargenScreen::new(tests_chargen::model()))),

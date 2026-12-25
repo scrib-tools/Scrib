@@ -33,11 +33,27 @@ pub fn part_with(name: &'static str, class: UiClass) -> (Name, UiPart, UiClass) 
 pub mod role {
     /// A screen's main framed panel (a window, a modal, a popup panel).
     pub const WINDOW: &str = "sf-window";
+    /// The box of a [`Question`](super::Question), a window too: the room around its words and its width are one rule.
+    pub const QUESTION: &str = "sf-question";
     /// A framed area inside a window: a list, a pane, a text area.
     pub const BOX: &str = "sf-box";
     /// A button drawn with a frame (OK, Back, Goodbye), as opposed to the bare text buttons of
     /// topic lists, rows and tabs.
     pub const FRAMED: &str = "sf-framed";
+    /// The root of a screen that fills the window ([`crate::kit::full_screen`]).
+    pub const SCREEN: &str = "sf-screen";
+    /// A text of the largest size: the name of the screen, the name of the thing it is about.
+    pub const TITLE: &str = "sf-title";
+    /// A text of the smallest size: a group's heading, a note, a count, a hint.
+    pub const SMALL: &str = "sf-small";
+    /// A line of a list: words at the left, at most one value at the right.
+    pub const ROW: &str = "sf-row";
+    /// One of the pages of a screen.
+    pub const TAB: &str = "sf-tab";
+    /// The square of one item.
+    pub const CELL: &str = "sf-cell";
+    /// The box beside a thing that says more about it.
+    pub const TIP: &str = "sf-tip";
 }
 
 /// Name and part of `name`, classed `name role` (a [`role`] class).
@@ -377,6 +393,7 @@ pub fn framed_window(frame: WindowFrame, node: Node) -> Node {
 /// empty text hides it. Used by the save/load screen and the pause menu.
 #[derive(Debug)]
 pub struct Question {
+    dim: Entity,
     pub overlay: Entity,
     pub text: Entity,
     /// Yes, then the cancelling answer.
@@ -394,12 +411,30 @@ impl Question {
         answers: [(&'static str, String, B); 2],
         colors: &ScreenColors,
     ) -> Self {
+        // Over the whole screen and under the question: what is behind is dim and takes no click.
+        let dim = commands
+            .spawn((
+                part("sf-question-dim"),
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(0.0),
+                    top: Val::Px(0.0),
+                    width: Val::Percent(100.0),
+                    height: Val::Percent(100.0),
+                    display: Display::None,
+                    ..Node::default()
+                },
+                BackgroundColor(colors.scrim),
+                ZIndex(9),
+                ChildOf(root),
+            ))
+            .id();
         let overlay = commands
             .spawn((
-                part_as(names[0], role::WINDOW),
+                part_as(names[0], &format!("{} {}", role::WINDOW, role::QUESTION)),
                 centred_window(Node {
-                    padding: UiRect::all(Val::Px(16.0)),
-                    row_gap: Val::Px(8.0),
+                    padding: UiRect::all(text_px(crate::kit::GAP[2])),
+                    row_gap: text_px(crate::kit::GAP[2]),
                     flex_direction: FlexDirection::Column,
                     display: Display::None,
                     ..Node::default()
@@ -428,6 +463,7 @@ impl Question {
                 .id()
         });
         Self {
+            dim,
             overlay,
             text,
             buttons,
@@ -446,8 +482,10 @@ impl Question {
         if self.shown == question {
             return;
         }
-        if let Ok(mut node) = nodes.get_mut(self.overlay) {
-            show(&mut node, !question.is_empty());
+        for part in [self.dim, self.overlay] {
+            if let Ok(mut node) = nodes.get_mut(part) {
+                show(&mut node, !question.is_empty());
+            }
         }
         commands
             .entity(self.text)

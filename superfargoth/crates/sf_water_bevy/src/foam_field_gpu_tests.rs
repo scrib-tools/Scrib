@@ -311,6 +311,7 @@ fn sea_params(time: f64, shore: Option<&Arc<sf_water::ShoreField>>, waves: bool)
         level_map: None,
         drawn_levels: Vec::new(),
         any_drawn: false,
+        held_look: None,
     };
     crate::params(&shared, &crate::WaterLook::default(), None, false, false)
 }

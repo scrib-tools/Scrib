@@ -57,9 +57,13 @@ pub const MATCTRL_GATE: Def<bool> = def!(bool "mw.matctrl.gate" = true)
 /// calibration's (`lights::NIGHT_TUNABLES`, with the framework's `sky.night.glow_ratio` it binds).
 pub const TUNABLES: &[&dyn sf_tunables_bevy::AnyDef] = &[
     &MATCTRL_GATE,
+    &crate::particles::ENABLED,
     &crate::particles::UPLOAD_GAP,
     &crate::particles::FAR_EVERY,
     &crate::particles::FAR_FROM,
+    &crate::gpu_particles::GPU,
+    &crate::gpu_particles::GPU_DISTANCE,
+    &crate::gpu_particles::STAND_INS,
     &crate::emitters::EMITTERS,
     &crate::leaf_light::LIGHT_THROUGH,
     &crate::map_ab::PARALLAX_LAYERS,

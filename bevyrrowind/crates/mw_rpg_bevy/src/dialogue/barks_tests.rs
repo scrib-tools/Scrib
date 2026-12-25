@@ -18,7 +18,7 @@ use sf_records::{RecordDb, RecordId};
 use sf_rpg::ActorKey;
 use sf_rpg::barks::{BarkCue, BarkCut, BarkLine, BarkPresenter, BarkQueue, BarkUrgency};
 use sf_rpg::rules::DialogueTick;
-use sf_ui_bevy::Toasts;
+use sf_ui_bevy::Subtitles;
 use tes3::esp::{
     Dialogue, DialogueInfo, DialogueType2, Filter, FilterComparison, FilterFunction, FilterType, FilterValue, Npc, Script,
 };
@@ -105,7 +105,7 @@ fn app(presenter: bool) -> (App, Entity, ActorKey) {
     let k = key(e, None);
     assert!(rpg.add_actor(k, &id(NPC), ""));
     app.world_mut().spawn((PlayerBody, Transform::default(), GlobalTransform::default()));
-    app.init_resource::<Toasts>().init_resource::<Heard>().insert_resource(rpg).add_systems(Update, hear);
+    app.init_resource::<Subtitles>().init_resource::<Heard>().insert_resource(rpg).add_systems(Update, hear);
     tick(&mut app);
     // The 0.2 ms wall-clock budget a tick puts a cue off on a busy machine (CI 2026-12-21): these tests are about the pick.
     app.world_mut().resource_mut::<super::BarkSettings>().tick_budget_ms = 60_000.0;
@@ -130,7 +130,7 @@ fn lines(app: &mut App) -> Vec<(String, String)> {
 }
 
 fn toasts(app: &App) -> Vec<String> {
-    app.world().resource::<Toasts>().queue().visible().iter().map(|t| t.text.clone()).collect()
+    app.world().resource::<Subtitles>().queue().visible().iter().map(|t| t.text.clone()).collect()
 }
 
 fn cue(app: &mut App, speaker: ActorKey, concept: &str, urgency: BarkUrgency) {

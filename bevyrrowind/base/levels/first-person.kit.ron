@@ -29,7 +29,7 @@ Kit(
     ]),
   ],
   checks: [
-    ( id: "FP-5", look_for: "F11, then Tab for first person. Run and sprint on the open floor: each foot, the nod at the start, the wider view with the sprint. Run into the wall. Sneak under the beam. Drop from 1, 2, 4 and 8 m: weight, and no arm in front of the camera", questions: [
+    ( id: "FP-5", look_for: "Run and sprint on the open floor: each foot, the nod at the start, the wider view with the sprint. Run into the wall. Sneak under the beam. Drop from 1, 2, 4 and 8 m: weight, and no arm in front of the camera", questions: [
       "Walking and running, is the view calm now (row: as before / calmer)?",
       "Stopping, does the view stay where it is?",
       "Do empty hands show in a sprint only, and far enough apart?",
