@@ -37,6 +37,8 @@ use sf_records::RecordId;
 use sf_vfs::SharedVfs;
 
 mod contacts;
+#[cfg(feature = "projectiles")]
+pub mod flight;
 #[cfg(feature = "physics")]
 pub mod physics;
 #[cfg(feature = "settings")]

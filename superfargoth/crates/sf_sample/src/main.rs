@@ -61,7 +61,7 @@ fn asked(mut args: impl Iterator<Item = String>) -> Result<Asked, String> {
 
 fn run() -> Result<AppExit, Box<dyn Error>> {
     let Asked { folder, level, benchmark, ab, set, tunables } = asked(std::env::args().skip(1))?;
-    let tools = DevTools::new(&set, &tunables)?;
+    let tools = DevTools::new(&set, &tunables)?.saving_levels_in(user_folder().join("levels"));
     let name = level.as_deref().unwrap_or("start");
     let mut content = match (&folder, &benchmark) {
         (_, Some(benchmark)) => Content::load_benchmark(folder.as_deref(), benchmark),
@@ -73,7 +73,7 @@ fn run() -> Result<AppExit, Box<dyn Error>> {
         eprintln!("{warning}");
     }
     let (styles, window) = (content.styles(), content.window());
-    let mut game = SamplePlugin::new(content)?.saving_in(user_folder()).seeded(seed());
+    let mut game = SamplePlugin::new(content)?.saving_in(user_folder()).seeded(seed()).with_loading();
     for warning in game.warnings() {
         eprintln!("{warning}");
     }

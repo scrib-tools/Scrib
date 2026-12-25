@@ -2,7 +2,7 @@
 //! while it is open. One more needs: a line in that file, or in a mod's.
 //!
 //! A screen's host calls [`add`], which knows the shipped ones, so a host stands without the loaded mods (tests, viewers).
-//! The game then puts the mods' over them ([`follow`], after every host), again after a saved record file (dev builds).
+//! The game then puts the mods' over them ([`follow`]), again after a saved record file (dev builds).
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
@@ -30,14 +30,17 @@ pub fn screens() -> UiRegistry {
     UiRegistry::build(&db).0
 }
 
-/// A screen's host: the shipped screens are known to the UI (again: the same ones). Nothing without the UI.
+/// A screen's host: the shipped screens are known to the UI, under what it knows already (a host may come after [`follow`]).
+/// Nothing without the UI.
 pub fn add(app: &mut App) {
     if let Some(mut registry) = app.world_mut().get_resource_mut::<UiRegistryRes>() {
-        registry.0.extend_screens(&screens());
+        let mut all = screens();
+        all.extend_screens(&registry.0);
+        registry.0.extend_screens(&all);
     }
 }
 
-/// The loaded mods' screens over the shipped ones, now and after a saved record file. After every [`add`].
+/// The loaded mods' screens and menu entries over the shipped ones, now and after a saved record file.
 pub fn follow(app: &mut App, db: Option<&RecordDb>) {
     if let (Some(db), Some(mut registry)) = (db, app.world_mut().get_resource_mut::<UiRegistryRes>()) {
         registry.0.extend_screens(&UiRegistry::build(db).0);
@@ -65,7 +68,11 @@ mod tests {
         assert_eq!(shipped.screens().count(), screens().screens().count());
         assert!(shipped.screens().count() > 20 && shipped.screen("kettle").is_none());
         let user = db.add_source("kettles", &[]);
-        let line = r#"[define(kind: "ui.screen", id: "kettle", value: (layer: Menu, pause: WhileOpen, implementation: Template("container")))]"#;
+        let line = r#"[
+            define(kind: "ui.screen", id: "kettle", value: (layer: Menu, pause: WhileOpen, implementation: Template("container"))),
+            patch(kind: "ui.menu_entry", id: "pause.quit", set: { "order": 5 }),
+            delete(kind: "ui.menu_entry", id: "pause.rest"),
+        ]"#;
         let outcome = sf_records::apply_record_file(&mut db, user, line, RecordFormat::Ron).expect("parses");
         assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
 
@@ -73,9 +80,14 @@ mod tests {
         app.insert_resource(UiRegistryRes(UiRegistry::default()));
         add(&mut app);
         follow(&mut app, Some(&db));
+        // A host that comes later does not bring the shipped list back.
+        add(&mut app);
         let known = &app.world().resource::<UiRegistryRes>().0;
         let kettle = known.screen("kettle").expect("the mod's screen");
         assert_eq!((kettle.def.layer, kettle.def.pause), (Layer::Menu, PausePolicy::WhileOpen));
         assert!(known.screen("pause").is_some(), "beside the shipped ones");
+        let entries: Vec<_> = known.menu_entries("pause").iter().map(|e| e.def.entry.as_str()).collect();
+        assert_eq!(entries[..3], ["quit", "resume", "level-up"]);
+        assert!(!entries.contains(&"rest") && entries.len() == shipped.menu_entries("pause").len() - 1, "{entries:?}");
     }
 }

@@ -95,7 +95,7 @@ A screen without the kit's grid puts `ScreenBody` on its root. The bag keeps its
 ## Files
 
 The theme `quiet` is several sheets (`sheets` of the `ui.theme` record), applied in order: `theme.css` (tokens, what the old sheet needs
-taken off), `kit.css` (the shared parts), then one per part: `menu`, `pause`, `options`, `loot`, `talk`, `services`, `books`, `creation`, `person`,
+taken off), `kit.css` (the shared parts), then one per part: `menu`, `pause`, `options`, `start`, `loot`, `talk`, `services`, `books`, `creation`, `person`,
 `magic`, `hud`, all in `bevyrrowind/base/ui/themes/quiet/`. A lane edits only its own. A rule there names the screen (`.sf-pause .sf-row`) and uses tokens.
 
 The old look (theme `morrowind`) stays a choice in Options: its colours, pictures and frames on the same grid. It is not kept up beyond readable text.

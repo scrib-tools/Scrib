@@ -642,7 +642,8 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
         };
         // WE4c: the world weather map over the region raster (`sf_weather_bevy::WorldWeatherMap`):
         // distant regions show their own clouds; the camera's site comes from it.
-        let raster = weather.raster();
+        let (raster, covered) = (weather.raster(), weather.worldspace());
+        let towns = weather.towns().to_vec();
         // WE3 part 2b: rain, snow, ash and blight fall from the frame (`sf_precip_bevy`).
         // Surface weather W2-W3: cell window, shelter map, wetness on every lit material
         // (`surface set wet 1`, `surface debug exposure|cells|porosity`; `--off surface|wet|shelter`).
@@ -689,8 +690,12 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
         mw_audio_bevy::merge_bank(&mut app, &weather.sounds);
         if let Some(raster) = raster {
             // Surface weather W1: snow and ash cover per 32 m cell of the exterior.
-            app.insert_resource(sf_weather_bevy::WorldWeatherMap::new(raster).with_worldspace(ids::exterior().0))
-                .add_systems(Update, weather_site.before(WeatherSystems::Evaluate));
+            // `weather.map.enabled` (off): that map on the screen, with the towns.
+            app.insert_resource(sf_weather_bevy::WorldWeatherMap::new(raster).with_worldspace(covered))
+                .insert_resource(sf_weathermap_bevy::WeatherMapHost { places: towns, name: mw_environment_bevy::weather::name_for_people })
+                .add_plugins(sf_weathermap_bevy::WeatherMapPlugin)
+                .add_message::<mw_rpg_bevy::dialogue::checks::WorldEffect>()
+                .add_systems(Update, (weather_site, crate::weather_effects::ask_weather).before(WeatherSystems::Evaluate));
         }
         // WA-10 item 3: no drops under the water (`precip_water`).
         app.add_systems(Update, precip_water.after(WeatherSystems::Apply).before(sf_weather_bevy::sf_precip_bevy::PrecipSystems));
@@ -699,7 +704,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     app.add_plugins(sf_wind_bevy::WindPlugin::default())
         .add_systems(PostUpdate, wind_origin.after(sync_origin).before(sf_wind_bevy::WindSystems::Advance));
     // Groundcover (GC-2b3): after the wind and the scene's GPU instance batches; `--off groundcover`.
-    app.add_plugins(crate::groundcover::GroundcoverGamePlugin { store: options.store.clone(), manifest: manifest.clone(), off: perf.off.has(Part::Groundcover) });
+    app.add_plugins(crate::groundcover::GroundcoverGamePlugin { store: options.store.clone(), manifest: manifest.clone(), off: perf.off.has(Part::Groundcover), world: options.worldgen.as_ref().and_then(|w| w.cover.clone()) });
     // FLICKER-1 (ST-2): origin shifts rebase motion vectors; `--off shiftrebase` resets history.
     app.insert_resource(crate::origin_rebase::ShiftRebase(!perf.off.has(Part::ShiftRebase)));
     // The cascades keep Bevy's 2048² maps: 4096² measured +1.4 ms at 1440p
@@ -889,6 +894,8 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     app.add_plugins((mw_fx_bevy::GameFxPlugin(options.actors.clone()), mw_fx_bevy::GameClothPlugin(options.actors.clone()), mw_environment_bevy::water_fx::WaterFxPlugin(options.actors.clone())));
     // Who and what pushes the cloth near the camera; nothing of it runs while none swings.
     app.add_plugins(sf_cloth_push_bevy::ClothPushPlugin);
+    // Hot air bends the picture behind it (heat-haze.md), `heat.enabled` off until the owner passed it.
+    app.add_plugins(mw_fx_bevy::GameHeatPlugin(options.actors.clone()));
     // W-SEASTATE: `--off seastate` copies the weather's wind verbatim on the classic 20 km fetch.
     mw_environment_bevy::water::add_sea_state(&mut app, !perf.off.has(Part::SeaState));
     // R1: rain rings on the water follow the weather's rain; `--off water_rain` leaves the water dry.
@@ -931,7 +938,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     mw_rpg_bevy::map_ui::add(&mut app, map);
     mw_rpg_bevy::item_pictures::add(&mut app, &vfs, Some(options.store.root().to_owned()));
     // The pause (escape) menu and the options screen (`pause_menu.rs`; after the UI plugins).
-    crate::leave::add(&mut app, options.start_in_main_menu);
+    sf_menu_bevy::leave::add(&mut app, options.start_in_main_menu);
     // A crash's report, and what the next start says of it (`crash_report.rs`; after `DefaultPlugins`, whose panic hook it goes before).
     crate::crash_report::add(&mut app, options.start_in_main_menu);
     // The Display page (`display_page.rs`) before the store is made; the release start opens the window as saved.
@@ -960,6 +967,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     crate::intro::add(&mut app, options.start_in_main_menu, &options.movies);
     // Its loading screen while the world builds (`loading_screen.rs`; at the start a release start only, on a journey always).
     crate::loading_screen::add(&mut app, options.start_in_main_menu);
+    app.insert_resource(crate::loading_screen::pictures(vfs.clone()));
     // ROADMAP 2.5: quicksave / quickload (`saves.rs`; after the RPG host, the overlay and the keymap).
     mw_saves_bevy::add(&mut app);
     sf_save_bevy::SaveAppExt::on_load_reset(&mut app, mw_interaction_bevy::object_states::forget_restored);
@@ -1059,6 +1067,9 @@ impl NifSpawner {
         // The worldspace's light layers (content and shadow-only, `WorldspaceLayers::light`):
         // lights reach only their own worldspace's meshes.
         commands.entity(light).try_insert(layers);
+        if info.fire {
+            commands.entity(light).try_insert(mw_fx_bevy::FireLight { light: placement.placement.base.id.clone(), scale: cx.local.scale.max_element() });
+        }
         if root.is_none() {
             commands.entity(light).try_insert(ChildOf(cx.parent));
         }
@@ -1933,7 +1944,8 @@ pub(crate) struct RainyLevel(pub(crate) sf_world::WorldspaceId);
 /// the nearest region's), so the near weather equals the map's there. Also
 /// places the map's window on the camera. Kept as is in interiors (the
 /// camera there is not on the exterior's grid), where precipitation is off
-/// (no roofs in the occlusion yet: there is none), and in test levels but for the [`RainyLevel`].
+/// (no roofs in the occlusion yet: there is none), and in test levels but for the [`RainyLevel`] and one
+/// with climates of its own (`sf_level::Level::climates`).
 pub(crate) fn weather_site(
     camera: Query<&GlobalTransform, With<ExteriorCamera>>,
     origin: Res<TerrainOrigin>,
@@ -1943,15 +1955,16 @@ pub(crate) fn weather_site(
     precip: Option<ResMut<sf_weather_bevy::sf_precip_bevy::Precip>>,
     rainy: Option<Res<RainyLevel>>,
 ) {
-    let exterior = active.0.as_ref().is_none_or(|ws| ws.as_str() == ids::EXTERIOR);
-    let falls = exterior || rainy.is_some_and(|level| active.0.as_ref() == Some(&level.0));
+    // The world the map is of: the exterior, or a level with climates of its own (`Level::climates`).
+    let covered = active.0.as_ref().is_none_or(|ws| map.worldspace.as_ref().map_or(ws.as_str() == ids::EXTERIOR, |covers| *covers == ws.0));
+    let falls = covered || rainy.is_some_and(|level| active.0.as_ref() == Some(&level.0));
     if let Some(mut precip) = precip
         && precip.enabled != falls
     {
         precip.enabled = falls;
     }
     let Some(camera) = camera.iter().next() else { return };
-    if !exterior && !site.climates.is_empty() {
+    if !covered && !site.climates.is_empty() {
         return;
     }
     let p = WorldPos::new(origin.0.cell, camera.translation()).to_f64();
@@ -2299,6 +2312,10 @@ mod follow_player_tests {
         assert!((app.world().get::<Transform>(anchor).unwrap().translation.x - 3.0).abs() < 1e-6);
     }
 }
+
+#[cfg(test)]
+#[path = "fire_heat_tests.rs"]
+mod fire_heat_tests;
 
 #[cfg(test)]
 mod light_layer_tests {

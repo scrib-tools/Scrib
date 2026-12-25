@@ -1,0 +1,23 @@
+// What a model is made of, by a word in the names of its textures (`sf.surface.texture`), so that an arrow bounces off a stone wall and
+// sticks in a wooden one (`projectiles.ron`), and a blow or a fall sounds and looks like it (`surface_fx.ron`, `impact_sounds.ron`; the
+// surface words are theirs). The bake keeps the texture's name of every collision triangle; this file is read as a model loads.
+//
+// The id is looked for anywhere in the file's name without folder and extension (`tx_wall_01`), whatever the case. The longest id in a
+// name counts, among equals the first in the alphabet. One more is one more record; another mod can patch or delete each. A dev build
+// takes a saved file at once, for loaded models too. A texture without a word here has the surface `default`, which arrows stick in; a
+// surface those files do not know acts as `default`. Not asked: the ground, and what an item is made of (`item_surfaces.ron`).
+//
+// NOT CHECKED ON AN INSTALL: the words come from the few texture names this repository mentions. Which names the game's models really have,
+// and how many triangles have none, the bake prints. Make ids long rather than short: "ash" is in "wash", "wood" in "wormwood".
+[
+  define(kind: "sf.surface.texture", id: "_rock_", value: (surface: "stone")),
+  define(kind: "sf.surface.texture", id: "cobblestone", value: (surface: "stone")),
+  define(kind: "sf.surface.texture", id: "sandstone", value: (surface: "stone")),
+  define(kind: "sf.surface.texture", id: "doorbricks", value: (surface: "stone")),
+  define(kind: "sf.surface.texture", id: "tx_dwe_brick", value: (surface: "stone")),
+  define(kind: "sf.surface.texture", id: "carvedwood", value: (surface: "wood")),
+  define(kind: "sf.surface.texture", id: "tx_wood", value: (surface: "wood")),
+  define(kind: "sf.surface.texture", id: "dwrv_metal", value: (surface: "metal")),
+  define(kind: "sf.surface.texture", id: "tx_window_", value: (surface: "glass")),
+  define(kind: "sf.surface.texture", id: "tx_banner_", value: (surface: "cloth")),
+]

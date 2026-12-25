@@ -30,6 +30,8 @@ sf_ai.workspace = true
 sf_calendar.workspace = true
 # The `sf.challenge.kind` / `.slot` record kinds (minigames as data, crime-locks.md "The pick seam"; Bevy-free).
 sf_crime.workspace = true
+# The `sf.surface.texture` record kind (what a texture is made of; Bevy-free, already in the graph through `mw_ai`).
+sf_controller.workspace = true
 # The dev console's names from files (`sf.console.alias`).
 sf_console.workspace = true
 # The `sf.combat.projectile` record kind (how a bolt flies; Bevy-free).
@@ -41,6 +43,8 @@ sf_emitters.workspace = true
 sf_audio.workspace = true
 sf_cloth.workspace = true
 sf_fx.workspace = true
+# The `sf.heat.source` record kind (heat haze; Bevy-free).
+sf_heat.workspace = true
 # `ui.backdrop`; already in the graph through `sf_ui_inventory`.
 sf_ui.workspace = true
 sf_ui_inventory.workspace = true

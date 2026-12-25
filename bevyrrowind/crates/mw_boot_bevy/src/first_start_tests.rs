@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use sf_bake::{Manifest, ProductKey};
 use sf_ui::Localizer;
+use sf_ui::setup_parts::{PartState, SetupPartDef};
 use sf_ui::setup::{SetupKind, SetupReason, SetupRun, SetupState, SetupStep, SetupWhy};
 use tempfile::TempDir;
 
@@ -59,7 +60,7 @@ impl Machine {
         self.dir.path().join(path)
     }
 
-    fn plan(&self, candidates: &[(Origin, &str)], again: bool) -> (SetupPlan, Prepared) {
+    pub(crate) fn plan(&self, candidates: &[(Origin, &str)], again: bool) -> (SetupPlan, Prepared) {
         let (cache, baked, fault) = (self.at("bake"), self.baked.clone(), self.fault);
         let store = cache.clone();
         let bake = move |install: &MorrowindInstall, progress: &Progress| -> Result {
@@ -71,9 +72,14 @@ impl Machine {
             let exterior = mw_world::ids::exterior();
             let mut made = Manifest::default();
             for (step, subject) in [(sf_world::bake::DIR_STEP, exterior.as_str().to_owned()), (sf_terrain::bake::TILE_STEP, format!("{}|0|0|0", exterior.as_str()))] {
-                made.products.insert(ProductKey::new(step, &subject), Digest::of(subject.as_bytes()));
+                made.products.insert(ProductKey::new(step, &subject), store.put(subject.as_bytes(), false)?);
             }
             let profile = mw_bake::profile_name(install);
+            if !progress.wants("map") {
+                store.save_without(&profile, &made, mw_bake::early::steps_of("map"), &Digest(fingerprint))?;
+                return Ok(());
+            }
+            progress.begin_work("map");
             store.save_manifest(&profile, &made)?;
             store.save_profile_fingerprint(&profile, &Digest(fingerprint))?;
             fault.map_or(Ok(()), |fault| Err(fault.into()))
@@ -92,6 +98,12 @@ impl Machine {
         settled(&mut run);
         run
     }
+}
+
+/// The parts of the bake in the shipped record.
+pub(crate) fn shipped_parts() -> Vec<SetupPartDef> {
+    let (steps, _) = steps();
+    steps.into_iter().find_map(|s| if let SetupKind::Work { parts, .. } = s.def.kind { Some(parts) } else { None }).unwrap()
 }
 
 fn settled(run: &mut SetupRun) -> SetupState {
@@ -120,13 +132,20 @@ fn the_shipped_steps_read_and_every_phase_of_the_bake_has_its_stage_and_its_word
         said(&def.label);
         said(&def.note);
     }
-    let [SetupKind::Folder { missing, .. }, SetupKind::Work { run, needs, stages }] = &steps.iter().map(|s| s.def.kind.clone()).collect::<Vec<_>>()[..] else {
+    let [SetupKind::Folder { missing, .. }, SetupKind::Work { run, needs, stages, .. }] = &steps.iter().map(|s| s.def.kind.clone()).collect::<Vec<_>>()[..] else {
         panic!("{steps:?}")
     };
     said(missing);
     assert_eq!((steps[0].id.as_str(), run.as_str(), needs[0].as_str()), (FOLDER_STEP, BAKE_VERB, FOLDER_STEP));
     for stage in stages {
         said(&stage.label);
+    }
+    for part in shipped_parts() {
+        said(&part.label);
+        assert_eq!(part.can_wait, !part.without.is_empty(), "{}", part.id);
+        if part.can_wait {
+            said(&part.without);
+        }
     }
     for origin in [Origin::Explicit, Origin::Environment, Origin::Registry(String::new()), Origin::Steam] {
         said(&places(vec![Candidate { origin, path: PathBuf::new() }])[0].origin);
@@ -139,7 +158,9 @@ fn the_shipped_steps_read_and_every_phase_of_the_bake_has_its_stage_and_its_word
         .filter_map(|line| line.trim_start().strip_prefix("phase(\"").or_else(|| line.trim_start().strip_prefix("progress.begin(\"")))
         .map(|rest| rest.split('"').next().unwrap())
         .collect();
-    assert_eq!(stages.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), phases);
+    // The look over a part has a function of its own, and comes when the content is read.
+    assert_eq!((stages[1].id.as_str(), code.matches("begin(LOOK_STAGE").count()), (sf_ui::progress::LOOK_STAGE, 1));
+    assert_eq!(stages.iter().map(|s| s.id.as_str()).filter(|id| *id != sf_ui::progress::LOOK_STAGE).collect::<Vec<_>>(), phases);
 }
 
 #[test]
@@ -231,6 +252,21 @@ fn nothing_to_do_shows_nothing_and_hands_the_content_on() {
 }
 
 #[test]
+fn the_parts_of_the_world_are_listed_with_what_the_store_holds_of_each() {
+    let machine = Machine::new();
+    let missing = machine.start("game").parts();
+    assert_eq!(missing.len(), shipped_parts().len());
+    assert!(missing.iter().all(|p| p.state == PartState::Missing), "{missing:#?}");
+    machine.prepared();
+    // A later start says the same of what is there, before anything runs.
+    let parts = machine.start("game").parts();
+    assert!(parts.iter().all(|p| p.state == PartState::Ready), "{parts:#?}");
+    let stock = |id: &str| parts.iter().find(|p| p.id == id).unwrap().stock.unwrap();
+    assert_eq!((stock("ground").count, stock("models").count), (2, 0));
+    assert!(stock("ground").bytes > 0);
+}
+
+#[test]
 fn changed_content_is_the_same_screen_and_the_older_data_can_be_used() {
     let machine = Machine::new();
     machine.prepared();
@@ -281,7 +317,7 @@ fn a_bake_that_ended_behind_its_start_point_can_be_played_and_one_before_it_cann
     let made = store.load_manifest(&profile).unwrap();
     fs::remove_dir_all(machine.at("bake/profiles")).unwrap();
     assert_eq!(*machine.start("game").state(), SetupState::Ready { why: SetupWhy::Never, without: false }, "before it");
-    store.save_early(&profile, &made, mw_bake::early::LATER).unwrap();
+    store.save_early(&profile, &made, &mw_bake::early::LATER).unwrap();
     assert_eq!(*machine.start("game").state(), SetupState::Ready { why: SetupWhy::Changed, without: true }, "behind it");
 }
 
@@ -318,8 +354,54 @@ fn the_next_start_gets_the_same_arguments_and_goes_round_no_circle() {
     // One start after the other: nothing doubles.
     assert_eq!(next(&chosen, Setup::Skip, Some("D:/new one")), chosen);
     assert_eq!(next(&["--setup=again", "--morrowind=old"], Setup::Skip, Some("new")), ["--morrowind", "new", "--setup", "skip"]);
-    for setup in [Setup::Look, Setup::Again, Setup::Skip] {
+    for setup in [Setup::Look, Setup::Again, Setup::Page, Setup::Skip] {
         assert_eq!(Setup::parse(setup.word()), Ok(setup));
     }
     assert!(Setup::parse("twice").is_err());
+}
+
+/// Off as shipped; a record of the game's turns it on, and the player's own value counts more than that.
+#[test]
+fn the_start_pages_switch_is_the_games_then_the_players() {
+    let own = |value: &str| {
+        let overrides = sf_tunables_bevy::overrides::parse_file(&format!("other.thing = 3\nui.setup.start_page = {value}\n")).unwrap();
+        vec![OverrideSet { origin: "tunables.toml".into(), overrides }]
+    };
+    assert!(!start_page_on(&[]) && start_page_on(&own("true")) && !start_page_on(&own("7")));
+    let mut db = RecordDb::new();
+    sf_tunables_bevy::presets::register_kinds(&mut db).unwrap();
+    let game = db.add_source("game", &[]);
+    let line = r#"[define(kind: "sf.tunable", id: "ui.setup.start_page", value: (value: true, source: "a test"))]"#;
+    let outcome = sf_records::apply_record_file(&mut db, game, line, sf_records::RecordFormat::Ron).unwrap();
+    assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+    assert!(switched(&db, &[]) && !switched(&db, &own("false")));
+    // Where it is asked: never after the page itself, always with the flag.
+    let way = |setup: Setup| (setup.opens_page(|| false), setup.opens_page(|| true));
+    assert_eq!([Setup::Look, Setup::Again, Setup::Page, Setup::Skip].map(way), [(false, true), (false, true), (true, true), (false, false)]);
+}
+
+#[test]
+#[ignore = "measurement: what the switch costs a start"]
+fn measure_the_start_pages_switch() {
+    let start = Instant::now();
+    let on = start_page_on(&[]);
+    println!("start page: {on}, read in {:?}", start.elapsed());
+}
+
+#[test]
+fn a_part_left_for_later_is_known_to_the_next_start_which_plays_and_makes_it_once_taken_back() {
+    let machine = Machine::new();
+    let map = |run: &SetupRun| run.parts().into_iter().find(|p| p.id == "map").unwrap().state;
+    let mut run = machine.start("game");
+    assert!(run.leave("world", "map") && !run.leave("world", "ground"));
+    run.prepare();
+    // The made-up bake tells of no other part's work, so those are asked for again; the store itself says what it is.
+    settled(&mut run);
+    let run = machine.start("game");
+    assert_eq!(map(&run), PartState::Left);
+    assert!(matches!(run.state(), SetupState::Ready { without: true, .. }), "{:?}", run.state());
+    let mut run = machine.start("game");
+    assert!(run.take_back("world", "map"));
+    run.prepare();
+    assert_eq!((settled(&mut run), map(&run)), (DONE, PartState::Ready));
 }

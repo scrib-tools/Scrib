@@ -51,7 +51,7 @@ use sf_records::RecordDb;
 use sf_vfs::{Vfs, VfsPath};
 use sf_sky_bevy::{GameClock, GameInstant};
 use sf_weather_bevy::sf_weather::{ClimateIx, PRECIP, PresetIx, WeatherBook, WeatherState};
-use sf_weather_bevy::{CurrentWeather, WeatherRecords, WeatherSite, WorldWeather};
+use sf_weather_bevy::{CurrentWeather, WeatherRecords, WeatherSite, WorldWeather, WorldWeatherMap};
 
 /// The presets whose share is the storm strength.
 pub const STORM: [WeatherType; 3] = [WeatherType::Ashstorm, WeatherType::Blight, WeatherType::Blizzard];
@@ -94,17 +94,14 @@ pub fn shares(book: &WeatherBook, state: &WeatherState, climates: &[(ClimateIx, 
         return (0.0, 0.0);
     }
     let (mut storm, mut rain) = (0.0f32, 0.0f32);
-    for (climate, w) in climates {
-        let w = w.max(0.0);
-        for (p, ch) in state.blend(book, *climate, hours) {
-            if presets.storm.contains(&p) {
-                storm += w * ch[PRECIP];
-            } else if presets.rain.contains(&p) {
-                rain += w * ch[PRECIP];
-            }
+    for (p, ch) in state.blend_at(book, climates, hours) {
+        if presets.storm.contains(&p) {
+            storm += ch[PRECIP];
+        } else if presets.rain.contains(&p) {
+            rain += ch[PRECIP];
         }
     }
-    ((storm / total).clamp(0.0, 1.0), (rain / total).clamp(0.0, 1.0))
+    (storm.clamp(0.0, 1.0), rain.clamp(0.0, 1.0))
 }
 
 /// The game hour of `t` on `cal` (0 up to its hours per day), as `NightEdges::is_night_at` reads it.
@@ -131,12 +128,12 @@ pub struct AmbientReader {
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity)]
 pub fn read_ambient(
     clock: Res<GameClock>,
-    weather: (Option<Res<WeatherRecords>>, Option<Res<WorldWeather>>, Option<Res<WeatherSite>>),
+    weather: (Option<Res<WeatherRecords>>, Option<Res<WorldWeather>>, Option<Res<WeatherSite>>, Option<Res<WorldWeatherMap>>),
     settings: Option<Res<AiAmbientSettings>>,
     mut reader: ResMut<AmbientReader>,
     mut ambient: ResMut<AiAmbient>,
 ) {
-    let (records, world, site) = weather;
+    let (records, world, site, map) = weather;
     if let Some(site) = site.as_deref()
         && !site.climates.is_empty()
         && site.climates[..] != reader.climates[..]
@@ -148,7 +145,10 @@ pub fn read_ambient(
             if records.is_changed() || reader.presets == AmbientPresets::default() {
                 reader.presets = AmbientPresets::of(&records.0);
             }
-            shares(&records.0, &world.0, &reader.climates, clock.now.hours(), &reader.presets)
+            let hours = clock.now.hours();
+            // The patches of a travelling weather pass over the player's place, indoors too.
+            let over = map.map(|m| m.under_patches(&records.0, &world.0, &reader.climates, hours));
+            shares(&records.0, &world.0, over.as_deref().unwrap_or(&reader.climates), hours, &reader.presets)
         }
         _ => (0.0, 0.0),
     };

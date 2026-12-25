@@ -79,9 +79,62 @@ fn a_named_level_is_as_strict_as_ever() {
     let content = Content::load_mod(visit.path(), "river").expect("the files are sound");
     let why = SamplePlugin::new(content).err().expect("it names things that are not there");
     assert!(why.contains("no item, container, table, person or creature `misc_com_redware_cup`"), "{why}");
-    for name in ["start", "duel", "town"] {
+    for name in ["start", "duel", "town", "fling"] {
         assert_eq!(Content::load(name).expect("it loads").left_out, [""; 0], "{name}");
     }
     let why = Content::load("nowhere/at-all.ron").err().expect("there is none").to_string();
     assert!(why.contains("at-all.ron: no such file"), "{why}");
+}
+
+/// The other game's still pool: felt, and its surface is the engine's.
+#[test]
+fn another_game_s_pool_is_swum_in_and_has_its_surface() {
+    let file = river().with_file_name("water-lab.ron");
+    let content = Content::load(utf8(&file)).expect("it loads");
+    let says = |what: &str| content.left_out.iter().filter(|l| l.contains(what)).count();
+    assert_eq!(["`water`", "`weather`", "`active_bubbles00`", "`light_tikitorch00`"].map(says), [0, 1, 1, 1], "{:#?}", content.left_out);
+    let mut run = Run::new(content);
+    run.frames(60);
+    let world = run.app.world_mut();
+    let surface = world.query::<&sf_water_bevy::WaterSurface>().single(world).expect("one pool");
+    assert!(surface.level.abs() < 1e-6 && surface.look == sf_water_bevy::WaterLook::default());
+    assert!(run.until(&[KeyCode::KeyW], 1800, |r| matches!(r.body().loco.mode, sf_controller::MoverMode::Swim { .. })), "at {}", run.feet());
+    let visit = folder(&[("assets/benchmarks/pool.ron", &walk(utf8(&file)))]);
+    assert_eq!(Content::load_benchmark(Some(visit.path()), "pool").expect("it loads").level.name, "water-lab");
+}
+
+/// The other game's beach: its sea has a swell, a shore and the sand for a bed.
+#[test]
+fn another_game_s_sea_has_its_swell_its_bed_and_its_shore() {
+    use sf_water::{WaterKind, WaterQuery};
+    use sf_water_host_bevy::Water;
+    let file = river().with_file_name("beach-lab.ron");
+    let content = Content::load(utf8(&file)).expect("it loads");
+    assert!(!content.left_out.iter().any(|l| l.contains("`sea`") || l.contains("`shore`")), "{:#?}", content.left_out);
+    let ws = sf_world::WorldspaceId::new(&content.level.name);
+    let mut run = Run::new(content);
+    let at = |x: f32, z: f32| WorldPos::new(IVec3::ZERO, Vec3::new(x, 0.0, z));
+    // Offshore the surface moves with the swell, over the land's bed.
+    let (mut lo, mut hi) = (f64::MAX, f64::MIN);
+    for _ in 0..40 {
+        run.frames(20);
+        let sea = run.app.world().resource::<Water>().world.sample(&ws, at(-110.0, 0.0)).expect("sea offshore");
+        assert!(sea.kind == WaterKind::Ocean && sea.depth.is_finite() && sea.depth > 8.0, "{sea:?}");
+        (lo, hi) = (lo.min(sea.height), hi.max(sea.height));
+    }
+    assert!(hi - lo > 0.2, "a swell: {lo:.2} .. {hi:.2}");
+    // The shore is worked out beside the game (a thread: real time, not frames).
+    let has_shore = |run: &Run| run.app.world().resource::<Water>().world.get(&ws).is_some_and(|w| w.shore().is_some());
+    for _ in 0..600 {
+        if has_shore(&run) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        run.frames(1);
+    }
+    assert!(has_shore(&run), "no shore");
+    assert!(run.app.world().resource::<Water>().world.sample(&ws, at(20.0, 10.0)).is_none(), "the sand is dry");
+    assert!(run.app.world().resource::<Water>().world.get(&ws).is_some_and(|w| w.solids().is_some()), "the pier's posts stand in it");
+    let world = run.app.world_mut();
+    assert_eq!(world.query::<&sf_water_bevy::OceanSurface>().iter(world).count(), 1, "one sea is drawn");
 }

@@ -14,6 +14,7 @@
 
 mod adapter;
 mod hot;
+mod list;
 mod load;
 mod manifest;
 mod native;
@@ -25,17 +26,20 @@ mod report;
 
 pub use adapter::{ContentAdapter, ModFiles, RecordCx, RecordFileError};
 pub use hot::HotReloadPlan;
+pub use list::{AddedMods, ModChanges, ModList, ModRow, add_mods};
 pub use load::{LoadTimings, LoadedMod, LoadedProfile, ScriptPlan, load_profile};
 pub use manifest::{Content, MANIFEST_FILE, ManifestError, ModId, ModManifest, NormalY, TextureSection, UiContent};
 pub use native::NativeRecords;
 pub use order::{LoadOrderError, resolve_load_order};
 pub use personal::{Refreshed, TunablesFolder, write_whole};
 pub use profile::{InputBindings, PROFILE_EXTENSION, PersonalMod, Profile, ProfileError, ScriptLimits, SettingValues};
-pub use repo::ModRepository;
+pub use repo::{ModRepository, is_mod};
 pub use report::{Area, IssueKind, ModIssue, ModReport, ModSummary, Severity, could_not_read};
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_list;
 #[cfg(test)]
 mod tests_personal;
 #[cfg(test)]

@@ -279,3 +279,48 @@ fn the_ini_day_cycle_moves_the_lamp_and_torch_night() {
     app.insert_resource(build.ambient());
     assert_eq!(night(&app), (22.0, 5.0), "a rebuild keeps it");
 }
+
+/// A shower that drifts over the player (weather that travels) is rain for the people there too, indoors as well, and none
+/// once it has passed on.
+#[test]
+fn a_shower_that_passes_over_is_rain_for_the_people() {
+    use bevy::math::DVec2;
+    use sf_weather_bevy::WorldWeatherMap;
+    use sf_weather_bevy::sf_weather::{ClimateRaster, MainWeather, MovingRecords, PatchKind};
+    let mut db = RecordDb::new();
+    db.register::<Region>("REGN").unwrap();
+    let esm = db.add_source("Test.esm", &[]);
+    let chances = WeatherChances { clear: 80, rain: 20, ..WeatherChances::default() };
+    db.define(esm, RecordId::new(ISLES), Region { id: ISLES.to_owned(), name: ISLES.to_owned(), weather_chances: chances, ..Region::default() }).unwrap();
+    let w = MwWeather::build(&db, None);
+    let mut book = WeatherBook::new(w.presets, w.climates, w.precip_kinds);
+    let shower = PatchKind { preset: WeatherType::Rain.preset_id(), under: Some(WeatherType::Clear.preset_id()), ..PatchKind::default() };
+    book.set_moving_records(MovingRecords::new([(RecordId::new("sky"), MainWeather::default())], [], [(RecordId::new("shower"), shower)]));
+    let climate = book.climate(&climate_id(ISLES)).unwrap();
+    let raster = ClimateRaster::new(DVec2::ZERO, 1000.0, 16, 16, &[Some(climate); 256], 256.0).unwrap();
+    assert!(book.set_moving(Some(&raster)));
+    let state = WeatherState::new(7);
+    // A shower with nothing else over its place at its height, and an hour of the next days when none is there.
+    let over = |p: DVec2, t: f64| state.site_under_patches(&book, &[(climate, 1.0)], p, t).len() > 1;
+    let shower = state.patches_between(&book, 48.0, 2000.0).into_iter().find(|e| e.birth() > 48.0).expect("a shower");
+    let dry = (0..200).map(|i| shower.death() + f64::from(i)).find(|t| !over(shower.target, *t)).expect("a dry hour");
+    let mut map = WorldWeatherMap::new(raster);
+    map.camera = Some(shower.target);
+
+    let mut app = App::new();
+    let rules = MorrowindAmbientRules::new(night_edges(DayCycle::default()), BTreeSet::default());
+    app.insert_resource(GameClock::new(GameInstant(0), 0.0))
+        .insert_resource(WeatherRecords(Arc::new(book.clone())))
+        .insert_resource(WorldWeather(state.clone()))
+        .insert_resource(WeatherSite { climates: [(climate, 1.0)].into_iter().collect(), altitude: 0.0 })
+        .insert_resource(map)
+        .insert_resource(AiAmbient::new(rules, CalendarView::new(&Calendar::default()).unwrap()))
+        .init_resource::<AmbientReader>()
+        .add_systems(Update, read_ambient);
+    clock_at(&mut app, shower.birth() - 0.01);
+    app.world_mut().resource_mut::<WeatherSite>().climates.clear();
+    clock_at(&mut app, shower.mid);
+    assert!(keys(&app).rain && !keys(&app).storm, "{:?}", app.world().resource::<AmbientReader>().last);
+    clock_at(&mut app, dry);
+    assert!(!keys(&app).rain, "{:?}", app.world().resource::<AmbientReader>().last);
+}

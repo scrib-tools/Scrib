@@ -101,7 +101,7 @@ pub(crate) fn content_game(root: &Path, extra: impl FnOnce(&mut App)) -> App {
             .add_message::<StartTravel>()
             .add_systems(Update, mw_player_bevy::arrive);
         mw_rpg_bevy::stats::add(app, Some(db));
-        crate::leave::add(app, true);
+        sf_menu_bevy::leave::add(app, true);
         extra(app);
     })
 }

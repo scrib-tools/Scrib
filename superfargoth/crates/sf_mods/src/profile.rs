@@ -35,6 +35,10 @@ pub struct Profile {
     /// wherever dependencies and hints allow).
     #[serde(default)]
     pub enabled: Vec<ModId>,
+    /// Every mod the player has decided about, the ones switched off too, in their order: what is off keeps its place, and what is
+    /// neither here nor enabled is new ([`ModList`](crate::ModList)). Empty: nobody has decided yet. Loading does not read it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub known: Vec<ModId>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub settings: SettingValues,
     /// Rebound inputs (`[bindings.<context>]`); empty means all defaults.

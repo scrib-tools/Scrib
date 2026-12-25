@@ -84,6 +84,20 @@ fn each_object_becomes_what_its_fields_say() {
 }
 
 #[test]
+fn physics_knows_each_hook_and_each_loose_thing_by_its_placement() {
+    let mut world = world();
+    world.init_resource::<PhysicsStreaming>();
+    let text = YARD.replace("dynamic: Some(5.0), interact: Some(\"made/bell\")", "dynamic: Some(5.0)");
+    let level = Level::parse(&text).expect("the level parses");
+    let placed = world.run_system_once(move |mut host: LevelHost| host.place(&level, &ws())).expect("it is built");
+    let (gate, loose) = (&placed[1], &placed[2]);
+    assert!(loose.point.is_none(), "no hook says which placement it is");
+    let streamed = world.resource::<PhysicsStreaming>();
+    assert_eq!(streamed.body(&ws(), gate.point.as_ref().expect("a point").placement), gate.body);
+    assert_eq!(streamed.body(&ws(), prop_id(&ws(), 2)), loose.body);
+}
+
+#[test]
 fn with_assets_it_is_drawn_one_material_a_colour() {
     let mut world = world();
     world.init_resource::<Assets<Mesh>>();
