@@ -17,7 +17,7 @@ mod model;
 pub mod races;
 mod rig;
 pub mod sample;
-mod settings;
+pub mod settings;
 
 #[cfg(test)]
 mod figure_tests;
