@@ -34,7 +34,7 @@
 //! (`sf_crime_bevy`; `MA18` fills [`AiVisibilityFactors`] from sneak mode), worldspace and interior spaces (every spawned mover is taken to share the active worldspace,
 //! as the ground probe does), `sim.cpu_tier` groups for `max_rays_per_tick` (the Floor value).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::marker::PhantomData;
 
 use bevy_app::{App, FixedUpdate, Plugin};
@@ -148,6 +148,9 @@ impl Default for AiSightCache {
     }
 }
 
+// tunables: const (a body's proportion: the chest of a standing person is about 0.8 of its eye height)
+const CHEST_OF_EYES: f32 = 0.8;
+
 /// A target as this tick sees it.
 #[derive(Clone, Copy, Debug)]
 struct TargetSnap {
@@ -164,6 +167,8 @@ struct TargetSnap {
     factors: VisibilityFactors,
     /// It carries [`AiConcerning`] (`MA4g`).
     concerning: bool,
+    /// Another actor, seen only by those hostile to it (`queue_sight`).
+    foe: bool,
     points: Option<AiSightPoints>,
 }
 
@@ -416,6 +421,7 @@ pub(crate) fn queue_sight(
         Has<AiConcerning>,
         Option<&AiSightPoints>,
     )>,
+    foes: Query<(Entity, &AiActor, &AiObserver, AiBody), Without<Perceivable>>,
     mut observers: Query<
         (
             Entity,
@@ -459,8 +465,35 @@ pub(crate) fn queue_sight(
             light: light.map(|l| l.0),
             factors: look.copied().unwrap_or_default().factors(),
             concerning,
+            foe: false,
             points: points.copied(),
         });
+    }
+    // Actors somebody is hostile to: their enemies keep them in sight as they do the player, nobody else looks (BG-476).
+    let hunted: HashSet<ActorKey> = hostilities.as_ref().map_or_else(HashSet::new, |h| h.actor_targets().collect());
+    if !hunted.is_empty() {
+        for (entity, actor, obs, body) in &foes {
+            if !hunted.contains(&actor.0) {
+                continue;
+            }
+            let body = crate::body::loco(body);
+            let head_m = obs.eye_m;
+            let feet = body.position;
+            snaps.push(TargetSnap {
+                cell: cell_of(feet, cell_m),
+                target: PerceptTarget::Actor(actor.0),
+                entity,
+                feet,
+                chest: feet.offset(Vec3::Y * head_m * CHEST_OF_EYES),
+                head: feet.offset(Vec3::Y * head_m),
+                velocity: body.motion.velocity,
+                light: None,
+                factors: AiVisibilityFactors::default().factors(),
+                concerning: false,
+                foe: true,
+                points: None,
+            });
+        }
     }
     snaps.sort_unstable_by_key(|t| (t.cell, t.target));
 
@@ -490,6 +523,9 @@ pub(crate) fn queue_sight(
                 let hi = lo + snaps[lo..].partition_point(|t| t.cell == (x, z));
                 for t in &snaps[lo..hi] {
                     if t.entity == entity || t.target == PerceptTarget::Actor(actor.0) {
+                        continue;
+                    }
+                    if t.foe && hostile.is_none_or(|h| h.get(t.target).is_none()) {
                         continue;
                     }
                     let seeks = seeks(sought, t.target);
