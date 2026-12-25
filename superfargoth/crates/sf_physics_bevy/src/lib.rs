@@ -53,7 +53,7 @@ mod debug;
 pub mod fallen;
 #[cfg(feature = "controller")]
 pub mod stumble;
-#[cfg(feature = "ragdoll")]
+#[cfg(any(feature = "controller", feature = "ragdoll"))] // its rule is `sf_ragdoll`'s, which both bring; a game without ragdolls lists it too
 pub mod knockdown;
 #[cfg(feature = "ragdoll")]
 pub mod ragdoll;

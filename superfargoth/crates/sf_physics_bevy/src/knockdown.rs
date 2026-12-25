@@ -1,5 +1,5 @@
-//! The tunables of a knockdown (feature `ragdoll`; knockdown.md): how long a body stays down and which way it gets up.
-//! The rule is [`sf_ragdoll::rise`]; [`crate::ragdoll`] asks it.
+//! The tunables of a knockdown (features `controller` or `ragdoll`; knockdown.md): how long a body stays down and which way it gets up.
+//! The rule is [`sf_ragdoll::rise`]; `crate::ragdoll` asks it.
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
