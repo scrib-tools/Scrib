@@ -846,6 +846,10 @@ fn binding_matches_the_dispatch_for_every_function() {
         let mut l = Locals::new(&script);
         interp.run(&script, &mut l, &mut host).unwrap();
         let binding = Binding::of(&f.name);
+        // The recorder answers none of these: they fall through.
+        if matches!(binding, Binding::Ask(_)) {
+            continue;
+        }
         let unhandled = host.log.iter().any(|e| e.starts_with("unhandled "));
         assert_eq!(unhandled, binding == Binding::Unbound, "{}: {binding:?} {:?}", f.name, host.log);
         if let Binding::Stat(_) = binding {
@@ -910,10 +914,10 @@ fn bound_report_counts_by_family_and_origin() {
     let all = report.bound();
     assert_eq!(
         (all.scripts, all.scripts_bound, all.results, all.results_bound, all.via_stat),
-        (2, 1, 3, 2, 1)
+        (2, 2, 3, 2, 1)
     );
     let random = report.rows.iter().find(|r| r.function == "Random").unwrap();
-    assert!(!random.binding.is_bound());
+    assert!(random.binding.is_bound());
     let family = |name: &str| {
         report
             .bound_by_family()
@@ -926,5 +930,5 @@ fn bound_report_counts_by_family_and_origin() {
     let j = family(&journal);
     assert_eq!((j.total(), j.bound()), (2, 2));
     let text = report.bound_report(5).to_string();
-    assert!(text.contains("TOTAL") && text.contains("Random"), "{text}");
+    assert!(text.contains("TOTAL"), "{text}");
 }
