@@ -3570,7 +3570,7 @@ fn the_sneak_eye_is_there_only_while_sneaking_and_names_its_state() {
         ui.frames(60);
     };
     let mut heights = Vec::new();
-    let states = [(EyeState::Shut, "hidden"), (EyeState::Half, "caution"), (EyeState::Open, "detected"), (EyeState::Shut, "hidden")];
+    let states = [(EyeState::Shut, "hidden"), (EyeState::Half, "caution"), (EyeState::Searched, "searched"), (EyeState::Open, "detected"), (EyeState::Shut, "hidden")];
     for (state, class) in states {
         say(&mut ui, Some(StealthEye { state, level: 0.5 }));
         let parts = ui.world().get::<StealthEyeParts>(root).expect("an eye");
@@ -3584,7 +3584,28 @@ fn the_sneak_eye_is_there_only_while_sneaking_and_names_its_state() {
         assert!(middle(lid).y + node.size().y * 0.5 < middle(root).y, "above the crosshair");
         assert!((middle(lid).x - middle(root).x).abs() <= 1.0);
     }
-    assert!(heights[0] < heights[1] && heights[1] < heights[2] && (heights[3] - heights[0]).abs() < 0.5, "{heights:?}");
+    assert!(heights[..4].is_sorted_by(|a, b| a < b) && (heights[4] - heights[0]).abs() < 0.5, "{heights:?}");
+    // The searching pupil moves, and stays inside the outline; reduced motion keeps it where it is.
+    say(&mut ui, Some(StealthEye { state: EyeState::Searched, level: 0.7 }));
+    let parts = ui.world().get::<StealthEyeParts>(root).unwrap();
+    let (lid, pupil) = (parts.lid, parts.pupil);
+    let off = |ui: &Ui| {
+        let at = |e: Entity| ui.world().get::<UiGlobalTransform>(e).unwrap().translation.x;
+        let half = |e: Entity| ui.world().get::<ComputedNode>(e).unwrap().size().x * 0.5;
+        assert!((at(pupil) - at(lid)).abs() + half(pupil) <= half(lid), "inside");
+        at(pupil) - at(lid)
+    };
+    let mut way = Vec::new();
+    for _ in 0..240 {
+        ui.frames(1);
+        way.push(off(&ui));
+    }
+    assert!(way.iter().any(|x| *x > 2.0) && way.iter().any(|x| *x < -2.0), "{way:?}");
+    ui.world_mut().resource_mut::<sf_ui_bevy::motion::UiFeel>().style.reduce = true;
+    ui.frames(3);
+    let still = off(&ui);
+    ui.frames(20);
+    assert!(still > 2.0 && (off(&ui) - still).abs() < 0.01);
     say(&mut ui, None);
     let area = ui.world().get::<StealthEyeParts>(root).unwrap().area;
     assert_eq!(ui.world().get::<Node>(area).unwrap().display, Display::None);
