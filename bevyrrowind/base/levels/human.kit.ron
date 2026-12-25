@@ -1,5 +1,5 @@
 // The adjustable human's controls (scene `level-human`; test-scene-kit.md). No keys: Insert (pad L3+R3) opens the panel. One more slider is one
-// more row: `human.shape.<name>` is a shape of the model, `human.face.<name>` an expression that `framework/human/human.ron` keeps live,
+// more row: `human.shape.<name>` is a slider of `framework/records/human.ron` or a shape of the model, `human.face.<name>` an expression that `framework/human/human.ron` keeps live,
 // `human.wear.<name>` a garment of `framework/human/wardrobe.ron`.
 Kit(
   title: "Adjustable human",
@@ -8,10 +8,19 @@ Kit(
       Toggle( id: "on", label: "People shown", tunable: "character.human.enabled" ),
       Choice( id: "does", label: "What they do", action: "human.does", options_from: "human-does" ),
       Choice( id: "camera-pick", label: "Go to camera", action: "camera-go", options_from: "cameras" ),
+      Slider( id: "height", label: "Height", action: "human.shape.height", min: -3, max: 3, step: 0.05 ),
       Slider( id: "legs", label: "Leg length", action: "human.shape.legs", min: -1, max: 1.5, step: 0.05 ),
-      Slider( id: "weight", label: "Weight", action: "human.shape.body_000", min: -1, max: 2, step: 0.05 ),
-      Slider( id: "jaw", label: "Jaw", action: "human.shape.face_000", min: -2, max: 2, step: 0.05 ),
+      Slider( id: "weight", label: "Weight", action: "human.shape.weight", min: -1, max: 2, step: 0.05 ),
+      Slider( id: "build", label: "Build, woman to man", action: "human.shape.build", min: -2, max: 2, step: 0.05 ),
+      Slider( id: "age", label: "Age", action: "human.shape.age", min: -1, max: 4, step: 0.05 ),
+      Slider( id: "jaw", label: "Jaw width", action: "human.shape.jaw_width", min: -2, max: 2, step: 0.05 ),
       Slider( id: "mouth", label: "Open mouth", action: "human.face.mouth_open", min: 0, max: 1, step: 0.05 ),
+    ]),
+    // The square figures have nothing for these: they act on a converted model with its sliders file beside it.
+    ( name: "Converted body only", rows: [
+      Slider( id: "shoulders", label: "Shoulders", action: "human.shape.shoulders", min: -3, max: 3, step: 0.05 ),
+      Slider( id: "hips", label: "Hips", action: "human.shape.hips", min: -3, max: 3, step: 0.05 ),
+      Slider( id: "muscle", label: "Muscle", action: "human.shape.muscle", min: -3, max: 3, step: 0.05 ),
     ]),
     ( name: "Clothes", rows: [
       Toggle( id: "shirt", label: "Shirt", action: "human.wear.shirt" ),
@@ -28,10 +37,10 @@ Kit(
       "Take everything off again: is the body under it whole?",
     ]),
     ( id: "HUM-1", look_for: "three plain figures of square tubes, only there to test the sliders: the left one is yours to change. Camera head is close to its face", questions: [
-      "Does the left figure follow Leg length and Weight while you drag, with its feet on the ground?",
+      "Does the left figure follow Height, Leg length and Weight while you drag, with its feet on the ground?",
       "Do all three walk on the spot with their feet on the ground, also while you drag Leg length?",
       "Does it stay whole while it changes: no blink, no gap, no jump?",
-      "At camera head: do Jaw and Open mouth change the face?",
+      "At camera head: do Jaw width and Open mouth change the face?",
     ]),
   ],
 )
