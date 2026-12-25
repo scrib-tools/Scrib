@@ -25,6 +25,7 @@ mod playtest;
 mod pool;
 mod save;
 mod search;
+mod ship;
 mod shots;
 mod start;
 mod talk;

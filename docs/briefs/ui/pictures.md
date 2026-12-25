@@ -16,10 +16,11 @@ terminal), `--list` all names. Without `--theme` both looks, without `--screen` 
 The page: `python3 tools/ui-pictures-page.py docs/reviews/ui-pictures-2026-12-25.html --now /tmp/ui/quiet --note "<hash>"`. It keeps its "before" pictures (batch 18, the old look).
 
 ## Handoff (lane playtest)
-**25 December, 10:15 Bangkok: up to date, `sf_ui_screens` 433 and `ui_theme` 37 tests green. One last round by 13:30 if code came in; between, `claude/after-wading`.**
+**25 December, 12:25 Bangkok: the last round is done at e80c35a4c. `ui_theme` 37 green. `sf_ui_screens`: 433 of 434 in the round, `tests_hud_layout::an_opacity_multiplies_what_the_writers_say_and_never_adds_up`
+red at its last line (the parts came in another order) while the drawing ran beside it; the whole suite again on the quiet machine: 434 green. Unsteady under load, cause not looked into (lane `tools`).**
 The round runs the clip tests (`ui_theme`) beside the drawing now: 7 min 20 s once built.
 Built: the command (96 screens in the quiet look: 3 min 30 s on four cores, one screen in 2 to 5 s) and the page: "before" is batch 18 in the old look, "now" is
-787caf65b (25 December, 10:08 Bangkok). Merged into `claude/ui` since then and not in the pictures: see `git log --first-parent`.
+e80c35a4c (25 December, 12:21 Bangkok). Merged into `claude/ui` since then and not in the pictures: see `git log --first-parent`.
 The old look was drawn once more in full (68d102c87), its faults are in a table of their own below; the page shows only the quiet look as "now".
 Next, in this order:
 1. After merges into `claude/ui`, when it has been quiet for some minutes: `bash tools/ui-pictures-round.sh <folder> "<attribution>"`, about 8 minutes once built (the first build takes 15). It does
@@ -32,10 +33,9 @@ Next, in this order:
    says that something moves (it shows another row's facts);
    `inventory`, `inventory count`: the old small window, no player reaches it (`loot.md`); `main menu classic`, long: the version line's box is OpenMW's (`kit.md`).
 
-### Faults to point at, in 787caf65b. Fixed on your branch already: ignore it.
+### Faults to point at, in e80c35a4c. Fixed on your branch already: ignore it.
 | Lane | Screen | Fault |
 |---|---|---|
-| climb | `craft`, text at 150 % | The amount and "Make" are below the lower edge: one must scroll to find the button |
 | screens | `dialogue` with fifty topics | The list of topics ends in half a line at rest, at 1280x720 and at 150 % text. All lists of the kit stand still at whole lines now (`WholeLines` in `scroll_mark.rs`), this one does not |
 | touch | `journal topics` | The list of topics ends in half a line in every state, after the keys at its upper edge |
 | tools | `hud edit`, text at 150 % | "Toasts" is higher than its box |
@@ -44,6 +44,8 @@ Next, in this order:
 | Lane | Screen | Fault |
 |---|---|---|
 | solid | `pause question` | The words touch the frame of the box |
+
+Gone since 787caf65b: `craft` at 150 % (the button is in sight).
 
 Gone since 8a8f7fd9e: lists that end in half a line in `load`, `options`, `trade`, `list`, `craft`, `keybinds`, `sheet`, and no sign that they go on; the HUD's list under the notice;
 the first start off the grid; the quit question without room; the map's second line of keys; the main menu's hard edge and missing name (68d102c87); the old spellmaking window (bedd99a25); the half line in `creation options` with long names (97a12d7a0); the four red clip tests of `compose` (fd8925491: `ui_theme` 36 pass); in the old look the rows behind the questions of the key bindings, and the HUD's subtitle, chosen verb and lines on a bright sky; the folder list of the first start (787caf65b); by `menu`'s word, not drawn again here, the chosen row and open page in the old look. The large "6" was never a fault (`loot.md`).

@@ -24,6 +24,8 @@ CI never ran; `cargo hakari` and `cargo deny` are not installed in the cloud (ne
 - From 196 triangles the made-up nose was lost, and `sure` still said 0.92: do not trust `sure` on coarse heads.
 - Khajiit, Argonians, elf ears, tusks: outside of the model; expected `NO FIT` or the wrong ears (`human-peoples`).
 
+**Waits (15:00) for** the converter: it does not exist yet, so the command above cannot run. Asked for in `human-core.md`.
+
 **Next:** the owner's look at the page; then the painted marks (page, way B); then a named person's record names its `.face.ron`, and Morrowind's set-up runs the fit as a bake step (today it is a tool); a `.glb` front end for heads of other games.
 
 Lines to add. CHANGELOG: "Old heads to faces of the ready-made human: the fit, its file and a comparison page (`sf_human::faces`, tool `old_faces`); not in the game." Ledger: none (nothing measured on real data).
