@@ -743,3 +743,18 @@ fn a_late_action_gives_way_too() {
     assert!(k.bound(&game("use"), Device::Gamepad).is_empty());
     assert_eq!(k.to_tables(), tables);
 }
+
+#[test]
+fn a_file_s_keys_become_the_defaults() {
+    let mut k = keymap();
+    let file: BTreeMap<String, toml::Table> = toml::from_str("[gameplay]\njump = { kbm = [\"key:KeyJ\"] }").unwrap();
+    assert_eq!(k.load_tables(&file), []);
+    k.make_defaults();
+    assert!(k.to_tables().is_empty(), "the player changed nothing");
+    k.set(&game("jump"), Device::Kbm, &["key:KeyK"]).unwrap();
+    let saved = k.to_tables();
+    assert!(k.reset_all(None));
+    assert_eq!(k.bound(&game("jump"), Device::Kbm), ["key:KeyJ"]);
+    assert_eq!(k.load_tables(&saved), []);
+    assert_eq!(k.bound(&game("jump"), Device::Kbm), ["key:KeyK"]);
+}

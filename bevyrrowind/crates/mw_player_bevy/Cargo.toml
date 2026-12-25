@@ -34,7 +34,6 @@ bevy_time = { workspace = true, features = ["std"] }
 # Creature rig sheets build off the frame (`creature_fighters.rs`, C6f).
 bevy_tasks = { workspace = true, features = ["futures-lite"] }
 bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
-bevy_window = { workspace = true, features = ["std"] }
 # Hit feel materials (`hit_feel.rs`, C29m): the worn outfit of an `NPC_` record (in the graph through `mw_walkers_bevy`).
 mw_actors.workspace = true
 # `EquippedHeld`: a shooter takes up another weapon (`fighter_arms.rs`).
@@ -84,6 +83,8 @@ sf_nav.workspace = true
 sf_nav_bevy.workspace = true
 sf_physics.workspace = true
 sf_physics_bevy = { workspace = true, features = ["controller"] }
+# The keymap onto the player's and the camera's actions.
+sf_player_bevy.workspace = true
 sf_records.workspace = true
 # The pass `screen_edges.rs` drives.
 sf_screen_edges_bevy.workspace = true
@@ -103,6 +104,7 @@ sf_vfs.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]
+bevy_window = { workspace = true, features = ["std"] }
 # The test player of the first fights (`tests_first_fights.rs`).
 sf_playtest.workspace = true
 sf_playtest_bevy.workspace = true

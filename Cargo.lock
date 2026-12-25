@@ -5306,6 +5306,7 @@ dependencies = [
  "mw_boot_bevy",
  "mw_game_core",
  "sf_mods",
+ "sf_player_bevy",
  "sf_records",
  "sf_ui",
  "sf_ui_bevy",
@@ -5794,6 +5795,7 @@ dependencies = [
  "sf_people_bevy",
  "sf_physics",
  "sf_physics_bevy",
+ "sf_player_bevy",
  "sf_records",
  "sf_render_order_bevy",
  "sf_rockgen",
@@ -5974,6 +5976,7 @@ dependencies = [
  "sf_interaction",
  "sf_interaction_bevy",
  "sf_physics_bevy",
+ "sf_player_bevy",
  "sf_records",
  "sf_script_bevy",
  "sf_tunables_bevy",
@@ -6123,6 +6126,7 @@ dependencies = [
  "sf_people_bevy",
  "sf_physics",
  "sf_physics_bevy",
+ "sf_player_bevy",
  "sf_playtest",
  "sf_playtest_bevy",
  "sf_records",
@@ -6321,6 +6325,7 @@ dependencies = [
  "sf_model_bevy",
  "sf_physics_bevy",
  "sf_picture_bevy",
+ "sf_player_bevy",
  "sf_records",
  "sf_rpg",
  "sf_rpg_ui",
@@ -9445,14 +9450,29 @@ name = "sf_level_bevy"
 version = "0.1.0"
 dependencies = [
  "bevy_app",
+ "bevy_asset",
+ "bevy_camera",
+ "bevy_color",
  "bevy_ecs",
+ "bevy_image",
+ "bevy_mesh",
+ "bevy_pbr",
+ "bevy_render",
+ "bevy_transform",
+ "glam 0.33.12",
  "log",
  "sf_camera",
  "sf_camera_bevy",
+ "sf_controller",
+ "sf_controller_bevy",
+ "sf_coords",
  "sf_interaction_bevy",
  "sf_level",
+ "sf_physics",
+ "sf_physics_bevy",
  "sf_records",
  "sf_world",
+ "sf_world_bevy",
  "workspace-hack",
 ]
 
@@ -9835,6 +9855,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_player_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "bevy_enhanced_input",
+ "bevy_input",
+ "bevy_math",
+ "bevy_time",
+ "bevy_transform",
+ "bevy_window",
+ "sf_action",
+ "sf_action_bevy",
+ "sf_camera",
+ "sf_camera_bevy",
+ "sf_controller",
+ "sf_coords",
+ "sf_interaction",
+ "sf_rpg",
+ "sf_tunables_bevy",
+ "sf_ui",
+ "sf_ui_bevy",
+ "sf_world",
+ "workspace-hack",
+]
+
+[[package]]
 name = "sf_playtest"
 version = "0.1.0"
 dependencies = [
@@ -10063,6 +10110,8 @@ dependencies = [
  "sf_controller",
  "sf_coords",
  "sf_death_bevy",
+ "sf_diag",
+ "sf_diag_bevy",
  "sf_effects",
  "sf_ids",
  "sf_interaction_bevy",
@@ -10071,6 +10120,7 @@ dependencies = [
  "sf_mods",
  "sf_physics",
  "sf_physics_bevy",
+ "sf_player_bevy",
  "sf_playtest",
  "sf_playtest_bevy",
  "sf_records",

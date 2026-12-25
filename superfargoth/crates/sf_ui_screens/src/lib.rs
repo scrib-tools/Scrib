@@ -52,6 +52,8 @@
 //! - [`options`]: the options screen over the registry's `ui.setting` records
 //!   ([`OptionsModel::from_settings`]): pages as tabs, toggles, choices and sliders, a row
 //!   that opens the keybinds. Changes go out as [`OptionsEvent`]s; the app applies them.
+//! - [`open_options`]: opens the options and the keys over any menu.
+//! - [`talk_host`]: the life of the dialogue window (open, answer, end) and the dialogue settings.
 //! - [`hud`]: value bars, the compass slot, crosshair and the "press to use" prompt.
 //!
 //! A game spawns a screen as a `UiScreenRoot` entity carrying the screen's component (for
@@ -86,6 +88,7 @@ pub mod list_screen;
 pub mod loading;
 pub mod main_menu;
 mod open;
+pub mod open_options;
 pub mod options;
 pub mod pause_menu;
 pub mod quest_line;
@@ -107,6 +110,7 @@ pub mod stealth_eye;
 mod stock_words;
 mod stick_scroll;
 pub mod sweet_spot_screen;
+pub mod talk_host;
 pub mod theme;
 pub mod trade;
 pub mod wear;
