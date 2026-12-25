@@ -907,8 +907,8 @@ fn a_load_arriving_on_the_body_respawns_a_fresh_one() {
 fn a_move_with_its_own_speed_shows_its_clip() {
     let rule = |id: &str, slots: &str, drive: &str| {
         let ron = format!(r#"[(id: "{id}", kind: Air, category: Landing, slots: [{slots}], drive: Some({drive}), exits: [(on: Spent, to: Loco)])]"#);
-        let mut b = sf_action::RuleSetBuilder::new();
-        b.add_ron(&sf_action::Origin::Framework, &sf_action::BASE_RULES).add_ron(&sf_action::Origin::Framework, &ron);
+        let mut b = RuleSetBuilder::new();
+        b.add_ron(&Origin::Framework, &sf_action::BASE_RULES).add_ron(&Origin::Framework, &ron);
         b.build().expect("the rules build").get(RuleKey::of(id)).expect("the rule").clone()
     };
     let animator = Animator::new(asset());

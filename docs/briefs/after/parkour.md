@@ -6,7 +6,8 @@ Switch and sliders: panel (Insert). In the game: off, `move.freerun.enabled`.
 
 **State, 25 December:** slide, long jump, roll out of a landing, wall run and the jump off it, the test scene, and clips for slide, roll and wall run (left and right).
 Research: done as far as the cloud reaches (said in the spec). CI never ran. Nobody has seen it, and the new clips were never cooked in the cloud (no install).
-@TESTS@
+Green on the merged state: all tests of `sf_action`, `sf_action_bevy`, `mw_player_bevy` (libs); `level::parkour_lab_tests` (one run down each lane on the level's own bodies); the clip file's parse
+test in `mw_graphs`; clippy of the four crates with all targets. **Not run:** the rest of `mw_graphs`, `mw_bake`, `mw_exterior_bevy` and `mw_devtools_bevy` (the test gate refuses that many crates an hour; CI's).
 
 **How it works:** `docs/wiki/engine/locomotion-and-action.md`, "Free run"; records in `superfargoth/base/framework/rules/freerun.ron`; clips in
 `bevyrrowind/base/animation/sources.ron`; what the body shows: `mw_player_bevy/src/avatar.rs` `driven_clip`; spec `parkour.md`; check MOVE-PK.
