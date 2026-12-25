@@ -3,7 +3,7 @@
 **For the owner:** a program that reads Morrowind's old bodies and finds, for every race, man and woman, the realistic human of the same size, build and skin. It makes a page with old and new side by side.
 Nobody has seen a real result: the human model and the game are on the laptop only. Nothing changes in the game yet.
 
-**The one command for the laptop** (Git Bash, in Scrib, branch `claude/after`; `target/human/gnm_body.sfhuman` is made by `human-core`'s converter):
+**The one command for the laptop** (Git Bash, in Scrib, branch `claude/after`; first the download and `human_convert` of `human-core.md`, which make `target/human/gnm_body.sfhuman`):
 
     bash bevyrrowind/tools/cargo_turn.sh run --release -p mw_bake --example old_bodies -- target/human/gnm_body.sfhuman
 
@@ -29,3 +29,5 @@ the page says by how much. Khajiit and Argonians get a human's legs and no tail 
 
 Lines to add. CHANGELOG: "Old bodies to the build and skin of a people for the ready-made human (`sf_human::races`, tool `old_bodies`); not in the game."
 Ledger: none (nothing measured on real data).
+
+MERGED into `claude/after`: `claude/after-human-races`, `claude/after-world` (33cef4382).

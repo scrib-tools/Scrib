@@ -1,3 +1,4 @@
+// spec: superfargoth/docs/specs/stumble.md
 // Synthetic test level (superfargoth/docs/specs/stumble.md): five people in a row, each pushed away from you every 4 s once
 // they stand, from a nudge on the left (15 N s) to a blow nobody can take on the right (200 N s). Behind the second to the
 // fourth stands a wall far enough away for a stumble to end at it.

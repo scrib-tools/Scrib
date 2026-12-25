@@ -170,7 +170,7 @@ merges two sorted lists of ≤ `per_npc` entries. Budget: ai.md's "facts 0.05 ms
 | `ai.memory.per_npc` / `relations_per_npc` / `facts_max` | 32 / 8 / 16384 | count, 4-256 / 0-64 / 1024-262144 | Guess |
 | `ai.memory.forget_below` | 0.05 | salience, 0-1 | Guess |
 | `ai.memory.describe_confidence` | 160 | q8, 0-255 | Guess |
-| `ai.gossip.swap_period_s` | 600 | game s, 10-7200 | Guess (one exchange per 10 game minutes at a table) |
+| `ai.gossip.swap_period_s` | 20 | real s, 0.1-600 | Guess (one exchange per 10 game minutes at x30) |
 | `ai.gossip.swap_n` / `swaps_per_tick` | 2 / 32 | count, 0-16 / 1-1024 | Guess |
 | `ai.gossip.min_share_confidence` | 64 | q8, 0-255 | Guess |
 | `ai.rep.settlement_facts` / `spread_full_holders` | 64 / 8 | count, 8-1024 / 1-256 | Guess |
@@ -230,7 +230,15 @@ DF v0.40 notes (rumours); `docs/research/gameplay-2026-11-25/ai.md` §5 and `ecs
 `MemoryStore` holds the deeds and what each actor knows; `FactKinds` are the records `sf.ai.fact_kind`; `Recall` answers dialogue's
 `RecallSource`. Differs from the draft above: `retracted` is no flag, the fact leaves the table (ids are never used again) and holders drop
 the dead reference; `Known` also carries `at`, the deed's time as heard, which decides what is newer; kinds are named by record id, so a save
-outlives a changed mod list. Not built: relations, vendettas, meetings that call `swap`, settlements, factions, tunables, the save section, any game.
+outlives a changed mod list. 
+
+**In the running game (`sf_ai_bevy::memory`, 2026-12-25), off (`ai.memory.enabled`), on in the sample.** A host writes `AiDeedDone`; the witness
+query is asked at that moment, and who saw the culprit knows it, surer the better they saw them. `AiMingles` people within `ai.gossip.company_m`
+at one exchange and the next talk, each with one other at a time, the longest unspoken first; who walks past hears nothing. Differs from
+"Gossip" above: company is by distance, not by a shared scene (no scene asks for it yet), and the period is real seconds (20, the 600 game seconds
+at x30), so it runs with the clock stopped. `ai.gossip.confidence_mul` and `max_hops` are gossip's own, not shouts'. `sf/aimemory` is
+`sections::ai_memory`. People no mover moves have `AiStands`. The sample speaks it (`sf_sample/src/{word,talk}.rs`, `records/deeds.ron`).
+Not built: relations, vendettas, tier 0 meetings (also none while time is skipped), settlements, factions, silencing, Morrowind.
 
 ## Build plan
 

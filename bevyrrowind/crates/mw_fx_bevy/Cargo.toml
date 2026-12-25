@@ -18,6 +18,8 @@ bevy_ecs = { workspace = true, features = ["std"] }
 bevy_log.workspace = true
 # `LiveRecords`, `RecordsChanged`: a saved file, while a dev build runs.
 mw_boot_bevy.workspace = true
+# Where the checkout is: the folder of the converted human models.
+mw_base.workspace = true
 # The builtin mod's records, for apps without a profile.
 mw_mods.workspace = true
 # `mw.light.heat`: which placed fires have hot air over them.
@@ -27,9 +29,13 @@ sf_cloth_bevy.workspace = true
 sf_cloth_world_bevy.workspace = true
 sf_fx_bevy.workspace = true
 sf_heat_bevy.workspace = true
+# The adjustable human (`human.rs`).
+sf_human_bevy.workspace = true
 sf_records.workspace = true
 # The marks that keep cloth's shadows moving.
 sf_sky_bevy.workspace = true
+# How the humans are drawn is read where a mod's file wins.
+sf_vfs.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]
@@ -40,7 +46,6 @@ bevy_mesh.workspace = true
 bevy_shader.workspace = true
 bevy_time = { workspace = true, features = ["std"] }
 bevy_transform.workspace = true
-mw_base.workspace = true
 mw_install.workspace = true
 semver.workspace = true
 sf_combat.workspace = true
