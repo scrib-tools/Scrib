@@ -25,17 +25,16 @@ panel of `talk-lab`. All its numbers are guesses, nobody has seen it: check DJ-8
 
 ## Open
 1. The bar of how much they like you is still off in the game (`ui.dialogue.standing`): persuading without it shows its effect only in words. The owner's choice.
-2. The old look (theme `morrowind`) not drawn.
+2. In the old look (theme `morrowind`) an open Persuade has no mark of its own; the rest is drawn there and readable.
 3. The new camera in the real game, first and third person (DJ-8a): small creatures, people who sit, narrow rooms, bystanders in between (it looks for walls only).
 4. A very long single word in a quick reply is not broken, it runs out of the plate.
-5. The wheel can scroll a list of `kit::row` past its last row into nothing: Bevy counts a text that may break inside a word (`breaks_words`) far taller than it is
-   (`ComputedNode::content_size`, 410 px for rows of 160). Found while drawing the mark, which measures the rows themselves. Of all lists, so for `menu`.
 
 ## State
-In `claude/ui`: the talk, the quick replies, and since 06:35 Bangkok the camera. Green here on the merge before the character sheet (after it only compiled):
-clippy of `sf_camera(_bevy)`, `mw_player_bevy`, `mw_rpg_bevy`; `tests_talk`, the dialogue, clip and idle tests of `sf_ui_screens`, `talk_camera` and
-`dialogue::tests`. One merge earlier: `talk_lab`, `tests_zoom`. The catalog's test: two merges earlier. CI never ran on it. Nobody has seen the camera.
-Seen on the way, not mine: `node tools/content-census.mjs --check` (a CI check) is red in `claude/ui`: four sound names in `sf_ui_screens/src/feel.rs:20-23`, for `menu`.
+In `claude/ui`, 2026-12-25 07:05 (Bangkok), nothing half done. New in this run: Barter, Travel, Persuade begin where the topics do (they stood 8 px left);
+a test that the talk ends at its last line at both sides (red before: 99 px of nothing under fifty topics; the repair is `menu`'s, for all lists).
+Green here on 9c630c435 + this: `sf_ui_screens` whole (421), `mw_boot_bevy` `ui_theme` (36), clippy of `sf_ui_screens`, the five talk screens drawn in ten states
+without a fault. After the last merge (comments and docs only) the talk and list tests again. The talk camera's tests were not run again (nothing of it changed).
+None of the ten red tests of the second full check is of this lane. Nobody has seen the camera.
 **To try:** quick replies: let a guard greet you, look at the plate under the words, press 1 to 3, or wait: it fades. The talk: talk to anyone; in the level `talk-lab` the panel has the switch for the bar. Persuade: try twice in a row, then press Barter. By pad: up from the first topic, then left and right.
 Named by the owner, closed: persuasion is apart from the topics. Barter and training have their own line here; their screens are lane `answers`.
 The camera: scene `level-talk-lab`, or anyone, in third person, on the persuasion page too.

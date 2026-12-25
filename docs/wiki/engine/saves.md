@@ -31,7 +31,7 @@ screen and Continue.
 - **A place that is gone** (a save or door into a worldspace without an index, `Streaming::is_unavailable`): `mw_saves_bevy`
   `gate_place` holds saves until streaming knows the active place, then refuses every one there, the exit save too; `mw_exterior_bevy/src/phase.rs` goes back
   to the main menu, from play at once (`place_gone`), from the loading screen after the fade, and says why (`place-gone`). A door or trip brings the player
-  back to where they stood instead (`ArrivalSpot::has_way_back`, `mw_player_bevy` `await_ground`).
+  back to where they stood instead (`ArrivalSpot::has_way_back`, `mw_player_bevy` `await_ground`); saves only wait meanwhile, so quitting then keeps an exit save.
 - **Save on quit** (`sf_save_bevy/src/leave.rs`): `LeaveRequest(FrontEnd|Desktop)` -> an `Exit` save -> `LeaveEvent::Go`
   (Desktop: `AppExit` next frame). Refused: leaves unsaved, logged. Failed: stays once, the next request leaves. Bounded by
   `save.exit_wait_s` (10 s real time). Loads are refused meanwhile. Without an exit save it still
