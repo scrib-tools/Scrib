@@ -558,6 +558,7 @@ set-theme = Theme
 set-theme-desc = How menus and the HUD look. Mods can add more.
 theme-morrowind = Classic
 theme-quiet = Quiet
+theme-golden = Golden
 theme-not-installed = { $name } (not installed)
 set-text-size = Text size
 set-text-size-desc = Menus, books and the HUD.
