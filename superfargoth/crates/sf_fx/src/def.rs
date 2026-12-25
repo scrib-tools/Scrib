@@ -316,6 +316,28 @@ impl EffectDef {
     }
 }
 
+impl Flipbook {
+    /// What is wrong with it on the cards of `on`.
+    fn wrong(&self, on: &EmitterDef) -> Vec<String> {
+        let mut wrong = Vec::new();
+        for (name, v) in [("per_s", self.per_s), ("motion", self.motion)] {
+            if !(v.is_finite() && v >= 0.0) {
+                wrong.push(format!("flipbook {name} {v} must be 0 or more"));
+            }
+        }
+        if self.columns == 0 || self.rows == 0 {
+            wrong.push(format!("flipbook of {} x {} frames", self.columns, self.rows));
+        }
+        if on.texture.is_none() {
+            wrong.push("flipbook needs a texture".to_owned());
+        }
+        if on.erode.is_some() {
+            wrong.push("flipbook and erode are both said, it takes one".to_owned());
+        }
+        wrong
+    }
+}
+
 impl EmitterDef {
     fn wrong(&self) -> Vec<String> {
         let mut wrong = Vec::new();
@@ -326,10 +348,6 @@ impl EmitterDef {
         };
         for (name, v) in [("drag", self.drag), ("wind", self.wind), ("stretch_s", self.stretch_s), ("grow_s", self.grow_s), ("fade_s", self.fade_s), ("soft_m", self.soft_m), ("lean", self.lean)] {
             at_least_0(name, v);
-        }
-        if let Some(f) = self.flipbook {
-            at_least_0("flipbook per_s", f.per_s);
-            at_least_0("flipbook motion", f.motion);
         }
         at_least_0("life_s", self.life_s.0);
         at_least_0("life_s", self.life_s.1);
@@ -407,17 +425,7 @@ impl EmitterDef {
         {
             wrong.push(format!("erode cell_m {cell_m} must be above 0"));
         }
-        if let Some(f) = self.flipbook {
-            if f.columns == 0 || f.rows == 0 {
-                wrong.push(format!("flipbook of {} x {} frames", f.columns, f.rows));
-            }
-            if self.texture.is_none() {
-                wrong.push("flipbook needs a texture".to_owned());
-            }
-            if self.erode.is_some() {
-                wrong.push("flipbook and erode are both said, it takes one".to_owned());
-            }
-        }
+        wrong.extend(self.flipbook.iter().flat_map(|f| f.wrong(self)));
         if !(self.tall.is_finite() && self.tall > 0.0) {
             wrong.push(format!("tall {} must be above 0", self.tall));
         }
