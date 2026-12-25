@@ -13,6 +13,8 @@ patch files and field-level conflicts), `sf_bake` (profile fingerprint), `sf_scr
 > Read next: "Pipeline (startup)" for load order; "Validation and conflict reports"; "Hot reload"; "Bake cache interaction"; "As built (A1)".
 <!-- /agent-summary -->
 
+Downloads (archives, parts to choose from, what is not used): [mod-install.md](mod-install.md).
+
 ## Goal
 
 ARCHITECTURE §6: **everything is a mod**, freely combining asset overrides, record patches, Luau

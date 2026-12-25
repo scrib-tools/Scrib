@@ -709,9 +709,9 @@ impl ViewFlags {
 
     /// `vfs` with the packed menu frames (`mw_boot_bevy::ui_frames`, from the mods' pieces) and
     /// the de-lit texture layer on top unless `--off delight` (`mw_boot_bevy::delight`).
-    fn delight(&self, install: &MorrowindInstall, vfs: Vfs) -> Result<Vfs> {
+    fn delight(&self, install: &MorrowindInstall, vfs: Vfs, db: &RecordDb) -> Result<Vfs> {
         let enabled = !Off::from_flags(&self.perf.off)?.has(Part::Delight);
-        let vfs = mw_boot_bevy::ui_frames::mount(vfs);
+        let vfs = mw_boot_bevy::ui_frames::mount(vfs, &mw_boot_bevy::ui_frames::sets(db));
         Ok(mw_boot_bevy::delight::mount(install, vfs, self.cache.clone(), enabled))
     }
 
@@ -1363,7 +1363,7 @@ fn run(cli: Cli) -> Result {
             find(&content.db, &kind, pattern.as_deref(), limit)
         }
         Command::View { cell, model: true, flags } => {
-            let vfs = flags.delight(&install, mount(&install, false)?)?;
+            let vfs = flags.delight(&install, mount(&install, false)?, &mw_mods::base_record_db())?;
             let path = mw_world::model_path(&cell).ok_or("empty model path")?;
             let placement = mw_world::Placement {
                 base_id: path.clone(),
@@ -1382,7 +1382,7 @@ fn run(cli: Cli) -> Result {
         }
         Command::Character { ids, screenshot, settle, camera, cache, bodies, cloth, walk, drawn, night } => {
             let (vfs, content) = load(&install, false)?;
-            let vfs = delight_from_env(&install, vfs, cache.clone())?;
+            let vfs = delight_from_env(&install, vfs, &content.db, cache.clone())?;
             let store = sf_bake::Store::open(cache_root(cache)?)?;
             let manifest = store.load_manifest(&mw_bake::profile_name(&install))?;
             let camera = camera.as_deref().map(parse_camera).transpose()?;
@@ -1484,7 +1484,7 @@ fn clip_preview(install: &MorrowindInstall, args: ClipPreviewArgs) -> Result {
         jobs.extend(text.lines().filter_map(|l| ClipJob::parse_line(l, &defaults)));
     }
     let (vfs, content) = load(install, false)?;
-    let vfs = delight_from_env(install, vfs, cache.clone())?;
+    let vfs = delight_from_env(install, vfs, &content.db, cache.clone())?;
     let store = sf_bake::Store::open(cache_root(cache)?)?;
     let manifest = store.load_manifest(&mw_bake::profile_name(install))?;
     let options = ClipPreviewOptions { jobs, npc, camera, out, fps, size, ffmpeg, keep_frames, furniture, at, prop, prop_offset, browse };
@@ -1514,9 +1514,9 @@ struct DefaultFlags {
 
 /// `vfs` with the packed menu frames (`mw_boot_bevy::ui_frames`) and the de-lit texture layer
 /// unless `BEVYRROWIND_OFF` names `delight` (commands without `--off`).
-fn delight_from_env(install: &MorrowindInstall, vfs: Vfs, cache: Option<PathBuf>) -> Result<Vfs> {
+fn delight_from_env(install: &MorrowindInstall, vfs: Vfs, db: &RecordDb, cache: Option<PathBuf>) -> Result<Vfs> {
     let enabled = !Off::from_flags(&[])?.has(Part::Delight);
-    let vfs = mw_boot_bevy::ui_frames::mount(vfs);
+    let vfs = mw_boot_bevy::ui_frames::mount(vfs, &mw_boot_bevy::ui_frames::sets(db));
     Ok(mw_boot_bevy::delight::mount(install, vfs, cache, enabled))
 }
 
@@ -1595,7 +1595,7 @@ fn default_flags(cache: Option<PathBuf>) -> ViewFlags {
 /// The game as a player starts it, on its main menu; over `content` when it was read before.
 fn play_options(install: &MorrowindInstall, content: Option<(Vfs, LoadedContent)>, cache: Option<PathBuf>) -> Result<(std::sync::Arc<Vfs>, ExteriorOptions)> {
     let (vfs, content) = content.map_or_else(|| load(install, false), Ok)?;
-    let vfs = delight_from_env(install, vfs, cache.clone())?;
+    let vfs = delight_from_env(install, vfs, &content.db, cache.clone())?;
     let starts = mw_world::start::places(&content.db);
     let start = starts.new_game()?;
     for (id, why) in starts.passed_over() {
@@ -1628,7 +1628,7 @@ fn view_cell(install: &MorrowindInstall, cell: &str, flags: ViewFlags) -> Result
         return world::view(install, dir, flags);
     }
     let (vfs, content) = load(install, false)?;
-    let vfs = flags.delight(install, vfs)?;
+    let vfs = flags.delight(install, vfs, &content.db)?;
     // Exterior cells (by grid "x,y" or by name) stream the whole exterior.
     let interior = mw_world::find_cell(&content.db, cell).filter(|c| c.is_interior());
     if interior.is_none()
