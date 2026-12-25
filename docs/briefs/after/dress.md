@@ -6,7 +6,8 @@ the human's own row (lane life). Page with one real question, armour on a heavy 
 **Built** (spec `superfargoth/docs/specs/human-dress.md`): `sf_human/src/fit/` (`bind` once per garment, `wear` once per person), `figure_wearing`, `Human::worn` in
 `sf_human_bevy`, garments as rows in `superfargoth/base/framework/human/wardrobe.ron`. Skin under a garment is cut away; plates stay flat and grow; an outer garment stays
 outside the inner one. Armour is option B of the page: `plate: false` in the file makes it A. Off with the human (`character.human.enabled`).
-Nobody has seen it drawn. CI never ran.
+Nobody has seen it drawn. CI never ran. Merged with `claude/after`: tests of `sf_human` (49) and `sf_human_bevy` (9) and their clippy are green; `cargo hakari` is not installed here, so its
+check was not run (new: `parry3d` in `sf_human`). The merge brings `claude/after-human-core` up to 671f5266a. MERGED: `claude/after-human-dress`.
 
 **To the lane of `human-core` (life):** `figure_model` takes one more argument, `&Worn` (`&Worn::default()` for none), and `Human` has a field `worn`. For the level `human`:
 `worn: ["shirt", "trousers"]`, and `"cuirass"`, `"hair"` as switches on the panel.

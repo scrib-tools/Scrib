@@ -1,0 +1,32 @@
+[package]
+name = "sf_net_bevy"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Playing together over a direct address: host, join and leave through renet's UDP transport, each guest's commands into the host's fixed tick, everybody's poses back, other people drawn from them (net.md \"First build\")"
+
+[lib]
+doctest = false
+
+[dependencies]
+bevy_app = { workspace = true, features = ["std"] }
+bevy_ecs = { workspace = true, features = ["std"] }
+bevy_log.workspace = true
+bevy_math = { workspace = true, features = ["std"] }
+bevy_time = { workspace = true, features = ["std"] }
+bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
+renet.workspace = true
+renet_netcode.workspace = true
+sf_action.workspace = true
+sf_action_bevy.workspace = true
+sf_coords.workspace = true
+sf_net.workspace = true
+sf_tunables_bevy.workspace = true
+workspace-hack.workspace = true
+
+[dev-dependencies]
+sf_controller.workspace = true
+
+[lints]
+workspace = true

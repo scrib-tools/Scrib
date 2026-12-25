@@ -7,6 +7,7 @@
 
 mod deltas;
 mod evaluate;
+pub mod faces;
 mod figure;
 mod file;
 pub mod fit;
@@ -22,6 +23,8 @@ mod figure_tests;
 #[cfg(test)]
 mod rig_tests;
 #[cfg(test)]
+mod rig_twist_tests;
+#[cfg(test)]
 mod tests;
 
 pub use deltas::Deltas;
@@ -30,7 +33,7 @@ pub use figure::{FigureError, HumanFigure, figure, figure_model, figure_wearing}
 pub use file::{FileError, MAGIC, VERSION};
 pub use look::{HumanLook, LookError, SurfaceLook};
 pub use model::{Corner, HumanModel, Joint, Mix, ModelError, Shape, ShapeKind, Surface, Twist, TwistRig, VertexGroup};
-pub use rig::{HumanRig, JointMap, RigError, rig};
+pub use rig::{HumanRig, JointMap, RigError, TWIST_JOINT, TwistedRig, rig};
 pub use settings::*;
 
 /// A person: weights of shapes and mixes by name. The type a character's recipe already carries, so a save survives a new model.

@@ -11,7 +11,7 @@ use crate::{EvaluatedHuman, HumanModel, HumanRig, HumanShape, JointMap, evaluate
 /// Name, parent, place, bone.
 type Bone = (&'static str, Option<usize>, [f32; 3], Option<HumanoidBone>);
 
-fn game() -> (Skeleton, RigMap) {
+pub(crate) fn game() -> (Skeleton, RigMap) {
     use HumanoidBone as B;
     let bones: [Bone; 22] = [
         ("Root", None, [0.0, 0.0, 0.0], None),
@@ -55,18 +55,18 @@ fn game() -> (Skeleton, RigMap) {
 }
 
 /// The file that ships, so that a slip in it fails here.
-fn joint_map() -> JointMap {
+pub(crate) fn joint_map() -> JointMap {
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../base/framework/human/gnm_joints.ron");
     ron::from_str(&std::fs::read_to_string(path).expect("the file of joints")).expect("a map of joints")
 }
 
-fn people() -> Vec<(&'static str, HumanShape)> {
+pub(crate) fn people() -> Vec<(&'static str, HumanShape)> {
     let person = |w: &[(&str, f32)]| HumanShape(w.iter().map(|(n, w)| ((*n).to_owned(), *w)).collect());
     vec![("as made", person(&[])), ("small", person(&[("legs", -0.4)])), ("tall", person(&[("legs", 1.0)])), ("heavy", person(&[("body_000", 1.5)]))]
 }
 
 /// Turns the named joints in model space on top of the rest pose, and moves the hips.
-fn pose(skeleton: &Skeleton, hips: Vec3, turns: &[(&str, Quat)]) -> LocalPose {
+pub(crate) fn pose(skeleton: &Skeleton, hips: Vec3, turns: &[(&str, Quat)]) -> LocalPose {
     let rest = skeleton.rest_model();
     let mut local = LocalPose::rest(skeleton);
     for (name, turn) in turns {
@@ -94,12 +94,12 @@ fn clip(skeleton: &Skeleton) -> Vec<(&'static str, LocalPose)> {
     ]
 }
 
-struct Moved {
-    clip: ModelPose,
-    person: ModelPose,
+pub(crate) struct Moved {
+    pub(crate) clip: ModelPose,
+    pub(crate) person: ModelPose,
 }
 
-fn moved(skeleton: &Skeleton, rig: &HumanRig, pose: &LocalPose) -> Moved {
+pub(crate) fn moved(skeleton: &Skeleton, rig: &HumanRig, pose: &LocalPose) -> Moved {
     let mut out = Moved { clip: ModelPose::new(skeleton.len()), person: ModelPose::new(skeleton.len()) };
     local_to_model(skeleton, pose, &mut out.clip, &Affine3A::IDENTITY);
     let mut local = pose.clone();
