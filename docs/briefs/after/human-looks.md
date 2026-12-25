@@ -1,5 +1,7 @@
 # Skin, eyes and hair (rows human-looks, human-lod)
 
+**MERGED: claude/after-human-looks** (25th; its half without a scene). `cargo hakari` was not run: it is not installed here; the new crate has the hack.
+
 **To test:** nothing to open yet, there is no scene. Page for the owner: `docs/reviews/sheet-human-looks-2026-12-25.html` (two questions).
 Researched: yes. Spec: `superfargoth/docs/specs/skin-eyes-hair.md`.
 
