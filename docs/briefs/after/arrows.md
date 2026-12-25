@@ -25,7 +25,7 @@ Any of it. Not tested either: a real save and load between hit and death; real t
 The player, when hit, shows no arrow: in first person one in the head would hang before the eye.
 
 ## Next
-**2026-12-25, 08:30 (Bangkok):** `main` 238dcb31e (batch 18) is merged in (bf654c86d). Combat's part of the interface pass is in `claude/ui`.
+**2026-12-25, 08:30 (Bangkok):** `main` 238dcb31e (batch 18) is merged in (bf654c86d). Green after it, on Linux: the shot tests of `mw_rpg_bevy` (90), all of `sf_combat`, `sf_combat_bevy`, `sf_audio_bevy`; clippy on `sf_shots_bevy`, `sf_combat`, `mw_combat`, `mw_rpg_bevy`. Not run: `cargo deny`, `cargo hakari`, CI. Combat's part of the interface pass is in `claude/ui`.
 **Merge again** once the pass is in `main`. Trial against `claude/ui` 8a62d90b1: 4 conflicts, `docs/ledger/combat-feel.md`, `docs/wiki/engine/audio.md`, `sf_audio/src/lib.rs`, `sf_combat/src/lib.rs`.
 1. **The shot host**: steps 1 to 4 of 5 are done (`c3ddb5bd1`): launch, landing, delivery and the arrow in the hand are in `superfargoth/crates/sf_shots_bevy`; the game answers in `mw_rpg_bevy/src/shot_items.rs` and `shot.rs` `shoot`.
    **Step 5 next, not begun** (read for it 2026-12-25; a proposal, not tried): a creature of the sample that throws at the player.
