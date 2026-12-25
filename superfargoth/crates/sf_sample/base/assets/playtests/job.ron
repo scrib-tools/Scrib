@@ -35,14 +35,14 @@
         (do: "use", with: (what: Thing("sample/stone"), says: ["verb-take", "item-stone"]), limit: 600),
         // Leaving saves too; Continue goes on from there, not from the quicksave.
         (do: "press", with: Key("ui.open_menu"), expect: [Screen("pause")], limit: 600),
-        (do: "choose", with: (row: "pause-main-menu"), expect: [Says("pause-leave-saves")], limit: 600),
+        (do: "choose", with: (row: "pause-main-menu"), expect: [Says("pause-confirm-main-menu-saves")], limit: 600),
         (do: "choose", with: (row: "yes"), expect: [Screen("main_menu"), Not(Screen("pause"))], limit: 1200),
         (do: "choose", with: (row: "menu-continue"), expect: [Screen("hud"), Not(Screen("main_menu"))], limit: 1200),
         (do: "press", with: Key("gameplay.items"), expect: [Screen("items"), Says("item-medal"), Says("item-stone")], limit: 600),
         (do: "press", with: Key("gameplay.items"), expect: [Not(Screen("items"))], limit: 600),
         // The program is started again: nothing is there but what the disk has, and Ben does not pay twice.
         (do: "press", with: Key("ui.open_menu"), expect: [Screen("pause")], limit: 600),
-        (do: "choose", with: (row: "menu-quit"), expect: [Says("pause-leave-saves")], limit: 600),
+        (do: "choose", with: (row: "menu-quit"), expect: [Says("pause-confirm-quit-saves")], limit: 600),
         (do: "choose", with: (row: "yes"), limit: 600),
         (do: "start_again", with: (), expect: [Screen("main_menu"), Says("menu-continue")], limit: 600),
         (do: "choose", with: (row: "menu-continue"), expect: [Screen("hud"), Not(Screen("main_menu"))], limit: 1200),

@@ -306,6 +306,42 @@ fn another_slot_while_seated_stands_up_and_refuses_the_new_one() {
     assert_eq!(starts(&r, ENTER), 1, "no re-sit");
 }
 
+/// A blow on a seated body: the reaction runs at once instead of the stand-up, the seat is left
+/// once, the claim that is still sensed for a moment seats nobody again, and the body walks and
+/// sits down as before afterwards.
+#[test]
+fn a_blow_while_seated_leaves_the_seat_once_and_she_can_sit_again() {
+    const HIT: &str = "test.hit";
+    let hit = r#"[(id: "test.hit", kind: Forced, category: Forced, slots: ["test.hit"])]"#;
+    let mut r = Run::seated();
+    let mut b = RuleSetBuilder::new();
+    b.add_ron(&Origin::Framework, &BASE_RULES).add_ron(&Origin::Framework, &SEAT_RULES).add_ron(&Origin::Framework, hit);
+    r.rules = b.build().expect("the reaction loads");
+    r.slots = slots().with(HIT, SlotInfo::once(0.4));
+    r.state.forced = Some(Forced { rule: RuleKey::of(HIT), side: 0 });
+    r.step(Command::default());
+    assert_eq!(r.state.mov, RuleKey::of(HIT), "events {:?}", r.out.events);
+    assert_eq!(r.count(EventKind::SeatExited(SLOT)), 1, "{:?}", r.log);
+    assert!(r.state.seat.is_none() && r.state.warp.is_none());
+    // The shell hears the exit a tick or two later; until then the slot is still sensed.
+    r.step(Command::default());
+    r.step(Command::default());
+    r.seat = None;
+    r.until("loco", Command::default(), 60);
+    for _ in 0..10 {
+        r.step(stick(1.0));
+        assert!(r.out.intent.desired_velocity.length() > 0.1, "she walks: {:?}", r.out.intent);
+    }
+    assert_eq!((starts(&r, ENTER), starts(&r, EXIT)), (1, 0), "{:?}", r.log);
+    assert_eq!(r.count(EventKind::SeatExited(SLOT)), 1, "{:?}", r.log);
+    // Back in front of the seat (this harness moves the body by warps only, not by walking).
+    (r.feet, r.yaw) = (Vec3::ZERO, 0.0);
+    r.seat = Some(chair());
+    r.step(Command::default());
+    r.until(LOOP, Command::default(), 70);
+    assert_eq!(r.count(EventKind::SeatEntered(SLOT)), 2, "{:?}", r.log);
+}
+
 /// With no seat, Interact goes to the base rules as before `IN2b1`: with no focus `interact.use`
 /// refuses (nothing starts), with a focus it activates; the seat enter takes no press either way.
 #[test]

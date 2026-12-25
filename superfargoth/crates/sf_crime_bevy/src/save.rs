@@ -10,7 +10,7 @@
 //!   each player present in [`CrimeView`] gets its stolen ledger, crime ledgers, reports and
 //!   sentence back (held again, resumed: the game begins its scene anew); everything else waits in
 //!   [`HeldLaw`] (a player not joined yet), saved again as it is; the decay clock restarts at the
-//!   loaded day. [`adopt_held_law`] hands a held player's law to it once it joins.
+//!   loaded day, open arrests and guards' warnings are dropped. [`adopt_held_law`] hands a held player's law to it once it joins.
 
 use std::collections::BTreeMap;
 
@@ -93,6 +93,8 @@ pub fn crime_load(world: &mut World, save: CrimeSave) {
     world.insert_resource(law);
     world.insert_resource(sentences);
     world.insert_resource(HeldLaw(held));
+    // An arrest of the game before is over: its talk closes with the load, which must not read as a refusal here (BG-573).
+    world.insert_resource(crate::arrest::CrimeArrests::default());
     world.insert_resource(CrimeReportWalks::loaded());
     world.get_resource_or_init::<CrimePursuits>().loaded();
     // The loaded day is a new start: no decay for the days between the running game and the save.

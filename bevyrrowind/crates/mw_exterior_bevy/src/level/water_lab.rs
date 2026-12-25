@@ -7,7 +7,7 @@
 //! (`N: Water Walking ON|OFF`), so each press shows its confirmation.
 
 use bevy::prelude::*;
-use mw_environment_bevy::swim::WaterWalkEffect;
+use mw_environment_bevy::swim::water_walking;
 use mw_game_core::player::HOST_KEY;
 use sf_effects_bevy::sf_effects::{EffectEntry, EffectOp, InstanceFlags, Range, RollSeed, SourceClass, SourceRef};
 use sf_effects_bevy::{EffectCommand, Effects};
@@ -26,7 +26,7 @@ pub struct WaterLabText;
 
 /// Adds the lab's key and overlay to a level run.
 pub fn add(app: &mut App) {
-    app.init_resource::<WaterWalkEffect>().add_systems(Startup, spawn_overlay).add_systems(Update, (toggle, overlay).chain());
+    app.add_systems(Startup, spawn_overlay).add_systems(Update, (toggle, overlay).chain());
 }
 
 fn spawn_overlay(mut commands: Commands) {
@@ -52,7 +52,7 @@ fn lab_running(effects: &Query<&Effects>) -> bool {
     effects.iter().filter(|e| e.owner == player).any(|e| e.active.sources().iter().any(|s| s.source.record == source))
 }
 
-fn toggle(input: Res<ButtonInput<KeyCode>>, walk: Res<WaterWalkEffect>, effects: Query<&Effects>, mut commands: MessageWriter<EffectCommand>) {
+fn toggle(input: Res<ButtonInput<KeyCode>>, effects: Query<&Effects>, mut commands: MessageWriter<EffectCommand>) {
     if !input.just_pressed(KeyCode::KeyN) {
         return;
     }
@@ -60,7 +60,7 @@ fn toggle(input: Res<ButtonInput<KeyCode>>, walk: Res<WaterWalkEffect>, effects:
     let op = if lab_running(&effects) {
         EffectOp::EndBySource { record: RecordId::new(SOURCE) }
     } else {
-        let entry = EffectEntry { effect: walk.0.clone(), arg: None, range: Range::OnSelf, area: 0.0, duration: 0.0, magnitude: (0.0, 0.0) };
+        let entry = EffectEntry { effect: water_walking(), arg: None, range: Range::OnSelf, area: 0.0, duration: 0.0, magnitude: (0.0, 0.0) };
         EffectOp::Inflict {
             source: SourceRef { record: RecordId::new(SOURCE), item: None },
             class: SourceClass::Innate,

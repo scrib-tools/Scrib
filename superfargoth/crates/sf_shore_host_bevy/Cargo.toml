@@ -1,0 +1,31 @@
+[package]
+name = "sf_shore_host_bevy"
+description = "Bevy host of a level's simulated shore (shore-sim.md): the pinned square or the moving window built from a level file, its live switches, its rim over sea and rivers, and its surface in the water query"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+bevy_app = { workspace = true, features = ["std"] }
+bevy_ecs = { workspace = true, features = ["std"] }
+bevy_log.workspace = true
+bevy_math = { workspace = true, features = ["std"] }
+sf_level.workspace = true
+sf_shore.workspace = true
+sf_shore_bevy.workspace = true
+sf_tunables_bevy.workspace = true
+sf_water.workspace = true
+sf_water_bevy.workspace = true
+# `Water`: the query the simulated surface is handed to.
+sf_water_host_bevy.workspace = true
+sf_world.workspace = true
+workspace-hack.workspace = true
+
+[dev-dependencies]
+sf_coords.workspace = true
+
+[lints]
+workspace = true

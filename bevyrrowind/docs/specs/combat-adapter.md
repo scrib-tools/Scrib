@@ -186,8 +186,8 @@ so no weapon (below).
 
 - As built 2026-12-22 (S1; decided by the agents, owner to confirm): `defense::refresh_attack` writes `AttackStats` from the
   held weapon (Strength and weapon skill terms as above, condition full), behind `mw.combat.weapon_damage.enabled`, **on** since 2026-12-23 (owner; `m2.py` passed with it): off,
-  every hit is the flat 10. On, it also changes hit poise and push (weight, direction, blunt). Bare hands and an NPC
-  that holds only its record's own loadout keep 10. Creatures (BG-423): `NaturalAttacks`, a value inside the record's `Attack[n]` range
+  every hit is the flat 10. On, it also changes hit poise and push (weight, direction, blunt). Bare hands
+  keep 10. Since 2026-12-25 a person strikes with its record's own weapon too (`weapon_in_hand`), with its own Strength and skill. Creatures (BG-423): `NaturalAttacks`, a value inside the record's `Attack[n]` range
   (`min + (max - min) x Contact::luck`, one even roll per swing, as OpenMW's AI strength: `aicombat.cpp` 673, `creature.cpp` 315) by the
   row's `kind`, a 0 range takes the best one; no Strength term; `mw.combat.creature_damage.enabled`, **on**. Our blows have no dice, so a
   creature's is worth its damage times the original's hit chance (`getHitChance`: combat skill, Agility and Luck against the
