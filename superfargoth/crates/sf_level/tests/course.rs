@@ -107,7 +107,7 @@ impl<'a> Sim<'a> {
 }
 
 fn walk(dir: Vec3) -> LocomotionIntent {
-    LocomotionIntent { desired_velocity: dir * WALK, desired_facing: None, gait: Gait::Walk }
+    LocomotionIntent { desired_velocity: dir * WALK, desired_facing: None, gait: Gait::Walk, stop: None }
 }
 
 /// The classification table (locomotion.md "Context probes as built").

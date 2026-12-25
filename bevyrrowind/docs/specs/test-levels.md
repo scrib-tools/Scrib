@@ -765,6 +765,9 @@ camera, amount, limits, what runs (`fx-load`). Proof: `level/effects_tests.rs`; 
 Scene `level-wade` (`levels/wade.ron` + `.kit.ron`): one pool over terraces from ankle to chest depth; one person walks, one runs to and fro, the
 player starts on the dry deck. Panel: legs splash, who jumps in, ripples, how many drops. Proof that feet in water ask: `mw_environment_bevy` `wading_fx_tests.rs`.
 
+Scene `level-wade-river` (`levels/wade-river.ron` + `.kit.ron`; WA-51): a solved river, wide and slow, then narrow and fast, a person standing in each; the
+player starts on the bank. Panel: foam round who stands, from which current, legs splash, ripples. Proof: `level/wade_tests.rs`.
+
 ## Fire level (2026-12-24; awaiting owner, FX-2)
 
 Scene `level-fire` (`levels/fire-lab.ron` + `.kit.ron` + `.emitters.ron`): 60 m floor at dusk. `level/burning.rs`, for any level with the word
@@ -810,7 +813,7 @@ Scene `level-looks` (`levels/looks.ron` + `.kit.ron`): skin, an ear, eyes and ha
 Scene `level-fall-leaves` (`levels/fall-leaves.ron` + `.kit.ron`): a glade on a wooded slope; `sheds` of a `scatter` species names a `sf.fx.shed` record. Panel: on / off,
 how many, reach, ceilings, wind, season (`level/season.rs`, any kit's row with the action `season`). Proof: `level/fall_leaves_tests.rs`.
 
-## Sun glare level (2026-12-25; awaiting owner, GLARE-1)
+## Sun glare level (2026-12-25; GLARE-1 dropped, the owner kept today's look)
 
 Scene `level-sun-glare` (`levels/sun-glare.ron` + `.kit.ron`): the sun of 19:00 behind a bare tree, on a roof's ridge, between pillars, behind a
-wall; `sky.sun_glare.enabled` on. Panel: on / off, camera, strength, reach, time to follow. Proof: `level/sun_glare_tests.rs`.
+wall; `sky.sun_glare.enabled` on. Panel: on / off, the glow round the sun and its strength, camera, strength, reach, time to follow. Proof: `level/sun_glare_tests.rs`.

@@ -194,7 +194,7 @@ fn lead(
                 mover.loco.motion.velocity = v;
                 mover.loco.motion.acceleration = Vec3::ZERO;
                 stumbling.own = Some(intent.0);
-                intent.0 = LocomotionIntent { desired_velocity: v, desired_facing: Some(mover.loco.motion.yaw), gait: intent.0.gait };
+                intent.0 = LocomotionIntent { desired_velocity: v, desired_facing: Some(mover.loco.motion.yaw), gait: intent.0.gait, stop: None };
             }
             Footing::Stands => {
                 commands.entity(entity).try_remove::<Stumbling>();

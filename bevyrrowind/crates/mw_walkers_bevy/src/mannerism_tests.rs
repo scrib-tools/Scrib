@@ -36,7 +36,6 @@ use crate::ambient::AmbientShelters;
 use sf_people_bevy::in_view::{AiViewer, View};
 use crate::mannerism::{Falling, MannerismRun, Mannerisms};
 use sf_people_bevy::performer::{Part, WalkerBody, displace};
-use crate::physics::Dead;
 
 const HZ: usize = 60;
 static SHIPPED: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("records/mannerisms.ron"));
@@ -325,9 +324,9 @@ fn somebody_noticed_is_waved_at_once_not_again_and_again() {
         })
     };
     assert!(!waves(&mut app, Vec3::X * 25.0, 5), "too far to wave at");
-    app.world_mut().entity_mut(player).insert(Dead);
+    app.world_mut().entity_mut(player).insert(super::script_fights_tests::corpse());
     assert!(!waves(&mut app, Vec3::X * 10.0, 5), "a corpse");
-    app.world_mut().entity_mut(player).remove::<Dead>();
+    app.world_mut().entity_mut(player).remove::<sf_combat_bevy::Combatant>();
     raise(&mut app, e, AwarenessBand::Alerted);
     assert!(!waves(&mut app, Vec3::X * 10.0, 5), "somebody it is at odds with");
     app.world_mut().entity_mut(e).insert(AiAwareness::default());

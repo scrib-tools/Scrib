@@ -83,6 +83,20 @@ fn only_a_camera_with_the_sun_in_its_picture_has_a_glare_and_only_while_it_is_on
 }
 
 #[test]
+fn the_players_switch_and_slider_reach_the_glow_in_the_sky_and_over_things() {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, TunablesPlugin));
+    super::build(&mut app);
+    let share = |app: &App, sun_glare: f32| app.world().resource::<super::SunGlow>().share(&sf_sky::Weather { sun_glare, ..Default::default() });
+    app.update();
+    assert_eq!((share(&app, 1.0), share(&app, 0.4)), (1.0, 0.4), "untouched: as the weather gives it");
+    tune(&mut app, "sky.sun_glow.strength", "2.0");
+    assert_eq!((share(&app, 1.0), share(&app, 0.0)), (2.0, 0.0), "strong, but none in a weather without");
+    tune(&mut app, "sky.sun_glow.enabled", "false");
+    assert_eq!(share(&app, 1.0), 0.0, "off");
+}
+
+#[test]
 fn the_depth_is_read_where_the_main_pass_drew() {
     let target = UVec2::new(1920, 1080);
     assert_eq!(drawn_size(None, target), target);
