@@ -8,7 +8,8 @@ sample stays as it is and a deleted file is a change undone. No Rust changed out
 **One more person needs:** one record file, the words, and a line in the level. For that line the mod must copy the whole level, since a level is a file and not records (`sample.md` "What the engine lacks" 21): two mods that
 each add somebody to the same level do not go together. Not solved here.
 
-**Tests:** `sf_sample/tests/it/changes.rs` takes the files out of the page, makes each change and looks for what the page promises; also all seven together, and the page's three mistakes with the messages it shows. Nine tests, green; all of `sf_sample` and its clippy on the merge with `claude/after` are still running.
+**Tests:** `sf_sample/tests/it/changes.rs` takes the files out of the page, makes each change and looks for what the page promises; also all seven together, and the page's three mistakes with the messages it shows. Linux, no graphics card, 19:55, on a merge with `claude/after`: all of
+`sf_sample`, 203 passed, 2 ignored; after one more merge the page's tests, the starter guide's, clippy with `--all-targets`, the censuses and the wiki references. Not run: hakari, deny, CI, the game's own tests (nothing of the game changed).
 
 **Not known:** nobody has read the page and done it in a window. The colours and places it names ("the tall dark box to the right") are from the level's file.
 
