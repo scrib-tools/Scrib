@@ -16,6 +16,8 @@ bevy_ecs = { workspace = true, features = ["std"] }
 bevy_log.workspace = true
 # `Time` (the fixed tick's length) in `FixedUpdate`.
 bevy_time = { workspace = true, features = ["std"] }
+# `god` (`keep_health.rs`).
+sf_console_bevy.workspace = true
 sf_stats.workspace = true
 workspace-hack.workspace = true
 

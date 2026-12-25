@@ -10,7 +10,7 @@ pub const M_PER_PX: Def<f32> = def!(float "map.bake.m_per_px" = 8.0)
     .source(Source::Guess)
     .scope(Scope::Dev)
     .net(Net::Presentation)
-    .lifetime(Lifetime::Restart);
+    .lifetime(Lifetime::Bake);
 
 /// `map.bake.max_mib`: the cap the pyramid is coarsened under.
 pub const MAX_MIB: Def<f32> = def!(float "map.bake.max_mib" = 96.0)
@@ -19,7 +19,7 @@ pub const MAX_MIB: Def<f32> = def!(float "map.bake.max_mib" = 96.0)
     .source(Source::Guess)
     .scope(Scope::Dev)
     .net(Net::Presentation)
-    .lifetime(Lifetime::Restart);
+    .lifetime(Lifetime::Bake);
 
 /// `map.bake.relief_exaggeration`: a style that sets none.
 pub const RELIEF_EXAGGERATION: Def<f32> = def!(float "map.bake.relief_exaggeration" = 2.0)
@@ -29,7 +29,7 @@ pub const RELIEF_EXAGGERATION: Def<f32> = def!(float "map.bake.relief_exaggerati
     .source(Source::Guess)
     .scope(Scope::Dev)
     .net(Net::Presentation)
-    .lifetime(Lifetime::Restart);
+    .lifetime(Lifetime::Bake);
 
 /// The bake's tunables, for the game catalog and the plugin that registers them.
 pub const TUNABLES: &[&dyn AnyDef] = &[&M_PER_PX, &MAX_MIB, &RELIEF_EXAGGERATION];

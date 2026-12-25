@@ -74,3 +74,5 @@ Bugs fixed and confirmed (or verified headless), moved out of [`../bugs.md`](../
 - BG-462 | fixed 2026-12-24 (batch 11, headless test) | The container limit shows whole numbers, so 10/10 can still refuse a light item. | container window | -
 - BG-465 | fixed 2026-12-24 (batch 11, headless test) | Travel can stay refused after a fight: corpses and dormant actors may keep `AiCombat`. | `mw_rpg_bevy/src/dialogue/travel.rs` `keep_hunted`; the filter in `mw_audio_bevy/src/music.rs` `facts` is the fix | -
 - BG-466 | fixed 2026-12-24 (batch 11, headless test) | Fighters (no `Mover`) near a crime are no witnesses. | `assess_offences`, `pursue` query `&Mover` | -
+- BG-460 | fixed 2026-12-24 (this commit; `a_piece_someone_else_takes_up_offers_no_seat_until_it_rests`; headless) | An NPC carrying a piece of furniture leaves its seats offered at the old place. | `mw_interaction_bevy` | -
+- BG-412 | fixed 2026-12-24 (this commit; `a_land_too_wide_for_a_texture_gets_larger_cells`: such a land gets cells of 16 m, 32 m, ...; headless) | A map's reveal grid wider than the largest texture (8192 cells, about 65 km at 8 m) would fail. | `sf_ui_screens` map_screen |

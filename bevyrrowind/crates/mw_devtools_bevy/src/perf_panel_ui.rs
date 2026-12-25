@@ -177,6 +177,7 @@ pub(super) fn spawn(commands: &mut Commands, mut images: Option<&mut Assets<Imag
             },
             BackgroundColor(Color::srgba(0.02, 0.025, 0.03, look.panel_alpha)),
             GlobalZIndex(1000),
+            sf_console_bevy::overlay::BlocksPick,
         ))
         .id();
     let mut sp = Spawner { commands, s };

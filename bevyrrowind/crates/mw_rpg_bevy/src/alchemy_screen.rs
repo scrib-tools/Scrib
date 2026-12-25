@@ -13,13 +13,15 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_log::warn;
 use mw_crafting::alchemy::{EffectUse, SLOTS};
+use mw_effects::magnitude_unit;
 use sf_rpg::StackId;
 use sf_ui_bevy::{ScreenStackRes, UiRegistryRes, UiScreenRoot};
 use sf_ui_screens::{CraftIntent, CraftItemView, CraftScreen, CraftScreenEvent, CraftScreenModel, CraftSlotView, ScreenSystems};
 
 use crate::alchemy::{AlchemyEvent, AlchemyOpen, AlchemyRequest, AlchemySession, Brew, Brewer, Plan, Refusal};
 use crate::dialogue::{Rpg, gmst_text};
-use crate::magic_window::{number, say};
+use crate::magic_window::{magnitude_text, number, say};
+use crate::window_work::WindowWork;
 
 /// The screen's id.
 pub const ALCHEMY: &str = "alchemy";
@@ -32,9 +34,11 @@ pub fn add(app: &mut App) {
     app.add_systems(
         Update,
         (
-            forward.after(ScreenSystems::Input).before(crate::alchemy::apply_requests),
+            // Not before the first of the group: its condition is asked there, after everything that opens the window.
+            forward.after(crate::alchemy::use_station).before(crate::alchemy::apply_requests),
             (follow, refresh).chain().after(crate::alchemy::apply_requests).before(ScreenSystems::Sync),
         )
+            .in_set(WindowWork::Alchemy)
             .run_if(ready),
     );
 }
@@ -160,7 +164,8 @@ fn result(brewer: &Brewer, plan: &Plan) -> Vec<String> {
         let (points, seconds) = brewer.measured(e.key);
         let mut parts = vec![brewer.effect_name(e.key)];
         if points {
-            parts.push(say(l, "magic-effect-points", &[("points", number(e.magnitude as f32))]));
+            let strength = e.magnitude as f32;
+            parts.push(magnitude_text(l, magnitude_unit(e.key.effect), strength, strength));
         }
         if seconds {
             parts.push(say(l, "magic-effect-seconds", &[("seconds", number(e.duration as f32))]));

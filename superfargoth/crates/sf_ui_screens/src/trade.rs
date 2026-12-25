@@ -39,7 +39,7 @@ use bevy_ui::prelude::*;
 use bevy_ui::{ComputedNode, ScrollPosition, UiGlobalTransform};
 use bevy_ui_widgets::{Activate, ScrollArea};
 use sf_rpg::service::{ServiceRequest, Side, TradeRefusal};
-use sf_rpg::{RecordId, StackId};
+use sf_rpg::{Holder, RecordId, StackId};
 use sf_rpg_ui::{
     BarLine, DealBar, DealProblem, DropTarget, Held, RowBlock, TradeFocus, TradeNav, TradePane,
     TradeRow, TradeToast, TradeView,
@@ -273,6 +273,8 @@ pub enum TradeButton {
 type RowState = (TradeRow, String, bool, bool);
 /// What a bar line shows: the line, its item name, focused, held.
 type LineState = (BarLine, String, bool, bool);
+/// What a line stages, its price left out.
+type Staged = (Side, Holder, StackId, u32);
 
 #[derive(Debug)]
 struct PaneParts {
@@ -307,8 +309,8 @@ pub struct TradeParts {
     cancel: Entity,
     /// The deal bar and whether an accept is pending, as shown.
     seen: Option<(DealBar, bool)>,
-    /// The toast shown and the lines it was raised over (cleared when they change).
-    toast: Option<(String, Vec<BarLine>)>,
+    /// The toast shown and what was staged when it was raised (cleared when that changes).
+    toast: Option<(String, Vec<Staged>)>,
     note_seen: String,
     tooltip: Tooltip,
     count: SplitDialog,
@@ -705,6 +707,10 @@ fn settle_focus(view: &mut TradeView) {
     view.nav(TradeNav::Bar);
 }
 
+fn staged(line: &BarLine) -> Staged {
+    (line.side, line.source, line.stack, line.count)
+}
+
 fn balance_text(balance: i64, labels: &ServiceLabels) -> String {
     match balance.signum() {
         1 => with_n(&labels.you_receive, balance),
@@ -928,11 +934,11 @@ pub(crate) fn sync_trade(
             parts.seen = Some(deal_key);
         }
 
-        // A toast stays until the deal changes; else the deal's problem shows.
-        let lines_now: Vec<BarLine> = deal.buy.iter().chain(&deal.sell).cloned().collect();
+        // A toast stays until something is staged or taken back, not when only prices move; else the deal's problem shows.
+        let staged_now = || deal.buy.iter().chain(&deal.sell).map(staged);
         if let Some(toast) = view.take_toast() {
-            parts.toast = Some((toast_text(&toast, service), lines_now));
-        } else if parts.toast.as_ref().is_some_and(|(_, at)| *at != lines_now) {
+            parts.toast = Some((toast_text(&toast, service), staged_now().collect()));
+        } else if parts.toast.as_ref().is_some_and(|(_, at)| !staged_now().eq(at.iter().copied())) {
             parts.toast = None;
         }
         let note = parts

@@ -435,7 +435,7 @@ Reachable: `sf_terrain_bevy` `ground_window_tests::ground_window_params_follow_t
 
 ### WA-43: The shore port on Swash's own beach (`scene level-swash`; audit 2026-12-20 W4, `superfargoth/docs/research/swash-contract-and-golden-2026-12-20.md`)
 
-Status: awaiting owner.
+Status: PARTIAL, run 1, owner 2026-12-24 (batch 12, dev build): 1 "yeah"; 2 "yes, there is the correct "wet sand" line and then something like 2m in the sea, the texture changes abruptly and become clearer" (BG-559); 3 "no but there are still massive hitches when I move along the beach" (BG-334); 4 "it's barely visible honestly" (BG-560). The port stays off in the game.
 Built: `levels/swash-lab.ron`, a level that meets Swash's scene contract (72 m square, seaward rim 33 m out and 2.2 m deep, 1:10 underwater levelling to 2.2 m, 1:8.5 foreshore, 0.42 m 7.7 s swell 9 deg off the normal), straight sand beach, grass behind, one rock outcrop 64 m north. Everything of the port on at the start (scene `--set`s): shore, sand, High grid (1536 cells, over any options-menu preset), Swash foam style; the first step waits for the sand and surf pipelines.
 Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-swash` (starts at camera `surf`).
 Panel (Insert): "View" Go to camera (`surf`, `swash`, `above`, `sea`); "Shore" shore, sand, ground, sand look, sound, swell, foam, spray wind; "Foam" style; "Sea" the wind outside the square.
