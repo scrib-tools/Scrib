@@ -10,3 +10,10 @@ Rows, by what a player misses most: hits, blocks and steps by surface and armour
 - Steps are chosen in Rust, `mw_audio/src/lib.rs:295` `footstep_map()`: bare, light, medium, heavy and water, nothing by the ground (wood, stone, sand, snow). Make it a record (surface and footwear to sound, one more needs a line in a file), so that is your first row.
 - No code was found that plays a landing, a person's swimming or a falling body (`swimleft` / `swimright` are only creature sound names, `lib.rs:156`).
 - A laptop session listens to the real files and sends its choices later; build with the names, do not wait.
+
+**Chosen sounds from the laptop, 25th 14:27.** Beside this file on `claude/orders`: `sounds_ready.ron` (69 cues, only records that Morrowind has), `sounds_new.ron` (57 cues and 53 new sound records for files the game never used), `sounds-chosen.md` (table: action, first and second choice, why). Bring them into `bevyrrowind/base/records/` in your form, not as they are:
+1. No reader of ours has read them yet: only brackets and the names of sounds were checked. First the test whether a `SOUN` record can be defined from a file (fields `flags`, `id`, `sound_path`, `data`; whether `flags: ""` reads as empty is unknown).
+2. A row with the id of a row in `base/records` replaces that row there: never both.
+3. Steps are named `step_<hard|soft>_<walk|run>_<bare|light|medium|heavy>_<left|right>`. The step table must become a record first (your first row). What the ground's own sound or the armour's share is waits for the owner's answer to your page (A, B or C); the records hold for all three.
+4. Loudness: Morrowind's interface sounds are up to 21 dB apart (a click -28.6, "not possible" -12.5, equipping a long blade -7.2); the file brings the bag's sounds to -22. All levels are a proposal, nobody has listened yet: off in the game, on in your scene.
+5. Nothing fits for an arrow in the air, a falling pot, straw, a noted quest: silence, no invention. Bells, big splashes and cooking come later.

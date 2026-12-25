@@ -1,0 +1,149 @@
+// Proposed by the local session "sounds", 25 December 2026, chosen by measurement (earshot) and not yet by a person. Volumes bring every
+// cue to one scale (loudness of its loudest 0.4 s); the levels are a proposal. Names of cues are free to change. `_2` = second choice.
+// Only records that Morrowind has. Rows with the id of a row in bevyrrowind/base/records replace it there; do not load both.
+[
+
+  // Steps: the lane names the ground and the pace; left and right each have a cue
+  define(kind: "sf.audio.cue", id: "step_hard_walk_bare_left", value: (sounds: ["LeftS"], pitch: (0.95, 1.05), volume: (0.667, 0.815))),
+  define(kind: "sf.audio.cue", id: "step_hard_walk_light_left", value: (sounds: ["LeftL"], pitch: (0.95, 1.05), volume: (0.426, 0.520))),
+  define(kind: "sf.audio.cue", id: "step_hard_walk_medium_left", value: (sounds: ["FootMedLeft"], pitch: (0.95, 1.05), volume: (0.530, 0.648))),
+  define(kind: "sf.audio.cue", id: "step_hard_walk_heavy_left", value: (sounds: ["FootHeavyLeft"], pitch: (0.95, 1.05), volume: (0.512, 0.626))),
+  define(kind: "sf.audio.cue", id: "step_hard_walk_bare_right", value: (sounds: ["RightS"], pitch: (0.95, 1.05), volume: (0.512, 0.626))),
+  define(kind: "sf.audio.cue", id: "step_hard_walk_light_right", value: (sounds: ["RightL"], pitch: (0.95, 1.05), volume: (0.536, 0.655))),
+  define(kind: "sf.audio.cue", id: "step_hard_walk_medium_right", value: (sounds: ["RightM"], pitch: (0.95, 1.05), volume: (0.588, 0.718))),
+  define(kind: "sf.audio.cue", id: "step_hard_walk_heavy_right", value: (sounds: ["FootHeavyRight"], pitch: (0.95, 1.05), volume: (0.568, 0.694))),
+  define(kind: "sf.audio.cue", id: "step_water", value: (sounds: ["FootWaterLeft", "FootWaterRight"], pitch: (0.95, 1.05), volume: (0.574, 0.702))),
+  define(kind: "sf.audio.cue", id: "step_water_2", value: (sounds: ["DefaultLandWater"], pitch: (0.95, 1.05), volume: (0.500, 0.611))),
+
+  // Landing, falling, water
+  define(kind: "sf.audio.cue", id: "land_2_bare", value: (sounds: ["DefaultLand"], pitch: (0.95, 1.05), volume: (0.588, 0.718))),
+  define(kind: "sf.audio.cue", id: "land_2_light", value: (sounds: ["DefaultLand"], pitch: (0.95, 1.05), volume: (0.660, 0.806))),
+  define(kind: "sf.audio.cue", id: "land_2_medium", value: (sounds: ["DefaultLand"], pitch: (0.95, 1.05), volume: (0.740, 0.904))),
+  define(kind: "sf.audio.cue", id: "land_2_heavy", value: (sounds: ["DefaultLand"], pitch: (0.95, 1.05), volume: (0.830, 1.015))),
+  define(kind: "sf.audio.cue", id: "fall_large", value: (sounds: ["Body Fall Large"], pitch: (0.95, 1.05), volume: (0.828, 1.012))),
+  define(kind: "sf.audio.cue", id: "fall_medium", value: (sounds: ["Body Fall Medium"], pitch: (0.95, 1.05), volume: (0.857, 1.047))),
+  define(kind: "sf.audio.cue", id: "fall_medium_2", value: (sounds: ["Body Fall Small"], pitch: (0.95, 1.05), volume: (1.224, 1.496))),
+  define(kind: "sf.audio.cue", id: "fall_small", value: (sounds: ["Body Fall Small"], pitch: (0.95, 1.05), volume: (1.095, 1.338))),
+  define(kind: "sf.audio.cue", id: "splash_body", value: (sounds: ["DefaultLandWater"], pitch: (0.8, 0.92), volume: (0.837, 1.023))),
+  define(kind: "sf.audio.cue", id: "splash_body_2", value: (sounds: ["Swim Left"], pitch: (0.95, 1.05), volume: (1.169, 1.429))),
+  define(kind: "sf.audio.cue", id: "splash_thing", value: (sounds: ["DefaultLandWater"], pitch: (1.1, 1.3), volume: (0.561, 0.686))),
+  define(kind: "sf.audio.cue", id: "swim_stroke", value: (sounds: ["Swim Left", "Swim Right"], pitch: (0.95, 1.05), volume: (0.645, 0.788))),
+
+  // Doors, chests, locks, levers
+  define(kind: "sf.audio.cue", id: "door_locked_wood_2", value: (sounds: ["LockedDoor"], pitch: (0.95, 1.05), volume: (0.616, 0.752))),
+  define(kind: "sf.audio.cue", id: "door_locked_metal_2", value: (sounds: ["Gate Large Locked"], pitch: (0.95, 1.05), volume: (0.588, 0.718))),
+  define(kind: "sf.audio.cue", id: "chest_opens", value: (sounds: ["chest open"], pitch: (0.95, 1.05), volume: (1.030, 1.259))),
+  define(kind: "sf.audio.cue", id: "chest_opens_2", value: (sounds: ["Door Creaky Open"], pitch: (0.95, 1.05), volume: (0.652, 0.797))),
+  define(kind: "sf.audio.cue", id: "chest_closes", value: (sounds: ["chest close"], pitch: (0.95, 1.05), volume: (1.173, 1.433))),
+  define(kind: "sf.audio.cue", id: "chest_closes_2", value: (sounds: ["Door Latched Two Close"], pitch: (0.95, 1.05), volume: (0.740, 0.904))),
+  define(kind: "sf.audio.cue", id: "chest_locked", value: (sounds: ["LockedChest"], pitch: (0.95, 1.05), volume: (1.228, 1.501))),
+  define(kind: "sf.audio.cue", id: "lock_opened", value: (sounds: ["Open Lock"], pitch: (0.95, 1.05), volume: (0.660, 0.806))),
+  define(kind: "sf.audio.cue", id: "lock_failed", value: (sounds: ["Open Lock Fail"], pitch: (0.95, 1.05), volume: (0.616, 0.752))),
+  define(kind: "sf.audio.cue", id: "trap_disarmed", value: (sounds: ["Open Lock"], pitch: (1.1, 1.2), volume: (0.660, 0.806))),
+  define(kind: "sf.audio.cue", id: "trap_disarmed_2", value: (sounds: ["Disarm Trap"], pitch: (0.95, 1.05), volume: (0.462, 0.564))),
+  define(kind: "sf.audio.cue", id: "lever_pulled_2", value: (sounds: ["Open Lock"], pitch: (0.95, 1.05), volume: (0.660, 0.806))),
+
+  // Shots and throws
+  define(kind: "sf.audio.cue", id: "throw_release", value: (sounds: ["SwishM", "SwishL"], pitch: (0.95, 1.05), volume: (0.757, 0.926))),
+  define(kind: "sf.audio.cue", id: "shot_stone_2", value: (sounds: ["Item Weapon Spear Down"], pitch: (0.95, 1.05), volume: (0.793, 0.969))),
+  define(kind: "sf.audio.cue", id: "shot_metal_2", value: (sounds: ["Medium Armor Hit"], pitch: (0.95, 1.05), volume: (0.441, 0.539))),
+  define(kind: "sf.audio.cue", id: "shot_ground", value: (sounds: ["Body Fall Small"], pitch: (1.2, 1.4), volume: (1.224, 1.496))),
+
+  // Blows: these replace the cues of the same name in blow_sounds.ron
+  define(kind: "sf.audio.cue", id: "blow_swing_light", value: (sounds: ["SwishS", "SwishM"], pitch: (1.02, 1.18), volume: (0.757, 0.926), max_instances: 6)),
+  define(kind: "sf.audio.cue", id: "blow_swing_medium", value: (sounds: ["SwishM", "SwishL"], pitch: (0.92, 1.04), volume: (0.850, 1.038), max_instances: 6)),
+  define(kind: "sf.audio.cue", id: "blow_swing_heavy", value: (sounds: ["SwishL", "SwishM"], pitch: (0.7, 0.82), volume: (0.953, 1.165), max_instances: 6)),
+  define(kind: "sf.audio.cue", id: "blow_critical", value: (sounds: ["critical damage"], pitch: (0.95, 1.05), volume: (0.699, 0.854))),
+  define(kind: "sf.audio.cue", id: "blow_wound", value: (sounds: ["Health Damage"], pitch: (0.93, 1.07), volume: (0.757, 0.926))),
+  define(kind: "sf.audio.cue", id: "blow_light_armor", value: (sounds: ["Hand To Hand Hit", "Hand to Hand Hit 2"], pitch: (1.0, 1.12), volume: (0.818, 1.000))),
+  define(kind: "sf.audio.cue", id: "blow_light_armor_2", value: (sounds: ["Light Armor Hit"], pitch: (0.95, 1.05), volume: (0.699, 0.854))),
+  define(kind: "sf.audio.cue", id: "blow_medium_armor", value: (sounds: ["Light Armor Hit"], pitch: (0.94, 1.06), volume: (0.699, 0.854))),
+  define(kind: "sf.audio.cue", id: "blow_medium_armor_2", value: (sounds: ["Medium Armor Hit"], pitch: (0.95, 1.05), volume: (0.623, 0.761))),
+  define(kind: "sf.audio.cue", id: "blow_heavy_armor", value: (sounds: ["Heavy Armor Hit", "Medium Armor Hit"], pitch: (0.94, 1.06), volume: (0.793, 0.969))),
+  define(kind: "sf.audio.cue", id: "block_shield", value: (sounds: ["Light Armor Hit", "Heavy Armor Hit"], pitch: (0.8, 0.92), volume: (0.707, 0.864))),
+  define(kind: "sf.audio.cue", id: "blow_guard_ring", value: (sounds: ["Item Weapon Shortblade Down", "Item Weapon Longblade Down"], pitch: (0.95, 1.1), volume: (0.818, 1.000))),
+  define(kind: "sf.audio.cue", id: "blow_guard_ring_2", value: (sounds: ["Item Weapon Spear Down"], pitch: (0.95, 1.05), volume: (0.818, 1.000))),
+
+  // Things that hit something: these replace the rows of the same name in impact_sounds.ron
+  define(kind: "sf.audio.cue", id: "hit_stone_2", value: (sounds: ["Body Fall Large"], pitch: (0.95, 1.05), volume: (0.828, 1.012))),
+  define(kind: "sf.audio.cue", id: "slide_stone", value: (sounds: ["Door Stone Open"], pitch: (0.9, 1.0), volume: (0.295, 0.360))),
+  define(kind: "sf.audio.cue", id: "slide_stone_2", value: (sounds: ["Stone Door Open 1"], pitch: (0.95, 1.05), volume: (0.146, 0.178))),
+  define(kind: "sf.audio.cue", id: "hit_wood_2", value: (sounds: ["Item Book Down"], pitch: (0.95, 1.05), volume: (0.715, 0.874))),
+  define(kind: "sf.audio.cue", id: "slide_wood", value: (sounds: ["Door Heavy Open"], pitch: (0.85, 0.95), volume: (0.342, 0.418))),
+  define(kind: "sf.audio.cue", id: "hit_metal_thing_2", value: (sounds: ["repair fail"], pitch: (0.95, 1.05), volume: (0.512, 0.626))),
+  define(kind: "sf.audio.cue", id: "hit_clay_2", value: (sounds: ["repair fail"], pitch: (0.95, 1.05), volume: (0.407, 0.497))),
+  define(kind: "sf.audio.cue", id: "hit_glass", value: (sounds: ["Item Ring Down"], pitch: (0.9, 1.1), volume: (0.811, 0.992))),
+  define(kind: "sf.audio.cue", id: "hit_glass_2", value: (sounds: ["Repair"], pitch: (0.95, 1.05), volume: (0.436, 0.533))),
+  define(kind: "sf.audio.impact", id: "glass", value: (hits: [(0.0, "hit_glass")])),
+  define(kind: "sf.audio.cue", id: "hit_cloth_2", value: (sounds: ["Item Clothes Down"], pitch: (0.95, 1.05), volume: (0.574, 0.702))),
+  define(kind: "sf.audio.cue", id: "pour_water_2", value: (sounds: ["Item Potion Down"], pitch: (0.95, 1.05), volume: (0.495, 0.604))),
+  define(kind: "sf.audio.cue", id: "cook_pot_2", value: (sounds: ["Item Potion Down"], pitch: (0.95, 1.05), volume: (0.495, 0.604))),
+
+  // Screens. The ear says little about clicks of 0.05 s (all below 2.5): the owner listens
+  define(kind: "sf.audio.cue", id: "ui_open_2", value: (sounds: ["Item Clothes Up"], pitch: (0.95, 1.05), volume: (0.229, 0.280))),
+  define(kind: "sf.audio.cue", id: "ui_move_2", value: (sounds: ["Menu Click"], pitch: (0.95, 1.05), volume: (0.481, 0.588))),
+  define(kind: "sf.audio.cue", id: "ui_choose", value: (sounds: ["Menu Click"], pitch: (0.98, 1.02), volume: (0.959, 1.173))),
+  define(kind: "sf.audio.cue", id: "ui_choose_2", value: (sounds: ["Menu Size"], pitch: (0.95, 1.05), volume: (0.324, 0.397))),
+  patch(kind: "ui.feel", id: "screen.choose", set: { "sound": "ui_choose", "volume": 1.0 }),
+  define(kind: "sf.audio.cue", id: "ui_refuse_2", value: (sounds: ["repair fail"], pitch: (0.95, 1.05), volume: (0.129, 0.157))),
+  define(kind: "sf.audio.cue", id: "ui_level_up", value: (sounds: ["skillraise"], pitch: (0.95, 1.05), volume: (0.574, 0.702))),
+
+  // The bag: every item sound to one level (today 10 dB apart, up to 21 dB over the click). -22: just above the click.
+  patch(kind: "ui.feel", id: "inventory.open", set: { "volume": 0.51 }), // Item Clothes Up
+  patch(kind: "ui.feel", id: "inventory.close", set: { "volume": 0.51 }), // Item Clothes Down
+  patch(kind: "ui.feel", id: "inventory.switch_view", set: { "volume": 0.39 }), // book page
+  patch(kind: "ui.feel", id: "inventory.equip", set: { "volume": 0.37 }), // Item Misc Up
+  patch(kind: "ui.feel", id: "inventory.take_off", set: { "volume": 0.37 }), // Item Misc Down
+  patch(kind: "ui.feel", id: "inventory.use", set: { "volume": 0.41 }), // Drink
+  patch(kind: "ui.feel", id: "inventory.use.ingredient", set: { "volume": 0.35 }), // Swallow
+  patch(kind: "ui.feel", id: "inventory.use.soul_gem", set: { "volume": 0.37 }), // Item Misc Up
+  patch(kind: "ui.feel", id: "inventory.use.apparatus", set: { "volume": 0.37 }), // Item Apparatus Up
+  patch(kind: "ui.feel", id: "inventory.drop", set: { "volume": 0.37 }), // Item Misc Down
+  patch(kind: "ui.feel", id: "inventory.refuse", set: { "volume": 0.20 }), // Repair Fail
+  patch(kind: "ui.feel", id: "inventory.equip.armor.light", set: { "volume": 0.45 }), // Item Armor Light Up
+  patch(kind: "ui.feel", id: "inventory.take_off.armor.light", set: { "volume": 0.45 }), // Item Armor Light Down
+  patch(kind: "ui.feel", id: "inventory.drop.armor.light", set: { "volume": 0.45 }), // Item Armor Light Down
+  patch(kind: "ui.feel", id: "inventory.equip.armor.medium", set: { "volume": 0.43 }), // Item Armor Medium Up
+  patch(kind: "ui.feel", id: "inventory.take_off.armor.medium", set: { "volume": 0.43 }), // Item Armor Medium Down
+  patch(kind: "ui.feel", id: "inventory.drop.armor.medium", set: { "volume": 0.43 }), // Item Armor Medium Down
+  patch(kind: "ui.feel", id: "inventory.equip.armor.heavy", set: { "volume": 0.48 }), // Item Armor Heavy Up
+  patch(kind: "ui.feel", id: "inventory.take_off.armor.heavy", set: { "volume": 0.48 }), // Item Armor Heavy Down
+  patch(kind: "ui.feel", id: "inventory.drop.armor.heavy", set: { "volume": 0.48 }), // Item Armor Heavy Down
+  patch(kind: "ui.feel", id: "inventory.equip.clothing", set: { "volume": 0.51 }), // Item Clothes Up
+  patch(kind: "ui.feel", id: "inventory.take_off.clothing", set: { "volume": 0.51 }), // Item Clothes Down
+  patch(kind: "ui.feel", id: "inventory.drop.clothing", set: { "volume": 0.51 }), // Item Clothes Down
+  patch(kind: "ui.feel", id: "inventory.equip.weapon.shortblade", set: { "volume": 0.26 }), // Item Weapon Shortblade Up
+  patch(kind: "ui.feel", id: "inventory.take_off.weapon.shortblade", set: { "volume": 0.32 }), // Item Weapon Shortblade Down
+  patch(kind: "ui.feel", id: "inventory.drop.weapon.shortblade", set: { "volume": 0.32 }), // Item Weapon Shortblade Down
+  patch(kind: "ui.feel", id: "inventory.equip.weapon.longblade", set: { "volume": 0.18 }), // Item Weapon Longblade Up
+  patch(kind: "ui.feel", id: "inventory.take_off.weapon.longblade", set: { "volume": 0.28 }), // Item Weapon Longblade Down
+  patch(kind: "ui.feel", id: "inventory.drop.weapon.longblade", set: { "volume": 0.28 }), // Item Weapon Longblade Down
+  patch(kind: "ui.feel", id: "inventory.equip.weapon.bluntweapon", set: { "volume": 0.28 }), // Item Weapon Blunt Up
+  patch(kind: "ui.feel", id: "inventory.take_off.weapon.bluntweapon", set: { "volume": 0.58 }), // Item Weapon Blunt Down
+  patch(kind: "ui.feel", id: "inventory.drop.weapon.bluntweapon", set: { "volume": 0.58 }), // Item Weapon Blunt Down
+  patch(kind: "ui.feel", id: "inventory.equip.weapon.axe", set: { "volume": 0.28 }), // Item Weapon Blunt Up
+  patch(kind: "ui.feel", id: "inventory.take_off.weapon.axe", set: { "volume": 0.58 }), // Item Weapon Blunt Down
+  patch(kind: "ui.feel", id: "inventory.drop.weapon.axe", set: { "volume": 0.58 }), // Item Weapon Blunt Down
+  patch(kind: "ui.feel", id: "inventory.equip.weapon.spear", set: { "volume": 0.34 }), // Item Weapon Spear Up
+  patch(kind: "ui.feel", id: "inventory.take_off.weapon.spear", set: { "volume": 0.35 }), // Item Weapon Spear Down
+  patch(kind: "ui.feel", id: "inventory.drop.weapon.spear", set: { "volume": 0.35 }), // Item Weapon Spear Down
+  patch(kind: "ui.feel", id: "inventory.equip.weapon.marksman", set: { "volume": 0.27 }), // Item Weapon Bow Up
+  patch(kind: "ui.feel", id: "inventory.take_off.weapon.marksman", set: { "volume": 0.28 }), // Item Weapon Bow Down
+  patch(kind: "ui.feel", id: "inventory.drop.weapon.marksman", set: { "volume": 0.28 }), // Item Weapon Bow Down
+  patch(kind: "ui.feel", id: "inventory.equip.lockpick", set: { "volume": 0.31 }), // Item Lockpick Up
+  patch(kind: "ui.feel", id: "inventory.take_off.lockpick", set: { "volume": 0.31 }), // Item Lockpick Down
+  patch(kind: "ui.feel", id: "inventory.drop.lockpick", set: { "volume": 0.31 }), // Item Lockpick Down
+  patch(kind: "ui.feel", id: "inventory.equip.probe", set: { "volume": 0.31 }), // Item Probe Up
+  patch(kind: "ui.feel", id: "inventory.take_off.probe", set: { "volume": 0.31 }), // Item Probe Down
+  patch(kind: "ui.feel", id: "inventory.drop.probe", set: { "volume": 0.31 }), // Item Probe Down
+  patch(kind: "ui.feel", id: "inventory.drop.potion", set: { "volume": 0.39 }), // Item Potion Down
+  patch(kind: "ui.feel", id: "inventory.drop.book", set: { "volume": 0.40 }), // Item Book Down
+  patch(kind: "ui.feel", id: "inventory.drop.ingredient", set: { "volume": 0.37 }), // Item Ingredient Down
+  patch(kind: "ui.feel", id: "inventory.drop.apparatus", set: { "volume": 0.37 }), // Item Apparatus Down
+  patch(kind: "ui.feel", id: "inventory.drop.repair", set: { "volume": 0.21 }), // Item Repair Down
+  patch(kind: "ui.feel", id: "self_repair.mended", set: { "volume": 0.24 }), // Repair
+  patch(kind: "ui.feel", id: "self_repair.failed", set: { "volume": 0.20 }), // Repair Fail
+  patch(kind: "ui.feel", id: "service.bought.mw.repair", set: { "volume": 0.24 }), // Repair
+  patch(kind: "ui.feel", id: "self_repair.next_tool", set: { "volume": 0.21 }), // Item Repair Up
+  patch(kind: "ui.feel", id: "inventory.use.repair", set: { "volume": 0.21 }), // Item Repair Up
+]
