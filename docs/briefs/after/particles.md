@@ -2,6 +2,9 @@
 
 **MERGED: claude/after-particles** (25th, BG-577). To test: `scene level-fire`, Weather to Rain, midday and 19:00. Smoke, splashes and mist should be lit like the ground beside them, not brown. No switch, it is a repair. Colour not judged by anyone: the told sky is rather blue (noon, clear: 5200, 10900, 23000 lx in red, green, blue).
 
+Tested 25th, green: `sf_fx`, `sf_fx_bevy` with all 25 drawn tests (llvmpipe), `mw_assets` particles, `mw_mods`, in `mw_exterior_bevy` the fire level, the effect stands, the weather pick;
+not run: the rest of `mw_exterior_bevy` (all of `level::` at once passed 110 s without an end), CI, `cargo deny`, hakari (no manifest changed). The running game was never started: no look, no milliseconds.
+
 **To test: realistic fire and smoke** (25th; owner's order of 11:55). `scene level-fire`, Insert, "New flames and smoke in place of the old" (old / new, live). Torch, fire, brazier,
 chimney smoke: do they look like fire and smoke? Walk round them: does the picture stay believable from the side? At noon, smoke is brighter on the sun's side; at night a fire lights it from below.
 
