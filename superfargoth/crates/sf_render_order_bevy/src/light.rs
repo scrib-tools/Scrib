@@ -48,6 +48,24 @@ pub fn view_ambient(camera: Option<&AmbientLight>, global: Option<&GlobalAmbient
     Vec3::new(c.red, c.green, c.blue) * brightness
 }
 
+/// The light the sky sends onto level ground, linear RGB lux, without the flat ambient: what surfaces get from the sky's
+/// environment map, for what is lit on the CPU. Written by who owns the sky (`sf_sky_bevy`); `None`: no sky here, and each
+/// reader guesses a share of the lights instead ([`Self::or_share`]).
+#[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
+pub struct SkyIrradiance(pub Option<Vec3>);
+
+impl SkyIrradiance {
+    /// The `ambient` and `sky_fill` to give [`light_of`]: with a known sky its light joins the ambient (a white level surface
+    /// sends on `E / π`) and no share of the lights is guessed on top.
+    #[must_use]
+    pub fn or_share(sky: Option<&Self>, ambient: Vec3, sky_fill: f32) -> (Vec3, f32) {
+        match sky.and_then(|s| s.0) {
+            Some(lux) => (ambient + lux.max(Vec3::ZERO) * std::f32::consts::FRAC_1_PI, 0.0),
+            None => (ambient, sky_fill),
+        }
+    }
+}
+
 /// What a white body with a forward lobe sends on of a light, per steradian; `forward`: 1 with the light right behind it.
 fn sent_on(forward: f32) -> f32 {
     const G: f32 = 0.7; // tunables: const (physics: Henyey-Greenstein of water drops, after many scatterings)

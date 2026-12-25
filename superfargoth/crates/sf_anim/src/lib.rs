@@ -41,6 +41,7 @@ mod pelvis_fit;
 mod pose;
 pub mod pose_match;
 mod pose_seq;
+mod proportions;
 mod retarget;
 pub mod rig;
 mod skeleton;
@@ -83,6 +84,7 @@ pub use pose::{
 };
 pub use pose_match::{ClipEnd, MatchPoses, PoseLimits, PoseMatch, PoseMatchError, PoseMatchStats, match_frame_clip, pose_gap, reference_pose};
 pub use pose_seq::{Ease, KeyPose, PoseBase, PoseKey, PoseSeq, PoseSeqError, RootKey, SeqEvent};
+pub use proportions::{HandsFit, LegFit, Proportions, Sole};
 pub use retarget::{PostReport, RetargetChain, RetargetError, RetargetPair, RetargetRig, Retargeter, retarget_clip};
 pub use rig::{
     Chain, FootSpec, Girdle, LegKind, Limb, LimbDesc, LimbHint, LimbKind, Measures, NeckHead, PoleHint, ProfileParts, RIG_PROFILE_FORMAT, RigError,
