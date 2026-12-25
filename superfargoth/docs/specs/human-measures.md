@@ -61,5 +61,5 @@ the average): chest +0.33, waist +0.38, hips +0.24, upper arm +0.21, thigh +0.17
 `human-looks`. `muscle` is measured at the same height and weight as a smaller waist; how much goes to arms and chest is a guess (no source separates them by tape).
 
 ## Open
-- The real model has never been opened here. First run: `docs/briefs/after/human-measures.md`. To see there: whether vertex *n* of the body's group `head` is vertex *n* of the head model (the face
-  points rest on it; the ranges of the measures say so), and how large the solved numbers are.
+- The real model was fitted on 2026-12-25: 28 sliders, nothing left out. The body's group `head` holds the head model's vertices in another order, so the face points are places in
+  the body's group, found by position against `gnm_head.npz`. Still open: `neck_girth` moves the neck by 0.11 of a step, and `muscle` thins it.

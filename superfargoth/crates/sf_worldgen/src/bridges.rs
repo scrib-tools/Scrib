@@ -34,6 +34,24 @@ const REACHES: usize = 12;
 /// A post shorter than this is left out: the deck lies on the ground there.
 // tunables: const (geometry of a stand-in)
 const LEAST_POST_M: f64 = 0.15;
+/// Boxes of the ring over one opening.
+// tunables: const (tessellation of a stand-in)
+const RING: usize = 12;
+/// How far the masonry lies behind the face of the ring.
+// tunables: const (geometry of a stand-in)
+const SET_BACK_M: f64 = 0.05;
+
+/// What a bridge of stone stands on instead of posts.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Arch {
+    /// The widest opening.
+    pub span_m: f64,
+    /// Thickness of the ring over an opening.
+    pub ring_m: f64,
+    /// Between two openings, along the road.
+    pub pier_m: f64,
+}
 
 /// One kind of bridge.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -43,6 +61,15 @@ pub struct Kind {
     /// Roads it carries; empty: every road.
     #[serde(default)]
     pub classes: Vec<RoadClass>,
+    /// The narrowest road it carries.
+    #[serde(default)]
+    pub min_road_m: f64,
+    /// The widest road it carries; none: any.
+    #[serde(default)]
+    pub max_road_m: Option<f64>,
+    /// The shortest water under it.
+    #[serde(default)]
+    pub min_water_m: f64,
     /// The longest water under it; none: any.
     #[serde(default)]
     pub max_water_m: Option<f64>,
@@ -65,11 +92,22 @@ pub struct Kind {
     pub grade_max: f64,
     pub deck_color: [f32; 3],
     pub wood_color: [f32; 3],
+    /// Stone arches in place of the posts, a wall `post_m` thick in place of the railing.
+    #[serde(default)]
+    pub arch: Option<Arch>,
 }
 
 impl Kind {
-    fn fits(&self, class: RoadClass, water_m: f64) -> bool {
-        (self.classes.is_empty() || self.classes.contains(&class)) && self.max_water_m.is_none_or(|m| water_m <= m)
+    fn fits(&self, road: &Segment, water_m: f64) -> bool {
+        (self.classes.is_empty() || self.classes.contains(&road.class))
+            && road.width_m >= self.min_road_m
+            && self.max_road_m.is_none_or(|m| road.width_m <= m)
+            && water_m >= self.min_water_m && self.max_water_m.is_none_or(|m| water_m <= m)
+    }
+
+    /// From the deck's top to the underside of what carries it, over the middle of the water.
+    fn under_m(&self) -> f64 {
+        self.thickness_m + self.arch.as_ref().map_or(0.0, |a| a.ring_m)
     }
 
     /// The looks of its deck and of its posts and railing.
@@ -81,8 +119,9 @@ impl Kind {
 
     fn check(&self) -> Result<()> {
         let over = [self.thickness_m, self.board_m, self.post_every_m, self.post_m, self.rail_height_m, self.grade_max];
-        let from = [self.clear_m, self.margin_m, self.post_foot_m, self.rail_from_m, self.max_water_m.unwrap_or(0.0)];
-        let ok = !self.name.is_empty() && over.iter().all(|v| v.is_finite() && *v > 0.0) && from.iter().all(|v| v.is_finite() && *v >= 0.0);
+        let from = [self.clear_m, self.margin_m, self.post_foot_m, self.rail_from_m, self.min_road_m, self.max_road_m.unwrap_or(0.0), self.min_water_m, self.max_water_m.unwrap_or(0.0)];
+        let arch = self.arch.as_ref().is_none_or(|a| [a.span_m, a.ring_m, a.pier_m].iter().all(|v| v.is_finite() && *v > 0.0));
+        let ok = arch && !self.name.is_empty() && over.iter().all(|v| v.is_finite() && *v > 0.0) && from.iter().all(|v| v.is_finite() && *v >= 0.0);
         if !ok {
             return Err(Error::Invalid(format!("{FILE}: kind {:?}: a name, sizes over 0 and distances of 0 or more expected", self.name)));
         }
@@ -230,7 +269,7 @@ impl BridgesFile {
                 if reach.to <= covered {
                     continue;
                 }
-                let Some(kind) = self.kind.iter().position(|b| b.fits(seg.class, reach.water_m)) else {
+                let Some(kind) = self.kind.iter().position(|b| b.fits(seg, reach.water_m)) else {
                     kept.push(c);
                     continue;
                 };
@@ -276,7 +315,7 @@ impl BridgesFile {
         }
         let p = best.expect("the first reach is always kept");
         let (from, to) = (p.from, p.to);
-        (Bridge { id, kind, length_m: to - from, grade: p.grade(), low_m: p.low_m, pieces: p.pieces(line, half, k, ground) }, from, to)
+        (Bridge { id, kind, length_m: to - from, grade: p.grade(), low_m: p.low_m, pieces: p.pieces(line, half, k, reach, ground) }, from, to)
     }
 }
 
@@ -372,7 +411,7 @@ impl Profile {
             .map(|s| {
                 // The air is wanted over the middle of the water; at its edge the deck only stays out of it.
                 let u = (s - reach.from) / reach.water_m.max(STEP_M);
-                let over = if (0.0..=1.0).contains(&u) { reach.level_m + k.thickness_m + k.clear_m * 4.0 * u * (1.0 - u) } else { f64::NEG_INFINITY };
+                let over = if (0.0..=1.0).contains(&u) { reach.level_m + k.under_m() + k.clear_m * 4.0 * u * (1.0 - u) } else { f64::NEG_INFINITY };
                 (s, over.max(top(s)))
             })
             .collect();
@@ -409,7 +448,7 @@ impl Profile {
         (0..=n).map(at).map(|s| (on(line, s), self.height(s))).map(|((c, t), z)| ([c[0], c[1], z], t)).collect()
     }
 
-    fn pieces(&self, line: &Centreline, half: f64, k: &Kind, ground: &dyn Fn(f64, f64) -> f64) -> Vec<Piece> {
+    fn pieces(&self, line: &Centreline, half: f64, k: &Kind, reach: &Reach, ground: &dyn Fn(f64, f64) -> f64) -> Vec<Piece> {
         let mut out = Vec::new();
         let deck = self.points(line, k.board_m);
         out.extend(deck.windows(2).filter_map(|w| bar(Part::Deck, w[0].0, w[1].0, 2.0 * half, k.thickness_m)));
@@ -417,14 +456,24 @@ impl Profile {
         // Both posts of a station: the deck's top at its edge, and the ground below.
         let inset = (half - 0.5 * k.post_m).max(0.0);
         let sides = |(c, t): &([f64; 3], [f64; 2])| [inset, -inset].map(|o| [c[0] - t[1] * o, c[1] + t[0] * o, c[2]]);
-        let mut fall = 0.0f64;
+        let fall = stations.iter().flat_map(&sides).fold(0.0f64, |f, p| f.max(p[2] - ground(p[0], p[1])));
+        if let Some(arch) = &k.arch {
+            self.masonry(line, half, k, arch, reach, ground, &mut out);
+            if fall >= k.rail_from_m {
+                let lift = |p: [f64; 3]| [p[0], p[1], p[2] + k.rail_height_m];
+                for w in stations.windows(2) {
+                    let (a, b) = (sides(&w[0]), sides(&w[1]));
+                    out.extend((0..2).filter_map(|i| bar(Part::Wood, lift(a[i]), lift(b[i]), k.post_m, k.rail_height_m)));
+                }
+            }
+            return out;
+        }
         for st in &stations {
             let yaw_rad = st.1[1].atan2(st.1[0]);
             let under = st.0[2] - k.thickness_m;
             let mut stands = false;
             for p in sides(st) {
                 let foot = ground(p[0], p[1]);
-                fall = fall.max(p[2] - foot);
                 if under - k.post_m - foot < LEAST_POST_M {
                     continue;
                 }
@@ -454,6 +503,57 @@ impl Profile {
             }
         }
         out
+    }
+
+    /// Arches over the water, piers between them, and solid banks. The feet of an arch lie as deep under the water as its ring is thick.
+    #[allow(clippy::too_many_arguments)]
+    fn masonry(&self, line: &Centreline, half: f64, k: &Kind, arch: &Arch, reach: &Reach, ground: &dyn Fn(f64, f64) -> f64, out: &mut Vec<Piece>) {
+        let water = reach.water_m.max(STEP_M);
+        let count = ((water + arch.pier_m) / (arch.span_m + arch.pier_m)).ceil().max(1.0);
+        let open = (water - (count - 1.0) * arch.pier_m) / count;
+        let spring = reach.level_m - arch.ring_m;
+        let under = |s: f64| self.height(s) - k.thickness_m;
+        let inner = half - SET_BACK_M;
+        // From `bottom` into the deck, over the road from `a` to `b`.
+        let block = |a: f64, b: f64, bottom: f64| {
+            let top = under(a).min(under(b)) + 0.5 * k.thickness_m;
+            let (c, t) = on(line, a.midpoint(b));
+            let (size_m, yaw_rad) = ([b - a, 2.0 * inner, top - bottom], t[1].atan2(t[0]));
+            (top - bottom > 1e-3).then_some(Piece { part: Part::Wood, at: [c[0], c[1], bottom], yaw_rad, up: UP, size_m })
+        };
+        let solid = |a: f64, b: f64, out: &mut Vec<Piece>| {
+            let n = ((b - a) / STEP_M).ceil().max(1.0) as usize;
+            for i in 0..n {
+                let (from, to) = (a + (b - a) * i as f64 / n as f64, a + (b - a) * (i + 1) as f64 / n as f64);
+                let (c, t) = on(line, from.midpoint(to));
+                let foot = [-inner, 0.0, inner].map(|o| ground(c[0] - t[1] * o, c[1] + t[0] * o)).into_iter().fold(f64::INFINITY, f64::min);
+                out.extend(block(from, to, foot - k.post_foot_m));
+            }
+        };
+        let mut done = self.from;
+        for i in 0..count as usize {
+            let start = reach.from + i as f64 * (open + arch.pier_m);
+            solid(done, start, out);
+            done = start + open;
+            let (mid, wide) = (start + 0.5 * open, 0.5 * open + arch.ring_m);
+            // The back of the ring, foot to foot: half an ellipse as high as the deck lets it be.
+            let turn = |j: usize| (std::f64::consts::PI * j as f64 / RING as f64).sin_cos();
+            let rise = (1..RING).map(turn).fold(f64::INFINITY, |r, (sin, cos)| r.min((under(mid - wide * cos) - spring) / sin)).max(arch.ring_m);
+            let back: Vec<[f64; 2]> = (0..=RING).map(turn).map(|(sin, cos)| [mid - wide * cos, spring + rise * sin]).collect();
+            let place = |[s, z]: [f64; 2]| {
+                let c = on(line, s).0;
+                [c[0], c[1], z]
+            };
+            out.extend(back.windows(2).filter_map(|w| bar(Part::Deck, place(w[0]), place(w[1]), 2.0 * half, arch.ring_m)));
+            let height = |s: f64| back.windows(2).find(|w| s <= w[1][0]).map_or(spring, |w| w[0][1] + (w[1][1] - w[0][1]) * (s - w[0][0]) / (w[1][0] - w[0][0]));
+            // Thin enough that its lower edge stays inside the ring where that is steep.
+            let n = (2.0 * open / arch.ring_m).ceil().max(1.0) as usize;
+            for j in 0..n {
+                let (a, b) = (start + open * j as f64 / n as f64, start + open * (j + 1) as f64 / n as f64);
+                out.extend(block(a, b, height(a).min(height(b))));
+            }
+        }
+        solid(done, self.to, out);
     }
 }
 
