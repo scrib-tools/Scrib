@@ -6,6 +6,8 @@ use crate::*;
 fn app() -> App {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, AssetPlugin::default(), TunablesPlugin)).init_asset::<StandardMaterial>().init_asset::<Image>().add_plugins(SkinPlugin);
+    // The tunables write their defaults once.
+    app.update();
     app
 }
 
