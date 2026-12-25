@@ -27,9 +27,10 @@ use sf_ui_bevy::{ScreenStackRes, UiAction, UiActionEvent, UiHandlesBack, UiNavEv
 use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
 use crate::legend::{LegendLabels, Words, words};
-use crate::craft_screen::make_line;
+use crate::craft_screen::{column_with_end, make_line};
 use crate::kit::{self, FullScreen, GAP};
 use crate::list_screen::{DetailBlock, DetailLine, ListDetail, Painter, write_detail};
+use crate::scroll_mark::Section;
 use crate::widgets::{
     ScreenColors, StatBar, classes, column, framed_button, label, line, part, relabel, role, set_disabled, set_label, spawn_slider, text_field, text_px, thumb_left,
 };
@@ -467,9 +468,10 @@ pub(crate) fn spawn_compose_screen(mut commands: Commands, colors: Res<ScreenCol
     for root in &roots {
         let c = &mut commands;
         let screen = kit::full_screen(c, root, "sf-compose", "", &colors);
-        let columns = ["sf-compose-options", "sf-compose-entries", "sf-compose-right"];
-        let [left, middle, right] = std::array::from_fn(|i| kit::list(c, screen.body, columns[i], SHARES[i]));
-        let holder = |c: &mut Commands, name, parent| c.spawn((part(name), Node { flex_shrink: 0.0, ..column(0.0) }, ChildOf(parent))).id();
+        let columns = ["sf-compose-options", "sf-compose-entries"];
+        let [left, middle] = std::array::from_fn(|i| kit::list(c, screen.body, columns[i], SHARES[i]));
+        let (right, end) = column_with_end(c, screen.body, ["sf-compose-right", "sf-compose-made"], SHARES[2]);
+        let holder = |c: &mut Commands, name, parent| c.spawn((part(name), Section, Node { flex_shrink: 0.0, ..column(0.0) }, ChildOf(parent))).id();
         // In an empty list's place.
         let nothing = |c: &mut Commands, parent| {
             let place = Node { flex_shrink: 0.0, margin: UiRect::left(text_px(GAP[1])), ..kit::reading_width() };
@@ -487,7 +489,7 @@ pub(crate) fn spawn_compose_screen(mut commands: Commands, colors: Res<ScreenCol
         let name = text_field(c, named, "sf-compose-input", NAME_MAX, &colors);
         c.entity(name).insert(ComposePart::Name);
         let totals = holder(c, "sf-compose-totals", right);
-        let (make, note) = make_line(c, right, ["sf-compose-makes", "sf-compose-make", "sf-compose-note"], &colors);
+        let (make, note) = make_line(c, end, ["sf-compose-makes", "sf-compose-make", "sf-compose-note"], &colors);
         c.entity(make).insert(ComposePart::Make);
         c.entity(root).insert(ComposeScreenParts {
             screen,

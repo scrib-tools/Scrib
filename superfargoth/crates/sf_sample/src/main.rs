@@ -1,5 +1,6 @@
 //! `cargo run -p sf_sample`: the main menu, for `levels/start.ron`; with a level named, straight into `levels/<level>.ron`;
 //! with a file named (`<path>.ron`, another game's level say), into that one. The log says what of it the sample does not have.
+//! With the folder of a generated world named (`scrib-worldgen world`), into that world.
 //! `cargo run -p sf_sample -- --mod <folder> [level]` plays the mod in that folder over the sample (`docs/starter-guide.md`).
 //! `--set <name>=<value>` and `--tunables <file.toml>`, as often as one likes, change the game's numbers for this run.
 //! `cargo run --release -p sf_sample -- [--mod <folder>] --bench <name>` measures `benchmarks/<name>.ron` and prints where its report is.
@@ -25,7 +26,7 @@ fn seed() -> u64 {
     sf_rpg::loot::seed(&[since.as_secs(), since.subsec_nanos().into()])
 }
 
-const USAGE: &str = "usage: sf_sample [--mod <folder>] [--set <name>=<value>] [--tunables <file>] [<level> | <file>.ron | --bench <name> [--ab <name>=<A>,<B>]]";
+const USAGE: &str = "usage: sf_sample [--mod <folder>] [--set <name>=<value>] [--tunables <file>] [<level> | <file>.ron | <world folder> | --bench <name> [--ab <name>=<A>,<B>]]";
 
 /// What the command line asks for.
 #[derive(Default)]
@@ -61,7 +62,7 @@ fn asked(mut args: impl Iterator<Item = String>) -> Result<Asked, String> {
 
 fn run() -> Result<AppExit, Box<dyn Error>> {
     let Asked { folder, level, benchmark, ab, set, tunables } = asked(std::env::args().skip(1))?;
-    let tools = DevTools::new(&set, &tunables)?;
+    let tools = DevTools::new(&set, &tunables)?.saving_levels_in(user_folder().join("levels"));
     let name = level.as_deref().unwrap_or("start");
     let mut content = match (&folder, &benchmark) {
         (_, Some(benchmark)) => Content::load_benchmark(folder.as_deref(), benchmark),
@@ -73,7 +74,7 @@ fn run() -> Result<AppExit, Box<dyn Error>> {
         eprintln!("{warning}");
     }
     let (styles, window) = (content.styles(), content.window());
-    let mut game = SamplePlugin::new(content)?.saving_in(user_folder()).seeded(seed());
+    let mut game = SamplePlugin::new(content)?.saving_in(user_folder()).seeded(seed()).with_loading();
     for warning in game.warnings() {
         eprintln!("{warning}");
     }

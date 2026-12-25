@@ -356,7 +356,7 @@ mark, a CHANGELOG line. An `engineer` takes M2-M4, D2, C2, C3 (GPU maths, cross-
   in `ShoreRenderGpu.warmup` until compiled. Release (`WindowState::Off`) despawns the runtime's readbacks and clears
   `out.setup`, so `prepare` drops the solver, sand, bed, map views and strip scratch. `drive_spray` uses the grid frame;
   a move clears the spray landing map and forgets the eye (`SprayGpu::reset_after_move`). `drive_shore_audio` rebuilds
-  the `ShoreMap` from the shifted CPU bed in the moved grid frame when `grid_gen` changes. `level/shore.rs` inserts a
+  the `ShoreMap` from the shifted CPU bed in the moved grid frame when `grid_gen` changes. `sf_shore_host_bevy` (until 2026-12-25 the game's `level/shore.rs`) inserts a
   moving `ShoreCoast` for a level with a sea and land but no `shore` pin (no shipped level is unpinned yet; `coast-lab`
   stays pinned). Measured in the headless GPU moving-window test: slowest frame across one move 25 ms on the synthetic
   CPU-twin level (1536 water cells, CPU strip fill of ~1.1 M land cells; the terrain path does no CPU bed sampling);
@@ -471,4 +471,5 @@ components heading along or off the beach give 0), all scaled by min(1, `shore.s
 (`SwellParams.world.w`, `LocalSwellUniform.step.y`); reach 0 = Swash's G. The render runtime rebuilds on any change of
 `OceanSpectrum` (the wind blended through a weather transition) and keeps each component's phase (`LongWaves::follow`).
 No `shore.swell.angle` offset in this mode. Tests: `sf_shore` `swell_tests`, `sf_water` `the_breaking_envelope_*`,
-`sf_water_bevy` `the_gpu_sea_at_agrees_with_the_cpu_twin` (reach 5), `sf_shore_bevy` `sea_drive_tests`.
+`sf_water_bevy` `the_gpu_sea_at_agrees_with_the_cpu_twin` (reach 5), `sf_shore_bevy` `sea_drive_tests` (heights
+over five sets of phases and five minutes: twelve fixed phases beat for minutes, 12 s of them read 0.9 to 2.3 m of one sea, BG-351).

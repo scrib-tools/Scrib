@@ -71,6 +71,11 @@ def start(user_data, *args):
     """Starts the dev build on its own user data and waits until it answers."""
     global _player
     _player = None  # an entity number of the process before is something else in this one
+    try:  # a game left open by a script that crashed would answer in the place of this one
+        socket.create_connection(('127.0.0.1', PORT), 1).close()
+        raise SystemExit(f'port {PORT} is taken: another game is open')
+    except OSError:
+        pass
     os.makedirs(user_data, exist_ok=True)
     OUT.mkdir(parents=True, exist_ok=True)
     log = ROOT / 'bevyrrowind/target/run_dev.err.log'
@@ -134,6 +139,13 @@ def flat(v):
     return v if isinstance(v, list) else [x for w in v.values() for x in (w if isinstance(w, list) else [w])]
 
 
+def ui_scale():
+    """How much larger menus are drawn than laid out (1.33 on a 1440 line window). 1 where the build has no such resource."""
+    r = call('world.get_resources', {'resource': 'bevy_ui::UiScale'})
+    r = r if 'result' in r else call('world.get_resources', {'resource': 'bevy_ui::ui_scale::UiScale'})
+    return float(one(r['result']['value'])) if 'result' in r else 1.0
+
+
 def texts():
     """(y, x, text) of every text shown, top to bottom, in window pixels. One hidden behind a picture stands at its parent."""
     query = lambda **d: call('world.query', {'data': d})['result']
@@ -141,7 +153,7 @@ def texts():
     spans = {e['entity']: str(one(e['components'][SPAN])) for e in query(components=[SPAN])}
     kids = {e['entity']: flat(e['components'][KIDS]) for e in query(components=[KIDS])}
     rest = lambda i: ''.join(spans[k] + rest(k) for k in kids.get(i, []) if k in spans)
-    out = []
+    out, scale = [], ui_scale()
     for i, c in nodes.items():
         if c.get(TEXT) is None:
             continue
@@ -150,7 +162,7 @@ def texts():
             n = nodes.get(one(c[PARENT]), c)
         if not t or t.startswith('view') or not one(n[SHOWN]) or not n[NODE]['size'][0]:
             continue
-        g, s = flat(n[UI_AT]), n[NODE].get('inverse_scale_factor', 1) or 1
+        g, s = flat(n[UI_AT]), (n[NODE].get('inverse_scale_factor', 1) or 1) * scale
         out.append((round(g[-1] * s), round(g[-2] * s), t))
     return sorted(out)
 
@@ -255,6 +267,19 @@ def look(point, tries=4):
     return False
 
 
+def face(point, tries=4):
+    """Turns the view so that the body, not the eye, looks at a point: the camera stands beside and behind the body, so a swing after `look`
+    goes past something close. A short step forward after it brings the body round."""
+    x, _, z = feet()
+    for _ in range(tries):
+        turn = (math.degrees(math.atan2(point[0] - x, z - point[2])) - camera()[1] + 180) % 360 - 180
+        if abs(turn) < 1:
+            return True
+        ex('move_mouse', delta=[turn / DEG_PER_PX, 0])
+        time.sleep(.12)
+    return False
+
+
 def route(goal):
     """The way to `goal` over the navmesh, and whether it gets there."""
     a = feet()
@@ -269,6 +294,9 @@ def arrived(goal, floor, near):
     """Within `near` metres on the flat, and on the storey where the way ends: houses have one door above another."""
     at = feet()
     return flat_dist(at, goal) <= near and abs(at[1] - floor[1]) < 2
+
+
+ledge = {}  # where a way ended short of its goal, and how often
 
 
 def walk(goal, near=1.2, seconds=120, run=True):
@@ -298,6 +326,11 @@ def walk(goal, near=1.2, seconds=120, run=True):
                 if flat_dist(at, feet()) < .05:
                     halted, stuck = True, stuck + 1 if held and flat_dist(held, at) < 1.5 else 1
                     held = at
+                    if any(t.startswith('Open ') for t in words()):  # a closed door in the way: open it, out of its leaf's swing
+                        press('KeyE')
+                        press('KeyS', ms=600)
+                        time.sleep(1)
+                        break
                     side = 'KeyA' if stuck % 2 else 'KeyD'
                     ex('send_keys', keys=['KeyS', side] if stuck > 2 else [side], duration_ms=350)
                     time.sleep(.45)
@@ -307,12 +340,16 @@ def walk(goal, near=1.2, seconds=120, run=True):
             if halted:
                 break  # ask for the way again from here
         if not halted and flat_dist(began, feet()) < .05 and not arrived(goal, way[-1], near):
-            # A way that ends under the player's feet, short of the goal: no key was pressed. Straight on, with a jump, 8 times at most.
+            # A way that ends under the player's feet, short of the goal: no key was pressed. On with a jump, 8 times at most: straight,
+            # then to the sides, as one looks for the way down from a ledge. Counted over the calls: `fight` walks in pieces of 2 s.
             stuck += 1
+            at = tuple(round(v / 3) for v in began)
+            ledge[at] = n = ledge.get(at, 0) + 1
             print(time.strftime('%T'), 'the way ends here, short of the goal:', [round(v, 2) for v in (*began, *goal)], flush=True)
-            look([goal[0], camera()[0][1], goal[2]])
-            ex('send_keys', keys=['KeyW', 'Space'], duration_ms=600)
-            time.sleep(.7)
+            a = math.atan2(goal[0] - began[0], began[2] - goal[2]) + math.radians((0, -110, 110, -55, 55)[(n - 1) % 5])
+            look([began[0] + 9 * math.sin(a), camera()[0][1], began[2] - 9 * math.cos(a)])
+            ex('send_keys', keys=['KeyW', 'Space'], duration_ms=900)
+            time.sleep(1)
     return arrived(goal, route(goal)[0][-1], near)
 
 

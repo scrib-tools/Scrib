@@ -89,6 +89,7 @@ fn a_high_elf_mage_under_the_apprentice_has_race_class_and_sign() {
         birthsign: Some(RecordId::new("Elfborn")),
         head: None,
         hair: None,
+        ..PlayerIdentity::default()
     };
     crate::stats::apply_identity(app.world_mut(), HOST_KEY, identity).unwrap();
     app.update();
@@ -154,10 +155,32 @@ fn the_avatar_and_the_talk_follow_the_choice() {
     assert_eq!(person(&app, first), None, "nobody made: the record");
 }
 
-/// F4c: a new character starts with the weapon of its best weapon skill in hand, one per new game.
+/// As in Morrowind, a new character starts with nothing in its hand (owner 2026-12-25).
 #[test]
-fn a_new_character_starts_with_the_weapon_it_is_best_at() {
+fn a_new_character_starts_with_empty_hands() {
     let Some(db) = db(|t| t) else { return };
+    let mut app = game(db.clone());
+    app.insert_resource(crate::dialogue::Rpg::new(db.clone()).unwrap());
+    let carried = |app: &App| app.world().resource::<crate::dialogue::Rpg>().state.pc.loadout.inventory().clone();
+    let before = carried(&app);
+    give_start(app.world_mut());
+    assert_eq!(carried(&app), before, "New Game gives nothing");
+    assert!(db.get::<ChargenFlow>(&RecordId::new(NEW_GAME_FLOW)).unwrap().grants.is_empty());
+}
+
+/// F4c: a flow whose `grants` say so (a mod's) starts a character with the weapon of its best weapon skill in hand, one per new game.
+#[test]
+fn a_flow_can_start_a_character_with_the_weapon_it_is_best_at() {
+    let gift = |id: &str| format!(r#"[item(id: "{id}", wear: true)]"#);
+    let weapons = [("longblade", "iron longsword"), ("shortblade", "iron shortsword"), ("bluntweapon", "iron club"), ("axe", "iron war axe"), ("spear", "iron spear")]
+        .map(|(skill, id)| format!(r#"("{skill}", {})"#, gift(id)));
+    let grants = format!("], grants: [best_of([{}])])),\n]", weapons.join(", "));
+    let Some(db) = db(|t| {
+        let end = t.rfind("])),").expect("the flow is the file's last record");
+        format!("{}{grants}", &t[..end])
+    }) else {
+        return;
+    };
     let mut app = game(db.clone());
     // (A High Elf has no weapon bonus; an Orc's breaks the Barbarian's tie of axe and club.)
     let picks = [

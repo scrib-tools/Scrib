@@ -41,6 +41,7 @@ mod pelvis_fit;
 mod pose;
 pub mod pose_match;
 mod pose_seq;
+mod proportions;
 mod retarget;
 pub mod rig;
 mod skeleton;
@@ -49,6 +50,7 @@ mod source;
 pub mod spring;
 pub mod steps;
 pub mod tint;
+mod twist_share;
 mod warp;
 
 pub use annotate::{
@@ -83,6 +85,7 @@ pub use pose::{
 };
 pub use pose_match::{ClipEnd, MatchPoses, PoseLimits, PoseMatch, PoseMatchError, PoseMatchStats, match_frame_clip, pose_gap, reference_pose};
 pub use pose_seq::{Ease, KeyPose, PoseBase, PoseKey, PoseSeq, PoseSeqError, RootKey, SeqEvent};
+pub use proportions::{HandsFit, LegFit, Proportions, Sole};
 pub use retarget::{PostReport, RetargetChain, RetargetError, RetargetPair, RetargetRig, Retargeter, retarget_clip};
 pub use rig::{
     Chain, FootSpec, Girdle, LegKind, Limb, LimbDesc, LimbHint, LimbKind, Measures, NeckHead, PoleHint, ProfileParts, RIG_PROFILE_FORMAT, RigError,
@@ -92,6 +95,7 @@ pub use skeleton::{
     JointMask, LodRules, NO_PARENT, SKELETON_FORMAT, Skeleton, SkeletonError, SkeletonId, SkeletonRules, SourceJoint, guess_tag, tag,
 };
 pub use socket::{JointTracks, SocketTrack, sample_joint_tracks, sample_socket_track};
+pub use twist_share::{Bound, TwistShare};
 pub use warp::{RootChain, RootPath, RootPose, WarpPlan, WarpProfile, WarpRefused, WarpWaypoint};
 pub use source::{AnimSource, BoundSource, Curve, CurveValue, Interpolation, SourceClip, SourceCurve, SourceTrack};
 

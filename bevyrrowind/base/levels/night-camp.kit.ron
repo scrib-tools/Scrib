@@ -1,0 +1,17 @@
+// The camp's panel (scene `level-night-camp`; test-scene-kit.md). Open it with Insert (pad L3+R3).
+Kit(
+  title: "A night outside",
+  sections: [
+    ( name: "Visitors", rows: [
+      Toggle( id: "visitors", label: "Somebody may come", tunable: "rest.visitors.enabled" ),
+      Slider( id: "often", label: "How often", tunable: "rest.visitors.often", min: 0, max: 5, step: 0.5, unit: "x" ),
+    ]),
+  ],
+  checks: [
+    ( id: "IN-NIGHT", look_for: "Pause menu, Rest or wait, rest for eight hours. Something wakes you before morning, some way off, and comes for you. Do it again, and once with the switch off", questions: [
+      "Do you see what woke you, and have time to draw your weapon?",
+      "Is it clear that your sleep was broken off, and what time it is?",
+      "With the switch off, do you sleep until morning?",
+    ]),
+  ],
+)

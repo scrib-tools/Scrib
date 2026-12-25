@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Old faces, new heads: decision sheet (2026-12-25)</title>
+<style>
+:root{--bg:#f5f3ee;--ink:#23211d;--mute:#6b665c;--line:#cfc9bc;--acc:#8a4b1f}
+@media(prefers-color-scheme:dark){:root{--bg:#171614;--ink:#e6e1d6;--mute:#a09a8c;--line:#3a3731;--acc:#d79a63}}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Georgia,serif}
+main{max-width:860px;margin:auto;padding:32px 20px 80px}
+h1{font-size:32px;line-height:1.2;margin:0 0 12px}h2{font-size:22px;margin:40px 0 8px}
+a{color:var(--acc)}.mute{color:var(--mute)}
+.rec{border-left:4px solid var(--acc);padding:4px 16px;margin:20px 0}
+button{font:inherit;font-size:15px;background:none;color:inherit;border:1px solid var(--line);padding:6px 12px;cursor:pointer}
+button[aria-pressed=true]{border-color:var(--acc);color:var(--acc)}button:focus-visible,input:focus-visible{outline:2px solid var(--acc)}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:16px;background:#12110f;color:#a69f8e;padding:16px;text-align:center;font-size:15px}
+.pair svg{width:100%;height:320px;display:block}
+label{display:flex;gap:12px;align-items:center;margin:14px 0}input[type=range]{flex:1;accent-color:var(--acc);min-width:0}
+table{border-collapse:collapse;width:100%;font-size:16px}td,th{text-align:left;vertical-align:top;border-top:1px solid var(--line);padding:8px 10px 8px 0}
+.wide{overflow-x:auto}ol li{margin:12px 0}
+</style></head><body><main>
+<h1>Old faces, new heads</h1>
+<p>Every named person in Morrowind has a head of a few hundred flat pieces with a face painted on it. A program can now find the realistic head that comes nearest to each one. This page asks how much of the old painting the new face should keep.</p>
+<div class="rec"><p><b>We recommend B: the new shape, the old colours, and the old marks.</b> Wrinkles, scars and war paint are half of what makes these faces known, and no head shape can hold them.</p></div>
+
+<h2>Try it</h2>
+<p class="mute">A drawing, not a result. No real head has been through the program yet.</p>
+<div class="tabs" id="modes"><button data-m="A">A: Shape and colours</button><button data-m="B">B: And the marks</button><button data-m="C">C: The whole painting</button></div>
+<div class="pair"><div><svg id="old" viewBox="0 0 200 240" role="img" aria-label="The old head"></svg>Old</div><div><svg id="new" viewBox="0 0 200 240" role="img" aria-label="The new head"></svg>New</div></div>
+<label>Features <input id="ex" type="range" min="0" max="2" step="0.05" value="1"> <span id="exv">as found</span></label>
+<p>The slider works with all three. At the left everybody is the average person, in the middle the face is as the program found it, at the right a long nose gets longer.</p>
+
+<h2>The three ways</h2>
+<div class="wide"><table>
+<tr><th></th><th>Looks like</th><th>Cost</th><th>Risk</th></tr>
+<tr><td><b>A. Shape and colours</b></td><td>A clean, realistic person with the old skin, brow, lip and eye colour.</td><td>Smallest. This much is needed for all three.</td><td>People of one race may look like cousins. A face known by its paint is lost.</td></tr>
+<tr><td><b>B. And the marks</b></td><td>The same, with wrinkles, scars, tattoos and stubble faintly laid over new skin.</td><td>Medium. The marks must be told apart from painted light and shadow.</td><td>Some shadows come along as dirt. The strength needs a limit.</td></tr>
+<tr><td><b>C. The whole painting</b></td><td>The old picture itself on the new head.</td><td>Medium.</td><td>High. Painted eyes and shadows sit on real ones, and the picture is coarse from close by.</td></tr>
+</table></div>
+
+<h2>How others do it</h2>
+<ul>
+<li><b>Google's head model</b> has no skin picture at all: <a href="https://github.com/google/GNM/blob/69a73d4e70c0daacdb2af9e71cc8e52260868781/gnm/shape/README_BODY.md">its description</a> speaks of shape, expression and pose. So any skin is ours to make, whichever way you pick.</li>
+<li><b>The University of Basel's open face project</b> lays a face model on a foreign head with <a href="https://github.com/unibas-gravis/basel-face-pipeline/blob/master/src/main/scala/registration/Registration.scala">marked points first, then the surface</a>. We do the same.</li>
+<li><b>Oblivion</b> limits how far a race's faces may go from the average: its race records hold <a href="https://github.com/OpenMW/openmw/blob/master/components/esm4/loadrace.hpp">two such limits</a>. Ours is one number too.</li>
+</ul>
+<p class="mute">We found no project that did this with old game heads, so nobody can say beforehand how alike they get.</p>
+
+<h2>What it cannot do</h2>
+<p>The model learned from adult humans. Elf ears, orc tusks and the heads of Khajiit and Argonians are separate work. The program says when a head lies outside of what it knows.</p>
+
+<h2>Questions</h2>
+<ol>
+<li>A, B or C?</li>
+<li>When a face and its realistic version disagree, should it be more like the old one (stronger features) or more like a real person?</li>
+</ol>
+</main><script>
+const N='http://www.w3.org/2000/svg',$=i=>document.getElementById(i);let mode='B';
+function put(s,t,a){const e=document.createElementNS(N,t);for(const k in a)e.setAttribute(k,a[k]);s.append(e)}
+function old(){const s=$('old');s.replaceChildren();
+put(s,'polygon',{points:'100,20 145,38 158,95 150,150 122,205 78,205 50,150 42,95 55,38',fill:'#b98a63'});
+put(s,'polygon',{points:'150,150 122,205 100,205 112,130 158,95',fill:'#9c714f'});
+put(s,'polygon',{points:'93,80 107,80 120,142 80,142',fill:'#a87a56'});
+for(const x of[72,128]){put(s,'polygon',{points:`${x-16},92 ${x},84 ${x+16},92 ${x},98`,fill:'#e7ddcb'});put(s,'circle',{cx:x,cy:91,r:5,fill:'#3c5a4a'});put(s,'polygon',{points:`${x-19},80 ${x+19},76 ${x+18},70 ${x-17},72`,fill:'#3a2a1c'})}
+put(s,'polygon',{points:'78,166 100,161 122,166 100,175',fill:'#8a4b3c'});marks(s,.9)}
+function marks(s,o){for(const d of['M62 60 L138 58','M66 52 L134 50','M76 146 L66 168','M124 146 L134 168'])put(s,'path',{d,stroke:'#6a4630','stroke-width':2.5,fill:'none',opacity:o});
+put(s,'path',{d:'M132 100 L140 140',stroke:'#7d2f2a','stroke-width':4,opacity:o})}
+function fresh(){const k=+$('ex').value,s=$('new');s.replaceChildren();const j=30+12*(1-k),n=130+12*k,w=16+4*k;
+put(s,'path',{d:`M100 20 C150 20 160 65 156 105 C154 150 ${100+j+8} 200 100 207 C${100-j-8} 200 46 150 44 105 C40 65 50 20 100 20Z`,fill:'#bd906b'});
+put(s,'path',{d:`M96 84 C94 110 ${100-w} ${n-10} ${100-w} ${n} Q100 ${n+12} ${100+w} ${n} C${100+w} ${n-10} 106 110 104 84Z`,fill:'#ae8059'});
+for(const x of[72,128]){put(s,'path',{d:`M${x-16} 92 Q${x} 80 ${x+16} 92 Q${x} 101 ${x-16} 92Z`,fill:'#ece6da'});put(s,'circle',{cx:x,cy:91,r:6,fill:'#3c5a4a'});put(s,'circle',{cx:x,cy:91,r:2.6,fill:'#111'});put(s,'path',{d:`M${x-19} ${78} Q${x} ${70-3*k} ${x+19} 77`,stroke:'#3a2a1c','stroke-width':4+2*k,fill:'none'})}
+put(s,'path',{d:'M78 167 Q100 157 122 167 Q100 181 78 167Z',fill:'#96584a'});
+if(mode=='B')marks(s,.35);if(mode=='C'){marks(s,.9);put(s,'polygon',{points:'150,150 122,205 100,205 112,130 156,95',fill:'#7d5538',opacity:.45})}
+$('exv').textContent=k==1?'as found':k<1?'nearer to the average':'stronger'}
+function pick(m){mode=m;document.querySelectorAll('#modes button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m==m));fresh()}
+document.querySelectorAll('#modes button').forEach(b=>b.onclick=()=>pick(b.dataset.m));$('ex').oninput=fresh;old();pick('B');
+</script></body></html>

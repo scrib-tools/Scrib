@@ -31,10 +31,11 @@ use tes3::esp::{AiPackage, AiTravelPackage, AiWanderPackage};
 
 use super::drive_tests::{SPEED, app_with, home, nav_ws, spawn_wanderer};
 use super::{ActorSpace, Walker};
-use crate::directive_drive::{DirectiveDrive, TRAVEL_END_TOLERANCE_M, TravelSettings, drive_directives};
+use crate::directive_drive::{DirectiveDrive, TravelSettings};
+use sf_people_bevy::directive_drive::{TRAVEL_END_TOLERANCE_M, drive_directives};
 use crate::directives::AiPackageExtras;
 use crate::greeting::GreetSystems;
-use crate::performer::HostSystems;
+use sf_people_bevy::performer::HostSystems;
 use crate::reaction::Reaction;
 use crate::script_ai::{AiRuns, ScriptAiPush};
 
@@ -110,7 +111,7 @@ fn a_go_to_walks_to_its_point_finishes_then_the_wander_resumes_around_it() {
             break;
         }
         assert_eq!(stack(&app, 1).status(go_to), DirectiveStatus::Serving);
-        assert!(world.get::<crate::performer::WalkerBody>(e).unwrap().moved(), "tick {tick}: the go_to does not own the actor");
+        assert!(world.get::<sf_people_bevy::performer::WalkerBody>(e).unwrap().moved(), "tick {tick}: the go_to does not own the actor");
         let walker = world.get::<Walker>(e).unwrap();
         assert_eq!(walker.driver.arrival_count(), 0, "tick {tick}: the wander ran during the go_to");
     }
@@ -121,7 +122,7 @@ fn a_go_to_walks_to_its_point_finishes_then_the_wander_resumes_around_it() {
     assert_eq!(s.len(), 1, "the finished go_to left the stack");
     assert_eq!(s.status(stay), DirectiveStatus::Serving, "the wander is the next top");
     let drive = app.world().get::<DirectiveDrive>(e).unwrap();
-    assert!(!app.world().get::<crate::performer::WalkerBody>(e).unwrap().moved());
+    assert!(!app.world().get::<sf_people_bevy::performer::WalkerBody>(e).unwrap().moved());
     assert_eq!((drive.stats.goto_started, drive.stats.goto_finished, drive.stats.goto_failed_walks), (1, 1, 0));
 
     // The wander's home is where it first served: the arrival point.
@@ -155,7 +156,7 @@ fn a_record_wander_alone_runs_unchanged() {
     for tick in 0..(60 * HZ) {
         app.update();
         let world = app.world();
-        assert!(!world.get::<crate::performer::WalkerBody>(e).unwrap().moved(), "tick {tick}: the wander was paused");
+        assert!(!world.get::<sf_people_bevy::performer::WalkerBody>(e).unwrap().moved(), "tick {tick}: the wander was paused");
         farthest = farthest.max(planar(world.get::<Mover>(e).unwrap().loco.position, home()));
     }
     assert_eq!(stack(&app, 1).status(ids[0]), DirectiveStatus::Serving);
@@ -402,7 +403,7 @@ fn an_investigation_walks_to_its_place_and_stands_there() {
     assert_eq!(stack(&app, 1).status(look), DirectiveStatus::Serving, "arriving does not finish an investigation");
     let drive = app.world().get::<DirectiveDrive>(e).unwrap();
     assert_eq!((drive.stats.goto_started, drive.stats.goto_finished), (1, 0));
-    assert!(app.world().get::<crate::performer::WalkerBody>(e).unwrap().moved(), "the investigation owns the actor");
+    assert!(app.world().get::<sf_people_bevy::performer::WalkerBody>(e).unwrap().moved(), "the investigation owns the actor");
     assert_eq!(app.world().get::<Walker>(e).unwrap().driver.arrival_count(), 0, "the wander stayed paused");
 }
 
@@ -489,7 +490,7 @@ pub(super) fn count_body_writes<A, B, C>(app: &mut App, from: impl IntoSystemSet
         FixedUpdate,
         (
             (|now: SystemChangeTick, mut seen: ResMut<BodyWrites>| seen.before = now.this_run()).after(from).before(system),
-            (|now: SystemChangeTick, bodies: Query<Ref<crate::performer::WalkerBody>>, mut seen: ResMut<BodyWrites>| {
+            (|now: SystemChangeTick, bodies: Query<Ref<sf_people_bevy::performer::WalkerBody>>, mut seen: ResMut<BodyWrites>| {
                 let written = bodies.iter().filter(|b| b.last_changed().is_newer_than(seen.before, now.this_run())).count();
                 seen.writes += written;
             })
@@ -507,7 +508,7 @@ pub(super) fn body_writes(app: &App) -> usize {
 /// while what its directive asks of it stays, neither the stander's nor a wanderer's.
 #[test]
 fn who_stands_at_an_investigation_asks_and_writes_nothing() {
-    let mut app = app_with(|app| count_body_writes(app, GreetSystems::Apply, drive_directives, HostSystems::Activity));
+    let mut app = app_with(|app| count_body_writes(app, GreetSystems::Apply, drive_directives::<crate::directive_drive::MwRoutines>, HostSystems::Activity));
     let asked = |app: &App, e| app.world().get::<DirectiveDrive>(e).unwrap().stats.navmesh_asked;
     let (wanderer, _) = spawn(&mut app, 2, vec![]);
     let (e, _) = spawn(&mut app, 1, vec![DirectiveKind::Investigate(Location::new(nav_ws(), home().offset(TRAVEL)))]);
@@ -629,4 +630,45 @@ fn people_behind_the_first_at_a_tile_being_built_wait_too() {
 
     let (.., failed) = people_at_a_tile_being_built(0.0);
     assert!(!failed.is_empty(), "the setting changes nothing");
+}
+
+/// The tile under somebody who stands where its investigation led goes and comes back: it asks each time, stops being
+/// served without a floor, and is served again on the new one.
+#[test]
+fn a_tile_that_goes_and_comes_back_under_a_stander_is_asked_for() {
+    use sf_nav::{AgentClass, BuildConfig, LinkRules, TileInput};
+
+    let mut app = app_with(|_| {});
+    let (e, _) = spawn(&mut app, 1, vec![DirectiveKind::Investigate(Location::new(nav_ws(), home().offset(TRAVEL)))]);
+    for _ in 0..(20 * HZ) {
+        app.update();
+    }
+    let asked = |app: &App| app.world().get::<DirectiveDrive>(e).unwrap().stats.navmesh_asked;
+    let walks = |app: &App| app.world().get::<sf_people_bevy::performer::WalkerBody>(e).unwrap().asked(sf_people_bevy::performer::Part::Walk).is_some();
+    let before = asked(&app);
+    app.update();
+    assert_eq!((asked(&app), walks(&app)), (before, true), "it stands");
+
+    let meshes = &mut app.world_mut().resource_mut::<NavMeshes>().0;
+    let key = meshes.tile_summaries()[0].key.clone();
+    assert!(meshes.remove_tile(&key));
+    app.update();
+    assert_eq!((asked(&app), walks(&app)), (before + 1, false), "the floor is gone");
+
+    let class = AgentClass { id: key.class, radius: 0.3, height: 1.8, max_climb: 0.5, max_slope_deg: 45.0, can_swim: false, links: LinkRules::NONE };
+    let floor = TileInput {
+        tile_x: key.x,
+        tile_z: key.z,
+        verts: vec![Vec3::ZERO, Vec3::Z * 40.0, Vec3::new(40.0, 0.0, 40.0), Vec3::X * 40.0],
+        tris: vec![[0, 1, 2], [0, 2, 3]],
+        tri_areas: vec![mw_bake::nav::GROUND; 2],
+        volumes: Vec::new(),
+    };
+    let meshes = &mut app.world_mut().resource_mut::<NavMeshes>().0;
+    let cfg = BuildConfig { class, cell_size: 1.0, cell_height: 0.1, tile_cells: 40, detail_spacing: 6.0, detail_error: 0.1 };
+    let blob = meshes.build_tile(&floor, &cfg, &mw_bake::nav::areas()).unwrap();
+    meshes.add_tile(key, &blob).unwrap();
+    let gone = asked(&app);
+    app.update();
+    assert_eq!((asked(&app), walks(&app)), (gone + 1, true), "the floor is back");
 }

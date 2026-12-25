@@ -36,9 +36,9 @@ pub mod warmup;
 
 pub use codec::CodecError;
 pub use index::{
-    Aabb, CellDirectory, CellSummary, IndexCell, IndexPage, IndexParams, IndexStats, IndexedPlacement, ModelInfo,
-    PLACEMENT_BYTES, PageSummary, WorldIndex, build_directory, build_index, build_pages, bucket_by_page,
-    placement_bounds,
+    Aabb, CellDirectory, CellSummary, GroundCell, IndexCell, IndexPage, IndexParams, IndexStats, IndexedPlacement, ModelInfo,
+    PLACEMENT_BYTES, PageSummary, WorldIndex, build_directory, build_index, build_pages, build_pages_over,
+    bucket_by_page, ground_cells, placement_bounds,
 };
 pub use overlay::{Delta, PlacementOverlay, ResetClass};
 pub use reset::{PlaceKind, ResetRules};
@@ -49,7 +49,8 @@ pub use products::{ProductConfig, ProductCounts, ProductEvents, ProductGrid, Pro
 pub use rings::{Level, RingConfig, RingRadii};
 pub use scheduler::{
     Anchor, AnchorId, AnchorRole, Budgets, Cancelled, CellChange, Request, RequestId, RequestKind, Scheduler,
-    SchedulerConfig, Stage, StageReport, StageStep, TickInput, TickReport, WorldspaceState, STREAM_PENDING_SPAWNS, STREAM_SCENE_LOAD_MS, STREAM_SELECT_MOVE_M,
+    SchedulerConfig, Stage, StageReport, StageStep, TickInput, TickReport, WorldspaceState, STREAM_ARRIVALS_MIB, STREAM_ARRIVALS_PACED, STREAM_PENDING_SPAWNS,
+    STREAM_REVEAL_BATCHES, STREAM_REVEAL_SPREAD, STREAM_SCENE_LOAD_MS, STREAM_SELECT_MOVE_M,
     STREAM_SELECT_TURN_DEG,
 };
 pub use select_gate::{GateQuanta, GateSource, SELECT_GATE, SelectGate, TUNABLES};

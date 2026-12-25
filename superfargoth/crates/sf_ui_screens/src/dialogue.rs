@@ -9,15 +9,14 @@
 //! - the scrollback: one entry per `Entry` (topic heading, then one `Text` with a `TextSpan`
 //!   per run; link spans are clickable and hoverable through span picking), the player's
 //!   echoed choices and journal notices;
-//! - at the right what one can say: the host's action buttons as a line of words (`disabled`, `submenu` and
+//! - what one can say: the host's action buttons as a line of words (`disabled`, `submenu` and
 //!   `selected` classes), under it the choices and rule options, numbered (keys 1-9 pick them), the topic list
 //!   (sorted rows, `new` and `disabled` classes) and Goodbye. An open submenu takes the place of the lists. What
 //!   cannot be said now is not there;
 //! - beside the speaker's name, how much they like the player ([`DialogueView::standing`]): a bar and its number,
 //!   only to look at; nothing, and no gap, without one.
 //!
-//! The screen fills the window; its ground is dark behind the words (left) and the answers (right) and clear in the
-//! middle, where the person stands (`superfargoth/docs/specs/ui-style.md`).
+//! Where these stand is a record: `talk_layout.rs` puts them into the boxes of the layout in use.
 //!
 //! Focus is the view's: up/down move in a region, left and right along the buttons, left from there or from the list
 //! enters the text's link cursor, right returns to the list. The focused link gets a background (spans have no focus of
@@ -25,7 +24,7 @@
 
 use std::collections::HashMap;
 
-use bevy_color::{Alpha, Color};
+use bevy_color::Color;
 use bevy_ecs::prelude::*;
 use bevy_input::ButtonInput;
 use bevy_input::keyboard::KeyCode;
@@ -42,6 +41,7 @@ use sf_rpg_ui::{
     ActionId, DialogueAction, DialogueFocus, DialogueMode, DialogueNav, DialogueRequest, DialogueView, Entry,
     EntryId, EntryKind, LinkState, Standing, fill, interjection_line,
 };
+use sf_ui::talk_layout::TalkPart;
 use sf_ui_bevy::{
     ScreenStackRes, UiAction, UiActionEvent, UiHandlesBack, UiNavEvent, UiOwnsFocus, UiScreenRoot,
 };
@@ -49,7 +49,7 @@ use sf_ui_bevy::{
 use crate::keyed::KeyedChildren;
 use crate::labels::ScreenLabels;
 use crate::legend::{LegendLabels, Words, words};
-use crate::kit::{GAP, SMALL, full_screen, row, tab, tabs};
+use crate::kit::{GAP, KEYS_ROOM, SMALL, full_screen, row, tab, tabs};
 use crate::widgets::{
     ScreenColors, StatBar, breaks_words, classes, label, label_in, line, part, part_as, part_with, relabel, role,
     set_disabled, show, spawn_bar_in, text_px,
@@ -85,6 +85,10 @@ pub struct DialogueTarget(pub DialogueFocus);
 #[derive(Component, Debug)]
 pub struct DialogueParts {
     speaker: Entity,
+    /// What the layout's boxes stand in.
+    body: Entity,
+    /// The name and the standing.
+    head: Entity,
     standing: StandingParts,
     log: Entity,
     entries: KeyedChildren<EntryId>,
@@ -185,6 +189,20 @@ impl DialogueParts {
         self.log
     }
 
+    pub(crate) fn body(&self) -> Entity {
+        self.body
+    }
+
+    /// What a layout puts into a box for `part`.
+    pub fn placed(&self, part: TalkPart) -> Entity {
+        match part {
+            TalkPart::Name => self.head,
+            TalkPart::Words => self.log,
+            TalkPart::Answers => self.said,
+            TalkPart::Goodbye => self.goodbye,
+        }
+    }
+
     /// The part a focus shows on (`None` for a link: spans take no focus).
     fn focus_entity(&self, focus: &DialogueFocus) -> Option<Entity> {
         match focus {
@@ -267,19 +285,6 @@ fn stacked(gap: f32) -> Node {
     Node { flex_direction: FlexDirection::Column, row_gap: text_px(gap), ..Node::default() }
 }
 
-/// The width of the words and of what one can say, percent of the body; between them the person one talks to stays in sight.
-const SHARES: [f32; 2] = [38.0, 36.0]; // tunables: const (layout)
-/// Where the ground ends at the left, is gone, begins again and is whole at the right, percent of the window. A theme draws its own.
-const CLEAR: [f32; 4] = [41.0, 47.0, 53.0, 59.0]; // tunables: const (layout, fits `SHARES`)
-
-/// The ground: dark behind both columns, nothing in the middle.
-fn ground(color: Color) -> BackgroundGradient {
-    let none = color.with_alpha(0.0);
-    let stops = [(color, CLEAR[0]), (none, CLEAR[1]), (none, CLEAR[2]), (color, CLEAR[3])];
-    let stops = stops.into_iter().map(|(color, at)| ColorStop::new(color, Val::Percent(at))).collect();
-    LinearGradient::new(LinearGradient::TO_RIGHT, stops).into()
-}
-
 pub(crate) fn spawn_dialogue(
     mut commands: Commands,
     colors: Res<ScreenColors>,
@@ -288,27 +293,19 @@ pub(crate) fn spawn_dialogue(
 ) {
     for (root, screen) in &roots {
         let frame = full_screen(&mut commands, root, "sf-dialogue", screen.view.speaker(), &colors);
-        commands.entity(root).remove::<BackgroundColor>().insert(ground(colors.scrim));
-        // The name stands over the words, not over the person, and takes no height from the answers.
-        let main = Node { width: Val::Percent(SHARES[0]), min_height: Val::Px(0.0), ..stacked(GAP[2]) };
-        let main = commands.spawn((part("sf-dialogue-main"), main, ChildOf(frame.body))).id();
+        // The person stands behind it, so the screen has no ground of its own: the boxes of the layout do (`talk_layout.rs`), over
+        // all the screen but the line of keys. Until they are there the parts wait in the body.
+        commands.entity(root).remove::<BackgroundColor>();
+        let body = Node { position_type: PositionType::Absolute, left: Val::Px(0.0), right: Val::Px(0.0), top: Val::Px(0.0), bottom: text_px(KEYS_ROOM), ..Node::default() };
+        commands.entity(frame.body).insert(body);
         let head = Node { flex_shrink: 0.0, flex_wrap: FlexWrap::Wrap, align_items: AlignItems::Center, column_gap: text_px(GAP[2]), ..Node::default() };
-        commands.entity(frame.head).insert((head, ChildOf(main)));
+        commands.entity(frame.head).insert((head, ChildOf(frame.body)));
         let standing = spawn_standing(&mut commands, frame.head, &colors);
-        commands.entity(frame.body).insert(Node {
-            flex_grow: 1.0,
-            flex_basis: Val::Px(0.0),
-            min_height: Val::Px(0.0),
-            justify_content: JustifyContent::SpaceBetween,
-            ..Node::default()
-        });
         let log = Node { row_gap: text_px(GAP[2]), ..scrolled() };
-        let log = commands.spawn((part("sf-dialogue-log"), log, ScrollArea, ChildOf(main))).id();
-        let side = Node { width: Val::Percent(SHARES[1]), min_height: Val::Px(0.0), ..stacked(GAP[2]) };
-        let side = commands.spawn((part("sf-dialogue-side"), side, ChildOf(frame.body))).id();
+        let log = commands.spawn((part("sf-dialogue-log"), log, ScrollArea, ChildOf(frame.body))).id();
         // All but Goodbye scrolls together, so large words leave the topics their room.
         let list = Node { row_gap: text_px(GAP[2]), ..scrolled() };
-        let said = commands.spawn((part("sf-dialogue-list"), list, ScrollArea, ScrollPosition::default(), ChildOf(side))).id();
+        let said = commands.spawn((part("sf-dialogue-list"), list, ScrollArea, ScrollPosition::default(), ChildOf(frame.body))).id();
         // The buttons: a line of words over what one can say, as the pages of a screen.
         let actions = tabs(&mut commands, said, "sf-dialogue-actions");
         commands.entity(actions).entry::<Node>().and_modify(|mut node| {
@@ -322,10 +319,12 @@ pub(crate) fn spawn_dialogue(
         let choices = group(&mut commands, "sf-dialogue-choices");
         let options = group(&mut commands, "sf-dialogue-options");
         let topics = group(&mut commands, "sf-dialogue-topics");
-        let goodbye = row(&mut commands, side, "sf-dialogue-goodbye", labels.goodbye.clone(), "", &colors).button;
+        let goodbye = row(&mut commands, frame.body, "sf-dialogue-goodbye", labels.goodbye.clone(), "", &colors).button;
         commands.entity(goodbye).insert(DialogueTarget(DialogueFocus::Goodbye));
         commands.entity(root).insert(DialogueParts {
             speaker: frame.title,
+            body: frame.body,
+            head: frame.head,
             standing,
             log,
             entries: KeyedChildren::new(log),

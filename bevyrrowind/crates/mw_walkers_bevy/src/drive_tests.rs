@@ -280,7 +280,7 @@ fn a_standing_walker_asks_the_navmesh_once() {
             still += 1;
         } else if let Some(last) = spot.replace(stood) {
             assert_eq!(asked(&app), before + 1);
-            assert!(last.delta_f32(stood).length() > crate::mesh_memo::SAME_PLACE_M, "tick {tick}: asked twice from one spot");
+            assert!(last.delta_f32(stood).length() > sf_people_bevy::mesh_memo::SAME_PLACE_M, "tick {tick}: asked twice from one spot");
         }
     }
     assert!(still > 1000 && asked(&app) > 100, "{still} ticks asked nothing, {} asked", asked(&app));
@@ -289,6 +289,56 @@ fn a_standing_walker_asks_the_navmesh_once() {
     app.update();
     assert_eq!(asked(&app), before + 1, "the tiles changed");
     assert_eq!(app.world().get::<Walker>(e).unwrap().on_navmesh, Some(true));
+}
+
+/// Who stands out an idle takes no step of the planner, on the navmesh or off it: its idle's clock runs down, and at its end
+/// the planner chooses again. A mesh that changes under it is still asked, and its trace still gets an entry a tick.
+#[test]
+fn who_stands_out_an_idle_steps_no_planner() {
+    use sf_ai::OperatorStatus;
+    use sf_ai_bevy::{AiActor, AiExecTick, AiTraces};
+
+    let mut app = app();
+    let homes = [home(), home().offset(Vec3::new(200.0, 0.0, 200.0))];
+    let on_mesh = spawn_wanderer(&mut app, &nav_ws(), homes[0], 1, 11);
+    let off_mesh = spawn_wanderer(&mut app, &WorldspaceId::new("no_navmesh"), homes[1], 2, 12);
+    app.world_mut().entity_mut(on_mesh).insert(AiActor(ActorKey(1)));
+    for e in [on_mesh, off_mesh] {
+        let mut walker = app.world_mut().get_mut::<Walker>(e).unwrap();
+        let planner = &mut walker.driver.planner;
+        (planner.wander.distance, planner.wander.idle_chances) = (0.0, [100; 8]);
+        (planner.idle_mult, planner.idle_seconds) = (1.0, [10.0; 8]);
+    }
+    let steps = |app: &App| [on_mesh, off_mesh].map(|e| app.world().get::<Walker>(e).unwrap().driver.planner_steps());
+    let mode = |app: &App, e| app.world().get::<Walker>(e).unwrap().on_navmesh;
+    for _ in 0..120 {
+        app.update();
+    }
+    assert_eq!([mode(&app, on_mesh), mode(&app, off_mesh)], [Some(true), Some(false)]);
+    let before = steps(&app);
+    assert!(before.iter().all(|s| *s > 0), "each chose its idle: {before:?}");
+    for tick in 0..100 {
+        // Whatever the last tick left, a standing body has no goal and no speed.
+        app.world_mut().resource_mut::<NavMeshes>().set_changed();
+        let asked = app.world().resource::<WanderModes>().navmesh_asked;
+        app.update();
+        assert_eq!(app.world().resource::<WanderModes>().navmesh_asked, asked + 2, "tick {tick}: the tiles changed, both ask");
+        let trace = app.world().resource::<AiTraces>().get(ActorKey(1)).unwrap().last().unwrap();
+        assert_eq!(trace.tick, app.world().resource::<AiExecTick>().0, "tick {tick}: traced");
+        assert!(trace.operator.is_some_and(|o| o.status == OperatorStatus::Running) && trace.plan.steps.len() == 1, "tick {tick}");
+        for e in [on_mesh, off_mesh] {
+            let e = app.world().entity(e);
+            assert!(e.get::<NavCorridor>().unwrap().goal.is_none() && e.get::<Avoider>().unwrap().travel == Vec3::ZERO);
+            assert_eq!(e.get::<MoveIntent>().unwrap().0.desired_velocity, Vec3::ZERO, "tick {tick}");
+        }
+    }
+    assert_eq!(steps(&app), before, "steps of the planner in a hundred ticks of an idle");
+
+    for _ in 0..(12 * 60) {
+        app.update();
+    }
+    let after = steps(&app);
+    assert!(after[0] > before[0] && after[1] > before[1], "the idles ended: {before:?} {after:?}");
 }
 
 /// What waits for a cause runs for one, not every tick: a hundred ticks with two people about and nothing asked of them.
@@ -301,8 +351,8 @@ fn what_waits_for_a_cause_does_not_run() {
         IntoSystem::into_system(system).system_type()
     }
     let waits = [
-        ("errand::start_errands", id(crate::errand::start_errands)),
-        ("errand::drive_errands", id(crate::errand::drive_errands)),
+        ("errand::start_errands", id(sf_people_bevy::errand::start_errands)),
+        ("errand::drive_errands", id(sf_people_bevy::errand::drive_errands::<Walker, crate::reaction::Reaction>)),
         ("script_ai::apply_script_pushes", id(crate::script_ai::apply_script_pushes)),
         ("script_ai::clear_dead_runs", id(crate::script_ai::clear_dead_runs)),
         ("link_cross::cross_bodies", id(crate::link_cross::cross_bodies)),

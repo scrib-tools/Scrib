@@ -14,11 +14,13 @@ pub mod shadow_tunables;
 pub mod swim;
 pub mod terrain_blend;
 pub mod terrain_shading;
+mod wading;
 pub mod water;
 pub mod water_fx;
 pub mod water_network;
 pub mod weather;
 pub mod weather_reload;
+pub mod world_climates;
 pub mod worldgen_water;
 #[cfg(test)]
 mod counts;

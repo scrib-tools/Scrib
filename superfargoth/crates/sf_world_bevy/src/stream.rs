@@ -134,6 +134,11 @@ pub struct StreamingConfig {
     /// Placements [`Streaming::spawn_when_ready`] spawns a frame once their models are in
     /// (`stream.pending_spawns_per_frame`, [`sf_world::STREAM_PENDING_SPAWNS`]; at least one).
     pub pending_spawns_per_frame: usize,
+    /// Show a revealed near cell's batches over several frames (`stream.reveal.spread`, whose value
+    /// replaces this one on the first frame); off: all at once.
+    pub reveal_spread: bool,
+    /// Batches shown a frame with [`Self::reveal_spread`] (`stream.reveal.batches_per_frame`, likewise; at least one).
+    pub reveal_batches_per_frame: usize,
 }
 
 impl Default for StreamingConfig {
@@ -155,6 +160,8 @@ impl Default for StreamingConfig {
             pipeline_compile_threads: None,
             lod_live_budget: sf_world::lod_screen::LOD_LIVE_BUDGET.default_value() as usize,
             pending_spawns_per_frame: sf_world::STREAM_PENDING_SPAWNS.default_value() as usize,
+            reveal_spread: sf_world::STREAM_REVEAL_SPREAD.default_value(),
+            reveal_batches_per_frame: sf_world::STREAM_REVEAL_BATCHES.default_value() as usize,
         }
     }
 }
@@ -526,6 +533,8 @@ struct Runtime {
     promote_cursor: MessageCursor<PromoteToEntity>,
     /// Accepted promotions waiting for their model.
     promotions: Vec<PendingPromotion>,
+    /// Batches of revealed near cells still hidden, in reveal order ([`StreamingConfig::reveal_batches_per_frame`]).
+    to_show: VecDeque<Entity>,
 }
 
 /// What a [`Streaming::rehome`] hands back (`AI10c3b1`): the caller finishes the move on its own
@@ -645,6 +654,7 @@ impl Streaming {
                 pinned: Vec::new(),
                 promote_cursor: MessageCursor::default(),
                 promotions: Vec::new(),
+                to_show: VecDeque::new(),
             },
             fetches: HashMap::new(),
             directories: HashMap::new(),
@@ -696,6 +706,21 @@ impl Streaming {
         self.rt.config.lod_live_budget = chains.max(1);
     }
 
+    /// Near cells shown over several frames, or at once (`stream.reveal.spread` live).
+    pub fn set_reveal_spread(&mut self, on: bool) {
+        self.rt.config.reveal_spread = on;
+    }
+
+    /// Batches of a revealed near cell shown per frame (`stream.reveal.batches_per_frame` live).
+    pub fn set_reveal_batches_per_frame(&mut self, batches: usize) {
+        self.rt.config.reveal_batches_per_frame = batches.max(1);
+    }
+
+    /// Batches of revealed cells still waiting to be shown.
+    pub fn batches_to_show(&self) -> usize {
+        self.rt.to_show.len()
+    }
+
     /// Queued spawns placed per frame (`stream.pending_spawns_per_frame` live).
     pub fn set_pending_spawns_per_frame(&mut self, spawns: usize) {
         self.rt.config.pending_spawns_per_frame = spawns.max(1);
@@ -736,12 +761,12 @@ impl Streaming {
     /// Nothing pending: the scheduler is settled ([`Scheduler::settled`]: no request, no reload, no
     /// cell between two levels of a climb) and no directory is loading.
     pub fn is_idle(&self) -> bool {
-        self.scheduler.settled() && self.directories.is_empty()
+        self.scheduler.settled() && self.directories.is_empty() && self.rt.to_show.is_empty()
     }
 
     /// How many of each kind of thing the runtime holds, by name: a long test's check that none of them grows
     /// (`sf_diag_bevy::Levels`).
-    pub fn held(&self) -> [(&'static str, usize); 15] {
+    pub fn held(&self) -> [(&'static str, usize); 16] {
         [
             ("fetches", self.fetches.len()),
             ("directories loading", self.directories.len()),
@@ -758,6 +783,7 @@ impl Streaming {
             ("cells reloading", self.rt.reloading.len()),
             ("models pinned", self.rt.pinned.len()),
             ("promotions", self.rt.promotions.len()),
+            ("batches to show", self.rt.to_show.len()),
         ]
     }
 
@@ -1089,6 +1115,22 @@ impl Streaming {
         true
     }
 
+    /// The placements of the resident `cell` of `ws` that its static scene draws and nobody asked to become an entity or hid: what
+    /// a [`PromoteToEntity`] would take. Empty until the cell is at [`Level::Near`].
+    pub fn covered(&self, ws: &WorldspaceId, cell: IVec3) -> impl Iterator<Item = &IndexedPlacement> {
+        self.rt
+            .cells
+            .get(&(ws.clone(), cell))
+            .and_then(|c| c.groups.get(&Level::Near))
+            .into_iter()
+            .flat_map(|g| g.placements.iter().filter(|p| g.covered.contains(&p.placement.id) && !g.promoted.contains(&p.placement.id)))
+    }
+
+    /// The resident cells a static scene draws part of ([`Self::covered`]).
+    pub fn covered_cells(&self) -> impl Iterator<Item = (&WorldspaceId, IVec3)> {
+        self.rt.cells.iter().filter(|(_, c)| c.groups.get(&Level::Near).is_some_and(|g| !g.covered.is_empty())).map(|((ws, cell), _)| (ws, *cell))
+    }
+
     /// What the driver does with `p` this frame.
     fn pending_step(&self, world: &World, p: &PendingSpawn, spawners: &PlacementSpawners) -> PendingStep {
         let resident = self.rt.cells.get(&(p.worldspace.clone(), p.cell));
@@ -1311,6 +1353,7 @@ impl Streaming {
             for stage in [Stage::Despawn, Stage::Deactivate, Stage::Spawn, Stage::Upload, Stage::Activate] {
                 self.run_stage(world, stage, spawners, counters);
             }
+            self.rt.show_batches(world, self.scheduler.in_burst(), counters);
             self.drain_pending(world, spawners);
         }
         self.release_unloaded(world);
@@ -2317,6 +2360,12 @@ impl Runtime {
         if let Ok(mut e) = world.get_entity_mut(group) {
             e.insert(Visibility::Inherited);
         }
+        if self.config.reveal_spread
+            && request.to == Level::Near
+            && !self.reloading.contains(&(request.worldspace.clone(), request.cell))
+        {
+            self.hold_batches(world, group);
+        }
         let cell = self.cells.get_mut(&(request.worldspace.clone(), request.cell)).expect("spawned above");
         // One shown between the fetch and the scene's answer is drawn there.
         let mut missing = std::mem::take(&mut work.hidden);
@@ -2342,6 +2391,38 @@ impl Runtime {
             },
         );
         true
+    }
+
+    /// Hides the batches of a group just revealed and queues them for [`Self::show_batches`]. They were under a
+    /// hidden group until now, so nothing on screen changes.
+    fn hold_batches(&mut self, world: &mut World, group: Entity) {
+        let batches: Vec<Entity> = world.get::<Children>(group).map(|c| c.iter().collect()).unwrap_or_default();
+        for batch in batches {
+            if let Some(mut v) = world.get_mut::<Visibility>(batch)
+                && *v == Visibility::Inherited
+            {
+                *v = Visibility::Hidden;
+                self.to_show.push_back(batch);
+            }
+        }
+    }
+
+    /// Shows this frame's share of the held batches; all of them behind a cover or once the spread is off.
+    fn show_batches(&mut self, world: &mut World, burst: bool, counters: Option<&Counters>) {
+        let mut left = if self.config.reveal_spread && !burst { self.config.reveal_batches_per_frame.max(1) } else { usize::MAX };
+        while left > 0
+            && let Some(batch) = self.to_show.pop_front()
+        {
+            // Gone with its cell meanwhile: costs nothing.
+            if let Some(mut v) = world.get_mut::<Visibility>(batch) {
+                *v = Visibility::Inherited;
+                left -= 1;
+            }
+        }
+        if let Some(c) = counters {
+            #[allow(clippy::cast_precision_loss)]
+            c.set_named("stream/reveal/held_batches", unit::COUNT, self.to_show.len() as f64);
+        }
     }
 
     /// An activation lists what its cell holds but spawns nothing: one without an entity ([`Group::missing`]) would be

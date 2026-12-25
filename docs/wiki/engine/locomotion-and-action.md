@@ -47,8 +47,9 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   `foot_probes`).
 - **Arrivals** (door, trip, load, first spawn): `mw_player_bevy/src/lib.rs` `await_ground` holds the body until the collision is in, then puts it on
   the ground. Nothing below at all: the nearest ground in sight within 32 m (`near_ground`), else once back to where the player last stood
-  (`ArrivalSpot`), else any ground near (BG-33). Falls into the void come back through the same path (`guard_fall`).
-  Both guards run before the fade's cut (`add_ground_guards`), and the body stays held while a travel is still queued
+  (`ArrivalSpot`), else any ground near (BG-33). Falls into an interior's void come back through the same path (`guard_fall`), falls
+  below the kill height too (`return_fallen`; seen by the engine, `sf_physics_bevy/src/fallen.rs` `report_fallen`).
+  All of them run before the fade's cut (`add_ground_guards`), and the body stays held while a travel is still queued
   (`FadeTransition::travel_ahead`). Collision still loading is waited for up to 30 s before it counts as no ground.
 - **Player feel**: `bevyrrowind/crates/mw_player_bevy/src/feel.rs:15-33` (accel half-life 0.07 s, brake 0.05 s,
   turn 720/1080/480/540 deg/s walk/run/sprint/sneak, gravity 18). `avatar.rs:213-289` feeds the graph (parameters,
@@ -81,11 +82,16 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   `fp_feel::foot_plants` (after `Apply`), then `CameraSystems::Rig` `update_rig` (layers added to the eye, then the wall probe,
   roll into the rotation). Spec `superfargoth/docs/specs/first-person-eye.md`; look level `level-first-person` (FP-4).
 - **Projectiles** (C8a): core `sf_combat/src/projectile.rs` (one swept segment a tick, one end per launch token; a world hit tells
-  its surface and whether that can move, the record's `impact` says what is left of it there: vanish, break, drop, stick, not yet acted on), shell
+  its surface and whether that can move, the record's `impact` says what is left of it there: vanish, break, drop, stick, bounce: `sf_combat/src/stuck.rs` `Flung`, the item then starts with that velocity and spin in its `physics` blob, `sf_shots_bevy/src/stick.rs`; only surfaces with a name, so test levels so far), shell
   `sf_combat_bevy/src/projectile.rs` (`SfProjectilePlugin<G>`, after `CombatSystems::Step`: `Launch`, `Targets`, `Delivery`). The game's
   target spells fly on it (`mw_rpg_bevy/src/cast/bolts.rs`: launch, walkers as targets, landing, cleared on travel and load),
   behind `magic.bolt.enabled` (off). Bursts: a launch with `burst_m` that strikes names everyone in reach and sight in `ProjectileEnded::reached`
-  (`sf_combat/src/area.rs`, `combat.delivery.area.*`); `bolts.rs` lands each entry within its own radius, the caster's own too (`magic.bolt.burst_hits_caster`). Drawn by `cast/bolt_look.rs` (the effect's bolt model or a glowing ball, a light) on `mw_rpg_bevy/src/flight_look.rs`, which places, turns and removes every flight's look: a new kind of flight calls its `Drawing` in the set `NewLooks`. Seen in scene `level-spell-range`. A new launcher takes its token from `ProjectileTokens`.
+  (`sf_combat/src/area.rs`, `combat.delivery.area.*`); `bolts.rs` lands each entry within its own radius, the caster's own too (`magic.bolt.burst_hits_caster`). Drawn by `cast/bolt_look.rs` (the effect's bolt model or a glowing ball, a light) on `sf_shots_bevy/src/look.rs`, which places, turns and removes every flight's look: a new kind of flight calls its `Drawing` in the set `NewLooks`. Seen in scene `level-spell-range`. A new launcher takes its token from `ProjectileTokens`.
+- **Projectiles that stay in bodies** (`sf_shots_bevy/src/body.rs`, `combat.ranged.stick.bodies.enabled`, off; in the game a share is got back from the dead, kept aside in the overlay blob `mw.lodged` until then: `mw_rpg_bevy/src/shot_body.rs`): `impact: (body: (depth_m: ...))` on the record. The host writes the launch's token on
+  `Shot::token`; an unguarded `HitLanded` with it on the struck body becomes `ShotTaken` (`CombatSystems::Taken`). The host answers before `CombatSystems::Lodge` with
+  `LodgeProjectile { taken, thing, fit, joints, turn }` (`sf_combat_bevy/src/lodge.rs`): joints are all of `SkeletonBinding::joints` in order, `flesh` = in the outfit's skin. The
+  thing becomes a child of the joint `sf_combat/src/lodge.rs` picks, with `Lodged`; over `combat.delivery.projectile.max_lodged[_per_body]` the oldest are despawned. Whoever keeps books
+  observes `Remove<Lodged>` (also sent when the body goes: put what should outlive it elsewhere before that).
 - **Draw and shots** (C8b; the player's bow, see "Shooting" below): a sheet move with `draw` lasts while its button is
   held and, let go late enough, exits into its `loose` move (`MoveRule.hold`, `ExitOn::Released`, `Entry.by_exit`; a button lost with the
   controls or a load, `InputSampler::lose`, is no release and drops it; `sf_combat/src/sheet.rs`
@@ -101,10 +107,10 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   lets go for `npc.rs`; `sf_combat/src/lead.rs` solves the lead with the projectiles' own integrator. A move's clock stands at the last
   tick's start as commands are written: `npc_shot::played` is how far it got.
   In the game (`mw.combat.ranged.npc.enabled`, off): `mw_player_bevy/src/fighter_arms.rs` gives an NPC the sheet of the weapon it holds and keeps
-  its `Quiver`, `mw_rpg_bevy/src/shot.rs` writes the `Launcher` and launches; tables `base/combat/tactics/bow.ron`, `crossbow.ron`,
+  its `Quiver`, `mw_rpg_bevy/src/shot.rs` writes the `Launcher`; tables `base/combat/tactics/bow.ron`, `crossbow.ron`,
   `thrown.ron`. People of the world: weapon and quiver come once from the record's own roll, the one its body is dressed from
   (`mw_actors/src/held.rs` `npc_loadout`, `npc_stacks`; `RecordWeapon`). For somebody placed the quiver is the count of its store
-  (`shot.rs` `sync_quivers`; `loose` takes the piece there): saved, searched, not filled again by a body spawned anew. `AiCombatReach` brings them to the band's far edge, where a
+  (`shot.rs` `sync_quivers`; `shoot` takes the piece there): saved, searched, not filled again by a body spawned anew. `AiCombatReach` brings them to the band's far edge, where a
   walker is promoted.
   `sf_combat_bevy/src/shot_line.rs` (part of the projectile plugin) says what is in the way (`ShotLine`: world, ally): no draw starts
   without a clear line, a blocked draw waits `lost_hold_s`, then shoots where it last saw its target, or dodges out if it is a friend.
@@ -112,6 +118,10 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   away (`PutAway`) and equip the melee weapon of the roll through `EquippedHeld`; none: bare hands. Room and arrows: back again.
 - **Combat at rest**: with nobody fighting, locked, shooting or struck only `gate` and `step` of `sf_combat_bevy` run; one condition per
   group (`sf_combat_bevy/src/rest.rs`). A new input of a resting system belongs in its group's condition.
+- **Live combat numbers** (`sf_combat_bevy/src/tuning.rs`): in `PreUpdate`, after the bindings, the registered `combat.*` tunables reach
+  `NpcTuning`, `CombatData::lean`, `FlinchFeel`, `ThudFeel`, `BlowSounds`, `LockConfig`, `CombatDifficulty` and `EnemyBarsTuning`, when the
+  store changes and when one of these comes later than it (one replaced by `insert_resource` waits for the next change). A game registers the ones it obeys; a resource with none registered stays as
+  the game set it. `CombatTuning` and the rules' numbers are the game's own (`mw_player_bevy/src/combat.rs` `read_tunables`).
 - **Combat sits on top**: `sf_combat(_bevy)` runs `Gate`, then action `Step` and mover, then combat `Step`
   (`sf_combat_bevy/src/lib.rs:1-25`); the sweep tests the sheet's blade segment (socket space; the sword's runs along
   `Weapon Bone` -Z, BG-124) at 5 sub-steps or more a tick, one per blade radius of its ends' path (`sf_combat/src/shape.rs`
@@ -187,7 +197,7 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   (`bring_out`, `mw_player_bevy/src/npc_fighters.rs`). **NPC fighters** (C17a, `mw_player_bevy/src/npc_fighters.rs`): a
   world `NPC_` walker within `mw.combat.npc.promote_radius_m` of a drawn weapon becomes an action character on its own
   entity (`Mover` -> `ActionBody` + `walkers::ActionDriven`, its sheet's health, not hostile); its death sends
-  `mw_walkers_bevy::physics::Kill` (dead clip, limp ragdoll); left alone `demote_s` it sheds the action components and
+  `mw_walkers_bevy::physics::Kill` (dead clip, limp ragdoll), the body blocks nobody any more (`sf_physics_bevy/src/fallen.rs` `lie_down`); left alone `demote_s` it sheds the action components and
   the walkers rebuild it. One that follows or leads somebody walks on as a fighter until it has a fight (nav-and-ai.md, `AiWalks`).
   **Creature fighters** (C6f, `creature_fighters.rs`): a `CREA`/`LEVC` walker is promoted the same
   way on its rig's own sheet (template `combat/movesets/creature.ron` cut to its `Attack1-3`/`Hit1` clips, cooked from
@@ -223,29 +233,35 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   (fallback `seat.chair`), and the avatar (`avatar.rs` `traversal`) plays the clip the rule slot resolves to, restarting when the
   alias changes. NPCs: walkers are not action characters yet, so only the player sits.
 
-**Shooting** (`mw.combat.ranged.enabled`, off): `mw_rpg_bevy/src/shot.rs` turns the equipped ammunition into `ReadiedShot` (else
-`withhold_shot` refuses the draw), `ShotReleased` into a launch and one piece less, `ProjectileEnded` into `LandShot`; a walker it
-struck (`StruckByShot`, NPC or creature) is promoted first, or the hit is dropped after `mw.combat.ranged.promote_wait_s`; numbers in
+**Shooting** (`combat.ranged.enabled`, off): `mw_rpg_bevy/src/shot.rs` turns the equipped ammunition into `ReadiedShot` (else
+`withhold_shot` refuses the draw). The engine's `sf_shots_bevy/src/flight.rs` does the rest: `loose` turns `ShotReleased` into a launch (runs only on a tick with one; it asks
+`ShotItems::shoot`, where `shot.rs` `shoot` takes the piece), `land` and `deliver` turn `ProjectileEnded` into `LandShot`, never for the dead (`sf_controller_bevy::Dead`); a walker it
+struck (`sf_combat_bevy::projectile::StruckByShot`, NPC or creature) is promoted first, or the hit is dropped after `combat.ranged.promote_wait_s`; numbers in
 `mw_combat/src/ranged.rs`, flight in `projectiles.ron`. The shot carries the skill it left with (`Shot::note`, handed back as
 `HitLanded.note`, read by `mw_player_bevy/src/skill_use.rs`): what the shooter holds when it lands does not matter. `Command.aim` is filled by
 `mw_player_bevy/src/shot_aim.rs` (lock point, else what the screen's middle covers). `mw_player_bevy/src/aiming.rs` `PlayerAim` decides each
 frame whether the player draws or aims (Guard held, over a held lock) and sets `PlayerCamera::aim` (`sf_camera/src/aim.rs`, `camera.aim.*`:
 over the shoulder, closer, first person narrower), `Command.aim_view` (the body faces the view, standing too) and the HUD's ring
-(`sf_ui_screens` `HudReticle`). `mw_rpg_bevy/src/shot_look.rs` draws the ammunition record's model along the flight (a stick without one).
+(`sf_ui_screens` `HudReticle`). `sf_shots_bevy/src/hand.rs` draws the ammunition record's model along the flight (without one `ShotItems::stand_in`, a stick).
 A class with `own_ammo` (`thrown.ron`) shoots the weapon in the main hand: `supply` in `shot.rs` picks that stack, only while it is the
-`Wielded` one; `LeftHand` (`shot_look.rs`) hides its prop until the throw's move ends (the arms' copy follows); after the last piece
+`Wielded` one; `LeftHand` (`hand.rs`) hides its prop until the throw's move ends (the arms' copy follows); after the last piece
 `arm` goes back to the default class. Seen in scene `level-archery`.
-What the world stops (`mw.combat.ranged.stick.enabled`, on, but nothing flies while `mw.combat.ranged.enabled` is off): `shot_stick.rs` `stop` asks the record's `impact` what is left (`sf_combat/src/stuck.rs`), `stick` (runs
-only with a queue) waits for the model's front bound, then puts one item placement there at the flight's angle, the piece as worn as it was, taken like any other; it lies
-asleep until touched and is `physics.small`. Over `mw.combat.ranged.stick.max` the first goes (`mw.shot` blob = its number), never one still spawning. A piece the
+What the world stops (`combat.ranged.stick.enabled`, on, but nothing flies while `combat.ranged.enabled` is off): `sf_shots_bevy/src/stick.rs` `stop` asks the record's `impact` what is left (`sf_combat/src/stuck.rs`), `stick` (runs
+only with a queue) waits for the front bound (`ShotItems::bounds`, else the model's), then puts one item placement there at the flight's angle, the piece as worn as it was, taken like any other; it lies
+asleep until touched and is `physics.small`. Over `combat.ranged.stick.max` the first goes (`mw.shot` blob = its number), never one still spawning. A piece the
 player would miss (`breakable.rs` `missed`, as for a broken container's spill) gets neither that number nor the reset stamp: nothing clears it.
-The arrow drawn in the air is handed over: `HeldLooks` (`flight_look.rs`, for any kind of flight) keeps it where it was last drawn until the item is placed, puts it at
-the item's pose, and drops it on the first tick with the item's `ItemPivot`, at the latest after `mw.combat.ranged.stick.handoff_s` (2 s).
+What a shot thing is (what leaves and is spent, model, laid down, spawned, removed, missed, whose it is once a body took it, the number's blob) the game says through the trait `ShotItems`
+(`sf_shots_bevy/src/items.rs`, resource `ItemsShot`; the game's: `mw_rpg_bevy/src/shot_items.rs`; the sample's, whose items are shapes without files or physics: `sf_sample/src/shots.rs`).
+Three of its methods have defaults: `bounds` (how far the thing reaches; default: its body model's, from `PhysicsBodySource`), `stand_in` (what is drawn without a model; default: a stick; `StandIn::Thing` is a mesh
+of the host's), `fallen` (where what drops or bounces off comes to rest; default: physics moves it there). `ShotSystems::Loose` and `Land` are the sets of launch and landing.
+The arrow drawn in the air is handed over: `HeldLooks` (`sf_shots_bevy/src/look.rs`, for any kind of flight) keeps it where it was last drawn until the item is placed, puts it at
+the item's pose, and drops it on the first tick with the item's `ItemPivot`, at the latest after `combat.ranged.stick.handoff_s` (2 s).
 
 **Held weapon to moves and damage.** `mw_player_bevy/src/combat.rs` `arm` looks the held weapon's type up in
 `base/combat/weapon_classes.ron` (sheet, draw and sheathe clips; today all types but bow, crossbow and thrown play the sword sheet) and waits for the
 running move, draw or sheathe before it changes (`Wielded`). `defense.rs` `refresh_attack` gives the rules the record's
-chop, slash and thrust numbers while `mw.combat.weapon_damage.enabled` is on (default; off: a flat 10).
+chop, slash and thrust numbers while `mw.combat.weapon_damage.enabled` is on (default; off: a flat 10). An NPC strikes with the weapon
+it was given, else its record's own (`weapon_in_hand`, read off its drawn body), with its own Strength and skill; bare hands do the flat 10.
 A creature's own attack deals a value inside its record's range for that attack, even over the range and picked per swing (`NaturalAttacks`, `Contact::luck`; the hit row's `kind` `attack1`..`attack3` in
 `creature.ron` names the range) while `mw.combat.creature_damage.enabled` is on (default).
 - **Keys to actions**: the player's keymap (`sf_ui::Keymap`) onto `PlayerAction` and `CameraAction`:

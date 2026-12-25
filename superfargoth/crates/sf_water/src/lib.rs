@@ -51,6 +51,8 @@ mod rayengine_foam_tests;
 pub mod records;
 pub mod sea_wind;
 #[cfg(test)]
+mod long_swell_tests;
+#[cfg(test)]
 mod sea_wind_tests;
 pub mod shafts;
 #[cfg(test)]
@@ -74,6 +76,9 @@ pub mod wet_tiles;
 pub mod whitecaps;
 #[cfg(test)]
 mod whitecaps_tests;
+pub mod volume;
+#[cfg(test)]
+mod volume_tests;
 pub mod window;
 #[cfg(test)]
 mod wet_tiles_tests;
@@ -102,7 +107,7 @@ pub use records::{
 pub use sea_wind::{SeaTransition, SeaWind, SeaWindSettings, wind_input};
 pub use shore::{OpticsMap, ShoreField, ShoreSettings, ShoreStats, SurfFoam, SurfShape, WetMask};
 pub use shore_waves::{ShoreWave, ShoreWaves, SurfFoamInput, SurfFoamTerms, SurfLife, shore_foam_weight, surf_birth, surf_envelope, surf_foam, surf_life, swash_edge};
-pub use spectrum::{Cascades, DEFAULT_CASCADES, GRAVITY, H0, REPEAT_PERIOD, SpectrumParams, WindInput};
+pub use spectrum::{Cascades, DEFAULT_CASCADES, DEVELOPED_FETCH, GRAVITY, H0, LONG_CASCADES, REPEAT_PERIOD, SpectrumParams, WindInput};
 pub use mirror::{LevelPoint, MirrorPlane, WaterLevels, mirror_plane, mirror_share};
 pub use sspr::{PlaneCandidate, nearest_plane, reflection_plane};
 // Renamed at the root: `Medium` would clash with the `medium` module (camera medium).
@@ -110,6 +115,7 @@ pub use swim::{Medium as SwimMedium, SwimParams, medium as swim_medium};
 pub use twin::{CascadeTwin, WaveSample, WaveTwin, origin_phase, tile_coords};
 pub use underwater::{translucent_water_length, UnderwaterLight, UnderwaterOptics, ViewMediumMode, sun_term, underwater_colour};
 pub use cover::{Cover, CoverMap, CoverSample};
+pub use volume::{DryVolumes, Placement, Volume, VolumeError, VolumeShape};
 pub use wet_tiles::WetTiles;
 pub use window::Window;
 
@@ -169,6 +175,8 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &breath::REFILL_S,
     &breath::DAMAGE_PER_S,
     &breath::SUBMERGED_FRACTION,
+    &volume::VOLUME_REACH_M,
+    &volume::VOLUMES,
 ];
 
 /// Default CPU twin grid (water.md: 64²).

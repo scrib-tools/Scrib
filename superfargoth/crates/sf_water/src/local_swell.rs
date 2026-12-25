@@ -27,6 +27,8 @@
     clippy::too_many_lines
 )]
 
+use std::f32::consts::FRAC_PI_2;
+
 use glam::{DVec2, Vec2};
 
 /// Components of the swell (`SWELL_COUNT`, `longwaves.ts:83`). // tunables: const (a layout: the shaders' uniform arrays hold this many)
@@ -36,6 +38,9 @@ pub const SWELL_COUNT: usize = 12;
 pub const FAR_RAMP_M: f32 = 150.0;
 /// Gravity in the shader, m/s^2 (`seaSample.ts` writes `GRAVITY` in). // tunables: const (a physical constant)
 const G: f32 = 9.81;
+/// Crest-to-trough height over depth at which a single wave breaks (McCowan 1894, the solitary wave's limit; the rim's cap 0.68
+/// is a sea's significant height). // tunables: const (a physical limit, as in water_local_swell.wesl)
+const BREAKS_AT: f32 = 0.78;
 /// Highest nome q of the cnoidal profile (`SWELL_PEAK`, `longwaves.ts:108`; also the cap in `swell_shape`).
 const SWELL_PEAK: f32 = 0.15; // tunables: const (Swash's profile cap, as in sf_shore::swell)
 
@@ -222,6 +227,41 @@ pub fn sea_at(
     SeaSample { height: s[0] * gain, slope: [s[1] * gain, s[2] * gain], lost: s[3] * gain * gain, velocity: [v[0] * gain, v[1] * gain] }
 }
 
+/// Where the waves of [`sea_at`] break on the way in: (breaking ratio 0..1, phase of the local wave, 0 at its crest and falling
+/// with time). The ratio is each wave's own height as if nothing had broken it, against what the depth holds, through the shore
+/// trains' smooth minimum, so [`crate::SurfFoam`]'s thresholds mean the same here. None (0) in deeper water and behind the square's rim.
+pub fn sea_breaking(domain: f32, shelf: f32, far: f32, reach: f32, wave: &[[f32; 4]; SWELL_COUNT], amp: &[[f32; 4]; SWELL_COUNT], xz: [f32; 2]) -> [f32; 2] {
+    let w = wave[0][2];
+    let r = square_distance(domain, xz);
+    let depth = depth_far(shelf, far, r);
+    let k0 = sea_wavenumber(w, shelf);
+    let kd = sea_wavenumber(w, depth);
+    let n0 = 0.5 + k0 * shelf / (2.0 * k0 * shelf).sinh();
+    let nd = 0.5 + kd * depth / (2.0 * kd * depth).sinh();
+    // The height gain from the rim as if nothing broke: the rim's own cap undone, no cap here.
+    let gain = (kd * n0 / (k0 * nd)).sqrt() * if reach > 0.0 { reach / reach.min(shelf).max(1e-6) } else { 1.0 };
+    let most: f32 = amp.iter().map(|a| a[0]).sum();
+    if 2.0 * most * gain < 0.5 * BREAKS_AT * depth {
+        return [0.0, 0.0];
+    }
+    let mut stretch = 0.0f32;
+    let out = (-0.5 * domain - xz[1]).max(0.0);
+    if out > 0.0 {
+        let span = out.min(FAR_RAMP_M);
+        for j in 0..8 {
+            stretch += 1.0 - sea_wavenumber(w, depth_far(shelf, far, (j as f32 + 0.5) * span / 8.0)) / k0;
+        }
+        stretch = stretch * span / 8.0 + (out - span) * (1.0 - sea_wavenumber(w, depth_far(shelf, far, out)) / k0);
+    }
+    let mut z = [0.0f32; 2];
+    for (w, a) in wave.iter().zip(amp) {
+        let phase = w[0] * xz[0] + w[1] * (xz[1] + stretch) + w[3];
+        z = [z[0] + a[0] * phase.cos(), z[1] + a[0] * phase.sin()];
+    }
+    let x = 2.0 * (z[0] * z[0] + z[1] * z[1]).sqrt() * gain / (BREAKS_AT * depth);
+    [x / (x * x * x * x + 1.0).powf(0.25), z[1].atan2(z[0])]
+}
+
 /// The local swell around a shore square: the components `LongWaves.pack` gives the solver's rim, the square's frame
 /// and the depths `sea_at` reads. One function, `sea_at`, is the solver's rim and the open sea around it, so the seam
 /// closes by construction (`seaSample.ts:1-12`). The GPU's uniform is `WaterParams::local_swell` (`sf_water_bevy`).
@@ -247,6 +287,9 @@ pub struct LocalSwell {
     pub amp: [[f32; 4]; SWELL_COUNT],
     /// Travel direction of the swell, local x and z (`sea_heading`).
     pub heading: [f32; 2],
+    /// The two seas share the ramp by their power, so the height stays (`water.sea_even_join`); off: by their height, which
+    /// loses up to 30 % half way, as two seas that know nothing of each other partly cancel.
+    pub even: bool,
 }
 
 impl LocalSwell {
@@ -275,6 +318,25 @@ impl LocalSwell {
     #[must_use]
     pub fn weight(&self, p: DVec2) -> f32 {
         1.0 - smoothstep(0.0, FAR_RAMP_M, self.square_distance(p))
+    }
+
+    /// What is drawn of (this swell, our own FFT swell and shore trains) at world XZ `p`.
+    #[must_use]
+    pub fn shares(&self, p: DVec2) -> [f32; 2] {
+        let w = self.weight(p);
+        if !self.even {
+            return [w, 1.0 - w];
+        }
+        if w <= 0.0 || w >= 1.0 {
+            return [w, 1.0 - w];
+        }
+        [(w * FRAC_PI_2).sin(), (w * FRAC_PI_2).cos()]
+    }
+
+    /// [`sea_breaking`] at world XZ `p`.
+    #[must_use]
+    pub fn breaking(&self, p: DVec2) -> [f32; 2] {
+        sea_breaking(self.domain, self.shelf, self.far, self.reach, &self.wave, &self.amp, self.to_local(p))
     }
 
     /// `sea_at` at world XZ `p` seen with `footprint` metres, slope and velocity in world XZ (directions only; the

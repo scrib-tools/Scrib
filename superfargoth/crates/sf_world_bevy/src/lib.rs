@@ -20,7 +20,8 @@
 //! transforms) and register the `baked://` asset source before
 //! `AssetPlugin` (`sf_model_bevy::baked_source`).
 
-pub mod casters;
+pub mod arrivals;
+mod casters;
 mod catalog_warm;
 pub mod coords;
 mod compile_pool;
@@ -32,6 +33,7 @@ mod lod_live;
 pub mod matclass;
 pub mod mesh_slabs;
 mod origin;
+pub mod origin_rebase;
 mod park;
 pub mod place;
 mod precache;
@@ -51,13 +53,14 @@ pub use coords::{GRID_SWITCH, WorldPosOf, from_grid, to_grid, transform_to_grid,
 pub use debug::{StreamingDebug, level_color};
 pub use fade::{FADE_Z, FadeCutHooks, FadePhase, FadeTransition, StartBlackout, StartTravel, TravelArrived};
 pub use far::{CellProxies, FarProxies, ProxySpawnCx};
-pub use lod_live::{BlendSubject, EndInputs, LodChain, LodPart, ResolvedEnd, bucket_end};
+pub use lod_live::{BlendSubject, ChainOf, EndInputs, LodChain, LodPart, ResolvedEnd, bucket_end};
 pub use compile_pool::{PipelineCompilePoolPlugin, PipelineCompileThreads, compile_pool_threads, precache_limit};
 pub use resident_warm::{RESIDENT_TAG, ResidentScan, ResidentWarmup, add_resident_material};
 pub use reveal::{RevealAsk, RevealCheck, RevealGate, RevealHolds, RevealInputs, RevealPending, RevealStatus, RevealStep, SETTLE_FRAMES};
 pub use park::WorldspaceParking;
 pub use place::{PlayerPlace, PlayerPlaceSource};
 pub use origin::{PHASE_PERIODS, WorldOrigin, WorldOriginBuffer, WorldOriginSystems, WorldOriginUniform};
+pub use arrivals::ArrivalPacing;
 pub use casters::{BatchedStaticCasters, CasterCell, IndexedCasterBatch, NotLampShadowCaster, StaticCastersChanged, StaticCastersPlugin, StaticCastersReport};
 /// The key [`BatchedStaticCasters`] and [`WorldOrigin`] name worldspaces by.
 pub use sf_world::WorldspaceId;
@@ -108,6 +111,27 @@ pub enum StreamingSystems {
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct TerrainBlend(pub sf_world::terrain_blend::TerrainBlendRules);
 
+/// The reveal gate alone ([`RevealGate`], [`RevealCheck`]): for a game that streams nothing and still wants its first
+/// picture whole. [`WorldStreamingPlugin`] adds it.
+pub struct RevealGatePlugin;
+
+impl Plugin for RevealGatePlugin {
+    fn build(&self, app: &mut App) {
+        // The gate's render-world terms (pipeline-warmup.md §5.4), in every build.
+        if !app.is_plugin_added::<sf_diag_bevy::PendingDrawsPlugin>() {
+            app.add_plugins(sf_diag_bevy::PendingDrawsPlugin);
+        }
+        if !app.is_plugin_added::<sf_diag_bevy::PendingMaterialPlugin<bevy_pbr::StandardMaterial>>() {
+            app.add_plugins(sf_diag_bevy::PendingMaterialPlugin::<bevy_pbr::StandardMaterial>::default());
+        }
+        app.init_resource::<RevealGate>()
+            .init_resource::<RevealHolds>()
+            // The reveal lines (pipeline-warmup.md W0); logged by `sf_diag_bevy::RevealWatchPlugin`.
+            .add_message::<sf_diag_bevy::Reveal>()
+            .add_systems(Last, reveal::end_reveal_frame);
+    }
+}
+
 /// Adds [`WorldspacePlugin`] unless already added, the streaming runtime, the fade scaffold, the world-origin
 /// uniform, and (feature `debug`) the ring overlay.
 #[derive(Default)]
@@ -123,12 +147,8 @@ impl Plugin for WorldStreamingPlugin {
         if !app.is_plugin_added::<sf_model_bevy::SfModelPlugin>() {
             app.add_plugins(sf_model_bevy::SfModelPlugin);
         }
-        // The reveal gate's render-world terms (pipeline-warmup.md §5.4), in every build.
-        if !app.is_plugin_added::<sf_diag_bevy::PendingDrawsPlugin>() {
-            app.add_plugins(sf_diag_bevy::PendingDrawsPlugin);
-        }
-        if !app.is_plugin_added::<sf_diag_bevy::PendingMaterialPlugin<bevy_pbr::StandardMaterial>>() {
-            app.add_plugins(sf_diag_bevy::PendingMaterialPlugin::<bevy_pbr::StandardMaterial>::default());
+        if !app.is_plugin_added::<RevealGatePlugin>() {
+            app.add_plugins(RevealGatePlugin);
         }
         // Wide pipeline-compile pool while a reveal holds (pipeline-warmup.md W2b).
         if !app.is_plugin_added::<PipelineCompilePoolPlugin>() {
@@ -166,8 +186,6 @@ impl Plugin for WorldStreamingPlugin {
             .init_resource::<FadeTransition>()
             .init_resource::<FadeCutHooks>()
             .init_resource::<TerrainBlend>()
-            .init_resource::<RevealGate>()
-            .init_resource::<RevealHolds>()
             .init_resource::<CatalogWarmup>()
             .init_resource::<ResidentWarmup>()
             .init_resource::<BuiltinSpecimens>()
@@ -181,9 +199,7 @@ impl Plugin for WorldStreamingPlugin {
             .add_message::<StartTravel>()
             .add_message::<StartBlackout>()
             .add_message::<TravelArrived>()
-            // The reveal lines (pipeline-warmup.md W0); logged by `sf_diag_bevy::RevealWatchPlugin`.
-            .add_message::<sf_diag_bevy::Reveal>()
-            .add_plugins((origin::WorldOriginPlugin, StaticCastersPlugin))
+            .add_plugins((origin::WorldOriginPlugin, StaticCastersPlugin, arrivals::ArrivalPacingPlugin))
             .configure_sets(Update, (StreamingSystems::Drive, StreamingSystems::Transition).chain())
             .add_systems(Update, stream::drive_streaming.in_set(StreamingSystems::Drive))
             // Live view distance (T5c): chains spawned under an older `LodScreen` re-ranged in place.
@@ -212,7 +228,7 @@ impl Plugin for WorldStreamingPlugin {
                 PostUpdate,
                 (apply_subtree_ranges, apply_subtree_layers).before(bevy_camera::visibility::VisibilitySystems::CalculateBounds),
             )
-            .add_systems(Last, (report_propagation, reveal::end_reveal_frame))
+            .add_systems(Last, report_propagation)
             // The reveal's shown set (pipeline-warmup.md W4b3): resident meshes near the focus.
             .configure_sets(PostUpdate, ResidentScan.after(bevy_transform::TransformSystems::Propagate))
             .add_systems(PostUpdate, resident_warm::begin_resident_frame.before(ResidentScan))
@@ -327,3 +343,6 @@ mod tests_pending;
 // A long life of borders, doors and loads: nothing the streaming holds grows (lane solid, row 1).
 #[cfg(test)]
 mod long_life_tests;
+// Loads and reveals spread over frames (`stream.arrivals.*`, `stream.reveal.*`).
+#[cfg(test)]
+mod tests_arrivals;

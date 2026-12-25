@@ -1,0 +1,85 @@
+# A volcano in a warm sea: one cone with a crater, an old collapsed shoulder, a flat apron to live on (made up; words:
+# sf_worldgen::world). Every number is a Guess unless it says otherwise: nobody has judged the look yet.
+format = 1
+name = "Ashmother Isle"
+seed = 7207
+extent_m = [8192, 8192]
+spacing_m = 8
+sea_level_m = 0
+geology = "ashmother_isle.geology.toml"
+species = "ashmother_isle.species.toml"
+cover = "ashmother_isle.cover.toml"
+materials = "ashmother_isle.materials.toml"
+# On the track beside Low Harbour (scrib-worldgen recipes/worlds/ashmother_isle/sites.toml).
+start_m = [-140, -2330]
+
+[values]
+"world.hillslope_m" = 40
+"world.uplift_noise" = 0.2
+"world.trough_wobble" = 0.12
+"world.trough_bar_m" = 6
+"cliffs.scarp_amp_m" = 8
+"cliffs.shelf_amp_m" = 5
+"cliffs.steepen_gain" = 0.35
+"cliffs.steepen_cap_m" = 15
+"cliffs.sea_cliff_amp_m" = 12
+"cliffs.lava_flow_count" = 0
+"place.face_budget" = 0.015
+"place.size_min_m" = 400
+"place.size_max_m" = 1800
+"climate.sea_temperature_c" = 24
+"climate.capacity" = 90000
+
+[ground]
+relief_m = 210
+rocks = { tuff = 0.6, basalt = 0.4 }
+
+# A recipe draws the sea, not the land: four seas that overlap round the island.
+[coast]
+sea = [
+  [[-9000, 9000], [-9000, 2900], [-2700, 2800], [-1300, 3250], [700, 3350], [2300, 2700], [9000, 2900], [9000, 9000]],
+  [[9000, 9000], [2300, 9000], [2300, 2700], [3150, 1500], [3300, -300], [2700, -1900], [2300, -9000], [9000, -9000]],
+  [[9000, -9000], [9000, -2100], [2700, -1900], [1400, -2900], [-600, -3300], [-2300, -2800], [-9000, -2900], [-9000, -9000]],
+  [[-9000, -9000], [-2300, -9000], [-2300, -2800], [-3200, -1500], [-3350, 400], [-2700, 2800], [-2500, 9000], [-9000, 9000]],
+]
+
+[[region]]
+name = "Ashmother"
+polygon = [[-1500, -700], [-300, -1300], [1300, -900], [1900, 500], [1000, 1900], [-600, 1900], [-1700, 800]]
+blend_m = 1700
+relief_m = 900
+erodibility = 0.8
+rocks = { basalt = 0.7, ash = 0.3 }
+
+[[region]]
+name = "Cinder Apron"
+polygon = [[-2600, -1500], [-300, -1700], [1700, -1700], [1300, -4000], [-2700, -4000]]
+blend_m = 700
+relief_m = 42
+erodibility = 2.2
+rocks = { ash = 0.6, tuff = 0.4 }
+
+[[ridge]]
+name = "The cone"
+points = [[80, 380], [160, 440]]
+width_m = 900
+gain = 2.2
+
+[[ridge]]
+name = "Old Shoulder"
+points = [[-700, 900], [-1500, 1500], [-2100, 1500]]
+width_m = 260
+gain = 0.7
+
+# A crater is a trough no longer than it is wide.
+[[trough]]
+name = "The Bowl"
+points = [[80, 380, 760, 260], [160, 440, 760, 260]]
+wall_m = 150
+
+# The shoulder's collapse, open to the sea.
+[[trough]]
+name = "Fallen Side"
+points = [[1000, 1250, 330, 330], [1900, 2100, 60, 480], [2900, 3000, -40, 620]]
+wall_m = 330
+exponent = 1.7

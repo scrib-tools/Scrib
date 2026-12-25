@@ -33,9 +33,9 @@ use super::performer_tests::meet;
 use super::search_tests::raise;
 use super::slot_use_tests::{asset, chair, chairs_app};
 use crate::ambient::AmbientShelters;
-use crate::in_view::{AiViewer, View};
+use sf_people_bevy::in_view::{AiViewer, View};
 use crate::mannerism::{Falling, MannerismRun, Mannerisms};
-use crate::performer::{Part, WalkerBody, displace};
+use sf_people_bevy::performer::{Part, WalkerBody, displace};
 use crate::physics::Dead;
 
 const HZ: usize = 60;
@@ -336,4 +336,30 @@ fn somebody_noticed_is_waved_at_once_not_again_and_again() {
     assert!((yaw - FRAC_PI_2).abs() <= 0.3, "it faces who it waves at: {yaw}");
     app.world_mut().entity_mut(e).remove::<MannerismRun>();
     assert!(!waves(&mut app, Vec3::X * 10.0, 30), "once is enough");
+}
+
+/// Between two looks nobody's body is read, and a fire lit meanwhile is found by the next one.
+#[test]
+fn between_looks_nobody_is_read_and_a_fire_lit_then_is_still_found() {
+    use crate::mannerism::MannerismLooks;
+
+    let mut app = chairs_app(&chair(), dress);
+    set(&mut app, "interact.mannerism.check_s", "5.0");
+    let e = stander(&mut app, 3, Vec3::new(8.0, 0.0, 8.0), &["life.warm_hands"]);
+    let looks = |app: &App| app.world().resource::<MannerismLooks>().0;
+    // The first two looks: the second one is 5 s before the next.
+    for _ in 0..2 {
+        let before = looks(&app);
+        assert!((0..6 * HZ).any(|_| {
+            app.update();
+            looks(&app) > before
+        }));
+    }
+    let before = looks(&app);
+    light(&mut app, "light_pitfire00", 901, Vec3::new(9.3, 0.0, 8.0));
+    for _ in 0..100 {
+        app.update();
+    }
+    assert_eq!(looks(&app), before, "looked at between two looks");
+    assert_eq!(gesture(&mut app, e, 90).as_deref(), Some("life.warm_hands"), "the fire was missed");
 }

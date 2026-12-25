@@ -46,6 +46,8 @@ const SORTED_FRAGMENT_MAX_COUNT = 8;
 const SCREEN_SPACE_SPECULAR_TRANSMISSION_BLUR_TAPS = 8;
 const TONEMAPPING_LUT_TEXTURE_BINDING_INDEX = 20;
 const TONEMAPPING_LUT_SAMPLER_BINDING_INDEX = 21;
+const SF_WIND_GROUP = 3;
+const SF_WIND_BINDING = 101;
 ";
 
 /// Module paths to files: the vendored Bevy crates, the atlas library and this crate.
@@ -62,11 +64,17 @@ impl wesl::Resolver for Files {
         if package == "constants" && path.components.is_empty() {
             return Ok(Cow::Borrowed(CONSTANTS));
         }
+        if package == "sf_wind" {
+            return Ok(Cow::Borrowed(sf_wind_bevy::sf_wind::WESL));
+        }
         let root = PathBuf::from(CRATE);
         let mut file = match package {
             "bevy_pbr" | "bevy_render" | "bevy_core_pipeline" => root.join("../../vendor").join(package).join("src"),
             "sf_bigworld_bevy" => root.join("src"),
+            "sf_wind_bevy" => root.join("../sf_wind_bevy/src"),
             "sf_lod_bevy" => root.join("../sf_lod_bevy/src"),
+            "sf_surface_bevy" => root.join("../sf_surface_bevy/src"),
+            "sf_render_order_bevy" => root.join("../sf_render_order_bevy/src"),
             _ => return Err(missing("unknown package")),
         };
         for c in &path.components {
@@ -173,6 +181,14 @@ fn the_shaders_validate_and_cut_out_once() {
         sets.push((MAIN, set(&[BASE, &["DEPTH_PREPASS"], EQUAL, &[*more]]), false));
     }
     sets.extend(PASSES.iter().map(|p| (PREPASS, set(&[&["PREPASS_PIPELINE", "MAY_DISCARD"], p]), true)));
+    let windy: Vec<_> = sets.iter().map(|(module, defs, cuts)| (*module, set(&[defs, &["TREE_WIND"]]), *cuts)).collect();
+    sets.extend(windy);
+    // Rain, in views with surface weather and without.
+    for light in [&[][..], HIGH] {
+        for weather in [&["TREE_WET"][..], &["SURFACE_WEATHER"], &["TREE_WET", "SURFACE_WEATHER"]] {
+            sets.push((MAIN, set(&[BASE, light, weather]), true));
+        }
+    }
     let mut failures = Vec::new();
     for (module, defs, cuts) in &sets {
         match compile(module, defs) {
@@ -190,6 +206,31 @@ fn the_shaders_validate_and_cut_out_once() {
         }
     }
     assert!(failures.is_empty(), "{} of {} failed:\n{}", failures.len(), sets.len(), failures.join("\n\n"));
+}
+
+/// The near trees' vertex stages in the wind, for the layouts a cooked model, a stand-in and a compressed mesh have.
+#[test]
+fn the_near_trees_shaders_validate_in_the_wind() {
+    const MODEL: &[&str] = &["VERTEX_POSITIONS", "VERTEX_NORMALS", "VERTEX_UVS", "VERTEX_UVS_A", "VERTEX_TANGENTS", "TREE_WIND_PAINT"];
+    const PACKED: &[&str] = &["VERTEX_POSITIONS_COMPRESSED", "VERTEX_NORMALS_COMPRESSED", "VERTEX_UVS_A_COMPRESSED", "VERTEX_TANGENTS_COMPRESSED"];
+    const PLAIN: &[&str] = &["VERTEX_POSITIONS", "VERTEX_NORMALS", "VERTEX_COLORS"];
+    const FADES: &[&str] = &["VISIBILITY_RANGE_DITHER"];
+    let mut failures = Vec::new();
+    for mesh in [set(&[MODEL]), set(&[MODEL, PACKED]), set(&[PLAIN]), set(&[MODEL, FADES])] {
+        let mut check = |module: &str, defs: Vec<&str>| match compile(module, &defs) {
+            Ok(m) if m.entry_points.iter().any(|e| e.name == "vertex" && e.stage == Vertex) => {}
+            Ok(_) => failures.push(format!("{module} {defs:?}: no vertex stage")),
+            Err(e) => failures.push(e),
+        };
+        for view in [&[][..], HIGH] {
+            check("sf_bigworld_bevy::shaders::near_tree", set(&[BASE, &["VERTEX_OUTPUT_INSTANCE_INDEX"], &mesh, view]));
+        }
+        for pass in PASSES.iter().copied().chain([&["DEPTH_PREPASS", "UNCLIPPED_DEPTH_ORTHO_EMULATION", "PREPASS_FRAGMENT"][..]]) {
+            let normals: &[&str] = if pass.contains(&"NORMAL_PREPASS") { &["NORMAL_PREPASS_OR_DEFERRED_PREPASS"] } else { &[] };
+            check("sf_bigworld_bevy::shaders::near_tree_prepass", set(&[&["PREPASS_PIPELINE", "VERTEX_OUTPUT_INSTANCE_INDEX"], &mesh, pass, normals]));
+        }
+    }
+    assert!(failures.is_empty(), "{} failed:\n{}", failures.len(), failures.iter().take(3).cloned().collect::<Vec<_>>().join("\n\n"));
 }
 
 fn species() -> Vec<CanopySpecies> {
@@ -364,10 +405,13 @@ fn every_setting_reaches_the_cards() {
     ] {
         change(&mut app, name, value);
         let new = shown(&mut app);
-        assert!(new.params != old.params || new.depth_equal != old.depth_equal || pictures, "{name}: the material is the same");
+        assert!(new.params != old.params || new.species != old.species || new.depth_equal != old.depth_equal || pictures, "{name}: the material is the same");
         assert_eq!(new.albedo != old.albedo, pictures, "{name}: new pictures");
         old = new;
     }
+    assert!(!old.wet, "dry by default");
+    change(&mut app, "bigworld.impostor.wet", "true");
+    assert!(shown(&mut app).wet, "the switch reaches the pipeline's key");
     change(&mut app, "bigworld.impostor.enabled", "false");
     app.update();
     app.update();

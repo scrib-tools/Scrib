@@ -184,7 +184,7 @@ fn known_spells_are_not_offered_and_an_empty_list_says_so() {
     assert!(listed(&mut app, screen).is_empty());
     let texts = app.world().get::<ServiceListScreen>(screen).unwrap().texts.clone();
     let labels = app.world().resource::<ServiceLabels>();
-    assert_eq!(labels.text(&texts.empty.unwrap().0), "This person has nothing more to teach you.");
+    assert_eq!(labels.text(&texts.empty.unwrap().0), "This person has no more spells to sell you.");
     assert!(plain(&labels.text(&texts.bought.unwrap().0)).starts_with("You learned {entry} for {price}"));
 }
 

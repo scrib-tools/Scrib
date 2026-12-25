@@ -28,7 +28,7 @@ rewrites every `GlobalTransform` and Bevy re-collects all mesh instances.
 `StreamingAnchor::visual()` (`mw_exterior_bevy/src/exterior.rs:804-807`); the player has `StreamingAnchor::gameplay()`
 (`exterior.rs:872`). `TransformPlugin` is disabled (`exterior.rs:291`). A streamed cell is a `Stationary` entity with
 `CellCoord` (`stream.rs:1250`). Shaders get world phases from the `WorldOrigin` uniform (`origin.rs:1-40`).
-On a shift frame `sync_origin` (`exterior.rs` ~:942) puts `O_new - O_old` on the camera's `OriginRebase` (vendored
+On a shift frame `sync_origin` (`sf_world_host_bevy/src/origin.rs`; the game chains its clouds and sea scaffold after it, `exterior.rs` `follow_origin`; rules: `sf_world_bevy/src/origin_rebase.rs`) puts `O_new - O_old` on the camera's `OriginRebase` (vendored
 `bevy_render`, WGSL `View::origin_rebase`); "previous = current" motion-vector writers (`mesh_preprocess.wesl` for GPU
 batches, terrain and impostor prepasses) add it, so TAA/DLSS keep their history (FLICKER-1; before, every shift reset it:
 the ~256 m pop of ST-2). A grid change still resets; `--off shiftrebase` restores the reset. Log line `origin shift`.
@@ -54,6 +54,11 @@ placement ends at the far handoff if far-eligible, else its ring's unload radius
 
 **Reveal.** A cell group stays `Visibility::Hidden` until `reveal` in the `Upload` stage (`stream.rs:1575`); `RevealGate`
 (`reveal.rs`) is what loading and door fades wait on.
+
+**Spread over frames (2026-12-25, off by default).** `stream.arrivals.paced`: the `.ktx2` and `.sfmesh` loaders await
+`ArrivalGate::admit` (`superfargoth/crates/sf_arrivals_bevy/src/lib.rs`) before they return, under `stream.arrivals.mib_per_frame`; no
+budget while a reveal holds or in a burst (`sf_world_bevy/src/arrivals.rs`). `stream.reveal.spread`: `reveal` hides a near group's batches again
+and `show_batches` (`stream.rs`) shows `stream.reveal.batches_per_frame` a frame; `is_idle` waits for them.
 
 **Re-homing a placement (AI10c3b1).** `Streaming::rehome` (`stream.rs:677`) moves one placement's entry from loaded
 cell A's Active list to cell B's (only when B is Active: `Rehomed::listed`) and returns B's near group and origin
@@ -183,3 +188,5 @@ stale instance offsets in 0.20).
 ## Specs
 
 `superfargoth/docs/specs/streaming.md`, `world-coordinates.md`.
+
+**Bare ground:** a cell exists where a placement is, so terrain alone streams nothing and has no colliders (`sf_physics_bevy/src/stream.rs` `terrain_chunks` follows Active cells). A caller with terrain asks for the cells its ground passes through: `sf_world/src/index.rs` `ground_cells`, `build_pages_over`; for a world folder `sf_world_host_bevy/src/folder.rs` `ground_index`. The game does not ask yet.

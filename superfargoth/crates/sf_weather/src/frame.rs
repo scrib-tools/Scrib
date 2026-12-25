@@ -17,12 +17,13 @@ use crate::hash::{self, salt};
 use crate::map::ClimateRaster;
 use crate::records::{BoltTerms, CloudTerms, FogTerms, Lightning, SurfaceRates};
 use crate::state::{Blend, CHANNELS, CLOUDS, CUES, FOG, PRECIP, SKY, WIND, WeatherState};
+use crate::storm::Storms;
 use crate::strike::{StrikeLand, StrikePoint};
 
 /// Strike rates are capped here (the thinning bound of the schedule), per game hour.
 pub const LIGHTNING_CAP_PER_HOUR: f32 = 120.0;
 /// Candidate strikes are drawn per bucket of this many game hours.
-const LIGHTNING_BUCKET_HOURS: f64 = 1.0 / 30.0;
+pub(crate) const LIGHTNING_BUCKET_HOURS: f64 = 1.0 / 30.0;
 /// A frame step longer than this (sleep, time skip) reports no strikes.
 const LIGHTNING_MAX_SPAN_HOURS: f64 = 1.0;
 /// Default width of the region border blend, meters.
@@ -120,7 +121,7 @@ impl LightningStrike {
 
     /// Seen from `camera` (world X, Z): its azimuth and distance.
     #[allow(clippy::cast_possible_truncation)]
-    fn seen_from(&mut self, at: DVec2, camera: DVec2) {
+    pub(crate) fn seen_from(&mut self, at: DVec2, camera: DVec2) {
         let d = at - camera;
         self.pos = Some(at);
         self.azimuth = d.y.atan2(d.x) as f32;
@@ -232,14 +233,16 @@ fn by_hour(curve: &KeyCurve, hour: f32) -> f32 {
 /// Mean wind of `preset` in `climate` at `t`: speed and direction wander
 /// inside the preset's ranges (smooth in time).
 #[allow(clippy::many_single_char_names)]
-fn preset_wind(state: &WeatherState, climate_key: u64, p: &BookPreset, t: f64) -> Vec2 {
+fn preset_wind(book: &WeatherBook, state: &WeatherState, climate_key: u64, p: &BookPreset, t: f64) -> Vec2 {
     let w = &p.record.wind;
     let key = climate_key ^ p.key.rotate_left(17);
     let period = crate::records::WindTerms::WANDER_HOURS;
     let s = hash::value_noise(state.seed, key, salt::WIND_SPEED, t, period);
     let d = hash::value_noise(state.seed, key, salt::WIND_DIR, t, period);
     let speed = w.speed[0] + (w.speed[1] - w.speed[0]) * s;
-    let angle = (w.direction_deg + w.direction_jitter_deg * (2.0 * d - 1.0)).to_radians();
+    let own = (w.direction_deg + w.direction_jitter_deg * (2.0 * d - 1.0)).to_radians();
+    // Under a main weather the wind blows the way its patches go; a weather with a fixed direction keeps it.
+    let angle = state.drift(book, t).filter(|_| w.direction_jitter_deg > 0.0).unwrap_or(own);
     Vec2::new(angle.cos(), angle.sin()) * speed
 }
 
@@ -308,18 +311,18 @@ pub fn evaluate_into(book: &WeatherBook, state: &WeatherState, input: &WeatherIn
     frame.tags.clear();
     frame.storms.clear();
 
-    // Per-climate blends, spatially weighted.
-    let mut blends: SmallVec<[(ClimateIx, f32, Blend); 4]> = SmallVec::new();
+    // Per-climate blends, spatially weighted; patches lie over the climates (`patch::over`, patches first).
+    let mut drawn: SmallVec<[(ClimateIx, f32, Blend); 4]> = SmallVec::new();
     for &(c, w) in input.climates {
         if w <= 0.0 {
             continue;
         }
         let blend = state.blend(book, c, input.hours);
         if !blend.is_empty() {
-            blends.push((c, w, blend));
+            drawn.push((c, w, blend));
         }
     }
-    let total: f32 = blends.iter().map(|b| b.1).sum();
+    let total: f32 = drawn.iter().map(|b| b.1).sum();
     if total <= 0.0 {
         let d = WeatherFrame::default();
         frame.sky = d.sky;
@@ -337,16 +340,28 @@ pub fn evaluate_into(book: &WeatherBook, state: &WeatherState, input: &WeatherIn
     acc.gust_length = (0.0, Wind::default().gust_length);
     let mut surface = SurfaceRates::default();
     let mut lightning_rate = 0.0;
-    for (c, wc, blend) in &mut blends {
-        *wc /= total;
+    let site: SmallVec<[(ClimateIx, f32); 4]> = drawn.iter().map(|d| (d.0, d.1)).collect();
+    let is_patch = |c: ClimateIx| book.patch_windows(c).is_some();
+    let ground: f32 = site.iter().filter(|e| !is_patch(e.0)).map(|e| e.1).sum();
+    let shares = crate::patch::over(&site, |c| book.patch_windows(c));
+    // What the patches do to the climates' ambience and storm wind.
+    let (mut patch_hush, mut patch_storm) = (0.0, 0.0);
+    for (c, wc) in &shares {
+        let Some((_, weight, blend)) = drawn.iter().find(|d| d.0 == *c) else { continue };
         let climate = book.c(*c);
+        let lies_over = ground > 0.0 && is_patch(*c);
+        // The climate's part of the place, patches or not.
+        let part = if ground > 0.0 { weight / ground } else { weight / total };
         let mut storm = 0.0;
         // How much of the climate's ambience the weather hushes (cue channel).
         let mut hush = 0.0;
-        for (p, w) in blend.iter() {
+        for (p, w) in blend {
             let bp = book.p(*p);
             let rec = &bp.record;
-            let w = w.map(|x| x * *wc);
+            let mut w = *w;
+            for (x, share) in w.iter_mut().zip(wc) {
+                *x *= share;
+            }
             // Continuous channels.
             add_scaled!(acc.clouds, rec.clouds, w[CLOUDS]; coverage, cloud_type, density, wetness, storm, erosion, base, thickness, speed, cirrus, cirrus_height);
             // Valley fog (weather/fog.md "Valley fog"): while it is on, a weather that lies in the low ground
@@ -402,7 +417,7 @@ pub fn evaluate_into(book: &WeatherBook, state: &WeatherState, input: &WeatherIn
             acc.fog.precip_share += f.precip_share.clamp(0.0, 1.0) * f.height_density * hf * w[FOG];
             add_scaled!(acc.fog, f, w[FOG]; height_falloff, height_base, bank_falloff, bank_coverage, albedo, phase_g, ambient);
             acc.w_fog += w[FOG];
-            acc.wind += preset_wind(state, climate.key, bp, input.hours) * w[WIND];
+            acc.wind += preset_wind(book, state, climate.key, bp, input.hours) * w[WIND];
             acc.wind_mid += f32::midpoint(rec.wind.speed[0], rec.wind.speed[1]) * w[WIND];
             acc.gustiness += rec.wind.gustiness * w[WIND];
             acc.w_wind += w[WIND];
@@ -431,7 +446,13 @@ pub fn evaluate_into(book: &WeatherBook, state: &WeatherState, input: &WeatherIn
                 add_cue(&mut frame.cues, &cue.sound, cue.volume * w[CUES], false);
             }
         }
-        let ambience = (*wc - hush).max(0.0);
+        if lies_over {
+            patch_hush += hush;
+            patch_storm += storm;
+            continue;
+        }
+        storm += patch_storm * part;
+        let ambience = (part * (1.0 - patch_hush) - hush).max(0.0);
         for cue in &climate.record.cues {
             add_cue(&mut frame.cues, &cue.sound, cue.volume * ambience, true);
         }
@@ -495,8 +516,8 @@ pub fn evaluate_into(book: &WeatherBook, state: &WeatherState, input: &WeatherIn
     }
     frame.visibility_m = if extinction > 0.0 { (KOSCHMIEDER / extinction).min(MAX_VISIBILITY_M) } else { MAX_VISIBILITY_M };
 
-    for (c, wc, _) in &blends {
-        strikes(book, state, *c, *wc, input.prev_hours, input.hours, &mut frame.lightning);
+    for (c, wc) in &shares {
+        strikes(book, state, *c, wc[PRECIP], input.prev_hours, input.hours, &mut frame.lightning);
     }
     frame.lightning.sort_by(|a, b| a.time.total_cmp(&b.time));
 }
@@ -618,18 +639,18 @@ fn strikes(book: &WeatherBook, state: &WeatherState, climate: ClimateIx, weight:
 
 /// The thunder of the strike `seed`.
 #[allow(clippy::cast_possible_truncation)]
-fn thunder(l: &Lightning, seed: u64) -> Option<RecordId> {
+pub(crate) fn thunder(l: &Lightning, seed: u64) -> Option<RecordId> {
     (!l.thunder.is_empty()).then(|| l.thunder[(hash::mix(seed ^ 4) % l.thunder.len() as u64) as usize].clone())
 }
 
 /// The cloud base of a blend, meters (cloud channel).
-fn cloud_base(book: &WeatherBook, blend: &[(PresetIx, [f32; CHANNELS])]) -> f32 {
+pub(crate) fn cloud_base(book: &WeatherBook, blend: &[(PresetIx, [f32; CHANNELS])]) -> f32 {
     let (sum, weight) = blend.iter().fold((0.0, 0.0), |(s, n), (p, w)| (s + book.p(*p).record.clouds.base * w[CLOUDS], n + w[CLOUDS]));
     if weight > 0.0 { sum / weight } else { 0.0 }
 }
 
 /// Poisson-distributed count with mean `lambda` by CDF inversion (capped at 63).
-fn poisson(lambda: f64, u: f64) -> u64 {
+pub(crate) fn poisson(lambda: f64, u: f64) -> u64 {
     let mut p = (-lambda).exp();
     let mut cdf = p;
     let mut k = 0;
@@ -659,7 +680,7 @@ pub struct StrikeGround<'a> {
 
 /// A strike called by a spell, a quest or a test: at `at` (world X, Z), hitting exactly the altitude `altitude`, or
 /// seeking the highest place around when `None`. Its looks and its cloud base are those of the weather of `climate` at
-/// `time` (the default lightning where that weather has none).
+/// `time`, or of the storm that drifts over `at` (the default lightning where that weather has none).
 #[allow(clippy::too_many_arguments)]
 pub fn called_strike(
     book: &WeatherBook,
@@ -671,7 +692,8 @@ pub fn called_strike(
     (at, altitude): (DVec2, Option<f32>),
     seed: u64,
 ) -> LightningStrike {
-    let blend = state.blend(book, climate, time);
+    // The storm it comes from may be one that drifts over the place.
+    let blend = state.blend_at(book, &state.site_under_patches(book, &[(climate, 1.0)], at, time), time);
     let l = strike_rate(book, &blend).1.and_then(|p| book.p(p).record.lightning.clone()).unwrap_or_default();
     let cloud_base_m = cloud_base(book, &blend) + ground.cloud_base_lift_m;
     let foot = match altitude {
@@ -704,6 +726,7 @@ pub fn called_strike(
 /// camera's own frame). Each strike's azimuth and distance are from `camera`.
 /// With a `ground` it seeks the highest place around its spot ([`crate::strike`]);
 /// where none lies under the cloud it stays at its spot, inside the cloud.
+/// Patches of travelling weather have their own ([`crate::storm`]); the climates strike as far as patches leave them room.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss, clippy::many_single_char_names, clippy::too_many_arguments)]
 pub fn world_strikes(
     book: &WeatherBook,
@@ -725,6 +748,8 @@ pub fn world_strikes(
     let n = (2.0 * WORLD_STRIKE_RADIUS_M / WORLD_STRIKE_CELL_M) as i64 + 1;
     let first = (from / LIGHTNING_BUCKET_HOURS).floor() as i64;
     let last = (to / LIGHTNING_BUCKET_HOURS).floor() as i64;
+    let storms = Storms::new(book, state, raster, from, to);
+    storms.strikes(ground, camera, from, to, out);
     for iz in 0..n {
         for ix in 0..n {
             let (cx, cz) = (c0.x as i64 + ix, c0.y as i64 + iz);
@@ -749,7 +774,9 @@ pub fn world_strikes(
                     let blend = state.blend(book, climate, time);
                     let (rate, heaviest) = strike_rate(book, &blend);
                     let Some(p) = heaviest else { continue };
-                    if hash::unit(hash::mix(h ^ 1)) * cap >= f64::from(rate * weight) {
+                    // The shares under patches are asked last: most candidates have fallen away by then.
+                    let kept = hash::unit(hash::mix(h ^ 1)) * cap;
+                    if kept >= f64::from(rate * weight) || kept >= f64::from(rate * weight * storms.room(pos, time)) {
                         continue;
                     }
                     let l = book.p(p).record.lightning.as_ref().expect("heaviest has lightning");

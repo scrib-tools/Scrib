@@ -153,6 +153,19 @@ pub const EXTRA_PRESET_RECORDS: &str = "weather/extra-presets.ron";
 /// (`clouds.genus`), applied after the presets are generated and patched.
 pub const CLOUD_RECORDS: &str = "weather/clouds.ron";
 
+/// VFS path of the weather mod's travelling weather (weather/patches.md): the island's main
+/// weathers and what drifts over it, applied after the presets.
+pub const MOVING_RECORDS: &str = "weather/moving.ron";
+
+/// VFS path of the made-up climates that test levels draw (`levels/<name>.climates.ron`); no region of the game has one.
+pub const LEVEL_CLIMATES: &str = "weather/level-climates.ron";
+
+/// VFS path of the climates of generated worlds; no region of the game has one.
+pub const WORLD_CLIMATES: &str = "weather/world-climates.ron";
+
+/// VFS path of the list that gives each climate class of a generated world its climate (`sf_weather::ClassClimates`).
+pub const WORLD_CLASSES: &str = "weather/world-classes.ron";
+
 /// The preset record id of a preset name, `mw_weather/<name>` (lowercase), Morrowind's or an extra.
 pub fn preset_id_of(name: &str) -> RecordId {
     RecordId::new(&format!("mw_weather/{name}"))

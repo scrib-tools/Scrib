@@ -75,8 +75,10 @@ pub mod turn;
 mod settings;
 pub mod setup;
 pub mod setup_folders;
+pub mod setup_parts;
 mod sizes;
 mod stack;
+pub mod talk_layout;
 mod theme;
 mod view_model;
 mod virtual_list;
@@ -96,6 +98,8 @@ mod tests_keymap;
 #[cfg(test)]
 mod tests_display;
 #[cfg(test)]
+mod tests_menu_entries;
+#[cfg(test)]
 mod tests_mods;
 #[cfg(test)]
 mod tests_notify;
@@ -103,6 +107,8 @@ mod tests_notify;
 mod tests_progress;
 #[cfg(test)]
 mod tests_setup;
+#[cfg(test)]
+mod tests_setup_parts;
 #[cfg(test)]
 mod tests_text;
 #[cfg(test)]

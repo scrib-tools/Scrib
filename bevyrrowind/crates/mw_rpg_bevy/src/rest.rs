@@ -2,7 +2,7 @@
 //! `sf_ui_screens::rest_screen`, the framework's rule (`sf_rpg::rest`) decides refusals and Rest vs Wait, and a
 //! chosen rest passes the hours behind a fade.
 //!
-//! - **Ask** ([`RestOpen`]): the pause menu's "Rest / Wait" entry (`mw_exterior_bevy::pause_menu`, no dedicated
+//! - **Ask** ([`RestOpen`]): the pause menu's "Rest or wait" entry (`mw_exterior_bevy::pause_menu`, no dedicated
 //!   key: owner 2026-12-20, rest.md "Reaching it"), or the shell's `RestRequested` for the player (a bed's approved `sleep`: `bed`, so sleep is offered and
 //!   lying counts as on the ground), or a script's `ShowRestMenu` (a scripted bed, `dialogue/script_uses.rs`), or the player's use of an object whose
 //!   record opens [`REST`] (`use_outcome`; as a bed).
@@ -12,7 +12,7 @@
 //!   is the cell's `RESTING_IS_ILLEGAL` flag, written from the player's cell by `crate::place`).
 //! - **Refused**: the screen opens with the reasons (`rest-refused-ground`, `rest-refused-enemies`) and OK only:
 //!   `OpenMW` shows a message box and no dialog.
-//! - **Rest / Wait** → the screen closes, a [`RestPending`] plan waits for the fade's cut (`StartBlackout`, the
+//! - **Rest or wait** → the screen closes, a [`RestPending`] plan waits for the fade's cut (`StartBlackout`, the
 //!   `FadeCutHooks`), where [`apply_pending_rest`] passes the time and restores the stats; with no fade (headless)
 //!   it applies at once.
 //! - **Apply**: the hours go through `Rpg::pass_time_ms` (the `MWScript` calendar globals, then the clock and the
@@ -21,7 +21,7 @@
 //!   `Actors::restoreDynamicStats`); a [`RestEnded`] follows (`mw_saves_bevy` autosaves on it).
 //!
 //! Ported from `OpenMW` `4e718b5` `apps/openmw/mwgui/waitdialog.cpp` (`startWaiting`, `onWaitingProgressChanged`,
-//! `setCanRest`). Not here: the random encounter while sleeping (the plan's `interrupt_at` seam), "until healed", other actors' restoration while the player waits.
+//! `setCanRest`). Who comes by and breaks it off: `crate::visitors`. Not here: "until healed", other actors' restoration while the player waits.
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
@@ -136,6 +136,7 @@ struct RestOpenFor {
 pub fn add(app: &mut App) {
     mw_boot_bevy::ui_screens::add(app);
     add_screen(app, REST);
+    crate::visitors::add(app);
     app.init_resource::<RestSettings>()
         .init_resource::<RestPlace>()
         .init_resource::<RestPending>()
@@ -341,7 +342,8 @@ fn host_rest(
 
 /// Passes a pending rest (module docs): at the fade's cut, or at once without a fade.
 pub fn apply_pending_rest(world: &mut World) {
-    let Some(plan) = world.get_resource_mut::<RestPending>().and_then(|mut p| p.0.take()) else { return };
+    let Some(mut plan) = world.get_resource_mut::<RestPending>().and_then(|mut p| p.0.take()) else { return };
+    let visit = crate::visitors::expect(world, &mut plan);
     let ms = plan.span_ms();
     if let Some(mut rpg) = world.get_resource_mut::<Rpg>() {
         rpg.pass_time_ms(ms);
@@ -357,6 +359,9 @@ pub fn apply_pending_rest(world: &mut World) {
     let hours = plan.passed_hours() as f32;
     if let Some(mut commands) = world.get_resource_mut::<Messages<StatCommand>>() {
         commands.write(StatCommand::new(StatOwner::Player(HOST_KEY), CauseKind::Rest, vec![StatOp::Rest { hours, sleep: plan.sleep() }]));
+    }
+    if let Some(visit) = visit {
+        crate::visitors::arrive(world, visit, plan.sleep());
     }
     world.write_message(RestEnded { plan });
     info!("rest: {} {} h", if plan.sleep() { "slept" } else { "waited" }, plan.passed_hours());

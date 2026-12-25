@@ -13,7 +13,7 @@ Kit(
     ]),
     ( name: "Strength (0 is off)", rows: [
       Slider( id: "sprint-strength", label: "Blur in a first-person sprint", tunable: "camera.edges.sprint", min: 0, max: 2, step: 0.05, unit: "" ),
-      Slider( id: "hurt-strength", label: "Red when hurt", tunable: "camera.edges.hurt", min: 0, max: 2, step: 0.05, unit: "" ),
+      Slider( id: "hurt-strength", label: "Damage indicator", tunable: "camera.edges.hurt", min: 0, max: 2, step: 0.05, unit: "" ),
       Slider( id: "hidden-strength", label: "Dark edges while hidden", tunable: "camera.edges.hidden", min: 0, max: 2, step: 0.05, unit: "" ),
     ]),
     ( name: "Scene", rows: [

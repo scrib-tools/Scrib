@@ -125,7 +125,7 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 - Do: draw the club, hit the crate until it breaks, then the barrel, then the pot; the cup with fists or the bow; take a bottle; save, load.
 - Ask (yes/no): (1) Does each thing break and is it gone at once, so that you can walk where it stood? (2) Do the barrel's bottles lie on the ground, and can you take one? (3) Is the number of hits right? (4) After the load, is all of it still gone and the loot still there?
 - Known, not part of this check: the look and the sound of a blow are first guesses (the sound needs `audio.impact.enabled`); pieces sink as they go, their size kept (BG-155); the crate may be empty.
-- Status: awaiting owner.
+- Status: awaiting owner. Run 2026-12-25 on batch 18 (`tools/play/breaks.py`): crate, barrel and pot break and spill; face the thing, a crate takes 7 blows, a barrel by its health 10. The cup, taking a bottle, save and load were not tried.
 
 ### IN-MOVE: The player moves furniture (`owner_launch.sh scene level-furniture-lab`; IN6)
 - Kind: test scene `level-furniture-lab`, noon, clear, `mw.rules.interaction.move_furniture` on (off in the game until this look). West to east: stool, chair, bench, table, bar counter.
@@ -217,13 +217,13 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 - Status: **FAIL 2026-12-07** (owner, main d167125b, from the free camera after 35 s as the player): "that's not very good". The NPC pulled the chair out, then "was standing there, useless" (log: walk given up); sat on the stool (the eased sit-down "wasn't very satisfying either"); the bench was marked sat and left within 10 ms; from 10 s after the free camera the NPC was dormant and ignored the prayer stool, bed, bed edge and counter. Player prompts not tried. The headless proofs did not run the game's walking, navigation or dormancy. Diagnosis on `wt/pose-live`; re-check after it.
 
 ### IN-REST: Rest and wait (`owner_launch.sh scene level-pose-lab`; the pause menu, or a bed)
-- Do: walk in the open, Esc, pick Rest / Wait (no key). Pick Wait, 3 hours. Then use a bed's Sleep and pick Rest, 8 hours. Chair: sitting offers no Wait yet (not built). Jump and open the menu in the air; swim and open it.
+- Do: walk in the open, Esc, pick Rest or wait (no key). Pick Wait, 3 hours. Then use a bed's Sleep and pick Rest, 8 hours. Chair: sitting offers no Wait yet (not built). Jump and open the menu in the air; swim and open it.
 - See: the screen shows the hour and an hours control; the fade passes the time (the clock jumps by the hours); health and magicka rise after a sleep, only fatigue after a wait; in the air or in water a refusal line with OK only.
 - Reachable (headless): `mw_rpg_bevy` `rest_tests` (refusals, bed request, clock, stats); the place's no-sleep rule: IN-REST-2.
-- Ask (yes/no): (1) Does the pause menu's Rest / Wait open the screen and the fade pass the hours? (2) After a sleep are you healed, after a wait not? (3) Are water and air refused with a clear line?
+- Ask (yes/no): (1) Does the pause menu's Rest or wait open the screen and the fade pass the hours? (2) After a sleep are you healed, after a wait not? (3) Are water and air refused with a clear line?
 
 ### IN-REST-2: Wait only where sleeping is illegal (`owner_launch.sh view "Balmora, Guild of Mages"`)
-- Do: Esc, Rest / Wait. Then walk out the door into Balmora, Esc, Rest / Wait again.
+- Do: Esc, Rest or wait. Then walk out the door into Balmora, Esc, Rest or wait again.
 - See: inside the guild only Wait is offered (the note: "You cannot sleep here. You can only wait."); outside Rest is back. A bed in such a place still offers Rest (OpenMW).
 - Reachable (headless, real install): `mw_rpg_bevy` `place_tests::real_no_sleep_interiors_reach_the_rest_rule_and_the_dialogue` (736 of 1328 interiors carry the flag; standing in the guild gives Wait only); the door and outdoor squares: `place_tests` (synthetic cells), `sf_world_bevy` `place::tests`.
 - Ask (yes/no): (1) In the guild, only Wait? (2) Outside, Rest again?
@@ -245,3 +245,10 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 - Reachable (headless, real install and bake): `mw_exterior_bevy` `level::street_life::tests::every_state_of_the_street_shows_its_gestures` (9 states, idles on and off, awake in the free camera) and `the_kit_offers_the_streets_states`.
 - Ask (yes/no): (1) In the rain, do the people in the open shiver or look up at the sky, while the two under the roof don't shiver? (2) Do the two at the fire turn to it and warm their hands? (3) Late, do people yawn or nod off, and in the morning, do they stretch? (4) Does every gesture start and end without a pop, and do the six look like different people rather than one film?
 - **PASS (owner 2026-12-08, 82ea55fe):** "everything was good. just one small issue": the NPC with a shield keeps it on his arm while he yawns, and it clips with his face (BG-261).
+
+### IN-NIGHT: something breaks off a night outside (`cargo dev scene level-night-camp`, 21:00, visitors switched on)
+- Kind: test scene (`levels/night-camp.ron`, kit `night-camp.kit.ron`), awaiting owner. Built: while the player sleeps somebody may come (`records/visitors.ron`): the sleep ends at that hour, a line says so, they stand 7 to 12 m off and attack. Off in the game (`rest.visitors.enabled`); the panel (Insert) has the switch and how often.
+- Do: pause menu, Rest or wait, rest eight hours. Fight or run. Again; then with the switch off.
+- Ask (yes/no): (1) Do you see what woke you, and have time to draw your weapon? (2) Is it clear that your sleep was broken off, and what time it is? (3) With the switch off, do you sleep until morning?
+- Log: `visitors: ... after N h`.
+- Reachable (headless): `mw_rpg_bevy` `visitors_tests` (made-up creatures). Not tried: a real body from this placement, over an install.

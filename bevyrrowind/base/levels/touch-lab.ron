@@ -14,7 +14,7 @@
     hour: Some(12.0),
     weather: Some("clear"),
     cameras: [
-        (name: "row", eye: (0.0, 4.5, 12.0), target: (0.0, 0.6, 0.0)),
+        (name: "row", eye: (0.0, 4.5, 7.0), target: (0.0, 0.6, 0.0)),
     ],
     spawns: [
         // The player faces the row from its south side, in front of the basin.

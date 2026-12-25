@@ -19,12 +19,7 @@ sf_fx = { workspace = true, features = ["bevy"] }
 # A flying spell's model, ball and light (`cast::bolt_look`); all already in the graph through `mw_actors_bevy`.
 bevy_asset.workspace = true
 bevy_camera.workspace = true
-bevy_light.workspace = true
-bevy_mesh.workspace = true
 bevy_pbr.workspace = true
-bevy_shape.workspace = true
-bevy_world_serialization.workspace = true
-big_space.workspace = true
 mw_assets.workspace = true
 bevy_camera_controller = { workspace = true, features = ["free_camera"] }
 bevy_ecs = { workspace = true, features = ["std"] }
@@ -101,6 +96,8 @@ sf_controller.workspace = true
 mw_player_bevy.workspace = true
 sf_action.workspace = true
 sf_combat_bevy.workspace = true
+# What is seen of a flight and what it leaves (`shot`, `cast::bolt_look`).
+sf_shots_bevy.workspace = true
 # What a bolt flies as (`cast::bolts`: `ProjectileSpec`, `Launch`) and `combat.feel.*` in the options rows' test.
 sf_combat.workspace = true
 # `ActionBody`: where the player stands, for a drop (already in the graph through `mw_player_bevy`).
@@ -114,6 +111,8 @@ sf_controller_bevy.workspace = true
 sf_coords.workspace = true
 # Magic effects on the characters (`effects`).
 sf_effects_bevy.workspace = true
+# What a bolt does to the world it strikes (`cast::world`); its set runs behind the bolts.
+sf_reactions_bevy.workspace = true
 # `UseApproved` and `ActivationSystems`: talk and take run on an approved use (IN32c2); already in
 # the graph through `mw_doors_bevy`.
 sf_interaction_bevy.workspace = true
@@ -160,6 +159,11 @@ workspace-hack.workspace = true
 sf_save_bevy.workspace = true
 
 [dev-dependencies]
+# What is seen of a flight (`cast/bolt_look_tests`, `shot_look_tests`).
+bevy_light.workspace = true
+bevy_mesh.workspace = true
+bevy_world_serialization.workspace = true
+big_space.workspace = true
 # A made-up baked map tile in a temporary store (`map_ui_tests.rs`).
 sf_texture.workspace = true
 tempfile.workspace = true
@@ -177,6 +181,7 @@ sf_texture_bevy.workspace = true
 # The dialogue pin's headless test: actors the allocator sees (a `Mover` at a `WorldPos`).
 # A swing under way when the inventory opens (`stage_idle_tests`); already in the graph through `sf_anim_bevy`.
 sf_anim_graph.workspace = true
+sf_anim.workspace = true
 # The type of a cooked model in the creation figure's made-up content (`chargen_looks_tests`); already in the graph.
 sf_model.workspace = true
 # The real spawner hooks of doors and lights (`hidden_tests`).

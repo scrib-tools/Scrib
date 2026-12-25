@@ -53,7 +53,9 @@ used objects ask too, each **off** by a switch of its own.
   eye round themselves alone. `lean` (seconds): the tip goes wind × `lean` aside, the card gets no longer. The wind is the one `wind` uses
   (`Weather::wind`, one for all seats of an instance); with `lean` above 0 an instance's properties are written whenever it changes.
 - **Light on `Lit` ones**, one sum per instance on the CPU: sun, moon, sky (`light_of`) and the point lights in reach (`lamp_light`, both
-  `superfargoth/crates/sf_render_order_bevy/src/light.rs`). Nothing is gathered while nothing `Lit` runs.
+  `superfargoth/crates/sf_render_order_bevy/src/light.rs`). The sky's part is `SkyIrradiance` (same file), which
+  `sf_sky_bevy` writes each frame from `SkyState::sky_irradiance`; the water's and the shore's spray read it too. Only without a told sky is it a
+  share of the sun (`fx.sky_fill`, `water.underwater.sky_fill`). Nothing is gathered while nothing `Lit` runs.
 - **Eye, wind.** The camera is `sf_view_bevy::GameView` under a `WorldspaceRoot`; the wind is `WindField`, which the exterior keeps.
 
 ### Spells
@@ -103,6 +105,11 @@ highest step reached, its size the fourth root of energy over `from_j` (`WaterFx
   after `mw.water_fx.again_after_s` (1 s) wholly out of the water. A wave over a thing at rest: nothing (`EnteredWater::fall`).
 - **People** (`ActionBody`, awake `Mover`): the tick the feet go under after one in the air, at that tick's falling speed. Mass: 75 kg by
   the capsule's volume against a person's. Wading, swimming, flying, a teleport, walking on water: nothing.
+- **Legs that wade** (`fx.wading.enabled`, off): the record's `wade` (`Wade`, `superfargoth/crates/sf_fx/src/wade.rs`). By each foot's own speed: it
+  goes in, throws water ahead while pushed through, comes out, drips ever slower. A standing foot under a wave: nothing. `WadingPlugin`
+  (`superfargoth/crates/sf_water_fx_bevy/src/wading.rs`, no renderer) follows the feet a host lists each frame in `WadingFeet`; `drawn_feet`
+  (`superfargoth/crates/sf_controller_bevy/src/lib.rs`) says where an animated body's are; the game lists whoever is within `reach_m` of the eye
+  (`bevyrrowind/crates/mw_environment_bevy/src/wading.rs`). Size: speed over `from_mps`, times the body's girth. `scene level-wade` (WA-48).
 
 ## Bevy features used
 
@@ -110,7 +117,7 @@ highest step reached, its size the fourth root of energy over `from_j` (`WaterFx
 
 ## Switches and counters
 
-`fx.enabled` (true, all of them), who may ask: `fx.hits.enabled` (true), `fx.spells.enabled`, `fx.water.enabled`, `fx.uses.enabled` (a used
+`fx.enabled` (true, all of them), who may ask: `fx.hits.enabled` (true), `fx.spells.enabled`, `fx.water.enabled`, `fx.wading.enabled`, `fx.uses.enabled` (a used
 object's `effect`) (false), `fx.amount`, `fx.distance_scale`, `fx.max_instances`, `fx.max_particles`, `fx.anchor_reach_m`, `fx.sky_fill`, `fx.share_m`
 (`superfargoth/crates/sf_fx/src/settings.rs:6`). Counter: `FxStats`, on the panel of
 `scene level-particles` (FX-1): a stand for every loaded effect, a new file's too, but for what lands with the rain and `Upright` flames (`bevyrrowind/crates/mw_exterior_bevy/src/level/effects.rs`).

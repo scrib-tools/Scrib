@@ -102,6 +102,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
+name = "aead"
+version = "0.5.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d122413f284cf2d62fb1b7db97e02edb8cda96d769b16e443a4f6195e35662b0"
+dependencies = [
+ "crypto-common",
+ "generic-array",
+]
+
+[[package]]
 name = "aes"
 version = "0.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -119,7 +129,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3019c0b8d883a8a17df3129e417ef463c087807d245e8881a31d583dee1c0519"
 dependencies = [
  "cfg-if",
- "getrandom",
+ "getrandom 0.4.3",
  "once_cell",
  "serde",
  "version_check",
@@ -1316,7 +1326,7 @@ dependencies = [
  "bitflags 2.13.2",
  "bytemuck",
  "fixedbitset",
- "getrandom",
+ "getrandom 0.4.3",
  "rand",
  "rand_pcg",
  "ron",
@@ -2676,13 +2686,37 @@ checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
 
 [[package]]
 name = "chacha20"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c3613f74bd2eac03dad61bd53dbe620703d4371614fe0bc3b9f04dd36fe4e818"
+dependencies = [
+ "cfg-if",
+ "cipher",
+ "cpufeatures 0.2.17",
+]
+
+[[package]]
+name = "chacha20"
 version = "0.10.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65c35e4b699c7e15ccbe7ee35c005e4fc0a278d22238a2857e6ce2dadeda1b06"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
- "rand_core",
+ "rand_core 0.10.1",
+]
+
+[[package]]
+name = "chacha20poly1305"
+version = "0.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "10cd79432192d1c0f4e1a0fef9527696cc039165d729fb41b3f4f4f354c2dc35"
+dependencies = [
+ "aead",
+ "chacha20 0.9.1",
+ "cipher",
+ "poly1305",
+ "zeroize",
 ]
 
 [[package]]
@@ -2693,6 +2727,7 @@ checksum = "773f3b9af64447d2ce9850330c473515014aa235e6a783b02db81ff39e4a3dad"
 dependencies = [
  "crypto-common",
  "inout",
+ "zeroize",
 ]
 
 [[package]]
@@ -3031,6 +3066,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "78c8292055d1c1df0cce5d180393dc8cce0abec0a7102adb6c7b1eef6016d60a"
 dependencies = [
  "generic-array",
+ "rand_core 0.6.4",
  "typenum",
 ]
 
@@ -3063,7 +3099,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote",
- "syn 2.0.119",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -3749,6 +3785,17 @@ dependencies = [
 
 [[package]]
 name = "getrandom"
+version = "0.2.17"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ff2abc00be7fca6ebc474524697ae276ad847ad0a6b3faa4bcb027e9a4614ad0"
+dependencies = [
+ "cfg-if",
+ "libc",
+ "wasi",
+]
+
+[[package]]
+name = "getrandom"
 version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "300e883d756b2e4ec94e02791f39b04b522276138852cfc41d9fb7e904106099"
@@ -3757,7 +3804,7 @@ dependencies = [
  "js-sys",
  "libc",
  "r-efi",
- "rand_core",
+ "rand_core 0.10.1",
  "wasm-bindgen",
 ]
 
@@ -4505,7 +4552,7 @@ version = "0.1.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1c00acbd29eabad4a2392fa0e921c874934dbbf4194312ad20f04a0ed67a3cb3"
 dependencies = [
- "getrandom",
+ "getrandom 0.4.3",
  "libc",
 ]
 
@@ -5205,6 +5252,7 @@ dependencies = [
  "sf_controller",
  "sf_coords",
  "sf_emitters",
+ "sf_human",
  "sf_lod",
  "sf_map",
  "sf_map_bake",
@@ -5542,6 +5590,7 @@ dependencies = [
  "sf_calendar",
  "sf_camera_bevy",
  "sf_character_bevy",
+ "sf_cloth",
  "sf_combat",
  "sf_console_bevy",
  "sf_controller",
@@ -5556,11 +5605,15 @@ dependencies = [
  "sf_gi_bevy",
  "sf_groundcover",
  "sf_groundcover_bevy",
+ "sf_heat",
  "sf_interaction_bevy",
+ "sf_lamp_place_bevy",
  "sf_lod_bevy",
  "sf_map",
+ "sf_people_bevy",
  "sf_physics_bevy",
  "sf_picture_bevy",
+ "sf_reactions_bevy",
  "sf_records",
  "sf_rockgen",
  "sf_rockgen_bevy",
@@ -5579,6 +5632,8 @@ dependencies = [
  "sf_tunables_bevy",
  "sf_ui_bevy",
  "sf_weather_bevy",
+ "sf_weathermap_bevy",
+ "sf_wildlife",
  "sf_world",
  "sf_world_bevy",
  "tes3",
@@ -5677,27 +5732,32 @@ dependencies = [
  "sf_bake",
  "sf_buoyancy_bevy",
  "sf_character_bevy",
+ "sf_controller",
  "sf_controller_bevy",
  "sf_coords",
  "sf_effects_bevy",
  "sf_emitters",
  "sf_fx",
+ "sf_lamp_place_bevy",
  "sf_mods",
  "sf_physics_bevy",
  "sf_records",
  "sf_sky_bevy",
  "sf_stats_bevy",
+ "sf_swim_bevy",
  "sf_terrain_bevy",
  "sf_tunables_bevy",
  "sf_vfs",
  "sf_water",
  "sf_water_bevy",
  "sf_water_fx_bevy",
+ "sf_water_host_bevy",
  "sf_weather",
  "sf_weather_bevy",
  "sf_world",
  "sf_world_bevy",
  "sf_worldgen",
+ "tempfile",
  "tes3",
  "workspace-hack",
 ]
@@ -5768,6 +5828,8 @@ dependencies = [
  "sf_camera_bevy",
  "sf_character",
  "sf_character_bevy",
+ "sf_cloth_bevy",
+ "sf_cloth_push_bevy",
  "sf_combat",
  "sf_combat_bevy",
  "sf_console_bevy",
@@ -5783,13 +5845,16 @@ dependencies = [
  "sf_gi_bevy",
  "sf_groundcover",
  "sf_groundcover_bevy",
+ "sf_heat_bevy",
  "sf_interaction_bevy",
+ "sf_lamp_place_bevy",
  "sf_level",
  "sf_level_bevy",
  "sf_lod",
  "sf_lod_bevy",
  "sf_map",
  "sf_map_bevy",
+ "sf_menu_bevy",
  "sf_model",
  "sf_model_bevy",
  "sf_mods",
@@ -5797,9 +5862,11 @@ dependencies = [
  "sf_nav_bake",
  "sf_nav_bevy",
  "sf_nav_recast",
+ "sf_people_bevy",
  "sf_physics",
  "sf_physics_bevy",
  "sf_player_bevy",
+ "sf_reactions_bevy",
  "sf_records",
  "sf_render_order_bevy",
  "sf_rockgen",
@@ -5812,7 +5879,7 @@ dependencies = [
  "sf_scenekit_bevy",
  "sf_script_bevy",
  "sf_shore",
- "sf_shore_bevy",
+ "sf_shore_host_bevy",
  "sf_sky_bevy",
  "sf_stats_bevy",
  "sf_surface_bevy",
@@ -5830,10 +5897,14 @@ dependencies = [
  "sf_view_bevy",
  "sf_water",
  "sf_water_bevy",
+ "sf_water_host_bevy",
  "sf_weather_bevy",
+ "sf_weathermap_bevy",
+ "sf_wildlife_bevy",
  "sf_wind_bevy",
  "sf_world",
  "sf_world_bevy",
+ "sf_world_host_bevy",
  "sf_worldgen",
  "tempfile",
  "tes3",
@@ -5854,16 +5925,22 @@ dependencies = [
  "bevy_mesh",
  "bevy_shader",
  "bevy_time",
+ "bevy_transform",
  "mw_base",
  "mw_boot_bevy",
  "mw_install",
  "mw_mods",
+ "mw_world",
  "semver",
+ "sf_cloth_bevy",
+ "sf_cloth_world_bevy",
  "sf_combat",
  "sf_coords",
  "sf_fx_bevy",
+ "sf_heat_bevy",
  "sf_mods",
  "sf_records",
+ "sf_sky_bevy",
  "sf_tunables_bevy",
  "sf_world_bevy",
  "tempfile",
@@ -6012,12 +6089,16 @@ dependencies = [
  "sf_audio",
  "sf_base",
  "sf_calendar",
+ "sf_cloth",
  "sf_combat",
  "sf_console",
+ "sf_controller",
  "sf_crime",
  "sf_effects",
  "sf_emitters",
  "sf_fx",
+ "sf_heat",
+ "sf_human",
  "sf_interaction",
  "sf_map",
  "sf_map_bake",
@@ -6127,6 +6208,7 @@ dependencies = [
  "sf_nav",
  "sf_nav_bevy",
  "sf_nav_recast",
+ "sf_people_bevy",
  "sf_physics",
  "sf_physics_bevy",
  "sf_player_bevy",
@@ -6137,6 +6219,7 @@ dependencies = [
  "sf_script",
  "sf_script_bevy",
  "sf_stats_bevy",
+ "sf_swim_bevy",
  "sf_ui",
  "sf_ui_bevy",
  "sf_ui_screens",
@@ -6259,7 +6342,6 @@ dependencies = [
  "bevy_math",
  "bevy_mesh",
  "bevy_pbr",
- "bevy_shape",
  "bevy_tasks",
  "bevy_time",
  "bevy_transform",
@@ -6299,6 +6381,7 @@ dependencies = [
  "sf_action_bevy",
  "sf_ai",
  "sf_ai_bevy",
+ "sf_anim",
  "sf_anim_bevy",
  "sf_anim_graph",
  "sf_app_bevy",
@@ -6330,11 +6413,13 @@ dependencies = [
  "sf_physics_bevy",
  "sf_picture_bevy",
  "sf_player_bevy",
+ "sf_reactions_bevy",
  "sf_records",
  "sf_rpg",
  "sf_rpg_ui",
  "sf_save_bevy",
  "sf_script_bevy",
+ "sf_shots_bevy",
  "sf_sky_bevy",
  "sf_stage_bevy",
  "sf_stats_bevy",
@@ -6625,6 +6710,7 @@ dependencies = [
  "sf_nav_bake",
  "sf_nav_bevy",
  "sf_nav_recast",
+ "sf_people_bevy",
  "sf_physics",
  "sf_physics_bevy",
  "sf_ragdoll",
@@ -6715,9 +6801,11 @@ dependencies = [
  "png 0.18.1",
  "serde",
  "serde_json",
+ "sf_base",
  "sf_coords",
  "sf_records",
  "sf_rockgen",
+ "sf_terrain",
  "sf_vfs",
  "sf_world",
  "sf_worldgen",
@@ -7446,6 +7534,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "octets"
+version = "0.3.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4d59d30d3ad7f7e1c9a66e51c9cb71ae1c794b28ffe7053fd785defb0d180069"
+
+[[package]]
 name = "offset-allocator"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7475,6 +7569,12 @@ name = "once_cell_polyfill"
 version = "1.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
+
+[[package]]
+name = "opaque-debug"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c08d65885ee38876c4f86fa503fb49d7b507c2b62552df7c70b2fce627e06381"
 
 [[package]]
 name = "option-ext"
@@ -7807,6 +7907,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "poly1305"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8159bd90725d2df49889a078b54f4f79e87f1f8a8444194cdca81d38f5393abf"
+dependencies = [
+ "cpufeatures 0.2.17",
+ "opaque-debug",
+ "universal-hash",
+]
+
+[[package]]
 name = "portable-atomic"
 version = "1.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7957,9 +8068,18 @@ version = "0.10.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f6fa277c67e6ea590466f04c3fe82cb509f0864fe470643e5570de9514a9b11"
 dependencies = [
- "chacha20",
- "getrandom",
- "rand_core",
+ "chacha20 0.10.2",
+ "getrandom 0.4.3",
+ "rand_core 0.10.1",
+]
+
+[[package]]
+name = "rand_core"
+version = "0.6.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ec0be4795e2f6a28069bec0b5ff3e2ac9bafc99e6a9a7dc3547996c5c816922c"
+dependencies = [
+ "getrandom 0.2.17",
 ]
 
 [[package]]
@@ -7984,7 +8104,7 @@ version = "0.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "eb95882a1e14462c69aea9984bb261293ccfe6022ef8de0eda18bd5afb0052df"
 dependencies = [
- "rand_core",
+ "rand_core 0.10.1",
 ]
 
 [[package]]
@@ -8156,6 +8276,38 @@ name = "renderdoc-sys"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "19b30a45b0cd0bcca8037f3d0dc3421eaf95327a17cad11964fb8179b4fc4832"
+
+[[package]]
+name = "renet"
+version = "2.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4ff4fbced648dbc74405b8aa88a95e8392c83ce7585ce74a8b3e140a0cf6f27a"
+dependencies = [
+ "bytes",
+ "log",
+ "octets",
+]
+
+[[package]]
+name = "renet_netcode"
+version = "2.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "284128e56a973662c37ea314b117a5e54dd438a9f34f141719691a1acc47e602"
+dependencies = [
+ "log",
+ "renet",
+ "renetcode",
+]
+
+[[package]]
+name = "renetcode"
+version = "2.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "76bed9d6d190d20804b5645511932fef803145520ef4eb76d5e4b5a841980eac"
+dependencies = [
+ "chacha20poly1305",
+ "log",
+]
 
 [[package]]
 name = "robust"
@@ -8527,6 +8679,7 @@ dependencies = [
  "sf_records",
  "sf_rpg",
  "sf_world",
+ "smallvec",
  "thiserror 2.0.21",
 ]
 
@@ -8650,6 +8803,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_arrivals_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "futures-lite",
+ "workspace-hack",
+]
+
+[[package]]
 name = "sf_atmos"
 version = "0.1.0"
 dependencies = [
@@ -8712,7 +8874,12 @@ dependencies = [
  "bevy_time",
  "bevy_transform",
  "rodio",
+ "sf_action",
  "sf_audio",
+ "sf_combat",
+ "sf_combat_bevy",
+ "sf_controller",
+ "sf_controller_bevy",
  "sf_coords",
  "sf_diag_bevy",
  "sf_physics_bevy",
@@ -8786,8 +8953,13 @@ dependencies = [
  "sf_lod_bevy",
  "sf_model",
  "sf_model_bevy",
+ "sf_surface",
+ "sf_surface_bevy",
  "sf_terrain_bevy",
  "sf_tunables_bevy",
+ "sf_weather",
+ "sf_weather_bevy",
+ "sf_wind_bevy",
  "sf_world",
  "wesl",
  "wgpu",
@@ -8920,6 +9092,108 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_cloth"
+version = "0.1.0"
+dependencies = [
+ "futures-lite",
+ "glam 0.33.12",
+ "naga",
+ "serde",
+ "sf_records",
+ "sf_tunables",
+ "wgpu",
+]
+
+[[package]]
+name = "sf_cloth_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_app",
+ "bevy_asset",
+ "bevy_camera",
+ "bevy_color",
+ "bevy_ecs",
+ "bevy_image",
+ "bevy_light",
+ "bevy_log",
+ "bevy_material",
+ "bevy_math",
+ "bevy_mesh",
+ "bevy_pbr",
+ "bevy_reflect",
+ "bevy_render",
+ "bevy_shader",
+ "bevy_time",
+ "bevy_transform",
+ "naga",
+ "sf_cloth",
+ "sf_coords",
+ "sf_records",
+ "sf_tunables_bevy",
+ "sf_view_bevy",
+ "sf_wind_bevy",
+ "wesl",
+ "wgpu",
+ "workspace-hack",
+]
+
+[[package]]
+name = "sf_cloth_push_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_app",
+ "bevy_ecs",
+ "bevy_math",
+ "bevy_time",
+ "sf_action",
+ "sf_cloth_bevy",
+ "sf_combat",
+ "sf_combat_bevy",
+ "sf_controller",
+ "sf_controller_bevy",
+ "sf_coords",
+ "sf_physics",
+ "sf_physics_bevy",
+ "sf_records",
+ "sf_tunables_bevy",
+ "sf_wind_bevy",
+ "sf_world",
+ "workspace-hack",
+]
+
+[[package]]
+name = "sf_cloth_world_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_app",
+ "bevy_asset",
+ "bevy_camera",
+ "bevy_ecs",
+ "bevy_log",
+ "bevy_math",
+ "bevy_mesh",
+ "bevy_pbr",
+ "bevy_reflect",
+ "bevy_tasks",
+ "bevy_transform",
+ "sf_bake",
+ "sf_cloth_bevy",
+ "sf_coords",
+ "sf_model",
+ "sf_model_bevy",
+ "sf_records",
+ "sf_tunables_bevy",
+ "sf_vfs",
+ "sf_world",
+ "sf_world_bevy",
+ "tempfile",
+ "workspace-hack",
+]
+
+[[package]]
 name = "sf_combat"
 version = "0.1.0"
 dependencies = [
@@ -9021,6 +9295,7 @@ dependencies = [
  "sf_bake",
  "sf_coords",
  "sf_model",
+ "sf_records",
  "sf_terrain",
  "sf_tunables",
  "tempfile",
@@ -9132,6 +9407,9 @@ dependencies = [
  "sf_save_bevy",
  "sf_tunables",
  "sf_tunables_bevy",
+ "sf_ui",
+ "sf_ui_bevy",
+ "sf_ui_screens",
  "tempfile",
  "workspace-hack",
 ]
@@ -9339,6 +9617,7 @@ dependencies = [
  "bevy_app",
  "bevy_asset",
  "bevy_camera",
+ "bevy_color",
  "bevy_ecs",
  "bevy_grass",
  "bevy_image",
@@ -9367,6 +9646,43 @@ dependencies = [
  "sf_world",
  "sf_world_bevy",
  "wesl",
+ "workspace-hack",
+]
+
+[[package]]
+name = "sf_heat"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.12",
+ "ron",
+ "serde",
+ "sf_records",
+ "sf_tunables",
+]
+
+[[package]]
+name = "sf_heat_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_app",
+ "bevy_asset",
+ "bevy_camera",
+ "bevy_core_pipeline",
+ "bevy_ecs",
+ "bevy_log",
+ "bevy_math",
+ "bevy_render",
+ "bevy_shader",
+ "bevy_time",
+ "bevy_transform",
+ "naga",
+ "sf_heat",
+ "sf_records",
+ "sf_tunables_bevy",
+ "sf_view_bevy",
+ "wesl",
+ "wgpu",
  "workspace-hack",
 ]
 
@@ -9405,6 +9721,48 @@ dependencies = [
  "sf_ui",
  "sf_ui_bevy",
  "sf_world_bevy",
+ "workspace-hack",
+]
+
+[[package]]
+name = "sf_human"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "glam 0.33.12",
+ "parry3d",
+ "postcard",
+ "ron",
+ "serde",
+ "sf_anim",
+ "sf_base",
+ "sf_character",
+ "sf_model",
+ "sf_records",
+ "sf_tunables",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "sf_human_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_app",
+ "bevy_asset",
+ "bevy_camera",
+ "bevy_color",
+ "bevy_ecs",
+ "bevy_log",
+ "bevy_math",
+ "bevy_mesh",
+ "bevy_pbr",
+ "bevy_tasks",
+ "bevy_transform",
+ "futures-lite",
+ "sf_character_bevy",
+ "sf_human",
+ "sf_tunables_bevy",
  "workspace-hack",
 ]
 
@@ -9480,6 +9838,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_lamp_place_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_camera",
+ "bevy_ecs",
+ "bevy_light",
+ "bevy_math",
+ "bevy_time",
+ "bevy_transform",
+ "glam 0.33.12",
+ "sf_controller",
+ "sf_coords",
+ "sf_records",
+ "sf_sky",
+ "sf_sky_bevy",
+ "sf_tunables",
+ "sf_tunables_bevy",
+ "sf_world",
+ "sf_world_bevy",
+ "workspace-hack",
+]
+
+[[package]]
 name = "sf_level"
 version = "0.1.0"
 dependencies = [
@@ -9517,6 +9899,27 @@ dependencies = [
  "sf_physics",
  "sf_physics_bevy",
  "sf_records",
+ "sf_world",
+ "sf_world_bevy",
+ "workspace-hack",
+]
+
+[[package]]
+name = "sf_level_edit_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "bevy_shape",
+ "bevy_transform",
+ "glam 0.33.12",
+ "sf_console_bevy",
+ "sf_controller",
+ "sf_coords",
+ "sf_level",
+ "sf_level_bevy",
+ "sf_physics",
+ "sf_physics_bevy",
  "sf_world",
  "sf_world_bevy",
  "workspace-hack",
@@ -9639,6 +10042,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_menu_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_asset",
+ "bevy_ecs",
+ "bevy_log",
+ "bevy_window",
+ "sf_app_bevy",
+ "sf_audio_bevy",
+ "sf_save_bevy",
+ "sf_ui",
+ "sf_ui_bevy",
+ "sf_ui_screens",
+ "sf_vfs",
+ "sf_world",
+ "sf_world_bevy",
+ "workspace-hack",
+]
+
+[[package]]
 name = "sf_model"
 version = "0.1.0"
 dependencies = [
@@ -9669,6 +10093,7 @@ dependencies = [
  "bevy_transform",
  "futures-lite",
  "serde",
+ "sf_arrivals_bevy",
  "sf_bake",
  "sf_model",
  "tempfile",
@@ -9688,6 +10113,15 @@ dependencies = [
  "sf_vfs",
  "tempfile",
  "thiserror 2.0.21",
+ "toml",
+]
+
+[[package]]
+name = "sf_mount"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.12",
+ "serde",
  "toml",
 ]
 
@@ -9770,6 +10204,79 @@ dependencies = [
  "sf_coords",
  "sf_nav",
  "sf_world",
+]
+
+[[package]]
+name = "sf_net"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.12",
+ "postcard",
+ "serde",
+ "sf_action",
+ "sf_coords",
+ "sf_ids",
+ "sf_tunables",
+]
+
+[[package]]
+name = "sf_net_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "bevy_log",
+ "bevy_math",
+ "bevy_time",
+ "bevy_transform",
+ "renet",
+ "renet_netcode",
+ "sf_action",
+ "sf_action_bevy",
+ "sf_controller",
+ "sf_coords",
+ "sf_net",
+ "sf_tunables_bevy",
+ "workspace-hack",
+]
+
+[[package]]
+name = "sf_people_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_camera",
+ "bevy_ecs",
+ "bevy_log",
+ "bevy_math",
+ "bevy_time",
+ "bevy_transform",
+ "sf_action",
+ "sf_action_bevy",
+ "sf_ai",
+ "sf_ai_bevy",
+ "sf_anim",
+ "sf_anim_bevy",
+ "sf_anim_graph",
+ "sf_bake",
+ "sf_calendar",
+ "sf_camera_bevy",
+ "sf_combat_bevy",
+ "sf_controller",
+ "sf_controller_bevy",
+ "sf_coords",
+ "sf_ids",
+ "sf_interaction_bevy",
+ "sf_nav",
+ "sf_nav_bevy",
+ "sf_physics",
+ "sf_physics_bevy",
+ "sf_records",
+ "sf_script",
+ "sf_tunables_bevy",
+ "sf_world",
+ "sf_world_bevy",
+ "workspace-hack",
 ]
 
 [[package]]
@@ -9873,6 +10380,7 @@ dependencies = [
  "bevy_time",
  "bevy_transform",
  "bevy_window",
+ "big_space",
  "sf_action",
  "sf_action_bevy",
  "sf_camera",
@@ -9984,6 +10492,32 @@ dependencies = [
  "sf_coords",
  "sf_physics",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "sf_reactions_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_camera",
+ "bevy_ecs",
+ "bevy_math",
+ "bevy_time",
+ "bevy_transform",
+ "sf_action_bevy",
+ "sf_controller",
+ "sf_controller_bevy",
+ "sf_coords",
+ "sf_effects",
+ "sf_effects_bevy",
+ "sf_fx",
+ "sf_records",
+ "sf_stats_bevy",
+ "sf_tunables",
+ "sf_tunables_bevy",
+ "sf_world",
+ "sf_world_bevy",
+ "workspace-hack",
 ]
 
 [[package]]
@@ -10118,6 +10652,7 @@ dependencies = [
  "sf_combat_bevy",
  "sf_console_bevy",
  "sf_controller",
+ "sf_controller_bevy",
  "sf_coords",
  "sf_crafting",
  "sf_death_bevy",
@@ -10129,6 +10664,8 @@ dependencies = [
  "sf_interaction_bevy",
  "sf_level",
  "sf_level_bevy",
+ "sf_level_edit_bevy",
+ "sf_menu_bevy",
  "sf_mods",
  "sf_physics",
  "sf_physics_bevy",
@@ -10142,7 +10679,12 @@ dependencies = [
  "sf_save_bevy",
  "sf_scenekit_bevy",
  "sf_script_bevy",
+ "sf_shore",
+ "sf_shore_host_bevy",
+ "sf_shots_bevy",
  "sf_sky_bevy",
+ "sf_swim_bevy",
+ "sf_terrain_bevy",
  "sf_tunables",
  "sf_tunables_bevy",
  "sf_ui",
@@ -10150,8 +10692,13 @@ dependencies = [
  "sf_ui_css",
  "sf_ui_screens",
  "sf_vfs",
+ "sf_water",
+ "sf_water_bevy",
+ "sf_water_host_bevy",
  "sf_world",
  "sf_world_bevy",
+ "sf_world_host_bevy",
+ "sf_worldgen",
  "tempfile",
  "toml",
  "workspace-hack",
@@ -10372,9 +10919,11 @@ version = "0.1.0"
 dependencies = [
  "glam 0.33.12",
  "rayon",
+ "sf_coords",
  "sf_level",
  "sf_tunables",
  "sf_water",
+ "sf_world",
 ]
 
 [[package]]
@@ -10416,6 +10965,95 @@ dependencies = [
  "sf_world",
  "wesl",
  "wgpu",
+ "workspace-hack",
+]
+
+[[package]]
+name = "sf_shore_host_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "bevy_log",
+ "bevy_math",
+ "sf_coords",
+ "sf_level",
+ "sf_shore",
+ "sf_shore_bevy",
+ "sf_tunables_bevy",
+ "sf_water",
+ "sf_water_bevy",
+ "sf_water_host_bevy",
+ "sf_world",
+ "workspace-hack",
+]
+
+[[package]]
+name = "sf_shots_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_asset",
+ "bevy_camera",
+ "bevy_color",
+ "bevy_ecs",
+ "bevy_light",
+ "bevy_log",
+ "bevy_math",
+ "bevy_mesh",
+ "bevy_pbr",
+ "bevy_shape",
+ "bevy_tasks",
+ "bevy_time",
+ "bevy_transform",
+ "bevy_world_serialization",
+ "big_space",
+ "sf_action",
+ "sf_action_bevy",
+ "sf_anim_bevy",
+ "sf_audio_bevy",
+ "sf_character",
+ "sf_character_bevy",
+ "sf_combat",
+ "sf_combat_bevy",
+ "sf_controller",
+ "sf_controller_bevy",
+ "sf_coords",
+ "sf_physics_bevy",
+ "sf_records",
+ "sf_rpg",
+ "sf_tunables_bevy",
+ "sf_world",
+ "sf_world_bevy",
+ "workspace-hack",
+]
+
+[[package]]
+name = "sf_skin_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_app",
+ "bevy_asset",
+ "bevy_color",
+ "bevy_ecs",
+ "bevy_image",
+ "bevy_log",
+ "bevy_material",
+ "bevy_math",
+ "bevy_mesh",
+ "bevy_pbr",
+ "bevy_reflect",
+ "bevy_render",
+ "bevy_shader",
+ "naga",
+ "ron",
+ "serde",
+ "sf_base",
+ "sf_tunables",
+ "sf_tunables_bevy",
+ "thiserror 2.0.21",
+ "wesl",
  "workspace-hack",
 ]
 
@@ -10469,6 +11107,7 @@ dependencies = [
  "sf_sky",
  "sf_tunables",
  "sf_tunables_bevy",
+ "sf_upscale_bevy",
  "sf_view_bevy",
  "sf_world",
  "sf_world_bevy",
@@ -10568,9 +11207,11 @@ dependencies = [
  "bevy_shader",
  "bevy_time",
  "bevy_transform",
+ "futures-lite",
  "naga",
  "sf_coords",
  "sf_diag_bevy",
+ "sf_records",
  "sf_render_order_bevy",
  "sf_sky_bevy",
  "sf_surface",
@@ -10580,6 +11221,29 @@ dependencies = [
  "sf_weather_bevy",
  "sf_wind_bevy",
  "wesl",
+ "wgpu",
+ "workspace-hack",
+]
+
+[[package]]
+name = "sf_swim_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "bevy_log",
+ "bevy_time",
+ "glam 0.33.12",
+ "sf_action_bevy",
+ "sf_controller_bevy",
+ "sf_coords",
+ "sf_effects_bevy",
+ "sf_records",
+ "sf_stats_bevy",
+ "sf_tunables_bevy",
+ "sf_water",
+ "sf_world",
+ "sf_world_bevy",
  "workspace-hack",
 ]
 
@@ -10670,6 +11334,7 @@ dependencies = [
  "bevy_time",
  "bevy_transform",
  "futures-lite",
+ "sf_arrivals_bevy",
  "sf_texture",
  "sf_view_bevy",
  "wgpu-types",
@@ -10868,18 +11533,57 @@ dependencies = [
  "bevy_time",
  "bevy_ui",
  "bevy_ui_widgets",
+ "notify-debouncer-full",
+ "ron",
+ "serde",
  "sf_action",
  "sf_map",
  "sf_mods",
  "sf_records",
  "sf_rpg",
  "sf_rpg_ui",
+ "sf_scenekit_bevy",
+ "sf_tunables",
  "sf_tunables_bevy",
  "sf_ui",
  "sf_ui_bevy",
  "sf_ui_css",
  "sf_ui_inventory",
  "tempfile",
+ "workspace-hack",
+]
+
+[[package]]
+name = "sf_upscale"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "futures-lite",
+ "half",
+ "naga",
+ "sp-fidelity",
+ "thiserror 2.0.21",
+ "wgpu",
+ "wgpu-naga-bridge",
+]
+
+[[package]]
+name = "sf_upscale_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_app",
+ "bevy_asset",
+ "bevy_camera",
+ "bevy_core_pipeline",
+ "bevy_ecs",
+ "bevy_math",
+ "bevy_render",
+ "bevy_shader",
+ "bevy_tasks",
+ "bevy_time",
+ "log",
+ "sf_upscale",
  "workspace-hack",
 ]
 
@@ -11025,15 +11729,44 @@ dependencies = [
  "bevy_light",
  "bevy_math",
  "bevy_reflect",
+ "bevy_time",
  "bevy_transform",
  "sf_coords",
+ "sf_fx",
  "sf_fx_bevy",
+ "sf_records",
  "sf_render_order_bevy",
  "sf_tunables",
  "sf_water",
  "sf_water_bevy",
  "sf_world_bevy",
  "wgpu",
+ "workspace-hack",
+]
+
+[[package]]
+name = "sf_water_host_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_asset",
+ "bevy_camera",
+ "bevy_ecs",
+ "bevy_log",
+ "bevy_math",
+ "bevy_mesh",
+ "bevy_time",
+ "bevy_transform",
+ "sf_buoyancy_bevy",
+ "sf_coords",
+ "sf_level",
+ "sf_sky_bevy",
+ "sf_swim_bevy",
+ "sf_tunables_bevy",
+ "sf_water",
+ "sf_water_bevy",
+ "sf_world",
+ "sf_world_bevy",
  "workspace-hack",
 ]
 
@@ -11045,6 +11778,7 @@ dependencies = [
  "glam 0.33.12",
  "ron",
  "serde",
+ "serde_json",
  "sf_atmos",
  "sf_coords",
  "sf_records",
@@ -11064,6 +11798,7 @@ dependencies = [
  "bevy_color",
  "bevy_ecs",
  "bevy_light",
+ "bevy_log",
  "bevy_material",
  "bevy_math",
  "bevy_mesh",
@@ -11092,6 +11827,73 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_weathermap_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_asset",
+ "bevy_color",
+ "bevy_ecs",
+ "bevy_image",
+ "bevy_math",
+ "bevy_render",
+ "bevy_text",
+ "bevy_time",
+ "bevy_ui",
+ "ron",
+ "serde",
+ "sf_records",
+ "sf_sky_bevy",
+ "sf_tunables",
+ "sf_tunables_bevy",
+ "sf_weather",
+ "sf_weather_bevy",
+ "workspace-hack",
+]
+
+[[package]]
+name = "sf_wildlife"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.12",
+ "ron",
+ "serde",
+ "sf_ai",
+ "sf_base",
+ "sf_records",
+ "sf_tunables",
+ "thiserror 2.0.21",
+ "toml",
+]
+
+[[package]]
+name = "sf_wildlife_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_app",
+ "bevy_asset",
+ "bevy_camera",
+ "bevy_color",
+ "bevy_ecs",
+ "bevy_log",
+ "bevy_math",
+ "bevy_mesh",
+ "bevy_pbr",
+ "bevy_shape",
+ "bevy_time",
+ "bevy_transform",
+ "sf_coords",
+ "sf_ids",
+ "sf_level",
+ "sf_tunables_bevy",
+ "sf_wildlife",
+ "sf_world",
+ "sf_world_bevy",
+ "workspace-hack",
+]
+
+[[package]]
 name = "sf_wind"
 version = "0.1.0"
 dependencies = [
@@ -11115,6 +11917,7 @@ dependencies = [
  "bevy_render",
  "bevy_shader",
  "bevy_time",
+ "bevy_transform",
  "sf_coords",
  "sf_wind",
  "workspace-hack",
@@ -11171,6 +11974,7 @@ dependencies = [
  "log",
  "naga",
  "postcard",
+ "sf_arrivals_bevy",
  "sf_bake",
  "sf_coords",
  "sf_diag_bevy",
@@ -11187,20 +11991,46 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_world_host_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "bevy_log",
+ "bevy_math",
+ "bevy_render",
+ "bevy_time",
+ "bevy_transform",
+ "sf_coords",
+ "sf_diag_bevy",
+ "sf_sky_bevy",
+ "sf_terrain_bevy",
+ "sf_tunables_bevy",
+ "sf_world",
+ "sf_world_bevy",
+ "sf_worldgen",
+ "tempfile",
+ "workspace-hack",
+]
+
+[[package]]
 name = "sf_worldgen"
 version = "0.1.0"
 dependencies = [
  "blake3",
  "clap",
  "futures-lite",
+ "glam 0.33.12",
  "naga",
  "png 0.18.1",
  "rayon",
  "serde",
  "serde_json",
  "sf_base",
+ "sf_groundcover",
  "sf_terrain",
  "sf_world",
+ "tempfile",
  "thiserror 2.0.21",
  "tiff",
  "toml",
@@ -11366,6 +12196,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "sp-fidelity"
+version = "0.3.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "676fc092ad34ce67ce5d48f85a979cf3d04676992976ef808e6762a86e5a1450"
+
+[[package]]
 name = "spade"
 version = "2.15.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -11451,6 +12287,12 @@ dependencies = [
  "quote",
  "syn 2.0.119",
 ]
+
+[[package]]
+name = "subtle"
+version = "2.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
 name = "swash"
@@ -11593,7 +12435,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.6",
  "windows-sys 0.61.2",
@@ -12030,6 +12872,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ebc1c04c71510c7f702b52b7c350734c9ff1295c464a03335b00bb84fc54f853"
 
 [[package]]
+name = "universal-hash"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fc1de2c688dc15305988b563c3854064043356019f97a4b46276fe734c4f07ea"
+dependencies = [
+ "crypto-common",
+ "subtle",
+]
+
+[[package]]
 name = "unsynn"
 version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -12067,7 +12919,7 @@ version = "1.29.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3c14b15dffa2f4bd712103e857140aa04a4f2ff6e955c77d7eb8e53ee02a3b64"
 dependencies = [
- "getrandom",
+ "getrandom 0.4.3",
  "js-sys",
  "serde_core",
  "wasm-bindgen",
@@ -13094,11 +13946,13 @@ dependencies = [
  "bytemuck",
  "byteorder",
  "cc",
+ "cipher",
  "concurrent-queue",
  "constant_time_eq",
  "crc32fast",
  "crossbeam-channel",
  "crossbeam-utils",
+ "crypto-common",
  "derive_more",
  "derive_more-impl",
  "disqualified",
@@ -13112,7 +13966,7 @@ dependencies = [
  "foldhash 0.2.0",
  "futures-core",
  "futures-lite",
- "getrandom",
+ "getrandom 0.4.3",
  "glam 0.30.10",
  "glam 0.33.12",
  "glamx",
@@ -13174,6 +14028,7 @@ dependencies = [
  "variadics_please",
  "wgpu",
  "wgpu-core",
+ "wgpu-core-deps-windows-linux-android",
  "wgpu-hal",
  "wgpu-types",
  "windows",
@@ -13344,6 +14199,12 @@ dependencies = [
  "syn 3.0.10",
  "synstructure",
 ]
+
+[[package]]
+name = "zeroize"
+version = "1.9.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa"
 
 [[package]]
 name = "zerotrie"

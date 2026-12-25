@@ -10,7 +10,7 @@ made by the vendored Magna Urbis (MU) land-use module through its own data, read
   `mu-packs/landuse.json`.
 - **Research:** the MU source at rev 21e2217 (`vendor/magna-urbis/VENDOR.md:8-9`); capability row 11 and plan C-9 of
   `scrib-worldgen/docs/research/magna-urbis-capabilities-2026-11-24.md:65`, `:182-183` (verified below, not copied).
-- **Status:** specced 2026-11-26 (WG-LU0); owner questions answered the same day ("Owner answers"). Framework stage
+- **Status:** LU1a-d, LU2a, c, d built 2026-12-25 for made-up worlds ("As built"); specced 2026-11-26 (WG-LU0); owner questions answered the same day ("Owner answers"). Framework stage
   10 of `worldgen.md` (pointer in the rows file).
 
 Paths: `L/` = `vendor/magna-urbis/rust/crates/core/src/landuse/`, `S/` = `.../core/src/settlements/`, `U/` =
@@ -240,6 +240,19 @@ each other) -> LU2f -> LU3 -> owner check WG-LU-look. Depends on `sites.md` WG-P
 | WG-LU2e | field ways drawn as track ribbons | `mw_worldgen` (road drawing input) | LU2a | segment count = ways; ribbons draped (no NaN); none on water | log line |
 | WG-LU2f | boundary mod: one placement group per parish | `mw_worldgen` (`town.rs`), app `main.rs` | LU1e | groups == parishes with walls; instance count exact; same bytes twice | owner check |
 | WG-LU3 | adapter data: recipe, MU pack, `landuse.toml`, groundcover crop rows | `bevyrrowind/worldgen/*` | LU1d, LU2b | every table entry resolves; census per culture printed | owner check WG-LU-look |
+
+## As built (2026-12-25, for made-up worlds)
+
+- **LU1a, LU1b** `mu-patch 06, 07`. **LU1c, LU1d** SW `crates/landuse`: a parish = a hamlet with its farms, a square window,
+  every other place blocked; a piece belongs to the parish nearest to its middle (centre distance, not the footprint
+  transform above). Differs from the design: `hab`, `dWater`, `dSea` are measured here (distance to water, height over the
+  nearest one) instead of `site::choose_site`; soil is Magna Urbis's own noise (no `arable` plane); no climate per parish.
+- `landuse.json` also carries `covers` (rows of crops, share of wild trees left) and `boundaries` from the recipe.
+- **LU2a, LU2c, LU2d** `sf_worldgen::landuse`: `cover_at`, `rows` (crops and orchards), `pieces` (one wall between two
+  closes, a gate at the nearest road). The scatter keeps out of `clear` kinds and thins trees on pasture. Skerry Sound:
+  40 ha of fields, 64 ha of pasture, 113 k crop plants, 2.5 k wall pieces.
+- **LU2b** for made-up worlds: a row of `<world>.materials.toml` (`worldgen-ground.md`), not a table of its own.
+- **Open:** LU1e, LU2b for the 10x map, LU2e, LU2f, LU3.
 
 ## Tunables
 
