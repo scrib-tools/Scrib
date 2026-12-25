@@ -9063,10 +9063,12 @@ dependencies = [
  "sf_bigworld",
  "sf_coords",
  "sf_diag_bevy",
+ "sf_fx",
  "sf_lod",
  "sf_lod_bevy",
  "sf_model",
  "sf_model_bevy",
+ "sf_records",
  "sf_surface",
  "sf_surface_bevy",
  "sf_terrain_bevy",
@@ -9927,6 +9929,7 @@ dependencies = [
  "sf_skin_bevy",
  "sf_tunables_bevy",
  "sf_view_bevy",
+ "tempfile",
  "workspace-hack",
 ]
 
@@ -10918,6 +10921,7 @@ dependencies = [
  "sf_world_bevy",
  "sf_world_host_bevy",
  "sf_worldgen",
+ "smallvec",
  "tempfile",
  "toml",
  "workspace-hack",

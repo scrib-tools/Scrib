@@ -1,0 +1,18 @@
+// What a kind of tree sheds (`sf.fx.shed`; superfargoth/docs/specs/fall-leaves.md). One more kind is one more entry; a tree names it (`sheds` of a
+// level's `scatter` species). Off in the game: `fx.leaves.enabled`. The owner chose "lively" (2026-12-25): always a few in the air, a clear
+// flurry in a gust. The numbers are Guesses until the owner looked.
+[
+  define(kind: "sf.fx.shed", id: "broad_leaf", value: (
+    effect: "leaf_fall",
+    per_s: 0.35, // leaves a second from a crown of 100 square metres seen from above, in still air
+    gust: [(3, 1), (8, 6), (15, 18)], // (wind at the crown in m/s, times), mixed between
+    seasons: [("spring", 0.4), ("summer", 0.6), ("autumn", 3), ("winter", 0.1)], // times; one not named: 1
+    rain: 1.5, // times, in the heaviest rain
+  )),
+  define(kind: "sf.fx.shed", id: "conifer", value: (
+    effect: "needle_fall",
+    per_s: 0.6,
+    gust: [(3, 1), (8, 5), (15, 12)],
+    seasons: [("autumn", 1.5)], // some all year
+  )),
+]

@@ -12,6 +12,8 @@ inside water, but nothing asks for one yet.
   surface, nothing plays with the eye over the water), `sf_water_bevy` by `medium` (8), `mw_assets` whole. Clippy of the whole workspace on a later merge: clean; on the last one `cargo check` of the
   crates it brought. CI never ran. Nobody has seen it, no cost is measured.
 
+- 25 December, 18:00 run: no new slice (`direction.md` 17:50); the spec's sources got their `path:line`, `design-census --spec` is ok. Slice 2 is NOT begun, whatever the commit "At work" says.
+
 ## Next
 1. Slice 2, `drift`: `below` in the record `sf.fx.water` (`sf_fx/src/water.rs`, beside `wade`), `sf_water_fx_bevy/src/below.rs` (new), an effect file `water_specks.ron` in `bevyrrowind/base/records/fx/`, the
    switch `fx.below.enabled` (off in the game; on in `level-source-sea` with a row on `source-sea.kit.ron`). Ask only while `EyeMedium` is there: a request over water is dropped, not kept for later.

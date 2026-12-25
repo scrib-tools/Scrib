@@ -46,6 +46,7 @@ pub mod prints;
 mod probe;
 pub mod puddle;
 pub mod kickup;
+mod moss;
 mod render;
 mod shelter;
 mod shelter_slices;
@@ -63,6 +64,8 @@ mod deform_tests;
 mod shelter_offset_tests;
 #[cfg(test)]
 mod probe_tests;
+#[cfg(test)]
+mod moss_tests;
 #[cfg(test)]
 mod prints_tests;
 #[cfg(test)]
@@ -90,13 +93,14 @@ pub use cells::{CellWrite, CellWrites};
 pub use cover::{CoverLayers, CoverSource};
 pub use deform::{DEFORM_SUBVIEW, DeformGap, DeformGaps, DeformGround, DeformSettings, Deformer, NoDeform};
 pub use kickup::{KickupSettings, KickupStats};
+pub use moss::MossSettings;
 pub use prints::{FootShape, PrintFrame, PrintMark, PrintSettings, PrintShapes};
 pub use sky_visibility::{SkyTerrain, SkyVisibilitySettings, SkyVisibilityWanted};
 pub use shelter_slices::{SHELTER_CASTERS_PER_FRAME, ShelterSlicing};
 pub use shelter::{CANOPY_SUBVIEW, FAR_CANOPY_SUBVIEW, FAR_SHELTER_SUBVIEW, NoSurfaceShelter, SHELTER_SUBVIEW, ShelterFoliage, UNDERSIDE_SUBVIEW};
 pub use sf_surface;
 pub use trail::{TrailDemand, TrailFrame, TrailPassSystems, TrailPlacement, TrailPressSettings, TrailStamp, TrailViews};
-pub use uniform::{FLAG_ASH, FLAG_PUDDLE, FLAG_RAISE, FLAG_SNOW, FLAG_WET, SurfaceUniform, U_SLOTS};
+pub use uniform::{FLAG_ASH, FLAG_MOSS, FLAG_PUDDLE, FLAG_RAISE, FLAG_SNOW, FLAG_WET, SurfaceUniform, U_SLOTS};
 
 /// Marks the camera that gets surface weather (one exterior camera; the game inserts and
 /// removes it as the camera changes worldspace).
@@ -170,6 +174,12 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &prints::PRINTS_MEMORY,
     &prints::PRINTS_RELIEF,
     &prints::PRINTS_SCALE,
+    &moss::MOSS_ENABLED,
+    &moss::MOSS_AMOUNT,
+    &moss::MOSS_THRESHOLD,
+    &moss::MOSS_SIDE_SHARE,
+    &moss::MOSS_LEAF_GAIN,
+    &moss::MOSS_PATCH_M,
     &sky_visibility::SKY_ENABLED,
     &sky_visibility::SKY_STRENGTH,
     &sky_visibility::SKY_FLOOR,
@@ -380,6 +390,7 @@ impl Plugin for SurfaceWeatherPlugin {
                     .after(sf_sky_bevy::sun_view::StaticCastersReport),
             )
             .add_systems(Startup, (setup, deform::setup))
+            .add_systems(PostUpdate, moss::update.in_set(SurfaceSystems).before(cells::update_cells))
             .add_systems(
                 PostUpdate,
                 (
@@ -409,6 +420,7 @@ impl Plugin for SurfaceWeatherPlugin {
         sky_visibility::build(app);
         puddle::build(app);
         prints::build(app);
+        moss::build(app);
         shelter_slices::build(app);
         sf_sky_bevy::sun_view::add_sun_view::<shelter::ShelterFrame>(app);
         sf_sky_bevy::sun_view::add_sun_view::<shelter::CanopyFrame>(app);
@@ -431,13 +443,13 @@ impl Plugin for SurfaceWeatherPlugin {
     }
 }
 
-/// The cell window image (zeros until the first upload), filtered and repeating (the torus).
+/// The cell window image, two layers: the weather and R how mossy (zeros until the first upload), filtered and repeating (the torus).
 fn cells_image() -> Image {
     let mut image = Image::new_fill(
         Extent3d {
             width: WINDOW_CELLS.unsigned_abs(),
             height: WINDOW_CELLS.unsigned_abs(),
-            depth_or_array_layers: 1,
+            depth_or_array_layers: 2,
         },
         TextureDimension::D2,
         &[0; 4],
