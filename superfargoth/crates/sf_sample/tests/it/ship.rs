@@ -115,3 +115,72 @@ fn one_raises_the_anchor_lets_the_sail_down_turns_it_and_steers_by_hand() {
     println!("by hand it sailed {sailed:.1} m in 15 s");
     assert!(sailed > 10.0, "{sailed}");
 }
+
+impl Run {
+    /// Where the player's feet are, as the ship sees them.
+    fn on_ship(&mut self) -> Vec3 {
+        let feet = self.body().loco.position;
+        let world = self.app.world_mut();
+        let body = world.query_filtered::<&PhysicsBody, With<Ship>>().single(world).expect("one ship").clone();
+        let pose = world.resource::<Physics>().world(&body.worldspace).and_then(|w| w.pose(body.id)).expect("its pose");
+        pose.rotation.inverse() * pose.pos.delta_f32(feet)
+    }
+}
+
+/// Off through the gap in the rail and back by the ladder, on either side of a ship that rides the swell.
+#[test]
+fn one_who_fell_off_climbs_back_aboard_by_the_ladder_on_either_side() {
+    use sf_controller::MoverMode;
+    use sf_action_bevy::Carried;
+    for side in [1.0_f32, -1.0] {
+        let mut run = Run::new(Content::load("ship").expect("it loads"));
+        run.frames(120);
+        // In the water beside the ladder, facing the hull; the camera looks over the bow, so W is up.
+        run.aboard(Vec3::new(side * 4.1, 0.6, 3.0), -side * std::f32::consts::FRAC_PI_2);
+        run.frames(60);
+        assert!(matches!(run.body().loco.mode, MoverMode::Swim { .. }), "overboard at {}", run.on_ship());
+        // One swims up to it if the swell has carried one off.
+        let key = if side > 0.0 { KeyCode::KeyA } else { KeyCode::KeyD };
+        assert!(run.until(&[key], 240, |r| r.prompt() == Some(("E", "Climb"))), "no ladder in reach from {}, but {:?}", run.on_ship(), run.prompt());
+        run.tap(KeyCode::KeyE);
+        run.frames(40);
+        assert!(run.app.world().get::<Carried>(run.player).is_some(), "on the ladder");
+        run.until(&[KeyCode::KeyW], 900, |r| r.app.world().get::<Carried>(r.player).is_none());
+        run.frames(120);
+        let at = run.on_ship();
+        assert!(run.grounded() && (at.y - 3.4).abs() < 0.2 && at.x.abs() < 2.8, "aboard again: {at}");
+        // And down again.
+        run.aboard(Vec3::new(side * 2.2, 3.45, 3.0), side * std::f32::consts::FRAC_PI_2);
+        assert_eq!(run.prompt(), Some(("E", "Climb")), "from the deck");
+        run.tap(KeyCode::KeyE);
+        run.frames(40);
+        assert!(run.until(&[KeyCode::KeyS], 900, |r| r.app.world().get::<Carried>(r.player).is_none()));
+        run.frames(60);
+        assert!(matches!(run.body().loco.mode, MoverMode::Swim { .. }), "in the water again at {}", run.on_ship());
+    }
+}
+
+/// The options' "wheel only": from the wheel alone the anchored ship is under way, and stops when one lets go.
+#[test]
+fn with_the_wheel_only_one_sails_and_stops_from_the_wheel() {
+    use sf_tunables_bevy::{SetBy, SetTunable};
+    let mut run = Run::new(Content::load("ship").expect("it loads"));
+    run.app.world_mut().write_message(SetTunable::new("ship.wheel_only", "true".into(), SetBy::Console));
+    run.frames(120);
+    let way = |run: &mut Run| {
+        let world = run.app.world_mut();
+        let body = world.query_filtered::<&PhysicsBody, With<Ship>>().single(world).expect("one ship").clone();
+        world.resource::<Physics>().world(&body.worldspace).and_then(|w| w.velocity(body.id)).expect("its velocity").0.with_y(0.0).length()
+    };
+    run.tap(KeyCode::KeyE);
+    run.until(&[KeyCode::KeyW], 600, |_| false);
+    let set = run.helm();
+    let fast = way(&mut run);
+    println!("wheel only: {fast:.1} m/s after 10 s, {set:?}");
+    assert!(set.anchor == 0.0 && set.sails[0].set > 0.99 && fast > 1.0, "{fast} m/s, {set:?}");
+    run.tap(KeyCode::KeyE);
+    run.frames(1200);
+    let (set, slow) = (run.helm(), way(&mut run));
+    println!("left alone: {slow:.1} m/s after 20 s, {set:?}");
+    assert!(set.sails[0].set < 1e-3 && set.anchor > 0.99 && slow < 0.5 * fast, "{slow} m/s, {set:?}");
+}

@@ -1,6 +1,6 @@
 # Ships: hulls that float, sail and carry people
 
-Status 2026-12-25: slice 1 (`ship-float`) built, slice 2 (`ship-sail`) built, slice 3 (`ship-crew`) built, the rest not. Research of 2026-11-25:
+Status 2026-12-25: slices 1 to 3 (`ship-float`, `ship-sail`, `ship-crew`) built, slice 4 (`ship-aboard`) built but for people of the game, slice 5 not. Research of 2026-11-25:
 `docs/research/gameplay-2026-11-25/ships.md` (reuse it). Decks and based movement: [interaction-vehicles.md](interaction-vehicles.md).
 Floating: [buoyancy.md](buoyancy.md). Dry rooms: [water-volumes.md](water-volumes.md).
 
@@ -27,7 +27,9 @@ research of 25 November says of them was not checked again; no claim on the page
 
 - 2026-11-25: "Ships are walkable moving decks (Sea of Thieves)", never a mount; people put no force on a deck; one may always leave.
 - Before (`ship.md` on `claude/orders`): levers set the vehicle's values, real buoyancy on our waves, never water inside the hull.
-- 2026-12-25: sail a ship as in Sea of Thieves. Page with options: `docs/reviews/sheet-ships-2026-12-25.html`, no answer yet.
+- 2026-12-25: sail a ship as in Sea of Thieves. Page with options: `docs/reviews/sheet-ships-2026-12-25.html`.
+- 2026-12-25, the answer: B (all by hand, forgiving) "is the DEFAULT, A too as a choice: \"A too would be nice (boats like mounts)\": wheel only,
+  the rest by itself. Sinking: not yet."
 
 ## Design
 
@@ -66,10 +68,27 @@ research of 25 November says of them was not checked again; no claim on the page
   entered) and moves the others. A ship that is gone takes them along. Someone carried out of reach lets go.
 - The numbers of `per_s` are guesses; nobody has felt them.
 
+### Wheel only (the owner's option A)
+
+- `ship.wheel_only`, off: a choice of the player (a row in the sample's options), for every ship. `sf_ship::alone`, pure.
+- Whoever holds a station that works the wheel pushes ahead to go (anchor up, sails down), back to slow and stop (sails up, then the anchor),
+  sideways to steer; the wheel comes back by itself. Each control moves at the pace of its own station. The other stations still work.
+- Yards turn to half way between the wind the ship feels and the bow, which pulls ahead the most (tested against every other angle).
+- A set sail pulls at least `ship.wheel_only.pull` (0.5, a guess) of a following wind, so that nobody is stuck facing the wind.
+- A wheel nobody holds is a stop: the ship does not leave behind who fell off. (Decided by the agents, owner to confirm.)
+
+### Aboard (slice 4)
+
+- **A ladder is a station that works nothing**, its record a `Ladder` slot (`sf_interaction_bevy::ladder`). `berth` moves its frame with the hull,
+  and the climber hangs on that frame, so they ride along. Its foot lies under water, where a swimmer reaches it; its top entrance is on deck.
+- The sample's ship has a gap in the rail above each: one walks or jumps off there.
+- With option B a ship under sail does sail away from who fell off: not solved.
+
 ## Slices
 
 1. `ship-float`: a hull of data floats, rolls, comes to rest; its rooms are dry wherever it goes.
 2. `ship-sail`: forces from the wind. Tests: no wind, no thrust; dead into the wind it stops; the anchor holds; left mirrors right.
 3. `ship-crew`: wheel, ropes, anchor through `sf_interaction`.
-4. `ship-aboard`: walk the rolling deck (IN11c3a), fall off, climb back by a ladder on the hull.
+4. `ship-aboard`: walk the rolling deck, fall off, climb back by a ladder on the hull (built); people of the game on deck (not: the sample's
+   people are fixed bodies); IN11c3a.
 5. The drawn sea is cut out of the dry rooms (water-volumes V3).

@@ -9,7 +9,8 @@
 //! - While it lasts, the user's stick goes to [`sf_ship::Station::work`] and no longer to their feet. Someone who was carried out of
 //!   reach lets go.
 //!
-//! [`Helm::controls`] stay where they were left. Without a ship that has stations nothing runs.
+//! [`Helm::controls`] stay where they were left. With [`Hands::wheel_only`] whoever holds the wheel also says go and stop
+//! ([`ShipDef::steer_alone`]), and a ship whose wheel nobody holds stops, so that it does not leave behind who fell off. Without a ship that has stations nothing runs.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -27,10 +28,10 @@ use sf_interaction_bevy::sf_interaction::{Frame, InvalidReason, TagId};
 use sf_interaction_bevy::{IndexChange, InteractionData, InteractionDefs, InteractionSystems, InteractionUser, Resolved};
 use sf_physics_bevy::{Physics, PhysicsBody};
 use sf_records::RecordId;
-use sf_ship::ShipDef;
+use sf_ship::{Control, ShipDef};
 use sf_world::PlacementId;
 
-use crate::{Helm, Ship};
+use crate::{Hands, Helm, Ship};
 
 /// Further than this from a station's box, level, nobody holds it any more, m.
 const REACH: f32 = 2.5; // tunables: const (a guard for whoever was thrown off it, beyond any reach a use begins at)
@@ -64,7 +65,7 @@ impl Plugin for CrewPlugin {
                 work.in_set(ActionSystems::Command)
                     .after(InteractionSystems::Apply)
                     .run_if(any_with_component::<Stations>)
-                    .run_if(|holds: Res<HeldUses>| holds.iter().next().is_some()),
+                    .run_if(|holds: Res<HeldUses>, hands: Res<Hands>| hands.wheel_only || holds.iter().next().is_some()),
             );
     }
 }
@@ -135,12 +136,13 @@ fn pushed(stick: Vec2, yaw: f32) -> (f32, f32) {
 fn work(
     mut ships: Query<(&Ship, &mut Helm, &PhysicsBody, &Stations)>,
     mut users: Query<(&InteractionUser, &mut ActionCharacter, &ActionBody)>,
-    holds: Res<HeldUses>,
+    (holds, hands): (Res<HeldUses>, Res<Hands>),
     mut states: ResMut<InteractionObjectStates>,
     physics: Res<Physics>,
 ) {
     let by_station: BTreeMap<PlacementId, _> = holds.iter().map(|h| (h.target, h)).collect();
     for (ship, mut helm, body, stations) in &mut ships {
+        let mut steered = false;
         for (station, placement) in ship.def.stations.iter().zip(&stations.placements) {
             let Some(hold) = by_station.get(placement) else { continue };
             let Some((_, mut character, at)) = users.iter_mut().find(|(u, ..)| u.actor == hold.actor) else { continue };
@@ -156,10 +158,18 @@ fn work(
                 continue;
             }
             let stick = std::mem::take(&mut character.command.stick);
-            if stick.length() > character.params.deadzone {
-                let (ahead, right) = pushed(stick.clamp_length_max(1.0), character.command.view.yaw);
-                station.work(&mut helm.controls, ahead, right, world.params().dt());
+            let pushes = stick.length() > character.params.deadzone;
+            let (ahead, right) = if pushes { pushed(stick.clamp_length_max(1.0), character.command.view.yaw) } else { (0.0, 0.0) };
+            let dt = world.params().dt();
+            if hands.wheel_only && station.works.iter().any(|w| w.what == Control::Wheel) {
+                steered = true;
+                ship.def.steer_alone(&mut helm.controls, ahead, right, dt);
+            } else if pushes {
+                station.work(&mut helm.controls, ahead, right, dt);
             }
+        }
+        if hands.wheel_only && !steered && let Some(world) = physics.world(&body.worldspace) {
+            ship.def.steer_alone(&mut helm.bypass_change_detection().controls, -1.0, 0.0, world.params().dt());
         }
     }
 }

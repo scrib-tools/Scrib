@@ -173,3 +173,26 @@ fn whoever_is_carried_off_lets_go() {
     push(&mut app, Vec2::X, 1);
     assert_eq!(controls(&app, ship).wheel, 0.0);
 }
+
+/// `ship.wheel_only`: ahead at the wheel is go, back is stop; left alone the ship stops by itself.
+#[test]
+fn with_the_wheel_only_one_goes_steers_and_stops_from_one_place() {
+    use sf_tunables_bevy::{SetBy, SetTunable};
+    let (mut app, ship, _) = crewed();
+    app.world_mut().write_message(SetTunable::new("ship.wheel_only", "true".into(), SetBy::Console));
+    app.update();
+    // The wind blows from the side.
+    app.world_mut().resource_mut::<ShipWind>().0 = Vec3::X * 8.0;
+    activate(&mut app, ship, 0, "grab");
+    push(&mut app, Vec2::new(0.5, -1.0), 5);
+    let set = controls(&app, ship);
+    assert!(set.sails[0].set > 0.99 && set.anchor == 0.0 && set.wheel > 0.3, "{set:?}");
+    assert!(set.sails[0].yard.abs() > 0.2, "the yard is turned to the wind: {set:?}");
+    run(&mut app, 2);
+    let on = controls(&app, ship);
+    assert!(on.wheel == 0.0 && on.sails[0].set > 0.99, "let go of the keys it sails on straight: {on:?}");
+    activate(&mut app, ship, 0, "drop");
+    run(&mut app, 8);
+    let left = controls(&app, ship);
+    assert!(left.sails[0].set == 0.0, "nobody at the wheel: {left:?}");
+}
