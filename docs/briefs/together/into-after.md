@@ -2,6 +2,18 @@
 
 **Everything of this branch is in `claude/after`** (af3672bf7, pushed 11:45 UTC). Nothing is left to take.
 
+## Last run of 25 December (14:00 to 14:50 UTC)
+`claude/together` holds `claude/after` a4edcdfbe and the two repairs below; the five source checks are green on 009f85dfc (only documents came after). No new code from this lane.
+- **Still to take, two repairs of tests, both named by `ci/after24` test (2) and both missing in `claude/after` a4edcdfbe and `ci/after26`:** `git cherry-pick d195e412f 48c2fc9a5`. This run was not allowed to push to `claude/after`.
+  - d195e412f: `level::foot_steps_tests::the_panel_has_the_switch_and_its_sliders_and_no_key`, the list lacks `fit`. Red every time without it; green with it on Linux at 13:14 UTC.
+  - 48c2fc9a5: `level::human::tests::every_slider_reaches_the_person_who_is_shown` compared two people in a query's order, which is not fixed, so it fails now and then. **Not compiled yet**, the build was still running when this was written.
+- `ci/after24`: test (0) red by `mw_script` `binding_matches_the_dispatch_for_every_function` (the test's host did not answer `Position`); already repaired in `claude/after`. On Linux all of `mw_script` is
+  green with this lane's own version of that repair, which is not kept. test (1) green. test (2) red by four tests of `mw_exterior_bevy`: the two above, and two of `come_back_tests` (`sf/wildlife`), which
+  18f999aac in `claude/after` says it repairs (not run here).
+- `main` dace80b05 is red twice, and the same tree was green as `ci/b20e`: test (0) the open games' ports (BG-598, repaired on `ci/after27`), test (1) a crash of the program `start_page` in `sf_ui_screens`
+  (BG-452, third time; new: it starts no renderer).
+- clippy of `sf_audio` and `mw_script`: green.
+
 ## For the last cut (13:30 UTC): one test will be red, its repair is here
 **`mw_exterior_bevy` `level::foot_steps_tests::the_panel_has_the_switch_and_its_sliders_and_no_key` fails in `ci/after23` and `ci/after24`** (and on `claude/after` 27cc46e02): the panel got the slider `fit`, the test's
 list did not. Repair, one word in one test: **d195e412f** on `claude/together` (`git cherry-pick d195e412f`). With it all 12 tests of that level and of the walking people are green on Linux, the animation files fetched
