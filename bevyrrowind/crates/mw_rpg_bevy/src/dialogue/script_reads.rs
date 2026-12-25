@@ -248,7 +248,7 @@ mod tests {
         rpg.set_outside(Outside { weather: of("Rain"), raining: true, night: false });
         let v = View { c: &rpg.content, s: &rpg.state, g: &rpg.script_locals, sheets: &sick };
         let raining = FactPath { head: sym::RAINING, arg: None, tail: None };
-        assert_eq!(mw_rpg::MwView::outside(&v).and_then(|o| o.fact(&raining)), Some(FactValue::Int(1)));
+        assert_eq!(MwView::outside(&v).and_then(|o| o.fact(&raining)), Some(FactValue::Int(1)));
     }
 
     #[test]
