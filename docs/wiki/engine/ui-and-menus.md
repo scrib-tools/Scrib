@@ -200,7 +200,7 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   - *Edit mode* (`sf_ui_screens/src/hud_edit.rs` `HudEditScreen`, draft and undo in `sf_ui/src/hud_edit.rs` `HudEdit`): spawn it on
     the record `hud_edit` (`bevyrrowind/base/records/screens.ron`). Shows its draft by `HudLayout::set_player`, writes by `keep`, puts
     back on removal (`on_hud_edit_gone`). Boxes: `HudBoxes::arranged` (physical pixels). `UiNavEvent::repeated` tells a held
-    direction. Opened by `PauseChoice::HudLayout` (`mw_exterior_bevy/src/pause_menu.rs` `open_hud_edit`), the pause menu stays under it.
+    direction. Opened by the options' action `ui.hud.arrange` (`sf_menu_bevy/src/pause.rs` `open_hud_edit`), the options stay under it.
     Mouse: observers on `HudEditBox`; a pointer's `distance` is in window pixels, times `scale_factor() / UiScale` it is physical.
     Lining up: `sf_ui/src/hud_edit.rs` `snapped`. HUD nodes over a menu (toasts) are `Pickable::IGNORE`, or they take its presses.
 - **Followed quest on the HUD** (`sf_ui_screens/src/quest_line.rs`, `QuestLinePlugin`): slot `hud.quest`, its own node under
@@ -209,6 +209,11 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 
 - **Player view rows** (Gameplay page, group `view`): mouse and controller sensitivity, invert up and down, field of view: `ui.setting` rows of
   `base/ui/options.ron` named after their tunables (`mw_rpg_bevy/src/player_options.rs`), to the camera in [locomotion-and-action](locomotion-and-action.md).
+
+- **Pause menu's host** (`sf_menu_bevy/src/pause.rs` `add`, both games): keeps the play screen open if the game wants it, opens the menu on its
+  `OpenMenu` when the game's condition says yes, lists the `ui.menu_entry` records (`UiRegistry::menu_entries`; `aside` = under the others, `action` = left out while the device in hand has a key for it), carries out Quit, Main menu,
+  Options. A game leaves out or greys an entry in `PauseMenuSystems::Offer`, carries out its own in `::Answer`.
+- **Leaving** (`sf_menu_bevy/src/leave.rs` `add`, both games): exit save, its notices, the window's close button (`close_when_requested` off).
 
 - **Play by gamepad**: the game's actions are `Control` rows of the `gameplay` context (`mw_controls_bevy/src/lib.rs`), each with
   its pad button, stick, or a named other way (a pause menu entry); the layout is in `ui-adapter.md` "Gamepad in play". D-pad up is `Control::ZoomHold`: tap switches the view, hold and
@@ -359,6 +364,8 @@ In the tabs, Confirm leads first to a tab the player never opened when it must b
 **Level-up screen and HudMarks** (BG-340): `sf_ui_screens::level_up_screen` fills the screen on `kit::full_screen`: a `kit::row` per stat (name, value, `ListDetail`, pickable) with Confirm fixed under them, at the right the class's picture (own pixels at most) and what the focused stat does; the mouse focuses too, a picked row is `selected` with a mark, a pick past the count replaces the last, Back closes and `HudMarks` a quiet top-right line any system keys by id (`level-up-mark`); the host is `mw_rpg_bevy::level_up`, the pause entry follows `LevelUpState.menu_entry`. Test scene `level-sparring`, panel tab Level up.
 
 **Enemy bars are themeable** (a5c40628, BG-126): each part of the target and boss bars carries the name `#sf-enemy-<target|boss>-<part>` under `sf_ui_bevy::UiStyleRoot`, which `sf_ui_css` gives the theme sheet, so a sheet rule restyles it. A colour the sheet writes becomes the bar's base colour (`BarColor`); the fade multiplies that base, never replaces it.
+
+**Loading screen**: the host is `sf_menu_bevy/src/loading.rs` (`LoadingScreenPlugin`: a random picture of `LoadingPictures`' folder, progress from streaming or, without it, from the reveal gate, silence, its place under the fade's black). The game hands in `splash/` (`mw_exterior_bevy/src/loading_screen.rs`) and ends the phase itself (`phase.rs`); a game that does not stream uses `ends_when_drawn` with `sf_world_bevy::RevealGatePlugin`, as the sample does.
 
 - **A save whose place is gone** (its mod was taken out): `Streaming::is_unavailable` ends `Loading` at the main menu (`mw_exterior_bevy/src/phase.rs` `loading_done`), as a failed load does.
 

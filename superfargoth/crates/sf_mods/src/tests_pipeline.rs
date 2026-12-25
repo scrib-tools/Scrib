@@ -214,6 +214,11 @@ fn profile_round_trips_through_its_file() {
     assert_eq!(back, profile);
     assert_eq!(Profile::list(tmp.path()), ["default"]);
 
+    // A write that fails leaves the old list whole.
+    std::fs::create_dir(path.with_extension("toml.new")).unwrap();
+    assert!(Profile::new("default", []).save(tmp.path()).is_err());
+    assert_eq!(Profile::load(&path).unwrap(), profile);
+
     let empty = Profile::from_toml("e", "").unwrap();
     assert!(empty.enabled.is_empty() && empty.limits.is_unset());
     assert!(!empty.to_toml().unwrap().contains("limits"));

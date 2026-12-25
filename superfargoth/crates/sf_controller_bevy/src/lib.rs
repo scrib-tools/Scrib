@@ -962,6 +962,16 @@ impl FeedValues {
     }
 }
 
+/// Where the feet of `a` are, as drawn: for each leg that carries (its place in the graph's list of legs) the world place of its sole,
+/// for a character drawn at `frame` with body `scale`. Nothing for one that is far enough away to have no pose.
+pub fn drawn_feet(a: &Animator, frame: CharacterFrame, scale: Vec3) -> impl Iterator<Item = (usize, WorldPos)> + '_ {
+    let legs = if a.output.posed { a.asset.graph.legs.as_slice() } else { &[] };
+    legs.iter().enumerate().filter(|(_, leg)| leg.support).map(move |(i, leg)| {
+        let sole = a.output.model.translation(usize::from(leg.effector())) - Vec3::Y * leg.sole;
+        (i, frame.to_world(sole * scale))
+    })
+}
+
 /// One frame's per-leg ground probes for foot placement, batched over every
 /// character that queues into it (locomotion.md "Ground probes": one probe
 /// call per stage per frame). The walkers' feed and any host feed (the

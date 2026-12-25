@@ -54,11 +54,13 @@ Records live in `bevyrrowind/base/records/` unless another path is given.
 | A magic effect, a word, a spell made of words (read by the engine, no game registers the kinds yet) | `sf.effects.effect`, `sf.effects.word`, `sf.effects.spell` | `superfargoth/docs/specs/magic.md` M1 |
 | A group of the magic window (which spells, which items cast by hand, title, column) | `sf.effects.book_section` | `magic_window.ron` |
 | A game screen's layer and whether the world waits (every screen; a mod patches or adds one; read by `mw_boot_bevy/src/ui_screens.rs`, a saved change counts from the next opening) | `ui.screen` | `bevyrrowind/base/records/screens.ron` |
+| An entry of a menu, and where it stands (so far the pause menu; what an entry does is a `PauseChoice`) | `ui.menu_entry` | `bevyrrowind/base/records/screens.ron`; the sample's `records/ui.ron` |
 | A particle effect | `sf.fx.effect` | `fx/<name>.ron`, one file each ([particles](particles.md)) |
 | A kind of cloth | `sf.cloth.kind` | `cloth/<name>.ron`, one file each ([cloth](cloth.md)) |
 | A kind of hot air that bends the picture (a plume, a layer) | `sf.heat.source` | `heat.ron` ([heat haze](heat-haze.md)); where in a test level: its word `heat` |
 | Which particle effects a spell plays (cast, trail, burst, hit), for all or for one magic effect | `sf.fx.spell` | `spell_fx.ron` |
 | Which items are soul gems | `mw.soul_gems` | `soul_gems.ron` |
+| Who drowns and who sinks in the engine's sample | `sample.swimmer` | `superfargoth/crates/sf_sample/base/assets/records/swimming.ron` |
 | Which splash a fall into water plays, by its energy | `sf.fx.water` | `water_fx.ron` |
 | What a fight sounds like: a weapon's swing and what it adds to a hit; a sound under a name of its own, with its range of pitch and volume | `sf.combat.weapon_sound`; `sf.audio.cue` | `blow_sounds.ron` (what the struck material adds: `sound` in `hit_feel.ron`) |
 | What a swing throws up on a wall, a tree or a rock, by the surface's name | `sf.fx.surface` | `surface_fx.ron` |

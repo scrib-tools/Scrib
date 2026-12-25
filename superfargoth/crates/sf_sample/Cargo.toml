@@ -31,6 +31,7 @@ sf_combat_bevy.workspace = true
 # The developer tools (`src/dev.rs`): the console and the panels.
 sf_console_bevy.workspace = true
 sf_controller.workspace = true
+sf_controller_bevy.workspace = true
 sf_coords.workspace = true
 sf_crafting.workspace = true
 sf_death_bevy.workspace = true
@@ -49,6 +50,7 @@ sf_mods.workspace = true
 sf_physics.workspace = true
 # `CharacterCapsule`: doors stop for the character.
 sf_physics_bevy = { workspace = true, features = ["controller"] }
+sf_menu_bevy.workspace = true
 sf_player_bevy.workspace = true
 sf_records.workspace = true
 sf_rpg.workspace = true
@@ -56,8 +58,13 @@ sf_rpg_ui.workspace = true
 sf_save_bevy.workspace = true
 sf_scenekit_bevy.workspace = true
 sf_script_bevy.workspace = true
+# The simulated shore of a level with a sea.
+sf_shore.workspace = true
+sf_shore_host_bevy.workspace = true
 sf_shots_bevy.workspace = true
 sf_sky_bevy.workspace = true
+# Swimming and breath, where a level has water.
+sf_swim_bevy.workspace = true
 sf_tunables.workspace = true
 sf_tunables_bevy.workspace = true
 sf_ui.workspace = true
@@ -65,6 +72,10 @@ sf_ui_bevy.workspace = true
 sf_ui_css.workspace = true
 sf_ui_screens.workspace = true
 sf_vfs = { workspace = true, features = ["bevy"] }
+sf_water.workspace = true
+# A level's water: the query and the drawn pool.
+sf_water_bevy.workspace = true
+sf_water_host_bevy.workspace = true
 sf_world.workspace = true
 sf_world_bevy.workspace = true
 toml.workspace = true
