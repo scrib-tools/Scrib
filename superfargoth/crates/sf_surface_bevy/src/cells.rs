@@ -93,7 +93,7 @@ pub(crate) fn update_cells(
     // `moss::update` ran: its look is in the uniform while moss is on.
     let records = records.filter(|_| uniform.moss[0].x > 0.0);
     // A saved climate file changes how mossy its cells are.
-    let edited = records.as_ref().is_some_and(|r| r.is_changed());
+    let edited = records.as_ref().is_some_and(DetectChanges::is_changed);
     let full = edited || window_state.generation != Some(surface.generation()) || window_state.moss.is_some() != records.is_some();
     if full {
         strips = window_state.window.rect().into_iter().collect();

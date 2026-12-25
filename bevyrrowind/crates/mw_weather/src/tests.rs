@@ -816,9 +816,9 @@ fn cover_layers_pick_land_textures() {
 fn the_shipped_moss_needs_no_picture_of_the_install() {
     let mut db = content_db(None);
     let source = MwWeather::build(&db, None).define_into(&mut db, &[]).unwrap();
-    let applied = sf_records::apply_record_file(&mut db, source, &mw_base::GAME.text(crate::SURFACE_LOOKS), sf_records::RecordFormat::Ron).unwrap();
+    let applied = sf_records::apply_record_file(&mut db, source, &base_file(SURFACE_LOOKS), sf_records::RecordFormat::Ron).unwrap();
     assert!(applied.errors.is_empty(), "{:?}", applied.errors);
-    let [snow, ash, moss] = crate::cover::active_layers().resolve(&db, &RecordId::new("any worldspace"));
+    let [snow, ash, moss] = cover::active_layers().resolve(&db, &RecordId::new("any worldspace"));
     assert_eq!((snow, ash), (None, None));
     let moss = moss.expect("picked");
     assert!(moss.drawn.is_some() && moss.albedo_height.is_empty() && moss.tiling_m > 0.0);
@@ -826,15 +826,19 @@ fn the_shipped_moss_needs_no_picture_of_the_install() {
 
 // -- CL-7: the weather mod's cloud decks and genera (base/weather/clouds.ron) ---------------------
 
+/// The text of a file of the base game.
+fn base_file(file: &str) -> String {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../base").join(file);
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
 /// The book after the weather mod's files (`extra-presets.ron`, `clouds.ron`), read from `base/` by
 /// path the way `mw_mods` pushes them.
 fn shipped_cloud_book() -> WeatherBook {
     let mut db = content_db(None);
     let source = MwWeather::build(&db, None).define_into(&mut db, &[SourceId(0)]).unwrap();
     for file in [EXTRA_PRESET_RECORDS, CLOUD_RECORDS] {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../base").join(file);
-        let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        let applied = sf_records::apply_record_file(&mut db, source, &text, sf_records::RecordFormat::Ron).unwrap();
+        let applied = sf_records::apply_record_file(&mut db, source, &base_file(file), sf_records::RecordFormat::Ron).unwrap();
         assert!(applied.errors.is_empty(), "{file}: {:?}", applied.errors);
     }
     WeatherBook::from_db(&db)
