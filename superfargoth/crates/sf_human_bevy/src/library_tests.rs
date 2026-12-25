@@ -104,8 +104,9 @@ fn a_model_without_the_file_is_whole_and_a_missing_one_is_the_made_up_one() {
 fn an_older_sliders_file_is_still_read() {
     let (tmp, model) = (tempfile::tempdir().unwrap(), model());
     let text = fit(&model, &book()).to_text().unwrap();
-    let old: String = text.lines().filter(|l| !l.trim_start().starts_with("body: \"")).map(|l| format!("{l}\n")).collect();
-    assert!(old.len() < text.len());
+    let lines: Vec<&str> = text.lines().filter(|l| !l.trim_start().starts_with("body: \"")).collect();
+    assert_eq!(lines.len() + 1, text.lines().count());
+    let old = lines.join("\n");
     assert_eq!(Sliders::from_text(&old).unwrap().fits(&model), None);
     assert!(has(&folder(tmp.path(), &model, Some(&old)).model("quux").model));
 }
