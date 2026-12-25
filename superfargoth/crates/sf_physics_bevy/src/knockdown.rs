@@ -7,6 +7,7 @@ use sf_ragdoll::rise::DownTime;
 use sf_tunables::{AnyDef, Def, Net, Source, Unit, def};
 use sf_tunables_bevy::Tunables;
 
+// spec: superfargoth/docs/specs/knockdown.md
 pub const ENABLED: Def<bool> = def!(bool "body.down.enabled" = false)
     .help("A knocked-down body stays down by how hard the blow was and gets up from the side it lies on; off: always the same way, as soon as it lies still")
     .source(Source::Guess)

@@ -64,7 +64,19 @@ pub struct Mount {
     pub slope_deg: f32,
 }
 
+/// The shipped mounts, under `superfargoth/base/`.
+// tunables: const (file name)
+pub const SHIPPED: &str = "framework/mounts/mounts.toml";
+
 impl MountFile {
+    /// The mounts the framework ships.
+    ///
+    /// # Errors
+    /// The file is missing or wrong.
+    pub fn shipped() -> Result<Self, String> {
+        Self::parse(&sf_base::FRAMEWORK.read(SHIPPED).map_err(|e| format!("{SHIPPED}: {e}"))?)
+    }
+
     /// # Errors
     /// The text is no mount file, or a mount in it cannot be ridden; the message names it and what is wrong.
     pub fn parse(text: &str) -> Result<Self, String> {
