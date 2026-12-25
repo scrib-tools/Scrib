@@ -15,7 +15,9 @@ State 2026-12-25: **built, off in the game** (`sky.sun_glare.enabled`). Nobody h
 ## Tests (Linux)
 - `cargo test -p sf_sky --lib` 167 passed; `-p sf_sky_bevy --lib glare` 3 passed; drawn on lavapipe
   (`-- --ignored a_seen_sun`) 1 passed: a black pole beside the sun 4.27, far up the pole 0.012, nothing once a wall hides the sun.
-- Not run yet: the level's tests in `mw_exterior_bevy` (building), clippy.
+- `-p mw_exterior_bevy --lib sun_glare` 2 passed: at the scene's day and hour the sun stands 6.5 degrees up in the picture of all four
+  cameras, every row of the panel binds. Clippy (all targets) of `sf_sky`, `sf_sky_bevy`, `mw_devtools_bevy`, `mw_exterior_bevy` and the censuses clean on
+  the merge with `claude/after`. The tests ran one merge of `claude/after` earlier. Not run: the rest of `sf_sky_bevy` and `mw_exterior_bevy`, deny, hakari.
 
 ## Nobody has seen
 The scene, a real card, a real upscaler (the edge of a silhouette has the depth's resolution there), clouds over the sun with the real sky (the
@@ -32,3 +34,5 @@ The owner's look (GLARE-1), then its cost: console, camera still, `ab sky.sun_gl
 ROADMAP: sun glare over silhouettes `[~]`, built, off, GLARE-1 awaiting owner. CHANGELOG: the low sun bleeds over trees, roofs and ridges, off
 (`sky.sun_glare.enabled`); level `level-sun-glare`. `docs/bugs.md`: `sf_ui_screens` `tests_hud_layout::an_opacity_multiplies_what_the_writers_say_and_never_adds_up`
 is unsteady under load (parts in another order; red once of two whole runs on 25 December, green six times alone).
+
+MERGED: `claude/after-sun-glare` into `claude/after`; `claude/ui-pictures` into `claude/ui` (last picture round, e80c35a4c).

@@ -181,8 +181,8 @@ impl Stage {
 
 /// Right of and above the middle, pixels: 320 a radian, so the disk is 5.6 wide to each side.
 fn at(picture: &[f32], right: i32, up: i32) -> f32 {
-    let (x, y) = (SIZE.x as i32 / 2 + right, SIZE.y as i32 / 2 - up);
-    picture[(y * SIZE.x as i32 + x) as usize]
+    let (x, y) = ((SIZE.x / 2).strict_add_signed(right), (SIZE.y / 2).strict_add_signed(-up));
+    picture[(y * SIZE.x + x) as usize]
 }
 
 #[test]
