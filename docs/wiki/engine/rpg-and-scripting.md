@@ -47,6 +47,9 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   Recall (DQ-49b, `sf_rpg::recall`, spec dialogue-recall.md): memory reaches rules through the `RecallSource` seam
   (`KnownView`: fact, kind, hops, conf, age, value, teller, place); `speaker.knows.<kind>[.<detail>]` is routed by
   `RuleDb::read` to `Facts::knows` with the query's `event.fact` (default `Missing`; hosts answer with `knows_fact`).
+- `world.weather` (preset record id), `world.raining`, `world.night`: `Outside::fact` (`sf_rpg/src/rules/facts.rs`). The game writes it
+  through `Rpg::set_outside` (`mw_exterior_bevy/src/ai_ambient.rs` `tell_the_talk`) when it changes; Morrowind's `Weather` dialogue filter
+  reads the same as its index 0 to 9. `world.hour` and `world.day` are not answered.
   `once_per: fact` marks `<rule>@<fact hex>` (each deed once); rules on `talk.recall.*`/`bark.recall.*` must declare
   `voice` (`saw` adds `hops == 0`, `heard` `>= 1`); `expand`/`check_text` handle `{place}{when}{teller}{value}`. No
   `RecallSource` exists yet (DQ-49a after AI13). Flow (DQ-50): `recall::pick` tries the speaker's facts best first

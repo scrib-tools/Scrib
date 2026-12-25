@@ -30,7 +30,7 @@ use bevy_ecs::bundle::{DynamicBundle, NoBundleEffect};
 use bevy_ecs::entity_disabling::Disabled;
 use bevy_ecs::prelude::*;
 use bevy_mesh::Mesh3d;
-use bevy_pbr::{MeshMaterial3d, TerrainBlendReceiver};
+use bevy_pbr::{MeshMaterial3d, SurfaceGrowthReceiver, TerrainBlendReceiver};
 use bevy_platform::time::Instant;
 use bevy_transform::components::Transform;
 use sf_diag_bevy::DiagCounters;
@@ -302,11 +302,15 @@ pub(crate) fn spawn_levels(world: &mut World, chain: &Arc<LodChain>, ranges: &[L
     }
     let n = u32::try_from(plain.len() + traced.len() + untraced.len()).unwrap_or(u32::MAX);
     let blends = world.get_resource::<crate::TerrainBlend>().is_some_and(|b| chain.blends(&b.0));
-    match (chain.gpu_culled, blends) {
-        (true, true) => spawn_parts::<(NoCpuCulling, TerrainBlendReceiver), _, _, _>(world, plain, traced, untraced),
-        (true, false) => spawn_parts::<NoCpuCulling, _, _, _>(world, plain, traced, untraced),
-        (false, true) => spawn_parts::<TerrainBlendReceiver, _, _, _>(world, plain, traced, untraced),
-        (false, false) => spawn_parts::<(), _, _, _>(world, plain, traced, untraced),
+    // Moss may grow on what stands still: statics and the buckets made of them.
+    let still = chain.blend.is_some() || matches!(chain.end, ChainEnd::Bucket { .. });
+    match (chain.gpu_culled, blends, still) {
+        (true, true, _) => spawn_parts::<(NoCpuCulling, SurfaceGrowthReceiver, TerrainBlendReceiver), _, _, _>(world, plain, traced, untraced),
+        (true, false, true) => spawn_parts::<(NoCpuCulling, SurfaceGrowthReceiver), _, _, _>(world, plain, traced, untraced),
+        (true, false, false) => spawn_parts::<NoCpuCulling, _, _, _>(world, plain, traced, untraced),
+        (false, true, _) => spawn_parts::<(SurfaceGrowthReceiver, TerrainBlendReceiver), _, _, _>(world, plain, traced, untraced),
+        (false, false, true) => spawn_parts::<SurfaceGrowthReceiver, _, _, _>(world, plain, traced, untraced),
+        (false, false, false) => spawn_parts::<(), _, _, _>(world, plain, traced, untraced),
     }
     n
 }

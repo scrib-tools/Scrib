@@ -33,8 +33,12 @@ pub fn is_any_archive(path: &Path) -> bool {
 /// It is of another kind, broken, locked with a password, has a file that would land outside `into`, or something could not be written.
 /// What was unpacked until then stays in `into`: the caller takes it away.
 pub fn unpack(archive: &Path, into: &Path) -> io::Result<()> {
+    unpack_up_to(archive, into, MOST_BYTES)
+}
+
+/// [`unpack`] that stops once it has written `room` bytes and more would follow.
+pub(crate) fn unpack_up_to(archive: &Path, into: &Path, mut room: u64) -> io::Result<()> {
     fs::create_dir_all(into)?;
-    let mut room = MOST_BYTES;
     if ends_in(archive, &["zip"]) {
         unzip(archive, into, &mut room)
     } else if ends_in(archive, &["7z"]) {

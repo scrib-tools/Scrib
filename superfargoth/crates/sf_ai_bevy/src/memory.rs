@@ -5,7 +5,7 @@
 //! - [`AiMingles`]: somebody who passes news on. Two of them who stand together (`ai.gossip.company_m`) from one swap to the next
 //!   (`ai.gossip.swap_period_s`) tell each other what they know; who only walks past hears nothing. Each talks to one other at
 //!   a time, the one it has not talked to for longest, so word needs time to cross a crowd. No dice.
-//! - [`AiNewsTold`]: somebody learned of a deed from somebody, for whoever shows it.
+//! - [`AiNewsTold`]: somebody learned of a deed from somebody, for whoever shows it; [`AiNewsTold::cue`] makes it two people talking.
 //! - [`AiMemory::recall`]: dialogue's view. [`memory_save`], [`memory_load`]: the `sf/aimemory` section.
 //!
 //! Off (`ai.memory.enabled`), nothing is recorded, nothing is told and dialogue finds nothing; what is known stays.
@@ -26,6 +26,9 @@ use sf_controller_bevy::{Dormant, Mover};
 use sf_coords::WorldPos;
 use sf_ids::{ActorKey, GameClock};
 use sf_records::RecordDb;
+use sf_rpg::exchange::ChatCue;
+use sf_rpg::recall::FactRef;
+use sf_rpg::rules::{DialogueTick, FactValue, event};
 use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_tunables_bevy::TunablesAppExt;
 
@@ -138,6 +141,22 @@ pub struct AiNewsTold {
     pub teller: ActorKey,
     pub listener: ActorKey,
     pub fact: FactId,
+}
+
+/// The concept of the first line of news somebody passes on, before the kind of deed: `chat.gossip.<kind>` (dialogue-exchanges.md).
+pub const NEWS_CONCEPT: &str = "chat.gossip.";
+
+impl AiNewsTold {
+    /// These two, talking about it for whoever stands near: the teller opens with a line of [`NEWS_CONCEPT`] and the kind. The line's
+    /// rule may ask through how many mouths the teller had it (`event.hops`, 0: saw it) and whether anybody told them (`event.teller`).
+    /// `None`: the teller has forgotten it since.
+    #[must_use]
+    pub fn cue(&self, memory: &AiMemory, settings: &AiMemorySettings, now: GameTime, tick: DialogueTick) -> Option<ChatCue> {
+        let kind = &memory.store.fact(self.fact)?.deed.kind;
+        let known = memory.store.known(self.teller, &memory.rules(settings, now)).into_iter().find(|k| k.fact == self.fact)?;
+        let cue = ChatCue::new(self.teller, self.listener, format!("{NEWS_CONCEPT}{kind}"), tick);
+        Some(cue.with(event::FACT, FactRef(self.fact.0).to_value()).with(event::TELLER, FactValue::Int(known.heard_from.is_some().into())).with(event::HOPS, FactValue::Int(known.hops.into())))
+    }
 }
 
 /// Somebody who passes on what they know (module docs). Needs [`AiActor`] and a body: a `Mover`, an `ActionBody` or [`AiStands`].

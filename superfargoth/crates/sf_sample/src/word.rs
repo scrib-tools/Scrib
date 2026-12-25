@@ -7,13 +7,16 @@ use bevy::prelude::*;
 use sf_action_bevy::ActionBody;
 use sf_ai::memory::{Deed, FACT_KIND_KIND, FactKinds};
 use sf_ai_bevy::memory::today;
-use sf_ai_bevy::{AiActor, AiDeedDone, AiMemory, AiMemoryPlugin, AiMemorySettings, AiMingles, AiObserver, AiStands};
+use sf_ai_bevy::{AiActor, AiDeedDone, AiMemory, AiMemoryPlugin, AiMemorySettings, AiMingles, AiNewsTold, AiObserver, AiStands};
 use sf_combat_bevy::{CombatSystems, CombatantDied};
 use sf_coords::WorldPos;
 use sf_ids::{ActorKey, GameClock};
 use sf_physics_bevy::Physics;
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::PlayerKey;
+use sf_rpg::exchange::ChatCue;
+use sf_rpg::recall::FactRef;
+use sf_rpg::rules::DialogueTick;
 
 use crate::fight::Placed;
 use crate::foes::EYES;
@@ -81,6 +84,17 @@ impl Word<'_, '_> {
     /// `None` while people remember nothing (`ai.memory.enabled`).
     pub(crate) fn recall(&self) -> Option<sf_ai::memory::Recall<'_>> {
         self.memory.recall(&self.settings, today(self.clock.as_deref()))
+    }
+
+    /// The teller says it aloud to the one who learned of it.
+    pub(crate) fn cue(&self, told: &AiNewsTold, tick: DialogueTick) -> Option<ChatCue> {
+        told.cue(&self.memory, &self.settings, today(self.clock.as_deref()), tick)
+    }
+
+    /// From whom `key` has it.
+    pub(crate) fn teller(&self, key: ActorKey, fact: FactRef) -> Option<ActorKey> {
+        let recall = self.recall()?;
+        recall.store.known(key, &recall.rules).into_iter().find(|k| k.fact.0 == fact.0)?.heard_from
     }
 
     /// Who `key` is.
