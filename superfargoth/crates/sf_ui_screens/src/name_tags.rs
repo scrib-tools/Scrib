@@ -11,6 +11,7 @@ use bevy_app::{App, Plugin, PostUpdate};
 use bevy_camera::{Camera, CameraUpdateSystems};
 use bevy_color::{Alpha, Color};
 use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::SystemCondition;
 use bevy_math::{Vec2, Vec3};
 use bevy_picking::Pickable;
 use bevy_text::{FontSize, TextColor, TextFont};
@@ -166,7 +167,7 @@ impl<C: Component> Plugin for NameTagsPlugin<C> {
         app.add_systems(
             PostUpdate,
             draw::<C>
-                .run_if(any_with_component::<NameTag>.or(any_with_component::<NameTagNode>))
+                .run_if(any_with_component::<NameTag>.or_else(any_with_component::<NameTagNode>))
                 .after(TransformSystems::Propagate)
                 .after(CameraUpdateSystems)
                 .before(UiSystems::Prepare),
