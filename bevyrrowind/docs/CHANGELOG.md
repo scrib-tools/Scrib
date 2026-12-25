@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-25 Moss has its look (`weather/surface-looks.ron`, drawn from noise) and a scene, `level-moss`; off in the game (`surface.moss.enabled`); a climate drawing can say how wide its borders are (`border_m`)
 - 2026-12-25 Moss in the surface shader, on what stands still (`surface.moss.enabled`, off; no picture is loaded and no scene exists yet).
 - 2026-12-25 A keyboard on the screen for typing a name with a controller (`ui.typing.enabled`, off; on in `level-spellmaking`); its letters are records (`type_keys.ron`: QWERTY, AZERTY, ABC). Unseen.
 - 2026-12-25 Characters press the print of their own foot in snow and ash (`surface.prints.enabled`, off); scene `level-foot-shapes`; a level file can ask for lying snow or ash (`cover`) and for rows of prints (`prints`)

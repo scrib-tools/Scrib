@@ -2091,6 +2091,19 @@
             flags: ["--weather", "clear", "--set", "surface.prints.enabled=true", "--set", "surface.prints.memory=8192"],
             checks: ["SW-9"],
         ),
+        // ---- moss (levels/moss.ron; superfargoth moss.md) ----
+        (
+            name: "level-moss",
+            level: "moss",
+            camera: "both sides",
+            hour: 11.0,
+            kit: "moss",
+            spec: "superfargoth/docs/specs/moss.md",
+            description: "Moss: the same stones, wall and posts on damp ground (left) and dry ground (right). Panel (Insert): moss on / off, cameras, how much, how much on the shady side, bare gaps, size of the patches, roll a stone past",
+            look_for: "moss on the tops and the shady side of what stands on the left, none on the right, none on the crate and the rolling stone",
+            flags: ["--weather", "clear", "--set", "surface.moss.enabled=true"],
+            checks: ["SW-10"],
+        ),
         (
             name: "level-weather-lab",
             level: "weather-lab",
