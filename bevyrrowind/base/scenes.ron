@@ -2006,8 +2006,8 @@
             hour: 22.0,
             description: "Break-in: a trader's house at night, his locked chest in a back room with a way in from behind, a guard under a street lamp, a passer-by, and a blue pen that is the jail. The scene opens on the free camera at the start: press F11 to drop the player under it. Insert opens the panel: the eye, whether witnesses report and walk, picking by hand, the bounty a guard warns and arrests at",
             look_for: "sneaking round behind the house nobody sees the lock picked or the cuirass taken; the sword taken from the counter under the trader's eyes is reported: a witness walks to the guard, the guard comes and opens the talk; paying takes gold and the stolen things, jail moves you to the pen and a day passes, resisting makes him fight",
-            flags: ["--weather", "clear", "--set", "ui.stealth.enabled=true", "--set", "crime.report.walk=true", "--set", "ai.flight.enabled=true", "--set", "ai.awareness.sought_alertness=2", "--set", "ai.perception.partial_gain=0.5"],
-            checks: ["LW-10"],
+            flags: ["--weather", "clear", "--set", "audio.event.enabled=true", "--set", "ui.stealth.enabled=true", "--set", "crime.report.walk=true", "--set", "ai.flight.enabled=true", "--set", "ai.awareness.sought_alertness=2", "--set", "ai.perception.partial_gain=0.5"],
+            checks: ["LW-10", "AU-11"],
         ),
         (
             name: "level-sneak-eye",
@@ -2100,6 +2100,19 @@
             look_for: "each row reads as its own kind of foot, left and right; the people walking leave their own",
             flags: ["--weather", "clear", "--set", "surface.prints.enabled=true", "--set", "surface.prints.memory=8192"],
             checks: ["SW-9"],
+        ),
+        // ---- moss (levels/moss.ron; superfargoth moss.md) ----
+        (
+            name: "level-moss",
+            level: "moss",
+            camera: "both sides",
+            hour: 11.0,
+            kit: "moss",
+            spec: "superfargoth/docs/specs/moss.md",
+            description: "Moss: the same stones, wall and posts on damp ground (left) and dry ground (right). Panel (Insert): moss on / off, cameras, how much, how much on the shady side, bare gaps, size of the patches, roll a stone past",
+            look_for: "moss on the tops and the shady side of what stands on the left, none on the right, none on the crate and the rolling stone",
+            flags: ["--weather", "clear", "--set", "surface.moss.enabled=true"],
+            checks: ["SW-10"],
         ),
         (
             name: "level-weather-lab",
