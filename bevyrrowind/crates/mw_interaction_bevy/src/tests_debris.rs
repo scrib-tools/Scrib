@@ -246,3 +246,18 @@ fn a_broken_barrel_leaves_staves_and_iron_hoops_that_come_to_lie_on_the_floor() 
     assert_eq!(heights.len(), cut.len());
     assert!(heights.iter().all(|y| y.is_finite() && *y > -0.6 && *y < 1.2), "through the floor or away: {heights:?}");
 }
+
+#[test]
+fn a_live_box_is_measured_in_the_space_of_what_the_visuals_hang_under() {
+    let (mut app, root) = debris_app();
+    let pose = Transform::from_xyz(7.0, 1.0, -3.0).with_rotation(Quat::from_rotation_y(1.0));
+    let scaled = Transform::from_xyz(0.0, 0.5, 0.0).with_scale(Vec3::splat(2.0));
+    let half = Vec3::new(0.25, 0.5, 0.125);
+    let seen = app.world_mut().spawn((LiveRoot(CRATE), pose, ChildOf(root))).id();
+    app.world_mut().spawn((scaled, Aabb { center: Vec3A::ZERO, half_extents: half.into() }, ChildOf(seen)));
+    // Its visuals are not there yet.
+    app.world_mut().spawn((LiveRoot(BARREL), pose, ChildOf(root)));
+
+    let boxes = crate::debris::live_boxes(app.world_mut(), &[POT, CRATE, BARREL]);
+    assert_eq!(boxes, [None, Some((seen, Vec3::Y * 0.5, half * 2.0)), None], "in the order asked, scale in, pose out");
+}

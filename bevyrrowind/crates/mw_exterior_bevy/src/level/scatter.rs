@@ -8,9 +8,9 @@ use std::sync::Arc;
 use bevy::prelude::*;
 use glam::DVec2;
 use sf_bigworld_bevy::sf_bigworld::{CanopySpecies, Instance, InstanceSource, SpeciesDims, SyntheticForest, Thinned, TileKey, tunables::DENSITY_SCALE};
-use sf_bigworld_bevy::ForestDensity;
+use sf_bigworld_bevy::{ForestDensity, ForestSheds};
 use sf_level::{Land, Level, Scatter, ScatterSpecies};
-use sf_records::RecordDb;
+use sf_records::{RecordDb, RecordId};
 
 use crate::tree_models::{self, TreeAsk, TreeAssets, TreeKinds, TreeKindsLoad, TreeSpecies};
 
@@ -135,5 +135,10 @@ fn plant(
     *planted = Some(*density);
     let models = kinds.models.iter().flatten().count();
     info!("level trees: {} a hectare x {}, {} species, {models} models", scatter.per_ha, density.0, scatter.species.len());
+    let sheds = kinds.species_of().map(|s| scatter.species[s].sheds.as_deref().map(RecordId::new)).collect::<Vec<_>>();
+    if sheds.iter().any(Option::is_some) {
+        let land = land.0.clone();
+        commands.insert_resource(ForestSheds { kinds: sheds, ground: Arc::new(move |at| land.ground(at.into())) });
+    }
     commands.insert_resource(kinds.forest(trees));
 }

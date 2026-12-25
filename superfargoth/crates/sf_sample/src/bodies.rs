@@ -1,6 +1,6 @@
 //! People, creatures and the player as models (sample-model.md): a `sample.body` record (`records/bodies.ron`) gives whoever has its id a
 //! figure with a skeleton, a `.glb` below `assets/`, and the graph that says which of its clips plays when
-//! (`animation/*.animgraph.ron`). The game tells the graph three numbers: `speed`, `air` and `swim`. The engine does the rest: import
+//! (`animation/*.animgraph.ron`). The game tells the graph `speed`, `air`, `swim` and `talk`. The engine does the rest: import
 //! (`sf_model`, `sf_anim`), graph (`sf_anim_graph`), playing (`sf_anim_bevy`). Who has no record, or a wrong one, stays a capsule (`view.rs`).
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -25,6 +25,7 @@ use sf_records::{RecordDb, RecordId};
 use sf_vfs::{Vfs, VfsPath};
 
 use crate::fight::{PLAYER, Placed};
+use crate::chat::Speaks;
 use crate::view::{self, Skin};
 use crate::{Creature, Feel, Figure, Player, Standing};
 
@@ -333,8 +334,9 @@ fn dress(
 type Movers<'w, 's> = Query<'w, 's, (AnyOf<(&'static ActionBody, &'static Gait)>, Has<Player>, Has<Other>)>;
 
 /// Tells each graph how its wearer moves, and keeps the players' models at the height their tunable says.
-fn drive(feel: Res<Feel>, movers: Movers, mut worn: Query<(&Worn, &mut Animator, &mut Transform, &mut AnimLod)>) {
+fn drive(feel: Res<Feel>, movers: Movers, speaking: Query<(), With<Speaks>>, mut worn: Query<(&Worn, &mut Animator, &mut Transform, &mut AnimLod)>) {
     for (worn, mut animator, mut place, mut lod) in &mut worn {
+        animator.set_bool("talk", speaking.contains(worn.wearer));
         let Ok(((body, told), player, other)) = movers.get(worn.wearer) else { continue };
         let Some(gait) = body.map(Gait::from).or(told.copied()) else { continue };
         let height = if player || other { feel.height } else { worn.height };
