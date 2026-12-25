@@ -1,5 +1,6 @@
 //! Bake steps: `model.info`, `mesh.cook`, `mesh.rest` and `mesh.rig`. Subjects are model paths.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use sf_bake::{BakeError, Decoded, DecodeStats, PlanCx, ProductKey, ProductSource, RunCx, Step};
@@ -9,9 +10,41 @@ use crate::{
     CookSettings, Cooked, CookedModel, CookedSkinned, Material, Model, ModelImporter, ModelInfo, cook_rest_with, cook_rig_with, cook_with,
 };
 
-/// The registered importers, chosen by file extension.
+/// Model files that stand in for others, usually of another format: a mod's `props/chair.glb` over the content's old
+/// `props/chair.old` (replaced path → the file read instead). Products keep the replaced path as their subject, so whatever
+/// names the model goes on naming it, and steps with rules of their own for the old format (collision, attach points) still
+/// read the old file. Which files these are is the host's to say (its load order: `Vfs::replacements`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ModelSwaps(Arc<BTreeMap<String, String>>);
+
+impl ModelSwaps {
+    /// The file read instead of `path`.
+    pub fn of(&self, path: &str) -> Option<&str> {
+        self.0.get(path).map(String::as_str)
+    }
+
+    /// (replaced path, file read instead), by path.
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.0.iter().map(|(from, to)| (from.as_str(), to.as_str()))
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl FromIterator<(String, String)> for ModelSwaps {
+    fn from_iter<I: IntoIterator<Item = (String, String)>>(pairs: I) -> Self {
+        Self(Arc::new(pairs.into_iter().collect()))
+    }
+}
+
+/// The registered importers, chosen by file extension, and the files that stand in for others.
 #[derive(Clone, Default)]
-pub struct Importers(Vec<Arc<dyn ModelImporter>>);
+pub struct Importers {
+    list: Vec<Arc<dyn ModelImporter>>,
+    swaps: ModelSwaps,
+}
 
 impl Importers {
     pub fn new() -> Self {
@@ -21,26 +54,57 @@ impl Importers {
     /// Adds an importer; later ones win for the same extension.
     #[must_use]
     pub fn with(mut self, importer: Arc<dyn ModelImporter>) -> Self {
-        self.0.push(importer);
+        self.list.push(importer);
         self
+    }
+
+    /// Reads these files instead of the ones they replace ([`Importers::load`]).
+    #[must_use]
+    pub fn with_swaps(mut self, swaps: ModelSwaps) -> Self {
+        self.swaps = swaps;
+        self
+    }
+
+    pub fn swaps(&self) -> &ModelSwaps {
+        &self.swaps
     }
 
     pub fn for_path(&self, path: &str) -> Option<&Arc<dyn ModelImporter>> {
         let ext = path.rsplit_once('.')?.1.to_ascii_lowercase();
-        self.0.iter().rev().find(|i| i.extensions().contains(&ext.as_str()))
+        self.list.iter().rev().find(|i| i.extensions().contains(&ext.as_str()))
+    }
+
+    /// The model a step sees for `path`, and the file it came from: the file that stands in for it ([`ModelSwaps`]), unless
+    /// the replaced model moves ([`Model::moves`]). Its parts are driven by names and controllers a new mesh does not have,
+    /// so it stays as it is.
+    pub fn load(&self, step: &'static str, path: &str, cx: &mut RunCx<'_>) -> Result<(Model, String), BakeError> {
+        let own = self.read(step, path, path, cx)?;
+        match self.swaps.of(path) {
+            Some(by) if !own.moves() => Ok((self.read(step, path, by, cx)?, by.to_owned())),
+            _ => Ok((own, path.to_owned())),
+        }
+    }
+
+    fn read(&self, step: &'static str, subject: &str, file: &str, cx: &mut RunCx<'_>) -> Result<Model, BakeError> {
+        let key = || ProductKey::new(step, subject);
+        let importer = self.for_path(file).ok_or_else(|| BakeError::step(&key(), "no importer for this extension"))?;
+        let bytes = cx.read_file(file)?;
+        importer.import(file, &bytes).map_err(|e| BakeError::step(&key(), e))
     }
 
     fn import(&self, step: &'static str, path: &str, cx: &mut RunCx<'_>) -> Result<Model, BakeError> {
-        let key = || ProductKey::new(step, path);
-        let importer = self.for_path(path).ok_or_else(|| BakeError::step(&key(), "no importer for this extension"))?;
-        let bytes = cx.read_file(path)?;
-        importer.import(path, &bytes).map_err(|e| BakeError::step(&key(), e))
+        Ok(self.load(step, path, cx)?.0)
     }
 
-    fn plan(&self, path: &str, cx: &mut PlanCx) {
+    /// Declares what [`Importers::load`] reads for `path`. Without a stand-in the key is what it was before there were any.
+    pub fn plan(&self, path: &str, cx: &mut PlanCx) {
+        let version = |p: &str| self.for_path(p).map_or(0, |i| i.version());
         cx.file(path);
-        let version = self.for_path(path).map_or(0, |i| i.version());
-        cx.param("importer", version.to_le_bytes().to_vec());
+        cx.param("importer", version(path).to_le_bytes().to_vec());
+        if let Some(by) = self.swaps.of(path) {
+            cx.file(by);
+            cx.param("instead", [by.as_bytes(), &version(by).to_le_bytes()].concat());
+        }
     }
 }
 
