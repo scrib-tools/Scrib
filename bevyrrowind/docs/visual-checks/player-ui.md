@@ -706,6 +706,14 @@ Questions are in `inventory.kit.ron` (INV-W5). The pack has two helmets, two pai
 - Questions: (1) Is it clear without a word that this is how much the person likes you? (2) Does it move at once after Admire, a bribe and a deal? (3) Is it quiet enough, and easy to read? (4) Do you want it on in the game?
 - Not seen by the builder.
 
+### DJ-20: a light on the person talked to (`bevyrrowind scene level-talk-night`, camera `talk`, midnight, clear)
+- Kind: test scene, awaiting owner (2026-12-25). On in this scene, off in the game (`light.face.enabled`).
+- Do: F11, walk to Arrille, talk. Insert: "Light on who you talk to, in the dark" switches it during the talk, the slider makes it brighter.
+- Look for: a soft warm light on the face from beside the camera; it comes and goes softly; the ground behind stays as it was. By day there is none.
+- Reach: `sf_sky_bevy` `face_light::tests`, `mw_rpg_bevy` `the_camera_has_the_speaker_while_the_talk_is_open`, `mw_exterior_bevy` `the_talk_lab_kit_sends_each_lab_command_and_confirms_it`.
+- Questions: (1) Can you read the face with it, and does the night still look like night? (2) Does it come and go softly? (3) Is what stands behind the person left as it was?
+- Not seen by the builder.
+
 ### UI-START: the start page (`cargo run -p sf_ui_screens --example start_page`)
 - Kind: test scene over a made-up game, awaiting owner (2026-12-24). No Morrowind needed. The page in the game: UI-START-GAME.
 - Do: Insert opens the panel with one row, State: First time, Preparing, Part left for later, Part failed, Mod added, Everything ready. Click through them and use the page's buttons, also with keys or a pad. Quit ends the example.

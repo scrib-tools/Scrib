@@ -6,7 +6,6 @@ use bevy_app::Update;
 use mw_rpg::NoSheets;
 use sf_controller::{Locomotion, MoverParams};
 use sf_ai::PerceptTarget;
-use sf_coords::WorldPos;
 use sf_records::RecordDb;
 use sf_rpg::ActorKey;
 use sf_rpg::talk::TalkCause;
@@ -67,4 +66,19 @@ fn the_camera_has_the_speaker_while_the_talk_is_open() {
 
     app.world_mut().resource_mut::<ScreenStackRes>().0.close("dialogue");
     assert_eq!(shown(&mut app), None, "the talk is over");
+}
+
+/// Far out in the land the light still knows to the centimetre where the face is, and it goes with the talk.
+#[test]
+fn the_light_is_told_where_the_faces_are() {
+    let at = |v: Vec3| WorldPos::ORIGIN.offset(Vec3::new(500_000.0, 0.0, 0.0)).offset(v);
+    let talk = CameraTalk { mine: at(Vec3::new(1.0, 1.7, 0.0)), theirs: at(Vec3::new(0.0, 1.6, -1.5)), at: 0.0 };
+    let light = seen_from(&talk, at(Vec3::new(0.0, 1.6, 0.2)));
+    assert!(light.face.distance(Vec3::new(0.0, 0.0, -1.7)) < 0.01 && light.partner.distance(Vec3::new(1.0, 0.1, -0.2)) < 0.01, "{light:?}");
+
+    let mut app = App::new();
+    app.add_systems(Update, light_speaker);
+    let camera = app.world_mut().spawn((PlayerCamera::new(Entity::PLACEHOLDER), light)).id();
+    app.update();
+    assert!(app.world().get::<FaceLight>(camera).is_none(), "nobody is shown");
 }
