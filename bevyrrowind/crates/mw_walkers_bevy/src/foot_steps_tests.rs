@@ -122,3 +122,32 @@ fn the_start_tunables_reach_the_bodies() {
     let (set, _) = steps_begun(&[(&STEPS_START_PHASE, Value::Bool(true)), (&STEPS_START_SWING, Value::Float(0.5))]);
     assert_eq!(set, StepTuning { start_phase: true, start_swing: 0.5, ..StepTuning::default() });
 }
+
+/// `anim.steps.clip_parts` reaches every graph that names it, live: on, off, and off again by default.
+#[test]
+fn the_clip_parts_switch_reaches_the_graphs() {
+    let skeleton = biped();
+    let src = SourceClip { name: "stand".into(), duration: 1.0, ..SourceClip::default() };
+    let mut poses = Poses(vec![cook_clip(&skeleton, &src, &ClipRules::default(), &CookSettings::default()).unwrap()]);
+    let ron = r#"(params: [(name: "own_steps", kind: Bool(false), switch: Some("anim.steps.clip_parts"))],
+        nodes: { "stand": Clip(clip: "stand") }, layers: [(node: "stand")])"#;
+    let graph = compile_str("switched", ron, &skeleton, &mut poses).unwrap();
+    let asset = Arc::new(AnimAsset::new(Arc::new(skeleton), Arc::new(graph), poses.0.into_iter().map(Arc::new).collect()).unwrap());
+    let mut app = App::new();
+    app.add_plugins((TimePlugin, TransformPlugin, SfAnimPlugin, TunablesPlugin));
+    app.update();
+    let body = app.world_mut().spawn((Transform::IDENTITY, Animator::new(asset))).id();
+    let on = |app: &App| {
+        let a = app.world().get::<Animator>(body).unwrap();
+        a.instance.params.get(a.param("own_steps").unwrap())[0] > 0.5
+    };
+    app.update();
+    assert!(!on(&app), "off in the game");
+    for to in [true, false] {
+        let mut t = app.world_mut().resource_mut::<Tunables>();
+        let id = t.0.id("anim.steps.clip_parts").expect("registered by the animation's own plugin");
+        t.0.set(id, Value::Bool(to)).unwrap();
+        app.update();
+        assert_eq!(on(&app), to);
+    }
+}
