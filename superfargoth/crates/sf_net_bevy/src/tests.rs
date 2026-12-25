@@ -242,8 +242,9 @@ fn a_host_that_falls_silent_is_lost() {
 fn near(game: &str) -> NearConfig {
     use std::sync::atomic::{AtomicU16, Ordering};
     static NEXT: AtomicU16 = AtomicU16::new(0);
-    // Another run of the tests on this computer begins elsewhere.
-    let begin = u16::try_from(std::process::id() % 2000).expect("small");
+    // Another run of the tests on this computer begins elsewhere and plays another game, also one started right after this.
+    let run = std::process::id();
+    let begin = u16::try_from(run % 250 * 8).expect("small");
     let first = std::iter::repeat_with(|| 20_000 + (begin + NEXT.fetch_add(1, Ordering::Relaxed)) % 2000 * 4)
         .take(2000)
         .find(|&first| {
@@ -251,7 +252,7 @@ fn near(game: &str) -> NearConfig {
             all.iter().all(Result::is_ok)
         })
         .expect("four free ports");
-    NearConfig { game: format!("{game}-{first}"), ports: first..=first + 3 }
+    NearConfig { game: format!("{game}-{run}-{first}"), ports: first..=first + 3 }
 }
 
 fn seen(app: &App) -> Vec<(String, u8)> {
