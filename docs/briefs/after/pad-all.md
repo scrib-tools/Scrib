@@ -43,4 +43,7 @@ How to try: Options, Controls, pick an order; then character creation with a con
 **NOT MERGED: this fourth run is only on `claude/after-pad-all`.** It was ready after the last cut (20:12), so tonight's `main` has the keyboard switched off
 and no row in Options; there `ui.typing.enabled` switches it on. The first three runs are in `claude/after`.
 **Next step:** merge `claude/after-pad-all` into `claude/after`; then the owner's look at the keyboard; then Left, 1.
-RAN
+
+**What ran (fourth run), on the merge with `claude/after` of 20:03:** `sf_ui` `typing` (5); `sf_ui_screens` `tests_type` (6) and the size, creation, pad, legend, spell and crafting tests (119);
+`mw_rpg_bevy` options (6), creation and making (83); clippy of these three with all targets: nothing in them (two lints in `sf_sky_bevy`, repaired in `claude/after` since);
+the four censuses. Not run: `mw_mods` (its option page test), `mw_exterior_bevy`, CI. Nobody has seen it on a screen.
