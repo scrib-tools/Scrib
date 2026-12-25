@@ -45,11 +45,15 @@ impl Plugin for ViewPlugin {
     }
 }
 
-fn grey(materials: &mut Assets<StandardMaterial>, [r, g, b]: [f32; 3]) -> MeshMaterial3d<StandardMaterial> {
-    MeshMaterial3d(materials.add(StandardMaterial { base_color: Color::srgb(r, g, b), perceptual_roughness: 0.9, ..default() }))
+fn grey(materials: &mut Assets<StandardMaterial>, color: [f32; 3]) -> MeshMaterial3d<StandardMaterial> {
+    MeshMaterial3d(materials.add(paint(color)))
 }
 
-fn mesh(shape: &Shape) -> Mesh {
+pub(crate) fn paint([r, g, b]: [f32; 3]) -> StandardMaterial {
+    StandardMaterial { base_color: Color::srgb(r, g, b), perceptual_roughness: 0.9, ..default() }
+}
+
+pub(crate) fn mesh(shape: &Shape) -> Mesh {
     let data: MeshData = shape.mesh();
     Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::RENDER_WORLD)
         .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, data.positions)

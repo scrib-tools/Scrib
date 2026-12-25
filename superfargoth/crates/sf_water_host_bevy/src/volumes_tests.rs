@@ -21,6 +21,7 @@ use crate::volumes::{self, VolumeSurface};
 use crate::{Pools, Water, WaterOrigin};
 
 const YARD: &str = r#"(name: "yard", cameras: [(name: "c", eye: (0, 5, 9), target: (0, 0, 0))],
+    objects: [(shape: Ground(size: (300, 60)), at: (0, -20, 0))],
     volumes: [
         (name: "tub", shape: Box(size: (4, 2, 4)), at: (0, 10, 0)),
         (name: "gutter", shape: Slope(width: 2, run: 10, rise: 5, depth: 1), at: (20, 0, 0), yaw: 90, current: (0, 0, 2)),

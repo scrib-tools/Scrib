@@ -231,6 +231,12 @@ pub struct FeedGait {
 pub const MEASURE_HALFLIFE: f32 = 0.05;
 
 impl Mover {
+    /// How far the body as drawn is turned off the way it faces, rad about +Y (a turn in place under way).
+    #[must_use]
+    pub fn drawn_turn(&self) -> f32 {
+        self.turn.offset()
+    }
+
     /// Standing at `position` facing `yaw`, in a parent frame at `frame_origin`.
     pub fn new(position: WorldPos, yaw: f32, params: MoverParams, frame_origin: WorldPos) -> Self {
         let loco = Locomotion::new(position, yaw);
@@ -364,6 +370,12 @@ pub struct Dormant;
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[require(Dormant)]
 pub struct Held;
+
+/// A dead character, for good: its mover stays [`Held`] (so [`Dormant`]). Whoever lets one die inserts it. The played character's
+/// own death is a cycle that ends (`sf_death_bevy::Dead`), not this.
+#[derive(Component)]
+#[require(Held)]
+pub struct Dead;
 
 /// A [`Held`] body whose feet still take ground samples: its owner moves it on the floor and
 /// wants foot placement (a test level's clip player), and feeds the animator's `moved` itself
@@ -948,6 +960,16 @@ impl FeedValues {
             running: self.running,
         }
     }
+}
+
+/// Where the feet of `a` are, as drawn: for each leg that carries (its place in the graph's list of legs) the world place of its sole,
+/// for a character drawn at `frame` with body `scale`. Nothing for one that is far enough away to have no pose.
+pub fn drawn_feet(a: &Animator, frame: CharacterFrame, scale: Vec3) -> impl Iterator<Item = (usize, WorldPos)> + '_ {
+    let legs = if a.output.posed { a.asset.graph.legs.as_slice() } else { &[] };
+    legs.iter().enumerate().filter(|(_, leg)| leg.support).map(move |(i, leg)| {
+        let sole = a.output.model.translation(usize::from(leg.effector())) - Vec3::Y * leg.sole;
+        (i, frame.to_world(sole * scale))
+    })
 }
 
 /// One frame's per-leg ground probes for foot placement, batched over every

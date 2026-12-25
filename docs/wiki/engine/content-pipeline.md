@@ -24,6 +24,10 @@ conflicts from disjoint-field merges (`report.rs`).
 `load_profile` (`load.rs:179`) mounts the VFS, applies records and returns `LoadedProfile` with a `ModReport`. Manifest:
 `ModManifest` (`manifest.rs:53`). Host-side game wiring: `mw_boot_bevy/src/mods.rs`, hot reload `hot_reload.rs`.
 
+A folder without `mod.toml` is offered to the adapters (`ContentAdapter::folder_mods`): `mw_mods/src/folder.rs` finds the `Data Files` part of
+an old Morrowind mod, and `MwAdapter` makes a mod per content file of it (specs/mods.md "Folders without a `mod.toml`"). Archives of such a
+folder are labelled `<mod id>:<file>`; the bake knows no stat for them and hashes what it reads of them in every run.
+
 **Morrowind adapters.**
 - `mw_vfs`: `BsaSource` (`mw_vfs/src/lib.rs:17`) and `mount_install` (`:108`): `Morrowind.bsa`, then INI archives, then
   loose `Data Files`; loose beats archives.
@@ -65,7 +69,7 @@ Decoded products are shared by digest with a byte limit (`decoded.rs` `Decoded`,
 input as a miss). `sf_model::steps::read_cooked` reads cooked models that way (256 MiB; far field, static scene, demand); `mw_bake`
 drops them after the far field and after the demand (`Baker::drop_shared`). A node decodes a submesh once (`sf_lod/src/submeshes.rs`).
 `bevyrrowind bake` (`apps/bevyrrowind/src/main.rs:126,750`) runs `mw_boot_bevy/src/bake.rs:23` in this order: models
-(`model.info`, `mesh.cook`, `mesh.rest`, `mesh.rig`) + `collision.cook` (`mw_bake/src/lib.rs:151`), exterior
+(`model.info`, `mesh.cook`, `mesh.rest`, `mesh.rig`) + `collision.cook`, `collision.surface` (`mw_bake/src/lib.rs:151`), exterior
 (`terrain.*`, `world.*`), nav (`mw.nav.cell/links/space/agents`, `nav.tiles/links/routes`), actors
 (skeleton/anim cook, graph compile), item bodies, scripts (MWScript to Luau), de-light and texture cook
 (`texture.*`), static scene (`scene.cells`, `scene.chains`), demand, catalog; then the point below; then far field (`lod.*`),

@@ -8,7 +8,7 @@ Kit(
     ]),
   ],
   checks: [
-    ( id: "WA-48", look_for: "up the stairs into the high pool, down the chute into the basin, then dive to the orange room and walk in through its door. The water outside an open door is not drawn as a wall: from inside it looks like air", questions: [
+    ( id: "WA-49", look_for: "up the stairs into the high pool, down the chute into the basin, then dive to the orange room and walk in through its door. The water outside an open door is not drawn as a wall: from inside it looks like air", questions: [
       "Do you swim in the high pool, and does the chute carry you down?",
       "In the orange room: do you stand on the floor, breathe and see clearly?",
       "Does the water of the pool and the chute look like the water of the basin?",

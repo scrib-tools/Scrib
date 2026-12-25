@@ -79,7 +79,7 @@ fn a_named_level_is_as_strict_as_ever() {
     let content = Content::load_mod(visit.path(), "river").expect("the files are sound");
     let why = SamplePlugin::new(content).err().expect("it names things that are not there");
     assert!(why.contains("no item, container, table, person or creature `misc_com_redware_cup`"), "{why}");
-    for name in ["start", "duel", "town"] {
+    for name in ["start", "duel", "town", "fling"] {
         assert_eq!(Content::load(name).expect("it loads").left_out, [""; 0], "{name}");
     }
     let why = Content::load("nowhere/at-all.ron").err().expect("there is none").to_string();

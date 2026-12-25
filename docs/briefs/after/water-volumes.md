@@ -22,4 +22,4 @@ TESTS
 - Nothing in the engine moves a volume with a ship yet; Morrowind's adapter for the reference mod's node names is not built.
 
 ## Lines for the shared files
-- CHANGELOG: Water in any closed shape at any height and dry rooms under water: level words `volumes`, `dry`; scene `level-raised-water` (WA-48).
+- CHANGELOG: Water in any closed shape at any height and dry rooms under water: level words `volumes`, `dry`; scene `level-raised-water` (WA-49).

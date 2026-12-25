@@ -1,5 +1,5 @@
 // Synthetic test level (docs/specs/test-levels.md): water in closed shapes at any height, and a dry room under water (superfargoth
-// water-volumes.md; visual check WA-48). Open with `bevyrrowind scene level-raised-water`.
+// water-volumes.md; visual check WA-49). Open with `bevyrrowind scene level-raised-water`.
 // Meters, y up, x east, z south; `at` = footprint center at the bottom.
 //
 // A still pool at y 0 in a basin 6 m deep (x 0..24); west of it a deck (top +0.3). On the deck a block with a pool on top, its
