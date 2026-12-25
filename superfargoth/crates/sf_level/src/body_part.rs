@@ -149,21 +149,21 @@ mod tests {
     fn every_form_is_closed_smooth_and_faces_outward() {
         let forms = [BodyForm::Ball { radius: 0.1 }, BodyForm::Eye { radius: 0.012 }, BodyForm::Lock { radius: 0.03, length: 0.4 }, BodyForm::Disc { radius: 0.03, thick: 0.004 }];
         for form in forms {
-            let m = form.mesh();
-            let at = |i: u32| Vec3::from_array(m.positions[i as usize]);
+            let mesh = form.mesh();
+            let at = |i: u32| Vec3::from_array(mesh.positions[i as usize]);
             let mut volume = 0.0;
-            for t in m.triangles() {
+            for t in mesh.triangles() {
                 let [a, b, c] = t.map(at);
                 let face = (b - a).cross(c - a);
                 volume += a.dot(b.cross(c)) / 6.0;
                 // The poles' rows have triangles without a surface.
                 if face.length() > 1e-9 {
-                    let n: Vec3 = t.iter().map(|&i| Vec3::from_array(m.normals[i as usize])).sum();
-                    assert!(face.dot(n) > 0.0, "{form:?}: inside out at {a}");
+                    let outward: Vec3 = t.iter().map(|&i| Vec3::from_array(mesh.normals[i as usize])).sum();
+                    assert!(face.dot(outward) > 0.0, "{form:?}: inside out at {a}");
                 }
             }
-            assert!(m.normals.iter().all(|n| (Vec3::from_array(*n).length() - 1.0).abs() < 1e-3), "{form:?}");
-            let (lo, hi) = m.bounds();
+            assert!(mesh.normals.iter().all(|n| (Vec3::from_array(*n).length() - 1.0).abs() < 1e-3), "{form:?}");
+            let (lo, hi) = mesh.bounds();
             let size = hi - lo;
             assert!(volume > 0.4 * size.x * size.y * size.z && volume < size.x * size.y * size.z, "{form:?}: {volume}");
         }
