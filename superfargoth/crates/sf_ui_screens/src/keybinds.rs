@@ -92,8 +92,6 @@ pub enum KeybindCellKind {
     ResetAll,
     /// Yes or no to "reset all".
     Answer(bool),
-    /// Leaves the screen: the mouse's way back.
-    Back,
     Choice(Option<Resolution>),
 }
 
@@ -109,7 +107,7 @@ const ROW_HEIGHT: f32 = 40.0; // tunables: const (layout grid)
 /// Shares of a line: the name, one slot, hold or toggle, reset.
 const SHARES: [f32; 4] = [5.0, 3.0, 2.0, 2.0]; // tunables: const (layout grid)
 /// The widest a question gets.
-const ASK_WIDTH: f32 = 640.0; // tunables: const (layout grid)
+const ASK_WIDTH: f32 = 680.0; // tunables: const (layout grid)
 
 /// A part of a line that takes `share` of its width whatever is in it, so the columns are the same in every row and in the heads.
 fn share(share: f32) -> Node {
@@ -209,7 +207,6 @@ pub struct KeybindsParts {
     /// Whether "reset all" was drawn as something one can press.
     reset_shown: Option<bool>,
     status: Entity,
-    back: Entity,
     seen: Option<(u64, PadFamily)>,
 }
 
@@ -247,11 +244,6 @@ impl KeybindsParts {
     /// Its Yes and No.
     pub fn answers(&self) -> [Entity; 2] {
         self.question.buttons
-    }
-
-    /// The mouse's way back.
-    pub fn back(&self) -> Entity {
-        self.back
     }
 
     pub fn overlay(&self) -> Entity {
@@ -321,9 +313,6 @@ pub(crate) fn spawn_keybinds(
     for root in &roots {
         let c = &mut commands;
         let screen = kit::full_screen(c, root, "sf-keybinds", labels.keybinds.clone(), &colors);
-        let back = kit::tab(c, screen.head, "sf-keybinds-back", labels.back.clone(), false, &colors);
-        c.entity(back).insert(KeybindCell(KeybindCellKind::Back));
-        c.entity(back).entry::<Node>().and_modify(|mut n| n.margin.left = Val::Auto);
 
         let table = Node { flex_direction: FlexDirection::Column, row_gap: text_px(GAP[1]), min_height: Val::Px(0.0), ..share(1.0) };
         let table = c.spawn((part("sf-keybinds-table"), table, ChildOf(screen.body))).id();
@@ -359,7 +348,8 @@ pub(crate) fn spawn_keybinds(
             row_gap: text_px(GAP[2]),
             ..Node::default()
         });
-        let overlay = c.spawn((panel_as("sf-keybinds-overlay", role::WINDOW, ask.0, &colors), ask.1, ZIndex(10), ChildOf(root))).id();
+        let question_box = format!("{} {}", role::WINDOW, role::QUESTION);
+        let overlay = c.spawn((panel_as("sf-keybinds-overlay", &question_box, ask.0, &colors), ask.1, ZIndex(10), ChildOf(root))).id();
         let text = (part("sf-keybinds-overlay-text"), Text::default(), colors.font(1.0), TextColor(colors.text), breaks_words());
         let overlay_text = c.spawn((text, ChildOf(overlay))).id();
         let choices = Node { flex_wrap: FlexWrap::Wrap, column_gap: text_px(GAP[1]), row_gap: text_px(GAP[1]), ..Node::default() };
@@ -397,7 +387,6 @@ pub(crate) fn spawn_keybinds(
             question,
             reset_shown: None,
             status,
-            back,
             seen: None,
         });
     }
@@ -793,8 +782,7 @@ pub(crate) fn on_keybind_cell(
     activate: On<Activate>,
     cells: Query<&KeybindCell>,
     parents: Query<&ChildOf>,
-    mut screens: Query<(&UiScreenRoot, &mut KeybindsScreen, &KeybindsParts)>,
-    mut stack: ResMut<ScreenStackRes>,
+    mut screens: Query<(&mut KeybindsScreen, &KeybindsParts)>,
     mut keymap: ResMut<UiKeymap>,
     mut rebinder: ResMut<UiRebinder>,
 ) {
@@ -804,7 +792,7 @@ pub(crate) fn on_keybind_cell(
     let Some(screen) = screen_of(activate.entity, &parents, |e| screens.contains(e)) else {
         return;
     };
-    let Ok((root, mut screen, parts)) = screens.get_mut(screen) else {
+    let Ok((mut screen, parts)) = screens.get_mut(screen) else {
         return;
     };
     // Pointer activation moves the focus there too.
@@ -837,10 +825,6 @@ pub(crate) fn on_keybind_cell(
             if *yes {
                 keymap.0.reset_all(None);
             }
-        }
-        KeybindCellKind::Back => {
-            rebinder.0.cancel();
-            stack.0.close(root.0.as_str());
         }
         KeybindCellKind::Choice(choice) => match choice {
             Some(resolution) => {

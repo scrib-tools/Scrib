@@ -79,6 +79,7 @@
 }
 
 /* Popups over other parts stay readable: opaque (`MW_DialogNoTransp`) or panel black. */
+.sf-question,
 .sf-dialogue-submenu-panel,
 .sf-main-menu-confirm,
 .sf-options-confirm,
@@ -183,6 +184,10 @@
     --menu-focus: rgb(255, 250, 238);
     --menu-mark: rgb(223, 201, 159);
     --menu-scrim: rgba(8, 8, 12, 0.84);
+    /* Its way out, in steps that start and end slowly: one straight fade shows an edge where it begins. */
+    --menu-scrim-3: rgba(8, 8, 12, 0.7);
+    --menu-scrim-2: rgba(8, 8, 12, 0.42);
+    --menu-scrim-1: rgba(8, 8, 12, 0.14);
     --menu-clear: rgba(8, 8, 12, 0);
     --menu-back-low: rgb(9, 9, 12);
     --menu-back-high: rgb(38, 35, 34);
@@ -196,7 +201,7 @@
 }
 
 .modern .sf-main-menu-scrim {
-    background-image: linear-gradient(to right, var(--menu-scrim) 0vh, var(--menu-scrim) 69vh, var(--menu-clear) 110vh);
+    background-image: linear-gradient(to right, var(--menu-scrim) 0vh, var(--menu-scrim) 69vh, var(--menu-scrim-3) 84vh, var(--menu-scrim-2) 104vh, var(--menu-scrim-1) 126vh, var(--menu-clear) 150vh);
 }
 
 .modern .sf-main-menu-entries {
@@ -465,6 +470,11 @@
     color: var(--mw-journal-topic);
 }
 
+/* The mark of a long list is light, for dark grounds; on paper it is ink. */
+.sf-journal-open .sf-scroll-mark {
+    background-color: var(--mw-journal-link);
+}
+
 .sf-journal-open .sf-button {
     color: var(--mw-journal-link);
 }
@@ -505,6 +515,12 @@
     color: var(--mw-normal);
 }
 
+/* The two steps beside a value and beside an amount: bare signs, so the value has the room. */
+.sf-compose-step,
+.sf-craft-step {
+    min-width: 40px;
+}
+
 /* ---------------------------------------------------------------- HUD
    Vanilla's corner: three thin framed bars bottom left (health, magicka, fatigue, the ini
    `color_health/magic/fatigue`), no labels (the labels stay in the tree for other themes). */
@@ -542,6 +558,32 @@
 #sf-hud-compass-heading,
 #sf-hud-prompt-text {
     color: var(--mw-normal);
+}
+
+/* Text over the open world has no ground of its own: a shadow holds it on a pale sky. */
+.sf-hud-mark,
+#sf-hud-quest-name,
+#sf-hud-quest-step,
+#sf-hud-compass-heading,
+#sf-hud-prompt-text,
+#sf-hud-prompt-secondary,
+#sf-hud-prompt .sf-glyph,
+.sf-hud-prompt-row,
+#sf-hud-replies-rows,
+.sf-hud-part #sf-hud-text {
+    text-shadow: 1px 1px black;
+}
+
+/* Room for the mark of the picked one, in every row, so none moves. */
+.sf-hud-prompt-row {
+    padding-left: 12px;
+    padding-right: 12px;
+}
+
+/* The row a release of the key picks: the focus. */
+.sf-hud-prompt-row.highlight {
+    color: var(--quiet-accent);
+    background-image: linear-gradient(to right, var(--quiet-accent) 0px, var(--quiet-accent) 3px, transparent 3px, transparent 100%);
 }
 
 .sf-hud-prompt.owned #sf-hud-prompt-text,
@@ -751,6 +793,7 @@
     --map-cover: rgb(226, 208, 168);
     --map-ink: rgb(20, 20, 26);
     --map-pin: rgb(176, 44, 34);
+    --map-plate: rgba(226, 208, 168, 0.8);
 }
 
 .sf-map-cover {
@@ -766,8 +809,14 @@
     border-color: var(--map-ink);
 }
 
+.sf-map-target {
+    border-color: var(--map-ink);
+}
+
+/* A strip of the paper under each name: the painted land may be as dark as the ink. */
 .sf-map-name {
     color: var(--map-ink);
+    background-color: var(--map-plate);
 }
 
 /* ---------------------------------------------------------------- rows that cannot be picked

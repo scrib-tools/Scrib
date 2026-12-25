@@ -75,6 +75,9 @@ pub struct RevealGate {
     /// Longest the catalog holds a precompiling reveal, seconds (on top of [`Self::max_secs`] for
     /// the other terms). Tunable `stream.warmup.precompile_max_s`.
     pub precompile_max_secs: f32,
+    /// How long a journey's black stands without a word before the app shows its loading screen, seconds
+    /// ([`crate::FadeTransition::long_wait`]). Tunable `stream.fade.words_after_s`.
+    pub words_after_secs: f32,
     hold: Option<Hold>,
     stepped: bool,
     last: Option<Reveal>,
@@ -90,6 +93,7 @@ impl Default for RevealGate {
             radius_m: 48.0,
             precompile: sf_world::warmup::PRECOMPILE.default_value(),
             precompile_max_secs: sf_world::warmup::PRECOMPILE_MAX_S.default_value(),
+            words_after_secs: sf_world::warmup::WORDS_AFTER_S.default_value(),
             hold: None,
             stepped: false,
             last: None,

@@ -8,7 +8,7 @@ use mw_install::MorrowindIni;
 use sf_records::RecordId;
 use sf_rpg::chargen::Questionnaire;
 use sf_ui_screens::ChargenWindowsPart::Item;
-use sf_ui_screens::{ChargenWindowPart, ChargenWindowsIntent};
+use sf_ui_screens::{ChargenWindowPart, ChargenWindowsIntent, ChargenWindowsModel};
 
 use super::*;
 use crate::chargen_screen::{ChargenConfirmed, ChargenHost};
@@ -120,6 +120,14 @@ fn enter(app: &mut App, screen: Entity) {
     assert_eq!(shown(app, screen).detail, "Riddle 1?", "from the first");
 }
 
+/// Back from question to question until they are left.
+pub(crate) fn leave(app: &mut App, screen: Entity) {
+    for at in (0..shown(app, screen).window.rsplit('/').next().unwrap().parse().unwrap()).rev() {
+        assert_eq!(back(app, screen), format!("class/0/{at}"));
+    }
+    send(app, screen, ChargenWindowsIntent::Back);
+}
+
 /// Answers the open questions with the answers that begin with these words.
 pub(crate) fn reply(app: &mut App, screen: Entity, words: &[(&str, usize)]) {
     for word in words.iter().flat_map(|(word, n)| std::iter::repeat_n(*word, *n)) {
@@ -163,12 +171,13 @@ fn ten_answers_find_a_class_and_ok_goes_on_with_it() {
 }
 
 #[test]
-fn back_leads_to_the_menu_from_a_question_and_from_the_result_and_the_next_time_starts_anew() {
+fn back_leads_to_the_menu_from_the_first_question_and_from_the_result_and_the_next_time_starts_anew() {
     let (mut app, screen) = asked();
     let app = &mut app;
     enter(app, screen);
     reply(app, screen, &[("Fight", 4)]);
-    assert_eq!(back(app, screen), "class");
+    leave(app, screen);
+    assert_eq!(shown(app, screen).window, "class");
     assert_eq!((shown(app, screen).start, class_of(app, screen).as_str()), (Some(Item(0, 0)), "miller"), "nothing is taken");
     // The four are forgotten: these ten alone count.
     enter(app, screen);
@@ -185,6 +194,41 @@ fn back_leads_to_the_menu_from_a_question_and_from_the_result_and_the_next_time_
     }
     assert_eq!(orders.len(), 6);
     assert_eq!(back(app, screen), "race");
+}
+
+#[test]
+fn back_in_a_question_opens_the_one_before_and_its_answer_no_longer_counts() {
+    let (mut app, screen) = asked();
+    let app = &mut app;
+    enter(app, screen);
+    assert_eq!(shown(app, screen).progress, "chargen-question-of 1 10", "the number and how many");
+    reply(app, screen, &[("Hide", 5), ("Conjure", 3)]);
+    let ninth = shown(app, screen);
+    let wrong = labels(app, screen, 0).iter().position(|l| l.starts_with("Conjure")).unwrap();
+    reply(app, screen, &[("Conjure", 1)]);
+    assert_eq!((shown(app, screen).progress.as_str(), shown(app, screen).start), ("chargen-question-of 10 10", None));
+    assert_eq!(back(app, screen), "class/0/8");
+    // The same question with its answers where they were, the focus on the one that was given.
+    assert_eq!(shown(app, screen), ChargenWindowsModel { start: Some(Item(0, wrong)), ..ninth });
+    reply(app, screen, &[("Fight", 1)]);
+    assert_eq!(shown(app, screen).start, None, "the next begins at its start");
+    reply(app, screen, &[("Fight", 1)]);
+    let result = shown(app, screen);
+    assert_eq!((result.detail.as_str(), result.progress.as_str()), ("chargen-found\n\nWeaver", ""), "as five, three and two at once");
+}
+
+/// The words of the shipped text.
+#[test]
+fn a_chargen_question_says_which_of_how_many() {
+    let (mut app, screen) = asked();
+    let en: sf_ui::LanguageIdentifier = "en".parse().unwrap();
+    let words = sf_ui::L10nSource { mod_id: "base".into(), locale: en.clone(), path: "l10n/en/bevyrrowind.ftl".into(), text: mw_base::GAME.text("l10n/en/bevyrrowind.ftl") };
+    let (localizer, issues) = sf_ui::Localizer::build(&[en], &[words], false);
+    assert!(issues.is_empty(), "{issues:?}");
+    app.insert_resource(sf_ui_bevy::UiLocalizer(localizer));
+    enter(&mut app, screen);
+    reply(&mut app, screen, &[("Hide", 2)]);
+    assert_eq!(shown(&app, screen).progress, "3 of 10");
 }
 
 /// The answers come to a class that the player's data does not have.

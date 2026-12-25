@@ -17,7 +17,7 @@ question with yes and no.
 | Ground | whole window | near black, the game barely seen (`--quiet-ground`) |
 | Edge | 6 % of the width at both sides, 6 % of the height at the top | nothing stands in it |
 | Head | one line at the top | the title at the left; tabs, money or a load beside it |
-| Body | the rest | one to three columns (`kit::list`); a list at the left, what is chosen at the right. Too long: the column scrolls, never the screen, and a thin mark at its right edge says that it goes on (`scroll_mark.rs`, on every `ScrollArea` by itself) |
+| Body | the rest | one to three columns (`kit::list`); a list at the left, what is chosen at the right. Too long: the column scrolls, never the screen, and a thin mark at its right edge says that it goes on (`scroll_mark.rs`, on every `ScrollArea` by itself). At rest a `kit::list` begins and ends at a whole line; only a line of more than half the list may be cut |
 | Keys | 64 px at the bottom, kept free | the line of keys (`legend.rs`) draws itself there, for mouse, keys and pad; a click on a hint is its key, so no Back button is needed. A screen says its list in `legend_of`, and draws no line of its own |
 
 Gaps, `kit::GAP`: 4 inside a part, 8 between parts, 24 between groups, 48 between columns. No other number.
@@ -35,6 +35,7 @@ on a smaller one it keeps its size. Write px, not `vh`, for anything that holds 
 | Small | `--text-small` 17 px | `kit::small_text` | a group's heading, a note, a count, a hint |
 
 The one large number of a thing (an item's damage) has its own, `--text-number` 72 px: one on a screen, never words.
+The game's name in the main menu has `--text-name` 88 px, and nothing else has: the menu is whole with it when no picture is sharp enough to stand behind it.
 
 One font, the theme's. Running text is at most 640 px wide (`kit::reading_width`). Words wrap; a name is never cut unless the whole name
 stands nearby.

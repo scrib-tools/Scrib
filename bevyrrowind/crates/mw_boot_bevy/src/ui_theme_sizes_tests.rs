@@ -16,7 +16,7 @@ use sf_ui_bevy::{SfUiPlugin, UiScreenRoot, UiSettings, UiTextPlugin};
 use sf_ui_css::UiCssReport;
 use sf_ui_screens::demo::DemoWorld;
 use sf_ui_screens::demo::clip::{drawn_lines, places, shown_texts};
-use sf_ui_screens::demo::sizes::{self, Known, KnownResized, MENUS, SMALL, SizeCase, VIEWS, WINDOWS, Words::{Everyday, Long}};
+use sf_ui_screens::demo::sizes::{self, Known, KnownResized, MENUS, SMALL, SizeCase, VIEWS, WINDOWS, Words::Long};
 use sf_ui_screens::{JournalUiPlugin, QuestLinePlugin, SfScreensPlugin};
 
 use super::mod_tests::set;
@@ -28,8 +28,6 @@ const SMALLEST: UVec2 = UVec2::new(1280, 720);
 /// The faults left on a full HD screen, under either sheet: screen, node, the smallest text size (percent) it shows at, the words it shows in. `SIZES_LIST=1` with
 /// `--nocapture` prints a list as it should stand.
 const KNOWN: &[Known] = &[
-    ("compose", "sf-compose-step", 75, Everyday), // a framed button is 136 px at least, the row shrinks with the text
-    ("compose", "sf-compose-step", 75, Long), // a framed button is 136 px at least, the row shrinks with the text
     ("inventory count", "sf-inventory-name", 75, Long), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
     ("inventory", "sf-inventory-name", 75, Long), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
     ("main menu classic", "sf-main-menu-version", 75, Long), // its box is 280x50 as in OpenMW, a higher one moves the text at 100 %
@@ -40,8 +38,6 @@ const KNOWN: &[Known] = &[
 
 /// The faults left on the smallest screen.
 const KNOWN_SMALLEST: &[Known] = &[
-    ("compose", "sf-compose-step", 75, Everyday), // a framed button is 136 px at least, the row shrinks with the text
-    ("compose", "sf-compose-step", 75, Long), // a framed button is 136 px at least, the row shrinks with the text
     ("inventory count", "sf-inventory-name", 75, Long), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
     ("inventory", "sf-inventory-name", 75, Long), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
     ("main menu classic", "sf-main-menu-title", 150, Long), // pushed out by the entries below it
@@ -134,7 +130,15 @@ fn check(theme: &str, screen: UVec2, cases: &[SizeCase]) {
     // Under the new one six entries of forty letters, each with a long second line, are higher than the screen in the largest text. The game has one second line,
     // the last save's; it wraps before the picture (menu.css), which matters at every text size.
     if theme == "quiet" {
-        for node in ["sf-main-menu-title", "sf-main-menu-entry", "sf-main-menu-detail"] {
+        // The game's name is large: one of forty letters takes two lines and goes over the top first. A short one, over entries of one line, is whole at every size
+        // (the everyday words of the same case).
+        if screen == FULL_HD {
+            known.push(("main menu modern", "sf-main-menu-title", 150, Long));
+            resized.push(("main menu modern", "sf-main-menu-title", 150, 100, Long));
+        } else {
+            known.push(("main menu modern", "sf-main-menu-title", 100, Long));
+        }
+        for node in ["sf-main-menu-entry", "sf-main-menu-detail"] {
             if screen == FULL_HD { resized.push(("main menu modern", node, 150, 150, Long)) } else { known.push(("main menu modern", node, 150, Long)) }
         }
     }

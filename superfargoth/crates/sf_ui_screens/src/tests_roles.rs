@@ -48,7 +48,6 @@ fn roles_options() {
         assert_role(&mut ui, act, role::FRAMED);
     }
     assert_bare(&mut ui, "sf-options-rows");
-    assert_role(&mut ui, "sf-options-back", role::TAB);
 }
 
 #[test]
@@ -57,6 +56,7 @@ fn roles_keybinds() {
     open_keybinds(&mut ui);
     assert_role(&mut ui, "sf-keybinds", role::SCREEN);
     assert_role(&mut ui, "sf-keybinds-overlay", role::WINDOW);
+    assert_role(&mut ui, "sf-keybinds-overlay", role::QUESTION);
     assert_role(&mut ui, "sf-keybinds-reset-all", role::FRAMED);
     assert_role(&mut ui, "sf-keybinds-choice", role::FRAMED);
     assert_bare(&mut ui, "sf-keybinds-slot");
@@ -67,6 +67,7 @@ fn roles_pause_menu_and_its_question() {
     let (mut ui, _) = open_pause(PauseMenuModel::default());
     assert_bare(&mut ui, "sf-pause"); // the whole view, no window
     assert_role(&mut ui, "sf-pause-confirm", role::WINDOW);
+    assert_role(&mut ui, "sf-pause-confirm", role::QUESTION);
     assert_role(&mut ui, "sf-pause-yes", role::FRAMED);
     assert_role(&mut ui, "sf-pause-no", role::FRAMED);
     // The entries become the main menu's image buttons (look pass L2/L3), not framed.

@@ -283,6 +283,7 @@ struct IndexKey {
     quests: u64,
     topics: u64,
     letter: Option<String>,
+    filter: QuestFilter,
     content: BookContent,
     tracked: Option<RecordId>,
 }
@@ -306,6 +307,7 @@ pub struct JournalParts {
     prev: Entity,
     next: Entity,
     filters: Entity,
+    filter_buttons: [(QuestFilter, Entity); 3],
     letters: KeyedChildren<String>,
     letters_box: Entity,
     rows: KeyedChildren<RecordId>,
@@ -365,12 +367,13 @@ pub(crate) fn spawn_journal(
 }
 
 /// The filters over the quest list.
-fn spawn_filters(commands: &mut Commands, parent: Entity, labels: &ScreenLabels, colors: &ScreenColors) {
-    for (text, filter) in [(&labels.active, QuestFilter::Active), (&labels.finished, QuestFilter::Finished), (&labels.all, QuestFilter::All)] {
+fn spawn_filters(commands: &mut Commands, parent: Entity, labels: &ScreenLabels, colors: &ScreenColors) -> [(QuestFilter, Entity); 3] {
+    [(&labels.active, QuestFilter::Active), (&labels.finished, QuestFilter::Finished), (&labels.all, QuestFilter::All)].map(|(text, filter)| {
         let (e, _) = spawn_button(commands, Some(parent), "sf-journal-filter", text.clone(), colors);
         // Words longer than the leaf wrap in their button.
         commands.entity(e).insert(JournalButton(JournalIntent::QuestFilter(filter))).entry::<Node>().and_modify(|mut n| n.max_width = Val::Percent(100.0));
-    }
+        (filter, e)
+    })
 }
 
 /// `sf_rpg_ui`'s line measure on Bevy's text layout: a block's text in its style is one
@@ -752,6 +755,12 @@ fn spawn_slice(
     }
 }
 
+fn mark_filter(commands: &mut Commands, parts: &JournalParts, chosen: QuestFilter) {
+    for (filter, e) in parts.filter_buttons {
+        commands.entity(e).insert(classes("sf-journal-filter", &[("selected", filter == chosen)]));
+    }
+}
+
 /// The list's page: quest filters or letter tabs, and the keyed rows.
 fn sync_index(
     commands: &mut Commands,
@@ -767,6 +776,7 @@ fn sync_index(
         quests: ui.screen.quest_model().version(),
         topics: ui.screen.topic_model().version(),
         letter: ui.screen.letter().map(str::to_owned),
+        filter: ui.screen.quest_filter(),
         content: ui.screen.content().clone(),
         tracked: source.tracked().cloned(),
     };
@@ -838,6 +848,7 @@ fn sync_index(
             colors,
         );
     } else {
+        mark_filter(commands, parts, ui.screen.quest_filter());
         let keys = ui.screen.quest_list().to_vec();
         let model = ui.screen.quest_model();
         sync_rows(

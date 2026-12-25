@@ -179,6 +179,10 @@ pub struct HudPlaceSystems;
 /// [`HudLayout`] on the nodes with a [`HudPart`].
 pub struct HudLayoutPlugin;
 
+/// The pass that draws the parts less clear (`Last`): after everyone who writes a colour.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct HudFadeSystems;
+
 impl Plugin for HudLayoutPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<HudLayout>().init_resource::<Unfaded>();
@@ -188,7 +192,7 @@ impl Plugin for HudLayoutPlugin {
         app.configure_sets(PostUpdate, HudPlaceSystems.after(UiSystems::Propagate).before(UiSystems::Content))
             .add_systems(PostUpdate, place_parts.run_if(parts_moved).in_set(HudPlaceSystems))
             .add_systems(First, unfade_parts.run_if(is_faded))
-            .add_systems(Last, fade_parts.run_if(fades));
+            .add_systems(Last, fade_parts.run_if(fades).in_set(HudFadeSystems));
     }
 }
 

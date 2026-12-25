@@ -102,6 +102,8 @@ pub struct ChargenWindowsModel {
     pub figure: Option<ChargenFigure>,
     /// Where the focus begins; absent, or not there: at the window's start.
     pub start: Option<ChargenWindowsPart>,
+    /// How far one is in a row of windows, small under the title; empty: nothing there.
+    pub progress: String,
     /// About the picks, beside the parts (over them in a stacked window); empty: no such box.
     pub detail: String,
     /// What is wrong with a Done that was refused; empty: nothing.
@@ -489,6 +491,7 @@ enum Shown {
 #[derive(Component, Debug)]
 pub struct ChargenWindowsParts {
     title: Entity,
+    progress: Entity,
     body: Entity,
     shown: Vec<Shown>,
     pub(crate) figure: Option<ChargenFigureParts>,
@@ -563,6 +566,7 @@ pub(crate) fn spawn_chargen_windows(mut commands: Commands, colors: Res<ScreenCo
         let screen = kit::full_screen(&mut commands, root, "sf-chargen-windows", "", &colors);
         let node = Node { flex_direction: FlexDirection::Column, flex_grow: 1.0, flex_basis: Val::Px(0.0), min_width: Val::Px(0.0), row_gap: text_px(GAP[2]), ..Node::default() };
         let window = commands.spawn((part("sf-chargen-window"), node, ChildOf(screen.body))).id();
+        let progress = commands.spawn((kit::small_text("sf-chargen-progress", "", &colors), ChildOf(window))).insert(Node { display: Display::None, ..kit::reading_width() }).id();
         let node = Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), min_height: Val::Px(0.0), column_gap: text_px(GAP[3]), ..Node::default() };
         let body = commands.spawn((part("sf-chargen-body"), node, ChildOf(window))).id();
         let notice = commands.spawn((kit::small_text("sf-chargen-note", "", &colors), ChildOf(window))).insert(Node { display: Display::None, ..kit::reading_width() }).id();
@@ -575,7 +579,7 @@ pub(crate) fn spawn_chargen_windows(mut commands: Commands, colors: Res<ScreenCo
         };
         let back = button(&mut commands, "sf-chargen-back", ChargenWindowsPart::Back);
         let done = button(&mut commands, "sf-chargen-done", ChargenWindowsPart::Done);
-        commands.entity(root).insert(ChargenWindowsParts { title: screen.title, body, shown: Vec::new(), figure: None, detail: None, notice, back, done, seen: None });
+        commands.entity(root).insert(ChargenWindowsParts { title: screen.title, progress, body, shown: Vec::new(), figure: None, detail: None, notice, back, done, seen: None });
     }
 }
 
@@ -802,8 +806,10 @@ pub(crate) fn sync_chargen_windows(
                 set_label(&mut commands, detail, model.detail.clone(), colors.text);
             }
             set_label(&mut commands, parts.title, model.title.clone(), colors.text);
-            set_label(&mut commands, parts.notice, model.notice.clone(), colors.muted);
-            commands.entity(parts.notice).insert(Node { display: display(!model.notice.is_empty()), flex_shrink: 0.0, ..kit::reading_width() });
+            for (line, text) in [(parts.progress, &model.progress), (parts.notice, &model.notice)] {
+                set_label(&mut commands, line, text.clone(), colors.muted);
+                commands.entity(line).insert(Node { display: display(!text.is_empty()), flex_shrink: 0.0, ..kit::reading_width() });
+            }
             relabel(&mut commands, parts.back, model.back.clone().unwrap_or_default(), colors.text);
             relabel(&mut commands, parts.done, model.done.clone().unwrap_or_default(), colors.text);
             for (button, label) in [(parts.back, &model.back), (parts.done, &model.done)] {

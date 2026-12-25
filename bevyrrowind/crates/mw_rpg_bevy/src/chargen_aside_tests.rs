@@ -1,7 +1,7 @@
 //! The other ways to a class from the full screen's question: there, through them, and back to it.
 
 use super::*;
-use crate::chargen_questions::tests::{made_up, reply};
+use crate::chargen_questions::tests::{leave, made_up, reply};
 use sf_ui_screens::ChargenPart;
 
 /// The full screen of a new game with the questions of the player's game, `edit` over the files, open at the class.
@@ -85,7 +85,7 @@ fn chargen_questions_from_the_full_screen_find_a_class_and_lead_back() {
     assert_eq!((shown(app, screen).window.as_str(), shown(app, screen).detail.as_str()), ("class/0/0", "Riddle 1?"));
     // Left in the middle: the old pick, the focus on the way's button.
     reply(app, screen, &[("Fight", 2)]);
-    send(app, screen, ChargenWindowsIntent::Back);
+    leave(app, screen);
     assert!(app.world().get::<ChargenWindowsScreen>(screen).is_none());
     assert_eq!((answers(app, screen), tabs(app, screen).focus()), (["Weaver", "Weaver"].map(str::to_owned), Some(ChargenPart::Way(0))));
     // From the first again; the result refused, then taken.

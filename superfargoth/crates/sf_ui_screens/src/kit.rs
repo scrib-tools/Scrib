@@ -11,6 +11,7 @@ use bevy_ui_widgets::{Button, ScrollArea};
 use sf_ui_bevy::UiFocusable;
 use sf_ui_css::UiClass;
 
+use crate::scroll_mark::WholeLines;
 use crate::widgets::{ScreenColors, breaks_words, part, part_as, role, text_px};
 
 /// The text sizes as shares of the body size: a title, everything one reads, a side note. There is no fourth.
@@ -86,7 +87,7 @@ pub fn reading_width() -> Node {
     Node { max_width: text_px(LINE_WIDTH), ..Node::default() }
 }
 
-/// A column of the body that takes `share` of the width and scrolls when its rows are more than it holds.
+/// A column of the body that takes `share` of the width and scrolls when its rows are more than it holds. It stands still at whole rows only.
 pub fn list(commands: &mut Commands, parent: Entity, name: &'static str, share: f32) -> Entity {
     let node = Node {
         flex_direction: FlexDirection::Column,
@@ -97,7 +98,7 @@ pub fn list(commands: &mut Commands, parent: Entity, name: &'static str, share: 
         overflow: Overflow::scroll_y(),
         ..Node::default()
     };
-    commands.spawn((part(name), node, ScrollArea, ChildOf(parent))).id()
+    commands.spawn((part(name), node, ScrollArea, WholeLines::default(), ChildOf(parent))).id()
 }
 
 /// The heading over a group of rows.

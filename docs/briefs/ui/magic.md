@@ -41,14 +41,28 @@ or `lock.by_hand` on and a lockpick on a locked chest.
 alchemy, item magic) and `mw_boot_bevy` `ui_theme`. **Not run:** any scene in the game; the lock picked by hand over the real data (`with_the_ui_a_lock_is_picked_by_hand` ends at once without the install,
 as in the cloud); pictures since the last two merges and since the hint of the lock moved to its own line.
 
-**Next.**
-1. **Map** (`S/map_screen.rs`, `R/map_ui.rs`), decided, not built:
-   - The line of keys now shows for mouse and keys too (`menu`): zoom and Back are named and can be clicked. Nothing to build for that here.
-   - `legend_of` gets a `MapScreen::legend`: Confirm "Pin" / "Remove pin" only while the ring shows (needs `InputMode` there), Context1 "Find me" only with `here`, which centres the view.
-     The hint at the lower right stays for the right mouse button alone; it and the notice (5 % from the bottom) move above `kit::KEYS_ROOM`, else the new line covers them.
-   - Target: filled with `colors.new`, edge `colors.ink`, as the pins are (BG-441).
-   - `map-not-baked`: a sentence for players; the command is in the log already (`map_ui.rs` `MapData::load`). `map_ui_tests.rs:187` asks for the command.
-2. Spellmaking onto the grid.
+**Map** (`S/map_screen.rs`, `R/map_ui.rs`), the two faults seen in the game closed:
+- One line of keys: zoom, "Find me", Back, and last what pins ("Mouse Right" for the mouse, Confirm for pad and keys once they moved the map). The map's own hint at the lower right is gone.
+  The map ends where that line begins, so the land's south edge can be read. On a page in the hands the map keeps the whole page.
+- Each name stands on a strip of the paper's colour (`--map-plate` in `B/ui/morrowind/theme.css`), readable over dark land.
+- "Find me" (first context action) puts the player back in the middle at the same zoom; offered only where the player is on the map.
+- The target is filled, with a dark edge, as the pins are (BG-441). Without a bake the player reads what to choose in Options, not a command (the command is in the log).
+- A click on "Zoom in" no longer brings the pad's ring for a player with a mouse.
+Try: M in the game; demo page `map`.
+Ran green on the 25th, 07:45 Bangkok: clippy `-D warnings` of `sf_ui_screens` and `mw_rpg_bevy` and the `map_ui` tests of `mw_rpg_bevy` (before the last merge of `claude/ui`);
+`sf_ui_screens` map, legend, sizes, idle, pad, list, craft, dialogue (on the merge). Pictures of `map`: no fault found. **Not seen:** the names over real, dark land (the demo has blank
+paper only) and the target's mark; look at both in the next game build.
+
+**Spellmaking** (`S/compose_screen.rs`), full screen on the grid: at the left the effects, those in the spell already on a plate; in the middle the spell, the open effect's values
+under it; at the right the name, what it costs, Buy. Left and right walk between the three columns, up and down inside one. No Close button. The fault of `pictures.md`
+(names letter under letter, ">" and "+" over the edge) is gone, so are its two `KNOWN` entries. Off in the game as before: `spellmaking.enabled`. Try: scene
+`level-spellmaking`; demo pages `compose`, `compose question`.
+**Alchemy**: with fewer than two ingredients chosen the line "Brew 1 of 0" is not there; the note says "Choose at least two ingredients.".
+
+**Ran green on the merge with `claude/ui`, 25 December, 08:30 Bangkok:** tests by name of `sf_ui_screens` (compose, craft, legend, idle, pad, sizes) and `mw_rpg_bevy` (alchemy, spellmaking, Magic),
+clippy `-D warnings` of both, both censuses. Pictures of `compose` and `craft`, quiet: no text cut or overlapping. **Not run:** any scene in the game; the old look's pictures.
+
+**Next.** All screens of this part are built. Only what the next look in the game names; then `claude/after-weather` (its handoff: `docs/briefs/after/weather.md`).
 
 Changed in files of other lanes, only what the new screen needs to run: `lib.rs`, `open.rs`, `legend.rs` (its keys), `demo/sizes.rs` (four rows, as `pictures.md` allows),
 `tests_idle.rs` (two rows), and two lines of a test in `mw_exterior_bevy/src/pause_menu.rs` that reads the Magic window.
@@ -78,7 +92,7 @@ All are in `tests_idle.rs` `ROWS` (112-120), magic and repair only as "sheet". Q
 
 ## What is wrong
 
-**Map**
+**Map** (closed)
 - With the mouse nothing says how to zoom or close: the line of keys names both, but only for a pad: `S/legend.rs:201`.
 - The hint for pins (`S/map_screen.rs:364`) is a second line of keys at the lower right, apart from the shared one.
 - No title, and no way back to the player after dragging away (no such intent in `S/map_screen.rs`).

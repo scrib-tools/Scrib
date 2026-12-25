@@ -152,6 +152,7 @@ stock_words!(LegendLabels {
     next: "legend-next",
     zoom_in: "legend-zoom-in",
     zoom_out: "legend-zoom-out",
+    find_me: "legend-find-me",
     less: "legend-less",
     more: "legend-more",
     clear: "legend-clear",
