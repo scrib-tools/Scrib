@@ -43,6 +43,8 @@ pub struct CoverSeen {
     pub shot: Option<u64>,
     /// There is no way to the hide.
     pub no_way: bool,
+    /// It has lost its foe: `foe` is where it last saw it. It looks for no place, and comes out of the one it has to look.
+    pub lost: bool,
 }
 
 /// The place it has.
@@ -194,7 +196,11 @@ impl CoverRun {
             }
         }
         match self.phase {
-            CoverPhase::Open(Some(at)) if now >= at && !near => self.enter(CoverPhase::Seek, 0, clock),
+            CoverPhase::Seek if seen.lost => {
+                desk.drop_out(self.who);
+                self.open(cfg, clock);
+            }
+            CoverPhase::Open(Some(at)) if now >= at && !near && !seen.lost => self.enter(CoverPhase::Seek, 0, clock),
             CoverPhase::Go => {
                 if let Some(held) = self.held.as_mut().filter(|h| flat_m(h.place.hide, seen.feet) <= THERE_M) {
                     held.arrived = Some(now);
@@ -202,13 +208,17 @@ impl CoverRun {
                     self.enter(CoverPhase::Hidden, lasts, clock);
                 }
             }
-            CoverPhase::Hidden if now >= self.since + self.lasts => {
+            CoverPhase::Hidden if seen.lost || now >= self.since + self.lasts => {
                 self.enter(CoverPhase::Out, u64::from(seconds_to_ticks(self.style.out_s, clock.tick_s)), clock);
                 desk.unask(self.who);
             }
             CoverPhase::Out if !seen.shooting => {
                 let stood = now >= self.since + u64::from(seconds_to_ticks(cfg.out_min_s, clock.tick_s));
-                if now >= self.since + self.lasts || (stood && seen.shot.is_some_and(|t| t >= self.since)) {
+                if stood && seen.lost {
+                    // Nobody to hide from: it goes looking, and the place is as good as before.
+                    self.leave(false, cfg, clock, desk);
+                    self.open(cfg, clock);
+                } else if now >= self.since + self.lasts || (stood && seen.shot.is_some_and(|t| t >= self.since)) {
                     let lasts = self.roll(self.style.hidden_s, clock);
                     self.enter(CoverPhase::Hidden, lasts, clock);
                 }
