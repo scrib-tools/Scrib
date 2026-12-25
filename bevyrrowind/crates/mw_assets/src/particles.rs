@@ -749,7 +749,11 @@ pub(crate) fn start_particles(
             // Who asks it when to emit, or from where, needs the CPU's.
             let hosted = gate.is_some_and(|g| g.emits(index).is_some()) || live.is_some_and(|l| l.systems.iter().any(|s| s.system == index));
             if !hosted && let Some(burns) = gpu.emitter((&emitter.animation, animation), index, range.map(|r| r.0), &standard) {
-                commands.spawn((burns, Transform::IDENTITY, Visibility::Inherited, ChildOf(entity)));
+                let (ours, effect) = burns;
+                let mut child = commands.spawn((ours, Transform::IDENTITY, Visibility::Inherited, ChildOf(entity)));
+                if let Some(effect) = effect {
+                    child.insert(effect);
+                }
                 continue;
             }
             let Some(material) = animation.materials.get(system.material).and_then(|m| buffers.material(m, (&standard, &assets), (&fog, &medium), &mut materials))

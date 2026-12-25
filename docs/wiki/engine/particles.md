@@ -27,6 +27,11 @@ only: nothing in the game reads it back. Built and wired, **off** (`fx.enabled`)
   (`bevyrrowind/crates/mw_assets/src/gpu_particles.rs`) says one as an effect, shared by all copies of the model. What it cannot say
   (`Refusal`: emission windows, births along nodes, a moving emitter, a pull to a point, an animated material, over 8 colour keys) and what
   an actor's animation steers stays on the CPU either way; the reason is a `debug!` line. Seen up to `mw.particles.gpu_distance_m` (200), an actor's up to its `ParticleRange`.
+- **New effects in their place** (`mw.particles.stand_ins`, off; needs `mw.particles.gpu`, not `fx.enabled`): a record `sf.fx.stand_in`
+  (`superfargoth/crates/sf_fx/src/stand_in.rs`; `bevyrrowind/base/records/fx_stand_ins.ron`) knows an emitter by its picture and by how high it reaches
+  (`height_m` in `gpu_particles.rs`) and names a record's effect, played as high as the emitter was (`StandingFx::size`), or `none`. It also takes emitters the format
+  has no word for, but none born along nodes or moving in the model. Shipped: only the made-up models of `level-fire`. Which pictures the real models have:
+  `cargo test -p mw_assets --test emitters_install every_emitter_of_the_models -- --ignored --nocapture` with an install.
 - **Where rain lands** (`shape: Landing(..)`): births read the rain's shelter map, its picture and matrix in `Landing`
   (`superfargoth/crates/sf_render_order_bevy/src/landing.rs`, written by `superfargoth/crates/sf_precip_bevy/src/occlusion.rs`): the ground, water, edges, below edges
   (`superfargoth/crates/sf_fx_bevy/src/shaders/landing_init.wgsl`). None until the map held still for two frames. What moves is not in the map: skinned meshes, a
@@ -125,7 +130,7 @@ highest step reached, its size the fourth root of energy over `from_j` (`WaterFx
 - Lamps: no spot lights, no shadows; one sum for all emitters that share an instance. The CPU path caps the sum at "fully lit", this one does not.
 - `mw.particles.gpu`: the models' own emitters stay hard-edged (`soft_m` 0). The cards of one instance are not sorted among themselves.
 - `erode`: up is the card's own, so `start_deg` and `spin_deg_s` turn it too; a translucent card that is eaten cannot be said.
-- An upright card is nearly gone from right above. No file uses `erode`, `core`, `cover` or `Upright` yet.
+- An upright card is nearly gone from right above.
 - Soft edges hold in the game's own view; another camera that drew particles would read that view's depth. No shadow on particles. Look not seen by the owner, cost not measured ([ledger](../../ledger/particles.md)).
 
 ## Specs

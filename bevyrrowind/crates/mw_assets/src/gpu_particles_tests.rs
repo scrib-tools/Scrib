@@ -306,3 +306,59 @@ fn a_made_up_model_is_the_effect_it_was_written_as() {
         assert!(as_model(&other.emitters[0]).is_err(), "{no}");
     }
 }
+
+/// Records of a made-up game: its picture is a new effect from 0.5 m on, and nothing from 5 m on.
+fn stand_ins(life_s: f32) -> Modern {
+    let text = format!(
+        r#"[define(kind: "sf.fx.effect", id: "glimm", value: (max_distance_m: 500, emitters: [(spawn: Rate(3), life_s: ({life_s}, {life_s}), size_m: [(0.0, 0.1)],
+            color: [(0.0, (1.0, 1.0, 1.0, 1.0))], capacity: 8)])),
+        define(kind: "sf.fx.stand_in", id: "glimms", value: (pictures: ["fx/made_*.png"], play: [
+            (from_m: 0.5, effect: "glimm", height_m: 0.5), (from_m: 5.0, effect: "none", height_m: 1.0), (from_m: 20.0, effect: "forgotten", height_m: 1.0)]))]"#
+    );
+    let mut db = sf_records::RecordDb::new();
+    sf_fx::register_kinds(&mut db).unwrap();
+    let source = db.add_source("test", &[]);
+    let applied = sf_records::apply_record_file(&mut db, source, &text, sf_records::RecordFormat::Ron).unwrap();
+    assert!(applied.errors.is_empty(), "{:?}", applied.errors);
+    let mut effects = Library::default();
+    assert_eq!(effects.refill(&db), Vec::<String>::new());
+    Modern { stand_ins: StandIns::of(&db), effects }
+}
+
+/// What a record names burns as its effect, as high as it was, also where the format has no word for the emitter; the rest is as before.
+/// The switch, the records and a saved file reach what already burns.
+#[test]
+fn a_new_effect_stands_in_for_a_models_own() {
+    let window = ParticleSystem { timing: Timing { stop: 1.0, ..Timing::default() }, emit_start: 0.2, emit_stop: 0.5, ..flame() };
+    let high = |speed: f32| ParticleSystem { speed, ..flame() };
+    let nodes_of = ParticleSystem { emit_from: EmitFrom::Nodes { along_bones: false }, ..flame() };
+    let (mut app, nodes) = scene(vec![flame(), high(0.1), high(6.0), high(30.0), nodes_of, window], Vec::new(), true);
+    app.insert_resource(stand_ins(1.0));
+    set(&mut app, STAND_INS.name(), true.into());
+    assert_eq!(burning(&mut app, &nodes), [(1, 0); 6], "not without the graphics card's path");
+    set(&mut app, GPU.name(), true.into());
+    let new = [(0, 1), (0, 1), (0, 0), (0, 1), (1, 0), (0, 1)];
+    assert_eq!(burning(&mut app, &nodes), new);
+    let life = |app: &App, node: Entity| {
+        let world = app.world();
+        let fx = world.get::<Children>(node).unwrap().iter().find_map(|c| world.get::<StandingFx>(c)).unwrap().clone();
+        (emitter(&fx).life_s.0, fx)
+    };
+    let (life_s, fx) = life(&app, nodes[0]);
+    // 1 m/s for 1.1 s and half a card of 0.24 m; the effect is 0.5 m high.
+    assert!((life_s - 1.0).abs() < 1e-6 && (fx.size - 1.22 / 0.5).abs() < 1e-3, "{fx:?}");
+    assert!((fx.offset - Vec3::new(0.1, 0.4, -0.2)).length() < 1e-5, "{fx:?}");
+    let FxSource::Made(effect) = &fx.effect else { panic!("{fx:?}") };
+    assert!((effect.max_distance_m - 200.0).abs() < 1e-3, "no farther than the models' own");
+    // Too low for a step, or its effect is not there: the model's own.
+    for own in [nodes[1], nodes[3]] {
+        assert!((life(&app, own).0 - 0.8).abs() < 1e-3);
+    }
+
+    app.insert_resource(stand_ins(2.0));
+    assert_eq!(burning(&mut app, &nodes), new);
+    assert!((life(&app, nodes[0]).0 - 2.0).abs() < 1e-6, "a saved file");
+    set(&mut app, STAND_INS.name(), false.into());
+    assert_eq!(burning(&mut app, &nodes), [(0, 1), (0, 1), (0, 1), (0, 1), (1, 0), (1, 0)]);
+    assert!((life(&app, nodes[0]).0 - 0.8).abs() < 1e-3 && (life(&app, nodes[0]).1.size - 1.0).abs() < 1e-6);
+}

@@ -1,6 +1,7 @@
 //! A model's particle emitters on the GPU system (`superfargoth/docs/specs/particles.md`, "Standing"): [`convert`] says one as an
 //! effect of [`sf_fx`], [`StandingFx`] burns it at the particle node. `mw.particles.gpu` picks the path, live; what the effects
-//! cannot say ([`Refusal`]) stays on the CPU ([`crate::particles`]) either way.
+//! cannot say ([`Refusal`]) stays on the CPU ([`crate::particles`]) either way. With `mw.particles.stand_ins` an effect of the records
+//! burns in place of those that a record knows by their picture ([`Modern`]).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -11,7 +12,7 @@ use bevy::prelude::*;
 use mw_nif::anim::{Curve, Timing};
 use mw_nif::particles::{EmitFrom, Modifier, ParticleSystem};
 use sf_emitters::Terms;
-use sf_fx::{Blend, EffectDef, EmitterDef, Facing, FxSource, Light, Shape, Spawn, StandingFx, StandingFxRuns};
+use sf_fx::{Blend, EffectDef, EmitterDef, Facing, FxSource, Library, Light, Shape, Spawn, StandIn, StandIns, StandingFx, StandingFxRuns};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_tunables_bevy::sf_tunables::{Def, Group, Source, Unit, def};
 
@@ -32,23 +33,38 @@ pub const GPU_DISTANCE: Def<f32> = def!(float "mw.particles.gpu_distance_m" = 20
     .source(Source::Guess)
     .group(Group::Effects);
 
-/// [`GPU`] and [`GPU_DISTANCE`], live.
+/// `mw.particles.stand_ins`: new flames and smoke (`sf.fx.stand_in` records) in place of the models' own, on the GPU path.
+pub const STAND_INS: Def<bool> = def!(bool "mw.particles.stand_ins" = false)
+    .help("mw.particles.gpu: new flames and smoke in place of those in the models, where a record names one (records/fx_stand_ins.ron)")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
+/// Which effect burns in place of which emitter, and the effects themselves; the game sets it from its records, again after a reload.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct Modern {
+    pub stand_ins: StandIns,
+    pub effects: Library,
+}
+
+/// [`GPU`], [`GPU_DISTANCE`] and [`STAND_INS`], live.
 #[derive(Resource, Clone, Copy, Debug)]
 pub(crate) struct GpuPath {
     pub(crate) on: bool,
     distance_m: f32,
+    stand_ins: bool,
 }
 
 impl Default for GpuPath {
     fn default() -> Self {
-        Self { on: GPU.default_value(), distance_m: GPU_DISTANCE.default_value() }
+        Self { on: GPU.default_value(), distance_m: GPU_DISTANCE.default_value(), stand_ins: STAND_INS.default_value() }
     }
 }
 
 pub(crate) fn add_tunables(app: &mut App) {
-    app.init_resource::<GpuPath>().init_resource::<Effects>();
+    app.init_resource::<GpuPath>().init_resource::<Effects>().init_resource::<Modern>();
     let _ = app.add_tunable(&GPU).bind_resource(|p: &mut GpuPath, v| p.on = v);
     let _ = app.add_tunable(&GPU_DISTANCE).bind_resource(|p: &mut GpuPath, v| p.distance_m = v);
+    let _ = app.add_tunable(&STAND_INS).bind_resource(|p: &mut GpuPath, v| p.stand_ins = v);
 }
 
 /// Why an emitter stays on the CPU.
@@ -179,7 +195,34 @@ pub fn convert(system: &ParticleSystem, material: &StandardMaterial, picture: Op
     };
     let effect = EffectDef { max_distance_m, emitters: vec![emitter] };
     effect.check().map_err(Refusal::Effect)?;
-    Ok(StandingFx { effect: FxSource::Made(Arc::new(effect)), offset, turn })
+    Ok(StandingFx { effect: FxSource::Made(Arc::new(effect)), offset, turn, size: 1.0 })
+}
+
+/// How high `system` reaches over its place, metres in its model: the way of a middling particle and the upper half of its card.
+#[must_use]
+pub fn height_m(system: &ParticleSystem) -> f32 {
+    system.speed.abs() * (system.lifespan + 0.5 * system.lifespan_variation) + system.initial_size
+}
+
+/// What burns in place of `system` with this `picture` (its path alone): `None` its own, `Some(None)` nothing.
+fn stand_in(modern: &Modern, system: &ParticleSystem, picture: &str, max_distance_m: f32) -> Option<Option<StandingFx>> {
+    // An effect has one place: births all over a model or from a node that moves are the model's own.
+    if system.emit_from != EmitFrom::Box || system.animated_emitter {
+        return None;
+    }
+    let (id, size) = match modern.stand_ins.pick(picture, height_m(system)) {
+        StandIn::Own => return None,
+        StandIn::Nothing => return Some(None),
+        StandIn::Effect(id, size) => (id, size),
+    };
+    let Some(effect) = modern.effects.get(id) else {
+        warn!("particles: no effect {} to stand in for {picture}: the model's own stays", id.as_str());
+        return None;
+    };
+    let effect = if effect.max_distance_m <= max_distance_m { effect.clone() } else { Arc::new(EffectDef { max_distance_m, ..(**effect).clone() }) };
+    let (_, turn, offset) = Affine3A::from_cols_array(&system.emitter_transform.to_cols_array()).to_scale_rotation_translation();
+    let turn = if turn.is_finite() { turn.normalize() } else { Quat::IDENTITY };
+    Some(Some(StandingFx { effect: FxSource::Made(effect), offset, turn, size }))
 }
 
 /// The way back: `emitter` as a system of a model, for a test level's made-up models. Drawn with material 0.
@@ -242,9 +285,9 @@ pub(crate) struct GpuEmitter {
 /// A model's animation, one of its systems, its range (bits).
 type Key = (AssetId<NifAnimation>, u32, Option<u32>);
 
-/// What was made of each system, shared by all copies of a model.
+/// What was made of each system, shared by all copies of a model. `None`: it is not seen.
 #[derive(Resource, Default)]
-pub(crate) struct Effects(HashMap<Key, Result<StandingFx, Refusal>>);
+pub(crate) struct Effects(HashMap<Key, Result<Option<StandingFx>, Refusal>>);
 
 /// What [`crate::particles::start_particles`] asks for the GPU path.
 #[derive(SystemParam)]
@@ -252,25 +295,28 @@ pub(crate) struct Gpu<'w> {
     path: Res<'w, GpuPath>,
     runs: Option<Res<'w, StandingFxRuns>>,
     effects: ResMut<'w, Effects>,
+    modern: Res<'w, Modern>,
     server: Res<'w, AssetServer>,
 }
 
 impl Gpu<'_> {
-    /// `system` of `animation` as a child of its particle node, if the switch is on and the effects can say it. Its material is loaded.
+    /// `system` of `animation` as a child of its particle node, if the switch is on and the effects can say it; without an effect
+    /// nothing is to be seen. Its material is loaded.
     pub(crate) fn emitter(
         &mut self,
         (handle, animation): (&Handle<NifAnimation>, &NifAnimation),
         system: u32,
         range: Option<f32>,
         materials: &Assets<StandardMaterial>,
-    ) -> Option<(GpuEmitter, StandingFx)> {
+    ) -> Option<(GpuEmitter, Option<StandingFx>)> {
         if !self.path.on || self.runs.is_none() {
             return None;
         }
         let key = (handle.id(), system, range.map(f32::to_bits));
         let distance_m = range.unwrap_or(self.path.distance_m);
         let made = self.effects.0.entry(key).or_insert_with(|| {
-            let made = make(animation, system, materials, &self.server, distance_m);
+            let modern = self.path.stand_ins.then_some(&*self.modern);
+            let made = make(animation, system, materials, &self.server, distance_m, modern);
             if let Err(why) = &made {
                 debug!("particles: system {system} of {:?} stays on the CPU: {why}", handle.path());
             }
@@ -281,35 +327,47 @@ impl Gpu<'_> {
     }
 }
 
-fn make(animation: &NifAnimation, index: u32, materials: &Assets<StandardMaterial>, server: &AssetServer, distance_m: f32) -> Result<StandingFx, Refusal> {
+fn make(
+    animation: &NifAnimation,
+    index: u32,
+    materials: &Assets<StandardMaterial>,
+    server: &AssetServer,
+    distance_m: f32,
+    modern: Option<&Modern>,
+) -> Result<Option<StandingFx>, Refusal> {
     let missing = || Refusal::Effect("no such system".to_owned());
     let system = animation.particles.get(index as usize).ok_or_else(missing)?;
-    if animated_materials(&animation.controllers, animation.materials.len()).get(system.material) == Some(&true) {
-        return Err(Refusal::Animated);
-    }
     let material = animation.materials.get(system.material).and_then(|m| materials.get(m)).ok_or_else(missing)?;
     let path = material.base_color_texture.as_ref().and_then(|t| server.get_path(t.id()));
     let named = path.as_ref().map(|p| p.path().to_string_lossy().into_owned());
+    if let Some(stands) = modern.zip(named.as_deref()).and_then(|(m, picture)| stand_in(m, system, picture, distance_m)) {
+        return Ok(stands);
+    }
+    if animated_materials(&animation.controllers, animation.materials.len()).get(system.material) == Some(&true) {
+        return Err(Refusal::Animated);
+    }
     let terms = Flame::of(material, named).and_then(|f| crate::emitters::class_terms(crate::emitters::SOURCE_FLAME, f.texture.as_deref()));
-    convert(system, material, path.map(|p| p.to_string()), terms, distance_m)
+    convert(system, material, path.map(|p| p.to_string()), terms, distance_m).map(Some)
 }
 
 /// What a particle node has as children, on either path.
 type EitherPath = Or<(With<ParticleInstance>, With<GpuEmitter>)>;
 
-/// The switch was flipped: every emitter starts anew, on the other path.
+/// A switch was flipped, or other effects stand in now: every emitter starts anew.
 pub(crate) fn switch(
     mut commands: Commands,
-    path: Res<GpuPath>,
+    (path, modern, mut effects): (Res<GpuPath>, Res<Modern>, ResMut<Effects>),
     runs: Option<Res<StandingFxRuns>>,
     started: Query<(Entity, Option<&Children>), With<ParticlesStarted>>,
     ours: Query<(), EitherPath>,
-    mut was: Local<bool>,
+    mut was: Local<(bool, bool)>,
 ) {
     let on = path.on && runs.is_some();
-    if std::mem::replace(&mut *was, on) == on {
+    let now = (on, on && path.stand_ins);
+    if std::mem::replace(&mut *was, now) == now && !(now.1 && modern.is_changed()) {
         return;
     }
+    effects.0.clear();
     for (node, children) in &started {
         for &child in children.into_iter().flatten().filter(|c| ours.contains(**c)) {
             commands.entity(child).try_despawn();
@@ -333,7 +391,7 @@ pub(crate) fn refresh(
     gpu.effects.0.clear();
     for (emitter, mut fx) in &mut burning {
         let Some(animation) = animations.get(&emitter.animation) else { continue };
-        if let Some((_, new)) = gpu.emitter((&emitter.animation, animation), emitter.system, emitter.range, &materials) {
+        if let Some((_, Some(new))) = gpu.emitter((&emitter.animation, animation), emitter.system, emitter.range, &materials) {
             fx.set_if_neq(new);
         }
     }

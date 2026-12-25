@@ -62,6 +62,7 @@ pub const TUNABLES: &[&dyn sf_tunables_bevy::AnyDef] = &[
     &crate::particles::FAR_FROM,
     &crate::gpu_particles::GPU,
     &crate::gpu_particles::GPU_DISTANCE,
+    &crate::gpu_particles::STAND_INS,
     &crate::emitters::EMITTERS,
     &crate::leaf_light::LIGHT_THROUGH,
     &crate::map_ab::PARALLAX_LAYERS,

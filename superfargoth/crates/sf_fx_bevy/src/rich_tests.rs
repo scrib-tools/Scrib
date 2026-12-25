@@ -78,7 +78,7 @@ fn every_shader_of_the_new_words_draws() {
         let (right, up) = place(i, false);
         stage.play(&format!("v{i}"), FxPlace::World(there(right, up)), Some(i as u64));
         let fire = Arc::new(EffectDef { max_distance_m: 60.0, emitters: vec![def(v)] });
-        let fx = StandingFx { effect: FxSource::Made(fire), offset: Vec3::ZERO, turn: Quat::IDENTITY };
+        let fx = StandingFx { effect: FxSource::Made(fire), offset: Vec3::ZERO, turn: Quat::IDENTITY, size: 1.0 };
         let (right, up) = place(i, true);
         stage.app.world_mut().spawn((fx, to_grid(there(right, up)), Visibility::Inherited, ChildOf(stage.root)));
     }
@@ -233,7 +233,7 @@ fn a_new_number_shows_at_once() {
     let fire = |core: [f32; 3]| EmitterDef { core: Some(core), erode: Some(ERODE), ..card(Spawn::Rate(30.0), RED, 0.5) };
     let mut stage = Stage::new(vec![("fire".to_owned(), fire(BLUE))]);
     stage.play("fire", FxPlace::World(there(-2.0, 0.0)), Some(1));
-    let fx = StandingFx { effect: FxSource::Record(RecordId::new("fire")), offset: Vec3::ZERO, turn: Quat::IDENTITY };
+    let fx = StandingFx { effect: FxSource::Record(RecordId::new("fire")), offset: Vec3::ZERO, turn: Quat::IDENTITY, size: 1.0 };
     stage.app.world_mut().spawn((fx, to_grid(there(2.0, 0.0)), Visibility::Inherited, ChildOf(stage.root)));
     stage.wait(10);
     stage.run(30);

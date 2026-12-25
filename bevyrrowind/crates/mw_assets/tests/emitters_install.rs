@@ -205,3 +205,31 @@ fn the_ghostfence_surfaces_resolve_to_the_self_lit_forcefield_class() {
         assert_eq!(class, Some("forcefield"), "texture {t:?}");
     }
 }
+
+/// For `sf.fx.stand_in` records (`bevyrrowind/base/records/fx_stand_ins.ron`): the pictures of all emitters of all models, how many models have
+/// each, how high they reach, and what [`mw_assets::gpu_particles::convert`] says of them.
+#[test]
+#[ignore = "measurement: prints the particle emitters of every model by picture"]
+fn every_emitter_of_the_models() {
+    use bevy::prelude::{AlphaMode, StandardMaterial};
+    let Some(game) = mw_testkit::game() else { return };
+    let mut by_picture = std::collections::BTreeMap::<String, (usize, f32, f32, std::collections::BTreeMap<String, usize>, String)>::new();
+    for path in game.vfs.paths().filter(|p| p.as_str().ends_with(".nif")) {
+        let Ok(bytes) = game.vfs.read(path) else { continue };
+        let Ok(model) = mw_nif::load(&bytes) else { continue };
+        for system in &model.particles {
+            let material = &model.materials[system.material];
+            let picture = material.base_texture.clone().unwrap_or_else(|| "(none)".to_owned());
+            // The blend is the loader's matter: here only what the emitter itself cannot be.
+            let drawn = StandardMaterial { alpha_mode: AlphaMode::Add, ..Default::default() };
+            let told = mw_assets::gpu_particles::convert(system, &drawn, material.base_texture.clone(), None, 200.0).map_or_else(|why| why.to_string(), |_| "taken".to_owned());
+            let high = mw_assets::gpu_particles::height_m(system);
+            let row = by_picture.entry(picture).or_insert_with(|| (0, f32::INFINITY, 0.0, Default::default(), path.to_string()));
+            (row.0, row.1, row.2) = (row.0 + 1, row.1.min(high), row.2.max(high));
+            *row.3.entry(told).or_default() += 1;
+        }
+    }
+    for (picture, (count, low, high, told, first)) in by_picture {
+        eprintln!("{count:4} {picture}: {low:.2} to {high:.2} m high, {told:?}, e.g. {first}");
+    }
+}

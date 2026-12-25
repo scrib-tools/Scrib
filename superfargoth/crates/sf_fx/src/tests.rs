@@ -322,3 +322,31 @@ fn aim_pull_and_spin_read() {
     refused(&|e| e.shape = Shape::Aimed { half: [0.0; 3], tilt_deg: (f32::NAN, 0.0), turn_deg: (0.0, 0.0) }, "tilt_deg");
     refused(&|e| e.color = vec![(0.0, [1.0; 4]); 9], "9 keys");
 }
+
+const STAND_INS: &str = r#"[
+    define(kind: "sf.fx.stand_in", id: "b_all", value: (pictures: ["art/*"], play: [(effect: "haze", height_m: 1.0)])),
+    define(kind: "sf.fx.stand_in", id: "a_glimm", value: (pictures: ["art/glimm_?.png", "other.png"], play: [
+        (from_m: 2.0, effect: "blaze", height_m: 4.0), (from_m: 0.5, effect: "wick", height_m: 0.25), (from_m: 9.0, effect: "none", height_m: 1.0),
+    ])),
+]"#;
+
+/// The first record that names the picture, its highest step within reach, as high as the emitter was.
+#[test]
+fn a_stand_in_goes_by_picture_and_height() {
+    let (db, errors) = read(&[STAND_INS]);
+    assert!(errors.is_empty(), "{errors:?}");
+    let all = StandIns::of(&db);
+    let of = |picture: &str, high: f32| match all.pick(picture, high) {
+        StandIn::Own => "own".to_owned(),
+        StandIn::Nothing => "nothing".to_owned(),
+        StandIn::Effect(id, size) => format!("{} {size}", id.as_str()),
+    };
+    assert_eq!([0.4, 0.5, 1.0, 2.0, 8.0, 9.0].map(|high| of("Art\\GLIMM_1.png", high)), ["own", "wick 2", "wick 4", "blaze 0.5", "blaze 2", "nothing"]);
+    assert_eq!([of("art/else.png", 3.0), of("other.png", 1.0), of("unknown.png", 1.0)], ["haze 3", "wick 4", "own"]);
+    assert_eq!([0.0, -1.0, f32::NAN, f32::INFINITY].map(|high| of("art/else.png", high)), ["own"; 4]);
+    assert_eq!(StandIns::of(&RecordDb::new()).pick("other.png", 1.0), StandIn::Own, "no records at all");
+    for wrong in ["height_m: 0.0", "height_m: 1.0, from_m: -1.0", "from_m: 1.0"] {
+        let text = format!(r#"[define(kind: "sf.fx.stand_in", id: "wrong", value: (pictures: [], play: [(effect: "x", {wrong})]))]"#);
+        assert_eq!(read(&[&text]).1.len(), 1, "{wrong}");
+    }
+}

@@ -4,6 +4,7 @@ Kit(
   sections: [
     ( name: "Fire and smoke", rows: [
       Toggle( id: "gpu", label: "On the graphics card (off: the old way)", tunable: "mw.particles.gpu" ),
+      Toggle( id: "stand-ins", label: "New flames and smoke in place of the old", tunable: "mw.particles.stand_ins" ),
       Choice( id: "camera-pick", label: "Go to camera", action: "camera-go", options_from: "cameras" ),
       Readout( id: "load", label: "On the graphics card", action: "burning-load" ),
     ]),

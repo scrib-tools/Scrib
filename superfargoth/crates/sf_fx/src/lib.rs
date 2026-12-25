@@ -1,5 +1,5 @@
 //! Particle effects as data, Bevy-free (`docs/specs/particles.md`): the effect record (kind [`KIND`], one per file by
-//! custom), which of them a spell ([`SpellFx`]), a fall into water ([`WaterFx`]) and a blow on the world ([`SurfaceFx`]) play, when its particles are born ([`Emission`]),
+//! custom), which of them a spell ([`SpellFx`]), a fall into water ([`WaterFx`]) and a blow on the world ([`SurfaceFx`]) play, which one stands in for a model's own emitter ([`StandIns`]), when its particles are born ([`Emission`]),
 //! what gives way when too much runs ([`Budget`]) and the loaded set ([`Library`]). `sf_fx_bevy` draws them. No game's effect names live here.
 //!
 //! With the feature `bevy`, also the message gameplay asks with (`FxRequest`): a crate that only asks needs nothing else.
@@ -12,6 +12,7 @@ mod library;
 mod request;
 mod settings;
 mod spell;
+mod stand_in;
 mod surface;
 mod water;
 
@@ -23,6 +24,7 @@ pub use library::Library;
 pub use request::{FxKey, FxPlace, FxRequest, FxSource, PlayFx, StandingFx, StandingFxRuns};
 pub use settings::*;
 pub use spell::{DEFAULT, NOTHING, SPELL_KIND, SpellFx, SpellPart};
+pub use stand_in::{STAND_IN_KIND, StandIn, StandInFx, StandInStep, StandIns};
 pub use surface::{SURFACE_KIND, SurfaceFx};
 pub use water::{SplashStep, WATER_KIND, WaterFx, fall_energy_j};
 

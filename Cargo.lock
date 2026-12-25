@@ -5080,6 +5080,7 @@ dependencies = [
  "sf_fx",
  "sf_model",
  "sf_model_bevy",
+ "sf_records",
  "sf_render_order_bevy",
  "sf_sky_bevy",
  "sf_tunables_bevy",

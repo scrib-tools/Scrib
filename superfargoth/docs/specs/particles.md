@@ -71,7 +71,7 @@ frame's order. `Rate` or `PerMetre` at `World` without a key: refused, logged. `
 - **Over budget** the lowest `size / distance` goes at once, then the oldest.
 - **Reload**: what runs takes new numbers; another asset: a new instance.
 
-- **Standing** (`standing.rs`): component `StandingFx { effect: Record(id) | Made(Arc), offset, turn }`. hanabi batches only the dispatch of
+- **Standing** (`standing.rs`): component `StandingFx { effect: Record(id) | Made(Arc), offset, turn, size }`. hanabi batches only the dispatch of
   instances of one asset; each still costs extraction and a draw. So one instance serves up to 16 equal emitters in a cube of
   `fx.share_m`: a seat each (place, size, turn, three masks), births go round the seats by `particle_counter`. Hidden: `WhenVisible`, frozen.
   New on a seat: `steady()` births with an age, the life weighted by its length. Gone: its mask bit, the particles die.

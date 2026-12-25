@@ -73,14 +73,16 @@ pub enum FxSource {
 }
 
 /// On an entity: this effect burns there for as long as the entity is there and shown. Nobody asks again: far away, out of sight or
-/// over the budget it rests, and it is already burning when it comes into view. Its streams alone ([`crate::Spawn::Rate`]). The
-/// entity's scale is its size. Emitters of the same effect near each other share an instance.
+/// over the budget it rests, and it is already burning when it comes into view. Its streams alone ([`crate::Spawn::Rate`]). Its
+/// size is `size` times the entity's scale. Emitters of the same effect near each other share an instance.
 #[derive(Component, Clone, Debug, PartialEq)]
 pub struct StandingFx {
     pub effect: FxSource,
     /// Its place in the entity's space, and how it is turned there; +Y is the effect's direction.
     pub offset: Vec3,
     pub turn: Quat,
+    /// 1: as large as the effect says. Does not move `offset`.
+    pub size: f32,
 }
 
 /// There while somebody plays [`StandingFx`]: without it they stay unseen.

@@ -107,3 +107,25 @@ fn the_scene_is_there_and_the_panel_binds() {
     kit.check_bindings(|t| catalog.id(t).is_some(), |a| actions.has(a)).expect("every row is bound");
     assert!(kit.quick_keys().is_empty());
 }
+
+/// With the records as shipped each made-up model has its new effect: one that is there, checked, that burns on, about as large as its file says.
+#[test]
+fn the_new_fires_stand_in_for_the_old() {
+    use sf_fx_bevy::sf_fx::{NOTHING, StandIn, StandInFx, StandIns};
+    let db = mw_mods::base_record_db();
+    let of = StandIns::of(&db);
+    let picture = CARD.strip_prefix("embedded://").expect("embedded");
+    for (model, new) in [("old_torch", "torch_flame"), ("old_fire", "campfire"), ("old_smoke", "smoke_column")] {
+        let old = models(LEVEL).expect("the file")[model].emitters[0].clone();
+        let high = mw_assets::gpu_particles::height_m(&mw_assets::gpu_particles::as_model(&old).expect("a model's"));
+        let StandIn::Effect(id, size) = of.pick(picture, high) else { panic!("{model}: {high} m") };
+        assert_eq!(id.as_str(), new, "{model}: {high} m");
+        assert!((0.5..2.0).contains(&size), "{model}: {size}");
+    }
+    for (id, record) in db.iter::<StandInFx>() {
+        for step in record.play.iter().filter(|s| s.effect.as_str() != NOTHING) {
+            let effect = db.get::<EffectDef>(&step.effect).unwrap_or_else(|| panic!("{}: no effect {}", id.as_str(), step.effect.as_str()));
+            assert!(effect.emitters.iter().all(|e| matches!(e.spawn, sf_fx_bevy::sf_fx::Spawn::Rate(_))), "{}: only streams burn on", step.effect.as_str());
+        }
+    }
+}

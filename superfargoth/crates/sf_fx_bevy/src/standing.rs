@@ -368,8 +368,8 @@ pub(crate) fn stand(
         let place = around
             .at
             .location(entity)
-            .filter(|l| l.worldspace == eye.worldspace && shown.is_none_or(|v| v.get()) && scale.is_finite() && turn.is_finite() && scale.max_element() > 0.0)
-            .map(|l| Place { at: l.pos.offset(turn * (scale * asked.offset)), turn: (turn * asked.turn).normalize(), size: scale.max_element() });
+            .filter(|l| l.worldspace == eye.worldspace && shown.is_none_or(|v| v.get()) && scale.is_finite() && turn.is_finite() && scale.max_element() * asked.size > 0.0)
+            .map(|l| Place { at: l.pos.offset(turn * (scale * asked.offset)), turn: (turn * asked.turn).normalize(), size: scale.max_element() * asked.size });
         if let Some((effect, place)) = effect.zip(place) {
             standing.look(entity, &effect, place, pool, &around);
         } else {

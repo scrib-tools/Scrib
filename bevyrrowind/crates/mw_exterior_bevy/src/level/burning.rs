@@ -120,7 +120,7 @@ fn light_up(
             }
             let stands = (Burning, Name::new(format!("standing {}", of.effect)), cell, transform.with_scale(Vec3::splat(of.size)), Visibility::Inherited, RenderLayers::layer(entry.layer), ChildOf(entry.root));
             if !of.as_model {
-                commands.spawn((stands, StandingFx { effect: FxSource::Record(RecordId::new(&of.effect)), offset: Vec3::ZERO, turn: Quat::IDENTITY }));
+                commands.spawn((stands, StandingFx { effect: FxSource::Record(RecordId::new(&of.effect)), offset: Vec3::ZERO, turn: Quat::IDENTITY, size: 1.0 }));
             } else if let Some((animation, systems)) = made.get(of.effect.as_str()) {
                 commands.spawn((stands, ParticleEmitter { animation: animation.clone(), systems: (0..*systems).collect() }));
             } else {

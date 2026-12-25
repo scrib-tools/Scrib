@@ -19,7 +19,7 @@ fn effect(emitter: EmitterDef) -> Arc<EffectDef> {
 
 impl Stage {
     fn stand(&mut self, effect: &Arc<EffectDef>, at: DVec3) -> Entity {
-        let fx = StandingFx { effect: FxSource::Made(effect.clone()), offset: Vec3::ZERO, turn: Quat::IDENTITY };
+        let fx = StandingFx { effect: FxSource::Made(effect.clone()), offset: Vec3::ZERO, turn: Quat::IDENTITY, size: 1.0 };
         self.app.world_mut().spawn((fx, to_grid(WorldPos::from_f64(EYE + at)), Visibility::Inherited, ChildOf(self.root))).id()
     }
 
@@ -191,4 +191,21 @@ fn carried_and_put_elsewhere() {
     let shot = stage.shoot();
     assert_eq!(shot.at(-2.0, 0.0, 8)[1], 0, "left behind");
     assert!(shot.at(4.0, 0.0, 4)[1] > 60, "not there at once");
+}
+
+/// `size` is one more scale: the same effect twice as large reaches twice as far, live.
+#[test]
+fn a_larger_one_reaches_farther() {
+    let mut stage = Stage::new(Vec::new());
+    let torch = stage.stand(&effect(torch()), DVec3::new(0.0, 0.0, -10.0));
+    stage.settle();
+    let reach = |stage: &mut Stage| {
+        let world = stage.app.world_mut();
+        world.query_filtered::<&Aabb, With<EffectProperties>>().single(world).expect("one instance").half_extents.max_element()
+    };
+    let was = reach(&mut stage);
+    stage.app.world_mut().get_mut::<StandingFx>(torch).unwrap().size = 2.0;
+    stage.settle();
+    let is = reach(&mut stage);
+    assert!((is / was - 2.0).abs() < 0.1, "{was} m, then {is} m");
 }
