@@ -131,11 +131,12 @@ fn without_it_confirm_goes_on() {
     }
 }
 
-/// `ui.typing.enabled` and `ui.typing.keys` reach the router and the letters.
+/// `ui.typing.enabled` and `ui.typing.keys` reach the router and the letters; it is on from the start.
 #[test]
 fn the_tunables_switch_it_and_choose_the_letters() {
     use sf_tunables_bevy::{SetBy, Tunables, Value};
-    let (mut ui, ..) = on_the_name(false, true);
+    assert!(sf_ui::typing::ENABLED.default_value());
+    let (mut ui, ..) = on_the_name(true, true);
     let mut db = sf_records::RecordDb::new();
     sf_ui::register_kinds(&mut db).unwrap();
     let base = db.add_source("demo", &[]);
@@ -146,11 +147,39 @@ fn the_tunables_switch_it_and_choose_the_letters() {
     ui.world_mut().resource_mut::<TypeKeys>().set_records(&db);
     assert_eq!(ui.world().resource::<TypeKeys>().current().unwrap().small[0], "abcd", "an unknown id: the first");
     let mut tunables = ui.world_mut().resource_mut::<Tunables>();
-    for (name, value) in [("ui.typing.enabled", Value::Bool(true)), ("ui.typing.keys", Value::Str("other".into()))] {
+    for (name, value) in [("ui.typing.enabled", Value::Bool(false)), ("ui.typing.keys", Value::Str("other".into()))] {
         let id = tunables.id(name).unwrap();
         tunables.set_noted(id, value, SetBy::Console, None).unwrap();
     }
     ui.frames(2);
-    assert!(ui.world().resource::<UiPadTyping>().0);
+    assert!(!ui.world().resource::<UiPadTyping>().0);
     assert_eq!(ui.world().resource::<TypeKeys>().current().unwrap().small[0], "z");
+}
+
+/// The options row's choices are the records, by `order`; a mod's own stands there by its label, and a stored one that is gone stays, last.
+#[test]
+fn the_options_offer_every_order_of_letters() {
+    use sf_ui::{SettingValue, SettingsStore, UiRegistry};
+    use sf_ui_bevy::UiSettingsStore;
+    let mut db = sf_records::RecordDb::new();
+    sf_ui::register_kinds(&mut db).unwrap();
+    let base = db.add_source("demo", &[]);
+    let row = r#"[
+      define(kind: "ui.setting", id: "ui.typing.keys", value: (label: "Letters", page: "controls", group: "pad", kind: Choice(default: "few", options_from: "typing.keys"))),
+      define(kind: "ui.type_keys", id: "runes", value: (label: "Old runes", order: 9, small: ["z"], capitals: ["Z"], symbols: ["9"])),
+    ]"#;
+    for text in [RECORDS, row] {
+        let outcome = sf_records::apply_record_file(&mut db, base, text, sf_records::RecordFormat::Ron).unwrap();
+        assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+    }
+    let mut store = SettingsStore::new(&UiRegistry::build(&db).0);
+    store.set("ui.typing.keys", SettingValue::Text("gone".into())).unwrap();
+    let mut ui = Ui::new();
+    ui.world_mut().resource_mut::<TypeKeys>().set_records(&db);
+    ui.world_mut().insert_resource(UiSettingsStore(store));
+    ui.frames(2);
+    let offered = ui.world().resource::<UiSettingsStore>().0.offered("typing.keys").unwrap_or_default().to_vec();
+    let shown: Vec<_> = offered.iter().map(|o| (o.id.as_str(), o.label.as_str())).collect();
+    assert_eq!(shown[..2], [("few", "few"), ("runes", "Old runes")]);
+    assert_eq!((shown.len(), shown[2].0), (3, "gone"));
 }

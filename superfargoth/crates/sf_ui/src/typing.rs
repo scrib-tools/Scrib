@@ -9,7 +9,7 @@ use sf_tunables::{Def, Lifetime, Net, Scope, Source, def};
 
 // spec: superfargoth/docs/specs/pad-typing.md
 /// `ui.typing.enabled`: confirm on a text field opens the letters on the screen while the pad is in use.
-pub const ENABLED: Def<bool> = def!(bool "ui.typing.enabled" = false)
+pub const ENABLED: Def<bool> = def!(bool "ui.typing.enabled" = true)
     .help("With a pad, confirm on a text field opens a keyboard on the screen; off, a pad can only take the suggested name")
     .source(Source::Guess)
     .scope(Scope::Dev)
@@ -23,6 +23,9 @@ pub const KEYS: Def<&'static str> = def!(text "ui.typing.keys" = "qwerty")
     .scope(Scope::Dev)
     .net(Net::Presentation)
     .lifetime(Lifetime::Live);
+
+/// `options_from` of a setting whose choices are the loaded letters.
+pub const TYPE_KEYS_OPTIONS: &str = "typing.keys";
 
 pub const TYPING_TUNABLES: &[&dyn sf_tunables::AnyDef] = &[&ENABLED, &KEYS];
 
@@ -38,6 +41,9 @@ pub fn register_type_keys_kind(db: &mut RecordDb) -> Result<(), RecordError> {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TypeKeysDef {
+    /// Its name in the options, a text id or the words themselves; empty: the record's id.
+    #[serde(default)]
+    pub label: String,
     /// Lowest first; ties by id.
     #[serde(default)]
     pub order: i32,
@@ -236,7 +242,7 @@ mod tests {
 
     fn keys() -> TypeKeysDef {
         let rows = |rows: [&str; 2]| rows.map(str::to_owned).to_vec();
-        TypeKeysDef { order: 0, small: rows(["abcdef", "ghi"]), capitals: rows(["ABCDEF", "GHI"]), symbols: rows(["123456", "-'."]) }
+        TypeKeysDef { label: String::new(), order: 0, small: rows(["abcdef", "ghi"]), capitals: rows(["ABCDEF", "GHI"]), symbols: rows(["123456", "-'."]) }
     }
 
     #[test]

@@ -13,14 +13,12 @@ of the right stick; that list was read from the code, not pressed by this test).
 
 ## Typing a name with a pad (25 December, second run)
 
-**For the owner:** scene `level-spellmaking`, switch "Type with the controller" on its panel (on there, off in the game: `ui.typing.enabled`). Talk to the mage,
+**For the owner:** scene `level-spellmaking`, switch "Type with the controller" on its panel (on there and in the game: `ui.typing.enabled`). Talk to the mage,
 Spellmaking, go to the name with the controller, press A: a keyboard comes up. The page with the three ways: `docs/reviews/sheet-pad-typing-2026-12-25.html`,
-two questions, **not answered yet**. Spec: `superfargoth/docs/specs/pad-typing.md`. Works in every screen with a text field: creation, spell making, crafting.
+two questions, **answered on 25 December**: this way, on now, the order of letters a choice in Options (Controls, "On-screen keyboard"). Spec: `superfargoth/docs/specs/pad-typing.md`. Works in every screen with a text field: creation, spell making, crafting.
 
 ## Left
-1. **After the owner's answer:** switch it on in the game; if they want the order of letters in Options, a row that names `ui.typing.keys` (the way of
-   `ui.dialogue.layout`: `sf_ui_screens/src/talk_layout.rs` `offer`). The sample has no `sf.typing` record yet.
-   No theme styles `sf-type-*` by itself.
+1. The sample has no `sf.typing` record yet, so there Confirm on a field does what it did before. No theme styles `sf-type-*` by itself.
 2. Nothing checks that a new `ui.screen` record has a row in `STOCK` (`tests_legend.rs`): a new screen adds its own.
 3. BG-46's live check with a real pad: the owner's.
 
@@ -38,4 +36,4 @@ creation with a controller, the hints at the bottom.
 **For whoever has the creation's shaping step** (`chargen_rows.rs`): its value line was cut in the game's themes. One cause is repaired (`breaks_as_measured`);
 the other stands as known in `ui_theme_sizes_tests.rs` `RESIZED_SMALLEST`: 1280x720, text and interface 150 %, the arrows' words leave the value no room.
 
-MERGED: `claude/after-pad-all`. Next: the owner's answer to the page, then Left, 1.
+MERGED: `claude/after-pad-all`. Next: the owner's look at the keyboard, then Left, 1.
