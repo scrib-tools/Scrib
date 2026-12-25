@@ -310,8 +310,10 @@ Found only in the game part, so every new game writes it again. Numbers stay (ot
     `src/talk.rs` `Host::settle`). The sample shows no interjections, so `dialogue.passive.max` does nothing here; barks, exchanges and quick replies are the other game's alone, with their tunables.
 12. **Combat host:** sheets, slot times and tracks into `ActionRules` and `CombatData`, a `Fighter` from a record (`mw_player_bevy/src/combat.rs:706` `add`, `:896` `arm`; here `src/fight.rs:144`
     `Fights::read`, `:229` `combatant`). That host registers the engine's `combat.*` tunables (`:339`); the sample only `combat.npc.*`, the others stay at their defaults.
-13. **The dead:** a body that lies and blocks no one (`mw_player_bevy/src/npc_fighters.rs:330` `bury`; here `src/fight.rs:370` `fall`), and falling out of the world for an action-driven body
-    (`mw_player_bevy/src/lib.rs:1137` `guard_fall`; here `fall`): the engine's own net (`sf_physics_bevy/src/character.rs:277` `fell_out`) has `Mover`s only.
+13. **The dead:** a body that lies and blocks no one, and an action-driven body that falls out of the world, are the engine's since 2026-12-25, and both games use them (`sf_physics_bevy/src/fallen.rs`:
+    `lie_down`, `CorpseShape`; `report_fallen` tells `BodyFellOut` once per fall). Still each game's: when a dead one lies and what it loses (`mw_player_bevy/src/npc_fighters.rs` `bury`, a ragdoll takes it;
+    here `src/fight.rs` `fall`, once it is on the ground), and what follows a fall (`mw_player_bevy/src/lib.rs` `return_fallen`, back to the last ground; here death). The other game's two narrower guards, a
+    fall far below the last ground and the void under an interior, are its own (`guard_fall`).
 14. **Attacker host:** hits into `AiDamaged`, hostile on sight, back to its place (`mw_walkers_bevy/src/fight_sight.rs:137`; here `src/foes.rs:81`, `:89`, `:100`), and `combat.npc.*` from the store
     (`mw_player_bevy/src/combat.rs:347` `read_tunables`; here `:50` `tune`).
 15. **Death host:** opening the death screen from the cycle and carrying out its choice (`mw_saves_bevy/src/death.rs:78`, `:122`; here `src/death.rs:38`), and a creature back at its place and whole:
