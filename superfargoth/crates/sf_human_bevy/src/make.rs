@@ -1,0 +1,68 @@
+//! One person built, off the frame: evaluated, cut into parts, and turned into meshes.
+
+use std::sync::Arc;
+use std::time::Instant;
+
+use bevy_asset::RenderAssetUsages;
+use bevy_math::Vec3;
+use bevy_mesh::Mesh;
+use bevy_mesh::skinning::SkinnedMeshInverseBindposes;
+use sf_character_bevy::{assembled_mesh_to_mesh, outfit_inverse_bindposes};
+use sf_human::{HumanModel, HumanShape, SurfaceLook, evaluate, figure};
+
+use crate::HumanLibrary;
+
+/// What a figure is made of, and so when it must be made again. Expressions are not in it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Wish {
+    pub model: String,
+    pub shape: HumanShape,
+    /// Of the library.
+    pub version: u32,
+}
+
+/// A person, not yet in the scene.
+pub(crate) struct Made {
+    pub wish: Wish,
+    pub model: Arc<HumanModel>,
+    /// Each joint's place from its parent's.
+    pub joints: Vec<Vec3>,
+    pub bindposes: SkinnedMeshInverseBindposes,
+    pub parts: Vec<MadePart>,
+    /// What the host should know once.
+    pub told: Vec<String>,
+    pub ms: f32,
+}
+
+pub(crate) struct MadePart {
+    pub mesh: Mesh,
+    pub surface: String,
+    pub look: SurfaceLook,
+    /// The live expressions it carries, in the order of the mesh's morph targets.
+    pub live: Vec<String>,
+}
+
+pub(crate) fn make(library: &HumanLibrary, wish: Wish) -> Result<Made, String> {
+    let (model, missing) = library.model(&wish.model);
+    let start = Instant::now();
+    let person = evaluate(&model, &wish.shape);
+    let figure = figure(&model, &person, library.look()).map_err(|e| e.to_string())?;
+    let bindposes = outfit_inverse_bindposes(&figure.outfit).map_err(|e| e.to_string())?;
+    let parts = figure
+        .outfit
+        .meshes()
+        .map(|m| {
+            Ok(MadePart {
+                mesh: assembled_mesh_to_mesh(m, figure.outfit.has_colors, RenderAssetUsages::RENDER_WORLD, true).map_err(|e| e.to_string())?,
+                surface: m.material.name.clone(),
+                look: library.look().surface(&m.material.name),
+                live: m.morph_targets.iter().map(|t| t.name.clone()).collect(),
+            })
+        })
+        .collect::<Result<_, String>>()?;
+    let mut told: Vec<String> = missing.into_iter().collect();
+    told.extend(person.ignored.iter().map(|n| format!("human model {:?} has no shape {n:?}, or its weight is no number", model.name)));
+    told.extend(figure.ignored.iter().map(|n| format!("human model {:?} has no expression {n:?} that could stay live", model.name)));
+    let joints = person.local_joints(&model).into_iter().map(Vec3::from).collect();
+    Ok(Made { wish, joints, bindposes, parts, told, ms: start.elapsed().as_secs_f32() * 1e3, model })
+}

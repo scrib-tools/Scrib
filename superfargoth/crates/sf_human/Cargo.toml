@@ -26,6 +26,7 @@ sf_character.workspace = true
 sf_model.workspace = true
 # What is measured, the sliders and the ready people are records.
 sf_records.workspace = true
+sf_tunables.workspace = true
 thiserror.workspace = true
 
 [lints]

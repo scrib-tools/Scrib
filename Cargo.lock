@@ -9617,7 +9617,31 @@ dependencies = [
  "sf_character",
  "sf_model",
  "sf_records",
+ "sf_tunables",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "sf_human_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_app",
+ "bevy_asset",
+ "bevy_camera",
+ "bevy_color",
+ "bevy_ecs",
+ "bevy_log",
+ "bevy_math",
+ "bevy_mesh",
+ "bevy_pbr",
+ "bevy_tasks",
+ "bevy_transform",
+ "futures-lite",
+ "sf_character_bevy",
+ "sf_human",
+ "sf_tunables_bevy",
+ "workspace-hack",
 ]
 
 [[package]]
