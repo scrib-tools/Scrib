@@ -32,6 +32,7 @@ use crate::option_rows::OptionRowView;
 pub const DEFAULT_MAX_ENTRIES: usize = 256;
 
 /// The game's host reads it: off, it gives the view no [`Standing`].
+// cost: none (one bar in the open talk window, nothing outside it)
 pub const SHOW_STANDING: Def<bool> = def!(bool "ui.dialogue.standing" = true)
     .help("The talk window shows under the name how much the speaker likes the player: a bar and a number")
     .source(Source::Guess)
