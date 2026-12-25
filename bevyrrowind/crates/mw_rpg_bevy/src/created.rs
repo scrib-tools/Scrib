@@ -29,6 +29,7 @@ use bevy_log::prelude::*;
 use mw_boot_bevy::hot_reload::LiveRecords;
 use mw_rpg::MwEquipRules;
 use serde::Serialize;
+use sf_effects_bevy::sf_effects::{SPELL_RECORD, SpellData};
 use sf_records::{RecordDb, RecordId, SourceId, Value};
 use sf_save_bevy::sections::{CreatedRecord, RecordOverlay, SavedValue, Skipped};
 use tes3::esp::Spell;
@@ -185,7 +186,9 @@ fn show(world: &mut World, db: Arc<RecordDb>) {
     if let Some(created) = world.get_resource::<CreatedRecords>() {
         let spells = created.overlay.created.iter().filter(|c| c.kind == SPELL);
         let made: Vec<_> = spells.filter_map(|c| Some((c.id.clone(), db.get::<Spell>(&c.id)?.clone()))).collect();
-        crate::effects::show_made_spells(world, &made);
+        let sentences = created.overlay.created.iter().filter(|c| c.kind == SPELL_RECORD);
+        let of_words = sentences.filter_map(|c| Some((c.id.clone(), db.get::<SpellData>(&c.id)?.clone()))).collect();
+        crate::effects::show_made_spells(world, &made, of_words);
     }
     let in_live = world.get_resource::<LiveRecords>().map(|l| l.0.clone());
     let mut shown = None;

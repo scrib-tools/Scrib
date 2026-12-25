@@ -100,6 +100,7 @@ use sf_ids::GameClock;
 use sf_nav::DEFAULT_EXTENT;
 use sf_nav_bevy::{NavCorridor, NavMeshes, NavQueries};
 use sf_physics_bevy::body_block::BodySpace;
+use sf_physics_bevy::brush::Rooted;
 use sf_records::RecordId;
 use sf_script::Handle;
 use sf_world::{Location, PlacementId};
@@ -238,8 +239,14 @@ pub fn add<W: Routine, A: SlotOrder>(app: &mut App) {
 }
 
 /// What each slot use has of the body ([`BodyPart::Slot`]), right after the uses stepped.
-pub fn ask_slots(mut uses: Query<(&WalkerSlotUse, &mut WalkerBody)>) {
-    for (u, mut body) in &mut uses {
+/// A body the slot has is [`Rooted`]: nobody who brushes past moves its feet.
+pub fn ask_slots(mut commands: Commands, mut uses: Query<(Entity, &WalkerSlotUse, &mut WalkerBody, Has<Rooted>)>) {
+    for (entity, u, mut body, rooted) in &mut uses {
+        if u.has_body() && !rooted {
+            commands.entity(entity).try_insert(Rooted);
+        } else if rooted && !u.has_body() {
+            commands.entity(entity).try_remove::<Rooted>();
+        }
         let ask = u.ask();
         if body.asked(BodyPart::Slot) != ask {
             body.set(BodyPart::Slot, ask);
@@ -1579,6 +1586,7 @@ pub fn release_on_remove(
     if let Some(mut body) = body {
         body.set(BodyPart::Slot, None);
     }
+    commands.entity(removed.entity).try_remove::<Rooted>();
     if let Some(mut a) = u.animator.and_then(|e| animators.get_mut(e).ok()) {
         a.drive.body_lift = 0.0;
         if logical {

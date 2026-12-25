@@ -1002,6 +1002,8 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     // IN32c1: the interaction shell: baked furniture defs into the slot index, the player's focus
     // and Use press through the activation contract, its seat default.
     mw_interaction_bevy::add(&mut app, &options.store, &manifest);
+    // Animals one can ride where a level has some, `mounts.enabled` off until the owner passed them.
+    app.add_plugins(sf_mount_bevy::MountPlugin::<sf_physics_bevy::Physics>::default());
     // IN41a2: the defs' materials (from their base ids) and the eight material defs (no records needed).
     mw_interaction_bevy::material::add(&mut app);
     // IN19c: the fire lights' records (snuff / relight defs; none without loaded records).
@@ -1035,7 +1037,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
             .add_systems(Update, capture)
             .add_systems(OnEnter(WorldAlive), |mut s: ResMut<Streaming>| s.begin_burst());
     }
-    perf.add_plugins(&mut app)?;
+    perf.add_plugins(&mut app, crate::quality_presets::CATALOG)?;
     // The GI's GPU timer (`gi: probe_update ...` log); benchmark runs already have it.
     if gi && !app.is_plugin_added::<bevy::render::diagnostic::RenderDiagnosticsPlugin>() {
         app.add_plugins(bevy::render::diagnostic::RenderDiagnosticsPlugin);

@@ -36,6 +36,7 @@ use bevy_asset::{Assets, Handle, RenderAssetUsages};
 use bevy_camera::primitives::Aabb;
 use bevy_color::Color;
 use bevy_ecs::prelude::*;
+use bevy_ecs::system::RunSystemOnce;
 use bevy_log::info;
 use bevy_material::AlphaMode;
 use bevy_shape::Cuboid;
@@ -54,7 +55,7 @@ use sf_records::RecordId;
 use sf_world::PlacementId;
 use sf_world_bevy::WorldspaceRoot;
 
-use crate::{BreakablesTable, ResidentFurniture};
+use crate::{BreakablesTable, LightAnchors, ResidentFurniture};
 
 /// The live debris cut values ([`DebrisParams`] bound from the tunables).
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
@@ -219,6 +220,38 @@ type Visual<'a> = (
 /// What a placement's visuals hang under: a container's or a static's [`LiveRoot`], an item's [`ItemPivot`] (a pot, a cup:
 /// without it they left no pieces, BG-527). Both carry the pose, the visuals below them the scale.
 type Roots<'w, 's> = Query<'w, 's, (Entity, Option<&'static LiveRoot>, Option<&'static ItemPivot>), Or<(With<LiveRoot>, With<ItemPivot>)>>;
+
+/// The visuals of each of `ids` as a box: what they hang under, its middle and half size in that one's space. A light's hang under its
+/// [`LightAnchor`]. `None`: nothing spawned, or not measured yet.
+#[must_use]
+pub fn live_boxes(world: &mut World, ids: &[PlacementId]) -> Vec<Option<(Entity, Vec3, Vec3)>> {
+    let read = |In(ids): In<Vec<PlacementId>>, roots: Roots, anchors: Res<LightAnchors>, visuals: Query<Visual<'_>>| -> Vec<_> {
+        let of = |id: &PlacementId| {
+            let root = roots.iter().find(|(_, live, item)| live.is_some_and(|r| r.0 == *id) || item.is_some_and(|i| i.id == *id)).map(|(e, ..)| e);
+            let root = root.or_else(|| anchors.get(*id))?;
+            let (lo, hi) = bounds_under(root, &visuals)?;
+            Some((root, Vec3::from(lo + hi) * 0.5, Vec3::from(hi - lo) * 0.5))
+        };
+        ids.iter().map(of).collect()
+    };
+    world.run_system_once_with(read, ids.to_vec()).unwrap_or_else(|_| vec![None; ids.len()])
+}
+
+/// The bounds of what hangs under `root`, in its frame.
+fn bounds_under(root: Entity, visuals: &Query<Visual<'_>>) -> Option<(Vec3A, Vec3A)> {
+    let below = |e: Entity| visuals.get(e).ok().and_then(|v| v.3).map(|c| c.iter().collect::<Vec<Entity>>()).unwrap_or_default();
+    let mut bounds = None;
+    let mut stack: Vec<(Entity, Affine3A)> = below(root).into_iter().map(|e| (e, Affine3A::IDENTITY)).collect();
+    while let Some((e, parent)) = stack.pop() {
+        let Ok((t, aabb, ..)) = visuals.get(e) else { continue };
+        let to_root = parent * t.compute_affine();
+        if let Some(aabb) = aabb {
+            fold_corners(aabb, to_root, &mut bounds);
+        }
+        stack.extend(below(e).into_iter().map(|c| (c, to_root)));
+    }
+    bounds
+}
 
 /// The bounds (in the root's frame) and first opaque surface of every root of `placement`.
 fn live_bounds(

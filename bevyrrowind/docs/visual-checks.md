@@ -285,6 +285,7 @@ IN-NIGHT | awaiting owner | [interaction](visual-checks/interaction.md) | Someth
 IN-REST-2 | awaiting owner | [interaction](visual-checks/interaction.md) | The player's cell: Wait only inside a no-sleep interior (Balmora, Guild of Mages), Rest again outside (BG-331)
 IN-VILLAGE | awaiting owner | [interaction](visual-checks/interaction.md) | The village `level-village`: 18 people live their day by themselves (Alt+5 day speed, Alt+6 morning, Alt+7 evening, Alt+8 night, Alt+9 who does what)
 PH-STUMBLE | awaiting owner | [physics](visual-checks/physics.md) | Stumble lab `level-stumble-lab`: people pushed harder from left to right stand, step, stumble, fall
+PH-BRUSH | awaiting owner | [physics](visual-checks/physics.md) | Brush lab `level-brush-lab`: people who touch give way with the shoulder, a step or a fall, from a walk to a sprint; one walks through a crowd
 PH-DOWN | awaiting owner | [physics](visual-checks/physics.md) | Knockdown lab `level-knockdown-lab`: people get up from the side they lie on and stay down longer after a harder blow
 IN-TOUCH | awaiting owner | [interaction](visual-checks/interaction.md) | Touch lab `level-touch-lab`: a bell, a supply crate, a basin, a cookpot, a shrine, a button for the bell, a lever for a gate and a stuck lever, each used through its prompt, each doing what its record says (IN49b, IN34)
 IN-GESTURE | awaiting owner | [interaction](visual-checks/interaction.md) | Touch lab `level-touch-lab`: the hand or a clip at each use, both views, weapon away and drawn (IN49)
@@ -363,6 +364,7 @@ FX-2 | awaiting owner | [rendering](visual-checks/rendering.md) | Torches, a fir
 CLO-1 | awaiting owner | [rendering](visual-checks/rendering.md) | Cloth in the wind: flag, banner, tent wall, sail, lamp behind cloth, a sheltered flag (scene level-cloth-lab, 2026-12-24)
 ENV-CLOUDS-1 | awaiting owner | [rendering](visual-checks/rendering.md) | Clouds in the light and reflections from the sky: metal, water and white blocks, switch on the panel (scene level-env-clouds, 2026-12-25)
 GLARE-1 | awaiting owner | [rendering](visual-checks/rendering.md) | The low sun bleeds over a bare tree, a roof and pillars, not over a wall that hides it; strength and reach (scene level-sun-glare, 2026-12-25)
+RIDE-1 | awaiting owner | [interaction](visual-checks/interaction.md) | Riding a plain block animal: on and off, gaits, a ditch to jump, an edge it refuses (scene level-ride, 2026-12-25)
 WILD-1 | awaiting owner | [rendering](visual-checks/rendering.md) | Wild animals round a pond as plain blocks: they wander, drink, flee from the player and the hunter (scene level-wildlife, 2026-12-25)
 HUM-1 | awaiting owner | [characters](visual-checks/characters.md) | The adjustable human: three figures of square tubes, sliders for legs, weight, jaw and mouth (scene level-human, 2026-12-25)
 HUM-2 | awaiting owner | [characters](visual-checks/characters.md) | Clothes, a cuirass and hair on the adjustable human follow its body; on and off on the panel (scene level-human, 2026-12-25)

@@ -72,6 +72,7 @@ fn switch(on: &str, blend: &BlendMode, cases: &BTreeMap<String, String>, names: 
         interruptible: true,
         enter: true,
         restart: false,
+        at: None,
     });
     Ok(NodeSpec::StateMachine { initial: None, states: states.collect(), groups: BTreeMap::new(), transitions: transitions.collect() })
 }
@@ -148,7 +149,7 @@ fn same_conditions(a: &[ConditionSpec], b: &[ConditionSpec]) -> bool {
 fn add(out: &mut Vec<(usize, TransitionSpec)>, reach: usize, new: TransitionSpec) -> Result<(), String> {
     let repeats = |t: &TransitionSpec, from: &str| t.from == from && t.to == new.to && same_conditions(&t.when, &new.when);
     if let Some((r, old)) = out.iter_mut().find(|(_, t)| repeats(t, &new.from)) {
-        if reach == *r && (old.blend != new.blend || old.interruptible != new.interruptible) {
+        if reach == *r && (old.blend != new.blend || old.interruptible != new.interruptible || old.at != new.at) {
             return Err(format!("two transitions {:?} -> {:?} on the same conditions blend differently", new.from, new.to));
         }
         if reach < *r {

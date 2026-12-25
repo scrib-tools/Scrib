@@ -19,7 +19,7 @@ Both new tests failed on the old code.
 - **BG-504 / BG-458**: levelled lists are sold already (`dialogue/shop_stock.rs`); left are owned chests and shelf wares. The seam
   is `MwTradeHost::owned_stock` (`mw_rpg/src/barter.rs`), which the game never fills.
 - **BG-476 / BG-463** (two people told to fight): `StartCombat` reaches `mw_walkers_bevy::script_fights`; look there first.
-- BG-586 (a dead player is still greeted): found on the way. `mw_walkers_bevy` does not depend on `sf_death_bevy`.
+- BG-587 (a dead player is still greeted): found on the way. `mw_walkers_bevy` does not depend on `sf_death_bevy`.
 - Then the lines without "repaired" or "fixed" in the sections Interaction, RPG, NPC AI, UI. Many others there are done and only
   wait to be moved to the archive.
 
