@@ -345,7 +345,7 @@ fn a_harmful_touch_spell_is_an_attack_and_a_helpful_one_is_not() {
 
     // Two players: the caster's own body, whichever of the two the world lists first.
     let seen = |key| sf_ai_bevy::Perceivable { target: sf_ai::PerceptTarget::Player(key), chest_m: 1.2, head_m: 1.6 };
-    app.world_mut().entity_mut(body).insert(seen(sf_ids::PlayerKey(77)));
+    app.world_mut().entity_mut(body).insert(seen(sf_stats_bevy::sf_stats::PlayerKey(77)));
     let mine = app.world_mut().spawn((mw_game_core::player::PlayerBody, seen(HOST_KEY))).id();
     cast(&mut app, PlayerId::HOST, HARM_SPELL, Some(owner));
     for _ in 0..4 {
