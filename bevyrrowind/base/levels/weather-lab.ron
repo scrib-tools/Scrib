@@ -1,5 +1,5 @@
 // Synthetic test level (docs/specs/test-levels.md, "Weather lab"; superfargoth weather/patches.md, visual check WE-27): weather
-// that travels. An 8 km grey plate with a 50 m white tower every 1.5 km, a roof on four posts beside the start, and climates of its
+// that travels. An 8 km grey plate with a 50 m white tower every 1.5 km, a 300 m ridge in the east, a roof on four posts beside the start, and climates of its
 // own (`climates`: weather-lab.climates.ron). No weather is pinned. Meters, y up, x east, z south.
 (
     name: "weather-lab",
@@ -42,6 +42,9 @@
         (name: "tower_42", shape: Box(size: (12.0, 50.0, 12.0)), at: (3000.0, 0.0, 0.0), material: White),
         (name: "tower_43", shape: Box(size: (12.0, 50.0, 12.0)), at: (3000.0, 0.0, 1500.0), material: White),
         (name: "tower_44", shape: Box(size: (12.0, 50.0, 12.0)), at: (3000.0, 0.0, 3000.0), material: White),
+        (name: "ridge_low", shape: Box(size: (1000.0, 100.0, 6000.0)), at: (2250.0, 0.0, 0.0), material: Grey),
+        (name: "ridge_middle", shape: Box(size: (600.0, 200.0, 5600.0)), at: (2250.0, 0.0, 0.0), material: Grey),
+        (name: "ridge_top", shape: Box(size: (250.0, 300.0, 5200.0)), at: (2250.0, 0.0, 0.0), material: Grey),
     ],
     hour: Some(10.0),
     climates: Some("weather-lab"),

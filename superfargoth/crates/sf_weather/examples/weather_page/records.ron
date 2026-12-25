@@ -41,9 +41,9 @@
 
   // What drifts.
   define(kind: "weather.patch", id: "made_up/shower", value: (preset: "made_up/rain", under: Some("made_up/cloudy"),
-    radius_m: (700.0, 1500.0), speed_m_per_hour: (500.0, 1000.0), life_hours: (4.0, 9.0))),
+    radius_m: (700.0, 1500.0), speed_m_per_hour: (500.0, 1000.0), life_hours: (4.0, 9.0), ground: (climb: 0.6, shadow: 0.7, inland: 0.2))),
   define(kind: "weather.patch", id: "made_up/storm", value: (preset: "made_up/thunderstorm", under: Some("made_up/overcast"),
-    radius_m: (1000.0, 1800.0), speed_m_per_hour: (700.0, 1300.0), life_hours: (5.0, 9.0))),
+    radius_m: (1000.0, 1800.0), speed_m_per_hour: (700.0, 1300.0), life_hours: (5.0, 9.0), ground: (climb: 0.5, shadow: 0.5, inland: 0.4))),
   define(kind: "weather.patch", id: "made_up/fog_bank", value: (preset: "made_up/fog", under: Some("made_up/overcast"), parts: [Fog],
-    radius_m: (600.0, 1400.0), edge: 0.6, ragged: 0.35, speed_m_per_hour: (100.0, 300.0), life_hours: (5.0, 12.0))),
+    radius_m: (600.0, 1400.0), edge: 0.6, ragged: 0.35, speed_m_per_hour: (100.0, 300.0), life_hours: (5.0, 12.0), ground: (valley: 0.8))),
 ]

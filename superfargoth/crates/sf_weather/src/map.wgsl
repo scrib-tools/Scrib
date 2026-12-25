@@ -38,6 +38,8 @@ struct MapParams {
 @group(0) @binding(3) var map_out: texture_storage_2d_array<rgba16float, write>;
 // `WeatherMap::gpu_patches`: the climates' forced shares, the patch kinds, the patches.
 @group(0) @binding(4) var<storage, read> patches: array<vec4<u32>>;
+// `GroundTable::gpu_words`: per kind, square and wind (eight) a byte, 128 = 1.
+@group(0) @binding(5) var<storage, read> ground: array<u32>;
 
 // Size of the lumps in a ragged edge, as a share of the radius (patch.rs `LUMP`).
 const LUMP: f32 = 0.7;
@@ -97,6 +99,31 @@ fn noise(p: vec3<f32>, seed: u32) -> f32 {
     return mix(planes.x, planes.y, s.z);
 }
 
+// One square's factor (x 128) in the wind `wind`, 0..8 (ground.rs `gain`).
+fn ground_at(first: u32, g: vec2<i32>, wind: f32) -> f32 {
+    let q = min(g, params.raster_size - 1);
+    let word = first + 2u * u32(q.x + q.y * params.raster_size.x);
+    let a = u32(wind) % 8u;
+    let b = (a + 1u) % 8u;
+    let x = f32((ground[word + a / 4u] >> (8u * (a % 4u))) & 255u);
+    let y = f32((ground[word + b / 4u] >> (8u * (b % 4u))) & 255u);
+    return x + (y - x) * fract(wind);
+}
+
+// `GroundTable::gain` at the centre of texel `t`; `first` is the kind's first word plus one, 0 without land.
+fn ground_gain(first: u32, wind: f32, t: vec2<i32>) -> f32 {
+    if first == 0u {
+        return 1.0;
+    }
+    let at = (vec2<f32>(t - params.origin_i) + 0.5 - params.origin_f) * params.cells_per_texel - 0.5;
+    let l = clamp(at, vec2(0.0), vec2<f32>(params.raster_size - 1));
+    let low = vec2<i32>(floor(l));
+    let f = l - floor(l);
+    let north = mix(ground_at(first - 1u, low, wind), ground_at(first - 1u, low + vec2(1, 0), wind), f.x);
+    let south = mix(ground_at(first - 1u, low + vec2(0, 1), wind), ground_at(first - 1u, low + vec2(1, 1), wind), f.x);
+    return mix(north, south, f.y) / 128.0;
+}
+
 // `LivePatch::weight_at`: the patch at entry `i`, at the centre of texel `t`.
 fn patch_weight(i: u32, t: vec2<i32>) -> f32 {
     let at = patches[i];
@@ -112,7 +139,7 @@ fn patch_weight(i: u32, t: vec2<i32>) -> f32 {
     }
     let n = noise(vec3(d / (radius * LUMP), bitcast<f32>(time.x)), time.y);
     let u = clamp((radius + 0.5 * edge - away - ragged * (2.0 * n - 1.0)) / edge, 0.0, 1.0);
-    return shape.w * u * u * (3.0 - 2.0 * u);
+    return min(shape.w * u * u * (3.0 - 2.0 * u) * ground_gain(time.z, bitcast<f32>(time.w), t), 1.0);
 }
 
 // `Window::ramp` per blend channel.

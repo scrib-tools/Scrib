@@ -240,6 +240,7 @@ fn the_local_swell_around_the_square_reaches_the_cpu_water_query() {
             wave,
             amp,
             heading: [0.8, 0.6],
+            even: false,
         },
         dt: 1.0 / 60.0,
     };

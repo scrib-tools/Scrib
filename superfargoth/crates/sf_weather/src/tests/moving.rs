@@ -65,7 +65,7 @@ fn map(b: &WeatherBook, r: &ClimateRaster, s: &WeatherState, hours: f64) -> Weat
 
 /// A time with a patch near its height, and the patch.
 fn a_patch(b: &WeatherBook, s: &WeatherState) -> PatchEvent {
-    s.patches_between(b, 0.0, 60.0 * DAY)[3]
+    s.patches_between(b, 0.0, 60.0 * DAY).swap_remove(3)
 }
 
 #[test]
@@ -373,7 +373,7 @@ fn a_storm_that_drifts_brings_its_own_lightning() {
     assert!((0.6..1.2).contains(&(rate / per_hour)), "{rate} of {per_hour}");
 
     // A strike called under it comes from it, whatever the climate there has; the fair land beside it lends its own clouds.
-    let e = storms[0];
+    let e = storms[0].clone();
     let east = b.climate(&id("east")).unwrap();
     let called = |at: DVec2, t: f64| called_strike(&b, &s, &StrikeGround::default(), east, DVec2::ZERO, t, (at, Some(0.0)), 1);
     let site = s.site_under_patches(&b, &[(east, 1.0)], e.target, e.mid);
@@ -417,6 +417,7 @@ fn climates_are_drawn_as_letters() {
         corner: (-150.0, -100.0),
         legend: letters.into_iter().map(|(l, c)| (l, id(c).as_str().to_owned())).collect(),
         squares: rows.map(str::to_owned).to_vec(),
+        relief: None,
     };
     let r = drawn([('w', "west"), ('e', "east")], ["wwe", " w"]).raster(&b).unwrap();
     assert_eq!((r.squares(), r.bounds().0), ((3, 2), DVec2::new(-150.0, -100.0)));
