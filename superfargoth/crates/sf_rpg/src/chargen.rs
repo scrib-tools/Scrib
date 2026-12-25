@@ -304,6 +304,12 @@ pub struct ShapeStep {
     /// How much of a second person there is once one is chosen, percent.
     #[serde(default = "first_mix")]
     pub first_mix: u8,
+    /// The host's model of the person on the screen; its stand-in without one.
+    #[serde(default)]
+    pub model: Option<String>,
+    /// What the person on the screen wears, by the names the host has for that model.
+    #[serde(default)]
+    pub worn: Vec<String>,
 }
 
 fn first_mix() -> u8 {
@@ -469,7 +475,7 @@ mod tests {
         let step = r#"(id: "frame", title: "t-frame", kind: shape, required: true, shape: Some((front: ["reach"], pages: [("mask", "t-mask")], mixes: ["mask"]))),"#;
         let windows = r#"], windows: [(id: "all", title: Text("t"), steps: [(id: "moniker"), (id: "keepsake")])], grants: ["#;
         let flow = parse(&FILE.replace("(id: \"summary\"", &format!("{step} (id: \"summary\"")).replace("], grants: [", windows));
-        let shape = ShapeStep { front: vec!["reach".into()], pages: vec![("mask".into(), "t-mask".into())], mixes: vec!["mask".into()], first_mix: 40 };
+        let shape = ShapeStep { front: vec!["reach".into()], pages: vec![("mask".into(), "t-mask".into())], mixes: vec!["mask".into()], first_mix: 40, model: None, worn: Vec::new() };
         assert_eq!((flow.steps[3].kind, flow.steps[3].shape.as_ref()), (StepKind::Shape, Some(&shape)));
         assert_eq!(ChargenChoices::defaults(&flow).missing(&flow), ["moniker"]);
         assert_eq!(flow.windows_problem(), None);

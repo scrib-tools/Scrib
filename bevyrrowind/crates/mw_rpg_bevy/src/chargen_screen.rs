@@ -23,7 +23,7 @@ use bevy_ecs::prelude::*;
 use bevy_log::{info, warn};
 use mw_game_core::player::HOST_KEY;
 use mw_rpg::checks::stat_name;
-use sf_human_bevy::HumanSettings;
+use sf_human_bevy::{Human, HumanSettings};
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::chargen::{ChargenChoices, ChargenFlow, ChargenShow, ChargenStep, ChargenWalk, StepKind, StepSource, WalkStep, Way};
 use sf_stats_bevy::Stats;
@@ -84,6 +84,8 @@ pub struct ChargenHost {
     /// The shape of the character's body and face, and what the step that asks for it stands on. Without that step it stays theirs, and a
     /// new game's has none.
     shape: ShapeHost,
+    /// Who stands on the screen once there is a shape: model and clothes as the flow has them, whether or not its step is asked.
+    pub(crate) human: Human,
     /// Names suggested so far.
     suggested: usize,
     /// The character the picks make, once there is one (a blank name does not matter).
@@ -144,6 +146,12 @@ impl ChargenHost {
     #[must_use]
     pub fn step(&self, tab: usize) -> Option<&str> {
         self.flow.steps.get(tab).map(|s| s.id.as_str())
+    }
+
+    /// The part of the step `tab` that is open: the shaping of a person has them.
+    #[must_use]
+    pub fn part(&self, tab: usize) -> Option<&str> {
+        self.flow.steps.get(tab).filter(|s| s.kind == StepKind::Shape).and_then(|_| self.shape.part())
     }
 
     /// The window that is open: shown as windows, or a way of it opened from the tabs.
@@ -405,6 +413,10 @@ fn open(world: &mut World) {
     if show_as == ChargenShow::Windows && crate::chargen_windows::unshowable(&flow) {
         show_as = ChargenShow::Tabs;
     }
+    let human = flow.steps.iter().find_map(|s| s.shape.as_ref()).map_or_else(Human::default, |s| {
+        let plain = Human::default();
+        Human { model: s.model.clone().unwrap_or(plain.model), worn: s.worn.clone(), ..plain }
+    });
     // Without the human nothing would show the shape; the windows ask what they always asked.
     let shaped = show_as == ChargenShow::Tabs && world.get_resource::<HumanSettings>().is_some_and(|s| s.enabled);
     flow.steps.retain(|s| s.kind != StepKind::Shape || (shaped && s.shape.is_some()));
@@ -435,7 +447,7 @@ fn open(world: &mut World) {
     }
     let shape = identity.map(|i| i.shape).unwrap_or_default();
     let shape = flow.steps.iter().find_map(|s| s.shape.as_ref()).map_or_else(|| ShapeHost::kept(&shape), |step| ShapeHost::asked(&stats.db, l, step, &shape));
-    let host = ChargenHost { flow, choices, options, new_game: ask.new_game, shape, suggested: 0, character: None, walk, refused: None, ways, aside: None };
+    let host = ChargenHost { flow, choices, options, new_game: ask.new_game, shape, human, suggested: 0, character: None, walk, refused: None, ways, aside: None };
     let root = world.spawn(UiScreenRoot(CHARGEN.into())).id();
     show(world, &stats, root, host);
     let pushed = world.resource_scope(|world, mut stack: Mut<ScreenStackRes>| stack.0.push(&world.resource::<UiRegistryRes>().0, CHARGEN).map(|_| ()));

@@ -34,6 +34,8 @@ workspace-hack.workspace = true
 
 [dev-dependencies]
 bevy = { workspace = true, features = ["3d"] }
+# The stage's layers.
+sf_view_bevy.workspace = true
 
 [lints]
 workspace = true

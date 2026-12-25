@@ -112,6 +112,11 @@ impl ShapeHost {
         self.starts.get(self.start()).map(|s| s.1.clone()).unwrap_or_default()
     }
 
+    /// The part whose sliders are open.
+    pub(crate) fn part(&self) -> Option<&str> {
+        self.part.as_deref()
+    }
+
     fn start(&self) -> usize {
         self.starts.iter().position(|s| s.0 == *self.shaping.start()).unwrap_or_default()
     }

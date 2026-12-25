@@ -9870,6 +9870,7 @@ dependencies = [
  "sf_character_bevy",
  "sf_human",
  "sf_tunables_bevy",
+ "sf_view_bevy",
  "workspace-hack",
 ]
 
@@ -11322,6 +11323,7 @@ dependencies = [
  "bevy_ui_render",
  "log",
  "sf_character_bevy",
+ "sf_human_bevy",
  "sf_picture_bevy",
  "sf_texture_bevy",
  "sf_tunables",

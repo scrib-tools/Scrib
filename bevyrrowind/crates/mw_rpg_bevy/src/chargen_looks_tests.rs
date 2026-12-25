@@ -157,7 +157,7 @@ fn a_head_is_called_by_its_number() {
 /// covers is the game's own answer.
 struct Names(MwActors);
 
-fn names(db: Arc<RecordDb>) -> sf_character_bevy::Characters {
+pub(crate) fn names(db: Arc<RecordDb>) -> sf_character_bevy::Characters {
     let actors = MwActors::with_probe(db, Arc::new(sf_vfs::Vfs::builder().build()), Box::new(|_| Some(PartModel::new(true))));
     sf_character_bevy::Characters::new(Arc::new(Names(actors)))
 }
@@ -365,8 +365,10 @@ fn a_step_is_framed_by_its_row_or_the_whole_body() {
     let row = |id: &str, slot: &str, fov: f32| format!("define(kind: \"inv.framing\", id: \"{id}\", value: (slots: [\"{slot}\"], offset: (0.0, 1.0, 1.0), aim: (0.0, 1.0, 0.0), fov_deg: {fov:?})),");
     let text = format!("[{}{}{}]", row("near", "chargen_nose", 20.0), row("all", "chargen", 30.0), row("hat", "hat", 40.0));
     assert!(apply_record_file(&mut db, src, &text, RecordFormat::Ron).unwrap().errors.is_empty());
-    let fovs = |step| crate::chargen_figure::rows(&db, step).iter().map(|f| f.fov_deg).collect::<Vec<_>>();
+    let fovs = |step: Option<&str>| crate::chargen_figure::rows(&db, step.as_slice()).iter().map(|f| f.fov_deg).collect::<Vec<_>>();
     assert_eq!((fovs(Some("nose")), fovs(Some("class")), fovs(None)), (vec![20.0, 30.0], vec![30.0], vec![30.0]));
+    let part = crate::chargen_figure::rows(&db, &["nose_tip", "nose"]).iter().map(|f| f.fov_deg).collect::<Vec<_>>();
+    assert_eq!(part, [20.0, 30.0], "a part without a row of its own has its step's");
 }
 
 #[test]

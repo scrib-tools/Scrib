@@ -4,7 +4,9 @@ use std::collections::BTreeSet;
 
 use bevy_ecs::prelude::*;
 use bevy_math::CompassOctant::{self, East, South, West};
-use sf_human_bevy::HumanSettings;
+use bevy::prelude::{Assets, Mesh, StandardMaterial, Transform, TransformPlugin};
+use sf_character_bevy::Character;
+use sf_human_bevy::{Human, HumanBody, HumanPlugin, HumanSettings};
 use sf_human_bevy::sf_human::measures::{HUMAN_RECORDS, apply_default_records, register_kinds};
 use sf_records::{RecordFormat, RecordId, apply_record_file};
 use sf_rpg::chargen::{ChargenFlow, ChargenShow, StepKind};
@@ -12,7 +14,8 @@ use sf_ui_screens::{ChargenPart, ChargenScreen};
 
 use super::*;
 use crate::chargen::{NEW_GAME_FLOW, PlayerIdentity};
-use crate::chargen_screen::looks_tests::{app_over, db, flow_file, open_screen, send, tab};
+use crate::chargen_screen::looks_tests::{app_over, db, flow_file, names, open_screen, send, tab};
+use crate::chargen_figure::ChargenFigure;
 use crate::chargen_screen::{ChargenConfirmed, ChargenHost, OpenChargen};
 
 const PEOPLE: &str = r#"[
@@ -240,4 +243,146 @@ fn the_shipped_chargen_step_people_and_words_fit_together() {
     assert_eq!(percent(Some(&localizer), 0.4), "40 %");
     let shown = ShapeHost::asked(&records, Some(&localizer), step, &HumanShape::default());
     assert!(shown.starts.iter().skip(1).map(|s| &s.1).is_sorted(), "by name");
+}
+
+/// The creation with bodies for its figure.
+fn creation_with_a_figure(enabled: bool) -> App {
+    let mut app = creation(true, Some(enabled));
+    let db = app.world().resource::<crate::stats::MwStats>().db.clone();
+    app.insert_resource(names(db));
+    app
+}
+
+/// Every figure there is: a shaped person's shape, or none for the game's own body.
+fn figures(app: &mut App) -> Vec<(Entity, Option<HumanShape>)> {
+    let mut q = app.world_mut().query_filtered::<(Entity, Option<&Human>, Has<Character>), With<ChargenFigure>>();
+    let figures = q.iter(app.world()).map(|(e, human, character)| {
+        assert_ne!(human.is_some(), character, "one of the two");
+        (e, human.map(|h| h.shape.clone()))
+    });
+    figures.collect()
+}
+
+fn figure(app: &mut App) -> (Entity, Option<HumanShape>) {
+    let [one] = &figures(app)[..] else { panic!("one figure") };
+    one.clone()
+}
+
+/// The shape of the picks.
+fn drafted(app: &App, screen: Entity) -> HumanShape {
+    app.world().get::<ChargenHost>(screen).unwrap().draft().unwrap().shape.clone()
+}
+
+#[test]
+fn chargen_the_figure_is_the_person_being_shaped_and_the_games_own_body_again() {
+    let mut app = creation_with_a_figure(true);
+    let before = app.world().entities().count_spawned();
+    let screen = at_the_step(&mut app, true);
+    let (own, none) = figure(&mut app);
+    assert_eq!(none, None, "the game's own look");
+
+    on(&mut app, screen, "chargen-shape-from", Some(East));
+    let (person, shape) = figure(&mut app);
+    assert_eq!(shape, Some(drafted(&app, screen)));
+    assert!(app.world().get_entity(own).is_err());
+    let human = app.world().get::<Human>(person).unwrap();
+    assert_eq!((human.model.as_str(), &human.worn[..]), (sf_human_bevy::MADE_UP, &[][..]), "a step that names no model");
+    on(&mut app, screen, "reach", Some(East));
+    let slid = drafted(&app, screen);
+    assert_ne!(Some(&slid), shape.as_ref());
+    assert_eq!(figure(&mut app), (person, Some(slid)), "at once, and the same one");
+
+    on(&mut app, screen, "chargen-shape-from", Some(West));
+    assert_eq!(figure(&mut app).1, None, "the game's own look again");
+    // The switch, with a person on the screen.
+    on(&mut app, screen, "chargen-shape-from", Some(East));
+    assert!(figure(&mut app).1.is_some());
+    app.insert_resource(HumanSettings { enabled: false });
+    app.update();
+    assert_eq!(figure(&mut app).1, None);
+    app.insert_resource(HumanSettings { enabled: true });
+    app.update();
+    assert!(figure(&mut app).1.is_some());
+    app.world_mut().despawn(screen);
+    app.update();
+    assert_eq!((figures(&mut app).len(), app.world().entities().count_spawned()), (0, before), "nothing left");
+}
+
+/// Somebody who has a shape: their person when the human is on, also in the windows, which do not ask for it; else the game's body.
+#[test]
+fn chargen_the_figure_of_a_living_character_has_the_shape_they_have_only_with_the_human_on() {
+    let shape = HumanShape(vec![("reach".into(), 0.45)]);
+    for (enabled, show) in [(true, None), (false, None), (true, Some(ChargenShow::Windows))] {
+        let mut app = creation_with_a_figure(enabled);
+        app.world_mut().get_resource_or_init::<PlayerIdentity>().shape = shape.clone();
+        app.world_mut().write_message(OpenChargen { new_game: false, show });
+        app.update();
+        app.update();
+        for (_, shown) in figures(&mut app) {
+            assert_eq!(shown, enabled.then(|| shape.clone()), "{show:?}");
+        }
+        assert!(show.is_some() || figures(&mut app).len() == 1);
+    }
+}
+
+/// The old figure stays on the stage until the stage has turned to the new one, and one that never came there does not stay.
+#[test]
+fn chargen_the_figure_before_goes_once_the_next_is_on_the_stage() {
+    use sf_character_bevy::OnStage;
+    let on_stage = |app: &mut App, e: Entity| _ = app.world_mut().entity_mut(e).insert(OnStage(bevy::camera::visibility::RenderLayers::layer(1)));
+    let mut app = creation_with_a_figure(true);
+    let before = app.world().entities().count_spawned();
+    let screen = at_the_step(&mut app, true);
+    let own = figure(&mut app).0;
+    on_stage(&mut app, own);
+    on(&mut app, screen, "chargen-shape-from", Some(East));
+    let there = |app: &mut App| figures(app).into_iter().map(|f| f.0).collect::<Vec<_>>();
+    let both = there(&mut app);
+    assert!(both.len() == 2 && both.contains(&own));
+    let person = both.into_iter().find(|&e| e != own).unwrap();
+    // Back and there again before the person was ready.
+    on(&mut app, screen, "chargen-shape-from", Some(West));
+    let now = there(&mut app);
+    assert!(now.len() == 2 && now.contains(&own) && !now.contains(&person));
+    on(&mut app, screen, "chargen-shape-from", Some(East));
+    let person = there(&mut app).into_iter().find(|&e| e != own).unwrap();
+    app.world_mut().entity_mut(own).remove::<OnStage>();
+    on_stage(&mut app, person);
+    app.update();
+    assert_eq!(there(&mut app), [person]);
+    on(&mut app, screen, "chargen-shape-from", Some(West));
+    assert_eq!(there(&mut app).len(), 2);
+    app.world_mut().despawn(screen);
+    app.update();
+    assert_eq!((figures(&mut app).len(), app.world().entities().count_spawned()), (0, before), "both go with the screen");
+}
+
+/// The person that is really built: turned by the screen's slider, framed by the shipped rows.
+#[test]
+fn chargen_the_figure_of_a_person_is_turned_and_framed() {
+    let mut app = creation_with_a_figure(true);
+    app.add_plugins((bevy::app::TaskPoolPlugin::default(), bevy::asset::AssetPlugin::default(), TransformPlugin))
+        .init_resource::<Assets<Mesh>>()
+        .init_resource::<Assets<StandardMaterial>>()
+        .init_resource::<Assets<bevy::mesh::skinning::SkinnedMeshInverseBindposes>>()
+        .add_plugins(HumanPlugin);
+    app.update();
+    app.insert_resource(HumanSettings { enabled: true });
+    let screen = at_the_step(&mut app, true);
+    on(&mut app, screen, "chargen-shape-from", Some(East));
+    let person = figure(&mut app).0;
+    let root = (0..1000).find_map(|_| {
+        app.update();
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        app.world().get::<HumanBody>(person)?.root()
+    });
+    let root = root.expect("a person");
+    let at = |app: &App| app.world().get::<Transform>(root).unwrap().rotation;
+    app.update();
+    let straight = at(&app);
+    view(&mut app, screen).turn(900.0);
+    app.update();
+    let wanted = bevy_math::Quat::from_rotation_y(sf_ui::turn::angle(900.0));
+    assert!(at(&app).angle_between(wanted) < 1e-3 && straight.angle_between(wanted) > 0.1);
+    println!("parts: {}", app.world().get::<sf_ui_screens::ChargenScreenParts>(screen).is_some());
 }

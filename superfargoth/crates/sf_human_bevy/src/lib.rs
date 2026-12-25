@@ -7,6 +7,8 @@
 //! - **A change** keeps the joints' entities and moves them. The new meshes and a new asset of inverse binds (the renderer keeps a
 //!   skin's matrices by that asset) come in together with them, once they had time to reach the graphics card.
 //! - **Render layers:** Bevy hands none to children, so every mesh takes those of the person's entity, now and when they change.
+//! - **On a stage** (`sf_character_bevy::OnStage` on the person's entity): that crate's plugin copies the meshes under whatever stands
+//!   there, so nothing is made here. A new figure comes before the copies are looked over: they change in the frame it is shown.
 //! - **Expressions** only write the meshes' morph weights: nothing is built.
 //!
 //! Off by default ([`sf_human::HUMAN_ENABLED`]). Off, or without a [`Human`], no system runs.
@@ -29,7 +31,7 @@ use bevy_tasks::{AsyncComputeTaskPool, Task};
 use bevy_transform::TransformSystems;
 use bevy_transform::components::Transform;
 use futures_lite::future;
-use sf_character_bevy::SETTLE_FRAMES;
+use sf_character_bevy::{SETTLE_FRAMES, StageCopySystems};
 use sf_human::{HUMAN, HUMAN_ENABLED, HumanModel, HumanShape, SurfaceLook};
 use sf_tunables_bevy::TunablesAppExt;
 
@@ -193,7 +195,9 @@ impl Plugin for HumanPlugin {
                     (build, (express, layer)).chain().run_if(|s: Res<HumanSettings>| s.enabled).run_if(any_with_component::<Human>),
                     clear.run_if(|s: Res<HumanSettings>| s.is_changed() && !s.enabled),
                 )
-                    .before(TransformSystems::Propagate),
+                    .before(TransformSystems::Propagate)
+                    // Else a stage would draw one frame of nobody at each new figure.
+                    .before(StageCopySystems),
             );
     }
 }
