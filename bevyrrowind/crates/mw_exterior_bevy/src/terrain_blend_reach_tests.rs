@@ -51,8 +51,8 @@ fn flags(app: &mut App) -> BTreeMap<String, bool> {
     let mut batches = app.world_mut().query::<&GpuBatchedMesh3d>();
     for range in batches.iter(app.world()).flat_map(|b| &b.ranges) {
         let model = stem(&model_of[&range.mesh.id()]).to_owned();
-        assert_eq!(range.flags & !MeshFlags::TERRAIN_BLEND.bits(), 0, "{model}: no other bit");
-        let blends = range.flags != 0;
+        assert_eq!(range.flags & !MeshFlags::TERRAIN_BLEND.bits(), MeshFlags::SURFACE_GROWTH.bits(), "{model}: no other bit");
+        let blends = range.flags & MeshFlags::TERRAIN_BLEND.bits() != 0;
         assert_eq!(*out.entry(model.clone()).or_insert(blends), blends, "{model}: its ranges disagree");
     }
     out

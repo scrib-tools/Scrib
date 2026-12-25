@@ -15,6 +15,7 @@ use sf_human::fit::wear;
 use sf_human::{HumanModel, HumanShape, SurfaceLook, evaluate, figure_rigged, figure_wearing, rig};
 
 use crate::HumanLibrary;
+use crate::library::ReadyModel;
 
 /// What a figure is made of, and so when it must be made again. Expressions are not in it.
 #[derive(Clone, Debug, PartialEq)]
@@ -76,10 +77,14 @@ pub(crate) struct MadePart {
 }
 
 pub(crate) fn make(library: &HumanLibrary, wish: Wish) -> Result<Made, String> {
-    let (model, missing) = library.model(&wish.model);
+    let ReadyModel { model, sliders, told } = library.model(&wish.model);
     let start = Instant::now();
-    let person = evaluate(&model, &wish.shape);
-    let mut told: Vec<String> = missing.into_iter().collect();
+    // Sliders far out all at once are no person any more.
+    let person = match &sliders {
+        Some(sliders) => evaluate(&model, &sliders.limit(&wish.shape)),
+        None => evaluate(&model, &wish.shape),
+    };
+    let mut told: Vec<String> = told.into_iter().collect();
     let mut bound = Vec::new();
     for name in &wish.worn {
         // One that cannot be worn is left out: better a person without a hat than none.
@@ -115,10 +120,12 @@ pub(crate) fn make(library: &HumanLibrary, wish: Wish) -> Result<Made, String> {
             Ok(MadePart {
                 mesh: assembled_mesh_to_mesh(m, figure.outfit.has_colors, RenderAssetUsages::RENDER_WORLD, true).map_err(|e| e.to_string())?,
                 surface: m.material.name.clone(),
-                look: bound.iter().find(|b| b.garment.name == m.material.name).map_or_else(|| library.look().surface(&m.material.name), |b| b.garment.look),
+                look: bound.iter().find(|b| b.garment.name == m.material.name).map_or_else(|| library.look().surface(&m.material.name), |b| b.garment.look.clone()),
                 live: m.morph_targets.iter().map(|t| t.name.clone()).collect(),
             })
         })
+        // Made all the same, off the frame: the figure is cut before its look is known.
+        .filter(|p| !matches!(p, Ok(p) if p.look.hidden))
         .collect::<Result<_, String>>()?;
     told.extend(person.ignored.iter().map(|n| format!("human model {:?} has no shape {n:?}, or its weight is no number", model.name)));
     told.extend(figure.ignored.iter().map(|n| format!("human model {:?} has no expression {n:?} that could stay live", model.name)));

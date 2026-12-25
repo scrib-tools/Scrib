@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wild animals: decision sheet (2026-12-25)</title>
+</head>
+<body>
+<main>
+<h1>Wild animals</h1>
+<p>Herds live in the wild by themselves: they graze, walk to the water, sleep and run away. <b>What you decide here: how far that life goes, and whether it can hurt you.</b></p>
+<p class="rec"><b>We recommend B:</b> every kind has its own temper, hunters really kill, and big animals warn you before they attack.</p>
+
+<h2>How other games do it</h2>
+<p class="muted">Read in the games' own code, today.</p>
+<div class="wide"><table>
+<tr><th>Game</th><th>Who lives where</th><th>How they take you</th><th>Among themselves</th></tr>
+<tr><td>Veloren (<a href="https://gitlab.com/veloren/veloren/-/blob/f5c420a3a1342eaba0ac99e1acd19b6d7479bbf1/world/src/layer/wildlife.rs">where</a>, <a href="https://gitlab.com/veloren/veloren/-/blob/f5c420a3a1342eaba0ac99e1acd19b6d7479bbf1/common/src/comp/agent.rs">temper</a>)</td><td>By warmth, trees, rivers and hour of the day. Cattle come in groups of 5 to 10, wolves 3 to 7. Drawn anew each time you come back.</td><td>Each kind runs once it has lost a set part of its health: a pig at half, a boar only near death.</td><td>Hunting exists for people who hunt animals.</td></tr>
+<tr><td>0 A.D. (<a href="https://github.com/0ad/0ad/blob/61a3b9507d974084e6badb88a0826bd89a6d5b8b/binaries/data/mods/public/simulation/components/UnitAI.js">behaviour</a>, <a href="https://github.com/0ad/0ad/blob/61a3b9507d974084e6badb88a0826bd89a6d5b8b/binaries/data/mods/public/simulation/templates/template_unit_fauna.xml">times</a>)</td><td>Not looked at.</td><td>Four tempers: runs on sight (deer), runs when struck, defends its ground (wolf, lion), attacks.</td><td>Each animal eats for 15 to 60 seconds and walks for 2 to 8, each in its own time.</td></tr>
+<tr><td>Cataclysm: Dark Days Ahead (<a href="https://github.com/CleverRaven/Cataclysm-DDA/blob/c8dcaf5826ff960c757917331dc077e885fd3c36/data/json/monsters/mammal.json">animals</a>, <a href="https://github.com/CleverRaven/Cataclysm-DDA/blob/c8dcaf5826ff960c757917331dc077e885fd3c36/src/monster.cpp">behaviour</a>)</td><td>Not looked at.</td><td>Fear and anger, each with its causes: a deer fears noise and nearness; a moose gets angry when you come close; a bear when you come near its young.</td><td>Seeing one of their own die makes the others angry or afraid.</td></tr>
+<tr><td>Morrowind (<a href="https://github.com/OpenMW/openmw/blob/6b464b5f36209d6026e945d9b568a23cc26ffc90/apps/openmw/mwmechanics/actors.cpp">OpenMW</a>, <a href="https://github.com/OpenMW/openmw/blob/6b464b5f36209d6026e945d9b568a23cc26ffc90/apps/openmw/mwmechanics/aiwander.cpp">wandering</a>)</td><td>Not looked at.</td><td>A creature that is ready enough to fight attacks on sight.</td><td>They wander round the place where they began.</td></tr>
+</table></div>
+
+<h2>Three ways</h2>
+<div class="grid">
+<div class="card"><h3>A. A quiet land</h3><p>Animals graze, drink, sleep and flee. Hunters chase, but nothing is ever caught, and nothing touches you.</p><p><b>Feels like:</b> scenery that moves. <b>Cost:</b> small, most of it is built. <b>Risk:</b> you see through it after an hour.</p></div>
+<div class="card pick"><h3>B. Each with its temper <span class="rec">(recommended)</span></h3><p>The shy run. The proud stop, face you and warn, and charge if you stay. Hunters kill and eat what they catch. You can hunt too, and a herd you thinned stays small for some days.</p><p><b>Feels like:</b> a place with rules you learn. <b>Cost:</b> medium. <b>Risk:</b> an attack without a clear warning feels unfair, so the warning must be easy to see.</p></div>
+<div class="card"><h3>C. A living balance</h3><p>All of B, and numbers rise and fall by themselves: too many hunters empty a valley, herds move with the seasons, young are born.</p><p><b>Feels like:</b> a world that goes on without you. <b>Cost:</b> large. <b>Risk:</b> a land that empties itself, and changes that nobody notices.</p></div>
+</div>
+
+<h2>B from above: walking up to a big animal</h2>
+<svg viewBox="0 0 520 210" role="img" aria-label="Seen from above: three rings round the animal. Outside it grazes, in the middle ring it faces you and warns, inside it charges">
+  <circle cx="400" cy="100" r="95" fill="none" stroke="var(--muted)" stroke-width="2" stroke-dasharray="5 5"/>
+  <circle cx="400" cy="100" r="45" fill="none" stroke="var(--accent)" stroke-width="2"/>
+  <circle cx="400" cy="100" r="9" fill="var(--accent)"/>
+  <circle cx="60" cy="100" r="8" fill="var(--pick)"/><text x="48" y="128">You</text>
+  <path d="M76 100H296M288 94l10 6-10 6" fill="none" stroke="var(--pick)" stroke-width="2"/>
+  <text x="130" y="90">Far: it grazes</text><text x="308" y="80">Warns</text><text x="376" y="136">Charges</text>
+</svg>
+
+<h2>Questions</h2>
+<div class="q"><b>1. May a big animal attack you when you stay too close after its warning?</b><br><span class="rec">Our pick: yes, but never without the warning.</span></div>
+<div class="q"><b>2. Does a herd you hunted grow back?</b><br><span class="rec">Our pick: yes, after about three days in the game.</span></div>
+<div class="q"><b>3. How full is the wild?</b><br>A herd in sight most of the time, or one every few minutes of walking?<br><span class="rec">Our pick: every few minutes, so that meeting one stays an event.</span></div>
+
+<h2>What is there today</h2>
+<p>A, with plain blocks for animals, in one test level. It is switched off in the game, and nobody has seen it running yet. B is built on top of it; which kinds there are and how they behave is a text file.</p>
+<p class="muted">Not looked at: Red Dead Redemption 2, Horizon, Far Cry and theHunter. The pages about them could not be opened from here, so nothing is claimed about them.</p>
+</main>
+</body>
+</html>

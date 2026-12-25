@@ -269,11 +269,11 @@ fn a_name_never_leaves_the_folder() {
     let mut library = HumanLibrary::new(HumanLook::default());
     library.set_folder(std::env::temp_dir());
     for name in ["", "..", "../x", "/etc/x", "a/b", "a\\b", "nobody there"] {
-        let (model, why) = library.model(name);
-        assert_eq!(model.name, MADE_UP);
-        assert!(why.is_some(), "{name:?}");
+        let ready = library.model(name);
+        assert_eq!(ready.model.name, MADE_UP);
+        assert!(ready.told.is_some(), "{name:?}");
     }
-    assert!(library.model(MADE_UP).1.is_none());
+    assert!(library.model(MADE_UP).told.is_none());
 }
 
 /// Bevy gives children no layers: without this a person in a world with a layer of its own shows in every world, and no lamp lights it.
@@ -314,6 +314,38 @@ fn a_person_puts_clothes_on_and_takes_them_off() {
     human.shape = shape.clone();
     shown(&mut app, who, &shape);
     assert_eq!(body(&app, who).meshes().count(), naked);
+}
+
+/// Skin and hair say what they are, also after a change; a hidden surface is not there.
+#[test]
+fn a_surface_with_a_light_is_a_body_part_and_a_hidden_one_is_gone() {
+    let mut app = app(true);
+    let mut human = Human { worn: vec!["hair".to_owned(), "shirt".to_owned()], ..Human::default() };
+    let who = person(&mut app, human.clone());
+    let parts = |app: &App| {
+        let mut names: Vec<_> = body(app, who).meshes().map(|m| app.world().get::<sf_skin_bevy::BodyPart>(m).map(|p| p.0.clone())).collect();
+        names.sort();
+        names.dedup();
+        names
+    };
+    let some = |name: &str| Some(name.to_owned());
+    assert_eq!(parts(&app), [None, some("hair"), some("skin")], "the shirt is cloth");
+    human.shape = weights(&[("legs", 0.5)]);
+    *app.world_mut().get_mut::<Human>(who).unwrap() = human.clone();
+    shown(&mut app, who, &human.shape);
+    assert_eq!(parts(&app), [None, some("hair"), some("skin")]);
+
+    let mut look = HumanLook::framework().unwrap();
+    look.surfaces.iter_mut().find(|(n, _)| n == "skin").unwrap().1.hidden = true;
+    app.world_mut().resource_mut::<HumanLibrary>().set_look(look);
+    for _ in 0..1000 {
+        app.update();
+        if parts(&app) == [None, some("hair")] {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    panic!("{:?}", parts(&app));
 }
 
 /// The stage's copies, each with what it is a copy of.
