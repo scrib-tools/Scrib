@@ -6,7 +6,6 @@ use bevy::prelude::*;
 use mw_game_core::exterior::ExteriorCamera;
 use mw_player_bevy::aiming::PlayerAim;
 use mw_rpg_bevy::fight_gate::FightGate;
-use sf_camera::AimStage;
 use sf_controller::ProbeQuery;
 use sf_coords::WorldPos;
 use sf_physics::Layer;
@@ -32,7 +31,7 @@ fn rain(current: Option<&CurrentWeather>, records: Option<&WeatherRecords>, prec
     Some((intensity, velocity(&precip_slot(kind, intensity), precip.wind)))
 }
 
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::type_complexity)] // system parameters
 fn tell(
     settings: Option<Res<WaterLensSettings>>,
     (current, records, precip): (Option<Res<CurrentWeather>>, Option<Res<WeatherRecords>>, Option<Res<Precip>>),
@@ -60,6 +59,6 @@ fn tell(
         world.probe(Layer::STATIC).cast(&ProbeQuery::ray(eye.offset(off), Vec3::Y, ROOF_REACH_M)).is_some()
     };
     let open = check.open(true, time.delta_secs(), roofed);
-    let busy = aim.is_some_and(|a| a.stage != AimStage::Off) || fights.fighting();
+    let busy = aim.is_some_and(|a| a.reticle().is_some()) || fights.fighting();
     sky.set_if_neq(WaterLensSky(LensSky { intensity, fall, open, busy }));
 }
