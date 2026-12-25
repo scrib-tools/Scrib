@@ -153,7 +153,7 @@ fn bad(what: String) -> Error {
 impl MaterialsFile {
     /// Parses and checks what the file says of itself; classes and rocks are the world's ([`bake`]).
     pub fn parse_toml(text: &str) -> Result<Self> {
-        let f: Self = toml::from_str(text).map_err(|e| bad(e.to_string()))?;
+        let f: Self = crate::recipe::numbers_toml(text).map_err(|e| bad(e.to_string()))?;
         if f.format != FORMAT {
             return Err(bad(format!("format {} (v{FORMAT} expected)", f.format)));
         }
