@@ -690,7 +690,7 @@ Not needed: Bevy-tracked and skinned meshes (previous transform already old-fram
 (reads the mesh's previous transform), sky motion (rotation only), clouds/froxels (own
 `origin_shift` reprojection). Water (`water_velocity.wesl`, own previous matrix, prev = current
 too) needs it folded into its `prev_clip_from_world` in `sf_water_bevy/src/render.rs` (pending,
-after W-GERSTNER). `mw_exterior_bevy` `sync_origin` writes it (`origin_rebase.rs`,
+after W-GERSTNER). `mw_exterior_bevy` `sync_origin` writes it (`sf_world_bevy` `origin_rebase.rs`,
 math tests) and logs `origin shift A -> B: rebase … (history kept)` or `… history reset`; a
 grid change (teleport) and the first frame still reset. `--off shiftrebase` = the old reset.
 Risk: a motion-vector writer we missed draws a one-frame 256 m vector (a local smear, not a

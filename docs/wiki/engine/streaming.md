@@ -28,7 +28,7 @@ rewrites every `GlobalTransform` and Bevy re-collects all mesh instances.
 `StreamingAnchor::visual()` (`mw_exterior_bevy/src/exterior.rs:804-807`); the player has `StreamingAnchor::gameplay()`
 (`exterior.rs:872`). `TransformPlugin` is disabled (`exterior.rs:291`). A streamed cell is a `Stationary` entity with
 `CellCoord` (`stream.rs:1250`). Shaders get world phases from the `WorldOrigin` uniform (`origin.rs:1-40`).
-On a shift frame `sync_origin` (`exterior.rs` ~:942) puts `O_new - O_old` on the camera's `OriginRebase` (vendored
+On a shift frame `sync_origin` (`exterior.rs`; rules: `sf_world_bevy/src/origin_rebase.rs`) puts `O_new - O_old` on the camera's `OriginRebase` (vendored
 `bevy_render`, WGSL `View::origin_rebase`); "previous = current" motion-vector writers (`mesh_preprocess.wesl` for GPU
 batches, terrain and impostor prepasses) add it, so TAA/DLSS keep their history (FLICKER-1; before, every shift reset it:
 the ~256 m pop of ST-2). A grid change still resets; `--off shiftrebase` restores the reset. Log line `origin shift`.

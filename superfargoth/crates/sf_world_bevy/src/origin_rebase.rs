@@ -6,13 +6,13 @@
 //! (the old reset: a pop of every temporal effect each 256 m of travel), the camera carries
 //! `OriginRebase` (vendored `bevy_render`, `View::origin_rebase`) for that one frame, and those
 //! writers add it to their previous position (UE world-origin rebasing: previous view and
-//! primitive data are offset by the origin delta, history kept). `--off shiftrebase` keeps the
+//! primitive data are offset by the origin delta, history kept). [`ShiftRebase`] off keeps the
 //! reset.
 
-use bevy::math::{IVec3, Vec3};
-use bevy::prelude::Resource;
+use bevy_ecs::prelude::Resource;
+use bevy_math::{IVec3, Vec3};
 
-/// `--off shiftrebase` = false: origin shifts reset temporal history as before FLICKER-1.
+/// The host's switch. Off: every origin shift resets temporal history.
 #[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShiftRebase(pub bool);
 
@@ -21,7 +21,7 @@ pub struct ShiftRebase(pub bool);
 pub enum ShiftHandling {
     /// Same grid, history kept: the camera's `OriginRebase` for this frame.
     Rebase(Vec3),
-    /// History dropped (a teleport into another grid, the first frame, or `--off shiftrebase`).
+    /// History dropped (a teleport into another grid, the first frame, or the switch is off).
     Reset,
 }
 
@@ -49,7 +49,7 @@ pub fn on_shift(old_cell: IVec3, new_cell: IVec3, cell_edge: f32, same_grid: boo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bevy::math::{Mat4, Quat, Vec4};
+    use bevy_math::{Mat4, Quat, Vec4};
 
     const CELL: f32 = 256.0;
 

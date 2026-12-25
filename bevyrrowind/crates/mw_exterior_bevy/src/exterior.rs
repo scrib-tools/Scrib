@@ -700,7 +700,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     // Groundcover (GC-2b3): after the wind and the scene's GPU instance batches; `--off groundcover`.
     app.add_plugins(crate::groundcover::GroundcoverGamePlugin { store: options.store.clone(), manifest: manifest.clone(), off: perf.off.has(Part::Groundcover) });
     // FLICKER-1 (ST-2): origin shifts rebase motion vectors; `--off shiftrebase` resets history.
-    app.insert_resource(crate::origin_rebase::ShiftRebase(!perf.off.has(Part::ShiftRebase)));
+    app.insert_resource(sf_world_bevy::origin_rebase::ShiftRebase(!perf.off.has(Part::ShiftRebase)));
     // The cascades keep Bevy's 2048² maps: 4096² measured +1.4 ms at 1440p
     // (weather.md A1, 2026-10-12); shadows F3 sharpens them with a 250 m range instead.
     // weather.md "Clouds" and "Fog": on by default; `--off clouds` or `--off fog` drops
@@ -1424,7 +1424,7 @@ fn sync_origin(
     mut sea: Query<&mut GlobalTransform, (With<SeaPlaneScaffold>, Without<ExteriorCamera>)>,
     counters: Option<Res<DiagCounters>>,
     (rebase_on, mut rebase, mut last_grid): (
-        Res<crate::origin_rebase::ShiftRebase>,
+        Res<sf_world_bevy::origin_rebase::ShiftRebase>,
         Query<&mut bevy::render::view::OriginRebase>,
         Local<Option<sf_world::WorldspaceId>>,
     ),
@@ -1450,14 +1450,14 @@ fn sync_origin(
         // A grid change (teleport), the first frame and `--off shiftrebase` start it over
         // instead (one frame of plain anti-aliasing: the periodic pop of ST-2).
         let edge = sf_coords::GRID_CELL;
-        match crate::origin_rebase::on_shift(terrain_origin.0.cell, origin.cell, edge, same_grid, *rebase_on) {
-            crate::origin_rebase::ShiftHandling::Rebase(v) => {
+        match sf_world_bevy::origin_rebase::on_shift(terrain_origin.0.cell, origin.cell, edge, same_grid, *rebase_on) {
+            sf_world_bevy::origin_rebase::ShiftHandling::Rebase(v) => {
                 for mut r in &mut rebase {
                     r.0 = v;
                 }
                 info!("origin shift {} -> {}: rebase {v} (history kept)", terrain_origin.0.cell, origin.cell);
             }
-            crate::origin_rebase::ShiftHandling::Reset => {
+            sf_world_bevy::origin_rebase::ShiftHandling::Reset => {
                 history.reset = true;
                 info!("origin shift {} -> {}: history reset", terrain_origin.0.cell, origin.cell);
             }
