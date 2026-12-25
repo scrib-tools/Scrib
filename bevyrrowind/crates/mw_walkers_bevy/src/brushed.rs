@@ -1,7 +1,10 @@
 //! The trunk's half of a touch in passing (superfargoth `docs/specs/brush.md`): who is [`Brushed`] gives way with the shoulder,
 //! on the graph's `HitReact` springs. The feet are the engine's (`sf_physics_bevy::brush`); nobody is hurt, no crime is seen.
 
-use bevy::prelude::*;
+use bevy_app::prelude::*;
+use bevy_ecs::prelude::*;
+use bevy_log::debug;
+use bevy_transform::components::GlobalTransform;
 use sf_action_bevy::ActionBody;
 use sf_anim_bevy::{Animator, Hit};
 use sf_character_bevy::CharacterBody;
