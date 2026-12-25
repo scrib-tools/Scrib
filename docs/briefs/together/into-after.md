@@ -8,6 +8,7 @@ list did not. Repair, one word in one test: **d195e412f** on `claude/together` (
 from Git LFS. `main` does not have the fault.
 - The other reds of `ci/after17` and `ci/after21` (theme sizes, golden frames, coming back, quick keys, the spellmaker's room, walking people) are green on Linux on `claude/after` at 12:57 UTC or later.
 - 13:22 UTC, c7d461999: clippy of the workspace stopped at `sf_audio` `cue_records.rs`:48; repaired by its lane in 29bb2f2a2, and not in the cut.
+- 13:26 UTC, `claude/after` 27cc46e02 with the repair above: clippy of the workspace, all targets, green. **Not run by this lane:** Windows, the other crates' tests, the `dev` clippy, `deny`, `hakari`, the game.
 
 ## Evening run (12:00 to 12:55 UTC)
 **`claude/after` at d56c190cd: clippy of the workspace, all targets, green (12:50 UTC), all five gates too.** Tests on Linux: `mw_rpg_bevy` 862 and `sf_sample` 195 green at 84712c95c; the 50 theme tests of
