@@ -30,7 +30,7 @@ mod tests;
 
 use guest::Guest;
 use host::Host;
-pub use near::{NearConfig, NearGames, look_away, look_near};
+pub use near::{NearConfig, NearGames, look_away, look_near, own_address};
 
 /// Where this machine is.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
