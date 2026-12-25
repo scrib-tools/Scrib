@@ -359,7 +359,7 @@ impl Cleared {
                 #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
                 let span = |k: i64| {
                     let (from, size) = (k as f64 * one.size_m, f64::from(tile_size_m));
-                    (from / size).floor() as i32..=((from + one.size_m) / size).ceil() as i32 - 1
+                    (from / size).floor() as i64..=((from + one.size_m) / size).ceil() as i64 - 1
                 };
                 out.extend(span(x).flat_map(|tx| span(z).map(move |tz| TileKey::new(tx, tz))));
             }

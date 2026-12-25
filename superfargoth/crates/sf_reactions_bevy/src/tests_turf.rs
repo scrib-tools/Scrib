@@ -12,13 +12,13 @@ const MEADOW: &str = r#"[
   define(kind: "sf.effects.reaction", id: "flare", value: (on: ["heat"], has: ["material.moss"], lacks: ["state"], gives: "flaring")),
 ]"#;
 
-fn meadow() -> bevy_app::App {
+fn meadow() -> App {
     let mut app = app_of(&[CONTENT, MEADOW], true);
     app.insert_resource(Turf(Arc::new(|x, _| (x < 12.0).then(|| Growth { height: 0.0, tags: vec![Tag::new("material.moss")] }))));
     app
 }
 
-fn cells(app: &mut bevy_app::App) -> Vec<(CellKey, String)> {
+fn cells(app: &mut App) -> Vec<(CellKey, String)> {
     let rules = app.world().resource::<WorldRulesRes>().0.clone();
     let mut all: Vec<_> = app
         .world_mut()
