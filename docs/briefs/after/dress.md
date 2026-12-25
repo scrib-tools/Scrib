@@ -15,14 +15,17 @@ Researched: yes. Spec `superfargoth/docs/specs/human-dress.md`. Off in the game 
 - **A second fault repaired:** trousers of the square figure hung on the ankles at the hip (`transfer_weights` judges by flat faces and fills blocky edges from far away). Cloth near the skin now takes the joints
   of the skin under it (`near_skin` in `fit/bind.rs`); the real, smooth body was probably hardly touched by it.
 
-**Built 25th, 19:05 to the end of this run:** a garment as a file. `sf_human/src/fit/file.rs` (`GarmentFile`, `.sfgarment`), read by `HumanLibrary` from `<models' folder>/<model>/<name>.sfgarment`
+**NOT in `claude/after`:** the slice below was ready after the last cut (20:12) and stays on `claude/after-human-dress`. All before it is in. First act of whoever goes on: merge `claude/after` (seen
+at 20:20: one conflict, `sf_human/src/fit/mod.rs`; eb81b20f3 there changed the fit too), run the tests named below, merge back.
+
+**Built 25th, 19:05 to 20:25:** a garment as a file (tested with the races' and faces' work of the same evening merged in: `sf_human` 85, `sf_human_bevy` 24, `mw_exterior_bevy` `level::human` 9, clippy of the three). `sf_human/src/fit/file.rs` (`GarmentFile`, `.sfgarment`), read by `HumanLibrary` from `<models' folder>/<model>/<name>.sfgarment`
 before the wardrobe's row of that name; `Garment::paints` and `painted`: pictures by path, several on one garment; `OldPiece::paint` carries them through `lay`; `HumanMaterials` (set in
 `mw_exterior_bevy/src/exterior.rs`) makes the material as for any other model. Nothing to see yet: no such file exists until step 1 below.
 
 **Of the engine, hosted in the game** (`direction.md` 17:50, finding 2): `mw_exterior_bevy/src/level/human.rs` needs `mw_assets::SharedVfs` (only to hand the clips' files to `human_moves.rs`) and
 the game's `crate::exterior::WorldSetup` (order of the spawn). All else in it is `sf_*`.
 
-**Checks:** `sf_human` `fit::`, `parts::`, `races::` (24), all of `sf_human_bevy`; `mw_exterior_bevy` `level::human` (8), clippy of the three, `check -p bevyrrowind`. MERGED: `claude/after-human-dress`.
+**Checks:** `sf_human` `fit::`, `parts::`, `races::` (24), all of `sf_human_bevy`; `mw_exterior_bevy` `level::human` (8), clippy of the three, `check -p bevyrrowind`. MERGED: `claude/after-human-dress` up to 09b3cfce3, not the slice of 20:25.
 On a fresh cloud machine first `git lfs pull --include "bevyrrowind/assets/animation/quaternius/**"` (else nobody walks in the scene's test) and
 `apt-get install libwayland-dev libxkbcommon-dev libasound2-dev libudev-dev`, or nothing with Bevy's window compiles.
 

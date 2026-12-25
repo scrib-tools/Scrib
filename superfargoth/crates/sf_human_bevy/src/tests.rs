@@ -335,7 +335,7 @@ fn a_garments_picture_goes_through_the_hosts_materials() {
     let who = person(&mut app, Human { worn: vec!["shirt".to_owned()], ..Human::default() });
     let materials = app.world().resource::<Assets<StandardMaterial>>();
     let of = body(&app, who).meshes().map(|m| materials.get(&app.world().get::<MeshMaterial3d<StandardMaterial>>(m).unwrap().0).unwrap());
-    let mapped: Vec<_> = of.filter(|m| m.metallic == 0.75).map(|m| m.perceptual_roughness).collect();
+    let mapped: Vec<_> = of.filter(|m| (m.metallic - 0.75).abs() < 1e-6).map(|m| m.perceptual_roughness).collect();
     assert_eq!(mapped, [roughness]);
 }
 
