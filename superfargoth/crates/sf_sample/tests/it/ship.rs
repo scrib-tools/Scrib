@@ -141,7 +141,7 @@ fn one_who_fell_off_climbs_back_aboard_by_the_ladder_on_either_side() {
         assert!(matches!(run.body().loco.mode, MoverMode::Swim { .. }), "overboard at {}", run.on_ship());
         // One swims up to it if the swell has carried one off.
         let key = if side > 0.0 { KeyCode::KeyA } else { KeyCode::KeyD };
-        assert!(run.until(&[key], 240, |r| r.prompt() == Some(("E", "Climb"))), "no ladder in reach from {}, but {:?}", run.on_ship(), run.prompt());
+        assert!(run.until(&[key], 240, |r| r.prompt() == Some(("E", "Climb Ladder"))), "no ladder in reach from {}, but {:?}", run.on_ship(), run.prompt());
         run.tap(KeyCode::KeyE);
         run.frames(40);
         assert!(run.app.world().get::<Carried>(run.player).is_some(), "on the ladder");
@@ -151,7 +151,7 @@ fn one_who_fell_off_climbs_back_aboard_by_the_ladder_on_either_side() {
         assert!(run.grounded() && (at.y - 3.4).abs() < 0.2 && at.x.abs() < 2.8, "aboard again: {at}");
         // And down again.
         run.aboard(Vec3::new(side * 2.2, 3.45, 3.0), side * std::f32::consts::FRAC_PI_2);
-        assert_eq!(run.prompt(), Some(("E", "Climb")), "from the deck");
+        assert_eq!(run.prompt(), Some(("E", "Climb Ladder")), "from the deck");
         run.tap(KeyCode::KeyE);
         run.frames(40);
         assert!(run.until(&[KeyCode::KeyS], 900, |r| r.app.world().get::<Carried>(r.player).is_none()));
@@ -165,7 +165,7 @@ fn one_who_fell_off_climbs_back_aboard_by_the_ladder_on_either_side() {
 fn with_the_wheel_only_one_sails_and_stops_from_the_wheel() {
     use sf_tunables_bevy::{SetBy, SetTunable};
     let mut run = Run::new(Content::load("ship").expect("it loads"));
-    run.app.world_mut().write_message(SetTunable::new("ship.wheel_only", "true".into(), SetBy::Console));
+    run.app.world_mut().write_message(SetTunable::new("ship.wheel_only", "true", SetBy::Console));
     run.frames(120);
     let way = |run: &mut Run| {
         let world = run.app.world_mut();

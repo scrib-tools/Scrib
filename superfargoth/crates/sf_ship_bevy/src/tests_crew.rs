@@ -179,7 +179,7 @@ fn whoever_is_carried_off_lets_go() {
 fn with_the_wheel_only_one_goes_steers_and_stops_from_one_place() {
     use sf_tunables_bevy::{SetBy, SetTunable};
     let (mut app, ship, _) = crewed();
-    app.world_mut().write_message(SetTunable::new("ship.wheel_only", "true".into(), SetBy::Console));
+    app.world_mut().write_message(SetTunable::new("ship.wheel_only", "true", SetBy::Console));
     app.update();
     // The wind blows from the side.
     app.world_mut().resource_mut::<ShipWind>().0 = Vec3::X * 8.0;
