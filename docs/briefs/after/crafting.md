@@ -1,7 +1,12 @@
 # After version 1: making things (branch `claude/after-crafting`)
 
-State 2026-12-24, fifth session: **the order's rows 1 to 4 are built**, nothing here is half done. `main` at batch 12 is in; merges clean with main 01880ee3e.
-The lane goes on with the row `swim-host`: branch `claude/after-swim-host`, `docs/briefs/after/swim-host.md` there. Order: the top of `docs/briefs/lanes/screens.md` on `claude/orders`. Spec: `superfargoth/docs/specs/crafting.md`.
+**For the owner's test:** no switch, it is a level of the sample: `cargo run -p sf_sample making`. Take everything out of the crate ahead (E), go to
+the pot at the left, press E, throw things together. Look for: is it clear what "?" means, is "Taste" easy to find, do the notebook's pages help?
+
+State 2026-12-25: the order's rows 1 to 4 are built, nothing is half done. `main` (batch 18), `claude/ui` and `claude/after-hosts` are merged in.
+The making screen is the interface pass's now; pages, tasting and making without a name are built anew on it: the pages stand at the end of the
+list, "Taste" is a button in the middle under what is said about the item. Order: the top of `docs/briefs/lanes/screens.md` on `claude/orders`.
+Spec: `superfargoth/docs/specs/crafting.md`.
 
 ## What works
 - `sf_crafting` (Bevy-free): traits, ways, outcomes, powers and pages as text records; `Making::mix`, `Staged`, `Pot`, `Notebook`.
@@ -15,13 +20,14 @@ Try rootle + emberleaf + slow salt in the pot, reed + barb and two fizz powders 
 Is it clear what "?" means? Do the pages help?
 
 ## Checked
-`sf_crafting` 18, `sf_sample` 102 (2 ignored): none failed. Clippy with all targets on both, both censuses, wiki refs. Earlier: craft, idle and sizes in
-`sf_ui_screens`, alchemy in `mw_rpg_bevy` 19. **CI never ran on this branch.** Not run: `cargo hakari` (`sf_sample` now depends on
-`sf_crafting`), `cargo deny`. No Morrowind install here. Nobody has seen it run.
+On this branch with `claude/after` in it (2026-12-25): clippy with all targets on `sf_ui_screens`, `sf_sample`, `mw_rpg_bevy`; `mw_crafting` 20; `mw_rpg_bevy`
+alchemy, item use, window work 32; the sample's making 12. Just before that merge: `sf_crafting` 18; `sf_ui_screens` whole, 442 passed and 2 red; the sample's `it` whole,
+135 passed and 2 red. The four are repaired (a long word ran out of the taste's button; three old expectations) and passed again by name, not whole. Both censuses, catalog, wiki refs.
+**CI never ran on this branch.** Not run: `cargo hakari` (`sf_sample` depends on `sf_crafting`), `cargo deny`. No Morrowind install here. Nobody has seen it run.
 
-## The way home
-Conflicts, all in `sf_sample`: with `claude/lane-items` 6 files, `claude/after-sample` and `claude/after-hosts` 4 each (`lib.rs`, `list.rs`, `save.rs`, `sample.md`).
-**`save.rs`: lane items and this branch both made `VERSION` 3 with different fields. Whoever merges second makes theirs 4**, or a save of one is misread by the other.
+## Saves of the sample
+Version 4: version 3 is `main`'s (what is written on lying pieces, `Laid`), 4 adds the notebook. A test loads 1, 2 and 3. Saves made by this branch
+before 2026-12-25 (its own version 3) are misread or refused; it never shipped.
 
 ## For the look
 - Pot in the world: hold a thing (I, choose it), face the pot, E throws it in; things put down near it go in with one E (CR6b); the next E mixes;
@@ -33,7 +39,7 @@ Conflicts, all in `sf_sample`: with `claude/lane-items` 6 files, `claude/after-s
 2. **Made things do nothing yet**: a meal heals nobody, a bomb does not burst. What an item does belongs to the lane items (`sf_effects::item`). Proposal:
    the attack button uses what is in the hand (eat, throw), said by its record; powers map to numbers there. It needs no new key. Luanti does it so
    (`builtin/game/item.lua` `do_item_eat`).
-3. On the making screen two stacks with different powers look alike in the places.
+3. On the making screen two stacks with different powers look alike in the list and the places; the middle tells them apart.
 
 ## Decided by the agents, owner to confirm
 - What lies near goes in by a press of its own before the mix, never a made thing with powers; walls are not looked at.
@@ -46,3 +52,7 @@ Conflicts, all in `sf_sample`: with `claude/lane-items` 6 files, `claude/after-s
 - CHANGELOG: `2026-12-24 Making things: throw things together at a table or in a pot and something comes out, with a notebook, tasting and pages to find, all by text files (sf_crafting); Morrowind's potions are staged by it.`
 - DECISIONS: `2026-12-24 (owner) Crafting: one general way for food, potions, arrows and bombs; mix freely with a notebook; learn by tasting and mixing; low skill weakens, never loses; anywhere, better at a good table.`
 - ROADMAP 2.7: `crafting core CR1 [x], potions moved onto it CR2 [x], screen CR3 [x], sample CR4 [x], tasting and pages CR5 [x], in the world CR6a, CR6b [x], fire under the pot CR6c [ ]`.
+
+## Next for the lane `screens`
+`claude/after-haze` into `claude/after`: 2 conflicts with `claude/ui` when last tried (`mw_fx_bevy/src/lib.rs`, `docs/ledger/particles.md`); handoff `haze.md` there.
+Then CR6c here (`particles` first), or the next free row of `NEXT.md`.
