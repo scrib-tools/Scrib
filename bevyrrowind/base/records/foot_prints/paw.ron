@@ -1,0 +1,10 @@
+// The print of a paw: a broad pad and four round toes. The size is a wolf's. The words: `boot.ron`.
+[
+  define(kind: "sf.surface.print", id: "print/paw", value: (half_m: (0.06, 0.05), relief_m: 0.02, melt: 0.6, parts: [
+    ellipse(at: (-0.42, 0.0), half: (0.42, 0.68)),
+    ellipse(at: (0.18, -0.74), half: (0.3, 0.24), turn: -12.0),
+    ellipse(at: (0.62, -0.28), half: (0.34, 0.24)),
+    ellipse(at: (0.62, 0.3), half: (0.34, 0.24)),
+    ellipse(at: (0.14, 0.76), half: (0.3, 0.23), turn: 12.0),
+  ])),
+]
