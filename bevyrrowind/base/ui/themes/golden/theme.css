@@ -1,5 +1,5 @@
 /* The theme `golden` (records/ui_themes.ron; bevyrrowind/docs/specs/ui-golden.md): the screens of `quiet` in Morrowind's colours, the focus a gold strip with
-   dark ink. Only colours are here; the frames come after it from ui/themes/golden/frames.css, made at start from the data's own pictures. */
+   dark ink. Only colours and the frames' room are here; the frames come after it from ui/themes/golden/frames.css, made at start from the data's own pictures. */
 
 :root {
     --gold-text: rgb(202, 165, 96);
@@ -59,6 +59,16 @@
 .sf-service-confirm,
 #sf-message-box-panel {
     background-color: var(--quiet-solid);
+}
+
+/* Room between the words and the frame, which is thicker than a line. */
+.sf-framed,
+#sf-message-box-button {
+    padding: 7px 16px;
+}
+
+.sf-carry-key {
+    padding: 4px 9px;
 }
 
 /* ---------------------------------------------------------------- the focus: a gold strip, dark ink on it
@@ -122,4 +132,22 @@
 
 .sf-button:not(.sf-inventory-cell):focus-visible .sf-carry-arrow {
     -bevy-image-color: var(--gold-ink);
+}
+
+/* The strip is the main menu's mark. */
+.sf-main-menu.modern .sf-main-menu-marker {
+    background-color: transparent;
+}
+
+/* ---------------------------------------------------------------- words over the open world
+   Gold on a pale sky or sand cannot be read: the lightest of the text colours, with the shadow the HUD's words have. */
+
+.sf-hud-mark,
+#sf-hud-quest-name,
+#sf-hud-quest-step,
+#sf-hud-compass-heading,
+#sf-hud-prompt-text,
+.sf-hud-prompt-row,
+.sf-hud-part #sf-hud-text {
+    color: var(--gold-over);
 }
