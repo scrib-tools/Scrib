@@ -23,7 +23,8 @@ impl DownTime {
     pub fn secs(&self, impulse: f32, seed: u64) -> f32 {
         let secs = (self.least + self.per_100 * impulse.max(0.0) / 100.0).min(self.most).max(0.0);
         // The top bits of a multiplied seed: neighbouring entities differ.
-        let share = (seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 48) as f32 / 65535.0;
+        let top = u16::try_from(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 48).unwrap_or_default();
+        let share = f32::from(top) / f32::from(u16::MAX);
         secs * (1.0 + self.variation * (2.0 * share - 1.0)).max(0.0)
     }
 }
