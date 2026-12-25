@@ -1,6 +1,7 @@
 //! The creation screen (`chargen_screen.rs`): typing stays in the field, a pad alone gets through, long lists scroll.
 
 use bevy::input::ButtonState;
+use bevy::math::CompassOctant;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::text::EditableText;
 use bevy::window::Ime;
@@ -177,6 +178,58 @@ fn a_pad_alone_is_asked_for_the_text_it_never_saw_before_confirm_finishes() {
     assert_eq!(at(&ui), (1, Some(ChargenPart::Confirm)), "the text as it is");
     ui.tap(GamepadButton::South);
     assert_eq!(intents(&mut ui), [ChargenIntent::Confirm]);
+}
+
+/// Chooses a sort, walks down to the first of the other ways and presses it: `press` does down and confirm.
+fn walks_to_another_way(press: fn(&mut Ui, CompassOctant)) -> Ui {
+    let mut ui = typing_ui();
+    let mut with_ways = model();
+    with_ways.tabs.rotate_left(1);
+    with_ways.tabs[0].ways = vec!["Ask me".into(), "Make my own".into()];
+    let root = ui.open("lockpick", ChargenScreen::new(with_ways));
+    ui.frames(3);
+    let focus = |ui: &Ui| ui.world().get::<ChargenScreen>(root).unwrap().focus();
+    assert_eq!(focus(&ui), Some(ChargenPart::Option(35)), "the step opens on its pick");
+    press(&mut ui, CompassOctant::South);
+    press(&mut ui, CompassOctant::South);
+    ui.frames(80);
+    intents(&mut ui);
+    for _ in 0..60 {
+        if focus(&ui) == Some(ChargenPart::Way(0)) {
+            break;
+        }
+        press(&mut ui, CompassOctant::South);
+    }
+    assert_eq!(focus(&ui), Some(ChargenPart::Way(0)));
+    let way = ui.world().get::<ChargenScreenParts>(root).unwrap().entry(0, ChargenPart::Way(0));
+    assert_eq!(ui.focus(), way, "the button has the focus");
+    press(&mut ui, CompassOctant::East);
+    ui
+}
+
+/// The last pick asked for is the one they stood on, though every one below it was passed on the way.
+fn check_kept(ui: &mut Ui, kept: usize) {
+    let got = intents(ui);
+    assert!(got.contains(&ChargenIntent::Pick { tab: 0, option: 39 }), "the way leads over the last: {got:?}");
+    assert_eq!(got[got.len() - 2..], [ChargenIntent::Pick { tab: 0, option: kept }, ChargenIntent::Way { tab: 0, way: 0 }]);
+}
+
+#[test]
+fn keys_alone_reach_another_way_and_the_pick_stays() {
+    let mut ui = walks_to_another_way(|ui, way| {
+        tap_key(ui, match way {
+            CompassOctant::South => KeyCode::ArrowDown,
+            _ => KeyCode::Enter,
+        });
+        ui.frames(2);
+    });
+    check_kept(&mut ui, 37);
+}
+
+#[test]
+fn a_pad_alone_reaches_another_way_and_the_pick_stays() {
+    let mut ui = walks_to_another_way(|ui, way| ui.tap(if way == CompassOctant::South { GamepadButton::DPadDown } else { GamepadButton::South }));
+    check_kept(&mut ui, 37);
 }
 
 #[test]
