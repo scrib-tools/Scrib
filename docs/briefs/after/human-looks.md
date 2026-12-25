@@ -14,7 +14,11 @@ Checked: all pipelines build on a software card and red light, not blue, comes r
 Checked 25th, 18:20, merged state: compiles with all test targets; named tests green (`sf_skin_bevy`, `sf_human_bevy`, `mw_fx_bevy` looks and human, `mw_rpg_bevy`
 player_options, `mw_exterior_bevy` looks_option, body_parts, kit, graphics_page). Not run: the sample's.
 **Checked 25th, 20:43, on `claude/after` ed01d52e2:** all tests of `mw_rpg_bevy` (864), `mw_fx_bevy` (21) and `sf_skin_bevy` (6, and the ignored shader test) green.
-CI on `ci/after24` (d938c2221, the last cut, same files of this feature): clippy and policy green; its tests were still building at 20:46.
+CI on `ci/after24` (d938c2221, the last cut), ended 21:42: clippy, policy and shard 1 green; red:
+- `level::human` `every_slider_reaches...`: the test compared people in the order of a query, which is not promised. Repaired on this branch only
+  (`mw_exterior_bevy/src/level/human_tests.rs`), NOT COMPILED with the crate and not run; not in `claude/after`.
+- `level::foot_steps_tests` `the_panel_has...`: a stale list of rows; repaired by 272f2a85d on `claude/after-moves-start-stop`, not in `claude/after`.
+- `come_back_tests` (two) and `mw_script` `binding_matches...`: 18f999aac in `claude/after` changes both.
 `level::human` `all_walk_on_the_ground...` fails in the cloud only: the walking clips are Git LFS pointers here.
 **Repaired 25th, 19:30:** a person on the stage (inventory, creation) was not drawn there while the switch was on, and first-person arms would have been missing;
 copies now take the part's own material and its look (`sf_character_bevy/src/roles.rs`, `stage.rs`).
