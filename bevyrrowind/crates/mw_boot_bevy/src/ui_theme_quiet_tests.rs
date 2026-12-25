@@ -282,7 +282,8 @@ fn golden_is_the_look_nobody_picked_over_all_sheets_of_quiet() {
     let css = app.world().resource::<sf_ui_css::UiCssState>().composed().unwrap().css.clone();
     let golden = &registry.theme("golden").unwrap().def;
     let sheets = [quiet, golden].into_iter().flat_map(|def| std::iter::once(&def.stylesheet).chain(&def.sheets));
-    let places: Vec<_> = sheets.map(|path| css.find(&path.replace("{frames}", "original")).unwrap_or_else(|| panic!("{path} is not in\n{css}"))).collect();
+    let frames = &registry.frames_for("default").unwrap().id;
+    let places: Vec<_> = sheets.map(|path| css.find(&path.replace("{frames}", frames)).unwrap_or_else(|| panic!("{path} is not in\n{css}"))).collect();
     assert!(places.is_sorted(), "{css}");
     // The shared parts' sheet is the second: once it draws, the first was read too.
     let root = app.world_mut().query_filtered::<Entity, With<UiScreenRoot>>().single(app.world()).unwrap();
