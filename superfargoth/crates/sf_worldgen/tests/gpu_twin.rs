@@ -398,7 +398,7 @@ fn gpu_macro_matches_the_cpu_with_layers() {
         texels: (0..45 * 36).map(|k| 4 + ((k % 45) / 3 + (k / 45) / 2) as u16 % 2).collect(),
         tint: None,
     };
-    let layers = GuideLayers { palette: names.clone(), default_layer: "twin_default".into(), global, stamps: vec![(0, stamp_grid)] };
+    let layers = GuideLayers { palette: names.clone(), default_layer: "twin_default".into(), global, stamps: vec![(0, stamp_grid)], colors: std::collections::BTreeMap::default() };
     let info = |record: &str, n: usize| LayerInfo {
         record: record.into(),
         id: layer_id(record),

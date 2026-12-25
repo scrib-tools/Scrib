@@ -13,7 +13,8 @@
 //!   `x ∈ [x0 + c·s, x0 + (c + 1)·s]`, `y ∈ [y0 − (r + 1)·s, y0 − r·s]`. `blend_m` is the tent radius the layer
 //!   maps blend texels over (`sf_terrain::LayerParams::blend_radius`). `offset` indexes `layers.u16`. The global
 //!   grid covers the guide; a stamp's grid lies in the same (world) frame, used where that stamp's weight is
-//!   over one half (`crate::stamps`). Extra keys are ignored.
+//!   over one half (`crate::stamps`). `colors` (optional): `{ <palette name>: [r, g, b] }`, sRGB 0 to 1, what stands for
+//!   a name that is no layer record. Extra keys are ignored.
 //! - `layers.u16`: every grid's `w·h` texels (palette indices, `u16::MAX` = no layer: the default layer),
 //!   little-endian, row-major, north up.
 //!
@@ -28,6 +29,7 @@
 //! camera. [`LayerField::gpu_words`] packs the pyramids for the GPU twin (`tiles.wgsl` `wg_layer_albedo`), which
 //! evaluates the same f32 formula.
 
+use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::BufReader;
 use std::path::Path;
@@ -120,6 +122,9 @@ pub struct GuideLayers {
     pub global: GuideLayerGrid,
     /// `(stamp index, grid)`, stamp indices distinct.
     pub stamps: Vec<(usize, GuideLayerGrid)>,
+    /// sRGB (0 to 1) of palette names that need not be a layer record: a material by its look alone, for a game without a
+    /// texture for it. Optional in the file (`colors`).
+    pub colors: BTreeMap<String, [f32; 3]>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -145,6 +150,8 @@ struct FileV1 {
     default_layer: String,
     global: GridV1,
     stamps: Vec<StampGridV1>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    colors: BTreeMap<String, [f32; 3]>,
 }
 
 impl GuideLayers {
@@ -196,6 +203,7 @@ impl GuideLayers {
             default_layer: file.default_layer,
             global: grid(file.global)?,
             stamps: file.stamps.into_iter().map(|s| Ok((s.stamp, grid(s.grid)?))).collect::<Result<_>>()?,
+            colors: file.colors,
         };
         out.validate()?;
         Ok(Some(out))
@@ -231,6 +239,7 @@ impl GuideLayers {
             default_layer: self.default_layer.clone(),
             global,
             stamps,
+            colors: self.colors.clone(),
         };
         std::fs::create_dir_all(dir)?;
         std::fs::write(dir.join("layers.u16"), bytes)?;
@@ -257,6 +266,17 @@ impl GuideLayers {
             g.validate(self.palette.len(), &format!("stamp {k} grid"))?;
         }
         Ok(())
+    }
+
+    /// The same ground with other names: `f` gives a name its layer record, `None` keeps it (its colour then stands for it).
+    #[must_use]
+    pub fn renamed(mut self, f: &dyn Fn(&str) -> Option<String>) -> Self {
+        for name in self.palette.iter_mut().chain([&mut self.default_layer]) {
+            if let Some(record) = f(name) {
+                *name = record;
+            }
+        }
+        self
     }
 
     /// Texels of every grid.
@@ -301,7 +321,10 @@ fn unpack10(w: u32) -> [f32; 3] {
 }
 
 fn srgb_u8_to_linear(v: u8) -> f32 {
-    let c = f32::from(v) / 255.0;
+    srgb_to_linear(f32::from(v) / 255.0)
+}
+
+fn srgb_to_linear(c: f32) -> f32 {
     if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
 }
 
@@ -455,18 +478,19 @@ impl LayerField {
     }
 
     /// The macro pyramids from each layer's mean albedo in `table` (linear); returns the palette entries the
-    /// table doesn't know (drawn neutral grey).
+    /// table doesn't know (drawn in their colour of [`GuideLayers::colors`], else neutral grey).
     pub fn with_means(&mut self, table: &LayerTable) -> Vec<String> {
         let by_id: std::collections::HashMap<LayerId, [f32; 3]> = table.layers.iter().map(|l| (l.id, l.mean_albedo)).collect();
+        let own = |name: &str| self.layers.colors.get(name).map_or(UNKNOWN_ALBEDO, |c| c.map(srgb_to_linear));
         let mut missing = Vec::new();
         let mut means: Vec<[f32; 3]> = Vec::with_capacity(self.ids.len());
         for (id, rec) in self.ids.iter().zip(&self.layers.palette) {
             means.push(by_id.get(id).copied().unwrap_or_else(|| {
                 missing.push(rec.clone());
-                UNKNOWN_ALBEDO
+                own(rec)
             }));
         }
-        let fill = by_id.get(&layer_id(&self.layers.default_layer)).copied().unwrap_or(UNKNOWN_ALBEDO);
+        let fill = by_id.get(&layer_id(&self.layers.default_layer)).copied().unwrap_or_else(|| own(&self.layers.default_layer));
         let mean = |t: u16| if t == NO_LAYER { fill } else { means[usize::from(t)] };
         let global = Pyramid::new(&self.layers.global, &mean);
         let mut stamps: Vec<Option<Pyramid>> = (0..self.stamps.len()).map(|_| None).collect();

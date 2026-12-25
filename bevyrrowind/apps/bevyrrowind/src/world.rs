@@ -103,7 +103,9 @@ pub(crate) fn view(install: &MorrowindInstall, dir: &str, mut flags: crate::View
     let forced = flags.weather.clone();
     let mut options = flags.exterior_options(install, &content.db, format!("Bevyrrowind - world {dir}"), start)?;
     lay_guide_under(&mut options, path, tiles.guide(), (&content.db, &vfs), forced.as_ref())?;
-    let base = with_exterior_layers(tiles, &options.store, &options.manifest, &mw_world::ids::exterior(), dir)?;
+    let named = sf_vfs::VfsPath::new(mw_worldgen::ground_materials::PATH).ok().and_then(|p| vfs.read(&p).ok()).unwrap_or_default();
+    let named = String::from_utf8(named).map_err(|e| format!("{}: {e}", mw_worldgen::ground_materials::PATH))?;
+    let base = with_exterior_layers(tiles, &options.store, &options.manifest, &mw_world::ids::exterior(), dir, &named)?;
     // The shown world starts at the console's `worldgen.sharp` default (0 = sharp operators off, owner 2026-11-22);
     // `base` keeps the full sharp profile, so the live rebuild reaches `worldgen.sharp 1` / `2` as before.
     let tiles = Arc::new(base.with_params(shown));
@@ -261,6 +263,7 @@ fn with_exterior_layers(
     manifest: &Manifest,
     ext: &sf_world::WorldspaceId,
     dir: &str,
+    named: &str,
 ) -> Result<Arc<GuideTiles>, String> {
     let baked = Arc::new(sf_terrain::bake::BakedTerrain::new(store.clone(), manifest, ext.clone()));
     let table = match baked.layer_table() {
@@ -275,12 +278,22 @@ fn with_exterior_layers(
         }
     };
     let arrays: sf_worldgen::tiles::LayerArraysFn = Arc::new(move |size, cap| baked.layers_capped(size, cap));
-    let (t, missing) = tiles.with_params(*tiles.params()).with_layer_arrays(&table, arrays).map_err(|e| format!("world:{dir}: {e}"))?;
+    // A world's own ground (`worldgen-ground.md`) names materials; the game says which of its layers stands for each.
+    let world = sf_worldgen::world::scatter::name(Path::new(dir)).ok().flatten().unwrap_or_default();
+    let names = mw_worldgen::ground_materials::parse(named).unwrap_or_else(|e| {
+        eprintln!("warning: world:{dir}: {e}; its ground keeps plain colours");
+        Default::default()
+    });
+    let tiles = tiles
+        .with_params(*tiles.params())
+        .with_layer_names(&|material| names.layer(&world, material, &table))
+        .map_err(|e| format!("world:{dir}: {e}"))?;
+    let (t, missing) = tiles.with_layer_arrays(&table, arrays).map_err(|e| format!("world:{dir}: {e}"))?;
     match t.layers() {
         Some(l) => {
             let g = &l.layers().global;
             println!(
-                "worldgen layers: {} palette layers ({} not in the bake: grey), global {}x{} @ {:.2} m, {} stamp grids, \
+                "worldgen layers: {} palette layers ({} not in the bake: plain colour), global {}x{} @ {:.2} m, {} stamp grids, \
                  layer table {} layers; GPU field {:.1} MiB",
                 l.ids().len(),
                 missing.len(),
@@ -295,7 +308,7 @@ fn with_exterior_layers(
                 eprintln!("warning: world:{dir}: layers not in the bake's table: {missing:?}");
             }
         }
-        None => println!("worldgen layers: none in {dir} (run `bevyrrowind worldgen-layers --guide {dir}`); fallback look"),
+        None => println!("worldgen layers: none in {dir} (a made-up world: `scrib-worldgen world-ground {dir}`; else `bevyrrowind worldgen-layers --guide {dir}`); fallback look"),
     }
     Ok(Arc::new(t))
 }
