@@ -400,3 +400,19 @@ fn a_stack_is_noted_as_it_was_before_the_tick_first() {
     assert_eq!(noted.len(), 4, "a pick and a leave each, on the first tick alone");
     assert!(directives.iter().all(|s| s.len() == 1));
 }
+
+/// The hour was set back in a storm: a stack that is ahead of the clock waits for its minute and gets its first pick then.
+#[test]
+fn a_stack_ahead_of_the_clock_is_asked_when_its_minute_comes() {
+    let mut app = app(t(12, 0), true, Vec::new());
+    tick(&mut app, t(12, 0), 0.8);
+    let late = ActorKey(0x99);
+    app.world_mut().resource_mut::<Bodies>().0.insert(late, ext(0.0));
+    app.world_mut().resource_mut::<AiDirectives>().insert(record_stack(late, t(12, 5)));
+    tick(&mut app, t(12, 1), 0.8);
+    let first = walks(&app);
+    tick(&mut app, t(12, 4), 0.8);
+    assert_eq!((shape(&app, late), app.world().resource::<AiAmbientEdges>().waiting()), (vec![REC], 1));
+    tick(&mut app, t(12, 5), 0.8);
+    assert_eq!((shape(&app, late), walks(&app)), (PAIR.to_vec(), first));
+}

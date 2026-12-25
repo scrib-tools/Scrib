@@ -34,6 +34,7 @@ mod clock;
 mod curve;
 pub mod exposure;
 pub mod fill;
+pub mod glare;
 pub mod lamp_cache;
 pub mod lamp_sight;
 pub mod local_shadows;

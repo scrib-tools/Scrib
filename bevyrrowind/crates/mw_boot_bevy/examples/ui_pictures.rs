@@ -551,7 +551,7 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     };
     if themes.is_empty() {
-        themes = vec!["morrowind".into(), "quiet".into()];
+        themes = vec!["golden".into(), "quiet".into(), "morrowind".into()];
     }
     let work: Vec<_> = themes.iter().flat_map(|t| cases().map(move |c| (t, c))).filter(|(_, c)| screen.as_ref().is_none_or(|s| c.name.contains(s.as_str()))).collect();
     if let Some(part) = part {

@@ -1,0 +1,28 @@
+//! The ready-made human, Bevy-free (`docs/specs/parametric-human.md`): one mesh with body, head and hands ([`HumanModel`]), a list of
+//! named shapes that move its vertices and joints, and the plain sum that turns weights by name into one person ([`evaluate`]).
+//!
+//! Nothing here knows where a model comes from. The model's own space is the framework's: metres, Y up, facing +Z, the person's left
+//! at +X, feet on the ground.
+
+mod deltas;
+mod evaluate;
+mod file;
+pub mod measures;
+mod model;
+mod rig;
+pub mod sample;
+
+#[cfg(test)]
+mod rig_tests;
+#[cfg(test)]
+mod tests;
+
+pub use deltas::Deltas;
+pub use evaluate::{EvaluatedHuman, evaluate};
+pub use file::{FileError, MAGIC, VERSION};
+pub use model::{Corner, HumanModel, Joint, Mix, ModelError, Shape, ShapeKind, Surface, Twist, TwistRig, VertexGroup};
+pub use rig::{HumanRig, JointMap, RigError, rig};
+
+/// A person: weights of shapes and mixes by name. The type a character's recipe already carries, so a save survives a new model.
+/// A name that comes twice counts once, with its last weight ([`ShapeWeights::get`](sf_character::ShapeWeights::get)).
+pub use sf_character::ShapeWeights as HumanShape;

@@ -424,6 +424,8 @@ pub struct WanderDriver {
     runner: PlanRunner,
     choosing: bool,
     fallback_walk: Option<FallbackWalk>,
+    /// Steps of `runner` that looked at its plan ([`WanderDriver::planner_steps`]).
+    planner_steps: u64,
 }
 
 impl WanderDriver {
@@ -470,6 +472,7 @@ impl WanderDriver {
             runner: PlanRunner::new(),
             choosing: true,
             fallback_walk: None,
+            planner_steps: 0,
         }
     }
 
@@ -517,6 +520,11 @@ impl WanderDriver {
     /// Requested turns ([`Self::face`]) that reached their target so far.
     pub fn face_count(&self) -> u32 {
         self.faces
+    }
+
+    /// Full steps of its plan so far. Standing out an idle takes none ([`Self::step_rest`]).
+    pub fn planner_steps(&self) -> u64 {
+        self.planner_steps
     }
 
     /// Turns in place toward `target` (within `tolerance_rad`; `0` uses
@@ -703,6 +711,20 @@ impl WanderDriver {
         self.choosing = false;
     }
 
+    /// [`Self::step_htn`] for somebody who stands out an idle at `pos`, when only the idle's clock moves this tick
+    /// ([`PlanRunner::step_rest`], traced by [`PlanRunner::trace_rest`]): the same output and the same driver after it. `None`, and nothing done, when the full step
+    /// is due: it chooses, walks, turns, turns back to its post's yaw, or the idle ends.
+    pub fn step_rest(&mut self, worldspace: &WorldspaceId, pos: WorldPos, yaw: f32, dt: f32, cfg: &ExecConfig) -> Option<ExecOutput> {
+        if self.choosing || self.fallback_walk.is_some() || self.turn_back(pos, yaw, cfg).is_some() {
+            return None;
+        }
+        let out = self.runner.step_rest(self.vocab.root, &self.state, &self.vocab.library, dt)?;
+        if self.worldspace != *worldspace {
+            self.worldspace = worldspace.clone();
+        }
+        Some(out)
+    }
+
     /// Steps the wander driver in HTN + `sf_nav` mode (`NavCorridor` executes `MoveTo`).
     pub fn step_htn(
         &mut self,
@@ -734,6 +756,7 @@ impl WanderDriver {
             ctx.clone()
         };
 
+        self.planner_steps += 1;
         let mut out = self.runner.step_htn(
             self.vocab.root,
             &self.state,
@@ -913,6 +936,9 @@ impl WanderDriver {
                 };
             }
 
+            if let Some(rest) = self.runner.step_rest(self.vocab.root, &self.state, &self.vocab.library, dt) {
+                return Self::standing(rest.idle_variant, rest.facing);
+            }
             let ctx = ExecContext {
                 location: Location::new(self.worldspace.clone(), pos),
                 yaw,
@@ -920,6 +946,7 @@ impl WanderDriver {
                 nav: NavMoveState::Idle,
                 decide: true,
             };
+            self.planner_steps += 1;
             let exec_out = self.runner.step_htn(
                 self.vocab.root,
                 &self.state,

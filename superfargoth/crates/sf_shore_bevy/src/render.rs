@@ -43,7 +43,7 @@ use sf_shore::{
     swell_from_sea,
 };
 use sf_terrain_bevy::{GroundWindow, GroundWindowFrame, TerrainHeightWindows, TerrainHeightsGpu};
-use sf_render_order_bevy::{LightItem, light_pairs, view_ambient};
+use sf_render_order_bevy::{LightItem, SkyIrradiance, light_pairs, view_ambient};
 use sf_water_bevy::foam_swash::{FoamLookHandles, WaterFoamLook, ensure_look_images};
 use sf_water_bevy::{LocalSwell, OceanSpectrum, WaterLocalSwell};
 use sf_tunables_bevy::{Tunables, TunablesAppExt};
@@ -829,6 +829,9 @@ fn despawn_runtime(commands: &mut Commands, old: &ShoreRuntime) {
     commands.remove_resource::<ShoreRuntime>();
 }
 
+/// The open sea [`drive_shore`] reads: the water's clock and origin, the spectrum, how the square's swell joins it.
+type SeaParams<'w> = (Option<Res<'w, sf_water_bevy::WaterFrame>>, Option<Res<'w, OceanSpectrum>>, Option<Res<'w, sf_water_bevy::sea_join::SeaJoinSettings>>);
+
 /// `drive_shore`'s foam look images and the solver's progress (one tuple: Bevy's system parameter limit).
 type LookParams<'w> = (Option<ResMut<'w, sf_water_bevy::WaterImages>>, Option<ResMut<'w, Assets<Image>>>, Option<Res<'w, ShoreProgress>>);
 
@@ -852,8 +855,9 @@ pub(crate) fn drive_shore(
     mut out: ResMut<ShoreFrameOut>,
     ground_window: Option<ResMut<GroundWindow>>,
     (mut water_images, mut image_assets, progress): LookParams<'_>,
-    (water_frame, ocean): (Option<Res<sf_water_bevy::WaterFrame>>, Option<Res<OceanSpectrum>>),
+    (water_frame, ocean, join): SeaParams<'_>,
 ) {
+    let even = join.is_some_and(|j| j.even);
     let water_time = water_frame.as_deref().map_or(0.0, |f| f.time);
     // S5: the camera's render-space position plus the floating origin is the world position every frame uses.
     let origin_w = origin_offset(water_frame.as_deref());
@@ -1014,6 +1018,7 @@ pub(crate) fn drive_shore(
                     wave: pack.wave,
                     amp: pack.amp,
                     heading: pack.heading,
+                    even,
                 },
                 dt,
             });
@@ -1251,6 +1256,7 @@ pub(crate) fn drive_shore(
                 wave: pack.wave,
                 amp: pack.amp,
                 heading: pack.heading,
+                even,
             },
             dt,
         });
@@ -1385,14 +1391,14 @@ const SPRAY_LUX: f32 = 10_000.0; // tunables: const (unit: Swash counts light in
 /// The spray's per-frame inputs from the main world (`SprayInputs` of `Spray.ts:29-36`): the first active camera's
 /// eye and forward in the shore's local frame, the wind tunables in that frame, the light in 10 klx, and the bursts
 /// queued on [`ShoreSpray`]. Runs after [`drive_shore`]; no camera, no spray frame.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)] // system parameters
 fn drive_spray(
     runtime: Option<Res<ShoreRuntime>>,
     mut spray: ResMut<ShoreSpray>,
     mut clock: ResMut<ShoreSprayClock>,
     cameras: Query<(&GlobalTransform, &Camera, Option<&AmbientLight>), sf_view_bevy::GameView>,
     lights: Query<LightItem>,
-    (ambient, medium): (Option<Res<GlobalAmbientLight>>, Option<Res<sf_water_bevy::WaterMediumSettings>>),
+    (ambient, sky, medium): (Option<Res<GlobalAmbientLight>>, Option<Res<SkyIrradiance>>, Option<Res<sf_water_bevy::WaterMediumSettings>>),
     light_override: Option<Res<ShoreSprayLight>>,
     mut tunables: ResMut<Tunables>,
     time: Res<Time>,
@@ -1435,7 +1441,8 @@ fn drive_spray(
         SprayLightOut { sun: local_from_world_dir(l.sun).normalize_or_zero(), illuminance: l.illuminance, ambient: l.ambient, ground: l.ground }
     } else {
         let sky_fill = medium.map_or_else(|| sf_water_bevy::WaterMediumSettings::default().sky_fill, |m| m.sky_fill);
-        let light = spray_light(&light_pairs(lights.iter()), view_ambient(own_ambient, ambient.as_deref()), sky_fill);
+        let (ambient, sky_fill) = SkyIrradiance::or_share(sky.as_deref(), view_ambient(own_ambient, ambient.as_deref()), sky_fill);
+        let light = spray_light(&light_pairs(lights.iter()), ambient, sky_fill);
         SprayLightOut { sun: local_from_world_dir(light.sun).normalize_or_zero(), ..light }
     };
     let dt = time.delta_secs();

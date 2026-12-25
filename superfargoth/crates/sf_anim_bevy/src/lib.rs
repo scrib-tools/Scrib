@@ -32,6 +32,7 @@
 
 pub mod lod;
 pub mod pose_override;
+pub mod proportions;
 #[cfg(test)]
 mod tests;
 pub mod tint;
@@ -58,6 +59,7 @@ use sf_diag_bevy::DiagCounters;
 
 pub use lod::{AnimBudget, AnimLod, AnimLodSettings, AnimTier};
 pub use pose_override::{JointOverride, PoseOverride};
+pub use proportions::BodyProportions;
 pub use sf_anim_graph::asset::{FOOT_TUNABLES, FootTuning};
 pub use sf_anim_graph::body::{BODY_TUNABLES, BodyTuning};
 pub use sf_anim_graph::join::{JOIN_TUNABLES, JoinTuning};
@@ -112,7 +114,12 @@ impl Plugin for SfAnimPlugin {
             .add_systems(PostUpdate, evaluate.in_set(AnimSystems::Evaluate))
             .add_systems(
                 PostUpdate,
-                (pose_override::apply_overrides.before(write_bones), write_bones, apply_root_and_events).in_set(AnimSystems::Apply),
+                (
+                    (pose_override::apply_overrides, proportions::apply_proportions).chain().before(write_bones),
+                    write_bones,
+                    apply_root_and_events,
+                )
+                    .in_set(AnimSystems::Apply),
             );
         // Drawn only when the app added Bevy's gizmo plugin (headless apps and
         // tests run without it).
