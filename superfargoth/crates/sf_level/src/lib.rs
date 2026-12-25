@@ -1021,3 +1021,6 @@ impl Shape {
         }
     }
 }
+
+#[cfg(test)]
+mod tests_damage;

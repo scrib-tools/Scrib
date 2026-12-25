@@ -254,6 +254,7 @@ sf_controller_bevy = { path = "superfargoth/crates/sf_controller_bevy", version 
 sf_coords = { path = "superfargoth/crates/sf_coords", version = "0.1.0" }
 sf_crime = { path = "superfargoth/crates/sf_crime", version = "0.1.0" }
 sf_crime_bevy = { path = "superfargoth/crates/sf_crime_bevy", version = "0.1.0" }
+sf_damage = { path = "superfargoth/crates/sf_damage", version = "0.1.0" }
 sf_death_bevy = { path = "superfargoth/crates/sf_death_bevy", version = "0.1.0" }
 sf_interaction = { path = "superfargoth/crates/sf_interaction", version = "0.1.0" }
 sf_interaction_bevy = { path = "superfargoth/crates/sf_interaction_bevy", version = "0.1.0", features = ["physics"] }
@@ -268,6 +269,7 @@ sf_fx = { path = "superfargoth/crates/sf_fx", version = "0.1.0" }
 sf_fx_bevy = { path = "superfargoth/crates/sf_fx_bevy", version = "0.1.0" }
 sf_gi = { path = "superfargoth/crates/sf_gi", version = "0.1.0" }
 sf_gi_bevy = { path = "superfargoth/crates/sf_gi_bevy", version = "0.1.0" }
+sf_gltf = { path = "superfargoth/crates/sf_gltf", version = "0.1.0" }
 sf_groundcover = { path = "superfargoth/crates/sf_groundcover", version = "0.1.0" }
 sf_groundcover_bevy = { path = "superfargoth/crates/sf_groundcover_bevy", version = "0.1.0" }
 sf_heat = { path = "superfargoth/crates/sf_heat", version = "0.1.0" }

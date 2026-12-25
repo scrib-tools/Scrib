@@ -181,3 +181,6 @@ mod rig_tests;
 mod tests;
 #[cfg(test)]
 mod tint_tests;
+
+#[cfg(all(test, feature = "gltf", feature = "bvh"))]
+mod tests_damage;
