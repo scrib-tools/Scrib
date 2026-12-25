@@ -168,6 +168,36 @@ fn a_gait_clip_can_follow_each_of_the_players_speeds() {
     }
 }
 
+/// The new gait loops play behind their switch alone: every walk and run that holds them starts on Morrowind's clips, leaves
+/// those only while the switch is on, and goes back when it is off or the body is locked on. Without the loops' files the
+/// new state drops and nothing is left of it.
+#[test]
+fn the_new_gait_loops_play_only_behind_their_switch() {
+    let a = names::asset(Template::Humanoid);
+    let param = a.params.iter().find(|q| q.name == "new_loops").unwrap();
+    assert_eq!((&param.kind, param.switch.as_deref()), (&ParamKind::Bool(false), Some("anim.gait.new_loops")));
+    let NodeSpec::BlendSpace1D { samples: new, .. } = &a.nodes["gait.new"] else { panic!("a gait blend") };
+    assert_eq!(new.iter().map(|s| s.at).collect::<Vec<_>>(), names::gait_lanes().iter().map(|l| l.1).collect::<Vec<_>>());
+    for s in new {
+        assert!(matches!(a.clips[&s.clip].fallback, Some(sf_anim_graph::asset::ClipFallback::Drop)) && a.clips[&s.clip].optional, "{}", s.clip);
+    }
+    for (set, own) in [
+        ("walk.none.set", "walk.none.directional"),
+        ("walk.spell.lower.set", "walk.spell.lower.directional"),
+        ("run.none.set", "run.none.directional"),
+        ("run.spell.lower.set", "run.spell.lower.directional"),
+    ] {
+        let NodeSpec::StateMachine { states, transitions, .. } = &a.nodes[set] else { panic!("{set}: a state machine") };
+        assert_eq!(states.iter().map(|s| s.node.as_str()).collect::<Vec<_>>(), [own, "gait.new"], "{set}");
+        let goes = |from: &str, on: f32, strafing: f32| {
+            let values = [("new_loops", on), (p::STRAFING, strafing)].into();
+            transitions.iter().any(|t| t.from == from && t.when.iter().all(|c| holds(c, &values)))
+        };
+        assert_eq!([goes("own", 0.0, 0.0), goes("own", 0.0, 1.0), goes("own", 1.0, 0.0), goes("own", 1.0, 1.0)], [false, false, true, false], "{set}");
+        assert_eq!([goes("new", 1.0, 0.0), goes("new", 0.0, 0.0), goes("new", 1.0, 1.0)], [false, true, true], "{set}");
+    }
+}
+
 /// Every shipped graph's short notation writes out, and every node it names exists.
 #[test]
 fn the_shipped_graphs_write_out() {

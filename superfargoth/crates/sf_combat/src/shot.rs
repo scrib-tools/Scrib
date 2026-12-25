@@ -24,13 +24,16 @@ pub struct ShotPower {
     pub skill: f32,
     /// The weapon's traits, bits the host's rules define (what it is made of).
     pub traits: u32,
+    /// How well its shooter aimed as it left, in the host rules' own measure; `None`: they do not ask.
+    #[serde(default)]
+    pub accuracy: Option<f32>,
 }
 
 impl ShotPower {
     /// This damage and nothing else to tell.
     #[must_use]
     pub const fn new(damage: f32) -> Self {
-        Self { damage, poise: 1.0, skill: 1.0, traits: 0 }
+        Self { damage, poise: 1.0, skill: 1.0, traits: 0, accuracy: None }
     }
 }
 

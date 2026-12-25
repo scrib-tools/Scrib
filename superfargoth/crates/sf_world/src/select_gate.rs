@@ -30,6 +30,7 @@ pub const TUNABLES: &[&dyn AnyDef] =
         &crate::scheduler::STREAM_SELECT_TURN_DEG,
         &crate::scheduler::STREAM_SCENE_LOAD_MS,
         &crate::scheduler::STREAM_PENDING_SPAWNS,
+        &crate::scheduler::STREAM_BURST_FAR,
         &crate::scheduler::STREAM_ARRIVALS_PACED,
         &crate::scheduler::STREAM_ARRIVALS_MIB,
         &crate::scheduler::STREAM_REVEAL_SPREAD,

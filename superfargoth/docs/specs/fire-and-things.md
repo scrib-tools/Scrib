@@ -1,6 +1,6 @@
 # Fire and things: usable objects in the world that reacts
 
-Status 2026-12-25: research and design done, **no code yet**. Joins two built systems: the world that reacts
+Status 2026-12-25: slices 1 and 2 written (`sf_burning_things_bevy`), off in the game; scene `level-fire-things`. Joins two built systems: the world that reacts
 ([magic.md](magic.md) "The world reacts", `sf_reactions_bevy`) and used objects ([interaction.md](interaction.md),
 `sf_interaction_bevy`). Replaces the fire step of [interaction-world-rules.md](interaction-world-rules.md) (IN17c, IN39):
 its budgets and wind stay the target, its second set of burning states does not.
@@ -49,10 +49,9 @@ A new thin crate, `sf_burning_things_bevy`, depends on both systems, so neither 
    Never write `lit` this way: `Lights` owns it.
 3. **`harms`**, a new field of `sf.effects.state`: `Some((amount: 2.0, every_s: 1.0, kind: "fire"))` becomes `PropDamage`. The
    def's `destructible` decides when it breaks. An object without one only burns out, as today.
-4. **`lamp`**, a new field of `sf.effects.state`: `Some(true)` lights the object's lamp when the state starts and puts it out when it
-   ends. By hand it goes the other way: `LightChanged` starts or ends that state, which needs `give` and `take` on `WorldRules`. A change
-   must not come back as an echo: act only when lamp and state differ. `light::set_lit` is `pub(crate)`: add a message
-   for it. `LightRest` is for loads and tells nobody.
+4. **`lamp`**, a new field of `sf.effects.state`: tags. What is one of them has that state for as long as its lamp is lit. The one that
+   changed leads, the other follows (`SetLight`, `Told`), so there is no echo; after "start over" and when switched on, the lamp leads.
+   Switched off, a lamp is only a lamp. (It was planned as `Some(true)`: then nothing says which state a lamp lit by hand gets.)
 5. **`spills`**, a new field of `sf.effects.state`: `Some((tags: ["element.fire"], reach_m: 1.0))`: when the object is `Destroyed` while
    the state runs, that is a `Stimulus` where it stood. This is the lit lamp thrown at a crate.
 6. **`meets`**, a new field of `sf.interact.outcome`, carried in `HostEffects`: tags that arrive at the used object. A verb "Light" on a

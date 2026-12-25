@@ -11,6 +11,8 @@
 //! The owner calls [`ArrivalGate::next_frame`] once a frame. With no budget (the default, or behind a loading
 //! screen) nothing waits. First come, first served; a load dropped while it waits leaves the line.
 
+// spec: superfargoth/docs/specs/arrival-gate.md
+
 use std::collections::{HashSet, VecDeque};
 use std::future::Future;
 use std::pin::Pin;

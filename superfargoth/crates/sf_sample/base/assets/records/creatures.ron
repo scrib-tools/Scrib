@@ -6,6 +6,7 @@
 // `throws`, if there: which item of items.ron it throws and how many it has; its sheet then needs a hit of `source: Shot`, as
 // combat/fling.ron. What misses lies in the world, where the player can pick it up.
 // `search`, if there: dead, it can be searched, as a container can (containers.ron).
+// `deed`, if there: what killing it is to people who see it, an `sf.ai.fact_kind` of deeds.ron.
 // `senses`: it notices the player and attacks. Its numbers multiply how everyone here sees (`ai.*` in tunables.ron; names:
 // `PerceptionProfile` in superfargoth/crates/sf_ai/src/profile.rs), `()` is just that. Its moveset needs a table in tactics/.
 [
@@ -18,6 +19,10 @@
     height: 2.0, radius: 0.4, material: Blue, fight: (moveset: "brute", health: 60.0, stamina: 100.0, attack: 12.0, poise: 25.0),
     senses: Some((sight_range: 1.0, sight_gain: 1.0, decay: 3.0)),
     search: Some((name: "body-brute", interact: "sample/search", loot: "sample/brute")),
+  )),
+  // Somebody's goat: it does nothing, and one hit kills it.
+  define(kind: "sample.creature", id: "sample/goat", value: (
+    height: 1.3, radius: 0.35, material: Yellow, fight: (moveset: "post", health: 5.0, stamina: 100.0, attack: 0.0), deed: Some("sample/goat_killed"),
   )),
   define(kind: "sample.creature", id: "sample/flinger", value: (
     height: 1.5, radius: 0.35, material: Green,
