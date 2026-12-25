@@ -9135,6 +9135,9 @@ dependencies = [
  "sf_save_bevy",
  "sf_tunables",
  "sf_tunables_bevy",
+ "sf_ui",
+ "sf_ui_bevy",
+ "sf_ui_screens",
  "tempfile",
  "workspace-hack",
 ]
