@@ -374,6 +374,7 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     }
     held::add(app, &setup.level);
     sf_level_bevy::points::add(app, &setup.level);
+    sf_level_bevy::view::add(app, &setup.level);
     link_names::add(app, &setup.level);
     known::add(app, &setup.level);
     sparring_drinks::add(app, &setup.level);

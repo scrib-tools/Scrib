@@ -11,7 +11,7 @@
 //! - **Tick** (`FixedUpdate`, between `GreetSystems::Decide` and `Apply`): the queue's gates,
 //!   dedupe, cap and budget ([`BarkQueue::run`]) over the compiled Voice rules (`MwFacts` on the
 //!   host's view), `DialogueTick` one per fixed tick, the `barks.*` tunables live.
-//! - **Out.** Per line, as `say` does: the subtitle as a toast (the INFO text, macros expanded),
+//! - **Out.** Per line, as `say` does: the subtitle ([`Subtitles`]; the INFO text, macros expanded),
 //!   the INFO's result script run as the speaker, then [`BarkLine`] for the presenter, which
 //!   plays the voice and reports its end ([`BarkPresenter`]; without one, or for an INFO with no
 //!   sound, the line ends at once). Cut lines go out as [`BarkCut`]. A greeting counts as said
@@ -42,8 +42,8 @@ use sf_rpg::rules::{
     secs_to_ticks,
 };
 use sf_rpg::{ActorKey, ConversationCtx, PlayerId};
+use sf_ui_bevy::Subtitles;
 use sf_ui_screens::talk_host::{MemorySettings, bind_memory};
-use sf_ui_bevy::Toasts;
 
 use super::{DEFAULT_TICK_HZ, DialogueSheets, Rpg, View, key};
 
@@ -265,7 +265,7 @@ pub(super) fn run_barks(
     sheets: DialogueSheets,
     mut out: MessageWriter<BarkLine>,
     mut cut: MessageWriter<BarkCut>,
-    mut toasts: Option<ResMut<Toasts>>,
+    mut subtitles: Option<ResMut<Subtitles>>,
 ) {
     state.tick.0 += 1;
     let now = *state.tick;
@@ -305,9 +305,9 @@ pub(super) fn run_barks(
     for line in tick.lines {
         let (subtitle, sound) = rpg.bark_said(&line, &sheets).unwrap_or_default();
         if !subtitle.is_empty()
-            && let Some(toasts) = toasts.as_deref_mut()
+            && let Some(subtitles) = subtitles.as_deref_mut()
         {
-            toasts.push(subtitle);
+            subtitles.push(subtitle);
         }
         if sound && presenter.is_some() {
             voiced.push(line.speaker);

@@ -25,15 +25,12 @@ Any of it. Not tested either: a real save and load between hit and death; real t
 The player, when hit, shows no arrow: in first person one in the head would hang before the eye.
 
 ## Next
-**2026-12-25, 09:30 (Bangkok):** holds `main` 238dcb31e (batch 18) and, since f4667f469, `claude/after-hosts` b2bb7617f (its worldspace is what a shot is drawn in): `hosts` goes into `main` first, or with this.
-Its one conflict (`level.rs`) is cleared: `prop_id` and what rides a loose thing live in `sf_level_bevy/src/place.rs`.
-Green, on Linux: `sf_sample` 133 (2 ignored), `sf_level_bevy` 8, the shot tests of `mw_rpg_bevy` 90, `level::archer*` of `mw_exterior_bevy` 12 (1 needs an install); clippy on `sf_shots_bevy`, `sf_sample`, `mw_rpg_bevy`; censuses,
-catalog, wiki refs, `cargo hakari`. Not run: clippy on `sf_level_bevy` and `mw_exterior_bevy` after the merge, the rest of `mw_exterior_bevy`, `cargo deny`, CI.
-**Merge again** once the pass is in `main` (from 16:00, no new slice). Trial against `claude/ui` a04fe9170: 14 files: `Cargo.lock`, `mw_exterior_bevy` `pause_menu.rs`, `mw_player_bevy` `Cargo.toml`, `mw_rpg_bevy` `dialogue/barks.rs`,
-`docs/ledger` `combat-feel.md` `ui.md`, wiki `audio.md` `ui-and-menus.md`, `sf_audio` and `sf_combat` `lib.rs`, `sf_level_bevy` `Cargo.toml` `lib.rs`, `sf_ui` `registry.rs`, `tunables-baseline.json`. Nine of them come from `hosts`.
+**2026-12-25, 10:15 (Bangkok):** holds `main` 238dcb31e (batch 18) and `claude/after-hosts` d72684023, and with it the interface pass (`claude/ui` 53395c495). Four conflicts, all both sides kept: `sf_audio` and `sf_combat` `lib.rs`, ledger `combat-feel.md`, wiki `audio.md`.
+`cargo check` with tests is clean for `sf_sample`, `mw_player_bevy`, `mw_rpg_bevy`, `mw_audio_bevy`; tests were still running when this was written.
+**At 16:00** (`AFTER-V1.md` 3): into `claude/after`, after `water-host` and `sample-world`; no new slice then.
 1. **The shot host is done**, all five steps. `cargo run -p sf_sample fling`: a creature throws at you; what misses lies there, E picks it up. All files (`combat/`, `tactics/`, `levels/fling.ron`, its records); `src/shots.rs` is the sample's answer to the engine.
    Nobody has seen it. Not tested there: bounces, a hit on something that moves, shots in bodies, the cap. About half its throws miss at 8 m (`skill: 0.3`). Thrown into a void, a thing rests at the kill height.
-   **Then row `hit-host`** (`NEXT.md`), here: it needs `blow_sounds.rs` and `sf_combat_bevy/src/sounds.rs`, which come only with `claude/ui`. Before that merge: point 2 below.
+   **Next: row `hit-host`**, here; nothing of it is built. What it needs is in now. The cut, read from the code: `hit-host-draft.md` beside this file.
    A value saved under an old name `mw.combat.ranged.*` is refused, there is no "renamed from" (from the spec, not tried).
 2. A noise nobody can place makes nobody walk to it: `Distraction` (`ai.md` "Perception") is filled and never read by `react` (`mw_walkers_bevy/src/reaction.rs`), for thrown cups as for arrows. Build that first, off in the game.
    Then flights that make noise: loudness by surface as a field of `sf.combat.projectile`, module beside `sf_ai_bevy/src/hearing.rs`; the release names its shooter, a wall hit has no source.

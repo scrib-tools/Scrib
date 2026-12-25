@@ -356,7 +356,8 @@ pub fn read_tunables(
     thud: Option<ResMut<sf_combat_bevy::ThudFeel>>,
     (npc, difficulty): (Option<ResMut<sf_combat_bevy::npc::NpcTuning>>, Option<ResMut<sf_combat_bevy::settings::CombatDifficulty>>),
     (data, lock): (Option<ResMut<CombatData>>, Option<ResMut<sf_combat_bevy::LockConfig>>),
-    flinch: Option<ResMut<sf_combat_bevy::FlinchFeel>>,
+    (flinch, sounds): (Option<ResMut<sf_combat_bevy::FlinchFeel>>, Option<ResMut<sf_combat_bevy::BlowSounds>>),
+    bars: Option<ResMut<sf_combat_bevy::EnemyBarsTuning>>,
     mut seen: Local<Option<u64>>,
 ) {
     let Some(tunables) = tunables else { return };
@@ -393,10 +394,20 @@ pub fn read_tunables(
     if let Some(mut flinch) = flinch {
         flinch.set_if_neq(sf_combat_bevy::FlinchFeel(sf_combat::FlinchTuning::from_values(switch(&sf_combat::flinch::ENABLED), read)));
     }
+    if let Some(mut sounds) = sounds {
+        sounds.set_if_neq(sf_combat_bevy::BlowSounds(sf_combat::sounds::SoundTuning::from_values(switch, read)));
+    }
+    if let Some(mut bars) = bars {
+        bars.set_if_neq(sf_combat_bevy::EnemyBarsTuning::from_values(switch, read));
+    }
     if let Some(mut difficulty) = difficulty {
         let on = switch(&sf_combat::difficulty::EARLY_BUFFER);
         if difficulty.early_buffer != on {
             difficulty.early_buffer = on;
+        }
+        let assist = sf_combat::difficulty::AssistTuning::from_values(read);
+        if difficulty.assist != assist {
+            difficulty.assist = assist;
         }
     }
     if let Some(mut lock) = lock {
@@ -725,6 +736,14 @@ pub fn load_class_tactics(app: &mut App, classes: &[ArmedClass], files: &crate::
     }
 }
 
+/// The difficulty steps of `text` ([`crate::PlayerFiles::difficulty`]) into what the options and the fight read.
+pub fn load_difficulty(app: &mut App, text: &str) {
+    match sf_combat::difficulty::DifficultyTable::from_ron(text) {
+        Ok(table) => app.world_mut().get_resource_or_init::<sf_combat_bevy::settings::CombatDifficulty>().table = table,
+        Err(e) => warn!("combat: {}: {e}; the framework's steps are used", sf_combat::difficulty::BUILTIN_PATH),
+    }
+}
+
 /// The combat plugin, data and the player's glue systems. Called from [`crate::add`].
 pub fn add(app: &mut App, sheet: Option<CompiledSheet>, clips: &PlayerClips) {
     if !app.is_plugin_added::<SfCombatPlugin<ModernRules>>() {
@@ -753,7 +772,9 @@ pub fn add(app: &mut App, sheet: Option<CompiledSheet>, clips: &PlayerClips) {
     if !app.is_plugin_added::<sf_combat_bevy::EnemyBarsPlugin>() {
         app.add_plugins(sf_combat_bevy::EnemyBarsPlugin);
     }
-    // Difficulty and assists from the options screen (C28c).
+    // Difficulty and assists from the options screen (C28c): the steps are the game's file (a mod's layer wins), there before the
+    // plugin makes the options rows of them.
+    load_difficulty(app, &clips.files.difficulty);
     if !app.is_plugin_added::<sf_combat_bevy::settings::CombatSettingsPlugin>() {
         app.add_plugins(sf_combat_bevy::settings::CombatSettingsPlugin);
     }

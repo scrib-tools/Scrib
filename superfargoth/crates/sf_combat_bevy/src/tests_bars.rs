@@ -11,7 +11,7 @@ use sf_combat::{Dealt, Defense, Fighter, GuardResult, HurtShape, Offense, PoiseS
 use sf_controller::{Locomotion, MoverParams};
 use sf_coords::WorldPos;
 
-use crate::bars::{BossBar, CombatHudSettings, EnemyBars, EnemyBarsPlugin, TargetBar};
+use crate::bars::{BossBar, CombatHudSettings, EnemyBars, EnemyBarsPlugin, EnemyBarsTuning, Taken, TargetBar};
 use crate::lock::LockOn;
 use crate::{CombatData, Combatant, HitLanded};
 
@@ -59,6 +59,11 @@ pub(crate) fn frame(app: &mut App, n: u32) -> EnemyBars {
 }
 
 pub(crate) fn hit(app: &mut App, attacker: Entity, defender: Entity) {
+    blow(app, attacker, defender, 0.0, GuardResult::default());
+}
+
+/// A blow that dealt `damage`, met by `guard`, as the fight reports it; the health it leaves is the test's.
+pub(crate) fn blow(app: &mut App, attacker: Entity, defender: Entity, damage: f32, guard: GuardResult) {
     app.world_mut().write_message(HitLanded {
         attacker,
         defender,
@@ -67,10 +72,10 @@ pub(crate) fn hit(app: &mut App, attacker: Entity, defender: Entity) {
         kind: TagId::of("slash"),
         tier: Tier::Small,
         side: Side::default(),
-        guard: GuardResult::default(),
+        guard,
         feel: TagId::of("medium"),
         credit: Some(attacker),
-        damage: Dealt::default(),
+        damage: Dealt::from_packet(&[(sf_combat::DamageType::default(), damage)]),
         buildup: Dealt::default(),
         push: 0.0,
         note: None,
@@ -80,7 +85,7 @@ pub(crate) fn hit(app: &mut App, attacker: Entity, defender: Entity) {
     });
 }
 
-fn health(app: &mut App, e: Entity, cur: f32) {
+pub(crate) fn health(app: &mut App, e: Entity, cur: f32) {
     app.world_mut().get_mut::<Combatant>(e).unwrap().fighter.vitals.health.cur = cur;
 }
 
@@ -95,7 +100,7 @@ fn a_lock_shows_the_target_at_full_alpha_and_unlocking_hides_it() {
     let dummy = spawn(&mut app, CharacterId(2), 3.0, 60.0);
     app.world_mut().entity_mut(me).insert(LockOn(dummy));
     let bars = frame(&mut app, 1);
-    assert_eq!(bars.target, Some(TargetBar { entity: dummy, health: 0.6, trail: 0.6, poise: None, alpha: 1.0 }));
+    assert_eq!(bars.target, Some(TargetBar { entity: dummy, health: 0.6, trail: 0.6, taken: None, poise: None, alpha: 1.0 }));
     // Held at full alpha while locked, long past any hold.
     assert_eq!(alpha(&frame(&mut app, 1000)), Some(1.0));
     app.world_mut().entity_mut(me).remove::<LockOn>();
@@ -286,4 +291,133 @@ fn the_bars_never_feed_gameplay_a_duel_runs_the_same_with_and_without_them() {
     assert!(shown > 0, "the bars plugin showed the dummy");
     assert!(without.iter().any(|(events, ..)| !events.is_empty()), "the duel has events");
     assert_eq!(with, without);
+}
+
+fn aim_at(app: &mut App, who: Entity, target: Option<u64>) {
+    let swing = target.map(|t| SwingState { mov: RuleKey::of("light1"), start: Tick(0), plan: SwingPlan::FULL, landed: std::iter::empty().collect(), charged: 0, aim: Some(TargetId(t)), probes: std::iter::empty().collect() });
+    app.world_mut().get_mut::<Combatant>(who).unwrap().fight.swing = swing;
+}
+
+fn taken(bars: &EnemyBars) -> Option<(f32, f32, f32)> {
+    bars.target.and_then(|t| t.taken).map(|Taken { from, to, light }| (from, to, light))
+}
+
+fn near(got: Option<(f32, f32, f32)>, want: (f32, f32, f32)) -> bool {
+    got.is_some_and(|g| (g.0 - want.0).abs() < 1e-5 && (g.1 - want.1).abs() < 1e-5 && (g.2 - want.2).abs() < 1e-4)
+}
+
+/// The tick a blow takes health its part is lit, whole for the hold, then fading, and the trail drains only after it.
+#[test]
+fn a_blow_lights_what_it_took_at_its_tick_and_the_trail_waits() {
+    let mut app = app();
+    app.world_mut().resource_mut::<EnemyBarsTuning>().taken = sf_combat::hud::TakenTuning { enabled: true, hold_s: 0.5, fade_s: 0.5 };
+    let me = player(&mut app);
+    let foe = spawn(&mut app, CharacterId(2), 2.0, 80.0);
+    aim_at(&mut app, me, Some(2));
+    let shown = frame(&mut app, 1);
+    assert!(shown.target.is_some() && taken(&shown).is_none(), "aimed at, not struck: the bar alone");
+    blow(&mut app, me, foe, 30.0, GuardResult::Unguarded);
+    health(&mut app, foe, 50.0);
+    for (n, light) in [(10, 1.0), (40, 1.0), (55, 0.5)] {
+        let bars = frame(&mut app, n);
+        assert!(near(taken(&bars), (0.8, 0.5, light)), "tick {n}: {bars:?}");
+        assert!((bars.target.unwrap().trail - 0.8).abs() < 1e-5, "tick {n}: the trail waits");
+    }
+    let bars = frame(&mut app, 80);
+    assert!(taken(&bars).is_none() && (bars.target.unwrap().trail - 0.7).abs() < 1e-4, "then it drains: {bars:?}");
+    // The next blow lights its own part only, what is still draining stays trail.
+    blow(&mut app, me, foe, 10.0, GuardResult::Broken);
+    health(&mut app, foe, 40.0);
+    assert!(near(taken(&frame(&mut app, 81)), (0.5, 0.4, 1.0)));
+    // Healed over: no longer taken.
+    health(&mut app, foe, 100.0);
+    assert!(taken(&frame(&mut app, 84)).is_none());
+}
+
+/// A miss, a blow that took nothing, a held guard with what came through it, a loss nobody struck for, a foe's own
+/// blows and the switch off: the bar as before, nothing lit.
+#[test]
+fn nothing_is_lit_without_a_blow_that_took_health() {
+    let mut app = app();
+    let me = player(&mut app);
+    let foe = spawn(&mut app, CharacterId(2), 2.0, 100.0);
+    let other = spawn(&mut app, CharacterId(3), 3.0, 100.0);
+    aim_at(&mut app, me, Some(2));
+    let mut n = 0;
+    let mut dark = |app: &mut App, what: &str| {
+        for _ in 0..3 {
+            n += 1;
+            let bars = frame(app, n);
+            assert!(bars.target.is_some_and(|t| t.entity == foe && t.taken.is_none()), "{what}: {bars:?}");
+        }
+        bars_health(app, foe)
+    };
+    dark(&mut app, "a miss");
+    blow(&mut app, me, foe, 0.0, GuardResult::Unguarded);
+    dark(&mut app, "took nothing");
+    blow(&mut app, me, foe, 5.0, GuardResult::Held);
+    health(&mut app, foe, 95.0);
+    assert!((dark(&mut app, "guarded") - 0.95).abs() < 1e-5);
+    health(&mut app, foe, 90.0);
+    dark(&mut app, "poison");
+    blow(&mut app, other, foe, 5.0, GuardResult::Unguarded);
+    blow(&mut app, foe, me, 5.0, GuardResult::Unguarded);
+    health(&mut app, foe, 85.0);
+    dark(&mut app, "somebody else's blow");
+    app.world_mut().resource_mut::<EnemyBarsTuning>().taken.enabled = false;
+    blow(&mut app, me, foe, 5.0, GuardResult::Unguarded);
+    health(&mut app, foe, 80.0);
+    dark(&mut app, "switched off");
+}
+
+fn bars_health(app: &App, who: Entity) -> f32 {
+    app.world().resource::<EnemyBars>().target.filter(|t| t.entity == who).unwrap().health
+}
+
+/// Struck beside the aim, or with no aim at all (a shot, a wide blow): that one's bar is up at once, its part lit, and the
+/// aim has the bar back after; a lock keeps it; struck together, the one aimed at.
+#[test]
+fn the_struck_one_has_the_bar_while_it_is_lit() {
+    let mut app = app();
+    let me = player(&mut app);
+    let (a, b) = (spawn(&mut app, CharacterId(2), 2.0, 100.0), spawn(&mut app, CharacterId(3), 4.0, 100.0));
+    // Nobody saw its health before: from what the blow dealt.
+    blow(&mut app, me, b, 25.0, GuardResult::Unguarded);
+    health(&mut app, b, 75.0);
+    let bars = frame(&mut app, 1);
+    assert!(bars.target.is_some_and(|t| t.entity == b && (t.trail - 1.0).abs() < 1e-5) && near(taken(&bars), (1.0, 0.75, 1.0)), "{bars:?}");
+    aim_at(&mut app, me, Some(2));
+    let on = |app: &mut App, n| frame(app, n).target.map(|t| t.entity);
+    assert_eq!((on(&mut app, 30), on(&mut app, 60)), (Some(b), Some(a)), "lit for 0.6 s, then the aim");
+    for (e, left) in [(a, 90.0), (b, 60.0)] {
+        blow(&mut app, me, e, 10.0, GuardResult::Unguarded);
+        health(&mut app, e, left);
+    }
+    assert_eq!(on(&mut app, 61), Some(a), "both struck: the one aimed at");
+    // One whose health is kept: the blow took nothing.
+    aim_at(&mut app, me, None);
+    let kept = spawn(&mut app, CharacterId(4), 4.0, 50.0);
+    app.world_mut().get_mut::<Combatant>(kept).unwrap().fight.keeps_health = true;
+    blow(&mut app, me, kept, 10.0, GuardResult::Unguarded);
+    let bars = frame(&mut app, 200);
+    assert!(bars.target.is_some_and(|t| t.entity == kept && t.taken.is_none()), "{bars:?}");
+    app.world_mut().entity_mut(me).insert(LockOn(a));
+    blow(&mut app, me, b, 10.0, GuardResult::Unguarded);
+    health(&mut app, b, 50.0);
+    assert_eq!(on(&mut app, 201), Some(a), "a lock keeps the bar");
+}
+
+/// The boss bar lights as the target bar does.
+#[test]
+fn a_boss_struck_lights_its_bar() {
+    let mut app = app();
+    let me = player(&mut app);
+    let boss = spawn(&mut app, CharacterId(2), 2.0, 100.0);
+    app.world_mut().entity_mut(boss).insert(BossBar { name: "Boss".into(), engaged: true });
+    frame(&mut app, 1);
+    blow(&mut app, me, boss, 10.0, GuardResult::Unguarded);
+    health(&mut app, boss, 90.0);
+    let bars = frame(&mut app, 2);
+    let lit = bars.boss.unwrap().taken.unwrap();
+    assert!((lit.from - 1.0).abs() < 1e-5 && (lit.to - 0.9).abs() < 1e-5 && bars.target.is_none(), "{lit:?}");
 }

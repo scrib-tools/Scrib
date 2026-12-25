@@ -6,7 +6,7 @@ use std::time::Duration;
 use bevy::camera::visibility::VisibilityPlugin;
 use bevy::camera::{CameraProjectionPlugin, CameraUpdateSystems};
 use bevy::ecs::system::RunSystemOnce;
-use bevy::input::mouse::MouseButtonInput;
+use bevy::input::mouse::{MouseButtonInput, MouseScrollUnit, MouseWheel};
 use bevy::input::{ButtonState, InputPlugin};
 use bevy::input_focus::InputFocus;
 use bevy::picking::input::PointerInputPlugin;
@@ -21,9 +21,9 @@ use bevy::window::{PrimaryWindow, WindowEvent, WindowPlugin};
 use bevy_enhanced_input::prelude::EnhancedInputPlugin;
 use sf_rpg::tracked::{PlayerQuests, TrackCommand, can_track};
 use sf_rpg::{EntryDraft, GameTime, RecordId, RpgCommand, StageFlags, WorldRpg};
-use sf_rpg_ui::{Alphabet, BookContent, JournalLabels, JournalScreen, JournalSeen};
+use sf_rpg_ui::{Alphabet, BookContent, JournalLabels, JournalScreen, JournalSeen, QuestFilter};
 use sf_ui_bevy::page::{Page, PageAim, PagePointer, PageSurface, Pages};
-use sf_ui_bevy::{ScreenStackRes, SfUiPlugin, UiRegistryRes, UiScreenRoot, UiSettings, UiTextPlugin};
+use sf_ui_bevy::{ScreenStackRes, SfUiPlugin, UiRegistryRes, UiScreenRoot, UiSettings, UiTextPlugin, WHEEL_LINE};
 
 use crate::demo::clip::{clip_faults, shown_texts};
 use crate::demo::sizes::{LONG_BUTTON, LONG_NAME};
@@ -215,6 +215,17 @@ impl Held {
         self.frames(3);
     }
 
+    /// The wheel, over the middle of `entity`.
+    fn wheel(&mut self, entity: Entity, unit: MouseScrollUnit, y: f32) {
+        assert!(self.is_shown(entity), "nothing under the wheel");
+        let to = self.page.point(self.rect(entity).center() / LOGICAL);
+        self.app.world_mut().resource_mut::<PagePointer>().aim = PageAim::Ray(Ray3d::new(to + Vec3::Z, Dir3::NEG_Z));
+        self.frames(2);
+        let input = MouseWheel { unit, x: 0.0, y, window: self.window, phase: bevy::input::touch::TouchPhase::Moved };
+        self.app.world_mut().write_message(WindowEvent::MouseWheel(input));
+        self.frames(3);
+    }
+
     fn press(&mut self, press: Press) {
         match press {
             Press::Key(key) => {
@@ -323,7 +334,16 @@ fn a_list_takes_the_left_page_and_the_quest_the_right() {
     let body = held.rect(held.parts().bodies()[1]);
     held.ask(QUESTS);
     assert!(held.ui().list_open());
-    assert_eq!(held.read(), [String::new(), right], "the list lies on the left page, the right one keeps what it showed");
+    assert_ne!(held.read()[1], right);
+    assert_eq!(held.read()[0], "", "the list lies on the left page");
+    assert!(matches!(held.ui().screen.content(), BookContent::Quest(_)), "a quest is open on the right one");
+    for chosen in [QuestFilter::Active, QuestFilter::Finished, QuestFilter::All] {
+        held.ask(JournalIntent::QuestFilter(chosen));
+        for filter in [QuestFilter::Active, QuestFilter::Finished, QuestFilter::All] {
+            let button = held.button(&JournalIntent::QuestFilter(filter));
+            assert_eq!(held.get::<sf_ui_css::UiClass>(button).0.contains("selected"), filter == chosen, "{filter:?} with {chosen:?} chosen");
+        }
+    }
     let row = held.parts().row(&RecordId::new(QUEST)).unwrap();
     let list = held.rect(row);
     assert!(held.is_shown(row) && list.max.x < body.min.x, "{list:?}");
@@ -431,9 +451,6 @@ fn the_book_works_with_keys_and_with_a_pad() {
     }
 }
 
-/// What a page of 920 x 640 has no room for: the node, the smallest text size (percent) it shows at, whether only in long words.
-const KNOWN: &[(&str, u16, bool)] = &[("sf-journal-track", 125, true)]; // the foot is one line; beside the number and Next a wordy Follow takes two
-
 #[test]
 fn no_text_is_clipped_in_the_book() {
     let mut wrong = Vec::new();
@@ -445,7 +462,7 @@ fn no_text_is_clipped_in_the_book() {
             let mut labels = held.app.world_mut().resource_mut::<ScreenLabels>();
             (labels.track, labels.active, labels.finished) = (LONG_BUTTON.into(), LONG_BUTTON.into(), LONG_BUTTON.into());
         }
-        for text in [75, 100, 125, 150] {
+        for text in [75_u16, 100, 125, 150] {
             held.app.world_mut().resource_mut::<UiSettings>().text_scale = f32::from(text) / 100.0;
             held.frames(8);
             let topic = BookContent::Topic(RecordId::new("amber"));
@@ -456,9 +473,7 @@ fn no_text_is_clipped_in_the_book() {
                 let screen = held.px();
                 assert!(shown_texts(held.app.world_mut()).len() > 5);
                 for f in clip_faults(held.app.world_mut(), screen) {
-                    if !KNOWN.iter().any(|k| k.0 == f.node && text >= k.1 && (long || !k.2)) {
-                        wrong.push(format!("text {text} %, interface {ui_scale}, long {long}: {} {:?} by {} in {}: {:?}", f.node, f.kind, f.over, f.inside, f.words));
-                    }
+                    wrong.push(format!("text {text} %, interface {ui_scale}, long {long}: {} {:?} by {} in {}: {:?}", f.node, f.kind, f.over, f.inside, f.words));
                 }
             }
         }
@@ -515,5 +530,61 @@ fn new_words_an_entry_a_topic_or_a_followed_quest_show_at_once() {
         held.game().labels.demo.world.apply(RpgCommand::AddTopic(topic.clone())).unwrap();
         held.frames(3);
         assert!(held.parts().row(&topic).is_some());
+    }
+}
+
+/// Over the whole screen: a dark ground, the tabs above the book, room below for the line of keys, which has the way out. The
+/// followed quest is open when the quests are.
+#[test]
+fn the_screen_is_covered_and_its_tabs_stand_above_the_book() {
+    let mut held = Held::open(14, 1.0, JournalUi::new);
+    assert!(held.rect(held.root).size().distance(LOGICAL) < 1.5);
+    let [book] = held.named("sf-journal-spread")[..] else { panic!("one book") };
+    let book = held.rect(book);
+    assert!(book.min.x >= 0.0 && book.max.x <= LOGICAL.x && book.max.y < LOGICAL.y * 0.95, "{book:?}");
+    let above = held.named("sf-journal-tab");
+    assert_eq!(above.len(), 3);
+    for button in above {
+        assert!(held.rect(button).max.y <= book.min.y, "{:?}", held.rect(button));
+    }
+    follow(&mut held.game(), TrackCommand::Track(RecordId::new(QUEST)));
+    held.ask(QUESTS);
+    assert_eq!(held.ui().screen.content(), &quest());
+}
+
+/// A line of the wheel turns one spread, small steps of a trackpad add up, and over a list that scrolls no page turns.
+#[test]
+fn the_wheel_turns_the_pages_and_leaves_a_list_to_scroll() {
+    let mut held = Held::open(14, 1.0, JournalUi::new);
+    let page = held.named("sf-journal-leaf-body")[1];
+    let at = |held: &Held| held.ui().screen.first_visible_page();
+    // It opens at its end.
+    let last = at(&held);
+    assert!(last >= 2);
+    held.wheel(page, MouseScrollUnit::Line, 1.0);
+    assert_eq!(at(&held), last - 2);
+    held.wheel(page, MouseScrollUnit::Line, -1.0);
+    assert_eq!(at(&held), last);
+    held.wheel(page, MouseScrollUnit::Pixel, 0.6 * WHEEL_LINE);
+    assert_eq!(at(&held), last);
+    held.wheel(page, MouseScrollUnit::Pixel, 0.6 * WHEEL_LINE);
+    assert_eq!(at(&held), last - 2);
+    held.ask(TOPICS);
+    let before = at(&held);
+    let topics = held.named("sf-journal-list")[0];
+    held.wheel(topics, MouseScrollUnit::Line, 1.0);
+    assert_eq!(at(&held), before);
+}
+
+#[test]
+fn an_empty_journal_and_an_empty_list_say_so() {
+    for made in [JournalUi::book, JournalUi::new] {
+        let mut held = Held::open(0, 1.0, made);
+        assert_eq!(held.read()[0], ScreenLabels::default().journal_empty);
+        held.game().labels.demo.world = WorldRpg::default();
+        held.ask(QUESTS);
+        let words: Vec<String> = held.named("sf-journal-none").into_iter().filter(|e| held.is_shown(*e)).map(|e| held.words(e)).collect();
+        assert!(words.contains(&ScreenLabels::default().journal_none), "{words:?}");
+        assert_eq!(held.parts().rows().count(), 0);
     }
 }

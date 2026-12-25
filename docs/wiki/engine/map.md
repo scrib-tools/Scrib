@@ -12,7 +12,8 @@ when something supplies it, the names of the places the player discovered, the p
   the map to the profile's manifest). `MapIndex.m_per_px` is the tiles' real resolution, coarser than the record's when over budget.
 - **Screen**: `sf_ui_screens/src/map_screen.rs` `MapScreen`. Tiles come from an app-given `MapTiles`; a loaded coarse tile stands in
   for one still loading (`MapTiles`: `has` is only a question, `load` runs once per wanted tile); at most `map.screen.resident_tiles` are held. Drag or the directions move it, the wheel or the tab actions
-  (Q / E, LB / RB) zoom, Escape or B closes. No new keys.
+  (Q / E, LB / RB) zoom, the first context action goes back to the player, Escape or B closes. No new keys. All of it stands in the shared line of keys
+  (`MapScreen::legend`); the map ends above it, except on a page in the hands. A name stands on a strip of `--map-plate`.
 - **Pins**: a right press at the pointer, or Confirm (Enter, A) at the map's middle; `MapScreen::pin_at` says whether that adds one or
   takes the one there away (within three quarters of `map.screen.mark_px`). The screen only asks (`MapScreenEvent`); `map_ui.rs` `pin`
   sends `MapCommand::Pin`, `apply_map` does it on the next fixed tick and `show` hands the new list back. Over `map.pins.max`: a

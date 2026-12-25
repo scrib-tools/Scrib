@@ -45,6 +45,8 @@ Shipped table (framework default, `sf_combat/data/difficulty.ron`, data not code
 | normal (default) | (0, 0, 0) → 2/2/1 | 1.0 | 1.0 | 1.0 | 1.0 |
 | hard | (+1, +1, +1) → 3/3/2 | 1.25 | 1.0 | 1.5 | 1.0 |
 
+A game puts its own file at the same path (`framework/combat/difficulty.ron`), read through the VFS before the options rows are built.
+
 Default `normal`: the full-challenge setting is the default (research recommendation, decision 16).
 
 ### Assists (per player, `Assists`)
@@ -167,6 +169,13 @@ assist is ours (Stellar Blade's 0.5 s press-to-skill note in the research is abo
   `accept` holds that class, a record at most that many ticks old latches, older ones are forgotten; before the hold pass,
   so an early Guard still needs holding. Starting a move clears it. Test: `sf_action` `tests.rs`
   `early_buffer_latches_a_press_just_before_accept_only_when_on` (6 early: dropped at 0, fired at 9; 10 early: dropped).
+
+## As built (slower windups, 2026-12-25)
+
+`sf_combat::step` `windup_rate` runs a non-player's swing at `startup_rate` from its start to its first hit row, through `ActionClock.rate`
+(as the hit stop does; the lower of the two holds), so its motion and lunge slow down with it. The target is `Unit.foe`, the AI's
+(`NpcBrain.target`); the assists are the player's `CombatAssists`, the strengths `CombatData.assist` (live from `combat.assist.*`). A move
+without a hit row (a bow's draw) keeps its speed. Still without effect: `wide_parry` (no parry is built).
 
 ## As built (C28c, 2026-12-01)
 

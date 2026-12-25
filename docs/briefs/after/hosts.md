@@ -9,11 +9,12 @@ still has; pull request 25).
 7. **Conversations** (523bdf52f, d27735528): `sf_ui_screens/src/talk_host.rs`: the window's life, its end told once (`TalkClosed`), the `dialogue.*` settings; `sf_rpg_ui` `option_rows`, `DialogueOutput::heard`,
    `DialogueMemory::fire_all`. Game: nothing should differ. Sample: obeys `dialogue.options.max`, `dialogue.recency_window_s`, `dialogue.memory.*`.
 
-**`main` 238dcb31e (batch 18) is merged** (cfaf16ead), all 15 conflicts cleared: the console's click on a level's own object (`BodyVisual`) hangs on what `LevelHost::place` returns, a dulled piece laid down
-keeps its meters through the engine's `put_down`, "I am stuck" stands beside the engine's way into the options.
-**Tests passed on it (Linux):** `sf_sample` 124 (2 ignored), `mw_rpg_bevy` 767, `sf_ui_screens` 354, `mw_saves_bevy` 103, `sf_player_bevy` 13, `sf_level_bevy` 7, `mw_exterior_bevy` whole (488),
-`mw_devtools_bevy` `catalog` 8; tunables, catalog and content censuses, wiki refs. Clippy is clean on `sf_sample`, `mw_exterior_bevy`, `mw_rpg_bevy`, `sf_player_bevy`. **Not run:** `mw_crime_bevy`, the app, `cargo hakari`, `cargo deny`
-(not installed here; manifests of `sf_player_bevy` and `sf_ui_screens` changed, no new outside dependency).
+**`claude/ui` 53395c495 (the interface pass) is merged** (37e17dc63), `main` 238dcb31e with it. The row that opens the keys is an options row now: `keep_tunable_rows` keeps it, the sample has it at the
+end of its one page (`options.ron`). A level's `player_view` is named by the sample as a thing it does not have (`sf_level_bevy::view::add` would do it for one level per run).
+**Tests on it (Linux):** `mw_exterior_bevy`, `mw_player_bevy`, `mw_rpg_bevy`, `mw_controls_bevy`, `mw_saves_bevy`, `sf_ui`, `sf_ui_screens`, `sf_level_bevy` whole: green. `sf_ui_bevy` green;
+`sf_sample` 122 of 124, see "Open". Clippy running when this was written.
+**Not run:** `mw_crime_bevy`, `mw_devtools_bevy`, `mw_boot_bevy`, the app, `cargo hakari`, `cargo deny`.
+**Open:** `sf_sample` `playtest::the_job_is_done_with_a_death_by_rule` and `the_job_is_played_from_the_main_menu_to_the_medal_twice_the_same` are not steady (the first failed in 3 of 5 runs): the two runs compared part by one tick (195 / 196) where the main menu closes. Not known whether it did so before this merge.
 
 **To try it:** `cargo run -p sf_sample`: walk, look, jump, swing; Esc and I stop the game; Q bolts the closed door, E unbolts it, hold E for the list. Ann: E talks, choose, Esc ends, E talks again. In the game
 the same, with the console and F11; talk to people, leave by goodbye, by Esc and by walking away; give quick save F6 in the options (nothing is saved while choosing).
@@ -21,16 +22,15 @@ the same, with the console and F11; talk to people, leave by goodbye, by Esc and
 ## Next: 8, the combat host (`superfargoth/docs/specs/sample.md`, "What the engine lacks", 12). Read, not begun
 - **Tunables first: drafted, never compiled,** in `hosts-8-draft.md` beside this file: `sf_combat_bevy/src/tuning.rs` and its test. Then: `tuning::add(app)` in the four plugins that own a tuned resource
   (`SfCombatPlugin`, `SfLockOnPlugin`, `NpcFightPlugin`, `CombatSettingsPlugin`); take the same parts out of the game's `read_tunables` (`mw_player_bevy/src/combat.rs`) and `tune` out of `sf_sample/src/foes.rs`.
-  `claude/ui` adds `BlowSounds`, `EnemyBarsTuning` and `CombatDifficulty::assist` to that same function: one more `store.tune(...)` each. Best begun once the pass is merged in here.
-- **Then the sheets:** moveset sheets into `ActionRules` and `CombatData`, tactics into `TacticsBook` (game: `combat.rs` `add`, `load_npc_tactics`; sample: `fight.rs` `Fights::read`). The sample refuses a bad file, the
-  game warns and goes on: keep both.
+  Since the pass that function also fills `BlowSounds`, `EnemyBarsTuning` and `CombatDifficulty::assist`: one more `store.tune(...)` each, and `EnemyBarsPlugin` a fifth plugin. The sample then registers
+  what it obeys (lean, thuds, `combat.npc.*`).
+- **The sheets: nothing to move** (read 25th 02:10 UTC). Both games already use the engine's `CompiledSheet::add_rules`, `fill`, `TacticsBook::insert`; what is left differs (the game cooks from clips and
+  re-cooks live, the sample refuses a bad file).
 - **Leave:** `Fighter` from numbers (one struct literal each), `fit_blades` (one user until the sample has models).
 - Then of 9: taking an item, and what is kept with a piece that lies there. 13 to 15 are the row `fight-host`, 25's rest waits for 29.
 
 ## Merging
-- Holds `main` 238dcb31e. From 16:00 on the 25th: merge `main` with the interface pass in it (before that `claude/ui`), no new slice (`AFTER-V1.md` 3).
-- `claude/ui` against this merge (25th, 08:30 Bangkok): 9 files, 21 before it: `Cargo.lock`, `mw_exterior_bevy` `pause_menu.rs`, `mw_player_bevy` `Cargo.toml`, `mw_rpg_bevy` `dialogue/barks.rs`,
-  `docs/ledger/ui.md`, `sf_level_bevy` `Cargo.toml` `lib.rs`, `sf_ui` `registry.rs`, `tunables-baseline.json`.
+- From 16:00 on the 25th: merge `main` with the interface pass in it (before that `claude/ui`, 32 commits further at 09:30 Bangkok), no new slice (`AFTER-V1.md` 3).
 - `claude/after-swim-host`: 4 and `claude/after-arrows`: `level.rs`, both measured before this merge.
 
 ## Lines to add
