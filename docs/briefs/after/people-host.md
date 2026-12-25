@@ -18,14 +18,9 @@ Tests of the engine crate have made-up people only: seat, box, workshop, two pla
 One more needs: nothing new is content here.
 
 ## Tried
-On the merge above, green here: 23 tests of the engine crate, 206 named ones of the walkers (activity, slot, errand, directive, follow, door, lead, greeting, drive, performer, think), 16 of the dev tools
-(tunables, catalog), clippy on `sf_people_bevy`, `mw_walkers_bevy` with their tests and on the game's program, the censuses, wiki refs. Not run on it: `mw_exterior_bevy`'s and `mw_player_bevy`'s tests, CI.
-
-Slice 5, green here: clippy on `sf_people_bevy`, `mw_walkers_bevy`, `mw_devtools_bevy`, `mw_player_bevy`, `mw_exterior_bevy`; 23 tests of the
-engine crate, 287 named ones of the walkers, 10 of the player (`company`), 14 of the dev tools (`tunables`), 269 of the exterior (`level::`).
-Two lines of game tests follow the renames; their assertions are unchanged.
-Not run: the ignored tests (install), `cargo deny`, CI. `cargo hakari generate --diff` (0.9.36) wants two old lines out of the workspace-hack;
-it said the same before this slice, so nothing was changed. The game's program was not built. Nobody has seen any of the slices in the game.
+On the merge with `after-hosts`: 23 tests of the engine crate green, the censuses, catalog and wiki refs too. Clippy and the walkers' named tests: still running.
+`sf_sample` 122 of 124: `playtest::the_job_is_done_with_a_death_by_rule` and `the_job_is_played_from_the_main_menu...` differ by one tick (195 / 196) where the main menu
+closes; `hosts.md` names the same fault, and the second passes alone. Not run on it: the tests of `mw_exterior_bevy`, `mw_player_bevy`, `mw_devtools_bevy`, `cargo deny`, hakari, CI. Nobody has seen any slice in the game.
 **Open, found by a test in slice 4b, not explained:** in the made-up workshop a held body lets go, gets free and starts afresh; the box lies
 under its feet (0.06 m) and its second pick-up stood still for 60 s. Not known whether the game has it too.
 
