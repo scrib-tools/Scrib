@@ -44,15 +44,21 @@ sample and the game. CI never ran on it. A fresh cloud session first needs `apt-
      dispositions out again only when `Rpg` or the player's standing changed, so write the sum into `Rpg`.
    - Its procedure comes first (`COMMON.md` 12): the numbers are Morrowind's; whether others should show it (a word, a look) is a question for the owner.
 2. A second player's crimes (BG-382): assaults and murders are filed for the host only (`witness.rs` `file_violence`).
-3. `law-guards`: whatever the laptop finds in LW-10.
-4. `law-fence`: a trader who is a fence in `break-in` (needs a record id, below), `crime.fence.enabled` on its panel.
+3. `law-guards`: whatever the laptop finds in LW-10. Then the 12 ordinators: the guard class is one word (`mw_crime/src/jurisdiction.rs:35`), so they
+   never arrest. Read OpenMW's rule first; a list of classes in a file would let the owner choose.
+4. `law-fence`: a trader who is a fence in `break-in` (record ids below), `crime.fence.enabled` on its panel.
 5. Crime in the sample game, on made-up records: the proof that the engine's part stands without Morrowind.
 
 ## For the laptop
 - `bevyrrowind scene level-break-in`: does the log say `crime: offence`, `assessed`, `report ... Walking`, `arrest`, `jail`? Does "Go to Jail" move the
-  player into the pen (travel inside one worldspace was never tried)?
-- Are `com_chest_01`, `iron claymore`, `iron_cuirass` there and is the sword worth 40 or more (else the guard only warns)?
-- Which trading person of the thieves guild (record id) can stand in the scene as a fence, and which trap spell id for a second chest?
+  player into the pen (travel inside one worldspace was never tried)? The only question still open.
+- Answered 25th (`docs/research/realdata/4-crime.md` section 5): the scene's records exist, the claymore is worth 80 (an arrest); fence for slice 4
+  `sottilde` or `hinald`; trap for a second chest `trap_shock00`.
+
+## The test scene's host (row `level-hosts-home`, `direction.md` 17:50, finding 2)
+`mw_exterior_bevy/src/level/law.rs` (41 lines) needs from `mw_*` only `mw_crime_bevy::given::{GivenLaw, GivenThing, give}` (and `actors.rs` beside it for
+`ActorSetup`, `placed_id`). `given.rs` needs `mw_crime` for the jurisdiction's name, the lock and trap from content, the key list and the prison marker. To move
+home: `give` splits into the engine's part (`ObjectLaws` of `sf_crime_bevy`: owner, lock, trap) and an adapter that turns a name into a jurisdiction and a jail.
 
 ## Lines for others
 - CHANGELOG: "2026-12-25: the sneak eye tells when somebody searches for you (SNK-1)."

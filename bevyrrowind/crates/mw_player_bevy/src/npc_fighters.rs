@@ -8,7 +8,8 @@
 //!   becomes an `ActionBody`, with `ActionCharacter` (the player's sheet as moveset), a `Combatant` (its own sheet's
 //!   health and fatigue, **not hostile**: the AI sets that), `walkers::ActionDriven` (so `walkers::attach` doesn't
 //!   rebuild a walker), [`NpcFighter`] and a `PlayerFeed` on its own animator. Order: by placement key. Ids: from
-//!   [`NPC_FIGHTER_IDS`], never reused. A walker a shot struck ([`StruckByShot`]) is promoted too, however far the weapon. Every walker system queries `Mover`, so they skip it; what it was at (a seat, a
+//!   [`NPC_FIGHTER_IDS`], never reused. A walker a shot struck ([`StruckByShot`]) is promoted too, however far the weapon, and so is one
+//!   another person means to fight ([`AiChallenged`]). Every walker system queries `Mover`, so they skip it; what it was at (a seat, a
 //!   cup in the hand) ends with the `Mover` (`mw_walkers_bevy` `body_lost.rs`), a turn clip too (`sf_controller_bevy`
 //!   `end_turn`; the body is drawn on from where it was, `ActionBody::drawn_at`). One in a slot's pose stands up beside it.
 //!   Who follows or leads somebody walks on as a fighter while it has no fight (`sf_ai_bevy::fighter`, `AiWalks`).
@@ -43,7 +44,7 @@ use mw_walkers_bevy::walkers::ActionDriven;
 use sf_action::{ActionState, CharacterId, CharacterParams, RuleKey};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems, ActionTick, PhysicsHandBack};
 use sf_ai::Pin;
-use sf_ai_bevy::AiPin;
+use sf_ai_bevy::{AiChallenged, AiPin};
 use sf_ai_bevy::link_cross::{LentBody, LinkCrossPlugin};
 use sf_anim_bevy::{AnimLod, AnimTier};
 use sf_character::Readiness;
@@ -157,6 +158,7 @@ type Walkers = (
     Option<&'static NpcEngage>,
     Has<StruckByShot>,
     (Option<&'static NavCorridor>, Option<&'static WalkerBody>, Option<&'static AiPin>, Has<Held>),
+    Has<AiChallenged>,
 );
 
 /// Whether a walker stands at a link and nothing keeps it there.
@@ -178,7 +180,7 @@ pub(crate) fn promote(
     let weapons = weapons_out(&weapons);
     let params = tuning.map_or_else(mw_combat::npc::NpcParams::default, |t| t.npc);
     // Near a drawn weapon, or engaged by the AI with someone (AI15c: an NPC that chose to fight).
-    let fights = |w: &<Walkers as QueryData>::Item<'_, '_>| w.7.is_some_and(|e| e.target.is_some()) || w.8 || params.promotes(nearest(w.3.loco.position, &weapons));
+    let fights = |w: &<Walkers as QueryData>::Item<'_, '_>| w.7.is_some_and(|e| e.target.is_some()) || w.8 || w.10 || params.promotes(nearest(w.3.loco.position, &weapons));
     let mut near: Vec<_> = walkers
         .iter()
         .filter_map(|w| {
@@ -252,6 +254,7 @@ type Fighters = (
     &'static CharacterBody,
     Option<&'static NpcEngage>,
     Option<&'static PutAway>,
+    Has<AiChallenged>,
 );
 
 /// Demotes fighters left alone long enough (module docs, "Demotion").
@@ -267,9 +270,9 @@ pub(crate) fn demote(
     let params = tuning.map_or_else(mw_combat::npc::NpcParams::default, |t| t.npc);
     let weapons = weapons_out(&weapons);
     let idle = RuleKey::of(IDLE_MOVE);
-    for (root, mut npc, body, character, combatant, dressed, engage, put_away) in &mut fighters {
+    for (root, mut npc, body, character, combatant, dressed, engage, put_away, challenged) in &mut fighters {
         // Engaged with someone (the AI's fight, AI15c): kept whatever the weapons.
-        if engage.is_some_and(|e| e.target.is_some()) || params.keeps(nearest(body.loco.position, &weapons)) {
+        if challenged || engage.is_some_and(|e| e.target.is_some()) || params.keeps(nearest(body.loco.position, &weapons)) {
             npc.away_s = 0.0;
             continue;
         }

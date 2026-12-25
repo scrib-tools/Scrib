@@ -31,3 +31,6 @@ and waits for the game's `exterior::WorldSetup`; `human_moves.rs` beside it cook
 CHANGELOG line, once the owner has seen it: "Character creation shows the person you shape (switch `character.human.enabled`, off)."
 
 MERGED: claude/after-human-creator into claude/after (25 December). On the merged state: `mw_rpg_bevy` 852, `sf_human_bevy` 13 green, clippy of the touched crates clean; CI never ran, `cargo hakari` is not installed in the cloud (new edges: `mw_rpg_bevy` on `sf_human_bevy`, two dev-dependencies).
+
+Checked again on `claude/after` (25 December, 18:35): at d261098e4 all of `mw_rpg_bevy` 856, `sf_human` 64, `sf_human_bevy` 13; at a69cd3764 in `mw_exterior_bevy` the tests named human, cloth and chargen (18), and the
+cloth tests of `sf_cloth_world_bevy` and `sf_cloth_push_bevy` (3): green. `all_walk_on_the_ground_and_the_panel_makes_them_stand` needs the real clips: in the cloud first `git lfs pull -I 'bevyrrowind/assets/animation/quaternius/**'`.
