@@ -29,6 +29,7 @@ pub mod service;
 mod state;
 pub mod talk;
 pub mod tracked;
+pub mod visitors;
 pub mod walk;
 
 pub use dialogue::{
@@ -118,6 +119,8 @@ mod tests_outcomes;
 mod tests_look;
 #[cfg(test)]
 mod tests_loot;
+#[cfg(test)]
+mod tests_visitors;
 #[cfg(test)]
 mod tests_meter;
 #[cfg(test)]

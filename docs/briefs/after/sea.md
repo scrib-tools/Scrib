@@ -1,5 +1,6 @@
 # After version 1: a stormy sea (row `sea`, lane playtest)
-Branch `claude/after-sea`, from `main` 01880ee3e; merges clean with it and with `origin/ci/batch18` (0 conflicts). CI never ran. Diagnosis and the six slices: `docs/reviews/storm-sea-diagnosis-2026-12-21.md`, section 5. Numbers of each slice: end of `docs/ledger/water.md`.
+**In `claude/after` since 25 December.** To see it: `scene level-open-sea`, "Waves far out" and "Room for a storm": do big waves reach the horizon? `scene level-swash`, camera "above", "Sea keeps its height around the square": is there no dip and no edge where the beach's own water begins?
+On the merge: clippy of the whole workspace, `sf_water`, `sf_shore`, `sf_water_host_bevy` whole, the named water and shore tests of the other five crates: green. CI, `cargo deny` and `hakari` never ran. Diagnosis and the six slices: `docs/reviews/storm-sea-diagnosis-2026-12-21.md`, section 5. Numbers of each slice: end of `docs/ledger/water.md`.
 
 ## What works (2 to 5 of six slices are looks; all off in the game, on in the scenes)
 - 1, whitecaps: on `main` before, waits for the owner's look (WA-47).

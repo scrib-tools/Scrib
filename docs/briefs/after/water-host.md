@@ -45,8 +45,8 @@ Ported by hand in the merge, because the interface pass had changed files that h
 
 **To try it in the game:** Esc: Resume, Save, Load, Options, Main menu, Quit, and smaller under them Character, Magic, Rest (Journal only without a key for it). A long trip: "Loading" and the place's name.
 
-**Tests on the merge (Linux, 25 December):** `sf_menu_bevy`, `sf_ui`, `sf_ui_screens`, `sf_water_host_bevy`, `sf_shore_host_bevy`, `sf_sample`, `mw_environment_bevy`, `mw_devtools_bevy` whole;
-`mw_exterior_bevy` `level::`, menus, loading, teardown, presets; `mw_boot_bevy` `ui_`: none fails. Before the last merge of `claude/after` (weather, grass); after it clippy and the sample's tests again.
+**Tests on ef2112034, as it went into `claude/after` (Linux, 25 December):** `sf_menu_bevy`, `sf_ui`, `sf_ui_screens`, `sf_water_host_bevy`, `sf_shore_host_bevy`, `sf_sample`, `mw_environment_bevy`, `mw_devtools_bevy` whole;
+`mw_exterior_bevy` `level::`, menus, loading, teardown, presets; `mw_boot_bevy` `ui_`: none fails. Clippy of the whole workspace and the censuses clean.
 Not run: CI, `cargo deny`, `cargo hakari`, tests that need the install, either game's window.
 
 ## Next

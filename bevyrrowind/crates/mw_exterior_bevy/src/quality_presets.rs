@@ -218,6 +218,7 @@ pub fn apply(tunables: &mut Tunables, db: Option<&RecordDb>, quality: Quality, o
 /// that one. `tools/tunables-catalog.mjs --check` reads both lists.
 pub const CATALOG: &[(&str, &[&dyn sf_tunables_bevy::AnyDef])] = &[
     ("mw_exterior_bevy::worldgen", crate::worldgen::TUNABLES),
+    ("sf_world_host_bevy", sf_world_host_bevy::TUNABLES),
     ("mw_exterior_bevy::worldgen_roads", crate::worldgen_roads::TUNABLES),
 ];
 
