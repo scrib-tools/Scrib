@@ -240,7 +240,6 @@ fn host_pause_menu(
     mut commands: Commands,
     mut choices: MessageReader<PauseMenuEvent>,
     mut stack: ResMut<ScreenStackRes>,
-    registry: Res<UiRegistryRes>,
     mut out: crate::leave::WayOut,
     mut open_saves: MessageWriter<OpenSaveLoad>,
     mut open_rest: MessageWriter<mw_rpg_bevy::rest::RestOpen>,
@@ -1143,7 +1142,7 @@ pub(crate) mod tests {
             assert_eq!(std::fs::read_dir(manual.parent().unwrap()).unwrap().count(), 1, "no new file");
             let (storage, config) = (app.world().resource::<SaveStorage>(), app.world().resource::<SaveConfig>());
             assert_eq!(newest_file(storage, config), Some(manual), "Continue's save");
-            let told = app.world().resource::<sf_ui_bevy::UiLocalizer>().0.format("leave-went-unsaved", None).into_owned();
+            let told = app.world().resource::<UiLocalizer>().0.format("leave-went-unsaved", None).into_owned();
             assert_eq!(format!("{:?}", app.world().resource::<Toasts>().queue()).contains(&told), on);
             let _ = std::fs::remove_dir_all(&root);
         }
