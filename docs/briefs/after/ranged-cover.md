@@ -22,6 +22,9 @@ In the test the farthest it strays from a place it had reached went from 0.89 m 
 archer alone goes to and fro a little less often in 30 s; four archers shoot as often as before (9 or 10 each in 45 s).
 Same steer elsewhere, not touched: `arrive` (`sf_ai_bevy/src/fighter.rs`) moves every fighter to its ring and searchers to their point, so they may sway too. Not measured.
 
+**Ran for it (25th, 19:55):** all tests of `sf_ai` (353) and `sf_ai_bevy` (269) and clippy of `sf_ai_bevy` on the merge; design and tunables census. Not run: the game
+crates (only `records/cover.ron` changed there), CI, hakari, deny. Nobody has seen it.
+
 **Direction review, 17:50, finding 2:** archers' cover has no level host yet. `level/cover.rs` is another thing, lying snow and ash; it names no `mw_*` type
 at all, so it can move beside the weather or level plugin as it is.
 
