@@ -118,7 +118,8 @@ saves). Every load sets them, also to none. While an unreadable blob is kept, bo
 ## Commands under way
 `StatCommand` and `EffectCommand` wait for the fixed tick, which stands while a screen is open. A save holds the players'
 unread ones (`mw/waiting`, `mw_saves_bevy/src/waiting.rs`; `EffectCommand::waiting`, `StatCommand::waiting` know where the
-tick stopped reading) and they run on the first tick after its load. A load drops the running world's unread
+tick stopped reading) and they run on the first tick after its load. What waits for another actor's sheet is written into its saved
+sheet as done (`mw_rpg_bevy/src/stats.rs` `persist_actor_stats`), as it may not be there to take a command; for its effects it is lost. A load drops the running world's unread
 ones before the sections run (`forget_commands`, `bevyrrowind/crates/mw_saves_bevy/src/lib.rs`), so a brew's skill use or a
 paid spell does not outlive it; what a section writes stays. State that waits for such a command is reset too
 (`Readied::forget_switch`).
