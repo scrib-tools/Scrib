@@ -35,12 +35,13 @@
 //! - [`death_screen`]: the death screen over an app-filled [`DeathScreenModel`]: a backdrop the
 //!   app fades in, then load most recent save, choose a save, main menu; no Back, no timeout.
 //!   Choices go out as [`DeathScreenEvent`]s.
-//! - [`rest_screen`]: the rest and wait window over an app-filled [`RestScreenModel`] (hours, Rest / Wait / Cancel);
+//! - [`rest_screen`]: the rest and wait screen over an app-filled [`RestScreenModel`] (hours, Rest, Wait);
 //!   choices go out as [`RestScreenEvent`]s.
-//! - [`level_up_screen`]: the level-up window over an app-filled [`LevelUpScreenModel`] (rows to pick, Confirm);
+//! - [`level_up_screen`]: the level-up screen over an app-filled [`LevelUpScreenModel`] (rows to pick, Confirm, what each does);
 //!   the picks go out as a [`LevelUpScreenEvent`].
 //! - [`map_screen`]: a full-screen map over `sf_map`'s view: baked tiles, the player's arrow, one target, names.
 //! - [`sheet_screen`]: the window of rows (character, magic) over an app-filled [`SheetScreenModel`] (columns of sections of rows).
+//! - [`list_screen`]: a list and what is chosen in it (magic, repairing) over an app-filled [`ListScreenModel`].
 //! - [`chargen_screen`]: character creation, a tab per step over an app-filled [`ChargenScreenModel`].
 //! - [`chargen_windows`]: the same as one window after another, over an app-filled [`ChargenWindowsModel`].
 //! - [`sweet_spot_screen`]: the lockpicking face (pick, cylinder, notches) over an app-filled [`SweetSpotModel`]; the
@@ -51,6 +52,8 @@
 //! - [`options`]: the options screen over the registry's `ui.setting` records
 //!   ([`OptionsModel::from_settings`]): pages as tabs, toggles, choices and sliders, a row
 //!   that opens the keybinds. Changes go out as [`OptionsEvent`]s; the app applies them.
+//! - [`open_options`]: opens the options and the keys over any menu.
+//! - [`talk_host`]: the life of the dialogue window (open, answer, end) and the dialogue settings.
 //! - [`hud`]: value bars, the compass slot, crosshair and the "press to use" prompt.
 //!
 //! A game spawns a screen as a `UiScreenRoot` entity carrying the screen's component (for
@@ -69,6 +72,7 @@ pub mod compose_screen;
 pub mod container;
 pub mod craft_screen;
 pub mod dialogue;
+mod feel;
 pub mod hud;
 pub mod hud_edit;
 mod hud_layouts;
@@ -77,21 +81,26 @@ pub mod inventory;
 pub mod journal;
 pub mod keybinds;
 pub mod keyed;
+pub mod kit;
 pub mod labels;
 mod legend;
+pub mod list_screen;
 pub mod loading;
 pub mod main_menu;
 mod open;
+pub mod open_options;
 pub mod options;
 pub mod pause_menu;
 pub mod quest_line;
 pub mod death_screen;
 pub mod rest_screen;
 pub mod level_up_screen;
+pub mod reading;
 pub mod replies;
 pub mod saveload;
 pub mod service_list;
 pub mod map_screen;
+pub mod scroll_mark;
 mod setup_labels;
 mod setup_run;
 pub mod setup_screen;
@@ -101,6 +110,7 @@ pub mod stealth_eye;
 mod stock_words;
 mod stick_scroll;
 pub mod sweet_spot_screen;
+pub mod talk_host;
 pub mod theme;
 pub mod trade;
 pub mod wear;
@@ -126,7 +136,7 @@ mod tests_replies;
 #[cfg(test)]
 mod tests_sizes;
 
-use bevy_app::{App, Plugin, PostUpdate, PreUpdate, Update};
+use bevy_app::{App, Last, Plugin, PreUpdate, Update};
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::{ScheduleConfigs, SystemCondition};
 use bevy_ecs::system::ScheduleSystem;
@@ -152,14 +162,15 @@ pub use container::{
 };
 pub use craft_screen::{CraftIntent, CraftItemView, CraftPart, CraftScreen, CraftScreenEvent, CraftScreenModel, CraftScreenParts, CraftSlotView};
 pub use dialogue::{DialogueRequestEvent, DialogueScreen};
+pub use feel::ScreenBody;
 pub use hud::{HudBar, HudMarks, HudReticle, HudScreen, HudSlot, HudView, PromptLabels, SecondaryPrompt, UsePrompt};
 pub use hud_edit::{HudEditBox, HudEditNodes, HudEditPart, HudEditScreen, HudEditStop};
 pub use inventory::{CountFor, InventoryEvent, InventoryGridStyle, InventoryIntent, InventoryLayout, InventoryOutcome, InventoryScreen, ItemPicture, PictureRank};
 pub use journal::{JournalLayout, JournalSeenChanged, JournalSource, JournalUi, JournalUiPlugin, TrackAsked};
-pub use keybinds::{KeybindsFocus, KeybindsScreen};
+pub use keybinds::{KEYBINDS_PAGE, KeybindsFocus, KeybindsScreen};
 pub use keyed::{KeyedChildren, KeyedSync};
 pub use labels::ScreenLabels;
-pub use legend::{Legend, LegendLabels, LegendShown};
+pub use legend::{Legend, LegendKey, LegendLabels, LegendShown};
 pub use loading::{LoadingModel, LoadingParts, LoadingScreen, loading_z};
 pub use main_menu::{
     MainMenuEntry, MainMenuEntryArt, MainMenuEvent, MainMenuFocus, MainMenuImages, MainMenuModel,
@@ -179,6 +190,7 @@ pub use setup_run::{SetupDriver, SetupEvent, SetupPlugin, SetupRules};
 pub use setup_screen::{
     SetupAct, SetupFolder, SetupFolderPage, SetupIntent, SetupPage, SetupPart, SetupScreen, SetupScreenEvent, SetupScreenModel, SetupScreenParts,
 };
+pub use list_screen::{DetailBlock, DetailLine, ListDetail, ListGroup, ListPart, ListPicture, ListRow, ListRowChosen, ListScreen, ListScreenModel, ListScreenParts};
 pub use sheet_screen::{SheetPart, SheetRow, SheetRowChosen, SheetScreen, SheetScreenModel, SheetScreenParts, SheetSectionView, SheetTone};
 pub use rest_screen::{RestChoice, RestScreen, RestScreenEvent, RestScreenModel, RestScreenPart, RestScreenParts};
 pub use pause_menu::{
@@ -265,6 +277,7 @@ impl Plugin for SfScreensPlugin {
             .add_message::<SetupScreenEvent>()
             .add_message::<sf_ui_bevy::FileDragAndDrop>()
             .add_message::<SheetRowChosen>()
+            .add_message::<ListRowChosen>()
             .add_observer(class_bare_parts)
             .add_observer(dialogue::on_dialogue_button)
             .add_observer(dialogue::on_link_click)
@@ -275,9 +288,13 @@ impl Plugin for SfScreensPlugin {
             .add_observer(pause_menu::on_pause_menu_part)
             .add_observer(death_screen::on_death_screen_part)
             .add_observer(rest_screen::on_rest_screen_part)
+            .add_observer(rest_screen::on_rest_slider)
             .add_observer(level_up_screen::on_level_up_screen_part)
+            .add_observer(level_up_screen::on_level_up_row_over)
             .add_observer(sheet_screen::on_sheet_part)
             .add_observer(sheet_screen::on_sheet_row_over)
+            .add_observer(list_screen::on_list_part)
+            .add_observer(list_screen::on_list_row_over)
             .add_observer(map_screen::on_map_drag)
             .add_observer(hud_edit::on_hud_edit_part)
             .add_observer(hud_edit::on_hud_edit_press)
@@ -295,6 +312,7 @@ impl Plugin for SfScreensPlugin {
             .init_resource::<ChargenTurnPace>()
             .add_observer(craft_screen::on_craft_part)
             .add_observer(craft_screen::on_craft_press)
+            .add_observer(craft_screen::on_craft_over)
             .add_observer(compose_screen::on_compose_part)
             .add_observer(compose_screen::on_compose_slider)
             .add_observer(compose_screen::on_compose_press)
@@ -386,6 +404,7 @@ impl Plugin for SfScreensPlugin {
                     compose_screen::spawn_compose_screen.in_set(New::Compose),
                     (
                         sweet_spot_screen::spawn_sweet_spot.in_set(New::SweetSpot),
+                        list_screen::spawn_list_screen.in_set(New::List),
                         main_menu::spawn_main_menu.in_set(New::MainMenu),
                         options::spawn_options.in_set(New::Options),
                         loading::spawn_loading.in_set(New::Loading),
@@ -421,6 +440,7 @@ impl Plugin for SfScreensPlugin {
                     compose_screen::compose_screen_input.in_set(Told::Compose),
                     (
                         sweet_spot_screen::sweet_spot_input.in_set(Told::SweetSpot),
+                        list_screen::list_screen_input.in_set(Told::List),
                         main_menu::main_menu_input.in_set(Told::MainMenu),
                         options::options_input.in_set(Told::Options),
                         hud_edit::hud_edit_input.in_set(Told::HudEdit),
@@ -439,8 +459,19 @@ impl Plugin for SfScreensPlugin {
                     inventory::follow_text_size.run_if(resource_changed::<UiSettings>.or_else(resource_changed::<InventoryGridStyle>)),
                 )
                     .before(ScreenSystems::Spawn))
-            // The stack as it stands after every Update system.
-            .add_systems(PostUpdate, legend::sync_legend.before(bevy_ui::UiSystems::Prepare))
+            .add_observer(legend::press_hint)
+            .init_resource::<feel::Told>()
+            .add_observer(feel::on_press)
+            .add_observer(feel::on_click_off)
+            .add_systems(
+                Update,
+                (feel::tell_moves.run_if(feel::moved), feel::tell_opened.run_if(any_match_filter::<Added<ScreenBody>>))
+                    .after(ScreenSystems::Sync)
+                    .before(sf_ui_bevy::motion::UiMotionSystems),
+            )
+            // The stack as it stands after every Update system. Not in PostUpdate: a node that comes after the sheet was applied and before the
+            // frame ends has no computed style yet, and bevy_flair asserts that it has.
+            .add_systems(Last, legend::sync_legend)
             // After the motions have moved the page coming in: the page going out is placed from it.
             .add_systems(Update, slide::advance_leaving.after(sf_ui_bevy::motion::UiMotionSystems).run_if(slide::leaves).in_set(Open::Inventory))
             .add_systems(
@@ -465,11 +496,12 @@ impl Plugin for SfScreensPlugin {
                         sheet_screen::sync_sheet_screen.in_set(Moved::Sheet),
                         (map_screen::sync_map_screen, map_screen::sync_map_pins).chain().in_set(Moved::Map),
                         (hud_edit::measure_hud_edit, hud_edit::sync_hud_edit).chain().in_set(Moved::HudEdit),
-                        chargen_screen::sync_chargen_screen.in_set(Moved::Chargen),
+                        (chargen_screen::sync_chargen_screen.in_set(Moved::Chargen), chargen_screen::keep_pick_whole.run_if(chargen_screen::entries_laid_out)).chain(),
                         (chargen_windows::sync_chargen_windows, chargen_figure::sync_turn).chain().in_set(Moved::ChargenWindows),
                         craft_screen::sync_craft_screen.in_set(Moved::Craft),
                         compose_screen::sync_compose_screen.in_set(Moved::Compose),
                         sweet_spot_screen::sync_sweet_spot.in_set(Moved::SweetSpot),
+                        list_screen::sync_list_screen.in_set(Moved::List),
                         setup_screen::sync_setup_screen.in_set(Moved::Setup),
                     ),
                     main_menu::sync_main_menu.in_set(Moved::MainMenu),
@@ -477,6 +509,7 @@ impl Plugin for SfScreensPlugin {
                     options::sync_options.in_set(Moved::Options),
                     loading::sync_loading.in_set(Moved::Loading),
                     widgets::sync_bars.run_if(any_match_filter::<Changed<StatBar>>),
+                    scroll_mark::sync.run_if(scroll_mark::moved),
                     (widgets::focus_ring, widgets::scroll_to_focus).chain().run_if(open::focus_moved),
                 )
                     .chain()

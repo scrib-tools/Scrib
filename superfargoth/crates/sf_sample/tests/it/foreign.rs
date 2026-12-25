@@ -1,0 +1,87 @@
+//! Another game's level, as it is, in the sample: from its file, on the command line's way and from a benchmark's.
+
+use std::path::{Path, PathBuf};
+
+use sf_level_bevy::place::LevelProp;
+use tempfile::TempDir;
+
+use super::*;
+
+/// The other game's river level: formed ground, a spring's water, loose boxes, and four things only that game has.
+fn river() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../bevyrrowind/base/levels/river-lab.ron")
+}
+
+fn utf8(path: &Path) -> &str {
+    path.to_str().expect("a plain path")
+}
+
+/// A mod with these files.
+fn folder(files: &[(&str, &str)]) -> TempDir {
+    let folder = TempDir::new().expect("a folder");
+    for (path, text) in [("mod.toml", "id = \"visit\"\nname = \"Visit\"\nversion = \"0.1.0\"\n\n[content]\nassets = [\"assets\"]\n")].iter().chain(files) {
+        let path = folder.path().join(path);
+        std::fs::create_dir_all(path.parent().expect("it is in a folder")).expect("folders");
+        std::fs::write(path, text).expect("it is written");
+    }
+    folder
+}
+
+fn walk(level: &str) -> String {
+    format!(r#"(level: {level:?}, warmup: (seconds: 0.1, frames: 2), measure: (kind: "path", speed: 10, keyframes: [(position: (0, 9, 20)), (position: (0, 9, 15))]))"#)
+}
+
+#[test]
+fn another_game_s_level_is_stood_on_and_what_is_missing_is_named_once() {
+    let content = Content::load(utf8(&river())).expect("it loads");
+    let says = |what: &str| content.left_out.iter().filter(|l| l.contains(what)).count();
+    for what in ["`land: water`", "`misc_com_redware_cup`", "`misc_com_bottle_01`", "`misc_com_bucket_01`", "`bk_briefhistoryempire1`"] {
+        assert_eq!(says(what), 1, "{what}: {:#?}", content.left_out);
+    }
+    assert_eq!(content.left_out.len(), 5, "{:#?}", content.left_out);
+    assert!(content.level.placed.is_empty());
+    let land = content.level.land.clone().expect("it has a land");
+    let mut run = Run::new(content);
+    run.frames(240);
+    let ground = |feet: Vec3| land.ground(feet.as_dvec3().xz()).expect("the land is there");
+    let start = run.feet();
+    assert!(run.grounded() && (f64::from(start.y) - ground(start)).abs() < 0.1, "it stands at {start}");
+    assert!(run.until(&[KeyCode::KeyW], 120, |r| r.feet().xz().distance(start.xz()) > 4.0), "it gets no further than {}", run.feet());
+    let feet = run.feet();
+    assert!(run.grounded() && (f64::from(feet.y) - ground(feet)).abs() < 0.2, "it walked to {feet}, the ground there is at {}", ground(feet));
+    let world = run.app.world_mut();
+    let fallen: Vec<_> = world.query_filtered::<(&Name, &GlobalTransform), With<LevelProp>>().iter(world).map(|(n, at)| (n.to_string(), at.translation())).collect();
+    assert_eq!(fallen.len(), 4);
+    for (name, at) in fallen {
+        assert!(f64::from(at.y) > ground(at) - 0.1 && f64::from(at.y) < ground(at) + 1.0, "{name} is at {at}, not on the ground");
+    }
+}
+
+#[test]
+fn a_benchmark_names_a_level_s_file_from_its_mod_or_absolute() {
+    let small = r#"(name: "small", cameras: [(name: "c", eye: (0, 5, 9), target: (0, 0, 0))], spawns: [(name: "start", at: (0, 0.2, 8))],
+        objects: [(name: "floor", shape: Ground(size: (60, 60)), at: (0, 0, 0), interact: Some("other/bell"))], placed: [(id: "other/cup", at: (0, 0, 0)), (id: "other/cup", at: (1, 0, 0)), (id: "sample/stone", at: (2, 0, 0))])"#;
+    let (near, far) = (walk("elsewhere/small.ron"), walk(utf8(&river())));
+    let visit = folder(&[("elsewhere/small.ron", small), ("assets/benchmarks/near.ron", &near), ("assets/benchmarks/far.ron", &far)]);
+    let content = Content::load_benchmark(Some(visit.path()), "near").expect("it loads");
+    assert_eq!((content.level.name.as_str(), content.level.placed.len(), content.left_out.len()), ("small", 1, 2), "{:#?}", content.left_out);
+    Run::new(content).frames(10);
+    assert_eq!(Content::load_benchmark(Some(visit.path()), "far").expect("it loads").level.name, "river-lab");
+    // On the command line the same: from the mod's folder.
+    assert_eq!(Content::load_mod(visit.path(), "elsewhere/small.ron").expect("it loads").level.name, "small");
+}
+
+/// By name it is the mods' own level: what is not there is a mistake, as before.
+#[test]
+fn a_named_level_is_as_strict_as_ever() {
+    let text = std::fs::read_to_string(river()).expect("it is read");
+    let visit = folder(&[("assets/levels/river.ron", &text)]);
+    let content = Content::load_mod(visit.path(), "river").expect("the files are sound");
+    let why = SamplePlugin::new(content).err().expect("it names things that are not there");
+    assert!(why.contains("no item, container, person or creature `misc_com_redware_cup`"), "{why}");
+    for name in ["start", "duel", "town"] {
+        assert_eq!(Content::load(name).expect("it loads").left_out, [""; 0], "{name}");
+    }
+    let why = Content::load("nowhere/at-all.ron").err().expect("there is none").to_string();
+    assert!(why.contains("at-all.ron: no such file"), "{why}");
+}

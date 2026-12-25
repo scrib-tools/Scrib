@@ -1,6 +1,7 @@
 // The character's shape and speeds, the camera, what it uses. Names, units and ranges: `src/tunables.rs`; `interact.*`
 // are the engine's own (`sf_interaction_bevy`), and so are `ai.*` (`sf_ai_bevy`: noticing), `death.*` (`sf_death_bevy`) and `combat.npc.*` (`sf_combat`: how
-// creatures pick their moves) and `quests.hud.*` (`sf_rpg_ui`: the line that says what a job asks for); any of theirs can be set here.
+// creatures pick their moves) and `quests.hud.*` (`sf_rpg_ui`: the line that says what a job asks for),
+// `dialogue.options.max`, `dialogue.recency_window_s` and `dialogue.memory.*` (`sf_rpg`: choices under a line, what people remember); any of theirs can be set here.
 [
   define(kind: "sf.tunable", id: "sample.body.height_m", value: (value: "1.8", source: "guess: an adult")),
   define(kind: "sf.tunable", id: "sample.body.radius_m", value: (value: "0.3", source: "guess: an adult's shoulders")),

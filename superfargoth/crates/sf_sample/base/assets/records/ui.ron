@@ -11,6 +11,9 @@
   define(kind: "ui.screen", id: "main_menu", value: (layer: Menu, pause: WhileOpen, implementation: Template("main_menu"))),
   define(kind: "ui.screen", id: "pause", value: (layer: Menu, pause: WhileOpen, implementation: Template("pause"))),
   define(kind: "ui.screen", id: "saveload", value: (layer: Menu, pause: WhileOpen, implementation: Template("saveload"))),
+  // The options (their rows: options.ron) and the keys, over either menu.
+  define(kind: "ui.screen", id: "options", value: (layer: Menu, pause: WhileOpen, implementation: Template("options"))),
+  define(kind: "ui.screen", id: "keybinds", value: (layer: Menu, pause: WhileOpen, implementation: Template("keybinds"))),
   // `modern` is the engine's default theme id.
   define(kind: "ui.theme", id: "modern", value: (name: "theme-modern", stylesheet: "ui/theme.css")),
 ]

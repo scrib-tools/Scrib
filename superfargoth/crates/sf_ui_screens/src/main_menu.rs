@@ -604,6 +604,9 @@ pub(crate) fn spawn_main_menu(
                 ChildOf(root),
             ))
             .id();
+        if screen.modern() {
+            commands.entity(root).insert(crate::ScreenBody(list));
+        }
         let question = Question::spawn(
             &mut commands,
             root,

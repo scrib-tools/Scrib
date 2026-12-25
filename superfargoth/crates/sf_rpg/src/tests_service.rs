@@ -678,8 +678,9 @@ fn measure_pane_quoting() {
     let start = std::time::Instant::now();
     let runs = 100;
     let mut priced = 0;
+    let nothing = session(P1);
     for _ in 0..runs {
-        priced += pane_prices(&env, Side::Sell, p).len() + pane_prices(&env, Side::Buy, m).len();
+        priced += pane_prices(&env, &nothing, Side::Sell, p).len() + pane_prices(&env, &nothing, Side::Buy, m).len();
     }
     let open = start.elapsed() / runs;
     let stack = w[&p].loadout.inventory().stacks()[500].id;

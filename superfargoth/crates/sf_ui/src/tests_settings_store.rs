@@ -259,3 +259,56 @@ fn settings_added_later_take_their_kept_machine_values() {
     assert_eq!(bad.add_settings(&late_registry()).len(), 1);
     assert_eq!(bad.get("m.late"), Some(&text("a")));
 }
+
+/// A setting whose row went: what an old file holds moves to the one with a row, in either file; without that one it goes back to
+/// its default. Nothing stays in force that no row shows, and nothing of it is saved again.
+#[test]
+fn an_old_value_without_a_row_moves_to_the_setting_that_has_one() {
+    let mut db = RecordDb::new();
+    register_kinds(&mut db).unwrap();
+    let src = db.add_source("m", &[]);
+    let text = r#"[
+        define(kind: "ui.setting", id: "m.kettle", value: (label: "kettle", scope: Machine, kind: Int(default: 3, min: 0, max: 9, step: 1))),
+        define(kind: "ui.setting", id: "m.no_kettle", value: (label: "no", scope: Machine, kind: Bool(default: false),
+            replaced_by: Some((setting: "m.kettle", when: true, value: 0)))),
+        define(kind: "ui.setting", id: "m.lost", value: (label: "lost", kind: Bool(default: false),
+            replaced_by: Some((setting: "m.gone", when: true, value: 0)))),
+    ]"#;
+    let outcome = apply_record_file(&mut db, src, text, RecordFormat::Ron).unwrap();
+    assert_eq!(outcome.errors, []);
+    let (reg, conflicts) = UiRegistry::build(&db);
+    assert_eq!(conflicts, []);
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("machine.toml");
+    std::fs::write(&path, "[m]\nkettle = 7\nno_kettle = true\n").unwrap();
+
+    let mut store = SettingsStore::new(&reg);
+    assert_eq!(store.load_machine(&path).unwrap(), []);
+    assert_eq!((store.get_f64("m.kettle"), store.get_bool("m.no_kettle")), (Some(0.0), Some(false)));
+    assert_eq!(store.to_machine().to_string(), "[m]\nkettle = 0\n");
+
+    let old: std::collections::BTreeMap<String, toml::Table> =
+        [("m".to_owned(), toml::from_str("lost = true").unwrap()), ("sf".to_owned(), toml::from_str("audio_music_muted = true\naudio_music_volume = 0.6\naudio_sfx_volume = 0.4").unwrap())].into();
+    assert_eq!(store.load_profile(&old), []);
+    assert_eq!(store.get_bool("m.lost"), Some(false), "its successor is not there");
+    let music = |s: &SettingsStore| (s.get_bool("sf.audio_music_muted"), s.get_f64("sf.audio_music_volume"));
+    assert_eq!(music(&store), (Some(false), Some(0.0)), "muted music shows a volume of 0, which its row can raise");
+    assert_eq!(store.get_f64("sf.audio_sfx_volume"), Some(0.4), "the others are untouched");
+    assert!(store.take_changes().iter().any(|c| c.key.as_str() == "sf.audio_music_volume"), "the mixer hears of it");
+}
+
+/// The page records place a setting whatever its own record says.
+#[test]
+fn a_page_record_places_the_settings_it_names() {
+    let mut db = RecordDb::new();
+    register_kinds(&mut db).unwrap();
+    let src = db.add_source("m", &[]);
+    let text = r#"[define(kind: "ui.option_page", id: "stove", value: (order: 1, hidden: true, groups: [
+        (id: "tea", rows: ["m.cup", "m.kettle"]), (id: "empty"),
+    ]))]"#;
+    assert_eq!(apply_record_file(&mut db, src, text, RecordFormat::Ron).unwrap().errors, []);
+    let (reg, _) = UiRegistry::build(&db);
+    assert_eq!(reg.option_place("m.kettle"), Some(("stove", "tea", 1)));
+    assert_eq!(reg.option_place("m.spoon"), None);
+    assert!(reg.option_page("stove").unwrap().def.hidden);
+}

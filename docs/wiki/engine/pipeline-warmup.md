@@ -18,7 +18,9 @@ need at low priority. In play, compiles stay on Bevy's 4 async-compute threads.
   so nothing of it is pending (`superfargoth/crates/sf_world_bevy/src/precache.rs`, `is_rendered`); the catalog still counts. Before, every reveal ran to its 10 s cap (BG-539).
 - **First-load precompile** (W7, BG-230): the `Loading` hold asks `RevealAsk::precompile`, so it also waits for the
   catalog (both view looks) behind the loading screen, on its own cap (`stream.warmup.precompile_max_s`, 120 s); the
-  release loading screen shows the count left (`RevealGate::precompiling`, Fluent `loading-shaders`). Doors don't.
+  release loading screen shows the count left (`RevealGate::precompiling`, Fluent `loading-shaders`). Doors don't. A hold between
+  places longer than `stream.fade.words_after_s` (`FadeTransition::long_wait`) gets the same screen with the place's name
+  (`mw_exterior_bevy/src/loading_screen.rs` `tell_journey`).
   A cold driver cache costs ~0.5 s of driver CPU per distinct main-pass program, 9-14 compiles/s on the pool.
 - **Shown set** `sf_world_bevy::ResidentWarmup` (`superfargoth/crates/sf_world_bevy/src/resident_warm.rs`): while a hold
   runs, every shown mesh within the radius is requested under tag `resident`; the hold counts a specimen only while the

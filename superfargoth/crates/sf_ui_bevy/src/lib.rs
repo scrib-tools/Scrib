@@ -11,6 +11,7 @@
 //!   rebinds every UI context (menu open included).
 //! - **Keybinds** ([`keybinds`]): [`UiRebinder`] captures an input for a keymap slot from this
 //!   frame's keys, buttons and sticks; UI actions stay quiet while it runs.
+//! - **A game's own keys** ([`game_keys`]): opening a list, saving quickly, beside an open window.
 //! - **Navigation** ([`nav`]): Bevy's `AutoDirectionalNavigator`, kept to the input target's
 //!   screen by moving the `AutoDirectionalNavigation` marker onto its [`UiFocusable`]s only
 //!   (Bevy's navigation is layer-agnostic), held directions repeat; confirm triggers
@@ -24,6 +25,7 @@
 //! - **Pages** ([`page`]): any screen on a flat rectangle in the world, with the mouse on it.
 //! - **Settings** ([`settings`]): [`SettingChanged`] for every effective store change, and
 //!   `Machine` settings in a per-machine file ([`load_machine_settings`]).
+//! - **Tunable rows** ([`tunable_rows`]): a `ui.setting` row named after a tunable sets it.
 //! - **Profile** ([`profile`]): [`insert_from_profile`] builds registry, settings, strings and
 //!   bindings from an `sf_mods` profile; changes are saved back when the player leaves the menus.
 //!
@@ -36,12 +38,13 @@
 //!   [`ReaderEvent`]s.
 //! - **Fallback fonts** ([`font_fallback`]): a sign the text's font lacks comes from [`FallbackFonts`].
 //! - **Notifications** ([`notify`]): modal [`MessageBoxes`] answered as [`MessageBoxAnswer`]
-//!   messages, and timed [`Toasts`].
+//!   messages, and timed [`Toasts`] and [`Subtitles`].
 
 pub mod actions;
 pub mod device;
 pub mod display;
 pub mod font_fallback;
+pub mod game_keys;
 pub mod hud_layout;
 pub mod interface_size;
 pub mod keybinds;
@@ -57,6 +60,7 @@ pub mod scroll;
 pub mod settings;
 pub mod text_measure;
 pub mod text_size;
+pub mod tunable_rows;
 
 #[cfg(test)]
 mod tests;
@@ -76,6 +80,8 @@ mod tests_settings;
 mod tests_text;
 #[cfg(test)]
 mod tests_text_size;
+#[cfg(test)]
+mod tests_tunable_rows;
 
 use bevy_app::{App, Last, Plugin, PostUpdate, PreUpdate, Update};
 use bevy_ecs::prelude::*;
@@ -90,18 +96,20 @@ use sf_ui::{
     UiRegistry,
 };
 
+pub use sf_ui::window_growth;
 pub use actions::UiActionTag;
 pub use actions::{
-    HUD_SCOPE, UiAction, UiBindings, UiKeymap, is_vertical_axis, keymap_bindings, press_condition,
+    HUD_SCOPE, UiAction, UiBindings, UiKeymap, bind_action, bind_inputs, is_vertical_axis, keymap_bindings, press_condition,
     ui_keymap,
 };
 pub use font_fallback::{FallbackFontPlugin, FallbackFonts};
+pub use game_keys::{GameKeys, Spare};
 pub use device::{Device, GamepadFamily, Glyph, InputMode, PadFamily, glyph};
 pub use keybinds::{UiRebindEvent, UiRebinder, ui_input_open};
 pub use nav::{NavRepeat, UiDefaultFocus, UiFocusable, UiNavEvent, UiOwnsFocus, held_direction};
 pub use notify::{
     MESSAGE_BOX_Z, MessageBoxAnswer, MessageBoxButton, MessageBoxConfig, MessageBoxView,
-    MessageBoxes, NotifyColors, TOAST_Z, ToastStack, ToastView, Toasts, UnderToasts,
+    ClearOfToasts, MessageBoxes, NotifyColors, HUD_EDGE_PERCENT, ScreenOverPlay, SubtitleStack, SubtitleView, Subtitles, TOAST_Z, ToastStack, ToastView, Toasts, UnderToasts,
 };
 pub use display::DisplaySettingsPlugin;
 pub use page::{Page, PageAim, PagePoint, PagePointer, PageSettings, PageSurface, PageSystems, Pages, UiPagePlugin};
@@ -116,11 +124,11 @@ pub use profile::{
 };
 pub use reader::{
     FragmentCtx, ReaderAction, ReaderBody, ReaderButton, ReaderEvent, ReaderFragment, ReaderLabels,
-    ReaderLayout, ReaderState, ReaderTail, RichReader, UiPart, WHEEL_LINE, fragment_tails,
+    ReaderLayout, ReaderState, ReaderTail, ReaderTailSystems, RichReader, UiPart, WHEEL_LINE, fragment_tails,
     spawn_page, spawn_paragraph,
 };
 pub use router::{
-    SCREEN_Z_STEP, UI_CONTEXT_PRIORITY, UiActionEvent, UiCovered, UiHandlesBack,
+    SCREEN_Z_STEP, UI_CONTEXT_PRIORITY, UiActionEvent, UiActionPress, UiCovered, UiHandlesBack,
     UiInputContexts, UiKeepWhenClosed, UiScreenInput, UiScreenRoot, UiSeenOpen, UiStyleRoot,
     screen_z,
 };
@@ -129,6 +137,7 @@ pub use bevy_window::FileDragAndDrop;
 pub use hud_layout::{HudBoxes, HudLayout, HudLayoutPlugin, HudPart, HudPlaceSystems, HudShaped};
 pub use interface_size::InterfaceLimits;
 pub use text_size::UiTextSizeSystems;
+pub use tunable_rows::{IgnoreKeptOptions, TunableRowsPlugin, keep_tunable_rows};
 pub use text_measure::{
     DOC_LINE_BREAK, ImageResolver, MeasureCache, MeasureScale, ParleyMeasure, RichImages,
     RichTextMeasure, RichTextTheme, SheetFont, SheetFonts, SheetProbe, image_logical_size, justify,
@@ -279,6 +288,7 @@ impl Plugin for SfUiPlugin {
             .init_resource::<InputFocus>()
             .init_resource::<AutoNavigationConfig>()
             .add_message::<UiActionEvent>()
+            .add_message::<UiActionPress>()
             .add_message::<UiRebindEvent>()
             .add_message::<UiNavEvent>()
             .init_resource::<UiScrollSpeed>()
@@ -322,6 +332,7 @@ impl Plugin for SfUiPlugin {
                     )
                         .chain()
                         .run_if(rest::action_live),
+                    router::dispatch_presses.run_if(on_message::<UiActionPress>),
                     scroll::scroll_areas.run_if(on_message::<UiScrollEvent>),
                 )
                     .chain()
@@ -399,11 +410,14 @@ impl Plugin for UiTextPlugin {
             .init_resource::<MessageBoxConfig>()
             .init_resource::<NotifyColors>()
             .init_resource::<Toasts>()
+            .init_resource::<Subtitles>()
+            .init_resource::<ScreenOverPlay>()
             .add_message::<ReaderEvent>()
             .add_message::<MessageBoxAnswer>()
             .add_message::<UiActionEvent>()
             .add_message::<bevy_input::mouse::MouseWheel>()
             .add_observer(reader::on_reader_button)
+            .add_systems(PostUpdate, reader::hide_tails.run_if(reader::tails_inked).in_set(ReaderTailSystems))
             .add_observer(notify::on_message_box_button)
             .configure_sets(
                 Update,
@@ -431,13 +445,23 @@ impl Plugin for UiTextPlugin {
                         .chain()
                         .run_if(reader::readers_moved),
                     notify::sync_message_box.run_if(resource_changed::<MessageBoxes>),
-                    (notify::tick_toasts, notify::sync_toasts)
-                        .chain()
-                        .run_if(notify::toasts_live),
-                    notify::lift_toasts.run_if(notify::column_moved),
+                    (notify::place_column::<Toasts>, notify::place_column::<Subtitles>).run_if(resource_changed::<ScreenOverPlay>),
+                    (notify::tick_lines::<Toasts>, notify::sync_lines::<Toasts>).chain().run_if(notify::lines_live::<Toasts>),
+                    (notify::tick_lines::<Subtitles>, notify::sync_lines::<Subtitles>).chain().run_if(notify::lines_live::<Subtitles>),
+                    notify::lift_lines::<Toasts>.run_if(notify::column_moved::<Toasts>),
+                    notify::lift_lines::<Subtitles>.run_if(notify::column_moved::<Subtitles>),
                 )
                     .chain()
                     .in_set(UiTextSystems::Draw),
+            )
+            .add_systems(
+                Last,
+                (
+                    notify::fade_lines::<Toasts>.run_if(notify::lines_drawn::<Toasts>),
+                    notify::fade_lines::<Subtitles>.run_if(notify::lines_drawn::<Subtitles>),
+                )
+                    .chain()
+                    .before(hud_layout::HudFadeSystems),
             );
     }
 }
