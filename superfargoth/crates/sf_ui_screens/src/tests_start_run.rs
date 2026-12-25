@@ -399,6 +399,28 @@ fn a_mod_put_into_the_folder_comes_by_itself_and_one_is_copied_in() {
 }
 
 #[test]
+fn a_mod_dropped_on_the_page_is_copied_in() {
+    let harbour = Harbour::new();
+    let (mut ui, root) = harbour.ready();
+    let drop = |ui: &mut Ui, path: PathBuf| {
+        let window = ui.world_mut().query_filtered::<Entity, With<bevy::window::PrimaryWindow>>().single(ui.world()).unwrap();
+        ui.world_mut().write_message(sf_ui_bevy::FileDragAndDrop::DroppedFile { window, path_buf: path });
+        ui.frames(1);
+    };
+    harbour.put("shop", "tar");
+    drop(&mut ui, harbour.at("shop"));
+    until(&mut ui, root, |m| m.mods.rows.len() == 3);
+    assert_eq!(folder_page(&mut ui), None);
+    // Refused: the folder page stays and says why.
+    drop(&mut ui, harbour.at("game"));
+    let start = Instant::now();
+    while !folder_page(&mut ui).is_some_and(|m| matches!(m.page, SetupPage::Folder(p) if p.refused.is_some())) {
+        assert!(start.elapsed() < Duration::from_secs(60));
+        ui.frames(1);
+    }
+}
+
+#[test]
 fn a_profile_that_does_not_read_is_told_and_never_written() {
     let harbour = Harbour::new();
     harbour.write_profile("enabled = [oh no");

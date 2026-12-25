@@ -73,3 +73,17 @@ fn a_part_is_numbered() {
     let numbered = ["00 Core", "01_Lite", "10-Maps"].map(is_numbered);
     assert_eq!((numbered, ["Core", "2 Rocks", "2024", "00"].map(is_numbered)), ([true; 3], [false; 4]));
 }
+
+/// The mod [`LAMP`] with `assets/lamp.txt`, packed by `sevenz-rust2` 0.27 (LZMA2).
+const LAMP_7Z: &str = "377abcaf271c0004e68a502057000000000000006b0000000000000023fe65740100496964203d20226c616d70220a6e616d65203d20224c616d70220a76657273696f6e203d2022312e302e30220a5b636f6e74656e745d0a617373657473203d205b22617373657473225d0a000100046c69676874000104060002094e090a01090cdee833174f4500070b0200012121011601212101160c4a0500080a01cf7950b7f75c1a6b000005021133006d006f0064002e0074006f006d006c0000006100730073006500740073002f006c0061006d0070002e0074007800740000000000";
+
+#[test]
+fn a_7z_is_read_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let bytes: Vec<u8> = (0..LAMP_7Z.len()).step_by(2).map(|i| u8::from_str_radix(&LAMP_7Z[i..i + 2], 16).unwrap()).collect();
+    let (file, mods) = (dir.path().join("Lamp.7Z"), dir.path().join("mods"));
+    fs::write(&file, bytes).unwrap();
+    assert_eq!(add_mods(&file, &mods, &[]).unwrap().added, ["Lamp"]);
+    assert_eq!(fs::read_to_string(mods.join("Lamp/mod.toml")).unwrap(), LAMP);
+    assert_eq!(fs::read_to_string(mods.join("Lamp/assets/lamp.txt")).unwrap(), "light");
+}

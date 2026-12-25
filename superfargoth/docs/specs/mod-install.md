@@ -26,7 +26,7 @@ needs a script extender is said beside the mod, before the game starts.
 - **Ours:** the list, its switches and order, `needs`, `loses_to` (`sf_mods/src/list.rs`); order by masters (`mw_mods/src/lib.rs` `declare_order`,
   `sf_mods/src/order.rs`); a folder without a `mod.toml` (`mw_mods/src/folder.rs`). The parts go into these, no second list.
 - **`zip`** (MIT) and **`sevenz-rust2`** (Apache-2.0, pure Rust): maintained, their licences fit `deny.toml`. Versions some weeks old, only the features that
-  read.
+  read. A 7z packed with bzip2 is refused: that code's licence is not in `deny.toml`.
 - **RAR:** the `unrar` crate brings UnRAR's own code, whose [licence](https://github.com/muja/unrar.rs/blob/master/unrar_sys/vendor/unrar/license.txt) forbids a use, which the
   GPL does not allow. [`rars`](https://github.com/bitplane/rars) (Apache-2.0) began in May 2026 as an experiment with agents and asks for more testing itself. So a `.rar`
   is refused with a sentence that says to unpack it. Question 2 of the page.

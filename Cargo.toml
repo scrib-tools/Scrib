@@ -167,7 +167,7 @@ rstar = { version = "0.13", default-features = false }
 rustfft = "6.4"
 semver = { version = "1", features = ["serde"] }
 # Downloaded mods (`sf_mods`): Apache-2.0 and MIT, readers only.
-sevenz-rust2 = { version = "0.27", default-features = false, features = ["bzip2", "deflate", "ppmd"] }
+sevenz-rust2 = { version = "0.27", default-features = false, features = ["deflate", "ppmd"] }
 zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 # Saved-type shape goldens (save.md "Drift guard"); tests only (sf_save_bevy).
 serde-reflection = { version = "0.7", default-features = false }
