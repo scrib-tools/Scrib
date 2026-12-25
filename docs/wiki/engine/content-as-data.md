@@ -73,6 +73,7 @@ Records live in `bevyrrowind/base/records/` unless another path is given.
 | What a surface sounds like when something of it hits something, or slides | `sf.audio.impact` | `impact_sounds.ron` |
 | What an item is made of, by its class or its id | `mw.item.surface` | `item_surfaces.ron` |
 | The shape of a print in snow and ash; who leaves which (worn boots, race, creature, model) | `sf.surface.print`; `mw.foot.print` | `foot_prints/*.ron`; `foot_rules.ron` |
+| What moss looks like (a picture, or one drawn from noise); how mossy a region is | `surface.layer`; `moss` of `weather.climate` | `bevyrrowind/base/weather/surface-looks.ron`; `weather/level-climates.ron` |
 | What a model is made of, by a word in its textures' names; live for loaded models | `sf.surface.texture` | `texture_surfaces.ron` |
 | Which objects break, into what, how much they hold; one object more (`mw.break.object`) or one kept whole | `mw.break.class`, `.object`, `.whole` | `breakables.ron` |
 | What a thing is for making (traits), where things are thrown together, what comes out, what it can do, a recipe page (`sf_crafting`; the sample's: `sf_sample/base/assets/records/making.ron`, with its tables, `sample.table`) | `sf.craft.traits`, `.way`, `.outcome`, `.power`, `.page` | `superfargoth/docs/specs/crafting.md` "Record formats" |

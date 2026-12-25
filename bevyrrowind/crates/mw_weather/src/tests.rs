@@ -811,6 +811,19 @@ fn cover_layers_pick_land_textures() {
     assert_eq!((s.is_none(), a.map(|l| l.albedo_height.as_str())), (true, Some("textures/my_ash_a.dds")));
 }
 
+/// moss.md: the shipped look is a picture made from noise, and it is the pick on a world whose plugins have no ground picture at all.
+#[test]
+fn the_shipped_moss_needs_no_picture_of_the_install() {
+    let mut db = content_db(None);
+    let source = MwWeather::build(&db, None).define_into(&mut db, &[]).unwrap();
+    let applied = sf_records::apply_record_file(&mut db, source, &mw_base::GAME.text(crate::SURFACE_LOOKS), sf_records::RecordFormat::Ron).unwrap();
+    assert!(applied.errors.is_empty(), "{:?}", applied.errors);
+    let [snow, ash, moss] = crate::cover::active_layers().resolve(&db, &RecordId::new("any worldspace"));
+    assert_eq!((snow, ash), (None, None));
+    let moss = moss.expect("picked");
+    assert!(moss.drawn.is_some() && moss.albedo_height.is_empty() && moss.tiling_m > 0.0);
+}
+
 // -- CL-7: the weather mod's cloud decks and genera (base/weather/clouds.ron) ---------------------
 
 /// The book after the weather mod's files (`extra-presets.ron`, `clouds.ron`), read from `base/` by

@@ -28,6 +28,7 @@ mod teardown;
 pub mod level;
 mod loading_screen;
 mod foot_shapes;
+mod surface_looks;
 mod item_surfaces;
 pub mod nav_links;
 mod item_lamp_mobility;
