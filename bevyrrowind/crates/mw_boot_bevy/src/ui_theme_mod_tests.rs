@@ -114,6 +114,27 @@ pub(super) fn choices(app: &App, key: &str) -> Vec<(String, String)> {
     options.clone()
 }
 
+/// A mod's frame set is a folder and a record: in the list, the default as it asks to be, and the player's pick changes the sheet at once.
+#[test]
+fn a_mods_frame_set_is_offered_and_picked() {
+    let dir = tempfile::tempdir().unwrap();
+    let toml = "id = \"drift\"\nname = \"Drift\"\nversion = \"1.0.0\"\ndescription = \"test\"\n[content]\nassets = [\"assets\"]\nrecords = [\"records/look.ron\"]\n";
+    let row = r#"[define(kind: "ui.frames", id: "driftwood", value: (name: "Driftwood", folder: "ui/drift", prefer: 1))]"#;
+    let mut loaded = with_a_mod(dir.path(), "drift", &[("mod.toml", toml.as_bytes()), ("assets/records/look.ron", row.as_bytes())]);
+    loaded.vfs = Arc::new(crate::ui_frames::mount(loaded.vfs.with_top_layer(Arc::new(MemSource::new("none"))), &crate::ui_frames::sets(&loaded.records)));
+    let mut app = app(&loaded, Some("golden"));
+    let key = "ui.frames.active";
+    let ids: Vec<_> = choices(&app, key).into_iter().map(|(id, _)| id).collect();
+    assert_eq!(ids, ["default", "original", "driftwood"]);
+    assert!(css(&app).contains("golden/frames/driftwood.css"), "{}", css(&app));
+    let mut tunables = app.world_mut().resource_mut::<Tunables>();
+    let id = tunables.id(key).unwrap();
+    tunables.set_noted(id, Value::Str("original".into()), SetBy::User, None).unwrap();
+    app.update();
+    app.update();
+    assert!(css(&app).contains("golden/frames/original.css") && !css(&app).contains("driftwood"), "{}", css(&app));
+}
+
 #[test]
 fn a_mods_theme_is_offered_picked_and_left_again() {
     let dir = tempfile::tempdir().unwrap();

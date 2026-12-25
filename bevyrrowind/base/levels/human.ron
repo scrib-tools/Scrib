@@ -1,10 +1,11 @@
 // Synthetic test level (docs/specs/test-levels.md): people of the ready-made human side by side (superfargoth parametric-human.md; visual
 // check HUM-1). Metres, y up, x east, z south; a person at yaw 0 faces south, at the cameras. The panel changes the first of `humans`.
-// `made-up` is a figure of square tubes, only there to test the sliders. A converted model is its file's name without the ending,
-// `target/human/<name>.sfhuman`: put that word in place of `made-up`. `worn`: garments of framework/human/wardrobe.ron. Open with `bevyrrowind scene level-human`.
+// They walk on the spot (`does`: a name of `human/moves.ron`) and are dressed (`worn`: garments of framework/human/wardrobe.ron). `made-up` is a
+// figure of square tubes, only there to test the sliders. A converted model is its file's name without the ending, `target/human/<name>.sfhuman`:
+// put that word in place of `made-up`. Open with `bevyrrowind scene level-human`.
 (
     name: "human",
-    description: "three adjustable people on flat ground, dressed: as the model is, long legs, heavy with a cuirass; the panel changes the first",
+    description: "three adjustable people who walk on the spot, dressed: as the model is, long legs, heavy with a cuirass; the panel changes the first",
     weather: Some("clear"),
     cameras: [
         (name: "all", eye: (0.0, 1.4, 4.0), target: (0.0, 1.0, 0.0)),
@@ -15,8 +16,8 @@
         (name: "floor", shape: Ground(size: (30.0, 30.0)), at: (0.0, 0.0, 0.0)),
     ],
     humans: [
-        (model: "made-up", at: (-1.5, 0.0, 0.0), worn: ["shirt", "trousers", "boots", "hair"]),
-        (model: "made-up", at: (0.0, 0.0, 0.0), shape: [("legs", 1.0)], worn: ["trousers", "boots", "hair"]),
-        (model: "made-up", at: (1.5, 0.0, 0.0), shape: [("body_000", 1.5)], worn: ["shirt", "cuirass", "trousers", "boots", "hair"]),
+        (model: "made-up", at: (-1.5, 0.0, 0.0), does: "walk", worn: ["shirt", "trousers", "boots", "hair"]),
+        (model: "made-up", at: (0.0, 0.0, 0.0), does: "walk", shape: [("legs", 1.0)], worn: ["trousers", "boots", "hair"]),
+        (model: "made-up", at: (1.5, 0.0, 0.0), does: "walk", shape: [("body_000", 1.5)], worn: ["shirt", "cuirass", "trousers", "boots", "hair"]),
     ],
 )

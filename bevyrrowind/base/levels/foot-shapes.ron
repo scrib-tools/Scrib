@@ -1,0 +1,44 @@
+// Foot shapes (scene `level-foot-shapes`; superfargoth foot-shapes.md): flat ground under snow with a row of prints of every shape,
+// toes away from the start camera. From the left: boot, bare foot, paw, claw, hoof. Beside them people walk up and down: Fargoth in shoes on
+// the left, Elone with bare feet on the right, and outside of Elone the Khajiit Ajira. Shaped prints are drawn within about 6 m of the
+// camera, so everything is near it. One more row is one more line in `prints`. Meters, y up, x east, z south.
+(
+    name: "foot-shapes",
+    description: "flat ground under snow with a row of prints of every shape and people walking beside them",
+    cameras: [
+        (name: "rows", eye: (0, 2.4, 5.4), target: (0, 0, 1.2)),
+        (name: "boot", eye: (-2.4, 1.5, 3.0), target: (-2.4, 0, 1.8)),
+        (name: "bare", eye: (-1.2, 1.5, 3.0), target: (-1.2, 0, 1.8)),
+        (name: "paw", eye: (0, 1.5, 3.0), target: (0, 0, 1.8)),
+        (name: "claw", eye: (1.2, 1.5, 3.0), target: (1.2, 0, 1.8)),
+        (name: "hoof", eye: (2.4, 1.5, 3.0), target: (2.4, 0, 1.8)),
+    ],
+    spawns: [
+        (name: "start", at: (0, 0, 7)),
+        (name: "shoes", at: (-4.0, 0, 3.5)),
+        (name: "bare", at: (4.0, 0, -1.5)),
+        (name: "khajiit", at: (5.2, 0, 3.5)),
+    ],
+    hour: Some(10.0),
+    weather: Some("clear"),
+    climates: Some("foot-shapes"),
+    cover: Some((snow: 0.8)),
+    surface_weather: true,
+    land_draw: Terrain,
+    land: Some((at: (0, 0), size: (240, 240), height: 0, cell: 0.5, material: White, ground_layer: Some("ai_grass_02"))),
+    prints: [
+        (shape: "print/boot", from: (-2.4, 3.6), to: (-2.4, -1), step: 0.7, apart: 0.2),
+        (shape: "print/bare", from: (-1.2, 3.6), to: (-1.2, -1), step: 0.65, apart: 0.18),
+        (shape: "print/paw", from: (0, 3.6), to: (0, -1), step: 0.4, apart: 0.24, size: 1.5),
+        (shape: "print/claw", from: (1.2, 3.6), to: (1.2, -1), step: 0.6, apart: 0.3),
+        (shape: "print/hoof", from: (2.4, 3.6), to: (2.4, -1), step: 0.4, apart: 0.24, size: 1.3),
+    ],
+    actors: [
+        (id: "fargoth", spawn: "shoes", outfit: Some(["common_robe_01", "common_shoes_01"]),
+         path: Some((points: [(-4.0, 0, 3.5), (-4.0, 0, -3.5)], mode: PingPong, speed: 1.2, wait: 1.5))),
+        (id: "elone", spawn: "bare", outfit: Some(["common_robe_01"]),
+         path: Some((points: [(4.0, 0, -3.5), (4.0, 0, 3.5)], mode: PingPong, speed: 1.2, wait: 1.5))),
+        (id: "ajira", spawn: "khajiit", outfit: Some(["common_robe_01"]),
+         path: Some((points: [(5.2, 0, 3.5), (5.2, 0, -3.5)], mode: PingPong, speed: 1.2, wait: 1.5))),
+    ],
+)
