@@ -29,6 +29,7 @@ mod tests;
 
 pub use gather::HeatStats;
 pub use pass::HeatPicture;
+pub use sf_heat;
 
 /// Hot air at this entity: the foot of a plume, or the middle of a layer's surface.
 #[derive(Component, Clone, Debug, PartialEq)]

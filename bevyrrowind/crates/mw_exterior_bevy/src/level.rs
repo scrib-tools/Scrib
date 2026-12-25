@@ -42,6 +42,7 @@ pub mod ai_lab_data;
 pub mod cloud_lab;
 pub mod day;
 pub mod effects;
+pub mod heat;
 pub mod nav;
 mod pack;
 pub mod rock_lab;
@@ -371,6 +372,7 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     known::add(app, &setup.level);
     sparring_drinks::add(app, &setup.level);
     effects::add(app, &setup.level, &setup.worldspace);
+    heat::add(app, &setup.level, &setup.worldspace);
     if setup.level.name == ai_lab::LEVEL
         && let Some(lab) = ai_lab::LabParts::of(&setup)
     {

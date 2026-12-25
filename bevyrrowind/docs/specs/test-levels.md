@@ -732,3 +732,9 @@ adds one at once (the level file itself is not reloaded). Every round each effec
 wait for a shader never pile up over `fx.max_instances`; what is born by the metre goes round a circle for half the round. Panel: on / off,
 camera, amount, limits, what runs (`fx-load`). Proof: `level/effects_tests.rs`; more or longer effects than the budget holds fail
 `the_shipped_effects_fit_the_games_budget`.
+
+## Heat haze level (HH-2, 2026-12-25; awaiting owner, HAZE-1)
+
+Scene `level-heat-haze` (`levels/heat-haze.ron` + `.kit.ron`): four plumes before a barred wall, a post before the largest, a 30 m hot slab
+seen at a flat angle; `heat.enabled` on. `level/heat.rs`, for any level with the word `heat`: a `HeatSource` at each place. The kinds of hot
+air are `records/heat.ron`, live in a dev build. Panel: on / off, camera, strength, speed. Proof: `level/heat_tests.rs`.

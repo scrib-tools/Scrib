@@ -25,6 +25,7 @@ use glam::{Quat, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
 mod effects;
+mod heat;
 mod land;
 #[cfg(test)]
 mod land_tests;
@@ -37,6 +38,7 @@ mod scatter_tests;
 mod tests;
 
 pub use effects::EffectStands;
+pub use heat::HeatPlace;
 pub use land::{CoursePoint, Drain, Land, LandShape, LandWater, Rock, Spring, Wave};
 pub use lights::{Interior, LightLayout, LightRig};
 pub use mesh::MeshData;
@@ -90,6 +92,9 @@ pub struct Level {
     /// A stand for every particle effect the host has loaded (see [`EffectStands`]).
     #[serde(default)]
     pub effects: Option<EffectStands>,
+    /// Hot air at places of the level (see [`HeatPlace`]). Empty: none.
+    #[serde(default)]
+    pub heat: Vec<HeatPlace>,
     /// Enclosed: no sky, this ambient (see [`Interior`]).
     #[serde(default)]
     pub interior: Option<Interior>,
@@ -689,7 +694,7 @@ impl Level {
             }
         }
         out.extend(self.lights.as_ref().and_then(LightRig::problem));
-        out.extend(self.effects.as_ref().and_then(EffectStands::problem));
+        out.extend(self.effects.as_ref().and_then(EffectStands::problem).into_iter().chain(self.heat.iter().filter_map(HeatPlace::problem)));
         if self.interior.as_ref().is_some_and(|i| !i.ambient.is_finite()) {
             out.push("interior: ambient not finite".to_owned());
         }

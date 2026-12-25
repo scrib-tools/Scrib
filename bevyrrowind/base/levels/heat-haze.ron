@@ -1,0 +1,50 @@
+// Synthetic test level (docs/specs/test-levels.md): hot air in front of straight lines (superfargoth heat-haze.md; visual check HAZE-1).
+// Meters, y up, x east, z south. What each kind of hot air looks like is its record in `records/heat.ron`. There are no flames: the
+// boxes and the dark slab only mark where it is hot. Open with `bevyrrowind scene level-heat-haze`.
+(
+    name: "heat-haze",
+    description: "four plumes of hot air in front of a barred wall, a post before the largest, and a 30 m hot slab seen at a flat angle",
+    weather: Some("clear"),
+    cameras: [
+        (name: "plumes", eye: (0.0, 1.7, 9.0), target: (0.0, 2.0, -4.0)),
+        (name: "post", eye: (3.0, 1.7, 4.0), target: (3.0, 2.2, -4.0)),
+        (name: "slab", eye: (24.0, 1.4, 13.0), target: (24.0, 0.8, -22.0)),
+    ],
+    spawns: [(name: "start", at: (0.0, 0.0, 9.0))],
+    objects: [
+        (name: "floor", shape: Ground(size: (60.0, 44.0)), at: (12.0, 0.0, -4.0)),
+        // The straight lines behind the plumes.
+        (name: "wall", shape: Box(size: (16.0, 6.0, 0.3)), at: (0.0, 0.0, -4.5), material: White),
+        (name: "bar 1", shape: Box(size: (0.12, 6.0, 0.1)), at: (-6.0, 0.0, -4.2), material: Dark),
+        (name: "bar 2", shape: Box(size: (0.12, 6.0, 0.1)), at: (-4.5, 0.0, -4.2), material: Dark),
+        (name: "bar 3", shape: Box(size: (0.12, 6.0, 0.1)), at: (-3.0, 0.0, -4.2), material: Dark),
+        (name: "bar 4", shape: Box(size: (0.12, 6.0, 0.1)), at: (-1.5, 0.0, -4.2), material: Dark),
+        (name: "bar 5", shape: Box(size: (0.12, 6.0, 0.1)), at: (0.0, 0.0, -4.2), material: Dark),
+        (name: "bar 6", shape: Box(size: (0.12, 6.0, 0.1)), at: (1.5, 0.0, -4.2), material: Dark),
+        (name: "bar 7", shape: Box(size: (0.12, 6.0, 0.1)), at: (3.0, 0.0, -4.2), material: Dark),
+        (name: "bar 8", shape: Box(size: (0.12, 6.0, 0.1)), at: (4.5, 0.0, -4.2), material: Dark),
+        (name: "bar 9", shape: Box(size: (0.12, 6.0, 0.1)), at: (6.0, 0.0, -4.2), material: Dark),
+        (name: "rail 1", shape: Box(size: (16.0, 0.12, 0.1)), at: (0.0, 1.5, -4.2), material: Dark),
+        (name: "rail 2", shape: Box(size: (16.0, 0.12, 0.1)), at: (0.0, 3.0, -4.2), material: Dark),
+        // What is hot under each plume.
+        (name: "foot torch", shape: Box(size: (0.2, 1.4, 0.2)), at: (-5.2, 0.0, -1.0), material: Orange),
+        (name: "foot small", shape: Box(size: (0.4, 0.3, 0.4)), at: (-3.2, 0.0, -1.0), material: Orange),
+        (name: "foot middle", shape: Box(size: (0.7, 0.3, 0.7)), at: (-0.7, 0.0, -1.0), material: Orange),
+        (name: "foot large", shape: Box(size: (1.4, 0.3, 1.4)), at: (3.0, 0.0, -1.0), material: Orange),
+        // Before the largest: it must stay straight and sharp.
+        (name: "post", shape: Box(size: (0.15, 4.0, 0.15)), at: (3.3, 0.0, 1.0), material: Blue),
+        // The hot surface, and straight things at its far end.
+        (name: "slab", shape: Box(size: (8.0, 0.05, 30.0)), at: (24.0, 0.0, -5.0), material: Dark),
+        (name: "far wall", shape: Box(size: (10.0, 3.0, 0.3)), at: (24.0, 0.0, -22.0), material: White),
+        (name: "far pole 1", shape: Box(size: (0.3, 3.0, 0.3)), at: (21.0, 0.0, -21.0), material: Red),
+        (name: "far pole 2", shape: Box(size: (0.3, 3.0, 0.3)), at: (24.0, 0.0, -21.0), material: Red),
+        (name: "far pole 3", shape: Box(size: (0.3, 3.0, 0.3)), at: (27.0, 0.0, -21.0), material: Red),
+    ],
+    heat: [
+        (source: "torch", at: (-5.2, 1.4, -1.0)),
+        (source: "campfire", at: (-3.2, 0.3, -1.0), size: 0.6),
+        (source: "campfire", at: (-0.7, 0.3, -1.0)),
+        (source: "campfire", at: (3.0, 0.3, -1.0), size: 2.0),
+        (source: "lava", at: (24.0, 0.05, -5.0), area: (4.0, 15.0)),
+    ],
+)

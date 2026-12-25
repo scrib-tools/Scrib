@@ -1,6 +1,6 @@
 [package]
 name = "mw_fx_bevy"
-description = "Particle effects in the game: the framework's FxPlugin, its library filled from the loaded records and refilled on live edits (particles.md)"
+description = "Particle effects and heat haze in the game: the framework's plugins, their libraries filled from the loaded records and refilled on live edits (particles.md, heat-haze.md)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -21,6 +21,7 @@ mw_boot_bevy.workspace = true
 # The builtin mod's records, for apps without a profile.
 mw_mods.workspace = true
 sf_fx_bevy.workspace = true
+sf_heat_bevy.workspace = true
 sf_records.workspace = true
 workspace-hack.workspace = true
 

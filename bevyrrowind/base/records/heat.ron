@@ -1,0 +1,15 @@
+// Hot air that bends the picture behind it (`sf.heat.source`, superfargoth/docs/specs/heat-haze.md): one record per kind of hot air. One
+// more kind is one more record. A dev build shows a saved file at once. Drawn while `heat.enabled` is on; every number is a Guess until the
+// owner looked (visual check HAZE-1).
+//
+// `Plume`: rises from one place. `radius_m`: how wide. `from_m`: where the haze begins above the foot (the flame's tip: a flame is never
+// bent). `height_m`: how high it goes from there. `strength`: how far the picture moves at most, as a share of the radius as it looks.
+// `Layer`: lies on a surface. `depth_m`: the height at which the heat has fallen to 1/e. `bend_mrad`: the most a long look through it is
+// bent, thousandths of a radian. `path_m`: so many metres in full heat bend 63 % of that.
+//
+// Who has one: a level's `heat: [(source: "campfire", at: ...)]`.
+[
+  define(kind: "sf.heat.source", id: "campfire", value: Plume(radius_m: 0.35, from_m: 0.7, height_m: 1.6, strength: 0.15)),
+  define(kind: "sf.heat.source", id: "torch", value: Plume(radius_m: 0.1, from_m: 0.25, height_m: 0.6, strength: 0.15)),
+  define(kind: "sf.heat.source", id: "lava", value: Layer(depth_m: 0.5, bend_mrad: 6.0, path_m: 10.0)),
+]

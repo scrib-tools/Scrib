@@ -466,3 +466,14 @@ Status: **step 1 confirmed by owner 2026-10-19** (no flame/glow shadow blobs in 
   drops fit the light? (4) Does each end softly, no popping or flicker?
 - Log: `level: <n> particle effects on stands`, no `particle effects:` warning or error. Cost: console, camera still: `ab fx.enabled false,true`.
 - Reachable (headless): `mw_exterior_bevy` `level/effects_tests.rs`. Not proven: the look. Status: awaiting owner.
+
+## Heat haze (superfargoth `heat-haze.md`)
+
+### HAZE-1: Hot air bends what is behind it (HH-2, 2026-12-25)
+- Kind: test scene. Run: `bevyrrowind scene level-heat-haze` (12:00, clear, camera `plumes`; the scene turns `heat.enabled` on, it stays off
+  in the game). Hot air over four orange boxes before a wall with dark bars, a blue post before the largest, a 30 m hot slab. No flames.
+- Do: Insert: Go to camera `post`, `slab`; Heat haze on / off; How strong; How fast it rises.
+- Questions: (1) Does the air over the boxes read as heat, not as water or glass? (2) Does the blue post stay straight and sharp, no smear
+  beside it? (3) Over the slab, do the feet of the red poles shimmer more than their heads? (4) Right strength and speed at 1x?
+- Log: `level: 5 hot places`, no `heat haze:` warning, no shader error. Cost: console, camera still: `ab heat.enabled false,true`.
+- Reachable (headless): `mw_exterior_bevy` `level/heat_tests.rs`. Not proven: the look, a real card. Status: awaiting owner.

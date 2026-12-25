@@ -54,6 +54,7 @@ Records live in `bevyrrowind/base/records/` unless another path is given.
 | A group of the magic window (which spells, which items cast by hand, title, column) | `sf.effects.book_section` | `magic_window.ron` |
 | A game screen's layer and whether the world waits (every screen; a mod patches or adds one; read by `mw_boot_bevy/src/ui_screens.rs`, a saved change counts from the next opening) | `ui.screen` | `bevyrrowind/base/records/screens.ron` |
 | A particle effect | `sf.fx.effect` | `fx/<name>.ron`, one file each ([particles](particles.md)) |
+| A kind of hot air that bends the picture (a plume, a layer) | `sf.heat.source` | `heat.ron` ([heat haze](heat-haze.md)); where in a test level: its word `heat` |
 | Which particle effects a spell plays (cast, trail, burst, hit), for all or for one magic effect | `sf.fx.spell` | `spell_fx.ron` |
 | Which items are soul gems | `mw.soul_gems` | `soul_gems.ron` |
 | Which splash a fall into water plays, by its energy | `sf.fx.water` | `water_fx.ron` |
