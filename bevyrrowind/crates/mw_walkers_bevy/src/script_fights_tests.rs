@@ -128,7 +128,7 @@ fn a_repeated_order_is_one_fight_and_a_stop_ends_it() {
 }
 
 /// A combatant without health, as the player's body is after a deadly blow.
-fn corpse() -> Combatant {
+pub(super) fn corpse() -> Combatant {
     Combatant::new(Fighter {
         id: CharacterId(1),
         moveset: MovesetKey::of("none"),

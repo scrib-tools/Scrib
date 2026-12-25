@@ -1261,6 +1261,9 @@ fn feed_animators<G: GroundProbe + Resource>(
             drawn.dir_to_local(m.loco.motion.acceleration) * inv
         };
         a.drive.turn_rate = v.turn;
+        // The mover stands up to a tick ahead of the drawn root; the strides are fitted anew each update, so it does not matter.
+        let level = f32::midpoint(inv.x, inv.z);
+        a.drive.stop = m.applied.stop.filter(|_| !dormant).map(|s| (s.way * level, s.coast * level));
         // The drawn root's motion this frame (smooth at any frame rate, unlike
         // the tick's), composed until the graph's next update consumes it (A2
         // updates every other frame, AN-1); zero while dormant and after a snap.

@@ -107,6 +107,7 @@ pub(crate) fn build(app: &mut App) {
     embedded_asset!(app, "shaders/night.wesl");
     app.init_resource::<MoonImages>()
         .init_resource::<NightFrame>()
+        .init_resource::<crate::SunGlow>()
         .add_systems(
             bevy_app::Update,
             (load_moon_images, prepare_frame).chain().after(crate::SkySystems::Apply),
@@ -142,7 +143,7 @@ fn load_moon_images(config: Res<SkyConfig>, server: Option<Res<AssetServer>>, mu
 fn prepare_frame(
     sky: Res<CurrentSky>,
     config: Res<SkyConfig>,
-    weather: Res<WeatherState>,
+    (weather, glow): (Res<WeatherState>, Res<crate::SunGlow>),
     images: Res<MoonImages>,
     time: Res<Time>,
     cameras: Query<(), With<SkyCamera>>,
@@ -162,7 +163,7 @@ fn prepare_frame(
     let look = &settings.sun_disk;
     u.sun_direction = state.sun.direction;
     u.glare_size = look.glare_size;
-    u.glare_radiance = sun_glow(state, look, weather.0.sun_glare.clamp(0.0, 1.0));
+    u.glare_radiance = sun_glow(state, look, glow.share(&weather.0));
     u.star_density = settings.stars.density.max(0.05);
     u.star_lux = settings.stars.brightest_lux * state.night.stars * weather.0.direct_light_factor();
     u.twinkle = settings.stars.twinkle;
@@ -178,7 +179,7 @@ fn prepare_frame(
     *frame = NightFrame { uniform: u, images: ids, active: !cameras.is_empty() };
 }
 
-/// Radiance in the middle of the glow round the sun, nits; `clear` is the weather's share of it (`sun_glare.rs` goes on with it over
+/// Radiance in the middle of the glow round the sun, nits; `clear` is the weather's and the player's share of it (`sun_glare.rs` goes on with it over
 /// what stands before the sun).
 pub(crate) fn sun_glow(state: &sf_sky::SkyState, look: &sf_sky::SunDiskLook, clear: f32) -> Vec3 {
     let spread = 2.0 * std::f32::consts::PI * look.glare_size * look.glare_size;
