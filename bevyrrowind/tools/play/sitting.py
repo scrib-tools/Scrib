@@ -1,6 +1,6 @@
 # sitting.py: opens the test levels of the owner's sitting (docs/reviews/sitting-2026-12-24.md) and proves that what a row asks can be done
 # there: the body moves, the row's switch takes both values, no error in the log. No verdict on the look.
-#   python bevyrrowind/tools/play/sitting.py sparring|sun|person|touch|swash|coast|fire|cloth|porch|world|wade|haze|upscale|weather|archery|forest      one level each, under a minute
+#   python bevyrrowind/tools/play/sitting.py sparring|sun|person|touch|swash|coast|fire|cloth|porch|world|wade|haze|upscale|weather|archery|forest|camp|raised|sea|wild      one level each, under a minute
 import os, re, sys, threading, time
 from drive import *
 
@@ -235,6 +235,7 @@ def weather():
     opens('level-weather-lab')
     switch('weather.map.enabled', 'true')
     switch('weather.patches.amount', '1', '4')
+    switch('weather.patches.land', '0', '1')
     view('weather-tower', (-600, 120, 600), (-2500, 60, -400), 5)
     for on in ('false', 'true'):
         switch('weather.moving', on)
@@ -262,6 +263,81 @@ def forest():
         switch(name, 'false', 'true')
     view('forest-glade', (1200, 392, 2800), (3160, 230, 5060), 5)
     view('forest-wood', (3000, 222, 3000), (3400, 222, 3100), 5)
+
+
+def put(x, y, z):
+    """The player lets go of the free camera at this point, eye height, and falls or swims from there."""
+    press('F11')
+    time.sleep(.2)
+    call('bevyrrowind/set', {'camera': f'{x},{y},{z},{x + 5},{y},{z}'})
+    time.sleep(.3)
+    press('F11')
+    time.sleep(.5)
+
+
+def raised():
+    opens('level-raised-water')
+    switch('water.volume.enabled', 'false', 'true')
+    view_free = lambda name, eye, at: (press('F11'), time.sleep(.3), view(name, eye, at), press('F11'), time.sleep(.5))
+    view_free('raised-overview', (16, 12, 20), (-6, 1, -5))
+    put(-17, 6.2, -6)
+    time.sleep(2)
+    print('   in the high pool: feet at', feet(), '(water 5.0, floor 3.0)', flush=True)
+    shot('sitting-raised-pool')
+    put(-9, 6.2, -6)
+    for _ in range(6):
+        print('   on the chute', [round(v, 1) for v in feet()], flush=True)
+        time.sleep(1)
+    shot('sitting-raised-chute')
+    put(15, -4, 0)
+    time.sleep(1.5)
+    was = feet()
+    print('   in the room: feet at', was, '(floor -5.7)', words()[:12], flush=True)
+    shot('sitting-raised-room')
+    step('walks on its floor', moves(400) > .3, f'{feet()}', stop_on_fail=False)
+    print('\n'.join(l for l in said(0) if 'volume' in l or 'dry' in l)[:900], flush=True)
+
+
+def camp():
+    opens('level-night-camp')
+    switch('rest.visitors.enabled', 'false', 'true')
+    for night in range(3):  # every second hour somebody comes: a whole night without is rare
+        n = len(log().splitlines())
+        press('Escape', ms=60)
+        click('Rest / Wait', True, wait=3)
+        time.sleep(.5)
+        print('   the screen says', words()[:16], flush=True)
+        shot('sitting-camp-screen')
+        press('Enter')
+        time.sleep(4)
+        print('   after it', words()[:16], [l for l in said(n) if 'visitor' in l or 'rest' in l.lower()][:6], flush=True)
+        shot(f'sitting-camp-{night}')
+        if any('visitors:' in l for l in said(n)):
+            time.sleep(2)
+            shot('sitting-camp-visitor')
+            break
+
+
+def sea():
+    opens('level-open-sea')
+    switch('water.sea_wind_mps', '12', '25')
+    time.sleep(6)
+    for name in ('water.whitecaps', 'water.sea_far_waves', 'water.sea_long_swell'):
+        for on in ('false', 'true'):
+            switch(name, on)
+            time.sleep(3)
+            shot(f'sitting-sea-{name[6:]}-{on}')
+
+
+def wild():
+    opens('level-wildlife')
+    switch('wildlife.enabled', 'false', 'true')
+    step('the player walks', moves() > .5, stop_on_fail=False)
+    press('F11')  # it starts with a body
+    time.sleep(.3)
+    view('wild-pond', (24, 7, 18), (0, 0, -4), 6)
+    view('wild-overview', (0, 60, 85), (0, 0, -10), 6)
+    print('\n'.join(l for l in said(0) if 'wildlife' in l)[:900], flush=True)
 
 
 if __name__ == '__main__':

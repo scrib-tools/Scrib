@@ -81,7 +81,7 @@ pub use crime_record::{
 };
 pub use dialogue::{
     ActionId, ActionOption, DEFAULT_MAX_ENTRIES, DialogueAction, DialogueFocus, DialogueMode, DialogueNav, DialogueRequest, DialogueView,
-    Entry, EntryId, EntryKind, LinkState, SHOW_STANDING, Standing, TextRun, TopicLink, TopicRow, ViewLine,
+    Entry, EntryId, EntryKind, LAYOUT, LinkState, SHOW_STANDING, Standing, TextRun, TopicLink, TopicRow, ViewLine,
 };
 pub use labels::JournalLabels;
 pub use option_rows::{
@@ -111,6 +111,7 @@ pub const TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &UNLIKELY_BELOW,
     &LIKELY_FROM,
     &SHOW_STANDING,
+    &LAYOUT,
     &CONFIRM_S,
     &JOURNAL_IN_HAND,
     &READING_IN_HAND,
