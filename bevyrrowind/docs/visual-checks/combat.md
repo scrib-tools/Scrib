@@ -246,7 +246,7 @@ Reachable: `mw_combat` `tests::roll::the_sword_rolls_by_load_class`; `sf_action_
 
 ### LV-1: Level up (BG-340)
 - Scene `level-sparring`, panel (Insert) tab Level up: Fill the level tally. No new key.
-- Built: a full tally shows a quiet "Ready to advance" line top right and one message; Esc lists "Level up" after Resume; its screen offers the attributes (name, now -> next, xN), three picks (a fourth replaces the last), Confirm raises them and the level. The panel rows Offer in the pause menu / after sleep / after wait / Quiet mark are the data rows `level.offer.*`, `level.cue`. Reach: `mw_exterior_bevy` `level::sparring_lab::tests::the_level_up_rows_fill_the_tally_and_move_the_offer`, `pause_menu::tests::the_pause_menu_level_up_entry_opens_the_screen_and_three_picks_apply`.
+- Built: a full tally shows a quiet "Ready to level up" line top right and one message; Esc lists "Level up" after Resume; its screen offers the attributes (name, now -> next, xN), three picks (a fourth replaces the last), Confirm raises them and the level. The panel rows Offer in the pause menu / after sleep / after wait / Quiet mark are the data rows `level.offer.*`, `level.cue`. Reach: `mw_exterior_bevy` `level::sparring_lab::tests::the_level_up_rows_fill_the_tally_and_move_the_offer`, `pause_menu::tests::the_pause_menu_level_up_entry_opens_the_screen_and_three_picks_apply`.
 - (1) After Fill, does a quiet line show top right, and is it not in the way?
 - (2) Does Esc list Level up after Resume, and do three picks plus Confirm raise the picked stats and the level?
 - (3) After Confirm, are the line and the entry gone?

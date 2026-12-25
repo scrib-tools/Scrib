@@ -76,7 +76,7 @@ fn a_first_start_shows_its_words_and_one_press_prepares_and_ends_in_the_game() {
     let (mut app, ended) = app(machine.start("game"));
     until(&mut app, |page| matches!(page, SetupPage::Ready { .. }));
     let text = said(&mut app);
-    for word in ["First start", "Prepare", "Quit", "Another folder", &machine.at("game").display().to_string()] {
+    for word in ["First-time setup", "Prepare", "Quit", "Another folder", &machine.at("game").display().to_string()] {
         assert!(text.contains(word), "no `{word}` in:\n{text}");
     }
     assert_eq!(ended.get(), None);

@@ -1257,7 +1257,7 @@
             name: "level-night-camp",
             level: "night-camp",
             hour: 21.0,
-            description: "Open ground at night, the player with a sword; visitors at night switched on (camera: camp; pause menu, Rest / Wait; Insert kit panel: Somebody may come, How often)",
+            description: "Open ground at night, the player with a sword; visitors at night switched on (camera: camp; pause menu, Rest or wait; Insert kit panel: Somebody may come, How often)",
             look_for: "a rest of eight hours is broken off: a line says so, less time has passed, a creature or two stand 7 to 12 m away and attack; switched off, the night passes whole",
             flags: ["--set", "rest.visitors.enabled=true"],
             checks: ["IN-NIGHT"],
