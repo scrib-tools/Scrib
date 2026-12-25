@@ -5,7 +5,8 @@ Three questions still wait on the page `docs/reviews/sheet-spell-words-2026-12-2
 # Lane `magic` (branch `claude/after-magic-words`)
 
 Spec: `superfargoth/docs/specs/magic.md`, "Making a spell". **Nobody has seen the window; CI never ran.**
-(state of the tests: see the last commit)
+In `claude/after`. On the merge 2d2d0e4f0: all tests of `mw_rpg_bevy` (840), `sf_ui_screens` (477) and `mw_base` green, clippy of `mw_rpg_bevy`, `sf_ui_screens`, `mw_exterior_bevy` clean; the scene's own tests
+green just before it. Later merges were only compiled. `MERGED: claude/after-magic-words`.
 
 ## Built
 - Engine: `SpellDraft`, `SentenceError`, `Word::Casts` (`sf_effects`); headings and refused options in `sf_ui_screens::compose_screen` (any composing window can use them).
