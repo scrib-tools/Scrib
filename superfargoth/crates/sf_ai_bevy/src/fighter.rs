@@ -422,7 +422,7 @@ const AHEAD_M: f32 = 1.0;
 
 /// The stick length that moves `character` as `intent` asks: a run is a full stick, a walk its share of the walk's own
 /// speed under the run threshold.
-fn stick_of(character: &ActionCharacter, intent: &LocomotionIntent) -> f32 {
+pub(crate) fn stick_of(character: &ActionCharacter, intent: &LocomotionIntent) -> f32 {
     let speed = intent.desired_velocity.with_y(0.0).length();
     if speed <= f32::EPSILON {
         return 0.0;

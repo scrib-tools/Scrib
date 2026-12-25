@@ -1,7 +1,7 @@
 # Storm sea
 
-Status: slices 1 to 5 built, all off in the game, none seen by the owner since; the light through the crests (slice 7) is designed, not built. 2026-12-25.
-Crates: `sf_water` (spectrum, whitecap law, CPU twin), `sf_water_bevy` (`whitecaps.rs`, `far_waves.rs`, `long_swell.rs`, `sea_join.rs`).
+Status: slices 1 to 5 and 7 (the light through the crests) built, all off in the game, none seen by the owner since. 2026-12-25.
+Crates: `sf_water` (spectrum, whitecap law, CPU twin), `sf_water_bevy` (`whitecaps.rs`, `far_waves.rs`, `crest_light.rs`, `long_swell.rs`, `sea_join.rs`).
 Levels `open-sea` (WA-47) and `swash-lab` (WA-43). Why the sea was meek: `docs/reviews/storm-sea-diagnosis-2026-12-21.md`; numbers of
 each slice: `docs/ledger/water.md`. The rest of the water is `water.md`.
 
@@ -49,7 +49,8 @@ What follows for ours:
 
 - 2026-12-18, at the beach with the sea's wind from 12 to 30 m/s (BG-325): "it doesn't add foam or spray at the top of the waves; it also never
   reaches a big stormy sea level, ever". Go for the six slices on 2026-12-21. The owner's reference is Sea of Thieves.
-- Page with three looks, not answered yet: `docs/reviews/sheet-storm-sea-2026-12-25.html`. Slices 1 to 5 and 7 are needed by every option; 8 and 9 wait for it.
+- 2026-12-25, 15:19, on the page `docs/reviews/sheet-storm-sea-2026-12-25.html`: "yes to all recommended" = look B (lit crests, soft foam that spreads), a
+  thunderstorm's waves about 5 m out at sea (at the beach they break and stay small), spray off the crests after the foam.
 - Off in the game until the look and its cost are passed (the rule of 2026-12-21).
 
 ## Slices
@@ -62,14 +63,14 @@ What follows for ours:
 | 4 | Room for a storm's long waves, no sea higher than its wind can hold | `water.sea_long_swell` | built, not seen |
 | 5 | The sea keeps its height round the simulated beach and breaks white before it | `water.sea_even_join`, `water.sea_outer_surf` | built, not seen |
 | 6 | The test of BG-351 | none | done |
-| 7 | Light through the crests: added to the body's colour where the eye looks toward the sun, by how pinched the crest is and by its height against the sea's own height (not metres), in the sun's colour and shadow, tinted by the water's own scattering. Replaces the 40 % by height; its strength is a tunable | `water.crest_light` | next |
-| 8 | Whitecap foam spreads and softens while it fades: a small blur in the step that ages the map | `water.whitecaps.spread` | after the page |
-| 9 | Spray off breaking crests, as `sf_fx` particles where the whitecap map is thick | to be named | after the page |
+| 7 | Light through the crests: added to the body's colour where the eye looks toward the sun, by how pinched the crest is and by its height against the sea's own height (not metres), in the sun's colour and shadow, tinted by the water's own scattering. Replaces the 40 % by height; its strength is a tunable. As built: the fold is the pixel's own (its summed slopes, without the cross term), so it needs no whitecap pass; a crest is full at half the significant height and at the pinch where it would turn white | `water.crest_light`, `.strength`, `.falloff` | built, not seen |
+| 8 | Whitecap foam spreads and softens while it fades: a small blur in the step that ages the map | `water.whitecaps.spread` | next (answered: yes) |
+| 9 | Spray off breaking crests, as `sf_fx` particles where the whitecap map is thick | to be named | after 8 (answered: yes) |
 
 Slice 7's proof without a screen: the same crest is brighter against the sun than with it, equal at night and in shadow, flat water unchanged, and with
 the switch off every pixel is today's.
 
 ## Tests
 
-`sf_water` `whitecaps`, `spectrum`; `sf_water_bevy` `far_waves_gpu_tests`, `whitecaps_gpu_tests`, `local_swell_gpu_tests`, `long_swell`;
+`sf_water` `whitecaps`, `spectrum`; `sf_water_bevy` `far_waves_gpu_tests`, `whitecaps_gpu_tests`, `local_swell_gpu_tests`, `crest_light_gpu_tests`, `long_swell`;
 `sf_shore_bevy` `sea_drive_tests`; `mw_exterior_bevy` `open_sea_tests`.
