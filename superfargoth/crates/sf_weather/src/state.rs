@@ -62,6 +62,22 @@ pub enum Override {
     /// The climate's weights change for slots starting at or after `from`
     /// (e.g. a quest calms a region).
     Weights { climate: RecordId, from: f64, weights: Vec<(RecordId, f32)> },
+    /// A patch of the kind `kind` that stands over one place for a time (a quest's storm). Only while weather travels.
+    Park(ParkedPatch),
+}
+
+/// A patch that stays where it is put ([`WeatherState::park`]).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ParkedPatch {
+    /// The patch kind's record.
+    pub kind: RecordId,
+    /// World X, Z of its centre, and its radius, meters.
+    pub at: [f64; 2],
+    pub radius_m: f32,
+    /// It lives from `start` to `until`, game hours, and takes `grow_hours` to come, and again to go.
+    pub start: f64,
+    pub until: f64,
+    pub grow_hours: f32,
 }
 
 /// Everything the weather needs besides the records: a seed and the
@@ -121,6 +137,24 @@ impl WeatherState {
     /// Replaces `climate`'s weights for slots starting at or after `from`.
     pub fn set_weights(&mut self, climate: &RecordId, from: f64, weights: Vec<(RecordId, f32)>) {
         self.overrides.push(Override::Weights { climate: climate.clone(), from, weights });
+    }
+
+    /// Puts a patch over a place for a time. It gives way to a forced climate as those that drift do.
+    pub fn park(&mut self, patch: ParkedPatch) {
+        self.overrides.push(Override::Park(patch));
+    }
+
+    /// Lets every patch of `kind` that is parked at `now` go, over the time it takes to go; those still to come never do.
+    pub fn unpark(&mut self, kind: &RecordId, now: f64) {
+        self.overrides.retain(|o| !matches!(o, Override::Park(p) if p.kind == *kind && p.start >= now));
+        for o in &mut self.overrides {
+            if let Override::Park(p) = o
+                && p.kind == *kind
+            {
+                // One that is still coming goes as far as it came: no step.
+                p.until = p.until.min(now + f64::from(p.grow_hours.max(0.0)).min(now - p.start));
+            }
+        }
     }
 
     fn phase(&self, c: &Clock) -> f64 {

@@ -23,7 +23,7 @@ use crate::map::{ClimateRaster, Site};
 use crate::moving::{MainWeather, PatchKind, PatchScale, Regime};
 use crate::patch::{LivePatch, PatchEvent, Windows, add_patches, lerp, over};
 use crate::records::Climate;
-use crate::state::{Blend, CHANNELS, CLOUDS, CUES, FOG, PRECIP, SKY, WIND, WeatherState, Weights, pick};
+use crate::state::{Blend, CHANNELS, CLOUDS, CUES, FOG, PRECIP, Override, ParkedPatch, SKY, WIND, WeatherState, Weights, pick};
 
 /// Scripted weights may raise a kind's rate up to this factor over what its records give.
 const RATE_HEADROOM: f64 = 2.0; // tunables: const (how far candidates are thinned; changes no rate)
@@ -397,6 +397,36 @@ impl Moving {
         (self.main.drift_deg + self.main.drift_jitter_deg * (2.0 * n - 1.0)).to_radians()
     }
 
+    /// A patch a script put over a place (the `i`th override), if its kind is one of this world's.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_possible_wrap)]
+    fn parked(&self, i: usize, p: &ParkedPatch) -> Option<PatchEvent> {
+        let key = hash::key(p.kind.as_str());
+        let (row, kind) = self.kinds.iter().enumerate().find(|(_, k)| k.key == key)?;
+        let life = p.until - p.start;
+        if life.is_nan() || life <= 0.0 {
+            return None;
+        }
+        let at = DVec2::from_array(p.at);
+        let radius = f64::from(p.radius_m.max(1.0));
+        Some(PatchEvent {
+            row: ClimateIx(self.first_row + ix(row)),
+            // Below the drifting ones, which count from the clock's start.
+            index: i64::MIN + i as i64,
+            target_climate: self.raster.site_at(at).first().map_or(self.land[0].0, |e| e.0),
+            target: at,
+            mid: p.start + 0.5 * life,
+            life,
+            // Over a half where it lives too shortly to come whole: it turns back on the way.
+            fade: f64::from(p.grow_hours.max(0.0)) / life,
+            velocity: DVec2::ZERO,
+            radius,
+            edge: radius * f64::from(kind.record.edge.max(0.01)),
+            ragged: radius * f64::from(kind.record.ragged.max(0.0)),
+            strength: 1.0,
+            seed: hash::mix(key ^ p.start.to_bits() ^ p.at[0].to_bits().rotate_left(21) ^ p.at[1].to_bits().rotate_left(42)) as u32,
+        })
+    }
+
     /// Candidate `n` of kind `i`, if it happens.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss, clippy::many_single_char_names)]
     fn event(&self, book: &WeatherBook, state: &WeatherState, i: usize, n: i64) -> Option<PatchEvent> {
@@ -463,6 +493,11 @@ impl WeatherState {
             let last = ((to + half) / kind.every_hours).floor() as i64;
             out.extend((first..=last).filter_map(|n| m.event(book, self, i, n)).filter(|e| e.birth() < to.max(from) + 1e-9 && e.death() > from));
         }
+        let parked = self.overrides.iter().enumerate().filter_map(|(i, o)| match o {
+            Override::Park(p) => m.parked(i, p),
+            _ => None,
+        });
+        out.extend(parked.filter(|e| e.birth() < to.max(from) + 1e-9 && e.death() > from));
         out
     }
 

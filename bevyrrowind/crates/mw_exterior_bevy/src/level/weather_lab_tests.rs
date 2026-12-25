@@ -88,6 +88,17 @@ fn every_travelling_weather_comes_over_the_start_camera() {
         let far = app.world().resource::<WorldWeatherMap>().map.sample(at).ch[row::FOG_DENSITY];
         assert!((near - far).abs() < 1e-4 + 0.01 * near, "{name}: fog here {near}, on the map {far}");
     }
+    // Each can be asked to stand here: it comes, and is still over the camera hours later.
+    for (i, (kind, name)) in kinds.iter().enumerate() {
+        let said = press(app.world_mut(), "park", Some(KitValue::Index(i))).expect("the pick goes through");
+        app.world_mut().resource_mut::<GameClock>().skip(3 * super::MS_PER_HOUR);
+        app.update();
+        let w = app.world();
+        let (at, now) = super::here(w).unwrap();
+        let site = w.resource::<WorldWeather>().0.site_under_patches(&w.resource::<WeatherRecords>().0, &w.resource::<WeatherSite>().climates, at, now);
+        assert!(site.iter().any(|(c, share)| c == kind && *share > 0.99), "{name}: {said}, {site:?}");
+        app.world_mut().resource_mut::<GameClock>().skip(3 * super::MS_PER_HOUR);
+    }
     app.world_mut().write_message(SetTunable::new("weather.moving", "false", SetBy::Console));
     for _ in 0..3 {
         app.update();

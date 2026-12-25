@@ -2,6 +2,7 @@
 
 Format: `date | tried | result | verdict | commit or doc`. Newest first. Owner checks are SK-/WE-/FG-/RO-/NS- ids in `bevyrrowind/docs/visual-checks.md`.
 
+2026-12-25 | Number, size and speed of the drifting patches as live factors over their records; a patch parked over a place by a script | headless: double amount = twice as many a day, a place's parked storm comes and goes without a step; a slider draws other patches, those under way do not stay | in, off with `weather.moving` | patches.md "As built"
 2026-12-25 | A test level for weather that travels: climates drawn as letters under a level, a button that jumps to the next patch over the camera (`next_over`) | headless: rain, storm and fog each come over the start camera of `level-weather-lab`, fog there equals the map's; no picture, no ms | open, WE-27 awaits the owner | patches.md "As built"
 2026-12-24 | Ground under rain that drifts: wetness per 32 m cell in a hash map; then on nodes of 128 m, blended | headless, 8 km of land, 40 % rain: 21.7 ms a step and 9.1 s for three days per cell; 1.3 ms and 0.42 s on nodes (cloud machine) | nodes; laptop owed | `sf_surface/src/rained.rs`
 2026-12-24 | Each storm patch has its own lightning, in place of the climates' rate over a disk of 16 km (a patch of 1.4 km had under 1 % of it) | 267 storms at their height: 21.5 strikes an hour each, the weather's record says 30 (the soft edge has less) | in, off with `weather.moving` | `sf_weather/src/storm.rs`

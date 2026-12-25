@@ -367,7 +367,7 @@ fn start(world: &mut World) {
     let launched = world.get_resource::<sf_weather_bevy::WorldWeather>().and_then(|w| {
         w.0.overrides.iter().find_map(|o| match o {
             sf_weather_bevy::sf_weather::Override::Force { preset, .. } => Some(preset.clone()),
-            sf_weather_bevy::sf_weather::Override::Weights { .. } => None,
+            sf_weather_bevy::sf_weather::Override::Weights { .. } | sf_weather_bevy::sf_weather::Override::Park(_) => None,
         })
     });
     let id = launched.unwrap_or_else(|| START.preset_id());

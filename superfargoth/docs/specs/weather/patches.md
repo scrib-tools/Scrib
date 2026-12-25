@@ -1,6 +1,6 @@
 # Island weather and drifting patches
 
-Spec, 2026-12-15; WP1 and WP2 but for parked patches are built (2026-12-25, "As built"), WP3's panel too, without its live values. Owner: one main weather for the whole island with local twists; rain, storms and fog ("foggy cloud") as
+Spec, 2026-12-15; WP1 to WP3 are built (2026-12-25, "As built"), all off in the game. Owner: one main weather for the whole island with local twists; rain, storms and fog ("foggy cloud") as
 patches that drift across regions; a weather map to watch the simulation. Supersedes "regions first" (distant-weather.md, WE4 owner
 decisions). Sources and the code read: `docs/research/weather-simulation-2026-12-15.md`, `local-weather-storm-light-2026-12-15.md`.
 
@@ -82,7 +82,12 @@ calls it, and the game's switch does (`weather.moving`, off). Where it differs f
 - **The panel** (`sf_weathermap_bevy`, switch `weather.map.enabled`, off; lower left): the picture with the host's towns and the player's mark, some
   hours ahead on request (`weather.map.ahead_h`), and under it the main weather, what drifts over the player and what comes next. A picture a
   second while the clock goes on (`weather.map.interval_s`), none while it stands; closed, no system runs. A crate of its own beside the weather,
-  not a tab of the dev panel: any game can add it. Still missing from the design: the patches' number, size and speed as live values.
+  not a tab of the dev panel: any game can add it.
+- **Live values** `weather.patches.amount`, `.size`, `.speed` (1 = the records) scale every kind before the rates are worked out (`PatchScale`), so
+  larger patches are fewer and it rains as often. Another value draws other patches: the sky jumps while a slider moves.
+- **Parked patches** (`Override::Park`, `WeatherState::park`, `unpark`): a kind's patch, standing over a place from one time to another, with the time
+  it takes to come and go; it gives way to a forced climate. Kept in saves (`sf/weather` v3). Shown only while weather travels. No script or console
+  command calls it yet; the weather lab's panel does.
 
 ## The weather map
 

@@ -1,7 +1,6 @@
-# After V1, the weather map: state (2026-12-25, 04:00 Bangkok)
+# After V1, the weather map: state (2026-12-25, morning, Bangkok)
 
-Branch `claude/after-weather`. Order: `climb.md` on `claude/orders`. CI never ran here. Merges clean (0 conflicts) with main 01880ee3e and `origin/ci/batch18` 250c1871c. **It waits: the interface pass comes first**
-(`UI-PASS.md`; this lane's part is `claude/ui-magic`). Go on here when that is in `claude/ui`.
+Branch `claude/after-weather`. Order: `climb.md` on `claude/orders`. CI never ran here. `main` 01880ee3e and later (batch 18) is merged in.
 
 **Works (rows 1 and 2, WP1, most of WP2 and WP3):** main weathers, drifting patches and the CPU field in `sf_weather`; Morrowind's records in
 `bevyrrowind/base/weather/moving.ron`; the map page; the map in the running game. All of it is **off in the game**.
@@ -30,13 +29,16 @@ towns, whether their names overlap on the panel, and the printed warnings. All n
 **In the cloud** install `mesa-vulkan-drivers` first, or the two GPU tests of `sf_weather` skip and still say "ok"; building the Bevy crates needs
 `libwayland-dev libxkbcommon-dev libasound2-dev libudev-dev`. The pass inside the game was compiled, never run.
 
+**New on the 25th, morning:** three sliders in the lab's panel (`weather.patches.amount`, `.size`, `.speed`; live, also in the console), "Let one stand here
+for four hours" (a parked patch, `WeatherState::park`), and a called strike takes the storm that drifts over its place. Saves: `sf/weather` is v3
+(parked patches), older saves open through a step; new golden `weather-v3.sfsave`. Lint of the five touched crates and the save tests are green; the lab level's own test: see the last commit.
+
 **Next:**
 1. The laptop starts `level-weather-lab` once and reads the log (visual-checks WE-27).
-2. The rest of WP3: live factors on number (`amount`), size and speed of the patches: applied to each `PatchKind` in `resolve_moving` (`regime.rs`), compared in
-   `moves_over`, tunables in `sf_weather_bevy`, sliders in `weather-lab.kit.ron`. The rate already follows the size, so size alone keeps the rain.
-3. `called_strike` takes its cloud base from the climate, not from a patch over the place.
-4. Parked patches need a new `Override` variant, which changes the save's golden shape (`sf_save_bevy/tests/shapes/sf.weather.v2.json`).
-5. `mw_weather::script::current_weather` (GetCurrentWeather) and `live_weather` (status) report the region's own draw, not a patch.
+2. A way for a quest to park a patch: no script function or console command calls `WeatherState::park` yet.
+3. `live_weather` (status, `mw_environment_bevy/src/weather.rs`) reports the region's own draw, not a patch over the camera; its caller sits in `live_ab.rs`,
+   which `after-dev-panel` moves: after that. `mw_weather::script::current_weather` the same; nothing in the game calls it yet.
+4. From 16:00 on the 25th: merge `main` with the interface pass in it. Conflict known so far: `bevyrrowind/docs/visual-checks.md` (against `claude/ui`).
 
 **Lines for later.** CHANGELOG: 2026-12-24 weather that travels: one main weather for a world; rain, storms and fog drift over it, with their own
 lightning and wet ground; a page and a panel in the game show it (`bevyrrowind weather map`, `weather.map.enabled`); off in the game. DECISIONS (decided by

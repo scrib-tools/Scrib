@@ -110,6 +110,7 @@ cover, fog, precipitation and wind, so changes glide. Volumetric clouds, fog and
   `sf_weather/src/chart.rs`, `bevyrrowind weather map`; in the running game: `sf_weathermap_bevy/src/lib.rs` (switch `weather.map.enabled`, off; pixels from `sf_weather/src/picture.rs`). Spec: `superfargoth/docs/specs/weather/patches.md`.
   Test level: `weather-lab` (`mw_exterior_bevy/src/level/weather_lab.rs`), climates drawn as letters (`sf_weather/src/drawing.rs`, level field `climates`).
   The resolve pass blends the patches too (`sf_weather/src/map.wgsl`, `WeatherMap::gpu_patches`); redrawn when they have moved enough to show.
+  Live factors on the patches: `weather.patches.amount/size/speed`; one put over a place for a time: `WeatherState::park` (`sf_weather/src/state.rs`).
   Where the player stands: `WorldWeatherMap::under_patches`. A patch's own lightning: `sf_weather/src/storm.rs`; the ground its
   rain wets: `sf_surface/src/rained.rs` (128 m nodes, not saved: a loaded game steps the last hours again).
 - **Weather.** `WeatherPlugin` (`superfargoth/crates/sf_weather_bevy/src/lib.rs:184`): `evaluate` into

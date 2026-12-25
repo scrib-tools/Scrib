@@ -377,8 +377,8 @@ fn a_storm_that_drifts_brings_its_own_lightning() {
     let east = b.climate(&id("east")).unwrap();
     let called = |at: DVec2, t: f64| called_strike(&b, &s, &StrikeGround::default(), east, DVec2::ZERO, t, (at, Some(0.0)), 1);
     let site = s.site_under_patches(&b, &[(east, 1.0)], e.target, e.mid);
-    let under = crate::frame::cloud_base(&b, &s.blend_at(&b, &site, e.mid));
-    let alone = crate::frame::cloud_base(&b, &s.blend(&b, east, e.mid));
+    let under = frame::cloud_base(&b, &s.blend_at(&b, &site, e.mid));
+    let alone = frame::cloud_base(&b, &s.blend(&b, east, e.mid));
     println!("cloud base under the storm {under}, of the climate {alone}");
     assert!((called(e.target, e.mid).cloud_base_m - under).abs() < 1e-3);
     assert!(called(e.target, e.mid).thunder.is_some() && called(DVec2::splat(1.0e6), e.mid).thunder.is_none(), "the storm's own thunder");
@@ -517,4 +517,54 @@ fn the_patches_follow_their_scale() {
     let still = scaled(PatchScale { speed: 0.0, ..Default::default() });
     let stand = s.patches_between(&still, 0.0, 60.0 * DAY);
     assert!(!stand.is_empty() && stand.iter().all(|e| e.velocity.length() < 1e-9));
+}
+
+/// A storm a quest puts over a town: it comes and goes there without a step, stays while it lasts, rains near as on the map, is
+/// the same after a save, goes early when it is let go, and gives way to a forced climate.
+#[test]
+fn a_parked_patch_stands_over_its_place() {
+    let (b, r) = island();
+    let clean = WeatherState::new(5);
+    let (at, start) = (DVec2::new(2500.0, 500.0), 100.0);
+    let storm = ParkedPatch { kind: id("storm"), at: at.to_array(), radius_m: 1500.0, start, until: start + 10.0, grow_hours: 1.0 };
+    let mut s = clean.clone();
+    s.park(storm.clone());
+    let row = b.patch_rows().find(|row| b.patch_preset(*row) == b.preset(&id("thunder"))).unwrap();
+    let own = |s: &WeatherState, t: f64| s.patches(&b, t).into_iter().find(|p| p.centre == at && p.radius == 1500.0).map_or(0.0, |p| p.weight_at(at));
+
+    assert_eq!(s.patches_between(&b, 0.0, 99.0), clean.patches_between(&b, 0.0, 99.0), "nothing else changes");
+    assert_eq!((own(&s, start - 0.1), own(&s, start + 10.1)), (0.0, 0.0));
+    for i in 0..=16 {
+        assert!(own(&s, start + 1.0 + 0.5 * f64::from(i)) > 0.99, "it stands there");
+    }
+    let mut last = 0.0;
+    for i in 0..=660 {
+        let w = own(&s, start - 0.5 + f64::from(i) / 60.0);
+        assert!((w - last).abs() < 0.03, "a step of {}", w - last);
+        last = w;
+    }
+    let m = map(&b, &r, &s, start + 5.0);
+    let site = m.site_at(at);
+    assert!(site.iter().any(|e| e.0 == row && e.1 > 0.99));
+    assert_eq!(s.site_under_patches(&b, &r.site_at(at), at, start + 5.0), site);
+    let saved: WeatherState = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+    assert_eq!(saved.patches(&b, start + 5.0), s.patches(&b, start + 5.0));
+
+    // Let go in the middle, and while it still comes: it leaves from where it is.
+    for (now, gone) in [(start + 4.0, start + 5.0), (start + 0.3, start + 0.6)] {
+        let mut let_go = s.clone();
+        let_go.unpark(&id("storm"), now);
+        assert!((own(&let_go, now) - own(&s, now)).abs() < 0.02, "no step: {} and {}", own(&let_go, now), own(&s, now));
+        assert_eq!(own(&let_go, gone + 0.01), 0.0);
+    }
+    let mut never = s.clone();
+    never.unpark(&id("storm"), start - 1.0);
+    assert_eq!(never, clean);
+
+    let mut held = s.clone();
+    held.force(&id("east"), &id("clear"), start - 5.0, Some(0.1), Some(100.0));
+    assert!(held.site_under_patches(&b, &[(b.climate(&id("east")).unwrap(), 1.0)], at, start + 5.0).iter().all(|e| e.0 != row));
+    let mut other = clean.clone();
+    other.park(ParkedPatch { kind: id("no such kind"), ..storm });
+    assert_eq!(other.patches_between(&b, 0.0, 200.0), clean.patches_between(&b, 0.0, 200.0), "a kind this world lacks");
 }

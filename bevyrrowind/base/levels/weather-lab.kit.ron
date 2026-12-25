@@ -5,6 +5,7 @@ Kit(
     ( name: "Weather", rows: [
       Ab( id: "moving", label: "Weather", tunable: "weather.moving", a: ( value: "true", label: "travels over the land" ), b: ( value: "false", label: "each region its own (as now)" ) ),
       Choice( id: "next", label: "Go to when the next one comes", action: "weather-lab.next", options_from: "weather-lab.kinds" ),
+      Choice( id: "park", label: "Let one stand here for four hours", action: "weather-lab.park", options_from: "weather-lab.kinds" ),
       Slider( id: "amount", label: "How often they come (1 = the records)", tunable: "weather.patches.amount", min: 0, max: 4, step: 0.25 ),
       Slider( id: "size", label: "Their size (1 = the records)", tunable: "weather.patches.size", min: 0.5, max: 4, step: 0.25 ),
       Slider( id: "pace", label: "Their speed (1 = the records)", tunable: "weather.patches.speed", min: 0, max: 4, step: 0.25 ),

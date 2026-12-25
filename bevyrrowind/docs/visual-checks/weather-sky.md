@@ -664,7 +664,8 @@ weather against RDR2 references by live tuning.
 
 ### WE-27: Weather that travels (`scene level-weather-lab`; superfargoth `weather/patches.md`)
 - Kind: synthetic level, climates of its own (`levels/weather-lab.climates.ron`); off in the game (`weather.moving`). Camera `tower`, 10:00.
-- Do: panel (Insert), "Go to when the next one comes": rain, then thunderstorm, then fog; "Now" says what is over you. The camera
+- Do: panel (Insert), "Go to when the next one comes": rain, then thunderstorm, then fog; "Now" says what is over you. "Let one stand here"
+  keeps one over you for four hours; three sliders change how often they come, their size and their speed. The camera
   `ground` starts at a roof on four posts, `high` sees the plate whole (there, speed of the day 300). "Weather map" shows it all from above.
 - Look for: the shower is seen before it is there, it is outside what it is inside, the ground is wet only where it went, size and speed.
 - Reachable: `every_travelling_weather_comes_over_the_start_camera` (`mw_exterior_bevy` `level/weather_lab_tests.rs`).

@@ -3,6 +3,7 @@
 //! `weather.moving`. The level only lays the climates down and registers what the kit asks for:
 //! - `weather-lab.next` (a choice, a button per kind of patch in the records): the clock goes on to when the next one begins to
 //!   lie over the camera. One more kind in `weather/moving.ron` is one more button;
+//! - `weather-lab.park` (the same choice): one of that kind comes to stand over the camera for a few hours, as a quest would ask;
 //! - `weather-lab.speed` (a slider): how fast the clock runs;
 //! - `weather-lab.now` (a readout): the main weather, and what lies over the camera.
 
@@ -17,19 +18,25 @@ use sf_scenekit_bevy::sf_scenekit::KitValue;
 use sf_sky_bevy::GameClock;
 use sf_sky_bevy::sf_ids::clock::MS_PER_HOUR;
 use sf_weather_bevy::sf_weather::chart::plain_name;
-use sf_weather_bevy::sf_weather::{ClimateDrawing, ClimateIx, WeatherBook};
+use sf_weather_bevy::sf_weather::{ClimateDrawing, ClimateIx, ParkedPatch, WeatherBook};
 use sf_weather_bevy::{WeatherRecords, WorldWeather, WorldWeatherMap};
 use sf_world::WorldspaceId;
 
 use super::ai_lab::{day_ms, skip};
 
 const NEXT: &str = "weather-lab.next";
+const PARK: &str = "weather-lab.park";
 const KINDS: &str = "weather-lab.kinds";
 const SPEED: &str = "weather-lab.speed";
 const NOW: &str = "weather-lab.now";
 
 /// How far ahead a patch is looked for, game hours.
 const AHEAD_HOURS: f64 = 60.0 * 24.0; // tunables: const (a developer's button)
+
+/// What the button parks: radius, how long it stays, and how long it takes to come and to go, game hours.
+const PARK_RADIUS_M: f32 = 1200.0; // tunables: const (a developer's button)
+const PARK_HOURS: f64 = 4.0; // tunables: const (a developer's button)
+const PARK_GROW_HOURS: f32 = 0.5; // tunables: const (a developer's button)
 
 /// Lays the drawing `levels/<name>.climates.ron` under the level `ws`; `force` and `hours` as [`WeatherSetup::build`] had them.
 pub fn lay(weather: &mut WeatherSetup, name: &str, ws: &WorldspaceId, force: Option<&RecordId>, hours: f64) -> Result<(), String> {
@@ -42,6 +49,10 @@ pub(super) fn add(app: &mut App) {
     app.kit_options(KINDS, |world| kinds(world).into_iter().map(|(_, name)| name).collect())
         .kit_action(NEXT, |world, value| match value {
             Some(KitValue::Index(i)) => go_to_next(world, i),
+            _ => "pick a weather".to_owned(),
+        })
+        .kit_action(PARK, |world, value| match value {
+            Some(KitValue::Index(i)) => park(world, i),
             _ => "pick a weather".to_owned(),
         })
         .kit_action(SPEED, |world, value| {
@@ -80,6 +91,15 @@ fn go_to_next(world: &mut World, i: usize) -> String {
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
     let ms = ((t - now) * MS_PER_HOUR as f64).ceil() as u64;
     skip(world, ms, day).map_or_else(|| "no clock in this run".to_owned(), |said| format!("{name} is coming: {said}"))
+}
+
+fn park(world: &mut World, i: usize) -> String {
+    let Some((row, name)) = kinds(world).into_iter().nth(i) else { return "nothing travels: switch it on first".to_owned() };
+    let Some((at, now)) = here(world) else { return "no clock or no camera yet".to_owned() };
+    let kind = world.resource::<WeatherRecords>().0.climate_id(row).clone();
+    let patch = ParkedPatch { kind, at: at.to_array(), radius_m: PARK_RADIUS_M, start: now, until: now + PARK_HOURS, grow_hours: PARK_GROW_HOURS };
+    world.resource_mut::<WorldWeather>().0.park(patch);
+    format!("{name} comes over this place and stays {PARK_HOURS:.0} hours")
 }
 
 fn now_text(world: &World) -> Option<String> {

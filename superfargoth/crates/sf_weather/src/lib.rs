@@ -64,7 +64,7 @@ pub use records::{
     BoltTerms, CLIMATE_KIND, Climate, CloudTerms, Cue, DeckTerms, FogTerms, ValleyFogTerms, Lightning, OneShotSet, PRECIP_KIND, PRESET_KIND, GENUS_KIND, CloudGenus, FORM_KIND, CloudForm, CloudFormGroup, FormWithin, WeatherForms, PrecipKind, PrecipLook,
     PrecipTerm, SkyTerms, SurfaceChannel, SurfaceRates, TransitionTiming, WeatherPreset, WindTerms, Window,
 };
-pub use state::{Blend, CHANNELS, CLOUDS, CUES, FOG, ForecastEntry, Override, PRECIP, SKY, WIND, WeatherState};
+pub use state::{Blend, CHANNELS, CLOUDS, CUES, FOG, ForecastEntry, Override, ParkedPatch, PRECIP, SKY, WIND, WeatherState};
 
 use sf_records::{RecordDb, RecordError};
 
