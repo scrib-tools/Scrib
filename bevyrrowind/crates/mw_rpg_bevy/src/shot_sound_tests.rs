@@ -3,7 +3,7 @@
 
 use bevy_ecs::message::Messages;
 use mw_boot_bevy::hot_reload::LiveRecords;
-use sf_audio_bevy::flight::{FlightAudioPlugin, FlightLoop, FlightSound};
+use sf_audio_bevy::flight::{FlightAudioPlugin, FlightLoop};
 use sf_audio_bevy::sf_audio::{SoundBank, SoundFile};
 use sf_audio_bevy::{AudioEvent, PlaySound, SfAudioPlugin, SoundAt};
 use sf_combat_bevy::HitFeelCue;

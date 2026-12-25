@@ -6,12 +6,6 @@
 // `opens`: a screen of the game, by the name it gave itself (`rest`, `alchemy`); it keeps its own rules.
 // `effect`: a `records/fx/` record, at the object. A dev build takes a saved change while it runs.
 [
-  // What the things below sound like (the owner's choice, 25 December 2026).
-  define(kind: "sf.audio.cue", id: "lever_pulled", value: (sounds: ["scrib_lever1", "Open Lock"], levels: [1.0, 1.18], pitch: (0.95, 1.05), volume: (0.561, 0.686))),
-  define(kind: "sf.audio.cue", id: "cook_pot", value: (sounds: ["Bubbles", "mud bubbles"], levels: [1.0, 2.02], pitch: (0.95, 1.05), volume: (0.331, 0.404))),
-  define(kind: "sf.audio.cue", id: "pour_water", value: (sounds: ["scrib_item_potnpour", "Item Potion Down"], levels: [1.0, 0.82], pitch: (0.95, 1.05), volume: (0.602, 0.735))),
-  define(kind: "sf.audio.cue", id: "ring_bell", value: (sounds: ["bell5", "bell1"], levels: [1.0, 1.00], pitch: (0.95, 1.05), volume: (0.921, 1.126))),
-
   define(kind: "sf.interact.verb", id: "ring", value: (label: "Ring", priority: 1)),
   define(kind: "sf.interact.verb", id: "unpack", value: (label: "Unpack", priority: 1)),
   define(kind: "sf.interact.verb", id: "drink", value: (label: "Drink", priority: 1)),

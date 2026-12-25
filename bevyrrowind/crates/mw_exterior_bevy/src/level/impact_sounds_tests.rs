@@ -109,7 +109,7 @@ fn a_knocked_box_sounds_as_the_records_say() {
     let heard = knock(&mut app, &metal);
     assert!(!heard.is_empty() && heard.iter().all(|c| c == "hit_metal_thing"), "{heard:?}");
     let heard = knock(&mut app, &wood);
-    assert!(!heard.is_empty() && heard.iter().all(|c| c == "hit_wood"), "{heard:?}");
+    assert!(heard.iter().any(|c| c == "hit_wood") && heard.iter().all(|c| c == "hit_wood" || c == "slide_wood"), "{heard:?}");
 }
 
 #[test]

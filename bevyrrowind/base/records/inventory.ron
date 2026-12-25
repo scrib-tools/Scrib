@@ -52,13 +52,7 @@
   define(kind: "inv.icon_rule", id: "book", value: (order: 10, categories: ["book"], yaw: Some(20.0), pitch: Some(65.0))),
   define(kind: "inv.icon_rule", id: "potion", value: (order: 10, categories: ["potion"], yaw: Some(0.0), pitch: Some(12.0))),
 
-  // Sounds of every other screen, the owner's choice (25 December 2026): each a signal, so always the same one. Pages rustle.
-  define(kind: "sf.audio.cue", id: "ui_open", value: (sounds: ["scrib_inter_menu1"], pitch: (0.98, 1.02), volume: (0.298, 0.364))),
-  define(kind: "sf.audio.cue", id: "ui_back", value: (sounds: ["scrib_menu_swap"], pitch: (0.98, 1.02), volume: (0.266, 0.325))),
-  define(kind: "sf.audio.cue", id: "ui_move", value: (sounds: ["scrib_inter_menunewxbx"], pitch: (0.98, 1.02), volume: (0.446, 0.545))),
-  define(kind: "sf.audio.cue", id: "ui_choose", value: (sounds: ["Menu Click"], pitch: (0.98, 1.02), volume: (0.959, 1.173))),
-  define(kind: "sf.audio.cue", id: "ui_refuse", value: (sounds: ["scrib_trans_drstn_lokd"], pitch: (0.98, 1.02), volume: (0.371, 0.453))),
-  define(kind: "sf.audio.cue", id: "ui_page", value: (sounds: ["scrib_item_bookpag1_v100", "book page2"], pitch: (0.96, 1.04), volume: (0.442, 0.540))),
+  // Sounds of every other screen, the owner's choice (25 December 2026): each a signal, so always the same one. Pages rustle. Cues: `use_sounds.ron`.
   patch(kind: "ui.feel", id: "screen.open", set: { "sound": "ui_open" }),
   patch(kind: "ui.feel", id: "screen.move", set: { "sound": "ui_move" }),
   patch(kind: "ui.feel", id: "screen.choose", set: { "sound": "ui_choose" }),

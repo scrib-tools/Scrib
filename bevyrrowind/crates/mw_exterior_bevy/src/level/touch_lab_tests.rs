@@ -552,7 +552,7 @@ fn the_button_rings_the_bell() {
     tap(&mut app, false);
     let (told, heard) = noticed(&mut app);
     assert_eq!(told, ["The bell rings out."]);
-    assert_eq!(heard, ["Item Misc Up", "Item Armor Heavy Down"].map(|s| RecordId::new(s).as_str().to_owned()));
+    assert_eq!(heard, ["Item Misc Up", "ring_bell"].map(|s| RecordId::new(s).as_str().to_owned()));
     assert_eq!(prompt(&app), None, "still in");
     frames(&mut app, 2 * 60);
     assert_eq!(prompt(&app), offers("Press", "Button", None), "out again");
