@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use bevy::time::TimeUpdateStrategy;
 use mw_player_bevy::avatar::PlayerFeed;
-use mw_walkers_bevy::held_host::{HeldDrawn, HeldHostSystems, joint_world};
-use mw_walkers_bevy::walkers::Scripted;
+use sf_people_bevy::held_host::{HeldDrawn, HeldHostSystems, joint_world};
+use sf_people_bevy::Scripted;
 use sf_anim::ClipRules;
 use sf_anim::fixtures::{biped, gait};
 use sf_anim::{CookSettings, cook_clip};

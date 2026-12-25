@@ -29,7 +29,7 @@ use super::Walker;
 use super::directive_drive_tests::{HZ, spawn};
 use super::drive_tests::{app_with, home, nav_ws};
 use crate::greeting::{GreetSystems, Greeting, GreetingState, GreetingsRead, HELLO, HelloAsk};
-use crate::performer::WalkerBody;
+use sf_people_bevy::performer::WalkerBody;
 use crate::physics::Dead;
 
 const PLAYER: PerceptTarget = PerceptTarget::Player(HOST_KEY);
@@ -362,7 +362,7 @@ fn who_greets_nobody_is_read_on_full_updates_only() {
                 w.2 += bodies;
             })
             .after(GreetSystems::Apply)
-            .before(crate::directive_drive::drive_directives),
+            .before(sf_people_bevy::directive_drive::DirectiveSystems),
         ),
     );
     let all = [1, 2, 3].map(|key| npc(&mut app, key, 30.0, vec![]));
