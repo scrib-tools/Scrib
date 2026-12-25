@@ -13,10 +13,11 @@ Any of it. No real clip, no graphics card, no Morrowind files here: proven on a 
 code (at most a third of the legs in the air) and have no test.
 
 ## What was tested
-On the merge with `claude/after` of 14:38 (Bangkok): clippy with `-D warnings` of `sf_anim_graph` (with `bake`), `sf_anim_bevy`, `mw_walkers_bevy`,
+On the merge with `claude/after`: clippy with `-D warnings` of `sf_anim_graph` (with `bake`), `sf_anim_bevy`, `mw_walkers_bevy`,
 `mw_devtools_bevy`, `mw_exterior_bevy` clean; `sf_anim_graph` whole, 166 pass (the new ones: a stop at rest, short and long, a foot in the air first, near
-feet stay, a turn, a slope, a walk begun in mid-step, off = the other numbers change nothing); `mw_exterior_bevy` the scene's files and the kits, 17 pass.
-Before the merge: the override test in `mw_walkers_bevy`. Catalog and censuses green.
+feet stay, a turn, a slope, a walk begun in mid-step, off = the other numbers change nothing); `mw_exterior_bevy` the scene's files and the kits, 17 pass
+(one merge earlier). Before the merges: the override test in `mw_walkers_bevy`. Censuses green; the tunables catalog names one fault that is not of this branch:
+`character.human.enabled` (`sf_human/src/settings.rs`) is missing from it.
 **Not run:** the scene's live test (it returned at once: no Morrowind files), `sf_anim_bevy`, `sf_controller_bevy` and `mw_graphs` tests, CI, hakari, deny.
 
 ## What is next

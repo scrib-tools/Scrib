@@ -43,6 +43,7 @@ use mw_nif::{AlphaMode, Cutout, VertexColorMode};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use sf_bake::{BakeError, Baker, Digest, Manifest, PlanCx, ProductKey, RunCx, Step, Store};
+use sf_model::steps::Importers;
 use sf_texture::ktx2_out::is_block_aligned;
 use sf_texture::{Bc7Quality, bc7_ktx2_cutout, delight, shading_grid};
 use sf_vfs::{Vfs, VfsPath};
@@ -324,8 +325,27 @@ pub fn plan_jobs_with<S: PartialEq>(
     (jobs, skipped)
 }
 
-/// `texture.roles`: [`roles_of`] a model, postcard.
-pub struct RolesStep;
+/// The texture uses of a model in another format than NIF (a mod's `.glb`): its base colours.
+pub fn roles_of_model(model: &sf_model::Model) -> Vec<TextureUse> {
+    let used: HashSet<u32> = model.meshes.iter().map(|m| m.material).collect();
+    let materials = model.materials.iter().zip(0u32..).filter(|(_, i)| used.contains(i)).map(|(m, _)| m);
+    materials
+        .filter_map(|m| {
+            let role = match m.alpha {
+                sf_model::AlphaMode::Blend => Role::Translucent,
+                _ if m.unlit || m.emissive.iter().sum::<f32>() > 0.0 => Role::Emissive,
+                _ => Role::Albedo,
+            };
+            let cutoff = if let sf_model::AlphaMode::Mask(cutoff) = m.alpha { Some(cutoff) } else { None };
+            Some(TextureUse { texture: m.base_color_texture.clone()?, role, clamp: [false; 2], cutoff, candidate: false })
+        })
+        .collect()
+}
+
+/// `texture.roles`: [`roles_of`] a model, or [`roles_of_model`] of the one that stands in for it; postcard.
+pub struct RolesStep {
+    pub importers: Importers,
+}
 
 impl Step for RolesStep {
     fn id(&self) -> &'static str {
@@ -337,16 +357,37 @@ impl Step for RolesStep {
     }
 
     fn plan(&self, subject: &str, cx: &mut PlanCx) -> Result<(), BakeError> {
-        cx.file(subject);
+        // An old model is read by its own rules, so its key has no importer in it.
+        if self.reads_nif(subject) {
+            cx.file(subject);
+        } else {
+            self.importers.plan(subject, cx);
+        }
         Ok(())
     }
 
     fn run(&self, subject: &str, cx: &mut RunCx<'_>) -> Result<Vec<u8>, BakeError> {
         let key = || ProductKey::new(ROLES_STEP, subject);
+        if !self.reads_nif(subject) {
+            let (model, file) = self.importers.load(ROLES_STEP, subject, cx)?;
+            if !is_nif(&file) {
+                return postcard::to_stdvec(&roles_of_model(&model)).map_err(|e| BakeError::step(&key(), e));
+            }
+        }
         let bytes = cx.read_file(subject)?;
         let nif = mw_nif::load(&bytes).map_err(|e| BakeError::step(&key(), e))?;
         postcard::to_stdvec(&roles_of(subject, &nif)).map_err(|e| BakeError::step(&key(), e))
     }
+}
+
+impl RolesStep {
+    fn reads_nif(&self, subject: &str) -> bool {
+        is_nif(subject) && self.importers.swaps().of(subject).is_none()
+    }
+}
+
+fn is_nif(path: &str) -> bool {
+    extension(path).eq_ignore_ascii_case("nif")
 }
 
 /// `texture.delight`: decode, de-light, mips, BC7 sRGB KTX2.
@@ -660,15 +701,15 @@ impl fmt::Display for DelightReport {
 
 /// Registers the de-lighting steps and bakes every model's roles, then every albedo texture and
 /// the index. `models` are the referenced model paths; `vfs` the bake's VFS (no baked layer);
-/// `sources` its sources' pack profiles (their companion suffixes, textures-adapter.md §8).
-pub fn bake_delight(baker: &mut Baker, vfs: &Vfs, models: &[String], strength: f32, sources: &TextureSources) -> DelightReport {
+/// `sources` its sources' pack profiles (their companion suffixes, textures-adapter.md §8); `importers` read the models.
+pub fn bake_delight(baker: &mut Baker, importers: &Importers, vfs: &Vfs, models: &[String], strength: f32, sources: &TextureSources) -> DelightReport {
     let started = Instant::now();
     let mut report = DelightReport::default();
-    baker.register(RolesStep);
-    // NIF models that exist (the model bake reports the missing ones).
+    baker.register(RolesStep { importers: importers.clone() });
+    // Models that exist (the model bake reports the missing ones).
     let role_keys: Vec<ProductKey> = models
         .iter()
-        .filter(|m| extension(m).eq_ignore_ascii_case("nif") && VfsPath::new(m.as_str()).is_ok_and(|p| vfs.contains(&p)))
+        .filter(|m| importers.for_path(m).is_some() && VfsPath::new(m.as_str()).is_ok_and(|p| vfs.contains(&p)))
         .map(|m| ProductKey::new(ROLES_STEP, m.as_str()))
         .collect();
     let roles = baker.bake(&role_keys);

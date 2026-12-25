@@ -106,6 +106,22 @@
       "face.jaw.width": 0.23, "face.cheeks.width": 0.09, "head.length": 0.08 },
     holds: ["body.height", "body.shoulders", "body.legs", "body.arms"], uses: ["skeleton_*", "body_*", "face_*"], range: (-1, 4))),
 
+  // One measure each, for a body that has to match another (`human_races.ron`). Every other length and girth holds; the weight follows.
+  define(kind: "sf.human.slider", id: "arms_length", value: (page: "proportions", changes: { "body.arms": 1 },
+    holds: ["body.height", "body.shoulders", "body.legs", "body.hips", "body.neck", "body.chest", "body.waist", "body.upper_arm", "body.thigh", "body.calf"], uses: ["skeleton_*", "body_*"], range: (-3, 3))),
+  define(kind: "sf.human.slider", id: "neck_girth", value: (page: "proportions", changes: { "body.neck": 1 },
+    holds: ["body.height", "body.shoulders", "body.legs", "body.arms", "body.hips", "body.chest", "body.waist", "body.upper_arm", "body.thigh", "body.calf"], uses: ["skeleton_*", "body_*"], range: (-3, 3))),
+  define(kind: "sf.human.slider", id: "chest_girth", value: (page: "proportions", changes: { "body.chest": 1 },
+    holds: ["body.height", "body.shoulders", "body.legs", "body.arms", "body.hips", "body.neck", "body.waist", "body.upper_arm", "body.thigh", "body.calf"], uses: ["skeleton_*", "body_*"], range: (-3, 3))),
+  define(kind: "sf.human.slider", id: "waist_girth", value: (page: "proportions", changes: { "body.waist": 1 },
+    holds: ["body.height", "body.shoulders", "body.legs", "body.arms", "body.hips", "body.neck", "body.chest", "body.upper_arm", "body.thigh", "body.calf"], uses: ["skeleton_*", "body_*"], range: (-3, 3))),
+  define(kind: "sf.human.slider", id: "arm_girth", value: (page: "proportions", changes: { "body.upper_arm": 1 },
+    holds: ["body.height", "body.shoulders", "body.legs", "body.arms", "body.hips", "body.neck", "body.chest", "body.waist", "body.thigh", "body.calf"], uses: ["skeleton_*", "body_*"], range: (-3, 3))),
+  define(kind: "sf.human.slider", id: "thigh_girth", value: (page: "proportions", changes: { "body.thigh": 1 },
+    holds: ["body.height", "body.shoulders", "body.legs", "body.arms", "body.hips", "body.neck", "body.chest", "body.waist", "body.upper_arm", "body.calf"], uses: ["skeleton_*", "body_*"], range: (-3, 3))),
+  define(kind: "sf.human.slider", id: "calf_girth", value: (page: "proportions", changes: { "body.calf": 1 },
+    holds: ["body.height", "body.shoulders", "body.legs", "body.arms", "body.hips", "body.neck", "body.chest", "body.waist", "body.upper_arm", "body.thigh"], uses: ["skeleton_*", "body_*"], range: (-3, 3))),
+
   // Sliders of the face: each holds all other measures of the face.
   define(kind: "sf.human.slider", id: "jaw_width", value: (page: "face", changes: { "face.jaw.width": 1 }, holds: ["face.*"], uses: ["face_*"], range: (-3, 3))),
   define(kind: "sf.human.slider", id: "cheeks_width", value: (page: "face", changes: { "face.cheeks.width": 1 }, holds: ["face.*"], uses: ["face_*"], range: (-3, 3))),

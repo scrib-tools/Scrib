@@ -376,6 +376,7 @@ impl Rpg {
         self.lists.clear();
         self.making = None;
         self.paid_spells.clear();
+        self.spell_orders.clear();
     }
 
     /// Closes `player`'s list with `provider` (the list screen's Back).
@@ -1210,6 +1211,11 @@ fn quoted(session: &TradeSession) -> ServiceEventKind {
 #[allow(clippy::needless_pass_by_value)] // system parameters
 pub(super) fn teach_spells(mut rpg: ResMut<Rpg>, sheets: DialogueSheets, tick: Option<Res<StatTick>>, mut commands: Commands) {
     let tick = tick.map_or(0, |t| u64::from(t.0));
+    if !rpg.spell_orders.is_empty() {
+        for order in std::mem::take(&mut rpg.spell_orders) {
+            commands.write_message(order.command());
+        }
+    }
     if !rpg.paid_spells.iter().any(|p| p.sent.is_none() || p.settled(&sheets, tick)) {
         return;
     }
