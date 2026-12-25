@@ -1,6 +1,6 @@
 # Handoff: call-outs (lane solid, 2026-12-25)
 
-Row `call-outs` of `NEXT.md`, branch `claude/after-call-outs`, from `claude/after`. **Nothing to see or hear yet:** slice 1 of 4, the engine decides who says what and when. RAN_LINE
+Row `call-outs` of `NEXT.md`, branch `claude/after-call-outs`, from `claude/after`. **Nothing to see or hear yet:** slice 1 of 4, the engine decides who says what and when. Ran in the session: all tests of `sf_ai`, `sf_ai_bevy` and `mw_devtools_bevy`, clippy of these and `sf_sample`. CI never ran it.
 
 - Spec: `superfargoth/docs/specs/call-outs.md` (sources, record, slices). Page: `docs/reviews/sheet-call-outs-2026-12-25.html`, two questions: how talkative (A, B, C; recommended B), and whether Morrowind shows "lost you" and "gave up", for which it has no voice, as subtitles (recommended: yes).
 - Built: `sf_ai/src/callout.rs` (record `sf.ai.callout`, the states of a hunt), `sf_ai_bevy/src/callouts.rs` (feeds it, sends `BarkCue`). Switch `ai.callouts.enabled`, off. No game or sample loads the record kind yet, so switching it on does nothing until slice 3 or 4.

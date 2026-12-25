@@ -1,6 +1,6 @@
 # What people and foes shout in a fight and on a search
 
-Status 2026-12-25: slice 1 in work. Switch `ai.callouts.enabled` (off). Who said it, which words and how many at once is there already:
+Status 2026-12-25: slice 1 built, headless; slices 2 to 4 open. Switch `ai.callouts.enabled` (off). Who said it, which words and how many at once is there already:
 [dialogue-rules.md](dialogue-rules.md) "Barks". This spec adds **when**.
 
 ## Goal
