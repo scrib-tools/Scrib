@@ -60,6 +60,7 @@ workspace-hack.workspace = true
 # Real text layout of the theme's font (`ui_theme.rs`).
 bevy = { workspace = true, features = ["ui"] }
 sf_base.workspace = true
+# A mod folder the `dev` watcher test edits.
 tempfile.workspace = true
 
 [lints]

@@ -26,6 +26,7 @@
 //! slots belong to this feed.
 
 use std::collections::HashMap;
+use std::sync::{Arc, Weak};
 
 use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
@@ -36,6 +37,7 @@ use bevy_transform::prelude::*;
 
 use sf_action::{BraceBody, LEFT, LedgeGrip, PalmFrame, RIGHT, Tick, WallBrace};
 use sf_action_bevy::{ActionBody, ActionCharacter};
+use sf_anim::Skeleton;
 use sf_anim_bevy::Animator;
 use sf_anim_graph::{IkTarget, Op};
 use sf_controller::CharacterFrame;
@@ -70,6 +72,25 @@ pub fn hand_joint(a: &Animator, slot: &str) -> Option<usize> {
     })
 }
 
+/// The palm axes of the rigs seen, worked out once per skeleton. A skeleton is known by its address: the weak hold keeps that
+/// address from being given to another one while the entry stands.
+#[derive(Default)]
+pub(crate) struct Palms(HashMap<usize, (Weak<Skeleton>, [Option<PalmFrame>; 2])>);
+
+impl Palms {
+    fn of(&mut self, skeleton: &Arc<Skeleton>) -> [Option<PalmFrame>; 2] {
+        let address = Arc::as_ptr(skeleton).addr();
+        if let Some((_, palms)) = self.0.get(&address) {
+            return *palms;
+        }
+        // A new rig is rare: the ones nobody has any more go then.
+        self.0.retain(|_, (rig, _)| rig.strong_count() > 0);
+        let palms = mw_graphs::palm_axes(skeleton).map(|h| h.and_then(|(fingers, palm)| PalmFrame::new(fingers, palm)));
+        self.0.insert(address, (Arc::downgrade(skeleton), palms));
+        palms
+    }
+}
+
 /// Feeds each body's grip or brace targets and weights to its animator (after [`crate::avatar::feed`]).
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity, clippy::too_many_arguments)]
 pub(crate) fn feed(
@@ -83,8 +104,7 @@ pub(crate) fn feed(
     mut animators: Query<(&mut Animator, Option<&Transform>)>,
     mut logged: Local<HashMap<Entity, Tick>>,
     mut braces: Local<HashMap<Entity, WallBrace>>,
-    // By address; the `Weak` keeps it from being used again for another skeleton.
-    mut palms: Local<HashMap<usize, (std::sync::Weak<sf_anim::Skeleton>, [Option<PalmFrame>; 2])>>,
+    mut palms: Local<Palms>,
 ) {
     let alpha = fixed.overstep_fraction().clamp(0.0, 1.0);
     braces.retain(|e, _| players.contains(*e));
@@ -119,14 +139,7 @@ pub(crate) fn feed(
             }
             b.active = brace_active(body, character);
             // The rig's palm axes, once per skeleton.
-            let skeleton = &a.asset.skeleton;
-            b.palms = palms
-                .entry(std::sync::Arc::as_ptr(skeleton).addr())
-                .or_insert_with(|| {
-                    let axes = mw_graphs::palm_axes(skeleton).map(|h| h.and_then(|(fingers, palm)| PalmFrame::new(fingers, palm)));
-                    (std::sync::Arc::downgrade(skeleton), axes)
-                })
-                .1;
+            b.palms = palms.of(&a.asset.skeleton);
             braces.entry(entity).or_default().update(&drawn, physics, &b, time.delta_secs())
         });
         for (i, slot, param) in [(LEFT, HAND_L, HAND_IK_L), (RIGHT, HAND_R, HAND_IK_R)] {
@@ -198,5 +211,27 @@ fn log_skipped(grip: &LedgeGrip) {
         if let Some(h) = grip.skipped[i] {
             info!("mantle grip: {name} hand skipped, its clip contact lands {:.2} m from the lip target", h.gap);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Rigs that come and go: each new one is worked out anew, though its memory may be an old one's, and nothing piles up.
+    #[test]
+    fn the_palms_of_a_rig_that_is_gone_are_forgotten() {
+        let joint = sf_anim::SourceJoint { name: "root".into(), parent: None, rest: sf_anim::Trs::IDENTITY };
+        let rig = || Arc::new(Skeleton::new(std::slice::from_ref(&joint)).expect("a rig of one joint").0);
+        let mut palms = Palms::default();
+        let kept = rig();
+        palms.of(&kept);
+        for _ in 0..100 {
+            let passing = rig();
+            assert!(!palms.0.contains_key(&Arc::as_ptr(&passing).addr()), "taken for the rig before it");
+            palms.of(&passing);
+        }
+        palms.of(&rig());
+        assert_eq!(palms.0.len(), 2, "the kept one and the last");
     }
 }

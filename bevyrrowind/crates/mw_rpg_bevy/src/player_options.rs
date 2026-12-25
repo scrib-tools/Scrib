@@ -141,7 +141,7 @@ mod tests {
             }
         }
         // A choice reaches its tunable as its id.
-        for (key, pick) in [("ui.main_menu.look", "modern"), ("ui.backdrop.mode", "original"), ("ui.theme.active", "of_some_mod"), ("ui.hud.layout", "quiet_harbour")] {
+        for (key, pick) in [("ui.main_menu.look", "classic"), ("ui.backdrop.mode", "original"), ("ui.theme.active", "of_some_mod"), ("ui.hud.layout", "quiet_harbour")] {
             app.world_mut().resource_mut::<UiSettingsStore>().0.set(key, SettingValue::Text(pick.into())).unwrap();
             app.update();
             let tunables = app.world().resource::<Tunables>();

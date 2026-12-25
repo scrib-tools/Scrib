@@ -87,7 +87,7 @@ pub(crate) struct BreathGmsts {
     pub swim_height_scale: Option<f32>,
 }
 
-/// Registers and binds the `swim.breath.*` tunables, applies the game settings on the `Mod` layer,
+/// Registers and binds the `swim.breath.*` tunables, applies the game settings ([`set_game_settings`]),
 /// and adds [`breathe`] after the swim systems, before `StatSystems::Apply`, and before the movers go on from where
 /// [`InWater`] found them.
 pub(crate) fn add(app: &mut App, gmsts: BreathGmsts) {
@@ -97,20 +97,7 @@ pub(crate) fn add(app: &mut App, gmsts: BreathGmsts) {
     let _refill = app.add_tunable(&REFILL_S).bind_resource(|s: &mut S, v| s.params.refill_s = v);
     let _damage = app.add_tunable(&DAMAGE_PER_S).bind_resource(|s: &mut S, v| s.params.damage_per_s = v);
     let _fraction = app.add_tunable(&SUBMERGED_FRACTION).bind_resource(|s: &mut S, v| s.params.submerged_fraction = v);
-    {
-        let mut tunables = app.world_mut().resource_mut::<Tunables>();
-        // Clamped to each def's range (a modded setting out of range would panic the store).
-        if let Some(hold) = gmsts.hold_s {
-            crate::shadow_tunables::set_layer(&mut tunables, &HOLD_S, hold.clamp(1.0, 600.0), SetBy::Mod, "fHoldBreathTime");
-        }
-        if let Some(damage) = gmsts.damage_per_s {
-            crate::shadow_tunables::set_layer(&mut tunables, &DAMAGE_PER_S, damage.clamp(0.0, 100.0), SetBy::Mod, "fSuffocationDamage");
-        }
-        if let Some(scale) = gmsts.swim_height_scale.filter(|s| *s > 0.0) {
-            let fraction = (1.0 / scale).clamp(0.5, 1.5);
-            crate::shadow_tunables::set_layer(&mut tunables, &SUBMERGED_FRACTION, fraction, SetBy::Mod, "1 / fSwimHeightScale");
-        }
-    }
+    set_game_settings(&mut app.world_mut().resource_mut::<Tunables>(), gmsts);
     app.add_systems(
         FixedUpdate,
         breathe
@@ -120,6 +107,21 @@ pub(crate) fn add(app: &mut App, gmsts: BreathGmsts) {
             .before(StatSystems::Apply)
             .run_if(anybody_in_water),
     );
+}
+
+/// The game settings as what the content says of the `swim.breath.*` tunables: a mod's line stands above them.
+pub(crate) fn set_game_settings(tunables: &mut Tunables, gmsts: BreathGmsts) {
+    use crate::shadow_tunables::set_layer;
+    // Clamped to each def's range (a modded setting out of range would panic the store).
+    if let Some(hold) = gmsts.hold_s {
+        set_layer(tunables, &HOLD_S, hold.clamp(1.0, 600.0), SetBy::Content, "fHoldBreathTime");
+    }
+    if let Some(damage) = gmsts.damage_per_s {
+        set_layer(tunables, &DAMAGE_PER_S, damage.clamp(0.0, 100.0), SetBy::Content, "fSuffocationDamage");
+    }
+    if let Some(scale) = gmsts.swim_height_scale.filter(|s| *s > 0.0) {
+        set_layer(tunables, &SUBMERGED_FRACTION, (1.0 / scale).clamp(0.5, 1.5), SetBy::Content, "1 / fSwimHeightScale");
+    }
 }
 
 /// Who a body's drowning hits: its sheet's owner and whether it breathes water.

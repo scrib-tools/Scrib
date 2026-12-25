@@ -333,7 +333,7 @@ impl Reaction {
 /// Registers [`react`] before [`NavSystems::Corridor`] and ahead of the wander drive, and
 /// [`apply_reaction_intent`] in [`ReactionSystems::Apply`] after it.
 pub(crate) fn add(app: &mut App) {
-    app.configure_sets(
+    app.configure_sets(FixedUpdate, (ReactionSystems::React, ReactionSystems::Apply).in_set(sf_ai_bevy::AiThinkSystems)).configure_sets(
         FixedUpdate,
         ReactionSystems::Apply.in_set(ControllerSystems::Drive).after(NavSystems::Corridor),
     )

@@ -132,6 +132,8 @@ mod archer_tests;
 #[cfg(test)]
 mod archery_tests;
 #[cfg(test)]
+mod sparring_heights_tests;
+#[cfg(test)]
 mod spell_words_tests;
 #[cfg(test)]
 mod open_sea_tests;
@@ -365,6 +367,7 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     }
     held::add(app, &setup.level);
     sf_level_bevy::points::add(app, &setup.level);
+    sf_level_bevy::view::add(app, &setup.level);
     link_names::add(app, &setup.level);
     known::add(app, &setup.level);
     sparring_drinks::add(app, &setup.level);
@@ -578,6 +581,10 @@ fn spawn(
             spawned.insert(sf_sky_bevy::lamp_cache::LampShadowMobility::Static);
         }
         mark(&mut spawned, object);
+        if let Some(id) = hit {
+            // The console's click finds it by its body: its mesh is the renderer's alone.
+            spawned.insert(mw_player_bevy::console_pick::BodyVisual { worldspace: ws.clone(), id });
+        }
     }
     spawn_dummies(&mut commands, level, entry.root);
     commands.insert_resource(FixedBodies(fixed));

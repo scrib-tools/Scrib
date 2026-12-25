@@ -50,7 +50,8 @@ body holds it: `PhysicsWorld::remove` releases it (`release_scale`), so the cach
 
 **Items** (`mw_bake/src/body.rs`, `mw_physics/src/lib.rs`): `body.cook` fits per model (`sf_physics/src/cook.rs`: authored
 hulls, then a covering primitive, one hull, else V-HACD: `decompose`, resolution 32, at most 8 pieces, none dropped; parry
-returns up to twice the hulls asked for, so it is asked for half), `items.check` settles placed items. Which placements are items
+returns up to twice the hulls asked for, so it is asked for half), `items.check` settles placed items, one after the other, lowest
+first (`steps.rs` `settle`; the pages of a bake share the statics' shapes, `CheckShapes`, equal items of a page their hulls). Which placements are items
 and mass (`item_mass` from weight): `mw_physics`. Items insert asleep and stay put until disturbed (`undisturbed` flag,
 `world.rs`; `disturbs`: a gameplay-touched dynamic body, or a kinematic one faster than `PhysicsParams::standing_speed`;
 never a character capsule, which disturbs only through its capped push pass, fix plan slice 12); one whose overlay `physics` blob says it left awake (`ItemMotion`, `sf_physics_bevy/src/stream.rs`) goes

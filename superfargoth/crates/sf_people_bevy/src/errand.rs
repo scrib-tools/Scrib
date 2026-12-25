@@ -83,7 +83,7 @@ pub fn add<W: Routine, F: Fights>(app: &mut App) {
             FixedUpdate,
             (
                 start_errands.run_if(on_message::<StartErrand>),
-                drive_errands::<W, F>.run_if(any_with_component::<WalkerErrand>),
+                drive_errands::<W, F>.in_set(sf_ai_bevy::AiThinkSystems).run_if(any_with_component::<WalkerErrand>),
             )
                 .chain()
                 .in_set(HostSystems::Errand),

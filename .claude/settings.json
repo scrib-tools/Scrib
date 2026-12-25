@@ -51,6 +51,11 @@
             "type": "command",
             "command": "node \"$CLAUDE_PROJECT_DIR/tools/wiki-check.mjs\" drift --brief",
             "timeout": 15
+          },
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/tools/lanes.mjs\" brief",
+            "timeout": 15
           }
         ]
       }

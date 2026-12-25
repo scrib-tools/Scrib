@@ -1,0 +1,33 @@
+/* Theme `quiet`: HUD, prompts, notices, message boxes, subtitles, loading screen. Kept by lane `tools`. Applied after kit.css, so a rule here wins over one of the same weight there. Only
+   what the shared parts of kit.css and the old sheet's HUD part (shadows, the picked row) do not give; colours, sizes and gaps are its tokens (superfargoth/docs/specs/ui-style.md). */
+
+/* A side note over the world reads as text, not as the muted grey of a screen. */
+.sf-hud-mark,
+#sf-hud-quest-name,
+.sf-hud-prompt-row,
+.sf-hud-part #sf-hud-text {
+    color: var(--mw-normal);
+}
+
+/* A question is read before what lies behind it. */
+#sf-message-box {
+    background-color: var(--quiet-dim);
+}
+
+#sf-message-box-panel {
+    background-color: rgb(8, 8, 12);
+}
+
+#sf-message-box-button {
+    min-height: 40px;
+}
+
+#sf-message-box-button:hover {
+    background-color: var(--quiet-hover);
+}
+
+/* What happened, and what somebody says. */
+#sf-toast,
+#sf-subtitle {
+    background-color: var(--mw-panel);
+}

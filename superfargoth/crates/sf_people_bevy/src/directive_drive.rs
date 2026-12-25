@@ -82,6 +82,7 @@ pub fn add<R: Routines>(app: &mut App) {
     app.add_message::<AiLinkCrossed>().add_systems(
         FixedUpdate,
         drive_directives::<R>
+            .in_set(sf_ai_bevy::AiThinkSystems)
             .in_set(DirectiveSystems)
             .in_set(ControllerSystems::Drive)
             .after(NavSystems::Publish)

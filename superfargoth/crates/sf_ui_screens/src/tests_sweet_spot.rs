@@ -30,6 +30,12 @@ fn the_model_turns_the_pick_and_the_cylinder_and_fills_the_notches() {
     let fills: Vec<Color> = parts.dots().iter().map(|d| ui.world().get::<BackgroundColor>(*d).unwrap().0).collect();
     assert_eq!(fills.len(), 3);
     assert!(fills[0] == fills[1] && fills[1] != fills[2]);
+    // The strain is a bar with a word, not only a colour.
+    let mut screen = ui.world_mut().get_mut::<SweetSpotScreen>(root).unwrap();
+    (screen.model.strain01, screen.model.strain) = (0.7, "Strain".into());
+    ui.frames(2);
+    let bar = ui.world_mut().query::<&StatBar>().iter(ui.world()).next().map(|b| b.current);
+    assert!(bar == Some(0.7) && ui.text_of(root).contains("Strain"));
     assert!(ui.text_of(root).contains("Adept lock"));
 }
 
@@ -54,6 +60,9 @@ fn the_mouse_aims_the_button_turns_and_back_leaves() {
     ui.frames(1);
     assert_eq!(events(&mut ui), [SweetSpotEvent::Input { screen, aim_deg: 10.0, turn: true }]);
     ui.world_mut().resource_mut::<ButtonInput<MouseButton>>().release(MouseButton::Left);
+    let got = pressed(&mut ui, GamepadButton::West);
+    assert!(!got.contains(&SweetSpotEvent::Auto { screen }), "not offered: {got:?}");
+    ui.world_mut().get_mut::<SweetSpotScreen>(screen).unwrap().model.auto = true;
     let got = pressed(&mut ui, GamepadButton::West);
     assert!(got.contains(&SweetSpotEvent::Auto { screen }), "{got:?}");
     assert!(got.contains(&SweetSpotEvent::Input { screen, aim_deg: 0.0, turn: false }));

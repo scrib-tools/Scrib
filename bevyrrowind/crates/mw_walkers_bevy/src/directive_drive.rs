@@ -45,7 +45,7 @@ pub(crate) fn add(app: &mut App) {
     sf_people_bevy::directive_drive::add::<MwRoutines>(app);
     app.configure_sets(FixedUpdate, DirectiveSystems.after(ReactionSystems::React).before(drive)).add_systems(
         FixedUpdate,
-        sf_people_bevy::follow::face_leaders.in_set(ControllerSystems::Drive).after(apply_held_intent).before(ReactionSystems::Apply),
+        sf_people_bevy::follow::face_leaders.in_set(sf_ai_bevy::AiThinkSystems).in_set(ControllerSystems::Drive).after(apply_held_intent).before(ReactionSystems::Apply),
     );
 }
 

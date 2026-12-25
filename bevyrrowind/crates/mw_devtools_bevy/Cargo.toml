@@ -90,6 +90,7 @@ sf_scenekit_bevy.workspace = true
 sf_travel.workspace = true
 sf_map.workspace = true
 sf_tunables_bevy.workspace = true
+sf_ui_bevy.workspace = true
 sf_controller.workspace = true
 # console.rs `off foot_placement`: the foot probes switch (`ControllerSettings::foot_probes`, key K).
 sf_controller_bevy.workspace = true
@@ -132,6 +133,8 @@ sf_sky_bevy.workspace = true
 # live_ab.rs `surface` switch: it writes `SurfaceSettings`.
 sf_picture_bevy.workspace = true
 sf_stage_bevy.workspace = true
+# console.rs: `god` for the host's player.
+sf_stats_bevy.workspace = true
 sf_surface_bevy.workspace = true
 sf_terrain_bevy.workspace = true
 sf_weather_bevy.workspace = true
@@ -145,8 +148,6 @@ workspace-hack.workspace = true
 mw_boot_bevy.workspace = true
 # The shipped records, for tests.
 mw_base.workspace = true
-# The screen stack a menu is open on, for tests.
-sf_ui_bevy.workspace = true
 
 [lints]
 workspace = true

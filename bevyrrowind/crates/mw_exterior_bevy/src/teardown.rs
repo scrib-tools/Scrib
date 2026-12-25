@@ -21,6 +21,7 @@
 //!   rotate its good ones out. The teardown itself refuses them first (the frame's `PreUpdate` still saw the game) and
 //!   calls [`abandon_session`]: no queued save or waiting load outlives the world. A trip under way and a rest still
 //!   waiting for the dark end too.
+//! - **Questions.** The message boxes still up or waiting go unanswered: who asked is gone.
 //! - **Not here** (F2b): the RPG state (stats, inventory, journal), the clock, script globals and
 //!   a fresh save identity. The app-lifetime framework entities (sky lights and atmosphere,
 //!   precipitation views, the HUD root, input contexts) stay, as in the first front end.
@@ -84,6 +85,9 @@ fn tear_down(world: &mut World) {
     mw_saves_bevy::forget_rest(world);
     if let Some(mut trips) = world.get_resource_mut::<sf_travel_bevy::ActiveTrips>() {
         trips.clear();
+    }
+    if let Some(mut boxes) = world.get_resource_mut::<sf_ui_bevy::MessageBoxes>() {
+        boxes.clear();
     }
     // Parked worldspaces (CW-9, `sf_world_bevy` park.rs) are disabled: named so they go too.
     let roots: Vec<Entity> = world.query_filtered::<Entity, (With<WorldspaceRoot>, Allow<bevy::ecs::entity_disabling::Disabled>)>().iter(world).collect();
@@ -195,6 +199,7 @@ mod tests {
     #[test]
     fn leaving_the_world_tears_it_down() {
         let mut app = app();
+        app.init_resource::<sf_ui_bevy::MessageBoxes>();
         app.update();
         assert_eq!(*app.world().resource::<State<AppPhase>>().get(), AppPhase::Frontend);
         app.update();
@@ -212,8 +217,11 @@ mod tests {
             let batch = app.world_mut().spawn(sf_scene_bevy::SceneBatch { space: 0, batch: 0 }).id();
             let fill = sf_scene_bevy::BatchZeroFill { space: 0, batch: 0, entity: batch, slots: 1 };
             app.world_mut().resource_mut::<sf_scene_bevy::SceneUploads>().zero_fills.push(fill);
+            let mut boxes = app.world_mut().resource_mut::<sf_ui_bevy::MessageBoxes>();
+            boxes.show("Rest here?", vec!["Yes".into(), "No".into()], &sf_ui_bevy::MessageBoxConfig::default());
             go(&mut app, AppPhase::Frontend);
             app.update();
+            assert!(app.world().resource::<sf_ui_bevy::MessageBoxes>().0.is_empty(), "round {round}: no box");
             assert_eq!(entities(&mut app), frontend, "round {round}: back to the front end's entities");
             assert_eq!(cameras(&mut app), 0);
             assert_eq!(app.world().resource::<WorldspaceRegistry>().iter().count(), 0, "round {round}: registry empty");

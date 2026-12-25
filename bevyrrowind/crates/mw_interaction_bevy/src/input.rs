@@ -186,8 +186,14 @@ pub(crate) fn player_user(
     }
 }
 
+/// [`sf_interaction::InteractableDef::has_uses`] of `target`'s def; without, its record class says what can be done with it (a
+/// cup that can break is taken and carried).
+fn has_uses(defs: &InteractionDefs, target: PlacementId) -> bool {
+    defs.get(target).is_some_and(|d| d.has_uses())
+}
+
 /// A focused target with a def prompts its best offered verb (verb only); one offering none (a
-/// taken seat) prompts nothing. Def-less targets, and a def'd one whose best verb is its record
+/// taken seat) prompts nothing. Def-less targets (or without uses, [`has_uses`]), and a def'd one whose best verb is its record
 /// class's own primary use (a census container's "Open", an activator's "Use"), keep
 /// `activatable`'s prompt (name + verb), unless that prompt is not one of the verb's
 /// [`class_prompts`]: then its verb becomes the first of them (an open swing door's "Close" over
@@ -214,7 +220,7 @@ pub(crate) fn prompt(
     let vocab = data.as_deref().map(InteractionData::vocabulary);
     let target = PlacementId(hit.handle.0);
     let state = players.get(PLAYER_USER).filter(|s| s.target() == Some(target));
-    if defs.get(target).is_some() {
+    if has_uses(&defs, target) {
         primary_prompt(&mut focus, hit, state, &placements, vocab);
     }
     let Some(s) = state else { return };
@@ -369,7 +375,7 @@ pub(crate) fn candidates(
         None => hit.map(|h| vec![(PlacementId(h.handle.0), score(h.distance))]).unwrap_or_default(),
     };
     let class_verb = hit
-        .filter(|h| defs.get(PlacementId(h.handle.0)).is_none())
+        .filter(|h| !has_uses(&defs, PlacementId(h.handle.0)))
         .and_then(|h| focus.target.as_ref().filter(|t| t.handle == h.handle))
         // An owned item's Take sits on the secondary ([`prompt`] moved it there last frame, Carry
         // on the primary: no row has its word).

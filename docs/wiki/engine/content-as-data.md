@@ -38,12 +38,14 @@ Records live in `bevyrrowind/base/records/` unless another path is given.
 | The framework's move rules (locomotion, mantles, sitting) | none (a file each) | `superfargoth/base/framework/rules/{base,traversal,seat}.ron` |
 | A test level, its scene kit, the scene list | none (a file each) | `bevyrrowind/base/levels/<name>.ron`, `<name>.kit.ron`, `bevyrrowind/base/scenes.ron` (listed from the folder) |
 | The bake's lamp emitter overrides and texture pack profiles | none (a file each; a mod's `bake/lamp_emitters.ron` replaces the builtin, `scrib/lamp_emitters.ron` adds to it) | `bevyrrowind/base/bake/{lamp_emitters,texture_profiles}.ron` |
-| The order of the options screen's pages; where a mod's own page stands | `ui.option_page` | `superfargoth/base/framework/records/option_pages.ron` |
+| What stands on which options page, in what order and group; what players do not see | `ui.option_page` | `bevyrrowind/base/records/option_pages.ron` (the framework's: `superfargoth/base/framework/records/option_pages.ron`) |
 | The Display page's rows and the window sizes it offers | `ui.setting`, `ui.window_sizes` | `superfargoth/base/framework/ui/display.ron` (a mod replaces the file) |
 | A font for signs the theme's font lacks | none (a font file each) | `superfargoth/base/framework/ui/fonts/fallback/`, or a mod's `framework/ui/fonts/fallback/` |
 | One more UI theme the player can pick | `ui.theme` | `bevyrrowind/base/records/ui_themes.ron`, its sheet in `base/ui/themes/<id>/theme.css` |
 | The UI theme's rules, the game's English strings | none (a file each) | `bevyrrowind/base/ui/morrowind/theme.css`, `base/l10n/en/bevyrrowind.ftl` |
 | Groundcover species and rules; worldgen species, geology, rock textures, kinds of anchor and road tables | none (a file each) | `bevyrrowind/base/data/{groundcover.ron,worldgen-kit.toml,worldgen-site.toml}`, `base/worldgen/{scatter_species,geology,rock_textures}.toml` |
+| A generated world's own plants and rocks: habitats, leading trees (`rank`), rock groups by size (`tier`), kinds by shore and slope; bake the world after a change | none (a file per world) | `superfargoth/base/framework/worldgen/worlds/<world>.species.toml` |
+| Which of the game's models stand for a generated world's plants and rocks (read at load, no bake) | none (a table per world) | `bevyrrowind/base/worldgen/scatter_models.toml` |
 | The framework's combat difficulty rows, ragdoll reaction curves, rock classes, climate classes and rock regimes | none (a file each) | `superfargoth/base/framework/{combat,ragdoll,rockgen,worldgen}/` |
 | Who buys stolen goods, and at what part of the price (counts while `crime.fence.enabled` is on) | `sf.crime.fence` | `fences.ron` |
 | How a spell's bolt flies (size, speed, drop, life), for all or for one magic effect | `sf.combat.projectile` | `projectiles.ron` |
@@ -55,13 +57,14 @@ Records live in `bevyrrowind/base/records/` unless another path is given.
 | Which particle effects a spell plays (cast, trail, burst, hit), for all or for one magic effect | `sf.fx.spell` | `spell_fx.ron` |
 | Which items are soul gems | `mw.soul_gems` | `soul_gems.ron` |
 | Which splash a fall into water plays, by its energy | `sf.fx.water` | `water_fx.ron` |
+| What a fight sounds like: a weapon's swing and what it adds to a hit; a sound under a name of its own, with its range of pitch and volume | `sf.combat.weapon_sound`; `sf.audio.cue` | `blow_sounds.ron` (what the struck material adds: `sound` in `hit_feel.ron`) |
 | What a swing throws up on a wall, a tree or a rock, by the surface's name | `sf.fx.surface` | `surface_fx.ron` |
 | What a landed hit shows (and may override in its feel), by weapon weight, tier and struck material | `sf.combat.hit_feel` | `hit_feel.ron` |
 | Which music plays when (a mood: its folders and tracks, when, priority) | `sf.audio.music` | `music.ron` |
 | What a surface sounds like when something of it hits something, or slides | `sf.audio.impact` | `impact_sounds.ron` |
 | What an item is made of, by its class or its id | `mw.item.surface` | `item_surfaces.ron` |
 | Which objects break, into what, how much they hold; one object more (`mw.break.object`) or one kept whole | `mw.break.class`, `.object`, `.whole` | `breakables.ron` |
-| A feel number of a system | `sf.tunable` over a declared tunable | `tunables.ron` (spec `tunables.md`) |
+| A feel number of a system | `sf.tunable` over a declared tunable | the base game: `tunables.ron`; a mod: a line `name = value  # why` in its `tunables/<anything>.toml` (no manifest entry; spec `tunables.md`); your own values: `<user data>/mods/my-tunables/tunables/my/<system>.toml`, written by a dev run with every tunable commented out (baked values only in a mod, then bake). All live when saved in a dev build |
 
 How an object moves when used (lever, button, bell): `motions` of its `sf.interact.def` (`base/records/touch.ron`).
 
@@ -73,7 +76,8 @@ How an object moves when used (lever, button, bell): `motions` of its `sf.intera
 - **A missing word in a format** (a condition, a step) is added once, generic, with a test that uses it under a made-up
   name. Never a host, a state machine or a name test for one routine.
 - **Live edits, dev builds only.** A watcher publishes changed files; record files re-run the record step
-  (`mw_boot_bevy/src/hot_reload.rs:1`). Clip sources and graphs re-bake on a worker and swap
+  (`mw_boot_bevy/src/hot_reload.rs:1`), and tunables follow (`mw_exterior_bevy/src/quality_presets.rs`
+  `reload_mod_records`: a value from a later mod wins over a graphics preset's at every level, else the preset stands and the log says so). Clip sources and graphs re-bake on a worker and swap
   (`mw_exterior_bevy/src/anim_hot.rs`); an animation that was playing restarts.
 
 ## Switches and counters

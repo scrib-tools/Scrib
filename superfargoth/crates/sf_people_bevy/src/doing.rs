@@ -108,6 +108,7 @@ pub fn add<F: PersonFacts>(app: &mut App) {
         .add_systems(
             FixedUpdate,
             decide::<F>
+                .in_set(sf_ai_bevy::AiThinkSystems)
                 .run_if(resource_exists::<InteractionClaims>)
                 .run_if(resource_exists::<AiDirectives>)
                 .run_if(resource_exists::<GameClock>)

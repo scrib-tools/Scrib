@@ -84,13 +84,30 @@ impl TileBuilder {
         if let Some(&digest) = products.products.get(&product) {
             return Ok(BuiltTile { bytes: store.get(&digest)?, digest, built: false });
         }
-        let made = self.baker.product_inline(&product);
+        let (digest, outcome) = self.made(&product)?;
+        if let Ok(bytes) = self.kept(&digest) {
+            return Ok(BuiltTile { bytes, digest, built: outcome == Outcome::Built });
+        }
+        // The live store's file of it is broken, and would be at every later run: made once more.
+        self.baker.store().discard(&digest)?;
+        self.baker.forget(&product);
+        let (digest, outcome) = self.made(&product)?;
+        Ok(BuiltTile { bytes: self.kept(&digest)?, digest, built: outcome == Outcome::Built })
+    }
+
+    fn made(&self, product: &ProductKey) -> Result<(Digest, Outcome), BakeError> {
+        let made = self.baker.product_inline(product);
         if made.as_ref().is_err_and(|e| !e.is_failure()) {
             // The disk, not the tile: the next request tries again.
-            self.baker.forget(&product);
+            self.baker.forget(product);
         }
-        let (digest, outcome) = made?;
-        Ok(BuiltTile { bytes: self.baker.store().get(&digest)?, digest, built: outcome == Outcome::Built })
+        made
+    }
+
+    /// The live store's bytes, if they are what they were.
+    fn kept(&self, digest: &Digest) -> std::io::Result<Vec<u8>> {
+        let bytes = self.baker.store().get(digest)?;
+        if Digest::of(&bytes) == *digest { Ok(bytes) } else { Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "changed on the disk")) }
     }
 }
 

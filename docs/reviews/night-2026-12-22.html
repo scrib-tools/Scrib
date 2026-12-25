@@ -1,18 +1,18 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Scrib, 22 to 24 December 2026</title>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Scrib, 22 to 25 December 2026</title>
 <style>body{font:16px/1.55 system-ui,sans-serif;max-width:760px;margin:2rem auto;padding:0 1rem;color:#222;background:#fafaf7}h1{font-size:1.6rem}h2{font-size:1.15rem;margin-top:2rem}table{border-collapse:collapse;width:100%}td,th{padding:.45rem .6rem;border-bottom:1px solid #ccc;text-align:left}@media(prefers-color-scheme:dark){body{background:#1b1b1a;color:#e6e4de}td,th{border-color:#444}}</style></head><body>
-<h1>Scrib, 22 to 24 December 2026</h1>
-<p>From New Game you can play a first job to its payment: make a character, travel to Balmora, join the Fighters Guild, kill the rats, get paid, quit, come back to the same world. A script played it twice in a row on 23 December, also with a normal character of 45 health.  Milestones 4 and 5 are played only in steps, with gold from the console.</p>
+<h1>Scrib, 22 to 25 December 2026</h1>
+<p>From New Game you can play a first job to its payment: make a character, travel to Balmora, join the Fighters Guild, kill the rats, get paid, quit, come back to the same world. A script played it twice in a row on 23 December, also with a normal character of 45 health. Milestones 4 and 5 are played only in steps, with gold from the console.</p>
 <h2>Frame rate</h2>
 <p>At your 2560x1440, full screen, plugged in. Your targets are in brackets.</p>
 <table>
 <tr><th>Scene</th><th>Typical frame</th><th>Slowest 1 %</th></tr>
-<tr><td>Balmora, walking, High</td><td>14.2 ms, 70 fps (16.7: met)</td><td>18.5 to 19.2 ms (20: met)</td></tr>
-<tr><td>Balmora, walking, Medium</td><td>11.6 ms, 86 fps (11.1: missed)</td><td>15.8 to 15.9 ms (13.3: missed)</td></tr>
-<tr><td>Balmora, standing, High</td><td>16.6 ms, 60 fps (16.7: at the limit, one run of 15 s)</td><td>17.9 ms (20: met)</td></tr>
-<tr><td>Balmora, standing, Medium</td><td>12.7 ms, 79 fps (11.1: missed)</td><td>14.3 ms (13.3: missed)</td></tr>
+<tr><td>Balmora, walking, High</td><td>14.0 and 14.3 ms, 70 fps (16.7: met)</td><td>19.1 and 21.7 ms (20: missed on one of two runs)</td></tr>
+<tr><td>Balmora, walking, Medium</td><td>12.1 ms; version 18: 12.0 ms, 83 fps (11.1: missed)</td><td>17.7 ms; version 18: 17.2 ms (13.3: missed)</td></tr>
+<tr><td>Balmora, standing, High</td><td>16.6 and 16.7 ms, 60 fps (16.7: met, at the limit)</td><td>18.7 and 19.1 ms (20: met)</td></tr>
+<tr><td>Balmora, standing, Medium</td><td>12.7 ms, 79 fps (11.1: missed)</td><td>14.6 and 15.2 ms (13.3: missed)</td></tr>
 </table>
-<p>All four rows are the ninth version. <code>main</code> is the eleventh since 15:09, and neither it nor the twelfth has a frame number yet. Walking: two runs each on 24 December, after 09:20. Standing: the ninth version, one run each on 24 December, 10:28.</p>
-<p>The gain that is measured is the memory repair: whenever the graphics card was full, frames took 2 to 3 ms longer, and the seventh version ran with it nearly full (7.7 of 8.2 GB). The small speed changes showed no gain when measured on their own (under 0.5 ms). Medium has 2 to 6 frames over 25 ms in 65 seconds, High 9 to 12. Medium misses its target for the typical frame by half a millisecond walking and 1.6 standing; its slowest frames will likely not meet theirs by the 25th.</p>
+<p>All rows are version 12, 24 December, 15:55 to 16:47: two runs each, but only one for walking on Medium. Version 18 was measured once, walking on Medium: no slower.</p>
+<p>The gain that is measured is the memory repair: whenever the graphics card was full, frames took 2 to 3 ms longer. The small speed changes showed no gain (under 0.5 ms): when you stand, the graphics card is the limit on both presets (97 to 98 % busy). Two changes, off until you have looked, save 0.8 ms together when standing (plainer ground, coarser sky light); that is still not enough.</p>
 <p>High standing at 1440p is still slower than on 14 December, mostly from water, glass and fog. Two changes on High are faster but may change the picture, so they are off until you have looked: sky light at a quarter of the size (0.65 ms) and with fewer steps (0.3 ms).</p>
 
 <h2>What you can do now</h2>
@@ -30,9 +30,6 @@
 <li><b>Get caught.</b> Thefts and attacks are reported, a bounty is set, a guard comes, and you can pay, go to jail or resist.</li>
 <li><b>Read</b> letters and notes from your bag. A note opens again as often as you like while the bag stays open.</li>
 <li><b>Look things up:</b> a map (M) of where you have been, and a magic window in the pause menu.</li>
-<li><b>Walk</b> with Caps Lock held.</li>
-<li><b>Drink a potion in the bag and save there:</b> after loading, the effect is still there. Before, bottle and effect were both gone.</li>
-<li><b>No safe spot on a table or crate:</b> a fighter strikes as high as their weapon goes. People in a fight now hold the weapon they fight with.</li>
 <li><b>Pull a lever, press a button, climb a ladder</b> (tried in the test place for things to touch): the lever opens its gate, the button rings its bell, the ladder takes you up onto the platform.</li>
 <li><b>Put a pin on the map</b> with the right mouse button (the map offers it; placing one was not tried).</li>
 <li><b>Choose window or full screen</b>, size and vertical sync, under Options, Display. A change you do not confirm goes back after 15 seconds.</li>
@@ -44,12 +41,10 @@
 <li>Mouse and controller sensitivity, inverted look and field of view, under Options, Gameplay.</li>
 <li>Skill books teach once. Taking something that belongs to somebody says Steal before you do it, and a witness says something.</li>
 <li>People follow you or attack when a quest says so.</li>
-<li>Books lying in the world open with E and have a Take button.</li>
-<li>Smiths repair damaged gear for gold (Wayn offered it, but nothing was damaged).</li>
-<li>E on a bed at an inn should offer sleep. The try in the game ended at a locked room door, so it is not proven.</li>
+<li>E on a bed at an inn should offer sleep. Not proven: the try ended at a locked room door.</li>
 </ul>
 <h2>Built, switched off until you have seen it</h2>
-<p>Type these in the console. The full list with one question each is in <code>docs/reviews/sitting-2026-12-24.md</code>, grouped by launch.</p>
+<p>Type these in the console. What to judge is in <code>docs/reviews/sitting-2026-12-24.md</code>: eight launches, about 90 minutes, then a longer list for later.</p>
 <table>
 <tr><th>What</th><th>Switch</th></tr>
 <tr><td>Spells that fly at a target</td><td><code>set magic.bolt.enabled true</code></td></tr>
@@ -67,34 +62,37 @@
 </table>
 <h2>Bugs fixed</h2>
 <ul>
-<li><b>The game no longer gets slower the longer you play.</b> Frames went from 17 to 105 ms in half an hour of play. Indoors, the game made another copy of a lake outside about four times a second, and every copy cost time on every frame. With the repair the same round of play stays at 17 to 21 ms (three rounds, nine minutes). It is on <code>main</code> since 24 December, 15:09.</li>
+<li><b>The game no longer gets slower the longer you play.</b> Frames went from 17 to 105 ms in half an hour of play. Indoors, the game made another copy of a lake outside about four times a second, and every copy cost time on every frame. With the repair the same round of play stays at 17 to 21 ms (three rounds, nine minutes; twelve on batch 12).</li>
 <li><b>The game no longer runs out of graphics memory.</b> On the version before, it closed by itself in 4 of 12 starts on a walk through Balmora at 1440p, because up to 2 GB of the card was held without being used. Now none in 10 starts, and 1.5 to 2 GB less taken (BG-537).</li>
-<li><b>Loading a game shows its picture again.</b> The window was black for about ten seconds; now the picture, the bar and "Preparing shaders" stand until the world fades in. Seen in the game on 24 December, on the version now on <code>main</code>.</li>
-<li>A blow that left less than one health froze you: neither dead nor able to fight (BG-444; a test proves it, not played).</li>
-<li>Bandits and creatures did not attack on sight; a rat fell through the floor (BG-424); doors jammed on people behind them (BG-408).</li>
+<li><b>Loading a game shows its picture again.</b> The window was black for about ten seconds; now the picture, the bar and "Preparing shaders" stand until the world fades in.</li>
 <li>You could not lock on to any person or creature, only to training dummies, so your guard faced the wrong way and swings were not aimed. Now you can, with the middle mouse button, and a held guard cuts blows of about 10 to between 3 and 6 (BG-436).</li>
 <li>People swung at the air with short weapons, from where a longsword would reach. Now they step in as close as the blade in their hand needs (BG-454): a dagger that missed 26 times out of 26 now lands about half its swings.</li>
-<li>A stolen thing stayed drawn on its shelf, and the robbed smith hit you to death while the guard talked (BG-383, BG-384).</li>
 </ul>
 <h2>Still wrong</h2>
 <ul>
 <li><b>The first job is hard with a normal character</b> as the game ships. With weapons dealing their own damage, now the default, the script won it twice in a row.</li>
 <li><b>Your sword misses rats about half the time</b>, 3 to 57 cm beside the body. The cause is not known (BG-434).</li>
-<li><b>The smugglers' cave is often lost.</b> The scripted player has lost it on every version since 23 December, 23:25, also when it guarded first (seven of seven). It landed 4 of 24 swings: it stands about 0.8 m above her and the blade passes over her. A fix is built and off: a swing that leans down to its target (<code>set combat.lean.enabled true</code>). It is your choice, in the sitting list (BG-456). The test player inside the game, without a window, won three of five such fights on 24 December. It guards well and stands level with her there: each time close, and in the two losses half of its swings landed. So on level ground it is an even fight, from the slope at the cave's way in a lost one, and the third milestone is not passed.</li>
+<li><b>The smugglers' cave is often lost.</b> The scripted player has lost it on every version since 23 December, 23:25, also when it guarded first (seven of seven). It landed 4 of 24 swings: it stands about 0.8 m above her and the blade passes over her. A fix is built and off: a swing that leans down to its target (<code>set combat.lean.enabled true</code>). It is your choice, in the sitting list (BG-456). The test player inside the game, without a window, won three of five such fights on 24 December. It stands level with her there. So on level ground it is an even fight, from the slope at the cave's way in a lost one, and the third milestone is not passed.</li>
 <li><b>Walking through Balmora still stutters a little on High:</b> 9 to 12 slow frames in 65 seconds at 1440p, the worst 64 ms (BG-356).</li>
-<li>Guards can be slow to notice you (BG-378), nobody flees unless you switch it on (<code>set ai.flight.enabled true</code>, BG-376), you can get wedged in an archway at the strider port (BG-421), and the chest window writes names over icons (BG-365).</li>
+<li>Guards can be slow to notice you (BG-378), nobody flees unless you switch it on (<code>set ai.flight.enabled true</code>, BG-376), and you can get wedged in an archway at the strider port (BG-421).</li>
 </ul>
 <h2>Decisions taken for you</h2>
 <ul>
 <li>A save you chose is never replaced by another without asking. Three automatic and two quick saves are kept; your own are never removed.</li>
 <li>Someone you attack always knows who did it. Other witnesses may not recognise you in poor light, and then there is no bounty.</li>
-<li>Walking is on Caps Lock because the test scenes use Alt. Lockpicking by hand adds no key.</li>
-<li>Casting is a move like drinking: slow walking only, and being knocked out of it costs no magicka.</li>
+<li>Walking is on Caps Lock. Lockpicking by hand adds no key.</li>
 <li>With a bow, the guard button aims and never cancels the shot. Letting go too early keeps the arrow.</li>
 <li>A creature's blow is worth its damage times its chance to land in Morrowind. For the full damage: <code>set mw.combat.creature_damage.hit_roll 0</code>.</li>
 </ul>
 <h2>Where it stands</h2>
-<p>The main version has all eleven batches since 24 December, 15:09, with the repair of the test that was red now and then.</p>
-<p>The eleventh batch, with the repair of the growing slowness, was merged on a green test run. The hour of play has not been run on it: the repair is shown over nine minutes only. The twelfth is put together, played for a few minutes on 24 December, 15:51, and not on <code>main</code> yet: its tests are running. A start as you do it, on a copy of your own data, first stopped at the new setup screen, which said your mods had changed. That is repaired, and the main menu stands after 12 seconds. New in it, all tried: two interface themes that change live, text size and interface size (Options, Interface), and a HUD you can rearrange (pause menu, HUD layout). Not tried: whether these stand after a restart. Switched off: books read in both hands and arrows that stay where they hit. One thing to know: if you add a mod, the game no longer asks to prepare it; use "Prepare the world again" in the main menu's Options.</p>
-<p>The hour of play on the tenth version had no crash. The script lost seven of nine cave fights, and in the last round it could not get the travel guide to talk, so the sixth milestone is not passed.</p>
+<p>Version 18 is on <code>main</code>. It holds everything since version 12, the one you played. On 25 December, 03:06 to 03:30, a script ran it in the game: no crash and no error in the log. Tried there:</p>
+<ul>
+<li>"I am stuck" in the pause menu puts you on free ground, and you can walk on.</li>
+<li>Plates, cups and bowls offer Carry and Steal again. Picking one up and "Put down" were not tried.</li>
+<li>A quest that asks with buttons hears your answer: "No" changes nothing, "Yes" goes on.</li>
+<li>Loading a save from a place whose mod is gone brings you to the main menu with a line that says why, and no save is lost (BG-561). Still wrong there: a tutorial message of the game you left stands over the menu until you click Ok (BG-563).</li>
+</ul>
+<p>Only tested, not tried in the game: a save made in jail, and a door into a place that is gone. Preparing the world again took 5 minutes 42 seconds, with models and textures already prepared.</p>
+<p>Since version 12 the interface has two themes that change live, text and interface size (Options, Interface), and a HUD you can rearrange (pause menu, HUD layout). If you add a mod, the game does not ask to prepare it: use "Prepare the world again" in the main menu's Options.</p>
+<p>Your own play of version 12, ten minutes on 24 December: no crash, but the cave fight was very hard, and you could not tell when a blow landed. Cheats were on from the fourth minute, so the sixth milestone is not passed. Next is the interface pass, then your sitting on that version.</p>
 </body></html>

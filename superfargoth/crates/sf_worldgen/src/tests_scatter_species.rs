@@ -202,7 +202,7 @@ field = [{ kind = "class", class = "cobble", weight = 1 }]
 #[allow(clippy::float_cmp)]
 fn rock_rows_units_and_entries_parse_and_round_trip() {
     let f = parse(ROCKS).unwrap();
-    let talus = f.rocks[&RockContext::Talus];
+    let talus = &f.rocks[&RockContext::Talus];
     assert_eq!((talus.size_min_m, talus.size_max_m, talus.sink_small, talus.align), (0.4, 12.0, 0.4, 0.7));
     let d = rock_declared();
     let default = |n: &str| d.iter().find(|d| d.name == n).unwrap().v;
@@ -213,9 +213,9 @@ fn rock_rows_units_and_entries_parse_and_round_trip() {
     assert_eq!(lava.entries(RockContext::Talus).len(), 2);
     assert_eq!(
         lava.entries(RockContext::Talus)[1],
-        RockEntry::Model { model: "rocks/scree_a".into(), axis_m: 3.2, scale_min: 0.8, scale_max: 1.5, weight: 2.5 }
+        RockEntry::Model { model: "rocks/scree_a".into(), axis_m: 3.2, scale_min: 0.8, scale_max: 1.5, weight: 2.5, place: EntryPlace::default() }
     );
-    assert_eq!(lava.entries(RockContext::Field), [RockEntry::Class { class: "cobble".into(), weight: 1.0 }]);
+    assert_eq!(lava.entries(RockContext::Field), [RockEntry::Class { class: "cobble".into(), weight: 1.0, place: EntryPlace::default() }]);
     assert!(lava.entries(RockContext::Outcrop).is_empty());
     let ash = &f.rock_units["ash"];
     assert_eq!((ash.rockfall, ash.field_stone_per_ha), (default("rockfall"), default("field_stone_per_ha")));
@@ -250,7 +250,7 @@ fn bad_rock_weights_kinds_and_values_are_refused() {
     rock_refused("class = \"block\", weight = 1", "class = \"block\"", "missing field `weight`");
     rock_refused("kind = \"class\", class = \"block\"", "kind = \"stamp\", class = \"block\"", "unknown variant `stamp`");
     rock_refused("kind = \"class\", class = \"block\"", "class = \"block\"", "missing field `kind`");
-    rock_refused("kind = \"class\", class = \"block\"", "kind = \"model\", class = \"block\"", "unknown field `class`");
+    rock_refused("kind = \"class\", class = \"block\"", "kind = \"model\", class = \"block\"", "missing field `model`");
     rock_refused("weight = 1 },\n", "weight = 1, axis_m = 2 },\n", "unknown field `axis_m`");
     rock_refused("class = \"block\"", "class = \"\"", "has a class entry with an empty name");
     rock_refused("{ kind = \"class\", class = \"block\", weight = 1 },",
@@ -311,7 +311,7 @@ fn rock_regimes_parse_override_and_round_trip() {
     let lava = &f.rock_units["lava"];
     assert_eq!((lava.field_stone_in(None), lava.field_stone_in(Some("frost")), lava.field_stone_in(Some("wet"))), (20.0, 80.0, 20.0));
     assert_eq!(lava.field_stone_max(), 80.0);
-    let frost_block = [RockEntry::Class { class: "frost_block".into(), weight: 2.0 }];
+    let frost_block = [RockEntry::Class { class: "frost_block".into(), weight: 2.0, place: EntryPlace::default() }];
     assert_eq!(lava.entries_in(RockContext::Talus, Some("frost")), frost_block);
     assert_eq!(lava.entries_in(RockContext::Talus, Some("wet")), lava.entries(RockContext::Talus), "no list: the unit's");
     assert_eq!(lava.entries_in(RockContext::Talus, None), lava.entries(RockContext::Talus));

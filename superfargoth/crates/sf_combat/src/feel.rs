@@ -72,7 +72,10 @@ pub const STOP_MAX: Def<f32> = def!(float "combat.feel.stop_max_s" = 0.15)
     .unit(Unit::Seconds)
     .help("Longest hit-stop hold, after the weight and guard scales")
     .net(Net::Gameplay);
-pub const TRAUMA_SMALL: Def<f32> = def!(float "combat.feel.trauma.small" = 0.10)
+// Guess, in degrees: the shake peaks at trauma² x 2 degrees of yaw and pitch, 3 of roll (`sf_camera::ShakeParams`). 0.10 was 0.02 and
+// 0.03 degrees: half a pixel of 1440 over a 60 degree view, not to be seen. 0.16 is 0.051 and 0.077: a good pixel, for 0.1 s
+// (it decays 1.6 per second). Medium 0.18 is 0.065 and 0.097, Large 0.30 is 0.18 and 0.27.
+pub const TRAUMA_SMALL: Def<f32> = def!(float "combat.feel.trauma.small" = 0.16)
     .range(0.0, 1.0)
     .help("Camera trauma a Small hit adds for the attacking player")
     .net(Net::Presentation);
@@ -195,6 +198,7 @@ pub struct HitFeel {
     /// First-person attacker: pitch-up view kick, degrees, and its return time.
     pub kick_deg: f32,
     pub kick_s: f32,
+    /// The sounds, all at once: their tag ([`HitFeelTable::sound_names`]).
     pub sound: Option<TagId>,
     pub vfx: Option<TagId>,
     pub rumble: Rumble,
@@ -223,30 +227,25 @@ pub struct FeelTuning {
 
 impl Default for FeelTuning {
     fn default() -> Self {
+        Self::from_values(Def::default_value)
+    }
+}
+
+impl FeelTuning {
+    /// From the tunables' live values.
+    pub fn from_values(read: impl Fn(&Def<f32>) -> f32) -> Self {
         Self {
-            stop: [
-                STOP_SMALL.default_value(),
-                STOP_MEDIUM.default_value(),
-                STOP_LARGE.default_value(),
-            ],
-            weight_light: WEIGHT_LIGHT.default_value(),
-            weight_heavy: WEIGHT_HEAVY.default_value(),
-            weight_unarmed: WEIGHT_UNARMED.default_value(),
-            guarded_scale: GUARDED_SCALE.default_value(),
-            stop_max_s: STOP_MAX.default_value(),
-            trauma: [
-                TRAUMA_SMALL.default_value(),
-                TRAUMA_MEDIUM.default_value(),
-                TRAUMA_LARGE.default_value(),
-            ],
-            defender_scale: DEFENDER_SCALE.default_value(),
-            kick_deg: KICK_DEG.default_value(),
-            kick_s: KICK_S.default_value(),
-            rumble: Rumble {
-                strong: RUMBLE_STRONG.default_value(),
-                weak: RUMBLE_WEAK.default_value(),
-                secs: RUMBLE_S.default_value(),
-            },
+            stop: [read(&STOP_SMALL), read(&STOP_MEDIUM), read(&STOP_LARGE)],
+            weight_light: read(&WEIGHT_LIGHT),
+            weight_heavy: read(&WEIGHT_HEAVY),
+            weight_unarmed: read(&WEIGHT_UNARMED),
+            guarded_scale: read(&GUARDED_SCALE),
+            stop_max_s: read(&STOP_MAX),
+            trauma: [read(&TRAUMA_SMALL), read(&TRAUMA_MEDIUM), read(&TRAUMA_LARGE)],
+            defender_scale: read(&DEFENDER_SCALE),
+            kick_deg: read(&KICK_DEG),
+            kick_s: read(&KICK_S),
+            rumble: Rumble { strong: read(&RUMBLE_STRONG), weak: read(&RUMBLE_WEAK), secs: read(&RUMBLE_S) },
         }
     }
 }
@@ -260,7 +259,8 @@ pub struct FeelPatch {
     pub trauma_defender: Option<f32>,
     pub kick_deg: Option<f32>,
     pub kick_s: Option<f32>,
-    pub sound: Option<String>,
+    /// Sound cues, played together (layers: the armour, the wound); an empty list: silent.
+    pub sound: Option<Vec<String>>,
     pub vfx: Option<String>,
     pub rumble: Option<Rumble>,
 }
@@ -322,6 +322,13 @@ pub struct HitFeelTable {
     rows: Vec<Row>,
     /// The `vfx` words of the rows, by their tag.
     vfx: BTreeMap<TagId, String>,
+    /// The `sound` lists of the rows, by their tag ([`sounds_tag`]).
+    sounds: BTreeMap<TagId, Vec<String>>,
+}
+
+/// The tag of a list of sounds, in its order.
+fn sounds_tag(names: &[String]) -> TagId {
+    TagId::of(&names.join("\n"))
 }
 
 fn key(s: &str) -> Option<TagId> {
@@ -380,6 +387,9 @@ impl HitFeelTable {
         if let Some(vfx) = &f.vfx {
             self.vfx.insert(TagId::of(vfx), vfx.clone());
         }
+        if let Some(sound) = &f.sound {
+            self.sounds.insert(sounds_tag(sound), sound.clone());
+        }
         self.rows.push(Row {
             class,
             tier: r.tier,
@@ -390,7 +400,7 @@ impl HitFeelTable {
                 trauma_defender: f.trauma_defender,
                 kick_deg: f.kick_deg,
                 kick_s: f.kick_s,
-                sound: f.sound.as_deref().map(TagId::of),
+                sound: f.sound.as_deref().map(sounds_tag),
                 vfx: f.vfx.as_deref().map(TagId::of),
                 rumble: f.rumble,
             },
@@ -401,6 +411,11 @@ impl HitFeelTable {
     /// The word a row gave for the `vfx` tag `tag`; `None` for the built-in one.
     pub fn vfx_name(&self, tag: TagId) -> Option<&str> {
         self.vfx.get(&tag).map(String::as_str)
+    }
+
+    /// The cues a row gave for the `sound` tag `tag`; none for the built-in one.
+    pub fn sound_names(&self, tag: TagId) -> &[String] {
+        self.sounds.get(&tag).map_or(&[], Vec::as_slice)
     }
 
     fn row(&self, class: Option<TagId>, tier: Option<Tier>, material: Option<TagId>) -> Option<&Row> {
@@ -497,10 +512,10 @@ mod tests {
 
     const TABLE: &str = r#"(
         rows: [
-            (class: "heavy", tier: Large, material: "plate", feel: (sound: "clang", trauma_attacker: 0.5)),
-            (class: "heavy", tier: Large, material: "*", feel: (sound: "thud", stop_s: 0.12)),
-            (class: "*", tier: Large, material: "plate", feel: (sound: "ring")),
-            (class: "*", tier: Large, material: "*", feel: (sound: "any", stop_s: 0.10)),
+            (class: "heavy", tier: Large, material: "plate", feel: (sound: ["clang"], trauma_attacker: 0.5)),
+            (class: "heavy", tier: Large, material: "*", feel: (sound: ["thud"], stop_s: 0.12)),
+            (class: "*", tier: Large, material: "plate", feel: (sound: ["ring"])),
+            (class: "*", tier: Large, material: "*", feel: (sound: ["any"], stop_s: 0.10)),
         ],
     )"#;
 
@@ -541,8 +556,8 @@ mod tests {
     fn a_row_without_a_tier_counts_for_all_under_those_with_one() {
         let t = HitFeelTable::load(
             r#"(rows: [
-                (material: "plate", feel: (vfx: "made_up", sound: "tick")),
-                (class: "*", tier: Large, material: "*", feel: (sound: "boom")),
+                (material: "plate", feel: (vfx: "made_up", sound: ["tick"])),
+                (class: "*", tier: Large, material: "*", feel: (sound: ["boom"])),
                 (class: "heavy", feel: (stop_s: 0.11)),
             ])"#,
         )
@@ -554,6 +569,9 @@ mod tests {
         assert_eq!(of(Tier::Small, "plate"), (Some("made_up"), Some(tag("tick"))));
         assert_eq!(of(Tier::Large, "plate"), (Some("made_up"), Some(tag("boom"))));
         assert_eq!(of(Tier::Small, "cloth"), (None, Some(HIT)), "the built-in tag has no name");
+        let layers = HitFeelTable::load(r#"(rows: [(material: "zorp", feel: (sound: ["a", "b"])), (material: "mute", feel: (sound: []))])"#).unwrap();
+        let heard = |m| layers.feel(LIGHT, Tier::Small, tag(m)).sound.map(|s| layers.sound_names(s).to_vec());
+        assert_eq!((heard("zorp"), heard("mute"), heard("no row")), (Some(vec!["a".into(), "b".into()]), Some(vec![]), Some(vec![])));
         assert_eq!((t.stop_s(HEAVY, Tier::Large), t.stop_s(LIGHT, Tier::Small)), (0.11, t.builtin(LIGHT, Tier::Small).stop_s));
     }
 
@@ -638,5 +656,25 @@ mod thud_tests {
         assert!(full.strong > light.strong && light.strong > 0.0);
         assert_eq!((t.thud(0.0), ThudTuning { on: false, ..t }.thud(1.0)), (None, None));
         assert!(t.landing(6.0) == 0.0 && t.landing(t.fall_mps) >= 0.5 && t.landing(99.0) > 0.99);
+    }
+
+    /// A light hit's shake: less than a medium one's, scaled by the player's shake strength and gone with the shake off.
+    #[test]
+    fn a_light_hits_shake_is_the_least_and_follows_the_comfort_settings() {
+        use sf_camera::{ComfortSettings, ShakeParams, TraumaShake};
+        let peak = |trauma: f32, comfort: &ComfortSettings| {
+            let mut shake = TraumaShake::new(1);
+            shake.add(trauma);
+            (0..20).map(|_| shake.update(&ShakeParams::default(), comfort, 1.0 / 60.0).to_axis_angle().1.to_degrees()).fold(0.0, f32::max)
+        };
+        let t = FeelTuning::default().trauma;
+        let on = ComfortSettings::default();
+        let (light, medium) = (peak(t[0], &on), peak(t[1], &on));
+        println!("measurement: light {light} degrees, medium {medium}, before 2026-12-24 {}", peak(0.10, &on));
+        assert!(0.0 < light && light < medium, "{light} {medium}");
+        let half = peak(t[0], &ComfortSettings { shake_strength: 0.5, ..on });
+        assert!((half / light - 0.5).abs() < 0.05, "{half} of {light}");
+        assert!(peak(t[0], &ComfortSettings { shake: false, ..on }).abs() < 1e-9);
+        assert!(peak(t[0], &ComfortSettings { shake_strength: 0.0, ..on }).abs() < 1e-9);
     }
 }

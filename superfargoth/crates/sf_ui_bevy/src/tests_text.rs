@@ -864,6 +864,41 @@ fn message_box_choice_flow() {
     assert_eq!(world.query::<&MessageBoxView>().iter(world).count(), 0);
 }
 
+/// As a load does it: the Modal layer cleared under the box. The queue has to
+/// go with it, or the box stays drawn without a screen that takes input.
+#[test]
+fn clearing_takes_the_box_off_the_screen() {
+    let mut app = message_app();
+    let config = app.world().resource::<MessageBoxConfig>().clone();
+    let views = |app: &mut App| {
+        let world = app.world_mut();
+        world.query::<&MessageBoxView>().iter(world).count()
+    };
+    let open = |app: &App| {
+        let stack = &app.world().resource::<ScreenStackRes>().0;
+        stack.is_open("sf.message_box")
+    };
+    for modal_cleared in [false, true] {
+        {
+            let mut boxes = app.world_mut().resource_mut::<MessageBoxes>();
+            boxes.show("Rest here?", vec!["Yes".into(), "No".into()], &config);
+            boxes.show("And there?", vec!["Yes".into(), "No".into()], &config);
+        }
+        app.update();
+        app.update();
+        assert_eq!((views(&mut app), open(&app)), (1, true));
+        if modal_cleared {
+            let mut stack = app.world_mut().resource_mut::<ScreenStackRes>();
+            stack.0.clear(Layer::Modal);
+        }
+        app.world_mut().resource_mut::<MessageBoxes>().clear();
+        app.update();
+        app.update();
+        assert_eq!((views(&mut app), open(&app)), (0, false));
+        assert_eq!(app.world().resource::<Answers>().0, []);
+    }
+}
+
 fn toast_views(app: &mut App) -> Vec<(String, f32)> {
     let world = app.world_mut();
     let mut out = Vec::new();
@@ -939,6 +974,41 @@ fn toast_queue_timing() {
     let views = toast_views(&mut app);
     assert_eq!(views.len(), 1);
     assert!((views[0].1 - full).abs() < 1e-4);
+}
+
+/// A theme's sheet colours a line at any moment, also half faded: the line keeps that colour and goes on fading.
+#[test]
+fn a_line_fades_in_the_colour_a_sheet_gives_it() {
+    let mut app = ui_app(1.0);
+    let config = sf_ui::ToastConfig { base: 1.0, per_char: 0.0, min: 1.0, max: 1.0, fade_in: 0.4, fade_out: 0.4, ..default() };
+    app.insert_resource(Toasts::new(config));
+    app.world_mut().resource_mut::<Toasts>().push("Taken");
+    // Frames are 0.1 s of real time.
+    app.update();
+    app.update();
+    let world = app.world_mut();
+    let (plate, text) = world.query_filtered::<(Entity, &Children), With<ToastView>>().single(world).map(|(e, c)| (e, c[0])).unwrap();
+    let blue = Color::srgba(0.1, 0.2, 0.9, 0.5);
+    let red = Color::srgb(0.9, 0.1, 0.1);
+    world.get_mut::<BackgroundColor>(plate).unwrap().0 = blue;
+    world.get_mut::<TextColor>(text).unwrap().0 = red;
+    let colors = |app: &App| (app.world().get::<BackgroundColor>(plate).unwrap().0, app.world().get::<TextColor>(text).unwrap().0);
+    app.update();
+    let (p, t) = colors(&app);
+    assert!(p.alpha() < blue.alpha() && t.alpha() < 1.0, "still fading in: {p:?} {t:?}");
+    for _ in 0..4 {
+        app.update();
+    }
+    assert_eq!(colors(&app), (blue, red), "whole, in the sheet's colours");
+    for _ in 0..12 {
+        app.update();
+        if app.world().get_entity(plate).is_err() {
+            return;
+        }
+        let (p, t) = colors(&app);
+        assert_eq!((p.with_alpha(0.5), t.with_alpha(1.0)), (blue, red));
+    }
+    panic!("the line never went");
 }
 
 /// `(glyphs, boxes)` of a laid-out text: glyph 0 is the font's "missing" box.

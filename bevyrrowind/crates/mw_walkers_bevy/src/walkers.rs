@@ -1172,12 +1172,7 @@ fn camera_obstacle(
 /// `Shift+J` toggles the mover gizmos (capsule ring, velocity, trajectory; `J` is the journal),
 /// `K` foot placement.
 #[allow(clippy::needless_pass_by_value)]
-fn gizmos(
-    keys: Res<ButtonInput<KeyCode>>,
-    mut g: ResMut<ControllerGizmos>,
-    mut settings: ResMut<ControllerSettings>,
-    grid: Query<&sf_world_bevy::big_space::prelude::Grid>,
-) {
+fn gizmo_keys(keys: Res<ButtonInput<KeyCode>>, mut g: ResMut<ControllerGizmos>, mut settings: ResMut<ControllerSettings>) {
     if keys.just_pressed(KeyCode::KeyJ) && keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]) {
         g.enabled = !g.enabled;
         info!("walker gizmos {}", if g.enabled { "on" } else { "off" });
@@ -1190,6 +1185,10 @@ fn gizmos(
             if settings.foot_probes { "on" } else { "off" }
         );
     }
+}
+
+/// The gizmos are drawn about the floating origin's cell.
+fn gizmo_origin(mut g: ResMut<ControllerGizmos>, grid: Query<&sf_world_bevy::big_space::prelude::Grid>) {
     if let Some(grid) = grid.iter().next() {
         let c = grid.local_floating_origin().cell();
         g.origin = WorldPos::new(IVec3::new(c.x, c.y, c.z), Vec3::ZERO);
@@ -1264,6 +1263,9 @@ pub fn add_body_tunables(app: &mut App) {
 
 /// The tunables of [`add_join_tunables`].
 pub const JOIN_TUNABLES: &[&dyn AnyDef] = sf_anim_bevy::JOIN_TUNABLES;
+
+/// The style layer's smoothing and chooser tunables, for the game catalog.
+pub use sf_anim_graph::style::TUNABLES as STYLE_TUNABLES;
 
 /// Binds the joins' tunables (`anim.join.*`) to every animated character's graph updates (the player's too): a blend time at
 /// its default leaves each graph its own.
@@ -1415,7 +1417,7 @@ pub fn add(app: &mut App, db: Arc<RecordDb>, store: Store, manifest: Manifest, p
             PostUpdate,
             stride_monitor.after(sf_anim_bevy::AnimSystems::Evaluate),
         )
-        .add_systems(Update, (gizmos, report))
+        .add_systems(Update, (gizmo_keys.in_set(mw_game_core::dev_keys::DevLetterKeys), gizmo_origin, report))
         .add_systems(
             Update,
             log_fell_out.run_if(resource_exists::<Messages<sf_physics_bevy::CharacterFellOut>>),
@@ -1477,18 +1479,19 @@ pub fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
                 .in_set(HostSystems::Lamp),
             (crate::post::attend, drive)
                 .chain()
-                .in_set(ControllerSystems::Drive)
+                .in_set(sf_ai_bevy::AiThinkSystems).in_set(ControllerSystems::Drive)
                 .after(NavSystems::Publish)
                 .after(crate::reaction::ReactionSystems::React)
                 .after(HostSystems::Gesture)
                 .before(NavSystems::Corridor),
             apply_held_intent
-                .in_set(ControllerSystems::Drive)
+                .in_set(sf_ai_bevy::AiThinkSystems).in_set(ControllerSystems::Drive)
                 .after(NavSystems::Corridor)
                 .before(crate::reaction::ReactionSystems::Apply),
             // AI14f: a closed swing door on the path: stand clear, open, pass, release (after the
             // corridor and the held intents, whose walk it overrides while it waits).
             crate::door_pass::drive_door_passes
+                .in_set(sf_ai_bevy::AiThinkSystems)
                 .run_if(resource_exists::<sf_interaction_bevy::InteractionClaims>)
                 .in_set(ControllerSystems::Drive)
                 .after(apply_held_intent)
@@ -1499,6 +1502,7 @@ pub fn add_drive(app: &mut App, vocab: Arc<WanderVocabulary>) {
     .add_systems(
         FixedUpdate,
         crate::door_pass::fighters_make_way
+            .in_set(sf_ai_bevy::AiThinkSystems)
             .run_if(resource_exists::<sf_interaction_bevy::DoorSweeps>)
             .after(sf_ai_bevy::AiFighterSystems)
             .after(sf_ai_bevy::chase::chase_targets),

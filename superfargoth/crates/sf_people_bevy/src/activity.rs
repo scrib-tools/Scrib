@@ -205,6 +205,7 @@ pub fn add<W: Routine, D: DirectiveEnds>(app: &mut App) {
                 .chain()
                 .run_if(resource_exists::<InteractionClaims>)
                 .run_if(resource_exists::<AiDirectives>)
+                .in_set(sf_ai_bevy::AiThinkSystems)
                 .in_set(HostSystems::Activity),
         );
 }
@@ -845,7 +846,7 @@ impl Host<'_, '_, '_, '_> {
             }
             if off > within && !(work.walk.is_some() && n.is_arrived()) {
                 // The way there may still be built: it waits, no longer than its time on the way (`interact.activity.way_max_s`).
-                let waits = work.walk.is_some() && n.awaits_tiles();
+                let waits = work.walk.is_some() && n.stands_for_tiles();
                 let speed = self.body.walk_mps * self.body.held.map_or(1.0, |h| h.gates.speed_mul);
                 if let Some(n) = self.nav.as_deref_mut() {
                     walk(n, self.queries.as_deref_mut(), self.body.space, &mut work.walk, goal, speed, self.rules.exec.arrive_dist_m);

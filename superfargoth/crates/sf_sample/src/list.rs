@@ -13,6 +13,7 @@ use sf_ui_screens::{ScreenSystems, SheetRow, SheetRowChosen, SheetScreen, SheetS
 
 use crate::death::alive;
 use crate::items::{Belongings, Items};
+use crate::meters::Doings;
 use crate::{Player, controls};
 
 /// The list's screen record.
@@ -60,16 +61,20 @@ fn choose(mut chosen: MessageReader<SheetRowChosen>, mut has: ResMut<Belongings>
     }
 }
 
-fn fill(has: Res<Belongings>, items: Res<Items>, strings: Res<UiLocalizer>, mut screens: Query<(&UiScreenRoot, &mut SheetScreen)>) {
+fn fill(has: Res<Belongings>, items: Res<Items>, doings: Res<Doings>, strings: Res<UiLocalizer>, mut screens: Query<(&UiScreenRoot, &mut SheetScreen)>) {
     let words = |key: &str| strings.0.text(key).unwrap_or_else(|| key.to_owned());
     for (_, mut screen) in screens.iter_mut().filter(|(root, screen)| root.0.as_str() == LIST && (screen.is_added() || has.is_changed())) {
         let held = has.held().map(|s| s.id);
-        let rows: Vec<SheetRow> = has.0.loadout.inventory().stacks().iter().map(|s| SheetRow {
+        let rows: Vec<SheetRow> = has.0.loadout.inventory().stacks().iter().map(|s| {
+            let mut row = SheetRow {
             name: items.0.get(&s.item).map_or_else(|| s.item.to_string(), |i| words(&i.name)),
             value: s.count.to_string(),
             key: s.id.0.to_string(),
             chosen: held == Some(s.id),
             ..SheetRow::default()
+            };
+            doings.show(s, words, &mut row);
+            row
         }).collect();
         let about = words(if rows.is_empty() { "items-none" } else { "items-about" });
         screen.model = SheetScreenModel { heading: words("items-title"), about, columns: vec![vec![SheetSectionView { title: String::new(), rows }]] };
