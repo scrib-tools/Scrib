@@ -67,6 +67,7 @@ pub mod screen_edges_lab;
 mod sun_glare_tests;
 pub mod shadow_lab;
 pub mod talk_lab;
+pub mod gait_lab;
 pub mod grip_lab;
 pub mod held;
 pub mod object_use_lab;
@@ -381,6 +382,7 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     if setup.level.name == talk_lab::LEVEL {
         talk_lab::add(app);
     }
+    gait_lab::add(app, &setup.level);
     if setup.level.name == grip_lab::LEVEL {
         grip_lab::add(app);
     }

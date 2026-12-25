@@ -284,6 +284,12 @@ owner's kept clips (superfargoth `locomotion.md` "Turns, starts, stops and pivot
 - Reachability: `level::turns_tests::every_turn_clip_plays_in_the_scene_and_none_with_the_toggle_off` through the game's plugins
   (`level/live.rs`, the headless run shared with the street) over the last bake: run `bevyrrowind bake` first.
 
+## Gait lab (BG-38, 2026-12-25; awaiting owner, ANIM-20)
+
+Scene `level-gait-lab` (`levels/gait-lab.ron` + `.kit.ron`): 560 m of flat ground, the player in third person. Panel, no keys: the moves
+(`anim.gait.new_loops`: Morrowind's or the new loops) and the pace, walk, jog or sprint (`level/gait_lab.rs` edits the tick's command). For
+any later set of gait clips too. Proof: `level/gait_lab_tests.rs`.
+
 ## Settle steps (2026-12-25; awaiting owner, ANIM-24)
 
 `levels/steps.ron` + `.kit.ron`, scene `level-steps` (cameras `row`, `feet`): four NPCs go a short way and stop, over and over, at 1.0, 1.7 and 1.4 m/s
