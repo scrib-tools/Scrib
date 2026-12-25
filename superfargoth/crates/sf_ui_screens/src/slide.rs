@@ -268,7 +268,7 @@ pub(crate) fn spawn_header(commands: &mut Commands, root: Entity, colors: &Scree
         ))
         .id();
     let head = row;
-    // The same room at both sides keeps the names in the middle.
+    // The same room at both sides keeps the names in the middle; where the load needs more, the empty side gives it.
     let side = Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), min_width: Val::Px(0.0), ..Node::default() };
     commands.spawn((part("sf-inventory-head-side"), side.clone(), Pickable::IGNORE, ChildOf(head)));
     let names = Node { flex_shrink: 0.0, align_items: AlignItems::Center, column_gap: text_px(GAP[2]), ..Node::default() };
@@ -279,10 +279,13 @@ pub(crate) fn spawn_header(commands: &mut Commands, root: Entity, colors: &Scree
         align_items: AlignItems::Center,
         column_gap: text_px(GAP[2]),
         row_gap: text_px(GAP[0]),
+        min_width: Val::Auto,
         ..side
     };
     let load = commands.spawn((part("sf-inventory-load"), load, Pickable::IGNORE, ChildOf(head))).id();
-    let carried = carry::row(commands, load, "sf-carry-carried", Node { min_width: Val::Px(0.0), column_gap: text_px(GAP[1]), ..Node::default() });
+    // At large text on a small screen the bar goes under its number.
+    let carried = Node { min_width: Val::Px(0.0), flex_wrap: FlexWrap::Wrap, justify_content: JustifyContent::End, column_gap: text_px(GAP[1]), row_gap: text_px(GAP[0]), ..Node::default() };
+    let carried = carry::row(commands, load, "sf-carry-carried", carried);
     let whole = |commands: &mut Commands, parent, name| {
         let words = Node { flex_shrink: 0.0, ..Node::default() };
         commands.spawn((kit::small_text(name, "", colors), ChildOf(parent))).insert((words, TextLayout::no_wrap(), Pickable::IGNORE)).id()

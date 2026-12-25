@@ -60,9 +60,9 @@ pub struct Proof {
 }
 
 /// One number of a person: a shape or a mix of the model, as weights of shapes by index.
-struct Number {
-    name: String,
-    parts: Vec<(usize, f32)>,
+pub(crate) struct Number {
+    pub name: String,
+    pub parts: Vec<(usize, f32)>,
 }
 
 /// Finds the sliders of `book` for `model` (which has passed [`HumanModel::check`]). Seconds to a minute for a full model.
@@ -160,7 +160,7 @@ pub fn fit(model: &HumanModel, book: &Book) -> Sliders {
 }
 
 /// The shapes and mixes that make a person, by the patterns of the population.
-fn numbers(model: &HumanModel, patterns: &[String]) -> Vec<Number> {
+pub(crate) fn numbers(model: &HumanModel, patterns: &[String]) -> Vec<Number> {
     let fits = |name: &str| patterns.iter().any(|p| glob(p, name));
     let index: HashMap<&str, usize> = model
         .shapes

@@ -19,6 +19,15 @@ pub struct EvaluatedHuman {
     pub ignored: Vec<String>,
 }
 
+impl EvaluatedHuman {
+    /// Each joint's place from its parent's, unturned.
+    #[must_use]
+    pub fn local_joints(&self, model: &HumanModel) -> Vec<[f32; 3]> {
+        let from = |parent: Option<u16>| parent.map_or(Vec3::ZERO, |p| Vec3::from_array(self.joints[usize::from(p)]));
+        model.joints.iter().zip(&self.joints).map(|(j, at)| (Vec3::from_array(*at) - from(j.parent)).to_array()).collect()
+    }
+}
+
 /// Sums the shapes of a person. Milliseconds for a full model, so off the frame, once for each change; [`HumanShape::key`] names the
 /// result in a cache. `model` has passed [`HumanModel::check`].
 #[must_use]
@@ -41,7 +50,7 @@ pub fn evaluate(model: &HumanModel, person: &HumanShape) -> EvaluatedHuman {
 }
 
 /// The weight of each shape of the model, mixes resolved, and the names left out.
-fn weights(model: &HumanModel, person: &HumanShape) -> (Vec<f32>, Vec<String>) {
+pub(crate) fn weights(model: &HumanModel, person: &HumanShape) -> (Vec<f32>, Vec<String>) {
     let shapes: HashMap<&str, usize> = model.shapes.iter().enumerate().map(|(i, s)| (s.name.as_str(), i)).collect();
     let mut last: Vec<(&str, f32)> = Vec::new();
     for (name, weight) in &person.0 {
@@ -72,14 +81,24 @@ fn weights(model: &HumanModel, person: &HumanShape) -> (Vec<f32>, Vec<String>) {
 
 /// The sum of the triangles' normals at each vertex, larger triangles counting more; up where a vertex has none.
 fn normals(model: &HumanModel, positions: &[[f32; 3]]) -> Vec<[f32; 3]> {
+    normal_sums(model, positions).into_iter().map(|n| n.normalize_or(Vec3::Y).to_array()).collect()
+}
+
+/// The normals before they get unit length.
+pub(crate) fn normal_sums(model: &HumanModel, positions: &[[f32; 3]]) -> Vec<Vec3> {
     let mut sums = vec![Vec3::ZERO; positions.len()];
     for triangle in model.surfaces.iter().flat_map(|s| &s.triangles) {
-        let vertices = triangle.map(|corner| model.corners[corner as usize].vertex as usize);
-        let [a, b, c] = vertices.map(|i| Vec3::from_array(positions[i]));
-        let normal = (b - a).cross(c - a);
+        let vertices = model.vertices_of(*triangle);
+        let normal = triangle_normal(vertices, positions);
         for i in vertices {
             sums[i] += normal;
         }
     }
-    sums.into_iter().map(|n| n.normalize_or(Vec3::Y).to_array()).collect()
+    sums
+}
+
+/// Twice as long as the triangle is large.
+pub(crate) fn triangle_normal(vertices: [usize; 3], positions: &[[f32; 3]]) -> Vec3 {
+    let [a, b, c] = vertices.map(|i| Vec3::from_array(positions[i]));
+    (b - a).cross(c - a)
 }

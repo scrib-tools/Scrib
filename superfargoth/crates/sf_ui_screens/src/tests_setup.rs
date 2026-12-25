@@ -233,7 +233,7 @@ fn with_the_keys_a_wrong_folder_is_refused_a_typed_one_taken_and_one_press_does_
     type_in(&mut ui, &format!("\"{}\"", harbour.at("game").display()));
     enter(&mut ui);
     until(&mut ui, root, ready);
-    says(&mut ui, &["First start", &harbour.at("game").display().to_string(), "Prepare", "Another folder", "Quit"]);
+    says(&mut ui, &["First-time setup", &harbour.at("game").display().to_string(), "Prepare", "Another folder", "Quit"]);
     assert_eq!(screen(&ui, root).focus(), Some(SetupPart::Act(SetupAct::Prepare)));
     enter(&mut ui);
     until(&mut ui, root, |m| m.page == SetupPage::Finished);
@@ -272,7 +272,7 @@ fn with_the_pad_the_folder_is_picked_from_the_list_and_the_work_stopped_and_gone
     assert!(matches!(screen(&ui, root).model.page, SetupPage::Working { stopping: false, .. }), "Back stops nothing");
     ui.tap(GamepadButton::South);
     until(&mut ui, root, ready);
-    says(&mut ui, &["Finished parts are kept.", "Go on"]);
+    says(&mut ui, &["Finished parts are kept.", "Continue"]);
     harbour.mood.store(RUN, SeqCst);
     ui.tap(GamepadButton::South);
     until(&mut ui, root, |m| m.page == SetupPage::Finished);
@@ -418,7 +418,7 @@ fn after_a_failure_another_folder_may_be_taken() {
     type_in(&mut ui, &harbour.at("other").display().to_string());
     enter(&mut ui);
     until(&mut ui, root, ready);
-    says(&mut ui, &[&harbour.at("other").display().to_string(), "Go on"]);
+    says(&mut ui, &[&harbour.at("other").display().to_string(), "Continue"]);
 }
 
 #[test]
@@ -478,7 +478,7 @@ fn a_slow_folder_says_it_is_read_a_locked_one_why_and_a_look_leaves_only_quit() 
         ui.frames(3);
     };
     show(&mut ui, SetupFolderPage { list: Some(FolderPage { folders: Vec::new(), failed: Some("no entry".into()), ..at("/b") }), reading: false, ..page.clone() }, false);
-    says(&mut ui, &["/b: Could not read or write a file: no entry", ".. up"]);
+    says(&mut ui, &["/b: Could not read or write a file: no entry", ".. up one folder"]);
     let many = FolderPage { at: None, up: None, folders: (0..450).map(|n| format!("/{n}").into()).collect(), failed: None };
     show(&mut ui, SetupFolderPage { list: Some(many), reading: false, ..page.clone() }, false);
     says(&mut ui, &["Drives:", "50 more folders."]);
