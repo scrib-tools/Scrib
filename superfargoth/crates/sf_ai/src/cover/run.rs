@@ -30,6 +30,7 @@ pub enum CoverPhase {
 }
 
 /// What it knows this tick.
+#[allow(clippy::struct_excessive_bools)] // facts of one tick, each on its own
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CoverSeen {
     pub feet: WorldPos,
