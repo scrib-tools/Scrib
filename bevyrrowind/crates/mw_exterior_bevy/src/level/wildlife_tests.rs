@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use bevy::math::DVec3;
 use bevy::time::TimeUpdateStrategy;
 use sf_coords::WorldPos;
 use sf_scenekit_bevy::sf_scenekit::Kit;
