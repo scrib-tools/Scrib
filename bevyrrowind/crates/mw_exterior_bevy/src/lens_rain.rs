@@ -15,7 +15,7 @@ use sf_precip_bevy::{Precip, velocity};
 use sf_terrain_bevy::TerrainOrigin;
 use sf_water::lens_rain::{LensSky, ROOF_REACH_M, SkyCheck};
 use sf_water_bevy::{WaterLensSettings, WaterLensSky, WaterSystems};
-use sf_weather_bevy::fx::precip_slot;
+use sf_weather_bevy::precip_slot;
 use sf_weather_bevy::sf_precip_bevy;
 use sf_weather_bevy::sf_weather::SurfaceChannel;
 use sf_weather_bevy::{CurrentWeather, WeatherRecords, WeatherSystems};
