@@ -282,6 +282,7 @@ IN-REST | awaiting owner | [interaction](visual-checks/interaction.md) | Rest an
 IN-NIGHT | awaiting owner | [interaction](visual-checks/interaction.md) | Something breaks off a night outside: rest from the pause menu, it wakes you some way off and attacks (scene level-night-camp, 2026-12-25)
 IN-REST-2 | awaiting owner | [interaction](visual-checks/interaction.md) | The player's cell: Wait only inside a no-sleep interior (Balmora, Guild of Mages), Rest again outside (BG-331)
 IN-VILLAGE | awaiting owner | [interaction](visual-checks/interaction.md) | The village `level-village`: 18 people live their day by themselves (Alt+5 day speed, Alt+6 morning, Alt+7 evening, Alt+8 night, Alt+9 who does what)
+PH-STUMBLE | awaiting owner | [physics](visual-checks/physics.md) | Stumble lab `level-stumble-lab`: people pushed harder from left to right stand, step, stumble, fall
 IN-TOUCH | awaiting owner | [interaction](visual-checks/interaction.md) | Touch lab `level-touch-lab`: a bell, a supply crate, a basin, a cookpot, a shrine, a button for the bell, a lever for a gate and a stuck lever, each used through its prompt, each doing what its record says (IN49b, IN34)
 IN-GESTURE | awaiting owner | [interaction](visual-checks/interaction.md) | Touch lab `level-touch-lab`: the hand or a clip at each use, both views, weapon away and drawn (IN49)
 IN-SCREEN | awaiting owner | [interaction](visual-checks/interaction.md) | Touch lab `level-touch-lab`: a mat that opens the rest screen, a brewing table that opens brewing or says why not (IN49)
