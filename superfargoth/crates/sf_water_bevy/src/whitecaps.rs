@@ -14,6 +14,7 @@ use crate::OceanSpectrum;
 pub const WHITECAP_PX: u32 = 512; // tunables: const (layout: the foam buffer and the image share it)
 
 /// `water.whitecaps`.
+// spec: superfargoth/docs/specs/storm-sea.md
 pub const WATER_WHITECAPS: Def<bool> = def!(bool "water.whitecaps" = true)
     .help("White crests on the open sea where its waves fold over, more with the wind")
     .source(Source::Industry("Tessendorf 2001 fold on the summed cascades, as Crest (MIT)"))

@@ -1,0 +1,47 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Deep snow</title>
+<style>:root{color-scheme:light dark}body{font:17px/1.55 system-ui,sans-serif;max-width:900px;margin:2rem auto;padding:0 1rem}h1{font-size:1.7rem}canvas{width:100%;border:1px solid #8886;border-radius:8px;display:block}button{font:inherit;padding:.4rem .9rem;margin:.6rem .4rem .6rem 0;border:1px solid #888;border-radius:6px;background:none;color:inherit;cursor:pointer}button[aria-pressed=true]{background:#3a5f7a;color:#fff}</style></head><body>
+<h1>Deep snow: should it slow you down?</h1>
+<p>25 December 2026. Two questions.</p>
+<h2>What you have already</h2>
+<p>Snow lies knee-deep, your legs stand in it, feet and bodies carve a trail, and new snow fills it again. You passed that in November.</p>
+<h2>What is missing</h2>
+<ul>
+<li>Plants stick through the snow as if it were not there. They will sink into it, and what sticks out turns white. You get this with every option.</li>
+<li>Legs push a low spray ahead of them when you wade.</li>
+<li>Snow does not slow anybody. That is the question here.</li>
+</ul>
+<h2>The options</h2>
+<p>A rough drawing, not the game. Both walkers want to go equally fast; the snow gets deeper to the right. The lower one follows a trodden path.</p>
+<div><button data-o="0">A: Looks only</button><button data-o="1">B: By depth</button><button data-o="2">C: Hard winter</button></div>
+<canvas id="c" width="900" height="380" role="img" aria-label="Two walkers in snow that gets deeper"></canvas>
+<ul>
+<li><b>A: looks only.</b> Everybody walks at full speed through any snow, as in the old game. Never annoying. Risk: deep snow feels like foam.</li>
+<li><b>B: by depth.</b> Ankle-deep costs nothing, knee-deep a little, thigh-deep almost half your speed. A trodden path is quicker, so you look for one or follow somebody. The same for everybody: a wolf sinks in, a giant does not care.</li>
+<li><b>C: hard winter.</b> Stronger, and in deep snow nobody can run. Snowy lands become a journey to plan. Risk: long walks get tedious.</li>
+</ul>
+<h2>How others do it</h2>
+<ul>
+<li><a href="https://github.com/veloren/veloren/blob/7534cf6/common/src/terrain/block.rs">Veloren</a>: on snow you have four fifths of your grip, no matter how deep it is.</li>
+<li><a href="https://github.com/anegostudios/vssurvivalmod/blob/7870ec0/Block/BlockSnowLayer.cs">Vintage Story</a>: snow lies in eight heights and melts step by step. Speed depends on what you stand on and in; how much snow costs could not be read there.</li>
+<li>Morrowind: no slowdown at all, going by <a href="https://github.com/OpenMW/openmw/blob/6b464b5/apps/openmw/mwclass/npc.cpp">OpenMW's code</a> for walking speed.</li>
+</ul>
+<p>Studies and makers' talks on walking in snow could not be opened from here, so our numbers are first guesses to try out.</p>
+<h2>Recommendation</h2>
+<p><b>B</b>. It gives snow weight without a rule you have to learn.</p>
+<h2>The questions</h2>
+<ol><li><b>A, B or C?</b></li><li><b>Should some boots, or people of the north, be slowed less?</b> Our suggestion: yes, as a value in their files.</li></ol>
+<p>It stays off in the game until you have tried it.</p>
+<script>
+const c=document.getElementById('c'),x=c.getContext('2d'),B=[...document.querySelectorAll('[data-o]')];let o=1,p=[20,20],last=0;
+const depth=u=>Math.max(0,Math.min(1,(u-120)/600))*62;
+function keep(d){const f=d/66,s=[.15,.15,.08][o],e=[.8,.8,.6][o],m=[1,.55,.3][o],t=Math.max(0,Math.min(1,(f-s)/(e-s)));return 1-(1-m)*t*t*(3-2*t)}
+function man(u,g,ph){x.strokeStyle='#2d2a33';x.lineCap='round';x.lineWidth=9;const h=g-66,s=Math.sin(ph)*17;for(const k of[s,-s]){x.beginPath();x.moveTo(u,h);x.lineTo(u+k*.5+3,h+33);x.lineTo(u+k,g);x.stroke()}x.lineWidth=17;x.beginPath();x.moveTo(u,h-4);x.lineTo(u+3,h-42);x.stroke();x.fillStyle='#b98a68';x.beginPath();x.arc(u+5,h-62,11,0,7);x.fill()}
+function lane(i,g,tr){const d=u=>depth(u)*(tr?.3:1);x.fillStyle='#6a6048';x.fillRect(0,g,900,22);man(p[i],g,p[i]/13);
+x.fillStyle='rgba(238,243,248,.93)';x.beginPath();x.moveTo(0,g+2);for(let u=0;u<=900;u+=6){let h=d(u);if(!tr&&u<p[i]-6)h*=.35;x.lineTo(u,g-h)}x.lineTo(900,g+2);x.fill();
+x.strokeStyle='#4f6b35';x.lineWidth=2;for(let u=15;u<900;u+=23){const h=18+(u*7%17);if(h>d(u)&&!(tr)){x.beginPath();x.moveTo(u,g-d(u));x.lineTo(u+3,g-h);x.stroke()}}
+const k=keep(d(p[i]));x.fillStyle='#1d2a36';x.font='16px system-ui';x.fillText((tr?'trodden path: ':'fresh snow: ')+Math.round(k*100)+' % speed',14,g-142);return k}
+function draw(dt){x.fillStyle='#a9bccb';x.fillRect(0,0,900,380);const a=lane(0,166,false),b=lane(1,350,true);p[0]+=95*a*dt;p[1]+=95*b*dt;if(p[0]>890&&p[1]>890)p=[20,20];p=p.map(v=>Math.min(v,895))}
+const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function set(i){o=i;p=still?[560,560]:[20,20];B.forEach((b,j)=>b.setAttribute('aria-pressed',j===i));if(still)draw(0)}
+B.forEach((b,i)=>b.onclick=()=>set(i));set(1);if(!still)requestAnimationFrame(function f(t){draw(Math.min(.05,(t-last)/1000));last=t;requestAnimationFrame(f)});
+</script></body></html>

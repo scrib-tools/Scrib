@@ -134,7 +134,7 @@ pub(crate) fn now(app: &mut App) -> String {
 }
 
 const STRIKES: &str = "drainattribute: strength, 2 to 6 points, for 30 s, on touch";
-const WORN: &str = "Works while worn\nfortifyattribute: strength, 4 points";
+const WORN: &str = "Constant effect\nfortifyattribute: strength, 4 points";
 
 #[test]
 fn every_kind_of_magic_item_says_how_it_is_cast_and_what_it_does() {
@@ -160,7 +160,7 @@ fn magic_that_is_switched_off_says_first_that_it_does_nothing_yet() {
     let [ring, scroll, blade, helm, club] = [RING, SCROLL, SWORD, HELM, CLUB].map(|i| give(&mut app, &RecordId::new(i), None));
     let bag = open_bag(&mut app);
     let idle = "This does nothing yet.\n";
-    for (stack, how, kind) in [(ring, "Cast when used", 0), (scroll, "Cast once", 0), (blade, "Cast when it strikes", 1), (helm, "Works while worn", 2)] {
+    for (stack, how, kind) in [(ring, "Cast when used", 0), (scroll, "Cast once", 0), (blade, "Cast when it strikes", 1), (helm, "Constant effect", 2)] {
         switch(&mut app, [true; 3]);
         let on = read(&mut app, bag, stack);
         assert!(on.contains(how) && !on.contains("nothing yet"), "{on}");
