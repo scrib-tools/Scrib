@@ -26,6 +26,7 @@
 
 mod book;
 pub mod chart;
+mod classes;
 mod drawing;
 mod frame;
 mod ground;
@@ -57,6 +58,7 @@ pub use precip_wind::{CALM_MPS, DIRECTION_TAU_S, DROP_HEIGHT_M, PrecipWindFilter
 pub use map::{ClimateRaster, ClimateRow, MAP_EPSILON, MAP_LAYERS, MAP_SIZE, MAP_WGSL, MapGpuGeometry, MapTexel, MapUpdate, Site, WeatherMap, resolve_rects, row};
 pub use ground::GroundTable;
 pub use moving::{GroundEffect, LandScale, MAIN_KIND, MainWeather, PATCH_KIND, PatchKind, PatchPart, PatchScale, REGIME_KIND, Regime};
+pub use classes::{ClassClimates, ClassGrid};
 pub use drawing::{Relief, ClimateDrawing};
 pub use patch::{LivePatch, PatchEvent, PatchGround};
 pub use regime::MovingRecords;

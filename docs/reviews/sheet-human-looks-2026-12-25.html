@@ -1,0 +1,19 @@
+<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Skin, eyes and hair: how real?</title>
+<style>:root{color-scheme:light dark}body{font:17px/1.5 system-ui,sans-serif;max-width:60rem;margin:auto;padding:1.5rem}canvas{width:100%;max-width:17rem;height:auto;display:block}
+.w{display:grid;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));gap:1.5rem}h1{font-size:1.7rem}h2{font-size:1.2rem;margin-bottom:.3rem}input{width:100%}</style>
+<h1>Skin, eyes and hair: how real shall people look?</h1>
+<p>Today skin is lit like painted wood, eyes are flat pictures and hair is a matt cap. People will react to light: skin glows red where light turns to shadow, eyes are wet and have depth, hair has two shines. This page asks how far to go.</p>
+<label>Move the lamp <input id="a" type="range" min="-100" max="100" value="55"></label>
+<p>Sketches of skin on a ball, not pictures from the game.</p>
+<div class="w">
+<section><canvas width="300" height="300" data-s="0"></canvas><h2>Today</h2><p>Light stops at a hard grey edge.</p></section>
+<section><canvas width="300" height="300" data-s=".35"></canvas><h2>1. Natural (recommended)</h2><p>You notice it only when it is gone. Costs little for each person, so a market full of people can have it. Risk: at arm's length, pores and wrinkles look a little hard.</p></section>
+<section><canvas width="300" height="300" data-s=".8"></canvas><h2>2. Painted</h2><p>The same light, turned up: warm edges, bright eyes. Same cost. Risk: faces look like wax in torchlight.</p></section>
+<section><canvas width="300" height="300" data-s=".45"></canvas><h2>3. Film close-up</h2><p>Way 1, and the light also bleeds softly through pores and wrinkles in conversations. An extra step over the whole picture, so only for the highest setting. Can be added to way 1 later.</p></section>
+</div>
+<h2>How others do it</h2>
+<p>The Skyrim mod <a href="https://github.com/doodlum/skyrim-community-shaders">Community Shaders</a> softens light over the finished picture (way 3) and gives hair two shines. The engine <a href="https://github.com/o3de/o3de">O3DE</a> also softens over the picture, and bends the view into the eye so the iris lies behind the surface. <a href="https://github.com/Unity-Technologies/Graphics">Unity</a> does the same for eyes and darkens the ring round the iris. Way 1 uses a prepared table instead of the extra step, <a href="https://github.com/Nuomi-Chobits/Unity-URP-SkinSSSLUTGenerator">as this open tool does</a>.</p>
+<h2>Questions</h2><ol><li>Way 1, 2, or 1 now with 3 later for the highest setting?</li><li>Eyes: true to life, or a little brighter so they can be read from across a room?</li></ol>
+<script>const r=document.getElementById("a");function d(){const t=r.value/100*2.2,L=[Math.sin(t),.35,Math.cos(t)],n=Math.hypot(...L);for(const c of document.querySelectorAll("canvas")){const s=+c.dataset.s,x=c.getContext("2d"),m=x.createImageData(300,300);
+for(let j=0;j<300;j++)for(let i=0;i<300;i++){const X=(i-150)/140,Y=(150-j)/140,q=X*X+Y*Y;if(q>1)continue;const Z=Math.sqrt(1-q),l=(X*L[0]+Y*L[1]+Z*L[2])/n,o=(j*300+i)*4,h=Math.max(0,(X*L[0]+Y*L[1]+Z*(L[2]+n))/Math.hypot(L[0],L[1],L[2]+n)),sp=l>0?Math.pow(h,40)*.18:0;
+[[.62,1],[.40,.35],[.30,.2]].forEach(([b,w],k)=>{const v=s*w,e=Math.max(0,(l+v)/(1+v)),y=b*(e*(1+v*.0)+.05)+sp;m.data[o+k]=255*Math.pow(Math.min(1,y),1/2.2)});m.data[o+3]=255}x.putImageData(m,0,0)}}r.oninput=d;d()</script></html>

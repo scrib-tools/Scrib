@@ -171,6 +171,16 @@ impl MotionState {
         (v, self.facing_goal)
     }
 
+    /// Bounds the acceleration by what `springs` could give toward `v_goal`: a push gained on firm ground does not
+    /// carry on over slippery ground (it would overshoot the goal while the long half-life wears it off).
+    pub(crate) fn lose_push(&mut self, v_goal: Vec3, springs: &SpringParams) {
+        let gap = (v_goal - self.velocity).length();
+        let halflife = springs.halflife_for(self.velocity.length(), v_goal.length());
+        if halflife > 0.0 {
+            self.acceleration = self.acceleration.clamp_length_max(gap * halflife_to_damping(halflife) / 2.0);
+        }
+    }
+
     /// Advances the springs by `dt` at `gait` (it picks the turn rate);
     /// returns the displacement (horizontal on the ground).
     pub fn advance(&mut self, v_goal: Vec3, yaw_goal: f32, gait: Gait, springs: &SpringParams, dt: f32) -> Vec3 {

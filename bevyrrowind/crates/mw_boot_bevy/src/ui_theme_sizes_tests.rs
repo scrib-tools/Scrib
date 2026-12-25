@@ -115,7 +115,11 @@ fn app(theme: &str, screen: UVec2) -> App {
 
 /// `--mw-normal` of a sheet: which of the two is on.
 fn normal(theme: &str) -> Color {
-    let sheet = if theme == "quiet" { mw_base::GAME.text("ui/themes/quiet/theme.css") } else { tokens(None) };
+    let sheet = match theme {
+        "quiet" => mw_base::GAME.text("ui/themes/quiet/theme.css"),
+        "golden" => mw_base::GAME.text("ui/themes/golden/theme.css").replace("--gold-text: ", "--mw-normal: "),
+        _ => tokens(None),
+    };
     let line = sheet.lines().find_map(|l| l.trim_start().strip_prefix("--mw-normal: rgb(")).expect("the token");
     let rgb: Vec<u8> = line.trim_end_matches(");").split(',').map(|n| n.trim().parse().expect("a number")).collect();
     Color::srgb_u8(rgb[0], rgb[1], rgb[2])
@@ -124,12 +128,12 @@ fn normal(theme: &str) -> Color {
 fn check(theme: &str, screen: UVec2, cases: &[SizeCase]) {
     let (known, resized) = if screen == FULL_HD { (KNOWN, RESIZED) } else { (KNOWN_SMALLEST, RESIZED_SMALLEST) };
     // What the lists name of this menu is of the old sheet only.
-    let mended = |case: &str| theme == "quiet" && case == "main menu modern";
+    let mended = |case: &str| theme != "morrowind" && case == "main menu modern";
     let mut known: Vec<Known> = known.iter().filter(|k| !mended(k.0)).copied().collect();
     let mut resized: Vec<KnownResized> = resized.iter().filter(|k| !mended(k.0)).copied().collect();
     // Under the new one six entries of forty letters, each with a long second line, are higher than the screen in the largest text. The game has one second line,
     // the last save's; it wraps before the picture (menu.css), which matters at every text size.
-    if theme == "quiet" {
+    if theme != "morrowind" {
         // The game's name is large: one of forty letters takes two lines and goes over the top first. A short one, over entries of one line, is whole at every size
         // (the everyday words of the same case).
         if screen == FULL_HD {
@@ -165,6 +169,10 @@ whole_at_every_text_size! {
     quiet_views: "quiet", FULL_HD, VIEWS;
     quiet_menus: "quiet", FULL_HD, MENUS;
     quiet_small: "quiet", FULL_HD, SMALL;
+    golden_windows: "golden", FULL_HD, WINDOWS;
+    golden_views: "golden", FULL_HD, VIEWS;
+    golden_menus: "golden", FULL_HD, MENUS;
+    golden_small: "golden", FULL_HD, SMALL;
     morrowind_windows_on_the_smallest: "morrowind", SMALLEST, WINDOWS;
     morrowind_views_on_the_smallest: "morrowind", SMALLEST, VIEWS;
     morrowind_menus_on_the_smallest: "morrowind", SMALLEST, MENUS;
@@ -173,13 +181,17 @@ whole_at_every_text_size! {
     quiet_views_on_the_smallest: "quiet", SMALLEST, VIEWS;
     quiet_menus_on_the_smallest: "quiet", SMALLEST, MENUS;
     quiet_small_on_the_smallest: "quiet", SMALLEST, SMALL;
+    golden_windows_on_the_smallest: "golden", SMALLEST, WINDOWS;
+    golden_views_on_the_smallest: "golden", SMALLEST, VIEWS;
+    golden_menus_on_the_smallest: "golden", SMALLEST, MENUS;
+    golden_small_on_the_smallest: "golden", SMALLEST, SMALL;
 }
 
 /// The check's app is the shipped look: every text of a stock screen is in the sheet's font, the theme is the one asked for, and the player's
 /// size reaches the drawn letters.
 #[test]
 fn the_screens_of_the_check_wear_the_shipped_sheet() {
-    for theme in ["morrowind", "quiet"] {
+    for theme in ["morrowind", "quiet", "golden"] {
         let mut app = app(theme, FULL_HD);
         let journal = WINDOWS.iter().find(|c| c.name == "journal").unwrap();
         journal.show(&mut app, false);
@@ -202,7 +214,7 @@ fn the_screens_of_the_check_wear_the_shipped_sheet() {
 /// The Classic menu's entries keep each word on one line at every size; the check above does not see a word that is broken inside.
 #[test]
 fn a_classic_menu_entry_breaks_no_word() {
-    for theme in ["morrowind", "quiet"] {
+    for theme in ["morrowind", "quiet", "golden"] {
         let mut app = app(theme, SMALLEST);
         MENUS.iter().find(|c| c.name == "main menu classic").unwrap().show(&mut app, false);
         for size in sizes::SIZES {
@@ -223,7 +235,7 @@ fn a_classic_menu_entry_breaks_no_word() {
 #[ignore = "measurement: the screens at 100 % under the shipped sheets, to compare before and after a change of their boxes"]
 fn the_places_at_full_size() {
     let folder = std::env::var("SIZES_PLACES").expect("SIZES_PLACES: the folder to write");
-    for theme in ["morrowind", "quiet"] {
+    for theme in ["morrowind", "quiet", "golden"] {
         for case in [WINDOWS, VIEWS, MENUS, SMALL].into_iter().flatten() {
             for (long, words) in [(false, "everyday"), (true, "long")] {
                 let mut app = app(theme, FULL_HD);

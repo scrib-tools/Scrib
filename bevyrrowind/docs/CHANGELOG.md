@@ -2,6 +2,8 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-25 Made-up worlds: grass is drawn at last (BG-580: it waited for ground layers such a world does not list), and the ground is made of materials by climate, rock, slope, water, roads and fields (`<world>.materials.toml`, `world-ground`). Unseen.
+- 2026-12-25 The ready-made human: 21 sliders by name (height, weight, muscle, age, jaw, nose ...) solved from measured bodies, ten ready people, limits; records in `human.ron`. Tested on the made-up body only.
 - 2026-12-25 Features after version 1, merged with `claude/after`. All headless, no frame time measured; those named "off" are off in the game:
   - Things in the world: arrows, bolts and thrown weapons bounce off stone, clay, metal and glass, can sound by surface (record file, empty as shipped), and stay in bodies, doors and crates (`combat.ranged.stick.bodies.enabled`, `.movers.enabled`, off). Feet that wade splash, push water ahead and drip (`fx.wading.enabled`, off; `level-wade`). Cloth in the wind from text files, real cloth near the player (`cloth.enabled`, off; `level-cloth-lab`).
   - Fire and rain: one text file says which new flame or smoke replaces a model's old one (`mw.particles.stand_ins`, off); rain splashes, drips from roofs and raises mist (`weather.precip.landing`, off); heat haze (`heat.enabled`, off; `level-heat-haze`).
