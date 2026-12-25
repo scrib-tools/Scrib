@@ -149,12 +149,8 @@ sun math is ~150 lines with tests, so we own it.
 
 
 ### Clouds in the environment map (2026-12-25, off: `sky.clouds.env.enabled`)
-Bevy fills the camera's environment cube from the sky-view LUT, which knows no clouds, so water, metal and the sky's own light showed a clear
-sky under any deck. `sf_atmos_bevy/src/env_clouds.rs`: the low clouds are marched with the trace's own `march_low` into a small kept cube layer (light
-and transmittance; `sky.clouds.env.size` 64, `.steps` 24, both guesses), one face a frame, all six the first time (`cloud_env.wesl`); the layer is
-blended over the cube right before it is filtered (`cloud_env_apply.wesl`), so only on the frames `EnvMapRefresh` filters. As UE5's Sky Light
-real time capture does it; seen in renzora/engine `renzora_clouds/src/probe.rs` (b16ad202f), no code taken. Not in it: cirrus, distant rain, fog.
-Raster only: Solari reads the unfiltered cube. The flat deck light (`sky.cloud.ambient_nits`, 5000) stays on top and may now be too much.
+Its own spec since 2026-12-25: `clouds-in-sky-light.md` (other engines, design, what it leaves out). In short: Bevy's cube knows no clouds; the low
+ones are marched into a layer and blended over it before each filtering, and the flat deck light then leaves the surfaces that cube lights.
 Drawn test (llvmpipe, no haze, default sun, full cover), light from above in nits: clear 2786 / 4482 / 7374, under the deck 3738 / 3371 / 3399.
 
 ## Night sky and drawn bodies (S2/S3, nightsky 2026-10-13)

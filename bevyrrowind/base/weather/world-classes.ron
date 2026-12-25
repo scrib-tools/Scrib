@@ -1,0 +1,22 @@
+// Which climate (weather/world-climates.ron) each class of land in a generated world has. The classes come with the world
+// (superfargoth base/framework/worldgen/climate_classes.toml); one more class is one more line.
+(
+  cell_m: 250.0,
+  most_squares: 128,
+  margin: 4,
+  other: "world/temperate",
+  climates: {
+    "tundra": "world/frozen",
+    "cold desert": "world/dry",
+    "taiga": "world/cold",
+    "grassland": "world/plains",
+    "shrubland": "world/plains",
+    "desert": "world/dry",
+    "savanna": "world/plains",
+    "woodland": "world/temperate",
+    "temperate forest": "world/temperate",
+    "temperate rainforest": "world/wet",
+    "seasonal forest": "world/tropical",
+    "rainforest": "world/tropical",
+  },
+)

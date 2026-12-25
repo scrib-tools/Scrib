@@ -247,6 +247,13 @@ impl SkyState {
     pub fn flat_ambient(&self) -> f32 {
         self.ambient + self.cloud_ambient
     }
+
+    /// The part of [`Self::flat_ambient`] that is the cloud deck's light, `[0, 1]`; 0 without any.
+    #[must_use]
+    pub fn deck_share(&self) -> f32 {
+        let whole = self.flat_ambient();
+        if whole > 0.0 { (self.cloud_ambient / whole).clamp(0.0, 1.0) } else { 0.0 }
+    }
 }
 
 /// Quadrature steps for the CPU transmittance (error < 0.5% at the horizon).
