@@ -3473,14 +3473,6 @@ fn options_open_keybinds_and_back_closes() {
     ui.tap(GamepadButton::East);
     assert_eq!(take_options(&mut ui), [OptionsChange::Back]);
     assert!(!options_open(&ui));
-
-    // The mouse's way back: the same.
-    let (mut ui, root) = open_options();
-    let back = options_parts(&ui, root).back();
-    ui.world_mut().trigger(Activate { entity: back });
-    ui.frames(1);
-    assert_eq!(take_options(&mut ui), [OptionsChange::Back]);
-    assert!(!options_open(&ui));
 }
 
 // ---------------------------------------------------------------- HUD

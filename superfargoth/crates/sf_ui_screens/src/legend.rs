@@ -52,6 +52,8 @@ pub struct LegendLabels {
     pub deal: String,
     /// Picks a stack up, to put it elsewhere.
     pub move_item: String,
+    /// The map: back to the player.
+    pub find_me: String,
     /// Held: turns the lock.
     pub turn: String,
     /// Tries the lock by chance.
@@ -72,6 +74,7 @@ impl Default for LegendLabels {
             clear: s("Clear"),
             deal: s("The deal"),
             move_item: s("Move"),
+            find_me: s("Find me"),
             turn: s("Turn (hold)"),
             auto: s("Try your luck"),
         }
@@ -168,7 +171,7 @@ impl Screens<'_, '_> {
 }
 
 /// The list of the screen on `root`; empty for one that gives none.
-fn legend_of(root: Entity, screens: &Screens, labels: &ScreenLabels, l: &LegendLabels) -> Words {
+fn legend_of(root: Entity, on_pad: bool, screens: &Screens, labels: &ScreenLabels, l: &LegendLabels) -> Words {
     let mut out = Words::new();
     let mut say = |live: bool, action, word: &str| {
         if live {
@@ -209,11 +212,8 @@ fn legend_of(root: Entity, screens: &Screens, labels: &ScreenLabels, l: &LegendL
     } else if let Ok(s) = screens.list.get(root) {
         say(s.focused().is_some_and(|r| !r.key.is_empty()), UiAction::Confirm, if s.model.act.is_empty() { &l.select } else { &s.model.act });
         say(true, UiAction::Back, &labels.back);
-    } else if screens.map.contains(root) {
-        // Confirm is named by the map's own hint, beside the ring.
-        say(true, UiAction::TabPrev, &l.zoom_out);
-        say(true, UiAction::TabNext, &l.zoom_in);
-        say(true, UiAction::Back, &labels.back);
+    } else if let Ok(s) = screens.map.get(root) {
+        return s.legend(labels, l, on_pad);
     } else if let Ok(s) = screens.chargen.get(root) {
         let (live, does) = match s.focus() {
             Some(ChargenPart::Confirm) => (s.model.ready, &l.select),
@@ -286,7 +286,8 @@ pub(crate) fn press_hint(click: On<PointerClick>, hints: Query<&LegendKey>, mut 
 pub struct Legend {
     hints: Vec<crate::carry::Hint>,
     seen: Vec<(String, String)>,
-    acts: Vec<UiAction>,
+    /// `None`: a hint that is only read.
+    acts: Vec<Option<UiAction>>,
     /// On a screen that fills the window; else the line needs a ground of its own.
     bare: Option<bool>,
 }
@@ -349,10 +350,12 @@ pub(crate) fn sync_legend(
     let target = stack.0.input_target().filter(|t| shown.0 && open && t.layer != Layer::Hud);
     let glyph = crate::carry::glyphs(pad.keymap.as_deref(), pad.mode.as_deref(), pad.family.as_deref());
     let mut words: Vec<(String, String)> = Vec::new();
-    let mut acts: Vec<UiAction> = Vec::new();
+    let mut acts: Vec<Option<UiAction>> = Vec::new();
     if let Some(target) = target {
         let mut top = screen_z(target.layer, stack.0.layer(target.layer).len());
         let mut list = Words::new();
+        // What the right button does where the mouse is: no action, so a click on the hint does nothing.
+        let mut right_press = None;
         let (mut fills, mut start) = (false, EDGE[0]);
         for (root, _, z, class, line) in roots.iter().filter(|(_, r, ..)| r.0 == target.id) {
             fills |= class.is_some_and(|c| c.0.split(' ').any(|c| c == role::SCREEN));
@@ -361,7 +364,12 @@ pub(crate) fn sync_legend(
             }
             // A message box draws above its layer.
             top = z.map_or(top, |z| top.max(z.0 + 1));
-            list.extend(legend_of(root, &screens, &labels, &own));
+            if let Ok(map) = screens.map.get(root)
+                && !map.pins_middle(on_pad)
+            {
+                right_press = Some(map.pin_word(false, &labels).to_owned());
+            }
+            list.extend(legend_of(root, on_pad, &screens, &labels, &own));
         }
         // By mouse and keys one presses the thing itself; the word says nothing there.
         list.retain(|(action, word)| on_pad || *action != UiAction::Confirm || *word != own.select);
@@ -369,8 +377,14 @@ pub(crate) fn sync_legend(
             let glyph = glyph(action);
             if !glyph.is_empty() {
                 words.push((glyph, word));
-                acts.push(action);
+                acts.push(Some(action));
             }
+        }
+        if let Some(word) = right_press
+            && let Some(button) = pad.keymap.as_ref().and_then(|k| k.0.input_glyph("mouse:Right", pad.family.as_ref().map(|f| f.0).unwrap_or_default()))
+        {
+            words.push((button.label, word));
+            acts.push(None);
         }
         if legend.bare != Some(fills) {
             legend.bare = Some(fills);
@@ -395,7 +409,10 @@ pub(crate) fn sync_legend(
     }
     if legend.acts != acts {
         for (hint, action) in legend.hints.iter().zip(&acts) {
-            commands.entity(hint.root).insert(LegendKey(*action));
+            match action {
+                Some(action) => commands.entity(hint.root).insert(LegendKey(*action)),
+                None => commands.entity(hint.root).remove::<LegendKey>(),
+            };
         }
         legend.acts = acts;
     }

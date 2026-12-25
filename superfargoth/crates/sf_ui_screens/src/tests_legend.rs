@@ -10,7 +10,7 @@ use super::{tests_chargen, tests_compose, tests_craft, tests_map};
 use crate::tests_services::{list_screen, trade_screen};
 use crate::{Legend, LegendKey, LegendShown, RestScreen, RestScreenModel, SheetRow, SheetScreen, SheetScreenModel, SheetSectionView};
 
-fn legend_ui(device: Device) -> Ui {
+pub(super) fn legend_ui(device: Device) -> Ui {
     let mut ui = Ui::with(|app| {
         app.insert_resource(UiRegistryRes(registry_with_modal())).insert_resource(LegendShown(true));
     });
@@ -19,7 +19,7 @@ fn legend_ui(device: Device) -> Ui {
 }
 
 /// The words on screen, a button and what it does each; empty: no bar.
-fn line(ui: &mut Ui) -> Vec<String> {
+pub(super) fn line(ui: &mut Ui) -> Vec<String> {
     ui.frames(3);
     let Some(bar) = ui.world_mut().query_filtered::<Entity, With<Legend>>().iter(ui.world()).next() else { return Vec::new() };
     if !shown(ui, bar) {
@@ -109,6 +109,23 @@ fn by_mouse_and_keys_the_line_leaves_select_out_and_a_click_is_the_key() {
     ui.world_mut().trigger(PointerClick { entity: back, pointer, hit, button, duration: Duration::ZERO, count: 1 });
     assert!(line(&mut ui).is_empty(), "closed as by Esc");
     assert!(!ui.world().resource::<ScreenStackRes>().0.is_open("lockpick"));
+}
+
+/// Options and Key bindings have no Back button: the line of keys is the mouse's way out.
+#[test]
+fn a_click_on_the_line_leaves_options_and_key_bindings() {
+    for name in ["options", "key bindings"] {
+        let mut ui = legend_ui(Device::Kbm);
+        (STOCK.iter().find(|s| s.0 == name).unwrap().2)(&mut ui);
+        let line = line(&mut ui);
+        assert!(line.contains(&"EscBack".to_owned()), "{name}: {line:?}");
+        let back = ui.world_mut().query::<(Entity, &LegendKey)>().iter(ui.world()).find(|(_, key)| key.0 == UiAction::Back).unwrap().0;
+        let (pointer, hit) = pointer_hit(&mut ui);
+        let button = PointerButton::Primary;
+        ui.world_mut().trigger(PointerClick { entity: back, pointer, hit, button, duration: Duration::ZERO, count: 1 });
+        ui.frames(2);
+        assert!(ui.world().resource::<ScreenStackRes>().0.input_target().is_none(), "{name}: closed as by Esc");
+    }
 }
 
 #[test]
