@@ -17,6 +17,9 @@ Skin scatters light, eyes are wet and have depth, hair has its two shines, on an
   there, an option and its words.
 - **On the ready-made human:** `light` of a surface (`superfargoth/base/framework/human/human.ron`) or garment (`wardrobe.ron`) names a look. Whoever spawns such
   a mesh in `PostUpdate` does it before `SkinSystems`.
+- **Copies of a mesh:** a dressed mesh has no `StandardMaterial`; the one it came with is in `Undressed`. The copies on a stage and in first person
+  (`superfargoth/crates/sf_character_bevy/src/roles.rs`) read either one and take the `BodyPart` along, so a person on the stage wears its looks. The view model
+  keeps its own shader: no look there. Other code that asks for `MeshMaterial3d<StandardMaterial>` has to know this too.
 - **Light:** the vendored `pbr_lighting.wesl` asks `superfargoth/crates/sf_skin_bevy/src/shaders/body_light.wesl` for each light's share when the material
   sets the def `BODY_LIGHT`; shadows and falloff stay Bevy's. Skin reads a table by angle and roundness (`src/profile.rs`), made once per look.
 - **In a level:** the word `body_parts` (`superfargoth/crates/sf_level/src/body_part.rs`), spawned by
