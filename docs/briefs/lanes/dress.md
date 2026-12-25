@@ -6,3 +6,5 @@
 Goal: The human of rows `human-*` wears hair, clothes and armour that follow every body shape.
 Read: `docs/briefs/lanes/human.md`, `superfargoth/docs/specs/parametric-human.md`, `cloth.md`, `character-shapes.md`, rows `human-dress`, `human-peoples`, `hair-colliders`, `head-rig` of `NEXT.md`. No soft bodies; robes stay out of the wind.
 Rows: `human-dress` - `human-peoples` - `hair-colliders` - `head-rig`.
+
+**Measured on the laptop on the real model (`gnm_body.npz`), 25th 14:33** (`docs/research/realdata/5-human-model.md`, on `claude/after` soon). The real body has 53 vertex groups, but none for the torso, the arms or the legs, which the garments in `wardrobe.ron` ask for; only "head" exists. Make those parts from the skinning weights: the file lists the joints and their vertex counts. A garment then names a part, the part names its joints, in a file.

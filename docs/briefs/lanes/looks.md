@@ -6,3 +6,5 @@
 Goal: The human of rows `human-*` has skin, eyes and hair that react to light, and costs little from afar.
 Read: `docs/briefs/lanes/human.md`, `superfargoth/docs/specs/parametric-human.md`, rows `human-looks` and `human-lod` of `NEXT.md` (everything is in them).
 Rows: `human-looks` (eyes first, then skin, then hair) - `human-lod`. Works on any character, chosen by a material's data.
+
+**Measured on the laptop on the real model (`gnm_body.npz`), 25th 14:33** (`docs/research/realdata/5-human-model.md`, on `claude/after` soon). The middle of the iris is at 0.5, 0.5 as you assumed. One step of u or v is 43.4 mm on the outer eye. Iris radius 5.23 mm (`looks.ron` has 5.9), depth 2.95 mm (2.2), pupil 0.50 of the iris (0.36 and 0.34). Each eye is two surfaces with different texture coordinates.
