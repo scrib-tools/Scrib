@@ -3,11 +3,11 @@
 use bevy::mesh::skinning::{SkinnedMesh, SkinnedMeshInverseBindposes};
 use bevy::ecs::system::RunSystemOnce;
 use sf_anim_bevy::{Animator, SkeletonBinding};
-use sf_sample::{BodiesPlugin, Dressed, Worn};
+use sf_sample::{BodiesPlugin, Dressed, Gait, Other, Worn};
 
 use super::*;
 
-fn drawn(app: &mut App) {
+pub(super) fn drawn(app: &mut App) {
     app.init_asset::<Mesh>().init_asset::<StandardMaterial>().init_asset::<SkinnedMeshInverseBindposes>().add_plugins(BodiesPlugin);
 }
 
@@ -25,7 +25,7 @@ impl Run {
         run
     }
 
-    fn worn(&mut self) -> Vec<Entity> {
+    pub(super) fn worn(&mut self) -> Vec<Entity> {
         let world = self.app.world_mut();
         world.query_filtered::<Entity, With<Worn>>().iter(world).collect()
     }
@@ -52,11 +52,16 @@ impl Run {
         world.get::<Transform>(model).expect("placed").transform_point(point)
     }
 
+    /// How far the left foot is ahead of the right one.
+    pub(super) fn apart(&self, model: Entity) -> f32 {
+        self.joint(model, "foot_l").z - self.joint(model, "foot_r").z
+    }
+
     /// How far one foot swings past the other within a second; a stance with one foot ahead is no swing.
     fn stride(&mut self, model: Entity) -> f32 {
         let (least, most) = (0..60).map(|_| {
             self.frames(1);
-            self.joint(model, "foot_l").z - self.joint(model, "foot_r").z
+            self.apart(model)
         }).fold((f32::MAX, f32::MIN), |(lo, hi), z| (lo.min(z), hi.max(z)));
         most - least
     }
@@ -113,4 +118,29 @@ fn one_more_body_is_a_record_of_a_mod() {
     assert!(refused().contains("models/none.glb"));
     file("assets/records/post.ron", &record("sample/nobody", "models/person.glb"));
     assert!(refused().contains("sample/nobody"));
+}
+
+/// Other players wear the bodies marked for them in turn; who finds none is left as they were drawn.
+#[test]
+fn the_others_wear_what_the_records_have_for_them() {
+    let folder = tempfile::tempdir().expect("a folder");
+    std::fs::create_dir_all(folder.path().join("assets/records")).expect("a folder");
+    let file = |path: &str, text: &str| std::fs::write(folder.path().join(path), text).expect("a file");
+    file("mod.toml", "id = \"guests\"\nname = \"Guests\"\nversion = \"1.0.0\"\n[content]\nassets = [\"assets\"]\nrecords = [\"records/\"]\n");
+    let painted = |records: &str| {
+        file("assets/records/guests.ron", records);
+        let mut run = Run::dressed(Content::load_mod(folder.path(), "start").expect("the mod loads"));
+        let world = run.app.world_mut();
+        let others = [0, 1, 2].map(|nth| world.spawn((Other { nth, colour: [1.0, 0.0, 1.0] }, Gait::default(), Transform::default(), Visibility::default())).id());
+        run.frames(2);
+        let world = run.app.world_mut();
+        let coloured: Vec<Entity> = world.query::<(&ChildOf, &MeshMaterial3d<StandardMaterial>)>().iter(world)
+            .filter(|(_, m)| world.resource::<Assets<StandardMaterial>>().get(&m.0).is_some_and(|m| m.base_color == Color::srgb(1.0, 0.0, 1.0)))
+            .filter_map(|(of, _)| world.get::<ChildOf>(of.parent()).map(ChildOf::parent)).collect();
+        others.map(|o| world.get::<Dressed>(o).map(|_| coloured.contains(&o)))
+    };
+    let plain = "[define(kind: \"sample.body\", id: \"guests/plain\", value: (model: \"models/person.glb\", graph: \"animation/person.animgraph.ron\", root: Some(\"root\"), others: true))]";
+    assert_eq!(painted(plain), [Some(false), Some(true), Some(false)], "the unpainted one, the player's in their colour, and round again");
+    let none = "[patch(kind: \"sample.body\", id: \"sample/player\", set: {\"others\": false})]";
+    assert_eq!(painted(none), [None; 3]);
 }

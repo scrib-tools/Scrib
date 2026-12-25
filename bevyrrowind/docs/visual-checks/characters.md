@@ -132,3 +132,20 @@ the streamed view: Shift+J mover gizmos, K foot placement on/off. `--off walkers
   no blink, no gap, no jump? (3) At camera `head`: do Jaw and Open mouth change the face?
 - Log: `level: 3 people`, no `human` warning, no shader error. Cost: console, camera still: `ab character.human.enabled false,true`.
 - Reachable (headless): `mw_exterior_bevy` `level/human_tests.rs`. Not proven: the look, a real card. Status: awaiting owner.
+
+### HUM-2: Clothes follow the adjustable body (2026-12-25)
+- Kind: test scene. Run: `bevyrrowind scene level-human`. The clothes are cut from the square figures themselves, so they are as square; the right figure
+  is heavy and wears a cuirass over its shirt. Spec: superfargoth `human-dress.md`.
+- Do: Insert, "Clothes": each piece on and off on the left figure; then drag Leg length and Weight with the clothes on.
+- Questions: (1) Do the clothes follow the body, with no skin coming through? (2) Does the cuirass lie over the shirt everywhere and grow without bending?
+  (3) Everything off: is the body under it whole?
+- Log: no `human` warning. Reachable (headless): `mw_exterior_bevy` `level/human_tests.rs`. Status: awaiting owner.
+
+### LOOKS-1: Skin, eyes and hair react to light (human-looks, 2026-12-25)
+- Kind: test scene. Run: `bevyrrowind scene level-looks` (a dark room, camera `all`; the scene turns `character.looks.enabled` and
+  `character.looks.full` on, both stay off in the game). Balls of skin as round as a head, a fist and a finger, an ear, eyes large and true to size, hair.
+- Do: Insert: the switch on / off; Fine detail on / off; Go to camera; Lamp goes round (off: it stands).
+- Questions: (1) Does the skin look alive with the switch on, like paint with it off? (2) Do the eyes look wet and deep, also from the side?
+  (3) Does the light on the hair run in bands across the strands? (4) Is anything too strong: too red, too shiny, too bright?
+- Log: `level: 12 body parts`, no `no look` warning, no shader error. Cost: console, camera still: `ab character.looks.enabled false,true`.
+- Reachable (headless): `mw_exterior_bevy` `level/body_parts_tests.rs`. Not proven: the look, a real card. Status: awaiting owner.
