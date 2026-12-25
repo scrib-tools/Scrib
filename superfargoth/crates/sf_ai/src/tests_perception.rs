@@ -540,7 +540,7 @@ fn a_level_from_a_gone_concern_decays_while_the_target_stays_in_view() {
 
 #[test]
 fn each_band_has_its_exposure() {
-    use Exposure::{Caution, Detected, Hidden};
+    use Exposure::{Caution, Detected, Hidden, Searched};
     let of = [Unaware, Curious, Suspicious, Searching, Alerted].map(AwarenessBand::exposure);
-    assert_eq!(of, [Hidden, Caution, Caution, Caution, Detected]);
+    assert_eq!(of, [Hidden, Caution, Caution, Searched, Detected]);
 }
