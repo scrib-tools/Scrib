@@ -122,15 +122,14 @@ Tried and not taken: the two as the first rows. The way up passes classes as the
 1280x720 with text and interface at 150 %, and inside the list they are out of sight when it opens on a pick far down. Left and right change the step everywhere; a key is the owner's call.
 Known limit: who comes down to a class and goes on down within `ui.chargen.stay_s` (1 s, a guess) gets the class from before; standing still or turning round counts as choosing.
 
-For `menu`, red on `claude/ui` 9a9dc5058, not from this branch:
-- `mw_boot_bevy` `ui_theme::sizes_tests::quiet_menus` and `quiet_menus_on_the_smallest`: `sf-main-menu-title` spills out of `sf-main-menu` (66 to 122 px) with long words and text at 150 %.
-- `node tools/content-census.mjs --check` (CI): `sf_ui_screens/src/feel.rs`:20 to 23, four names; the `// content: code` mark over `OPEN` covers only its next line.
-The four `*_small*` tests the order gave this lane are green: `sf-chargen-option` is off both lists of known faults.
-
 **2026-12-25: the last three points.** The questions say which of how many and go back one (spec: "The windows as full screens"); a held key builds no body for each entry passed
 (spec: "The figure"); `cargo test -p bevyrrowind --test made_up_install` is green over both: the game itself, over made-up data, from New Game through "Begin" twice to a save and Continue,
 and a quest. Nothing in creation had to be repaired for it.
 For CHANGELOG, too: "The questions say which of ten they are, and Back returns to the one before."
+
+**The chosen class cut in half at the lower edge of its list (trial build 3): repaired.** The list was scrolled to the pick once; when the note, the buttons or the text under it then took more room, it
+got shorter over the row. The picked row now comes into sight whole each time the list has another height, also after a look at another way (the list is made anew there). Test: `the_pick_stays_whole_when_the_list_gets_shorter`.
+Not seen in the game. The lists of `show: windows` have no such repair.
 
 Open, for others:
 - Not this lane's file: `bevyrrowind/docs/specs/chargen-classic.md` (row 3 "Ten questions", "a question has a Back ... to the class menu, which forgets the answers") is out of date:
