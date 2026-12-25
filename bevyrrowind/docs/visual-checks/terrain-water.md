@@ -409,6 +409,13 @@ WA-19's proven view scene. Bad: off looks blurrier, doubled or jerkier than on.
 - Questions: (1) Do you swim in the high pool, and does the chute carry you down? (2) In the room: do you stand, breathe and see clearly?
   (3) Does the water of pool and chute look like the basin's? Known: water outside the open door is not drawn as a wall (V3 and the spec).
 - Log: `level: 2 water volumes, 1 dry rooms`, no `water: volume` warning. Status: awaiting owner.
+### WA-51: A river foams round standing legs (`scene level-wade-river`; superfargoth wading.md, `water.reactive.foam_current`)
+
+Status: awaiting owner (built 2026-12-25; headless only, off in the game).
+Built: a river, slow where wide and fast where narrow, one person standing in each; foam round who stands in a strong current. Runners' spray: `scene level-wade`.
+Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-wade-river`. Panel (Insert): the foam (0 = as it was), from which current, ripples, cameras.
+Questions: on the panel's check WA-51. Reachable: `mw_exterior_bevy` `level::wade_tests::the_fast_stretch_foams...`. Not proven: look, cost.
+
 ### WA-48: Legs that wade splash (`scene level-wade`; particles.md "Who asks", `fx.wading.enabled`)
 
 Status: awaiting owner (built 2026-12-25; headless only, off in the game).
