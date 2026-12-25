@@ -8,9 +8,10 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use bevy_ecs::prelude::*;
 use bevy_log::warn;
 use sf_human::fit::{BoundGarment, Garment, Wardrobe, bind};
+use sf_human::faces::Likeness;
 use sf_human::measures::Sliders;
 use sf_human::races::Races;
-use sf_human::{HumanLook, HumanModel, JointMap, ModelError, Parts, sample};
+use sf_human::{HumanLook, HumanModel, HumanShape, JointMap, ModelError, Parts, sample};
 
 /// The model that is always there ([`sample::made_up`]).
 pub const MADE_UP: &str = "made-up";
@@ -206,15 +207,29 @@ impl HumanLibrary {
         .clone()
     }
 
+    /// The face found for an old head called `name` (`faces/<name>.face.ron` beside the models), as weights of the model it was found for.
+    ///
+    /// # Errors
+    /// No such file, or it is none; the reason in words.
+    pub fn face(&self, name: &str) -> Result<HumanShape, String> {
+        let path = self.file(name, "faces", "face.ron")?;
+        let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        Likeness::from_text(&text).map(|found| found.shown()).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
     /// The file of the model called `name`.
     fn path(&self, name: &str) -> Result<PathBuf, String> {
+        self.file(name, "", "sfhuman")
+    }
+
+    fn file(&self, name: &str, below: &str, ending: &str) -> Result<PathBuf, String> {
         let folder = self.folder.as_ref().ok_or("no folder of human models is set")?;
         // A name from a level or a save stays inside the folder.
         let plain = Path::new(name).components().all(|c| matches!(c, Component::Normal(_)));
         if !plain || name.is_empty() || name.contains(['/', '\\']) {
             return Err("that is no name of a file".to_owned());
         }
-        Ok(folder.join(format!("{name}.sfhuman")))
+        Ok(folder.join(below).join(format!("{name}.{ending}")))
     }
 }
 

@@ -9,16 +9,16 @@ use sf_tunables_bevy::Tunables;
 
 // spec: superfargoth/docs/specs/knockdown.md
 pub const ENABLED: Def<bool> = def!(bool "body.down.enabled" = false)
-    .help("A knocked-down body stays down by how hard the blow was and gets up from the side it lies on; off: always the same way, as soon as it lies still")
+    .help("A knocked-down body gets up from the side it lies on, after the time down the values below give; off: always the same way")
     .source(Source::Guess)
     .net(Net::Gameplay);
-pub const LEAST_S: Def<f32> = def!(float "body.down.least_s" = 0.4)
+pub const LEAST_S: Def<f32> = def!(float "body.down.least_s" = 0.0)
     .range(0.0, 10.0)
     .unit(Unit::Seconds)
     .help("Time down after the lightest fall, once the body lies still")
     .source(Source::Guess)
     .net(Net::Gameplay);
-pub const PER_100NS_S: Def<f32> = def!(float "body.down.per_100ns_s" = 0.6)
+pub const PER_100NS_S: Def<f32> = def!(float "body.down.per_100ns_s" = 0.0)
     .range(0.0, 10.0)
     .unit(Unit::Seconds)
     .help("More time down for each 100 N s of the blow")

@@ -18,6 +18,9 @@ pub struct HumanPlace {
     /// What it does, by the host's name. None: it stands as the model was made.
     #[serde(default)]
     pub does: Option<String>,
+    /// Whose face it has, by the host's name of a face found for this model. `shape` comes on top.
+    #[serde(default)]
+    pub head: Option<String>,
     /// Who it is: weights of the model's shapes by name. Empty: the model as it is.
     #[serde(default)]
     pub shape: Vec<(String, f32)>,
@@ -44,6 +47,8 @@ impl HumanPlace {
             Some(format!("human {:?}: does has no name", self.model))
         } else if self.race.as_ref().is_some_and(|r| r.trim().is_empty()) {
             Some(format!("human {:?}: race has no name", self.model))
+        } else if self.head.as_ref().is_some_and(|h| h.trim().is_empty()) {
+            Some(format!("human {:?}: head has no name", self.model))
         } else if !(self.at.is_finite() && self.yaw.is_finite()) {
             Some(format!("human {:?}: position or yaw not finite", self.model))
         } else if self.worn.iter().any(|w| w.trim().is_empty()) {
