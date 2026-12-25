@@ -17,7 +17,7 @@
 <h2>Going on without agents</h2>
 <p>In PowerShell, in <code>D:\Gamedev\Bevyrrowind</code>, once version 20 is on <code>main</code>. These steps have not been tried one after the other yet.</p>
 <ol>
-<li>Get it: <code>git fetch</code>, then <code>git switch main</code>, then <code>git pull</code>.</li>
+<li>Get it: <code>git fetch origin main:main</code>, then <code>git switch main</code>. Later updates: <code>git pull</code>.</li>
 <li>Build it, prepare the game data once: <code>cargo run --profile profiling -p bevyrrowind --features dlss -- bake</code>. The last such build took 70 minutes.</li>
 <li>Play: the same line without <code>-- bake</code>. This uses your real saves and settings. Your two builds of today use a copy.</li>
 <li>After each later <code>git pull</code>: steps 2 and 3 again.</li>
