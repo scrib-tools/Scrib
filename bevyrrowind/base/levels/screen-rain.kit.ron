@@ -1,0 +1,27 @@
+// The controls of rain on the screen (scene `level-screen-rain`; test-scene-kit.md). No keys: Insert (pad L3+R3) opens the panel.
+Kit(
+  title: "Rain on the screen",
+  sections: [
+    ( name: "Rain on the screen", rows: [
+      Toggle( id: "on", label: "Drops on the screen", tunable: "water.lens.rain.enabled" ),
+      Choice( id: "weather", label: "Weather", action: "weather", options: ["Thunderstorm", "Rain", "Drizzle", "Clear"] ),
+      Choice( id: "camera-pick", label: "Go to camera", action: "camera-go", options_from: "cameras" ),
+    ]),
+    ( name: "Look", rows: [
+      Slider( id: "strength", label: "How many drops", tunable: "water.lens.rain.strength", min: 0, max: 1, step: 0.05 ),
+      Slider( id: "clear", label: "How much of the middle stays clear", tunable: "water.lens.rain.centre_clear", min: 0, max: 1, step: 0.05 ),
+      Slider( id: "run", label: "How fast drops run down", tunable: "water.lens.rain.run_speed", min: 0, max: 2, step: 0.05 ),
+      Slider( id: "film", label: "How long their trails stay", tunable: "water.lens.rain.film_s", min: 0.1, max: 10, step: 0.1, unit: "s" ),
+      Slider( id: "fill", label: "Time until the screen is wet", tunable: "water.lens.rain.fill_s", min: 0.1, max: 20, step: 0.1, unit: "s" ),
+      Slider( id: "busy", label: "Time until drops are gone when you aim", tunable: "water.lens.rain.busy_fade_s", min: 0.05, max: 5, step: 0.05, unit: "s" ),
+    ]),
+  ],
+  checks: [
+    ( id: "WA-52", look_for: "in the storm drops land near the edges of the picture and run down; they dry under the porch and go when you aim the bow", questions: [
+      "Do they look like rain on glass, and does the middle stay clear?",
+      "Does the screen dry under the porch, and get wet again outside?",
+      "Are the drops gone fast enough when you aim the bow?",
+      "Is the amount right (else: which numbers)?",
+    ]),
+  ],
+)

@@ -2144,6 +2144,19 @@
             flags: ["--weather", "clear", "--set", "surface.moss.enabled=true"],
             checks: ["SW-10"],
         ),
+        // ---- rain on the screen (levels/screen-rain.ron; superfargoth screen-rain.md) ----
+        (
+            name: "level-screen-rain",
+            level: "screen-rain",
+            camera: "yard",
+            hour: 13.0,
+            kit: "screen-rain",
+            spec: "superfargoth/docs/specs/screen-rain.md",
+            description: "Rain on the screen: a yard in a thunderstorm, a porch on the right to step under, a tower on the left to look down from; the player has a bow. Panel (Insert): drops on / off, weather from storm to clear, cameras, how many drops, how much of the middle stays clear, speed, trails, times",
+            look_for: "drops land near the edges of the picture, hold and run down, the middle stays clear; under the porch they dry one by one; drizzle leaves the screen dry; aiming the bow clears it",
+            flags: ["--weather", "thunderstorm", "--set", "water.lens.rain.enabled=true", "--set", "combat.ranged.enabled=true"],
+            checks: ["WA-52"],
+        ),
         (
             name: "level-weather-lab",
             level: "weather-lab",
