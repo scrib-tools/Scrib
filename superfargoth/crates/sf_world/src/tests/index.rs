@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use glam::{DVec3, IVec3, Vec3};
+use glam::{DVec2, DVec3, IVec3, Vec3};
 use sf_coords::{WorldPos, WorldTransform};
 use sf_records::RecordDb;
 
@@ -173,6 +173,40 @@ fn bucketing_matches_pages() {
         let (rebuilt, _) = build_pages(&params, bucket, &models);
         assert_eq!(&rebuilt[0], page);
     }
+}
+
+/// A slope that is 0 at x = 0 and rises one meter in two.
+fn slope([a, b]: [DVec2; 2]) -> [f32; 2] {
+    #[allow(clippy::cast_possible_truncation)]
+    [(a.x * 0.5) as f32, (b.x * 0.5) as f32]
+}
+
+/// Every place on the ground lies in the bounds of a cell, though almost nothing stands there; the placement keeps its cell,
+/// and an index nobody gave a ground stays as it was.
+#[test]
+fn bare_ground_has_cells_that_hold_its_heights() {
+    let params = IndexParams::default();
+    let ground = ground_cells(params.partition, [DVec2::new(-300.0, 0.0), DVec2::new(1000.0, 256.0)], &slope);
+    // x: -384 to 1024, z: 0 to 256, 128 m each.
+    assert_eq!(ground.len(), 11 * 2);
+    let stone = placement("stone", DVec3::new(40.0, 10.0, 40.0), Some("small.mesh"), PlacementClass::Static);
+    let (pages, stats) = build_pages_over(&params, [stone.clone()], &models, &ground);
+    assert_eq!((stats.cells, stats.placements), (22, 1));
+    let directory = build_directory(ws("world"), &params, &pages);
+    for x in (-299..1000).step_by(13) {
+        let at = DVec3::new(f64::from(x), f64::from(x) * 0.5, 130.0);
+        let point = |c: &CellSummary| Aabb::point(params.partition.cell_origin(c.cell).delta_f32(WorldPos::from_f64(at)));
+        assert!(directory.cells.iter().any(|c| c.bounds.contains(&point(c), 1e-3)), "no cell at {at}");
+    }
+    let full: Vec<_> = pages.iter().flat_map(|p| &p.cells).filter(|c| !c.placements.is_empty()).collect();
+    assert_eq!(full.len(), 1);
+    assert_eq!(full[0].placements[0].placement, stone);
+    let bare = pages.iter().flat_map(|p| &p.cells).find(|c| c.placements.is_empty()).unwrap();
+    assert_eq!((bare.bytes_all, bare.bytes_far), (0, 0));
+
+    assert_eq!(build_pages(&params, [stone.clone()], &models), build_pages_over(&params, [stone], &models, &[]));
+    let whole = ground_cells(Partition::Single, [DVec2::ZERO, DVec2::splat(50.0)], &slope);
+    assert_eq!((whole.len(), whole[0].cell, whole[0].bounds.max), (1, IVec3::ZERO, Vec3::new(50.0, 25.0, 50.0)));
 }
 
 #[test]
