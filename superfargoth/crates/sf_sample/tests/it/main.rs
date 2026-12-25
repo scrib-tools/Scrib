@@ -4,6 +4,7 @@ use std::time::Duration;
 
 mod attack;
 mod bench;
+mod bodies;
 mod controls;
 mod death;
 mod dev;
@@ -19,6 +20,8 @@ mod loading;
 mod making;
 mod menu;
 mod meters;
+#[cfg(feature = "net")]
+mod net;
 mod options;
 mod pause;
 mod playtest;

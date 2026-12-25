@@ -19,6 +19,7 @@
 
 pub mod body;
 pub mod equip;
+pub mod foot_prints;
 pub mod held;
 pub mod probes;
 pub mod slots;
