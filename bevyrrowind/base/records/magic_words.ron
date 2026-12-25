@@ -11,6 +11,11 @@
   define(kind: "sf.effects.word", id: "self", value: (title: "word-self", word: Travels(shape: OnSelf))),
   define(kind: "sf.effects.word", id: "bolt", value: (title: "word-bolt", word: Travels(shape: Bolt("word_bolt")), cost_times: 1.5)),
   define(kind: "sf.effects.word", id: "touch", value: (title: "word-touch", word: Travels(shape: Touch))),
+  // These four strike at once, everybody in them (magic.md "Travel shapes"). Numbers are guesses until the owner has cast them.
+  define(kind: "sf.effects.word", id: "around", value: (title: "word-around", word: Travels(shape: Around(radius_m: 4.0)), cost_times: 1.8)),
+  define(kind: "sf.effects.word", id: "breath", value: (title: "word-breath", word: Travels(shape: Cone(angle_deg: 60.0, length_m: 5.0)), cost_times: 1.6)),
+  define(kind: "sf.effects.word", id: "ray", value: (title: "word-ray", word: Travels(shape: Beam(length_m: 15.0, radius_m: 0.25)), cost_times: 1.7)),
+  define(kind: "sf.effects.word", id: "far_off", value: (title: "word-far-off", word: Travels(shape: AtPoint(range_m: 20.0, radius_m: 2.5)), cost_times: 2.0)),
   // How a spell is cast: right behind the word that travels. Numbers are guesses until the owner has cast them.
   define(kind: "sf.effects.word", id: "gathered", value: (title: "word-gathered", word: Casts(casting: WindUp(seconds: 1.2), what: [(of: Magnitude, times: 1.6)]), cost_times: 1.25)),
   define(kind: "sf.effects.word", id: "held", value: (title: "word-held", word: Casts(casting: Held(wind_up_s: 0.3, every_s: 0.5, longest_s: 8.0), what: [(of: Magnitude, times: 0.4)]), cost_times: 0.4)),
@@ -25,4 +30,9 @@
   define(kind: "sf.effects.spell", id: "great_ember", value: (title: "spell-great-ember", words: ["bolt", "flame", "stronger", "stronger", "wide"], casting: WindUp(seconds: 1.5))),
   define(kind: "sf.effects.spell", id: "mending_breath", value: (title: "spell-mending-breath", words: ["self", "mend"], casting: Held(every_s: 0.5, longest_s: 8.0))),
   define(kind: "sf.effects.spell", id: "ember_ward", value: (title: "spell-ember-ward", words: ["self", "when_struck", "touch", "flame"], casting: Instant)),
+  // One per shape, for the scene `level-spell-shapes`.
+  define(kind: "sf.effects.spell", id: "ember_ring", value: (title: "spell-ember-ring", words: ["around", "flame"], casting: Instant)),
+  define(kind: "sf.effects.spell", id: "ember_breath", value: (title: "spell-ember-breath", words: ["breath", "held", "flame"])),
+  define(kind: "sf.effects.spell", id: "ember_ray", value: (title: "spell-ember-ray", words: ["ray", "gathered", "flame"])),
+  define(kind: "sf.effects.spell", id: "ember_fall", value: (title: "spell-ember-fall", words: ["far_off", "flame"], casting: Instant)),
 ]

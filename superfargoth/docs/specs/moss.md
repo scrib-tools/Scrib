@@ -1,6 +1,6 @@
 # Moss on stones, walls and trunks
 
-Status 2026-12-25: slices 1 and 2 (rules, shader, switch) built; no scene and no look in the game yet (`docs/briefs/after/moss.md`). Switch `surface.moss.enabled` (off in the game), scene `level-moss`.
+Status 2026-12-25: slices 1 to 3 (rules, shader, switch, look, scene) built, never seen (`docs/briefs/after/moss.md`). Switch `surface.moss.enabled` (off in the game), scene `level-moss`.
 Part of [surface-weather.md](surface-weather.md) "Shader integration": one more look in the cover layer, which never comes and goes with the weather.
 
 ## Goal

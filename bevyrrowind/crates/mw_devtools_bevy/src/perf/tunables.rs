@@ -131,6 +131,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_ai_bevy::combat", sf_ai_bevy::combat::COMBAT_TUNABLES),
     ("sf_ai_bevy::fighter", sf_ai_bevy::fighter::FIGHTER_TUNABLES),
     ("sf_ai_bevy::link_cross", sf_ai_bevy::link_cross::TUNABLES),
+    ("sf_ai_bevy::cover", sf_ai_bevy::cover::COVER_TUNABLES),
     ("sf_ai_bevy::flight", sf_ai_bevy::flight::FLIGHT_TUNABLES),
     ("sf_ai_bevy::callouts", sf_ai_bevy::callouts::CALLOUT_TUNABLES),
     ("sf_ai_bevy::memory", sf_ai_bevy::memory::MEMORY_TUNABLES),

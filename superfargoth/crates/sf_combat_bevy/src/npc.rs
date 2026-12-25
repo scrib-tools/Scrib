@@ -37,7 +37,7 @@ use sf_controller::MoverMode;
 use sf_coords::WorldPos;
 
 use crate::rest::{FightStage, fights_awake};
-use crate::npc_shot::{Launcher, ShotAim, ShotRun, passes_now, played, shot_at};
+use crate::npc_shot::{HoldsFire, Launcher, ShotAim, ShotRun, passes_now, played, shot_at};
 use crate::shot_line::{ShotLine, ShotLineSettings};
 use crate::{CombatData, CombatSystems, Combatant, HitLanded};
 
@@ -91,6 +91,8 @@ pub struct NpcBrain {
     pub recovered: bool,
     /// The shot it is making.
     pub shot: Option<ShotRun>,
+    /// The tick its last shot left on.
+    pub shot_left: Option<Tick>,
     /// Its death was told to the book.
     pub dead: bool,
     /// How far its blade really reaches.
@@ -374,7 +376,7 @@ type FighterItem<'a> = (
     Option<&'a NpcSteer>,
     Option<&'a NpcLook>,
     Has<DuelistSteer>,
-    Option<&'a Launcher>,
+    (Option<&'a Launcher>, Has<HoldsFire>),
     Option<&'a ShotLine>,
 );
 
@@ -442,7 +444,7 @@ pub(crate) fn fight(
     }
     let skill_scale = data.difficulty.as_ref().map_or(1.0, |d| d.skill_scale);
     let TokenLedger { book, requests, releases } = &mut *ledger;
-    for (entity, mut ch, mut combatant, engage, mut brain, mut intent, steer, look, duelist, launcher, shot_line) in &mut set.p1() {
+    for (entity, mut ch, mut combatant, engage, mut brain, mut intent, steer, look, duelist, (launcher, holds_fire), shot_line) in &mut set.p1() {
         let Some(me) = shown.get(&entity).copied() else { continue };
         // Engaged with someone = hostile (others near it pay stamina to sprint). Whoever engaged it clears it when the fight is over: a
         // moment without a target is no end.
@@ -671,7 +673,9 @@ pub(crate) fn fight(
                 _ => {}
             }
             // On the tick the shot leaves its token goes back and a continuation may be pressed: the picker's.
-            if !(run.loosing(ch.state.mov) && spec.and_then(shot_at).is_some_and(|at| passes_now(&ch.state, at))) {
+            if run.loosing(ch.state.mov) && spec.and_then(shot_at).is_some_and(|at| passes_now(&ch.state, at)) {
+                brain.shot_left = Some(now);
+            } else {
                 intent.0 = Some(NpcIntent::Hold);
                 ch.command = cmd;
                 continue;
@@ -695,7 +699,7 @@ pub(crate) fn fight(
         let in_range = lead.is_some_and(|(_, lead)| lead.is_some());
         let playing = ch.state.mov;
         let clear = lines.is_none() || way.is_some_and(|l| !l.blocked());
-        let loaded = |d: &DrawSpec| in_range && clear && !(d.loose == playing && d.reload > ClockTime::ZERO);
+        let loaded = |d: &DrawSpec| !holds_fire && in_range && clear && !(d.loose == playing && d.reload > ClockTime::ZERO);
         let can_start = |m: &str| {
             sheet.moves.moves.get(&sheet.rule_key(m)).is_some_and(|s| {
                 s.classes.iter().next().is_some_and(|c| !withheld.contains(c) && !reloading(c)) && s.draw.as_ref().is_none_or(loaded)

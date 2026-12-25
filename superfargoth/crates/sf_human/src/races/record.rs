@@ -31,12 +31,13 @@ pub struct Race {
 #[serde(deny_unknown_fields)]
 pub struct SkinTones {
     /// Linear red, green, blue.
+    #[serde(deserialize_with = "crate::numbers::color")]
     pub tone: [f32; 3],
     /// Lighter and darker persons: one standard deviation of the logarithm of the light.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::numbers::spread")]
     pub spread: f32,
     /// By region of the rule: its colour over `tone`. One that is not here has the tone.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::numbers::factors")]
     pub regions: BTreeMap<String, [f32; 3]>,
 }
 

@@ -244,3 +244,50 @@ fn the_spell_words_level_teaches_its_four_spells() {
     let scene = scenes.split("name: \"level-spell-words\"").nth(1).expect("the scene").split("name: \"").next().unwrap();
     assert!(scene.contains("\"magic.bolt.enabled=true\"") && scene.contains("\"magic.words.enabled=true\""));
 }
+
+/// CB-SHAPES: the player knows the level's four spells, the panel is bound, the scene has every switch on, and each shape strikes
+/// from the start view the people the brief names.
+#[test]
+fn the_spell_shapes_level_shows_whom_each_shape_strikes() {
+    use sf_combat::field::{Field, Looks, Strike, strike};
+    use sf_combat::projectile::Target;
+    let level = crate::level::find("spell-shapes").expect("the level loads").1;
+    let known: Vec<RecordId> = level.player_known.iter().map(|id| RecordId::new(id)).collect();
+    let stands: Vec<(String, Vec3)> = level.actors.iter().map(|a| (a.spawn.clone(), level.spawn(&a.spawn).expect("a spawn").at)).collect();
+    let mut range = open(level, words_db(&[]));
+    range.switch(true);
+    range.app.world_mut().write_message(SetTunable::new("magic.words.enabled", "true", SetBy::Console));
+    range.ticks(3);
+    let world = range.app.world();
+    let player = world.resource::<EffectIndex>().get(StatOwner::Player(HOST_KEY)).unwrap();
+    assert!(known.len() == 4 && known.iter().all(|id| world.get::<Effects>(player).unwrap().book.knows(id)));
+    let (kit, tunables, actions) = (&world.resource::<ActiveKit>().kit, world.resource::<sf_tunables_bevy::Tunables>(), world.resource::<sf_scenekit_bevy::KitActions>());
+    // The particles' own switch is registered where they are drawn.
+    kit.check_bindings(|t| t.starts_with("fx.") || tunables.id(t).is_some(), |a| actions.has(a)).expect("every row is bound");
+    let scenes = mw_base::GAME.text("scenes.ron");
+    let scene = scenes.split("name: \"level-spell-shapes\"").nth(1).expect("the scene").split("name: \"").next().unwrap();
+    for switch in ["magic.words.enabled", "magic.bolt.enabled", "fx.enabled", "fx.spells.enabled"] {
+        assert!(scene.contains(&format!("\"{switch}=true\"")), "{switch}");
+    }
+
+    let at = |v: Vec3| WorldPos::ORIGIN.offset(v);
+    let hurt = sf_combat::HurtShape::from_capsule(0.3, 1.8);
+    let targets: Vec<Target> = (2u64..).zip(&stands).map(|(id, (_, feet))| Target { id: CharacterId(id), feet: at(*feet), prev_feet: at(*feet), yaw: 0.0, hurt, evading: false }).collect();
+    // The level's one wall, 1.8 m to the left.
+    let wall = |from: WorldPos, dir: Vec3, len: f32| Some((-1.65 - at(Vec3::ZERO).delta_f32(from).x) / dir.x).filter(|d| (0.0..=len).contains(d));
+    let struck = |spell: &str| -> Vec<&str> {
+        let field = match world.resource::<SourceTableRes>().0.get(&RecordId::new(spell)).unwrap().travel.clone().unwrap() {
+            sf_effects_bevy::sf_effects::Shape::Around { radius_m } => Field::Around { radius_m },
+            sf_effects_bevy::sf_effects::Shape::Cone { angle_deg, length_m } => Field::Cone { angle_deg, length_m },
+            sf_effects_bevy::sf_effects::Shape::Beam { length_m, radius_m } => Field::Beam { length_m, radius_m },
+            sf_effects_bevy::sf_effects::Shape::AtPoint { range_m, radius_m } => Field::AtPoint { range_m, radius_m },
+            other => panic!("{spell}: {other:?}"),
+        };
+        let s = Strike { field, from: at(Vec3::Y * 1.35), dir: Vec3::NEG_Z, grow_m: 0.0, owner: CharacterId(1), spares_owner: true };
+        strike(&s, &targets, Looks { max: 32, los: true, lift_m: 0.3 }, wall).reached.iter().map(|r| stands[r.index].0.as_str()).collect()
+    };
+    assert_eq!(struck("ember_ring"), ["target", "beside", "right", "behind"], "not who is behind the wall");
+    assert_eq!(struck("ember_breath"), ["target", "beside"]);
+    assert_eq!(struck("ember_ray"), ["target", "farther"]);
+    assert_eq!(struck("ember_fall"), ["target", "beside"]);
+}

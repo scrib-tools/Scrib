@@ -13,6 +13,7 @@ use smallvec::SmallVec;
 
 use crate::active::{SourceClass, SourceRef};
 use crate::casting::Casting;
+use crate::data::Shape;
 use crate::def::Tag;
 use crate::op::EffectList;
 use crate::trigger::{Trigger, When};
@@ -74,9 +75,9 @@ pub struct SourceDef {
     /// Powers: usable again this long after the last use, on the world clock (24 h powers:
     /// `Some(GameMinutes::DAY)`); `None` = no recharge.
     pub recharge: Option<GameMinutes>,
-    /// The projectile record its `Target` entries fly as; `None`: what the game gives such a source.
+    /// How its `Target` entries get there; `None`: what the game gives such a source.
     #[serde(default)]
-    pub travel: Option<RecordId>,
+    pub travel: Option<Shape>,
     /// How it is cast. `Some` for spells made of words: [`crate::CastClock`] runs the cast. `None`: the game's cast move
     /// decides when it leaves.
     #[serde(default)]
