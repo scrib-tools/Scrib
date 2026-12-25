@@ -394,3 +394,40 @@ fn an_item_made_in_play_has_its_own_mass() {
     super::set_item_records(&world, Arc::new(db));
     assert_eq!(made.weight(&id), Some(6.0));
 }
+
+/// stumble.md: with the switch on, a push the feet can take is theirs (a `Shove`, no takeover, nobody down); one they can't
+/// goes the old way, and so does everything with the switch off. Who runs out of steps goes down.
+#[test]
+fn a_push_the_feet_can_take_is_no_knockdown() {
+    use sf_physics_bevy::stumble::{LostBalance, Shove};
+    use sf_tunables_bevy::TunablesAppExt;
+    #[derive(Resource, Default)]
+    struct Shoves(usize);
+    let run = |on: bool, impulse: f32, lost: bool| {
+        let mut app = App::new();
+        app.init_resource::<sf_tunables_bevy::Tunables>().register_tunables(sf_controller::balance::TUNABLES);
+        let mut t = app.world_mut().resource_mut::<sf_tunables_bevy::Tunables>();
+        let id = t.id_of(&sf_controller::balance::ENABLED).expect("registered").untyped();
+        t.0.set_by(id, sf_controller::sf_tunables::Value::Bool(on), sf_controller::sf_tunables::SetBy::Console).expect("a switch");
+        app.add_message::<ImpactOnCharacter>().add_message::<Shove>().add_message::<LostBalance>().init_resource::<Shoves>();
+        app.insert_resource(RagdollSource(Arc::new(|_| None))).insert_resource(delirium_like());
+        app.add_systems(Update, (knockdown, |mut r: MessageReader<Shove>, mut n: ResMut<Shoves>| n.0 += r.read().count()).chain());
+        let body = app.world_mut().spawn((Transform::IDENTITY, GlobalTransform::IDENTITY, Animator::new(asset()))).id();
+        let key = OutfitCacheKey { skeleton: HUMAN.to_owned(), outfit: OutfitKey(0), lod: 0, shape: 0, bodies: SmoothBodies::default(), roles: false };
+        let character = CharacterBody { body, skeleton: HUMAN.to_owned(), key, outfit: Arc::default(), meshes: Vec::new(), cloth_joints: Vec::new() };
+        let mut mover = Mover::new(WorldPos::ORIGIN, 0.0, MoverParams::default(), WorldPos::ORIGIN);
+        mover.loco.grounded = Some(sf_controller::GroundHit::new(WorldPos::ORIGIN, Vec3::Y, 0.0, sf_controller::SurfaceId::default()));
+        let root = app.world_mut().spawn((character, mover, Transform::IDENTITY)).id();
+        if lost {
+            app.world_mut().write_message(LostBalance { entity: root, push: Vec3::X * impulse });
+        } else {
+            app.world_mut().write_message(ImpactOnCharacter { entity: root, by: None, impulse, point: WorldPos::ORIGIN.offset(Vec3::Y), direction: Vec3::X, shape: None });
+        }
+        app.update();
+        (app.world().resource::<Shoves>().0, app.world().get::<Claimed>(root).is_some())
+    };
+    assert_eq!(run(true, 60.0, false), (1, false));
+    assert_eq!(run(true, 400.0, false), (0, true));
+    assert_eq!(run(false, 60.0, false), (0, true));
+    assert_eq!(run(true, 60.0, true), (0, true));
+}

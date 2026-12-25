@@ -49,7 +49,7 @@ pub(crate) const PLAYER: &str = "sample/player"; // content: code (the one recor
 const FIRST: u64 = 2;
 
 /// What the attack button asks for.
-const SWINGS: ClassSet = ClassSet::of(&[ActionClass::Light]);
+pub(crate) const SWINGS: ClassSet = ClassSet::of(&[ActionClass::Light]);
 
 /// How one fights.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -406,7 +406,7 @@ fn hold_back(time: Res<Time<Virtual>>, mut players: Query<&mut Combatant, With<P
 }
 
 /// It stays the screen's until the button is let go: held on, it swings nothing once the game goes on.
-fn let_go(mut players: Query<(&mut Combatant, &ActionCharacter), With<Player>>) {
+pub(crate) fn let_go(mut players: Query<(&mut Combatant, &ActionCharacter), With<Player>>) {
     for (mut player, character) in &mut players {
         if !character.command.buttons.held.contains(ActionClass::Light) && player.withheld != ClassSet::EMPTY {
             player.withheld = ClassSet::EMPTY;

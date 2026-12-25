@@ -137,6 +137,13 @@ is not rounded alike everywhere. Not there: a repeat in a repeat, places left ou
   animator's `moved`, so planted feet lock in the world. Off by default (a clip lying on furniture).
 - Host: `mw_exterior_bevy/src/level/steps.rs` (Bevyrrowind spec "Life lab").
 
+### Whose things are whose (2026-12-25)
+
+A placed record can say `kept: (owner: "<an actor's spawn>", lock: <level>, key: "<item>", trap: "<id>")`, each part optional, and the level
+`law: (authority: "<name>", jail: "<spawn>", evidence: "<placed name>")`. Ids are the host's; names of spawns and placed records are checked at
+load (`sf_level/src/law.rs`). The game hands both to its crime host (`mw_crime_bevy/src/given.rs`); the sample has no crime host yet and lists
+them as unread. First user: `break-in`.
+
 ## Headless runner (course tests)
 
 `crates/sf_level/tests/course.rs`, Bevy-free, the faith-runner model
