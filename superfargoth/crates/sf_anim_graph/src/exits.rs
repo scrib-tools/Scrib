@@ -21,6 +21,7 @@ impl CompiledGraph {
         let id = |name: &str| self.params.iter().position(|p| p.name == name).and_then(|i| u16::try_from(i).ok());
         let Some(flag) = id(flag) else { return Vec::new() };
         let choice = id(choice);
+        // Choices are whole numbers, told apart as `Equals` does: within half.
         let mut out: Vec<WayOut> = Vec::new();
         for node in &self.nodes {
             let NodeKind::StateMachine(m) = &node.kind else { continue };
@@ -28,13 +29,13 @@ impl CompiledGraph {
                 let Some(value) = asks(t, flag, choice) else { continue };
                 let NodeKind::Player(p) = &self.nodes[m.states[usize::from(t.to)].node as usize].kind else { continue };
                 if let ([clip], false) = (p.lanes.as_slice(), p.looping)
-                    && out.iter().all(|w| w.value != value)
+                    && out.iter().all(|w| (w.value - value).abs() >= 0.5)
                 {
                     out.push(WayOut { value, clip: *clip });
                 }
             }
         }
-        out.sort_by_key(|w| w.value != 0.0);
+        out.sort_by_key(|w| w.value.abs() >= 0.5);
         out
     }
 }
