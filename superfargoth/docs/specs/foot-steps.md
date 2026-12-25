@@ -1,7 +1,7 @@
 # Foot steps: a body that stops, starts or shifts steps, it never slides
 
 Status: spec 2026-12-25 (lane `moves`). Part of [locomotion.md](locomotion.md) "Turns, starts, stops and pivots". Switch
-`anim.steps.on`, off in the game until the owner's look and cost.
+`anim.steps.on` (stops) and `anim.steps.start_phase` (starts), off in the game until the owner's look and cost.
 
 ## The fault
 A mover stops within 12 cm (player) to 60 cm (a walker), in the middle of any stride. The stand has the feet side by side, so both feet
@@ -50,5 +50,26 @@ stops and pivots wanted; 2026-12-08, the turn clips: "it's good but they have th
 - A foot twisted 70 degrees (twice `hold_angle`) under a fast turn goes at once, as a stretched leg does.
 - The end goes on at the drawn foot's own speed: let go from rest, the glide took it over at twice the change of speed.
 
+## Design of 2, as built (2026-12-25, `sf_anim_graph/src/instance/starts.rs`)
+Switch `anim.steps.start_phase`, off. Decided by the agents, owner to confirm.
+- When: a looping gait's first update, no gait and no member of its sync group before it, a foot on the ground in the last pose. Walk <-> run keeps its join.
+- What: the cycle is sampled at 32 poses once; of 64 points the one with the least squared foot distance wins (Holden's measure, over one cycle). A foot in the air counts
+  `anim.steps.start_swing` of one on the ground; one that stands now and is past the middle of its swing counts more and more by where it lands.
+- The first swing lacks the rise the cycle had before that point, so the foot is lifted over its way by the settle step's rule (`height`, `height_max_m`), at the clip's own pace.
+- A tie keeps the first point found, so a crowd's variety holds. Under a `Mirror` node: as before.
+
+## Design of 3: the engine's half, as built (2026-12-25, `sf_anim_graph/src/instance/parts.rs`)
+No game graph uses it yet, so there is no switch and nothing changes in play. Decided by the agents, owner to confirm.
+- The first and the last step are states, each one distance-matched `Clip` cut from the gait's own clip (`Start` curve before the loop, `Stop` after it).
+- `WayFits(share)` (condition): the metres gone or left lie on the target's curve within that first share of its moving time, and the body goes the way
+  the clip's root goes. The part begins where the way is, at its own pace. Else the state is not entered and the settle steps do it.
+- `PhaseNear(x, within)` (condition): a stop part has one pair of feet, those at the loop's end.
+- `at` on a transition: the target's loops begin at that point of the cycle, also under a `Switch`; the search of 2 leaves them alone.
+- Feet held by settle steps let go while a part plays; they begin as it goes over into the stand.
+- `Stop` parts rest at their last moving frame and never report `Finished`: leave them on "not moving".
+- Open: the rows of the game's graph, the metres from the controller, the switch, the panel row (`docs/briefs/after/moves-start-stop.md`).
+
 ## Tests
+Parts: `tests/parts.rs`, a made-up clip `trot`. Slide of the standing foot: start 7.6 cm with the part, 21.8 without; stop 5.1 and 14.2, where the part plays (16 of 60 moments to brake).
+Starts: `tests/starts.rs` (the standing foot stays, the other clears the ground; off the same bit for bit; a sync join keeps its phase).
 Made-up biped: a stop out of a stride; no foot on the ground moves, one foot in the air at a time, both end in the stance; off: as before, bit for bit.

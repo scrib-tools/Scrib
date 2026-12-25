@@ -104,6 +104,12 @@ what differs from that theme. Do not list it under `styles`, or it is always on.
 }
 ```
 
+## Frames of your own
+
+The frames of the Golden look are a set of pictures: a folder with pieces under the original's names (`menu_thick_border_top.png`, ...) and a record of kind `ui.frames`
+with `name`, `folder`, `prefer` (the highest is the default) and `strip` (the set's `menu_head_block` draws the chosen line). It stands in Options, Interface, "Frames". A piece
+you leave out is the game's own. Finer pieces, up to any multiple of the original's thickness, keep the size on the screen. New sets are read at the next start.
+
 ## Add a part to the HUD
 
 `shows` is one of `Image` (a picture of the mod), `Text` (a fixed text), `Bar` (`health`, `magicka`, `fatigue`, `breath`) or

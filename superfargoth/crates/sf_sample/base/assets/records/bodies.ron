@@ -5,8 +5,10 @@
 //   graph   which of the model's clips plays when (animation/person.animgraph.ron)
 //   paint   the model's materials that take the wearer's `material`; the others keep their own colour
 //   root    the joint that carries the figure along in clips that travel
+//   others  true: the other players wear it in a game played together (feature `net`), in their own colours; several take turns. Such a
+//           record needs no person or creature of its id
 [
-  define(kind: "sample.body", id: "sample/player", value: (model: "models/person.glb", graph: "animation/person.animgraph.ron", paint: ["M_Main"], root: Some("root"))),
+  define(kind: "sample.body", id: "sample/player", value: (model: "models/person.glb", graph: "animation/person.animgraph.ron", paint: ["M_Main"], root: Some("root"), others: true)),
   define(kind: "sample.body", id: "sample/ann", value: (model: "models/person.glb", graph: "animation/person.animgraph.ron", paint: ["M_Main"], root: Some("root"))),
   define(kind: "sample.body", id: "sample/ben", value: (model: "models/person.glb", graph: "animation/person.animgraph.ron", paint: ["M_Main"], root: Some("root"))),
   define(kind: "sample.body", id: "sample/brute", value: (model: "models/person.glb", graph: "animation/person.animgraph.ron", paint: ["M_Main"], root: Some("root"))),

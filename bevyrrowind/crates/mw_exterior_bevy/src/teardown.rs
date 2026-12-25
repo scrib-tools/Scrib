@@ -104,6 +104,7 @@ fn tear_down(world: &mut World) {
     sf_scene_bevy::reset_scene(world);
     // Nor does anything leave the interaction index: what the objects became must not meet the next world's save.
     mw_interaction_bevy::forget_world(world);
+    sf_burning_things_bevy::forget_world(world);
     world.insert_resource(WorldspaceRegistry::default());
     world.insert_resource(WorldOverlay::default());
     FadeTransition::reset(world);

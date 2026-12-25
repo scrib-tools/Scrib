@@ -13,6 +13,7 @@
 //! applies record files, reporting every issue per mod in a [`ModReport`].
 
 mod adapter;
+mod archive;
 mod hot;
 mod list;
 mod load;
@@ -25,8 +26,9 @@ mod repo;
 mod report;
 
 pub use adapter::{ContentAdapter, ModFiles, RecordCx, RecordFileError};
+pub use archive::{is_any_archive, is_archive, unpack};
 pub use hot::HotReloadPlan;
-pub use list::{AddedMods, ModChanges, ModList, ModRow, add_mods};
+pub use list::{AddedMods, ModChanges, ModList, ModRow, add_archives, add_mods, is_numbered};
 pub use load::{LoadTimings, LoadedMod, LoadedProfile, ScriptPlan, load_profile};
 pub use manifest::{Content, MANIFEST_FILE, ManifestError, ModId, ModManifest, NormalY, TextureSection, UiContent};
 pub use native::NativeRecords;
@@ -39,6 +41,8 @@ pub use report::{Area, IssueKind, ModIssue, ModReport, ModSummary, Severity, cou
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_archive;
+#[cfg(test)]
 mod tests_list;
 #[cfg(test)]
 mod tests_personal;
@@ -46,3 +50,6 @@ mod tests_personal;
 mod tests_pipeline;
 #[cfg(test)]
 mod tests_records;
+
+#[cfg(test)]
+mod tests_damage;
