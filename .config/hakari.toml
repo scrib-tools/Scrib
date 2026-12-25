@@ -25,6 +25,11 @@ third-party = [
     # async-io's reactor: a shipped hot-path change) would reach every build. So `dev` keeps its own Bevy (BS1b).
     { name = "bevy_brp_extras" },
     { name = "bevy_remote" },
+    # The human converter's readers (`sf_human` `convert`, a tool nobody else builds): simulated, they would add hashes and
+    # big numbers to every build and rebuild Bevy.
+    { name = "npyz" },
+    { name = "sha2" },
+    { name = "zip" },
 ]
 
 [final-excludes]

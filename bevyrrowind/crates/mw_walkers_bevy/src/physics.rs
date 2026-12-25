@@ -37,8 +37,8 @@
 //! - Knockdowns (P8b) and hit reactions (P9): capsule impacts of at least
 //!   [`KNOCKDOWN_IMPULSE`] knock a walker down: the host's
 //!   [`RagdollTakeover`] hook first (Delirium for human walkers in the app),
-//!   else the powered ragdoll (get-up from the `Knockout@tail` clip's first
-//!   frame); lighter ones kick the graph's
+//!   else the powered ragdoll (up by one of its graph's own ways:
+//!   `sf_physics_bevy::ways_up`); lighter ones kick the graph's
 //!   `HitReact` springs. An impact is the incoming body's momentum at first
 //!   contact (`sf_physics::impact_impulse`), never the solver's contact
 //!   force: walking into a ball lying on the street is no hit. A root with an `ActionBody` (combat's
@@ -94,7 +94,7 @@ use sf_interaction_bevy::HeldProp;
 use sf_controller_bevy::Mover;
 use sf_controller::balance::Footing;
 use sf_physics_bevy::stumble::{Footings, LostBalance, Shove, Stumbling};
-use sf_physics_bevy::{BodyProxies, ImpactOnCharacter, Ragdoll, RagdollFailed, RagdollGotUp, RagdollMode, RagdollSource, RagdollStats, clip_root_body};
+use sf_physics_bevy::{BodyProxies, ImpactOnCharacter, Ragdoll, RagdollFailed, RagdollGotUp, RagdollMode, RagdollSource, RagdollStats, ways_up};
 use sf_ragdoll::{RAGDOLL_COOK, RagdollDef, RagdollPolicy};
 use sf_records::RecordDb;
 use sf_world::{Placement, PlacementClass, WorldspaceId};
@@ -334,9 +334,8 @@ pub const KNOCKDOWN_HANDOFF: f32 = 0.05;
 /// The graph flag a knockdown sets and the get-up clears (`mw_graphs` `knocked_out`).
 const KNOCKED_OUT: &str = "knocked_out";
 
-/// The get-up clip (`mw_graphs` `knockout_end` state): its first frame places
-/// the character's root at the get-up ([`RagdollMode::Knockdown`] `get_up`).
-const GET_UP_CLIP: &str = "Knockout@tail";
+/// The graph number that chooses the way up.
+const GET_UP: &str = mw_graphs::names::params::GET_UP;
 
 /// A knocked-down character: its mover stays [`Held`] (so [`Dormant`]) until it gets up;
 /// `body_local` is its body's local transform before the ragdoll moved it.
@@ -486,21 +485,14 @@ pub(crate) fn knockdown(
         }
         animator.set_bool(KNOCKED_OUT, true);
         commands.entity(hit.entity).try_insert(KnockedDown { body_local: *local });
-        let get_up = get_up_body(&source, &body.skeleton, &animator);
-        if get_up.is_none() {
-            info!("ragdoll: {} has no {GET_UP_CLIP} clip: LYING_REST_GET_UP scaffold", body.skeleton);
+        let ways = (source.0)(&body.skeleton).map_or_else(Vec::new, |def| ways_up(&def, &animator.asset, KNOCKED_OUT, GET_UP));
+        if ways.is_empty() {
+            info!("ragdoll: {} has no clip to get up with: LYING_REST_GET_UP scaffold", body.skeleton);
         }
-        let mode = RagdollMode::Knockdown { point: hit.point, impulse: hit.direction * hit.impulse, get_up, get_up_flag: KNOCKED_OUT.to_owned() };
+        let mode = RagdollMode::Knockdown { point: hit.point, impulse: hit.direction * hit.impulse, ways, get_up_choice: GET_UP.to_owned(), get_up_flag: KNOCKED_OUT.to_owned() };
         commands.entity(body.body).try_insert(Ragdoll { skeleton: body.skeleton.clone(), delay: KNOCKDOWN_HANDOFF, mode });
         info!("ragdoll: knocked down {} ({:.0} N·s)", hit.entity, hit.impulse);
     }
-}
-
-/// The get-up clip's first-frame root body, from the character's graph.
-fn get_up_body(source: &RagdollSource, skeleton: &str, animator: &Animator) -> Option<(Quat, Vec3)> {
-    let def = (source.0)(skeleton)?;
-    let slot = animator.asset.graph.clips.iter().position(|c| c.reference == GET_UP_CLIP)?;
-    clip_root_body(&def, &animator.asset.skeleton, animator.asset.clips.get(slot)?, 0.0)
 }
 
 /// After a get-up the ragdoll moved the body; the walker root takes the move

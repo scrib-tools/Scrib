@@ -53,6 +53,7 @@ pub mod day;
 pub mod cloth;
 pub mod effects;
 pub mod heat;
+pub mod human;
 pub mod wildlife;
 pub mod movers;
 pub mod nav;
@@ -65,6 +66,7 @@ pub mod screen_edges_lab;
 mod sun_glare_tests;
 pub mod shadow_lab;
 pub mod talk_lab;
+pub mod gait_lab;
 pub mod grip_lab;
 pub mod held;
 pub mod object_use_lab;
@@ -81,6 +83,8 @@ mod fight_music_tests;
 mod upscale_lab_tests;
 #[cfg(test)]
 mod impact_sounds_tests;
+#[cfg(test)]
+mod step_sounds_tests;
 #[cfg(test)]
 mod break_in_tests;
 #[cfg(test)]
@@ -164,7 +168,12 @@ mod spell_words_tests;
 #[cfg(test)]
 mod world_reacts_tests;
 #[cfg(test)]
+#[path = "level/fire_things_tests.rs"]
+mod fire_things_tests;
+#[cfg(test)]
 mod open_sea_tests;
+#[cfg(test)]
+mod source_sea_tests;
 
 /// `view level:<name>`.
 pub const PREFIX: &str = "level:";
@@ -372,6 +381,7 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     if setup.level.name == talk_lab::LEVEL {
         talk_lab::add(app);
     }
+    gait_lab::add(app, &setup.level);
     if setup.level.name == grip_lab::LEVEL {
         grip_lab::add(app);
     }
@@ -388,13 +398,7 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     known::add(app, &setup.level);
     law::add(app, &setup.level, &setup.actors, &setup.worldspace);
     sparring_drinks::add(app, &setup.level);
-    effects::add(app, &setup.level, &setup.worldspace);
-    heat::add(app, &setup.level, &setup.worldspace);
-    wildlife::add(app, &setup.level, &setup.worldspace);
-    burning::add(app, &setup.level, &setup.worldspace);
-    cloth::add(app, &setup.level, &setup.worldspace);
-    movers::add(app, &setup.level, &setup.worldspace);
-    wind::add(app, &setup.level, &setup.worldspace);
+    placed(app, &setup);
     if setup.level.name == ai_lab::LEVEL
         && let Some(lab) = ai_lab::LabParts::of(&setup)
     {
@@ -434,6 +438,7 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
         app.insert_resource(crate::exterior::LevelSurface);
     }
     app.init_resource::<Surfaces>();
+    sf_level_bevy::broken::add(app);
     app.insert_resource(WorldIndexSource(Arc::new(LevelIndex::new(&setup.worldspace, base, placements))))
         .insert_resource(ActiveLevel(setup))
         .add_systems(PreStartup, interior_environment)
@@ -445,6 +450,19 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
         .add_systems(Last, report_ready);
     hold(app);
     follow_world(app);
+}
+
+/// What the level's file places by a word of its own; each adds nothing for a level without its word.
+fn placed(app: &mut App, setup: &LevelSetup) {
+    let (level, worldspace) = (&setup.level, &setup.worldspace);
+    effects::add(app, level, worldspace);
+    heat::add(app, level, worldspace);
+    human::add(app, level, worldspace);
+    wildlife::add(app, level, worldspace);
+    burning::add(app, level, worldspace);
+    cloth::add(app, level, worldspace);
+    movers::add(app, level, worldspace);
+    wind::add(app, level, worldspace);
 }
 
 /// The level's hook objects are in the interaction index while the world stands, and come back with what a loaded save
@@ -466,9 +484,12 @@ fn forget_aims(mut aims: ResMut<FocusBodies>) {
 }
 
 /// What only this game reads of an object, on its entity: what it is to the reactions, the lamp shadows', the surface weather's and the held boxes'.
-fn mark(spawned: &mut EntityCommands, object: &sf_level::Object, kind: PlacedAs) {
+fn mark(spawned: &mut EntityCommands, object: &sf_level::Object, kind: PlacedAs, point: Option<&sf_level_bevy::points::Point>) {
     if let Some(reacts) = crate::reacts::of(object, kind) {
         spawned.insert(reacts);
+        if let Some(thing) = crate::reacts::thing(point) {
+            spawned.insert(thing);
+        }
     }
     if kind == PlacedAs::Prop {
         return;
@@ -500,7 +521,7 @@ fn spawn(mut host: LevelHost, level: Res<ActiveLevel>, aims: Option<ResMut<Focus
         if let (Some(point), Some(body)) = (&p.point, p.body) {
             aims.insert(ws, body, FocusBody { placement: point.placement, record: point.def.as_str().to_owned(), fallback: p.name.clone() });
         }
-        mark(&mut host.commands.entity(p.entity), &level.objects[p.index], p.kind);
+        mark(&mut host.commands.entity(p.entity), &level.objects[p.index], p.kind, p.point.as_ref());
         if p.kind != PlacedAs::Prop
             && let Some(id) = p.body
         {
