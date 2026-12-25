@@ -169,7 +169,8 @@ pub enum Lifetime {
     Recompile,
     /// Stored, read at the next start.
     Restart,
-    /// Part of the bake key; needs a re-bake.
+    /// Part of the bake key; needs a re-bake. Only for what a kept product was made with: a value read at
+    /// every start is [`Self::Restart`], also when what it makes is called a bake.
     Bake,
 }
 

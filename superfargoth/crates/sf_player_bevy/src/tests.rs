@@ -7,12 +7,13 @@ use bevy_input::ButtonInput;
 use bevy_input::gamepad::{Gamepad, GamepadAxis};
 use bevy_input::keyboard::KeyCode;
 use bevy_math::Vec2;
-use bevy_time::TimeUpdateStrategy;
+use bevy_time::{Time, TimeUpdateStrategy, Virtual};
 use bevy_transform::components::Transform;
+use bevy_window::{CursorGrabMode, CursorOptions, PrimaryWindow, Window};
 use sf_action::{ActionClass, ActionState, CharacterId, CharacterParams, RuleKey};
-use sf_action_bevy::{ActionBody, ActionCharacter, ActionInputPlugin, PlayerId, PlayerInput, SfActionPlugin};
+use sf_action_bevy::{ActionBody, ActionCharacter, ActionInputPlugin, PlayerId, SfActionPlugin};
 use sf_camera_bevy::SfCameraPlugin;
-use sf_controller::{GroundHit, GroundProbe, Locomotion, MoverParams, ProbeQuery};
+use sf_controller::{GroundHit, GroundProbe, MoverParams, ProbeQuery};
 use sf_coords::WorldPos;
 use sf_ui::{ActionDef, Device, PressMode};
 
@@ -98,10 +99,16 @@ impl Run {
             .world_mut()
             .spawn((
                 Sailor,
-                ActionCharacter::new(CharacterId(1), ActionState::new(RuleKey::of("loco")), CharacterParams::default()),
-                ActionBody::new(Locomotion::new(WorldPos::ORIGIN, 0.0), MoverParams::default(), WorldPos::ORIGIN),
-                PlayerInput::new(PlayerId::new(0).expect("a player")),
-                PlayerControls,
+                PlayerSpawn {
+                    character: CharacterId(1),
+                    player: PlayerId::new(0).expect("a player"),
+                    state: ActionState::new(RuleKey::of("loco")),
+                    measures: CharacterParams::default(),
+                    mover: MoverParams::default(),
+                    at: (WorldPos::ORIGIN, 0.0),
+                    frame: WorldPos::ORIGIN,
+                }
+                .bundle(),
                 Transform::default(),
             ))
             .id();
@@ -241,4 +248,147 @@ fn a_changed_keymap_rebinds_the_games_own_actions_too() {
     run.key(KeyCode::KeyO, true);
     run.key(KeyCode::KeyO, false);
     assert!(run.holds(ActionClass::Sneak), "a toggled button came up with its key");
+}
+
+/// What the game under test wants, one switch each.
+#[derive(Resource, Default)]
+#[expect(clippy::struct_excessive_bools, reason = "independent switches of a test")]
+struct Wants {
+    wait: bool,
+    deaf: bool,
+    steers: bool,
+    menu: bool,
+    pad: bool,
+}
+
+/// Somebody else keeps this body's context.
+#[derive(Component)]
+struct Overboard;
+
+fn screens(wants: Res<Wants>, mut game: Standstill, mut sailor: Hearing<(With<Sailor>, Without<Overboard>)>, mut hold: CursorHold) {
+    game.set(wants.wait);
+    sailor.set(!wants.deaf);
+    hold.set(wants.steers);
+}
+
+fn menus(wants: Res<Wants>, mut cursor: MenuCursor) {
+    cursor.set(wants.steers, wants.menu, wants.pad);
+}
+
+impl Run {
+    fn under_screens() -> (Self, Entity) {
+        let mut run = Self::new();
+        run.app.insert_resource(Wants { steers: true, ..Wants::default() }).add_systems(Update, (screens, menus).chain());
+        let window = run.app.world_mut().spawn((Window { focused: true, ..Window::default() }, CursorOptions::default(), PrimaryWindow)).id();
+        run.frames(2);
+        (run, window)
+    }
+
+    fn want(&mut self, change: impl FnOnce(&mut Wants)) {
+        change(&mut self.app.world_mut().resource_mut::<Wants>());
+        self.frames(3);
+    }
+
+    fn stands_still(&self) -> bool {
+        self.app.world().resource::<Time<Virtual>>().is_paused()
+    }
+
+    fn cursor(&self, window: Entity) -> (bool, CursorGrabMode) {
+        let cursor = self.app.world().get::<CursorOptions>(window).expect("the window");
+        (cursor.visible, cursor.grab_mode)
+    }
+}
+
+const FREE: (bool, CursorGrabMode) = (true, CursorGrabMode::None);
+const HELD: (bool, CursorGrabMode) = (false, GAMEPLAY_GRAB);
+
+#[test]
+fn a_screen_may_take_the_keys_and_let_time_run() {
+    let (mut run, _) = Run::under_screens();
+    run.want(|w| w.deaf = true);
+    run.key(KeyCode::KeyI, true);
+    assert!(run.stick() == Vec2::ZERO && !run.stands_still());
+    run.want(|w| w.deaf = false);
+    run.key(KeyCode::KeyI, false);
+    run.key(KeyCode::KeyI, true);
+    assert!(run.stick().y > 0.9);
+
+    run.want(|w| w.wait = true);
+    assert!(run.stands_still());
+    run.want(|w| w.wait = false);
+    assert!(!run.stands_still());
+    run.app.world_mut().resource_mut::<Time<Virtual>>().pause();
+    run.frames(3);
+    assert!(run.stands_still(), "a pause set elsewhere stays");
+}
+
+#[test]
+fn a_context_that_something_else_keeps_is_left_alone() {
+    let (mut run, _) = Run::under_screens();
+    let body = run.body;
+    run.app.world_mut().entity_mut(body).insert((Overboard, ContextActivity::<PlayerControls>::INACTIVE));
+    run.want(|w| w.deaf = true);
+    run.want(|w| w.deaf = false);
+    let hears = |run: &Run| **run.app.world().get::<ContextActivity<PlayerControls>>(body).expect("a context");
+    assert!(!hears(&run));
+    run.app.world_mut().entity_mut(body).remove::<Overboard>();
+    run.frames(1);
+    assert!(hears(&run));
+}
+
+#[test]
+fn the_cursor_is_held_again_and_freed_once() {
+    let (mut run, window) = Run::under_screens();
+    assert_eq!(run.cursor(window), HELD);
+    let meddle = |run: &mut Run, (visible, mode)| {
+        let mut cursor = run.app.world_mut().get_mut::<CursorOptions>(window).expect("the window");
+        (cursor.visible, cursor.grab_mode) = (visible, mode);
+        run.frames(1);
+    };
+    meddle(&mut run, FREE);
+    assert_eq!(run.cursor(window), HELD, "somebody dropped it");
+    run.app.world_mut().get_mut::<Window>(window).expect("the window").focused = false;
+    run.frames(1);
+    assert_eq!(run.cursor(window), FREE, "no focus");
+    run.app.world_mut().get_mut::<Window>(window).expect("the window").focused = true;
+    run.want(|w| w.steers = false);
+    assert_eq!(run.cursor(window), FREE);
+    meddle(&mut run, (false, CursorGrabMode::None));
+    assert!(!run.cursor(window).0, "freed once, then somebody else's");
+}
+
+#[test]
+fn a_pad_hides_the_cursor_of_a_menu_until_the_menu_goes() {
+    let (mut run, window) = Run::under_screens();
+    run.want(|w| (w.steers, w.menu, w.pad) = (false, true, true));
+    assert_eq!(run.cursor(window), (false, CursorGrabMode::None));
+    run.want(|w| w.pad = false);
+    assert_eq!(run.cursor(window), FREE);
+    run.want(|w| w.pad = true);
+    run.want(|w| w.menu = false);
+    assert_eq!(run.cursor(window), FREE, "the menu closed to a panel");
+    run.want(|w| w.steers = true);
+    assert_eq!(run.cursor(window), HELD);
+}
+
+#[test]
+fn a_body_stands_where_it_was_put_and_the_view_follows_it() {
+    let at = WorldPos::from_f64(bevy_math::DVec3::new(70_000.0, 3.0, -5.0));
+    let mut world = World::new();
+    let spawn = PlayerSpawn {
+        character: CharacterId(7),
+        player: PlayerId::new(2).expect("a player"),
+        state: ActionState::new(RuleKey::of("rest")),
+        measures: CharacterParams::default(),
+        mover: MoverParams::default(),
+        at: (at, 1.0),
+        frame: at,
+    };
+    let body = world.spawn(spawn.bundle()).id();
+    let moved = world.get::<ActionBody>(body).expect("a body");
+    assert_eq!((moved.loco.position, moved.loco.motion.yaw, moved.frame_origin), (at, 1.0, at));
+    assert!(world.get::<PlayerControls>(body).is_some());
+    let look = sf_camera::Look::new(1.0, 0.25);
+    let view = view_of(body, look);
+    assert_eq!((view.follow, view.look()), (body, look));
 }

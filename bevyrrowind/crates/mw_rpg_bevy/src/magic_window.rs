@@ -1,10 +1,11 @@
-//! The magic window's host (ui-adapter.md U-P6): the spells and powers the player knows as `sf_ui_screens::sheet_screen`
-//! rows, and the pick of the one the cast press uses. Which groups, in which column: `sf.effects.book_section` records
+//! The magic window's host (ui-adapter.md U-P6): the spells and powers the player knows as `sf_ui_screens::list_screen`
+//! rows, and the pick of the one the cast press uses. Which groups, in which order: `sf.effects.book_section` records
 //! (`records/magic_window.ron`). The screen's own record: `records/screens.ron`. Opened by the pause menu ([`MagicOpen`]); the
 //! world pauses.
 //!
-//! A row nothing would come of now is quiet and its first line says why: a spell that only flies while no bolts do, one
-//! none of whose effects is built (or whose switch is off, [`EffectsOff`]), one the caster is refused. Only the first cannot be picked. The pick is
+//! A row nothing would come of now is quiet and the words under its name say why: a spell that only flies while no bolts do, one that
+//! the caster is refused. One none of whose effects is built (or whose switch is off, [`EffectsOff`]) is quiet too, and says so once, small,
+//! under its effects ([`ListDetail::aside`]). Only the first cannot be picked. The pick is
 //! [`PickSpell`]; the mark follows [`Readied`], so it moves at once though the world waits.
 //!
 //! The items cast by hand ([`CastItems`]; none while `magic.items.enabled` is off) stand in the sections that name what
@@ -16,7 +17,7 @@ use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_log::warn;
-use mw_effects::{EnchantTrigger, MwEffects, MwEnchantment, effect_label, flag};
+use mw_effects::{EnchantTrigger, FOOT_M, MagnitudeUnit, MwEffects, MwEnchantment, effect_label, flag, magnitude_unit};
 use mw_game_core::player::HOST_KEY;
 use sf_effects_bevy::sf_effects::page::{BookSection, ItemUse, Listed, arrange};
 use sf_effects_bevy::sf_effects::{ArgRef, CastFailReason, CastPlan, EffectDef, EffectEntry, EffectKey, EffectTable, Range, SourceClass, SourceDef, SourceTable};
@@ -25,8 +26,9 @@ use sf_records::{RecordDb, RecordId};
 use sf_rpg::{Attrs, StackId};
 use sf_stats_bevy::sf_stats::StatOwner;
 use sf_ui::{FluentArgs, FluentValue, Layer, Localizer};
+use sf_ui_inventory::InventoryData;
 use sf_ui_bevy::{ScreenStackRes, Toasts, UiLocalizer, UiRegistryRes, UiScreenRoot};
-use sf_ui_screens::{LoadingScreen, ScreenSystems, SheetRow, SheetRowChosen, SheetScreen, SheetScreenModel, SheetSectionView};
+use sf_ui_screens::{LoadingScreen, ScreenSystems, DetailBlock, DetailLine, ListDetail, ListGroup, ListPicture, ListRow, ListRowChosen, ListScreen, ListScreenModel};
 use tes3::esp::Spell;
 
 use crate::cast::EffectsOff;
@@ -37,6 +39,7 @@ use crate::cast::words::{is_word, offered_as, title};
 use crate::character_sheet::{stat_name, text};
 use crate::effects::MwEffectsRes;
 use crate::inventory::ItemRecords;
+use crate::inventory_ui::{carry_info, icon_path};
 use crate::stats::MwStats;
 
 /// The window's screen id.
@@ -82,7 +85,7 @@ fn open(
     let asked = asks.read().count() > 0;
     let free = stack.0.top(Layer::Menu).is_none() && stack.0.top(Layer::Modal).is_none() && loading.is_empty();
     if asked && free && index.is_some_and(|i| i.get(StatOwner::Player(HOST_KEY)).is_some()) {
-        commands.spawn((UiScreenRoot(MAGIC.into()), SheetScreen::default()));
+        commands.spawn((UiScreenRoot(MAGIC.into()), ListScreen::default()));
         if let Err(e) = stack.0.push(&registry.0, MAGIC) {
             warn!("magic window: {e:?}");
         }
@@ -92,7 +95,7 @@ fn open(
 /// A chosen row is picked; one that cannot be cast yet says so and changes nothing. The window stays open.
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 fn pick(
-    mut chosen: MessageReader<SheetRowChosen>,
+    mut chosen: MessageReader<ListRowChosen>,
     (sources, words): (Option<Res<SourceTableRes>>, Option<Res<WordsEnabled>>),
     items: CastItems,
     bolts: Res<BoltSettings>,
@@ -171,7 +174,7 @@ fn refresh(
     plans: Plans,
     items: CastItems,
     readied: Res<Readied>,
-    mut screens: Query<(&UiScreenRoot, &mut SheetScreen)>,
+    mut screens: Query<(&UiScreenRoot, &mut ListScreen)>,
 ) {
     for (_, mut screen) in screens.iter_mut().filter(|(root, _)| root.0.as_str() == MAGIC) {
         let Some(book) = index.as_ref().and_then(|i| i.get(StatOwner::Player(HOST_KEY))).and_then(|e| books.get(e).ok()) else { continue };
@@ -184,7 +187,7 @@ fn refresh(
         };
         let model = page.model(&sections, row);
         if screen.model != model {
-            let first = screen.model == SheetScreenModel::default();
+            let first = screen.model == ListScreenModel::default();
             screen.model = model;
             let in_use = readied.item.map(item_key).or_else(|| readied.source.as_ref().map(ToString::to_string));
             if let Some(key) = in_use.filter(|_| first) {
@@ -219,15 +222,30 @@ pub(crate) fn number(v: f32) -> FluentValue<'static> {
     FluentValue::from((f64::from(v) * 10.0).round() / 10.0)
 }
 
+/// How strong an effect is, in its own unit; `low` under `high`: a range.
+pub(crate) fn magnitude_text(l: Option<&Localizer>, unit: MagnitudeUnit, low: f32, high: f32) -> String {
+    let (one, range, scale) = match unit {
+        MagnitudeUnit::Points => ("magic-effect-points", "magic-effect-range-points", 1.0),
+        MagnitudeUnit::Percent => ("magic-effect-percent", "magic-effect-range-percent", 1.0),
+        MagnitudeUnit::Feet => ("magic-effect-metres", "magic-effect-range-metres", FOOT_M),
+        MagnitudeUnit::Levels => ("magic-effect-levels", "magic-effect-range-levels", 1.0),
+        MagnitudeUnit::TimesIntelligence => ("magic-effect-times-int", "magic-effect-range-times-int", 0.1),
+    };
+    if low < high { say(l, range, &[("low", number(low * scale)), ("high", number(high * scale))]) } else { say(l, one, &[("points", number(high * scale))]) }
+}
+
 /// The charge `left` of `full`. Rounded down: one short of a use reads as short of it.
 pub(crate) fn charge_text(l: Option<&Localizer>, left: f32, full: f32) -> String {
     let whole = |v: f32| FluentValue::from(f64::from(v.floor()));
     say(l, "magic-charge", &[("left", whole(left)), ("full", whole(full))])
 }
 
+/// The text of a source none of whose effects is built.
+const NO_EFFECT: &str = "magic-no-effect"; // tunables: const (a text's key)
+
 /// Why a source the cast press never uses is left out: it only flies, or there is nothing in it.
 fn not_offered(effects: &[EffectEntry]) -> &'static str {
-    if effects.is_empty() { "magic-no-effect" } else { "magic-not-yet" }
+    if effects.is_empty() { NO_EFFECT } else { "magic-not-yet" }
 }
 
 /// The effects that do something in this run: built, and not switched off.
@@ -256,7 +274,7 @@ pub(crate) fn idle(def: &SourceDef, defs: Acting, bolts: bool) -> Option<&'stati
 
 /// As [`idle`], for what an item casts.
 fn idle_by(effects: &[EffectEntry], defs: Acting, bolts: bool) -> Option<&'static str> {
-    if leaves_by(effects, bolts).is_none() { Some(not_offered(effects)) } else { nothing(effects, defs).then_some("magic-no-effect") }
+    if leaves_by(effects, bolts).is_none() { Some(not_offered(effects)) } else { nothing(effects, defs).then_some(NO_EFFECT) }
 }
 
 /// [`idle`] in the running game.
@@ -275,6 +293,14 @@ pub(crate) fn shown(def: &SourceDef, plan: Option<CastPlan>) -> (f32, Option<f32
     (cost, (chance < 1.0).then(|| (chance.max(0.0) * 100.0).floor()))
 }
 
+/// The game's own picture of an effect with this icon: the large one of its two, `b_` before the file's name (`OpenMW` ca5e2576
+/// `components/misc/resourcehelpers.cpp` `correctBigIconPath`), so nothing small is enlarged.
+pub(crate) fn effect_picture(icon: &str) -> Option<ListPicture> {
+    let small = icon_path(icon)?;
+    let (folder, file) = small.rsplit_once('/')?;
+    Some(ListPicture::image(format!("{folder}/b_{file}")))
+}
+
 /// What the rows are read against.
 pub(crate) struct Page<'a> {
     db: &'a RecordDb,
@@ -288,19 +314,24 @@ pub(crate) struct Page<'a> {
 }
 
 impl Page<'_> {
-    fn model<K>(&self, sections: &[(&BookSection, Vec<Listed<K>>)], row: impl Fn(&Listed<K>) -> Option<SheetRow>) -> SheetScreenModel {
-        let mut columns: Vec<Vec<SheetSectionView>> = Vec::new();
-        let mut last = None;
-        for (section, listed) in sections {
-            if last.replace(section.column) != Some(section.column) {
-                columns.push(Vec::new());
-            }
-            if let Some(column) = columns.last_mut() {
-                column.push(SheetSectionView { title: text(self.db, self.l, &section.title, &[]), rows: listed.iter().filter_map(&row).collect() });
-            }
+    fn model<K>(&self, sections: &[(&BookSection, Vec<Listed<K>>)], row: impl Fn(&Listed<K>) -> Option<ListRow>) -> ListScreenModel {
+        let group = |(section, listed): &(&BookSection, Vec<Listed<K>>)| {
+            let title = text(self.db, self.l, &section.title, &[]);
+            // What the numbers at the right are: a group of items has what is left of them there, one of spells their price.
+            let value = if section.items.is_empty() { "magic-head-cost" } else { "magic-head-left" };
+            let of = |mut row: ListRow| {
+                row.detail.over.clone_from(&title);
+                row
+            };
+            ListGroup { rows: listed.iter().filter_map(&row).map(of).collect(), title: title.clone(), value_title: say(self.l, value, &[]) }
+        };
+        ListScreenModel {
+            title: say(self.l, "magic-title", &[]),
+            groups: sections.iter().map(group).collect(),
+            empty: say(self.l, "spell-none", &[]),
+            act: say(self.l, "magic-ready", &[]),
+            ..ListScreenModel::default()
         }
-        let about = if columns.is_empty() { say(self.l, "spell-none", &[]) } else { String::new() };
-        SheetScreenModel { heading: say(self.l, "magic-title", &[]), about, columns }
     }
 
     /// What the player calls the spell `id`.
@@ -309,35 +340,105 @@ impl Page<'_> {
         name.or_else(|| title(self.db, id).map(|t| text(self.db, self.l, t, &[]))).unwrap_or_else(|| id.to_string())
     }
 
-    fn row(&self, def: &SourceDef, plan: Option<CastPlan>, chosen: bool) -> SheetRow {
-        let name = self.name(&def.id);
+    fn row(&self, def: &SourceDef, plan: Option<CastPlan>, chosen: bool) -> ListRow {
         let (cost, percent) = shown(def, plan);
-        let cost_shown = ("cost", FluentValue::from(f64::from(cost.round())));
+        let free = def.class == SourceClass::Power && cost <= 0.0;
+        let whole = |v: f32| FluentValue::from(f64::from(v.round()));
         let value = if let Some(percent) = percent {
-            say(self.l, "magic-cost-chance", &[cost_shown, ("chance", FluentValue::from(f64::from(percent)))])
-        } else if def.class == SourceClass::Power && cost <= 0.0 {
+            say(self.l, "magic-cost-chance", &[("cost", whole(cost)), ("chance", whole(percent))])
+        } else if free {
             String::new()
         } else {
-            say(self.l, "magic-cost", &[cost_shown])
+            say(self.l, "magic-cost", &[("cost", whole(cost))])
         };
+        let mut facts = Vec::new();
+        if !free {
+            facts.push(self.fact("magic-fact-cost", say(self.l, "magic-cost", &[("cost", whole(cost))])));
+        }
+        if let Some(percent) = percent {
+            facts.push(self.fact("magic-fact-chance", say(self.l, "magic-chance", &[("chance", whole(percent))])));
+        }
         let refused = match plan {
             Some(CastPlan::Refused(reason)) => Some(reason_key(reason)),
             _ => None,
         };
         let off = (!self.words && is_word(def)).then_some("magic-words-off");
         let why = off.or_else(|| idle(def, self.defs, self.bolts)).or(refused);
-        SheetRow { name, value, detail: self.lines(&def.effects, why).join("\n"), key: def.id.as_str().to_owned(), chosen, muted: why.is_some(), ..SheetRow::default() }
+        let picture = def.effects.first().and_then(|e| self.picture(e));
+        ListRow { name: self.name(&def.id), value, picture, detail: self.detail(&def.effects, why, facts, chosen), key: def.id.as_str().to_owned(), chosen, muted: why.is_some() }
     }
 
     /// The row of an item cast by hand, refused for `refused`.
-    fn item_row(&self, item: &CastItem, name: String, refused: Option<CastFailReason>, chosen: bool) -> SheetRow {
+    fn item_row(&self, item: &CastItem, name: String, refused: Option<CastFailReason>, chosen: bool) -> ListRow {
         let effects = &item.magic.source.effects;
-        let value = match item.charge() {
-            Some(left) => self.charge(left, item.magic.max_charge),
-            None => say(self.l, "magic-pieces", &[("count", FluentValue::from(item.stack.count))]),
+        let (value, fact) = if let Some(left) = item.charge() {
+            let full = item.magic.max_charge;
+            let value = self.charge(left, full);
+            let fraction = (full > 0.0).then(|| (left / full).clamp(0.0, 1.0));
+            (value.clone(), DetailLine { fraction, ..self.fact("magic-fact-charge", value) })
+        } else {
+            let value = say(self.l, "magic-pieces", &[("count", FluentValue::from(item.stack.count))]);
+            (value.clone(), self.fact("magic-fact-pieces", value))
         };
         let why = idle_by(effects, self.defs, self.bolts).or(refused.map(reason_key));
-        SheetRow { name, value, detail: self.lines(effects, why).join("\n"), key: item_key(item.stack.id), chosen, muted: why.is_some(), ..SheetRow::default() }
+        let picture = Some(ListPicture::of(&carry_info(self.db, &InventoryData::default(), &item.stack.item)));
+        ListRow { name, value, picture, detail: self.detail(effects, why, vec![fact], chosen), key: item_key(item.stack.id), chosen, muted: why.is_some() }
+    }
+
+    /// A number and what it is.
+    fn fact(&self, name: &str, value: String) -> DetailLine {
+        DetailLine { name: say(self.l, name, &[]), value, ..DetailLine::default() }
+    }
+
+    fn picture(&self, e: &EffectEntry) -> Option<ListPicture> {
+        effect_picture(&self.fx.info_by_key(&e.effect)?.presentation.icon)
+    }
+
+    /// Everything about what the player can cast: that it is ready, else `why` it is quiet, its numbers, a line per effect.
+    fn detail(&self, effects: &[EffectEntry], why: Option<&str>, facts: Vec<DetailLine>, chosen: bool) -> ListDetail {
+        let nothing = nothing(effects, self.defs);
+        let (idle, why) = (why == Some(NO_EFFECT), why.filter(|w| *w != NO_EFFECT));
+        let notes = why.or((chosen && !idle).then_some("magic-is-ready")).map(|key| say(self.l, key, &[])).into_iter().collect();
+        let aside = if idle { say(self.l, NO_EFFECT, &[]) } else { String::new() };
+        let parts = self.effect_block(effects, nothing, false);
+        let blocks = [DetailBlock { title: String::new(), lines: facts }, parts].into_iter().filter(|b| !b.lines.is_empty()).collect();
+        ListDetail { notes, blocks, aside, ..ListDetail::default() }
+    }
+
+    /// A line per effect, with its picture (`all_nothing`, `worn`: [`Page::effect`]).
+    fn effect_block(&self, effects: &[EffectEntry], all_nothing: bool, worn: bool) -> DetailBlock {
+        let line = |e: &EffectEntry| {
+            let (name, about) = self.effect_parts(e, all_nothing, worn);
+            DetailLine { picture: self.picture(e), name, about: about.join(", "), ..DetailLine::default() }
+        };
+        DetailBlock { title: say(self.l, "magic-effects", &[]), lines: effects.iter().map(line).collect() }
+    }
+
+    /// The magic of an item for a list of items ([`Page::item`] in parts): that nothing comes of it (else empty), how it is cast, its effects.
+    pub(crate) fn item_detail(&self, magic: &MwEnchantment, acts: bool) -> (String, DetailBlock) {
+        let (nothing, worn) = (self.item_idle(magic, acts), magic.trigger == EnchantTrigger::Constant);
+        let idle = if nothing { say(self.l, NO_EFFECT, &[]) } else { String::new() };
+        let mut block = self.effect_block(&magic.source.effects, nothing, worn);
+        block.title = self.item_how(magic);
+        (idle, block)
+    }
+
+    /// How the magic of an item is cast.
+    fn item_how(&self, magic: &MwEnchantment) -> String {
+        let how = match magic.trigger {
+            EnchantTrigger::Once => "item-magic-once",
+            EnchantTrigger::OnStrike => "item-magic-strike",
+            EnchantTrigger::OnUse => "item-magic-use",
+            EnchantTrigger::Constant => "item-magic-constant",
+        };
+        say(self.l, how, &[])
+    }
+
+    /// Nothing comes of the magic of an item. A strike lands its target entries on whom it struck: no bolt is asked for.
+    fn item_idle(&self, magic: &MwEnchantment, acts: bool) -> bool {
+        let effects = &magic.source.effects;
+        let by_hand = matches!(magic.trigger, EnchantTrigger::Once | EnchantTrigger::OnUse);
+        !acts || nothing(effects, self.defs) || by_hand && leaves_by(effects, self.bolts).is_none()
     }
 
     fn charge(&self, left: f32, full: f32) -> String {
@@ -349,36 +450,24 @@ impl Page<'_> {
     /// ca5e2576 `mwgui/widgets.cpp` `MWSpellEffect::updateWidgets`, `mIsConstant`). When nothing comes of it, not `acts` (its
     /// kind is switched off), it only flies while no bolts do, or not built, the first line says so.
     pub(crate) fn item(&self, magic: &MwEnchantment, attrs: &Attrs, acts: bool) -> String {
-        let how = match magic.trigger {
-            EnchantTrigger::Once => "item-magic-once",
-            EnchantTrigger::OnStrike => "item-magic-strike",
-            EnchantTrigger::OnUse => "item-magic-use",
-            EnchantTrigger::Constant => "item-magic-constant",
-        };
-        let mut how = say(self.l, how, &[]);
+        let mut how = self.item_how(magic);
         if let Some(left) = charge_of(magic, attrs) {
             how = say(self.l, "item-magic-charge", &[("how", how.into()), ("charge", self.charge(left, magic.max_charge).into())]);
         }
         let effects = &magic.source.effects;
-        // A strike lands its target entries on whom it struck: no bolt is asked for.
-        let by_hand = matches!(magic.trigger, EnchantTrigger::Once | EnchantTrigger::OnUse);
-        let nothing = !acts || nothing(effects, self.defs) || by_hand && leaves_by(effects, self.bolts).is_none();
-        let idle = nothing.then(|| say(self.l, "magic-no-effect", &[]));
+        let nothing = self.item_idle(magic, acts);
+        let idle = nothing.then(|| say(self.l, NO_EFFECT, &[]));
         let worn = magic.trigger == EnchantTrigger::Constant;
         let lines = effects.iter().map(|e| self.effect(e, nothing, worn));
         idle.into_iter().chain([how]).chain(lines).collect::<Vec<_>>().join("\n")
     }
 
-    /// `why` it is quiet, then a line per effect.
-    fn lines(&self, effects: &[EffectEntry], why: Option<&str>) -> Vec<String> {
-        let nothing = nothing(effects, self.defs);
-        why.map(|key| say(self.l, key, &[])).into_iter().chain(effects.iter().map(|e| self.effect(e, nothing, false))).collect()
-    }
-
-    /// What `spell` does, for someone who does not have it yet: the lines of its row here, without why it is quiet (the seller's
-    /// row says that itself).
+    /// What `spell` does, for someone who does not have it yet: a line per effect, without why it is quiet (the seller's row says
+    /// that itself).
     pub(crate) fn about(&self, spell: &RecordId) -> Option<String> {
-        self.sources.get(spell).map(|def| self.lines(&def.effects, None).join("\n"))
+        let def = self.sources.get(spell)?;
+        let nothing = nothing(&def.effects, self.defs);
+        Some(def.effects.iter().map(|e| self.effect(e, nothing, false)).collect::<Vec<_>>().join("\n"))
     }
 
     /// What an effect is called, with the skill or attribute it works on.
@@ -405,23 +494,25 @@ impl Page<'_> {
     /// One effect: what it is, on what, how much, how long, how far around, on whom. `all_nothing`: the row says already
     /// that nothing comes of the spell. `worn`: no time and nobody to name.
     pub(crate) fn effect(&self, e: &EffectEntry, all_nothing: bool, worn: bool) -> String {
+        let (name, parts) = self.effect_parts(e, all_nothing, worn);
+        std::iter::once(name).chain(parts).collect::<Vec<_>>().join(", ")
+    }
+
+    /// As [`Page::effect`]: what it is, then the rest, part by part.
+    fn effect_parts(&self, e: &EffectEntry, all_nothing: bool, worn: bool) -> (String, Vec<String>) {
         let info = self.fx.info_by_key(&e.effect);
         let has = |f: u32| info.is_none_or(|i| i.flags & f == 0);
         let mut name = self.effect_name(e);
         if !all_nothing && self.defs.get(&e.effect).is_none() {
             name = say(self.l, "magic-effect-nothing", &[("effect", name.into())]);
         }
-        let mut parts = vec![name];
+        let mut parts = Vec::new();
         let (low, high) = e.magnitude;
         if has(flag::NO_MAGNITUDE) && high > 0.0 {
-            parts.push(if low < high {
-                say(self.l, "magic-effect-range-points", &[("low", number(low)), ("high", number(high))])
-            } else {
-                say(self.l, "magic-effect-points", &[("points", number(high))])
-            });
+            parts.push(magnitude_text(self.l, info.map_or_else(MagnitudeUnit::default, |i| magnitude_unit(i.index)), low, high));
         }
         if worn {
-            return parts.join(", ");
+            return (name, parts);
         }
         if has(flag::NO_DURATION) && e.duration > 0.0 {
             parts.push(say(self.l, "magic-effect-seconds", &[("seconds", number(e.duration))]));
@@ -435,7 +526,7 @@ impl Page<'_> {
             Range::Target => "magic-on-target",
         };
         parts.push(say(self.l, on, &[]));
-        parts.join(", ")
+        (name, parts)
     }
 }
 

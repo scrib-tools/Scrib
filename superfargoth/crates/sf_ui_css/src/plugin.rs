@@ -19,7 +19,7 @@ use bevy_log::warn;
 use bevy_picking::hover::Hovered;
 use bevy_ui_widgets::Button;
 use sf_ui_bevy::{
-    Device, FallbackFontPlugin, FallbackFonts, HudPlaceSystems, InputMode, UiRegistryRes, UiScreenRoot, UiSettings,
+    Device, FallbackFontPlugin, FallbackFonts, HudPlaceSystems, InputMode, ReaderTailSystems, UiRegistryRes, UiScreenRoot, UiSettings,
     UiStyleRoot, UiTextSizeSystems,
 };
 
@@ -112,8 +112,8 @@ impl Plugin for UiCssPlugin {
         app.add_systems(Startup, load_fallback_fonts)
             .add_systems(Update, take_fallback_fonts.run_if(resource_exists::<FallbackFontFolder>));
         rest::rest_flair(app);
-        // A part the player moved keeps its place whatever a sheet writes.
-        app.configure_sets(PostUpdate, (HudPlaceSystems, UiTextSizeSystems).after(StyleSystems::ApplyComputedProperties));
+        // A part the player moved keeps its place whatever a sheet writes, and the unseen words of a page stay unseen.
+        app.configure_sets(PostUpdate, (HudPlaceSystems, UiTextSizeSystems, ReaderTailSystems).after(StyleSystems::ApplyComputedProperties));
         app.init_resource::<UiCssSheets>()
             .init_resource::<UiCssReport>()
             .init_resource::<UiCssState>()
@@ -261,6 +261,9 @@ fn composition(
     let chain = registry.0.theme_chain(settings.theme.as_str());
     for theme in &chain {
         c.theme(Some(theme.owner.as_str()), theme.def.stylesheet.clone());
+        for path in &theme.def.sheets {
+            c.theme(Some(theme.owner.as_str()), path.clone());
+        }
     }
     if settings.high_contrast {
         for theme in &chain {

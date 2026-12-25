@@ -110,6 +110,8 @@ const ROWS: &[(&str, Open, Told, Moved)] = &[
     ("rest", Open::Rest, Told::Rest, Moved::Rest),
     ("level up", Open::LevelUp, Told::LevelUp, Moved::LevelUp),
     ("sheet", Open::Sheet, Told::Sheet, Moved::Sheet),
+    ("list", Open::List, Told::List, Moved::List),
+    ("list empty", Open::List, Told::List, Moved::List),
     ("map", Open::Map, Told::Map, Moved::Map),
     ("hud edit", Open::HudEdit, Told::HudEdit, Moved::HudEdit),
     ("creation text", Open::Chargen, Told::Chargen, Moved::Chargen),
@@ -283,4 +285,16 @@ fn a_resting_setup_page_hears_its_own_words() {
     ui.world_mut().resource_mut::<SetupLabels>().prepare = "Go".into();
     ui.frames(2);
     assert!(ui.world_mut().query::<&Text>().iter(ui.world()).any(|t| t.0 == "Go"));
+}
+
+/// A map that learns its camera only after its first frames looks for the pointer again, though nothing else moved.
+#[test]
+fn a_resting_map_looks_again_when_its_camera_is_found() {
+    let mut ui = resting("map");
+    let world = ui.world_mut();
+    let map = world.query_filtered::<Entity, With<MapScreen>>().single(world).expect("one map");
+    world.get_mut::<ComputedUiTargetCamera>(map).expect("a camera").set_changed();
+    assert!(started(&mut ui, &[Told::Map.intern()]) > 0);
+    ui.frames(40);
+    assert_eq!(started(&mut ui, &everything()), 0);
 }

@@ -4,6 +4,8 @@ verb-relight = Turn on
 verb-snuff = Turn off
 verb-open = Open
 verb-close = Close
+verb-bolt = Bolt
+verb-unbolt = Unbolt
 verb-take = Pick up
 verb-search = Search
 put-down = Put down
@@ -97,6 +99,13 @@ keybind-ui-open_menu = Menu
 item-stone = Stone
 item-plank = Plank
 item-pearl = Pearl
+item-blade = Blade
+item-lamp = Lamp
+meter-edge = Edge
+meter-fuel = Fuel
+unit-seconds = s
+meter-low = is running low
+meter-empty = is used up
 theme-modern = Plain
 
 # What people say (records/people.ron): a line's `response` is its key here, a topic `x` is called `topic-x`.

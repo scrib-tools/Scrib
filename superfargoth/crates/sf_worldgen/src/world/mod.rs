@@ -13,6 +13,7 @@
 
 pub mod ground;
 pub mod recipe;
+pub mod models;
 pub mod scatter;
 pub mod sketch;
 

@@ -127,7 +127,10 @@ pub fn send_to(world: &mut World, actor: ActorKey, cell: &str) -> Result<(Direct
 
 /// The actor the verb sends: `ai.select`'s, else the console's clicked reference (`ai.use`
 /// chooses the same way).
-pub(crate) fn chosen_actor(world: &World) -> Result<ActorKey, String> {
+///
+/// # Errors
+/// Nobody is selected, or what is selected is no AI actor.
+pub fn chosen_actor(world: &World) -> Result<ActorKey, String> {
     if let Some(key) = world.get_resource::<AiSelected>().and_then(|s| s.0) {
         return Ok(key);
     }

@@ -6,6 +6,7 @@ a new game copies. ROADMAP: SAMPLE-1.
 
 `cargo run -p sf_sample` opens on the main menu, for `levels/start.ron`; `cargo run -p sf_sample <level>` plays `levels/<level>.ron` at once.
 `cargo run -p sf_sample -- --mod <folder> [level]` plays a folder of one's own over it: the [starter guide](../starter-guide.md) builds one, step by step.
+`cargo run -p sf_sample -- [--mod <folder>] <path>.ron` goes into a level's file, another game's too ("Another game's level").
 `cargo run --release -p sf_sample -- [--mod <folder>] --bench <name>` measures `benchmarks/<name>.ron` ("Benchmark").
 Both take `--set <name>=<value>` and `--tunables <file.toml>`. F3 shows the frame times, Ctrl+F3 the feature switches and what each costs, backquote or F1 the
 console (`ab <tunable> <A>,<B>` measures a live value); not while a benchmark runs (`src/dev.rs`).
@@ -34,7 +35,11 @@ level by `sf_level_bevy::points`; prompt: `sf_ui_screens`' HUD, styled by `sf_ui
 - `superfargoth/crates/sf_sample`: a library and a thin `main`, so that tests build the same app.
 - Its content is `base/` in the crate (`base/sample` beside a shipped exe).
 - The character is a grey capsule with a box for a face: the repo has no licensed humanoid.
-- No floating origin, no streaming: one small level at the origin.
+- No streaming: one small level at the origin. The level stands under a worldspace's root (`sf_world_bevy::WorldspacePlugin`), built by the engine's
+  level host; its floating origin stays at the root's middle, so all places are plain world metres. The characters, the items and the camera are outside
+  the root, on the shared render layer; the camera, the sun and a lit lamp have both layers. `big_space` does the transforms, not Bevy's `TransformPlugin`.
+- A `dynamic` box of a level is a prop: the character pushes it by walking into it, and one with `interact` is used where it is now. Where a prop
+  went is in no save, and a new game does not put it back.
 - Keys are the ones the other game in this repo uses (WASD, Space, Left Shift sprint, Caps Lock walk, mouse, wheel; pad
   sticks, South, East; E and pad West use). The window holds the cursor while it has the focus.
 
@@ -189,6 +194,16 @@ Starter guide (decided by the agents, owner to confirm):
   `interact` that names no kind stops the start (before: a thing one could not use, and a line in the log).
 - Tests, `tests/it/guide.rs`: read the files and the messages out of the guide. A block's file is the path on the line above it.
 
+Another game's level (decided by the agents, owner to confirm):
+
+- A level called by a word that ends in `.ron` is that file, unchanged, on the command line or as a benchmark's `level`. A relative path starts at
+  the mod's folder; without a mod at the folder the program runs in, for a benchmark at the sample's own `base/`.
+- What the level asks for and the sample lacks is left out and named once in the log (`src/foreign.rs`, `Content::left_out`): water, sea, shore, trees, ground
+  layers, actors, weather and so on by the format's word, a `placed` or `interact` without a record by its id. A `Terrain` land stands as one plain mesh, however big it is.
+- A level called by its name is as strict as before: an unknown `placed` or `interact` stops the start. Every level needs a spawn `start`.
+- Where the other game has water one walks on its bed: **no water is drawn or felt here.**
+- Tests: `tests/it/foreign.rs`, on the other game's `river-lab`.
+
 Benchmark (decided by the agents, owner to confirm):
 
 - `cargo run --release -p sf_sample -- --bench town`: warm-up, a fixed way of the camera, the report, and out. It prints where the report
@@ -212,9 +227,17 @@ Benchmark (decided by the agents, owner to confirm):
 - The window does not wait for the screen (`AutoNoVsync`) nor sleep behind another one.
 - Without `--bench` no plugin, system or resource of it is there.
 - **No numbers yet:** only the owner's laptop can measure. Known: the way goes on in real time, so a slow machine draws fewer frames of the
-  same way; a key pressed meanwhile still reaches the game; every object is drawn with a mesh and a material of its own (`src/view.rs`
-  `draw_level`), and that is part of what is measured.
+  same way; a key pressed meanwhile still reaches the game; every object is drawn with a mesh of its own, and those of one colour share a material (`sf_level_bevy::place`; a lamp
+  has its own), and that is part of what is measured.
 - Tests: `tests/it/bench.rs`, the comparison's in `tests/it/dev.rs`; the format's: `sf_level/src/repeat_tests.rs`.
+
+What items do by themselves (`src/meters.rs`; decided by the agents, owner to confirm):
+
+- `meters.ron` gives an item meters ([rpg.md](rpg.md) "Meters"): the blade's edge falls with every blow that lands and makes it hit up to half
+  as hard again, dull it hits like the bare hand; the lamp shines while it is held and burns one of its 300 seconds each second.
+- Only the piece in the hand works, and not while a screen that waits is open. The list shows a line under the row and the numbers; one line
+  says when a meter runs low and when it is used up. Nothing refills one yet.
+- Put down, a piece keeps where it stands (`Laid`, by its placement). Saved with the rest: version 3; older saves load.
 
 ## What a modder edits (`superfargoth/crates/sf_sample/base/`)
 
@@ -227,6 +250,7 @@ Benchmark (decided by the agents, owner to confirm):
 | `assets/records/tunables.ron` | height, radius, walk, run and sprint speed, jump height, gravity, camera distance, use reach and angle, lamp brightness, door swing time, where an item is put down, how far creatures see, how long after a death the screen comes; any of the engine's own (`quests.hud.*`: when the job's line shows) |
 | `assets/records/objects.ron` | kinds of usable object (light, hinge, verbs) and the verbs |
 | `assets/records/items.ron` | kinds of item: name, shape, colour, where it is held, how it is used |
+| `assets/records/meters.ron` | what an item does by itself: its meters, what empties or fills them, what they give |
 | `assets/records/containers.ron` | what can be searched besides the dead: name, shape, colour, its loot list |
 | `assets/records/loot.ron` | what containers and dead creatures hold: weights, numbers, lists in lists, conditions |
 | `assets/records/people.ron` | people, their topics, lines, choices and what those need, give, take and remember |
@@ -241,12 +265,12 @@ Benchmark (decided by the agents, owner to confirm):
 | `assets/controls.toml` | keys and pad buttons, saving and loading too, and the windows' own (`[ui]`); what a reset brings back |
 | `assets/animation/slots.ron` | how long each move's clip lasts while there are no clips |
 
-One more benchmark, box, lamp, door, item, container, loot list, person, job, creature, moveset, topic, choice, kind or level: a file (a choice with a new answer is two records). Files are read at the start, not while it runs.
+One more benchmark, box, lamp, door, item, meter, container, loot list, person, job, creature, moveset, topic, choice, kind or level: a file (a choice with a new answer is two records). Files are read at the start, not while it runs.
 
 ## Slices
 
 1. **Start** (built, awaiting the owner's look). Tests: `cargo test -p sf_sample`.
-2. **An object to use** (built, awaiting the owner's look): the lamp. `dynamic` props are still to do.
+2. **An object to use** (built, awaiting the owner's look): the lamp. `dynamic` props: built 2026-12-24, seen by nobody; no level of ours has one yet.
 3. **A door** (built, awaiting the owner's look).
 4. **An item** (built, awaiting the owner's look): pick up, hold, put down, a list of what one has.
 5. **A person to talk to** (built, awaiting the owner's look): greeting, topics, choices that take, give and are remembered.
@@ -266,26 +290,31 @@ One more benchmark, box, lamp, door, item, container, loot list, person, job, cr
 Found only in the game part, so every new game writes it again. Numbers stay (other documents cite them); new ones go at the end.
 **The five that matter most:** 1 (player), 10 (screens and the game), 7 (focus), 3 (level), 9 (items). Paths: `mw_*` is `bevyrrowind/crates/mw_*`; "here" is `sf_sample`.
 
-1. **Player host:** spawning a playable body with its camera, at a start, after a death, on a load (`mw_player_bevy/src/lib.rs:688` `spawn_body`, `:790` `apply_mode`;
-   here `src/player.rs:54`). Its controls are the engine's (2).
+1. **Player host:** the body's components and its camera are the engine's, and both games use them (`sf_player_bevy::PlayerSpawn`, `view_of`). Still each game's: where it starts, its looks,
+   and what becomes of the old body on a load or a death (`mw_player_bevy/src/lib.rs` `spawn_body`, `respawn_on_load`; here `src/player.rs` `Entrance`).
 2. **Bindings: gone,** `sf_player_bevy` (`src/lib.rs:40`, `:69`, `Rebind` `:104`) and `sf_ui_bevy::bind_action`. What stays a game's own is its list of actions and default keys
    (`mw_controls_bevy/src/lib.rs:73` `Control`; here `src/controls.rs:18`, `controls.toml`). Keys that are not the body's: 24.
-3. **Level host:** `sf_level` to meshes, colliders, doors and dynamic props (only its interaction points are shared, `sf_level_bevy`) (`mw_exterior_bevy/src/level.rs:476` `spawn`,
-   the metre grid `:766`; here `src/lib.rs:167` `collide`, `src/view.rs:74` `draw_level`, where dynamic props stand still).
+3. **Level host: the engine has it** (`sf_level_bevy/src/place.rs`, `LevelHost`: meshes, the metre grid, colliders, doors, dynamic props, greybox land under a worldspace root;
+   the other game uses it). Still a game's own: a land's water and terrain (`mw_exterior_bevy/src/level/{land,terrain}.rs`). The sample
+   uses it since 2026-12-24 (`src/lib.rs` `build`).
 4. **Movement feel as tunables:** the framework's speeds and gravity are plain defaults; the game part has constants (`mw_player_bevy/src/feel.rs:19`; here `src/tunables.rs:84`).
 5. **Capsule feed:** the engine feeds only `Mover`s; bodies push, and doors stop for, an action-driven character only if the host writes its `CharacterCapsule`
-   (`mw_walkers_bevy/src/physics.rs:602` `action_capsules`; here `src/doors.rs:33`, the same few lines).
+   (`mw_walkers_bevy/src/physics.rs:602` `action_capsules`; here `src/doors.rs` `capsule`, the same few lines).
 6. **Slot times without clips:** the base move rules name clips; with none, the host must invent their lengths (here `src/fight.rs:99` `SlotTime`). The weapon's path has a reader (`SocketTracks::from_ron`).
-7. **Focus query:** what a player faces (`mw_player_bevy/src/lib.rs:1503` `update_focus`, a camera ray; here `src/usable.rs:102` `aim`, by facing), and key to gesture to command
-   (`mw_interaction_bevy/src/input.rs:129` `latch`, `:397` `commands`; here `aim`, `press`).
+7. **Focus query:** the keys are the engine's, and both games use them (`sf_player_bevy/src/interact.rs`: two keys, the list of verbs, `InteractLatch`). What a player faces is each game's choice of query
+   (`mw_player_bevy/src/lib.rs` `update_focus`, a camera ray; here `src/usable.rs` `aim`, by facing), as are the systems that send candidates, keys and commands
+   (`mw_interaction_bevy/src/input.rs` `candidates`, `commands`).
 8. **Base vocabulary:** the engine's own state tags (`lit`, `door.open`) are named by each host before its records compile (`mw_interaction/src/data.rs:31`, `:107`; here `src/usable.rs:78`).
-9. **Item host:** an item's record, taking it from the world into an `Inventory`, putting it back (`mw_rpg_bevy/src/inventory.rs:302` `apply_takes`, tied to Morrowind's records, gold and crime marks;
-   `item_drop.rs:203` `drop_place` is generic but shares that host's file and tunables; here `src/items.rs:172` `take`, `:194` `put_down`, `:243` `lay`).
-10. **Screens and the game:** stopping time (`mw_exterior_bevy/src/pause_menu.rs:432` `pause_time`), the player's keys (`mw_rpg_bevy/src/dialogue.rs:2324` `pause_player`,
-    `mw_player_bevy/src/lib.rs:1217` `controls_active`), the cursor (`:1236` `grab_cursor`), a key that opens a screen (`mw_rpg_bevy/src/inventory_ui.rs:584`); here `src/list.rs:79` `wait`,
-    `src/view.rs:171` `hold_cursor`, which lacks the game's `Confined` grab for Windows (`mw_player_bevy/src/lib.rs:1269`).
-11. **Dialogue host:** the session, memory, effects and choice rows (`mw_rpg_bevy/src/dialogue.rs:1209` `open`, `:1267` `after`, `:2073` `host_dialogue`; here `src/talk.rs:246` `Host`).
-    The engine's `dialogue.*` tunables are registered there too (`mw_rpg_bevy/src/dialogue.rs:1595`), so in the sample they stay at their defaults.
+9. **Item host:** putting down is the engine's since 2026-12-24, and both games use it (`sf_player_bevy/src/drop.rs`: `drop_place`, where it lands; `put_down`, out of the bag and into the world in one step).
+   Still each game's: an item's record, what is kept with a piece that lies there, taking it (`mw_rpg_bevy/src/inventory.rs` `apply_takes`, tied to Morrowind's records, gold and crime marks; here
+   `src/items.rs` `take`), and showing it (here `lay`).
+10. **Screens and the game:** the switches are the engine's, and both games use them (`sf_player_bevy`): `Standstill` (time), `Hearing` (the player's keys), `CursorHold`, `MenuCursor`. When each is thrown is
+    the game's (`mw_exterior_bevy/src/pause_menu.rs` `pause_time`, `mw_player_bevy/src/lib.rs` `controls_active`, `grab_cursor`; here `src/pause.rs`). Still each game's own: a key that opens a screen
+    (`mw_rpg_bevy/src/inventory_ui.rs`; here `src/list.rs`, 24).
+11. **Dialogue host:** the window's life is the engine's since 2026-12-24, and both games use it (`sf_ui_screens/src/talk_host.rs`: `OpenTalk::show`, `TalkWindow::answer`, `TalkEnd::settle`; the end is told as
+    `TalkClosed`), as are the settings (`bind_options`, `bind_memory`), the rows of choices (`sf_rpg_ui` `option_rows`), what counts as heard (`DialogueOutput::heard`) and the rules remembered
+    (`DialogueMemory::fire_all`). Still each game's: what the lines ask, carrying out what they do, and which topics are offered (`mw_rpg_bevy/src/dialogue.rs` `Rpg::after`, there from scripts; here
+    `src/talk.rs` `Host::settle`). The sample shows no interjections, so `dialogue.passive.max` does nothing here; barks, exchanges and quick replies are the other game's alone, with their tunables.
 12. **Combat host:** sheets, slot times and tracks into `ActionRules` and `CombatData`, a `Fighter` from a record (`mw_player_bevy/src/combat.rs:706` `add`, `:896` `arm`; here `src/fight.rs:144`
     `Fights::read`, `:229` `combatant`). That host registers the engine's `combat.*` tunables (`:339`); the sample only `combat.npc.*`, the others stay at their defaults.
 13. **The dead:** a body that lies and blocks no one (`mw_player_bevy/src/npc_fighters.rs:330` `bury`; here `src/fight.rs:370` `fall`), and falling out of the world for an action-driven body
@@ -308,12 +337,12 @@ Found only in the game part, so every new game writes it again. Numbers stay (ot
 22. **A level has to name a camera** (`sf_level/src/lib.rs:633`), also where the host has its own.
 23. **Benchmark host:** the window for a measured run, the machine in the report, the camera on `FlyThroughPose`, a run closed early (`mw_devtools_bevy/src/perf.rs:271` `record_meta`, `:484`; here `src/bench.rs:91`,
     `:135`, `:127`, `:145`).
-24. **Keys beside an open window:** keys that are not the body's (a list, quick save), off while a key is chosen, only those the window leaves free, bound anew on a change
-    (here `src/options.rs:126` `GameKeys`; `mw_controls_bevy/src/lib.rs:654` `rebind_use` for its own).
-25. **Options host:** opening the engine's options and keys screens and carrying out a change, a reset and the kept file (`mw_exterior_bevy/src/pause_menu.rs:307` `open_options`, `:349` `host_options`; here
-    `src/options.rs:65`, `:82`, `:29`). Rows named after a tunable are the engine's (`sf_ui_bevy::TunableRowsPlugin`).
+24. **Keys beside an open window: gone,** both games use `sf_ui_bevy::GameKeys` (`src/game_keys.rs`): keys that are not the body's (a list, quick save), off while a key is chosen, only those the window leaves
+    free, bound anew on a change. A game's own: its list of such keys and what they do (`mw_controls_bevy/src/lib.rs` `bind_windows`; here `src/list.rs`, `src/save.rs` `bind`).
+25. **Options host:** opening the options and the keys is the engine's, and both games use it (`sf_ui_screens/src/open_options.rs`). Still each game's: carrying out a change and a reset, and the kept file
+    (`mw_exterior_bevy/src/pause_menu.rs` `host_options`, tied to its graphics presets, 29; here `src/options.rs` `change`, `add`). Rows named after a tunable are the engine's (`sf_ui_bevy::TunableRowsPlugin`).
 26. **Measuring while one plays: gone,** `sf_devpanel_bevy` and `sf_console_bevy`; a game hands in its camera, the place's name, what holds its keys, its list of tunables
-    (here `src/dev.rs` `DevTools`). Missing here: `--ab` for a benchmark, and what upscaler runs.
+    (here `src/dev.rs` `DevTools`). Missing here: what upscaler runs.
 27. **Swimming and breath:** `sf_water` has the rules; switching a body to swimming, its stroke and drowning are the game's (`mw_environment_bevy/src/swim.rs:299` `swim_bodies`, `:427`, `breath.rs:186`). None here.
 28. **Loading screen host:** opening the engine's `LoadingScreen` for the phase, its progress, silence behind it (`mw_exterior_bevy/src/loading_screen.rs:127`, `:174`, `:66`). None here.
 29. **Graphics presets:** the engine has the mechanism (`PresetsPlugin`); the page of levels, a pick and the kept level at the start are the game's (`mw_exterior_bevy/src/graphics_page.rs:97`, `:217`, `:166`,

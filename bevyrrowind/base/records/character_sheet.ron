@@ -6,5 +6,5 @@
   define(kind: "sf.stats.section", id: "attributes", value: (title: "character-attributes", column: 0, order: 10, group: Some("attribute"))),
   define(kind: "sf.stats.section", id: "major", value: (title: "chargen-major", column: 1, order: 0, group: Some("skill"), only: Some((prefix: "class.", value: 2.0)), progress: Some("progress."))),
   define(kind: "sf.stats.section", id: "minor", value: (title: "chargen-minor", column: 1, order: 10, group: Some("skill"), only: Some((prefix: "class.", value: 1.0)), progress: Some("progress."))),
-  define(kind: "sf.stats.section", id: "misc", value: (title: "character-misc", column: 2, order: 0, group: Some("skill"), only: Some((prefix: "class.", value: 0.0)), progress: Some("progress."))),
+  define(kind: "sf.stats.section", id: "misc", value: (title: "character-misc", column: 1, order: 20, group: Some("skill"), only: Some((prefix: "class.", value: 0.0)), progress: Some("progress."))),
 ]

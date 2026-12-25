@@ -12,8 +12,7 @@
 //! `scripts.rs` writes `Activated`); an approved use (`UseApproved`: no script handled it, no gate
 //! refused it) opens the window
 //! ([`talk_on_activate`]). The journal opens and closes by its action (J) or from the pause menu ([`journal_open`]). While a menu is
-//! open the player's controls are paused (`PlayerMode::paused`). Dev: `Shift+U` gives the player
-//! Fargoth's ring (scaffold [`DevGiveRing`]).
+//! open the player's controls are paused (`PlayerMode::paused`).
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, PoisonError};
@@ -21,7 +20,6 @@ use std::sync::{Arc, PoisonError};
 use bevy_app::prelude::*;
 use bevy_camera_controller::free_camera::FreeCameraState;
 use bevy_ecs::prelude::*;
-use bevy_input::prelude::*;
 use bevy_log::prelude::*;
 use bevy_enhanced_input::prelude::EnhancedInputPlugin;
 use mw_rpg::{
@@ -41,21 +39,25 @@ use mw_interaction::{DefaultAction, runs_default};
 use sf_interaction_bevy::{ActivationSystems, UseApproved};
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::{
-    ActorKey, Attrs, CharacterRpg, ConversationCtx, DialogueOutput, DialogueSession,
-    HeardLine, Holder, JournalEntry, PlayerId, RpgCommand, RpgEvent, SessionState, TopicKind, WorldRpg,
+    ActorKey, CharacterRpg, ConversationCtx, DialogueOutput, DialogueSession,
+    Holder, JournalEntry, PlayerId, RpgCommand, RpgEvent, SessionState, WorldRpg,
 };
 use sf_rpg::service::{ServiceEvent, ServiceSessions, WorldServices};
-use sf_rpg::talk::{TalkCause, TalkClosed};
+use sf_rpg::talk::TalkCause;
 use sf_rpg_ui::{DialogueRequest, DialogueView, JournalLabels, JournalSeen};
 use sf_script_bevy::{PLAYER, ScriptPlacements};
+use sf_tunables_bevy::sf_tunables::{Def, Lifetime, Net, Scope, Source, def};
 use sf_ui::Layer;
 use sf_ui_bevy::{
     MessageBoxConfig, MessageBoxes, ScreenStackRes, SfUiPlugin, UiRegistryRes,
-    UiScreenRoot, UiTextPlugin,
+    UiTextPlugin,
 };
+#[cfg(test)]
+use sf_ui_screens::DialogueRequestEvent;
 use sf_ui_screens::{
-    DialogueRequestEvent, DialogueScreen, JournalSeenChanged, JournalSource,
+    JournalSeenChanged, JournalSource,
     JournalUiPlugin, QuestLinePlugin, ScreenSystems, SfScreensPlugin,
+    talk_host::{Conversation, DIALOGUE_SCREEN, OpenTalk, TalkEnd, TalkWindow},
 };
 use tes3::esp::{FilterComparison, FilterFunction, FilterType, FilterValue, GlobalValue, GlobalVariable, Npc, Script};
 use sf_world::PlacementId;
@@ -121,6 +123,9 @@ mod pin;
 #[cfg(test)]
 mod regreet_tests;
 mod reply_panel;
+mod questions;
+#[cfg(test)]
+mod questions_tests;
 pub mod replies;
 mod script_audio;
 mod script_items;
@@ -145,10 +150,13 @@ pub mod spellmaking_screen;
 mod sheet_change_tests;
 #[cfg(test)]
 mod standing_tests;
+mod talk_camera;
 pub mod talk_requests;
 pub mod trade_screen;
 mod travel;
 mod walk_away;
+#[cfg(test)]
+mod closed_windows_tests;
 pub mod words;
 pub use global_scripts::{GlobalScripts, ScriptsSave};
 pub(crate) use local_scripts::base_script;
@@ -164,7 +172,8 @@ pub(crate) use persuasion::gmst_text;
 pub use persuasion::{PERSUASION_ACTION, PERSUASION_OPTIONS, PersuadeRefused, Persuaded, persuasion_kind};
 pub use services::{GoodsSold, SaleVetoed, ServiceEventMessage, TradeQuotes, start_calendar, trade_config};
 
-/// Fargoth's ring (scaffold [`DevGiveRing`]).
+/// Fargoth's ring.
+#[cfg(test)]
 const RING: &str = "ring_keley";
 
 fn id(s: &str) -> RecordId {
@@ -1280,12 +1289,7 @@ impl Rpg {
                     DialogueOutput::Learned(t) if rules.speaker_answers(&ctx, t) => {
                         commands.push(RpgCommand::AddTopic(t.clone()));
                     }
-                    DialogueOutput::Line { topic, response, text }
-                        if dlg.db.topic(topic).is_some_and(|t| t.kind == TopicKind::Conversation) =>
-                    {
-                        let line = HeardLine { source: response.clone(), speaker: v.c.actors[&ctx.speaker].facts.name.clone(), text: text.clone() };
-                        commands.push(RpgCommand::HearLine { topic: topic.clone(), line });
-                    }
+                    DialogueOutput::Line { .. } => commands.extend(o.heard(&dlg.db, &v.c.actors[&ctx.speaker].facts.name)),
                     DialogueOutput::RunResult { topic, response } => {
                         let Some(info) = dlg.info(response) else { continue };
                         let call = ResultCall { ctx: &ctx, topic, response, script: &info.script_text };
@@ -1444,9 +1448,9 @@ impl Rpg {
                 self.state.globals.insert(name, value);
             }
             // Its names and globals have this moment's value; the key names are the screen's ([`show_events`]).
-            ResultEffect::MessageBox { text, buttons } => {
+            ResultEffect::MessageBox { text, buttons, asker } => {
                 let text = self.text_for(ctx.player, &text, sheets);
-                self.events.push(ResultEffect::MessageBox { text, buttons });
+                self.events.push(ResultEffect::MessageBox { text, buttons, asker });
             }
             e @ (ResultEffect::PlaySound(_) | ResultEffect::StreamMusic { .. }) => self.events.push(e),
             e @ ResultEffect::Say { .. } => self.say(ctx, e),
@@ -1551,12 +1555,13 @@ impl Rpg {
 #[derive(Component)]
 pub struct Talkable;
 
-/// The open conversation, its screen and why it was opened (sent back in [`TalkClosed`]).
-#[derive(Resource)]
-struct ActiveTalk {
-    talk: Talk,
-    screen: Entity,
-    cause: TalkCause,
+/// The open conversation, its screen and why it was opened (sent back in [`sf_rpg::talk::TalkClosed`]).
+type ActiveTalk = OpenTalk<Talk>;
+
+impl Conversation for Talk {
+    fn session(&self) -> &DialogueSession {
+        &self.session
+    }
 }
 
 /// Whether the open talk is with `actor`.
@@ -1569,11 +1574,6 @@ pub(crate) fn talks_with(world: &World, actor: ActorKey) -> bool {
 #[derive(Resource, Default)]
 struct JournalSeenStore(JournalSeen);
 
-/// Scaffold `DevGiveRing`: `Shift+U` puts Fargoth's ring in the player's inventory, so the
-/// flow can be played before containers and pickup exist. Removal path: 2.2 U5 inventory
-/// wiring plus item pickup (the ring is in the Census office in the real flow).
-struct DevGiveRing;
-
 /// The framework's dialogue tunables, for the game catalog (`mw_devtools_bevy` `CATALOG`).
 pub use sf_rpg::TUNABLES as RPG_TUNABLES;
 pub use sf_rpg_ui::TUNABLES as RPG_UI_TUNABLES;
@@ -1583,6 +1583,7 @@ pub use sf_rpg_ui::TUNABLES as RPG_UI_TUNABLES;
 pub const TUNABLES: &[&dyn sf_tunables_bevy::AnyDef] =
     &[
         &checks::PERCENT_PER_POINT,
+        &DEV_LETTER_KEYS,
         &exchanges::EAR_HEIGHT_M,
         &look::ATTIRE_FULL_GOLD,
         &notices::NOTICES,
@@ -1595,6 +1596,8 @@ pub const TUNABLES: &[&dyn sf_tunables_bevy::AnyDef] =
 pub(crate) fn register_tunables(app: &mut App) {
     use sf_tunables_bevy::TunablesAppExt;
     app.register_tunables(sf_rpg::TUNABLES).register_tunables(sf_rpg_ui::TUNABLES).register_tunables(TUNABLES);
+    app.init_resource::<mw_game_core::dev_keys::DevKeys>();
+    let _ = app.add_tunable(&DEV_LETTER_KEYS).bind_resource(|k: &mut mw_game_core::dev_keys::DevKeys, v| k.on = v);
     let _ = app.add_tunable(&persuasion::SHOW_ODDS).bind_resource(|r: &mut Rpg, v| r.show_persuasion_odds = v);
     let _ = app.add_tunable(&notices::NOTICES).bind_resource(|r: &mut Rpg, v| r.show_quest_notices = v);
     let _ = app.add_tunable(&sf_rpg_ui::SHOW_STANDING).bind_resource(|r: &mut Rpg, v| r.show_standing = v);
@@ -1648,6 +1651,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
     script_uses::add(app);
     in_combat::add(app);
     talk_requests::add(app);
+    talk_camera::add(app);
     crate::hidden::add(app);
     look::add(app);
     journal_open::add(app);
@@ -1669,7 +1673,6 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
             Update,
             (
                 track_actors,
-                dev_give_ring.in_set(mw_actors_bevy::actors::DevLetterKeys),
                 talk_on_activate.after(ActivationSystems::Default),
                 talk_requests::talk_on_request,
                 talk_requests::greet_for_scripts,
@@ -1689,7 +1692,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
                 walk_away::close_when_apart,
                 end_closed_talk,
                 keep_journal_seen,
-                show_events.in_set(ScriptSaysSent),
+                (questions::take_answers, show_events.in_set(ScriptSaysSent), questions::show).chain(),
                 send_stat_commands,
                 services::teach_spells,
                 send_ai_pushes,
@@ -1920,30 +1923,19 @@ pub fn menu_has_keyboard(stack: Option<Res<ScreenStackRes>>) -> bool {
     stack.is_some_and(|s| menu_open(&s))
 }
 
-/// The developer's letter keys rest while a menu has the keyboard: a typed name is no command (BG-486).
+/// `mw.dev.letter_keys`: the developer's plain letters work outside a test scene.
+pub const DEV_LETTER_KEYS: Def<bool> = def!(bool "mw.dev.letter_keys" = false)
+    .help("The developer's plain letter keys work in the game too: C weather, T and P clock, [ ] hour, V test ball, B bodies, H cloth, Y talking faces, K feet, G, O and Shift+J drawings; off: only in a test scene")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Live);
+
+/// The developer's letter keys rest in the game (BG-394), and in a test scene while a menu has the keyboard: a typed name
+/// is no command (BG-486).
 pub(crate) fn rest_letter_keys(app: &mut App) {
-    app.configure_sets(Update, mw_actors_bevy::actors::DevLetterKeys.run_if(not(menu_has_keyboard)));
-}
-
-fn shift(keys: &ButtonInput<KeyCode>) -> bool {
-    keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight])
-}
-
-/// Dev: `Shift+U` gives the player Fargoth's ring (scaffold [`DevGiveRing`]).
-#[allow(clippy::needless_pass_by_value)]
-fn dev_give_ring(keys: Res<ButtonInput<KeyCode>>, mut rpg: ResMut<Rpg>) {
-    if !keys.just_pressed(KeyCode::KeyU) || !shift(&keys) {
-        return;
-    }
-    let _ = DevGiveRing;
-    let ring = id(RING);
-    let _ = rpg.state.pc.apply(RpgCommand::AddItem {
-        holder: Holder::Player(PlayerId::HOST),
-        item: ring.clone(),
-        count: 1,
-        attrs: Attrs::new(),
-    });
-    info!("dialogue: dev gave {RING} (now {})", rpg.state.pc.loadout.count(&ring));
+    use mw_game_core::dev_keys::{DevLetterKeys, dev_keys_on};
+    app.configure_sets(Update, (mw_actors_bevy::actors::DevLetterKeys, DevLetterKeys).run_if(dev_keys_on.and_then(not(menu_has_keyboard))));
 }
 
 /// The NPC the player talks to from this frame's approved uses: the last player use of an NPC
@@ -1996,7 +1988,7 @@ fn talk_on_activate(
 }
 
 /// Opens the dialogue window on `speaker` for `cause`. `false`: no conversation (an unknown
-/// speaker); otherwise its [`TalkClosed`] follows when it ends (at once if the window could not go
+/// speaker); otherwise its [`sf_rpg::talk::TalkClosed`] follows when it ends (at once if the window could not go
 /// on the stack: `end_closed_talk` settles it on the next pass).
 fn open_dialogue(
     commands: &mut Commands,
@@ -2009,9 +2001,8 @@ fn open_dialogue(
 ) -> bool {
     let Some((talk, view)) = rpg.open(speaker, sheets) else { return false };
     info!("dialogue: talking to {} ({cause:?})", rpg.actor_name(talk.speaker).unwrap_or("?"));
-    let screen = commands.spawn((UiScreenRoot("dialogue".into()), DialogueScreen::new(view))).id();
-    commands.insert_resource(ActiveTalk { talk, screen, cause });
-    if let Err(e) = stack.0.push(&registry.0, "dialogue") {
+    ActiveTalk::show(commands, talk, view, cause);
+    if let Err(e) = stack.0.push(&registry.0, DIALOGUE_SCREEN) {
         warn!("dialogue: {e:?}");
     }
     true
@@ -2069,87 +2060,61 @@ fn keep_journal_seen(mut changes: MessageReader<JournalSeenChanged>, mut store: 
 /// [`Rpg::pick_option`]), then the passives and option rows ([`Rpg::options_tick`]); a closed
 /// conversation closes its window. The fixed tick (`StatTick`, 0 without the stats plugin)
 /// seeds persuasion rolls.
-#[allow(clippy::too_many_arguments)]
 fn host_dialogue(
-    mut requests: MessageReader<DialogueRequestEvent>,
+    mut window: TalkWindow<Talk>,
     mut rpg: ResMut<Rpg>,
-    active: Option<ResMut<ActiveTalk>>,
-    mut screens: Query<&mut DialogueScreen>,
     sheets: DialogueSheets,
-    mut stack: ResMut<ScreenStackRes>,
     tick: Option<Res<StatTick>>,
     mut options: checks::OptionHost,
 ) {
-    let Some(mut active) = active else {
-        requests.clear();
-        return;
-    };
     let tick = tick.map_or(0, |t| t.0);
-    let screen = active.screen;
-    let Ok(mut window) = screens.get_mut(screen) else { return };
-    if active.talk.sheets_sent.is_some_and(|sent| sent != tick) {
-        active.talk.sheets_sent = None;
-        rpg.refresh_view(&active.talk, &mut window.view, &sheets);
-    }
     let now = options.tick.as_deref().copied().unwrap_or_default();
-    let settings = options.settings.as_deref().copied().unwrap_or_default();
-    for event in requests.read() {
-        if event.screen != screen {
-            continue;
+    let settings = options.settings();
+    window.answer(|mut active, mut window, requests| {
+        if active.talk.sheets_sent.is_some_and(|sent| sent != tick) {
+            active.talk.sheets_sent = None;
+            rpg.refresh_view(&active.talk, &mut window.view, &sheets);
         }
-        match (&event.request, options.mem.as_deref_mut()) {
-            (DialogueRequest::PickOption(value), Some(mem)) => {
-                if let Err(e) = rpg.pick_option(&mut active.talk, &mut window.view, *value, mem, now, &settings, &sheets) {
-                    warn!("dialogue: option {value} refused: {e}");
+        for request in requests {
+            match (request, options.mem.as_deref_mut()) {
+                (DialogueRequest::PickOption(value), Some(mem)) => {
+                    if let Err(e) = rpg.pick_option(&mut active.talk, &mut window.view, *value, mem, now, &settings, &sheets) {
+                        warn!("dialogue: option {value} refused: {e}");
+                    }
                 }
+                (request, _) => rpg.request_at(&mut active.talk, &mut window.view, request, &sheets, u64::from(tick)),
             }
-            (request, _) => rpg.request_at(&mut active.talk, &mut window.view, request, &sheets, u64::from(tick)),
         }
-    }
-    if let Some(mem) = options.mem.as_deref_mut()
-        && *active.talk.session.state() != SessionState::Ended
-    {
-        rpg.options_tick(&mut active.talk, &mut window.view, mem, now, &settings, &sheets);
-    }
-    // The Persuasion odds follow the sheet as the option rows do (BG-130).
-    if *active.talk.session.state() != SessionState::Ended {
-        rpg.refresh_actions(&active.talk, &mut window.view, &sheets);
-    }
-    if window.view.is_closed() {
-        stack.0.close("dialogue");
-    }
+        if *active.talk.session.state() == SessionState::Ended {
+            return;
+        }
+        if let Some(mem) = options.mem.as_deref_mut() {
+            rpg.options_tick(&mut active.talk, &mut window.view, mem, now, &settings, &sheets);
+        }
+        // The Persuasion odds follow the sheet as the option rows do (BG-130).
+        if *active.talk.session.state() != SessionState::Ended {
+            rpg.refresh_actions(&active.talk, &mut window.view, &sheets);
+        }
+    });
 }
 
 /// The conversation ends with its window, settled as goodbye settles it ([`Rpg::end_talk`];
-/// Back closes it without one): once `dialogue` is off the stack, whenever in the frame it was
-/// closed (a close after this system is settled on the next frame's pass). Keyed on the stack,
-/// not on the window's root, which the router despawns in `PostUpdate` (`sf_ui_bevy`
-/// `despawn_closed_roots`); `ActiveTalk` goes, so it settles once. Tells whoever opened it
-/// ([`TalkClosed`] with its cause, when the app registers the message: `talk_requests::add`).
+/// Back closes it without one), once, whoever closed it ([`TalkEnd::settle`]). Tells whoever opened it
+/// ([`sf_rpg::talk::TalkClosed`] with its cause, when the app registers the message: `talk_requests::add`).
 fn end_closed_talk(
-    mut commands: Commands,
-    stack: Res<ScreenStackRes>,
-    active: Option<ResMut<ActiveTalk>>,
+    mut ending: TalkEnd<Talk>,
     mut rpg: ResMut<Rpg>,
     sheets: DialogueSheets,
-    closed: Option<ResMut<Messages<TalkClosed>>>,
 ) {
-    let Some(mut active) = active else { return };
-    if stack.0.is_open("dialogue") {
-        return;
-    }
-    rpg.end_talk(&mut active.talk, &sheets);
-    rpg.talk_closed(&active.talk);
-    if active.cause == TalkCause::Arrest {
-        rpg.content.alarmed.remove(&active.talk.speaker);
-    }
-    if let Some(mut closed) = closed {
-        let player = active.talk.session.ctx().player;
-        closed.write(TalkClosed { speaker: active.talk.speaker, player, cause: active.cause, opened: true });
-    }
-    commands.remove_resource::<ActiveTalk>();
-    // A script that asks until the talk changes something asked during it too. If it still wants a talk, it asks again.
-    rpg.script_uses.greetings.retain(|who| *who != active.talk.speaker);
+    ending.settle(|active| {
+        rpg.end_talk(&mut active.talk, &sheets);
+        rpg.talk_closed(&active.talk);
+        if active.cause == TalkCause::Arrest {
+            rpg.content.alarmed.remove(&active.talk.speaker);
+        }
+        // A script that asks until the talk changes something asked during it too. If it still wants a talk, it asks again.
+        rpg.script_uses.greetings.retain(|who| *who != active.talk.speaker);
+    });
 }
 
 /// Test apps: the framework's router (`SfUiPlugin`, as [`add`] adds it), which despawns closed
@@ -2274,8 +2239,7 @@ pub fn sync_overlay(overlay: Option<Res<WorldOverlay>>, mut rpg: ResMut<Rpg>) {
 fn show_events(
     mut rpg: ResMut<Rpg>,
     mut notices: notices::Notices,
-    mut boxes: ResMut<MessageBoxes>,
-    config: Option<Res<MessageBoxConfig>>,
+    mut scripts: Option<ResMut<GlobalScripts>>,
     keys: key_words::KeyWords,
     mut audio: script_audio::ScriptAudio,
 ) {
@@ -2285,14 +2249,16 @@ fn show_events(
     let added = rpg.take_journal_added();
     notices.journal(&rpg, &added);
     for event in rpg.take_events() {
-        let Some(event) = audio.send(event, &mut notices.toasts) else { continue };
+        let Some(event) = audio.send(event, &mut |line| notices.spoken(line)) else { continue };
         match event {
-            ResultEffect::MessageBox { text, buttons } if buttons.is_empty() => {
+            ResultEffect::MessageBox { text, buttons, .. } if buttons.is_empty() => {
                 notices.say(&rpg, keys.expand(&text));
             }
-            ResultEffect::MessageBox { text, buttons } => {
-                let config = config.as_deref().cloned().unwrap_or_default();
-                boxes.show(keys.expand(&text), buttons, &config);
+            // On screen by [`questions::show`], next.
+            ResultEffect::MessageBox { text, buttons, asker } => {
+                if let Some(scripts) = &mut scripts {
+                    scripts.questions.pose(asker, mw_rpg::Question { text, buttons });
+                }
             }
             _ => {}
         }
@@ -2341,6 +2307,7 @@ mod tests {
     use super::*;
     use crate::stats::NewGameSheets;
     use mw_install::MorrowindInstall;
+    use sf_rpg::Attrs;
     use sf_rpg_ui::{Alphabet, DialogueMode, JournalScreen};
 
     const FARGOTH: ActorKey = ActorKey(1);

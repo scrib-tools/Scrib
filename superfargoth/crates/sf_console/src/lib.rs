@@ -20,6 +20,7 @@
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
+mod aliases;
 mod history;
 mod lex;
 mod prompt;
@@ -27,6 +28,7 @@ mod prompt;
 #[cfg(test)]
 mod tests;
 
+pub use aliases::{ALIAS_KIND, AliasRecord};
 pub use history::{History, Level, Line, Log};
 pub use lex::{Segment, Token, split};
 pub use prompt::{Edit, Prompt};
@@ -348,6 +350,8 @@ pub struct Console<C = ()> {
     log: Log,
     /// Who the line being run speaks for (variable priority).
     source: SetBy,
+    /// Other names for commands, from files ([`Console::set_aliases`]).
+    aliases: aliases::Aliases,
     /// Runs commands nobody claims (`None`: they are "unknown command or variable").
     fallback: Option<Fallback<C>>,
 }
@@ -368,6 +372,7 @@ impl<C> Console<C> {
         let mut console = Self {
             commands: Vec::new(),
             names: HashMap::new(),
+            aliases: aliases::Aliases::new(),
             vars: Vars::default(),
             history: History::new(history),
             log: Log::new(log),
@@ -387,7 +392,7 @@ impl<C> Console<C> {
             ),
             (
                 CommandSpec::new("set")
-                    .help("Set a variable (same as `<variable> <value>`)")
+                    .help("Set a variable (same as `<variable> <value>`; `set <variable> to <value>` works too)")
                     .param(var("variable"))
                     .param(Param::new("value", ArgKind::Str)),
                 Builtin::Set,
@@ -693,20 +698,14 @@ impl<C> Console<C> {
         let target = match self.lookup(&name, NameFilter::Any) {
             Ok(t) => t,
             Err(unknown) => {
-                let Some(fallback) = self.fallback.as_mut() else {
-                    return Err(unknown);
-                };
-                let text = line[first.start..seg.end].trim_end();
-                let unclaimed = Unclaimed {
-                    ctx,
-                    text,
-                    vars: &mut self.vars,
-                    log: &mut self.log,
-                };
-                return (fallback.run)(unclaimed).map_err(|message| ExecError::Failed {
-                    command: fallback.label.clone(),
-                    message,
-                });
+                // A name from a file runs a command or variable, never another such name.
+                if let Some((text, _)) = self.expand(&line[..seg.end], first.start, first.end) {
+                    let seg = split(&text)
+                        .pop()
+                        .expect("split never returns an empty list");
+                    return self.run(ctx, &text, &seg);
+                }
+                return self.unclaimed(ctx, line, seg).unwrap_or(Err(unknown));
             }
         };
         match target {
@@ -722,7 +721,21 @@ impl<C> Console<C> {
                 }),
             },
             Target::Command(i) => {
-                let args = self.bind(i, line, seg)?;
+                let set = matches!(self.commands[i].action, Action::Builtin(Builtin::Set));
+                let spoken = (set && says_to(line, seg)).then(|| {
+                    let mut plain = seg.clone();
+                    plain.tokens.remove(2);
+                    plain
+                });
+                // Only the long form can be another language's assignment: a typo in the
+                // short one keeps its suggestions.
+                if spoken.is_some()
+                    && self.var_id(&seg.tokens[1].text).is_none()
+                    && let Some(out) = self.unclaimed(ctx, line, seg)
+                {
+                    return out;
+                }
+                let args = self.bind(i, line, spoken.as_ref().unwrap_or(seg))?;
                 let command = &mut self.commands[i];
                 match &mut command.action {
                     Action::User(handler) => {
@@ -744,6 +757,27 @@ impl<C> Console<C> {
                 }
             }
         }
+    }
+
+    /// Gives the command to the fallback language (`None`: there is none).
+    fn unclaimed(
+        &mut self,
+        ctx: &mut C,
+        line: &str,
+        seg: &Segment,
+    ) -> Option<Result<(), ExecError>> {
+        let fallback = self.fallback.as_mut()?;
+        let start = seg.tokens.first()?.start;
+        let out = (fallback.run)(Unclaimed {
+            ctx,
+            text: line[start..seg.end].trim_end(),
+            vars: &mut self.vars,
+            log: &mut self.log,
+        });
+        Some(out.map_err(|message| ExecError::Failed {
+            command: fallback.label.clone(),
+            message,
+        }))
     }
 
     /// Resolves a name of the given filter, with suggestions when it doesn't exist.
@@ -976,6 +1010,9 @@ impl<C> Console<C> {
             for l in lines {
                 self.log.info(&l);
             }
+            for (name, runs) in &self.aliases {
+                self.log.info(&format!("{name}: runs `{runs}`"));
+            }
             self.log.info(&format!(
                 "{} variable(s): `vars` lists them, `help <name>` describes one",
                 self.vars.len()
@@ -983,7 +1020,16 @@ impl<C> Console<C> {
             return;
         };
         let Some(target) = self.target(name) else {
-            self.search(name);
+            let Some(runs) = self.aliases.get(&name.to_ascii_lowercase()).cloned() else {
+                self.search(name);
+                return;
+            };
+            self.log.info(&format!("{name} runs `{runs}`"));
+            let command = split(&runs)[0].tokens[0].text.clone();
+            // The command may be gone since the file was read.
+            if self.target(&command).is_some() {
+                self.help(Some(&command));
+            }
             return;
         };
         let text = match target {
@@ -1045,6 +1091,16 @@ impl<C> Console<C> {
             .pop()
             .expect("split never returns an empty list");
         let tokens = &seg.tokens;
+        // Past a name from a file: what it runs completes.
+        if let Some(first) = tokens.first()
+            && first.end < line.len()
+            && self.target(&first.text.to_ascii_lowercase()).is_none()
+            && let Some((text, len)) = self.expand(line, first.start, first.end)
+        {
+            let mut out = self.complete(&text);
+            out.start = out.start + (first.end - first.start) - len;
+            return out;
+        }
         let at_new_word = match tokens.last() {
             None => true,
             Some(t) => !t.unterminated && t.end < line.len(),
@@ -1075,6 +1131,7 @@ impl<C> Console<C> {
         };
         let all = if index == 0 {
             let mut all = names(NameFilter::Any);
+            all.extend(self.aliases.keys().cloned());
             if let Some(complete) = self.fallback.as_ref().and_then(|f| f.complete.as_ref()) {
                 all.extend(complete(&prefix));
             }
@@ -1085,8 +1142,8 @@ impl<C> Console<C> {
                 Some(Target::Var(id)) if index == 1 => self.vars.var(id).kind().value_candidates(),
                 Some(Target::Command(i)) => {
                     let command = &self.commands[i];
-                    let set_value =
-                        matches!(command.action, Action::Builtin(Builtin::Set)) && index == 2;
+                    let set_value = matches!(command.action, Action::Builtin(Builtin::Set))
+                        && (index == 2 || index == 3 && tokens[2].text.eq_ignore_ascii_case("to"));
                     if set_value {
                         self.var_id(&tokens[1].text)
                             .map(|id| self.vars.var(id).kind().value_candidates())
@@ -1107,6 +1164,12 @@ impl<C> Console<C> {
     }
 }
 
+/// Whether a `set` reads `set <name> to <value>`: a bare `to` with something after it. A quoted
+/// or last `to` is the value itself.
+fn says_to(line: &str, seg: &Segment) -> bool {
+    seg.tokens.len() > 3 && line[seg.tokens[2].start..seg.tokens[2].end].eq_ignore_ascii_case("to")
+}
+
 /// Up to three of `names` close to `name` (lowercase): small edit distance (to the whole name
 /// or its last dotted part), or containing it; the console's "did you mean" rule, for commands
 /// that look names up in their own lists.
@@ -1124,7 +1187,11 @@ pub fn closest_names<'a>(name: &str, names: impl IntoIterator<Item = &'a str>) -
         .collect();
     scored.sort_unstable();
     scored.dedup();
-    scored.into_iter().take(3).map(|(_, n)| n.to_owned()).collect()
+    scored
+        .into_iter()
+        .take(3)
+        .map(|(_, n)| n.to_owned())
+        .collect()
 }
 
 /// Levenshtein distance over chars.

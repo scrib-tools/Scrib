@@ -41,21 +41,20 @@ fn assert_bare(ui: &mut Ui, name: &str) {
 #[test]
 fn roles_options() {
     let (mut ui, _) = open_options();
-    assert_role(&mut ui, "sf-options", role::WINDOW);
-    assert_role(&mut ui, "sf-options-rows", role::BOX);
-    assert_role(&mut ui, "sf-options-pane", role::BOX);
-    assert_role(&mut ui, "sf-options-back", role::FRAMED);
-    assert_role(&mut ui, "sf-options-keybinds", role::FRAMED);
-    assert_bare(&mut ui, "sf-options-tab");
-    assert_bare(&mut ui, "sf-options-row");
+    assert_role(&mut ui, "sf-options", role::SCREEN);
+    assert_role(&mut ui, "sf-options-tab", role::TAB);
+    assert_role(&mut ui, "sf-options-row", role::ROW);
+    for act in ["sf-options-reset", "sf-options-apply", "sf-options-revert"] {
+        assert_role(&mut ui, act, role::FRAMED);
+    }
+    assert_bare(&mut ui, "sf-options-rows");
 }
 
 #[test]
 fn roles_keybinds() {
     let mut ui = Ui::new();
     open_keybinds(&mut ui);
-    assert_role(&mut ui, "sf-keybinds", role::WINDOW);
-    assert_role(&mut ui, "sf-keybinds-rows", role::BOX);
+    assert_role(&mut ui, "sf-keybinds", role::SCREEN);
     assert_role(&mut ui, "sf-keybinds-overlay", role::WINDOW);
     assert_role(&mut ui, "sf-keybinds-reset-all", role::FRAMED);
     assert_role(&mut ui, "sf-keybinds-choice", role::FRAMED);
@@ -65,8 +64,9 @@ fn roles_keybinds() {
 #[test]
 fn roles_pause_menu_and_its_question() {
     let (mut ui, _) = open_pause(PauseMenuModel::default());
-    assert_role(&mut ui, "sf-pause", role::WINDOW);
+    assert_bare(&mut ui, "sf-pause"); // the whole view, no window
     assert_role(&mut ui, "sf-pause-confirm", role::WINDOW);
+    assert_role(&mut ui, "sf-pause-confirm", role::QUESTION);
     assert_role(&mut ui, "sf-pause-yes", role::FRAMED);
     assert_role(&mut ui, "sf-pause-no", role::FRAMED);
     // The entries become the main menu's image buttons (look pass L2/L3), not framed.
@@ -77,13 +77,11 @@ fn roles_pause_menu_and_its_question() {
 fn roles_saveload() {
     let mut ui = Ui::new();
     open_saveload(&mut ui, saves(SaveLoadMode::Load));
-    assert_role(&mut ui, "sf-saveload", role::WINDOW);
-    assert_role(&mut ui, "sf-saveload-list", role::BOX);
+    assert_role(&mut ui, "sf-saveload", role::SCREEN);
     assert_role(&mut ui, "sf-saveload-primary", role::FRAMED);
     assert_role(&mut ui, "sf-saveload-delete", role::FRAMED);
-    assert_role(&mut ui, "sf-saveload-back", role::FRAMED);
     assert_role(&mut ui, "sf-saveload-confirm", role::WINDOW);
-    assert_bare(&mut ui, "sf-saveload-row");
+    assert_role(&mut ui, "sf-saveload-row", role::ROW);
 }
 
 #[test]
@@ -106,21 +104,19 @@ fn roles_dialogue_survive_the_mode_class() {
     open_dialogue(&mut ui);
     ui.frames(3);
     // The sync rewrites the root's and Goodbye's classes (mode, disabled): the role stays.
-    assert_role(&mut ui, "sf-dialogue", role::WINDOW);
-    assert_role(&mut ui, "sf-dialogue-log", role::BOX);
-    assert_role(&mut ui, "sf-dialogue-side", role::BOX);
-    assert_role(&mut ui, "sf-dialogue-goodbye", role::FRAMED);
-    assert_bare(&mut ui, "sf-dialogue-topic");
+    assert_role(&mut ui, "sf-dialogue", role::SCREEN);
+    assert_role(&mut ui, "sf-dialogue-topic", role::ROW);
+    assert_role(&mut ui, "sf-dialogue-goodbye", role::ROW);
+    assert_bare(&mut ui, "sf-dialogue-log");
 }
 
 #[test]
 fn roles_journal() {
     let mut ui = Ui::new();
     open_journal(&mut ui);
-    assert_role(&mut ui, "sf-journal-index", role::WINDOW);
-    // The book is drawn by its own art, not a frame.
+    // The book is drawn by its own art on a dark ground, not framed.
     assert_bare(&mut ui, "sf-journal");
-    assert_bare(&mut ui, "sf-journal-book");
+    assert_bare(&mut ui, "sf-journal-leaf");
 }
 
 #[test]
@@ -133,14 +129,14 @@ fn roles_inventory() {
     assert_role(&mut ui, "sf-inventory-split-ok", role::FRAMED);
     assert_role(&mut ui, "sf-inventory-split-cancel", role::FRAMED);
     assert_bare(&mut ui, "sf-inventory-split-less");
-    assert_role(&mut ui, "sf-tooltip", role::BOX);
+    assert_role(&mut ui, "sf-tooltip", role::TIP);
     assert_bare(&mut ui, "sf-inventory-tab");
 }
 
 #[test]
 fn roles_container() {
     let (mut ui, _) = open_container();
-    assert_role(&mut ui, "sf-container", role::WINDOW);
-    assert_role(&mut ui, "sf-inventory-body", role::BOX);
-    assert_role(&mut ui, "sf-container-take-all", role::FRAMED);
+    // The quiet style: no window, box or framed button, except the amount box.
+    assert_bare(&mut ui, "sf-container");
+    assert_role(&mut ui, "sf-inventory-split", role::WINDOW);
 }

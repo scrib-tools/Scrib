@@ -6,7 +6,7 @@
 //! - **Book**: two facing pages (one in the controller preset or with
 //!   `view: Some(PageView::Single)`), prev/next/take/close buttons. Page
 //!   turns come from the buttons, the screen's `TabPrev`/`TabNext` actions
-//!   (shoulder buttons) and anyone writing [`ReaderEvent`]s.
+//!   (shoulder buttons), the mouse wheel and anyone writing [`ReaderEvent`]s.
 //! - **Scroll**: one long page in a scrolling viewport; prev/next scroll by
 //!   most of a viewport, the mouse wheel by lines.
 //! - Either can **fill** what it is drawn on ([`RichReader::filling`]), such as a page in the world: the
@@ -29,6 +29,7 @@ use bevy_asset::{AssetServer, Assets};
 use bevy_color::Color;
 use bevy_ecs::prelude::*;
 use bevy_image::Image;
+use bevy_input_focus::{FocusCause, InputFocus};
 use bevy_input::mouse::{MouseScrollUnit, MouseWheel};
 use bevy_text::{TextColor, TextFont, TextLayout, TextSpan, Underline};
 use bevy_ui::prelude::*;
@@ -73,6 +74,8 @@ pub struct RichReader {
     pub takeable: bool,
     /// As large as the node it is in, whatever the theme's page size. Read once, when the reader appears.
     pub fills: bool,
+    /// Only the buttons that turn pages: the screen names Take and Close itself (a line of keys). Read once, when the reader appears.
+    pub turns_only: bool,
     /// Reading position: the first page start of the open view. Kept across
     /// re-pagination; set it to open the document elsewhere.
     pub bookmark: DocPos,
@@ -86,6 +89,7 @@ impl RichReader {
             view: None,
             takeable: false,
             fills: false,
+            turns_only: false,
             bookmark: DocPos::default(),
         }
     }
@@ -106,6 +110,12 @@ impl RichReader {
     #[must_use]
     pub fn filling(mut self) -> Self {
         self.fills = true;
+        self
+    }
+
+    #[must_use]
+    pub fn turning_only(mut self) -> Self {
+        self.turns_only = true;
         self
     }
 
@@ -230,6 +240,10 @@ struct Chrome {
     viewport: Option<Entity>,
     prev: Entity,
     next: Entity,
+    /// None on a reader that only turns ([`RichReader::turns_only`]).
+    close: Option<Entity>,
+    /// "2 / 7", on a reader that fills its page ([`RichReader::fills`]).
+    number: Option<Entity>,
 }
 
 /// A page body: fragments of page `index` of the open view go here.
@@ -352,10 +366,18 @@ pub(crate) fn spawn_reader_chrome(
         };
         let prev = button("sf-reader-prev", &labels.prev, ReaderAction::Prev);
         let next = button("sf-reader-next", &labels.next, ReaderAction::Next);
-        if reader.takeable {
+        let close = (!reader.turns_only).then(|| button("sf-reader-close", &labels.close, ReaderAction::Close));
+        if reader.takeable && !reader.turns_only {
             button("sf-reader-take", &labels.take, ReaderAction::Take);
         }
-        button("sf-reader-close", &labels.close, ReaderAction::Close);
+        let number = reader.fills.then(|| commands.spawn((part("sf-reader-number"), Text::new(""), ChildOf(controls))).id());
+        // As they are read: back, where one is, on, take, close.
+        if let Some(number) = number {
+            commands.entity(controls).insert_children(1, &[number]);
+        }
+        if let Some(close) = close {
+            commands.entity(controls).add_child(close);
+        }
         state.chrome = Some(Chrome {
             pages,
             bodies,
@@ -363,6 +385,8 @@ pub(crate) fn spawn_reader_chrome(
             viewport,
             prev,
             next,
+            close,
+            number,
         });
     }
 }
@@ -463,11 +487,13 @@ pub(crate) fn reader_input(
                 (_, None) => true,
                 (None, Some(_)) => false,
             };
-            if live && reader.layout == ReaderLayout::Scroll {
-                out.write(ReaderEvent {
-                    reader: entity,
-                    action: ReaderAction::Scroll(lines * WHEEL_LINE),
-                });
+            if live {
+                let action = match reader.layout {
+                    ReaderLayout::Scroll => ReaderAction::Scroll(lines * WHEEL_LINE),
+                    ReaderLayout::Book if lines > 0.0 => ReaderAction::Next,
+                    ReaderLayout::Book => ReaderAction::Prev,
+                };
+                out.write(ReaderEvent { reader: entity, action });
             }
         }
     }
@@ -703,6 +729,31 @@ pub(crate) fn layout_readers(
         }
         state.own_bookmark = Some(reader.bookmark);
         let last = pagination.view_count(page_view).saturating_sub(1);
+        if let Some(number) = chrome.number {
+            // A text of one view has nothing to turn.
+            let turns = reader.layout == ReaderLayout::Scroll || last > 0;
+            for entity in [chrome.prev, chrome.next, number] {
+                if let Ok(mut node) = nodes.get_mut(entity) {
+                    show(&mut node, turns);
+                }
+            }
+            if reader.layout == ReaderLayout::Book {
+                commands.entity(number).insert(Text::new(format!("{} / {}", state.view + 1, last + 1)));
+            }
+            if !turns {
+                let (hidden, close) = ([chrome.prev, chrome.next], chrome.close);
+                commands.queue(move |world: &mut World| {
+                    if let Some(mut focus) = world.get_resource_mut::<InputFocus>()
+                        && focus.get().is_some_and(|f| hidden.contains(&f))
+                    {
+                        match close {
+                            Some(close) => focus.set(close, FocusCause::Navigated),
+                            None => focus.clear(),
+                        }
+                    }
+                });
+            }
+        }
         set_disabled(
             &mut commands,
             chrome.prev,
@@ -1017,6 +1068,24 @@ pub fn fragment_tails(
 /// A drawn but invisible span: the line after a fragment (shaping context).
 #[derive(Component, Clone, Copy, Debug)]
 pub struct ReaderTail;
+
+/// Keeps the tails unseen (`PostUpdate`). Whatever writes [`TextColor`]s in that schedule goes before it.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ReaderTailSystems;
+
+type InkedTail = (With<ReaderTail>, Changed<TextColor>);
+
+/// Run condition of [`hide_tails`]: an open book at rest starts nothing.
+pub(crate) fn tails_inked(tails: Query<(), InkedTail>) -> bool {
+    !tails.is_empty()
+}
+
+/// A theme's sheet gives its colour to every span of a page, the unseen ones too: they lose it again.
+pub(crate) fn hide_tails(mut tails: Query<&mut TextColor, InkedTail>) {
+    for mut color in &mut tails {
+        color.set_if_neq(TextColor(Color::NONE));
+    }
+}
 
 /// Spawns `paragraph` as one `Text` with a `TextSpan` per run and an
 /// `InlineImage` per inline image, styled exactly as the measurer lays it

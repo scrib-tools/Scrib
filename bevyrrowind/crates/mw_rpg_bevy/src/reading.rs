@@ -4,7 +4,8 @@
 //! - **Ask** ([`ReadOpen`]): an approved use of a book in the world on its primary use or `read` ([`request_reads`];
 //!   `take` still picks it up, `inventory.rs`), or Use on one in the bag (`item_use.rs`).
 //! - **Text**: the record's, with the text macros expanded for the reader (`%PCName`; nobody speaks, so `%Name` is the
-//!   reader too) and the key names (`%ActionJournal`) as bound, then `mw_ui::book::parse`. The record's scroll flag picks one long page, else two facing pages.
+//!   reader too) and the key names (`%ActionJournal`) as bound, then `mw_ui::book::parse`. The record's scroll flag picks one sheet, else two facing pages.
+//! - **Place**: an open book or a sheet on a dark ground over the whole screen, a share of the screen's height, so it is as large on every screen.
 //! - **Images**: the first path of `image_candidates` the VFS has, from the UI content source.
 //! - **Take** (a book in the world only): the same [`TakeRequest`] as a plain take, so theft and quest hooks see it.
 //! - **In the hands** (`reading.hand.enabled`, off; `superfargoth/docs/specs/journal-in-hand.md` point 11): a text of the world
@@ -41,9 +42,10 @@ use sf_stats_bevy::{StatCommand, StatSystems, Stats};
 use sf_rpg_ui::READING_IN_HAND;
 use sf_tunables_bevy::TunablesAppExt;
 use sf_ui::{ImageRef, PageView};
-use sf_ui_bevy::{ReaderAction, ReaderEvent, ReaderLabels, ReaderLayout, RichImages, RichReader, ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot};
+use sf_ui_bevy::{ReaderAction, ReaderEvent, ReaderLabels, RichImages, RichReader, ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot};
 use sf_ui_screens::ScreenSystems;
-use sf_ui_screens::widgets::part;
+use sf_ui_screens::reading::{Paper, spawn_reading};
+use sf_ui_screens::widgets::{ScreenColors, part};
 use sf_vfs::VfsPath;
 use sf_world::PlacementId;
 use tes3::esp::{Book, BookType};
@@ -53,6 +55,7 @@ use crate::dialogue::{DialogueSheets, Rpg, menu_open};
 use crate::inventory::{ItemRecords, TakeKind, TakeRequest};
 use crate::player_hands::PlayerHands;
 use crate::stats::MwStats;
+use crate::window_work::{WindowWork, came};
 
 /// The reading screen's id.
 pub const READING: &str = "reading";
@@ -141,16 +144,37 @@ pub fn add(app: &mut App) {
     }
     app.init_resource::<BooksUsed>().add_message::<BookOpened>().init_resource::<InHand>().add_observer(lay_back);
     let _ = app.add_tunable(&READING_IN_HAND).bind_resource(|s: &mut InHand, v| s.0 = v);
-    app.add_systems(FixedUpdate, teach.before(StatSystems::Apply).run_if(resource_exists::<MwStats>));
+    app.add_systems(FixedUpdate, teach.before(StatSystems::Apply).in_set(WindowWork::Teaching).run_if(to_teach));
     app.add_message::<ReadOpen>().add_message::<ReaderEvent>().add_message::<UseApproved>().add_systems(
         Update,
         (
-            request_reads.after(ScriptSlot::Update).after(ActivationSystems::Default).before(open_text),
-            open_text.before(ScreenSystems::Spawn),
-            host_reading.after(ScreenSystems::Input).before(ScreenSystems::Sync),
-        )
-            .run_if(resource_exists::<UiRegistryRes>),
+            (
+                request_reads.after(ScriptSlot::Update).after(ActivationSystems::Default).before(open_text),
+                open_text.before(ScreenSystems::Spawn),
+            )
+                .in_set(WindowWork::ReadAsk)
+                .run_if(asked),
+            host_reading.after(ScreenSystems::Input).before(ScreenSystems::Sync).in_set(WindowWork::Reading).run_if(answered),
+        ),
     );
+}
+
+/// Whether something was used or a text asked for ([`crate::window_work`]). Without the screens' registry both wait unread.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn asked(registry: Option<Res<UiRegistryRes>>, mut approved: MessageReader<UseApproved>, mut asks: MessageReader<ReadOpen>) -> bool {
+    registry.is_some() && (came(&mut approved) | came(&mut asks))
+}
+
+/// Whether the page answered; an open one that says nothing needs nothing.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn answered(registry: Option<Res<UiRegistryRes>>, mut events: MessageReader<ReaderEvent>) -> bool {
+    registry.is_some() && came(&mut events)
+}
+
+/// Whether an opened text is still told of. The buffer, not a reader: what was opened waits there while no player stands.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn to_teach(stats: Option<Res<MwStats>>, opened: Res<Messages<BookOpened>>) -> bool {
+    stats.is_some() && !opened.is_empty()
 }
 
 /// The asset path of a book image: a path with a source is as written, else the first candidate `exists` knows (the
@@ -177,9 +201,8 @@ fn request_reads(mut approved: MessageReader<UseApproved>, placements: Option<Re
 
 /// The reader for `record`'s text, read by the host player.
 fn reader(record: &Book, text: &str, from: ReadFrom) -> RichReader {
-    let doc = book::parse(text).0;
-    let reader = if record.data.book_type == BookType::Scroll { RichReader::scroll(doc) } else { RichReader::book(doc) };
-    reader.takeable(matches!(from, ReadFrom::World(_)))
+    let view = if record.data.book_type == BookType::Scroll { PageView::Single } else { PageView::Spread };
+    RichReader::book(book::parse(text).0).with_view(view).filling().takeable(matches!(from, ReadFrom::World(_)))
 }
 
 /// A [`ReadOpen`] → the reading screen, over whatever is open.
@@ -199,6 +222,7 @@ fn open_text(
     mut opened: MessageWriter<BookOpened>,
     in_hand: Res<InHand>,
     mut hands: PlayerHands,
+    colors: Option<Res<ScreenColors>>,
 ) {
     let Some(ask) = asks.read().last().cloned() else { return };
     if stack.0.is_open(READING) || stack.0.is_open(READING_PAGE) {
@@ -227,8 +251,6 @@ fn open_text(
     {
         info!("read: {} ({} letters, in the hands)", ask.item, text.len());
         opened.write(BookOpened(ask.item.clone()));
-        let view = if scroll { PageView::Single } else { PageView::Spread };
-        let reader = RichReader { layout: ReaderLayout::Book, ..reader }.with_view(view).filling();
         let fill = Node { width: Val::Percent(100.0), height: Val::Percent(100.0), ..Node::default() };
         let root = (UiScreenRoot(READING_PAGE.into()), UiTargetCamera(page.camera), OpenText(ask), part("sf-reading-page"), fill, children![reader]);
         let screen = commands.spawn(root).id();
@@ -236,21 +258,11 @@ fn open_text(
         push(&mut stack, &registry, READING_PAGE);
         return;
     }
-    let paper = if scroll { "sf-reading-scroll" } else { "sf-reading-book" };
+    let colors = colors.as_deref().cloned().unwrap_or_default();
     info!("read: {} ({} letters, {})", ask.item, text.len(), if reader.takeable { "in the world" } else { "carried" });
-    let fill = Node { width: Val::Percent(100.0), height: Val::Percent(100.0), align_items: AlignItems::Center, justify_content: JustifyContent::Center, ..Node::default() };
     opened.write(BookOpened(ask.item.clone()));
-    commands.spawn((
-        UiScreenRoot(READING.into()),
-        OpenText(ask),
-        part("sf-reading"),
-        fill,
-        children![(
-            part(paper),
-            Node { flex_direction: FlexDirection::Column, ..Node::default() },
-            children![(reader, Node { flex_direction: FlexDirection::Column, align_items: AlignItems::Center, ..Node::default() })],
-        )],
-    ));
+    let screen = spawn_reading(&mut commands, READING, if scroll { Paper::Sheet } else { Paper::Book }, reader, &colors);
+    commands.entity(screen).insert(OpenText(ask));
     push(&mut stack, &registry, READING);
 }
 

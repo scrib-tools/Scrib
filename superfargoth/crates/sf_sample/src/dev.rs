@@ -104,7 +104,7 @@ impl Plugin for DevTools {
             .insert_resource(ControlsPause {
                 get: |w| w.get_resource::<PanelHolds>().map(|p| p.0),
                 set: |w, on| w.insert_resource(PanelHolds(on)),
-                // The menus hold the player on their own (`list::wait`), so none is ever left over here.
+                // The menus hold the player on their own (`pause::wait`), so none is ever left over here.
                 menu: |_| false,
             })
             .insert_resource(RunPlace { scene: |w| Some(format!("sample {}", w.get_resource::<ActiveLevel>()?.0.name)), upscaler: |_| None })

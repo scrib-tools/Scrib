@@ -2,6 +2,7 @@
 //! and ends the game. The game itself runs as always, but knows nothing of who plays it: no saves, no kept options, one seed.
 //! One without a way can compare two values of a number in one run ([`Benchmark::compare`]).
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
@@ -27,7 +28,7 @@ const REPORTS: &str = "benchmarks"; // content: code (a folder this module write
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct File {
-    /// `levels/<level>.ron`.
+    /// `levels/<level>.ron`; with `.ron` at its end a file anywhere (`Content::load_benchmark`).
     level: String,
     /// The window, in pixels; without it, the one the game opens.
     #[serde(default)]
@@ -86,6 +87,9 @@ impl Benchmark {
             spike_factor: file.spike_factor,
             tolerance: Tolerance::default(),
             ab: None,
+            // The sample has no quality levels to give a budget to.
+            budgets: BTreeMap::new(),
+            level_gates: BTreeMap::new(),
         };
         ScenarioRun::new(scenario.clone()).map_err(|e| wrong(&e))?;
         Ok(Self { level: file.level, resolution: file.resolution, scenario, ab: Vec::new() })

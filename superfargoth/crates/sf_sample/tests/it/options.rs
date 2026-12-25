@@ -54,9 +54,20 @@ impl Run {
     }
 
     fn open_keys(&mut self) {
-        self.go_to(&OptionsFocus::Keybinds);
+        self.go_to_keys_row();
         self.tap(KeyCode::Enter);
         assert!(self.open("keybinds"));
+    }
+
+    /// The focus on the row that opens the keys, on whichever page it is.
+    fn go_to_keys_row(&mut self) {
+        let keys = OptionsFocus::Row(sf_ui::KEYBINDS_KEY.to_owned());
+        let options = self.options();
+        let page = options.model.pages.iter().position(|p| p.rows.iter().any(|r| r.key == sf_ui::KEYBINDS_KEY)).expect("a page has it");
+        for _ in options.page()..page {
+            self.tap(KeyCode::KeyE);
+        }
+        self.go_to(&keys);
     }
 
     /// The focus on column `col` of `action`'s row.
@@ -124,7 +135,7 @@ fn a_row_moves_its_tunable_and_is_there_in_the_next_run() {
     let mut run = at_home(folder.path());
     run.open_options(3);
     let shown: Vec<_> = run.options().model.pages.iter().flat_map(|p| &p.rows).map(|r| (r.key.clone(), r.value_text(&ScreenLabels::default()))).collect();
-    let want = [(MOUSE, "0.0025"), ("sample.camera.stick_radps", "2.6"), ("sample.camera.distance_m", "3.5"), (ON_EXIT, "On")];
+    let want = [(MOUSE, "0.0025"), ("sample.camera.stick_radps", "2.6"), ("sample.camera.distance_m", "3.5"), (ON_EXIT, "On"), (sf_ui::KEYBINDS_KEY, "")];
     assert_eq!(shown, want.map(|(k, v)| (k.to_owned(), v.to_owned())), "no row for sound or start videos");
     run.step_row(MOUSE, KeyCode::ArrowRight);
     assert!((run.feel().mouse - 0.003).abs() < 1e-6, "{}", run.feel().mouse);
@@ -232,11 +243,12 @@ fn a_reset_brings_back_the_file_s_key_a_mod_s_too() {
     assert!(run.open("items"), "the mod's key");
     run.taps(&[KeyCode::KeyP, KeyCode::Escape, KeyCode::ArrowDown, KeyCode::ArrowDown, KeyCode::ArrowDown, KeyCode::KeyG]);
     assert!(run.open("options"), "the mod's key for a window");
-    run.go_to(&OptionsFocus::Keybinds);
+    run.go_to_keys_row();
     run.tap(KeyCode::KeyG);
     run.go_to_key("items", 0);
     run.taps(&[KeyCode::KeyG, KeyCode::KeyL]);
-    run.go_to_key("items", 3);
+    // After the slots and hold or toggle: the reset.
+    run.go_to_key("items", 4);
     run.tap(KeyCode::KeyG);
     run.close_all();
     run.tap(KeyCode::KeyL);

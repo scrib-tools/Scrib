@@ -19,6 +19,7 @@
 //! - [`feel`]: the first-person feel layers (landing dip, roll, push, step pulse, wider view with
 //!   speed, arms behind the look), each with a strength down to 0.
 //! - [`frame`]: a flat rectangle (a page held up) looked at straight on, eased in and out over the rig's pose.
+//! - [`talk`]: the other person in a conversation, over the player's shoulder or out of their eyes.
 //! - [`comfort`]: the settings list and a rotation-only trauma shake.
 //! - [`view_model`]: the first-person view model's projection (FOV scale, depth slice,
 //!   pseudo-world positions for motion vectors), mirrored by its vertex shaders.
@@ -37,6 +38,7 @@ pub mod lockon;
 pub mod orbit;
 pub mod player;
 pub mod stride;
+pub mod talk;
 pub mod view_model;
 
 #[cfg(test)]
@@ -49,6 +51,8 @@ mod tests_eye;
 mod tests_feel;
 #[cfg(test)]
 mod tests_frame;
+#[cfg(test)]
+mod tests_talk;
 #[cfg(test)]
 mod tests_view_model;
 
@@ -68,6 +72,7 @@ pub use frame::{FrameRect, FrameRig, frame_distance, frame_pose};
 pub use first_person::{FirstPersonLook, LookLimits};
 pub use lockon::{BreakReason, Candidate, LockParams, LockTimers, SoftAimParams, acquire, locked_look, soft_aim, switch_target};
 pub use stride::{Stride, StrideClock};
+pub use talk::{TalkParams, TalkPose, TalkRig, look_point};
 pub use orbit::{ModeDistances, OrbitParams, OrbitPose, OrbitRig, RecentreParams, RigMode, Shoulder, recentre_behind};
 pub use player::LookSpeed;
 pub use view_model::{ViewModelProjection, fov_scale};

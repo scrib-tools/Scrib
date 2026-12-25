@@ -674,7 +674,7 @@ fn pressed(action: &str, option: Option<&str>) -> Option<DialogueRequest> {
 #[test]
 #[allow(clippy::too_many_lines)] // one scripted walk over buttons, submenu and topics
 fn gamepad_walks_action_buttons_and_a_submenu() {
-    use DialogueNav::{Back, Confirm, Next, Prev, PrevRegion};
+    use DialogueNav::{Back, Confirm, Next, NextRegion, Prev, PrevRegion};
     let mut h = Host::open();
     assert!(h.view.actions().is_empty(), "none by default");
     let v0 = h.view.version();
@@ -702,10 +702,18 @@ fn gamepad_walks_action_buttons_and_a_submenu() {
         Some(UiValue::Bool(true))
     );
 
-    // Up from the first topic: the live buttons (the disabled one is skipped), clamped.
+    // Up from the first topic: the line of buttons, left and right along it (the disabled one is skipped), clamped.
     assert_eq!(h.input(Prev), None);
+    assert_eq!(h.view.focus(), Some(&action("barter")));
+    assert_eq!(h.input(NextRegion), None);
     assert_eq!(h.view.focus(), Some(&action("menu")));
-    assert_eq!(h.input(Prev), None);
+    h.input(NextRegion);
+    assert_eq!(h.view.focus(), Some(&action("menu")), "the last one");
+    h.input(Prev);
+    assert_eq!(h.view.focus(), Some(&action("menu")), "nothing above the line");
+    h.input(Next);
+    assert_eq!(h.view.focus(), Some(&topic_focus("background")), "down leaves the line from anywhere");
+    h.input(Prev);
     assert_eq!(h.view.focus(), Some(&action("barter")));
     assert_eq!(h.input(Prev), None);
     assert_eq!(h.view.focus(), Some(&action("barter")), "clamped, no wrap");
@@ -739,7 +747,7 @@ fn gamepad_walks_action_buttons_and_a_submenu() {
     );
 
     // A submenu button opens its submenu: no request, focus on the first enabled option.
-    assert_eq!(h.input(Next), None);
+    assert_eq!(h.input(NextRegion), None);
     assert_eq!(h.view.focus(), Some(&action("menu")));
     assert_eq!(h.input(Confirm), None);
     assert_eq!(
@@ -758,10 +766,9 @@ fn gamepad_walks_action_buttons_and_a_submenu() {
     assert_eq!(h.input(Prev), None);
     assert_eq!(h.view.focus(), Some(&sub("a")));
 
-    // Modal: nothing outside the submenu is live.
+    // Nothing outside the submenu is live but the buttons (below).
     assert_eq!(h.view.activate(sub("b")), None, "disabled option");
     assert_eq!(h.view.activate(topic_focus("ring")), None);
-    assert_eq!(h.view.activate(action("barter")), None);
     assert!(!h.view.set_focus(DialogueFocus::Goodbye));
     assert_eq!(h.input(PrevRegion), None);
     assert_eq!(
@@ -777,10 +784,19 @@ fn gamepad_walks_action_buttons_and_a_submenu() {
     assert_eq!(h.view.mode(), DialogueMode::Talking);
     assert!(!h.view.close_submenu(), "already closed");
 
-    // An option: the request names button and option; the submenu closes.
+    // An option: the request names button and option; the submenu stays for another try.
     assert_eq!(h.input(Confirm), None);
     assert_eq!(h.input(Next), None);
     assert_eq!(h.input(Confirm), pressed("menu", Some("c")));
+    assert!(h.view.submenu().is_some());
+    assert_eq!(h.view.focus(), Some(&sub("c")));
+    assert_eq!(h.input(Confirm), pressed("menu", Some("c")), "again");
+    // A press on another button leaves it, on its own button closes it.
+    assert_eq!(h.view.activate(action("barter")), pressed("barter", None));
+    assert!(h.view.submenu().is_none());
+    assert_eq!(h.view.activate(action("menu")), None);
+    assert!(h.view.submenu().is_some());
+    assert_eq!(h.view.activate(action("menu")), None);
     assert!(h.view.submenu().is_none());
     assert_eq!(h.view.focus(), Some(&action("menu")));
     assert_eq!(
@@ -843,7 +859,7 @@ fn host_changes_close_the_submenu_and_move_the_focus() {
 
     // A pointer press on an option works without moving the focus first.
     assert_eq!(h.view.activate(sub("a")), pressed("menu", Some("a")));
-    assert_eq!(h.view.focus(), Some(&action("menu")));
+    assert_eq!(h.view.focus(), Some(&sub("a")));
 
     // Buttons removed: the focus falls back to the topics.
     h.view.set_actions(Vec::new());

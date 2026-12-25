@@ -29,6 +29,11 @@ impl Catalog {
         self
     }
 
+    /// Each with the crate that declares it, in order; one listed twice comes twice.
+    pub fn defs(&self) -> impl Iterator<Item = (&'static str, &'static dyn AnyDef)> + '_ {
+        self.0.iter().copied()
+    }
+
     /// All of them in a fresh store, at their defaults.
     pub fn store(&self) -> Result<sf_tunables::Tunables, String> {
         let mut store = sf_tunables::Tunables::default();

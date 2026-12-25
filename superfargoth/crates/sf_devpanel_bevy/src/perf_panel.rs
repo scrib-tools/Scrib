@@ -55,7 +55,7 @@ use sf_diag_bevy::sf_diag::CounterKind;
 use sf_diag_bevy::sf_diag::pacing::{MAIN_BUSY, RENDER_BUSY};
 use sf_diag_bevy::{DiagCounters, DiagViews, FramePhasePlugin, RenderViewsPlugin};
 use sf_tunables_bevy::sf_tunables::{Def, Lifetime, Source, Unit, def};
-use sf_tunables_bevy::{AnyDef, Id, SetBy, Tunables, TunablesAppExt};
+use sf_tunables_bevy::{AnyDef, Id, Tunables, TunablesAppExt};
 
 use self::graph::{FrameSample, GraphSpec, History, Palette, bar_fraction, draw_graph, draw_sparkline, rgba, series_columns};
 use self::ui::{Look, PanelUi, UiWrite, View};
@@ -540,6 +540,7 @@ fn look(mode: PanelMode, tunables: &Tunables, ids: &Ids, window: Option<&Window>
         window.map_or(1080, Window::physical_height),
         window.map_or(1.0, Window::scale_factor),
         ui_scale,
+        window.map_or(1.0, |w| sf_ui_bevy::window_growth((w.width(), w.height()))),
     );
     let [main, render, gpu, wait, target, target_p99, clip] = ids.colours.map(|id| rgba(tunables.read(id), 1.0));
     Look {
@@ -691,7 +692,7 @@ fn snapshot(state: &PanelState, tunables: &Tunables) -> Snapshot {
     let max_tunables = usize::try_from(tunables.read(state.ids.max_tunables)).unwrap_or(usize::MAX);
     let changed: Vec<(String, String, &'static str)> = tunables
         .iter()
-        .filter(|(_, t)| t.set_by() > SetBy::Preset)
+        .filter(|(_, t)| t.above_preset())
         .map(|(_, t)| (t.name().to_owned(), t.value().to_string(), t.set_by().describe()))
         .collect();
     let preset = preset_label(tunables);

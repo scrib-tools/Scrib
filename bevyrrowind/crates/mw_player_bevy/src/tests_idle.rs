@@ -401,10 +401,11 @@ fn first_seen(
 /// tick it lands.
 #[test]
 fn without_a_hit_no_hit_system_runs() {
-    use hit_feel::{HitSystems, play_hit_sounds, show_hits};
+    use crate::blow_sounds::play_hit_sounds;
+    use hit_feel::{HitSystems, show_hits};
     let (mut app, player) = tests_npc::armed_with(|app| {
         app.add_message::<sf_ai_bevy::NoiseEvent>().add_message::<sf_anim_bevy::tint::TintRequested>();
-        hit_feel::add(app, Some(Arc::default()));
+        hit_feel::add(app, Some(tests_hit_fx::records("[]")));
         combat_noise::add(app);
         hit_tint::add(app);
         skill_use::add(app);
@@ -421,6 +422,8 @@ fn without_a_hit_no_hit_system_runs() {
             last_run(app, FixedUpdate, skill_use::combat_uses),
         ]
     };
+    // A swing is heard before it lands: only what follows a hit counts here.
+    tests_hit_fx::set(&mut app, "combat.sound.swing.enabled", sf_console_bevy::sf_tunables_bevy::Value::Bool(false));
     let npc = tests_npc::walker(&mut app, player, 1.2);
     tests_npc::tap_f(&mut app);
     let rest = runs(&app);

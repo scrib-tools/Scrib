@@ -190,6 +190,7 @@ pub(super) fn spawn(commands: &mut Commands, look: Look) -> PanelUi {
             },
             BackgroundColor(Color::srgba(0.02, 0.025, 0.03, look.alpha)),
             GlobalZIndex(Z),
+            sf_console_bevy::overlay::BlocksPick,
         ))
         .id();
     let header = commands.spawn((row_node(), ChildOf(root))).id();
