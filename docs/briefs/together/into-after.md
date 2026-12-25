@@ -10,9 +10,9 @@
 - `sun-glare`: `sf_sky_bevy` `night.rs`:143 has 8 arguments (put `weather` and `glow` in one tuple); `sun_glare.rs`:79 `share(self, ..)`, not `&self`; `sun_glare_tests.rs`:96 compares floats with `==`.
 - `step-sounds`: `sf_audio` `cue_records.rs`:48 `names` too like `named` (call it `absent`); `mw_rpg_bevy` `shot_sound_tests.rs`:6 `FlightSound` is not used.
 - `ship-aboard`, **tests do not compile**: `"true".into()` has no type in `sf_ship_bevy` `tests_crew.rs`:182 and `sf_sample` `tests/it/ship.rs`:168 (pass `"true"`).
-- `water-below`: `sf_water_fx_bevy` `below.rs`:96 `under` always returns `Some`.
+- `water-below`, **tests do not compile**: `mw_exterior_bevy` `level/source_sea_tests.rs`:93 `kit.["WA-50", ..]` (drop `kit.`); `sf_water_fx_bevy` `below.rs`:96 `under` always returns `Some`.
 - `net-spike`: `sf_ui_screens` `tests_name_tags.rs`:39 a cast, 89 and 99 floats compared with `==`.
-Not reached behind these: crates that stand on `sf_water_fx_bevy`, and the tests named.
+With these lines mended in the trial (local only, not pushed), clippy of the whole workspace, all targets, is green for all fifteen together (12:57 UTC). Lint only: their tests were not run.
 
 Conflicts, both lines stay: `sample-guide` in `sf_sample` `tests/it/main.rs` (`mod callouts;` and `mod changes;`), `water-below` in `CHANGELOG.md`.
 Clean together: `call-outs`, `human-points`, `law-table`, `magic-words`, `minds`, `moves-start-stop`, `sea`, `world`, `world-life`.
