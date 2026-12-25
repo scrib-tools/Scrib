@@ -44,7 +44,7 @@ attacker as `Contact.attacker` (stand-in `Fighter` if the owner is gone, like En
   (spells, enchanted ammo). Bevy entities exist only for visuals, spawned from the spawn event on host and clients alike
   (one presentation path).
 - **Spec** (content record kind `Projectile`): `ProjectileSpec { radius, speed: (min, max) /* by strength */,
-  gravity_scale, drag /* 1/m, quadratic */, life_s, impact: (default: Vanish | Break | Drop | Stick(depth_m), surfaces: {name: Impact}, keep),
+  gravity_scale, drag /* 1/m, quadratic */, life_s, impact: (default: Vanish | Break | Drop | Stick(depth_m) | Bounce(off, along, spin), surfaces: {name: Impact}, keep),
   on_block: Break | Drop, visual: TagId }`. `impact` is built (`Impacts`; what is left: `sf_combat::stuck`); bounce is later.
 - **Integrate** per fixed tick (dt = 1/60), semi-implicit Euler in this order: `vel += (g × gravity_scale − drag × |vel| ×
   vel) × dt; p1 = p0 + vel × dt`. One segment per tick is exact enough: a parabola's sagitta over one tick is `g dt² / 8`
@@ -61,7 +61,7 @@ attacker as `Contact.attacker` (stand-in `Fighter` if the owner is gone, like En
   on and may still take a world hit behind it this tick; world hit → the surface's impact (stone breaks, wood sticks, the
   content's table), a prop also gets a C14 contact and an impulse through `sf_physics` (host). Out of `life_s`, beyond the
   active physics world or its cell unloaded → `Expired`.
-- **Stuck** (in the world: built otherwise, without a `StuckSet`, see "Stick" under C8a below; this is the plan for bodies): a stuck projectile leaves `live` for `StuckSet` (`(anchor: Joint { who, joint, local } | World { pos, normal }
+- **Stuck** (the plan; built otherwise, without a `StuckSet`: see "Stick" and "Stick, in a body" under C8a below): a stuck projectile leaves `live` for `StuckSet` (`(anchor: Joint { who, joint, local } | World { pos, normal }
   | Body { body, local }, spec, since)`). Joint anchors follow the hurt shape, and a ragdoll follows the same shapes
   (character-shapes "one source"), so an arrow stays in the corpse. Caps: `max_stuck` per world and `max_stuck_per_body`,
   oldest removed first; `stuck_life_s`; despawned with its cell; not saved. The adapter may turn a stuck or dropped
@@ -87,11 +87,51 @@ attacker as `Contact.attacker` (stand-in `Fighter` if the owner is gone, like En
 - **Stick, the thing that is left** (2026-12-24, decided by the agents, owner to confirm): `sf_combat::stuck`. `Rest::of` gives the tip: the point the sphere touched
   (`at - normal * radius`) plus `depth_m` along the flight, so no angle makes it float; what falls starts at the sphere's centre. `Rest::origin(front)` places a model by the
   measured distance from its origin to its tip. `over_cap` picks the first ones over a cap, never one whose entity is still to come (`Streaming::is_pending_spawn`, `in_flight`).
-  The game's half: `mw_rpg_bevy/src/shot_stick.rs`, one item placement a shot, `mw.combat.ranged.stick.{enabled,max}` (on under
-  `mw.combat.ranged.enabled`, which is off; 64). Not yet: arrows in bodies (plan A5), a breakable or door that goes from under one.
-- **Stick, the hand-over** (2026-12-24, decided by the agents, owner to confirm): the look of the flight outlives it (`mw_rpg_bevy/src/flight_look.rs` `HeldLooks`). It
+  The host's half: `sf_shots_bevy/src/stick.rs` (the game's items behind `ShotItems`), one item placement a shot, `combat.ranged.stick.{enabled,max}` (on under
+  `combat.ranged.enabled`, which is off; 64). Not yet: arrows in bodies (plan A5), a breakable or door that goes from under one.
+- **Stick, the hand-over** (2026-12-24, decided by the agents, owner to confirm): the look of the flight outlives it (`sf_shots_bevy/src/look.rs` `HeldLooks`). It
   stays put while the model is measured, takes the item's pose in the frame the item is placed (no last interpolated step: the item can be drawn in that same frame) and
   goes on the first tick that finds its `ItemPivot`. It goes at once with a shot that breaks, a clear or an item that is taken, and after `stick.handoff_s` (2 s, guess).
+- **Stick, turned away** (2026-12-24, decided by the agents, owner to confirm): `Impact::Bounce { off, along, spin }`, a word of the record like the others. The flight still ends at
+  the touch, once: the bounce is no second flight (it would hit people again and need its own end), what leaves the wall is the loose item, physics' own from there.
+  `Ended.speed` is the speed at the touch. `stuck::Flung`: mirrored about the normal, `off` of the speed into the surface and `along` of the speed along it kept (clamped to 0..1, so
+  never into the surface, never faster), tumbling as a push on the tip turns it, `spin` rad/s for every m/s the hit changed; straight on, where that push has no
+  lever, nose down. `Rest::placed` moves it out along the normal until its whole box is outside. `keep` holds; off a mover it bounces too (a door throws it back, it need not hold it).
+  - Velocity and spin go into the `physics` blob of the placement (`ItemMotion`), which carried both already: no new format. Its body has CCD as every moving item: a 0.6 m dart leaving at up to 60 m/s
+    stayed in a room of thin walls; at 100 m/s (no shipped value comes near) it went through one.
+  - A save in mid-air puts it on the ground below (world-reactions.md "Saved at rest": no save carries a velocity); a cell that unloads keeps the flight.
+  - The look waits at the wall until the item is drawn, a few ticks: that stop is there to be judged (CB-26).
+  - Data: stone, clay, metal, glass for `arrow`, `bolt`, `thrown` in `projectiles.ron`, all guesses.
+  - Limits: in the real game a wall has its word from its textures' names (`texture_surfaces.ron`, unchecked on an install; plan `arrows-stick-and-sound-plan-2026-12-23.md` E), terrain is `default`. A sweep
+    reads the surface of triangle meshes only (`sf_physics/src/probe.rs` `surface_near`): a loose thing or a level's `dynamic` box is `default` to a projectile, whatever it is made of.
+
+- **Stick, on what moves** (2026-12-24, decided by the agents, owner to confirm): behind `combat.ranged.stick.movers.enabled` (off; on in
+  `level-archery`). Headless only. The item rides the placement it hit (physics.md "Riders"): along with a door or a crate, falling when that is gone.
+  - *Which*: `WorldHit::body` and `Ended::body` carry the body struck, also one that never moves. Every placement struck is a host, walls too:
+    which one can break is then no question, and one at rest costs nothing. A mover that is no placement carries nothing: the shot falls.
+  - *Where*: `sf_shots_bevy/src/stick.rs` takes the host and its pose on the tick of the hit (`PhysicsStreaming::host_of`), for the item's model may still load
+    while the door swings on. The item then lies at that place on the host as it is now (`RideHost::ride`).
+  - *Known*: until the item is there the arrow that flew stands still in the air where it struck, a few ticks at most once its model is measured.
+  - *Test levels*: a loose object and one with a hook are placements to physics (`level.rs`, `PhysicsStreaming::insert_placed`), so they can carry.
+- **Stick, in a body** (2026-12-24, decided by the agents, owner to confirm): the engine's half, headless only. `sf_combat/src/lodge.rs`, `sf_combat_bevy/src/lodge.rs`.
+  - *Data*: `impact: (body: (depth_m: 0.12))`. A struct and not an option, so a record needs no `Some(...)` and can get more words; left out = nothing stays, as before.
+  - *Where*: `Ended.touch` is the point and the direction in the body's own frame at the moment of touch: its hit is accepted a tick or more later and the body has moved on.
+    The hurt shape that ended the flight is one capsule, so the limb is looked for among the drawn joints: the first on the flight's line, else the one it passes nearest. A line that
+    passes or only grazes is moved sideways to half the radius off the middle (`lodge_off_axis`); the angle stays, because a turned arrow shows more than one moved by centimetres.
+    The tip goes `depth_m` in from the skin, never past the limb's middle: nothing comes out behind a thin arm.
+  - *Limbs*: the rig's `HurtSet`; without one, capsules between skinned joints (`lodge_flesh_m` thick), never from the root, to a helper or to cloth.
+  - *Whether*: `Shot::token` comes back in `HitLanded::token`; only an unguarded hit on the struck body itself counts (`ShotTaken`). Accepted hits, not touches: a dodge, a guard or a spared friend keeps nothing.
+  - *Following*: the thing is a child entity of the joint. No list of anchors and no system that moves them: the pose and the ragdoll write the joints' `Transform`s, and it goes with the body.
+    Under an unevenly scaled joint the tip, the direction and the length stay exact, only the thickness is off.
+  - *Budget*: per body, then all together, the oldest first; checked only when one comes or a cap changes. No `stuck_life_s`: the caps and the body's own end bound it. A thing that goes has its `Lodged` removed (observer).
+- **Stick, in a body, the game's half** (2026-12-24, decided by the agents, owner to confirm): `sf_shots_bevy/src/body.rs` (look) and `mw_rpg_bevy/src/shot_body.rs` (got back), behind `combat.ranged.stick.bodies.enabled` (off; on in `level-archery`). Headless only, not seen yet.
+  - *Look*: the model that flew becomes the thing on the joint, the same entity, so no gap and no double; it takes the body's render layers. Its look is held exactly as long as its
+    hit: the combat step answers on the tick it gets the hit or never, and a hit waits at most `promote_wait_s`. So `stick.handoff_s` has no say here.
+  - *Got back*: `fProjectileThrownStoreChance` (25 %) x `mw.combat.ranged.recover.body_mult`, drawn from the token; the piece keeps its condition. Never an enchanted one.
+  - *Aside until death*: in the store of the living it would be sold or shot (a quiver is counted from the store). The pieces wait in the overlay blob `mw.lodged` of the body's
+    placement (saved) and go into the store as `Dead` comes. A body without a placement shows the shot and keeps nothing.
+  - *The player*, hit, shows and keeps nothing: first person hides the body by mesh role, a thing on a joint has none and would hang before the eye.
+  - *Taken* from the dead: as many looks of that record go along. A clear (travel, load) takes every look; the pieces stay.
 
 **Built, the shell:** `sf_combat_bevy/src/projectile.rs`, `SfProjectilePlugin<G>`. After `CombatSystems::Step`: `Launch` (messages `LaunchProjectile`,
 `ClearProjectiles` in), `Targets` (the host's system; runs only while something flies), `Delivery` (the step). Out: `ProjectileSpawned`, then one
@@ -118,7 +158,7 @@ the running game. All of it (decided by the agents, owner to confirm):
   spell of target entries alone, and a `Launch` that comes all the same (a mixed spell, the console) is logged and dropped. A bolt in the air when it goes off
   flies on and lands, so no token is left behind.
 
-**Built, the look:** `mw_rpg_bevy/src/cast/bolt_look.rs` (`BoltLook`) on what it shares with arrows, `mw_rpg_bevy/src/flight_look.rs` (`FlightLook`, `FlightBody`). Headless tests of what is spawned and where only: **nobody has seen it**, nor
+**Built, the look:** `mw_rpg_bevy/src/cast/bolt_look.rs` (`BoltLook`) on what it shares with arrows, `sf_shots_bevy/src/look.rs` (`FlightLook`, `FlightBody`). Headless tests of what is spawned and where only: **nobody has seen it**, nor
 measured its cost. All of it (decided by the agents, owner to confirm):
 - Model: the MGEF bolt static (`BVFX`) of the first target entry's effect, its NIF as `WorldAssetRoot`; the model's front (Morrowind's north, engine -Z) along
   the flight. No static, no model or a failed load: a glowing ball in the effect's colour with the flight's own `radius`, `magic.bolt.ball.glow` (4 x a fully
@@ -174,7 +214,7 @@ game sheet draws yet and nothing launches a shot.
 - `Shot.power` (`ShotPower`) fixes damage, poise, skill and the weapon's trait bits (normal, silver) at the release.
 - Sheathing waits for a running draw (as for a drink); only a dodge, a stagger or death breaks it off. This differs from "sheathing cancels" below.
 
-**Built, the shot (S3, 2026-12-22; decided by the agents, owner to confirm):** behind `mw.combat.ranged.enabled` (off), headless tests only, never seen.
+**Built, the shot (S3, 2026-12-22; decided by the agents, owner to confirm):** behind `combat.ranged.enabled` (off), headless tests only, never seen.
 - **Off**: a bow swings as the sword does. Switched off during a draw or a flight, that one arrow is finished.
 - **A launcher** is a row of `weapon_classes.ron` with `ammo` (the types it shoots). `mw_rpg_bevy/src/shot.rs` does the rest for the player: it must
   be **equipped** (the ammunition slot, as in Morrowind; nothing is picked from the bag), of a listed type, else no draw and a message on the press. One
@@ -182,19 +222,19 @@ game sheet draws yet and nothing launches a shot.
 - **Worth**: chop of bow and arrow at the strength (`mw_combat/src/ranged.rs`), Strength and Marksman terms, whatever `mw.combat.weapon_damage.enabled` says.
   Silver and "normal weapon" are the arrow's alone. Strength already holds `floor`, so the least draw deals and flies at 0.35 of the way from least to most.
 - **Speed**: the projectile record's, else the two GMSTs, else 400 to 3000 units/s (not checked against the game's own values).
-- **From** 0.8 of the body's height on its axis (`mw.combat.ranged.height_frac`), not the hand's socket: no wall fits between, and nothing drawn decides it.
+- **From** 0.8 of the body's height on its axis (`combat.ranged.height_frac`), not the hand's socket: no wall fits between, and nothing drawn decides it.
 - **Aim** (S4, first part, 2026-12-22; decided by the agents, owner to confirm): `mw_player_bevy/src/shot_aim.rs` fills `Command.aim` each frame while a
   launcher is out: the lock's point, else what the middle of the drawn picture covers (`sf_combat::shot::aim_point`), in both views, bodies included,
   up to `aim.trace_max_m` past the shooter. The ray starts at the muzzle's depth, so nothing between camera and player is aimed at. The arrow starts
   straight at that point and drops on the way: neither the drop nor a moving target is made up for, locked or not (the lead solver, C8e).
 - **A peaceful walker** hit, NPC or creature, becomes a fighter on the next tick (`StruckByShot`), then takes the hit with the shooter's credit (an
-  assault, as a blade's). One that is no fighter after `mw.combat.ranged.promote_wait_s` (0.5 s, guess; no sheet, a rig still building or without one) drops
+  assault, as a blade's). One that is no fighter after `combat.ranged.promote_wait_s` (0.5 s, guess; no sheet, a rig still building or without one) drops
   the hit, with a log line.
 - **Look** (2026-12-22; decided by the agents, owner to confirm; never seen): `mw_rpg_bevy/src/shot_look.rs`, the ammunition record's own model along the
   flight, tipping with the drop, no light, gone on the tick the flight ends. No model or a failed load: a thin stick 0.75 m long, one warning. No turn of
   its own: OpenMW flies bolts and ammunition both along the model's +Y (`projectilemanager.cpp:433-449`, ca5e2576), which our importer makes the front.
 - **Scene** (2026-12-22; decided by the agents, owner to confirm): `level-archery` (CB-26), targets at 5, 15 and 40 m, a wall beside the first. The level
-  field `player_equipped` gives bow and arrows. `mw.combat.ranged.gravity_mult` (1) multiplies the record's `gravity_scale` for the next shot.
+  field `player_equipped` gives bow and arrows. `combat.ranged.gravity_mult` (1) multiplies the record's `gravity_scale` for the next shot.
 - **Aiming** (S4, 2026-12-22; decided by the agents, owner to confirm; never seen): `mw_player_bevy/src/aiming.rs` decides per frame, `sf_camera` `aim.rs`
   frames (`camera.aim.*`, all guesses). Drawing without a lock: 0.4 m over the shoulder, 0.75 of the usual distance; Guard held, drawing or not: 0.5, and
   in first person a view 15 % narrower; half-life 0.08 s. The frame goes through the camera's own wall cast and rests at exactly the old camera.
@@ -224,7 +264,11 @@ game sheet draws yet and nothing launches a shot.
   - Guesses: `floor` 0.5, gravity 0.2 (an arrow has 0.35), stamina, slowdown, 0.4 s between throws. It flies as an arrow does, no spin.
 - Not yet: an arrow on the string, an arrow that sticks, its sound, enemies that shoot.
 - **Sounds of a shot** (2026-12-24): the pull and the release are the clip's own `Sound:` keys, played by the content pack on the shooter's body (wiki audio.md "A shooter's
-  clips"); the parts a shot is cut into keep them. Not built: a record for the flight's loop and the hit on the world.
+  clips"); the parts a shot is cut into keep them.
+  What clips do not say is the record `sf.audio.flight` (`release`, `loop`, `world` by surface), for any projectile: played by
+  `sf_audio_bevy::flight`, sent along by whoever launches (wiki audio.md "Flights"). A shot finds it as it finds `sf.combat.projectile`. A stick,
+  a bounce, a drop and a break all sound once; a body hit is hit feel's; a flight that expires, falls to the cap or is cleared only ends its
+  loop. The shipped `flight_sounds.ron` names no sound yet: they are picked by ear on an install. Not built: the sounds of flying spells.
 
 **Start values for the bow (guesses to tune; decided by the agents, owner to confirm):** arrow `gravity_scale` 0.35 (slider 0.1-1; OpenMW 0.1), `floor` 0.35
 for damage and speed, `move_scale` 0.6 while drawn. Speed: Morrowind's GMSTs when present, else about 50 m/s at full draw (3600 units/s, our conversion).
@@ -349,7 +393,7 @@ Classic content may set melee `spare_allies: false`.
   within C6c's magnitude, sideways and up, one roll per draw; its size follows the target's speed.
 - **Read by others**: a draw, and a loose until its shot leaves, is `TargetPhase::Casting`, then `Recovery`; no `Swing`.
 - **In the game, first part** (S8 slice 3, 2026-12-22; decided by the agents, owner to confirm; never seen): behind `mw.combat.ranged.npc.enabled` (off;
-  needs `mw.combat.ranged.enabled`). `mw_player_bevy/src/fighter_arms.rs` gives a fighter the class of the weapon it holds when that class has a
+  needs `combat.ranged.enabled`). `mw_player_bevy/src/fighter_arms.rs` gives a fighter the class of the weapon it holds when that class has a
   sheet of its own and a file `combat/tactics/<sheet>.ron`; a launcher also needs a `Quiver { ammo, left }` that fits. Else the sword's sheet, as before.
   - `mw_rpg_bevy/src/shot.rs` serves player and fighters: the shooter's own stats, an NPC's piece from its quiver, never the player's pack.
   - **Out of arrows**: "Hand to hand" below. The quiver outlives a demotion. For somebody placed in the world it counts what
@@ -406,7 +450,7 @@ Designed in C14, not here.
 - Hit row: `source` as above; `MoveSpec { …, draw: Option<Draw>, move_scale: f32 /* 1 */ }`; window kind `Release`.
 - `Contact.defender_state.allied: bool`; `Outcome.deliver: bool`; `Command.aim: Option<WorldPos>`; `ActionClass::Cast`.
 - Content records: `ProjectileSpec`, `AreaSpec`, `BeamSpec` (RON, patchable), keyed `ProjectileKey`, `AreaKey`, `BeamKey`.
-- Host state: `ProjectileSet`, `StuckSet` (bodies only, not built), `BeamRun { owner, spec, start, next_pulse }`, `PendingLaunch { delivery,
+- Host state: `ProjectileSet`, `Struck` (flights whose hit is awaited; `StuckSet` is not built), `BeamRun { owner, spec, start, next_pulse }`, `PendingLaunch { delivery,
   muzzle, aim, tick }`.
 - Functions: `delivery::step(&DeliveryCtx, &mut ProjectileSet, &mut StuckSet, probe: &dyn GroundProbe, shapes:
   &PosedShapes, out: &mut DeliveryOut)`, `delivery::area(&AreaSpec, centre, …) -> SmallVec<[Contact; 8]>`,
@@ -416,8 +460,8 @@ Designed in C14, not here.
 ## Tunables (`combat.delivery.*`, net `Gameplay` unless noted)
 
 All `Guess` unless noted; projectile speeds, drag, radii and areas are content data on the specs.
-- Projectiles: `.projectile.max_live` (count, 16-1024, 256), `.projectile.max_stuck` (count, 0-512, 128),
-  `.projectile.max_stuck_per_body` (count, 0-32, 8), `.projectile.stuck_life_s` (s, 5-600, 120), `.projectile.owner_grace_s`
+- Projectiles: `.projectile.max_live` (count, 16-1024, 256), `.projectile.max_lodged` (in bodies; count, 0-1024, 128),
+  `.projectile.max_lodged_per_body` (count, 0-64, 8), net `Presentation`: `.projectile.lodge_off_axis` (x a limb's radius, 0-0.9, 0.5), `.projectile.lodge_flesh_m` (m, 0.01-0.5, 0.05); `.projectile.owner_grace_s`
   (s, 0-0.5, 0.1).
 - Moving: `.draw.walk_scale` (×, 0.2-1, 0.5; Owner 2026-11-26 Q3 for "slowed", value Guess), `.cast.small_walk_scale` (×,
   0.2-1, 0.6).

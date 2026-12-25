@@ -131,9 +131,109 @@ B1 (2026-12-24): `mw_audio_bevy/src/clip_sounds.rs`. Where it differs from B: no
 `blend_in` would be lost), but only keys of a montage. The parts keep their keys (`the_parts_of_a_shot_keep_their_sounds`); one exactly on `Max Attack` would be in all
 three and sound again: `sounds_of_the_shooting_clips` (mw_anim, ignored, needs an install) prints how far each is from it.
 
-**Read for B2 and B3, not built:** `sf_audio::register_kinds` is already in both lists of mw_mods, so B2 adds its kind there and needs no edit in mw_mods. Record files take
-`release: "x"` for an option, and patches reach `"world.wool"`. A new look's `GlobalTransform` is still the origin in its first frame: rank loops by distance from the second
-one on. Put the loop on a child of the `FlightLook`, so that it can end while a held look stays. `ProjectileEnded` also comes from the cap and from a clear; `ProjectileSpawned`
-carries the token under which `ShotsInFlight` has the ammunition.
+B2, B3 (2026-12-24): `sf_audio/src/flight_records.rs`, `sf_audio_bevy/src/flight.rs` (feature `projectiles`), the lookup in `RPG/shot.rs`; as built in combat-delivery.md
+"Sounds of a shot". Where it differs from B: the mechanism is the engine's, not `RPG/flight_sound.rs`; the loop is on an entity of its own, placed from the flight itself, not on the
+`FlightLook`, so neither a look's first frame nor a held look matters; the tunable is `audio.flight.max_loops`, beside its record's crate; no `burst` field (B4). The shipped records are
+empty: ids are to be picked on an install.
 
-**Left:** A5 (arrows in bodies), B2 to B5 (sounds). The focus ray is thin and has no tolerance (mw_player_bevy/src/lib.rs `focus_ray`): measure on a 2 cm shaft.
+A5 (2026-12-24): engine `sf_combat_bevy/src/lodge.rs`, game `RPG/shot_body.rs`; as built in combat-delivery.md "Stick, in a body, the game's half".
+
+Stone turns arrows away (2026-12-24): `Impact::Bounce`, as built in combat-delivery.md "Stick, turned away".
+
+**Proposal, not built: a surface word for real walls.** Per material, in the bake: `mw_bake/src/collision.rs` adds every mesh with `SurfaceId::DEFAULT`, though a triangle has room for its own.
+Name it there from the mesh's texture file by a record table (keyword to word, as `mw_world/src/terrain.rs` `SURFACE_RULES` does for land, but as data; mods patch it) and store the names in the file: `SurfaceId`s count per run, so `COLLISION_FORMAT` goes up by one and loading maps them.
+Per object (`ItemContent::surface`, `mw_walkers_bevy/src/item_surfaces.rs`) stays for items: one word for a house of stone, wood and straw is wrong, and the bodies of triangle meshes do not ask it.
+
+**Left:** B4, B5 (the sounds of flying spells, noise for the AI), and the ids in `flight_sounds.ron`. The focus ray is thin and has no tolerance (mw_player_bevy/src/lib.rs `focus_ray`): measure on a 2 cm shaft.
+
+## E. A surface word for real walls: the proposal of D checked against the code (2026-12-24, reading only). Where it differs, this wins
+**Two changes.** The bake stores texture names, not words: words are looked up at load, so saving the table needs no rebake. And `COLLISION_FORMAT` stays: nav tiles record the collision products
+(`mw_bake/src/nav.rs:801`) and mods' `.sfcol` would become unreadable. The names go into a side product; an old bake loads as before, unnamed.
+**Facts**
+- `CollisionMesh.surfaces` is one `SurfaceId` a triangle already (`sf_controller/src/statics.rs:31-37`), `MeshShape.surfaces` at runtime (`sf_physics/src/shape.rs:28-32`). The bake writes DEFAULT
+  (`mw_bake/src/collision.rs:215`; `support.cook`: `sf_physics/src/steps.rs:290`).
+- Sphere casts (arrows), rays (swings) and contacts read the triangle's (`sf_physics/src/probe.rs:167-218`, `world.rs:762`); capsule casts return DEFAULT on purpose. Footsteps ask only the footwear.
+- Terrain hits are always DEFAULT; `SURFACE_RULES` says `rock` where `projectiles.ron` says `stone`. Share the words, not the table, for now.
+- `nif.materials[mesh.material].base_texture` is a normalized path (`mw_nif/src/material.rs:46`). 3,168 models collide with an authored `RootCollisionNode`, often without a texture (guess).
+- In play nothing changes: arrows, swing effects (`fx.enabled`) and impact sounds (`audio.impact.enabled`) are all off. No code was found where friction, climbing or steps read a surface.
+
+**Slices**
+1. *Names in the bake.* `statics.rs`: `SurfaceSheet { names, triangles }` with bytes, `CollisionMesh::name_surfaces(&sheet, FnMut(&str) -> SurfaceId)`, nothing when the counts differ. `steps.rs`: step
+   `collision.surface`. `mw_bake/src/collision.rs`: the palette is the texture's file stem, the report counts unnamed triangles per `Source`. `collision.cook`'s bytes stay the same.
+2. *Table and loading.* Record `sf.surface.texture`, id = keyword, `(surface: "..")`, the longest keyword wins, ties by id. `mw_walkers_bevy/src/physics.rs` applies it; all words are interned first
+   (shapes load off the thread); a saved file also reaches models that are loaded (`PhysicsStreaming.shapes` caches).
+3. *Only if slice 1's count on an install shows them:* an untextured collision triangle takes the name of the nearest textured one it is drawn with.
+
+**Needs an install:** the share of untextured triangles (first; it decides slice 3), the keywords that fit the real names, bake time and size. Short keywords misfire ("ash" in "wash").
+
+**Slice 1 as built (2026-12-24)**
+- `sf_controller/src/surface_sheet.rs` (`SurfaceSheet`: origin, names, a place per triangle, 0 = none), step `collision.surface` in `steps.rs`, `CollisionRules::sheet`, `mw_bake/src/collision.rs`
+  `named_collision_of`. The builder takes the palette's ids as surfaces, so weld and dedupe cannot shift them. `collision.cook` and nav untouched.
+- One parse for both steps in a bake that cooks the mesh (`Sheets`, by file digest); the first bake after this change parses each model once more, as its meshes are cached.
+- `CollisionReport` was only printed by an example and parsed every model again. It reads products only now and `bevyrrowind bake` prints it, with the unnamed triangles by origin.
+
+**Slice 2 as built (2026-12-24)**
+- `sf_controller/src/surface_table.rs`: record `sf.surface.texture`, `SurfaceTable`, `TriangleSurfaces` (shared by `StaticShape` and `MeshShape`; `with_surfaces` refuses another count of triangles).
+- Simpler than designed: not a palette per model and a list of the live ones, but one atomic number per texture name, held by every shape that uses it. A loader takes its numbers under the table's
+  lock, a reload rewrites all under it: nobody is missed, no weak references. The table keeps a name and a number, never a shape; names no shape holds go at the next reload. Cost: names x keywords
+  per save; a hit reads one number more, without the lock.
+- Found on the way: a ball cast read the surface of triangle 0 or 1 of a mesh, whatever it hit (`surface_near` took parry's feature, the side of the triangle, for its number). Unseen while every
+  mesh had one surface. It reads `subshape` now, and an edge or corner counts for its triangle instead of `default`.
+- `mw_walkers_bevy/src/texture_surfaces.rs`: the shape source reads the sheet; reload in `mw_exterior_bevy/src/item_surfaces.rs`. Data: `texture_surfaces.ron`, 10 words, none checked on an install.
+- Not covered: `StaticWorld` of the walkers (`walkers.rs` `CollisionSource`, used with physics off) stays unnamed.
+- With `audio.impact.enabled` on, a thing whose surface has no sound of its own now sounds as the wall it hits (`wood`, `metal`), no longer as `default`. Off in the game.
+- `support.cook` meshes (shelves that items stand in) have no sheet: they stay default, where arrows stick.
+
+## F. The host of a shot moves into the engine (order of 2026-12-24): the cut
+**Crate:** `sf_shots_bevy` beside `sf_combat_bevy`, which stays free of physics streaming, the overlay and materials (`sf_ai_bevy`, `sf_death_bevy`, `sf_playtest_bevy` take it). Over
+`sf_combat_bevy`, `sf_physics_bevy`, `sf_world_bevy`, `sf_character_bevy`; `sf_audio_bevy` from step 4 on.
+
+**The hook:** one trait `ShotItems`, one resource with it. What is shot is a `RecordId` and its own properties (`sf_rpg::Attrs`), nothing more is known of it. Methods:
+- `shoot(world, released)` (step 4): the flight's spec and speed, its `Shot`, the item, the piece taken from whoever shot it, its sounds; or why nothing flies.
+- `model(world, item)` as drawn, `body_model(world, item)` as physics asks for it.
+- `missed(world, item, piece)`; `lay(world, overlay, ..)`, `show(world, ..)`, `remove(world, id)`: an ordinary item of the game, put down, spawned, taken away.
+- `keep(world, taken, item, piece)`: a body took it; whose things it is among now, if anybody's.
+- `mark()`: the overlay owner of the cap's number. A stored key, so the game names it: `mw.shot` stays.
+
+| Now | Goes to |
+|---|---|
+| `flight_look.rs` whole | `look.rs`. The glow's exposure weight comes from the caller (it was `mw_assets::set_emissive`) |
+| `shot_stick.rs` whole | `stick.rs` |
+| `shot_body.rs`: `BodyShots`, `settle`, `hang`, `clear`, `KeptPiece`; `STICK` of `shot_look.rs` | `body.rs` |
+| `shot_body.rs`: chance, `mw.lodged`, `hand_over`, `take_out` | stay |
+| `shot.rs`: `Flying`, `ShotsInFlight`, `loose`, `land`, `deliver`; `shot_look.rs` | `flight.rs`, `hand.rs` (step 4) |
+| `shot.rs`: `sync_quivers`, `ready`, `write_launchers`, `refuse`, `Flights`, `Making`, `take_piece` | stay, behind `shoot` |
+| `mw_player_bevy`: `StruckByShot`, `Dressed` | `sf_combat_bevy::projectile` (step 4), `sf_character_bevy`; the old paths re-export them |
+
+**Tunables:** the definitions go to `sf_combat::ranged`: `combat.ranged.` + `enabled`, `height_frac`, `promote_wait_s`, `gravity_mult`, `stick.enabled`, `stick.bodies.enabled`, `stick.movers.enabled`,
+`stick.max`, `stick.handoff_s`. Defaults as they are, so the game overrides none of them. The game's own, as their readers stay: `mw.combat.ranged.recover.body_mult`, `.npc.enabled`, `.npc.melee_m`, `.npc.melee_s`.
+
+**Order, a commit each:** 1. the crate with `look.rs`. 2. The tunables' names. 3. `stick.rs` and `body.rs` together, for each needs the other's queue. 4. `flight.rs`, `hand.rs`. 5. The sample.
+
+**Open for step 4:** `land` asks `Has<PlayerBody>` (no shot is shown in the body one plays; the engine has `sf_action_bevy::PlayerInput`) and `deliver` asks `Without<Dead>` of `mw_walkers_bevy`, which the engine does not have.
+
+**For step 3** (steps 1 and 2 are done, 2026-12-24):
+- The switch `combat.ranged.enabled` is bound by the engine too (`ShotSettings::enabled`), and `Stopping`, `stick`, `strike` ask that instead of `CombatTuning::ranged`. `Field` in `shot_stick_tests.rs` sets
+  `CombatTuning` by hand in two places: those lines set the engine's as well, after the first update.
+- The piece is `Attrs` in the engine: a fixture says `loose_attrs(&worn(3))` where it said `worn(3)`. The game turns it back with `loose_of` in `lay` and `keep`, so the blobs in a save stay the same.
+- `hang` cannot ask the hook (it takes no world): `settle` becomes exclusive under its `run_if(due)`, asks `keep`, `model` and `body_model` and stores the answers in the queue.
+- The game's tests read `StoppedShots.queue`, `Fronts.0`, `marks`, `BodyShots::len`: these become public.
+
+**As built, step 3** (2026-12-24), where it differs from the above:
+- `ShotSettings` moved whole now, not in step 4: `enabled` beside the three it had; the engine's plugin `SfShotsPlugin` binds them. The game reads it from there.
+- The resource with the trait is `ItemsShot`. `lay` takes the world too (the records are in it), `body_model` a path as text. The game's: `mw_rpg_bevy/src/shot_items.rs`, which also holds the tests of `stick.rs`.
+- `Measuring::ask` is given the body model by the caller: it runs in an ordinary system, which cannot ask the hook. The same will hold for `loose` in step 4 unless that becomes exclusive.
+- `land` stands in the set `ShotSystems::Land`; `stick` runs after it. In step 4 it can be ordered after `land` itself.
+- The draw of a bounce is the engine's own function with the values it had (`sf_rpg::rules::splitmix64`).
+- `Dressed` is in `sf_character_bevy`; `StruckByShot` waits for step 4.
+- Fixture lines changed beyond the two named: `loose_attrs(&worn(3))` twice, the engraved piece sets its `Attrs` directly, `land.in_set(ShotSystems::Land)`, a local `marks` with the game's word, imports.
+
+**As built, step 4** (2026-12-24), where it differs from the above:
+- `shoot` answers with a `Loosed` (record, its own spec, speed, `Shot`, piece, whether it was the thing in the hand, sounds). Where it leaves, its way, the drop of now (`ShotSettings::flown`), token and messages are the engine's.
+- `loose` is exclusive under `on_message::<ShotReleased>`, in the new set `ShotSystems::Loose`; the game's `refuse` stands before it as it did. The game answers by a cached system, so `Making` stayed as it was.
+- **The played body** is `sf_action_bevy::PlayerInput`: the game spawns it with `PlayerBody` on one entity and never takes either off alone. It means "played on this machine", so another player's body keeps its shots.
+- **The dead:** the engine had only the player's own cycle (`sf_death_bevy::Dead`) and a fighter's health, which a walker lacks. So the marker `Dead` itself moved, to `sf_controller_bevy` beside the `Held` it requires; `mw_walkers_bevy::physics::Dead` re-exports it.
+- `combat.ranged.height_frac` is bound twice, as `enabled` is: `ShotSettings` (launch) and the game's `ShotAimSettings` (aim).
+- `Flying` carries the model it is drawn as, asked for at the launch: `draw_arrows` is an ordinary system and cannot ask.
+- `Measuring` became the function `measure`. `shot_look.rs` is gone, `mw_rpg_bevy::shot_look` is a re-export of `hand`.
+- Fixture lines changed: `Field` adds neither `land` nor `ShotsInFlight` (the plugin does), one `Flying { .. }` says `model: None`, three imports.

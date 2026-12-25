@@ -1,7 +1,9 @@
 # The first fights of a new character (lane combat, `UI-PASS.md` "hits one can feel", point 3)
-State 2026-12-25: **normal and story are milder, as data. Measured in a rig, not in the game's cave.**
+State 2026-12-25, 12:00: **taken back (owner): the fight follows Morrowind's rules, no number is made up so that a test wins.** Normal and
+Story have the framework's numbers again ("before" below), and a person strikes with the weapon it really holds, its Strength and skill (before: a flat 10).
+What follows is the record of the trial; the rest of Morrowind's rules is `combat.md` on `claude/orders`.
 
-| `bevyrrowind/base/framework/combat/difficulty.ron` | before | now |
+| `bevyrrowind/base/framework/combat/difficulty.ron` | before, and again now | in the trial |
 |---|---|---|
 | normal: damage the player takes | x 1.0 | x 0.6 |
 | normal: foes that may strike one target in melee at once | 2 | 1 |

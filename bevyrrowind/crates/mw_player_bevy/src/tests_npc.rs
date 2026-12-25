@@ -851,6 +851,83 @@ fn a_weapons_own_numbers_reach_the_contact_only_with_the_switch_on() {
     }
 }
 
+/// Two people the host gave nothing strike with their records' own weapons: a dagger of 1-3 and a long blade of 4-17 take their own
+/// numbers off the player, bare hands the flat 10.
+#[test]
+fn two_people_strike_with_their_own_records_weapons() {
+    use tes3::esp::{Weapon, WeaponType};
+    let struck_by = |own: &[&str]| {
+        let (mut app, player) = armed_with(mw_walkers_bevy::sight::add::<tests::Statics>);
+        let mut db = RecordDb::new();
+        db.register::<Weapon>("WEAP").unwrap();
+        let src = db.add_source("test", &[]);
+        for (id, weapon_type, r) in [("zorp_dagger", WeaponType::ShortBladeOneHand, (1, 3)), ("zorp_long", WeaponType::LongBladeOneHand, (4, 17))] {
+            let data = tes3::esp::WeaponData { weapon_type, chop_min: r.0, chop_max: r.1, slash_min: r.0, slash_max: r.1, thrust_min: r.0, thrust_max: r.1, ..Default::default() };
+            db.define(src, RecordId::new(id), Weapon { id: id.into(), data, ..Default::default() }).unwrap();
+        }
+        let rules = mw_actors::equip::EquipRules::from_db(&db);
+        defense::systems(&mut app, defense::DefenseRecords::new(Arc::new(db), rules, 1.0));
+        tests_sparring::light1_only(&mut app, 1.0);
+        let npc = walker(&mut app, player, 1.2);
+        app.world_mut().entity_mut(npc).insert((sf_ai_bevy::AiActor(ActorKey(7)), mw_walkers_bevy::sight::observer(1.8)));
+        tests_hit_fx::carries(&mut app, npc, own);
+        tap_f(&mut app);
+        frames(&mut app, 5);
+        strike(&mut app, npc, 1, 6);
+        next_hit(&mut app, npc, player, 0).damage.total()
+    };
+    for (own, want) in [(&["zorp_dagger"][..], 3.0), (&["zorp_long"], 17.0), (&[], 10.0)] {
+        let got = struck_by(own);
+        assert!((got - want).abs() < 1e-3, "{own:?}: {got} of {want}");
+    }
+}
+
+/// The Strength and the skill of that weapon on the person's own sheet count: Strength 80 is x 1.3 (`fDamageStrengthBase` 0.5,
+/// `fDamageStrengthMult` 0.1), a skill of 60 is x 1.05; the long blade's skill does nothing for a dagger.
+#[test]
+fn a_persons_own_strength_and_skill_count_for_its_own_weapon() {
+    use sf_stats_bevy::sf_stats::{ApplyCtx, Cause, CauseKind, Inputs, Settle, Sheet, StatDef, StatKind, StatOp, StatTable, TestModel, apply};
+    use tes3::esp::{Weapon, WeaponType};
+    let defs = ["strength", "shortblade", "longblade"]
+        .map(|key| StatDef { key: key.into(), kind: StatKind::Value { min: 0.0, cap: None }, group: "test".into(), public: false, label: String::new() });
+    let table = StatTable::new(defs.to_vec(), &[]).unwrap();
+    let rules = Arc::new(TestModel::default().rules());
+    let mut db = RecordDb::new();
+    db.register::<Weapon>("WEAP").unwrap();
+    let src = db.add_source("test", &[]);
+    for (id, weapon_type) in [("zorp_dagger", WeaponType::ShortBladeOneHand), ("zorp_long", WeaponType::LongBladeOneHand)] {
+        let data = tes3::esp::WeaponData { weapon_type, chop_max: 9, ..Default::default() };
+        db.define(src, RecordId::new(id), Weapon { id: id.into(), data, ..Default::default() }).unwrap();
+    }
+    let equip = mw_actors::equip::EquipRules::from_db(&db);
+    let mut app = App::new();
+    app.init_resource::<Time>().add_plugins(sf_stats_bevy::SfStatsPlugin)
+        .insert_resource(sf_stats_bevy::StatTableRes(Arc::new(table.clone())))
+        .insert_resource(sf_stats_bevy::StatRules(rules.clone()))
+        .init_resource::<combat::ModernRules>()
+        .init_resource::<combat::CombatTuning>();
+    defense::systems(&mut app, defense::DefenseRecords::new(Arc::new(db), equip, 1.0));
+    let moves = sf_combat::load(&mw_combat::SWORD_1H, &tests_combat::slot_len).unwrap();
+    // (Strength, short blade, long blade) of each.
+    for (i, own, values) in [(1, "zorp_dagger", [80.0, 60.0, 0.0]), (2, "zorp_long", [30.0, 60.0, 10.0])] {
+        let owner = StatOwner::Actor(ActorKey(u128::from(i)));
+        let (inputs, mut s) = (Inputs::default(), Sheet::new(&table));
+        let ops = ["strength", "shortblade", "longblade"].iter().zip(values).map(|(k, value)| StatOp::SetBase { stat: table.find(k).unwrap(), value });
+        let ctx = ApplyCtx { owner, cause: Cause { kind: CauseKind::Rules, source: None, tick: 0 }, inputs: &inputs };
+        assert_eq!(apply(&table, &rules, &mut s, &ops.collect::<Vec<_>>(), &ctx, &mut Vec::new()), 0);
+        s.settle(&table, &rules, &inputs, Settle::NewCharacter);
+        let fighter = mw_combat::fighter(CharacterId(i), &moves, 1.0, 1.0, (0.3, 1.8), false);
+        let person = (Character::record(mw_actors::NPC_KIND, RecordId::new("zorp")), Combatant::new(fighter), CombatSheet::of(owner), Stats::new(owner, s, inputs));
+        let npc = app.world_mut().spawn(person).id();
+        tests_hit_fx::carries(&mut app, npc, &[own]);
+    }
+    app.world_mut().run_schedule(FixedUpdate);
+    let attack = |i: u64| app.world().resource::<combat::ModernRules>().0.stats[&CharacterId(i)].attack.clone().expect("it has a weapon");
+    let (dagger, long) = (attack(1), attack(2));
+    assert!((dagger.str_term - 1.3).abs() < 1e-5 && (dagger.skill_term - 1.05).abs() < 1e-5, "{dagger:?}");
+    assert!((long.str_term - 0.8).abs() < 1e-5 && (long.skill_term - 0.8).abs() < 1e-5, "{long:?}");
+}
+
 /// A creature's bite takes what its record says (a made-up beast of 2-3), live with `mw.combat.creature_damage.enabled`:
 /// off, the flat 10. A clumsy beast's bite is worth
 /// the share the original's hit roll gives its combat skill (`mw.combat.creature_damage.hit_roll`).

@@ -397,6 +397,15 @@ Reachable: WA-19's `scenes::caustics_reach_tests` (the raster runs here on High,
 `sf_water_bevy` `half_the_planes_round_robin_when_not_every_plane`. No lab level has an ocean bed yet, so this reuses
 WA-19's proven view scene. Bad: off looks blurrier, doubled or jerkier than on.
 
+### WA-48: Legs that wade splash (`scene level-wade`; particles.md "Who asks", `fx.wading.enabled`)
+
+Status: awaiting owner (built 2026-12-25; headless only, off in the game).
+Built: each foot that goes into shallow water or comes out throws a ring of drops, deeper legs throw water ahead of them, a wet foot drips.
+Launch: `bash bevyrrowind/tools/owner_launch.sh scene level-wade`. You start on the dry deck; the pool gets deeper toward the east, from ankle to chest.
+Panel (Insert): "Legs splash", "Who jumps in splashes", "Ripples around people", "How many drops", cameras.
+Questions: on the panel's check WA-48.
+Reachable: `mw_exterior_bevy` `level::wade_tests::` (the level, its panel, its switches), `mw_environment_bevy` `wading::tests::` (feet ask). Not proven: look, cost.
+
 ### WA-47: Whitecaps on the open sea (`scene level-open-sea`; storm sea slice 1, BG-325, `water.whitecaps`)
 
 Status: awaiting owner (built 2026-12-21; the GPU pass has run only headless, no look yet).

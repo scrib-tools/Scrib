@@ -17,7 +17,7 @@ use sf_interaction_bevy::sf_interaction::{Frame, InvalidReason, TagId};
 use sf_interaction_bevy::{ActivationSystems, IndexChange, InteractionData, InteractionSystems, InteractionUser, PlayerFocus, Resolved, UseApproved};
 use sf_level::{Level, Material, Shape};
 use sf_physics::{BodyDesc, Layer, MeshShape, ShapeRef};
-use sf_physics_bevy::Physics;
+use sf_physics_bevy::{ItemPivot, Physics, SMALL_STATE_OWNER};
 use sf_player_bevy::{DropSettings, drop_place};
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::{Attrs, CharacterRpg, EquipPlacement, EquipRules, Holder, ItemStack, PlayerId, RpgCommand, SlotId, StackId};
@@ -133,7 +133,7 @@ pub struct Laid(pub BTreeMap<PlacementId, Attrs>);
 #[derive(Resource)]
 pub(crate) struct Authored(Vec<IndexedPlacement>);
 
-fn placement(item: &RecordId, transform: WorldTransform) -> Placement {
+pub(crate) fn placement(item: &RecordId, transform: WorldTransform) -> Placement {
     let base = RecordRef { kind: ITEM_KIND.into(), id: item.clone() };
     Placement { id: PlacementId(0), base, model: None, transform, class: PlacementClass::Dynamic, flags: PlacementFlags::empty() }
 }
@@ -306,9 +306,13 @@ pub(crate) fn lay(
         };
         let at = Frame { translation: WorldPos::ORIGIN.delta_f32(p.transform.pos), rotation: p.transform.rotation };
         let place = Transform::from_translation(at.translation).with_rotation(at.rotation);
-        let owner = commands.spawn((Name::new(p.base.id.to_string()), Lying(p.clone()), Look::of(item), place, Visibility::default())).id();
+        // By the pivot the look of what flew here knows that this one is drawn (`sf_shots_bevy::look`).
+        let pivot = ItemPivot { worldspace: ws.clone(), id: p.id, origin: WorldPos::ORIGIN };
+        let owner = commands.spawn((Name::new(p.base.id.to_string()), Lying(p.clone()), pivot, Look::of(item), place, Visibility::default())).id();
         offer(&mut data, &mut index, (ITEM_KIND, &item.interact), p.id, at, owner);
-        let body = solid(&mut physics, ws, &item.shape, p.transform);
+        // What was thrown can end in somebody's feet: it is in nobody's way.
+        let small = overlay.0.read().unwrap_or_else(PoisonError::into_inner).state(p.id, SMALL_STATE_OWNER).is_some();
+        let body = if small { None } else { solid(&mut physics, ws, &item.shape, p.transform) };
         let mut usable = Usable::new(None, p.id, at, &item.shape);
         (usable.item, usable.body, usable.name) = (Some(p.base.id.clone()), body, Some(item.name.clone()));
         usables.0.push(usable);

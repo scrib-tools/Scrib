@@ -216,24 +216,24 @@ fn with_the_keys_a_wrong_folder_is_refused_a_typed_one_taken_and_one_press_does_
     let (mut ui, root) = harbour.open("nowhere");
     until(&mut ui, root, at_rest);
     let looked = format!("Fish shop: {}", harbour.at("nowhere").display());
-    says(&mut ui, &["Where is the harbour?", "Any quay will do.", "It was not found. Looked at:", &looked, "Type or paste the folder"]);
+    says(&mut ui, &["Where is the harbour?", "Any quay will do.", "Not found. Looked in:", &looked, "Type or paste the path"]);
     assert_eq!((screen(&ui, root).focus(), field(&ui, root)), (Some(SetupPart::Field), harbour.dir.path().display().to_string()), "the nearest folder there is");
     let empty = harbour.at("empty").display().to_string();
     type_in(&mut ui, &empty);
     assert_eq!(field(&ui, root), empty, "typed over what was there");
     enter(&mut ui);
     until(&mut ui, root, refused);
-    says(&mut ui, &[&format!("{empty}: This is not the right folder: the bell is not in it.")]);
+    says(&mut ui, &[&format!("{empty}: the bell is not in this folder.")]);
     assert!(!said(&mut ui).contains("Looked at"));
     assert_eq!(field(&ui, root), empty, "to be mended, not typed again");
     type_in(&mut ui, &harbour.at("gone").display().to_string());
     enter(&mut ui);
     until(&mut ui, root, |m| refused(m) && matches!(&m.page, SetupPage::Folder(p) if p.refused.as_ref().unwrap().1 == SetupReason::NoFolder));
-    says(&mut ui, &["This folder is not there."]);
+    says(&mut ui, &["There is no such folder."]);
     type_in(&mut ui, &format!("\"{}\"", harbour.at("game").display()));
     enter(&mut ui);
     until(&mut ui, root, ready);
-    says(&mut ui, &["Before the first game", &harbour.at("game").display().to_string(), "Prepare", "Another folder", "Quit"]);
+    says(&mut ui, &["First start", &harbour.at("game").display().to_string(), "Prepare", "Another folder", "Quit"]);
     assert_eq!(screen(&ui, root).focus(), Some(SetupPart::Act(SetupAct::Prepare)));
     enter(&mut ui);
     until(&mut ui, root, |m| m.page == SetupPage::Finished);
@@ -264,7 +264,7 @@ fn with_the_pad_the_folder_is_picked_from_the_list_and_the_work_stopped_and_gone
     until(&mut ui, root, ready);
     ui.tap(GamepadButton::South);
     until(&mut ui, root, |m| matches!(&m.page, SetupPage::Working { now, .. } if now.fraction == 0.5));
-    says(&mut ui, &["Preparing the world", "Knots", "Working out the time left", "You can stop or close the game"]);
+    says(&mut ui, &["Preparing the world", "Knots", "Estimating the time left", "You can stop or quit at any time"]);
     let fill = ui.world().get::<SetupScreenParts>(root).unwrap().fill();
     assert_eq!(ui.world().get::<Node>(fill).unwrap().width, percent(50));
     assert_eq!(screen(&ui, root).focus(), Some(SetupPart::Act(SetupAct::Stop)));
@@ -272,7 +272,7 @@ fn with_the_pad_the_folder_is_picked_from_the_list_and_the_work_stopped_and_gone
     assert!(matches!(screen(&ui, root).model.page, SetupPage::Working { stopping: false, .. }), "Back stops nothing");
     ui.tap(GamepadButton::South);
     until(&mut ui, root, ready);
-    says(&mut ui, &["It goes on where it stopped.", "Go on"]);
+    says(&mut ui, &["Finished parts are kept.", "Go on"]);
     harbour.mood.store(RUN, SeqCst);
     ui.tap(GamepadButton::South);
     until(&mut ui, root, |m| m.page == SetupPage::Finished);
@@ -300,7 +300,7 @@ fn a_folder_that_lacks_something_says_so_and_one_press_goes_on() {
     let harbour = Harbour::new();
     let (mut ui, root) = harbour.open("other");
     until(&mut ui, root, ready);
-    let lacks = "This copy seems incomplete. Not in it: the lamp, Quay/rope.dat. You can go on";
+    let lacks = "Not in this copy: the lamp, Quay/rope.dat. You can go on";
     says(&mut ui, &[&harbour.at("other").display().to_string(), lacks, "Prepare", "Another folder"]);
     // A failure says it too: it may be why.
     harbour.mood.store(FAIL, SeqCst);
@@ -361,7 +361,7 @@ fn what_failed_is_told_and_tried_again_or_left() {
     enter(&mut ui);
     let failed = |m: &SetupScreenModel| !m.busy && matches!(m.page, SetupPage::Failed { .. });
     until(&mut ui, root, failed);
-    says(&mut ui, &["One step did not work", "Mend the nets: the rope broke", "What is finished stays.", "Try again", "Another folder", "Quit"]);
+    says(&mut ui, &["A step failed", "Mend the nets: the rope broke", "Finished parts are kept.", "Try again", "Another folder", "Quit"]);
     assert!(!said(&mut ui).contains("Start anyway"));
     harbour.mood.store(FAIL, SeqCst);
     enter(&mut ui);
@@ -386,7 +386,7 @@ fn what_changed_may_be_left_as_it_is_also_after_a_failure() {
     harbour.changed.store(1, SeqCst);
     let (mut ui, root) = harbour.open("game");
     until(&mut ui, root, ready);
-    says(&mut ui, &["Your mods have changed", "Only what the change touches", "Start without it"]);
+    says(&mut ui, &["Your mods have changed", "Only what changed", "Start without it"]);
     walk(&mut ui, root, GamepadButton::DPadRight, SetupPart::Act(SetupAct::StartWithout));
     ui.tap(GamepadButton::South);
     until(&mut ui, root, |m| m.page == SetupPage::Finished);
@@ -456,7 +456,7 @@ fn a_game_without_its_steps_says_so_and_never_that_all_is_ready() {
     ui.world_mut().insert_resource(SetupDriver::new(SetupRun::start(SetupPlan::default())));
     let root = ui.open("setup", SetupScreen::default());
     until(&mut ui, root, |m| matches!(m.page, SetupPage::Failed { usable: false, .. }));
-    says(&mut ui, &["list of what to prepare could not be read (none)", "Quit"]);
+    says(&mut ui, &["list of setup steps (none)", "Quit"]);
     assert_eq!(ended(&ui), []);
 }
 
@@ -478,12 +478,12 @@ fn a_slow_folder_says_it_is_read_a_locked_one_why_and_a_look_leaves_only_quit() 
         ui.frames(3);
     };
     show(&mut ui, SetupFolderPage { list: Some(FolderPage { folders: Vec::new(), failed: Some("no entry".into()), ..at("/b") }), reading: false, ..page.clone() }, false);
-    says(&mut ui, &["/b: A file could not be read or written: no entry", ".. up"]);
+    says(&mut ui, &["/b: Could not read or write a file: no entry", ".. up"]);
     let many = FolderPage { at: None, up: None, folders: (0..450).map(|n| format!("/{n}").into()).collect(), failed: None };
     show(&mut ui, SetupFolderPage { list: Some(many), reading: false, ..page.clone() }, false);
-    says(&mut ui, &["Drives:", "50 more are not shown."]);
+    says(&mut ui, &["Drives:", "50 more folders."]);
     show(&mut ui, page, true);
-    says(&mut ui, &["Looking at the folder..."]);
+    says(&mut ui, &["Checking the folder..."]);
     let mut screen = ui.world_mut().get_mut::<SetupScreen>(root).unwrap();
     let asked = [SetupPart::Field, SetupPart::Up, SetupPart::Folder(0), SetupPart::Act(SetupAct::Take), SetupPart::Act(SetupAct::Quit)].map(|part| screen.activate(part, "/a"));
     assert_eq!(asked, [None, None, None, None, Some(SetupIntent::Quit)]);
@@ -508,7 +508,7 @@ fn a_reason_longer_than_the_screen_scrolls_with_the_keys() {
 fn the_time_left_is_told_in_words() {
     let labels = SetupLabels::default();
     let told = [(None, false), (Some(0), false), (Some(1), false), (Some(12), false), (Some(1), true), (Some(12), true)].map(|(n, most)| labels.left(n, most));
-    let words = ["Working out the time left", "Less than a minute left", "About a minute left", "About 12 minutes left", "At most a minute left", "At most 12 minutes left"];
+    let words = ["Estimating the time left", "Less than a minute left", "About a minute left", "About 12 minutes left", "At most a minute left", "At most 12 minutes left"];
     assert_eq!(told, words);
 }
 

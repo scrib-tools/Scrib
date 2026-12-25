@@ -226,7 +226,7 @@ sf_anim_graph = { path = "superfargoth/crates/sf_anim_graph", version = "0.1.0",
 sf_atmos = { path = "superfargoth/crates/sf_atmos", version = "0.1.0" }
 sf_atmos_bevy = { path = "superfargoth/crates/sf_atmos_bevy", version = "0.1.0" }
 sf_audio = { path = "superfargoth/crates/sf_audio", version = "0.1.0" }
-sf_audio_bevy = { path = "superfargoth/crates/sf_audio_bevy", version = "0.1.0", features = ["physics", "settings", "weather"] }
+sf_audio_bevy = { path = "superfargoth/crates/sf_audio_bevy", version = "0.1.0", features = ["physics", "projectiles", "settings", "weather"] }
 sf_bake = { path = "superfargoth/crates/sf_bake", version = "0.1.0" }
 sf_base = { path = "superfargoth/crates/sf_base", version = "0.1.0" }
 sf_bigworld = { path = "superfargoth/crates/sf_bigworld", version = "0.1.0" }
@@ -281,6 +281,7 @@ sf_lod_bevy = { path = "superfargoth/crates/sf_lod_bevy", version = "0.1.0" }
 sf_map = { path = "superfargoth/crates/sf_map", version = "0.1.0" }
 sf_map_bake = { path = "superfargoth/crates/sf_map_bake", version = "0.1.0" }
 sf_map_bevy = { path = "superfargoth/crates/sf_map_bevy", version = "0.1.0" }
+sf_menu_bevy = { path = "superfargoth/crates/sf_menu_bevy", version = "0.1.0" }
 sf_model = { path = "superfargoth/crates/sf_model", version = "0.1.0" }
 sf_model_bevy = { path = "superfargoth/crates/sf_model_bevy", version = "0.1.0" }
 sf_mods = { path = "superfargoth/crates/sf_mods", version = "0.1.0" }
@@ -320,6 +321,7 @@ sf_stats = { path = "superfargoth/crates/sf_stats", version = "0.1.0" }
 sf_stats_bevy = { path = "superfargoth/crates/sf_stats_bevy", version = "0.1.0" }
 sf_surface = { path = "superfargoth/crates/sf_surface", version = "0.1.0" }
 sf_surface_bevy = { path = "superfargoth/crates/sf_surface_bevy", version = "0.1.0" }
+sf_swim_bevy = { path = "superfargoth/crates/sf_swim_bevy", version = "0.1.0" }
 sf_terrain = { path = "superfargoth/crates/sf_terrain", version = "0.1.0", features = ["bake"] }
 sf_terrain_bevy = { path = "superfargoth/crates/sf_terrain_bevy", version = "0.1.0" }
 sf_texview_bevy = { path = "superfargoth/crates/sf_texview_bevy", version = "0.1.0" }
@@ -336,13 +338,16 @@ sf_ui_inventory = { path = "superfargoth/crates/sf_ui_inventory", version = "0.1
 sf_ui_screens = { path = "superfargoth/crates/sf_ui_screens", version = "0.1.0" }
 sf_vfs = { path = "superfargoth/crates/sf_vfs", version = "0.1.0" }
 sf_stage_bevy = { path = "superfargoth/crates/sf_stage_bevy", version = "0.1.0" }
+sf_shots_bevy = { path = "superfargoth/crates/sf_shots_bevy", version = "0.1.0" }
 sf_shore = { path = "superfargoth/crates/sf_shore", version = "0.1.0" }
+sf_shore_host_bevy = { path = "superfargoth/crates/sf_shore_host_bevy", version = "0.1.0" }
 sf_shore_bevy = { path = "superfargoth/crates/sf_shore_bevy", version = "0.1.0" }
 sf_view_bevy = { path = "superfargoth/crates/sf_view_bevy", version = "0.1.0" }
 sf_view_picture_bevy = { path = "superfargoth/crates/sf_view_picture_bevy", version = "0.1.0" }
 sf_video = { path = "superfargoth/crates/sf_video", version = "0.1.0" }
 sf_video_bevy = { path = "superfargoth/crates/sf_video_bevy", version = "0.1.0" }
 sf_water = { path = "superfargoth/crates/sf_water", version = "0.1.0" }
+sf_water_host_bevy = { path = "superfargoth/crates/sf_water_host_bevy", version = "0.1.0" }
 sf_water_bevy = { path = "superfargoth/crates/sf_water_bevy", version = "0.1.0" }
 sf_water_fx_bevy = { path = "superfargoth/crates/sf_water_fx_bevy", version = "0.1.0" }
 sf_weather = { path = "superfargoth/crates/sf_weather", version = "0.1.0" }

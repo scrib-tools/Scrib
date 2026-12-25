@@ -666,6 +666,12 @@ SOFTWARE.
 - Licence: the Bitstream Vera and Arev font licences (free to use, copy, embed and sell as part of a larger package, not by
   itself); DejaVu's own changes are in the public domain. Full text: `base/framework/ui/fonts/DejaVuSans-LICENSE.txt`.
 
+## Hookshot (the mods page's rules)
+
+- Source: Hookshot (https://github.com/ItsNotRexed/hookshot), commit `38b90df`, `builder/HookshotBuilder/ModList.cs`. Its rules for order,
+  switches, clashes, new mods and copying a mod in, written anew in Rust over our manifests and profiles: `crates/sf_mods/src/list.rs`.
+- Licence: GPL-3.0-or-later, as this repository.
+
 ## bevy_framegen, sp-fidelity, AMD FidelityFX SDK (temporal upscaler)
 
 - Sources: `bevy_framegen` 0.1.2 (crates.io; `src/fsr/`, `tests/fsr.rs`), whose backend comes from `sp-fidelity-wgpu` 0.3.3

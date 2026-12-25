@@ -8,9 +8,12 @@
 //! Lit on the CPU, a fall at a time: the directional lights toward the eye (water lets light through forward) and the sky's share.
 //! What the land keeps of a light comes from the host ([`FallShade`]); other shadows do not reach the spray. Fogged like every
 //! translucent, from [`TranslucentFog`] (not the water's own fog: with the eye right at the waterline the spray takes the air's).
+//!
+//! Beside it, on its own: what legs do to the water they walk through ([`WadingPlugin`]).
 
 mod effects;
 mod settings;
+mod wading;
 
 #[cfg(test)]
 mod app_tests;
@@ -34,6 +37,7 @@ use sf_water_bevy::{WaterCamera, WaterMedium, WaterMediumSettings, WaterQuality,
 
 use effects::{CAPACITY, Kind, Look};
 pub use settings::*;
+pub use wading::*;
 
 /// Particles of each kind for a metre of lip and a second, at a churn of 1 and an amount of 1 (droplets, mist cards).
 const PER_M: [f64; 2] = [150.0, 2.0]; // tunables: const (units: what `water.fall.spray.amount` 1 means)

@@ -25,6 +25,8 @@ sf_anim.workspace = true
 sf_bake.workspace = true
 sf_coords.workspace = true
 sf_model = { path = "../sf_model", version = "0.1.0", optional = true }
+# The `sf.surface.texture` record kind (what a texture is made of; Bevy-free).
+sf_records.workspace = true
 sf_terrain = { workspace = true, optional = true }
 # `CRUSH_DEPTH_M` (tunables.md).
 sf_tunables.workspace = true

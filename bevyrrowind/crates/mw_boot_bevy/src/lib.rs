@@ -8,6 +8,7 @@ pub mod delight;
 pub mod first_start;
 pub mod hot_reload;
 pub mod mods;
+pub mod parts;
 pub mod prepare;
 pub mod setup_app;
 pub mod ui_frames;
