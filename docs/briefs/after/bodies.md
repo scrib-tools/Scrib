@@ -6,7 +6,7 @@
    Page with three ways and two questions: `docs/reviews/sheet-knockdown-2026-12-25.html`.
 3. Scene `level-brush-lab`, switch "People give way when touched": people walk, run and sprint into others, one goes through a crowd. Do it yourself too.
    Page with three ways and three questions: `docs/reviews/sheet-brush-2026-12-25.html`.
-All are on in their scene, off in the game. Nobody has seen any. No cost measured. CI never ran.
+All are on in their scene, off in the game. The owner chose from the pages; nobody has seen a scene. No cost measured. CI never ran.
 
 **Researched:** stumble partly (two sources), knockdown (three code sources; other hosts were blocked). brush (three code sources; talks and papers blocked). Specs: `superfargoth/docs/specs/{stumble,knockdown,brush}.md`.
 
@@ -20,6 +20,10 @@ All are on in their scene, off in the game. Nobody has seen any. No cost measure
   `knockdown` skips `ActionBody`). (2) Rolling away while down: combat's knockdown move needs a window for the roll. (3) The player is pushed a little when somebody runs
   into him: `sf_physics_bevy/src/brush.rs` `meet` has `pushed: false` for action bodies. (4) An angry word when run over: `Brushed` is there, nobody reads it for a word.
   1 and 2 with lane `combat`, 4 with `talk`.
+- Tests green: `mw_walkers_bevy` `catch::` (3) and `physics::` (24), `sf_physics_bevy` `stumble::`, `brush::`, `ragdoll::` (18), `mw_exterior_bevy` `level::tests::` and `level::kit` (11); clippy
+  of the first two, `sf_controller` and `mw_delirium_bevy`; game and sample compile. **The layer in the tests is made up:** no test and nobody has seen Delirium itself take these
+  steps, that needs the game's data (laptop). No cost measured, CI never ran.
+- `cargo test -p sf_physics_bevy` alone leaves its `controller` and `ragdoll` tests out (36 instead of 82): name `mw_walkers_bevy` beside it.
 
 ## `bodies-knockdown`
 - Rule `sf_ragdoll/src/rise.rs`: seconds down from the blow, different per person; the way up whose first pose lies most like the body.
