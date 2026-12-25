@@ -30,6 +30,8 @@
 //!     greetings), container inventories, script locals and globals. Actor keys that are not
 //!     placement ids (entity bits of spawned characters: `dialogue.rs` `actor_key`) are left out.
 //!   - `mw/put_in` ([`PutIn`]): what players put into containers, so a break never destroys it.
+//!   - `mw/talked` ([`talked`]): who has talked with the player, so that they do not greet them as a stranger again; in a
+//!     save from before the section everybody does once more.
 //!   - `mw/deaths` ([`Deaths`]): how many actors of each base record died, and the deaths no `OnDeath` read yet.
 //!     Bodies already dead in a save from before the section are not counted.
 //!   - `mw/ai_runs` (`MA2c3b`, [`AiRunsSave`]): what the AI script reads answer
@@ -130,6 +132,7 @@ mod quests;
 mod questions;
 #[cfg(test)]
 mod rest_tests;
+mod talked;
 mod waiting;
 pub use menu::{OpenSaveLoad, SAVELOAD};
 pub use pictures::PictureRead;
@@ -534,6 +537,7 @@ pub fn register(app: &mut App) {
         },
     ))
     .add_save_section(quests::section())
+    .add_save_section(talked::section())
     .add_save_section(sections::clock(
         |w| w.get_resource::<GameClock>().copied(),
         |w, v| {
@@ -2495,6 +2499,7 @@ mod tests {
         rpg.state.deaths.counts.insert(RecordId::new("rat_cave_fgrh"), 3);
         rpg.state.deaths.unseen.insert(ActorKey(0xF00 << 64 | 0xB));
         rpg.state.put_in.note(BARREL, RecordId::new("misc_com_bottle_01"));
+        assert!(rpg.state.talked.0.contains(&FARGOTH));
         let before = rpg.state.clone();
         let mut app = app(root.clone(), rpg);
         app.world().resource::<WorldOverlay>().0.write().unwrap().remove(TAKEN);

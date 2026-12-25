@@ -4,7 +4,7 @@
 //! - An animated body steps on its clips' `SoundGen` keys (the graph's `footstep` events, the payload is the record's event word),
 //!   a mover without an animator on a [`StrideTimer`].
 //! - `audio.step.enabled` (off): the ground (the surface under the body, `water` for feet in it), the loudness by speed, landings
-//!   (`land`) and swimming strokes. Off, a step is its footwear's sound at full volume, as before.
+//!   (`land`) and swimming strokes; a sneaking body is as quiet as `audio.step.sneak_volume` says. Off, a step is its footwear's sound at full volume, as before.
 
 use bevy_app::{App, Update};
 use bevy_ecs::prelude::*;
@@ -15,11 +15,11 @@ use bevy_transform::components::GlobalTransform;
 use bevy_audio::SpatialListener;
 use mw_audio::Footwear;
 use mw_boot_bevy::hot_reload::LiveRecords;
-use sf_action_bevy::ActionBody;
+use sf_action_bevy::{ActionBody, ActionCharacter};
 use sf_anim_bevy::AnimEvent;
 use sf_audio::{
-    Foot, STEP_ENABLED, STEP_LAND_FULL_MPS, STEP_LAND_MIN_MPS, STEP_LOUD_MPS, STEP_QUIET_MPS, STEP_QUIET_VOLUME, STEP_RANGE_M, StepParams, StepRows,
-    StrideTimer,
+    Foot, STEP_ENABLED, STEP_LAND_FULL_MPS, STEP_LAND_MIN_MPS, STEP_LOUD_MPS, STEP_QUIET_MPS, STEP_QUIET_VOLUME, STEP_RANGE_M, STEP_SNEAK_VOLUME, Step,
+    StepParams, StepRows, StrideTimer,
 };
 use sf_audio_bevy::{AudioBank, AudioCues, AudioSystems, PlaySound, PlaySoundScaled, SoundAt};
 use sf_character_bevy::ViewArms;
@@ -69,6 +69,7 @@ pub(super) fn add(app: &mut App, db: &RecordDb) {
     let _ = app.add_tunable(&STEP_LAND_MIN_MPS).bind_resource(|s: &mut StepAudio, v| s.params.land_min_mps = v);
     let _ = app.add_tunable(&STEP_LAND_FULL_MPS).bind_resource(|s: &mut StepAudio, v| s.params.land_full_mps = v);
     let _ = app.add_tunable(&STEP_RANGE_M).bind_resource(|s: &mut StepAudio, v| s.params.range_m = v);
+    let _ = app.add_tunable(&STEP_SNEAK_VOLUME).bind_resource(|s: &mut StepAudio, v| s.params.sneak_volume = v);
     app.add_systems(Update, (reload.run_if(resource_exists_and_changed::<LiveRecords>), add_footsteps).before(StepSystems))
         .add_systems(Update, (anim_footsteps, footsteps, landings).in_set(StepSystems).before(AudioSystems));
 }
@@ -120,6 +121,7 @@ pub(crate) struct Feet<'w, 's> {
     surfaces: Option<Res<'w, Surfaces>>,
     water: Option<Res<'w, InWater>>,
     listener: Query<'w, 's, &'static GlobalTransform, With<SpatialListener>>,
+    characters: Query<'w, 's, &'static ActionCharacter>,
     plain: MessageWriter<'w, PlaySound>,
     scaled: MessageWriter<'w, PlaySoundScaled>,
 }
@@ -130,12 +132,18 @@ impl Feet<'_, '_> {
         self.listener.iter().next().is_some_and(|ear| ear.translation().distance(at) <= self.audio.params.range_m)
     }
 
-    fn play(&mut self, body: Entity, loco: &Locomotion, event: &str, wears: Footwear, volume: f32) {
+    /// `mps`: how fast the body is, or fell.
+    fn play(&mut self, body: Entity, loco: &Locomotion, event: &str, wears: Footwear, (mps, volume): (f32, f32)) {
         let wears = Some(wears.word());
         if !self.audio.on {
-            for cue in self.audio.rows.cues(event, None, wears) {
+            for cue in self.audio.rows.cues(&Step { event, wears, ..Step::default() }) {
                 self.plain.write(PlaySound { cue: cue.clone(), at: SoundAt::Entity(body) });
             }
+            return;
+        }
+        let sneaks = self.characters.get(body).is_ok_and(|c| c.state.mode.mode == sf_action::Mode::Sneak);
+        let volume = if sneaks { volume * self.audio.params.sneak_volume } else { volume };
+        if volume <= 0.0 {
             return;
         }
         let ground = if self.water.as_ref().is_some_and(|w| w.0.contains(&body)) {
@@ -144,7 +152,7 @@ impl Feet<'_, '_> {
             loco.grounded.and_then(|g| self.surfaces.as_ref().map(|s| s.0.name(g.surface)))
         };
         debug!("audio: {body} {event} on {ground:?} in {wears:?}, {volume:.2} loud");
-        for cue in self.audio.rows.cues(event, ground, wears) {
+        for cue in self.audio.rows.cues(&Step { event, ground, wears, mps }) {
             self.scaled.write(PlaySoundScaled { play: PlaySound { cue: cue.clone(), at: SoundAt::Entity(body) }, volume });
         }
     }
@@ -173,8 +181,9 @@ pub(crate) fn anim_footsteps(
             _ => loco.grounded.is_some(),
         };
         if there && feet.heard(global.translation()) {
-            let volume = feet.audio.params.step(loco.motion.velocity.length());
-            feet.play(body, loco, foot, steps.footwear, volume);
+            let mps = loco.motion.velocity.length();
+            let volume = feet.audio.params.step(mps);
+            feet.play(body, loco, foot, steps.footwear, (mps, volume));
         }
     }
 }
@@ -199,7 +208,7 @@ pub(crate) fn footsteps(time: Res<Time>, mut movers: Query<(Entity, &Mover, &Glo
         if feet.heard(pos) {
             let event = if foot == Foot::Left { "left" } else { "right" };
             let volume = feet.audio.params.step(travel / dt);
-            feet.play(e, &mover.loco, event, steps.footwear, volume);
+            feet.play(e, &mover.loco, event, steps.footwear, (travel / dt, volume));
         }
     }
 }
@@ -222,7 +231,7 @@ pub(crate) fn landings(mut bodies: Query<(Entity, Option<&Mover>, Option<&Action
         }
         let fell = std::mem::take(&mut steps.fall_mps);
         if let Some(volume) = feet.audio.params.land(fell).filter(|_| on_foot && loco.grounded.is_some() && feet.heard(global.translation())) {
-            feet.play(e, loco, LAND, steps.footwear, volume);
+            feet.play(e, loco, LAND, steps.footwear, (fell, volume));
         }
     }
 }
