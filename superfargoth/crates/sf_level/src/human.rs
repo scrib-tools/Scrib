@@ -15,6 +15,9 @@ pub struct HumanPlace {
     /// Degrees about +y; at 0 the person faces +z.
     #[serde(default)]
     pub yaw: f32,
+    /// What it does, by the host's name. None: it stands as the model was made.
+    #[serde(default)]
+    pub does: Option<String>,
     /// Who it is: weights of the model's shapes by name. Empty: the model as it is.
     #[serde(default)]
     pub shape: Vec<(String, f32)>,
@@ -28,6 +31,8 @@ impl HumanPlace {
         let mut weights = self.shape.iter().chain(&self.face);
         if self.model.trim().is_empty() {
             Some("human: empty model".into())
+        } else if self.does.as_ref().is_some_and(|d| d.trim().is_empty()) {
+            Some(format!("human {:?}: does has no name", self.model))
         } else if !(self.at.is_finite() && self.yaw.is_finite()) {
             Some(format!("human {:?}: position or yaw not finite", self.model))
         } else {

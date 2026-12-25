@@ -14,6 +14,9 @@ on in the scene `level-human`. Nobody has seen it. The real model is not convert
 - **Moved by clips:** `HumanMover` (the skeleton's `RigMap`) beside the `Animator` and the bones of `spawn_rig`; `hang` puts a new figure on them in one frame.
   Without it, or when the skeleton does not fit (a warning), the person stands on joints of its own. Proof: `superfargoth/crates/sf_human_bevy/src/moving_tests.rs`.
 
+- **What a level's people do:** `does: "walk"` names a move of `bevyrrowind/base/human/moves.ron` (clips and skeleton from the bundled library, Git LFS), read off the
+  frame by `bevyrrowind/crates/mw_exterior_bevy/src/level/human_moves.rs`. On the spot: nothing applies the clip's way. Clips missing: a warning, they stand.
+
 Known limits: every person is built alone, no levels of detail.
 
 Spec: `superfargoth/docs/specs/parametric-human.md`.

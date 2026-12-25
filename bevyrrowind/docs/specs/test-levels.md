@@ -776,7 +776,8 @@ air are `records/heat.ron`, live in a dev build. Panel: on / off, camera, streng
 
 Scene `level-human` (`levels/human.ron` + `.kit.ron`): three people of the model `made-up` side by side, `character.human.enabled` on.
 `level/human.rs`, for any level with the word `humans`: a `Human` at each place. The kit's rows act on the first: `human.shape.<name>`,
-`human.face.<name>`; one more slider is one more row. Panel: shown or not, camera, leg length, weight, jaw, open mouth. Proof: `level/human_tests.rs`.
+`human.face.<name>`; one more slider is one more row. They walk on the spot: `level/human_moves.rs` reads
+`human/moves.ron` (Quaternius `Walk_Loop`, `Idle_Loop` on the pack's own skeleton, Git LFS, no install needed). Panel: shown or not, what they do, camera, leg length, weight, jaw, open mouth. Proof: `level/human_tests.rs`.
 
 ## Sun glare level (2026-12-25; awaiting owner, GLARE-1)
 

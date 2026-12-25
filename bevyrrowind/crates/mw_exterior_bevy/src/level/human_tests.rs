@@ -23,21 +23,28 @@ fn level() -> Level {
     crate::level::find(LEVEL).expect("the level loads").1
 }
 
-/// The framework's own files, as the game's VFS has them.
+/// The framework's own files and over them the game's.
 fn vfs() -> Arc<sf_vfs::Vfs> {
-    let base = mw_base::GAME.dir().unwrap().join("../../superfargoth/base");
-    Arc::new(sf_vfs::Vfs::builder().mount(sf_vfs::DirSource::scan("framework", base).unwrap()).build())
+    let game = mw_base::GAME.dir().unwrap();
+    let layer = |id: &str, dir| sf_vfs::DirSource::scan(id, dir).unwrap();
+    Arc::new(sf_vfs::Vfs::builder().mount(layer("framework", game.join("../../superfargoth/base"))).mount(layer("game", game.to_path_buf())).build())
+}
+
+fn show(on: bool) -> App {
+    show_with(on, vfs())
 }
 
 /// The scene's people and panel as `level::add` puts them in.
-fn show(on: bool) -> App {
+fn show_with(on: bool, vfs: Arc<sf_vfs::Vfs>) -> App {
     let (level, ws) = (level(), crate::level::worldspace(LEVEL));
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, AssetPlugin::default(), BigSpaceMinimalPlugins, TunablesPlugin))
         .init_asset::<Mesh>()
         .init_asset::<StandardMaterial>()
         .init_asset::<SkinnedMeshInverseBindposes>()
-        .add_plugins((GameHumanPlugin(vfs()), ScenekitPlugin))
+        .add_plugins((GameHumanPlugin(Arc::clone(&vfs)), ScenekitPlugin, sf_anim_bevy::SfAnimPlugin))
+        .insert_resource(SharedVfs(vfs))
+        .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(1.0 / 60.0)))
         .init_resource::<WorldspaceRegistry>();
     crate::level::kit::add(&mut app, Some(LEVEL));
     add(&mut app, &level, &ws);
@@ -170,4 +177,81 @@ fn a_level_without_the_word_has_none() {
     let mut app = App::new();
     add(&mut app, &crate::level::find("spell-range").expect("another level").1, &crate::level::worldspace("spell-range"));
     assert!(!app.world().contains_resource::<People>());
+}
+
+/// Each person's lowest drawn point over the ground, and where its left foot is along its way, in metres of the world.
+fn feet(world: &mut World) -> Vec<(f32, f32)> {
+    use bevy::mesh::skinning::SkinnedMesh;
+    let all: Vec<(Entity, bool)> = world.query::<(Entity, &HumanBody)>().iter(world).map(|(e, b)| (e, b.moved())).collect();
+    let mut out = Vec::new();
+    for (who, _) in all.into_iter().filter(|(_, moved)| *moved) {
+        let b = world.get::<HumanBody>(who).unwrap();
+        let model = Arc::clone(b.model().unwrap());
+        let person = sf_human_bevy::sf_human::evaluate(&model, b.shape().unwrap());
+        let skin = world.get::<SkinnedMesh>(b.meshes().next().unwrap()).unwrap();
+        let binds = world.resource::<Assets<SkinnedMeshInverseBindposes>>().get(&skin.inverse_bindposes).unwrap();
+        // From the person's feet, so that no cell of the world matters.
+        let from = world.get::<GlobalTransform>(who).unwrap().affine().inverse();
+        let scale = world.get::<Transform>(who).unwrap().scale.y;
+        let palette: Vec<Mat4> = skin.joints.iter().zip(binds.iter()).map(|(j, bind)| Mat4::from(from * world.get::<GlobalTransform>(*j).unwrap().affine()) * *bind).collect();
+        let drawn = |(p, s): (&[f32; 3], &sf_model::SkinVertex)| (0..4).map(|i| palette[usize::from(s.joints[i])].transform_point3(Vec3::from(*p)) * s.weights[i]).sum::<Vec3>() * scale;
+        let foot = model.groups.iter().find(|g| g.name == "left_leg").unwrap().vertices.iter().map(|&v| v as usize).min_by(|&a, &b| person.positions[a][1].total_cmp(&person.positions[b][1])).unwrap();
+        out.push((person.positions.iter().zip(&model.skin).map(|v| drawn(v).y).fold(f32::INFINITY, f32::min), drawn((&person.positions[foot], &model.skin[foot])).z));
+    }
+    out
+}
+
+/// The clips that ship (Git LFS), on the skeleton that ships with them: no install.
+#[test]
+fn all_walk_on_the_ground_and_the_panel_makes_them_stand() {
+    let mut app = show(true);
+    let count = level().humans.len();
+    let start = std::time::Instant::now();
+    while feet(app.world_mut()).len() < count {
+        assert!(start.elapsed().as_secs() < 120, "nobody walks: is bevyrrowind/assets/animation/quaternius a Git LFS pointer?");
+        app.update();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    println!("everyone walks after {:.1} s", start.elapsed().as_secs_f32());
+    // Over two strides: how high the lowest point is at its lowest and highest, and how far the foot goes.
+    let watch = |app: &mut App| {
+        let mut seen = vec![[f32::INFINITY, f32::NEG_INFINITY, f32::INFINITY, f32::NEG_INFINITY]; count];
+        for _ in 0..150 {
+            app.update();
+            for (s, (low, z)) in seen.iter_mut().zip(feet(app.world_mut())) {
+                *s = [s[0].min(low), s[1].max(low), s[2].min(z), s[3].max(z)];
+            }
+        }
+        println!("lowest point from..to, foot from..to: {seen:.3?}");
+        seen
+    };
+    for ([low, high, back, front], place) in watch(&mut app).into_iter().zip(level().humans) {
+        // The made-up foot is one stiff block, so its tip dips where a toe would bend; `body_000` makes that block longer.
+        let dip = if place.shape.iter().any(|(n, _)| n == "body_000") { 0.10 } else { 0.03 };
+        assert!(low > -dip && high < 0.02, "on the ground: {low}..{high}");
+        assert!(front - back > 0.3, "a stride: {back}..{front}");
+    }
+    let row = app.world().resource::<ActiveKit>().kit.rows().find(|r| r.id() == "does").cloned().expect("the row");
+    let names = app.world().resource::<moves::Moves>().names.clone();
+    press(app.world_mut(), row.id(), Some(KitValue::Index(names.iter().position(|n| n == "stand").unwrap()))).expect("it is bound");
+    watch(&mut app);
+    for [_, _, back, front] in watch(&mut app) {
+        assert!(front - back < 0.05, "it stands: {back}..{front}");
+    }
+}
+
+/// The file names a clip nobody has: the people stand there as they did, and the panel says why.
+#[test]
+fn without_their_clips_the_people_stand() {
+    let game = mw_base::GAME.dir().unwrap();
+    let text = mw_base::GAME.text("human/moves.ron").replace("Walk_Loop", "Zz_Loop");
+    let framework = sf_vfs::DirSource::scan("framework", game.join("../../superfargoth/base")).unwrap();
+    let mut app = show_with(true, Arc::new(sf_vfs::Vfs::builder().mount(framework).mount(sf_vfs::MemSource::new("a mod").with("human/moves.ron", text)).build()));
+    let count = level().humans.len();
+    until(&mut app, "not all are shown", |w| w.query::<&HumanBody>().iter(w).filter(|b| b.shape().is_some()).count() == count);
+    for _ in 0..200 {
+        app.update();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(feet(app.world_mut()).is_empty() && !app.world().contains_resource::<moves::Moves>());
 }
