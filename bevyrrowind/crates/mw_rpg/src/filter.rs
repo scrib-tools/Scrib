@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 
 use sf_records::{RecordDb, RecordId};
-use sf_rpg::rules::{FactPath, FactValue};
+use sf_rpg::rules::{FactPath, FactValue, Outside};
 use sf_rpg::{ActorKey, ConversationCtx, DialogueRules, PlayerId, TopicKind};
 use tes3::esp::{
     Class, DialogueInfo, Faction, Filter, FilterComparison, FilterFunction, FilterType,
@@ -127,6 +127,10 @@ pub trait MwView {
     /// implemented yet; the rules use a neutral 0 and record it.
     fn function(&self, ctx: &ConversationCtx, function: FilterFunction) -> Option<f32> {
         let _ = (ctx, function);
+        None
+    }
+    /// The weather, rain and night outside where the player stands (`world.weather`, ...); `None`: the host tells nothing.
+    fn outside(&self) -> Option<&Outside> {
         None
     }
     /// A `player.look.<field>` fact for `player` (DQ-43b: `sf_rpg::look::look_fact` over the
