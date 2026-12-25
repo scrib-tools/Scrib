@@ -47,8 +47,9 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   `foot_probes`).
 - **Arrivals** (door, trip, load, first spawn): `mw_player_bevy/src/lib.rs` `await_ground` holds the body until the collision is in, then puts it on
   the ground. Nothing below at all: the nearest ground in sight within 32 m (`near_ground`), else once back to where the player last stood
-  (`ArrivalSpot`), else any ground near (BG-33). Falls into the void come back through the same path (`guard_fall`).
-  Both guards run before the fade's cut (`add_ground_guards`), and the body stays held while a travel is still queued
+  (`ArrivalSpot`), else any ground near (BG-33). Falls into an interior's void come back through the same path (`guard_fall`), falls
+  below the kill height too (`return_fallen`; seen by the engine, `sf_physics_bevy/src/fallen.rs` `report_fallen`).
+  All of them run before the fade's cut (`add_ground_guards`), and the body stays held while a travel is still queued
   (`FadeTransition::travel_ahead`). Collision still loading is waited for up to 30 s before it counts as no ground.
 - **Player feel**: `bevyrrowind/crates/mw_player_bevy/src/feel.rs:15-33` (accel half-life 0.07 s, brake 0.05 s,
   turn 720/1080/480/540 deg/s walk/run/sprint/sneak, gravity 18). `avatar.rs:213-289` feeds the graph (parameters,
@@ -191,7 +192,7 @@ the camera follows the drawn body at frame rate and never feeds gameplay.
   (`bring_out`, `mw_player_bevy/src/npc_fighters.rs`). **NPC fighters** (C17a, `mw_player_bevy/src/npc_fighters.rs`): a
   world `NPC_` walker within `mw.combat.npc.promote_radius_m` of a drawn weapon becomes an action character on its own
   entity (`Mover` -> `ActionBody` + `walkers::ActionDriven`, its sheet's health, not hostile); its death sends
-  `mw_walkers_bevy::physics::Kill` (dead clip, limp ragdoll); left alone `demote_s` it sheds the action components and
+  `mw_walkers_bevy::physics::Kill` (dead clip, limp ragdoll), the body blocks nobody any more (`sf_physics_bevy/src/fallen.rs` `lie_down`); left alone `demote_s` it sheds the action components and
   the walkers rebuild it. One that follows or leads somebody walks on as a fighter until it has a fight (nav-and-ai.md, `AiWalks`).
   **Creature fighters** (C6f, `creature_fighters.rs`): a `CREA`/`LEVC` walker is promoted the same
   way on its rig's own sheet (template `combat/movesets/creature.ron` cut to its `Attack1-3`/`Hit1` clips, cooked from

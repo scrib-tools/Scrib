@@ -5542,6 +5542,7 @@ dependencies = [
  "sf_calendar",
  "sf_camera_bevy",
  "sf_character_bevy",
+ "sf_cloth",
  "sf_combat",
  "sf_console_bevy",
  "sf_controller",
@@ -5557,6 +5558,7 @@ dependencies = [
  "sf_groundcover",
  "sf_groundcover_bevy",
  "sf_interaction_bevy",
+ "sf_lamp_place_bevy",
  "sf_lod_bevy",
  "sf_map",
  "sf_physics_bevy",
@@ -5682,6 +5684,7 @@ dependencies = [
  "sf_effects_bevy",
  "sf_emitters",
  "sf_fx",
+ "sf_lamp_place_bevy",
  "sf_mods",
  "sf_physics_bevy",
  "sf_records",
@@ -5768,6 +5771,8 @@ dependencies = [
  "sf_camera_bevy",
  "sf_character",
  "sf_character_bevy",
+ "sf_cloth_bevy",
+ "sf_cloth_push_bevy",
  "sf_combat",
  "sf_combat_bevy",
  "sf_console_bevy",
@@ -5784,6 +5789,7 @@ dependencies = [
  "sf_groundcover",
  "sf_groundcover_bevy",
  "sf_interaction_bevy",
+ "sf_lamp_place_bevy",
  "sf_level",
  "sf_level_bevy",
  "sf_lod",
@@ -5854,16 +5860,20 @@ dependencies = [
  "bevy_mesh",
  "bevy_shader",
  "bevy_time",
+ "bevy_transform",
  "mw_base",
  "mw_boot_bevy",
  "mw_install",
  "mw_mods",
  "semver",
+ "sf_cloth_bevy",
+ "sf_cloth_world_bevy",
  "sf_combat",
  "sf_coords",
  "sf_fx_bevy",
  "sf_mods",
  "sf_records",
+ "sf_sky_bevy",
  "sf_tunables_bevy",
  "sf_world_bevy",
  "tempfile",
@@ -6012,6 +6022,7 @@ dependencies = [
  "sf_audio",
  "sf_base",
  "sf_calendar",
+ "sf_cloth",
  "sf_combat",
  "sf_console",
  "sf_crime",
@@ -8920,6 +8931,108 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_cloth"
+version = "0.1.0"
+dependencies = [
+ "futures-lite",
+ "glam 0.33.12",
+ "naga",
+ "serde",
+ "sf_records",
+ "sf_tunables",
+ "wgpu",
+]
+
+[[package]]
+name = "sf_cloth_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_app",
+ "bevy_asset",
+ "bevy_camera",
+ "bevy_color",
+ "bevy_ecs",
+ "bevy_image",
+ "bevy_light",
+ "bevy_log",
+ "bevy_material",
+ "bevy_math",
+ "bevy_mesh",
+ "bevy_pbr",
+ "bevy_reflect",
+ "bevy_render",
+ "bevy_shader",
+ "bevy_time",
+ "bevy_transform",
+ "naga",
+ "sf_cloth",
+ "sf_coords",
+ "sf_records",
+ "sf_tunables_bevy",
+ "sf_view_bevy",
+ "sf_wind_bevy",
+ "wesl",
+ "wgpu",
+ "workspace-hack",
+]
+
+[[package]]
+name = "sf_cloth_push_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_app",
+ "bevy_ecs",
+ "bevy_math",
+ "bevy_time",
+ "sf_action",
+ "sf_cloth_bevy",
+ "sf_combat",
+ "sf_combat_bevy",
+ "sf_controller",
+ "sf_controller_bevy",
+ "sf_coords",
+ "sf_physics",
+ "sf_physics_bevy",
+ "sf_records",
+ "sf_tunables_bevy",
+ "sf_wind_bevy",
+ "sf_world",
+ "workspace-hack",
+]
+
+[[package]]
+name = "sf_cloth_world_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_app",
+ "bevy_asset",
+ "bevy_camera",
+ "bevy_ecs",
+ "bevy_log",
+ "bevy_math",
+ "bevy_mesh",
+ "bevy_pbr",
+ "bevy_reflect",
+ "bevy_tasks",
+ "bevy_transform",
+ "sf_bake",
+ "sf_cloth_bevy",
+ "sf_coords",
+ "sf_model",
+ "sf_model_bevy",
+ "sf_records",
+ "sf_tunables_bevy",
+ "sf_vfs",
+ "sf_world",
+ "sf_world_bevy",
+ "tempfile",
+ "workspace-hack",
+]
+
+[[package]]
 name = "sf_combat"
 version = "0.1.0"
 dependencies = [
@@ -9132,6 +9245,9 @@ dependencies = [
  "sf_save_bevy",
  "sf_tunables",
  "sf_tunables_bevy",
+ "sf_ui",
+ "sf_ui_bevy",
+ "sf_ui_screens",
  "tempfile",
  "workspace-hack",
 ]
@@ -9476,6 +9592,30 @@ dependencies = [
  "sf_tunables_bevy",
  "sf_ui_inventory",
  "sf_ui_screens",
+ "workspace-hack",
+]
+
+[[package]]
+name = "sf_lamp_place_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_camera",
+ "bevy_ecs",
+ "bevy_light",
+ "bevy_math",
+ "bevy_time",
+ "bevy_transform",
+ "glam 0.33.12",
+ "sf_controller",
+ "sf_coords",
+ "sf_records",
+ "sf_sky",
+ "sf_sky_bevy",
+ "sf_tunables",
+ "sf_tunables_bevy",
+ "sf_world",
+ "sf_world_bevy",
  "workspace-hack",
 ]
 
@@ -11115,6 +11255,7 @@ dependencies = [
  "bevy_render",
  "bevy_shader",
  "bevy_time",
+ "bevy_transform",
  "sf_coords",
  "sf_wind",
  "workspace-hack",
