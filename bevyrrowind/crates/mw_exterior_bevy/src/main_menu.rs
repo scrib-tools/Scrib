@@ -1116,7 +1116,7 @@ pub(crate) mod tests {
             let version = rect(&app, app.world().get::<MainMenuParts>(root).expect("drawn").version());
             assert_eq!(version, Rect::new(1320.0, 950.0, 1600.0, 1000.0), "{from}");
             // A button of the quiet look has a gradient at rest that draws nothing.
-            let drawn = |g: &&BackgroundGradient| !g.0.iter().all(|g| matches!(g, bevy::ui::Gradient::Linear(line) if line.stops.iter().all(|s| s.color.alpha() == 0.0)));
+            let drawn = |g: &&BackgroundGradient| !g.0.iter().all(|g| matches!(g, Gradient::Linear(line) if line.stops.iter().all(|s| s.color.alpha() == 0.0)));
             assert_eq!(app.world_mut().query::<&BackgroundGradient>().iter(app.world()).filter(drawn).count(), 0, "{from}");
         }
     }
