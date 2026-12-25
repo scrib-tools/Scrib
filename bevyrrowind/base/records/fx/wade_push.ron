@@ -1,0 +1,22 @@
+// Water thrown ahead of a leg that is pushed through it: a low fan of drops the way the leg goes. As it is here
+// for a foot of 1.2 m/s, up to 2.5 times as large (`wade` in `water_fx.ron`).
+// (`sf.fx.effect`; every word is explained in spark_burst.ron.) Every value is a Guess until the owner looked.
+[
+  define(kind: "sf.fx.effect", id: "wade_push", value: (
+    max_distance_m: 25.0,
+    emitters: [
+      (
+        spawn: Burst(14),
+        shape: Cone(radius: 0.07, angle_deg: 32.0),
+        speed: (0.5, 1.3),
+        life_s: (0.2, 0.5),
+        gravity: 1.0,
+        drag: 0.4,
+        size_m: [(0.0, 0.008), (0.7, 0.007), (1.0, 0.0)],
+        color: [(0.0, (0.9, 0.93, 0.95, 0.85)), (1.0, (0.9, 0.93, 0.95, 0.4))],
+        facing: Velocity, stretch_s: 0.015,
+        capacity: 32,
+      ),
+    ],
+  )),
+]
