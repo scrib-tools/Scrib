@@ -2,12 +2,14 @@
 # Lengths in m, speeds in m/s, hours of the world's day (an hour is two minutes here). One more kind: one more [[kind]].
 format = 1
 
-# Large, slow, in a herd; keeps away from people and hunters.
+# Large, slow, in a herd; runs from hunters, but stands up to people: it warns whoever comes near, and charges if they stay.
 [[kind]]
 name = "meadow ox"
 mind = "grazer"
 tags = ["large"]
-fears = ["person", "hunter"]
+fears = ["hunter"]
+guards = ["person"]
+guard_m = 9.0
 herd = [4, 9]
 awake = [5.0, 22.0]
 walk_mps = 1.1
@@ -19,6 +21,8 @@ leash_m = 60.0
 spread_m = 6.0
 thirst_h = 1.0
 climb_deg = 30.0
+health = 60.0
+bite = { damage = 12.0, reach_m = 1.9, every_s = 2.0, flees_below = 0.4 }
 look = { height_m = 1.5, length_m = 2.2, color = [0.42, 0.27, 0.16] }
 
 # Small and quick; what the hunter is after.
@@ -38,9 +42,10 @@ leash_m = 60.0
 spread_m = 4.0
 thirst_h = 0.8
 climb_deg = 40.0
+health = 8.0
 look = { height_m = 0.55, length_m = 0.8, color = [0.72, 0.6, 0.38] }
 
-# Alone; goes after the small ones and gives up far from home. Leaves people alone.
+# Alone; catches the small ones, eats, and rests from hunting for some hours. Leaves people alone until they strike it.
 [[kind]]
 name = "ash stalker"
 mind = "hunter"
@@ -49,7 +54,7 @@ hunts = ["small"]
 herd = [1, 2]
 awake = [6.0, 23.0]
 walk_mps = 1.6
-run_mps = 7.5
+run_mps = 10.5
 notice_m = 30.0
 safe_m = 50.0
 roam_m = 35.0
@@ -57,6 +62,9 @@ leash_m = 55.0
 spread_m = 2.0
 thirst_h = 3.0
 climb_deg = 40.0
+health = 30.0
+hunger_h = 3.0
+bite = { damage = 8.0, reach_m = 1.6, every_s = 1.0, flees_below = 0.4 }
 look = { height_m = 0.95, length_m = 1.7, color = [0.2, 0.2, 0.24] }
 
 [[herd]]
