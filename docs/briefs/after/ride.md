@@ -27,7 +27,8 @@ The look, the camera on a mount, the real keys (the test writes the rider's stic
 7. `level-hosts-home` (`direction.md` 17:50): the host `mw_exterior_bevy/src/level/ride.rs` needs of `mw_*` only `PlayerBody` (`mw_game_core`) and `FocusBodies` (`mw_player_bevy`), and `super::file_text`.
 
 One more mount in the scene: a `[[stands]]` in `bevyrrowind/base/levels/ride.mounts.toml`. One more kind: a `[[mount]]`, a def in `records/mounts.ron`, a name `object-mount-<kind>`.
-`cargo hakari` and `cargo deny` did not run; `sf_mount` now depends on `sf_base`.
+`cargo hakari` and `cargo deny` did not run; `sf_mount_bevy` now also depends on `sf_nav`, `sf_nav_bevy`, `sf_controller_bevy`, `sf_ids`.
+Tests 2026-12-25: all of the mount crates, controls and interaction; all of player and rpg before the last merges; of the level tests all pass but `level::human` (`all_walk_on_the_ground...`), which needs the Git LFS clips the cloud lacks.
 
 ## Lines for others
 - ROADMAP: `ride-seat` and `ride-steer` `[~]`: scene built, awaiting the owner.
