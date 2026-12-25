@@ -78,6 +78,11 @@
     align-items: center;
 }
 
+/* The keyboard on the screen: ten letters in a row. */
+.sf-type-key.letter {
+    min-width: 2.2rem;
+}
+
 /* Popups over other parts stay readable: opaque (`MW_DialogNoTransp`) or panel black. */
 .sf-question,
 .sf-dialogue-submenu-panel,
