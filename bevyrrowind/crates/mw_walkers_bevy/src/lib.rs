@@ -8,15 +8,15 @@
 //! actor's routine and walks it back to its post (`AI8i`). `noise_emitters`: the player's footsteps and landings
 //! as noise NPCs hear (`AI8c2`). `visibility`: the player's sneak stance and stealth stats as NPC
 //! sight reads them (`MA18`). `directives`: record AI packages onto each new actor's directive stack (`MA2d1`);
-//! `directive_drive`: the stack's serving directive drives the routine (`MA2d2`: `StayNear`, `GoTo`).
+//! `directive_drive`: what Morrowind fills in for the engine's drive of the serving directive (`sf_people_bevy::directive_drive`, `MA2d2`).
 //! `script_ai`: `MWScript` AI pushes onto the stacks and the reads' [`crate::script_ai::AiRuns`] (`MA2c2`).
 //! `script_fights`: `StartCombat` and `StopCombat` as hostilities.
-//! `activity`: an NPC runs an `sf.interact.activity` record under a `Custom` directive (ACT2).
-//! `doing`: a schedule's `Do` window starts activities (LF-3).
+//! `sf_people_bevy::activity`: an NPC runs an `sf.interact.activity` record under a `Custom` directive (ACT2).
+//! `sf_people_bevy::doing`: a schedule's `Do` window starts activities (LF-3); `doing`: what the records say about who asks.
 //! `schedule_edges`: schedule window edges under Morrowind's stack rules, and the seed's window (`AI11e`).
 //! `ambient`: free time, the shelter seam over the worldspace graph and the ambient edges (`AI27d2a`).
 //! `head_track`: NPCs turn their heads to the player, `OpenMW`'s head tracking (`AN8b`).
-//! `in_view`: the tier allocator's `AiInView` from each player's `AiViewer` frustum (`MA20a`).
+//! `sf_people_bevy::in_view`: the tier allocator's `AiInView` from each player's `AiViewer` frustum (`MA20a`).
 //! `greeting`: NPCs greet the player, `OpenMW`'s greeting machine from `mw_ai` acted on (`MA4c2`).
 //! `logical`: the tier-0 envs (`AI10c2`): routes over the worldspace graph, views and navmesh snap for promotion.
 //! `poses`: an actor's moved body keeps its pose across its cell's unload, through the placement overlay (`AI10c3a`);
@@ -24,15 +24,13 @@
 //! `bodiless`: a bodiless tier-0 actor's overlay entry follows its logical position (`AI10c3c2a`).
 //! `post`: where somebody who keeps a post belongs, and when it turns back to it.
 //! `mannerism`: the everyday gestures of NPCs that stand about (L1).
-//! `body_lost`: what an actor was at ends when a fight, a death or a knockdown takes its body.
-//! `npc_hold` + `held_host`: NPC held props over the one link (`IN9a`); `errand`: fetch, carry, place or give one (`AI31`).
+//! `sf_people_bevy::body_lost`: what an actor was at ends when a fight, a death or a knockdown takes its body.
+//! `sf_people_bevy::npc_hold` + `held_host`: NPC held props over the one link (`IN9a`); `sf_people_bevy::errand`: fetch, carry, place or give one (`AI31`).
 
-pub mod activity;
 mod actor_index;
 pub mod actor_states;
 pub mod ambient;
 pub mod bodiless;
-mod body_lost;
 pub mod concerns;
 pub mod crossing;
 pub mod deaths;
@@ -41,20 +39,13 @@ pub mod directives;
 pub mod doing;
 pub mod door_openers;
 pub mod door_pass;
-pub mod errand;
 pub mod fight_sight;
 pub mod flee_rating;
-mod follow;
 pub mod follow_doors;
 pub mod follow_ends;
-mod footing;
 pub mod greeting;
-pub mod held_host;
 pub mod hidden;
-pub mod lead_in;
-pub mod npc_hold;
 pub mod head_track;
-pub mod in_view;
 pub mod item_surfaces;
 pub mod labels;
 pub mod lamp_round;
@@ -62,7 +53,6 @@ pub mod link_cross;
 pub mod light_inputs;
 pub mod logical;
 pub mod mannerism;
-mod mesh_memo;
 pub mod moves;
 pub mod nav;
 pub mod nav_tiles;
@@ -82,9 +72,6 @@ pub mod script_fights;
 pub mod search;
 pub mod send_to;
 pub mod sight;
-pub mod slot_use;
-pub mod stand_in;
-mod standing;
 pub mod use_verb;
 pub mod visibility;
 pub mod walkers;

@@ -18,7 +18,7 @@ use sf_controller::{GroundHit, ProbeQuery, wrap_angle};
 use sf_controller_bevy::{ControllerSettings, GroundProbe, LocomotionIntent, MoveIntent, Mover, MoverParams, SfControllerPlugin, SurfaceId};
 use sf_coords::WorldPos;
 
-use crate::held_host::joint_world;
+use sf_people_bevy::held_host::joint_world;
 use crate::walkers::held_real_tests::{SKELETON, current_body};
 use crate::walkers::{add_foot_tunables, add_join_tunables, add_turn_tunables, anim_params};
 
