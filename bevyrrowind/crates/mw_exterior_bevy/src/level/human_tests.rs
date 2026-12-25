@@ -162,7 +162,34 @@ fn the_scene_turns_it_on_and_every_row_is_bound_and_the_game_has_it_off() {
     let catalog = mw_devtools_bevy::perf::tunables::catalog_store().expect("the catalog");
     let actions = app.world().resource::<KitActions>();
     kit.check_bindings(|t| catalog.id(t).is_some(), |a| actions.has(a)).expect("every row is bound");
-    assert_eq!(kit.checks.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["HUM-1"]);
+    assert_eq!(kit.checks.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["HUM-2", "HUM-1"]);
+}
+
+/// HUM-2: each switch puts its garment on the first person or takes it off, and all three wear what the file says without a complaint.
+#[test]
+fn every_switch_of_the_clothes_reaches_the_figure() {
+    let mut app = show(true);
+    until(&mut app, "nobody is shown", |w| first(w).shape().is_some());
+    let kit = app.world().resource::<ActiveKit>().kit.clone();
+    let wardrobe = Arc::clone(app.world().resource::<sf_human_bevy::HumanLibrary>().wardrobe());
+    for worn in level().humans.iter().flat_map(|h| &h.worn) {
+        assert!(wardrobe.garments.iter().any(|g| g.name == *worn), "{worn}");
+    }
+    let mut switches = 0;
+    for row in kit.rows() {
+        let Ok(Bind::Action(action)) = row.bind() else { continue };
+        let Some(name) = action.strip_prefix(WEAR) else { continue };
+        switches += 1;
+        assert!(wardrobe.garments.iter().any(|g| g.name == name), "{name}");
+        let Some(KitValue::Bool(before)) = current(app.world(), row) else { panic!("{name}: the panel shows it") };
+        assert_eq!(before, level().humans[0].worn.iter().any(|w| w == name));
+        let meshes = first(app.world_mut()).meshes().count();
+        press(app.world_mut(), row.id(), None).expect("it is bound");
+        assert_eq!(current(app.world(), row), Some(KitValue::Bool(!before)));
+        let now = if before { meshes - 1 } else { meshes + 1 };
+        until(&mut app, action, |w| first(w).meshes().count() == now);
+    }
+    assert_eq!(switches, 5);
 }
 
 #[test]
