@@ -113,7 +113,7 @@ pub struct TypeScreenParts {
     seen: Option<Typist>,
 }
 
-/// The least width of a letter's key.
+/// The width of a letter's key, and the least of a verb's.
 const KEY_WIDTH: f32 = 44.0; // tunables: const (UI layout)
 
 /// A field asks for letters → the screen over it. No record or no letters: the field is activated, as without a keyboard.
@@ -160,9 +160,9 @@ pub(crate) fn spawn_type_screen(mut commands: Commands, colors: Res<ScreenColors
         let text = c.spawn((label("sf-type-text", "", &colors), ChildOf(window))).id();
         let mut keys = Vec::new();
         for (row, len) in screen.typist.shape().into_iter().enumerate() {
-            // Only the words may need a second line; a row of letters as wide as the window would break by a rounding.
-            let words = screen.typist.verb(TypeSpot { row, at: 0 }).is_some();
-            let flex_wrap = if words { FlexWrap::Wrap } else { FlexWrap::NoWrap };
+            // Only the words may need a second line.
+            let verbs = screen.typist.verb(TypeSpot { row, at: 0 }).is_some();
+            let flex_wrap = if verbs { FlexWrap::Wrap } else { FlexWrap::NoWrap };
             let line = Node { column_gap: text_px(GAP[0]), justify_content: JustifyContent::Center, flex_wrap, ..Node::default() };
             let line = c.spawn((part("sf-type-row"), line, ChildOf(window))).id();
             for at in 0..len {
@@ -177,7 +177,8 @@ pub(crate) fn spawn_type_screen(mut commands: Commands, colors: Res<ScreenColors
                 };
                 let (key, _) = spawn_framed_button(c, Some(line), "sf-type-key", words, &colors);
                 c.entity(key).insert(TypeKeyAt(spot)).entry::<Node>().and_modify(|mut node| {
-                    node.min_width = text_px(KEY_WIDTH);
+                    // A letter's key is as wide as every other, and the row as wide as its keys: a least width is not counted in it.
+                    if verbs { node.min_width = text_px(KEY_WIDTH) } else { node.width = text_px(KEY_WIDTH) }
                     node.justify_content = JustifyContent::Center;
                 });
                 keys.push((spot, key));
