@@ -68,6 +68,14 @@ fn a_surface_is_an_open_word_of_what_can_be_touched() {
 }
 
 #[test]
+fn tags_are_open_words_and_none_is_empty() {
+    let with = |words: &str| Level::parse(&SAMPLE.replace("material: Orange", &format!("material: Orange{words}")));
+    assert_eq!(with(", tags: [\"zorp.stuff\", \"goo\"]").unwrap().objects[1].tags, ["zorp.stuff", "goo"]);
+    assert!(with("").unwrap().objects[1].tags.is_empty());
+    assert!(matches!(with(", tags: [\" \"]"), Err(LevelError::Invalid { problems, .. }) if problems.len() == 1));
+}
+
+#[test]
 fn normals_follow_the_winding() {
     for shape in shapes() {
         let mesh = shape.mesh();

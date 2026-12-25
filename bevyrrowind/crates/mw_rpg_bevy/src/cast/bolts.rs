@@ -19,6 +19,7 @@
 //!   dodges). The caster is reached too, `magic.bolt.burst_hits_caster`: combat-delivery.md "Friendly fire"; `OpenMW`, as
 //!   Morrowind, spares them. A bolt that runs out in the air or is cleared bursts nowhere (`OpenMW` `mwworld/projectilemanager.cpp`
 //!   `cleanupMagicBolt`: only a hit or water sets one off).
+//! - **The world** ([`super::world`]): what a bolt strikes, body or not, is told what arrives there.
 //! - **Clear** ([`clear_on_travel`]): a door, a trip or a load (all arrive as `TravelArrived`, also in the same worldspace) and
 //!   another active worldspace end every flight.
 //!
@@ -46,7 +47,8 @@ use sf_controller::forward;
 use sf_controller_bevy::Mover;
 use sf_coords::WorldPos;
 use sf_effects_bevy::sf_effects::{Delivery, EffectList};
-use sf_effects_bevy::{EffectCommand, SourceTableRes};
+use sf_effects_bevy::{EffectCommand, EffectTableRes, SourceTableRes};
+use sf_reactions_bevy::Stimulus;
 use sf_records::{RecordDb, RecordId};
 use sf_stats_bevy::Stats;
 use sf_stats_bevy::sf_stats::StatOwner;
@@ -58,6 +60,8 @@ use sf_world_bevy::{ActiveWorldspace, TravelArrived};
 use crate::effects::{MwEffectGmstRes, MwEffectsRes};
 use crate::stats::MwStats;
 use crate::worn::Enchantments;
+
+use super::world::strike;
 
 /// The `sf.combat.projectile` record a bolt flies as when its first effect has none of its own (`base/records/projectiles.ron`):
 /// the one name the code asks for, so the file must keep it.
@@ -158,7 +162,7 @@ fn spec<'a>(db: &'a RecordDb, effect: &str) -> Option<&'a ProjectileSpec> {
 
 /// Whose stats an entity in the world stands for: the player's body has none of its own, and a fighter's may be on its
 /// dressed character (its [`CombatSheet`] names them).
-fn owner_of(stats: Option<&Stats>, sheet: Option<&CombatSheet>, player: bool) -> Option<StatOwner> {
+pub(super) fn owner_of(stats: Option<&Stats>, sheet: Option<&CombatSheet>, player: bool) -> Option<StatOwner> {
     if player { Some(StatOwner::Player(HOST_KEY)) } else { stats.map(|s| s.owner).or_else(|| sheet.map(|s| s.owner)) }
 }
 
@@ -280,7 +284,7 @@ fn offer_targets(
 }
 
 /// How far the farthest reaching entry of `d` goes, m; 0 without an area.
-fn burst_radius(d: &Delivery) -> f32 {
+pub(super) fn burst_radius(d: &Delivery) -> f32 {
     d.entries.iter().map(|e| e.area).fold(0.0, f32::max)
 }
 
@@ -298,7 +302,9 @@ pub(super) fn land(
     mut ended: MessageReader<ProjectileEnded>,
     mut bolts: ResMut<BoltsInFlight>,
     who: Query<(Option<&Stats>, Option<&CombatSheet>, Has<PlayerBody>)>,
+    defs: Option<Res<EffectTableRes>>,
     mut commands: MessageWriter<EffectCommand>,
+    mut world: MessageWriter<Stimulus>,
 ) {
     for end in ended.read() {
         // Not a spell's: whoever launched it answers for it.
@@ -313,6 +319,9 @@ pub(super) fn land(
             .filter(|(o, _)| settings.burst_hits_caster || *o != d.caster)
             .collect();
         info!("cast: {} ends: {:?}, lands on {target:?}, its area on {} more", d.source.record, end.ended.end, around.len());
+        if matches!(end.ended.end, End::Character(_) | End::World) {
+            world.write_batch(defs.as_ref().and_then(|defs| strike(&defs.0, &d, end.ended.at)));
+        }
         if let Some(target) = target {
             commands.write(EffectCommand::new(target, vec![d.inflict()]));
         }

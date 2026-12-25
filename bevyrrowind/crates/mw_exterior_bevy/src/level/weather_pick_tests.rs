@@ -94,6 +94,18 @@ fn it_rains_from_drizzle_to_storm_and_the_switch_reaches_the_effects() {
     assert_eq!(run(&mut app).iter().filter(|r| matches!(r, FxRequest::Stop(_))).count(), 5);
 }
 
+/// CB-REACTS: what the panel lets fall is rain to what reacts, and stops with it.
+#[test]
+fn the_picked_rain_reaches_what_reacts() {
+    let mut app = stand();
+    crate::reacts::add(&mut app);
+    let rain = |app: &App| app.world().resource::<sf_reactions_bevy::Rain>().0;
+    pick_weather(&mut app, "Rain");
+    assert!(rain(&app) > 0.0);
+    pick_weather(&mut app, "Clear");
+    assert!(rain(&app) <= 0.0);
+}
+
 /// The water shows in the pool and drowns nothing that burns; the roof stands over dry ground beside it.
 #[test]
 fn the_levels_water_stays_below_its_floor() {
