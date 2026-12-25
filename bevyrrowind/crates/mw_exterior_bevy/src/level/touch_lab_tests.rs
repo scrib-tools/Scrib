@@ -48,6 +48,8 @@ const FILLED: &str = "p_restore_health_b";
 const COOKED: &str = "p_restore_health_s";
 /// The sounds `touch.ron` names.
 const SOUNDS: [&str; 5] = ["Item Armor Heavy Down", "Item Misc Up", "Drink", "Item Potion Down", "Item Apparatus Down"];
+/// The cues `touch.ron` defines itself.
+const CUES: [&str; 4] = ["ring_bell", "pour_water", "cook_pot", "lever_pulled"];
 
 #[derive(Resource, Default)]
 struct Heard(Vec<RecordId>);
@@ -124,7 +126,7 @@ fn built(saved: WorldOverlay, db: Arc<RecordDb>) -> App {
     assert!(issues.is_empty(), "{issues:?}");
     app.insert_resource(UiLocalizer(localizer));
     let mut cues = AudioCues::default();
-    for sound in SOUNDS {
+    for sound in SOUNDS.into_iter().chain(CUES) {
         let group = cues.0.default_group.clone();
         cues.0.insert(RecordId::new(sound), group);
     }
@@ -232,7 +234,7 @@ fn the_bell_rings_and_is_not_offered_until_it_is_still() {
     face(&mut app, "bell");
     assert_eq!(prompt(&app), offers("Ring", "Bell", None));
     tap(&mut app, false);
-    assert_eq!(noticed(&mut app), notice("The bell rings out.", Some("Item Armor Heavy Down")));
+    assert_eq!(noticed(&mut app), notice("The bell rings out.", Some("ring_bell")));
     assert_eq!(app.world().resource::<Uses>().0, [RecordId::new("touch/bell_ring")]);
     assert_eq!(prompt(&app), None, "it still rings");
     tap(&mut app, false);
@@ -263,12 +265,12 @@ fn the_crate_the_basin_and_the_cookpot_trade() {
     face(&mut app, "basin");
     tap(&mut app, true);
     assert_eq!(bag(&app), [0, 1, 1, 1, 0], "the bottle is filled");
-    assert_eq!(noticed(&mut app), notice("You fill the bottle.", Some("Item Potion Down")));
+    assert_eq!(noticed(&mut app), notice("You fill the bottle.", Some("pour_water")));
 
     face(&mut app, "cookpot");
     tap(&mut app, false);
     assert_eq!(bag(&app), [0, 0, 0, 1, 1]);
-    assert_eq!(noticed(&mut app), notice("The brew thickens into a potion.", Some("Item Apparatus Down")));
+    assert_eq!(noticed(&mut app), notice("The brew thickens into a potion.", Some("cook_pot")));
 }
 
 #[test]
