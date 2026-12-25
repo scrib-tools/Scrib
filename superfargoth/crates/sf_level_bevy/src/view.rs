@@ -26,7 +26,7 @@ mod tests {
 
     /// The view a camera has in a made-up level whose file says `field`.
     fn starts_in(field: &str) -> (App, Entity) {
-        let text = format!("(name: \"zz\", cameras: [(name: \"c\", eye: (0.0, 2.0, 5.0), target: (0.0, 0.0, 0.0))], {field})");
+        let text = format!("(name: \"zz\", cameras: [(name: \"c\", eye: (0.0, 2.0, 5.0), target: (0.0, 0.0, 0.0))], objects: [(shape: Ground(size: (10.0, 10.0)))], {field})");
         let mut app = App::new();
         add(&mut app, &Level::parse(&text).expect("the level parses"));
         let camera = app.world_mut().spawn(PlayerCamera::new(Entity::PLACEHOLDER)).id();
