@@ -682,6 +682,8 @@ chargen-back = Back
 chargen-next = Next
 chargen-ok = OK
 chargen-cancel = Cancel
+# Over a question that helps to find a class: which one it is, and how many there are.
+chargen-question-of = { $at } of { $count }
 chargen-found = Your answers come to:
 # What the answers came to is not in the player's data ($pick: its id).
 chargen-found-gone = Your answers come to { $pick }, which this game does not have. Choose another way.

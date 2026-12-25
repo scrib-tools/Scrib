@@ -215,6 +215,78 @@ fn figures(app: &mut App) -> Vec<(Option<String>, Option<String>)> {
     looks.collect()
 }
 
+/// `n` frames of a sixtieth of a second.
+fn frames(app: &mut App, n: usize) {
+    for _ in 0..n {
+        app.update();
+    }
+}
+
+/// How many bodies the figures were asked for since the last call.
+#[derive(Resource, Default)]
+struct Asked(usize);
+
+fn asked(app: &mut App) -> usize {
+    std::mem::take(&mut app.world_mut().resource_mut::<Asked>().0)
+}
+
+/// New Game's screen over seven faces, its first body there.
+fn seven_faces() -> (App, Entity) {
+    let more = ["a", "b", "c", "d", "e"].map(|n| part(&format!("mod_face_{n}"), "Hill Folk", BodypartId::Head, BodypartFlags::empty()));
+    let (mut app, _) = app(&more);
+    app.insert_resource(names(db(&more))).init_resource::<Asked>();
+    app.add_systems(Last, |q: Query<(), (With<crate::chargen_figure::ChargenFigure>, Changed<Character>)>, mut asked: ResMut<Asked>| asked.0 += q.iter().count());
+    let screen = open_screen(&mut app, true);
+    app.update();
+    assert_eq!((asked(&mut app), figures(&mut app)), (1, vec![both("hill_face_long", "hill_hair_short")]), "the first at once");
+    (app, screen)
+}
+
+/// Five faces passed as a held key does: one body, the last one's, once it stands.
+#[test]
+fn chargen_faces_passed_by_a_held_key_get_no_body_and_the_last_one_does() {
+    let (mut app, screen) = seven_faces();
+    for face in 2..7 {
+        pick(&mut app, screen, "head", face);
+        frames(&mut app, 4);
+    }
+    assert_eq!((asked(&mut app), figures(&mut app)), (0, vec![both("hill_face_long", "hill_hair_short")]), "the one before stays meanwhile");
+    frames(&mut app, 6);
+    assert_eq!((asked(&mut app), figures(&mut app)), (1, vec![both("mod_face_e", "hill_hair_short")]));
+    frames(&mut app, 50);
+    assert_eq!(asked(&mut app), 0, "nothing more while nothing changes");
+    // Away and back again before it was built: it is there already.
+    pick(&mut app, screen, "head", 3);
+    pick(&mut app, screen, "head", 6);
+    frames(&mut app, 50);
+    assert_eq!(asked(&mut app), 0);
+}
+
+/// `ui.chargen.body_rest_s` from the store: none is a body for each one passed, a long one waits longer.
+#[test]
+fn chargen_the_rest_before_a_body_is_a_tunable() {
+    use sf_tunables_bevy::{SetBy, Tunables, TunablesPlugin, Value};
+    let (mut app, screen) = seven_faces();
+    app.add_plugins(TunablesPlugin);
+    let set = |app: &mut App, to| {
+        let mut tunables = app.world_mut().resource_mut::<Tunables>();
+        let id = tunables.id("ui.chargen.body_rest_s").unwrap();
+        tunables.set_noted(id, Value::Float(to), SetBy::Console, None).unwrap();
+        app.update();
+    };
+    set(&mut app, 0.0);
+    for face in 2..7 {
+        pick(&mut app, screen, "head", face);
+    }
+    assert_eq!(asked(&mut app), 5);
+    set(&mut app, 1.0);
+    pick(&mut app, screen, "head", 0);
+    frames(&mut app, 45);
+    assert_eq!(asked(&mut app), 0);
+    frames(&mut app, 20);
+    assert_eq!((asked(&mut app), figures(&mut app)), (1, vec![both("hill_face_long", "hill_hair_short")]));
+}
+
 /// New Game's screen, with no player's body anywhere: its figure has the picks, follows them, and goes with the screen,
 /// confirmed or left.
 #[test]
@@ -229,10 +301,10 @@ fn the_figure_has_the_picks_and_goes_with_the_screen() {
     assert!(app.world().get::<ChargenScreen>(screen).unwrap().model.figure, "the column is there");
     assert_eq!(figures(&mut app), [both("hill_face_long", "hill_hair_short")]);
     pick(&mut app, screen, "head", 1);
-    app.update();
+    frames(&mut app, 12);
     assert_eq!(figures(&mut app), [both("hill_face_round", "hill_hair_short")]);
     pick(&mut app, screen, "sex", 0);
-    app.update();
+    frames(&mut app, 12);
     assert_eq!(figures(&mut app), [both("hill_face_kind", "hill_hair_braid")]);
     let figure = app.world_mut().query_filtered::<Entity, With<crate::chargen_figure::ChargenFigure>>().single(app.world()).unwrap();
     assert!(app.world().get::<Stats>(figure).is_none(), "nobody in the game");
@@ -278,7 +350,7 @@ fn the_figure_takes_off_what_covers_head_or_hair_and_the_player_does_not() {
     };
     assert_eq!(figure(&mut app), [wearable_id("mail shirt", false)]);
     pick(&mut app, screen, "sex", 0);
-    app.update();
+    frames(&mut app, 12);
     assert_eq!(figure(&mut app), [wearable_id("mail shirt", true)]);
     let Some(Character::Record { state, .. }) = app.world().get::<Character>(avatar) else { panic!("a record character") };
     assert_eq!(state.worn.as_ref(), Some(&worn));

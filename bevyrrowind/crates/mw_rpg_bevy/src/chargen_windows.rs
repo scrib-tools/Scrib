@@ -213,6 +213,7 @@ pub(crate) fn model(world: &mut World, stats: &MwStats, host: &ChargenHost, wind
         parts,
         figure,
         start: None,
+        progress: String::new(),
         detail,
         notice: notice(db, l, host, window),
         back: (window > 0 || host.ways.picking()).then(|| word(db, l, &host.flow, "back", "chargen-back")),

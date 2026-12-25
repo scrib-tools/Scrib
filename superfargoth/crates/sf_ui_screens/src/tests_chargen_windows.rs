@@ -335,8 +335,14 @@ fn a_pad_goes_through_a_question_and_a_form() {
     assert_eq!(intents(&mut ui), [Intent::Open { part: 0, link: 1 }]);
     ui.tap(GamepadButton::East);
     assert_eq!(intents(&mut ui), [Intent::Back]);
+    // Which of how many: only where the app says it, over the question.
+    show(&mut ui, root, ChargenWindowsModel { window: "question/2".into(), progress: "3 of 10".into(), start: Some(Item(0, 2)), ..question() });
+    let text = ui.text_of(root);
+    assert!(text.find("3 of 10").unwrap() < text.find("It rains.").unwrap(), "{text}");
+    assert_eq!(focus(&ui, root), Some(Item(0, 2)), "on the earlier answer");
     show(&mut ui, root, ChargenWindowsModel { start: Some(Item(3, 4)), ..papers("Reeds") });
     assert_eq!(focus(&ui, root), Some(Item(3, 4)));
+    assert!(!ui.text_of(root).contains("3 of 10"));
     ui.tap(GamepadButton::DPadDown);
     ui.tap(GamepadButton::South);
     assert_eq!(intents(&mut ui), [Intent::Done]);

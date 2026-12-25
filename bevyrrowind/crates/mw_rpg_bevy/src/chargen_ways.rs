@@ -8,7 +8,8 @@
 //! - **What a form makes** is a class today ([`class_of`]): the pick becomes [`DRAFT`] when one leaves the form.
 //! - **A long text** is a button that opens a window with the text alone.
 //! - **Questions** start at the first with nothing counted each time they are entered, their answers in another order; the last
-//!   answer opens a window that says the result. Back and OK in it both take it.
+//!   answer opens a window that says the result. Back and OK in it both take it. Over a question stands which of how many it is;
+//!   Back in it opens the one before, on the answer it had, which no longer counts; in the first it leaves the questions.
 //! - **From the tabs** ([`crate::chargen_screen`]) a way opens without the menu and leads back to the question: Done with what it came to,
 //!   Back always without, as everywhere else on that screen.
 //!
@@ -18,8 +19,8 @@
 //! `showClassQuestionDialog`, `onGenerateClassBack`, `onGenerateClassDone`).
 //!
 //! Ours, not the original's: OK without a name says what is missing (there: nothing happens), and Back without one takes no
-//! class; the Back action closes the description, which keeps what was typed; a question has a Back, to the menu (there: one
-//! answers all of them); the menu's Done over a class of their own; a result that the player's data does not have is said in the menu and not taken.
+//! class; the Back action closes the description, which keeps what was typed; a question has a Back and says its number (there: neither,
+//! one answers all of them); the menu's Done over a class of their own; a result that the player's data does not have is said in the menu and not taken.
 
 use std::collections::BTreeMap;
 
@@ -165,6 +166,15 @@ impl Ways {
         self.way.is_some()
     }
 
+    /// The question before the open one, the focus on the answer it had; false: there is none.
+    fn question_back(&mut self) -> bool {
+        let place = if self.found.is_none() { self.quiz.as_mut().and_then(Asking::back) } else { None };
+        if let Some(place) = place {
+            self.from = Some(ChargenWindowsPart::Item(0, place));
+        }
+        place.is_some()
+    }
+
     /// Up one level: from a chooser to its form, else to the menu.
     fn close(&mut self) {
         (self.quiz, self.found) = (None, None);
@@ -238,6 +248,9 @@ fn place_of(groups: &Groups, id: &str) -> Option<(usize, usize)> {
 pub(crate) fn answer(host: &mut ChargenHost, stats: &MwStats, window: usize, intent: &ChargenWindowsIntent) -> Answer {
     use ChargenWindowsIntent::{Back, Done, Open, Text};
     let shown = host.flow.windows[window].clone();
+    if *intent == Back && host.ways.question_back() {
+        return Answer::Done(None);
+    }
     match (host.ways.view(&shown), intent) {
         (View::Question(_) | View::Found | View::Form(_), Back) if host.is_aside() => host.come_back(false),
         (View::Steps, Back) if host.ways.picking() => to_menu(host, window),
@@ -313,7 +326,8 @@ fn answered(host: &mut ChargenHost, stats: &MwStats, window: usize, record: &str
     if !quiz.answer(place) {
         return;
     }
-    let Some(pick) = quiz.finished().map(|tallies| record.result(tallies).to_owned()) else { return };
+    ways.from = None;
+    let Some(pick) = quiz.finished().map(|tallies| record.result(&tallies).to_owned()) else { return };
     if let Some(name) = host.asked(window, 0).and_then(|step| host.name_of(&stats.db, step, &pick)) {
         host.ways.found = Some((pick, name));
     } else {
@@ -331,6 +345,16 @@ pub(crate) fn gone(host: &ChargenHost, l: Option<&Localizer>) -> String {
     let mut args = FluentArgs::new();
     args.set("pick", host.ways.gone.clone());
     l.filter(|l| l.has(key)).map_or_else(|| format!("{key} {}", host.ways.gone), |l| l.format(key, Some(&args)).into_owned())
+}
+
+/// Which question of how many is open.
+fn progress(l: Option<&Localizer>, quiz: &Asking) -> String {
+    let key = "chargen-question-of";
+    let (at, count) = (quiz.at() + 1, quiz.count());
+    let mut args = FluentArgs::new();
+    args.set("at", at);
+    args.set("count", count);
+    l.filter(|l| l.has(key)).map_or_else(|| format!("{key} {at} {count}"), |l| l.format(key, Some(&args)).into_owned())
 }
 
 /// Puts `value` into a field of a form.
@@ -400,7 +424,7 @@ pub(crate) fn model(host: &ChargenHost, stats: &MwStats, l: Option<&Localizer>, 
         View::Question(_) => {
             let quiz = host.ways.quiz.as_ref()?;
             let answers = quiz.answers().into_iter().map(str::to_owned).collect();
-            ChargenWindowsModel { detail: quiz.question()?.text.clone(), parts: vec![buttons(String::new(), answers, None, false)], back: back(), ..empty }
+            ChargenWindowsModel { progress: progress(l, quiz), detail: quiz.question()?.text.clone(), parts: vec![buttons(String::new(), answers, None, false)], back: back(), ..empty }
         }
         View::Found => {
             let said = |name, key| word(db, l, &host.flow, name, key);
