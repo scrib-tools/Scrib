@@ -33,6 +33,8 @@ mw_physics.workspace = true
 mw_records.workspace = true
 # `mwscript.translate` + `mwscript.coverage` (scripting-adapter.md, M5 W2).
 mw_script.workspace = true
+# Which modern format takes an old file's place (`model_swaps`).
+mw_vfs.workspace = true
 mw_world.workspace = true
 # `mw.anim.groups` products.
 postcard = { version = "1", default-features = false, features = ["use-std"] }
@@ -87,11 +89,11 @@ sf_world = { workspace = true }
 tes3 = { workspace = true, features = ["esp"] }
 
 [dev-dependencies]
-# examples/old_faces.rs: old heads to the ready-made human.
+# examples/old_faces.rs, old_bodies.rs: old heads and bodies to the ready-made human.
 sf_human.workspace = true
+sf_base.workspace = true
 # `textures` tests: the old BC1-BC3 decoder the framework decode is checked against (pure Rust, MIT).
 texpresso = "2"
-mw_vfs.workspace = true
 tempfile.workspace = true
 # `attack_windows_real_install`: attack text keys -> sheet windows (AN33).
 mw_combat.workspace = true

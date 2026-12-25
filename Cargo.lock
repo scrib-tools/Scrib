@@ -5247,6 +5247,7 @@ dependencies = [
  "sf_anim",
  "sf_anim_graph",
  "sf_bake",
+ "sf_base",
  "sf_character",
  "sf_combat",
  "sf_controller",
@@ -6410,6 +6411,7 @@ dependencies = [
  "sf_map_bevy",
  "sf_model",
  "sf_model_bevy",
+ "sf_people_bevy",
  "sf_physics_bevy",
  "sf_picture_bevy",
  "sf_player_bevy",
@@ -8803,6 +8805,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_arrivals_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "futures-lite",
+ "workspace-hack",
+]
+
+[[package]]
 name = "sf_atmos"
 version = "0.1.0"
 dependencies = [
@@ -9861,6 +9872,7 @@ dependencies = [
  "serde",
  "sf_controller",
  "sf_coords",
+ "sf_ship",
  "thiserror 2.0.21",
 ]
 
@@ -10084,6 +10096,7 @@ dependencies = [
  "bevy_transform",
  "futures-lite",
  "serde",
+ "sf_arrivals_bevy",
  "sf_bake",
  "sf_model",
  "tempfile",
@@ -10636,6 +10649,7 @@ dependencies = [
  "sf_ai_bevy",
  "sf_app_bevy",
  "sf_base",
+ "sf_buoyancy_bevy",
  "sf_camera",
  "sf_camera_bevy",
  "sf_combat",
@@ -10669,6 +10683,7 @@ dependencies = [
  "sf_save_bevy",
  "sf_scenekit_bevy",
  "sf_script_bevy",
+ "sf_ship_bevy",
  "sf_shore",
  "sf_shore_host_bevy",
  "sf_shots_bevy",
@@ -10900,6 +10915,34 @@ dependencies = [
  "semver",
  "sf_diag_bevy",
  "sf_script",
+ "workspace-hack",
+]
+
+[[package]]
+name = "sf_ship"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.12",
+ "serde",
+]
+
+[[package]]
+name = "sf_ship_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "bevy_time",
+ "glam 0.33.12",
+ "sf_buoyancy_bevy",
+ "sf_coords",
+ "sf_physics",
+ "sf_physics_bevy",
+ "sf_ship",
+ "sf_water",
+ "sf_water_host_bevy",
+ "sf_world",
+ "sf_world_bevy",
  "workspace-hack",
 ]
 
@@ -11324,6 +11367,7 @@ dependencies = [
  "bevy_time",
  "bevy_transform",
  "futures-lite",
+ "sf_arrivals_bevy",
  "sf_texture",
  "sf_view_bevy",
  "wgpu-types",
@@ -11963,6 +12007,7 @@ dependencies = [
  "log",
  "naga",
  "postcard",
+ "sf_arrivals_bevy",
  "sf_bake",
  "sf_coords",
  "sf_diag_bevy",

@@ -108,6 +108,8 @@ pub(super) struct ScriptLocals {
     /// ([`super::item_flags`]): not the script's wish to keep the book shut. Not saved.
     pub(super) read_flags: HashSet<LocalKey>,
     now: Moment,
+    /// How many dice the scripts threw ([`Self::roll`]); not saved.
+    rolls: std::sync::atomic::AtomicU64,
 }
 
 /// The moment a tick runs in, as scripts read it (`MenuMode`, `GetSecondsPassed`, `CellChanged`).
@@ -119,6 +121,8 @@ pub struct Moment {
     pub seconds: f64,
     /// The player's cell is not the last tick's.
     pub cell_changed: bool,
+    /// The player is inside.
+    pub interior: bool,
 }
 
 impl ScriptLocals {
@@ -170,6 +174,17 @@ impl ScriptLocals {
     /// ([`ObjectLocals::resolve`]); `None`: no placed reference has base `base`.
     pub(super) fn resolve_base(&self, base: &RecordId) -> Option<u128> {
         self.objects.resolve(base.as_str())
+    }
+
+    /// The next throw of `sides`, `salt` apart: the same game gives the same throws, a new one others.
+    pub(super) fn roll(&self, sides: u32, salt: u64) -> u32 {
+        let n = self.rolls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        // SplitMix64's mixer (public domain, https://prng.di.unimi.it/splitmix64.c).
+        let mut z = n.wrapping_add(salt).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^= z >> 31;
+        u32::try_from(z % u64::from(sides.max(1))).unwrap_or(0)
     }
 
     pub(super) fn now(&self) -> Moment {
@@ -563,7 +578,7 @@ impl GlobalScripts {
 
     /// The menu state and length of the next [`Self::tick`].
     pub fn set_moment(&mut self, menu: bool, seconds: f64) {
-        self.moment = Moment { menu, seconds, cell_changed: false };
+        self.moment = Moment { menu, seconds, cell_changed: false, interior: false };
     }
 
     /// Where the loaded actors stand at the next [`Self::tick`]: they walk, their records do not.
@@ -595,7 +610,7 @@ impl GlobalScripts {
         if cell_changed {
             self.last_centre.clone_from(&self.centre);
         }
-        let was = std::mem::replace(&mut rpg.script_locals.now, Moment { cell_changed, ..self.moment });
+        let was = std::mem::replace(&mut rpg.script_locals.now, Moment { cell_changed, interior: matches!(self.centre, Some(RegionCell::Interior(_))), ..self.moment });
         let undisturbed = std::mem::take(&mut self.undisturbed);
         if !undisturbed || (was.menu, was.cell_changed) != (self.moment.menu, cell_changed) {
             self.version += 1;
@@ -769,6 +784,7 @@ fn only_queued(op: &ResultEffect) -> bool {
             | ResultEffect::ForceGreeting { .. }
             | ResultEffect::SetEnabled { .. }
             | ResultEffect::MoveObject { .. }
+            | ResultEffect::Spell { .. }
     )
 }
 

@@ -10,7 +10,9 @@ use super::{PERSUASION_ACTION, Rpg, Talk, View};
 /// A host with the row on, talking to the merchant (record disposition 50, both of Personality 50).
 fn talking(sheets: &dyn MwSheets) -> (Rpg, Talk, DialogueView) {
     let (mut rpg, talk, mut view) = host(None, MERCHANT, sheets);
-    assert_eq!(view.standing(), None, "off in the game");
+    rpg.show_standing = false;
+    rpg.refresh_actions(&talk, &mut view, sheets);
+    assert_eq!(view.standing(), None, "switched off");
     rpg.show_standing = true;
     rpg.refresh_actions(&talk, &mut view, sheets);
     (rpg, talk, view)
