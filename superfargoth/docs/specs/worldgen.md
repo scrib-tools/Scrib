@@ -353,6 +353,11 @@ one TOML recipe and a seed give a guide v1 folder: `meta.json`, `heights.f32`, `
   `world.cliff_deg` (50) or more. Rocks also read the slope themselves, so talus did not depend on it.
 - **Trees per ha:** dry classes after Brandt et al. 2020 (abstract, by search), temperate rainforest in 230-540 (Andrews
   Forest, by search); taiga, temperate forest, grassland: this repo's table, no outside source found.
+- **What a recipe cannot say yet** (found with Ashmother Isle, a volcano drawn from new files alone, 2026-12-25): land in a
+  sea (an island is four overlapping `[coast] sea` outlines); a cone with a crater and flank profile (now a short `ridge`
+  plus a `trough` as long as it is wide; `stratovolcano.rs` has the real one, outside the recipe); lava flows from a point
+  (`cliffs.lava_flow_count` counts, it does not place); a flat apron (`relief_m` lowers the land, its blocks stay bumpy);
+  a river mouth that builds a delta. Each is a word, not a world: build the first one a second world asks for.
 - **Hashes:** `world.json` names only files the bake owns; strangers in the folder do not count.
 - **The whole chain** (2026-12-25; decided by the agents, owner to confirm): `bash tools/bake-world.sh <name>` in
   `scrib-worldgen` goes from text to the finished folder: `world --bare`, water, places, roads, hamlets and houses, river

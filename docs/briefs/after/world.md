@@ -12,8 +12,9 @@ bash bevyrrowind/tools/owner_launch.sh scene world-walk
 ```
 
 The bake took 100 s on 4 cloud cores, 80 s of it rocks and plants; the first run also builds the tools (some minutes).
-The dry world: `bash tools/bake-world.sh redstep_tableland` (97 s), then `... view "world:target/worldgen/redstep_tableland" --hour 10`:
-rivers and lakes, no places yet.
+Two more worlds, baked and opened the same way:
+- `ashmother_isle`, scene `world-walk-volcano`: a volcano island with a crater, a harbour village, flat-roofed houses.
+- `redstep_tableland`, scene `world-walk-dry`: mesas and canyons with rivers, three villages.
 
 ## What is there (all proven headless, nothing seen by anyone in the game)
 

@@ -332,7 +332,7 @@ toggle comes first if question 5 is no); moss, lichen and cover colours (RG-9h, 
 Status: **awaiting owner.** Nobody has seen it run. Rocks need `bevyrrowind bake`'s rock libraries, the viewer the Morrowind install.
 Bake (since 2026-12-25 the whole world, water to fields; about 2 minutes): in `scrib-worldgen`, branch `claude/lane-world`: `bash tools/bake-world.sh skerry_sound`
 Launch: `bash bevyrrowind/tools/owner_launch.sh scene world-walk` (10:00, clear, on foot; Insert: density, one switch per layer; F11 flies).
-The dry one: `bash tools/bake-world.sh redstep_tableland`, then `... view "world:target/worldgen/redstep_tableland" --hour 10`.
+The others, baked the same way by their folder's name: scene `world-walk-dry` (`redstep_tableland`), `world-walk-volcano` (`ashmother_isle`).
 Stand-ins: every plant (trunk and crown, `look` in the species file). Log: `worldgen scatter: seed ..., start ...`, no shader errors.
 Reachable: `world_walk.rs` `a_baked_folder_streams_its_scatter_and_starts_on_the_ground`, `tests_world_scatter.rs` (start, walkable patch, counts).
 1. Do the trees stand together as woods with edges and clearings, not spread evenly?

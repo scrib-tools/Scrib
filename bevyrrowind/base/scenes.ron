@@ -1094,6 +1094,26 @@
             look_for: "you stand on dry ground and can walk away from it; trees in groups with open ground between, rocks of many sizes and more of them under cliffs, nothing in water or floating; brooks lie in their beds and reach the lake or the sound; houses stand on the ground along the streets, fields lie round them; trunks, rocks, houses and walls stop you",
             checks: ["WG-G1"],
         ),
+        (
+            name: "world-walk-volcano",
+            cell: "world:target/worldgen/ashmother_isle",
+            hour: 10.0,
+            kit: "world-walk",
+            flags: ["--weather", "clear"],
+            description: "Ashmother Isle, a made-up volcano in a warm sea, on foot from beside its harbour village: a cone with a crater, a wet and a dry side, three villages of flat-roofed plain houses, farms, ruins. Every plant and house is a plain stand-in. Bake it first, in the scrib-worldgen checkout: `bash tools/bake-world.sh ashmother_isle` (about 2 minutes); panel (Insert): density and one switch per layer",
+            look_for: "brooks lie in their beds and reach the sea, a lake or the edge; houses stand on the ground along the streets, fields lie round them; nothing floats",
+            checks: ["WG-G1"],
+        ),
+        (
+            name: "world-walk-dry",
+            cell: "world:target/worldgen/redstep_tableland",
+            hour: 10.0,
+            kit: "world-walk",
+            flags: ["--weather", "clear"],
+            description: "The Redstep Tableland, a made-up dry land of mesas and canyons, on foot: rivers that cross it, three villages of plain houses, farms, ruins. Every plant and house is a plain stand-in. Bake it first, in the scrib-worldgen checkout: `bash tools/bake-world.sh redstep_tableland` (about 2 minutes); panel (Insert): density and one switch per layer",
+            look_for: "brooks lie in their beds and reach the sea, a lake or the edge; houses stand on the ground along the streets, fields lie round them; nothing floats",
+            checks: ["WG-G1"],
+        ),
         // ---- cloth (M4 P10, physics-adapter.md; the robe lineup is `character`, see PH-3) ----
         (
             name: "ph3-balmora-temple",
