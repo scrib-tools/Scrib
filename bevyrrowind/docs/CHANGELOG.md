@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-25 Relay: the new interface costs no measurable frame time in the street; milestone 4 played whole with enemies who climb and drop after you, now on in the game (BG-572); the test player finds a numbered answer again.
 - 2026-12-25 Relay: every screen of the interface pass opened and closed in the real game (trial build 3b); Magic crashed on the build before it and opens now; an enemy below a ledge never comes up, the built switch mends it (BG-572).
 - 2026-12-25 Relay: `m4.py` ran whole for the first time, New Game to the second smuggler, no death (trial build 9dcbe184e); the review of `main` before version 1: no fault in saves, the mod list and options could be lost in a crash (BG-570, fixed); what makes the slowest frames slow (ledger `perf.md`).
 - 2026-12-25 Interface pass, menu: every list that is longer than its place shows a thin mark and ends at its last row; the first start stands on the grid of the other screens; keys are named in one look everywhere. Looked at in pictures by an agent, not by the owner.

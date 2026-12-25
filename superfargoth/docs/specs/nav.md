@@ -603,7 +603,7 @@ Queries exclude `PolyFlags::LINK` unless `with_links()`; a partial, near or flee
   the air or inside the edge its place is the link's start, for a save or an unload too (`LentBody::place`).
   A fighter crossing in its own body is kept there too (`Crossing::place`), also one whose loan a fight ended in mid-climb.
 - **Switch**: `ai.nav.link.walkers` (off), on in synthetic levels; only a walker that can get a body and has a move opts in.
-- **A fighter's chase** (`sf_ai_bevy::chase`, `ai.nav.link.fighters`: off, on in synthetic levels): every
+- **A fighter's chase** (`sf_ai_bevy::chase`, `ai.nav.link.fighters`: on in the game since 2026-12-25): every
   `ai.combat.chase_look_s` a mesh ray to the target's place says whether it can walk straight. Not clear, or ending on another
   level than the target's: its own corridor leads, over links in its own body, until two looks in a row are clear. Its goal is where the target
   last stood; it moves (`NavCorridor::move_goal`) past `ai.combat.chase_replan_m`, once a look at most. The corridor is stepped
