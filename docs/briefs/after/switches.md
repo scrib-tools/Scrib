@@ -25,7 +25,7 @@ search for casters still runs. `--off movershadows` writes it off too.
 **To try them:** Ctrl+F3: "Lamp shadows", "Rain, snow and ash in the air", "Flames, smoke and steam of the models", "Lamps and torches (local lights)"; or the
 console, `ab light.local.enabled on,off`, `ab shadow.lamp.enabled on,off`, `ab shadow.lamp.mover_redraw.enabled on,off`, camera still. `--off particles` and `--off lights` still leave them out of a run (switch: "not built").
 
-**Tested,** Linux, headless: FS-L4, on the merge with `main` 238dcb31e: `sf_sky_bevy` whole (172; three new: nothing runs once off, a wall moved meanwhile
+**Tested,** Linux, headless: the redraw switch: `sf_sky` local shadows (26), `sf_sky_bevy` whole (173), `mw_devtools_bevy` part switches (7), clippy on the three. FS-L4, on the merge with `main` 238dcb31e: `sf_sky_bevy` whole (172; three new: nothing runs once off, a wall moved meanwhile
 casts from its new place, on again in mid-fade), `mw_devtools_bevy` tunables and part switches (21), clippy on both. Before that merge: FS-L6 `sf_precip_bevy` (16) and its clippy; FS-L7 `mw_assets` particles (24); FS-L8 `sf_sky_bevy` local lights, shadow
 budget, quality (10), `mw_devtools_bevy` part switches and tunables (21); clippy on these three crates, the censuses, the wiki check.
 Not run: the tests of `mw_exterior_bevy` and `sf_weather_bevy`, the app's build, `cargo hakari`, `cargo deny` (`sf_precip_bevy` gained `sf_tunables`
