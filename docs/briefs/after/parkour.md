@@ -25,6 +25,15 @@ No new key: crouch going down at a sprint, or in the air shortly before landing,
    packs are LFS pointers in the cloud. Without a clip the body slides standing.
 7. Level `parkour-lab` with its kit, scene `level-parkour` (pattern: `climb-lab`): gaps 2 to 6 m, long and short walls, a slope, a beam at 1.2 m, lips 2 to 4 m.
 
+**Read against the code again (25 December, 12:00; still nothing built)**
+- Do not read `rule.rs`, `step.rs`, `sf_action_bevy/src/lib.rs` and `context.rs` whole: that alone costs a third of a session. The places are named here.
+- Switch off = the same ticks: a rule with a `drive` must be skipped in the candidate loop of `step` (the `continue` at its top), not refused in `Facts::entry`: a refusal is logged in `ActionOutput::refusals` and would change the output.
+- A slide with `windows: Unrestricted` does not last: with the stick held, `auto_ok` is true (`cancel` holds `Move`) and the automatic `loco` rule takes over on the next tick (`gates` in `windows.rs`).
+  `Committed` lasts, but then a jump cannot break the slide off. So a drive needs to say which classes may break it off (a list on the rule, read where `step` takes `g.cancel`). This holds for `wall.run` too.
+- The roll: `forced(r)` asks for no request classes, so `land.roll` with `classes: [Down]` in the category `Landing` is a normal request; `Down` is in `ClassSet::LATCHABLE`, and `air.jump` and `air.fall` accept it.
+- `MoverParams` has no crouched height in use (`move_bodies` hands `&body.params` to the mover): the lower body needs its own copy of the params for that tick, as step 3 says. The copies must outlive `items`.
+- `Sense` is built in one place in the shell (`step_actions`) and has a `Default`; tests use `..Sense::default()`.
+
 **Tests to write:** off = the same ticks as before; speed grows and a turn costs it; the slide ends, goes on under the beam, comes out standing; the long jump clears a gap the plain one does not; a short wall refuses;
 both views give the same ticks.
 **Later:** stamina, skill and load, fall damage less with a roll, view tilt, the toggle setting of crouch (a second slide needs two presses).
