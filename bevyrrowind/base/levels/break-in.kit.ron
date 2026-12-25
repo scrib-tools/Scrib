@@ -1,0 +1,29 @@
+// The controls of the break-in (scene `level-break-in`; crime.md, crime-locks.md, check LW-10). No keys: Insert (pad L3+R3)
+// opens the panel.
+Kit(
+  title: "Break-in",
+  sections: [
+    ( name: "Being seen", rows: [
+      Toggle( id: "eye", label: "An eye while you sneak", tunable: "ui.stealth.enabled" ),
+      Toggle( id: "crimes", label: "People report crimes", tunable: "crime.witness.enabled" ),
+      Toggle( id: "walk", label: "A witness walks to a guard", tunable: "crime.report.walk" ),
+      Toggle( id: "flight", label: "Timid people run", tunable: "ai.flight.enabled" ),
+    ]),
+    ( name: "Locks", rows: [
+      Toggle( id: "by-hand", label: "Pick locks by hand", tunable: "lock.by_hand" ),
+      Toggle( id: "sounds", label: "Locks and chests are heard", tunable: "audio.event.enabled" ),
+    ]),
+    ( name: "Law", rows: [
+      Slider( id: "warn", label: "A guard warns from a bounty of", tunable: "crime.law.warn_from", min: 1, max: 500, step: 1, unit: "" ),
+      Slider( id: "arrest", label: "And arrests from", tunable: "crime.law.arrest_from", min: 1, max: 1000, step: 1, unit: "" ),
+    ]),
+  ],
+  checks: [
+    ( id: "LW-10", look_for: "F11. Sneak round the crates and behind the house, pick the chest in the back room, take the cuirass. Then take the sword from the counter while the trader looks, and wait for the guard: pay once, go to jail once, resist once", questions: [
+      "Behind the house, does nobody notice the lock or the theft?",
+      "At the counter, does somebody walk to the guard, and does he come for you?",
+      "Do paying and jail both end it, with the stolen things gone?",
+      "Is anything in the way from one step to the next?",
+    ] ),
+  ],
+)

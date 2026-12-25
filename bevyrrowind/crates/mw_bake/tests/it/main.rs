@@ -51,3 +51,4 @@ mod texture_sources;
 mod thigh_snap;
 mod use_clips_real_install;
 mod map_real_install;
+mod mirror_real_install;

@@ -17,7 +17,7 @@ use crate::hitstop::{HitStop, ticks};
 use crate::packet::{DamageType, Dealt, StatusId};
 use crate::poise::{PoiseResult, escalate};
 use crate::react::{Side, Tier};
-use crate::rules::{CombatRules, Contact, DefenderState, RegenState, Swing};
+use crate::rules::{CombatRules, Contact, DefenderState, Paid, PoolDelta, RegenState, Swing};
 use crate::shot::{ShotContact, planar};
 use crate::shape::{HurtPose, HurtSet, HurtShape, PosedLimbs, SWEEP_STEPS, WeaponShape, closest_points, refine_min, sweep_steps};
 use crate::sheet::{HitRow, HitSource, MoveSpec, Movesets};
@@ -205,8 +205,10 @@ fn ahead<'a, 'u>(units: &'a [Unit<'u>], ai: usize, def: crate::LeanDef) -> Optio
 
 /// The smallest lean with which `u`'s move `spec` meets the body of `d`: the blade over the hit windows, turned about
 /// the trunk's pivot, against `d`'s hurt shape in the pose it has now, each blade pose where `d` will be by then if it goes on
-/// as it goes now, no nearer than the two bodies let it ([`led`]). The lunge before the window is taken as done: `d` is no further away than the blade reaches. Nothing
-/// meets it: the lean that comes closest.
+/// as it goes now, no nearer than the two bodies let it ([`led`]). First with the lunge taken as done (`d` no further away than
+/// the blade reaches): upright there is upright. A lean there is solved again for how far apart the two really will be, `u`'s
+/// own way counted (a lunge that runs on through the window, or none at all), and that one is taken if it strikes. Nothing
+/// strikes: the lean that comes closest with the lunge done.
 fn solve_lean(ctx: &CombatCtx<'_>, u: &Unit<'_>, spec: &MoveSpec, def: crate::LeanDef, d: &Unit<'_>) -> f32 {
     let w = u.fighter.weapon;
     // The blade's two ends, and how long from now, s.
@@ -225,16 +227,18 @@ fn solve_lean(ctx: &CombatCtx<'_>, u: &Unit<'_>, spec: &MoveSpec, def: crate::Le
     let flat = |v: Vec3| Vec3::new(v.x, 0.0, v.z).length();
     let reach = blades.iter().map(|(p, q, _)| flat(*p).max(flat(*q))).fold(0.0, f32::max);
     #[allow(clippy::cast_precision_loss)]
-    let velocity = Some((d.body.pos - d.body.prev_pos) * TICK_HZ as f32).filter(|v| v.length() < TELEPORT_MPS).unwrap_or_default();
+    let velocity = |b: &Body| Some((b.pos - b.prev_pos) * TICK_HZ as f32).filter(|v| v.length() < TELEPORT_MPS).unwrap_or_default();
+    // A lunge goes along the ground; a stair under one's own feet is no jump.
+    let (own, other) = (velocity(&u.body).with_y(0.0), velocity(&d.body));
     // Bodies meet at their movers' width, not at the slimmer hurt shapes'.
     let touch = (u.fighter.hurt.radius + d.fighter.hurt.radius) / HurtShape::RADIUS_SCALE;
-    // `d` in `u`'s root space, `ahead` seconds from now.
-    let at = |ahead: f32| {
-        let to = led(d.body.pos - u.body.pos, velocity * ahead, touch);
-        let near = Quat::from_rotation_y(-u.body.yaw) * Vec3::new(to.x, 0.0, to.z) * (reach / flat(to).max(1e-3)).min(1.0);
-        near.with_y(to.y)
+    let facing = Quat::from_rotation_y(-u.body.yaw);
+    // `d` in `u`'s root space, `ahead` seconds from now: with the lunge done, and as the two really go.
+    let lunged = |ahead: f32| {
+        let to = led(d.body.pos - u.body.pos, other * ahead, touch);
+        (facing * to.with_y(0.0) * (reach / flat(to).max(1e-3)).min(1.0)).with_y(to.y)
     };
-    let blades: SmallVec<[(Vec3, Vec3, Vec3); 32]> = blades.into_iter().map(|(p, q, ahead)| (p, q, at(ahead))).collect();
+    let going = |ahead: f32| facing * led(d.body.pos - u.body.pos, (other - own) * ahead, touch);
     let yaw = d.body.yaw - u.body.yaw;
     // The limbs around `d`'s own feet: the blade comes to them.
     let limbs = ctx.sockets.limbs(d.fighter.moveset).map(|set| {
@@ -253,8 +257,16 @@ fn solve_lean(ctx: &CombatCtx<'_>, u: &Unit<'_>, spec: &MoveSpec, def: crate::Le
         None => d.fighter.hurt.gap(Vec3::ZERO, yaw, p, q, w.radius),
     };
     let height = u.fighter.hurt.top.y + u.fighter.hurt.radius;
-    let nearest = |lean: f32| blades.iter().map(|(p, q, at)| gap(def.bend(*p, lean, height) - *at, def.bend(*q, lean, height) - *at)).fold(f32::INFINITY, f32::min);
-    def.least(w.radius * LEAN_DEPTH, nearest)
+    let nearest = |at: &dyn Fn(f32) -> Vec3, lean: f32| {
+        blades.iter().map(|&(p, q, ahead)| (p, q, at(ahead))).map(|(p, q, at)| gap(def.bend(p, lean, height) - at, def.bend(q, lean, height) - at)).fold(f32::INFINITY, f32::min)
+    };
+    let solve = |at: &dyn Fn(f32) -> Vec3| def.least(w.radius * LEAN_DEPTH, |lean| nearest(at, lean));
+    let guess = solve(&lunged);
+    if guess == 0.0 {
+        return 0.0;
+    }
+    let real = solve(&going);
+    if nearest(&going, real) <= 0.0 { real } else { guess }
 }
 
 /// Where a body at `from` (seen from another at the origin) is after it went on by `way`: at `touch` m between the two it is
@@ -585,7 +597,8 @@ fn vitals<R: CombatRules + ?Sized>(ctx: &CombatCtx<'_>, u: &mut Unit<'_>, rules:
     let (t0, t1) = u.output.clock;
     // The draw this tick's move lets loose, held to the end of its last tick; one that nobody timed is the least draw.
     let drawn = u.fight.draw.take();
-    let strength = if u.output.started { let_loose(ctx, u, drawn).unwrap_or(1.0) } else { 1.0 };
+    let loosed = if u.output.started { let_loose(ctx, u, drawn) } else { None };
+    let strength = loosed.unwrap_or(1.0);
     if spec.is_some_and(|s| s.draw.is_some()) {
         u.fight.draw = Some((u.action.mov, t1));
     }
@@ -593,12 +606,10 @@ fn vitals<R: CombatRules + ?Sized>(ctx: &CombatCtx<'_>, u: &mut Unit<'_>, rules:
         end_swing(ctx, u, out);
         if let Some(spec) = spec.filter(|s| !s.classes.is_empty() || !s.hits.is_empty()) {
             let plan = rules.begin_swing(&Swing { attacker: u.fighter.id, move_key: u.action.mov, strength, candidates: &[] });
-            if spec.cost > 0.0 {
-                let d = rules.cost(u.fighter, spec.cost, plan.strength);
-                u.fighter.vitals.apply(d);
-            }
+            let d = rules.cost(u.fighter, Paid::Start(spec.classes), spec.cost.max(0.0), plan.strength);
+            pay(u.fighter, d);
             if !spec.hits.is_empty() {
-                u.fight.swing = Some(SwingState { mov: u.action.mov, start: ctx.tick, plan, landed: SmallVec::default(), charged: 0, aim: None, probes: SmallVec::default() });
+                u.fight.swing = Some(SwingState { mov: u.action.mov, start: ctx.tick, plan, drawn: loosed.or(spec.drawn), landed: SmallVec::default(), charged: 0, aim: None, probes: SmallVec::default() });
             }
         }
     }
@@ -610,10 +621,9 @@ fn vitals<R: CombatRules + ?Sized>(ctx: &CombatCtx<'_>, u: &mut Unit<'_>, rules:
             let bit = 1u32 << i;
             if sw.charged & bit == 0 && t1 >= row.start {
                 sw.charged |= bit;
-                if row.stamina > 0.0 {
-                    let d = rules.cost(u.fighter, row.stamina, sw.plan.strength);
-                    u.fighter.vitals.apply(d);
-                }
+                let paid = Paid::Swing { drawn: sw.drawn, luck: crate::rules::swing_luck(u.fighter.id, u.action.started) };
+                let d = rules.cost(u.fighter, paid, row.stamina.max(0.0), sw.plan.strength);
+                pay(u.fighter, d);
                 if row.source == HitSource::Shot && sw.plan.connects {
                     let hit = u8::try_from(i).unwrap_or(u8::MAX);
                     out.events.push(CombatEvent::ShotReleased { who: u.fighter.id, mov: sw.mov, hit, strength: sw.plan.strength });
@@ -636,14 +646,14 @@ fn vitals<R: CombatRules + ?Sized>(ctx: &CombatCtx<'_>, u: &mut Unit<'_>, rules:
     costs.jump *= load;
     costs.sprint_per_s *= load;
     if near && u.output.started && u.output.launch.is_some() && costs.jump > 0.0 {
-        let d = rules.cost(u.fighter, costs.jump, 1.0);
+        let d = rules.cost(u.fighter, Paid::Jump, costs.jump, 1.0);
         u.fighter.vitals.apply(d);
     }
     let sprinting = spec.is_none() && u.action.mode.mode == Mode::FreeRun && u.output.intent.desired_velocity != Vec3::ZERO;
     let draining = near && sprinting && costs.sprint_per_s > 0.0;
     if draining {
         #[allow(clippy::cast_precision_loss)]
-        let d = rules.cost(u.fighter, costs.sprint_per_s / TICK_HZ as f32, 1.0);
+        let d = rules.cost(u.fighter, Paid::Sprint, costs.sprint_per_s / TICK_HZ as f32, 1.0);
         u.fighter.vitals.apply(d);
     }
     let guarding = spec.is_some_and(|s| s.guard.is_some());
@@ -666,6 +676,13 @@ fn vitals<R: CombatRules + ?Sized>(ctx: &CombatCtx<'_>, u: &mut Unit<'_>, rules:
     }
     if u.fight.poise_broken_until.is_some() && !u.fight.poise_broken(ctx.tick) {
         u.fight.poise_broken_until = None;
+    }
+}
+
+/// Takes a cost; none touches nothing.
+fn pay(who: &mut Fighter, d: PoolDelta) {
+    if d != PoolDelta::ZERO {
+        who.vitals.apply(d);
     }
 }
 
@@ -1015,6 +1032,7 @@ struct Blow {
     strength: f32,
     /// [`Contact::luck`]: the swing's; 0 for a shot, whose numbers are fixed already.
     luck: f32,
+    drawn: Option<f32>,
     shot: Option<crate::ShotPower>,
     row: HitRow,
     point: Vec3,
@@ -1043,6 +1061,7 @@ impl Blow {
             hit: s.hit,
             strength: s.strength,
             luck: 0.0,
+            drawn: Some(s.strength),
             shot: Some(s.power),
             row: s.row,
             point: c.point,
@@ -1089,6 +1108,7 @@ fn resolve<R: CombatRules + ?Sized>(
         hit: p.hit,
         strength: sw.plan.strength,
         luck: crate::rules::swing_luck(aid, a.action.started),
+        drawn: sw.drawn,
         shot: None,
         row: p.row,
         point: p.point,
@@ -1130,6 +1150,10 @@ fn land<R: CombatRules + ?Sized>(
     let facing = Vec3::new(d.body.yaw.sin(), 0.0, d.body.yaw.cos());
     let guarded = dspec.and_then(|s| s.guard).is_some_and(|g| g.covers(d.output.clock.0, facing.dot(-toward)));
     let armor = dspec.map_or(1.0, |s| s.armor_at(d.output.clock.1));
+    let will = d.output.intent.desired_velocity;
+    let moving = Vec2::new(will.dot(Vec3::new(-facing.z, 0.0, facing.x)), will.dot(facing));
+    let swinging = d.fight.swing.as_ref().is_some_and(|s| s.mov == d.action.mov);
+    let down = dspec.is_some_and(|s| s.down);
     let contact = Contact {
         attacker: aid,
         defender: did,
@@ -1147,12 +1171,14 @@ fn land<R: CombatRules + ?Sized>(
         region: region_of(ctx, d.fighter.moveset, p.limb),
         direction: toward,
         side,
-        defender_state: DefenderState { guarded, in_reaction, poise_broken: d.fight.poise_broken(ctx.tick), ..DefenderState::default() },
+        defender_state: DefenderState { guarded, in_reaction, poise_broken: d.fight.poise_broken(ctx.tick), down, swinging, moving, ..DefenderState::default() },
         luck: p.luck,
+        drawn: p.drawn,
+        facing,
         shot: p.shot,
     };
     let mut outcome = rules.resolve_contact(&contact, &p.by, d.fighter);
-    scale_by_difficulty(&mut outcome, ctx.difficulty, p.player, d.player);
+    scale_by_difficulty(&mut outcome, ctx.difficulty.filter(|_| !rules.own_difficulty()), p.player, d.player);
     if let Some(a) = p.attacker.map(|i| &mut units[i]) {
         if let Some(sw) = a.fight.swing.as_mut().filter(|_| p.blade) {
             sw.landed.push((p.hit, did));

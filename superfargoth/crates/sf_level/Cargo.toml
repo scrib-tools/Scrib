@@ -12,12 +12,14 @@ doctest = false
 glam = { workspace = true, features = ["serde"] }
 ron.workspace = true
 serde.workspace = true
+sf_ship.workspace = true
 thiserror.workspace = true
 
 [lints]
 workspace = true
 
 [dev-dependencies]
+sf_damage.workspace = true
 # The headless course runner (tests/course.rs): mover and context probes on a level's statics.
 sf_controller.workspace = true
 sf_coords.workspace = true

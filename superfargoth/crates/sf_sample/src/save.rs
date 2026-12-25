@@ -9,6 +9,7 @@ use bevy::prelude::*;
 use bevy_enhanced_input::prelude::*;
 use serde::{Deserialize, Serialize};
 use sf_action_bevy::ActionBody;
+use sf_ai_bevy::memory::{memory_load, memory_save};
 use sf_combat_bevy::Combatant;
 use sf_coords::WorldPos;
 use sf_crafting::Notebook;
@@ -32,7 +33,7 @@ use crate::making::Book;
 use crate::player::{self, Entrance};
 use crate::search::Searched;
 use crate::talk::{Story, StorySave};
-use crate::{Player, controls, jobs};
+use crate::{Player, chat, controls, jobs};
 
 /// Whose saved job is the player's.
 const PLAYER: PlayerKey = PlayerKey(1);
@@ -125,6 +126,7 @@ pub(crate) fn add(app: &mut App, root: PathBuf, game: Option<&ModId>, level: &st
                 story.memory = Story::load_with(StorySave { memory, ..default() }, tick, story.memory.params()).memory;
             },
         ))
+        .add_save_section(sections::ai_memory(memory_save, memory_load))
         .add_save_section(
             SaveSection::value(SectionKey::new("sample", "state").expect("a valid key"), VERSION, |w| Some(state(w)), set_state)
                 .check(|_, s: &State| {
@@ -187,6 +189,7 @@ fn enter(In((at, yaw, health)): In<(WorldPos, f32, f32)>, mut entrance: Entrance
 /// No window stays open, and no choice made in the old game reaches the loaded one.
 fn reset(world: &mut World) {
     jobs::no_news(world);
+    chat::hush(world);
     if let Some(mut stack) = world.get_resource_mut::<ScreenStackRes>() {
         stack.0.clear(Layer::Menu);
     }

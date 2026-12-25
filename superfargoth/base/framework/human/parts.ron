@@ -1,0 +1,22 @@
+// Parts of the body by name, for garments and whoever else wants them (docs/specs/human-dress.md). A point of the skin belongs to a part when
+// the joint that moves it most is listed there. One more part is one more row. A group of that name in the model itself comes first.
+(
+    // Which of a model's groups is skin seen from outside: the first it has.
+    skin: ["skin_exterior", "skin"],
+    parts: [
+        (name: "torso", joints: ["hips", "spine_1", "spine_2", "spine_3", "left_shoulder", "right_shoulder"]),
+        // Below the waist, without the legs.
+        (name: "seat", joints: ["hips"]),
+        (name: "left_arm", joints: ["left_arm", "left_elbow"]),
+        (name: "right_arm", joints: ["right_arm", "right_elbow"]),
+        (name: "left_hand", joints: ["left_hand"]),
+        (name: "right_hand", joints: ["right_hand"]),
+        (name: "left_leg", joints: ["left_leg", "left_knee"]),
+        (name: "right_leg", joints: ["right_leg", "right_knee"]),
+        (name: "left_foot", joints: ["left_foot", "left_toe_base"]),
+        (name: "right_foot", joints: ["right_foot", "right_toe_base"]),
+        (name: "nape", joints: ["neck"]),
+        // Where hair grows.
+        (name: "scalp", joints: ["head"], without: ["hockey_mask", "ears", "eye_sockets"]),
+    ],
+)

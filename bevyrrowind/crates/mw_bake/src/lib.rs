@@ -35,6 +35,7 @@ pub mod interact;
 pub mod lamps;
 pub mod map;
 pub mod finish;
+pub mod formats;
 mod importer;
 mod inputs;
 pub mod nav;
@@ -61,7 +62,7 @@ use std::sync::Arc;
 
 use mw_install::MorrowindInstall;
 use sf_bake::{BakeReport, Baker, Digest, ProductKey, Store};
-use sf_model::steps::{Importers, MeshCookStep, MeshRestStep, MeshRigStep, ModelInfoStep};
+use sf_model::steps::{Importers, MeshCookStep, MeshRestStep, MeshRigStep, ModelInfoStep, ModelSwaps};
 use sf_model::{CookSettings, GltfImporter};
 use sf_records::{RecordDb, RecordId};
 use tes3::esp::{
@@ -93,6 +94,34 @@ pub fn profile_name(install: &MorrowindInstall) -> String {
 /// point a record at a `.glb`).
 pub fn importers() -> Importers {
     Importers::new().with(Arc::new(GltfImporter)).with(Arc::new(NifImporter))
+}
+
+/// The files that stand in for the `.nif`s of `vfs`: the same path in a modern model format, by load order, as textures do
+/// ([`textures::TEXTURE_ALTERNATES`]). The mods' report warns from the same list ([`mw_vfs::MODERN_ALTERNATES`]). Not for what people and creatures are made of ([`worn_models`]).
+pub fn model_swaps(vfs: &sf_vfs::Vfs, db: &RecordDb) -> ModelSwaps {
+    let worn = worn_models(db);
+    vfs.replacements("nif", &mw_vfs::alternates_of("nif"))
+        .into_iter()
+        .map(|(old, by)| (old.as_str().to_owned(), by.as_str().to_owned()))
+        .filter(|(old, _)| !worn.contains(old))
+        .collect()
+}
+
+/// Models that are parts of a body: they hang on bones and are picked by the names of their nodes, so they stay `.nif`.
+fn worn_models(db: &RecordDb) -> std::collections::HashSet<String> {
+    let parts = db.iter::<Bodypart>().filter_map(|(_, r)| model_path(&r.mesh));
+    let creatures = db.iter::<Creature>().filter_map(|(_, r)| model_path(&r.mesh));
+    parts.chain(creatures).chain(db.iter::<Npc>().filter_map(|(_, r)| model_path(&r.mesh))).collect()
+}
+
+/// What became of `swaps` in a bake: (replaced by a mod's model, kept because they move).
+pub fn swapped_models<'a>(store: &Store, manifest: &sf_bake::Manifest, swaps: &'a ModelSwaps, models: &[String]) -> (Vec<&'a str>, Vec<&'a str>) {
+    let used = swaps.iter().map(|(old, _)| old).filter(|old| models.iter().any(|m| m == old));
+    let moves = |path: &str| {
+        let info = manifest.get(ModelInfoStep::ID, path).and_then(|d| store.get(&d).ok());
+        info.and_then(|bytes| ModelInfoStep::decode(&bytes).ok()).is_some_and(|i| i.animated || i.skinned)
+    };
+    used.partition(|old| !moves(old))
 }
 
 /// A record's mesh field as a VFS path under `meshes/` (the same rule as
@@ -163,13 +192,18 @@ pub fn bake_models(store: Store, inputs: Arc<VfsInputs>, models: &[String]) -> (
 /// [`collision::collision_keys`]). The mesh steps give every material a
 /// tangent basis ([`cook::tangent_rule`]), whatever the texture profiles.
 pub fn model_baker(store: Store, inputs: Arc<dyn sf_bake::Inputs>) -> Baker {
+    model_baker_with(store, inputs, &importers())
+}
+
+/// [`model_baker`] with `importers` that know a mod's stand-ins ([`model_swaps`]).
+pub fn model_baker_with(store: Store, inputs: Arc<dyn sf_bake::Inputs>, importers: &Importers) -> Baker {
     let mut baker = Baker::new(store, inputs);
     let tangents = || Some(cook::tangent_rule());
     baker
-        .register(ModelInfoStep { importers: importers() })
-        .register(MeshCookStep { importers: importers(), settings: CookSettings::default(), tangents: tangents() })
-        .register(MeshRestStep { importers: importers(), settings: CookSettings::default(), tangents: tangents() })
-        .register(MeshRigStep { importers: importers(), settings: CookSettings::default(), tangents: tangents() });
+        .register(ModelInfoStep { importers: importers.clone() })
+        .register(MeshCookStep { importers: importers.clone(), settings: CookSettings::default(), tangents: tangents() })
+        .register(MeshRestStep { importers: importers.clone(), settings: CookSettings::default(), tangents: tangents() })
+        .register(MeshRigStep { importers: importers.clone(), settings: CookSettings::default(), tangents: tangents() });
     collision::register(&mut baker);
     body::register(&mut baker);
     baker
@@ -204,6 +238,8 @@ pub fn cooked_models<'a>(
 
 #[cfg(test)]
 mod chains_tests;
+#[cfg(test)]
+mod swap_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

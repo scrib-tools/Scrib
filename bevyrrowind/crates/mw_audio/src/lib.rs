@@ -11,7 +11,8 @@
 //!   the vanilla "sound activator" idiom (`PlayLoopSound3DVP "Cave Drip", 1.0, 1.0` behind
 //!   `GetSoundPlaying` / `CellChanged` guards, [`loop_script`]). Named scaffold: removed when the
 //!   script runtime plays `PlayLoopSound3D*` itself.
-//! - Footsteps: vanilla picks the sound by the boots' armour weight class ([`Footwear`]).
+//! - Footsteps: the word for what feet wear, by the boots' armour weight class ([`Footwear`]); what it sounds like: the
+//!   `sf.audio.step` records (`base/records/step_sounds.ron`).
 //! - Music: a folder's tracks, listed through the VFS so mods add some ([`vfs_tracks`]). Which folders and when: the
 //!   `sf.audio.music` records (`base/records/music.ron`).
 //! - NPC voices ([`voice`]): voice INFOs picked with `mw_rpg`'s filters, idle chatter
@@ -19,9 +20,9 @@
 
 use std::collections::HashMap;
 
-use sf_audio::{Attenuation, Bus, CueBank, FootstepMap, SoundBank, SoundFile, SoundGroup};
+use sf_audio::{Attenuation, Bus, CueBank, SoundBank, SoundFile, SoundGroup};
 use sf_records::{RecordDb, RecordId};
-use tes3::esp::{Activator, Door, GameSetting, GameSettingValue, Light, Script, Sound, SoundGen, SoundGenType};
+use tes3::esp::{Activator, Container, Door, GameSetting, GameSettingValue, Light, Script, Sound, SoundGen, SoundGenType};
 
 pub mod voice;
 
@@ -110,7 +111,6 @@ pub struct MwSounds {
     pub doors: HashMap<RecordId, DoorSounds>,
     /// Base record id (light, sound activator) -> the cue it loops while loaded.
     pub emitters: HashMap<RecordId, RecordId>,
-    pub footsteps: FootstepMap,
     /// How many INFO sound files became Voice-bus cues ([`voice::add_voices`]).
     pub voices: usize,
 }
@@ -144,8 +144,17 @@ pub fn build(db: &RecordDb, resolve: impl Fn(&str) -> Option<String>) -> MwSound
     }
     add_emitters(db, &ranges, &mut out);
     out.voices = voice::add_voices(db, &resolve, &mut out.bank, &mut out.cues);
-    out.footsteps = footstep_map();
     out
+}
+
+/// The kind of a thing that opens, as the `on` of an `sf.audio.event` record calls it.
+#[must_use]
+pub fn thing_word(db: &RecordDb, id: &RecordId) -> Option<&'static str> {
+    if db.get::<Door>(id).is_some() {
+        Some("door") // content: code (format word)
+    } else {
+        db.get::<Container>(id).map(|_| "container") // content: code (format word)
+    }
 }
 
 /// `SNDG` kind as a cue suffix.
@@ -280,8 +289,8 @@ pub enum Footwear {
 }
 
 impl Footwear {
-    /// The footstep surface tag (`FootstepMap`).
-    pub fn surface(self) -> &'static str {
+    /// The word the `sf.audio.step` records say it with (`wears`).
+    pub fn word(self) -> &'static str {
         match self {
             Self::Bare => "bare",
             Self::Light => "light",
@@ -289,18 +298,6 @@ impl Footwear {
             Self::Heavy => "heavy",
         }
     }
-}
-
-/// Footstep event names: `left` / `right` (animation `SoundGen: Left/Right` text keys later).
-pub fn footstep_map() -> FootstepMap {
-    let mut map = FootstepMap::default();
-    for (surface, stem) in [("bare", "bare"), ("light", "light"), ("medium", "med"), ("heavy", "heavy"), ("water", "water")] {
-        map.insert("left", Some(surface), RecordId::new(&format!("foot{stem}left")));
-        map.insert("right", Some(surface), RecordId::new(&format!("foot{stem}right")));
-    }
-    map.insert("left", None, RecordId::new("footbareleft"));
-    map.insert("right", None, RecordId::new("footbareright"));
-    map
 }
 
 /// Walk stride 0.7 m at 1.5 m/s or slower, run stride 1.1 m at 4.5 m/s or faster (between: linear).

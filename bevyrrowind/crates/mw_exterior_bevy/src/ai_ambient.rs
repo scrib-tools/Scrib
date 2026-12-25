@@ -29,6 +29,8 @@
 //!   reader also remembers the last non-empty site: the blend keeps being evaluated at the clock's
 //!   hour, so a storm that ends while the player shops still ends for the street.
 //!
+//! - **What people say** ([`tell_the_talk`]): the same reading tells the talk the weather, rain and night outside.
+//!
 //! Without weather records (none loaded) the shares read 0: the night key still moves.
 
 use bevy::prelude::*;
@@ -43,7 +45,9 @@ use mw_walkers_bevy::mannerism::Falling;
 use sf_people_bevy::performer::HostSystems;
 use mw_walkers_bevy::lamp_round::LAMPS_DARK_BY_DAY;
 use sf_tunables_bevy::{Id, Tunables, TunablesAppExt, tunable_changed};
+use mw_rpg_bevy::dialogue::Rpg;
 use mw_weather::WeatherType;
+use sf_rpg::rules::Outside;
 use sf_ai::{AmbientInput, NightEdges};
 use sf_ai_bevy::{AiAmbient, AiAmbientSettings, AiAmbientSystems};
 use sf_calendar::{Calendar, CalendarView};
@@ -122,6 +126,8 @@ pub struct AmbientReader {
     pub climates: Vec<(ClimateIx, f32)>,
     /// The last shares read (storm, rain).
     pub last: (f32, f32),
+    /// The weather over the player's place, patches included (indoors: outside the door).
+    pub weather: Option<PresetIx>,
 }
 
 /// `FixedUpdate`, before [`AiAmbientSystems::Edges`]: the keys for this tick (module docs).
@@ -148,7 +154,11 @@ pub fn read_ambient(
             let hours = clock.now.hours();
             // The patches of a travelling weather pass over the player's place, indoors too.
             let over = map.map(|m| m.under_patches(&records.0, &world.0, &reader.climates, hours));
-            shares(&records.0, &world.0, over.as_deref().unwrap_or(&reader.climates), hours, &reader.presets)
+            let site = over.as_deref().unwrap_or(&reader.climates);
+            let weather = world.0.prevailing(&records.0, site, hours);
+            let shares = shares(&records.0, &world.0, site, hours, &reader.presets);
+            reader.weather = weather;
+            shares
         }
         _ => (0.0, 0.0),
     };
@@ -156,6 +166,19 @@ pub fn read_ambient(
     let hour = hour_of(ambient.calendar(), clock.now);
     let cfg = settings.as_deref().map(|s| s.keys).unwrap_or_default();
     let _ = ambient.read(AmbientInput { storm, rain, hour }, &cfg, clock.now);
+}
+
+/// `FixedUpdate`, after [`read_ambient`]: what it is like outside, for what people say (`world.weather`, `world.raining`,
+/// `world.night`, Morrowind's own weather condition). Written only when it changes.
+#[allow(clippy::needless_pass_by_value)]
+pub fn tell_the_talk(reader: Res<AmbientReader>, ambient: Res<AiAmbient>, records: Option<Res<WeatherRecords>>, rpg: Option<ResMut<Rpg>>) {
+    let (Some(keys), Some(mut rpg)) = (ambient.keys(), rpg) else { return };
+    let weather = reader.weather.zip(records.as_deref()).map(|(p, records)| records.0.preset_id(p));
+    let told = rpg.outside();
+    if (told.weather.as_ref(), told.raining, told.night) != (weather, keys.rain, keys.night) {
+        let outside = Outside { weather: weather.cloned(), raining: keys.rain, night: keys.night };
+        rpg.set_outside(outside);
+    }
 }
 
 /// `FixedUpdate`, before the walkers' hosts: what falls (the frame's precipitation kinds and weather tags) for the NPCs'
@@ -330,7 +353,7 @@ pub fn add(app: &mut App, db: &RecordDb, vfs: Option<&Vfs>) {
         .add_systems(
             FixedUpdate,
             (
-                read_ambient.before(AiAmbientSystems::Edges).run_if(resource_exists::<GameClock>),
+                (read_ambient, tell_the_talk).chain().before(AiAmbientSystems::Edges).run_if(resource_exists::<GameClock>),
                 read_falling.before(HostSystems::Gesture).run_if(resource_exists::<Falling>),
             ),
         )

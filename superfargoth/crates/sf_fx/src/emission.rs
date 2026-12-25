@@ -36,7 +36,7 @@ impl Emission {
         self.owed -= whole;
         let born = (whole as u32).min(def.capacity.saturating_sub(self.alive()));
         if born > 0 {
-            let life = def.life_s.1;
+            let life = def.longest_s();
             match self.alive.back_mut() {
                 Some((left, n)) if life - *left < TOGETHER_S => (*left, *n) = (life.max(*left), *n + born),
                 _ => self.alive.push_back((life, born)),

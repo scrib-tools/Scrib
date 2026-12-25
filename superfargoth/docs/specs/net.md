@@ -1,16 +1,15 @@
 # Co-op networking: host-authoritative 2-4 player co-op
 
-Status: **spec, docs only (N0, 2026-10-19).** Nothing built. Crate choice at N1, code from N2.
-Crates (planned): `sf_net` (thin Bevy plugin, N2: session, handshake, replication rules, prediction
-glue), on a replication crate picked in N1. Game side: Steam transport as an opt-in feature in the
-game repo (N8).
+Status: **N1 and N2 built (2026-12-25): two copies of `sf_sample` (feature `net`, off by default) walk in one level**; tested headless, seen by nobody. Of N3 the shift of the
+own body stands, the replay does not. "First build". The rest is spec only.
+Crates: `sf_net` (no Bevy), `sf_net_bevy` (sockets, session, systems). Steam transport: an opt-in feature in the game repo (N8).
 Sources: the R12 co-op research (`../research/coop/README.md`, crate survey, prior art, "Owner
 decisions (2026-10-19)"), [action.md](action.md) "Co-op readiness" (R11b), [camera.md](camera.md),
 ARCHITECTURE.md §10.
 
 <!-- agent-summary -->
-> **Agent summary (2026-10-26).** Status: spec only (N0); nothing built, `sf_net` does not exist. Timing: N1-N5 after the current phase, N6-N8 after M7 (ROADMAP "[p] Co-op N1-N8"); design-only until after Phase 3. Net-ready rules bind every spec.
-> Planned: `sf_net` (session, handshake, replication rules, prediction glue) on lightyear, or replicon plus a transport plus our own one-entity rollback, picked in the N1 spike. Decisions: 2-4 players, host-authoritative with client prediction, no lockstep; shared world, own characters; direct IP/LAN first, Steam later as opt-in ("Owner decisions", "Topology and transport", "Quest model").
+> **Agent summary (2026-10-26).** Status: N1 and N2 built: `sf_net`, `sf_net_bevy`, `sf_sample --features net`; only people are shared. Timing: N1-N5 after the current phase, N6-N8 after M7 (ROADMAP "[p] Co-op N1-N8"); design-only until after Phase 3. Net-ready rules bind every spec.
+> `renet` carries it ("Crate decision"). Decisions: 2-4 players, host-authoritative with client prediction, no lockstep; shared world, own characters; direct IP/LAN first, Steam later as opt-in ("Owner decisions", "Topology and transport", "Quest model").
 > Read next: "Net-ready rules" before writing any system spec; "Ownership per system" and "Replication model" for state; "Prediction" for own character; "Crate decision (N1 spike)"; "Open questions (owner)".
 <!-- /agent-summary -->
 
@@ -357,16 +356,113 @@ serde round trip of `HitClaim` and `ClaimRefused`.
 
 ## Crate decision (N1 spike)
 
-**2026-12-17, read from source, not confirmed by the owner and not tried:** recommended is replicon + our own rollback
-([crates](../research/coop/crates-2026-12-17.md), [prior art](../research/coop/prior-art-2026-12-17.md)). The code against the
-net-ready rules: code-audit [1](../research/coop/code-audit-2026-12-17.md), [2](../research/coop/code-audit-2-2026-12-17.md),
-[3](../research/coop/code-audit-3-2026-12-17.md); they list where this spec is wrong or silent (sea time, clock skips, held items).
+**2026-12-25, tried on Linux (decided by the agents, owner to confirm): `renet` 2.0.1 with `renet_netcode` 2.0.1 as the transport, our own
+thin messages on top. `bevy_replicon` waits for one yes of the owner.**
 
-Spike pending: lightyear (on replicon) versus replicon + a transport (renet2 or quinnet) + our own one-entity rollback.
-Rule: lightyear if it passes Bevy lag, listen-server quality, non-Avian prediction and build cost; otherwise the second.
-Criteria, setup and link conditioning: [history](archive/net-history.md#crate-decision-n1-spike-moved-2026-11-26).
+| | Runs on Bevy 0.20.1 | Tried | Verdict |
+|---|---|---|---|
+| `bevy_replicon` 0.45.11 + `bevy_replicon_renet` 0.21.1 | yes, no patch | an empty program compiles; 269 packages with Bevy, 43 s cold on 4 cores | recommended for N4-N5 (interest, visibility, many entities). Pulls `xxhash-rust` (BSL-1.0), which `deny.toml` allows for two named crates only, by the owner: **ask first** |
+| `renet` + `renet_netcode` alone | needs no Bevy | compiles, 2 s; MIT, Apache-2.0, BSD only | **taken for N2**: two to four bodies need no replication crate |
+| `lightyear` 0.31.0 | declares Bevy 0.20 | manifest and sync code read, not compiled | no: replays the whole fixed schedule and takes over the clocks ([crates](../research/coop/crates-2026-12-17.md) Q1, Q5) |
+
+`bevy_replicon_renet` runs on the same `renet`, so moving to replicon later replaces who sends the state, not the connection, the handshake or the
+smoothing. Earlier reading: [crates](../research/coop/crates-2026-12-17.md), [prior art](../research/coop/prior-art-2026-12-17.md),
+[old criteria](archive/net-history.md#crate-decision-n1-spike-moved-2026-11-26). The code against the rules: code-audit
+[1](../research/coop/code-audit-2026-12-17.md), [2](../research/coop/code-audit-2-2026-12-17.md), [3](../research/coop/code-audit-3-2026-12-17.md).
+
+## First build (N2 and the start of N3)
+
+### Owner
+
+the topology and the shared world are the owner's (2026-10-19, above). On 2026-12-25 the owner lifted the parking; the lane's order for the
+night: "started twice on one machine; both walk, see each other move with our clips, one leaves and comes back". On 2026-12-25, 15:19, the owner
+answered [the page](../../../docs/reviews/sheet-together-2026-12-25.html): "recommended options", so A, A, A:
+1. *Finding each other:* "Join a game" lists the open games on the same network by themselves; friends elsewhere type the host's address, and the game remembers it.
+2. *Leaving:* the character is gone and comes back where it stood; a line says who left. (Built.)
+3. *Names:* only over a friend one looks at, or who is far away.
+
+### As built
+
+**`sf_net`** (no Bevy): all rules, tested without sockets.
+- *Handshake* (`wire.rs`). `Hello { stage: Stage { build, content: [Module { name, version, hash }], level: { name, hash } }, name, key }`.
+  `Stage::admit` answers with a `PlayerId` or `Refusal(Protocol | Build | Content(differences by name) | Level | Full | AlreadyHere | Garbled)`; the host makes a
+  `Welcome { player, start, others }` of it. `encode_first` puts the protocol number in front in two plain bytes that never move, on both sides, so an
+  old build still gets an answer. The transport's own `protocol_id` stays constant for the same reason.
+- *Channels.* Reliable ordered: hello, answer, `News` (came, left). Unreliable: commands (each packet repeats the newest ones), `Poses`.
+- *`HostFeed`*, around `sf_action::CommandFeed`: a queue, not a cursor. It starts when `net.host.reserve_ticks` wait and gives one command each host tick; an
+  empty queue repeats the last and then presses nothing (the feed's rule), and fills to the reserve again. After a burst two commands become one, with the presses of
+  both, first as many as were made up in the break, so that the way stays the same length; later only when the queue stays too long.
+- *`Pose`*: feet as drawn (`ActionBody::poses`, steps smoothed), yaw, velocity in all three axes (from the last two poses), on the ground, move key and its start
+  tick, and `ack`: the guest's own tick last applied. Enough for a game's animation to walk the body from it.
+- *`ViewClock`*, one for all: draws `net.view.delay_ms` in the past, a little faster or slower to keep that distance. *`PoseTrack`*, one for each other
+  body: a cubic curve through positions and velocities; a short, limited run-on when poses stop, whose error dies away; a jump beyond `net.view.snap_m`
+  is shown as a jump.
+- *`OwnPath`*, for one's own body: feet by own tick. A pose with `ack` is compared with the path; a gap over `net.own.tolerance_m` that lasts
+  `net.own.patience_ms` shifts body and path (`ActionBody::reconcile` lets the drawn body glide); without the patience every late packet would pull twice.
+  **Shift, not replay:** a replay needs the step and the mover callable for one body (code-audit 1, "Can one character run N ticks in one frame?"); that is N3.
+- *Coming back.* The host keeps the last place of each player key; the same key gets it at the next `Welcome` (`sf_net_bevy`).
+- *From the wire.* `sound` leaves out commands no machine makes; a `WorldPos` outside the grid is a read error now (it was a panic: any guest could have ended the
+  host's game).
+
+- *Open games near by* (`near.rs`). Who looks asks the whole network every `net.near.ask_s` on four fixed ports; an open game listens on the first free one and answers with a
+  `Notice` (host's name, level, version, how many play, port). `NearList` has one line a game, by name, and drops who is silent for `net.near.forget_s`. An answer is never
+  longer than the 512-byte question and carries its number, so a host cannot be used to flood somebody and stray answers are not taken. The layout has a mark of its own: a game of another
+  protocol is still listed, and its refusal says why. Asking, not announcing: the asker needs no fixed port, so two players on one computer both see the list.
+
+**`sf_net_bevy`** (built 2026-12-25; tested with two and three `App`s over 127.0.0.1): `host` / `join` / `leave` on the `World`, a `Session` (alone, hosting,
+joining, joined), `Happened` for what a player should hear of. Every system has a run condition, so alone nothing runs.
+- Before the fixed loop, on `Time<Real>`: the transport and its messages; a guest's corrections. In `Last`: packets out. At `AppExit` and on drop: disconnect.
+- `ActionSystems::Command`, host: `HostFeed::take` into each guest's `ActionCharacter::command`. Guest, between `Command` and `Step`: its own command, tick `ActionTick`,
+  with the newest repeats; not before the welcome has put its body down (`ActionBody::teleport`, by the plugin).
+- After `ActionSystems::Move`: host sends `Poses` at `net.send.poses_hz`; guest calls `OwnPath::walked` with the drawn feet. After `Interpolate`: `ViewClock` and `PoseTrack`.
+- Others block one's way on a guest through `OtherBodies`: added after the public set `ListOthers` (`sf_action_bevy`; `list_movers` is in it), taken out again after `Move`.
+- Everybody else is an entity with `Person { player, name }`. On the host it has an `Arrival` (its place) and the game gives it `ActionCharacter` and `ActionBody` (no
+  `PlayerInput`). On a guest it has `Shown` (the `Seen` a game picks its clip by), comes with its first pose, and the plugin moves its `Transform`, beside the own body. The
+  game marks its own body `OwnBody`; another entity (a respawn) clears `OwnPath`.
+- The transport lets in more than four, or `Full` would never be heard. An I/O error of the guest's socket is not the end (Windows reports a closed port that way):
+  `net.line.silence_s` without a word is. The connect token is made by us: the transport's own one fails when two computers' clocks are five minutes apart.
+- `look_near`, `look_away`, `NearGames`; `HostConfig::near` makes a game answer (`near.rs`). The question goes to 255.255.255.255 and to this machine. Known gaps: a computer in several
+  networks asks only in the one its system picks; a network that keeps its computers apart shows nothing, there one types the address.
+- IPv4 when hosting. Somebody whose program died hears `AlreadyHere` until the host's silence is over.
+
+**`sf_sample`**, feature `net` (not default; `src/net.rs`, `Together`): `--host [port]` (24650), `--join <address>[:port]`, `--name <name>`, level `together` unless another
+is named (its spawns `start`, `start-2` .. are the places of newcomers). Hosting and joining begin with `AppPhase::InGame`: a loading screen longer than the line's silence
+would end the connection. A player's key is a random number in `players/` of the user folder, one per name: it finds the place again. `Stage`: the crate's version, each
+mod with a hash of its files in `records/`, `combat/`, `tactics/`, `animation/`, the level's text, all without `\r`; not seen: other code of the same version, `--set`.
+A guest's body on the host has `fight::arm`'s fighter, so that sprinting tires it on both sides. Nobody swings in a session (`Combatant::withheld`): a blow would count on one machine
+only (N4). No pause while in a session; a screen still takes the keys. A generated world cannot be played together yet. Others wear the `sample.body`
+records marked `others: true`, in turn and in a colour each (`bodies.rs`); their clips follow `ActionBody` on the host and `Shown` on a guest. Without such a body: a capsule.
+
+**Tunables** (`net.*`, all `Guess`, `sf_net/src/tunables.rs`): send rate, command repeats; view delay, run-on, snap distance, speed-up, settling; host reserve and shortening; own tolerance and patience; the line's silence.
+
+### Industry comparison
+
+(Code opened on 2026-12-25: `lightyear_sync` and `lightyear_interpolation` 0.31.0, `renet` 2.0.1, `bevy_replicon` 0.45.11;
+the web pages of Valve and Gaffer On Games could not be opened from the cloud). Lightyear draws others 1.2 send intervals behind plus a margin for jitter
+(`lightyear_interpolation/src/timeline.rs:39`) and runs a guest ahead by half the round trip plus jitter (`lightyear_sync/src/timeline/sync.rs:172`). Netahoy, the closest game code read
+([prior art](../research/coop/prior-art-2026-12-17.md), 17 December), lets the host's queue absorb the timing instead, repeats 8 commands, keeps 3 ticks
+of delay, a cubic curve and a clock held within 10 %. renetcode 2.0.0 gives a token without a key 300 s and a line 15 s (`renetcode/src/client.rs:98`), and the host compares it with its own clock (`renetcode/src/server.rs:252`): we make the token ourselves. We take the queue for now: hits by tick (N4) will need lightyear's run-ahead.
+
+*Finding, leaving, names* (2026-12-25). Opened: Luanti's `src/client/camera.cpp`, `drawNametags`
+([source](https://github.com/luanti-org/luanti/blob/master/src/client/camera.cpp)): the name's place is projected and drawn as flat text over the picture, skipped behind the camera; no
+limit of distance and no test for walls. **Still owed:** two more opened sources, one shipped game's rules for leaving and names.
+
+### Reuse check
+
+Ours already: `CommandFeed`, `ActionBody::reconcile`, `Carried`, `OtherBodies`. Taken: `renet`, `renet_netcode`. Written: the four types above;
+no crate offers them without its whole stack (prior art, section 2). Netahoy has no licence: described, not copied.
+
+### Not shared yet (N4 and later)
+
+Found while reading: creatures, items, doors, lamps, talk and jobs of the sample run on each machine for itself; a creature's target
+is one fixed player (`foes.rs`, `PerceptTarget::Player(PlayerKey(1))`); the player's body is always `CharacterId(1)` and `PlayerId` 1 (`player.rs`); `Standstill`
+stops the clock for everyone on that machine; each run of the sample draws its chances from its own clock (`main.rs`, `seed`).
 
 Moved to [history](archive/net-history.md#industry-comparison).
+
+**The menus (as built, 2026-12-25).** The main menu's "Join a game" and the pause menu's "Play together" are the engine's window of rows (`sf_ui_screens` `SheetScreen`, with a line to type into: `SheetField`);
+the sample fills them (`sf_sample/src/net/screens.rs`). A meeting is done once: "New game" later joins nobody. Refused or unanswered, the player is back at the window, which says why. A visit is refused by the save gate
+until that game ends or a save of one's own is loaded: it would be the newest save, and "Continue" would lead into it. If the usual port is taken, any free one is opened; the list knows it.
 
 ## Milestone (co-op N slices)
 
@@ -375,7 +471,7 @@ Each slice is 1-2 steps, verified and committed before the next (R12 §4 outline
 | Slice | When | Content | Done when |
 |---|---|---|---|
 | **N0** | now | this spec and the audit; physics.md "Controller" on the fixed tick | audit committed; §10 entry |
-| N1 | after M6 | crate spike (above) | crate picked, §10 entry |
+| **N1** | 2026-12-25 | crate spike (above) | crate picked |
 | N2 | after M6 | `sf_net`: host/join over UDP (direct IP, LAN discovery), handshake, `PlayerId`, remote players interpolated, net counters | 2 players walk Balmora together |
 | N3 | after M6 | predicted locomotion, jump, swim; reconciliation; net debug overlay | no visible correction at 100 ms RTT |
 | N4 | after M6 | predicted actions (attacks, dodge, traversal with warps); attacker-claimed hits with host checks, projectile fast-forward (combat C7); host spawn ids | two players fight one NPC; mantles stay correct |

@@ -127,7 +127,8 @@ impl Harbour {
         let read = move |_: &Folders| {
             reads.fetch_add(1, SeqCst);
             let profile = if file.exists() { Profile::load(&file).map_err(|e| e.to_string())? } else { Profile::new("quay", []) };
-            Ok((ModRepository::scan(std::slice::from_ref(&folder), &[]), profile))
+            let refused = sf_mods::add_archives(&folder, &[]);
+            Ok(InstalledMods { repo: ModRepository::scan(std::slice::from_ref(&folder), &[]), profile, refused })
         };
         let into = self.at("user/mods");
         let add = move |_: &Folders, folder: &Path| sf_mods::add_mods(folder, &into, &[]).map_err(|e| e.to_string());
@@ -399,6 +400,28 @@ fn a_mod_put_into_the_folder_comes_by_itself_and_one_is_copied_in() {
 }
 
 #[test]
+fn a_mod_dropped_on_the_page_is_copied_in() {
+    let harbour = Harbour::new();
+    let (mut ui, root) = harbour.ready();
+    let drop = |ui: &mut Ui, path: PathBuf| {
+        let window = ui.world_mut().query_filtered::<Entity, With<bevy::window::PrimaryWindow>>().single(ui.world()).unwrap();
+        ui.world_mut().write_message(FileDragAndDrop::DroppedFile { window, path_buf: path });
+        ui.frames(1);
+    };
+    harbour.put("shop", "tar");
+    drop(&mut ui, harbour.at("shop"));
+    until(&mut ui, root, |m| m.mods.rows.len() == 3);
+    assert_eq!(folder_page(&mut ui), None);
+    // Refused: the folder page stays and says why.
+    drop(&mut ui, harbour.at("game"));
+    let start = Instant::now();
+    while !folder_page(&mut ui).is_some_and(|m| matches!(m.page, SetupPage::Folder(p) if p.refused.is_some())) {
+        assert!(start.elapsed() < Duration::from_secs(60));
+        ui.frames(1);
+    }
+}
+
+#[test]
 fn a_profile_that_does_not_read_is_told_and_never_written() {
     let harbour = Harbour::new();
     harbour.write_profile("enabled = [oh no");
@@ -461,4 +484,13 @@ fn a_ready_part_is_prepared_again_on_its_row_and_no_row_asks_while_it_runs() {
     until(&mut ui, root, |m| m.play && m.run.is_none());
     assert_eq!((states(&ui, root), harbour.runs.load(SeqCst)), (vec![PartState::Ready; 2], 1));
     assert!(again(&ui, "knots") && again(&ui, "tar"));
+}
+
+#[test]
+fn an_archive_in_the_mods_folder_that_cannot_be_added_is_told() {
+    let quay = Harbour::new();
+    fs::write(quay.at("user/mods/Net.rar"), b"Rar!").unwrap();
+    let (ui, root) = quay.ready();
+    let trouble = page(&ui, root).model.trouble.clone().unwrap_or_default();
+    assert!(trouble.contains("Net.rar"), "{trouble:?}");
 }

@@ -22,6 +22,7 @@ pub mod difficulty;
 /// The tunables crate, for readers of this crate's `Def`s (the Bevy shell's `NpcTuning`).
 pub use sf_tunables;
 pub mod feel;
+pub mod field;
 pub mod flinch;
 pub mod hud;
 mod fighter;
@@ -89,7 +90,7 @@ pub const ALL_TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &tokens::MELEE, &tokens::RANGED, &tokens::CHARGED, &tokens::MAX_CHAIN, &tokens::GRANT_TIMEOUT_S, &tokens::HOLD_MAX_S, &tokens::COOLDOWN_S, &tokens::STEAL_MARGIN, &tokens::W_DIST, &tokens::W_WAIT, &tokens::W_COUNTER, &tokens::WAIT_CAP_S,
 ];
 pub use react::{ReactionTable, Side, Tier};
-pub use rules::{CombatRules, Contact, DefenderState, Outcome, PoolDelta, RegenState, StandardRules, Swing, SwingPlan, roll, swing_luck};
+pub use rules::{CombatRules, Contact, DefenderState, Outcome, Paid, PoolDelta, RegenState, StandardRules, Swing, SwingPlan, roll, swing_luck};
 pub use shape::{HurtLimb, HurtPose, HurtSet, HurtShape, PosedLimbs, SWEEP_REFINE, SWEEP_STEPS, SWEEP_STEPS_CAPACITY, WeaponShape, closest_on_segment, closest_points, refine_min, segment_distance, sweep_steps};
 pub use sheet::{
     At, CompiledSheet, Costs, Defaults, DrawDef, DrawSpec, GuardDef, GuardSpec, HitDef, HitMask, HitRow, HitSource, HitStopDef, IncludeDef, MaskDef, MoveDef, MoveSpec, MoveTable, Movesets, REACTION_FREE, ReactionDef, SheetDef, SheetError, UseItemDef,

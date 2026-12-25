@@ -52,6 +52,35 @@ pub const IMPACT_ENABLED: Def<bool> = def!(bool "audio.impact.enabled" = false)
     .help("Thrown, knocked and dropped things are heard when they hit something (off until the owner passed it)")
     .source(Source::Guess);
 
+/// `audio.event.enabled`: the switch of the sounds of locks, traps, chests and raised skills.
+// spec: superfargoth/docs/specs/event-sounds.md
+pub const EVENT_ENABLED: Def<bool> = def!(bool "audio.event.enabled" = false)
+    .help("A locked door, a lock picked or not, a trap, an opened chest and a raised skill are heard (off until the owner passed it)")
+    .source(Source::Guess);
+
+/// `audio.step.enabled`: the switch of the ground, the landings, the strokes and the loudness of steps.
+// spec: superfargoth/docs/specs/step-sounds.md
+pub const STEP_ENABLED: Def<bool> = def!(bool "audio.step.enabled" = false)
+    .help("Steps sound by the ground and the speed; landings and swimming are heard (off until the owner passed it: by the footwear alone)")
+    .source(Source::Guess);
+
+macro_rules! step {
+    ($($name:ident: $id:literal = $default:literal, $min:literal..$max:literal, $unit:expr, $field:ident, $help:literal;)*) => {$(
+        #[doc = concat!("`", $id, "`: [`crate::StepParams::", stringify!($field), "`].")]
+        pub const $name: Def<f32> = def!(float $id = $default).range($min, $max).unit($unit).help($help).source(Source::Guess);
+    )*};
+}
+
+step! {
+    STEP_QUIET_MPS: "audio.step.quiet_mps" = 1.0, 0.0..10.0, Unit::None, quiet_mps, "At this speed and below, steps are at their quietest";
+    STEP_LOUD_MPS: "audio.step.loud_mps" = 5.0, 0.1..20.0, Unit::None, loud_mps, "From this speed on, steps are at full volume";
+    STEP_QUIET_VOLUME: "audio.step.quiet_volume" = 0.4, 0.0..1.0, Unit::Ratio, quiet_volume, "Volume of the quietest step and landing";
+    STEP_LAND_MIN_MPS: "audio.step.land_min_mps" = 2.0, 0.1..20.0, Unit::None, land_min_mps, "A landing at a slower fall is silent";
+    STEP_LAND_FULL_MPS: "audio.step.land_full_mps" = 9.0, 0.2..60.0, Unit::None, land_full_mps, "A landing at this fall speed is at full volume";
+    STEP_RANGE_M: "audio.step.range_m" = 15.0, 1.0..100.0, Unit::Meters, range_m, "Steps and landings are heard this far from the listener";
+    STEP_SNEAK_VOLUME: "audio.step.sneak_volume" = 0.0, 0.0..1.0, Unit::Ratio, sneak_volume, "Volume of a sneaking body's steps and landings; 0 silent (owner 2026-12-25)";
+}
+
 macro_rules! impact {
     ($($name:ident: $id:literal = $default:literal, $min:literal..$max:literal, $unit:expr, $field:ident, $help:literal;)*) => {$(
         #[doc = concat!("`", $id, "`: [`crate::ImpactParams::", stringify!($field), "`].")]
@@ -109,6 +138,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &SCRIPT_SOUND,
     &SCRIPT_OVERTIME_S,
     &SCRIPT_LINE_MAX_S,
+    &EVENT_ENABLED,
     &IMPACT_ENABLED,
     &IMPACT_MIN_SPEED,
     &IMPACT_FULL_SPEED,
@@ -124,4 +154,12 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &IMPACT_SLIDE_HOLD_S,
     &IMPACT_SLIDE_FADE_S,
     &FLIGHT_MAX_LOOPS,
+    &STEP_ENABLED,
+    &STEP_QUIET_MPS,
+    &STEP_LOUD_MPS,
+    &STEP_QUIET_VOLUME,
+    &STEP_LAND_MIN_MPS,
+    &STEP_LAND_FULL_MPS,
+    &STEP_RANGE_M,
+    &STEP_SNEAK_VOLUME,
 ];

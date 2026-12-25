@@ -62,6 +62,8 @@ pub enum PauseChoice {
     Rest,
     Save,
     Load,
+    /// Opens the app's window of who plays along. Not in [`PauseChoice::ALL`]: an app that has one lists it.
+    Others,
     Options,
     /// Back to the app's front end (after a yes/no: unsaved progress is lost).
     MainMenu,
@@ -80,7 +82,7 @@ impl PauseChoice {
     ];
 
     /// Every entry there is, for [`Self::named`]: one more variant is one more line here.
-    const EVERY: [Self; 11] = [
+    const EVERY: [Self; 12] = [
         Self::Resume,
         Self::LevelUp,
         Self::Character,
@@ -89,6 +91,7 @@ impl PauseChoice {
         Self::Rest,
         Self::Save,
         Self::Load,
+        Self::Others,
         Self::Options,
         Self::MainMenu,
         Self::Quit,
@@ -114,6 +117,7 @@ impl PauseChoice {
             Self::Rest => &labels.pause_rest,
             Self::Save => &labels.pause_save,
             Self::Load => &labels.pause_load,
+            Self::Others => &labels.pause_others,
             Self::Options => &labels.options,
             Self::MainMenu => &labels.main_menu,
             Self::Quit => &labels.quit,
@@ -131,6 +135,7 @@ impl PauseChoice {
             Self::Rest => "rest",
             Self::Save => "save",
             Self::Load => "load",
+            Self::Others => "others",
             Self::Options => "options",
             Self::MainMenu => "main-menu",
             Self::Quit => "quit",

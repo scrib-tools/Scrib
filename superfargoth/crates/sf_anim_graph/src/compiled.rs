@@ -36,6 +36,8 @@ pub struct ParamDef {
     pub name: String,
     pub ty: ParamType,
     pub default: [f32; 2],
+    /// The yes-or-no tunable it follows ([`crate::asset::ParamSpec::switch`]).
+    pub switch: Option<String>,
 }
 
 /// A clip the graph plays: the product it is loaded from, plus the facts
@@ -172,6 +174,9 @@ pub enum Condition {
     Trigger(u16),
     Event(u16),
     PhaseAtLeast(f32),
+    PhaseNear(f32, f32),
+    /// `node`: the target state's distance-matched player.
+    WayFits { node: u32, share: f32 },
     TimeLeft(f32),
     Finished,
     StateTime(f32),
@@ -185,6 +190,8 @@ pub struct Transition {
     pub when: Vec<Condition>,
     pub blend: Blend,
     pub interruptible: bool,
+    /// [`crate::asset::TransitionSpec::at`].
+    pub at: Option<f32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -687,7 +694,7 @@ pub const LEAN_COUNTER_MAX: usize = 8;
 
 const MAGIC: &[u8; 4] = b"SFAG";
 /// Version of the compiled graph format: raised with every change of a type in it (`format_tests.rs` fails otherwise).
-pub const GRAPH_FORMAT: u32 = 23;
+pub const GRAPH_FORMAT: u32 = 25;
 
 impl CompiledGraph {
     #[cfg(feature = "bake")]

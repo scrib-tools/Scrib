@@ -39,7 +39,7 @@ pub struct Repeat {
 const MOST_PARTS: u64 = 1_000_000; // tunables: const (a limit of the format)
 
 /// splitmix64's finalizer over the seed, the copy and which of its chances it is.
-fn chance(seed: u64, copy: u32, which: u64) -> u64 {
+pub(crate) fn chance(seed: u64, copy: u32, which: u64) -> u64 {
     // tunables: const (maths: splitmix64 constants)
     let mut z = seed.wrapping_add((u64::from(copy) * 4 + which + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15));
     z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
@@ -62,8 +62,7 @@ impl Repeat {
         if self.objects.is_empty() && self.placed.is_empty() {
             out.push("needs objects or placed".to_owned());
         }
-        let parts = u64::from(self.count.0).saturating_mul(u64::from(self.count.1)).saturating_mul((self.objects.len() + self.placed.len()) as u64);
-        if self.count.0 == 0 || self.count.1 == 0 || parts > MOST_PARTS {
+        if self.count.0 == 0 || self.count.1 == 0 || self.parts() > MOST_PARTS {
             out.push(format!("count {:?}: at least one column and one row, and {MOST_PARTS} parts at most", self.count));
         }
         if ![self.spacing.0, self.spacing.1].iter().all(|s| s.is_finite() && *s > 0.0) {
@@ -73,6 +72,11 @@ impl Repeat {
             out.push("needs a finite place and a stray >= 0".to_owned());
         }
         out.iter().map(|p| format!("repeat {:?}: {p}", self.name)).collect()
+    }
+
+    /// Objects and placed records of all its copies.
+    fn parts(&self) -> u64 {
+        u64::from(self.count.0).saturating_mul(u64::from(self.count.1)).saturating_mul((self.objects.len() + self.placed.len()) as u64)
     }
 
     /// Where copy `i` stands, and by how many quarters it is turned.
@@ -109,13 +113,26 @@ impl Level {
         level
     }
 
-    /// The level as it stands, or what is wrong with it. A part's own mistake is told once, not for every copy.
+    /// The level as it stands, with the stones of its courses among its rocks, or what is wrong with it.
     pub(crate) fn built(self) -> Result<Self, Vec<String>> {
+        let mut level = self.repeated()?;
+        if let Some(land) = &mut level.land {
+            land.strew();
+        }
+        Ok(level)
+    }
+
+    /// With its copies written out. A part's own mistake is told once, not for every copy.
+    fn repeated(self) -> Result<Self, Vec<String>> {
         let sound = |problems: Vec<String>| if problems.is_empty() { Ok(()) } else { Err(problems) };
         if self.repeat.is_empty() {
             return sound(self.problems()).map(|()| self);
         }
         sound(self.repeat.iter().flat_map(Repeat::problems).collect())?;
+        // Each may be within the limit and all of them far over it.
+        if self.repeat.iter().fold(0, |n: u64, r| n.saturating_add(r.parts())) > MOST_PARTS {
+            return Err(vec![format!("repeat: {MOST_PARTS} parts at most, all of them together")]);
+        }
         sound(self.laid_out(1).problems())?;
         let level = self.laid_out(u32::MAX);
         sound(level.problems()).map(|()| level)

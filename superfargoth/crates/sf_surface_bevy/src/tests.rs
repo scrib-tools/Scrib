@@ -32,6 +32,7 @@ pub(crate) fn id(s: &str) -> Worldspace {
 
 /// The uniform's Rust slots follow the WGSL struct, field for field.
 #[test]
+#[allow(clippy::too_many_lines, reason = "one line per slot")]
 fn uniform_matches_the_wgsl_struct() {
     let wgsl = include_str!("layer.wesl");
     let body = wgsl
@@ -72,6 +73,13 @@ fn uniform_matches_the_wgsl_struct() {
             ("far_canopy", "vec4<f32>"),
             ("sky", "vec4<f32>"),
             ("puddle", "vec4<f32>"),
+            ("print", "vec4<f32>"),
+            ("print_cells", "vec4<i32>"),
+            ("moss_look", "vec4<f32>"),
+            ("moss_uv", "vec4<f32>"),
+            ("moss_patch", "vec4<f32>"),
+            ("moss_mask", "vec4<f32>"),
+            ("moss_shade", "vec4<f32>"),
         ]
     );
     assert_eq!(
@@ -94,9 +102,12 @@ fn uniform_matches_the_wgsl_struct() {
             U_FAR_CANOPY,
             U_SKY,
             U_PUDDLE,
+            U_PRINT,
+            U_PRINT_CELLS,
+            U_MOSS,
             U_SLOTS
         ],
-        [0, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 21, 22, 23, 24, 25]
+        [0, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14, 15, 16, 17, 21, 22, 23, 24, 25, 26, 27, 32]
     );
     let konst = |name: &str| -> u32 {
         let line = wgsl
@@ -117,9 +128,10 @@ fn uniform_matches_the_wgsl_struct() {
             konst("FLAG_PUDDLE"),
             konst("FLAG_SNOW"),
             konst("FLAG_ASH"),
-            konst("FLAG_RAISE")
+            konst("FLAG_RAISE"),
+            konst("FLAG_MOSS")
         ],
-        [FLAG_WET, FLAG_PUDDLE, FLAG_SNOW, FLAG_ASH, FLAG_RAISE]
+        [FLAG_WET, FLAG_PUDDLE, FLAG_SNOW, FLAG_ASH, FLAG_RAISE, FLAG_MOSS]
     );
     for v in DebugView::ALL {
         assert_eq!(
@@ -223,6 +235,7 @@ fn written(app: &App, cell: IVec2) -> Option<[u8; 4]> {
         .0
         .iter()
         .rev()
+        .filter(|w| w.layer == 0)
         .find_map(|w| {
             let l = t.as_ivec2() - w.texel.as_ivec2();
             (l.x >= 0 && l.y >= 0 && l.x < w.size.x.cast_signed() && l.y < w.size.y.cast_signed())
@@ -510,9 +523,9 @@ fn cover_array_packs_layers_and_placeholder() {
     use crate::cover::{
         COVER_SIZE, CoverChannel, LayerImage, NEUTRAL_ALBEDO, NEUTRAL_NRAO, SurfaceLayer, cover_slots, pack,
     };
-    let empty = pack(&[None, None]);
+    let empty = pack(&[None, None, None]);
     assert_eq!((empty.size, empty.mips, empty.slices, empty.data.as_slice()), (1, 1, 1, &NEUTRAL_ALBEDO[..]));
-    assert_eq!(cover_slots(&[None, None]), [Vec4::ZERO; 2]);
+    assert_eq!(cover_slots(&[None, None, None]), [Vec4::ZERO; 2]);
 
     // Ash only: a flat sRGB grey 2×2 albedo with height 200, no normal or arm map.
     let mut layer = SurfaceLayer::new(CoverChannel::Ash, "ash.dds");
@@ -525,7 +538,7 @@ fn cover_array_packs_layers_and_placeholder() {
         normal: None,
         arm: None,
     };
-    let layers = [None, Some(source)];
+    let layers = [None, Some(source), None];
     let array = pack(&layers);
     let per_slice: usize = (0..10).map(|m| (512usize >> m).pow(2) * 4).sum();
     assert_eq!((array.size, array.mips, array.slices, array.data.len()), (COVER_SIZE, 10, 4, per_slice * 4));

@@ -161,3 +161,18 @@ strength 0.40)`, sanity shot `shots/p9/hit.png` at the hit; the flinch itself ne
   or a bounced bottle hit you and bounce off, never pass through you? (4) Carrying a bottle, or a basket you stood on, are
   you never pushed or sunk into the floor (if you sink: first or third person, view or body)?
 - Status: awaiting owner (physics-pass, 2026-11-29).
+
+### PH-STUMBLE: pushed people catch themselves (`owner_launch.sh scene level-stumble-lab`; superfargoth/docs/specs/stumble.md)
+- Kind: test scene `level-stumble-lab`, noon. The switch "People catch themselves with steps" is on; it is on the panel (Insert).
+- Look for: left to right 15, 50, 80, 125, 200 N s: gives way, steps, more steps, stumbles, falls and gets up. Off: as before.
+- Reachable: `sf_physics_bevy` `stumble::tests`; `mw_walkers_bevy` `physics_tests` for the game's side.
+
+### PH-BRUSH: people brush past each other (`owner_launch.sh scene level-brush-lab`; superfargoth/docs/specs/brush.md)
+- Kind: test scene `level-brush-lab`, noon. The switches "People give way when touched" and "People catch themselves with steps" are on; both on the panel (Insert).
+- Look for: left to right a walk, a run, a sprint into somebody who stands: shoulder and a step, a stumble, a fall. Right: two pass. Behind: one through a crowd.
+- Reachable: `sf_physics_bevy` `brush::tests` (touch, step, fall, the player's side); the level's walks have not been run in the game.
+
+### PH-DOWN: how long people stay down (`owner_launch.sh scene level-knockdown-lab`; superfargoth/docs/specs/knockdown.md)
+- Kind: test scene `level-knockdown-lab`, noon. The switch "Harder blows keep people down longer" is on; it is on the panel (Insert).
+- Look for: front row, blows from four sides: up from the side they lie on. Middle row, 180 to 540 N s from left to right: down longer. Back: two animals.
+- Reachable: `sf_ragdoll` `rise::`, `sf_anim_graph` `exits::`, `sf_physics_bevy` `ragdoll::tests::a_harder_blow_keeps_it_down_longer`.

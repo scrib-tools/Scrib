@@ -61,6 +61,7 @@ pub mod feel;
 pub mod focus_bodies;
 pub mod fp_arms;
 mod fp_eye;
+mod freerun;
 pub mod fp_feel;
 pub mod grip;
 pub mod held;
@@ -197,8 +198,28 @@ pub fn player_slots_with(files: &PlayerFiles) -> Vec<String> {
     for sheet in std::iter::once(&files.sword_1h).chain(files.movesets.values()) {
         out.extend(files.sheet(sheet).map(|def| def.slots()).unwrap_or_default());
     }
+    out.extend(drive_slots(files));
     let mut seen = std::collections::HashSet::new();
     out.retain(|s| seen.insert(s.clone()));
+    out
+}
+
+/// The clip slots of the rules that keep their own speed ([`sf_action::Drive`]), a wall run's also per side of the wall
+/// (`<slot>.left`, `<slot>.right`). One more such move brings its slots by its record.
+fn drive_slots(files: &PlayerFiles) -> Vec<String> {
+    let mut set = RuleSetBuilder::new();
+    for text in &files.rules {
+        set.add_ron(&Origin::Framework, text);
+    }
+    let Ok(rules) = set.build() else { return Vec::new() }; // `rules_with_rigs` says why
+    let mut out = Vec::new();
+    for r in rules.iter() {
+        match r.rule.drive {
+            Some(sf_action::Drive::WallRun { .. }) => out.extend(r.rule.slots.iter().flat_map(|s| [s.clone(), format!("{s}.left"), format!("{s}.right")])),
+            Some(_) => out.extend(r.rule.slots.iter().cloned()),
+            None => {}
+        }
+    }
     out
 }
 
@@ -268,8 +289,8 @@ pub struct PlayerFiles {
     /// ([`mw_combat::weapon_classes::tactics_path`]); those without a file are not here.
     pub class_tactics: std::collections::BTreeMap<String, String>,
     /// The move rule files, in the order they are added: [`sf_action::BASE_RULES_PATH`], [`sf_action::TRAVERSAL_RULES_PATH`],
-    /// [`sf_action::SEAT_RULES_PATH`].
-    pub rules: [String; 3],
+    /// [`sf_action::SEAT_RULES_PATH`], [`sf_action::FREERUN_RULES_PATH`].
+    pub rules: [String; 4],
     /// [`mw_graphs::first_person::FIRST_PERSON_PATH`].
     pub first_person: String,
     /// [`mw_combat::CREATURE_SHEET_PATH`]: the template every creature rig's sheet is cut from (C6f).
@@ -324,7 +345,7 @@ impl PlayerFiles {
         }
         // Rules may name rules of another file, so each of the VFS's joins the set only if the whole still builds.
         let mut rules = shipped.rules.clone();
-        for (i, path) in [sf_action::BASE_RULES_PATH, sf_action::TRAVERSAL_RULES_PATH, sf_action::SEAT_RULES_PATH].into_iter().enumerate() {
+        for (i, path) in [sf_action::BASE_RULES_PATH, sf_action::TRAVERSAL_RULES_PATH, sf_action::SEAT_RULES_PATH, sf_action::FREERUN_RULES_PATH].into_iter().enumerate() {
             let with = |t: &str| {
                 let mut set = RuleSetBuilder::new();
                 for (j, text) in rules.iter().enumerate() {
@@ -404,7 +425,7 @@ impl PlayerFiles {
             movesets,
             classes,
             tactics: mw_combat::SWORD_1H_TACTICS.clone(),
-            rules: [sf_action::BASE_RULES.clone(), sf_action::TRAVERSAL_RULES.clone(), sf_action::SEAT_RULES.clone()],
+            rules: [sf_action::BASE_RULES.clone(), sf_action::TRAVERSAL_RULES.clone(), sf_action::SEAT_RULES.clone(), sf_action::FREERUN_RULES.clone()],
             first_person: mw_graphs::first_person::builtin_first_person(),
             creature_sheet: mw_combat::CREATURE_SHEET.clone(),
             creature_tactics: mw_combat::creature::shipped_tactics(),
@@ -516,6 +537,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
     dodge_sprint::add(app);
     player_view::add(app);
     fp_eye::add(app, &first_person);
+    freerun::add(app);
     fp_feel::add(app);
     fp_arms::add(app);
     screen_edges::add(app);
@@ -589,8 +611,12 @@ pub fn rules_with_rigs(files: &PlayerFiles, clips: &[SlotClip], sheet: Option<&C
     // The loader took only the pose clips of known families ([`pose_clips_to_load`]): any other clip named by the
     // pose contract is one of the player's own slots.
     let own = player_slots_with(files);
+    let driven = drive_slots(files);
     for c in clips {
-        if TRAVERSAL_SLOTS.contains(&c.slot.as_str()) {
+        if driven.contains(&c.slot) {
+            let info = if c.clip.loop_range.is_some() { SlotInfo::looping() } else { SlotInfo::once(c.clip.duration) };
+            slots = slots.with(&c.slot, info);
+        } else if TRAVERSAL_SLOTS.contains(&c.slot.as_str()) {
             slots = slots.with(&c.slot, SlotInfo::once(c.clip.duration));
         } else if sf_interaction_bevy::pose_clip_family(&c.slot).is_some() && !own.contains(&c.slot) {
             // A seat clip is timed under its own name: the seat rules reach it through the
@@ -1439,10 +1465,12 @@ pub(crate) struct Aimable<'w, 's> {
     listed: Res<'w, FocusBodies>,
     actors: Query<'w, 's, Movers, Without<PlayerBody>>,
     corpses: Query<'w, 's, Corpses, (With<mw_walkers_bevy::physics::Dead>, Without<Mover>)>,
+    mounts: Query<'w, 's, &'static sf_mount_bevy::Mount>,
+    riding: Option<Res<'w, sf_mount_bevy::MountSettings>>,
 }
 
 impl Aimable<'_, '_> {
-    /// The actors within `near` metres of `here`, and which of them are dead.
+    /// The actors and mounts within `near` metres of `here`, and which of them are dead.
     fn actor_shapes(&self, here: &Location, near: f32) -> (Vec<AimBody<ScriptHandle>>, Vec<ScriptHandle>) {
         let mut dead = Vec::new();
         let mut shapes: Vec<AimBody<ScriptHandle>> = self
@@ -1461,6 +1489,10 @@ impl Aimable<'_, '_> {
                 dead.push(ScriptHandle(p.0.0));
                 shapes.push(AimBody { handle: ScriptHandle(p.0.0), feet: c.feet, radius: c.radius, height: c.height });
             }
+        }
+        for m in self.mounts.iter().filter(|m| self.riding.as_ref().is_some_and(|r| r.enabled) && m.worldspace == here.worldspace) {
+            let near = m.circles().filter(|(feet, _)| here.pos.delta_f32(*feet).length() < near);
+            shapes.extend(near.map(|(feet, radius)| AimBody { handle: ScriptHandle(m.placement.0), feet, radius, height: m.kind.height }));
         }
         (shapes, dead)
     }
@@ -1680,6 +1712,8 @@ mod tests_idle;
 #[cfg(test)]
 mod tests_avatar;
 #[cfg(test)]
+mod tests_facing;
+#[cfg(test)]
 mod tests_console_pick;
 #[cfg(test)]
 mod tests_held;
@@ -1703,6 +1737,8 @@ mod tests_files;
 mod tests_first_fights;
 #[cfg(test)]
 mod tests_combat;
+#[cfg(test)]
+mod tests_combat_person;
 #[cfg(test)]
 mod tests_hit_fx;
 #[cfg(test)]

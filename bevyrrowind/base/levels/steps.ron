@@ -1,0 +1,54 @@
+// spec: superfargoth/docs/specs/foot-steps.md
+// Settle steps (docs/specs/test-levels.md "Settle steps", visual-checks anim.md ANIM-24): four NPCs on a bare floor go a short
+// way and stop, over and over, each at its own speed and heading. Meters, y up, x east, z south; yaw 0 faces north (-z), 180
+// south, 90 west, 270 east. The camera looks north: three cross the picture from side to side, so a slide shows, the fourth
+// comes toward it. The ways are of uneven length, so the stops fall anywhere in the stride. The third stops turned off its
+// way. Trousers and shoes, so the feet show.
+// Controls: steps.kit.ron. Reachability: `level/foot_steps_tests.rs`.
+(
+    name: "steps",
+    description: "Settle steps: four NPCs walk a short way and stop, over and over, at different speeds and headings; you are free to walk there",
+    hour: Some(12.0),
+    weather: Some("clear"),
+    cameras: [
+        (name: "row", eye: (0.0, 1.5, 6.4), target: (0.0, 0.7, 0.0)),
+        (name: "feet", eye: (0.4, 0.7, 3.6), target: (0.4, 0.3, 0.6)),
+    ],
+    spawns: [
+        // The player (F11), beside them on free floor.
+        (name: "start", at: (0.0, 0.0, 10.0)),
+        (name: "slow-a", at: (-1.6, 0.0, 0.6), yaw: 90.0),
+        (name: "slow-b", at: (0.5, 0.0, 0.6), yaw: 270.0),
+        (name: "slow-c", at: (1.9, 0.0, 0.6), yaw: 270.0),
+        (name: "brisk-a", at: (-2.6, 0.0, -0.8), yaw: 90.0),
+        (name: "brisk-b", at: (0.1, 0.0, -0.8), yaw: 270.0),
+        (name: "brisk-c", at: (2.7, 0.0, -0.8), yaw: 270.0),
+        (name: "aslant-a", at: (-3.0, 0.0, -2.4), yaw: 130.0),
+        (name: "aslant-b", at: (1.3, 0.0, -2.4), yaw: 230.0),
+        (name: "runner-a", at: (3.6, 0.0, -5.0), yaw: 0.0),
+        (name: "runner-b", at: (3.6, 0.0, 1.3), yaw: 180.0),
+    ],
+    objects: [
+        (name: "floor", shape: Ground(size: (28.0, 28.0))),
+    ],
+    actors: [
+        (id: "fargoth", spawn: "slow-a", outfit: Some(["common_shirt_01", "common_pants_01", "common_shoes_01"]), steps: [
+            Walk(to: "slow-b", speed: 1.0, wait: 2.0),
+            Walk(to: "slow-c", speed: 1.0, wait: 2.0),
+            Walk(to: "slow-a", speed: 1.0, wait: 2.0),
+        ]),
+        (id: "hrisskar flat-foot", spawn: "brisk-a", outfit: Some(["common_shirt_02", "common_pants_02", "common_shoes_02"]), steps: [
+            Walk(to: "brisk-b", speed: 1.7, wait: 1.8),
+            Walk(to: "brisk-c", speed: 1.7, wait: 1.8),
+            Walk(to: "brisk-a", speed: 1.7, wait: 1.8),
+        ]),
+        (id: "draren thiralas", spawn: "aslant-a", outfit: Some(["common_shirt_03", "common_pants_03", "common_shoes_03"]), steps: [
+            Walk(to: "aslant-b", speed: 1.4, wait: 2.4),
+            Walk(to: "aslant-a", speed: 1.4, wait: 2.4),
+        ]),
+        (id: "elone", spawn: "runner-a", outfit: Some(["common_shirt_02", "common_pants_02", "common_shoes_02"]), steps: [
+            Walk(to: "runner-b", speed: 3.6, run: true, wait: 2.6),
+            Walk(to: "runner-a", speed: 3.6, run: true, wait: 2.6),
+        ]),
+    ],
+)

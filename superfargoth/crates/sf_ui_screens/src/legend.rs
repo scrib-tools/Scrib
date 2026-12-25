@@ -26,9 +26,9 @@ use crate::keybinds::{KeybindCell, KeybindsParts};
 use crate::labels::ScreenLabels;
 use crate::widgets::{ScreenColors, classes, part, role, show, text_px};
 use crate::{
-    ChargenPart, ChargenScreen, ComposeScreen, ContainerScreen, CraftScreen, DeathScreen, DialogueScreen, InventoryScreen, JournalUi,
+    ChargenPart, ChargenRowKind, ChargenScreen, ComposeScreen, ContainerScreen, CraftScreen, DeathScreen, DialogueScreen, InventoryScreen, JournalUi,
     KeybindsScreen, LevelUpPart, LevelUpScreen, ListScreen, MainMenuScreen, MapScreen, OptionsScreen, PauseMenuScreen, RestScreen,
-    SaveLoadScreen, ServiceLabels, ServiceListScreen, SheetScreen, StartPage, StartView, SweetSpotScreen, TradeScreen, screen_of,
+    SaveLoadScreen, ServiceLabels, ServiceListScreen, SheetScreen, StartPage, StartView, SweetSpotScreen, TradeScreen, TypeScreen, screen_of,
 };
 
 /// The legend is shown (`ui.legend.enabled`; the game binds it).
@@ -58,6 +58,13 @@ pub struct LegendLabels {
     pub turn: String,
     /// Tries the lock by chance.
     pub auto: String,
+    /// The keyboard on the screen, its keys too.
+    pub capitals: String,
+    pub symbols: String,
+    pub space: String,
+    pub delete: String,
+    pub done: String,
+    pub type_letter: String,
 }
 
 impl Default for LegendLabels {
@@ -77,6 +84,12 @@ impl Default for LegendLabels {
             find_me: s("Find me"),
             turn: s("Turn (hold)"),
             auto: s("Try your luck"),
+            capitals: s("Capitals"),
+            symbols: s("Symbols"),
+            space: s("Space"),
+            delete: s("Delete"),
+            done: s("Done"),
+            type_letter: s("Type"),
         }
     }
 }
@@ -115,6 +128,7 @@ pub(crate) struct Screens<'w, 's> {
     craft: Query<'w, 's, &'static CraftScreen>,
     compose: Query<'w, 's, &'static ComposeScreen>,
     sweet_spot: Query<'w, 's, &'static SweetSpotScreen>,
+    typing: Query<'w, 's, &'static TypeScreen>,
     readers: Query<'w, 's, (Entity, &'static RichReader, &'static ReaderState)>,
     boxes: Query<'w, 's, (), With<MessageBoxView>>,
     asked: Option<Res<'w, MessageBoxes>>,
@@ -208,7 +222,10 @@ fn legend_of(root: Entity, on_pad: bool, screens: &Screens, labels: &ScreenLabel
         say(live, UiAction::Confirm, &l.select);
         say(true, UiAction::Back, &labels.back);
     } else if let Ok(s) = screens.sheet.get(root) {
-        say(s.focused().is_some_and(|r| !r.key.is_empty()), UiAction::Confirm, &l.select);
+        match s.model.field.as_ref().filter(|_| s.typing()) {
+            Some(field) => say(true, UiAction::Confirm, &field.button),
+            None => say(s.focused().is_some_and(|r| !r.key.is_empty()), UiAction::Confirm, &l.select),
+        }
         say(true, UiAction::Back, &labels.back);
     } else if let Ok(s) = screens.list.get(root) {
         say(s.focused().is_some_and(|r| !r.key.is_empty()), UiAction::Confirm, if s.model.act.is_empty() { &l.select } else { &s.model.act });
@@ -220,6 +237,8 @@ fn legend_of(root: Entity, on_pad: bool, screens: &Screens, labels: &ScreenLabel
             Some(ChargenPart::Confirm) => (s.model.ready, &l.select),
             // On the pick, in the field and on its button Confirm goes on; from the last field it only leaves the field.
             Some(ChargenPart::Option(_) | ChargenPart::Text | ChargenPart::Next) => (s.has_next(), &s.model.next_label),
+            // A slider has nothing to confirm.
+            Some(ChargenPart::Row(i)) => (s.row(i).is_some_and(|r| !matches!(r.kind, ChargenRowKind::Slider { .. })), &l.select),
             other => (other.is_some(), &l.select),
         };
         say(live, UiAction::Confirm, does);
@@ -260,6 +279,8 @@ fn legend_of(root: Entity, on_pad: bool, screens: &Screens, labels: &ScreenLabel
     } else if let Ok(s) = screens.compose.get(root) {
         return s.legend(labels, l);
     } else if let Ok(s) = screens.sweet_spot.get(root) {
+        return s.legend(labels, l);
+    } else if let Ok(s) = screens.typing.get(root) {
         return s.legend(labels, l);
     } else if let Some(list) = screens.message(root, l).or_else(|| screens.reader(root, l)) {
         return list;

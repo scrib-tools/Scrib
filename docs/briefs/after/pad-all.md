@@ -1,0 +1,32 @@
+# The whole game by pad (row `pad-all`, lane `tools`, branch `claude/after-pad-all`)
+
+**Found on 25 December: most of the row was built before** (CHAIN-6, 23 December; `bevyrrowind/docs/specs/ui-adapter.md` "Gamepad in play").
+- Play: every action has a pad button or a pause menu entry (cast LT, next spell d-pad left, map Select, rest and magic by Start): `mw_controls_bevy`
+  `every_play_action_has_a_pad_way`, `no_two_pad_defaults_clash_in_play`.
+- Screens: 22 stock screens open, move, confirm and close by a real `Gamepad` and name their buttons (`sf_ui_screens` `tests_pad.rs`,
+  `tests_legend.rs` `STOCK`). The HUD's edit mode and the folder screen have pad tests of their own.
+
+**New here:** `every_control_in_view_is_reached_by_pad` (`tests_pad.rs`): walks each screen of `STOCK` with the cross and the shoulder
+buttons and names each control in view that never gets the focus. Green: nothing is out of reach.
+What the cross does not touch has another button, listed in `OTHER_WAY` (tabs by the shoulders, minus and plus by left and right, the trade's offer by a click
+of the right stick; that list was read from the code, not pressed by this test). About 50 s, four threads. It never presses A, so what opens behind a control is not walked.
+
+## Typing a name with a pad (25 December, second run)
+
+**For the owner:** scene `level-spellmaking`, switch "Type with the controller" on its panel (on there, off in the game: `ui.typing.enabled`). Talk to the mage,
+Spellmaking, go to the name with the controller, press A: a keyboard comes up. The page with the three ways: `docs/reviews/sheet-pad-typing-2026-12-25.html`,
+two questions, **not answered yet**. Spec: `superfargoth/docs/specs/pad-typing.md`. Works in every screen with a text field: creation, spell making, crafting.
+
+## Left
+1. **After the owner's answer:** switch it on in the game; if they want the order of letters in Options, a row that names `ui.typing.keys` (the way of
+   `ui.dialogue.layout`: `sf_ui_screens/src/talk_layout.rs` `offer`). The sample has no `sf.typing` record yet. The keyboard is not in the table of text sizes
+   (`sf_ui_screens/src/demo/sizes.rs`) nor in `STOCK`: nobody has checked that nothing is cut at 150 %. No theme styles `sf-type-*` by itself.
+2. `STOCK` lacks the creation's windows (`chargen_windows.rs`) and the list screen (magic): add them. Nothing checks that a new `ui.screen` record has a
+   row there.
+3. BG-46's live check with a real pad: the owner's.
+
+**What ran (second run):** all of `sf_ui_screens` (482, five of them new: `tests_type.rs`), `sf_ui` `typing` (5), named tests of `mw_mods` and `mw_rpg_bevy` (16),
+clippy with all targets of `sf_ui`, `sf_ui_bevy`, `sf_ui_screens`, `mw_mods`, `mw_player_bevy`, `mw_rpg_bevy`, `mw_devtools_bevy`; the four censuses. Not run: the other tests of
+those game crates, `mw_exterior_bevy` `spellmaking_lab_tests` (its scene has one more flag), CI, hakari, deny. Nobody has seen the keyboard on a screen.
+
+MERGED: `claude/after-pad-all`. Next: the owner's answer to the page, then Left, 1.

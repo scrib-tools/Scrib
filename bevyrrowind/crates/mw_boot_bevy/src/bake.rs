@@ -116,7 +116,10 @@ pub fn run(
         progress.begin(id, total as u64);
         Ok(())
     };
-    let baker = mw_bake::model_baker(store.clone(), gate.clone());
+    // A mod's `.glb` over a `.nif` of the same path (textures-adapter.md does the same for pictures).
+    let swaps = mw_bake::model_swaps(&vfs, &db);
+    let importers = importers.with_swaps(swaps.clone());
+    let baker = mw_bake::model_baker_with(store.clone(), gate.clone(), &importers);
     // Meshes + LODs, and each model's static collision source (bake-adapter.md).
     let mut keys = mw_bake::model_keys(&paths);
     keys.extend(mw_bake::collision::collision_keys(&paths));
@@ -128,6 +131,13 @@ pub fn run(
     let subjects = |gone: bool| unmade(gone).map(|(k, _)| k.subject.as_str()).collect::<HashSet<_>>();
     let (missing, broken) = (subjects(true), subjects(false));
     tell.failed("models", unmade(false));
+    if !swaps.is_empty() {
+        let (replaced, kept) = mw_bake::swapped_models(&store, &baker.manifest(), &swaps, &paths);
+        println!("{} models replaced by a mod's", replaced.len());
+        if !kept.is_empty() {
+            println!("{} models a mod replaces keep their own shape, because they move: {}", kept.len(), kept.join(", "));
+        }
+    }
     let nav_setup = mw_bake::nav::NavSetup::new(&vfs, tunables)?;
     let at_once = tunables.id_of(&CHAINS_AT_ONCE).map_or(CHAINS_AT_ONCE.default_value(), |id| tunables.read(id)) as usize;
     let ext = [world::exterior()];
@@ -206,7 +216,7 @@ pub fn run(
             let mut baker = baker.clone();
             tell.during("textures", || {
                 // Albedo de-lighting (bake.md "De-lighting"): roles per model, de-lit BC7 KTX2 per texture, the layer's index.
-                let delight = mw_bake::delight::bake_delight(&mut baker, &vfs, &paths, mw_bake::delight::DEFAULT_STRENGTH, &textures);
+                let delight = mw_bake::delight::bake_delight(&mut baker, &importers, &vfs, &paths, mw_bake::delight::DEFAULT_STRENGTH, &textures);
                 tell.failed("textures", each(&delight.failures).filter(|(k, _)| k.step != mw_bake::delight::ROLES_STEP));
                 if progress.stopped() {
                     return;

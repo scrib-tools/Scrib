@@ -37,8 +37,8 @@
 //! - Knockdowns (P8b) and hit reactions (P9): capsule impacts of at least
 //!   [`KNOCKDOWN_IMPULSE`] knock a walker down: the host's
 //!   [`RagdollTakeover`] hook first (Delirium for human walkers in the app),
-//!   else the powered ragdoll (get-up from the `Knockout@tail` clip's first
-//!   frame); lighter ones kick the graph's
+//!   else the powered ragdoll (up by one of its graph's own ways:
+//!   `sf_physics_bevy::ways_up`); lighter ones kick the graph's
 //!   `HitReact` springs. An impact is the incoming body's momentum at first
 //!   contact (`sf_physics::impact_impulse`), never the solver's contact
 //!   force: walking into a ball lying on the street is no hit. A root with an `ActionBody` (combat's
@@ -92,7 +92,9 @@ use sf_character_bevy::CharacterBody;
 use sf_controller_bevy::{Dormant, Held};
 use sf_interaction_bevy::HeldProp;
 use sf_controller_bevy::Mover;
-use sf_physics_bevy::{BodyProxies, ImpactOnCharacter, Ragdoll, RagdollFailed, RagdollGotUp, RagdollMode, RagdollSource, RagdollStats, clip_root_body};
+use sf_controller::balance::Footing;
+use sf_physics_bevy::stumble::{Footings, LostBalance, Shove, Stumbling};
+use sf_physics_bevy::{BodyProxies, ImpactOnCharacter, Ragdoll, RagdollFailed, RagdollGotUp, RagdollMode, RagdollSource, RagdollStats, ways_up};
 use sf_ragdoll::{RAGDOLL_COOK, RagdollDef, RagdollPolicy};
 use sf_records::RecordDb;
 use sf_world::{Placement, PlacementClass, WorldspaceId};
@@ -102,6 +104,7 @@ use sf_world_bevy::{ActiveWorldspace, PlacementSpawners, WorldPosOf, from_grid, 
 /// Adds physics to the streamed viewer. `db` gives item weights and the
 /// carryable lights (without it, items weigh their volume × 400 kg/m³).
 pub fn add(app: &mut App, store: Store, manifest: Manifest, debug: bool, db: Option<Arc<RecordDb>>) {
+    crate::brushed::add(app);
     let ragdolls = ragdoll_source(store.clone(), manifest.clone());
     let (body_store, body_manifest) = (store.clone(), manifest.clone());
     let bodies = move |model: &str| -> Option<Arc<BodyShape>> {
@@ -332,9 +335,8 @@ pub const KNOCKDOWN_HANDOFF: f32 = 0.05;
 /// The graph flag a knockdown sets and the get-up clears (`mw_graphs` `knocked_out`).
 const KNOCKED_OUT: &str = "knocked_out";
 
-/// The get-up clip (`mw_graphs` `knockout_end` state): its first frame places
-/// the character's root at the get-up ([`RagdollMode::Knockdown`] `get_up`).
-const GET_UP_CLIP: &str = "Knockout@tail";
+/// The graph number that chooses the way up.
+const GET_UP: &str = mw_graphs::names::params::GET_UP;
 
 /// A knocked-down character: its mover stays [`Held`] (so [`Dormant`]) until it gets up;
 /// `body_local` is its body's local transform before the ragdoll moved it.
@@ -417,7 +419,7 @@ pub type TakeRagdoll = dyn Fn(&PhysicsTakeover, &mut Commands) -> bool + Send + 
 /// pushing its own takeover; a powered-ragdoll knockdown is never asked: its ragdoll takes the impact itself).
 /// One impact per character per frame, except on a held body: there every impact (one per contact start on its body
 /// proxies, character-shapes.md S3) is a further push, with the struck proxy's joint.
-#[allow(clippy::needless_pass_by_value, clippy::type_complexity)]
+#[allow(clippy::needless_pass_by_value, clippy::type_complexity, clippy::too_many_arguments)]
 pub(crate) fn knockdown(
     mut impacts: MessageReader<ImpactOnCharacter>,
     characters: Query<(&CharacterBody, Has<Mover>, Has<Held>, Has<KnockedDown>, Option<&BodyProxies>, Has<ActionBody>)>,
@@ -425,10 +427,18 @@ pub(crate) fn knockdown(
     pos_of: WorldPosOf,
     source: Res<RagdollSource>,
     takeover: Option<Res<RagdollTakeover>>,
+    (footings, feet, mut shoves, mut lost): (Footings, Query<(&Mover, Option<&Stumbling>)>, Option<ResMut<Messages<Shove>>>, Option<MessageReader<LostBalance>>),
     mut commands: Commands,
 ) {
     let mut seen = Vec::new();
-    for hit in impacts.read() {
+    // Who ran out of steps goes down as from a blow, whatever the push was.
+    let fallen: Vec<ImpactOnCharacter> = lost.iter_mut().flat_map(|l| l.read().copied().collect::<Vec<_>>()).filter_map(|l| {
+        let (mover, _) = feet.get(l.entity).ok()?;
+        let point = mover.loco.position.offset(Vec3::Y * (0.7 * mover.params.height)); // tunables: const (the chest)
+        Some(ImpactOnCharacter { entity: l.entity, by: None, impulse: l.push.length().max(KNOCKDOWN_IMPULSE), point, direction: l.push.normalize_or_zero(), shape: None })
+    }).collect();
+    let falls = fallen.len();
+    for (i, hit) in fallen.iter().chain(impacts.read()).enumerate() {
         if hit.impulse < HIT_REACT_IMPULSE || seen.contains(&hit.entity) {
             continue;
         }
@@ -436,7 +446,15 @@ pub(crate) fn knockdown(
         if knocked {
             continue;
         }
+        // A push the body can take: its feet answer (stumble.md), the trunk only gives way.
+        let push = hit.direction * hit.impulse;
+        let footing = (i >= falls && mover && !held).then(|| feet.get(hit.entity).ok().and_then(|(m, now)| footings.ask(m, now, push))).flatten();
+        let caught = footing.is_some_and(|f| f != Footing::Falls);
+        if caught && let Some(shoves) = shoves.as_deref_mut() {
+            shoves.write(Shove { entity: hit.entity, push });
+        }
         if !action
+            && !caught
             && let Some(take) = takeover.as_deref()
         {
             let impulse = hit.direction * hit.impulse;
@@ -455,7 +473,7 @@ pub(crate) fn knockdown(
         }
         let Ok((mut animator, local, global)) = bodies.get_mut(body.body) else { continue };
         seen.push(hit.entity);
-        if hit.impulse < KNOCKDOWN_IMPULSE || action {
+        if hit.impulse < KNOCKDOWN_IMPULSE || action || caught {
             // Into the model frame: the body's world rotation and scale.
             let Some(origin) = pos_of.get(body.body) else { continue };
             let (scale, rotation, _) = global.to_scale_rotation_translation();
@@ -468,21 +486,14 @@ pub(crate) fn knockdown(
         }
         animator.set_bool(KNOCKED_OUT, true);
         commands.entity(hit.entity).try_insert(KnockedDown { body_local: *local });
-        let get_up = get_up_body(&source, &body.skeleton, &animator);
-        if get_up.is_none() {
-            info!("ragdoll: {} has no {GET_UP_CLIP} clip: LYING_REST_GET_UP scaffold", body.skeleton);
+        let ways = (source.0)(&body.skeleton).map_or_else(Vec::new, |def| ways_up(&def, &animator.asset, KNOCKED_OUT, GET_UP));
+        if ways.is_empty() {
+            info!("ragdoll: {} has no clip to get up with: LYING_REST_GET_UP scaffold", body.skeleton);
         }
-        let mode = RagdollMode::Knockdown { point: hit.point, impulse: hit.direction * hit.impulse, get_up, get_up_flag: KNOCKED_OUT.to_owned() };
+        let mode = RagdollMode::Knockdown { point: hit.point, impulse: hit.direction * hit.impulse, ways, get_up_choice: GET_UP.to_owned(), get_up_flag: KNOCKED_OUT.to_owned() };
         commands.entity(body.body).try_insert(Ragdoll { skeleton: body.skeleton.clone(), delay: KNOCKDOWN_HANDOFF, mode });
         info!("ragdoll: knocked down {} ({:.0} N·s)", hit.entity, hit.impulse);
     }
-}
-
-/// The get-up clip's first-frame root body, from the character's graph.
-fn get_up_body(source: &RagdollSource, skeleton: &str, animator: &Animator) -> Option<(Quat, Vec3)> {
-    let def = (source.0)(skeleton)?;
-    let slot = animator.asset.graph.clips.iter().position(|c| c.reference == GET_UP_CLIP)?;
-    clip_root_body(&def, &animator.asset.skeleton, animator.asset.clips.get(slot)?, 0.0)
 }
 
 /// After a get-up the ragdoll moved the body; the walker root takes the move

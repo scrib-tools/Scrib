@@ -350,3 +350,62 @@ fn a_stand_in_goes_by_picture_and_height() {
         assert_eq!(read(&[&text]).1.len(), 1, "{wrong}");
     }
 }
+
+#[test]
+fn a_flipbook_needs_its_sheet_and_no_noise() {
+    let book = Flipbook { columns: 8, rows: 8, per_s: 30.0, motion: 0.1, lit: false };
+    let of = |e: EmitterDef| EffectDef { max_distance_m: 10.0, emitters: vec![e] }.check();
+    let sheet = || Some("sheet.png".to_owned());
+    assert_eq!(of(EmitterDef { flipbook: Some(book), texture: sheet(), ..emitter(Spawn::Burst(1)) }), Ok(()));
+    let noise = Some(Erode { cell_m: 0.1, rise_m_s: 0.0, bend: 0.0, feather: 0.0 });
+    for (wrong, says) in [
+        (EmitterDef { flipbook: Some(book), ..emitter(Spawn::Burst(1)) }, "needs a texture"),
+        (EmitterDef { flipbook: Some(book), texture: sheet(), erode: noise, ..emitter(Spawn::Burst(1)) }, "takes one"),
+        (EmitterDef { flipbook: Some(Flipbook { rows: 0, ..book }), texture: sheet(), ..emitter(Spawn::Burst(1)) }, "8 x 0"),
+        (EmitterDef { flipbook: Some(Flipbook { motion: f32::NAN, ..book }), texture: sheet(), ..emitter(Spawn::Burst(1)) }, "motion"),
+    ] {
+        assert!(of(wrong).unwrap_err().contains(says), "{says}");
+    }
+}
+
+/// What lies on the ground is counted for as long as it lies; the words are refused where they cannot be meant.
+#[test]
+fn what_lies_down_still_counts() {
+    let leaf = EmitterDef { life_s: (4.0, 6.0), lies_s: (2.0, 4.0), capacity: 100, ..emitter(Spawn::Rate(2.0)) };
+    assert_eq!((leaf.most(), leaf.steady().round(), leaf.longest_s().round()), (20, 16.0, 10.0));
+    let mut emission = Emission::default();
+    emission.tick(&leaf, 1.0, 1.0, 0.0);
+    emission.age(9.9);
+    assert_eq!(emission.alive(), 2);
+    emission.age(0.2);
+    assert_eq!(emission.alive(), 0);
+
+    let of = |e: EmitterDef| EffectDef { max_distance_m: 10.0, emitters: vec![e] }.check();
+    let sway = Sway { aside_m: 0.3, every_s: 2.0, tilt_deg: 40.0 };
+    assert_eq!(of(EmitterDef { sway: Some(sway), facing: Facing::Tumble, ..leaf.clone() }), Ok(()));
+    for (wrong, says) in [
+        (EmitterDef { sway: Some(Sway { every_s: 0.0, ..sway }), ..leaf.clone() }, "every_s"),
+        (EmitterDef { sway: Some(Sway { aside_m: -1.0, ..sway }), ..leaf.clone() }, "aside_m"),
+        (EmitterDef { sway: Some(Sway { tilt_deg: f32::NAN, ..sway }), ..leaf.clone() }, "tilt_deg"),
+        (EmitterDef { lies_s: (3.0, 1.0), ..leaf.clone() }, "lies_s goes"),
+        (EmitterDef { clings: true, ..leaf }, "clings"),
+    ] {
+        assert!(of(wrong).unwrap_err().contains(says), "{says}");
+    }
+}
+
+/// Under water a card is lit by daylight and drawn plainly; an effect is below when all of it is.
+#[test]
+fn what_is_in_water_is_lit_and_plain() {
+    let speck = EmitterDef { in_water: true, light: Light::Lit, ..emitter(Spawn::Burst(1)) };
+    let of = |emitters: Vec<EmitterDef>| EffectDef { max_distance_m: 10.0, emitters };
+    assert!(of(vec![speck.clone()]).check().is_ok() && of(vec![speck.clone()]).below());
+    assert!(!of(vec![speck.clone(), EmitterDef { in_water: false, ..speck.clone() }]).below());
+    for (wrong, says) in [
+        (EmitterDef { light: Light::Glow { nits: 1.0, on_screen: 0.0 }, ..speck.clone() }, "Glow"),
+        (EmitterDef { cover: Some(0.5), ..speck.clone() }, "in_water goes with none"),
+        (EmitterDef { core: Some([1.0; 3]), ..speck }, "in_water goes with none"),
+    ] {
+        assert!(of(vec![wrong]).check().unwrap_err().contains(says), "{says}");
+    }
+}

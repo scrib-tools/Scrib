@@ -49,12 +49,14 @@ pub struct Manner {
     pub graze_s: f64,
     /// How fast a member turns, radians a second.
     pub turn_rps: f64,
+    /// Wandering on, the last member sets out this long after the first, s.
+    pub straggle_s: f64,
 }
 
 impl Default for Manner {
     fn default() -> Self {
         // tunables: const (the host binds these to `wildlife.*`)
-        Self { think_s: 0.5, drink_s: 12.0, graze_s: 20.0, turn_rps: 3.0 }
+        Self { think_s: 0.5, drink_s: 12.0, graze_s: 60.0, turn_rps: 3.0, straggle_s: 6.0 }
     }
 }
 
@@ -65,6 +67,8 @@ pub struct Member {
     pub speed: f64,
     /// Its place in the herd, from the middle.
     place: DVec2,
+    /// Seconds until it sets out.
+    wait: f64,
 }
 
 #[derive(Clone, Debug)]
@@ -112,7 +116,7 @@ impl Herd {
                 let place = in_disc(id, kind.spread_m);
                 let dry = |at: &DVec2| land.height(*at).is_some() && !land.wet(*at);
                 let at = Some(home.at + place).filter(dry).unwrap_or(home.at);
-                Member { at, yaw: unit(id) * std::f64::consts::TAU, speed: 0.0, place }
+                Member { at, yaw: unit(id) * std::f64::consts::TAU, speed: 0.0, place, wait: 0.0 }
             })
             .collect();
         let dry_h = unit(mix(home.id ^ 7)) * kind.thirst_h;
@@ -148,6 +152,9 @@ impl Herd {
                 let id = mix(self.home.id ^ (self.draws << 8));
                 self.goal = self.home.at + in_disc(id, kind.roam_m);
                 self.stand = self.goal.distance(middle) / kind.walk_mps + unit(id) * manner.graze_s;
+                for (n, m) in (0u64..).zip(&mut self.members) {
+                    m.wait = unit(mix(id ^ (n + 1))) * manner.straggle_s;
+                }
             }
             _ => {}
         }
@@ -175,6 +182,8 @@ impl Herd {
         let act = minds.decide(&kind.mind, needs);
         if act != self.act {
             (self.act, self.stand, self.drinking) = (act, 0.0, 0.0);
+            // A fright, a hunt and the water move all of them at once.
+            self.members.iter_mut().for_each(|m| m.wait = 0.0);
         }
         let away = |from: DVec2| middle + (middle - from).normalize_or(DVec2::X) * kind.safe_m;
         self.goal = match act {
@@ -191,7 +200,8 @@ impl Member {
     fn walk(&mut self, goal: DVec2, pace: f64, dt: f64, kind: &Kind, manner: &Manner, land: &dyn Land) {
         let way = goal + self.place - self.at;
         self.speed = 0.0;
-        if pace <= 0.0 || way.length() < THERE_M {
+        self.wait -= dt;
+        if self.wait > 0.0 || pace <= 0.0 || way.length() < THERE_M {
             return;
         }
         let Some(here) = land.height(self.at) else { return };

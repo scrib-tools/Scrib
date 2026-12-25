@@ -8,7 +8,7 @@ use sf_surface::view::DebugView;
 
 /// Slots: the shelter matrix (4 columns), window, cells, shelter, misc, time, canopy, cover (snow,
 /// ash), cover UV at the origin, the trail ring's placement (W6a), the far shelter level (SW-5e:
-/// its matrix, its `shelter` and `canopy`), sky visibility (gi.md O1), puddles (BG-296).
+/// its matrix, its `shelter` and `canopy`), sky visibility (gi.md O1), puddles (BG-296), the shaped prints' ring (foot-shapes.md).
 pub const U_SHELTER_CLIP: usize = 0;
 pub const U_WINDOW: usize = 4;
 pub const U_CELLS: usize = 5;
@@ -27,7 +27,11 @@ pub const U_FAR_SHELTER: usize = 21; // tunables: const (layout: uniform slot in
 pub const U_FAR_CANOPY: usize = 22; // tunables: const (layout: uniform slot index)
 pub const U_SKY: usize = 23; // tunables: const (layout: uniform slot index)
 pub const U_PUDDLE: usize = 24; // tunables: const (layout: uniform slot index)
-pub const U_SLOTS: usize = 25;
+pub const U_PRINT: usize = 25; // tunables: const (layout: uniform slot index)
+pub const U_PRINT_CELLS: usize = 26; // tunables: const (layout: uniform slot index)
+/// Moss (moss.md, `crate::moss`), five slots.
+pub const U_MOSS: usize = 27; // tunables: const (layout: uniform slot index)
+pub const U_SLOTS: usize = 32;
 
 /// Layer flags (`misc.x`): which channels are non-zero anywhere in the cell window.
 pub const FLAG_WET: u32 = 1;
@@ -36,6 +40,8 @@ pub const FLAG_SNOW: u32 = 4;
 pub const FLAG_ASH: u32 = 8;
 /// SW-5c: the raised cover is on (with a snow or ash channel; [`crate::SurfaceSettings::flags`]).
 pub const FLAG_RAISE: u32 = 16;
+/// Moss is on, its look loaded and some of it in the window (moss.md).
+pub const FLAG_MOSS: u32 = 32;
 
 /// The CPU mirror of the uniform (main world), written by the plugin's systems and uploaded
 /// when it changes.
@@ -87,6 +93,14 @@ pub struct SurfaceUniform {
     /// Puddles and the ground's film (`crate::puddle`): x hollow depth where the tops start to flood (m),
     /// y pixel size where the relief's waterline is too fine to draw (m), z the film's share on terrain.
     pub puddle: Vec4,
+    /// The fine ring of shaped prints (`crate::prints`), as `trail` and `trail_cells` (w unused); all 0: none
+    /// near.
+    pub print: Vec4,
+    pub print_cells: IVec4,
+    /// Moss (`crate::moss`; all 0: off): x 1 / tiling, y the ground's share, z contrast; the look's UV at the render
+    /// origin (xyz); the patch noise's (xyz) and w 1 / its tile; amount, threshold, side share, leaf gain; x, y the
+    /// X, Z of the shady side.
+    pub moss: [Vec4; 5],
 }
 
 impl Default for SurfaceUniform {
@@ -112,6 +126,9 @@ impl Default for SurfaceUniform {
             far_canopy: Vec4::ZERO,
             sky: Vec4::ZERO,
             puddle: crate::puddle::PuddleSettings::default().slot(),
+            print: Vec4::ZERO,
+            print_cells: IVec4::ZERO,
+            moss: [Vec4::ZERO; 5],
         }
     }
 }
@@ -154,6 +171,11 @@ impl SurfaceUniform {
         s[U_FAR_CANOPY] = f(self.far_canopy);
         s[U_SKY] = f(self.sky);
         s[U_PUDDLE] = f(self.puddle);
+        s[U_PRINT] = f(self.print);
+        s[U_PRINT_CELLS] = self.print_cells.to_array().map(|v| v as u32);
+        for (i, v) in self.moss.iter().enumerate() {
+            s[U_MOSS + i] = f(*v);
+        }
         s
     }
 }

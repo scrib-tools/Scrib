@@ -287,6 +287,8 @@ The sample is made of the same kind of files, with notes in them. Look there, an
 | a creature to fight | `records/creatures.ron`, and `sample/brute` under `placed` in `levels/start.ron` |
 | a chest to search, and what is in it | `records/containers.ron` and `records/loot.ron`, and `sample/chest` under `placed` in `levels/start.ron` |
 | a job with a reward | `records/jobs.ron` |
+| a quest with two people, a foe and a locked door | `records/yard.ron`, all of it in one file, and the lines with `yard` in `levels/start.ron` |
+| a door that needs a key | `sample/yard_door` in `records/yard.ron` |
 | a lamp, a door, stairs, a ramp | `levels/start.ron` |
 | faster running, higher jumps | `records/tunables.ron` |
 | another level | one more file in `levels/`; run it by its name instead of `start` |

@@ -56,12 +56,15 @@
 //!
 //! - LF-3 (a day that does things): [`place`], kinds of place and their offers, and the choice among them; [`doing`], the
 //!   directive of a `Do` window, which carries the choice and chooses again when it is over.
+//! - `AI13`, `AI43` (memory core): [`memory`], who knows of which deed, how sure and from whom, and what two people tell each
+//!   other when they meet; dialogue reads it through [`memory::Recall`].
 //!
 //! The console command `ai.trace` and BRP live in `sf_ai_bevy` (AI3): actor references and the
 //! console context are the shell's.
 
 pub mod alloc;
 pub mod ambient;
+pub mod callout;
 pub mod combat;
 pub mod concern;
 pub mod concern_feed;
@@ -79,6 +82,7 @@ pub mod ids;
 pub mod light;
 pub mod link_cross;
 pub mod logical;
+pub mod memory;
 pub mod moves;
 pub mod notice;
 pub mod perception;
@@ -93,6 +97,7 @@ pub mod sight;
 pub mod slot_use;
 pub mod state;
 pub mod temperament;
+pub mod cover;
 pub mod trace;
 pub mod witness;
 
@@ -100,6 +105,7 @@ pub use alloc::{
     AllocConfig, AllocInput, AllocStats, Allocation, Allocator, CpuTier, Pin, Tier, TierCaps, TierChange,
     decide_due, first_decide_after,
 };
+pub use callout::{CALLOUT_KIND, CallOn, CalloutDef, Watch};
 pub use combat::{
     COMBAT_DRIVE, CombatInputs, CombatMethod, FLEE_DRIVE, combat_method, engageable,
     AttackAnswer, CombatConfig, CombatTarget, Hostile, HostileReason, Hostilities, TargetCandidate, answer_attack,
@@ -113,6 +119,10 @@ pub use concern_feed::{
 };
 pub use concern_rules::{CONCERN_RULE_KIND, ConcernRelation, ConcernRuleDef, ConcernRules, OwnerOrStranger, RelationOf, Rung};
 pub use moves::{MOVES_OF_KIND, MovesOf, register_move_kinds};
+pub use cover::{
+    COVER_KIND, COVER_OF_KIND, CoverAsk, CoverBook, CoverConfig, CoverDef, CoverDesk, CoverOfDef, CoverPhase, CoverRun, CoverSearch, CoverSeen,
+    CoverStyleId, CoverStyles, CoverPlace, CoverWorld, Searched,
+};
 pub use temperament::{RungSwap, TEMPERAMENT_KIND, TEMPERAMENT_OF_KIND, TemperamentDef, TemperamentId, TemperamentOfDef, Temperaments};
 pub use discover::{DiscoverConfig, concern_ray, concern_seen, room_pass, schedule_edge, sight_checks};
 pub use free_time::{
@@ -203,6 +213,8 @@ mod tests_alloc;
 #[cfg(test)]
 mod tests_ambient;
 #[cfg(test)]
+mod tests_callout;
+#[cfg(test)]
 mod tests_combat;
 #[cfg(test)]
 mod tests_concern;
@@ -212,6 +224,8 @@ mod tests_concern_feed;
 mod tests_concern_rules;
 #[cfg(test)]
 mod tests_temperament;
+#[cfg(test)]
+mod tests_cover;
 #[cfg(test)]
 mod tests_directive;
 #[cfg(test)]
@@ -234,6 +248,8 @@ mod tests_htn;
 mod tests_light;
 #[cfg(test)]
 mod tests_logical;
+#[cfg(test)]
+mod tests_memory;
 #[cfg(test)]
 mod tests_notify;
 #[cfg(test)]

@@ -7,6 +7,10 @@
 //!   had before; then all they take ends, then all they give starts. So the order of the records does not matter.
 //! - **Spreading** is no rule: a state gives off tags ([`GivesOff`]), and those meet whoever stands near.
 //! - **Harm** is the effect layer's: a state releases a source on the character that carries it ([`Pulse`]).
+//! - **Made of** ([`ThingData`], `sf.effects.thing`): which tags a usable object has that nobody gave any, by its material and
+//!   by being a lamp ([`WorldRules::made_of`]).
+//! - **Things** (fire-and-things.md): a state wears its thing down ([`Harms`]), is a lamp's light ([`StateData::lamp`]) and
+//!   gets out when the thing breaks ([`Spills`]). What that does to an object is the host's.
 //!
 //! No positions here: who is reached is the host's.
 
@@ -23,6 +27,8 @@ use crate::ActorRef;
 pub const STATE_RECORD: &str = "sf.effects.state";
 /// The record kind of [`ReactionData`].
 pub const REACTION_RECORD: &str = "sf.effects.reaction";
+/// The record kind of [`ThingData`].
+pub const THING_RECORD: &str = "sf.effects.thing";
 /// The tag with a meaning in code: the ground where something strikes is a carrier of this one tag.
 pub const GROUND: &str = "place.ground";
 /// The salt of a pulse's rolls.
@@ -67,6 +73,35 @@ pub struct StateData {
     /// The radius of the patch it makes on bare ground, meters; 0: none.
     #[serde(default)]
     pub patch_m: f32,
+    #[serde(default)]
+    pub harms: Option<Harms>,
+    /// What is one of these, or a narrower one, has this state for as long as its lamp is lit, whoever lit it; none: no lamp's state.
+    #[serde(default)]
+    pub lamp: Vec<Tag>,
+    #[serde(default)]
+    pub spills: Option<Spills>,
+}
+
+/// What a state takes from the thing that carries it, again and again.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Harms {
+    /// Points of the thing's health, before what its material makes of that kind.
+    pub amount: f32,
+    /// Seconds, also from the state's start to the first time.
+    pub every_s: f32,
+    /// The kind of damage (`fire`).
+    pub kind: String,
+}
+
+/// What meets the neighbours when the thing breaks while the state runs: a lit lamp that is thrown.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Spills {
+    pub tags: Vec<Tag>,
+    /// Meters from where it broke.
+    #[serde(default)]
+    pub reach_m: f32,
 }
 
 /// What a state does to its neighbours: they are met by `tags`.
@@ -111,6 +146,19 @@ pub struct ReactionData {
     pub gives: Option<String>,
 }
 
+/// What a usable object is to the reactions, by what its own def says. Every record that fits gives its tags.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ThingData {
+    /// The material of its def (`wood`); none: any, and also none.
+    #[serde(default)]
+    pub material: Option<String>,
+    /// Only what is a lamp.
+    #[serde(default)]
+    pub lamp: bool,
+    pub tags: Vec<Tag>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 struct State {
     id: RecordId,
@@ -130,6 +178,7 @@ pub struct WorldRules {
     /// By id.
     states: Vec<State>,
     reactions: Vec<Reaction>,
+    things: Vec<ThingData>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -141,6 +190,7 @@ struct Running {
     /// Until it gives off, until it pulses.
     off_in_s: f32,
     pulse_in_s: f32,
+    harm_in_s: f32,
 }
 
 /// One carrier: what it is and what runs on it. Only for the [`WorldRules`] it was made by.
@@ -160,6 +210,8 @@ pub struct Ticked {
     pub gives_off: Vec<usize>,
     /// The states whose source is released now.
     pub pulses: Vec<usize>,
+    /// The states that wear their thing down now.
+    pub harms: Vec<usize>,
     /// Another set of states runs than before.
     pub changed: bool,
 }
@@ -225,7 +277,19 @@ impl WorldRules {
                 Err(message) => issues.push(issue::<ReactionData>(db, REACTION_RECORD, id, message)),
             }
         }
-        (Self { states, reactions }, issues)
+        let mut things = Vec::new();
+        for (id, data) in db.iter::<ThingData>() {
+            let wrong = if data.tags.is_empty() {
+                "tags: names none, so it does nothing"
+            } else if data.material.is_none() && !data.lamp {
+                "fits every object: name a material, or lamp: true"
+            } else {
+                things.push(data.clone());
+                continue;
+            };
+            issues.push(issue::<ThingData>(db, THING_RECORD, id, wrong.to_owned()));
+        }
+        (Self { states, reactions, things }, issues)
     }
 
     /// The state at `place`.
@@ -249,6 +313,16 @@ impl WorldRules {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.reactions.is_empty()
+    }
+
+    /// The tags of an object nobody gave any: `material` says whether its def has the material of that name. None: it does
+    /// not react.
+    pub fn made_of(&self, material: impl Fn(&str) -> bool, lamp: bool) -> Vec<Tag> {
+        let fits = |t: &&ThingData| (lamp || !t.lamp) && t.material.as_deref().is_none_or(&material);
+        let mut own: Vec<Tag> = self.things.iter().filter(fits).flat_map(|t| t.tags.iter().cloned()).collect();
+        own.sort_unstable();
+        own.dedup();
+        own
     }
 
     /// Something that is `own`, at rest.
@@ -288,6 +362,24 @@ impl WorldRules {
         self.meet(&mut carrier.clone(), tags)
     }
 
+    /// The state at `place` runs on `carrier` from now, or ends, whatever the reactions say. True: another set runs than before.
+    pub fn set(&self, carrier: &mut WorldStates, place: usize, on: bool) -> bool {
+        let before: Vec<usize> = carrier.running().collect();
+        if on {
+            self.start(carrier, place);
+        } else {
+            carrier.running.retain(|run| run.state != place);
+        }
+        self.settle(carrier);
+        !carrier.running().eq(before)
+    }
+
+    /// The state that is the light of a lamp which is `own`: the first by name.
+    #[must_use]
+    pub fn lamp_of(&self, own: &[Tag]) -> Option<usize> {
+        self.states.iter().position(|s| s.data.lamp.iter().any(|lamp| own.iter().any(|t| lamp.covers(t))))
+    }
+
     /// Time passes: what is due, what ended, what came after it.
     pub fn tick(&self, carrier: &mut WorldStates, dt: f32) -> Ticked {
         let mut out = Ticked::default();
@@ -316,6 +408,13 @@ impl WorldRules {
                 }
                 run.pulse_in_s -= dt;
             }
+            if let Some(harms) = &state.data.harms {
+                run.harm_in_s -= dt;
+                if run.harm_in_s <= 0.0 {
+                    run.harm_in_s += harms.every_s;
+                    out.harms.push(run.state);
+                }
+            }
             true
         });
         for state in next {
@@ -325,12 +424,12 @@ impl WorldRules {
         out
     }
 
-    /// Time does something to it: a state that ends, gives off or pulses.
+    /// Time does something to it: a state that ends, gives off, pulses or harms.
     #[must_use]
     pub fn is_busy(&self, carrier: &WorldStates) -> bool {
         carrier.running.iter().any(|run| {
             let state = &self.states[run.state].data;
-            run.left_s.is_some() || state.gives_off.is_some() || state.pulse.is_some()
+            run.left_s.is_some() || state.gives_off.is_some() || state.pulse.is_some() || state.harms.is_some()
         })
     }
 
@@ -356,11 +455,18 @@ impl WorldRules {
         let state = carrier.rest.filter(|rest| self.states[state].data.tag.covers(&self.states[*rest].data.tag)).unwrap_or(state);
         let data = &self.states[state].data;
         let left_s = (data.lasts_s > 0.0 && carrier.rest != Some(state)).then_some(data.lasts_s);
-        let mut run = Running { state, left_s, off_in_s: data.gives_off.as_ref().map_or(0.0, |g| g.after_s), pulse_in_s: 0.0 };
+        let mut run = Running {
+            state,
+            left_s,
+            off_in_s: data.gives_off.as_ref().map_or(0.0, |g| g.after_s),
+            pulse_in_s: 0.0,
+            harm_in_s: data.harms.as_ref().map_or(0.0, |h| h.every_s),
+        };
         match carrier.running.binary_search_by_key(&state, |r| r.state) {
             Ok(at) => {
                 // Only its end moves: what is due stays due.
-                (run.off_in_s, run.pulse_in_s) = (carrier.running[at].off_in_s, carrier.running[at].pulse_in_s);
+                let old = carrier.running[at];
+                (run.off_in_s, run.pulse_in_s, run.harm_in_s) = (old.off_in_s, old.pulse_in_s, old.harm_in_s);
                 carrier.running[at] = run;
             }
             Err(at) => carrier.running.insert(at, run),
@@ -402,6 +508,19 @@ fn check_state(data: &StateData, spell: &impl Fn(&RecordId) -> bool) -> Result<(
         number("gives_off: reach_m", off.reach_m, off.reach_m >= 0.0, "0 or more")?;
         number("gives_off: after_s", off.after_s, off.after_s >= 0.0, "0 or more")?;
         number("gives_off: every_s", off.every_s, off.every_s > 0.0, "over 0")?;
+    }
+    if let Some(harms) = &data.harms {
+        number("harms: amount", harms.amount, harms.amount > 0.0, "over 0")?;
+        number("harms: every_s", harms.every_s, harms.every_s > 0.0, "over 0")?;
+        if harms.kind.is_empty() {
+            return Err("harms: names no `kind` of damage".to_owned());
+        }
+    }
+    if let Some(spills) = &data.spills {
+        if spills.tags.is_empty() {
+            return Err("spills: names no `tags`".to_owned());
+        }
+        number("spills: reach_m", spills.reach_m, spills.reach_m >= 0.0, "0 or more")?;
     }
     if let Some(pulse) = &data.pulse {
         number("pulse: every_s", pulse.every_s, pulse.every_s > 0.0, "over 0")?;

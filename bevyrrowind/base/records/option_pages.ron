@@ -10,7 +10,7 @@
     ]),
     (id: "details", rows: [
       "groundcover.enabled", "terrain.blend.enabled", "terrain.detail.enabled", "sky.froxels.enabled", "water.caustics",
-      "water.shafts", "water.lens",
+      "water.shafts", "water.lens", "character.looks.style",
     ]),
   ])),
   define(kind: "ui.option_page", id: "audio", value: (order: 20, groups: [
@@ -26,7 +26,8 @@
   ])),
   define(kind: "ui.option_page", id: "gameplay", value: (order: 40, groups: [
     (id: "fight", rows: [
-      "sf.combat_difficulty", "sf.combat_assist_slow_windups", "sf.combat_assist_wide_parry", "sf.combat_assist_early_buffer",
+      "mw.combat.rules", "mw.combat.classic.difficulty", "sf.combat_difficulty",
+      "sf.combat_assist_slow_windups", "sf.combat_assist_wide_parry", "sf.combat_assist_early_buffer",
     ]),
     (id: "saves", rows: ["save.autosave.interval_min", "save.autosave.on_travel", "save.autosave.on_rest", "save.on_exit"]),
     (id: "help", rows: ["player.stuck", "setup.again"]),
@@ -35,7 +36,7 @@
     (id: "reading", rows: ["ui.size.text", "ui.size.interface", "ui.motion.reduce"]),
     (id: "hud", rows: ["ui.hud.layout", "ui.hud.arrange", "sf.combat_hud_enemy_bars", "sf.combat_hud_poise"]),
     (id: "edges", rows: ["camera.edges.hurt", "camera.edges.hidden", "camera.edges.sprint"]),
-    (id: "menu", rows: ["ui.theme.active", "ui.inventory.cell_px", "ui.main_menu.look", "ui.backdrop.mode", "sf.intro_videos"]),
+    (id: "menu", rows: ["ui.theme.active", "ui.frames.active", "ui.dialogue.layout", "ui.inventory.cell_px", "ui.main_menu.look", "ui.backdrop.mode", "sf.intro_videos"]),
   ])),
   // Developers' switches: a new `Scope::Player` feature switch stands here until a page above names it. Kept values still count.
   // To see them: hidden: false.

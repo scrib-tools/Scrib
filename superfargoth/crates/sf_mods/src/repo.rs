@@ -75,6 +75,7 @@ impl ModRepository {
     fn add_bare_folder(&mut self, folder: &Path, adapters: &[&dyn ContentAdapter]) {
         let Some((mods, issues)) = bare_folder(folder, adapters) else {
             self.issues.push(ModIssue::new(None, IssueKind::NoManifest { path: folder.to_path_buf() }));
+            self.issues.extend(folder_issues(folder, adapters));
             return;
         };
         let mut out: Vec<ModId> = Vec::new();
@@ -225,6 +226,20 @@ impl ModRepository {
     pub(crate) fn roots(&self, id: &ModId) -> &[Arc<dyn VfsSource>] {
         self.by_id.get(id).map_or(&[], |&i| self.roots[i].as_slice())
     }
+}
+
+/// What the adapters say of a folder none of them takes for a mod.
+pub(crate) fn folder_issues(folder: &Path, adapters: &[&dyn ContentAdapter]) -> Vec<ModIssue> {
+    let mut issues = Vec::new();
+    for adapter in adapters {
+        adapter.folder_mods(folder, &mut issues);
+    }
+    issues
+}
+
+/// Whether the mods seen in `folder` lie in folders of their own in it.
+pub(crate) fn is_split(folder: &Path, adapters: &[&dyn ContentAdapter]) -> bool {
+    bare_folder(folder, adapters).is_some_and(|(mods, _)| mods.iter().any(|m| m.choice && m.root.as_deref() != Some(folder)))
 }
 
 /// The mods the first adapter that knows this kind of folder sees in it, and what is wrong with them.

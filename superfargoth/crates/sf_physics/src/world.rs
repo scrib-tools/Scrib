@@ -175,6 +175,8 @@ pub struct PhysicsWorld {
     params: PhysicsParams,
     slots: Vec<Slot>,
     free: Vec<u32>,
+    /// The generation a new slot starts at (see [`PhysicsWorlds::release_empty`]).
+    first_generation: u32,
     len: usize,
     awake: Vec<u32>,
     epoch: u64,
@@ -205,6 +207,7 @@ impl PhysicsWorld {
             params,
             slots: Vec::new(),
             free: Vec::new(),
+            first_generation: 0,
             len: 0,
             awake: Vec::new(),
             epoch: 0,
@@ -298,7 +301,7 @@ impl PhysicsWorld {
     /// Inserts a body.
     pub fn insert(&mut self, desc: &BodyDesc) -> BodyId {
         let index = self.free.pop().unwrap_or_else(|| {
-            self.slots.push(Slot { generation: 0, live: None });
+            self.slots.push(Slot { generation: self.first_generation, live: None });
             u32::try_from(self.slots.len() - 1).expect("fewer than 2^32 bodies")
         });
         let local = Local { pos: self.to_local(desc.pose.pos), rot: desc.pose.rotation };
@@ -1025,11 +1028,13 @@ impl PhysicsWorld {
 pub struct PhysicsWorlds<K> {
     worlds: HashMap<K, PhysicsWorld>,
     active: Option<K>,
+    /// Over every generation a released world gave out: a [`BodyId`] of one never names a body of a later one.
+    next_generation: u32,
 }
 
 impl<K> Default for PhysicsWorlds<K> {
     fn default() -> Self {
-        Self { worlds: HashMap::new(), active: None }
+        Self { worlds: HashMap::new(), active: None, next_generation: 0 }
     }
 }
 
@@ -1044,7 +1049,35 @@ impl<K: Clone + Eq + Hash> PhysicsWorlds<K> {
 
     /// The world of `ws`, created anchored at `anchor` if missing.
     pub fn get_or_create(&mut self, ws: &K, anchor: WorldPos, params: &PhysicsParams) -> &mut PhysicsWorld {
-        self.worlds.entry(ws.clone()).or_insert_with(|| PhysicsWorld::new(anchor, params.clone()))
+        let first_generation = self.next_generation;
+        self.worlds
+            .entry(ws.clone())
+            .or_insert_with(|| PhysicsWorld { first_generation, ..PhysicsWorld::new(anchor, params.clone()) })
+    }
+
+    /// Drops every world without a body that is not the active one and that `keep` does not ask for; how many went.
+    /// The next body in such a worldspace makes a new world. Ids of bodies of a dropped world stay dead.
+    pub fn release_empty(&mut self, keep: impl Fn(&K) -> bool) -> usize {
+        let (active, before) = (self.active.as_ref(), self.worlds.len());
+        let mut next = self.next_generation;
+        self.worlds.retain(|ws, w| {
+            let stays = !w.is_empty() || active == Some(ws) || keep(ws);
+            if !stays {
+                next = next.max(w.slots.iter().map(|s| s.generation).max().map_or(w.first_generation, |g| g.wrapping_add(1)));
+            }
+            stays
+        });
+        self.next_generation = next;
+        before - self.worlds.len()
+    }
+
+    /// Worlds held.
+    pub fn len(&self) -> usize {
+        self.worlds.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.worlds.is_empty()
     }
 
     pub fn remove(&mut self, ws: &K) -> Option<PhysicsWorld> {
@@ -1300,8 +1333,8 @@ impl PhysicsWorld {
 
 /// The simulated mass of a dynamic body (kg): `given`, else the shape's volume × [`PhysicsParams::density`]; clamped
 /// to [`PhysicsParams::mass_range`], except ragdoll bodies, which keep their cooked mass (a guar's torso is far over
-/// the item range).
+/// the item range), and vessels.
 pub(crate) fn simulated_mass(p: &PhysicsParams, shape: &SharedShape, given: Option<f32>, layer: Layer) -> f32 {
     let mass = given.unwrap_or_else(|| shape.mass_properties(p.density).mass());
-    if layer.contains(Layer::RAGDOLL) { mass.max(0.01) } else { mass.clamp(p.mass_range.0, p.mass_range.1) }
+    if layer.intersects(Layer::RAGDOLL | Layer::VESSEL) { mass.max(0.01) } else { mass.clamp(p.mass_range.0, p.mass_range.1) }
 }

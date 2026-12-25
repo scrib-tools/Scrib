@@ -827,6 +827,7 @@ mod tests {
     #[test]
     #[allow(clippy::float_cmp)] // exact: values set by hand
     fn the_folder_shows_the_game_settings_and_the_emitter_classes() {
+        use crate::groundcover_statics::{MARGIN_M, REACH_M};
         use tes3::esp::{GameSetting, GameSettingValue};
         let mut db = mw_mods::base_record_db();
         db.register::<GameSetting>("GMST").unwrap();
@@ -843,6 +844,18 @@ mod tests {
         assert!(shown("render.emitter.flame.nits") > 0.0);
         assert_eq!(shown("worldgen.road_opacity"), 1.0);
         assert_eq!(CATALOG.iter().map(|(_, defs)| defs.iter().filter(|d| store.id(d.name()).is_some()).count()).sum::<usize>(), 6);
+        assert_eq!([shown("groundcover.statics.reach_m"), shown("groundcover.statics.margin_m")], [REACH_M, MARGIN_M].map(|d| f64::from(d.default_value())));
+    }
+
+    /// BG-581: a run knows this crate's tunables too, and does not warn that they are missing.
+    #[test]
+    fn a_runs_catalog_holds_the_generated_worlds_tunables() {
+        let every = Tunables(mw_devtools_bevy::perf::tunables::catalog_with(CATALOG).store().unwrap());
+        let known = mw_devtools_bevy::perf::tunables::catalog();
+        for name in ["worldgen.octaves", "worldgen.road_opacity"] {
+            assert!(every.id(name).is_some() && known.uncatalogued(&every).iter().any(|n| n == name), "{name}");
+        }
+        assert!(mw_devtools_bevy::perf::tunables::catalog_with(CATALOG).uncatalogued(&every).is_empty());
     }
 
     /// The builtin mod's records with those of a mod after it: its lines `name = value`, its preset record.

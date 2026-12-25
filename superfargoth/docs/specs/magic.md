@@ -10,7 +10,9 @@ flight and areas: [combat-delivery.md](combat-delivery.md). There is **one** eff
 A modder ships new magic, or a whole different magic, as text files; the player builds spells from words found in the world. Items use the same
 triggers. No verb is made for one spell.
 
-**The owner's answers, 2026-12-23** (binding):
+## Owner
+
+Pages: `docs/reviews/magic-brainstorm-2026-12-20.html` (answered), `docs/reviews/sheet-spell-words-2026-12-25.html` (open). The answers, 2026-12-23 (binding):
 
 1. New magic: the basics are bought from trainers, rare words are only found by exploring.
 2. A spell is a sentence of words: how it travels, what it does, modifiers. Ready-made spells are finished sentences.
@@ -125,14 +127,34 @@ depth), so rule 1 counts it. A trigger that did not fire (chance, conditions, a 
 
 ### Travel shapes
 
-| Shape | On what it stands | When |
+| Shape | Who is struck | Stands on |
 |---|---|---|
-| `OnSelf`, `Touch` | `Range` (`op.rs`) | exists |
-| `Bolt(projectile)` | `Range::Target` + an `sf.combat.projectile` record named by the source | exists; the field that names it is slice 1 |
-| `Around(radius)`, `Cone(angle, length)`, `Beam(length)`, `AtPoint(range)` | `sf_combat::area::reach` and its wall test; the last with an aim point in the cast command | slice 4 |
+| `OnSelf`, `Touch` | the caster; whoever stands in front | `Range` (`op.rs`) |
+| `Bolt(projectile)` | the body it hits, and by an entry's area whoever is near | an `sf.combat.projectile` record |
+| `Around(radius_m)` | everybody round the caster's middle | `sf_combat::field` |
+| `Cone(angle_deg, length_m)` | everybody in front, as far as it goes | the same |
+| `Beam(length_m, radius_m)` | everybody along a line, up to the first wall | the same |
+| `AtPoint(range_m, radius_m)` | everybody round the point aimed at: the first body or wall, else the ground under the end of the range | the same |
 
-Each ends in the existing `Delivery::inflict` per body struck. **Friendly fire** follows the table and the host switch of combat-delivery.md "Friendly fire";
-a spell may add `spares: [Allies, Caster]`, default empty (agents). A shape only names who is struck; it never lands effects itself.
+- The last four, **fields**, strike on the tick of the release: nothing flies. Each ends in the existing `Delivery::inflict` per body, every entry in full, once per release.
+- **An entry's area makes the field bigger** for that entry (radius, length, thickness), as it does a bolt's burst. So `wide` needs no second meaning.
+- The nearest part of a body counts, not its feet; walls shield; whoever dodges is spared; at most `combat.delivery.area.max_candidates`, the nearest first. `combat.delivery.area.*` rule fields and bursts alike.
+- `Around`, `Cone` and `Beam` spare their caster. `AtPoint` treats them as a bolt's burst does (`magic.bolt.burst_hits_caster`). Allies are struck (combat-delivery.md "Friendly fire"); `spares` is not built.
+- With `Held` a field strikes at every pulse, along the aim of that moment. Released by a trigger, it points at whom it answers.
+- A shape only names who is struck; it never lands effects itself.
+
+**Industry comparison** (files opened 2026-12-25; the hosts of the Path of Exile and D&D rules were blocked, so nothing is said of them):
+
+| Source | What it does | Us |
+|---|---|---|
+| Spell Engine, [`Spell.java`](https://github.com/ZsoltMolnarrr/SpellEngine/blob/1.21.1/common/src/main/java/net/spell_engine/api/spell/Spell.java) and [`TargetHelper.java`](https://github.com/ZsoltMolnarrr/SpellEngine/blob/1.21.1/common/src/main/java/net/spell_engine/utils/TargetHelper.java) | `Target.Type` `AIM`, `BEAM`, `AREA`; a cone is an area with `angle_degrees`; a body counts by its centre or its nearest point, if a ray to either is free; a beam ends at the first block; the caster only with `include_caster`; an optional cap | **Match**: the shapes, the wall test, the end of the beam, the caster spared, a cap. **Differ**: always the nearest part of the body, one ray |
+| Ars Nouveau, [`EffectBurst.java`](https://github.com/baileyholl/Ars-Nouveau/blob/main/src/main/java/com/hollingsworth/arsnouveau/common/spell/effect/EffectBurst.java) | What follows happens in a sphere around the target; the augment "AOE" adds to its radius | **Match**: a word adds metres to the shape. **Differ**: no sphere through walls |
+| OpenMW, [`spellcasting.cpp`](https://github.com/OpenMW/openmw/blob/master/apps/openmw/mwmechanics/spellcasting.cpp) `explodeSpell` | Every effect of a spell has its own area; the caster is spared | **Match**: per entry. The caster: see above |
+
+**Reuse check:** `sf_combat::area` has the reach, the wall test and the cap, `projectile::entry` the first body on a line, `sf_combat_bevy::projectile` the bodies and the probe of the tick. No new crate.
+
+**Owner:** the sheet's answer of 2026-12-23 ("a spell is a sentence of words: how it travels, what it does, modifiers") and the lane's goal of 2026-12-25 ("touch, bolt, area, ward: one flight
+system, hit and splash"). Which shapes, and their numbers: decided by the agents, owner to confirm in the scene `level-spell-shapes`.
 
 ### Record formats
 
@@ -151,6 +173,7 @@ pub enum Word {
     Does { effect: String, arg: Option<ArgRef> /* the stat or record, when the effect leaves it open */, magnitude: (f32, f32), duration_s: f32, area_m: f32 },
     Changes { fits: Vec<Tag> /* empty: all */, what: Vec<Change> },
     Then { effect: String, duration_s: f32, on: When, to: Toward, when: Vec<String>, chance: f32, cooldown_s: f32 }, // `effect`: a Mark
+    Casts { casting: Casting, what: Vec<Change> },                   // "Making a spell"
 }
 pub struct Change { pub of: Quantity /* Magnitude | Duration | Area | WindUp */, pub plus: f32 /* 0 */, pub times: f32 /* 1 */ }
 ```
@@ -196,7 +219,7 @@ sf.effects.spell `echo_a`: releases itself through `echo_b`; one of them needs a
 ### Grammar
 
 ```
-sentence = travels  changes*  part+            // changes right after `travels` apply to every part
+sentence = travels  casts?  changes*  part+    // changes right after `travels` apply to every part
 part     = does  changes*                      // changes apply to the `does` before them
          | then  changes*  sentence            // everything behind it is the sentence that is released; nothing follows it
 ```
@@ -313,7 +336,7 @@ Declared in `sf_effects`, registered by `SfEffectsPlugin`, listed in the game's 
 | **M1** | Tags, triggers, words, casting as data, four spells in a level (below) | items |
 | **M2** | Row 5: an item's meters; its triggers are M1's; the three made-up items in `sf_sample` (which has no `sf_effects` today, only its own item code) | items |
 | **M3** | The body follows the spell's clock: the cast move scaled, a looping held pose from the existing clips, what a broken cast looks like. **Then `claude/lane-combat`: enemies that cast**, i.e. AI presses `CastCommand` for spells of its creature's record, by range, cost and `Casting` | items, combat |
-| **M4** | Shapes `Around`, `Cone`, `Beam`, `AtPoint`; `spares` | items |
+| **M4** | Shapes `Around`, `Cone`, `Beam`, `AtPoint` (built, "Travel shapes"); `spares` is open | magic |
 | **M5** | Knowing words, trainers' and found words, made spells saved, `compile`'s readout. **Then `claude/lane-screens`: the window where words are put together**: known words by kind, the sentence, the readout with cost and errors. It calls `compile` and `Learn` and owns no rule. Its spellmaking screen (`sf_ui_screens::compose_screen`, a session, model and refusals) can carry it with another model; the crate `mw_crafting::spellmaking` stays the classic rules | items, screens |
 | **M6** | The first content pack's magic as one data set: its adapter makes the same `SourceDef`s from its records, its spellmaking is numbers on words (a word spoken with its own magnitude, duration, area). **All its existing tests pass unchanged** | items |
 | **world** | World state on things, patches and bodies: "The world reacts" below. Built, awaiting the owner (scene `level-world-reacts`) | items |
@@ -381,12 +404,35 @@ For a triggered `Touch` the body struck is the trigger's `Other`; no reach is me
 
 The owner's look: is each way of casting clear, does the ward answer, is a broken cast understood.
 
-## The world reacts (as built)
+## Making a spell (M5; 2026-12-25)
 
-- **Records** `sf.effects.state` and `sf.effects.reaction` (`sf_effects::world`, fields documented there), registered by `register_kinds`.
-  All reactions that match are judged against what the carrier had before; then all they take ends, then all they give starts.
-- **Rest state:** an own tag that is a state's tag runs while nothing else does; a wider state given to it is the rest state
-  (a puddle given `state.wet` is a puddle again).
-- **Host** `sf_reactions_bevy`: `Reacts`, `Stimulus`, `StartOver`, `Rain`, `WorldRulesRes`; tunables `magic.world.*`; off until `magic.world.enabled`.
-- **Slippery ground:** `MoverParams::grip`: velocity half-lives / grip, no rate-capped steering; the body still turns at its own pace.
-- **Slowing** is the state's own field, `pace` (`MoverParams::pace`: a share of the asked velocity), not an effect's: no stat has to exist for it.
+**Industry comparison** (opened in this run). Hosts that were blocked (noita.wiki.gg, tyranny.fandom.com, gamedeveloper.com, gamepressure.com) are not used.
+
+| Game | What its window does | Us |
+|---|---|---|
+| Ars Nouveau ([`GuiSpellBook.java`](https://github.com/baileyholl/Ars-Nouveau/blob/main/src/main/java/com/hollingsworth/arsnouveau/client/gui/book/GuiSpellBook.java)) | Glyphs under Form, Effect, Augment; after every change it tests the sentence **and each glyph as the next one**, and a click on one that does not fit does nothing; the cost is drawn against the player's mana; an invalid spell cannot be saved | **Match**: words by kind, each judged as the next word with its reason, cost, no saving of what does not work. **Differ**: a replaced first word swaps, no empty slots |
+| Morrowind, in OpenMW ([`spellcreationdialog.cpp`](https://github.com/OpenMW/openmw/blob/master/apps/openmw/mwgui/spellcreationdialog.cpp)) | Effects, a name, a price in gold; Buy tells one refusal at a time (no effect, no name, no cost, too little gold) | **Match**: name, one reason at a time. Its numbers per effect stay in the classic window |
+| Spell Engine ([`Spell.java`](https://github.com/ZsoltMolnarrr/SpellEngine/blob/1.21.1/common/src/main/java/net/spell_engine/api/spell/Spell.java)) | The way of casting is part of the spell's data | **Match**: and here the player picks it, as a word |
+
+**Reuse check:** `compile` judges, `sf_ui_screens::compose_screen` shows, the save's created records keep the sentence. Ars Nouveau's Java is read for the design only. No new crate.
+
+**Owner:** 2026-12-23, "Casting is instant, a wind-up, or held until the caster is hit, depending on the spell"; the lane's goal, 2026-12-25: "A player builds a spell from words (what, how it
+travels, on whom, how strong), chooses how it is cast". Open, on the page `docs/reviews/sheet-spell-words-2026-12-25.html`: the form of the window, where spells are made, whether making costs.
+
+- **`Word::Casts { casting, what }`** is the way of casting as a word: directly behind the first word, once in a spell, never in a released sentence. Its changes and price count for every part, so a
+  spell that is gathered can hit harder. One more way = a record. A spell with its own `casting` has no such word: both together are an error.
+- **`SentenceError`** says what is wrong with a sentence as data: the log prints it, a window gives its own text. `is_unfinished`: more words can still cure it.
+- **`SpellDraft`** (`sf_effects/src/draft.rs`, no Bevy) is the sentence under construction: `add`, `remove`, `offer` (each known word with the reason it does not fit now), `prices` (what
+  each word added to the cost), `spell` (the record to keep). It never keeps a sentence that no further word can cure. Added words that travel or say the way of casting take the place of the one there.
+
+**The window (as built, 2026-12-25; opened from the panel of `level-spell-words` only, until the owner has answered where a spell is made and what it costs):**
+
+- `sf_ui_screens::compose_screen`: options stand under headings (`group`), one that does not go in now (`refused`) is quiet, stays in reach and says why in the note.
+- The host (`bevyrrowind`, `mw_rpg_bevy/src/cast/make.rs`): words by kind, a line per word with what it added to the cost, the way of casting and every effect at the right. Each `SentenceError` has a player's text.
+- A made spell is a `sf.effects.spell` record of the save, its `title` the typed name. It is compiled whenever the sources are built, so a changed word changes it; one whose words no longer fit stays in the book
+  as a source without effects.
+- Missing: which words a player has found (every word not `Hidden` is offered).
+
+## The world reacts
+
+Built; its spec, with the research, is [reacting-world.md](reacting-world.md).
