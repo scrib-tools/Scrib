@@ -13,11 +13,9 @@ Do the legs fit the way they go? The other one is the sample's figure in a colou
 - `sf_sample/src/net.rs`, level `together.ron`, words `net-*` in `sample.ftl`. One more level for it needs: a file.
 - **Bodies.** A `sample.body` record with `others: true` (`records/bodies.ron`) is worn by the other players, several in turn; one more is a record. `net.rs` gives a `Person`
   an `Other` (which one, colour) and on a guest a `Gait` out of `Shown`; `bodies.rs` drives the clips from `ActionBody` or `Gait`. Figure and clips are in the repo (`models/person.glb`, CC0).
-- `sf_coords`: a position from the wire outside the grid is a read error, no panic. `sf_action_bevy`: public set `ListOthers`.
 
 ## What ran
 - On 25 December, before the last merges: `mw_rpg_bevy` whole (856), `sf_sample` whole with the feature (202). By name: `sf_ui_screens` whole, `sf_net_bevy` 7, `sf_sample` with the feature `net::`, `menu::`, `pause::`, `start::`; clippy `-D warnings` with the feature and `mw_rpg_bevy`; the census scripts.
-- Earlier: real runs of two processes on one machine, read from the logs only (walking, jumping, coming back; before the menus).
 - Not run: CI, two computers, Windows, a rough line (delay, loss) over a socket; nobody has seen the two windows drawn.
 
 ## Known gaps
@@ -28,14 +26,14 @@ Do the legs fit the way they go? The other one is the sample's figure in a colou
 - Hosting is IPv4 only. A generated world is refused.
 
 ## Next: the owner's answers (25 December, 15:19: A, A, A; spec "First build", "Owner")
-Built: the engine's part of 1 (`near.rs` in both crates: `look_near`, `look_away`, `NearGames`, `HostConfig::near`; the sample's open games answer). 
-Built since (`net/screens.rs`, `SheetField` in `sheet_screen.rs`): 1. "Join a game" in the main menu (near by, played before, a line for the address), 2. "Play together" in the pause
-menu (who is here; let others join, close, leave), 3. a visit is never saved (`net.rs`, `visit`). **Try it with the feature `net` and no other word:** New game, Esc, Play together, Let others join; the
-second copy: Join a game. On one computer give the second `--name Ben`. **Look for:** does the other game appear in the list? Are the words clear?
+Built: 1. "Join a game" in the main menu, 2. "Play together" in the pause menu, 3. a visit is never saved (`net/screens.rs`, `net.rs`). **Try it with the feature `net` and no other word:** New game, Esc,
+Play together, Let others join; the second copy: Join a game. On one computer give the second `--name Ben`. **Look for:** is the other game in the list? Are the words clear?
+4. **Names** (3A, `sf_ui_screens/src/name_tags.rs`, `NameTag` + `NameTagsPlugin<C>`): over whom one looks at, a moment longer, and over whoever is further than 30 m; five tunables `ui.names.*`,
+   in the sample's dev panel. **Look for:** does Ben's name come when Ann looks at him and go soon after? Is it readable, at the right height, far enough off when he is far?
+   Walls do not hide it (as in Luanti, Veloren, Xonotic): right? Two names in one line cover each other.
 Next, each its own commit:
-4. **Names** (3A): `sf_ui_screens/src/name_tags.rs`, `NameTag { text, lift }` on an entity, `NameTagsPlugin<C>` for the camera with `C`; projected as `sf_combat_bevy/src/bar_nodes.rs` does; shown when the look passes within
-   `ui.names.look_deg` of the body or it is further than `ui.names.far_m`, fading over `ui.names.fade_s`; under every menu.
-5. Research still owed: two more opened sources (spec, "Industry comparison").
+5. BG-586 (a), small: `swims: bool` in `Pose` and `Seen` (`sf_net/src/pose.rs`), set in `pose()` of `sf_net_bevy/src/host.rs` from `body.loco.mode` = `MoverMode::Swim`, read in `walk` of
+   `sf_sample/src/net.rs`; `PROTOCOL` (`wire.rs`) to 2. Prove it with two in the level `pool` (`tests/it/pool.rs` has the way into the water).
 6. The owner's look at two walking together; `net.*` by eye. BG-586. N3: replay instead of shift. N4: hits, creatures.
 
 A cloud machine needs `apt-get install libwayland-dev libxkbcommon-dev libasound2-dev libudev-dev` before the sample builds.
