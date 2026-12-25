@@ -937,7 +937,8 @@ fn a_move_with_its_own_speed_shows_its_clip() {
     // Played in the full-body slot on that playhead, and handed back when the move ends.
     let mut animator = Animator::new(asset());
     let slot = animator.asset.graph.slot("full").expect("full slot");
-    let mut feed = PlayerFeed { driven: Some(avatar::DrivenClip { clip: SlotKey::of("traverse.mantle.waist"), playhead: 0.2 }), ..Default::default() };
+    let mut feed = PlayerFeed::default();
+    feed.driven = Some(avatar::DrivenClip { clip: SlotKey::of("traverse.mantle.waist"), playhead: 0.2 });
     character.output.slot = Some(SlotKey::of("traverse.mantle.waist"));
     for _ in 0..2 {
         avatar::traversal(&mut feed, &mut animator, &character, None, &slots, Some((0.0, 0.0)), 1.0, sf_action::Layer::Full);
