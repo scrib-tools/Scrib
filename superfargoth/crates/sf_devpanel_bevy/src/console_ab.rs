@@ -43,6 +43,7 @@ use sf_diag_bevy::sf_diag::flip_ab::{AbDefaults, AbSchedule, AbSpec};
 use sf_diag_bevy::sf_diag::sweep::SweepSchedule;
 use sf_tunables_bevy::sf_tunables::{self, Def, Source, Unit, def};
 use sf_tunables_bevy::{AnyDef, SetBy, TunableId, TunableSystems, Tunables, TunablesAppExt, Value};
+use sf_tunables_bevy::rest::when;
 
 use crate::console_ab_model::{Abort, Frame, Meta, Outcome, Plan, Pose, Run, Still, civil_date, find_ledger, insert_ledger_line, split_values};
 use crate::flip_ab::{check_live, layer_refusal};
@@ -131,7 +132,7 @@ impl Plugin for ConsoleAbPlugin {
         app.register_tunables(TUNABLES).init_resource::<ConsoleAb>().add_systems(
             PreUpdate,
             // The feed is read before the probe takes it, after this frame's tunable requests apply.
-            drive.after(TunableSystems::Apply).before(switch_probe::probe),
+            drive.after(TunableSystems::Apply).before(switch_probe::probe).run_if(when(|ab: Res<ConsoleAb>| ab.active.is_some())),
         );
         if app.world().contains_resource::<DevConsole>() {
             app.add_console_command(

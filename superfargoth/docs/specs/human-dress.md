@@ -45,11 +45,15 @@ All of it off the frame. **Once per garment** (`bind`), on the model's template:
 
 **From another body** (`lay`, **not built**): a garment made for a game's old body is carried bone by bone onto the template first (turned, as long as the bone, as wide as the limb), then guarded.
 
+**Parts of the body** (`base/framework/human/parts.ron`): the real model has no group for torso, arms or legs, so a part is the skin whose strongest joint is on the part's
+list, without the groups it leaves out. A group of that name in the model comes first. Any model with these joint names gets them (`HumanModel::add_parts`).
+
 **Garments are files**: `base/framework/human/wardrobe.ron`. A garment is a *shell* (named body parts, pushed out) or a mesh a game hands over. One more shell needs: a row.
 
 ## In a scene
 `Human::worn` names garments; `HumanLibrary::garment` ties each to a model once, off the frame. A game hands over its own meshes with `insert_garment`. Colour
 and roughness are the garment's. An unknown name is left out and said once in the log.
+Scene `level-human` (check HUM-2): `worn` in the level's `humans`, a switch for each garment (`human.wear.<name>`). The game reads wardrobe and parts through its VFS.
 
 ## Tests
 `sf_human/src/fit/tests.rs`, on the made-up human (84 vertices, and the same with each triangle in sixteen), thin, as made, heavy, tall, tall and heavy: visible

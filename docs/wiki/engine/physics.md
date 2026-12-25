@@ -70,6 +70,8 @@ tick). The game asks in `mw_walkers_bevy/src/physics.rs` `knockdown`: a push the
 
 **Ragdolls**: `sf_ragdoll` cooks `RagdollDef` (`cook.rs`, `mw_bake/src/ragdoll.rs`: humanoids 75 kg), `RagdollInstance`
 (`instance.rs`), powered stable-PD drives (`powered.rs`), reaction machine (`react.rs`). Runtime `sf_physics_bevy/src/ragdoll.rs`;
+the time down and the way up (`sf_ragdoll/src/rise.rs`, `sf_physics_bevy/src/knockdown.rs`, ways read from the graph by
+`sf_anim_graph/src/exits.rs`; `body.down.enabled`, off; Delirium takes the time too, for walkers);
 walkers route deaths and hits through the `RagdollTakeover` hook (`mw_walkers_bevy/src/physics.rs:331`).
 **Delirium** (`mw_delirium`, `mw_delirium_bevy`, GPL-3.0-only): builds a character from `Bip01` (`character_from_skeleton`),
 `Takeover` (`takeover.rs:176`) from the animated pose, hit pushes with the balancer on (>= 10 N s; forced fall >= 100 N s),

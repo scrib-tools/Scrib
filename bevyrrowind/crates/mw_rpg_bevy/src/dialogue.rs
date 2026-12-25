@@ -69,6 +69,7 @@ use sf_rpg::PlayerKey;
 use sf_rpg::rules::{FactPath, FactValue};
 use sf_stats_bevy::sf_stats::{CauseKind, Rules, Sheet, StatOwner};
 use sf_stats_bevy::{StatCommand, StatIndex, StatRules, StatTick, Stats};
+use sf_tunables_bevy::rest::when;
 
 use sf_effects_bevy::sf_effects::SourceClass;
 use sf_effects_bevy::{EffectTableRes, Effects, SourceTableRes};
@@ -1713,11 +1714,16 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
                 walk_away::close_when_apart,
                 end_closed_talk,
                 keep_journal_seen,
-                (questions::take_answers, show_events.in_set(ScriptSaysSent), questions::show).chain(),
+                (
+                    questions::take_answers,
+                    show_events.in_set(ScriptSaysSent).run_if(when(|rpg: Res<Rpg>| rpg.has_events())),
+                    questions::show,
+                )
+                    .chain(),
                 send_stat_commands,
                 services::teach_spells,
                 (send_ai_pushes, checks::send_world_effects).chain(),
-                services::relist_services,
+                services::relist_services.run_if(when(|rpg: Res<Rpg>| !rpg.lists.is_empty())),
                 services::send_service_events,
                 services::advance_sky,
                 free_camera_lock,
