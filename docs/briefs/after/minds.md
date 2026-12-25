@@ -5,7 +5,8 @@ Dora and Emil behind the wall: "I saw you kill my goat", "Cora says you killed a
 
 **How it is built:** spec `superfargoth/docs/specs/ai-memory.md`, "As built". Engine: `sf_ai_bevy/src/memory.rs`; sample: `src/word.rs`, `talk.rs` `bring_up`;
 one more deed is a file (`records/deeds.ron`, and `deed` of a creature). Researched: the spec says what was read and what the network refused.
-**What ran:** RAN_LINE
+**What ran:** all tests of `sf_ai_bevy` (255), `sf_save_bevy` (99) and `sf_sample` (184) on the merged branch, and clippy of these and `mw_devtools_bevy`.
+CI, hakari and deny never ran. Another lane's: `character.human.enabled` is missing in the game's `CATALOG` (`tools/tunables-catalog.mjs --check`).
 **Nobody has looked at the scene.** Nothing shows yet that two people are talking: they stand still (`AiNewsTold` is there for whoever shows it).
 
 ## The nine stages
