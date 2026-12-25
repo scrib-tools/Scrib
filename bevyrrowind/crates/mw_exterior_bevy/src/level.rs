@@ -154,6 +154,8 @@ mod sparring_heights_tests;
 #[cfg(test)]
 mod spell_words_tests;
 #[cfg(test)]
+mod world_reacts_tests;
+#[cfg(test)]
 mod open_sea_tests;
 
 /// `view level:<name>`.

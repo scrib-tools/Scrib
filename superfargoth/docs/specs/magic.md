@@ -316,7 +316,7 @@ Declared in `sf_effects`, registered by `SfEffectsPlugin`, listed in the game's 
 | **M4** | Shapes `Around`, `Cone`, `Beam`, `AtPoint`; `spares` | items |
 | **M5** | Knowing words, trainers' and found words, made spells saved, `compile`'s readout. **Then `claude/lane-screens`: the window where words are put together**: known words by kind, the sentence, the readout with cost and errors. It calls `compile` and `Learn` and owns no rule. Its spellmaking screen (`sf_ui_screens::compose_screen`, a session, model and refusals) can carry it with another model; the crate `mw_crafting::spellmaking` stays the classic rules | items, screens |
 | **M6** | The first content pack's magic as one data set: its adapter makes the same `SourceDef`s from its records, its spellmaking is numbers on words (a word spoken with its own magnitude, duration, area). **All its existing tests pass unchanged** | items |
-| **world** | World state on things, patches and bodies: "The world reacts" below. Built and wired, no content yet | items |
+| **world** | World state on things, patches and bodies: "The world reacts" below. Built, awaiting the owner (scene `level-world-reacts`) | items |
 | **later** | Verbs of "The owner's examples"; charge casting | owner picks |
 
 ### M1, exactly
@@ -381,7 +381,7 @@ For a triggered `Touch` the body struck is the trigger's `Other`; no reach is me
 
 The owner's look: is each way of casting clear, does the ward answer, is a broken cast understood.
 
-## The world reacts (as built; wired in Morrowind, whose records are not written yet)
+## The world reacts (as built)
 
 - **Records** `sf.effects.state` and `sf.effects.reaction` (`sf_effects::world`, fields documented there), registered by `register_kinds`.
   All reactions that match are judged against what the carrier had before; then all they take ends, then all they give starts.

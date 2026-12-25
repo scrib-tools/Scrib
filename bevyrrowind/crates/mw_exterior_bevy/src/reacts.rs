@@ -3,12 +3,14 @@
 //! - **A level's objects** ([`of`]): one with `tags` is a carrier of them. Things of the bake have none yet.
 //! - **Rain** ([`rain`]): what falls and wets the ground, however the weather came. Kept while the camera is indoors, as the
 //!   weather is; a roof keeps it off.
+//! - **Kit action** `start_over`: a test level's button that puts everything back as at the start.
 
 use bevy::prelude::*;
 use sf_effects_bevy::sf_effects::Tag;
 use sf_level::Object;
 use sf_level_bevy::place::PlacedAs;
-use sf_reactions_bevy::{Rain, Reacts};
+use sf_reactions_bevy::{Rain, Reacts, StartOver};
+use sf_scenekit_bevy::KitAppExt;
 use sf_weather_bevy::sf_weather::SurfaceChannel;
 use sf_weather_bevy::{CurrentWeather, WeatherRecords};
 
@@ -18,6 +20,10 @@ const LEAST_HEIGHT_M: f32 = 0.25;
 
 pub fn add(app: &mut App) {
     app.init_resource::<Rain>().add_systems(FixedPreUpdate, rain);
+    app.add_message::<StartOver>().kit_action("start_over", |world, _| {
+        world.write_message(StartOver);
+        "As at the start".to_owned()
+    });
 }
 
 /// The carrier `object` is, placed as `kind`; `None`: it has no tags. As wide as its footprint's longer side.
