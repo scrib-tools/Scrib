@@ -14,7 +14,9 @@ The steps, landings, splash and strokes are the laptop's first choices, by measu
 is a Guess. All land is soft, a paved road too.
 
 ## Tested
-@@TESTED@@
+25th, green: `sf_audio`, `mw_audio`, `mw_audio_bevy` whole (feature `dev`), `mw_exterior_bevy` `step_sounds`, the named tests of `sf_controller` (surfaces) and `mw_mods` (base
+records), clippy of these five libraries with `--all-targets`, the censuses. Not run: CI, clippy and the other tests of `mw_exterior_bevy`, the whole of `sf_controller` and
+`mw_mods` (the script refuses more than three crates an hour), `cargo deny`, hakari (`mw_audio_bevy` now depends on `sf_action`, a crate of ours), the game.
 
 ## For the laptop
 Start the scene once and look for `sf.audio.step names sounds that are not there` and `no such sound` in the log: no file name of `sounds.ron` was seen by this session.
