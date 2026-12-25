@@ -98,7 +98,7 @@ fn a_small_world_gives_every_layer_and_a_free_start() {
         std::fs::copy(worlds.join(from), dir.path().join(to)).unwrap();
     }
     let out = dir.path().join("out");
-    run_world(&WorldRequest { recipe: dir.path().join("small.toml"), seed: None, out: out.clone(), sets: Vec::new() }).unwrap();
+    run_world(&WorldRequest { recipe: dir.path().join("small.toml"), seed: None, out: out.clone(), sets: Vec::new(), bare: false }).unwrap();
     facts(&out);
 
     // The game's own models: the record's mesh and bounds, unstretched, in the layer's class; the ids stay.

@@ -129,7 +129,7 @@ mod tests {
             std::fs::copy(worlds.join(from), tmp.path().join(to)).unwrap();
         }
         let dir = tmp.path().join("out");
-        run_world(&WorldRequest { recipe: tmp.path().join("small.toml"), seed: None, out: dir.clone(), sets: Vec::new() }).unwrap();
+        run_world(&WorldRequest { recipe: tmp.path().join("small.toml"), seed: None, out: dir.clone(), sets: Vec::new(), bare: false }).unwrap();
 
         let ext = mw_world::ids::exterior();
         let tiles = GuideTiles::open(&dir, ext.clone()).unwrap();

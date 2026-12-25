@@ -354,7 +354,7 @@ one TOML recipe and a seed give a guide v1 folder: `meta.json`, `heights.f32`, `
 - **Trees per ha:** dry classes after Brandt et al. 2020 (abstract, by search), temperate rainforest in 230-540 (Andrews
   Forest, by search); taiga, temperate forest, grassland: this repo's table, no outside source found.
 - **Hashes:** `world.json` names only files the bake owns; strangers in the folder do not count.
-- **Known gap:** the output has hollows without water (no `water.json` yet).
+- **Water** (WG-G2, 2026-12-25): `scrib-worldgen` repo `tools/bake-world.sh <name>` runs the whole chain: `world --bare`, `worldgen-water` (Magna Urbis; recipe `recipes/worlds/<name>/water.toml`), `water-beds` ([water_beds](../../crates/sf_worldgen/src/water_beds.rs): 2 m channels and shores as `bed:` stamps, detail off under them; before it 99 % of the river length had no bank), `world-scatter`, `water-check` (no river uphill, through a hill, into nothing, buried or without a bank). A world on dry land may let rivers leave at the map edge.
 
 ## Open questions
 

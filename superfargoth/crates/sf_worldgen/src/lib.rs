@@ -100,6 +100,8 @@ pub mod tiles;
 pub mod valley_terrace;
 pub mod volcano;
 pub mod water;
+pub mod water_beds;
+pub mod water_check;
 pub mod world;
 
 pub use grid::Grid;
