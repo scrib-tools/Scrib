@@ -115,7 +115,7 @@ pub mod scatter;
 mod forest_lab_tests;
 pub mod shore;
 pub mod terrain;
-pub mod standing;
+pub use sf_water_host_bevy::standing;
 #[cfg(test)]
 mod land_tests;
 #[cfg(test)]
@@ -372,7 +372,7 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     day::add(app, &setup.worldspace);
     land::add(app, &setup.level, &setup.worldspace, store);
     scatter::add(app, &setup.level);
-    shore::add(app, &setup.level);
+    shore::add(app, &setup.level, &setup.worldspace);
     standing::add(app, &setup.level, &setup.worldspace);
     if setup.level.name == street_life::LEVEL {
         street_life::add(app, &setup.worldspace);

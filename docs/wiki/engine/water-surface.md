@@ -36,7 +36,7 @@ interiors at `WHGT`), optics by region (`optics::*`), `SEA_FETCH_M` 20 km, shore
 back each frame into `ShoreLevel` (`sf_shore::ShoreSurface`: height, depth, tilt normal, and from B1 the flow
 velocity turned from the square's axes, in a buffer whose trailer carries the grid frame of the copy) and
 `set_sim_surface` (`sf_water::SimSurface`) makes `WaterQuery::sample` answer from it first (dry sim cells no water,
-velocity from the flow readback), wired in `mw_exterior_bevy/src/level/shore.rs`. Around the square the local swell (`sea_at`, Swash `seaSample.ts`:
+velocity from the flow readback), wired in `sf_shore_host_bevy/src/lib.rs` (`sync_query_level`). Around the square the local swell (`sea_at`, Swash `seaSample.ts`:
 `water_local_swell.wesl` on the GPU, `sf_water::local_swell` on the CPU) takes the FFT swell's and shore trains' place
 over a 150 m ramp, weighted as their complement: `WaterParams::local_swell` on the clipmap draw (`surface_at`), motion
 vectors (`local_swell_earlier`) and waterline grid, and `WorldspaceWater::set_local_swell` in `WaterQuery::sample`

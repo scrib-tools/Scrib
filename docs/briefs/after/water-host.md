@@ -31,10 +31,22 @@ the pass is in it. With `origin/claude/ui` 01860e221 11 files conflict: `Cargo.l
 The app compiles; its seven `reach` tests did not run (they need the install). Clippy clean on the first four; censuses, tunables catalog and wiki refs too. Not run: the rest of `mw_exterior_bevy`, the ignored tests (they need the install), `cargo hakari`, `cargo deny`, a window.
 No test swims in the sample's sea.
 
+## Built: slice 4, the simulated shore (new crate `sf_shore_host_bevy`, 25 December)
+- `add(app, level, worldspace)`: the pinned square or the moving window of a level file, its live switches, its rim, its surface and swell in the water query. The game adds the surf's sound and says when
+  its river network rests (`RiversRest`). `sf_water_host_bevy::standing`: what stands in a level's water, and its land as the bed.
+- The sample runs `beach-lab`'s `shore`, in its window only (it is worked out on the graphics card). No surf sound there, and no wet sand (that is the terrain's).
+- Five of the game's tests of the host went with it, onto a made-up beach; the game keeps the two on its own levels.
+
+**To try it:** `cargo run -p sf_sample -- bevyrrowind/base/levels/beach-lab.ron`; in the game `level-beach-lab`, `level-coast-lab`, `level-swash-lab`: nothing should differ.
+1. Does the surf run up the sample's beach near (-12, 46), by the pier? 2. Is the game's coast lab as before, where the river meets the square?
+
+**Tests (Linux):** `sf_shore_host_bevy` 5, `sf_water_host_bevy` 5, `sf_sample` `it` 139, `mw_exterior_bevy` `level::` 268: none fails. Censuses, tunables catalog and wiki refs clean. Clippy and `cargo hakari`: running
+when this was written. Not run: `cargo deny`, the ignored tests, a window: no test covers the sample's drawn shore, only that `shore` is no longer left out.
+
 ## Next
-4. The simulated shore square (`mw_exterior_bevy/src/level/shore.rs`), and what stands in the water (`level/standing.rs` `solids`, `hand_over`): then `shore` in the sample (`src/foreign.rs`).
-5. Then `weather`, the same way.
+5. `weather`, the same way.
 - A sample test that swims in the sea. `water.quality` is bound by the game beside its presets; the sample always runs the default tier.
+- From 16:00: `AFTER-V1.md` 3, this branch goes into `claude/after` first.
 
 ## Decided by the agents, owner to confirm
 The sample's pool ends at its ground's edge, seen and felt; the game's goes on for ever, as before. The sample's sea has the engine's plain spectrum (`DefaultWaterSource`), not the game's fetch.
@@ -42,3 +54,4 @@ The sample's pool ends at its ground's edge, seen and felt; the game's goes on f
 ## Lines to add
 - CHANGELOG: "Still water, drawn and felt, is the engine's (`sf_water_host_bevy`); the sample opens the game's `water-lab` unchanged."
 - CHANGELOG: "The sea, its wind and its shore are the engine's too; the sample opens the game's `beach-lab`."
+- CHANGELOG: "A level's simulated shore is the engine's (`sf_shore_host_bevy`); the sample runs it."

@@ -4,19 +4,21 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use bevy::math::{DVec2, DVec3};
-use bevy::prelude::*;
-use mw_environment_bevy::water::Water;
+use bevy_app::{App, Update};
+use bevy_ecs::prelude::*;
+use bevy_math::{DVec2, DVec3};
 use sf_level::Level;
 use sf_tunables_bevy::Tunables;
-pub(crate) use sf_water_host_bevy::level::LandBed;
 use sf_water::solids::{SOLID_GAP_M, Solid, SolidTile, SolidTiles};
 use sf_world::WorldspaceId;
+
+use crate::Water;
+use crate::level::LandBed;
 
 #[derive(Resource)]
 struct Standing(Arc<Level>, WorldspaceId);
 
-/// Adds the hand-over for a level with water; nothing for a dry one.
+/// Adds the hand-over of the level's solids, and of its land as the bed, to its water; nothing for a dry level.
 pub fn add(app: &mut App, level: &Arc<Level>, worldspace: &WorldspaceId) {
     if level.water.is_some() || level.sea.is_some() || level.land.as_ref().is_some_and(|l| l.water.is_some()) {
         app.insert_resource(Standing(level.clone(), worldspace.clone())).add_systems(Update, hand_over);

@@ -5809,7 +5809,7 @@ dependencies = [
  "sf_scenekit_bevy",
  "sf_script_bevy",
  "sf_shore",
- "sf_shore_bevy",
+ "sf_shore_host_bevy",
  "sf_sky_bevy",
  "sf_stats_bevy",
  "sf_surface_bevy",
@@ -10109,6 +10109,8 @@ dependencies = [
  "sf_save",
  "sf_save_bevy",
  "sf_script_bevy",
+ "sf_shore",
+ "sf_shore_host_bevy",
  "sf_sky_bevy",
  "sf_swim_bevy",
  "sf_tunables",
@@ -10386,6 +10388,26 @@ dependencies = [
  "sf_world",
  "wesl",
  "wgpu",
+ "workspace-hack",
+]
+
+[[package]]
+name = "sf_shore_host_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "bevy_log",
+ "bevy_math",
+ "sf_coords",
+ "sf_level",
+ "sf_shore",
+ "sf_shore_bevy",
+ "sf_tunables_bevy",
+ "sf_water",
+ "sf_water_bevy",
+ "sf_water_host_bevy",
+ "sf_world",
  "workspace-hack",
 ]
 

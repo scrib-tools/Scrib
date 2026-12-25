@@ -51,6 +51,9 @@ sf_rpg.workspace = true
 sf_rpg_ui.workspace = true
 sf_save_bevy.workspace = true
 sf_script_bevy.workspace = true
+# The simulated shore of a level with a sea.
+sf_shore.workspace = true
+sf_shore_host_bevy.workspace = true
 sf_sky_bevy.workspace = true
 # Swimming and breath, where a level has water.
 sf_swim_bevy.workspace = true

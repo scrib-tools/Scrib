@@ -1,5 +1,7 @@
 //! What the window shows beside the level, which the engine draws (`sf_level_bevy`): grey characters, the engine's sky and sun.
 
+use std::sync::Arc;
+
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
@@ -8,6 +10,7 @@ use sf_diag_bevy::DiagScenario;
 use sf_level::{MeshData, Shape};
 use sf_sky_bevy::{GameClock, SkyCamera, SkyPlugin, sf_sky::{RenderPath, SkySettings}};
 
+use sf_world::WorldspaceId;
 use sf_world_bevy::{ActiveWorldspace, RevealGatePlugin, WorldspaceRegistry};
 
 use crate::people::Standing;
@@ -32,6 +35,9 @@ impl Plugin for ViewPlugin {
             .add_systems(Update, (draw_player.run_if(resource_changed::<Feel>.or_else(any_match_filter::<Added<Figure>>)), draw_items, light_held.run_if(resource_changed::<Feel>.or_else(any_match_filter::<Changed<Shines>>)), draw_people, draw_creatures, draw_blades));
         if app.world().contains_resource::<sf_water_host_bevy::Water>() {
             sf_water_host_bevy::add_drawn::<PlayerCamera>(app);
+            // The surf is worked out on the graphics card, so it is here and not beside the sea.
+            let level = Arc::new(app.world().resource::<ActiveLevel>().0.clone());
+            sf_shore_host_bevy::add(app, &level, &WorldspaceId::new(&level.name));
         }
         if app.world().contains_resource::<DiagScenario>() {
             crate::bench::add_view(app);
