@@ -27,6 +27,8 @@ bevy_picking.workspace = true
 bevy_text = { workspace = true }
 # The loading bar's indeterminate sweep (`loading.rs`).
 bevy_time = { workspace = true, features = ["std"] }
+# Where whoever wears a name stands (`name_tags.rs`); in the graph through `bevy_ui`.
+bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
 bevy_ui.workspace = true
 bevy_ui_widgets.workspace = true
 # "press to use" prompts on the HUD (`sf_action::Prompt`).
