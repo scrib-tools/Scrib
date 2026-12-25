@@ -1230,9 +1230,9 @@ pub(crate) mod tests {
         let mut parts = app.world_mut().query::<(&Name, &BackgroundGradient)>();
         let mut gradient = |name: &str| parts.iter(app.world()).find(|(n, _)| n.as_str() == name).map_or_else(|| panic!("{name}: no gradient"), |(_, g)| g.0.clone());
         let [Gradient::Linear(scrim)] = &gradient("sf-main-menu-scrim")[..] else { panic!("the scrim is one linear gradient") };
-        let at = |s: &bevy::ui::ColorStop| if let Val::Vh(vh) = s.point { vh } else { panic!("in vh, as the column: {:?}", s.point) };
+        let at = |s: &ColorStop| if let Val::Vh(vh) = s.point { vh } else { panic!("in vh, as the column: {:?}", s.point) };
         let stops: Vec<(f32, f32)> = scrim.stops.iter().map(|s| (at(s), s.color.alpha())).collect();
-        assert!(stops[..2].iter().zip([0.0, 69.0]).all(|(s, vh)| s.0 == vh && (s.1 - 0.84).abs() < 0.01), "whole under the column: {stops:?}");
+        assert!(stops[..2].iter().zip([0.0, 69.0]).all(|(s, vh)| (s.0 - vh).abs() < 0.01 && (s.1 - 0.84).abs() < 0.01), "whole under the column: {stops:?}");
         assert!(stops.last().is_some_and(|s| s.1.abs() < 0.01), "{stops:?}");
         // It leaves the column slowly, is steepest on its way and ends slowly: a straight fade shows an edge at its start.
         let slopes: Vec<f32> = stops[1..].windows(2).map(|s| (s[0].1 - s[1].1) / (s[1].0 - s[0].0)).collect();
