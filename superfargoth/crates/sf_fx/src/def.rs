@@ -65,6 +65,8 @@ pub struct EmitterDef {
     /// Linear RGB and opacity over its life: (share of the life 0-1, colour), up to [`MAX_COLOR_KEYS`].
     pub color: Vec<(f32, [f32; 4])>,
     /// How far its card is turned at birth, from, to, and how fast it turns on, degrees and degrees a second ([`Facing::Camera`]).
+    /// [`Facing::Tumble`]: how far it is tipped over from lying flat, and how fast it tips on, about a level axis of its own; each
+    /// half to all of `spin_deg_s`, one way or the other.
     #[serde(default)]
     pub start_deg: (f32, f32),
     #[serde(default)]
@@ -81,12 +83,19 @@ pub struct EmitterDef {
     /// [`Facing::Velocity`]: how long the streak is, in seconds of its own way.
     #[serde(default)]
     pub stretch_s: f32,
-    /// [`Facing::Upright`]: its height in widths (`size_m`).
+    /// [`Facing::Upright`], [`Facing::Tumble`]: its height in widths (`size_m`).
     #[serde(default = "one")]
     pub tall: f32,
     /// [`Facing::Upright`]: its tip leans as far as the wind blows in this many seconds; bent over, it does not get longer.
     #[serde(default)]
     pub lean: f32,
+    /// It swings from side to side on its way, as what is light and flat does in the air.
+    #[serde(default)]
+    pub sway: Option<Sway>,
+    /// It comes to rest on the ground it was asked for over (`PlayFx::ground`) and lies there so many seconds, from, to, flat if it is a
+    /// [`Facing::Tumble`]. `size_m` and `color` then stay where they were on its way; `fade_s` still ends it. (0, 0): it knows no ground.
+    #[serde(default)]
+    pub lies_s: (f32, f32),
     /// A picture on the card instead of the round soft one.
     #[serde(default)]
     pub texture: Option<String>,
@@ -234,6 +243,19 @@ pub struct Flipbook {
     pub lit: bool,
 }
 
+/// A swing aside ([`EmitterDef::sway`]), each particle its own way and in its own time.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sway {
+    /// How far to each side, metres.
+    pub aside_m: f32,
+    /// Seconds there and back.
+    pub every_s: f32,
+    /// How far a [`Facing::Tumble`] card tips over with it at the ends, degrees.
+    #[serde(default)]
+    pub tilt_deg: f32,
+}
+
 /// Which way a card is turned.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Facing {
@@ -245,6 +267,8 @@ pub enum Facing {
     /// Standing on its place, straight up whatever the direction it was asked for (`tall`, `lean`); it turns to the eye only round itself,
     /// so from right above its edge alone is seen. `start_deg` and `spin_deg_s` do nothing.
     Upright,
+    /// Any way, not to the eye: a leaf, a shard (`tall`, `start_deg`, `spin_deg_s`, `sway`). From its edge it is not seen.
+    Tumble,
 }
 
 fn default_max_distance_m() -> f32 {
@@ -346,7 +370,7 @@ impl EmitterDef {
                 wrong.push(format!("{name} {v} must be 0 or more"));
             }
         };
-        for (name, v) in [("drag", self.drag), ("wind", self.wind), ("stretch_s", self.stretch_s), ("grow_s", self.grow_s), ("fade_s", self.fade_s), ("soft_m", self.soft_m), ("lean", self.lean)] {
+        for (name, v) in [("drag", self.drag), ("wind", self.wind), ("stretch_s", self.stretch_s), ("grow_s", self.grow_s), ("fade_s", self.fade_s), ("soft_m", self.soft_m), ("lean", self.lean), ("lies_s", self.lies_s.0), ("lies_s", self.lies_s.1)] {
             at_least_0(name, v);
         }
         at_least_0("life_s", self.life_s.0);
@@ -373,6 +397,9 @@ impl EmitterDef {
                 at_least_0(name, v);
             }
         }
+        if let Some(Sway { aside_m, .. }) = self.sway {
+            at_least_0("sway aside_m", aside_m);
+        }
         self.core.iter().flatten().for_each(|v| at_least_0("core", *v));
         self.size_m.iter().for_each(|(_, v)| at_least_0("size_m", *v));
         self.color.iter().flat_map(|(_, c)| c).for_each(|v| at_least_0("color", *v));
@@ -396,6 +423,9 @@ impl EmitterDef {
         a_number("pull", &self.pull);
         a_number("start_deg", &[self.start_deg.0, self.start_deg.1]);
         a_number("spin_deg_s", &[self.spin_deg_s]);
+        if let Some(Sway { tilt_deg, .. }) = self.sway {
+            a_number("sway tilt_deg", &[tilt_deg]);
+        }
         if let Shape::Aimed { tilt_deg, turn_deg, .. } = self.shape {
             a_number("shape tilt_deg", &[tilt_deg.0, tilt_deg.1]);
             a_number("shape turn_deg", &[turn_deg.0, turn_deg.1]);
@@ -403,7 +433,7 @@ impl EmitterDef {
         if self.life_s.1 <= 0.0 {
             wrong.push("life_s must be above 0".to_owned());
         }
-        for (name, (from, to)) in [("speed", self.speed), ("life_s", self.life_s)] {
+        for (name, (from, to)) in [("speed", self.speed), ("life_s", self.life_s), ("lies_s", self.lies_s)] {
             if from > to {
                 wrong.push(format!("{name} goes from {from} down to {to}"));
             }
@@ -426,6 +456,14 @@ impl EmitterDef {
             wrong.push(format!("erode cell_m {cell_m} must be above 0"));
         }
         wrong.extend(self.flipbook.iter().flat_map(|f| f.wrong(self)));
+        if let Some(Sway { every_s, .. }) = self.sway
+            && !(every_s.is_finite() && every_s > 0.0)
+        {
+            wrong.push(format!("sway every_s {every_s} must be above 0"));
+        }
+        if self.lies_s.1 > 0.0 && self.clings {
+            wrong.push("lies_s and clings are both said: what lies stays, it does not go with who asked".to_owned());
+        }
         if !(self.tall.is_finite() && self.tall > 0.0) {
             wrong.push(format!("tall {} must be above 0", self.tall));
         }
@@ -447,7 +485,7 @@ impl EmitterDef {
     pub fn most(&self) -> u32 {
         let wanted = match self.spawn {
             Spawn::Burst(n) => n,
-            Spawn::Rate(per_s) => (per_s * self.life_s.1).ceil() as u32,
+            Spawn::Rate(per_s) => (per_s * self.longest_s()).ceil() as u32,
             // Its speed is not known here.
             Spawn::PerMetre(_) => self.capacity,
         };
@@ -458,9 +496,21 @@ impl EmitterDef {
     #[must_use]
     pub fn steady(&self) -> f32 {
         match self.spawn {
-            Spawn::Rate(per_s) => (per_s * f32::midpoint(self.life_s.0, self.life_s.1)).min(f32::from(u16::try_from(self.capacity).unwrap_or(u16::MAX))),
+            Spawn::Rate(per_s) => (per_s * self.mean_s()).min(f32::from(u16::try_from(self.capacity).unwrap_or(u16::MAX))),
             Spawn::Burst(_) | Spawn::PerMetre(_) => 0.0,
         }
+    }
+
+    /// The longest one can be there, on its way and lying, seconds.
+    #[must_use]
+    pub fn longest_s(&self) -> f32 {
+        self.life_s.1 + self.lies_s.1
+    }
+
+    /// How long one is there on average, seconds, if its way ends at the ground no sooner than its life.
+    #[must_use]
+    pub fn mean_s(&self) -> f32 {
+        f32::midpoint(self.life_s.0, self.life_s.1) + f32::midpoint(self.lies_s.0, self.lies_s.1)
     }
 
     /// The fastest it is born, m/s, whichever way.
@@ -487,7 +537,7 @@ impl EmitterDef {
         let (speed, life) = (self.fastest(), self.life_s.1);
         let pull = self.pull.iter().map(|v| v * v).sum::<f32>().sqrt();
         let flies = if self.drag > 0.0 { speed / self.drag * (1.0 - (-self.drag * life).exp()) } else { speed * life };
-        flies + 0.5 * pull * life * life
+        flies + 0.5 * pull * life * life + self.sway.map_or(0.0, |s| s.aside_m)
     }
 
     /// How far gravity can pull it in its life, metres down.
