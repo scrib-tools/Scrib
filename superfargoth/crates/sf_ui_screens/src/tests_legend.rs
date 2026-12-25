@@ -417,3 +417,17 @@ fn every_stock_screen_names_its_buttons() {
         assert!(list.iter().all(|h| h.chars().count() > 1), "{name}: a button without a word: {list:?}");
     }
 }
+
+/// A list whose rows are readied has one that opens something instead.
+#[test]
+fn a_row_can_say_for_itself_what_choosing_it_does() {
+    use crate::{ListGroup, ListRow, ListScreen, ListScreenModel};
+    let row = |key: &str, act: &str| ListRow { key: key.into(), name: key.into(), act: act.into(), ..ListRow::default() };
+    let groups = vec![ListGroup { rows: vec![row("new", "Begin one"), row("ember", "")], ..ListGroup::default() }];
+    let (mut ui, _) = on_pad(ListScreen::new(ListScreenModel { groups, act: "Make ready".into(), ..ListScreenModel::default() }));
+    let own = line(&mut ui);
+    assert!(says(&own, "Begin one") && !says(&own, "Make ready"), "{own:?}");
+    ui.tap(GamepadButton::DPadDown);
+    let shared = line(&mut ui);
+    assert!(says(&shared, "Make ready") && !says(&shared, "Begin one"), "{shared:?}");
+}
