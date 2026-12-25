@@ -679,8 +679,8 @@ pub(crate) fn start_with_the_shipped_values(app: &mut App) -> Vec<String> {
 fn the_shipped_values_start_the_game_without_the_new_sight_and_the_walk() {
     let (mut app, _) = field();
     let refused = start_with_the_shipped_values(&mut app);
-    // The ways of a chase (`ai.nav.*`) are the walkers', not in this app.
-    let ours = |r: &str| (r.contains(" ai.") && !r.contains(" ai.nav.")) || r.contains(" crime.");
+    // The ways of a chase (`ai.nav.*`) and the walk to a place (`ai.travel.*`) are the walkers', not in this app.
+    let ours = |r: &str| (r.contains(" ai.") && ![" ai.nav.", " ai.travel."].iter().any(|n| r.contains(n))) || r.contains(" crime.");
     assert!(!refused.iter().any(|r| ours(r)), "{refused:?}");
     let sight = app.world().resource::<sf_ai_bevy::AiPerceptionSettings>();
     assert!((sight.awareness.sought_alertness - 1.0).abs() < 1e-6, "a wanted player is noticed like anybody");

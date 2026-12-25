@@ -18,6 +18,7 @@ use crate::{
     AiGlances, AiHostilities, AiNoticed, AiPerceptionProfile, AiPerceptionStates, AiRays,
 };
 use sf_action_bevy::{ActionBody, ActionCharacter};
+use sf_combat_bevy::npc_shot::Launcher;
 use sf_controller_bevy::{Dormant, Held, Mover};
 
 /// Hits, hostilities, targets and flights ([`combat_awake`]). Hosts' own systems of [`crate::AiCombatSystems`] are not in it.
@@ -96,6 +97,16 @@ pub(crate) fn walks_awake(q: Query<(), Or<(With<AiWalks>, With<AiWalking>)>>) ->
 #[allow(clippy::type_complexity)]
 pub(crate) fn chase_awake(q: Query<(), (Or<((With<AiCombat>, With<ActionBody>), With<AiChase>)>, Without<Dormant>, Without<Held>)>) -> bool {
     !q.is_empty()
+}
+
+/// Somebody shoots at somebody and may use cover, or is in one.
+#[allow(clippy::type_complexity)]
+pub(crate) fn cover_awake(
+    cfg: Res<crate::cover::AiCoverConfig>,
+    shooters: Query<(), (With<crate::AiUsesCover>, With<Launcher>, With<AiCombat>, With<ActionBody>, Without<Dormant>, Without<Held>)>,
+    covered: Query<(), With<crate::AiCover>>,
+) -> bool {
+    !covered.is_empty() || (cfg.enabled && !shooters.is_empty())
 }
 
 /// A notice, or a glance that will run out.
