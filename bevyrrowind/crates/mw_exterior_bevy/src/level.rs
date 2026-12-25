@@ -499,6 +499,9 @@ fn forget_aims(mut aims: ResMut<FocusBodies>) {
 
 /// What only this game reads of an object, on its entity: what it is to the reactions, the lamp shadows', the surface weather's and the held boxes'.
 fn mark(spawned: &mut EntityCommands, object: &sf_level::Object, kind: PlacedAs, point: Option<&sf_level_bevy::points::Point>) {
+    if let Some(lawn) = crate::reacts::lawn(object) {
+        spawned.insert(lawn);
+    }
     if let Some(reacts) = crate::reacts::of(object, kind) {
         spawned.insert(reacts);
         if let Some(thing) = crate::reacts::thing(point) {

@@ -2,15 +2,17 @@
 
 # world-reacts (lane items, branch `claude/after-world-reacts`)
 
-**Next, first of all: burning grass** (owner, 25th 15:19: A, fire burns friends too, "burning grass early", frozen lakes later).
-The design is in `superfargoth/docs/specs/reacting-world.md`, "Burning grass": start with the cells in `sf_reactions_bevy`. **No code of it exists.**
-Friends burn too: read in the code (neither the bolts nor the reactions ask who is a friend) and tested, `a_friend_burns_too`: from your own bolt and from a crate you lit.
+**Burning grass is built** (owner, 25th 15:19: "burning grass early"; friends burn too). In the same scene: a fire bolt on the green lawn behind the crates; the fire goes
+over all of it and whoever stands in it burns. Outdoors in the game with the switch on, grass burns wherever plants grow, and the plants are gone there for 90 s.
+**Look at first:** whether plants really vanish and come back (only tested on a copy of the buffers), and how many flames a wide fire shows (`fx.max_instances` 64).
+**Next:** blades of grass (`groundcover.blades.enabled`) still stand on burnt ground; scorched ground has no look; then "After this slice".
+Files: `sf_reactions_bevy/src/turf.rs`, `Cleared` in `sf_groundcover_bevy/src/residency.rs`, `grow`, `lawn`, `scorch` in `mw_exterior_bevy/src/reacts.rs`.
 Not tested: whether a friend you burn turns on you.
 
 **Researched (2026-12-25, after the building).** Page for the owner, answered: `docs/reviews/sheet-world-reacts-2026-12-25.html` (A as built, B wild, C spells only).
 What the comparison changed: every lake, river and sea puts out who burns (`place.water`, `Bathed`), before only a level's puddle did.
 All tests of `mw_exterior_bevy`, `mw_environment_bevy`, `sf_reactions_bevy`, `sf_burning_things_bevy` and their clippy were green at 16:00.
-MERGED: `claude/after-world-reacts`. Zelda, Divinity, Baldur's Gate 3 and Far Cry 2 could not be opened from here.
+Everything before burning grass is in `claude/after`; see the last commits for burning grass. Zelda, Divinity, Baldur's Gate 3 and Far Cry 2 could not be opened from here.
 
 **State (2026-12-25):** all steps done, awaiting the owner's look (check CB-REACTS, `bevyrrowind/docs/visual-checks/combat.md`).
 **Nobody has seen it:** no window was opened. How fire, steam, drips, ice and burnt crates look, and every number (times, reach, grip, damage), are guesses. **CI never ran.**

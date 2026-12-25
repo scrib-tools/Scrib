@@ -13,9 +13,9 @@ Kit(
     ]),
   ],
   checks: [
-    ( id: "CB-REACTS", look_for: "X casts, the next-spell key or the magic window picks Ember, Water or Frost Dart. Light a crate and watch the row; water on a burning crate; frost on the floor, then walk over it; stand beside a fire until you burn, then step into the puddle; frost on the one who comes at you; then rain", questions: [
+    ( id: "CB-REACTS", look_for: "X casts, the next-spell key or the magic window picks Ember, Water or Frost Dart. Light a crate and watch the row; water on a burning crate; a fire bolt on the green lawn behind the crates, then get out of its way; frost on the floor, then walk over it; stand beside a fire until you burn, then step into the puddle; frost on the one who comes at you; then rain", questions: [
       "Can you tell at a glance what burns, what is wet, what is frozen and what has burnt out?",
-      "Does the fire spread at a good pace: time to stop it, not a wait?",
+      "Does the fire spread at a good pace over crates and over grass: time to stop it or get away, not a wait?",
       "Is the ice slippery in a way you can play with, and clear before you step on it?",
       "Do water, puddle and rain put a fire out as you expect?",
     ]),
