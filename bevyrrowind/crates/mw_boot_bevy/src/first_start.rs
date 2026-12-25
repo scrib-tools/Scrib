@@ -162,10 +162,16 @@ impl Prepared {
     }
 }
 
+/// The content the products in `store` were made from; none when there are none the game can start with, also when another version of the
+/// game made them in a format this one does not read.
 fn stored(store: &Store, install: &MorrowindInstall) -> Option<Digest> {
     let profile = mw_bake::profile_name(install);
     let made_for = store.profile_fingerprint(&profile)?;
     let manifest = store.load_manifest(&profile).ok()?;
+    if let Some(why) = mw_bake::formats::unreadable(store, &manifest) {
+        println!("setup: another version of the game prepared the data, this one cannot read it ({why})");
+        return None;
+    }
     mw_bake::early::opens(store, &manifest).then_some(made_for)
 }
 

@@ -24,12 +24,17 @@ The order by masters and the names of missing masters were there already (`decla
 
 **Tested** (25 December, second run, on a merge with `claude/after`): clippy of `sf_mods`, `mw_mods`, `mw_records`, `sf_ui_screens`, `mw_boot_bevy`. All tests of
 `sf_mods` and `mw_mods` before the last merges, after them `tests_list`, `tests_folder` and the start page's of `sf_ui_screens`; all of `mw_boot_bevy`. Mods made up, three real `.omwaddon` files of OpenMW's example suite read.
-**Not tested:** the suite of `mw_records` (the build queue allows three whole crates an hour; one list of endings came in there), a download from Nexus in this code, the running game, Windows, CI.
+Third run, 25 December 18:22: all tests of `sf_mods`, `mw_mods` and `mw_records` pass on 4fe62f22d.
+**Not tested:** a download from Nexus in this code, the running game, Windows, CI.
 **Red, not from here:** six `ui_theme::sizes_tests::*_small*` of `mw_boot_bevy`: the page "creation shape" (character creator, lane of `claude/after-human-creator`): a row's value
 is squeezed ("The weathered lantern ..." by 24 px at 100 %, "A tall one" by 3 px at 150 % on 1280x720).
 To build on a cloud machine: `apt-get update`, then `libwayland-dev libasound2-dev libudev-dev libxkbcommon-dev`.
 Seen on the way, not ours: `design-census --check` named `move.freerun.enabled` and `mw.combat.classic.hit_roll.enabled` without a spec.
 
 ## Next (lane `mods`)
-1. The owner's answers. 2. `mod-check`: a page per mod (files, records changed, conflicts, ignored); the data is in
-`ModReport` / `ModSummary` (`sf_mods/src/report.rs`) after a load, the start page shows only `ModRow`. 3. The list of ten mods is chosen and read (`mods-real-list.md` on `claude/orders`): nobody has run the game with one yet.
+1. The owner's answers to the page.
+2. `fomod`, the download's own list of choices: `superfargoth/docs/specs/mod-install.md`, "Next". Researched, no code.
+3. Lit windows and picked plants (BG-592): `superfargoth/docs/specs/model-states.md`. Researched, no code; the page for the owner comes first for the plants.
+4. `mod-check`: a page per mod (files, records changed, conflicts, ignored); the data is in `ModReport` / `ModSummary` (`sf_mods/src/report.rs`) after a load, the
+start page shows only `ModRow`.
+5. The list of ten mods is chosen and read (`mods-real-list.md` on `claude/orders`): nobody has run the game with one yet.

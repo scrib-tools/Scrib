@@ -49,10 +49,10 @@ pub const WILDLIFE_DRINK_S: Def<f32> = def!(float "wildlife.drink_s" = 12.0)
     .group(Group::Characters);
 
 /// `wildlife.graze_s`.
-pub const WILDLIFE_GRAZE_S: Def<f32> = def!(float "wildlife.graze_s" = 20.0)
+pub const WILDLIFE_GRAZE_S: Def<f32> = def!(float "wildlife.graze_s" = 60.0)
     .range(0.0, 300.0)
     .unit(Unit::Seconds)
-    .help("Wild animals: the longest stand between two walks")
+    .help("Wild animals: the longest stand between two walks (0 A.D. feeds up to 60 s: specs/wildlife.md)")
     .source(Source::Guess)
     .group(Group::Characters);
 
@@ -60,6 +60,14 @@ pub const WILDLIFE_GRAZE_S: Def<f32> = def!(float "wildlife.graze_s" = 20.0)
 pub const WILDLIFE_TURN_RPS: Def<f32> = def!(float "wildlife.turn_rps" = 3.0)
     .range(0.1, 20.0)
     .help("Wild animals: how fast one turns, radians a second")
+    .source(Source::Guess)
+    .group(Group::Characters);
+
+/// `wildlife.straggle_s`.
+pub const WILDLIFE_STRAGGLE_S: Def<f32> = def!(float "wildlife.straggle_s" = 6.0)
+    .range(0.0, 60.0)
+    .unit(Unit::Seconds)
+    .help("Wild animals: when a herd wanders on, its last member sets out this long after the first")
     .source(Source::Guess)
     .group(Group::Characters);
 
@@ -97,11 +105,13 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &WILDLIFE_DRINK_S,
     &WILDLIFE_GRAZE_S,
     &WILDLIFE_TURN_RPS,
+    &WILDLIFE_STRAGGLE_S,
     &WILDLIFE_STRIDE,
     &WILDLIFE_SWING_DEG,
     &WILDLIFE_SETTLE_S,
 ];
 
 /// The feature switch on [`WILDLIFE_ENABLED`].
+// spec: superfargoth/docs/specs/wildlife.md
 pub const WILDLIFE: FeatureSwitch =
     FeatureSwitch::new(&WILDLIFE_ENABLED).label("Wild animals").effect(Effect::Skips).cost(&[Cost::Cpu("sf_wildlife_bevy::step"), Cost::Cpu("sf_wildlife_bevy::stand_in::draw")]).at(file!(), line!());
