@@ -93,13 +93,13 @@ fn drift_key() -> FxKey {
 }
 
 /// Under the surface there: what rises stops at it, a ground whose up points down.
-fn under(surface: DVec3) -> Option<(WorldPos, Vec3)> {
-    Some((WorldPos::from_f64(surface), Vec3::NEG_Y))
+fn under(surface: DVec3) -> (WorldPos, Vec3) {
+    (WorldPos::from_f64(surface), Vec3::NEG_Y)
 }
 
 fn asked(cue: DiveCue, body: &DiverBody) -> PlayFx {
     let at = DVec3::from_array(cue.at);
-    PlayFx { size: cue.size * body.girth, ground: under(at.with_y(body.surface)), ..PlayFx::new(cue.effect, FxPlace::World(WorldPos::from_f64(at))) }
+    PlayFx { size: cue.size * body.girth, ground: Some(under(at.with_y(body.surface))), ..PlayFx::new(cue.effect, FxPlace::World(WorldPos::from_f64(at))) }
 }
 
 #[allow(clippy::needless_pass_by_value)] // system parameters
@@ -192,7 +192,7 @@ fn plumes(rules: &Below, eye: Option<Vec3>, falls: &Query<(Entity, &FallSpray, &
         let play = PlayFx {
             size,
             spread: Some(spread),
-            ground: under(fall.at),
+            ground: Some(under(fall.at)),
             key: Some(key_of(&e)),
             ..PlayFx::new(effect.clone(), FxPlace::World(WorldPos::from_f64(fall.at)))
         };
