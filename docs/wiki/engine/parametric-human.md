@@ -17,6 +17,8 @@ on in the scene `level-human`. Nobody has seen it. The real model is not convert
   Fitted once per garment (`bind`) and once per person (`wear`), `superfargoth/crates/sf_human/src/fit/`. In the level: `worn`, and kit rows `human.wear.<name>`.
 - **In a level:** its word `humans` (`superfargoth/crates/sf_level/src/human.rs`), spawned by `bevyrrowind/crates/mw_exterior_bevy/src/level/human.rs:70`. Kit rows
   `human.shape.<name>` and `human.face.<name>` act on the first person (`:41`): one more slider is one more row.
+- **The face of an old head:** `superfargoth/crates/sf_human/src/faces/` finds it off the game, from the old mesh (`Fitter::fit`) or, better, from a head that Google's fitter made (`fitted.rs`,
+  `Fitter::follow_head`); `HumanLibrary::face` reads `faces/<name>.face.ron` beside the models, a level names it with `head`.
 - **Shaping a person** (character creation): `superfargoth/crates/sf_human/src/measures/shaping.rs` `Shaping`: whom to start from, a second one mixed in, moved sliders; `shape()` is the person.
   The rows: `bevyrrowind/crates/mw_rpg_bevy/src/chargen_shape.rs`. The figure on the screen (`bevyrrowind/crates/mw_rpg_bevy/src/chargen_figure.rs`) is a `Human` while the picks have a shape and the
   switch is on, else the game's character; the one before stays until the stage has turned to the next. Its model and clothes: `model` and `worn` of the flow's shape step (`records/chargen.ron`).
