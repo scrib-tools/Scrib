@@ -34,5 +34,5 @@ something with several verbs, open the HUD layout (Messages, Subtitles, Boss hea
 8. The words on a journey: seen by nobody. A black that ends just after the second shows them for a moment; if that flickers, raise the tunable.
 
 ## State
-2026-12-25, @@TIME (Bangkok), merged with `claude/ui`. @@TESTS
+2026-12-25, 07:35 (Bangkok), merged with `claude/ui`. Tests by name: fade and reveal gate (21), HUD (14), loading (13), teardown (2); clippy of `sf_world`, `sf_world_bevy`, `mw_player_bevy`, `mw_exterior_bevy`.
 Not run: the whole suites, CI, the game. Next, if somebody goes on: "Not done" 5, 6, 3, then the two faults of `pictures.md` for `tools`.
