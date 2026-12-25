@@ -189,7 +189,7 @@ fn every_switch_of_the_clothes_reaches_the_figure() {
         let now = if before { meshes - 1 } else { meshes + 1 };
         until(&mut app, action, |w| first(w).meshes().count() == now);
     }
-    assert_eq!(switches, 5);
+    assert_eq!(switches, 6);
 }
 
 #[test]

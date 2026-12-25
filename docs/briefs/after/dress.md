@@ -1,31 +1,27 @@
-# human-dress (lane dress), 25 December, 15:50 Bangkok
+# human-dress (lane dress), 25 December, evening
 
-**For the owner:** scene `level-human`, Insert, "Clothes": shirt, trousers, boots, cuirass and hair on and off on the left of three people; then drag Leg length and
-Weight. They are cut from the stand-in figures, so they are as square as those. Page with one real question, armour on a heavy body: `docs/reviews/sheet-human-dress-2026-12-25.html`.
+**For the owner:** scene `level-human`, Insert, "Clothes": shirt, trousers, boots, cuirass, **helmet** and long hair on and off on the left of three people; then drag Leg length and
+Weight. Your pick is in: armour is made to measure and stays flat (B); hair shows wherever the helmet does not cover it (the middle figure wears both). All are cut from the
+stand-in figures, so they are as square as those. New page with two questions, how elves, orcs, cats and lizards get their heads: `docs/reviews/sheet-human-peoples-2026-12-25.html`.
 
-Researched: yes. Spec `superfargoth/docs/specs/human-dress.md`. Off in the game (`character.human.enabled`). Nobody has seen it drawn. CI never ran; `cargo hakari` is not installed here.
+Researched: yes. Spec `superfargoth/docs/specs/human-dress.md`. Off in the game (`character.human.enabled`). Nobody has seen it drawn. CI never ran.
 
-Green here: `level-human` (6 tests), `sf_human` `fit::` and `parts::` (9), `sf_human_bevy` (9), `sf_level`, clippy of these crates and of `mw_fx_bevy`, `mw_exterior_bevy`.
-The merge brings `claude/after-human-core` up to 85a50795b (scene, converter). MERGED: `claude/after-human-dress`, `claude/after-human-core`.
+**Built in this run**
+- Helmet and hair: `Garment::kind` and `flattens`, `flatten` in `fit/wear.rs`; rows `helmet`, `long_hair` in `wardrobe.ron`, part `nape` in `parts.ron`; a shell can be cut by boxes (`within`).
+- **A fault repaired in what was merged at 16:04:** `Surface::ray` (`fit/surface.rs`) took parry's feature id for the number of the triangle, which it is not, so every ray read triangle 0; and a ray
+  along an edge missed. It decides which skin is hidden and whether something pokes through. Now with a test of its own.
+- `lay` (`fit/lay.rs`): a garment made for another body onto the template. **No tool calls it yet**, and it has only seen made-up bodies.
 
-**Red in `claude/after`, not from here (lane `touch` or `fall-leaves`):** `mw_fx_bevy` `tests::every_shipped_file_is_a_playable_effect`: "records/fx/smoke_column.ron: smoke_column starts", 0 emitters
-instead of 1. Cause not looked for; the effect files and `sf_fx*` are the same here as in `claude/after`. The other tests of that crate passed.
+**Checks:** `sf_human` `fit::` and `parts::` were green before `lay` was added; `lay` itself is not compiled yet and is not in `claude/after`.
 
-**Built:** `sf_human/src/fit/` (`bind`, `wear`), garments as rows in `superfargoth/base/framework/human/wardrobe.ron`. New in this run: `parts.ron` beside it says which joints make torso,
-seat, arms, hands, legs, feet and scalp (`sf_human/src/parts.rs`, `HumanModel::add_parts`, done by `HumanLibrary` for every model): the real body names none of them. A level's `humans` have
-`worn`; a kit row `human.wear.<garment>` is a switch; wardrobe and parts come through the VFS, a mod's wins, live (`mw_fx_bevy/src/human.rs`).
-
-**Next: `lay`, a garment made for another body** (not begun; planned against the code)
-1. `sf_human/src/fit/lay.rs`. In: `races::OldBody` (naked, for widths), one `races::OldPart` of cloth on the same joints, the model, its `JointMap`. Out: a `Garment`, then `bind`.
-   - Known bones: old joints with a bone whose joint the model has. The others count as their nearest known ancestor's (`OldBody::to_human` does it for the old side; the model's side the same way).
-   - Per bone one affine change. Along the bone: from joint to the next known one down the trunk or limb (hips to spine, upper chest to neck). At the end of a chain (head, hand, toes): as far as its skin reaches.
-     Across: two axes, made from the bone and world Z (Y when the bone runs along Z), the same on both sides, so that forward stays forward; from middle to middle and spread to spread of the skin that hangs on that
-     bone, old and new. Limits of the ratio belong into `wardrobe.ron`.
-   - A point: its bones' changes mixed by its weights; points at one place take their mean, or seams open between stiff parts. `plate` = one plate for each part.
-   - Proof: an old body made from `sample::made_up` (shorter, wider, arms level, fewer spine joints), a shell cut on it, laid, against the same shell cut on the model; then the counts of `fit/tests.rs`.
-2. A garment as a file (`.sfgarment`, as `file.rs` does for a model), read by `HumanLibrary` from the models' folder; `Garment` needs a picture, its look has only a colour.
-3. The adapter: an example in `mw_bake` beside `old_bodies.rs`, whose `old_body` and `old_part` already read a race and a part from the install. One shirt, one cuirass.
-4. Hair under a helmet, after the owner's answer. Rows `human-peoples`, `hair-colliders`, `head-rig`: not begun.
+**Next**
+1. A garment as a file (`.sfgarment`, as `file.rs` does for a model), read by `HumanLibrary` from the models' folder. `Garment` needs pictures, one for each piece (`OldPart::picture` has them; the look has only
+   a colour): a surface for each picture in `figure_model`, and `sf_human_bevy/src/make.rs` finds a garment's look by the material's name.
+2. The adapter: an example in `mw_bake` beside `old_bodies.rs`, whose `old_body` and `old_part` already read a race and a part from the install; `lay` takes just those. One shirt, one cuirass.
+   Which pieces are stiff and what a slot lies over belongs in a file beside `bevyrrowind/base/bake/old_bodies.ron`.
+3. `human-peoples`: the page waits for its answer; the spec is not written. What every option needs: an extra shape from a few pulled points with soft reach, the reach measured **along the skin**, or a pulled ear
+   drags the scalp behind it (Blender's falloffs and its walk over the triangles: `transform_generics.cc`, `transform_convert_mesh.cc` in its repository). MakeHuman's ear files are CC0, but number another mesh.
+4. `hair-colliders`, `head-rig`: not begun.
 
 ## For the laptop
 After `human-core.md` "The real body": put `gnm_body` in place of `made-up` in `bevyrrowind/base/levels/human.ron` (do not commit) and open `level-human`. Wanted: every log line with `human` in it
