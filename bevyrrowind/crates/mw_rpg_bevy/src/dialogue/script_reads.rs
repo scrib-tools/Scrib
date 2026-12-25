@@ -7,7 +7,7 @@ use mw_script::{AskCall, AskFn};
 use sf_effects_bevy::EffectCommand;
 use sf_effects_bevy::sf_effects::EffectOp;
 use sf_records::RecordId;
-use sf_rpg::{ConversationCtx, Loadout, PlayerId};
+use sf_rpg::{ConversationCtx, Loadout};
 use sf_stats_bevy::sf_stats::StatOwner;
 use tes3::esp::{FilterFunction, Spell, SpellType};
 
@@ -133,7 +133,7 @@ mod tests {
 
     use mw_rpg::MwSheets;
     use sf_records::RecordDb;
-    use sf_rpg::{ActorKey, Attrs};
+    use sf_rpg::{ActorKey, Attrs, PlayerId};
     use sf_stats_bevy::sf_stats::Sheet;
     use tes3::esp::{Faction, Npc, SpellData};
 
