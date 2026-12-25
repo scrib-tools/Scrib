@@ -435,6 +435,7 @@ pause-character = Character
 pause-magic = Magic
 pause-journal = Journal
 pause-rest = Rest or wait
+pause-others = Play together
 stuck-not-now = You can't do this while seated, climbing or fighting.
 stuck-no-place = No free ground found near here.
 pause-confirm-main-menu = Return to the main menu? Unsaved progress will be lost.
