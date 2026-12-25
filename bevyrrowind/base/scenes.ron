@@ -1175,6 +1175,15 @@
             checks: ["CB-WORDS"],
         ),
         (
+            name: "level-world-reacts",
+            level: "world-reacts",
+            hour: 14.0,
+            description: "Greybox for magic that changes the world: six wooden crates in a row, a stone block, a puddle, a dummy on the left and one on the right who comes at the player when the panel says so; the player knows a fire, a water and a frost bolt (cameras: row, side; X cast, Tab view, Insert kit panel: switch, weather, start over)",
+            look_for: "Ember Dart lights a crate and about 3 s later the next one catches; Water Dart puts a crate out and it stays wet, so the fire stops there; Frost Dart on the floor makes a slippery patch and on somebody makes them slow; who burns stops burning in the puddle; rain puts all out",
+            flags: ["--weather", "clear", "--set", "magic.bolt.enabled=true", "--set", "magic.words.enabled=true", "--set", "magic.world.enabled=true", "--set", "fx.enabled=true", "--set", "fx.spells.enabled=true", "--set", "mw.combat.sparring.enabled=false"],
+            checks: ["CB-REACTS"],
+        ),
+        (
             name: "level-archery",
             level: "archery",
             hour: 12.0,
@@ -1216,7 +1225,7 @@
             hour: 19.0,
             description: "Greybox for the particle effects at dusk: every loaded effect on a stand with its name, played again every 2.5 s, trails on a circle (cameras: front, left, middle, right; Insert kit panel: on / off, amount, limits)",
             look_for: "every stand shows its effect again and again; trails go round, end and start again; nothing pops, flickers or glares",
-            flags: ["--weather", "clear", "--set", "fx.enabled=true"],
+            flags: ["--weather", "clear", "--set", "fx.enabled=true", "--set", "fx.max_instances=128"],
             checks: ["FX-1"],
         ),
         (
