@@ -32,4 +32,5 @@ Bevy, Rapier: capsules of characters are kinematic and don't push each other. `b
 `body.brush.enabled` (off), `.give`, `.least_mps`, `.gap_m`, `.again_s`, `.trunk_full_ns`: `Guess`.
 
 ## Owner
-Page: `docs/reviews/sheet-brush-2026-12-25.html`, not answered. A and B are values of the same tunables; C needs the shoulder turn, not built.
+Page: `docs/reviews/sheet-brush-2026-12-25.html`. Answer, 2026-12-25 evening: A, natural (the defaults). The player is pushed a little too; running somebody over earns only an
+angry word, no offence.

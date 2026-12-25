@@ -287,7 +287,7 @@ IN-REST-2 | awaiting owner | [interaction](visual-checks/interaction.md) | The p
 IN-VILLAGE | awaiting owner | [interaction](visual-checks/interaction.md) | The village `level-village`: 18 people live their day by themselves (Alt+5 day speed, Alt+6 morning, Alt+7 evening, Alt+8 night, Alt+9 who does what)
 PH-STUMBLE | awaiting owner | [physics](visual-checks/physics.md) | Stumble lab `level-stumble-lab`: people pushed harder from left to right stand, step, stumble, fall
 PH-BRUSH | awaiting owner | [physics](visual-checks/physics.md) | Brush lab `level-brush-lab`: people who touch give way with the shoulder, a step or a fall, from a walk to a sprint; one walks through a crowd
-PH-DOWN | awaiting owner | [physics](visual-checks/physics.md) | Knockdown lab `level-knockdown-lab`: people get up from the side they lie on and stay down longer after a harder blow
+PH-DOWN | awaiting owner | [physics](visual-checks/physics.md) | Knockdown lab `level-knockdown-lab`: people get up at once, from the side they lie on
 IN-TOUCH | awaiting owner | [interaction](visual-checks/interaction.md) | Touch lab `level-touch-lab`: a bell, a supply crate, a basin, a cookpot, a shrine, a button for the bell, a lever for a gate and a stuck lever, each used through its prompt, each doing what its record says (IN49b, IN34)
 IN-GESTURE | awaiting owner | [interaction](visual-checks/interaction.md) | Touch lab `level-touch-lab`: the hand or a clip at each use, both views, weapon away and drawn (IN49)
 IN-SCREEN | awaiting owner | [interaction](visual-checks/interaction.md) | Touch lab `level-touch-lab`: a mat that opens the rest screen, a brewing table that opens brewing or says why not (IN49)
@@ -372,6 +372,7 @@ RIDE-1 | awaiting owner | [interaction](visual-checks/interaction.md) | Riding a
 WILD-1 | awaiting owner | [rendering](visual-checks/rendering.md) | Wild animals round a pond as plain blocks: they wander, drink, flee from the player and the hunter (scene level-wildlife, 2026-12-25)
 WILD-2 | awaiting owner | [rendering](visual-checks/rendering.md) | Big animals warn, then charge; hunters kill and eat; a thinned herd stays small for three days (scene level-wildlife, 2026-12-25)
 HUM-1 | awaiting owner | [characters](visual-checks/characters.md) | The adjustable human: three figures of square tubes, sliders for legs, weight, jaw and mouth (scene level-human, 2026-12-25)
+HUM-3 | awaiting owner | [characters](visual-checks/characters.md) | Two made-up peoples, three persons of each, with their build and skin; the panel picks people and person (scene level-human-races, 2026-12-25)
 HUM-2 | awaiting owner | [characters](visual-checks/characters.md) | Clothes, a cuirass and hair on the adjustable human follow its body; on and off on the panel (scene level-human, 2026-12-25)
 HAZE-1 | awaiting owner | [rendering](visual-checks/rendering.md) | Heat haze: plumes before a barred wall, a post in front of one, a hot slab at a flat angle; strength and speed (scene level-heat-haze, 2026-12-25)
 LOOKS-1 | awaiting owner | [characters](visual-checks/characters.md) | Skin, an ear, eyes and hair under a lamp that goes round; on / off and fine detail on the panel (scene level-looks, 2026-12-25)
