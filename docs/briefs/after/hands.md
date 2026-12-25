@@ -18,10 +18,10 @@ chair: it burns and lights its neighbours; an urn does not. Water puts lamps and
 - Content only in files: `records/fire_things.ron`, `levels/fire-things*.ron`. One more thing that burns needs a def and an object, no Rust.
 
 ## Checks
-Green (25th, 16:28, merged state): clippy `--all-targets` of `sf_effects`, `sf_burning_things_bevy`, `sf_reactions_bevy`, `mw_interaction_bevy`,
-`mw_exterior_bevy`; tests of the first three; `level::`, `reacts`, `teardown` of `mw_exterior_bevy` (335); 32 of `mw_interaction_bevy` by name;
-hakari, census, catalog, wiki refs. **Not run:** the other 97 tests of `mw_interaction_bevy`, `sf_interaction*`, `cargo deny`; the measuring of
-the game's visuals (`live_boxes`) and `Bodies` have no test of their own.
+25th, 18:16, merged state 68f3ca92e: all tests of `mw_interaction_bevy` (131), `sf_interaction_bevy` (224), `sf_burning_things_bevy` (6); clippy
+`--all-targets` of these and `sf_reactions_bevy`; the census scripts, wiki refs. 16:28, older state: `mw_exterior_bevy` (335 by module: `level::`,
+`reacts`, `teardown`), `sf_effects`, hakari. **Not run:** `cargo deny`, the tests of the Bevy-free `sf_interaction`. `Bodies` in `reacts.rs` has no
+test of its own (the measuring under it, `live_boxes`, has).
 
 ## Known gaps
 - Slice 3: in rain every object outdoors gets `wet` with its drips: particles and sky rays for hundreds of them. Look at the cost before the switch goes on.
@@ -30,6 +30,11 @@ the game's visuals (`live_boxes`) and `Bodies` have no test of their own.
 - A level's broken crate vanishes with its flames: no pieces fly (`DebrisSets` is filled only for the game's `breakables.ron`).
 - "Put out all fires" does not bring back what broke. States are not saved.
 - If not merged yet: `after-world-reacts` (items) changes the same `step` and `world_reacts.ron`: one conflict is likely in `anything_to_do`; keep both conditions.
+
+- Scene host (`direction.md` 17:50, finding 2; row `level-hosts-home`): `mw_exterior_bevy/src/level/burning.rs` needs the game for four things:
+  `mw_assets::gpu_particles::as_model` with `NifAnimation` and `ParticleEmitter` (only for `as_model` effects), `mw_assets::lights::spawn_light` with
+  `LightCalibration`, `mw_world::LightInfo` (the lamp, its colour written in Rust), and `super::file_text`. Plain `StandingFx` need none of them.
+  `mw_exterior_bevy/src/reacts.rs`: `of` and `thing` name no `mw_*` type; `bodies` and `bathed` do and stay.
 
 ## What the code has (read, not run)
 | Stage | Built, and in the game | Missing |
