@@ -68,11 +68,14 @@ it alone. Combat never learns of cover. Not saved: a load searches again. Nobody
 Slice 1: `sf_ai::cover` (`search`, `book`, `run`, `style`). Slice 2, the engine half: `sf_ai_bevy::cover` (`AiCover` on a fighter with a `Launcher` in an
 `Engage` fight, `AiUsesCover` = its style from the host, `AiCoverStyles` read by `load_concern_feeds`), the seam in combat (`HoldsFire`, `NpcBrain::shot_left`),
 the yard headless with a stand-in brain. Styles in the game: `bevyrrowind/base/records/cover.ron` (`glad`, `seldom`;
-people by class, no creature), put on by `mw_walkers_bevy::relations::name_covers`; a level actor's `cover:` (`sf_level::Actor`) wins. **Open in slice 2:**
-the scene, and the test with the real brain. Read in the code, not run: a fighter that has not seen its foe for `ai.awareness.alert_hold_s` (6 s) drops
-from `Engage` to `Search`, and `take_cover` then takes its cover away. Hiding alone (up to 4 s) does not reach that, the way there and the hiding together can.
+people by class, no creature), put on by `mw_walkers_bevy::relations::name_covers`; a level actor's `cover:` (`sf_level::Actor`) wins. **Open in slice 2:** the scene.
+**It loses its foe** (6 s without a sight, `ai.awareness.alert_hold_s`: `Engage` becomes `Search`): it keeps its cover, with the foe where it was last seen. It
+goes on to its hide, comes out at once, looks there for `out_min_s`; sees it: the fight goes on in the same place; does not: it lets the place go,
+unclosed, and searches like anybody. While it searches it looks for no place.
 
 ## Tests
 Pure: a place that shows the feet is refused; nobody shares one; a closed one stays closed 10 s; the ray budget holds with ten who search; the same input gives the same place.
 Yard: an archer beside a wall goes behind it, comes out, looses, goes back; the foe walks round and it leaves; no wall: exactly today's fight; no row: never.
+Real brain (`cover_brain_tests.rs`: sight, drive, shots, tokens): one archer goes out and back at least three times in 30 s, each time with its shot, and starts
+no draw and holds no token in its hide; four behind two walls each shoot in turn, never more than two tokens, no place for two; a foe that is gone is looked for.
 No test says who wins.
