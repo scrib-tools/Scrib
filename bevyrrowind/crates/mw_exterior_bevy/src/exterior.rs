@@ -688,6 +688,10 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
             .add_plugins(crate::trails::deform_plugin)
             .add_systems(PostUpdate, crate::trails::terrain_raise.after(sf_surface_bevy::SurfaceSystems))
             .add_observer(no_surface_shelter_terrain);
+        // Whose feet leave which print (`foot_shapes.rs`; `surface.prints.enabled`).
+        if let Some(db) = &options.actors {
+            crate::foot_shapes::add(&mut app, db);
+        }
         // AU-1: weather loops and region one-shots into the audio plugin (`crate::audio`).
         app.add_plugins(sf_audio_bevy::weather::WeatherAudioPlugin);
         mw_audio_bevy::merge_bank(&mut app, &weather.sounds);

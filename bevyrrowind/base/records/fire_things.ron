@@ -1,0 +1,40 @@
+// Fire on things that can be used (superfargoth fire-and-things.md; test level `fire-things`). The states and what sets them off:
+// `world_reacts.ron`; here what the level's objects are and what a hand does to them. No binding names these defs, so no object of
+// the real game has them. One more thing that burns: a def here with `destructible`, an object in the level with its `tags`.
+// `meets` of an outcome: tags that arrive at the object, as if a spell struck it alone. Every number is a Guess.
+[
+  define(kind: "sf.interact.verb", id: "set_alight", value: (label: "Set alight", priority: 1)),
+  define(kind: "sf.interact.verb", id: "put_out", value: (label: "Put out", priority: 1)),
+
+  define(kind: "sf.interact.def", id: "fire/crate", value: (material: Some("wood"),
+    verbs: { "set_alight": Some((requires: Some((none: ["state.burning", "state.burnt", "state.wet", "state.frozen"])))) },
+    destructible: Some((health: 30.0, ignore_external: false, loot: None, salvage: [],
+      stages: [(at: 0.0, model: None, debris: [], chunks: None, effect: None, on_break: None)])),
+  )),
+  define(kind: "sf.interact.outcome", id: "fire/crate_alight", value: (verb: "set_alight", def: Some("fire/crate"), meets: ["element.fire"])),
+
+  // A pit burns for as long as nobody puts it out.
+  define(kind: "sf.effects.state", id: "hearth_fire", value: (tag: "state.burning.hearth",
+    gives_off: Some((tags: ["spread.fire"], reach_m: 0.3, after_s: 2.0, every_s: 1.0)), fx: Some("campfire"), fx_m: 0.6, fx_up: 0.8)),
+  define(kind: "sf.effects.reaction", id: "fire_lights_hearths", value: (on: ["element.fire", "spread.fire"], has: ["place.hearth"],
+    lacks: ["state.wet", "state.burning"], gives: Some("hearth_fire"))),
+  define(kind: "sf.interact.def", id: "fire/pit", value: (verbs: {
+    "set_alight": Some((requires: Some((none: ["state.burning.hearth", "state.wet"])))),
+    "put_out": Some((requires: Some((all: ["state.burning.hearth"])))),
+  })),
+  define(kind: "sf.interact.outcome", id: "fire/pit_alight", value: (verb: "set_alight", def: Some("fire/pit"), meets: ["element.fire"])),
+  define(kind: "sf.interact.outcome", id: "fire/pit_out", value: (verb: "put_out", def: Some("fire/pit"), meets: ["hand.smother"])),
+  define(kind: "sf.effects.reaction", id: "smothered", value: (on: ["hand.smother"], has: ["state.burning"], takes: ["state.burning"], gives: Some("steaming"))),
+
+  // The state of a lit lamp is its light: whichever changes, the other follows. One that breaks spills its burning oil.
+  define(kind: "sf.effects.state", id: "lamp_lit", value: (tag: "state.lamp_lit", lamp: ["thing.lamp"], fx: Some("torch_flame"), fx_m: 0.3, fx_up: 0.9,
+    spills: Some((tags: ["element.fire"], reach_m: 1.0)))),
+  define(kind: "sf.effects.reaction", id: "fire_lights_lamps", value: (on: ["element.fire", "spread.fire"], has: ["thing.lamp"], lacks: ["state.wet"], gives: Some("lamp_lit"))),
+  define(kind: "sf.effects.reaction", id: "water_puts_lamps_out", value: (on: ["element.water", "weather.rain"], has: ["state.lamp_lit"], takes: ["state.lamp_lit"])),
+  define(kind: "sf.interact.def", id: "fire/lamp", value: (material: Some("clay"),
+    slots: { "flame": Some((kind: Light((radius_m: 5.0, intensity: 1.0, lit_default: true)), verb: "snuff", requires: (all: ["lit"]))) },
+    verbs: { "relight": Some((requires: Some((none: ["lit", "state.wet"])))) },
+    destructible: Some((health: 5.0, ignore_external: false, loot: None, salvage: [],
+      stages: [(at: 0.0, model: None, debris: [], chunks: None, effect: None, on_break: None)])),
+  )),
+]

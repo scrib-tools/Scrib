@@ -131,6 +131,13 @@ SOFTWARE.
   results) beside it, `bevyrrowind/base/records/chargen.ron` and `chargen_questions.ron` (that table as data);
   `superfargoth/crates/sf_ui/src/turn.rs` (the slider that turns the figure, `race.cpp`).
 
+## OpenMW (combat formulas)
+
+- Source: https://gitlab.com/OpenMW/openmw, commit `4e718b5`: `apps/openmw/mwmechanics/{combat,creaturestats,actors,character,difficultyscaling}.cpp`,
+  `apps/openmw/mwclass/{npc,creature}.cpp`, `files/data-mw/scripts/omw/combat/{common,local}.lua`.
+- Licence: GPL-3.0, as below. Holder: the OpenMW contributors.
+- Ported into: `bevyrrowind/crates/mw_combat/src/classic.rs` (each function names its source).
+
 ## OpenMW (eating an ingredient)
 
 - Source: https://github.com/OpenMW/openmw, tag openmw-0.49.0, commit `675146bd`: `apps/openmw/mwclass/ingredient.cpp`
@@ -742,6 +749,12 @@ THE SOFTWARE.
 - Source: https://github.com/renzora/engine, commit `b16ad202f`, `crates/renzora_atmosphere/src/glare.{rs,wesl}`.
 - Licence: MIT OR Apache-2.0 (http://www.apache.org/licenses/LICENSE-2.0); Copyright (c) 2025 Nixi Studios.
 - Adapted into: `crates/sf_sky_bevy/src/sun_glare.rs`, `src/shaders/sun_glare.wesl`, with the changes the head of the shader lists.
+
+## Quaternius, Universal Animation Library (the sample's person)
+
+- Source: https://quaternius.itch.io/universal-animation-library, the copy in `bevyrrowind/assets/animation/quaternius/` (`UAL1_RM.glb`, its `PROVENANCE.md`).
+- Licence: CC0 1.0 Universal (public domain dedication); credit is not asked for and gladly given.
+- Used as: `crates/sf_sample/base/assets/models/person.glb`, the figure and seven of its clips, cut down by `tools/make_sample_person.py`.
 
 ## Community Shaders (skin and hair light)
 

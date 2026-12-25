@@ -5825,6 +5825,7 @@ dependencies = [
  "sf_audio_bevy",
  "sf_bake",
  "sf_bigworld_bevy",
+ "sf_burning_things_bevy",
  "sf_calendar",
  "sf_camera",
  "sf_camera_bevy",
@@ -6058,6 +6059,7 @@ dependencies = [
  "sf_controller",
  "sf_controller_bevy",
  "sf_coords",
+ "sf_effects",
  "sf_ids",
  "sf_interaction",
  "sf_interaction_bevy",
@@ -6180,6 +6182,7 @@ dependencies = [
  "mw_game_core",
  "mw_graphs",
  "mw_interaction",
+ "mw_stats",
  "mw_testkit",
  "mw_walkers_bevy",
  "mw_world",
@@ -9060,6 +9063,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_burning_things_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_ecs",
+ "bevy_math",
+ "bevy_time",
+ "bevy_transform",
+ "glam 0.33.12",
+ "sf_controller",
+ "sf_coords",
+ "sf_effects",
+ "sf_effects_bevy",
+ "sf_interaction",
+ "sf_interaction_bevy",
+ "sf_reactions_bevy",
+ "sf_records",
+ "sf_script_bevy",
+ "sf_tunables_bevy",
+ "sf_world",
+ "sf_world_bevy",
+ "workspace-hack",
+]
+
+[[package]]
 name = "sf_calendar"
 version = "0.1.0"
 dependencies = [
@@ -10715,6 +10743,7 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "bevy_enhanced_input",
+ "blake3",
  "ron",
  "semver",
  "serde",
@@ -10722,7 +10751,11 @@ dependencies = [
  "sf_action_bevy",
  "sf_ai",
  "sf_ai_bevy",
+ "sf_anim",
+ "sf_anim_bevy",
+ "sf_anim_graph",
  "sf_app_bevy",
+ "sf_bake",
  "sf_base",
  "sf_buoyancy_bevy",
  "sf_camera",
@@ -10745,7 +10778,11 @@ dependencies = [
  "sf_level_bevy",
  "sf_level_edit_bevy",
  "sf_menu_bevy",
+ "sf_model",
+ "sf_model_bevy",
  "sf_mods",
+ "sf_net",
+ "sf_net_bevy",
  "sf_physics",
  "sf_physics_bevy",
  "sf_player_bevy",
