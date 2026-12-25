@@ -13,7 +13,7 @@ Without a game: `cargo run -p sf_ui_screens --example start_page`, Insert has si
 - The test scene: `cargo run -p sf_ui_screens --example start_page` (Insert: six states). Check UI-START.
 
 **Built, tested over made-up games:**
-- **Leave for later:** `SetupRun::leave` / `take_back` (`sf_ui/src/setup/parts.rs`). `cargo test -p sf_ui --lib setup_parts`, `-p mw_boot_bevy --lib bake::tests`.
+- **Skip for now:** `SetupRun::leave` / `take_back` (`sf_ui/src/setup/parts.rs`). `cargo test -p sf_ui --lib setup_parts`, `-p mw_boot_bevy --lib bake::tests`.
 - **Prepare again for one part:** `Store::look_over` (`sf_bake/src/look_over.rs`), `SetupRun::prepare_again`, `bake.rs` `look_over`. `-p sf_bake --lib look_over`, and the two above.
 - The texts by row 3: `setup-*`, `start-*` in `bevyrrowind.ftl`, the English in `setup_labels.rs`, `start_labels.rs`.
 - One review of all that touches the store: its faults are repaired.

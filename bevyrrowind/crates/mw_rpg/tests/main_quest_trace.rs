@@ -526,6 +526,7 @@ impl<'w> Bot<'w> {
             | ResultEffect::ForceGreeting { .. }
             | ResultEffect::SetEnabled { .. }
             | ResultEffect::MoveObject { .. }
+            | ResultEffect::Spell { .. }
             | ResultEffect::DeathSeen { .. }
             | ResultEffect::Ai { .. }
             | ResultEffect::Fight { .. } => {}

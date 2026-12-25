@@ -43,6 +43,7 @@ fn unread(level: &Level) -> Vec<&'static str> {
         water: _,
         volumes: _,
         dry: _,
+        ships: _,
         sea: _,
         shore: _,
         surface_weather,

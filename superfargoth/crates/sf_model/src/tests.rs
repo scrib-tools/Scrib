@@ -8,7 +8,7 @@ use std::time::Instant;
 use glam::Mat4;
 use sf_bake::{BakeError, Baker, Digest, Inputs, ProductKey, Store};
 
-use super::steps::{Importers, MeshCookStep, ModelInfoStep};
+use super::steps::{Importers, MeshCookStep, ModelInfoStep, ModelSwaps};
 
 use super::*;
 
@@ -308,6 +308,39 @@ fn steps_bake_cook_and_info_through_sf_bake() {
     let again = make();
     again.bake(&keys);
     assert_eq!(again.step_stats()["mesh.cook"].hits, 1);
+}
+
+#[test]
+fn a_stand_in_is_cooked_under_the_replaced_name_unless_the_model_moves() {
+    let dir = tempfile::tempdir().unwrap();
+    let bytes = |model: &Model| postcard::to_stdvec(model).unwrap();
+    let small = |size: f32| {
+        let mut node = Node::new("new");
+        node.mesh = Some(0);
+        node.scale = [size; 3];
+        Model { nodes: vec![node], meshes: vec![triangle(0)], materials: vec![Material::default()] }
+    };
+    let mut moving = sample_model();
+    moving.nodes[2].animated = true;
+    let mut files: HashMap<String, Vec<u8>> = [("m/rock.pcm", bytes(&sample_model())), ("m/mill.pcm", bytes(&moving))]
+        .map(|(path, bytes)| (path.to_owned(), bytes)).into();
+    files.insert("m/rock.new.pcm".into(), bytes(&small(1.0)));
+    files.insert("m/mill.new.pcm".into(), bytes(&small(1.0)));
+    let swaps: ModelSwaps = ["rock", "mill"].map(|n| (format!("m/{n}.pcm"), format!("m/{n}.new.pcm"))).into_iter().collect();
+    let info = |files: &HashMap<String, Vec<u8>>, swaps: &ModelSwaps, path: &str| {
+        let mut baker = Baker::new(Store::open(dir.path()).unwrap(), Arc::new(Files(files.clone())));
+        let importers = Importers::new().with(Arc::new(PostcardImporter)).with_swaps(swaps.clone());
+        baker.register(ModelInfoStep { importers });
+        let digest = baker.product(&ProductKey::new("model.info", path)).unwrap();
+        ModelInfoStep::decode(&baker.store().get(&digest).unwrap()).unwrap()
+    };
+    let old = info(&files, &ModelSwaps::default(), "m/rock.pcm");
+    let new = info(&files, &swaps, "m/rock.pcm");
+    assert_eq!((new.triangles, old.triangles > 1), (1, true));
+    assert!(info(&files, &swaps, "m/mill.pcm").triangles > 1, "what moves keeps its own shape");
+    files.insert("m/rock.new.pcm".into(), bytes(&small(3.0)));
+    assert!(info(&files, &swaps, "m/rock.pcm").bounds.max[0] > new.bounds.max[0], "a changed stand-in is baked again");
+    assert_eq!(info(&files, &ModelSwaps::default(), "m/rock.pcm"), old, "without the mod it is the old one again");
 }
 
 #[test]

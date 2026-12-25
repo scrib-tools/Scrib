@@ -22,16 +22,26 @@ Read the joint map through the VFS. One need: `sample::made_up()` has no right t
 It prints which joints have no bone, how long each finger joint is, the fit's scale and time. If `_1` of a finger is a long bone in the palm,
 the finger lines of the joint map move up by one.
 
+**Twist joints** (second slice, 25 December 14:00). A wrist turned by 150 degrees no longer wrings the forearm: in the test the plain skin
+shrinks a ring in its middle to under 0.6 of its width, the finer joints keep it within 0.1 %. Every finer joint moves as the makers' formula says, on all four bodies.
+For `human-core`, when `HumanRig::twisted` is there (the made-up model has none, the real one has):
+1. The mesh's weights from `TwistRig::skin`, not `HumanModel::skin`; joints and inverse binds from `TwistedRig::palette`.
+2. `sf_anim_bevy::spawn_twists(commands, body, &SkeletonBinding, &twisted.joints)` gives the entities for the names that begin with `twist#`;
+   all other names are the skeleton's. Another shape: despawn `BodyTwists::entities` first.
+3. The converter: `follows` = `control_joint_indices`, `driver` = `twist_driver_indices` (-1: none), `share` = `twist_fractions`, all 88 rows in their order.
+A body that only a ragdoll moves, with its graph asleep, keeps the last twist.
+
 **Not known:** nobody has seen it move; the real model was never opened (huggingface.co refused, 403); no Morrowind skeleton was tried; cost
 not measured. CI never ran.
 
 **Next**
-1. The 24 twist joints (`HumanModel::twists`): entities beside the skeleton, as cloth's joints in `sf_character_bevy/src/lib.rs`; each turns by its
-   share of its driver's twist. Until then a turned wrist wrings the forearm.
-2. Hands on a ledge or lever: the goals in the graph are for the game's own arms.
-3. Then `claude/after-parkour`: nothing newer than its handoff.
+1. Hands on a ledge or lever: the goals in the graph are for the game's own arms.
+2. Then `claude/after-parkour`: nothing newer than its handoff.
 
-Lines to add. CHANGELOG: "The ready-made human plays the clips a game has, whatever its proportions (`sf_human::rig`, `sf_anim::Proportions`)."
+Lines to add. CHANGELOG: "The ready-made human plays the clips a game has, whatever its proportions (`sf_human::rig`, `sf_anim::Proportions`)." "A turned wrist turns the ready-made human's forearm with it (`sf_anim::TwistShare`)."
 
 MERGED: claude/after-human-rig into claude/after. After the merge: tests of `sf_human` (23) and clippy of `sf_human`, `sf_anim_bevy` green; the 17 tests of
 `sf_anim_bevy` and clippy of `sf_anim` ran just before it.
+
+MERGED again, with the twist joints (25 December, 14:15): after the merge the tests of `sf_human` (26) and `sf_anim_bevy` (18) and clippy of `sf_anim`, `sf_human`, `sf_anim_bevy`
+are green, and `sf_anim`'s own tests (155). CI never ran.

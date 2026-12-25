@@ -494,6 +494,7 @@ Load ask before loading another? Is the wording plain? Reached headless: `contin
 - Do: in third person talk to the trader; again with a wall behind you, and standing very close; then in first person. Switch the row while talking.
 - Questions (yes/no): 1. Does the person stand in the clear middle, with nothing of your own back before them? 2. Is the way in and out
   calm? 3. In first person, does the look settle on them without a jerk?
+  4. In the game: talk from behind to someone who sits (Arrille). Do you see their face?
 - Proof: `sf_camera` `tests_talk`, `sf_camera_bevy` `tests_talk` (both views, walls, back again), `mw_rpg_bevy` `talk_camera` (the open talk screen).
 - Status: awaiting owner. Source: dialogue-presentation.md "As built: the first shot".
 
@@ -709,7 +710,7 @@ Questions are in `inventory.kit.ron` (INV-W5). The pack has two helmets, two pai
 ### UI-START: the start page (`cargo run -p sf_ui_screens --example start_page`)
 - Kind: test scene over a made-up game, awaiting owner (2026-12-24). No Morrowind needed. The page in the game: UI-START-GAME.
 - Do: Insert opens the panel with one row, State: First time, Preparing, Part left for later, Part failed, Mod added, Everything ready. Click through them and use the page's buttons, also with keys or a pad. Quit ends the example.
-- Look for: one large button (Play, Prepare or Cancel) that Enter presses. Preparing takes about two minutes and moves; Cancel stops it. Details: "Try again" on the failed part, "Leave for later" on Far coast and Night lamps in First time. Mods: "Add mods" brings two more, one press each; moving "Better ropes" under "Full rigging" changes who loses files (Details of a mod).
+- Look for: one large button (Play, Prepare or Cancel) that Enter presses. Preparing takes about two minutes and moves; Cancel stops it. Details: "Try again" on the failed part, "Skip for now" on Far coast and Night lamps in First time. Mods: "Add mods" brings two more, one press each; moving "Better ropes" under "Full rigging" changes who loses files (Details of a mod).
 - Details starts with the game's folder: "Another folder" takes the next of the file (the second has a long path and lacks something), and every ready part is "To check". No such button in Preparing.
 - What has no place in the example (Play, the mods folder) says so on one line at the bottom.
 - Its texts are in `superfargoth/crates/sf_ui_screens/examples/start_page/harbour.ron`; press a state again after saving the file.

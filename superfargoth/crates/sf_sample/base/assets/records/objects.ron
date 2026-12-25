@@ -13,7 +13,7 @@
 
   define(kind: "sf.interact.verb", id: "search", value: (label: "Search")),
 
-  define(kind: "sf.interact.verb", id: "make", value: (label: "Make things at")),
+  define(kind: "sf.interact.verb", id: "make", value: (label: "Craft at")),
   define(kind: "sf.interact.verb", id: "throw-in", value: (label: "Throw in at")),
   define(kind: "sf.interact.verb", id: "gather", value: (label: "Throw in what lies by")),
   define(kind: "sf.interact.verb", id: "mix", value: (label: "Mix what is in at")),
