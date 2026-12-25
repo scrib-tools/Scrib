@@ -1,19 +1,25 @@
-//! The level `ship`: one stands on a ship that rides the swell.
+//! The level `ship`: one stands on a ship that rides the swell, and works it.
 
 use bevy::prelude::*;
+use sf_action_bevy::ActionBody;
 use sf_physics_bevy::{Physics, PhysicsBody};
+use sf_ship_bevy::sf_ship::{Controls, Trim};
 use sf_ship_bevy::{Helm, Ship};
 use sf_water::WaterQuery;
 use sf_water_host_bevy::Water;
 
 use crate::Run;
-use sf_sample::Content;
+use sf_sample::{Content, Player};
 
 #[test]
 fn one_stays_on_the_deck_of_a_ship_under_sail_on_the_swell_with_a_dry_hold() {
     let content = Content::load("ship").expect("it loads");
     let ws = sf_world::WorldspaceId::new(&content.level.name);
     let mut run = Run::new(content);
+    // Under sail, as its crew would set it (that they can: the test below).
+    run.frames(2);
+    let world = run.app.world_mut();
+    world.query::<&mut Helm>().single_mut(world).expect("one helm").controls = Controls { sails: vec![Trim { set: 1.0, yard: -0.9 }], wheel: 0.0, anchor: 0.0 };
     run.frames(300);
     let (mut lo, mut hi, mut tilt, mut away, mut aground) = (f64::MAX, f64::MIN, 0.0_f32, 0.0_f32, 0);
     let mut went = Vec::new();
@@ -54,4 +60,58 @@ fn one_stays_on_the_deck_of_a_ship_under_sail_on_the_swell_with_a_dry_hold() {
     assert!(hi - lo > 0.02, "it rides the swell: {lo} .. {hi}");
     assert!(tilt < 0.5, "it does not turn over: {tilt}");
     assert!(away < 0.4 && aground > 45, "on the deck: {away} m, {aground} of 60");
+}
+
+impl Run {
+    fn helm(&mut self) -> Controls {
+        let world = self.app.world_mut();
+        world.query::<&Helm>().single(world).expect("one helm").controls.clone()
+    }
+
+    /// The player is put down here on the deck, facing `yaw` as the ship sees it.
+    fn aboard(&mut self, at: Vec3, yaw: f32) {
+        let world = self.app.world_mut();
+        let body = world.query_filtered::<&PhysicsBody, With<Ship>>().single(world).expect("one ship").clone();
+        let pose = world.resource::<Physics>().world(&body.worldspace).and_then(|w| w.pose(body.id)).expect("its pose");
+        let mut players = world.query_filtered::<&mut ActionBody, With<Player>>();
+        players.single_mut(world).expect("one player").teleport(pose.pos.offset(pose.rotation * at), yaw);
+        self.frames(20);
+    }
+}
+
+/// Every place on deck is found by its prompt and does with the keys what it says. The camera looks over the bow throughout.
+#[test]
+fn one_raises_the_anchor_lets_the_sail_down_turns_it_and_steers_by_hand() {
+    let mut run = Run::new(Content::load("ship").expect("it loads"));
+    run.frames(120);
+    assert_eq!(run.helm(), Controls { sails: vec![Trim::default()], wheel: 0.0, anchor: 1.0 }, "at anchor, the sail rolled up");
+    assert_eq!(run.prompt(), Some(("E", "Take Wheel")), "one starts behind the wheel");
+    run.tap(KeyCode::KeyE);
+    assert_eq!(run.prompt(), Some(("E", "Let go of Wheel")));
+    run.until(&[KeyCode::KeyD], 30, |_| false);
+    let wheel = run.helm().wheel;
+    assert!(wheel > 0.2, "D steers to the right: {wheel}");
+    run.tap(KeyCode::KeyE);
+    assert_eq!(run.prompt(), Some(("E", "Take Wheel")));
+
+    let over_the_bow = std::f32::consts::PI;
+    for (at, verb, key, frames) in [(Vec3::new(0.0, 3.45, -7.6), "Raise or drop Anchor", KeyCode::KeyW, 360), (Vec3::new(-2.0, 3.45, -3.2), "Lower or raise Sail", KeyCode::KeyW, 240), (Vec3::new(2.0, 3.45, -3.2), "Turn Sail", KeyCode::KeyA, 60)] {
+        run.aboard(at, over_the_bow);
+        assert_eq!(run.prompt(), Some(("E", verb)), "at {at}");
+        run.tap(KeyCode::KeyE);
+        run.until(&[key], frames, |_| false);
+        run.tap(KeyCode::KeyE);
+    }
+    let set = run.helm();
+    assert!(set.anchor < 1e-3 && set.sails[0].set > 0.999 && set.sails[0].yard < -0.3 && (set.wheel - wheel).abs() < 1e-3, "{set:?}");
+    let place = |run: &mut Run| {
+        let world = run.app.world_mut();
+        let body = world.query_filtered::<&PhysicsBody, With<Ship>>().single(world).expect("one ship").clone();
+        world.resource::<Physics>().world(&body.worldspace).and_then(|w| w.pose(body.id)).expect("its pose").pos
+    };
+    let from = place(&mut run);
+    run.frames(900);
+    let sailed = from.delta_f32(place(&mut run)).with_y(0.0).length();
+    println!("by hand it sailed {sailed:.1} m in 15 s");
+    assert!(sailed > 10.0, "{sailed}");
 }

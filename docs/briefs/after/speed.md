@@ -49,6 +49,9 @@ system with one or two inputs saves nothing in `Update`. Ours that ran and chang
 (`bevyrrowind/docs/research/still-world-2026-12-23.md`, look first what was done since): `sf_water_bevy` 15, `sf_character_bevy` 15, `mw_player_bevy` 12,
 `mw_exterior_bevy` 12, `sf_surface_bevy` 9, `sf_ui_bevy` 7, `mw_walkers_bevy` 7.
 Then `speed-warm` (W4b3, W5), `speed-buffers` (F4b, F5): not begun.
+A new tunable of a framework crate needs a row in **two** lists: the game's `CATALOG` and `TUNABLES` in `superfargoth/crates/sf_sample/src/dev.rs`.
+`tunables-catalog.mjs --check` sees only the first; the sample's test `the_list_has_every_tunable_of_a_run` sees the second
+(`physics.shapes.unused_triangles` was missing there and turned CI red, repaired in 983c97b14).
 
 Cloud machine: `apt-get install libwayland-dev libxkbcommon-dev libasound2-dev libudev-dev` first; the tests of `sf_texture_bevy` link on
 Linux only with `cargo_turn.sh rustc -p sf_texture_bevy --lib --profile test -- -C link-arg=-lstdc++`.

@@ -4,18 +4,19 @@
 
 use std::sync::Arc;
 
-use bevy_app::{App, Update};
+use bevy_app::{App, PreUpdate, Update};
 use bevy_ecs::prelude::*;
 use bevy_math::IVec3;
 use mw_scripts_bevy::{ActivePlacement, ActivePlacements};
 use sf_coords::WorldTransform;
 use sf_records::RecordDb;
 use sf_rpg::{Attrs, PlayerId, StackId};
-use sf_world::{IndexedPlacement, PlacementId, PlacementOverlay, WorldspaceId};
+use sf_world::{IndexedPlacement, Placement, PlacementClass, PlacementFlags, PlacementId, PlacementOverlay, RecordRef, WorldspaceId};
 use sf_world_bevy::WorldOverlay;
-use tes3::esp::{Clothing, GlobalValue, GlobalVariable, MiscItem, Script};
+use tes3::esp::{Cell, Clothing, GlobalValue, GlobalVariable, MiscItem, Reference, Script};
 
 use super::item_memory::{ItemMemory, STATE_OWNER};
+use super::local_scripts::RegionCell;
 use super::{GlobalScripts, NoSheets, Rpg, id};
 use crate::inventory::{ItemRecords, TakeKind, TakeRequest, apply_takes};
 use crate::item_drop::drop_stack;
@@ -208,6 +209,94 @@ fn another_script_behind_the_thing_starts_afresh() {
     let hood = give(&mut again, "zq_hood", 1);
     again.world_mut().resource_mut::<Rpg>().remember_stack(hood, &memory);
     assert_eq!(again.world().resource::<Rpg>().stack_memory(hood), None);
+}
+
+/// The idol the world was built with, in the cell (0, 0).
+const BUILT: u32 = 7;
+
+fn with_built_idol() -> Arc<RecordDb> {
+    let mut db = Arc::into_inner(records(IDOL)).unwrap();
+    let src = db.add_source("world", &[]);
+    let mut cell = Cell::default();
+    cell.references.insert((0, BUILT), Reference { mast_index: 0, refr_index: BUILT, id: "zq_idol".into(), ..Default::default() });
+    db.define(src, mw_records::keys::exterior((0, 0)), cell).unwrap();
+    Arc::new(db)
+}
+
+fn tick_at(app: &mut App, grid: (i32, i32)) {
+    app.world_mut().resource_mut::<GlobalScripts>().set_region_centre(Some(RegionCell::Exterior(grid.0, grid.1)));
+    tick(app);
+}
+
+/// Takes the built idol as [`take`] does.
+fn take_built(app: &mut App) -> PlacementId {
+    let lies = mw_world::ids::placement_id("test", BUILT);
+    let placement = Placement {
+        id: lies,
+        base: RecordRef::new("MISC", "zq_idol"),
+        model: None,
+        transform: WorldTransform::IDENTITY,
+        class: PlacementClass::Dynamic,
+        flags: PlacementFlags::empty(),
+    };
+    let placement = IndexedPlacement { placement, radius: 0.0 };
+    let entry = ActivePlacement { placement, worldspace: ws(), cell: IVec3::default(), cell_entity: Entity::PLACEHOLDER };
+    app.world_mut().resource_mut::<ActivePlacements>().0.insert(lies, entry);
+    app.world_mut().write_message(TakeRequest { player: PlayerId::HOST, target: lies, record: id("zq_idol"), kind: TakeKind::Item });
+    app.world_mut().run_schedule(Update);
+    lies
+}
+
+fn placed_runs(app: &App, lies: PlacementId) -> Option<f64> {
+    app.world().resource::<GlobalScripts>().object_local(lies.0, "runs").map(|(_, v)| v)
+}
+
+/// Taken from where the world was built with it, its script runs once per tick, in the bag, and nowhere else.
+#[test]
+fn a_built_things_script_goes_with_who_takes_it() {
+    let db = with_built_idol();
+    let mut app = app(&db);
+    app.add_systems(PreUpdate, crate::dialogue::sync_overlay);
+    app.world_mut().run_schedule(PreUpdate);
+    (0..2).for_each(|_| tick_at(&mut app, (0, 0)));
+    let lies = mw_world::ids::placement_id("test", BUILT);
+    assert_eq!(placed_runs(&app, lies), Some(2.0), "it runs where it lies");
+    assert_eq!(take_built(&mut app), lies);
+    let [(back, 1)] = bag(&app)[..] else { panic!("{:?}", bag(&app)) };
+    (0..2).for_each(|_| tick_at(&mut app, (0, 0)));
+    assert_eq!((placed_runs(&app, lies), local(&app, back, "runs"), wakes(&app)), (None, 4.0, 1.0));
+
+    // Neither a walk away and back nor a load brings the old one back.
+    tick_at(&mut app, (9, 9));
+    tick_at(&mut app, (0, 0));
+    app.world_mut().resource_scope(|world, mut scripts: Mut<GlobalScripts>| {
+        let mut rpg = world.resource_mut::<Rpg>();
+        let save = scripts.snapshot(&rpg);
+        scripts.load(&save, &mut rpg);
+    });
+    tick_at(&mut app, (0, 0));
+    assert_eq!((placed_runs(&app, lies), wakes(&app)), (None, 1.0));
+}
+
+/// A save from before this was repaired still has the script of what was taken, near or far.
+#[test]
+fn an_old_saves_script_of_a_taken_thing_ends() {
+    for away in [(0, 0), (9, 9)] {
+        let mut app = app(&with_built_idol());
+        app.add_systems(PreUpdate, crate::dialogue::sync_overlay);
+        app.world_mut().run_schedule(PreUpdate);
+        let lies = mw_world::ids::placement_id("test", BUILT);
+        tick_at(&mut app, (0, 0));
+        tick_at(&mut app, away);
+        assert!(placed_runs(&app, lies).is_some(), "live or parked: {away:?}");
+        app.world().resource::<WorldOverlay>().0.write().unwrap().remove(lies);
+        tick_at(&mut app, away);
+        assert_eq!(placed_runs(&app, lies), None, "{away:?}");
+        // Put back by a reset, it starts anew.
+        app.world().resource::<WorldOverlay>().0.write().unwrap().reset(lies);
+        tick_at(&mut app, (0, 0));
+        assert_eq!(placed_runs(&app, lies), Some(1.0), "{away:?}");
+    }
 }
 
 /// One piece of a lying stack breaks, the rest keeps what it knew.

@@ -50,8 +50,9 @@ fn part(app: &mut App, parent: Entity, classes: &str, button: bool) -> Entity {
 }
 
 /// The original picture on `entity`, by its path.
+/// With `/` on every system: a path found beside a style sheet has the system's own.
 fn picture(app: &App, entity: Entity) -> Option<String> {
-    app.world().get::<ImageNode>(entity)?.image.path().map(ToString::to_string)
+    app.world().get::<ImageNode>(entity)?.image.path().map(|path| path.to_string().replace('\\', "/"))
 }
 
 fn text_color(app: &App, entity: Entity) -> Color {
@@ -379,7 +380,7 @@ fn a_frame_set_may_draw_the_strip() {
         app.world_mut().resource_mut::<InputFocus>().set(button, FocusCause::Navigated);
         until(&mut app, "the strip", |app| picture(app, button).is_some());
         let lit = look(&app);
-        assert!(lit.1.as_deref().is_some_and(|p| p.ends_with("frames/original/head_block.png")), "{lit:?}");
+        assert!(lit.1.as_deref().is_some_and(|p| p.replace('\\', "/").ends_with("frames/original/head_block.png")), "{lit:?}");
         assert_eq!(lit.0.to_srgba().to_u8_array(), [243, 237, 221, 255], "{kind}: pale on a dark strip");
         let Some(Gradient::Linear(under)) = app.world().get::<BackgroundGradient>(button).and_then(|g| g.0.first()) else { panic!("{kind}") };
         assert!(under.stops.iter().all(|s| s.color.alpha() == 0.0), "{kind}: {under:?}");
