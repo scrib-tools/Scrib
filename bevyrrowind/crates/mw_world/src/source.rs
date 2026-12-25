@@ -32,6 +32,9 @@ pub const ROCK_LIBRARY: PlacementClass = PlacementClass::Custom(3);
 /// The plants of a world folder's `scatter/`, a class per layer (model id `standin/<species>`, `mw_worldgen`
 /// `world_scatter.rs`): canopy, understorey, ground.
 pub const SCATTER_PLANTS: [PlacementClass; 3] = [PlacementClass::Custom(4), PlacementClass::Custom(5), PlacementClass::Custom(6)];
+/// The plain houses of a world folder's places and the walls round its fields (`buildings.json`, `landuse.json`, model
+/// id `standin/<look>`): solid whole.
+pub const WORLD_HOUSES: PlacementClass = PlacementClass::Custom(7);
 /// The classes the mover collides with: the physics hook gives them static bodies
 /// (`mw_walkers_bevy` `physics.rs` `hook`) and the navmesh bake takes their `collision.cook`
 /// shapes as geometry (`mw_bake::nav::is_solid`). One list, so the two never disagree.
