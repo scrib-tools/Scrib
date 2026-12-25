@@ -1,0 +1,150 @@
+diff -u -r a/bevyrrowind/crates/mw_exterior_bevy/src/level/swash_lab_tests.rs b/bevyrrowind/crates/mw_exterior_bevy/src/level/swash_lab_tests.rs
+--- a/bevyrrowind/crates/mw_exterior_bevy/src/level/swash_lab_tests.rs	2026-12-25 04:40:01.439310265 +0000
++++ b/bevyrrowind/crates/mw_exterior_bevy/src/level/swash_lab_tests.rs	2026-12-25 04:40:01.439611005 +0000
+@@ -97,11 +97,7 @@
+     for name in kit.tunables() {
+         assert!(store.id(name).is_some(), "{name} is not in the game's catalog");
+     }
+-<<<<<<< HEAD
+-    for name in ["shore.enabled", "shore.sand", "terrain.ground_window.enabled", "terrain.sand_look.style", "terrain.sand_look.water_depth", "shore.swell.height", "shore.swell.period", "shore.swell.angle", "water.foam.style", "water.sea_wind_mps"] {
+-=======
+-    for name in ["shore.enabled", "shore.sand", "terrain.ground_window.enabled", "terrain.sand_look.style", "shore.swell.height", "shore.swell.period", "shore.swell.angle", "water.foam.style", "water.sea_wind_mps", "water.sea_even_join", "water.sea_outer_surf"] {
+->>>>>>> origin/claude/after-sea
++    for name in ["shore.enabled", "shore.sand", "terrain.ground_window.enabled", "terrain.sand_look.style", "terrain.sand_look.water_depth", "shore.swell.height", "shore.swell.period", "shore.swell.angle", "water.foam.style", "water.sea_wind_mps", "water.sea_even_join", "water.sea_outer_surf"] {
+         assert!(kit.tunables().any(|n| n == name), "{name} row");
+     }
+     let camera_row = kit.sections.iter().flat_map(|s| &s.rows).any(|r| {
+diff -u -r a/docs/ledger/water.md b/docs/ledger/water.md
+--- a/docs/ledger/water.md	2026-12-25 04:40:01.445591146 +0000
++++ b/docs/ledger/water.md	2026-12-25 04:40:01.445591146 +0000
+@@ -241,15 +241,12 @@
+ - 2026-12-22 BG-358: `map_sample` made 64 integer remainders and 16 loads per vertex and pixel; now 4 remainders and 8 loads where one level is read, one map read for both motion-vector surfaces, no ocean function where the map's weight is 1, `environment_specular` only under a local reflection or below the horizon. Same formulas. Not measured: compare `water_velocity` (0.42) and `main_transmissive_pass_3d` (1.84) at 1440p High standing.
+ - 2026-12-23 optimization pass: the CPU wave field (four 64² inverse FFTs) was worked out on every fixed tick, also indoors and with nobody near the sea, and every body on land sampled it at weight 0. Now worked out by the first query of a step that needs it, and skipped where the shore field's swell scale is 0. Test: 100 steps, 50 people on land: 0 fields (was 100); one swimmer: 100, same bits. Milliseconds not measured (`water::step` was 0.063 ms a tick in the traced walk).
+ - 2026-12-23 optimization pass: people on land cost the water systems next to nothing. `breathe` runs only while somebody is in the water (`InWater`, left by `swim`) or holds a breath; `swim`/`swim_bodies` look up no sheet while none has Water Walking or Swift Swim (`swift_swim` folded in); `water_fx::people` asks the water only about who falls; `attach`/`attach_corpses` run only after a wake or with a ragdoll. Tests, 100 ticks, 50 people on land: 0 runs, 0 lookups, 0 wave fields; seeded random runs equal the old rules. Left: one water query per body and tick in `swim` (wading needs it). Milliseconds not measured (traced walk: `swim` 0.068, `breathe` 0.041 ms a tick).
+-<<<<<<< HEAD
+ - 2026-12-24 BG-334, the stall at every move of the shore square: the host's setup, strips, bed, rim and sound map are built in a task beside the frame (`sf_shore_bevy/src/window_work.rs`, switch `shore.window.background`, on). Headless: with a host that is held up the frames go on, and the grid afterwards equals the one built inside the frame. Not measured on a graphics card; the uploads of a move stay in the render world.
+ - 2026-12-24 BG-559, the ground gets lighter about 2 m into the sea: cause read in the code against Swash 339d120, not seen in a picture. Our port took "under water" from the still sea's level (`sand_look`, `sand_wetting`), Swash from the waves' own depth (`materials/sand.wgsl` `water_light`, `sand_fragment` 362). So under a wave that ran up, the sand kept the drained beach's film (which darkens it by 20 % and mirrors the sky), and lost it within 4 mm of height at the still waterline. Now the ground window's `delta` is `RG32F` with the water's depth in its second channel (+16 MB); also ported: the uneven border and the washed-smooth strip between the two kinds of ripples. Switch `terrain.sand_look.water_depth` (on). Not ported: the refracted sun and the light lost on its way down.
+ - 2026-12-24 BG-560, spray barely visible: two faults of our port, read in the code. (1) `spray_draw` took the target's full size and no viewport; under an upscaler the main pass fills only a corner, so the drops were drawn a half larger (DLSS Quality) and elsewhere, against the wrong depth. Test over a 320x180 view in a 480x270 target: fails without the viewport, passes with it (llvmpipe). (2) The light was 10 klx written into an exposed target, without the atmosphere's share and without the sky: right by chance near EV100 13, 8 times too dark at EV 10, twice too bright at 14. Now exposed, with transmittance and sky fill. New `shore.spray.amount` (1). Whether the owner ran with an upscaler is not known; not seen on a graphics card. Not done: motion vectors and the reactive output, so an upscaler may still wipe thin drops.
+ - 2026-12-24 BG-349, the river in the shore square reacts to the walker much more than outside: cause read in the code, not seen in a picture. RF-5 lets ripples raise the sea's clipmap only, rivers show them by light; since J5 the clipmap draws the river inside the square, so there it was raised too (0.23 to 0.24 m round a 0.3 m wader at 1.5 and 4 m/s, `the_slope_round_a_wader_by_speed_and_depth`; cap 0.35), and its ripples were matched against the sea's level, not the river's (none on a river over 1.5 m up). Now by the map's sea share (`reacts_level`, `reacts_lift` in `water_common.wesl`), switch `water.reactive.held_lift` (0; 1 = raised as before) | GPU probe on a software card; look and cost not checked | docs/briefs/after/shore.md
+ - 2026-12-24 BG-350, the river darker and brown inside the shore square: cause read in the code, not seen in a picture. Inside the square the ocean's mesh draws the river (J5) with the sea's or region's optics, outside its own tiles use the river's. Now `drive` finds the look of the river's tiles by the shared levels (`held_look`, the river nearest the square) and the fragment mixes it in by the map's held share (`look_with_held`), switch `water.join.look` (on). Not carried over: the refraction strength, the fog of an eye under water. Left: the bed, sand under a river above sea level is still damp beach outside the square and soaked inside (`sand_submerged`) | headless material test; look and cost not checked | docs/briefs/after/shore.md
+-=======
+ - 2026-12-24 storm sea slice 3 (BG-325): the displacement gets mips, read at the clipmap's vertex spacing (`water.sea_far_waves`). Measured on a software GPU, 20 m/s, 50 km fetch, Hs drawn on / off / of the waves of four spacings and more: 250 m 3.13 / 2.80 / 3.11 m; 400 m 3.04 / 1.75 / 2.91; 500 m 2.82 / 0.03 / 2.74; 650 m 2.59 / 0.00 / 2.32. A mip texel of a whole spacing blurred too much (400 m: 2.50 m), half a spacing is right; then up to 0.72 m of the height lies between two vertices (500 m), as much as waves of four spacings stray from a straight line. Cost not measured, not seen on a screen | verdict: built, off in the game, awaiting the owner look
+ - 2026-12-25 storm sea slice 4 (BG-325): the first tile 512 m and a sea that stops growing at 0.21 U²/g (`water.sea_long_swell`, fetch 300 km in the scene). Expected Hs / peak: 16 m/s 5.5 m / 155 m, 26 m/s 9.2 m / 239 m, 30 m/s 10.4 m / 262 m (50 km, before: 2.2, 3.4, 3.9 m). Software GPU, 26 m/s, one seed: 10.10 m drawn near, 9.92 m at 500 m, 10.15 m in that seed's spectrum. The fold strays within 5 % of what it did (30 m/s 0.146 -> 0.139), so the whitecap threshold stays. The CPU twin needs 128² on the long tile (error 0.001 m rms, 0.012 m on 64²). A breeze gets lower: 2.6 m/s 0.44 -> 0.14 m, 4.5 m/s 0.72 -> 0.43 m; from 7 m/s on, 50 km changes nothing. Found, not repaired: few bins across the peak hold too much height: 26 and 30 m/s +6 and +5 % on 512 m (+37 and +44 % on 256 m; the goal was 5 %), 7 m/s +13 % on both (its peak is at the 64 m tile's first bins); averaging the density over each bin would end it, and changes every sea a little | built, off in the game, not seen, cost not measured
+ - 2026-12-25 storm sea slice 5 (BG-325): the square's swell and the open sea share the 150 m ramp by power (`water.sea_even_join`), and waves too high for the depth trail foam before the square (`water.sea_outer_surf`). Hs from the CPU water query (its 32² twin, 4000 moments and places, 50 km, rim 2.2 m, far 11.2 m), 80 m off the square, by power / by height: 12 m/s 1.42 / 1.00 m, 30 m/s 3.33 / 2.36 m; deepest trough along the line 8 % / 27 % at 12 m/s. A single fixed place misleads (0.86 to 1.58 m on one open sea): average over the tile. Breaking: each wave's unbroken height over 0.78 h (McCowan). GPU = CPU to 1e-7 for the swell on a software GPU. Cost not measured, not seen on a screen | verdict: built, off in the game, awaiting the owner look
+ - 2026-12-25 storm sea slice 6 (BG-351): the rim swell over five sets of phases of 60 s each instead of one window of 12 s. Hs 2 m inside a 2.4 m rim, 6 / 12 / 30 m/s: swell in 0.86 / 1.56 / 1.57 m, solver 0.81 / 1.51 / 1.57 m (llvmpipe, by a probe with the test's own windows). One set still reads 1.28 to 1.76 m at 30 m/s. The solver was right, the test wrong. llvmpipe runs this 128² solver at 84 simulated seconds in 33 to 58 s, three at a time, so it is not WARP's minutes per dispatch | verdict: BG-351 closed; the solver half needs a real GPU and is skipped in CI, the swell half runs there
+->>>>>>> origin/claude/after-sea
+diff -u -r a/superfargoth/crates/sf_shore_bevy/src/render.rs b/superfargoth/crates/sf_shore_bevy/src/render.rs
+--- a/superfargoth/crates/sf_shore_bevy/src/render.rs	2026-12-25 04:40:01.452835218 +0000
++++ b/superfargoth/crates/sf_shore_bevy/src/render.rs	2026-12-25 04:40:01.452835218 +0000
+@@ -829,39 +829,9 @@
+     commands.remove_resource::<ShoreRuntime>();
+ }
+ 
+-<<<<<<< HEAD
+-=======
+-/// The CPU twin of the bed after a grid move (`D2`/`D3`): carried cells shift by `shift`, then the entering strips take
+-/// the strip fill's bed.
+-fn shift_bed(old: &[f32], cells: u32, shift: Shift, strip: &StripFill) -> Vec<f32> {
+-    let n = cells as i32;
+-    let mut out = vec![0.0f32; (cells * cells) as usize];
+-    for j in 0..n {
+-        for i in 0..n {
+-            let (si, sj) = (i + shift.x, j + shift.y);
+-            if si >= 0 && sj >= 0 && si < n && sj < n {
+-                out[(j * n + i) as usize] = old[(sj * n + si) as usize];
+-            }
+-        }
+-    }
+-    for (rect, vals) in &strip.bed {
+-        let (w, h) = (rect[2] - rect[0], rect[3] - rect[1]);
+-        if vals.len() as u32 != w * h {
+-            continue;
+-        }
+-        for rj in 0..h {
+-            for ri in 0..w {
+-                out[((rect[1] + rj) * cells + rect[0] + ri) as usize] = vals[(rj * w + ri) as usize];
+-            }
+-        }
+-    }
+-    out
+-}
+-
+ /// The open sea [`drive_shore`] reads: the water's clock and origin, the spectrum, how the square's swell joins it.
+ type SeaParams<'w> = (Option<Res<'w, sf_water_bevy::WaterFrame>>, Option<Res<'w, OceanSpectrum>>, Option<Res<'w, sf_water_bevy::sea_join::SeaJoinSettings>>);
+ 
+->>>>>>> origin/claude/after-sea
+ /// `drive_shore`'s foam look images and the solver's progress (one tuple: Bevy's system parameter limit).
+ type LookParams<'w> = (Option<ResMut<'w, sf_water_bevy::WaterImages>>, Option<ResMut<'w, Assets<Image>>>, Option<Res<'w, ShoreProgress>>);
+ 
+diff -u -r a/superfargoth/crates/sf_water_bevy/src/lib.rs b/superfargoth/crates/sf_water_bevy/src/lib.rs
+--- a/superfargoth/crates/sf_water_bevy/src/lib.rs	2026-12-25 04:40:01.459530879 +0000
++++ b/superfargoth/crates/sf_water_bevy/src/lib.rs	2026-12-25 04:40:01.459611004 +0000
+@@ -1727,16 +1727,13 @@
+             owner_map.map_or(0.0, |u| u.shape.x),
+             0.0,
+         ),
+-<<<<<<< HEAD
+         held_look: s.held_look.filter(|_| map_on).map_or([Vec4::ZERO; 3], |l| {
+             let mut t = l.table();
+             t[0].w *= f32::from(u8::from(s.whitecaps));
+             t[2].w = 1.0;
+             t
+         }),
+-=======
+         far_waves: s.far_waves,
+->>>>>>> origin/claude/after-sea
+     }
+ }
+ 
+diff -u -r a/superfargoth/crates/sf_water_bevy/src/material.rs b/superfargoth/crates/sf_water_bevy/src/material.rs
+--- a/superfargoth/crates/sf_water_bevy/src/material.rs	2026-12-25 04:40:01.465842596 +0000
++++ b/superfargoth/crates/sf_water_bevy/src/material.rs	2026-12-25 04:40:01.465842596 +0000
+@@ -204,14 +204,11 @@
+     /// x 1 on a mesh whose body is in the map (it keeps the pixels the map's mesh share gives it), y 1 on the ocean
+     /// while a body in the map is drawn by its own mesh (it leaves them); z the map's levels `map_owner` reads; w 0.
+     pub join: Vec4,
+-<<<<<<< HEAD
+     /// The look of the held water the ocean draws from the map (`water.join.look`, BG-350), as one entry of `looks`; its
+     /// last number 1 = on. All 0 on every other body.
+     pub held_look: [Vec4; 3],
+-=======
+     /// Waves out to the clipmap's end (`far_waves::slot`): (the displacement's coarsest mip a vertex reads, 0 = off; 0, 0, 0).
+     pub far_waves: Vec4,
+->>>>>>> origin/claude/after-sea
+ }
+ 
+ /// The water draw's pipeline key: which vertex path (`WATER_MESH`: a host mesh body,
+diff -u -r a/superfargoth/crates/sf_water_bevy/src/shaders/water_common.wesl b/superfargoth/crates/sf_water_bevy/src/shaders/water_common.wesl
+--- a/superfargoth/crates/sf_water_bevy/src/shaders/water_common.wesl	2026-12-25 04:40:01.471909469 +0000
++++ b/superfargoth/crates/sf_water_bevy/src/shaders/water_common.wesl	2026-12-25 04:40:01.471909469 +0000
+@@ -146,14 +146,11 @@
+     // the ocean while a body in the map is drawn by its own mesh (it leaves them); z the map's levels `map_owner`
+     // reads (a mesh in the map carries the map's origins and shape with `map_shape.x` 0, so `map_sample` stays off).
+     join: vec4<f32>,
+-<<<<<<< HEAD
+     // The look of the held water (river, lake) the ocean draws from the map (BG-350), laid out as one entry of
+     // `looks`; `[2].w` 1 = on.
+     held_look: array<vec4<f32>, 3>,
+-=======
+     // Waves out to the clipmap's end (`far_waves.rs`): (the displacement's coarsest mip a vertex reads, 0 = off; 0, 0, 0).
+     far_waves: vec4<f32>,
+->>>>>>> origin/claude/after-sea
+ }
+ 
+ // Shore field sample at render-space `xz`: (signed distance to the shoreline m, openness,
+diff -u -r a/superfargoth/crates/sf_water_bevy/src/shaders/water_material.wesl b/superfargoth/crates/sf_water_bevy/src/shaders/water_material.wesl
+--- a/superfargoth/crates/sf_water_bevy/src/shaders/water_material.wesl	2026-12-25 04:40:01.478184528 +0000
++++ b/superfargoth/crates/sf_water_bevy/src/shaders/water_material.wesl	2026-12-25 04:40:01.478184528 +0000
+@@ -20,11 +20,7 @@
+ // aerial perspective, clouds and fog run after the water by its depth (W-ORDER, render-order.md).
+ // Optics shading follows bevy-aqua's structure (MIT OR Apache-2.0).
+ 
+-<<<<<<< HEAD
+-import super::water_common::{SurfInput, WATER_IOR, WaterParams, caustics_at, caustics_fade, caustics_view_fade, clipmap_xz, covered_by_finer, cascade_phase, cascade_uv, cascade_scale, local_swell_at, map_depth_smooth, map_owner, map_sample, medium_at_infinity, mirror_share, reacts_level, reacts_lift, ring_spacing, shore_at, shore_foam_weight, shore_normal_scales, shore_scales, shore_slope, shore_waves, surf_birth, snell, surf_foam, surface_at, sw_cells, swash_edge, sw_hash, sw_noise};
+-=======
+-import super::water_common::{SurfInput, WATER_IOR, WaterParams, outer_surf, caustics_at, caustics_fade, caustics_view_fade, clipmap_xz, covered_by_finer, cascade_phase, cascade_uv, cascade_scale, local_swell_at, map_depth_smooth, map_owner, map_sample, medium_at_infinity, mirror_share, ring_spacing, shore_at, shore_foam_weight, shore_normal_scales, shore_scales, shore_slope, shore_waves, surf_birth, snell, surf_foam, surface_at, sw_cells, swash_edge, sw_hash, sw_noise};
+->>>>>>> origin/claude/after-sea
++import super::water_common::{SurfInput, WATER_IOR, WaterParams, outer_surf, caustics_at, caustics_fade, caustics_view_fade, clipmap_xz, covered_by_finer, cascade_phase, cascade_uv, cascade_scale, local_swell_at, map_depth_smooth, map_owner, map_sample, medium_at_infinity, mirror_share, reacts_level, reacts_lift, ring_spacing, shore_at, shore_foam_weight, shore_normal_scales, shore_scales, shore_slope, shore_waves, surf_birth, snell, surf_foam, surface_at, sw_cells, swash_edge, sw_hash, sw_noise};
+ import sf_render_order_bevy::rain_rings::rain_ripples;
+ import bevy_pbr::render::mesh_view_bindings::{lights, view};
+ @if(LIGHT_TEXTURES) import bevy_pbr::render::mesh_view_bindings::{clustered_decals, clustered_decal_textures, clustered_decal_sampler};
