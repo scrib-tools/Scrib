@@ -166,3 +166,8 @@ strength 0.40)`, sanity shot `shots/p9/hit.png` at the hit; the flinch itself ne
 - Kind: test scene `level-stumble-lab`, noon. The switch "People catch themselves with steps" is on; it is on the panel (Insert).
 - Look for: left to right 15, 50, 80, 125, 200 N s: gives way, steps, more steps, stumbles, falls and gets up. Off: as before.
 - Reachable: `sf_physics_bevy` `stumble::tests`; `mw_walkers_bevy` `physics_tests` for the game's side.
+
+### PH-DOWN: how long people stay down (`owner_launch.sh scene level-knockdown-lab`; superfargoth/docs/specs/knockdown.md)
+- Kind: test scene `level-knockdown-lab`, noon. The switch "Harder blows keep people down longer" is on; it is on the panel (Insert).
+- Look for: front row, blows from four sides: up from the side they lie on. Middle row, 180 to 540 N s from left to right: down longer. Back: two animals.
+- Reachable: `sf_ragdoll` `rise::`, `sf_anim_graph` `exits::`, `sf_physics_bevy` `ragdoll::tests::a_harder_blow_keeps_it_down_longer`.
