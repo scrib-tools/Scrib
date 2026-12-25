@@ -12,7 +12,7 @@
 //! skill roll with `fBlockStillBonus` when standing still) and sets `Outcome::guarded` on success:
 //! the same guard reaction then plays (`Shield@block`), with no guard move or arc from here.
 
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 use sf_action::{ActionClass, CharacterId, RuleKey, TICK_HZ, TagId, Tick};
 use smallvec::SmallVec;
@@ -67,11 +67,18 @@ impl SwingPlan {
 pub struct DefenderState {
     /// A raised guard (past its raise time) with the attacker inside its arc (C2b).
     pub guarded: bool,
+    /// Knocked down: a knockdown's reaction or its get-up plays.
     pub down: bool,
     pub unaware: bool,
     pub in_reaction: bool,
     /// Poise-broken (C3a): riposte-eligible.
     pub poise_broken: bool,
+    /// In a swing of its own, from its start to the end of the move.
+    #[serde(default)]
+    pub swinging: bool,
+    /// The way it moves by its own will, seen from itself, m/s: x to its right, y ahead; zero: it stands.
+    #[serde(default)]
+    pub moving: Vec2,
 }
 
 /// A sweep met a defender, after the i-frame and guard tests.
@@ -109,9 +116,41 @@ pub struct Contact {
     /// fixed as it left ([`Self::shot`]).
     #[serde(default)]
     pub luck: f32,
+    /// How far the swing was drawn, `0..=1`: its draw move's strength, else what its sheet says ([`crate::MoveDef::drawn`]); a shot's
+    /// strength. `None`: the move tells nothing. [`StandardRules`] ignores it.
+    #[serde(default)]
+    pub drawn: Option<f32>,
+    /// The way the defender faces (planar, unit); [`Self::bearing_deg`].
+    #[serde(default)]
+    pub facing: Vec3,
     /// What a shot left with ([`crate::Shot`]); `None`: a blow, by the attacker's own numbers.
     #[serde(default)]
     pub shot: Option<crate::ShotPower>,
+}
+
+impl Contact {
+    /// Where the blow comes from, seen by the defender, degrees: 0 ahead, negative to its left, positive to its right, 180 behind.
+    #[must_use]
+    pub fn bearing_deg(&self) -> f32 {
+        bearing(self.facing, self.direction)
+    }
+}
+
+fn bearing(facing: Vec3, direction: Vec3) -> f32 {
+    let right = Vec3::new(-facing.z, 0.0, facing.x);
+    (-direction).dot(right).atan2((-direction).dot(facing)).to_degrees()
+}
+
+/// What a pool cost is paid for ([`CombatRules::cost`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Paid {
+    /// A move of these classes starts.
+    Start(sf_action::ClassSet),
+    /// A hit row's window opens, landed or not; `drawn`, `luck`: as [`Contact`]'s.
+    Swing { drawn: Option<f32>, luck: f32 },
+    Jump,
+    /// One tick of sprinting.
+    Sprint,
 }
 
 /// What a contact does.
@@ -189,8 +228,12 @@ pub trait CombatRules: Send + Sync {
     /// May `who` start a move of `class` now? Modern: stamina > 0 for costed classes. Classic:
     /// always.
     fn can_start(&self, who: &Fighter, class: ActionClass) -> bool;
-    /// Pool cost of a move start or a hit window opening (`base` from the sheet, `strength` 0..1).
-    fn cost(&self, who: &Fighter, base: f32, strength: f32) -> PoolDelta;
+    /// Pool cost of `paid` (`base` from the sheet, also when it is 0; `strength` 0..1).
+    fn cost(&self, who: &Fighter, paid: Paid, base: f32, strength: f32) -> PoolDelta;
+    /// The rules count a difficulty of their own: the row's two damage numbers are left out, the rest of it stays.
+    fn own_difficulty(&self) -> bool {
+        false
+    }
     /// Per-tick regeneration while regen is open.
     fn regen(&self, who: &Fighter, state: RegenState) -> PoolDelta;
 }
@@ -269,7 +312,7 @@ impl CombatRules for StandardRules {
         !Self::COSTED.contains(&class) || who.vitals.stamina.cur > 0.0
     }
 
-    fn cost(&self, _who: &Fighter, base: f32, _strength: f32) -> PoolDelta {
+    fn cost(&self, _who: &Fighter, _paid: Paid, base: f32, _strength: f32) -> PoolDelta {
         PoolDelta::stamina(-base)
     }
 
@@ -316,6 +359,16 @@ pub fn swing_luck(attacker: CharacterId, started: Tick) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Facing +Z, the right hand is at -X (`Side::of`); turned to +X it is at +Z. A blow from the left is negative.
+    #[test]
+    fn a_blows_bearing_is_negative_on_the_defenders_left() {
+        let of = |facing: Vec3, from: Vec3| bearing(facing, -from);
+        assert!((of(Vec3::Z, Vec3::X) + 90.0).abs() < 1e-3 && (of(Vec3::Z, -Vec3::X) - 90.0).abs() < 1e-3);
+        assert!((of(Vec3::X, Vec3::Z) - 90.0).abs() < 1e-3 && of(Vec3::Z, Vec3::Z).abs() < 1e-3);
+        assert_eq!(Side::of(0.0, Vec3::X), Side::Left);
+        assert!((of(Vec3::Z, -Vec3::Z).abs() - 180.0).abs() < 1e-3, "behind");
+    }
 
     #[test]
     fn roll_is_stable_and_spreads() {

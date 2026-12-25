@@ -153,10 +153,10 @@ so no weapon (below).
   No physical subtypes: Morrowind armour has one rating and nothing resists by blade kind; the direction stays the row's
   `kind`. Spell and enchantment damage is never a packet: it lands as effects (effects-adapter.md).
 - **Physical packet** (modern `mw_combat::ModernRules`, wrapping `StandardRules`): `max[kind] × condition / max condition
-  × str_term × skill_term × mv × strength`. `max[kind]`: the WEAP chop/slash/thrust max; creatures `Attack[n]` max for
+  × str_term × mv × strength × hit chance`. `max[kind]`: the WEAP chop/slash/thrust max; creatures `Attack[n]` max for
   `attack1..3`; fist: Hand To Hand × `fMaxHandToHandMult` (OpenMW `getHandToHandDamage`, `combat.cpp` 478-485).
   `str_term` = `fDamageStrengthBase + Strength × fDamageStrengthMult × 0.1` (`adjustWeaponDamage`, `combat.cpp`
-  452-476; 1 at 50); `skill_term` in "Skill mapping". The max, not a roll: modern has no hit roll; charge is `mv` and
+  452-476; 1 at 50); hit chance: Morrowind's, as a share, the same for everybody and at least 1 damage (`combat-classic.md` 5). The max, not a roll; charge is `mv` and
   `strength`.
 - **Armour → `defense.absorb`**: `.absorb_max × AR / (AR + .ar_half)`, `mw.combat.armor.absorb_max` (0-1, 0.8;
   Reference Skyrim's 80 % cap), `.ar_half` (AR, 10-200, 60; Reference Veloren `p/(60+p)`), on `mw.physical` only. AR is
@@ -185,13 +185,13 @@ so no weapon (below).
   record. `ModernRules` is now the game's rules resource. The Shield effect (no sheet stat), held shields and werewolves add nothing yet.
 
 - As built 2026-12-22 (S1; decided by the agents, owner to confirm): `defense::refresh_attack` writes `AttackStats` from the
-  held weapon (Strength and weapon skill terms as above, condition full), behind `mw.combat.weapon_damage.enabled`, **on** since 2026-12-23 (owner; `m2.py` passed with it): off,
+  held weapon (Strength term and hit chance as above, condition full), behind `mw.combat.weapon_damage.enabled`, **on** since 2026-12-23 (owner; `m2.py` passed with it): off,
   every hit is the flat 10. On, it also changes hit poise and push (weight, direction, blunt). Bare hands
   keep 10. Since 2026-12-25 a person strikes with its record's own weapon too (`weapon_in_hand`), with its own Strength and skill. Creatures (BG-423): `NaturalAttacks`, a value inside the record's `Attack[n]` range
   (`min + (max - min) x Contact::luck`, one even roll per swing, as OpenMW's AI strength: `aicombat.cpp` 673, `creature.cpp` 315) by the
-  row's `kind`, a 0 range takes the best one; no Strength term; `mw.combat.creature_damage.enabled`, **on**. Our blows have no dice, so a
-  creature's is worth its damage times the original's hit chance (`getHitChance`: combat skill, Agility and Luck against the
-  victim's Agility, Luck and Sanctuary, both rested): `mw.combat.creature_damage.hit_roll`, 1 = all of it, 0 = full damage (BG-433).
+  row's `kind`, a 0 range takes the best one; no Strength term; `mw.combat.creature_damage.enabled`, **on**. Our blows have no dice, so everybody's
+  is worth its damage times the original's hit chance (`getHitChance`: skill, Agility and Luck against the
+  victim's Agility, Luck and Sanctuary, by both sides' fatigue now; `ModernRules::chance`).
 
 ## Hit feel (C29)
 
@@ -238,10 +238,9 @@ dummies; the 1H sheet's default `medium` holds, row C29w parked), the shield mat
   (.skill_hi − .skill_lo), 0, 1)`, W = the equipped weapon's skill (Marksman for ranged; creatures: the record's Combat
   skill), the attack term of OpenMW `getHitChance` (`combat.cpp` 316-350); `mw.combat.skill_lo` / `.skill_hi` (points,
   0-200, Guess 20 / 115: 115 = skill 100, Agility 50, Luck 50). Refreshed with stats, × `DifficultyRow.skill_scale`.
-- **Player** (modern feel, existing seams only): weapon skill → `skill_term` = `.skill_dmg_base + .skill_dmg_per × W`
-  (Guess 0.75, 0.005: 1 at 50, 1.25 at 100); Block → `defense.guard_stability` = `.block_base + .block_per × Block` (Guess
-  0.6, 0.008); armour skills through AR, Strength through `str_term`, Strength and Endurance through poise. Agility, Speed
-  and Luck get no combat term (no new framework seams).
+- **Player** (modern feel, existing seams only): weapon skill → the hit chance's attack term; Block → `defense.guard_stability` = `.block_base + .block_per × Block` (Guess
+  0.6, 0.008); armour skills through AR, Strength through `str_term`, Strength and Endurance through poise. Agility
+  and Luck count in the hit chance on both sides; Speed gets no combat term.
 
 ## Creatures (C6f)
 

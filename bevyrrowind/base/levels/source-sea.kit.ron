@@ -1,0 +1,23 @@
+// The controls of the river from its spring to the sea (scene `level-source-sea`; water-falls-rapids.md). No keys: Insert (pad L3+R3) opens the panel.
+Kit(
+  title: "From spring to sea",
+  sections: [
+    ( name: "View", rows: [
+      Choice( id: "camera-pick", label: "Go to camera", action: "camera-go", options_from: "cameras" ),
+      Choice( id: "show", label: "The river shows", tunable: "water.network.show", options: ["water", "level", "current", "agitation"] ),
+    ]),
+    ( name: "River", rows: [
+      Slider( id: "foam-churn", label: "Foam from churning water", tunable: "water.foam.churn", min: 0, max: 10, step: 0.1, unit: "/s" ),
+      Slider( id: "foam-settled", label: "How long foam lasts", tunable: "water.foam.settled_s", min: 0.5, max: 20, step: 0.5, unit: "s" ),
+      Ab( id: "falls", label: "Falling water", tunable: "water.falls", a: ( value: "off", label: "none" ), b: ( value: "on", label: "drawn" ) ),
+      Ab( id: "spray", label: "Droplets and mist", tunable: "water.fall.spray", a: ( value: "off", label: "none" ), b: ( value: "on", label: "at the foot of the fall" ) ),
+    ]),
+  ],
+  checks: [
+    ( id: "WA-50", look_for: "follow the river from the spring (camera rapids) over the fall to the mouth, then dive in the pool under the fall and in the sea, and look up", questions: [
+      "Is it one water from the spring to the sea, without a gap, a step or a seam?",
+      "Do the rapids look like water over stones: quick over the steps, white behind them, calm in the pools?",
+      "Can you dive in the pool under the fall and in the sea?",
+    ]),
+  ],
+)
