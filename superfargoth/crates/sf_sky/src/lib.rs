@@ -35,6 +35,7 @@ mod curve;
 pub mod exposure;
 pub mod fill;
 pub mod lamp_cache;
+pub mod lamp_sight;
 pub mod local_shadows;
 mod night;
 pub mod shadow_atlas;

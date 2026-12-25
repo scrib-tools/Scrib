@@ -312,6 +312,15 @@ fn uniform_matches_rust() {
     assert_eq!(<crate::GroundcoverParams as bevy::render::render_resource::ShaderType>::min_size().get(), 16 * (5 + 2 * MAX_SPECIES_PER_BATCH as u64));
 }
 
+/// The wind buffer the shaders read (`sf_wind_bevy::wind::WindData`) is as large as the one Rust uploads.
+#[test]
+fn wind_buffer_matches_rust() {
+    let module = compile(MAIN, BASE).unwrap_or_else(|e| panic!("{e}"));
+    let wind = module.global_variables.iter().find(|(_, v)| v.binding.is_some_and(|b| b.binding == WIND_BINDING)).expect("the wind binding").1;
+    let size = module.types[wind.ty].inner.size(module.to_ctx());
+    assert_eq!(size as usize, sf_wind_bevy::DATA_BYTES);
+}
+
 /// Every sway frequency the uniform carries is a whole number of cycles per `globals.time` wrap (3600 s), within
 /// 1/7200 Hz of the request: for 0, the defaults, the range ends and the derived cross-sway frequency.
 #[test]

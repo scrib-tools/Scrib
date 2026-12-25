@@ -18,6 +18,7 @@
 //!   under a per-frame time budget.
 //! - Counters (`physics/...`) when the app runs `SfDiagPlugin`; collider
 //!   wireframes with the `debug` feature ([`PhysicsDebug`]).
+//! - The dead and who fell out of the world ([`fallen`], feature `controller`), for action-driven bodies.
 //! - Body proxies ([`proxies`], feature `controller`): per-bone kinematic
 //!   capsules a physics layer poses on a character it holds (character-shapes S3).
 
@@ -45,6 +46,8 @@ pub mod body_block;
 pub mod character;
 #[cfg(feature = "debug")]
 mod debug;
+#[cfg(feature = "controller")]
+pub mod fallen;
 #[cfg(feature = "ragdoll")]
 pub mod ragdoll;
 #[cfg(feature = "controller")]
@@ -65,6 +68,8 @@ mod tests;
 
 #[cfg(feature = "controller")]
 pub use character::{CharacterCapsule, CharacterCrushed, CharacterFellOut, CharacterPhysics, CharacterStats, ImpactOnCharacter, crushed, refresh_base_motion};
+#[cfg(feature = "controller")]
+pub use fallen::{BodyFellOut, CorpseShape, lie_down, report_fallen};
 #[cfg(feature = "controller")]
 pub use proxies::{BodyProxies, ProxyHolder, ProxyStats, ShapeCounters, ShapeSystems, ShapeWindow};
 #[cfg(feature = "debug")]
@@ -297,6 +302,8 @@ impl Plugin for PhysicsPlugin {
         character::add(app);
         #[cfg(feature = "controller")]
         body_block::add(app);
+        #[cfg(feature = "controller")]
+        fallen::add(app);
         #[cfg(feature = "controller")]
         proxies::add(app);
         #[cfg(feature = "ragdoll")]

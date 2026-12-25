@@ -14,6 +14,8 @@ use bevy_render::view::screenshot::Screenshot;
 use bevy_transform::components::GlobalTransform;
 use mw_game_core::exterior::Quality;
 use sf_sky_bevy::sf_sky::{RenderPath, Upscaling};
+use sf_lamp_place_bevy::LampPlacePlugin;
+use sf_physics_bevy::Physics;
 use sf_sky_bevy::{PointShadowBudget, SkyRenderOptions, UpscalingSetting};
 
 /// Default for `--sun-cascades` (perf A/B: `--env BEVYRROWIND_SUN_CASCADES=3:150`).
@@ -206,6 +208,10 @@ impl RenderSettings {
         }
         app.insert_resource(UpscalingSetting(self.upscaling));
         app.insert_resource(self.point_shadow_budget(POINT_SHADOWS_DEFAULT));
+        // Where each lamp hangs (a roof, the open), for the lamp shadows by day; idle unless the gate asks.
+        if !app.is_plugin_added::<LampPlacePlugin<Physics>>() {
+            app.add_plugins(LampPlacePlugin::<Physics>::default());
+        }
         app.insert_resource(bevy_pbr::ShadowMoverRefresh { per_frame: self.mover_shadows });
         // CW-3b: `shadow.lamp.face_cull` and its margin (tunables).
         app.insert_resource(bevy_pbr::PointShadowFaceCull::default());

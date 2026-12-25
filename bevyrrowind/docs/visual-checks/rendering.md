@@ -466,6 +466,18 @@ Status: **step 1 confirmed by owner 2026-10-19** (no flame/glow shadow blobs in 
 - Log: `upscaling: ... -> fsr quality`, `FSR: [w, h] to [w, h]`, no `FSR is off:`. Cost: console, camera still: `ab render.upscaler dlss,fsr`.
 - Reachable (headless): `mw_exterior_bevy` `level/upscale_lab_tests.rs`. Not proven: the look, and a real graphics card. Status: awaiting owner.
 
+### CLO-1: Cloth in the wind (2026-12-24)
+
+- **Open:** `bevyrrowind scene level-cloth-lab` (18:30, clear). Cameras: overview, flag, banner, tent wall, sail, lamp, corner. Panel (Insert): on / off,
+  camera, strength; near cloth on / off, its distance and flutter; send a ball, an arrow or a walker through the banner, a ball through the flag; wind speed 0-25 m/s, gustiness, direction, back to the level's own wind.
+- **Built:** kinds of cloth from `records/cloth/`, bent by the wind in the vertex shader; near ones swing and are pushed, by what is sent and by the
+  player's body (F11); all their numbers are guesses.
+- **Look:** does each look like cloth of its kind? Hangs it well in no wind, and lifts smoothly with more? Do sun and lamp shine through, and the shadows
+  move with it? Is the flag in the corner calm? Does walking up to a flag or banner show no seam? From camera banner: do ball, arrow and
+  walker push it as you would expect, none without a trace, no holes? (A strong gust can lift the banner over the walker: 2 of 28 times.)
+- **Reachable:** `level/cloth_tests.rs` (every cloth hangs, the shelter calms its flag, the panel binds, each thing sent meets its cloth and moves it, a body
+  with a capsule too). Log: "level: 6 cloths", no "does not hang".
+
 ### FX-1: Every particle effect on its stand (CHAIN-2b, 2026-12-22)
 - Kind: test scene. Run: `bevyrrowind scene level-particles` (19:00, clear, camera `front`; the scene turns `fx.enabled` on, it stays off
   in the game). Every file in `records/fx/` has a stand with its name and plays every 2.5 s; trails go round a circle, then end.
