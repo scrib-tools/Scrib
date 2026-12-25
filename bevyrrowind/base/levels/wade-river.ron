@@ -16,14 +16,14 @@
     ],
     spawns: [
         (name: "start", at: (4.0, 2.6, 9.0), yaw: 0.0),
-        (name: "slow", at: (-12.0, 1.4, 0.0), yaw: -90.0),
+        (name: "slow", at: (-12.0, 1.0, 0.0), yaw: -90.0),
         (name: "fast", at: (10.0, 1.0, 0.0), yaw: -90.0),
     ],
     actors: [(id: "fargoth", spawn: "slow"), (id: "elone", spawn: "fast")],
     land: (
         at: (0, 0), size: (70, 30), height: 2.5, cell: 0.5, material: Yellow,
         shapes: [
-            Course(bank: 0.35, points: [(at: (-30, 0), bed: 1.4, half: 6), (at: (-6, 0), bed: 1.35, half: 6), (at: (2, 0), bed: 1.2, half: 2.5), (at: (18, 0), bed: 0.85, half: 2.5), (at: (24, 0), bed: 0.0, half: 6)]),
+            Course(bank: 0.35, points: [(at: (-30, 0), bed: 1.0, half: 6), (at: (-6, 0), bed: 1.0, half: 6), (at: (2, 0), bed: 1.2, half: 2.5), (at: (18, 0), bed: 0.85, half: 2.5), (at: (24, 0), bed: 0.0, half: 6)]),
             Hollow(at: (28, 0), radius: 5, floor: -1.0, bank: 0.5),
         ],
         water: (cell: 0.5, springs: [(at: (-29, 0), radius: 4, discharge: 4.0)], drains: [(at: (30, 0), radius: 3, level: 0.6)]),
