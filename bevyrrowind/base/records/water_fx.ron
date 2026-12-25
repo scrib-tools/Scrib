@@ -17,13 +17,13 @@
     // while `fx.enabled` and `fx.wading.enabled` are on. Size: speed / `from_mps`, never over this `max_size`; the highest `from_mps` reached plays.
     wade: Some((
       reach_m: 25.0,
-      goes_in: [(from_mps: 1.0, effect: "wade_step")],
+      goes_in: [(from_mps: 1.2, effect: "splash_small")],
       // Once for every `every_m` of way, `up` as steep, by a foot no deeper than `to_depth_m`.
       pushes: (every_m: 0.35, to_depth_m: 0.9, up: 0.8, steps: [(from_mps: 1.2, effect: "wade_push")]),
-      comes_out: [(from_mps: 1.0, effect: "wade_step")],
+      comes_out: [(from_mps: 1.2, effect: "splash_small")],
       // Then it drips, ever slower.
       drips: Some((effect: "wade_drip", every_s: 0.12, for_s: 1.6)),
-      max_size: 3.0,
+      max_size: 2.5,
     )),
   )),
 ]

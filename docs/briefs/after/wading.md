@@ -5,16 +5,16 @@ legs where it is deeper, more at a run; a few drips back on the deck; nothing wh
 In the game: console `fx.wading.enabled true`, then walk into any water.
 
 ## How
-- Rule of one foot: `sf_fx/src/wade.rs`, by the foot's own speed. Numbers: `wade` in `base/records/water_fx.ron`; looks: `base/records/fx/wade_{step,push,drip}.ron`. All guesses. One more needs: a file.
+- Rule of one foot: `sf_fx/src/wade.rs`, by the foot's own speed. Numbers: `wade` in `base/records/water_fx.ron`; looks: `base/records/fx/wade_{push,drip}.ron`, and `splash_small` for a step. All guesses. One more needs: a file.
 - Engine: `sf_water_fx_bevy/src/wading.rs` (`WadingPlugin`; the host lists feet in `WadingFeet`), `sf_controller_bevy` `drawn_feet`.
 - Game: `mw_environment_bevy/src/wading.rs` lists the feet of who is within `reach_m` of the eye. Off, no water or no `wade`: nothing is looked at.
 - Wiki `particles.md` "Splashes"; check WA-48.
 
 ## Tested
-TESTED
+25th, green: `sf_fx` and `sf_water_fx_bevy` whole; in `mw_environment_bevy` the wading and falling-in tests and the corpses'; in `mw_exterior_bevy` the wading level, the effects gallery, the fire level; clippy of the five crates; the censuses; hakari. Not run: CI, `cargo deny`, the app, a window.
 
 ## Nobody has seen
-- Any of it on a screen; no milliseconds. Whether 16 + 14 drops a step are too many or too few.
+- Any of it on a screen; no milliseconds. Whether 26 drops for a step and 14 for a push are too many or too few.
 - Real creatures: their legs count if their graph names them as carrying (`support`); a rat's or a guar's were not looked at.
 - Somebody who stops far from the player goes to rest at once and no longer drips.
 
@@ -22,6 +22,8 @@ TESTED
 1. The owner's look, then `ab fx.wading.enabled false,true` with several people in the water.
 2. WH-2 to WH-4 of the old row (`bevyrrowind/docs/archive/ROADMAP-to-2026-12-21.md`:164); WH-4 (wet band) and spray at the shore touch the shore's files.
 3. The sample has no wading yet: it has water; its host would list its people's feet the same way.
+
+4. The gallery `level-particles` is full (64 emitters, one more file with a stand breaks its tests): give it pages or a budget of its own first.
 
 ## Lines to add
 - CHANGELOG: Feet that wade splash, push water ahead and drip (`fx.wading.enabled`, off; scene `level-wade`).

@@ -2,7 +2,7 @@
 // (`sf.fx.effect`; every word is explained in spark_burst.ron.) Every value is a Guess until the owner looked.
 [
   define(kind: "sf.fx.effect", id: "wade_drip", value: (
-    max_distance_m: 15.0,
+    max_distance_m: 25.0,
     emitters: [
       (
         spawn: Burst(3),
