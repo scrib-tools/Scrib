@@ -108,7 +108,7 @@ fn trade_of(w: &mut World, count: usize) -> Entity {
 }
 
 fn saves_of(w: &mut World, mode: SaveLoadMode, count: usize) -> Entity {
-    let root = saveload(w, false, mode);
+    let root = saveload(w, false, mode, false);
     let mut model = w.get::<SaveLoadScreen>(root).expect("the saves' screen").model.clone();
     let first = model.entries[0].clone();
     model.entries = (0..count).map(|i| SaveEntryView { id: format!("{i:06}-manual"), order: i as u64, ..first.clone() }).collect();

@@ -6,14 +6,14 @@ use bevy_ecs::prelude::*;
 use bevy_ui::prelude::*;
 use sf_ui_bevy::{RichReader, UiScreenRoot};
 
-use crate::widgets::{ScreenColors, part};
+use crate::widgets::{ScreenColors, part, text_px};
 
 // Shares of the screen's height: the journal's open book, a sheet.
 const BOOK_WIDTH: Val = Val::Vh(122.0); // tunables: const (layout)
 const SHEET_WIDTH: Val = Val::Vh(74.0); // tunables: const (layout)
 const MAX_WIDTH: Val = Val::Vw(96.0); // tunables: const (layout)
-/// The lower edge is the room of the line of keys.
-const EDGES: UiRect = UiRect { top: Val::Vh(4.0), bottom: Val::Px(64.0), ..UiRect::ZERO }; // tunables: const (layout)
+/// The lower edge is the room of the line of keys, which grows with the text.
+const EDGES: UiRect = UiRect { top: Val::Vh(4.0), bottom: text_px(64.0), ..UiRect::ZERO }; // tunables: const (layout)
 
 /// What a text is written on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

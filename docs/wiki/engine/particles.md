@@ -52,7 +52,7 @@ weight, tier, material); an id that is no effect is warned of at load and asks f
 `look` (`superfargoth/crates/sf_combat_bevy/src/swing_world.rs`) casts one ray a tick from the body's axis to the blade's tip while a hit row
 is open: the first static or terrain it meets is one `SwingMetWorld` per swing, unless the swing landed on a body. It only reads the fight.
 `bevyrrowind/crates/mw_player_bevy/src/surface_fx.rs` plays the surface's `sf.fx.surface` `hit` there, along the normal (`base/records/surface_fx.ron`;
-none: `default`'s, a faint puff) and the cues of its `sf.combat.surface_sound` (`blow_sounds.ron`), on whoever swung. The ray runs while
+none: `default`'s, a puff of dust) and the cues of its `sf.combat.surface_sound` (`blow_sounds.ron`), on whoever swung. The ray runs while
 either is on: `fx.enabled` and `fx.hits.enabled`, or `combat.sound.enabled`. Names and ids: `SurfaceNames` (`superfargoth/crates/sf_controller/src/probe.rs`), in the
 resource `Surfaces`; a level's object says `surface: "stone"`. A blow on a breakable (`BlowLanded`) plays the record of its material's name instead
 ([interaction.md](interaction.md) "What a blow looks and sounds like").

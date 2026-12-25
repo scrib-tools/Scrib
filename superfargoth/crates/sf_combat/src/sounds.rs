@@ -13,6 +13,7 @@ pub const ENABLED: Def<bool> = def!(bool "combat.sound.enabled" = true)
     .help("Blows are heard: swings, hits by what is struck and with what, guards, walls")
     .source(Source::Owner("2026-12-24: a player must know when a blow hit"))
     .net(Net::Presentation);
+// cost: none (one comparison of two times while a swing runs, on or off; what it adds is the sound itself)
 pub const SWING: Def<bool> = def!(bool "combat.sound.swing.enabled" = true)
     .help("A swing is heard before it lands or misses (a miss is the swing alone)")
     .source(Source::Owner("2026-12-24: a hit is to be told from a miss"))
