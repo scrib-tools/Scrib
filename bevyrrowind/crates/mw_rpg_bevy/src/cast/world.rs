@@ -21,7 +21,7 @@ use sf_physics_bevy::Physics;
 use sf_reactions_bevy::{Awake, ReactionSettings, ReactionSystems, Reacts, SfReactionsPlugin, Stimulus};
 use sf_stats_bevy::Stats;
 
-use super::bolts::{burst_radius, land, owner_of};
+use super::bolts::{land, land_fields, owner_of};
 
 /// What a body is to the reactions: a word between the code and the records.
 pub const BODY: &str = "body.living";
@@ -31,16 +31,16 @@ pub(super) fn add(app: &mut App) {
     if !app.world().contains_resource::<Awake>() {
         app.add_plugins(SfReactionsPlugin::<Physics>::default());
     }
-    app.configure_sets(FixedUpdate, ReactionSystems.after(land))
+    app.configure_sets(FixedUpdate, ReactionSystems.after(land).after(land_fields))
         .add_systems(FixedUpdate, bodies.before(ReactionSystems).run_if(|s: Res<ReactionSettings>| s.enabled));
 }
 
-/// What arrives where `d` strikes; `None`: its effects carry no tags.
-pub(super) fn strike(defs: &EffectTable, d: &Delivery, at: WorldPos) -> Option<Stimulus> {
+/// What arrives where `d` strikes, `radius` m wide; `None`: its effects carry no tags.
+pub(super) fn strike(defs: &EffectTable, d: &Delivery, at: WorldPos, radius: f32) -> Option<Stimulus> {
     let mut tags: Vec<Tag> = d.entries.iter().filter_map(|e| defs.get(&e.effect)).flat_map(|def| def.tags.iter().cloned()).collect();
     tags.sort_unstable();
     tags.dedup();
-    (!tags.is_empty()).then(|| Stimulus { tags, at, radius: burst_radius(d) })
+    (!tags.is_empty()).then(|| Stimulus { tags, at, radius })
 }
 
 /// Who may be a carrier: where it stands, and whose stats it has.

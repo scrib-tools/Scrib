@@ -12,6 +12,8 @@
 //! - **Bursts** (C8c, [`sf_combat::area`]): a launch with `burst_m` that ends on a character or the world names everyone else
 //!   its end reaches in [`ProjectileEnded::reached`], from the very targets of that tick (so the dead, the skipped and the
 //!   dodging are spared), whoever launched it included. What reaches whom is the launcher's: it has the distances.
+//! - **Fields** ([`sf_combat::field`]): a [`StrikeField`] strikes a whole shape on the tick it is read, against the same bodies and
+//!   the same world; [`FieldStruck`] answers each once, also one that was cleared.
 //! - **Tokens**: whoever launches takes its token from [`ProjectileTokens`], one count for all of them, so each finds its own
 //!   flights in its own store by the token alone.
 //! - **In a body** ([`crate::lodge`]): what a body took stays in it, if the spec says so.
@@ -22,9 +24,12 @@ use std::marker::PhantomData;
 
 use bevy_app::{App, FixedUpdate, Plugin};
 use bevy_ecs::prelude::*;
+use bevy_ecs::message::MessageCursor;
+use bevy_ecs::schedule::common_conditions::on_message;
 use sf_action::{CharacterId, HitMask, TICK_HZ};
 use sf_action_bevy::{ActionBody, ActionCharacter};
 use sf_combat::area::{self, Reach};
+use sf_combat::field::{self, Looks, Strike, Struck as InField};
 use sf_combat::lead::{ALLY_CLEAR_M, LOS_EVERY_TICKS};
 use sf_combat::projectile::{End, Ended, Launch, MAX_LIVE, ProjectileId, ProjectileSet, Target, WorldHit};
 use sf_combat::HurtShape;
@@ -70,6 +75,28 @@ pub struct ProjectileEnded {
     /// Who else its burst reaches, by id; never `hit` (module docs, "Bursts").
     pub reached: Vec<Reached>,
 }
+
+/// Strikes everyone in a shape on this tick; its token comes from [`ProjectileTokens`].
+#[derive(Message, Clone, Copy, Debug, PartialEq)]
+pub struct StrikeField {
+    pub token: u64,
+    pub strike: Strike,
+}
+
+/// What a [`StrikeField`] came to.
+#[derive(Message, Clone, Debug, PartialEq)]
+pub struct FieldStruck {
+    pub token: u64,
+    pub strike: Strike,
+    /// Where it went; `None`: cleared before it struck.
+    pub went: Option<InField>,
+    /// Who was in it, by id; `distance`: by how much the plain shape had to grow for them, m.
+    pub reached: Vec<Reached>,
+}
+
+/// The strikes of this tick, between [`CombatSystems::Launch`] and [`CombatSystems::Delivery`].
+#[derive(Resource, Clone, Debug, Default)]
+pub(crate) struct FieldsDue(pub(crate) Vec<StrikeField>);
 
 /// A shot struck this body, which does not fight: the game makes it a fighter ([`Combatant`]) and takes the mark off, so that the hit,
 /// which waits a moment, can land. Whoever lands the shot takes it off if that does not happen.
@@ -151,6 +178,7 @@ impl<G: GroundProbe + Resource> Plugin for SfProjectilePlugin<G> {
     fn build(&self, app: &mut App) {
         app.init_resource::<Projectiles>()
             .init_resource::<ProjectileTokens>()
+            .init_resource::<FieldsDue>()
             .init_resource::<ProjectileSettings>()
             .init_resource::<ProjectileTargets>()
             .init_resource::<ShotLineSettings>()
@@ -158,9 +186,12 @@ impl<G: GroundProbe + Resource> Plugin for SfProjectilePlugin<G> {
             .add_message::<ClearProjectiles>()
             .add_message::<ProjectileSpawned>()
             .add_message::<ProjectileEnded>()
+            .add_message::<StrikeField>()
+            .add_message::<FieldStruck>()
             .configure_sets(FixedUpdate, (CombatSystems::Step, CombatSystems::Launch, CombatSystems::Targets, CombatSystems::Delivery, CombatSystems::Apply).chain())
             .configure_sets(FixedUpdate, CombatSystems::Targets.run_if(in_flight.or_else(shot_line::due)))
             .add_systems(FixedUpdate, launch.in_set(CombatSystems::Launch).run_if(launches_awake))
+            .add_systems(FixedUpdate, take_fields.in_set(CombatSystems::Launch).run_if(on_message::<StrikeField>))
             .add_systems(FixedUpdate, step::<G>.in_set(CombatSystems::Delivery).run_if(in_flight))
             .add_systems(
                 FixedUpdate,
@@ -181,8 +212,18 @@ impl<G: GroundProbe + Resource> Plugin for SfProjectilePlugin<G> {
 }
 
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn in_flight(projectiles: Res<Projectiles>) -> bool {
-    !projectiles.0.is_empty()
+fn in_flight(projectiles: Res<Projectiles>, fields: Res<FieldsDue>) -> bool {
+    !(projectiles.0.is_empty() && fields.0.is_empty())
+}
+
+/// The tick's strikes; a clear on the same tick ends them unstruck (the place they were sent in is gone).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn take_fields(mut asked: MessageReader<StrikeField>, clears: Res<Messages<ClearProjectiles>>, mut seen: Local<MessageCursor<ClearProjectiles>>, mut due: ResMut<FieldsDue>, mut out: MessageWriter<FieldStruck>) {
+    if seen.read(&clears).count() > 0 {
+        out.write_batch(asked.read().map(|f| FieldStruck { token: f.token, strike: f.strike, went: None, reached: Vec::new() }));
+    } else {
+        due.0.extend(asked.read().copied());
+    }
 }
 
 /// Where a body whose feet are at `feet` stood a tick ago, from its tick poses (the drawn root's, so only their difference
@@ -230,11 +271,11 @@ pub(crate) fn step<G: GroundProbe + Resource>(
     ground: Option<Res<G>>,
     settings: Res<ProjectileSettings>,
     data: Option<Res<CombatData>>,
-    mut projectiles: ResMut<Projectiles>,
+    (mut projectiles, mut fields): (ResMut<Projectiles>, ResMut<FieldsDue>),
     mut flights: ResMut<Struck>,
     mut others: ResMut<ProjectileTargets>,
     bodies: Query<(Entity, &ActionCharacter, &ActionBody, Option<&Combatant>)>,
-    mut ended: MessageWriter<ProjectileEnded>,
+    (mut ended, mut struck_fields): (MessageWriter<ProjectileEnded>, MessageWriter<FieldStruck>),
 ) {
     let ProjectileTargets { extra, skip } = std::mem::take(&mut *others);
     let mut who: Vec<Entity> = Vec::new();
@@ -267,6 +308,13 @@ pub(crate) fn step<G: GroundProbe + Resource>(
     let dt = 1.0 / TICK_HZ as f32;
     let probe = ground.as_deref();
     let world = |from: WorldPos, dir, len, radius| probe?.probe_one(ProbeQuery::sphere(from, dir, len, radius)).map(world_hit);
+    let named = |reached: &[Reach]| -> Vec<Reached> { reached.iter().map(|r| Reached { entity: who[r.index], id: targets[r.index].id, distance: r.distance }).collect() };
+    let looks = Looks { max: settings.area_max_candidates as usize, los: settings.area_los, lift_m: settings.area_los_lift_m };
+    let ray = |from: WorldPos, dir, len| probe?.probe_one(ProbeQuery::ray(from, dir, len)).map(|h| (h.distance, h.normal));
+    struck_fields.write_batch(std::mem::take(&mut fields.0).into_iter().map(|StrikeField { token, strike }| {
+        let went = field::strike(&strike, &targets, looks, ray);
+        FieldStruck { token, strike, reached: named(&went.reached), went: Some(went) }
+    }));
     let mut out = Vec::new();
     projectiles.0.step(dt, &targets, world, &mut out);
     ended.write_batch(out.into_iter().map(|ended| {
@@ -276,8 +324,7 @@ pub(crate) fn step<G: GroundProbe + Resource>(
         };
         let hit = struck.and_then(|id| targets.iter().position(|t| t.id == id)).map(|i| who[i]);
         flights.keep(&ended, hit, settings.max_live as usize);
-        let reached = burst(&ended, struck, &targets, &settings, probe).into_iter();
-        ProjectileEnded { ended, hit, reached: reached.map(|r| Reached { entity: who[r.index], id: targets[r.index].id, distance: r.distance }).collect() }
+        ProjectileEnded { ended, hit, reached: named(&burst(&ended, struck, &targets, &settings, probe)) }
     }));
 }
 

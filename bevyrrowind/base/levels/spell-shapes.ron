@@ -1,0 +1,35 @@
+// Synthetic test level (docs/specs/test-levels.md): spells that strike a whole shape at once (superfargoth magic.md "Travel shapes";
+// visual check CB-SHAPES). Meters, y up, x east, z south; spawn yaw in degrees, 0 faces -z. The player stands in the middle (spawn
+// `start`); three people ahead (one in line behind the first), one to the right, one behind, one behind a wall on the left.
+// Open with `bevyrrowind scene level-spell-shapes`.
+(
+    name: "spell-shapes",
+    description: "30 m floor; the player knows four spells of one shape each, six people stand round them, one behind a wall",
+    weather: Some("clear"),
+    player_known: ["ember_ring", "ember_breath", "ember_ray", "ember_fall"],
+    cameras: [
+        (name: "middle", eye: (0.0, 1.6, 0.0), target: (0.0, 1.4, -5.0)),
+        (name: "side", eye: (9.0, 3.0, 2.0), target: (0.0, 1.0, -2.0)),
+    ],
+    spawns: [
+        (name: "start", at: (0.0, 0.0, 0.0)),
+        (name: "ahead", at: (0.0, 0.0, -3.5), yaw: 180.0),
+        (name: "farther", at: (0.0, 0.0, -9.0), yaw: 180.0),
+        (name: "beside", at: (1.6, 0.0, -3.6), yaw: 180.0),
+        (name: "right", at: (3.0, 0.0, 0.0), yaw: 270.0),
+        (name: "behind", at: (0.0, 0.0, 3.0), yaw: 0.0),
+        (name: "shielded", at: (-3.0, 0.0, 0.0), yaw: 90.0),
+    ],
+    objects: [
+        (name: "floor", shape: Ground(size: (30.0, 30.0))),
+        (name: "wall", at: (-1.8, 0.0, 0.0), shape: Box(size: (0.3, 3.0, 3.0))),
+    ],
+    actors: [
+        (id: "vodunius nuccius", spawn: "ahead", temperament: "freeze"),
+        (id: "vodunius nuccius", spawn: "farther", temperament: "freeze"),
+        (id: "vodunius nuccius", spawn: "beside", temperament: "freeze"),
+        (id: "vodunius nuccius", spawn: "right", temperament: "freeze"),
+        (id: "vodunius nuccius", spawn: "behind", temperament: "freeze"),
+        (id: "vodunius nuccius", spawn: "shielded", temperament: "freeze"),
+    ],
+)

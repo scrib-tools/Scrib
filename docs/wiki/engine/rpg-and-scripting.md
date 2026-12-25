@@ -154,6 +154,7 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
 - **The world reacts** (off: `magic.world.enabled`; the records: `bevyrrowind/base/records/world_reacts.ron`, scene `level-world-reacts`; `sf_effects/src/world.rs`, `sf_reactions_bevy/src/lib.rs`; magic.md "The world reacts"): records
   say which lasting states (`sf.effects.state`) things, ground patches and bodies carry and what meets what (`sf.effects.reaction`). A `Stimulus`
   meets every `Reacts` near it; only carriers whose states end, give off or pulse are ticked; slippery patches set `MoverParams::grip`, slowing states `MoverParams::pace`. Who is in the world's water (`Bathed`, from the swim rule) is met by `place.water`.
+  Shapes that strike at once (`Shape::{Around, Cone, Beam, AtPoint}`, `sf_effects/src/data.rs`): the cast writes `StrikeField`, `sf_combat/src/field.rs` says who is in it, `land_fields` in `mw_rpg_bevy/src/cast/bolts.rs` lands it.
   The game (`mw_rpg_bevy/src/cast/world.rs`): a bolt that strikes tells its effects' tags, everyone alive with stats is `body.living`; `read_words` reads the rules;
   level objects by their `tags` and the rain: `mw_exterior_bevy/src/reacts.rs`.
 - **The effect tick** (`sf_effects_bevy/src/lib.rs` `tick_sets`) goes over the characters listed in `TimedEffects` only, and not at all while
