@@ -102,7 +102,7 @@ pub use keybinds::{UiRebindEvent, UiRebinder, ui_input_open};
 pub use nav::{NavRepeat, UiDefaultFocus, UiFocusable, UiNavEvent, UiOwnsFocus, held_direction};
 pub use notify::{
     MESSAGE_BOX_Z, MessageBoxAnswer, MessageBoxButton, MessageBoxConfig, MessageBoxView,
-    MessageBoxes, NotifyColors, HUD_EDGE_PERCENT, ScreenOverPlay, SubtitleStack, SubtitleView, Subtitles, TOAST_Z, ToastStack, ToastView, Toasts, UnderToasts,
+    ClearOfToasts, MessageBoxes, NotifyColors, HUD_EDGE_PERCENT, ScreenOverPlay, SubtitleStack, SubtitleView, Subtitles, TOAST_Z, ToastStack, ToastView, Toasts, UnderToasts,
 };
 pub use display::DisplaySettingsPlugin;
 pub use page::{Page, PageAim, PagePoint, PagePointer, PageSettings, PageSurface, PageSystems, Pages, UiPagePlugin};
@@ -444,6 +444,15 @@ impl Plugin for UiTextPlugin {
                 )
                     .chain()
                     .in_set(UiTextSystems::Draw),
+            )
+            .add_systems(
+                Last,
+                (
+                    notify::fade_lines::<Toasts>.run_if(notify::lines_drawn::<Toasts>),
+                    notify::fade_lines::<Subtitles>.run_if(notify::lines_drawn::<Subtitles>),
+                )
+                    .chain()
+                    .before(hud_layout::HudFadeSystems),
             );
     }
 }
