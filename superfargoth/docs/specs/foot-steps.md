@@ -1,0 +1,48 @@
+# Foot steps: a body that stops, starts or shifts steps, it never slides
+
+Status: spec 2026-12-25 (lane `moves`). Part of [locomotion.md](locomotion.md) "Turns, starts, stops and pivots". Switch
+`anim.steps.on`, off in the game until the owner's look and cost.
+
+## The fault
+A mover stops within 12 cm (player) to 60 cm (a walker), in the middle of any stride. The stand has the feet side by side, so both feet
+go from the stride to the stance in the 0.15 s of the gait join, on the ground: the slide. A start is the same the other way round: the
+walk begins at the clip's first frame, wherever the feet are.
+
+## What the player gets
+1. **Settle steps** (every body, no clip): when a standing state takes over, a foot near its new place stays where it is; one further off
+   is lifted and set there, one foot at a time. A foot already in the air goes first, else the one with the longer way. The same when
+   a small turn or a push leaves a standing foot too far behind.
+2. **Start on the right foot**: the walk is entered at the point of its cycle whose feet are nearest to where they stand now.
+3. **Clips where the way is long enough**: walk start, stop left / right and half-turn, for path walkers, by the clip's own distance
+   (`DistanceMatchSpec` and `stop.rs` exist). The states are rows of the graph file. A body without the clip has 1 and 2.
+
+## Industry comparison
+Code opened on 2026-12-25; talks and Epic's pages were blocked in that session (not cited).
+| Who | What it does |
+|---|---|
+| [ALS-Refactored](https://github.com/Sixze/ALS-Refactored/blob/25201895ab2e/Source/ALS/Private/AlsAnimationInstance.cpp) `RefreshDynamicTransitions` | Standing: a locked foot over 8 cm from its target plays a one-foot step clip (rate 1.5, blend 0.2 s: `AlsDynamicTransitionsSettings.h`); both over: the one further off first |
+| [Overgrowth](https://github.com/WolfireGames/overgrowth/blob/245fe4828631/Data/Scripts/aschar.as) `HandleFootStance` | No clip: past 10 cm a foot travels to its target, led by the velocity, `max(2, 1.5 v + 1)` steps a second, lifted at most 0.1; the other goes when it has landed |
+| [Motion-Matching](https://github.com/orangeduck/Motion-Matching/blob/57b7250e0d34/controller.cpp) (Holden) `contact_update` | A locked foot 0.2 m from the animated one lets go and glides back by inertialization: what we do today |
+| [OpenMW](https://github.com/OpenMW/openmw/blob/6b464b5f3620/apps/openmw/mwmechanics/character.cpp) | Scales the walk's playback by speed over the clip's speed; we have that (`SpeedMatch`) |
+
+Ours is Overgrowth's rule (it needs no clip, so every rig and mod has it) with the threshold and the order of ALS.
+
+## Reuse check
+Bevy has no foot placement. Nothing to link: ALS is Unreal C++, Overgrowth a script of its engine. The rule is small and belongs to the one owner of
+the feet, `FootPlacement` (`sf_anim_graph/src/procedural.rs`), beside its locks. Ideas only, no code taken over. In the engine already: locks, `hold`, probes,
+distance-matched players, `stop.rs`; the clips of 3 are the owner's kept takes (ANIM-21).
+
+## Owner
+Page with the options: `docs/reviews/sheet-foot-steps-2026-12-25.html`. Not answered yet: only what every option needs is built (1 and 2). Earlier words: 2026-11-12, starts,
+stops and pivots wanted; 2026-12-08, the turn clips: "it's good but they have this little 'jolt' at the end".
+
+## Design of 1
+- Per leg: *wait* (stays at its spot in the world), *swing* (spot to target over `anim.steps.time_s`, eased, on an arc), *rest* (stays, until the blend is over and it becomes a common lock).
+- Begins when a state switch lands in a stance (every leg's contact curve on, no gait or montage of its own footwork) and in a stance when a lock lets go.
+- The target is the foot of the new state before the blend, led by what is left of the braking (`v² / 2a`, at most `v` times the step's rest).
+- A waiting foot goes at once when its leg would be stretched past its reach. A gait, a jump, physics or a teleport ends it all into the common release.
+- Tunables `anim.steps.*`: `on`, `min_m` (under it the foot just stays), `time_s`, `height` (share of the way), `height_max_m`.
+- Presentation only: nothing reaches the tick state.
+
+## Tests
+Made-up biped: a stop out of a stride; no foot on the ground moves, one foot in the air at a time, both end in the stance; off: as before, bit for bit.
