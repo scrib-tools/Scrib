@@ -236,6 +236,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_controller::mover", sf_controller::MOVER_TUNABLES),
     ("sf_sky::night", sf_sky_bevy::sf_sky::MOON_GLOW_TUNABLES),
     ("sf_map_bake", mw_rpg_bevy::map_ui::MAP_BAKE_TUNABLES),
+    ("sf_human::settings", sf_human::settings::TUNABLES),
 ];
 
 /// Every tunable of this game: the [`CATALOG`] lists, then the live A/B switches' (`live_switches::LIVE`, built per

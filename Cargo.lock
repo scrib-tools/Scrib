@@ -5607,6 +5607,7 @@ dependencies = [
  "sf_groundcover",
  "sf_groundcover_bevy",
  "sf_heat",
+ "sf_human",
  "sf_interaction_bevy",
  "sf_lamp_place_bevy",
  "sf_lod_bevy",
