@@ -1,6 +1,8 @@
 //! Conditions: criteria with all, any and not (condition.rs).
 
-use super::{Condition, FactTable, FactValue, NoResolver, RuleError};
+use sf_records::RecordId;
+
+use super::{Condition, FactPath, FactTable, FactValue, NoResolver, Outside, RuleError, Sym, sym};
 
 fn holds(text: &str, facts: &[(&str, FactValue)]) -> bool {
     let mut table = FactTable::default();
@@ -52,4 +54,17 @@ fn malformed_texts_are_refused() {
     assert!(Condition::check("someone.mood > 1").is_ok());
     let err = Condition::parse("someone.mood > 1", &mut FactTable::default(), &NoResolver).unwrap_err();
     assert!(matches!(err, RuleError::Key(_)), "{err:?}");
+}
+
+/// The world outside answers its own three facts and leaves the others to the host.
+#[test]
+fn the_world_outside_answers_weather_rain_and_night() {
+    let path = |head: Sym, arg: Option<&str>| FactPath { head, arg: arg.map(RecordId::new), tail: None };
+    let now = Outside { weather: Some(RecordId::new("zq/squall")), raining: true, night: false };
+    assert_eq!(now.fact(&path(sym::WEATHER, None)), Some(FactValue::Id(RecordId::new("zq/squall"))));
+    assert_eq!(now.fact(&path(sym::RAINING, None)), Some(FactValue::Int(1)));
+    assert_eq!(now.fact(&path(sym::NIGHT, None)), Some(FactValue::Int(0)));
+    assert_eq!(now.fact(&path(sym::HOUR, None)), None);
+    assert_eq!(now.fact(&path(sym::WEATHER, Some("elsewhere"))), None);
+    assert_eq!(Outside::default().fact(&path(sym::WEATHER, None)), Some(FactValue::Missing), "a game without weather");
 }

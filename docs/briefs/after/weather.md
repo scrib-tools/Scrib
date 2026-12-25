@@ -7,6 +7,12 @@ The cost check (`feature-cost-census --check`) is red there for `water.join.look
 waits for one that drifts by. Look for: it is seen coming, passes, goes, and the ground is wet where it went. Switches: `weather.moving` (the weather travels),
 `weather.map.enabled` (the map, lower left). Both off in the game.
 
+**New at 16:00: what people say follows the weather.** Morrowind's own lines that ask for the weather always read "Clear" until now; they read the real one, with a
+storm that drifts over the player while `weather.moving` is on. **This one is on in the game** (a repair, no switch). Rule files can ask `world.weather is mw_weather/rain`,
+`world.raining`, `world.night`. To try on the laptop: `--weather rain` or `ashstorm` in a town and greet people. Nobody has: which lines ask for it was not counted here (no install).
+Green on the 25th, 17:15: all of `mw_rpg_bevy`, `mw_rpg`, `mw_weather`, the weather and free-time tests of `mw_exterior_bevy`, clippy of the six touched crates with all targets.
+MERGED with it: `after-weather`; nothing of lane climb is left outside. CHANGELOG line: "People's lines that depend on the weather follow the real weather."
+
 **New in the afternoon: the weather follows the land** (owner's question; decided by the agents, owner to confirm). Same scene: rain falls on the west side of the
 new ridge in the east and little behind it; fog keeps low. Slider "What the ridge does to them" (`weather.patches.land`, 0 = nothing). In the game the heights come
 from the baked terrain; off with `weather.moving`. Numbers: `ground:` and `land:` in `bevyrrowind/base/weather/moving.ron`. How: `patches.md` "The land".
@@ -57,8 +63,7 @@ for four hours" (a parked patch, `WeatherState::park`), and a called strike take
 **Next:**
 0. A world's own wind: `climate.wind_toward_deg` of its recipe should steer the main weather's `drift_deg` (both blow about east today).
 1. The laptop starts `level-weather-lab` once and reads the log (visual-checks WE-27).
-2. **What people say follows the weather**: a fact `world.weather` for rule files. The key is known (`sf_rpg/src/rules/facts.rs`), nobody answers it (looked at on the
-   25th, nothing built). It has to be the weather over the player, patches included (`WorldWeatherMap::under_patches`), not the region's own.
+2. `world.hour` and `world.day` in rule files have no answer yet (`Outside`, `sf_rpg/src/rules/facts.rs`, is the place). `GetCurrentWeather` in the game's scripts neither.
 3. `live_weather` (status, `mw_environment_bevy/src/weather.rs`) reports the region's own draw, not a patch over the camera; its caller sits in `live_ab.rs`,
    which `after-dev-panel` moves: after that. `mw_weather::script::current_weather` the same; nothing in the game calls it yet.
 4. CI, `cargo deny` and `cargo hakari` never ran here; `sf_weather_bevy` now names `bevy_log`: run `cargo hakari generate --diff` once.

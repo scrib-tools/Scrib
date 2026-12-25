@@ -1,0 +1,18 @@
+<!DOCTYPE html><html lang="en"><meta charset="utf-8"><title>When people brush past each other</title>
+<style>body{font:17px/1.5 system-ui;max-width:46em;margin:2em auto;padding:0 1em;color:#222;background:#fbfaf7}section{border:1px solid #ccc;border-radius:8px;padding:.2em 1em;margin:1em 0}.pick{border:2px solid #2a6}canvas{width:100%;background:#eee;border-radius:6px}button{font:inherit;margin:.3em}</style>
+<h1>When people brush past each other</h1>
+<p>Today people walk round each other where there is room. Where there is none, you stop dead at a person as at a post, and townspeople notice nothing. New: a touch moves the shoulder, a harder one costs a step, and running into someone can put them on the ground.</p>
+<p>Try it (a sketch, not the game): one walks into one who stands.<br><span id="b"></span></p><canvas id="c" width="800" height="200"></canvas>
+<section class="pick"><h2>A. Natural (recommended)</h2><p>Walking into someone moves their shoulder and costs them a small step. Running makes them stumble, a sprint can knock them down. Risk: a careless sprint through a market leaves people on the ground.</p></section>
+<section><h2>B. Gentle</h2><p>Only shoulders move, and at a sprint a step. Nobody ever falls from a touch. Risk: running into people means little.</p></section>
+<section><h2>C. Careful people</h2><p>As A, and people also turn a shoulder to slip past in narrow lanes, so they touch less. The most alive. Risk: more work, and the turned walk needs a look of its own. Not built.</p></section>
+<h2>How others do it</h2><ul>
+<li>Overgrowth: two characters that touch are both pushed apart, the push fades, and an enemy who was touched knows somebody is beside them. <a href="https://github.com/WolfireGames/overgrowth/blob/main/Data/Scripts/aschar.as">The makers' code</a></li>
+<li>OpenMW: those who stand make way for those who walk, sideways and never backward, so that you can't push somebody across the town. <a href="https://github.com/OpenMW/openmw/blob/master/apps/openmw/mwmechanics/actors.cpp">Its code</a></li>
+<li>JuPedSim, used to study real crowds: only bodies that touch push each other, and they also rub along. <a href="https://github.com/PedestrianDynamics/jupedsim">Its code</a></li></ul>
+<p>Pages on Assassin's Creed and Hitman were blocked and could not be opened.</p>
+<h2>Questions</h2><ol><li>A, B or C?</li><li>Should you be pushed too when someone runs into you?</li><li>May running people over count as an offence, or only earn an angry word?</li></ol>
+<script>const G={A:.7,B:.25},x=c.getContext("2d");let t;
+for(const o in G)for(const[n,v]of[["walk",1.4],["run",4],["sprint",6.5]]){const e=document.createElement("button");e.textContent=o+": "+n;e.onclick=()=>go(G[o],v);b.append(e)}
+function man(X,h,k){x.strokeStyle=k;x.lineWidth=16;x.lineCap="round";x.beginPath();x.moveTo(X,185);x.lineTo(X+Math.sin(h)*110,185-Math.cos(h)*110);x.stroke()}
+function go(g,v){cancelAnimationFrame(t);let a=60,s=430,J=g*v*37.5,p=0,l=0,f=J>135,hit=0;(function r(){if(!hit){a+=v*3;if(a>s-34)hit=1}else{l+=((f?1.5:Math.min(.45,J/200))*(f||p<20?1:0)-l)*.12;p++;if(J>28&&!f&&p<40)s+=J/60;}x.clearRect(0,0,800,200);man(a,0,"#a63");man(s,l,"#357");x.fillText(!hit?"":f?"falls":J>28?"takes a step":"shoulder gives way",20,20);t=requestAnimationFrame(r)})()}</script></html>
