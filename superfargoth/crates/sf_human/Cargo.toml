@@ -1,0 +1,24 @@
+[package]
+name = "sf_human"
+description = "Bevy-free parametric human: one mesh with body, head and hands, shapes with names that add up, joints that follow them (parametric-human.md)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# Bevy-free core (build-perf.md rule 1): in hakari's final-excludes.
+[lib]
+doctest = false
+
+[dependencies]
+glam.workspace = true
+postcard.workspace = true
+serde.workspace = true
+# `ShapeWeights`: shapes by name, as a character's recipe stores them.
+sf_character.workspace = true
+# `SkinVertex`, and the model an evaluated person becomes.
+sf_model.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

@@ -519,3 +519,14 @@ Status: **step 1 confirmed by owner 2026-10-19** (no flame/glow shadow blobs in 
 - Questions: (1) With the switch on, do metal and water show the clouds overhead? (2) Do they stay calm, no flicker, no visible edges? (3) Is the
   ground about as bright as such a sky should make it?
 - Log: no shader error. Cost: `ab sky.clouds.env.enabled false,true`, camera still (GPU spans `clouds_env`, `clouds_env_apply`). Status: awaiting owner.
+
+## Wild animals (superfargoth `sf_wildlife`)
+
+### WILD-1: Animals that live by themselves (world-life, 2026-12-25)
+- Kind: test scene. Run: `bevyrrowind scene level-wildlife` (10:00, clear; the player stands south of a pond; the scene turns `wildlife.enabled`
+  on, it stays off in the game). Seven large brown animals, six small light ones, a dark hunter: plain blocks with swinging legs.
+- Do: wait two or three minutes, then walk up to a herd. Insert: what they do now, on / off, how long they stand and drink.
+- Questions: (1) Do they wander, stand and drink like animals? (2) Do they run at the right distance, and calm down? (3) Is the hunt to be
+  seen? (4) Does one slide, jump, or walk into the water or a rock?
+- Log: `level: 3 herds of wild animals`, no `level:` error. Known: they pass through each other; the hunter never bites.
+- Reachable (headless): `mw_exterior_bevy` `level/wildlife_tests.rs`. Not proven: the look, a real card, the cost. Status: awaiting owner.
