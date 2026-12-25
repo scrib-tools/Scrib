@@ -48,12 +48,16 @@ cover, fog, precipitation and wind, so changes glide. Volumetric clouds, fog and
   frames (`sf_sky_bevy/src/env_refresh.rs:24`), so it costs ~0.09 ms a frame. Bevy timings appear only on frames a pass
   runs: the perf report shows `GPU ms/run` and `runs/frame` and sums the per-frame share (`sf_diag` `PassTiming`).
   A run still lands on one frame (a ~0.7 ms spike every 8th); spreading it over frames (UE-style) is not done.
+- **Clouds in the env map** (off, `sky.clouds.env.enabled`): `superfargoth/crates/sf_atmos_bevy/src/env_clouds.rs` marches one cube face a frame into a kept
+  layer and blends it over the sky's cube before each filtering; spec sky-lighting.md "Clouds in the environment map".
 - **Night sky.** Stars, textured moons and sun glare are drawn after the water and before the cloud composite (`night.rs`); the moon
   light is separate from the drawn disks. Morrowind's moons follow OpenMW's path model (`mw_weather/src/moons.rs`) under
   `MoonHorizon::Rise` (default since 2026-11-17): opaque and textured from the horizon, dimmed by the atmosphere's
   transmittance; `OpenMwFade` (hidden below 30-40°) is the classic rule. Each moon also draws its own small glow under
   its disk (`sf_sky::Moon::glow`, NS-3c), hued by its texture's average colour on the GPU and scaled by its own light at
   its phase and the transmittance; the single moonlight (and its white atmosphere halo) is unchanged. Raster or Solari path switch: `path.rs`; DLSS/TAA: `upscale.rs`.
+- **Sun glare over silhouettes** (off, `sky.sun_glare.enabled`): after the upscaler a one-pixel measurement of how much of the disk is seen, then
+  light added over what stands before the sun (`superfargoth/crates/sf_sky_bevy/src/sun_glare.rs`; spec sky-lighting.md "Glare over silhouettes").
 - **Clouds and fog.** `CloudsPlugin` (`sf_atmos_bevy/src/lib.rs:229`): a half-res raymarch lit through the atmosphere
   LUTs, temporal resolve, depth-aware composite after the water (Bevy's transmissive pass) and `render_sky`, before
   transparents; the trace and composite read a depth that holds the water, so weather covers sea like land (W-ORDER,

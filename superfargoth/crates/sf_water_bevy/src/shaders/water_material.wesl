@@ -20,7 +20,7 @@
 // aerial perspective, clouds and fog run after the water by its depth (W-ORDER, render-order.md).
 // Optics shading follows bevy-aqua's structure (MIT OR Apache-2.0).
 
-import super::water_common::{SurfInput, WATER_IOR, WaterParams, caustics_at, caustics_fade, caustics_view_fade, clipmap_xz, covered_by_finer, cascade_phase, cascade_uv, cascade_scale, local_swell_at, map_depth_smooth, map_owner, map_sample, medium_at_infinity, mirror_share, reacts_level, reacts_lift, ring_spacing, shore_at, shore_foam_weight, shore_normal_scales, shore_scales, shore_slope, shore_waves, surf_birth, snell, surf_foam, surface_at, sw_cells, swash_edge, sw_hash, sw_noise};
+import super::water_common::{SurfInput, WATER_IOR, WaterParams, outer_surf, caustics_at, caustics_fade, caustics_view_fade, clipmap_xz, covered_by_finer, cascade_phase, cascade_uv, cascade_scale, local_swell_at, map_depth_smooth, map_owner, map_sample, medium_at_infinity, mirror_share, reacts_level, reacts_lift, ring_spacing, shore_at, shore_foam_weight, shore_normal_scales, shore_scales, shore_slope, shore_waves, surf_birth, snell, surf_foam, surface_at, sw_cells, swash_edge, sw_hash, sw_noise};
 import sf_render_order_bevy::rain_rings::rain_ripples;
 import bevy_pbr::render::mesh_view_bindings::{lights, view};
 @if(LIGHT_TEXTURES) import bevy_pbr::render::mesh_view_bindings::{clustered_decals, clustered_decal_textures, clustered_decal_sampler};
@@ -28,7 +28,7 @@ import bevy_pbr::render::mesh_view_types::DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLE
 import bevy_pbr::render::shadows::fetch_directional_shadow;
 import bevy_pbr::render::mesh_view_bindings::globals;
 import bevy_pbr::render::utils::interleaved_gradient_noise;
-import package::shaders::water_foam::{carry_mix, foam_look, re_foam_amount, re_foam_cover, re_foam_detail, re_foam_thickness, re_roll_slope, re_whitewater_cover, tier_weight};
+import package::shaders::water_foam::{carry_mix, foam_look, foam_past_window, re_foam_amount, re_foam_cover, re_foam_detail, re_foam_thickness, re_roll_slope, re_whitewater_cover, tier_weight};
 import super::water_foam_swash::{FoamInput, FoamLight, foam_input_load, foam_shade, foam_surface};
 import super::water_shore::sample_smooth;
 import super::water_thin_film::{film_cover, film_shows, film_thin};
@@ -471,8 +471,7 @@ fn swash_foam_look(xz: vec2<f32>, dx: vec2<f32>, dy: vec2<f32>, depth: f32, norm
     let ez = vec2<f32>(axes.z, axes.w);
     let d = xz - frame.xy;
     let local = vec2<f32>(dot(d, ex), dot(d, ez));
-    let spread = 0.5 * frame.z - max(abs(local.x), abs(local.y));
-    let k = smoothstep(0.1, 3.0, spread) * fade;
+    let k = window_weight(xz);
     if k <= 0.0 {
         return vec4<f32>(0.0);
     }
@@ -1062,6 +1061,8 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     let map_foam = saturate(ms.foam * ms.weight);
     var foam = max(saturate(whitecap * look.whitecaps), map_foam);
     var foam_rgb = vec3(0.8);
+    // The outer surf: waves of the local swell that break before the square (inside it the solver makes the foam).
+    foam = max(foam, outer_surf(water, in.lagrangian) * saturate(look.shore_foam * sea_look) * (1.0 - sim.z));
     // FO-1 (`water.foam_look`): the sources below give a smooth amount, one function draws it.
     let textured = water.foam_look.x > 0.5;
     var foam_fresh = foam;
@@ -1179,8 +1180,13 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
     let re_roll = re_roll_slope(dpdx(re_thick), dpdy(re_thick), foam_dx, foam_dy);
     var swash_foam = vec4<f32>(0.0);
     if textured {
-        let amount = saturate(foam * water.foam_look4.z);
+        var amount = saturate(foam * water.foam_look4.z);
         foam = 0.0;
+        // Swash's look is the window's simulation: past the window's border the cut look draws the foam (`foam_past_window`).
+        if swash_style {
+            swash_foam = swash_foam_look(in.lagrangian, foam_dx, foam_dy, max(ms.level - ms.ground, 0.0), N, V, in.position.xy, in.world_position);
+            amount = foam_past_window(amount, window_weight(in.lagrangian));
+        }
         // A river's foam rides the current itself, two copies overlaid as the ripples are; anything else its own points.
         var carried = array<vec2<f32>, 2>(vec2(0.0), vec2(0.0));
         var shares = vec2(1.0, 0.0);
@@ -1210,9 +1216,6 @@ fn fragment(in: WaterVarying, @builtin(front_facing) is_front: bool) -> @locatio
                 foam_rough = water.foam_look6.w;
                 N = normalize(N + select(-1.0, 1.0, is_front) * vec3(-re_roll.x, 0.0, -re_roll.y));
             }
-        } else if swash_style {
-            // F1: Swash's foam look from the shore window's simulation; composited over the finished water below.
-            swash_foam = swash_foam_look(in.lagrangian, foam_dx, foam_dy, max(ms.level - ms.ground, 0.0), N, V, in.position.xy, in.world_position);
         } else if amount > 1e-3 {
             let f = foam_look(water, foam_texture, ripples_sampler, in.lagrangian, foam_dx, foam_dy, carried, shares, copies, amount, foam_fresh, V);
             foam = f.cover;

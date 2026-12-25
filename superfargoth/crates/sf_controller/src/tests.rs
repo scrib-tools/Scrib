@@ -116,6 +116,71 @@ fn toward(v: Vec3) -> LocomotionIntent {
     LocomotionIntent { desired_velocity: v, ..LocomotionIntent::IDLE }
 }
 
+// --- Grip ---------------------------------------------------------------------------------
+
+/// Runs for a second, then lets the stick go for a second: every state on the way.
+fn run_and_let_go(params: &MoverParams) -> Vec<Locomotion> {
+    let world = World::new();
+    let mut loco = Locomotion::new(p(0.0, 0.0, 0.0), 0.0);
+    let mut seen = Vec::new();
+    walk(&world, &mut loco, toward(Vec3::Z * 4.0), params, 60, |l| seen.push(l.clone()));
+    walk(&world, &mut loco, LocomotionIntent::IDLE, params, 60, |l| seen.push(l.clone()));
+    seen
+}
+
+#[test]
+fn on_slippery_ground_a_body_glides_on() {
+    let springs = SpringParams { halflife_velocity: 0.1, halflife_brake: Some(0.05), turn: Some(TurnRates::uniform(9.0)), ..SpringParams::default() };
+    let firm = MoverParams { springs, ..MoverParams::default() };
+    // The same speed when the stick is let go: only the ground differs from there on.
+    let glide = |grip: f32| {
+        let world = World::new();
+        let mut loco = Locomotion::new(p(0.0, 0.0, 0.0), 0.0);
+        walk(&world, &mut loco, toward(Vec3::Z * 4.0), &firm, 90, |_| {});
+        let from = loco.position;
+        walk(&world, &mut loco, LocomotionIntent::IDLE, &MoverParams { grip, ..firm }, 240, |l| {
+            assert!(l.motion.velocity.is_finite() && l.motion.velocity.length() <= 4.05, "no push out of nothing: {:?}", l.motion.velocity);
+        });
+        from.delta_f32(loco.position).z
+    };
+    let (on_stone, on_ice) = (glide(1.0), glide(0.1));
+    assert!(on_ice > on_stone * 4.0, "glides {on_ice} m on ice, {on_stone} m on stone");
+}
+
+#[test]
+fn stepping_on_ice_in_full_push_does_not_speed_past_the_goal() {
+    let springs = SpringParams { halflife_velocity: 0.1, ..SpringParams::default() };
+    let firm = MoverParams { springs, ..MoverParams::default() };
+    let world = World::new();
+    let mut loco = Locomotion::new(p(0.0, 0.0, 0.0), 0.0);
+    walk(&world, &mut loco, toward(Vec3::Z * 4.0), &firm, 5, |_| {});
+    walk(&world, &mut loco, toward(Vec3::Z * 4.0), &MoverParams { grip: 0.1, ..firm }, 600, |l| {
+        assert!(l.motion.velocity.z < 4.05, "{:?}", l.motion.velocity);
+    });
+}
+
+#[test]
+fn a_body_held_back_moves_at_a_share_of_the_asked_velocity() {
+    let world = World::new();
+    let speed = |pace: f32| {
+        let mut loco = Locomotion::new(p(0.0, 0.0, 0.0), 0.0);
+        walk(&world, &mut loco, toward(Vec3::Z * 4.0), &MoverParams { pace, ..MoverParams::default() }, 240, |_| {});
+        loco.motion.velocity.length()
+    };
+    assert!((speed(1.0) - 4.0).abs() < 0.05 && (speed(0.5) - 2.0).abs() < 0.05, "{} {}", speed(1.0), speed(0.5));
+}
+
+#[test]
+fn full_grip_is_the_old_motion() {
+    for turn in [None, Some(TurnRates::uniform(9.0))] {
+        let springs = SpringParams { halflife_brake: Some(0.05), turn, ..SpringParams::default() };
+        let params = MoverParams { springs, ..MoverParams::default() };
+        assert_eq!(params.footing(), springs);
+        assert_eq!(run_and_let_go(&params), run_and_let_go(&MoverParams { grip: 1.0, ..params }));
+        assert_ne!(run_and_let_go(&params), run_and_let_go(&MoverParams { grip: 0.5, ..params }));
+    }
+}
+
 // --- Springs and trajectory --------------------------------------------------------------
 
 #[test]

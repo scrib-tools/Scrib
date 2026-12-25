@@ -1,0 +1,10 @@
+// A fire that is put out: white steam, thick and quick (`world_reacts.ron`, state `steaming`, which says how long). One metre wide as
+// written. (`sf.fx.effect`; every word is explained in spark_burst.ron.) Every value is a Guess until the owner looked.
+[define(kind: "sf.fx.effect", id: "steam", value: (max_distance_m: 60.0, emitters: [(
+  spawn: Rate(20), shape: Cone(radius: 0.4, angle_deg: 15.0), speed: (0.8, 1.6), life_s: (0.8, 1.6),
+  gravity: -0.05, drag: 0.8, wind: 0.6,
+  size_m: [(0.0, 0.2), (1.0, 1.1)],
+  color: [(0.0, (0.9, 0.9, 0.9, 0.0)), (0.15, (0.9, 0.9, 0.9, 0.4)), (1.0, (0.9, 0.9, 0.9, 0.0))],
+  start_deg: (0, 360), spin_deg_s: 15,
+  light: Lit, soft_m: 0.4, capacity: 64, inherit_tint: false,
+)]))]
