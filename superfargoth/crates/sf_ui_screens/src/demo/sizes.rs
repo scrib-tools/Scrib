@@ -595,7 +595,7 @@ fn craft(w: &mut World, long: bool, count: usize) -> Entity {
         result: if used < 2 { ListDetail { notes: vec![pick(long, "Two things at least.", LONG_NAME)], ..ListDetail::default() } } else { of(3) },
         name_label: button("Name"),
         name: "Stew".into(),
-        amount: button("1 of 3"),
+        amount: if used > 1 { button("1 of 3") } else { String::new() },
         less: used > 1,
         more: used > 1,
         note: pick(long, "Two things at least.", LONG_NAME),

@@ -219,3 +219,22 @@ fn craft_the_matching_ones_stand_first_and_the_mouse_shows_the_one_under_it() {
     assert_eq!(at(&ui, root), CraftPart::Name, "one writes there");
     assert_eq!(got(&mut ui), [], "looking asks for nothing");
 }
+
+/// No amount yet: its line takes no room and no step; it comes with the amount.
+#[test]
+fn craft_without_an_amount_has_no_line_for_it() {
+    let bare = |used| CraftScreenModel { amount: String::new(), ..model(&[1, 2], used) };
+    let (mut ui, root) = craft_ui(bare(1));
+    let tall = |ui: &Ui| ui.world().get::<ComputedNode>(entity(ui, root, CraftPart::Amount).unwrap()).unwrap().size().y;
+    assert_eq!(tall(&ui), 0.0);
+    ui.tap(GamepadButton::DPadRight);
+    assert_eq!(at(&ui, root), CraftPart::Make);
+    ui.tap(GamepadButton::DPadUp);
+    assert_eq!(at(&ui, root), CraftPart::Name, "past the amount");
+    answer(&mut ui, root, model(&[1, 2], 2));
+    ui.tap(GamepadButton::DPadDown);
+    assert_eq!(at(&ui, root), CraftPart::Amount);
+    assert!(tall(&ui) > 0.0);
+    answer(&mut ui, root, bare(1));
+    assert_eq!(at(&ui, root), CraftPart::Make, "gone from under the focus");
+}
