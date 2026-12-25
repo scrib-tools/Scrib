@@ -9970,6 +9970,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_mount"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.12",
+ "serde",
+ "toml",
+]
+
+[[package]]
 name = "sf_nav"
 version = "0.1.0"
 dependencies = [
