@@ -321,6 +321,24 @@ fn a_moved_subtitle_column_is_not_lifted() {
     assert_eq!(app.world().get::<Node>(column).unwrap().bottom, percent(12));
 }
 
+/// A list in the middle of the screen: a subtitle with room under it stays, one that would reach into it goes above it.
+#[test]
+fn a_subtitle_never_lies_on_the_list_of_verbs() {
+    let mut app = app(SCREENS[1], 1.0, &PARTS);
+    let list = app.world_mut().spawn((sf_ui_bevy::ClearOfToasts, Node { position_type: PositionType::Absolute, top: px(700), width: px(200), height: px(100), ..default() })).id();
+    frames(&mut app, 3);
+    let rest = drawn(&mut app, "hud.subtitles");
+    assert!(rest.min.y > 800.0, "{rest:?}");
+    app.world_mut().get_mut::<Node>(list).unwrap().height = px(240);
+    frames(&mut app, 3);
+    let clear = drawn(&mut app, "hud.subtitles");
+    assert!(clear.max.y <= 700.0, "{clear:?}");
+    // The list closes: the line being read stays where it is.
+    app.world_mut().get_mut::<Node>(list).unwrap().display = Display::None;
+    frames(&mut app, 3);
+    assert_eq!(drawn(&mut app, "hud.subtitles"), clear);
+}
+
 /// The texts under `node`, in order.
 fn texts(app: &App, node: Entity) -> Vec<String> {
     let mut found: Vec<_> = app.world().get::<Text>(node).map(|t| t.0.clone()).into_iter().collect();

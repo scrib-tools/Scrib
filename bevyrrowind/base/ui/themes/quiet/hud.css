@@ -10,14 +10,16 @@
 #sf-hud-prompt-secondary,
 #sf-hud-prompt .sf-glyph,
 .sf-hud-prompt-row,
-#sf-hud-replies-rows {
+#sf-hud-replies-rows,
+.sf-hud-part #sf-hud-text {
     text-shadow: 1px 1px black;
 }
 
 /* A side note over the world reads as text, not as the muted grey of a screen. */
 .sf-hud-mark,
 #sf-hud-quest-name,
-.sf-hud-prompt-row {
+.sf-hud-prompt-row,
+.sf-hud-part #sf-hud-text {
     color: var(--mw-normal);
 }
 
@@ -35,7 +37,7 @@
 
 /* A question is read before what lies behind it. */
 #sf-message-box {
-    background-color: rgba(8, 8, 12, 0.6);
+    background-color: var(--quiet-dim);
 }
 
 #sf-message-box-panel {
@@ -48,4 +50,10 @@
 
 #sf-message-box-button:hover {
     background-color: var(--quiet-hover);
+}
+
+/* What happened, and what somebody says. */
+#sf-toast,
+#sf-subtitle {
+    background-color: var(--mw-panel);
 }
