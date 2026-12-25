@@ -20,7 +20,7 @@ Do the legs fit the way they go? The other one is the sample's figure in a colou
 - Not run: CI, two computers, Windows, a rough line (delay, loss) over a socket; nobody has seen the two windows drawn.
 
 ## Known gaps
-- BG-586: on a guest a swimmer shows the falling clip; legs stop when poses are late.
+- BG-586 (b): on a guest the others' legs stop for as long as poses are late. (a), the swimmer who seemed to fall, is repaired on this branch; `docs/bugs.md` still lists it.
 - Two builds of the same version number but other code are not told apart; neither is `--set`.
 - A player whose program died hears "you are in this game already" until the host's 5 s are over.
 - Creatures, items, doors and jobs are not shared: `--host start` works, but each has their own.
@@ -32,10 +32,10 @@ Play together, Let others join; the second copy: Join a game. On one computer gi
 4. **Names** (3A, `sf_ui_screens/src/name_tags.rs`, `NameTag` + `NameTagsPlugin<C>`): over whom one looks at, a moment longer, and over whoever is further than 30 m; five tunables `ui.names.*`,
    in the sample's dev panel. **Look for:** does Ben's name come when Ann looks at him and go soon after? Is it readable, at the right height, far enough off when he is far?
    Walls do not hide it (as in Luanti, Veloren, Xonotic): right? Two names in one line cover each other.
+5. **Who swims** (BG-586 (a)): `Pose` and `Seen` say it (`swims`), `PROTOCOL` is 2, the level `pool` has a second start. **On `claude/after-net-spike` only, not in `claude/after`**: it came after the
+   last cut. Try it: both commands above with the word `pool` at the end; let one swim. **Look for:** does the other one swim, not fall, at the top and under water?
 Next, each its own commit:
-5. BG-586 (a), small: `swims: bool` in `Pose` and `Seen` (`sf_net/src/pose.rs`), set in `pose()` of `sf_net_bevy/src/host.rs` from `body.loco.mode` = `MoverMode::Swim`, read in `walk` of
-   `sf_sample/src/net.rs`; `PROTOCOL` (`wire.rs`) to 2. Prove it with two in the level `pool` (`tests/it/pool.rs` has the way into the water).
-6. The owner's look at two walking together; `net.*` by eye. BG-586. N3: replay instead of shift. N4: hits, creatures.
+6. The owner's look at two walking together; `net.*` by eye. BG-586 (b). N3: replay instead of shift. N4: hits, creatures.
 
 A cloud machine needs `apt-get install libwayland-dev libxkbcommon-dev libasound2-dev libudev-dev` before the sample builds.
 

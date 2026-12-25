@@ -392,7 +392,7 @@ answered [the page](../../../docs/reviews/sheet-together-2026-12-25.html): "reco
 - *`HostFeed`*, around `sf_action::CommandFeed`: a queue, not a cursor. It starts when `net.host.reserve_ticks` wait and gives one command each host tick; an
   empty queue repeats the last and then presses nothing (the feed's rule), and fills to the reserve again. After a burst two commands become one, with the presses of
   both, first as many as were made up in the break, so that the way stays the same length; later only when the queue stays too long.
-- *`Pose`*: feet as drawn (`ActionBody::poses`, steps smoothed), yaw, velocity in all three axes (from the last two poses), on the ground, move key and its start
+- *`Pose`*: feet as drawn (`ActionBody::poses`, steps smoothed), yaw, velocity in all three axes (from the last two poses), on the ground, swimming, move key and its start
   tick, and `ack`: the guest's own tick last applied. Enough for a game's animation to walk the body from it.
 - *`ViewClock`*, one for all: draws `net.view.delay_ms` in the past, a little faster or slower to keep that distance. *`PoseTrack`*, one for each other
   body: a cubic curve through positions and velocities; a short, limited run-on when poses stop, whose error dies away; a jump beyond `net.view.snap_m`

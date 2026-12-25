@@ -8,7 +8,7 @@ use bevy_time::{TimePlugin, TimeUpdateStrategy};
 use bevy_transform::components::Transform;
 use sf_action::{ActionState, BASE_RULES, CharacterId, CharacterParams, Command, RuleKey, RuleSet, SlotInfo, SlotTable};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionRules, SfActionPlugin};
-use sf_controller::{GroundHit, GroundProbe, HeightSurface, Locomotion, MoverParams, ProbeQuery, TerrainProbe};
+use sf_controller::{GroundHit, GroundProbe, HeightSurface, Locomotion, MoverMode, MoverParams, ProbeQuery, TerrainProbe};
 use sf_coords::WorldPos;
 use sf_net::{Difference, Module, StageName};
 use sf_tunables_bevy::SetBy;
@@ -178,6 +178,22 @@ fn both_walk_see_each_other_and_who_comes_back_is_where_they_were() {
     run(&mut [&mut ann, &mut ben], 5);
     assert_eq!((session(&ann), session(&ben)), (Session::Alone, Session::Alone));
     assert_eq!(heard(&mut ben), [Happened::Ended]);
+}
+
+#[test]
+fn a_guest_is_told_who_swims_and_who_does_not_any_more() {
+    let (mut ann, address) = hosting();
+    let mut ben = app();
+    join(ben.world_mut(), address, hello("Ben", 2, 7)).unwrap();
+    run(&mut [&mut ann, &mut ben], 60);
+    for (mode, swims) in [(MoverMode::Swim { surface: 1.5 }, true), (MoverMode::Ground, false)] {
+        let world = ann.world_mut();
+        world.query_filtered::<&mut ActionBody, With<OwnBody>>().single_mut(world).unwrap().loco.mode = mode;
+        run(&mut [&mut ann, &mut ben], 30);
+        let world = ben.world_mut();
+        let seen = world.query::<&Shown>().single(world).unwrap().0;
+        assert_eq!(seen.swims, swims, "{mode:?}");
+    }
 }
 
 #[test]
