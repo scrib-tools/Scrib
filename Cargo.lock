@@ -9924,8 +9924,8 @@ dependencies = [
  "sf_human",
  "sf_model",
  "sf_tunables_bevy",
- "tempfile",
  "sf_view_bevy",
+ "tempfile",
  "workspace-hack",
 ]
 
