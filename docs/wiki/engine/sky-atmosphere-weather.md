@@ -105,6 +105,15 @@ cover, fog, precipitation and wind, so changes glide. Volumetric clouds, fog and
   mean transmittance), froxels on or off (BG-16; Hillaire 2020 EGSR 5.4). Cloud taps and sun visibility are read once per column (`CloudColumn`, `sun_vis_column`). `sky.translucent_fog.depth_cut` (on, BG-357): each column stops one slice past the furthest solid pixel of its tile and the 8 around it (`column_end`; off with MSAA), so **texels behind the scene depth hold old data: only depth-tested fragments may read the volume**. Switch `sky.translucent_fog.far_media` (Features
   panel; off = the froxels alone). Blended `StandardMaterial`s are swapped to `FroxelFogMaterial` (`transparent.rs`,
   `fog_translucents.rs`).
+- **Weather that travels (`weather.moving`, off).** `moving_switch` in `sf_weather_bevy/src/lib.rs` calls `WeatherBook::set_moving` (`superfargoth/crates/sf_weather/src/regime.rs`): one main weather for
+  a world, and rain, storms and fog as patches that drift over it, from records (`bevyrrowind/base/weather/moving.ron`). The map of it:
+  `sf_weather/src/chart.rs`, `bevyrrowind weather map`; in the running game: `sf_weathermap_bevy/src/lib.rs` (switch `weather.map.enabled`, off; pixels from `sf_weather/src/picture.rs`). Spec: `superfargoth/docs/specs/weather/patches.md`.
+  Test level: `weather-lab` (`mw_exterior_bevy/src/level/weather_lab.rs`), climates drawn as letters (`sf_weather/src/drawing.rs`, level field `climates`).
+  The resolve pass blends the patches too (`sf_weather/src/map.wgsl`, `WeatherMap::gpu_patches`); redrawn when they have moved enough to show.
+  Live factors on the patches: `weather.patches.amount/size/speed`; one put over a place for a time: `WeatherRequest`
+  (`sf_weather_bevy/src/request.rs`), from a rule file's effect `Weather(..)`, the console's `weather.park` or the lab's panel.
+  Where the player stands: `WorldWeatherMap::under_patches`. A patch's own lightning: `sf_weather/src/storm.rs`; the ground its
+  rain wets: `sf_surface/src/rained.rs` (128 m nodes, not saved: a loaded game steps the last hours again).
 - **Weather.** `WeatherPlugin` (`superfargoth/crates/sf_weather_bevy/src/lib.rs:184`): `evaluate` into
   `CurrentWeather` (`:223`), then `apply_sky` (`:318`), `apply_clouds` (`:354`), `apply_fog` (`:379`), `apply_wind` (`:427`),
   precipitation, lightning flash and sound cues (`fx.rs`). Distant weather: a world weather map mirrored to

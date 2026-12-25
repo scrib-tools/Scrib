@@ -413,6 +413,8 @@ pub struct Rpg {
     /// AI package pushes scripts made (`MA2c2`), sent as [`ScriptAiPush`] messages by
     /// `send_ai_pushes`; the walkers stack them on the next fixed tick.
     ai_pushes: Vec<ScriptAiPush>,
+    /// What answers asked of the world outside the talk, sent as [`checks::WorldEffect`] messages.
+    world_effects: Vec<sf_rpg::rules::DialogueEffect>,
     /// Fights scripts started and stopped, in call order, sent as [`ScriptFight`] messages by `send_ai_pushes`.
     fights: Vec<ScriptFight>,
     /// Whom and what scripts hid or showed, for their bodies in the loaded cells ([`crate::hidden`]).
@@ -886,6 +888,7 @@ impl Rpg {
             stat_commands: Vec::new(),
             paid_spells: Vec::new(),
             ai_pushes: Vec::new(),
+            world_effects: Vec::new(),
             fights: Vec::new(),
             toggled: Vec::new(),
             new_game_toggles: Vec::new(),
@@ -1665,6 +1668,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
         .add_message::<GoodsSold>()
         .add_message::<ScriptAiPush>()
         .add_message::<ScriptFight>()
+        .add_message::<checks::WorldEffect>()
         .add_message::<CharacterDied>()
         .insert_resource(UiRegistryRes(mw_boot_bevy::ui_screens::screens()))
         .insert_resource(rpg)
@@ -1695,7 +1699,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
                 (questions::take_answers, show_events.in_set(ScriptSaysSent), questions::show).chain(),
                 send_stat_commands,
                 services::teach_spells,
-                send_ai_pushes,
+                (send_ai_pushes, checks::send_world_effects).chain(),
                 services::relist_services,
                 services::send_service_events,
                 services::advance_sky,
