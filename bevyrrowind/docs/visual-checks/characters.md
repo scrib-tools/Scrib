@@ -121,6 +121,18 @@ the streamed view: Shift+J mover gizmos, K foot placement on/off. `--off walkers
   view or respawning: no one-frame streak.
 - Status: confirmed 2026-11-16 (owner: "everything seems fine as well, no smear, no issues").
 
+## The adjustable human (superfargoth `parametric-human.md`)
+
+### HUM-1: Sliders change a person while it stands there (2026-12-25)
+- Kind: test scene. Run: `bevyrrowind scene level-human` (12:00, clear, camera `all`; the scene turns `character.human.enabled` on, it stays off
+  in the game). Three people side by side: as the model is, long legs, heavy. **The made-up body is a figure of square tubes, only there to test
+  the sliders**; the real model is not converted yet.
+- Do: Insert: drag Leg length, Weight, Jaw, Open mouth (they change the left figure); Go to camera `head`; People shown on / off.
+- Questions: (1) Does the left figure follow Leg length and Weight while you drag, its feet on the ground? (2) Does it stay whole while it changes:
+  no blink, no gap, no jump? (3) At camera `head`: do Jaw and Open mouth change the face?
+- Log: `level: 3 people`, no `human` warning, no shader error. Cost: console, camera still: `ab character.human.enabled false,true`.
+- Reachable (headless): `mw_exterior_bevy` `level/human_tests.rs`. Not proven: the look, a real card. Status: awaiting owner.
+
 ### LOOKS-1: Skin, eyes and hair react to light (human-looks, 2026-12-25)
 - Kind: test scene. Run: `bevyrrowind scene level-looks` (a dark room, camera `all`; the scene turns `character.looks.enabled` and
   `character.looks.full` on, both stay off in the game). Balls of skin as round as a head, a fist and a finger, an ear, eyes large and true to size, hair.

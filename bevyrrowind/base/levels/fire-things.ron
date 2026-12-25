@@ -1,0 +1,30 @@
+// Synthetic test level (docs/specs/test-levels.md): fire on things that can be used (superfargoth fire-and-things.md; visual check
+// IN-FIRE). Meters, y up, x east, z south; spawn yaw in degrees, 0 faces -z. What each does: `records/fire_things.ron`, named by
+// `interact`; what fire and water do to it: its `tags` and `records/world_reacts.ron`. The lamp on the ground stands beside crate 5.
+// Open with `bevyrrowind scene level-fire-things`.
+(
+    name: "fire-things",
+    description: "24 m floor; four wooden crates in a row 6 m ahead, a fire pit on the left, two lamps on posts on the right, and apart from all a lamp on the ground beside a crate",
+    weather: Some("clear"),
+    player_known: ["ember_dart", "water_dart"],
+    player_equipped: [("iron club", 1)],
+    cameras: [
+        (name: "row", eye: (0.0, 1.6, 4.0), target: (0.0, 0.8, -2.0)),
+        (name: "side", eye: (-9.0, 2.5, 4.0), target: (0.0, 0.5, -1.0)),
+    ],
+    spawns: [(name: "start", at: (0.0, 0.0, 4.0))],
+    objects: [
+        (name: "floor", shape: Ground(size: (24.0, 24.0))),
+        (name: "crate-1", shape: Box(size: (1.0, 1.0, 1.0)), at: (-3.0, 0.0, -2.0), material: Orange, surface: Some("wood"), interact: Some("fire/crate"), tags: ["material.wood"]),
+        (name: "crate-2", shape: Box(size: (1.0, 1.0, 1.0)), at: (-1.5, 0.0, -2.0), material: Orange, surface: Some("wood"), interact: Some("fire/crate"), tags: ["material.wood"]),
+        (name: "crate-3", shape: Box(size: (1.0, 1.0, 1.0)), at: (0.0, 0.0, -2.0), material: Orange, surface: Some("wood"), interact: Some("fire/crate"), tags: ["material.wood"]),
+        (name: "crate-4", shape: Box(size: (1.0, 1.0, 1.0)), at: (1.5, 0.0, -2.0), material: Orange, surface: Some("wood"), interact: Some("fire/crate"), tags: ["material.wood"]),
+        (name: "pit", shape: Cylinder(radius: 0.6, height: 0.4), at: (-6.0, 0.0, 0.0), material: Dark, surface: Some("stone"), interact: Some("fire/pit"), tags: ["place.hearth"]),
+        (name: "post west", shape: Box(size: (0.3, 1.0, 0.3)), at: (4.5, 0.0, 0.0), material: Dark),
+        (name: "post east", shape: Box(size: (0.3, 1.0, 0.3)), at: (6.0, 0.0, 0.0), material: Dark),
+        (name: "lamp-1", shape: Cylinder(radius: 0.15, height: 0.3), at: (4.5, 1.0, 0.0), material: Yellow, interact: Some("fire/lamp"), tags: ["thing.lamp"]),
+        (name: "lamp-2", shape: Cylinder(radius: 0.15, height: 0.3), at: (6.0, 1.0, 0.0), material: Yellow, interact: Some("fire/lamp"), tags: ["thing.lamp"]),
+        (name: "crate-5", shape: Box(size: (1.0, 1.0, 1.0)), at: (6.0, 0.0, 5.0), material: Orange, surface: Some("wood"), interact: Some("fire/crate"), tags: ["material.wood"]),
+        (name: "lamp-ground", shape: Cylinder(radius: 0.15, height: 0.4), at: (5.0, 0.0, 5.0), material: Yellow, interact: Some("fire/lamp"), tags: ["thing.lamp"]),
+    ],
+)

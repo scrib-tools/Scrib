@@ -8,6 +8,8 @@
 //! (`ActionCharacter`, `ActionBody`, a `Transform`, no `PlayerInput`): their commands arrive in [`ActionSystems::Command`]. On a guest
 //! a [`Person`] has a [`Shown`] and is only drawn: the plugin moves its `Transform`, in the frame of the own body.
 
+// spec: superfargoth/docs/specs/net.md
+
 use std::io;
 use std::net::SocketAddr;
 

@@ -71,6 +71,9 @@ pub struct Content {
     pub strings: Localizer,
     /// The HUD screen and the theme (`records/ui.ron`).
     pub screens: UiRegistry,
+    /// What everybody in one game must have the same; `None` for a generated world.
+    #[cfg(feature = "net")]
+    pub(crate) stage: Option<sf_net::Stage>,
     vfs: Arc<Vfs>,
 }
 
@@ -95,6 +98,7 @@ impl ContentAdapter for Kinds {
     fn register_kinds(&self, db: &mut RecordDb) {
         sf_tunables_bevy::presets::register_kinds(db).expect("no other adapter registers the tunable kinds");
         sf_interaction_bevy::sf_interaction::data::register_kinds(db).expect("no other adapter registers the interaction kinds");
+        sf_ai::memory::FactKinds::register(db).expect("no other adapter registers the kinds of deed");
         db.register_serde::<Item>(ITEM_KIND).expect("no other adapter registers the item kind");
         db.register_serde::<Person>(PERSON_KIND).expect("no other adapter registers the person kind");
         db.register_serde::<Body>(BODY_KIND).expect("no other adapter registers the body kind");
@@ -191,9 +195,9 @@ impl Content {
         };
         let place = from.join(level);
         let named = !level.ends_with(FILE);
-        let (mut level, world) = if named && world::is(&place) {
+        let (mut level, world, words) = if named && world::is(&place) {
             let (level, world) = world::open(&place)?;
-            (level, Some(world))
+            (level, Some(world), None)
         } else {
             let (path, words) = if named {
                 let path = format!("levels/{level}.ron");
@@ -203,8 +207,12 @@ impl Content {
                 let words = std::fs::read_to_string(&place).map_err(|e| if e.kind() == ErrorKind::NotFound { format!("{}: no such file", place.display()) } else { format!("{}: {e}", place.display()) })?;
                 (place.display().to_string(), words)
             };
-            (Level::parse(&words).map_err(|e| format!("{path}: {e}"))?, None)
+            (Level::parse(&words).map_err(|e| format!("{path}: {e}"))?, None, Some(words))
         };
+        #[cfg(not(feature = "net"))]
+        drop(words);
+        #[cfg(feature = "net")]
+        let stage = words.map(|words| crate::net::stage(&loaded, &level, &words)).transpose()?;
         let left_out = leave_out(&mut level, &loaded.records, named);
         let folder = |folder: &str| -> Result<BTreeMap<String, String>, Box<dyn Error>> {
             loaded.vfs.paths().map(VfsPath::as_str).filter(|p| p.starts_with(folder)).map(|p| Ok((p.to_owned(), text(&loaded.vfs, p)?))).collect()
@@ -235,6 +243,8 @@ impl Content {
             benchmark,
             strings,
             screens,
+            #[cfg(feature = "net")]
+            stage,
             vfs: Arc::clone(&loaded.vfs),
             tunables: sf_tunables_bevy::presets::mod_values(&loaded.records),
             controls: toml::from_str(&text(&loaded.vfs, "controls.toml")?).map_err(|e| format!("controls.toml: {e}"))?,

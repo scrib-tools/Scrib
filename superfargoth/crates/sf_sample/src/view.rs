@@ -37,6 +37,8 @@ impl Plugin for ViewPlugin {
             .add_systems(PostStartup, sky_camera)
             .add_systems(Update, sky_lights)
             .add_systems(Update, (draw_player.run_if(resource_changed::<Feel>.or_else(any_match_filter::<Added<Figure>>)), draw_items, light_held.run_if(resource_changed::<Feel>.or_else(any_match_filter::<Changed<Shines>>)), draw_people, draw_creatures, draw_blades).in_set(Drawn));
+        #[cfg(feature = "net")]
+        app.add_systems(Update, draw_others);
         if app.world().contains_resource::<sf_water_host_bevy::Water>() {
             sf_water_host_bevy::add_drawn::<PlayerCamera>(app);
             // The surf is worked out on the graphics card, so it is here and not beside the sea.
@@ -140,6 +142,15 @@ fn draw_blades(mut commands: Commands, blades: Query<(Entity, &Blade), Added<Bla
         let (along, thick) = (weapon.b - weapon.a, 2.0 * weapon.radius);
         let shape = Cuboid::new(thick, thick, along.length() + thick).mesh().build().rotated_by(Quat::from_rotation_arc(Vec3::Z, along.normalize_or(Vec3::Z)));
         commands.entity(entity).insert((Mesh3d(meshes.add(shape)), grey(&mut materials, sf_level::Material::White.srgb())));
+    }
+}
+
+/// The others in the game, each in a colour of their own.
+#[cfg(feature = "net")]
+fn draw_others(mut commands: Commands, feel: Res<Feel>, others: Query<(Entity, &sf_net_bevy::Person), Added<sf_net_bevy::Person>>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
+    for (entity, person) in &others {
+        let look = grey(&mut materials, crate::net::color(person.player));
+        figure(&mut commands, entity, (feel.height, feel.radius), look, &mut meshes);
     }
 }
 

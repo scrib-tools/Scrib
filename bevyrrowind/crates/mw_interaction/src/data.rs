@@ -28,9 +28,9 @@ use crate::light::TAKE_PRIORITY;
 use crate::material::Material;
 
 /// The filter tags the pack's code sets: state tags, then user tags.
-pub const TAGS: [&str; 12] = [
+pub const TAGS: [&str; 13] = [
     MOVES_FURNITURE,
-    "lit", "locked", "trapped", "burning", "wet", "charred", "door.open", crate::defs::USER_NPC, HOLDING_LOCKPICK, HOLDING_PROBE, HAS_KEY,
+    "lit", "locked", "trapped", "burning", "wet", "charred", "door.open", "ridden", crate::defs::USER_NPC, HOLDING_LOCKPICK, HOLDING_PROBE, HAS_KEY,
 ];
 /// User tags: the player holds a lockpick (`LOCK`) or a probe (`PROB`) in the right hand (`mw_crime_bevy::locks` sets them).
 pub const HOLDING_LOCKPICK: &str = "holding.lockpick";
