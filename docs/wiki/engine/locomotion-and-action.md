@@ -282,6 +282,11 @@ A creature's own attack deals a value inside its record's range for that attack,
   `sf_camera_bevy` `LookInput` (scales on `LookDevice` bindings, up/down on the look action) and `ComfortSettings::fov_world`.
   `CameraSystems::Fov` is the one writer of a player camera's `Projection` fov: the setting, wider with speed (camera.md "Player view settings").
 
+**Free run** (`parkour.md`, off: `move.freerun.enabled`): a Sim rule with a `drive` keeps its own speed (`sf_action/src/drive.rs`: `Glide` = slide, long jump,
+roll, jump off a wall; `WallRun`). Its `Spent` exit or a class in its `breaks` ends it, never the stick or the clip. Records: `framework/rules/freerun.ron`. The shell
+probes a wall only in the air and a ceiling only while the body is low, both only with the switch on (`sf_action_bevy/src/lib.rs` `sense_wall`, `sense_low_ceiling`); a slide
+hands the mover a lower copy of its params. Straight sprinting builds up speed (`FreerunState::speed`), turns and hard landings cost it. Players only (`mw_player_bevy/src/freerun.rs`).
+
 ## Bevy features used
 `FixedUpdate` and `Time<Fixed>`, `RunFixedMainLoop` sets, `bevy_enhanced_input`, `big_space` grids for `WorldPos`.
 Own: mover, chooser, camera rig (Bevy has no character controller).

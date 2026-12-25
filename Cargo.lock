@@ -5207,6 +5207,7 @@ dependencies = [
  "sf_save_bevy",
  "sf_script",
  "sf_script_bevy",
+ "sf_swim_bevy",
  "sf_tunables_bevy",
  "sf_vfs",
  "sf_world",
@@ -10228,7 +10229,42 @@ version = "0.1.0"
 dependencies = [
  "glam 0.33.12",
  "serde",
+ "sf_tunables",
  "toml",
+]
+
+[[package]]
+name = "sf_mount_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_app",
+ "bevy_asset",
+ "bevy_camera",
+ "bevy_color",
+ "bevy_ecs",
+ "bevy_log",
+ "bevy_math",
+ "bevy_mesh",
+ "bevy_pbr",
+ "bevy_shape",
+ "bevy_time",
+ "bevy_transform",
+ "sf_action",
+ "sf_action_bevy",
+ "sf_controller",
+ "sf_coords",
+ "sf_ids",
+ "sf_interaction",
+ "sf_interaction_bevy",
+ "sf_mount",
+ "sf_records",
+ "sf_script_bevy",
+ "sf_tunables_bevy",
+ "sf_world",
+ "sf_world_bevy",
+ "smallvec",
+ "workspace-hack",
 ]
 
 [[package]]

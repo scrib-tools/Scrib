@@ -83,6 +83,8 @@ mod upscale_lab_tests;
 #[cfg(test)]
 mod impact_sounds_tests;
 #[cfg(test)]
+mod step_sounds_tests;
+#[cfg(test)]
 mod break_in_tests;
 #[cfg(test)]
 mod sneak_eye_tests;
@@ -169,6 +171,8 @@ mod world_reacts_tests;
 mod fire_things_tests;
 #[cfg(test)]
 mod open_sea_tests;
+#[cfg(test)]
+mod source_sea_tests;
 
 /// `view level:<name>`.
 pub const PREFIX: &str = "level:";
