@@ -34,8 +34,8 @@ Slice 6, the test of BG-351 (`sf_shore_bevy` `sea_drive_tests`): five sets of ph
 On Linux: `apt-get install mesa-vulkan-drivers libwayland-dev libxkbcommon-dev libasound2-dev libudev-dev pkg-config`.
 
 ## Slice 7, the light through the crests (lane people, 25 December evening)
-Built, off in the game. To see it: `scene level-open-sea-evening` (17:30, 20 m/s), panel "Light in the crests": looking toward the sun, do the crests glow green-blue, like
-water and not like glass? Turned away, are they dark? Nobody has seen it. Not checked: that camera `low` looks at the sun at 17:30 (else turn), the cost (one shadow read
+Built, off in the game. To see it: `scene level-open-sea-evening` (18:30, 20 m/s), panel "Light in the crests": looking toward the sun, do the crests glow green-blue, like
+water and not like glass? Turned away, are they dark? Nobody has seen it. Camera `low` looks west, where the evening sun stands (by the levels cloth-lab and sun-glare). Not checked: the cost (one shadow read
 per pixel of a lit crest, nothing elsewhere), crests far off, where the mips take the pinch out.
 
 ## Next (the owner's answer of 15:19: look B, 5 m, spray)
