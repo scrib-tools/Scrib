@@ -110,6 +110,7 @@ pub enum WaterHostSystems {
 
 /// The water that is felt, and the surface entity of the active worldspace's pool. Needs no renderer.
 pub fn add(app: &mut App, world: WaterWorld, pools: Pools) {
+    volumes::bind(app);
     app.insert_resource(Water { world, time: 0.0 })
         .insert_resource(pools)
         .init_resource::<WaterFrame>()
