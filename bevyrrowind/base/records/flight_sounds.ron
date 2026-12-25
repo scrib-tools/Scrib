@@ -8,10 +8,16 @@
 //   `world`: once where the world stops it (it sticks, bounces, breaks or falls), by the surface's name: `{"default": "..", "stone": ".."}`,
 //     the words of `surface_fx.ron`. Which one a wall of the game has: `texture_surfaces.ron`. A hit on a body is hit feel's (`hit_feel.ron`).
 //
-// To fill in on an install, by ear: `world.default` of all three, then `stone`, `metal`, `glass`; a `release` for `thrown`. One arrow of its
-// own: `define(kind: "sf.audio.flight", id: "<the arrow's record id in lower case>", value: (loop: ".."))`.
+// The owner's sounds (25 December 2026); nothing fitted for an arrow in the air, so `loop` is silent. One arrow of its own:
+// `define(kind: "sf.audio.flight", id: "<the arrow's record id in lower case>", value: (loop: ".."))`.
 [
-  define(kind: "sf.audio.flight", id: "arrow", value: ()),
-  define(kind: "sf.audio.flight", id: "bolt", value: ()),
-  define(kind: "sf.audio.flight", id: "thrown", value: ()),
+  define(kind: "sf.audio.cue", id: "throw_release", value: (sounds: ["SwishM", "SwishL"], pitch: (0.95, 1.05), volume: (0.757, 0.926))),
+  define(kind: "sf.audio.cue", id: "shot_stone", value: (sounds: ["scrib_item_blunt", "Item Weapon Spear Down"], levels: [1.0, 0.97], rates: [1.0, 0.80], pitch: (1.15, 1.35), volume: (0.818, 1.000))),
+  define(kind: "sf.audio.cue", id: "shot_wood", value: (sounds: ["scrib_leftwod1", "scrib_leftwod2_v222", "scrib_item_cbowshoot2"], levels: [1.0, 1.0, 0.99], pitch: (0.95, 1.05), volume: (0.818, 1.000))),
+  define(kind: "sf.audio.cue", id: "shot_metal", value: (sounds: ["scrib_item_armrhevy", "Medium Armor Hit"], levels: [1.0, 0.92], rates: [1.0, 0.80], pitch: (1.15, 1.35), volume: (0.478, 0.584))),
+  define(kind: "sf.audio.cue", id: "shot_ground", value: (sounds: ["Body Fall Small", "scrib_foot_dirtfoot_land_hv1"], levels: [1.0, 2.86], rates: [1.0, 0.77], pitch: (1.2, 1.4), volume: (1.224, 1.496))),
+
+  define(kind: "sf.audio.flight", id: "arrow", value: (world: { "default": "shot_ground", "stone": "shot_stone", "metal": "shot_metal", "wood": "shot_wood" })),
+  define(kind: "sf.audio.flight", id: "bolt", value: (world: { "default": "shot_ground", "stone": "shot_stone", "metal": "shot_metal", "wood": "shot_wood" })),
+  define(kind: "sf.audio.flight", id: "thrown", value: (release: "throw_release", world: { "default": "shot_ground", "stone": "shot_stone", "metal": "shot_metal", "wood": "shot_wood" })),
 ]

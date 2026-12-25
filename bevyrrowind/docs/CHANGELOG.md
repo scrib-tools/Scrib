@@ -2,6 +2,8 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-25 Bugs: a taunt made just before a save keeps its effect after the load (BG-457); a guard who fought for the law when the game was saved calms at a pardon after the load (BG-484, `sf/crime` v2). Not seen in the game.
+- 2026-12-25 The sounds the owner approved are in the game and on: steps by ground and boots, landings, locks, chests, skills, blows, arrows and things that hit something, menus, the bag at one loudness. What repeats varies between two or more sounds. Never run in the game.
 - 2026-12-25 Moss has its look (`weather/surface-looks.ron`, drawn from noise) and a scene, `level-moss`; off in the game (`surface.moss.enabled`); a climate drawing can say how wide its borders are (`border_m`)
 - 2026-12-25 Relay: the golden look's window frames are our own drawing now, picked by the owner ("Redrawn", also in black and white; Options, Interface, Frames; Original stays in the list). Not seen in the game yet.
 - 2026-12-25 Relay: scripts of things, people and the world throw dice and read and give spells at last; the calls never reached the game (BG-593). How far a script's walk goes is the game's setting (BG-582). Headless.

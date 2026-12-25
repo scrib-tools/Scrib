@@ -1,7 +1,7 @@
 //! `sf/crime` (crime.md "Saves", crime-locks.md "Saves"), through the real section codec: law state
 //! and the object overlay save and load byte-identically; a save from before the section loads as
 //! content state; an unordered overlay and a newer `sf/crime` are refused, naming the section,
-//! before anything applies. The shape golden is `tests/shapes/sf.crime.v1.json`
+//! before anything applies. The shape golden is `tests/shapes/sf.crime.v2.json`
 //! (`tests_formats.rs`).
 
 use std::collections::BTreeMap;
@@ -47,6 +47,7 @@ fn law() -> CrimeSave {
         crime: vec![(JurisdictionId(RecordId::new("crime.jurisdiction.hlaalu")), CrimeLedger::default())],
         reports: Vec::new(),
         sentence: Some(sentence),
+        fights: vec![ARRILLE],
     };
     let lock = LockState { level: 30, locked: false, key: Some(RecordId::new("door_key")), hp: 60, broken: false, impossible: false };
     CrimeSave {
@@ -125,4 +126,21 @@ fn an_unordered_overlay_and_a_newer_sf_crime_are_refused_before_anything_applies
         LoadError::Migrate(MigrateError::TooNew { key, version: sections::CRIME_VERSION + 1, current: sections::CRIME_VERSION })
     );
     assert_eq!(state(&b), before);
+}
+
+/// A save from before v2 keeps its law; whom the law set on the player is not known in it.
+#[test]
+fn a_v1_sf_crime_loads_with_nobody_known_to_fight() {
+    use sf_crime::save::legacy::v1;
+    let dir = tempfile::tempdir().unwrap();
+    let CrimeSave { players, objects } = law();
+    let old_law = |PlayerLaw { stolen, crime, reports, sentence, .. }| v1::PlayerLaw { stolen, crime, reports, sentence };
+    let old = v1::CrimeSave { players: players.into_iter().map(|(key, l)| (key, old_law(l))).collect(), objects };
+    let (mut a, _) = new_game(dir.path());
+    let base = save(&mut a, SaveRequest::quick());
+    let file = with_extra(&base.path, &[(sections::key(sections::CRIME), 1, SectionFlags::NONE, sf_save::encode(&old))]);
+    load(&mut a, LoadRequest::path(&file)).unwrap();
+    let mut expected = law();
+    expected.players.values_mut().for_each(|l| l.fights.clear());
+    assert_eq!(a.world().resource::<Crime>().0, expected);
 }
