@@ -9,9 +9,9 @@
     font-size: var(--text-title);
 }
 
-/* The one headline number of an item: twice the title. The rules have no size for it yet (asked of `menu`, docs/briefs/ui/loot.md). */
+/* The one headline number of an item. */
 .sf-carry-number {
-    font-size: 72px;
+    font-size: var(--text-number);
 }
 
 .sf-container-empty,
@@ -59,10 +59,10 @@
     background-color: transparent;
 }
 
-/* The number asked for: the size of an item's headline number above, which the rules do not have yet. */
+/* The number asked for: the size of an item's headline number above. */
 .sf-inventory-split-count {
     color: var(--mw-header);
-    font-size: 72px;
+    font-size: var(--text-number);
 }
 
 .sf-inventory-split-total {

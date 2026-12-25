@@ -45,13 +45,10 @@ Repaired:
 Left, a fault: that panel scrolls by the mouse wheel only, so by keys or pad the end of such a name is not reached; whether the wheel there moves the grid too is not tried.
 No fault: `moves on hover` for `sf-carry-name` in `findings.tsv` (same place and size, another name), counts "clipped" in rows that are scrolled away.
 
-**Asked of `menu`:**
-- A size for the one headline number of an item (72 px in `loot.css`, twice the title): `ui-style.md` knows three sizes only.
-
 ## Next
 1. **Slice 2, amount box and tooltip: done, seen in pictures by an agent, not by the owner.** Code: `inventory/amount.rs` (`SplitDialog`), `Tooltip` in `inventory.rs`, rules in
    `themes/quiet/loot.css`, words `count-*`. Pictures: `--screen count` (bag and crate), `trade`. The box is over the whole screen, wherever its window stands.
-   - Its number uses the 72 px of the item's headline number (asked of `menu` above).
+   - Its number uses `--text-number`, as the item's headline number.
    - For lane `answers`: the trade window has the box with name and drag without a change of `trade.rs`; keep `SplitDialog::sync` and `TradeScreen::view`. It still asks "How many?":
      say buy or sell in `ServiceLabels::how_many` if wanted. `Tooltip::sync` no longer needs `geometry` and `screen`: drop both when you touch it.
    - For `menu`: `.sf-tip` lets a little of the words behind through (`--mw-panel` is 90 %).
@@ -59,7 +56,7 @@ No fault: `moves on hover` for `sf-carry-name` in `findings.tsv` (same place and
    the head stands still over two sliding pages. The names stay in the middle, clear of the body; load and money at the right of the head. All verbs stand in `legend.rs`.
    - For `menu`, changed in `legend.rs`: the localizer for the bag's words, and `LineStart` on a root: where the line begins (the worn view: beside the body).
    - The line has no colour for "Steal all": the crate's heading says "(owned)" in its colour.
-   - Left: in `morrowind` the open view is not marked (both names gold). Seen since: hover, long, 2560x1440, 1280x720, pad, empty chest, and `morrowind`: nothing cut or overlapping. At 1280x720 the gold stands under the weight.
+   - Seen since: hover, long, 2560x1440, 1280x720, pad, empty chest, and `morrowind`: nothing cut or overlapping. At 1280x720 the gold stands under the weight.
      The small window (`InventoryLayout::Window`) is untouched.
 3. **Sources** (opened 2026-12-25). SkyUI's own code (github.com/schlangster/skyui 8354287): the amount slider stands in the item's own card, so one always sees of what
    (`src/ItemMenus/ItemCard.as`): taken, the box names its item. Page keys and shoulder buttons jump a quarter of the stack (`src/Common/QuantitySlider.as`): not built, worth it for
@@ -71,15 +68,20 @@ No fault: `moves on hover` for `sf-carry-name` in `findings.tsv` (same place and
 - In the game: `bash bevyrrowind/tools/owner_launch.sh view "Seyda Neen, Census and Excise Office"`, go outside to the barrel near the office (cell -2,-9) and press E: one
   ring in it, titled "Barrel". The office's own chests and crates show the owned colour. Not tried in this run: no game data in the cloud.
 
-## Handoff (2026-12-25, 06:50 Bangkok)
+## Handoff (2026-12-25, 07:20 Bangkok)
 Crate, body, amount box, tooltip, bag and worn view are built on the rules of `ui-style.md` and stand in `claude/ui`. Nobody has seen them in the real game yet.
 Closed, as the order names them:
 - Items that change on hover and are hard to read in a crate or on a body: nothing moves or grows; one item is named, large, in the middle.
 - Worn view, "Take off" twice: once now. Empty chest: "Nothing here", no "Steal all", no tooltip over other icons.
 - Key caps: the shared line of keys (`legend.rs`) is the only one, Esc beside the others, every hint can be clicked.
+Since 06:50:
+- Repaired in `slide.rs`: with the time of "Change view" at 0 (its slider in the inventory's test scene goes there) or without its `ui.feel` row, the other view stayed one screen width
+  away for good: an empty screen. Found by the picture `wear`, state `click`. Test: `without_a_slide_the_new_page_is_there_at_once`, red on the old code.
+- `morrowind`: the open one of Character and Bag is light, the other quiet. Seen in a picture.
+- Seen in pictures, both looks: crate and worn view with nothing, one thing and fifty, nothing cut or overlapping.
 Open, smallest first:
-1. `morrowind` (the old look): the open one of Character and Bag is not marked.
-2. A panel with very long words scrolls by the wheel only, not by keys or pad.
-3. Jumps of a quarter of the stack in the amount box (see "Sources"): an idea, not asked for.
-4. The old small window (`InventoryLayout::Window`): the game opens only Carry and Wear (`inventory_ui.rs`:413); whether anything else still needs it is not looked into.
+1. A panel with very long words scrolls by the wheel only, not by keys or pad.
+2. Jumps of a quarter of the stack in the amount box (see "Sources"): an idea, not asked for.
+3. The old small window (`InventoryLayout::Window`): the game never opens it (`inventory_ui.rs`:413 opens Carry and Wear), so the pictures' fault on `inventory` and `inventory count`
+   (a name runs into its count) reaches no player. Only an example, the demo and tests use the window: it can go, after version 1.
 Read by ranges: `container.rs`, `inventory.rs` and `tests.rs` fill a context.
