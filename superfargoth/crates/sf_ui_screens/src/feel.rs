@@ -15,11 +15,15 @@ use sf_ui_bevy::{ScreenStackRes, UiScreenRoot};
 
 use crate::{InventoryScreen, is_target, screen_of};
 
-// content: code (actions every screen reports; what they play is their `ui.feel` row)
+// content: code (an action every screen reports; what it plays is its `ui.feel` row)
 const OPEN: &str = "screen.open";
+// content: code (an action every screen reports; what it plays is its `ui.feel` row)
 const MOVE: &str = "screen.move";
+// content: code (an action every screen reports; what it plays is its `ui.feel` row)
 const CHOOSE: &str = "screen.choose";
+// content: code (an action every screen reports; what it plays is its `ui.feel` row)
 const BACK: &str = "screen.back";
+// content: code (an action every screen reports; what it plays is its `ui.feel` row)
 const REFUSE: &str = "screen.refuse";
 
 /// On a screen's root: the part that comes in when the screen opens (its ground and title stand still).
