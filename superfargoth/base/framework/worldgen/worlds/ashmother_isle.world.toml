@@ -10,6 +10,7 @@ geology = "ashmother_isle.geology.toml"
 species = "ashmother_isle.species.toml"
 cover = "ashmother_isle.cover.toml"
 materials = "ashmother_isle.materials.toml"
+bridges = "../bridges.toml"
 # On the track beside Low Harbour (scrib-worldgen recipes/worlds/ashmother_isle/sites.toml).
 start_m = [-140, -2330]
 

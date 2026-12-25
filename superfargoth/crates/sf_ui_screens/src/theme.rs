@@ -8,7 +8,7 @@ use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
 use bevy_log::warn;
 use sf_tunables_bevy::{SetBy, Tunables, TunablesAppExt};
-use sf_ui::{FluentArgs, Localizer, SettingOption, SettingValue, THEME_ACTIVE, THEME_TUNABLES, THEMES, ThemeId, UiRegistry};
+use sf_ui::{FRAME_SETS, FRAMES_ACTIVE, FluentArgs, Localizer, SettingOption, SettingValue, THEME_ACTIVE, THEME_TUNABLES, THEMES, ThemeId, UiRegistry};
 use sf_ui_bevy::{UiLocalizer, UiRegistryRes, UiSettings, UiSettingsStore, UiStyleRoot};
 use sf_ui_css::UiCssSystems;
 
@@ -30,7 +30,7 @@ impl Plugin for ThemePlugin {
                 Update,
                 (
                     (
-                        follow_theme.run_if(resource_changed::<Tunables>.or_else(resource_changed::<UiRegistryRes>)),
+                        (follow_theme, follow_frames).run_if(resource_changed::<Tunables>.or_else(resource_changed::<UiRegistryRes>)),
                         style_loading.run_if(
                             any_match_filter::<Added<LoadingScreen>>
                                 .or_else(resource_changed::<UiRegistryRes>)
@@ -39,7 +39,7 @@ impl Plugin for ThemePlugin {
                     )
                         .chain()
                         .before(UiCssSystems),
-                    offer_themes.run_if(themes_moved).before(ScreenSystems::Spawn),
+                    (offer_themes, offer_frames).run_if(themes_moved).before(ScreenSystems::Spawn),
                 ),
             );
     }
@@ -65,6 +65,34 @@ fn follow_theme(
         theme.clone_into(&mut missed);
     }
     apply(&registry.0, &own, &mut settings, &mut colors);
+}
+
+fn follow_frames(tunables: Res<Tunables>, registry: Res<UiRegistryRes>, mut settings: ResMut<UiSettings>) {
+    let Some(id) = tunables.id(FRAMES_ACTIVE.name()) else { return };
+    let frames = registry.0.frames_for(tunables.text(id)).map_or("", |f| f.id.as_str());
+    if settings.frames != frames {
+        frames.clone_into(&mut settings.frames);
+    }
+}
+
+/// The frame sets as the choices of [`FRAME_SETS`]; a stored id that is none of them stays one, last. The row's own option is the
+/// default, which needs no record.
+fn offer_frames(registry: Res<UiRegistryRes>, localizer: Option<Res<UiLocalizer>>, store: Option<ResMut<UiSettingsStore>>) {
+    let Some(mut store) = store else { return };
+    let words = localizer.as_ref().map(|l| &l.0);
+    let mut sets: Vec<_> = registry.0.frame_sets().map(|f| SettingOption { id: f.id.clone(), label: name(&f.def.name, words) }).collect();
+    if let Some(SettingValue::Text(stored)) = store.0.get(FRAMES_ACTIVE.name())
+        && !sets.is_empty()
+        && stored != FRAMES_ACTIVE.default_value()
+        && sets.iter().all(|s| s.id != *stored)
+    {
+        sets.push(SettingOption { id: stored.clone(), label: missing(stored, "theme-not-installed", words) });
+    }
+    if store.0.offered(FRAME_SETS).unwrap_or_default() != sets {
+        for issue in store.0.offer_options(FRAME_SETS, sets) {
+            warn!("frame sets: {issue}");
+        }
+    }
 }
 
 fn apply(registry: &UiRegistry, theme: &str, settings: &mut ResMut<UiSettings>, colors: &mut ResMut<ScreenColors>) {
