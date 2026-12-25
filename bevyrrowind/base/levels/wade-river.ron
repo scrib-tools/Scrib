@@ -1,0 +1,31 @@
+// Standing and wading in running water (superfargoth docs/specs/wading.md; check WA-51; controls wade-river.kit.ron). A river runs east: first
+// wide and slow, then narrow and fast, then into a pool. One person stands in each stretch. Places are (x east, z south), heights y, metres.
+// The water is worked out from this land when the level starts. The scene names no camera: it starts as the player on the bank.
+(
+    name: "wade-river",
+    description: "Wading: a river that is slow where it is wide and fast where it is narrow, one person standing in each",
+    hour: Some(12.0),
+    weather: Some("clear"),
+    player_view: Some(ThirdPerson),
+    cameras: [
+        // The player starts under this camera.
+        (name: "start", eye: (4.0, 4.0, 11.0), target: (8.0, 1.2, 0.0)),
+        (name: "fast", eye: (8.5, 2.6, 4.0), target: (10.0, 1.4, 0.0)),
+        (name: "slow", eye: (-14.0, 3.4, 5.0), target: (-12.0, 1.9, 0.0)),
+        (name: "overview", eye: (-2.0, 14.0, 24.0), target: (0.0, 1.0, 0.0)),
+    ],
+    spawns: [
+        (name: "start", at: (4.0, 2.6, 9.0), yaw: 0.0),
+        (name: "slow", at: (-12.0, 1.0, 0.0), yaw: -90.0),
+        (name: "fast", at: (10.0, 1.0, 0.0), yaw: -90.0),
+    ],
+    actors: [(id: "fargoth", spawn: "slow"), (id: "elone", spawn: "fast")],
+    land: (
+        at: (0, 0), size: (70, 30), height: 2.5, cell: 0.5, material: Yellow,
+        shapes: [
+            Course(bank: 0.35, points: [(at: (-30, 0), bed: 1.0, half: 6), (at: (-6, 0), bed: 1.0, half: 6), (at: (2, 0), bed: 1.2, half: 2.5), (at: (18, 0), bed: 0.85, half: 2.5), (at: (24, 0), bed: 0.0, half: 6)]),
+            Hollow(at: (28, 0), radius: 5, floor: -1.0, bank: 0.5),
+        ],
+        water: (cell: 0.5, springs: [(at: (-29, 0), radius: 4, discharge: 4.0)], drains: [(at: (30, 0), radius: 3, level: 0.6)]),
+    ),
+)
