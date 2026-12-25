@@ -21,6 +21,9 @@ character back, nothing is left when the screen closes, the stage keeps the last
 
 **Left out:** the steps "head" and "hair" still offer Morrowind's faces while a shaped person stands there, who does not show them (whole body, no error). The person has no idle animation.
 
+**What the test scene still needs from the game** (`direction.md` 25th 17:50, finding 2; row `level-hosts-home`): `bevyrrowind/crates/mw_exterior_bevy/src/level/human.rs` takes its files through `mw_assets::SharedVfs`
+and waits for the game's `exterior::WorldSetup`; `human_moves.rs` beside it cooks its clips with `mw_bake::anim` and `mw_bake::sources` and reloads on `mw_boot_bevy::hot_reload::DataChanged`. No code moved.
+
 **Next** (design: `superfargoth/docs/specs/human-creator.md`):
 1. `change_look`: the same screen over a flow of its own, and a way to it in a test level.
 2. The body in the world: whoever was shaped still walks around in Morrowind's body.

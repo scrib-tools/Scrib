@@ -10,7 +10,7 @@ use sf_coords::WorldPos;
 use sf_level::{BodyPartPlace, Level, MeshData};
 use sf_scenekit_bevy::KitAppExt;
 use sf_scenekit_bevy::sf_scenekit::KitValue;
-use sf_skin_bevy::BodyPart;
+use sf_skin_bevy::{BodyPart, BodyStyles};
 use sf_world::WorldspaceId;
 use sf_world_bevy::{WorldspaceRegistry, to_grid};
 
@@ -26,6 +26,7 @@ pub fn add(app: &mut App, level: &Level, worldspace: &WorldspaceId) {
         return;
     }
     app.insert_resource(Pieces(level.body_parts.clone(), worldspace.clone())).add_systems(OnEnter(WorldAlive), spawn.after(crate::exterior::WorldSetup));
+    app.kit_options("looks-styles", |w| w.get_resource::<BodyStyles>().map(|s| s.0.0.keys().cloned().collect()).unwrap_or_default());
     app.init_resource::<LampTurn>()
         .kit_action("lamps-turn", |world, value| {
             let mut turn = world.resource_mut::<LampTurn>();

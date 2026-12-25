@@ -43,7 +43,7 @@ pub(super) fn shell(model: &HumanModel, row: &GarmentRow) -> Result<Garment, Fit
     let within = |v: usize| cut.between.is_none_or(|(low, high)| (low..=high).contains(&person.positions[v][1]));
     let mut out = Garment {
         name: name.clone(),
-        look: row.look,
+        look: row.look.clone(),
         over: cut.over.clone(),
         layer: row.layer,
         kind: row.kind.clone(),

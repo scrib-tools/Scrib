@@ -29,9 +29,9 @@
         (name: "helmet", layer: 160, flattens: ["hair"], look: (color: (0.40, 0.39, 0.37), roughness: 0.35),
             shell: (over: ["scalp"], off: 0.012, between: Some((1.58, 2.0)), plate: true)),
         // `within`: only what lies in one of these boxes, here the crown and the back of the neck.
-        (name: "long_hair", kind: "hair", layer: 60, look: (color: (0.16, 0.08, 0.03), roughness: 0.6),
+        (name: "long_hair", kind: "hair", layer: 60, look: (color: (0.16, 0.08, 0.03), roughness: 0.6, light: Some("hair")),
             shell: (over: ["scalp", "nape"], off: 0.018, within: [((-1.0, 1.58, -1.0), (1.0, 2.0, 1.0)), ((-1.0, 1.45, -1.0), (1.0, 1.62, 0.02))])),
-        (name: "hair", kind: "hair", layer: 60, look: (color: (0.05, 0.03, 0.02), roughness: 0.6),
+        (name: "hair", kind: "hair", layer: 60, look: (color: (0.05, 0.03, 0.02), roughness: 0.6, light: Some("hair")),
             shell: (over: ["scalp"], off: 0.015, between: Some((1.58, 2.0)))),
     ],
 )
