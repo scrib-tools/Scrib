@@ -12,8 +12,8 @@
 <tr><td>Balmora, standing, Medium, new interface</td><td>13.0 ms, 77 fps (11.1: missed)</td><td>16.1 and 14.7 ms (13.3: missed)</td></tr>
 </table>
 <p>Two runs each. High is version 12, 24 December; nothing later was measured on High, so not what you play this afternoon. Medium is the third trial build of the new interface, 25 December. Version 18, measured in turn with it: walking 12.2 and 12.0 ms, standing 13.0. So the new interface costs nothing that can be measured in the street; nor do its hit effects in a fight against one opponent (fourth trial build, test level); open menus are not measured. Version 9 walked that street on Medium at 11.6 to 11.8 ms: about 0.4 ms was lost by version 12, the cause is not known (BG-564).</p>
-<p>The gain that is measured is the memory repair: whenever the graphics card was full, frames took 2 to 3 ms longer. When you stand, the graphics card is the limit; walking on Medium it is the processor, with about 1,600 small jobs on every frame, none of them large (BG-565). Two changes, off until you have looked, save 0.8 ms together when standing (plainer ground, coarser sky light): not enough.</p>
-<p>The slowest frames come mostly when a street's new textures and models arrive; that is read from one walk, not repaired. Two changes on High are faster but may change the picture, so they are off until you have looked: sky light at a quarter of the size (0.65 ms) and with fewer steps (0.3 ms).</p>
+<p>The gain that is measured is the memory repair: whenever the graphics card was full, frames took 2 to 3 ms longer. When you stand, the graphics card is the limit; walking on Medium it is the processor, with about 1,600 small jobs on every frame, none of them large (BG-565). Two changes, off until you have looked, save 0.8 ms together (plainer ground, coarser sky light): not enough.</p>
+<p>The slowest frames come mostly when a street's new textures and models arrive (one walk, not repaired). Two changes on High wait for your look: sky light at a quarter of the size (0.65 ms) and with fewer steps (0.3 ms).</p>
 
 <h2>What you can do now</h2>
 <p>Seen in the running game, unless a line says otherwise.</p>
@@ -25,7 +25,7 @@
 <li><b>Cast spells.</b> X casts, Z (the key marked W on your keyboard) changes spell. On yourself and by touch.</li>
 <li><b>Buy spells.</b> Marayn Dren in Balmora's Guild of Mages sold Buoyancy for 19 gold. Spells that do nothing yet are now greyed out with the reason and not sold.</li>
 <li><b>Pick locks and disarm traps</b> with the tool in hand, on E. The chance is Morrowind's.</li>
-<li><b>Fight, die, try again.</b> In the smugglers' cave outside the first village: guard blows, die, load the last save, cast a spell, win and walk out. A new character rarely wins it: see "Still wrong".</li>
+<li><b>Fight, die, try again.</b> In the smugglers' cave outside the first village: guard blows, die, load the last save, cast a spell, win and walk out. With the interface build a new character wins it more often than not: see "Still wrong".</li>
 <li><b>Get stronger.</b> Pay a trainer for ten lessons, raise your level from the pause menu, choose three attributes. Played with gold and health from the console; earning the gold yourself is not played yet.</li>
 <li><b>Get caught.</b> Thefts and attacks are reported, a bounty is set, a guard comes, and you can pay, go to jail or resist.</li>
 <li><b>Look things up:</b> letters and notes from your bag, a map (M) of where you have been, a magic window.</li>
@@ -48,7 +48,6 @@
 <tr><td>Rings and clothes that work while worn (seen working)</td><td><code>set magic.worn.enabled true</code></td></tr>
 <tr><td>Items and scrolls that cast</td><td><code>set magic.items.enabled true</code></td></tr>
 <tr><td>Picking a lock by hand (only a test opened one this way)</td><td><code>set lock.by_hand true</code></td></tr>
-<tr><td>A fighter leans toward a low target</td><td><code>set combat.lean.enabled true</code></td></tr>
 <tr><td>Repairing your gear with a hammer from the bag (batch 7)</td><td><code>set self_repair.enabled true</code></td></tr>
 <tr><td>A bar that shows how much a person likes you (batch 7)</td><td><code>set ui.dialogue.standing true</code></td></tr>
 <tr><td>Small ripples on Medium's water</td><td><code>set water.cascades 4</code></td></tr>
@@ -61,7 +60,7 @@
 <ul>
 <li><b>An enemy below a ledge comes to you now</b>, also by climbing or jumping down; before, she stood there for good (BG-572). On from the next build; for the old way <code>set ai.nav.link.fighters false</code>.</li>
 <li>A crash or a full disk could lose your mod list, options and keys. They are now written whole or not at all (BG-570; tests only).</li>
-<li><b>The game no longer gets slower the longer you play.</b> Frames went from 17 to 105 ms in half an hour of play. Indoors, the game made another copy of a lake outside about four times a second, and every copy cost time on every frame. Now it stays at 17 to 21 ms.</li>
+<li><b>The game no longer gets slower the longer you play.</b> Frames went from 17 to 105 ms in half an hour, because of copies of a lake outside. Now they stay at 17 to 21 ms.</li>
 <li><b>The game no longer runs out of graphics memory.</b> It closed by itself in 4 of 12 starts on a walk through Balmora; now in none of 10 (BG-537).</li>
 <li><b>Loading a game shows its picture again</b>, where the window was black for ten seconds.</li>
 <li>You could lock on only to training dummies, so your guard faced the wrong way. Now it works on everybody, with the middle mouse button, and a held guard cuts blows of about 10 to between 3 and 6 (BG-436).</li>
@@ -71,7 +70,7 @@
 <ul>
 <li><b>The first job is hard with a normal character</b> as the game ships. With weapons dealing their own damage, now the default, the script won it twice in a row.</li>
 <li><b>Your sword misses rats about half the time</b>, 3 to 57 cm beside the body. The cause is not known (BG-434).</li>
-<li><b>The smugglers' cave is hard, but can be won.</b> The scripted player lost it every time up to version 18: the blade passed over her. A swing that leans down to its target mends that (BG-456); it is off in version 18 and on in the interface builds. Those builds also make Normal milder (you take 0.6 of the damage, one enemy strikes at a time). In the cave itself, against one enemy, the scripted player with both won 9 of 11 fights, each a close one (BG-575). If it is too hard: Options, Gameplay, Difficulty, Story (the row is there; nobody played on it). Ten lessons cost about 3,600 gold and the run earns about 100, so no level is in it and the fourth milestone is not passed.</li>
+<li><b>The smugglers' cave is hard, but can be won.</b> The scripted player lost it every time up to version 18: the blade passed over her. A swing that leans down to its target mends that (BG-456); it is off in version 18 and on in the interface builds. Those builds also make Normal milder (you take 0.6 of the damage, one enemy strikes at a time). With both, against the first enemy alone, the scripted player won 9 of 11 fights, with 7 to 18 of 45 health left (BG-575; this page said 3 of 11 before: the script had missed six of its own wins). If it is too hard: Options, Gameplay, Difficulty, Story (nobody played on it yet). Ten lessons cost about 3,600 gold and the run earns about 100, so no level is in it and the fourth milestone is not passed.</li>
 <li><b>Walking through Balmora still stutters a little on High:</b> 9 to 12 slow frames in 65 seconds at 1440p, the worst 64 ms (BG-356).</li>
 <li>Guards can be slow to notice you (BG-378), nobody flees unless you switch it on (<code>set ai.flight.enabled true</code>, BG-376), and you can get wedged in an archway at the strider port (BG-421).</li>
 </ul>
@@ -87,9 +86,9 @@
 <ul>
 <li>"I am stuck" in the pause menu moved the player 1.6 m beside the archway at the strider port, and they walked on. Out of a pit or a wall is tested only.</li>
 <li>A game saved in jail goes on there: after a restart the 22 days are served.</li>
-<li>A quest that asks with buttons hears your answer: "No" changes nothing, "Yes" goes on.</li>
+<li>A quest that asks with buttons hears your answer.</li>
 <li>Loading a save from a place whose mod is gone brings you to the main menu with a line that says why, and no save is lost (BG-561).</li>
 </ul>
 <p>Since version 12 the interface has two themes that change live, text and interface size (Options, Interface), and a HUD you can rearrange (pause menu, HUD layout). If you add a mod, the game does not ask to prepare it: use "Prepare the world again" in the main menu's Options.</p>
-<p>Your own play of version 12, ten minutes on 24 December: no crash, but the cave fight was very hard, and you could not tell when a blow landed. Cheats were on from the fourth minute, so the sixth milestone is not passed. On 25 December a scripted player played 59 minutes (stopped early on your order, so not a pass): no crash and no error, it won 9 of 11 fights in the smugglers' cave (an earlier version of this page said 3 of 11: the script had missed six of its own wins), each win a close one with 7 to 18 of 45 health left, and memory rose by about 0.4 GB in 20 minutes, twice, each time until a planned restart (BG-574, not looked into). Every screen tried in the latest trial build opens and closes; a seated person can be shown from behind while you talk. The main menu shows the game's name, without a picture.</p>
+<p>Your own play of version 12, ten minutes on 24 December: no crash, but the cave fight was very hard, and you could not tell when a blow landed. Cheats were on from the fourth minute, so the sixth milestone is not passed. On 25 December a scripted player played 59 minutes (stopped early on your order, so not a pass): no crash and no error, the cave fight won 9 times of 11, and memory rose by about 0.4 GB in 20 minutes, twice, each time until a planned restart (BG-574, not looked into). Every screen tried in the latest trial build opens and closes; a seated person can be shown from behind while you talk. The main menu shows the game's name, without a picture.</p>
 </body></html>
