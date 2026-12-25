@@ -23,7 +23,8 @@ Start the scene once and look for `sf.audio.step names sounds that are not there
 
 ## State at 13:13 UTC, 25th
 In `claude/after` at c7d461999. Green before the last merges: `sf_audio` whole, `mw_audio` whole, `mw_mods` base records, the sound, touch lab, break-in and feel tests of
-`mw_exterior_bevy` and `mw_rpg_bevy` (then two expectations were corrected). Clippy, `cargo deny`, hakari and CI: not run. The result on the merged tree: the last commits of this branch.
+`mw_exterior_bevy` and `mw_rpg_bevy`. On the merged tree, 13:35 UTC: the named tests of `mw_exterior_bevy`, `mw_rpg_bevy` and `mw_audio_bevy` green (56). Clippy only for `sf_audio` and
+`mw_audio`. Not run: clippy of the game crates, `cargo deny`, hakari, CI, the game. A build stopped by `timeout` leaves damaged objects ("undefined hidden symbol"): `cargo clean -p` what it built.
 
 ## The approved sounds (owner, 25th, 19:20: "all the sounds seem very good", both for variety)
 In the game and on: `audio.step.enabled`, `audio.event.enabled`, `audio.impact.enabled` are `true` in `base/records/tunables.ron`; delete a row there to
