@@ -3,7 +3,7 @@
 **For the owner:** scene `level-night-camp`, switch "Somebody may come" (`rest.visitors.enabled`; off in the game). Pause menu, Rest / Wait, rest eight
 hours: something wakes you before morning, stands 7 to 12 m away and attacks. Look for: do you see it in time, is it clear why you woke?
 
-State 2026-12-25: **visitors are built.** WIP: written, not compiled or tested yet; the policy checks (tunables, content, catalog, wiki) pass.
+State 2026-12-25: **visitors are built.** Named tests (`sf_rpg` visitors, `sf_player_bevy` stand, `mw_rpg_bevy` visitors_tests, rest_tests) and clippy of the touched crates green; CI never ran on it.
 - Engine: record `sf.rpg.visitor` and its draw (`sf_rpg/src/visitors.rs`), where somebody can stand (`sf_player_bevy/src/stand.rs`).
 - Game: `mw_rpg_bevy/src/visitors.rs`, `base/records/visitors.ron` (the wild takes the region's own list, 4 of a hundred hours: a guess; the scene's
   own row), `mw_rpg` `levelled_creature`. How it works: `superfargoth/docs/specs/rest.md` "Visitors". One more visitor needs: a file.
