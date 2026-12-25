@@ -325,8 +325,8 @@ const DAMAGE_LINES: usize = 10; // tunables: const (length of a log message)
 /// A record's tag, size and two flag words.
 const RECORD_HEADER: usize = 16; // tunables: const (file layout)
 
-/// What content files end in. `omwaddon`: what OpenMW's editor writes for a mod, the same format with the same version and no record of its own
-/// (`apps/opencs/model/doc/savingstages.cpp` `WriteHeaderStage`). A file with OpenMW's newer format mark (`FORM`) has a header we refuse.
+/// What content files end in. `omwaddon`: what `OpenMW`'s editor writes for a mod, the same format with the same version and no record of its own
+/// (`apps/opencs/model/doc/savingstages.cpp` `WriteHeaderStage`). A file with `OpenMW`'s newer format mark (`FORM`) has a header we refuse.
 pub const CONTENT_EXTENSIONS: [&str; 3] = ["esm", "esp", "omwaddon"];
 
 /// Whether a file of this name is a content file ([`CONTENT_EXTENSIONS`]).

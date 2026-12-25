@@ -52,10 +52,12 @@ pub struct ModChanges {
 }
 
 /// Whether a mod nobody has decided about is on; none: it is no folder of the player's. A folder was put there to be used. One that needs
-/// another of the same folder is a choice in it, often an alternative to the next: the player makes it. So is a part ([`ModManifest::choice`]).
+/// another of the same folder is a choice in it, often an alternative to the next: the player makes it, unless it is the only one. So is a part ([`ModManifest::choice`]).
 fn new_is_on(repo: &ModRepository, manifest: &ModManifest) -> Option<bool> {
     let root = manifest.root.as_ref()?;
-    Some(!manifest.choice && !manifest.dependencies.keys().any(|d| repo.get(d).is_some_and(|m| m.root.as_ref() == Some(root))))
+    let leans = |m: &ModManifest| m.dependencies.keys().any(|d| repo.get(d).is_some_and(|other| other.root.as_ref() == Some(root)));
+    let rivals = || repo.manifests().iter().filter(|m| m.id != manifest.id && m.root.as_ref() == Some(root) && !m.choice && leans(m)).count();
+    Some(!manifest.choice && (!leans(manifest) || rivals() == 0))
 }
 
 /// Module docs.
