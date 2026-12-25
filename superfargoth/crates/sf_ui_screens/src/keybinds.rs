@@ -107,7 +107,7 @@ const ROW_HEIGHT: f32 = 40.0; // tunables: const (layout grid)
 /// Shares of a line: the name, one slot, hold or toggle, reset.
 const SHARES: [f32; 4] = [5.0, 3.0, 2.0, 2.0]; // tunables: const (layout grid)
 /// The widest a question gets.
-const ASK_WIDTH: f32 = 640.0; // tunables: const (layout grid)
+const ASK_WIDTH: f32 = 680.0; // tunables: const (layout grid)
 
 /// A part of a line that takes `share` of its width whatever is in it, so the columns are the same in every row and in the heads.
 fn share(share: f32) -> Node {
@@ -329,8 +329,7 @@ pub(crate) fn spawn_keybinds(
         c.spawn((part("sf-keybinds-header-reset"), share(SHARES[3]), ChildOf(header)));
         let rows = kit::list(c, table, "sf-keybinds-rows", 1.0);
 
-        // With the column's own gap, that of a group: a row cut by the list's end does not touch the button.
-        let foot = Node { flex_shrink: 0.0, margin: UiRect::top(text_px(GAP[2] - GAP[1])), align_items: AlignItems::Center, column_gap: text_px(GAP[2]), ..Node::default() };
+        let foot = Node { flex_shrink: 0.0, align_items: AlignItems::Center, column_gap: text_px(GAP[2]), ..Node::default() };
         let foot = c.spawn((part("sf-keybinds-foot"), foot, ChildOf(table))).id();
         let (reset_all, _) = spawn_framed_button(c, Some(foot), "sf-keybinds-reset-all", labels.reset_all.clone(), &colors);
         c.entity(reset_all).insert(KeybindCell(KeybindCellKind::ResetAll));

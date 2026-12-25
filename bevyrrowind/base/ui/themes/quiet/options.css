@@ -104,12 +104,12 @@
 }
 
 /* ---------------------------------------------------------------- the questions of both screens
-   No word of the list behind shines through, and the room around the words is the kit's (the old sheet gives a window 8px). */
+   Solid, as the old sheet has them, so no word of the list behind shines through; the room around the words is the kit's (the old sheet gives 8px). */
 
 .sf-options-confirm,
 .sf-options-keep,
 .sf-keybinds-overlay,
 .sf-keybinds-confirm {
     padding: 24px;
-    background-color: var(--quiet-ground);
+    background-color: rgb(0, 0, 0);
 }
