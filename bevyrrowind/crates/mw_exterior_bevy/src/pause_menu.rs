@@ -236,6 +236,7 @@ pub(crate) fn settings_store(registry: &UiRegistry, profile: Option<&sf_mods::Pr
         warn!("settings: {issue:?}");
     }
     crate::prepare_again::not_offered(&mut store);
+    crate::looks_option::not_offered(&mut store);
     UiSettingsStore(store)
 }
 

@@ -62,7 +62,7 @@ use bevy_math::{Quat, Vec2, Vec3};
 use bevy_time::{Fixed, Time};
 use bevy_transform::components::Transform;
 use sf_anim_bevy::{AnimSystems, Animator};
-use sf_anim_graph::{CompiledGraph, GroundSample, NodeKind, ParamId, SlotId};
+use sf_anim_graph::{CompiledGraph, GroundSample, NodeKind, ParamId, Params, SlotId};
 use sf_controller::{
     AvoidAgent, Avoidance, CharacterFrame, Gait, GroundHit, KinematicMover, MoveInput, ProbeQuery,
     RootDelta, TurnClip, TurnInput, TurnSteps,
@@ -1128,6 +1128,26 @@ struct FedParams {
     way_left: Option<ParamId>,
 }
 
+impl FedParams {
+    /// Writes one mover's values to the parameters its graph has.
+    fn write(self, params: &mut Params, v: FeedValues, turn_clip: f32, strafing: bool, way: Way) {
+        for (id, on) in [(self.moving, v.moving), (self.running, v.running), (self.strafing, strafing)] {
+            if let Some(id) = id {
+                params.set_bool(id, on);
+            }
+        }
+        if let Some(id) = self.direction {
+            params.set_vec2(id, v.direction);
+        }
+        let floats = [(self.turn, v.turn), (self.turn_clip, turn_clip), (self.speed, v.speed), (self.way_gone, way.gone), (self.way_left, way.left)];
+        for (id, value) in floats {
+            if let Some(id) = id {
+                params.set_float(id, value);
+            }
+        }
+    }
+}
+
 /// [`AnimParamNames`] resolved once per compiled graph, not per mover and frame: a name lookup
 /// scans the graph's parameter list (50 names in a humanoid graph), and every mover's animator
 /// shares one of a few graphs. Graphs are held weakly, so a dropped graph's address is never
@@ -1252,34 +1272,9 @@ fn feed_animators<G: GroundProbe + Resource>(
         a.drive.release_feet |= m.turn.gave_up();
         a.drive.settles = m.settles;
         a.drive.sway = f32::from(on_feet(&m));
-        let params = &mut a.instance.params;
-        if let Some(id) = ids.moving {
-            params.set_bool(id, v.moving);
-        }
-        if let Some(id) = ids.direction {
-            params.set_vec2(id, v.direction);
-        }
-        if let Some(id) = ids.running {
-            params.set_bool(id, v.running);
-        }
-        if let Some(id) = ids.turn {
-            params.set_float(id, if v.moving || steps { v.turn } else { 0.0 });
-        }
-        if let Some(id) = ids.turn_clip {
-            params.set_float(id, m.turn_value);
-        }
-        if let Some(id) = ids.speed {
-            params.set_float(id, v.speed);
-        }
-        if let Some(id) = ids.strafing {
-            params.set_bool(id, !dormant && m.applied.desired_facing.is_some());
-        }
-        if let Some(id) = ids.way_gone {
-            params.set_float(id, way.gone);
-        }
-        if let Some(id) = ids.way_left {
-            params.set_float(id, way.left);
-        }
+        let turn = if v.moving || steps { v.turn } else { 0.0 };
+        let strafing = !dormant && m.applied.desired_facing.is_some();
+        ids.write(&mut a.instance.params, FeedValues { turn, ..v }, m.turn_value, strafing, way);
         if (dormant && !grounded) || !settings.foot_probes {
             FootProbes::drop_samples(a);
         } else if ground.is_some() {
