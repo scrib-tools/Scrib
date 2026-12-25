@@ -14,7 +14,7 @@ PROFILE = OUT / 'owner-profile.toml'  # the mods to play with, a profile of the 
 SETTINGS = {'ui.theme.active': 'quiet', 'ui.main_menu.look': 'modern'}
 HUD = re.compile(r'^(Health|Magicka|Fatigue|[NSEW]{1,2} \d{3}|\d+(/\d+)?)$')
 NO_WORDS = re.compile(r'^[a-z][a-z0-9]*([-_.][a-z0-9]+)+$|^s[A-Z][a-z]\w+$|[{}]|\ufffd|%[A-Z]|MISSING|^\W*$')
-FINE = {'<', '>', ',', '-', '+', '...', '•', '|', '/'}
+FINE = {'<', '>', ',', '-', '+', '...', '•', '·', '|', '/'}
 PICK = "Apprentice's Lockpick"
 faults = []
 
