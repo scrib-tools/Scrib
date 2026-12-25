@@ -11,8 +11,8 @@ still has; pull request 25).
 
 **`main` 238dcb31e (batch 18) is merged** (cfaf16ead), all 15 conflicts cleared: the console's click on a level's own object (`BodyVisual`) hangs on what `LevelHost::place` returns, a dulled piece laid down
 keeps its meters through the engine's `put_down`, "I am stuck" stands beside the engine's way into the options.
-**Tests passed on it (Linux):** `sf_sample` 124 (2 ignored), `mw_rpg_bevy` 767, `sf_ui_screens` 354, `mw_saves_bevy` 103, `sf_player_bevy` 13, `sf_level_bevy` 7, `mw_exterior_bevy` `level::` 273 and `pause_menu::` 20,
-`mw_devtools_bevy` `catalog` 8; tunables, catalog and content censuses, wiki refs. Clippy was still running when this was written. **Not run:** the rest of `mw_exterior_bevy`, `mw_crime_bevy`, the app, `cargo hakari`, `cargo deny`
+**Tests passed on it (Linux):** `sf_sample` 124 (2 ignored), `mw_rpg_bevy` 767, `sf_ui_screens` 354, `mw_saves_bevy` 103, `sf_player_bevy` 13, `sf_level_bevy` 7, `mw_exterior_bevy` whole (488),
+`mw_devtools_bevy` `catalog` 8; tunables, catalog and content censuses, wiki refs. Clippy is clean on `sf_sample`, `mw_exterior_bevy`, `mw_rpg_bevy`, `sf_player_bevy`. **Not run:** `mw_crime_bevy`, the app, `cargo hakari`, `cargo deny`
 (not installed here; manifests of `sf_player_bevy` and `sf_ui_screens` changed, no new outside dependency).
 
 **To try it:** `cargo run -p sf_sample`: walk, look, jump, swing; Esc and I stop the game; Q bolts the closed door, E unbolts it, hold E for the list. Ann: E talks, choose, Esc ends, E talks again. In the game
