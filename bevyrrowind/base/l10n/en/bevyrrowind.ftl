@@ -485,6 +485,9 @@ death-choose-save = Choose a save
 
 ## Loading screen (mw_exterior_bevy loading_screen.rs): the hint while the first load compiles the
 ## known shaders (pipeline-warmup.md W7; a first launch or a new graphics driver).
+# What it says else; with the place's name when a journey leads there.
+loading = Loading
+loading-place = Loading { $place }
 loading-shaders = Preparing shaders: { $count } left
 
 ## Inventory, Carry view (mw_rpg_bevy inventory_ui.rs; records/inventory.ron): the verbs of the footer, the sort
@@ -679,6 +682,8 @@ chargen-back = Back
 chargen-next = Next
 chargen-ok = OK
 chargen-cancel = Cancel
+# Over a question that helps to find a class: which one it is, and how many there are.
+chargen-question-of = { $at } of { $count }
 chargen-found = Your answers come to:
 # What the answers came to is not in the player's data ($pick: its id).
 chargen-found-gone = Your answers come to { $pick }, which this game does not have. Choose another way.
@@ -894,7 +899,7 @@ map-pin = Pin
 map-unpin = Remove pin
 map-pins-full = No more pins fit on the map.
 map-none = There is no map of this place.
-map-not-baked = This map has not been drawn yet. Close the game and run: bevyrrowind bake --only-map
+map-not-baked = This map has not been drawn yet. "Prepare the world again" in the options draws it.
 
 # Brewing (alchemy_screen.rs). The refusals and the results use the game's own words where its data has them.
 alchemy-title = Brew a potion
@@ -1001,6 +1006,7 @@ legend-previous = Previous
 legend-next = Next
 legend-zoom-in = Zoom in
 legend-zoom-out = Zoom out
+legend-find-me = Find me
 legend-less = Less
 legend-more = More
 legend-clear = Clear

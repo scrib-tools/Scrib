@@ -102,7 +102,7 @@ Non-goals: an HTML engine, editing, floats, tables, columns, hyphenation.
   `Overflow::scroll_y` viewport, bookmark = first visible item.
 - **Fragments**: one `Text` per `Lines` fragment (`TextSpan` per run, `InlineImage` per image,
   `justify` from `align`), absolute at `y`, height fixed to the fragment's. A paragraph that goes on
-  draws its **next line, to the end of its word, transparent** (`ReaderTail`): the last glyph keeps its
+  draws its **next line, to the end of its word, transparent** (`ReaderTail`; `ReaderTailSystems` keeps it so after a sheet gave the page its colour): the last glyph keeps its
   kerning against the next one (else it no longer fits) and greedy breaking sees the whole next word;
   the page's last line is justified, as in CSS fragmentation. Block images: `ImageNode`, aligned.
 - **Events** (`ReaderEvent { reader, action }`): `Prev`/`Next` turn pages (scroll: 90 % of the

@@ -6,10 +6,13 @@
 //!   its stats, voice and talk passes it by, on no render layer, its animation an [`AnimPreview`] (real time, no events).
 //! - It wears what the character will: over a running game what the player wears, else the `player` record's own clothes;
 //!   never what covers or hides the head or the hair ([`bare_head`]): those are being picked.
+//! - Its first body comes at once, another when the picks have rested for [`BODY_REST_S`]: a held key passes a list without a body for each entry.
 //! - The shots are `inv.framing` rows: slot `chargen_<step>` for the open tab, else `chargen`.
 //! - In the windows it is there while the open one has a picture; its shot is slot `chargen_window_<window>`.
 //! - Its body is turned as the screen says (`sf_ui::turn`). The body, not the root: camera and lights go with the root.
 //! - It goes with the screen's [`ChargenHost`], however that goes. Without a screen nothing here runs.
+
+use std::time::Duration;
 
 use bevy_app::prelude::*;
 use bevy_camera::visibility::RenderLayers;
@@ -17,6 +20,7 @@ use bevy_color::LinearRgba;
 use bevy_ecs::prelude::*;
 use bevy_log::warn;
 use bevy_math::{Quat, Vec2};
+use bevy_time::{Real, Time};
 use bevy_transform::components::Transform;
 use mw_actors::NPC_KIND;
 use mw_boot_bevy::hot_reload::LiveRecords;
@@ -27,7 +31,8 @@ use sf_character_bevy::{Character, CharacterBody, CharacterContent, CharacterSys
 use sf_item_pictures_bevy::{ItemPictureRules, light_set};
 use sf_records::{RecordDb, RecordId};
 use sf_stage_bevy::{StageShot, StageView};
-use sf_tunables_bevy::Tunables;
+use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Net, Scope, Source, Unit, def};
+use sf_tunables_bevy::{Tunables, TunablesAppExt};
 use sf_ui_inventory::FramingDef;
 use sf_ui_screens::{ChargenScreen, ChargenScreenParts, ChargenWindowsParts, ChargenWindowsScreen, ScreenSystems};
 
@@ -39,19 +44,44 @@ use crate::wear_camera::{BackdropChoice, BodyBones, LIGHTS, backdrop_row, settle
 /// The `inv.framing` slot of the whole body, and the prefix of a step's.
 const SLOT: &str = "chargen";
 
+/// `ui.chargen.body_rest_s`: how long the picks stand before the figure gets the body of them.
+pub const BODY_REST_S: Def<f32> = def!(float "ui.chargen.body_rest_s" = 0.15)
+    .range(0.0, 2.0)
+    .unit(Unit::Seconds)
+    .help("Walking through people, faces or hair builds a body once the choice has stood for this long, not for each one passed; more than the pause between two steps of a held key")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Presentation);
+
+/// Every tunable of the figure.
+pub const TUNABLES: &[&dyn AnyDef] = &[&BODY_REST_S];
+
+/// The live [`BODY_REST_S`].
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+struct BodyRest(f32);
+
+impl Default for BodyRest {
+    fn default() -> Self {
+        Self(BODY_REST_S.default_value())
+    }
+}
+
 /// On the figure's root.
 #[derive(Component, Clone, Copy, Debug)]
 pub struct ChargenFigure;
 
-/// On the screen's root: its figure, and the person and shot it has.
+/// On the screen's root: its figure, the person and shot it has, and who comes next and since when (real time).
 #[derive(Component, Debug)]
 struct Shown {
     figure: Entity,
     person: Option<Person>,
     shot: Option<StageShot>,
+    wanted: Option<(Person, Duration)>,
 }
 
 pub(crate) fn add(app: &mut App) {
+    app.register_tunables(TUNABLES).init_resource::<BodyRest>();
+    let _ = app.add_tunable(&BODY_REST_S).bind_resource(|r: &mut BodyRest, v| r.0 = v);
     app.add_observer(strike).add_systems(
         Update,
         (dress.before(CharacterSystems), (preview, turn, stage).chain().after(CharacterSystems))
@@ -73,12 +103,13 @@ fn strike(gone: On<Remove<ChargenHost>>, mut commands: Commands, shown: Query<&S
 fn dress(
     mut commands: Commands,
     characters: Res<Characters>,
+    (time, rest): (Res<Time<Real>>, Res<BodyRest>),
     stats: Option<Res<MwStats>>,
     mut screens: Query<(Entity, Ref<ChargenHost>, Option<&mut Shown>, Has<ChargenScreen>, Option<&ChargenWindowsScreen>)>,
     avatars: Query<&Character, With<PlayerAvatar>>,
 ) {
     let Some(stats) = stats else { return };
-    for (screen, host, shown, tabs, windows) in &mut screens {
+    for (screen, host, mut shown, tabs, windows) in &mut screens {
         let pictured = windows.is_some_and(|w| w.turned().is_some());
         if !tabs && !pictured {
             if let Some(shown) = shown {
@@ -89,11 +120,20 @@ fn dress(
         }
         // A window may have got its picture after the last pick.
         let new = pictured && shown.is_none();
-        if !host.is_changed() && !new {
-            continue;
-        }
-        let person = host.draft().and_then(|i| i.person(&stats.db));
-        if person.is_none() || shown.as_ref().is_some_and(|s| s.person == person) {
+        let picked = (host.is_changed() || new).then(|| host.draft().and_then(|i| i.person(&stats.db))).flatten();
+        let person = if let Some(shown) = &mut shown {
+            if let Some(picked) = picked {
+                if shown.person.as_ref() == Some(&picked) {
+                    shown.wanted = None;
+                } else if shown.wanted.as_ref().is_none_or(|(person, _)| *person != picked) {
+                    shown.wanted = Some((picked, time.elapsed()));
+                }
+            }
+            shown.wanted.take_if(|(_, since)| time.elapsed().saturating_sub(*since).as_secs_f32() >= rest.0).map(|(person, _)| person)
+        } else {
+            picked
+        };
+        if person.is_none() {
             continue;
         }
         let worn = avatars.iter().find(|_| !host.new_game()).and_then(|c| match c {
@@ -120,7 +160,7 @@ fn dress(
                 // Closed in this same frame: no figure that nobody takes away.
                 if world.get::<ChargenHost>(screen).is_some() {
                     let figure = world.spawn((Name::new("creation figure"), ChargenFigure, recipe, RenderLayers::none())).id();
-                    world.entity_mut(screen).insert(Shown { figure, person, shot: None });
+                    world.entity_mut(screen).insert(Shown { figure, person, shot: None, wanted: None });
                 }
             });
         }
@@ -235,7 +275,7 @@ mod tests {
         let dressed = CharacterBody { body, skeleton: String::new(), key, outfit: std::sync::Arc::default(), meshes: Vec::new(), cloth_joints: Vec::new() };
         let figure = app.world_mut().spawn(dressed).id();
         let model = ChargenWindowsModel { figure: Some(Picture { shown: true, turned: 600, ..Picture::default() }), ..ChargenWindowsModel::default() };
-        let screen = app.world_mut().spawn((ChargenWindowsScreen::new(model), Shown { figure, person: None, shot: None })).id();
+        let screen = app.world_mut().spawn((ChargenWindowsScreen::new(model), Shown { figure, person: None, shot: None, wanted: None })).id();
         let off = |app: &App, body, wanted| app.world().get::<Transform>(body).unwrap().rotation.angle_between(Quat::from_rotation_y(wanted));
         for (to, wanted) in [(600.0, 0.632_09), (0.0, -std::f32::consts::PI), (500.0, 0.003_14), (999.0, std::f32::consts::PI)] {
             app.world_mut().get_mut::<ChargenWindowsScreen>(screen).unwrap().turn(to);

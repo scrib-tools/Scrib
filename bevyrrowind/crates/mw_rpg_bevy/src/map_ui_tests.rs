@@ -184,7 +184,8 @@ fn the_map_action_opens_and_closes_it_and_escape_closes_it_too() {
     let mut app = playing(Some(unbaked()), None);
     press(&mut app, KeyCode::KeyM);
     assert!(open(&app));
-    assert!(screen(&mut app).notice.contains("bake --only-map"), "nothing baked: it opens and says what to run");
+    let notice = screen(&mut app).notice.clone();
+    assert!(notice.contains("options") && !notice.contains("bake"), "nothing baked: it opens and says what a player can do: {notice}");
     press(&mut app, KeyCode::KeyM);
     assert!(!open(&app));
     assert_eq!(app.world_mut().query::<&MapScreen>().iter(app.world()).count(), 0, "nothing left to run");
