@@ -11,6 +11,33 @@ Two parked branches of November and December come home behind switches that are 
 ### ui-words
 First of all rows, about one hour, one lane. The owner wants no clumsy words on the screen (`COMMON.md` 11). `docs/briefs/lanes/ui-words.md` on this branch is a list of 138 better texts (`key | old | new | tests`). Put them into the `.ftl` files; where a row says "fallback only", the same words into the Rust default and its test, so that both agree. A key that has changed since (the sample's moved) or that you find worse than the old one: skip it and say so. One name per thing: Inventory (not bag), tracked quest, controller (not pad, gamepad), Key bindings, Character only for the sheet. `dialogue-standing` belongs to lane `menu`: leave it. Into `claude/after` by 14:30, small commit, so that the other lanes meet it early.
 
+## The ready-made human (owner, 25 December, 12:35): read `human.md` on this branch first, it holds the seam and who owns what
+From `origin/claude/after`, back into it by 18:30, off in the game. `human-core`, `human-rig`, `human-measures` first, in this order; the others beside them. The owner wants to see by tonight: one adjustable body with one adjustable head, walking.
+
+### human-core
+Lane `life` first. Types and tests within 45 minutes, then the converter (reader of `.npz`: a crate if a good one exists, else zip plus the small `.npy` header), the cooked file, evaluation, a skinned figure in the level `human` with sliders on the panel for the strongest identity shapes and a few expressions. Spec `superfargoth/docs/specs/parametric-human.md`.
+
+### human-rig
+Lane `people` first. The human moves with the clips we have: its 64 joints mapped by a file to the skeleton of our characters (`sf_character`, `sf_anim`; there is retargeting for imported clips, read it first), rest poses reconciled, feet on the ground when the legs get longer or shorter. No pose corrections come with the model: look at what the 88-joint rig with twists gives to shoulders, elbows and knees. Headless: hands, feet and head end where the clip puts them, for a small, a tall and a heavy body. No new clips.
+
+### human-measures
+The model's sliders have no names. Make sliders a person understands: height, weight, muscle, age, shoulder, hip and leg length; for the face jaw, chin, cheek, nose, mouth, brow, eyes. Known way: measure many random bodies on the mesh itself and solve for the direction that changes one measure and leaves the others (Allen and others 2003, Blanz and Vetter 1999; open the papers). A measure is a line in a file (from which vertex group to which), so one more slider needs a file. Then about ten people as preset files. `Anny` (CC0 data) knows gender, age and weight by name: look whether it helps. Clamp to bodies that can exist.
+
+### human-lod
+Three to five detail levels of one topology that follow every shape and expression: simplify once on the template, carry shapes, weights and UVs over (`sf_lod`, meshoptimizer; Meta's MHR has seven levels as a yardstick). Target: 30 people on screen cost no more triangles than our people today plus the near ones in full. Print counts, no benches.
+
+### human-looks
+Skin, eyes and hair react to light as in shipped games: skin with scattering, a wet eye with depth, hair with its two highlights; today we have none of it. Community Shaders has `Skin.hlsli` and `HairShading.hlsli` (GPL-3.0 with exceptions: port with source and commit; leave its textures). Works on any character of ours, chosen by a material's data. The model has no skin picture: a procedural base (tone, redness, pores by vertex group) as data. High and Medium with a cheaper arm.
+
+### human-dress
+Clothes, armour, hair and beards follow a body of any shape: each garment vertex bound once to the nearest place on the template, then carried along; hidden skin is cut away; nothing pokes through on a thin, a heavy and a tall body (headless count). A garment made for another body is first laid onto the template. Look first at what `sf_character` cuts and assembles today, and at how others do it (Outfit Studio's sliders, MakeHuman's clothes: open the sources). Generic, then one Morrowind shirt and one cuirass.
+
+### human-creator
+Lane `gaps` first (it made character creation). First the page for the owner (`docs/reviews/sheet-human-creator-2026-12-25.html`): how the player shapes a person: presets to start from, blending between people, sliders by body part, or several of them; how much is shown at first; what Morrowind's own faces become. Read `character-creation.md`, how Baldur's Gate 3, Cyberpunk and MetaHuman do it. Meanwhile what every option needs: the shape by name in the appearance record, saved, loaded, carried by the one figure in the creator.
+
+### human-peoples
+Pointed ears, tusks, heavy brows, cat and lizard heads: the model learned adult humans, none of this is in it. Extra shapes on the same mesh as files, from a few pulled points with soft reach, no sculpting program needed; the CC0 targets of MakeHuman have ears. Elf and orc first. Cat and lizard heads: write down honestly whether a shape is enough or another mesh is needed. A page with the ways, before more than one ear is built.
+
 ## The owner's picks of 25 December, 12:35 (after `design-gate` and `ui-words`, before every other row)
 Owner, on a list of ideas: "let's do 1-2-3 and moss on stones + archers and mages that take cover" (1 = leaves and needles falling from trees in the wind, 2 = footprints with the shape of paws, claws and boots, 3 = tests that feed broken files to our readers). `COMMON.md` 12 holds: research, a page with options, spec, then code; build meanwhile what every option needs. Engine first, on made-up content; each its own small scene, switch on the panel, off in the game. From `origin/claude/after`, back into it by 19:00. The two remasters the ideas came from are closed: take no file or code from them.
 
