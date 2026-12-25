@@ -926,6 +926,7 @@ fn start_mod(long: bool, i: usize) -> StartMod {
         refuses: (0..i % 2).map(|n| name(long, n + 2, "Old rope")).collect(),
         loses_to: vec![name(long, i + 1, "Best knots")],
         errors: Vec::new(),
+        unused: if i == 1 { vec![if long { description() } else { "Not used: songs for the pipe (3 files)".into() }] } else { Vec::new() },
     }
 }
 
