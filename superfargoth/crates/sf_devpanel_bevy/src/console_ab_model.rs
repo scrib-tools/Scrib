@@ -297,7 +297,7 @@ impl Measured {
                 let mut out = vec![format!("ab {} {} -> {}: {} pair(s) of {:.1} s (B - A, positive = B costs more)", schedule.tunable, schedule.a, schedule.b, schedule.phases, schedule.phase_s)];
                 for (label, metric) in [("frame", Metric::Median), ("main", Metric::Main), ("render", Metric::Render), ("GPU", Metric::Gpu)] {
                     let Some(d) = deltas.iter().find(|d| d.metric == metric) else {
-                        let why = if metric == Metric::Gpu { " (GPU timers are off: start the game with BEVYRROWIND_PANEL_GPU_TIMERS=1; `--set` comes too late)" } else { "" };
+                        let why = if metric == Metric::Gpu { " (GPU timers are off: `help diag.panel.gpu_timers` names the environment variable that starts them; `--set` comes too late)" } else { "" };
                         out.push(format!("  {label:<6} no measurement{why}"));
                         continue;
                     };
@@ -388,7 +388,7 @@ impl Measured {
                 )
             }
         };
-        format!("{} | {tried} | {measured} | {} | console `ab` / `sweep`, mw_devtools_bevy perf/console_ab.rs", meta.date, verdict)
+        format!("{} | {tried} | {measured} | {} | console `ab` / `sweep`, sf_devpanel_bevy console_ab.rs", meta.date, verdict)
     }
 }
 
@@ -407,7 +407,7 @@ pub struct Meta {
     pub render: Option<(u32, u32)>,
     /// The temporal resolve running: `MSAA`, `TAA`, `DLSS quality`...; `None` when unknown.
     pub upscaler: Option<String>,
-    /// `dev` / `release` (`perf::build_label`).
+    /// `dev` / `release` ([`crate::build_label`]).
     pub build: &'static str,
     /// `None` when the power source could not be read.
     pub on_battery: Option<bool>,

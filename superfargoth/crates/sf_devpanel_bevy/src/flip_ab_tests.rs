@@ -1,37 +1,7 @@
-use clap::Parser;
-
 use super::*;
-use crate::perf::PerfFlags;
-
-/// A command with `--bench` and the perf flags, as the game's `view`.
-#[derive(Parser)]
-struct Cli {
-    #[arg(long)]
-    bench: Option<std::path::PathBuf>,
-    #[command(flatten)]
-    perf: PerfFlags,
-}
-
-fn parse(args: &[&str]) -> Result<Cli, clap::Error> {
-    Cli::try_parse_from(std::iter::once("view").chain(args.iter().copied()))
-}
 
 fn standing() -> Scenario {
     Scenario::from_json(r#"{"name":"gc","measure":{"kind":"duration","seconds":10}}"#).unwrap()
-}
-
-#[test]
-fn ab_flags_parse_and_need_a_bench() {
-    let cli = parse(&["--bench", "b.json", "--ab", "groundcover.blades.enabled=false,true", "--ab-phase-s", "3", "--ab-phases", "2"]).unwrap();
-    assert_eq!(cli.perf.ab, ["groundcover.blades.enabled=false,true"]);
-    let two = parse(&["--bench", "b.json", "--ab", "x=0,1", "--ab", "y=2,3"]).unwrap();
-    assert_eq!(two.perf.ab, ["x=0,1", "y=2,3"], "one after another in one launch");
-    assert_eq!((cli.perf.ab_phase_s, cli.perf.ab_phases, cli.perf.ab_settle_s), (Some(3.0), Some(2), None));
-    assert!(parse(&["--ab", "x=0,1"]).is_err(), "--ab without --bench");
-    let p = &cli.perf;
-    let spec = specs(None, &p.ab, p.ab_phase_s, p.ab_phases, p.ab_settle_s).unwrap().remove(0);
-    assert_eq!((spec.tunable.as_str(), spec.a.as_str(), spec.b.as_str()), ("groundcover.blades.enabled", "false", "true"));
-    assert_eq!((spec.phase_s, spec.phases, spec.settle_s), (Some(3.0), Some(2), None));
 }
 
 #[test]
@@ -156,12 +126,4 @@ fn a_running_bench_flips_the_tunable_at_each_phase_boundary() {
     assert_eq!(flips, [0.25, 0.5, 0.75, 1.0], "B, A, B at the phase boundaries, then A");
     let store = &app.world().resource::<Tunables>().0;
     assert_eq!(store.var(store.id("test.ab.flag").unwrap()).set_by(), SetBy::CommandLine, "at the command-line layer");
-}
-
-#[test]
-fn the_module_tunables_are_catalogued() {
-    let store = crate::perf::tunables::catalog_store().unwrap();
-    for def in TUNABLES {
-        assert!(store.id(def.name()).is_some(), "{} not in CATALOG", def.name());
-    }
 }

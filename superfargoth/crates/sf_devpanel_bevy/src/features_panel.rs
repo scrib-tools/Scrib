@@ -1,13 +1,12 @@
 //! The dev Features panel (slice FS-UI1; spec `superfargoth/docs/specs/feature-switches.md` "Dev
 //! Features panel"; UE's show flags menu, Unity's Rendering Debugger): every registered feature
-//! switch by category, each row a toggle. Ctrl+F3 in every interactive run, release included (it
-//! rides on [`crate::live_ab::add`] like the F3 panel); console and BRP `flip featurespanel`
-//! ([`crate::live_ab::Switch::FeaturesPanel`]).
+//! switch by category, each row a toggle. Ctrl+F3, release included
+//! ([`crate::keys`], or the game's own key).
 //!
 //! - **An overlay, not a menu screen:** the game keeps running (the clock, the frame, the F3
 //!   graph), so a flip shows at once. Open, it suspends the player's controls and frees the cursor
-//!   through the menus' seam (`PlayerMode::paused`: the body stands, `mw_player_bevy` frees the
-//!   cursor on the edge and grabs it again after the close); without a player (viewers) it frees
+//!   through the game's seam ([`ControlsPause`]: the body stands, the game frees the
+//!   cursor on the edge and grabs it again after the close); without one (viewers) it frees
 //!   the cursor itself and restores it on close. Not a `ui.screen`: a Menu-layer screen pauses the
 //!   same way but takes a record, a template and the router's covered-screen rules for a dev
 //!   overlay that needs none of them.
@@ -41,9 +40,7 @@ use bevy_ui::prelude::Text;
 use bevy_ui_widgets::Activate;
 use bevy_window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 use bevy_color::Color;
-use mw_game_core::player::PlayerMode;
-use mw_rpg_bevy::dialogue::menu_has_keyboard;
-use sf_scenekit_bevy::paused_after;
+use sf_scenekit_bevy::{ControlsPause, paused_after};
 use sf_tunables_bevy::{
     Category, FeatureSwitches, FeatureToggled, Id, PeelTunable, SetBy, TunableSystems, Tunables, TunablesAppExt,
 };
@@ -54,7 +51,7 @@ use crate::features_panel_model::{self as model, AbCell, DeltaCell, LiveMeans};
 use crate::perf_panel::PerfFrameFeed;
 use crate::switch_probe::{QuickAb, SwitchProbe, start_quick_ab};
 
-/// Whether the panel is open (Ctrl+F3, `flip featurespanel`).
+/// Whether the panel is open (Ctrl+F3).
 #[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FeaturesPanel {
     pub open: bool,
@@ -90,7 +87,7 @@ struct PanelState {
     /// The last action's answer, and whether it is still to be shown.
     note: String,
     note_dirty: bool,
-    /// `PlayerMode::paused` before the panel opened.
+    /// Whether the controls were paused before the panel opened.
     saved_paused: Option<bool>,
     /// A menu was open when the panel opened.
     menu_then: bool,
@@ -102,7 +99,7 @@ struct PanelState {
 #[derive(Component)]
 pub struct FeaturesPanelRoot;
 
-/// Adds the panel (the key and console reach it through [`crate::live_ab`]).
+/// Adds the panel; a key or a command writes [`FeaturesPanel`].
 pub struct FeaturesPanelPlugin;
 
 impl Plugin for FeaturesPanelPlugin {
@@ -140,7 +137,7 @@ impl Plugin for FeaturesPanelPlugin {
             .add_systems(PreUpdate, live.run_if(is_open).before(TunableSystems::Apply))
             .add_systems(
                 Update,
-                (menu_has_keyboard.pipe(apply_open).run_if(resource_changed::<FeaturesPanel>), refresh.run_if(is_open)).chain(),
+                (apply_open.run_if(resource_changed::<FeaturesPanel>), refresh.run_if(is_open)).chain(),
             );
     }
 }
@@ -163,20 +160,23 @@ fn read_look(tunables: &Tunables, ids: LookIds) -> Look {
 }
 
 /// Spawns or despawns the tree; suspends the player's controls and frees the cursor while open.
-#[allow(clippy::needless_pass_by_value)] // system parameters
-fn apply_open(
-    In(menu): In<bool>,
-    mut commands: Commands,
-    panel: Res<FeaturesPanel>,
-    mut state: ResMut<PanelState>,
-    tunables: Res<Tunables>,
-    mode: Option<ResMut<PlayerMode>>,
-    mut cursors: Query<&mut CursorOptions, With<PrimaryWindow>>,
-) {
-    if panel.open && state.ui.is_none() {
-        let look = read_look(&tunables, state.ids);
-        let ui = ui::spawn(&mut commands, look);
-        commands.entity(ui.root).insert(FeaturesPanelRoot);
+fn apply_open(world: &mut World) {
+    let open = world.resource::<FeaturesPanel>().open;
+    let pause = world.get_resource::<ControlsPause>().copied();
+    let menu = pause.is_some_and(|p| (p.menu)(world));
+    let paused = pause.and_then(|p| (p.get)(world));
+    if open && world.resource::<PanelState>().ui.is_none() {
+        let look = read_look(world.resource::<Tunables>(), world.resource::<PanelState>().ids);
+        let ui = ui::spawn(&mut world.commands(), look);
+        world.commands().entity(ui.root).insert(FeaturesPanelRoot);
+        world.flush();
+        let cursor = cursor(world).map(|mut cursor| {
+            let was = (cursor.visible, cursor.grab_mode);
+            cursor.visible = true;
+            cursor.grab_mode = CursorGrabMode::None;
+            was
+        });
+        let mut state = world.resource_mut::<PanelState>();
         state.ui = Some(ui);
         state.look = Some(look);
         state.built = None;
@@ -185,32 +185,35 @@ fn apply_open(
         state.delta_key = None;
         state.live = LiveMeans::default();
         state.note_dirty = true;
-        if let Some(mut mode) = mode {
-            state.saved_paused = Some(mode.paused);
+        state.saved_cursor = cursor.or(state.saved_cursor);
+        if paused.is_some() {
+            state.saved_paused = paused;
             state.menu_then = menu;
-            mode.paused = true;
         }
-        if let Ok(mut cursor) = cursors.single_mut() {
-            state.saved_cursor = Some((cursor.visible, cursor.grab_mode));
-            cursor.visible = true;
-            cursor.grab_mode = CursorGrabMode::None;
+        if let (Some(pause), Some(_)) = (pause, paused) {
+            (pause.set)(world, true);
         }
-    } else if !panel.open
-        && let Some(ui) = state.ui.take()
-    {
-        commands.entity(ui.root).despawn();
-        let saved_cursor = state.saved_cursor.take();
-        match (mode, state.saved_paused.take()) {
+    } else if !open {
+        let mut state = world.resource_mut::<PanelState>();
+        let Some(ui) = state.ui.take() else { return };
+        let (saved_cursor, saved_paused, menu_then) = (state.saved_cursor.take(), state.saved_paused.take(), state.menu_then);
+        world.entity_mut(ui.root).despawn();
+        match (pause, paused, saved_paused) {
             // The player grabs the cursor again on its own edge.
-            (Some(mut mode), Some(paused)) => mode.paused = paused_after(paused, state.menu_then, menu),
+            (Some(pause), Some(_), Some(was)) => (pause.set)(world, paused_after(was, menu_then, menu)),
             _ => {
-                if let (Ok(mut cursor), Some((visible, grab_mode))) = (cursors.single_mut(), saved_cursor) {
+                if let (Some(mut cursor), Some((visible, grab_mode))) = (cursor(world), saved_cursor) {
                     cursor.visible = visible;
                     cursor.grab_mode = grab_mode;
                 }
             }
         }
     }
+}
+
+/// The game window's cursor.
+fn cursor(world: &mut World) -> Option<Mut<'_, CursorOptions>> {
+    world.query_filtered::<&mut CursorOptions, With<PrimaryWindow>>().single_mut(world).ok()
 }
 
 /// A switch's delta cell: `measuring...` while the probe waits on it, else its last result.

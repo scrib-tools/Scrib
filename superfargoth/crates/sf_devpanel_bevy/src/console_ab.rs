@@ -17,7 +17,7 @@
 //! ([`PerfFrameFeed`]: frame, main, render and GPU ms), the per-pass GPU times from the
 //! `render/<pass>/elapsed_gpu` diagnostics. The value is set at the console layer; the run puts
 //! the layer back as it was, at the end or on any abort (camera moved, window unfocused, `stop`,
-//! the console opened again, no samples). The pure rules and the text are [`super::console_ab_model`].
+//! the console opened again, no samples). The pure rules and the text are [`crate::console_ab_model`].
 //!
 //! Refused: an unknown tunable, a value that does not parse, a `restart` / `bake` lifetime, a
 //! start-up-only or not-built switch, another run (or the Features panel's quick A/B), a
@@ -35,19 +35,17 @@ use bevy_math::EulerRot;
 use bevy_time::{Real, Time};
 use bevy_transform::components::GlobalTransform;
 use bevy_window::{PrimaryWindow, Window};
-use mw_game_core::exterior::ExteriorCamera;
 use sf_console_bevy::sf_console::{ArgKind, CommandSpec, Param};
 use sf_console_bevy::{ConsoleAppExt, ConsoleOpen, DevConsole};
 use sf_diag_bevy::DiagScenario;
-use sf_sky_bevy::sf_sky::Upscaling;
-use sf_sky_bevy::ActiveUpscaling;
 use sf_diag_bevy::sf_diag::flip_ab::{AbDefaults, AbSchedule, AbSpec};
 use sf_diag_bevy::sf_diag::sweep::SweepSchedule;
 use sf_tunables_bevy::sf_tunables::{self, Def, Source, Unit, def};
 use sf_tunables_bevy::{AnyDef, SetBy, TunableId, TunableSystems, Tunables, TunablesAppExt, Value};
 
-use super::console_ab_model::{Abort, Frame, Meta, Outcome, Plan, Pose, Run, Still, civil_date, find_ledger, insert_ledger_line, split_values};
-use super::flip_ab::{check_live, layer_refusal};
+use crate::console_ab_model::{Abort, Frame, Meta, Outcome, Plan, Pose, Run, Still, civil_date, find_ledger, insert_ledger_line, split_values};
+use crate::flip_ab::{check_live, layer_refusal};
+use crate::{MeasuredCamera, RunPlace};
 use crate::perf_panel::PerfFrameFeed;
 use crate::perf_panel::graph::FrameSample;
 use crate::perf_panel_model::gpu_span;
@@ -318,7 +316,7 @@ fn write_ledger(target: &LedgerTarget, line: &str) -> String {
 
 fn collect_meta(world: &mut World) -> Meta {
     let secs = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
-    let camera = world.query_filtered::<&GlobalTransform, With<ExteriorCamera>>().iter(world).next().map(|g| {
+    let camera = world.query_filtered::<&GlobalTransform, With<MeasuredCamera>>().iter(world).next().map(|g| {
         let (_, rot, pos) = g.to_scale_rotation_translation();
         let (yaw, _, _) = rot.to_euler(EulerRot::YXZ);
         format!("{:.0} {:.0} {:.0} yaw {:.0}", pos.x, pos.y, pos.z, yaw.to_degrees())
@@ -327,26 +325,22 @@ fn collect_meta(world: &mut World) -> Meta {
     let window = world.query_filtered::<&Window, With<PrimaryWindow>>().iter(world).next().map(|w| (w.physical_width(), w.physical_height()));
     // The main view's render size: the upscaler's override, else the camera's target.
     let render = world
-        .query_filtered::<(&Camera, Option<&MainPassResolutionOverride>), With<ExteriorCamera>>()
+        .query_filtered::<(&Camera, Option<&MainPassResolutionOverride>), With<MeasuredCamera>>()
         .iter(world)
         .next()
         .and_then(|(c, o)| o.map(|o| (o.0.x, o.0.y)).or_else(|| c.physical_target_size().map(|s| (s.x, s.y))));
-    let upscaler = world.get_resource::<ActiveUpscaling>().map(|a| match a.0 {
-        Upscaling::Off => "MSAA".to_owned(),
-        Upscaling::Taa => "TAA".to_owned(),
-        Upscaling::Dlss(q) => format!("DLSS {}", q.name()),
-    });
+    let place = world.get_resource::<RunPlace>().copied();
     Meta {
         date: civil_date(secs),
         tree: tree_label(),
-        scene: mw_game_core::scenes::active().map(|s| s.name.clone()),
+        scene: place.and_then(|p| (p.scene)(world)),
         camera,
         preset,
         window,
         render,
-        upscaler,
-        build: super::build_label(),
-        on_battery: if cfg!(test) { None } else { super::machine::read_on_battery() },
+        upscaler: place.and_then(|p| (p.upscaler)(world)),
+        build: crate::build_label(),
+        on_battery: if cfg!(test) { None } else { crate::machine::read_on_battery() },
     }
 }
 
@@ -378,7 +372,7 @@ fn collect_frame(world: &mut World, s: &FrameSample) -> Frame {
         .get_resource::<DiagnosticsStore>()
         .map(|store| store.iter().filter_map(|d| Some((gpu_span(d.path().as_str())?.to_owned(), d.measurement()?.value))).collect())
         .unwrap_or_default();
-    let pose = world.query_filtered::<&GlobalTransform, With<ExteriorCamera>>().iter(world).next().map(|g| {
+    let pose = world.query_filtered::<&GlobalTransform, With<MeasuredCamera>>().iter(world).next().map(|g| {
         let (_, rotation, translation) = g.to_scale_rotation_translation();
         Pose { translation, rotation }
     });

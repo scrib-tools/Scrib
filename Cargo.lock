@@ -5549,6 +5549,7 @@ dependencies = [
  "sf_coords",
  "sf_crime_bevy",
  "sf_death_bevy",
+ "sf_devpanel_bevy",
  "sf_diag_bevy",
  "sf_effects",
  "sf_fx",
@@ -9141,6 +9142,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_devpanel_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_app",
+ "bevy_asset",
+ "bevy_camera",
+ "bevy_color",
+ "bevy_diagnostic",
+ "bevy_ecs",
+ "bevy_image",
+ "bevy_input",
+ "bevy_light",
+ "bevy_log",
+ "bevy_math",
+ "bevy_render",
+ "bevy_text",
+ "bevy_time",
+ "bevy_transform",
+ "bevy_ui",
+ "bevy_ui_widgets",
+ "bevy_window",
+ "sf_console_bevy",
+ "sf_diag_bevy",
+ "sf_scenekit_bevy",
+ "sf_tunables_bevy",
+ "sf_ui_bevy",
+ "workspace-hack",
+]
+
+[[package]]
 name = "sf_diag"
 version = "0.1.0"
 dependencies = [
@@ -9958,6 +9989,8 @@ dependencies = [
  "sf_diag_bevy",
  "sf_render_order_bevy",
  "sf_sky_bevy",
+ "sf_tunables",
+ "sf_tunables_bevy",
  "sf_view_bevy",
  "wesl",
  "workspace-hack",
@@ -10109,11 +10142,13 @@ dependencies = [
  "sf_camera_bevy",
  "sf_combat",
  "sf_combat_bevy",
+ "sf_console_bevy",
  "sf_controller",
  "sf_controller_bevy",
  "sf_coords",
  "sf_crafting",
  "sf_death_bevy",
+ "sf_devpanel_bevy",
  "sf_diag",
  "sf_diag_bevy",
  "sf_effects",
@@ -10133,6 +10168,7 @@ dependencies = [
  "sf_rpg_ui",
  "sf_save",
  "sf_save_bevy",
+ "sf_scenekit_bevy",
  "sf_script_bevy",
  "sf_shore",
  "sf_shore_host_bevy",

@@ -150,7 +150,7 @@ pub(crate) fn check_live(world: &World, tunables: Option<&sf_tunables::Tunables>
     });
     let (hint, not_built) = switch.unwrap_or_default();
     let tunables = tunables.ok_or_else(|| format!("{who}: no tunable store this run"))?;
-    let id = tunables.id(name).ok_or_else(|| format!("{who} {name}: no such tunable (`bevyrrowind tunables --md` lists them)"))?;
+    let id = tunables.id(name).ok_or_else(|| format!("{who} {name}: no such tunable"))?;
     match live_refusal_as(who, name, tunables.var(id).meta().lifetime, hint, not_built.as_deref()) {
         Some(why) => Err(why),
         None => Ok(id),

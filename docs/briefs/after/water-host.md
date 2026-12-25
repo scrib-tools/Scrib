@@ -1,6 +1,6 @@
 # Water host: a level's water, drawn and felt, is made by the engine
 
-Row `water-host` of `NEXT.md`, lane `answers`. Branch `claude/after-water-host`, on `after-menu-host` (with hosts, level-host, sample) and `after-swim-host`, so it goes home after those.
+Row `water-host` of `NEXT.md`, lane `answers`. Branch `claude/after-water-host`; all of it is in `claude/after`.
 CI never ran on it. Nobody has seen the picture of either game with it.
 
 ## Built: slice 1, still water (`superfargoth/crates/sf_water_host_bevy`)
@@ -12,10 +12,6 @@ CI never ran on it. Nobody has seen the picture of either game with it.
 
 **To try it:** `cargo run -p sf_sample -- bevyrrowind/base/levels/water-lab.ron` and `cargo run -p sf_sample pool`; in the game the scene `water-lab`, a flooded interior and the sea: nothing should differ.
 1. Is the pool drawn to its edges, from above and from below? 2. Does the picture under water change as you dive?
-
-**Merging:** `origin/main` 238dcb31e (batch 18) is in, clean. `after-level-host` and `after-menu-host` are held here too. `claude/ui` changes `pause_menu.rs` and the sample's `menu.rs`: merge `main` when
-the pass is in it. With `origin/claude/ui` 01860e221 11 files conflict: `Cargo.lock`, `mw_exterior_bevy/src/{loading_screen,pause_menu}.rs`, `mw_player_bevy/Cargo.toml`, `docs/ledger/ui.md`,
-`docs/wiki/engine/ui-and-menus.md`, `sf_level_bevy/{Cargo.toml,src/lib.rs}`, `sf_sample/src/menu.rs`, `sf_ui/src/registry.rs`, `tools/tunables-baseline.json`.
 
 ## Built: slices 2 and 3, the sea and its shore (`src/sea.rs`, `src/level.rs`, 25 December)
 - `add_sea(Sea, wind)`: spectrum, twin, wind and the ocean's surface, one seed for what is seen and felt. `add_shore(mask, settings, optics)`: the bake on its thread; the closure is the game's
@@ -42,13 +38,19 @@ No test swims in the sample's sea.
 
 **Tests (Linux):** `sf_shore_host_bevy` 5, `sf_water_host_bevy` 5, `sf_sample` `it` 139, `mw_exterior_bevy` `level::` 268: none fails. Censuses, tunables catalog and wiki refs clean. Clippy (these four) and `cargo hakari` clean.
 The sample's window ran `beach-lab` for four minutes on a software renderer: the solver started, no shader error, no crash; nobody judged the picture. Not run: `cargo deny`, the ignored tests, the game itself.
-**Merging:** clean with `origin/main` 238dcb31e. With `origin/claude/ui` the same 11 files as above. With `origin/claude/after-hosts` 11: `level.rs`, `loading_screen.rs`, `pause_menu.rs` (`mw_exterior_bevy`),
-`bench.rs`, `items.rs`, `lib.rs`, `menu.rs`, `view.rs`, `tests/it/main.rs` (`sf_sample`), `sf_ui/src/registry.rs`, `tools/tunables-baseline.json`.
+
+## In `claude/after` since 25 December, with level-host, menu-host, swim-host and sample
+Ported by hand in the merge, because the interface pass had changed files that had moved:
+- **Pause menu** (`sf_menu_bevy/src/pause.rs`): the windows under the entries are records again (`base/records/screens.ron`: `aside: true`; `action: "gameplay.journal"` leaves one out while the
+  device in hand has a key for it). Another device or key while the menu is open lists it again. The HUD layout and "I am stuck" are actions of the options, as in the pass.
+- **Loading over a long journey** (`sf_menu_bevy/src/loading.rs` `Journey`): the game only names the place (`mw_exterior_bevy/src/loading_screen.rs` `name_place`).
+- `water.join.look` and `water.reactive.held_lift` (shore) are bound in `sf_water_host_bevy/src/tunables.rs`.
+
+**To try it in the game:** Esc: Resume, Save, Load, Options, Main menu, Quit, and smaller under them Character, Magic, Rest (Journal only without a key for it). A long trip: "Loading" and the place's name.
 
 ## Next
-5. `weather`, the same way.
+- `weather` of a level, the same way as the water (row `water-host` of `NEXT.md`). Not started.
 - A sample test that swims in the sea. `water.quality` is bound by the game beside its presets; the sample always runs the default tier.
-- From 16:00: `AFTER-V1.md` 3, this branch goes into `claude/after` first.
 
 ## Decided by the agents, owner to confirm
 The sample's pool ends at its ground's edge, seen and felt; the game's goes on for ever, as before. The sample's sea has the engine's plain spectrum (`DefaultWaterSource`), not the game's fetch.
