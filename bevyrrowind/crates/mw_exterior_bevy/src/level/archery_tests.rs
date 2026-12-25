@@ -387,7 +387,7 @@ fn an_arrow_in_the_gate_or_the_box_goes_along() {
     let level = level();
     let index = |name: &str| level.objects.iter().position(|o| o.name.as_deref() == Some(name)).unwrap_or_else(|| panic!("a {name}"));
     let gate = sf_level_bevy::points::points(&level).into_iter().find(|p| p.index == index("gate")).expect("the gate can be used").placement;
-    let hosts = [("gate", 1.2, gate), ("box", 0.4, crate::level::prop_id(&crate::level::worldspace(LEVEL), index("box")))];
+    let hosts = [("gate", 1.2, gate), ("box", 0.4, crate::level::prop_id(&worldspace(LEVEL), index("box")))];
     let mut range = range();
     arrows_have_bodies(&mut range);
     for on in [true, false] {

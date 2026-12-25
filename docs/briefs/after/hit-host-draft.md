@@ -1,4 +1,4 @@
-# Draft for the row `hit-host` (lane combat, 2026-12-25). Read from the code, nothing of it is built or compiled
+# Draft for the row `hit-host` (lane combat, 2026-12-25). Read from the code, slice 1 is written, not compiled: `hit-host-draft/`, steps in `arrows.md` "Next"
 Goal: `mw_player_bevy/src/blow_sounds.rs`, `surface_fx.rs` and the general half of `hit_feel.rs` move into the engine; the sample's duel sounds and bursts from record files.
 
 **Slice 1: a new crate `superfargoth/crates/sf_blows_bevy`**, not `sf_combat_bevy`: `sf_audio_bevy` already depends on that (feature `projectiles`), it would be a circle. Bevy shell, like `sf_shots_bevy`.

@@ -25,14 +25,20 @@ Any of it. Not tested either: a real save and load between hit and death; real t
 The player, when hit, shows no arrow: in first person one in the head would hang before the eye.
 
 ## Next
-**2026-12-25, 10:15 (Bangkok):** holds `main` 238dcb31e (batch 18) and `claude/after-hosts` d72684023, and with it the interface pass (`claude/ui` 53395c495). Four conflicts, all both sides kept: `sf_audio` and `sf_combat` `lib.rs`, ledger `combat-feel.md`, wiki `audio.md`.
-Run on it, Linux: `sf_audio` 59, `sf_combat` 138 + 113 (4 ignored), `sf_shots_bevy` 8, `mw_player_bevy` 320 (9 ignored), shots, archers and bolts of `mw_rpg_bevy` 120, `level::arch*` of `mw_exterior_bevy` 12 (1 needs an install): green; clippy on those (not `mw_exterior_bevy`), censuses, catalog, wiki refs: clean.
-**Red:** `sf_sample` 132 of 133 (2 ignored): `playtest::the_job_is_done_with_a_death_by_rule`, 5 of 5 runs: after a load the main menu closes on tick 195 in one play and 196 in the other. The fault `hosts.md` "Open" names (3 of 5 there), so it came with that merge or before; cause not looked for.
-Not run: the rest of `mw_rpg_bevy` and `mw_exterior_bevy`, `sf_combat_bevy`, `sf_audio_bevy`, `cargo hakari`, `cargo deny`, CI.
-**At 16:00** (`AFTER-V1.md` 3): into `claude/after`, after `water-host` and `sample-world`; no new slice then.
+**2026-12-25, 11:45 (Bangkok): in `claude/after`** (its line in `moves.md`). Conflicts with hosts, fight host, people host, cloth, haze, level edit, trees and upscaler cleared.
+A level's loose thing is now named by its worldspace and number (`sf_level_bevy` `prop_id`), so that one placed alone from the console keeps what sticks in it.
+The sample obeys `combat.npc.aim.*` and `combat.npc.tokens.ranged` again (`fight.rs` `obeyed`): it has a thrower.
+Run on a6bba0e20, Linux, green: whole `sf_sample` (160), `sf_ai_bevy` (248), `sf_combat` (138 + 113 + 8), `sf_combat_bevy` (111), `sf_audio` (59), `sf_audio_bevy` (47), `sf_level_bevy` (9), `sf_level_edit_bevy` (6), `mw_mods` (27), `mw_player_bevy` (321);
+named: `mw_rpg_bevy` shots, archers, bolts (120), `mw_walkers_bevy` fights and sight (36), `mw_exterior_bevy` archery and sparring (33). The sample's test that was red here is green. The weather came in after that run: only linted.
+Not run: the rest of those three crates, `cargo hakari`, `cargo deny`, CI.
 1. **The shot host is done**, all five steps. `cargo run -p sf_sample fling`: a creature throws at you; what misses lies there, E picks it up. All files (`combat/`, `tactics/`, `levels/fling.ron`, its records); `src/shots.rs` is the sample's answer to the engine.
    Nobody has seen it. Not tested there: bounces, a hit on something that moves, shots in bodies, the cap. About half its throws miss at 8 m (`skill: 0.3`). Thrown into a void, a thing rests at the kill height.
-   **Next: row `hit-host`**, here; nothing of it is built. What it needs is in now. The cut, read from the code: `hit-host-draft.md` beside this file.
+   **Next: row `hit-host`**, on `claude/after`. The engine crate is written and **never compiled**: `hit-host-draft/sf_blows_bevy/`. Move it to `superfargoth/crates/`, then:
+   a. root `Cargo.toml` `[workspace.dependencies]`, `cargo hakari generate && cargo hakari manage-deps`.
+   b. The game: `mw_player_bevy` loses `blow_sounds.rs`, `surface_fx.rs`, and of `hit_feel.rs` `HitSystems`, `wake_on_hits`, `HitsShow`, `add_switch`, `load_rows`, `show_hits`. It keeps the materials, `HitFeelRecords`, `held_word`, and answers `WeaponWords` with it
+      (`Param` = `HitFeelRecords`, `Option<LiveRecords>`, `Dressed`, `HeldProps`). A small system in `First` puts changed `LiveRecords` into `BlowRecords`. Tests: only paths change (`tests_idle.rs` names `show_hits::<..>`).
+   c. `combat.sound.*` follow by themselves since `sf_combat_bevy/src/tuning.rs`: nothing to do, against what `hit-host-draft.md` says.
+   d. Then slice 2, the sample: `hit-host-draft.md`.
    A value saved under an old name `mw.combat.ranged.*` is refused, there is no "renamed from" (from the spec, not tried).
 2. A noise nobody can place makes nobody walk to it: `Distraction` (`ai.md` "Perception") is filled and never read by `react` (`mw_walkers_bevy/src/reaction.rs`), for thrown cups as for arrows. Build that first, off in the game.
    Then flights that make noise: loudness by surface as a field of `sf.combat.projectile`, module beside `sf_ai_bevy/src/hearing.rs`; the release names its shooter, a wall hit has no source.
