@@ -53,7 +53,9 @@ used objects ask too, each **off** by a switch of its own.
   eye round themselves alone. `lean` (seconds): the tip goes wind × `lean` aside, the card gets no longer. The wind is the one `wind` uses
   (`Weather::wind`, one for all seats of an instance); with `lean` above 0 an instance's properties are written whenever it changes.
 - **Light on `Lit` ones**, one sum per instance on the CPU: sun, moon, sky (`light_of`) and the point lights in reach (`lamp_light`, both
-  `superfargoth/crates/sf_render_order_bevy/src/light.rs`). Nothing is gathered while nothing `Lit` runs.
+  `superfargoth/crates/sf_render_order_bevy/src/light.rs`). The sky's part is `SkyIrradiance` (same file), which
+  `sf_sky_bevy` writes each frame from `SkyState::sky_irradiance`; the water's and the shore's spray read it too. Only without a told sky is it a
+  share of the sun (`fx.sky_fill`, `water.underwater.sky_fill`). Nothing is gathered while nothing `Lit` runs.
 - **Eye, wind.** The camera is `sf_view_bevy::GameView` under a `WorldspaceRoot`; the wind is `WindField`, which the exterior keeps.
 
 ### Spells
