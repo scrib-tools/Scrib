@@ -20,7 +20,6 @@ the page says by how much. Khajiit and Argonians get a human's legs and no tail 
 - Tones by region out of the pictures (cloth left out), the spread between persons from the heads; `person(seed)`, `tone` of a person.
 - Seven new sliders (page `proportions`: girth of neck, chest, waist, arms, thighs, calves, length of the arms). **The sliders must be fitted again; the tool does it by itself.** The creator may show or skip that page.
 - Proven on a made-up old body with another mesh and skeleton: its numbers found again to 0.2 of a step, measures to 4 mm. 9 tests; `sf_human` 58 green, clippy clean on it, `mw_bake`'s tools and `mw_mods`. CI never ran.
-- Repaired beside it: the game did not know the record kind of `human_faces.ron` (`mw_mods`).
 
 **Not known, or a guess:** `loose`, `off`, the spread of builds, the share of texels that counts as skin. Whether the seven new sliders can be made by the real model (else "LEFT OUT" is printed, and fewer are used).
 

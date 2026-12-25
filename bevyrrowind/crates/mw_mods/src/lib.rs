@@ -202,10 +202,8 @@ fn base_kinds() -> RecordDb {
     db
 }
 
-/// Modern formats and the legacy ones they replace (`mw_assets::TEXTURE_ALTERNATES`,
-/// the glTF importer); see [`ContentAdapter::modern_alternates`].
-pub const MODERN_ALTERNATES: &[(&str, &[&str])] =
-    &[("ktx2", &["dds", "tga", "bmp"]), ("png", &["dds", "tga", "bmp"]), ("glb", &["nif"]), ("gltf", &["nif"])];
+/// The list behind [`ContentAdapter::modern_alternates`].
+pub use mw_vfs::MODERN_ALTERNATES;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
