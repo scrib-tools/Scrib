@@ -234,6 +234,12 @@ stand-ins (basalt under till). `capped_sediment` dips 3.5° toward 255° (Guess)
 `resolved_toml` for `scrib-worldgen geology --table`, `region_coverage`). On `x10s` every land sample lies in one of
 the 15 rows (none outside a region); resolved table `target/worldgen/lf-a1/geology.resolved.toml`.
 
+## Models of a generated world (2026-12-24)
+
+`base/worldgen/scatter_models.toml` lists records per world name, species and rock class (`mw_worldgen::scatter_models`): mesh from
+the record, bounds from the bake, scale range and origin height from the record's own exterior references. Skerry Sound is
+of the West Gash family; a species that family has no known name for keeps its stand-in.
+
 ## Build plan
 
 Framework slices and the order across both specs: framework spec "Build plan".

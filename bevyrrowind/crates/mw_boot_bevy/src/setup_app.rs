@@ -66,7 +66,7 @@ pub fn add(app: &mut App, run: SetupRun, strings: UiLocalizer) -> SetupEnded {
         .insert_resource(ended.clone());
     ui_theme::add(app, &db);
     let values = sf_tunables_bevy::presets::mod_values(&db);
-    let values = values.iter().map(|(name, value, owner)| (name.as_str(), value, owner.as_str()));
+    let values = values.iter().map(|(name, value, owner)| (name.as_str(), value, owner));
     // Most are the game's systems', which are not here.
     let _ = sf_tunables::presets::apply_mod_values(&mut app.world_mut().resource_mut::<Tunables>(), values);
     app.add_systems(Startup, open).add_systems(Update, end);

@@ -36,7 +36,7 @@
 
 use glam::{Affine3A, Vec3};
 use serde::{Deserialize, Serialize};
-use sf_tunables::{Def, Lifetime, Net, Scope, Source, def};
+use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, def};
 
 use crate::ik::{LimbGoal, LimbSolver, limb_pole, solve_limb};
 use crate::rig::LimbKind;
@@ -107,6 +107,9 @@ pub const FOOT_HIGH_M: Def<f32> = def!(float "anim.cook.pelvis_fit.foot_high_m" 
     .scope(Scope::Dev)
     .net(Net::Presentation)
     .lifetime(Lifetime::Bake);
+
+/// This module's tunables, for the game catalog.
+pub const TUNABLES: &[&dyn AnyDef] = &[&STILL_M, &FOOT_LOW_M, &FOOT_HIGH_M];
 
 fn default_foot_low_m() -> f32 {
     FOOT_LOW_M.default_value()

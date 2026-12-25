@@ -127,4 +127,13 @@ A4 (2026-12-24): `flight_look.rs` `HeldLooks`, `mw.combat.ranged.stick.handoff_s
 - The look takes the final pose at once, not over a tick: the `ItemPivot` spawns in the frame the item is placed, so an interpolated last step showed the arrow 0.3 m behind the item.
 - `handoff_s` counts from the placement on; the wait for the model's front does not use it up. An item taken out of the overlay before its pivot was seen ends the hold too.
 
-**Left:** A5 (arrows in bodies) and part B (sounds). The focus ray is thin and has no tolerance (mw_player_bevy/src/lib.rs `focus_ray`): measure on a 2 cm shaft.
+B1 (2026-12-24): `mw_audio_bevy/src/clip_sounds.rs`. Where it differs from B: no weight gate (a montage fires each key once, and a key in the first 0.05 s of
+`blend_in` would be lost), but only keys of a montage. The parts keep their keys (`the_parts_of_a_shot_keep_their_sounds`); one exactly on `Max Attack` would be in all
+three and sound again: `sounds_of_the_shooting_clips` (mw_anim, ignored, needs an install) prints how far each is from it.
+
+**Read for B2 and B3, not built:** `sf_audio::register_kinds` is already in both lists of mw_mods, so B2 adds its kind there and needs no edit in mw_mods. Record files take
+`release: "x"` for an option, and patches reach `"world.wool"`. A new look's `GlobalTransform` is still the origin in its first frame: rank loops by distance from the second
+one on. Put the loop on a child of the `FlightLook`, so that it can end while a held look stays. `ProjectileEnded` also comes from the cap and from a clear; `ProjectileSpawned`
+carries the token under which `ShotsInFlight` has the ammunition.
+
+**Left:** A5 (arrows in bodies), B2 to B5 (sounds). The focus ray is thin and has no tolerance (mw_player_bevy/src/lib.rs `focus_ray`): measure on a 2 cm shaft.

@@ -172,6 +172,14 @@ Starter guide (decided by the agents, owner to confirm):
   `interact` that names no kind stops the start (before: a thing one could not use, and a line in the log).
 - Tests, `tests/it/guide.rs`: read the files and the messages out of the guide. A block's file is the path on the line above it.
 
+What items do by themselves (`src/meters.rs`; decided by the agents, owner to confirm):
+
+- `meters.ron` gives an item meters ([rpg.md](rpg.md) "Meters"): the blade's edge falls with every blow that lands and makes it hit up to half
+  as hard again, dull it hits like the bare hand; the lamp shines while it is held and burns one of its 300 seconds each second.
+- Only the piece in the hand works, and not while a screen that waits is open. The list shows a line under the row and the numbers; one line
+  says when a meter runs low and when it is used up. Nothing refills one yet.
+- Put down, a piece keeps where it stands (`Laid`, by its placement). Saved with the rest: version 3; older saves load.
+
 ## What a modder edits (`superfargoth/crates/sf_sample/base/`)
 
 | File | What |
@@ -181,6 +189,7 @@ Starter guide (decided by the agents, owner to confirm):
 | `assets/records/tunables.ron` | height, radius, walk, run and sprint speed, jump height, gravity, camera distance, use reach and angle, lamp brightness, door swing time, where an item is put down, how far creatures see, how long after a death the screen comes; any of the engine's own (`quests.hud.*`: when the job's line shows) |
 | `assets/records/objects.ron` | kinds of usable object (light, hinge, verbs) and the verbs |
 | `assets/records/items.ron` | kinds of item: name, shape, colour, where it is held, how it is used |
+| `assets/records/meters.ron` | what an item does by itself: its meters, what empties or fills them, what they give |
 | `assets/records/containers.ron` | what can be searched besides the dead: name, shape, colour, its loot list |
 | `assets/records/making.ron`, `making_items.ron` | making: tables (shape, name, way, factor), ways, traits, what comes out, powers, pages ([format](crafting.md)); its items |
 | `assets/levels/making.ron` | a crate, a pot and a bench (`cargo run -p sf_sample making`) |
@@ -196,7 +205,7 @@ Starter guide (decided by the agents, owner to confirm):
 | `assets/controls.toml` | keys and pad buttons, saving and loading too |
 | `assets/animation/slots.ron` | how long each move's clip lasts while there are no clips |
 
-One more box, lamp, door, item, container, loot list, person, job, creature, moveset, topic, choice, kind or level: a file (a choice with a new answer is two records). Files are read at the start, not while it runs.
+One more box, lamp, door, item, meter, container, loot list, person, job, creature, moveset, topic, choice, kind or level: a file (a choice with a new answer is two records). Files are read at the start, not while it runs.
 
 ## Slices
 

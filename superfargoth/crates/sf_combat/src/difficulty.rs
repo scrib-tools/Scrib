@@ -37,8 +37,12 @@ pub const BUFFER_EARLY_S: Def<f32> = def!(float "combat.assist.buffer_early_s" =
     .unit(Unit::Seconds)
     .help("How early before an accept window a press still latches, with the early-buffer assist")
     .net(Net::Gameplay);
+/// The early buffer without the player's option (a test scene's panel, `--set`: those never write the player's settings).
+pub const EARLY_BUFFER: Def<bool> = def!(bool "combat.assist.early_buffer.enabled" = false)
+    .help("Every player's press just before a swing may take it is kept; off: only with the early-buffer option on")
+    .net(Net::Gameplay);
 
-/// The assist tunables.
+/// The assist strengths.
 pub const TUNABLES: [&Def<f32>; 4] = [&WINDUP_RATE, &PARRY_SCALE, &PERFECT_DODGE_SCALE, &BUFFER_EARLY_S];
 
 /// The shipped table's path in the framework's base folder (`superfargoth/base/`).

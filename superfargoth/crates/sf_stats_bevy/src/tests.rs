@@ -265,3 +265,42 @@ fn measure_tick_cost_500_sheets() {
         tick_ms[tick_ms.len() * 95 / 100]
     );
 }
+
+/// `god`: the owner it was added for loses no health, everybody else does; a new sheet of theirs (a load) has the health it
+/// came with and keeps it; off again they die. Two on one line are two flips.
+#[test]
+fn god_keeps_the_players_health_over_a_new_sheet_until_it_is_off() {
+    use sf_console_bevy::{ConsolePlugin, ConsoleSubmit, DevConsole};
+    let mut app = app(table_with(0));
+    app.add_plugins(ConsolePlugin);
+    add_god_command(&mut app, HERO);
+    let say = |app: &mut App, line: &str| {
+        app.world_mut().write_message(ConsoleSubmit::exec(line));
+        app.update();
+        app.world().resource::<DevConsole>().log().lines().last().map(|l| l.text.clone()).unwrap_or_default()
+    };
+    assert!(say(&mut app, "god").contains("no character"), "nobody to keep");
+    let (hero, rat) = (spawn(&mut app, HERO, 10.0), spawn(&mut app, RAT, 10.0));
+    let blow = |app: &mut App| {
+        for owner in [HERO, RAT] {
+            app.world_mut().write_message(StatCommand::new(owner, CauseKind::Rules, vec![StatOp::PoolAdjust { pool: HEALTH, delta: -999.0, below_zero: false, above_max: false }]));
+        }
+        app.update();
+        let dead: Vec<StatOwner> = drain(app).iter().filter_map(|e| if let StatEvent::Depleted { owner, .. } = e { Some(*owner) } else { None }).collect();
+        dead
+    };
+    assert_eq!(say(&mut app, "god"), "god mode: on (your health does not fall)");
+    assert_eq!(blow(&mut app), [RAT]);
+    assert_eq!((view(&app, hero, |v| v.current(HEALTH)), view(&app, rat, |v| v.current(HEALTH))), (20.0, 0.0));
+
+    let loaded = sheet(&app, 4.0);
+    app.world_mut().entity_mut(hero).insert(Stats::new(HERO, loaded, Inputs::default()));
+    assert_eq!(view(&app, hero, |v| v.current(HEALTH)), 8.0, "the loaded health");
+    assert_eq!(blow(&mut app), []);
+    assert_eq!(view(&app, hero, |v| v.current(HEALTH)), 8.0);
+
+    assert_eq!(say(&mut app, "god; god"), "god mode: on (your health does not fall)");
+    assert_eq!(say(&mut app, "god on"), "god mode: on (your health does not fall)");
+    assert_eq!(say(&mut app, "god off"), "god mode: off");
+    assert_eq!(blow(&mut app), [HERO]);
+}

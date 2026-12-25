@@ -20,7 +20,6 @@ use sf_physics::{BodyDesc, Layer, MeshShape, ShapeRef};
 use sf_physics_bevy::Physics;
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::{Attrs, CharacterRpg, EquipPlacement, EquipRules, Holder, ItemStack, PlayerId, RpgCommand, SlotId, StackId};
-use sf_save_bevy::sf_save::{decode, encode};
 use sf_world::{IndexedPlacement, Partition, Placement, PlacementClass, PlacementFlags, PlacementId, PlacementOverlay, RecordRef, WorldspaceId};
 use sf_world_bevy::{ActiveWorldspace, WorldOverlay};
 
@@ -34,8 +33,6 @@ use crate::{Creature, Feel, Player};
 pub const ITEM_KIND: &str = "sample.item";
 /// The verb that picks an item up; its key and words are records.
 const TAKE: &str = "take"; // content: code (the verb this module runs)
-/// Whose words a lying item's attributes are in the overlay.
-const ATTRS: &str = "sample/attrs"; // content: code (a key of the save)
 /// The one slot of the character's equipment: what it holds.
 const HAND: SlotId = SlotId(0);
 /// Where an item goes when the way ahead is blocked: ahead first, then further round to either side, in eighths of a turn.
@@ -125,6 +122,10 @@ pub struct Lying(pub Placement);
 #[derive(Component)]
 pub struct Held(pub Vec3);
 
+/// What is written on the pieces that lie in the world after somebody had them (`src/meters.rs`), for the next who takes them.
+#[derive(Resource, Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Laid(pub BTreeMap<PlacementId, Attrs>);
+
 /// The items the level's text places, before any change.
 #[derive(Resource)]
 pub(crate) struct Authored(Vec<IndexedPlacement>);
@@ -168,6 +169,7 @@ pub(crate) fn add(app: &mut App, level: &Level, items: Items) {
     app.insert_resource(Authored(authored.collect()))
         .insert_resource(items)
         .init_resource::<Belongings>()
+        .init_resource::<Laid>()
         .init_resource::<WorldOverlay>()
         .add_systems(FixedUpdate, put_down.after(InteractionSystems::Focus).before(InteractionSystems::Activate))
         .add_systems(
@@ -185,22 +187,25 @@ pub(crate) fn lies(overlay: &PlacementOverlay, authored: &Authored, thing: &Plac
     }
 }
 
-/// Whether the lying `thing` has nothing of its own on it, such as the powers of a made one.
-pub(crate) fn plain(overlay: &PlacementOverlay, thing: &Placement) -> bool {
-    overlay.state(thing.id, ATTRS).is_none()
-}
-
 /// A used item leaves the world and goes into the inventory.
-fn take(mut uses: MessageReader<UseApproved>, lying: Query<&Lying>, authored: Res<Authored>, usables: Res<Usables>, mut overlay: ResMut<WorldOverlay>, mut has: ResMut<Belongings>) {
+#[allow(clippy::too_many_arguments)] // system parameters
+fn take(
+    mut uses: MessageReader<UseApproved>,
+    lying: Query<&Lying>,
+    authored: Res<Authored>,
+    usables: Res<Usables>,
+    mut overlay: ResMut<WorldOverlay>,
+    mut has: ResMut<Belongings>,
+    mut laid: ResMut<Laid>,
+) {
     for used in uses.read().filter(|u| u.verb == Some(TagId::of(TAKE))) {
         let id = PlacementId(used.activation.target.0);
         let there = lying.iter().any(|l| l.0.id == id && lies(&overlay.0.read().unwrap_or_else(PoisonError::into_inner), &authored, &l.0));
         let Some(item) = usables.0.iter().find(|u| u.placement == id).and_then(|u| u.item.clone()).filter(|_| there) else { continue };
-        let kept = overlay.0.read().unwrap_or_else(PoisonError::into_inner).state(id, ATTRS).map(decode::<Attrs>);
-        let attrs = kept.and_then(Result::ok).unwrap_or_default();
-        let add = RpgCommand::AddItem { holder: Holder::Player(PlayerId::HOST), item, count: 1, attrs };
+        let add = RpgCommand::AddItem { holder: Holder::Player(PlayerId::HOST), item, count: 1, attrs: laid.0.get(&id).cloned().unwrap_or_default() };
         match has.0.apply(add) {
             Ok(_) => {
+                laid.0.remove(&id);
                 overlay.0.write().unwrap_or_else(PoisonError::into_inner).remove(id);
                 overlay.set_changed();
             }
@@ -224,6 +229,7 @@ fn put_down(
     physics: Res<Physics>,
     mut overlay: ResMut<WorldOverlay>,
     mut has: ResMut<Belongings>,
+    mut laid: ResMut<Laid>,
 ) {
     let Some(ws) = &active.0 else { return };
     for (character, body, user) in &players {
@@ -235,21 +241,17 @@ fn put_down(
         let (at, yaw) = (body.loco.position, body.loco.motion.yaw);
         // No room anywhere round the character: it stays in the hand.
         let Some(pos) = room(&world.probe(Layer::STATIC), at, yaw, &item.shape, &feel) else { continue };
-        let taken = match has.0.loadout.take(stack, 1) {
-            Ok(taken) => taken,
+        let piece = match has.0.loadout.take(stack, 1) {
+            Ok(piece) => piece,
             Err(e) => {
                 warn!("put down {id}: {e}");
                 continue;
             }
         };
         let at = WorldTransform { pos, rotation: Quat::from_rotation_y(yaw), scale: Vec3::ONE };
-        {
-            let mut world = overlay.0.write().unwrap_or_else(PoisonError::into_inner);
-            let lies = world.spawn(ws.clone(), placement(&id, at));
-            // What a made thing can do stays on it.
-            if !taken.attrs.is_empty() {
-                world.set_state(lies, ATTRS, encode(&taken.attrs));
-            }
+        let there = overlay.0.write().unwrap_or_else(PoisonError::into_inner).spawn(ws.clone(), placement(&id, at));
+        if !piece.attrs.is_empty() {
+            laid.0.insert(there, piece.attrs);
         }
         overlay.set_changed();
     }
@@ -333,7 +335,7 @@ pub(crate) fn solid(physics: &mut Physics, ws: &WorldspaceId, shape: &Shape, pos
 }
 
 /// The held item rides on the character, whichever body they have, at its record's offset.
-fn carry(mut commands: Commands, has: Res<Belongings>, items: Res<Items>, players: Query<Entity, With<Player>>, held: Query<(Entity, &Look), With<Held>>) {
+pub(crate) fn carry(mut commands: Commands, has: Res<Belongings>, items: Res<Items>, players: Query<Entity, With<Player>>, held: Query<(Entity, &Look), With<Held>>) {
     let item = has.held().and_then(|s| items.0.get(&s.item));
     let look = item.map(Look::of);
     if held.iter().next().map(|(_, l)| l) == look.as_ref() {

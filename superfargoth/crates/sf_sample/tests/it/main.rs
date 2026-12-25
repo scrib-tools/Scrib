@@ -11,6 +11,7 @@ mod items;
 mod job;
 mod making;
 mod menu;
+mod meters;
 mod playtest;
 mod save;
 mod search;

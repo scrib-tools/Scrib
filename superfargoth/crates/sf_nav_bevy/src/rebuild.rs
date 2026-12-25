@@ -11,7 +11,12 @@
 //! - **The frame never waits.** It takes the queue's lock for moments, joins no thread, also not when
 //!   the app ends: a build in flight goes on until the process does.
 //! - **A build can't be cut in slices**, so its share of the processor is kept by a rest after it
-//!   ([`REBUILD_BUSY`]); behind a loading screen (the scheduler's burst mode) nobody rests.
+//!   ([`REBUILD_BUSY`]), a failed one's too; behind a loading screen (the scheduler's burst mode, or a
+//!   cover that waits for tiles: [`crate::arrival`]) nobody rests.
+//! - **A passing fault** ([`NoTile::Later`]: the disk didn't answer) rests every thread for
+//!   [`REBUILD_RETRY_S`]; its tile waits again while the ring wants it. After [`REBUILD_RETRIES`] in a
+//!   row it counts as lasting.
+//! - **Off** ([`REBUILD_ENABLED`]) the missing tiles are holes; on again, they are built.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -20,10 +25,18 @@ use std::time::{Duration, Instant};
 
 use bevy_ecs::prelude::*;
 use bevy_log::warn;
-use sf_nav::{BakedTile, TileKey};
+use sf_nav::{BakedTile, TileKey, TileState};
 use sf_nav_bake::{TILES, TileBuilder, tile_subject};
 use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_world::ProductTile;
+
+/// `ai.nav.rebuild.enabled`: [`NavBuildSettings::enabled`].
+pub const REBUILD_ENABLED: Def<bool> = def!(bool "ai.nav.rebuild.enabled" = true)
+    .help("Navmesh tiles the bake left out are built during play; off = nobody walks there")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
 
 /// `ai.nav.rebuild.workers`: [`NavBuildSettings::workers`]. One is enough for a walk (some seven new
 /// tiles a second at 5 m/s, tens of milliseconds each); not measured.
@@ -68,12 +81,43 @@ pub const REBUILD_MAX_SWAPS: Def<u32> = def!(count "ai.nav.rebuild.max_swaps" = 
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
 
-/// This module's tunables.
-pub const TUNABLES: &[&dyn AnyDef] = &[&REBUILD_WORKERS, &REBUILD_WORKERS_LOADING, &REBUILD_BUSY, &REBUILD_MAX_SWAPS];
+/// `ai.nav.rebuild.retry_s`: [`NavBuildSettings::retry_s`]. Long enough for a virus scanner or a waking
+/// disk, short enough for a second try behind a loading screen; not measured.
+pub const REBUILD_RETRY_S: Def<f32> = def!(float "ai.nav.rebuild.retry_s" = 2.0)
+    .range(0.1, 60.0)
+    .unit(Unit::Seconds)
+    .help("Rest before navmesh tiles are built again after the disk didn't answer")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
 
-/// How fast missing tiles are built (bound from the tunables).
-#[derive(Resource, Clone, Copy, Debug, PartialEq, Eq)]
+/// `ai.nav.rebuild.retries`: [`NavBuildSettings::retries`]. Not measured.
+pub const REBUILD_RETRIES: Def<u32> = def!(count "ai.nav.rebuild.retries" = 10)
+    .range(0, 1000)
+    .unit(Unit::Count)
+    .help("Tries again in a row before no more navmesh tiles are built this run")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
+/// This module's tunables.
+pub const TUNABLES: &[&dyn AnyDef] = &[
+    &REBUILD_ENABLED,
+    &REBUILD_WORKERS,
+    &REBUILD_WORKERS_LOADING,
+    &REBUILD_BUSY,
+    &REBUILD_MAX_SWAPS,
+    &REBUILD_RETRY_S,
+    &REBUILD_RETRIES,
+];
+
+/// Whether and how fast missing tiles are built (bound from the tunables).
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct NavBuildSettings {
+    /// Off: a missing tile is a hole until this is on again.
+    pub enabled: bool,
     /// Threads during play.
     pub workers: u32,
     /// Threads while the scheduler is in burst mode (behind a loading screen or a fade).
@@ -82,15 +126,22 @@ pub struct NavBuildSettings {
     pub busy_ms_per_s: u32,
     /// Built tiles added per frame at most during play (in burst mode the stage's budget is the limit).
     pub max_swaps: u32,
+    /// Seconds every thread rests after a passing fault ([`NoTile::Later`]).
+    pub retry_s: f32,
+    /// Passing faults in a row after which one is lasting.
+    pub retries: u32,
 }
 
 impl Default for NavBuildSettings {
     fn default() -> Self {
         Self {
+            enabled: REBUILD_ENABLED.default_value(),
             workers: REBUILD_WORKERS.default_value(),
             workers_loading: REBUILD_WORKERS_LOADING.default_value(),
             busy_ms_per_s: REBUILD_BUSY.default_value(),
             max_swaps: REBUILD_MAX_SWAPS.default_value(),
+            retry_s: REBUILD_RETRY_S.default_value(),
+            retries: REBUILD_RETRIES.default_value(),
         }
     }
 }
@@ -125,6 +176,8 @@ pub enum NoTile {
     Nowhere,
     /// This one can't be built.
     Failed(String),
+    /// None can just now (a file didn't open or read, and may the next time): asked again after a rest.
+    Later(String),
     /// None can (the bake is of another version, or damaged): logged once, nothing is asked again.
     Never(String),
 }
@@ -162,12 +215,33 @@ pub(crate) enum Outcome {
 /// What the scheduler's last plan says of a tile: the anchor's class, then meters.
 type Rank = (u8, f32);
 
-/// How fast the threads may go now.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// What a finished job left for the frame.
+enum Done {
+    Made(Outcome),
+    /// This tile can't be built.
+    Failed(String),
+    /// A passing fault: the tile waits again while the ring wants it. `news`: the first in a row.
+    Again { rank: Rank, news: Option<String> },
+}
+
+/// How fast the threads may go now, and how long they rest after a passing fault.
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Speed {
     threads: u32,
     busy_ms_per_s: u32,
+    retry_s: f32,
+    retries: u32,
 }
+
+impl Speed {
+    /// `loading`: behind a loading screen or a fade.
+    fn of(s: &NavBuildSettings, loading: bool) -> Self {
+        let (threads, busy_ms_per_s) = if loading { (s.workers_loading, SECOND_MS) } else { (s.workers, s.busy_ms_per_s) };
+        Self { threads, busy_ms_per_s, retry_s: s.retry_s, retries: s.retries }
+    }
+}
+
+const SECOND_MS: u32 = 1000; // tunables: const (milliseconds in a second)
 
 /// What the frame and the threads share.
 struct Jobs {
@@ -176,13 +250,42 @@ struct Jobs {
     threads: u32,
     waiting: BTreeMap<TileKey, Rank>,
     running: BTreeSet<TileKey>,
-    done: Vec<(TileKey, Result<Outcome, String>)>,
+    done: Vec<(TileKey, Done)>,
     /// Tiles built, not found.
     built: u64,
+    /// Passing faults in a row, and when the last was: no job starts for a while after it.
+    faults: u32,
+    fault_at: Option<Instant>,
     /// Why nothing can be built at all.
     never: Option<String>,
     /// The app is gone: no more jobs.
     stop: bool,
+}
+
+impl Jobs {
+    /// What is left of the rest after a passing fault.
+    fn fault_rest(&self) -> Option<Duration> {
+        let rest = Duration::from_secs_f32(self.speed.retry_s.max(0.0));
+        rest.checked_sub(self.fault_at?.elapsed()).filter(|left| !left.is_zero() && !self.stop)
+    }
+
+    /// Counts a passing fault of a job begun at `started`; true for the first in a row. Those that were
+    /// under way together count once.
+    fn fault(&mut self, started: Instant) -> bool {
+        if self.fault_at.is_some_and(|at| started <= at) {
+            return false;
+        }
+        self.faults += 1;
+        self.fault_at = Some(Instant::now());
+        self.faults == 1
+    }
+
+    /// A job begun at `started` got through to its tile: the row of faults before it is over.
+    fn got_through(&mut self, started: Instant) {
+        if self.fault_at.is_some_and(|at| started > at) {
+            (self.faults, self.fault_at) = (0, None);
+        }
+    }
 }
 
 struct Pool {
@@ -218,9 +321,13 @@ impl Pool {
     fn run(&self) {
         let mut jobs = self.lock();
         loop {
+            if let Some(left) = jobs.fault_rest().filter(|_| !jobs.waiting.is_empty()) {
+                jobs = self.wake.wait_timeout(jobs, left).unwrap_or_else(PoisonError::into_inner).0;
+                continue;
+            }
             let nearest = jobs.waiting.iter().min_by(|a, b| by_rank(*a.1, *b.1).then_with(|| a.0.cmp(b.0)));
-            let key = nearest.map(|(k, _)| k.clone());
-            let Some(key) = key.filter(|_| !jobs.stop && jobs.never.is_none() && jobs.threads <= jobs.speed.threads) else {
+            let nearest = nearest.map(|(k, rank)| (k.clone(), *rank));
+            let Some((key, rank)) = nearest.filter(|_| !jobs.stop && jobs.never.is_none() && jobs.threads <= jobs.speed.threads) else {
                 jobs.threads -= 1;
                 return;
             };
@@ -235,13 +342,29 @@ impl Pool {
             jobs = self.lock();
             jobs.running.remove(&key);
             jobs.built += u64::from(built);
+            // A failed build worked too.
+            let tired = built || matches!(outcome, Err(NoTile::Failed(_)));
             match outcome {
-                Ok(outcome) => jobs.done.push((key, Ok(outcome))),
+                Ok(outcome) => {
+                    jobs.got_through(started);
+                    jobs.done.push((key, Done::Made(outcome)));
+                }
+                Err(NoTile::Failed(why)) => {
+                    jobs.got_through(started);
+                    jobs.done.push((key, Done::Failed(why)));
+                }
+                Err(NoTile::Nowhere) => jobs.done.push((key, Done::Made(Outcome::Nowhere))),
                 Err(NoTile::Never(why)) => jobs.never = Some(jobs.never.take().unwrap_or(why)),
-                Err(NoTile::Failed(why)) => jobs.done.push((key, Err(why))),
-                Err(NoTile::Nowhere) => jobs.done.push((key, Ok(Outcome::Nowhere))),
+                Err(NoTile::Later(why)) => {
+                    let first = jobs.fault(started);
+                    if jobs.faults > jobs.speed.retries {
+                        jobs.never = Some(jobs.never.take().unwrap_or(why));
+                    } else {
+                        jobs.done.push((key, Done::Again { rank, news: first.then_some(why) }));
+                    }
+                }
             }
-            if built {
+            if tired {
                 jobs = self.rest(jobs, took);
             }
         }
@@ -265,11 +388,10 @@ impl Pool {
 
     /// Rests as long as `took` of work asks for at the speed set now, which may change meanwhile.
     fn rest<'a>(&'a self, mut jobs: MutexGuard<'a, Jobs>, took: Duration) -> MutexGuard<'a, Jobs> {
-        const SECOND: u32 = 1000; // tunables: const (milliseconds in a second)
         let since = Instant::now();
         loop {
-            let busy = jobs.speed.busy_ms_per_s.clamp(1, SECOND);
-            let whole = took * (SECOND - busy) / busy;
+            let busy = jobs.speed.busy_ms_per_s.clamp(1, SECOND_MS);
+            let whole = took * (SECOND_MS - busy) / busy;
             let Some(left) = whole.checked_sub(since.elapsed()).filter(|l| !l.is_zero() && !jobs.stop) else {
                 return jobs;
             };
@@ -297,6 +419,10 @@ pub(crate) struct Builds {
     pool: Option<Arc<Pool>>,
     /// Tiles the ring holds as [`sf_nav::TileState::Building`] and nobody handed back yet.
     wanted: BTreeMap<TileKey, ProductTile>,
+    /// Whether missing tiles are built now ([`REBUILD_ENABLED`]).
+    enabled: bool,
+    /// Missing tiles the ring holds as holes while that is off.
+    put_off: BTreeMap<TileKey, ProductTile>,
     speed: Speed,
     /// The plan the waiting tiles' ranks are of.
     plan: u64,
@@ -309,8 +435,17 @@ pub(crate) struct Builds {
 impl Builds {
     pub fn new(live: Arc<dyn LiveTiles>) -> Self {
         let s = NavBuildSettings::default();
-        let speed = Speed { threads: s.workers, busy_ms_per_s: s.busy_ms_per_s };
-        Self { live, pool: None, wanted: BTreeMap::new(), speed, plan: 0, off: false, failed: BTreeSet::new() }
+        Self {
+            live,
+            pool: None,
+            wanted: BTreeMap::new(),
+            enabled: s.enabled,
+            put_off: BTreeMap::new(),
+            speed: Speed::of(&s, false),
+            plan: 0,
+            off: false,
+            failed: BTreeSet::new(),
+        }
     }
 
     /// Who knows whether a missing tile exists; `None` once nothing can be built.
@@ -323,9 +458,13 @@ impl Builds {
         self.wanted.is_empty()
     }
 
-    /// Queues a tile. False when nothing can be built this run.
+    /// Queues a tile. False when nothing can be built this run, or nothing is now.
     pub fn request(&mut self, key: TileKey, tile: ProductTile, rank: Rank) -> bool {
         if self.off {
+            return false;
+        }
+        if !self.enabled {
+            self.put_off.insert(key, tile);
             return false;
         }
         let pool = self.pool.get_or_insert_with(|| {
@@ -336,6 +475,8 @@ impl Builds {
                 running: BTreeSet::new(),
                 done: Vec::new(),
                 built: 0,
+                faults: 0,
+                fault_at: None,
                 never: None,
                 stop: false,
             };
@@ -351,8 +492,9 @@ impl Builds {
         true
     }
 
-    /// The ring dropped this tile.
+    /// The ring dropped this missing tile.
     pub fn forget(&mut self, key: &TileKey) {
+        self.put_off.remove(key);
         if self.wanted.remove(key).is_some()
             && let Some(pool) = &self.pool
         {
@@ -363,18 +505,40 @@ impl Builds {
     /// The ring dropped every tile.
     pub fn clear(&mut self) {
         self.wanted.clear();
+        self.put_off.clear();
         if let Some(pool) = &self.pool {
             pool.lock().waiting.clear();
         }
     }
 
-    /// Sets how fast to go: `loading` behind a loading screen or a fade.
-    pub fn set_speed(&mut self, s: &NavBuildSettings, loading: bool) {
-        let speed = if loading {
-            Speed { threads: s.workers_loading, busy_ms_per_s: 1000 }
-        } else {
-            Speed { threads: s.workers, busy_ms_per_s: s.busy_ms_per_s }
-        };
+    /// Follows the settings, before the frame's requests: how fast to go (`loading` behind a loading
+    /// screen or a fade), and the switch. When that was turned, the answer is what the ring's missing
+    /// tiles are now: holes, or to come (ranked by `rank`).
+    pub fn follow(&mut self, s: &NavBuildSettings, loading: bool, rank: impl Fn(&ProductTile) -> Rank) -> Vec<(TileKey, TileState)> {
+        self.set_speed(Speed::of(s, loading));
+        if s.enabled == self.enabled {
+            return Vec::new();
+        }
+        self.enabled = s.enabled;
+        if self.enabled {
+            let mut asked = Vec::new();
+            for (key, tile) in std::mem::take(&mut self.put_off) {
+                let rank = rank(&tile);
+                if self.request(key.clone(), tile, rank) {
+                    asked.push((key, TileState::Building));
+                }
+            }
+            return asked;
+        }
+        if let Some(pool) = &self.pool {
+            pool.lock().waiting.clear();
+        }
+        let holes = std::mem::take(&mut self.wanted);
+        self.put_off.extend(holes.iter().map(|(k, t)| (k.clone(), t.clone())));
+        holes.into_keys().map(|k| (k, TileState::Unbaked)).collect()
+    }
+
+    fn set_speed(&mut self, speed: Speed) {
         if speed == self.speed {
             return;
         }
@@ -410,16 +574,36 @@ impl Builds {
         let mut jobs = pool.lock();
         let never = jobs.never.clone();
         let max = if never.is_some() { usize::MAX } else { max };
-        let (mut taken, mut left, mut tiles) = (Vec::new(), Vec::new(), 0);
-        for (key, outcome) in std::mem::take(&mut jobs.done) {
-            if tiles >= max && matches!(outcome, Ok(Outcome::Tile(_))) {
-                left.push((key, outcome));
-            } else if let Some(tile) = self.wanted.remove(&key) {
+        let (mut taken, mut left, mut tiles, mut fault) = (Vec::new(), Vec::new(), 0, None);
+        for (key, done) in std::mem::take(&mut jobs.done) {
+            let outcome = match done {
+                Done::Again { rank, news } => {
+                    fault = fault.or(news);
+                    if never.is_none() && self.wanted.contains_key(&key) {
+                        jobs.waiting.insert(key, rank);
+                    }
+                    continue;
+                }
+                Done::Made(Outcome::Tile(t)) if tiles >= max => {
+                    left.push((key, Done::Made(Outcome::Tile(t))));
+                    continue;
+                }
+                Done::Made(outcome) => Ok(outcome),
+                Done::Failed(why) => Err(why),
+            };
+            if let Some(tile) = self.wanted.remove(&key) {
                 tiles += usize::from(matches!(outcome, Ok(Outcome::Tile(_))));
                 taken.push((key, tile, outcome));
             }
         }
         jobs.done = left;
+        if never.is_none() {
+            // The thread that a fault left without work has ended.
+            pool.staff(&mut jobs);
+        }
+        if let Some(why) = fault.filter(|_| never.is_none()) {
+            warn!("nav ring: no navmesh tile can be built just now, tried again every {} s: {why}", self.speed.retry_s);
+        }
         if let Some(why) = never {
             jobs.waiting.clear();
             self.off = true;

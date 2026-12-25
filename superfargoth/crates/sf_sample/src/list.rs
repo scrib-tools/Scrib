@@ -16,6 +16,7 @@ use sf_ui_screens::{ScreenSystems, SheetRow, SheetRowChosen, SheetScreen, SheetS
 use crate::death::alive;
 use crate::items::{Belongings, Items};
 use crate::making::{self, Book, Tables, Words};
+use crate::meters::Doings;
 use crate::{Player, controls};
 
 /// The list's screen record.
@@ -79,7 +80,7 @@ fn choose(
     }
 }
 
-fn fill(has: Res<Belongings>, items: Res<Items>, tables: Res<Tables>, strings: Res<UiLocalizer>, mut screens: Query<(&UiScreenRoot, &mut SheetScreen)>) {
+fn fill(has: Res<Belongings>, items: Res<Items>, tables: Res<Tables>, doings: Res<Doings>, strings: Res<UiLocalizer>, mut screens: Query<(&UiScreenRoot, &mut SheetScreen)>) {
     let words = Words { strings: &strings.0, items: &items };
     // Two stacks of one thing may differ in what they can do.
     let name = |s: &ItemStack| {
@@ -94,13 +95,17 @@ fn fill(has: Res<Belongings>, items: Res<Items>, tables: Res<Tables>, strings: R
     };
     for (_, mut screen) in screens.iter_mut().filter(|(root, screen)| root.0.as_str() == LIST && (screen.is_added() || has.is_changed())) {
         let held = has.held().map(|s| s.id);
-        let rows: Vec<SheetRow> = has.0.loadout.inventory().stacks().iter().map(|s| SheetRow {
-            name: name(s),
-            value: s.count.to_string(),
-            key: s.id.0.to_string(),
-            chosen: held == Some(s.id),
-            detail: if items.0.get(&s.item).is_some_and(|i| i.page.is_some()) { words.say("page-about") } else { String::new() },
-            ..SheetRow::default()
+        let rows: Vec<SheetRow> = has.0.loadout.inventory().stacks().iter().map(|s| {
+            let mut row = SheetRow {
+                name: name(s),
+                value: s.count.to_string(),
+                key: s.id.0.to_string(),
+                chosen: held == Some(s.id),
+                detail: if items.0.get(&s.item).is_some_and(|i| i.page.is_some()) { words.say("page-about") } else { String::new() },
+                ..SheetRow::default()
+            };
+            doings.show(s, |key| words.say(key), &mut row);
+            row
         }).collect();
         let about = words.say(if rows.is_empty() { "items-none" } else { "items-about" });
         screen.model = SheetScreenModel { heading: words.say("items-title"), about, columns: vec![vec![SheetSectionView { title: String::new(), rows }]] };

@@ -78,9 +78,9 @@ pub struct FightSightSystems;
 
 /// Adds the on-sight rule, after sight and before the combat drive reads the hostilities.
 pub fn add(app: &mut App) {
-    app.configure_sets(FixedUpdate, FightSightSystems.after(AiPerceptionSystems::Sight).before(AiCombatSystems))
+    app.configure_sets(FixedUpdate, FightSightSystems.in_set(sf_ai_bevy::AiThinkSystems).after(AiPerceptionSystems::Sight).before(AiCombatSystems))
         .configure_sets(FixedUpdate, FightSettingSystems.before(AiPerceptionSystems::Sight))
-        .add_systems(FixedUpdate, watch_whom_it_would_fight.after(FightSettingSystems).before(AiPerceptionSystems::Sight))
+        .add_systems(FixedUpdate, watch_whom_it_would_fight.in_set(sf_ai_bevy::AiThinkSystems).after(FightSettingSystems).before(AiPerceptionSystems::Sight))
         .add_systems(FixedUpdate, hostile_on_sight.in_set(FightSightSystems));
     crate::flee_rating::add(app);
 }

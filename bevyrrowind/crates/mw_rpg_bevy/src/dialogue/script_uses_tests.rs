@@ -33,6 +33,8 @@ const GEM: u32 = 3;
 const ODD_GEM: u32 = 4;
 /// An activator whose script never ends once used.
 const FAULTY: u32 = 5;
+/// A gem whose script asks first: "Yes" takes it.
+const ASKING_GEM: u32 = 7;
 /// A chest that opens itself when `dq_open` is 1.
 const CHEST: u32 = 6;
 
@@ -50,7 +52,10 @@ fn records() -> RecordDb {
         ("dq_bell", format!("{COUNT_USES}\nendif")),
         ("dq_bed", "if ( MenuMode == 1 )\nreturn\nendif\nif ( OnActivate == 1 )\nShowRestMenu\nendif".into()),
         ("dq_gem", format!("{COUNT_USES}\nActivate\nendif")),
-        ("dq_odd_gem", format!("{COUNT_USES}\nif ( GetButtonPressed == 1 )\nActivate\nendif\nendif")),
+        ("dq_odd_gem", format!("{COUNT_USES}\nif ( GetWeaponDrawn == 1 )\nActivate\nendif\nendif")),
+        ("dq_asking_gem", format!(
+            "{COUNT_USES}\nMessageBox \"Take it?\" \"Yes\" \"No\"\nendif\nif ( GetButtonPressed == 0 )\nActivate\nendif"
+        )),
         ("dq_faulty", format!("{COUNT_USES}\nwhile ( 1 )\nset dq_rung to dq_rung + 1\nendwhile\nendif")),
         ("dq_chest", "if ( dq_open == 1 )\nset dq_open to 0\nActivate\nendif".into()),
     ];
@@ -61,7 +66,7 @@ fn records() -> RecordDb {
     for name in ["dq_bell", "dq_bed", "dq_faulty"] {
         db.define(src, id(name), Activator { id: name.into(), script: name.into(), ..Default::default() }).unwrap();
     }
-    for name in ["dq_gem", "dq_odd_gem"] {
+    for name in ["dq_gem", "dq_odd_gem", "dq_asking_gem"] {
         db.define(src, id(name), MiscItem { id: name.into(), script: name.into(), ..Default::default() }).unwrap();
     }
     let chest = Container { id: "dq_chest".into(), script: "dq_chest".into(), ..Default::default() };
@@ -74,13 +79,14 @@ fn records() -> RecordDb {
     db
 }
 
-const PLACED: [(u32, &str); 6] = [
+const PLACED: [(u32, &str); 7] = [
     (BELL, "dq_bell"),
     (BED, "dq_bed"),
     (GEM, "dq_gem"),
     (ODD_GEM, "dq_odd_gem"),
     (FAULTY, "dq_faulty"),
     (CHEST, "dq_chest"),
+    (ASKING_GEM, "dq_asking_gem"),
 ];
 
 fn handle(n: u32) -> Handle {
@@ -152,6 +158,7 @@ fn app(frame_ms: u64) -> App {
         .add_message::<TakeRequest>()
         .add_message::<sf_ui_screens::RestScreenEvent>();
     super::global_scripts::add(&mut app, &mut rpg);
+    super::questions::add_alone(&mut app);
     super::script_uses::add(&mut app);
     crate::rest::add(&mut app);
     app.insert_resource(rpg)
@@ -245,6 +252,21 @@ fn an_item_whose_script_does_not_run_whole_is_still_taken() {
     settle(&mut app);
     assert_eq!(out(&app).takes, [TakeKind::Item]);
     assert_eq!(global(&app, "dq_rung"), 0.0, "its script does not hear the use");
+}
+
+/// The use is the script's: "No" leaves the gem, "Yes" takes it once.
+#[test]
+fn an_item_asks_before_it_is_taken() {
+    let mut app = app(17);
+    for (index, took) in [(1, 0), (0, 1)] {
+        press(&mut app, ASKING_GEM, None);
+        settle(&mut app);
+        assert_eq!(out(&app).takes.len(), 0, "it asks first");
+        assert!(super::questions::choose(&mut app, index), "a box is up");
+        settle(&mut app);
+        assert_eq!(out(&app).takes, vec![TakeKind::Item; took], "button {index}");
+        assert!(!super::questions::choose(&mut app, 0), "one box a use");
+    }
 }
 
 /// Bashing is not the original game's: the script does not hear it.

@@ -83,7 +83,7 @@ pub struct WalkerDoorRefused {
 /// Where a pass is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PassPhase {
-    /// The `Enqueue` is out; its answer comes on a later tick.
+    /// The `Enqueue` is out; its answer comes on a later tick (missed for `ai.slots.repick_s`: the claim table decides).
     Asking,
     /// Holds a ticket; waits for its promotion.
     Queued,
@@ -401,6 +401,12 @@ pub(crate) fn drive_door_passes(
                 }
                 // Refused (a full queue, a filter): opens without a ticket.
                 Some(_) => pass.phase = PassPhase::Opening,
+                // The answer was said while nobody listened (`ai.run off`): the claim table knows it, else it opens without one.
+                None if now_s >= pass.retry_at => {
+                    pass.holds = matches!(claims.0.hold(key), Some(Hold::Claim(s) | Hold::Ticket(s)) if s == pass.slot);
+                    pass.phase = if pass.holds { PassPhase::Queued } else { PassPhase::Opening };
+                    pass.retry_at = now_s + f64::from(slots.repick_s);
+                }
                 None => {}
             },
             PassPhase::Queued => match claims.0.hold(key) {
