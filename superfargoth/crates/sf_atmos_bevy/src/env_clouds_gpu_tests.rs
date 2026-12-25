@@ -132,8 +132,8 @@ fn an_overcast_sky_is_in_the_light_of_the_sky() {
 
 /// What the deck gives by the marched clouds and by the flat light that stands in for them, over the sun's height.
 #[test]
-#[ignore = "measurement: needs a GPU adapter"]
-fn print_the_deck_light_by_sun_height() {
+#[ignore = "needs a GPU adapter; prints a measurement"]
+fn the_deck_light_by_sun_height_and_once_on_surfaces() {
     let (mut app, camera) = overcast();
     app.world_mut().resource_mut::<sf_sky_bevy::GameClock>().paused = true;
     let grey = |c: [f32; 3]| sf_sky_bevy::sf_sky::luminance(Vec3::from(c));
@@ -145,7 +145,12 @@ fn print_the_deck_light_by_sun_height() {
         app.world_mut().resource_mut::<sf_sky_bevy::WeatherState>().0.cloud_cover = 1.0;
         let clear = grey(up_with(&mut app, camera, false, 1.0));
         let deck = grey(up_with(&mut app, camera, true, 1.0));
+        // In a real frame the surfaces' ambient is without the deck's part, the camera's own (fog, water, particles) keeps it.
+        let own = app.world().get::<AmbientLight>(camera).expect("driven").brightness;
+        let render = app.sub_app_mut(bevy::render::RenderApp).world_mut();
+        let drawn = render.query::<&AmbientLight>().iter(render).map(|a| a.brightness).fold(f32::INFINITY, f32::min);
         let sky = &app.world().resource::<sf_sky_bevy::CurrentSky>().0;
+        assert!((own - sky.flat_ambient()).abs() < 1.0 && (drawn - sky.ambient).abs() < 1.0, "own {own}, drawn {drawn}, floor {}", sky.ambient);
         println!("DECK sun {:.1} deg | clear {clear:.0} | marched deck {deck:.0} | flat {:.0} nits", sky.celestial.sun.elevation_deg(), sky.cloud_ambient);
     }
 }

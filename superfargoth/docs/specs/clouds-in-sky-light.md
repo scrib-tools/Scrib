@@ -47,13 +47,14 @@ How bright the land is under a closed sky is a question nobody had asked: `docs/
    `.steps` 24 (guess).
 2. The layer is blended over Bevy's cube right before that is filtered (`EnvMapRefresh`, every 8th frame).
 3. **The flat light** (`sky.cloud.ambient_nits`, exposure-tonemap.md) stood in for the deck. Once a camera's cube holds the clouds, its surfaces keep only
-   `sky.clouds.env.flat_share` of it (0, as HDRP). The night floor stays. It is taken off in the render world: fog, the water's
+   `sky.clouds.env.flat_share` of it (0, as HDRP). The night floor stays. The sky says how much of the ambient
+   is the deck's (`sf_render_order_bevy::DeckShare`). It is taken off in the render world: fog, the water's
    inside, spray and particles have no sky map and keep all of it.
 
 Not in it: cirrus, distant rain, height fog. Raster only: Solari reads the cube before the clouds are in.
 
 ## Measured
-2026-12-25, llvmpipe, `print_the_deck_light_by_sun_height`: full cover, midsummer, no haze, the framework's sky without a game's weather. Light from
+2026-12-25, llvmpipe, `the_deck_light_by_sun_height_and_once_on_surfaces`: full cover, midsummer, no haze, the framework's sky without a game's weather. Light from
 above, nits. "Before" is the clear map plus the flat light (switch off); 0, 0.5 and 1 are the switch on with that `flat_share`.
 
 | Sun | Clear map | Marched deck | Flat light | Before | 0 | 0.5 | 1 |
@@ -69,5 +70,5 @@ than the night (owner 2026-11-26, exposure-tonemap.md). **Not checked with 0:** 
 
 ## Checks
 - `the_deck_lights_surfaces_once` (plain test). On a graphics card or llvmpipe, `--ignored`: `an_overcast_sky_is_in_the_light_of_the_sky`,
-  `print_the_deck_light_by_sun_height`.
+  `the_deck_light_by_sun_height_and_once_on_surfaces`.
 - Not measured: milliseconds. Not seen by anybody: the picture.

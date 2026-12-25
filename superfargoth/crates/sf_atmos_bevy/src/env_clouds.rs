@@ -5,7 +5,7 @@
 //! Bevy writes the clear sky into the camera's environment cube every frame and `sf_sky_bevy` filters it every few frames.
 //! Here the low clouds are marched into a small layer of their own, one cube face per frame ([`march`], all six on
 //! the first frame), and laid over the cube right before it is filtered ([`apply`]). From then on the deck's flat stand-in light
-//! (`sf_sky::fill::CloudAmbient`) is taken off the surfaces that camera sees ([`thin_flat_light`]): they have the
+//! ([`DeckShare`] of the flat ambient) is taken off the surfaces that camera sees ([`thin_flat_light`]): they have the
 //! deck's real light from the cube. Off: no pass, no texture, the flat light as it was.
 
 use std::collections::HashMap;
@@ -31,8 +31,7 @@ use bevy_render::render_resource::{
 use bevy_render::renderer::{RenderContext, RenderDevice};
 use bevy_render::{Extract, ExtractSchedule, Render, RenderApp, RenderStartup, RenderSystems};
 use bevy_shader::Shader;
-use sf_sky_bevy::sf_sky::SkyState;
-use sf_sky_bevy::CurrentSky;
+use sf_render_order_bevy::DeckShare;
 use sf_tunables_bevy::TunablesAppExt;
 
 /// Faces of a cube.
@@ -135,14 +134,13 @@ impl Default for FlatLeft {
     }
 }
 
-/// The part of [`SkyState::flat_ambient`] left with `share` of the deck's light: the night floor always stays.
-pub(crate) fn flat_left(sky: &SkyState, share: f32) -> f32 {
-    let whole = sky.flat_ambient();
-    if whole > 0.0 { ((sky.ambient + sky.cloud_ambient * share.clamp(0.0, 1.0)) / whole).clamp(0.0, 1.0) } else { 1.0 }
+/// What stays of a flat ambient of which `deck` is the clouds' part, when `share` of that part does: the rest always stays.
+pub(crate) fn flat_left(deck: f32, share: f32) -> f32 {
+    1.0 - deck.clamp(0.0, 1.0) * (1.0 - share.clamp(0.0, 1.0))
 }
 
-fn extract_flat_left(sky: Extract<Option<Res<CurrentSky>>>, env: Extract<Res<EnvClouds>>, mut left: ResMut<FlatLeft>) {
-    left.set_if_neq(FlatLeft(sky.as_ref().map_or(1.0, |s| flat_left(&s.0, env.flat_share))));
+fn extract_flat_left(deck: Extract<Option<Res<DeckShare>>>, env: Extract<Res<EnvClouds>>, mut left: ResMut<FlatLeft>) {
+    left.set_if_neq(FlatLeft(flat_left(deck.as_ref().map_or(0.0, |d| d.0), env.flat_share)));
 }
 
 /// Surfaces add the flat ambient to the sky map's light, so a deck that is in the map would light them twice. Only in the
@@ -364,32 +362,30 @@ mod tests {
 
     use super::*;
 
-    /// A camera's ambient after the thinning, with a layer that is `laid` over its cube or not.
-    fn thinned(laid: Option<bool>, sky: &SkyState, share: f32) -> f32 {
+    /// A camera's ambient of `floor` + `deck` nits after the thinning, with a layer that is `laid` over its cube or not.
+    fn thinned(laid: Option<bool>, (floor, deck): (f32, f32), share: f32) -> f32 {
         let mut world = World::new();
-        let camera = world.spawn(AmbientLight { brightness: sky.flat_ambient(), ..AmbientLight::default() }).id();
+        let camera = world.spawn(AmbientLight { brightness: floor + deck, ..AmbientLight::default() }).id();
         let mut layers = EnvLayers::default();
         if let Some(laid) = laid {
             let layer = EnvLayer { faces: Vec::new(), size: 64, next: 0, marched: AtomicU8::new(0), fresh: AtomicBool::new(false), laid: AtomicBool::new(laid) };
             layers.0.insert(camera, Arc::new(layer));
         }
         world.insert_resource(layers);
-        world.insert_resource(FlatLeft(flat_left(sky, share)));
+        world.insert_resource(FlatLeft(flat_left(deck / (floor + deck), share)));
         world.run_system_once(thin_flat_light).expect("runs");
         world.get::<AmbientLight>(camera).expect("kept").brightness
     }
 
     #[test]
     fn the_deck_lights_surfaces_once() {
-        let day = SkyState { ambient: 10.0, cloud_ambient: 3000.0, ..SkyState::default() };
+        let day = (10.0, 3000.0);
         let near = |a: f32, b: f32| (a - b).abs() < 1e-2;
-        assert!(near(thinned(Some(true), &day, 0.0), 10.0), "in the cube: the floor alone is left");
-        assert!(near(thinned(Some(true), &day, 0.5), 1510.0), "the share that stays");
-        assert!(near(thinned(Some(true), &day, 1.0), 3010.0));
-        assert!(near(thinned(Some(false), &day, 0.0), 3010.0), "not laid yet: the flat light still stands in");
-        assert!(near(thinned(None, &day, 0.0), 3010.0), "a camera without clouds in its sky map");
-        let night = SkyState { ambient: 4.0, cloud_ambient: 0.0, ..SkyState::default() };
-        assert!(near(thinned(Some(true), &night, 0.0), 4.0), "the night floor is no cloud");
-        assert!(near(flat_left(&SkyState { ambient: 0.0, cloud_ambient: 0.0, ..SkyState::default() }, 0.0), 1.0));
+        assert!(near(thinned(Some(true), day, 0.0), 10.0), "in the cube: the floor alone is left");
+        assert!(near(thinned(Some(true), day, 0.5), 1510.0), "the share that stays");
+        assert!(near(thinned(Some(true), day, 1.0), 3010.0));
+        assert!(near(thinned(Some(false), day, 0.0), 3010.0), "not laid yet: the flat light still stands in");
+        assert!(near(thinned(None, day, 0.0), 3010.0), "a camera without clouds in its sky map");
+        assert!(near(thinned(Some(true), (4.0, 0.0), 0.0), 4.0), "the night floor is no cloud");
     }
 }
