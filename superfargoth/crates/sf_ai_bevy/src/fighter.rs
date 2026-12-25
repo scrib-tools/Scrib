@@ -18,6 +18,7 @@
 //!   soft aim pick it, sprinting near it costs stamina). One this module engaged ([`AiFoe`]) stops counting once it has no
 //!   fight, no target and is hostile to nobody any more ([`AiHostilities`]); losing sight of its enemy, or a search given
 //!   up while it still remembers them, changes nothing.
+//! - **In cover** ([`crate::cover`]): it stays engaged, but its place says where it stands.
 //! - **It died** ([`end_fight`]): the host takes the fight off the body.
 //! - **Noticing** ([`wary_fighters`], BG-428): a fighter with no fight reacts to what it hears or half sees by the rule the
 //!   walkers use ([`sf_ai::ReactState`]): Curious turns it to the place, Suspicious also steps toward it, Searching faces it ([`NpcLook`],
@@ -59,6 +60,7 @@ use crate::alloc::AiPin;
 use crate::body::{AiBody, loco};
 use crate::chase::{AiChase, Footing, leads_to};
 use crate::combat::{AiCombat, AiCombatConfig, AiCombatSystems, AiHostilities};
+use crate::cover::AiCover;
 use crate::flight::AiFlight;
 use crate::link_cross::{LentBody, LinkCrossSettings, rests};
 use crate::perception::{AiAwareness, AiPerceptionSettings, Perceivable};
@@ -162,7 +164,7 @@ type Actors = (
     Option<&'static FighterIntent>,
     Has<AiEngaged>,
     (Option<&'static AiFlight>, Option<&'static NpcLook>, Option<&'static Combatant>, Has<AiFoe>),
-    Has<LentBody>,
+    (Has<LentBody>, Option<&'static AiCover>),
     Option<&'static NavCorridor>,
 );
 
@@ -281,7 +283,7 @@ pub fn engage_fighters(
     for (a, ch, body) in &npcs {
         targets.entry(PerceptTarget::Actor(a.0)).or_insert((ch.id, body.loco.position, rests(&body.loco)));
     }
-    for (entity, fight, body, fighter, engage, steer, intent, ours, (flight, look, combatant, foe), lent, nav) in &actors {
+    for (entity, fight, body, fighter, engage, steer, intent, ours, (flight, look, combatant, foe), (lent, cover), nav) in &actors {
         let fighter = fighter && !lent;
         let pos = loco(body).position;
         if let Some(flight) = flight.filter(|f| fighter && !f.over) {
@@ -348,6 +350,8 @@ pub fn engage_fighters(
             None => continue,
         }
         match want_steer {
+            // Its place says where it stands.
+            _ if cover.is_some_and(AiCover::steers) => {}
             Some(s) if steer != Some(&s) => {
                 e.insert(s);
             }
@@ -406,7 +410,7 @@ pub fn stand_down(book: Res<AiHostilities>, mut foes: Query<Foes, (With<AiFoe>, 
 /// [`AiCombat`] stays: hosts read whom somebody fought off it. So does an [`AiFlight`], which the host ends together with the
 /// corridor it walks. A pin that is not the fight's is another owner's.
 pub fn end_fight(e: &mut EntityCommands, pin: Option<&AiPin>) {
-    e.try_remove::<(AiChallenged, AiEngaged, AiFoe, AiWary, AiWalking, AiChase, NpcEngage, NpcSteer, NpcLook)>();
+    e.try_remove::<(AiChallenged, AiEngaged, AiFoe, AiWary, AiWalking, AiChase, AiCover, NpcEngage, NpcSteer, NpcLook)>();
     if pin.is_some_and(|p| p.0 == Pin::Combat) {
         e.try_remove::<AiPin>();
     }

@@ -140,7 +140,7 @@ the streamed view: Shift+J mover gizmos, K foot placement on/off. `--off walkers
   is heavy and wears a cuirass over its shirt. Spec: superfargoth `human-dress.md`.
 - Do: Insert, "Clothes": each piece on and off on the left figure; then drag Leg length and Weight with the clothes on.
 - Questions: (1) Do the clothes follow the body, with no skin coming through? (2) Does the cuirass lie over the shirt everywhere and grow without bending?
-  (3) Everything off: is the body under it whole?
+  (3) Helmet on: does it sit on the head, with the hair hanging out behind (the middle figure wears both)? (4) Everything off: is the body under it whole?
 - Log: no `human` warning. Reachable (headless): `mw_exterior_bevy` `level/human_tests.rs`. Status: awaiting owner.
 
 ### LOOKS-1: Skin, eyes and hair react to light (human-looks, 2026-12-25)
