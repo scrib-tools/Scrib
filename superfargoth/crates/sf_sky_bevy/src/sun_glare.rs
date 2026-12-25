@@ -76,7 +76,7 @@ impl Default for SunGlow {
 
 impl SunGlow {
     /// The glow's share under this weather: 0 when the player wants none.
-    pub(crate) fn share(&self, weather: &sf_sky::Weather) -> f32 {
+    pub(crate) fn share(self, weather: &sf_sky::Weather) -> f32 {
         if self.enabled { weather.sun_glare.clamp(0.0, 1.0) * self.strength } else { 0.0 }
     }
 }
