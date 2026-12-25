@@ -719,7 +719,7 @@ impl Level {
 
     /// Everything wrong with the level (empty when valid).
     pub fn problems(&self) -> Vec<String> {
-        let mut out = Vec::new();
+        let mut out = ships::problems(&self.ships);
         if self.name.trim().is_empty() {
             out.push("empty name".to_owned());
         }
@@ -736,14 +736,6 @@ impl Level {
             }
             if !(c.eye.is_finite() && c.target.is_finite()) || c.eye.distance(c.target) < 1e-3 {
                 out.push(format!("camera {:?}: eye and target must be finite and apart", c.name));
-            }
-        }
-        for s in &self.ships {
-            if !names.insert(("ship", s.name.to_ascii_lowercase())) {
-                out.push(format!("ship {:?} defined twice", s.name));
-            }
-            if let Some(p) = s.problem() {
-                out.push(format!("ship {:?}: {p}", s.name));
             }
         }
         for s in &self.spawns {

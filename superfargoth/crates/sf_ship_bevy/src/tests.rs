@@ -93,7 +93,6 @@ fn its_room_is_dry_wherever_it_goes_and_the_water_closes_behind_it() {
     let body = app.world().get::<PhysicsBody>(ship).expect("its body").id;
     let mut physics = app.world_mut().resource_mut::<Physics>();
     physics.world_mut(&ws()).expect("the world").set_velocity(body, Vec3::NEG_Z * 20.0, Vec3::ZERO);
-    drop(physics);
     run(&mut app, 4);
     let now = hold(&app);
     assert!(first.delta_f32(now).length() > 8.0, "it left its first place, the room is 11.6 m long: {:?}", first.delta_f32(now));

@@ -176,6 +176,7 @@ pub trait FloatWater: Resource {
 
 /// One floating body of a [`Floater`]: its pontoons (body frame) and density.
 #[derive(Clone, Debug)]
+#[allow(clippy::struct_excessive_bools)] // independent facts, no states of one thing
 pub struct FloatBody {
     pub id: BodyId,
     pub pontoons: Vec<Pontoon>,

@@ -29,3 +29,17 @@ impl LevelShip {
         }
     }
 }
+
+/// What is wrong with `ships`.
+pub(crate) fn problems(ships: &[LevelShip]) -> Vec<String> {
+    let mut out = Vec::new();
+    for (i, s) in ships.iter().enumerate() {
+        if ships[..i].iter().any(|o| o.name.eq_ignore_ascii_case(&s.name)) {
+            out.push(format!("ship {:?} defined twice", s.name));
+        }
+        if let Some(p) = s.problem() {
+            out.push(format!("ship {:?}: {p}", s.name));
+        }
+    }
+    out
+}
