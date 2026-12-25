@@ -853,7 +853,7 @@ fn an_enemys_shot_is_its_own() {
     let table = &world.resource::<sf_stats_bevy::StatTableRes>().0;
     let weapon = |id: &str| records.db().get::<Weapon>(&RecordId::new(id)).unwrap();
     let worth = |stats: &Stats| {
-        let bow = defense::attack_stats(records, weapon("bent_stick"), Some((stats, table)), params);
+        let bow = defense::attack_stats(records, (weapon("bent_stick"), None), Some((stats, table)), params);
         mw_combat::ranged::power(&bow, &defense::weapon_stats(weapon("blunt_twig")), 1.0, params).damage
     };
     let players = world.iter_entities().find_map(|e| e.get::<PlayerCharacter>().and(e.get::<Stats>())).expect("the player's sheet");

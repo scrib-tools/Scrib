@@ -3,8 +3,10 @@
 The rule set "Morrowind" behind the seam `sf_combat::CombatRules`, beside the modern one. The engine keeps timing, contact and
 feel (blades, reach, flinch, sound, poise); these rules decide what a contact is worth. For everybody the same: player, people,
 creatures. Status 2026-12-25: the engine's seam (`sf_combat/src/rules.rs`: `Contact::drawn`, `bearing_deg`, `DefenderState`, `Paid`, `own_difficulty`)
-and the formulas (`mw_combat/src/classic.rs`, `RuleSet` in `modern.rs`) are built. Not yet: nothing fills `CombatStats::person`, reads the
-settings from the records, or sets the rule set, the slider and the roll's switch in the game, so it still fights by the modern set.
+and the formulas (`mw_combat/src/classic.rs`, `RuleSet` in `modern.rs`) are built, and the
+game fills them: `mw_player_bevy/src/defense.rs` writes `CombatStats::person`, the shield, the weapon in hand (a creature's too), its condition and the
+game settings each tick, shots leave by the rule set in force, `mw.combat.classic.hit_roll.enabled` is read. Not yet: the options "Combat rules" and
+the slider, so `RuleSet` still defaults to Modern and the game fights by it; the share of 5 in the modern set.
 
 ## Owner
 - 2026-12-25, 11:55: "a blow that visibly touch should never miss, no." and "all the hit points should be computed based on attributes
@@ -74,6 +76,7 @@ Options, "Combat rules": Morrowind (default), Modern; changes at once, in a figh
 
 ## Not Morrowind
 No roll to hit; light swings draw by luck; dodge, raised guard, poise and stagger are the engine's; one at 0 fatigue gets up again instead of lying until it is back.
+A worn piece's condition does not lower the armour rating.
 Not built: critical strike on the unaware (x 4), Fortify Attack, Blind, Chameleon, Invisibility, elemental shields, werewolf claws.
 
 ## Tests

@@ -384,6 +384,10 @@ pub fn read_tunables(
         if params != rules.0.params {
             rules.0.params = params;
         }
+        let hit_roll = switch(&mw_combat::classic::HIT_ROLL);
+        if hit_roll != rules.0.hit_roll {
+            rules.0.hit_roll = hit_roll;
+        }
     }
 }
 

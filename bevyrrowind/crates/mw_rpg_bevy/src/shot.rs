@@ -32,7 +32,7 @@ use mw_combat::weapon_classes::WeaponClass;
 use mw_game_core::player::PlayerBody;
 use mw_interaction::LooseItem;
 use mw_player_bevy::combat::{ArmedClass, CombatTuning, ModernRules, PlayerCombat, ReadiedShot, Stance, Wielded, withhold_shot};
-use mw_player_bevy::defense::{DefenseRecords, attack_stats, type_word, weapon_stats};
+use mw_player_bevy::defense::{DefenseRecords, HeldCondition, attack_stats, type_word, weapon_stats};
 use mw_player_bevy::fighter_arms::{self, Quiver};
 use mw_player_bevy::skill_use::shot_note;
 use mw_player_bevy::vitals::CombatSheet;
@@ -212,6 +212,7 @@ type Shooter = (
     &'static Wielded,
     &'static ReadiedShot,
     Option<&'static CombatSheet>,
+    Option<&'static HeldCondition>,
     Has<PlayerBody>,
 );
 
@@ -231,12 +232,12 @@ struct Making<'w, 's> {
 
 impl Making<'_, '_> {
     fn is_player(&self, who: Entity) -> bool {
-        self.shooters.get(who).is_ok_and(|s| s.4)
+        self.shooters.get(who).is_ok_and(|s| s.5)
     }
 
     /// What flies, its piece not taken yet, and the class that shot it; the reason when there is none.
     fn shot(&self, r: &ShotReleased) -> Result<(Loosed, &WeaponClass), &'static str> {
-        let (combatant, wielded, readied, link, player) = self.shooters.get(r.who).map_err(|_| "its shooter holds nothing")?;
+        let (combatant, wielded, readied, link, condition, player) = self.shooters.get(r.who).map_err(|_| "its shooter holds nothing")?;
         let ammo = readied.ammo.as_ref().ok_or("no ammunition left")?;
         let class = &launcher(self.combat.as_deref(), wielded).ok_or("no launcher in hand")?.row;
         let (spec, speed) = self.flights.of(class, ammo, r.strength)?;
@@ -245,8 +246,8 @@ impl Making<'_, '_> {
         let arrow = weapon(ammo).ok_or("no record of its ammunition")?;
         let (Some(defense), Some(rules), Some(data)) = (&self.defense, &self.rules, &self.data) else { return Err("no combat rules in this run") };
         let sheet = link.zip(self.index.as_ref()).and_then(|(l, i)| self.sheets.get(i.get(l.owner)?).ok()).zip(self.stats.as_ref().map(|t| &*t.0));
-        let params = &rules.0.params;
-        let power = ranged::power(&attack_stats(defense, bow, sheet, params), &weapon_stats(arrow), r.strength, params);
+        let bow_stats = attack_stats(defense, (bow, condition), sheet, &rules.0.params);
+        let power = rules.0.shot_power(&combatant.fighter, &bow_stats, &weapon_stats(arrow), r.strength);
         let mut shot = Shot::of(&data.movesets, &combatant.fighter, player, (r.mov, r.hit), r.strength, power).ok_or("its move has no such shot")?;
         shot.note = Some(shot_note(bow.data.weapon_type));
         let sounds = self.flights.sounds(ammo);

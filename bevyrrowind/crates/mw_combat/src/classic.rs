@@ -16,7 +16,7 @@ use sf_combat::{CombatRules, StandardRules};
 use sf_tunables::{Def, Net, def};
 
 use crate::STAMINA_PER_FATIGUE;
-use crate::modern::{AttackStats, DefendStats, ModernRules, NORMAL, PHYSICAL, SILVER, SwingType, WeaponStats, hit_term, resist_mult, str_term};
+use crate::modern::{AttackStats, DefendStats, ModernRules, NORMAL, NaturalAttacks, PHYSICAL, SILVER, SwingType, WeaponStats, hit_term, resist_mult, str_term};
 
 /// `mw.combat.classic.hit_roll.enabled`: the original's roll to hit instead of the chance as a share of the damage.
 pub const HIT_ROLL: Def<bool> = def!(bool "mw.combat.classic.hit_roll.enabled" = false)
@@ -336,7 +336,7 @@ impl ModernRules {
         let stats = self.stats.get(&c.attacker);
         let attack = stats.and_then(|s| s.attack.as_ref());
         let by = stats.and_then(|s| s.person.as_ref());
-        let swing = self.swing_of(attack, c.kind);
+        let swing = self.swing_of(attack, c.kind).or_else(|| Some(attack?.weapon.swing(NaturalAttacks::swing_of(c.kind)?, self.params.dir_min_frac)));
         let power = |damage, traits| ShotPower { traits, ..self.blow(damage, attack, swing) };
         if let Some(by) = by.filter(|b| b.held == Held::Nothing && b.kind != Kind::Beast) {
             let down = c.defender_state.down;

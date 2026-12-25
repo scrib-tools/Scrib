@@ -20,7 +20,7 @@ use mw_combat::modern::SwingType;
 use mw_interaction::breakable::kind;
 use mw_interaction::weapon_kind;
 use mw_player_bevy::combat::{ModernRules, Wielded};
-use mw_player_bevy::defense::{DefenseRecords, attack_stats, own_terms};
+use mw_player_bevy::defense::{DefenseRecords, HeldCondition, attack_stats, own_terms};
 use mw_player_bevy::vitals::CombatSheet;
 use sf_combat::projectile::End;
 use sf_combat_bevy::projectile::{ProjectileEnded, ProjectileSpawned, Projectiles};
@@ -63,7 +63,7 @@ fn culprit(user: Option<&InteractionUser>, sheet: Option<&CombatSheet>) -> Optio
     })
 }
 
-type Striker = (&'static Combatant, Option<&'static Wielded>, Option<&'static CombatSheet>, Option<&'static InteractionUser>);
+type Striker = (&'static Combatant, Option<&'static Wielded>, Option<&'static CombatSheet>, Option<&'static InteractionUser>, Option<&'static HeldCondition>);
 
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 fn swings(
@@ -77,12 +77,12 @@ fn swings(
     mut out: MessageWriter<Blow>,
 ) {
     for s in swept.read() {
-        let Ok((who, wielded, link, user)) = strikers.get(s.attacker) else { continue };
+        let Ok((who, wielded, link, user, condition)) = strikers.get(s.attacker) else { continue };
         let sheet = link.zip(index.as_ref()).and_then(|(l, i)| sheets.get(i.get(l.owner)?).ok()).zip(table.as_ref().map(|t| &*t.0));
         let armed = || -> Option<(f32, TagId)> {
             let (records, rules) = (records.as_ref()?, rules.as_ref()?);
             let weapon = records.db().get::<Weapon>(wielded?.weapon.as_ref()?)?;
-            let a = attack_stats(records, weapon, sheet, &rules.0.params);
+            let a = attack_stats(records, (weapon, condition), sheet, &rules.0.params);
             let way = a.weapon.swing(SwingType::of_kind(s.kind)?, rules.0.params.dir_min_frac);
             Some((a.weapon.max(way) * a.weapon.condition * a.str_term * a.skill_term, weapon_kind(weapon.data.weapon_type)?))
         };

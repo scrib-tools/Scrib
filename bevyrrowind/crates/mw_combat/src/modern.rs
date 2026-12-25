@@ -232,13 +232,25 @@ pub struct NaturalAttacks {
 }
 
 impl NaturalAttacks {
+    /// The attack a row of `kind` is, 0 to 2.
+    fn index_of(kind: TagId) -> Option<usize> {
+        ["attack1", "attack2", "attack3"].iter().position(|name| TagId::of(name) == kind)
+    }
+
+    /// The swing a creature's row of `kind` is with a weapon in hand: its three attacks are the chop, the slash and the thrust
+    /// (`mwclass/creature.cpp` 258).
+    #[must_use]
+    pub fn swing_of(kind: TagId) -> Option<SwingType> {
+        Some(SwingType::ALL[Self::index_of(kind)?])
+    }
+
     /// The damage of a row of `kind` at `luck` (`0..1`); `None` for any other kind. `OpenMW` deals
     /// `min + (max - min) x strength` (`mwclass/creature.cpp` 315) and its AI draws an even strength per attack
     /// (`mwmechanics/aicombat.cpp` 673, commit 47de293c). A range the record leaves at 0 takes its best one: the rig
     /// plays an attack the record has no number for.
     #[must_use]
     pub fn damage(&self, kind: TagId, luck: f32) -> Option<f32> {
-        let own = ["attack1", "attack2", "attack3"].iter().zip(self.ranges).find(|(name, _)| TagId::of(name) == kind)?.1;
+        let own = self.ranges[Self::index_of(kind)?];
         let (min, max) = if own.1 > 0.0 { own } else { self.ranges.into_iter().fold((0.0, 0.0), |b, r| if r.1 > b.1 { r } else { b }) };
         Some(min + (max - min) * luck.clamp(0.0, 1.0))
     }
@@ -280,6 +292,7 @@ impl DefendStats {
 /// One character's entry in the stats table.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CombatStats {
+    /// The weapon in hand. A creature's own rows strike with it by Morrowind's rules only ([`crate::classic`]).
     pub attack: Option<AttackStats>,
     /// A creature's own attacks, for the hits no weapon deals.
     pub natural: Option<NaturalAttacks>,
@@ -462,7 +475,7 @@ impl ModernRules {
             damage,
             poise: attack.zip(swing).map_or(1.0, |(a, t)| self.params.poise_mult(&a.weapon, t)),
             skill: attack.map_or(1.0, |a| a.skill_term),
-            traits: attack.map_or(0, |a| a.weapon.traits()),
+            traits: attack.filter(|_| swing.is_some()).map_or(0, |a| a.weapon.traits()),
             accuracy: None,
         }
     }
