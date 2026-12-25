@@ -282,6 +282,26 @@ fn changed_content_is_the_same_screen_and_the_older_data_can_be_used() {
     assert_eq!(*machine.start("game").state(), changed(false));
 }
 
+/// BG-590: the content is the same, but an update of the game reads another format.
+#[test]
+fn data_of_another_format_is_prepared_again_and_not_played_with() {
+    let machine = Machine::new();
+    machine.prepared();
+    let profile = mw_bake::profile_name(&MorrowindInstall::open(&machine.at("game")).unwrap());
+    let store = Store::open(machine.at("bake")).unwrap();
+    let mut made = store.load_manifest(&profile).unwrap();
+    // The mark of a movement graph and a format no build ever writes.
+    let mut graph = b"SFAG".to_vec();
+    graph.extend(u32::MAX.to_le_bytes());
+    made.products.insert(ProductKey::new("animgraph.compile", "people"), store.put(&graph, false).unwrap());
+    store.save_manifest(&profile, &made).unwrap();
+    let mut run = machine.start("game");
+    assert_eq!(*run.state(), SetupState::Ready { why: SetupWhy::Changed, without: false }, "asked for, and no way past it");
+    run.prepare();
+    assert_eq!(settled(&mut run), DONE);
+    assert_eq!(*machine.start("game").state(), DONE);
+}
+
 /// BG-571: a mod list edited by hand with a typing mistake is no first start.
 #[test]
 fn a_mod_list_with_a_typing_mistake_is_named_and_read_again_when_it_is_repaired() {
