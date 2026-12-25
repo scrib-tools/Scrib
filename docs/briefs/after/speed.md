@@ -13,7 +13,7 @@ step earlier. Unity's and Epic's manuals could not be opened from here.
 Proof: counts in headless tests (`sf_arrivals_bevy`, `sf_world_bevy` `tests_arrivals.rs`). No frame time claimed. CI never ran on it.
 Also green: clippy of the five crates, the loaders' named tests, `check` of `mw_exterior_bevy`, `sf_sample`, `sf_lod_bevy`, `sf_scene_bevy`.
 
-MERGED: claude/after-speed-reveal, claude/after-speed-idle (first slice)
+MERGED: claude/after-speed-reveal, claude/after-speed-idle (first slice), claude/after-speed-memory (first slice)
 
 Not covered: `.dds` and `.tga` (Bevy's loader), the far field's and precombines' files, the static scene's upload of a cell (one item).
 
