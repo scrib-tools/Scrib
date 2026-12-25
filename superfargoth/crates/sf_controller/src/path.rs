@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use sf_anim::spring::halflife_to_damping;
 use sf_coords::WorldPos;
 
-use crate::intent::{Gait, LocomotionIntent};
+use crate::intent::{Gait, LocomotionIntent, StopAhead};
 use crate::motion::{SpringParams, spring_character};
 use crate::mover::MoverParams;
 
@@ -69,6 +69,10 @@ impl ArrivalParams {
         (2.0 * speed / y + accel / (y * y)).max(0.0)
     }
 }
+
+/// Step of the plan run ahead ([`PathFollower`]'s last coast), seconds, and the most of them.
+const AHEAD_DT: f32 = 1.0 / 60.0; // tunables: const (integration step)
+const AHEAD_STEPS: u32 = 1200; // tunables: const (loop bound)
 
 /// One waypoint.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -142,6 +146,8 @@ pub struct PathFollower {
     /// (speed m/s, its rate m/s²), to predict where the walker would stop.
     plan_speed: f32,
     plan_accel: f32,
+    /// [`Self::last_coast`] and what it was worked out for.
+    coast: Option<([u32; 3], f32)>,
 }
 
 impl PathFollower {
@@ -163,6 +169,7 @@ impl PathFollower {
             stopping: false,
             plan_speed: 0.0,
             plan_accel: 0.0,
+            coast: None,
         }
     }
 
@@ -201,6 +208,43 @@ impl PathFollower {
     /// command dropped to zero now, meters.
     fn coast_distance(&self) -> f32 {
         ArrivalParams::coast_distance(self.halflife_velocity, self.plan_speed, self.plan_accel)
+    }
+
+    /// How far the body still goes once a stop from cruising speed no longer asks for motion, metres: the plan run ahead once
+    /// per speed.
+    fn last_coast(&mut self) -> f32 {
+        let brake = self.arrival.deceleration(self.gait);
+        let key = [self.speed, brake, self.halflife_velocity].map(f32::to_bits);
+        if let Some((k, coast)) = self.coast
+            && k == key
+        {
+            return coast;
+        }
+        let (mut x, mut v, mut a) = (Vec3::ZERO, Vec3::X * self.speed, Vec3::ZERO);
+        // From further away than any braking takes.
+        let end = 1.0 + ArrivalParams::coast_distance(self.halflife_velocity, self.speed, 0.0) + self.speed * self.speed / (2.0 * brake).max(1e-3);
+        let mut coast = ArrivalParams::coast_distance(self.halflife_velocity, v.x, a.x);
+        for _ in 0..AHEAD_STEPS {
+            coast = ArrivalParams::coast_distance(self.halflife_velocity, v.x, a.x);
+            let Some(speed) = self.arrival.speed(self.gait, self.speed, end - x.x, coast) else { break };
+            spring_character(&mut x, &mut v, &mut a, Vec3::X * speed, self.halflife_velocity, AHEAD_DT);
+        }
+        self.coast = Some((key, coast));
+        coast
+    }
+
+    /// The stop this walk leads to, from `pos` along the nodes; `None` when the way known does not end in one.
+    fn stop_ahead(&mut self, pos: WorldPos) -> Option<StopAhead> {
+        let (mut i, mut backward, mut at, mut way) = (self.target, self.backward, pos, 0.0);
+        for _ in 0..self.nodes.len() {
+            way += flat(at.delta_f32(self.nodes[i].pos)).length();
+            if self.is_stop(i) {
+                return Some(StopAhead { way, coast: self.last_coast() });
+            }
+            at = self.nodes[i].pos;
+            (i, backward) = self.next(i, backward)?;
+        }
+        None
     }
 
     /// The commanded speed `dist` meters before a stop node.
@@ -330,8 +374,9 @@ impl PathFollower {
         let to = flat(pos.delta_f32(node.pos));
         let dist = to.length();
         let speed = if self.is_stop(self.target) { self.approach_speed(dist) } else { self.speed };
+        let stop = self.stop_ahead(pos);
         PathOutput {
-            intent: LocomotionIntent { desired_velocity: to / dist.max(1e-6) * speed, desired_facing: None, gait: self.gait },
+            intent: LocomotionIntent { desired_velocity: to / dist.max(1e-6) * speed, desired_facing: None, gait: self.gait, stop },
             idle_variant: None,
             node: self.target,
             finished: false,

@@ -15,6 +15,9 @@
 Built: `sf_human/src/faces/fitted.rs` (spec "A head fitted elsewhere"), `HumanLibrary::face`, the word `head` of a level's `humans`. On the made-up head of 196 triangles whose nose our own fit loses, the
 right face is found again to under 0.5 mm. Nothing of it has seen a real head. No person of the game wears such a face yet.
 
+**In `claude/after` since 87c4a500f** (25th, 19:35 Bangkok). Green there or one merge before: 28 named tests of the four crates, clippy of the five with all targets. CI has not run on it yet.
+huggingface.co was still refused for the cloud session that wrote this (403, about 18:40 Bangkok), although the owner said yes: with it open, a cloud session can run the converter and the script itself.
+
 **The text below is from the afternoon; the choice on its page is made (B).**
 
 **For the owner:** a program that takes an old painted head and finds the realistic one nearest to it, with skin, brow, lip and eye colour. Nobody has seen a real result:
@@ -37,7 +40,8 @@ CI never ran; `cargo hakari` and `cargo deny` are not installed in the cloud (ne
 **Not known, or a guess**
 - All sigmas, reaches and sizes in the record. First thing to turn when faces come out too average: `surface_sigma` down; too strange: up.
 - The fit starts without points from heads that face forward: ears and a long neck may lead it wrong; "worst" in the printed lines shows it.
-- Vertex n of the body's group `head` = vertex n of the head model (the named points rest on it, as for `human-measures`).
+- FALSE, seen on the real body: vertex n of the body's group `head` is not vertex n of the head model (same vertices, another order; `human-core.md`, end). The named points are
+  repaired; a `.fitted.obj` and marks `head#1234` made with the head model's numbers must first be put in the body's order, by position.
 - From 196 triangles the made-up nose was lost, and `sure` still said 0.92: do not trust `sure` on coarse heads.
 - Khajiit, Argonians, elf ears, tusks: outside of the model; expected `NO FIT` or the wrong ears (`human-peoples`).
 

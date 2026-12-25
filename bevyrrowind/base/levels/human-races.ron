@@ -1,0 +1,25 @@
+// Synthetic test level (docs/specs/test-levels.md): persons of two made-up peoples, each with its build and skin (superfargoth
+// human-races.md; visual check HUM-3). Metres, y up, x east, z south; they face the camera. `race` is a record `sf.human.race` (records/human_lab.ron),
+// `person` a number: the same one is the same person. The panel changes the first of `humans`. `made-up` is a figure of square tubes; a converted
+// body and the game's own peoples go in by their names. Open with `bevyrrowind scene level-human-races`.
+(
+    name: "human-races",
+    description: "three persons of each of two made-up peoples; the panel says of which people the left one is, and who of them",
+    weather: Some("clear"),
+    cameras: [
+        (name: "all", eye: (0.0, 1.5, 5.2), target: (0.0, 1.0, 0.0)),
+        (name: "near", eye: (-3.0, 1.5, 1.6), target: (-3.0, 1.2, 0.0)),
+    ],
+    spawns: [(name: "start", at: (0.0, 0.0, 5.0), yaw: 0.0)],
+    objects: [
+        (name: "floor", shape: Ground(size: (30.0, 30.0)), at: (0.0, 0.0, 0.0)),
+    ],
+    humans: [
+        (model: "made-up", at: (-3.0, 0.0, 0.0), race: "lab.marsh", person: 1),
+        (model: "made-up", at: (-1.8, 0.0, 0.0), race: "lab.marsh", person: 2),
+        (model: "made-up", at: (-0.6, 0.0, 0.0), race: "lab.marsh", person: 3),
+        (model: "made-up", at: (0.6, 0.0, 0.0), race: "lab.hill", person: 1),
+        (model: "made-up", at: (1.8, 0.0, 0.0), race: "lab.hill", person: 2),
+        (model: "made-up", at: (3.0, 0.0, 0.0), race: "lab.hill", person: 3),
+    ],
+)

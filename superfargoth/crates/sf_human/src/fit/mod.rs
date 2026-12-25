@@ -10,6 +10,8 @@ mod wardrobe;
 mod wear;
 
 #[cfg(test)]
+mod edge_tests;
+#[cfg(test)]
 mod tests;
 
 pub use bind::{BoundGarment, bind};
