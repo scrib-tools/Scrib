@@ -72,6 +72,10 @@ Full screen, groups, one line per action, keyboard and mouse beside the pad; how
   - `mods.rs`: `main`'s `open_as(install, records, selection, mine)`, as `pub(crate)`; `setup_app.rs` calls it with `None`, keeps `values_over`, and drops `main`'s two `add_systems` lines (they are in `add`).
     `my-tunables` goes into `fixed` of `mod_host`, or the page lists it as a mod whose switch does nothing.
   - Then the start page on `kit::full_screen` as `setup_screen.rs` has it (title, small notes, `GAP`), and its line of keys (`legend_of`, `STOCK` in `tests_legend.rs`; Back only away from home).
+- Checked on the merge ce4b56a7e (cloud): `sf_ui_screens` unit tests (433), its clippy, the content census, the pictures of both screens in both looks (before the merge): no finding.
+  **`mw_boot_bevy` `ui_theme`: 32 pass, 4 fail, none of them ours: the four `sizes_tests` windows tests, all in `compose` (for `climb`; it came with a39abb20f / bedd99a25).**
+  `ui_theme_sizes_tests.rs`: `sf-compose-step` at 75 % is whole now and has to leave the list of known faults; new in quiet at 150 %: `sf-compose-row` squeezes "Range" by 19 to 26 px.
+  The next full check of `claude/ui` is red until that is repaired.
 - Checked on 363db33bf (cloud): clippy of `sf_ui_screens`, `mw_boot_bevy` `ui_theme` (36), pictures without a finding; `mw_exterior_bevy` `prepare_again` (3) one commit
   before. On the merge eb6fc50b0, now in `claude/ui`: `sf_ui_screens` (427) only.
 - No key cancels a capture; one waits 5 s (`CAPTURE_TIMEOUT`, `sf_ui/src/rebind.rs`). The words say so. A key for it is a new feature: the owner's.
