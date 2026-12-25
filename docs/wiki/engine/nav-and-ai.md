@@ -98,7 +98,7 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   wanderers over the resident navmesh via `NavCorridor` (`walkers.rs:703`), recording decisions into `AiTraces`
   (`AiActor` from `CharacterPlacement`), and falling back to PGRD polyline `PathFollower` walks only for fliers/swimmers
   or unbaked cells (`PathWalkScaffold` removed in MA3).
-  A served `Follow` (`AI_F`, `AIFollow`) walks with its leader, the player or an actor (`mw_walkers_bevy/src/follow.rs`; pace and
+  A served `Follow` (`AI_F`, `AIFollow`) walks with its leader, the player or an actor (`sf_people_bevy/src/follow.rs`; pace and
   speed `sf_ai/src/follow.rs`, tunables `ai.follow.*` in `sf_ai_bevy/src/follow.rs`): stands within 3.66 m and turns to them, runs past
   6.43 m and as long as the leader is faster than its walk, at most 7.5 m/s; the second follower on 2.74 m farther out. Beside a leader who stands it
   stops early by its glide and keeps its place (`Following::holds`), so the next one behind does not push it on. The corridor
@@ -120,7 +120,7 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   not `over`; no fare either), and one a script hid (`hidden.rs`); hidden on the way, they are left at the landing without a body.
   A paid trip is the same move (`TripStarter`: `party` = the plan's `with_followers`); `travel_company` tells the counter whom to charge
   for (`mw_rpg_bevy/src/dialogue/travel.rs`): a fare per head, by route, for who stays outside pays for no trip that lands inside.
-  A served `Escort` (`AI_E`, `AIEscort`) is the `GoTo` walk (`directive_drive.rs`) without its range: it stands once the one it leads is
+  A served `Escort` (`AI_E`, `AIEscort`) is the `GoTo` walk (`sf_people_bevy/src/directive_drive.rs`) without its range: it stands once the one it leads is
   over `ai.escort.wait_m` (6.43 m plus half its size) behind, goes on within `ai.escort.resume_m` (3.57 m), waits when the place is in
   another worldspace (no doors), and finishes at the place with them near. At tier 0 it holds while it leads a player.
   An `AI_W` distance of 0 (shopkeepers, guards: 705 of `Morrowind.esm`'s 2675 NPCs) is a post (`WanderPlanner::keeps_post`,
@@ -139,7 +139,7 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   `mw_exterior_bevy/src/ai_schedules.rs`: `mw_ai::schedules::ScheduleIndex` built at load, report in the log): shops
   08-20, commoners 07-21, then home to an owned bed (a shopkeeper has an evening there, 20-22, before it lies down);
   publicans, guards and quest NPCs stay vanilla. Those hours are `Do` windows (LF-3): the NPC does one thing after another that
-  its place offers for the window's occasion (`work`, `evening`), or stays when nothing fits (`mw_walkers_bevy/src/doing.rs`
+  its place offers for the window's occasion (`work`, `evening`), or stays when nothing fits (`sf_people_bevy/src/doing.rs`
   chooses, `activity.rs` performs; a stay counts from when the body is in place, `ActivityInPlace`). Places and offers are `places.ron`: `mw.ai.place_rule` gives an interior its kind by who is
   placed in it, its furniture and its town, and a street around posts (`mw_ai/src/places.rs`, loaded by
   `mw_exterior_bevy/src/ai_places.rs`); log lines start with `life:`. Nothing refills an emptied cup, so drinks run out.
@@ -172,13 +172,13 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   **Dark by day** (AI27g, `mw.rules.ai.lamps_dark_by_day`, on in Modern): at dawn the lamplighter walks a round of its
   lit lamps and snuffs them (`VERB_SNUFF`); the verb is read from the clock at each lamp (`sf_ai::lamp_act`), each night
   edge ends the previous round. Off: lamps stay lit all day (vanilla).
-- **Errands** (AI31, ai.md "Errands"; `sf_ai/src/errand.rs` stages, `mw_walkers_bevy/src/errand.rs` host): `StartErrand
+- **Errands** (AI31, ai.md "Errands"; `sf_ai/src/errand.rs` stages, `sf_people_bevy/src/errand.rs` host, the game says who fights: `Fights`): `StartErrand
   { holder, prop, to: Place | Give }` walks to the navmesh point nearest the prop, picks it up through the one held-prop
   link (`npc_hold::HoldProp`), carries it at walk speed x its carry class's `speed_mul`, and puts it down upright on the
   spot `pick_spot` chose near the anchor (`LetGo { at }`) or hands it over (IN45); `ErrandDone` says `Delivered`,
   `Missing`, `Refused` (Give waited `ai.errand.give_wait_s`) or `Blocked` (no path, no carry use). A fight interrupts the
   carry use (its `on_interrupt` drops it); back in the routine the prop is fetched again. Tier 0 runs none yet (AI32).
-- **Slot use** (AI14d, `superfargoth/docs/specs/ai-slots.md`; `mw_walkers_bevy/src/slot_use.rs`): a serving `UseNear`
+- **Slot use** (AI14d, `superfargoth/docs/specs/ai-slots.md`; `sf_people_bevy/src/slot_use.rs`): a serving `UseNear`
   claims a chair through the interaction claim table (`sf_interaction::npc::pick_slot`, only families the body's graph
   loops), walks to its entrance, is pinned on the slot frame with the loop on the `full` montage slot (wander paused,
   senses on), and gets up and releases at the directive's end, a pre-emption or tier 0. A movable chair whose class
@@ -253,7 +253,7 @@ method set (`mw_ai::methods`) and walk over `sf_nav` via `NavCorridor` (`PathWal
   queue on `ViewsEnv` (the `AiViewer` frusta in the active worldspace, `NavMeshes` nearest) and moves each placed
   body (position, zero velocity, `Mover::snap`, corridor goal cleared, wander re-chosen, `GoTo` restarted); a
   placement in another worldspace puts the state back (AI10c3 moves bodies). A marked body stays rendered where it
-  stood: `drive` stands it first (`walkers.rs:809`), `drive_directives` skips it (`directive_drive.rs:318`); script
+  stood: `drive` stands it first (`walkers.rs:809`), `drive_directives` skips it (`sf_people_bevy/src/directive_drive.rs`); script
   pushes and late packages `wake` it; a script push to a bodiless tier-0 actor lands on its stored stack (MA2c3a,
   `script_ai.rs` `apply_script_pushes`), and a dead actor reads `GetCurrentAIPackage` -1 (`clear_dead_runs`); the reads' `AiRuns` ride saves as `mw/ai_runs`
   (MA2c3b, `mw_saves_bevy` `AiRunsSave`).

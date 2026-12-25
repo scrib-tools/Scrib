@@ -384,6 +384,37 @@ game. The game's one: `setup.again` (`mw_exterior_bevy/src/prepare_again.rs`), w
 with the resource `SetupDriver` answers it and sends `SetupEvent::{Finished, Quit}`. The page scrolls as one, its buttons stay; a dropped folder comes by `FileDragAndDrop`.
 A folder the host was given comes before the player's own, that before the usual places; work that failed or was stopped stays open whatever its check says, unless the player started with the failure and the content is the same (`SetupVerbs::made_from`); `SetupPlan::again` does
 finished work over; no step records is a failure (`SetupPlan::faults`).
+**Parts of a step's work** (`sf_ui/src/setup_parts.rs`): `Work(parts: [...])` names each part's `work` (a stage, or work the verb tells with
+`Progress::begin_work` / `end_work`, which may run side by side) and `steps` (the kinds of product it owns), `can_wait` and `without`. `SetupRun::parts` gives each its state,
+clock, size (`SetupVerbs::stocks`, from the host) and failures (`Progress::failed(step, line)` goes to the part that owns the kind). The last time and the failures are kept in
+`SetupChoices::parts`. A step without parts is listed as one. The game's parts: `base/records/setup_steps.ron`; `mw_boot_bevy/src/parts.rs` `Telling::during` wraps each work in `bake.rs` `run`
+and `Telling::failed` tells what failed; the sizes are `sf_bake` `Store::sizes`. A new chain or step of the bake needs its name in one part: `bake_tests.rs` runs a whole bake of an empty game and says which has none.
+**Prepare again** (one part): `SetupRun::prepare_again`, for a verb with `SetupVerbs::looks_over`, never while anything runs. The verb reads `Progress::to_look_over` (kinds of product) and does it as
+stage `LOOK_STAGE`; the part is Running meanwhile. Kept as `PartKept::again` until a run came to its end with the look, so a stop or a kill asks again. In the game `bake.rs` `look_over` over
+`sf_bake` `Store::look_over`: a bake takes a stored object as good without reading it, so the look reads each, deletes what is damaged (read twice, wrong twice) and first takes the profile's finish and
+fingerprint away; the bake then makes what is gone. What cannot be read stays and is told on the part.
+**Leave for later:** `SetupRun::leave` / `take_back` for a part with `can_wait`, until its work begins (`PartNow::can_leave`); kept in `SetupChoices::parts` (`PartKept::left`), a wrong entry is told and ignored.
+The verb asks `Progress::wants(work)` right before each work and answers `SetupCheck::DoneButLeft` once it went without some; a stage's `holds` says what each costs the bar. The bake: `Telling::unless_left`,
+then `sf_bake` `Store::save_without`: old products of the left steps (`mw_bake::early::steps_of`) stay listed, a mark only `Store::ended_without` knows stands in place of the fingerprint, no finish is stamped.
+Leaving a part after a stop calls the rest ready only where the verb itself said that the work ended (`SetupRun::ended`).
+**The start page** (`sf_ui_screens/src/start_page.rs`, its systems in `start_page_view.rs`, its words `StartLabels`): `StartPage` is a view over `StartPageModel`
+(title, version, whether the game can start, the run under way, `Vec<PartNow>`); presses come out as `StartPageEvent`, the host answers. Home has the large button (Play, else Prepare,
+else Cancel), Details a row per folder of the game (`SetupFolder`: label, path, what it lacks, "Another folder") and one per part, Mods a row per `StartMod` (`start_mods.rs`; plain rows with names for ids).
+All buttons are lines of `StartAct` (`StartPage::lines`), keyed by the part's or mod's id: the focus goes with a mod that moves and the list scrolls to it. One more button is a line there, its text and its intent.
+The host writes the model only when something differs, clocks in whole seconds: a page at rest starts no system.
+It stands on `kit::full_screen`; Back is a key or a click on the line of keys, named on Details and Mods only (`legend.rs`). At home the rows and the buttons scroll as one, so a small window with large words shows all. A page without a button only scrolls.
+To see it: `cargo run -p sf_ui_screens --example start_page`, a made-up host with its states on the panel (`examples/start_page/harbour.ron`).
+**The start page's driver** (`sf_ui_screens/src/start_run.rs`, `StartRunPlugin` with the resource `StartDriver`): over a `SetupRun` (`SetupRun::start_looking`: checks off the frame) and a `StartModHost`
+it writes the model when something differs, answers the presses and sends `StartEnd::{Play, Quit}`. A wanted folder, "Another folder" and "Add mods" open the `SetupScreen` folder page as screen `setup` over it.
+"Another folder" is `SetupRun::change_folder`, from `Ready`, `Failed` and `Finished`; Back (`keep_folder`) is the state there was, also after a refused folder. A good one: all is checked again, the mods are read anew
+(`StartModRun::follow`) and take over what was switched or moved and not saved (`ModList::carry_over`). "Save and play" checks,
+prepares what that finds, then plays. `start_mod_host.rs`: the host gives the mods folder, the profiles folder, its own mods (`fixed`), a `read` (run on a thread) and maybe a way to open a folder; the folder is watched
+(`ui.setup.mods_settle_s`). Save reads the profile anew, changes only `enabled` and `known`, writes whole or not at all; one that does not read is told and left alone. "Prepare again" for one part is
+offered where the verb looks over (`SetupRun::part_by_part`), never while something runs.
+**The game's start page**: off as shipped. A start without a command opens it with `ui.setup.start_page = true` in `<user data>/tunables.toml`, or once with `--setup page`; a start with a command never does
+(`apps/bevyrrowind/src/main.rs` `start_page`, `Setup::opens_page` and `start_page_on` in `mw_boot_bevy/src/first_start.rs`: the base records' value, then the player's file, before there is an app). `setup_app.rs` `add_page` is
+the app: `StartRunPlugin`, the screen record `start`, the player's tunables, and the mods of the selected profile (`mod_host`; the builtin mod, the install's data and weather and `morrowind.esm` are fixed). Play starts the
+program again with `--setup skip`, which goes to the game whatever the switch says. The page's tunables are known to every app that reads the player's file (`mw_devtools_bevy/src/perf/tunables.rs` `add`), or a value there would end the game.
 
 **Barter and the service lists** fill the window: `sf_ui_screens/src/trade.rs` (theirs, the deal, yours) and `service_list.rs` (rows, the focused one), hosts in
 `mw_rpg_bevy/src/dialogue/`. What each part shows: `superfargoth/docs/specs/services.md` "Screens"; state: `docs/briefs/ui/services.md`.

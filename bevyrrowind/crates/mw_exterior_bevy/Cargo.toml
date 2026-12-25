@@ -47,6 +47,7 @@ mw_player_bevy.workspace = true
 mw_rpg_bevy.workspace = true
 mw_saves_bevy.workspace = true
 mw_scripts_bevy.workspace = true
+sf_people_bevy.workspace = true
 mw_walkers_bevy.workspace = true
 # `ai_ambient.rs` (AI27d3): the storm and rain presets (`WeatherType`).
 mw_weather.workspace = true
@@ -98,6 +99,8 @@ sf_gi_bevy.workspace = true
 # Groundcover in the exterior view (GC-2b3, `groundcover.rs`).
 sf_groundcover.workspace = true
 sf_groundcover_bevy.workspace = true
+# `level/heat.rs`: a level's hot places; already in the graph through `mw_fx_bevy`.
+sf_heat_bevy.workspace = true
 # The AI lab's owned objects into `ChangeOwners` (AI-19, `level/ai_lab.rs`).
 sf_interaction_bevy.workspace = true
 # The far forest and a level's trees (`level/scatter.rs`).
@@ -148,6 +151,8 @@ sf_water.workspace = true
 sf_water_bevy.workspace = true
 sf_surface_bevy.workspace = true
 sf_weather_bevy.workspace = true
+# The weather map's panel, beside the weather.
+sf_weathermap_bevy.workspace = true
 sf_wind_bevy.workspace = true
 sf_world = { workspace = true }
 sf_world_bevy.workspace = true

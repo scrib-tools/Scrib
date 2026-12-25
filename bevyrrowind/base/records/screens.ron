@@ -17,6 +17,8 @@
 
   // The first start's, in an app of its own (`mw_boot_bevy` `setup_app.rs`): there is no world yet.
   define(kind: "ui.screen", id: "setup", value: (layer: Menu, implementation: Template("setup"))),
+  // The start page, in the same app; the folder page of "setup" opens over it.
+  define(kind: "ui.screen", id: "start", value: (layer: Menu, implementation: Template("start"))),
 
   // The character.
   define(kind: "ui.screen", id: "chargen", value: (layer: Menu, pause: WhileOpen, implementation: Template("chargen"))),

@@ -1,4 +1,4 @@
-//! Where an activity has its body stand, and the walk there ([`crate::activity`], "Jobs"): real Balmora's baked navmesh, and
+//! Where an activity has its body stand, and the walk there ([`sf_people_bevy::activity`], "Jobs"): real Balmora's baked navmesh, and
 //! made-up floors.
 
 use sf_nav::{
@@ -153,7 +153,7 @@ fn measure_walks_to_spots_in_balmora() {
                 off_mesh += 1;
                 continue;
             }
-            // As the host asks ([`crate::errand::ErrandWorld::straight`]).
+            // As the host asks ([`sf_people_bevy::errand::ErrandWorld::straight`]).
             let ray = nav.raycast(&start, &n.loc, &filter).is_ok_and(|r| !r.hit && r.polys.last() == Some(&n.poly));
             straight += u32::from(ray);
             let mut job = PathJob::new(PathQuery::new(mw_bake::nav::HUMANOID, loc(from), Goal::Point(loc(to)), filter));

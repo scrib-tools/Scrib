@@ -162,6 +162,19 @@ pub fn effect_op(effect: &DialogueEffect, sheets: &dyn MwSheets) -> Option<Resul
         DialogueEffect::Learn(topic) => Some(ResultEffect::AddTopic(topic.clone())),
         // The journal table has the entry and says which stage finishes; it only raises.
         DialogueEffect::Stage { quest, stage, finish: _ } => Some(ResultEffect::Journal { quest: quest.clone(), index: *stage }),
+        // Not the script runner's: [`WorldEffect`].
+        DialogueEffect::Weather { .. } | DialogueEffect::WeatherEnds(_) => None,
+    }
+}
+
+/// An answer's effect on the world outside the talk (its weather), for whoever hosts that part.
+#[derive(Message, Clone, Debug, PartialEq, Eq)]
+pub struct WorldEffect(pub DialogueEffect);
+
+/// Sends what the answers asked of the world.
+pub(super) fn send_world_effects(mut rpg: ResMut<Rpg>, mut out: MessageWriter<WorldEffect>) {
+    if !rpg.world_effects.is_empty() {
+        out.write_batch(std::mem::take(&mut rpg.world_effects).into_iter().map(WorldEffect));
     }
 }
 
@@ -172,6 +185,8 @@ impl Rpg {
         for e in effects {
             if let Some(op) = effect_op(e, sheets) {
                 events.extend(self.apply(None, ctx, op, sheets));
+            } else if matches!(e, DialogueEffect::Weather { .. } | DialogueEffect::WeatherEnds(_)) {
+                self.world_effects.push(e.clone());
             }
         }
         events

@@ -109,7 +109,7 @@ pub fn select(selection: Selection) {
     let _ = SELECTION.set(selection);
 }
 
-fn selection() -> Selection {
+pub(crate) fn selection() -> Selection {
     SELECTION.get().cloned().unwrap_or_else(|| Selection { user_data: None, profile: mw_mods::DEFAULT_PROFILE.into() })
 }
 
@@ -186,7 +186,8 @@ pub fn open(install: &MorrowindInstall, records: bool) -> Result<Mods> {
     open_as(install, records, &selection(), MY_TUNABLES_RUN.get())
 }
 
-fn open_as(install: &MorrowindInstall, records: bool, selection: &Selection, mine: Option<&MyTunables>) -> Result<Mods> {
+/// [`open`] with another selection than this process has, and with `mine` only if the player's own tunables are to load.
+pub(crate) fn open_as(install: &MorrowindInstall, records: bool, selection: &Selection, mine: Option<&MyTunables>) -> Result<Mods> {
     let user = UserDirs::detect(selection.user_data.as_deref()).ok_or("no user data folder; pass --user-data")?;
     // Without the base content there is no game: stop here, before a window opens.
     mw_mods::base_folders()?;
