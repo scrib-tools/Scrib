@@ -186,6 +186,7 @@ pub fn convert(system: &ParticleSystem, material: &StandardMaterial, picture: Op
         lean: 0.0,
         sway: None,
         lies_s: (0.0, 0.0),
+        in_water: false,
         erode: None,
         flipbook: None,
         core: None,

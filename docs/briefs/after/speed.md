@@ -13,7 +13,7 @@ step earlier. Unity's and Epic's manuals could not be opened from here.
 Proof: counts in headless tests (`sf_arrivals_bevy`, `sf_world_bevy` `tests_arrivals.rs`). No frame time claimed. CI never ran on it.
 Also green: clippy of the five crates, the loaders' named tests, `check` of `mw_exterior_bevy`, `sf_sample`, `sf_lod_bevy`, `sf_scene_bevy`.
 
-MERGED: claude/after-speed-reveal, claude/after-speed-idle (first slice), claude/after-speed-memory (first slice)
+MERGED: claude/after-speed-reveal, claude/after-speed-idle (first slice), claude/after-speed-memory (two slices)
 
 Not covered: `.dds` and `.tga` (Bevy's loader), the far field's and precombines' files, the static scene's upload of a cell (one item).
 
@@ -30,9 +30,15 @@ loaded was kept for ever. Now the empty world of a place that streamed out goes,
 Proof: `sf_physics_bevy` `release_tests.rs`. Both grow with NEW places, so neither explains BG-574, which grew over the same four places.
 Ruled out by bytes: the streaming core (`sf_world_bevy` `long_life_of_cell...`, heaptrack, killed after 10 and 28 s, compared): of 735 KB more,
 713 are the test's own counter, the rest a few thread buffers of a fixed size. It has no renderer, people, sounds or scene.
-Next, the same way: the `long_life` tests of `mw_player_bevy`, `sf_audio_bevy`, `mw_exterior_bevy`. `apt-get update && apt-get install heaptrack`;
-`heaptrack -o a <test exe> <test>`, `kill -9` the test at two times, `heaptrack_print -f late.gz -d early.gz -p0 -a0 -T0 -l1`. (`--massif` prints no places.)
-If those are clean it is on the render side, which only the laptop runs.
+Also ruled out by bytes on 12-25, the same way (what is left without the tests' own counter `Levels`): fights and deaths (`mw_player_bevy`, 24 s
+of rounds: 1.3 KB), sounds (`sf_audio_bevy`, 24 s: nothing), new game, save, door, rest, menu (`mw_exterior_bevy`, 14 s: 188 KB, start-up and working
+buffers). So it is in what no such test has: the render side and the driver, people with bodies, the static scene. Next: the laptop's play below.
+Second slice, repaired: copies made of a material were kept for every material ever loaded, and a model that loads again brings new ids: the dark
+copies of snuffed lights (`mw_interaction_bevy` `DarkMaterials`), carried lights (`mw_actors_bevy` `SelfLitMaterials`), NIF particles (`mw_assets`
+`ParticleBuffers`; a new particle buffer rebinds all of them, a change of the fog walks them). Small, not the cause of BG-574. Proof: a test each
+(`..._that_are_gone_are_given_back`). The same fault, NOT repaired: `sf_sky_bevy/src/path.rs` `stripped` (ray tracing only, needs the `solari` build).
+How: `heaptrack -o a <test exe> <test>` from the crate's folder, `kill -9` the test at two times, compare with `heaptrack_print -f late.gz -d early.gz
+-p0 -a0 -T0 -l1`; raise the test's `ROUNDS` for that. (`--massif` prints no places.)
 Read, bounded by content, left alone: `OutfitCache` (256 unused outfits; its `materials` are never dropped), `HeldModelCache`, `CookedMaterials`.
 
 ## Next
@@ -51,5 +57,6 @@ Linux only with `cargo_turn.sh rustc -p sf_texture_bevy --lib --profile test -- 
 BG-34 fixed 2026-12-25, tests `release_tests.rs`. BG-574 stays open: see "Memory".
 
 ## Lines for the ledger (streaming)
+2026-12-25 | Copies of materials that are gone given back (dark lights, carried lights, NIF particles) | headless counts only | on; no memory measured in the game | `docs/wiki/engine/streaming.md`
 2026-12-25 | Physics worlds and unused collision meshes given back (BG-34) | headless counts only | on; no memory measured in the game | `docs/wiki/engine/streaming.md`
 2026-12-25 | Arrival gate for loads and spread reveal of near cells, both opt-in | headless counts only | built, off; waits for `ab` on the laptop | `docs/wiki/engine/streaming.md`

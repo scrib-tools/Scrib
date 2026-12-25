@@ -119,6 +119,7 @@ const ROWS: &[(&str, Open, Told, Moved)] = &[
     ("creation window text", Open::ChargenWindows, Told::ChargenWindows, Moved::ChargenWindows),
     ("creation window lists", Open::ChargenWindows, Told::ChargenWindows, Moved::ChargenWindows),
     ("creation window review", Open::ChargenWindows, Told::ChargenWindows, Moved::ChargenWindows),
+    ("creation shape", Open::Chargen, Told::Chargen, Moved::Chargen),
     ("craft", Open::Craft, Told::Craft, Moved::Craft),
     ("compose", Open::Compose, Told::Compose, Moved::Compose),
     ("compose question", Open::Compose, Told::Compose, Moved::Compose),

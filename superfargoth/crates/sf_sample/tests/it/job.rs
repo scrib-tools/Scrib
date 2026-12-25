@@ -35,25 +35,25 @@ impl Run {
     }
 
     /// The name and the step the HUD shows, `None` while it shows no line.
-    fn job(&mut self) -> Option<(String, String)> {
+    pub(super) fn job(&mut self) -> Option<(String, String)> {
         let world = self.app.world_mut();
         let (parts, node) = world.query::<(&QuestLineParts, &Node)>().single(world).expect("the line is on the HUD");
         let text = |e| world.get::<Text>(e).map(|t| t.0.clone()).unwrap_or_default();
         (node.display != Display::None).then(|| (text(parts.quest()), text(parts.step())))
     }
 
-    fn step(&mut self) -> String {
+    pub(super) fn step(&mut self) -> String {
         self.job().map(|j| j.1).unwrap_or_default()
     }
 
     /// Walks to who is behind the start and talks; the choices.
-    fn ask(&mut self, who: &str) -> Vec<String> {
+    pub(super) fn ask(&mut self, who: &str) -> Vec<String> {
         self.walk_to(KeyCode::KeyS, &format!("Talk to {who}"));
         self.tap(KeyCode::KeyE);
         self.window().expect("the window is open").1.into_iter().map(|o| o.0).collect()
     }
 
-    fn say(&mut self, key: KeyCode) -> String {
+    pub(super) fn say(&mut self, key: KeyCode) -> String {
         self.digit(key);
         let said = self.line();
         assert!(self.window().expect("open").1.is_empty(), "nothing is left to choose after `{said}`");

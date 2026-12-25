@@ -141,7 +141,7 @@ fn a_number_of_how_one_fights_is_set_by_a_file() {
     assert!(run.app.world().resource::<Tunables>().revision() > 0);
     assert!((run.app.world().resource::<NpcTuning>().strafe - 0.9).abs() < 1e-6);
     let world = run.app.world_mut();
-    assert_eq!(world.query::<&Creature>().iter(world).filter(|c| c.senses.is_some()).count(), 1);
+    assert_eq!(world.query::<&Creature>().iter(world).filter(|c| c.senses.is_some()).count(), 2, "the brute and the thief");
 }
 
 /// A jump comes down slower than what a gamepad feels at the engine's own number; a file's lower one is felt, and the switch ends it.

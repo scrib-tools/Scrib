@@ -460,6 +460,9 @@ impl ParticleBuffers {
             ..ParticleExt::for_source(source, texture)
         };
         let handle = materials.add(ParticleMaterial { base, extension });
+        // A model that loads again brings materials with new ids. What was made of those that are gone goes with its last
+        // emitter: kept, every visit to a place would add to what a new buffer rebinds and a change of the fog walks.
+        self.materials.retain(|id, _| standard.contains(*id));
         self.materials.insert(source_id, handle.clone());
         Some(handle)
     }
@@ -1046,6 +1049,26 @@ fn to_nif(a: bevy::math::Affine3A) -> nif_glam::Affine3A {
 mod tests {
     use super::*;
     use mw_nif::particles::{EmitTarget, Particle, ParticleSystem};
+
+    /// A fire whose model loads anew at every visit leaves no particle material behind.
+    #[test]
+    fn the_particle_materials_of_models_that_are_gone_are_given_back() {
+        let mut app = App::new();
+        app.add_plugins((TaskPoolPlugin::default(), AssetPlugin::default())).init_asset::<ShaderBuffer>();
+        let server = app.world().resource::<AssetServer>().clone();
+        let mut buffers = ParticleBuffers::from_world(app.world_mut());
+        let (mut standard, mut made) = (Assets::<StandardMaterial>::default(), Assets::<ParticleMaterial>::default());
+        let fog = TranslucentFog { volume: Handle::default(), params: Vec4::ZERO };
+        let medium = TranslucentMedium { texels: Handle::default() };
+        for visit in 0..10 {
+            let source = standard.add(StandardMaterial::default());
+            let first = buffers.material(&source, (&standard, &server), (&fog, &medium), &mut made).expect("the source is there");
+            let again = buffers.material(&source, (&standard, &server), (&fog, &medium), &mut made);
+            assert_eq!(again.as_ref(), Some(&first), "visit {visit}: shared while the model is there");
+            assert_eq!(buffers.materials.len(), 1, "visit {visit}: only this visit's");
+            standard.remove(source.id());
+        }
+    }
 
     #[test]
     #[allow(clippy::float_cmp, reason = "the buffer holds the written floats bit for bit")]
