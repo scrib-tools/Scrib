@@ -4,7 +4,7 @@
     pip install numpy scipy numba pillow
     python3 fluid_sheet.py sheets/torch.json out.png      # prints the words for the record
 
-What it simulates is a JSON file beside this one (one more needs: a file). Same file, same picture (fixed seed).
+What it makes is a JSON file beside this one (one more needs: a file); `kind`: `bed` burns on, `puff` rises once, `wick` is drawn, not simulated. Same file, same picture (fixed seed).
 
 The method is the textbook one: semi-Lagrangian advection with MacCormack's correction, buoyancy, vorticity confinement, a pressure solve
 by FFT. The flame is Mantaflow's idea (blender/extern/mantaflow, plugin/fire.cpp, Apache-2.0, read for behaviour): fuel carries a
@@ -197,8 +197,8 @@ def fit(f, size, box):
     return np.asarray(im.transform(size, Image.EXTENT, (box[0], ny - box[3], box[2], ny - box[1]), Image.BICUBIC))
 
 
-def main():
-    c = json.load(open(sys.argv[1]))
+def simulated(c):
+    """All frames (frame, channel, y, x): light, cover, way right and up in widths a frame, and the four sides if `lit`."""
     s = Fluid(c)
     cols, rows = c["frames"]; count = cols * rows; size = tuple(c["frame_px"])
     dt = 1 / (c["per_s"] * c["steps"])
@@ -241,7 +241,38 @@ def main():
         for i in range(over):
             w = (i + .5) / over; w = w * w * (3 - 2 * w)
             f[i] = f[i] * w + f[count + i] * (1 - w)
-    f = f[:count]
+    return f[:count]
+
+
+def drawn(c):
+    """The same for a flame so calm that a simulation adds nothing: a candle's (`kind: wick`). A drop, round about its middle, dark over
+    the wick, that sways and stretches by slow waves which fit into the loop a whole number of times."""
+    rng = np.random.default_rng(c["seed"])
+    count = c["frames"][0] * c["frames"][1]; w, h = c["frame_px"]
+    x = (np.arange(w) + .5)[None, :] / w - .5
+    y = (h - np.arange(h) - .5)[:, None] / w - c["foot"]
+    waves = lambda most: [(int(k), rng.uniform(0, 6.28), rng.uniform(.5, 1) / k ** .7) for k in rng.integers(1, most + 1, 6)]
+    sways, grows = waves(c["sways"]), waves(c["grows"])
+    wave = lambda of, i, later=0.0: sum(a * np.sin(6.2832 * k * i / count + p - later) for k, p, a in of) / 2
+    tall = lambda i: c["tall"] * (1 + c["stretch"] * wave(grows, i))
+    # The tip follows the foot, later and farther.
+    aside = lambda t, i: c["sway"] * np.clip(t, 0, 1.2) ** 1.7 * wave(sways, i, 1.6 * t)
+    out = np.zeros((count, 4, h, w), np.float32)
+    for i in range(count):
+        t = y / tall(i); at = np.clip(t, 0, 1)
+        half = c["radius"] * 2.05 * at ** .5 * (1 - at) ** .8 + 1e-4
+        through = np.sqrt(np.clip(1 - ((x - aside(t, i)) / half) ** 2, 0, 1)) * (half / c["radius"]) ** .5 * ((t > 0) & (t < 1))
+        hot = np.clip(at / c["dark_to"], 0, 1); hot = .06 + .94 * hot * hot * (3 - 2 * hot)
+        light = 1 - np.exp(-c["glow"] * hot * through)
+        out[i, 0] = gaussian_filter(light, .7); out[i, 1] = gaussian_filter(1 - np.exp(-c["flame_covers"] * through), .7)
+        out[i, 2] = aside(t, i + 1) - aside(t, i); out[i, 3] = at * (tall(i + 1) - tall(i))
+    return out
+
+
+def main():
+    c = json.load(open(sys.argv[1]))
+    cols, rows = c["frames"]; size = tuple(c["frame_px"]); once = c["kind"] == "puff"
+    f = drawn(c) if c["kind"] == "wick" else simulated(c)
     # The sheet's edges are empty, or a card would show its frame.
     ex, ey = (np.minimum(np.arange(m), np.arange(m)[::-1]) / (.06 * m) for m in size)
     ey = np.where(np.arange(size[1]) > size[1] / 2, 1 if not once else ey, ey) if not once else ey
@@ -261,7 +292,7 @@ def main():
     Image.fromarray((sheet * 255 + .5).astype(np.uint8), "RGBA").save(sys.argv[2], optimize=True)
     print(f"flipbook: (columns: {cols}, rows: {rows}, per_s: {0 if once else c['per_s']}, motion: {motion:.4f}{', lit: true' if c.get('lit') else ''}),")
     a = pages[0]
-    print("light: most %.2f, cover: most %.2f; seen %.0f %% of the card" % (a[:, 0].max(), a[:, 1].max(), 100 * seen.mean()), "light a frame (least, most) %.4f %.4f" % (a[:, 0].mean((1, 2)).min(), a[:, 0].mean((1, 2)).max()), "fastest", fastest, "widths a second", file=sys.stderr)
+    print("light: most %.2f, cover: most %.2f; seen %.0f %% of the card" % (a[:, 0].max(), a[:, 1].max(), 100 * seen.mean()), "light a frame (least, most) %.4f %.4f" % (a[:, 0].mean((1, 2)).min(), a[:, 0].mean((1, 2)).max()), file=sys.stderr)
 
 
 if __name__ == "__main__":

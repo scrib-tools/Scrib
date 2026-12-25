@@ -206,7 +206,7 @@ the curated API (WoW's lesson). Per-mod UI time goes to `sf_diag`.
 Named UI actions (navigate, confirm, back, tab prev/next, context 1-4, open menu, open map)
 with KBM and gamepad defaults; **all rebindable, including menu open** (Elden Ring lesson).
 No virtual cursor: drag-and-drop has a focus equivalent (pick up, place), text entry has an
-on-screen keyboard and default names, held directions repeat. The last-used device switches
+on-screen keyboard ([pad-typing](pad-typing.md)) and default names, held directions repeat. The last-used device switches
 glyphs and focus visuals within the frame; it never swaps layout (BG3 lesson). Classic windows
 on gamepad: shoulder buttons cycle open windows, the d-pad moves inside one.
 

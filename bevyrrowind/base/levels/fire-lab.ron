@@ -61,5 +61,11 @@
         (effect: "campfire", at: (3.6, 0.9, -1.0), lamp_m: 6.0),
         (effect: "old_torch", as_model: true, at: (-9.0, 1.0, -8.0), copies: (10, 10), apart: 2.0),
     ],
+    // Hot air over the new torch, the new fire and the brazier (needs `heat.enabled`).
+    heat: [
+        (source: "torch", at: (-6.2, 1.8, -2.0)),
+        (source: "campfire", at: (2.2, 0.5, -2.5)),
+        (source: "campfire", at: (3.6, 1.2, -1.0)),
+    ],
     water: Some((level: -0.1)),
 )

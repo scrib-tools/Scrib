@@ -104,6 +104,7 @@ use sf_world_bevy::{ActiveWorldspace, PlacementSpawners, WorldPosOf, from_grid, 
 /// Adds physics to the streamed viewer. `db` gives item weights and the
 /// carryable lights (without it, items weigh their volume × 400 kg/m³).
 pub fn add(app: &mut App, store: Store, manifest: Manifest, debug: bool, db: Option<Arc<RecordDb>>) {
+    crate::brushed::add(app);
     let ragdolls = ragdoll_source(store.clone(), manifest.clone());
     let (body_store, body_manifest) = (store.clone(), manifest.clone());
     let bodies = move |model: &str| -> Option<Arc<BodyShape>> {
