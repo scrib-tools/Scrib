@@ -1,0 +1,128 @@
+// A whole quest in one file: Finn's sister is locked in a yard, and the thief behind it has the key. Two people, a foe, a key, a
+// door, the steps and every line. Its words are in l10n/en/sample.ftl ("The yard"), its places in levels/start.ron (`yard-`).
+// One more like it is a file like this one. The kinds of record: people.ron, creatures.ron, loot.ron, items.ron, objects.ron, jobs.ron.
+[
+  // Who is in it.
+  define(kind: "sample.person", id: "sample/finn", value: (
+    name: "person-finn", interact: "sample/person", height: 1.75, radius: 0.3, material: Green,
+  )),
+  define(kind: "sample.person", id: "sample/gwen", value: (
+    name: "person-gwen", interact: "sample/person", height: 1.65, radius: 0.3, material: Purple,
+  )),
+  // Weaker than the brute, with the same blows.
+  define(kind: "sample.creature", id: "sample/thief", value: (
+    height: 1.75, radius: 0.35, material: Red, fight: (moveset: "brute", health: 40.0, stamina: 100.0, attack: 8.0, poise: 15.0),
+    senses: Some((sight_range: 0.8, sight_gain: 1.0, decay: 3.0)),
+    search: Some((name: "body-thief", interact: "sample/search", loot: "sample/thief")),
+  )),
+  define(kind: "sample.body", id: "sample/finn", value: (model: "models/person.glb", graph: "animation/person.animgraph.ron", paint: ["M_Main"], root: Some("root"))),
+  define(kind: "sample.body", id: "sample/gwen", value: (model: "models/person.glb", graph: "animation/person.animgraph.ron", paint: ["M_Main"], root: Some("root"))),
+  define(kind: "sample.body", id: "sample/thief", value: (model: "models/person.glb", graph: "animation/person.animgraph.ron", paint: ["M_Main"], root: Some("root"))),
+
+  // The key, and what the thief has on him.
+  define(kind: "sample.item", id: "sample/yard_key", value: (
+    name: "item-yard-key", interact: "sample/item", shape: Box(size: (0.05, 0.05, 0.2)), material: Yellow, hold: (0.4, 0.8, 0.25),
+  )),
+  define(kind: "sf.rpg.loot", id: "sample/thief", value: (pick: All, entries: {
+    "key": (item: "sample/yard_key"),
+    "pearl": (item: "sample/pearl"),
+  })),
+
+  // The door (`interact` in the level). Whoever has an item has the state `has.<item>`, wherever they carry it; `yard.unlocked` is this
+  // door's own state, which the outcome below gives it. So: without the key only "Locked", with it "Unlock", then as any door.
+  define(kind: "sf.interact.verb", id: "locked", value: (label: "Locked")),
+  define(kind: "sf.interact.verb", id: "unlock", value: (label: "Unlock")),
+  define(kind: "sf.interact.def", id: "sample/yard_door", value: (
+    slots: { "leaf": Some((
+      kind: Door((hinge: (-0.6, 0.0, 0.0), axis: (0.0, 1.0, 0.0), open_deg: 90.0, both_ways: true, close_behind: false)),
+      local: (translation: (0.0, 1.1, 0.0), rotation: (0.0, 0.0, 0.0, 1.0)),
+      verb: "close", requires: (all: ["door.open"]),
+    )) },
+    verbs: {
+      "locked": Some((requires: Some((none: ["yard.unlocked", "has.sample/yard_key"])))),
+      "unlock": Some((requires: Some((all: ["has.sample/yard_key"], none: ["yard.unlocked"])))),
+      "open": Some((requires: Some((all: ["yard.unlocked"], none: ["door.open"])))),
+    },
+  )),
+  define(kind: "sf.interact.outcome", id: "sample/yard_unlock", value: (
+    verb: "unlock", def: Some("sample/yard_door"), adds: { "yard.unlocked": UntilRemoved },
+  )),
+
+  // The steps, and what moves the quest on by itself. The key put down again is to be fetched again.
+  define(kind: "sf.quest.steps", id: "yard", value: (steps: [
+    (from: 10, text: "job-yard-key"),
+    (from: 20, text: "job-yard-door"),
+    (from: 30, text: "job-yard-tell"),
+  ])),
+  define(kind: "sf.dialogue.rule", id: "yard/has-key", value: (
+    concept: Named("quest.next"), criteria: ["quest.yard.stage = 10", "player.item.sample/yard_key >= 1"],
+    effects: [Stage(quest: "yard", stage: 20)],
+  )),
+  define(kind: "sf.dialogue.rule", id: "yard/lost-key", value: (
+    concept: Named("quest.next"), criteria: ["quest.yard.stage = 20", "player.item.sample/yard_key = 0"],
+    effects: [Stage(quest: "yard", stage: 10)],
+  )),
+  define(kind: "sf.dialogue.rule", id: "yard/met-early", value: (
+    concept: Named("quest.next"), priority: 1, criteria: ["quest.yard.stage = 10", "memory.world.gwen_free = 1"],
+    effects: [Stage(quest: "yard", stage: 30)],
+  )),
+  define(kind: "sf.dialogue.rule", id: "yard/met", value: (
+    concept: Named("quest.next"), priority: 1, criteria: ["quest.yard.stage = 20", "memory.world.gwen_free = 1"],
+    effects: [Stage(quest: "yard", stage: 30)],
+  )),
+
+  // Finn asks each time until one says yes. Who has freed her already is paid at once.
+  define(kind: "sf.dialogue.rule", id: "yard/ask", value: (
+    concept: Greeting, criteria: ["speaker.id is sample/finn", "quest.yard.stage = 0"],
+    line: Some((topic: "greeting", response: "finn-ask")), options: Some("yard"),
+  )),
+  define(kind: "sf.dialogue.rule", id: "yard/yes", value: (
+    concept: Named("option.yard"), priority: 2, criteria: ["quest.yard.stage = 0", "memory.world.gwen_free absent"],
+    line: Some((topic: "greeting", response: "finn-yes")), then: Some((concept: "yard/begin", who: Speaker)),
+  )),
+  define(kind: "sf.dialogue.rule", id: "yard/free", value: (
+    concept: Named("option.yard"), priority: 2, criteria: ["memory.world.gwen_free = 1"],
+    line: Some((topic: "greeting", response: "finn-free")), then: Some((concept: "yard/pay", who: Speaker)),
+  )),
+  define(kind: "sf.dialogue.rule", id: "yard/no", value: (
+    concept: Named("option.yard"), priority: 1, criteria: ["quest.yard.stage = 0"],
+    line: Some((topic: "greeting", response: "finn-no")), then: Some((concept: "yard/declined", who: Speaker)),
+  )),
+  define(kind: "sf.dialogue.rule", id: "yard/begin", value: (
+    concept: Named("yard/begin"), line: Some((topic: "greeting", response: "finn-begin")),
+    effects: [Stage(quest: "yard", stage: 10)],
+  )),
+  define(kind: "sf.dialogue.rule", id: "yard/declined", value: (
+    concept: Named("yard/declined"), line: Some((topic: "greeting", response: "finn-declined")),
+  )),
+  define(kind: "sf.dialogue.rule", id: "yard/waiting", value: (
+    concept: Greeting, criteria: ["speaker.id is sample/finn", "quest.yard.stage = 10"],
+    line: Some((topic: "greeting", response: "finn-waiting")),
+  )),
+  define(kind: "sf.dialogue.rule", id: "yard/hurry", value: (
+    concept: Greeting, criteria: ["speaker.id is sample/finn", "quest.yard.stage = 20"],
+    line: Some((topic: "greeting", response: "finn-hurry")),
+  )),
+  define(kind: "sf.dialogue.rule", id: "yard/back", value: (
+    concept: Greeting, criteria: ["speaker.id is sample/finn", "quest.yard.stage = 30"],
+    line: Some((topic: "greeting", response: "finn-back")), options: Some("yard"),
+  )),
+  define(kind: "sf.dialogue.rule", id: "yard/pay", value: (
+    concept: Named("yard/pay"), line: Some((topic: "greeting", response: "finn-pay")),
+    effects: [Item(item: "sample/pearl", count: 5), Stage(quest: "yard", stage: 40, finish: true)],
+  )),
+  define(kind: "sf.dialogue.rule", id: "yard/after", value: (
+    concept: Greeting, criteria: ["speaker.id is sample/finn", "quest.yard.stage = 40"],
+    line: Some((topic: "greeting", response: "finn-after")),
+  )),
+
+  // Gwen can be reached only through the door: a wall is between, else.
+  define(kind: "sf.dialogue.rule", id: "gwen/free", value: (
+    concept: Greeting, criteria: ["speaker.id is sample/gwen"], priority: 1, once: Some(World),
+    line: Some((topic: "greeting", response: "gwen-free")),
+    writes: [(key: "memory.world.gwen_free", op: Set(1))],
+  )),
+  define(kind: "sf.dialogue.rule", id: "gwen/again", value: (
+    concept: Greeting, criteria: ["speaker.id is sample/gwen"], line: Some((topic: "greeting", response: "gwen-again")),
+  )),
+]
