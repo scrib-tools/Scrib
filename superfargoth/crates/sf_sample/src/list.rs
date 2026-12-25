@@ -101,6 +101,6 @@ fn fill(has: Res<Belongings>, items: Res<Items>, tables: Res<Tables>, doings: Re
             row
         }).collect();
         let about = words.say(if rows.is_empty() { "items-none" } else { "items-about" });
-        screen.model = SheetScreenModel { heading: words.say("items-title"), about, columns: vec![vec![SheetSectionView { title: String::new(), rows }]] };
+        screen.model = SheetScreenModel { heading: words.say("items-title"), about, columns: vec![vec![SheetSectionView { title: String::new(), rows }]], ..SheetScreenModel::default() };
     }
 }

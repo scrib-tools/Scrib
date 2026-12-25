@@ -160,7 +160,7 @@ pub fn model(
         let sign = i.birthsign.as_ref().and_then(|b| db.get::<Birthsign>(b)).map(|b| b.name.clone());
         [race, class, sign].into_iter().flatten().collect::<Vec<_>>().join("  ·  ")
     });
-    SheetScreenModel { heading: identity.map_or_else(String::new, |i| i.name.clone()), about, columns }
+    SheetScreenModel { heading: identity.map_or_else(String::new, |i| i.name.clone()), about, columns, ..SheetScreenModel::default() }
 }
 
 /// A stat's name: its label's text, else ours (`stat-<key>`), else its key.
