@@ -102,6 +102,9 @@ and creature graphs are built in code, shipped as RON, and compiled at bake time
   stays level. None in the air or under a montage in an unmasked slot. `anim.body.lean_scale` (0-2) is its strength; `AnimDrive::sway` (0-1) is the host's share: the player's feed gives 0 in first person,
   an NPC's mover 0 while it falls, swims or flies (an NPC's graph is never told `on_ground`).
   Runs before `FootPlacement`. The landing dip (`springs`) and the crouch join of that spec are not built.
+- **Settle steps** (`superfargoth/crates/sf_anim_graph/src/foot_steps.rs`, off: `anim.steps.on`): in a switch into a stance (both contact curves up, no gait, no montage of its own
+  footwork), and when a stance lock lets go, each leg of `FootPlacement` has a `Step` instead of a lock: it stands on its spot, swings to its place in the new pose (led by the braking) one at a
+  time, then becomes a steady lock. Anything else ends it into the common release at the foot's own speed. Bound by `walkers::add_step_tunables`; `FootStats::stepped` counts them.
 - **Foot IK** (`FootPlacement`, `procedural.rs`): needs ground samples; without them its weight is 0, so no lock, no
   pelvis drop and no grade. NPCs: `sf_controller_bevy::FootProbes` via `feed_animators` (which resolves its five parameter names once per graph and writes a dormant mover's constant feed once per animator, not every frame: perf pass 2026-12-06); player:
   `bevyrrowind/crates/mw_player_bevy/src/avatar.rs:213-289` (drawn root frame, dropped under Warp/Clip moves and with

@@ -171,6 +171,8 @@ pub struct UpdateInputs<'a> {
     pub foot: crate::asset::FootTuning,
     /// The body's tunables (hips over the feet, lean).
     pub body: crate::body::BodyTuning,
+    /// The settle steps' tunables ([`crate::foot_steps`]).
+    pub steps: crate::foot_steps::StepTuning,
     /// The character takes its time between standing animations ([`crate::join`]): nobody steers it.
     pub settles: bool,
     /// The joins' tunables.
@@ -334,6 +336,8 @@ pub struct FootStats {
     pub weight_max: f32,
     /// Foot locks held after the update (summed over updates by `+=`).
     pub locks: u32,
+    /// Settle steps begun ([`crate::foot_steps`]).
+    pub stepped: u32,
 }
 
 impl std::ops::AddAssign for FootStats {
@@ -353,6 +357,7 @@ impl std::ops::AddAssign for FootStats {
         self.stride_drop_max = self.stride_drop_max.max(o.stride_drop_max);
         self.weight_max = self.weight_max.max(o.weight_max);
         self.locks += o.locks;
+        self.stepped += o.stepped;
     }
 }
 
