@@ -38,6 +38,18 @@ fn trot(t: f32) -> (f32, [(f32, f32, bool); 2]) {
     }
 }
 
+/// `trot`, but its way out goes backwards, as some data has it: the root ends behind where the loop left it.
+fn trot_back(t: f32) -> (f32, [(f32, f32, bool); 2]) {
+    let (way, legs) = trot(t);
+    let end = REACH + SPEED;
+    (if way > end && t > PART + 1.0 { 2.0 * end - way } else { way }, legs)
+}
+
+/// `trot` on the spot: a root that never leaves.
+fn trot_in_place(t: f32) -> (f32, [(f32, f32, bool); 2]) {
+    (0.0, trot(t).1)
+}
+
 /// `f` as a clip called `name`, cooked by `rules`.
 fn clip(s: &Skeleton, name: &str, duration: f32, f: Gait, rules: ClipRules) -> Clip {
     let pitch = move |i: usize, t: f32| (f(t).1[i].0 / LEG).asin();
@@ -76,6 +88,11 @@ fn part(range: (f32, f32), curve: DistanceCurve) -> ClipRules {
 
 /// States `rest`, `go`, and with the clips for them `set_off` and `pull_up`. The loop lies two switches deep, under `gear`.
 fn rig(parts: bool) -> Rig {
+    rig_of(trot, parts)
+}
+
+/// The same with parts cut from the gait `f`.
+fn rig_of(f: Gait, parts: bool) -> Rig {
     let skeleton = biped();
     let mut src = source(&skeleton);
     src.clips.insert("rest".into(), clip(&skeleton, "rest", 1.0, |_| (0.0, [(0.0, 0.0, true); 2]), rules(true, RootMotionMode::Ignore)));
@@ -83,7 +100,7 @@ fn rig(parts: bool) -> Rig {
     src.clips.insert("trot".into(), clip(&skeleton, "trot", 1.0 + 2.0 * PART, trot, whole));
     if parts {
         for (name, range, curve) in [("trot.in", (0.0, PART), DistanceCurve::Start), ("trot.out", (PART + 1.0, 1.0 + 2.0 * PART), DistanceCurve::Stop)] {
-            src.clips.insert(name.into(), clip(&skeleton, name, 1.0 + 2.0 * PART, trot, part(range, curve)));
+            src.clips.insert(name.into(), clip(&skeleton, name, 1.0 + 2.0 * PART, f, part(range, curve)));
         }
     }
     let ron = r#"(
@@ -258,6 +275,41 @@ fn off_or_without_the_clips_it_plays_as_before() {
             assert_eq!(a.feet.map(|f| f.to_array().map(f32::to_bits)), b.feet.map(|f| f.to_array().map(f32::to_bits)));
         }
     }
+}
+
+#[test]
+fn a_last_step_that_goes_backwards_is_refused() {
+    let (back, without) = (rig_of(trot_back, true), rig(false));
+    assert!(back.graph.clips.iter().any(|c| c.reference == "trot.out"), "the part is there, only the way is wrong");
+    for onset in 60..120 {
+        let [on, plain] = [&back, &without].map(|r| play(r, true, 1.6, &[onset, 80]));
+        assert!(first(&on, "pull_up").is_none(), "stop after {onset}");
+        // The first step of the same gait goes the right way: it still plays.
+        assert!(first(&on, "set_off").is_some() && on.last().unwrap().state == "rest");
+        // It comes to stand where a body without the part does.
+        let feet = |s: &[Shot]| s.last().unwrap().feet;
+        assert!((0..2).all(|i| feet(&on)[i].distance(feet(&plain)[i]) < 0.02), "stop after {onset}");
+    }
+}
+
+#[test]
+fn an_optional_part_that_goes_nowhere_drops() {
+    let skeleton = biped();
+    let mut src = source(&skeleton);
+    let still = ClipRules { root_motion: sf_anim::RootMotionRules { extract: false, ..Default::default() }, ..part((0.0, PART), DistanceCurve::Start) };
+    src.clips.insert("still".into(), clip(&skeleton, "still", 1.0 + 2.0 * PART, trot_in_place, still));
+    let ron = |optional: &str| {
+        format!(
+            r#"(params: [(name: "gone", kind: Float(0.0))], {optional}
+            nodes: {{ "sm": StateMachine(states: [(name: "a", node: "a"), (name: "b", node: "b", enter: [WayFits(0.5)])], transitions: [(from: "a", to: "b")]),
+            "a": Clip(clip: "idle"), "b": Clip(clip: "still", looping: false, distance: (value: "gone")) }}, layers: [(node: "sm")])"#
+        )
+    };
+    let mut src = Partial(src);
+    let graph = compile_str("test", &ron(r#"optional_clips: { "still": None },"#), &skeleton, &mut src).unwrap();
+    assert_eq!(graph.state_names(graph.node("sm").unwrap()), ["a"]);
+    let e = compile_str("test", &ron(""), &skeleton, &mut src).unwrap_err().to_string();
+    assert!(e.contains("distance"), "a clip that has to be there says what it lacks: {e}");
 }
 
 #[test]

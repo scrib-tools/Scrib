@@ -15,6 +15,7 @@ use sf_human::fit::wear;
 use sf_human::{HumanModel, HumanShape, SurfaceLook, evaluate, figure_rigged, figure_wearing, rig};
 
 use crate::HumanLibrary;
+use crate::library::ReadyModel;
 
 /// What a figure is made of, and so when it must be made again. Expressions are not in it.
 #[derive(Clone, Debug, PartialEq)]
@@ -76,10 +77,14 @@ pub(crate) struct MadePart {
 }
 
 pub(crate) fn make(library: &HumanLibrary, wish: Wish) -> Result<Made, String> {
-    let (model, missing) = library.model(&wish.model);
+    let ReadyModel { model, sliders, told } = library.model(&wish.model);
     let start = Instant::now();
-    let person = evaluate(&model, &wish.shape);
-    let mut told: Vec<String> = missing.into_iter().collect();
+    // Sliders far out all at once are no person any more.
+    let person = match &sliders {
+        Some(sliders) => evaluate(&model, &sliders.limit(&wish.shape)),
+        None => evaluate(&model, &wish.shape),
+    };
+    let mut told: Vec<String> = told.into_iter().collect();
     let mut bound = Vec::new();
     for name in &wish.worn {
         // One that cannot be worn is left out: better a person without a hat than none.
