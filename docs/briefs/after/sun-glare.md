@@ -20,7 +20,9 @@ Spec `superfargoth/docs/specs/sun-glare.md`. State: nobody has looked at the sli
 - `sf_sky_bevy --lib -- --include-ignored glare` 6 passed, two of them drawn on a software card (dark pole beside the sun lit, a wall hides all).
 - On `claude/after` with the option in it: `mw_exterior_bevy --lib` `sun_glare graphics_page advanced_page pause_menu` 32 passed, `mw_rpg_bevy --lib player_options` 7
   passed; design gate, catalog, censuses, wiki refs ok. Not run: the rest of these crates' tests, deny, hakari, CI.
-- Clippy (all targets): `sf_sky_bevy` clean; `mw_rpg_bevy` and `mw_exterior_bevy` still running when this was written.
+- Clippy (all targets) of `sf_sky`, `sf_sky_bevy`, `mw_rpg_bevy`, `mw_exterior_bevy`: clean **with 029972215**.
+- **The last cut `ci/after23` (b2e869317) has the option but not 029972215, by a few seconds: its clippy will be red in `sf_sky_bevy`** (`night.rs`, `sun_glare.rs`,
+  `sun_glare_tests.rs`: style only, no behaviour). `git cherry-pick 029972215` cures it, applies cleanly; `claude/after` has it already.
 
 ## Nobody has seen
 The scene, a real card, a real upscaler (the edge of a silhouette has the depth's resolution there), clouds over the sun with the real sky (the
