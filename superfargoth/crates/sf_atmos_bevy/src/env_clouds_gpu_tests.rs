@@ -1,0 +1,95 @@
+//! The sky's environment cube on a real device: with the switch on, the deck is in it; off, or without clouds, the clear sky.
+
+use bevy::app::PluginGroup;
+use bevy::camera::RenderTarget;
+use bevy::pbr::AtmosphereEnvironmentMap;
+use bevy::prelude::*;
+use bevy::render::gpu_readback::{Readback, ReadbackComplete};
+use bevy::render::pipelined_rendering::PipelinedRenderingPlugin;
+use bevy::render::render_resource::TextureFormat;
+use bevy::window::ExitCondition;
+use bevy::winit::WinitPlugin;
+
+use crate::{CloudCamera, Clouds, CloudsPlugin, EnvClouds};
+
+/// What was read last, and whether the clouds are to be on: the filtered cube a surface lights itself from.
+#[derive(Resource, Default)]
+struct Read(Option<Vec<u8>>);
+
+/// Mean light of the cube face that looks up (rgba16f), nits.
+fn mean_up(bytes: &[u8]) -> [f32; 3] {
+    let face = bytes.len() / 6;
+    let half = |b: &[u8]| {
+        let h = u16::from_le_bytes([b[0], b[1]]);
+        let (e, m) = (i32::from((h >> 10) & 31), f32::from(h & 1023));
+        if e == 0 { m / 1024.0 * 2f32.powi(-14) } else { (1.0 + m / 1024.0) * 2f32.powi(e - 15) }
+    };
+    let up = &bytes[2 * face..3 * face];
+    let mut sum = [0.0; 3];
+    for texel in up.as_chunks::<8>().0 {
+        for c in 0..3 {
+            sum[c] += half(&texel[2 * c..]);
+        }
+    }
+    #[allow(clippy::cast_precision_loss)]
+    sum.map(|s| s / (up.len() / 8) as f32)
+}
+
+fn up_with(app: &mut App, camera: Entity, on: bool, coverage: f32) -> [f32; 3] {
+    app.world_mut().resource_mut::<EnvClouds>().enabled = on;
+    app.world_mut().resource_mut::<Clouds>().settings.weather.coverage = coverage;
+    for _ in 0..60 {
+        app.update();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let light = app.world().get::<EnvironmentMapLight>(camera).expect("filtered").diffuse_map.clone();
+    app.world_mut().resource_mut::<Read>().0 = None;
+    let reader = app.world_mut().spawn(Readback::texture(light)).id();
+    for _ in 0..200 {
+        app.update();
+        if let Some(bytes) = app.world_mut().resource_mut::<Read>().0.take() {
+            app.world_mut().despawn(reader);
+            return mean_up(&bytes);
+        }
+    }
+    panic!("the cube was never read back");
+}
+
+#[test]
+#[ignore = "needs a GPU adapter"]
+fn an_overcast_sky_is_in_the_light_of_the_sky() {
+    let mut app = App::new();
+    app.add_plugins(
+        DefaultPlugins
+            .set(WindowPlugin { primary_window: None, exit_condition: ExitCondition::DontExit, ..default() })
+            .disable::<WinitPlugin>()
+            .disable::<PipelinedRenderingPlugin>(),
+    )
+    .add_plugins((sf_tunables_bevy::TunablesPlugin, sf_sky_bevy::SkyPlugin::default(), CloudsPlugin::default()))
+    .init_resource::<Read>()
+    .add_observer(|got: On<ReadbackComplete>, mut read: ResMut<Read>| read.0 = Some(got.data.clone()));
+    let target = app.world_mut().resource_mut::<Assets<Image>>().add(Image::new_target_texture(320, 180, TextureFormat::Rgba8UnormSrgb, None));
+    app.finish();
+    app.cleanup();
+    let camera = app.world_mut().spawn((sf_sky_bevy::SkyCamera::default(), CloudCamera, RenderTarget::Image(target.into()), Msaa::Off, Transform::from_xyz(0.0, 30.0, 0.0))).id();
+    // Pipelines and noise are built off the thread.
+    app.world_mut().resource_mut::<EnvClouds>().enabled = true;
+    for _ in 0..1_500 {
+        app.update();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        if app.world().get::<AtmosphereEnvironmentMap>(camera).is_some() && crate::render::env_marched(app.sub_app_mut(bevy::render::RenderApp).world_mut()) {
+            break;
+        }
+    }
+    let clear = up_with(&mut app, camera, false, 1.0);
+    let deck = up_with(&mut app, camera, true, 1.0);
+    let none = up_with(&mut app, camera, true, 0.0);
+    let off = up_with(&mut app, camera, false, 1.0);
+    println!("light from above, nits: clear {clear:?}, deck {deck:?}, no cover {none:?}, off again {off:?}");
+    let blue = |c: [f32; 3]| c[2] / c[0].max(1e-3);
+    let near = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(a, b)| (a / b - 1.0).abs() < 0.05);
+    assert!(clear.iter().chain(&deck).all(|v| v.is_finite() && *v > 0.0));
+    assert!(blue(deck) < 0.8 * blue(clear), "a deck is greyer than the clear sky");
+    assert!(near(none, clear), "without cover the sky is clear");
+    assert!(near(off, clear), "switched off, nothing of the clouds stays");
+}
