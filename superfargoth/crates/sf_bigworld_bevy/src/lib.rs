@@ -13,6 +13,7 @@
 
 mod blocks;
 mod canopy;
+mod crowns;
 mod far_trees;
 mod impostor;
 mod models;
@@ -26,6 +27,7 @@ mod wind;
 
 pub use blocks::TreeImpostorBatch;
 pub use canopy::{CanopyForest, CanopyPlugin, CanopySettings, CanopyStats, CanopySystems, ForestDensity};
+pub use crowns::{ForestSheds, GroundHeight};
 pub use far_trees::TreeImpostorsStats;
 pub use impostor::{TreeImpostorKey, TreeImpostorMaterial, TreeImpostorParams, TreeImpostorsPlugin, TreeImpostorsSettings};
 pub use models::{TreeLod, TreeLodScreen, TreeModel, TreeParts, TreeShape, TreeSkin, TreeStand};
@@ -36,6 +38,8 @@ pub use wind::{ATTRIBUTE_TREE_WIND, TreeWind, TreeWindLook, TreeWindParams, Tree
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_crowns;
 #[cfg(test)]
 mod tests_far;
 #[cfg(test)]

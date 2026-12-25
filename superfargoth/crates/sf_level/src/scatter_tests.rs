@@ -57,6 +57,7 @@ fn broken_waves_and_scatters_are_refused() {
     for (good, bad) in [
         ("length: 500", "length: 0"),
         ("per_ha: 200", "per_ha: 0"),
+        ("per_ha: 200", "per_ha: 1e30"),
         ("(0.7, 1.3)", "(1.3, 0.7)"),
         ("radius: 100", "radius: -1"),
         ("name: \"tall\"", "name: \"Round\""),
