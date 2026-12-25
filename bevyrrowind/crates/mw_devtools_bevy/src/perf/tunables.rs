@@ -15,7 +15,7 @@ pub use sf_devpanel_bevy::run_tunables::TUNABLES_META;
 use sf_devpanel_bevy::run_tunables::RunTunables;
 use sf_tunables_bevy::{Catalog, TunablesAppExt};
 pub use sf_tunables_bevy::catalog::{non_default_label, run_overrides};
-use sf_tunables_bevy::overrides::OverrideSet;
+pub use sf_tunables_bevy::overrides::OverrideSet;
 use sf_tunables_bevy::sf_tunables::{self, AnyDef};
 
 /// The file name of the user dev file in the user data folder.
