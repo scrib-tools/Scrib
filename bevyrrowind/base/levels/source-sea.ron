@@ -1,3 +1,4 @@
+// spec: superfargoth/docs/specs/water-falls-rapids.md
 // A river from its spring to the sea (scene `level-source-sea`; water-falls-rapids.md). Places are (x east, z south), heights y,
 // metres. The sea stands at y 0 in the west. How the river goes down is a word at a point of its course (`down:`): `Rapids` for a
 // stair of steps with stones, `Fall` for an edge. One more fall or rapid is one more word below.
