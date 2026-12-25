@@ -1341,7 +1341,7 @@ fn gait_intent(p: &CharacterParams, mode: Mode, stick: Vec2, yaw: f32, lock: Opt
         Gait::Walk | Gait::Sneak => (dir / p.run_threshold.max(1e-3)).clamp_length_max(1.0),
     };
     let v = p.gaits.get(gait).velocity(input, yaw) * p.profile(mode).speed_scale;
-    LocomotionIntent { desired_velocity: v, desired_facing: lock, gait }
+    LocomotionIntent { desired_velocity: v, desired_facing: lock, gait, stop: None }
 }
 
 /// In water (swimming.md SW-5): the stick as on land; once the feet are

@@ -287,6 +287,7 @@ fn sea_params(time: f64, shore: Option<&Arc<sf_water::ShoreField>>, waves: bool)
         whitecaps: true,
         outer_surf: 0.0,
         far_waves: bevy_math::Vec4::ZERO,
+        crest_light: bevy_math::Vec4::ZERO,
         frame: &frame,
         spectrum: &spectrum,
         clip: &crate::ClipmapSettings::default(),

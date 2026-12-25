@@ -71,6 +71,61 @@ pub const WILDLIFE_STRAGGLE_S: Def<f32> = def!(float "wildlife.straggle_s" = 6.0
     .source(Source::Guess)
     .group(Group::Characters);
 
+/// `wildlife.warn_s`.
+pub const WILDLIFE_WARN_S: Def<f32> = def!(float "wildlife.warn_s" = 4.0)
+    .range(0.5, 30.0)
+    .unit(Unit::Seconds)
+    .help("Wild animals: how long a big one warns whoever stays too near before it charges; it never charges without")
+    .source(Source::Guess)
+    .group(Group::Characters);
+
+/// `wildlife.grudge_s`.
+pub const WILDLIFE_GRUDGE_S: Def<f32> = def!(float "wildlife.grudge_s" = 20.0)
+    .range(0.0, 300.0)
+    .unit(Unit::Seconds)
+    .help("Wild animals: how long a herd that was struck fights back or runs")
+    .source(Source::Guess)
+    .group(Group::Characters);
+
+/// `wildlife.eat_s`.
+pub const WILDLIFE_EAT_S: Def<f32> = def!(float "wildlife.eat_s" = 20.0)
+    .range(0.0, 300.0)
+    .unit(Unit::Seconds)
+    .help("Wild animals: how long a hunter stays at what it killed")
+    .source(Source::Guess)
+    .group(Group::Characters);
+
+/// `wildlife.carcass_s`.
+pub const WILDLIFE_CARCASS_S: Def<f32> = def!(float "wildlife.carcass_s" = 120.0)
+    .range(1.0, 3600.0)
+    .unit(Unit::Seconds)
+    .help("Wild animals: how long a dead one lies there")
+    .source(Source::Guess)
+    .group(Group::Characters);
+
+/// `wildlife.regrow_days`.
+pub const WILDLIFE_REGROW_DAYS: Def<f32> = def!(float "wildlife.regrow_days" = 3.0)
+    .range(0.0, 60.0)
+    .help("Wild animals: days of the world until a herd has back one that was killed (the owner's answer, 2026-12-25)")
+    .source(Source::Guess)
+    .group(Group::Characters);
+
+/// `wildlife.rear_deg`.
+pub const WILDLIFE_REAR_DEG: Def<f32> = def!(float "wildlife.rear_deg" = 24.0)
+    .range(0.0, 60.0)
+    .unit(Unit::Degrees)
+    .help("Wild animals, the plain stand-in: how high one that warns rears up")
+    .source(Source::Guess)
+    .group(Group::Characters);
+
+/// `wildlife.rear_s`.
+pub const WILDLIFE_REAR_S: Def<f32> = def!(float "wildlife.rear_s" = 1.0)
+    .range(0.2, 5.0)
+    .unit(Unit::Seconds)
+    .help("Wild animals, the plain stand-in: from one rearing of one that warns to the next")
+    .source(Source::Guess)
+    .group(Group::Characters);
+
 /// `wildlife.stride`.
 pub const WILDLIFE_STRIDE: Def<f32> = def!(float "wildlife.stride" = 1.2)
     .range(0.2, 5.0)
@@ -106,6 +161,13 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &WILDLIFE_GRAZE_S,
     &WILDLIFE_TURN_RPS,
     &WILDLIFE_STRAGGLE_S,
+    &WILDLIFE_WARN_S,
+    &WILDLIFE_GRUDGE_S,
+    &WILDLIFE_EAT_S,
+    &WILDLIFE_CARCASS_S,
+    &WILDLIFE_REGROW_DAYS,
+    &WILDLIFE_REAR_DEG,
+    &WILDLIFE_REAR_S,
     &WILDLIFE_STRIDE,
     &WILDLIFE_SWING_DEG,
     &WILDLIFE_SETTLE_S,

@@ -22,10 +22,22 @@ pub struct LocomotionIntent {
     /// and keeps the last facing when standing still.
     pub desired_facing: Option<f32>,
     pub gait: Gait,
+    /// The stop this motion leads to, when whoever steers knows it: for the drawn strides only, the mover does not read it.
+    #[serde(default)]
+    pub stop: Option<StopAhead>,
+}
+
+/// A stop on the way.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct StopAhead {
+    /// Metres from here to where the body will stand.
+    pub way: f32,
+    /// The last of them, which it coasts with nothing asked of it any more.
+    pub coast: f32,
 }
 
 impl LocomotionIntent {
-    pub const IDLE: Self = Self { desired_velocity: Vec3::ZERO, desired_facing: None, gait: Gait::Walk };
+    pub const IDLE: Self = Self { desired_velocity: Vec3::ZERO, desired_facing: None, gait: Gait::Walk, stop: None };
 }
 
 /// Direction-dependent top speeds of one gait, m/s: people move faster

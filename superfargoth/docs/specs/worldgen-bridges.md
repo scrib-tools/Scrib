@@ -9,8 +9,9 @@ it. This makes the deck: from the road's crossing, the shown ground and the wate
   order's row 2 (`docs/briefs/lanes/world.md` on `claude/orders`) asks for "Roads and places in it".
 - 2026-12-25, evening, on the page `docs/reviews/sheet-bridges-2026-12-25.html`: **way C**, by road and river: planks for a path, stone for a
   big road over a wide river; railings only where a fall would hurt.
-- Decided by the agents, owner to confirm: "a big road" is `highway` or `main`, "wide" is 8 m of water or more, everything between is timber; a fall
-  hurts from 3 m on. All four are numbers in the file.
+- Decided by the agents, owner to confirm: "a path" is a road of up to 2 m, "a big road" one of 3.5 m or more, a "wide" river 8 m of water or more, everything between is timber; a fall
+  hurts from 3 m on. All are numbers in the file. By width, not by
+  class: a small world calls its cart roads `track` too, and no bridge of it would have been stone.
 
 ## Industry comparison (sources opened 2026-12-25; epicgames.com, 80.lv and wikipedia.org were not reachable)
 
@@ -32,7 +33,7 @@ No source on a shipped game's bridges could be opened in this run: said here, no
 ## Design
 
 1. **File** `bridges.toml` in the world folder, copied from the file the world's recipe names (`bridges = "..."`), like
-   `materials.toml`. Rows `[[kind]]`, the first that fits a crossing is taken: road classes, longest water. A row says thickness, board
+   `materials.toml`. Rows `[[kind]]`, the first that fits a crossing is taken: road classes, the road's width, the water's. A row says thickness, board
    length, posts, railing, colours. One more kind of bridge needs: a row.
 2. **Where the deck runs.** The water on the crossing's line (rivers by width, lakes, the sea) plus `abutment_m` each side; the ribbon gets
    that shorter stretch, so the track runs up to the deck.
@@ -52,4 +53,4 @@ No source on a shipped game's bridges could be opened in this run: said here, no
 
 A made-up river across a flat and a sloped road: the deck clears the water, meets both banks, has no step a walker cannot take, posts end in the
 bed; the ribbon ends where the deck begins; a crossing without water gets no deck; of two decks in each other one is built. Stone: under each arch the
-water is open, piers and banks reach the bed, no hole between ring and deck, a wide river gets more arches; a track never gets stone. On the baked worlds: how many decks, how many too steep.
+water is open, piers and banks reach the bed, no hole between ring and deck, a wide river gets more arches; a path and a brook never get stone. On the baked worlds: how many decks, how many too steep.
