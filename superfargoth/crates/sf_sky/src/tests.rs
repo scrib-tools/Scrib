@@ -544,6 +544,7 @@ fn every_machine_and_choice_gets_its_upscaler() {
 }
 
 #[test]
+#[expect(clippy::float_cmp, reason = "the ratios are constants, handed through")]
 fn an_automatic_quality_goes_by_the_size_of_the_picture() {
     use crate::UpscaleQuality::{Auto, Quality};
     let ratios = [[1280, 720], [1920, 1080], [2560, 1440], [3840, 2160]].map(|size| Auto.ratio(size));
