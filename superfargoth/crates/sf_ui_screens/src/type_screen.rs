@@ -182,7 +182,7 @@ pub(crate) fn spawn_type_screen(mut commands: Commands, colors: Res<ScreenColors
 /// The text → the field, if it is another, and the screen closes.
 fn finish(screen: &TypeScreen, fields: &mut Query<&mut EditableText>, stack: &mut ScreenStackRes) {
     if let Ok(mut field) = fields.get_mut(screen.field)
-        && field.value().to_string() != screen.typist.text()
+        && field.value() != screen.typist.text()
     {
         field.editor_mut().set_text(screen.typist.text());
     }
