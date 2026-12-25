@@ -9599,11 +9599,15 @@ dependencies = [
 name = "sf_human"
 version = "0.1.0"
 dependencies = [
+ "blake3",
  "glam 0.33.12",
  "postcard",
+ "ron",
  "serde",
+ "sf_base",
  "sf_character",
  "sf_model",
+ "sf_records",
  "thiserror 2.0.21",
 ]
 

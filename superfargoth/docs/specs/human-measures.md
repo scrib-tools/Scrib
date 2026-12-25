@@ -37,7 +37,7 @@ Opened 2026-12-25, by commit:
    follows each number `z`: `m = mean + J z`.
 3. **Solve.** A slider wants changes `d` of some measures and 0 for those it holds. Rows of `J` for them, in spreads: `A`. Then `z = At (A At + r I)^-1 d`: of all bodies that fit, the nearest to
    the average, which for a normal population is also the likeliest. What is not named follows as it does in people: a taller person gets longer arms.
-4. **Refuse.** A slider the model cannot follow (it reaches under half of what it wants), a point or joint the model lacks: left out and named in `left_out`, never a wrong slider in silence.
+4. **Refuse.** A slider the model cannot follow (it reaches under half of what it wants, or moves what it holds by as much), a point or joint the model lacks: left out and named in `left_out`, never a wrong slider in silence.
 5. **Limit.** `limit(person)`: each slider to its range; then the sliders of one page together to `farthest` from the average, pulled back alike. So no two harmless sliders add up to a body
    that cannot exist. Lengths come from the sliders' products, no model is needed.
 
