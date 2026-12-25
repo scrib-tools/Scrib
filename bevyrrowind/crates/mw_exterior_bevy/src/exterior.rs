@@ -357,6 +357,9 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
                 mw_walkers_bevy::physics::TakeoverKind::Hit => {
                     mw_delirium_bevy::hit_reaction(&mw_delirium_bevy::HitRules::default(), t.skeleton, t.placed, t.held, t.point, t.impulse, t.joint)
                 }
+                mw_walkers_bevy::physics::TakeoverKind::Stumble => {
+                    mw_delirium_bevy::hit_reaction(&mw_delirium_bevy::HitRules::STUMBLE, t.skeleton, t.placed, t.held, t.point, t.impulse, t.joint)
+                }
                 mw_walkers_bevy::physics::TakeoverKind::Knockdown => mw_delirium_bevy::knockdown_reaction(t.skeleton, t.placed, t.point, t.impulse),
                 mw_walkers_bevy::physics::TakeoverKind::Death => mw_delirium_bevy::death_reaction(t.skeleton, t.placed, t.point, t.impulse),
                 mw_walkers_bevy::physics::TakeoverKind::Rest => return mw_delirium_bevy::rest_reaction(commands, t.root, t.skeleton, t.placed),
@@ -906,7 +909,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     // Hot air bends the picture behind it (heat-haze.md), `heat.enabled` off until the owner passed it.
     app.add_plugins(mw_fx_bevy::GameHeatPlugin(options.actors.clone()));
     // The adjustable human (parametric-human.md), `character.human.enabled` off until the owner passed it.
-    app.add_plugins(mw_fx_bevy::GameHumanPlugin(vfs.clone()));
+    app.add_plugins(mw_fx_bevy::GameHumanPlugin(vfs.clone(), options.actors.clone()));
     // Skin, eyes and hair (skin-eyes-hair.md), `character.looks.enabled` off until the owner passed them.
     app.add_plugins(mw_fx_bevy::GameLooksPlugin(vfs.clone()));
     crate::looks_option::add(&mut app);

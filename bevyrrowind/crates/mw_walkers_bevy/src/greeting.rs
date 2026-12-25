@@ -12,7 +12,7 @@
 //!   ([`mw_ai::settings::greet_geometry`]), the actor's heading from its mover's yaw
 //!   ([`heading_of_yaw`]).
 //! - The player: the host's [`PlayerBody`] (no body, e.g. the free camera: nobody greets); dead:
-//!   [`Dead`] on it; magically hidden: Invisibility or Chameleon on its sheet
+//!   no health left ([`crate::head_track::fallen`]); magically hidden: Invisibility or Chameleon on its sheet
 //!   ([`crate::head_track::HeadTrackRules::magically_hidden`], the head tracking's rule and threshold).
 //! - `getLOS` and `awarenessCheck`: both are the head tracking's "seen" (sight contact within the
 //!   last two sight periods, `sf_ai_bevy::seen_recently`). Our sight check casts the LOS ray and
@@ -111,9 +111,10 @@ use sf_interaction_bevy::sf_interaction::performer::{Ask, Channels, Strength};
 use sf_records::RecordDb;
 use sf_stats_bevy::{StatTableRes, Stats};
 
-use crate::head_track::{HeadTrackRules, HeadTrackSettings, host_hidden_magnitudes, seen_player, sight_window};
+use crate::head_track::{HeadTrackRules, HeadTrackSettings, fallen, host_hidden_magnitudes, seen_player, sight_window};
 use sf_people_bevy::performer::{Part, WalkerBody, ask_for};
 use crate::physics::{Dead, KnockedDown};
+use sf_combat_bevy::Combatant;
 use crate::reaction::ReactionSystems;
 
 /// The stat table key of the actor's AI Hello (`mw_stats::table::AI_SETTINGS[0]`).
@@ -370,7 +371,7 @@ fn decide(
     perception: Option<Res<AiPerceptionSettings>>,
     table: Option<Res<StatTableRes>>,
     directives: Option<Res<AiDirectives>>,
-    players: Query<(&ActionBody, Has<Dead>), With<PlayerBody>>,
+    players: Query<(&ActionBody, Option<&Combatant>), With<PlayerBody>>,
     sheets: Query<(&PlayerCharacter, &Stats)>,
     mut actors: Query<
         (
@@ -382,9 +383,9 @@ fn decide(
 ) {
     let turn_only = clock.0.frame(time.delta_secs());
     let rules = head.map_or_else(HeadTrackRules::default, |h| h.rules);
-    let player = players.iter().next().map(|(body, dead)| {
+    let player = players.iter().next().map(|(body, fighter)| {
         let (invisibility, chameleon) = host_hidden_magnitudes(table.as_deref(), sheets.iter());
-        HostBody { feet: body.loco.position, dead, hidden: rules.magically_hidden(invisibility, chameleon) }
+        HostBody { feet: body.loco.position, dead: fallen(fighter), hidden: rules.magically_hidden(invisibility, chameleon) }
     });
     let window = sight_window(percept.as_deref(), perception.as_deref());
     let keys = table.as_deref().map(|t| (t.0.find(HELLO), t.0.find(PARALYZE)));
