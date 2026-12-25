@@ -9,7 +9,7 @@ use sf_effects_bevy::sf_effects::EffectOp;
 use sf_records::RecordId;
 use sf_rpg::{ConversationCtx, Loadout};
 use sf_stats_bevy::sf_stats::StatOwner;
-use tes3::esp::{FilterFunction, Spell, SpellType};
+use tes3::esp::{EffectId2, FilterFunction, Spell, SpellType};
 
 use super::{Rpg, View, player_key};
 
@@ -48,6 +48,13 @@ impl View<'_> {
 
     fn has_kind(&self, ctx: &ConversationCtx, target: &Target, kind: SpellType) -> bool {
         self.book(ctx, target).iter().any(|s| self.c.records.get::<Spell>(s).is_some_and(|s| s.data.spell_type == kind))
+    }
+
+    /// `target` has an ability, curse or disease with `effect`: those always work on whoever has them.
+    fn carries_effect(&self, ctx: &ConversationCtx, target: &Target, effect: EffectId2) -> bool {
+        let lasting = |s: &&Spell| !matches!(s.data.spell_type, SpellType::Spell | SpellType::Power);
+        let mut spells = self.book(ctx, target).iter().filter_map(|s| self.c.records.get::<Spell>(s)).filter(lasting);
+        spells.any(|s| s.effects.iter().any(|e| e.magic_effect == effect))
     }
 
     fn facts_of(&self, ctx: &ConversationCtx, target: &Target) -> Option<&ActorFacts> {
@@ -93,7 +100,7 @@ impl View<'_> {
         })
     }
 
-    /// The conditions on who talks to whom and on the player's diseases; `None`: another one.
+    /// The conditions on who talks to whom, whether they have before, and on the player's diseases; `None`: another one.
     pub(super) fn person_condition(&self, ctx: &ConversationCtx, function: FilterFunction) -> Option<f32> {
         use FilterFunction as F;
         let (player, speaker) = (&self.c.player, self.speaker(ctx)?);
@@ -101,9 +108,12 @@ impl View<'_> {
             F::PcSex => player.female,
             F::SameSex => speaker.npc && speaker.female == player.female,
             F::SameRace => speaker.npc && speaker.race.is_some() && speaker.race == player.race,
-            F::PcCommonDisease | F::PcBlightDisease if self.sheets.player_book(ctx.player).is_none() => return None,
+            F::PcCommonDisease | F::PcBlightDisease | F::PcVampire | F::PcCorprus if self.sheets.player_book(ctx.player).is_none() => return None,
             F::PcCommonDisease => self.has_kind(ctx, &Target::Player, SpellType::Disease),
             F::PcBlightDisease => self.has_kind(ctx, &Target::Player, SpellType::Blight),
+            F::TalkedToPc => self.s.talked.0.contains(&ctx.speaker) && self.c.first_talk != Some(ctx.speaker),
+            F::PcVampire => self.carries_effect(ctx, &Target::Player, EffectId2::Vampirism),
+            F::PcCorprus => self.carries_effect(ctx, &Target::Player, EffectId2::Corprus),
             _ => return None,
         };
         Some(if on { 1.0 } else { 0.0 })
@@ -135,7 +145,7 @@ mod tests {
     use sf_records::RecordDb;
     use sf_rpg::{ActorKey, Attrs, PlayerId};
     use sf_stats_bevy::sf_stats::Sheet;
-    use tes3::esp::{Faction, Npc, SpellData};
+    use tes3::esp::{Effect, Faction, Npc, SpellData};
 
     use super::super::id;
     use super::*;
@@ -167,6 +177,15 @@ mod tests {
         for (name, spell_type) in [("grey cough", SpellType::Blight), ("warm hands", SpellType::Spell)] {
             let data = SpellData { spell_type, ..SpellData::default() };
             db.define(src, id(name), Spell { id: name.into(), data, ..Spell::default() }).unwrap();
+        }
+        for (name, spell_type, magic_effect) in [
+            ("night blood", SpellType::Ability, EffectId2::Vampirism),
+            ("make blood", SpellType::Spell, EffectId2::Vampirism),
+            ("slow rot", SpellType::Disease, EffectId2::Corprus),
+        ] {
+            let data = SpellData { spell_type, ..SpellData::default() };
+            let effects = vec![Effect { magic_effect, ..Effect::default() }];
+            db.define(src, id(name), Spell { id: name.into(), data, effects, ..Spell::default() }).unwrap();
         }
         db.define(src, id("healers"), Faction { id: "healers".into(), ..Faction::default() }).unwrap();
         let healer = Npc { id: "healer".into(), name: "Healer".into(), race: "hillfolk".into(), faction: "healers".into(), ..Npc::default() };
@@ -235,6 +254,9 @@ mod tests {
         assert_eq!(ask(&sick, FilterFunction::PcBlightDisease), Some(1.0));
         assert_eq!(ask(&sick, FilterFunction::PcCommonDisease), Some(0.0));
         assert_eq!(ask(&sick, FilterFunction::SameRace), Some(1.0));
+        assert_eq!(ask(&Sick(vec![id("night blood")]), FilterFunction::PcVampire), Some(1.0));
+        assert_eq!(ask(&Sick(vec![id("make blood")]), FilterFunction::PcVampire), Some(0.0), "known, not cast");
+        assert_eq!(ask(&Sick(vec![id("slow rot")]), FilterFunction::PcCorprus), Some(1.0));
         assert_eq!(ask(&mw_rpg::NoSheets, FilterFunction::PcBlightDisease), None, "no magic in this run");
     }
 }

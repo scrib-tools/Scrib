@@ -1,7 +1,7 @@
 # drive.py: a scripted player. It sees texts and positions, and acts only with keys and the mouse, like a person at the game.
 # The console is used to read (`nav.path`: the way over the navmesh), never to change the world.
 # Needs a dev build (`--features dev`: BRP on port 15712). Everything it writes goes to target/play/.
-import json, math, os, shutil, socket, subprocess, sys, time, urllib.request
+import ctypes, json, math, os, shutil, socket, subprocess, sys, time, urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -59,7 +59,17 @@ def pid():
 
 
 def alive():
-    return pid() in subprocess.run(['tasklist', '/FI', 'PID eq ' + pid()], capture_output=True, text=True, errors='replace').stdout
+    """Asked of Windows itself: `tasklist` hung for minutes on a loaded machine."""
+    k = ctypes.windll.kernel32
+    k.OpenProcess.restype, k.OpenProcess.argtypes = ctypes.c_void_p, [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+    k.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    k.CloseHandle.argtypes = [ctypes.c_void_p]
+    h = k.OpenProcess(0x100000, 0, int(pid()))  # SYNCHRONIZE
+    if not h:
+        return False
+    running = k.WaitForSingleObject(h, 0) == 0x102  # WAIT_TIMEOUT: not ended yet
+    k.CloseHandle(h)
+    return running
 
 
 def stop():

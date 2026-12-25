@@ -1,6 +1,6 @@
 # Step sounds: feet by ground and footwear, landings, swimming strokes
 
-Status 2026-12-25 (lane `sound`): slice 1 built, off, not heard by anybody yet. Part of [audio.md](audio.md)
+Status 2026-12-25 (lane `sound`): slices 1 and 1b built, off, not heard by anybody yet. Part of [audio.md](audio.md)
 "Footsteps". Switch `audio.step.enabled`, off in the game until the owner heard it; scene `level-step-sounds`.
 
 ## Goal
@@ -23,21 +23,26 @@ Bevy has no footsteps; no crate found that maps them. In the engine already: the
 (`Surfaces`), clip events, cues with ranges of pitch and volume (`sf.audio.cue`), `PlaySoundScaled`. Ideas only from the sources above.
 
 ## Owner
-Page: `docs/reviews/sheet-step-sounds-2026-12-25.html`, no answer yet. The lane's order (2026-12-25): "every action has a sound that fits its material and
-place"; steps as a record are its first row. Every option of the page is a choice of rows in the file, so the code is the same.
+Page: `docs/reviews/sheet-step-sounds-2026-12-25.html`, answered 2026-12-25, 15:19: C, both (boots and ground), and
+"Sneaking should be silent for us as well". The lane's order (2026-12-25): "every action has a sound that fits its material and
+place"; steps as a record are its first row.
 
 ## Design
-Record `sf.audio.step`, any id: `events` (what the clip's step says, or `land`), `ground` and `wears` (optional words), `layer` (default `foot`), `sounds` (cues; one
+Record `sf.audio.step`, any id: `events` (what the clip's step says, or `land`), `grounds` (a list of words) and `wears` (a word),
+both optional, `from_mps` (only a body at least this fast; a landing: falling this fast), `layer` (default `foot`), `sounds` (cues; one
 is picked at random by the cue itself, so usually one; `[]` = silent).
-- In each layer the row that fits best plays: ground and footwear, then ground, then footwear, then neither. Among equals the first id. Layers sound together: a
+- In each layer the row that fits best plays: ground and footwear, then ground, then footwear, then neither; among equals the
+  highest `from_mps` the body reaches, then the first id. Layers sound together: a
   game may let the ground knock and the armour ring.
-- The ground is the surface of what the body stands on; feet in water stand on `water`; a swimmer's strokes are events of their own.
+- The ground is the surface of what the body stands on; the land itself (`TerrainHeights`) is `ground`, whatever its texture; feet in water stand on `water`; a swimmer's strokes are events of their own.
 - Loudness: from `audio.step.quiet_volume` at `audio.step.quiet_mps` to 1 at `audio.step.loud_mps`, by the body's speed; a landing by its fall speed, none under
   `audio.step.land_min_mps`, full at `audio.step.land_full_mps`. Heard to `audio.step.range_m`.
+- A sneaking body: times `audio.step.sneak_volume`, 0 by default.
 - Off: only rows of `left` / `right` without a ground, at full volume, as before.
 
 ## Slices
 1. Records, lookup, landings, strokes, loudness, the scene. The systems stay in `mw_audio_bevy`.
+1b. Pace, the land's word, silent sneaking, and the sounds chosen on the laptop (`step_sounds.ron`, `sounds.ron`).
 2. The systems move into `sf_audio_bevy` (feature `steps`); a made-up walker in the sample is heard.
-3. Terrain's layers have a surface word (`HeightSurface::surface` answers `default` today), snow and ash cover, wet ground.
+3. Terrain's layers have a surface word each (`HeightSurface::surface` answers `ground` for all today: a paved road is soft), snow and ash cover, wet ground.
 4. A falling body (`Sound:` keys of the clips, limp bodies are silent).
