@@ -14,6 +14,7 @@ pub mod measures;
 mod model;
 mod rig;
 pub mod sample;
+mod settings;
 
 #[cfg(test)]
 mod figure_tests;
@@ -29,6 +30,7 @@ pub use file::{FileError, MAGIC, VERSION};
 pub use look::{HumanLook, LookError, SurfaceLook};
 pub use model::{Corner, HumanModel, Joint, Mix, ModelError, Shape, ShapeKind, Surface, Twist, TwistRig, VertexGroup};
 pub use rig::{HumanRig, JointMap, RigError, rig};
+pub use settings::*;
 
 /// A person: weights of shapes and mixes by name. The type a character's recipe already carries, so a save survives a new model.
 /// A name that comes twice counts once, with its last weight ([`ShapeWeights::get`](sf_character::ShapeWeights::get)).

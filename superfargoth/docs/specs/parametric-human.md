@@ -3,7 +3,8 @@
 One mesh with body, head and hands; named weights turn it into a person; from there it is an ordinary skinned part of
 `sf_character`. For any game. Facts, licences and risks of the model: `docs/research/parametric-human-2026-12-25.md` (repo root).
 
-Status 2026-12-25: types, evaluation, file and figure built (`sf_human`); the scene and the converter are next. Nobody has seen it. **The real model file has never been opened by this code**: the build machine could not reach its host.
+Status 2026-12-25: types, evaluation, file, figure (`sf_human`) and the scene (`sf_human_bevy`) built; a test level and the converter are next.
+Nobody has seen it. Off (`character.human.enabled`), and no game links it yet. **The real model file has never been opened by this code**: the build machine could not reach its host.
 
 ## Owner
 - 2026-12-25: no rounder old bodies, "we'll provide humanoit - like solution", the way of Humanoit and Google's head.
@@ -77,6 +78,27 @@ with one level, through `sf_character::assemble`. A node for each joint, unturne
 - One look file for all models, a surface's look by its name. Roughness is not in `sf_model::Material`; it is read from the look by name.
 - Offsets under a micrometre count as still (`MORPH_EPSILON`). To check on the real file: whether an expression of the face moves the whole body
   by more than that; then its part is the whole body.
+
+## In a scene (`sf_human_bevy`)
+`Human { model, shape, expressions }` on an entity, feet on it; `HumanPlugin`; `HumanLibrary` holds the models by name and the look. `made-up` is
+built in; any other name is `<name>.sfhuman` in the folder the host sets (`set_folder`), or a model it gives (`insert`). A missing one
+is warned of once and the made-up human stands there. A change of the library makes every person anew.
+
+- **Built on a task**, one at a time for each person: evaluate, cut, cook, assemble, meshes. The next build takes the newest wish. A
+  finished figure is shown before the next is taken, so a dragged slider shows people on the way and ends with the last.
+- **A change** keeps the joints' entities (by name and parent) and sets their translation only. New meshes and a new asset of inverse binds go in
+  and the old meshes out in one flush, `SETTLE_FRAMES` after the upload. The first figure is shown at once.
+- **Expressions** write `MeshMorphWeights`, only where a weight changed.
+- `HumanBody` on the same entity says what stands there: `root`, `joints`, `meshes`, `model`, `shape`, `live`. `HumanStats`: figures made, last build in ms.
+- With the switch off, or without a `Human`, no system runs. Switched off, all figures go; the component taken off, its figure goes.
+
+(decided by the agents, owner to confirm)
+- New mesh entities at a change, as `sf_character_bevy` does it: how many parts there are may change too.
+- Bounds follow the joints (`DynamicSkinnedMeshBounds`): right in any pose, a cost for each person and frame. For crowds: row `human-lod`.
+- Two people of the same weights are built twice. A cache by `HumanShape::key` when many of them stand somewhere.
+- `human.ron` is read from disk by `HumanLibrary::default`; a game hands over the text of its VFS (`HumanLook::parse`, `set_look`), so that a mod's file wins.
+
+Left for the level: the game's `CATALOG` line and plugin, the VFS look with its reload, the folder of models. `HumanRig` is not wired to the figure.
 
 ## The file (`.sfhuman`)
 `SFHUMAN\0`, version (`u32`, little-endian), postcard. An older version is an error that says "convert the model again".
