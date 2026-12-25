@@ -32,6 +32,7 @@ pub(crate) fn id(s: &str) -> Worldspace {
 
 /// The uniform's Rust slots follow the WGSL struct, field for field.
 #[test]
+#[allow(clippy::too_many_lines, reason = "one line per slot")]
 fn uniform_matches_the_wgsl_struct() {
     let wgsl = include_str!("layer.wesl");
     let body = wgsl

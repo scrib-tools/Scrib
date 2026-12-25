@@ -1,5 +1,5 @@
 //! Shaped prints (foot-shapes.md) in the app and on the GPU, with made-up shapes.
-#![allow(clippy::float_cmp, clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_sign_loss)] // small grids
+#![allow(clippy::float_cmp, clippy::cast_possible_wrap, clippy::items_after_statements, clippy::too_many_lines, clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_sign_loss)] // small grids
 
 use bevy_camera::Camera;
 use bevy_math::{IVec2, IVec4, Vec2, Vec3, Vec4};

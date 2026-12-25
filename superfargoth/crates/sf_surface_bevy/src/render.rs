@@ -96,6 +96,7 @@ fn view_of(images: &RenderAssets<GpuImage>, image: &bevy_asset::Handle<Image>) -
 
 /// Writes the uniform when it changed and gives the marked cameras' views the bindings.
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::type_complexity)]
 pub(crate) fn extract_view(
     mut commands: Commands,
     cameras: Extract<Query<&RenderEntity, With<SurfaceWeatherCamera>>>,
