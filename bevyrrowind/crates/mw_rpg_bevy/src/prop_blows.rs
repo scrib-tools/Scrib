@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 
 use bevy_app::{App, FixedUpdate};
 use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::common_conditions::on_message;
 use bevy_math::Vec3;
 use mw_combat::modern::SwingType;
 use mw_interaction::breakable::kind;
@@ -31,6 +32,7 @@ use sf_interaction_bevy::sf_interaction::{TagId, UserKey};
 use sf_interaction_bevy::{Blow, BlowId, BlowSystems, BlowWay, InteractionUser};
 use sf_stats_bevy::sf_stats::StatOwner;
 use sf_stats_bevy::{StatIndex, StatTableRes, Stats};
+use sf_tunables_bevy::rest::when;
 use tes3::esp::Weapon;
 
 use crate::bash::BashSettings;
@@ -52,7 +54,7 @@ pub fn add(app: &mut App) {
         .add_message::<Blow>()
         .add_message::<ProjectileSpawned>()
         .add_message::<ProjectileEnded>()
-        .add_systems(FixedUpdate, swings.after(SwingPathSystems).before(BlowSystems))
+        .add_systems(FixedUpdate, swings.after(SwingPathSystems).before(BlowSystems).run_if(when(on_message::<BladeSwept>)))
         .add_systems(FixedUpdate, flights.after(CombatSystems::Delivery).before(land).before(BlowSystems));
 }
 

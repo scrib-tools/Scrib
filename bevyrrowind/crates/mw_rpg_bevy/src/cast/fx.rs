@@ -19,6 +19,7 @@ use std::collections::BTreeSet;
 use bevy_app::prelude::*;
 use bevy_color::{LinearRgba, Srgba};
 use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::common_conditions::on_message;
 use bevy_ecs::system::SystemParam;
 use bevy_math::Vec3;
 use mw_boot_bevy::hot_reload::LiveRecords;
@@ -41,6 +42,7 @@ use sf_records::RecordId;
 use sf_shots_bevy::look::{FlightLook, NewLooks};
 use sf_stats_bevy::sf_stats::StatOwner;
 use sf_tunables_bevy::TunablesAppExt;
+use sf_tunables_bevy::rest::when;
 use sf_world_bevy::{ActiveWorldspace, WorldPosOf};
 
 use super::bolt_look::{BoltLook, NO_COLOUR, colour};
@@ -63,9 +65,9 @@ pub(super) fn add(app: &mut App) {
     let _ = app.add_tunable(&FX_SPELLS).bind_resource(|s: &mut SpellsShow, v| s.0 = v);
     app.add_message::<FxRequest>()
         .configure_sets(FixedUpdate, Shows.run_if(|on: Res<SpellsShow>| on.0))
-        .add_systems(FixedUpdate, cast_and_hit.in_set(Shows).after(EffectSystems::Out))
+        .add_systems(FixedUpdate, cast_and_hit.in_set(Shows).in_set(super::HearsEffects))
         .add_systems(FixedUpdate, trail.in_set(Shows).after(NewLooks))
-        .add_systems(FixedUpdate, burst.in_set(Shows).after(CombatSystems::Delivery).before(land));
+        .add_systems(FixedUpdate, burst.in_set(Shows).after(CombatSystems::Delivery).before(land).run_if(when(on_message::<ProjectileEnded>)));
 }
 
 /// What was cast at someone, by hand or from an item, and not drunk, worn or born with.

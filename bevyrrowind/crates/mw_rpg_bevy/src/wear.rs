@@ -17,6 +17,7 @@
 
 use bevy_app::{App, FixedUpdate, Update};
 use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::common_conditions::on_message;
 use bevy_log::{debug, info};
 use mw_actors::equip::EquipSlot;
 use mw_actors::{CREATURE_KIND, LEVELED_CREATURE_KIND};
@@ -34,6 +35,7 @@ use sf_records::{RecordDb, RecordId};
 use sf_rpg::{AttrValue, Attrs, CharacterRpg, Holder, InventoryError, ItemStack, PlayerId, RpgCommand, StackId};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, def};
+use sf_tunables_bevy::rest::when;
 use sf_ui::{FluentArgs, FluentValue};
 use sf_ui_bevy::{Toasts, UiLocalizer};
 use tes3::esp::Weapon;
@@ -83,7 +85,7 @@ pub fn add(app: &mut App) {
                 .after(CombatSystems::Apply)
                 .run_if(resource_exists::<Rpg>)
                 .run_if(resource_exists::<MwStats>)
-                .run_if(resource_exists::<Messages<HitLanded>>),
+                .run_if(resource_exists::<Messages<HitLanded>>.and_then(when(on_message::<HitLanded>))),
         )
         .add_systems(Update, say_broken);
 }

@@ -25,7 +25,7 @@ use sf_stats_bevy::{StatSystems, StatTableRes, Stats};
 
 /// Before the effects' own ops land on the sheets: a spell that kills is still an attack on the living.
 pub(super) fn add(app: &mut App) {
-    app.add_message::<AiDamaged>().add_systems(FixedUpdate, report_harm.after(EffectSystems::Out).before(StatSystems::Apply));
+    app.add_message::<AiDamaged>().add_systems(FixedUpdate, report_harm.in_set(super::HearsEffects).before(StatSystems::Apply));
 }
 
 /// This tick's harmful effects, reported to their targets' perception (module docs).

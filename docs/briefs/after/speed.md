@@ -22,7 +22,13 @@ Not covered: `.dds` and `.tga` (Bevy's loader), the far field's and precombines'
 - Look once: walking fast across cells with the spread on, does anything pop that did not before?
 
 ## Next
-`speed-idle` (BG-565), `speed-memory` (BG-574), `speed-warm` (W4b3, W5), `speed-buffers` (F4b, F5): not begun.
+`speed-idle` (BG-565), begun: the switch `app.idle.rest` (`sf_tunables_bevy::rest::when`) and its first users. **Go on in `PostUpdate` and
+`PreUpdate`, not in `Update` and the fixed step**: those two run single-threaded since 12-23, where starting a small system costs 0.05 us; under
+the multithreaded executor of `PostUpdate` and `PreUpdate` it is 0.52 us (`docs/wiki/engine/frame-and-views.md`, "Schedule executors"). A condition on a
+system with one or two inputs saves nothing in `Update`. Ours that ran and changed nothing in `PostUpdate` on 12-23
+(`bevyrrowind/docs/research/still-world-2026-12-23.md`, look first what was done since): `sf_water_bevy` 15, `sf_character_bevy` 15, `mw_player_bevy` 12,
+`mw_exterior_bevy` 12, `sf_surface_bevy` 9, `sf_ui_bevy` 7, `mw_walkers_bevy` 7.
+Then `speed-memory` (BG-574), `speed-warm` (W4b3, W5), `speed-buffers` (F4b, F5): not begun.
 
 Cloud machine: `apt-get install libwayland-dev libxkbcommon-dev libasound2-dev libudev-dev` first; the tests of `sf_texture_bevy` link on
 Linux only with `cargo_turn.sh rustc -p sf_texture_bevy --lib --profile test -- -C link-arg=-lstdc++`.
