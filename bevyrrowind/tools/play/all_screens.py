@@ -240,12 +240,7 @@ def talk():
               ('Balmora, Guild of Mages', 'marayn dren', ['Spells', 'Training']))
     for cell, who, rows_ in people:
         m45.go(cell, who)
-        for _ in range(3):
-            m45.beside(who)
-            if nearest(who)[0] < 3:
-                break
-        if not m45.talks(who, 12):
-            fault('talk', f'{who} does not talk')
+        if not meets(who):
             continue
         read('talk-' + who.split()[0])
         for row in rows_:
