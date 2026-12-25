@@ -880,6 +880,8 @@ bitflags::bitflags! {
         /// superfargoth patch (own, TB): the instance blends into the ground where it meets it, in
         /// a view with a `TerrainBlendView` (`TerrainBlendReceiver`, `GpuBatchedMeshRange::flags`).
         const TERRAIN_BLEND               = 1 << 26;
+        /// superfargoth patch (own, SW): moss may grow on the instance (`SurfaceGrowthReceiver`, `GpuBatchedMeshRange::flags`).
+        const SURFACE_GROWTH              = 1 << 25;
         /// Whether visibility ranges use the center of the AABB to compute
         /// distance from the camera.
         ///
@@ -2071,6 +2073,7 @@ pub fn extract_meshes_for_cpu_building(
             Option<&VisibilityRange>,
             Option<&RenderLayers>,
             Has<TerrainBlendReceiver>, // superfargoth patch (own, TB)
+            Has<SurfaceGrowthReceiver>, // superfargoth patch (own, SW)
         )>,
     >,
 ) {
@@ -2092,6 +2095,7 @@ pub fn extract_meshes_for_cpu_building(
             visibility_range,
             render_layers,
             terrain_blend, // superfargoth patch (own, TB)
+            surface_growth, // superfargoth patch (own, SW)
         )| {
             if !view_visibility.get() {
                 return;
@@ -2112,6 +2116,7 @@ pub fn extract_meshes_for_cpu_building(
             );
             // superfargoth patch (own, TB)
             mesh_flags.set(MeshFlags::TERRAIN_BLEND, terrain_blend);
+            mesh_flags.set(MeshFlags::SURFACE_GROWTH, surface_growth); // superfargoth patch (own, SW)
 
             let mesh_material = mesh_material_ids.mesh_material(MainEntity::from(entity));
 
@@ -2183,6 +2188,7 @@ type GpuMeshExtractionQuery = (
         Has<NoAutomaticBatching>,
         Has<NoCpuCulling>,
         Has<TerrainBlendReceiver>, // superfargoth patch (own, TB)
+        Has<SurfaceGrowthReceiver>, // superfargoth patch (own, SW)
     ),
     Option<Read<VisibilityRange>>,
     Option<Read<RenderLayers>>,
@@ -2219,6 +2225,7 @@ pub fn extract_meshes_for_gpu_building(
                     Changed<NoAutomaticBatching>,
                     Changed<NoCpuCulling>,
                     Changed<TerrainBlendReceiver>, // superfargoth patch (own, TB)
+                    Changed<SurfaceGrowthReceiver>, // superfargoth patch (own, SW)
                 )>,
                 Changed<VisibilityRange>,
                 Changed<SkinnedMesh>,
@@ -2241,6 +2248,7 @@ pub fn extract_meshes_for_gpu_building(
         mut removed_skinned_mesh_query,
         mut removed_render_layers_query,
         mut removed_terrain_blend_query, // superfargoth patch (own, TB)
+        mut removed_surface_growth_query, // superfargoth patch (own, SW)
     ): (
         Extract<RemovedComponents<PreviousGlobalTransform>>,
         Extract<RemovedComponents<Lightmap>>,
@@ -2256,6 +2264,7 @@ pub fn extract_meshes_for_gpu_building(
         Extract<RemovedComponents<SkinnedMesh>>,
         Extract<RemovedComponents<RenderLayers>>,
         Extract<RemovedComponents<TerrainBlendReceiver>>, // superfargoth patch (own, TB)
+        Extract<RemovedComponents<SurfaceGrowthReceiver>>, // superfargoth patch (own, SW)
     ),
     all_meshes_query: Extract<Query<GpuMeshExtractionQuery>>,
     mut removed_meshes_query: Extract<RemovedComponents<Mesh3d>>,
@@ -2297,6 +2306,7 @@ pub fn extract_meshes_for_gpu_building(
             .chain(removed_visibility_range_query.read())
             .chain(removed_skinned_mesh_query.read())
             .chain(removed_render_layers_query.read())
+            .chain(removed_surface_growth_query.read()) // superfargoth patch (own, SW)
             .chain(removed_terrain_blend_query.read()), // superfargoth patch (own, TB)
     );
 
@@ -2405,6 +2415,7 @@ fn extract_mesh_for_gpu_building(
             no_automatic_batching,
             no_cpu_culling,
             terrain_blend, // superfargoth patch (own, TB)
+            surface_growth, // superfargoth patch (own, SW)
         ),
         visibility_range,
         render_layers,
@@ -2437,6 +2448,7 @@ fn extract_mesh_for_gpu_building(
     );
     // superfargoth patch (own, TB)
     mesh_flags.set(MeshFlags::TERRAIN_BLEND, terrain_blend);
+    mesh_flags.set(MeshFlags::SURFACE_GROWTH, surface_growth); // superfargoth patch (own, SW)
 
     // Calculate shared mesh data.
     let shared = RenderMeshInstanceSharedFlat::for_gpu_building(

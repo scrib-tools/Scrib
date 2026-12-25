@@ -39,6 +39,7 @@ pub mod main_menu;
 pub mod menu_backdrop;
 mod menu_saves;
 pub mod pause_menu;
+mod looks_option;
 pub mod prepare_again;
 pub mod phase;
 #[cfg(test)]

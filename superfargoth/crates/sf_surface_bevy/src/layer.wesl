@@ -85,6 +85,16 @@ struct SurfaceUniform {
     /// The fine ring of shaped prints (`prints.rs`), as `trail` and `trail_cells`; all 0: none near.
     print: vec4<f32>,
     print_cells: vec4<i32>,
+    /// Moss (moss.md, `moss.rs`; all 0: off): x 1 / tiling, y the ground's share, z contrast.
+    moss_look: vec4<f32>,
+    /// xyz: the look's UV at the render origin.
+    moss_uv: vec4<f32>,
+    /// xyz: the patch noise's UV at the render origin; w: 1 / its tile (1/m).
+    moss_patch: vec4<f32>,
+    /// Amount, threshold, side share, leaf gain.
+    moss_mask: vec4<f32>,
+    /// xy: X, Z of the side of the sky the sun never reaches.
+    moss_shade: vec4<f32>,
 }
 
 const FLAG_WET: u32 = 1u;
@@ -93,6 +103,7 @@ const FLAG_SNOW: u32 = 4u;
 const FLAG_ASH: u32 = 8u;
 // SW-5c: the raised cover is on (`SurfaceSettings::raise`; set with a snow or ash channel).
 const FLAG_RAISE: u32 = 16u;
+const FLAG_MOSS: u32 = 32u;
 
 const DEBUG_OFF: u32 = 0u;
 const DEBUG_EXPOSURE: u32 = 1u;
@@ -191,6 +202,24 @@ const SPARKLE_FADE_FAR_M: f32 = 0.02;
 /// + AO at 2c + 1.
 const COVER_SNOW: u32 = 0u;
 const COVER_ASH: u32 = 1u;
+const COVER_MOSS: u32 = 2u;
+/// The moss mask (`sf_surface::moss` documents each).
+// tunables: const (shape of the mask, twin sf_surface/src/moss.rs)
+const MOSS_UP_LOW: f32 = 0.35;
+// tunables: const (shape of the mask, twin sf_surface/src/moss.rs)
+const MOSS_UP_HIGH: f32 = 0.85;
+// tunables: const (shape of the mask, twin sf_surface/src/moss.rs)
+const MOSS_DOWN: f32 = -0.3;
+// tunables: const (shape of the mask, twin sf_surface/src/moss.rs)
+const MOSS_YOUNG: f32 = 0.6;
+// tunables: const (shape of the mask, twin sf_surface/src/moss.rs)
+const MOSS_RAGGED: f32 = 0.5;
+// tunables: const (shape of the mask, twin sf_surface/src/moss.rs)
+const MOSS_PATCH_CELLS: f32 = 16.0;
+// tunables: const (shape of the mask, twin sf_surface/src/moss.rs)
+const MOSS_AGE_SCALE: f32 = 4.0;
+// tunables: const (shape of the mask, twin sf_surface/src/moss.rs)
+const MOSS_AXIS_MIN: f32 = 0.02;
 /// Trails (W6a): the ring fades out over this many meters before its edge (texels there clear
 /// when the camera moves on); the prints' gradient fades as a pixel grows from 1 to 4 texels.
 const TRAIL_EDGE_FADE_M: f32 = 2.0;
@@ -227,6 +256,8 @@ struct SurfaceInput {
     surface_class: u32,
     /// DYNAMIC: per-character wetness (W8), else 0.
     instance_wet: f32,
+    /// Moss may grow on it (moss.md): the ground and what is known to stand still.
+    grows: bool,
     /// Meters per pixel at the point (screen derivatives; rain rings fade out below a pixel),
     /// 0 when unknown.
     footprint: f32,
@@ -255,23 +286,23 @@ fn surface_in_window(u: SurfaceUniform, p: vec3<f32>) -> bool {
 
 /// The cell texture at `p`, bilinear between cell centres (repeat sampler: the torus wraps
 /// on its own). Zero outside the window.
-fn surface_cells_at(cells: texture_2d<f32>, samp: sampler, u: SurfaceUniform, p: vec3<f32>) -> vec4<f32> {
+fn surface_cells_at(cells: texture_2d_array<f32>, samp: sampler, u: SurfaceUniform, p: vec3<f32>, layer: i32) -> vec4<f32> {
     if !surface_in_window(u, p) {
         return vec4(0.0);
     }
     let n = f32(u.cells.z);
     let uv = (surface_cell_coord(u, p) + vec2<f32>(u.cells.xy)) / n;
-    return textureSampleLevel(cells, samp, uv, 0.0);
+    return textureSampleLevel(cells, samp, uv, layer, 0.0);
 }
 
 /// The cell texel holding `p` (no filtering; debug view).
-fn surface_cell_load(cells: texture_2d<f32>, u: SurfaceUniform, p: vec3<f32>) -> vec4<f32> {
+fn surface_cell_load(cells: texture_2d_array<f32>, u: SurfaceUniform, p: vec3<f32>) -> vec4<f32> {
     if !surface_in_window(u, p) {
         return vec4(0.0);
     }
     let n = u.cells.z;
     let t = (vec2<i32>(floor(surface_cell_coord(u, p))) + u.cells.xy) % vec2(n);
-    return textureLoad(cells, (t + vec2(n)) % vec2(n), 0);
+    return textureLoad(cells, (t + vec2(n)) % vec2(n), 0, 0);
 }
 
 /// One shelter level's test at `p` with geometric normal `n_geo` (SW-5e: the near or the far
@@ -815,7 +846,7 @@ fn surface_cover_raise(amount: f32, top: f32, d: f32, v: vec3<f32>, ring: f32) -
 /// fragment's amount uses the shading normal; this the ground's.
 fn surface_raise_amounts(
     u: SurfaceUniform,
-    cells: texture_2d<f32>,
+    cells: texture_2d_array<f32>,
     samp: sampler,
     shelter: texture_2d<f32>,
     far: texture_2d<f32>,
@@ -832,7 +863,7 @@ fn surface_raise_amounts(
     if !snow_on && !ash_on {
         return vec2(0.0);
     }
-    let cell = surface_cells_at(cells, samp, u, p);
+    let cell = surface_cells_at(cells, samp, u, p, 0);
     let slope = surface_cover_slope(n.y);
     let a = vec2(select(0.0, cell.b, snow_on), select(0.0, cell.a, ash_on)) * slope;
     if a.x <= 0.0 && a.y <= 0.0 {
@@ -989,12 +1020,123 @@ fn surface_apply_cover(
     return b;
 }
 
+/// How far a face looks to where moss grows (twin `sf_surface::moss::facing`).
+fn surface_moss_facing(n: vec3<f32>, shade: vec2<f32>, side_share: f32) -> f32 {
+    let side = side_share * smoothstep(0.0, 1.0, dot(n.xz, shade)) * (1.0 - abs(n.y));
+    return max(smoothstep(MOSS_UP_LOW, MOSS_UP_HIGH, n.y), side * smoothstep(MOSS_DOWN, 0.0, n.y));
+}
+
+/// How much moss grows (twin `sf_surface::moss::amount`). `over`: x open to the sky past solid things, y leaves;
+/// `noise`: x patch, y age.
+fn surface_moss_amount(place: f32, n: vec3<f32>, over: vec2<f32>, noise: vec2<f32>, share: f32, shade: vec2<f32>, m: vec4<f32>) -> f32 {
+    let damp = saturate(place * m.x * (1.0 + m.w * over.y)) * over.x;
+    let grown = damp * surface_moss_facing(n, shade, m.z) * (MOSS_YOUNG + (1.0 - MOSS_YOUNG) * noise.y);
+    let ragged = grown * (1.0 + (2.0 * noise.x - 1.0) * MOSS_RAGGED);
+    return share * saturate((ragged - m.y) / max(1.0 - m.y, 0.01));
+}
+
+/// What stands over `p` in one shelter level (four texels): x open past solid things, y leaves, z the map's edge.
+fn surface_moss_level(pack: texture_2d<f32>, samp: sampler, clip: mat4x4<f32>, s: vec4<f32>, c4: vec4<f32>, p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    if s.x == 0.0 {
+        return vec3(1.0, 0.0, 2.0);
+    }
+    let c = clip * vec4(p + vec3(n.x, 0.0, n.z) * SHELTER_NORMAL_OFFSET_M, 1.0);
+    let edge = max(abs(c.x), abs(c.y));
+    if edge >= 1.0 {
+        return vec3(1.0, 0.0, edge);
+    }
+    let ny = max(abs(n.y), 0.25);
+    let rise = 2.0 * s.z * sqrt(max(1.0 - ny * ny, 0.0)) / ny;
+    let uv = c.xy * vec2(0.5, -0.5) + 0.5;
+    let b = fract(uv * vec2<f32>(textureDimensions(pack)) - 0.5);
+    let w = vec4((1.0 - b.x) * b.y, b.x * b.y, b.x * (1.0 - b.y), (1.0 - b.x) * (1.0 - b.y));
+    let height = vec4(c.z * s.y - c4.z);
+    let near = vec4(SHELTER_NEAR_M + rise);
+    let full = vec4(SHELTER_FULL_M + rise);
+    let open = 1.0 - dot(smoothstep(near, full, textureGather(0, pack, samp, uv) - height), w);
+    let leaves = select(0.0, dot(smoothstep(near, full, textureGather(1, pack, samp, uv) - height), w), c4.x > 0.0);
+    return vec3(open, leaves, edge);
+}
+
+/// The near level, handed over to the far one as `surface_exposure` does it.
+fn surface_moss_overhead(shelter: texture_2d<f32>, far: texture_2d<f32>, samp: sampler, u: SurfaceUniform, p: vec3<f32>, n: vec3<f32>) -> vec2<f32> {
+    let near = surface_moss_level(shelter, samp, u.shelter_clip_from_world, u.shelter, u.canopy, p, n);
+    let near_fade = smoothstep(SHELTER_FADE_START, 1.0, near.z);
+    if near_fade <= 0.0 {
+        return near.xy;
+    }
+    let f = surface_moss_level(far, samp, u.far_clip_from_world, u.far_shelter, u.far_canopy, p, n);
+    return mix(near.xy, mix(f.xy, vec2(1.0, 0.0), smoothstep(SHELTER_FADE_START, 1.0, f.z)), near_fade);
+}
+
+/// The weights of the three axes pictures are read along, small ones dropped.
+fn surface_moss_axes(n: vec3<f32>) -> vec3<f32> {
+    let a = n * n * n * n;
+    let w = max(a / (a.x + a.y + a.z) - MOSS_AXIS_MIN, vec3(0.0));
+    return w / (w.x + w.y + w.z);
+}
+
+/// The plane axis `i` looks at: its U and V.
+fn surface_moss_plane(v: vec3<f32>, i: u32) -> vec2<f32> {
+    if i == 0u {
+        return v.zy;
+    }
+    return select(v.xy, v.xz, i == 1u);
+}
+
+/// The world-fixed patch (x) and age (y) noise.
+fn surface_moss_noise(noise: texture_2d<f32>, samp: sampler, u: SurfaceUniform, p: vec3<f32>, w: vec3<f32>) -> vec2<f32> {
+    let q = p * u.moss_patch.w + u.moss_patch.xyz;
+    var out = vec2(0.0);
+    for (var i = 0u; i < 3u; i++) {
+        if w[i] > 0.0 {
+            let uv = surface_moss_plane(q, i);
+            out += w[i] * vec2(textureSampleLevel(noise, samp, uv, 0.0).g, textureSampleLevel(noise, samp, uv / MOSS_AGE_SCALE, 0.0).g);
+        }
+    }
+    return out;
+}
+
+/// Lays moss over the material by the cover's height blend; returns the blend (0..1). Far forms get its mean colour.
+fn surface_apply_moss(pbr: ptr<function, PbrInput>, gradient: ptr<function, vec3<f32>>, s: SurfaceInput, u: SurfaceUniform, amount: f32, w: vec3<f32>, n_geo: vec3<f32>, cover: texture_2d_array<f32>, cover_sampler: sampler) -> f32 {
+    let q = s.world_pos * u.moss_look.x + u.moss_uv.xyz;
+    let far = s.surface_class == CLASS_FAR;
+    let gx = select(s.dpdx * u.moss_look.x, vec3(1.0), far);
+    let gy = select(s.dpdy * u.moss_look.x, vec3(1.0), far);
+    var a = vec4(0.0);
+    var ra = vec2(0.0);
+    var g = vec3(0.0);
+    for (var i = 0u; i < 3u; i++) {
+        if w[i] > 0.0 {
+            let uv = surface_moss_plane(q, i);
+            let dx = surface_moss_plane(gx, i);
+            let dy = surface_moss_plane(gy, i);
+            let c = textureSampleGrad(cover, cover_sampler, uv, i32(2u * COVER_MOSS), dx, dy);
+            let n = textureSampleGrad(cover, cover_sampler, uv, i32(2u * COVER_MOSS + 1u), dx, dy);
+            a += w[i] * vec4(surface_srgb_to_linear(c.rgb), c.a);
+            ra += w[i] * n.zw;
+            // As `surface_cover_sample`: -t.x along U, t.y along V.
+            let t = n.xy * 2.0 - 1.0;
+            let h = vec2(-t.x, t.y) / max(sqrt(saturate(1.0 - dot(t, t))), 0.1) * w[i];
+            g += select(select(vec3(h, 0.0), vec3(h.x, 0.0, h.y), i == 1u), vec3(0.0, h.y, h.x), i == 0u);
+        }
+    }
+    let b = surface_cover_blend(amount, surface_cover_height(s.height, a.a, 0.5), u.moss_look.z);
+    (*pbr).material.base_color = vec4(mix((*pbr).material.base_color.rgb, a.rgb, b), (*pbr).material.base_color.a);
+    (*pbr).material.perceptual_roughness = mix((*pbr).material.perceptual_roughness, ra.x, b);
+    (*pbr).material.metallic = mix((*pbr).material.metallic, 0.0, b);
+    (*pbr).material.reflectance = mix((*pbr).material.reflectance, vec3(ASH_REFLECTANCE), b);
+    (*pbr).diffuse_occlusion *= mix(1.0, ra.y, b);
+    *gradient = mix(*gradient, g - n_geo * dot(n_geo, g), b);
+    return b;
+}
+
 /// The layer: modifies `pbr` in place.
 fn apply_surface_layer(
     pbr: ptr<function, PbrInput>,
     s: SurfaceInput,
     u: SurfaceUniform,
-    cells: texture_2d<f32>,
+    cells: texture_2d_array<f32>,
     samp: sampler,
     shelter: texture_2d<f32>,
     shelter_sampler: sampler,
@@ -1058,7 +1200,8 @@ fn apply_surface_layer(
     let solid = s.surface_class == CLASS_STATIC || s.surface_class == CLASS_TERRAIN;
     let want_snow = solid && (flags & FLAG_SNOW) != 0u && u.snow_layer.x > 0.0;
     let want_ash = solid && (flags & FLAG_ASH) != 0u && u.ash_layer.x > 0.0;
-    if !want_wet && !want_puddle && !want_snow && !want_ash {
+    let want_moss = s.grows && (flags & FLAG_MOSS) != 0u && s.surface_class != CLASS_DYNAMIC;
+    if !want_wet && !want_puddle && !want_snow && !want_ash && !want_moss {
         return 0.0;
     }
     // The lighting normal (terrain: tilted by the cover raise); the amounts read `s.ground_n`.
@@ -1068,10 +1211,21 @@ fn apply_surface_layer(
     var rain = 0.0;
     var snow = 0.0;
     var ash = 0.0;
+    var moss = 0.0;
+    var moss_axes = vec3(0.0);
     if s.surface_class == CLASS_DYNAMIC {
         wet = s.instance_wet;
     } else {
-        let cell = surface_cells_at(cells, samp, u, s.world_pos);
+        if want_moss {
+            let place = surface_cells_at(cells, samp, u, s.world_pos, 1).r;
+            if place > 0.0 && surface_moss_facing(s.ground_n, u.moss_shade.xy, u.moss_mask.z) > 0.0 {
+                moss_axes = surface_moss_axes(s.ground_n);
+                let over = surface_moss_overhead(shelter, far, shelter_sampler, u, s.world_pos, s.ground_n);
+                let share = select(1.0, u.moss_look.y, s.surface_class == CLASS_TERRAIN);
+                moss = surface_moss_amount(place, s.ground_n, over, surface_moss_noise(noise, samp, u, s.world_pos, moss_axes), share, u.moss_shade.xy, u.moss_mask);
+            }
+        }
+        let cell = surface_cells_at(cells, samp, u, s.world_pos, 0);
         if want_wet && cell.r > 0.0 {
             wet = cell.r * surface_facing_wet(noise, samp, s.world_pos, s.ground_n);
             // Drying leaves patches: low noise dries last.
@@ -1114,7 +1268,7 @@ fn apply_surface_layer(
             puddle = surface_puddle(p, surface_pool_of(n, s.basin), s.basin, s.relief, flat, bitcast<f32>(u.misc.z), u.puddle.x, soft);
         }
     }
-    if wet <= 0.0 && puddle <= 0.0 && snow <= 0.0 && ash <= 0.0 {
+    if wet <= 0.0 && puddle <= 0.0 && snow <= 0.0 && ash <= 0.0 && moss <= 0.0 {
         return 0.0;
     }
     // Normals compose as surface gradients, resolved once at the end.
@@ -1122,6 +1276,10 @@ fn apply_surface_layer(
     // Cover first (spec order: cover, wetness, puddles): snow, then ash over it. Covered ground
     // drinks like snow or ash does.
     var porosity = s.porosity;
+    // Moss lies under all weather and drinks.
+    if moss > 0.0 {
+        porosity = mix(porosity, 1.0, surface_apply_moss(pbr, &gradient, s, u, moss, moss_axes, n_geo, cover, cover_sampler));
+    }
     if snow > 0.0 || ash > 0.0 {
         let drift = surface_cover_drift(noise, samp, s.world_pos.xz);
         // Trails (W6a) on terrain only (W6b displaces terrain only; the ring is 2D, so the host

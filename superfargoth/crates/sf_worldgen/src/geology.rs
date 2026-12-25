@@ -206,7 +206,7 @@ pub struct GeologyTable {
 impl GeologyTable {
     /// Parses and checks a TOML table.
     pub fn from_toml(text: &str) -> Result<Self> {
-        let t: Self = toml::from_str(text)?;
+        let t: Self = crate::recipe::numbers_toml(text)?;
         t.check()?;
         Ok(t)
     }
