@@ -74,9 +74,9 @@ fn main() -> Result<(), Error> {
         }
         let points = out.join(format!("{name}.points.ron"));
         let marks = if points.exists() { Marks::from_text(&fs::read_to_string(&points)?)? } else { Marks::default() };
-        let fitted = out.join(format!("{name}.fitted.obj"));
-        let found = if fitted.exists() {
-            let head = FittedHead::from_obj(&fs::read_to_string(&fitted)?).map_err(|e| format!("{}: {e}", fitted.display()))?;
+        let by_google = out.join(format!("{name}.fitted.obj"));
+        let found = if by_google.exists() {
+            let head = FittedHead::from_obj(&fs::read_to_string(&by_google)?).map_err(|e| format!("{}: {e}", by_google.display()))?;
             fitter.follow_head(&old, &marks, &head)?
         } else {
             fitter.fit(&old, &marks)?
