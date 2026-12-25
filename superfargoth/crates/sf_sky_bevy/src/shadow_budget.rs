@@ -58,6 +58,7 @@ use bevy_time::Time;
 use bevy_transform::TransformSystems;
 use bevy_transform::components::GlobalTransform;
 use sf_sky::SkyState;
+use sf_sky::lamp_sight::{AroundLight, LampLight, LampPlace};
 use sf_tunables::{AnyDef, Def, Group, Source, Unit, def};
 use sf_tunables_bevy::TunablesAppExt;
 
@@ -186,6 +187,12 @@ pub const DAY_GATE_CONTRAST: Def<[f32; 2]> = def!(float2 "shadow.lamp.day_gate.c
     .help("Shadow contrast (the light's share of a receiver's light): no shadow map below the first, full strength above the second")
     .group(Group::Shadows);
 
+/// `shadow.lamp.day_gate.by_sight`: [`ShadowContrastGate::by_sight`] (BG-120).
+pub const DAY_GATE_BY_SIGHT: Def<bool> = def!(bool "shadow.lamp.day_gate.by_sight" = false)
+    .help("The day gate counts a lamp's colour and the sky's light, and ranks lamps by how far their shadows are seen (off: every lamp as if white, against the direct sun only)")
+    .source(Source::Guess)
+    .group(Group::Shadows);
+
 /// `shadow.lamp.face_cull.margin_deg`: `bevy_pbr::PointShadowFaceCull::margin_deg`, bound in
 /// [`crate::SkyPlugin`] (ROADMAP 1.25 CW-3b; the switch itself is the game's). A cube face is
 /// kept while a visible receiver lies within this angle of it: the lamp filter's 2x2 PCF and
@@ -220,6 +227,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &DAY_GATE,
     &DAY_GATE_RECEIVER,
     &DAY_GATE_CONTRAST,
+    &DAY_GATE_BY_SIGHT,
     &FACE_CULL,
     &FACE_CULL_MARGIN,
     &BATCHED_PASS,
@@ -255,12 +263,16 @@ pub struct ShadowContrastGate {
     pub contrast_off: f32,
     /// Contrast at or above which the gate leaves a light as it is.
     pub contrast_full: f32,
+    /// Compare what an eye sees ([`DAY_GATE_BY_SIGHT`], `sf_sky::lamp_sight`): the light's colour dims it, the sky's
+    /// own light counts beside the sun's, and a light ranks by how far its shadows are seen instead of by its range
+    /// (the same thing in the dark).
+    pub by_sight: bool,
 }
 
 impl Default for ShadowContrastGate {
     fn default() -> Self {
         let [contrast_off, contrast_full] = DAY_GATE_CONTRAST.default_value();
-        Self { enabled: DAY_GATE.default_value(), receiver_distance: DAY_GATE_RECEIVER.default_value(), contrast_off, contrast_full }
+        Self { enabled: DAY_GATE.default_value(), receiver_distance: DAY_GATE_RECEIVER.default_value(), contrast_off, contrast_full, by_sight: DAY_GATE_BY_SIGHT.default_value() }
     }
 }
 
@@ -291,6 +303,28 @@ impl ShadowContrastGate {
         }
     }
 
+    /// The distance the gate looks at for a light of `range` meters: [`Self::receiver_distance`], at most half the range.
+    fn receiver(&self, range: f32) -> f32 {
+        self.receiver_distance.min(0.5 * range).max(0.05)
+    }
+
+    /// As [`Self::receiver`], but no nearer than the nearest thing around a lamp whose place is known (a street lamp high
+    /// over the ground lights it far weaker than 2 m away).
+    fn receiver_at(&self, range: f32, place: Option<&LampPlace>) -> f32 {
+        let nearest = place.map_or(0.0, |p| if p.nearest_m.is_finite() { p.nearest_m } else { 0.0 });
+        self.receiver_distance.max(nearest).min(0.5 * range).max(0.05)
+    }
+
+    /// The gate by sight ([`Self::by_sight`]) for `lamp` in the light of the day `around`: its weight, and the reach to
+    /// rank it by (as far as its shadows are seen). `place`: how much of the day comes to where it hangs; unknown, it is
+    /// taken to hang in the open. A holder keeps both a little longer, as [`Self::weight`].
+    #[must_use]
+    pub fn sight(&self, lamp: &LampLight, around: AroundLight, place: Option<&LampPlace>, held: bool, hysteresis: f32) -> (f32, f32) {
+        let around_lux = place.map_or(around.open(), |p| around.at(&p.day));
+        let share = lamp.share_at(self.receiver_at(lamp.range, place), around_lux);
+        (self.weight(share, held, hysteresis), lamp.seen_to(around_lux, self.contrast_off))
+    }
+
     /// Illuminance a point light of `intensity` lumens and `range` meters
     /// puts on a receiver facing it at [`Self::receiver_distance`] (at most
     /// half the range), lux: `Φ / (4π d²)` times Bevy's range window
@@ -298,7 +332,7 @@ impl ShadowContrastGate {
     #[must_use]
     pub fn receiver_lux(&self, intensity: f32, range: f32) -> f32 {
         let range = range.max(1e-3);
-        let d = self.receiver_distance.min(0.5 * range).max(0.05);
+        let d = self.receiver(range);
         let window = (1.0 - (d / range).powi(4)).max(0.0).powi(2);
         intensity.max(0.0) / (4.0 * std::f32::consts::PI * d * d) * window
     }
@@ -439,6 +473,17 @@ impl ShadowReach {
     }
 }
 
+/// Where a [`BudgetedShadow`] light hangs ([`LampPlace`]), for the gate by sight ([`DAY_GATE_BY_SIGHT`]): a lamp under a
+/// roof is not compared with the open sun. Whoever knows the world's walls writes it on the lights of
+/// [`LampsAskingPlace`] (`sf_lamp_place_bevy`, with rays); a light without one counts as hanging in the open.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct ShadowPlace(pub LampPlace);
+
+/// The lights whose [`ShadowPlace`] the gate reads now: this frame's candidates while it compares by sight under a sky.
+/// Empty with the gate or its switch off, and for a viewer without a sky, so nobody looks for places then.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct LampsAskingPlace(pub Vec<Entity>);
+
 /// Writes `range` into the light only when it moved (keeps change detection quiet).
 pub(crate) fn set_range(light: &mut Mut<PointLight>, range: f32) {
     if (light.range - range).abs() > 1e-4 {
@@ -503,6 +548,7 @@ fn add(app: &mut App) {
         .bind_resource(|cull: &mut bevy_pbr::PointShadowFaceCull, margin| cull.margin_deg = margin);
     app.init_resource::<PointShadowBudget>()
         .init_resource::<PointShadowBudgetStats>()
+        .init_resource::<LampsAskingPlace>()
         .add_systems(
             PostUpdate,
             (sync_map_size, budget_shadows, warn_casterless_shadows)
@@ -575,14 +621,22 @@ fn viewer(cameras: &ViewerCameras) -> Option<(bevy_math::Vec3, RenderLayers, boo
         .map(|(_, t, layers, sky)| (t.translation(), layers.cloned().unwrap_or_default(), sky))
 }
 
-/// The sky light a [`ShadowContrastGate`] compares lights against, lux, or
-/// `None` (gate off, no sky viewer, no sky).
+/// The sky light a [`ShadowContrastGate`] compares lights against.
+#[derive(Clone, Copy, Debug)]
+enum GateReference {
+    /// The old rule: one number for every light, lux ([`sky_reference_lux`]).
+    Direct(f32),
+    /// By sight: what of it comes to each light's place.
+    Sight(AroundLight),
+}
+
+/// The [`GateReference`], or `None` (gate off, no sky viewer, no sky).
 fn gate_reference(
     budget: &PointShadowBudget,
     outdoors: bool,
     sky: Option<&CurrentSky>,
     options: Option<&SkyRenderOptions>,
-) -> Option<f32> {
+) -> Option<GateReference> {
     if !budget.contrast_gate.enabled || !outdoors {
         return None;
     }
@@ -591,7 +645,12 @@ fn gate_reference(
         let c = crate::ambient_color(sky, o).to_linear();
         sf_sky::luminance(bevy_math::Vec3::new(c.red, c.green, c.blue))
     });
-    Some(sky_reference_lux(sky, sky.flat_ambient() * ambient))
+    let ambient = sky.flat_ambient() * ambient;
+    Some(if budget.contrast_gate.by_sight {
+        GateReference::Sight(AroundLight::of(sky, ambient))
+    } else {
+        GateReference::Direct(sky_reference_lux(sky, ambient))
+    })
 }
 
 /// Initial interior fill stagger under 2D shadow atlas mode.
@@ -605,6 +664,8 @@ pub struct PointShadowBudgetStats {
     pub candidates: u32,
     pub picked: u32,
     pub edge_faded: u32,
+    /// Candidates the [`ShadowContrastGate`] left without a map: their shadow would not be seen by day.
+    pub gated: u32,
 }
 
 /// The lights that were just lit (BG-228): shown now, hidden last frame (a relit candle, a light
@@ -656,7 +717,7 @@ pub(crate) fn budget_shadows(
     cameras: ViewerCameras,
     sky: Option<Res<CurrentSky>>,
     sky_options: Option<Res<SkyRenderOptions>>,
-    mut stats: ResMut<PointShadowBudgetStats>,
+    (mut stats, mut asking): (ResMut<PointShadowBudgetStats>, ResMut<LampsAskingPlace>),
     mut just_lit: Local<JustLit>,
     mut lights: Query<(
         Entity,
@@ -673,6 +734,7 @@ pub(crate) fn budget_shadows(
             Has<ShadowHeldOffscreen>,
             Option<&SteadyIntensity>,
             Option<&ShadowMapCached>,
+            Option<&ShadowPlace>,
         ),
     )>,
 ) {
@@ -714,33 +776,44 @@ pub(crate) fn budget_shadows(
     let mut candidates: Vec<(f32, bool)> = Vec::new();
     let mut candidate_lights: Vec<(Entity, f32)> = Vec::new();
     let mut scores: EntityHashMap<f32> = EntityHashMap::default();
+    let mut gated = 0_u32;
     if let Some((eye, layers, _)) = &viewer
         && effective_max > 0
     {
-        for (entity, light, slot, _, prio, reach, at, (shown, light_layers, _, _, steady, _)) in &lights {
+        for (entity, light, slot, _, prio, reach, at, (shown, light_layers, _, _, steady, _, place)) in &lights {
             let d = at.translation().distance(*eye);
             if shown.get() && d < budget.fade_end && layers.intersects(light_layers.unwrap_or(&RenderLayers::default())) {
                 // The reach a slot would give, not the current blend.
                 let range = reach.map_or(light.range, |r| r.shadowed);
                 let held = slot.is_some_and(|s| s.held);
                 let steady_lm = steady.map_or(light.intensity, |s| s.0);
-                let weight = reference.map_or(1.0, |sky_lux| {
-                    let lux = gate.receiver_lux(steady_lm, range);
-                    gate.weight(ShadowContrastGate::contrast(lux, sky_lux), held, budget.hysteresis)
-                });
-                let lum_weight = if atlas_cfg.is_some() {
-                    let c = light.color.to_linear();
-                    let color_lum = sf_sky::luminance(bevy_math::Vec3::new(c.red, c.green, c.blue));
-                    sf_sky::shadow_atlas::luminance_weight(steady_lm, color_lum)
-                } else {
-                    1.0
+                let c = light.color.to_linear();
+                let color_lum = sf_sky::luminance(bevy_math::Vec3::new(c.red, c.green, c.blue));
+                let (weight, seen) = match reference {
+                    None => (1.0, range),
+                    Some(GateReference::Sight(around)) => {
+                        let lamp = LampLight { lumens: steady_lm * color_lum, range };
+                        gate.sight(&lamp, around, place.map(|p| &p.0), held, budget.hysteresis)
+                    }
+                    Some(GateReference::Direct(sky_lux)) => {
+                        let lux = gate.receiver_lux(steady_lm, range);
+                        (gate.weight(ShadowContrastGate::contrast(lux, sky_lux), held, budget.hysteresis), range)
+                    }
                 };
-                let score = importance(range, d, prio.priority) * weight * lum_weight;
+                gated += u32::from(weight <= 0.0);
+                let lum_weight = if atlas_cfg.is_some() { sf_sky::shadow_atlas::luminance_weight(steady_lm, color_lum) } else { 1.0 };
+                let score = importance(seen, d, prio.priority) * weight * lum_weight;
                 candidates.push((score, held));
                 candidate_lights.push((entity, weight));
                 scores.insert(entity, score);
             }
         }
+    }
+    if matches!(reference, Some(GateReference::Sight(_))) {
+        asking.bypass_change_detection().0.clear();
+        asking.0.extend(candidate_lights.iter().map(|(entity, _)| *entity));
+    } else if !asking.0.is_empty() {
+        asking.0.clear();
     }
     let picked = pick_shadowed(&candidates, effective_max, budget.hysteresis);
     // Where the budget runs out: the best score left without a slot (0 when every candidate has
@@ -765,6 +838,7 @@ pub(crate) fn budget_shadows(
         candidates: u32::try_from(candidates.len()).unwrap_or(u32::MAX),
         picked: u32::try_from(ranked.len()).unwrap_or(u32::MAX),
         edge_faded,
+        gated,
     };
     if *stats != now {
         *stats = now;
@@ -785,7 +859,7 @@ pub(crate) fn budget_shadows(
     // First pass: advance existing held slots and release any that have finished
     // fading out, so newly ranked lights can claim freed slots in the same frame.
     let mut held = 0usize;
-    for (entity, _, slot, _, _, _, at, (.., cached)) in &mut lights {
+    for (entity, _, slot, _, _, _, at, (.., cached, _)) in &mut lights {
         let Some(mut slot) = slot else {
             continue;
         };
@@ -819,7 +893,7 @@ pub(crate) fn budget_shadows(
         1
     };
     let mut new_slots = 0usize;
-    for (entity, mut light, slot, shadow_fade, _, reach, at, (_, _, unculled, pinned, _, cached)) in &mut lights {
+    for (entity, mut light, slot, shadow_fade, _, reach, at, (_, _, unculled, pinned, _, cached, _)) in &mut lights {
         let rank = rank_of(entity);
         let target = match (eye, rank) {
             (Some(eye), Some(r)) => budget.distance_fade(at.translation().distance(eye)) * ranked[r].1,

@@ -26,7 +26,7 @@ use super::drive_tests::{SPEED, app_with, home, nav_ws, spawn_wanderer, wrap};
 use crate::directive_drive::DirectiveDrive;
 use crate::directives::AiPackageExtras;
 use crate::follow_ends::FollowEnds;
-use crate::performer::WalkerBody;
+use sf_people_bevy::performer::WalkerBody;
 use crate::script_ai::{AiPackageKind, AiRuns, ScriptAiPush};
 
 const STAND_M: f32 = 3.66;

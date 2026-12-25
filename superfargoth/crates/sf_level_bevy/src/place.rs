@@ -303,7 +303,7 @@ fn surface_of(object: &Object, names: &mut SurfaceNames) -> SurfaceId {
 }
 
 /// A static object's collision: its triangles, all of its `surface`.
-fn collision(object: &Object, data: &MeshData, names: &mut SurfaceNames) -> CollisionMesh {
+pub fn collision(object: &Object, data: &MeshData, names: &mut SurfaceNames) -> CollisionMesh {
     let surface = surface_of(object, names);
     CollisionMesh { positions: data.positions.clone(), triangles: data.triangles(), surfaces: vec![surface; data.indices.len() / 3] }
 }

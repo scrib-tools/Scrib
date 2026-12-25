@@ -33,9 +33,9 @@ use super::performer_tests::meet;
 use super::search_tests::raise;
 use super::slot_use_tests::{asset, chair, chairs_app};
 use crate::ambient::AmbientShelters;
-use crate::in_view::{AiViewer, View};
+use sf_people_bevy::in_view::{AiViewer, View};
 use crate::mannerism::{Falling, MannerismRun, Mannerisms};
-use crate::performer::{Part, WalkerBody, displace};
+use sf_people_bevy::performer::{Part, WalkerBody, displace};
 use crate::physics::Dead;
 
 const HZ: usize = 60;

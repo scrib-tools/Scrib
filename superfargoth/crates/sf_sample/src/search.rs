@@ -6,13 +6,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
-use sf_action_bevy::{ActionBody, PhysicsHeld};
 use sf_coords::WorldPos;
 use sf_interaction_bevy::sf_interaction::{Frame, InvalidReason, TagId};
 use sf_interaction_bevy::{ActivationSystems, IndexChange, InteractionData, UseApproved};
 use sf_level::{Material, Shape};
 use sf_physics::BodyId;
-use sf_physics_bevy::Physics;
+use sf_physics_bevy::{CorpseShape, Physics};
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::loot::{LootTables, seed};
 use sf_rpg::rules::NoResolver;
@@ -118,7 +117,7 @@ pub(crate) fn add(app: &mut App, loot: Loot, seed: u64) {
     app.insert_resource(loot)
         .insert_resource(Searched { seed, ..default() })
         .insert_resource(Games(seed))
-        .add_systems(Update, (search.after(ActivationSystems::Default), offer.run_if(resource_changed::<Searched>.or_else(any_match_filter::<Or<(Added<Chest>, Added<Placed>, Added<PhysicsHeld>)>>))).chain());
+        .add_systems(Update, (search.after(ActivationSystems::Default), offer.run_if(resource_changed::<Searched>.or_else(any_match_filter::<Or<(Added<Chest>, Added<Placed>, Added<CorpseShape>)>>))).chain());
 }
 
 /// The level's containers at their places.
@@ -143,17 +142,17 @@ pub(crate) fn kinds<'a>(loot: &'a Loot, creatures: &'a BTreeMap<RecordId, Creatu
 fn offer(
     searched: Res<Searched>,
     chests: Query<(Entity, &Chest, &Transform)>,
-    bodies: Query<(Entity, &Placed, &Creature, &ActionBody), With<PhysicsHeld>>,
+    bodies: Query<(Entity, &Placed, &Creature, &CorpseShape)>,
     mut shown: Local<BTreeMap<PlacementId, Entity>>,
     mut data: ResMut<InteractionData>,
     mut usables: ResMut<Usables>,
     mut index: MessageWriter<IndexChange>,
 ) {
     let chests = chests.iter().map(|(e, c, at)| (c.placement, e, CONTAINER_KIND, &c.search, Frame { translation: at.translation, rotation: at.rotation }, c.shape.clone(), c.body));
-    let bodies = bodies.iter().filter_map(|(e, Placed(id, _), creature, body)| {
+    let bodies = bodies.iter().filter_map(|(e, Placed(id, _), creature, corpse)| {
         // As high as one that lies down is thick.
-        let shape = Shape::Cylinder { radius: creature.radius, height: 2.0 * creature.radius };
-        let at = Frame { translation: WorldPos::ORIGIN.delta_f32(body.loco.position), rotation: Quat::IDENTITY };
+        let shape = Shape::Cylinder { radius: corpse.radius, height: 2.0 * corpse.radius };
+        let at = Frame { translation: WorldPos::ORIGIN.delta_f32(corpse.feet), rotation: Quat::IDENTITY };
         Some((*id, e, crate::CREATURE_KIND, creature.search.as_ref()?, at, shape, None))
     });
     let now: Vec<_> = chests.chain(bodies).filter(|(id, ..)| !searched.done.contains(id)).collect();
@@ -181,7 +180,7 @@ fn offer(
 fn search(
     mut uses: MessageReader<UseApproved>,
     chests: Query<&Chest>,
-    bodies: Query<(&Placed, &Creature), With<PhysicsHeld>>,
+    bodies: Query<(&Placed, &Creature), With<CorpseShape>>,
     loot: Res<Loot>,
     mut searched: ResMut<Searched>,
     mut host: Host,

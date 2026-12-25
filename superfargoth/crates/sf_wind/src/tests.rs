@@ -1,7 +1,7 @@
 use glam::{IVec3, Vec2, Vec3};
 use sf_coords::WorldPos;
 
-use crate::{MAX_SOURCES, PERIOD, Wind, WindSettings, WindSource, WindState};
+use crate::{MAX_SHELTERS, MAX_SOURCES, PERIOD, Wind, WindFrame, WindSettings, WindShelter, WindSource, WindState, nearest_shelters};
 
 fn points(n: usize, spread: f32) -> impl Iterator<Item = Vec3> {
     // Deterministic scatter (golden-ratio sequence), no rand dependency.
@@ -181,4 +181,115 @@ fn lulls_and_gusts_are_patchy() {
     let frame = WindState::new(stormy()).frame(&WindSettings::default(), WorldPos::ORIGIN);
     let gusty = points(2000, 1000.0).filter(|p| frame.gust(Vec2::new(p.x, p.z)).gust > 0.5).count();
     assert!((200..1800).contains(&gusty), "{gusty} / 2000 gusty");
+}
+
+/// 8 x 6 x 4 m, turned a quarter less 0.3 rad, a tenth of the wind inside.
+fn tent(center: WorldPos) -> WindShelter {
+    WindShelter { center, yaw: std::f32::consts::FRAC_PI_2 - 0.3, half_extents: Vec3::new(4.0, 3.0, 2.0), factor: 0.1, edge: 3.0 }
+}
+
+fn sheltered(shelters: &[WindShelter], origin: WorldPos) -> WindFrame {
+    WindState::new(stormy()).frame(&WindSettings::default(), origin).with_shelters(shelters, origin)
+}
+
+#[test]
+fn shelter_calms_inside_and_leaves_the_outside_alone() {
+    let c = WorldPos::ORIGIN;
+    let open = sheltered(&[], c);
+    let frame = sheltered(&[WindShelter { yaw: 0.0, ..tent(c) }], c);
+    for p in points(200, 1.0) {
+        let inside = Vec3::new(p.x * 4.0, p.y / 30.0 * 3.0, p.z * 2.0);
+        let (calm, full) = (frame.sample(inside, 5.0), open.sample(inside, 5.0));
+        assert!((calm - full * 0.1).length() < 1e-5 && full.length() > 0.5, "{calm} of {full} at {inside}");
+    }
+    let outside = points(500, 200.0).filter(|p| p.x.abs() > 7.0 || p.y > 6.0 || p.z.abs() > 5.0);
+    for p in outside {
+        assert_eq!(frame.sample(p, 5.0), open.sample(p, 5.0), "{p}");
+    }
+}
+
+#[test]
+fn shelter_edge_is_smooth_and_monotone() {
+    let frame = sheltered(&[tent(WorldPos::ORIGIN)], WorldPos::ORIGIN);
+    for dir in [Vec3::X, Vec3::Y, Vec3::NEG_Z, Vec3::new(1.0, 0.4, -0.7).normalize()] {
+        let step = 0.01;
+        let mut last = frame.shelter(Vec3::ZERO);
+        assert!((last - 0.1).abs() < 1e-6);
+        for i in 1..1500u16 {
+            let left = frame.shelter(dir * f32::from(i) * step);
+            // Steepest smoothstep slope: 1.5 x the change over the edge.
+            assert!(left >= last - 1e-6 && left - last <= 1.5 * 0.9 / 3.0 * step + 1e-5, "{last} -> {left} along {dir}");
+            last = left;
+        }
+        assert!((last - 1.0).abs() < f32::EPSILON);
+    }
+    // No edge at all is a step, not a division by zero.
+    let hard = sheltered(&[WindShelter { edge: 0.0, yaw: 0.0, ..tent(WorldPos::ORIGIN) }], WorldPos::ORIGIN);
+    assert!((hard.shelter(Vec3::new(4.0, 0.0, 0.0)) - 0.1).abs() < 1e-6);
+    assert!((hard.shelter(Vec3::new(4.01, 0.0, 0.0)) - 1.0).abs() < f32::EPSILON);
+}
+
+#[test]
+fn turned_shelter_turns_with_its_yaw() {
+    let turned = WindShelter { edge: 0.1, ..tent(WorldPos::ORIGIN) };
+    let frame = sheltered(&[turned], WorldPos::ORIGIN);
+    let turn = glam::Quat::from_rotation_y(turned.yaw);
+    for local in [Vec3::new(3.9, 0.0, 1.9), Vec3::new(-3.9, 0.0, 1.9), Vec3::new(3.9, 0.0, -1.9)] {
+        assert!((frame.shelter(turn * local) - 0.1).abs() < 1e-5, "{local}");
+    }
+    for local in [Vec3::new(4.2, 0.0, 0.0), Vec3::new(0.0, 0.0, 2.2)] {
+        assert!((frame.shelter(turn * local) - 1.0).abs() < 1e-5, "{local}");
+    }
+}
+
+#[test]
+fn shelter_leaves_local_sources_alone_and_overlaps_take_the_calmest() {
+    let c = WorldPos::ORIGIN;
+    let settings = WindSettings::default();
+    let mut state = WindState::new(Wind { velocity: Vec2::ZERO, ..stormy() });
+    state.add_source(WindSource::directional(c, Vec3::X, 6.0, 30.0).with_inner_radius(10.0)).unwrap();
+    let fan = state.frame(&settings, c).with_shelters(&[WindShelter { factor: 0.0, ..tent(c) }], c);
+    assert!((fan.sample(Vec3::ZERO, 2.0) - Vec3::X * 6.0).length() < 1e-5);
+
+    let both = sheltered(&[WindShelter { factor: 0.5, ..tent(c) }, tent(c)], c);
+    assert!((both.shelter(Vec3::ZERO) - 0.1).abs() < 1e-6);
+}
+
+#[test]
+fn shelter_is_exact_far_out_and_across_origin_shifts() {
+    let far = WorldPos::new(IVec3::new(-40_000, 2, 73_000), Vec3::new(17.25, 3.0, -101.5));
+    let shelters = [tent(far)];
+    let shift = Vec3::new(300.0, 0.0, -550.0);
+    let moved = far.offset(shift);
+    let near = sheltered(&[tent(WorldPos::ORIGIN)], WorldPos::ORIGIN);
+    let (a, b) = (sheltered(&shelters, far), sheltered(&shelters, moved));
+    let mut partly = 0;
+    for p in points(400, 9.0) {
+        let p = Vec3::new(p.x, p.y / 5.0, p.z);
+        let left = a.shelter(p);
+        partly += usize::from(left > 0.1 && left < 1.0);
+        assert!((left - near.shelter(p)).abs() < 1e-4, "{p}");
+        assert!((left - b.shelter(p - shift)).abs() < 1e-4, "{p}");
+        assert!((a.sample(p, 5.0) - b.sample(p - shift, 5.0)).length() < 1e-2, "{p}");
+    }
+    assert!(partly > 50, "{partly} points on the edge");
+}
+
+#[test]
+fn too_many_shelters_keep_the_nearest_whatever_their_order() {
+    let origin = WorldPos::new(IVec3::new(9, 0, -4), Vec3::ZERO);
+    let row = |i: u16| tent(origin.offset(Vec3::X * 20.0 * f32::from(i)));
+    let count = u16::try_from(MAX_SHELTERS).unwrap();
+    let mut all: Vec<WindShelter> = (0..count + 5).map(row).collect();
+    // Center far off but the origin inside it: nearer than any center.
+    let hall = WindShelter { half_extents: Vec3::splat(900.0), ..tent(origin.offset(Vec3::Z * 800.0)) };
+    all.push(hall);
+    // Calms nothing: takes no place.
+    all.push(WindShelter { factor: 1.0, ..tent(origin) });
+    let picked = nearest_shelters(&all, origin);
+    assert_eq!(picked.len(), MAX_SHELTERS);
+    assert!(picked.contains(&hall) && picked.contains(&row(count - 2)) && !picked.contains(&row(count - 1)));
+    all.reverse();
+    assert_eq!(nearest_shelters(&all, origin), picked);
+    assert!((sheltered(&all, origin).params.counts.x - f32::from(count)).abs() < f32::EPSILON);
 }

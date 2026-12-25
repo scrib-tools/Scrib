@@ -346,18 +346,14 @@ pub fn register_tunables(app: &mut App) {
     app.register_tunables(SF_COMBAT_TUNABLES).register_tunables(MW_COMBAT_TUNABLES);
 }
 
-/// Copies the live tunables ([`live_tunables`]) into [`CombatTuning`] when the store changed (and on
-/// the first frame, so the builtin mod's values replace the declared defaults).
-#[allow(clippy::too_many_arguments, clippy::needless_pass_by_value)] // system parameters
+/// Copies the live tunables ([`live_tunables`]) into [`CombatTuning`] and the [`ModernRules`] when the store changed (and on
+/// the first frame, so the builtin mod's values replace the declared defaults). What the engine's combat plugins own they
+/// follow themselves (`sf_combat_bevy`, `tuning.rs`).
+#[allow(clippy::needless_pass_by_value)] // system parameters
 pub fn read_tunables(
     tunables: Option<Res<sf_console_bevy::sf_tunables_bevy::Tunables>>,
     mut tuning: ResMut<CombatTuning>,
     rules: Option<ResMut<ModernRules>>,
-    thud: Option<ResMut<sf_combat_bevy::ThudFeel>>,
-    (npc, difficulty): (Option<ResMut<sf_combat_bevy::npc::NpcTuning>>, Option<ResMut<sf_combat_bevy::settings::CombatDifficulty>>),
-    (data, lock): (Option<ResMut<CombatData>>, Option<ResMut<sf_combat_bevy::LockConfig>>),
-    (flinch, sounds): (Option<ResMut<sf_combat_bevy::FlinchFeel>>, Option<ResMut<sf_combat_bevy::BlowSounds>>),
-    bars: Option<ResMut<sf_combat_bevy::EnemyBarsTuning>>,
     mut seen: Local<Option<u64>>,
 ) {
     let Some(tunables) = tunables else { return };
@@ -366,59 +362,9 @@ pub fn read_tunables(
     }
     *seen = Some(tunables.revision());
     let read = |d: &mw_combat::sf_tunables::Def<f32>| tunables.id_of(d).map_or_else(|_| d.default_value(), |id| tunables.read(id));
-    if let Some(mut thud) = thud {
-        let on = &sf_combat::feel::RUMBLE_ON;
-        let on = tunables.id_of(on).map_or_else(|_| on.default_value(), |id| tunables.read(id));
-        thud.set_if_neq(sf_combat_bevy::ThudFeel(sf_combat::ThudTuning::from_values(on, read)));
-    }
-    if let Some(mut npc) = npc {
-        let count = |d: &mw_combat::sf_tunables::Def<u32>| tunables.id_of(d).map_or_else(|_| d.default_value(), |id| tunables.read(id));
-        let next = sf_combat_bevy::npc::NpcTuning { seed: npc.seed, ..sf_combat_bevy::npc::NpcTuning::from_values(read, count) };
-        if next != *npc {
-            *npc = next;
-        }
-    }
     let mut next = *tuning;
     next.read_tunables(read);
     let switch = |d: &mw_combat::sf_tunables::Def<bool>| tunables.id_of(d).map_or_else(|_| d.default_value(), |id| tunables.read(id));
-    if let Some(mut data) = data {
-        let lean = sf_combat::LeanRules {
-            rate: read(&sf_combat::lean::RATE).to_radians(),
-            to_target: switch(&sf_combat::lean::ENABLED),
-            by_view: switch(&sf_combat::lean::VIEW_PITCH),
-        };
-        if data.lean != lean {
-            data.lean = lean;
-        }
-    }
-    if let Some(mut flinch) = flinch {
-        flinch.set_if_neq(sf_combat_bevy::FlinchFeel(sf_combat::FlinchTuning::from_values(switch(&sf_combat::flinch::ENABLED), read)));
-    }
-    if let Some(mut sounds) = sounds {
-        sounds.set_if_neq(sf_combat_bevy::BlowSounds(sf_combat::sounds::SoundTuning::from_values(switch, read)));
-    }
-    if let Some(mut bars) = bars {
-        bars.set_if_neq(sf_combat_bevy::EnemyBarsTuning::from_values(switch, read));
-    }
-    if let Some(mut difficulty) = difficulty {
-        let on = switch(&sf_combat::difficulty::EARLY_BUFFER);
-        if difficulty.early_buffer != on {
-            difficulty.early_buffer = on;
-        }
-        let assist = sf_combat::difficulty::AssistTuning::from_values(read);
-        if difficulty.assist != assist {
-            difficulty.assist = assist;
-        }
-    }
-    if let Some(mut lock) = lock {
-        let mut to = *lock;
-        to.params.view_back = read(&sf_combat::lock::VIEW_BACK);
-        to.step_inset = read(&sf_combat::lock::STEP_INSET_M);
-        to.soft.reach = read(&sf_combat::aim::REACH_M);
-        to.soft.cone = read(&sf_combat::aim::CONE_DEG).to_radians();
-        to.soft.window = read(&sf_combat::aim::WINDOW_S);
-        lock.set_if_neq(to);
-    }
     next.hit_feel = switch(&sf_combat::feel::ENABLED);
     next.weapon_damage = switch(&mw_combat::modern::WEAPON_DAMAGE);
     next.creature_damage = switch(&mw_combat::modern::CREATURE_DAMAGE);
