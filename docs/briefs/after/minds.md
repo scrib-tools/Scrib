@@ -13,7 +13,7 @@ the research is in `dialogue-exchanges.md` and `ai-memory.md`, none was done aga
 one, the new gossip test, was repaired and is green), the exchange tests of `sf_rpg`, the three of `talk_host`, clippy of the five crates. CI, hakari and deny did not run.
 Known: news told while one of the two still talks is not said aloud (it is known all the same); at 20 s between swaps that is rare.
 **25 December, evening run: no new slice (order of 17:50), only a check of the common branch.** Tests of `sf_ai_bevy`, `sf_sample` and `mw_rpg_bevy` at a5b038df3: 1 red,
-`dev::the_list_has_every_tunable_of_a_run` (`sf_sample/tests/it/dev.rs`:165), repaired by other lanes since. The run on the newer merge had not ended when this was written.
+`dev::the_list_has_every_tunable_of_a_run` (`sf_sample/tests/it/dev.rs`:165), repaired by other lanes since. All green again at 7b996c0a9 (12:10 UTC): 860, 264 and 193 passed.
 Finding 2 of `direction.md` 17:50 names `mw_exterior_bevy/src/level/cover.rs` for minds or combat: that file lays snow and ash (lane `ground`), not people's cover, and names no `mw_*`.
 **Nobody has looked at the scene.** To judge by eye: whether the turning looks natural, and whether the gesture starts and ends well.
 
