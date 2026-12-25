@@ -93,7 +93,7 @@ fn the_players_switch_and_slider_reach_the_glow_in_the_sky_and_over_things() {
     tune(&mut app, "sky.sun_glow.strength", "2.0");
     assert_eq!((share(&app, 1.0), share(&app, 0.0)), (2.0, 0.0), "strong, but none in a weather without");
     tune(&mut app, "sky.sun_glow.enabled", "false");
-    assert!(share(&app, 1.0).abs() < 1e-6, "off");
+    assert!(share(&app, 1.0).abs() < f32::EPSILON, "off");
 }
 
 #[test]
