@@ -4,7 +4,7 @@
 use super::*;
 use crate::{DetailBlock, DetailLine, ListDetail, ListGroup, ListRow, ListRowChosen, ListScreen, ListScreenModel, ListScreenParts};
 
-fn model(counts: &[usize]) -> ListScreenModel {
+pub(super) fn model(counts: &[usize]) -> ListScreenModel {
     let line = |i: usize| DetailLine { name: format!("Part of craft {i}"), value: "3".into(), about: "in the hands".into(), fraction: Some(0.5), ..DetailLine::default() };
     let detail = |i: usize| ListDetail { over: "Craft".into(), notes: vec![format!("Note {i}")], blocks: vec![DetailBlock { title: "Parts".into(), lines: vec![line(i)] }], ..ListDetail::default() };
     let mut next = 0;

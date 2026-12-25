@@ -35,4 +35,7 @@
   // A frame set (`ui.frames`, ui-golden.md "Frame sets"): a folder with pieces under the original's names. One more is a folder and a record, here or in a mod.
   // The highest `prefer` is the default. `strip: true`: the chosen line is the set's `menu_head_block` with its `_middle`, else plain gold.
   define(kind: "ui.frames", id: "original", value: (name: "frames-original", folder: "textures")),
+  // Our own drawings (`ui/frames/draw_frames.py`, which opens no picture).
+  define(kind: "ui.frames", id: "closest", value: (name: "frames-closest", folder: "ui/frames/closest", prefer: 1, strip: true)),
+  define(kind: "ui.frames", id: "grey", value: (name: "frames-grey", folder: "ui/frames/grey", strip: true)),
 ]

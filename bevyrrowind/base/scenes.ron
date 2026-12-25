@@ -1397,7 +1397,7 @@
             level: "night-camp",
             hour: 21.0,
             description: "Open ground at night, the player with a sword; visitors at night switched on (camera: camp; pause menu, Rest or wait; Insert kit panel: Somebody may come, How often)",
-            look_for: "a rest of eight hours is broken off: a line says so, less time has passed, a creature or two stand 7 to 12 m away and attack; switched off, the night passes whole",
+            look_for: "the rest screen says that it is not safe here; a rest of eight hours is broken off: a line says so, less time has passed, a creature or two stand 7 to 12 m away and attack; switched off, the night passes whole",
             flags: ["--set", "rest.visitors.enabled=true"],
             checks: ["IN-NIGHT"],
         ),
@@ -2100,6 +2100,19 @@
             look_for: "each row reads as its own kind of foot, left and right; the people walking leave their own",
             flags: ["--weather", "clear", "--set", "surface.prints.enabled=true", "--set", "surface.prints.memory=8192"],
             checks: ["SW-9"],
+        ),
+        // ---- moss (levels/moss.ron; superfargoth moss.md) ----
+        (
+            name: "level-moss",
+            level: "moss",
+            camera: "both sides",
+            hour: 11.0,
+            kit: "moss",
+            spec: "superfargoth/docs/specs/moss.md",
+            description: "Moss: the same stones, wall and posts on damp ground (left) and dry ground (right). Panel (Insert): moss on / off, cameras, how much, how much on the shady side, bare gaps, size of the patches, roll a stone past",
+            look_for: "moss on the tops and the shady side of what stands on the left, none on the right, none on the crate and the rolling stone",
+            flags: ["--weather", "clear", "--set", "surface.moss.enabled=true"],
+            checks: ["SW-10"],
         ),
         (
             name: "level-weather-lab",

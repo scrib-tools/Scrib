@@ -224,7 +224,7 @@ struct Fight {
 impl Fight {
     fn new(style: CoverDef) -> Self {
         let feet = at(BESIDE);
-        let seen = CoverSeen { feet, foe: at(FOE), hide_seen: None, struck: false, shooting: false, shot: None, no_way: false };
+        let seen = CoverSeen { feet, foe: at(FOE), hide_seen: None, struck: false, shooting: false, shot: None, no_way: false, lost: false };
         let mut f = Self { run: CoverRun::new(ActorKey(1), style, 0), desk: CoverDesk::default(), seen, now: 0 };
         f.run(1);
         f
@@ -353,6 +353,35 @@ fn no_way_or_a_long_one_is_given_up_and_costs_no_move() {
         f.seen.no_way = false;
         assert_eq!(f.lasts(2000), 240, "tries again after `retry_s`");
     }
+}
+
+#[test]
+fn who_loses_its_foe_comes_out_to_look_and_lets_the_place_go_unclosed() {
+    let mut f = Fight::new(style());
+    let place = f.placed();
+    f.seen.lost = true;
+    f.run(60);
+    assert_eq!(f.run.phase(), CoverPhase::Go, "it goes on to its place");
+    f.seen.feet = place.hide;
+    f.step();
+    assert_eq!((f.run.phase(), f.lasts(400), f.run.phase()), (CoverPhase::Hidden, 1, CoverPhase::Out), "it does not wait there");
+    // Sees it again from there: the fight goes on in the same place.
+    f.run(30);
+    f.seen.lost = false;
+    assert_eq!((f.lasts(400), f.run.phase(), f.run.place()), (270, CoverPhase::Hidden, Some(place)));
+    // Still nobody: it leaves, others may have the place, and it seeks none until it sees somebody.
+    f.seen.lost = true;
+    f.step();
+    assert_eq!((f.lasts(400), f.run.place()), (60, None));
+    assert!(f.desk.book.free(ActorKey(9), place.hide, 0.5, f.now));
+    f.run(2000);
+    assert!(matches!(f.run.phase(), CoverPhase::Open(Some(_))) && f.desk.is_idle());
+    f.seen.lost = false;
+    f.step();
+    assert_eq!(f.run.phase(), CoverPhase::Seek);
+    f.seen.lost = true;
+    f.step();
+    assert!(matches!(f.run.phase(), CoverPhase::Open(Some(_))) && f.desk.is_idle(), "nor waits for a search");
 }
 
 #[test]

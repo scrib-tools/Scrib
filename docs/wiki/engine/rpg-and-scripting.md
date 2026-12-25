@@ -109,7 +109,7 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   loadout, the `player` record's outfit while nothing is worn. `player.look.bloody/groomed` read `Missing`.
 - **Cover for fighters that shoot** (`superfargoth/crates/sf_ai/src/cover.rs`, host `superfargoth/crates/sf_ai_bevy/src/cover.rs`): a fighter with a
   `Launcher` and a style (`AiUsesCover`, records `sf.ai.cover`) searches a place on the navmesh, runs there, hides, steps out to shoot, leaves when found
-  out. Off (`ai.cover.enabled`); the game names styles by NPC or class (`mw_walkers_bevy/src/relations.rs` `name_covers`, `records/cover.ron`; a level actor's `cover:` wins). Spec `superfargoth/docs/specs/ranged-cover.md`.
+  out. Off (`ai.cover.enabled`); the game names styles by NPC or class (`mw_walkers_bevy/src/relations.rs` `name_covers`, `records/cover.ron`; a level actor's `cover:` wins). One that loses its foe (`Search`) comes out to look, then lets its place go and searches. Spec `superfargoth/docs/specs/ranged-cover.md`.
 - **View-models** (`sf_rpg_ui`): dialogue window, journal, trade, service list, quick-reply panel (`ReplyPanel`:
   rows, bar, press = `ReplyCommand`, confirm/fade/close; DQ-39b); screens never read `sf_rpg`. Widgets
   live in `sf_ui_screens` (see ui-and-menus); the reply panel (DQ-39d) is `sf_ui_screens::replies` under the HUD
@@ -207,6 +207,9 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
   changed. `GetAngle`, `GetPos` and the starting ones -> `Host::placed`. `MwWorld::script_pose` says what scripts can move
   (`None`, the default: logged once as not implemented). `first_unbound` still names these calls, so an object whose script
   uses them keeps its default use (activators have none).
+- **`Position`, `PositionCell`** (2026-12-25): `Host::place` -> `GameOp::Place` -> `Rpg::place`
+  (`mw_rpg_bevy/src/dialogue/script_places.rs`): the player by the door fade (`StartTravel`), anybody else through
+  `Moved` (`mw_walkers_bevy/src/hidden.rs`): out of the loaded cell, into the overlay at the new place, in there.
 - **`Disable`, `Enable`, `GetDisabled`** (DQ-7, 2026-12-23): `Host::set_enabled` / `disabled` -> `GameRun::set_enabled`
   (`mw_rpg/src/api.rs`: the run reads its own writes, keyed by actor or placement, so an object and its name agree; no op
   when nothing changes; never the player or a carried item) -> `GameOp::SetEnabled` -> `Rpg::apply` sets
