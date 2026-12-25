@@ -19,6 +19,7 @@ use crate::STAMINA_PER_FATIGUE;
 use crate::modern::{AttackStats, DefendStats, ModernRules, NORMAL, NaturalAttacks, PHYSICAL, SILVER, SwingType, WeaponStats, hit_term, least_mult, resist_mult, str_term};
 
 /// `mw.combat.classic.hit_roll.enabled`: the original's roll to hit instead of the chance as a share of the damage.
+// spec: bevyrrowind/docs/specs/combat-classic.md
 pub const HIT_ROLL: Def<bool> = def!(bool "mw.combat.classic.hit_roll.enabled" = false)
     .help("Morrowind's combat rules: a blow that touches can miss by the original's dice roll and then deals its full damage; off: it always lands and is worth its damage times that chance")
     .net(Net::Gameplay);
