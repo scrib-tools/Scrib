@@ -4344,6 +4344,27 @@ mod slide_tests {
         }
     }
 
+    /// No slide (its time at 0, or no row at all): the new page stands in its place at once, with reduced motion too.
+    #[test]
+    fn without_a_slide_the_new_page_is_there_at_once() {
+        for (row, reduce) in [(true, false), (true, true), (false, false), (false, true)] {
+            let (mut ui, root) = dressed(0.0);
+            let mut feel = ui.world_mut().resource_mut::<UiFeel>();
+            feel.style.reduce = reduce;
+            if !row {
+                feel.table = FeelTable::default();
+            }
+            for to in [InventoryLayout::Wear, InventoryLayout::Carry] {
+                ui.tap(GamepadButton::LeftTrigger2);
+                ui.frames(3);
+                assert_eq!(layout(&ui, root), to);
+                let slide = ui.world().get::<ViewSlide>(root).unwrap();
+                assert!(slide.leaving().is_empty(), "the old page went at once");
+                assert!(x_of(&ui, slide.current().unwrap()).abs() < 0.01, "{to:?} is off the screen (a row: {row}, reduced: {reduce})");
+            }
+        }
+    }
+
     const UNEVEN: [u64; 12] = [16, 3, 70, 8, 120, 16, 5, 40, 16, 90, 2, 16];
 
     #[test]
