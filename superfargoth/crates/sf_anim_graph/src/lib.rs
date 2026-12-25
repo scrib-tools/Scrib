@@ -26,6 +26,7 @@ pub mod body;
 mod compile;
 mod compiled;
 mod distance;
+pub mod foot_steps;
 #[cfg(feature = "bake")]
 pub mod expand;
 mod inertial;

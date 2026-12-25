@@ -22,6 +22,7 @@ use crate::ast::{
 use crate::functions::{Function, FunctionTable, Returns};
 use crate::lexer::CmpOp;
 use crate::aifn::{AiCall, AiFn};
+use crate::askfn::{AskCall, AskFn};
 use crate::statfn::{StatCall, StatFn};
 use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 
@@ -314,6 +315,10 @@ pub enum Binding {
     /// An AI package function, sent to [`Host::ai`] (falls to [`Host::unhandled`] only when
     /// the host answers `None`).
     Ai(AiFn),
+    /// A read or a spell-book order, sent to [`Host::ask`] (falls to [`Host::unhandled`] only when the host answers `None`).
+    Ask(AskFn),
+    /// `GetSquareRoot`: the interpreter's own.
+    SquareRoot,
     /// A typed [`Host`] method.
     Builtin(Builtin),
     /// No binding: [`Host::unhandled`], the neutral value.
@@ -328,6 +333,12 @@ impl Binding {
         }
         if let Some(a) = AiFn::from_name(name) {
             return Binding::Ai(a);
+        }
+        if let Some(a) = AskFn::from_name(name) {
+            return Binding::Ask(a);
+        }
+        if name.eq_ignore_ascii_case("GetSquareRoot") {
+            return Binding::SquareRoot;
         }
         Builtin::ALL
             .into_iter()
@@ -465,6 +476,13 @@ pub trait Host {
     /// value (ignored for void functions). `None`: this host doesn't run stats, and the call
     /// goes to [`Host::unhandled`] like any other function. Default: `None`.
     fn stat(&mut self, target: &Target, call: &StatCall) -> Option<f64> {
+        let _ = (target, call);
+        None
+    }
+
+    /// A read or a spell-book order ([`AskCall`]); `target` counts where [`AskFn::on_target`] says so. `None`: this host does
+    /// not know, and the call goes to [`Host::unhandled`]. Default: `None`.
+    fn ask(&mut self, target: &Target, call: &AskCall) -> Option<f64> {
         let _ = (target, call);
         None
     }
@@ -674,6 +692,10 @@ pub struct Interpreter<'t> {
     stat_fns: Vec<Option<StatFn>>,
     /// The table's AI package functions, by function id.
     ai_fns: Vec<Option<AiFn>>,
+    /// The table's [`AskFn`]s, by function id.
+    ask_fns: Vec<Option<AskFn>>,
+    /// `GetSquareRoot`, by function id.
+    square_root: Option<crate::functions::FnId>,
     pub step_limit: u32,
 }
 
@@ -696,6 +718,7 @@ impl<'t> Interpreter<'t> {
         let mut builtins = Vec::with_capacity(table.functions.len());
         let mut stat_fns = Vec::with_capacity(table.functions.len());
         let mut ai_fns = Vec::with_capacity(table.functions.len());
+        let mut ask_fns = Vec::with_capacity(table.functions.len());
         for f in &table.functions {
             let binding = Binding::of(&f.name);
             builtins.push(match binding {
@@ -710,12 +733,18 @@ impl<'t> Interpreter<'t> {
                 Binding::Ai(a) => Some(a),
                 _ => None,
             });
+            ask_fns.push(match binding {
+                Binding::Ask(a) => Some(a),
+                _ => None,
+            });
         }
         Self {
             table,
             builtins,
             stat_fns,
             ai_fns,
+            ask_fns,
+            square_root: table.get("GetSquareRoot"),
             step_limit: STEP_LIMIT.default_value(),
         }
     }
@@ -904,6 +933,15 @@ impl Run<'_, '_> {
         }
         if let Some(function) = self.interp.ai_fns[usize::from(call.function.0)] {
             return self.ai_call(function, call);
+        }
+        if let Some(function) = self.interp.ask_fns[usize::from(call.function.0)] {
+            let value = self.num(call, 0);
+            let value = self.host.ask(&call.target, &AskCall::new(function, &call.args, value));
+            return self.answer(value, call);
+        }
+        if self.interp.square_root == Some(call.function) {
+            // A negative number has none (`OpenMW` ends the script there).
+            return self.num(call, 0).max(0.0).sqrt();
         }
         let Some(builtin) = self.interp.builtins[usize::from(call.function.0)] else {
             for a in &call.args {
