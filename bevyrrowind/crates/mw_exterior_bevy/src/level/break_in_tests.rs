@@ -39,6 +39,7 @@ fn the_scene_shows_the_steps_and_its_panel_binds() {
     let scene = &scenes[scenes.find("name: \"level-break-in\"").expect("the scene")..];
     let scene = &scene[..scene.find("\n        ),").expect("its end")];
     assert!(scene.contains("level: \"break-in\"") && scene.contains("\"crime.report.walk=true\"") && scene.contains("\"LW-10\""));
+    assert!(scene.contains("\"audio.event.enabled=true\"") && scene.contains("\"AU-11\""));
     let kit: Kit = kit::find(LEVEL).expect("the kit parses").expect("the level has a kit");
     let catalog = mw_devtools_bevy::perf::tunables::catalog_store().expect("the catalog");
     kit.check_bindings(|t| catalog.id(t).is_some(), |_| false).expect("every row is a tunable of the catalog");
