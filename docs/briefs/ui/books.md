@@ -20,9 +20,11 @@ The searches named no opened source for books or journals of other games: cdproj
 
 Second try, 25th 05:15: gamerguides.com and en.uesp.net are closed to this session as well.
 
-## State (25th, 08:00 Bangkok): in `claude/ui`, no row of this part is open
+## State (25th, 08:35 Bangkok): in `claude/ui` at f69a13dce, no row of this part is open
+- That hash: `sf_ui_bevy`, `sf_ui_css`, `sf_ui_screens` in full and their clippy, green. Not run: CI, the game itself.
 - Green on the merge of that hour: books, journal, line of keys, scroll mark, first-person scene, clip test. Not run: CI, the whole suites, the game itself.
-- The next run of this lane: `claude/after-particles` (its handoff there), from 16:00 only its way home (`AFTER-V1.md` 3).
+- The next run of this lane: `claude/after-particles`. First merge `origin/main` (batch 18): one conflict, `mw_assets/src/lib.rs`, keep both `mod` lines (trial
+  merge 25th 08:00). Against `claude/ui` seven files: `sf_fx/src/settings.rs`, `sf_fx_bevy/src/{lib,app_tests}.rs`, that one, three docs. From 16:00 only the way home (`AFTER-V1.md` 3).
 - The owner's point "the books' side panel goes": done, in `claude/ui`.
 - The demo table has `book`, `note`, `note long`, `journal quests`, `journal topics`: pictures and clip test show them. The clip test no longer counts the unseen start of
   the next page that the reader draws below a page (`ReaderTail`).
