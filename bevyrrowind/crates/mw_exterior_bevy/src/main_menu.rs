@@ -1230,9 +1230,14 @@ pub(crate) mod tests {
         let mut parts = app.world_mut().query::<(&Name, &BackgroundGradient)>();
         let mut gradient = |name: &str| parts.iter(app.world()).find(|(n, _)| n.as_str() == name).map_or_else(|| panic!("{name}: no gradient"), |(_, g)| g.0.clone());
         let [Gradient::Linear(scrim)] = &gradient("sf-main-menu-scrim")[..] else { panic!("the scrim is one linear gradient") };
-        assert_eq!(scrim.stops.iter().map(|s| s.point).collect::<Vec<_>>(), [Val::Vh(0.0), Val::Vh(69.0), Val::Vh(110.0)]);
-        let alpha: Vec<f32> = scrim.stops.iter().map(|s| s.color.alpha()).collect();
-        assert!((alpha[0] - 0.84).abs() < 0.01 && (alpha[1] - 0.84).abs() < 0.01 && alpha[2].abs() < 0.01, "{alpha:?}");
+        let at = |s: &bevy::ui::ColorStop| if let Val::Vh(vh) = s.point { vh } else { panic!("in vh, as the column: {:?}", s.point) };
+        let stops: Vec<(f32, f32)> = scrim.stops.iter().map(|s| (at(s), s.color.alpha())).collect();
+        assert!(stops[..2].iter().zip([0.0, 69.0]).all(|(s, vh)| s.0 == vh && (s.1 - 0.84).abs() < 0.01), "whole under the column: {stops:?}");
+        assert!(stops.last().is_some_and(|s| s.1.abs() < 0.01), "{stops:?}");
+        // It leaves the column slowly, is steepest on its way and ends slowly: a straight fade shows an edge at its start.
+        let slopes: Vec<f32> = stops[1..].windows(2).map(|s| (s[0].1 - s[1].1) / (s[1].0 - s[0].0)).collect();
+        let steepest = slopes.iter().copied().fold(0.0, f32::max);
+        assert!(slopes.iter().all(|s| *s > 0.0) && slopes[0] < steepest && slopes[slopes.len() - 1] < steepest, "{slopes:?}");
         let issues = &app.world().resource::<sf_ui_css::UiCssReport>().issues;
         assert!(issues.is_empty(), "{issues:?}");
     }
