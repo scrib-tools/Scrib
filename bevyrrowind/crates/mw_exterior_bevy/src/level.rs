@@ -49,6 +49,8 @@ pub mod ai_lab_data;
 pub mod burning;
 pub mod cloud_lab;
 pub mod weather_lab;
+mod cover;
+mod prints;
 pub mod body_parts;
 pub mod day;
 pub mod cloth;
