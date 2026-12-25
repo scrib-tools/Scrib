@@ -1,6 +1,6 @@
 # After version 1: visitors at night (row `night-camp`, lane screens; branch `claude/after-night-camp`)
 
-**For the owner:** scene `level-night-camp`, switch "Somebody may come" (`rest.visitors.enabled`; off in the game). Pause menu, Rest / Wait, rest eight
+**For the owner:** scene `level-night-camp`, switch "Somebody may come" (`rest.visitors.enabled`; off in the game). Pause menu, Rest or wait, rest eight
 hours: something wakes you before morning, stands 7 to 12 m away and attacks. Look for: do you see it in time, is it clear why you woke?
 
 State 2026-12-25: **visitors are built.** Named tests (`sf_rpg` visitors, `sf_player_bevy` stand, `mw_rpg_bevy` visitors_tests, rest_tests) and clippy of the touched crates green; CI never ran on it.

@@ -9,7 +9,7 @@
 
 use bevy_app::{App, FixedUpdate};
 use bevy_ecs::prelude::*;
-use sf_action_bevy::{ActionBody, ActionSystems, NoClip, OtherBodies, OtherBody, PhysicsHeld};
+use sf_action_bevy::{ActionBody, ActionSystems, ListOthers, NoClip, OtherBodies, OtherBody, PhysicsHeld};
 use sf_controller_bevy::{BlockingBodies, BlockingBody, ControllerSystems, Held, Mover};
 use sf_controller::EDGE_SLIDE;
 use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, def};
@@ -40,7 +40,7 @@ fn on(tunables: Option<&Tunables>, def: &Def<bool>) -> bool {
 pub(crate) fn add(app: &mut App) {
     app.register_tunables(TUNABLES).init_resource::<OtherBodies>()
         .init_resource::<BlockingBodies>()
-        .add_systems(FixedUpdate, (list_movers, tune_edge_slide).before(ActionSystems::Move))
+        .add_systems(FixedUpdate, (list_movers.in_set(ListOthers), tune_edge_slide).before(ActionSystems::Move))
         .add_systems(FixedUpdate, list_action_bodies.after(ActionSystems::Move).before(ControllerSystems::Step));
 }
 

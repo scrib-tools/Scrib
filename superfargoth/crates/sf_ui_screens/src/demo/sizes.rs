@@ -1192,7 +1192,7 @@ fn creation(w: &mut World, long: bool, tab: usize) -> Entity {
         figure: true,
         tabs,
         note: name(long, 1, "Still to choose: All"),
-        next_label: pick(long, "Go on", LONG_BUTTON),
+        next_label: pick(long, "Continue", LONG_BUTTON),
         confirm_label: pick(long, "Begin", LONG_BUTTON),
         ready: true,
     };
@@ -1251,7 +1251,7 @@ fn creation_window_question(w: &mut World, long: bool) -> Entity {
 
 /// What the answers come to: a text alone.
 fn creation_window_result(w: &mut World, long: bool) -> Entity {
-    let result = format!("{}\n\n{}", pick(long, "Your answers come to:", &description()), name(long, 0, "Miller"));
+    let result = format!("{}\n\n{}", pick(long, "Your answers suggest:", &description()), name(long, 0, "Miller"));
     creation_window(w, long, Vec::new(), result)
 }
 

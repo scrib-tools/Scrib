@@ -16,7 +16,7 @@ pub struct Ruler {
 
 /// A point, found in the model.
 #[derive(Clone, Debug)]
-enum Spot {
+pub(crate) enum Spot {
     Joint(usize),
     Skin(Vec<(usize, f32)>),
     Between(usize, usize, f32),
@@ -179,7 +179,7 @@ fn joint(model: &HumanModel, name: &str) -> Result<usize, String> {
         .ok_or_else(|| format!("the model has no joint {name:?}"))
 }
 
-fn spot(model: &HumanModel, points: &BTreeMap<String, Point>, name: &str) -> Result<Spot, String> {
+pub(crate) fn spot(model: &HumanModel, points: &BTreeMap<String, Point>, name: &str) -> Result<Spot, String> {
     match points.get(name) {
         None => joint(model, name)
             .map(Spot::Joint)
@@ -204,7 +204,7 @@ fn spot(model: &HumanModel, points: &BTreeMap<String, Point>, name: &str) -> Res
 }
 
 impl Spot {
-    fn at(&self, vertices: &[[f32; 3]], joints: &[[f32; 3]]) -> Vec3 {
+    pub(crate) fn at(&self, vertices: &[[f32; 3]], joints: &[[f32; 3]]) -> Vec3 {
         let joint = |i: usize| Vec3::from_array(joints[i]);
         match self {
             Self::Joint(i) => joint(*i),
