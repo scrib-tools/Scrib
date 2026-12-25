@@ -13,9 +13,7 @@
 //! - Music ([`music`]): the moods of the `sf.audio.music` records, by whether somebody fights the player and whether the
 //!   player is dead.
 //! - Scripts ([`script_sound`]): the voice lines and tracks a script plays (`Say`, `StreamMusic`).
-//! - Footsteps: animated movers near the listener step on their clips' `SoundGen` text keys (the
-//!   graph's `footstep` events); movers without an animator fall back to a `StrideTimer`. The
-//!   sound follows the vanilla boots weight rule (`Footwear`).
+//! - Steps ([`steps`]): by the clips' keys, the ground and the footwear, out of the `sf.audio.step` records; landings and strokes.
 //! - A shooter's clips ([`clip_sounds`]): the `Sound: <id>` keys of its moves, the pull and the release of a shot.
 //! - Interior beds: vanilla interiors get their ambience from sound activators (positional, the
 //!   emitters above); the `AmbienceLayers` "cell" bed table for the modern preset is a follow-up.
@@ -34,7 +32,9 @@ mod cue_records;
 mod impacts;
 mod music;
 mod script_sound;
+mod steps;
 
+pub use steps::Footsteps;
 pub use script_sound::end_script_sounds;
 
 use std::collections::HashMap;
@@ -44,42 +44,24 @@ use bevy_app::{App, PostStartup, Update};
 use bevy_asset::{AssetServer, UntypedHandle};
 use bevy_audio::SpatialListener;
 use bevy_ecs::prelude::*;
-use bevy_log::{debug, info};
+use bevy_log::info;
 use bevy_math::Vec3;
 use bevy_time::{Real, Time};
 use bevy_transform::components::GlobalTransform;
+#[cfg(feature = "dev")]
 use mw_audio::Footwear;
 use mw_interaction::{DefaultAction, runs_default};
-use sf_audio::{FootstepMap, Foot, StrideTimer};
 use sf_audio_bevy::{AudioBank, AudioCues, LoopEmitter, PlaySound, SfAudioPlugin, SoundAt, SpatialVoice, Voice};
-use sf_action_bevy::ActionBody;
 use sf_anim_bevy::AnimEvent;
-use sf_character_bevy::ViewArms;
-use sf_controller_bevy::Mover;
 use sf_records::{RecordDb, RecordId};
 use sf_vfs::Vfs;
 use sf_world::{DoorLink, IndexedPlacement, Level, PlacementClass, PlacementId};
 use sf_world_bevy::{ActivateCx, DoorLinks, LoadedModel, PlacementSpawner, PlacementSpawners, SpawnCx};
 
-/// Footsteps of other movers play within this distance of the listener.
-const STEP_RANGE_M: f32 = 15.0;
-/// Per-frame travel above this is a teleport or an origin shift, not a step.
-const STEP_JUMP_M: f32 = 3.0;
-
 /// What the glue systems need from `mw_audio`.
 #[derive(Resource)]
 struct MwAudio {
     doors: HashMap<RecordId, mw_audio::DoorSounds>,
-    footsteps: FootstepMap,
-}
-
-/// A walking body's footsteps: a mover's or an action body's (the player, fighters). The distance ones are a mover's
-/// without an animator.
-#[derive(Component, Default)]
-pub struct Footsteps {
-    timer: StrideTimer,
-    last: Option<Vec3>,
-    pub footwear: Footwear,
 }
 
 /// Adds the audio plugin with the content's sounds and music. `db` is the loaded content
@@ -100,7 +82,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, vfs: &Arc<Vfs>) {
         // What a shot sounds like: `sf.audio.flight`, sent along by whoever launches it (`mw_rpg_bevy::shot`).
         .add_plugins(sf_audio_bevy::flight::FlightAudioPlugin)
         .insert_resource(AudioCues(sounds.cues))
-        .insert_resource(MwAudio { doors: sounds.doors, footsteps: sounds.footsteps })
+        .insert_resource(MwAudio { doors: sounds.doors })
         .add_message::<sf_interaction_bevy::UseApproved>()
         .add_message::<sf_interaction_bevy::DoorChanged>()
         .add_systems(PostStartup, move |spawners: Option<ResMut<PlacementSpawners>>| hook_emitters(spawners, &emitters))
@@ -110,10 +92,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, vfs: &Arc<Vfs>) {
                 attach_listener,
                 door_sounds.after(sf_interaction_bevy::ActivationSystems::Default),
                 swing_door_sounds.after(sf_interaction_bevy::DoorSystems::Default),
-                add_footsteps,
-                anim_footsteps,
                 clip_sounds::anim_sounds.run_if(on_message::<AnimEvent>),
-                footsteps,
                 emitter_census,
             )
                 .before(sf_audio_bevy::AudioSystems),
@@ -121,6 +100,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, vfs: &Arc<Vfs>) {
     if let Some(db) = &db {
         cue_records::add(app, db);
         impacts::add(app, db);
+        steps::add(app, db);
         music::add(app, db, vfs);
         script_sound::add(app, db, vfs);
     }
@@ -130,7 +110,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, vfs: &Arc<Vfs>) {
             .add_plugins(voices::VoicePlugin { db })
             .add_systems(
                 Update,
-                boots_footwear.after(add_footsteps).before(anim_footsteps).before(footsteps).before(sf_audio_bevy::AudioSystems),
+                boots_footwear.after(steps::add_footsteps).before(steps::StepSystems),
             );
     }
 }
@@ -177,93 +157,6 @@ fn door_sounds(
 fn is_load_door(links: &DoorLinks, door: sf_script::Handle) -> bool {
     let id = PlacementId(door.0);
     links.0.iter().flat_map(DoorLink::exits).any(|(from, _)| from.door == Some(id))
-}
-
-/// Kept through a fight: a walker that turns fighter and back swaps its [`Mover`] for an [`ActionBody`] and stays shod.
-#[allow(clippy::type_complexity)] // system parameters
-fn add_footsteps(mut commands: Commands, bodies: Query<Entity, Or<(Added<Mover>, Added<ActionBody>)>>) {
-    for e in &bodies {
-        commands.entity(e).insert_if_new(Footsteps::default());
-    }
-}
-
-/// The body whose steps `animator`'s events are: itself or its nearest parent with [`Footsteps`]. A first-person view's
-/// own arms ([`ViewArms`]) beside the body are nobody's: their clips step along with the body's.
-fn stepper<S>(animator: Entity, parents: &Query<&ChildOf>, arms: &Query<(), With<ViewArms>>, steps: impl Fn(Entity) -> Option<S>) -> Option<S> {
-    let mut at = animator;
-    loop {
-        if arms.contains(at) {
-            return None;
-        }
-        if let Some(s) = steps(at) {
-            return Some(s);
-        }
-        at = parents.get(at).ok()?.parent();
-    }
-}
-
-/// Animated bodies step on their clips' `SoundGen: Left/Right` text keys
-/// (`mw_anim::events::FOOTSTEP`, payload the foot), as the graph's leading clip
-/// fires them at its playback rate: the sound lands on the plant (AN-3). Only
-/// a dominant clip's keys count (weight ≥ 0.5), so a crossfade doesn't step twice.
-#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
-fn anim_footsteps(
-    audio: Res<MwAudio>,
-    mut events: MessageReader<AnimEvent>,
-    listener: Query<&GlobalTransform, With<SpatialListener>>,
-    bodies: Query<(Entity, Option<&Mover>, Option<&ActionBody>, &GlobalTransform, &Footsteps)>,
-    (parents, arms): (Query<&ChildOf>, Query<(), With<ViewArms>>),
-    mut play: MessageWriter<PlaySound>,
-) {
-    let ear = listener.iter().next().map(GlobalTransform::translation);
-    for e in events.read() {
-        if &*e.name != mw_anim::events::FOOTSTEP || e.weight < 0.5 {
-            continue;
-        }
-        let (Some(ear), Some(foot)) = (ear, e.payload.as_deref()) else { continue };
-        let Some((entity, mover, action, global, steps)) = stepper(e.entity, &parents, &arms, |b| bodies.get(b).ok()) else { continue };
-        let grounded = mover.map(|m| &m.loco).or(action.map(|a| &a.loco)).is_some_and(|l| l.grounded.is_some());
-        if !grounded || global.translation().distance(ear) > STEP_RANGE_M {
-            continue;
-        }
-        if let Some(cue) = audio.footsteps.resolve(foot, Some(steps.footwear.surface())) {
-            debug!("audio: {entity} steps {foot} ({:?})", steps.footwear);
-            play.write(PlaySound { cue: cue.clone(), at: SoundAt::Entity(entity) });
-        }
-    }
-}
-
-/// Movers without an animator: one step per stride of grounded travel
-/// (`mw_audio::stride_m` from the speed).
-fn footsteps(
-    time: Res<Time>,
-    audio: Res<MwAudio>,
-    listener: Query<&GlobalTransform, With<SpatialListener>>,
-    mut movers: Query<(Entity, &Mover, &GlobalTransform, &mut Footsteps)>,
-    mut play: MessageWriter<PlaySound>,
-) {
-    let dt = time.delta_secs();
-    let Some(ear) = listener.iter().next().map(GlobalTransform::translation) else { return };
-    for (e, mover, global, mut steps) in &mut movers {
-        if mover.animator.is_some() {
-            continue;
-        }
-        let pos = global.translation();
-        let Some(last) = steps.last.replace(pos) else { continue };
-        let travel = (pos - last).with_y(0.0).length();
-        if mover.loco.grounded.is_none() || travel < 1e-4 || travel > STEP_JUMP_M || dt <= 0.0 {
-            steps.timer.reset();
-            continue;
-        }
-        let Some(foot) = steps.timer.advance(travel, mw_audio::stride_m(travel / dt)) else { continue };
-        if pos.distance(ear) > STEP_RANGE_M {
-            continue;
-        }
-        let event = if foot == Foot::Left { "left" } else { "right" };
-        if let Some(cue) = audio.footsteps.resolve(event, Some(steps.footwear.surface())) {
-            play.write(PlaySound { cue: cue.clone(), at: SoundAt::Entity(e) });
-        }
-    }
 }
 
 /// Logs the loaded loop emitters and how many are inside their audible range (on change, at

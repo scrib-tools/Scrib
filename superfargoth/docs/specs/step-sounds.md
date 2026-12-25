@@ -1,6 +1,6 @@
 # Step sounds: feet by ground and footwear, landings, swimming strokes
 
-Status 2026-12-25 (lane `sound`): researched and designed; code follows on `claude/after-step-sounds`. Part of [audio.md](audio.md)
+Status 2026-12-25 (lane `sound`): slice 1 built, off, not heard by anybody yet. Part of [audio.md](audio.md)
 "Footsteps". Switch `audio.step.enabled`, off in the game until the owner heard it; scene `level-step-sounds`.
 
 ## Goal

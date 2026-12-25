@@ -65,6 +65,8 @@ sf_rpg = { workspace = true, optional = true }
 sf_save_bevy.workspace = true
 sf_script.workspace = true
 sf_script_bevy.workspace = true
+# Whose feet are in the water.
+sf_swim_bevy.workspace = true
 sf_tunables_bevy.workspace = true
 sf_vfs.workspace = true
 sf_world.workspace = true

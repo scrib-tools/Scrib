@@ -5160,6 +5160,7 @@ dependencies = [
  "sf_save_bevy",
  "sf_script",
  "sf_script_bevy",
+ "sf_swim_bevy",
  "sf_tunables_bevy",
  "sf_vfs",
  "sf_world",
