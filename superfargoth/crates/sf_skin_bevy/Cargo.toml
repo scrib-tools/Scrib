@@ -33,10 +33,12 @@ thiserror.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]
-bevy = { workspace = true, features = ["3d"] }
+bevy = { workspace = true, features = ["3d", "png", "tonemapping_luts"] }
 # Shader checks without a graphics card (as sf_groundcover_bevy's).
 naga = { workspace = true, features = ["wgsl-in"] }
 wesl = { workspace = true, features = ["naga-ext"] }
+# `render_tests.rs`: which adapter there is.
+wgpu = { workspace = true, features = ["std", "wgsl", "dx12", "vulkan", "metal"] }
 
 [lints]
 workspace = true

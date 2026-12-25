@@ -89,6 +89,8 @@ pub enum IssueKind {
     EntryPointOutsideNamespace { path: String },
     MissingStyle { path: String },
     InvalidPath { path: String, message: String },
+    /// Files this game does nothing with: `what` they are for, in words for the player.
+    NotUsed { what: String, files: usize },
     // Records
     /// No loader handles this record file extension.
     UnknownRecordFormat { path: String },
@@ -123,6 +125,7 @@ impl IssueKind {
             | Self::DuplicateInProfile
             | Self::UnreadableAsset { .. }
             | Self::EmptyAssetRoot { .. }
+            | Self::NotUsed { .. }
             | Self::EmptyRecordFolder { .. }
             | Self::SkippedLine { .. }
             | Self::RecordWarning { .. }
@@ -159,6 +162,7 @@ impl IssueKind {
             | Self::MissingEntryPoint { .. }
             | Self::EntryPointOutsideNamespace { .. }
             | Self::MissingStyle { .. }
+            | Self::NotUsed { .. }
             | Self::InvalidPath { .. } => Area::Files,
             Self::UnknownRecordFormat { .. }
             | Self::RecordFile { .. }
@@ -219,6 +223,7 @@ impl fmt::Display for IssueKind {
                 write!(f, "script entry point {path} must be under scripts/<mod id>/")
             }
             Self::MissingStyle { path } => write!(f, "stylesheet {path} not found in the mod's assets"),
+            Self::NotUsed { what, files } => write!(f, "{what} ({files} {})", if *files == 1 { "file" } else { "files" }),
             Self::InvalidPath { path, message } => write!(f, "invalid path {path:?}: {message}"),
             Self::UnknownRecordFormat { path } => write!(f, "no loader for record file {path}"),
             Self::RecordFile { path, line, column, message } => {

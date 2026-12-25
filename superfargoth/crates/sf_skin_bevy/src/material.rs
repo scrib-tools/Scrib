@@ -121,7 +121,7 @@ pub fn material(base: &StandardMaterial, look: &BodyLook, table: Option<Handle<I
             let [ir, ig, ib] = e.iris;
             let [wr, wg, wb] = e.white;
             let uniform = BodyUniform {
-                a: Vec4::new(e.middle.0, e.middle.1, e.radius_mm * mm, e.depth_mm * mm),
+                a: Vec4::new(e.middle.0, e.middle.1, e.radius, e.depth),
                 b: Vec4::new(1.0 / EYE_WATER, e.pupil, e.ring, e.bowl),
                 c: Vec4::new(ir, ig, ib, e.fibres),
                 d: Vec4::new(wr, wg, wb, 0.0),

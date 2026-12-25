@@ -309,7 +309,7 @@ fn a_mod_shows_its_marks_and_what_is_wrong_with_it() {
     let mut mods = mods(3);
     mods.rows[0] = StartMod { new: true, needs: vec!["Rope".into(), "Tar".into()], refuses: vec!["Old net".into()], errors: vec!["net.toml cannot be read".into()], ..mods.rows[0].clone() };
     mods.rows[1] = StartMod { missing: true, on: false, needs: vec!["Rope".into()], ..mods.rows[1].clone() };
-    mods.rows[2] = StartMod { about: "A finer net.".into(), loses_to: vec!["Net 1".into()], ..mods.rows[2].clone() };
+    mods.rows[2] = StartMod { about: "A finer net.".into(), loses_to: vec!["Net 1".into()], unused: vec!["Not used: songs (2 files)".into()], ..mods.rows[2].clone() };
     let (mut ui, root) = open(StartPageModel { mods, ..harbour(true, Vec::new()) });
     click(&mut ui, root, &StartAct::Mods);
     focused(&ui, root, &StartAct::AddMods);
@@ -318,10 +318,10 @@ fn a_mod_shows_its_marks_and_what_is_wrong_with_it() {
     assert_eq!(row(&mut ui, root, "net1"), ["Net 1", "Not in the folder", "Off", "Up", "Down", "Details"], "off, so what it lacks harms nothing");
     let about = StartAct::About("net2".into());
     click(&mut ui, root, &about);
-    let details = ["Net 2", "On", "Up", "Down", "Details", "Version 1.0", "A finer net.", "Files: 7", "Some files replaced by: Net 1"];
+    let details = ["Net 2", "On", "Up", "Down", "Details", "Not used: songs (2 files)", "Version 1.0", "A finer net.", "Files: 7", "Some files replaced by: Net 1"];
     assert_eq!(row(&mut ui, root, "net2"), details);
     enter(&mut ui);
-    assert_eq!(row(&mut ui, root, "net2").len(), 5, "closed again");
+    assert_eq!(row(&mut ui, root, "net2").len(), 6, "closed again");
     let all = said(&mut ui, root);
     assert!(all.starts_with("Mods\nIf two mods have the same file, the one lower in the list wins.\nAdd mods\nOpen mods folder\nNet 0"), "{all}");
     assert!(all.ends_with("Reload\nUndo changes\nSave\nSave and play"), "{all}");
