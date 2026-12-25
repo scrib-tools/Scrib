@@ -1,0 +1,45 @@
+// How an old head becomes a person of the ready-made human (`superfargoth/docs/specs/human-faces.md`, code `sf_human::faces`).
+//
+// The last record of the kind counts; a mod patches it. One more colour needs a line in `colours`. Lengths in metres, on the new head.
+[
+  define(kind: "sf.human.face_fit", id: "face", value: (
+    // What may change: the model's own face numbers, each a standard normal number among people.
+    numbers: ["face_*"],
+    // The skin that is laid on the old head: vertices that are in all of these groups.
+    skin: ["head", "skin"],
+    // At most so many of its vertices are looked at. Guess: 100 numbers are pinned by far fewer.
+    samples: 2000,
+    // How far a named point may be off when its file does not say. Guess.
+    point_sigma: 0.003,
+    // How far a flat old polygon lies from the face it stands for. Guess; a chord of 25 mm on a head of 80 mm radius is 1 mm off.
+    surface_sigma: 0.002,
+    // The share of that weight that also holds a pair sideways. Guess.
+    slide: 0.02,
+    // Two places belong together when their normals agree by this much (cosine). Guess.
+    agree: 0.4,
+    // From stiff to free: how much stronger than real people's spread the prior is, how near a pair must be, how often. Guess, after the steps of the
+    // Basel pipeline (spec, "Industry comparison").
+    steps: [
+      (prior: 100.0, reach: 0.06, times: 6),
+      (prior: 10.0, reach: 0.04, times: 6),
+      (prior: 1.0, reach: 0.025, times: 8),
+      (prior: 1.0, reach: 0.015, times: 10),
+    ],
+    // Without points: sizes to try, times the one that makes both heads equally wide. Guess: old heads differ by ears and by neck.
+    sizes: [0.85, 0.92, 1.0, 1.08, 1.17],
+    // No number of a face goes past this, however much it is exaggerated: 3 holds nearly everybody.
+    farthest: 3.0,
+    // One corner in twenty farther off than this: not a head this model can make. Guess.
+    fits: 0.012,
+    // Each `at` is the middle of its points; `share` = which part of the texels counts, from the darkest (0) to the lightest (1). Guess.
+    colours: {
+      "skin": (at: [["cheek.left", "nostril.left"], ["cheek.right", "nostril.right"], ["nose.root"]], radius: 0.010, share: (0.4, 0.8)),
+      "brow": (at: [["brow.left"], ["brow.right"]], radius: 0.008, share: (0.0, 0.25)),
+      "lips": (at: [["lip.above"], ["lip.below"]], radius: 0.006, share: (0.3, 0.7)),
+      "iris": (at: [["eye.left.inner", "eye.left.outer"], ["eye.right.inner", "eye.right.outer"]], radius: 0.005, share: (0.15, 0.5)),
+    },
+    // Pictures for a detector or for clicking by hand: name, how far the head is turned to its left (degrees), pixels each way.
+    views: [(name: "front", turn: 0.0), (name: "left", turn: 35.0), (name: "right", turn: -35.0)],
+    pixels: 512,
+  )),
+]

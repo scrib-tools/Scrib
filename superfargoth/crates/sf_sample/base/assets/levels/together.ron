@@ -1,0 +1,29 @@
+// spec: superfargoth/docs/specs/net.md
+// A yard for two to four people to walk and jump in together: `cargo run -p sf_sample --features net -- --host`, and on the
+// other computer, or beside it, `... -- --join 127.0.0.1 --name Ben`. Only the people are shared so far, so nothing else moves here.
+// A wall all round: who fell off the edge would die on one side only.
+(
+    name: "together",
+    description: "A walled yard with stairs, a ramp and boxes to jump on, for several people at once",
+    hour: Some(10.0),
+    cameras: [(name: "overview", eye: (13.0, 9.0, 14.0), target: (0.0, 1.0, 0.0))],
+    // `start` is the host's; who joins gets the next free one, and comes back to where they left.
+    spawns: [
+        (name: "start", at: (-1.5, 0.2, 8.0), yaw: 0.0),
+        (name: "start-2", at: (1.5, 0.2, 8.0), yaw: 0.0),
+        (name: "start-3", at: (-4.5, 0.2, 8.0), yaw: 0.0),
+        (name: "start-4", at: (4.5, 0.2, 8.0), yaw: 0.0),
+    ],
+    objects: [
+        (name: "ground", shape: Ground(size: (40.0, 40.0)), at: (0.0, 0.0, 0.0), material: Floor),
+        (name: "wall-north", shape: Box(size: (30.0, 3.0, 0.5)), at: (0.0, 0.0, -15.0), material: Grey),
+        (name: "wall-south", shape: Box(size: (30.0, 3.0, 0.5)), at: (0.0, 0.0, 15.0), material: Grey),
+        (name: "wall-west", shape: Box(size: (0.5, 3.0, 30.0)), at: (-15.0, 0.0, 0.0), material: Grey),
+        (name: "wall-east", shape: Box(size: (0.5, 3.0, 30.0)), at: (15.0, 0.0, 0.0), material: Grey),
+        (name: "stairs", shape: Stairs(width: 3.0, steps: 10, rise: 0.15, run: 0.3), at: (8.0, 0.0, -6.0), material: Blue),
+        (name: "ramp", shape: Ramp(width: 3.0, rise: 1.5, angle: 20.0), at: (-8.0, 0.0, -6.0), material: Yellow),
+        (name: "low-box", shape: Box(size: (2.0, 0.6, 2.0)), at: (-3.0, 0.0, -1.0), material: Orange),
+        (name: "middle-box", shape: Box(size: (2.0, 1.0, 2.0)), at: (0.0, 0.0, -3.0), material: Orange),
+        (name: "high-box", shape: Box(size: (2.0, 1.5, 2.0)), at: (3.0, 0.0, -5.0), material: Dark),
+    ],
+)

@@ -237,7 +237,16 @@ pub struct SchedulerConfig {
     /// when an anchor moved [`STREAM_SELECT_MOVE_M`] or turned [`STREAM_SELECT_TURN_DEG`], or the cell
     /// state changed (see [`Scheduler::update`]). Off by default until the owner's A/B.
     pub select_gate: GateQuanta,
+    /// A burst ends when every cell is resident up to this level: `Near`, or `Far` ([`STREAM_BURST_FAR`]).
+    pub burst_to: Level,
 }
+
+/// `stream.burst.far`: [`SchedulerConfig::burst_to`]. Off, what is large and far comes in after the burst, a millisecond of work a
+/// frame: right where a far field stands there already, a long wait where every far tree is a placement.
+pub const STREAM_BURST_FAR: Def<bool> = def!(bool "stream.burst.far" = false)
+    .help("A load goes on at full speed until the large things far away are in too; off: only until everything near is in, the rest comes in bit by bit")
+    .source(Source::Guess)
+    .group(Group::ViewDistance);
 
 /// `stream.select.move_m`: [`SchedulerConfig::select_gate`] location quantum. UE5 World Partition
 /// quantises streaming sources to 400 cm before deciding whether to update streaming.
@@ -268,6 +277,38 @@ pub const STREAM_SCENE_LOAD_MS: Def<f32> = def!(float "stream.scene.load_ms" = 5
     .unit(Unit::Millis)
     .help("Main-thread time per frame for static-scene cell loads (at least one cell a frame; 50 = no limit in practice)")
     .source(Source::Measured("2026-11-22 night walk A/B: 1 ms inconclusive vs off, kept off (docs/ledger/streaming.md)"))
+    .group(Group::ViewDistance);
+
+/// `stream.arrivals.paced`: finished texture and model loads reach the renderer under a byte budget a frame
+/// (`sf_arrivals_bevy::ArrivalGate`) instead of all in the frame they finish. Never behind a loading screen or fade.
+pub const STREAM_ARRIVALS_PACED: Def<bool> = def!(bool "stream.arrivals.paced" = false)
+    .help("Loaded textures and models arrive under a byte budget per frame; off: all that finished arrive at once")
+    .source(Source::Guess)
+    .group(Group::ViewDistance);
+
+/// `stream.arrivals.mib_per_frame`: the budget of [`STREAM_ARRIVALS_PACED`]. Soft, like Bevy's
+/// `RenderAssetBytesPerFrame`: one asset larger than it still arrives, alone.
+pub const STREAM_ARRIVALS_MIB: Def<u32> = def!(count "stream.arrivals.mib_per_frame" = 8)
+    .range(1, 256)
+    .unit(Unit::Count)
+    .help("MiB of loaded textures and models let through per frame while arrivals are paced")
+    .source(Source::Guess)
+    .group(Group::ViewDistance);
+
+/// `stream.reveal.spread`: a near cell's hidden batches are shown a few a frame instead of the whole cell in one.
+/// The cell comes in behind the far field's handoff, so the order is not seen; never behind a cover, nor for a
+/// cell reloaded in place.
+pub const STREAM_REVEAL_SPREAD: Def<bool> = def!(bool "stream.reveal.spread" = false)
+    .help("A near cell's things are shown over several frames; off: the whole cell in one frame")
+    .source(Source::Guess)
+    .group(Group::ViewDistance);
+
+/// `stream.reveal.batches_per_frame`: the budget of [`STREAM_REVEAL_SPREAD`], in spawn batches (16 placements each).
+pub const STREAM_REVEAL_BATCHES: Def<u32> = def!(count "stream.reveal.batches_per_frame" = 4)
+    .range(1, 256)
+    .unit(Unit::Count)
+    .help("Spawn batches (16 things each) shown per frame while reveals are spread")
+    .source(Source::Guess)
     .group(Group::ViewDistance);
 
 /// `stream.pending_spawns_per_frame`: placements a frame `sf_world_bevy`'s queued spawn
@@ -301,6 +342,7 @@ impl Default for SchedulerConfig {
             far_by_page: false,
             linger_secs: 5.0,
             select_gate: Self::select_gate_quanta(crate::select_gate::SELECT_GATE.default_value()),
+            burst_to: Level::Near,
         }
     }
 }
@@ -629,7 +671,12 @@ impl Scheduler {
         self.active = ws;
     }
 
-    /// Budgets ×`burst_factor` until R0 and R1 are resident (behind a fade:
+    /// How far a burst goes ([`SchedulerConfig::burst_to`]), also one that runs.
+    pub fn set_burst_to(&mut self, level: Level) {
+        self.config.burst_to = level;
+    }
+
+    /// Budgets ×`burst_factor` until R0 and R1 are resident (R2 too with [`SchedulerConfig::burst_to`]; behind a fade:
     /// teleport, fast travel, loading a save).
     pub fn begin_burst(&mut self) {
         self.burst = true;
@@ -899,7 +946,7 @@ impl Scheduler {
         if self.burst
             && !self.reloading()
             && !self.requests.values().any(|r| {
-                r.kind == RequestKind::Load && r.target >= Level::Near && active.is_none_or(|a| *a == r.worldspace)
+                r.kind == RequestKind::Load && r.target >= self.config.burst_to && active.is_none_or(|a| *a == r.worldspace)
             })
         {
             self.burst = false;

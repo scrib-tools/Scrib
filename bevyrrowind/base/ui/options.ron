@@ -33,6 +33,11 @@
     label: "set-hud-layout", description: "set-hud-layout-desc", page: "interface", group: "hud",
     kind: Choice(default: "default", options: ["default"], options_from: "hud.layouts"),
   )),
+  // The layouts are the `ui.talk_layout` records of the engine and the mods.
+  define(kind: "ui.setting", id: "ui.dialogue.layout", value: (
+    label: "set-talk-layout", description: "set-talk-layout-desc", page: "interface", group: "menu",
+    kind: Choice(default: "column", options_from: "talk.layouts"),
+  )),
   define(kind: "ui.setting", id: "ui.motion.reduce", value: (
     label: "set-reduce-motion", description: "set-reduce-motion-desc", page: "interface", group: "inventory",
     kind: Bool(default: false),
@@ -40,6 +45,15 @@
   define(kind: "ui.setting", id: "combat.feel.rumble.enabled", value: (
     label: "set-rumble", description: "set-rumble-desc", page: "interface", group: "edges",
     kind: Bool(default: true),
+  )),
+  define(kind: "ui.setting", id: "mw.combat.rules", value: (
+    label: "set-combat-rules", description: "set-combat-rules-desc", page: "gameplay", group: "fight",
+    kind: Choice(default: "morrowind", options: ["morrowind", "modern"]),
+  )),
+  define(kind: "ui.setting", id: "mw.combat.classic.difficulty", value: (
+    label: "set-damage-slider", description: "set-damage-slider-desc", page: "gameplay", group: "fight",
+    kind: Int(default: 0, min: -100, max: 100, step: 5),
+    visible_if: [(setting: "mw.combat.rules", is: "morrowind")],
   )),
   define(kind: "ui.setting", id: "camera.edges.sprint", value: (
     label: "set-edges-sprint", description: "set-edges-sprint-desc", page: "interface", group: "edges",

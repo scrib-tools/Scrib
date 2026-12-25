@@ -25,6 +25,11 @@ third-party = [
     # async-io's reactor: a shipped hot-path change) would reach every build. So `dev` keeps its own Bevy (BS1b).
     { name = "bevy_brp_extras" },
     { name = "bevy_remote" },
+    # The human converter's readers (`sf_human` `convert`, a tool nobody else builds): simulated, they would add hashes and
+    # big numbers to every build and rebuild Bevy.
+    { name = "npyz" },
+    { name = "sha2" },
+    { name = "zip" },
 ]
 
 [final-excludes]
@@ -47,6 +52,7 @@ workspace-members = [
     "sf_camera",
     "sf_character",
     "sf_combat",
+    "sf_ship",
     "sf_shore",
     "sf_cloth",
     "sf_console",
@@ -72,6 +78,7 @@ workspace-members = [
     "sf_nav",
     "sf_nav_bake",
     "sf_nav_recast",
+    "sf_net",
     "sf_physics",
     "sf_playtest",
     "sf_ragdoll",
@@ -98,6 +105,7 @@ workspace-members = [
     "sf_weather",
     "sf_wind",
     "sf_world",
+    "sf_mount",
     "sf_wildlife",
     "sf_worldgen",
     "sf_vfs",

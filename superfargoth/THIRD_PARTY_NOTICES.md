@@ -131,6 +131,13 @@ SOFTWARE.
   results) beside it, `bevyrrowind/base/records/chargen.ron` and `chargen_questions.ron` (that table as data);
   `superfargoth/crates/sf_ui/src/turn.rs` (the slider that turns the figure, `race.cpp`).
 
+## OpenMW (combat formulas)
+
+- Source: https://gitlab.com/OpenMW/openmw, commit `4e718b5`: `apps/openmw/mwmechanics/{combat,creaturestats,actors,character,difficultyscaling}.cpp`,
+  `apps/openmw/mwclass/{npc,creature}.cpp`, `files/data-mw/scripts/omw/combat/{common,local}.lua`.
+- Licence: GPL-3.0, as below. Holder: the OpenMW contributors.
+- Ported into: `bevyrrowind/crates/mw_combat/src/classic.rs` (each function names its source).
+
 ## OpenMW (eating an ingredient)
 
 - Source: https://github.com/OpenMW/openmw, tag openmw-0.49.0, commit `675146bd`: `apps/openmw/mwclass/ingredient.cpp`
@@ -742,3 +749,24 @@ THE SOFTWARE.
 - Source: https://github.com/renzora/engine, commit `b16ad202f`, `crates/renzora_atmosphere/src/glare.{rs,wesl}`.
 - Licence: MIT OR Apache-2.0 (http://www.apache.org/licenses/LICENSE-2.0); Copyright (c) 2025 Nixi Studios.
 - Adapted into: `crates/sf_sky_bevy/src/sun_glare.rs`, `src/shaders/sun_glare.wesl`, with the changes the head of the shader lists.
+
+## Quaternius, Universal Animation Library (the sample's person)
+
+- Source: https://quaternius.itch.io/universal-animation-library, the copy in `bevyrrowind/assets/animation/quaternius/` (`UAL1_RM.glb`, its `PROVENANCE.md`).
+- Licence: CC0 1.0 Universal (public domain dedication); credit is not asked for and gladly given.
+- Used as: `crates/sf_sample/base/assets/models/person.glb`, the figure and seven of its clips, cut down by `tools/make_sample_person.py`.
+
+## Community Shaders (skin and hair light)
+
+- Source: https://github.com/doodlum/skyrim-community-shaders, commit `dd2677fc4020db1da91b39cebef3dbfbe8913983`,
+  `features/Skin/Shaders/Skin/Skin.hlsli`, `features/Hair Specular/Shaders/Hair/Hair.hlsli`. None of its textures.
+- Licence: GPL-3.0 with the additional permissions of its `EXCEPTIONS.md`.
+- Adapted into: `crates/sf_skin_bevy/src/shaders/body_light.wesl`, `src/profile.rs`.
+
+## GNM (Google)
+
+- Source: https://github.com/google/GNM, commit `69a73d4e70c0daacdb2af9e71cc8e52260868781`: the meaning of the arrays of `gnm_body.npz`
+  (`gnm/shape/` `gnm_data_schema.py`, `gnm_common.py`, `gnm_deformation_rig.py`, `README_BODY.md`) and the table of texture tiles (`gnm_udim.py`).
+- Licence: Apache-2.0, Copyright 2026 Google LLC; a part (tongue meshes) MIT, Copyright (c) 2022 Salvador Medina. Full text:
+  `crates/sf_human/src/convert/GNM-LICENSE.txt`, which the converter also writes beside every model it cooks.
+- Ported into: `crates/sf_human/src/convert/` (feature `convert`). The model file itself is not in this repository.

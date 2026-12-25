@@ -9,6 +9,7 @@
 //! the clips' text keys (AN33, combat-clips.md "Morrowind attack clips"; [`windows::cook_sheet`] at load).
 
 pub mod accent;
+pub mod classic;
 pub mod creature;
 pub mod feel;
 pub mod load;
@@ -31,7 +32,7 @@ pub use sf_tunables;
 pub const ALL_TUNABLES: &[&dyn sf_tunables::AnyDef] = &[
     &accent::ACCENT_ANTIC, &accent::ACCENT_OVER, &accent::ACCENT_OVER_S,
     &load::EQUIP_SHARE, &load::HEAVY_RATIO, &load::OVER_SPEED_FLOOR, &load::HEAVY_STAMINA_SCALE,
-    &modern::ABSORB_MAX, &modern::AR_HALF, &modern::DIR_MIN_FRAC, &modern::SKILL_DMG_BASE, &modern::SKILL_DMG_PER, &modern::REF_WEIGHT, &modern::WEIGHT_EXP, &modern::CHOP_POISE, &modern::SLASH_POISE, &modern::THRUST_POISE, &modern::BLUNT_MULT, &modern::HIT_ROLL, &modern::WEAPON_DAMAGE, &modern::CREATURE_DAMAGE, &modern::CREATURE_LIMBS,
+    &modern::ABSORB_MAX, &modern::AR_HALF, &modern::DIR_MIN_FRAC, &modern::REF_WEIGHT, &modern::WEIGHT_EXP, &modern::CHOP_POISE, &modern::SLASH_POISE, &modern::THRUST_POISE, &modern::BLUNT_MULT, &modern::WEAPON_DAMAGE, &modern::CREATURE_DAMAGE, &modern::CREATURE_LIMBS, &modern::RULES, &classic::HIT_ROLL, &classic::DIFFICULTY,
     &ranged::NPC_ENABLED, &ranged::NPC_MELEE_M, &ranged::NPC_MELEE_S, &ranged::RECOVER_MULT,
     &noise::HIT_M, &noise::CLASH_M,
     &npc::PROMOTE_RADIUS, &npc::DEMOTE_S, &npc::DEMOTE_MARGIN,
@@ -162,6 +163,9 @@ pub fn fighter(id: CharacterId, sheet: &CompiledSheet, health: f32, fatigue: f32
         poise: poise::PoiseParams::default().spec(),
     }
 }
+
+#[cfg(test)]
+mod tests_classic;
 
 #[cfg(test)]
 #[path = "."] // the files of `tests` lie beside this one: `src/tests/` does not exist, and Linux wants every folder of a path
@@ -342,6 +346,8 @@ mod tests {
                 side: sf_combat::Side::Front,
                 defender_state: DefenderState { guarded: true, ..DefenderState::default() },
                 luck: 0.5,
+                drawn: None,
+                facing: Default::default(),
                 shot: None,
             };
             for n in 1..=20 {

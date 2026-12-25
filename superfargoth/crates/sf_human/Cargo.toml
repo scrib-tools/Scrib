@@ -10,23 +10,41 @@ license.workspace = true
 [lib]
 doctest = false
 
+[features]
+# The converter of Google's body file, for whoever cooks a model: never in a game.
+convert = ["dep:flate2", "dep:npyz", "dep:sha2", "dep:zip"]
+
+[[bin]]
+name = "human_convert"
+required-features = ["convert"]
+
 [dependencies]
 blake3.workspace = true
 glam.workspace = true
 postcard.workspace = true
 ron.workspace = true
 serde.workspace = true
+# Nearest place and ray on the skin, for garments.
+parry3d.workspace = true
 # A person's proportions on a game's skeleton (`rig.rs`).
 sf_anim.workspace = true
 # The framework's own record files.
 sf_base.workspace = true
 # `ShapeWeights`: shapes by name, as a character's recipe stores them.
-sf_character.workspace = true
+# With `smooth`: joint weights from the body onto a garment.
+sf_character = { workspace = true, features = ["smooth"] }
 # `SkinVertex`, and the model an evaluated person becomes.
 sf_model.workspace = true
 # What is measured, the sliders and the ready people are records.
 sf_records.workspace = true
+sf_tunables.workspace = true
 thiserror.workspace = true
+
+# `convert` only. `flate2` is not named in the code: it gives `zip` the decompressor in Rust.
+flate2 = { workspace = true, optional = true }
+npyz = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
+zip = { workspace = true, optional = true }
 
 [lints]
 workspace = true

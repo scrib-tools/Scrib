@@ -40,6 +40,8 @@ folder are labelled `<mod id>:<file>`; the bake knows no stat for them and hashe
   compiled in; dev builds watch them, so an edited or a new file shows in the running game.
 - `mw_nif`: `parse` (`lib.rs:163`) and `convert` (`:171`) NIF to engine-neutral `sf_model::Model` (Y up, meters, properties
   inherited, controllers to tracks). `mw_bake::to_model` (`importer.rs:207`) adapts it for the bake.
+- A mod's `.glb` at a `.nif`'s path is cooked under the `.nif`'s name (`sf_model/src/steps.rs` `ModelSwaps`, `mw_bake/src/lib.rs`
+  `model_swaps`); collision and attach points stay the `.nif`'s, and what moves or is worn stays whole.
 - Damaged models: `mw_nif/src/damage.rs` refuses loops of nodes, controllers or extra data, graphs too deep or repeated too
   often, and an object count the file has no bytes for (`ModelError::Damaged`). Keys and controller times that are no numbers
   are dropped (`anim.rs`). Text keys with wild times are left out (`kf.rs`). The player's combat and rule files fall

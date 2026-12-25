@@ -96,10 +96,10 @@ fn power(id: &str, strength: f32) -> Attrs {
 fn a_mix_goes_in_and_comes_out_with_its_powers_and_the_page_tells_it() {
     let folder = tempfile::tempdir().expect("a folder");
     let mut run = supplied(Some(folder.path()));
-    run.use_at(KeyCode::KeyA, "Make things at Pot");
+    run.use_at(KeyCode::KeyA, "Craft at Pot");
     let first = run.model();
     assert!(first.items.len() == 4 && !first.ready && first.pages.is_empty() && first.name_label.is_empty(), "{first:?}");
-    assert_eq!((first.items[0].name.as_str(), first.items[0].value.as_str(), first.items[0].detail.notes[0].as_str(), first.note.as_str()), ("Emberleaf", "6", "?, ?", "Put something in"));
+    assert_eq!((first.items[0].name.as_str(), first.items[0].value.as_str(), first.items[0].detail.notes[0].as_str(), first.note.as_str()), ("Emberleaf", "6", "?, ?", "Add something first"));
     assert!(run.app.world().resource::<Time<Virtual>>().is_paused());
 
     let mixed = run.put(&["Rootle", "Emberleaf", "Slow salt"]);
@@ -139,7 +139,7 @@ fn an_odd_mix_gives_the_fallback_and_the_skill_is_the_tunable_s() {
     run.app.world_mut().write_message(SetTunable::new("sample.making.skill", "1", SetBy::Console));
     run.frames(2);
     assert!((run.app.world().resource::<Feel>().skill - 1.0).abs() < 1e-6);
-    run.use_at(KeyCode::KeyA, "Make things at Pot");
+    run.use_at(KeyCode::KeyA, "Craft at Pot");
     run.put(&["Rootle"]);
     run.wish(CraftIntent::Make);
     assert_eq!(run.pieces("sample/meal"), [(1, power("sample/heals", 4.0))], "a master's");
@@ -147,7 +147,7 @@ fn an_odd_mix_gives_the_fallback_and_the_skill_is_the_tunable_s() {
     run.put(&["Slow salt"]);
     assert_eq!(run.wish(CraftIntent::Make).note, "You made: Mush");
     run.tap(KeyCode::Escape);
-    run.use_at(KeyCode::KeyD, "Make things at Bench");
+    run.use_at(KeyCode::KeyD, "Craft at Bench");
     run.put(&["Reed", "Barb"]);
     run.wish(CraftIntent::Make);
     assert_eq!(run.pieces("sample/arrow"), [(5, power("sample/pierces", 6.0))], "the bench's factor");
@@ -171,7 +171,7 @@ fn an_odd_mix_gives_the_fallback_and_the_skill_is_the_tunable_s() {
 #[test]
 fn a_taste_costs_a_piece_and_tells_what_the_thing_is() {
     let mut run = supplied(None);
-    run.use_at(KeyCode::KeyA, "Make things at Pot");
+    run.use_at(KeyCode::KeyA, "Craft at Pot");
     let first = run.model();
     assert!(first.taste_label == "Taste" && first.items.iter().all(|i| i.taste), "{first:?}");
     run.put(&["Emberleaf"]);
@@ -179,16 +179,16 @@ fn a_taste_costs_a_piece_and_tells_what_the_thing_is() {
     let leaf = first.items[0].key;
     let tasted = run.wish(CraftIntent::Taste(leaf));
     assert_eq!((tasted.note.as_str(), run.pieces("sample/emberleaf")), ("Emberleaf: warms", vec![(5, Attrs::new())]));
-    assert_eq!((tasted.amount.as_str(), tasted.slots[0].text.as_str()), ("Times: 5 of 5", "Emberleaf"), "the places follow");
+    assert_eq!((tasted.amount.as_str(), tasted.slots[0].text.as_str()), ("Amount: 5 of 5", "Emberleaf"), "the places follow");
     assert_eq!(tasted.items.iter().find(|i| i.key == leaf).map(|i| (i.detail.notes[0].as_str(), i.taste)), Some(("?, warms", true)));
     let known = run.wish(CraftIntent::Taste(leaf));
     assert_eq!((known.note.as_str(), known.items.iter().any(|i| i.key == leaf && i.taste)), ("Emberleaf: herb", false));
-    assert_eq!(run.wish(CraftIntent::Taste(leaf)).note, "There is nothing more to learn of it");
+    assert_eq!(run.wish(CraftIntent::Taste(leaf)).note, "You have learned everything about it");
     assert_eq!(run.pieces("sample/emberleaf"), [(4, Attrs::new())], "and no piece is lost for nothing");
 
     // At the bench a barb is tried out, which the pot does not take. With the keys alone.
     run.tap(KeyCode::Escape);
-    run.use_at(KeyCode::KeyD, "Make things at Bench");
+    run.use_at(KeyCode::KeyD, "Craft at Bench");
     let bench = run.model();
     assert!(bench.taste_label == "Try out" && bench.items[0].name == "Barb", "{bench:?}");
     run.tap(KeyCode::ArrowRight);
@@ -207,7 +207,7 @@ fn ran(run: &Run) -> Vec<bevy::ecs::change_detection::Tick> {
 #[test]
 fn a_closed_screen_costs_nothing() {
     let mut run = supplied(None);
-    run.walk_to(KeyCode::KeyA, "Make things at Pot");
+    run.walk_to(KeyCode::KeyA, "Craft at Pot");
     let before = ran(&run);
     run.frames(10);
     assert_eq!((before.len(), ran(&run)), (3, before.clone()));
@@ -263,7 +263,7 @@ fn a_fifth_kind_is_files_alone() {
     let mut run = Run::new(Content::load_mod(folder.path(), "dye").expect("it loads"));
     run.frames(60);
     run.tap(KeyCode::KeyE);
-    run.use_at(KeyCode::KeyW, "Make things at vat");
+    run.use_at(KeyCode::KeyW, "Craft at vat");
     // With the keys alone: the only thing in, which leaves the focus on Make.
     for key in [KeyCode::Enter, KeyCode::Enter] {
         run.tap(key);
@@ -300,10 +300,10 @@ fn a_page_found_is_read_once_and_stays_in_the_notebook() {
     run.tap(KeyCode::KeyE);
     assert!(run.pieces("leaf/first").len() == 1 && pages(&run).is_empty(), "picked up is not read yet");
     run.tap(KeyCode::KeyI);
-    assert_eq!(run.told(KeyCode::Enter), "In your notebook now: Glazed emberroot");
+    assert_eq!(run.told(KeyCode::Enter), "Added to your notebook: Glazed emberroot");
     assert_eq!(pages(&run), [("sample/cooking".to_owned(), false)]);
     run.tap(KeyCode::Enter); // Put away.
-    assert_eq!(run.told(KeyCode::Enter), "That is in your notebook already: Glazed emberroot");
+    assert_eq!(run.told(KeyCode::Enter), "Already in your notebook: Glazed emberroot");
     assert_eq!(run.pieces("leaf/first").len(), 1, "it is not used up");
     run.tap(KeyCode::KeyI);
 
@@ -314,7 +314,7 @@ fn a_page_found_is_read_once_and_stays_in_the_notebook() {
     for _ in 0..second {
         run.tap(KeyCode::ArrowDown);
     }
-    assert!(run.told(KeyCode::Enter).starts_with("In your notebook now: "));
+    assert!(run.told(KeyCode::Enter).starts_with("Added to your notebook: "));
     run.tap(KeyCode::KeyI);
     assert_eq!(pages(&run).len(), 2);
 
@@ -327,15 +327,15 @@ fn a_page_found_is_read_once_and_stays_in_the_notebook() {
 fn what_is_in_the_hand_is_thrown_in_and_made_without_the_window() {
     let folder = tempfile::tempdir().expect("a folder");
     let mut run = supplied(Some(folder.path()));
-    run.walk_to(KeyCode::KeyA, "Make things at Pot");
+    run.walk_to(KeyCode::KeyA, "Craft at Pot");
     run.hold("sample/barb");
-    assert_eq!(run.prompt(), Some(("E", "Make things at Pot")), "it takes no barb, so the window opens as ever");
+    assert_eq!(run.prompt(), Some(("E", "Craft at Pot")), "it takes no barb, so the window opens as ever");
     run.hold("sample/rootle");
     assert_eq!(run.prompt(), Some(("E", "Throw in at Pot")));
-    assert_eq!(run.told(KeyCode::KeyE), "In there: Rootle");
+    assert_eq!(run.told(KeyCode::KeyE), "Added: Rootle");
     assert_eq!(run.prompt(), Some(("E", "Mix what is in at Pot")));
     run.hold("sample/emberleaf");
-    assert_eq!(run.told(KeyCode::KeyE), "In there: Rootle, Emberleaf");
+    assert_eq!(run.told(KeyCode::KeyE), "Added: Rootle, Emberleaf");
     let left = |run: &Run, item: &str| run.pieces(item).iter().map(|(n, _)| n).sum::<u32>();
     assert_eq!((left(&run, "sample/rootle"), left(&run, "sample/emberleaf")), (5, 5));
 
@@ -347,18 +347,18 @@ fn what_is_in_the_hand_is_thrown_in_and_made_without_the_window() {
     run.frames(30);
     assert_eq!(run.prompt(), Some(("E", "Mix what is in at Pot")));
     run.hold("sample/slowsalt");
-    assert_eq!(run.told(KeyCode::KeyE), "In there: Rootle, Emberleaf, Slow salt");
+    assert_eq!(run.told(KeyCode::KeyE), "Added: Rootle, Emberleaf, Slow salt");
     assert_eq!(run.told(KeyCode::KeyE), "You made: Glazed emberroot (2)");
     assert_eq!(left(&run, "sample/emberroot"), 2);
     assert_eq!(run.app.world().resource::<Book>().0.pages().count(), 1);
-    assert_eq!(run.prompt(), Some(("E", "Make things at Pot")), "it is empty again");
+    assert_eq!(run.prompt(), Some(("E", "Craft at Pot")), "it is empty again");
 }
 
 #[test]
 fn what_lies_near_the_pot_goes_in_with_one_press() {
     let folder = tempfile::tempdir().expect("a folder");
     let mut run = supplied(Some(folder.path()));
-    run.walk_to(KeyCode::KeyA, "Make things at Pot");
+    run.walk_to(KeyCode::KeyA, "Craft at Pot");
     run.lay_down("sample/barb", KeyCode::KeyS, "Barb");
     run.lay_down("sample/emberleaf", KeyCode::KeyW, "Emberleaf");
     // Out of the pot's `near`.
@@ -379,36 +379,36 @@ fn what_lies_near_the_pot_goes_in_with_one_press() {
     // A load brings back what went in since.
     assert_eq!(run.told(KeyCode::F5), "Saved");
     let has = run.has();
-    assert_eq!(run.told(KeyCode::KeyE), "In there: Rootle, Emberleaf", "the nearest first, not the first put down");
+    assert_eq!(run.told(KeyCode::KeyE), "Added: Rootle, Emberleaf", "the nearest first, not the first put down");
     assert_eq!((run.lies(), run.has() == has, run.prompt()), (rest.map(str::to_owned).to_vec(), true, Some(("E", "Mix what is in at Pot"))));
     assert_eq!(run.told(KeyCode::F9), "Loaded");
     run.frames(30);
     assert_eq!((run.lies(), run.prompt()), (all.map(str::to_owned).to_vec(), Some(("E", "Throw in what lies by Pot"))));
 
     // Another run has what is in and what is gone; then it is mixed.
-    assert_eq!(run.told(KeyCode::KeyE), "In there: Rootle, Emberleaf");
+    assert_eq!(run.told(KeyCode::KeyE), "Added: Rootle, Emberleaf");
     assert_eq!(run.told(KeyCode::F5), "Saved");
     let mut next = Run::at_home(folder.path(), Content::load("making").expect("it loads"));
     assert_eq!(next.told(KeyCode::F9), "Loaded");
     next.frames(30);
     assert_eq!((next.lies(), next.prompt()), (rest.map(str::to_owned).to_vec(), Some(("E", "Mix what is in at Pot"))));
     assert_eq!(next.told(KeyCode::KeyE), "You made: Meal");
-    assert_eq!((next.lies(), next.prompt()), (rest.map(str::to_owned).to_vec(), Some(("E", "Make things at Pot"))));
+    assert_eq!((next.lies(), next.prompt()), (rest.map(str::to_owned).to_vec(), Some(("E", "Craft at Pot"))));
 }
 
 /// The bench takes anything; what was made there keeps its powers and stays out of the next mix.
 #[test]
 fn a_made_thing_with_powers_that_lies_near_is_not_thrown_in() {
     let mut run = supplied(None);
-    run.use_at(KeyCode::KeyD, "Make things at Bench");
+    run.use_at(KeyCode::KeyD, "Craft at Bench");
     run.put(&["Reed", "Barb"]);
     run.wish(CraftIntent::Make);
     run.tap(KeyCode::Escape);
     run.lay_down("sample/arrow", KeyCode::KeyW, "Arrow");
-    run.walk_to(KeyCode::KeyD, "Make things at Bench");
+    run.walk_to(KeyCode::KeyD, "Craft at Bench");
     run.lay_down("sample/barb", KeyCode::KeyS, "Barb");
     run.walk_to(KeyCode::KeyD, "Throw in what lies by Bench");
-    assert_eq!(run.told(KeyCode::KeyE), "In there: Barb");
+    assert_eq!(run.told(KeyCode::KeyE), "Added: Barb");
     assert_eq!(run.lies(), ["sample/arrow", "sample/warmpage"]);
 }
 
@@ -417,7 +417,7 @@ fn a_made_thing_with_powers_that_lies_near_is_not_thrown_in() {
 fn what_was_thrown_in_or_picked_up_is_not_there_a_second_time() {
     for verbs in [["gather", "gather"], ["take", "take"], ["gather", "take"]] {
         let mut run = supplied(None);
-        run.walk_to(KeyCode::KeyA, "Make things at Pot");
+        run.walk_to(KeyCode::KeyA, "Craft at Pot");
         run.lay_down("sample/emberleaf", KeyCode::KeyW, "Emberleaf");
         let world = run.app.world_mut();
         let leaf = world.query::<&Lying>().iter(world).find(|l| l.0.base.id.as_str() == "sample/emberleaf").expect("it lies there").0.id;
@@ -436,7 +436,7 @@ fn what_was_thrown_in_or_picked_up_is_not_there_a_second_time() {
 #[test]
 fn two_stacks_of_one_thing_tell_what_each_can_do() {
     let mut run = supplied(None);
-    run.use_at(KeyCode::KeyA, "Make things at Pot");
+    run.use_at(KeyCode::KeyA, "Craft at Pot");
     run.put(&["Rootle"]);
     run.wish(CraftIntent::Make);
     run.app.world_mut().write_message(SetTunable::new("sample.making.skill", "1", SetBy::Console));
@@ -449,7 +449,7 @@ fn two_stacks_of_one_thing_tell_what_each_can_do() {
     assert!(rows.contains(&"Rootle".to_owned()), "{rows:?}");
     run.tap(KeyCode::KeyI);
     // The bench takes anything, so its own list has both.
-    run.use_at(KeyCode::KeyD, "Make things at Bench");
+    run.use_at(KeyCode::KeyD, "Craft at Bench");
     let items = run.model().items;
     let of = |name: &str| items.iter().filter(|i| i.name == name).map(|i| i.detail.notes[0].as_str()).collect::<Vec<_>>();
     assert_eq!((of("Meal"), of("Rootle")), (vec!["Heals 3", "Heals 4"], vec!["?, heals"]), "{items:?}");

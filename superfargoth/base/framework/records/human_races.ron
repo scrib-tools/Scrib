@@ -1,0 +1,32 @@
+// How the build and skin of a people are read off a game's old bodies (`superfargoth/docs/specs/human-races.md`, code `sf_human::races`).
+//
+// A people itself is a `sf.human.race` in the game's own files, by `<people>.<build>`. What the names mean: `human.ron`.
+[
+  define(kind: "sf.human.race_fit", id: "races", value: (
+    // What is compared, and how many metres off is no matter. Guess: a centimetre where the eye sees it, more where an old body is coarse.
+    off: {
+      "body.height": 0.01, "body.legs": 0.02, "body.arms": 0.02, "body.shoulders": 0.015, "body.neck": 0.01, "body.chest": 0.015,
+      "body.waist": 0.015, "body.hips": 0.02, "body.upper_arm": 0.01, "body.thigh": 0.015, "body.calf": 0.01,
+    },
+    // Not `age`: a tape does not tell years from weight.
+    sliders: ["height", "weight", "shoulders", "hips", "legs", "muscle", "build", "arms_length", "*_girth"],
+    // Guess: one step is one standard deviation among people; peoples of a tale lie farther apart than those of the survey.
+    loose: 2.0,
+    // Between two persons of one people. Guess: the old games have one body for each, real people of one land differ by about 0.7.
+    spread: { "height": 0.4, "weight": 0.5, "muscle": 0.5, "shoulders": 0.4, "hips": 0.4, "legs": 0.3, "build": 0.2 },
+    regions: [
+      (name: "face", joints: ["head"]),
+      (name: "neck", joints: ["neck"]),
+      (name: "trunk", joints: ["hips", "spine_1", "spine_2", "spine_3", "left_shoulder", "right_shoulder"]),
+      (name: "upper_arm", joints: ["left_arm", "right_arm"]),
+      (name: "forearm", joints: ["left_elbow", "right_elbow"]),
+      (name: "hand", joints: ["left_hand", "right_hand"]),
+      (name: "thigh", joints: ["left_leg", "right_leg"]),
+      (name: "shin", joints: ["left_knee", "right_knee"]),
+      (name: "foot", joints: ["left_foot", "right_foot"]),
+    ],
+    tone: "face",
+    // As the skin of a face (`human_faces.ron`): painted shade is at the dark end, painted shine at the light one. Guess.
+    share: (0.4, 0.8),
+  )),
+]

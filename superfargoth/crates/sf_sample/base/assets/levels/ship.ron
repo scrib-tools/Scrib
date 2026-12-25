@@ -1,0 +1,31 @@
+// spec: superfargoth/docs/specs/ships.md
+// A ship on the open sea: `cargo run -p sf_sample ship`. One starts on its deck. Spec: superfargoth/docs/specs/ships.md. Format: start.ron.
+// One more ship is one more entry of `ships`; its own frame: the bow toward -z, the origin at the keel's middle.
+(
+    name: "ship",
+    description: "A wooden ship that floats on a swell: its hold is dry, its deck rolls",
+    hour: Some(10.0),
+    sea: Some((level: 0.0, wind: 9.0, toward: (1.0, 0.3), cell: 1.0)),
+    cameras: [(name: "overview", eye: (22.0, 9.0, 22.0), target: (0.0, 1.0, 0.0))],
+    spawns: [(name: "start", at: (0.0, 2.4, 4.0), yaw: 0.0)],
+    objects: [
+        (name: "seabed", shape: Ground(size: (2000.0, 2000.0)), at: (0.0, -40.0, 0.0), material: Yellow),
+    ],
+    ships: [
+        (name: "the Heron", at: (0.0, -1.5, 0.0), ship: (
+            mass_kg: 180000.0,
+            parts: [
+                (size: (6.0, 0.4, 20.0), at: (0.0, 0.0, 0.0)),    // the keel and the hold's floor
+                (size: (0.3, 4.2, 20.0), at: (-2.85, 0.4, 0.0)),  // the sides, a metre higher than the deck
+                (size: (0.3, 4.2, 20.0), at: (2.85, 0.4, 0.0)),
+                (size: (5.4, 4.2, 0.3), at: (0.0, 0.4, -9.85)),   // bow and stern
+                (size: (5.4, 4.2, 0.3), at: (0.0, 0.4, 9.85)),
+                (size: (5.4, 0.2, 7.7), at: (0.0, 3.2, -5.85)),   // the deck before and behind the open hatch
+                (size: (5.4, 0.2, 9.7), at: (0.0, 3.2, 4.85)),
+                (size: (0.4, 9.0, 0.4), at: (0.0, 3.4, -4.0)),    // the mast
+            ],
+            displaces: (size: (6.0, 3.4, 20.0), at: (0.0, 0.0, 0.0), cells: (3, 2, 6)),
+            dry: [(size: (5.4, 4.2, 19.4), at: (0.0, 0.4, 0.0))],
+        )),
+    ],
+)

@@ -167,7 +167,7 @@ fn an_override_moves_the_talk_camera() {
         let body = rig.app.world().get::<sf_action_bevy::ActionBody>(rig.player).unwrap().loco.position;
         let mine = body.offset(Vec3::Y * 1.6);
         let theirs = mine.offset(Vec3::Z * 3.0);
-        rig.app.world_mut().entity_mut(rig.cam).insert(sf_camera_bevy::CameraTalk { mine, theirs });
+        rig.app.world_mut().entity_mut(rig.cam).insert(sf_camera_bevy::CameraTalk { mine, theirs, facing: None, at: 0.0 });
         rig.run(90);
         theirs.delta_f32(rig.camera().pose().unwrap().eye).length()
     };

@@ -58,7 +58,7 @@ cover, fog, precipitation and wind, so changes glide. Volumetric clouds, fog and
   its disk (`sf_sky::Moon::glow`, NS-3c), hued by its texture's average colour on the GPU and scaled by its own light at
   its phase and the transmittance; the single moonlight (and its white atmosphere halo) is unchanged. Raster or Solari path switch: `path.rs`; DLSS/TAA: `upscale.rs`.
 - **Sun glare over silhouettes** (off, `sky.sun_glare.enabled`): after the upscaler a one-pixel measurement of how much of the disk is seen, then
-  light added over what stands before the sun (`superfargoth/crates/sf_sky_bevy/src/sun_glare.rs`; spec sky-lighting.md "Glare over silhouettes").
+  light added over what stands before the sun (`superfargoth/crates/sf_sky_bevy/src/sun_glare.rs`; spec sun-glare.md).
 - **Clouds and fog.** `CloudsPlugin` (`sf_atmos_bevy/src/lib.rs:229`): a half-res raymarch lit through the atmosphere
   LUTs, temporal resolve, depth-aware composite after the water (Bevy's transmissive pass) and `render_sky`, before
   transparents; the trace and composite read a depth that holds the water, so weather covers sea like land (W-ORDER,

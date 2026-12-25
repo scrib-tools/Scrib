@@ -1,6 +1,6 @@
 # sitting.py: opens the test levels of the owner's sitting (docs/reviews/sitting-2026-12-24.md) and proves that what a row asks can be done
 # there: the body moves, the row's switch takes both values, no error in the log. No verdict on the look.
-#   python bevyrrowind/tools/play/sitting.py sparring|sun|person|touch|swash|coast|fire|cloth|porch|world|wade|haze|upscale|weather|archery|forest|camp|raised|sea      one level each, under a minute
+#   python bevyrrowind/tools/play/sitting.py sparring|sun|person|touch|swash|coast|fire|cloth|porch|world|wade|haze|upscale|weather|archery|forest|camp|raised|sea|wild      one level each, under a minute
 import os, re, sys, threading, time
 from drive import *
 
@@ -329,8 +329,19 @@ def sea():
             shot(f'sitting-sea-{name[6:]}-{on}')
 
 
+def wild():
+    opens('level-wildlife')
+    switch('wildlife.enabled', 'false', 'true')
+    step('the player walks', moves() > .5, stop_on_fail=False)
+    press('F11')  # it starts with a body
+    time.sleep(.3)
+    view('wild-pond', (24, 7, 18), (0, 0, -4), 6)
+    view('wild-overview', (0, 60, 85), (0, 0, -10), 6)
+    print('\n'.join(l for l in said(0) if 'wildlife' in l)[:900], flush=True)
+
+
 if __name__ == '__main__':
-    limit = {'world': 190, 'forest': 130}.get(sys.argv[1], 85)
+    limit = {'world': 190, 'forest': 130, 'sea': 170}.get(sys.argv[1], 85)
     late = threading.Timer(limit, lambda: (print(f'LATE: stopped after {limit} s', flush=True), stop(), os._exit(2)))
     late.daemon = True
     late.start()

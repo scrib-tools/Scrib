@@ -183,8 +183,8 @@ impl SolidTile {
 /// A kept or fresh tile by its place; `None`: no solid there.
 pub type TileFn = Arc<dyn Fn((i32, i32)) -> Option<SolidTile> + Send + Sync>;
 
-/// The tiles asked for so far.
-type Read = HashMap<(i32, i32), Option<Arc<SolidTile>>>;
+/// The tiles asked for so far, each with how high its highest column reaches.
+type Read = HashMap<(i32, i32), Option<(Arc<SolidTile>, f32)>>;
 
 /// The tiles of a world, each asked for once.
 pub struct SolidTiles {
@@ -199,9 +199,16 @@ impl SolidTiles {
     }
 
     fn tile(&self, at: (i32, i32)) -> Option<Arc<SolidTile>> {
+        self.reaching(at).map(|t| t.0)
+    }
+
+    fn reaching(&self, at: (i32, i32)) -> Option<(Arc<SolidTile>, f32)> {
         let known = self.read.read().unwrap_or_else(PoisonError::into_inner).get(&at).cloned();
         known.unwrap_or_else(|| {
-            let tile = (self.tiles)(at).filter(|t| !t.is_empty()).map(Arc::new);
+            let tile = (self.tiles)(at).filter(|t| !t.is_empty()).map(|t| {
+                let highest = t.raised.iter().map(|c| c.1).fold(f32::NEG_INFINITY, f32::max);
+                (Arc::new(t), highest)
+            });
             self.read.write().unwrap_or_else(PoisonError::into_inner).insert(at, tile.clone());
             tile
         })
@@ -223,8 +230,10 @@ impl SolidTiles {
         let (mut solid, mut beside) = (vec![0u32; n * n], vec![0u32; n * n]);
         let mut touched = vec![false; n * n];
         let (first, last) = (SolidTile::containing(low), SolidTile::containing(low + window.side()));
+        let lowest = (0..n * n).filter_map(water).map(|w| w.0).fold(f64::INFINITY, f64::min);
         for at in (first.1..=last.1).flat_map(|z| (first.0..=last.0).map(move |x| (x, z))) {
-            let Some(tile) = self.tile(at) else { continue };
+            // A square with nothing out of the water, a sea's bed, has no edge.
+            let Some((tile, _)) = self.reaching(at).filter(|t| f64::from(t.1) > lowest) else { continue };
             for &(column, top) in &tile.raised {
                 let (x, z) = (at.0 * COLUMNS + column as i32 % COLUMNS, at.1 * COLUMNS + column as i32 / COLUMNS);
                 let Some((i, (level, _))) = texel(x, z).and_then(|i| Some((i, water(i)?))) else { continue };
