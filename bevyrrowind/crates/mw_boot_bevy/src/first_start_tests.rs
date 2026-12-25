@@ -287,7 +287,7 @@ fn changed_content_is_the_same_screen_and_the_older_data_can_be_used() {
 fn data_of_another_format_is_prepared_again_and_not_played_with() {
     let machine = Machine::new();
     machine.prepared();
-    let profile = mw_bake::profile_name(&MorrowindInstall::open(&machine.at("game")).unwrap());
+    let profile = mw_bake::profile_name(&MorrowindInstall::open(machine.at("game")).unwrap());
     let store = Store::open(machine.at("bake")).unwrap();
     let mut made = store.load_manifest(&profile).unwrap();
     // The mark of a movement graph and a format no build ever writes.
