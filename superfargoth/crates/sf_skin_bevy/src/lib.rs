@@ -36,7 +36,7 @@ pub const ENABLED: Def<bool> = def!(bool "character.looks.enabled" = false)
     .group(Group::Characters);
 
 /// `character.looks.full`.
-pub const FULL: Def<bool> = def!(bool "character.looks.full" = true)
+pub const FULL: Def<bool> = def!(bool "character.looks.full" = false)
     .help("Skin, eyes and hair: the full light (pores, second shine, light through ears, light inside hair); off = the cheaper one")
     .source(Source::Guess)
     .group(Group::Characters);

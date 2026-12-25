@@ -1,6 +1,8 @@
 //! Light scattered under skin, as a table (Penner's pre-integrated skin): how bright a point is by the angle of the light and by how round the
 //! surface is there. Each Gaussian of the profile is spread round a ring of that roundness by itself, so none gains or loses light.
 
+use bevy_color::ColorToPacked;
+
 /// Of each Gaussian: its variance (mm²), and its share of red, green and blue. Jimenez and Gutierrez 2015, as in Community Shaders
 /// `features/Skin/Shaders/Skin/Skin.hlsli` at dd2677fc4 (`SSSSTransmittance`).
 // tunables: const (measured skin; a look scales its widths)
