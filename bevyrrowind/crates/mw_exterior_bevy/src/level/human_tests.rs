@@ -220,9 +220,11 @@ fn a_level_without_the_word_has_none() {
 /// Each person's lowest drawn point over the ground, and where its left foot is along its way, in metres of the world.
 fn feet(world: &mut World) -> Vec<(f32, f32)> {
     use bevy::mesh::skinning::SkinnedMesh;
-    let all: Vec<(Entity, bool)> = world.query::<(Entity, &HumanBody)>().iter(world).map(|(e, b)| (e, b.moved())).collect();
+    let mut all: Vec<(Entity, bool, f32)> = world.query::<(Entity, &HumanBody, &Transform)>().iter(world).map(|(e, b, at)| (e, b.moved(), at.translation.x)).collect();
+    // A query has an order of its own; the level's is from left to right.
+    all.sort_by(|a, b| a.2.total_cmp(&b.2));
     let mut out = Vec::new();
-    for (who, _) in all.into_iter().filter(|(_, moved)| *moved) {
+    for (who, ..) in all.into_iter().filter(|(_, moved, _)| *moved) {
         let b = world.get::<HumanBody>(who).unwrap();
         let model = Arc::clone(b.model().unwrap());
         let person = sf_human_bevy::sf_human::evaluate(&model, b.shape().unwrap());
