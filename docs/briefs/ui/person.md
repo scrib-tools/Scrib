@@ -76,6 +76,10 @@ twice its own pixels, as in the character creation (`S/level_up_screen.rs` `PICT
 and `mw_boot_bevy` (192 green, 2 measurements skipped), clippy of `sf_ui_screens` and `mw_rpg_bevy`. After the last two merges (combat, loot) only `cargo check -p mw_rpg_bevy`. The three
 screens drawn again: one line in `findings.tsv`, the line of keys moves on hover (`sf-carry-hint`, a shared part). No CI run. The notice and the pictures are not yet seen in the game.
 
+**Looked at again, 25 December, 08:15 Bangkok, on dd72f0db9** (`claude/ui` at 9aa901089 merged in): the three drawn in all ten states, no crash; one line in `findings.tsv`, the same
+as before. No test was run on this merge: it holds nothing of this lane that `claude/ui` lacks. Seen: at 1280x720 the last skill in sight is cut in half. Not repaired here: lane `life` has the part for every
+list of the kit on `claude/ui-options` (85c847e59).
+
 **Next:**
 - The owner looks at the three.
 - The skills are longer than a screen of 1080 lines: the mark that says so comes with `claude/ui-kit` (5114e00c1), for every scrolling list; nothing to do here.
