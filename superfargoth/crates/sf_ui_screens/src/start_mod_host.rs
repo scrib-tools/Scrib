@@ -46,7 +46,7 @@ pub struct StartModHost {
     pub fixed: Vec<ModId>,
     /// The mods that are there and the profile this start has, for the folders the player chose. An error is in words for the player.
     pub read: Arc<Read>,
-    /// Copies the mods of a folder into [`Self::folder`] ([`sf_mods::add_mods`], with the adapters [`Self::read`] has).
+    /// Copies the mods of a folder, or the one in an archive, into [`Self::folder`] ([`sf_mods::add_mods`], with the adapters [`Self::read`] has).
     pub add: Arc<Add>,
     /// Opens a folder in the system's file window; none: this system has none.
     pub show: Option<Arc<Show>>,
@@ -200,7 +200,7 @@ impl StartModRun {
     pub fn add(&mut self, folder: PathBuf) -> Result<(), String> {
         let (add, folders) = (self.host.add.clone(), self.folders.clone());
         let copy = move || {
-            if !folder.is_dir() {
+            if !folder.exists() {
                 return Err(folder.display().to_string());
             }
             add(&folders, &folder)
@@ -245,6 +245,7 @@ impl StartModRun {
             refuses: named(&r.refuses),
             loses_to: named(&r.loses_to),
             errors: r.errors.clone(),
+            unused: r.unused.clone(),
         };
         StartMods { rows: list.rows().map(row).collect(), changed: list.changed(), prepare, locked: false }
     }

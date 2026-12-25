@@ -131,7 +131,7 @@ impl Default for StartLabels {
             mod_version: "Version {version}".into(),
             mod_files: "Files: {n}".into(),
             mod_loses: "Some files replaced by: {mods}".into(),
-            add_mods_note: "Choose a mod's folder, or a folder of mods. They are copied to the mods folder.".into(),
+            add_mods_note: "Choose a mod's folder, a folder of mods, or a zip or 7z file. They are copied to the mods folder.".into(),
             no_mod_there: "No mod in this folder".into(),
             mods_there: "Already in the mods folder: {mods}".into(),
             mods_unread: "Could not read the mod list: {words}".into(),
