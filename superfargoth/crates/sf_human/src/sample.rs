@@ -6,7 +6,7 @@ use sf_model::SkinVertex;
 use crate::{Corner, Deltas, HumanModel, Joint, Mix, Shape, ShapeKind, Surface, VertexGroup};
 
 // tunables: const (fixture: the made-up body)
-const JOINTS: [(&str, Option<u16>, [f32; 3]); 21] = [
+const JOINTS: [(&str, Option<u16>, [f32; 3]); 22] = [
     ("hips", None, [0.0, 0.95, 0.0]),
     ("spine_1", Some(0), [0.0, 1.05, 0.0]),
     ("spine_2", Some(1), [0.0, 1.18, 0.0]),
@@ -28,6 +28,7 @@ const JOINTS: [(&str, Option<u16>, [f32; 3]); 21] = [
     ("right_leg", Some(0), [-0.10, 0.90, 0.0]),
     ("right_knee", Some(18), [-0.10, 0.50, 0.0]),
     ("right_foot", Some(19), [-0.10, 0.08, 0.0]),
+    ("right_toe_base", Some(20), [-0.10, 0.03, 0.14]),
 ];
 
 /// A ring of a tube: its middle, half its width and depth, the joint it hangs on.

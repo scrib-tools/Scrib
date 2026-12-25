@@ -1,0 +1,12 @@
+// How the ready-made human is drawn (docs/specs/parametric-human.md, "The figure"). One more expression or surface is one more row.
+(
+    // The expressions that can move while the person is shown, by the name of the model's shape or mix. Each costs memory and time for
+    // every point of the part it moves; all the others are summed into the person once. A name the model does not have is said in the log.
+    live: ["mouth_open"],
+    // Colour (linear red, green, blue) and roughness (0 a mirror, 1 dull) of a surface of the model. Guesses until skin has textures.
+    surfaces: [
+        ("skin", (color: (0.55, 0.36, 0.27), roughness: 0.55)),
+    ],
+    // Any surface not named above.
+    other: (color: (0.60, 0.58, 0.55), roughness: 0.5),
+)
