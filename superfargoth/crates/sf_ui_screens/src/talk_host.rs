@@ -285,7 +285,7 @@ mod tests {
         bind_options(&mut app);
         bind_memory(&mut app);
         for (name, value) in [("dialogue.options.max", "2"), ("dialogue.passive.max", "0"), ("dialogue.memory.per_speaker", "3")] {
-            app.world_mut().write_message(sf_tunables_bevy::SetTunable::new(name, value, sf_tunables_bevy::sf_tunables::SetBy::Console));
+            app.world_mut().write_message(sf_tunables_bevy::SetTunable::new(name, value, sf_tunables_bevy::SetBy::Console));
         }
         app.update();
         app.update();

@@ -87,6 +87,10 @@ Fighting (decided by the agents, owner to confirm):
   Out of sight it looks where one was last, then goes back to its place and turns as it stood.
 - It walks straight, as there is no navmesh: something between them stops it.
 - Its moves are picked by a table per moveset (`tactics/*.ron`). A name that is not there stops the start; too short a windup is a warning.
+- A creature can throw (`throws` in its record; `src/shots.rs`): an item of `items.ron`, as many as the record says. The engine draws, aims, flies
+  and lands it (`sf_shots_bevy`, `sf_combat_bevy::npc_shot`). In the air it is drawn as the item it is. What misses lies in the world as any item, in nobody's
+  way, and is picked up; what hits is gone. The last 64 stay (`combat.ranged.stick.max`). Nothing here moves by physics, so what falls or bounces off lies on the
+  floor below at once. A new body, after a load or a death, has all of them again, and what was in the air is gone. The player throws nothing.
 - Health does not come back by itself (the simplest rule; the engine has no other one yet), only with a return from death.
 
 Dying and coming back (decided by the agents, owner to confirm):
@@ -103,6 +107,18 @@ Dying and coming back (decided by the agents, owner to confirm):
 - The dead use nothing, and the item in their hand is not drawn until they are back.
 - Who falls out of the level dies, creatures too: at the engine's kill height (`PhysicsWorld::kill_height`, 10 m below its lowest
   part). Before, one fell on without end.
+
+Water (`src/pool.rs`; decided by the agents, owner to confirm):
+
+- A level's `water` line is one still plane over its ground; who falls off the level falls. `levels/pool.ron` is a basin of boxes. Without the
+  line none of the swim or breath systems is there, only their tunables, so that a record for one is no mistake.
+- The query, the drawn surface and sight under water are the engine's (`sf_water_host_bevy`), with its plain look, over the ground's rectangle.
+- A level's `sea` is the engine's too (`add_sea`, `add_shore`): its own wind, the shore and the bed of the level's `land`, what stands in it (`standing::add`); without a land it is open sea.
+- Swimming, breath and its bar are the engine's (`sf_swim_bevy`; [swimming](swimming.md)). Up is the jump key; down is `dive`, left Control and
+  pad left bumper, which sneaks on land. There is no pulling oneself out over an edge: the sample has no climbing rules, so stairs or a ramp.
+- Who drowns and who sinks is a `sample.swimmer` record with the id of a creature or `sample/player`; without one, one swims and needs no
+  air. An id nobody has stops the start. People stand still and are not asked.
+- Drowned, one dies as of a blow nobody struck. The dead sink, so that they come to lie. Breath is not saved: loaded, it is full.
 
 Searching (decided by the agents, owner to confirm):
 
@@ -157,7 +173,7 @@ Menus (decided by the agents, owner to confirm):
 - **Leaving saves first** (Main menu and Quit in the pause; `sf_save_bevy::leave`, switch `save.on_exit`), after one question that says so.
   Nothing is lost, so Continue goes on from there, in the middle of a fight too (the creatures are whole and at their places, as after
   any load). Endless Sky saves on quitting too, when landed (v0.10.12 `source/main.cpp:502`); engine side: `save.md` "Save on quit". A save that fails keeps
-  one in the game once; the second time one leaves without. The window's own close button saves nothing yet.
+  one in the game once; the second time one leaves without. The window's own close button does the same.
 - Save in the pause writes a new save at once, no list to pick from: nothing is overwritten. These are kept until deleted.
 - F5 is refused behind the main menu; F9 works there, as in the game.
 - The list says how long ago a save was made, not the date: the engine knows no local time zone.
@@ -198,11 +214,11 @@ Another game's level (decided by the agents, owner to confirm):
 
 - A level called by a word that ends in `.ron` is that file, unchanged, on the command line or as a benchmark's `level`. A relative path starts at
   the mod's folder; without a mod at the folder the program runs in, for a benchmark at the sample's own `base/`.
-- What the level asks for and the sample lacks is left out and named once in the log (`src/foreign.rs`, `Content::left_out`): water, sea, shore, trees, ground
+- What the level asks for and the sample lacks is left out and named once in the log (`src/foreign.rs`, `Content::left_out`): trees, ground
   layers, actors, weather and so on by the format's word, a `placed` or `interact` without a record by its id. A `Terrain` land stands as one plain mesh, however big it is.
 - A level called by its name is as strict as before: an unknown `placed` or `interact` stops the start. Every level needs a spawn `start`.
-- Where the other game has water one walks on its bed: **no water is drawn or felt here.**
-- Tests: `tests/it/foreign.rs`, on the other game's `river-lab`.
+- Its still `water` is drawn and swum in, its `sea` drawn and felt (no test swims in it). Its simulated `shore` runs in the window only (the graphics card works it out), without its sound and without wet sand, which is the terrain's. A land's water is not there: one walks on the bed.
+- Tests: `tests/it/foreign.rs`, on the other game's `river-lab`, `water-lab` and `beach-lab`.
 
 Benchmark (decided by the agents, owner to confirm):
 
@@ -245,11 +261,12 @@ What items do by themselves (`src/meters.rs`; decided by the agents, owner to co
 |---|---|
 | `mod.toml` | name, version, where the files are; a mod of one's own has one too ([starter guide](../starter-guide.md)) |
 | `assets/levels/start.ron` | ground, boxes, ramps, stairs, the hour of the sun, the spawn, usable objects (`interact`), items, containers, people and creatures (`placed`) ([format](test-levels.md)) |
+| `assets/levels/duel.ron`, `fling.ron` | a bare yard with the brute, and one with the flinger, who throws |
 | `assets/benchmarks/town.ron` | a benchmark: its level, the window's size, warm-up, the camera's way and speed, or seconds or frames |
 | `assets/levels/town.ron` | the level it measures: what is repeated, how often, how far apart |
-| `assets/records/tunables.ron` | height, radius, walk, run and sprint speed, jump height, gravity, camera distance, use reach and angle, lamp brightness, door swing time, where an item is put down, how far creatures see, how long after a death the screen comes; any of the engine's own (`quests.hud.*`: when the job's line shows) |
+| `assets/records/tunables.ron` | height, radius, walk, run and sprint speed, jump height, gravity, camera distance, use reach and angle, lamp brightness, door swing time, where an item is put down, how far creatures see, whether anything is thrown and what misses stays, how long after a death the screen comes; any of the engine's own (`quests.hud.*`: when the job's line shows) |
 | `assets/records/objects.ron` | kinds of usable object (light, hinge, verbs) and the verbs |
-| `assets/records/items.ron` | kinds of item: name, shape, colour, where it is held, how it is used |
+| `assets/records/items.ron` | kinds of item: name, shape, colour, where it is held, how it is used; how one flies that is thrown (`sf.combat.projectile`, the same id) |
 | `assets/records/meters.ron` | what an item does by itself: its meters, what empties or fills them, what they give |
 | `assets/records/containers.ron` | what can be searched besides the dead: name, shape, colour, its loot list |
 | `assets/records/making.ron`, `making_items.ron` | making: tables (shape, name, way, factor), ways, traits, what comes out, powers, pages ([format](crafting.md)); its items |
@@ -257,14 +274,16 @@ What items do by themselves (`src/meters.rs`; decided by the agents, owner to co
 | `assets/records/loot.ron` | what containers and dead creatures hold: weights, numbers, lists in lists, conditions |
 | `assets/records/people.ron` | people, their topics, lines, choices and what those need, give, take and remember |
 | `assets/records/jobs.ron` | jobs: what each asks for step by step, who gives it, what moves it on, what it pays |
-| `assets/records/creatures.ron` | creatures: size, colour, health, attack, poise, moveset, senses (with them it attacks), what it has on it (`search`); the same for how the player fights |
-| `assets/combat/*.ron` | moveset sheets: moves, when each hits, how hard, what follows it, reactions |
+| `assets/records/swimming.ron`, `assets/levels/pool.ron` | who drowns and who sinks, how long a breath lasts and what drowning takes; the pool and what stands in it |
+| `assets/records/creatures.ron` | creatures: size, colour, health, attack, poise, moveset, senses (with them it attacks), what it throws and how many (`throws`), what it has on it (`search`); the same for how the player fights |
+| `assets/combat/*.ron` | moveset sheets: moves, when each hits, how hard, what follows it, reactions; a draw and what it lets fly (`fling.ron`) |
 | `assets/tactics/*.ron` | how a creature picks its moves: how often, how far they reach, pauses |
 | `assets/animation/weapon.ron`, `body.ron` | where the weapon and a creature's body go during a move, as timed points |
 | `assets/l10n/en/sample.ftl` | the words: prompt, list, death screen, menus, everything people say |
-| `assets/records/ui.ron`, `assets/ui/theme.css` | the screens of the HUD, the list, the talk, the death and the menus, the theme; its colours |
+| `assets/records/ui.ron`, `assets/ui/theme.css` | the screens of the HUD, the list, the talk, the death and the menus, the pause menu's entries and their order, the theme; its colours |
 | `assets/records/options.ron` | the rows of the options: one more is a row named after a tunable, and its words |
 | `assets/controls.toml` | keys and pad buttons, saving and loading too, and the windows' own (`[ui]`); what a reset brings back |
+| `assets/loading/` | pictures for the loading screen (png, tga, bmp, dds), one at random; the sample brings none |
 | `assets/animation/slots.ron` | how long each move's clip lasts while there are no clips |
 
 One more benchmark, box, lamp, door, item, meter, container, loot list, person, job, creature, moveset, topic, choice, kind or level: a file (a choice with a new answer is two records). Files are read at the start, not while it runs.
@@ -278,6 +297,7 @@ One more benchmark, box, lamp, door, item, meter, container, loot list, person, 
 5. **A person to talk to** (built, awaiting the owner's look): greeting, topics, choices that take, give and are remembered.
 6. **One creature to fight.** 6a (built, awaiting the owner's look): something to hit that stands still and can be beaten.
    6b (built, awaiting the owner's look): the brute beyond the ramp and the stairs notices, comes, attacks and is beaten; health on the HUD.
+   6c (built, awaiting the owner's look): one that throws, in a level of its own (`sf_sample fling`).
 7. **Dying and coming back** (built, awaiting the owner's look).
 8. **Save and load** (built, awaiting the owner's look).
 9. **A small job** with a reward (built, awaiting the owner's look): Ben wants the brute beaten and pays with a medal.
@@ -287,6 +307,7 @@ One more benchmark, box, lamp, door, item, meter, container, loot list, person, 
     one item and one person, by files alone; a test follows its files.
     **Making** (CR4 of [crafting.md](crafting.md), built, awaiting the owner's look): a table, the making screen, the notebook; `levels/making.ron`.
 12. **Benchmark scene** (built, awaiting the owner's look and the laptop's numbers): `--bench town`, a big level from a short file, with `sf_diag`'s report.
+13. **A pool** (built, awaiting the owner's look): swim, dive, breath, drown, get out; `cargo run -p sf_sample pool`.
 
 ## What the engine lacks
 
@@ -303,7 +324,7 @@ Found only in the game part, so every new game writes it again. Numbers stay (ot
 4. **Movement feel as tunables:** the framework's speeds and gravity are plain defaults; the game part has constants (`mw_player_bevy/src/feel.rs:19`; here `src/tunables.rs:84`).
 5. **Capsule feed:** the engine feeds only `Mover`s; bodies push, and doors stop for, an action-driven character only if the host writes its `CharacterCapsule`
    (`mw_walkers_bevy/src/physics.rs:602` `action_capsules`; here `src/doors.rs` `capsule`, the same few lines).
-6. **Slot times without clips:** the base move rules name clips; with none, the host must invent their lengths (here `src/fight.rs:99` `SlotTime`). The weapon's path has a reader (`SocketTracks::from_ron`).
+6. **Slot times without clips:** the base move rules name clips; with none, the host must invent their lengths (here `src/fight.rs:114` `SlotTime`). The weapon's path has a reader (`SocketTracks::from_ron`).
 7. **Focus query:** the keys are the engine's, and both games use them (`sf_player_bevy/src/interact.rs`: two keys, the list of verbs, `InteractLatch`). What a player faces is each game's choice of query
    (`mw_player_bevy/src/lib.rs` `update_focus`, a camera ray; here `src/usable.rs` `aim`, by facing), as are the systems that send candidates, keys and commands
    (`mw_interaction_bevy/src/input.rs` `candidates`, `commands`).
@@ -319,19 +340,27 @@ Found only in the game part, so every new game writes it again. Numbers stay (ot
     (`DialogueMemory::fire_all`). Still each game's: what the lines ask, carrying out what they do, and which topics are offered (`mw_rpg_bevy/src/dialogue.rs` `Rpg::after`, there from scripts; here
     `src/talk.rs` `Host::settle`). The sample shows no interjections, so `dialogue.passive.max` does nothing here; barks, exchanges and quick replies are the other game's alone, with their tunables.
 12. **Combat host:** sheets, slot times and tracks into `ActionRules` and `CombatData`, a `Fighter` from a record (`mw_player_bevy/src/combat.rs:706` `add`, `:896` `arm`; here `src/fight.rs:144`
-    `Fights::read`, `:229` `combatant`). That host registers the engine's `combat.*` tunables (`:339`); the sample only `combat.npc.*`, the others stay at their defaults.
-13. **The dead:** a body that lies and blocks no one (`mw_player_bevy/src/npc_fighters.rs:330` `bury`; here `src/fight.rs:370` `fall`), and falling out of the world for an action-driven body
-    (`mw_player_bevy/src/lib.rs:1137` `guard_fall`; here `fall`): the engine's own net (`sf_physics_bevy/src/character.rs:277` `fell_out`) has `Mover`s only.
-14. **Attacker host:** hits into `AiDamaged`, hostile on sight, back to its place (`mw_walkers_bevy/src/fight_sight.rs:137`; here `src/foes.rs:81`, `:89`, `:100`), and `combat.npc.*` from the store
-    (`mw_player_bevy/src/combat.rs:347` `read_tunables`; here `:50` `tune`).
-15. **Death host:** opening the death screen from the cycle and carrying out its choice (`mw_saves_bevy/src/death.rs:78`, `:122`; here `src/death.rs:38`), and a creature back at its place and whole:
-    the engine has no reset for one, so it is a new body (here `src/fight.rs:276` `place`).
+    `Fights::read`, `:229` `combatant`). The live `combat.*` numbers follow by themselves in both games since 2026-12-25
+    (`sf_combat_bevy/src/tuning.rs`): a game registers what it obeys, the game all of them, the sample `combat.npc.*` (and `SfShotsPlugin` its `combat.ranged.*`), the bar's, the thuds' and the lean's (`src/fight.rs` `obeyed`).
+13. **The dead:** a body that lies and blocks no one, and an action-driven body that falls out of the world, are the engine's since 2026-12-25, and both games use them (`sf_physics_bevy/src/fallen.rs`:
+    `lie_down`, `CorpseShape`; `report_fallen` tells `BodyFellOut` once per fall). Still each game's: when a dead one lies and what it loses (`mw_player_bevy/src/npc_fighters.rs` `bury`, a ragdoll takes it;
+    here `src/fight.rs` `fall`, once it is on the ground), and what follows a fall (`mw_player_bevy/src/lib.rs` `return_fallen`, back to the last ground; here death). The other game's two narrower guards, a
+    fall far below the last ground and the void under an interior, are its own (`guard_fall`).
+14. **Attacker host:** a landed hit told as `AiDamaged` and hostility on sight are the engine's since 2026-12-25, and both games use them (`sf_ai_bevy`: `src/damage.rs` `add_hits`; `src/on_sight.rs`, which makes
+    whoever carries `AiFightsOnSight` hostile once it has noticed that target). Still each game's: who would fight (`mw_walkers_bevy/src/fight_sight.rs`, a rating by distance; here every creature with
+    `senses`), and the way back to its place: the other game's walkers go home on the navmesh (`mw_walkers_bevy/src/reaction.rs`, Return) and keep their post, here, without a navmesh, `src/foes.rs` `go_back`
+    walks straight. `combat.npc.*` follows the store by itself (12).
+15. **Death host:** the death screen's life is the engine's since 2026-12-25, and both games use it (`sf_death_bevy/src/screen.rs`: `DeathWindow::keep` opens it with the fade, again after a load that failed,
+    keeps its model in step and closes it once the player lives; `load_chosen` asks for the last save; `death_screen_waits`, nothing runs while nobody is dead). Still each game's: which entries, the words of
+    the last save, what its own entries do (`mw_saves_bevy/src/death.rs`: choose a save; `mw_exterior_bevy/src/pause_menu.rs`: main menu; here `src/death.rs`: back at the start), and closing the other windows
+    at a death (`close_menus` there; here none). A creature back at its place and whole stays the sample's (`src/fight.rs` `place`, a new body): the other game's dead always go back to a save, whose load
+    makes every body in the cells around anew, so it has no use for a reset.
 16. **Save host:** the keys, the lines that say what came of it, closing windows on a load (`mw_saves_bevy/src/lib.rs:866`, `:909`, `:625`; here `src/save.rs:179`, `:197`, `:154`), and the user's data
     folder (`mw_boot_bevy/src/mods.rs:39`; here `src/main.rs:13`).
 17. **Quest host:** carrying out a stage, following a quest and telling the HUD (`mw_rpg_bevy/src/quest_track.rs:136` `follow`, `:73` `tell_hud`; here `src/jobs.rs:115`, `:125`), and rules that move a quest on
     by themselves (here `src/talk.rs:272` `Host::go_on`; the other game's are its scripts). `sf.quest.steps` has no name for its quest, so each host finds one elsewhere (here the word `job-<id>`).
 18. **Lamps and doors in a save:** no section holds them. They can be set (`LightRest`, `DoorRest`; `src/usable.rs:95` `rest`), so it is only a section.
-19. **Menu host:** phases to screens, carrying out the entries, the list of saves with its words (`mw_exterior_bevy/src/main_menu.rs:226`, `:308`, `pause_menu.rs:173`, `:199`, `leave.rs:69`,
+19. **Menu host:** the pause menu and leaving are the engine's (`sf_menu_bevy/src/pause.rs`, `leave.rs`) and both games use them; its entries are `ui.menu_entry` records. Still each game's: phases to screens, the main menu, the list of saves with its words (`mw_exterior_bevy/src/main_menu.rs:226`, `:308`, own pause entries `pause_menu.rs` `host_pause_menu`,
     `teardown.rs:79`, `mw_saves_bevy/src/menu.rs:389`, `:452`; here `src/menu.rs`).
 20. **Words in a rule:** `response` is a record id (`sf_rpg/src/rules/rule.rs:178`), which is folded to small letters (`sf_records/src/id.rs:14`): a first line needs a words file as well.
     A name that is not in it is shown as it is; nothing says so at the start.
@@ -346,9 +375,14 @@ Found only in the game part, so every new game writes it again. Numbers stay (ot
     (`mw_exterior_bevy/src/pause_menu.rs` `host_options`, tied to its graphics presets, 29; here `src/options.rs` `change`, `add`). Rows named after a tunable are the engine's (`sf_ui_bevy::TunableRowsPlugin`).
 26. **Measuring while one plays: gone,** `sf_devpanel_bevy` and `sf_console_bevy`; a game hands in its camera, the place's name, what holds its keys, its list of tunables
     (here `src/dev.rs` `DevTools`). Missing here: what upscaler runs.
-27. **Swimming and breath:** `sf_water` has the rules; switching a body to swimming, its stroke and drowning are the game's (`mw_environment_bevy/src/swim.rs:299` `swim_bodies`, `:427`, `breath.rs:186`). None here.
-28. **Loading screen host:** opening the engine's `LoadingScreen` for the phase, its progress, silence behind it (`mw_exterior_bevy/src/loading_screen.rs:127`, `:174`, `:66`). None here.
+27. **Swimming and breath: gone,** `sf_swim_bevy` (`SwimPlugin`, `BreathPlugin`), and both games use it (here `src/pool.rs`).
+28. **Loading screen host: gone,** `sf_menu_bevy/src/loading.rs` (`LoadingScreenPlugin`: a picture out of a folder, progress, silence behind it), and both games use it. When loading ends is the
+    game's, or `ends_when_drawn` for a world that is whole from the start (`src/lib.rs`).
 29. **Graphics presets:** the engine has the mechanism (`PresetsPlugin`); the page of levels, a pick and the kept level at the start are the game's (`mw_exterior_bevy/src/graphics_page.rs:97`, `:217`, `:166`,
     `quality_presets.rs:172`). None here.
 30. **People who live:** the engine has the orders (`sf_ai_bevy` `AiDirectives`); what makes one walk, sit and work is the game's (`mw_walkers_bevy/src/directive_drive.rs`, `slot_use.rs`, `activity.rs`,
     the last without a Morrowind crate). Here people stand (`src/people.rs:69`).
+31. **Water host:** still water and the sea with its shore are the engine's, and both games use them (`sf_water_host_bevy`: query, pool, sea, sight under water, tunables). Still the other
+    game's: the bed of streamed terrain, the optics by region (`mw_environment_bevy/src/water.rs` `add`) and the quality tier. The simulated shore of a level is the engine's too (`sf_shore_host_bevy`); each game's: the surf's sound, and when its rivers rest. Each game's: harm to who has no stat sheet, a death move without a blow (here `src/pool.rs` `drown`).
+32. **Who shoots:** each host says, tick by tick, that a fighter has something to shoot (`Launcher`: `mw_rpg_bevy/src/shot.rs:141`; here `src/shots.rs` `ready`), and what its things are through
+    `sf_shots_bevy::ShotItems`. The flight, its look, the hit and what stays are the engine's, and both games use them.

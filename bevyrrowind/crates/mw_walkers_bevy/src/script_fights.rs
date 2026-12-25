@@ -19,14 +19,14 @@ use bevy_log::debug;
 use bevy_math::Vec3;
 use sf_ai::{AwarenessBand, HostileReason, LastSeen, PerceptTarget};
 use sf_ai_bevy::{
-    AiActor, AiAwareness, AiCombatConfig, AiCombatSystems, AiEffectivePerception, AiHostilities, AiPerceptClock, AiPerceptionSettings,
-    AiPerceptionSystems, AiSightTimer, Perceivable, PerceivablePose,
+    AiActor, AiAwareness, AiCombatConfig, AiCombatSystems, AiEffectivePerception, AiHostilities, AiOnSightSystems, AiPerceptClock,
+    AiPerceptionSettings, AiPerceptionSystems, AiSightTimer, Perceivable, PerceivablePose,
 };
 use sf_combat_bevy::Combatant;
 use sf_coords::WorldPos;
 use sf_ids::ActorKey;
 
-use crate::fight_sight::{Body, FightSightSystems, feet};
+use crate::fight_sight::{Body, feet};
 use crate::physics::Dead;
 
 /// A script's fight order for an actor (module docs). One message for both, so their order holds.
@@ -45,7 +45,7 @@ pub fn add(app: &mut App) {
         apply_script_fights
             .run_if(resource_exists::<AiHostilities>)
             .after(AiPerceptionSystems::Damage)
-            .before(FightSightSystems)
+            .before(AiOnSightSystems)
             .before(AiCombatSystems),
     );
 }

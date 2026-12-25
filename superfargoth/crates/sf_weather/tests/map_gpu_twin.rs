@@ -9,7 +9,11 @@
 use std::borrow::Cow;
 
 use glam::{DVec2, IVec2};
-use sf_weather::{ClimateIx, ClimateRaster, ClimateRow, MAP_LAYERS, MAP_WGSL, MapGpuGeometry, MapTexel, WeatherMap, resolve_rects, row};
+use sf_records::RecordId;
+use sf_weather::{
+    Climate, ClimateIx, ClimateRaster, ClimateRow, CloudTerms, FogTerms, MAP_LAYERS, MAP_WGSL, MainWeather, MapGpuGeometry, MapTexel, MovingRecords,
+    PatchKind, PatchPart, SkyTerms, WeatherBook, WeatherMap, WeatherPreset, WeatherState, resolve_rects, row,
+};
 use wgpu::util::DeviceExt;
 
 const SIZE: u32 = 64;
@@ -78,10 +82,12 @@ impl Gpu {
     fn resolve(&self, geometry: &MapGpuGeometry, map: &WeatherMap, window: IVec2, rects: &[[i32; 4]]) {
         let words = |w: &[u32]| w.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
         let init = |label, contents: &[u8], usage| self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents, usage });
-        let params = init("params", &words(&geometry.params(window, rects)), wgpu::BufferUsages::UNIFORM);
+        let params = init("params", &words(&geometry.params(window, rects, map.gpu_kinds())), wgpu::BufferUsages::UNIFORM);
         let raster = init("raster", &words(&map.raster().gpu_cells()), wgpu::BufferUsages::STORAGE);
         let rows: Vec<u8> = map.gpu_rows().iter().flatten().flat_map(|x| x.to_le_bytes()).collect();
         let rows = init("rows", &rows, wgpu::BufferUsages::STORAGE);
+        let patches: Vec<u32> = map.gpu_patches().into_iter().flatten().collect();
+        let patches = init("patches", &words(&patches), wgpu::BufferUsages::STORAGE);
         let view = self.texture.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
         let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: None,
@@ -91,6 +97,7 @@ impl Gpu {
                 wgpu::BindGroupEntry { binding: 1, resource: raster.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 2, resource: rows.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&view) },
+                wgpu::BindGroupEntry { binding: 4, resource: patches.as_entire_binding() },
             ],
         });
         let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
@@ -210,4 +217,67 @@ fn gpu_resolve_matches_the_cpu_twin() {
     let d = compare(&gpu.read(), map.texels());
     eprintln!("strip resolve: max diff {d:.2e}");
     assert!(d <= 1e-3, "strip resolve differs by {d}");
+}
+
+/// Two climates, and storms and fog that drift over them close together; the east is half held by a script.
+fn moving() -> (WeatherBook, ClimateRaster, WeatherState) {
+    let id = |s: &str| RecordId::new(s);
+    let preset = |coverage: f32, dimming: f32, fog: f32| WeatherPreset {
+        clouds: CloudTerms { coverage, base: 800.0 + 900.0 * coverage, ..CloudTerms::default() },
+        sky: SkyTerms { overcast_dimming: dimming, ..SkyTerms::default() },
+        fog: FogTerms { height_density: fog, ..FogTerms::default() },
+        ..WeatherPreset::default()
+    };
+    let presets = [(id("clear"), preset(0.1, 0.0, 1e-5)), (id("storm"), preset(1.0, 0.8, 2e-4)), (id("fog"), preset(0.5, 0.3, 4e-3))];
+    let climate = |storm: f32, fog: f32| Climate { weights: vec![(id("clear"), 1.0), (id("storm"), storm), (id("fog"), fog)], ..Climate::default() };
+    let mut book = WeatherBook::new(presets, [(id("west"), climate(1.0, 1.0)), (id("east"), climate(0.6, 1.5))], []);
+    let (west, east) = (book.climate(&id("west")), book.climate(&id("east")));
+    let cells: Vec<_> = (0..32 * 32).map(|i| if i % 32 < 15 { west } else { east }).collect();
+    let raster = ClimateRaster::new(DVec2::new(-900.4, 300.6), 64.0, 32, 32, &cells, 200.0).expect("climates");
+    let storm = PatchKind { preset: id("storm"), under: Some(id("clear")), radius_m: [350.0, 700.0], ..PatchKind::default() };
+    let fog = PatchKind { preset: id("fog"), under: Some(id("clear")), parts: vec![PatchPart::Fog], radius_m: [300.0, 600.0], ..PatchKind::default() };
+    book.set_moving_records(MovingRecords::new([(id("main"), MainWeather::default())], [], [(id("a_storm"), storm), (id("a_fog"), fog)]));
+    assert!(book.set_moving(Some(&raster)));
+    let mut state = WeatherState::new(9);
+    // Slowly taken by a script over 400 hours: at 200 h patches have half the room there.
+    state.force(&id("east"), &id("clear"), 0.0, Some(400.0), Some(1.0e4));
+    (book, raster, state)
+}
+
+#[test]
+fn gpu_patches_match_the_cpu_twin() {
+    let Some(gpu) = Gpu::new() else {
+        eprintln!("no wgpu adapter; skipping the patch twin");
+        return;
+    };
+    let (book, raster, state) = moving();
+    let middle = DVec2::new(100.0, 1300.0);
+    let (mut worst, mut under, mut both) = (0.0_f32, 0, 0);
+    for i in 0..40 {
+        let hours = 180.0 + 3.7 * f64::from(i);
+        let mut map = WeatherMap::new(raster.clone(), SIZE, 32.0);
+        map.update(&book, &state, hours, 12.0, middle);
+        let (window, size) = map.window();
+        // A kind has a row only while it has a patch out.
+        assert_eq!(map.gpu_kinds() as usize, map.rows().len() - raster.climates().len());
+        gpu.resolve(&map.gpu_geometry(), &map, window, &resolve_rects(window, size, None));
+        worst = worst.max(compare(&gpu.read(), map.texels()));
+        for t in 0..size * size {
+            let at = map.texel_center(window + IVec2::new(t % size, t / size));
+            let over = map.site_at(at).iter().filter(|e| book.patch_preset(e.0).is_some_and(|_| e.1 > 0.05)).count();
+            under += usize::from(over > 0);
+            both += usize::from(over > 1);
+        }
+        // The window's strips under patches that stay: the same texels as a resolve of the whole.
+        let up = map.update(&book, &state, hours, 12.0, middle + DVec2::new(300.0, -280.0));
+        if up.recentered && !up.uniform {
+            assert!(!up.table_changed, "nothing moved");
+            let (moved, _) = map.window();
+            gpu.resolve(&map.gpu_geometry(), &map, moved, &resolve_rects(moved, size, Some(window)));
+            worst = worst.max(compare(&gpu.read(), map.texels()));
+        }
+    }
+    eprintln!("patches: max diff {worst:.2e}, {under} texels under one, {both} under both kinds");
+    assert!(under > 5000 && both > 200, "the patches are there: {under}, {both}");
+    assert!(worst <= 2e-3, "differs by {worst}");
 }

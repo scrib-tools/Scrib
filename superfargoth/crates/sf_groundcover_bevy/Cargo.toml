@@ -17,6 +17,7 @@ bevy_grass.workspace = true
 bevy_image.workspace = true
 # Visibility of the batch entities.
 bevy_camera.workspace = true
+bevy_color.workspace = true
 bevy_ecs = { workspace = true, features = ["std"] }
 # NotShadowCaster on the batches outside the near shadow range.
 bevy_light.workspace = true

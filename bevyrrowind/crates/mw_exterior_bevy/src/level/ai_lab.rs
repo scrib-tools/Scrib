@@ -33,7 +33,7 @@ use mw_ai::LampRounds;
 use mw_environment_bevy::weather::force_everywhere;
 use mw_ai::schedules::QuestSafety;
 use mw_walkers_bevy::ambient::AmbientShelters;
-use mw_walkers_bevy::doing::LifePlaces;
+use sf_people_bevy::doing::LifePlaces;
 use mw_walkers_bevy::door_pass::NpcRefusedDoors;
 use mw_weather::WeatherType;
 use sf_ai::ActorKey;
@@ -276,7 +276,7 @@ fn cycle(world: &mut World, forward: bool) -> String {
 }
 
 /// Game ms in a day: the sky's calendar, else the schedules'.
-fn day_ms(world: &World) -> Option<u64> {
+pub(super) fn day_ms(world: &World) -> Option<u64> {
     world
         .get_resource::<SkyConfig>()
         .map(SkyConfig::day_ms)
@@ -308,7 +308,7 @@ pub fn span_text(ms: u64) -> String {
 }
 
 /// Skips the clock by `ms` and hands the span to the tier-0 fast-forward; the confirmation.
-fn skip(world: &mut World, ms: u64, day_ms: u64) -> Option<String> {
+pub(super) fn skip(world: &mut World, ms: u64, day_ms: u64) -> Option<String> {
     let mut clock = world.get_resource_mut::<GameClock>()?;
     let from = clock.now;
     clock.skip(ms);

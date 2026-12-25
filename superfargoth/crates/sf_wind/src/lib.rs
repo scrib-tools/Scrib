@@ -8,12 +8,15 @@
 //! - [`WindState`]: the live wind: the gust field advected downwind
 //!   (integrated, wrapped to [`PERIOD`]), local [`WindSource`]s (directional,
 //!   radial, vortex; at most [`MAX_SOURCES`]) with lifetimes. Saveable.
+//! - [`WindShelter`]: a box in which the weather's wind is weaker (at most
+//!   [`MAX_SHELTERS`] a frame). The scene's, so not in the saved state.
 //! - [`WindFrame`]: one frame's upload for a floating origin
-//!   ([`WindParams`] + [`WindSourceGpu`]s) and its CPU sampler, the twin of
-//!   the WGSL module [`WESL`] (`wind_global`, `wind_gust`, `wind_source`).
+//!   ([`WindParams`] + [`WindSourceGpu`]s + [`WindShelterGpu`]s) and its CPU
+//!   sampler, the twin of the WGSL module [`WESL`] (`wind_global`,
+//!   `wind_gust`, `wind_source`, `wind_shelter`).
 //!
 //! Velocity = gust-field direction × mean speed × (1 ± gustiness by the gust
-//! envelope) × a log altitude profile, plus the sources. The field repeats
+//! envelope) × a log altitude profile × shelter, plus the sources. The field repeats
 //! every [`PERIOD`] meters, so it is sampled at `rel + (origin − drift) mod
 //! PERIOD` (whole lattice cells + a fraction) and stays exact across
 //! floating-origin shifts.
@@ -25,6 +28,7 @@
 
 mod field;
 mod frame;
+mod shelter;
 mod source;
 mod state;
 mod wind;
@@ -36,7 +40,8 @@ mod tests;
 pub use glam;
 
 pub use field::{GustSample, SOURCE_CORE};
-pub use frame::{WindFrame, WindParams, WindSourceGpu};
+pub use frame::{WindFrame, WindParams, WindShelterGpu, WindSourceGpu};
+pub use shelter::{MAX_SHELTERS, WindShelter, nearest_shelters};
 pub use source::{MAX_SOURCES, WindSource, WindSourceId, WindSourceKind};
 pub use state::{WindSettings, WindState};
 pub use wind::Wind;
@@ -47,6 +52,7 @@ pub use wind::Wind;
 pub const PERIOD: f64 = 1024.0;
 
 /// The WGSL (WESL, no imports) module: `WindParams`, `WindSource`,
-/// `WindGust`, `wind_gust`, `wind_profile`, `wind_global`,
-/// `wind_global_gusty` (a minimum gustiness on top), `wind_source_count`, `wind_source`. Pure functions, no bindings.
+/// `WindShelter`, `WindGust`, `wind_gust`, `wind_profile`, `wind_global`,
+/// `wind_global_gusty` (a minimum gustiness on top), `wind_source_count`, `wind_source`,
+/// `wind_shelter_count`, `wind_shelter`. Pure functions, no bindings.
 pub const WESL: &str = include_str!("shaders/sf_wind.wesl");

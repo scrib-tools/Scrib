@@ -200,7 +200,7 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   - *Edit mode* (`sf_ui_screens/src/hud_edit.rs` `HudEditScreen`, draft and undo in `sf_ui/src/hud_edit.rs` `HudEdit`): spawn it on
     the record `hud_edit` (`bevyrrowind/base/records/screens.ron`). Shows its draft by `HudLayout::set_player`, writes by `keep`, puts
     back on removal (`on_hud_edit_gone`). Boxes: `HudBoxes::arranged` (physical pixels). `UiNavEvent::repeated` tells a held
-    direction. Opened by `PauseChoice::HudLayout` (`mw_exterior_bevy/src/pause_menu.rs` `open_hud_edit`), the pause menu stays under it.
+    direction. Opened by the options' action `ui.hud.arrange` (`sf_menu_bevy/src/pause.rs` `open_hud_edit`), the options stay under it.
     Mouse: observers on `HudEditBox`; a pointer's `distance` is in window pixels, times `scale_factor() / UiScale` it is physical.
     Lining up: `sf_ui/src/hud_edit.rs` `snapped`. HUD nodes over a menu (toasts) are `Pickable::IGNORE`, or they take its presses.
 - **Followed quest on the HUD** (`sf_ui_screens/src/quest_line.rs`, `QuestLinePlugin`): slot `hud.quest`, its own node under
@@ -209,6 +209,11 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
 
 - **Player view rows** (Gameplay page, group `view`): mouse and controller sensitivity, invert up and down, field of view: `ui.setting` rows of
   `base/ui/options.ron` named after their tunables (`mw_rpg_bevy/src/player_options.rs`), to the camera in [locomotion-and-action](locomotion-and-action.md).
+
+- **Pause menu's host** (`sf_menu_bevy/src/pause.rs` `add`, both games): keeps the play screen open if the game wants it, opens the menu on its
+  `OpenMenu` when the game's condition says yes, lists the `ui.menu_entry` records (`UiRegistry::menu_entries`; `aside` = under the others, `action` = left out while the device in hand has a key for it), carries out Quit, Main menu,
+  Options. A game leaves out or greys an entry in `PauseMenuSystems::Offer`, carries out its own in `::Answer`.
+- **Leaving** (`sf_menu_bevy/src/leave.rs` `add`, both games): exit save, its notices, the window's close button (`close_when_requested` off).
 
 - **Play by gamepad**: the game's actions are `Control` rows of the `gameplay` context (`mw_controls_bevy/src/lib.rs`), each with
   its pad button, stick, or a named other way (a pause menu entry); the layout is in `ui-adapter.md` "Gamepad in play". D-pad up is `Control::ZoomHold`: tap switches the view, hold and
@@ -240,8 +245,9 @@ rest are stored. No console in screenshot or benchmark runs. Visual state of men
 ## Death screen (2026-12-18)
 `sf_ui_screens/src/death_screen.rs`: backdrop fade (0..1 from the app), window at 1, entries Load most recent save (absent without a
 save), then those in `DeathScreenModel::offers` (default Choose a save, Main menu; `Respawn` "Come back" for a game whose dead
-return, as `sf_sample/src/death.rs`); Back ignored, no timeout. Records "death" (Menu layer, no pause) in `mw_saves_bevy::death`;
-Fluent `death-*`. Spec `player-death.md`.
+return, as `sf_sample/src/death.rs`); Back ignored, no timeout. Its life is `sf_death_bevy/src/screen.rs`
+(`DeathWindow::keep` in one system of the game's, after `DeathSystems`, behind `death_screen_waits`; `load_chosen`); the game hands in the offers and the
+last save's line (`mw_saves_bevy::death`, the sample's `death.rs`). Record "death" (Menu layer, no pause); Fluent `death-*`. Spec `player-death.md`.
 
 ## Specs
 `superfargoth/docs/specs/ui.md`, `menus.md`, `console.md`, `journal-ui.md`, `ui-text.md`;
@@ -359,6 +365,8 @@ In the tabs, Confirm leads first to a tab the player never opened when it must b
 
 **Enemy bars are themeable** (a5c40628, BG-126): each part of the target and boss bars carries the name `#sf-enemy-<target|boss>-<part>` under `sf_ui_bevy::UiStyleRoot`, which `sf_ui_css` gives the theme sheet, so a sheet rule restyles it. A colour the sheet writes becomes the bar's base colour (`BarColor`); the fade multiplies that base, never replaces it.
 
+**Loading screen**: the host is `sf_menu_bevy/src/loading.rs` (`LoadingScreenPlugin`: a random picture of `LoadingPictures`' folder, progress from streaming or, without it, from the reveal gate, silence, its place under the fade's black). The game hands in `splash/` (`mw_exterior_bevy/src/loading_screen.rs`) and ends the phase itself (`phase.rs`); a game that does not stream uses `ends_when_drawn` with `sf_world_bevy::RevealGatePlugin`, as the sample does.
+
 - **A save whose place is gone** (its mod was taken out): `Streaming::is_unavailable` ends `Loading` at the main menu (`mw_exterior_bevy/src/phase.rs` `loading_done`), as a failed load does.
 
 **Character window** (U-P7): `sf_ui_screens::sheet_screen` is generic, on `kit::full_screen`: columns of sections of `kit::row` (name, value, a thin progress line), at the right `list_screen::write_detail` for the focused row (`SheetRow::over`, the lines of `detail`, `blocks`); a changed value has the class `better` or `worse` (`person.css`). The host is `mw_rpg_bevy::character_sheet`. Sections are `sf.stats.section` records (`sf_stats::page`, `bevyrrowind/base/records/character_sheet.ron`), two columns. A stat's words: Fluent `stat-<key>-about`; a skill's words and governing attribute: its `Skill` record. The Level row lists what each attribute would gain (`LevelingModel::offer`); while `LevelUpState::menu_entry` holds it has the key `level_up`, and choosing it writes `LevelUpAsk(OfferTrigger::Menu)`: the level-up opens over the sheet. Opens from the pause menu's Character entry; the `character` action has no default input (rebindable: a player who binds it opens and closes the window with it); the world pauses. `toggle` opens it only with a player sheet, no Menu or Modal screen and no loading screen. The focused row scrolls into view (`widgets::scroll_to_focus`, shared by every `ScrollArea`).
@@ -383,6 +391,37 @@ game. The game's one: `setup.again` (`mw_exterior_bevy/src/prepare_again.rs`), w
 with the resource `SetupDriver` answers it and sends `SetupEvent::{Finished, Quit}`. The page scrolls as one, its buttons stay; a dropped folder comes by `FileDragAndDrop`.
 A folder the host was given comes before the player's own, that before the usual places; work that failed or was stopped stays open whatever its check says, unless the player started with the failure and the content is the same (`SetupVerbs::made_from`); `SetupPlan::again` does
 finished work over; no step records is a failure (`SetupPlan::faults`).
+**Parts of a step's work** (`sf_ui/src/setup_parts.rs`): `Work(parts: [...])` names each part's `work` (a stage, or work the verb tells with
+`Progress::begin_work` / `end_work`, which may run side by side) and `steps` (the kinds of product it owns), `can_wait` and `without`. `SetupRun::parts` gives each its state,
+clock, size (`SetupVerbs::stocks`, from the host) and failures (`Progress::failed(step, line)` goes to the part that owns the kind). The last time and the failures are kept in
+`SetupChoices::parts`. A step without parts is listed as one. The game's parts: `base/records/setup_steps.ron`; `mw_boot_bevy/src/parts.rs` `Telling::during` wraps each work in `bake.rs` `run`
+and `Telling::failed` tells what failed; the sizes are `sf_bake` `Store::sizes`. A new chain or step of the bake needs its name in one part: `bake_tests.rs` runs a whole bake of an empty game and says which has none.
+**Prepare again** (one part): `SetupRun::prepare_again`, for a verb with `SetupVerbs::looks_over`, never while anything runs. The verb reads `Progress::to_look_over` (kinds of product) and does it as
+stage `LOOK_STAGE`; the part is Running meanwhile. Kept as `PartKept::again` until a run came to its end with the look, so a stop or a kill asks again. In the game `bake.rs` `look_over` over
+`sf_bake` `Store::look_over`: a bake takes a stored object as good without reading it, so the look reads each, deletes what is damaged (read twice, wrong twice) and first takes the profile's finish and
+fingerprint away; the bake then makes what is gone. What cannot be read stays and is told on the part.
+**Leave for later:** `SetupRun::leave` / `take_back` for a part with `can_wait`, until its work begins (`PartNow::can_leave`); kept in `SetupChoices::parts` (`PartKept::left`), a wrong entry is told and ignored.
+The verb asks `Progress::wants(work)` right before each work and answers `SetupCheck::DoneButLeft` once it went without some; a stage's `holds` says what each costs the bar. The bake: `Telling::unless_left`,
+then `sf_bake` `Store::save_without`: old products of the left steps (`mw_bake::early::steps_of`) stay listed, a mark only `Store::ended_without` knows stands in place of the fingerprint, no finish is stamped.
+Leaving a part after a stop calls the rest ready only where the verb itself said that the work ended (`SetupRun::ended`).
+**The start page** (`sf_ui_screens/src/start_page.rs`, its systems in `start_page_view.rs`, its words `StartLabels`): `StartPage` is a view over `StartPageModel`
+(title, version, whether the game can start, the run under way, `Vec<PartNow>`); presses come out as `StartPageEvent`, the host answers. Home has the large button (Play, else Prepare,
+else Cancel), Details a row per folder of the game (`SetupFolder`: label, path, what it lacks, "Another folder") and one per part, Mods a row per `StartMod` (`start_mods.rs`; plain rows with names for ids).
+All buttons are lines of `StartAct` (`StartPage::lines`), keyed by the part's or mod's id: the focus goes with a mod that moves and the list scrolls to it. One more button is a line there, its text and its intent.
+The host writes the model only when something differs, clocks in whole seconds: a page at rest starts no system.
+It stands on `kit::full_screen`; Back is a key or a click on the line of keys, named on Details and Mods only (`legend.rs`). At home the rows and the buttons scroll as one, so a small window with large words shows all. A page without a button only scrolls.
+To see it: `cargo run -p sf_ui_screens --example start_page`, a made-up host with its states on the panel (`examples/start_page/harbour.ron`).
+**The start page's driver** (`sf_ui_screens/src/start_run.rs`, `StartRunPlugin` with the resource `StartDriver`): over a `SetupRun` (`SetupRun::start_looking`: checks off the frame) and a `StartModHost`
+it writes the model when something differs, answers the presses and sends `StartEnd::{Play, Quit}`. A wanted folder, "Another folder" and "Add mods" open the `SetupScreen` folder page as screen `setup` over it.
+"Another folder" is `SetupRun::change_folder`, from `Ready`, `Failed` and `Finished`; Back (`keep_folder`) is the state there was, also after a refused folder. A good one: all is checked again, the mods are read anew
+(`StartModRun::follow`) and take over what was switched or moved and not saved (`ModList::carry_over`). "Save and play" checks,
+prepares what that finds, then plays. `start_mod_host.rs`: the host gives the mods folder, the profiles folder, its own mods (`fixed`), a `read` (run on a thread) and maybe a way to open a folder; the folder is watched
+(`ui.setup.mods_settle_s`). Save reads the profile anew, changes only `enabled` and `known`, writes whole or not at all; one that does not read is told and left alone. "Prepare again" for one part is
+offered where the verb looks over (`SetupRun::part_by_part`), never while something runs.
+**The game's start page**: off as shipped. A start without a command opens it with `ui.setup.start_page = true` in `<user data>/tunables.toml`, or once with `--setup page`; a start with a command never does
+(`apps/bevyrrowind/src/main.rs` `start_page`, `Setup::opens_page` and `start_page_on` in `mw_boot_bevy/src/first_start.rs`: the base records' value, then the player's file, before there is an app). `setup_app.rs` `add_page` is
+the app: `StartRunPlugin`, the screen record `start`, the player's tunables, and the mods of the selected profile (`mod_host`; the builtin mod, the install's data and weather and `morrowind.esm` are fixed). Play starts the
+program again with `--setup skip`, which goes to the game whatever the switch says. The page's tunables are known to every app that reads the player's file (`mw_devtools_bevy/src/perf/tunables.rs` `add`), or a value there would end the game.
 
 **Barter and the service lists** fill the window: `sf_ui_screens/src/trade.rs` (theirs, the deal, yours) and `service_list.rs` (rows, the focused one), hosts in
 `mw_rpg_bevy/src/dialogue/`. What each part shows: `superfargoth/docs/specs/services.md` "Screens"; state: `docs/briefs/ui/services.md`.

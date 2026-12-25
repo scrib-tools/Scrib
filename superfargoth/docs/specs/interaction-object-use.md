@@ -438,7 +438,7 @@ IN35 (player) and IN9 (NPC) build on OU2 instead of MG7b; MG7b's runtime grip ta
   greybox table, chair and stool beside it, Fargoth to fetch the bucket (`StartErrand` `Give(player)`, Alt+5); every
   `ObjectUseChanged` shows `object_use.ron reloaded: N uses, K issues` on the kit's toast. No clips: the owner tunes
   the guessed grips here live (check IN-OU-grip). Reachable: `grip_lab_tests.rs` over the real install.
-- **OU5 (2026-12-03)** held-use sequence (`mw_walkers_bevy` `npc_hold.rs`, `held_host.rs`): `UseHeld { holder,
+- **OU5 (2026-12-03)** held-use sequence (`sf_people_bevy` `npc_hold.rs`, `held_host.rs`): `UseHeld { holder,
   use_id }` sets a `PendingHeldUse` and stops the running held use; `held_host::ends` turns a walker's `Stopped` use
   while it still holds into "start the next" (`HeldPresent.use_started` false), and the link starts the pending use
   (its class must be the held prop's) instead of the carry. Decided: no `then` chain for held uses (a `then` fires only

@@ -13,9 +13,9 @@ use std::sync::OnceLock;
 use bevy_app::prelude::*;
 pub use sf_devpanel_bevy::run_tunables::TUNABLES_META;
 use sf_devpanel_bevy::run_tunables::RunTunables;
-use sf_tunables_bevy::Catalog;
+use sf_tunables_bevy::{Catalog, TunablesAppExt};
 pub use sf_tunables_bevy::catalog::{non_default_label, run_overrides};
-use sf_tunables_bevy::overrides::OverrideSet;
+pub use sf_tunables_bevy::overrides::OverrideSet;
 use sf_tunables_bevy::sf_tunables::{self, AnyDef};
 
 /// The file name of the user dev file in the user data folder.
@@ -29,6 +29,13 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("mw_devtools_bevy::live_ab", crate::live_ab::PANEL_ALIASES),
     ("mw_environment_bevy::shadow_tunables", mw_environment_bevy::shadow_tunables::ALIASES),
     ("sf_fx", sf_fx::TUNABLES),
+    ("sf_cloth", sf_cloth::TUNABLES),
+    ("sf_cloth::drawing", sf_cloth::DRAWING_TUNABLES),
+    ("sf_cloth::near", sf_cloth::NEAR_TUNABLES),
+    ("sf_cloth::sim", sf_cloth::SIM_TUNABLES),
+    ("sf_cloth::push", sf_cloth::PUSH_TUNABLES),
+    ("sf_cloth::parts", sf_cloth::PARTS_TUNABLES),
+    ("sf_heat", sf_heat::TUNABLES),
     ("sf_effects", sf_effects::TUNABLES),
     ("sf_reactions_bevy", sf_reactions_bevy::TUNABLES),
     ("sf_audio", sf_audio::TUNABLES),
@@ -70,6 +77,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_atmos_bevy", sf_atmos_bevy::TUNABLES),
     ("sf_precip_bevy", sf_weather_bevy::sf_precip_bevy::TUNABLES),
     ("sf_weather_bevy", sf_weather_bevy::TUNABLES),
+    ("sf_weathermap_bevy", sf_weathermap_bevy::TUNABLES),
     ("sf_sky::exposure", sf_sky_bevy::sf_sky::exposure::TUNABLES),
     ("sf_sky::fill", sf_sky_bevy::sf_sky::fill::TUNABLES),
     ("sf_sky::lamp_cache", sf_sky_bevy::sf_sky::lamp_cache::TUNABLES),
@@ -82,6 +90,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_sky_bevy::lamp_shadow_switch", sf_sky_bevy::lamp_shadow_switch::TUNABLES),
     ("sf_sky_bevy::local_lights", sf_sky_bevy::local_lights::TUNABLES),
     ("sf_sky_bevy::shadow_budget", sf_sky_bevy::SHADOW_BUDGET_TUNABLES),
+    ("sf_lamp_place_bevy", sf_lamp_place_bevy::TUNABLES),
     ("sf_sky_bevy::quality", sf_sky_bevy::quality::TUNABLES),
     ("sf_diag_bevy::crash", sf_diag_bevy::crash::TUNABLES),
     ("sf_devpanel_bevy::perf_panel", crate::perf_panel::TUNABLES),
@@ -125,7 +134,8 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_save_bevy", sf_save_bevy::TUNABLES),
     ("sf_death_bevy", sf_death_bevy::TUNABLES),
     ("mw_walkers_bevy::ambient", mw_walkers_bevy::ambient::SHELTER_TUNABLES),
-    ("mw_walkers_bevy::in_view", mw_walkers_bevy::in_view::TUNABLES),
+    ("sf_people_bevy::directive_drive", sf_people_bevy::directive_drive::TUNABLES),
+    ("sf_people_bevy::in_view", sf_people_bevy::in_view::TUNABLES),
     ("mw_walkers_bevy::door_openers", mw_walkers_bevy::door_openers::SCHEDULE_TUNABLES),
     ("sf_crime_bevy::host", sf_crime_bevy::HOST_TUNABLES),
     ("sf_crime_bevy::challenge", sf_crime_bevy::CHALLENGE_TUNABLES),
@@ -140,7 +150,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("mw_walkers_bevy::follow_doors", mw_walkers_bevy::follow_doors::TUNABLES),
     ("mw_walkers_bevy::head_track", mw_walkers_bevy::head_track::TUNABLES),
     ("mw_walkers_bevy::labels", mw_walkers_bevy::labels::TUNABLES),
-    ("mw_walkers_bevy::stand_in", mw_walkers_bevy::stand_in::TUNABLES),
+    ("sf_people_bevy::stand_in", sf_people_bevy::stand_in::TUNABLES),
     ("mw_walkers_bevy::lamp_round", mw_walkers_bevy::lamp_round::TUNABLES),
     ("mw_walkers_bevy::light_inputs", mw_walkers_bevy::light_inputs::TUNABLES),
     ("mw_walkers_bevy::mannerism", mw_walkers_bevy::mannerism::TUNABLES),
@@ -191,7 +201,9 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_ui_screens::chargen_screen", mw_rpg_bevy::chargen_screen::CHARGEN_TUNABLES),
     ("sf_ui_screens::stealth_eye", mw_player_bevy::hud::STEALTH_EYE_TUNABLES),
     ("sf_ui::main_menu", mw_rpg_bevy::player_options::MAIN_MENU_TUNABLES),
+    ("mw_boot_bevy::first_start", mw_rpg_bevy::player_options::SETUP_TUNABLES),
     ("sf_ui::progress", mw_rpg_bevy::player_options::PROGRESS_TUNABLES),
+    ("sf_ui_screens::start_page", mw_rpg_bevy::player_options::START_TUNABLES),
     ("sf_ui::sizes", mw_rpg_bevy::player_options::SIZE_TUNABLES),
     ("sf_ui::theme", mw_rpg_bevy::player_options::THEME_TUNABLES),
     ("mw_player_bevy::use_gesture", mw_player_bevy::use_gesture::TUNABLES),
@@ -304,6 +316,11 @@ pub fn store_with(sets: &[OverrideSet]) -> Result<sf_tunables::Tunables, String>
 
 /// The run's overrides over this game's catalog ([`RunTunables`]).
 pub(super) fn add(app: &mut App, sets: Vec<OverrideSet>, bench: bool) {
+    // What the start before the game reads, in an app of its own: the player's file may name it, so every app that reads the file knows it.
+    use mw_rpg_bevy::player_options::{PROGRESS_TUNABLES, SETUP_TUNABLES, START_TUNABLES};
+    for known in [SETUP_TUNABLES, START_TUNABLES, PROGRESS_TUNABLES] {
+        app.register_tunables(known);
+    }
     app.add_plugins(RunTunables {
         sets,
         bench,
@@ -418,7 +435,7 @@ mod tests {
         }
         // One of each list a run of 2026-12-23 reported missing.
         for name in [
-            "ai.exec.stuck_timeout_s", "mw.ai.wander.walk_slack_s", "ai.shelter.cover_rays", "ai.tier.promote_per_tick", "mw.ai.view.max_m",
+            "ai.exec.stuck_timeout_s", "mw.ai.wander.walk_slack_s", "ai.shelter.cover_rays", "ai.tier.promote_per_tick", "ai.view.max_m",
             "mw.nav.door_approach_m", "groundcover.statics.reach_m", "sky.lightning.flash_max", "sky.moon.sky_scatter",
         ] {
             assert!(store.id(name).is_some(), "{name} is not in CATALOG");
@@ -451,6 +468,20 @@ mod tests {
             .filter(|name| store.id(name).is_none())
             .collect();
         assert!(missing.is_empty(), "not in CATALOG: {missing:?}");
+    }
+
+    /// A refused value would end the run (here: the test program).
+    #[test]
+    fn a_players_own_value_for_the_start_page_does_not_end_the_game() {
+        let user = temp("start", "ui.setup.start_page = true\nui.setup.mods_settle_s = 2.0\nui.setup.known_after_s = 9.0\n");
+        let mut app = App::new();
+        app.add_plugins(sf_tunables_bevy::TunablesPlugin);
+        add(&mut app, run_overrides(&[], &[], false, Some(&user)).unwrap(), false);
+        app.finish();
+        assert!(app.world().resource::<OverrideRefusals>().0.is_empty());
+        let tunables = app.world().resource::<Tunables>();
+        assert!(tunables.flag(tunables.id("ui.setup.start_page").unwrap()));
+        assert!(!catalog_store().unwrap().flag(catalog_store().unwrap().id("ui.setup.start_page").unwrap()), "off as shipped");
     }
 
     #[test]

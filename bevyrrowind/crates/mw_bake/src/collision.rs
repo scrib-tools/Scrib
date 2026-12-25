@@ -37,9 +37,9 @@ use std::time::Duration;
 use mw_nif::NodeKind;
 use mw_nif::anim::Target;
 use rayon::prelude::*;
-use sf_bake::{BakeError, Baker, Inputs, Manifest, PlanCx, ProductKey, RunCx, StepStats, Store};
-use sf_controller::steps::{COLLISION_COOK, CollisionCookStep, CollisionRules, CollisionSettings};
-use sf_controller::{CollisionBuilder, CollisionMesh, SurfaceId};
+use sf_bake::{BakeError, Baker, Decoded, Manifest, PlanCx, ProductKey, ProductSource, RunCx, StepStats, Store};
+use sf_controller::steps::{COLLISION_COOK, COLLISION_SURFACE, CollisionCookStep, CollisionRules, CollisionSettings, RENDER_ORIGIN};
+use sf_controller::{CollisionBuilder, CollisionMesh, SurfaceNames, SurfaceSheet, texture_stem};
 
 use crate::ModelUse;
 use crate::importer::dynamic_parts;
@@ -78,7 +78,7 @@ impl Source {
             Self::Authored => "authored (RootCollisionNode)",
             Self::RestPose => "rest-pose NIF geometry (animated, MRK)",
             Self::AllGeometry => "all NIF geometry (fallback)",
-            Self::RenderLod => "render LOD0 (non-NIF)",
+            Self::RenderLod => RENDER_ORIGIN,
             Self::None(NoCollision::Actor) => "none: skinned (actor)",
             Self::None(NoCollision::Marker) => "none: NC marker",
             Self::None(NoCollision::EmptyCollisionNode) => "none: empty RootCollisionNode",
@@ -187,6 +187,20 @@ fn is_editor_marker(name: &str) -> bool {
 /// The model's collision source and mesh ("none" sources give an empty
 /// mesh).
 pub fn collision_of(nif: &mw_nif::Model, weld: f32) -> (Source, CollisionMesh) {
+    let (source, mesh, _) = named_collision_of(nif, weld);
+    (source, mesh)
+}
+
+/// [`collision_of`] with the sheet of its triangles' textures (`collision.surface`).
+pub fn named_collision_of(nif: &mw_nif::Model, weld: f32) -> (Source, CollisionMesh, SurfaceSheet) {
+    let mut names = SurfaceNames::default();
+    let (source, mut mesh) = textured(nif, weld, &mut names);
+    let sheet = SurfaceSheet::take(source.label(), &names, &mut mesh);
+    (source, mesh, sheet)
+}
+
+/// The mesh with the id `names` gives each triangle's texture as its surface.
+fn textured(nif: &mw_nif::Model, weld: f32, names: &mut SurfaceNames) -> (Source, CollisionMesh) {
     let none = |why| (Source::None(why), CollisionMesh::default());
     if nif.had_skin {
         return none(NoCollision::Actor);
@@ -204,7 +218,7 @@ pub fn collision_of(nif: &mw_nif::Model, weld: f32) -> (Source, CollisionMesh) {
     let moving = moving_nodes(nif);
     // `MRK` drops only `Tri EditorMarker…` shapes (line 274), everywhere.
     let keep = |i: usize| selection.collides[i] && !moving[i] && !(nif.marker && is_editor_marker(&nif.nodes[i].name));
-    let build = |extra: &dyn Fn(usize) -> bool| {
+    let mut build = |extra: &dyn Fn(usize) -> bool| {
         let mut builder = CollisionBuilder::new(weld);
         for (i, node) in nif.nodes.iter().enumerate() {
             if let Some(mesh) = node.mesh.and_then(|m| nif.meshes.get(m))
@@ -212,7 +226,8 @@ pub fn collision_of(nif: &mw_nif::Model, weld: f32) -> (Source, CollisionMesh) {
                 && extra(i)
             {
                 let transform = glam::Affine3A::from_cols_array(&world[i].to_cols_array());
-                builder.add(&mesh.positions, &mesh.indices, transform, SurfaceId::DEFAULT);
+                let texture = nif.materials.get(mesh.material).and_then(|m| m.base_texture.as_deref());
+                builder.add(&mesh.positions, &mesh.indices, transform, names.id(texture.map_or("", texture_stem)));
             }
         }
         builder.finish()
@@ -239,6 +254,20 @@ fn is_nif(subject: &str) -> bool {
     subject.rsplit('.').next().is_some_and(|ext| ext.eq_ignore_ascii_case("nif"))
 }
 
+/// What [`Sheets`] holds at most.
+// tunables: const (a memory bound of the build tool; a smaller one only parses models a second time)
+const SHEETS_LIMIT_BYTES: usize = 64 * 1024 * 1024;
+
+/// The sheets `collision.cook` came by, by the model file's digest: `collision.surface`, which runs after it, parses only the
+/// models whose mesh was not cooked in this bake.
+struct Sheets(Decoded<SurfaceSheet>);
+
+impl Default for Sheets {
+    fn default() -> Self {
+        Self(Decoded::new(SHEETS_LIMIT_BYTES))
+    }
+}
+
 /// The Morrowind [`CollisionRules`] (module docs). Other model formats a
 /// mod points at (`.glb`) take the framework default.
 #[derive(Clone, Copy, Debug)]
@@ -248,6 +277,13 @@ pub struct MwCollisionRules {
 }
 
 impl MwCollisionRules {
+    fn parse(self, subject: &str, step: &str, cx: &mut RunCx<'_>) -> Result<(CollisionMesh, SurfaceSheet), BakeError> {
+        let bytes = cx.read_file(subject)?;
+        let nif = mw_nif::load(&bytes).map_err(|e| BakeError::step(&ProductKey::new(step, subject), e))?;
+        let (_, mesh, sheet) = named_collision_of(&nif, self.weld);
+        Ok((mesh, sheet))
+    }
+
     /// Bump when [`collision_of`]'s output changes. 2: `OpenMW` selection
     /// rules (last `RootCollisionNode`, switch first child, hidden nodes, `MRK`).
     /// 3: the static fallback is every NIF triangle, not the render LOD1.
@@ -271,9 +307,21 @@ impl CollisionRules for MwCollisionRules {
         if !is_nif(subject) {
             return Ok(None);
         }
-        let bytes = cx.read_file(subject)?;
-        let nif = mw_nif::load(&bytes).map_err(|e| BakeError::step(&ProductKey::new(COLLISION_COOK, subject), e))?;
-        Ok(Some(collision_of(&nif, self.weld).1))
+        let (mesh, sheet) = self.parse(subject, COLLISION_COOK, cx)?;
+        let size = sheet.held_bytes();
+        cx.shared::<Sheets>().0.insert(cx.file_fingerprint(subject)?, Arc::new(sheet), size);
+        Ok(Some(mesh))
+    }
+
+    fn sheet(&self, subject: &str, cx: &mut RunCx<'_>) -> Result<Option<SurfaceSheet>, BakeError> {
+        if !is_nif(subject) {
+            return Ok(None);
+        }
+        let digest = cx.file_fingerprint(subject)?;
+        if let Some(sheet) = cx.shared::<Sheets>().0.get(&digest) {
+            return Ok(Some((*sheet).clone()));
+        }
+        Ok(Some(self.parse(subject, COLLISION_SURFACE, cx)?.1))
     }
 
     fn version(&self) -> u32 {
@@ -281,7 +329,7 @@ impl CollisionRules for MwCollisionRules {
     }
 }
 
-/// Registers `collision.cook` with the Morrowind rules. Models the rules
+/// Registers `collision.cook` and `collision.surface` with the Morrowind rules. Models the rules
 /// don't cover (`.glb`) collide with their full render LOD0 too.
 pub fn register(baker: &mut Baker) {
     let rules = MwCollisionRules::default();
@@ -289,12 +337,12 @@ pub fn register(baker: &mut Baker) {
     CollisionCookStep::register(Arc::new(rules), settings, baker);
 }
 
-/// `collision.cook` of every model.
+/// `collision.cook` and `collision.surface` of every model.
 pub fn collision_keys(models: &[String]) -> Vec<ProductKey> {
-    models.iter().map(|m| ProductKey::new(COLLISION_COOK, m.as_str())).collect()
+    [COLLISION_COOK, COLLISION_SURFACE].iter().flat_map(|step| models.iter().map(|m| ProductKey::new(*step, m.as_str()))).collect()
 }
 
-/// Models, placements and triangles of one [`Source`].
+/// Models, placements and triangles of one origin.
 #[derive(Clone, Debug, Default)]
 pub struct SourceStats {
     pub models: u32,
@@ -302,6 +350,8 @@ pub struct SourceStats {
     /// Models whose mesh came out empty.
     pub empty: u32,
     pub triangles: u64,
+    /// Of those, the ones without a texture's name: they have the default surface.
+    pub unnamed: u64,
     /// The most placed model paths (with their placements), for spot checks.
     pub examples: Vec<String>,
 }
@@ -309,46 +359,48 @@ pub struct SourceStats {
 /// What `collision.cook` produced over a model set.
 #[derive(Clone, Debug, Default)]
 pub struct CollisionReport {
-    pub by_source: BTreeMap<Source, SourceStats>,
-    /// Models without a product or whose NIF failed to load.
+    /// By where the shape comes from ([`Source::label`], [`RENDER_ORIGIN`], [`NO_SHEET`], [`OTHER_SHAPE`]).
+    pub by_source: BTreeMap<String, SourceStats>,
+    /// Models without a product.
     pub failed: Vec<(String, String)>,
     /// The step's counters and the bake's wall time, when known.
     pub step: Option<(StepStats, Duration)>,
 }
 
-/// Classifies every model (parsing its NIF again) and reads its
-/// `collision.cook` product from the manifest.
-pub fn report(
-    store: &Store,
-    manifest: &Manifest,
-    inputs: &dyn Inputs,
-    models: &BTreeMap<String, ModelUse>,
-) -> CollisionReport {
+/// Origin in a [`CollisionReport`] of a shape without a (readable) `collision.surface` product.
+pub const NO_SHEET: &str = "no sheet of names";
+/// Origin in a [`CollisionReport`] of a shape its sheet does not fit: a mod's `.sfcol`.
+pub const OTHER_SHAPE: &str = "a mod's own shape, unnamed";
+
+/// Reads every model's `collision.cook` and `collision.surface` products from the manifest.
+pub fn report(store: &Store, manifest: &Manifest, models: &BTreeMap<String, ModelUse>) -> CollisionReport {
     let rows: Vec<_> = models
         .par_iter()
-        .map(|(path, model_use)| -> Result<(Source, u32, u64), (String, String)> {
+        .map(|(path, model_use)| -> Result<(String, u32, u64, u64), (String, String)> {
             let fail = |e: &dyn fmt::Display| (path.clone(), e.to_string());
-            let source = if is_nif(path) {
-                let bytes = inputs.read_file(path).map_err(|e| fail(&e))?;
-                collision_of(&mw_nif::load(&bytes).map_err(|e| fail(&e))?, MwCollisionRules::default().weld).0
-            } else {
-                Source::RenderLod
-            };
             let digest = manifest.get(COLLISION_COOK, path).ok_or_else(|| fail(&"no collision.cook product"))?;
             let bytes = store.get(&digest).map_err(|e| fail(&e))?;
             let mesh = CollisionMesh::from_bytes(&bytes).map_err(|e| fail(&e))?;
-            Ok((source, model_use.placements, mesh.triangles.len() as u64))
+            let sheet = manifest.get(COLLISION_SURFACE, path).and_then(|d| store.get(&d).ok()).and_then(|b| SurfaceSheet::from_bytes(&b).ok());
+            let triangles = mesh.triangles.len();
+            let (origin, unnamed) = match sheet {
+                Some(sheet) if sheet.fits(&mesh) => (sheet.origin.clone(), sheet.unnamed()),
+                Some(_) => (OTHER_SHAPE.to_owned(), triangles),
+                None => (NO_SHEET.to_owned(), triangles),
+            };
+            Ok((origin, model_use.placements, triangles as u64, unnamed as u64))
         })
         .collect();
     let mut out = CollisionReport::default();
-    let mut ranked: BTreeMap<Source, Vec<(u32, &String)>> = BTreeMap::new();
+    let mut ranked: BTreeMap<String, Vec<(u32, &String)>> = BTreeMap::new();
     for (row, path) in rows.into_iter().zip(models.keys()) {
         match row {
-            Ok((source, placements, triangles)) => {
-                let stats = out.by_source.entry(source).or_default();
+            Ok((source, placements, triangles, unnamed)) => {
+                let stats = out.by_source.entry(source.clone()).or_default();
                 stats.models += 1;
                 stats.placements += placements;
                 stats.triangles += triangles;
+                stats.unnamed += unnamed;
                 stats.empty += u32::from(triangles == 0);
                 ranked.entry(source).or_default().push((placements, path));
             }
@@ -369,17 +421,20 @@ impl fmt::Display for CollisionReport {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let models: u32 = self.by_source.values().map(|s| s.models).sum();
         let triangles: u64 = self.by_source.values().map(|s| s.triangles).sum();
-        writeln!(f, "collision.cook: {models} models, {triangles} triangles, {} failed", self.failed.len())?;
+        let unnamed: u64 = self.by_source.values().map(|s| s.unnamed).sum();
+        writeln!(f, "collision.cook: {models} models, {triangles} triangles ({unnamed} without a texture's name), {} failed", self.failed.len())?;
         for (source, s) in &self.by_source {
             let mean = if s.models > s.empty { s.triangles as f64 / f64::from(s.models - s.empty) } else { 0.0 };
             writeln!(
                 f,
-                "  {:40} {:5} models ({:4} empty) {:7} placements {:9} tris (mean {mean:6.0})  e.g. {}",
-                source.label(),
+                "  {:40} {:5} models ({:4} empty) {:7} placements {:9} tris (mean {mean:6.0}), {:9} unnamed ({:5.1} %)  e.g. {}",
+                source,
                 s.models,
                 s.empty,
                 s.placements,
                 s.triangles,
+                s.unnamed,
+                s.unnamed as f64 * 100.0 / s.triangles.max(1) as f64,
                 s.examples.join(", ")
             )?;
         }
@@ -468,6 +523,53 @@ mod tests {
         let mut nif = with_collision_node();
         nif.marker = true;
         assert_eq!(collision_of(&nif, 1e-3).0, Source::Authored);
+    }
+
+    #[test]
+    fn the_sheet_names_each_triangles_texture() {
+        let paint = |t: &str| mw_nif::Material { base_texture: Some(format!("textures/{t}.tga")), ..mw_nif::Material::default() };
+        let mut nif = render_only();
+        nif.nodes.push(node("beside", Some(0), NodeKind::Geometry, Some(1)));
+        nif.nodes.push(node("bare", Some(0), NodeKind::Geometry, Some(1)));
+        nif.nodes[2].transform.translation = [5.0, 0.0, 0.0];
+        nif.nodes[3].transform.translation = [9.0, 0.0, 0.0];
+        nif.meshes.push(quad(1.0, false));
+        nif.nodes[3].mesh = Some(2);
+        nif.materials = vec![paint("tx_zorp"), paint("TX_Goo"), mw_nif::Material::default()];
+        (nif.meshes[1].material, nif.meshes[2].material) = (1, 2);
+        let (source, mesh, sheet) = named_collision_of(&nif, 1e-3);
+        let names: Vec<_> = (0..mesh.triangles.len()).map(|t| sheet.name(t)).collect();
+        assert_eq!(names, [Some("tx_zorp"), Some("tx_zorp"), Some("tx_goo"), Some("tx_goo"), None, None]);
+        assert_eq!((source, sheet.origin.as_str()), (Source::AllGeometry, Source::AllGeometry.label()));
+        // The mesh is the one without names, to the byte.
+        for m in &mut nif.materials {
+            m.base_texture = None;
+        }
+        assert_eq!(collision_of(&nif, 1e-3).1.to_bytes(), mesh.to_bytes());
+        // No collision, nothing to name.
+        nif.had_skin = true;
+        assert_eq!(named_collision_of(&nif, 1e-3).2.triangles, Vec::<u16>::new());
+    }
+
+    #[test]
+    fn the_report_counts_unnamed_triangles_by_origin() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let mut manifest = Manifest::default();
+        let mut models = BTreeMap::new();
+        let mesh = collision_of(&render_only(), 1e-3).1;
+        let sheet = |triangles: Vec<u16>| SurfaceSheet { origin: "made up".into(), names: vec!["tx_goo".into()], triangles };
+        for (model, sheet) in [("half", Some(sheet(vec![1, 0]))), ("all", Some(sheet(vec![1, 1]))), ("other", Some(sheet(vec![1]))), ("old", None)] {
+            manifest.products.insert(ProductKey::new(COLLISION_COOK, model), store.put(&mesh.to_bytes(), true).unwrap());
+            if let Some(sheet) = sheet {
+                manifest.products.insert(ProductKey::new(COLLISION_SURFACE, model), store.put(&sheet.to_bytes(), true).unwrap());
+            }
+            models.insert(model.to_owned(), ModelUse { records: 1, placements: 3 });
+        }
+        let report = report(&store, &manifest, &models);
+        let of = |o: &str| (report.by_source[o].models, report.by_source[o].triangles, report.by_source[o].unnamed);
+        assert_eq!((of("made up"), of(OTHER_SHAPE), of(NO_SHEET)), ((2, 4, 1), (1, 2, 2), (1, 2, 2)));
+        assert!(report.to_string().contains("(5 without a texture's name)"), "{report}");
     }
 
     #[test]

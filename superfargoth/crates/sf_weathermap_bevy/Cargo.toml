@@ -1,0 +1,41 @@
+[package]
+name = "sf_weathermap_bevy"
+description = "The weather map in a running game (weather/patches.md): a developer's panel with the world from above, its weather now or some hours ahead, and what comes next where the player stands; off by default"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Minimal Bevy (ARCHITECTURE §8b rule 6), as sf_texview_bevy. The host adds it beside the weather.
+[lib]
+doctest = false
+
+[dependencies]
+bevy_app = { workspace = true, features = ["std"] }
+# Assets<Image> (the picture), Handle.
+bevy_asset.workspace = true
+bevy_color.workspace = true
+bevy_ecs = { workspace = true, features = ["std"] }
+bevy_image.workspace = true
+bevy_math = { workspace = true, features = ["std"] }
+# Texture format and size of the picture.
+bevy_render.workspace = true
+bevy_text.workspace = true
+# Real time between two pictures.
+bevy_time = { workspace = true, features = ["std"] }
+bevy_ui.workspace = true
+sf_records.workspace = true
+# GameClock, SkyConfig (the calendar).
+sf_sky_bevy.workspace = true
+sf_tunables.workspace = true
+sf_tunables_bevy.workspace = true
+sf_weather.workspace = true
+sf_weather_bevy.workspace = true
+workspace-hack.workspace = true
+
+[dev-dependencies]
+# The page's made-up island, read as the page's tool reads it.
+ron.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true

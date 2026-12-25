@@ -201,6 +201,11 @@ fixed ticks, a red run once more with the same seed, exit code 1 if it is not gr
 travel, `bevyrrowind/crates/mw_playtest_bevy/src/jump.rs`) or says `travel: Walk`. A window closed before the last
 step is a red run; `--stay` leaves it open after the end. Files and verbs: `superfargoth/docs/specs/playtest.md`. Every run writes what its frames cost per step: `target/playtest/<name>-<seed>-frames.md` (`superfargoth/crates/sf_playtest/src/frames.rs`).
 
+## A level changed from the console
+With `LevelEditPlugin` (`superfargoth/crates/sf_level_edit_bevy/src/lib.rs`; the sample has it, the Morrowind game not yet) a click with the console open selects an object
+of the standing level; `level.move x y z`, `level.turn`, `level.scale`, `level.copy`, `level.delete`, `level.undo` build only that object again, with its body, and
+`level.save <name>` writes the whole as a new level file. Refused: objects with an interaction def and held ones. A navmesh is not built again.
+
 ## Known limits
 Live A/B, console and BRP exist only in interactive `view`/`scene` runs, not screenshot or bench runs. Agents judge no
 visuals; `--screenshot` is for the owner. Re-run `bevyrrowind bake` after animation slot changes.

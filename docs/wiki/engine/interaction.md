@@ -189,13 +189,13 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `sf_interaction_bevy::HeldProp { prop, class, gates }`, the class from the data layers' bindings on the pivot's
   `ItemBase`). The class's `<class>.carry` use names a `sf.interact.carry_class` (speed, sprint, roll; base mod
   `one_hand`/`pole`/`two_hand`) that `carry_commands` applies in both views. Third person + a carried prop with a carry
-  use: the use runs; the shared host (`mw_walkers_bevy/src/held_host.rs`; the player body's `HeldDrawn` from
+  use: the use runs; the shared host (`sf_people_bevy/src/held_host.rs`; the player body's `HeldDrawn` from
   `mw_player_bevy/src/held.rs`) feeds bones and the clip clock, plays the use clip on the upper (or full) montage slot, and after Evaluate puts the prop on the hand bone (`HeldAttach` → `Carrier::set_attached`: the
   body is kinematic on that pose, no spring), blended over `interact.carry.present_blend_s`; finger poses go through
   `sf_anim_bevy::PoseOverride`; `grip.rs` takes the use's hand IK (ledge > use > brace). First person, a drag or no
   carry use: the spring. A camera switch `StopUse`s / restarts the use; the grab and `HeldProp` stay. A use ending
   on its own releases the prop (`CarryInput::Release`).
-- **NPC held props (IN9a)**: `mw_walkers_bevy/src/npc_hold.rs` `HoldProp { holder, prop }` gives a walker a
+- **NPC held props (IN9a)**: `sf_people_bevy/src/npc_hold.rs` `HoldProp { holder, prop }` gives a walker a
   `Holder` with a `TickView` (the carrier's view: the mover's tick position at eye height, along its facing,
   `walker_view`, rewritten each fixed tick; a walker has no `CellCoord` of its own, so without it every grab came
   back `Nothing`, BG-216) and grabs the item's body (`CarryInput::GrabBody`; a grab the carrier refuses warns and
@@ -232,7 +232,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   (`mw_interaction_bevy/src/report.rs:90`). A chair that leads in (IN9b: a listed movable piece whose class has a
   use with `then: slot:<verb>`) is not offered on the grant: a `SeatLead` goes to the host (`lead_step`), the seat
   is offered once its `done`; after the exit its `on_leave` runs the same way before the release. The player's host
-  is `mw_walkers_bevy::lead_in::seat_leads::<PlayerFeed>` (`mw_player_bevy/src/held.rs`). A use with an `approach`
+  is `sf_people_bevy::lead_in::seat_leads::<PlayerFeed>` (`mw_player_bevy/src/held.rs`). A use with an `approach`
   (IN9b2: stand point + yaw in the seat frame; the chair's is 0.85 m behind the backrest, facing +Z) starts from
   there: the host first aligns the body onto it (`SeatLeadAlign`, straight move at `interact.use.align_mps`, turn at
   `interact.use.align_turn_dps`), then the seat is offered from the spot.
@@ -242,7 +242,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   pose (the exit pose seen from the slot frame), the root eases onto the frame over `blend_s` while the loop clip
   blends in, and eases back out on the exit (`WarpOutput::blend`; the avatar keeps foot IK on meanwhile). A baked clip
   still wins. The same rules serve every pose verb: sit, lean and lie only pick the slot and its clip family.
-  **Where an NPC stands beside a slot** (`mw_walkers_bevy/src/footing.rs`, 2026-12-08; spec "Using a slot" 1 and 4, the
+  **Where an NPC stands beside a slot** (`sf_people_bevy/src/footing.rs`, 2026-12-08; spec "Using a slot" 1 and 4, the
   walkers' `EndPoseFree`): an entrance or exit is used only when the mover's capsule fits there over a floor; else the
   nearest free place to it, no farther from the slot, not behind a wall, with a way on to the next spot. The navmesh alone
   cannot say: it is baked with the chairs at home, and a chair drawn out from its table has its Front entrance in the
@@ -452,7 +452,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `LoosenFurniture` -> `GrabBody`; carried or dragged by the class's `mass_kg`; refused while seated, in use, too heavy or stuck
   (words: `mw_rpg_bevy` `use_outcome.rs` `REASONS`); its slots are off until `FurnitureRested`. A record bound to a prop class
   stays out of the near precombine (`mw_bake/src/far.rs` `movable_furniture`, BG-208).
-  An NPC's `HoldProp` on a `FurniturePivot` loosens then grabs it (`mw_walkers_bevy/src/npc_hold.rs`), the class's
+  An NPC's `HoldProp` on a `FurniturePivot` loosens then grabs it (`sf_people_bevy/src/npc_hold.rs`), the class's
   carry use on its hands; `LetGo { at }` puts it down there.
 
 ### Activities (chains of uses as data)
@@ -461,13 +461,15 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   `take`, `put_back`, `use`, `wait`, `repeat`). Built with the object uses into `ObjectUseData::activities()`
   (`sf_interaction_bevy/src/object_use.rs:60`), reloaded and its issues logged with them. Shipped: `tavern.drink_and_sit`
   (`bevyrrowind/base/records/activities.ron`).
-- **Host.** A walker whose serving directive is `Custom(<activity>)` runs it (`mw_walkers_bevy/src/activity.rs:646` `drive_activities`,
+- **Host.** A walker whose serving directive is `Custom(<activity>)` runs it (`sf_people_bevy/src/activity.rs:1466` `drive_activities`,
   scheduled by `walkers.rs:508` `add_activities` before the slot use, the errands and the wander). Roles are filled at the start
   (`find_roles`, `:876`; a role nobody fills is looked for again every `interact.activity.find_every_s`, for `find_wait_s`, while the
   routine goes on, then the directive is cancelled; still in a slot or with its hands at work, it holds the pose and waits at most
-  `step_timeout_s` first), the runner's asks go through the slot use (`slot_use.rs:145` `ActivitySlot`), the held link (`HoldProp`,
+  `step_timeout_s` first), the runner's asks go through the slot use (`sf_people_bevy::slot_use::ActivitySlot`), the held link (`HoldProp`,
   `UseHeld`, `LetGo`) and the errands' stand pose (`npc_hold.rs` `walk_stand`). While it runs, the wander, `GoTo`, lamp rounds and
   errands wait (it has the pose and keeps the hands: next section).
+- **In another game:** `activity::add::<W, D>`, `doing::add::<F>`, `body_lost::add::<W>` (`sf_people_bevy`): `W` the person's `Routine`, `D` what the game
+  keeps beside a stack (`DirectiveEnds`), `F` its facts for an offer's `when` (`PersonFacts`); `()` where it has none.
 - **Ends.** The directive gone: the runner unwinds (cup put back, chair pushed in); on its way to a chair or a cup it just stops. A
   directive above it, a reaction, tier 0 or a despawn: let go and leave at once, chair left out; its directive stays and starts afresh
   later. Nothing held or claimed after any (`activity_tests.rs`). Outcome: `ActivityOver` and a log line.
@@ -482,7 +484,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   (`StartUse::travel`). Roles are near from home to home (`activity.rs` `fill`); `put_back` goes to the prop's home, or where it was taken
   when that is occupied, without a surface, out of reach by foot or out of an arm's reach (`not_home`). Furniture moved in a save from
   before homes were kept gets its authored pose as home when activated (`home::adopt`, from `sf_world_bevy` `AuthoredPoses`).
-- **A base settles** (the chair scoot, LF-2 C2b; `mw_walkers_bevy/src/slot_use.rs` "Settle"; not seen in the game). A base record's
+- **A base settles** (the chair scoot, LF-2 C2b; `sf_people_bevy/src/slot_use.rs` "Settle"; not seen in the game). A base record's
   `settle_in` / `settle_out` name uses of the slot's own object (`seat`: `scoot_in`, `scoot_out` → `chair.scoot_in`/`scoot_out` in
   `object_use.ron`). After the enter the sitter rides its chair back toward the chair's home (at most the slide's distance), and the slot
   reports the body in only then, so the seated reach is measured from the moved seat; before the exit the chair goes out by as much.
@@ -502,7 +504,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
 
 ### The performer (who has an NPC's body)
 
-- **One component**, `WalkerBody` (`mw_walkers_bevy/src/performer.rs`) over the Bevy-free `Performer`
+- **One component**, `WalkerBody` (`sf_people_bevy/src/performer.rs`) over the Bevy-free `Performer`
   (`sf_interaction/src/performer.rs`): per `Part` an `Ask` of channels (`pose`, `hand_l`, `hand_r`, `mouth`, `gaze`), what it keeps
   from being lent, and a strength (`Borrow`, `Displace`, `Abort`). The table of parts and asks is in the spec
   (`interaction-activities.md` "The performer").
@@ -513,7 +515,7 @@ systems), the Morrowind adapter `mw_interaction` (defs from records and meshes) 
   a put-down's clip plays on after its `release`: an errand asked for then is refused, a greeting is voice and head only.
 - **Borrowing.** A `Borrow` part gets nothing that any other part keeps, above or below it (`taken(part, channel)` says so), and
   nothing waits for it (`below()` skips it).
-- **Order on the tick:** `HostSystems` (`performer.rs`): `Activity`, `Slot`, `Lamp`, `Errand`, `Gesture` (the everyday gestures),
+- **Order on the tick:** `HostSystems` (`sf_people_bevy/src/performer.rs`; the game orders them in `mw_walkers_bevy/src/performer.rs`): `Activity`, `Slot`, `Lamp`, `Errand`, `Gesture` (the everyday gestures),
   then the wander.
 - **Everyday gestures** (`mw_walkers_bevy/src/mannerism.rs`; records `bevyrrowind/base/records/mannerisms.ron`, choice
   `sf_interaction/src/mannerism.rs`): the lowest part, `Borrow`. An NPC that stands near a viewer makes one that fits weather, roof, hour, a

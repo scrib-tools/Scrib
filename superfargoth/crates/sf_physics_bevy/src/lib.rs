@@ -18,6 +18,7 @@
 //!   under a per-frame time budget.
 //! - Counters (`physics/...`) when the app runs `SfDiagPlugin`; collider
 //!   wireframes with the `debug` feature ([`PhysicsDebug`]).
+//! - The dead and who fell out of the world ([`fallen`], feature `controller`), for action-driven bodies.
 //! - Body proxies ([`proxies`], feature `controller`): per-bone kinematic
 //!   capsules a physics layer poses on a character it holds (character-shapes S3).
 
@@ -45,6 +46,8 @@ pub mod body_block;
 pub mod character;
 #[cfg(feature = "debug")]
 mod debug;
+#[cfg(feature = "controller")]
+pub mod fallen;
 #[cfg(feature = "ragdoll")]
 pub mod ragdoll;
 #[cfg(feature = "controller")]
@@ -55,16 +58,21 @@ mod proxies_tests;
 mod platform_tests;
 #[cfg(all(test, feature = "controller"))]
 mod capsule_tests;
+mod rides;
 pub mod stream;
 #[cfg(test)]
 mod kinematic_tests;
 #[cfg(test)]
 mod motion_tests;
 #[cfg(test)]
+mod rides_tests;
+#[cfg(test)]
 mod tests;
 
 #[cfg(feature = "controller")]
 pub use character::{CharacterCapsule, CharacterCrushed, CharacterFellOut, CharacterPhysics, CharacterStats, ImpactOnCharacter, crushed, refresh_base_motion};
+#[cfg(feature = "controller")]
+pub use fallen::{BodyFellOut, CorpseShape, lie_down, report_fallen};
 #[cfg(feature = "controller")]
 pub use proxies::{BodyProxies, ProxyHolder, ProxyStats, ShapeCounters, ShapeSystems, ShapeWindow};
 #[cfg(feature = "debug")]
@@ -75,6 +83,7 @@ pub use sf_physics;
 pub use ragdoll::{LYING_REST_GET_UP, Ragdoll, RagdollConfig, RagdollFailed, RagdollGotUp,RagdollLoader, RagdollAtRest, RagdollMode, RagdollSource, RagdollStats, Ragdolls, clip_root_body, FrameQuery, move_frame, world_frame};
 #[cfg(any(feature = "ragdoll", feature = "controller"))]
 pub use sf_ragdoll;
+pub use rides::{RIDES_STATE_OWNER, Ride, RideHost};
 pub use stream::{
     BodyLoader, CollisionReady, ItemBase, ItemBody, ItemContent, ItemMotion, ItemPivot, KinematicPlacements, PhysicsBodySource, PhysicsHook, PhysicsShapeSource,
     PhysicsStreaming, SMALL_STATE_OWNER, STATE_OWNER, STATE_VERSION, ShapeLoader, hook_items, hook_physics,
@@ -280,7 +289,7 @@ impl Plugin for PhysicsPlugin {
             .add_systems(
                 Update,
                 (
-                    (sync_active, stream::apply_inserts, stream::terrain_chunks)
+                    (sync_active, stream::apply_inserts, rides::settle.run_if(rides::asks), stream::terrain_chunks)
                         .chain()
                         .in_set(PhysicsSystems::Stream)
                         .after(StreamingSystems::Drive),
@@ -297,6 +306,8 @@ impl Plugin for PhysicsPlugin {
         character::add(app);
         #[cfg(feature = "controller")]
         body_block::add(app);
+        #[cfg(feature = "controller")]
+        fallen::add(app);
         #[cfg(feature = "controller")]
         proxies::add(app);
         #[cfg(feature = "ragdoll")]
