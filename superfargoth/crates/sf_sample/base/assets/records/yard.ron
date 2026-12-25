@@ -28,8 +28,8 @@
     "pearl": (item: "sample/pearl"),
   })),
 
-  // The door (`interact` in the level). Whoever has an item has the state `has.<item>`, wherever they carry it; `yard.unlocked` is this
-  // door's own state, which the outcome below gives it. So: without the key only "Locked", with it "Unlock", then as any door.
+  // The door (`interact` in the level). Whoever has an item has the state `has.<item>`, wherever they carry it; `yard_unlocked` is this
+  // door's own state (no dot in its name), which the outcome below gives it. So: without the key only "Locked", with it "Unlock", then as any door.
   define(kind: "sf.interact.verb", id: "locked", value: (label: "Locked")),
   define(kind: "sf.interact.verb", id: "unlock", value: (label: "Unlock")),
   define(kind: "sf.interact.def", id: "sample/yard_door", value: (
@@ -39,13 +39,13 @@
       verb: "close", requires: (all: ["door.open"]),
     )) },
     verbs: {
-      "locked": Some((requires: Some((none: ["yard.unlocked", "has.sample/yard_key"])))),
-      "unlock": Some((requires: Some((all: ["has.sample/yard_key"], none: ["yard.unlocked"])))),
-      "open": Some((requires: Some((all: ["yard.unlocked"], none: ["door.open"])))),
+      "locked": Some((requires: Some((none: ["yard_unlocked", "has.sample/yard_key"])))),
+      "unlock": Some((requires: Some((all: ["has.sample/yard_key"], none: ["yard_unlocked"])))),
+      "open": Some((requires: Some((all: ["yard_unlocked"], none: ["door.open"])))),
     },
   )),
   define(kind: "sf.interact.outcome", id: "sample/yard_unlock", value: (
-    verb: "unlock", def: Some("sample/yard_door"), adds: { "yard.unlocked": UntilRemoved },
+    verb: "unlock", def: Some("sample/yard_door"), adds: { "yard_unlocked": UntilRemoved },
   )),
 
   // The steps, and what moves the quest on by itself. The key put down again is to be fetched again.

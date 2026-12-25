@@ -40,7 +40,7 @@ impl Run {
         self.walk_to(KeyCode::KeyW, "Unlock");
         assert!(self.feet().x > DOOR_X);
         self.tap(KeyCode::KeyE);
-        assert_eq!((self.prompt(), self.yard_door()), (Some(("E", "Open")), 0.0));
+        assert_eq!((self.prompt(), self.yard_door()), (Some(("E", "Open")), 0.0), "it is not unlocked");
         self.tap(KeyCode::KeyE);
         self.frames(60);
         assert!(self.yard_door() > 0.99);
