@@ -14,6 +14,8 @@ const CAT: ActorKey = ActorKey(3);
 const DAN: ActorKey = ActorKey(4);
 const EVE: ActorKey = ActorKey(5);
 const PLAYER: PlayerKey = PlayerKey(9);
+const CONFIG: MemoryConfig =
+    MemoryConfig { per_npc: 32, facts_max: 100, forget_below: 0.05, confidence_mul: 0.7, max_hops: 3, swap_n: 2, min_share_confidence: 64 };
 
 fn kinds() -> FactKinds {
     let mut db = RecordDb::new();
@@ -49,7 +51,7 @@ struct World {
 
 impl World {
     fn new() -> Self {
-        Self { kinds: kinds(), config: MemoryConfig::default(), store: MemoryStore::default() }
+        Self { kinds: kinds(), config: CONFIG, store: MemoryStore::default() }
     }
     /// The store and the rules at `now`.
     fn at(&mut self, now: GameTime) -> (&mut MemoryStore, MemoryRules<'_>) {

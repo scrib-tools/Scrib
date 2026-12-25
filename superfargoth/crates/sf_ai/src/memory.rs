@@ -103,7 +103,7 @@ impl FactKinds {
     }
 }
 
-/// Limits and rates (the host binds them; all guesses until played).
+/// Limits and rates. No defaults here: the host binds the `ai.memory.*` and `ai.gossip.*` tunables (`ai-memory.md` "Tunables").
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MemoryConfig {
     /// Facts one person keeps.
@@ -120,12 +120,6 @@ pub struct MemoryConfig {
     pub swap_n: usize,
     /// Less sure than this: not passed on.
     pub min_share_confidence: u8,
-}
-
-impl Default for MemoryConfig {
-    fn default() -> Self {
-        Self { per_npc: 32, facts_max: 16384, forget_below: 0.05, confidence_mul: 0.7, max_hops: 3, swap_n: 2, min_share_confidence: 64 }
-    }
 }
 
 /// What the rules of memory are, and when it is.
