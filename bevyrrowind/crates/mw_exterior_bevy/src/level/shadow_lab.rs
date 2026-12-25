@@ -366,7 +366,7 @@ mod tests {
         assert!(level.cameras.iter().any(|c| c.name == "both"), "camera both");
         let mut world = StaticWorld::new(WorldPos::from_f64(bevy::math::DVec3::ZERO));
         for object in &level.objects {
-            let mesh = super::super::collision(object, &object.mesh(), &mut SurfaceNames::default());
+            let mesh = sf_level_bevy::place::collision(object, &object.mesh(), &mut SurfaceNames::default());
             let shape = StaticShape::new(&mesh).expect("a solid object");
             world.insert(&std::sync::Arc::new(shape), sf_coords::WorldTransform::from_pos(WorldPos::from_f64(object.at.as_dvec3())));
         }

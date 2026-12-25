@@ -1,0 +1,15 @@
+// A long banner that hangs from a bar along its top (`sf.cloth.kind`, superfargoth/docs/specs/cloth.md "Model"): it swings out as a
+// whole. Fields: flag.ron. Every value is a Guess until the owner looked.
+[
+  define(kind: "sf.cloth.kind", id: "banner", value: (
+    size_m: (0.9, 2.2),
+    held: (edges: [Top]),
+    weight_kg_m2: 0.6, // heavy weave
+    stiffness: 0.25,
+    air_grip: 1.2, // it stands across the wind
+    flutter_deg: 18,
+    light_through: 0.2,
+    touch: true,
+    wind_height_m: 3,
+  )),
+]
