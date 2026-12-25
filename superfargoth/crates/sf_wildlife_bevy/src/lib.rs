@@ -226,13 +226,13 @@ fn wake(
     let mut room = settings.max_animals.saturating_sub(herds.living.values().map(|l| l.members.len()).sum());
     for home in near {
         let kind = &wildlife.file.kinds[home.kind];
-        let herd = Herd::new(home, kind, &*wildlife.land);
-        if herd.members.len() > room {
+        let newcomer = Herd::new(home, kind, &*wildlife.land);
+        if newcomer.members.len() > room {
             break;
         }
-        room -= herd.members.len();
-        let members = stood(&herd, &*wildlife.land).map(|now| (now, now, shapes.spawn(&mut commands, entry, kind, now))).collect();
-        herds.living.insert(herd.home.id, Living { herd, members });
+        room -= newcomer.members.len();
+        let members = stood(&newcomer, &*wildlife.land).map(|now| (now, now, shapes.spawn(&mut commands, entry, kind, now))).collect();
+        herds.living.insert(newcomer.home.id, Living { herd: newcomer, members });
     }
 }
 
@@ -241,7 +241,7 @@ fn stood<'a>(herd: &'a Herd, land: &'a dyn Land) -> impl Iterator<Item = Stood> 
 }
 
 /// One tick of every herd that is awake.
-#[allow(clippy::needless_pass_by_value)] // system parameters
+#[allow(clippy::too_many_arguments, clippy::needless_pass_by_value)] // system parameters
 fn step(
     time: Res<Time<Fixed>>,
     clock: Option<Res<GameClock>>,
