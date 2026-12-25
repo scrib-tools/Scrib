@@ -18,12 +18,13 @@ A bake took 75 to 140 s on 4 cloud cores; the first run also builds the tools. B
   `worldgen-landuse.md`, `worldgen-ground.md`. One more hamlet is five lines in `recipes/worlds/<name>/sites.toml`.
 - **Bridges** (WG-BR1, `worldgen-bridges.md`; page `docs/reviews/sheet-bridges-2026-12-25.html`, waits for the owner: planks, stone or by road;
   railings everywhere?). Built is what every answer needs, as planks on posts; kinds are rows in `bridges.toml`. Skerry Sound: 6 bridges of 7 to 14 m, all
-  clear of the water, steepest slope 0.34; the other two worlds are being baked.
+  clear of the water, steepest slope 0.34. Ashmother Isle: 9 of 7 to 24 m, all clear, 0.28.
 - BG-581 fixed.
 
 ## Known, not done
 
 - Houses, crops and walls are stand-ins without research or a page. No stone arches, no decks for causeways. Bridges and houses have no switch.
+- In Ashmother's village, at (75 east, 2400 south), two streets cross the brook 2 m apart: their two decks lie in each other.
 - Research on bridges: only open source could be opened, no source on a shipped game.
 - Frame cost not measured: 47,000 to 130,000 crop plants a world, 2,500 to 7,000 wall pieces, 160 to 200 houses.
 - `scrib-worldgen`: everything is on `claude/lane-world`; its `main` waits for whoever may merge there. CI never ran.
