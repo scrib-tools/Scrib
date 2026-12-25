@@ -224,6 +224,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_camera::feel", sf_camera_bevy::FEEL_TUNABLES),
     ("sf_camera::edges", sf_camera_bevy::EDGE_TUNABLES),
     ("sf_action::view", sf_action_bevy::VIEW_FACING_TUNABLES),
+    ("sf_action::freerun", sf_action_bevy::FREERUN_TUNABLES),
     ("sf_action::input", sf_action_bevy::INPUT_TUNABLES),
     ("sf_travel", sf_travel::TUNABLES),
     ("sf_map", sf_map::TUNABLES),
