@@ -78,6 +78,9 @@ What the owner named, each to be closed by its lane with one line in the handoff
   - `climb`: the box "Mouse Right / Pin" lies over the line of keys, its cap dark on dark (yours on `claude/ui-magic` may have it already: then bring it in). Alchemy with nothing chosen says "Brew 1 of 0": say what to choose, no numbers.
   - `people`: "You are ready to advance. Level up from the menu." still stands under the open level up (your cf344fea1 is not in `claude/ui` yet). The picture there is right.
   - `solid`: the quit question's text touches the edge of its box; the scripts' question box has room around it: use the same box.
+- **Fifth round, trial 5dba9ef0a (25th 10:13, real art, 2560x1440): every screen the script knows opens and closes, no log error (recharging not opened).** Two sightings from one picture each; look in the code first, a few lines or none, features go on:
+  - `screens`: talk to somebody who sits and cannot turn (Arrille), from behind: the picture strip shows the back of the head. If the talk camera only takes the player's side, it goes to where the face is seen.
+  - `gaps`: creation, Race: no figure in the middle about a second after opening; Face, Class and Review have one. Late or missing?
 - Switched off on purpose, change nothing: `alchemy.enabled`, `self_repair.enabled`, `magic.bolt.enabled` wait for the owner's look.
 
 **Pictures for every lane, ready now:** `claude/ui-pictures` has the command (`docs/briefs/ui/pictures.md` there): your screen in ten states in about 5 seconds, with a list of cut and overlapping texts. Use it before you call a screen finished.
