@@ -1,7 +1,7 @@
 # Step sounds (lane sound)
-**To test:** `bevyrrowind scene level-step-sounds` with sound (switch "Steps sound by the ground", Insert; on there, off in the game: `audio.step.enabled`). Walk,
+**To test:** `bevyrrowind scene level-step-sounds` with sound (switch "Steps sound by the ground", Insert; on there, on in the game too: `audio.step.enabled`). Walk,
 run and sneak over the ground and the strips (wood, stone, metal), jump from the three blocks. Listen for: the soft ground against the hard strips, a run with
-sounds of its own, silence while sneaking, a landing that fits the height. In the game: console `audio.step.enabled true`, then wade and swim.
+sounds of its own, silence while sneaking, a landing that fits the height. In the game: wade and swim.
 
 Researched. The owner's answer (25th, 15:19): C, boots and ground, and sneaking is silent. Built so.
 
@@ -9,7 +9,7 @@ Researched. The owner's answer (25th, 15:19): C, boots and ground, and sneaking 
 Records `sf.audio.step` and their cues in `bevyrrowind/base/records/step_sounds.ron`; sounds of files the game never named: `SOUN` in `sounds.ron` there. Lookup
 `sf_audio/src/footsteps.rs`, systems `mw_audio_bevy/src/steps.rs`. One more needs: a line in the file.
 
-## Nobody has heard it
+## Heard on a page, never in the game
 The steps, landings, splash and strokes are the laptop's first choices, by measurement; metal is a Guess at another pitch (nothing was chosen). "Run" from 3 m/s
 is a Guess. All land is soft, a paved road too.
 
@@ -21,10 +21,17 @@ records), clippy of these five libraries with `--all-targets`, the censuses. Not
 ## For the laptop
 Start the scene once and look for `sf.audio.step names sounds that are not there` and `no such sound` in the log: no file name of `sounds.ron` was seen by this session.
 
+## The approved sounds (owner, 25th, 19:20: "all the sounds seem very good", both for variety)
+In the game and on: `audio.step.enabled`, `audio.event.enabled`, `audio.impact.enabled` are `true` in `base/records/tunables.ron`; delete a row there to
+turn one off. Cues with two choices hold both (`levels`, `rates`: each at the loudness and speed it was heard at); signals (screens, a lock that opens, a trap
+disarmed) have the first alone. Brought in: steps, landings, splash, locked doors (stone and metal by the door's opening sound), chests, blows, shots, hits and
+slides, touch lab, screens, the bag's levels.
+**To check on the laptop:** the log for `no such sound` and `names sounds that are not there`; whether metal and stone doors rattle by their make (the opening
+sounds' names in `event_sounds.ron`, `on`, are not checked against the install); the slide loops' seams; the frame time with impacts on (never measured).
+Not brought in, because nothing in the game plays them yet: `blow_critical`, `block_shield`, `fall_*`, `splash_thing`, `chest_closes`, `ui_level_up`.
+
 ## Next
-1. The rest of the laptop's choices (`claude/orders`, `docs/briefs/lanes/sounds_ready.ron`, `sounds_new.ron`), not brought in: blows, impacts, shots, the interface and the
-   bag's levels. They replace what the game plays today, and the order says off in the game until the owner has picked. So first a switch: a record "this cue
-   instead of that one" that `CueBank::resolve` follows while a tunable is on; then the files as such rows.
+1. A place for the six above: a critical blow and a shield's block in `hit_feel.ron`'s way, a falling body, a thing into water, a chest that closes, a level gained.
 2. Locks, traps, chests and raised skills: built, `event-sounds.md`.
 3. Terrain layers get a surface word each, then snow, ash and wet ground.
 4. The systems of `steps.rs` move into `sf_audio_bevy` (feature `steps`); a walker of the sample is heard.
@@ -33,5 +40,5 @@ Start the scene once and look for `sf.audio.step names sounds that are not there
    or reverb (audio.md "Backend").
 
 ## Lines to add
-- CHANGELOG: Feet sound by the ground, the boots and the pace, landings and swimming are heard, sneaking is silent (`audio.step.enabled`, off; scene `level-step-sounds`).
+- CHANGELOG: Feet sound by the ground, the boots and the pace, landings and swimming are heard, sneaking is silent (`audio.step.enabled`; scene `level-step-sounds`).
 - ROADMAP 2.6: steps by ground `[~]`, built, off, awaiting AU-10.

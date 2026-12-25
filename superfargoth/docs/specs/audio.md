@@ -29,7 +29,7 @@ music with crossfades. Volumes follow a bus mixer. Nothing here is gameplay.
   frame (`fade_voices` re-applies gains to every sink). Bevy's `GlobalVolume` is not used (it does
   not reach already-playing sinks).
 - **Cues** (`sf_audio::CueBank`, `SoundGroup`): gameplay asks for a cue id; the group picks a variant
-  (weighted, no immediate repeat: the Wwise random container / FMOD multi-instrument / UE Sound Cue
+  (weighted, each with its own level and rate, no immediate repeat: the Wwise random container / FMOD multi-instrument / UE Sound Cue
   Random) and rolls a volume and pitch in its ranges. A group carries its bus, its attenuation
   (`None` = 2D) and a max-instances cap (new plays over it are dropped). Ids that are not groups play
   as one sound under `CueBank::default_group` (Sfx, default curve), so every bank sound is a cue.
@@ -151,7 +151,7 @@ music with crossfades. Volumes follow a bus mixer. Nothing here is gameplay.
   `PhysicsAudioPlugin` writes them from `PhysicsEvents`. Pitch by speed and mass waits for content.
   As data (2026-12-23): record `sf.audio.impact`, one per surface by its name: `hits: [(from N·s, cue)]`, `slide`, `against:
   {surface: (hits, slide)}`; `default` speaks for every surface without one. `ImpactMap::load` makes the map, the host gives each
-  name its id. Limbs (`Layer::RAGDOLL`, `POWERED`) are silent, and so is what touches them. Switch `audio.impact.enabled` (off):
+  name its id. Limbs (`Layer::RAGDOLL`, `POWERED`) are silent, and so is what touches them. Switch `audio.impact.enabled` (off; a game turns it on in its own tunables):
   off, the bridge reports nothing. The numbers above are the tunables `audio.impact.*`.
 - **Flights** (2026-12-24; `sf_audio::FlightSounds`, record `sf.audio.flight`): a projectile's release, loop and hit on the world, by
   surface; as built in combat-delivery.md "Sounds of a shot". Tunable `audio.flight.max_loops` (12, Guess): the nearest are heard.

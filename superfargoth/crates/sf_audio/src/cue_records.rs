@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use sf_records::{RecordDb, RecordId};
 
-use crate::{CueBank, SoundBank, SoundGroup};
+use crate::{CueBank, SoundBank, SoundGroup, Variant};
 
 /// The record kind of a [`CueDef`].
 pub const CUE_KIND: &str = "sf.audio.cue";
@@ -18,6 +18,12 @@ fn unchanged() -> [f32; 2] {
 #[serde(deny_unknown_fields)]
 pub struct CueDef {
     pub sounds: Vec<String>,
+    /// How loud each of `sounds` is beside the others, in their order, times `volume`; one left out: 1.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub levels: Vec<f32>,
+    /// How fast each of `sounds` plays, in their order, times `pitch`; one left out: 1.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rates: Vec<f32>,
     /// Least and most, times the sound's own volume.
     #[serde(default = "unchanged")]
     pub volume: [f32; 2],
@@ -35,14 +41,16 @@ impl CueBank {
     pub fn load(&mut self, db: &RecordDb, bank: &SoundBank) -> Vec<String> {
         let mut wrong = Vec::new();
         for (id, def) in db.iter::<CueDef>() {
-            let (there, missing): (Vec<_>, Vec<_>) = def.sounds.iter().map(|s| RecordId::new(s)).partition(|s| bank.0.contains_key(s));
+            let own = |list: &[f32], i: usize| list.get(i).copied().unwrap_or(1.0);
+            let named = def.sounds.iter().enumerate().map(|(i, s)| Variant { volume: own(&def.levels, i), pitch: own(&def.rates, i), ..Variant::of(RecordId::new(s)) });
+            let (there, missing): (Vec<_>, Vec<_>) = named.partition(|v| bank.0.contains_key(&v.sound));
             if !missing.is_empty() || def.sounds.is_empty() {
-                let names: Vec<_> = missing.iter().map(RecordId::as_str).collect();
+                let names: Vec<_> = missing.iter().map(|v| v.sound.as_str()).collect();
                 wrong.push(format!("{}: no such sound: [{}], {} left", id.as_str(), names.join(", "), there.len()));
             }
-            let like = there.iter().filter(|s| *s != id).find_map(|s| self.groups.get(s)).unwrap_or(&self.default_group);
+            let like = there.iter().filter(|v| v.sound != *id).find_map(|v| self.groups.get(&v.sound)).unwrap_or(&self.default_group);
             let (bus, attenuation) = (like.bus, like.attenuation);
-            let group = SoundGroup { bus, attenuation, volume: def.volume, pitch: def.pitch, max_instances: def.max_instances, ..SoundGroup::of(there) };
+            let group = SoundGroup { bus, attenuation, volume: def.volume, pitch: def.pitch, max_instances: def.max_instances, variants: there, ..SoundGroup::default() };
             self.insert(id.clone(), group);
         }
         wrong
@@ -63,6 +71,7 @@ mod tests {
         let source = db.add_source("zorp", &[]);
         let text = r#"[
             define(kind: "sf.audio.cue", id: "bonk", value: (sounds: ["gone", "thud", "clunk"], pitch: (0.5, 0.75), volume: (0.25, 0.5), max_instances: 3)),
+            define(kind: "sf.audio.cue", id: "even", value: (sounds: ["gone", "thud", "clunk"], levels: [9.0, 0.5], rates: [9.0, 1.0, 2.0])),
             define(kind: "sf.audio.cue", id: "lost", value: (sounds: ["gone"])),
         ]"#;
         assert!(apply_record_file(&mut db, source, text, RecordFormat::Ron).unwrap().errors.is_empty());
@@ -74,13 +83,18 @@ mod tests {
             cues.insert(s.clone(), SoundGroup { attenuation: Some(reach), ..SoundGroup::of([s]) });
         }
         let wrong = cues.load(&db, &bank);
-        assert_eq!(wrong.len(), 2, "one line each: {wrong:?}");
+        assert_eq!(wrong.len(), 3, "one line each: {wrong:?}");
         let mut last = None;
         for _ in 0..20 {
             let c = cues.resolve(&RecordId::new("bonk")).unwrap();
             assert!((0.5..=0.75).contains(&c.pitch) && (0.25..=0.5).contains(&c.volume));
             assert_eq!((c.attenuation, c.max_instances), (Some(reach), 3));
             assert_ne!(last.replace(c.sound.clone()), Some(c.sound));
+        }
+        for _ in 0..4 {
+            let c = cues.resolve(&RecordId::new("even")).unwrap();
+            let own = if c.sound == RecordId::new("thud") { (0.5, 1.0) } else { (1.0, 2.0) };
+            assert_eq!((c.volume, c.pitch), own, "{}: its own level and rate, also when one before it is missing", c.sound);
         }
         assert!(cues.resolve(&RecordId::new("lost")).is_none());
     }
