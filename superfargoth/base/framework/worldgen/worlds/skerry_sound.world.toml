@@ -10,6 +10,7 @@ geology = "skerry_sound.geology.toml"
 species = "skerry_sound.species.toml"
 cover = "skerry_sound.cover.toml"
 materials = "skerry_sound.materials.toml"
+bridges = "../bridges.toml"
 # In sight of Alderstead (scrib-worldgen recipes/worlds/skerry_sound/sites.toml), between its road and the lake.
 start_m = [609, -1808]
 

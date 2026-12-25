@@ -158,3 +158,23 @@ fn a_house_is_a_solid_stand_in_on_the_ground() {
     let end = t.rotation * (t.scale * Vec3::new(0.5, 0.0, 0.0));
     assert!((end.abs() - Vec3::new(0.0, 0.0, 6.0)).length() < 1e-3, "{end}");
 }
+
+/// A bridge piece keeps its place, its lean and its size as a solid placement; no two share an id.
+#[test]
+fn a_bridge_piece_leans_as_it_was_laid() {
+    let kinds = BridgesFile::parse_toml(
+        "format = 1\nabutment_m = 1\n[[kind]]\nname = \"zorp\"\nclear_m = 1\nthickness_m = 0.2\nmargin_m = 0\nboard_m = 2\npost_every_m = 4\npost_m = 0.3\n\
+         post_foot_m = 0.5\nrail_from_m = 1\nrail_height_m = 1\ngrade_max = 0.3\ndeck_color = [0.4, 0.4, 0.3]\nwood_color = [0.3, 0.3, 0.2]\n",
+    )
+    .unwrap();
+    // A board 5 m long that climbs 3 m over 4 m to the north.
+    let piece = |part| sf_worldgen::bridges::Piece { part, at: [10.0, 20.0, 5.0], yaw_rad: std::f64::consts::FRAC_PI_2, up: [0.0, -0.6, 0.8], size_m: [5.0, 3.0, 0.2] };
+    let bridge = Bridge { id: "7#0".into(), kind: 0, length_m: 4.0, grade: 0.75, low_m: 0.0, pieces: vec![piece(Part::Deck), piece(Part::Wood)] };
+    let (placed, models, looks) = bridges(&kinds, &[bridge]);
+    let [a, b] = placed.as_slice() else { panic!("{} pieces", placed.len()) };
+    assert!(a.id != b.id && a.model != b.model && models.len() == 2);
+    assert!(standin::trunk(&looks[a.model.as_ref().unwrap()]).is_some(), "solid");
+    let end = a.transform.rotation * (a.transform.scale * Vec3::new(0.5, 0.0, 0.0));
+    assert!((end - Vec3::new(0.0, 1.5, -2.0)).length() < 1e-4, "{end}");
+    assert!((a.transform.pos.to_f64() - DVec3::new(10.0, 5.0, -20.0)).length() < 1e-3);
+}
