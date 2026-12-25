@@ -14,6 +14,7 @@ use bevy::prelude::*;
 use sf_action::{ActionState, CharacterId, RuleKey};
 use sf_action_bevy::{ActionBody, ActionCharacter, ActionSystems};
 use sf_app_bevy::AppPhase;
+use sf_camera_bevy::PlayerCamera;
 use sf_combat_bevy::{CombatData, CombatSystems, Combatant};
 use sf_controller_bevy::Locomotion;
 use sf_coords::WorldPos;
@@ -25,6 +26,7 @@ use sf_net_bevy::{Arrival, Happened, HostConfig, NearConfig, NetPlugin, OwnBody,
 use sf_save_bevy::{LoadDone, SaveGate};
 use sf_ui::{FluentArgs, Localizer};
 use sf_ui_bevy::{Toasts, UiLocalizer};
+use sf_ui_screens::{NameTag, NameTagsPlugin};
 
 use crate::fight::{self, Cast};
 use crate::{Content, Feel, Gait, Other, Player, player};
@@ -162,7 +164,7 @@ pub(crate) fn stage(loaded: &LoadedProfile, level: &Level, words: &str) -> std::
 
 impl Plugin for Together {
     fn build(&self, app: &mut App) {
-        app.add_plugins(NetPlugin)
+        app.add_plugins((NetPlugin, NameTagsPlugin::<PlayerCamera>::default()))
             .insert_resource(self.clone())
             .register_required_components::<Player, OwnBody>()
             .register_required_components::<Person, Visibility>()
@@ -280,9 +282,10 @@ fn embody(new: On<Add<Arrival>>, arrivals: Query<(&Person, &Arrival)>, feel: Res
 }
 
 /// What another player looks like (`bodies.rs`, `view.rs`).
-fn look(new: On<Add<Person>>, people: Query<&Person>, mut commands: Commands) {
+fn look(new: On<Add<Person>>, people: Query<&Person>, feel: Res<Feel>, mut commands: Commands) {
     if let Ok(person) = people.get(new.entity) {
-        commands.entity(new.entity).insert(Other { nth: person.player.index(), colour: color(person.player) });
+        let name = NameTag { text: person.name.clone(), height: feel.height };
+        commands.entity(new.entity).insert((Other { nth: person.player.index(), colour: color(person.player) }, name));
     }
 }
 

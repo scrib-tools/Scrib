@@ -18,7 +18,7 @@ Kit(
     ( id: "CB-WORDS", look_for: "X casts, the next-spell key or the magic window picks another; hold X for Mending Breath; the attacker on your left stands until you switch it on here: then it breaks casts and sets off Ember Ward", questions: [
       "Is each way of casting clear: Ember Dart at once, Great Ember after a second and a half, Mending Breath while you hold X?",
       "With Ember Ward on you, is it clear that the attacker is burnt when they strike you?",
-      "Make a spell from words, then cast it: do you understand which word to press next, and what the spell will do?",
+      "Open the magic window and choose \"Make a spell\", then cast it: do you understand which word to press next, and what the spell will do?",
       "Do you understand when and why a cast was broken?",
     ]),
   ],

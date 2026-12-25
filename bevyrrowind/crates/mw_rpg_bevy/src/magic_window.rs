@@ -8,6 +8,9 @@
 //! under its effects ([`ListDetail::aside`]). Only the first cannot be picked. The pick is
 //! [`PickSpell`]; the mark follows [`Readied`], so it moves at once though the world waits.
 //!
+//! While spells are made of words, the first row opens the window that makes one (`crate::cast::make`; the owner, 2026-12-25: anywhere
+//! outside a fight). The new spell stands in the list, readied, though the world waits ([`Learning`]).
+//!
 //! The items cast by hand ([`CastItems`]; none while `magic.items.enabled` is off) stand in the sections that name what
 //! they cost (`items: [Charge]`, `[Piece]`), one row per stack: the charge left of the full one, or how many there are.
 //! The pick is [`PickItem`], which puts on what must be worn. Listed as `OpenMW` lists them (`ca5e2576`
@@ -34,10 +37,11 @@ use tes3::esp::Spell;
 use crate::cast::EffectsOff;
 use crate::cast::bolts::BoltSettings;
 use crate::cast::items::{CastItem, CastItems, PickItem, charge_of, wear_picked};
-use crate::cast::readied::{PickSpell, Plans, Readied, keep_ready, leaves_by, reason_key};
+use crate::cast::readied::{Learning, PickSpell, Plans, Readied, keep_ready, leaves_by, reason_key};
 use crate::cast::words::{is_word, offered_as, title};
 use crate::character_sheet::{stat_name, text};
 use crate::effects::MwEffectsRes;
+use crate::fight_gate::FightGate;
 use crate::inventory::ItemRecords;
 use crate::inventory_ui::{carry_info, icon_path};
 use crate::stats::MwStats;
@@ -47,6 +51,9 @@ pub const MAGIC: &str = "magic";
 
 /// Before the stack in an item row's key. No record's id has an upper case letter, so it is no spell's.
 const ITEM_KEY: &str = "ITEM ";
+
+/// The key of the row that makes a spell; as [`ITEM_KEY`], no spell's.
+const MAKE_KEY: &str = "MAKE";
 
 /// Opens the window (the pause menu's entry).
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
@@ -95,6 +102,7 @@ fn open(
 /// A chosen row is picked; one that cannot be cast yet says so and changes nothing. The window stays open.
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
 fn pick(
+    mut commands: Commands,
     mut chosen: MessageReader<ListRowChosen>,
     (sources, words): (Option<Res<SourceTableRes>>, Option<Res<WordsEnabled>>),
     items: CastItems,
@@ -105,6 +113,16 @@ fn pick(
     mut item_picks: MessageWriter<PickItem>,
 ) {
     for row in chosen.read().filter(|m| m.screen.as_str() == MAGIC) {
+        if row.key == MAKE_KEY {
+            commands.queue(|world: &mut World| {
+                if let Err(why) = crate::cast::make::open(world)
+                    && let Some(mut toasts) = world.get_resource_mut::<Toasts>()
+                {
+                    toasts.push(why);
+                }
+            });
+            continue;
+        }
         if let Some(stack) = row.key.strip_prefix(ITEM_KEY) {
             let Some(item) = stack.parse().ok().and_then(|n| items.get(StackId(n))) else { continue };
             let effects = &item.magic.source.effects;
@@ -173,24 +191,30 @@ fn refresh(
     books: Query<&Effects>,
     plans: Plans,
     items: CastItems,
-    readied: Res<Readied>,
+    (readied, learning, fight): (Res<Readied>, Res<Learning>, FightGate),
     mut screens: Query<(&UiScreenRoot, &mut ListScreen)>,
 ) {
     for (_, mut screen) in screens.iter_mut().filter(|(root, _)| root.0.as_str() == MAGIC) {
         let Some(book) = index.as_ref().and_then(|i| i.get(StatOwner::Player(HOST_KEY))).and_then(|e| books.get(e).ok()) else { continue };
         let Some(page) = texts.page() else { continue };
         let bag = items.iter().map(|i| (i, if i.charge().is_some() { ItemUse::Charge } else { ItemUse::Piece }));
-        let sections = arrange(page.db.iter::<BookSection>().map(|(_, s)| s), book.book.known(), page.sources, bag);
+        let known: Vec<_> = book.book.known().iter().chain(learning.0.iter().filter(|id| !book.book.knows(id))).cloned().collect();
+        let sections = arrange(page.db.iter::<BookSection>().map(|(_, s)| s), &known, page.sources, bag);
         let row = |listed: &Listed<CastItem>| match listed {
             Listed::Source(id) => page.sources.get(id).map(|def| page.row(def, plans.plan(book, def), readied.source.as_ref() == Some(id))),
             Listed::Item(item) => Some(page.item_row(item, items.name(&item.stack.item), plans.item_refused(book, item), readied.item == Some(item.stack.id))),
         };
-        let model = page.model(&sections, row);
+        let mut model = page.model(&sections, row);
+        if page.words {
+            model.groups.insert(0, page.make_group(fight.fighting()));
+        }
         if screen.model != model {
             let first = screen.model == ListScreenModel::default();
             screen.model = model;
             let in_use = readied.item.map(item_key).or_else(|| readied.source.as_ref().map(ToString::to_string));
-            if let Some(key) = in_use.filter(|_| first) {
+            // One just made is what the player comes back for.
+            let new = readied.is_changed() && readied.source.as_ref().is_some_and(|id| learning.0.contains(id));
+            if let Some(key) = in_use.filter(|_| first || new) {
                 screen.focus_key(&key);
             }
         }
@@ -334,6 +358,14 @@ impl Page<'_> {
         }
     }
 
+    /// The row that opens the window for a spell of one's own, under no heading.
+    fn make_group(&self, fighting: bool) -> ListGroup {
+        let note = if fighting { crate::cast::make::FIGHTING } else { "spellwords-about" };
+        let detail = ListDetail { notes: vec![say(self.l, note, &[])], ..ListDetail::default() };
+        let act = say(self.l, "spellwords-open", &[]);
+        ListGroup { rows: vec![ListRow { key: MAKE_KEY.to_owned(), name: act.clone(), act, muted: fighting, detail, ..ListRow::default() }], ..ListGroup::default() }
+    }
+
     /// What the player calls the spell `id`.
     pub(crate) fn name(&self, id: &RecordId) -> String {
         let name = self.db.get::<Spell>(id).map(|s| s.name.clone()).filter(|n| !n.is_empty());
@@ -365,7 +397,7 @@ impl Page<'_> {
         let off = (!self.words && is_word(def)).then_some("magic-words-off");
         let why = off.or_else(|| idle(def, self.defs, self.bolts)).or(refused);
         let picture = def.effects.first().and_then(|e| self.picture(e));
-        ListRow { name: self.name(&def.id), value, picture, detail: self.detail(&def.effects, why, facts, chosen), key: def.id.as_str().to_owned(), chosen, muted: why.is_some() }
+        ListRow { name: self.name(&def.id), value, picture, detail: self.detail(&def.effects, why, facts, chosen), key: def.id.as_str().to_owned(), chosen, muted: why.is_some(), ..ListRow::default() }
     }
 
     /// The row of an item cast by hand, refused for `refused`.
@@ -382,7 +414,7 @@ impl Page<'_> {
         };
         let why = idle_by(effects, self.defs, self.bolts).or(refused.map(reason_key));
         let picture = Some(ListPicture::of(&carry_info(self.db, &InventoryData::default(), &item.stack.item)));
-        ListRow { name, value, picture, detail: self.detail(effects, why, vec![fact], chosen), key: item_key(item.stack.id), chosen, muted: why.is_some() }
+        ListRow { name, value, picture, detail: self.detail(effects, why, vec![fact], chosen), key: item_key(item.stack.id), chosen, muted: why.is_some(), ..ListRow::default() }
     }
 
     /// A number and what it is.
