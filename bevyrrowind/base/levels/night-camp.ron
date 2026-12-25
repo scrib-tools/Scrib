@@ -1,3 +1,4 @@
+// spec: superfargoth/docs/specs/rest.md
 // Synthetic test level (docs/specs/test-levels.md): a camp for the night (superfargoth/docs/specs/rest.md "Visitors", scene
 // `level-night-camp`, check IN-NIGHT). Meters, y up, x east, z south. Open ground, a wall close by on the west
 // so that a visitor has to find a place. Who comes: `records/visitors.ron`, `lab.night_camp` (creature ids: `creature-lab.ron`).

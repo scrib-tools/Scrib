@@ -15,6 +15,9 @@ few dozen vertices with a real one's joint names: test on it). 10 tests, clippy 
 GitHub repository does not hold the file. The converter can be built and tested on a made-up archive; its first real run needs the
 laptop, or the host allowed in the environment's network settings. Until then the level can only show `made_up()`.
 
+**Needed from here (lane climb, 25 December, 15:00): the converter, before anything else of this row.** The laptop has the `.npz`, and faces, sliders, rig, dress and looks all
+wait for `target/human/gnm_body.sfhuman`. No branch holds a line of it. Not started by climb; if lane `life` stops, say so in the `Free:` line and climb takes it.
+
 **Next, in this order** (planned 25 December 13:15 against the code, nothing of it built; the figure first: it can be seen without the real file)
 1. **The figure without Bevy**, `sf_human/src/figure.rs`: `EvaluatedHuman` to `sf_model::Model` (a node per joint with parent, a mesh per
    surface with its own material, `SkinJoint::inverse_bind` = minus the joint's place, since the mesh is bound to unturned joints), then `sf_model::cook`
