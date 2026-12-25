@@ -1,8 +1,8 @@
 # people-host: state (row of `NEXT.md`, taken by lane tools)
 
 Branch `claude/after-people-host`, from `main` 01880ee3e. After version 1: no pull request, CI never ran.
-**Holds `main` 238dcb31e and `claude/ui` fd8925491** (25th, 09:45 Bangkok): both conflicts cleared, none left. What `main` had added to the moved code was ported by hand: activities, `Do` windows, errands, walking,
-and facing the leader stand still with `ai.run off` (`AiThinkSystems`, now set where the engine adds these systems); a seat in use goes on.
+**Holds `claude/after-hosts` d72684023** (25th, 10:00 Bangkok), the base of `claude/after`, with it `main` 238dcb31e and `claude/ui` fd8925491. It merged without a conflict.
+What `main` had added to the moved code was ported by hand before: activities, `Do` windows, errands, walking and facing the leader stand still with `ai.run off` (`AiThinkSystems`); a seat in use goes on.
 
 ## What works
 Engine crate `superfargoth/crates/sf_people_bevy`, moved out of `mw_walkers_bevy`, behaviour meant to be the same. Module docs say how.
@@ -30,12 +30,18 @@ it said the same before this slice, so nothing was changed. The game's program w
 under its feet (0.06 m) and its second pick-up stood still for 60 s. Not known whether the game has it too.
 
 ## Next
-6. Proof: two made-up people with a routine in `sf_sample`, files only (`sf_sample/src/people.rs` has standing figures today; look at
-   `claude/after-sample` and `claude/after-hosts` first, both change the sample). They need a navmesh of the level, `Mover`, `NavCorridor`,
-   `DirectiveDrive`, and the `add`s of this crate.
-   Gap to close there: `impl Routines for ()` does nothing under a `StayNear`, so a person without a wander stands where the order finds it
-   and does not walk back to its post.
-From 16:00 on the 25th no new slice (`AFTER-V1.md` 3): merge `origin/main` once the interface pass is in it, compile, run the tests below.
+6. Proof: two made-up people with a routine in `sf_sample`, files only. **Read on the 25th, nothing built, nothing below compiled.** Two commits:
+   a. **A level's navmesh is the engine's.** All of it sits in `bevyrrowind/crates/mw_exterior_bevy/src/level/nav.rs`; no other `after-*` branch has moved it (looked at water-host, sample-world, level-host, arrows,
+      fight-host, crafting). Move `LevelGeometry`, `LevelNavSource`, `LevelInputs`, `LevelNav`, `build_with`, `insert` into a Bevy-free crate (hakari's `final-excludes` first). From `mw_bake::nav` they need only `REGION`,
+      `REGION_ORIGIN` and `GROUND`, and `build_with` the `areas()`: hand them in. The game keeps `solids`, `stand`, `with_links`, `link_reports`, `add`. `build_with` needs a `Store` on disk, which the sample has none of
+      without a save folder: a second way over `NavBake::tile_keys` and `NavBackend::build_tile` directly. How long the 400 m `town` takes is not known.
+   b. **The routine.** `sample.person` gets an optional schedule id (`sf.ai.schedule`, windows with `At(...)` places, as `bevyrrowind/base/records/climb_lab.ron`), the level's agent is an `sf.nav.agent` record.
+      Needed: `SfControllerPlugin::<Physics>`, `NavPlugin`, `NavQueryPlugin`, `NavCorridorPlugin`, `NavMeshes` (`RecastBackend`), `AiSchedules`, `directive_drive::add::<()>`, and a system in
+      `AiScheduleSystems::Edges` that calls `AiScheduleTick::apply` under `ModernPolicy` (the game's is `mw_walkers_bevy/src/schedule_edges.rs`; the plain one belongs in `sf_people_bevy`). A person's parts: `person()` in
+      `directive_drive_tests.rs`. Traps: the sample makes its `GameClock` only in `view.rs`, so a run without a window has none; a person is a fixed body and a `Usable` with a fixed frame today (`people.rs`,
+      `usable.rs` `Usable::place`): the prompt and the talk must follow the walker, and somebody spoken to stands; `turn_back` and a load put people back; the benchmark `town` has 72 people.
+   Gap to close there: `impl Routines for ()` does nothing under a `StayNear`, so a person without a wander stands where the order finds it and does not walk back to its post.
+From 16:00 on the 25th no new slice (`AFTER-V1.md` 3): merge this branch into `claude/after` in its turn; it is `claude/after-hosts` plus our own commits.
 
 ## Lines to add
 - CHANGELOG: "Engine crate `sf_people_bevy`: who has a person's body, hands that pick up, hold, use, put down and give things, errands, chairs
