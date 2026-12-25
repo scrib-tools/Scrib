@@ -1,5 +1,5 @@
-//! The adjustable human in the game (superfargoth `docs/specs/parametric-human.md`): [`HumanPlugin`] with its look, its wardrobe
-//! and the parts of the body read through the VFS (a mod's file wins), again when a dev build sees one saved, and with the folder of the converted models.
+//! The adjustable human in the game (superfargoth `docs/specs/parametric-human.md`): [`HumanPlugin`] with its look, its wardrobe,
+//! the joints and the parts of the body read through the VFS (a mod's file wins), again when a dev build sees one saved, and with the folder of the converted models.
 
 use std::fmt::Display;
 use std::path::{Path, PathBuf};
@@ -10,7 +10,7 @@ use bevy_ecs::prelude::*;
 use bevy_log::warn;
 use mw_boot_bevy::hot_reload::DataChanged;
 use sf_human_bevy::sf_human::fit::Wardrobe;
-use sf_human_bevy::sf_human::{HumanLook, Parts};
+use sf_human_bevy::sf_human::{HumanLook, JointMap, Parts};
 use sf_human_bevy::{HumanLibrary, HumanPlugin};
 use sf_vfs::{Vfs, VfsPath};
 
@@ -42,9 +42,10 @@ struct HumanFile {
     read: fn(&Vfs, &mut HumanLibrary, bool),
 }
 
-const FILES: [HumanFile; 3] = [
+const FILES: [HumanFile; 4] = [
     HumanFile { path: HumanLook::PATH, read: |vfs, library, first| take(vfs, HumanLook::PATH, HumanLook::parse, first, |l| library.set_look(l)) },
     HumanFile { path: Wardrobe::PATH, read: |vfs, library, first| take(vfs, Wardrobe::PATH, Wardrobe::parse, first, |w| library.set_wardrobe(w)) },
+    HumanFile { path: JointMap::PATH, read: |vfs, library, first| take(vfs, JointMap::PATH, JointMap::parse, first, |j| library.set_joints(j)) },
     HumanFile { path: Parts::PATH, read: |vfs, library, first| take(vfs, Parts::PATH, Parts::parse, first, |p| library.set_parts(p)) },
 ];
 

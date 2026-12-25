@@ -375,6 +375,7 @@ one TOML recipe and a seed give a guide v1 folder: `meta.json`, `heights.f32`, `
 - **Places** (WG-G3; `sites.md` P1b, P1c): one `sites.toml` names the hamlets and says which farms, workplaces and ruins
   Magna Urbis may add. Houses are stand-ins (`buildings.rs`, looks from the table's `[[kit]]`), solid, class
   `WORLD_HOUSES`; a game's own models later take the same file.
+  What replaces them: `worldgen-houses.md` (page waits for the owner).
 - **Bridges** (WG-BR1, `worldgen-bridges.md`): `bridges.toml`, named by the recipe, says which kinds; worked out at load on the shown
   ground from `roads.json` and `water.json`, as solid boxes; the ribbon ends where a deck begins.
 - **Fields** (`worldgen-landuse.md` LU1a-d, LU2a, c, d): crops, orchards and walls as stand-ins, plants kept out.

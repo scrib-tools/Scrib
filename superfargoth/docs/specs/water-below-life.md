@@ -7,13 +7,13 @@ Status: researched and specified 2026-12-25; slice 1 built the same day (the wor
 - Page with three amounts: `docs/reviews/sheet-under-water-2026-12-25.html`, no answer yet. Every option needs slices 1 to 4; only numbers in files differ. Not before
   the answer: breath that quickens with little air, bubbles of others, trails of hands and feet, streams from the bed.
 
-## Industry comparison (code opened 2026-12-25)
+## Industry comparison (code opened 2026-12-25; the first three read again and their lines added the same evening)
 | Source | What it does | We take |
 |---|---|---|
-| Half-Life 2, `source-sdk-2013` 20709ee, `client/c_baseplayer.cpp` `CreateWaterEffects`, `fx_water.cpp` `UpdateAlpha` | only fully under; 32 specks/s in a cube of ±128 units, its middle 128 units ahead; a birth above the surface is moved below it; life 2-4 s, opacity `sin(pi t/T)`; "FIXME: tint by the water's fog" | the rate as a start, births ahead, the surface as a limit; the fog done right. Its licence is not ours: no code |
-| Quake III, `ioq3` 2d3151f, `cg_effects.c` `CG_BubbleTrail` | one bubble each 32 units of a path, life 1-1.25 s, scale and fade | the format's `PerMetre` says it |
-| Tidewater 4811ba4 (MIT), `src/fx/MarineSnow.js` | 12 000 specks in an 8 m box wrapped round the eye, 3-8 mm, sway with the swell, faded at the box's edge and under the surface, light `exp(-sigma_t depth)`; opaque discs, so the post fogs each | light by the speck's own depth, sizes, edge fade |
-| Abyssal Garden (MIT), `vsSnow`/`fsSnow` | 44 m box, 12-57 mm, twinkle, `exp(-sigma d)` to the eye | option C's numbers |
+| Half-Life 2, `source-sdk-2013` 20709ee, `src/game/client/c_baseplayer.cpp:1343` `CreateWaterEffects`, `src/game/client/fx_water.cpp:487` `UpdateAlpha` | only fully under; 32 specks/s in a cube of ±128 units, its middle 128 units ahead; a birth above the surface is moved below it; life 2-4 s, opacity `sin(pi t/T)`; "FIXME: tint by the water's fog" | the rate as a start, births ahead, the surface as a limit; the fog done right. Its licence is not ours: no code |
+| Quake III, `ioq3` 2d3151f, `code/cgame/cg_effects.c:36` `CG_BubbleTrail` | one bubble each 32 units of a path, life 1-1.25 s, scale and fade | the format's `PerMetre` says it |
+| Tidewater 4811ba4 (MIT), `src/fx/MarineSnow.js:22` (count, box), `:82-101` (wrap, sway, size, fade), `:122` (light) | 12 000 specks in an 8 m box wrapped round the eye, 3-8 mm, sway with the swell, faded at the box's edge and under the surface, light `exp(-sigma_t depth)`; opaque discs, so the post fogs each | light by the speck's own depth, sizes, edge fade |
+| Abyssal Garden (MIT, https://github.com/Noniv/abyssal-garden), `vsSnow`/`fsSnow` | 44 m box, 12-57 mm, twinkle, `exp(-sigma d)` to the eye | option C's numbers |
 
 Plume depth: search results (papers not openable here) give a bubble cloud `H ~ V D / U_t` (impact speed, jet width, a bubble's rise speed). Unread: a `Guess` until somebody opens the
 Journal of Fluid Mechanics paper "Liquid inertia versus bubble cloud buoyancy in circular plunging jet experiments".
