@@ -42,6 +42,12 @@ impl MwWorld for TestWorld {
     fn pc_traveling(&self, _: &ConversationCtx) -> bool {
         self.traveling
     }
+    fn roll(&self, sides: u32) -> Option<u32> {
+        Some(sides - 1)
+    }
+    fn ask(&self, _: &ConversationCtx, target: &Target, call: &mw_script::AskCall) -> Option<f64> {
+        (call.function == mw_script::AskFn::HasSpell && *target == Target::Player).then_some(0.0)
+    }
     fn deaths(&self, base: &RecordId) -> i32 {
         self.deaths.get(base).copied().unwrap_or(0)
     }
@@ -335,18 +341,18 @@ fn say_and_stream_music_effects() {
 #[test]
 fn unhandled_functions_are_reported_once() {
     let mut f = Fixture::new();
-    let effects = f.run("SetResistFire 30\nif ( GetDisposition < 60 )\nGoodbye\nendif");
+    let effects = f.run("SetResistFire 30\nif ( GetCurrentWeather < 60 )\nGoodbye\nendif");
     assert_eq!(
         effects,
         [ResultEffect::Goodbye],
-        "GetDisposition reads its stub 50"
+        "an unknown read is neutral"
     );
     f.run_as("other", "SetResistFire 10").unwrap();
     assert_eq!(
         f.results.drain_reports(),
         [
             ResultReport::Unhandled("SetResistFire".into()),
-            ResultReport::Unhandled("GetDisposition".into())
+            ResultReport::Unhandled("GetCurrentWeather".into())
         ]
     );
     f.run("SetResistFire 20");
@@ -490,4 +496,18 @@ ShowMap \"Vivec\""),
     assert_eq!(f.run_as("empty", "ShowMap \"\"
 PayFine").unwrap(), [ResultEffect::Crime(CrimeCall::PayFine)]);
     assert_eq!(f.results.drain_reports(), [ResultReport::EmptyShowMap]);
+}
+
+/// Dice, roots and the spell book: a run sees the spells it gave and took, and asks for each once in call order.
+#[test]
+fn scripts_throw_dice_and_change_books() {
+    let mut f = Fixture::new();
+    let effects = f.run(
+        "if ( Random 5 == 4 )\nif ( Random 0 == 0 )\nif ( GetSquareRoot 81 == 9 )\nPlayer->AddSpell \"made up rash\"\nendif\nendif\nendif\n\
+         if ( Player->GetSpell \"made up rash\" == 1 )\nPlayer->RemoveSpell \"made up rash\"\nendif\n\
+         if ( Player->GetSpell \"made up rash\" == 0 )\nGoodbye\nendif",
+    );
+    let spell = |learn| ResultEffect::Spell { target: Target::Player, spell: id("made up rash"), learn };
+    assert_eq!(effects, [spell(true), spell(false), ResultEffect::Goodbye]);
+    assert!(f.results.drain_reports().is_empty());
 }
