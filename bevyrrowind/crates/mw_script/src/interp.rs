@@ -104,6 +104,8 @@ pub enum Builtin {
     GetStartingAngle,
     GetStartingPos,
     GetButtonPressed,
+    Position,
+    PositionCell,
 }
 
 /// A call that turns or slides an object ([`Host::move_object`]): degrees or Morrowind units per second, `SetAngle` degrees.
@@ -134,6 +136,25 @@ impl MoveCall {
             Self::SetAngle(..) => "SetAngle",
             Self::AtStart => "SetAtStart",
         }
+    }
+}
+
+/// `Position` and `PositionCell` ([`Host::place`]): where somebody or something is put.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlaceCall {
+    /// The cell's name as written (`PositionCell`); `None`: `Position`.
+    pub cell: Option<String>,
+    /// Morrowind units.
+    pub at: [f64; 3],
+    /// The turn as written: degrees for the player, for others `OpenMW` converts to radians twice (as `Morrowind.exe`).
+    pub turn: f64,
+}
+
+impl PlaceCall {
+    /// The function's name.
+    #[must_use]
+    pub const fn name(&self) -> &'static str {
+        if self.cell.is_some() { "PositionCell" } else { "Position" }
     }
 }
 
@@ -176,7 +197,7 @@ pub enum WorldRead<'a> {
 }
 
 impl Builtin {
-    pub const ALL: [Builtin; 50] = [
+    pub const ALL: [Builtin; 52] = [
         Builtin::Journal,
         Builtin::SetJournalIndex,
         Builtin::GetJournalIndex,
@@ -227,6 +248,8 @@ impl Builtin {
         Builtin::GetStartingAngle,
         Builtin::GetStartingPos,
         Builtin::GetButtonPressed,
+        Builtin::Position,
+        Builtin::PositionCell,
     ];
 
     /// The function table's canonical name.
@@ -282,6 +305,8 @@ impl Builtin {
             Builtin::GetStartingAngle => "GetStartingAngle",
             Builtin::GetStartingPos => "GetStartingPos",
             Builtin::GetButtonPressed => "GetButtonPressed",
+            Builtin::Position => "Position",
+            Builtin::PositionCell => "PositionCell",
         }
     }
 
@@ -591,6 +616,13 @@ pub trait Host {
     /// `target`, and the call goes to [`Host::unhandled`]. Default: `None`.
     fn move_object(&mut self, target: &Target, call: MoveCall) -> Option<()> {
         let _ = (target, call);
+        None
+    }
+
+    /// `Position` or `PositionCell` of `target` (`OpenMW` `mwscript/transformationextensions.cpp` `OpPosition`,
+    /// `OpPositionCell` @ 6b464b5f). `None` and default as [`Host::move_object`].
+    fn place(&mut self, target: &Target, to: PlaceCall) -> Option<()> {
+        let _ = (target, to);
         None
     }
 
@@ -1042,6 +1074,12 @@ impl Run<'_, '_> {
                 self.move_call(builtin, call);
             }
             Builtin::GetAngle | Builtin::GetPos | Builtin::GetStartingAngle | Builtin::GetStartingPos => return self.place_call(builtin, call),
+            Builtin::Position | Builtin::PositionCell => {
+                let at = [self.num(call, 0), self.num(call, 1), self.num(call, 2)];
+                let to = PlaceCall { cell: (builtin == Builtin::PositionCell).then(|| text_arg(call, 4)), at, turn: self.num(call, 3) };
+                let done = self.host.place(target, to).map(|()| 0.0);
+                self.answer(done, call);
+            }
             Builtin::ShowMap => self.show_map_call(call),
             Builtin::GetButtonPressed => {
                 let index = self.host.button_pressed().map(f64::from);
