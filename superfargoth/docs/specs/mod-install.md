@@ -1,0 +1,55 @@
+# Installing mods as they are downloaded
+
+Status: being built, 25 December 2026 (lane `mods`, rows `mod-install`, `mod-order`, `mod-check`). The pipeline under it: [mods.md](mods.md).
+
+## Goal
+
+The player drops a downloaded archive or folder in, sees it in the list, switches it on, and is told in plain words what will not work. No other
+program, no folders to sort by hand.
+
+## Industry comparison
+
+All opened on 25 December 2026.
+
+| Who | Finds the mod's files | Several parts in one download | What cannot run |
+|---|---|---|---|
+| Mod Organizer 2 | goes down while there is one folder and nothing else; a level counts when it has a known folder or a content file ([simple installer](https://github.com/ModOrganizer2/modorganizer-installer_quick/blob/master/src/installerquick.cpp), [checker](https://github.com/ModOrganizer2/modorganizer-game_gamebryo/blob/master/src/gamebryo/gamebryomoddatachecker.cpp), [Morrowind's names](https://github.com/ModOrganizer2/modorganizer-game_morrowind/blob/master/src/morrowindmoddatachecker.h)) | a window at install: tick the parts. Two or more folders that each look like a mod; `fomod`, `docs`, `images`, `screenshots` and `--...` are not parts ([BAIN installer](https://github.com/ModOrganizer2/modorganizer-installer_bain/blob/master/src/installerbain.cpp)) | not seen in these files |
+| Wrye Bash | the same shapes, named simple and complex ([readme](https://github.com/wrye-bash/wrye-bash/blob/dev/Mopy/Docs/Wrye%20Bash%20General%20Readme.html)) | each part is switched on and off at any time; a later part wins over an earlier one; two packages that share files are shown | programs and archives inside a package are skipped and listed ([readme](https://github.com/wrye-bash/wrye-bash/blob/dev/Mopy/Docs/Wrye%20Bash%20Advanced%20Readme.html)) |
+| OpenMW | the player unpacks; the launcher then looks through all folders below and offers each that looks like data ([guide](https://github.com/OpenMW/openmw/blob/master/docs/source/reference/modding/mod-install.rst), [launcher](https://github.com/OpenMW/openmw/blob/master/apps/launcher/datafilespage.cpp)) | tick the folders | not seen in these files |
+
+We take: Mod Organizer's way down and its test, Wrye Bash's parts that stay switches, its list of what was skipped. Better than all three: what
+needs a script extender is said beside the mod, before the game starts.
+
+## Reuse check
+
+- **Bevy:** drops of files on the window (`FileDragAndDrop`), already read by the folder page (`sf_ui_screens/src/setup_screen.rs`). Nothing for archives.
+- **Ours:** the list, its switches and order, `needs`, `loses_to` (`sf_mods/src/list.rs`); order by masters (`mw_mods/src/lib.rs` `declare_order`,
+  `sf_mods/src/order.rs`); a folder without a `mod.toml` (`mw_mods/src/folder.rs`). The parts go into these, no second list.
+- **`zip`** (MIT) and **`sevenz-rust2`** (Apache-2.0, pure Rust): maintained, their licences fit `deny.toml`. Versions some weeks old, only the features that
+  read.
+- **RAR:** the `unrar` crate brings UnRAR's own code, whose [licence](https://github.com/muja/unrar.rs/blob/master/unrar_sys/vendor/unrar/license.txt) forbids a use, which the
+  GPL does not allow. [`rars`](https://github.com/bitplane/rars) (Apache-2.0) began in May 2026 as an experiment with agents and asks for more testing itself. So a `.rar`
+  is refused with a sentence that says to unpack it. Question 2 of the page.
+
+## Owner
+
+Page: `docs/reviews/sheet-mod-install-2026-12-25.html`, no answer yet. The order of 25 December, 13:50 (`docs/briefs/lanes/mods.md` on `claude/orders`): "a player drops a downloaded mod folder or
+archive in, sees it in the list, switches it on, is told in plain words what does not work". Built now is what all options of the page need: parts are mods of the list.
+
+## Design
+
+**Engine (`sf_mods`), for any game**
+- `archive.rs`: `unpack(file, into)` reads zip and 7z. An entry that would land outside the folder, a link, an encrypted archive or one that unpacks to more than
+  the limit is an error; nothing of it stays. `is_archive(name)`, and which kinds are known but not read.
+- `add_mods` takes a folder or an archive; an archive becomes a folder of its own name, whole or not at all.
+- `ModManifest::choice`: a part of a download that is off until the player wants it.
+- `IssueKind::NotUsed { what, files }`: files of a mod that this game does nothing with. A warning, beside the mod in the list; never a refusal.
+
+**Morrowind (`mw_mods/src/folder.rs`)**
+- Way down: the folder, its `Data Files`, or the one folder in it, as deep as that goes.
+- Parts: two or more folders that each hold data, or numbered ones (`00 Core`). By name; the first is on, the others are choices and load after those before them.
+  A part's root is its own folder, so the rest of the pipeline sees an ordinary mod.
+- The same content file in two parts: the second's id has the part's name behind it, and the two refuse to run together.
+- Not used, and said: MWSE (`MWSE/`), MGE XE (`mge3/`, `distantland/`), OpenMW's scripts and content files (`*.omwscripts`, `*.omwaddon`).
+
+**Limits:** guided installers (`fomod`) are not run: their folders are offered as parts when they look like data. A part in a part is not looked for.
