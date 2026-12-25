@@ -43,6 +43,8 @@ mod library;
 mod make;
 
 #[cfg(test)]
+mod library_tests;
+#[cfg(test)]
 mod moving_tests;
 #[cfg(test)]
 mod tests;

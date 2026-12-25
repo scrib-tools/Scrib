@@ -33,11 +33,12 @@ use sf_coords::WorldPos;
 use sf_physics_bevy::Physics;
 use sf_records::RecordId;
 use sf_rpg::barks::{BarkBudget, BarkHost, BarkQueue};
-use sf_rpg::exchange::{self as x, ChatCue, ExchangeHost, ExchangeLine, ExchangeParams, ExchangeRunner, ExchangeTick, LineTiming};
-use sf_rpg::rules::{DialogueEffect, DialogueMemory, DialogueTick, LineRef, secs_to_ticks};
+use sf_rpg::exchange::{ChatCue, ExchangeHost, ExchangeLine, ExchangeRunner, ExchangeTick, LineTiming};
+use sf_rpg::rules::{DialogueEffect, DialogueMemory, DialogueTick, LineRef};
 use sf_rpg::{ActorKey, ConversationCtx, PlayerId};
 use sf_tunables_bevy::sf_tunables::{Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_ui_bevy::Subtitles;
+use sf_ui_screens::talk_host::{self, ExchangeSettings};
 use sf_world_bevy::WorldPosOf;
 use smallvec::SmallVec;
 
@@ -60,77 +61,9 @@ pub const EAR_HEIGHT_M: Def<f32> = def!(float "mw.exchanges.ear_height_m" = 1.5)
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
 
-/// The `exchanges.*` tunables, bound live (seconds; ticks at the fixed rate each tick).
+/// [`EAR_HEIGHT_M`], live.
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
-pub struct ExchangeSettings {
-    pub max_concurrent: u32,
-    pub run_range_m: f32,
-    pub hear_m: f32,
-    pub occluded_mul: f32,
-    pub apart_m: f32,
-    pub cue_ttl_s: f32,
-    pub wait_s: f32,
-    pub line_gap_s: f32,
-    pub max_lines: u32,
-    pub read_cps: f32,
-    pub read_base_s: f32,
-    pub min_line_s: f32,
-    pub max_line_s: f32,
-    pub max_queries_per_tick: u32,
-    pub tick_budget_ms: f32,
-    pub ear_height_m: f32,
-}
-
-impl Default for ExchangeSettings {
-    fn default() -> Self {
-        Self {
-            max_concurrent: x::MAX_CONCURRENT.default_value(),
-            run_range_m: x::RUN_RANGE_M.default_value(),
-            hear_m: x::HEAR_M.default_value(),
-            occluded_mul: x::OCCLUDED_MUL.default_value(),
-            apart_m: x::APART_M.default_value(),
-            cue_ttl_s: x::CUE_TTL_S.default_value(),
-            wait_s: x::WAIT_S.default_value(),
-            line_gap_s: x::LINE_GAP_S.default_value(),
-            max_lines: x::MAX_LINES.default_value(),
-            read_cps: x::READ_CPS.default_value(),
-            read_base_s: x::READ_BASE_S.default_value(),
-            min_line_s: x::MIN_LINE_S.default_value(),
-            max_line_s: x::MAX_LINE_S.default_value(),
-            max_queries_per_tick: x::MAX_QUERIES_PER_TICK.default_value(),
-            tick_budget_ms: x::TICK_BUDGET_MS.default_value(),
-            ear_height_m: EAR_HEIGHT_M.default_value(),
-        }
-    }
-}
-
-/// Seconds to ticks rounded up; 0 stays 0.
-fn ticks(secs: f32, hz: f32) -> u64 {
-    if secs > 0.0 { u64::from(secs_to_ticks(secs, hz)) } else { 0 }
-}
-
-impl ExchangeSettings {
-    pub fn params(&self, tick_hz: f32) -> ExchangeParams {
-        ExchangeParams {
-            max_concurrent: self.max_concurrent,
-            run_range_m: self.run_range_m,
-            hear_m: self.hear_m,
-            occluded_mul: self.occluded_mul,
-            apart_m: self.apart_m,
-            cue_ttl_ticks: ticks(self.cue_ttl_s, tick_hz),
-            wait_ticks: ticks(self.wait_s, tick_hz),
-            line_gap_ticks: ticks(self.line_gap_s, tick_hz),
-            max_lines: self.max_lines,
-            read_cps: self.read_cps,
-            read_base_s: self.read_base_s,
-            min_line_s: self.min_line_s,
-            max_line_s: self.max_line_s,
-            max_queries_per_tick: self.max_queries_per_tick,
-            tick_budget_ms: self.tick_budget_ms,
-            tick_hz,
-        }
-    }
-}
+pub struct EarHeight(pub f32);
 
 /// Which lab chain the cue key starts next.
 #[derive(Resource, Default)]
@@ -152,23 +85,9 @@ pub(crate) fn add(app: &mut App) {
 
 fn bind_settings(app: &mut App) {
     use sf_tunables_bevy::TunablesAppExt;
-    app.init_resource::<ExchangeSettings>();
-    let _ = app.add_tunable(&x::MAX_CONCURRENT).bind_resource(|s: &mut ExchangeSettings, v| s.max_concurrent = v);
-    let _ = app.add_tunable(&x::RUN_RANGE_M).bind_resource(|s: &mut ExchangeSettings, v| s.run_range_m = v);
-    let _ = app.add_tunable(&x::HEAR_M).bind_resource(|s: &mut ExchangeSettings, v| s.hear_m = v);
-    let _ = app.add_tunable(&x::OCCLUDED_MUL).bind_resource(|s: &mut ExchangeSettings, v| s.occluded_mul = v);
-    let _ = app.add_tunable(&x::APART_M).bind_resource(|s: &mut ExchangeSettings, v| s.apart_m = v);
-    let _ = app.add_tunable(&x::CUE_TTL_S).bind_resource(|s: &mut ExchangeSettings, v| s.cue_ttl_s = v);
-    let _ = app.add_tunable(&x::WAIT_S).bind_resource(|s: &mut ExchangeSettings, v| s.wait_s = v);
-    let _ = app.add_tunable(&x::LINE_GAP_S).bind_resource(|s: &mut ExchangeSettings, v| s.line_gap_s = v);
-    let _ = app.add_tunable(&x::MAX_LINES).bind_resource(|s: &mut ExchangeSettings, v| s.max_lines = v);
-    let _ = app.add_tunable(&x::READ_CPS).bind_resource(|s: &mut ExchangeSettings, v| s.read_cps = v);
-    let _ = app.add_tunable(&x::READ_BASE_S).bind_resource(|s: &mut ExchangeSettings, v| s.read_base_s = v);
-    let _ = app.add_tunable(&x::MIN_LINE_S).bind_resource(|s: &mut ExchangeSettings, v| s.min_line_s = v);
-    let _ = app.add_tunable(&x::MAX_LINE_S).bind_resource(|s: &mut ExchangeSettings, v| s.max_line_s = v);
-    let _ = app.add_tunable(&x::MAX_QUERIES_PER_TICK).bind_resource(|s: &mut ExchangeSettings, v| s.max_queries_per_tick = v);
-    let _ = app.add_tunable(&x::TICK_BUDGET_MS).bind_resource(|s: &mut ExchangeSettings, v| s.tick_budget_ms = v);
-    let _ = app.add_tunable(&EAR_HEIGHT_M).bind_resource(|s: &mut ExchangeSettings, v| s.ear_height_m = v);
+    talk_host::bind_exchanges(app);
+    app.insert_resource(EarHeight(EAR_HEIGHT_M.default_value()));
+    let _ = app.add_tunable(&EAR_HEIGHT_M).bind_resource(|s: &mut EarHeight, v| s.0 = v);
 }
 
 /// The world a tick of exchanges sees: the barks' (actors, the player), who is in a
@@ -293,6 +212,7 @@ pub(super) struct ExchangeState<'w> {
     mem: ResMut<'w, DialogueMemory>,
     tick: Res<'w, DialogueTick>,
     settings: Res<'w, ExchangeSettings>,
+    ear: Res<'w, EarHeight>,
     fixed: Res<'w, Time<Fixed>>,
 }
 
@@ -344,7 +264,7 @@ pub(super) fn run_exchanges(
             rpg: &rpg,
             anchor: hearing.anchor(),
             probe: hearing.physics.as_deref(),
-            ear_height_m: state.settings.ear_height_m,
+            ear_height_m: state.ear.0,
         };
         let budget = params.budget(Instant::now());
         let ExchangeState { runner, barks, mem, .. } = &mut state;

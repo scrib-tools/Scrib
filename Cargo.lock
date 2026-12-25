@@ -9927,6 +9927,7 @@ dependencies = [
  "sf_model",
  "sf_tunables_bevy",
  "sf_view_bevy",
+ "tempfile",
  "workspace-hack",
 ]
 
@@ -10918,6 +10919,7 @@ dependencies = [
  "sf_world_bevy",
  "sf_world_host_bevy",
  "sf_worldgen",
+ "smallvec",
  "tempfile",
  "toml",
  "workspace-hack",

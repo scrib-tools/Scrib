@@ -23,6 +23,9 @@ const RIDGE: f64 = 1e-4;
 pub struct Sliders {
     /// The records and the model it was made from.
     source: String,
+    /// The body alone, as [`Self::fits`] asks for it; empty in a file of before.
+    #[serde(default)]
+    body: String,
     pub measures: Vec<FittedMeasure>,
     pub sliders: Vec<FittedSlider>,
     farthest: f32,
@@ -71,6 +74,7 @@ pub fn fit(model: &HumanModel, book: &Book) -> Sliders {
     let ruler = Ruler::new(model, book);
     let mut out = Sliders {
         source: source(model, book),
+        body: body(model),
         farthest: book.population.farthest,
         left_out: ruler.left_out().to_vec(),
         ..Sliders::default()
@@ -383,6 +387,20 @@ fn source(model: &HumanModel, book: &Book) -> String {
     hasher.finalize().to_hex().to_string()
 }
 
+/// Names what the weights of a slider's shapes act on: points, joints and shapes. Mixes and groups may be added to a model afterwards.
+fn body(model: &HumanModel) -> String {
+    let mut hasher = blake3::Hasher::new();
+    let mut add = |bytes: Result<Vec<u8>, postcard::Error>| {
+        hasher.update(&bytes.unwrap_or_default());
+    };
+    add(postcard::to_stdvec(&model.positions));
+    for joint in &model.joints {
+        add(postcard::to_stdvec(&(&joint.name, joint.position)));
+    }
+    model.shapes.iter().for_each(|s| add(postcard::to_stdvec(s)));
+    hasher.finalize().to_hex().to_string()
+}
+
 #[expect(
     clippy::cast_possible_truncation,
     reason = "a length or a weight of a person"
@@ -396,6 +414,12 @@ impl Sliders {
     #[must_use]
     pub fn is_for(&self, model: &HumanModel, book: &Book) -> bool {
         self.source == source(model, book)
+    }
+
+    /// Whether it was made from this very body, whatever the records say by now. A file that does not know: `None`.
+    #[must_use]
+    pub fn fits(&self, model: &HumanModel) -> Option<bool> {
+        (!self.body.is_empty()).then(|| self.body == body(model))
     }
 
     /// Gives the model the sliders, as [`Mix`]es.

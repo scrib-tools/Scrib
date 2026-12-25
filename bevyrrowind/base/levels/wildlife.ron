@@ -1,3 +1,4 @@
+// spec: superfargoth/docs/specs/wildlife.md
 // Wild animals round a pond (superfargoth `sf_wildlife`; visual check WILD-1). Who lives here is `wildlife.wildlife.toml` beside this
 // file: one more herd is three lines there. Meters, y up, x east, z south. Open with `bevyrrowind scene level-wildlife`.
 (
