@@ -43,7 +43,7 @@ the main menu `modern`, whose automatic background never enlarges the small vide
   `options.css` can go; `options.css` has another black (0, 0, 0).
 
 ## Next, in this order
-1. **#42**: the last push of `menu` without the mark is its next full check (`git log origin/claude/ui`): read it, repair what it names. No READY before 13:30.
+1. **#42: read its full check, run 51703002842** (a04fe9170, started 08:38 Bangkok): repair what it names, in one push without the mark. No READY before 13:30.
    `claude/ui` moves every few minutes: merge and push at once, test after; two pushes were lost to that.
 2. A row with a small picture at its start (`list_screen.rs` `picture_row` is one: move it into the kit); a large picture beside a title (asked by `magic`).
 3. The footers of the bag, the worn view and the crate draw their own hints: these cannot be clicked. `LegendKey` on a hint's root does it.
@@ -59,8 +59,7 @@ all). The picture command: `docs/briefs/ui/pictures.md`.
 See the line in each `docs/briefs/ui/<part>.md`. Done: the line of keys for mouse and keys (`books`, `magic`, `options`, `services`), the question as a shared part (`pause`).
 
 ## State
-In `claude/ui` (2026-12-25, 06:45), with `main` and every lane's part up to 9a9dc5058 merged in. Green in the cloud on that merge: `sf_ui_screens` whole (416) and its clippy;
-`mw_boot_bevy` `ui_theme`, `setup` (39); `mw_exterior_bevy` `main_menu`, `menu_saves`, `pause_menu` (50). Later merges up to 9c630c435: `sf_ui_screens` whole and the two HUD tests of `mw_mods`.
-Not run here: `mw_devtools_bevy`'s catalog check with the two `ui.screen.*` tunables, `cargo hakari`, the game. The setup screen, the lists and the crate were looked at in
-pictures; the main menu's wrapped line only by its test.
-**Nobody has seen or heard any of it in the game.** Never merge while a build runs: one lint run mixed two trees and reported errors that were none.
+In `claude/ui` since a04fe9170 (2026-12-25, 08:38). Green in the cloud just before its last merge (books, HUD): `sf_ui_screens` whole (431), `mw_boot_bevy` `ui_theme` (36), `mw_exterior_bevy`
+`menu` (66), clippy on the three, the censuses. The main menu was drawn in its ten states: no finding.
+The clip test's list has one new line: a game's name of forty letters goes over the top on 1280x720, or in larger text; a short name is whole at every size.
+Not run here: `cargo hakari`, the game. **Nobody has seen or heard any of it in the game.** Never merge while a build runs: one lint run mixed two trees and reported errors that were none.
