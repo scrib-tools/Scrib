@@ -1,6 +1,6 @@
 # Ships: hulls that float, sail and carry people
 
-Status 2026-12-25: slice 1 (`ship-float`) built, the rest not. Research of 2026-11-25:
+Status 2026-12-25: slice 1 (`ship-float`) built, slice 2 (`ship-sail`) built, the rest not. Research of 2026-11-25:
 `docs/research/gameplay-2026-11-25/ships.md` (reuse it). Decks and based movement: [interaction-vehicles.md](interaction-vehicles.md).
 Floating: [buoyancy.md](buoyancy.md). Dry rooms: [water-volumes.md](water-volumes.md).
 
@@ -38,6 +38,31 @@ research of 25 November says of them was not checked again; no claim on the page
 - **Controls are numbers**: sail set 0..1, sail angle, wheel, anchor. A thing one uses only changes its number, so a second person, a test or
   the net can do the same.
 - Nothing runs without a ship in the world.
+
+### Sail (slice 2)
+
+- **A sail is a flat plate across the mast**: it is pushed along its normal by `0.5 rho A n |w| (w . n)`, `w` the wind the moving ship feels
+  (apparent wind), `A` the area times how far it is let down. Nothing else is needed for the behaviour: with the wind `d` from behind the best
+  angle is `d / 2`, dead against the wind no angle pulls, and a yard turned wrong pushes the ship back. How far a yard swings is the
+  file's (`swing_deg`), so it is data how close to the wind a ship can go.
+- **`forgiving`**, 0 to 1 (option B or C of the page is this number): a set sail always pulls ahead at least this share of what a following wind would.
+- **The keel is the hull's drag**: `glide` scales the water's drag of the pontoons, `ahead` and `across`. They lie along the whole hull,
+  so they also slow its turning, and what is out of the water does nothing.
+- **The rudder** pushes the stern sideways by the square of the water's speed past it, as far as it is under water: no way on, no turning.
+- **The anchor** catches when it is all the way down and the bed is no deeper than its chain. Then the bow is pulled back, level,
+  beyond the slack; more than `holds_n` drags it along the bed.
+- `sf_ship::sail` is pure: controls, wind and motion in, pushes at points out. The host gives the wind (`ShipWind`).
+
+### Crew (slice 3; read in the code on 25 December, not built)
+
+- A station is data in `ShipDef`: `stations: [(name, at: (size, at), works: [Wheel | Set(sail) | Yard(sail) | Anchor], by: Across | Along, per_s, interact: "<def>")]`.
+- Taking one is a **held use** (`sf_interaction_bevy/src/held.rs`): an `sf.interact.outcome` with `held: (until: [Jump, Hit])` that adds a state
+  (`manned`); a second verb that `requires` the state removes it. Without `Move` in `until` the stick is free for the station.
+- `sf_ship_bevy::crew`, in `ActionSystems::Command` after `InteractionSystems::Apply`: whoever holds a station (`HeldUses::iter`, `target` is the
+  station's placement) has their stick read against their view as `push` in `ladder.rs` does, the controls moved by `per_s`, and the stick emptied.
+  Someone who stands still is carried by the deck already, so no `Carried`. The wheel stays where it was left.
+- Its place: `IndexChange::Insert` when the ship is launched, `IndexChange::Move` after each physics step.
+- The sample aims by `usable::Usable`, whose `lift` only knows a body's own middle: it needs a frame inside a body.
 
 ## Slices
 

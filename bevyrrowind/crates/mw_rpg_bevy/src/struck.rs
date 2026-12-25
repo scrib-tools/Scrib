@@ -10,19 +10,21 @@
 
 use bevy_app::{App, FixedUpdate};
 use bevy_ecs::prelude::*;
+use bevy_ecs::schedule::common_conditions::on_message;
 use mw_game_core::player::{HOST_KEY, PlayerBody, PlayerCharacter};
 use sf_ai_bevy::{AiDamaged, AiPerceptionSystems};
 use sf_interaction_bevy::CharacterStruck;
 use sf_interaction_bevy::sf_interaction::UserKey;
 use sf_stats_bevy::sf_stats::{CauseKind, Role, StatOp, StatOwner};
 use sf_stats_bevy::{StatCommand, StatSystems, StatTableRes, Stats};
+use sf_tunables_bevy::rest::when;
 
 use crate::bash::PLAYER_USER;
 
 pub fn add(app: &mut App) {
     app.add_message::<CharacterStruck>().add_message::<AiDamaged>().add_message::<StatCommand>().add_systems(
         FixedUpdate,
-        hurt.before(StatSystems::Apply).before(AiPerceptionSystems::Damage).run_if(resource_exists::<StatTableRes>),
+        hurt.before(StatSystems::Apply).before(AiPerceptionSystems::Damage).run_if(resource_exists::<StatTableRes>).run_if(when(on_message::<CharacterStruck>)),
     );
 }
 
