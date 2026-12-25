@@ -21,12 +21,10 @@ the page says by how much. Khajiit and Argonians get a human's legs and no tail 
 - An old body on any skeleton is measured with the sliders' own tape; all sliders are solved together, inside the limits of people; what is left is printed.
 - Tones by region out of the pictures (cloth left out), the spread between persons from the heads; `person(seed)`, `tone` of a person.
 - Seven new sliders (page `proportions`: girth of neck, chest, waist, arms, thighs, calves, length of the arms). **The sliders must be fitted again; the tool does it by itself.** The creator may show or skip that page.
-- Proven on a made-up old body with another mesh and skeleton: its numbers found again to 0.2 of a step, measures to 4 mm. 9 tests; `sf_human` 58 green, clippy clean on it, `mw_bake`'s tools and `mw_mods`. CI never ran.
+- Proven on a made-up old body with another mesh and skeleton: its numbers found again to 0.2 of a step, measures to 4 mm. CI never ran.
+- **Drawn** (evening): `Human::member { race, person }` (`tint`: tone in the material, regions as vertex colours), live from the game's records. Check HUM-3, example peoples `bevyrrowind/base/records/human_lab.ron`; one more people needs a record.
 
-- **Drawn** (evening): `Human::member { race, person }`; the tone in the material, the regions as vertex colours (`tint`), garments and eyes untouched. The game fills the library from its records, live. More weights
-  on top with `shape`. Check HUM-3, example peoples `bevyrrowind/base/records/human_lab.ron`; one more people needs a record.
-
-**Not known, or a guess:** how the regions look on a real body (the square figure hangs each point on one joint, so there the tone steps from ring to ring); `loose`, `off`, the spread of builds, the share of texels that counts as skin. Whether the seven new sliders can be made by the real model (else "LEFT OUT" is printed, and fewer are used).
+**Not known, or a guess:** how the regions look on a real body; `loose`, `off`, the spread of builds, the share of texels that counts as skin. Whether the seven new sliders can be made by the real model (else "LEFT OUT" is printed, and fewer are used).
 
 **Next**
 1. After the page: correct the rule. 2. In the same scene the real thing: put `gnm_body` in place of `made-up` in `bevyrrowind/base/levels/human-races.ron`; every race of `human_races.ron` is then in the panel's list by itself (do not commit).
@@ -35,4 +33,4 @@ the page says by how much. Khajiit and Argonians get a human's legs and no tail 
 Lines to add. CHANGELOG: "Old bodies to the build and skin of a people for the ready-made human (`sf_human::races`, tool `old_bodies`), and persons of a people drawn with their build and skin (scene `level-human-races`); not in the game."
 Ledger: none (nothing measured on real data).
 
-MERGED into `claude/after`: `claude/after-human-races`, `claude/after-world` (33cef4382).
+MERGED into `claude/after`: `claude/after-human-races`, `claude/after-world`. In the evening the tests of the human crates, `mw_fx_bevy` and the game's levels ran here on the merged state.
