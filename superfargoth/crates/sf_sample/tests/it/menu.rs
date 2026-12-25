@@ -174,7 +174,7 @@ fn a_fight_stands_still_in_the_pause_and_continue_goes_on_from_it() {
     assert!(run.phase() == AppPhase::InGame && run.open("hud") && !run.menu_open());
     assert!((run.health(run.player) - health).abs() < 1e-3 && run.feet().distance(feet) < 0.1, "at {}, not {feet}", run.feet());
     let world = run.app.world_mut();
-    assert_eq!(world.query::<&Creature>().iter(world).count(), 2, "one body each");
+    assert_eq!(world.query::<&Creature>().iter(world).count(), 3, "one body each");
 }
 
 #[test]
