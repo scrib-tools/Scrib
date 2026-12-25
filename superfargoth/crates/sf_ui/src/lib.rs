@@ -96,6 +96,8 @@ mod tests_keymap;
 #[cfg(test)]
 mod tests_display;
 #[cfg(test)]
+mod tests_menu_entries;
+#[cfg(test)]
 mod tests_mods;
 #[cfg(test)]
 mod tests_notify;
