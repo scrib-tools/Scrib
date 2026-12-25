@@ -438,9 +438,10 @@ impl TradeSession {
     }
 }
 
-/// Prices of every stack of one pane, sent once per open (the price column): `None` where
-/// the stack is currency or not traded on that side. A whole stack is quoted as one line, as if it were sold alone.
-pub fn pane_prices(env: &TradeEnv<'_>, side: Side, source: Holder) -> Vec<(StackId, Option<i64>)> {
+/// Prices of every stack of one pane (the price column): `None` where the stack is currency or not traded on that side.
+/// What `session` has left of a stack is quoted as one line after its staged pieces; a stack that is all staged, or not
+/// at all, as if it were sold alone.
+pub fn pane_prices(env: &TradeEnv<'_>, session: &TradeSession, side: Side, source: Holder) -> Vec<(StackId, Option<i64>)> {
     let Some(loadout) = env.holdings.loadout(source) else {
         return Vec::new();
     };
@@ -455,7 +456,12 @@ pub fn pane_prices(env: &TradeEnv<'_>, side: Side, source: Holder) -> Vec<(Stack
                     Side::Sell => env.rules.buys(env.ctx, s),
                 };
             let price = traded.then(|| {
-                let line = QuoteLine { side, source, item: &s.item, attrs: &s.attrs, count: s.count, before: 0 };
+                let staged = u32::try_from(session.staged(source, s.id)).unwrap_or(u32::MAX);
+                let (count, before) = match s.count.saturating_sub(staged) {
+                    0 => (s.count, 0),
+                    left => (left, staged),
+                };
+                let line = QuoteLine { side, source, item: &s.item, attrs: &s.attrs, count, before };
                 env.rules.quote(env.ctx, &line).max(0)
             });
             (s.id, price)

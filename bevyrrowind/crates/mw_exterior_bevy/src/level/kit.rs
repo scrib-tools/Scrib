@@ -77,6 +77,7 @@ pub fn add(app: &mut App, level: Option<&str>) {
                 camera_row(app, &lvl);
             }
             console_rows(app, &kit);
+            super::wind::rows(app, &kit);
             info!("scene kit {name}: {:?}, {} rows", kit.title, kit.rows().count());
             app.insert_resource(ActiveKit { scene: scene.map_or_else(|| format!("level-{name}"), |s| s.name.clone()), kit });
             app.world_mut().get_resource_or_init::<VerdictFile>().path = mw_boot_bevy::mods::user_data().map(|d| d.join("scene-verdicts.toml"));
@@ -164,5 +165,9 @@ mod tests {
         assert!(super::find("first-person").is_ok_and(|k| k.is_some()), "the kit is found by its level's name");
         let scenes = mw_base::GAME.text("scenes.ron");
         assert!(scenes.contains("level: \"first-person\"") && scenes.contains("checks: [\"FP-5\"]"));
+        // BG-569: it opens as the player on the ground, in first person, not as a flying view.
+        let scene = scenes.split("name: \"level-first-person\"").nth(1).and_then(|s| s.split("checks:").next()).expect("the scene");
+        assert!(!scene.contains("camera: \""), "a scene with a camera of its own starts as a flying view");
+        assert_eq!(level.player_view, Some(sf_level::PlayerView::FirstPerson));
     }
 }

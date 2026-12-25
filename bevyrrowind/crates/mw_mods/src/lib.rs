@@ -106,9 +106,11 @@ pub fn register_projectile_kind(db: &mut RecordDb) -> Result<(), sf_records::Rec
     db.register_serde::<ProjectileSpec>(PROJECTILE_KIND)
 }
 
-/// Registers the hit feel rows (`sf.combat.hit_feel`).
+/// Registers the hit feel rows (`sf.combat.hit_feel`) and the sounds of the weapons (`sf.combat.weapon_sound`).
 pub fn register_hit_feel_kind(db: &mut RecordDb) -> Result<(), sf_records::RecordError> {
-    db.register_serde::<sf_combat::HitFeelRowDef>(sf_combat::HIT_FEEL_KIND)
+    db.register_serde::<sf_combat::HitFeelRowDef>(sf_combat::HIT_FEEL_KIND)?;
+    db.register_serde::<sf_combat::sounds::SurfaceSoundDef>(sf_combat::sounds::SURFACE_SOUND_KIND)?;
+    db.register_serde::<sf_combat::sounds::WeaponSoundDef>(sf_combat::sounds::WEAPON_SOUND_KIND)
 }
 
 /// [`base_record_db`] with what could not be read, a line each, for a host that must say so instead of ending (the first start). The base
@@ -179,6 +181,7 @@ fn base_kinds() -> RecordDb {
     mw_crafting::brewing::register_kind(&mut db).expect("brewing kind registers once");
     register_hit_feel_kind(&mut db).expect("hit feel kind registers once");
     sf_fx::register_kinds(&mut db).expect("effect kind registers once");
+    sf_cloth::register_kinds(&mut db).expect("cloth kind registers once");
     sf_heat::register_kinds(&mut db).expect("hot air kind registers once");
     mw_world::light_heat::register_kinds(&mut db).expect("light heat kind registers once");
     sf_audio::register_kinds(&mut db).expect("audio kinds register once");
@@ -650,6 +653,8 @@ impl ContentAdapter for MwAdapter {
         sf_ui::register_screen_kind(db).expect("screen kind registers once");
         // Particle effects (`sf.fx.effect`, a file each in `records/fx/`; any mod may add or patch them, particles.md).
         sf_fx::register_kinds(db).expect("effect kind registers once");
+        // Kinds of cloth (`sf.cloth.kind`, a file each in `records/cloth/`; any mod may add or patch them, cloth.md).
+        sf_cloth::register_kinds(db).expect("cloth kind registers once");
         // Hot air that bends the picture (`sf.heat.source`; any mod may add or patch them, heat-haze.md).
         sf_heat::register_kinds(db).expect("hot air kind registers once");
         // Which placed fires have it (`mw.light.heat`; any mod may add or patch them, heat-haze.md).

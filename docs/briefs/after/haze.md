@@ -1,5 +1,7 @@
 # After version 1: heat haze (row `haze`, lane screens; branch `claude/after-haze`)
 
+**For the owner to try:** scene `level-heat-haze`, switch "Heat haze" on its panel (Insert): the bars behind the hot air shimmer, the blue post before it stays still.
+
 State 2026-12-25: **HH-1, HH-2a and HH-2b are built, off.** The game has the haze, its records, a test scene and the fires of the world.
 CI never ran on this branch; nobody has seen it; no milliseconds. Spec and slices: `superfargoth/docs/specs/heat-haze.md`. As built:
 `docs/wiki/engine/heat-haze.md`.
@@ -46,4 +48,7 @@ this look and it changes no play. The scene has no flames: boxes mark what is ho
 ## Lines for the coordinator
 - ROADMAP: heat haze `[~]`, HH-1, HH-2a and HH-2b built, off, HAZE-1 awaiting owner. CHANGELOG: heat haze in the game, off (`heat.enabled`); level
   `level-heat-haze`.
-- Merge tried at d7826d96b: `main` clean; `claude/ui` 2 conflicts, `mw_fx_bevy/src/lib.rs` and `docs/ledger/particles.md`.
+- In `claude/after` since 2026-12-25 (16 files with conflicts, all lines added at the same place). Ran on the merge: clippy
+  (all targets) of `sf_heat`, `sf_heat_bevy`, `sf_level`, `mw_fx_bevy`, `mw_mods`, `mw_exterior_bevy`, `mw_devtools_bevy`, `sf_sample`, `bevyrrowind`; the
+  library tests of the first five whole, `mw_exterior_bevy` `heat` (6) and `level::cloth` (8), `mw_devtools_bevy` `perf::tunables` (9). Not run: the five
+  drawn tests, `cargo hakari`, `cargo deny`, CI. The sample says that it has no `heat`.

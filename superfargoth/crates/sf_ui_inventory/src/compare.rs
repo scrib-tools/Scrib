@@ -61,16 +61,32 @@ impl InventoryView {
         rules: &dyn EquipRules,
         catalog: &dyn ItemCatalog,
     ) -> Option<Comparison> {
+        self.compare_with(stack, loadout, self, loadout, rules, catalog)
+    }
+
+    /// Compares a stack of this view (`from`: its holder's items) with what `wearer` would take off for it: a crate's
+    /// sword with the player's. [`Comparison::worn`] only when both are the same holder: a stack id belongs to one
+    /// loadout, so another holder's equal id says nothing.
+    pub fn compare_with(
+        &self,
+        stack: StackId,
+        from: &Loadout,
+        wearer: &InventoryView,
+        loadout: &Loadout,
+        rules: &dyn EquipRules,
+        catalog: &dyn ItemCatalog,
+    ) -> Option<Comparison> {
         let row = self.row(stack)?;
-        let source = loadout.inventory().get(stack)?;
+        let source = from.inventory().get(stack)?;
         let placement = rules.placement(source)?;
         if placement.slots.is_empty() {
             return None;
         }
-        let worn = placement
-            .slots
-            .iter()
-            .all(|s| loadout.slot(*s) == Some(stack));
+        let worn = self.holder() == wearer.holder()
+            && placement
+                .slots
+                .iter()
+                .all(|s| loadout.slot(*s) == Some(stack));
         let replaces: Vec<StackId> = if worn {
             vec![stack]
         } else {
@@ -81,7 +97,7 @@ impl InventoryView {
                 .collect();
             set.into_iter().collect()
         };
-        let current_rows: Vec<_> = replaces.iter().filter_map(|id| self.row(*id)).collect();
+        let current_rows: Vec<_> = replaces.iter().filter_map(|id| wearer.row(*id)).collect();
         let stats = catalog
             .stats()
             .iter()

@@ -63,9 +63,6 @@ pub struct ChargenWindow {
     pub title: WindowText,
     /// The steps it asks, side by side.
     pub steps: Vec<WindowStep>,
-    /// Width and height (px at the text size 100 %); absent: the screen's own for what is in it.
-    #[serde(default)]
-    pub size: Option<(u16, u16)>,
     /// Said when Done finds a required step of it without a pick; absent: the host's own words.
     #[serde(default)]
     pub missing: Option<WindowText>,
@@ -110,10 +107,6 @@ pub struct ChargenWay {
     /// Its button in the menu.
     pub title: WindowText,
     pub way: Way,
-    /// As [`ChargenWindow::size`], for the window this way opens (of a questionnaire the one that says the result: a question is as
-    /// high as its text); the window's own is the menu's.
-    #[serde(default)]
-    pub size: Option<(u16, u16)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -275,6 +268,9 @@ pub struct ChargenStep {
     pub id: String,
     /// Fluent id of the tab's title.
     pub title: String,
+    /// Fluent id of what the screen asks while the step is open; absent: its title.
+    #[serde(default)]
+    pub question: Option<String>,
     pub kind: StepKind,
     /// Where the step's options come from; `None` for a step without any.
     #[serde(default)]
@@ -285,6 +281,28 @@ pub struct ChargenStep {
     /// The character can't be confirmed without a pick.
     #[serde(default)]
     pub required: bool,
+    /// The files an option's picture may be in, tried in order: the first that is there. `{id}` stands for the option's id, other names in
+    /// braces for what the host knows of it ([`Self::picture_files`]).
+    #[serde(default)]
+    pub pictures: Vec<String>,
+}
+
+impl ChargenStep {
+    /// [`Self::pictures`] with the names in braces replaced by `words`; a file with a name nobody knows is left out.
+    pub fn picture_files<'a>(&'a self, words: &'a [(&'a str, &'a str)]) -> impl Iterator<Item = String> + 'a {
+        self.pictures.iter().filter_map(move |file| {
+            let mut out = String::new();
+            let mut rest = file.as_str();
+            while let Some((before, after)) = rest.split_once('{') {
+                let (name, after) = after.split_once('}')?;
+                out.push_str(before);
+                out.push_str(words.iter().find(|(n, w)| *n == name && !w.is_empty())?.1);
+                rest = after;
+            }
+            out.push_str(rest);
+            Some(out)
+        })
+    }
 }
 
 /// What a step does (the verbs).
@@ -419,7 +437,7 @@ mod tests {
         assert!(flow().windows_problem().is_some(), "no windows to show");
         let rows = [
             r#"(id: "who", title: Host("Called"), steps: [(id: "moniker", title: Some(Text("t-moniker")), blank: true, suggest: true)], missing: Some(Host("NoName"))),"#,
-            r#"(id: "keep", title: Text("t-keep"), steps: [(id: "keepsake", blank: true), (id: "hat")], size: Some((640, 400))),"#,
+            r#"(id: "keep", title: Text("t-keep"), steps: [(id: "keepsake", blank: true), (id: "hat")]),"#,
             r#"(id: "end", title: Text("t-sum"), steps: [(id: "summary")]),"#,
         ];
         let with = |order: [usize; 3]| parse(&FILE.replace("], grants: [", &format!("], show: windows, words: {{\"onward\": Host(\"Go\")}}, windows: [{}], grants: [", order.map(|i| rows[i]).concat())));
@@ -435,7 +453,7 @@ mod tests {
         assert_eq!(ChargenChoices::for_windows(&flow).get("keepsake"), None, "it starts blank");
 
         let mut nothing = flow.clone();
-        nothing.windows[2] = ChargenWindow { steps: Vec::new(), ways: vec![ChargenWay { title: WindowText::Text("t".into()), way: Way::Pick, size: None }], ..nothing.windows[2].clone() };
+        nothing.windows[2] = ChargenWindow { steps: Vec::new(), ways: vec![ChargenWay { title: WindowText::Text("t".into()), way: Way::Pick }], ..nothing.windows[2].clone() };
         assert!(nothing.windows_problem().unwrap().contains("end"));
         let mut unasked = flow.clone();
         unasked.windows.remove(0);
@@ -466,7 +484,7 @@ mod tests {
     #[test]
     fn a_window_has_the_ways_the_file_gives_it_and_one_without_its_form_is_told() {
         let window = r#"], windows: [(id: "keep", title: Text("t-keep"), steps: [(id: "keepsake")], ways: [
-            (title: Host("Choose"), way: pick, size: Some((640, 400))), (title: Text("t-carve"), way: build("carving")),
+            (title: Host("Choose"), way: pick), (title: Text("t-carve"), way: build("carving")),
             (title: Text("t-ask"), way: questionnaire("riddles")),
         ])], grants: ["#;
         let flow = parse(&FILE.replace("], grants: [", window));
@@ -502,5 +520,13 @@ mod tests {
         assert_eq!(ids(1.0, 2.0), [("crumb".into(), 3, false), ("ball".into(), 2, false), ("cap".into(), 1, true)]);
         assert_eq!(ids(2.0, 2.0), [("crumb".into(), 3, false), ("flute".into(), 1, true)]);
         assert_eq!(item_grants(&grants, &|_| None).len(), 1, "no known stat: no best");
+    }
+
+    #[test]
+    fn a_chargen_step_names_its_picture_files_in_order_and_leaves_out_what_nobody_knows() {
+        let pictures = ["hats/{id}.png", "{shelf}/{id}.png", "hats/{odd.png", "{lost}.png", "plain.png"].map(str::to_owned).into();
+        let step = ChargenStep { id: "hat".into(), title: "t-hat".into(), question: None, kind: StepKind::PickOne, source: None, default: None, required: false, pictures };
+        let files: Vec<String> = step.picture_files(&[("id", "bowler"), ("shelf", "top"), ("lost", "")]).collect();
+        assert_eq!(files, ["hats/bowler.png", "top/bowler.png", "plain.png"]);
     }
 }

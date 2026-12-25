@@ -24,6 +24,7 @@ use std::collections::HashSet;
 use glam::{Quat, Vec2, Vec3};
 use serde::{Deserialize, Serialize};
 
+mod cloth;
 mod effects;
 mod heat;
 mod land;
@@ -31,17 +32,24 @@ mod land;
 mod land_tests;
 mod lights;
 mod mesh;
+mod movers;
+mod repeat;
+#[cfg(test)]
+mod repeat_tests;
 mod scatter;
 #[cfg(test)]
 mod scatter_tests;
 #[cfg(test)]
 mod tests;
 
-pub use effects::EffectStands;
+pub use cloth::{LevelCloth, LevelShelter, LevelWind};
+pub use effects::{EffectStands, StandingEffect};
 pub use heat::HeatPlace;
 pub use land::{CoursePoint, Drain, Land, LandShape, LandWater, Rock, Spring, Wave};
 pub use lights::{Interior, LightLayout, LightRig};
 pub use mesh::MeshData;
+pub use movers::{LevelMover, MoverShape, Points};
+pub use repeat::Repeat;
 pub use scatter::{Clearing, Scatter, ScatterModel, ScatterSpecies};
 
 /// A level file.
@@ -66,6 +74,9 @@ pub struct Level {
     /// Content records the host places as it places them in its own world (see [`Placed`]).
     #[serde(default)]
     pub placed: Vec<Placed>,
+    /// Pieces of the level many times over (see [`Repeat`]). Empty once parsed: the copies are in `objects` and `placed`.
+    #[serde(default)]
+    pub repeat: Vec<Repeat>,
     /// Items the player holds equipped in this level (host item ids: a
     /// weapon, a shield), shown when the host draws them. Empty: the
     /// player's own equipment.
@@ -86,12 +97,30 @@ pub struct Level {
     /// first is the one readied. Empty: the player's own, as they have them.
     #[serde(default)]
     pub player_known: Vec<String>,
+    /// The view the player's camera starts in (they can still switch it). Left out: the host's own.
+    #[serde(default)]
+    pub player_view: Option<PlayerView>,
     /// Parametric point lights (the light-cost lab, see [`LightRig`]).
     #[serde(default)]
     pub lights: Option<LightRig>,
     /// A stand for every particle effect the host has loaded (see [`EffectStands`]).
     #[serde(default)]
     pub effects: Option<EffectStands>,
+    /// Effects that burn on in their places (see [`StandingEffect`]).
+    #[serde(default)]
+    pub standing: Vec<StandingEffect>,
+    /// Cloth that hangs here (see [`LevelCloth`]).
+    #[serde(default)]
+    pub cloths: Vec<LevelCloth>,
+    /// The wind, held fast; `None`: the weather's.
+    #[serde(default)]
+    pub wind: Option<LevelWind>,
+    /// Boxes with less wind in them (see [`LevelShelter`]).
+    #[serde(default)]
+    pub shelters: Vec<LevelShelter>,
+    /// Things sent on their way when asked (see [`LevelMover`]).
+    #[serde(default)]
+    pub movers: Vec<LevelMover>,
     /// Hot air at places of the level (see [`HeatPlace`]). Empty: none.
     #[serde(default)]
     pub heat: Vec<HeatPlace>,
@@ -125,6 +154,13 @@ pub struct Level {
     /// (`sf_terrain`); the host decides how a terrain level collides.
     #[serde(default)]
     pub land_draw: LandDraw,
+}
+
+/// The view a level's player starts in ([`Level::player_view`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PlayerView {
+    FirstPerson,
+    ThirdPerson,
 }
 
 /// How a level's [`Land`] is drawn by the host.
@@ -612,13 +648,13 @@ pub enum LevelError {
 }
 
 impl Level {
-    /// Parses and validates a level file.
+    /// Parses and validates a level file, and writes out what it repeats.
     pub fn parse(text: &str) -> Result<Self, LevelError> {
-        let level: Self = ron::Options::default()
+        let file: Self = ron::Options::default()
             .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME)
             .from_str(text)?;
-        let problems = level.problems();
-        if problems.is_empty() { Ok(level) } else { Err(LevelError::Invalid { level: level.name, problems }) }
+        let name = file.name.clone();
+        file.built().map_err(|problems| LevelError::Invalid { level: name, problems })
     }
 
     /// Everything wrong with the level (empty when valid).
@@ -694,7 +730,7 @@ impl Level {
             }
         }
         out.extend(self.lights.as_ref().and_then(LightRig::problem));
-        out.extend(self.effects.as_ref().and_then(EffectStands::problem).into_iter().chain(self.heat.iter().filter_map(HeatPlace::problem)));
+        self.problems_of_what_moves(&mut out);
         if self.interior.as_ref().is_some_and(|i| !i.ambient.is_finite()) {
             out.push("interior: ambient not finite".to_owned());
         }
@@ -723,6 +759,32 @@ impl Level {
             out.push(format!("spawn {:?}: empty carries item or zero count", s.name));
         }
         out
+    }
+
+    /// What does not stand still: effects, cloth and what is sent through it.
+    fn problems_of_what_moves(&self, out: &mut Vec<String>) {
+        out.extend(self.effects.as_ref().and_then(EffectStands::problem).into_iter().chain(self.standing.iter().filter_map(StandingEffect::problem)));
+        out.extend(self.heat.iter().filter_map(HeatPlace::problem));
+        self.cloth_problems(out);
+    }
+
+    /// What is wrong with the cloths, the wind and its shelters, and what is sent through them.
+    fn cloth_problems(&self, out: &mut Vec<String>) {
+        out.extend(self.cloths.iter().enumerate().filter_map(|(i, c)| c.problem().map(|p| format!("cloth #{i} {:?}: {p}", c.kind))));
+        out.extend(self.wind.as_ref().and_then(LevelWind::problem).map(|p| format!("wind: {p}")));
+        out.extend(self.shelters.iter().enumerate().filter_map(|(i, s)| s.problem().map(|p| format!("shelter #{i}: {p}"))));
+        self.mover_problems(out);
+    }
+
+    /// What is wrong with the movers.
+    fn mover_problems(&self, out: &mut Vec<String>) {
+        let mut names = HashSet::new();
+        for m in &self.movers {
+            if !names.insert(m.name.to_ascii_lowercase()) {
+                out.push(format!("mover {:?} defined twice", m.name));
+            }
+            out.extend(m.problem().map(|p| format!("mover {:?}: {p}", m.name)));
+        }
     }
 
     /// What is wrong with `land_draw` and its land's layer names.

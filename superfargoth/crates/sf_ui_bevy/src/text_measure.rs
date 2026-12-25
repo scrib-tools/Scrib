@@ -34,6 +34,7 @@ use sf_ui::{
     TextMeasure,
 };
 
+use crate::interface_size::WindowGrowth;
 use crate::text_size::missed_by_ui_scale;
 
 /// Line breaking for documents: at word boundaries, inside a word only when
@@ -129,6 +130,7 @@ pub struct SheetFonts<'w, 's> {
     probes: Query<'w, 's, (&'static SheetProbe, &'static ComputedUiRenderTargetInfo)>,
     fonts: Query<'w, 's, &'static TextFont>,
     scale: Option<Res<'w, UiScale>>,
+    growth: Option<Res<'w, WindowGrowth>>,
 }
 
 impl SheetFonts<'_, '_> {
@@ -136,7 +138,8 @@ impl SheetFonts<'_, '_> {
     pub fn of(&self, body: Entity) -> SheetFont {
         let Ok((probe, target)) = self.probes.get(body) else { return SheetFont::default() };
         let Ok([a, b]) = self.fonts.get_many(probe.0) else { return SheetFont::default() };
-        let interface = missed_by_ui_scale(a.font_size, self.scale.as_ref().map_or(1.0, |s| s.0));
+        let scale = self.scale.as_ref().map_or(1.0, |s| s.0) / self.growth.as_ref().map_or(1.0, |g| g.0);
+        let interface = missed_by_ui_scale(a.font_size, scale);
         SheetFont {
             font: (a.font == b.font).then(|| a.font.clone()),
             size: (a.font_size == b.font_size).then(|| a.font_size.eval(target.logical_size(), RemSize::default()) * interface),
@@ -479,7 +482,10 @@ impl ParleyMeasure<'_> {
                 RemSize::default(),
             )
             .ok()?;
-        Some(flattened_lines(paragraph, &self.block))
+        // A named font that is not registered yet shapes to nothing, without an error: lines of no height.
+        let blank = self.block.buffer().lines().all(|l| l.metrics().line_height <= 0.0);
+        let words = paragraph.inlines.iter().any(|i| matches!(i, Inline::Text { text, .. } if !text.trim().is_empty()));
+        (!(blank && words)).then(|| flattened_lines(paragraph, &self.block))
     }
 }
 

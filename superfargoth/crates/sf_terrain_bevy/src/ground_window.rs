@@ -1,6 +1,6 @@
 //! Layer 3 of the terrain: a generic ground window input (`shore-sim.md` C3). A writer (the shore's sand solver,
-//! `sf_shore_bevy`) publishes two textures over a square of the world: `delta` (`R32F`, height minus the base ground,
-//! metres) and `wet` (`RGBA16F`, the sand state: moisture, film, ripple strength, packing). The terrain vertex adds
+//! `sf_shore_bevy`) publishes two textures over a square of the world: `delta` (`RG32F`: height minus the base ground,
+//! and the depth of the water standing on it, metres) and `wet` (`RGBA16F`, the sand state: moisture, film, ripple strength, packing). The terrain vertex adds
 //! `delta` (main, prepass, shadow and motion vector passes) and the main fragment tilts its normal by its gradient; the
 //! state feeds the sand look (C4).
 //!
@@ -85,13 +85,13 @@ impl GroundWindow {
     }
 }
 
-/// The window's `delta` texture (`R32F`, metres): zero-filled, renderable (the writer publishes into it as a render
+/// The window's `delta` texture (`RG32F`: height change and water depth, metres): zero-filled, renderable (the writer publishes into it as a render
 /// attachment) and sampled non-filtered (the shader reads it bilinearly with `textureLoad`).
 #[must_use]
 pub fn delta_image() -> Image {
     let size = GROUND_WINDOW_TEXELS;
     let extent = Extent3d { width: size, height: size, depth_or_array_layers: 1 };
-    let mut image = Image::new_fill(extent, TextureDimension::D2, &[0u8; 4], TextureFormat::R32Float, RenderAssetUsages::RENDER_WORLD);
+    let mut image = Image::new_fill(extent, TextureDimension::D2, &[0u8; 8], TextureFormat::Rg32Float, RenderAssetUsages::RENDER_WORLD);
     image.texture_descriptor.usage = TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST | TextureUsages::RENDER_ATTACHMENT;
     image
 }

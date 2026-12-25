@@ -477,3 +477,93 @@ fn effect_stands_are_apart_and_every_row_shows_over_the_one_before() {
         assert!(a.y >= 0.0 && ((b - a).length() / 0.001 - stands.speed).abs() < 0.05, "{a} {b}");
     }
 }
+
+#[test]
+fn standing_effects_have_their_places() {
+    let with = |of: &str| Level::parse(&format!("(name: \"l\", cameras: [(name: \"c\", eye: (0, 2, 5), target: (0, 0, 0))], objects: [(shape: Ground(size: (4, 4)))], standing: [(effect: \"fire\", at: (1, 2, 3){of})])"));
+    let one = &with("").unwrap().standing[0];
+    assert_eq!((one.places().collect::<Vec<_>>(), one.size, one.as_model, one.lamp_m), (vec![Vec3::new(1.0, 2.0, 3.0)], 1.0, false, 0.0));
+    let field = &with(", copies: (2, 2), apart: 3").unwrap().standing[0];
+    let at = |x: f32, z: f32| Vec3::new(1.0 + x, 2.0, 3.0 - z);
+    assert_eq!(field.places().collect::<Vec<_>>(), [at(0.0, 0.0), at(3.0, 0.0), at(0.0, 3.0), at(3.0, 3.0)]);
+    for bad in ["size: 0", "apart: 0", "copies: (0, 1)", "copies: (1, 65)", "lamp_m: -1"] {
+        assert!(with(&format!(", {bad}")).is_err(), "{bad}");
+    }
+}
+
+/// Cloth, wind and shelters are lists of plain data: one more is one more line. What cannot hang or blow is refused.
+#[test]
+fn cloth_wind_and_shelters_parse_with_defaults_and_are_checked() {
+    let with = |fields: &str| Level::parse(&SAMPLE.replace("objects:", &format!("{fields},\n    objects:")));
+    let plain = Level::parse(SAMPLE).unwrap();
+    assert!(plain.cloths.is_empty() && plain.wind.is_none() && plain.shelters.is_empty());
+    let level = with("cloths: [(kind: \"rag\", at: (1.0, 2.0, 3.0)), (name: Some(\"old\"), kind: \"rag\", at: (0.0, 2.0, 0.0), yaw: 90.0, color: (1.0, 0.0, 0.0), scale: 2.0)], wind: Some((speed: 5.0, toward: 90.0)), shelters: [(at: (0.0, 1.0, 0.0), size: (2.0, 4.0, 2.0), factor: 0.1)]").unwrap();
+    assert_eq!((level.cloths.len(), level.cloths[0].color, level.cloths[0].scale), (2, Vec3::ONE, 1.0));
+    assert_eq!(level.shelters[0].middle(), Vec3::new(0.0, 3.0, 0.0));
+    for bad in [
+        "cloths: [(kind: \" \", at: (0.0, 1.0, 0.0))]",
+        "cloths: [(kind: \"rag\", at: (0.0, 1.0, 0.0), scale: 0.0)]",
+        "cloths: [(kind: \"rag\", at: (0.0, 1.0, 0.0), color: (2.0, 0.0, 0.0))]",
+        "cloths: [(name: Some(\"\"), kind: \"rag\", at: (0.0, 1.0, 0.0))]",
+        "wind: Some((speed: -1.0, toward: 0.0))",
+        "wind: Some((speed: 1.0, toward: 0.0, gustiness: Some(1.5)))",
+        "shelters: [(at: (0.0, 0.0, 0.0), size: (0.0, 1.0, 1.0), factor: 0.1)]",
+        "shelters: [(at: (0.0, 0.0, 0.0), size: (1.0, 1.0, 1.0), factor: 1.1)]",
+    ] {
+        assert!(matches!(with(bad), Err(LevelError::Invalid { .. })), "{bad}");
+    }
+}
+
+/// `toward` turns as every other `yaw` does (0 = -z, 90 = -x), and back.
+#[test]
+fn a_levels_wind_blows_the_way_a_spawn_faces() {
+    for yaw in [0.0_f32, 45.0, 90.0, 200.0, 355.0] {
+        let faces = glam::Quat::from_rotation_y(yaw.to_radians()) * Vec3::NEG_Z;
+        let way = crate::LevelWind::way(yaw);
+        assert!((Vec3::new(way.x, 0.0, way.y) - faces).length() < 1e-6, "{yaw}");
+        let off = (crate::LevelWind::toward(way * 7.0) - yaw).rem_euclid(360.0);
+        assert!(off.min(360.0 - off) < 1e-3, "{yaw}");
+    }
+    assert!(crate::LevelWind::toward(glam::Vec2::ZERO).abs() < 1e-6);
+}
+
+/// Movers are plain data, one more is one more line; each kind of nonsense is refused with its reason.
+#[test]
+fn movers_parse_with_defaults_and_are_checked() {
+    use crate::{LevelMover, MoverShape, Points};
+    let with = |movers: &str| Level::parse(&SAMPLE.replace("objects:", &format!("movers: [{movers}],\n    objects:")));
+    assert!(Level::parse(SAMPLE).unwrap().movers.is_empty());
+    let level = with(
+        "(name: \"stone\", from: (0.0, 1.0, 0.0), to: (3.0, 1.0, 4.0), speed: 10.0, shape: Ball(radius: 0.1)),
+         (name: \"rod\", from: (0.0, 1.0, 0.0), to: (0.0, 1.0, -8.0), speed: 2.0, shape: Capsule(radius: 0.1, length: 1.0), firmness: 0.5, material: Dark),
+         (name: \"post\", from: (0.0, 1.0, 0.0), to: (5.0, 1.0, 0.0), speed: 1.0, shape: Capsule(radius: 0.3, length: 1.8, points: Upright))",
+    )
+    .unwrap();
+    let [stone, rod, post]: &[LevelMover; 3] = level.movers.as_slice().try_into().unwrap();
+    assert_eq!((stone.shape, stone.firmness, stone.ends()), (MoverShape::Ball { radius: 0.1 }, 1.0, [Vec3::ZERO; 2]));
+    // 5 m at 10 m/s, and it stays at the end.
+    assert!((stone.seconds() - 0.5).abs() < 1e-6 && (stone.at(0.25) - Vec3::new(1.5, 1.0, 2.0)).length() < 1e-6);
+    assert_eq!((stone.at(0.0), stone.at(9.0)), (stone.from, stone.to));
+    // Its tips are `length` apart, along its way or upright.
+    assert!(matches!(rod.shape, MoverShape::Capsule { points: Points::Along, .. }) && (rod.ends()[1] - Vec3::Z * -0.4).length() < 1e-6);
+    assert!((post.ends()[1] - Vec3::Y * 0.6).length() < 1e-6 && (post.ends()[0] + Vec3::Y * 0.6).length() < 1e-6);
+
+    let line = |name: &str, to: &str, speed: &str, shape: &str, more: &str| format!("(name: \"{name}\", from: (0.0, 1.0, 0.0), to: {to}, speed: {speed}, shape: {shape}{more})");
+    let (to, ball) = ("(1.0, 1.0, 0.0)", "Ball(radius: 0.1)");
+    for (bad, why) in [
+        (line(" ", to, "1.0", ball, ""), "empty name"),
+        (line("a", "(inf, 1.0, 0.0)", "1.0", ball, ""), "not finite"),
+        (line("a", "(0.0, 1.0, 0.0)", "1.0", ball, ""), "same place"),
+        (line("a", to, "0.0", ball, ""), "speed"),
+        (line("a", to, "NaN", ball, ""), "speed"),
+        (line("a", to, "1.0", "Ball(radius: 0.0)", ""), "radius"),
+        (line("a", to, "1.0", "Capsule(radius: 0.3, length: 0.5)", ""), "length"),
+        (line("a", to, "1.0", ball, ", firmness: 0.0"), "firmness"),
+        (line("a", to, "1.0", ball, ", firmness: 1.5"), "firmness"),
+        (format!("{}, {}", line("a", to, "1.0", ball, ""), line("A", to, "1.0", ball, "")), "defined twice"),
+    ] {
+        let Err(LevelError::Invalid { problems, .. }) = with(&bad) else { panic!("{bad} is taken") };
+        assert!(problems.len() == 1 && problems[0].starts_with("mover ") && problems[0].contains(why), "{bad}: {problems:?}");
+    }
+    assert!(matches!(with(&line("a", to, "1.0", ball, ", colour: 1")), Err(LevelError::Parse(_))), "an unknown word");
+}

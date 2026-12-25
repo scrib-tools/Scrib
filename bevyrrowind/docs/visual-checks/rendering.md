@@ -457,6 +457,18 @@ Status: **step 1 confirmed by owner 2026-10-19** (no flame/glow shadow blobs in 
 
 ## Particle effects (superfargoth `particles.md`)
 
+### CLO-1: Cloth in the wind (2026-12-24)
+
+- **Open:** `bevyrrowind scene level-cloth-lab` (18:30, clear). Cameras: overview, flag, banner, tent wall, sail, lamp, corner. Panel (Insert): on / off,
+  camera, strength; near cloth on / off, its distance and flutter; send a ball, an arrow or a walker through the banner, a ball through the flag; wind speed 0-25 m/s, gustiness, direction, back to the level's own wind.
+- **Built:** kinds of cloth from `records/cloth/`, bent by the wind in the vertex shader; near ones swing and are pushed, by what is sent and by the
+  player's body (F11); all their numbers are guesses.
+- **Look:** does each look like cloth of its kind? Hangs it well in no wind, and lifts smoothly with more? Do sun and lamp shine through, and the shadows
+  move with it? Is the flag in the corner calm? Does walking up to a flag or banner show no seam? From camera banner: do ball, arrow and
+  walker push it as you would expect, none without a trace, no holes? (A strong gust can lift the banner over the walker: 2 of 28 times.)
+- **Reachable:** `level/cloth_tests.rs` (every cloth hangs, the shelter calms its flag, the panel binds, each thing sent meets its cloth and moves it, a body
+  with a capsule too). Log: "level: 6 cloths", no "does not hang".
+
 ### FX-1: Every particle effect on its stand (CHAIN-2b, 2026-12-22)
 - Kind: test scene. Run: `bevyrrowind scene level-particles` (19:00, clear, camera `front`; the scene turns `fx.enabled` on, it stays off
   in the game). Every file in `records/fx/` has a stand with its name and plays every 2.5 s; trails go round a circle, then end.
@@ -466,6 +478,19 @@ Status: **step 1 confirmed by owner 2026-10-19** (no flame/glow shadow blobs in 
   drops fit the light? (4) Does each end softly, no popping or flicker?
 - Log: `level: <n> particle effects on stands`, no `particle effects:` warning or error. Cost: console, camera still: `ab fx.enabled false,true`.
 - Reachable (headless): `mw_exterior_bevy` `level/effects_tests.rs`. Not proven: the look. Status: awaiting owner.
+
+### FX-2: Fire and smoke, the old way and on the graphics card (2026-12-24)
+- Kind: test scene. Run: `bevyrrowind scene level-fire` (19:00, clear, camera `front`; the scene turns `mw.particles.gpu` on, it stays off in
+  the game). Made-up emitters of the kind models have: two torches, one at a wall, a fire, a chimney, a hundred torches behind. New smoke
+  (`smoke_column`): on the chimney further right, and at the wall over a lamp.
+- Do: Insert: On the graphics card off / on at each camera (`front`, `torches`, `chimney`, `hundred`). Everything begins anew at the switch.
+- Questions: (1) Same size, height, colour, thickness both ways? (2) Smoke as bright? (3) Do all
+  hundred burn, also after turning away and back? (4) Any popping or flicker? (5) New smoke at the wall: no
+  hard line where it meets the wall, and lit by the lamp under it? (6) The new torch (left of the old one) and the new fire (right of it):
+  do they look like fire, better than the old? They burn with "New effects at all", whatever the first switch says. (7) "New flames and smoke
+  in place of the old" on, off: are all torches (camera `hundred`), the fire and the chimney better with it, and as high as before?
+- Log: `level: 108 effects stand`, no `level:` error. Cost: console, camera `hundred` still: `ab mw.particles.gpu false,true`.
+- Reachable (headless): `mw_exterior_bevy` `level/burning_tests.rs`. Not proven: the look. Status: awaiting owner.
 
 ## Heat haze (superfargoth `heat-haze.md`)
 

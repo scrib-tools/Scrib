@@ -9,7 +9,7 @@
 //!   id; their texts go into [`ServiceLabels`] as rows arrive (the key itself when the content has no
 //!   such GMST). What a service says of an empty list and a purchase is Fluent ([`list_texts`]).
 //! - **Requests in** ([`host_list`]): the screen's `BuyEntry` requests go to
-//!   [`Rpg::service_request`] with the conversation; its Close (Back, the Close button) closes the
+//!   [`Rpg::service_request`] with the conversation; its Close (Back) closes the
 //!   host's list ([`Rpg::close_service_list`]) and the screen, back to the dialogue.
 //! - **Events out** ([`list_events`]): `EntriesListed`, `EntryBought` and `EntryRefused` feed the
 //!   view (`ServiceListView::apply_event`); the gold follows the RPG state.
@@ -22,13 +22,15 @@
 //! Net-ready (services.md "Co-op"): the screen only sends requests, the host owns the list and
 //! its rows, and the view changes only from the host's events.
 
+use std::collections::HashMap;
+
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;
 use bevy_log::prelude::*;
-use mw_rpg::{MwService, spell_effects_label};
+use mw_rpg::{MwService, TRAINING_HOURS, spell_effects_label};
 use sf_records::RecordId;
 use sf_rpg::service::{
-    EntryDetail, EntryState, LabelRef, ServiceEntry, ServiceEventKind, ServiceKind, ServiceShape,
+    EntryDetail, EntryId, EntryState, LabelRef, ServiceEntry, ServiceEventKind, ServiceKind, ServiceShape,
 };
 use sf_rpg::{ActorKey, PlayerId};
 use sf_rpg_ui::ServiceListView;
@@ -36,8 +38,9 @@ use sf_stats_bevy::StatTick;
 use sf_ui::Layer;
 use sf_ui_bevy::motion::UiFeelEvent;
 use sf_ui_bevy::{ScreenStackRes, UiLocalizer, UiRegistryRes, UiScreenRoot};
+use sf_ui_inventory::ItemInfo;
 use sf_ui_screens::{
-    DialogueScreen, ListTexts, ScreenSystems, ServiceIntent, ServiceLabels, ServiceListScreen,
+    DialogueScreen, ListPicture, ListTexts, ScreenSystems, ServiceIntent, ServiceLabels, ServiceListScreen,
     ServiceScreenEvent,
 };
 use tes3::esp::Spell;
@@ -136,10 +139,19 @@ pub(super) fn host_list(
 fn list_texts(kind: &ServiceKind) -> ListTexts {
     let key = |k: &str| Some(LabelRef(id(k)));
     match MwService::from_kind(kind) {
-        Some(MwService::Repair) => ListTexts { empty: key("service-repair-empty"), bought: key("service-repair-done") },
-        Some(MwService::Spells) => ListTexts { empty: key("service-spells-empty"), bought: key("service-spells-done") },
+        Some(MwService::Training) => ListTexts { act: key("service-train-act"), note: key("service-train-note"), ..ListTexts::default() },
+        Some(MwService::Travel) => ListTexts { act: key("service-travel-act"), ..ListTexts::default() },
+        Some(MwService::Repair) => ListTexts { empty: key("service-repair-empty"), bought: key("service-repair-done"), act: key("service-repair-act"), note: None },
+        Some(MwService::Spells) => ListTexts { empty: key("service-spells-empty"), bought: key("service-spells-done"), act: key("service-spells-act"), note: None },
         _ => ListTexts::default(),
     }
+}
+
+/// The pictures of the rows that are about an item.
+fn pictures(rpg: &Rpg, entries: &[ServiceEntry]) -> HashMap<EntryId, ListPicture> {
+    let db = &rpg.content.records;
+    let of = |item: &RecordId| ListPicture::of(&ItemInfo { model: crate::item_pictures::model(db, item), ..item_info(db, item) });
+    entries.iter().filter(|e| matches!(e.detail, EntryDetail::Item { .. })).map(|e| (e.id.clone(), of(&e.label.0))).collect()
 }
 
 /// The texts of a list's label keys (row labels, a skill row's stat, refusal reasons): an item's
@@ -246,18 +258,20 @@ fn list_events(
                         MwService::from_kind(kind).map_or(title.as_str(), |s| label_fallback(s));
                     let text = gmst_text(&rpg.content.records, title.as_str(), fallback);
                     labels.texts.insert(title.clone(), text);
-                    for LabelRef(key) in [&texts.empty, &texts.bought].into_iter().flatten() {
-                        if let Some(text) = l10n.as_deref().and_then(|l| l.0.template(key.as_str(), &["entry", "price"])) {
-                            labels.texts.insert(key.clone(), text);
+                    for LabelRef(key) in [&texts.empty, &texts.bought, &texts.act, &texts.note].into_iter().flatten() {
+                        if let Some(text) = l10n.as_deref().and_then(|l| l.0.template(key.as_str(), &["entry", "price", "n"])) {
+                            // The one number in them is how long training takes.
+                            labels.texts.insert(key.clone(), text.replace("{n}", &TRAINING_HOURS.to_string()));
                         }
                     }
                     if let Some(list) = rpg.service_list(PlayerId::HOST, event.provider) {
                         add_texts(labels, &rpg, l10n.as_deref(), spells.as_ref(), event.provider, &list.entries);
                     }
                 }
+                let shown = rpg.service_list(PlayerId::HOST, event.provider).map(|l| pictures(&rpg, &l.entries)).unwrap_or_default();
                 commands.spawn((
                     UiScreenRoot(SERVICE_SCREEN.into()),
-                    ServiceListScreen::new(view).with_texts(texts),
+                    ServiceListScreen::new(view).with_texts(texts).with_pictures(shown),
                     OpenServiceList {
                         provider: event.provider,
                         kind: kind.clone(),
@@ -279,6 +293,9 @@ fn list_events(
                 }
                 for (mut screen, open) in &mut screens {
                     if open.provider == event.provider {
+                        if let ServiceEventKind::EntriesListed { entries, .. } = kind {
+                            screen.pictures = pictures(&rpg, entries);
+                        }
                         screen.view.apply_event(kind);
                     }
                 }
@@ -318,7 +335,7 @@ mod tests {
     use mw_stats::{MwGmst, MwTable, SkillInfo, class_skill, openmw_rules};
     use sf_records::{RecordDb, SourceId};
     use sf_rpg::Attrs;
-    use sf_rpg::service::{EntryId, EntryRefusal, ServiceEvent, ServiceRequest};
+    use sf_rpg::service::{EntryRefusal, ServiceEvent, ServiceRequest};
     use sf_rpg_ui::{ActionId, DialogueFocus, DialogueRequest, ListNav, ListOutcome, RowReason};
     use sf_sky_bevy::GameClock;
     use sf_sky_bevy::sf_ids::clock::MS_PER_HOUR;

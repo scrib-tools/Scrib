@@ -406,7 +406,7 @@ fn the_shore_publishes_the_local_swell_and_removes_it_with_the_square() {
 
 /// D3: a synthetic coast for the moving window: a plain at +1 m with a basin (floor -3 m) centred 30 m along -x, so
 /// dry land and water deeper than 0.5 m lie within reach of an eye at the origin. One post for the solids raster.
-const COAST_LEVEL: &str = r#"
+pub(crate) const COAST_LEVEL: &str = r#"
 (
     name: "coast-d3",
     cameras: [(name: "c", eye: (0.0, 1.7, 0.0), target: (0.0, 0.0, 10.0))],
@@ -420,7 +420,7 @@ const COAST_LEVEL: &str = r#"
 "#;
 
 /// A main-world app with only `drive_shore` and a moving window hosted by `COAST_LEVEL`.
-fn moving_window_app() -> (App, Entity) {
+pub(crate) fn moving_window_app() -> (App, Entity) {
     use sf_level::Level;
     use sf_shore::{LevelCoast, ShoreSettings};
     use sf_tunables::Tunables as Store;
@@ -453,7 +453,7 @@ fn moving_window_app() -> (App, Entity) {
     (app, cam)
 }
 
-fn tick(app: &mut App, dt: f32) {
+pub(crate) fn tick(app: &mut App, dt: f32) {
     app.world_mut().resource_mut::<Time>().advance_by(Duration::from_secs_f32(dt));
     app.update();
 }
@@ -465,6 +465,12 @@ fn tick(app: &mut App, dt: f32) {
 #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
 fn the_moving_window_warms_up_fades_follows_and_releases() {
     let (mut app, cam) = moving_window_app();
+    // The work inside the frame: every step below is one frame's (`window_work_tests` has the work beside it).
+    {
+        let mut store = app.world_mut().resource_mut::<Tunables>();
+        let id = store.id_of(&sf_shore::tunables::WINDOW_BACKGROUND).expect("registered");
+        store.write(id, false, SetBy::User).expect("in range");
+    }
     app.world_mut().insert_resource(ShoreMeasured { measured: 2.0, fastest: 0.0, reads: 1 });
     // Frame 1: the coast within reach engages; weight 0, no warm-up advance yet.
     tick(&mut app, 0.016);

@@ -40,7 +40,7 @@ use sf_model_bevy::{BAKED_SOURCE, BakedManifest, baked_source};
 use sf_sky_bevy::GameClock;
 use sf_sky_bevy::sf_sky::SkySettings;
 use sf_sky_bevy::{MoonLight, SkyCamera, SkyPlugin, SkyRenderOptions, SunLight, TemporalHistory};
-use sf_weather_bevy::{WeatherOverrides, WeatherPlugin, WeatherSite, WeatherSystems};
+use sf_weather_bevy::{WindPin, WeatherOverrides, WeatherPlugin, WeatherSite, WeatherSystems};
 use sf_terrain_bevy::sf_terrain::TerrainTiles;
 use sf_terrain_bevy::sf_terrain::bake::BakedTerrain;
 use sf_terrain_bevy::{TerrainCamera, TerrainDebug, TerrainOrigin, TerrainPlugin, TerrainSettings, TerrainStats, TerrainSystems, TerrainWorld};
@@ -638,6 +638,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
             fog_scale: options.fog,
             cloud_base_lift_m,
             cloud_wind_mps: None,
+            wind: WindPin::default(),
         };
         // WE4c: the world weather map over the region raster (`sf_weather_bevy::WorldWeatherMap`):
         // distant regions show their own clouds; the camera's site comes from it.
@@ -676,8 +677,8 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
             .configure_sets(PostUpdate, sf_surface_bevy::SurfaceSystems.after(TerrainSystems::Update))
             .add_systems(PostUpdate, surface_glue.after(sync_origin).before(sf_surface_bevy::SurfaceSystems))
             .add_systems(PostUpdate, shelter_foliage.before(sf_surface_bevy::SurfaceSystems))
-            // Shelter audit 2026-11-17: only the static world casts ground shelter (`shelter_casters.rs`).
-            .add_systems(PostUpdate, crate::shelter_casters::no_shelter_for_animated::<sf_anim_bevy::Animator>.before(sf_surface_bevy::SurfaceSystems))
+            // Only the static world casts ground shelter and hides the rain (`shelter_casters.rs`).
+            .add_plugins(crate::shelter_casters::plugin)
             .add_systems(PostUpdate, crate::trails::foot_stamps.after(sf_anim_bevy::AnimSystems::Apply).before(sf_surface_bevy::SurfaceSystems))
             // S1b: deformer tags, the capture's ground hook, sweep-gap prints (`trails.rs`).
             .add_plugins(crate::trails::deform_plugin)
@@ -883,8 +884,11 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
         None => options.water,
     };
     mw_environment_bevy::water::add(&mut app, water_inputs, water_parts, &water_worldspaces);
-    // Particle effects from files (particles.md), `fx.enabled` off until the owner passed them.
-    app.add_plugins((mw_fx_bevy::GameFxPlugin(options.actors.clone()), mw_environment_bevy::water_fx::WaterFxPlugin(options.actors.clone())));
+    // Particle effects and cloth from files (particles.md, cloth.md): the blows' effects are on; spells, water and cloth off until the owner
+    // passed them (`fx.*.enabled`, `cloth.enabled`).
+    app.add_plugins((mw_fx_bevy::GameFxPlugin(options.actors.clone()), mw_fx_bevy::GameClothPlugin(options.actors.clone()), mw_environment_bevy::water_fx::WaterFxPlugin(options.actors.clone())));
+    // Who and what pushes the cloth near the camera; nothing of it runs while none swings.
+    app.add_plugins(sf_cloth_push_bevy::ClothPushPlugin);
     // Hot air bends the picture behind it (heat-haze.md), `heat.enabled` off until the owner passed it.
     app.add_plugins(mw_fx_bevy::GameHeatPlugin(options.actors.clone()));
     // W-SEASTATE: `--off seastate` copies the weather's wind verbatim on the classic 20 km fetch.
@@ -956,7 +960,7 @@ pub fn build(vfs: Arc<Vfs>, options: ExteriorOptions, headless: bool) -> Result<
     app.insert_resource(options.questions);
     // Its intro videos in Boot, before the menu (`intro.rs`; release start only).
     crate::intro::add(&mut app, options.start_in_main_menu, &options.movies);
-    // Its loading screen while the world builds (`loading_screen.rs`; release start only).
+    // Its loading screen while the world builds (`loading_screen.rs`; at the start a release start only, on a journey always).
     crate::loading_screen::add(&mut app, options.start_in_main_menu);
     // ROADMAP 2.5: quicksave / quickload (`saves.rs`; after the RPG host, the overlay and the keymap).
     mw_saves_bevy::add(&mut app);

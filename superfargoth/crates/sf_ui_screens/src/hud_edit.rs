@@ -1002,7 +1002,8 @@ fn sync_boxes(
             (node.left, node.top, node.width, node.height) = (Val::Px(rect.min.x), Val::Px(rect.min.y), Val::Px(rect.width()), Val::Px(rect.height()));
         };
         let (node, text) = *parts.boxes.entry(id.clone()).or_insert_with(|| {
-            let mut spot = Node { position_type: PositionType::Absolute, border: UiRect::all(Val::Px(2.0)), ..Node::default() };
+            // Centred, a name higher than the box of a small part stands out of it evenly instead of being squeezed.
+            let mut spot = Node { position_type: PositionType::Absolute, border: UiRect::all(Val::Px(2.0)), align_items: AlignItems::Center, ..Node::default() };
             stands(&mut spot);
             let node = commands.spawn((spot, self::part("sf-hud-edit-box"), HudEditBox(id.clone()), ChildOf(parts.stage))).id();
             let text = commands.spawn((label("sf-hud-edit-name", "", colors), bevy_text::TextLayout::no_wrap(), Pickable::IGNORE, ChildOf(node))).id();

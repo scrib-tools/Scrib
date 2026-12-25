@@ -70,19 +70,19 @@ fn inner(app: &App, entity: Entity) -> (f32, f32) {
 #[test]
 fn quiet_draws_no_original_picture_and_the_base_has_them_back() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = app(&loaded(dir.path()), None);
+    let mut app = app(&loaded(dir.path()), Some("morrowind"));
     let root = app.world_mut().query_filtered::<Entity, With<UiScreenRoot>>().single(app.world()).unwrap();
-    let pictured = ["sf-journal-book", "sf-reading-book", "sf-reading-scroll", "sf-pause sf-window", "sf-options-rows sf-box", "sf-message-box-panel"]
+    let pictured = ["sf-journal-spread", "sf-reading-book", "sf-reading-scroll", "sf-pause sf-window", "sf-keybinds-rows sf-box", "sf-message-box-panel"]
         .map(|c| part(&mut app, root, c, false));
     let [journal, book, scroll, ..] = pictured;
-    let buttons = ["sf-options-back sf-framed", "sf-message-box-button", "sf-inventory-cell equipped"].map(|c| part(&mut app, root, c, true));
+    let buttons = ["sf-options-reset sf-framed", "sf-message-box-button", "sf-inventory-cell equipped"].map(|c| part(&mut app, root, c, true));
     let drawn: Vec<Entity> = pictured.into_iter().chain(buttons).collect();
-    let boxes = [journal, book, scroll, part(&mut app, journal, "sf-reader-page", false), part(&mut app, book, "sf-reader-page", false), part(&mut app, scroll, "sf-reader-scroll", false)];
+    let boxes = [part(&mut app, journal, "sf-reader-page", false), part(&mut app, book, "sf-reader-page", false), part(&mut app, scroll, "sf-reader-scroll", false)];
     let all = |app: &App| drawn.iter().all(|e| picture(app, *e).is_some());
     until(&mut app, "the base's pictures", all);
     let before: Vec<_> = drawn.iter().map(|e| picture(&app, *e)).collect();
     let sizes = boxes.map(|b| inner(&app, b));
-    assert_eq!(sizes[3..], [(360.0, 480.0), (360.0, 480.0), (615.0, 352.0)]);
+    assert_eq!(sizes, [(360.0, 480.0), (360.0, 480.0), (615.0, 352.0)]);
 
     pick(&mut app, "quiet");
     until(&mut app, "no picture", |app| drawn.iter().all(|e| picture(app, *e).is_none()));
@@ -108,8 +108,8 @@ fn quiet_shows_the_focus_by_colour_and_shape() {
     let mut app = app(&loaded(dir.path()), Some("quiet"));
     let root = app.world_mut().query_filtered::<Entity, With<UiScreenRoot>>().single(app.world()).unwrap();
     let kinds = [
-        "sf-options-row", "sf-options-back sf-framed", "sf-message-box-button", "sf-inventory-cell", "sf-inventory-cell equipped",
-        "sf-dialogue-choice", "sf-reader-next", "sf-sheet-row muted", "sf-journal-row selected", "sf-options-tab selected", "sf-saveload-row disabled",
+        "sf-options-row", "sf-options-reset sf-framed", "sf-message-box-button", "sf-inventory-cell", "sf-inventory-cell equipped",
+        "sf-dialogue-choice", "sf-reader-next", "sf-sheet-row muted", "sf-journal-row selected", "sf-options-tab sf-tab selected", "sf-saveload-row disabled",
     ];
     let buttons = kinds.map(|c| part(&mut app, root, c, true));
     let look = |app: &App, e: Entity| {
@@ -134,11 +134,86 @@ fn quiet_shows_the_focus_by_colour_and_shape() {
     }
 }
 
+/// A row that is chosen while it has the focus, left, and then no longer chosen: no mark stays on it. In both looks the chosen one is told from the others.
+#[test]
+fn no_mark_stays_on_a_row_the_focus_and_the_choice_have_left() {
+    let dir = tempfile::tempdir().unwrap();
+    let loaded = loaded(dir.path());
+    for theme in ["quiet", "morrowind"] {
+        let mut app = app(&loaded, Some(theme));
+        let root = app.world_mut().query_filtered::<Entity, With<UiScreenRoot>>().single(app.world()).unwrap();
+        let kinds = ["sf-list-row sf-row", "sf-options-tab sf-tab", "sf-setup-button sf-framed"];
+        let buttons = kinds.map(|c| part(&mut app, root, c, true));
+        let default = TextColor::default().0;
+        until(&mut app, "the sheet", |app| buttons.iter().all(|b| text_color(app, *b) != default));
+        app.world_mut().resource_mut::<InputFocusVisible>().0 = true;
+        // What is seen: a gradient that draws nothing is none.
+        let look = |app: &App, e: Entity| {
+            let gradient = app.world().get::<BackgroundGradient>(e).map(|g| format!("{:?}", g.0)).filter(|g| g.contains("alpha: 1.0"));
+            (text_color(app, e), gradient)
+        };
+        let settle = |app: &mut App| (0..4).for_each(|_| app.update());
+        let focus = |app: &mut App, on: Option<Entity>| {
+            let mut focus = app.world_mut().resource_mut::<InputFocus>();
+            match on {
+                Some(e) => focus.set(e, FocusCause::Navigated),
+                None => focus.clear(),
+            }
+        };
+        settle(&mut app);
+        for (kind, button) in kinds.into_iter().zip(buttons) {
+            let plain = look(&app, button);
+            focus(&mut app, Some(button));
+            settle(&mut app);
+            app.world_mut().entity_mut(button).insert(UiClass::new(format!("{kind} selected")));
+            settle(&mut app);
+            focus(&mut app, None);
+            settle(&mut app);
+            if !kind.contains("framed") {
+                assert_ne!(look(&app, button), plain, "{theme}, {kind}: the chosen one");
+            }
+            app.world_mut().entity_mut(button).insert(UiClass::new(kind));
+            settle(&mut app);
+            assert_eq!(look(&app, button), plain, "{theme}, {kind}: left, and another chosen");
+            // Chosen and let go again while the focus stays.
+            focus(&mut app, Some(button));
+            settle(&mut app);
+            let lit = look(&app, button);
+            app.world_mut().entity_mut(button).insert(UiClass::new(format!("{kind} selected")));
+            settle(&mut app);
+            app.world_mut().entity_mut(button).insert(UiClass::new(kind));
+            settle(&mut app);
+            assert_eq!(look(&app, button), lit, "{theme}, {kind}: still the focus");
+            focus(&mut app, None);
+            settle(&mut app);
+            assert_eq!(look(&app, button), plain, "{theme}, {kind}: left at last");
+            // Drawn with the focus already on it, as the first row of a screen that opens.
+            let first = part(&mut app, root, kind, true);
+            focus(&mut app, Some(first));
+            settle(&mut app);
+            assert_ne!(look(&app, first), plain, "{theme}, {kind}: the first focus");
+            focus(&mut app, None);
+            settle(&mut app);
+            assert_eq!(look(&app, first), plain, "{theme}, {kind}: the first focus left it");
+            // The focus only passes over it, on the first frame it is drawn or later.
+            for wait in 0..4 {
+                let passed = part(&mut app, root, kind, true);
+                (0..wait).for_each(|_| app.update());
+                focus(&mut app, Some(passed));
+                app.update();
+                focus(&mut app, None);
+                settle(&mut app);
+                assert_eq!(look(&app, passed), plain, "{theme}, {kind}: the focus passed over it after {wait} frames");
+            }
+        }
+    }
+}
+
 /// The loading screen is drawn by `quiet`, without the splash, and stays the framework's in the default look.
 #[test]
 fn only_quiet_draws_the_loading_screen() {
     let dir = tempfile::tempdir().unwrap();
-    let mut app = app(&loaded(dir.path()), None);
+    let mut app = app(&loaded(dir.path()), Some("morrowind"));
     let screen = app.world_mut().spawn((LoadingScreen::new(LoadingModel::default()), UiClass::new("sf-loading"))).id();
     let splash = app.world_mut().spawn((UiClass::new("sf-loading-backdrop"), Node::default(), ChildOf(screen))).id();
     for _ in 0..20 {
@@ -179,6 +254,29 @@ fn quiet_text_reads_on_the_plate_and_on_the_page() {
         println!("{name}: {ratio:.2}");
         assert!(ratio >= 4.5, "{name}: {ratio:.2}");
     }
+}
+
+/// What a new player sees: this theme, with every sheet its record lists there, in the record's order, and none with a fault.
+#[test]
+fn quiet_is_the_look_nobody_picked_with_all_its_sheets() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = app(&loaded(dir.path()), None);
+    assert_eq!(app.world().resource::<sf_ui_bevy::UiSettings>().theme.as_str(), "quiet");
+    let (registry, _) = UiRegistry::build(&mw_mods::base_record_db());
+    let quiet = &registry.theme("quiet").unwrap().def;
+    assert!(quiet.sheets.len() > 1, "{:?}", quiet.sheets);
+    let css = app.world().resource::<sf_ui_css::UiCssState>().composed().unwrap().css.clone();
+    let places: Vec<_> = std::iter::once(&quiet.stylesheet).chain(&quiet.sheets).map(|path| css.find(path.as_str()).unwrap_or_else(|| panic!("{path} is not in\n{css}"))).collect();
+    assert!(places.is_sorted(), "{css}");
+    // The shared parts' sheet is the second: once it draws, the first was read too.
+    let root = app.world_mut().query_filtered::<Entity, With<UiScreenRoot>>().single(app.world()).unwrap();
+    let tip = part(&mut app, root, "sf-x sf-tip", false);
+    until(&mut app, "the shared parts", |app| app.world().get::<Outline>(tip).is_some());
+    for _ in 0..20 {
+        app.update();
+    }
+    let issues = &app.world().resource::<UiCssReport>().issues;
+    assert!(issues.is_empty(), "{issues:?}");
 }
 
 /// The player reads its name in the list, from the shipped strings.

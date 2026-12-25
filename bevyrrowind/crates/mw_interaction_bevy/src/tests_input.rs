@@ -8,7 +8,8 @@ use std::sync::Arc;
 
 use bevy_app::{App, FixedUpdate};
 use bevy_ecs::prelude::*;
-use mw_game_core::player::{ButtonEdges, InteractButtons, InteractListOpen, PlayerMode};
+use mw_game_core::player::PlayerMode;
+use sf_player_bevy::{ButtonEdges, InteractButtons, InteractListOpen};
 use mw_interaction::activation::verb;
 use mw_player_bevy::{Focus, FocusHit, FocusTarget, PromptExtras};
 use sf_interaction::{ChangeOwner, InteractParams, TagId, VERB_SNUFF, VerbDef};

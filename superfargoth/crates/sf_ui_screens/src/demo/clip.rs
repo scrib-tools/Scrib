@@ -6,9 +6,10 @@ use std::fmt::Write;
 use bevy_camera::visibility::Visibility;
 use bevy_ecs::prelude::*;
 use bevy_math::{Rect, Vec2};
-use bevy_text::{ComputedTextBlock, EditableText, LineBreak, TextLayout, TextLayoutInfo};
+use bevy_text::{ComputedTextBlock, EditableText, LineBreak, TextLayout, TextLayoutInfo, TextSpan};
 use bevy_ui::prelude::{Display, Node, PositionType, Text};
 use bevy_ui::{ComputedNode, OverflowAxis, UiGlobalTransform};
+use sf_ui_bevy::{ReaderFragment, ReaderTail};
 
 /// Rounding of the layout, in physical pixels.
 const SLACK: f32 = 1.0; // tunables: const (rounding)
@@ -124,6 +125,7 @@ fn fault_of(world: &World, entity: Entity, screen: Vec2) -> Option<ClipFault> {
     } else {
         // The space a line breaks at hangs out of the box unseen, and the layout's size counts it.
         ink.x = ink.x.min(drawn_lines(world, entity).iter().map(|l| l.width).fold(0.0, f32::max));
+        ink.y = ink.y.min(read_height(world, entity).unwrap_or(f32::INFINITY));
     }
     let over = (ink - content.size()).max(Vec2::ZERO);
     if over.max_element() > SLACK {
@@ -160,6 +162,16 @@ fn fault_of(world: &World, entity: Entity, screen: Vec2) -> Option<ClipFault> {
     }
     let over = (-rect.min).max(rect.max - screen).max(Vec2::ZERO);
     if over.max_element() > SLACK { fault(ClipKind::OffScreen, "the screen".into(), over) } else { None }
+}
+
+/// How high the lines of a page's text are that one reads: a book's reader draws the start of the next page below them, unseen
+/// ([`ReaderTail`]).
+fn read_height(world: &World, entity: Entity) -> Option<f32> {
+    world.get::<ReaderFragment>(entity)?;
+    let spans = world.get::<Children>(entity)?.iter().filter(|c| world.get::<ReaderTail>(*c).is_none());
+    let read: usize = spans.filter_map(|c| world.get::<TextSpan>(c)).map(|t| t.0.len()).sum();
+    let block = world.get::<ComputedTextBlock>(entity)?;
+    Some(block.buffer().lines().filter(|l| l.text_range().start < read).map(|l| l.metrics().line_height).sum())
 }
 
 fn first_line(block: &ComputedTextBlock) -> f32 {

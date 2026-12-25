@@ -72,16 +72,21 @@ pub struct CascadeHoldStats {
     pub redrawn: [u64; Redraw::ALL.len()],
 }
 
+/// A shadow caster whose shape moves while its transform stays (cloth, bent by its vertex shader): a mover to the hold, as a skinned
+/// mesh is. The lamps' shadow cache has a mark of its own (`lamp_cache::LampShadowMobility::Movable`).
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MovesInPlace;
+
 /// Per `(light, camera, cascade index)`: the last draw.
 type HoldStates = HashMap<(Entity, Entity, usize), Option<HoldCapture>>;
 
-/// The shadow casters that move or animate this frame (F7): skinned or morphed meshes, and meshes
-/// whose transform changed since the hold last ran (a spawn counts: a held map lacks it).
+/// The shadow casters that move or animate this frame (F7): skinned or morphed meshes, meshes marked
+/// [`MovesInPlace`], and meshes whose transform changed since the hold last ran (a spawn counts: a held map lacks it).
 type MovingCasters<'w, 's> = Query<
     'w,
     's,
     (&'static GlobalTransform, &'static Aabb, &'static InheritedVisibility),
-    (With<Mesh3d>, Without<NotShadowCaster>, Or<(With<SkinnedMesh>, With<MeshMorphWeights>, Changed<GlobalTransform>)>),
+    (With<Mesh3d>, Without<NotShadowCaster>, Or<(With<SkinnedMesh>, With<MeshMorphWeights>, With<MovesInPlace>, Changed<GlobalTransform>)>),
 >;
 
 /// Binds `shadow.sun.hold.movers` and `.mover_texel_m` live into [`SunCascadeHold`]

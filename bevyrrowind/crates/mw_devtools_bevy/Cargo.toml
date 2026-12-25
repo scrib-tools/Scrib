@@ -90,10 +90,13 @@ sf_scenekit_bevy.workspace = true
 sf_travel.workspace = true
 sf_map.workspace = true
 sf_tunables_bevy.workspace = true
+sf_ui_bevy.workspace = true
 sf_controller.workspace = true
 # console.rs `off foot_placement`: the foot probes switch (`ControllerSettings::foot_probes`, key K).
 sf_controller_bevy.workspace = true
 sf_coords.workspace = true
+# The perf and Features panels, `ab` / `sweep`.
+sf_devpanel_bevy.workspace = true
 sf_diag_bevy = { workspace = true, features = ["assets", "pipelines", "views"] }
 # perf/tunables.rs CATALOG: the texture streaming tunables (BG-118).
 sf_texture.workspace = true
@@ -104,9 +107,11 @@ sf_texview_bevy.workspace = true
 # console.rs `render.gi_intensity` / `render.gi_ambient`: they write `GiVolume`.
 sf_audio.workspace = true
 sf_effects.workspace = true
+sf_cloth.workspace = true
 sf_fx.workspace = true
 sf_gi_bevy.workspace = true
 sf_heat.workspace = true
+sf_lamp_place_bevy.workspace = true
 sf_lod_bevy.workspace = true
 sf_physics_bevy = { workspace = true }
 sf_records.workspace = true
@@ -147,8 +152,6 @@ workspace-hack.workspace = true
 mw_boot_bevy.workspace = true
 # The shipped records, for tests.
 mw_base.workspace = true
-# The screen stack a menu is open on, for tests.
-sf_ui_bevy.workspace = true
 
 [lints]
 workspace = true

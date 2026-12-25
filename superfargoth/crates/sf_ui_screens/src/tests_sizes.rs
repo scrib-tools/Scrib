@@ -22,6 +22,7 @@ use sf_ui_css::{UiCssPlugin, UiCssSheets, UiCssSourcePlugin};
 use crate::demo::DemoWorld;
 use crate::demo::clip::{ClipKind, clip_faults, places};
 use crate::demo::sizes::{self, Known, KnownResized, MENUS, SMALL, SizeCase, VIEWS, WINDOWS, Words::{Everyday, Long}};
+use crate::widgets::ScreenColors;
 use crate::*;
 
 const SCREEN: UVec2 = UVec2::new(1920, 1080);
@@ -36,62 +37,22 @@ const KNOWN: &[Known] = &[
     ("inventory count", "sf-inventory-name", 75, Long), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
     ("inventory", "sf-inventory-name", 100, Everyday), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
     ("inventory", "sf-inventory-name", 75, Long), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
-    ("journal", "sf-journal-filter", 75, Long), // as the tabs
-    ("journal", "sf-journal-tab", 75, Long), // the art gives the panel its width, and wrapping at 100 % and below moves the tabs
-    ("sheet", "sf-sheet-detail", 100, Long), // Bevy measures a text that has a `min_height` as no higher than that, a box around it would do
 ];
 
 /// The faults left on the smallest screen.
 const KNOWN_SMALLEST: &[Known] = &[
-    ("carry", "sf-carry-tab-word", 150, Everyday), // the tab is 4.6 % of the screen high, the sheet's 20 px are not
-    ("carry", "sf-carry-tab-word", 150, Long), // the tab is 4.6 % of the screen high, the sheet's 20 px are not
-    ("craft", "sf-craft-amount", 150, Long), // the right column is fuller than the window is high
-    ("craft", "sf-craft-step", 150, Long), // the right column is fuller than the window is high
-    ("craft", "sf-craft-text", 150, Long), // the right column is fuller than the window is high
     ("inventory count", "sf-inventory-name", 100, Everyday), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
     ("inventory count", "sf-inventory-name", 75, Long), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
     ("inventory", "sf-inventory-name", 100, Everyday), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
     ("inventory", "sf-inventory-name", 75, Long), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
-    ("journal", "sf-journal-filter", 75, Long), // as the tabs
-    ("journal", "sf-journal-row", 150, Long), // the wrapped tabs leave the list no room
-    ("journal", "sf-journal-tab", 75, Long), // the art gives the panel its width, and wrapping at 100 % and below moves the tabs
-    ("level up", "sf-level-up-confirm", 150, Long), // as the row
-    ("level up", "sf-level-up-row", 150, Long), // the note leaves the list less than a line
-    ("sheet", "sf-sheet-detail", 75, Long), // Bevy measures a text that has a `min_height` as no higher than that, a box around it would do
-    ("wear", "sf-carry-money", 125, Everyday), // the footer is one line; wrapping it moves the Wear view at 100 %
-    ("wear", "sf-carry-money", 125, Long), // the footer is one line; wrapping it moves the Wear view at 100 %
-    ("wear", "sf-carry-weight", 150, Everyday), // as the money
-    ("wear", "sf-carry-weight", 150, Long), // as the money
 ];
 
 /// The faults left only at another interface size: screen, node, interface size, the smallest text size with it, words.
 const RESIZED: &[KnownResized] = &[
-    ("carry", "sf-carry-tab-word", 150, 150, Everyday), // vh screen: the tab is a share of the screen, its word is not
-    ("carry", "sf-carry-tab-word", 150, 150, Long), // vh screen: the tab is a share of the screen, its word is not
-    ("craft", "sf-craft-amount", 150, 150, Long), // the right column is fuller than the window is high
-    ("craft", "sf-craft-step", 150, 150, Long), // the right column is fuller than the window is high
-    ("craft", "sf-craft-text", 150, 150, Long), // the right column is fuller than the window is high
-    ("journal", "sf-journal-block", 150, 150, Long), // the book beside its long tabs is larger than the screen
-    ("journal", "sf-journal-row", 150, 150, Long), // the wrapped tabs leave the list no room
-    ("journal", "sf-reader-prev", 150, 150, Long), // the panel is art of a fixed size
-    ("level up", "sf-level-up-confirm", 150, 150, Long), // as the row
-    ("level up", "sf-level-up-row", 150, 150, Long), // the note leaves the list less than a line
-    ("wear", "sf-carry-money", 150, 150, Everyday), // vh screen: the footer is one line; wrapping it moves the Wear view at 100 %
-    ("wear", "sf-carry-money", 150, 150, Long), // vh screen: the footer is one line; wrapping it moves the Wear view at 100 %
-    ("wear", "sf-carry-weight", 150, 150, Everyday), // as the money
-    ("wear", "sf-carry-weight", 150, 150, Long), // as the money
 ];
 
 /// As above, on the smallest screen. A larger interface is 107 % at most there.
 const RESIZED_SMALLEST: &[KnownResized] = &[
-    ("compose", "sf-compose-title", 150, 150, Long), // a word of 30 letters, 4 px
-    ("compose question", "sf-compose-title", 150, 150, Long), // a word of 30 letters, 4 px
-    ("craft", "sf-craft-input", 150, 150, Long), // the right column is fuller than the window is high
-    ("craft", "sf-craft-label", 150, 150, Long), // the right column is fuller than the window is high
-    ("journal", "sf-journal-block", 150, 150, Long), // the book beside its long tabs is larger than the screen
-    ("journal", "sf-reader-prev", 150, 150, Long), // the panel is art of a fixed size
-    ("level up", "sf-level-up-note", 150, 100, Long), // the note leaves the list less than a line
-    ("options", "sf-options-pane-description", 150, 100, Long), // the pane is lower on 675 px
 ];
 
 /// An app with every screen of the crate on a `screen` of that size, the sheet read.
@@ -107,6 +68,7 @@ fn app(screen: UVec2) -> App {
         .add_plugins((SfUiPlugin, UiTextPlugin, SfScreensPlugin, JournalUiPlugin::<DemoWorld>::default(), QuestLinePlugin, UiCssPlugin))
         .insert_resource(UiCssSheets { mods: vec![("plain".into(), "ui/plain/style.css".into())], ..default() })
         .insert_resource(UiRegistryRes(sizes::registry()))
+        .insert_resource(LegendShown(true))
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(16)));
     app.world_mut().spawn((
         Camera2d,
@@ -180,6 +142,58 @@ fn the_small_windows_and_the_hud_show_their_words_whole_on_the_smallest_screen()
     check_on(SMALLEST, (KNOWN_SMALLEST, RESIZED_SMALLEST), SMALL);
 }
 
+/// Every list of the kit on every screen stands still at whole lines, wherever it was moved to, and stays there. A line of more than half the list may be cut.
+#[test]
+fn a_list_at_rest_shows_whole_lines_only() {
+    let mut moved = 0;
+    for (screen, percent, long) in [(SCREEN, 100, false), (SCREEN, 100, true), (SMALLEST, 100, false), (SMALLEST, 150, false)] {
+        for case in [WINDOWS, VIEWS, MENUS, SMALL, sizes::amounts::AMOUNTS].into_iter().flatten() {
+            let mut app = app(screen);
+            case.show(&mut app, long);
+            let size = sizes::SIZES.iter().find(|s| s.text == percent).unwrap();
+            size.choose(&mut app);
+            (0..8).for_each(|_| app.update());
+            let world = app.world_mut();
+            let lists: Vec<(Entity, &str)> = world.query_filtered::<(Entity, &UiPart), With<scroll_mark::WholeLines>>().iter(world).map(|(e, p)| (e, p.0)).collect();
+            for (list, name) in lists {
+                // A screen may make its lists anew when it is resized or scrolled.
+                if app.world().get_entity(list).is_err() {
+                    continue;
+                }
+                for to in [None, Some(130.0), Some(1.0e6), Some(90.0), Some(0.0)] {
+                    if let Some(to) = to {
+                        app.world_mut().get_mut::<ScrollPosition>(list).unwrap().y = to;
+                    }
+                    (0..6).for_each(|_| app.update());
+                    let edges = |app: &App, e: Entity| {
+                        let (at, size) = (app.world().get::<UiGlobalTransform>(e).unwrap().translation.y, app.world().get::<ComputedNode>(e).unwrap().size().y);
+                        [at - size / 2.0, at + size / 2.0]
+                    };
+                    let place = |app: &App| (edges(app, list), app.world().get::<ScrollPosition>(list).unwrap().y);
+                    let at = place(&app);
+                    let room = at.0[1] - at.0[0];
+                    // A section's rows are the lines, not the section.
+                    let mut open = vec![list];
+                    while let Some(e) = open.pop() {
+                        let node = app.world().get::<Node>(e).unwrap();
+                        let [top, bottom] = edges(&app, e);
+                        let tall = bottom - top > room / 2.0 - 1.0;
+                        if tall && scroll_mark::gives_its_lines(node) && (e == list || app.world().get::<bevy::ui_widgets::ScrollArea>(e).is_none()) {
+                            open.extend(app.world().get::<Children>(e).into_iter().flatten().filter(|e| app.world().get::<scroll_mark::ScrollMark>(**e).is_none()));
+                        }
+                        let cut = at.0.iter().any(|edge| top < edge - 1.5 && bottom > edge + 1.5);
+                        assert!(!cut || tall, "{} {name} on {screen} at {percent} %, long names {long}, moved to {to:?}: {top} to {bottom} in {:?}", case.name, at.0);
+                    }
+                    moved += usize::from(at.1 > 0.0);
+                    (0..3).for_each(|_| app.update());
+                    assert_eq!(place(&app), at, "{} {name} does not stand still", case.name);
+                }
+            }
+        }
+    }
+    assert!(moved > 20, "{moved} lists were moved");
+}
+
 /// The controls of a row go below its label before the label has no room left: no name of an option stands letter under letter.
 #[test]
 fn an_option_keeps_its_name_whole_on_the_smallest_screen() {
@@ -238,6 +252,14 @@ fn the_interface_size_reaches_the_screen_as_far_as_the_window_has_room() {
     drawn(&app, 1.2);
     window(&mut app, SCREEN, 1.0);
     drawn(&app, 1.5);
+    // A larger window draws it larger, by its own pixels: a high density has done that already.
+    set(&mut app, "ui.size.interface", 1.0);
+    window(&mut app, UVec2::new(2560, 1440), 1.0);
+    drawn(&app, 4.0 / 3.0);
+    window(&mut app, UVec2::new(2560, 1440), 4.0 / 3.0);
+    drawn(&app, 1.0);
+    window(&mut app, SCREEN, 1.0);
+    set(&mut app, "ui.size.interface", 1.5);
     window(&mut app, SMALLEST * 2, 2.0);
     drawn(&app, 1.2);
     // Minimised, then a window too small for the size of today.
@@ -287,4 +309,17 @@ fn the_places_at_full_size() {
             std::fs::write(Path::new(&folder).join(format!("{} {words}.txt", case.name)), places(app.world_mut())).unwrap();
         }
     }
+}
+
+/// A row's name that fits stands on one line beside its value.
+#[test]
+fn the_words_of_a_row_take_the_room_there_is() {
+    let mut app = app(SCREEN);
+    let column = app.world_mut().spawn(Node { width: Val::Px(600.0), flex_direction: FlexDirection::Column, ..default() }).id();
+    let colors = ScreenColors::default();
+    let made = kit::row(&mut app.world_mut().commands(), column, "sf-row-test", "The chosen row", "12", &colors);
+    app.world_mut().flush();
+    (0..4).for_each(|_| app.update());
+    let size = app.world().get::<ComputedNode>(made.label).unwrap().size();
+    assert!(size.x > 400.0 && size.y < 40.0, "{size}");
 }
