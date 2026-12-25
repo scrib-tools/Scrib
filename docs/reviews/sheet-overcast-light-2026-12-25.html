@@ -1,0 +1,29 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>How bright is a cloudy day?</title>
+<style>:root{color-scheme:light dark}body{font:17px/1.55 system-ui,sans-serif;max-width:900px;margin:2rem auto;padding:0 1rem}h1{font-size:1.7rem}.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:1rem}.card{border:1px solid #8886;border-radius:8px;padding:.4rem 1rem 1rem}.card p{margin:.5rem 0 .1rem}.row{display:flex;align-items:center;gap:.5rem}.b{height:16px;border-radius:3px;display:inline-block}.t{background:#888}.a{background:#46749b}.b2{background:#6f9f86}.c{background:#c9a24a}h3{margin:.5rem 0}small{opacity:.8}</style></head><body>
+<h1>How bright is a cloudy day?</h1>
+<p>25 December 2026. One question.</p>
+<h2>What you get</h2>
+<p>Water, wet ground and metal mirror the clouds that are overhead. Until now they mirrored a clear blue sky in any weather. The clouds also light the land with their own grey light.</p>
+<p>That makes an older helper light doubtful. It was added when the clouds gave no light of their own, so that cloudy days were not too dark. With both, the clouds light the land twice.</p>
+<h2>The options</h2>
+<p>Light that comes from a fully clouded sky. Today is 100.</p>
+<div class="g"><div class="card"><h3>Early morning, sun just up</h3><p>Today</p><div class="row"><span class="b t" style="width:80%"></span><b>100</b></div><p>A</p><div class="row"><span class="b a" style="width:25%"></span><b>31</b></div><p>B</p><div class="row"><span class="b b2" style="width:35%"></span><b>43</b></div><p>C</p><div class="row"><span class="b c" style="width:44%"></span><b>55</b></div></div><div class="card"><h3>Morning</h3><p>Today</p><div class="row"><span class="b t" style="width:80%"></span><b>100</b></div><p>A</p><div class="row"><span class="b a" style="width:28%"></span><b>35</b></div><p>B</p><div class="row"><span class="b b2" style="width:52%"></span><b>65</b></div><p>C</p><div class="row"><span class="b c" style="width:76%"></span><b>96</b></div></div><div class="card"><h3>Noon in summer</h3><p>Today</p><div class="row"><span class="b t" style="width:71%"></span><b>100</b></div><p>A</p><div class="row"><span class="b a" style="width:27%"></span><b>38</b></div><p>B</p><div class="row"><span class="b b2" style="width:54%"></span><b>75</b></div><p>C</p><div class="row"><span class="b c" style="width:80%"></span><b>112</b></div></div></div>
+<p><small>Calculated on a computer without a graphics card, with a plain cloudy sky and none of Morrowind's own weathers. Sunlight, lamps and the picture's exposure are not in it.</small></p>
+<ul>
+<li><b>A: only the clouds.</b> Cloudy days are clearly darker and moodier, and lamps and fires count for more. Risk: in dark weather, early or late in the day, the land may get as dark as at night, which you ruled out on 26 November. That has not been checked yet.</li>
+<li><b>B: the clouds and half of the helper.</b> A little darker than today at noon, clearly darker just after sunrise, in the clouds' own colour. Smaller risk.</li>
+<li><b>C: the clouds and all of the helper.</b> About as bright as today from the morning on, darker just after sunrise. Shapes look flatter, since the helper light comes from everywhere.</li>
+</ul>
+<p>None of them costs more than the others.</p>
+<h2>How others do it</h2>
+<ul>
+<li><a href="https://github.com/Unity-Technologies/Graphics/blob/09e812d/Packages/com.unity.render-pipelines.high-definition/Runtime/Sky/SkyManager.cs#L1218-L1230">Unity's high-end renderer</a> works like A: the light of the sky is taken from the sky with its clouds.</li>
+<li><a href="https://github.com/turanszkij/WickedEngine/blob/810308b/WickedEngine/shaders/skyHF.hlsli#L148-L153">Wicked Engine</a> puts the clouds into the sky that reflections are made from, as we now do.</li>
+<li><a href="https://github.com/godotengine/godot/blob/1d0a6fe/servers/rendering/renderer_rd/environment/sky.cpp#L1402-L1409">Godot</a> has no such clouds, but spreads the same work over several frames, as we do.</li>
+</ul>
+<p>These are engines, not games. The makers' pages about single games could not be opened from here, so nothing is said about them.</p>
+<h2>Recommendation</h2>
+<p><b>B</b>, until A has been checked in the darkest weathers.</p>
+<h2>The question</h2>
+<p><b>A, B or C?</b> To compare them, open the scene <code>level-env-clouds</code> and move "Extra light under clouds" on its panel: 0 is A, 0.5 is B, 1 is C. It stands at 0 now. The whole feature stays off in the game until you have seen it.</p>
+</body></html>
