@@ -204,7 +204,9 @@ beside them in other crates.
   budget, lamp cache, GI list and flicker skip it; back on, each is as its host wants it now. Flames, glowing meshes and far light sprites stay.
 - **FS-L4** (2026-12-25): `shadow.lamp.enabled` (`sf_sky_bevy::lamp_shadow_switch::SWITCH`): every lamp's shadow fades out as one that loses its slot,
   then budget, bias, lamp cache and atlas policy sleep; `shadow.lamp.count` 0 (Low) sleeps too. Back on, all is drawn anew. The atlas textures stay
-  allocated. Still open: a switch for the redraw of what moves (`--off movershadows` reaches only the old cube maps, not local shadows v2).
+  allocated.
+  `shadow.lamp.mover_redraw.enabled` (`local_shadows::MOVER_REDRAW_SWITCH`): off, what moves near a still lamp is drawn into its shadow once and stays
+  there; only for measuring. `--off movershadows` writes it off too (and sets the old cube maps' rule as before).
 - Open: Hides switches to make skip (surface, night sky, terrain RO-16 set), L5, FS-C2 cost tags to GPU timers,
   FS-P presets, `set part.x` bypasses the refusal, `--off sky` leaves cloud/fog/night switches "available", groundcover
   and other pre-existing tunables missing from the perf CATALOG (needs a devtools dependency).

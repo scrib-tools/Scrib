@@ -38,7 +38,7 @@ pub enum Kind {
 }
 
 /// The parts with a live feature switch: `(part, switch, kind)`.
-pub const MAPPED: [(Part, &str, Kind); 31] = [
+pub const MAPPED: [(Part, &str, Kind); 32] = [
     // GC-2b3: `--off groundcover` adds none of the renderer (mw_exterior_bevy groundcover.rs).
     (Part::Groundcover, "groundcover.enabled", Kind::Removed),
     // FS-L2: the froxel resources are still built (exterior.rs writes the tunable; live off skips
@@ -95,6 +95,8 @@ pub const MAPPED: [(Part, &str, Kind); 31] = [
     (Part::Particles, "mw.particles.enabled", Kind::Removed),
     // `--off lights` places no light (exterior.rs `no_lights`): the live switch (FS-L8) finds none of them.
     (Part::Lights, "light.local.enabled", Kind::Removed),
+    // FS-L4: the switch holds what moves in the lamp shadow atlas, live; the part also sets the old cube maps' rule at the start.
+    (Part::MoverShadows, "shadow.lamp.mover_redraw.enabled", Kind::Live(&[])),
     // `--off gi` adds no GI plugin: `render.gi` can't bring it back (console.rs).
     (Part::Gi, "render.gi", Kind::Removed),
 ];

@@ -18,8 +18,12 @@ fades out, then the whole chain sleeps (budget, bias, lamp cache, atlas policy);
 (Low, Extremely low), where the budget and the cache still ran every frame. The atlas textures stay allocated. Changed beside it: the atlas settings
 are written only when they change, not every frame.
 
+**Built: FS-L4, second half, the redraw of what moves.** `shadow.lamp.mover_redraw.enabled` (on), in the engine (`LocalShadows::set_hold_movers`): off, what
+moves near a still lamp is drawn into its shadow once and stays there, so the shadow no longer follows: only for measuring. A carried lamp draws on, and the
+search for casters still runs. `--off movershadows` writes it off too.
+
 **To try them:** Ctrl+F3: "Lamp shadows", "Rain, snow and ash in the air", "Flames, smoke and steam of the models", "Lamps and torches (local lights)"; or the
-console, `ab light.local.enabled on,off`, `ab shadow.lamp.enabled on,off`, camera still. `--off particles` and `--off lights` still leave them out of a run (switch: "not built").
+console, `ab light.local.enabled on,off`, `ab shadow.lamp.enabled on,off`, `ab shadow.lamp.mover_redraw.enabled on,off`, camera still. `--off particles` and `--off lights` still leave them out of a run (switch: "not built").
 
 **Tested,** Linux, headless: FS-L4, on the merge with `main` 238dcb31e: `sf_sky_bevy` whole (172; three new: nothing runs once off, a wall moved meanwhile
 casts from its new place, on again in mid-fade), `mw_devtools_bevy` tunables and part switches (21), clippy on both. Before that merge: FS-L6 `sf_precip_bevy` (16) and its clippy; FS-L7 `mw_assets` particles (24); FS-L8 `sf_sky_bevy` local lights, shadow
@@ -28,10 +32,13 @@ Not run: the tests of `mw_exterior_bevy` and `sf_weather_bevy`, the app's build,
 and `sf_tunables_bevy`). Nobody has seen any of it run. What each saves is not known: only the laptop can measure.
 
 **Next,** one switch per slice, each with a test that nothing runs when off:
-1. What is left of FS-L4: a switch for the redraw of what moves. `--off movershadows` sets `bevy_pbr::ShadowMoverRefresh`, which only the old cube maps
-   read; the lamps run on local shadows v2 (`local_shadows.rs`), where a moving caster is a "dynamic" layer. So it belongs into `sf_sky::local_shadows`
-   (hold a dynamic layer at its last draw), not into the old resource.
-2. FS-L5 water: `mw_environment_bevy/src/water.rs`; `claude/after-sea` and `claude/after-shore` change it, so last.
+1. FS-L5, water: read, not begun. A plan from the code:
+   - `water.enabled` in the engine, a new file in `sf_water_bevy`, not in `mw_environment_bevy/src/water.rs` (`claude/after-water-host` moves that one).
+   - `drive` (`sf_water_bevy/src/lib.rs`) shows only the ocean or hides it (`WaterFrame::enabled`); pools and mesh waters follow their own `Visibility`. Off must hide all.
+   - `WaterRender::active` false already stops foam, level map, reactive water, caustics and the view passes; **`fft_run` does not follow it**, so check the FFT and the mips.
+   - `medium.rs`, `lens.rs` and `shafts.rs` have their own extracts: a camera under water would keep the fog. `sf_shore_bevy` (`drive_shore`, `solve`, spray, sound) has its own switch,
+     `shore.enabled`: let it follow.
+   - Swimming, floating and the water's level stay: they read `sf_water`, not the drawing. `claude/after-sea` and `claude/after-shore` change `lib.rs`: touch little there.
 
 **The row `lamps` of `NEXT.md`:** taken by lane gaps (`claude/after-lamps`).
 
