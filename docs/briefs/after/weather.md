@@ -10,6 +10,8 @@ waits for one that drifts by. Look for: it is seen coming, passes, goes, and the
 **New at 16:00: what people say follows the weather.** Morrowind's own lines that ask for the weather always read "Clear" until now; they read the real one, with a
 storm that drifts over the player while `weather.moving` is on. **This one is on in the game** (a repair, no switch). Rule files can ask `world.weather is mw_weather/rain`,
 `world.raining`, `world.night`. To try on the laptop: `--weather rain` or `ashstorm` in a town and greet people. Nobody has: which lines ask for it was not counted here (no install).
+Green on the 25th, 17:15: all of `mw_rpg_bevy`, `mw_rpg`, `mw_weather`, the weather and free-time tests of `mw_exterior_bevy`, clippy of the six touched crates with all targets.
+MERGED with it: `after-weather`; nothing of lane climb is left outside. CHANGELOG line: "People's lines that depend on the weather follow the real weather."
 
 **New in the afternoon: the weather follows the land** (owner's question; decided by the agents, owner to confirm). Same scene: rain falls on the west side of the
 new ridge in the east and little behind it; fog keeps low. Slider "What the ridge does to them" (`weather.patches.land`, 0 = nothing). In the game the heights come
