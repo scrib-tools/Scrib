@@ -725,6 +725,7 @@ fn list(w: &mut World, long: bool, count: usize) -> Entity {
         value: (i * 7).to_string(),
         chosen: i == 1,
         muted: i == 2,
+        act: String::new(),
         detail: detail(i),
     };
     let rows: Vec<usize> = (0..count).collect();

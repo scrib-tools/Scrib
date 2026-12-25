@@ -120,6 +120,12 @@ impl Readied {
         self.pending = None;
     }
 
+    /// `id` is readied by an op that waits for the next fixed tick, as a switch by the player is.
+    pub(super) fn switched_to(&mut self, id: RecordId) {
+        self.forget_item();
+        self.pending = Some(id);
+    }
+
     /// The pieces of `stack` are in `now` (merged back).
     pub(crate) fn item_moved(&mut self, stack: StackId, now: StackId) {
         if stack == now {
@@ -132,6 +138,24 @@ impl Readied {
             self.casting = Some(Choice::Item(now));
         }
     }
+}
+
+/// What the player was taught since the last fixed tick (a spell made while the world waits): the book does not have it yet, the
+/// windows and the next cast already do. Read anew from the waiting commands each frame, so a load leaves nothing here.
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Learning(pub Vec<RecordId>);
+
+fn keep_learning(world: &mut World) {
+    let host = StatOwner::Player(HOST_KEY);
+    let ops = EffectCommand::waiting(world).into_iter().filter(|c| c.target == host).flat_map(|c| c.ops);
+    let taught = ops.filter_map(|op| if let EffectOp::Learn { source } = op { Some(source) } else { None }).collect();
+    world.resource_mut::<Learning>().set_if_neq(Learning(taught));
+}
+
+/// A command waits, or did last frame.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn taught_lately(commands: Res<Messages<EffectCommand>>, learning: Res<Learning>) -> bool {
+    !commands.is_empty() || !learning.0.is_empty()
 }
 
 /// What the cast press can use.
@@ -149,6 +173,8 @@ pub struct PickSpell(pub RecordId);
 pub(super) fn add(app: &mut App) {
     app.init_resource::<CastSettings>()
         .init_resource::<Readied>()
+        .init_resource::<Learning>()
+        .add_message::<EffectCommand>()
         .init_resource::<HudMarks>()
         .register_tunables(TUNABLES)
         .add_message::<NextSpell>()
@@ -158,7 +184,7 @@ pub(super) fn add(app: &mut App) {
     let _ = app.add_tunable(&TOUCH_REACH_M).bind_resource(|s: &mut CastSettings, v| s.reach_m = v);
     let _ = app.add_tunable(&TOUCH_HALF_ANGLE_DEG).bind_resource(|s: &mut CastSettings, v| s.half_angle_deg = v);
     let _ = app.add_tunable(&NAME_SHOWN_S).bind_resource(|s: &mut CastSettings, v| s.name_shown_s = v);
-    app.add_systems(Update, ((keep_ready, cast_on_cue).chain().before(super::apply_cast_requests), (tell_refused, tell_failed, name_mark).after(keep_ready)));
+    app.add_systems(Update, ((keep_learning.run_if(taught_lately), keep_ready, cast_on_cue).chain().before(super::apply_cast_requests), (tell_refused, tell_failed, name_mark).after(keep_ready)));
 }
 
 /// How a source leaves the hand, as the cast moves' `variant` names it: its first entry's range. `None`: nothing to
@@ -271,7 +297,7 @@ impl Plans<'_, '_> {
 pub(crate) fn keep_ready(
     mut commands: Commands,
     plans: Plans,
-    (bolts, words): (Res<BoltSettings>, Res<WordsEnabled>),
+    (bolts, words, learning): (Res<BoltSettings>, Res<WordsEnabled>, Res<Learning>),
     index: Option<Res<EffectIndex>>,
     books: Query<(&Effects, Option<&Casts>)>,
     bodies: Query<(Entity, Option<&ReadiedCast>), With<PlayerBody>>,
@@ -288,7 +314,7 @@ pub(crate) fn keep_ready(
     let Some((fx, casts)) = index.and_then(|i| i.get(owner)).and_then(|e| books.get(e).ok()) else { return };
     let Some(sources) = &plans.sources else { return };
     let offered = |id: &RecordId| sources.0.get(id).is_some_and(|d| offered_as(d, bolts.enabled, words.0).is_some());
-    let can = |id: &RecordId| fx.book.knows(id) && offered(id);
+    let can = |id: &RecordId| (fx.book.knows(id) || learning.0.contains(id)) && offered(id);
     let picked = picked.filter(can);
     let mut cycled = None;
     // The selection lands on the next fixed tick; until then the last switch stands in for it.

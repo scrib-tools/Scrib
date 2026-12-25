@@ -228,7 +228,8 @@ fn legend_of(root: Entity, on_pad: bool, screens: &Screens, labels: &ScreenLabel
         }
         say(true, UiAction::Back, &labels.back);
     } else if let Ok(s) = screens.list.get(root) {
-        say(s.focused().is_some_and(|r| !r.key.is_empty()), UiAction::Confirm, if s.model.act.is_empty() { &l.select } else { &s.model.act });
+        let does = s.focused().map(|r| &r.act).into_iter().chain([&s.model.act]).find(|t| !t.is_empty()).unwrap_or(&l.select);
+        say(s.focused().is_some_and(|r| !r.key.is_empty()), UiAction::Confirm, does);
         say(true, UiAction::Back, &labels.back);
     } else if let Ok(s) = screens.map.get(root) {
         return s.legend(labels, l, on_pad);
