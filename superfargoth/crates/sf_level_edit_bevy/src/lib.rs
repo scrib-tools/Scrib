@@ -109,7 +109,7 @@ impl LevelEdit {
     fn free_name(&self, name: &str) -> String {
         let stem = name.trim_end_matches(|c: char| c.is_ascii_digit()).trim_end_matches('-');
         let taken = |n: &str| self.level.objects.iter().filter_map(|o| o.name.as_deref()).any(|o| o.eq_ignore_ascii_case(n));
-        (2..).map(|i| format!("{stem}-{i}")).find(|n| !taken(n)).unwrap_or_default()
+        (2..=self.level.objects.len() + 2).map(|i| format!("{stem}-{i}")).find(|n| !taken(n)).unwrap_or_default()
     }
 
     /// What is wrong with the level if object `index` becomes `object`.
@@ -255,6 +255,7 @@ pub fn met(ray: Ray3d, edit: &LevelEdit, parts: &Query<(Entity, &LevelPart, &Glo
 }
 
 /// How far along `along` a triangle's front is met (Möller and Trumbore; a side seen from behind is not met).
+#[allow(clippy::many_single_char_names)] // the names of the paper
 fn crossing(from: Vec3, along: Vec3, [a, b, c]: [Vec3; 3]) -> Option<f32> {
     let (ab, ac) = (b - a, c - a);
     let p = along.cross(ac);
