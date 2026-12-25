@@ -409,6 +409,8 @@ hud-use-pray = Pray
 
 ## Main menu (mw_exterior_bevy main_menu.rs): entries `main-menu-<id>`, in Morrowind's order
 ## (OpenMW mwgui/mainmenu.cpp).
+# The game's name, large over the entries.
+main-menu-title = Morrowind
 main-menu-continue = Continue
 main-menu-new = New Game
 main-menu-load = Load Game

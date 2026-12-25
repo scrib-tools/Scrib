@@ -33,6 +33,8 @@ pub fn part_with(name: &'static str, class: UiClass) -> (Name, UiPart, UiClass) 
 pub mod role {
     /// A screen's main framed panel (a window, a modal, a popup panel).
     pub const WINDOW: &str = "sf-window";
+    /// The box of a [`Question`](super::Question), a window too: the room around its words and its width are one rule.
+    pub const QUESTION: &str = "sf-question";
     /// A framed area inside a window: a list, a pane, a text area.
     pub const BOX: &str = "sf-box";
     /// A button drawn with a frame (OK, Back, Goodbye), as opposed to the bare text buttons of
@@ -429,7 +431,7 @@ impl Question {
             .id();
         let overlay = commands
             .spawn((
-                part_as(names[0], role::WINDOW),
+                part_as(names[0], &format!("{} {}", role::WINDOW, role::QUESTION)),
                 centred_window(Node {
                     padding: UiRect::all(text_px(crate::kit::GAP[2])),
                     row_gap: text_px(crate::kit::GAP[2]),
