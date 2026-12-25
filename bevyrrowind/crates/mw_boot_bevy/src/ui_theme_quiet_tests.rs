@@ -10,7 +10,7 @@ use sf_ui_screens::loading::{LoadingModel, LoadingScreen};
 
 use super::mod_tests::{app, pick, with_the_mod};
 use super::*;
-use crate::ui_frames::{FRAME_SETS, FRAMES_CSS, GOLDEN_CSS, css_rule, golden_rule};
+use crate::ui_frames::{FRAME_SETS, FRAMES_CSS, GOLDEN_DIR, STRIP_ON, css_rule, golden_rule};
 
 const SHEET: &str = "ui/themes/quiet/theme.css";
 const GOLDEN: &str = "ui/themes/golden/theme.css";
@@ -22,7 +22,7 @@ fn loaded(dir: &std::path::Path) -> sf_mods::LoadedProfile {
     let path = |name: &str| format!("ui/themes/morrowind/frames/{name}.png");
     let css: String = FRAME_SETS.iter().map(|set| css_rule(set, &path(set.name), insets)).collect();
     let golden: String = FRAME_SETS.iter().map(|set| golden_rule(set, &path(set.name), insets)).collect();
-    loaded.vfs = Arc::new(loaded.vfs.with_top_layer(Arc::new(MemSource::new("frames").with(FRAMES_CSS, css).with(GOLDEN_CSS, golden))));
+    loaded.vfs = Arc::new(loaded.vfs.with_top_layer(Arc::new(MemSource::new("frames").with(FRAMES_CSS, css).with(&format!("{GOLDEN_DIR}/original.css"), golden))));
     loaded
 }
 
@@ -281,7 +281,7 @@ fn golden_is_the_look_nobody_picked_over_all_sheets_of_quiet() {
     let css = app.world().resource::<sf_ui_css::UiCssState>().composed().unwrap().css.clone();
     let golden = &registry.theme("golden").unwrap().def;
     let sheets = [quiet, golden].into_iter().flat_map(|def| std::iter::once(&def.stylesheet).chain(&def.sheets));
-    let places: Vec<_> = sheets.map(|path| css.find(path.as_str()).unwrap_or_else(|| panic!("{path} is not in\n{css}"))).collect();
+    let places: Vec<_> = sheets.map(|path| css.find(&path.replace("{frames}", "original")).unwrap_or_else(|| panic!("{path} is not in\n{css}"))).collect();
     assert!(places.is_sorted(), "{css}");
     // The shared parts' sheet is the second: once it draws, the first was read too.
     let root = app.world_mut().query_filtered::<Entity, With<UiScreenRoot>>().single(app.world()).unwrap();
@@ -350,6 +350,45 @@ fn golden_has_the_frames_and_a_strip_for_the_focus() {
         (0..4).for_each(|_| app.update());
         assert_eq!(look(&app), plain, "{kind}: left again");
     }
+}
+
+/// A set that draws the strip itself: its picture and the ink that reads on it on what has the focus, and nothing of it is left after.
+#[test]
+fn a_frame_set_may_draw_the_strip() {
+    let dir = tempfile::tempdir().unwrap();
+    assert!(mw_base::GAME.text(GOLDEN).replace("\r\n", "\n").contains(&format!("{STRIP_ON} {{")), "the parts with a strip");
+    let mut content = loaded(dir.path());
+    let solid = |w: u32, h: u32, rgba: [u8; 4]| mw_bake::ui_frames::encode_png(&mw_bake::textures::Rgba8 { width: w, height: h, rgba: rgba.repeat((w * h) as usize) }).unwrap();
+    let mut pieces = MemSource::new("made up");
+    for (suffix, (w, h)) in mw_bake::ui_frames::PIECE_SUFFIXES.iter().zip([(2, 2), (64, 2), (2, 2), (2, 16), (2, 16), (2, 2), (64, 2), (2, 2)]) {
+        pieces.insert(&format!("driftwood/menu_head_block{suffix}.png"), solid(w, h, [60, 50, 40, 255])).unwrap();
+    }
+    pieces.insert("driftwood/menu_head_block_middle.png", solid(64, 16, [60, 50, 40, 128])).unwrap();
+    let set = crate::ui_frames::Pieces { id: "original".into(), folder: "driftwood".into(), strip: true };
+    let (layer, _) = crate::ui_frames::source(&Vfs::builder().mount(pieces).build(), &[set]);
+    content.vfs = Arc::new(content.vfs.with_top_layer(Arc::new(layer)));
+    let mut app = app(&content, Some("golden"));
+    let root = app.world_mut().query_filtered::<Entity, With<UiScreenRoot>>().single(app.world()).unwrap();
+    app.world_mut().resource_mut::<InputFocusVisible>().0 = true;
+    for kind in ["sf-list-row sf-row", "sf-options-tab sf-tab selected"] {
+        let button = part(&mut app, root, kind, true);
+        until(&mut app, "the sheet", |app| text_color(app, button) != TextColor::default().0);
+        let look = |app: &App| (text_color(app, button), picture(app, button));
+        let plain = look(&app);
+        assert_eq!(plain.1, None, "{kind}");
+        app.world_mut().resource_mut::<InputFocus>().set(button, FocusCause::Navigated);
+        until(&mut app, "the strip", |app| picture(app, button).is_some());
+        let lit = look(&app);
+        assert!(lit.1.as_deref().is_some_and(|p| p.ends_with("frames/original/head_block.png")), "{lit:?}");
+        assert_eq!(lit.0.to_srgba().to_u8_array(), [243, 237, 221, 255], "{kind}: pale on a dark strip");
+        let Some(Gradient::Linear(under)) = app.world().get::<BackgroundGradient>(button).and_then(|g| g.0.first()) else { panic!("{kind}") };
+        assert!(under.stops.iter().all(|s| s.color.alpha() == 0.0), "{kind}: {under:?}");
+        app.world_mut().resource_mut::<InputFocus>().clear();
+        (0..4).for_each(|_| app.update());
+        assert_eq!(look(&app), plain, "{kind}: left again");
+    }
+    let issues = &app.world().resource::<UiCssReport>().issues;
+    assert!(issues.is_empty(), "{issues:?}");
 }
 
 /// A theme changes every screen by its tokens: no rule of a screen's sheet names a colour, only the token blocks do.

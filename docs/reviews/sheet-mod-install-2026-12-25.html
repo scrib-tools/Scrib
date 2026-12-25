@@ -1,0 +1,23 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Installing mods</title>
+<style>body{font:17px/1.5 Georgia,serif;max-width:920px;margin:2em auto;padding:0 1em;background:#17140f;color:#e6dcc3}h1,h2{color:#dfb85c;font-weight:normal}a{color:#e0c070}.o{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:1em}.c{border:1px solid #5b4a28;padding:1em;background:#201b13}.r{border-color:#dfb85c}.m{font:15px/1.4 sans-serif;background:#0f0d09;border:1px solid #443820;padding:.7em}.m label{display:block;padding:.25em 0}.m small{display:block;color:#b9a77d;margin-left:1.7em}.q{border-left:3px solid #dfb85c;padding-left:1em}</style></head><body>
+<h1>Installing mods</h1>
+<p>You drop a downloaded mod on the start page. It appears in the list. You switch it on and play. If part of it cannot work here, the list says so before you start.</p>
+<h2>How others do it</h2>
+<ul>
+<li><b>Mod Organizer 2</b> opens the archive and finds the right folder by itself. If the download has several parts, <a href="https://github.com/ModOrganizer2/modorganizer-installer_bain/blob/master/src/installerbain.cpp">a window asks which ones you want</a>.</li>
+<li><b>Wrye Bash</b> lists the parts beside the mod. <a href="https://github.com/wrye-bash/wrye-bash/blob/dev/Mopy/Docs/Wrye%20Bash%20General%20Readme.html">Each can be switched on or off at any time</a>, and a later part wins over an earlier one.</li>
+<li><b>OpenMW</b> asks you to unpack the mod yourself. Its launcher then <a href="https://github.com/OpenMW/openmw/blob/master/docs/source/reference/modding/mod-install.rst">offers the folders that look right</a>.</li>
+</ul>
+<h2>A download with several parts</h2>
+<p>Tamriel Rebuilt, for example, comes as "00 Core", "01 Faction Integration", "02 Firemoth Remover" and "03 Distant Land".</p>
+<div class="o">
+<div class="c r"><h3>A. Switches in the list (recommended)</h3><div class="m"><label><input type="checkbox" checked> Core</label><label><input type="checkbox"> Faction Integration</label><label><input type="checkbox"> Firemoth Remover</label><small>Not used: Distant Land needs MGE XE.</small></div><p>The first part is on, the others wait. You can change your mind at any time. Cost: small. Risk: a mod with ten parts makes a long list.</p></div>
+<div class="c"><h3>B. A question when you add it</h3><div class="m">Which parts do you want?<label><input type="checkbox" checked> Core</label><label><input type="checkbox"> Faction Integration</label><button>Add</button></div><p>The list stays short. To change a part you add the mod again. Cost: one more screen. Risk: you must decide before you know the mod.</p></div>
+<div class="c"><h3>C. One row that opens</h3><div class="m"><label><input type="checkbox" checked> Tamriel Rebuilt &#9662;</label><label style="margin-left:1.4em"><input type="checkbox" checked> Core</label><label style="margin-left:1.4em"><input type="checkbox"> Faction Integration</label></div><p>Short list and free choice. Cost: the list has to learn rows inside rows. It can follow A later without losing anything.</p></div>
+</div>
+<p>A is being built now, because B and C both stand on it.</p>
+<h2>Questions</h2>
+<div class="q"><p>1. Parts of a download: A, B or C?</p>
+<p>2. Archives in the RAR format: today the game asks you to unpack them yourself. The only free reader whose licence fits is seven months old and says itself that it needs more testing. Leave it so, or try that reader?</p>
+<p>3. A mod that leans on MWSE, such as Ashfall: it can be switched on, with a warning that its scripts do nothing. Or should it stay off until you confirm?</p></div>
+</body></html>

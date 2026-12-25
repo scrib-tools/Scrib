@@ -42,7 +42,7 @@ fn four_people_walk_and_stop_by_the_file() {
 fn the_panel_has_the_switch_and_its_sliders_and_no_key() {
     let kit = crate::level::kit::find(LEVEL).expect("parses").expect("the level has a kit");
     let rows: Vec<&str> = kit.rows().map(Row::id).collect();
-    assert_eq!(rows, ["steps", "time", "height", "near"]);
+    assert_eq!(rows, ["steps", "time", "height", "near", "start"]);
     assert!(kit.quick_keys().is_empty());
 }
 
