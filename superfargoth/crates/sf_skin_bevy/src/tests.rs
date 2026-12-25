@@ -6,6 +6,8 @@ use crate::*;
 fn app() -> App {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, AssetPlugin::default(), TunablesPlugin)).init_asset::<StandardMaterial>().init_asset::<Image>().add_plugins(SkinPlugin);
+    // The tunables write their defaults once.
+    app.update();
     app
 }
 
@@ -15,7 +17,7 @@ fn part(app: &mut App, look: &str) -> Entity {
 }
 
 fn set(app: &mut App, enabled: bool, full: bool) {
-    *app.world_mut().resource_mut::<BodySettings>() = BodySettings { enabled, full };
+    *app.world_mut().resource_mut::<BodySettings>() = BodySettings { enabled, full, ..BodySettings::default() };
     app.update();
 }
 
@@ -39,6 +41,44 @@ fn the_switch_dresses_and_undresses() {
     assert_eq!(drawn(&app, skin).map(|m| m.extension.full), Some(false), "the cheaper arm is live");
     set(&mut app, false, false);
     assert!(drawn(&app, skin).is_none() && app.world().get::<MeshMaterial3d<StandardMaterial>>(skin).is_some());
+}
+
+#[test]
+fn the_style_is_a_row_of_a_file_and_changes_live() {
+    let mut app = app();
+    let (skin, eye) = (part(&mut app, "skin"), part(&mut app, "eye-blue"));
+    let mut quux = Styles::framework().expect("the styles load");
+    quux.0.insert("quux".to_owned(), Style { through: 0.0, iris: 100.0, ..Style::default() });
+    app.insert_resource(BodyStyles(quux));
+    set(&mut app, true, true);
+    let uniform = |app: &App, e| drawn(app, e).expect("dressed").extension.uniform;
+    let natural = (uniform(&app, skin), uniform(&app, eye));
+    let mut pick = |style: &str| {
+        app.world_mut().write_message(sf_tunables_bevy::SetTunable::new(STYLE.name(), style, sf_tunables_bevy::SetBy::User));
+        app.update();
+        app.update();
+        (uniform(&app, skin), uniform(&app, eye))
+    };
+    let painted = pick("painted");
+    assert!(painted.0.b.y > natural.0.b.y && painted.1.c.x > natural.1.c.x, "more light through skin, a brighter iris");
+    let own = pick("quux");
+    assert!(own.0.b.y == 0.0 && (own.1.c.z - 1.0).abs() < 1e-6, "one more style is one more row; a colour ends at white");
+    assert!((own.1.c.x / own.1.c.z - natural.1.c.x / natural.1.c.z).abs() < 1e-5, "the iris keeps its colour");
+    assert_eq!(pick("nobody's"), natural);
+    assert!(Styles::parse("{\"x\": (scatter: 0.0)}").is_err());
+}
+
+#[test]
+fn a_part_follows_its_own_material() {
+    let mut app = app();
+    let skin = part(&mut app, "skin");
+    let own = app.world().get::<MeshMaterial3d<StandardMaterial>>(skin).unwrap().0.clone();
+    set(&mut app, true, true);
+    app.update();
+    app.world_mut().resource_mut::<Assets<StandardMaterial>>().get_mut(&own).unwrap().base_color = Color::linear_rgb(0.1, 0.2, 0.3);
+    app.update();
+    app.update();
+    assert_eq!(drawn(&app, skin).expect("dressed").base.base_color, Color::linear_rgb(0.1, 0.2, 0.3));
 }
 
 #[test]

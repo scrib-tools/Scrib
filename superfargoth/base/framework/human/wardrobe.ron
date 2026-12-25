@@ -22,7 +22,7 @@
             shell: (over: ["left_leg", "left_foot", "right_leg", "right_foot"], off: 0.018, between: Some((-0.1, 0.51)))),
         (name: "cuirass", layer: 150, look: (color: (0.40, 0.39, 0.37), roughness: 0.35),
             shell: (over: ["torso"], off: 0.030, plate: true)),
-        (name: "hair", layer: 60, look: (color: (0.05, 0.03, 0.02), roughness: 0.6),
+        (name: "hair", layer: 60, look: (color: (0.05, 0.03, 0.02), roughness: 0.6, light: Some("hair")),
             shell: (over: ["scalp"], off: 0.015, between: Some((1.58, 2.0)))),
     ],
 )

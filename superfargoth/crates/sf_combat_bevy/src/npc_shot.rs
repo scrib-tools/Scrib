@@ -22,6 +22,10 @@ pub struct Launcher {
     pub radius: f32,
 }
 
+/// The host's word that this fighter starts no draw now, whatever it sees; one it has begun goes on, and so does everything else.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HoldsFire;
+
 impl Launcher {
     pub(crate) fn muzzle(&self, feet: WorldPos) -> WorldPos {
         feet.offset(Vec3::Y * self.muzzle_m)

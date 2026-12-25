@@ -238,6 +238,11 @@ impl AiHostilities {
         self.0.values().all(Hostilities::is_empty)
     }
 
+    /// The actors somebody is hostile to (players left out), one entry per hostility.
+    pub(crate) fn actor_targets(&self) -> impl Iterator<Item = ActorKey> + '_ {
+        self.0.values().flat_map(Hostilities::iter).filter_map(|h| if let PerceptTarget::Actor(a) = h.target { Some(a) } else { None })
+    }
+
     /// Whether there is no list at all, not even an empty one the next tick drops.
     pub(crate) fn no_lists(&self) -> bool {
         self.0.is_empty()

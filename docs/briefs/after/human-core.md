@@ -26,8 +26,10 @@ if they stand and the log says why, `git lfs pull`), the converter (`sf_human`, 
 **Not known**
 - The real file: every assumption about it is a check that stops with a sentence or a line on the page. Not checked by anything: that vertex n of the group `head` is vertex n of the head model
   (the face sliders need it).
-- `human_convert` itself was compiled, never run; its library part has tests on a made-up archive. Time and memory at full size not measured
-  (`cargo test -p sf_human --release --features convert --lib measure_a_full_size_body -- --ignored --nocapture`).
+- `human_convert` and `human_sliders` ran as programs on a made-up archive on disk (25th, evening): cooked file, licence, sliders file and page are written, a missing file is refused with the
+  download command. Try it without the real file: `cargo test -p sf_human --release --features convert --lib write_the_made_up -- --ignored` writes `target/human/made_up.npz`.
+  A made-up body of the real one's size: converted in 0.8 s, 446 MB of memory at the peak, 79 MB cooked, loaded and checked in 70 ms, one person with all 352 shapes 16 ms (cloud machine, off the frame).
+  huggingface.co was still refused to the cloud at 18:40 (403), so the real file has not been read by anybody.
 - If a real expression moves the whole body a little, the whole body becomes live and dear. The cornea is drawn solid over the iris: no see-through surface yet.
 - `cargo deny` and CI never ran. `pest` is held at 2.8.6 in `Cargo.lock` (newer ones bring a licence `deny.toml` does not list).
 
@@ -36,7 +38,7 @@ if they stand and the log says why, `git lfs pull`), the converter (`sf_human`, 
 
 **Next**
 1. Walking along a way, not on the spot.
-2. Run `human_convert` once on a made-up archive written to disk; the measurement above.
+2. The real file through the three commands above, on the laptop or in the cloud once huggingface.co is open there.
 3. Pick the live expressions from the converter's page.
 4. Two people with the same weights are built twice: share the figure by its key.
 
