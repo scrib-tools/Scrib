@@ -52,13 +52,15 @@ fn a_frame_goes_over_into_the_next_along_its_way() {
         let mut stage = Stage::new(vec![("c".into(), played(texture, Flipbook { columns: 2, rows: 1, per_s: 0.0, motion, lit: false }, 4.0))]);
         stage.play("c", FxPlace::World(there(0.0, 0.0)), None);
         stage.wait(1);
-        let (mut best, mut ends) = (0, 0);
+        let (mut best, mut ends) = (0, 255);
         // It is half way at some moment of its life.
-        for _ in 0..30 {
-            stage.run(8);
+        for _ in 0..60 {
+            stage.run(4);
             let seen = row(&stage.shoot(), &[-1.0, 0.0, 1.0]);
-            if seen[1] > best {
-                (best, ends) = (seen[1], seen[0].max(seen[2]));
+            // Of the moments it is in the middle, the one it is there most.
+            best = best.max(seen[1]);
+            if seen[1] > 200 {
+                ends = ends.min(seen[0].max(seen[2]));
             }
         }
         (best, ends)

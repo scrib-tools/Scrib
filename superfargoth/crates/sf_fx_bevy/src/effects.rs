@@ -312,7 +312,7 @@ impl RenderModifier for Look {
             } else {
                 concat!("    let aside = vec2(1.0, 0.0);\n", include_str!("shaders/book_lit.wgsl"))
             };
-            to.fragment_code += &include_str!("shaders/fragment_book.wgsl").replace("PAGES", if lit { "2.0" } else { "1.0" }).replace("LIGHTS\n", lights);
+            to.fragment_code += &include_str!("shaders/fragment_book.wgsl").replace("LIGHTS\n", lights).replace("PAGES", if lit { "2.0" } else { "1.0" });
         } else if self.rich {
             to.render_extra += include_str!("shaders/rich_lib.wgsl");
             let picture = if self.textured { "textureSample(material_texture_1, material_sampler_1, uv)" } else { "vec4(1.0, 1.0, 1.0, max(1.0 - dot(uv * 2.0 - 1.0, uv * 2.0 - 1.0), 0.0))" };
