@@ -27,7 +27,10 @@ Windows). `law-witness` was not begun: the orders allow repairs only.
 ## Repaired: each player's own violence (BG-382, 25th 20:15), on this branch, NOT in `claude/after`
 Assaults and murders are filed for the player whose body struck (its `Perceivable` target); the murder goes to whoever struck last. Harmful spells and
 thrown things blame the caster's or thrower's own body, no longer the first one found. With one player nothing changes.
-Tests not run yet (build running).
+Tests (Linux, 25th 20:40): `mw_crime_bevy` 77, `mw_rpg_bevy` 863 (4 ignored), clippy on both. New: `each_player_answers_for_their_own_blows`; the harmful
+touch spell's test has a second player. The thrown thing's blame has no two-player test. CI never ran. It came after the last cut (20:11): merge this branch
+into `claude/after` first when work goes on.
+Seen beside it, not touched: `struck.rs` `hurt` takes a thrown thing's harm from the host's health, whichever player it hits.
 
 ## Built: `noticed` (25th 16:30)
 Scenes `level-sneak-eye` (SNK-1) and `level-break-in`: a fourth state, further open with a pupil that looks from side to side while somebody comes to
@@ -76,3 +79,4 @@ home: `give` splits into the engine's part (`ObjectLaws` of `sf_crime_bevy`: own
 - CHANGELOG: "2026-12-25: the sneak eye tells when somebody searches for you (SNK-1)."
 - CHANGELOG: "2026-12-25: a level can say whose its things are, lock them and keep the law; `level-break-in` plays a theft from sneaking to jail (LW-10)."
 - `docs/ledger/crime.md`: carries its line already.
+- `docs/bugs.md` BG-382: "half fixed 2026-12-25 on `claude/after-law-table`, headless: assaults, murders, spells and throws are blamed on the player who did them; left: `sync_view` and `perceive_player` know the host only, and `struck.rs` hurts the host for a thing that hits a guest."

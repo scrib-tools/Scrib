@@ -431,10 +431,10 @@ fn each_player_answers_for_their_own_blows() {
         .add_systems(FixedUpdate, (move |mut view: ResMut<CrimeView>| {
             let host = view.players[0].clone();
             view.players.push(CrimePlayer { id: guest_id, key: GUEST, ..host });
-        }).after(sync_view).before(crate::witness::file_violence))
+        }).after(sync_view).before(witness::file_violence))
         .add_systems(FixedUpdate, (|mut filed: MessageReader<OffenceAttempted>, mut who: ResMut<Who>| {
             who.0.extend(filed.read().map(|o| (o.0.offender, o.0.kind.as_str().to_owned())));
-        }).after(crate::witness::file_violence));
+        }).after(witness::file_violence));
     let seen = Perceivable { target: PerceptTarget::Player(GUEST), chest_m: 1.2, head_m: 1.6 };
     let guest = app.world_mut().spawn((PlayerBody, seen)).id();
     let citizen = person(&mut app, CITIZEN, -3.0, false);
