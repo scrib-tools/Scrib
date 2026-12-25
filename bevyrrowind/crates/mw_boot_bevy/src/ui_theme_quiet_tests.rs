@@ -50,9 +50,9 @@ fn part(app: &mut App, parent: Entity, classes: &str, button: bool) -> Entity {
 }
 
 /// The original picture on `entity`, by its path.
+/// With `/` on every system: a path found beside a style sheet has the system's own.
 fn picture(app: &App, entity: Entity) -> Option<String> {
-    // Windows writes the path with its own separators.
-    app.world().get::<ImageNode>(entity)?.image.path().map(|p| p.to_string().replace('\\', "/"))
+    app.world().get::<ImageNode>(entity)?.image.path().map(|path| path.to_string().replace('\\', "/"))
 }
 
 fn text_color(app: &App, entity: Entity) -> Color {
