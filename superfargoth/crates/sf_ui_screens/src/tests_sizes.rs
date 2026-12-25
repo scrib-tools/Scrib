@@ -53,8 +53,6 @@ const RESIZED: &[KnownResized] = &[
 
 /// As above, on the smallest screen. A larger interface is 107 % at most there.
 const RESIZED_SMALLEST: &[KnownResized] = &[
-    ("compose", "sf-compose-title", 150, 150, Long), // a word of 30 letters, 4 px
-    ("compose question", "sf-compose-title", 150, 150, Long), // a word of 30 letters, 4 px
 ];
 
 /// An app with every screen of the crate on a `screen` of that size, the sheet read.
