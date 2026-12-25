@@ -6,7 +6,6 @@ use bevy_ecs::message::Messages;
 use bevy_math::Vec3;
 use bevy_transform::components::GlobalTransform;
 use mw_audio::DoorSounds;
-use sf_audio::FootstepMap;
 use sf_audio_bevy::{PlaySound, SoundAt};
 use sf_interaction_bevy::DoorChanged;
 use sf_interaction_bevy::sf_interaction::{self as core, Tick};
@@ -40,7 +39,7 @@ fn app(with_placements: bool) -> App {
     .collect();
     app.add_message::<PlaySound>()
         .add_message::<DoorChanged>()
-        .insert_resource(MwAudio { doors, footsteps: FootstepMap::default() })
+        .insert_resource(MwAudio { doors })
         .add_systems(Update, swing_door_sounds);
     if with_placements {
         let mut placements = ScriptPlacements { player: Some(placed("player", [100.0, 5.0, -40.0])), ..Default::default() };
