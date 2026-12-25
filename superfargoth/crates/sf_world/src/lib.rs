@@ -49,7 +49,7 @@ pub use products::{ProductConfig, ProductCounts, ProductEvents, ProductGrid, Pro
 pub use rings::{Level, RingConfig, RingRadii};
 pub use scheduler::{
     Anchor, AnchorId, AnchorRole, Budgets, Cancelled, CellChange, Request, RequestId, RequestKind, Scheduler,
-    SchedulerConfig, Stage, StageReport, StageStep, TickInput, TickReport, WorldspaceState, STREAM_ARRIVALS_MIB, STREAM_ARRIVALS_PACED, STREAM_PENDING_SPAWNS,
+    SchedulerConfig, Stage, StageReport, StageStep, TickInput, TickReport, WorldspaceState, STREAM_ARRIVALS_MIB, STREAM_ARRIVALS_PACED, STREAM_BURST_FAR, STREAM_PENDING_SPAWNS,
     STREAM_REVEAL_BATCHES, STREAM_REVEAL_SPREAD, STREAM_SCENE_LOAD_MS, STREAM_SELECT_MOVE_M,
     STREAM_SELECT_TURN_DEG,
 };

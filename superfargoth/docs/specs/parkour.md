@@ -1,6 +1,6 @@
 # Parkour moves: slide, long jump, roll, wall run, ledge hang, wall climb
 
-Status: **design, 2026-12-17; nothing built.** Owner, 2026-12-17: "It would be nice to also have the movements of mirror's edge etc",
+Status: **PK1 to PK3's rules and logic built 2026-12-25, off (`move.freerun.enabled`); nobody has seen them. Design 2026-12-17.** Owner, 2026-12-17: "It would be nice to also have the movements of mirror's edge etc",
 together with the go for [first-person-eye.md](first-person-eye.md). Opens the part of ROADMAP 3.1b named here; beams, swings, haystack
 leaps and climbing on hold grids stay parked. It extends [action.md](action.md) (FreeRun profile, B3 ledge catch and hang, B5 free-run),
 it does not replace it. One simulation: every move works in first and third person, for a remote player, and later for NPCs.
@@ -16,6 +16,32 @@ it does not replace it. One simulation: every move works in first and third pers
 - Code to learn from: `bevy_ahoy` (MIT/Apache-2.0, Bevy 0.20): coyote time, jump, mantle and tac buffers, `src/lib.rs:194-205`; Jeh3no's
   Godot controller (MIT): wall run by side rays, reduced gravity, a timer, exits on floor, lost wall, jump or released input.
 - No public source gives the speeds, angles or times of Mirror's Edge: ours start as `Guess` and the owner tunes them.
+
+## Industry comparison (2026-12-25)
+
+What was opened in this run: code of [`bevy_ahoy`](https://raw.githubusercontent.com/janhohenheim/bevy_ahoy/main/src/lib.rs) (coyote 0.1 s, jump
+buffer 0.15 s, wall jump with its own cooldown of 0.3 s, no slide, no wall run); a UE4
+[wall run character](https://gist.github.com/braustin20/82376c9e908153ed833d0c07d4e0048e) (no licence: read, not copied); the readme of
+[Foothold Core](https://raw.githubusercontent.com/gregorik/Foothold-Core/main/README.md) (MIT; its slide and wall run are only in the paid version).
+The two makers' interviews above were read on 2026-12-17; their host is closed to the cloud, so they were **not** read again. Same for Epic's Mover tutorial on wall running.
+
+| Question | Others | Ours |
+|---|---|---|
+| Gravity on a wall | Titanfall: comes in gradually; the UE4 code: a constant 0.65 | gradually, up to `gravity` of the record at the end of `time` |
+| Falling onto a wall | the UE4 code: a push up when moving down | starts at `rise` at least |
+| How a run ends | the UE4 code: no wall, or the button let go, no time limit | no wall, the stick let go, or the time |
+| The same wall again | the UE4 code: at once | not before the ground or another wall: with a time limit it would be no limit |
+| Slide | Titanfall: crouch at a sprint, a small boost | the same |
+
+## Reuse check
+
+Nothing to take over whole: `bevy_ahoy` is a complete controller of its own, without slide or wall run, and would replace our mover. The probes are ours already
+(`sf_controller` `ContextQuery::WallBeside`, `Ceiling`). New is one field on a move rule, `drive`, with two kinds (`Glide`, `WallRun`), in `sf_action/src/drive.rs`.
+
+## Owner
+
+2026-12-17: "It would be nice to also have the movements of mirror's edge etc", and the two decisions at the end of this file. No page: his words fix which moves, his
+row `parkour` fixes the keys (none new). The numbers are guesses for him to tune (decided by the agents, owner to confirm).
 
 ## Clips we have (names read from the two bundled packs, `bevyrrowind/assets/animation/quaternius/UAL{1,2}_RM.glb`)
 

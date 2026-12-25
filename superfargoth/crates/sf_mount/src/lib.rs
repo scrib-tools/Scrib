@@ -9,6 +9,7 @@ pub mod ground;
 pub mod kinds;
 pub mod reins;
 pub mod saddle;
+pub mod settings;
 
 #[cfg(test)]
 mod tests;
