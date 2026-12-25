@@ -5,6 +5,10 @@ use serde::{Deserialize, Serialize};
 use super::{FitError, LaySettings, FitSettings, Garment, Shell, shell::shell};
 use crate::{HumanModel, SurfaceLook};
 
+/// [`FitSettings::rounds`] and [`FitSettings::lifts`] of a file.
+// tunables: const (a limit of the format: a file that asks for billions would never end)
+const MAX_ROUNDS: u32 = 256;
+
 /// The framework's own is [`Wardrobe::PATH`]; a mod's file of that path takes its place.
 /// The default, for when there is no file, has no garment.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -42,6 +46,8 @@ pub enum WardrobeError {
     Text(#[from] ron::error::SpannedError),
     #[error("framework/human/wardrobe.ron: {0}")]
     Number(&'static str),
+    #[error("framework/human/wardrobe.ron: colour and roughness of {0:?} go from 0 to 1")]
+    Look(String),
 }
 
 impl Wardrobe {
@@ -54,6 +60,12 @@ impl Wardrobe {
         let lengths = [f.gap, f.keep, f.cover, f.margin, f.reach, f.loose.0, f.loose.1, f.follow];
         if lengths.iter().any(|l| !l.is_finite() || *l < 0.0) || f.reach == 0.0 {
             return Err(WardrobeError::Number("the lengths of `fit` are numbers from 0, and `reach` is more than 0"));
+        }
+        if f.rounds > MAX_ROUNDS || f.lifts > MAX_ROUNDS {
+            return Err(WardrobeError::Number("`rounds` and `lifts` go to 256 at most"));
+        }
+        if let Some(row) = out.garments.iter().find(|g| !g.look.in_bounds()) {
+            return Err(WardrobeError::Look(row.name.clone()));
         }
         let l = &out.lay;
         if ![l.size.0, l.size.1, l.short, l.crease].iter().all(|n| n.is_finite() && *n > 0.0) || l.size.0 > l.size.1 {

@@ -17,7 +17,8 @@ All are on in their scene, off in the game. Nobody has seen any. No cost measure
 - Game: `mw_walkers_bevy` `knockdown` hands over the graph's ways instead of one named clip; `mw_delirium_bevy` `start` takes the time down for walkers.
   People already chose their way up in Delirium, so there the switch changes only the time; the choice by side is new for the engine's ragdoll.
 - Tests green before the merge: `sf_ragdoll` `rise::` (4), `sf_anim_graph` `exits::` (1), `sf_physics_bevy` `ragdoll::` and `stumble::` (13), `mw_walkers_bevy` `physics::` (24);
-  clippy of these, `mw_delirium_bevy` and `mw_devtools_bevy`; wiki and census checks. Not run: the tests of `mw_delirium_bevy` and `mw_devtools_bevy`, the rest of
+  clippy of these, `mw_delirium_bevy` and `mw_devtools_bevy`; wiki and census checks. All tests of `mw_delirium_bevy`, `sf_physics_bevy` and `sf_controller` ran green
+  on the evening of the 25th (3cc521e41). Not run: the rest of
   `mw_walkers_bevy` (the script refuses the whole), `cargo deny`, hakari (no manifest changed).
 
 - After the merge: the whole game compiles (`check -p bevyrrowind`), the level files parse (`mw_exterior_bevy` `level::tests::`, 9).
@@ -38,7 +39,12 @@ All are on in their scene, off in the game. Nobody has seen any. No cost measure
 - Animals have one way up or none in their graph; without one they rise from a made-up lying pose, as before.
 
 ## Next
-1. The owner's answers as tunable values (three pages). 2. `hit-host`: `hit-host-draft.md` in this folder, not started. 3. Cost of `meet` with a full town, before it goes on in the game.
+1. The owner's answers as tunable values (three pages). 2. `level-hosts-home` (`direction.md`, 17:50) comes before any new feature; for this lane see below. Then `hit-host`: `hit-host-draft.md` in this folder, not started (a move of code: the direction of 17:50 allows none on the evening of the 25th). 3. Cost of `meet` with a full town, before it goes on in the game.
+
+## Test scene hosts that should move into the engine
+- `bevyrrowind/crates/mw_exterior_bevy/src/level/body_parts.rs` (74 lines): names no `mw_*` crate. It needs only `super::LampTurn` (the lamps' turn)
+  and `crate::exterior::WorldSetup` (an ordering set) from the game crate; with these two in `sf_level_bevy` it can move beside `sf_skin_bevy`.
+- The three scenes of this lane have no host of their own: they are level files. Their people come from the level's `actors`, Morrowind's records.
 
 ## For the laptop
 - `bevyrrowind scene level-stumble-lab`: do the feet step or slide sideways and backward? Does the right one get up?
@@ -51,4 +57,5 @@ All are on in their scene, off in the game. Nobody has seen any. No cost measure
 - CHANGELOG: "2026-12-25: pushed people catch themselves with steps or fall (off, `body.stumble.enabled`; scene `level-stumble-lab`)."
 - CHANGELOG: "2026-12-25: a harder blow keeps a body down longer, and it gets up from the side it lies on (off, `body.down.enabled`; scene `level-knockdown-lab`)."
 - ROADMAP 3.2: stumble step and time down built, off; D5's hit-specific reactions still open.
-- `tools/tunables-catalog.mjs --check` fails on `claude/after` for `character.human.enabled` (`sf_human/src/settings.rs`): the human lane's line in `CATALOG`.
+- A new tunable of an engine crate the sample links also needs its row in `superfargoth/crates/sf_sample/src/dev.rs` `TUNABLES`; no census says so, only the
+  sample's test `the_list_has_every_tunable_of_a_run` (`body.down.*` was missing there, red in ci/after15 and ci/b20c; repaired in `claude/after` by another lane).

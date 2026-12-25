@@ -1,0 +1,15 @@
+<!DOCTYPE html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>How locks and chests sound</title>
+<style>body{font:17px/1.5 system-ui;max-width:46rem;margin:2rem auto;padding:0 1rem;color:#222;background:#fafafa}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ccc;padding:.5rem;text-align:left;vertical-align:top}.r{background:#eef5e8}</style>
+<h1>How locks and chests sound</h1>
+<p>Today a locked door, a lockpick, a trap, an opening chest and a raised skill are silent.</p>
+<h2>Three ways</h2>
+<table><tr><th>Way<th>What you hear<th>Cost and risk</tr>
+<tr><td>A. As the original<td>One rattle for every locked door, one for every locked chest, a click when a lock gives, another when it holds.<td>None. A stone door rattles like a wooden one.</tr>
+<tr class="r"><td>B. By material (recommended)<td>As A, but wooden, metal and stone doors each rattle their own way.<td>Every door needs to know what it is made of.</tr>
+<tr><td>C. By material, and the lock itself<td>As B, and a hard lock sounds heavier than an easy one.<td>Few fitting sounds in the game's files; new ones are needed.</tr></table>
+<h2>What others do</h2>
+<ul><li><a href="https://github.com/OpenMW/openmw/blob/99858b1769b656925caea11dd1bf436f8a8d650d/apps/openmw/mwclass/container.cpp">Morrowind, as OpenMW rebuilt it</a>: way A.</li>
+<li><a href="https://github.com/ValveSoftware/source-sdk-2013/blob/20709ee115380dea9bdab5da70243262d25ae1dd/src/game/server/props.cpp">Half-Life 2's engine</a>: by the kind of handle and lock, and a single door may have its own.</li>
+<li><a href="https://github.com/Interkarma/daggerfall-unity/blob/509126a07fef1810df23238afc29442627b01064/Assets/Scripts/Internal/DaggerfallActionDoor.cs">Daggerfall Unity</a>: one sound for a picked lock, house and dungeon doors open differently.</li></ul>
+<h2>Questions</h2>
+<ol><li>A, B or C?</li><li>Should a chest be heard when it closes too?</li></ol></html>
