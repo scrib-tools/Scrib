@@ -148,6 +148,8 @@ pub fn base_record_db() -> RecordDb {
 
 fn base_kinds() -> RecordDb {
     let mut db = RecordDb::new();
+    // The game's own kinds: a base file can name a file of the install as a sound (`records/sounds.ron`).
+    mw_records::register_kinds(&mut db).expect("TES3 kinds register once");
     register_tunable_kinds(&mut db).expect("tunables kinds register once");
     sf_calendar::register_kinds(&mut db).expect("calendar kind registers once");
     mw_ai::schedules::register_schedule_kinds(&mut db).expect("schedule kinds register once");
