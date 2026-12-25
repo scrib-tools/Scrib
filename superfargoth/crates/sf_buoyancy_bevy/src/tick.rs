@@ -20,6 +20,12 @@ pub(crate) struct Cx<'a> {
     pub focus: Option<WorldPos>,
 }
 
+impl Cx<'_> {
+    fn sample(&self, hull: bool, at: WorldPos) -> Option<WaterSample> {
+        if hull { self.water.sample_round_hull(self.ws, at) } else { self.water.sample(self.ws, at) }
+    }
+}
+
 /// A body in water, ranked by the budget.
 struct Candidate {
     floater: usize,
@@ -126,7 +132,7 @@ fn in_water(world: &PhysicsWorld, cx: &Cx<'_>, b: &mut FloatBody, stats: &mut Bu
     let centre = pose.pos.offset(pose.rotation * com);
     if !(b.wet || b.frozen) {
         stats.probes += 1;
-        let near = cx.water.sample(cx.ws, centre).is_some_and(|s| s.height - centre.to_f64().y >= -f64::from(radius));
+        let near = cx.sample(b.hull, centre).is_some_and(|s| s.height - centre.to_f64().y >= -f64::from(radius));
         if !near {
             return None;
         }
@@ -152,7 +158,13 @@ fn float(world: &mut PhysicsWorld, cx: &Cx<'_>, b: &mut FloatBody, dt: f32, g: f
     scratch.points.extend(b.pontoons.iter().map(|p| pose.pos.offset(pose.rotation * p.center)));
     scratch.samples.clear();
     scratch.samples.resize(b.pontoons.len(), None);
-    cx.water.sample_many(cx.ws, &scratch.points, &mut scratch.samples);
+    if b.hull {
+        for (at, sample) in scratch.points.iter().zip(&mut scratch.samples) {
+            *sample = cx.sample(true, *at);
+        }
+    } else {
+        cx.water.sample_many(cx.ws, &scratch.points, &mut scratch.samples);
+    }
     stats.samples += u32::try_from(b.pontoons.len()).unwrap_or(u32::MAX);
 
     // The velocity it moved at over the last step. Rapier integrates gravity in substeps, so a body

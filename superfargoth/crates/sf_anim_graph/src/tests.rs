@@ -1470,6 +1470,7 @@ fn variety_offsets_looping_phase_and_jitters_rate_except_root_motion_drive() {
 mod body;
 mod distance_match;
 mod expand;
+mod foot_steps;
 mod gates;
 mod hold;
 mod join;

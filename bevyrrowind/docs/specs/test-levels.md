@@ -290,6 +290,12 @@ Scene `level-gait-lab` (`levels/gait-lab.ron` + `.kit.ron`): 560 m of flat groun
 (`anim.gait.new_loops`: Morrowind's or the new loops) and the pace, walk, jog or sprint (`level/gait_lab.rs` edits the tick's command). For
 any later set of gait clips too. Proof: `level/gait_lab_tests.rs`.
 
+## Settle steps (2026-12-25; awaiting owner, ANIM-24)
+
+`levels/steps.ron` + `.kit.ron`, scene `level-steps` (cameras `row`, `feet`): four NPCs go a short way and stop, over and over, at 1.0, 1.7 and 1.4 m/s
+and at a run, one of them stopping turned off its way; the player is free on the same floor. The scene's flags set `anim.steps.on`; the panel has the
+switch and the sliders, no key. Reachability: `level/foot_steps_tests.rs`.
+
 ## Body lab (2026-12-08; ANIM-23, PASS)
 
 `levels/body-lab.ron` + `.kit.ron`, scene `level-body-lab`, owner check ANIM-23: how the player's body sits over its feet (superfargoth `locomotion.md` "Hips, lean
