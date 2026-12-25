@@ -90,7 +90,7 @@ fn params(t: &Tunables) -> BrushParams {
 /// An action body that stands in the world: no ghost, none a physics layer holds.
 type Standing = (Without<NoClip>, Without<PhysicsHeld>, Without<Mover>);
 
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)] // system parameters
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::type_complexity)] // system parameters
 fn meet(
     time: Res<bevy_time::Time>,
     tunables: Res<Tunables>,
