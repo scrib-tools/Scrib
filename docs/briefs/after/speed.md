@@ -36,7 +36,7 @@ buffers). So it is in what no such test has: the render side and the driver, peo
 Second slice, repaired: copies made of a material were kept for every material ever loaded, and a model that loads again brings new ids: the dark
 copies of snuffed lights (`mw_interaction_bevy` `DarkMaterials`), carried lights (`mw_actors_bevy` `SelfLitMaterials`), NIF particles (`mw_assets`
 `ParticleBuffers`; a new particle buffer rebinds all of them, a change of the fog walks them). Small, not the cause of BG-574. Proof: a test each
-(`..._that_are_gone_are_given_back`). The same fault, NOT repaired: `sf_sky_bevy/src/path.rs` `stripped` (ray tracing only, needs the `solari` build).
+(`..._that_are_gone_are_given_back`). The same fault in the ray tracer's emission-free copies (`sf_sky_bevy/src/path.rs` `stripped`, `solari` build only): repaired the same way.
 How: `heaptrack -o a <test exe> <test>` from the crate's folder, `kill -9` the test at two times, compare with `heaptrack_print -f late.gz -d early.gz
 -p0 -a0 -T0 -l1`; raise the test's `ROUNDS` for that. (`--massif` prints no places.)
 Read, bounded by content, left alone: `OutfitCache` (256 unused outfits; its `materials` are never dropped), `HeldModelCache`, `CookedMaterials`.
