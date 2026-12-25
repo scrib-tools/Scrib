@@ -15,7 +15,8 @@ Do the legs fit the way they go? The other one is the sample's figure in a colou
   an `Other` (which one, colour) and on a guest a `Gait` out of `Shown`; `bodies.rs` drives the clips from `ActionBody` or `Gait`. Figure and clips are in the repo (`models/person.glb`, CC0).
 
 ## What ran
-- On 25 December, before the last merges: `mw_rpg_bevy` whole (856), `sf_sample` whole with the feature (202). By name: `sf_ui_screens` whole, `sf_net_bevy` 7, `sf_sample` with the feature `net::`, `menu::`, `pause::`, `start::`; clippy `-D warnings` with the feature and `mw_rpg_bevy`; the census scripts.
+- On 25 December, evening: `sf_ui_screens` whole (499), `sf_sample` with the feature `net::`, `dev::`, `menu::`, `pause::`; clippy `-D warnings` of both with the feature; the census scripts.
+- Real runs of two processes were read from the logs only, before the menus and the names.
 - Not run: CI, two computers, Windows, a rough line (delay, loss) over a socket; nobody has seen the two windows drawn.
 
 ## Known gaps
