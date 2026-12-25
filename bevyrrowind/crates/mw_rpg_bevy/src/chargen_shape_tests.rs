@@ -414,7 +414,8 @@ fn chargen_the_shipped_person_wears_what_there_is_for_their_model() {
     let screen = open_screen(&mut app, true);
     let human = app.world().get::<ChargenHost>(screen).unwrap().human.clone();
     assert_eq!(human.model, sf_human_bevy::MADE_UP, "until a real one is there");
-    let (library, model) = (sf_human_bevy::HumanLibrary::default(), sf_human_bevy::sf_human::sample::made_up());
+    let (library, mut model) = (sf_human_bevy::HumanLibrary::default(), sf_human_bevy::sf_human::sample::made_up());
+    model.add_parts(&sf_human_bevy::sf_human::Parts::framework().expect("the framework's parts of a body"));
     assert!(!human.worn.is_empty());
     for name in &human.worn {
         assert!(library.wardrobe().garment(&model, name).is_some_and(|g| g.is_ok()), "{name}");
