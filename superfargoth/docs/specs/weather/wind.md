@@ -9,6 +9,10 @@ the GPU headless and compares; see "Wind as built" below):
 - **Local sources**: up to 32 `WindSource`s in a storage buffer (directional gust, radial burst for
   explosions and spells, vortex, a storm source radial from a world point). Each has a falloff and a
   lifetime. Gameplay adds and removes them.
+- **Shelter**: boxes (`WindShelter`: absolute center, yaw, half extents, factor, soft edge) in which only
+  `factor` of the weather's wind is left; it comes back by a smoothstep over `edge` meters *outside* the
+  box. Local sources blow on inside. Overlaps take the smallest factor. At most `MAX_SHELTERS` = 16 a
+  frame, the nearest to the origin. The scene's, so in `WindField`, never in the saved `WindState`.
 - **Altitude**: speed × a log profile above ground. Cloud wind uses its own altitude speed from the
   preset.
 - **Later (open question 2)**: a Tsushima-style low-resolution 3D wind texture around the camera with
@@ -64,16 +68,19 @@ shader header).
   (`Directional { direction }`, `Radial`, `Vortex { axis }`; center `WorldPos`, strength, inner/outer
   radius smoothstep falloff, attack/duration/release envelope; `add_source` returns `None` when full;
   expired sources drop in `advance`).
-- `WindFrame` = `state.frame(&settings, origin)`: `WindParams` (6 × vec4, 96 B uniform) + `WindSourceGpu`s
-  (3 × vec4, 48 B each, ≤ 1.5 KB storage), each with `to_array()` for the upload, and the CPU sampler
-  `sample(rel, above_ground)`, `global`, `gust`, `profile`. `state.velocity_at(&settings, WorldPos, h)` builds
+- `WindFrame` = `state.frame(&settings, origin)`: `WindParams` (7 × vec4, 112 B) + `WindSourceGpu`s
+  (3 × vec4, 48 B each, ≤ 1.5 KB storage); `.with_shelters(&nearest_shelters(..), origin)` adds the
+  `WindShelterGpu`s (3 × vec4 each, ≤ 768 B). Each has `to_array()` for the upload; the CPU sampler is
+  `sample(rel, above_ground)`, `shelter(rel)`, `global` (unsheltered), `gust`, `profile`.
+  `state.velocity_at(&settings, WorldPos, h)` builds
   a frame around the point's cell.
 - `sf_wind::WESL`: `src/shaders/sf_wind.wesl`, pure functions, no imports, no bindings: `wind_global(params,
   rel, above_ground)`, `wind_gust(params, rel_xz) -> WindGust { dir, curl, gust }`, `wind_profile`,
-  `wind_source_count`, `wind_source(source, rel)`. Consumers bind the two buffers and sum the sources.
+  `wind_source_count`, `wind_source(source, rel)`, `wind_shelter_count`, `wind_shelter(shelter, rel)`.
+  Consumers bind the buffers, scale the global wind by the least shelter and sum the sources.
 
-**Model.** `v = dir × speed × (1 + gustiness·(2·gust − 1)) × profile(h) + Σ sources`. `dir` is the axis
-turned by the capped curl (at most `asin(swirl)` off it, so never upwind); `gust` the smoothstepped
+**Model.** `v = dir × speed × (1 + gustiness·(2·gust − 1)) × profile(h) × min(shelters) + Σ sources`.
+`dir` is the axis turned by the capped curl (at most `asin(swirl)` off it, so never upwind); `gust` the smoothstepped
 two-octave potential. Profile: `ln(h/z0 + 1) / ln(h_ref/z0 + 1)`, 0 at the ground, capped. Sources:
 directional `dir·s·fall`, radial `r·s·fall / max(|r|, 0.5 m)`, vortex `(axis × r)·s·fall / max(|axis × r|,
 0.5 m)`; sources get no altitude profile and the never-upwind cap applies to the weather wind only.
@@ -129,11 +136,15 @@ material that binds it with `#[storage(n, read_only)]`) stay valid. WESL modules
   `settings`, and after `WindSystems::Advance` (`PostUpdate`) `frame()` / `prev_frame()` / `sample(rel, h)`
   (the CPU twin for cloth, particles, audio). `WindOrigin(WorldPos)`: written by the app before
   `PostUpdate`'s advance. `WindStats`: CPU ms of the advance + upload.
+- `WindShelterVolume { half_extents, factor, edge }` on an entity is a shelter whose box follows its
+  `GlobalTransform` (position, scale, yaw; a tilt is ignored). Collected after transform propagation, only
+  when one or the origin changed.
 - Each frame: `state.advance(dt)` (virtual time, so pausing stops the wind), `frame(origin)`, and the
   previous state framed at the **current** origin; pack and rewrite the buffer.
 - **One buffer, not uniform + storage** (the handoff's plan): `WindBuffer(Handle<ShaderBuffer>)` holds
-  `WindData { params, prev_params, sources: array<WindSource, 32>, prev_sources: array<WindSource, 32> }`,
-  3 264 B, fixed size (so "bind at least one element" never arises and the size never changes). One
+  `WindData { params, prev_params, sources: array<WindSource, 32>, prev_sources: array<WindSource, 32>,
+  shelters: array<WindShelter, 16>, prev_shelters: array<WindShelter, 16> }`, 4 832 B, fixed
+  size (so "bind at least one element" never arises and the size never changes). One
   binding slot per consumer, and materials get it through `AsBindGroup` with no custom bind group.
 - Without rendering (`Assets<Shader>`/`Assets<ShaderBuffer>` absent, a server) only the CPU field runs.
 
@@ -141,12 +152,13 @@ material that binds it with `#[storage(n, read_only)]`) stay valid. WESL modules
 bevy_shader turns `embedded://a/b.wesl` into module `a::b`, so consumers `import sf_wind::field::...`.
 `sf_wind_bevy::wind` (`src/wind.wesl`, `load_shader_library!`) declares
 `@group(constants::SF_WIND_GROUP) @binding(constants::SF_WIND_BINDING) var<storage, read> wind: WindData`
-and `wind_sample(rel, above_ground)` / `wind_sample_prev(...)` (global + loop over the live sources).
+and `wind_sample(rel, above_ground)` / `wind_sample_prev(...)` (global × least shelter
++ loop over the live sources).
 The slot comes from two UInt shader defs (`wind_shader_defs(group, binding)`), which bevy_shader exposes
 as `constants::*` (the pattern bevy_pbr uses for `MATERIAL_BIND_GROUP`).
 
-**Motion vectors (choice).** The buffer carries last frame's field (`prev_params`, `prev_sources`);
-prepass shaders call `wind_sample_prev` beside `wind_sample`. This is how Bevy handles every other
+**Motion vectors (choice).** The buffer carries last frame's field (`prev_params`, `prev_sources`,
+`prev_shelters`: the ones picked last frame, not picked anew); prepass shaders call `wind_sample_prev` beside `wind_sample`. This is how Bevy handles every other
 vertex animation (previous joint matrices for skinning, previous morph weights): a second copy of last
 frame's inputs, not "sample again at `t − dt`" (the field is integrated, so last frame can't be
 recomputed from a time). Last frame is re-framed at the current origin, so a consumer passes the same

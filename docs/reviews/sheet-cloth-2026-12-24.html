@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cloth in the wind: decision sheet (2026-12-24)</title>
+<style>
+  :root { color-scheme: light dark; --ink:#1d1b18; --muted:#6b645a; --line:#ddd6cb; --bg:#faf7f2; --card:#fff; --accent:#7a3e1d; --pick:#2f5d3a; --head:#f1ebe1; }
+  @media (prefers-color-scheme: dark) { :root { --ink:#ece6dc; --muted:#a89f92; --line:#443d34; --bg:#1a1815; --card:#24211d; --accent:#e0a37c; --pick:#8fc79c; --head:#2e2a24; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.55 Georgia, "Iowan Old Style", serif; overflow-wrap:break-word; }
+  main { max-width:880px; margin:0 auto; padding:40px 20px 64px; }
+  h1 { font-size:29px; line-height:1.2; margin:0 0 8px; }
+  h2 { font-size:21px; margin:38px 0 10px; color:var(--accent); border-bottom:1px solid var(--line); padding-bottom:6px; }
+  h3 { font-size:17px; margin:0 0 4px; }
+  p { margin:0 0 12px; } a { color:var(--accent); }
+  .lede, .note { color:var(--muted); } .note { font-size:14.5px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap:12px; }
+  .card, .sketch { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px 16px; }
+  .card p { margin:6px 0 0; font-size:15.5px; } .card.pick { border:2px solid var(--pick); }
+  .rec { color:var(--pick); }
+  li { margin:0 0 10px; }
+  .q { background:var(--card); border:1px solid var(--line); border-left:4px solid var(--accent); border-radius:6px; padding:12px 16px; margin:10px 0; }
+  .q p { margin:4px 0 0; }
+  .row { display:flex; flex-wrap:wrap; gap:8px 18px; align-items:center; margin-bottom:10px; }
+  button { font:inherit; font-size:15.5px; color:var(--ink); background:var(--head); border:1px solid var(--line); border-radius:6px; padding:8px 14px; min-height:44px; cursor:pointer; }
+  button[aria-pressed="true"] { background:var(--pick); color:var(--bg); border-color:var(--pick); }
+  canvas { display:block; width:100%; height:auto; border-radius:6px; touch-action:none; }
+</style>
+</head>
+<body>
+<main>
+<h1>Cloth in the wind</h1>
+<p class="lede">Flags stream out in a gust and hang in a lull. Tent walls breathe, sails fill, and a lamp glows through canvas. All of it follows the same wind as the grass and the rain, and it calms down behind a wall. <b>One choice is yours: does cloth only follow the wind, or does it also notice people?</b></p>
+<p class="rec"><b>We recommend B:</b> all cloth follows the wind; flags and hanging banners close to you also swing when somebody walks through or hits them.</p>
+
+<h2>Try it</h2>
+<div class="sketch">
+  <div class="row">
+    <button type="button" id="a" aria-pressed="false">A: wind only</button>
+    <button type="button" id="b" aria-pressed="true">B: also notices you</button>
+    <label>Wind <input type="range" id="w" min="0" max="1" step="0.01" value="0.45"></label>
+  </div>
+  <canvas id="c" width="800" height="300" role="img" aria-label="A hanging banner in the wind. Move the pointer through it: in B it swings away."></canvas>
+  <p class="note">A hanging banner. Move the pointer or a finger through it. In A your hand passes through; in B the cloth gets out of the way and swings back. A sketch of the feel, not of the look.</p>
+</div>
+
+<h2>The options</h2>
+<div class="grid">
+  <div class="card"><h3>A. The wind only</h3>
+    <p><b>Feels like:</b> a living place seen from the road. Everything moves, far and near, but you walk through a banner as if it were air.</p>
+    <p><b>Cost:</b> the smallest. The graphics card bends the cloth while drawing it, so many flags are fine.</p>
+    <p><b>Risk:</b> close up, a big flag can look like a repeating wave.</p></div>
+  <div class="card pick"><h3>B. The wind everywhere, touch near you</h3>
+    <p><b>Feels like:</b> A, plus the few flags and banners near you hang, fold and swing like real cloth and push aside when a body or a blade meets them.</p>
+    <p><b>Cost:</b> A, plus a real calculation for a small, capped number of cloths near you.</p>
+    <p><b>Risk:</b> the change from far to near must not show. That is the hard part, and it needs your eye.</p></div>
+  <div class="card"><h3>C. Real cloth for everything near</h3>
+    <p><b>Feels like:</b> B, and tents and sails also dent, sag and snap.</p>
+    <p><b>Cost:</b> the highest, and it grows with every tent in a camp.</p>
+    <p><b>Risk:</b> big tight cloth is the kind that trembles or slips through its poles. Much tuning for a small gain, because tents and sails are tied down and hardly move.</p></div>
+</div>
+<p style="margin-top:12px">B is built on top of A, so starting with A loses nothing.</p>
+
+<h2>How others do it</h2>
+<ul>
+  <li><b>War Thunder and Enlisted</b> run on an engine whose code is public. Its flags are bent <a href="https://github.com/GaijinEntertainment/DagorEngine/blob/main/prog/daNetGame/shaders/rendinst_flag.dshl">while they are drawn</a>: each flag reads the game's wind where it hangs, and moves more the further a point is from the pole. Stiffness, length and stretch are set per flag, and light can pass through. Nothing in that code reacts to people. This is option A. (<a href="https://github.com/GaijinEntertainment/DagorEngine/blob/main/_docs/source/dagor-home/dagor_engine.md">The games on this engine</a>.)</li>
+  <li><b>0 A.D.</b> also bends things <a href="https://github.com/0ad/0ad/blob/master/binaries/data/mods/public/shaders/glsl/model_common.vs">while drawing</a>, with one wind for the whole map. Higher and outer parts move more, and each object sways out of step with its neighbour. Option A.</li>
+  <li><b>Quake III Arena</b> (1999) has the oldest version: <a href="https://github.com/id-Software/Quake-III-Arena/blob/master/code/renderer/tr_shade_calc.c">a wave that runs across a surface</a> and knows no wind at all. This is the repeating look A must avoid.</li>
+  <li><b>Skyrim with a cloth mod</b> has the near half of B, for clothes and hair: a real calculation up to a set distance, pushed by the weather's wind. The mod <a href="https://github.com/alandtse/GPUSMPPhysicsNG/blob/main/README.md">shelters hair indoors and behind the body</a>, and eases the shelter in and out <a href="https://github.com/alandtse/GPUSMPPhysicsNG/blob/main/src/Features/SmpPhysics.cpp">instead of switching it</a>.</li>
+</ul>
+<p class="note">Missing here: Ghost of Tsushima, God of War, Assassin's Creed and Sea of Thieves. Their makers have spoken about wind and cloth, but those pages could not be opened from this machine, so nothing is claimed about them.</p>
+
+<h2>Where the calculation comes from</h2>
+<p>We already have a small cloth calculation, made for robes. Its core (threads that keep their length, a pinned edge, bodies that push) is sound. But it is tied to a walking body, and it feels the wind as one even push, so a flag would lean and never flutter. <b>We suggest a new one for things in the world</b>, using the same proven method, where the wind presses on every patch of cloth by its angle. Robes stay as they are.</p>
+
+<h2>Being built now, whatever you choose</h2>
+<ul>
+  <li>One wind for everything, now with shelter: calm behind walls and under roofs.</li>
+  <li>Cloth that lets light through, from the sun and from lamps behind it, and casts a moving shadow.</li>
+  <li>A small text file per kind of cloth: where it is held, how heavy and how stiff it is. One more flag is one more file.</li>
+  <li>A test place with a flag, a banner, a tent wall, a sail and a lamp behind cloth, with the wind on a slider.</li>
+</ul>
+
+<h2>Your questions</h2>
+<div class="q"><b>1. A, B or C?</b><p class="rec">We suggest B.</p></div>
+<div class="q"><b>2. In B, what may push cloth aside?</b><p class="rec">We suggest people, creatures and blows. Not arrows and thrown things at first.</p></div>
+<div class="q"><b>3. Should cloth tear or burn?</b><p class="rec">We suggest not now. It would be a feature of its own.</p></div>
+<div class="q"><b>4. As in life, or a little larger than life?</b><p class="rec">We suggest as in life, with one strength slider in the test place so you can judge it there.</p></div>
+</main>
+<script>
+(() => {
+  const cv = document.getElementById('c'), g = cv.getContext('2d'), w = document.getElementById('w');
+  const A = document.getElementById('a'), B = document.getElementById('b');
+  const R = 13, C = 9, S = 17, X0 = 330, Y0 = 34;
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let touch = true, m = null, t = 0;
+  const p = [];
+  for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) p.push({ x: X0 + c*S, y: Y0 + r*S, px: X0 + c*S, py: Y0 + r*S });
+  const set = v => { touch = v; A.setAttribute('aria-pressed', String(!v)); B.setAttribute('aria-pressed', String(v)); };
+  A.onclick = () => set(false); B.onclick = () => set(true);
+  cv.onpointermove = e => { const b = cv.getBoundingClientRect(); m = { x: (e.clientX-b.left)*800/b.width, y: (e.clientY-b.top)*300/b.height }; };
+  cv.onpointerleave = () => { m = null; };
+  function link(a, b, d, pinned) {
+    const dx = b.x-a.x, dy = b.y-a.y, l = Math.hypot(dx, dy) || 1, k = (l-d)/l;
+    if (pinned) { b.x -= dx*k; b.y -= dy*k; } else { a.x += dx*k/2; a.y += dy*k/2; b.x -= dx*k/2; b.y -= dy*k/2; }
+  }
+  function step() {
+    t += 1/60;
+    const wind = +w.value, gust = 0.6 + 0.4*Math.sin(t*0.9)*Math.sin(t*0.37+1);
+    p.forEach((q, i) => {
+      if (i < C) return;
+      const r = Math.floor(i/C), f = wind*gust*(0.32 + 0.3*Math.sin(t*5 - r*0.7 + (i%C)*0.35));
+      const vx = (q.x-q.px)*0.975, vy = (q.y-q.py)*0.975;
+      q.px = q.x; q.py = q.y; q.x += vx + f; q.y += vy + 0.32;
+    });
+    for (let k = 0; k < 10; k++) {
+      for (let r = 0; r < R; r++) for (let c = 0; c < C; c++) {
+        const i = r*C+c;
+        if (c+1 < C && r > 0) link(p[i], p[i+1], S, false);
+        if (r+1 < R) link(p[i], p[i+C], S, r === 0);
+      }
+      if (touch && m) p.forEach((q, i) => {
+        if (i < C) return;
+        const dx = q.x-m.x, dy = q.y-m.y, l = Math.hypot(dx, dy) || 1;
+        if (l < 30) { q.x = m.x + dx/l*30; q.y = m.y + dy/l*30; }
+      });
+    }
+  }
+  function draw() {
+    const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+    g.fillStyle = dark ? '#2e2a24' : '#e9e4d8'; g.fillRect(0, 0, 800, 300);
+    g.strokeStyle = dark ? '#a89f92' : '#5b4a38'; g.lineWidth = 8; g.beginPath(); g.moveTo(X0-24, Y0-4); g.lineTo(X0+(C-1)*S+24, Y0-4); g.stroke();
+    for (let r = 0; r < R-1; r++) for (let c = 0; c < C-1; c++) {
+      const a = p[r*C+c], b = p[r*C+c+1], d = p[(r+1)*C+c+1], e = p[(r+1)*C+c];
+      const lit = 38 + 14*Math.max(-1, Math.min(1, (a.x-e.x)/S*2));
+      g.fillStyle = g.strokeStyle = `hsl(14 55% ${lit}%)`; g.lineWidth = 1;
+      g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.lineTo(d.x, d.y); g.lineTo(e.x, e.y); g.closePath(); g.fill(); g.stroke();
+    }
+    if (m) { g.strokeStyle = dark ? '#ece6dc' : '#1d1b18'; g.lineWidth = 2; g.beginPath(); g.arc(m.x, m.y, 27, 0, 7); g.stroke(); }
+  }
+  const loop = () => { step(); draw(); requestAnimationFrame(loop); };
+  if (still) { draw(); w.oninput = cv.onpointerdown = () => { for (let i = 0; i < 60; i++) step(); draw(); }; } else loop();
+})();
+</script>
+</body>
+</html>

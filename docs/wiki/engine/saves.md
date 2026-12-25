@@ -65,7 +65,7 @@ screen and Continue.
   it), then `arrive` puts the saved action and mover state on it and hands back a restored physics-held move (a
   knockdown saved mid-fall gets up; BG-342). A fresh run takes the newest quicksave of any world that loads.
 - **At rest** neither the list's nor the death screen's systems run: `menu.rs` `menu_waits` (an unread `OpenSaveLoad`,
-  `SaveLoadEvent`, `VerifyDone` or `SaveDone`, the open screen, reads of a closed one), `death.rs` `death_waits` (dead, or dead a
+  `SaveLoadEvent`, `VerifyDone` or `SaveDone`, the open screen, reads of a closed one), `sf_death_bevy/src/screen.rs` `death_screen_waits` (dead, or dead a
   frame ago, the open screen, its answer). A new message or cause of theirs goes into these conditions too.
 - **Look**: `sf_ui_screens/src/saveload.rs` is a full screen (`kit.rs`): rows (place, in-game date, kind) at the left, the chosen save's
   `SaveEntryView::facts` and the buttons at the right. `SaveMeta::character_name` comes from `PlayerIdentity` (`menu.rs` `display`; empty in
@@ -85,8 +85,8 @@ Counters (with `SfDiagPlugin`): `save/snapshot_ms`, `save/encode_ms`, `save/writ
 `load/total_ms`. No `--off` part.
 
 ## Player death (D1, 2026-12-18)
-A dead player refuses every save (`SaveGate`, `sf_death_bevy`); `mw_saves_bevy::death` hosts the death screen (Load most
-recent save = `LoadRequest::latest(None)`). A door's arrival writes `Travel` (`autosave_on_arrival`), a finished rest `Rest`
+A dead player refuses every save (`SaveGate`, `sf_death_bevy`); `sf_death_bevy/src/screen.rs` opens and closes the death screen, `mw_saves_bevy::death`
+fills it (Load most recent save = `LoadRequest::latest(None)`). A door's arrival writes `Travel` (`autosave_on_arrival`), a finished rest `Rest`
 (`autosave_on_rest`, not when dead; a load drops a rest still pending). Spec `superfargoth/docs/specs/player-death.md`.
 
 ## Dead actors (2026-12-20)

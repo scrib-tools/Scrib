@@ -52,6 +52,7 @@ main/render/GPU ms beside the frame. Below that size the verdict is "inconclusiv
 [Water shore](engine/water-shore.md), [shore window](engine/water-shore-window.md): shore bed, ground window, sand look, rim targets, Swash foam, window state machine
 [Swimming and floating](engine/swimming-and-floating.md): swimming FL-5c, floating BY-6
 [Particles](engine/particles.md): effects from text files, how gameplay asks for one, the pool and its budget
+[Cloth](engine/cloth.md): kinds of cloth from text files, how one hangs, a level's cloths, wind and shelters
 [Textures](engine/textures.md): BCn KTX2 cook, de-light, normal-map companions, tangents, runtime layer
 [Physics](engine/physics.md): rapier world, collision from NIF, item bodies, carry, Rapier ragdolls, Delirium takeovers
 [Interaction](engine/interaction.md): smart-object defs and bake, point index, claims, focus and verbs, activation pipeline, seats, swing doors, rest hook

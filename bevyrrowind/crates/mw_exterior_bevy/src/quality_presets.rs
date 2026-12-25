@@ -237,7 +237,7 @@ fn every_tunable(db: &RecordDb) -> Result<Tunables, String> {
 /// (`mw_boot_bevy::mods::MyTunables`).
 pub fn baked_tunables() -> std::collections::BTreeSet<String> {
     let own = CATALOG.iter().flat_map(|(_, defs)| defs.iter().copied());
-    sf_tunables_bevy::sf_tunables::baked_names(mw_devtools_bevy::perf::tunables::catalog_defs().map(|(_, def)| def).chain(own))
+    sf_tunables_bevy::sf_tunables::baked_names(mw_devtools_bevy::perf::tunables::catalog().defs().map(|(_, def)| def).chain(own))
 }
 
 /// Every tunable of the game at the value a start with `db`'s records gives it: the game settings, what the mods set, then the

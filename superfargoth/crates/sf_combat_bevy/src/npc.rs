@@ -17,7 +17,7 @@
 //! it dodges out of the draw.
 //!
 //! Tables: [`TacticsBook`] by sheet id (content RON; [`load_tactics`] parses and logs the telegraph lint, C6d).
-//! Tunables: [`NpcTuning`], rebuilt by the host from the store (`combat.npc.*`, declared in `sf_combat`).
+//! Tunables: [`NpcTuning`], rebuilt from the store by `tuning.rs` (`combat.npc.*`, declared in `sf_combat`).
 
 use std::collections::HashMap;
 
@@ -174,7 +174,7 @@ impl TokenLedger {
     }
 }
 
-/// The NPC fight tunables (`combat.npc.*`, declared in `sf_combat`; the host rebuilds them from the store).
+/// The NPC fight tunables (`combat.npc.*`, declared in `sf_combat`; live by `tuning.rs`).
 #[derive(Resource, Clone, Copy, Debug, PartialEq)]
 pub struct NpcTuning {
     pub pick: PickTuning,
@@ -273,6 +273,7 @@ pub struct NpcFightPlugin;
 
 impl Plugin for NpcFightPlugin {
     fn build(&self, app: &mut App) {
+        crate::tuning::add(app);
         app.init_resource::<NpcTuning>()
             .init_resource::<TacticsBook>()
             .init_resource::<TokenLedger>()

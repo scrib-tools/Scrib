@@ -65,7 +65,7 @@ fn a_base_at_a_spot_stands_before_its_thing_while_its_moves_run() {
         assert_eq!(asks, ["enter loiter", "take mug", "use mug drink", "put back mug", "leave loiter"], "{id}");
         let (at, yaw, mug) = came.expect("it came to its spot");
         let off = (mug - at).with_y(0.0);
-        let turn = crate::lead_in::wrap(off.x.atan2(off.z) - yaw).abs().to_degrees();
+        let turn = sf_people_bevy::lead_in::wrap(off.x.atan2(off.z) - yaw).abs().to_degrees();
         println!("measurement: {id}: {:.2} m from the mug, {turn:.0} degrees off facing it", off.length());
         if id == "t.toast" {
             let (arrive, deg) = (sf_ai::ExecConfig::default().arrive_dist_m, app.world().resource::<InteractionSettings>().0.use_stand_turn_deg);
