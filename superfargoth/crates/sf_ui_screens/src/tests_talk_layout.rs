@@ -75,7 +75,7 @@ fn one_more_layout_is_a_file_and_switches_an_open_talk() {
     tunables.set_text(id, "harbour").unwrap();
     ui.frames(4);
     assert_eq!((parts(&ui), ui.focus()), (before, focus));
-    assert_eq!(ui.world().resource::<TalkLayouts>().person(), 0.5);
+    assert!((ui.world().resource::<TalkLayouts>().person() - 0.5).abs() < 1e-6);
     assert_eq!(boxes(&mut ui).len(), 2, "the old box is gone");
     let [name, words, answers, goodbye] = before.map(|e| rect(&ui, e));
     assert!(goodbye.max.y <= name.min.y && name.max.y <= answers.min.y && answers.max.y <= words.min.y, "{goodbye:?} {name:?} {answers:?} {words:?}");
