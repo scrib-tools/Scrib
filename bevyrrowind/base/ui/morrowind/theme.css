@@ -159,7 +159,7 @@
     right: 0px;
     bottom: 0px;
     width: 14rem;
-    height: 2.5rem;
+    min-height: 2.5rem;
     text-align: right;
     text-shadow: 1px 1px black;
 }
@@ -443,6 +443,8 @@
     color: var(--mw-negative);
 }
 
+.sf-row.selected,
+.sf-tab.selected,
 .sf-chargen-tab.selected,
 .sf-chargen-option.picked,
 .sf-chargen-choice.picked,
@@ -453,6 +455,12 @@
 .sf-journal-filter.selected,
 .sf-journal-row.selected {
     color: var(--mw-normal-pressed);
+}
+
+/* The focus looks the same wherever it stands, also on the chosen row. */
+.sf-row.selected:focus-visible,
+.sf-tab.selected:focus-visible {
+    color: var(--mw-normal-over);
 }
 
 .sf-journal-tab.disabled {
