@@ -307,6 +307,7 @@ sf_player_bevy = { path = "superfargoth/crates/sf_player_bevy", version = "0.1.0
 sf_playtest = { path = "superfargoth/crates/sf_playtest", version = "0.1.0" }
 sf_playtest_bevy = { path = "superfargoth/crates/sf_playtest_bevy", version = "0.1.0" }
 sf_ragdoll = { path = "superfargoth/crates/sf_ragdoll", version = "0.1.0", features = ["bake"] }
+sf_burning_things_bevy = { path = "superfargoth/crates/sf_burning_things_bevy", version = "0.1.0" }
 sf_reactions_bevy = { path = "superfargoth/crates/sf_reactions_bevy", version = "0.1.0" }
 sf_records = { path = "superfargoth/crates/sf_records", version = "0.1.0" }
 sf_render_order_bevy = { path = "superfargoth/crates/sf_render_order_bevy", version = "0.1.0" }
@@ -372,6 +373,7 @@ sf_wind_bevy = { path = "superfargoth/crates/sf_wind_bevy", version = "0.1.0" }
 sf_world = { path = "superfargoth/crates/sf_world", version = "0.1.0", features = ["bake"] }
 sf_world_bevy = { path = "superfargoth/crates/sf_world_bevy", version = "0.1.0" }
 sf_mount = { path = "superfargoth/crates/sf_mount", version = "0.1.0" }
+sf_mount_bevy = { path = "superfargoth/crates/sf_mount_bevy", version = "0.1.0" }
 sf_wildlife = { path = "superfargoth/crates/sf_wildlife", version = "0.1.0" }
 sf_wildlife_bevy = { path = "superfargoth/crates/sf_wildlife_bevy", version = "0.1.0" }
 sf_world_host_bevy = { path = "superfargoth/crates/sf_world_host_bevy", version = "0.1.0" }

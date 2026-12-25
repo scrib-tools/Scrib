@@ -123,11 +123,9 @@ music with crossfades. Volumes follow a bus mixer. Nothing here is gameplay.
   after it); one switch for lines and tracks; the crossfade.
   A line whose end a script waits for is a `PlayLine` (2026-12-23): no distance and no cap culls it, so out of earshot it plays silent
   for its length; a voice that never ends counts for its file's length and `audio.script.overtime_s`, or `audio.script.line_max_s`.
-- **Footsteps** (`sf_audio::FootstepMap`, `StrideTimer`): (animation event, surface tag) -> cue,
-  falling back to the event's any-surface entry; event names come from animation text keys /
-  notifies, surface tags from the host's ground query; both are content strings. `StrideTimer` is
-  the fallback trigger for rigs without step events: a step per stride of ground travel (the first
-  at half a stride), alternating feet; the host resets it when airborne or still.
+- **Footsteps** (`sf_audio::StepRows`, records `sf.audio.step`): by event, ground and footwear, [step-sounds.md](step-sounds.md).
+  `StrideTimer` is the fallback for rigs without step events: a step per stride of ground travel (the first at half a stride),
+  alternating feet; the host resets it when airborne or still.
 - **Impacts** (2026-10-22; `sf_audio::ImpactAudio`, `ImpactMap`): physics contact reports become
   hit one-shots and slide loops. Input per report (`ContactSample`): the normal impulse (N·s), the
   normal speed change it caused (m/s, the impact speed independent of mass), the slide speed at the
