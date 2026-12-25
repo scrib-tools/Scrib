@@ -8,7 +8,7 @@ use super::*;
 use crate::shadow_tunables::set_layer;
 use crate::wading::tests::{LEVEL, of, pool, run, walker};
 
-const BELOW: &str = r#", below: Some((reach_m: 20.0,
+const BELOW: &str = r#", below: Some((reach_m: 90.0,
     breath: Some((effect: "puff", every_s: 4.0, empty_every_s: 0.5, puffs: 1, gap_s: 0.1)),
     trail: Some((every_m: 0.3, steps: [(from_mps: 0.5, effect: "trail")], max_size: 9.0))))"#;
 
