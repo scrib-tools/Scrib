@@ -35,7 +35,13 @@ for four hours" (a parked patch, `WeatherState::park`), and a called strike take
 
 **Next:**
 1. The laptop starts `level-weather-lab` once and reads the log (visual-checks WE-27).
-2. A way for a quest to park a patch: no script function or console command calls `WeatherState::park` yet.
+2. **A quest parks a patch** (code read on the 25th, nothing built). Not through Luau: parked by the owner. Plan:
+   - `sf_weather_bevy`: a message `WeatherRequest` (`Park { kind, at: Option<[f64; 2]>, radius_m, hours, grow_hours }`, `LetGo { kind }`), applied by the plugin to
+     `WorldWeather` at the game clock; no place = over the camera; an unknown kind is a warning. The lab's button (`level/weather_lab.rs` `park`) sends it too.
+   - a console command `weather.park` / `weather.let_go` that sends it (pattern: `surface.rs` `register_console`).
+   - `sf_rpg/src/rules/rule.rs` `DialogueEffect::Weather { .. }`: a line of a rule file does it. `DialogueEffect` is `Eq`: whole numbers (meters, minutes). The game
+     applies it in `mw_rpg_bevy/src/dialogue/checks.rs` `apply_dialogue_effects`: it is no result script's op, so keep it for a system that writes the message.
+     The sample refuses effects it does not know (`sf_sample/src/talk.rs`), nothing to do there. Test under a made-up name.
 3. `live_weather` (status, `mw_environment_bevy/src/weather.rs`) reports the region's own draw, not a patch over the camera; its caller sits in `live_ab.rs`,
    which `after-dev-panel` moves: after that. `mw_weather::script::current_weather` the same; nothing in the game calls it yet.
 4. From 16:00 on the 25th: merge `main` with the interface pass in it. Conflict known so far: `bevyrrowind/docs/visual-checks.md` (against `claude/ui`).
