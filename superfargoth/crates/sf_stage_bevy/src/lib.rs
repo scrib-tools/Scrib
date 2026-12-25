@@ -129,4 +129,59 @@ mod tests {
         assert_eq!(app.world_mut().query_filtered::<(), Or<(With<StageCamera>, With<StageLamp>)>>().iter(app.world()).count(), 0);
         assert!(app.world().entities().count_spawned() <= before + 1, "nothing left behind");
     }
+
+    /// A shaped person instead of a character: the view gets its picture, and another shape is a change like an equip.
+    #[test]
+    fn a_human_on_stage_gets_its_picture_and_keeps_it_until_the_next_shape_is_whole() {
+        use sf_character_bevy::SfCharacterPlugin;
+        use sf_human_bevy::sf_human::HumanShape;
+        use sf_human_bevy::{Human, HumanBody, HumanPlugin, HumanSettings};
+
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default(), TransformPlugin))
+            .init_asset::<Image>()
+            .init_asset::<Mesh>()
+            .init_asset::<StandardMaterial>()
+            .init_asset::<bevy::mesh::skinning::SkinnedMeshInverseBindposes>()
+            .init_asset::<StageMaterial>()
+            .init_resource::<DrawProbe>()
+            .add_plugins((SfCharacterPlugin, HumanPlugin));
+        add_systems(&mut app);
+        // The switch's own default comes with the first frame.
+        app.update();
+        app.insert_resource(HumanSettings { enabled: true });
+        let shaped = |app: &mut App, who: Entity, shape: &HumanShape| {
+            for _ in 0..1000 {
+                app.update();
+                if app.world().get::<HumanBody>(who).unwrap().shape() == Some(shape) {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            panic!("no figure of {shape:?}");
+        };
+        let who = app.world_mut().spawn(Human::default()).id();
+        let shot = StageShot { eye: Vec3::new(0.0, 1.0, 3.0), shown: Vec3::Y, aim: Vec3::Y, fov_deg: 40.0 };
+        let lights = LightSet::from_tunables(&sf_tunables::Tunables::default());
+        let view = StageView { subject: who, shot, blend_s: 0.4, lights, glow: LinearRgba::WHITE, glow_scale: Vec2::ONE, frame: Vec2::ONE };
+        let node = app.world_mut().spawn((view, ComputedNode { size: Vec2::new(640.0, 720.0), ..ComputedNode::DEFAULT })).id();
+        let picture = |app: &App| app.world().get::<StagePicture>(node).unwrap().image().cloned();
+        let answered = |app: &mut App| {
+            app.world().resource::<DrawProbe>().answer(true);
+            (0..6).for_each(|_| app.update());
+            picture(app)
+        };
+        shaped(&mut app, who, &HumanShape::default());
+        (0..4).for_each(|_| app.update());
+        assert_eq!(picture(&app), None, "not drawable yet");
+        let first = answered(&mut app);
+        assert!(first.is_some(), "ready");
+        let tall = HumanShape(vec![("legs".to_owned(), 1.0)]);
+        app.world_mut().get_mut::<Human>(who).unwrap().shape = tall.clone();
+        shaped(&mut app, who, &tall);
+        assert!(app.world().get::<StagePicture>(node).unwrap().changing(), "asked for in the frame the new figure is there");
+        assert_eq!(picture(&app), first, "the one before stays on the node");
+        let second = answered(&mut app);
+        assert!(second.is_some() && second != first);
+    }
 }
