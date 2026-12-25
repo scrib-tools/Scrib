@@ -1,7 +1,9 @@
 //! The arrow drawn in the air becomes the one that lies there: the bow of [`crate::shot_tests`] in the streamed place of
 //! [`super`], a wall across it. One `update` is one frame and one fixed tick. What it looks like nobody has judged here.
 
+use bevy_transform::components::Transform;
 use sf_physics_bevy::ItemPivot;
+use sf_shots_bevy::look::HeldLooks;
 use sf_tunables_bevy::{SetBy, SetTunable};
 use sf_world_bevy::big_space::prelude::CellCoord;
 use sf_world_bevy::from_grid;
@@ -9,7 +11,7 @@ use sf_world_bevy::from_grid;
 use super::*;
 use crate::cast::bolt_look_tests::drawable;
 use crate::shot_look::ArrowLook;
-use crate::shot_tests::{Rig, Yard};
+use crate::shot_tests::{Rig, Yard, sounds};
 
 const WALL_M: f32 = 20.0;
 
@@ -38,6 +40,7 @@ impl Range {
         let mut open = Arc::default();
         let mut rig = Rig::with(true, "blunt_twig", |app, _| {
             drawable(app, &[], &ws());
+            sounds::add(app);
             if streamed {
                 app.add_plugins(MeshPlugin);
                 open = stream(app, body);
@@ -60,6 +63,7 @@ impl Range {
                 world.query::<&Drawn>().iter(world).any(|d| d.0 == POST)
             });
         }
+        sounds::save(&mut range.rig.app, &[sounds::BY_TYPE]);
         range.open.store(false, Ordering::Relaxed);
         range.rig.draw(90);
         assert_eq!((range.rig.flying(), range.frame().looks.len()), (1, 1));
@@ -67,7 +71,7 @@ impl Range {
     }
 
     fn set(&mut self, name: &str, value: &str) {
-        self.rig.app.world_mut().write_message(SetTunable::new(format!("mw.combat.ranged.{name}"), value, SetBy::Console));
+        self.rig.app.world_mut().write_message(SetTunable::new(format!("combat.ranged.{name}"), value, SetBy::Console));
     }
 
     fn until(&mut self, what: &str, done: impl Fn(&mut Self) -> bool) {
@@ -124,15 +128,22 @@ fn there_is_always_an_arrow_or_the_item() {
             assert!(moved < 1e-3, "{now:?} after {stopped:?}");
         }
         range.open.store(true, Ordering::Relaxed);
-        let (mut last, mut both) = (None, 0);
-        for frame in 0..200 {
-            range.rig.ticks(1);
-            let now = range.frame();
+        // The model can be measured before the tick that asked is over: then the item came in the frame the flight ended in.
+        let (mut last, mut both, mut after) = (None, 0, 0);
+        let mut now = stopped;
+        for frame in 0..5_000 {
             assert!(now.looks.len() + now.items > 0, "a gap in frame {frame}");
             assert!(now.looks.len() <= 1 && now.items <= 1);
             both += usize::from(now.looks.len() + now.items == 2);
             last = now.looks.first().copied().or(last);
+            // As long again as an item could be late.
+            after += usize::from(now.looks.is_empty());
+            if after > 150 {
+                break;
+            }
             std::thread::sleep(Duration::from_millis(1));
+            range.rig.ticks(1);
+            now = range.frame();
         }
         assert_eq!((range.frame().looks.len(), range.frame().items, both), (0, 1, 1), "one frame of both");
         let [(_, lies)] = range.lying()[..] else { panic!("one of it") };
@@ -209,4 +220,13 @@ fn at_zero_the_look_goes_at_once() {
     let mut range = Range::shot(true, true, &[("stick.handoff_s", "0")]);
     range.end();
     assert_eq!((range.frame().looks.len(), range.waiting(), range.held()), (0, 1, 0));
+}
+
+/// The loop is the flight's, not the look's: it ends with the one while the other stays for the item.
+#[test]
+fn a_held_look_is_silent() {
+    let mut range = Range::shot(true, true, &[]);
+    assert_eq!(sounds::loops(&mut range.rig.app), 1);
+    range.end();
+    assert_eq!((range.frame().looks.len(), range.held(), sounds::loops(&mut range.rig.app)), (1, 1, 0));
 }

@@ -144,6 +144,7 @@ fn large_hit(s: &mut Scene, push: f32) {
         buildup: Dealt::default(),
         push,
         note: None,
+        token: None,
         raw: 0.0,
         absorbed: 0.0,
     };

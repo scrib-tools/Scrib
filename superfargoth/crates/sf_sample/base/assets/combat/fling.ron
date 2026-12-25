@@ -1,0 +1,23 @@
+// Throwing (fields: as in stick.ron). A move with `draw` aims for as long as the attack is held, in its last slot, and lets go into the
+// move `loose`: at full strength after `full` seconds, `floor` of it is the weakest. A hit of `source: Shot` lets the thing fly when its
+// `window` opens: the item the creature `throws` (records/creatures.ron), which does `mv` times its `attack` where it lands.
+(
+    id: "fling",
+    rig: "none",
+    // It strikes nobody by itself, but every sheet has one.
+    weapon: (socket: "hand", segment: ((0.0, 0.0, 0.0), (0.0, 0.0, 0.1)), radius: 0.06),
+    moves: {
+        "draw": (
+            category: Attack, classes: [Light], from: [Any], rank: 10,
+            slots: ["fling.draw", "fling.hold"], draw: (min: 0.3, full: 0.6, floor: 0.5, loose: "loose"),
+            move_scale: 0.4,
+        ),
+        "loose": (
+            category: Attack, classes: [],
+            slots: ["fling.loose"], move_scale: 0.4,
+            windows: [Cancel([Light, Move], 0.7, End)],
+            hits: [(source: Shot, window: (0.1, End), mv: 1.0, kind: "shot", tier: Small)],
+        ),
+    },
+    reactions: { (Small, Front): (slot: "fling.hit"), (Death, Front): (slot: "fling.death") },
+)

@@ -49,11 +49,15 @@ use crate::inventory::ItemRecords;
 use crate::item_use::UseItemRequest;
 use crate::shot::ShotsInFlight;
 
+#[path = "shot_body_tests.rs"]
+mod bodies;
 #[path = "archer_people_tests.rs"]
 mod people;
 #[allow(clippy::default_trait_access, clippy::needless_for_each)] // test fixtures
 #[path = "prop_attack_tests.rs"]
 mod props;
+#[path = "shot_sound_tests.rs"]
+pub(crate) mod sounds;
 #[path = "throw_tests.rs"]
 mod throw;
 
@@ -75,6 +79,7 @@ impl GroundProbe for Yard {
 
 fn records() -> Arc<RecordDb> {
     let mut db = Arc::try_unwrap(crate::effects::test_records::spell_db(&[("rat", 20)])).unwrap_or_else(|_| panic!("one owner"));
+    sf_audio_bevy::sf_audio::register_kinds(&mut db).unwrap();
     let src = db.add_source("arrows", &[]);
     for (id, weapon_type, chop_min, chop_max) in [
         ("bent_stick", WeaponType::MarksmanBow, 2, 10),
@@ -187,7 +192,7 @@ impl Rig {
         crate::item_use::add(&mut app);
         app.finish();
         app.cleanup();
-        app.world_mut().write_message(SetTunable::new("mw.combat.ranged.enabled", on.to_string(), SetBy::Console));
+        app.world_mut().write_message(SetTunable::new("combat.ranged.enabled", on.to_string(), SetBy::Console));
         let stand = |z: f32| ActionBody::new(Locomotion::new(WorldPos::ORIGIN.offset(Vec3::Z * z), 0.0), MoverParams::default(), WorldPos::ORIGIN);
         let who = |id: CharacterId| ActionCharacter::new(id, ActionState::new(RuleKey::of("loco")), CharacterParams::default());
         let body = app.world_mut().spawn((PlayerBody, who(PLAYER_CHARACTER), stand(0.0), PlayerInput::new(InputPlayer::new(0).unwrap()))).id();
@@ -509,7 +514,7 @@ fn the_switch_off_is_the_old_bow_and_a_draw_under_way_is_finished() {
     let bow = moveset(&rig);
     rig.app.world_mut().get_mut::<PlayerInput>(rig.body).unwrap().sampler.press(ActionClass::Light);
     rig.ticks(60);
-    rig.app.world_mut().write_message(SetTunable::new("mw.combat.ranged.enabled", "false".to_owned(), SetBy::Console));
+    rig.app.world_mut().write_message(SetTunable::new("combat.ranged.enabled", "false".to_owned(), SetBy::Console));
     rig.draw(30);
     rig.ticks(100);
     assert_eq!((rig.flying(), rig.left()), (0, 2));
@@ -662,7 +667,7 @@ fn nothing_hit_is_the_far_point_the_lock_wins_and_a_sword_never_aims() {
 fn the_gravity_multiple_scales_what_the_next_arrow_drops() {
     for (value, want) in [("1", 0.35), ("0", 0.0), ("2", 0.7)] {
         let mut rig = Rig::new(true, "blunt_twig");
-        rig.app.world_mut().write_message(SetTunable::new("mw.combat.ranged.gravity_mult", value.to_owned(), SetBy::Console));
+        rig.app.world_mut().write_message(SetTunable::new("combat.ranged.gravity_mult", value.to_owned(), SetBy::Console));
         rig.draw(90);
         let scale = rig.app.world().resource::<Projectiles>().0.iter().next().expect("it flies").1.spec.gravity_scale;
         assert!((scale - want).abs() < 1e-5, "{value}: {scale}");
@@ -774,7 +779,7 @@ fn the_camera_is_its_old_self_however_the_aim_ends() {
             "let go" => rig.guard(false),
             "sheathe" => *rig.app.world_mut().get_mut::<Stance>(rig.body).unwrap() = Stance::Sheathed,
             "death" => rig.app.world_mut().get_mut::<Combatant>(rig.body).unwrap().fighter.vitals.health.cur = 0.0,
-            "switch" => _ = rig.app.world_mut().write_message(SetTunable::new("mw.combat.ranged.enabled", "false", SetBy::Console)),
+            "switch" => _ = rig.app.world_mut().write_message(SetTunable::new("combat.ranged.enabled", "false", SetBy::Console)),
             _ => {
                 let mut q = rig.app.world_mut().query::<&mut PlayerCamera>();
                 q.single_mut(rig.app.world_mut()).unwrap().set_view(ViewChoice::FirstPerson);

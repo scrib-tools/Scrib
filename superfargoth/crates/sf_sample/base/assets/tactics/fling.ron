@@ -1,0 +1,8 @@
+// How one that throws fights (fields: as in brute.ron). `band`: it throws from this far to this far (meters); `Ranged`: only so many
+// throw at the same one at once (`combat.npc.tokens.ranged`).
+(
+    sheet: "fling",
+    skill: 0.3,
+    geometry: (sweep_m: 0.0, arc_deg: 20.0),
+    rows: [(move: "draw", token: Some(Ranged), band: Some((3.0, 14.0)), cooldown_s: 1.5)],
+)

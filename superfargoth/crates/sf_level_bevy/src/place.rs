@@ -24,8 +24,8 @@ use sf_coords::{WorldPos, WorldTransform};
 use sf_interaction_bevy::{DoorBodies, DoorBody, DoorPivot, InteractionData, Mover, Movers, Resolved};
 use sf_level::{Land, LandDraw, Level, Material, MeshData, Object, Shape};
 use sf_physics::{BodyDesc, BodyId, BodyKind, Layer, MeshShape, ShapeRef};
-use sf_physics_bevy::{Physics, PhysicsBody};
-use sf_world::WorldspaceId;
+use sf_physics_bevy::{Physics, PhysicsBody, PhysicsStreaming};
+use sf_world::{PlacementId, WorldspaceId};
 use sf_world_bevy::{WorldspaceRegistry, to_grid};
 
 use crate::points::{Point, points};
@@ -93,6 +93,13 @@ pub struct LevelHost<'w, 's> {
     interaction: Option<ResMut<'w, InteractionData>>,
     doors: Option<ResMut<'w, DoorBodies>>,
     movers: Option<ResMut<'w, Movers>>,
+    streamed: Option<ResMut<'w, PhysicsStreaming>>,
+}
+
+/// Which placement the loose object `index` of the level in `ws` is, when no hook says so: what sticks in it rides that.
+#[must_use]
+pub fn prop_id(ws: &WorldspaceId, index: usize) -> PlacementId {
+    PlacementId::from_key("level", format!("{ws}/prop/{index}").as_bytes())
 }
 
 /// What drawing takes: the assets, the grid and one material for each colour.
@@ -159,6 +166,9 @@ impl LevelHost<'_, '_> {
                 let pose = WorldTransform { pos: center, rotation: object.rotation(), scale: Vec3::ONE };
                 let desc = BodyDesc::new(BodyKind::Dynamic { asleep: false }, pose, ShapeRef::Box(*size * 0.5), Layer::PROP);
                 let id = physics.insert(ws, &BodyDesc { mass: Some(mass), ..desc }.with_surface(surface_of(object, names)));
+                if let Some(streamed) = self.streamed.as_deref_mut() {
+                    streamed.insert_placed(ws, point.as_ref().map_or_else(|| prop_id(ws, index), |p| p.placement), id);
+                }
                 let (cell, mut transform) = to_grid(center);
                 transform.rotation = object.rotation();
                 let mut spawned = self.commands.spawn((
@@ -192,6 +202,9 @@ impl LevelHost<'_, '_> {
                     let id = physics.insert(ws, &BodyDesc::new(kind, pose, ShapeRef::Mesh(shape), Layer::STATIC));
                     if let Some(leaf) = &mut leaf {
                         *leaf = DoorBody::owned(ws.clone(), pose, id);
+                    }
+                    if let (Some(point), Some(streamed)) = (&point, self.streamed.as_deref_mut()) {
+                        streamed.insert_placed(ws, point.placement, id);
                     }
                     body = Some(id);
                     fixed.push((ws.clone(), id));
