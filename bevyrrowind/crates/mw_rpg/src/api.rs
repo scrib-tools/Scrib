@@ -18,7 +18,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use mw_script::{AiCall, AskCall, AskFn, CrimeFn, MoveCall, PlaceRead, StatCall, WorldRead};
+use mw_script::{AiCall, AskCall, AskFn, CrimeFn, MoveCall, PlaceCall, PlaceRead, StatCall, WorldRead};
 use mw_script::ast::{Axis, Ident, Target as AstTarget, VarRef, VarType};
 use mw_script::interp::store;
 use mw_ui::message::{MessageArg, message_box_from_args};
@@ -170,6 +170,9 @@ pub enum GameOp {
     /// A script turned or slid `placement` to `pose` ([`MoveCall`]). Absolute, and only when that changes something: of
     /// several in a tick the last one holds.
     MoveObject { placement: u128, pose: ScriptPose },
+    /// `Position` (`cell`: `None`) or `PositionCell`: `target` is put at `at` (Morrowind units), turned by `turn` as written
+    /// ([`PlaceCall`]). Never an inventory item; whether there is such a cell is the host's to check.
+    Place { target: Target, cell: Option<String>, at: [f64; 3], turn: f64 },
 }
 
 /// A crime script call ([`GameOp::Crime`]); `mw_rpg`'s own enum, so it needs no crime crate.
@@ -738,6 +741,14 @@ impl<'a> GameRun<'a> {
             self.ops.push(GameOp::MoveObject { placement, pose });
         }
         Some(())
+    }
+
+    /// `Position` or `PositionCell`: appends its [`GameOp::Place`]; nothing for an inventory item. Reads of the same run
+    /// still see the old place.
+    pub fn place(&mut self, target: &Target, to: PlaceCall) {
+        if !matches!(target, Target::Stack { .. }) {
+            self.ops.push(GameOp::Place { target: target.clone(), cell: to.cell, at: to.at, turn: to.turn });
+        }
     }
 
     /// Where `target` is or was placed, as this run sees it; `None`: not known.
