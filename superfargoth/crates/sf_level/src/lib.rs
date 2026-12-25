@@ -798,9 +798,6 @@ impl Level {
         if self.interior.as_ref().is_some_and(|i| !i.ambient.is_finite()) {
             out.push("interior: ambient not finite".to_owned());
         }
-        if self.water.is_some_and(|w| !w.level.is_finite()) {
-            out.push("water: level not finite".to_owned());
-        }
         if let Some(sea) = self.sea {
             if self.water.is_some() {
                 out.push("sea: a level has a sea or a still water, not both".to_owned());
@@ -833,8 +830,11 @@ impl Level {
         self.cloth_problems(out);
     }
 
-    /// What is wrong with the volumes and the dry rooms.
+    /// What is wrong with the still water, the volumes and the dry rooms.
     fn volume_problems(&self, out: &mut Vec<String>) {
+        if self.water.is_some_and(|w| !w.level.is_finite()) {
+            out.push("water: level not finite".to_owned());
+        }
         let mut names = HashSet::new();
         for v in self.volumes.iter().chain(&self.dry) {
             if !names.insert(v.name.to_ascii_lowercase()) {
