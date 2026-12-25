@@ -1,6 +1,6 @@
 # Shaping a person in character creation
 
-Status 2026-12-25: the owner answered the page (way C); design below, being built, off in the game. The human itself is
+Status 2026-12-25: the owner answered the page (way C); design below. Built: the data and the rules ("Built so far"). Not built: the screen's rows, the host, the figure, so nothing is to be seen in the game. The human itself is
 `parametric-human.md` (row `human-core`), its named sliders and presets the row `human-measures`. The screen it goes into: [`character-creation.md`](character-creation.md).
 
 ## Owner
@@ -66,8 +66,15 @@ a second person moves. Sliders and people are the records `sf.human.slider` and 
 **Limits.** Without the converted model the figure is the made-up one of square tubes; its sliders are stand-ins. The page's limit "together no farther than people are" needs the fitted sliders of the real model
 (`Sliders::limit`); until they are there each slider only keeps to its range. The world's own body is not a `Human` yet: only the creation screen shows the shape. Peoples the model cannot show (elves, orcs, beasts): `human-peoples`.
 
+## Built so far (of point 1)
+
+- `sf_rpg::chargen`: `StepKind::Shape`, `ChargenStep::shape` (`ShapeStep`: `front`, `pages`, `mixes`, `first_mix` in percent, 40 when absent). It never counts as missing.
+- `sf_human::measures::Shaping` and `Start` (`Own`, `Now(shape)`, `Preset(id)`): `choose`, `liken`, `mix`, `slide`, `value`, `shape`. Only the game's own look gives an empty shape.
+- `sf_human::sample`: stand-in mixes `height`, `weight`, `build`, `age`, `jaw_width`, `cheeks_width`, `mouth_width` on the made-up model.
+- The game's `open` (`mw_rpg_bevy/src/chargen_screen.rs`) takes every shape step out until the screen has rows; the shipped flow has none yet.
+
 ## Next
 
-1. The step, the screen, the host, the figure (this design).
+1. The rest of this design: `ChargenBody::Rows` on the screen, the host, the figure, the step in `chargen.ron` with its words.
 2. `change_look` and a way to it in a test level.
 3. The body in the world: `human-core` with `human-rig`.

@@ -14,3 +14,4 @@ on in the scene `level-human`. Nobody has seen it. The real model is not convert
 Known limits: no animation on the figure yet; every person is built alone, no levels of detail.
 
 Spec: `superfargoth/docs/specs/parametric-human.md`.
+- **Shaping a person** (character creation): `superfargoth/crates/sf_human/src/measures/shaping.rs` `Shaping`: whom to start from, a second one mixed in, moved sliders; `shape()` is the person. No screen uses it yet (`superfargoth/docs/specs/human-creator.md`).

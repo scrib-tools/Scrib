@@ -392,6 +392,8 @@ fn open(world: &mut World) {
     if world.resource::<ScreenStackRes>().0.is_open(CHARGEN) {
         return;
     }
+    // The screen has no rows for it yet (superfargoth/docs/specs/human-creator.md, "Next"): asked, it would be an empty page.
+    flow.steps.retain(|s| s.kind != StepKind::Shape);
     let identity = world.get_resource::<PlayerIdentity>().filter(|_| !ask.new_game).cloned();
     let mut show_as = ask.show.unwrap_or(flow.show);
     if show_as == ChargenShow::Windows && crate::chargen_windows::unshowable(&flow) {
@@ -557,7 +559,8 @@ fn model(world: &mut World, stats: &MwStats, host: &ChargenHost) -> ChargenScree
                     suggest: suggests(s).then(|| tr(l, "chargen-suggest")),
                 },
                 StepKind::PickOne => ChargenBody::Options { options: host.options[i].iter().map(|o| o.1.clone()).collect(), picked: host.picked(i) },
-                StepKind::Review => ChargenBody::Review {
+                // `open` takes a shape step out.
+                StepKind::Review | StepKind::Shape => ChargenBody::Review {
                     rows: steps()
                         .filter(|(_, s)| s.kind != StepKind::Review)
                         .map(|(tab, s)| ChargenAnswer { label: tr(l, &s.title), value: answer(tab), tab })
