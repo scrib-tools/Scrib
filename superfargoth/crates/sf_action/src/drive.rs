@@ -16,6 +16,7 @@ use sf_controller::{LocomotionIntent, Side};
 
 // spec: superfargoth/docs/specs/parkour.md
 /// The live switch of all of it: rules with a [`Drive`] and the built-up speed.
+// spec: superfargoth/docs/specs/parkour.md
 pub const FREERUN: Def<bool> = def!(bool "move.freerun.enabled" = false)
     .help("Sprinting builds up speed; crouch at a sprint slides, a sprinting jump goes far, crouch before a landing rolls, a jump along a wall runs on it")
     .source(Source::Guess)

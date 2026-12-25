@@ -285,6 +285,7 @@ IN-NIGHT | awaiting owner | [interaction](visual-checks/interaction.md) | Someth
 IN-REST-2 | awaiting owner | [interaction](visual-checks/interaction.md) | The player's cell: Wait only inside a no-sleep interior (Balmora, Guild of Mages), Rest again outside (BG-331)
 IN-VILLAGE | awaiting owner | [interaction](visual-checks/interaction.md) | The village `level-village`: 18 people live their day by themselves (Alt+5 day speed, Alt+6 morning, Alt+7 evening, Alt+8 night, Alt+9 who does what)
 PH-STUMBLE | awaiting owner | [physics](visual-checks/physics.md) | Stumble lab `level-stumble-lab`: people pushed harder from left to right stand, step, stumble, fall
+PH-DOWN | awaiting owner | [physics](visual-checks/physics.md) | Knockdown lab `level-knockdown-lab`: people get up from the side they lie on and stay down longer after a harder blow
 IN-TOUCH | awaiting owner | [interaction](visual-checks/interaction.md) | Touch lab `level-touch-lab`: a bell, a supply crate, a basin, a cookpot, a shrine, a button for the bell, a lever for a gate and a stuck lever, each used through its prompt, each doing what its record says (IN49b, IN34)
 IN-GESTURE | awaiting owner | [interaction](visual-checks/interaction.md) | Touch lab `level-touch-lab`: the hand or a clip at each use, both views, weapon away and drawn (IN49)
 IN-SCREEN | awaiting owner | [interaction](visual-checks/interaction.md) | Touch lab `level-touch-lab`: a mat that opens the rest screen, a brewing table that opens brewing or says why not (IN49)
@@ -363,7 +364,9 @@ ENV-CLOUDS-1 | awaiting owner | [rendering](visual-checks/rendering.md) | Clouds
 GLARE-1 | awaiting owner | [rendering](visual-checks/rendering.md) | The low sun bleeds over a bare tree, a roof and pillars, not over a wall that hides it; strength and reach (scene level-sun-glare, 2026-12-25)
 WILD-1 | awaiting owner | [rendering](visual-checks/rendering.md) | Wild animals round a pond as plain blocks: they wander, drink, flee from the player and the hunter (scene level-wildlife, 2026-12-25)
 HUM-1 | awaiting owner | [characters](visual-checks/characters.md) | The adjustable human: three figures of square tubes, sliders for legs, weight, jaw and mouth (scene level-human, 2026-12-25)
+HUM-2 | awaiting owner | [characters](visual-checks/characters.md) | Clothes, a cuirass and hair on the adjustable human follow its body; on and off on the panel (scene level-human, 2026-12-25)
 HAZE-1 | awaiting owner | [rendering](visual-checks/rendering.md) | Heat haze: plumes before a barred wall, a post in front of one, a hot slab at a flat angle; strength and speed (scene level-heat-haze, 2026-12-25)
+LOOKS-1 | awaiting owner | [characters](visual-checks/characters.md) | Skin, an ear, eyes and hair under a lamp that goes round; on / off and fine detail on the panel (scene level-looks, 2026-12-25)
 CB-7 | awaiting owner | [combat](visual-checks/combat.md) | The sparring partner duels by its tactics: closes, waits its turn, strikes, chains, guards and dodges (scene level-sparring, 2026-12-18)
 CB-5 | awaiting owner | [combat](visual-checks/combat.md) | First-person melee: swings where you look, soft aim bends onto the dummy, no lock in first person (scene level-arena, 2026-11-10)
 CB-5b | awaiting owner | [combat](visual-checks/combat.md) | First-person attack look limits: the view stops ~45 deg off the body mid-swing, released at recovery; view model on and off (scene level-arena, 2026-11-10)
@@ -417,6 +420,7 @@ DJ-16 | FAIL 2026-12-01 (BG-132, BG-133) | [player-ui](visual-checks/player-ui.m
 DJ-17 | awaiting owner | [player-ui](visual-checks/player-ui.md) | Followed quest: journal button, HUD line top right (off by default); `view "Seyda Neen" --set quests.hud.tracked_line=always`, Fargoth's ring (2026-12-22)
 DJ-18 | awaiting owner | [player-ui](visual-checks/player-ui.md) | What a quest did is told: items in the talk, a journal toast outside (off by default); `view "Seyda Neen" --set mw.quest.notices=true`, Fargoth's ring (2026-12-23)
 DJ-19 | awaiting owner | [player-ui](visual-checks/player-ui.md) | How much a person likes you: bar and number under the name in the talk window, moves after Admire, a bribe, a deal (scene level-talk-lab, noon; off in the game, 2026-12-23)
+DJ-20 | awaiting owner | [player-ui](visual-checks/player-ui.md) | A soft light on the person talked to, in dark places (scene level-talk-night, midnight; off in the game, 2026-12-25)
 DJ-7 | FAIL 2026-12-01 (voices PASS, barks BG-134) | [player-ui](visual-checks/player-ui.md) | Voice barks: each lab NPC greets in its Morrowind voice with a subtitle, `7` theft seen / `8` fight starts get the nearest NPC's line, no back-to-back repeat (scene level-talk-lab, DQ-25b)
 SV-1 | confirmed with follow-up | [player-ui](visual-checks/player-ui.md) | Quicksave / quickload; load sometimes spawns below the floor
 PP-1 | confirmed, follow-up | [rendering](visual-checks/rendering.md) | F3 perf panel (CW-17, release build): numbers refresh, bound-by matches the feel, flipping a CW switch moves them (2026-11-16)

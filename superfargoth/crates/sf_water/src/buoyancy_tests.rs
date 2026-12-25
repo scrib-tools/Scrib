@@ -6,7 +6,7 @@ use std::f32::consts::PI;
 use glam::Vec3;
 
 use crate::buoyancy::{
-    BuoyancyParams, PontoonInput, TUNABLES, angular_factor, heave_omega, pontoon_impulse,
+    BuoyancyParams, HullDrag, PontoonInput, TUNABLES, angular_factor, heave_omega, pontoon_impulse,
     pontoon_radius, stability_radius, submerged_fraction, submerged_share,
 };
 
@@ -18,7 +18,7 @@ fn sphere_volume(r: f32) -> f32 {
 }
 
 fn input(volume: f32, radius: f32, rho_b: f32, depth: f32, v_rel: Vec3) -> PontoonInput {
-    PontoonInput { volume, radius, mass: rho_b * volume, body_density: rho_b, depth, v_rel }
+    PontoonInput { volume, radius, mass: rho_b * volume, body_density: rho_b, depth, v_rel, hull: None }
 }
 
 /// One pontoon on flat still water at y = 0, semi-implicit Euler like rapier (impulse, then
@@ -205,4 +205,17 @@ fn tunables_are_buoyancy() {
     for d in TUNABLES {
         assert!(d.name().starts_with("buoyancy."), "{}", d.name());
     }
+}
+
+#[test]
+fn a_hull_glides_ahead_and_holds_across() {
+    let hull = HullDrag { toward: Vec3::NEG_Z, ahead: 0.1, across: 1.0 };
+    let slowed = |v: Vec3, hull| {
+        let input = PontoonInput { hull, ..input(1.0, 0.6, 500.0, 5.0, v) };
+        pontoon_impulse(&BuoyancyParams::default(), &input, 9.81, 1.0 / 60.0).impulse
+    };
+    let (box_ahead, ahead) = (slowed(Vec3::NEG_Z, None), slowed(Vec3::NEG_Z, Some(hull)));
+    assert!((ahead.z - 0.1 * box_ahead.z).abs() < 1e-3 && box_ahead.z > 0.0, "{ahead} {box_ahead}");
+    assert_eq!(slowed(Vec3::X, None), slowed(Vec3::X, Some(hull)));
+    assert_eq!(slowed(Vec3::Y, None), slowed(Vec3::Y, Some(hull)));
 }
