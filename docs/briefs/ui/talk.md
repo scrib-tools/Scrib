@@ -35,6 +35,9 @@ a test that the talk ends at its last line at both sides (red before: 99 px of n
 Green here on 9c630c435 + this: `sf_ui_screens` whole (421), `mw_boot_bevy` `ui_theme` (36), clippy of `sf_ui_screens`, the five talk screens drawn in ten states
 without a fault. After the last merge (comments and docs only) the talk and list tests again. The talk camera's tests were not run again (nothing of it changed).
 None of the ten red tests of the second full check is of this lane. Nobody has seen the camera.
+2026-12-25 07:57: an attempt out of reach dims its odds with its name (`talk.css`). Run on 90750edcb: `sf_ui_screens` whole (427), `mw_boot_bevy` `ui_theme` (36),
+content census; the seven talk and quick reply screens drawn without a fault. The merge after it (Escape menu's questions) was not tested again here.
+The lane goes on with the row `haze`, slice HH-2, on `claude/after-haze`.
 **To try:** quick replies: let a guard greet you, look at the plate under the words, press 1 to 3, or wait: it fades. The talk: talk to anyone; in the level `talk-lab` the panel has the switch for the bar. Persuade: try twice in a row, then press Barter. By pad: up from the first topic, then left and right.
 Named by the owner, closed: persuasion is apart from the topics. Barter and training have their own line here; their screens are lane `answers`.
 The camera: scene `level-talk-lab`, or anyone, in third person, on the persuasion page too.

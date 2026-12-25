@@ -86,7 +86,7 @@ Pictures looked at: rest, hover, long, 1280x720, 2560x1440, text 75 and 150. The
 Nobody has seen, for want of the game's data and a graphics card:
 - The screen with a real body, real class and sign pictures (their paths come from OpenMW, not from a look into the files), real texts. The demo has a checkerboard and an empty middle.
 - Turning by drag and wheel on this screen: the way from the mouse to the turn has no test, only the turn itself. The first place is the front (the windows open a little turned).
-- Holding a key down in the list of peoples builds a body for each one passed: it may stutter. If it does: build it once the focus rests.
+- A key held down in the list of peoples: a body is built only once the choice has stood for `ui.chargen.body_rest_s` (0.15 s, 2026-12-24). Whether that feels right, and what one body costs.
 - After the window changes its size, the limit of a picture's width follows with the next move, not at once.
 - The other theme (`morrowind`): not looked at. A picked row has no mark of its own there; the open step has.
 
@@ -102,7 +102,8 @@ Decided here: Enter on an option nobody picked yet picks it and goes on. A revie
 
 Nobody has seen slice 3 in the game (no data here): the real questions, their length, the real words of the buttons (`sClassChoiceMenu1` and `3`).
 - While a way is open the body is not shown; coming back builds it again.
-- The questions have no "3 of 10", and one cannot go back a single question.
+- The questions say "3 of 10", and Back goes back a single one, the focus on the answer it had (2026-12-24). Left as it was: leaving from the eighth takes eight times Back, and from
+  the result one cannot go back into the tenth question.
 
 For `menu`: a focus mark drawn as a gradient needs a resting value that draws nothing (`background-image: linear-gradient(transparent, transparent)`): without one, or with `initial`, bevy_flair
 does not take the mark away and the bar can stay on rows the focus has left. `creation.css` has it for its rows; the shared `.sf-row` and `.sf-framed` could have it for all. A picked row in focus has the bar but not
@@ -113,7 +114,7 @@ For CHANGELOG: "Character creation is a full screen: one question at a time, the
 For `docs/bugs.md`: nothing.
 
 **In `claude/ui` since 2026-12-25 05:25 (Bangkok), all three slices.** Green on the merged tree: `sf_ui_screens -- chargen sizes idle legend list` 111, `sf_rpg chargen` 15, `mw_rpg_bevy chargen` 54, clippy
-of the three crates; no finding in the pictures. No CI run (lane `menu` starts it). `made_up_install.rs` and the playtests were not run.
+of the three crates; no finding in the pictures. No CI run (lane `menu` starts it). The playtests over the game's own data were not run.
 
 **2026-12-24, later: keys and pad reach the two class buttons without losing the pick.** They stand where they stood, under the list. Arriving on one puts back the pick the walk set
 off from (spec: "Other ways to a pick"); "Go on" and "Begin" below them keep it, too.
@@ -121,16 +122,15 @@ Tried and not taken: the two as the first rows. The way up passes classes as the
 1280x720 with text and interface at 150 %, and inside the list they are out of sight when it opens on a pick far down. Left and right change the step everywhere; a key is the owner's call.
 Known limit: who comes down to a class and goes on down within `ui.chargen.stay_s` (1 s, a guess) gets the class from before; standing still or turning round counts as choosing.
 
-For `menu`, red on `claude/ui` 9a9dc5058, not from this branch:
-- `mw_boot_bevy` `ui_theme::sizes_tests::quiet_menus` and `quiet_menus_on_the_smallest`: `sf-main-menu-title` spills out of `sf-main-menu` (66 to 122 px) with long words and text at 150 %.
-- `node tools/content-census.mjs --check` (CI): `sf_ui_screens/src/feel.rs`:20 to 23, four names; the `// content: code` mark over `OPEN` covers only its next line.
-The four `*_small*` tests the order gave this lane are green: `sf-chargen-option` is off both lists of known faults.
+**2026-12-25: the last three points.** The questions say which of how many and go back one (spec: "The windows as full screens"); a held key builds no body for each entry passed
+(spec: "The figure"); `cargo test -p bevyrrowind --test made_up_install` is green over both: the game itself, over made-up data, from New Game through "Begin" twice to a save and Continue,
+and a quest. Nothing in creation had to be repaired for it.
+For CHANGELOG, too: "The questions say which of ten they are, and Back returns to the one before."
 
-Next for whoever goes on, small first:
-1. The ten questions: "3 of 10" and one question back. Plan: `sf_rpg::chargen::Asking` keeps the place of each answer; `back()` takes the last one off its tally and gives its place.
-   `chargen_ways.rs`: Back in a question does that and starts the focus on the earlier answer; on the first question as now, in both callers. The count is a Fluent message with
-   two numbers (`at() + 1`, how many there are) in a small text over the question, a new field of `ChargenWindowsModel`. Its tests in `chargen_questions_tests.rs` ("back_leads_to_the_menu_from_a_question")
-   and `chargen_aside_tests.rs` press Back once after several answers and must change.
-2. A body per people passed while a key is held (repeat: 0.08 s): in `dress` (`mw_rpg_bevy/src/chargen_figure.rs`) keep the wanted person and when it was first wanted (real time), and
-   build once it stood for a tunable of about 0.15 s; the first body at once. The system runs each frame while the screen is there, so nothing has to wake it.
-3. `cargo test -p bevyrrowind --test made_up_install` (the scripts that press Begin twice): not run.
+**The chosen class cut in half at the lower edge of its list (trial build 3): repaired.** The list was scrolled to the pick once; when the note, the buttons or the text under it then took more room, it
+got shorter over the row. The picked row now comes into sight whole each time the list has another height, also after a look at another way (the list is made anew there). Test: `the_pick_stays_whole_when_the_list_gets_shorter`.
+Not seen in the game. The lists of `show: windows` have no such repair.
+
+Open, for others:
+- Not this lane's file: `bevyrrowind/docs/specs/chargen-classic.md` (row 3 "Ten questions", "a question has a Back ... to the class menu, which forgets the answers") is out of date:
+  Back opens the question before, and only in the first leaves.

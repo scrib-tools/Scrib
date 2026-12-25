@@ -35,3 +35,11 @@
 .sf-saveload-fact-value {
     color: var(--mw-normal);
 }
+
+/* A question: the room, the width and the ground of the message box (hud.css, notify.rs); the old sheet's window leaves 8 px. */
+.sf-pause-confirm,
+.sf-saveload-confirm {
+    padding: 24px;
+    max-width: 28rem;
+    background-color: rgb(8, 8, 12);
+}
