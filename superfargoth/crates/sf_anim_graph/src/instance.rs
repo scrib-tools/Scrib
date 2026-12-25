@@ -41,6 +41,8 @@ use crate::slot::{
 use crate::sync::{loop_span, phase, sync_time, wrapped_delta};
 use crate::variety::Variety;
 
+mod starts;
+
 const EPS: f32 = 1e-5;
 /// A running `SpeedMatch`: rate min, max, rate share, the stride warp's
 /// min, max and grade scale (1, 1, 1 without a warp), and the gate (0-1).
@@ -517,6 +519,10 @@ pub struct GraphInstance {
     /// Per limb: the animated effector at the previous posed update (empty
     /// when there is none), for extrapolating probe origins.
     effectors: Vec<Vec3>,
+    /// Where the last posed update drew the feet (only with `anim.steps.start_phase`; `starts`).
+    feet: Vec<starts::Foot>,
+    /// First swings of a gait begun from standing.
+    lifts: Vec<starts::Lift>,
     /// Per montage slot ([`CompiledGraph::slots`]).
     slots: Vec<SlotState>,
     next_montage: u32,
@@ -712,6 +718,8 @@ impl GraphInstance {
             grade: 0.0,
             anim_velocity: Vec3::ZERO,
             effectors: Vec::new(),
+            feet: Vec::new(),
+            lifts: Vec::new(),
             slots: vec![SlotState::default(); g.slots.len()],
             next_montage: 0,
             variety: Variety::default(),
@@ -808,6 +816,8 @@ impl GraphInstance {
         self.history = 0;
         self.inertial.cancel();
         self.effectors.clear();
+        self.feet.clear();
+        self.lifts.clear();
     }
 
     /// The physics input (physics.md "Ragdolls and the animation blend"): a
@@ -1174,7 +1184,7 @@ impl GraphInstance {
         let map = std::mem::take(&mut self.clip_map);
         let cx = Cx { g, clips: b.clips, map: &map, dt };
         self.prepare(b, &cx, g.root, 1.0, 1.0, 0);
-        self.advance(&cx, inputs);
+        self.advance(b, &cx, inputs);
         // A slot switch inertializes where the slot is seen.
         for st in &mut self.slots {
             if let Some(d) = st.blend.take()
@@ -1300,6 +1310,7 @@ impl GraphInstance {
         local_to_model(b.skeleton, &out.pose, &mut out.model, &Affine3A::IDENTITY);
         self.probe_origins(g, dt, out);
         let stride_ratio = if self.stride.1 > EPS { self.stride.0 / self.stride.1 } else { 1.0 };
+        let lifts = self.start_lifts(g.legs.len(), dt);
         let mut pcx = ProceduralCx {
             graph: g,
             skeleton: b.skeleton,
@@ -1318,6 +1329,7 @@ impl GraphInstance {
             lets_go,
             hidden: self.slots.iter().any(|s| s.hides),
             landing: &landing,
+            lifts: &lifts,
             inertializing,
             probes: &mut out.probe_origins,
         };
@@ -1363,6 +1375,7 @@ impl GraphInstance {
             c.update(&out.model, inputs.moved, dt, lod);
         }
         out.feet = pcx.feet;
+        self.note_feet(g, out, inputs.steps.start_phase);
         self.hits.clear();
     }
 
@@ -1798,16 +1811,18 @@ impl GraphInstance {
 
     // --- Advance ------------------------------------------------------------------------
 
-    fn advance(&mut self, cx: &Cx<'_>, inputs: &UpdateInputs<'_>) {
+    fn advance(&mut self, b: &Binding<'_>, cx: &Cx<'_>, inputs: &UpdateInputs<'_>) {
         let ticks = std::mem::take(&mut self.ticks);
         let mut groups = std::mem::take(&mut self.groups);
         for gr in &mut groups {
             gr.clear();
         }
         for &n in &ticks {
-            match &cx.g.nodes[n as usize].kind {
-                NodeKind::Player(PlayerNode { sync: Some((gid, _)), .. }) => groups[usize::from(*gid)].push(n),
-                _ => self.advance_own(cx, n as usize, inputs),
+            if let NodeKind::Player(PlayerNode { sync: Some((gid, _)), .. }) = &cx.g.nodes[n as usize].kind {
+                groups[usize::from(*gid)].push(n);
+            } else {
+                self.start_phase(b, cx, n as usize, inputs);
+                self.advance_own(cx, n as usize, inputs);
             }
         }
         for (g, members) in groups.iter().enumerate() {
@@ -1825,6 +1840,8 @@ impl GraphInstance {
                 && matches!(&self.nodes[leader], NodeState::Player(p) if p.fresh)
             {
                 self.join(cx, leader, prev as usize);
+            } else if self.group_leaders[g].is_none() {
+                self.start_phase(b, cx, leader, inputs);
             }
             self.group_leaders[g] = u32::try_from(leader).ok();
             self.advance_own(cx, leader, inputs);

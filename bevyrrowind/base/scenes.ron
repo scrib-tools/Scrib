@@ -1932,9 +1932,9 @@
             level: "steps",
             camera: "row",
             hour: 12.0,
-            description: "Settle steps: four NPCs walk a short way and stop, over and over, at 1.0, 1.7 and 1.4 m/s and at a run; F11 takes the player onto the same floor. Insert opens the panel: the steps on or off, their time and lift. Cameras row, feet",
-            look_for: "when somebody stops, no foot slides on the ground: one after the other is lifted and set down in the stance",
-            flags: ["--weather", "clear", "--set", "anim.steps.on=true"],
+            description: "Settle steps: four NPCs walk a short way and stop, over and over, at 1.0, 1.7 and 1.4 m/s and at a run; F11 takes the player onto the same floor. Insert opens the panel: the steps on or off, their time and lift, and whether they set off on the nearer foot. Cameras row, feet",
+            look_for: "when somebody stops, no foot slides on the ground: one after the other is lifted and set down in the stance; when somebody sets off, one foot stays and the other steps",
+            flags: ["--weather", "clear", "--set", "anim.steps.on=true", "--set", "anim.steps.start_phase=true"],
             checks: ["ANIM-24"],
         ),
         // ---- First-person look (levels/first-person.ron; controls levels/first-person.kit.ron; FP-4) ----

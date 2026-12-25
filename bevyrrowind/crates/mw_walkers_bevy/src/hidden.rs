@@ -25,6 +25,7 @@ use bevy_ecs::message::MessageReader;
 use bevy_ecs::prelude::*;
 use bevy_log::debug;
 use bevy_math::IVec3;
+use sf_tunables_bevy::rest::when;
 use sf_ai_bevy::{AiActor, AiLogical};
 use sf_character_bevy::CharacterPlacement;
 use sf_ids::ActorKey;
@@ -81,7 +82,7 @@ pub fn add(app: &mut App) {
         .add_message::<ScriptFight>()
         .add_message::<TravelArrived>()
         // The end of the tick: no other system's commands wait for an entity that goes here.
-        .add_systems(FixedLast, settle_toggled)
+        .add_systems(FixedLast, settle_toggled.run_if(when(|toggled: Res<Toggled>| !toggled.is_empty())))
         .add_systems(Update, forget_on_load.after(StreamingSystems::Transition));
 }
 
