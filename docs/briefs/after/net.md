@@ -29,9 +29,8 @@ The other one is a coloured capsule without clips. Nobody can swing in a session
 
 ## Next
 1. The owner's look. Then `net.*` by eye: all values are guesses.
-2. **Clips on the bodies.** `sf_character_bevy` draws a person from a recipe, but only through a game's `CharacterContent`, and the sample has none. Bodies without Morrowind's
-   data are in the repo (`bevyrrowind/assets/animation/quaternius/UAL1_RM.glb`, `UAL2_RM.glb`), in the game's half. Missing: such an adapter for one rig file in the engine or the
-   sample, and which clip goes with `Shown` (it has speed, ground, move and its age). Looked at for minutes only.
+2. **Clips on the bodies.** The sample got animated bodies the same day (`sf_sample/src/bodies.rs`, `sample.body` records). To dress a `Person` with one: a `Figure` child on it, a
+   record's id for it, and on a guest `drive` has to read `Shown` (speed, ground), since a drawn person has no `ActionBody`. Then `draw_others` in `view.rs` is only the fallback.
 3. The page for the owner (`docs/reviews/sheet-together-2026-12-25.html`): how friends find each other, what is seen of somebody who left, names over heads.
 4. N3: replay instead of shift. N4: hits, creatures.
 

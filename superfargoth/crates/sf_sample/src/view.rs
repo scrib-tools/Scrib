@@ -1,4 +1,4 @@
-//! What the window shows beside the level, which the engine draws (`sf_level_bevy`): grey characters, the engine's sky and sun.
+//! What the window shows beside the level, which the engine draws (`sf_level_bevy`): characters, the engine's sky and sun.
 
 use std::sync::Arc;
 
@@ -14,7 +14,7 @@ use sf_world::WorldspaceId;
 use sf_world_bevy::{ActiveWorldspace, RevealGatePlugin, WorldspaceRegistry};
 
 use crate::people::Standing;
-use crate::{ActiveLevel, Blade, Creature, Feel, Figure, HudPlugin, LampPlugin, Look, Player, Shines};
+use crate::{ActiveLevel, Blade, BodiesPlugin, Dressed, Creature, Feel, Figure, HudPlugin, LampPlugin, Look, Player, Shines};
 
 /// The hour of a level that names none.
 const DEFAULT_HOUR: f64 = 12.0; // tunables: const (a level's own `hour` replaces it)
@@ -33,10 +33,10 @@ impl Plugin for ViewPlugin {
         if !app.is_plugin_added::<RevealGatePlugin>() {
             app.add_plugins(RevealGatePlugin);
         }
-        app.add_plugins((HudPlugin, LampPlugin, SkyPlugin { settings, clock, render_path: RenderPath::Raster }))
+        app.add_plugins((BodiesPlugin, HudPlugin, LampPlugin, SkyPlugin { settings, clock, render_path: RenderPath::Raster }))
             .add_systems(PostStartup, sky_camera)
             .add_systems(Update, sky_lights)
-            .add_systems(Update, (draw_player.run_if(resource_changed::<Feel>.or_else(any_match_filter::<Added<Figure>>)), draw_items, light_held.run_if(resource_changed::<Feel>.or_else(any_match_filter::<Changed<Shines>>)), draw_people, draw_creatures, draw_blades));
+            .add_systems(Update, (draw_player.run_if(resource_changed::<Feel>.or_else(any_match_filter::<Added<Figure>>)), draw_items, light_held.run_if(resource_changed::<Feel>.or_else(any_match_filter::<Changed<Shines>>)), draw_people, draw_creatures, draw_blades).in_set(Drawn));
         #[cfg(feature = "net")]
         app.add_systems(Update, draw_others);
         if app.world().contains_resource::<sf_water_host_bevy::Water>() {
@@ -83,9 +83,13 @@ fn light_held(mut commands: Commands, feel: Res<Feel>, held: Query<(Entity, &Shi
     }
 }
 
-/// A part of the drawn character.
+/// What is new has its shape once these have run.
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct Drawn;
+
+/// A part of the drawn character while it wears no model.
 #[derive(Component)]
-struct Skin;
+pub(crate) struct Skin;
 
 /// The level is on its worldspace's own layer, the characters and the items on the shared one: the camera sees both.
 fn sky_camera(mut commands: Commands, registry: Res<WorldspaceRegistry>, active: Res<ActiveWorldspace>, cameras: Query<Entity, With<PlayerCamera>>) {
@@ -103,8 +107,11 @@ fn sky_lights(mut commands: Commands, registry: Res<WorldspaceRegistry>, active:
     }
 }
 
-/// A capsule of the mover's own size, with a small box for a face; rebuilt when a tunable changes.
-fn draw_player(mut commands: Commands, feel: Res<Feel>, old: Query<(Entity, &ChildOf), With<Skin>>, figures: Query<(Entity, &ChildOf), With<Figure>>, players: Query<(), With<Player>>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
+/// Drawn bodies that wear no model.
+type Capsules<'w, 's> = Query<'w, 's, (Entity, &'static ChildOf), (With<Figure>, Without<Dressed>)>;
+
+/// A capsule of the mover's own size, with a small box for a face, until a model is there (`bodies.rs`); rebuilt when a tunable changes.
+fn draw_player(mut commands: Commands, feel: Res<Feel>, old: Query<(Entity, &ChildOf), With<Skin>>, figures: Capsules, players: Query<(), With<Player>>, mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>) {
     for (body, _) in figures.iter().filter(|(_, of)| players.contains(of.parent())) {
         for (part, _) in old.iter().filter(|(_, of)| of.parent() == body) {
             commands.entity(part).despawn();

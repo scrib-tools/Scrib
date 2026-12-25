@@ -21,6 +21,7 @@ use sf_vfs::{Vfs, VfsPath};
 use sf_world_host_bevy::WorldFolder;
 
 use crate::bench::Benchmark;
+use crate::bodies::{BODY_KIND, Body};
 use crate::foreign::leave_out;
 use crate::fight::{CREATURE_KIND, Creature, MoveFiles, PLAYER_KIND, PlayerFight};
 use crate::items::{ITEM_KIND, Item, Items};
@@ -99,6 +100,7 @@ impl ContentAdapter for Kinds {
         sf_interaction_bevy::sf_interaction::data::register_kinds(db).expect("no other adapter registers the interaction kinds");
         db.register_serde::<Item>(ITEM_KIND).expect("no other adapter registers the item kind");
         db.register_serde::<Person>(PERSON_KIND).expect("no other adapter registers the person kind");
+        db.register_serde::<Body>(BODY_KIND).expect("no other adapter registers the body kind");
         db.register_serde::<Creature>(CREATURE_KIND).expect("no other adapter registers the creature kind");
         db.register_serde::<Swimmer>(SWIMMER_KIND).expect("no other adapter registers the swimmer kind");
         db.register_serde::<Container>(CONTAINER_KIND).expect("no other adapter registers the container kind");
