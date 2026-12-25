@@ -62,8 +62,25 @@ pub const STEPS_HEIGHT_MAX: Def<f32> = def!(float "anim.steps.height_max_m" = 0.
     .net(Net::Presentation)
     .lifetime(Lifetime::Live);
 
+/// `anim.steps.start_phase`: [`StepTuning::start_phase`]. Off until the owner's look and cost.
+pub const STEPS_START_PHASE: Def<bool> = def!(bool "anim.steps.start_phase" = false)
+    .help("A walk or run begun from standing starts at the point of its cycle nearest to where the feet stand")
+    .source(Source::Reference("foot-steps.md; the foot distance of Holden's Motion-Matching 57b7250e0d34"))
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Live);
+
+/// `anim.steps.start_swing`: [`StepTuning::start_swing`].
+pub const STEPS_START_SWING: Def<f32> = def!(float "anim.steps.start_swing" = 0.1)
+    .range(0.0, 1.0)
+    .help("How much the foot that swings counts against the one that stands when a walk looks for its starting point (0: only the standing foot counts)")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Live);
+
 /// The settle steps' live tunables (`anim.steps.*`).
-pub const STEP_TUNABLES: &[&dyn AnyDef] = &[&STEPS_ON, &STEPS_MIN, &STEPS_TIME, &STEPS_HEIGHT, &STEPS_HEIGHT_MAX];
+pub const STEP_TUNABLES: &[&dyn AnyDef] = &[&STEPS_ON, &STEPS_MIN, &STEPS_TIME, &STEPS_HEIGHT, &STEPS_HEIGHT_MAX, &STEPS_START_PHASE, &STEPS_START_SWING];
 
 /// [`STEP_TUNABLES`] as set now. Lengths are meters of the unscaled skeleton.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -76,6 +93,10 @@ pub struct StepTuning {
     /// The lift, a share of the way, and the most of it.
     pub height: f32,
     pub height_max: f32,
+    /// A gait begun from standing starts at the point of its cycle whose feet are nearest to the standing ones (`GraphInstance`, `starts`).
+    pub start_phase: bool,
+    /// What a foot in the air counts there against one on the ground.
+    pub start_swing: f32,
 }
 
 impl Default for StepTuning {
@@ -86,6 +107,8 @@ impl Default for StepTuning {
             time: STEPS_TIME.default_value(),
             height: STEPS_HEIGHT.default_value(),
             height_max: STEPS_HEIGHT_MAX.default_value(),
+            start_phase: STEPS_START_PHASE.default_value(),
+            start_swing: STEPS_START_SWING.default_value(),
         }
     }
 }

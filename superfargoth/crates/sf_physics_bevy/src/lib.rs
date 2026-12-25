@@ -51,6 +51,8 @@ pub mod fallen;
 #[cfg(feature = "controller")]
 pub mod stumble;
 #[cfg(feature = "ragdoll")]
+pub mod knockdown;
+#[cfg(feature = "ragdoll")]
 pub mod ragdoll;
 #[cfg(feature = "controller")]
 pub mod proxies;
@@ -82,7 +84,7 @@ pub use debug::PhysicsDebug;
 pub use carry::{CarryFeedback, CarryInput, CarryOutcome, HeldAttach, HeldPoses, Holder, TickView};
 pub use sf_physics;
 #[cfg(feature = "ragdoll")]
-pub use ragdoll::{LYING_REST_GET_UP, Ragdoll, RagdollConfig, RagdollFailed, RagdollGotUp,RagdollLoader, RagdollAtRest, RagdollMode, RagdollSource, RagdollStats, Ragdolls, clip_root_body, FrameQuery, move_frame, world_frame};
+pub use ragdoll::{LYING_REST_GET_UP, Ragdoll, RagdollConfig, RagdollFailed, RagdollGotUp,RagdollLoader, RagdollAtRest, RagdollMode, RagdollSource, RagdollStats, Ragdolls, WayUp, clip_root_body, ways_up, FrameQuery, move_frame, world_frame};
 #[cfg(any(feature = "ragdoll", feature = "controller"))]
 pub use sf_ragdoll;
 pub use rides::{RIDES_STATE_OWNER, Ride, RideHost};
