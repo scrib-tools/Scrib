@@ -1,35 +1,27 @@
 # Moss: handoff (lane `ground`, 2026-12-25)
 
-**For the owner: nothing to look at yet.** The shader, the switch `surface.moss.enabled` (off) and the sliders are in, but no scene exists and the game loads no moss picture, so the switch shows nothing. `scene level-moss` comes next.
+**For the owner:** `scene level-moss`. Left stands on damp ground, right the same things on dry ground. Look for moss on the tops and the side towards you on the left, none on the right, none on the orange crates and the stone the panel rolls past. Panel (Insert): "Moss grows" on / off, how much, how much on the shady side, bare gaps, size of the patches, cameras.
 
-## Works (slices 1 and 2 of `superfargoth/docs/specs/moss.md`)
-- `sf_surface_bevy/src/moss.rs`: six tunables, `MossSettings`, the five uniform slots 27 to 31 (all zero while off or without a look). Shady side from `SkyConfig`'s orbit.
-- Cells texture (binding 44) has two layers; layer 1, R = the climates' `moss`, written only while moss is on; on or off rewrites the window. `FLAG_MOSS` = 32.
-- `layer.wesl`: `surface_moss_*`, `surface_apply_moss`: under snow and ash, read along three axes, far forms take the mean colour.
-- What may grow it is marked: `SurfaceGrowthReceiver` / `MeshFlags::SURFACE_GROWTH` (bit 25). Set on statics and buckets (`lod_live.rs`), GPU scene batches (`residency.rs`), a level's still objects (`place.rs`; not doors, movers, props). Terrain and `proxy.wesl` always may, impostors never, cut-out leaves never.
+## Works (slices 1 to 3 of `superfargoth/docs/specs/moss.md`)
+- Rules, shader, switch: `sf_surface/src/moss.rs`, `sf_surface_bevy/src/{moss.rs,cells.rs,layer.wesl}`. Off in the game (`surface.moss.enabled`).
+- The look: record `mw_surface/moss` in `bevyrrowind/base/weather/surface-looks.ron`, a picture drawn from noise. `mw_exterior_bevy/src/surface_looks.rs` reads or draws the looks and does it again when a dev build's records are saved. A saved climate refills the cells.
+- The scene: `levels/moss.{ron,kit.ron,climates.ron}`. Damp is climate `level/marsh` (`moss: 1.0`). `border_m` in a climate drawing sets how wide a border is (default 256 m as before, 32 m here). The rocks are the land's plain meshes, not `rock.wesl`.
+- Visual check SW-10, awaiting owner.
 
 ## Tests run (Linux, headless)
-- `sf_surface_bevy` lib 68 passed (links and validates pbr, skinned pbr, terrain, proxy; mask constants equal the twin's; the switch and two sliders reach the uniform).
-- By name: `sf_level_bevy` `place::` 7, `sf_world_bevy` `lod_live` 5, `sf_scene_bevy` `residency` 43, all passed. Clippy clean on these and `mw_exterior_bevy`.
-- Not run: tests of `mw_exterior_bevy` (only `terrain_blend_reach_tests.rs` changed there; it needs the game's files).
+- `mw_exterior_bevy` `level::`, `surface_looks`, `foot_shapes`: 354 passed, 4 failed. The four are not from this slice: `foot_steps_tests` and `kit::tests::quick_keys...` (`steps.kit.ron`, ANIM-24 asks 5 questions, 4 allowed), `spellmaking_lab_tests` (the scene sets one more switch than the test expects), `human` (animation files are LFS pointers here).
+- New: `level/moss_tests.rs` (look loaded, off by default, moss over 0.1 on tops and shady faces of all 8 damp things, 0 on the 8 dry ones, no mark on crates and rolling stone, panel binds), `surface_looks_tests.rs`.
+- `sf_weather` lib 40, `mw_weather` lib 66 passed.
+- Clippy: no warning in the touched files. `-D warnings` stops at two older findings in `sf_controller_bevy` (`way.rs:40`, `lib.rs:1172`).
+- OTHERTESTS
 
 ## Unproven
-- Nobody has seen it, no GPU has run it, no cost measured.
-- The formulas in the shader are compared with their twin by constants only, not by value.
-- No test covers the marker on `lod_live` parts or batches, only on level objects.
-- Generated rocks (`rock.wesl`) call no surface weather at all, so neither snow nor moss lies on them. Not marked.
-- Defaults (amount 1, threshold 0.2, side 0.7) aim at the page's option B by guess.
+- Nobody has seen it, no GPU has run it, no cost measured. Number to take: `ab surface.moss.enabled false,true`, dry weather, camera still.
+- The test asks the CPU twin of the shader; the two are compared by constants only.
+- The game now keeps the moss picture loaded while moss is off: two more 512 x 512 slices (about 2.8 MB) and drawing it once at the start. Not timed.
+- Real start only through its parts (level, climates, look, spawn), never the whole program.
 
-## Next: slice 3, the scene
-1. Host reads a look: `mw_exterior_bevy/src/exterior.rs` `surface_cover` must take `layer.drawn` (`DrawnLook::picture`) when set, else the file. `mw_weather/src/cover.rs` `active_layers` picks no moss; it needs a record id, the record in a file, not in Rust.
-2. `levels/moss.{ron,kit.ron,climates.ron}`, damp and dry side; cells are 32 m and blended, so keep dry stones clear of the border. Copy `level-foot-shapes`. Panel: switch, amount, side share.
-3. Level objects are `StandardMaterial` with the marker already; a prop with `dynamic` has none.
-4. Headless test on the real level file through the path a real start uses: mask (`sf_surface::moss::amount`) non-zero on damp stones, zero on dry ones; the marker absent on the moving body.
-5. `scenes.ron`, visual-check entry "awaiting owner".
-
-## Lines for the lists
-- ROADMAP: moss, slices 1 and 2 of 4 done; the scene is next.
-- Open with the owner: `docs/reviews/sheet-moss-2026-12-25.html` (how much; on houses too?).
-
-## For the laptop
-Nothing to run.
+## Next
+1. The owner's look; put amount, side share and threshold they pick in `surface.moss.*`.
+2. Slice 4: `moss` for the game's regions as data. Nothing built. Climates come from `REGN` (`mw_weather` `climate()`), ids `mw_region/<name>`; a patch of a region a player's install lacks is a record error, so check that first. Waits for the answer on `docs/reviews/sheet-moss-2026-12-25.html` (how much; on houses too?).
+3. Generated rocks (`rock.wesl`) take no surface weather at all, neither snow nor moss.
