@@ -10,7 +10,8 @@ All are on in their scene, off in the game. The owner chose from the pages; nobo
 
 **Not in `claude/after`** (its last cut was made at 20:12 on the 25th): the push on the player and the angry word below. They are on `claude/after-bodies-crowd` only, compiling, off in the game;
 whoever opens `claude/after` again merges that branch. Tests green there, before its last merge of `claude/after` (13:38 UTC): `sf_controller` `brush`, `balance` (7), `sf_physics_bevy` `brush::`, `stumble::`,
-`ragdoll::`, `controller`, `body_block` (23), `mw_walkers_bevy` `brushed::`, `catch::`, `physics::`, `performer` (33); after it `mw_exterior_bevy` `level::tests::` (9). Nobody has seen or heard it.
+`ragdoll::`, `controller`, `body_block` (23), `mw_walkers_bevy` `brushed::`, `catch::`, `physics::`, `performer` (33); after it `mw_exterior_bevy` `level::tests::` (9), the brush tests of both crates once more on the last code, clippy of `sf_controller`, `sf_ai_bevy`, `sf_physics_bevy`, `mw_walkers_bevy`; game and sample compile (`check`).
+Not run: the tests of `sf_ai_bevy` (a constant and a re-export are new there), CI. Nobody has seen or heard it.
 
 **Researched:** stumble partly (two sources), knockdown (three code sources; other hosts were blocked). brush (three code sources; talks and papers blocked). Specs: `superfargoth/docs/specs/{stumble,knockdown,brush}.md`.
 
