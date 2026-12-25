@@ -96,16 +96,21 @@ fn a_tumbling_card_lies_flat_whoever_looks() {
 #[ignore = "needs a GPU adapter"]
 fn what_lies_down_does_so_on_the_ground_it_was_told_of() {
     // 2 m/s down, from 2 m over the middle; the ground 1 m below the middle, up to the right.
-    let leaf = EmitterDef { gravity: 1.0, drag: 4.905, lies_s: (3.0, 3.0), size_m: vec![(0.0, 0.2)], ..card(Spawn::Burst(60), GREEN, 6.0) };
+    let leaf = EmitterDef { shape: Shape::Sphere { radius: 0.1 }, gravity: 1.0, drag: 4.905, lies_s: (3.0, 3.0), size_m: vec![(0.0, 0.2)], ..card(Spawn::Burst(60), GREEN, 6.0) };
     let up = Vec3::new(-0.5, 1.0, 0.0);
-    let at = |ground: bool, frames: usize| {
+    let seen = |ground: bool, runs: &[usize]| {
         let mut stage = Stage::new(vec![("leaf".into(), leaf.clone())]);
         play(&mut stage, "leaf", there(0.0, 2.0), Some(Vec3::new(2.0, 0.1, 0.1)), ground.then(|| (there(0.0, -1.0), up)));
         stage.wait(60);
-        stage.run(frames);
-        extent(&stage.shoot())
+        let mut shots = Vec::new();
+        for frames in runs {
+            stage.run(*frames);
+            shots.push(extent(&stage.shoot()));
+        }
+        shots
     };
-    let (air, lies, later, gone, through) = (at(true, 1), at(true, 150), at(true, 200), at(true, 420), at(false, 150));
+    let [air, lies, later, gone] = seen(true, &[1, 150, 40, 230])[..] else { unreachable!() };
+    let through = seen(false, &[150])[0];
     eprintln!("in the air {air:?}, lying {lies:?} and {later:?}, then {gone:?}; no ground {through:?}");
     let ([left, right, low, high], air) = (lies.unwrap(), air.unwrap());
     assert!(air[2] > 1.5 && air[1] - air[0] > 3.0, "born over the whole spread");

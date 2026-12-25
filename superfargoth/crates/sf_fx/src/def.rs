@@ -256,6 +256,37 @@ pub struct Sway {
     pub tilt_deg: f32,
 }
 
+impl Erode {
+    fn wrong(&self) -> Vec<String> {
+        let mut wrong = Vec::new();
+        for (name, v) in [("rise_m_s", self.rise_m_s), ("bend", self.bend), ("feather", self.feather)] {
+            if !(v.is_finite() && v >= 0.0) {
+                wrong.push(format!("erode {name} {v} must be 0 or more"));
+            }
+        }
+        if !(self.cell_m.is_finite() && self.cell_m > 0.0) {
+            wrong.push(format!("erode cell_m {} must be above 0", self.cell_m));
+        }
+        wrong
+    }
+}
+
+impl Sway {
+    fn wrong(&self) -> Vec<String> {
+        let mut wrong = Vec::new();
+        if !(self.aside_m.is_finite() && self.aside_m >= 0.0) {
+            wrong.push(format!("sway aside_m {} must be 0 or more", self.aside_m));
+        }
+        if !(self.every_s.is_finite() && self.every_s > 0.0) {
+            wrong.push(format!("sway every_s {} must be above 0", self.every_s));
+        }
+        if !self.tilt_deg.is_finite() {
+            wrong.push(format!("sway tilt_deg {} is no number", self.tilt_deg));
+        }
+        wrong
+    }
+}
+
 /// Which way a card is turned.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Facing {
@@ -392,14 +423,6 @@ impl EmitterDef {
             at_least_0("light nits", nits);
             at_least_0("light on_screen", on_screen);
         }
-        if let Some(Erode { rise_m_s, bend, feather, .. }) = self.erode {
-            for (name, v) in [("erode rise_m_s", rise_m_s), ("erode bend", bend), ("erode feather", feather)] {
-                at_least_0(name, v);
-            }
-        }
-        if let Some(Sway { aside_m, .. }) = self.sway {
-            at_least_0("sway aside_m", aside_m);
-        }
         self.core.iter().flatten().for_each(|v| at_least_0("core", *v));
         self.size_m.iter().for_each(|(_, v)| at_least_0("size_m", *v));
         self.color.iter().flat_map(|(_, c)| c).for_each(|v| at_least_0("color", *v));
@@ -423,9 +446,6 @@ impl EmitterDef {
         a_number("pull", &self.pull);
         a_number("start_deg", &[self.start_deg.0, self.start_deg.1]);
         a_number("spin_deg_s", &[self.spin_deg_s]);
-        if let Some(Sway { tilt_deg, .. }) = self.sway {
-            a_number("sway tilt_deg", &[tilt_deg]);
-        }
         if let Shape::Aimed { tilt_deg, turn_deg, .. } = self.shape {
             a_number("shape tilt_deg", &[tilt_deg.0, tilt_deg.1]);
             a_number("shape turn_deg", &[turn_deg.0, turn_deg.1]);
@@ -450,17 +470,9 @@ impl EmitterDef {
                 wrong.push(format!("{name}: its times must rise from 0 to 1"));
             }
         }
-        if let Some(Erode { cell_m, .. }) = self.erode
-            && !(cell_m.is_finite() && cell_m > 0.0)
-        {
-            wrong.push(format!("erode cell_m {cell_m} must be above 0"));
-        }
+        wrong.extend(self.erode.iter().flat_map(Erode::wrong));
+        wrong.extend(self.sway.iter().flat_map(Sway::wrong));
         wrong.extend(self.flipbook.iter().flat_map(|f| f.wrong(self)));
-        if let Some(Sway { every_s, .. }) = self.sway
-            && !(every_s.is_finite() && every_s > 0.0)
-        {
-            wrong.push(format!("sway every_s {every_s} must be above 0"));
-        }
         if self.lies_s.1 > 0.0 && self.clings {
             wrong.push("lies_s and clings are both said: what lies stays, it does not go with who asked".to_owned());
         }

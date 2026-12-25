@@ -124,7 +124,7 @@ impl Variant {
             _ => AlphaMode::Blend,
         };
         EffectAsset::new(self.capacity, SpawnerSettings::rate(0.0.into()).with_starts_active(false), module)
-            .with_name(format!("fx {:?} {:?}{}{}{}{}{}{} {}", self.blend, self.facing, if self.textured { " textured" } else { "" }, if self.soft { " soft" } else { "" }, if self.rich { " rich" } else { "" }, match self.book { Some(true) => " lit book", Some(false) => " book", None => "" }, if self.lands { " lands" } else { "" }, if self.loose { " loose" } else { "" }, if self.shared { " shared" } else { "" }, self.capacity))
+            .with_name(format!("fx {:?} {:?}{}{}{}{}{}{}{} {}", self.blend, self.facing, if self.textured { " textured" } else { "" }, if self.soft { " soft" } else { "" }, if self.rich { " rich" } else { "" }, match self.book { Some(true) => " lit book", Some(false) => " book", None => "" }, if self.lands { " lands" } else { "" }, if self.loose { " loose" } else { "" }, if self.shared { " shared" } else { "" }, self.capacity))
             .with_simulation_space(SimulationSpace::Local)
             .with_simulation_condition(if self.shared { SimulationCondition::WhenVisible } else { SimulationCondition::Always })
             .with_alpha_mode(alpha)
@@ -169,7 +169,7 @@ const KEY: &[Attribute] = &[Attribute::F32X3_3, Attribute::F32_0, Attribute::F32
 const LOOSE: &[Attribute] = &[Attribute::F32X2_2, Attribute::F32X2_3, Attribute::AXIS_Z];
 
 fn attributes(rich: bool, upright: bool, lit_book: bool, loose: bool) -> Cow<'static, [Attribute]> {
-    match (rich, upright) {
+    match (rich, upright || loose) {
         (false, false) => Cow::Borrowed(ATTRIBUTES),
         _ => [ATTRIBUTES, if rich { RICH } else { &[] }, if upright { UPRIGHT } else { &[] }, if lit_book { KEY } else { &[] }, if loose { LOOSE } else { &[] }].concat().into(),
     }
@@ -240,7 +240,7 @@ impl Modifier for Motion {
             (Some(true), false) => include_str!("shaders/key_update.wgsl"),
             _ => "",
         };
-        to.main_code += &main.replace("WORDS\n", &[&words, stands, key, if self.loose && self.init { include_str!("shaders/loose_init.wgsl") } else { "" }].concat())
+        to.main_code += &main.replace("WORDS\n", &[words.as_str(), stands, key, if self.loose && self.init { include_str!("shaders/loose_init.wgsl") } else { "" }].concat())
             .replace("LOOSE\n", if self.loose { include_str!("shaders/loose_update.wgsl") } else { "" })
             // On the ground its size and colour stay what they were.
             .replace("THROUGH", if self.loose { "select(clamp(particle.age / particle.lifetime, 0.0, 1.0), particle.f32x2_3.y, lies)" } else { "clamp(particle.age / particle.lifetime, 0.0, 1.0)" }).replace("SEAT\n", &seat.replace("SEATS", &SEATS.to_string())).replace("LANDING\n", &landing);
