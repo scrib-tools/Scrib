@@ -21,13 +21,14 @@ user's tags as one set (`sf_interaction_bevy/src/activate.rs` `offered_verbs`). 
 
 ## Owner
 
-The course is a choice: `docs/reviews/sheet-sample-quest-2026-12-25.html` (A free her; B she asks a favour, recommended; C several ways in). Not answered yet. Built meanwhile: A, which B and C contain.
-That the key stays: (decided by the agents, owner to confirm).
+The page: `docs/reviews/sheet-sample-quest-2026-12-25.html` (A free her; B she asks a favour; C several ways in). Owner, 2026-12-25, 18:00: "B (free her, then the favour, truth or lie); the key stays with the player: yes."
+Built: B. That the lie pays with Gwen's blade and cannot be taken back: (decided by the agents, owner to confirm).
 
 ## How it works
 
 - `records/yard.ron` holds all of it: Finn, Gwen, the thief, what he has on him, the key, the kind of door, the steps and every rule. Words: `l10n/en/sample.ftl`. Places: `levels/start.ron`.
-- Steps: 10 get the key, 20 unlock the yard, 30 tell Finn, 40 over. The key put down again: back to 10.
+- Steps: 10 get the key, 20 unlock the yard, 30 tell Finn, then 40, over: he has the truth and pays five pearls; or 35, he believes the lie, and 50, over: Gwen has paid
+  her blade. What each of them says afterwards reads the step the quest ended on. The key put down again: back to 10.
 - Any order counts: the thief beaten, the yard open or Gwen met before Finn asks.
 - One more locked door needs a file: a kind that asks for `has.<its key>`, and an outcome that adds its own `unlocked` state.
 - After a load the door is locked again, as no save holds an object's state (`sample.md` "What the engine lacks" 18). The key stays, so nobody is stuck.
