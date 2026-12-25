@@ -755,6 +755,12 @@ fn spawn_slice(
     }
 }
 
+fn mark_filter(commands: &mut Commands, parts: &JournalParts, chosen: QuestFilter) {
+    for (filter, e) in parts.filter_buttons {
+        commands.entity(e).insert(classes("sf-journal-filter", &[("selected", filter == chosen)]));
+    }
+}
+
 /// The list's page: quest filters or letter tabs, and the keyed rows.
 fn sync_index(
     commands: &mut Commands,
@@ -842,9 +848,7 @@ fn sync_index(
             colors,
         );
     } else {
-        for (filter, e) in parts.filter_buttons {
-            commands.entity(e).insert(classes("sf-journal-filter", &[("selected", filter == ui.screen.quest_filter())]));
-        }
+        mark_filter(commands, parts, ui.screen.quest_filter());
         let keys = ui.screen.quest_list().to_vec();
         let model = ui.screen.quest_model();
         sync_rows(
