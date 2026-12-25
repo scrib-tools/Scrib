@@ -1,0 +1,19 @@
+// Synthetic test level (docs/specs/test-levels.md): feet on four grounds and off a height (superfargoth step-sounds.md; visual check
+// AU-10). Meters, y up, x east, z south; spawn yaw in degrees, 0 faces -z. Strips 3 m wide run north, blocks to jump from stand at their end.
+(
+    name: "step-sounds",
+    description: "Strips of bare ground, wood, stone and metal to walk on, blocks of 0.5, 1.5 and 3 m to jump from",
+    weather: Some("clear"),
+    cameras: [(name: "behind", eye: (0.0, 2.2, 9.0), target: (0.0, 0.8, 0.0))],
+    spawns: [(name: "start", at: (0.0, 0.0, 6.0))],
+    objects: [
+        (name: "floor", shape: Ground(size: (30.0, 30.0))),
+        // The words are those of `records/step_sounds.ron`.
+        (name: "wood", shape: Box(size: (3.0, 0.05, 10.0)), at: (-3.5, 0.0, -1.0), material: Orange, surface: Some("wood")),
+        (name: "stone", shape: Box(size: (3.0, 0.05, 10.0)), at: (3.5, 0.0, -1.0), material: Grey, surface: Some("stone")),
+        (name: "metal", shape: Box(size: (3.0, 0.05, 10.0)), at: (7.0, 0.0, -1.0), material: Blue, surface: Some("metal")),
+        (name: "low", shape: Box(size: (2.0, 0.5, 2.0)), at: (-2.0, 0.0, -9.0), material: Yellow, surface: Some("stone")),
+        (name: "middle", shape: Box(size: (2.0, 1.5, 2.0)), at: (0.0, 0.0, -9.0), material: Yellow, surface: Some("stone")),
+        (name: "high", shape: Box(size: (2.0, 3.0, 2.0)), at: (2.0, 0.0, -9.0), material: Yellow, surface: Some("stone")),
+    ],
+)

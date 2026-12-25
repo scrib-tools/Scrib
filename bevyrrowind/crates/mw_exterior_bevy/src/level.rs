@@ -82,6 +82,8 @@ mod upscale_lab_tests;
 #[cfg(test)]
 mod impact_sounds_tests;
 #[cfg(test)]
+mod step_sounds_tests;
+#[cfg(test)]
 mod break_in_tests;
 #[cfg(test)]
 mod sneak_eye_tests;

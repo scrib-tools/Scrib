@@ -1232,6 +1232,15 @@
             checks: ["AU-9"],
         ),
         (
+            name: "level-step-sounds",
+            level: "step-sounds",
+            hour: 12.0,
+            description: "Greybox for the sounds of feet: four strips to walk on, bare ground, wood, stone and metal, and a stair of blocks to jump from (camera: behind; Insert kit panel: on / off, how loud, how far)",
+            look_for: "the log says `audio: cue step_ground_wood ...` on the wooden strip, another ground on each, `audio: cue defaultland ...` after a jump down",
+            flags: ["--weather", "clear", "--set", "audio.step.enabled=true"],
+            checks: ["AU-10"],
+        ),
+        (
             name: "level-particles",
             level: "particles",
             hour: 19.0,
