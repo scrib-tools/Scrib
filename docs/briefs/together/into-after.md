@@ -2,6 +2,13 @@
 
 **Everything of this branch is in `claude/after`** (af3672bf7, pushed 11:45 UTC). Nothing is left to take.
 
+## For the last cut (13:30 UTC): one test will be red, its repair is here
+**`mw_exterior_bevy` `level::foot_steps_tests::the_panel_has_the_switch_and_its_sliders_and_no_key` fails in `ci/after23` and `ci/after24`** (and on `claude/after` 27cc46e02): the panel got the slider `fit`, the test's
+list did not. Repair, one word in one test: **d195e412f** on `claude/together` (`git cherry-pick d195e412f`). With it all 12 tests of that level and of the walking people are green on Linux, the animation files fetched
+from Git LFS. `main` does not have the fault.
+- The other reds of `ci/after17` and `ci/after21` (theme sizes, golden frames, coming back, quick keys, the spellmaker's room, walking people) are green on Linux on `claude/after` at 12:57 UTC or later.
+- 13:22 UTC, c7d461999: clippy of the workspace stopped at `sf_audio` `cue_records.rs`:48; repaired by its lane in 29bb2f2a2, and not in the cut.
+
 ## Evening run (12:00 to 12:55 UTC)
 **`claude/after` at d56c190cd: clippy of the workspace, all targets, green (12:50 UTC), all five gates too.** Tests on Linux: `mw_rpg_bevy` 862 and `sf_sample` 195 green at 84712c95c; the 50 theme tests of
 `mw_boot_bevy` green at bf9f39c36.
