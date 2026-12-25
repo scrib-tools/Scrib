@@ -221,3 +221,115 @@ fn a_pitch_counts_only_with_its_switch() {
     };
     assert_eq!((run(true), run(false)), (true, false));
 }
+
+/// A made-up low animal on four legs, 0.48 m high and 1.1 m from nose to tail: trunk, neck and head, tail, four paws, each a
+/// limb of its own. It faces +Z.
+fn crawler() -> sf_combat::HurtSet {
+    // (from, to, radius) in the root's space.
+    let parts = [
+        (Vec3::new(0.0, 0.28, -0.25), Vec3::new(0.0, 0.3, 0.2), 0.13),
+        (Vec3::new(0.0, 0.32, 0.25), Vec3::new(0.0, 0.26, 0.45), 0.08),
+        (Vec3::new(0.0, 0.25, -0.3), Vec3::new(0.0, 0.08, -0.55), 0.03),
+        (Vec3::new(0.12, 0.05, 0.2), Vec3::new(0.12, 0.2, 0.15), 0.04),
+        (Vec3::new(-0.12, 0.05, 0.2), Vec3::new(-0.12, 0.2, 0.15), 0.04),
+        (Vec3::new(0.12, 0.05, -0.25), Vec3::new(0.12, 0.2, -0.2), 0.04),
+        (Vec3::new(-0.12, 0.05, -0.25), Vec3::new(-0.12, 0.2, -0.2), 0.04),
+    ];
+    let shapes = parts.map(|(a, b, r): (Vec3, Vec3, f32)| (0, (a.midpoint(b), Quat::from_rotation_arc(Vec3::Y, (b - a).normalize())), r, a.distance(b) * 0.5, 0));
+    sf_combat::HurtSet::from_capsules(shapes, vec!["core".into()], &[Trs::IDENTITY])
+}
+
+/// How a swing at the crawler is leaned.
+#[derive(Clone, Copy)]
+enum Arm {
+    Upright,
+    Solved,
+    /// At this angle from the first tick to the last, degrees.
+    Held(f32),
+}
+
+/// One blow of `class` at a [`crawler`] turned `turned` rad from facing the attacker, `dist` m away; `limbs`: on them, else on
+/// the capsule around them.
+fn at_a_crawler(class: ActionClass, (dist, turned): (f32, f32), limbs: bool, step_in: bool, arm: Arm) -> World {
+    let text = if step_in { SHEET.replacen("NoTurn(0.15, 0.32)", "NoTurn(0.15, 0.32), Step(0.4, 1.2, 45.0, 0.08, 0.32)", 1) } else { SHEET.to_owned() };
+    let mut w = pair_with(&load(&text, &clip_len).expect("loads"), 0.0, dist);
+    let mut own = w.sheet.clone();
+    own.key = sf_action::MovesetKey::of("test.crawler");
+    w.movesets.insert(own.clone());
+    let mut tracks = SocketTracks::default();
+    for (slot, track) in sockets() {
+        tracks.insert(slot, track);
+    }
+    if limbs {
+        tracks.insert_rig(own.key, crawler(), []);
+    }
+    w.sockets = Box::new(tracks);
+    w.actors[1].fighter.moveset = own.key;
+    w.actors[1].fighter.hurt = HurtShape::from_capsule(0.25, 0.48);
+    w.actors[1].body = Body::at(Vec3::Z * dist, std::f32::consts::PI + turned);
+    w.actors[0].soft_aim = true;
+    w.lean = LeanRules { rate: RATE, to_target: matches!(arm, Arm::Solved), by_view: matches!(arm, Arm::Held(_)) };
+    for t in 0..70 {
+        let mut cmd = if t == 0 { press(class) } else { Command::default() };
+        if let Arm::Held(deg) = arm {
+            cmd.swing_pitch = Some(-deg.to_radians());
+        }
+        w.run(&[cmd]);
+    }
+    w
+}
+
+/// A low, small body is struck on its own limbs from wherever the blade bent down gets to it, whichever way it stands; upright
+/// the blade passes over it.
+#[test]
+fn a_low_small_body_is_struck_on_its_limbs() {
+    for class in [ActionClass::Light, ActionClass::Heavy] {
+        for at in [(0.8, 0.0), (1.0, 0.0), (1.2, 0.0), (0.8, 1.57), (1.0, 1.57), (0.8, std::f32::consts::PI), (1.2, std::f32::consts::PI)] {
+            let [leaned, upright] = [Arm::Solved, Arm::Upright].map(|arm| at_a_crawler(class, at, true, false, arm));
+            assert!(!leaned.landings().is_empty(), "{class:?} at {at:?}: {:?}", leaned.whiffs);
+            assert!(upright.landings().is_empty(), "{class:?} at {at:?}: upright it goes over");
+        }
+    }
+}
+
+/// A blow that brings its fighter no nearer is leaned for where the two stand, not for a lunge that never comes: at the end of
+/// its reach the angle that would do from nearer passes over.
+#[test]
+fn a_blow_without_a_lunge_is_leaned_for_where_it_stands() {
+    for at in [(1.6, 0.0), (1.5, std::f32::consts::PI)] {
+        let w = at_a_crawler(ActionClass::Heavy, at, true, false, Arm::Solved);
+        assert!(!w.landings().is_empty(), "{at:?}: {:?}", w.whiffs);
+    }
+}
+
+/// BG-434: a level blade at a low, small body, upright, leaning, and held at every angle the trunk bends to: what no angle
+/// strikes is out of reach, what one does and the solver does not is the solver's miss.
+#[test]
+#[ignore = "measurement: blows at a low, small body, upright and leaning (prints)"]
+fn swings_at_a_crawler() {
+    for (limbs, on) in [(false, "capsule"), (true, "limbs")] {
+        for (class, step_in, name) in [(ActionClass::Light, false, "slash"), (ActionClass::Light, true, "slash with a step-in"), (ActionClass::Heavy, false, "thrust")] {
+            let (mut n, mut upright, mut solved, mut could) = (0, 0, 0, 0);
+            let mut far = Vec::new();
+            for turned in [0.0, 0.8, 1.57, 2.4, std::f32::consts::PI] {
+                for d in 0..11 {
+                    let at = (0.8 + 0.1 * d as f32, turned);
+                    let lands = |arm| !at_a_crawler(class, at, limbs, step_in, arm).landings().is_empty();
+                    let angles: Vec<i32> = (0..=55).filter(|&a| lands(Arm::Held(a as f32))).collect();
+                    n += 1;
+                    upright += u32::from(lands(Arm::Upright));
+                    could += u32::from(!angles.is_empty());
+                    if angles.is_empty() {
+                        far.push(format!("{:.1}/{turned:.1}", at.0));
+                    }
+                    let w = at_a_crawler(class, at, limbs, step_in, Arm::Solved);
+                    solved += u32::from(!w.landings().is_empty());
+                    if w.landings().is_empty() && !angles.is_empty() {
+                        println!("  {on}, {name}, {:.1} m, turned {turned:.1}: missed, though {:?} to {:?} degrees land: {:?}", at.0, angles[0], angles[angles.len() - 1], w.whiffs);
+                    }
+                }
+            }
+            println!("{on}, {name}: {n} blows; upright {upright} land, leaning {solved}, at some angle {could}; at none (m / rad): {}", far.join(" "));
+        }
+    }
+}

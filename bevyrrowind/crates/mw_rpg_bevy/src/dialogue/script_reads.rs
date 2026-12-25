@@ -9,7 +9,7 @@ use sf_effects_bevy::sf_effects::EffectOp;
 use sf_records::RecordId;
 use sf_rpg::{ConversationCtx, Loadout};
 use sf_stats_bevy::sf_stats::StatOwner;
-use tes3::esp::{FilterFunction, Spell, SpellType};
+use tes3::esp::{EffectId2, FilterFunction, Spell, SpellType};
 
 use super::{Rpg, View, player_key};
 
@@ -48,6 +48,13 @@ impl View<'_> {
 
     fn has_kind(&self, ctx: &ConversationCtx, target: &Target, kind: SpellType) -> bool {
         self.book(ctx, target).iter().any(|s| self.c.records.get::<Spell>(s).is_some_and(|s| s.data.spell_type == kind))
+    }
+
+    /// `target` has an ability, curse or disease with `effect`: those always work on whoever has them.
+    fn carries_effect(&self, ctx: &ConversationCtx, target: &Target, effect: EffectId2) -> bool {
+        let lasting = |s: &&Spell| !matches!(s.data.spell_type, SpellType::Spell | SpellType::Power);
+        let mut spells = self.book(ctx, target).iter().filter_map(|s| self.c.records.get::<Spell>(s)).filter(lasting);
+        spells.any(|s| s.effects.iter().any(|e| e.magic_effect == effect))
     }
 
     fn facts_of(&self, ctx: &ConversationCtx, target: &Target) -> Option<&ActorFacts> {
@@ -93,7 +100,7 @@ impl View<'_> {
         })
     }
 
-    /// The conditions on who talks to whom and on the player's diseases; `None`: another one.
+    /// The conditions on who talks to whom, whether they have before, and on the player's diseases; `None`: another one.
     pub(super) fn person_condition(&self, ctx: &ConversationCtx, function: FilterFunction) -> Option<f32> {
         use FilterFunction as F;
         let (player, speaker) = (&self.c.player, self.speaker(ctx)?);
@@ -101,9 +108,12 @@ impl View<'_> {
             F::PcSex => player.female,
             F::SameSex => speaker.npc && speaker.female == player.female,
             F::SameRace => speaker.npc && speaker.race.is_some() && speaker.race == player.race,
-            F::PcCommonDisease | F::PcBlightDisease if self.sheets.player_book(ctx.player).is_none() => return None,
+            F::PcCommonDisease | F::PcBlightDisease | F::PcVampire | F::PcCorprus if self.sheets.player_book(ctx.player).is_none() => return None,
             F::PcCommonDisease => self.has_kind(ctx, &Target::Player, SpellType::Disease),
             F::PcBlightDisease => self.has_kind(ctx, &Target::Player, SpellType::Blight),
+            F::TalkedToPc => self.s.talked.0.contains(&ctx.speaker) && self.c.first_talk != Some(ctx.speaker),
+            F::PcVampire => self.carries_effect(ctx, &Target::Player, EffectId2::Vampirism),
+            F::PcCorprus => self.carries_effect(ctx, &Target::Player, EffectId2::Corprus),
             _ => return None,
         };
         Some(if on { 1.0 } else { 0.0 })
@@ -135,7 +145,7 @@ mod tests {
     use sf_records::RecordDb;
     use sf_rpg::{ActorKey, Attrs, PlayerId};
     use sf_stats_bevy::sf_stats::Sheet;
-    use tes3::esp::{Faction, Npc, SpellData};
+    use tes3::esp::{Effect, Faction, Npc, SpellData};
 
     use super::super::id;
     use super::*;
@@ -167,6 +177,15 @@ mod tests {
         for (name, spell_type) in [("grey cough", SpellType::Blight), ("warm hands", SpellType::Spell)] {
             let data = SpellData { spell_type, ..SpellData::default() };
             db.define(src, id(name), Spell { id: name.into(), data, ..Spell::default() }).unwrap();
+        }
+        for (name, spell_type, magic_effect) in [
+            ("night blood", SpellType::Ability, EffectId2::Vampirism),
+            ("make blood", SpellType::Spell, EffectId2::Vampirism),
+            ("slow rot", SpellType::Disease, EffectId2::Corprus),
+        ] {
+            let data = SpellData { spell_type, ..SpellData::default() };
+            let effects = vec![Effect { magic_effect, ..Effect::default() }];
+            db.define(src, id(name), Spell { id: name.into(), data, effects, ..Spell::default() }).unwrap();
         }
         db.define(src, id("healers"), Faction { id: "healers".into(), ..Faction::default() }).unwrap();
         let healer = Npc { id: "healer".into(), name: "Healer".into(), race: "hillfolk".into(), faction: "healers".into(), ..Npc::default() };
@@ -207,6 +226,50 @@ mod tests {
         assert!(holds(&mut rpg, &sick, "Player->HasItemEquipped \"tin ring\" == 0"), "carried is not worn");
     }
 
+    /// A line with Morrowind's own weather condition is said in that weather and not in another: the original's filter
+    /// and `world.*` read the same sky. Before the host tells of any weather the filter has no answer.
+    #[test]
+    fn people_greet_by_the_weather() {
+        use sf_rpg::rules::{FactPath, FactValue, Outside, sym};
+        use tes3::esp::{Dialogue, DialogueInfo, DialogueType2, Filter, FilterComparison, FilterType, FilterValue};
+        let mut db = RecordDb::new();
+        mw_records::register_kinds(&mut db).unwrap();
+        let src = db.add_source("test", &[]);
+        db.define(src, id("healer"), Npc { id: "healer".into(), name: "Healer".into(), ..Npc::default() }).unwrap();
+        let dial = Dialogue { id: "Greeting 1".into(), dialogue_type: DialogueType2::Greeting, ..Dialogue::default() };
+        db.define(src, id("Greeting 1"), dial.clone()).unwrap();
+        let rain = Filter {
+            filter_type: FilterType::Function,
+            function: FilterFunction::Weather,
+            comparison: FilterComparison::Equal,
+            value: FilterValue::Integer(4),
+            ..Filter::default()
+        };
+        for (n, prev, text, filters) in [("1", "", "You are dripping.", vec![rain]), ("2", "1", "Good day.", Vec::new())] {
+            let mut info = DialogueInfo { id: n.into(), prev_id: prev.into(), text: text.into(), filters, ..DialogueInfo::default() };
+            (info.data.speaker_rank, info.data.player_rank) = (-1, -1);
+            db.define(src, mw_records::keys::info(&dial, &info), info).unwrap();
+        }
+        let mut rpg = Rpg::new(Arc::new(db)).unwrap();
+        assert!(rpg.add_actor(HEALER, &id("healer"), ""));
+        let sick = Sick(Vec::new());
+        let mut greets = |weather: Option<RecordId>| {
+            rpg.set_outside(Outside { weather, raining: false, night: false });
+            let (talk, _) = rpg.open(HEALER, &sick).expect("the healer greets");
+            talk.session.history()[0].text.clone()
+        };
+        let of = |name: &str| Some(mw_weather::preset_id_of(name));
+        assert_eq!(greets(None), "Good day.");
+        assert_eq!(greets(of("Clear")), "Good day.");
+        assert_eq!(greets(of("Rain")), "You are dripping.");
+        assert_eq!(greets(Some(id("a mod's own"))), "Good day.");
+
+        rpg.set_outside(Outside { weather: of("Rain"), raining: true, night: false });
+        let v = View { c: &rpg.content, s: &rpg.state, g: &rpg.script_locals, sheets: &sick };
+        let raining = FactPath { head: sym::RAINING, arg: None, tail: None };
+        assert_eq!(MwView::outside(&v).and_then(|o| o.fact(&raining)), Some(FactValue::Int(1)));
+    }
+
     #[test]
     fn a_cure_leaves_the_book_and_an_unknown_spell_changes_nothing() {
         let mut rpg = game();
@@ -235,6 +298,9 @@ mod tests {
         assert_eq!(ask(&sick, FilterFunction::PcBlightDisease), Some(1.0));
         assert_eq!(ask(&sick, FilterFunction::PcCommonDisease), Some(0.0));
         assert_eq!(ask(&sick, FilterFunction::SameRace), Some(1.0));
+        assert_eq!(ask(&Sick(vec![id("night blood")]), FilterFunction::PcVampire), Some(1.0));
+        assert_eq!(ask(&Sick(vec![id("make blood")]), FilterFunction::PcVampire), Some(0.0), "known, not cast");
+        assert_eq!(ask(&Sick(vec![id("slow rot")]), FilterFunction::PcCorprus), Some(1.0));
         assert_eq!(ask(&mw_rpg::NoSheets, FilterFunction::PcBlightDisease), None, "no magic in this run");
     }
 }

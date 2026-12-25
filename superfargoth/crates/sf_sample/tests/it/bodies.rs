@@ -70,15 +70,15 @@ impl Run {
 #[test]
 fn everyone_with_a_body_record_wears_the_model_at_their_own_height() {
     let mut run = Run::dressed(Content::load("start").expect("the sample's files load"));
-    assert_eq!(run.worn().len(), 4, "the player, Ann, Ben and the brute; the post has none");
+    assert_eq!(run.worn().len(), 7, "the player, Ann, Ben, Finn, Gwen, the brute and the thief; the post has none");
     let world = run.app.world_mut();
-    assert_eq!(world.query::<&Dressed>().iter(world).count(), 4);
+    assert_eq!(world.query::<&Dressed>().iter(world).count(), 7);
     let skinned: Vec<_> = world.query::<(&SkinnedMesh, &Mesh3d, &MeshMaterial3d<StandardMaterial>)>().iter(world).collect();
     assert!(!skinned.is_empty() && skinned.iter().all(|(s, ..)| !s.joints.is_empty()));
     let colours = world.run_system_once(|used: Query<&MeshMaterial3d<StandardMaterial>, With<SkinnedMesh>>, all: Res<Assets<StandardMaterial>>| {
         used.iter().filter_map(|m| all.get(&m.0)).map(|m| format!("{:?}", m.base_color)).collect::<std::collections::BTreeSet<_>>().len()
     }).expect("runs");
-    assert_eq!(colours, 5, "one for each of the four, and the joints' own");
+    assert_eq!(colours, 8, "one for each of the seven, and the joints' own");
     let mine = run.mine();
     let (head, foot) = (run.joint(mine, "Head"), run.joint(mine, "foot_l"));
     assert!(head.y > 1.3 && head.y < 1.8 && foot.y > 0.0 && foot.y < 0.25, "it stands: head {head}, foot {foot}");
@@ -112,7 +112,7 @@ fn one_more_body_is_a_record_of_a_mod() {
     file("mod.toml", "id = \"posts\"\nname = \"Posts\"\nversion = \"1.0.0\"\n[content]\nassets = [\"assets\"]\nrecords = [\"records/\"]\n");
     file("assets/records/post.ron", &record("sample/post", "models/person.glb"));
     let mut run = Run::dressed(Content::load_mod(folder.path(), "start").expect("the mod loads"));
-    assert_eq!(run.worn().len(), 5);
+    assert_eq!(run.worn().len(), 8);
     let refused = || SamplePlugin::new(Content::load_mod(folder.path(), "start").expect("the mod loads")).err().expect("refused");
     file("assets/records/post.ron", &record("sample/post", "models/none.glb"));
     assert!(refused().contains("models/none.glb"));

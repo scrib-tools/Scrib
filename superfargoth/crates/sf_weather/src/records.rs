@@ -769,6 +769,8 @@ pub struct Climate {
     pub cues: Vec<Cue>,
     /// Random one-shot ambience of the region (birds, insects, distant calls).
     pub one_shots: Vec<OneShotSet>,
+    /// How mossy its stones, walls and trunks are, 0 (dry, bare) to 1 (moss.md in the framework's specs).
+    pub moss: f32,
 }
 
 impl Default for Climate {
@@ -780,6 +782,7 @@ impl Default for Climate {
             storm_source: None,
             cues: Vec::new(),
             one_shots: Vec::new(),
+            moss: 0.0,
         }
     }
 }
