@@ -1,0 +1,25 @@
+// A candle, or the wick of a lantern: one small flame that stands, sways a little and is never out. No sparks, no smoke. Put it where
+// the flame starts. (`sf.fx.effect`; the words are explained in torch_flame.ron and spark_burst.ron.) Every value is a Guess until the
+// owner looked, but the glow: the numbers of the game's emitter class `flame` (superfargoth/docs/specs/emitters.md, E2).
+[
+  define(kind: "sf.fx.effect", id: "candle_flame", value: (
+    max_distance_m: 60.0,
+    emitters: [
+      // About four lives one over the other, so that none is seen to begin or end; 0.04 m wide and 0.1 m high.
+      (
+        spawn: Rate(5),
+        shape: Disc(radius: 0.002),
+        life_s: (0.7, 1.0),
+        size_m: [(0.0, 0.03), (0.35, 0.04), (1.0, 0.032)],
+        color: [(0.0, (1.0, 0.3, 0.02, 0.0)), (0.3, (1.0, 0.3, 0.02, 0.9)), (0.7, (1.0, 0.3, 0.02, 0.9)), (1.0, (1.0, 0.2, 0.01, 0.0))],
+        facing: Upright, tall: 2.5, lean: 0.006,
+        erode: (cell_m: 0.04, rise_m_s: 0.25, bend: 0.15, feather: 0.35),
+        core: (1.0, 0.82, 0.4),
+        cover: 0.3,
+        light: Glow(nits: 115.2, on_screen: 0.25),
+        capacity: 64,
+        inherit_tint: false,
+      ),
+    ],
+  )),
+]

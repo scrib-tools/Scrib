@@ -10,7 +10,7 @@ use sf_combat::flinch::{Flinch, FlinchTuning, flinches};
 
 use crate::{Combatant, HitLanded};
 
-/// `combat.flinch.*`, copied in by the host. Default: off.
+/// `combat.flinch.*`, live by `tuning.rs`. Default: off.
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct FlinchFeel(pub FlinchTuning);
 

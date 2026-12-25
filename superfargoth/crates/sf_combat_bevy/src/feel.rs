@@ -34,7 +34,7 @@ impl Default for HitFeelSettings {
     }
 }
 
-/// The gamepads' switch and the body's thuds (the host copies the tunables in).
+/// The gamepads' switch and the body's thuds (live by `tuning.rs`).
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct ThudFeel(pub sf_combat::ThudTuning);
 

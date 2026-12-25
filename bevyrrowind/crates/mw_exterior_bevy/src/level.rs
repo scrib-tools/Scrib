@@ -49,6 +49,7 @@ pub mod cloud_lab;
 pub mod day;
 pub mod cloth;
 pub mod effects;
+pub mod heat;
 pub mod movers;
 pub mod nav;
 mod pack;
@@ -70,6 +71,8 @@ pub mod steps;
 pub mod street_life;
 #[cfg(test)]
 mod fight_music_tests;
+#[cfg(test)]
+mod upscale_lab_tests;
 #[cfg(test)]
 mod impact_sounds_tests;
 #[cfg(test)]
@@ -237,12 +240,12 @@ pub fn pick_camera<'a>(level: &'a Level, flag: &mut Option<String>) -> &'a sf_le
     named.unwrap_or(&level.cameras[0])
 }
 
-/// A test level performs every move, with its clip or a stand-in (`perform.stand_ins`, `mw_walkers_bevy::stand_in`),
+/// A test level performs every move, with its clip or a stand-in (`perform.stand_ins`, `sf_people_bevy::stand_in`),
 /// and its walkers and fighters cross navmesh links (`ai.nav.link.walkers`, `.fighters`): on at the preset layer, so a command line or the console still turns it off.
 fn stand_ins_on(tunables: Option<ResMut<sf_tunables_bevy::Tunables>>) {
     use sf_ai_bevy::link_cross::{LINK_FIGHTERS, LINK_WALKERS};
     let Some(mut t) = tunables else { return };
-    for switch in [&mw_walkers_bevy::stand_in::PERFORM_STAND_INS, &LINK_WALKERS, &LINK_FIGHTERS] {
+    for switch in [&sf_people_bevy::stand_in::PERFORM_STAND_INS, &LINK_WALKERS, &LINK_FIGHTERS] {
         if let Ok(id) = t.0.id_of(switch) {
             let _ = t.0.write(id, true, sf_tunables_bevy::sf_tunables::SetBy::Preset);
         }
@@ -382,6 +385,7 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     known::add(app, &setup.level);
     sparring_drinks::add(app, &setup.level);
     effects::add(app, &setup.level, &setup.worldspace);
+    heat::add(app, &setup.level, &setup.worldspace);
     burning::add(app, &setup.level, &setup.worldspace);
     cloth::add(app, &setup.level, &setup.worldspace);
     movers::add(app, &setup.level, &setup.worldspace);

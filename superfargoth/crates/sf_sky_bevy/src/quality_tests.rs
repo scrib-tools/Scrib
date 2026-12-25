@@ -88,7 +88,7 @@ fn prepasses_follow_contact_shadows_gtao_and_the_temporal_resolve() {
     let mut app = app();
     app.insert_resource(crate::ActiveRenderPath(sf_sky::RenderPath::Raster))
         .configure_sets(bevy_app::Update, (crate::SkySystems::RenderPath, crate::path::PathSystems));
-    crate::upscale::build(&mut app);
+    crate::upscale::init(&mut app);
     let camera = app.world_mut().spawn((crate::RenderPathCamera, ViewQualityCamera)).id();
     let read = |app: &App| {
         let w = app.world();
@@ -117,6 +117,11 @@ fn prepasses_follow_contact_shadows_gtao_and_the_temporal_resolve() {
     set(&mut app, "render.ssao.quality", "off");
     assert!(app.world().get::<TemporalAntiAliasing>(camera).is_some(), "the binding reached the camera");
     assert_eq!(read(&app), (true, false, true, Some(Msaa::Off)), "TAA alone");
+    // Which upscaler, and how sharp, by their tunables.
+    set(&mut app, "render.upscaler", "auto");
+    set(&mut app, "render.fsr.sharpness", "0.4");
+    assert_eq!(*app.world().resource::<crate::UpscalerChoice>(), crate::UpscalerChoice(sf_sky::Upscaler::Auto));
+    assert_eq!(*app.world().resource::<crate::FsrSharpness>(), crate::FsrSharpness(0.4));
     set(&mut app, "render.upscaling", "off");
     assert!(app.world().get::<TemporalAntiAliasing>(camera).is_none());
     assert_eq!(read(&app), (false, false, false, Some(Msaa::Sample4)), "off again: plain view");

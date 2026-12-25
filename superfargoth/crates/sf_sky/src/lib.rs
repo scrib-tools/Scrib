@@ -100,8 +100,47 @@ pub enum Upscaling {
     /// Native resolution, temporal anti-aliasing (Bevy's TAA): the base for
     /// grain-free stochastic effects (soft shadows, dithered fades, fog).
     Taa,
-    /// NVIDIA DLSS Super Resolution (RTX GPUs; falls back to `Taa`).
+    /// An upscaler at this quality. As a setting: whichever [`Upscaler`] allows and the machine has, else `Taa`.
+    /// As what runs: NVIDIA DLSS Super Resolution.
     Dlss(UpscaleQuality),
+    /// AMD FSR 3.1, on every GPU with the features. Only what runs, never parsed: [`Upscaler`] asks for it.
+    Fsr(UpscaleQuality),
+}
+
+/// Which upscaler serves a quality of [`Upscaling`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Upscaler {
+    /// DLSS only.
+    #[default]
+    Dlss,
+    /// DLSS where it runs, else FSR.
+    Auto,
+    /// FSR only, on NVIDIA too.
+    Fsr,
+}
+
+impl Upscaler {
+    /// The setting's values.
+    pub const NAMES: &'static [&'static str] = &["dlss", "auto", "fsr"];
+
+    /// `dlss`, `auto` or `fsr`.
+    #[must_use]
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw {
+            "dlss" => Some(Self::Dlss),
+            "auto" => Some(Self::Auto),
+            "fsr" => Some(Self::Fsr),
+            _ => None,
+        }
+    }
+}
+
+/// The upscalers a machine can run.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Upscalers {
+    pub dlss: bool,
+    pub fsr: bool,
 }
 
 /// Render resolution of a temporal upscaler, as a fraction of the output.
@@ -142,11 +181,32 @@ impl UpscaleQuality {
             .find(|(_, q)| *q == self)
             .map_or("auto", |(n, _)| n)
     }
+
+    /// Output pixels to a rendered one along each axis, for FSR (AMD's quality modes); DLSS brings its own.
+    /// `Auto` picks the mode by the size of the output as DLSS does (`dlss_wgpu`, `types.rs` `as_quality`).
+    #[must_use]
+    pub fn ratio(self, output: [u32; 2]) -> f32 {
+        // tunables: const (external contract: the modes' ratios, and DLSS's bounds in pixels)
+        match self {
+            Self::Auto => match u64::from(output[0]) * u64::from(output[1]) {
+                0..2_030_000 => Self::Native,
+                2_030_000..3_680_000 => Self::Quality,
+                3_680_000..8_290_000 => Self::Performance,
+                _ => Self::UltraPerformance,
+            }
+            .ratio(output),
+            Self::Native => 1.0,
+            Self::Quality => 1.5,
+            Self::Balanced => 1.7,
+            Self::Performance => 2.0,
+            Self::UltraPerformance => 3.0,
+        }
+    }
 }
 
 impl Upscaling {
     /// Parses a setting: `off`, `taa`, or a quality name (`auto`, `native`/`dlaa`,
-    /// `quality`, `balanced`, `performance`, `ultra-performance`) for DLSS.
+    /// `quality`, `balanced`, `performance`, `ultra-performance`) for an upscaler.
     ///
     /// # Errors
     /// Unknown names; the message lists the known ones.
@@ -168,30 +228,54 @@ impl Upscaling {
             })
     }
 
-    /// The setting that actually runs: DLSS only where it is supported,
+    /// What actually runs: the upscaler that is asked for and there,
     /// else TAA (the temporal resolve stays; MSAA only when asked for).
     #[must_use]
-    pub fn resolve(self, dlss_supported: bool) -> Self {
-        match self {
-            Self::Dlss(_) if !dlss_supported => Self::Taa,
-            _ => self,
+    pub fn resolve(self, upscaler: Upscaler, there: Upscalers) -> Self {
+        let (Self::Dlss(quality) | Self::Fsr(quality)) = self else { return self };
+        if there.dlss && upscaler != Upscaler::Fsr {
+            Self::Dlss(quality)
+        } else if there.fsr && upscaler != Upscaler::Dlss {
+            Self::Fsr(quality)
+        } else {
+            Self::Taa
         }
     }
 
-    /// Whether a temporal resolve (TAA or DLSS) runs: jittered frames,
+    /// Whether a temporal resolve (TAA, DLSS or FSR) runs: jittered frames,
     /// motion vectors, no MSAA.
     #[must_use]
     pub fn is_temporal(self) -> bool {
         self != Self::Off
     }
 
-    /// `off`, `taa` or the DLSS quality name.
+    /// `off`, `taa` or the quality name, after `fsr` where that runs.
     #[must_use]
     pub fn label(self) -> &'static str {
         match self {
             Self::Off => "off",
             Self::Taa => "taa",
             Self::Dlss(q) => q.name(),
+            Self::Fsr(q) => match q {
+                UpscaleQuality::Auto => "fsr auto",
+                UpscaleQuality::Native => "fsr native",
+                UpscaleQuality::Quality => "fsr quality",
+                UpscaleQuality::Balanced => "fsr balanced",
+                UpscaleQuality::Performance => "fsr performance",
+                UpscaleQuality::UltraPerformance => "fsr ultra-performance",
+            },
+        }
+    }
+}
+
+impl std::fmt::Display for Upscaling {
+    /// What runs, for people: `MSAA`, `TAA`, `DLSS quality`, `FSR quality`.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Off => f.write_str("MSAA"),
+            Self::Taa => f.write_str("TAA"),
+            Self::Dlss(q) => write!(f, "DLSS {}", q.name()),
+            Self::Fsr(q) => write!(f, "FSR {}", q.name()),
         }
     }
 }
