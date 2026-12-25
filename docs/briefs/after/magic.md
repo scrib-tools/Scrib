@@ -5,6 +5,9 @@ The row is in every game's magic window while `magic.words.enabled` is on; in a 
 Scene `level-spell-shapes`: the next-spell key picks, X casts. Ember Ring burns all round you, Ember Breath (hold X) in front, Ember Ray in line, Ember Fall where you aim. Same switches as below, plus particles, on in the
 scene, off in the game. Look for: do you see where each strikes, and are the sizes right? No own flame, beam or sound yet, only balls of particles.
 
+**Not in tonight's `main`** (cut `ci/after24`, d938c2221, compared 25th 21:00): the row "Make a spell" in the magic window came after the cut. There the spell window opens only from the scene's panel (Insert), and
+the shapes are in. The row, the repair "ready at once though the world waits" (dc03bde23) and the panel's reason in words (98f904446) are in `claude/after`; they reach `main` with its next merge.
+
 # Lane `magic` (branch `claude/after-magic-words`)
 
 Spec: `superfargoth/docs/specs/magic.md`, "Making a spell". **Nobody has seen the window; CI never ran.**
