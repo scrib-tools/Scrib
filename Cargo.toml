@@ -156,6 +156,9 @@ navmesh-rs = { version = "=0.2.6", default-features = false, features = ["libm",
 # Save/wire format (sf_save) and the game's round-trip tests.
 postcard = { version = "1", default-features = false, features = ["use-std"] }
 rayon = "1.12"
+# Playing together (net.md "Crate decision"): messages, and UDP under them. sf_net_bevy only.
+renet = "=2.0.1"
+renet_netcode = "=2.0.1"
 # Same version Bevy 0.20 uses (bevy_asset, bevy_reflect): one copy in the tree. Graph assets (sf_anim_graph).
 ron = "0.12"
 # Groundcover override index (sf_groundcover; the version parry3d already pulls in).
@@ -272,6 +275,8 @@ sf_heat = { path = "superfargoth/crates/sf_heat", version = "0.1.0" }
 sf_heat_bevy = { path = "superfargoth/crates/sf_heat_bevy", version = "0.1.0" }
 sf_held_page_bevy = { path = "superfargoth/crates/sf_held_page_bevy", version = "0.1.0" }
 sf_human = { path = "superfargoth/crates/sf_human", version = "0.1.0" }
+sf_human_bevy = { path = "superfargoth/crates/sf_human_bevy", version = "0.1.0" }
+sf_skin_bevy = { path = "superfargoth/crates/sf_skin_bevy", version = "0.1.0" }
 sf_ids = { path = "superfargoth/crates/sf_ids", version = "0.1.0" }
 sf_item_pictures_bevy = { path = "superfargoth/crates/sf_item_pictures_bevy", version = "0.1.0" }
 sf_lamp_place_bevy = { path = "superfargoth/crates/sf_lamp_place_bevy", version = "0.1.0" }
@@ -291,6 +296,8 @@ sf_nav = { path = "superfargoth/crates/sf_nav", version = "0.1.0" }
 sf_nav_bake = { path = "superfargoth/crates/sf_nav_bake", version = "0.1.0" }
 sf_nav_bevy = { path = "superfargoth/crates/sf_nav_bevy", version = "0.1.0", features = ["debug"] }
 sf_nav_recast = { path = "superfargoth/crates/sf_nav_recast", version = "0.1.0" }
+sf_net_bevy = { path = "superfargoth/crates/sf_net_bevy", version = "0.1.0" }
+sf_net = { path = "superfargoth/crates/sf_net", version = "0.1.0" }
 sf_picture_bevy = { path = "superfargoth/crates/sf_picture_bevy", version = "0.1.0" }
 sf_people_bevy = { path = "superfargoth/crates/sf_people_bevy", version = "0.1.0" }
 sf_physics = { path = "superfargoth/crates/sf_physics", version = "0.1.0", features = ["bake"] }
@@ -362,6 +369,7 @@ sf_wind = { path = "superfargoth/crates/sf_wind", version = "0.1.0" }
 sf_wind_bevy = { path = "superfargoth/crates/sf_wind_bevy", version = "0.1.0" }
 sf_world = { path = "superfargoth/crates/sf_world", version = "0.1.0", features = ["bake"] }
 sf_world_bevy = { path = "superfargoth/crates/sf_world_bevy", version = "0.1.0" }
+sf_mount = { path = "superfargoth/crates/sf_mount", version = "0.1.0" }
 sf_wildlife = { path = "superfargoth/crates/sf_wildlife", version = "0.1.0" }
 sf_wildlife_bevy = { path = "superfargoth/crates/sf_wildlife_bevy", version = "0.1.0" }
 sf_world_host_bevy = { path = "superfargoth/crates/sf_world_host_bevy", version = "0.1.0" }
