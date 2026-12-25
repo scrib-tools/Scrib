@@ -18,7 +18,8 @@ Tests of the engine crate have made-up people only: seat, box, workshop, two pla
 One more needs: nothing new is content here.
 
 ## Tried
-On the merge with `after-hosts`: 23 tests of the engine crate green, the censuses, catalog and wiki refs too. Clippy and the walkers' named tests: still running.
+On the merge with `after-hosts`: 23 tests of the engine crate green, the censuses, catalog and wiki refs too. Clippy clean with tests on `sf_people_bevy`, `sf_sample`, `mw_walkers_bevy`, `mw_player_bevy`, `mw_exterior_bevy`, `mw_devtools_bevy`.
+Walkers, tests named activity, slot, errand, directive, follow, door, lead: 181 passed; 0 failed.
 `sf_sample` 122 of 124: `playtest::the_job_is_done_with_a_death_by_rule` and `the_job_is_played_from_the_main_menu...` differ by one tick (195 / 196) where the main menu
 closes; `hosts.md` names the same fault, and the second passes alone. Not run on it: the tests of `mw_exterior_bevy`, `mw_player_bevy`, `mw_devtools_bevy`, `cargo deny`, hakari, CI. Nobody has seen any slice in the game.
 **Open, found by a test in slice 4b, not explained:** in the made-up workshop a held body lets go, gets free and starts afresh; the box lies
