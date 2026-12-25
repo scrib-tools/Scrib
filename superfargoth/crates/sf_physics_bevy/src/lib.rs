@@ -48,6 +48,8 @@ pub mod character;
 mod debug;
 #[cfg(feature = "controller")]
 pub mod fallen;
+#[cfg(feature = "controller")]
+pub mod stumble;
 #[cfg(feature = "ragdoll")]
 pub mod ragdoll;
 #[cfg(feature = "controller")]
@@ -144,7 +146,7 @@ pub struct Physics {
 /// Layers the characters' ground and wall casts see (physics.md
 /// "Controller"): statics, terrain and props; debris never blocks, and
 /// characters avoid each other through ORCA, not collision.
-pub const GROUND_LAYERS: Layer = Layer::STATIC.union(Layer::TERRAIN).union(Layer::PROP);
+pub const GROUND_LAYERS: Layer = Layer::WORLD.union(Layer::PROP);
 
 /// The controller's ground on physics ([`GROUND_LAYERS`] of the active
 /// world): the host's `SfControllerPlugin::<Physics>` probes it.
@@ -308,6 +310,8 @@ impl Plugin for PhysicsPlugin {
         body_block::add(app);
         #[cfg(feature = "controller")]
         fallen::add(app);
+        #[cfg(feature = "controller")]
+        stumble::add(app);
         #[cfg(feature = "controller")]
         proxies::add(app);
         #[cfg(feature = "ragdoll")]
