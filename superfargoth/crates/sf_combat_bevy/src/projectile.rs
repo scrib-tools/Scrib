@@ -310,7 +310,7 @@ pub(crate) fn step<G: GroundProbe + Resource>(
     let world = |from: WorldPos, dir, len, radius| probe?.probe_one(ProbeQuery::sphere(from, dir, len, radius)).map(world_hit);
     let named = |reached: &[Reach]| -> Vec<Reached> { reached.iter().map(|r| Reached { entity: who[r.index], id: targets[r.index].id, distance: r.distance }).collect() };
     let looks = Looks { max: settings.area_max_candidates as usize, los: settings.area_los, lift_m: settings.area_los_lift_m };
-    let ray = |from: WorldPos, dir, len| probe?.probe_one(ProbeQuery::ray(from, dir, len)).map(|h| (h.distance, h.normal));
+    let ray = |from: WorldPos, dir, len| probe?.probe_one(ProbeQuery::ray(from, dir, len)).map(|h| h.distance);
     struck_fields.write_batch(std::mem::take(&mut fields.0).into_iter().map(|StrikeField { token, strike }| {
         let went = field::strike(&strike, &targets, looks, ray);
         FieldStruck { token, strike, reached: named(&went.reached), went: Some(went) }

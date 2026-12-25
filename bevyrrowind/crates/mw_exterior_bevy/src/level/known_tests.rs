@@ -274,7 +274,7 @@ fn the_spell_shapes_level_shows_whom_each_shape_strikes() {
     let hurt = sf_combat::HurtShape::from_capsule(0.3, 1.8);
     let targets: Vec<Target> = (2u64..).zip(&stands).map(|(id, (_, feet))| Target { id: sf_action::CharacterId(id), feet: at(*feet), prev_feet: at(*feet), yaw: 0.0, hurt, evading: false }).collect();
     // The level's one wall, 1.8 m to the left.
-    let wall = |from: sf_coords::WorldPos, dir: Vec3, len: f32| Some((-1.65 - at(Vec3::ZERO).delta_f32(from).x) / dir.x).filter(|d| (0.0..=len).contains(d)).map(|d| (d, Vec3::X));
+    let wall = |from: sf_coords::WorldPos, dir: Vec3, len: f32| Some((-1.65 - at(Vec3::ZERO).delta_f32(from).x) / dir.x).filter(|d| (0.0..=len).contains(d));
     let struck = |spell: &str| -> Vec<&str> {
         let field = match world.resource::<SourceTableRes>().0.get(&RecordId::new(spell)).unwrap().travel.clone().unwrap() {
             sf_effects_bevy::sf_effects::Shape::Around { radius_m } => Field::Around { radius_m },

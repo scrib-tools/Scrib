@@ -11,7 +11,7 @@ use glam::{Quat, Vec3};
 use sf_action::CharacterId;
 use sf_coords::WorldPos;
 
-use crate::area::{Reach, clear, lifted, nearest};
+use crate::area::{Reach, clear, nearest};
 use crate::projectile::{Target, entry};
 use crate::shape::{closest_on_segment, closest_points};
 
@@ -59,10 +59,10 @@ pub struct Looks {
     pub lift_m: f32,
 }
 
-/// Whom `s` strikes. `ray(from, dir, len)`: how far the world lets it and the surface's normal, `None` when it is clear.
+/// Whom `s` strikes. `far(from, dir, len)`: how far the world lets it, `None` when it is clear.
 #[must_use]
-pub fn strike(s: &Strike, targets: &[Target], looks: Looks, ray: impl Fn(WorldPos, Vec3, f32) -> Option<(f32, Vec3)>) -> Struck {
-    let far = |from, dir, len| ray(from, dir, len).map(|(d, _)| d);
+pub fn strike(s: &Strike, targets: &[Target], looks: Looks, far: impl Fn(WorldPos, Vec3, f32) -> Option<f32>) -> Struck {
+    let far = &far;
     let spared = |t: &Target| t.evading || (s.spares_owner && t.id == s.owner);
     let pick = |measure: &dyn Fn(&Target) -> Option<(f32, f32)>, sees: &dyn Fn(WorldPos) -> bool| {
         let near = targets.iter().enumerate().filter(|(_, t)| !spared(t)).filter_map(|(index, t)| {
@@ -81,8 +81,8 @@ pub fn strike(s: &Strike, targets: &[Target], looks: Looks, ray: impl Fn(WorldPo
     match s.field {
         Field::Around { radius_m } => round(s.from, s.from, radius_m),
         Field::AtPoint { range_m, radius_m } => {
-            let (at, normal) = aimed(s, range_m, targets, &ray);
-            round(at, lifted(at, normal, looks.lift_m, far), radius_m)
+            let (at, eye) = aimed(s, range_m, targets, looks.lift_m, far);
+            round(at, eye, radius_m)
         }
         Field::Cone { angle_deg, length_m } => {
             let len = length_m + s.grow_m;
@@ -140,19 +140,19 @@ fn angle_to(t: &Target, from: WorldPos, dir: Vec3, len: f32) -> f32 {
     if away <= t.hurt.radius { 0.0 } else { dir.angle_between(on_body) - (t.hurt.radius / away).asin() }
 }
 
-/// Where the line of [`Field::AtPoint`] ends (module docs), and which way is off it.
-fn aimed(s: &Strike, range: f32, targets: &[Target], ray: impl Fn(WorldPos, Vec3, f32) -> Option<(f32, Vec3)>) -> (WorldPos, Vec3) {
-    let wall = ray(s.from, s.dir, range);
-    let body = targets.iter().filter(|t| !t.evading && t.id != s.owner).filter_map(|t| {
+/// Where the line of [`Field::AtPoint`] ends (module docs), and where to look from: `lift` back on the way there, which is clear
+/// (a point on a surface may lie in it).
+fn aimed(s: &Strike, range: f32, targets: &[Target], lift: f32, far: impl Fn(WorldPos, Vec3, f32) -> Option<f32>) -> (WorldPos, WorldPos) {
+    let stop = |from: WorldPos, dir: Vec3, d: f32| (from.offset(dir * d), from.offset(dir * (d - lift).max(0.0)));
+    let bodies = targets.iter().filter(|t| !t.evading && t.id != s.owner).filter_map(|t| {
         let start = t.feet.delta_f32(s.from);
         entry(&t.hurt, t.yaw, start, start + s.dir * range, 0.0).map(|share| share * range)
     });
-    let body = body.min_by(f32::total_cmp).filter(|d| wall.is_none_or(|(w, _)| *d <= w));
-    if let Some((d, normal)) = body.map(|d| (d, -s.dir)).or(wall) {
-        return (s.from.offset(s.dir * d), normal);
+    if let Some(d) = bodies.chain(far(s.from, s.dir, range)).min_by(f32::total_cmp) {
+        return stop(s.from, s.dir, d);
     }
     let end = s.from.offset(s.dir * range);
-    ray(end, Vec3::NEG_Y, range).map_or((end, Vec3::Y), |(d, normal)| (end.offset(Vec3::NEG_Y * d), normal))
+    far(end, Vec3::NEG_Y, range).map_or((end, end), |d| stop(end, Vec3::NEG_Y, d))
 }
 
 #[cfg(test)]

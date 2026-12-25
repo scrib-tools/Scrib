@@ -24,12 +24,10 @@ fn sent(field: Field) -> Strike {
 }
 
 /// A wall across `z` and a floor at 0.
-fn world(z: f32) -> impl Fn(WorldPos, Vec3, f32) -> Option<(f32, Vec3)> {
+fn world(z: f32) -> impl Fn(WorldPos, Vec3, f32) -> Option<f32> {
     move |from, dir, len| {
         let from = WorldPos::ORIGIN.delta_f32(from);
-        let wall = ((z - from.z) / dir.z, Vec3::Z * -dir.z.signum());
-        let floor = (from.y / -dir.y, Vec3::Y);
-        [wall, floor].into_iter().filter(|(d, _)| d.is_finite() && (0.0..=len).contains(d)).min_by(|a, b| a.0.total_cmp(&b.0))
+        [(z - from.z) / dir.z, from.y / -dir.y].into_iter().filter(|d| d.is_finite() && (0.0..=len).contains(d)).min_by(f32::total_cmp)
     }
 }
 
