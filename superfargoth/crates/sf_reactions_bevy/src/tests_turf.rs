@@ -33,15 +33,16 @@ fn cells(app: &mut App) -> Vec<(CellKey, String)> {
 #[test]
 fn fire_goes_over_the_meadow_stops_at_its_edge_and_it_grows_back() {
     let mut app = meadow();
-    strike(&mut app, "heat", 0.1);
-    assert_eq!(cells(&mut app), [((0, -1), "flaring".to_owned()), ((0, 0), "flaring".to_owned())], "only where it struck: on the border of two");
+    // Near enough to the edge that the ceiling does not end the fire before it.
+    strike(&mut app, "heat", 6.1);
+    assert_eq!(cells(&mut app), [((4, -1), "flaring".to_owned()), ((4, 0), "flaring".to_owned())], "only where it struck: on the border of two");
     wait(&mut app, 0.6);
     assert_eq!(cells(&mut app).len(), 12, "and then all around them");
     wait(&mut app, 6.0);
     let all = cells(&mut app);
     assert!(all.iter().all(|((x, _), _)| *x < 8), "bare ground from 12 m on: {all:?}");
     assert!(all.iter().any(|((x, _), _)| *x == 7), "up to its edge");
-    assert_eq!(all.iter().find(|(key, _)| *key == (0, 0)).map(|(_, s)| s.as_str()), Some("bald"));
+    assert_eq!(all.iter().find(|(key, _)| *key == (4, 0)).map(|(_, s)| s.as_str()), Some("bald"));
     assert!(all.len() <= 150);
     wait(&mut app, 45.0);
     assert_eq!((cells(&mut app).len(), app.world().resource::<Awake>().cells(), app.world().resource::<Awake>().carriers()), (0, 0, 0));
