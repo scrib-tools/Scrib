@@ -6,11 +6,11 @@ use bevy::pbr::AtmosphereEnvironmentMap;
 use bevy::prelude::*;
 use bevy::render::gpu_readback::{Readback, ReadbackComplete};
 use bevy::render::pipelined_rendering::PipelinedRenderingPlugin;
-use bevy::render::render_resource::{TextureFormat, TextureUsages};
+use bevy::render::render_resource::{CachedPipelineState, PipelineCache, PipelineDescriptor, TextureFormat, TextureUsages};
 use bevy::window::ExitCondition;
 use bevy::winit::WinitPlugin;
 
-use crate::{CloudCamera, Clouds, CloudsPlugin, EnvClouds};
+use crate::{CloudCamera, Clouds, CloudsPlugin, CLOUDS_ENV};
 
 /// What was read last, and whether the clouds are to be on: the filtered cube a surface lights itself from.
 #[derive(Resource, Default)]
@@ -44,8 +44,14 @@ fn let_it_be_read(lights: Query<&EnvironmentMapLight, Added<EnvironmentMapLight>
     }
 }
 
+fn switch(app: &mut App, on: bool) {
+    let store = &mut app.world_mut().resource_mut::<sf_tunables_bevy::Tunables>().0;
+    let id = store.id(CLOUDS_ENV.name()).expect("registered");
+    store.set(id, sf_tunables::Value::Bool(on)).expect("a switch");
+}
+
 fn up_with(app: &mut App, camera: Entity, on: bool, coverage: f32) -> [f32; 3] {
-    app.world_mut().resource_mut::<EnvClouds>().enabled = on;
+    switch(app, on);
     app.world_mut().resource_mut::<Clouds>().settings.weather.coverage = coverage;
     // Six faces, then at least one filtering of the cube with them (every eighth frame).
     for _ in 0..20 {
@@ -84,16 +90,27 @@ fn an_overcast_sky_is_in_the_light_of_the_sky() {
     app.cleanup();
     let camera = app.world_mut().spawn((sf_sky_bevy::SkyCamera::default(), CloudCamera, RenderTarget::Image(target.into()), Msaa::Off, Transform::from_xyz(0.0, 30.0, 0.0))).id();
     // Pipelines and noise are built off the thread.
-    app.world_mut().resource_mut::<EnvClouds>().enabled = true;
+    switch(&mut app, true);
+    app.world_mut().resource_mut::<Clouds>().enabled = true;
+    app.world_mut().resource_mut::<Clouds>().settings.weather.coverage = 1.0;
+    let (mut marched, mut frames) = (false, 0);
     let start = std::time::Instant::now();
-    for _ in 0..1_500 {
+    while !marched && start.elapsed().as_secs() < 40 {
         app.update();
         std::thread::sleep(std::time::Duration::from_millis(10));
-        if app.world().get::<AtmosphereEnvironmentMap>(camera).is_some() && crate::render::env_marched(app.sub_app_mut(bevy::render::RenderApp).world_mut()) {
-            break;
-        }
+        frames += 1;
+        marched = crate::render::env_marched(app.sub_app_mut(bevy::render::RenderApp).world_mut());
     }
     println!("marched after {:?}", start.elapsed());
+    if !marched {
+        println!("frames {frames}, noise {}, view {}", app.world().resource::<crate::CloudImages>().noise.is_some(), app.world().get::<AtmosphereEnvironmentMap>(camera).is_some());
+        for p in app.sub_app(bevy::render::RenderApp).world().resource::<PipelineCache>().pipelines() {
+            if let PipelineDescriptor::RenderPipelineDescriptor(d) = &p.descriptor {
+                println!("{:?}: {}", d.label, match &p.state { CachedPipelineState::Ok(_) => "built".into(), CachedPipelineState::Err(e) => format!("{e:?}").chars().take(300).collect::<String>(), _ => "waits".into() });
+            }
+        }
+    }
+    assert!(marched, "the clouds were never marched");
     let clear = up_with(&mut app, camera, false, 1.0);
     let deck = up_with(&mut app, camera, true, 1.0);
     let none = up_with(&mut app, camera, true, 0.0);
