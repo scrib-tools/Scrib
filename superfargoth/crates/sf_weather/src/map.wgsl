@@ -184,7 +184,12 @@ fn resolve(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     // The patches lie over the climates, share the room when they are more than one whole, and leave
     // the climates the rest (`patch::over`); a climate a script holds has no room for them.
-    var over: array<vec4<f32>, 5>;
+    // Five variables, not an array: Direct3D's older compiler (FXC) unrolls every loop that writes `over[k]`, and gives up.
+    var over_a = vec4(0.0);
+    var over_b = vec4(0.0);
+    var over_c = vec4(0.0);
+    var over_d = vec4(0.0);
+    var over_e = vec4(0.0);
     var covered = vec4(0.0);
     if params.kinds > 0u {
         let free = 1.0 - (forced(own) * w + forced(best_c) * (1.0 - w));
@@ -201,11 +206,15 @@ fn resolve(@builtin(global_invocation_id) id: vec3<u32>) {
             }
             let share = ramp(bitcast<vec4<f32>>(patches[kind + 1u]), bitcast<vec4<f32>>(patches[kind + 2u]), min(weight, 1.0));
             covered += share;
-            for (var k = 0u; k < 5u; k += 1u) {
-                over[k] += rows[(params.climates + i) * 5u + k] * of_layer(share, k);
-            }
+            let row = (params.climates + i) * 5u;
+            over_a += rows[row] * of_layer(share, 0u);
+            over_b += rows[row + 1u] * of_layer(share, 1u);
+            over_c += rows[row + 2u] * of_layer(share, 2u);
+            over_d += rows[row + 3u] * of_layer(share, 3u);
+            over_e += rows[row + 4u] * of_layer(share, 4u);
         }
     }
+    var over = array<vec4<f32>, 5>(over_a, over_b, over_c, over_d, over_e);
     let left = 1.0 - min(covered, vec4(1.0));
     let whole = 1.0 / max(covered, vec4(1.0));
     let s = ((t % params.size) + params.size) % params.size;
