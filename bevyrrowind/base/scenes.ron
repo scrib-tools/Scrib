@@ -1237,6 +1237,15 @@
             checks: ["HAZE-1"],
         ),
         (
+            name: "level-wildlife",
+            level: "wildlife",
+            hour: 10.0,
+            description: "Wild animals round a pond, as plain blocks: a herd of large ones, a troop of small ones and a hunter graze, drink, flee and hunt by themselves. You start on the ground; walk up to them (cameras: start, pond, overview; Insert panel: on / off, what they do now, how long they stand and drink)",
+            look_for: "herds wander and drink; both run from the player, the small ones from the hunter too, and calm down again; none in the water or in a rock",
+            flags: ["--weather", "clear", "--set", "wildlife.enabled=true"],
+            checks: ["WILD-1"],
+        ),
+        (
             name: "level-inventory",
             level: "inventory",
             hour: 12.0,

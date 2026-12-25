@@ -356,6 +356,7 @@ sf_wind_bevy = { path = "superfargoth/crates/sf_wind_bevy", version = "0.1.0" }
 sf_world = { path = "superfargoth/crates/sf_world", version = "0.1.0", features = ["bake"] }
 sf_world_bevy = { path = "superfargoth/crates/sf_world_bevy", version = "0.1.0" }
 sf_wildlife = { path = "superfargoth/crates/sf_wildlife", version = "0.1.0" }
+sf_wildlife_bevy = { path = "superfargoth/crates/sf_wildlife_bevy", version = "0.1.0" }
 sf_worldgen = { path = "superfargoth/crates/sf_worldgen", version = "0.1.0" }
 # Feature unification (cargo hakari, .config/hakari.toml): every Bevy library crate, framework and game,
 # depends on it. This is hakari's empty crates.io stub (CC0, never has code), patched below to

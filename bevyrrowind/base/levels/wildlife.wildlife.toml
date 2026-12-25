@@ -1,0 +1,75 @@
+# The animals of the level `wildlife` (`sf_wildlife::kinds`): made-up kinds, each a plain stand-in of its own size and colour.
+# Lengths in m, speeds in m/s, hours of the world's day (an hour is two minutes here). One more kind: one more [[kind]].
+format = 1
+
+# Large, slow, in a herd; keeps away from people and hunters.
+[[kind]]
+name = "meadow ox"
+mind = "grazer"
+tags = ["large"]
+fears = ["person", "hunter"]
+herd = [4, 9]
+awake = [5.0, 22.0]
+walk_mps = 1.1
+run_mps = 7.0
+notice_m = 14.0
+safe_m = 30.0
+roam_m = 32.0
+leash_m = 60.0
+spread_m = 6.0
+thirst_h = 1.0
+climb_deg = 30.0
+look = { height_m = 1.5, length_m = 2.2, color = [0.42, 0.27, 0.16] }
+
+# Small and quick; what the hunter is after.
+[[kind]]
+name = "dust hopper"
+mind = "grazer"
+tags = ["small"]
+fears = ["person", "hunter"]
+herd = [3, 8]
+awake = [4.0, 21.0]
+walk_mps = 1.4
+run_mps = 8.5
+notice_m = 18.0
+safe_m = 34.0
+roam_m = 25.0
+leash_m = 60.0
+spread_m = 4.0
+thirst_h = 0.8
+climb_deg = 40.0
+look = { height_m = 0.55, length_m = 0.8, color = [0.72, 0.6, 0.38] }
+
+# Alone; goes after the small ones and gives up far from home. Leaves people alone.
+[[kind]]
+name = "ash stalker"
+mind = "hunter"
+tags = ["hunter"]
+hunts = ["small"]
+herd = [1, 2]
+awake = [6.0, 23.0]
+walk_mps = 1.6
+run_mps = 7.5
+notice_m = 40.0
+safe_m = 50.0
+roam_m = 35.0
+leash_m = 55.0
+spread_m = 2.0
+thirst_h = 3.0
+climb_deg = 40.0
+look = { height_m = 0.95, length_m = 1.7, color = [0.2, 0.2, 0.24] }
+
+[[herd]]
+kind = "meadow ox"
+at = [-24.0, -8.0]
+count = 7
+
+[[herd]]
+kind = "dust hopper"
+at = [26.0, 6.0]
+count = 6
+
+[[herd]]
+kind = "ash stalker"
+at = [40.0, -44.0]
+count = 1

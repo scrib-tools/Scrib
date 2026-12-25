@@ -12,8 +12,23 @@ pub trait Land {
     /// `None`: no ground here.
     fn height(&self, at: DVec2) -> Option<f64>;
     fn wet(&self, at: DVec2) -> bool;
-    /// The nearest place on the bank of water within `within` of `at`.
-    fn water_near(&self, at: DVec2, within: f64) -> Option<DVec2>;
+    /// The nearest place on the bank of water within `within` of `at`: the last dry one on a straight way to it.
+    fn water_near(&self, at: DVec2, within: f64) -> Option<DVec2> {
+        let ways = (0..BANK_WAYS).map(|n| DVec2::from_angle(f64::from(n) / f64::from(BANK_WAYS) * std::f64::consts::TAU));
+        let bank = |way: DVec2| {
+            let mut far = 0.0;
+            while far + BANK_STEP_M <= within {
+                let next = at + way * (far + BANK_STEP_M);
+                self.height(next)?;
+                if self.wet(next) {
+                    return Some((far, at + way * far));
+                }
+                far += BANK_STEP_M;
+            }
+            None
+        };
+        ways.filter_map(bank).min_by(|a, b| a.0.total_cmp(&b.0)).map(|b| b.1)
+    }
 }
 
 /// Somebody a herd may notice: the player, a person, an animal of another herd.
@@ -77,6 +92,11 @@ const AROUND_DEG: [f64; 9] = [0.0, 30.0, -30.0, 60.0, -60.0, 90.0, -90.0, 130.0,
 /// How far ahead the ground is looked at, m.
 // tunables: const (a slope's measuring length)
 const LOOK_M: f64 = 1.0;
+
+/// How finely the way to water is searched: directions, and m from one look to the next.
+// tunables: const (a search pattern)
+const BANK_WAYS: u32 = 32;
+const BANK_STEP_M: f64 = 1.0; // tunables: const (as above)
 
 fn in_disc(id: u64, radius: f64) -> DVec2 {
     DVec2::from_angle(unit(mix(id ^ 1)) * std::f64::consts::TAU) * (radius * unit(mix(id ^ 2)).sqrt())

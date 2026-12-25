@@ -19,6 +19,7 @@ sf_ai.workspace = true
 # The shipped minds (`superfargoth/base/framework/wildlife/`).
 sf_base.workspace = true
 sf_records.workspace = true
+sf_tunables.workspace = true
 thiserror.workspace = true
 toml.workspace = true
 

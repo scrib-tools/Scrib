@@ -5,6 +5,7 @@
 //! - [`place`]: herds of one square of the world, a function of the file, the seed and the ground alone. Nothing is baked
 //!   or kept: a host asks for the squares near the player, so far animals cost nothing and are the same on return.
 //! - [`mind`]: what a herd does next, decided by the planner of `sf_ai` over `wildlife/minds.ron`.
+//! - [`settings`]: the tunables a host binds.
 //! - [`herd`]: the walking herd: the plan carried out over a [`herd::Land`].
 //!
 //! Frame: metres, `x` east, `y` of a [`glam::DVec2`] = world z (south). Yaw as in the engine: 0 looks along -z.
@@ -13,6 +14,7 @@ pub mod herd;
 pub mod kinds;
 pub mod mind;
 pub mod place;
+pub mod settings;
 
 #[cfg(test)]
 mod tests;

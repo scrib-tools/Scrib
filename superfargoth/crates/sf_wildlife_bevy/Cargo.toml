@@ -1,0 +1,39 @@
+[package]
+name = "sf_wildlife_bevy"
+description = "Wild animals in the running world: the herds of sf_wildlife near the player, stepped on the fixed tick and drawn as plain stand-ins"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+bevy_app = { workspace = true, features = ["std"] }
+bevy_asset.workspace = true
+bevy_camera.workspace = true
+bevy_color = { workspace = true, features = ["std"] }
+bevy_ecs = { workspace = true, features = ["std"] }
+bevy_log.workspace = true
+bevy_math = { workspace = true, features = ["std"] }
+bevy_mesh.workspace = true
+bevy_pbr.workspace = true
+bevy_time = { workspace = true, features = ["std"] }
+bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
+sf_coords.workspace = true
+# The game's clock: awake when, thirsty after how long.
+sf_ids = { workspace = true, features = ["bevy"] }
+# A test level's land and water under its animals (`level.rs`).
+sf_level.workspace = true
+sf_tunables_bevy.workspace = true
+sf_wildlife.workspace = true
+sf_world.workspace = true
+sf_world_bevy.workspace = true
+workspace-hack.workspace = true
+
+[dev-dependencies]
+bevy = { workspace = true, features = ["3d"] }
+
+[lints]
+workspace = true
