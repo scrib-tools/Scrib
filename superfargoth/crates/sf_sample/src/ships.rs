@@ -1,5 +1,5 @@
 //! A level's ships (`sf_ship_bevy`): launched when the level is built, drawn as the boxes they are made of; their stations are used
-//! like any other object, and turn as their controls stand.
+//! like any other object, and the wheel and the winch turn as their controls stand.
 
 use bevy::prelude::*;
 use sf_buoyancy_bevy::{BuoyancyPlugin, BuoyancySystems};
@@ -71,25 +71,23 @@ fn trim(ships: Query<(&Ship, &Helm, &Children)>, mut cloths: Query<(&Cloth, &mut
     }
 }
 
-/// How a control stands.
-fn stands(controls: &Controls, what: Control) -> f32 {
+/// A wheel turns to its side, a winch away from whoever works it; at a rope, the sail itself shows what it does.
+fn turned(controls: &Controls, what: Control) -> Quat {
     match what {
-        Control::Wheel => controls.wheel,
-        Control::Anchor => controls.anchor,
-        Control::Set(i) => controls.sails.get(i).map_or(0.0, |s| s.set),
-        Control::Yard(i) => controls.sails.get(i).map_or(0.0, |s| s.yard),
+        Control::Wheel => Quat::from_rotation_z(-controls.wheel * TURNS),
+        Control::Anchor => Quat::from_rotation_x(controls.anchor * TURNS),
+        Control::Set(_) | Control::Yard(_) => Quat::IDENTITY,
     }
 }
 
-/// Wheels and winches turn with what they work: a wheel to its side, everything else away from or toward the one who works it.
+/// The wheel and the winch as the ship's controls stand.
 fn turn(ships: Query<(&Ship, &Helm, &Children)>, mut gears: Query<(&Gear, &mut Transform)>) {
     for (ship, helm, parts) in &ships {
         for part in parts {
             let Ok((gear, mut place)) = gears.get_mut(*part) else { continue };
             let Some(work) = ship.def.stations.get(gear.0).and_then(|s| s.works.first()) else { continue };
-            let angle = -stands(&helm.controls, work.what) * TURNS;
-            let turned = place.with_rotation(if work.what == Control::Wheel { Quat::from_rotation_z(angle) } else { Quat::from_rotation_x(angle) });
-            place.set_if_neq(turned);
+            let set = place.with_rotation(turned(&helm.controls, work.what));
+            place.set_if_neq(set);
         }
     }
 }
