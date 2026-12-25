@@ -15,10 +15,9 @@ Researched: yes. Spec `superfargoth/docs/specs/human-dress.md`. Off in the game 
 - **A second fault repaired:** trousers of the square figure hung on the ankles at the hip (`transfer_weights` judges by flat faces and fills blocky edges from far away). Cloth near the skin now takes the joints
   of the skin under it (`near_skin` in `fit/bind.rs`); the real, smooth body was probably hardly touched by it.
 
-**Checks:** `sf_human` `fit::`, `parts::`, `races::` (24), all of `sf_human_bevy`; the scene's own tests and clippy: see the last commit. On a fresh cloud machine first
+**Checks:** `sf_human` `fit::`, `parts::`, `races::` (24), all of `sf_human_bevy`; `mw_exterior_bevy` `level::human` (8), clippy of the three, `check -p bevyrrowind`. MERGED: `claude/after-human-dress`.
+On a fresh cloud machine first `git lfs pull --include "bevyrrowind/assets/animation/quaternius/**"` (else nobody walks in the scene's test) and
 `apt-get install libwayland-dev libxkbcommon-dev libasound2-dev libudev-dev`, or nothing with Bevy's window compiles.
-
-**Red in `claude/after`, not from here (lane `bodies`):** `tools/design-census.mjs --check`: the level `knockdown-lab` and the switch `body.down.enabled` (`sf_physics_bevy/src/knockdown.rs:10`) name no spec.
 
 **Next**
 1. A garment as a file (`.sfgarment`, as `file.rs` does for a model), read by `HumanLibrary` from the models' folder. `Garment` needs pictures, one for each piece (`OldPart::picture` has them; the look has only
