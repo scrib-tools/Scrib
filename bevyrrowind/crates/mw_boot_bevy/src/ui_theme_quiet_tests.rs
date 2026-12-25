@@ -187,6 +187,14 @@ fn no_mark_stays_on_a_row_the_focus_and_the_choice_have_left() {
             focus(&mut app, None);
             settle(&mut app);
             assert_eq!(look(&app, button), plain, "{theme}, {kind}: left at last");
+            // Drawn with the focus already on it, as the first row of a screen that opens.
+            let first = part(&mut app, root, kind, true);
+            focus(&mut app, Some(first));
+            settle(&mut app);
+            assert_ne!(look(&app, first), plain, "{theme}, {kind}: the first focus");
+            focus(&mut app, None);
+            settle(&mut app);
+            assert_eq!(look(&app, first), plain, "{theme}, {kind}: the first focus left it");
         }
     }
 }

@@ -458,8 +458,8 @@
 }
 
 /* The focus looks the same wherever it stands, also on the chosen row. */
-.sf-row.selected:focus-visible,
-.sf-tab.selected:focus-visible {
+.sf-row:focus-visible,
+.sf-tab:focus-visible {
     color: var(--mw-normal-over);
 }
 
