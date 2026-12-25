@@ -49,7 +49,7 @@ pub(crate) fn bytes(good: &[u8], dice: &mut Dice) -> (Vec<u8>, String) {
             at.iter().for_each(|&i| out[i] ^= 1 << dice.below(8));
             format!("bits flipped at {at:?}")
         }
-        3 | 4 | 5 | 6 => {
+        3..=6 => {
             // Most numbers of a file lie at a multiple of four.
             let at = if dice.below(4) == 0 { dice.below(len) } else { dice.below(len) & !3 };
             let (n, wide) = (dice.of(&NUMBERS), dice.of(&[1, 2, 4, 4, 4, 8]));
@@ -62,7 +62,7 @@ pub(crate) fn bytes(good: &[u8], dice: &mut Dice) -> (Vec<u8>, String) {
             // The largest number of a format that writes seven bits a byte.
             let at = dice.below(len);
             let (wide, last) = dice.of(&[(4, 0x0f), (9, 0x01), (3, 0x01)]);
-            out.splice(at..(at + 1), std::iter::repeat_n(0xff, wide).chain([last]));
+            out.splice(at..=at, std::iter::repeat_n(0xff, wide).chain([last]));
             format!("a long number at {at}")
         }
         8 => {

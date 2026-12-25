@@ -195,7 +195,9 @@ fn clips(file: &Gltf, blob: usize) -> Result<(), String> {
     // Each node's last parent, as the importer takes it: up from any node there is an end.
     let mut parents = vec![None; file.nodes().len()];
     for node in file.nodes() {
-        node.children().for_each(|c| parents[c.index()] = Some(node.index()));
+        for c in node.children() {
+            parents[c.index()] = Some(node.index());
+        }
     }
     let mut ends = vec![false; parents.len()];
     for start in 0..parents.len() {
@@ -207,7 +209,9 @@ fn clips(file: &Gltf, blob: usize) -> Result<(), String> {
             way.push(i);
             at = parents[i];
         }
-        way.into_iter().for_each(|i| ends[i] = true);
+        for i in way {
+            ends[i] = true;
+        }
     }
     Ok(())
 }

@@ -13,7 +13,7 @@ fn read(bytes: &[u8]) -> Result<(), String> {
 
 fn run(cases: u64, seed: u64) {
     for (name, file) in [("sf_model: triangle", triangle_glb()), ("sf_model: skin", skinned_glb()), ("sf_model: packed cube", quantised_cube_glb(None, None))] {
-        let (cases, good) = (Broken::new(name).seed(seed).cases(cases), gltf::binary::Glb::from_slice(&file).unwrap());
+        let (cases, good) = (Broken::new(name).seed(seed).cases(cases).memory(64 << 20, 256), gltf::binary::Glb::from_slice(&file).unwrap());
         let (json, bin) = (String::from_utf8(good.json.to_vec()).unwrap(), good.bin.unwrap().to_vec());
         cases.bytes(&file, read);
         cases.text(&json, |json| read(&glb(std::str::from_utf8(json).map_err(|e| e.to_string())?, bin.clone())));
