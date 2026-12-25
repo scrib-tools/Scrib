@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use bevy_app::Update;
 use mw_rpg::NoSheets;
-use mw_walkers_bevy::performer::Part;
+use sf_people_bevy::performer::Part;
 use sf_controller::{Locomotion, MoverParams};
 use sf_ai::PerceptTarget;
 use sf_coords::WorldPos;

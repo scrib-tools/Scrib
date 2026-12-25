@@ -8,7 +8,7 @@ use bevy_ecs::prelude::*;
 use bevy_math::Vec3;
 use bevy_transform::components::{GlobalTransform, Transform};
 use mw_game_core::player::PlayerBody;
-use mw_walkers_bevy::performer::WalkerBody;
+use sf_people_bevy::performer::WalkerBody;
 use sf_action_bevy::ActionBody;
 use sf_ai_bevy::Perceivable;
 use sf_camera_bevy::{CameraSystems, CameraTalk, PlayerCamera};
