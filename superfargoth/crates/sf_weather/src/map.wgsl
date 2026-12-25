@@ -86,17 +86,19 @@ fn lattice(i: vec3<i32>, seed: u32) -> f32 {
     return f32(pcg3d(vec3(u.x ^ seed, u.y, u.z)) >> 8u) / 16777216.0;
 }
 
+// The lattice's square at height `i.z`, blended by `s`.
+fn noise_plane(i: vec3<i32>, s: vec2<f32>, seed: u32) -> f32 {
+    let a = mix(lattice(i, seed), lattice(i + vec3(1, 0, 0), seed), s.x);
+    let b = mix(lattice(i + vec3(0, 1, 0), seed), lattice(i + vec3(1, 1, 0), seed), s.x);
+    return mix(a, b, s.y);
+}
+
+// No loop that writes a vector's component by index (`v[z] = `): FXC then unrolls every loop around it, and gives up.
 fn noise(p: vec3<f32>, seed: u32) -> f32 {
     let whole = floor(p);
     let s = smooth3(p - whole);
     let i = vec3<i32>(whole);
-    var planes = vec2(0.0);
-    for (var z = 0; z < 2; z += 1) {
-        let a = mix(lattice(i + vec3(0, 0, z), seed), lattice(i + vec3(1, 0, z), seed), s.x);
-        let b = mix(lattice(i + vec3(0, 1, z), seed), lattice(i + vec3(1, 1, z), seed), s.x);
-        planes[z] = mix(a, b, s.y);
-    }
-    return mix(planes.x, planes.y, s.z);
+    return mix(noise_plane(i, s.xy, seed), noise_plane(i + vec3(0, 0, 1), s.xy, seed), s.z);
 }
 
 // One square's factor (x 128) in the wind `wind`, 0..8 (ground.rs `gain`).
