@@ -23,7 +23,7 @@
 use std::collections::HashMap;
 
 use sf_action::{ActionClass, CharacterId, TagId};
-use sf_combat::{CombatRules, Contact, DamagePacket, DamageType, Fighter, Outcome, PoolDelta, RegenState, StandardRules, Swing, SwingPlan, add_capped, packet_sum};
+use sf_combat::{CombatRules, Contact, DamagePacket, DamageType, Fighter, Outcome, PoolDelta, RegenState, ShotPower, StandardRules, Swing, SwingPlan, add_capped, packet_sum};
 use sf_tunables::{Def, Net, Source, Unit, def};
 
 use crate::poise::ArmourPart;
@@ -197,6 +197,12 @@ impl WeaponStats {
         self.ranges[t.index()].1
     }
 
+    /// The record's least and most damage of a swing type.
+    #[must_use]
+    pub fn range(&self, t: SwingType) -> (f32, f32) {
+        self.ranges[t.index()]
+    }
+
     /// The best swing type (the largest max; the first on ties: chop, slash, thrust).
     #[must_use]
     pub fn best(&self) -> SwingType {
@@ -280,6 +286,8 @@ pub struct CombatStats {
     pub defend: Option<DefendStats>,
     /// The attributes the hit push reads ([`crate::push`]), attacker and defender side.
     pub body: Option<crate::push::BodyStats>,
+    /// What Morrowind's own rules read of it, on both sides; `None`: it always hits and is hit, never blocks, never falls.
+    pub person: Option<crate::classic::PersonStats>,
 }
 
 /// One side of the original's hit roll, rested: `(skill + Agility / 5 + Luck / 10) x fFatigueBase` (`OpenMW` `getHitChance`,
@@ -398,11 +406,29 @@ impl ModernParams {
     }
 }
 
-/// `StandardRules` with Morrowind's numbers (module docs).
+/// Whose formulas decide.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RuleSet {
+    /// Morrowind's own ([`crate::classic`]).
+    Morrowind,
+    /// This module's.
+    #[default]
+    Modern,
+}
+
+/// `StandardRules` with Morrowind's numbers (module docs), or Morrowind's own rules, by `set`.
 #[derive(Clone, Debug, Default)]
 pub struct ModernRules {
+    pub set: RuleSet,
     pub standard: StandardRules,
+    /// The modern set's; both sets take poise and push from it.
     pub params: ModernParams,
+    /// Morrowind's game settings.
+    pub classic: crate::classic::ClassicParams,
+    /// The slider of Morrowind's set, -100 (easiest) to 100; the modern set leaves the difficulty to the engine.
+    pub difficulty: f32,
+    /// [`crate::classic::HIT_ROLL`].
+    pub hit_roll: bool,
     /// Per character; a missing entry (or half) falls back to the fighter's own numbers.
     pub stats: HashMap<CharacterId, CombatStats>,
 }
@@ -424,35 +450,83 @@ impl ModernRules {
         }
         mult
     }
-}
 
-impl CombatRules for ModernRules {
-    fn begin_swing(&self, swing: &Swing<'_>) -> SwingPlan {
-        self.standard.begin_swing(swing)
+    /// The swing type that a row of `kind` deals with the weapon in hand; `None`: no weapon strikes.
+    pub(crate) fn swing_of(&self, attack: Option<&AttackStats>, kind: TagId) -> Option<SwingType> {
+        Some(attack?.weapon.swing(SwingType::of_kind(kind)?, self.params.dir_min_frac))
     }
 
-    fn resolve_contact(&self, c: &Contact, attacker: &Fighter, defender: &Fighter) -> Outcome {
+    /// A blow of `damage` with the attacker's poise and push; `swing` as [`Self::swing_of`].
+    pub(crate) fn blow(&self, damage: f32, attack: Option<&AttackStats>, swing: Option<SwingType>) -> ShotPower {
+        ShotPower {
+            damage,
+            poise: attack.zip(swing).map_or(1.0, |(a, t)| self.params.poise_mult(&a.weapon, t)),
+            skill: attack.map_or(1.0, |a| a.skill_term),
+            traits: attack.map_or(0, |a| a.weapon.traits()),
+            accuracy: None,
+        }
+    }
+
+    /// What a shot of `ammo` is worth as it leaves `launcher` in `shooter`'s hand, by the rules that hold now.
+    #[must_use]
+    pub fn shot_power(&self, shooter: &Fighter, launcher: &AttackStats, ammo: &WeaponStats, strength: f32) -> ShotPower {
+        let modern = crate::ranged::power(launcher, ammo, strength, &self.params);
+        match self.set {
+            RuleSet::Modern => modern,
+            RuleSet::Morrowind => {
+                let by = self.stats.get(&shooter.id).and_then(|s| s.person.as_ref());
+                self.classic.shot_power(by.map(|b| (b, self.classic.fatigue_term(shooter))), launcher, ammo, strength, modern.poise)
+            }
+        }
+    }
+
+    /// What a raised guard lets through; 1 without one.
+    #[allow(clippy::unused_self)]
+    pub(crate) fn guard_share(&self, c: &Contact, defender: &Fighter) -> f32 {
+        if c.defender_state.guarded { 1.0 - defender.defense.guard_absorb.clamp(0.0, 1.0) } else { 1.0 }
+    }
+
+    pub(crate) fn push(&self, c: &Contact, blow: &ShotPower, defender: &Fighter) -> f32 {
+        let stamina = defender.vitals.stamina;
+        self.params.push.push(&crate::push::Blow {
+            mv: c.mv * c.strength,
+            weapon: blow.poise,
+            skill_term: blow.skill,
+            attacker: self.stats.get(&c.attacker).and_then(|s| s.body),
+            defender: self.stats.get(&c.defender).and_then(|s| s.body),
+            stamina: if stamina.max > 0.0 { stamina.cur / stamina.max } else { 1.0 },
+        })
+    }
+
+    /// The outcome of a contact that deals `damage`, with the poise, the push and the raised guard's cost.
+    pub(crate) fn landed(&self, c: &Contact, defender: &Fighter, blow: &ShotPower, damage: DamagePacket, (raw, absorbed): (f32, f32)) -> Outcome {
+        let health = -packet_sum(&damage);
+        let push = self.push(c, blow, defender);
+        if !c.defender_state.guarded {
+            let poise = -(c.poise * c.armor * blow.poise).max(0.0);
+            return Outcome { landed: true, defender: PoolDelta { health, stamina: 0.0, poise }, damage, push, raw, absorbed, ..Outcome::miss() };
+        }
+        let stamina = self.standard.guard_stamina_damage(c.guard_damage, defender);
+        let guard_break = defender.vitals.stamina.cur - stamina <= 0.0;
+        Outcome { landed: true, defender: PoolDelta { health, stamina: -stamina, poise: 0.0 }, guarded: true, guard_break, damage, push, raw, absorbed, ..Outcome::miss() }
+    }
+
+    fn modern_contact(&self, c: &Contact, attacker: &Fighter, defender: &Fighter) -> Outcome {
         let attack = self.stats.get(&c.attacker).and_then(|s| s.attack.as_ref());
         let defend = self.stats.get(&c.defender).and_then(|s| s.defend.as_ref());
-        let guarded = c.defender_state.guarded;
         // A shot brings its own numbers, whatever its shooter holds or is by now; only a blow asks for the attacker's.
         let blow = c.shot.unwrap_or_else(|| {
-            let (base, poise) = if let (Some(a), Some(t)) = (attack, SwingType::of_kind(c.kind)) {
-                let t = a.weapon.swing(t, self.params.dir_min_frac);
-                (a.weapon.max(t) * a.weapon.condition * a.str_term * a.skill_term, self.params.poise_mult(&a.weapon, t))
+            let swing = self.swing_of(attack, c.kind);
+            let base = if let (Some(a), Some(t)) = (attack, swing) {
+                a.weapon.max(t) * a.weapon.condition * a.str_term * a.skill_term
             } else {
                 let natural = self.stats.get(&c.attacker).and_then(|s| s.natural).and_then(|n| {
                     let share = defend.map_or(1.0, |d| self.params.creature_share(n.accuracy, d.evasion));
                     Some(n.damage(c.kind, c.luck)? * share)
                 });
-                (natural.unwrap_or(attacker.offense.attack), 1.0)
+                natural.unwrap_or(attacker.offense.attack)
             };
-            sf_combat::ShotPower {
-                damage: base * c.strength,
-                poise,
-                skill: attack.map_or(1.0, |a| a.skill_term),
-                traits: attack.map_or(0, |a| a.weapon.traits()),
-            }
+            self.blow(base * c.strength, attack, swing)
         });
         // What the weapon did, before anything of the defender's.
         let dealt = blow.damage * c.mv;
@@ -462,7 +536,7 @@ impl CombatRules for ModernRules {
             // `StandardRules`' flat absorb, in its order (no stats = exactly its numbers).
             total *= 1.0 - flat;
         }
-        let through = if guarded { 1.0 - defender.defense.guard_absorb.clamp(0.0, 1.0) } else { 1.0 };
+        let through = self.guard_share(c, defender);
         total *= through;
         // What the armour takes off a type; resistances are not its work.
         let armour = |ty| defend.map_or(flat, |d| if ty == PHYSICAL { self.params.armour_absorb(d.armor_rating) } else { 0.0 });
@@ -473,36 +547,45 @@ impl CombatRules for ModernRules {
             absorbed += (dealt * ratio * through * armour(ty)).max(0.0);
             add_capped(&mut damage, ty, (total * ratio * self.type_mult(ty, blow.traits, defend)).max(0.0));
         }
-        let health = -packet_sum(&damage);
-        let mult = blow.poise;
-        let stamina_share = if defender.vitals.stamina.max > 0.0 { defender.vitals.stamina.cur / defender.vitals.stamina.max } else { 1.0 };
-        let push = self.params.push.push(&crate::push::Blow {
-            mv: c.mv * c.strength,
-            weapon: mult,
-            skill_term: blow.skill,
-            attacker: self.stats.get(&c.attacker).and_then(|s| s.body),
-            defender: self.stats.get(&c.defender).and_then(|s| s.body),
-            stamina: stamina_share,
-        });
-        if !guarded {
-            let poise = -(c.poise * c.armor * mult).max(0.0);
-            return Outcome { landed: true, defender: PoolDelta { health, stamina: 0.0, poise }, damage, push, raw, absorbed, ..Outcome::miss() };
+        self.landed(c, defender, &blow, damage, (raw, absorbed))
+    }
+}
+
+impl CombatRules for ModernRules {
+    fn begin_swing(&self, swing: &Swing<'_>) -> SwingPlan {
+        self.standard.begin_swing(swing)
+    }
+
+    fn resolve_contact(&self, c: &Contact, attacker: &Fighter, defender: &Fighter) -> Outcome {
+        match self.set {
+            RuleSet::Morrowind => self.classic_contact(c, attacker, defender),
+            RuleSet::Modern => self.modern_contact(c, attacker, defender),
         }
-        let stamina = self.standard.guard_stamina_damage(c.guard_damage, defender);
-        let guard_break = defender.vitals.stamina.cur - stamina <= 0.0;
-        Outcome { landed: true, defender: PoolDelta { health, stamina: -stamina, poise: 0.0 }, guarded: true, guard_break, damage, push, raw, absorbed, ..Outcome::miss() }
     }
 
     fn can_start(&self, who: &Fighter, class: ActionClass) -> bool {
-        self.standard.can_start(who, class)
+        match self.set {
+            RuleSet::Morrowind => self.classic_can_start(who, class),
+            RuleSet::Modern => self.standard.can_start(who, class),
+        }
     }
 
     fn cost(&self, who: &Fighter, paid: sf_combat::Paid, base: f32, strength: f32) -> PoolDelta {
-        self.standard.cost(who, paid, base, strength)
+        match self.set {
+            RuleSet::Morrowind => self.classic_cost(who, paid, base, strength),
+            RuleSet::Modern => self.standard.cost(who, paid, base, strength),
+        }
+    }
+
+    fn own_difficulty(&self) -> bool {
+        self.set == RuleSet::Morrowind
     }
 
     fn regen(&self, who: &Fighter, state: RegenState) -> PoolDelta {
-        self.standard.regen(who, state)
+        match self.set {
+            RuleSet::Morrowind => self.classic_regen(who, state),
+            RuleSet::Modern => self.standard.regen(who, state),
+        }
     }
 }
 
@@ -556,9 +639,9 @@ mod tests {
     /// fire 25.
     fn rules(weapon: WeaponStats, werewolf: bool) -> ModernRules {
         let mut r = ModernRules::default();
-        r.stats.insert(A, CombatStats { attack: Some(AttackStats { weapon, str_term: 1.2, skill_term: 1.0 }), defend: None, natural: None, body: None });
+        r.stats.insert(A, CombatStats { attack: Some(AttackStats { weapon, str_term: 1.2, skill_term: 1.0 }), ..Default::default() });
         let defend = DefendStats { armor_rating: 60.0, resist: vec![(FIRE, 25.0)], resist_normal: 50.0, werewolf, evasion: 0.0 };
-        r.stats.insert(D, CombatStats { attack: None, defend: Some(defend), natural: None, body: None });
+        r.stats.insert(D, CombatStats { defend: Some(defend), ..Default::default() });
         r
     }
 
@@ -662,12 +745,12 @@ mod tests {
     #[test]
     fn a_shot_deals_the_damage_it_left_with() {
         let (a, d) = fighters();
-        let power = sf_combat::ShotPower { damage: 9.0, poise: 2.0, skill: 1.0, traits: NORMAL };
+        let power = ShotPower { damage: 9.0, poise: 2.0, skill: 1.0, traits: NORMAL, accuracy: None };
         let shot = Contact { shot: Some(power), ..contact("slash", DamageSplit::single(PHYSICAL), false) };
         let out = rules(sword(), false).resolve_contact(&shot, &a, &d);
         assert!(close(out.defender.health, -4.05), "{out:?}");
         // The held weapon's traits and poise are not the shot's.
-        let plain = Contact { shot: Some(sf_combat::ShotPower { traits: 0, ..power }), ..shot };
+        let plain = Contact { shot: Some(ShotPower { traits: 0, ..power }), ..shot };
         let other = rules(WeaponStats { weight: 90.0, silver: true, ..sword() }, true).resolve_contact(&plain, &a, &d);
         assert!(close(other.defender.health, -8.1), "neither normal nor silver: {other:?}");
         assert!(close(other.defender.poise, out.defender.poise) && close(other.push, out.push));
@@ -727,7 +810,7 @@ mod tests {
     #[test]
     fn a_shot_reports_its_own_damage_before_armour() {
         let (a, d) = fighters();
-        let shot = sf_combat::ShotPower { damage: 10.0, poise: 1.0, skill: 1.0, traits: 0 };
+        let shot = ShotPower { damage: 10.0, poise: 1.0, skill: 1.0, traits: 0, accuracy: None };
         let c = Contact { shot: Some(shot), ..contact("slash", DamageSplit::single(PHYSICAL), false) };
         let out = rules(sword(), false).resolve_contact(&c, &a, &d);
         assert!(close(out.raw, 10.0 * c.mv) && close(out.absorbed, out.raw * 0.4), "{out:?}");

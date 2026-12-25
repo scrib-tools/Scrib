@@ -95,6 +95,7 @@ pub fn power(launcher: &AttackStats, ammo: &WeaponStats, strength: f32, p: &Mode
         poise: p.poise_mult(w, SwingType::Thrust),
         skill: launcher.skill_term,
         traits: ammo.traits(),
+        accuracy: None,
     }
 }
 
