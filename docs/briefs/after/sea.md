@@ -1,4 +1,5 @@
 # After version 1: a stormy sea (row `sea`, lane playtest)
+**Researched** (25 December, 14:30): spec `superfargoth/docs/specs/storm-sea.md`, page for the owner `docs/reviews/sheet-storm-sea-2026-12-25.html` (real sea, lit crests with soft foam, storybook; three questions, no answer yet). Rare's talk was read by the project on 18 December; its host is blocked from the cloud machines, so nobody reread it. No code changed for it yet.
 **In `claude/after` since 25 December.** To see it: `scene level-open-sea`, "Waves far out" and "Room for a storm": do big waves reach the horizon? `scene level-swash`, camera "above", "Sea keeps its height around the square": is there no dip and no edge where the beach's own water begins?
 On the merge: clippy of the whole workspace, `sf_water`, `sf_shore`, `sf_water_host_bevy` whole, the named water and shore tests of the other five crates: green. CI, `cargo deny` and `hakari` never ran. Diagnosis and the six slices: `docs/reviews/storm-sea-diagnosis-2026-12-21.md`, section 5. Numbers of each slice: end of `docs/ledger/water.md`.
 
@@ -24,7 +25,7 @@ Not run: `sf_shore_bevy`'s and `sf_buoyancy_bevy`'s tests, `cargo deny` and `hak
 
 Slice 6, the test of BG-351 (`sf_shore_bevy` `sea_drive_tests`): five sets of phases, 60 s each, for the swell that goes in (CPU, runs in CI) and for the solver (needs a real GPU, skipped in CI; here run by hand on the software card, numbers in the ledger).
 
-## Next: the row is done. Left for whoever goes on
+## Left, smaller
 - The game's fetch and storm curve, after the owner's look (data: `water.sea_fetch_m`, `water.sea_state_curve.*`).
 - The displacement ends at 900 m because the clipmap ends at 1 km: two more rings (`water.clipmap.rings`) and `ClipmapSettings::displacement_range`.
 - For `docs/bugs.md`: the wave tiles hold 5 to 13 % too much height where few bins cross the peak; average the density over each bin in `H0::generate`, behind `water.sea_long_swell`.
@@ -32,20 +33,14 @@ Slice 6, the test of BG-351 (`sf_shore_bevy` `sea_drive_tests`): five sets of ph
 
 On Linux: `apt-get install mesa-vulkan-drivers libwayland-dev libxkbcommon-dev libasound2-dev libudev-dev pkg-config`.
 
-## Research, begun 25 December by lane playtest (`COMMON.md` 12 d); the spec is not written yet
-- **Rare's own talk was not read.** "The Technical Art of Sea of Thieves" (Ang and others, SIGGRAPH 2018) is at `history.siggraph.org` and `dl.acm.org`; both are
-  blocked from the cloud machines. Search summaries say: a Tessendorf FFT sea, foam at the peaks from the sideways push, blurred and fed back, other foam in calm and in
-  storm. Not a source. The owner can allow `history.siggraph.org` in the environment's network settings, or the laptop session reads it.
-- Opened, code: Crest (github.com/wave-harmonic/crest `03cad683`), Unity's HDRP water (Unity-Technologies/Graphics `09e812d2`), GarrettGunnell/Water `main`.
-- Slice 3 (far waves): Crest draws a wave only into the detail rings whose spacing can hold its length and fades the longest over the last two (`LodDataMgrAnimWaves.cs`
-  `FilterWavelength`). Same idea as our mips by vertex spacing.
-- Slice 4 (room for a storm): Crest's storm sea is Pierson-Moskowitz, a sea that is as high as its wind can hold (`FFTSpectrum.compute`), as our cap. HDRP lets the longest
-  tile be 250 to 5000 m (`WaterSystemDef.cs` `k_SwellMinPatchSize`, `k_SwellMaxPatchSize`); ours is 512 m. So whether 512 m repeats visibly is the thing to look at.
-- Slice 1 (whitecaps): all three take foam from the fold of the surface (Jacobian). Crest keeps it, carries it with the current and fades it by a rate (`UpdateFoam.compute`);
-  Gunnell adds over a threshold and decays by `exp` (`FFTWater.compute`).
-- Slice 5 (the join at the beach): nothing comparable opened yet.
-- Next: a spec `superfargoth/docs/specs/storm-sea.md` with the three sections, `// spec:` at the switches in `sf_water_bevy` and in `levels/open-sea.ron`, then a page if
-  Rare's talk shows a look (foam, colour in storms) that ours does not have.
+## Next: slice 7, the light through the crests (every option of the page needs it)
+- The spec's table and its slice 7 say what and why. Today `body *= 1.0 + 0.4 * saturate(in.height)` in `shaders/water_material.wesl`: full at 1 m of height, blind to the sun.
+- Port Crest's (MIT, `03cad683`, `OceanEmission.hlsl`, lines after "Approximate subsurface scattering"): toward the sun, by the fold (already in the
+  whitecap map, second channel), less when looking down. Height against the sea's own height, not metres. Sun and shadow as the caustics find
+  them there: `key_light_index`, `key_light_visibility`.
+- Switch `water.crest_light`: a free lane is `WaterParams::far_waves` (y, z, w are unused); bind in `sf_water_host_bevy/src/tunables.rs`, a row in
+  `open-sea.kit.ron`, `false` in the game's `tunables.ron`, `--set` in the scene. Tests: as the spec's last lines of "Slices" say.
+- Then slices 8 (foam that spreads) and 9 (spray), by the owner's answer.
 
 ## Lines to add
 CHANGELOG (BG-325, storm sea): `Foam on the open sea no longer vanishes past the shore square with the Swash look.` `Waves stand out to 900 m (water.sea_far_waves, off).` `A storm sea has room for its long waves (water.sea_long_swell, off).` `The sea keeps its height around the simulated shore and breaks white before it (water.sea_even_join, water.sea_outer_surf, off).`
