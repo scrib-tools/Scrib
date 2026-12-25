@@ -10,7 +10,7 @@ use bevy_camera::visibility::{InheritedVisibility, ViewVisibility, Visibility};
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_hanabi::{CompiledParticleEffect, EffectAsset, EffectMaterial, EffectProperties, EffectSpawner, ParticleEffect, SpawnerSettings};
-use bevy_image::Image;
+use bevy_image::{Image, ImageLoaderSettings};
 use bevy_light::{AmbientLight, GlobalAmbientLight, PointLight};
 use bevy_log::{error, warn};
 use bevy_math::{Mat4, Vec3};
@@ -24,7 +24,7 @@ use sf_wind_bevy::{WindField, WindOrigin};
 use sf_world_bevy::big_space::grid::cell::CellCoord;
 use sf_world_bevy::{WorldPosOf, WorldspaceRoot, to_grid};
 
-use crate::effects::{Lands, Numbers, Variant};
+use crate::effects::{Key, Lands, Numbers, Variant};
 use crate::ready::Compiling;
 use crate::{FxKey, FxLibrary, FxPlace, FxRequest, FxSettings, PlayFx};
 
@@ -283,7 +283,11 @@ impl Pool {
     }
 
     pub(crate) fn skin(&mut self, def: &EmitterDef, server: Option<&AssetServer>) -> Skin {
-        let card = def.texture.as_ref().zip(server).map(|(path, server)| self.cards.entry(path.clone()).or_insert_with(|| server.load(path.clone())).clone());
+        let card = def.texture.as_ref().zip(server).map(|(path, server)| self.cards.entry(path.clone()).or_insert_with(|| {
+            // A sheet holds numbers, not colours.
+            let numbers = def.flipbook.is_some();
+            if numbers { server.load_builder().with_settings(|s: &mut ImageLoaderSettings| s.is_srgb = false).load(path.clone()) } else { server.load(path.clone()) }
+        }).clone());
         Skin { variant: Variant { textured: card.is_some(), ..Variant::of(def) }, card }
     }
 
@@ -590,6 +594,27 @@ impl Lights {
         let to_eye = (-at).normalize_or(Vec3::Y);
         light_of(&self.pairs, &[], self.ambient, self.sky_fill, to_eye) + lamp_light(&self.lamps, at, spread_m, to_eye)
     }
+
+    /// What of `all` ([`Self::on`]) comes from one side: lights that stand together count together, those that face each other cancel.
+    pub(crate) fn key(&self, def: &EmitterDef, all: Vec3, place: WorldPos, spread_m: f32, from: WorldPos) -> Key {
+        if !Variant::of(def).lit_book() {
+            return Key::default();
+        }
+        let at = from.delta_f32(place);
+        let to_eye = (-at).normalize_or(Vec3::Y);
+        let far = self.pairs.iter().map(|pair| (light_of(std::slice::from_ref(pair), &[], Vec3::ZERO, 0.0, to_eye), pair.1));
+        let near = self.lamps.iter().map(|lamp| (lamp_light(std::slice::from_ref(lamp), at, spread_m, to_eye), (lamp.at - at).normalize_or(Vec3::Y)));
+        let (mut light, mut way, mut bright) = (Vec3::ZERO, Vec3::ZERO, 0.0);
+        for (l, w) in far.chain(near) {
+            light += l;
+            way += w * l.element_sum();
+            bright += l.element_sum();
+        }
+        if bright <= 0.0 {
+            return Key::default();
+        }
+        Key { way: way.normalize_or_zero(), share: (light / all.max(Vec3::splat(1e-9)) * (way.length() / bright)).clamp(Vec3::ZERO, Vec3::ONE) }
+    }
 }
 
 impl Weather<'_, '_> {
@@ -693,12 +718,13 @@ pub(crate) fn show(
 
         let def = run.def();
         let lit = lights.on(def, run.place, 0.5 * run.reach_m(), from);
+        let key = lights.key(def, lit, run.place, 0.5 * run.reach_m(), from);
         let wind = weather.wind(def, run.place);
         let told = Numbers {
             last: run.anchor.delta_f32(run.last),
             place: run.anchor.delta_f32(run.place),
             fog: weather.fog.params,
-            ..run.numbers.lit(lit).in_wind(def, wind)
+            ..run.numbers.lit(lit).keyed(key).in_wind(def, wind)
         };
         told.write(properties.reborrow());
         if let Some(Some(lands)) = lands {

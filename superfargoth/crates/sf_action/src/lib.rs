@@ -34,6 +34,7 @@ mod alias;
 mod approach;
 mod brace;
 mod command;
+mod drive;
 mod grip;
 mod ids;
 mod pose;
@@ -60,6 +61,8 @@ mod tests_warp;
 #[cfg(test)]
 mod tests_step;
 #[cfg(test)]
+mod tests_drive;
+#[cfg(test)]
 mod tests_move_scale;
 
 pub use alias::{Aliased, SlotAliases};
@@ -73,6 +76,7 @@ pub use command::{
     ActionClass, ButtonEdges, CLASSES, ClassSet, Command, CommandFeed, INPUT_TUNABLES, InputSampler, LockRequest, LockSide, REPEAT_MISSING_TICKS, SPRINT_ON_PRESS, TAP_HOLD_S, TapHold,
     ViewDir,
 };
+pub use drive::{Drive, FREERUN, FREERUN_TUNABLES, FreerunParams, FreerunState, WallSense};
 pub use grip::{GRIP_INSET, GRIP_LATERAL, GRIP_MAX_GAP, GRIP_RAMP, GRIP_RISE, HandHold, LEFT, LedgeGrip, RIGHT, hold_target, hold_weight};
 pub use ids::{CharacterId, ClockTime, MovesetKey, PlayerId, RuleKey, SlotKey, TICK_HZ, TagId, TargetId, Tick, fnv1a32};
 pub use rule::{
@@ -103,6 +107,10 @@ pub const TRAVERSAL_RULES_PATH: &str = "framework/rules/traversal.ron";
 /// ([`Refused::NoRootPath`]), so the press falls through to plain activation.
 pub const SEAT_RULES_PATH: &str = "framework/rules/seat.ron";
 
+/// The VFS path of the framework's free-run rules (parkour.md: slide, long jump, roll out of a landing, wall run), added
+/// after the base rules. Each has a [`Drive`], so none starts while [`FREERUN`] is off.
+pub const FREERUN_RULES_PATH: &str = "framework/rules/freerun.ron";
+
 /// [`BASE_RULES_PATH`]'s shipped text, for tests and viewers (read from the framework's base folder at run time).
 pub static BASE_RULES: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| sf_base::FRAMEWORK.text(BASE_RULES_PATH));
 
@@ -111,3 +119,6 @@ pub static TRAVERSAL_RULES: std::sync::LazyLock<String> = std::sync::LazyLock::n
 
 /// [`SEAT_RULES_PATH`]'s shipped text, for tests and viewers.
 pub static SEAT_RULES: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| sf_base::FRAMEWORK.text(SEAT_RULES_PATH));
+
+/// [`FREERUN_RULES_PATH`]'s shipped text, for tests and viewers.
+pub static FREERUN_RULES: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| sf_base::FRAMEWORK.text(FREERUN_RULES_PATH));

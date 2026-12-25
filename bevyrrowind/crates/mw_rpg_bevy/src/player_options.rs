@@ -72,6 +72,7 @@ mod tests {
             .register_tunables(MAIN_MENU_TUNABLES)
             .register_tunables(THEME_TUNABLES)
             .register_tunables(SIZE_TUNABLES)
+            .register_tunables(mw_player_bevy::combat::MW_COMBAT_TUNABLES)
             .register_tunables(&[&sf_rpg_ui::LAYOUT])
             .register_tunables(sf_ui::HUD_TUNABLES);
         let empty = UiRegistry::build(&RecordDb::new()).0;
@@ -179,6 +180,44 @@ mod tests {
         app.update();
         app.update();
         assert_eq!(state(&app), (None, false, false, false));
+    }
+
+    /// "Combat rules" and Morrowind's slider: their rows show the tunables' defaults, and a change is in the rules at the next frame, whoever fights.
+    #[test]
+    fn the_combat_options_reach_the_rules() {
+        use mw_combat::modern::RuleSet;
+        use mw_player_bevy::combat::{CombatTuning, ModernRules, read_tunables};
+        const RULES: &str = mw_combat::modern::RULES.name();
+        const SLIDER: &str = mw_combat::classic::DIFFICULTY.name();
+        let mut app = App::new();
+        app.add_plugins(sf_tunables_bevy::TunablesPlugin).register_tunables(sf_combat::ALL_TUNABLES).register_tunables(mw_player_bevy::combat::MW_COMBAT_TUNABLES);
+        app.init_resource::<CombatTuning>().init_resource::<ModernRules>().add_systems(bevy_app::Update, read_tunables);
+        let empty = UiRegistry::build(&RecordDb::new()).0;
+        app.insert_resource(UiSettingsStore(SettingsStore::new(&empty))).insert_resource(UiRegistryRes(empty));
+        app.add_plugins(PlayerOptionsPlugin);
+        app.finish();
+        app.cleanup();
+        app.update();
+        let rules = |app: &App| (app.world().resource::<ModernRules>().0.set, app.world().resource::<ModernRules>().0.difficulty);
+        let rows = registry();
+        let slider = rows.settings().find(|d| d.id.as_str() == SLIDER).expect("its row");
+        let shown = |app: &App| {
+            let store = &app.world().resource::<UiSettingsStore>().0;
+            sf_ui::evaluate(&slider.def.visible_if, &|key: &str| store.get(key).cloned(), &|_: &str| true, "")
+        };
+        assert_eq!((rules(&app), shown(&app)), ((RuleSet::Morrowind, 0.0), true));
+        let store = &app.world().resource::<UiSettingsStore>().0;
+        assert_eq!((store.get(RULES), store.get(SLIDER)), (Some(&SettingValue::Text("morrowind".into())), Some(&SettingValue::Int(0))));
+        for (key, value, want, seen) in [
+            (SLIDER, SettingValue::Int(-40), (RuleSet::Morrowind, -40.0), true),
+            (RULES, SettingValue::Text("modern".into()), (RuleSet::Modern, -40.0), false),
+            (RULES, SettingValue::Text("morrowind".into()), (RuleSet::Morrowind, -40.0), true),
+        ] {
+            app.world_mut().resource_mut::<UiSettingsStore>().0.set(key, value).unwrap();
+            app.update();
+            app.update();
+            assert_eq!((rules(&app), shown(&app)), (want, seen), "{key}");
+        }
     }
 
     /// The edge rows' defaults are their tunables', and 0 from the menu is 0 for the pass.
