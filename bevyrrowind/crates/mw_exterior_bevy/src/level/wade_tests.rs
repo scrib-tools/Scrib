@@ -18,7 +18,7 @@ fn one_walks_from_the_deck_into_every_depth() {
     let depths: Vec<f64> = ["deck", "ankle", "shin", "knee", "hip", "chest"]
         .iter()
         .map(|name| {
-            let o = level.objects.iter().find(|o| o.name == *name).unwrap_or_else(|| panic!("no {name}"));
+            let o = level.objects.iter().find(|o| o.name.as_deref() == Some(*name)).unwrap_or_else(|| panic!("no {name}"));
             let sf_level::Shape::Box { size } = o.shape else { panic!("{name} is a box") };
             f64::from(surface) - f64::from(o.at.y + size.y)
         })

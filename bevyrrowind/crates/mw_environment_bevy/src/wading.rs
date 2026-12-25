@@ -90,14 +90,14 @@ fn feed(
     animators: Query<(&Animator, &Transform), Without<ViewArms>>,
     (children, arms): (Query<&Children>, Query<(), With<ViewArms>>),
     mut exterior: Local<Option<WorldspaceId>>,
-    // The rules, read again only when the records changed.
-    mut rules: Local<Option<Option<Arc<Wade>>>>,
+    // Whether the rules were read, and the rules: again only when the records changed.
+    mut rules: Local<(bool, Option<Arc<Wade>>)>,
     mut out: ResMut<WadingFeet>,
 ) {
-    if rules.is_none() || live.as_ref().is_some_and(DetectChanges::is_changed) {
-        *rules = Some(WaterFx::of(records(live.as_deref(), loaded.as_deref())).and_then(|fx| fx.wade.clone()).map(Arc::new));
+    if !rules.0 || live.as_ref().is_some_and(DetectChanges::is_changed) {
+        *rules = (true, WaterFx::of(records(live.as_deref(), loaded.as_deref())).and_then(|fx| fx.wade.clone()).map(Arc::new));
     }
-    let Some(rules) = rules.clone().flatten() else { return };
+    let Some(rules) = rules.1.clone() else { return };
     let ws = crate::swim::worldspace(&active, &mut exterior);
     let Some(eye) = eyes.iter().next().map(|(cell, t)| from_grid(cell, t)).filter(|_| water.world.get(ws).is_some()) else { return };
     let reach = rules.reach_m;

@@ -322,6 +322,9 @@ impl CompileSource for Walk {
     fn subgraph(&mut self, _: &str) -> Result<sf_anim_graph::asset::GraphAsset, String> {
         Err("none".into())
     }
+    fn profile(&mut self) -> Result<Option<sf_anim::RigProfile>, String> {
+        detect_profile(&biped(), &RigHints::default()).map(Some).map_err(|e| e.to_string())
+    }
 }
 
 /// The fixture biped walking (as `sf_physics_bevy`'s R0 ragdoll test).
@@ -330,7 +333,7 @@ pub(crate) fn walk_asset() -> Arc<AnimAsset> {
     let src = gait(&skeleton, "walk", 1.0, 1.4, 0.5, 0.6, &[("thigh_l", "foot_l", 0.0), ("thigh_r", "foot_r", 0.5)]);
     let rules = ClipRules { looping: Looping::Whole, root_motion: RootMotionRules { mode: RootMotionMode::Drive, ..RootMotionRules::default() }, ..ClipRules::default() };
     let clip = cook_clip(&skeleton, &src, &rules, &CookSettings::default()).unwrap();
-    let ron = r#"(nodes: {"walk": Clip(clip: "walk")}, layers: [(node: "walk")])"#;
+    let ron = r#"(profile_limbs: Support, nodes: {"walk": Clip(clip: "walk")}, layers: [(node: "walk")])"#;
     let graph = compile_str("walk", ron, &skeleton, &mut Walk(clip.clone())).unwrap();
     let clips = graph.clips.iter().map(|_| Arc::new(clip.clone())).collect();
     Arc::new(AnimAsset::new(Arc::new(skeleton), Arc::new(graph), clips).unwrap())
