@@ -18,6 +18,9 @@ Both are on in their scene, off in the game. Nobody has seen either. No cost mea
   clippy of these, `mw_delirium_bevy` and `mw_devtools_bevy`; wiki and census checks. Not run: the tests of `mw_delirium_bevy` and `mw_devtools_bevy`, the rest of
   `mw_walkers_bevy` (the script refuses the whole), `cargo deny`, hakari (no manifest changed).
 
+- After the merge: the whole game compiles (`check -p bevyrrowind`), the level files parse (`mw_exterior_bevy` `level::tests::`, 9).
+- MERGED into `claude/after`: `claude/after-bodies-stumble`, `claude/after-bodies-knockdown` (b41fa18c7).
+
 ## Not in it
 - **Fighters and the player:** combat's own knockdown and get-up; its numbers are lane `combat`'s. The player waits for the pages' questions.
 - Knocked out until something ends it (OpenMW: fatigue under zero): the engine can hold a body down (`Sensed::can_get_up`), nobody asks for it.
