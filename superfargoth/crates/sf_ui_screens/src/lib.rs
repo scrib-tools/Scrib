@@ -204,7 +204,9 @@ pub use start_mods::{StartMod, StartMods};
 pub use start_page::{PartId, StartAct, StartIntent, StartPage, StartPageEvent, StartPageModel, StartRow, StartRun, StartView};
 pub use start_page_view::StartPageParts;
 pub use start_run::{StartDriver, StartEnd, StartRunPlugin};
-pub use sheet_screen::{SheetPart, SheetRow, SheetRowChosen, SheetScreen, SheetScreenModel, SheetScreenParts, SheetSectionView, SheetTone};
+pub use sheet_screen::{
+    SheetField, SheetFieldPart, SheetPart, SheetRow, SheetRowChosen, SheetScreen, SheetScreenModel, SheetScreenParts, SheetSectionView, SheetTone, SheetTyped,
+};
 pub use rest_screen::{RestChoice, RestScreen, RestScreenEvent, RestScreenModel, RestScreenPart, RestScreenParts};
 pub use pause_menu::{
     PauseChoice, PauseEntry, PauseMenuEvent, PauseMenuFocus, PauseMenuModel, PauseMenuParts,
@@ -294,6 +296,7 @@ impl Plugin for SfScreensPlugin {
             .add_message::<StartPageEvent>()
             .add_message::<sf_ui_bevy::FileDragAndDrop>()
             .add_message::<SheetRowChosen>()
+            .add_message::<SheetTyped>()
             .add_message::<ListRowChosen>()
             .add_observer(class_bare_parts)
             .add_observer(dialogue::on_dialogue_button)
@@ -309,6 +312,8 @@ impl Plugin for SfScreensPlugin {
             .add_observer(level_up_screen::on_level_up_screen_part)
             .add_observer(level_up_screen::on_level_up_row_over)
             .add_observer(sheet_screen::on_sheet_part)
+            .add_observer(sheet_screen::on_sheet_field)
+            .add_observer(sheet_screen::on_sheet_press)
             .add_observer(sheet_screen::on_sheet_row_over)
             .add_observer(list_screen::on_list_part)
             .add_observer(list_screen::on_list_row_over)

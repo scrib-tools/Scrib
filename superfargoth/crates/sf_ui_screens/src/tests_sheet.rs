@@ -1,8 +1,11 @@
 //! The window of rows (`sheet_screen.rs`): pad, keys and mouse move the focus, a row with a key can be chosen, the rows say
 //! what the model says, long columns scroll.
 
+use bevy::input::keyboard::Key;
+
+use super::tests_chargen::key;
 use super::*;
-use crate::{DetailBlock, DetailLine, SheetPart, SheetRow, SheetRowChosen, SheetScreen, SheetScreenModel, SheetScreenParts, SheetSectionView, SheetTone};
+use crate::{DetailBlock, DetailLine, SheetField, SheetFieldPart, SheetTyped, SheetPart, SheetRow, SheetRowChosen, SheetScreen, SheetScreenModel, SheetScreenParts, SheetSectionView, SheetTone};
 
 fn model() -> SheetScreenModel {
     let row = |i: usize| SheetRow { name: format!("Craft {i}"), value: i.to_string(), detail: format!("About craft {i}"), ..SheetRow::default() };
@@ -11,6 +14,7 @@ fn model() -> SheetScreenModel {
         heading: "Ash".into(),
         about: "Of nowhere".into(),
         columns: vec![vec![section("Few", (0..2).map(row).collect())], vec![section("Many", (0..60).map(row).collect())]],
+        ..SheetScreenModel::default()
     }
 }
 
@@ -187,4 +191,50 @@ fn the_right_side_tells_of_the_focused_row_alone_and_a_changed_value_has_its_cla
     ui.tap(GamepadButton::DPadDown);
     let text = ui.text_of(detail);
     assert!(text.contains("About craft 1") && !text.contains("Without salt"), "{text}");
+}
+
+#[derive(Resource, Default)]
+struct Typed(Vec<String>);
+
+fn type_in(ui: &mut Ui, text: &str) {
+    for c in text.chars() {
+        key(ui, KeyCode::F24, Key::Character(c.to_string().into()));
+    }
+}
+
+#[test]
+fn down_from_the_last_row_goes_to_the_field_and_enter_sends_what_it_says() {
+    let mut ui = Ui::with(|app| {
+        app.init_resource::<Typed>().add_systems(Last, |mut m: MessageReader<SheetTyped>, mut all: ResMut<Typed>| all.0.extend(m.read().map(|t| t.text.clone())));
+    });
+    let field = |value: &str| Some(SheetField { label: "Name of the ash".into(), button: "Sift".into(), value: value.into() });
+    let root = ui.open("lockpick", SheetScreen::new(SheetScreenModel { field: field(""), ..keyed() }));
+    assert!(ui.text_of(root).contains("Name of the ash") && ui.text_of(root).contains("Sift"));
+    let [text, button] = [SheetFieldPart::Text, SheetFieldPart::Button].map(|p| ui.world().get::<SheetScreenParts>(root).unwrap().field(p));
+    tap_key(&mut ui, KeyCode::ArrowDown);
+    assert_eq!(ui.focus(), Some(part(&ui, root, 0, 1)));
+    tap_key(&mut ui, KeyCode::ArrowDown);
+    assert_eq!(ui.focus(), Some(text));
+    tap_key(&mut ui, KeyCode::Enter);
+    assert!(ui.world().resource::<Typed>().0.is_empty(), "nothing typed, nothing sent");
+    type_in(&mut ui, "grey ");
+    tap_key(&mut ui, KeyCode::Enter);
+    ui.world_mut().trigger(Activate { entity: button });
+    ui.frames(2);
+    assert_eq!(ui.world().resource::<Typed>().0, ["grey", "grey"]);
+
+    // The rows change under it: what is typed stays, until the app wants another text there.
+    ui.world_mut().get_mut::<SheetScreen>(root).unwrap().model = SheetScreenModel { field: field(""), ..model() };
+    ui.frames(2);
+    type_in(&mut ui, "er");
+    ui.world_mut().get_mut::<SheetScreen>(root).unwrap().model.field = field("white");
+    ui.frames(2);
+    tap_key(&mut ui, KeyCode::Enter);
+    assert_eq!(ui.world().resource::<Typed>().0.last().unwrap(), "white");
+    tap_key(&mut ui, KeyCode::ArrowUp);
+    assert_eq!(ui.focus(), Some(part(&ui, root, 0, 1)));
+
+    ui.world_mut().get_mut::<SheetScreen>(root).unwrap().model = SheetScreenModel { field: field("white"), ..SheetScreenModel::default() };
+    ui.frames(2);
+    assert_eq!(ui.focus(), Some(text), "without a row it begins there");
 }

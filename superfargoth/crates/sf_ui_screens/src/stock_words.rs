@@ -120,6 +120,7 @@ stock_words!(ScreenLabels {
     pause_magic: "pause-magic",
     pause_journal: "pause-journal",
     pause_rest: "pause-rest",
+    pause_others: "pause-others",
     pause_save: "pause-save",
     pause_load: "pause-load",
     options: "pause-options",

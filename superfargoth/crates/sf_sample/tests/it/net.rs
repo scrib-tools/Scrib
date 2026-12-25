@@ -6,8 +6,12 @@ use sf_combat_bevy::Combatant;
 use sf_net::{MAX_PLAYERS, PlayerKey};
 use sf_net_bevy::{Person, Session};
 use sf_sample::net::{Meeting, Together, key};
+use sf_app_bevy::AppPhase;
+use sf_save_bevy::SaveConfig;
 use sf_ui_bevy::Toasts;
+use sf_ui_screens::{MainMenuScreen, PauseChoice, PauseMenuScreen, SheetScreen, SheetTyped};
 
+use super::save::files;
 use super::*;
 
 impl Run {
@@ -229,10 +233,10 @@ fn who_brings_another_mod_reads_which_one() {
 /// Every refusal and every end is said in words of the file.
 #[test]
 fn every_word_the_session_says_is_in_the_file() {
-    let source = include_str!("../../src/net.rs");
+    let source = [include_str!("../../src/net.rs"), include_str!("../../src/net/screens.rs")].concat();
     let content = Content::load("together").expect("the level loads");
-    let keys: Vec<_> = source.split('"').filter(|s| s.starts_with("net-") && !s.contains(' ')).collect();
-    assert!(keys.len() > 20, "{keys:?}");
+    let keys: Vec<_> = source.split('"').filter(|s| ["net-", "join-", "together-"].iter().any(|p| s.starts_with(p)) && !s.contains(' ')).collect();
+    assert!(keys.len() > 40, "{keys:?}");
     for key in keys {
         assert!(content.strings.has(key), "no words for {key}");
     }
@@ -249,4 +253,117 @@ fn the_yard_has_a_start_for_everybody_and_a_player_keeps_their_key() {
     let ann = key(folder.path(), "Ann");
     assert_eq!(ann, key(folder.path(), "Ann"));
     assert_ne!(ann, key(folder.path(), "Ben"));
+}
+
+impl Run {
+    /// On the main menu of the first level, as the program starts without a word.
+    fn at_front(folder: &std::path::Path, name: &str, key: u128) -> Self {
+        let content = Content::load("start").expect("the level loads");
+        let together = Together::new(&content, None, name, PlayerKey(key)).expect("a level").keeping_in(folder);
+        let mut run = Self::built(content, Some(folder), true, |app| _ = app.add_plugins(together));
+        run.app.world_mut().resource_mut::<SaveConfig>().background = false;
+        run.frames(30);
+        run
+    }
+
+    /// The open window of rows.
+    fn sheet(&mut self) -> Option<SheetScreen> {
+        let world = self.app.world_mut();
+        world.query::<&SheetScreen>().iter(world).next().cloned()
+    }
+
+    fn rows(&mut self) -> Vec<String> {
+        let sheet = self.sheet().expect("a window");
+        sheet.model.columns.iter().flatten().flat_map(|s| &s.rows).map(|r| r.name.clone()).collect()
+    }
+
+    /// Down to the main menu's entry `id`, and in.
+    fn choose(&mut self, id: &str) {
+        let world = self.app.world_mut();
+        let at = world.query::<&MainMenuScreen>().single(world).expect("the main menu").model.ids().iter().position(|i| i == id).expect("the entry");
+        self.taps(&vec![KeyCode::ArrowDown; at]);
+        self.tap(KeyCode::Enter);
+    }
+
+    /// The pause menu's window of who plays along.
+    fn open_others(&mut self) {
+        self.tap(KeyCode::Escape);
+        let world = self.app.world_mut();
+        let choices = world.query::<&PauseMenuScreen>().single(world).expect("the pause menu").model.choices();
+        let at = choices.iter().position(|c| *c == PauseChoice::Others).expect("the entry");
+        self.taps(&vec![KeyCode::ArrowDown; at]);
+        self.tap(KeyCode::Enter);
+        assert!(self.open("together"));
+    }
+
+    fn type_address(&mut self, text: &str) {
+        let screen = "join".into();
+        self.app.world_mut().write_message(SheetTyped { screen, text: text.into() });
+        self.frames(3);
+    }
+}
+
+/// Both by the menus alone; the visit is not saved, and the way there is kept.
+#[test]
+fn one_opens_the_game_from_the_pause_and_the_other_joins_from_the_main_menu() {
+    let (home, away) = (tempfile::tempdir().expect("a folder"), tempfile::tempdir().expect("a folder"));
+    let mut ann = Run::at_front(home.path(), "Ann", 1);
+    ann.choose("new");
+    ann.open_others();
+    assert_eq!(ann.rows(), ["Let others join", "Ann"]);
+    ann.tap(KeyCode::Enter);
+    assert_eq!((ann.session(), ann.rows()), (Session::Hosting, vec!["Close the game to others".to_owned(), "Ann".to_owned()]));
+    let open = ann.messages().join(" ");
+    let port: u16 = open.chars().filter(char::is_ascii_digit).collect::<String>().parse().expect("the port is said");
+
+    let mut ben = Run::at_front(away.path(), "Ben", 2);
+    ben.choose("join");
+    assert!(ben.open("join") && ben.sheet().expect("the window").typing(), "nothing to choose: the address first");
+    let address = format!("127.0.0.1:{port}");
+    ben.type_address(&address);
+    assert_eq!(ben.phase(), AppPhase::InGame);
+    both(&mut ann, &mut ben, 60);
+    assert!(matches!(ben.session(), Session::Joined(_)), "{:?} {:?}", ben.session(), ben.messages());
+    assert_eq!(ann.rows(), ["Close the game to others", "Ann", "Ben"]);
+
+    ben.open_others();
+    assert_eq!(ben.rows(), ["Leave this game", "Ann", "Ben"]);
+    ben.tap(KeyCode::Enter);
+    both(&mut ann, &mut ben, 30);
+    assert_eq!((ben.phase(), ben.session()), (AppPhase::Frontend, Session::Alone));
+    assert!(ann.others().is_empty());
+    assert!(files(away.path()).is_empty(), "the visit would be what Continue leads to");
+    ben.choose("join");
+    assert!(ben.rows().contains(&address), "{:?}", ben.rows());
+    assert_eq!(std::fs::read_to_string(away.path().join("hosts.txt")).expect("kept"), format!("{address}\n"));
+
+    // A game of one's own afterwards joins nobody and is saved as ever.
+    ben.tap(KeyCode::Escape);
+    ben.choose("new");
+    assert_eq!((ben.phase(), ben.session()), (AppPhase::InGame, Session::Alone));
+    ben.tap(KeyCode::F5);
+    ben.frames(10);
+    assert_eq!(files(away.path()).len(), 1);
+}
+
+/// Who gets no answer is back at the window, which says why; a word that is no address does not leave it.
+#[test]
+fn a_door_nobody_opens_leads_back_to_the_window() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let mut ben = Run::at_front(folder.path(), "Ben", 2);
+    ben.choose("join");
+    ben.type_address("no such place!");
+    assert!(ben.phase() == AppPhase::Frontend && ben.sheet().expect("the window").model.about.contains("no such place!"));
+    let nobody = format!("127.0.0.1:{}", free_port());
+    ben.type_address(&nobody);
+    assert_eq!(ben.phase(), AppPhase::InGame);
+    let begun = std::time::Instant::now();
+    while ben.phase() == AppPhase::InGame {
+        assert!(begun.elapsed() < Duration::from_secs(60), "it waits for ever");
+        ben.frames(1);
+    }
+    ben.frames(10);
+    let sheet = ben.sheet().expect("the window");
+    assert!(ben.open("join") && sheet.model.about.contains(&nobody), "{}", sheet.model.about);
+    assert_eq!(sheet.model.field.expect("the line").value, nobody, "to be mended, not typed again");
 }
