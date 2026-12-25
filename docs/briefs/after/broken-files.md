@@ -30,7 +30,8 @@ meshes, `sf_model` glTF, `sf_anim` glTF and BVH.
 5. `sf_fx`, `sf_human`, `sf_worldgen` (`src/world/*.rs` `parse_toml`): manifests name `sf_damage`, nothing uses it.
 6. `sf_model`'s 64 MB (three files used 25 MB, reason unknown); long runs of `sf_records`, `sf_mods`, `sf_level` to their end;
    the table above for slice 1.
-7. `cargo hakari`, `cargo deny`: not run, though the root manifest changed (the vendored decoder).
+7. After any new change of a manifest, `cargo hakari` and `cargo deny` again: clean after points 1 and 2
+   (2026-12-25, the vendored decoder included).
 Then `mw_*` (first `mw_bake/src/textures.rs` `decode_dds`, `decode_ktx2`: the uncompressed ones) and the other Bevy loaders.
 
 **Read, not repaired:** a video that fails while it plays is named by its entity, not its file (`sf_video_bevy/src/lib.rs:404`, `:437`);
