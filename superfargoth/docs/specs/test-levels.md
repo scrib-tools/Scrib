@@ -231,6 +231,9 @@ leaves out ([sample](sample.md), "Another game's level").
 - `heat` (`[HeatPlace]`, 2026-12-25, heat haze level): `heat: [(source: "campfire", at: (0.0, 0.3, 0.0), size: 2.0)]`, hot air of the host's
   record `source` (a plume's foot, or the middle of a layer's surface with `area`, its half sides, turned by `yaw`). Left out: size 1, no
   area, no turn. Validation: a source, a finite place, size > 0, area 0 or more.
+- `humans` (`[HumanPlace]`, 2026-12-25, human level): `humans: [(model: "made-up", at: (0.0, 0.0, 0.0), yaw: 30.0, shape: [("legs", 1.0)],
+  face: [("mouth_open", 0.5)], worn: ["shirt"])]`, adjustable people of the host's models (parametric-human.md), feet at `at`, facing +z. Left out: no turn, no
+  weights. Validation: a model, a finite place, weights with a name and a finite number.
 
 ## Water (WL-S, 2026-11-29, water lab; built WL-1)
 
