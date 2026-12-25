@@ -1,6 +1,6 @@
 use glam::Vec3;
 
-use crate::{HeatPlace, Level, LevelError, LevelShore, Material, Shape, WornItem};
+use crate::{HeatPlace, Level, LevelCover, LevelError, LevelPrints, LevelShore, Material, Shape, WornItem};
 
 const SAMPLE: &str = r#"
 (
@@ -372,6 +372,35 @@ fn surface_weather_and_no_shelter_default_off_and_parse() {
     assert!(!plain.surface_weather && !plain.objects[0].no_shelter);
     let set = Level::parse(&with(", surface_weather: true", ", no_shelter: true")).expect("set parses");
     assert!(set.surface_weather && set.objects[0].no_shelter);
+}
+
+/// A level may ask for snow or ash that lies from the start; it needs ground of its own to lie on.
+#[test]
+fn a_level_asks_for_lying_snow_or_ash() {
+    let with = |level: &str| {
+        Level::parse(&format!("(name: \"s\", cameras: [(name: \"c\", eye: (0.0, 2.0, 5.0), target: (0.0, 0.0, 0.0))], objects: [(shape: Ground(size: (10.0, 10.0)))]{level})"))
+    };
+    assert_eq!(with("").expect("plain parses").cover, None);
+    let level = with(", climates: \"made-up\", cover: (ash: 0.5)").expect("ash parses");
+    assert_eq!(level.cover, Some(LevelCover { snow: 0.0, ash: 0.5 }));
+    for bad in ["climates: \"made-up\", cover: (snow: 1.5)", "climates: \"made-up\", cover: ()", "cover: (snow: 1.0)"] {
+        assert!(matches!(with(&format!(", {bad}")), Err(LevelError::Invalid { problems, .. }) if problems.len() == 1), "{bad}");
+    }
+}
+
+/// A line of steps: left and right in turn, on their own sides of the way it goes, to the line's end.
+#[test]
+fn a_line_of_prints_steps_left_and_right() {
+    let line = LevelPrints { shape: "flipper".into(), from: glam::Vec2::new(1.0, 3.0), to: glam::Vec2::new(1.0, 1.0), step: 0.5, apart: 0.2, size: 1.0 };
+    let steps: Vec<_> = line.steps().collect();
+    assert_eq!(steps.len(), 5);
+    // It goes north: its left is west.
+    assert!(steps.iter().enumerate().all(|(i, s)| s.left == (i % 2 == 0) && s.left == (s.at.x < 1.0) && s.forward.y < -0.99));
+    assert!((steps[4].at.y - 1.0).abs() < 1e-5);
+    assert_eq!(line.problem(), None);
+    for bad in [LevelPrints { step: 0.0, ..line.clone() }, LevelPrints { to: line.from, ..line.clone() }, LevelPrints { shape: " ".into(), ..line.clone() }, LevelPrints { step: 0.001, ..line.clone() }] {
+        assert!(bad.problem().is_some(), "{bad:?}");
+    }
 }
 
 /// A box may name the use that holds it and its holder; anything else is refused.

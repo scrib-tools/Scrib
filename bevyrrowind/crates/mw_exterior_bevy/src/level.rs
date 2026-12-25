@@ -49,6 +49,8 @@ pub mod ai_lab_data;
 pub mod burning;
 pub mod cloud_lab;
 pub mod weather_lab;
+mod cover;
+mod prints;
 pub mod day;
 pub mod cloth;
 pub mod effects;
@@ -386,6 +388,8 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     sparring_drinks::add(app, &setup.level);
     effects::add(app, &setup.level, &setup.worldspace);
     heat::add(app, &setup.level, &setup.worldspace);
+    cover::add(app, &setup.level);
+    prints::add(app, &setup.level);
     wildlife::add(app, &setup.level, &setup.worldspace);
     burning::add(app, &setup.level, &setup.worldspace);
     cloth::add(app, &setup.level, &setup.worldspace);

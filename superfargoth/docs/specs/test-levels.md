@@ -231,6 +231,10 @@ leaves out ([sample](sample.md), "Another game's level").
 - `heat` (`[HeatPlace]`, 2026-12-25, heat haze level): `heat: [(source: "campfire", at: (0.0, 0.3, 0.0), size: 2.0)]`, hot air of the host's
   record `source` (a plume's foot, or the middle of a layer's surface with `area`, its half sides, turned by `yaw`). Left out: size 1, no
   area, no turn. Validation: a source, a finite place, size > 0, area 0 or more.
+- `cover` (`LevelCover`, 2026-12-25, foot shapes level): `cover: Some((snow: 0.8))`, snow or `ash` that lies on the whole level from the
+  first moment, 0 to 1 (as deep as the host's snow gets). Held: it neither melts nor grows. Needs `climates` (the host's cells it lies on).
+- `prints` (`[LevelPrints]`, 2026-12-25, foot shapes level): `prints: [(shape: "boot", from: (0, 3), to: (0, -3))]`, a line of steps already in
+  the snow or ash, left and right in turn, toes towards `to`; `shape` is the host's record. Left out: `step` 0.7 m, `apart` 0.2 m, `size` 1.
 
 ## Water (WL-S, 2026-11-29, water lab; built WL-1)
 
