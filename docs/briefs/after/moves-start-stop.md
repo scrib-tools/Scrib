@@ -10,7 +10,7 @@ Designs 1 and 2 of `superfargoth/docs/specs/foot-steps.md`, every animated body.
 - Starts: `sf_anim_graph/src/instance/starts.rs`, `anim.steps.start_phase`, `start_swing`.
 Time, height and `start_swing` are guesses.
 
-Nobody has seen any of it; proven on a made-up two-legged body only.
+Nobody has seen any of it; proven on a made-up body only.
 
 ## What was tested
 fa7fb3317 (merge with `claude/after`): `sf_anim_graph` with `bake` 178 pass (3 ignored), `sf_anim_bevy` 21, `mw_graphs` 59 (17 ignored). a64feae23: clippy
@@ -20,7 +20,7 @@ fa7fb3317 (merge with `claude/after`): `sf_anim_graph` with `bake` 178 pass (3 i
 ## What is next
 1. The owner's look, then the cost in the running game (`ab anim.steps.on true,false` and `ab anim.steps.start_phase true,false`).
 2. Design 3, first and last step out of the walk's own clip: **engine half built** (`sf_anim_graph/src/instance/parts.rs`, spec "Design of 3"), **the game's half not
-   begun**: nothing plays it, no switch, nothing to see. In this order:
+   begun**, nothing to see. In this order:
    - Curves: `distance: Some(DistanceRules::new(Start | Stop))` for `@head` / `@tail` in `ClipPart::rules` (`mw_graphs/src/source.rs:76`) and `GroupInfo::rules`
      (`mw_bake/src/anim.rs:306`), not for jump and knockout; raise the bake versions so old parts are cooked anew.
    - Metres: `AnimParamNames` (`sf_controller_bevy/src/lib.rs`, `feed_animators`) gets `way_left` (minus `sf_controller::stop_offset`'s length with
@@ -29,9 +29,8 @@ fa7fb3317 (merge with `claude/after`): `sf_anim_graph` with `bake` 178 pass (3 i
    - Rows: one state per stance and gait (`WayFits` takes no `Switch` as its target), `optional_clips` `"WalkForward@head": None`; not while `strafing` or `new_loops`; the group
      beside `moves`, not in it (`all_moves -> moves` would leave a part at once), with its own rules to air, idle, turns, sneak and swim. Pattern: `sf_anim_graph/src/tests/parts.rs`.
    - Panel row in `steps.kit.ron`, `--set` in the scene, a test through the switch.
-   Known limits: one stop part has one pair of feet, so about one stop in four takes it (made-up clip); women's stop travels backwards (`3-clips.md`), `WayFits` refuses it.
-3. `moves-slope`, `moves-first-person`, `moves-slide`: **not begun and free**. Slope: first the settle steps on a slope and across a stair edge (`the_feet_land_on_a_slope`
-   exists, stairs have no test). `moves-slide` touches `people`'s parkour.
+   Limits: about one stop in four finds the right foot (made-up clip); women's stop travels backwards (`3-clips.md`): refused.
+3. `moves-slope`, `moves-first-person`, `moves-slide`: **not begun and free**. Slope: stairs have no test yet. `moves-slide` touches `people`'s parkour.
 
 ## Lines for the shared files
 - CHANGELOG: `2026-12-25 (animation): a body that stops or turns on its spot can step into its stance instead of sliding (anim.steps.on), and one that sets off starts on the foot that stands (anim.steps.start_phase); both off; scene level-steps, ANIM-24. Not seen in the game.`
