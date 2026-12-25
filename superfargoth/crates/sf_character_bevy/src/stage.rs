@@ -21,6 +21,7 @@ use bevy_mesh::skinning::SkinnedMesh;
 use bevy_pbr::{MeshMaterial3d, StandardMaterial};
 use bevy_transform::components::GlobalTransform;
 use sf_character::Readiness;
+use sf_skin_bevy::Undressed;
 use sf_view_bevy::Offscreen;
 
 use crate::held::HeldProps;
@@ -47,7 +48,7 @@ pub struct StageCopy;
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct StageCopySystems;
 
-type Part = (With<Mesh3d>, With<MeshMaterial3d<StandardMaterial>>, Without<ViewCopy>);
+type Part = (With<Mesh3d>, Or<(With<MeshMaterial3d<StandardMaterial>>, With<Undressed>)>, Without<ViewCopy>);
 
 /// Whether a character is on the stage, or left it this frame (its copies and its double still have to go).
 pub(crate) fn stage_in_use(staged: Query<(), With<OnStage>>, mut gone: RemovedComponents<OnStage>) -> bool {
