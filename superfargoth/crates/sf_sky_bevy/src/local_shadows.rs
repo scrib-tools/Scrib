@@ -536,11 +536,8 @@ fn local_shadows(
             faces: h.casters.faces(frame, seen, &h.batch_gen),
         });
     }
-    let budget = if inputs.warmup.is_some_and(|w| w.0) {
-        None
-    } else {
-        Some(policy::DrawBudget { casters: inputs.settings.draws_per_frame, faces: inputs.settings.static_faces_per_frame })
-    };
+    let warmup = inputs.warmup.is_some_and(|w| w.0);
+    let budget = (!warmup).then(|| policy::DrawBudget { casters: inputs.settings.draws_per_frame, faces: inputs.settings.static_faces_per_frame });
     let core = state.core.as_mut().expect("created above");
     let plans = core.plan(&cfg_inputs, budget);
     log_ready(&mut state.lights, &plans, frame);
