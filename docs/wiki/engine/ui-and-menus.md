@@ -166,7 +166,7 @@ the game supplies models, a Morrowind theme and the front-end flow. A Quake-styl
   list tracks it or stops, sent out as `TrackAsked`; the game applies it (`mw_rpg_bevy/src/quest_track.rs`). What is
   followed and what may be comes from `JournalSource::{tracked, is_tracked, can_track}`; the default offers no button.
 - **Sneak eye** (`sf_ui_screens/src/stealth_eye.rs`, part of `hud.crosshair`): drawn from `StealthEyeView`, which `mw_player_bevy/src/sneak_use.rs`
-  writes with the Sneak skill's own look at the observers (walkers and fighters, at any distance for the eye); off (`ui.stealth.enabled`), scene `level-sneak-eye`.
+  writes with the Sneak skill's own look at the observers (walkers and fighters, at any distance for the eye); four states, `Searched` with a pupil that looks about (`ui.stealth.glance_s`); off (`ui.stealth.enabled`), scene `level-sneak-eye`.
 - **Two layouts of the journal** (`JournalLayout`): `JournalUi::new` is the window, `JournalUi::book` (`journal/book.rs`) an open book that fills
   what it is drawn on (a page in the world): ribbons Journal / Quests / Topics, an open list on the left page, one page at a time beside it. Its parts have their own names (`sf-journal-open`, `-leaf`, `-foot`, `-ribbon`) because the themes give the window's their pixels.
   Both follow the world's revisions (`quests`, `journal`, `topics`), the followed quest and `JournalSource::labels_version()`, never `is_changed()`:
@@ -362,6 +362,8 @@ A window may have `ways` to its pick: then it opens as a menu (`pick`: its list;
 In the tabs, Confirm leads first to a tab the player never opened when it must be seen (`ChargenTab::must_see`; the host: every required text step, so the name).
 
 **Text fields**: Bevy's `TextInput` (its plugin is in `DefaultPlugins`). While an `EditableText` has the focus and the keyboard is in use, `sf_ui_bevy/src/router.rs` `Typing` leaves it the letters, Backspace, left and right; up, down, Enter and Escape still reach the screen. First user: the creation screen (`sf_ui_screens/src/chargen_screen.rs`).
+
+**Typing with a pad** (`ui.typing.enabled`, off; `superfargoth/docs/specs/pad-typing.md`): Confirm on a focused `EditableText` while the pad is in use makes the router send `UiTypeText` instead of `Activate` (`sf_ui_bevy/src/router.rs` `PadTyping`). `sf_ui_screens/src/type_screen.rs` opens the Modal screen `sf.typing` with its own copy of the text (`sf_ui/src/typing.rs` `Typist`); Done writes it into the field, Back does not. The letters are `ui.type_keys` records (`base/framework/records/type_keys.ron`), `ui.typing.keys` names the one in use; the game hands them in with `TypeKeys::set_records`. No screen record or no letters: Confirm activates the field.
 
 **Level-up screen and HudMarks** (BG-340): `sf_ui_screens::level_up_screen` fills the screen on `kit::full_screen`: a `kit::row` per stat (name, value, `ListDetail`, pickable) with Confirm fixed under them, at the right the class's picture (own pixels at most) and what the focused stat does; the mouse focuses too, a picked row is `selected` with a mark, a pick past the count replaces the last, Back closes and `HudMarks` a quiet top-right line any system keys by id (`level-up-mark`); the host is `mw_rpg_bevy::level_up`, the pause entry follows `LevelUpState.menu_entry`. Test scene `level-sparring`, panel tab Level up.
 

@@ -53,6 +53,9 @@
   // Questions the player must answer.
   define(kind: "ui.screen", id: "sf.message_box", value: (layer: Modal, input: "modal", implementation: Template("message_box"))),
 
+  // The letters on the screen, over the field a pad types into (`ui.typing.enabled`).
+  define(kind: "ui.screen", id: "sf.typing", value: (layer: Modal, implementation: Template("typing"))),
+
   // The pause menu's entries, lower first: what one does with a paused game. `aside`: windows under them, smaller; one with an
   // `action` is there only while the player's device has no key for that. Those that make no sense now are left out as it opens: Level up without a level
   // ready, Main menu in a run without one (`mw_exterior_bevy` `pause_menu.rs`).
