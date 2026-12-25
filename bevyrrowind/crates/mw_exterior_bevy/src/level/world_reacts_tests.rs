@@ -19,6 +19,7 @@ use sf_controller::{Locomotion, MoverParams};
 use sf_coords::WorldPos;
 use sf_effects_bevy::sf_effects::{Tag, WorldRules};
 use sf_effects_bevy::{EffectIndex, Effects, SourceTableRes};
+use sf_fx_bevy::sf_fx::{FxSource, StandingFx};
 use sf_records::RecordId;
 use sf_reactions_bevy::{Carrying, Patch, Rain, Reacts, StartOver, WorldRulesRes};
 use sf_scenekit_bevy::{ActiveKit, KitActions, press};
@@ -297,7 +298,7 @@ fn deep_water_puts_a_body_out() {
     assert!(!yard.is(dummy, "state.burning") && yard.is(dummy, "state.wet"));
 }
 
-/// Rain puts the fire out and wets the row.
+/// Rain puts the fire out and wets the row, without drips.
 #[test]
 fn rain_puts_it_out() {
     let mut yard = yard();
@@ -306,6 +307,10 @@ fn rain_puts_it_out() {
     yard.app.insert_resource(Rain(1.0));
     yard.seconds(2);
     assert!(!yard.crate_is(3, "state.burning") && (1..=6).all(|n| yard.crate_is(n, "state.wet")));
+    // Nothing is shown of it: in a shower everything outdoors is wet, and drips would take the places fires need.
+    let world = yard.app.world_mut();
+    let drips = FxSource::Record(RecordId::new("wet_drips"));
+    assert_eq!(world.query::<&StandingFx>().iter(world).filter(|fx| fx.effect == drips).count(), 0);
 }
 
 /// Off, a bolt is only a bolt.
