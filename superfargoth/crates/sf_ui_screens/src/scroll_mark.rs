@@ -189,15 +189,16 @@ mod tests {
 
     #[test]
     fn a_list_at_rest_begins_and_ends_at_a_whole_line() {
-        let rows: Vec<[f32; 2]> = (0..10).map(|i| [i as f32 * 40.0, i as f32 * 40.0 + 40.0]).collect();
-        assert_eq!(whole(&rows, 220.0, 0.0, false), [0.0, 20.0], "the sixth is not begun");
-        assert_eq!(whole(&rows, 200.0, 0.0, false), [0.0, 0.0], "five fit");
-        assert_eq!(whole(&rows, 220.0, 50.0, false), [80.0, 20.0], "moved down: on to the next");
-        assert_eq!(whole(&rows, 220.0, 50.0, true), [40.0, 20.0], "moved up: back to its beginning");
-        assert_eq!(whole(&rows, 220.0, 180.0, false), [200.0, 20.0], "the end: the last five");
-        assert_eq!(whole(&rows, 60.0, 50.0, false), [50.0, 0.0], "a line larger than half the room is cut");
-        assert_eq!(whole(&[[0.0, 40.0], [40.0, 900.0]], 200.0, 0.0, false), [0.0, 0.0], "so is a long text");
-        assert_eq!(whole(&[[24.0, 40.0], [48.0, 88.0], [88.0, 128.0]], 100.0, 0.0, false), [0.0, 12.0], "room above a heading stays");
-        assert_eq!(whole(&[], 100.0, 0.0, false), [0.0, 0.0]);
+        let rows: Vec<[f32; 2]> = (0..10u8).map(|i| [f32::from(i) * 40.0, f32::from(i + 1) * 40.0]).collect();
+        let rests = |lines: &[[f32; 2]], [room, at]: [f32; 2], up: bool, to: [f32; 2]| whole(lines, room, at, up).iter().zip(to).all(|(a, b)| (a - b).abs() < 1e-3);
+        assert!(rests(&rows, [220.0, 0.0], false, [0.0, 20.0]), "the sixth is not begun");
+        assert!(rests(&rows, [200.0, 0.0], false, [0.0, 0.0]), "five fit");
+        assert!(rests(&rows, [220.0, 50.0], false, [80.0, 20.0]), "moved down: on to the next");
+        assert!(rests(&rows, [220.0, 50.0], true, [40.0, 20.0]), "moved up: back to its beginning");
+        assert!(rests(&rows, [220.0, 180.0], false, [200.0, 20.0]), "the end: the last five");
+        assert!(rests(&rows, [60.0, 50.0], false, [50.0, 0.0]), "a line larger than half the room is cut");
+        assert!(rests(&[[0.0, 40.0], [40.0, 900.0]], [200.0, 0.0], false, [0.0, 0.0]), "so is a long text");
+        assert!(rests(&[[24.0, 40.0], [48.0, 88.0], [88.0, 128.0]], [100.0, 0.0], false, [0.0, 12.0]), "room above a heading stays");
+        assert!(rests(&[], [100.0, 0.0], false, [0.0, 0.0]));
     }
 }

@@ -100,19 +100,19 @@ fn a_list_glides_while_the_stick_is_held_and_rests_at_a_row() {
     let mut ui = Ui::new();
     ui.world_mut().insert_resource(UiScrollSpeed(0.03));
     let (root, list) = long_sheet(&mut ui);
-    let mut last = 0.0;
+    let mut reached = 0.0;
     for _ in 0..90 {
         hold(&mut ui, Vec2::NEG_Y, 1);
         let at = scroll_of(&ui, list);
-        assert!(at >= last && at - last < 1.0, "no hop: {last} {at}");
-        last = at;
+        assert!(at >= reached && at - reached < 1.0, "no hop: {reached} {at}");
+        reached = at;
     }
-    assert!(last > 30.0, "into the heading, past the room above it: {last}");
+    assert!(reached > 30.0, "into the heading, past the room above it: {reached}");
     hold(&mut ui, Vec2::ZERO, 6);
     let top = |e: Entity| ui.world().get::<UiGlobalTransform>(e).unwrap().translation.y - ui.world().get::<ComputedNode>(e).unwrap().size().y / 2.0;
     let edge = top(list);
     let row = |ui: &Ui, i: usize| ui.world().get::<SheetScreenParts>(root).unwrap().row(SheetPart { column: 0, row: i }).unwrap();
-    assert!(scroll_of(&ui, list) > last && (0..80).any(|i| (top(row(&ui, i)) - edge).abs() < 1.5), "{last} {}", scroll_of(&ui, list));
+    assert!(scroll_of(&ui, list) > reached && (0..80).any(|i| (top(row(&ui, i)) - edge).abs() < 1.5), "{reached} {}", scroll_of(&ui, list));
 }
 
 #[test]
