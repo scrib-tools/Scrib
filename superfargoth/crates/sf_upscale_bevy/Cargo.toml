@@ -1,0 +1,31 @@
+[package]
+name = "sf_upscale_bevy"
+description = "Bevy plugin for sf_upscale: FSR 3.1 on a camera, for every GPU, beside DLSS (upscaler.md)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Thin (ARCHITECTURE §8b rule 6): a component, its preparation, one node. Which upscaler runs is the host's choice.
+[lib]
+doctest = false
+
+[dependencies]
+bevy_app = { workspace = true, features = ["std"] }
+bevy_asset.workspace = true
+bevy_camera.workspace = true
+bevy_core_pipeline.workspace = true
+bevy_ecs = { workspace = true, features = ["std"] }
+bevy_math = { workspace = true, features = ["std"] }
+bevy_render.workspace = true
+bevy_shader.workspace = true
+bevy_tasks.workspace = true
+bevy_time = { workspace = true, features = ["std"] }
+log.workspace = true
+sf_upscale.workspace = true
+workspace-hack.workspace = true
+
+[dev-dependencies]
+bevy = { workspace = true, features = ["3d", "png", "tonemapping_luts"] }
+
+[lints]
+workspace = true

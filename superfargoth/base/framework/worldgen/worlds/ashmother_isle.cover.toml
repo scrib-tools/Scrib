@@ -1,0 +1,60 @@
+# Grass of Ashmother Isle (made up). Format: sf_worldgen::world::cover. Every number is a Guess: nobody has judged the
+# look.
+format = 1
+road_m = 0.4
+
+[[style]]
+name = "apron grass"
+base = "dry_savanna"
+blade = { height_m = [0.25, 0.7], tip_color = [0.60, 0.55, 0.30] }
+variation = { tufts = 0.5, tuft_spacing_m = 0.6, bare_share = 0.2 }
+
+[[style]]
+name = "wet side"
+base = "meadow"
+blade = { height_m = [0.15, 0.45], tip_color = [0.30, 0.46, 0.18] }
+species = [{ base = "fern", share = 0.08, clustering = 0.8 }]
+
+[[style]]
+name = "ash weed"
+base = "dry_savanna"
+blade = { height_m = [0.05, 0.16], tip_color = [0.48, 0.50, 0.32] }
+variation = { tufts = 0.8, bare_share = 0.7, dead_share = 0.3 }
+
+[[plant]]
+name = "apron grass"
+style = "apron grass"
+per_m2 = 80
+slope_deg = [0, 34]
+shore_m = 0.8
+
+[[plant]]
+name = "wet side"
+style = "wet side"
+per_m2 = 110
+slope_deg = [0, 40]
+shore_m = 0.6
+
+[[plant]]
+name = "ash weed"
+style = "ash weed"
+per_m2 = 35
+slope_deg = [0, 30]
+shore_m = 1.0
+
+# The first row that names a point's climate class and rock counts. Fresh ash in the dry grows weeds, bare lava nothing.
+[[grow]]
+classes = ["desert"]
+rocks = ["ash", "tuff"]
+plants = { "ash weed" = 0.5 }
+
+[[grow]]
+classes = ["desert"]
+plants = {}
+
+[[grow]]
+classes = ["rainforest", "temperate rainforest", "temperate forest", "seasonal forest"]
+plants = { "wet side" = 0.8, "apron grass" = 0.1 }
+
+[[grow]]
+plants = { "apron grass" = 1 }

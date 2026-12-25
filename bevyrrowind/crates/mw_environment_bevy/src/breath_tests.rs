@@ -175,7 +175,7 @@ fn breath_drains_under_a_flooded_interior() {
 fn water_breathing_never_drowns() {
     let mut app = app(BreathGmsts::default());
     let e = spawn(&mut app, 1, NPC_KIND, 3.0);
-    let key = BreathSettings::default().water_breathing;
+    let key = crate::swim::water_breathing();
     let entry = EffectEntry { effect: key.clone(), arg: None, range: Range::OnSelf, area: 0.0, duration: 60.0, magnitude: (1.0, 1.0) };
     let cast = EffectOp::Inflict {
         source: SourceRef { record: "test_potion".into(), item: None },

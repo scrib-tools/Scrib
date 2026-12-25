@@ -5,7 +5,7 @@
 //!   lock the body faces the view and the camera goes over the shoulder; with one both stay the lock's.
 //! - **Aiming**: Guard held with a launcher out, drawing or not. The view decides, over a held lock, which stays and is back
 //!   once Guard is let go; a shot let loose while aiming keeps its aim until it has left.
-//! - Dead, sheathed, another weapon or `mw.combat.ranged.enabled` off: neither.
+//! - Dead, sheathed, another weapon or `combat.ranged.enabled` off: neither.
 
 use bevy_app::prelude::*;
 use bevy_ecs::prelude::*;

@@ -8,6 +8,7 @@ mod bench;
 mod content;
 mod controls;
 mod death;
+mod dev;
 mod doors;
 mod fight;
 mod foes;
@@ -25,12 +26,15 @@ mod people;
 mod pot;
 mod player;
 mod meters;
+mod pool;
 mod save;
 mod search;
+mod shots;
 mod talk;
 mod tunables;
 mod usable;
 mod view;
+mod world;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -44,6 +48,7 @@ use sf_combat::HurtShape;
 use sf_combat_bevy::Combatant;
 use sf_level::{Level, Shape};
 use sf_level_bevy::place::{self, LevelHost, PlacedAs};
+use sf_menu_bevy::loading::LoadingScreenPlugin;
 use sf_physics_bevy::{Physics, PhysicsPlugin, PhysicsSystems};
 use sf_tunables_bevy::{Tunables, TunablesPlugin};
 use sf_ui_bevy::{UiKeymap, UiLocalizer, UiRegistryRes};
@@ -58,7 +63,8 @@ use talk::Known;
 
 pub use bench::Benchmark;
 pub use content::{BASE, Content, items};
-pub use fight::{Blade, CREATURE_KIND, Creature, Fight, Figure, MoveFiles, PLAYER_KIND, PlayerFight, SlotTime};
+pub use fight::{Blade, CREATURE_KIND, Creature, Fight, Figure, MoveFiles, PLAYER_KIND, PlayerFight, SlotTime, Throw};
+pub use dev::DevTools;
 pub use hud::HudPlugin;
 pub use jobs::Jobs;
 pub use lamps::LampPlugin;
@@ -67,7 +73,9 @@ pub use making::{Book, MakingSystems, TABLE_KIND, Table};
 pub use meters::Shines;
 pub use people::{People, Person, Standing};
 pub use player::Player;
+pub use pool::{SWIMMER_KIND, Swimmer};
 pub use search::{CONTAINER_KIND, Container, Search, Searched};
+pub use shots::Throws;
 pub use talk::{Lines, Story, StorySave};
 pub use tunables::{Feel, TUNABLES};
 pub use view::ViewPlugin;
@@ -82,6 +90,7 @@ pub struct SamplePlugin {
     parts: Mutex<Option<Parts>>,
     saves: Option<PathBuf>,
     menu: bool,
+    loading: bool,
     seed: u64,
     warnings: Vec<String>,
 }
@@ -97,6 +106,7 @@ impl SamplePlugin {
         player::start(&content.level)?;
         let people = people::people(&content.records);
         let (fights, mut warnings) = Fights::read(&content.moves, &content.records)?;
+        pool::check(&content.records, fights.creatures())?;
         let jobs = Jobs::read(&content.records, &content.strings)?;
         let known = Known { items: &content.items, people: &people, creatures: fights.creatures(), jobs: &jobs };
         let (loot, odd) = Loot::read(&content.records, &known)?;
@@ -105,7 +115,7 @@ impl SamplePlugin {
         items::check(&content.level, &content.records, &content.items, &people, fights.creatures(), &loot, &tables)?;
         let doings = Doings::read(&content.records, &content.items)?;
         let lines = Lines::read(&content.records, &known, &content.strings)?;
-        Ok(Self { parts: Mutex::new(Some((content, keymap, people, lines, jobs, fights, loot, tables, doings))), saves: None, menu: false, seed: 0, warnings })
+        Ok(Self { parts: Mutex::new(Some((content, keymap, people, lines, jobs, fights, loot, tables, doings))), saves: None, menu: false, loading: false, seed: 0, warnings })
     }
 
     /// What [`Self::new`] found odd, but stops nothing; for whoever starts the game to tell: there is no log yet.
@@ -132,6 +142,12 @@ impl SamplePlugin {
     pub fn with_menu(self) -> Self {
         Self { menu: true, ..self }
     }
+
+    /// Begins behind the loading screen, until the level can be drawn whole. Needs [`HudPlugin`]. A benchmark has its own warm-up.
+    #[must_use]
+    pub fn with_loading(self) -> Self {
+        Self { loading: true, ..self }
+    }
 }
 
 impl Plugin for SamplePlugin {
@@ -144,8 +160,14 @@ impl Plugin for SamplePlugin {
         // Measured, it is the same game for everyone: no saves, so no options kept beside them and no main menu, and the same chances.
         let benchmark = content.benchmark.take();
         let (saves, seed) = if benchmark.is_some() { (None, 0) } else { (self.saves.as_ref(), self.seed) };
+        let first = if self.menu && saves.is_some() { AppPhase::Frontend } else { AppPhase::InGame };
+        let loading = self.loading && benchmark.is_none();
+        if loading {
+            sf_menu_bevy::loading::ends_when_drawn(app, first);
+            app.add_plugins(LoadingScreenPlugin { phase: true }).insert_resource(content.pictures());
+        }
         app.add_plugins((
-            AppPhasePlugin { after_boot: if self.menu && saves.is_some() { AppPhase::Frontend } else { AppPhase::InGame } },
+            AppPhasePlugin { after_boot: if loading { AppPhase::Loading } else { first } },
             TunablesPlugin,
             WorldspacePlugin,
             EnhancedInputPlugin,
@@ -155,6 +177,8 @@ impl Plugin for SamplePlugin {
             SfCameraPlugin::<Physics>::default(),
         ));
         place::add(app);
+        // The window's close button too ([`Content::window`]), whether there is anything to save or not.
+        sf_menu_bevy::leave::add(app, benchmark.is_none());
         tunables::add(app);
         controls::add(app);
         usable::add(app, &content);
@@ -168,6 +192,10 @@ impl Plugin for SamplePlugin {
         pot::add(app);
         fights.add(app);
         meters::add(app, doings);
+        pool::add(app, &content.level, &content.records);
+        if let Some(folder) = &content.world {
+            world::add(app, folder);
+        }
         if let Some(folder) = saves {
             save::add(app, folder.clone(), content.game.as_ref(), &content.level.name);
         }

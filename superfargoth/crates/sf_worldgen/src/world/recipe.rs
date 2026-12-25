@@ -113,6 +113,8 @@ pub struct WorldRecipe {
     pub geology: String,
     /// The species file, beside the recipe (`sf_worldgen::scatter_species`); none: bare ground, no `scatter/`.
     pub species: Option<String>,
+    /// The grass file, beside the recipe ([`super::cover`]); none: no grass.
+    pub cover: Option<String>,
     /// Where a player might start (moved to the nearest gentle dry ground).
     pub start_m: Option<[f64; 2]>,
     /// Declared values by full name (`world.*`, `cliffs.*`, `place.*`, `geology.*`, `climate.*`, `scatter.*`).

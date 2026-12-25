@@ -162,6 +162,22 @@ pub struct GpuBatchedMesh3d {
     pub ranges: Vec<GpuBatchedMeshRange>,
 }
 
+// superfargoth patch (own, GS: instance fade)
+/// On a [`GpuBatchedMesh3d`] from the start: every instance leaves in ordered dither between two distances of its own, as a
+/// `VisibilityRange` with this end margin does. [`GpuMeshInstance::tag`] holds them ([`instance_fade_tag`]). Only camera
+/// views dither; a shadow stays whole, as with `VisibilityRange`.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct GpuBatchInstanceFade;
+
+// superfargoth patch (own, GS: instance fade)
+/// The tag of an instance that is whole up to `start` metres from the camera and gone from `end` on (`mesh_functions.wesl`
+/// `instance_fade_level`). In sixteenths of a metre, up to 4 km.
+#[must_use]
+pub fn instance_fade_tag(start: f32, end: f32) -> u32 {
+    let sixteenths = |m: f32| (m * 16.0).round().clamp(0.0, 65_535.0) as u32;
+    sixteenths(start) | sixteenths(end) << 16
+}
+
 // superfargoth patch (own, GS: ranges)
 /// One geometry range of a [`GpuBatchedMesh3d`]: a contiguous span of instance
 /// slots that all draw the same index range of the same mesh allocation with
@@ -318,6 +334,7 @@ pub(crate) struct ExtractedGpuBatchedMesh {
     pub max_capacity: u32,
     pub local_bounds: Option<Aabb>,
     pub flags: u32,
+    pub instance_fade: bool, // superfargoth patch (own, GS: instance fade)
     pub world_center: Vec3,
     // superfargoth patch (own, GS: ranges)
     /// The batch's geometry ranges, slot-validated on extraction. Empty is
@@ -543,6 +560,7 @@ pub(crate) fn extract_gpu_batched_meshes(
             Has<TransmittedShadowReceiver>,
             Has<Mesh3d>,
             Has<NoCpuCulling>,
+            Has<GpuBatchInstanceFade>, // superfargoth patch (own, GS: instance fade)
         )>,
     >,
     mut events: Extract<MessageReader<AssetEvent<Mesh>>>,
@@ -571,6 +589,7 @@ pub(crate) fn extract_gpu_batched_meshes(
         transmitted_receiver,
         has_mesh,
         no_cpu_culling,
+        instance_fade,
     ) in &query
     {
         if has_mesh {
@@ -602,6 +621,7 @@ pub(crate) fn extract_gpu_batched_meshes(
             && !touched.iter().any(|mesh| draw.meshes.contains(mesh))
         {
             draw.flags = flags;
+            draw.instance_fade = instance_fade;
             draw.world_center = world_center;
             continue;
         }
@@ -660,6 +680,7 @@ pub(crate) fn extract_gpu_batched_meshes(
                     .entry(batch.mesh.id())
                     .or_insert_with(|| meshes.get(&batch.mesh).and_then(Mesh::get_aabb)),
                 flags,
+                instance_fade,
                 world_center,
                 // superfargoth patch (own, GS: change detection)
                 version: *next_version,
@@ -767,11 +788,13 @@ fn prepare_gpu_batched_mesh_draws(
                 asset_id: draw.mesh_asset_id,
                 input_range: 0..0,
                 world_center: draw.world_center,
+                instance_fade: draw.instance_fade,
                 // superfargoth patch (own, GS: ranges)
                 spans: Vec::new(),
             });
         batch.asset_id = draw.mesh_asset_id;
         batch.world_center = draw.world_center;
+        batch.instance_fade = draw.instance_fade;
         // superfargoth patch (own, GS: change detection): last frame's spans,
         // put back below if neither the ranges nor the base moved.
         let previous_base = batch.input_range.start;

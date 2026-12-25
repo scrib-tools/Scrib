@@ -51,6 +51,7 @@ pub mod bars;
 pub mod feel;
 pub mod flinch;
 pub mod lock;
+pub mod lodge;
 pub mod marker;
 pub mod npc;
 pub mod npc_shot;
@@ -63,6 +64,7 @@ mod standard;
 pub mod strike;
 pub mod swing_path;
 pub mod swing_world;
+mod tuning;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -75,6 +77,8 @@ mod tests_burst;
 mod tests_flinch;
 #[cfg(test)]
 mod tests_lock;
+#[cfg(test)]
+mod tests_lodge;
 #[cfg(test)]
 mod tests_marker;
 #[cfg(test)]
@@ -89,6 +93,8 @@ mod tests_rest;
 mod tests_shot_line;
 #[cfg(test)]
 mod tests_settings;
+#[cfg(test)]
+mod tests_tuning;
 
 pub use bar_nodes::{BarKind, EnemyBarNode, EnemyBarStyle};
 pub use bars::{BossBar, BossBarView, CombatHudSettings, EnemyBars, EnemyBarsPlugin, EnemyBarsTuning, Taken, TargetBar};
@@ -121,6 +127,10 @@ pub enum CombatSystems {
     Delivery,
     /// Presentation messages.
     Apply,
+    /// After [`Self::Apply`]: the accepted hits of flights that stay in bodies ([`lodge::ShotTaken`]).
+    Taken,
+    /// After [`Self::Taken`], the host's answer between them: things go into bodies ([`lodge::LodgeProjectile`]).
+    Lodge,
 }
 
 /// The combat layer with rules `R` (the content's `CombatRules` resource; one monomorphization, in
@@ -137,6 +147,7 @@ impl<R> Default for SfCombatPlugin<R> {
 
 impl<R: CombatRules + Resource> Plugin for SfCombatPlugin<R> {
     fn build(&self, app: &mut App) {
+        tuning::add(app);
         app.init_resource::<CombatData>()
             .init_resource::<CombatLoadTiers>()
             .add_message::<HitLanded>()
@@ -178,7 +189,7 @@ pub struct CombatData {
     pub difficulty: Option<sf_combat::difficulty::DifficultyRow>,
     /// How strong the assists are (`combat.assist.*`; set by the same bridge).
     pub assist: sf_combat::difficulty::AssistTuning,
-    /// Whether and how fast fighters lean into their swings (`combat.lean.*`, copied in by the host); the default: never.
+    /// Whether and how fast fighters lean into their swings (`combat.lean.*`, live); without them: never.
     pub lean: sf_combat::LeanRules,
     /// The last step's events (tests, overlays); cleared each tick.
     pub events: Vec<CombatEvent>,
@@ -312,6 +323,8 @@ pub struct HitLanded {
     pub absorbed: f32,
     /// A shot's own note (`sf_combat::Shot::note`): what the host wrote on it as it left. A blade has none.
     pub note: Option<TagId>,
+    /// The launch a shot came from (`sf_combat::Shot::token`), if its host wrote it there. A blade has none.
+    pub token: Option<u64>,
 }
 
 /// A press was refused by the gate (the HUD flashes the stamina bar).
@@ -496,7 +509,7 @@ fn step<R: CombatRules + Resource>(
     log_begun(&begun, &ids, &name, &move_name);
     for e in &out.events {
         match *e {
-            CombatEvent::HitLanded { attacker, defender, hit, point, kind, tier, side, guard, feel, credit, damage, buildup, push, raw, absorbed, note, .. } => {
+            CombatEvent::HitLanded { attacker, defender, hit, point, kind, tier, side, guard, feel, credit, damage, buildup, push, raw, absorbed, note, token, .. } => {
                 let state = doing.iter().find(|d| d.0 == defender).map_or_else(String::new, |&(_, (mov, at, lock))| {
                     format!(", from the {side:?} during {} at {:.2} s{}", move_name(mov), at.secs(), if lock { ", locked on" } else { "" })
                 });
@@ -504,7 +517,7 @@ fn step<R: CombatRules + Resource>(
                     let credit = credit.and_then(|c| ids.get(&c).copied());
                     let point = anchor.offset(point);
                     bevy_log::info!("combat hit: {} hit {hit} on {}: {:.1} {guard:?} {tier:?}{state}", name(attacker), name(defender), damage.total());
-                    hits.write(HitLanded { attacker, defender, hit, point, kind, tier, side, guard, feel, credit, damage, buildup, push, raw, absorbed, note });
+                    hits.write(HitLanded { attacker, defender, hit, point, kind, tier, side, guard, feel, credit, damage, buildup, push, raw, absorbed, note, token });
                 }
             }
             CombatEvent::Died { who, killer } => {

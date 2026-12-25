@@ -47,6 +47,7 @@ mw_player_bevy.workspace = true
 mw_rpg_bevy.workspace = true
 mw_saves_bevy.workspace = true
 mw_scripts_bevy.workspace = true
+sf_people_bevy.workspace = true
 mw_walkers_bevy.workspace = true
 # `ai_ambient.rs` (AI27d3): the storm and rain presets (`WeatherType`).
 mw_weather.workspace = true
@@ -91,10 +92,17 @@ sf_diag_bevy.workspace = true
 sf_effects_bevy.workspace = true
 # The particle level (`level/effects.rs`): the loaded effects and what runs; already in the graph through `mw_fx_bevy`.
 sf_fx_bevy.workspace = true
+# A level's cloths (`level/cloth.rs`); already in the graph through `mw_fx_bevy`.
+sf_cloth_bevy.workspace = true
+sf_cloth_push_bevy.workspace = true
 sf_gi_bevy.workspace = true
 # Groundcover in the exterior view (GC-2b3, `groundcover.rs`).
 sf_groundcover.workspace = true
 sf_groundcover_bevy.workspace = true
+# `level/heat.rs`: a level's hot places; already in the graph through `mw_fx_bevy`.
+sf_heat_bevy.workspace = true
+# `level/wildlife.rs`: a level's wild animals.
+sf_wildlife_bevy.workspace = true
 # The AI lab's owned objects into `ChangeOwners` (AI-19, `level/ai_lab.rs`).
 sf_interaction_bevy.workspace = true
 # The far forest and a level's trees (`level/scatter.rs`).
@@ -102,7 +110,7 @@ sf_bigworld_bevy.workspace = true
 sf_level.workspace = true
 sf_level_bevy.workspace = true
 sf_shore.workspace = true
-sf_shore_bevy.workspace = true
+sf_shore_host_bevy.workspace = true
 sf_lod.workspace = true
 sf_lod_bevy.workspace = true
 sf_model.workspace = true
@@ -115,6 +123,7 @@ sf_nav_bevy.workspace = true
 sf_nav_recast.workspace = true
 sf_physics.workspace = true
 sf_physics_bevy.workspace = true
+sf_menu_bevy.workspace = true
 sf_player_bevy.workspace = true
 sf_records.workspace = true
 sf_render_order_bevy.workspace = true
@@ -142,13 +151,18 @@ sf_ui_screens.workspace = true
 sf_vfs.workspace = true
 sf_video_bevy.workspace = true
 sf_water.workspace = true
+sf_water_host_bevy.workspace = true
 sf_water_bevy.workspace = true
 sf_surface_bevy.workspace = true
 sf_weather_bevy.workspace = true
+# The weather map's panel, beside the weather.
+sf_weathermap_bevy.workspace = true
 sf_wind_bevy.workspace = true
 sf_world = { workspace = true }
 sf_world_bevy.workspace = true
 # Road ribbons of a generated world (`worldgen_roads.rs`, GR-1b): `roads.json` and the draped ribbon builder.
+# The floating origin, the live filter and the start of a generated world.
+sf_world_host_bevy.workspace = true
 sf_worldgen.workspace = true
 tes3 = { workspace = true, features = ["esp"] }
 # `rock_materials.rs` (RG-P4): the adapter's `base/worldgen/rock_textures.toml`.
@@ -160,6 +174,8 @@ sf_view_bevy.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]
+# `level/shadow_lab.rs`: where the lamps of `lamp-porch` hang; already in the graph through `mw_environment_bevy`.
+sf_lamp_place_bevy.workspace = true
 # The lines a scene's console buttons run parse as scripts.
 mw_script.workspace = true
 # `main_menu.rs` tests: the report of the shipped sheet; already in the graph through `sf_ui_screens`.

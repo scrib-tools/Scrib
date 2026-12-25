@@ -17,8 +17,8 @@
 //! - **GMSTs**: `fWereWolfSilverWeaponDamageMult` sets the rules' silver multiplier.
 //! - **Attack** ([`refresh_attack`], same set, `mw.combat.weapon_damage.enabled`, on by default): the held weapon's
 //!   numbers with the sheet's Strength and weapon skill as the rules' `AttackStats`, for the player (its latched
-//!   [`crate::combat::Wielded`]) and any `NPC_` body given something to hold. Bare hands, an NPC with its record's own
-//!   loadout keep `offense.attack`.
+//!   [`crate::combat::Wielded`]) and any `NPC_` body: the weapon it was given, else its record's own ([`weapon_in_hand`]).
+//!   Bare hands keep `offense.attack`.
 //! - **Creatures** (same system, `mw.combat.creature_damage.enabled`): the record's three attack ranges as the rules'
 //!   `NaturalAttacks`; a levelled list's are those of the creature it shows.
 //! - Not yet: the Shield effect (no sheet stat)
@@ -124,9 +124,8 @@ fn first_weapon<'a, 'i>(db: &'a RecordDb, items: impl IntoIterator<Item = &'i sf
 /// The weapon a dressed character was given to hold: the first weapon record among its held items (`None`: bare hands,
 /// or its record's own loadout).
 ///
-/// The attack's numbers ([`refresh_attack`]) and the player's weapon class (`combat::arm`) still ask the given weapon only: a
-/// person whose weapon comes from its own record strikes with its sheet's numbers. (Every person fights by the one-hand
-/// sword's sheet and tactics, whatever it holds: `npc_fighters::promote`.) What a body carries is [`weapon_in_hand`].
+/// The player's weapon class (`combat::arm`) asks the given weapon only. (Every person fights by the one-hand sword's sheet and
+/// tactics, whatever it holds: `npc_fighters::promote`.) What a body carries, and strikes with, is [`weapon_in_hand`].
 #[must_use]
 pub fn held_weapon<'a>(db: &'a RecordDb, character: &sf_character_bevy::Character) -> Option<&'a Weapon> {
     held_weapon_record(db, character).map(|(_, w)| w)
@@ -184,7 +183,7 @@ fn refresh_attack(
     tuning: Option<Res<crate::combat::CombatTuning>>,
     (table, index): (Option<Res<StatTableRes>>, Option<Res<StatIndex>>),
     rules: Option<ResMut<crate::combat::ModernRules>>,
-    dressed: Dressed,
+    (dressed, shown): (Dressed, Query<&sf_character_bevy::HeldProps>),
     fighters: Query<(Entity, &Combatant, Option<&CombatSheet>, Option<&crate::combat::Wielded>)>,
     sheets: Query<&Stats>,
 ) {
@@ -194,9 +193,9 @@ fn refresh_attack(
         let weapon = match wielded {
             _ if !on => None,
             Some(w) => w.weapon.as_ref().and_then(|id| records.db.get::<Weapon>(id)),
-            None => dressed.of(body).and_then(|(_, c)| {
+            None => dressed.of(body).and_then(|(root, c)| {
                 let npc = matches!(c, sf_character_bevy::Character::Record { kind, .. } if &**kind == mw_actors::NPC_KIND);
-                held_weapon(&records.db, c).filter(|_| npc)
+                npc.then(|| weapon_in_hand(&records.db, c, shown.get(root).ok()))?
             }),
         };
         let attack = weapon.map(|w| {

@@ -39,9 +39,10 @@ use mw_nif::particles::Simulation;
 use sf_render_order_bevy::{TranslucentFog, TranslucentMedium};
 
 use sf_tunables_bevy::TunablesAppExt;
-use sf_tunables_bevy::sf_tunables::{Def, Group, Source, Unit, def};
+use sf_tunables_bevy::sf_tunables::{Cost, Def, Effect, FeatureSwitch, Group, Source, Unit, def};
 
 use crate::animation::{ModelAnimation, NifAnimation, seed_unit};
+use crate::gpu_particles;
 
 /// `mw.particles.upload_gap`: written runs of the particle buffer closer than this go to the GPU as one write. A
 /// write costs about as much as copying a few kilobytes, so near runs are cheaper joined. At its maximum
@@ -101,9 +102,77 @@ fn every(frames: i64) -> u32 {
     u32::try_from(frames).unwrap_or(1).max(1)
 }
 
+/// `mw.particles.enabled`: the models' own emitters are there.
+pub const ENABLED: Def<bool> = def!(bool "mw.particles.enabled" = true)
+    .help("Particles of the models (flames, smoke, steam); off: none is worked out, uploaded or drawn")
+    .source(Source::Owner("2026-12-24"))
+    .group(Group::Effects);
+
+/// The feature switch on [`ENABLED`] (feature-switches.md, FS-L7).
+pub const SWITCH: FeatureSwitch = FeatureSwitch::new(&ENABLED)
+    .label("Flames, smoke and steam of the models")
+    .effect(Effect::Skips)
+    .cost(&[Cost::Cpu("mw_assets::particles::simulate_particles"), Cost::Cpu("mw_assets::particles::upload_particles")])
+    .at(file!(), line!());
+
+/// [`ENABLED`], live.
+#[derive(Resource, Clone, Copy, Debug)]
+pub(crate) struct Enabled(bool);
+
+impl Default for Enabled {
+    fn default() -> Self {
+        Self(ENABLED.default_value())
+    }
+}
+
+/// Run condition: there are particles.
+#[allow(clippy::needless_pass_by_value)]
+fn enabled(on: Res<Enabled>) -> bool {
+    on.0
+}
+
+/// Run condition: switched off since the last frame.
+#[allow(clippy::needless_pass_by_value)]
+fn switched_off(on: Res<Enabled>) -> bool {
+    !on.0 && on.is_changed()
+}
+
+/// This module's systems of a frame. Switched off, [`stop_particles`] and one last [`upload_particles`] run (or the
+/// render world would send the last upload again every frame), then none.
+pub(crate) fn add_update(app: &mut App) {
+    app.init_resource::<Enabled>().add_systems(
+        Update,
+        (
+            stop_particles.run_if(switched_off),
+            (sync_materials, gpu_particles::switch, gpu_particles::refresh, start_particles, simulate_particles).chain().run_if(enabled),
+            upload_particles.run_if(|on: Res<Enabled>| on.0 || on.is_changed()),
+        )
+            .chain(),
+    );
+}
+
+/// Switched off: every emitter instance goes, on the processor or the graphics card, and its node counts as not started, so [`start_particles`] makes it anew
+/// (prewarmed: a torch burns at once). The made materials go too: nobody follows their sources meanwhile.
+fn stop_particles(
+    mut commands: Commands,
+    started: Query<Entity, With<ParticlesStarted>>,
+    instances: Query<Entity, gpu_particles::EitherPath>,
+    mut buffers: ResMut<ParticleBuffers>,
+) {
+    for instance in &instances {
+        commands.entity(instance).try_despawn();
+    }
+    for node in &started {
+        commands.entity(node).try_remove::<ParticlesStarted>();
+    }
+    buffers.materials.clear();
+}
+
 /// The module's live tunables.
 pub(crate) fn add_tunables(app: &mut App) {
-    app.init_resource::<UploadGap>().init_resource::<FarRate>();
+    app.init_resource::<UploadGap>().init_resource::<FarRate>().init_resource::<Enabled>();
+    let _ = app.add_tunable(&ENABLED).bind_resource(|e: &mut Enabled, v| e.0 = v);
+    app.add_feature_switch(&SWITCH);
     let _ = app.add_tunable(&UPLOAD_GAP).bind_resource(|g: &mut UploadGap, v| g.0 = gap(v));
     let _ = app.add_tunable(&FAR_EVERY).bind_resource(|r: &mut FarRate, v| r.every = every(v));
     let _ = app.add_tunable(&FAR_FROM).bind_resource(|r: &mut FarRate, v| r.from_m = v);
@@ -715,7 +784,7 @@ pub(crate) fn start_particles(
     nodes: Query<&NifNode>,
     animations: Res<Assets<NifAnimation>>,
     (standard, assets): (Res<Assets<StandardMaterial>>, Res<AssetServer>),
-    mut gpu: crate::gpu_particles::Gpu,
+    mut gpu: gpu_particles::Gpu,
     (fog, medium): (Res<TranslucentFog>, Res<TranslucentMedium>),
     mut buffers: ResMut<ParticleBuffers>,
     mut materials: ResMut<Assets<ParticleMaterial>>,
@@ -1227,3 +1296,7 @@ mod upload_tests;
 #[cfg(test)]
 #[path = "particles_far_tests.rs"]
 mod far_tests;
+
+#[cfg(test)]
+#[path = "particles_switch_tests.rs"]
+mod switch_tests;

@@ -112,7 +112,7 @@ use sf_records::RecordDb;
 use sf_stats_bevy::{StatTableRes, Stats};
 
 use crate::head_track::{HeadTrackRules, HeadTrackSettings, host_hidden_magnitudes, seen_player, sight_window};
-use crate::performer::{Part, WalkerBody, ask_for};
+use sf_people_bevy::performer::{Part, WalkerBody, ask_for};
 use crate::physics::{Dead, KnockedDown};
 use crate::reaction::ReactionSystems;
 
@@ -325,7 +325,7 @@ pub(crate) fn add(app: &mut App) {
             GreetSystems::Apply
                 .in_set(ControllerSystems::Drive)
                 .after(GreetSystems::Decide)
-                .before(crate::directive_drive::drive_directives),
+                .before(sf_people_bevy::directive_drive::DirectiveSystems),
             GreetSystems::Hold.in_set(ControllerSystems::Drive).after(ReactionSystems::Apply),
         ),
     )

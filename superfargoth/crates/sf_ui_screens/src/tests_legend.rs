@@ -347,6 +347,23 @@ fn a_message_box_names_its_way_out() {
     assert!(bar > under, "over the box's backdrop");
 }
 
+/// Its Back goes from page to page and never closes it, so only the pages behind the first name it.
+#[test]
+fn the_start_page_names_back_on_the_pages_behind_the_first() {
+    let mut ui = legend_ui(Device::Kbm);
+    let root = ui.open("lockpick", StartPage::new(StartPageModel { play: true, ..StartPageModel::default() }));
+    assert_eq!(line(&mut ui), Vec::<String>::new());
+    for view in [StartAct::Mods, StartAct::Details] {
+        ui.world_mut().get_mut::<StartPage>(root).unwrap().activate(&view);
+        assert_eq!(line(&mut ui), ["EscBack"], "{view:?}");
+        let back = ui.world_mut().query_filtered::<Entity, With<LegendKey>>().iter(ui.world()).next().unwrap();
+        let (pointer, hit) = pointer_hit(&mut ui);
+        ui.world_mut().trigger(PointerClick { entity: back, pointer, hit, button: PointerButton::Primary, duration: Duration::ZERO, count: 1 });
+        assert_eq!(line(&mut ui), Vec::<String>::new(), "home again by a click");
+        assert!(ui.world().resource::<ScreenStackRes>().0.is_open("lockpick"));
+    }
+}
+
 /// A stock screen: its name, whether its Back does something (else the app gives it), how to open it from a made-up model.
 pub(super) type Stock = (&'static str, bool, fn(&mut Ui));
 
@@ -360,6 +377,7 @@ pub(super) const STOCK: &[Stock] = &[
     ("sheet", true, |ui| _ = ui.open("lockpick", sheet("ember"))),
     ("creation", true, |ui| _ = ui.open("lockpick", ChargenScreen::new(tests_chargen::model()))),
     ("saves", true, |ui| _ = ui.open("saveload", saveload_model())),
+    ("start", false, |ui| _ = ui.open("lockpick", StartPage::new(StartPageModel { play: true, ..StartPageModel::default() }))),
     ("options", true, |ui| _ = ui.open("options", OptionsScreen::new(OptionsModel::from_settings(&demo::registry(), None, None)))),
     ("key bindings", true, |ui| _ = open_keybinds(ui)),
     ("journal", true, |ui| _ = open_journal(ui)),

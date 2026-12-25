@@ -28,7 +28,7 @@ use bevy_render::render_resource::{
 use bevy_render::renderer::{RenderContext, RenderDevice};
 use bevy_render::{Extract, ExtractSchedule, Render, RenderApp, RenderStartup, RenderSystems};
 use bevy_shader::Shader;
-use sf_weather::{MapGpuGeometry, MapUpdate, WeatherMap, resolve_rects};
+use sf_weather::{GroundTable, MapGpuGeometry, MapUpdate, WeatherMap, resolve_rects};
 
 const MAP_SHADER: Handle<Shader> = uuid_handle!("6b0f6f0e-3c1a-4d1e-9a57-0d5e2f7b8c41");
 const FORMAT: TextureFormat = TextureFormat::Rgba16Float;
@@ -41,6 +41,11 @@ pub struct CloudWeatherMap {
     cells: Arc<Vec<u32>>,
     raster_gen: u64,
     rows: Arc<Vec<[f32; 4]>>,
+    /// The patches over the climates and how many kinds they are (`WeatherMap::gpu_patches`).
+    patches: Arc<Vec<[u32; 4]>>,
+    kinds: u32,
+    /// What the land does to them (`WeatherMap::gpu_ground`); kept while no patch is out.
+    ground: Option<Arc<GroundTable>>,
     table_gen: u64,
     window: IVec2,
     uniform: bool,
@@ -59,6 +64,9 @@ impl Default for CloudWeatherMap {
             cells: Arc::default(),
             raster_gen: 0,
             rows: Arc::default(),
+            patches: Arc::default(),
+            kinds: 0, // tunables: const (runtime state: no patches)
+            ground: None,
             table_gen: 0,
             window: IVec2::ZERO,
             uniform: false,
@@ -121,10 +129,18 @@ impl CloudWeatherMap {
         if full || self.rows.is_empty() {
             self.rows = Arc::new(scaled_rows(map.gpu_rows(), self.base_lift_m, self.fog_scale));
             self.envelope = envelope(&self.rows);
+            (self.patches, self.kinds) = (Arc::new(map.gpu_patches()), map.gpu_kinds());
+            self.take_ground(map);
             self.table_gen += 1;
         }
         self.window = window;
         self.uniform = update.uniform;
+    }
+
+    fn take_ground(&mut self, map: &WeatherMap) {
+        if let Some(g) = map.gpu_ground() {
+            self.ground = Some(g.clone());
+        }
     }
 
     /// Re-uploads `map`'s raster (a new worldspace or edited regions).
@@ -135,6 +151,8 @@ impl CloudWeatherMap {
         self.table_gen += 1;
         self.rows = Arc::new(scaled_rows(map.gpu_rows(), self.base_lift_m, self.fog_scale));
         self.envelope = envelope(&self.rows);
+        (self.patches, self.kinds) = (Arc::new(map.gpu_patches()), map.gpu_kinds());
+        self.take_ground(map);
     }
 
     /// Scales every climate's valley fog (`sky.fog.scale` and the weather's own factor, as the camera's
@@ -189,7 +207,10 @@ pub(crate) struct WeatherMapGpu {
     layout: BindGroupLayoutDescriptor,
     pipeline: CachedComputePipelineId,
     cells: Option<(u64, Buffer)>,
-    rows: Option<(u64, Buffer)>,
+    /// The table and the patches over it.
+    rows: Option<(u64, Buffer, Buffer)>,
+    /// The land's factors, with whose they are (one word without any).
+    ground: Option<(Option<Arc<GroundTable>>, Buffer)>,
     /// The window the texture holds (`None`: nothing valid).
     resolved: Option<IVec2>,
     /// The resolve to dispatch this frame: bind group, rects.
@@ -230,6 +251,8 @@ impl FromWorld for WeatherMapGpu {
                     storage_buffer_read_only_sized(false, None),
                     storage_buffer_read_only_sized(false, None),
                     texture_storage_2d_array(FORMAT, StorageTextureAccess::WriteOnly),
+                    storage_buffer_read_only_sized(false, None),
+                    storage_buffer_read_only_sized(false, None),
                 ),
             ),
         );
@@ -241,7 +264,7 @@ impl FromWorld for WeatherMapGpu {
             zero_initialize_workgroup_memory: false,
             ..ComputePipelineDescriptor::default()
         });
-        Self { size, view, storage, layout, pipeline, cells: None, rows: None, resolved: None, pending: None, active: None, revision: 0 }
+        Self { size, view, storage, layout, pipeline, cells: None, rows: None, ground: None, resolved: None, pending: None, active: None, revision: 0 }
     }
 }
 
@@ -295,17 +318,29 @@ pub(crate) fn prepare(map: Res<ExtractedMap>, gpu: Option<ResMut<WeatherMapGpu>>
     }
     if gpu.rows.as_ref().is_none_or(|r| r.0 != m.table_gen) {
         let bytes: Vec<u8> = m.rows.iter().flatten().flat_map(|x| x.to_le_bytes()).collect();
-        gpu.rows = Some((m.table_gen, buffer(&device, "weather_map_rows", &bytes, BufferUsages::STORAGE)));
+        let patches: Vec<u8> = m.patches.iter().flatten().flat_map(|x| x.to_le_bytes()).collect();
+        let patches = buffer(&device, "weather_map_patches", &patches, BufferUsages::STORAGE);
+        gpu.rows = Some((m.table_gen, buffer(&device, "weather_map_rows", &bytes, BufferUsages::STORAGE), patches));
+        gpu.resolved = None;
+    }
+    let same = |a: &Option<Arc<GroundTable>>| match (a, &m.ground) {
+        (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+        (a, b) => a.is_none() && b.is_none(),
+    };
+    if gpu.ground.as_ref().is_none_or(|g| !same(&g.0)) {
+        let words = m.ground.as_ref().map_or_else(|| vec![0], |g| g.gpu_words());
+        let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        gpu.ground = Some((m.ground.clone(), buffer(&device, "weather_map_ground", &bytes, BufferUsages::STORAGE)));
         gpu.resolved = None;
     }
     let rects = resolve_rects(m.window, geometry.size, gpu.resolved);
-    if let (false, Some((_, cells)), Some((_, rows))) = (rects.is_empty(), &gpu.cells, &gpu.rows) {
-        let params: Vec<u8> = geometry.params(m.window, &rects).iter().flat_map(|w| w.to_le_bytes()).collect();
+    if let (false, Some((_, cells)), Some((_, rows, patches)), Some((_, ground))) = (rects.is_empty(), &gpu.cells, &gpu.rows, &gpu.ground) {
+        let params: Vec<u8> = geometry.params(m.window, &rects, m.kinds).iter().flat_map(|w| w.to_le_bytes()).collect();
         let params = buffer(&device, "weather_map_params", &params, BufferUsages::UNIFORM);
         let group = device.create_bind_group(
             "weather_map",
             &cache.get_bind_group_layout(&gpu.layout),
-            &BindGroupEntries::sequential((params.as_entire_binding(), cells.as_entire_binding(), rows.as_entire_binding(), &gpu.storage)),
+            &BindGroupEntries::sequential((params.as_entire_binding(), cells.as_entire_binding(), rows.as_entire_binding(), &gpu.storage, patches.as_entire_binding(), ground.as_entire_binding())),
         );
         #[allow(clippy::cast_possible_truncation)]
         let n = rects.len() as u32;

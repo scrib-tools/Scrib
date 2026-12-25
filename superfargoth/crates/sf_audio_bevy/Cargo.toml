@@ -35,6 +35,11 @@ sf_weather_bevy = { workspace = true, optional = true }
 # sounds. Off by default for the same reason (rapier, the streaming stack).
 sf_physics_bevy = { workspace = true, optional = true }
 sf_world_bevy = { workspace = true, optional = true }
+# The projectile bridge (`projectiles` feature, module `flight`): a flight's release, loop and end. Off by default for the same
+# reason (combat, the camera, UI).
+sf_combat = { workspace = true, optional = true }
+sf_combat_bevy = { workspace = true, optional = true }
+sf_controller_bevy = { workspace = true, optional = true }
 
 # The settings bridge (`settings` feature, module `settings`): volume sliders and mutes from the
 # UI settings store, off by default for the same reason (sf_ui_bevy pulls bevy_ui and input).
@@ -45,9 +50,13 @@ workspace-hack.workspace = true
 [features]
 weather = ["dep:sf_weather_bevy"]
 physics = ["dep:sf_physics_bevy", "dep:sf_world_bevy"]
+projectiles = ["dep:sf_combat", "dep:sf_combat_bevy", "dep:sf_controller_bevy", "dep:sf_world_bevy"]
 settings = ["dep:sf_ui", "dep:sf_ui_bevy"]
 
 [dev-dependencies]
+# The projectile bridge's test flies some against a made-up wall.
+sf_action.workspace = true
+sf_controller.workspace = true
 # Sounds out of a made-up mod.
 sf_vfs = { workspace = true, features = ["bevy"] }
 # The physics bridge's test builds a world by hand.

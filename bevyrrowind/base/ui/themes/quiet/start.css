@@ -1,0 +1,34 @@
+/* Theme `quiet`: the start page. Kept by lane `life`. Applied after kit.css, so a rule here wins over one of the same weight there. Only
+   what the shared parts of kit.css do not give; colours, sizes and gaps are its tokens (superfargoth/docs/specs/ui-style.md). */
+
+/* The buttons of the first page are one column of one width. */
+.sf-start-menu .sf-framed {
+    min-width: 300px;
+}
+
+.sf-start-play {
+    font-size: var(--text-title);
+}
+
+.sf-start-part-state,
+.sf-start-status {
+    color: var(--mw-normal);
+}
+
+.sf-start-part-state.better {
+    color: var(--quiet-better);
+}
+
+/* What is wrong: the state of a part, its cause, what a folder or a mod lacks. */
+.sf-start-status.worse,
+.sf-start-part-state.worse,
+.sf-start-mod-mark.worse,
+.sf-start-part-cause,
+.sf-start-folder-lacks,
+.sf-start-mod-problems {
+    color: var(--quiet-worse);
+}
+
+.sf-start-bar-fill {
+    background-color: var(--quiet-text);
+}

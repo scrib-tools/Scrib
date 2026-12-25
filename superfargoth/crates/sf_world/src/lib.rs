@@ -36,9 +36,9 @@ pub mod warmup;
 
 pub use codec::CodecError;
 pub use index::{
-    Aabb, CellDirectory, CellSummary, IndexCell, IndexPage, IndexParams, IndexStats, IndexedPlacement, ModelInfo,
-    PLACEMENT_BYTES, PageSummary, WorldIndex, build_directory, build_index, build_pages, bucket_by_page,
-    placement_bounds,
+    Aabb, CellDirectory, CellSummary, GroundCell, IndexCell, IndexPage, IndexParams, IndexStats, IndexedPlacement, ModelInfo,
+    PLACEMENT_BYTES, PageSummary, WorldIndex, build_directory, build_index, build_pages, build_pages_over,
+    bucket_by_page, ground_cells, placement_bounds,
 };
 pub use overlay::{Delta, PlacementOverlay, ResetClass};
 pub use reset::{PlaceKind, ResetRules};

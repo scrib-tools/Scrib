@@ -49,6 +49,7 @@ mw_game_core.workspace = true
 mw_interaction.workspace = true
 mw_anim.workspace = true
 mw_graphs.workspace = true
+sf_people_bevy.workspace = true
 mw_walkers_bevy.workspace = true
 mw_world.workspace = true
 sf_action.workspace = true
@@ -90,6 +91,8 @@ sf_screen_edges_bevy.workspace = true
 sf_script.workspace = true
 sf_script_bevy.workspace = true
 sf_stats_bevy.workspace = true
+# `Breath`, which the HUD shows.
+sf_swim_bevy.workspace = true
 sf_ui.workspace = true
 # The views' own render layers (`fp_arms.rs`).
 sf_view_bevy.workspace = true

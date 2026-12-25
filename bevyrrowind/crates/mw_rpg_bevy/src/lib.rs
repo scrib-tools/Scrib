@@ -31,7 +31,6 @@ pub mod dialogue;
 pub mod effects;
 pub mod fall;
 pub mod fight_gate;
-pub mod flight_look;
 mod hidden;
 pub mod inventory;
 pub mod inventory_ui;
@@ -60,6 +59,7 @@ pub mod recharge;
 #[cfg(test)]
 mod recharge_tests;
 pub mod rest;
+pub mod visitors;
 pub mod self_repair;
 pub mod self_repair_screen;
 #[cfg(test)]
@@ -67,8 +67,9 @@ mod self_repair_screen_tests;
 #[cfg(test)]
 mod self_repair_tests;
 pub mod shot;
-pub mod shot_look;
-pub mod shot_stick;
+pub use sf_shots_bevy::hand as shot_look;
+pub mod shot_body;
+pub mod shot_items;
 pub mod stage_idle;
 pub mod stats;
 pub mod struck;
@@ -80,6 +81,8 @@ pub mod worn;
 mod level_up_tests;
 #[cfg(test)]
 mod rest_tests;
+#[cfg(test)]
+mod visitors_tests;
 #[cfg(test)]
 mod place_tests;
 #[cfg(test)]

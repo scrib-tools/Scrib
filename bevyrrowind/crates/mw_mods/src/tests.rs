@@ -68,6 +68,20 @@ fn ids(loaded: &LoadedProfile) -> Vec<&str> {
 }
 
 #[test]
+fn a_default_profile_with_nothing_in_it_is_no_list_of_mods() {
+    let dir = tempfile::tempdir().unwrap();
+    let install = install(dir.path());
+    let user = UserDirs::new(dir.path().join("user"));
+    let path = Profile::path_in(&user.profiles(), DEFAULT_PROFILE);
+    std::fs::create_dir_all(user.profiles()).unwrap();
+    for cut_short in [&b""[..], b"\n", &[0; 64]] {
+        std::fs::write(&path, cut_short).unwrap();
+        let (profile, from_file) = load_profile_named(&user, DEFAULT_PROFILE, &install).unwrap();
+        assert!(!from_file && profile.enabled.iter().any(|m| m.as_str() == "morrowind.esm"), "{:?}", profile.enabled);
+    }
+}
+
+#[test]
 fn default_profile_loads_like_the_install() {
     let dir = tempfile::tempdir().unwrap();
     let install = install(dir.path());
@@ -235,7 +249,7 @@ fn ensure_weather_adds_it_after_the_loose_data() {
 
 /// Texture sources (textures-adapter.md §8): `textures.toml` gives the synthesized mods their
 /// `[texture]` (they have no `mod.toml`), a pack folder carries its own, the rest stay empty; a
-/// pack folder without a `mod.toml` doesn't load (reported).
+/// folder without a `mod.toml` that holds nothing Morrowind reads doesn't load (reported).
 #[test]
 fn texture_sections_come_from_the_manifest_or_textures_toml() {
     let dir = tempfile::tempdir().unwrap();
@@ -729,4 +743,52 @@ fn a_mods_record_makes_one_more_object_breakable() {
     fs::write(manifest, text).unwrap();
     profile.enabled.push(ModId::new("kettle_breaks").unwrap());
     assert_eq!(class(&profile, "quux_kettle").as_deref(), Some("pottery"));
+}
+
+/// `texture_surfaces.ron` says only surfaces that an arrow, a blow's look or a hit's sound knows (a misspelt one would only be silent), by
+/// ids long enough not to be found by chance, from the base records and through the whole mod pipeline.
+#[test]
+fn the_games_texture_surfaces_are_known_words() {
+    use sf_controller::{SurfaceNames, SurfaceSheet, SurfaceTable, SurfaceTexture};
+    let check = |db: &RecordDb, label: &str| {
+        let arrows = db.iter::<sf_combat::projectile::ProjectileSpec>().flat_map(|(_, p)| p.impact.surfaces.keys().cloned());
+        let looks = db.iter::<sf_fx::SurfaceFx>().map(|(id, _)| id.as_str().to_owned());
+        let sounds = db.iter::<sf_audio::ImpactSounds>().map(|(id, _)| id.as_str().to_owned());
+        let known: BTreeSet<String> = arrows.chain(looks).chain(sounds).collect();
+        for (word, texture) in db.iter::<SurfaceTexture>() {
+            assert!(known.contains(&texture.surface), "{label}: {word}: nothing knows {:?}", texture.surface);
+            assert!(word.as_str().len() >= 6, "{label}: {word} is short");
+        }
+        let (table, mut names) = (SurfaceTable::default(), SurfaceNames::default());
+        assert!(table.load(db, &mut names) > 0, "{label}");
+        let want = [("Tx_Rock_WG_01", "stone"), ("tx_wg_cobblestones_01", "stone"), ("tx_carvedwood_beam_01", "wood"), ("tx_dwrv_metal00", "metal"), ("tx_wall", "default")];
+        let sheet = SurfaceSheet { origin: String::new(), names: want.map(|(n, _)| n.to_owned()).into(), triangles: vec![1, 2, 3, 4, 5] };
+        let surfaces = table.surfaces(&sheet);
+        assert_eq!([0, 1, 2, 3, 4].map(|t| names.name(surfaces.at(t))), want.map(|(_, s)| s), "{label}");
+    };
+    check(&base_record_db(), "base records");
+    let dir = tempfile::tempdir().unwrap();
+    let mods = Mods::open(MwAdapter::new(install(dir.path()), builtin()), UserDirs::new(dir.path().join("user")), DEFAULT_PROFILE).unwrap();
+    check(&mods.load(&api()).records, "default profile");
+}
+
+/// Which fires have hot air over them is records: a mod's file adds one and patches a shipped one, through the game's own load.
+#[test]
+fn a_mods_file_adds_and_patches_the_heat_of_a_light() {
+    use mw_world::light_heat::LightHeat;
+    let of = |db: &RecordDb| -> BTreeMap<RecordId, LightHeat> { db.iter::<LightHeat>().map(|(id, heat)| (id.clone(), heat.clone())).collect() };
+    let base = of(&base_record_db());
+    let shipped = base.keys().next().expect("a shipped row").clone();
+    let rows = format!(
+        r#"[
+        define(kind: "mw.light.heat", id: "quux_fire", value: (source: "torch")),
+        patch(kind: "mw.light.heat", id: "{}", set: {{ "size": 3.0 }}),
+    ]"#,
+        shipped.as_str()
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let mut got = of(&with_a_record_file(dir.path(), "quux_fires", &rows));
+    assert_eq!(got.remove(&RecordId::new("quux_fire")), Some(LightHeat { source: RecordId::new("torch"), size: 1.0 }));
+    assert_eq!(got.remove(&shipped), Some(LightHeat { size: 3.0, ..base[&shipped].clone() }));
+    assert_eq!(got.len() + 1, base.len());
 }

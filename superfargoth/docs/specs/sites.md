@@ -262,6 +262,14 @@ back to the region map.
   `flora::guide_clearings(<guide>)`: `sites.valid.json`, else `sites.json`, plus `roads.json`, each when present.
   Census `ClearingCensus` (sites, road segments, candidates only the clearings took) in the `worldgen flora:` line.
 
+- **WG-P1b, P1c (2026-12-25)** SW `crates/sites` (`worldgen-sites`) and `crates/roads` on format 2: list mode, `[[place]]`
+  with or without `at`, `[[row]]` with `most`, slope, altitude and `same`; `[pack]` patches Magna Urbis's data inline (how
+  often which lone place stands where). **P1a not built:** the class plane and per-rule caps are for the 10x island; on a
+  world of 8 km the rows choose from what `place` gives. The `buildings[]` and `installations[]` rings are guide-frame
+  `[x, y]`, the `massing` inside stays Magna Urbis's own. Skerry Sound: 3 hamlets, 8 farms, 6 ruins, 7 workplaces, 31 km of
+  tracks, all reached. Pads: 1 of 15 written (a farmyard on a slope needs more than `pad.max_cut_m` 3 m): houses stand on
+  foundations instead.
+
 ## Tunables
 
 | Name | Unit | Range | Default | Source |

@@ -31,7 +31,7 @@ use sf_world::{Location, PlacementId};
 use super::drive_tests::{app_with, home, nav_ws, spawn_wanderer};
 use super::slot_use_tests::{HZ, held, using};
 use crate::directive_drive::DirectiveDrive;
-use crate::slot_use::WalkerSlotUse;
+use sf_people_bevy::slot_use::WalkerSlotUse;
 
 static INTERACTION: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| mw_base::GAME.text("records/interaction.ron"));
 /// The lab's pieces: (name, record, origin lift m, yaw deg) as `levels/pose-lab.ron` places them.
@@ -122,7 +122,7 @@ fn run(real: &Real, name: &str, def: &Arc<InteractableDef>, (lift, yaw_deg): (f3
     app.world_mut().resource_mut::<AiDirectives>().insert(stack);
     app.world_mut().entity_mut(e).insert((AiActor(ActorKey(KEY)), DirectiveDrive::default(), AiAwareness::default()));
 
-    let set = real.sets.resolve(&slot.clips.0, crate::slot_use::band_cm(slot.band));
+    let set = real.sets.resolve(&slot.clips.0, sf_people_bevy::slot_use::band_cm(slot.band));
     let names = |key: Option<sf_action::SlotKey>| {
         key.and_then(|k| real.asset.graph.slot_clips.iter().find(|(n, _)| sf_action::SlotKey::of(n) == k)).map(|(n, _)| n.clone())
     };

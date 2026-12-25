@@ -14,7 +14,7 @@
 //!   cell, else to the floor under the camera ([`floor_below`]), not onto the roof.
 //! - **Entities.** The body ([`PlayerBody`]: `ActionCharacter`, `ActionBody`, `PlayerInput`,
 //!   the `PlayerControls` context with the bindings below) is a `big_space` child of the active
-//!   worldspace grid; after the interpolation [`regrid`] keeps its `CellCoord` canonical and
+//!   worldspace grid; after the interpolation [`sf_player_bevy::regrid`] keeps its `CellCoord` canonical and
 //!   `frame_origin` on its cell. The view camera (the streaming camera, `doors::DoorUser`) gets
 //!   a `PlayerCamera` following it. The capsule is the invisible gameplay shape; the visible
 //!   body is the dressed `player` record playing the humanoid graph ([`avatar`]: locomotion
@@ -127,13 +127,12 @@ use sf_controller::{GroundHit, GroundProbe, Locomotion, MoverParams, ProbeQuery}
 use sf_controller_bevy::{AvoidObstacle, Mover};
 use sf_coords::{WorldPos, WorldTransform};
 use sf_physics::{BodyId, Layer, PhysicsWorld};
-use sf_physics_bevy::{Physics, PhysicsStreaming};
+use sf_physics_bevy::{BodyFellOut, CorpseShape, Physics, PhysicsStreaming, report_fallen};
 use sf_player_bevy::{CursorHold, Hearing, MoveInputs, PlayerSpawn, Rebind, spawn_camera_controls, spawn_player_controls, view_of};
 use sf_records::{RecordDb, RecordId};
 use sf_script::Handle as ScriptHandle;
 use sf_script_bevy::{ScriptPlacements, ScriptSlot};
 use sf_world::{Location, PlacementId, WorldspaceId};
-use sf_world_bevy::big_space::prelude::CellCoord;
 use sf_world_bevy::{ActiveWorldspace, FadePhase, FadeTransition, StartTravel, StreamingSystems, TravelArrived, WorldPosOf, from_grid, to_grid};
 
 // Moved to `mw_game_core` (app-split.md slice 1); the old paths keep working.
@@ -502,7 +501,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
                 .chain(),
         )
         .add_systems(Update, swim_keys::swim_sneak_hold.after(rebind))
-        .add_systems(RunFixedMainLoop, regrid.in_set(RunFixedMainLoopSystems::AfterFixedMainLoop).after(ActionSystems::Interpolate))
+        .add_systems(RunFixedMainLoop, sf_player_bevy::regrid::<PlayerBody>.in_set(RunFixedMainLoopSystems::AfterFixedMainLoop).after(ActionSystems::Interpolate))
         .add_systems(PostUpdate, (avatar::link, avatar::feed::<Physics>, grip::feed).chain().in_set(sf_anim_bevy::AnimSystems::Probe));
     add_ground_guards::<Physics>(app);
     unstuck::add(app);
@@ -531,9 +530,9 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, start_on: bool, start: Play
 /// frame before [`arrive`] moves the body there, and a guard in between would remember the old spot in the new place.
 /// Public for the "long life" tests (`mw_exterior_bevy`), as [`arrive`] is.
 pub fn add_ground_guards<P: GroundProbe + Resource>(app: &mut App) {
-    app.add_systems(
+    app.add_message::<BodyFellOut>().add_systems(
         Update,
-        (fall_guard(), await_ground::<P>).chain().after(arrive).after(follow_worldspace).before(obstacle).before(StreamingSystems::Transition),
+        (fall_guard(), report_fallen, return_fallen, await_ground::<P>).chain().after(arrive).after(follow_worldspace).before(obstacle).before(StreamingSystems::Transition),
     );
 }
 
@@ -1137,24 +1136,11 @@ pub fn follow_worldspace(
     }
 }
 
-/// After the interpolation: the drawn root back into canonical grid coordinates.
-fn regrid(mut bodies: Query<(&mut ActionBody, &mut CellCoord, &mut Transform), With<PlayerBody>>) {
-    for (mut body, mut cell, mut transform) in &mut bodies {
-        let world = body.frame_origin.offset(transform.translation);
-        let (c, local) = to_grid(world);
-        if *cell != c {
-            *cell = c;
-        }
-        transform.translation = local.translation;
-        body.frame_origin = from_grid(&c, &Transform::IDENTITY);
-    }
-}
-
 /// A hole in the collision drops the body; three guards put it back and hold it until the
 /// ground there is in ([`AwaitingGround`]): [`FALL_LIMIT_M`] below its last ground (back
 /// there); in an interior, [`INTERIOR_VOID_MARGIN_M`] below the cell's lowest fixed body (back
 /// to the [`ArrivalSpot`]; `OpenMW` `Scene::playerMoved`, `scene.cpp:575`, commit 4e718b50); in
-/// the exterior, under the world's kill height (back to the last ground, else the arrival spot).
+/// the exterior, under the world's kill height ([`return_fallen`]).
 /// A grounded frame costs one check; a falling one a world lookup and a comparison.
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
 fn guard_fall(
@@ -1197,23 +1183,33 @@ fn guard_fall(
         last
     } else {
         let Some((ws, world)) = active.0.as_ref().and_then(|ws| Some((ws, physics.world(ws)?))) else { return };
-        let y = here.to_f64().y;
-        if ws.as_str() == mw_world::ids::EXTERIOR {
-            if !world.kill_height().is_some_and(|kill| y < kill) {
-                return;
-            }
-            warn!("player: fell under the kill height of {}; back to the last ground or arrival", ws.as_str());
-            last.or(spot.0)
-        } else {
-            if !world.lowest_fixed().is_some_and(|low| y < low - f64::from(INTERIOR_VOID_MARGIN_M)) {
-                return;
-            }
-            warn!("player: fell into the void under {}; back to the arrival spot", ws.as_str());
-            spot.0.or(last)
+        let void = world.lowest_fixed().is_some_and(|low| here.to_f64().y < low - f64::from(INTERIOR_VOID_MARGIN_M));
+        if ws.as_str() == mw_world::ids::EXTERIOR || !void {
+            return;
         }
+        warn!("player: fell into the void under {}; back to the arrival spot", ws.as_str());
+        spot.0.or(last)
     };
     let Some(back) = back else { return };
     put_back(&mut commands, entity, &mut body, character.as_deref_mut(), back);
+}
+
+/// A player the engine saw fall out of the world ([`report_fallen`]) goes back to the last ground, else to the arrival spot.
+/// An interior's void is higher up: [`guard_fall`] was there first.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn return_fallen(
+    mut commands: Commands,
+    mode: Res<PlayerMode>,
+    spot: Res<ArrivalSpot>,
+    mut fallen: MessageReader<BodyFellOut>,
+    mut bodies: Query<(&mut ActionBody, Option<&mut ActionCharacter>), With<PlayerBody>>,
+) {
+    for fell in fallen.read().filter(|f| mode.body == Some(f.entity)) {
+        let Ok((mut body, mut character)) = bodies.get_mut(fell.entity) else { continue };
+        let Some(back) = mode.last_ground.map(|ground| (ground, body.loco.motion.yaw)).or(spot.0) else { continue };
+        warn!("player: fell under the kill height, to {:.1?}; back to the last ground or arrival", fell.at.to_f64());
+        put_back(&mut commands, fell.entity, &mut body, character.as_deref_mut(), back);
+    }
 }
 
 /// The body to these feet and this yaw, held until the ground there is in ([`AwaitingGround`]). The fall it was in costs nothing.
@@ -1427,17 +1423,8 @@ pub fn dead_body_verb(db: &RecordDb, record: &str) -> Option<&'static str> {
     primary(class, |c| c == Condition::Dead, |_| true).map(|row| row.prompt)
 }
 
-/// A fighter's corpse as the focus ray reads it.
+/// A fighter's corpse as the focus ray reads it: combat took its mover (`npc_fighters::bury`). A walker's keeps its parked one.
 type Corpses = (&'static CorpseShape, &'static CharacterPlacement, &'static mw_walkers_bevy::walkers::ActorSpace);
-
-/// Where a fighter's corpse lies for the focus ray: combat took its mover, so its last feet and
-/// capsule are kept at death (`npc_fighters::bury`). A walker's corpse keeps its parked mover.
-#[derive(Component, Clone, Copy, Debug)]
-pub struct CorpseShape {
-    pub feet: WorldPos,
-    pub radius: f32,
-    pub height: f32,
-}
 
 /// An actor with a mover, as a ray reads it.
 type Movers = (&'static Mover, &'static CharacterPlacement, &'static mw_walkers_bevy::walkers::ActorSpace, Has<mw_walkers_bevy::physics::Dead>);

@@ -2502,3 +2502,8 @@ New entries: one dated bullet, ≤ 3 lines, under "## 10. Decisions log" (newest
 - 2026-12-24 (decided by the agents, owner to confirm) A long note in the hands turns pages instead of scrolling; a text from the bag stays the window (`journal-in-hand.md`).
 - 2026-12-23 (decided by the agents, owner to confirm) A failed preparation the player started with is not asked for again for the same content.
 - 2026-12-24 (decided by the agents, owner to confirm) Walking tiles away from the start may be baked behind the point the game may start from (off); covers wait for tiles within 64 m, 5 s at most; the height error of the walked surface is 0.2 m, half a step.
+- 2026-12-25 (owner) A new character starts with empty hands, as in Morrowind (replaces the iron weapon of 2026-12-22; `grants` stay for mods). How hard a fight is comes from Morrowind's records and rules, the same for everybody; no fight is tuned so that a test wins it.
+- 2026-12-24 (owner) Cloth: wind for all, real cloth near the player for flags and banners; bodies, blows, thrown things and arrows push it; no tearing or burning now.
+- 2026-12-24 (owner) Crafting: one general way for food, potions, arrows and bombs; mix freely with a notebook; learn by tasting and mixing; low skill weakens, never loses; anywhere, better at a good table.
+- 2026-12-25 (decided by the agents, owner to confirm) Rain's splashes and drips are born on the GPU from the rain's own shelter map, copied into a plain picture.
+- 2026-12-25 (decided by the agents, owner to confirm) Travelling weather: patch rates come from the climates' chances, made up for what drifts out to sea; wet ground under patches is worked out again, not saved; the weather map is a small crate of its own.

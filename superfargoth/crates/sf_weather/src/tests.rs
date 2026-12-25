@@ -514,6 +514,8 @@ fn thunder_delay_and_strokes_are_pure() {
 }
 
 mod map;
+mod land;
+mod moving;
 
 #[test]
 fn sun_glare_follows_the_sky_channel_without_pops() {

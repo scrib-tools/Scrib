@@ -177,6 +177,20 @@ fn paying_settles_once_with_the_fine_confiscation_and_pardon() {
     assert!(effects(&mut app).is_empty());
 }
 
+/// BG-573: the guard of the game before does not take the load for a refusal and attack.
+#[test]
+fn a_load_ends_an_open_arrest_and_a_late_resist_starts_no_fight() {
+    let mut app = app(100, 10);
+    send(&mut app, confront("a"));
+    events(&mut app);
+    assert!(app.world().resource::<CrimeArrests>().session(P).is_some());
+    crime_load(app.world_mut(), sf_crime::CrimeSave::default());
+    assert!(app.world().resource::<CrimeArrests>().session(P).is_none());
+    send(&mut app, choose(OPTION_RESIST));
+    assert_eq!(events(&mut app), vec![ArrestEvent::Refused { player: P, guard: None, reason: ArrestRefusal::Closed }]);
+    assert!(effects(&mut app).is_empty(), "no fight");
+}
+
 #[test]
 fn without_the_gold_pay_is_refused_and_jail_sentences_by_the_bounty() {
     let mut app = app(250, 10);
