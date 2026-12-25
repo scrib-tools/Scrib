@@ -121,8 +121,8 @@ fn off_face(pose: &TalkPose, me: Vec3) -> (f32, f32) {
 fn the_face_of_someone_who_cannot_turn_is_seen_from_wherever_the_player_stands() {
     let (p, open) = (TalkParams::default(), world(&[]));
     for apart in [0.8, 1.2, 2.0, 4.0] {
-        for degrees in (-180..180).step_by(15) {
-            let turn = (degrees as f32).to_radians();
+        for degrees in (-12..12_i16).map(|n| f32::from(n) * 15.0) {
+            let turn = degrees.to_radians();
             let me = EYES + Vec3::new(turn.sin(), 0.0, turn.cos()) * apart;
             let pose = facing(&mut TalkRig::default(), &open, me, Some(Vec3::Z), 1);
             let (off, beside) = off_face(&pose, me);
