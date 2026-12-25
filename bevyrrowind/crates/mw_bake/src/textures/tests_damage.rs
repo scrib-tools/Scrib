@@ -10,7 +10,7 @@ use super::*;
 const SIDE: u32 = 16;
 
 fn grey(bytes: usize) -> Vec<u8> {
-    (0..bytes).map(|i| (i * 37 % 251) as u8).collect()
+    (0..=250u8).cycle().step_by(37).take(bytes).collect()
 }
 
 /// A palette, then an index a texel, by the raw flag `ddsfile` cannot write.
