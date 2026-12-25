@@ -100,7 +100,7 @@ beforehand: everything on a page, else only the powers fed by a trait the player
 (One trait per taste: decided by the agents, owner to confirm.)
 
 A taste is carried out by `Staged::taste`, all or nothing: it takes one piece, tells the trait, and the places follow (`settle`). With nothing
-more to learn it is refused (`Refusal::Known`) and no piece is lost. The screen has a button for it beside each item that still has something
+more to learn it is refused (`Refusal::Known`) and no piece is lost. The screen has a button for it under the shown item that still has something
 to tell; an item one knows, and a host that offers none, shows no button.
 
 What may be tried is data, not a list of items: the way's `taste` names the word for it, and everything that goes into that way can be tried
@@ -178,7 +178,7 @@ A mix is arithmetic over at most a handful of things and is worked out when a pl
 | CR1 | `sf_crafting`: records, mix, session, notebook | built 2026-12-24, 10 tests |
 | CR2 | Morrowind's potions on it: `mw.alchemy` a `Way` record (4 places, 2 at least, no twins, no `otherwise`), `mw_rpg_bevy::alchemy` stages with `Staged`; its formulas, roll and tests unchanged; the old staging deleted | built 2026-12-24 |
 | CR3 | The view for any way: `sf_ui_screens::craft_screen` has no rules already; it has the notebook's pages under the items (a page asks to be staged) and no name row where a way needs none; "?" for what cannot be told is the app's text | built 2026-12-24, no host shows pages yet |
-| CR4 | `sf_sample/src/making.rs`: tables as records, the screen, made-up food, potions, arrows and bombs by files; the notebook in the save (version 3); one more kind by a mod's files alone (test `a_fifth_kind_is_files_alone`). For every game: `Staged::fill` (a page), `Staged::make` (carry out, all or nothing) | built 2026-12-24, not seen |
+| CR4 | `sf_sample/src/making.rs`: tables as records, the screen, made-up food, potions, arrows and bombs by files; the notebook in the save (version 4); one more kind by a mod's files alone (test `a_fifth_kind_is_files_alone`). For every game: `Staged::fill` (a page), `Staged::make` (carry out, all or nothing) | built 2026-12-24, not seen |
 | CR5a | Tasting: `Staged::taste`, a button beside each item on the screen, the way's `taste` (test `a_taste_costs_a_piece_and_tells_what_the_thing_is`) | built 2026-12-24, not seen |
 | CR5b | Pages as items: `page` on `sample.item`, read when taken in the hand; one lies in the level `making` (test `a_page_found_is_read_once_and_stays_in_the_notebook`: a mod's pages, one lying and one in a chest, are files alone) | built 2026-12-24, not seen |
 | CR6a | In the world: what is in the hand is thrown in and mixed without the window, `sf_crafting::Pot`, `sf_sample/src/pot.rs` (test `what_is_in_the_hand_is_thrown_in_and_made_without_the_window`) | built 2026-12-24, not seen |

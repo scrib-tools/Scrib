@@ -431,7 +431,7 @@ pub(crate) fn spawn_craft_screen(mut commands: Commands, colors: Res<ScreenColor
         let detail = holder(c, "sf-craft-about", middle);
         let taste = c.spawn((framed_button("sf-craft-taste", "", &colors), ChildOf(middle))).id();
         c.entity(taste).entry::<Node>().and_modify(|mut node| {
-            (node.flex_shrink, node.align_self) = (0.0, AlignSelf::Start);
+            (node.flex_shrink, node.align_self, node.max_width) = (0.0, AlignSelf::Start, Val::Percent(100.0));
             (node.margin.top, node.display) = (text_px(GAP[2]), Display::None);
         });
         let slots_title = kit::group(c, right, "sf-craft-title", "", &colors);

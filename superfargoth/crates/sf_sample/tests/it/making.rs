@@ -190,11 +190,11 @@ fn a_taste_costs_a_piece_and_tells_what_the_thing_is() {
     run.tap(KeyCode::Escape);
     run.use_at(KeyCode::KeyD, "Make things at Bench");
     let bench = run.model();
-    assert!(bench.taste_label == "Try out" && bench.items[0].name == "Barb (6)", "{bench:?}");
+    assert!(bench.taste_label == "Try out" && bench.items[0].name == "Barb", "{bench:?}");
     run.tap(KeyCode::ArrowRight);
     run.tap(KeyCode::Enter);
     let tried = run.model();
-    assert_eq!((tried.note.as_str(), tried.items[0].name.as_str(), tried.items[0].taste), ("Barb: sharp", "Barb (5)", false));
+    assert_eq!((tried.note.as_str(), tried.items[0].value.as_str(), tried.items[0].taste), ("Barb: sharp", "5", false));
 }
 
 /// When each making system last ran.
