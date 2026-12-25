@@ -65,4 +65,11 @@ Resume, Save, Load, Options, Main menu, Quit. Under a gap, smaller: only the win
 - Repaired, from the review of #17: quitting while a door into a place that is gone brings the player back lost what was played since the last save. The exit save
   waits now (`mw_saves_bevy` `gate_place`). Tested headless with made-up places; the test fails without the repair. Not run in the game.
 - Green: `mw_saves_bevy` (103), `mw_exterior_bevy` `long_life_tests` (6), clippy on both. CI: not run.
-- Next: nothing open here. The lane goes on with `claude/after-switches`, FS-L4.
+- From the fifth round: the quit question's text touched the edge of its box: closed, also for the questions of save and load (`quiet/pause.css`: room, width and ground of the
+  message box). Two new pictures, `pause question` and `load question`, also in the clip test: no finding. Green after it: `sf_ui_screens` pause, saves, sizes, roles, idle,
+  legend (71), `mw_boot_bevy` `ui_theme` (36), clippy on both.
+- **Asked of `menu`:** the same fault is in every `widgets::Question` (main menu, options, key bindings, services, HUD layout): the old sheet's `.sf-window { padding: 8px }` wins
+  over the 24 px of the part, and nothing caps the width, so a long question runs over the whole screen. A class of its own on the question's box and one rule in `kit.css`
+  mends all; the rule in `quiet/pause.css` can go then.
+- Next: nothing open here. The lane goes on with `claude/after-switches`, FS-L4: a switch `shadow.lamp.enabled` and one for the redraw of what moves
+  (`bevy_pbr::ShadowMoverRefresh`, set once in `mw_environment_bevy/src/render.rs` `insert`). `claude/after-lamps` changes `shadow_budget.rs` and `quality.rs`: look there first.

@@ -246,7 +246,7 @@ impl PauseMenuScreen {
     }
 
     /// Choosing an entry: Main menu and Quit ask first; a disabled entry does nothing.
-    fn choose(&mut self, choice: PauseChoice) -> Option<PauseChoice> {
+    pub(crate) fn choose(&mut self, choice: PauseChoice) -> Option<PauseChoice> {
         if !self.model.is_enabled(choice) {
             return None;
         }
