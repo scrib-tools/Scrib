@@ -18,8 +18,8 @@
 //! 2. **Arc length.** A dense table of the spline ([`ARC_SUBSTEPS_PER_SPACING`] samples per `spacing_m` of chord)
 //!    maps arc length `s` to a piece parameter; positions and tangents are evaluated on the spline itself.
 //! 3. **Spans.** Each `bridge` / `causeway` crossing is projected onto the centreline (its first and last point,
-//!    nearest arc length), overlapping intervals merge, and the ribbon skips them ([`Span`], decks are a later
-//!    slice). Fords and access tracks stay on the ground.
+//!    nearest arc length), overlapping intervals merge, and the ribbon skips them ([`Span`], decks:
+//!    [`crate::bridges`]). Fords and access tracks stay on the ground.
 //! 4. **Rows.** Each ground run between spans is resampled at a uniform step of at most `spacing_m` (both run ends
 //!    included). A row is `cross_samples` vertices across the width: column 0 on the left edge, the last on the
 //!    right edge (left = 90 degrees counter-clockwise of the direction of travel, seen from above), columns 1 and
@@ -448,7 +448,7 @@ impl Centreline {
     }
 }
 
-/// A stretch of a segment the ribbon skips (a bridge or causeway; decks are a later slice).
+/// A stretch of a segment the ribbon skips (a bridge or causeway; the deck: [`crate::bridges`]).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Span {
     pub kind: CrossingKind,

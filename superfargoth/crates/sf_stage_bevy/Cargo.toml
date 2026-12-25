@@ -43,6 +43,8 @@ workspace-hack.workspace = true
 
 [dev-dependencies]
 bevy = { workspace = true, features = ["3d", "png", "tonemapping_luts", "ui"] }
+# A subject that is no character.
+sf_human_bevy.workspace = true
 
 [lints]
 workspace = true

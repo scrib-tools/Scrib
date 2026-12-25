@@ -215,7 +215,7 @@ impl Standing {
     fn join(&mut self, entity: Entity, effect: &Arc<EffectDef>, place: Place, fresh: bool, pool: &mut Pool, around: &Around) {
         let settings = *around.settings;
         let mut sits = Sits::default();
-        for (emitter, def) in effect.emitters.iter().enumerate().filter(|(_, e)| matches!(e.spawn, Spawn::Rate(_)) && !e.shape.lands()) {
+        for (emitter, def) in effect.emitters.iter().enumerate().filter(|(_, e)| matches!(e.spawn, Spawn::Rate(_)) && !e.shape.lands() && !e.in_water) {
             let edge = f64::from(settings.share_m);
             let (cube, anchor) = if edge > 0.0 {
                 let cube = (place.at.to_f64() / edge).floor();

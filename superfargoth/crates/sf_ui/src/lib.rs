@@ -72,6 +72,7 @@ mod rich_text;
 pub mod legend;
 pub mod scroll;
 pub mod turn;
+pub mod typing;
 mod settings;
 pub mod setup;
 pub mod setup_folders;

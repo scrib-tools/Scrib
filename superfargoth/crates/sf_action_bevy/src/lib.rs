@@ -502,7 +502,7 @@ fn wants_wall(c: &ActionCharacter, body: &ActionBody) -> bool {
 }
 
 /// How far from the body's centre line a wall carries a run, in body radii.
-const WALL_REACH_RADII: f32 = 2.5; // tunables: const (an arm's length from the wall, by the body's own size)
+const WALL_REACH_RADII: f32 = 3.0; // tunables: const (an arm's length from the wall, by the body's own size)
 
 /// The nearer wall beside the way the body moves.
 fn sense_wall(probes: &mut ContextProbes, ground: &dyn GroundProbe, body: &ActionBody) -> Option<WallSense> {
@@ -513,7 +513,7 @@ fn sense_wall(probes: &mut ContextProbes, ground: &dyn GroundProbe, body: &Actio
     let mut out = [None, None];
     probes.run(&[ask(Side::Left), ask(Side::Right)], ground, &mut out);
     let hit = out.into_iter().flatten().min_by(|a, b| a.depth.total_cmp(&b.depth))?;
-    Some(WallSense { normal: hit.normal })
+    Some(WallSense { normal: hit.normal, distance: hit.depth })
 }
 
 /// No room to stand up where the body is ([`Sense::low_ceiling`]).

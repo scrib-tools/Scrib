@@ -10,6 +10,10 @@
     value: "golden",
     source: "decision: the look of every screen (docs/specs/ui-golden.md; owner 2026-12-25), also shown when the player's theme is gone; quiet and the old look are choices in Options",
   )),
+  define(kind: "sf.tunable", id: "fx.leaves.seasons", value: (
+    value: "false",
+    source: "decision: seasons are a choice in this game, off by default (owner 2026-12-25; framework default on)",
+  )),
   define(kind: "sf.tunable", id: "terrain.detail.displacement_m", value: (
     value: "0.25",
     source: "decision: ground relief from the packs' `_nh` heights reads right at 20-30 cm on the West Gash ground (owner 2026-12-15, TR-REL1 run 3; framework default 0.05 m). Feet follow the base ground, so they can sink or float by up to this",

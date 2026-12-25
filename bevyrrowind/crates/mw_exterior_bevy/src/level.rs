@@ -68,6 +68,9 @@ mod link_names;
 pub mod screen_edges_lab;
 #[cfg(test)]
 mod sun_glare_tests;
+#[cfg(test)]
+mod fall_leaves_tests;
+mod season;
 pub mod shadow_lab;
 pub mod talk_lab;
 pub mod gait_lab;
@@ -110,6 +113,8 @@ mod foot_steps_tests;
 mod village_tests;
 #[cfg(test)]
 mod climb_lab_tests;
+#[cfg(test)]
+mod parkour_lab_tests;
 #[cfg(test)]
 mod ridge_patch_tests;
 pub mod storm_light;

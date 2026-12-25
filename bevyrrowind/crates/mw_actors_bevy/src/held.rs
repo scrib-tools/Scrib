@@ -136,7 +136,11 @@ struct SelfLitProp;
 
 /// Self-lit variants of prop materials, shared by every carried light.
 #[derive(Resource, Default)]
-struct SelfLitMaterials(std::collections::HashMap<AssetId<StandardMaterial>, Handle<StandardMaterial>>);
+struct SelfLitMaterials {
+    by_source: std::collections::HashMap<AssetId<StandardMaterial>, Handle<StandardMaterial>>,
+    /// The variants themselves (re-marked props keep theirs).
+    made: std::collections::HashSet<AssetId<StandardMaterial>>,
+}
 
 /// What the game's records say of held things.
 #[derive(Resource, Clone)]
@@ -247,21 +251,24 @@ fn self_light_props(
         // The light sits in the prop: its surfaces cast no shadow of it.
         commands.entity(entity).try_insert(NotShadowCaster);
         let id = mesh.0.id();
-        let handle = if let Some(h) = cache.0.get(&id) {
+        if cache.made.contains(&id) {
+            continue;
+        }
+        let handle = if let Some(h) = cache.by_source.get(&id) {
             h.clone()
         } else {
             let Some(source) = materials.get(id) else { continue };
             // Flames and smoke keep their own (animated) materials.
             let Some(lit) = mw_assets::self_lit(source) else { continue };
+            // A prop that loads again brings materials with new ids: the variants of those that are gone go too.
+            cache.by_source.retain(|id, _| materials.contains(*id));
+            cache.made.retain(|id| materials.contains(*id));
             let h = materials.add(lit);
-            cache.0.insert(id, h.clone());
-            // A variant is its own variant (re-marked props keep theirs).
-            cache.0.insert(h.id(), h.clone());
+            cache.made.insert(h.id());
+            cache.by_source.insert(id, h.clone());
             h
         };
-        if mesh.0 != handle {
-            mesh.0 = handle;
-        }
+        mesh.0 = handle;
     }
 }
 
@@ -540,6 +547,35 @@ mod tests {
         app.update();
         assert!(glows(&app, late) && glows(&app, deep) && !glows(&app, door));
         assert!(app.world().get::<NotShadowCaster>(late).is_some() && app.world().get::<NotShadowCaster>(door).is_none());
+    }
+
+    /// A torch whose model loads anew each time leaves no variant behind, and one marked again keeps its variant.
+    #[test]
+    fn the_variants_of_materials_that_are_gone_are_given_back() {
+        let mut app = App::new();
+        app.init_resource::<SelfLitMaterials>()
+            .insert_resource(Assets::<StandardMaterial>::default())
+            .add_systems(Update, self_light_props.run_if(any_with_component::<SelfLitProp>));
+        for visit in 0..10 {
+            let world = app.world_mut();
+            let source = world.resource_mut::<Assets<StandardMaterial>>().add(StandardMaterial::default());
+            let torch = world.spawn(SelfLitProp).id();
+            let part = world.spawn((MeshMaterial3d(source.clone()), ChildOf(torch))).id();
+            app.update();
+            let worn = |app: &App| app.world().get::<MeshMaterial3d<StandardMaterial>>(part).unwrap().0.id();
+            let variant = worn(&app);
+            assert_ne!(variant, source.id(), "visit {visit}: self-lit");
+            app.world_mut().entity_mut(torch).insert(SelfLitProp);
+            app.update();
+            assert_eq!(worn(&app), variant, "visit {visit}: marked again");
+            assert_eq!(app.world().resource::<SelfLitMaterials>().by_source.len(), 1, "visit {visit}: only this visit's");
+            let world = app.world_mut();
+            world.despawn(torch);
+            let mut materials = world.resource_mut::<Assets<StandardMaterial>>();
+            materials.remove(source.id());
+            materials.remove(variant);
+        }
+        assert_eq!(app.world().resource::<SelfLitMaterials>().made.len(), 1);
     }
 
     #[test]
