@@ -90,6 +90,9 @@ pub struct ModManifest {
     /// One part of a download with several: off until the player wants it ([`ModList`](crate::ModList)).
     #[serde(skip)]
     pub choice: bool,
+    /// What a player knows the mods it needs by, where that is not their id: the name of a file. Said when one is not installed.
+    #[serde(skip)]
+    pub names: BTreeMap<ModId, String>,
     /// Name of the [`ContentAdapter`](crate::ContentAdapter) that synthesized this mod.
     #[serde(skip)]
     pub adapter: Option<String>,
@@ -218,6 +221,7 @@ impl ModManifest {
             texture: TextureSection::default(),
             root: None,
             choice: false,
+            names: BTreeMap::new(),
             adapter: None,
         }
     }

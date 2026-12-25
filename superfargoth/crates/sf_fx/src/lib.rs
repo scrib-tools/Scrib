@@ -38,3 +38,5 @@ pub use water::{SplashStep, WATER_KIND, WaterFx, fall_energy_j};
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_damage;

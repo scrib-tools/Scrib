@@ -5,7 +5,7 @@ Row `shore` of `NEXT.md`, branch `claude/after-shore`, from `main` 01880ee3e. No
 **For the owner's afternoon.** `scene level-swash`, camera `surf`: panel rows of the shore; look for no stall as you walk along the beach, no light band 2 m into the sea, spray one can see. `scene level-coast`,
 camera `mouth`: panel "The river keeps its own colour in the square"; look for one colour of the river across the square's edge.
 
-**In `claude/after` since 2026-12-25, 10:10 (Bangkok)**, with `claude/ui` 787caf65b. Named tests green there, `cargo check` clean; clippy not run since the merge. For lane `answers`: `water-host` meets this branch in
+**In `claude/after` since 2026-12-25, 10:10 (Bangkok)**, with `claude/ui` 787caf65b. Named tests green there, `cargo check` clean; clippy clean on its four crates. For lane `answers`: `water-host` meets this branch in
 `mw_environment_bevy/src/water.rs` only. `water.join.look` and `shore.window.background` are on in the game, because they repair faults; each has its switch.
 
 ## Built (BG-334, 559, 560: `scene level-swash`, camera `surf`; BG-349, 350: `scene level-coast`, camera `mouth`)

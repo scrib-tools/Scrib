@@ -237,7 +237,8 @@ impl StartDriver {
             _ => None,
         };
         let unread = self.mods.as_ref().and_then(|m| m.unread.as_ref()).map(|words| labels.mods_unread.replace("{words}", words));
-        self.model.trouble = self.told.clone().or(unread).or(failed);
+        let refused = self.mods.as_ref().filter(|m| !m.refused.is_empty()).map(|m| labels.mods_refused.replace("{words}", &m.refused.join("\n")));
+        self.model.trouble = self.told.clone().or(unread).or(failed).or(refused);
         let ready = matches!(state, SetupState::Finished { .. });
         let changed = matches!(state, SetupState::Ready { why: SetupWhy::Changed, .. });
         match &mut self.mods {

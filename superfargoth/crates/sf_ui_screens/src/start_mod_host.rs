@@ -31,8 +31,15 @@ pub const MODS_SETTLE_S: Def<f32> = def!(float "ui.setup.mods_settle_s" = 0.6)
 /// Every tunable of the start page.
 pub const START_TUNABLES: &[&dyn sf_tunables::AnyDef] = &[&MODS_SETTLE_S];
 
-type Installed = (ModRepository, Profile);
-type Read = dyn Fn(&Folders) -> Result<Installed, String> + Send + Sync;
+/// What [`StartModHost::read`] found.
+pub struct InstalledMods {
+    pub repo: ModRepository,
+    pub profile: Profile,
+    /// What lies in the folder and could not be made a mod of ([`sf_mods::add_archives`]), a line each in words for the player.
+    pub refused: Vec<String>,
+}
+
+type Read = dyn Fn(&Folders) -> Result<InstalledMods, String> + Send + Sync;
 type Add = dyn Fn(&Folders, &Path) -> Result<AddedMods, String> + Send + Sync;
 type Show = dyn Fn(&Path) -> Result<(), String> + Send + Sync;
 
@@ -66,8 +73,10 @@ pub(crate) struct StartModRun {
     unsaved: Option<ModList>,
     /// Why there is no list.
     pub unread: Option<String>,
+    /// [`InstalledMods::refused`].
+    pub refused: Vec<String>,
     folders: Folders,
-    reading: Option<JoinHandle<Result<Installed, String>>>,
+    reading: Option<JoinHandle<Result<InstalledMods, String>>>,
     adding: Option<JoinHandle<Result<AddedMods, String>>>,
     /// The watcher, and whether it heard something since the last look.
     ears: Option<(RecommendedWatcher, Arc<AtomicBool>)>,
@@ -79,7 +88,7 @@ pub(crate) struct StartModRun {
 
 impl StartModRun {
     pub fn new(host: StartModHost, folders: &Folders) -> Self {
-        let mut run = Self { host, shown: None, unsaved: None, unread: None, folders: folders.clone(), reading: None, adding: None, ears: None, heard: None, prepared: None };
+        let mut run = Self { host, shown: None, unsaved: None, unread: None, refused: Vec::new(), folders: folders.clone(), reading: None, adding: None, ears: None, heard: None, prepared: None };
         run.read();
         run
     }
@@ -137,7 +146,8 @@ impl StartModRun {
         }
         let Some(read) = self.reading.take_if(|r| r.is_finished()) else { return false };
         match read.join().unwrap_or_else(|_| Err("?".into())) {
-            Ok((repo, profile)) => {
+            Ok(InstalledMods { repo, profile, refused }) => {
+                self.refused = refused;
                 let list = if let Some(Shown { mut list, .. }) = self.shown.take() {
                     list.refresh(&repo);
                     list
@@ -241,7 +251,8 @@ impl StartModRun {
             on: r.on,
             new: r.new,
             missing: r.missing,
-            needs: named(&r.needs),
+            needs: named(&r.needs.iter().filter(|id| repo.get(id).is_some()).cloned().collect::<Vec<_>>()),
+            absent: r.absent.clone(),
             refuses: named(&r.refuses),
             loses_to: named(&r.loses_to),
             errors: r.errors.clone(),
