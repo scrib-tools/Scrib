@@ -5,7 +5,7 @@ A lane that merges its branch adds or changes its line here: in at which hash an
 
 | Branch | State |
 |---|---|
-| `claude/ui` | in at 787caf65b |
+| `claude/ui` | in, whole, at 186e5383a. The talk camera takes both: the way somebody faces who cannot turn, and their place in the screen's layout |
 | `claude/after-hosts` (`items`) | in, with the live `combat.*` numbers in the engine (d77403e6d). On the merge with cloth, lamps and the fight host: `cargo check --workspace --all-targets` and clippy of `sf_combat_bevy`, `sf_sample`, `mw_player_bevy` clean, censuses green, `sf_combat_bevy` and `sf_sample` whole green; `mw_player_bevy` and `sf_ai_bevy` whole one merge of `claude/after` or two earlier. The rest: `hosts.md`. CI never ran |
 | `claude/after-sample-world` (`gaps`) | in: the engine's host of a generated world, used by the game, and the sample walks in one (`sf_sample <world folder>`), bare ground only. Clippy of the whole workspace, `sf_sample` (179) and `sf_world_host_bevy` whole green on the merge; the game's tests, hakari, deny and CI not run (`sample-world.md`) |
 | `claude/after-water-host` (`answers`), with level-host, menu-host, swim-host, sample | in at ef2112034. Clippy of the whole workspace, censuses and the named tests of ten crates green on it (`water-host.md`). The pause menu's windows aside are records, a long journey's loading screen is the engine's. CI, `cargo deny` and hakari never ran on it |

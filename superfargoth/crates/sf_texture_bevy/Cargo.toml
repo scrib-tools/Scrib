@@ -30,6 +30,8 @@ bevy_tasks = { workspace = true, features = ["futures-lite"] }
 bevy_time = { workspace = true, features = ["std"] }
 bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
 futures-lite.workspace = true
+# The per-frame byte budget a loaded texture waits for.
+sf_arrivals_bevy.workspace = true
 sf_texture.workspace = true
 # `GameView`: the camera that shows the game, next to off-screen ones.
 sf_view_bevy.workspace = true

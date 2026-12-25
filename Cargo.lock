@@ -6410,6 +6410,7 @@ dependencies = [
  "sf_map_bevy",
  "sf_model",
  "sf_model_bevy",
+ "sf_people_bevy",
  "sf_physics_bevy",
  "sf_picture_bevy",
  "sf_player_bevy",
@@ -8803,6 +8804,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_arrivals_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "futures-lite",
+ "workspace-hack",
+]
+
+[[package]]
 name = "sf_atmos"
 version = "0.1.0"
 dependencies = [
@@ -10084,6 +10094,7 @@ dependencies = [
  "bevy_transform",
  "futures-lite",
  "serde",
+ "sf_arrivals_bevy",
  "sf_bake",
  "sf_model",
  "tempfile",
@@ -11324,6 +11335,7 @@ dependencies = [
  "bevy_time",
  "bevy_transform",
  "futures-lite",
+ "sf_arrivals_bevy",
  "sf_texture",
  "sf_view_bevy",
  "wgpu-types",
@@ -11963,6 +11975,7 @@ dependencies = [
  "log",
  "naga",
  "postcard",
+ "sf_arrivals_bevy",
  "sf_bake",
  "sf_coords",
  "sf_diag_bevy",

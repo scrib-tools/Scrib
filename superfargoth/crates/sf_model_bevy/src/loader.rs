@@ -109,7 +109,10 @@ pub enum SfMeshLoadError {
 
 /// Loads `.sfmesh` files.
 #[derive(Default, TypePath)]
-pub struct SfMeshLoader;
+pub struct SfMeshLoader {
+    /// Where a finished model waits for its frame (open unless a host paces it).
+    pub gate: sf_arrivals_bevy::ArrivalGate,
+}
 
 impl AssetLoader for SfMeshLoader {
     type Asset = CookedModelAsset;
@@ -124,9 +127,9 @@ impl AssetLoader for SfMeshLoader {
     ) -> Result<Self::Asset, Self::Error> {
         let mut bytes = Vec::new();
         reader.read_to_end(&mut bytes).await?;
-        let model = match Cooked::from_bytes(&bytes)? {
-            Cooked::Static(model) => model,
-            Cooked::Skinned(skinned) => return load_skinned(&skinned, settings, load_context),
+        let asset = match Cooked::from_bytes(&bytes)? {
+            Cooked::Static(model) => static_model_asset(model, settings, "", load_context)?,
+            Cooked::Skinned(skinned) => load_skinned(&skinned, settings, load_context)?,
             Cooked::Skipped { reason } => {
                 return Ok(CookedModelAsset {
                     meshes: Vec::new(),
@@ -139,7 +142,9 @@ impl AssetLoader for SfMeshLoader {
                 });
             }
         };
-        static_model_asset(model, settings, "", load_context)
+        // The cooked file's size stands for its meshes' upload.
+        self.gate.admit(bytes.len() as u64).await;
+        Ok(asset)
     }
 
     fn extensions(&self) -> &[&str] {
