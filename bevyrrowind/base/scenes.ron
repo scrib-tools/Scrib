@@ -1209,6 +1209,15 @@
             checks: ["FX-2"],
         ),
         (
+            name: "level-wade",
+            level: "wade",
+            hour: 12.0,
+            description: "Wading: a still pool over terraces from ankle to chest depth; one person walks, one runs through it. You start as the player on the dry deck in the west (Insert kit panel: legs splash, who jumps in, ripples, how many drops, cameras start, ankle, shin, overview)",
+            look_for: "each step in shallow water splashes at the foot; deeper the legs throw water ahead, more at a run; back on the deck the feet drip and stop; standing still does nothing",
+            flags: ["--weather", "clear", "--set", "fx.enabled=true", "--set", "fx.wading.enabled=true", "--set", "fx.water.enabled=true", "--set", "water.reactive=true"],
+            checks: ["WA-48"],
+        ),
+        (
             name: "level-upscale",
             level: "upscale-lab",
             camera: "front",
@@ -1243,6 +1252,15 @@
             description: "Greybox room for the inventory: the player in the middle with a stocked pack, items on the floor (camera: room; I / pad Y opens the inventory, Insert kit panel: Add 1,000 items, Move to a tight corner, Fill past capacity)",
             look_for: "I opens the Carry view over the dimmed room: category icons and the sort order on top, a grid of icons with counts, the focused item on the right (picture, name, one number and its difference, one line), verbs, load and gold at the bottom; 1,000 items only make it scroll",
             checks: ["INV-C1"],
+        ),
+        (
+            name: "level-night-camp",
+            level: "night-camp",
+            hour: 21.0,
+            description: "Open ground at night, the player with a sword; visitors at night switched on (camera: camp; pause menu, Rest / Wait; Insert kit panel: Somebody may come, How often)",
+            look_for: "a rest of eight hours is broken off: a line says so, less time has passed, a creature or two stand 7 to 12 m away and attack; switched off, the night passes whole",
+            flags: ["--set", "rest.visitors.enabled=true"],
+            checks: ["IN-NIGHT"],
         ),
         (
             name: "level-alchemy",

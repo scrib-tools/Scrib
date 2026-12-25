@@ -48,6 +48,7 @@ fn bake_status(install: &MorrowindInstall, fingerprint: &[u8; 32]) -> String {
             "baked, but something failed or could not be read (`bevyrrowind bake` looks again)".into()
         }
         Some(stored) if stored.0 == *fingerprint => "up to date".into(),
+        Some(_) if store.ended_without(&profile, &sf_bake::Digest(*fingerprint)) => "up to date, but for what was left for later (`bevyrrowind bake` makes it)".into(),
         Some(_) => "stale (run `bevyrrowind bake`)".into(),
         None => "no fingerprint stored (run `bevyrrowind bake`)".into(),
     }
@@ -61,7 +62,7 @@ pub fn run(install: &MorrowindInstall, command: ModsCommand) -> Result {
             for m in mods.repo.manifests() {
                 let mark = if mods.profile.enabled.contains(&m.id) { "x" } else { " " };
                 let invalid = if mods.repo.is_valid(&m.id) { "" } else { "  INVALID" };
-                let origin = m.adapter.as_deref().map_or_else(|| "folder".to_owned(), |a| format!("adapter:{a}"));
+                let origin = m.adapter.as_deref().filter(|_| m.root.is_none()).map_or_else(|| "folder".to_owned(), |a| format!("adapter:{a}"));
                 println!("[{mark}] {:<28} {:<10} {:<18} {}{invalid}", m.id.as_str(), m.version.to_string(), origin, m.name);
             }
             Ok(())

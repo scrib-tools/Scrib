@@ -30,7 +30,7 @@ use std::time::Instant;
 
 use mw_environment_bevy::water::WaterInputs;
 use mw_devtools_bevy::perf::{Off, Part};
-use mw_exterior_bevy::worldgen::{CLOUD_BASE_LIFT_M, WORLDGEN_SHARP, WorldgenSetup, WorldgenTiles};
+use mw_exterior_bevy::worldgen::{CLOUD_BASE_LIFT_M, WORLDGEN_SHARP, WorldgenSetup, WorldgenTiles, start_view, summary};
 use mw_exterior_bevy::worldgen_roads::{GroundHeight, RoadTextures, WorldgenRoads, is_paved};
 use mw_install::MorrowindInstall;
 use mw_world::convert::UNIT_METERS_F64;
@@ -41,7 +41,7 @@ use sf_records::{RecordDb, RecordFormat, SourceId, apply_record_file};
 use sf_world::{Placement, PlacementGroup};
 use sf_worldgen::anchors::AnchorTransform;
 use sf_worldgen::filter::FilterParams;
-use sf_worldgen::tiles::{GuideTiles, LevelTiming};
+use sf_worldgen::tiles::GuideTiles;
 
 /// `view world:<guide dir>`.
 pub(crate) const PREFIX: &str = "world:";
@@ -84,7 +84,7 @@ pub(crate) fn view(install: &MorrowindInstall, dir: &str, mut flags: crate::View
     let (eye, target) = if let Some(raw) = flags.camera.take() {
         crate::parse_exterior_camera(&raw, &mut ground)?
     } else if let Some([x, y, _]) = walk {
-        crate::world_walk::start_view(&tiles.with_params(shown), [x, y])
+        start_view(&tiles.with_params(shown), [x, y])
     } else {
         let (ex, ez) = (sx + EYE_OFFSET_M[0], sz + EYE_OFFSET_M[1]);
         let eye = glam::DVec3::new(ex, ground(ex, ez).max(0.0) + EYE_HEIGHT_M, ez);
@@ -458,26 +458,6 @@ pub(crate) fn guide_towns(db: &mut RecordDb, guide: &Path) -> Result<Vec<GuideTo
         .collect();
     towns.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(towns)
-}
-
-/// `L0 12 x 31.2 ms (max 45.0) + macro 2.1 ms | L1 ...`: tiles per level, mean and max ms each.
-fn summary(levels: &[LevelTiming]) -> String {
-    #[allow(clippy::cast_precision_loss)]
-    let per = |ms: f64, n: u64| if n == 0 { 0.0 } else { ms / n as f64 };
-    levels
-        .iter()
-        .map(|t| {
-            format!(
-                "L{} {} x {:.1} ms (max {:.1}) + macro {:.1} ms",
-                t.level,
-                t.tiles,
-                per(t.total_ms, t.tiles),
-                t.max_ms,
-                per(t.macro_ms, t.macros)
-            )
-        })
-        .collect::<Vec<_>>()
-        .join(" | ")
 }
 
 #[cfg(test)]

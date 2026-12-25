@@ -4,7 +4,7 @@ use sf_tunables::{AnyDef, Def, Group, Source, Unit, def};
 
 /// `fx.enabled`.
 pub const FX_ENABLED: Def<bool> = def!(bool "fx.enabled" = true)
-    .help("Particle effects from the effect files: all of them. Who may ask has a switch each: fx.hits, fx.spells, fx.water, fx.uses (.enabled)")
+    .help("Particle effects from the effect files: all of them. Who may ask has a switch each: fx.hits, fx.spells, fx.water, fx.wading, fx.uses (.enabled)")
     .source(Source::Owner("2026-12-24: a player must know when a blow hit"))
     .group(Group::Effects);
 
@@ -23,6 +23,12 @@ pub const FX_SPELLS: Def<bool> = def!(bool "fx.spells.enabled" = false)
 /// `fx.water.enabled`.
 pub const FX_WATER: Def<bool> = def!(bool "fx.water.enabled" = false)
     .help("Particle effects: splashes of what falls into water (off until the owner passed their look and their cost)")
+    .source(Source::Guess)
+    .group(Group::Effects);
+
+/// `fx.wading.enabled`.
+pub const FX_WADING: Def<bool> = def!(bool "fx.wading.enabled" = false)
+    .help("Particle effects: what legs do to the water they walk through (off until the owner passed their look and their cost)")
     .source(Source::Guess)
     .group(Group::Effects);
 
@@ -89,4 +95,4 @@ pub const FX_SHARE_M: Def<f32> = def!(float "fx.share_m" = 12.0)
     .group(Group::Effects);
 
 /// This crate's tunables.
-pub const TUNABLES: &[&dyn AnyDef] = &[&FX_ENABLED, &FX_HITS, &FX_SPELLS, &FX_WATER, &FX_USES, &FX_AMOUNT, &FX_DISTANCE_SCALE, &FX_MAX_INSTANCES, &FX_MAX_PARTICLES, &FX_ANCHOR_REACH_M, &FX_SKY_FILL, &FX_SHARE_M];
+pub const TUNABLES: &[&dyn AnyDef] = &[&FX_ENABLED, &FX_HITS, &FX_SPELLS, &FX_WATER, &FX_WADING, &FX_USES, &FX_AMOUNT, &FX_DISTANCE_SCALE, &FX_MAX_INSTANCES, &FX_MAX_PARTICLES, &FX_ANCHOR_REACH_M, &FX_SKY_FILL, &FX_SHARE_M];

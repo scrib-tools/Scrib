@@ -161,7 +161,7 @@ fn an_earlier_bake_keeps_its_tiles_but_those_of_a_moved_house() {
     let moved = Shore { house: 10.0, ..SHORE };
     let (baker, mut report) = begin(dir.path(), land(&moved), OUTSIDE, Some(0.0));
     assert_eq!(report.classes[0].stats.built, 0, "nothing is built to find out what holds");
-    store.save_early("p", &baker.manifest(), crate::early::LATER).unwrap();
+    store.save_early("p", &baker.manifest(), &crate::early::LATER).unwrap();
     let first = tiles(&store.load_manifest("p").unwrap());
     let now = tiles(&finish(&baker, &mut report));
     let changed = all.keys().filter(|k| all[*k] != now[*k]).count();
@@ -177,7 +177,7 @@ fn what_is_still_to_come_the_running_game_builds_from_what_is_saved() {
     let dir = tempfile::tempdir().unwrap();
     let (baker, mut report) = begin(dir.path(), land(&SHORE), OUTSIDE, Some(30.0));
     let store = baker.store().clone();
-    store.save_early("p", &baker.manifest(), crate::early::LATER).unwrap();
+    store.save_early("p", &baker.manifest(), &crate::early::LATER).unwrap();
     let saved = Arc::new(store.load_manifest("p").unwrap());
     let builder = tile_builder(saved.clone(), store.clone(), Store::open(dir.path().join(LIVE_DIR)).unwrap()).unwrap();
     for (subject, digest) in tiles(&WHOLE) {

@@ -175,6 +175,7 @@ fn init_copy(mut commands: Commands, assets: Res<AssetServer>, cache: Res<Pipeli
 }
 
 fn extract(mut commands: Commands, mut main: ResMut<MainWorld>, had: Query<(), With<FsrView>>) {
+    // cameras: all (each is asked whether it has FsrUpscaling, or had it; the others are left alone)
     let mut cameras = main.query::<(RenderEntity, &Camera, &Projection, Option<&mut FsrUpscaling>)>();
     for (view, camera, projection, settings) in cameras.iter_mut(&mut main) {
         match (settings, projection) {
