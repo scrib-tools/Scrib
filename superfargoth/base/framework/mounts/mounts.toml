@@ -19,6 +19,10 @@ jumps_from = "trot"
 drop = 1.2
 shy = 1.6
 slope_deg = 38.0
+climb = 1.0
+kneel = 0.0
+comes = "canter"
+waits = 2.6
 
 [[mount.gaits]]
 name = "walk"
@@ -39,3 +43,43 @@ turn_deg = 65.0
 name = "gallop"
 speed = 12.0
 turn_deg = 45.0
+
+# A big slow one: it kneels to let somebody on, turns wide, jumps nothing.
+[[mount]]
+name = "hauler"
+height = 3.4
+length = 4.2
+radius = 0.85
+saddle = [0.0, 2.45, 0.1]
+reins = [0.0, 2.7, 0.95]
+stirrup = [0.6, 1.7, 0.2]
+sides = ["left", "right"]
+cruise = "trot"
+settle = 2.5
+speed_up = 0.9
+slow_down = 0.6
+brake = 3.5
+jump = 0.0
+jumps_from = "trot"
+drop = 0.8
+shy = 2.8
+slope_deg = 30.0
+climb = 2.5
+kneel = 1.1
+comes = "trot"
+waits = 4.0
+
+[[mount.gaits]]
+name = "walk"
+speed = 1.6
+turn_deg = 50.0
+
+[[mount.gaits]]
+name = "trot"
+speed = 3.6
+turn_deg = 32.0
+
+[[mount.gaits]]
+name = "run"
+speed = 6.5
+turn_deg = 22.0

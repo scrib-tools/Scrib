@@ -93,7 +93,7 @@ impl Default for RestSettings {
     }
 }
 
-fn hours_of(v: i64) -> u32 {
+pub(crate) fn hours_of(v: i64) -> u32 {
     u32::try_from(v.max(1)).unwrap_or(u32::MAX)
 }
 
@@ -153,7 +153,7 @@ pub fn add(app: &mut App) {
     app.add_systems(
         Update,
         (
-            (ask_rest, open_rest).chain().before(ScreenSystems::Spawn).in_set(WindowWork::RestAsk).run_if(asked),
+            (ask_rest, open_rest, warn_unsafe).chain().before(ScreenSystems::Spawn).in_set(WindowWork::RestAsk).run_if(asked),
             (hours_line, host_rest).chain().after(ScreenSystems::Input).before(ScreenSystems::Sync).in_set(WindowWork::Rest).run_if(at_work),
             apply_pending_rest.run_if(not(resource_exists::<FadeTransition>)).after(host_rest),
         ),
@@ -293,6 +293,19 @@ fn open_rest(
     commands.spawn((UiScreenRoot(REST.into()), RestScreen::new(model, 1)));
     if let Err(e) = stack.0.push(&registry.0, REST) {
         bevy_log::warn!("rest screen: {e:?}");
+    }
+}
+
+/// Where a night is unsafe, the note of a rest screen that offers sleep says so in a second line (`visitors::unsafe_here`).
+fn warn_unsafe(world: &mut World) {
+    let mut screens = world.query::<&mut RestScreen>();
+    if !screens.iter(world).any(|s| s.model.can_sleep) || !crate::visitors::unsafe_here(world) {
+        return;
+    }
+    let l = world.get_resource::<UiLocalizer>().map(|l| &l.0);
+    let note = format!("{}\n{}", tr(l, "rest-note-sleep", &[]), tr(l, "rest-note-unsafe", &[]));
+    for mut screen in screens.iter_mut(world).filter(|s| s.model.can_sleep) {
+        screen.model.note.clone_from(&note);
     }
 }
 

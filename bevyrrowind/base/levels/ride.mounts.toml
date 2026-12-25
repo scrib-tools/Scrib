@@ -13,3 +13,11 @@ at = [-6.0, 32.0]
 yaw = 150.0
 coat = [0.7, 0.66, 0.58]
 saddle = [0.12, 0.2, 0.45]
+
+# The big slow one: it kneels while one gets on.
+[[stands]]
+kind = "hauler"
+at = [12.0, 30.0]
+yaw = 200.0
+coat = [0.36, 0.38, 0.34]
+saddle = [0.55, 0.38, 0.12]
