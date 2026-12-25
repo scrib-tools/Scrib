@@ -1,17 +1,17 @@
 //! A creature with `senses` attacks the player: it notices by the engine's sight (`sf_ai_bevy`: how far, in front of it, nothing
 //! solid between), hunts and searches by the engine's combat drive, and picks its moves from its table (`tactics/*.ron`,
-//! `sf_combat_bevy::npc`). The sample's own part: whoever it notices it is hostile to, a blow is noticed, and with nobody left to
-//! look for it goes back to its place. There is no navmesh: it walks straight.
+//! `sf_combat_bevy::npc`); a blow is noticed (`sf_ai_bevy::damage`). The sample's own part: it would fight the player whenever it
+//! notices them (`AiFightsOnSight`), and with nobody left to look for it goes back to its place. There is no navmesh: it walks straight.
 
 use bevy::prelude::*;
 use sf_action_bevy::ActionBody;
-use sf_ai::{AwarenessBand, HostileReason, PerceptTarget};
+use sf_ai::PerceptTarget;
 use sf_ai_bevy::{
-    AiActor, AiAwareness, AiCombat, AiCombatConfig, AiCombatSystems, AiConcernPlugin, AiDamaged, AiFighterConfig, AiFighterSystems, AiHostilities, AiObserver, AiPerceptClock,
-    AiPerceptionProfile, AiPerceptionSystems, AiSightPlugin, AiWatchful, Perceivable, fighter::arrive,
+    AiActor, AiAwareness, AiCombat, AiConcernPlugin, AiFighterConfig, AiFighterSystems, AiFightsOnSight, AiHostilities, AiObserver, AiPerceptionProfile,
+    AiPerceptionSystems, AiSightPlugin, AiWatchful, Perceivable, damage, fighter::arrive,
 };
 use sf_combat_bevy::npc::{NpcEngage, NpcFightPlugin, NpcLook, NpcSteer, NpcTuning, TacticsBook};
-use sf_combat_bevy::{CombatSystems, Combatant, HitLanded};
+use sf_combat_bevy::CombatSystems;
 use sf_coords::WorldPos;
 use sf_ids::{ActorKey, PlayerKey};
 use sf_physics_bevy::Physics;
@@ -41,9 +41,8 @@ pub(crate) fn add(app: &mut App, book: TacticsBook) {
     }
     app.configure_sets(FixedUpdate, AiPerceptionSystems::Sight.after(CombatSystems::Apply))
         .add_systems(PreUpdate, tune.after(TunableSystems::Bind))
-        .add_systems(FixedUpdate, feel_blows.after(CombatSystems::Apply).before(AiPerceptionSystems::Damage))
-        .add_systems(FixedUpdate, hate.after(AiPerceptionSystems::Damage).before(AiCombatSystems))
         .add_systems(FixedUpdate, go_back.after(AiFighterSystems));
+    damage::add_hits(app);
 }
 
 /// The engine's numbers for how one fights (`combat.npc.*`), from the store.
@@ -64,7 +63,8 @@ pub(crate) fn seen(height: f32) -> Perceivable {
 /// Eyes for a creature that has `senses`.
 pub(crate) fn wake(commands: &mut Commands, body: Entity, key: ActorKey, creature: &Creature, (at, yaw): (WorldPos, f32)) {
     if let Some(senses) = creature.senses {
-        commands.entity(body).insert((AiActor(key), AiObserver { eye_m: EYES * creature.height }, AiPerceptionProfile(senses), AiWatchful, Post { at, yaw }));
+        let sees = (AiActor(key), AiObserver { eye_m: EYES * creature.height }, AiPerceptionProfile(senses), AiWatchful);
+        commands.entity(body).insert((sees, AiFightsOnSight(PLAYER), Post { at, yaw }));
     }
 }
 
@@ -75,28 +75,14 @@ pub(crate) fn calm(book: &mut AiHostilities, key: ActorKey) {
 
 /// The dead notice nobody, and nobody looks for them. (`NpcEngage` goes with the fight, after the engine has seen it dead.)
 pub(crate) fn sleep(commands: &mut Commands, body: Entity) {
-    commands.entity(body).remove::<(AiActor, AiObserver, AiAwareness, AiCombat, Post, Perceivable)>();
-}
-
-fn feel_blows(mut hits: MessageReader<HitLanded>, bodies: Query<(&ActionBody, &Combatant)>, mut out: MessageWriter<AiDamaged>) {
-    for hit in hits.read() {
-        let (Ok((by, _)), Ok((_, hurt))) = (bodies.get(hit.attacker), bodies.get(hit.defender)) else { continue };
-        let harm = hit.damage.total() / hurt.fighter.vitals.health.max.max(1.0);
-        out.write(AiDamaged { victim: hit.defender, by: Some(hit.attacker), at: by.loco.position, harm });
-    }
-}
-
-fn hate(clock: Res<AiPerceptClock>, cfg: Res<AiCombatConfig>, mut book: ResMut<AiHostilities>, creatures: Query<(&AiActor, &AiAwareness), With<Post>>) {
-    for (actor, noticed) in &creatures {
-        if noticed.0.band(PLAYER) == AwarenessBand::Alerted && !book.hostile(actor.0, PLAYER) {
-            let _ = book.entry(actor.0).add(PLAYER, HostileReason::Rating, clock.clock(), &cfg.0);
-        }
-    }
+    commands.entity(body).remove::<(AiActor, AiObserver, AiAwareness, AiCombat, AiFightsOnSight, Post, Perceivable)>();
 }
 
 type Idle = (Entity, &'static Post, &'static ActionBody, &'static AiAwareness, Has<NpcEngage>);
 
 /// Back to its place, then turned as it stood.
+///
+/// The sample's own: one with a navmesh is walked home by its routine (`sf_ai` directives), this only stands in for that.
 fn go_back(mut commands: Commands, near: Res<AiFighterConfig>, tuning: Res<NpcTuning>, idle: Query<Idle, Without<AiCombat>>) {
     for (entity, post, body, noticed, moves) in &idle {
         if noticed.0.strongest().is_some() {

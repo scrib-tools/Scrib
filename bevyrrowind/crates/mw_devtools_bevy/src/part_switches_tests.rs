@@ -21,10 +21,13 @@ const BELOW: Def<bool> = def!(bool "water.below" = true);
 const LENS: Def<bool> = def!(bool "water.lens" = true);
 const CAUSTICS: Def<bool> = def!(bool "water.caustics" = true);
 const WATER_SHAFTS: Def<bool> = def!(bool "water.shafts" = true);
+const PARTICLES: Def<bool> = def!(bool "mw.particles.enabled" = true);
+const LOCAL_LIGHTS: Def<bool> = def!(bool "light.local.enabled" = true);
+const MOVER_REDRAW: Def<bool> = def!(bool "shadow.lamp.mover_redraw.enabled" = true);
 const GI: Def<bool> = def!(bool "render.gi" = false);
 
 static GROUNDCOVER_SW: FeatureSwitch = FeatureSwitch::new(&GROUNDCOVER);
-static STAND_INS: [FeatureSwitch; 16] = [
+static STAND_INS: [FeatureSwitch; 19] = [
     FeatureSwitch::new(&FROXELS),
     FeatureSwitch::new(&SUN_VIS),
     FeatureSwitch::new(&SHAFTS),
@@ -41,13 +44,16 @@ static STAND_INS: [FeatureSwitch; 16] = [
     FeatureSwitch::new(&LENS),
     FeatureSwitch::new(&CAUSTICS),
     FeatureSwitch::new(&WATER_SHAFTS),
+    FeatureSwitch::new(&PARTICLES),
+    FeatureSwitch::new(&LOCAL_LIGHTS),
+    FeatureSwitch::new(&MOVER_REDRAW),
 ];
 
 /// An app with the mapped switches registered as the game's plugins would (stand-in defs under
 /// the same names); `groundcover` false leaves its switch out (as `--off groundcover` does).
 fn app(groundcover: bool) -> App {
     let mut app = App::new();
-    app.register_tunables(&[&FROXELS, &SUN_VIS, &SHAFTS, &AERIAL, &SSAO, &CONTACT, &SOFT, &BLOOM, &SHELTER, &PUDDLES, &UNDERWATER, &WATERLINE, &BELOW, &LENS, &CAUSTICS, &WATER_SHAFTS]);
+    app.register_tunables(&[&FROXELS, &SUN_VIS, &SHAFTS, &AERIAL, &SSAO, &CONTACT, &SOFT, &BLOOM, &SHELTER, &PUDDLES, &UNDERWATER, &WATERLINE, &BELOW, &LENS, &CAUSTICS, &WATER_SHAFTS, &PARTICLES, &LOCAL_LIGHTS, &MOVER_REDRAW]);
     for switch in &STAND_INS {
         app.add_feature_switch(switch);
     }
@@ -115,9 +121,10 @@ fn every_part_is_mapped_or_has_a_row() {
 #[test]
 fn off_groundcover_marks_its_switch_not_built() {
     let mut app = app(true);
-    apply(&mut app, &off(&["groundcover", "froxels", "underwater"]));
+    apply(&mut app, &off(&["groundcover", "froxels", "underwater", "particles"]));
     assert_eq!(availability(&app, "groundcover.enabled").as_deref(), Some("not built: --off groundcover"));
     assert_eq!(availability(&app, "water.underwater").as_deref(), Some("not built: --off underwater"));
+    assert_eq!(availability(&app, "mw.particles.enabled").as_deref(), Some("not built: --off particles"));
     assert_eq!(availability(&app, "sky.froxels.enabled").as_deref(), Some("available"));
     assert_eq!(availability(&app, "part.groundcover"), None, "no row beside a registered switch");
 }
@@ -128,11 +135,12 @@ fn off_groundcover_marks_its_switch_not_built() {
 #[test]
 fn off_parts_with_a_live_switch_write_it_off_or_mark_it_not_built() {
     let mut app = app(true);
-    apply(&mut app, &off(&["clouds", "normalmaps", "farshadows", "shadows", "gi"]));
+    apply(&mut app, &off(&["clouds", "normalmaps", "farshadows", "shadows", "gi", "movershadows"]));
     assert_eq!(availability(&app, "sky.clouds.enabled").as_deref(), Some("available"));
     assert_eq!(value(&app, "sky.clouds.enabled"), (false, SetBy::CommandLine));
     assert_eq!(availability(&app, "part.clouds"), None, "no row beside the live switch");
     assert_eq!(value(&app, "texture.normal_maps.enabled"), (false, SetBy::CommandLine));
+    assert_eq!(value(&app, "shadow.lamp.mover_redraw.enabled"), (false, SetBy::CommandLine));
     assert_eq!(value(&app, "sky.fog.enabled"), (true, SetBy::Default));
     for (name, part) in [("shadow.terrain_far.enabled", "farshadows"), ("shadow.sun.enabled", "shadows"), ("render.gi", "gi")] {
         assert_eq!(availability(&app, name), Some(format!("not built: --off {part}")), "{name}");

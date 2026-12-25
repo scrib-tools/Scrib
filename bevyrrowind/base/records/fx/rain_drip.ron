@@ -1,0 +1,22 @@
+// Drops that let go of the edge of a roof or a ledge and fall to what is below; `rain_drip_splash.ron` is what they do there.
+// `on: Edge`: a drop ends where it meets the ground, if it gets there within `life_s` (1.5 s: from 11 m). No drag, it is left out there.
+// Played around the eye by the rain (`rain_splash.ron` says how); a roof soon runs as much as it can.
+// (`sf.fx.effect`; every word is explained in spark_burst.ron.) Every value is a Guess until the owner looked.
+[
+  define(kind: "sf.fx.effect", id: "rain_drip", value: (
+    max_distance_m: 60.0,
+    emitters: [
+      (
+        spawn: Rate(120),
+        shape: Landing(half_m: 12.0, on: Edge, angle_deg: 0.0),
+        speed: (0.0, 0.2),
+        life_s: (1.5, 1.5),
+        gravity: 1.0,
+        size_m: [(0.0, 0.006)],
+        color: [(0.0, (0.8, 0.85, 0.9, 0.6))],
+        facing: Velocity, stretch_s: 0.02,
+        capacity: 192,
+      ),
+    ],
+  )),
+]

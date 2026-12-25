@@ -77,6 +77,7 @@ pub fn add(app: &mut App, level: Option<&str>) {
                 camera_row(app, &lvl);
             }
             console_rows(app, &kit);
+            super::wind::rows(app, &kit);
             info!("scene kit {name}: {:?}, {} rows", kit.title, kit.rows().count());
             app.insert_resource(ActiveKit { scene: scene.map_or_else(|| format!("level-{name}"), |s| s.name.clone()), kit });
             app.world_mut().get_resource_or_init::<VerdictFile>().path = mw_boot_bevy::mods::user_data().map(|d| d.join("scene-verdicts.toml"));

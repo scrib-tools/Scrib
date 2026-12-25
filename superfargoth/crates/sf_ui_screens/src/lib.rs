@@ -160,7 +160,7 @@ pub use container::{
     ContainerButton, ContainerEvent, ContainerIntent, ContainerPane, ContainerParts,
     ContainerScreen, ContainerSide,
 };
-pub use craft_screen::{CraftIntent, CraftItemView, CraftPart, CraftScreen, CraftScreenEvent, CraftScreenModel, CraftScreenParts, CraftSlotView};
+pub use craft_screen::{CraftIntent, CraftItemView, CraftPageView, CraftPart, CraftScreen, CraftScreenEvent, CraftScreenModel, CraftScreenParts, CraftSlotView};
 pub use dialogue::{DialogueRequestEvent, DialogueScreen};
 pub use feel::ScreenBody;
 pub use hud::{HudBar, HudMarks, HudReticle, HudScreen, HudSlot, HudView, PromptLabels, SecondaryPrompt, UsePrompt};

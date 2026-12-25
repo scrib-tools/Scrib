@@ -55,6 +55,7 @@ Records live in `bevyrrowind/base/records/` unless another path is given.
 | A group of the magic window (which spells, which items cast by hand, title, column) | `sf.effects.book_section` | `magic_window.ron` |
 | A game screen's layer and whether the world waits (every screen; a mod patches or adds one; read by `mw_boot_bevy/src/ui_screens.rs`, a saved change counts from the next opening) | `ui.screen` | `bevyrrowind/base/records/screens.ron` |
 | A particle effect | `sf.fx.effect` | `fx/<name>.ron`, one file each ([particles](particles.md)) |
+| A kind of cloth | `sf.cloth.kind` | `cloth/<name>.ron`, one file each ([cloth](cloth.md)) |
 | Which particle effects a spell plays (cast, trail, burst, hit), for all or for one magic effect | `sf.fx.spell` | `spell_fx.ron` |
 | Which items are soul gems | `mw.soul_gems` | `soul_gems.ron` |
 | Which splash a fall into water plays, by its energy | `sf.fx.water` | `water_fx.ron` |
@@ -65,6 +66,7 @@ Records live in `bevyrrowind/base/records/` unless another path is given.
 | What a surface sounds like when something of it hits something, or slides | `sf.audio.impact` | `impact_sounds.ron` |
 | What an item is made of, by its class or its id | `mw.item.surface` | `item_surfaces.ron` |
 | Which objects break, into what, how much they hold; one object more (`mw.break.object`) or one kept whole | `mw.break.class`, `.object`, `.whole` | `breakables.ron` |
+| What a thing is for making (traits), where things are thrown together, what comes out, what it can do, a recipe page (`sf_crafting`; the sample's: `sf_sample/base/assets/records/making.ron`, with its tables, `sample.table`) | `sf.craft.traits`, `.way`, `.outcome`, `.power`, `.page` | `superfargoth/docs/specs/crafting.md` "Record formats" |
 | A feel number of a system | `sf.tunable` over a declared tunable | the base game: `tunables.ron`; a mod: a line `name = value  # why` in its `tunables/<anything>.toml` (no manifest entry; spec `tunables.md`); your own values: `<user data>/mods/my-tunables/tunables/my/<system>.toml`, written by a dev run with every tunable commented out (baked values only in a mod, then bake). All live when saved in a dev build |
 
 How an object moves when used (lever, button, bell): `motions` of its `sf.interact.def` (`base/records/touch.ron`).

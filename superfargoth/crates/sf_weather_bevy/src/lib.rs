@@ -31,6 +31,9 @@
 //! host draws it), the lightning flash (a directional light, cloud glow)
 //! and [`WeatherSound`] messages (loops; thunder delayed by distance / 343).
 //!
+//! Where it lands (`landing`, particles.md "Rain on the ground"): the effects a precipitation kind names, asked for with
+//! `sf_fx::FxRequest` around the eye (`weather.precip.landing`, off).
+//!
 //! Surface weather (`surface`, surface-weather.md W1): [`WorldSurface`] (wetness and puddles per
 //! climate, snow and ash per 32 m cell of the map's worldspace) steps on the game clock after
 //! `evaluate`, from the same seed, overrides and clock; console `surface set/dump/clear`.
@@ -46,7 +49,7 @@ use sf_diag_bevy::DiagCounters;
 use sf_sky_bevy::{GameClock, SkyConfig, SkySystems};
 use sf_weather::{ClimateIx, ClimateRaster, MAP_SIZE, Site, WeatherBook, WeatherFrame, WeatherInput, WeatherMap, WeatherState, evaluate_into};
 use sf_wind_bevy::WindField;
-use sf_wind_bevy::sf_wind::WindSourceId;
+use sf_wind_bevy::sf_wind::{Wind, WindSourceId};
 use sf_tunables::{AnyDef, Def, Group, Lifetime, Source, Unit, def};
 use sf_tunables_bevy::TunablesAppExt;
 use smallvec::SmallVec;
@@ -55,12 +58,15 @@ pub use sf_surface;
 pub use sf_weather;
 
 mod fx;
+mod landing;
 mod lightning;
 mod surface;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod counts;
+#[cfg(test)]
+mod landing_tests;
 #[cfg(test)]
 mod lightning_tests;
 #[cfg(test)]
@@ -115,9 +121,16 @@ pub const FOG_VALLEY: Def<bool> = def!(bool "sky.fog.valley" = true)
     .group(Group::Sky)
     .lifetime(Lifetime::Live);
 
+/// `weather.precip.landing`: what falls plays the effects its kind names where it lands (`landing.rs`). Needs `fx.enabled`.
+pub const PRECIP_LANDING: Def<bool> = def!(bool "weather.precip.landing" = false)
+    .help("Rain splashes on the ground, rings the water and drips off edges; needs fx.enabled")
+    .source(Source::Reference("off until the owner passed its look and its cost (CONTRIBUTING.md)"))
+    .group(Group::Sky)
+    .lifetime(Lifetime::Live);
+
 /// This crate's tunables (the game catalog lists them).
 pub const TUNABLES: &[&dyn AnyDef] = &[
-    &HAZE_SCALE, &FOG_SCALE, &FOG_PRECIP_LOCAL, &FOG_PRECIP_REACH, &FOG_VALLEY,
+    &HAZE_SCALE, &FOG_SCALE, &FOG_PRECIP_LOCAL, &FOG_PRECIP_REACH, &FOG_VALLEY, &PRECIP_LANDING,
     &BOLT_BRIGHTNESS, &BOLT_PX, &BOLT_NEAR, &BOLT_FAR, &CLOUD_GLOW, &CLOUD_GLOW_REACH, &FLASH_MAX, &MAX_FLASHES, &REDUCED, &REDUCED_LEVEL, &REDUCED_FLASHES,
 ];
 
@@ -211,6 +224,29 @@ pub struct WeatherOverrides {
     /// The cloud layer's wind speed, m/s, instead of the weather's (a lab or photo-mode slider): the
     /// direction stays the weather's ([`cloud_wind`]).
     pub cloud_wind_mps: Option<f32>,
+    /// The wind near the ground: what is pinned here stays while the weather changes. The clouds keep their own.
+    pub wind: WindPin,
+}
+
+/// Terms of the wind held fast against the weather (a level's own wind, a lab's slider); none: the weather's.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct WindPin {
+    /// Mean speed at the reference height, m/s.
+    pub speed_mps: Option<f32>,
+    /// The way it blows, world (x, z), any length but 0.
+    pub toward: Option<Vec2>,
+    /// [`Wind::gustiness`].
+    pub gustiness: Option<f32>,
+}
+
+impl WindPin {
+    /// The weather's `wind` with what is pinned.
+    #[must_use]
+    pub fn over(self, wind: Wind) -> Wind {
+        let toward = self.toward.and_then(Vec2::try_normalize).unwrap_or_else(|| wind.velocity.normalize_or(Vec2::X));
+        let velocity = if self.speed_mps.is_none() && self.toward.is_none() { wind.velocity } else { toward * self.speed_mps.unwrap_or(wind.speed()) };
+        Wind { velocity, gustiness: self.gustiness.unwrap_or(wind.gustiness), ..wind }
+    }
 }
 
 /// Texel size of the world weather map, meters: a quarter of the default
@@ -321,6 +357,10 @@ impl Plugin for WeatherPlugin {
                     .in_set(WeatherSystems::Apply)
                     .before(sf_precip_bevy::PrecipSystems),
             );
+        // After who draws the drops: only then is it settled whether any fall here (`Precip::enabled`, the host's word).
+        app.add_message::<sf_fx::FxRequest>()
+            .add_systems(Update, landing::play.after(WeatherSystems::Apply).after(sf_precip_bevy::PrecipSystems));
+        let _read_where_used = app.add_tunable(&PRECIP_LANDING);
         app.add_systems(bevy_app::Last, surface::probe_to_console);
         surface::register_console(app);
         let _bound = app.add_tunable(&HAZE_SCALE).bind_resource(|s: &mut WeatherLookScale, v| s.haze = v);
@@ -611,6 +651,7 @@ pub fn fog_settings(frame: &FogSettings, scale: f32, look: &FogSettings) -> FogS
 #[allow(clippy::needless_pass_by_value)]
 fn apply_wind(
     current: Res<CurrentWeather>,
+    overrides: Res<WeatherOverrides>,
     wind: Option<ResMut<WindField>>,
     mut storms: Local<SmallVec<[(ClimateIx, WindSourceId); 2]>>,
     counters: Option<Res<DiagCounters>>,
@@ -621,8 +662,9 @@ fn apply_wind(
     }
     let t0 = Instant::now();
     let frame = &current.frame;
-    if wind.state.wind != *frame.wind() {
-        wind.state.wind = *frame.wind();
+    let blows = overrides.wind.over(*frame.wind());
+    if wind.state.wind != blows {
+        wind.state.wind = blows;
     }
     let state = &mut wind.state;
     storms.retain(|(c, id)| {

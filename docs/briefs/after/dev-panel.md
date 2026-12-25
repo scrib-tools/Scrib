@@ -34,8 +34,7 @@ check, not in a window. Nobody looked at a picture. `cargo hakari` and `cargo de
 
 **Next:**
 1. Nothing the row asks for is open. What follows is for the merge.
-2. `claude/after-hosts` moves `list.rs` `wait` and `view.rs` `hold_cursor` into `pause.rs`: ask `OpenTools` there (`hold_keys` with the
-   player's `Hearing`, `free_cursor` with `CursorHold`), not with `Standstill`.
+2. Done: the panels ask in `pause.rs`.
 3. `live_ab.rs` is keys over this game's own switches; only its note line and `scene_ab.rs` are worth moving.
 4. `claude/lane-tools` (#31) changes 9 files of `mw_devtools_bevy`, among them `perf_panel.rs` and `features_panel_ui.rs`:
    once it is in `main`, merge `main` here and check that git carried its lines over to the moved files.
@@ -43,7 +42,9 @@ check, not in a window. Nobody looked at a picture. `cargo hakari` and `cargo de
 **Lines for the shared files.** CHANGELOG: The perf panel, the Features panel and the console's `ab` / `sweep` are the engine's
 now: any game on it can use them. The sample does (SAMPLE-1).
 
-Merges clean with `main` 01880ee3e (`git merge-tree`, 2026-12-25 00:25). Conflicts, small, in `sf_sample/src/`: with
-`claude/after-hosts` `list.rs`, `main.rs`, `view.rs`; with `claude/after-level-host` `main.rs`, `view.rs`.
+**Merged, 25 December:** `claude/after-hosts` (nine conflicts), `claude/after` and `claude/after-switches` are in, for the way into `claude/after`. An open panel or
+console now asks the engine's pause switches (`sf_sample/src/pause.rs`). The panels depend on `sf_ui_bevy` (they grow with the window).
+Correction: the commit "Merge claude/after-hosts ..., clippy clean" was wrong, clippy had failed; that commit and 6d9dee76d do not compile. 6a8001e1e does:
+clippy on the whole workspace, all of `sf_devpanel_bevy` (63), `sf_sample` (136), `mw_devtools_bevy` (69) green. Not run: hakari, deny, CI, either game.
 
 **Lane solid, version 1 (#17):** 38e6cd9a2 is green, reviewed with 0 to fix, and in batch 18. The five "later" points of that review are not touched.

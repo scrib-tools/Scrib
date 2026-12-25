@@ -29,6 +29,11 @@ Swash's front block, raft block and the water-to-sand cell ratio (24 cells at 15
 returns the offset rounded to whole quanta once past `recentre_m`. Tunables `shore.window.{size,engage_m,release_m,
 min_depth,recentre_m,fade_s,warmup_per_frame}`.
 
+**The window's CPU work** (BG-334, `sf_shore_bevy/src/window_work.rs`): the host's setup when the window engages, and per move the
+strips, the shifted bed, the rim and the sound's shore map, run as one task on the async compute pool. `drive_shore` starts it and
+takes it when done; until then an engaging window is not seen and holds its warm-up, a moving one keeps its old grid. Work for a
+released window or another host is dropped. `shore.window.background` off does it inside the frame, for the A/B.
+
 **Window copy-shift on the GPU** (D2, `shore-sim.md`, `sf_shore_bevy/src/window.rs`; not wired into the render world
 until D3): a move of `m` water cells shifts the grid's centre `m * dx` in the anchored local frame (`SwellParams.origin`,
 metres; `shore_common.wesl` `grid_cell_position` adds it, so swell phases and `sea_at` stay anchored and a move never

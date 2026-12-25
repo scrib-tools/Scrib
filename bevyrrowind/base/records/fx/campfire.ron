@@ -1,0 +1,58 @@
+// A fire of logs on the ground that burns on: broad tongues, sparks, smoke. Put it on top of the logs; its size is the entity's.
+// (`sf.fx.effect`; the flame's words are explained in torch_flame.ron, the others in spark_burst.ron.) Every value is a Guess until
+// the owner looked, but the glow: the numbers of the game's emitter class `flame` (superfargoth/docs/specs/emitters.md, E2).
+[
+  define(kind: "sf.fx.effect", id: "campfire", value: (
+    max_distance_m: 150.0,
+    emitters: [
+      // The tongues, about six at a time, up to 0.6 m wide and 0.9 m high.
+      (
+        spawn: Rate(7),
+        shape: Disc(radius: 0.2),
+        life_s: (0.6, 1.1),
+        size_m: [(0.0, 0.3), (0.35, 0.6), (1.0, 0.4)],
+        color: [(0.0, (1.0, 0.21, 0.007, 0.35)), (0.25, (1.0, 0.21, 0.007, 1.0)), (1.0, (0.69, 0.022, 0.0015, 0.0))],
+        facing: Upright, tall: 1.5, lean: 0.06,
+        erode: (cell_m: 0.18, rise_m_s: 1.6, bend: 0.3, feather: 0.25),
+        core: (1.0, 0.79, 0.26),
+        cover: 0.3,
+        light: Glow(nits: 115.2, on_screen: 0.25),
+        capacity: 64,
+        inherit_tint: false,
+      ),
+      // The sparks, about ten at a time.
+      (
+        spawn: Rate(8),
+        shape: Cone(radius: 0.2, angle_deg: 18.0),
+        speed: (1.0, 3.0),
+        life_s: (0.5, 2.0),
+        gravity: -0.05,
+        drag: 0.8,
+        wind: 0.7,
+        size_m: [(0.0, 0.012), (1.0, 0.004)],
+        color: [(0.0, (1.0, 0.45, 0.08, 1.0)), (1.0, (0.69, 0.05, 0.003, 0.0))],
+        blend: Add,
+        light: Glow(nits: 115.2, on_screen: 0.25),
+        facing: Velocity, stretch_s: 0.015,
+        capacity: 64,
+        inherit_tint: false,
+      ),
+      // The smoke; lit by sun, moon, sky and lamps.
+      (
+        spawn: Rate(3),
+        shape: Cone(radius: 0.15, angle_deg: 8.0),
+        speed: (1.0, 1.5),
+        life_s: (4.0, 5.5),
+        gravity: -0.03,
+        drag: 0.4,
+        wind: 0.6,
+        size_m: [(0.0, 0.4), (0.3, 1.0), (1.0, 2.4)],
+        color: [(0.0, (0.25, 0.24, 0.23, 0.0)), (0.2, (0.25, 0.24, 0.23, 0.22)), (1.0, (0.4, 0.4, 0.4, 0.0))],
+        start_deg: (0, 360), spin_deg_s: 10,
+        light: Lit, soft_m: 0.6,
+        capacity: 64,
+        inherit_tint: false,
+      ),
+    ],
+  )),
+]

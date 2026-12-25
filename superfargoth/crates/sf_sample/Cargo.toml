@@ -32,6 +32,7 @@ sf_combat_bevy.workspace = true
 sf_console_bevy.workspace = true
 sf_controller.workspace = true
 sf_coords.workspace = true
+sf_crafting.workspace = true
 sf_death_bevy.workspace = true
 # The benchmark (`--bench`).
 sf_devpanel_bevy.workspace = true
