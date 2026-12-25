@@ -46,4 +46,4 @@ stay under `water.fall.min_drop_m`, or they are falls, by the same rule as any g
 
 ## Owner
 "In a scene a river runs from its spring over a fall into the sea without a seam, you dive in it, and it looks right from below", "falls and
-rapids as data on a river" (lane order, 25 December 2026). The look of rapids: the page above, not answered yet.
+rapids as data on a river" (lane order, 25 December 2026). The look of rapids, the page above, answered 25 December 2026, 18:00: C, standing waves AND spray; a swimmer is only carried. Not built yet.
