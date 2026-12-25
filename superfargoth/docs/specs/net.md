@@ -397,21 +397,25 @@ is seen of somebody who left, is open: a page with options comes before any scre
 - *From the wire.* `sound` leaves out commands no machine makes; a `WorldPos` outside the grid is a read error now (it was a panic: any guest could have ended the
   host's game).
 
-**`sf_net_bevy`** (designed, not built): `host` / `join` / `leave`, a `Session` (alone, hosting, joining, joined), all systems under a run condition, so alone nothing runs.
-- Before the fixed loop, on `Time<Real>`: the transport and its messages; a guest's corrections. After the frame: packets out. At `AppExit` and on drop: disconnect.
-- `ActionSystems::Command`, host: `HostFeed::take` into each guest's `ActionCharacter::command`. Guest: its own command, tick `ActionTick`, with the newest repeats.
+**`sf_net_bevy`** (built 2026-12-25; tested with two and three `App`s over 127.0.0.1): `host` / `join` / `leave` on the `World`, a `Session` (alone, hosting,
+joining, joined), `Happened` for what a player should hear of. Every system has a run condition, so alone nothing runs.
+- Before the fixed loop, on `Time<Real>`: the transport and its messages; a guest's corrections. In `Last`: packets out. At `AppExit` and on drop: disconnect.
+- `ActionSystems::Command`, host: `HostFeed::take` into each guest's `ActionCharacter::command`. Guest, between `Command` and `Step`: its own command, tick `ActionTick`,
+  with the newest repeats; not before the welcome has put its body down (`ActionBody::teleport`, by the plugin).
 - After `ActionSystems::Move`: host sends `Poses` at `net.send.poses_hz`; guest calls `OwnPath::walked` with the drawn feet. After `Interpolate`: `ViewClock` and `PoseTrack`.
-- Others block one's way on a guest through `OtherBodies`; `list_movers` clears that list each tick, so `sf_physics_bevy` needs a public system set to go after.
-- Everybody else is an entity with `Person { player, name }`: on the host the game gives it `ActionCharacter` and `ActionBody` (no `PlayerInput`), on a guest the
-  plugin moves its `Transform`. The game marks its own body `OwnBody`; another entity (a respawn) clears `OwnPath`.
-- The transport must let in more than four, or `Full` is never heard. An I/O error of the guest's socket is not the end (Windows reports a closed port that way):
-  the transport's 5 s are.
+- Others block one's way on a guest through `OtherBodies`: added after the public set `ListOthers` (`sf_action_bevy`; `list_movers` is in it), taken out again after `Move`.
+- Everybody else is an entity with `Person { player, name }`. On the host it has an `Arrival` (its place) and the game gives it `ActionCharacter` and `ActionBody` (no
+  `PlayerInput`). On a guest it has `Shown` (the `Seen` a game picks its clip by), comes with its first pose, and the plugin moves its `Transform`, beside the own body. The
+  game marks its own body `OwnBody`; another entity (a respawn) clears `OwnPath`.
+- The transport lets in more than four, or `Full` would never be heard. An I/O error of the guest's socket is not the end (Windows reports a closed port that way):
+  `net.line.silence_s` without a word is. The connect token is made by us: the transport's own one fails when two computers' clocks are five minutes apart.
+- IPv4 when hosting. Somebody whose program died hears `AlreadyHere` until the host's silence is over.
 
 **`sf_sample`**, feature `net` (not default): `--host [port]`, `--join <address>[:port]`, `--name <name>` (its own player key each, so two can start on one
 machine), level `together` (its spawns `start`, `start-2` .. are the places of newcomers). Hosting and joining begin
 with `AppPhase::InGame`: a loading screen longer than 5 s would end the connection. The welcomed player is put down by `Entrance::player`. No pause while in a session. Nothing but people is shared yet, so the level has nothing else that moves.
 
-**Tunables** (`net.*`, all `Guess`, `sf_net/src/tunables.rs`): send rate, command repeats; view delay, run-on, snap distance, speed-up, settling; host reserve and shortening; own tolerance and patience.
+**Tunables** (`net.*`, all `Guess`, `sf_net/src/tunables.rs`): send rate, command repeats; view delay, run-on, snap distance, speed-up, settling; host reserve and shortening; own tolerance and patience; the line's silence.
 
 **Industry comparison** (code opened on 2026-12-25: `lightyear_sync` and `lightyear_interpolation` 0.31.0, `renet` 2.0.1, `bevy_replicon` 0.45.11;
 the web pages of Valve and Gaffer On Games could not be opened from the cloud). Lightyear draws others 1.2 send intervals behind plus a margin for jitter

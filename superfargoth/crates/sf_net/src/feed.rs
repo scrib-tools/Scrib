@@ -106,7 +106,8 @@ impl HostFeed {
 }
 
 /// Whether `a` is later than `b`, over the counter's wrap too.
-pub(crate) fn after(a: Tick, b: Tick) -> bool {
+#[must_use]
+pub fn after(a: Tick, b: Tick) -> bool {
     let ahead = a.since(b);
     ahead != 0 && ahead < u32::MAX / 2
 }

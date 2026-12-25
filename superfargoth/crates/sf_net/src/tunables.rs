@@ -26,8 +26,17 @@ pub const SHORTEN: Def<u32> = ticks!("net.host.shorten_ticks" = 30, 2..600, "How
 pub const TOLERANCE_M: Def<f32> = float!("net.own.tolerance_m" = 0.1, 0.0..5.0, Unit::Meters, "How far one's own body may be from where the host has it before it is put right");
 pub const PATIENCE_MS: Def<f32> = float!("net.own.patience_ms" = 150.0, 0.0..2000.0, Unit::None, "How long it has to be that far, ms: a late packet puts itself right before that");
 
+pub const SILENCE_S: Def<u32> = def!(count "net.line.silence_s" = 5)
+    .range(2, 60)
+    .unit(Unit::Seconds)
+    .help("How long nothing may be heard over the line before the other side is taken for gone, or not there. Counts from the next time somebody joins")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Presentation)
+    .lifetime(Lifetime::Live);
+
 /// Every tunable of the session, for a game's catalog and its registration.
-pub const TUNABLES: &[&dyn AnyDef] = &[&SEND_HZ, &REPEATS, &DELAY_MS, &RUN_ON_MS, &SNAP_M, &SPEED_UP, &SETTLE_MS, &RESERVE, &SHORTEN, &TOLERANCE_M, &PATIENCE_MS];
+pub const TUNABLES: &[&dyn AnyDef] = &[&SEND_HZ, &REPEATS, &DELAY_MS, &RUN_ON_MS, &SNAP_M, &SPEED_UP, &SETTLE_MS, &RESERVE, &SHORTEN, &TOLERANCE_M, &PATIENCE_MS, &SILENCE_S];
 
 /// The live values, in seconds and meters.
 #[derive(Clone, Copy, Debug, PartialEq)]
