@@ -79,6 +79,7 @@
 }
 
 /* Popups over other parts stay readable: opaque (`MW_DialogNoTransp`) or panel black. */
+.sf-question,
 .sf-dialogue-submenu-panel,
 .sf-main-menu-confirm,
 .sf-options-confirm,
@@ -514,6 +515,12 @@
     color: var(--mw-normal);
 }
 
+/* The two steps beside a value and beside an amount: bare signs, so the value has the room. */
+.sf-compose-step,
+.sf-craft-step {
+    min-width: 40px;
+}
+
 /* ---------------------------------------------------------------- HUD
    Vanilla's corner: three thin framed bars bottom left (health, magicka, fatigue, the ini
    `color_health/magic/fatigue`), no labels (the labels stay in the tree for other themes). */
@@ -551,6 +558,32 @@
 #sf-hud-compass-heading,
 #sf-hud-prompt-text {
     color: var(--mw-normal);
+}
+
+/* Text over the open world has no ground of its own: a shadow holds it on a pale sky. */
+.sf-hud-mark,
+#sf-hud-quest-name,
+#sf-hud-quest-step,
+#sf-hud-compass-heading,
+#sf-hud-prompt-text,
+#sf-hud-prompt-secondary,
+#sf-hud-prompt .sf-glyph,
+.sf-hud-prompt-row,
+#sf-hud-replies-rows,
+.sf-hud-part #sf-hud-text {
+    text-shadow: 1px 1px black;
+}
+
+/* Room for the mark of the picked one, in every row, so none moves. */
+.sf-hud-prompt-row {
+    padding-left: 12px;
+    padding-right: 12px;
+}
+
+/* The row a release of the key picks: the focus. */
+.sf-hud-prompt-row.highlight {
+    color: var(--quiet-accent);
+    background-image: linear-gradient(to right, var(--quiet-accent) 0px, var(--quiet-accent) 3px, transparent 3px, transparent 100%);
 }
 
 .sf-hud-prompt.owned #sf-hud-prompt-text,

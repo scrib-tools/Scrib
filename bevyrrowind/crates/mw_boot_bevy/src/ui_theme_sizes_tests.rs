@@ -16,7 +16,7 @@ use sf_ui_bevy::{SfUiPlugin, UiScreenRoot, UiSettings, UiTextPlugin};
 use sf_ui_css::UiCssReport;
 use sf_ui_screens::demo::DemoWorld;
 use sf_ui_screens::demo::clip::{drawn_lines, places, shown_texts};
-use sf_ui_screens::demo::sizes::{self, Known, KnownResized, MENUS, SMALL, SizeCase, VIEWS, WINDOWS, Words::{Everyday, Long}};
+use sf_ui_screens::demo::sizes::{self, Known, KnownResized, MENUS, SMALL, SizeCase, VIEWS, WINDOWS, Words::Long};
 use sf_ui_screens::{JournalUiPlugin, QuestLinePlugin, SfScreensPlugin};
 
 use super::mod_tests::set;
@@ -28,8 +28,6 @@ const SMALLEST: UVec2 = UVec2::new(1280, 720);
 /// The faults left on a full HD screen, under either sheet: screen, node, the smallest text size (percent) it shows at, the words it shows in. `SIZES_LIST=1` with
 /// `--nocapture` prints a list as it should stand.
 const KNOWN: &[Known] = &[
-    ("compose", "sf-compose-step", 75, Everyday), // a framed button is 136 px at least, the row shrinks with the text
-    ("compose", "sf-compose-step", 75, Long), // a framed button is 136 px at least, the row shrinks with the text
     ("inventory count", "sf-inventory-name", 75, Long), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
     ("inventory", "sf-inventory-name", 75, Long), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
     ("main menu classic", "sf-main-menu-version", 75, Long), // its box is 280x50 as in OpenMW, a higher one moves the text at 100 %
@@ -40,8 +38,6 @@ const KNOWN: &[Known] = &[
 
 /// The faults left on the smallest screen.
 const KNOWN_SMALLEST: &[Known] = &[
-    ("compose", "sf-compose-step", 75, Everyday), // a framed button is 136 px at least, the row shrinks with the text
-    ("compose", "sf-compose-step", 75, Long), // a framed button is 136 px at least, the row shrinks with the text
     ("inventory count", "sf-inventory-name", 75, Long), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
     ("inventory", "sf-inventory-name", 75, Long), // a name in a cell is a tag, the tooltip has it whole; a larger cell is another picture at 100 %
     ("main menu classic", "sf-main-menu-title", 150, Long), // pushed out by the entries below it

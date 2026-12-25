@@ -131,6 +131,16 @@ For CHANGELOG, too: "The questions say which of ten they are, and Back returns t
 got shorter over the row. The picked row now comes into sight whole each time the list has another height, also after a look at another way (the list is made anew there). Test: `the_pick_stays_whole_when_the_list_gets_shorter`.
 Not seen in the game. The lists of `show: windows` have no such repair.
 
+**All of it is in `claude/ui` since 2026-12-25 08:00 (Bangkok), ae91bbeca.** Green on that merge: `sf_ui_screens` whole (428), `mw_rpg_bevy chargen` (60). One merge earlier also `mw_boot_bevy ui_theme` (36),
+clippy of `sf_ui_screens` and `mw_rpg_bevy`, content and tunables censuses. Next: only faults the trial builds name.
+
 Open, for others:
 - Not this lane's file: `bevyrrowind/docs/specs/chargen-classic.md` (row 3 "Ten questions", "a question has a Back ... to the class menu, which forgets the answers") is out of date:
   Back opens the question before, and only in the first leaves.
+
+**2026-12-25, 09:10: a list with long names no longer ends in half a line** (`creation options`, from the pictures). The groups of facts beside each other counted as one tall line, which may be cut; now their
+lines count (`scroll_mark.rs` `gives_its_lines`, `whole`), for every list of the kit. Found on the way, older: a list sent far past its end showed nothing for up to 20 frames and came back a screen a
+frame; now in one step. `a_list_at_rest_shows_whole_lines_only` runs with long names too. `creation window lists` is off `KNOWN` already.
+Ran: all of `sf_ui_screens` (432) before the last merge of `claude/ui`, its `sizes chargen scroll_mark idle` (68) and clippy after it, both censuses. `mw_boot_bevy ui_theme`: 32 pass, 4 fail
+(`morrowind_windows`, `quiet_windows`, both `_on_the_smallest`), all four name `compose` (lane `climb`, known), nothing of creation. Pictures of all `creation` rows: one finding left, `creation window question`,
+long text, which is meant. In `claude/ui` with this. Next: only faults the trial builds name.
