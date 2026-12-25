@@ -64,8 +64,14 @@ Full screen, groups, one line per action, keyboard and mouse beside the pad; how
   Checked on 8a8be5faa (cloud): `sf_ui_screens` (its 431 unit tests; the clip tests one lint commit earlier) and clippy. The pictures of all 98 screens, same code: faults only on
   screens that had some before (`compose`, `inventory`, `hud edit`, hover notes); not compared line by line. `ui_theme` not run again. Not seen: the game.
 - Left as it is: a heading can stand alone as the last line (Options at 1280x720, "Help").
-- **Next:** repairs named here for `life`; else `claude/after-setup` (from 16:00 Bangkok only merge and compile). A trial merge with `claude/ui` at ae91bbeca's time: 9 files in conflict, among
-  them `setup_app.rs`, `bake.rs`, `main.rs`, `sf_mods/src/lib.rs`, `demo/sizes.rs`; one or two hunks in each of the six counted.
+- **Next:** repairs named here for `life`; else `claude/after-setup`: merge `claude/ui` into it (it holds `main` with batch 18). Read, not done: 9 files, all small.
+  - `main.rs`: both blocks. `sf_mods/src/lib.rs`: both (`PersonalMod`, `personal::*`, `is_mod`; both test modules, each under its `#[cfg(test)]`). `sizes.rs`, `sf_ui_screens/src/lib.rs`, the wiki: both.
+  - `early.rs`: keep `LATER: [&str; 13] = joined(..)` and take `main`'s doc lines; `mw_bake/src/nav/first_tests.rs` then needs `&crate::early::LATER`.
+  - `bake.rs`: `main`'s side (`];`, the walking tiles' chain, `let behind = ..`, `nav.add`) and with it `saw_steps`, `left_out`, `without`, `ended_or_left` of the branch. The chain "walking tiles"
+    tells no part that it runs: wrap it in `tell.during` under a work of its own and name that work in the part `paths` of `setup_steps.ron` (`bake_tests.rs` checks both).
+  - `mods.rs`: `main`'s `open_as(install, records, selection, mine)`, as `pub(crate)`; `setup_app.rs` calls it with `None`, keeps `values_over`, and drops `main`'s two `add_systems` lines (they are in `add`).
+    `my-tunables` goes into `fixed` of `mod_host`, or the page lists it as a mod whose switch does nothing.
+  - Then the start page on `kit::full_screen` as `setup_screen.rs` has it (title, small notes, `GAP`), and its line of keys (`legend_of`, `STOCK` in `tests_legend.rs`; Back only away from home).
 - Checked on 363db33bf (cloud): clippy of `sf_ui_screens`, `mw_boot_bevy` `ui_theme` (36), pictures without a finding; `mw_exterior_bevy` `prepare_again` (3) one commit
   before. On the merge eb6fc50b0, now in `claude/ui`: `sf_ui_screens` (427) only.
 - No key cancels a capture; one waits 5 s (`CAPTURE_TIMEOUT`, `sf_ui/src/rebind.rs`). The words say so. A key for it is a new feature: the owner's.
