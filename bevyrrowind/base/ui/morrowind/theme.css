@@ -677,6 +677,15 @@
     font-size: 36px;
 }
 
+/* The open view's name is light, the other one's quiet. */
+.sf-inventory-view-tab {
+    color: var(--quiet-muted);
+}
+
+.sf-inventory-view-tab.selected {
+    color: var(--quiet-text);
+}
+
 .sf-carry-name,
 .sf-carry-delta {
     color: var(--quiet-text);
