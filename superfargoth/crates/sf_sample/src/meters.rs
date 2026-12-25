@@ -54,7 +54,8 @@ impl Doings {
             let unit = if m.unit.is_empty() { String::new() } else { format!(" {}", words(&m.unit)) };
             format!("{}: {:.0} / {:.0}{unit}", words(&m.title), m.read(&stack.attrs, name), m.max)
         });
-        row.detail = lines.collect::<Vec<_>>().join("\n");
+        // After what stands there already, such as that it is a page to read.
+        row.detail = std::mem::take(&mut row.detail).lines().map(str::to_owned).chain(lines).collect::<Vec<_>>().join("\n");
     }
 }
 

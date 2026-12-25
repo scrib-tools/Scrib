@@ -21,6 +21,7 @@ impl Plugin for HudPlugin {
         crate::list::add(app);
         crate::pause::add(app);
         crate::talk::add_window(app);
+        crate::making::add_window(app);
         crate::death::add_screen(app);
         crate::jobs::add_line(app);
         crate::menu::add(app);

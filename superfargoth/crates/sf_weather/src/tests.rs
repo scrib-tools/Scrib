@@ -848,3 +848,21 @@ fn a_genus_takes_its_sculpted_forms_from_records_a_mod_can_add() {
     let first = (odd.first / sf_atmos::forms::FORM_SEEDS) as usize;
     assert_eq!(book.form_recipes()[first].groups[0].count, 7, "the genus's slots hold the mod's form");
 }
+
+/// `splash` was a word of the kind that nothing read: a file that still says it loads, and a kind names effects instead.
+#[test]
+fn a_kind_names_its_effects_and_an_old_file_with_a_splash_still_loads() {
+    let mut db = RecordDb::new();
+    register_kinds(&mut db).unwrap();
+    let source = db.add_source("old mod", &[]);
+    let file = r#"[
+        define(kind: "weather.precip", id: "old", value: (fall_speed: 5.0, splash: Some("drops.dds"))),
+        define(kind: "weather.precip", id: "new", value: (fall_speed: 6.0)),
+        patch(kind: "weather.precip", id: "new", set: { "effects": [("plop", 0.1, 0.8), ("haze", 0.5, 1.0)] }),
+    ]"#;
+    let applied = sf_records::apply_record_file(&mut db, source, file, sf_records::RecordFormat::Ron).unwrap();
+    assert!(applied.errors.is_empty(), "{:?}", applied.errors);
+    let old = db.get::<PrecipKind>(&id("old")).unwrap();
+    assert_eq!((old.fall_speed, old.effects.len()), (5.0, 0));
+    assert_eq!(db.get::<PrecipKind>(&id("new")).unwrap().effects, vec![(id("plop"), 0.1, 0.8), (id("haze"), 0.5, 1.0)]);
+}

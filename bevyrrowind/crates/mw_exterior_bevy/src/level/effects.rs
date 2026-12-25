@@ -12,7 +12,7 @@
 
 use bevy::prelude::*;
 use sf_coords::WorldPos;
-use sf_fx_bevy::sf_fx::{EffectDef, Spawn};
+use sf_fx_bevy::sf_fx::{EffectDef, Facing, Spawn};
 use sf_fx_bevy::{FxLibrary, FxPlace, FxRequest, FxStats, PlayFx};
 use sf_level::{EffectStands, Level, Material, Shape};
 use sf_records::RecordId;
@@ -87,7 +87,7 @@ fn arrange(
     for stand in &old {
         commands.entity(stand).despawn();
     }
-    let mut effects: Vec<RecordId> = library.0.iter().map(|(id, _)| id.clone()).collect();
+    let mut effects: Vec<RecordId> = library.0.iter().filter(|(_, e)| has_stand(e)).map(|(id, _)| id.clone()).collect();
     effects.sort_unstable();
     info!("level: {} particle effects on stands", effects.len());
     let [r, g, b] = Material::Grey.srgb();
@@ -145,6 +145,12 @@ fn play(
         let carrier = commands.spawn((Carrier { index, age_s: 0.0, moves: moves(effect), ends: effect.ends() }, at, ChildOf(entry.root)));
         ask.write(PlayFx::new(stand.effect.clone(), FxPlace::Follow { entity: carrier.id(), offset: Vec3::ZERO }).into());
     }
+}
+
+/// Not here but on `fire-lab`: what is born where the rain lands (it never rains here), and flames that stand on something
+/// (`Upright`), which a stand would put out and light again every round.
+fn has_stand(effect: &EffectDef) -> bool {
+    effect.emitters.iter().any(|e| !e.shape.lands()) && !effect.emitters.iter().any(|e| e.facing == Facing::Upright)
 }
 
 /// Moves what is born by the metre along its circle.

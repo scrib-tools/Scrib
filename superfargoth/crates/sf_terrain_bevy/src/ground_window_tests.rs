@@ -76,14 +76,14 @@ fn ground_window_params_follow_the_origin_and_the_tunables() {
     let origin = WorldPos::new(bevy_math::IVec3::new(0, 0, 0), bevy_math::Vec3::new(4.0, 0.0, 6.0));
     let settings = TerrainSettings::default();
     let mut p = params::Params::default();
-    set_ground_window(&mut p, Some((f, 0.6)), Some((f, 0.4)), origin, (0.5, 12.5, Some(crate::SandLook::Swash)));
+    set_ground_window(&mut p, Some((f, 0.6)), Some((f, 0.4)), origin, (0.5, 12.5, Some(crate::SandLook::Swash), false));
     assert_eq!(slot(&p, params::P_GROUND), [96.0, 194.0, 72.0, 0.6], "centre in render space, side, fade");
     assert_eq!(slot(&p, params::P_GROUND_AXES), [0.0, 1.0, -1.0, 0.0]);
     assert_eq!(slot(&p, params::P_GROUND_PREV), [96.0, 194.0, 72.0, 0.4], "last frame for motion vectors");
     assert_eq!(slot(&p, params::P_GROUND_PREV_AXES), [0.0, 1.0, -1.0, 0.0]);
     assert_eq!(slot(&p, params::P_GROUND_SAND), [0.5, 12.5, 1.0, 0.0], "C4: sea level, film time, the swash arm");
     // No frame: zeros for the frame; the sand env stays its own.
-    set_ground_window(&mut p, None, None, origin, (0.5, 12.5, None));
+    set_ground_window(&mut p, None, None, origin, (0.5, 12.5, None, false));
     assert_eq!(slot(&p, params::P_GROUND), [0.0; 4]);
     assert_eq!(slot(&p, params::P_GROUND_PREV), [0.0; 4]);
     assert_eq!(slot(&p, params::P_GROUND_SAND), [0.5, 12.5, 0.0, 0.0], "look off");
@@ -122,10 +122,20 @@ fn ground_window_params_follow_the_origin_and_the_tunables() {
         store.write(id, name, SetBy::User).expect("a declared choice");
         let s = TerrainSettings { sand_look: crate::SandLook::from_choice(store.read(id)), ..TerrainSettings::default() };
         let arm = (s.sand_look != crate::SandLook::Off).then_some(s.sand_look);
-        set_ground_window(&mut p, None, None, origin, (0.0, 0.0, arm));
+        set_ground_window(&mut p, None, None, origin, (0.0, 0.0, arm, false));
         assert_eq!(slot(&p, params::P_GROUND_SAND)[2], code, "override {name}: the shader's arm");
         assert_eq!(s.sand_look.needs_maps(false, true), maps_without_window, "override {name}: sand maps with no window");
         assert!(!s.sand_look.needs_maps(true, false), "override {name}: no sand layer, no sand maps");
+    }
+    // BG-559: the water depth switch is catalogued, on as shipped, and reaches the shader's slot.
+    let depth = &crate::TERRAIN_SAND_WATER_DEPTH;
+    assert!(TUNABLES.iter().any(|x| x.name() == depth.name()), "catalogued: {}", depth.name());
+    store.register_any(depth).expect("registers");
+    let id = store.id_of(depth).expect("registered");
+    for (on, code) in [(store.read(id), 1.0), (false, 0.0)] {
+        store.write(id, on, SetBy::User).expect("a switch");
+        set_ground_window(&mut p, None, None, origin, (0.0, 0.0, None, store.read(id)));
+        assert_eq!(slot(&p, params::P_GROUND_SAND)[3], code, "override {on}");
     }
     assert!(crate::SandLook::Texture.needs_maps(true, true), "texture: its film reads the noise map in the window");
     assert!((GROUND_WINDOW_TEXELS as f32 - 2048.0).abs() < 1e-6, "the window textures cover the largest sand grid");

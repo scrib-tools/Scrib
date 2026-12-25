@@ -13,6 +13,7 @@ mod guide;
 mod host;
 mod items;
 mod job;
+mod making;
 mod menu;
 mod meters;
 mod options;
