@@ -31,10 +31,11 @@ use sf_anim_bevy::Animator;
 use sf_surface_bevy::sf_surface::trail::FOOT_HALF_M;
 use sf_coords::WorldPos;
 use sf_surface_bevy::{
-    DeformGaps, DeformGround, DeformSettings, Deformer, NoDeform, SurfaceOrigin, SurfaceSettings, SurfaceUniform, SurfaceWeatherCamera, TrailStamp,
+    DeformGaps, DeformGround, DeformSettings, Deformer, FootShape, NoDeform, PrintMark, PrintSettings, SurfaceOrigin, SurfaceSettings, SurfaceUniform, SurfaceWeatherCamera, TrailStamp,
 };
 use sf_terrain_bevy::sf_terrain::TerrainHeights;
 use sf_terrain_bevy::{TerrainHeightsMap, TerrainSettings};
+use sf_world_bevy::ActiveWorldspace;
 
 /// Contact curve value above which a foot is planted.
 const PLANTED: f32 = 0.5;
@@ -46,18 +47,36 @@ const ON_TERRAIN_M: f32 = 0.4;
 /// The print's centre lies this far ahead of the effector (the ankle), toward the toes (m).
 const TOE_SHIFT_M: f32 = 0.05;
 
+/// The resident ground of the worldspace that is drawn: the exterior's, or that of a test level with terrain. None in an interior.
+fn ground_here<'a>(heights: Option<&'a TerrainHeightsMap>, active: Option<&ActiveWorldspace>) -> Option<&'a TerrainHeights> {
+    let map = &heights?.0;
+    match active.and_then(|a| a.0.as_ref()) {
+        Some(ws) => map.get(ws),
+        None => map.get(&ids::exterior()),
+    }
+}
+
+/// Whether a limb is on the body's left: where its foot rests on the rig (a body faces +Z, so its left is +X), whatever the step
+/// does; so front and hind feet have their side too.
+fn is_left(a: &Animator, effector: u16) -> bool {
+    a.asset.skeleton.rest_model()[usize::from(effector)].translation.x > 0.0
+}
+
 /// Writes one stamp per foot-down of every posed animated character over terrain, at the
 /// foot's position and facing when it planted (a foot that slides while planted still leaves one
 /// print, as footprint decals spawn at foot-down).
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
 pub(crate) fn foot_stamps(
-    animators: Query<(Entity, &Animator, &GlobalTransform), Without<sf_anim_bevy::AnimPreview>>,
+    animators: Query<(Entity, &Animator, &GlobalTransform, Option<&FootShape>), Without<sf_anim_bevy::AnimPreview>>,
     heights: Option<Res<TerrainHeightsMap>>,
+    active: Option<Res<ActiveWorldspace>>,
     settings: Res<SurfaceSettings>,
     kickup: Res<sf_surface_bevy::KickupSettings>,
     demand: Option<Res<sf_surface_bevy::TrailDemand>>,
     origin: Res<SurfaceOrigin>,
     mut out: MessageWriter<TrailStamp>,
+    shaped: Res<PrintSettings>,
+    mut marks: MessageWriter<PrintMark>,
     mut plants: Local<HashMap<(Entity, usize), TrailStamp>>,
 ) {
     // The same foot-downs feed the prints (W6), the press (GC-T2a: without a cover look too, while
@@ -69,9 +88,9 @@ pub(crate) fn foot_stamps(
         plants.clear();
         return;
     }
-    let Some(terrain) = heights.as_deref().and_then(|h| h.0.get(&ids::exterior())) else { return };
+    let Some(terrain) = ground_here(heights.as_deref(), active.as_deref()) else { return };
     let mut held = HashMap::with_capacity(plants.len());
-    for (e, a, global) in &animators {
+    for (e, a, global, foot) in &animators {
         if !a.posed() || a.asset.graph.legs.is_empty() {
             // Frames the graph skipped (LOD) keep the plants they had.
             for k in 0..a.asset.graph.legs.len() {
@@ -106,6 +125,11 @@ pub(crate) fn foot_stamps(
             let stamp = TrailStamp { at, forward, half_m, depth: 1.0 };
             held.insert((e, k), stamp);
             out.write(stamp);
+            // The print of this very foot, near the camera (foot-shapes.md).
+            if let Some(foot) = foot.filter(|_| shaped.on && settings.trails && settings.cover) {
+                let mark = PrintMark { at, forward, half_m, scale: scale.z * foot.size, depth: 1.0, shape: foot.shape.clone(), left: is_left(a, leg.effector()) };
+                marks.write(mark);
+            }
         }
     }
     *plants = held;
@@ -174,6 +198,7 @@ pub(crate) fn refresh_ground(
     settings: Res<SurfaceSettings>,
     demand: Option<Res<sf_surface_bevy::TrailDemand>>,
     heights: Option<Res<TerrainHeightsMap>>,
+    active: Option<Res<ActiveWorldspace>>,
     cameras: Query<(), With<SurfaceWeatherCamera>>,
     deformers: Query<(), With<Deformer>>,
     mut ground: ResMut<DeformGround>,
@@ -183,7 +208,7 @@ pub(crate) fn refresh_ground(
     if !on || cameras.is_empty() || deformers.is_empty() {
         return;
     }
-    if let Some(terrain) = heights.as_deref().and_then(|h| h.0.get(&ids::exterior())) {
+    if let Some(terrain) = ground_here(heights.as_deref(), active.as_deref()) {
         *ground = terrain_ground(terrain.clone());
     }
 }
@@ -210,6 +235,7 @@ pub(crate) fn gap_stamps(
     gaps: Option<Res<DeformGaps>>,
     deformers: Query<&Deformer>,
     heights: Option<Res<TerrainHeightsMap>>,
+    active: Option<Res<ActiveWorldspace>>,
     settings: Res<SurfaceSettings>,
     demand: Option<Res<sf_surface_bevy::TrailDemand>>,
     mut out: MessageWriter<TrailStamp>,
@@ -219,7 +245,7 @@ pub(crate) fn gap_stamps(
     if !settings.trails || !(settings.cover || press) || !settings.layer {
         return;
     }
-    let Some(terrain) = heights.as_deref().and_then(|h| h.0.get(&ids::exterior())) else { return };
+    let Some(terrain) = ground_here(heights.as_deref(), active.as_deref()) else { return };
     for gap in &gaps.0 {
         let Ok(deformer) = deformers.get(gap.root) else { continue };
         let d = gap.from.delta_f32(gap.to);
