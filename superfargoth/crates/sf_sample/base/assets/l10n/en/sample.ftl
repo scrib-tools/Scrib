@@ -6,6 +6,8 @@ verb-open = Open
 verb-close = Close
 verb-bolt = Bolt
 verb-unbolt = Unbolt
+verb-locked = Locked
+verb-unlock = Unlock
 verb-take = Pick up
 verb-search = Search
 put-down = Put down
@@ -148,6 +150,29 @@ ben-back = I heard it fall. Did you do it?
 ben-pay = Then this medal is yours.
 ben-after = It is quiet now. Thank you.
 
+# The yard (records/yard.ron).
+person-finn = Finn
+person-gwen = Gwen
+body-thief = Fallen thief
+item-yard-key = Yard key
+job-yard = The locked yard
+job-yard-key = Take the key from the thief behind the yard
+job-yard-door = Unlock the yard and talk to Gwen
+job-yard-tell = Tell Finn that Gwen is free
+finn-ask = My sister Gwen is locked in the yard behind me. The thief on the far side has the key. Will you get her out?
+finn-yes = I will get her out.
+finn-no = Not now.
+finn-free = She is free.
+finn-begin = Thank you. He is the red one. He is looking away, so you can come up behind him.
+finn-declined = Then I will wait for someone else. Ask me again if you change your mind.
+finn-waiting = The thief still has the key. He is behind the yard.
+finn-hurry = You have the key! The red door is on this side.
+finn-back = I heard the door. Is she all right?
+finn-pay = Then these five pearls are yours. I have nothing better.
+finn-after = Gwen says she will never go in there again.
+gwen-free = The door is open! Tell Finn that I am all right.
+gwen-again = I am coming. My legs are stiff.
+
 # Making things (records/making.ron): ways, powers (with their strength), and traits: trait `a.b` is called `trait-a-b`.
 verb-make = Craft at
 making-items = Inventory
@@ -222,6 +247,12 @@ goat-cora = That is my goat. It gives good milk.
 goat-stranger = Good day.
 goat-saw = I saw you kill my goat.
 goat-heard = { $teller } says you killed a goat.
+goat-news-saw = That stranger killed a goat. I saw it.
+goat-news-cora = That stranger killed my goat. I saw it.
+goat-news-heard = { $teller } says that stranger killed a goat.
+goat-news-answer = Then I will keep my eyes open.
+# What people say to one another, as the player reads it.
+chat-line = { $name }: { $words }
 
 # Playing together (the feature `net`).
 net-open = Others can join you now, on port { $port }.

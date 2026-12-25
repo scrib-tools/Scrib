@@ -18,7 +18,7 @@ use sf_physics::{Layer, PhysicsWorld};
 use sf_physics_bevy::Physics;
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::barks::{BarkBudget, BarkCue, BarkHost, BarkQueue};
-use sf_rpg::exchange::{LinePacing, LineTiming};
+use sf_rpg::exchange::{ExchangeRunner, LinePacing, LineTiming};
 use sf_rpg::rules::{DialogueTick, secs_to_ticks};
 use sf_rpg::{ActorKey, PlayerId};
 use sf_ui_bevy::WordsOverHead;
@@ -29,7 +29,7 @@ use crate::fight::Placed;
 use crate::foes::EYES;
 use crate::people::Standing;
 use crate::talk::{Host, Lines};
-use crate::{Creature, Feel, Player};
+use crate::{Creature, Feel, Player, chat};
 
 #[allow(clippy::cast_precision_loss)] // a tick rate
 const HZ: f32 = TICK_HZ as f32;
@@ -60,7 +60,7 @@ pub(crate) fn add(app: &mut App, callouts: AiCallouts) {
     app.insert_resource(callouts).init_resource::<Shown>().add_message::<BarkCue>();
     talk_host::bind_barks(app);
     let queue = BarkQueue::new(app.world().resource::<BarkSettings>().params(HZ));
-    app.insert_resource(queue).add_systems(FixedUpdate, shout.after(AiCombatSystems).after(AiFighterSystems));
+    app.insert_resource(queue).add_systems(FixedUpdate, shout.after(AiCombatSystems).after(AiFighterSystems).after(chat::go_on));
 }
 
 /// Another game goes on: nobody is still saying something, and nothing noticed before is said.
@@ -160,6 +160,7 @@ fn shout(
     mut cues: MessageReader<BarkCue>,
     mut queue: ResMut<BarkQueue>,
     mut shown: ResMut<Shown>,
+    mut chats: ResMut<ExchangeRunner>,
     words: Query<(), With<WordsOverHead>>,
     mut host: Host,
 ) {
@@ -187,9 +188,12 @@ fn shout(
         on
     });
     let scene = around.look();
-    let (lines, cut) = host.shout(&mut queue, &scene, BarkBudget::from_params(&params, Instant::now()));
+    let (lines, cut, broken_off) = host.shout(&mut queue, &scene, BarkBudget::from_params(&params, Instant::now()));
     for (_, (body, _)) in cut.iter().filter_map(|speaker| shown.0.remove_entry(speaker)) {
         commands.entity(body).remove::<WordsOverHead>();
+    }
+    for speaker in broken_off {
+        chats.cancel(speaker);
     }
     for (speaker, text) in lines {
         let Some(mouth) = scene.mouths.get(&speaker) else { continue };

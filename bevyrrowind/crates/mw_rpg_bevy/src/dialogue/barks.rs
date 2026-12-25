@@ -43,7 +43,7 @@ use sf_ui_bevy::Subtitles;
 pub use sf_ui_screens::talk_host::BarkSettings;
 use sf_ui_screens::talk_host::{MemorySettings, bind_barks, bind_memory};
 
-use super::exchanges::{EAR_HEIGHT_M, Ears, ExchangeSettings, HearingWorld};
+use super::exchanges::{EAR_HEIGHT_M, EarHeight, Ears, HearingWorld};
 use super::{DEFAULT_TICK_HZ, DialogueSheets, Rpg, View, key};
 
 /// The greeting's concept (rpg-adapter.md "Voice barks": Hello -> `bark.greet`).
@@ -218,7 +218,7 @@ pub(super) fn run_barks(
     mut rpg: ResMut<Rpg>,
     mut state: BarkState,
     world: BarkWorld,
-    (hearing, ears): (HearingWorld, Option<Res<ExchangeSettings>>),
+    (hearing, ears): (HearingWorld, Option<Res<EarHeight>>),
     mut cues: MessageReader<BarkCue>,
     mut greetings: Query<(Entity, &mut Greeting, Option<&CharacterPlacement>)>,
     sheets: DialogueSheets,
@@ -256,7 +256,7 @@ pub(super) fn run_barks(
     if state.queue.is_idle() {
         return;
     }
-    let ear_height_m = ears.map_or(EAR_HEIGHT_M.default_value(), |s| s.ear_height_m);
+    let ear_height_m = ears.map_or(EAR_HEIGHT_M.default_value(), |e| e.0);
     let host = Heard { host: world.host(), ears: hearing.ears(ear_height_m) };
     let budget = BarkBudget::from_params(&params, Instant::now());
     let BarkState { queue, mem, presenter, exchanges, .. } = &mut state;

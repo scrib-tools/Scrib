@@ -30,6 +30,8 @@ pub struct ModRow {
     pub files: usize,
     /// Mods it needs that are off or not there.
     pub needs: Vec<ModId>,
+    /// Those of them that are not there at all, by the names a player knows ([`ModManifest::names`]).
+    pub absent: Vec<String>,
     /// Mods that are on and it refuses to run with.
     pub refuses: Vec<ModId>,
     /// Mods that load after it and win a file it has too.
@@ -50,10 +52,12 @@ pub struct ModChanges {
 }
 
 /// Whether a mod nobody has decided about is on; none: it is no folder of the player's. A folder was put there to be used. One that needs
-/// another of the same folder is a choice in it, often an alternative to the next: the player makes it. So is a part ([`ModManifest::choice`]).
+/// another of the same folder is a choice in it, often an alternative to the next: the player makes it, unless it is the only one. So is a part ([`ModManifest::choice`]).
 fn new_is_on(repo: &ModRepository, manifest: &ModManifest) -> Option<bool> {
     let root = manifest.root.as_ref()?;
-    Some(!manifest.choice && !manifest.dependencies.keys().any(|d| repo.get(d).is_some_and(|m| m.root.as_ref() == Some(root))))
+    let leans = |m: &ModManifest| m.dependencies.keys().any(|d| repo.get(d).is_some_and(|other| other.root.as_ref() == Some(root)));
+    let rivals = || repo.manifests().iter().filter(|m| m.id != manifest.id && m.root.as_ref() == Some(root) && !m.choice && leans(m)).count();
+    Some(!manifest.choice && (!leans(manifest) || rivals() == 0))
 }
 
 /// Module docs.
@@ -135,6 +139,7 @@ impl ModList {
             missing: manifest.is_none(),
             files: files.len(),
             needs: Vec::new(),
+            absent: Vec::new(),
             refuses: Vec::new(),
             loses_to: Vec::new(),
             errors: errors.map(|i| i.kind.to_string()).collect(),
@@ -154,6 +159,8 @@ impl ModList {
             let Some(manifest) = repo.get(&row.id) else { continue };
             let fits = |id: &ModId, wants: &semver::VersionReq| on.contains(id) && repo.get(id).is_some_and(|m| wants.matches(&m.version));
             row.needs = manifest.dependencies.iter().filter(|(id, wants)| !fits(id, wants)).map(|(id, _)| id.clone()).collect();
+            let absent = row.needs.iter().filter(|id| repo.get(id).is_none());
+            row.absent = absent.map(|id| manifest.names.get(id).cloned().unwrap_or_else(|| id.to_string())).collect();
             row.refuses = manifest.conflicts.iter().filter(|(id, wants)| fits(id, wants)).map(|(id, _)| id.clone()).collect();
             let later = order.iter().skip_while(|id| **id != row.id).skip(1);
             let own = &self.files[&row.id];

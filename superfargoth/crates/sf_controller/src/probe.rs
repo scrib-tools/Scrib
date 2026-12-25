@@ -12,6 +12,8 @@ pub struct SurfaceId(pub u16);
 
 impl SurfaceId {
     pub const DEFAULT: Self = Self(0);
+    /// A height field's: the ground itself, as opposed to what stands on it ([`SurfaceNames::GROUND`]).
+    pub const GROUND: Self = Self(u16::MAX);
 }
 
 /// The names behind the [`SurfaceId`]s of this run, 0 being [`Self::DEFAULT`]. Only ever added to, so an id stays good; the
@@ -22,14 +24,19 @@ pub struct SurfaceNames(Vec<Box<str>>);
 impl SurfaceNames {
     /// The name of [`SurfaceId::DEFAULT`]: whatever has no surface of its own.
     pub const DEFAULT: &'static str = "default"; // content: code (format word)
+    /// The name of [`SurfaceId::GROUND`]. A table that does not know the word acts as for the default.
+    pub const GROUND: &'static str = "ground"; // content: code (format word)
 
     /// The id of `name` (case does not matter), a new one if it is new. No name, or out of ids: the default's.
     pub fn id(&mut self, name: &str) -> SurfaceId {
         if name.is_empty() || name.eq_ignore_ascii_case(Self::DEFAULT) {
             return SurfaceId::DEFAULT;
         }
+        if name.eq_ignore_ascii_case(Self::GROUND) {
+            return SurfaceId::GROUND;
+        }
         let at = self.0.iter().position(|n| n.eq_ignore_ascii_case(name)).unwrap_or(self.0.len());
-        let Some(id) = u16::try_from(at + 1).ok() else { return SurfaceId::DEFAULT };
+        let Some(id) = u16::try_from(at + 1).ok().filter(|id| *id != SurfaceId::GROUND.0) else { return SurfaceId::DEFAULT };
         if at == self.0.len() {
             self.0.push(name.to_ascii_lowercase().into());
         }
@@ -44,6 +51,9 @@ impl SurfaceNames {
     /// The name of `id`; the default's for one nobody named.
     #[must_use]
     pub fn name(&self, id: SurfaceId) -> &str {
+        if id == SurfaceId::GROUND {
+            return Self::GROUND;
+        }
         usize::from(id.0).checked_sub(1).and_then(|i| self.0.get(i)).map_or(Self::DEFAULT, |n| n)
     }
 }
@@ -317,5 +327,6 @@ mod tests {
             names.id(&format!("s{i}"));
         }
         assert_eq!((names.id("one too many"), names.id("goo")), (SurfaceId::DEFAULT, SurfaceId(2)), "full");
+        assert_eq!((names.id("Ground"), names.name(SurfaceId::GROUND)), (SurfaceId::GROUND, "ground"), "the ground has its own");
     }
 }

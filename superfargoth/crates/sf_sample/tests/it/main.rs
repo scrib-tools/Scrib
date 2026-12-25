@@ -35,6 +35,7 @@ mod start;
 mod talk;
 mod use_objects;
 mod world;
+mod yard;
 
 use bevy::MinimalPlugins;
 use bevy::image::TextureAtlasPlugin;

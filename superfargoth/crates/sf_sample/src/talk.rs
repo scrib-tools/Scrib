@@ -15,12 +15,13 @@ use sf_interaction_bevy::sf_interaction::TagId;
 use sf_interaction_bevy::{ActivationSystems, InteractionTick, UseApproved};
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::barks::{BarkBudget, BarkHost, BarkLine, BarkQueue};
+use sf_rpg::exchange::{ExchangeLine, ExchangeRunner};
 use sf_rpg::loot::{LootAsk, LootTables};
 use sf_rpg::options::{OptionEnv, line_set};
 use sf_rpg::recall::{self, FactRef, KnowsKey, RecallEnv, RecallIssue, RecallParams};
 use sf_rpg::rules::{
     Concept, DialogueEffect, DialogueMemory, DialogueMemorySave, DialogueTick, FactKey, FactSpec, FactValue, Facts, LineRef, MemoryParams, NoResolver, Query as RuleQuery,
-    QueryCtx, QuestField, Req, Rule, RuleDb, RuleDbBuilder, RuleDef, RuleIdx, Selection, Test, quest_fact, sym,
+    QueryCtx, QuestField, Req, Rule, RuleDb, RuleDbBuilder, RuleDef, RuleIdx, Selection, Test, event, quest_fact, sym,
 };
 use sf_rpg::talk::{TalkCause, TalkClosed};
 use sf_rpg::tracked::PlayerQuests;
@@ -36,6 +37,7 @@ use sf_ui_screens::ScreenSystems;
 use sf_ui_screens::talk_host::{self, DIALOGUE_SCREEN, MemorySettings, OpenTalk, OptionSettings, TalkEnd, TalkWindow};
 
 use crate::Player;
+use crate::chat::Room;
 use crate::death::alive;
 use crate::fight::{Creature, Placed};
 use crate::items::{Belongings, Items};
@@ -46,10 +48,10 @@ use crate::word::Word;
 /// The verb that starts a conversation; its key and words are records.
 const TALK: &str = "talk"; // content: code (the verb this module runs)
 /// The open conversation, with its window.
-type Talk = OpenTalk<DialogueSession>;
+pub(crate) type Talk = OpenTalk<DialogueSession>;
 
 #[allow(clippy::cast_precision_loss)] // a tick rate
-const HZ: f32 = TICK_HZ as f32;
+pub(crate) const HZ: f32 = TICK_HZ as f32;
 
 /// Everything people can say. A shown line's `response` is the id of the rule that said it.
 #[derive(Resource)]
@@ -112,6 +114,11 @@ impl Lines {
     /// Whether some rule has the named `concept`.
     pub(crate) fn answers(&self, concept: &RecordId) -> bool {
         (0u32..).map(RuleIdx).take(self.rules.len()).any(|idx| matches!(&self.rules.rule(idx).concept, Concept::Named(n) if n == concept))
+    }
+
+    /// How long a line is to read.
+    pub(crate) fn chars(&self, line: &LineRef) -> u32 {
+        self.by_id.get(&line.response).map_or(0, |(_, words, _)| u32::try_from(words.chars().count()).unwrap_or(u32::MAX))
     }
 }
 
@@ -290,7 +297,7 @@ pub(crate) struct Host<'w, 's> {
     creatures: Query<'w, 's, (&'static Placed, &'static Combatant)>,
     has: ResMut<'w, Belongings>,
     story: ResMut<'w, Story>,
-    word: Word<'w, 's>,
+    pub(crate) word: Word<'w, 's>,
     recall: Res<'w, RecallSettings>,
 }
 
@@ -324,8 +331,8 @@ impl Host<'_, '_> {
         }
     }
 
-    /// One tick of what is shouted (`shouts.rs`): the words of each new line, and whose were cut short.
-    pub(crate) fn shout(&mut self, queue: &mut BarkQueue, scene: &dyn BarkHost, budget: BarkBudget) -> (Vec<(ActorKey, String)>, Vec<ActorKey>) {
+    /// One tick of what is shouted (`shouts.rs`): the words of each new line, whose were cut short, and who broke off a talk for one.
+    pub(crate) fn shout(&mut self, queue: &mut BarkQueue, scene: &dyn BarkHost, budget: BarkBudget) -> (Vec<(ActorKey, String)>, Vec<ActorKey>, Vec<ActorKey>) {
         // A copy: the story has changed only when a line was said.
         let mut memory = self.story.memory.clone();
         let says = self.says();
@@ -336,7 +343,7 @@ impl Host<'_, '_> {
             self.carry_out(effects);
         }
         let words = |line: &BarkLine| Some((line.speaker, self.lines.by_id.get(&line.line.response)?.1.clone()));
-        (tick.lines.iter().filter_map(words).collect(), tick.cut)
+        (tick.lines.iter().filter_map(words).collect(), tick.cut, tick.cut_held)
     }
 
     fn remember(&mut self, fired: &[RuleIdx], ctx: &QueryCtx) {
@@ -392,6 +399,36 @@ impl Host<'_, '_> {
         let mut view = DialogueView::new(self.words(&who.person.name));
         self.settle(&session, &mut view, &out, None);
         (session, view)
+    }
+
+    /// One tick of the people who talk among themselves (`chat.rs`): what the player hears of it, as text.
+    pub(crate) fn chat(&mut self, runner: &mut ExchangeRunner, barks: &mut BarkQueue, room: Room, budget: BarkBudget, now: DialogueTick) -> Vec<String> {
+        // The lines ask the story while they are written into its memory.
+        let params = self.story.memory.params();
+        let mut memory = std::mem::replace(&mut self.story.bypass_change_detection().memory, DialogueMemory::new(params));
+        self.story.bypass_change_detection().memory.bind_player(PlayerId::HOST, PlayerKey(1));
+        let mut room = room;
+        room.lines = Some(&self.lines);
+        let tick = runner.run(now, &room, barks, &self.says(), &self.lines.rules, &mut memory, budget);
+        self.story.bypass_change_detection().memory = memory;
+        if !tick.fired.is_empty() {
+            self.story.set_changed();
+        }
+        tick.lines.iter().filter(|l| l.heard.contains(&PlayerId::HOST)).filter_map(|l| self.said(l)).collect()
+    }
+
+    /// A line somebody says to another, with the speaker's name.
+    fn said(&self, line: &ExchangeLine) -> Option<String> {
+        let name = |key: ActorKey| self.word.who(key).map(|p| self.words(&p.person.name)).unwrap_or_default();
+        let about = line.context.iter().find(|(k, _)| *k == event::FACT).and_then(|(_, v)| FactRef::from_value(v));
+        let mut told = FluentArgs::new();
+        told.set("teller", about.and_then(|fact| self.word.teller(line.speaker, fact)).map(name).unwrap_or_default());
+        told.set("listener", name(line.listener));
+        let words = &self.lines.by_id.get(&line.line.response)?.2;
+        let mut subtitle = FluentArgs::new();
+        subtitle.set("name", name(line.speaker));
+        subtitle.set("words", self.strings.0.format(words, Some(&told)).into_owned());
+        Some(self.strings.0.format("chat-line", Some(&subtitle)).into_owned())
     }
 
     /// The deed of the player this person speaks of first, unless they have something of their own story to say.
