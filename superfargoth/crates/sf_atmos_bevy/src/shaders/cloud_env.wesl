@@ -7,7 +7,8 @@
 import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
 import bevy_pbr::atmosphere::{
     bindings::view,
-    functions::{sample_transmittance_lut, sample_transmittance_lut_segment, sample_sky_view_lut, direction_world_to_atmosphere},
+    bruneton_functions::sample_transmittance_lut_segment,
+    functions::{sample_transmittance_lut, sample_sky_view_lut, direction_world_to_atmosphere},
 };
 import bevy_pbr::render::utils::sample_cube_dir;
 import super::cloud_common::{shell_segment, ign};

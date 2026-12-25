@@ -6,7 +6,7 @@ use bevy::pbr::AtmosphereEnvironmentMap;
 use bevy::prelude::*;
 use bevy::render::gpu_readback::{Readback, ReadbackComplete};
 use bevy::render::pipelined_rendering::PipelinedRenderingPlugin;
-use bevy::render::render_resource::TextureFormat;
+use bevy::render::render_resource::{TextureFormat, TextureUsages};
 use bevy::window::ExitCondition;
 use bevy::winit::WinitPlugin;
 
@@ -35,14 +35,24 @@ fn mean_up(bytes: &[u8]) -> [f32; 3] {
     sum.map(|s| s / (up.len() / 8) as f32)
 }
 
+/// The filtered cube can be read back (Bevy makes it for the shaders only): before it first goes to the GPU.
+fn let_it_be_read(lights: Query<&EnvironmentMapLight, Added<EnvironmentMapLight>>, mut images: ResMut<Assets<Image>>) {
+    for light in &lights {
+        if let Some(mut image) = images.get_mut(&light.diffuse_map) {
+            image.texture_descriptor.usage |= TextureUsages::COPY_SRC;
+        }
+    }
+}
+
 fn up_with(app: &mut App, camera: Entity, on: bool, coverage: f32) -> [f32; 3] {
     app.world_mut().resource_mut::<EnvClouds>().enabled = on;
     app.world_mut().resource_mut::<Clouds>().settings.weather.coverage = coverage;
-    for _ in 0..60 {
+    // Six faces, then at least one filtering of the cube with them (every eighth frame).
+    for _ in 0..20 {
         app.update();
-        std::thread::sleep(std::time::Duration::from_millis(5));
     }
     let light = app.world().get::<EnvironmentMapLight>(camera).expect("filtered").diffuse_map.clone();
+    println!("clouds {on}, cover {coverage}");
     app.world_mut().resource_mut::<Read>().0 = None;
     let reader = app.world_mut().spawn(Readback::texture(light)).id();
     for _ in 0..200 {
@@ -67,13 +77,15 @@ fn an_overcast_sky_is_in_the_light_of_the_sky() {
     )
     .add_plugins((sf_tunables_bevy::TunablesPlugin, sf_sky_bevy::SkyPlugin::default(), CloudsPlugin::default()))
     .init_resource::<Read>()
+    .add_systems(PostUpdate, let_it_be_read)
     .add_observer(|got: On<ReadbackComplete>, mut read: ResMut<Read>| read.0 = Some(got.data.clone()));
-    let target = app.world_mut().resource_mut::<Assets<Image>>().add(Image::new_target_texture(320, 180, TextureFormat::Rgba8UnormSrgb, None));
+    let target = app.world_mut().resource_mut::<Assets<Image>>().add(Image::new_target_texture(64, 36, TextureFormat::Rgba8UnormSrgb, None));
     app.finish();
     app.cleanup();
     let camera = app.world_mut().spawn((sf_sky_bevy::SkyCamera::default(), CloudCamera, RenderTarget::Image(target.into()), Msaa::Off, Transform::from_xyz(0.0, 30.0, 0.0))).id();
     // Pipelines and noise are built off the thread.
     app.world_mut().resource_mut::<EnvClouds>().enabled = true;
+    let start = std::time::Instant::now();
     for _ in 0..1_500 {
         app.update();
         std::thread::sleep(std::time::Duration::from_millis(10));
@@ -81,6 +93,7 @@ fn an_overcast_sky_is_in_the_light_of_the_sky() {
             break;
         }
     }
+    println!("marched after {:?}", start.elapsed());
     let clear = up_with(&mut app, camera, false, 1.0);
     let deck = up_with(&mut app, camera, true, 1.0);
     let none = up_with(&mut app, camera, true, 0.0);

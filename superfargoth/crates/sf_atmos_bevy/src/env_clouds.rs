@@ -40,7 +40,7 @@ pub const CLOUDS_ENV: sf_tunables::Def<bool> = sf_tunables::def!(bool "sky.cloud
     .lifetime(sf_tunables::Lifetime::Live);
 
 /// `sky.clouds.env.size`: [`EnvClouds::size`].
-pub const CLOUDS_ENV_SIZE: sf_tunables::Def<i32> = sf_tunables::def!(int "sky.clouds.env.size" = 64)
+pub const CLOUDS_ENV_SIZE: sf_tunables::Def<i64> = sf_tunables::def!(int "sky.clouds.env.size" = 64)
     .range(16, 512)
     .help("Pixels along a side of the cube the reflected clouds are drawn in: more = sharper clouds in still water, for more GPU time")
     .source(sf_tunables::Source::Guess)
@@ -48,7 +48,7 @@ pub const CLOUDS_ENV_SIZE: sf_tunables::Def<i32> = sf_tunables::def!(int "sky.cl
     .lifetime(sf_tunables::Lifetime::Live);
 
 /// `sky.clouds.env.steps`: [`EnvClouds::steps`].
-pub const CLOUDS_ENV_STEPS: sf_tunables::Def<i32> = sf_tunables::def!(int "sky.clouds.env.steps" = 24)
+pub const CLOUDS_ENV_STEPS: sf_tunables::Def<i64> = sf_tunables::def!(int "sky.clouds.env.steps" = 24)
     .range(8, 128)
     .help("Samples along each ray through the reflected clouds: fewer = cheaper and coarser")
     .source(sf_tunables::Source::Guess)
@@ -75,15 +75,20 @@ pub struct EnvClouds {
 
 impl Default for EnvClouds {
     fn default() -> Self {
-        Self { enabled: CLOUDS_ENV.default_value(), size: CLOUDS_ENV_SIZE.default_value().unsigned_abs(), steps: CLOUDS_ENV_STEPS.default_value().unsigned_abs() }
+        Self { enabled: CLOUDS_ENV.default_value(), size: whole(CLOUDS_ENV_SIZE.default_value()), steps: whole(CLOUDS_ENV_STEPS.default_value()) }
     }
+}
+
+/// A tunable's count (their ranges start above 0).
+fn whole(v: i64) -> u32 {
+    u32::try_from(v).unwrap_or(1).max(1)
 }
 
 pub(crate) fn build(app: &mut App) {
     app.init_resource::<EnvClouds>().add_observer(let_clouds_draw);
     let _bound = app.add_tunable(&CLOUDS_ENV).bind_resource(|e: &mut EnvClouds, on| e.enabled = on);
-    let _bound = app.add_tunable(&CLOUDS_ENV_SIZE).bind_resource(|e: &mut EnvClouds, v| e.size = v.unsigned_abs());
-    let _bound = app.add_tunable(&CLOUDS_ENV_STEPS).bind_resource(|e: &mut EnvClouds, v| e.steps = v.unsigned_abs());
+    let _bound = app.add_tunable(&CLOUDS_ENV_SIZE).bind_resource(|e: &mut EnvClouds, v| e.size = whole(v));
+    let _bound = app.add_tunable(&CLOUDS_ENV_STEPS).bind_resource(|e: &mut EnvClouds, v| e.steps = whole(v));
     app.add_feature_switch(&CLOUDS_ENV_SWITCH);
     let Some(render_app) = app.get_sub_app_mut(RenderApp) else { return };
     render_app
