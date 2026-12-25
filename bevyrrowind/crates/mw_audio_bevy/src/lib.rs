@@ -231,27 +231,9 @@ struct Boots {
 
 #[cfg(feature = "dev")]
 impl Boots {
-    /// What an NPC record wears on its feet: the same auto-equip pick that dresses it
-    /// (`MwActors::default_equipment`: levelled lists rolled by record, beast races without boots).
-    fn of(&self, id: &RecordId) -> Footwear {
-        use mw_actors::equip::{EquipSlot, auto_equip, npc_skills};
-        let Some(npc) = self.db.get::<tes3::esp::Npc>(id) else { return Footwear::Bare };
-        let beast = self
-            .db
-            .get::<tes3::esp::Race>(&RecordId::new(&npc.race))
-            .is_some_and(|r| r.data.flags.contains(tes3::esp::RaceFlags::BEAST_RACE));
-        let inventory = npc.inventory.iter().map(|(count, item)| (*count, item.as_str()));
-        let items = mw_actors::held::inventory_items(&self.db, id, inventory, mw_actors::held::LevelledSeed::BY_RECORD);
-        let worn = auto_equip(&self.db, &self.rules, items.iter().map(RecordId::as_str), &npc_skills(&self.db, npc), beast);
-        self.class(worn.iter().find(|(slot, _)| *slot == EquipSlot::Boots).map(|(_, i)| i))
-    }
-
-    /// What a character wears on its feet now: the state equipment wrote over its record, else its record's own pick.
+    /// What a character wears on its feet now ([`mw_actors::equip::worn_boots`]).
     fn worn_by(&self, id: &RecordId, worn: Option<&[RecordId]>) -> Footwear {
-        use mw_actors::equip::{EquipSlot, Item};
-        let Some(worn) = worn else { return self.of(id) };
-        let items = worn.iter().filter_map(|i| Item::find(&self.db, &RecordId::new(i.as_str().split('#').next()?)));
-        self.class(items.into_iter().find(|i| i.slots().contains(&EquipSlot::Boots)).as_ref())
+        self.class(mw_actors::equip::worn_boots(&self.db, &self.rules, id, worn).as_ref())
     }
 
     fn class(&self, boots: Option<&mw_actors::equip::Item<'_>>) -> Footwear {
@@ -924,9 +906,9 @@ mod tests {
     fn boots_set_the_footstep_class() {
         let db = db();
         let boots = Boots { rules: mw_actors::equip::EquipRules::from_db(&db), db: Arc::clone(&db) };
-        assert_eq!(boots.of(&id("dunmer")), Footwear::Light);
-        assert_eq!(boots.of(&id("nord")), Footwear::Heavy);
-        assert_eq!(boots.of(&id("nobody")), Footwear::Bare);
+        assert_eq!(boots.worn_by(&id("dunmer"), None), Footwear::Light);
+        assert_eq!(boots.worn_by(&id("nord"), None), Footwear::Heavy);
+        assert_eq!(boots.worn_by(&id("nobody"), None), Footwear::Bare);
     }
 }
 
