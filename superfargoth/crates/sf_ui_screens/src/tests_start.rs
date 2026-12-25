@@ -403,7 +403,8 @@ fn a_page_without_a_button_scrolls_and_back_leaves_it() {
     assert!(page(&ui, root).lines().is_empty() && page(&ui, root).focus().is_none());
     assert_eq!(ui.focus(), None);
     let first = ui.world().get::<StartPageParts>(root).unwrap().row(&StartRow::Part(of("knot0"))).unwrap();
-    let body = ui.world().get::<ChildOf>(first).unwrap().parent();
+    let rows = ui.world().get::<ChildOf>(first).unwrap().parent();
+    let body = ui.world().get::<ChildOf>(rows).unwrap().parent();
     let at = |ui: &Ui| ui.world().get::<ScrollPosition>(body).unwrap().y;
     press(&mut ui, KeyCode::ArrowDown);
     ui.frames(2);

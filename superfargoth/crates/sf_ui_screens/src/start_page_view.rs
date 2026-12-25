@@ -1,6 +1,6 @@
 //! The start page's systems (`start_page.rs`): its nodes, model to nodes, input.
 //!
-//! Parts: `sf-start` (the opaque root, on `kit::full_screen`, whose title it uses), `-page`, `-version` (in the head), `-status`, `-run` with `-bar`, `-bar-fill` and `-percent`, `-note`, `-top`, `-body`,
+//! Parts: `sf-start` (the opaque root, on `kit::full_screen`, whose title it uses), `-page`, `-version` (in the head), `-status`, `-run` with `-bar`, `-bar-fill` and `-percent`, `-note`, `-top`, `-body` with `-rows`,
 //! `-foot`, `-menu`, `-button`, `-play` (the large one), `-part` with `-part-head`, `-part-name`, `-part-state`, `-part-size`, `-part-clock`,
 //! `-part-cause`, `-part-without`, `-part-buttons`; `-mod` with `-mod-head`, `-mod-name`, `-mod-mark`,
 //! `-mod-buttons`, `-mod-problems`, `-mod-details`; `-folder` with `-folder-head`, `-folder-name`, `-folder-mark` (empty),
@@ -92,6 +92,7 @@ pub struct StartPageParts {
     /// The bar and its number.
     run: Entity,
     fill: Entity,
+    /// What scrolls: the rows, and at home the buttons, which a small window with large words has no room for either.
     body: Entity,
     top: KeyedChildren<StartAct>,
     menu: KeyedChildren<StartAct>,
@@ -173,12 +174,13 @@ pub(crate) fn spawn_start_page(mut commands: Commands, colors: Res<ScreenColors>
         let top = commands.spawn((part("sf-start-top"), buttons(), ChildOf(page))).id();
         let body = Node { flex_grow: 0.0, flex_basis: Val::Auto, min_height: Val::Px(0.0), row_gap: text_px(GAP[1] * 2.0), padding: UiRect::right(text_px(GAP[1] * 2.0)), ..scroll_box() };
         let body = commands.spawn((part("sf-start-body"), body, ScrollArea, WholeLines::default(), ScrollPosition::default(), ChildOf(page))).id();
+        let list = commands.spawn((part("sf-start-rows"), Node { flex_shrink: 0.0, ..column(GAP[1] * 2.0) }, ChildOf(body))).id();
         let foot = commands.spawn((part("sf-start-foot"), buttons(), ChildOf(page))).id();
         let menu = Node { align_items: AlignItems::Start, flex_shrink: 0.0, ..column(GAP[1]) };
-        let menu = commands.spawn((part("sf-start-menu"), menu, ChildOf(page))).id();
+        let menu = commands.spawn((part("sf-start-menu"), menu, ChildOf(body))).id();
         commands.entity(root).insert(StartPageParts {
             title, version, status, percent, run, fill, note, body, nodes: HashMap::new(), seen: None, follow: false,
-            top: KeyedChildren::new(top), menu: KeyedChildren::new(menu), foot: KeyedChildren::new(foot), rows: KeyedChildren::new(body),
+            top: KeyedChildren::new(top), menu: KeyedChildren::new(menu), foot: KeyedChildren::new(foot), rows: KeyedChildren::new(list),
         });
     }
 }
@@ -376,7 +378,7 @@ fn write_page(commands: &mut Commands, screen: &StartPage, parts: &mut StartPage
             fill.width = width;
         }
     }
-    for (entity, on) in [(parts.body, !home || screen.parts().next().is_some()), (parts.top.parent(), !screen.top().is_empty()), (parts.menu.parent(), home), (parts.foot.parent(), !screen.foot().is_empty())] {
+    for (entity, on) in [(parts.rows.parent(), !home || screen.parts().next().is_some()), (parts.top.parent(), !screen.top().is_empty()), (parts.menu.parent(), home), (parts.foot.parent(), !screen.foot().is_empty())] {
         if let Ok(mut node) = nodes.get_mut(entity) {
             show(&mut node, on);
         }

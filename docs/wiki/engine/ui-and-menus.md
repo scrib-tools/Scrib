@@ -401,6 +401,7 @@ Leaving a part after a stop calls the rest ready only where the verb itself said
 else Cancel), Details a row per folder of the game (`SetupFolder`: label, path, what it lacks, "Another folder") and one per part, Mods a row per `StartMod` (`start_mods.rs`; plain rows with names for ids).
 All buttons are lines of `StartAct` (`StartPage::lines`), keyed by the part's or mod's id: the focus goes with a mod that moves and the list scrolls to it. One more button is a line there, its text and its intent.
 The host writes the model only when something differs, clocks in whole seconds: a page at rest starts no system.
+It stands on `kit::full_screen`; Back is a key or a click on the line of keys, named on Details and Mods only (`legend.rs`). At home the rows and the buttons scroll as one, so a small window with large words shows all. A page without a button only scrolls.
 To see it: `cargo run -p sf_ui_screens --example start_page`, a made-up host with its states on the panel (`examples/start_page/harbour.ron`).
 **The start page's driver** (`sf_ui_screens/src/start_run.rs`, `StartRunPlugin` with the resource `StartDriver`): over a `SetupRun` (`SetupRun::start_looking`: checks off the frame) and a `StartModHost`
 it writes the model when something differs, answers the presses and sends `StartEnd::{Play, Quit}`. A wanted folder, "Another folder" and "Add mods" open the `SetupScreen` folder page as screen `setup` over it.
