@@ -25,13 +25,22 @@ Any of it. Not tested either: a real save and load between hit and death; real t
 The player, when hit, shows no arrow: in first person one in the head would hang before the eye.
 
 ## Next
-**Paused 2026-12-25, 03:30 (Bangkok) for the interface pass** (`UI-PASS.md` on `claude/orders`; combat works on `claude/ui-hits`). Go on here when that is in.
+**2026-12-25, 08:30 (Bangkok):** `main` 238dcb31e (batch 18) is merged in (bf654c86d). Combat's part of the interface pass is in `claude/ui`.
+**Merge again** once the pass is in `main`. Trial against `claude/ui` 8a62d90b1: 4 conflicts, `docs/ledger/combat-feel.md`, `docs/wiki/engine/audio.md`, `sf_audio/src/lib.rs`, `sf_combat/src/lib.rs`.
 1. **The shot host**: steps 1 to 4 of 5 are done (`c3ddb5bd1`): launch, landing, delivery and the arrow in the hand are in `superfargoth/crates/sf_shots_bevy`; the game answers in `mw_rpg_bevy/src/shot_items.rs` and `shot.rs` `shoot`.
-   **Step 5 next:** a made-up thrower and target in the sample, its projectile a file; it needs a game's `ShotItems` there. `sf_shots_bevy` has no tests of its own until then, the game's cover it. Read "As built, step 4" in section F of
-   `docs/research/arrows-stick-and-sound-plan-2026-12-23.md`. `claude/after-hosts` and `after-sample` change the sample: look there first.
+   **Step 5 next, not begun** (read for it 2026-12-25; a proposal, not tried): a creature of the sample that throws at the player.
+   - Files only: a `sf.combat.projectile` record, a sheet in `combat/` (`draw` and `loose` as in the game's `movesets/thrown.ron`, a hit with `source: Shot`), a table in
+     `tactics/` (`token: Some(Ranged), band: ..`), its slots, a `sample.creature`, a level with it, `combat.ranged.enabled` on in the sample's `tunables.ron`.
+   - One field on `Fight` (`fight.rs`): which item it throws and how many it has. The item is a `sample.item`, so the player picks it up as any other.
+   - A new `src/shots.rs`: the sample's `ShotItems` over `Items`, `Belongings`, `Laid`, `WorldOverlay` (`items::lay` already draws what the overlay holds; `show` has nothing to do), a
+     `Launcher` on who has something left (as `write_launchers` in `mw_rpg_bevy/src/shot.rs`), `SfShotsPlugin`, `SfProjectilePlugin::<Physics>`.
+   - To solve: the reach of a thing comes from `PhysicsBodySource` by a path, and the sample's items are shapes without a file; the look comes from a model file, else a stick
+     (a stand-in of any shape is missing in `look.rs`); the sample has no `WorldspaceRegistry`, without which no look is drawn at all.
+   - The registration of `sf.combat.projectile` in the sample's `Kinds` (`content.rs`). Tests: it hits; a miss lies there and is picked up; one more thrower needs a file; the switch off.
+   - The sample changes on `claude/after-hosts`, `after-sample`, `after-water-host` too: keep to files of your own. Then row `hit-host` of `NEXT.md`, on this branch.
+   `sf_shots_bevy` has no tests of its own until then, the game's cover it. "As built, step 4", section F of `docs/research/arrows-stick-and-sound-plan-2026-12-23.md`.
    The test that failed at times counted from one frame too late; repaired (20 of 120 runs failed before, 0 of 120 after), no gap in the game.
    A value saved under an old name `mw.combat.ranged.*` is refused, there is no "renamed from" (from the spec, not tried).
-   Merges (trial, 2026-12-24, 20:29 UTC): clean with main 01880ee3e; with `ci/batch18` 7 conflicts: `Cargo.lock`, `mw_combat/src/ranged.rs`, `mw_mods/Cargo.toml`, `mw_rpg_bevy/src/lib.rs`, `docs/ledger/physics.md`, `sf_controller/src/lib.rs`, `sf_physics/src/lib.rs`.
 2. A noise nobody can place makes nobody walk to it: `Distraction` (`ai.md` "Perception") is filled and never read by `react` (`mw_walkers_bevy/src/reaction.rs`), for thrown cups as for arrows. Build that first, off in the game.
    Then flights that make noise: loudness by surface as a field of `sf.combat.projectile`, module beside `sf_ai_bevy/src/hearing.rs`; the release names its shooter, a wall hit has no source.
    For the owner: do peaceful people walk to a noise, or only those on watch? Is a bow (10 m) quieter than running (12 m)?
@@ -47,4 +56,3 @@ The bake keeps the texture names of collision triangles and prints how many have
 
 Shots: what is seen of a flight and what it leaves moved into the engine (`sf_shots_bevy`); its tunables are `combat.ranged.*`.
 
-Merges clean with main 01880ee3e. Against `ci/batch18`: 7 conflicts (`Cargo.lock`, `bevyrrowind/crates/mw_combat/src/ranged.rs`, `bevyrrowind/crates/mw_mods/Cargo.toml`, `bevyrrowind/crates/mw_rpg_bevy/src/lib.rs`, `docs/ledger/physics.md`, `superfargoth/crates/sf_controller/src/lib.rs`, `superfargoth/crates/sf_physics/src/lib.rs`).
