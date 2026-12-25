@@ -29,9 +29,13 @@ clippy with all targets of `sf_ui`, `sf_ui_bevy`, `sf_ui_screens`, `mw_mods`, `m
 those game crates, `mw_exterior_bevy` `spellmaking_lab_tests` (its scene has one more flag), CI, hakari, deny. Nobody has seen the keyboard on a screen.
 
 **Third run (25 December, evening), repairs:** the keyboard is in the table of text sizes (`demo/sizes.rs` "typing"); it found the tenth letter of a row on a
-line of its own at some sizes, which pushed Done out of the window: letters stay in one row now. The creation's windows showed no line of buttons: they do
+line of its own at some sizes, which pushed Done out of the window: letters stay in one row now. In the game every letter was 136 px wide by the theme's
+rule for buttons and the rows ran out of the window: `.sf-type-key.letter` in `ui/morrowind/theme.css`. The creation's windows showed no line of buttons: they do
 ("Select", and Back in the window's own word). Four of them and the list screen are in `STOCK`, so opening, moving, leaving and reaching every control by pad are
 tested. All 491 tests of `sf_ui_screens` and its clippy; the game's tests: see the commit that merges this. Nobody has seen it on a screen: look at character
 creation with a controller, the hints at the bottom.
+
+**For whoever has the creation's shaping step** (`chargen_rows.rs`): its value line was cut in the game's themes. One cause is repaired (`breaks_as_measured`);
+the other stands as known in `ui_theme_sizes_tests.rs` `RESIZED_SMALLEST`: 1280x720, text and interface 150 %, the arrows' words leave the value no room.
 
 MERGED: `claude/after-pad-all`. Next: the owner's answer to the page, then Left, 1.

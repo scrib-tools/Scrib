@@ -2,7 +2,7 @@
 //! field ([`UiTypeText`]). It has its own copy of the text ([`sf_ui::typing::Typist`]); Done writes it into the field, which the screen
 //! below reads like typing, Back leaves the field alone. The letters are `ui.type_keys` records ([`TypeKeys`]).
 //!
-//! Parts: `sf-type` (the root), `-window`, `-text`, `-row`, `-key` (`.selected` while its page is on).
+//! Parts: `sf-type` (the root), `-window`, `-text`, `-row`, `-key` (`.letter`; a verb's is `.selected` while its page is on).
 
 use std::collections::BTreeMap;
 
@@ -113,7 +113,7 @@ pub struct TypeScreenParts {
     seen: Option<Typist>,
 }
 
-/// The width of a letter's key, and the least of a verb's.
+/// The least width of a key.
 const KEY_WIDTH: f32 = 44.0; // tunables: const (UI layout)
 
 /// A field asks for letters → the screen over it. No record or no letters: the field is activated, as without a keyboard.
@@ -177,10 +177,13 @@ pub(crate) fn spawn_type_screen(mut commands: Commands, colors: Res<ScreenColors
                 };
                 let (key, _) = spawn_framed_button(c, Some(line), "sf-type-key", words, &colors);
                 c.entity(key).insert(TypeKeyAt(spot)).entry::<Node>().and_modify(|mut node| {
-                    // A letter's key is as wide as every other, and the row as wide as its keys: a least width is not counted in it.
-                    if verbs { node.min_width = text_px(KEY_WIDTH) } else { node.width = text_px(KEY_WIDTH) }
+                    node.min_width = text_px(KEY_WIDTH);
                     node.justify_content = JustifyContent::Center;
                 });
+                if !verbs {
+                    // A theme's least width of a button is for words.
+                    c.entity(key).insert(classes("sf-type-key", &[(role::FRAMED, true), ("letter", true)]));
+                }
                 keys.push((spot, key));
             }
         }
