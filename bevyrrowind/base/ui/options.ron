@@ -93,6 +93,15 @@
     label: "set-fov", description: "set-fov-desc", page: "gameplay", group: "view",
     kind: Float(default: 70.0, min: 30.0, max: 110.0, step: Some(1.0)),
   )),
+  define(kind: "ui.setting", id: "sky.sun_glow.enabled", value: (
+    label: "set-sun-glare", description: "set-sun-glare-desc", page: "graphics", group: "details",
+    kind: Bool(default: true),
+  )),
+  define(kind: "ui.setting", id: "sky.sun_glow.strength", value: (
+    label: "set-sun-glare-strength", description: "set-sun-glare-strength-desc", page: "graphics", group: "details",
+    kind: Float(default: 1.0, min: 0.0, max: 2.0, step: Some(0.1)), format: percent,
+    visible_if: [(setting: "sky.sun_glow.enabled", is: true)],
+  )),
   // The styles are `framework/human/look_styles.ron`: one more there is one more option here. Shown while people have such skin (`looks_option.rs`).
   define(kind: "ui.setting", id: "character.looks.style", value: (
     label: "set-skin", description: "set-skin-desc", page: "graphics", group: "details",

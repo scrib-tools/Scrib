@@ -1,14 +1,18 @@
 // What a herd does, for the planner of `sf_ai` (`sf_wildlife::mind`). A kind names one of the compound tasks as its `mind`.
 // The highest method whose conditions hold wins. One more mind needs: one more compound task and its methods here.
 //
-// Conditions (bits): afraid (something it fears came near), prey (something it hunts is near), thirsty (and water is in
-// reach), asleep (outside its waking hours).
-// Operators: flee, chase, drink, rest, wander.
+// Conditions (bits): afraid (something it fears came near, or it was struck and is no match), provoked (somebody stayed after its
+// warning, or struck it and it is fit to fight), crowded (somebody it guards against is too near), fed (what it killed lies there),
+// prey (something it hunts is near and it is hungry), thirsty (and water is in reach), asleep (outside its waking hours).
+// Operators: flee, charge, warn, eat, chase, drink, rest, wander.
 (
     tasks: {
         "grazer": Compound,
         "hunter": Compound,
         "do_flee": Primitive(operator: "flee"),
+        "do_charge": Primitive(operator: "charge"),
+        "do_warn": Primitive(operator: "warn"),
+        "do_eat": Primitive(operator: "eat"),
         "do_chase": Primitive(operator: "chase"),
         "do_drink": Primitive(operator: "drink"),
         "do_rest": Primitive(operator: "rest"),
@@ -16,11 +20,16 @@
     },
     methods: {
         "grazer_flees": (task: "grazer", priority: 40, pre: [Bit(key: "afraid", value: true)], subtasks: [Task("do_flee")]),
+        "grazer_charges": (task: "grazer", priority: 36, pre: [Bit(key: "provoked", value: true)], subtasks: [Task("do_charge")]),
+        "grazer_warns": (task: "grazer", priority: 34, pre: [Bit(key: "crowded", value: true)], subtasks: [Task("do_warn")]),
         "grazer_sleeps": (task: "grazer", priority: 30, pre: [Bit(key: "asleep", value: true)], subtasks: [Task("do_rest")]),
         "grazer_drinks": (task: "grazer", priority: 20, pre: [Bit(key: "thirsty", value: true)], subtasks: [Task("do_drink")]),
         "grazer_wanders": (task: "grazer", priority: 10, subtasks: [Task("do_wander")]),
 
         "hunter_flees": (task: "hunter", priority: 40, pre: [Bit(key: "afraid", value: true)], subtasks: [Task("do_flee")]),
+        "hunter_charges": (task: "hunter", priority: 36, pre: [Bit(key: "provoked", value: true)], subtasks: [Task("do_charge")]),
+        "hunter_warns": (task: "hunter", priority: 34, pre: [Bit(key: "crowded", value: true)], subtasks: [Task("do_warn")]),
+        "hunter_eats": (task: "hunter", priority: 32, pre: [Bit(key: "fed", value: true)], subtasks: [Task("do_eat")]),
         "hunter_sleeps": (task: "hunter", priority: 30, pre: [Bit(key: "asleep", value: true)], subtasks: [Task("do_rest")]),
         "hunter_hunts": (task: "hunter", priority: 20, pre: [Bit(key: "prey", value: true)], subtasks: [Task("do_chase")]),
         "hunter_drinks": (task: "hunter", priority: 15, pre: [Bit(key: "thirsty", value: true)], subtasks: [Task("do_drink")]),

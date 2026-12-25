@@ -1,6 +1,6 @@
 # Installing mods as they are downloaded
 
-Status: `mod-install` built 25 December 2026, `mod-check` open (lane `mods`, rows `mod-install`, `mod-order`, `mod-check`). The pipeline under it: [mods.md](mods.md).
+Status: `mod-install` built 25 December 2026, with the owner's answers of that day, `mod-check` open (lane `mods`, rows `mod-install`, `mod-order`, `mod-check`). The pipeline under it: [mods.md](mods.md).
 
 ## Goal
 
@@ -28,23 +28,34 @@ needs a script extender is said beside the mod, before the game starts.
 - **`zip`** (MIT) and **`sevenz-rust2`** (Apache-2.0, pure Rust): maintained, their licences fit `deny.toml`. Versions some weeks old, only the features that
   read. A 7z packed with bzip2 is refused: that code's licence is not in `deny.toml`.
 - **RAR:** the `unrar` crate brings UnRAR's own code, whose [licence](https://github.com/muja/unrar.rs/blob/master/unrar_sys/vendor/unrar/license.txt) forbids a use, which the
-  GPL does not allow. [`rars`](https://github.com/bitplane/rars) (Apache-2.0) began in May 2026 as an experiment with agents and asks for more testing itself. So a `.rar`
-  is refused with a sentence that says to unpack it. Question 2 of the page.
+  GPL does not allow. [`rars`](https://github.com/bitplane/rars) 0.13.1 (Apache-2.0; later ones pull the unmaintained `chrono`) began in May 2026 as an experiment with agents; its page says it could use more testing. The owner
+  wants it tried. Only its reader is linked (`default-features = false`). A file it cannot read, one with a password and one of several volumes are refused in a sentence.
 
 ## Owner
 
-Page: `docs/reviews/sheet-mod-install-2026-12-25.html`, no answer yet. The order of 25 December, 13:50 (`docs/briefs/lanes/mods.md` on `claude/orders`): "a player drops a downloaded mod folder or
-archive in, sees it in the list, switches it on, is told in plain words what does not work". Built now is what all options of the page need: parts are mods of the list.
+Page: `docs/reviews/sheet-mod-install-2026-12-25.html`. Answer of 25 December 2026 (`docs/briefs/lanes/OWNER-1800.md` 33 on `claude/orders`): "mod parts: C (one row per mod that opens and
+shows its parts); RAR: TRY THE YOUNG READER (its licence must fit deny.toml; a file it cannot read is named in plain words, never half unpacked); a mod for the old script
+extender: OFF until the player confirms, after the warning."
+
+Decided by the agents, owner to confirm:
+- Every mod with scripts for MWSE asks, also one that is mostly land (Tamriel Rebuilt): no count tells the two kinds apart. Scripts for OpenMW and files for MGE XE do not ask.
+- To confirm is a second press on the same switch, which then says "Switch on anyway", under the reason. No window. Anything else pressed takes it back.
+- The switch of a whole download brings back the parts that were on before it was switched off, else those a new download starts with.
 
 ## Design
 
 **Engine (`sf_mods`), for any game**
-- `archive.rs`: `unpack(file, into)` reads zip and 7z. An entry that would land outside the folder, a link, an encrypted archive or one that unpacks to more than
-  the limit is an error; nothing of it stays. `is_archive(name)`, and which kinds are known but not read.
+- `archive.rs`: `unpack(file, into)` reads zip, 7z and rar. An entry that would land outside the folder, a link, an encrypted archive or one that unpacks to more than
+  the limit is an error; nothing of it stays. `is_archive(name)`.
 - `add_mods` takes a folder or an archive; an archive becomes a folder of its own name, whole or not at all.
 - `ModManifest::choice`: a part of a download that is off until the player wants it.
 - `ModManifest::names`: what a player knows a needed mod by (a file's name). `ModRow::absent` names those that are not installed, apart from those that are only off.
-- `IssueKind::NotUsed { what, files }`: files of a mod that this game does nothing with. A warning, beside the mod in the list; never a refusal.
+- `IssueKind::NotUsed { what, files, asks }`: files of a mod that this game does nothing with. A warning, beside the mod in the list; never a refusal. `asks`: a new
+  one is off, with those of its folder that need it, until the player switches it on.
+- `ModRepository::download`: the folder of a download that gave more than one mod. `ModList::downloads` gives the list in blocks of those that stand together,
+  `set_download` and `shift_download` work on a block. A part moves only inside its block; a mod beside it goes past all of it.
+
+**Start page (`sf_ui_screens`):** `StartMod::parts` makes a row that opens; its id has a `/` in it and is no mod's. Closed, it tells what is wrong with its parts.
 
 **Morrowind (`mw_mods/src/folder.rs`)**
 - Way down: the folder, its `Data Files`, or the one folder in it, as deep as that goes.
@@ -72,6 +83,6 @@ documentation (`fomod-docs.readthedocs.io`) was blocked from the cloud; read its
 What it gives over the names of folders: which choices exclude each other, which one is needed ("Required" in Beautiful Cities), a name and a sentence for each.
 Proposal for the first slice: read names, sentences and "exactly one / at most one" onto the parts that `folder.rs` finds already, matched by `source`. A choice whose
 `destination` is not the data's root, or that depends on flags, is named as left out. No wizard. An installer that cannot be read leaves everything as it is today.
-Reuse: `quick-xml` is in `Cargo.lock` already through other crates; check its licence line and features first. How the player answers is question 1 of the page.
+Reuse: `quick-xml` is in `Cargo.lock` already through other crates; check its licence line and features first. The player answers with the switches of the row's parts.
 
 **Limits:** guided installers (`fomod`) are not run: their folders are offered as parts when they look like data. Two content files in one part that exclude each other are both offered; nothing says that only one may be on.
