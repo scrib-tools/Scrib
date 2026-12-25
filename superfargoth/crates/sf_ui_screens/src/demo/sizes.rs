@@ -258,7 +258,8 @@ pub const MENUS: &[SizeCase] = &[
     SizeCase { name: "shared parts", open: kit_page },
     SizeCase { name: "main menu classic", open: |w, long| main_menu(w, long, sf_ui::MainMenuLook::Classic) },
     SizeCase { name: "main menu modern", open: |w, long| main_menu(w, long, sf_ui::MainMenuLook::Modern) },
-    SizeCase { name: "pause", open: pause },
+    SizeCase { name: "pause", open: |w, _| pause(w, false) },
+    SizeCase { name: "pause question", open: |w, _| pause(w, true) },
     SizeCase { name: "options", open: options },
     SizeCase { name: "options page", open: |w, long| options_page(w, long, false) },
     SizeCase { name: "options question", open: |w, long| options_page(w, long, true) },
@@ -268,8 +269,9 @@ pub const MENUS: &[SizeCase] = &[
     SizeCase { name: "keybinds question", open: |w, long| keybinds_page(w, long, 2) },
     SizeCase { name: "keybinds changed", open: keybinds_changed },
     SizeCase { name: "keybinds reset all", open: |w, long| keybinds_page(w, long, 3) },
-    SizeCase { name: "save", open: |w, long| saveload(w, long, SaveLoadMode::Save) },
-    SizeCase { name: "load", open: |w, long| saveload(w, long, SaveLoadMode::Load) },
+    SizeCase { name: "save", open: |w, long| saveload(w, long, SaveLoadMode::Save, false) },
+    SizeCase { name: "load", open: |w, long| saveload(w, long, SaveLoadMode::Load, false) },
+    SizeCase { name: "load question", open: |w, long| saveload(w, long, SaveLoadMode::Load, true) },
     SizeCase { name: "setup folder", open: |w, long| setup_folder(w, long, false) },
     SizeCase { name: "setup refused", open: |w, long| setup_folder(w, long, true) },
     SizeCase { name: "setup ready", open: setup_ready },
@@ -778,11 +780,15 @@ fn main_menu(w: &mut World, long: bool, look: sf_ui::MainMenuLook) -> Entity {
     open(w, "main_menu", MainMenuScreen::new(model).with_look(look))
 }
 
-fn pause(w: &mut World, _: bool) -> Entity {
+fn pause(w: &mut World, asking: bool) -> Entity {
     let mut model = PauseMenuModel::default();
     let windows = [PauseChoice::LevelUp, PauseChoice::Character, PauseChoice::Magic, PauseChoice::Journal, PauseChoice::Rest];
     model.aside = windows.map(PauseEntry::new).to_vec();
-    open(w, "pause", PauseMenuScreen::new(model))
+    let mut screen = PauseMenuScreen::new(model);
+    if asking {
+        screen.choose(PauseChoice::Quit);
+    }
+    open(w, "pause", screen)
 }
 
 fn options(w: &mut World, long: bool) -> Entity {
@@ -992,7 +998,7 @@ fn keybinds_changed(w: &mut World, long: bool) -> Entity {
     open(w, "keybinds", KeybindsScreen::new(Some("play")))
 }
 
-fn saveload(w: &mut World, long: bool, mode: SaveLoadMode) -> Entity {
+fn saveload(w: &mut World, long: bool, mode: SaveLoadMode, asking: bool) -> Entity {
     let save = |i: usize, title: &str| {
         let mut save = SaveEntryView::new(format!("00000{i}-manual"), i as u64, name(long, i, title));
         save.reason_label = pick(long, "Quicksave", LONG_BUTTON);
@@ -1003,7 +1009,11 @@ fn saveload(w: &mut World, long: bool, mode: SaveLoadMode) -> Entity {
     let mut entries: Vec<_> = (0..12).map(|i| save(i, "Tower")).collect();
     entries[1].damaged = true;
     let model = SaveLoadModel { mode, entries, can_delete: true, pictures: true, new_name: name(long, 0, "Save 8") };
-    open(w, "saveload", SaveLoadScreen::new(model))
+    let mut screen = SaveLoadScreen::new(model);
+    if asking {
+        screen.offer("000002-manual", pick(long, "This save cannot be read. Load the one before it?", &description()));
+    }
+    open(w, "saveload", screen)
 }
 
 fn death(w: &mut World, long: bool) -> Entity {
@@ -1121,6 +1131,7 @@ fn creation_window(w: &mut World, long: bool, parts: Vec<ChargenWindowPart>, det
         parts,
         figure: None,
         start: None,
+        progress: String::new(),
         detail,
         notice: name(long, 0, "Say who you are."),
         back: Some(pick(long, "Back", LONG_BUTTON)),
@@ -1156,7 +1167,11 @@ fn creation_window_menu(w: &mut World, long: bool) -> Entity {
 fn creation_window_question(w: &mut World, long: bool) -> Entity {
     let labels = (0..3).map(|i| pick(long, "Wait for the ferry.", &description().repeat(1 + i % 2))).collect();
     let answers = ChargenWindowPart::Buttons { title: String::new(), labels, marked: None, under: false };
-    creation_window(w, long, vec![answers], pick(long, "It rains. What now?", &description()))
+    let root = creation_window(w, long, vec![answers], pick(long, "It rains. What now?", &description()));
+    if let Some(mut screen) = w.get_mut::<ChargenWindowsScreen>(root) {
+        screen.model.progress = pick(long, "3 of 10", LONG_BUTTON);
+    }
+    root
 }
 
 /// What the answers come to: a text alone.

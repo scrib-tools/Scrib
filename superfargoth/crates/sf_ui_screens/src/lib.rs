@@ -492,7 +492,7 @@ impl Plugin for SfScreensPlugin {
                         sheet_screen::sync_sheet_screen.in_set(Moved::Sheet),
                         (map_screen::sync_map_screen, map_screen::sync_map_pins).chain().in_set(Moved::Map),
                         (hud_edit::measure_hud_edit, hud_edit::sync_hud_edit).chain().in_set(Moved::HudEdit),
-                        chargen_screen::sync_chargen_screen.in_set(Moved::Chargen),
+                        (chargen_screen::sync_chargen_screen.in_set(Moved::Chargen), chargen_screen::keep_pick_whole.run_if(chargen_screen::entries_laid_out)).chain(),
                         (chargen_windows::sync_chargen_windows, chargen_figure::sync_turn).chain().in_set(Moved::ChargenWindows),
                         craft_screen::sync_craft_screen.in_set(Moved::Craft),
                         compose_screen::sync_compose_screen.in_set(Moved::Compose),

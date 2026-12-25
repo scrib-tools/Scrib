@@ -111,6 +111,10 @@ Two steps of the flow, `Host("head")` and `Host("hair")`: no new step kind, no t
 the field asks), its lists, answers, form fields and review are `kit::row`s in columns no wider than a reading line, texts stand free, Back and Done at the bottom left. A
 window has no size of its own any more: `size` is gone from `chargen.ron`, and a file that still has it is refused as every unknown field is.
 
+A question of a questionnaire says which of how many it is, small under the title (`ChargenWindowsModel::progress`; the count is the data's). Back in it opens the one
+before, its answers in the order they had and the focus on the one that was given, which no longer counts (`Asking::back`); in the first one Back leaves the questions,
+to the class step or the menu. The result is not a question: Back there leaves too.
+
 ## The figure (built 2026-12-22, headless only; nobody has seen it)
 
 A column of the screen shows the body of the picks, in New Game and over a running game (`mw_rpg_bevy/src/chargen_figure.rs`).
@@ -120,6 +124,8 @@ A column of the screen shows the body of the picks, in New Game and over a runni
   camera and lights. The screen pauses the game clock, so the body animates as an `AnimPreview`, on real time.
 - **It is nobody in the game:** a ready recipe (`Character::Recipe`), not a record character, so nothing gives it stats, a voice or
   talk; on no render layer; no physics. It goes with the screen's `ChargenHost`, by an observer; no screen, no cost.
+- **When:** the first body at once; another once the picks have stood for `ui.chargen.body_rest_s` (0.15 s, a guess, over the 0.08 s between two steps of a held key).
+  Until then the one before stays, so a held key passes a list of peoples, faces or hair without a body for each.
 - **Framing** is data: `inv.framing` rows with the slot `chargen_<step id>`, else `chargen` (whole body). Shipped: `head` and `hair`
   frame the head. Their numbers are guesses until seen.
 - **Clothes:** the `player` record's own in New Game (what a new game wears), the worn ones over a running game; empty hands.
@@ -130,4 +136,4 @@ A column of the screen shows the body of the picks, in New Game and over a runni
 
 ## Tunables
 
-`ui.chargen.stay_s` (above). Else none: slice 2, screen width and preview layout are layout constants; the flow and defaults are records.
+`ui.chargen.stay_s`, `ui.chargen.body_rest_s` (above). Else none: slice 2, screen width and preview layout are layout constants; the flow and defaults are records.
