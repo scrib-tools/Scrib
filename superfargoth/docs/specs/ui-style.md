@@ -35,6 +35,7 @@ on a smaller one it keeps its size. Write px, not `vh`, for anything that holds 
 | Small | `--text-small` 17 px | `kit::small_text` | a group's heading, a note, a count, a hint |
 
 The one large number of a thing (an item's damage) has its own, `--text-number` 72 px: one on a screen, never words.
+The game's name in the main menu has `--text-name` 88 px, and nothing else has: the menu is whole with it when no picture is sharp enough to stand behind it.
 
 One font, the theme's. Running text is at most 640 px wide (`kit::reading_width`). Words wrap; a name is never cut unless the whole name
 stands nearby.

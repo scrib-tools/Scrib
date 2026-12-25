@@ -39,11 +39,12 @@
     color: var(--mw-dead);
 }
 
-/* The game's name in line with the entries, a group's gap above them. */
+/* The game's name, large, in line with the entries: with it the menu is whole on the drawn ground, without a picture. */
 .modern .sf-main-menu-title {
-    margin: 0px 0px 24px 16px;
+    margin: 0px 0px 40px 16px;
+    max-width: 84vw;
     color: var(--mw-header);
-    font-size: var(--text-title);
+    font-size: var(--text-name);
 }
 
 .modern .sf-main-menu-marker {
