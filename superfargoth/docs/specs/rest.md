@@ -58,17 +58,21 @@ No dedicated key (CONTRIBUTING "avoid keys; use the panel"). Rest and wait are r
 (refusals, dead foe, radius and hours tunables, Wait only, bed request, clock, stats exact against `mw_stats`, every key
 in the text), `mw_saves_bevy` `a_rest_that_passed_asks_for_an_autosave`.
 
-## Visitors (2026-12-25; decided by the agents, owner to confirm)
+## Visitors (2026-12-25; way B, chosen by the owner)
 
 Somebody may come by and break off a sleep. Off in the game: `rest.visitors.enabled`.
 - **Record `sf.rpg.visitor`** (`sf_rpg/src/visitors.rs`): `who` (a list of `sf.rpg.loot`, whose items are people or creatures; none: the
-  place's own, which the game answers), `chance` (of a hundred hours), `awake` (also while waiting), `when`, `away` (metres), `hostile`.
+  place's own, which the game answers), `chance` (of a hundred hours), `areas` (the same for
+  single areas, by the id the fact `world.region` gives; 0: a safe one), `awake` (also while waiting), `when`, `away` (metres), `hostile`.
   One more visitor is a file.
 - **Draw**: a pure function of records, facts, plan and seed (the clock's time when the rest begins, so a load gives the same night).
   Each record rolls once an hour from its own stream; the first who comes sets `RestPlan::interrupt_at`.
 - **Place** (`sf_player_bevy/src/stand.rs`): felt out stride by stride over the floor, ahead first, behind last. No place: nobody comes.
+- **Warning**: the rest screen's note says that a place is not safe where `VisitorTables::risk` of somebody hostile over a night of
+  `rest.visitors.warn_hours` from now reaches `rest.visitors.warn_from`. The same odds as the draw; whether there is room to stand is not asked.
 - **Game** (`mw_rpg_bevy/src/visitors.rs`): facts, a region's own list by the player's level, the placement (kept by saves), the fight.
-- Tunables: `rest.visitors.often` (1), `rest.visitors.radius_m` (0.6 m), `rest.visitors.step_m` (0.8 m), all guesses.
+- Tunables: `rest.visitors.often` (1), `rest.visitors.radius_m` (0.6 m), `rest.visitors.step_m` (0.8 m), `rest.visitors.warn_from` (0.1),
+  `rest.visitors.warn_hours` (8), all guesses.
 - Not built: a place under water is not refused; a visitor who is spared stays for good.
 
 ### Industry comparison (researched 2026-12-25, after the first slice)
@@ -94,7 +98,9 @@ No crate for it; the draw is `sf_rpg::loot`'s streams and conditions, the place 
 
 ### Owner
 
-Page with three ways and three questions: `docs/reviews/sheet-night-visitors-2026-12-25.html`. **Not answered yet.** Until then: no new behaviour.
+Page: `docs/reviews/sheet-night-visitors-2026-12-25.html`. **Answer, 2026-12-25, 18:00:** "B (woken in time); how often: DEPENDS ON THE AREA (data per
+region, not one night in four everywhere); warning line on the rest screen: yes; peaceful visitors: yes, later."
+The numbers per region in `visitors.ron` are ours (1 to 12 of a hundred hours; no source has them), owner to confirm.
 
 ## Not built
 

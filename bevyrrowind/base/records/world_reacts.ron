@@ -31,6 +31,9 @@
   define(kind: "sf.effects.state", id: "burnt", value: (tag: "state.burnt", fx: Some("smoulder"), fx_m: 1.0, fx_up: 1.0)),
   define(kind: "sf.effects.state", id: "steaming", value: (tag: "state.steaming", lasts_s: 2.0, fx: Some("steam"), fx_m: 1.0, fx_up: 1.0)),
   define(kind: "sf.effects.state", id: "wet", value: (tag: "state.wet", lasts_s: 30.0, fx: Some("wet_drips"), fx_m: 1.0, fx_up: 0.9)),
+  // Wet from rain: the same to every rule that asks for `state.wet`, but nothing is shown. In a shower everything outdoors has it, and
+  // drips on hundreds of things would take the places fires need (`fx.max_instances`).
+  define(kind: "sf.effects.state", id: "wet_rain", value: (tag: "state.wet.rain", lasts_s: 30.0)),
   // A level gives a pool this tag: it is wet for good and wets whoever stands in it.
   define(kind: "sf.effects.state", id: "puddle", value: (tag: "state.wet.standing",
     gives_off: Some((tags: ["element.water"], reach_m: 0.0, every_s: 0.5)))),
@@ -65,7 +68,8 @@
 
   // --- Water and rain. ---
   define(kind: "sf.effects.reaction", id: "water_puts_out", value: (on: ["element.water", "weather.rain", "place.water"], has: ["state.burning"], takes: ["state.burning"], gives: Some("steaming"))),
-  define(kind: "sf.effects.reaction", id: "water_wets", value: (on: ["element.water", "weather.rain", "place.water"], lacks: ["state.frozen"], gives: Some("wet"))),
+  define(kind: "sf.effects.reaction", id: "water_wets", value: (on: ["element.water", "place.water"], lacks: ["state.frozen"], gives: Some("wet"))),
+  define(kind: "sf.effects.reaction", id: "rain_wets", value: (on: ["weather.rain"], lacks: ["state.frozen", "state.wet"], gives: Some("wet_rain"))),
 
   // --- Frost. ---
   define(kind: "sf.effects.reaction", id: "frost_puts_out", value: (on: ["element.frost"], has: ["state.burning"], takes: ["state.burning"], gives: Some("steaming"))),

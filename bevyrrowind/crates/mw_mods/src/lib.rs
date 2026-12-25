@@ -671,6 +671,7 @@ impl ContentAdapter for MwAdapter {
             weather.content.records.push(mw_weather::CLOUD_RECORDS.into());
             weather.content.records.push(mw_weather::MOVING_RECORDS.into());
             weather.content.records.push(mw_weather::LEVEL_CLIMATES.into());
+            weather.content.records.push(mw_weather::SURFACE_LOOKS.into());
             weather.content.records.push(mw_weather::WORLD_CLIMATES.into());
         }
         let mut mods: Vec<ModManifest> = std::iter::once(builtin).chain(plugins).chain([data, weather]).collect();

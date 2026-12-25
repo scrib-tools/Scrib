@@ -1,10 +1,32 @@
 // Who may come by while the player sleeps or waits (`sf.rpg.visitor`; superfargoth/docs/specs/rest.md "Visitors"). One more is
 // one more row, here or in a mod. `who`: a list of `sf.rpg.loot`, whose items are people or creatures; none: the region's own list
-// of the game's data. `chance`: of a hundred hours. `when`: `world.hour`, `world.inside`, `world.region`, `world.place`,
+// of the game's data. `chance`: of a hundred hours; `areas`: the same for
+// single regions by id, 0 is a safe one (a mod: `patch(.., set: { "areas.My Region": 6.0 })`). `when`: `world.hour`, `world.inside`, `world.region`, `world.place`,
 // `player.level`. `away`: metres. Off in the game: `rest.visitors.enabled`.
 [
-  // 4 of a hundred hours is 28 of a hundred nights of eight hours: a guess.
-  define(kind: "sf.rpg.visitor", id: "mw.wild", value: (chance: 4.0, when: ["world.inside = 0"], away: (8.0, 14.0), hostile: true)),
+  // The wild, by region (owner 2026-12-25: "depends on the area"). A region without a line, also a mod's, has `chance`: 4 of a
+  // hundred hours is 28 of a hundred nights of eight hours, close to Morrowind's 25 everywhere. The numbers are guesses.
+  define(kind: "sf.rpg.visitor", id: "mw.wild", value: (chance: 4.0, when: ["world.inside = 0"], away: (8.0, 14.0), hostile: true, areas: {
+    // Farmed and patrolled, 8 of a hundred nights: below the rest screen's warning.
+    "Ascadian Isles Region": 1.0,
+    // 15 to 28 of a hundred nights.
+    "Bitter Coast Region": 2.0,
+    "West Gash Region": 3.0,
+    "Grazelands Region": 3.0,
+    "Azura's Coast Region": 4.0,
+    "Hirstaang Forest Region": 4.0,
+    "Brodir Grove Region": 4.0,
+    "Thirsk Region": 4.0,
+    // 34 to 44.
+    "Sheogorad": 5.0,
+    "Felsaad Coast Region": 5.0,
+    "Ashlands Region": 6.0,
+    "Isinfier Plains Region": 6.0,
+    "Molag Mar Region": 7.0,
+    "Moesring Mountains Region": 7.0,
+    // 64: inside the Ghostfence.
+    "Red Mountain Region": 12.0,
+  })),
 
   // The test level `night-camp`: they come in every second hour of the dark, and nobody by day.
   define(kind: "sf.rpg.visitor", id: "lab.night_camp", value: (

@@ -24,6 +24,9 @@ pub struct ClimateDrawing {
     pub legend: BTreeMap<char, String>,
     /// Rows from north to south, letters from west to east; short rows end in sea.
     pub squares: Vec<String>,
+    /// How wide the band is in which one climate goes over into the next, meters. A small level draws a narrow one.
+    #[serde(default = "default_border_m")]
+    pub border_m: f32,
     /// How high the squares lie (none: nobody has said, and the weather does not heed the land).
     #[serde(default)]
     pub relief: Option<Relief>,
@@ -39,6 +42,10 @@ pub struct Relief {
     pub rows: Vec<String>,
 }
 
+fn default_border_m() -> f32 {
+    BORDER_BAND_M
+}
+
 impl ClimateDrawing {
     /// A drawing file's text (RON).
     pub fn parse(text: &str) -> Result<Self, String> {
@@ -49,6 +56,9 @@ impl ClimateDrawing {
     pub fn raster(&self, book: &WeatherBook) -> Result<ClimateRaster, String> {
         if !(self.cell_m.is_finite() && self.cell_m > 0.0) {
             return Err(format!("squares of {} m", self.cell_m));
+        }
+        if !(self.border_m.is_finite() && self.border_m >= 0.0) {
+            return Err(format!("a border of {} m", self.border_m));
         }
         let mut climates = BTreeMap::new();
         for (letter, id) in &self.legend {
@@ -66,7 +76,7 @@ impl ClimateDrawing {
             }
         }
         let size = |n: usize| u32::try_from(n).map_err(|_| "too many squares".to_owned());
-        let raster = ClimateRaster::new(DVec2::from(self.corner), self.cell_m, size(width)?, size(self.squares.len())?, &cells, BORDER_BAND_M);
+        let raster = ClimateRaster::new(DVec2::from(self.corner), self.cell_m, size(width)?, size(self.squares.len())?, &cells, self.border_m);
         let mut raster = raster.ok_or_else(|| "no land".to_owned())?;
         if let Some(relief) = &self.relief {
             raster.set_heights(|p| self.height(relief, p));

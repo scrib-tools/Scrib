@@ -14,7 +14,7 @@ use sf_view_bevy::stage_layers;
 
 use crate::{Human, HumanBody, HumanLibrary, HumanPlugin, HumanStats, MADE_UP};
 
-fn app(enabled: bool) -> App {
+pub(crate) fn app(enabled: bool) -> App {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, AssetPlugin::default(), TransformPlugin, TunablesPlugin))
         .init_asset::<Mesh>()
@@ -35,7 +35,7 @@ fn weights(of: &[(&str, f32)]) -> HumanShape {
     HumanShape(of.iter().map(|(n, w)| ((*n).to_owned(), *w)).collect())
 }
 
-fn body(app: &App, who: Entity) -> &HumanBody {
+pub(crate) fn body(app: &App, who: Entity) -> &HumanBody {
     app.world().get::<HumanBody>(who).expect("a body")
 }
 
@@ -52,14 +52,14 @@ fn shown(app: &mut App, who: Entity, shape: &HumanShape) {
 }
 
 /// Enough frames for anything still under way.
-fn wait(app: &mut App) {
+pub(crate) fn wait(app: &mut App) {
     for _ in 0..30 {
         app.update();
         std::thread::sleep(Duration::from_millis(2));
     }
 }
 
-fn person(app: &mut App, human: Human) -> Entity {
+pub(crate) fn person(app: &mut App, human: Human) -> Entity {
     let shape = human.shape.clone();
     let who = app.world_mut().spawn(human).id();
     shown(app, who, &shape);
