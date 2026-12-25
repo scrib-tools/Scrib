@@ -1,7 +1,7 @@
 # people-host: state (row of `NEXT.md`, taken by lane tools)
 
 Branch `claude/after-people-host`, from `main` 01880ee3e. After version 1: no pull request, CI never ran.
-**Holds `claude/after-hosts` d72684023** (25th, 10:00 Bangkok), the base of `claude/after`, with it `main` 238dcb31e and `claude/ui` fd8925491. It merged without a conflict.
+**In `claude/after`** (25th, 12:30 Bangkok). Go on from `claude/after`, not from this branch's older commits.
 What `main` had added to the moved code was ported by hand before: activities, `Do` windows, errands, walking and facing the leader stand still with `ai.run off` (`AiThinkSystems`); a seat in use goes on.
 
 ## What works
@@ -18,10 +18,8 @@ Tests of the engine crate have made-up people only: seat, box, workshop, two pla
 One more needs: nothing new is content here.
 
 ## Tried
-On the merge with `after-hosts`: 23 tests of the engine crate green, the censuses, catalog and wiki refs too. Clippy clean with tests on `sf_people_bevy`, `sf_sample`, `mw_walkers_bevy`, `mw_player_bevy`, `mw_exterior_bevy`, `mw_devtools_bevy`.
-Walkers, tests named activity, slot, errand, directive, follow, door, lead: 181 passed; 0 failed.
-`sf_sample` 122 of 124: `playtest::the_job_is_done_with_a_death_by_rule` and `the_job_is_played_from_the_main_menu...` differ by one tick (195 / 196) where the main menu
-closes; `hosts.md` names the same fault, and the second passes alone. Not run on it: the tests of `mw_exterior_bevy`, `mw_player_bevy`, `mw_devtools_bevy`, `cargo deny`, hakari, CI. Nobody has seen any slice in the game.
+On the merge with `claude/after` (cloth, lamps, fight host in it): clippy of the whole workspace with tests clean, censuses, catalog and wiki refs green. `sf_people_bevy` 23, `sf_sample` `it` 147,
+walkers' tests named activity, slot, errand, directive, follow, door, lead 182: none fails. Not run: the tests of `mw_exterior_bevy`, `mw_player_bevy`, `mw_devtools_bevy`, `cargo deny`, hakari, CI. Nobody has seen any slice in the game.
 **Open, found by a test in slice 4b, not explained:** in the made-up workshop a held body lets go, gets free and starts afresh; the box lies
 under its feet (0.06 m) and its second pick-up stood still for 60 s. Not known whether the game has it too.
 
@@ -37,7 +35,7 @@ under its feet (0.06 m) and its second pick-up stood still for 60 s. Not known w
       `directive_drive_tests.rs`. Traps: the sample makes its `GameClock` only in `view.rs`, so a run without a window has none; a person is a fixed body and a `Usable` with a fixed frame today (`people.rs`,
       `usable.rs` `Usable::place`): the prompt and the talk must follow the walker, and somebody spoken to stands; `turn_back` and a load put people back; the benchmark `town` has 72 people.
    Gap to close there: `impl Routines for ()` does nothing under a `StayNear`, so a person without a wander stands where the order finds it and does not walk back to its post.
-From 16:00 on the 25th no new slice (`AFTER-V1.md` 3): merge this branch into `claude/after` in its turn; it is `claude/after-hosts` plus our own commits.
+Not begun on the 25th: the feature rows of `NEXT.md` came first by the owner's order.
 
 ## Lines to add
 - CHANGELOG: "Engine crate `sf_people_bevy`: who has a person's body, hands that pick up, hold, use, put down and give things, errands, chairs
