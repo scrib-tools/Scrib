@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use bevy_ecs::prelude::*;
 use bevy_log::warn;
 use sf_human::fit::{BoundGarment, Garment, Wardrobe, bind};
-use sf_human::{HumanLook, HumanModel, ModelError, Parts, sample};
+use sf_human::{HumanLook, HumanModel, JointMap, ModelError, Parts, sample};
 
 /// The model that is always there ([`sample::made_up`]).
 pub const MADE_UP: &str = "made-up";
@@ -24,6 +24,7 @@ type Tied = Arc<OnceLock<Result<Arc<BoundGarment>, String>>>;
 pub struct HumanLibrary {
     look: Arc<HumanLook>,
     wardrobe: Arc<Wardrobe>,
+    joints: Arc<JointMap>,
     parts: Arc<Parts>,
     /// Garments a game hands over, before the wardrobe's.
     garments: HashMap<String, Arc<Garment>>,
@@ -54,11 +55,15 @@ impl HumanLibrary {
             warn!("the wardrobe of humans: {e}");
             Wardrobe::default()
         });
+        let joints = JointMap::framework().unwrap_or_else(|e| {
+            warn!("the joints of humans: {e}");
+            JointMap::default()
+        });
         let parts = Parts::framework().unwrap_or_else(|e| {
             warn!("the parts of humans: {e}");
             Parts::default()
         });
-        Self { look: Arc::new(look), wardrobe: Arc::new(wardrobe), parts: Arc::new(parts), garments: HashMap::new(), tied: Arc::default(), given: HashMap::from([(MADE_UP.to_owned(), Arc::new(sample::made_up()))]), folder: None, read: Arc::default(), version: 0 }
+        Self { look: Arc::new(look), wardrobe: Arc::new(wardrobe), parts: Arc::new(parts), joints: Arc::new(joints), garments: HashMap::new(), tied: Arc::default(), given: HashMap::from([(MADE_UP.to_owned(), Arc::new(sample::made_up()))]), folder: None, read: Arc::default(), version: 0 }
     }
 
     #[must_use]
@@ -68,6 +73,18 @@ impl HumanLibrary {
 
     pub fn set_look(&mut self, look: HumanLook) {
         self.look = Arc::new(look);
+        self.version += 1;
+    }
+
+    /// Which joint of a model is which bone, for people a game's clips move.
+    #[must_use]
+    pub fn joints(&self) -> &Arc<JointMap> {
+        &self.joints
+    }
+
+    /// In place of the framework's own, as the host read it through its VFS.
+    pub fn set_joints(&mut self, joints: JointMap) {
+        self.joints = Arc::new(joints);
         self.version += 1;
     }
 
