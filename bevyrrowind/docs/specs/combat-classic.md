@@ -5,8 +5,9 @@ feel (blades, reach, flinch, sound, poise); these rules decide what a contact is
 creatures. Status 2026-12-25: the engine's seam (`sf_combat/src/rules.rs`: `Contact::drawn`, `bearing_deg`, `DefenderState`, `Paid`, `own_difficulty`)
 and the formulas (`mw_combat/src/classic.rs`, `RuleSet` in `modern.rs`) are built, and the
 game fills them: `mw_player_bevy/src/defense.rs` writes `CombatStats::person`, the shield, the weapon in hand (a creature's too), its condition and the
-game settings each tick, shots leave by the rule set in force, `mw.combat.classic.hit_roll.enabled` is read. Not yet: the options "Combat rules" and
-the slider, so `RuleSet` still defaults to Modern and the game fights by it; the share of 5 in the modern set.
+game settings each tick, shots leave by the rule set in force, `mw.combat.classic.hit_roll.enabled` is read. The options "Combat rules"
+(`mw.combat.rules`, Morrowind by default) and "Damage difficulty" (`mw.combat.classic.difficulty`) set it live; the share of 5 is in the modern set too.
+Real blows through the whole step: `mw_player_bevy/src/tests_combat_person.rs`. Nobody has looked at a fight by it yet.
 
 ## Owner
 - 2026-12-25, 11:55: "a blow that visibly touch should never miss, no." and "all the hit points should be computed based on attributes
@@ -64,15 +65,17 @@ GMSTs from the records, in brackets Morrowind.esm's values. "Fatigue" is the she
 **Health** comes from the records: the stored value, or `floor((Strength + Endurance) / 2) + k (level - 1)` when a person is auto-calculated (`npc.cpp` 114-172).
 
 ## The modern set
-Keeps weapon maximum x `mv`, armour curve, stamina and poise. The share of 5 replaces its invented skill term (0.75 + 0.005 x skill) and the
-share that only creatures' blows had (`mw.combat.creature_damage.hit_roll`): one function, everybody, both ways.
+Keeps weapon maximum x `mv`, armour curve, stamina and poise. The share of 5, its least of 1 included, stands for its former invented skill term
+and the share that only creatures' blows had: one function (`ModernRules::chance`), everybody, both ways. Blows at things count Strength, no skill.
+The push takes the attack term over a rested average attacker's, 81.25, in both sets.
 
 ## What the engine gains (no game's name)
 `Contact` says how far the swing was drawn; `DefenderState` says down, swinging, moving; `CombatRules::cost` learns what is paid for (a move, a swing, a jump, a sprint);
 the rules may say that difficulty is theirs. `StandardRules` stays bit for bit.
 
 ## The setting
-Options, "Combat rules": Morrowind (default), Modern; changes at once, in a fight too. "Difficulty" -100..100 counts with Morrowind's.
+Options, "Combat rules": Morrowind (default), Modern; changes at once, in a fight too. "Damage difficulty" -100..100
+counts with Morrowind's and shows only then. The steps Story, Normal, Hard are the row "Enemy attacks".
 
 ## Not Morrowind
 No roll to hit; light swings draw by luck; dodge, raised guard, poise and stagger are the engine's; one at 0 fatigue gets up again instead of lying until it is back.
