@@ -65,7 +65,7 @@ fn game() -> Rpg {
 }
 
 fn last(view: &DialogueView) -> String {
-    view.entries().filter_map(|e| if let EntryKind::Line(l) = &e.kind { Some(l.text()) } else { None }).last().unwrap_or_default()
+    view.entries().filter_map(|e| if let EntryKind::Line(l) = &e.kind { Some(l.text()) } else { None }).next_back().unwrap_or_default()
 }
 
 #[test]
