@@ -90,7 +90,7 @@ fn the_driver_goes_on_with_its_own_intent_afterwards() {
     let (mut app, body) = app(true);
     let own = LocomotionIntent { desired_velocity: Vec3::Z, ..LocomotionIntent::IDLE };
     app.world_mut().get_mut::<MoveIntent>(body).expect("an intent").0 = own;
-    app.world_mut().write_message(Shove { entity: body, push: Vec3::X * 80.0 });
+    app.world_mut().write_message(Shove { entity: body, push: Vec3::X * 80.0, at: None });
     ticks(&mut app, 2);
     assert!(app.world().get::<Stumbling>(body).is_some());
     assert_eq!(app.world().get::<MoveIntent>(body).expect("an intent").0, own);
