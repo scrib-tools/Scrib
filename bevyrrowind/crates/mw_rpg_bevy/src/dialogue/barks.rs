@@ -34,76 +34,25 @@ use mw_walkers_bevy::greeting::{GreetSystems, Greeting, HelloAsk};
 use sf_character_bevy::{Character, CharacterPlacement};
 use sf_records::RecordId;
 use sf_rpg::barks::{
-    self as b, BarkBudget, BarkCue, BarkCut, BarkHost, BarkLine, BarkParams, BarkPresenter, BarkQueue, BarkTick, BarkUrgency,
+    BarkBudget, BarkCue, BarkCut, BarkHost, BarkLine, BarkPresenter, BarkQueue, BarkTick, BarkUrgency,
 };
 use sf_rpg::exchange::ExchangeRunner;
-use sf_rpg::rules::{
-    DialogueMemory, DialogueTick, FactValue, event,
-    secs_to_ticks,
-};
+use sf_rpg::rules::{DialogueMemory, DialogueTick, FactValue, event};
 use sf_rpg::{ActorKey, ConversationCtx, PlayerId};
 use sf_ui_bevy::Subtitles;
-use sf_ui_screens::talk_host::{MemorySettings, bind_memory};
+pub use sf_ui_screens::talk_host::BarkSettings;
+use sf_ui_screens::talk_host::{MemorySettings, bind_barks, bind_memory};
 
+use super::exchanges::{EAR_HEIGHT_M, Ears, ExchangeSettings, HearingWorld};
 use super::{DEFAULT_TICK_HZ, DialogueSheets, Rpg, View, key};
 
 /// The greeting's concept (rpg-adapter.md "Voice barks": Hello -> `bark.greet`).
 pub const GREET: &str = "bark.greet";
 
-/// The `barks.*` tunables, bound live (seconds; ticks at the fixed rate each tick).
-#[derive(Resource, Clone, Copy, Debug, PartialEq)]
-pub struct BarkSettings {
-    pub range_m: f32,
-    pub max_concurrent: u32,
-    pub speaker_gap_s: f32,
-    pub concept_gap_s: f32,
-    pub dedupe_radius_m: f32,
-    pub preempt: bool,
-    pub cue_ttl_s: f32,
-    pub tick_budget_ms: f32,
-    pub max_queries_per_tick: u32,
-}
-
-impl Default for BarkSettings {
-    fn default() -> Self {
-        Self {
-            range_m: b::RANGE_M.default_value(),
-            max_concurrent: b::MAX_CONCURRENT.default_value(),
-            speaker_gap_s: b::SPEAKER_GAP_S.default_value(),
-            concept_gap_s: b::CONCEPT_GAP_S.default_value(),
-            dedupe_radius_m: b::DEDUPE_RADIUS_M.default_value(),
-            preempt: b::PREEMPT.default_value(),
-            cue_ttl_s: b::CUE_TTL_S.default_value(),
-            tick_budget_ms: b::TICK_BUDGET_MS.default_value(),
-            max_queries_per_tick: b::MAX_QUERIES_PER_TICK.default_value(),
-        }
-    }
-}
-
-/// Seconds to ticks rounded up; 0 stays 0 (a gate that is off).
-fn ticks(secs: f32, hz: f32) -> u64 {
-    if secs > 0.0 { u64::from(secs_to_ticks(secs, hz)) } else { 0 }
-}
-
-impl BarkSettings {
-    pub fn params(&self, tick_hz: f32) -> BarkParams {
-        BarkParams {
-            range_m: self.range_m,
-            max_concurrent: self.max_concurrent,
-            speaker_gap_ticks: ticks(self.speaker_gap_s, tick_hz),
-            concept_gap_ticks: ticks(self.concept_gap_s, tick_hz),
-            dedupe_radius_m: self.dedupe_radius_m,
-            preempt: self.preempt,
-            cue_ttl_ticks: ticks(self.cue_ttl_s, tick_hz),
-            tick_budget_ms: self.tick_budget_ms,
-            max_queries_per_tick: self.max_queries_per_tick,
-        }
-    }
-}
-
 /// Registers the host (called by `dialogue::add`; needs the [`Rpg`] resource).
 pub fn add(app: &mut App) {
-    bind_settings(app);
+    bind_barks(app);
+    bind_memory(app);
     let hz = app.world().get_resource::<Time<Fixed>>().map_or(DEFAULT_TICK_HZ, fixed_hz);
     let settings = *app.world().resource::<BarkSettings>();
     let memory = *app.world().resource::<MemorySettings>();
@@ -118,21 +67,6 @@ pub fn add(app: &mut App) {
 
 pub(super) fn fixed_hz(t: &Time<Fixed>) -> f32 {
     1.0 / t.timestep().as_secs_f32().max(1.0e-4)
-}
-
-fn bind_settings(app: &mut App) {
-    use sf_tunables_bevy::TunablesAppExt;
-    app.init_resource::<BarkSettings>();
-    let _ = app.add_tunable(&b::RANGE_M).bind_resource(|s: &mut BarkSettings, v| s.range_m = v);
-    let _ = app.add_tunable(&b::MAX_CONCURRENT).bind_resource(|s: &mut BarkSettings, v| s.max_concurrent = v);
-    let _ = app.add_tunable(&b::SPEAKER_GAP_S).bind_resource(|s: &mut BarkSettings, v| s.speaker_gap_s = v);
-    let _ = app.add_tunable(&b::CONCEPT_GAP_S).bind_resource(|s: &mut BarkSettings, v| s.concept_gap_s = v);
-    let _ = app.add_tunable(&b::DEDUPE_RADIUS_M).bind_resource(|s: &mut BarkSettings, v| s.dedupe_radius_m = v);
-    let _ = app.add_tunable(&b::PREEMPT).bind_resource(|s: &mut BarkSettings, v| s.preempt = v);
-    let _ = app.add_tunable(&b::CUE_TTL_S).bind_resource(|s: &mut BarkSettings, v| s.cue_ttl_s = v);
-    let _ = app.add_tunable(&b::TICK_BUDGET_MS).bind_resource(|s: &mut BarkSettings, v| s.tick_budget_ms = v);
-    let _ = app.add_tunable(&b::MAX_QUERIES_PER_TICK).bind_resource(|s: &mut BarkSettings, v| s.max_queries_per_tick = v);
-    bind_memory(app);
 }
 
 /// The world a tick of barks sees: loaded record actors by key, and the player.
@@ -156,6 +90,30 @@ impl BarkHost for Host {
         let p = self.player?;
         let d = [p[0] - pos[0], p[1] - pos[1], p[2] - pos[2]];
         Some((PlayerId::HOST, (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt()))
+    }
+}
+
+/// [`Host`] with the walls between a speaker and the player.
+struct Heard<'a> {
+    host: Host,
+    ears: Ears<'a>,
+}
+
+impl BarkHost for Heard<'_> {
+    fn speaker_base(&self, speaker: ActorKey) -> Option<RecordId> {
+        self.host.speaker_base(speaker)
+    }
+
+    fn position(&self, speaker: ActorKey) -> Option<[f32; 3]> {
+        self.host.position(speaker)
+    }
+
+    fn nearest_player(&self, pos: [f32; 3]) -> Option<(PlayerId, f32)> {
+        self.host.nearest_player(pos)
+    }
+
+    fn muffled(&self, pos: [f32; 3]) -> bool {
+        self.host.player.is_some_and(|player| !self.ears.clear(pos, player))
     }
 }
 
@@ -260,6 +218,7 @@ pub(super) fn run_barks(
     mut rpg: ResMut<Rpg>,
     mut state: BarkState,
     world: BarkWorld,
+    (hearing, ears): (HearingWorld, Option<Res<ExchangeSettings>>),
     mut cues: MessageReader<BarkCue>,
     mut greetings: Query<(Entity, &mut Greeting, Option<&CharacterPlacement>)>,
     sheets: DialogueSheets,
@@ -297,7 +256,8 @@ pub(super) fn run_barks(
     if state.queue.is_idle() {
         return;
     }
-    let host = world.host();
+    let ear_height_m = ears.map_or(EAR_HEIGHT_M.default_value(), |s| s.ear_height_m);
+    let host = Heard { host: world.host(), ears: hearing.ears(ear_height_m) };
     let budget = BarkBudget::from_params(&params, Instant::now());
     let BarkState { queue, mem, presenter, exchanges, .. } = &mut state;
     let tick = rpg.run_bark_queue(queue, now, &host, mem, budget, &sheets);

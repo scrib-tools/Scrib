@@ -4,7 +4,8 @@
 //! - **Opening.** [`OpenTalk::show`] and a push of [`DIALOGUE_SCREEN`]. One conversation at a time: ask for no [`OpenTalk`] first.
 //! - **While it is open.** [`TalkWindow::answer`]: what this window asked, and the window closes with its view.
 //! - **Its end.** [`TalkEnd::settle`], once, whoever closed the window and whenever; it writes [`TalkClosed`] where that message is known.
-//! - **Settings.** [`OptionSettings`] ([`bind_options`]) and [`MemorySettings`] ([`bind_memory`]): the engine's `dialogue.*` tunables, live.
+//! - **Settings.** [`OptionSettings`] ([`bind_options`]) [`MemorySettings`] ([`bind_memory`]) and [`BarkSettings`] ([`bind_barks`]): the engine's
+//!   `dialogue.*` and `barks.*` tunables, live.
 //!
 //! Run the systems with these two while there is an [`OpenTalk`] (`resource_exists`), the end after the answers.
 
@@ -12,8 +13,9 @@ use bevy_app::App;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use sf_rpg::DialogueSession;
+use sf_rpg::barks::{self as b, BarkParams};
 use sf_rpg::options::{self, OptionEnv};
-use sf_rpg::rules::{MAX_ENTRIES, MemoryParams, PER_SPEAKER, RECENCY_WINDOW_S};
+use sf_rpg::rules::{MAX_ENTRIES, MemoryParams, PER_SPEAKER, RECENCY_WINDOW_S, secs_to_ticks};
 use sf_rpg::talk::{TalkCause, TalkClosed};
 use sf_rpg_ui::{DialogueRequest, DialogueView, LIKELY_FROM, OddsEdges, UNLIKELY_BELOW};
 use sf_tunables_bevy::TunablesAppExt;
@@ -172,6 +174,76 @@ pub fn bind_memory(app: &mut App) {
     let _ = app.add_tunable(&RECENCY_WINDOW_S).bind_resource(|s: &mut MemorySettings, v| s.recency_window_s = v);
     let _ = app.add_tunable(&MAX_ENTRIES).bind_resource(|s: &mut MemorySettings, v| s.max_entries = v);
     let _ = app.add_tunable(&PER_SPEAKER).bind_resource(|s: &mut MemorySettings, v| s.per_speaker = v);
+}
+
+/// The `barks.*` tunables, bound live (seconds; ticks at the fixed rate each tick).
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct BarkSettings {
+    pub range_m: f32,
+    pub occluded_mul: f32,
+    pub max_concurrent: u32,
+    pub speaker_gap_s: f32,
+    pub concept_gap_s: f32,
+    pub dedupe_radius_m: f32,
+    pub preempt: bool,
+    pub cue_ttl_s: f32,
+    pub tick_budget_ms: f32,
+    pub max_queries_per_tick: u32,
+}
+
+impl Default for BarkSettings {
+    fn default() -> Self {
+        Self {
+            range_m: b::RANGE_M.default_value(),
+            occluded_mul: b::OCCLUDED_MUL.default_value(),
+            max_concurrent: b::MAX_CONCURRENT.default_value(),
+            speaker_gap_s: b::SPEAKER_GAP_S.default_value(),
+            concept_gap_s: b::CONCEPT_GAP_S.default_value(),
+            dedupe_radius_m: b::DEDUPE_RADIUS_M.default_value(),
+            preempt: b::PREEMPT.default_value(),
+            cue_ttl_s: b::CUE_TTL_S.default_value(),
+            tick_budget_ms: b::TICK_BUDGET_MS.default_value(),
+            max_queries_per_tick: b::MAX_QUERIES_PER_TICK.default_value(),
+        }
+    }
+}
+
+/// Seconds to ticks rounded up; 0 stays 0 (a gate that is off).
+fn ticks(secs: f32, hz: f32) -> u64 {
+    if secs > 0.0 { u64::from(secs_to_ticks(secs, hz)) } else { 0 }
+}
+
+impl BarkSettings {
+    #[must_use]
+    pub fn params(&self, tick_hz: f32) -> BarkParams {
+        BarkParams {
+            range_m: self.range_m,
+            occluded_mul: self.occluded_mul,
+            max_concurrent: self.max_concurrent,
+            speaker_gap_ticks: ticks(self.speaker_gap_s, tick_hz),
+            concept_gap_ticks: ticks(self.concept_gap_s, tick_hz),
+            dedupe_radius_m: self.dedupe_radius_m,
+            preempt: self.preempt,
+            cue_ttl_ticks: ticks(self.cue_ttl_s, tick_hz),
+            tick_budget_ms: self.tick_budget_ms,
+            max_queries_per_tick: self.max_queries_per_tick,
+        }
+    }
+}
+
+/// Registers the bark tunables and keeps [`BarkSettings`] at their values.
+pub fn bind_barks(app: &mut App) {
+    app.init_resource::<BarkSettings>();
+    let _ = app.add_tunable(&b::RANGE_M).bind_resource(|s: &mut BarkSettings, v| s.range_m = v);
+    let _ = app.add_tunable(&b::OCCLUDED_MUL).bind_resource(|s: &mut BarkSettings, v| s.occluded_mul = v);
+    let _ = app.add_tunable(&b::MAX_CONCURRENT).bind_resource(|s: &mut BarkSettings, v| s.max_concurrent = v);
+    let _ = app.add_tunable(&b::SPEAKER_GAP_S).bind_resource(|s: &mut BarkSettings, v| s.speaker_gap_s = v);
+    let _ = app.add_tunable(&b::CONCEPT_GAP_S).bind_resource(|s: &mut BarkSettings, v| s.concept_gap_s = v);
+    let _ = app.add_tunable(&b::DEDUPE_RADIUS_M).bind_resource(|s: &mut BarkSettings, v| s.dedupe_radius_m = v);
+    let _ = app.add_tunable(&b::PREEMPT).bind_resource(|s: &mut BarkSettings, v| s.preempt = v);
+    let _ = app.add_tunable(&b::CUE_TTL_S).bind_resource(|s: &mut BarkSettings, v| s.cue_ttl_s = v);
+    let _ = app.add_tunable(&b::TICK_BUDGET_MS).bind_resource(|s: &mut BarkSettings, v| s.tick_budget_ms = v);
+    let _ = app.add_tunable(&b::MAX_QUERIES_PER_TICK).bind_resource(|s: &mut BarkSettings, v| s.max_queries_per_tick = v);
 }
 
 #[cfg(test)]
