@@ -355,16 +355,16 @@ fn steer<G: GroundProbe + Resource>(
     }
 }
 
-/// The ground along the way `mount` faces, as far as it needs to stop.
-fn ahead(mount: &Mount, ground: &dyn GroundProbe, out: &mut Vec<Ahead>) {
+/// The ground along the way `mount` faces, `aside` of its middle, as far as it needs to stop.
+fn ahead(mount: &Mount, aside: f32, ground: &dyn GroundProbe, out: &mut Vec<Ahead>) {
     let k = &mount.kind;
     let far = mount.speed().powi(2) / (2.0 * k.brake) + k.shy + 0.5 * k.length + LOOK_M;
-    let (steep, way) = (k.slope_deg.to_radians().tan(), mount.turned() * Vec3::Z);
+    let (steep, way, side) = (k.slope_deg.to_radians().tan(), mount.turned() * Vec3::Z, mount.turned() * Vec3::X * aside);
     out.clear();
     let mut at = LOOK_M;
     while at <= far {
         let up = k.height + at * steep;
-        let hit = ground.probe_one(ProbeQuery::down(mount.loco.position.offset(way * at + Vec3::Y * up), 2.0 * up + k.drop));
+        let hit = ground.probe_one(ProbeQuery::down(mount.loco.position.offset(way * at + side + Vec3::Y * up), 2.0 * up + k.drop));
         out.push(Ahead { at, height: hit.map(|h| up - h.distance) });
         at += LOOK_M;
     }
@@ -404,8 +404,13 @@ fn step<G: GroundProbe + Resource>(
         let grounded = m.loco.grounded.is_some();
         let going = m.ride.gait().is_some() || m.reins != Reins::default();
         let dared = if grounded && going {
-            ahead(m, &*ground, &mut looked);
-            dares(&m.kind, &looked)
+            // Under both its flanks too: turning away along an edge it would else walk over it sideways.
+            let mut least = f32::INFINITY;
+            for aside in [0.0, m.kind.radius, -m.kind.radius] {
+                ahead(m, aside, &*ground, &mut looked);
+                least = least.min(dares(&m.kind, &looked));
+            }
+            least
         } else {
             f32::INFINITY
         };

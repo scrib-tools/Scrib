@@ -61,7 +61,7 @@ use sf_ui_screens::{
 };
 use tes3::esp::{FilterComparison, FilterFunction, FilterType, FilterValue, GlobalValue, GlobalVariable, Npc, Script};
 use sf_world::PlacementId;
-use sf_world_bevy::{StreamCell, WorldOverlay};
+use sf_world_bevy::{WorldOverlay, WorldPosOf};
 use bevy_ecs::system::SystemParam;
 use mw_game_core::player::HOST_KEY;
 use mw_stats::{MwGmst, MwTable};
@@ -150,6 +150,8 @@ pub mod spellmaking;
 pub mod spellmaking_screen;
 #[cfg(test)]
 mod sheet_change_tests;
+#[cfg(test)]
+mod speaker_cell_tests;
 #[cfg(test)]
 mod standing_tests;
 mod talk_camera;
@@ -1910,20 +1912,15 @@ impl MwSheets for WorldSheets<'_> {
     }
 }
 
-/// The speaker's cell name for the `Cell` filter: the interior's name, or the exterior cell's
-/// name at the streaming cell's grid (empty in the wilderness).
-fn cell_name(rpg: &Rpg, e: Entity, parents: &Query<&ChildOf>, cells: &Query<&StreamCell>) -> String {
-    let mut current = e;
-    loop {
-        if let Ok(cell) = cells.get(current) {
-            if cell.worldspace == mw_world::ids::exterior() {
-                return rpg.exterior_name((cell.cell.x, cell.cell.y)).unwrap_or_default().to_owned();
-            }
-            return cell.worldspace.as_str().to_owned();
-        }
-        let Ok(parent) = parents.get(current) else { return String::new() };
-        current = parent.parent();
+/// The speaker's cell name for the `Cell` filter: the interior's name, or outside the name of the exterior square it
+/// stands on (empty in the wilderness). BG-337: from its place, as [`crate::place`] does it for the player; the streaming
+/// cell is another grid.
+fn cell_name(rpg: &Rpg, e: Entity, places: &WorldPosOf) -> String {
+    let Some(at) = places.location(e) else { return String::new() };
+    if at.worldspace == mw_world::ids::exterior() {
+        return rpg.exterior_name(mw_world::convert::grid_at(at.pos)).unwrap_or_default().to_owned();
     }
+    at.worldspace.as_str().to_owned()
 }
 
 /// Characters that appear get their record's name; NPCs become talkable.
@@ -1932,12 +1929,11 @@ fn track_actors(
     mut commands: Commands,
     mut rpg: ResMut<Rpg>,
     fresh: Query<(Entity, &Character, Option<&CharacterPlacement>), (Added<Character>, Without<mw_game_core::player::PlayerAvatar>)>,
-    parents: Query<&ChildOf>,
-    cells: Query<&StreamCell>,
+    places: WorldPosOf,
 ) {
     for (e, character, placement) in &fresh {
         let Character::Record { id, .. } = character else { continue };
-        let cell = cell_name(&rpg, e, &parents, &cells);
+        let cell = cell_name(&rpg, e, &places);
         // The console's `find` and `prid` go by name, creatures too.
         commands.entity(e).try_insert(Name::new(id.as_str().to_owned()));
         if rpg.add_actor(key(e, placement), id, &cell) {

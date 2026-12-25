@@ -462,7 +462,7 @@ fn timed_apply(
         let s = s.as_ref().unwrap();
         #[allow(clippy::cast_possible_truncation)]
         let depth = (s.height - at.to_f64().y) as f32;
-        inputs.push(sf_water::buoyancy::PontoonInput { volume: 0.125, radius: 0.25, mass: 50.0, body_density: 400.0, depth, v_rel: -s.velocity });
+        inputs.push(sf_water::buoyancy::PontoonInput { volume: 0.125, radius: 0.25, mass: 50.0, body_density: 400.0, depth, v_rel: -s.velocity, hull: None });
     }
     let g = -world.params().gravity.y;
     let start = Instant::now();

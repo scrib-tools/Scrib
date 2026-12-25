@@ -5,12 +5,12 @@
 
 use glam::{Mat4, Vec3};
 use sf_character::{AssembledOutfit, AssemblyPart, assemble};
-use sf_model::{CookError, CookSettings, Cooked, FormatError, MORPH_EPSILON, Material, MeshData, MeshSkin, Model, MorphKind, MorphTarget, Node, SkinJoint, cook};
+use sf_model::{CookError, CookSettings, Cooked, FormatError, MORPH_EPSILON, Material, MeshData, MeshSkin, Model, MorphKind, MorphTarget, Node, SkinJoint, SkinVertex, cook};
 
 use crate::fit::Worn;
 use crate::evaluate::{normal_sums, triangle_normal, weights};
 use crate::model::Surface;
-use crate::{EvaluatedHuman, HumanLook, HumanModel, HumanShape, ShapeKind};
+use crate::{EvaluatedHuman, HumanLook, HumanModel, HumanRig, HumanShape, ShapeKind, TwistRig};
 
 /// A person ready to be drawn.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -41,7 +41,32 @@ pub fn figure(model: &HumanModel, person: &EvaluatedHuman, look: &HumanLook) -> 
 
 /// [`figure`] with garments on: a mesh for each, whose material has the garment's name, and without the skin they hide.
 pub fn figure_wearing(model: &HumanModel, person: &EvaluatedHuman, look: &HumanLook, worn: &Worn) -> Result<HumanFigure, FigureError> {
-    let (drawn, ignored) = figure_model(model, person, look, worn)?;
+    assembled(model, person, look, worn, None)
+}
+
+/// [`figure_wearing`] on a game's skeleton: the palette names the joints that move each part, and those to add ([`HumanRig::twisted`]). A
+/// model with finer joints is drawn with them, its clothes too.
+pub fn figure_rigged(model: &HumanModel, person: &EvaluatedHuman, look: &HumanLook, worn: &Worn, rig: &HumanRig) -> Result<HumanFigure, FigureError> {
+    let finer = model.twists.as_ref().zip(rig.twisted.as_ref());
+    let mut out = assembled(model, person, look, worn, finer.map(|(t, _)| t))?;
+    let (palette, names): (_, Vec<String>) = match finer {
+        Some((rows, twisted)) => (&twisted.palette, (0..rows.joints.len()).map(|row| finer_name(rows, row)).collect()),
+        None => (&rig.palette, model.joints.iter().map(|j| j.name.clone()).collect()),
+    };
+    for joint in &mut out.outfit.joints {
+        let place = names.iter().position(|n| *n == joint.name).and_then(|at| palette.get(at));
+        *joint = place.cloned().ok_or(FigureError::Person { what: "joints on the skeleton", found: palette.len(), wanted: names.len() })?;
+    }
+    Ok(out)
+}
+
+/// Two rows may have one name.
+fn finer_name(rows: &TwistRig, row: usize) -> String {
+    format!("{row} {}", rows.joints[row].name)
+}
+
+fn assembled(model: &HumanModel, person: &EvaluatedHuman, look: &HumanLook, worn: &Worn, finer: Option<&TwistRig>) -> Result<HumanFigure, FigureError> {
+    let (drawn, ignored) = drawn(model, person, look, worn, finer)?;
     // Coarser levels are not cut from a person: the model brings its own (row `human-lod`).
     let cooked = match cook(&drawn, &CookSettings { max_lods: 1, ..CookSettings::default() })? {
         Cooked::Skinned(cooked) => cooked,
@@ -55,6 +80,10 @@ pub fn figure_wearing(model: &HumanModel, person: &EvaluatedHuman, look: &HumanL
 /// The person as a model of the framework: a node for each joint, then for each surface its still and its live part; and the live names
 /// left out.
 pub fn figure_model(model: &HumanModel, person: &EvaluatedHuman, look: &HumanLook, worn: &Worn) -> Result<(Model, Vec<String>), FigureError> {
+    drawn(model, person, look, worn, None)
+}
+
+fn drawn(model: &HumanModel, person: &EvaluatedHuman, look: &HumanLook, worn: &Worn, finer: Option<&TwistRig>) -> Result<(Model, Vec<String>), FigureError> {
     let vertices = model.positions.len();
     if !worn.cut.is_empty() && worn.cut.len() != vertices {
         return Err(FigureError::Person { what: "places for its clothes", found: worn.cut.len(), wanted: vertices });
@@ -64,9 +93,18 @@ pub fn figure_model(model: &HumanModel, person: &EvaluatedHuman, look: &HumanLoo
             return Err(FigureError::Person { what, found, wanted });
         }
     }
-    let mut out = Model { nodes: joint_nodes(model, person), ..Model::default() };
+    // A finer joint begins where the joint does that it moves with.
+    let (nodes, places, skin) = match finer {
+        Some(rows) => {
+            let places: Vec<[f32; 3]> = rows.joints.iter().map(|t| person.joints[usize::from(t.follows)]).collect();
+            let node = |(row, &translation): (usize, &[f32; 3])| Node { translation, ..Node::new(finer_name(rows, row)) };
+            (places.iter().enumerate().map(node).collect(), places, &rows.skin)
+        }
+        None => (joint_nodes(model, person), person.joints.clone(), &model.skin),
+    };
+    let mut out = Model { nodes, ..Model::default() };
     let joints: Vec<SkinJoint> = (0..)
-        .zip(&person.joints)
+        .zip(&places)
         // The mesh is bound to unturned joints.
         .map(|(node, at)| SkinJoint { node, inverse_bind: Mat4::from_translation(-Vec3::from_array(*at)).to_cols_array() })
         .collect();
@@ -79,7 +117,7 @@ pub fn figure_model(model: &HumanModel, person: &EvaluatedHuman, look: &HumanLoo
             if triangles.is_empty() {
                 continue;
             }
-            let mut mesh = mesh(model, person, &triangles, live);
+            let mut mesh = mesh(model, person, skin, &triangles, live);
             mesh.material = material;
             mesh.skin.get_or_insert_default().joints.clone_from(&joints);
             let index = u32::try_from(out.meshes.len()).ok();
@@ -90,7 +128,7 @@ pub fn figure_model(model: &HumanModel, person: &EvaluatedHuman, look: &HumanLoo
     for garment in worn.garments.iter().filter(|g| !g.triangles.is_empty()) {
         let of = &garment.bound.garment;
         let color = of.look.color;
-        let mut mesh = garment.mesh();
+        let mut mesh = garment.mesh(finer.is_some());
         mesh.material = u32::try_from(out.materials.len()).unwrap_or(u32::MAX);
         mesh.skin.get_or_insert_default().joints.clone_from(&joints);
         out.materials.push(Material { name: of.name.clone(), base_color: [color[0], color[1], color[2], 1.0], ..Material::default() });
@@ -176,7 +214,7 @@ fn parts(model: &HumanModel, surface: &Surface, live: &[Live], cut: &[bool]) -> 
 }
 
 /// Triangles of a surface with the corners they use, and the expressions that move one of them.
-fn mesh(model: &HumanModel, person: &EvaluatedHuman, triangles: &[[u32; 3]], live: &[Live]) -> MeshData {
+fn mesh(model: &HumanModel, person: &EvaluatedHuman, skin: &[SkinVertex], triangles: &[[u32; 3]], live: &[Live]) -> MeshData {
     let mut used: Vec<u32> = triangles.iter().flatten().copied().collect();
     used.sort_unstable();
     used.dedup();
@@ -187,7 +225,7 @@ fn mesh(model: &HumanModel, person: &EvaluatedHuman, triangles: &[[u32; 3]], liv
     let influences = corners
         .iter()
         .map(|c| {
-            let skin = &model.skin[c.vertex as usize];
+            let skin = &skin[c.vertex as usize];
             skin.joints.into_iter().zip(skin.weights).filter(|(_, w)| *w > 0.0).collect()
         })
         .collect();

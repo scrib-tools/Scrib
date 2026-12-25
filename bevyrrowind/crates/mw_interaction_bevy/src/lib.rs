@@ -106,6 +106,7 @@ pub mod index;
 pub mod input;
 pub mod light;
 pub mod ladder;
+pub mod ride;
 mod links;
 pub mod material;
 pub mod noise;
@@ -321,6 +322,7 @@ pub fn add_with_defs(app: &mut App, defs: FurnitureDefs) {
     object_states::add(app);
     links::add(app);
     ladder::add(app);
+    ride::add(app);
     debris::add(app);
     reset::add(app);
 }
