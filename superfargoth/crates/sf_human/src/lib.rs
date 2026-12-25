@@ -14,6 +14,7 @@ pub mod fit;
 mod look;
 pub mod measures;
 mod model;
+pub mod races;
 mod rig;
 pub mod sample;
 mod settings;
