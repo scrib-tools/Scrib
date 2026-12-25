@@ -54,7 +54,7 @@ impl TalkLayouts {
 pub(crate) fn follow_choice(tunables: Res<Tunables>, mut layouts: ResMut<TalkLayouts>) {
     let Some(id) = tunables.id(LAYOUT.name()) else { return };
     if layouts.chosen != tunables.text(id) {
-        layouts.chosen = tunables.text(id).to_owned();
+        tunables.text(id).clone_into(&mut layouts.chosen);
     }
 }
 
