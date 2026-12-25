@@ -1,5 +1,7 @@
 # Order for the cloud lane `claude/lane-items`
 
+**FIRST, 25th 10:15 (owner: every feature today): you start the common branch `claude/after`, before anything else.** From `origin/claude/after-hosts`: merge `origin/claude/ui` in, clear the conflicts, `cargo check -p bevyrrowind -p sf_sample` clean, push it as `claude/after` by 11:00 at the latest, with a first commit line that says it compiles. You may push there. Then clippy and the named tests of what the merge touched. Then `claude/after-crafting` and `claude/after-water-host` (with what it brings) if their own lanes have not merged them; their conflicts are cleared by whoever comes first. After that your row in `NEXT.md`: `world-reacts`. The points below about pull request and dates are old; `AFTER-V1.md`, top, wins.
+
 **First, since 2026-12-23, 15:45: the hard optimization pass.** Read `docs/briefs/lanes/PERF.md` on `claude/orders`. Your part: `sf_effects_bevy`, `mw_environment_bevy` (`swim::swim` and `breath::breathe` run for everybody every tick, in water or not), `sf_weather_bevy`, `mw_saves_bevy`, `sf_audio_bevy`, `mw_audio_bevy`. The second half of the magic engine waits: leave it committed, off, with its state and next step written down.
 This is not done, so "lane DONE" does not end the lane. The rows below wait until it is.
 

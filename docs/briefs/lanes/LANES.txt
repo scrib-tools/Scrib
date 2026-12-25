@@ -1,5 +1,5 @@
 # <lane> <cloud task> <branches>; read by tools/lanes.mjs. A row of NEXT.md taken by a lane counts for it (its commit "Claim: <lane>").
-until 2026-12-25T20:00:00+07:00
+until 2026-12-25T22:00:00+07:00
 answers trig_01U7hBsiTj9EtohS3iD8Q9a1 claude/lane-answers claude/ui-services
 climb trig_01DoDoJgXVGewmVsxNcVFiQp claude/lane-climb claude/after-weather claude/ui-magic
 combat trig_01EEcMR12yYarh3DPNK5zfSW claude/lane-combat claude/ui-hits
@@ -13,3 +13,4 @@ screens trig_01QTnXDh6CXNH4w5RkweN172 claude/lane-screens claude/after-crafting 
 solid trig_01GJDxVPAqoY4CaHPiTBX6sY claude/lane-solid claude/ui-pause
 tools trig_01RgZC1fCGChn5Y4mptVj64U claude/lane-tools claude/ui-hud
 touch trig_01WFtSxksFkBhDqpr7vcQaKa claude/lane-touch claude/after-particles claude/ui-books
+world trig_01GbCb97PLn5qk3SPQxmLR51 claude/after-world

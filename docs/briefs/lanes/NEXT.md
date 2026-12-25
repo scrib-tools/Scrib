@@ -3,6 +3,30 @@ Only the coordination writes here and keeps at least five rows free. From the to
 **Take a row:** its branch is `claude/after-<row>`. It exists already: the row is taken, next one. Free: from `origin/main`, an empty commit `Claim: <your lane> [skip ci]`, push. Refused: another lane was faster, next row.
 **Before you build:** search the code, the ledger and the open branches for it; what is built is not built again. The mechanism goes into `superfargoth/`, proven on made-up content; `bevyrrowind/` gets data and an adapter. Look features are off in the game.
 
+## Features for today (owner, 25 December, 09:40), before every other free row
+From `origin/claude/after` if it exists, else `origin/claude/after-hosts`, not from `main`. The direction is approved, so no sheet and no waiting: the smallest piece one can see, in a scene of its own, off in the game, with one line in plain words for the owner (scene, switch, what to look for). In `claude/after` by 14:30 = the owner can try it this afternoon. Look in the code first: some of it may exist.
+
+### wading
+Feet that wade splash. The rule is built and nothing plays it: go on from `claude/after-splashes` (merge it in), its handoff `docs/briefs/after/splashes.md`, "Next" 1 to 3. `sf_water_fx_bevy`, `sf_controller_bevy`; the game only feeds. Scene: `level-coast` or the water lab.
+### world-reacts
+For lane `items` first (after it started `claude/after`), others from 13:00. Magic that changes the world, the "later" row of `superfargoth/docs/specs/magic.md`: a tag on a body or a patch of ground that lasts (wet, burning, frozen). Fire lights what burns and spreads a little, water puts it out and makes wet, frost makes a slippery patch and slows. First three tags and their rules between each other as a text file, one scene with crates, a puddle and two dummies. Rain wets, if `sf_weather` says so. The look comes from `sf_fx` records.
+### parkour
+`superfargoth/docs/specs/parkour.md` PK0 to PK3: the test level, speed that builds up and the slide, a long jump with a roll on landing, running along a wall. On the keys that exist (jump, run, crouch): no new key. With the clips we have; no new clips. Clean room: only the spec and public sources. `sf_action*`, `sf_controller*`.
+### water-volumes
+`superfargoth/docs/specs/water-volumes.md` V1, then V4, then V5 (nothing of it is built): water in any shape at any height, and dry rooms under water. The two open questions take their defaults (a hold is always dry; no wall of water through a hatch). V2 and V3 need the drawing of the water map: only once V1 and V4 are in.
+### world-life
+Animals in a generated world: which kinds live in which climate, by water, in woods, how many, in herds or alone, awake when, is a text file beside the world's species file (no such thing exists today). They wander, drink, flee or attack through the AI that is there (`sf_ai*`). Placed from the world's seed, the same each time; far ones cost nothing. Proof on a made-up world with made-up animals; the game names its creatures in data.
+### world-grass
+Grass and small plants on a generated world's ground, from its climate and ground materials, through `sf_groundcover*` (today neither `sf_worldgen` nor the world's host mentions it). None in water, on roads, on cliffs. One table as a file: climate class and material give kinds and density. WG-N3 of `worldgen.md`.
+### night-camp
+Sleep can be broken off by a visitor (BG-332: `RestPlan::interrupt_at` in `sf_rpg/src/rest.rs` exists, nothing sets it): who comes, how likely, where, by day or night, is a record. The sleeper wakes, the visitor stands at a distance that leaves time to react. Then lying down first and the choice of hours after it (BG-333).
+### call-outs
+What people and foes shout in a fight and on a search ("I saw something", hurt, a friend down, losing you, running away): when, how often, not two at once, not through walls, as records on the AI's own events; the game hands in Morrowind's voices, the sample shows text over the head. Look first at what `mw_audio/src/voice.rs` does already and move what is general into `sf_audio` / `sf_ai`.
+### pick-things
+Owner, 22 December: select objects through the console. BG-107 first (with the console open a click selects nothing in the game), then an outline round what is selected, then move, turn, scale, copy, delete, and put the result into a text file that a level or a mod can load. Engine: `sf_console*`; ROADMAP HOUSE-4.
+
+## Moves and engine rows
+
 ### level-host
 For lane `answers` first (it built `repeat:` for level files), others from the 25th 02:00. From the general reviewer (`docs/reviews/direction.md` on `claude/direction`, 21:40, finding 2). What makes a level file a place (meshes, colliders, doors, dynamic props, the metre grid: `spawn` in `bevyrrowind/crates/mw_exterior_bevy/src/level.rs`) moves into the engine beside `sf_level_bevy`; the game keeps what reads its own records. Proof: the sample opens one of the existing water or forest levels of `bevyrrowind/base/levels`, unchanged, and its benchmark can name it. Moved, not rewritten; the game's level tests stay as they are. Merge `claude/after-sample` in first: it changes the level format and the sample.
 ### arrows
