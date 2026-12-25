@@ -282,6 +282,29 @@ fn changed_content_is_the_same_screen_and_the_older_data_can_be_used() {
     assert_eq!(*machine.start("game").state(), changed(false));
 }
 
+/// BG-571: a mod list edited by hand with a typing mistake is no first start.
+#[test]
+fn a_mod_list_with_a_typing_mistake_is_named_and_read_again_when_it_is_repaired() {
+    let machine = Machine::new();
+    machine.prepared();
+    let list = mw_mods::UserDirs::detect(Some(USER.path())).unwrap().profiles().join(format!("{}.toml", mw_mods::DEFAULT_PROFILE));
+    fs::create_dir_all(list.parent().unwrap()).unwrap();
+    let before = fs::read(&list).ok();
+    fs::write(&list, "enabled = [\n  \"morrowind\n]\n").unwrap();
+    let mut run = machine.start("game");
+    let state = run.state().clone();
+    match before {
+        Some(bytes) => fs::write(&list, bytes).unwrap(),
+        None => fs::remove_file(&list).unwrap(),
+    }
+    let SetupState::Failed { step, reason: SetupReason::Said(words), usable: false, skip: false } = state else { panic!("{state:?}") };
+    assert_eq!(step, "world");
+    assert!(words.contains("line 2") && words.contains(mw_mods::DEFAULT_PROFILE), "{words}");
+    run.try_again();
+    assert_eq!(settled(&mut run), DONE);
+    assert_eq!(machine.baked.load(SeqCst), 1, "nothing is made anew");
+}
+
 /// Closed or stopped while the distance is made: the game may start on what is there. Before the start point nothing is there yet.
 #[test]
 fn a_bake_that_ended_behind_its_start_point_can_be_played_and_one_before_it_cannot() {

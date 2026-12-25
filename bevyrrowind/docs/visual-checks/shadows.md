@@ -13,7 +13,8 @@ and added a terrain far shadow past them. Screenshots: `shots\shadows\`
 - Kind: test scene. Two equal lamps over the same table, post and crate: right under a roof, left in the sun. Tab switches live as in SH-54.
 - Questions: (1) under the roof, does the lamp cast shadows of table, post and crate with A? (2) in the sun, do you miss anything with A?
 - Reached: `the_porch_lamp_hangs_in_the_shade_and_its_twin_in_the_sun` (`mw_exterior_bevy`).
-- Status: awaiting owner. Not run in the game yet.
+- Status: run by script 2026-12-25 (dev build of b607c174c), opens without an error, the switch takes both values. At noon the lamp's light is
+  hardly there under the roof and the pictures of A and B look the same, so it is not in the owner's list: the level first needs a stronger lamp or an earlier hour.
 
 ### SH-54: A lamp at noon (`bevyrrowind scene level-shadow-lab-lamp-day`, 12:00, clear; BG-120, built 2026-12-25, off by default)
 - Kind: test scene. Tab switches live: A = lamps judged by what the eye sees (`shadow.lamp.day_gate.by_sight`), B = the old rule.

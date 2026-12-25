@@ -180,6 +180,8 @@ fn base_kinds() -> RecordDb {
     register_map_kinds(&mut db).expect("map kinds register once");
     sf_ui::records::register_option_page_kind(&mut db).expect("option page kind registers once");
     sf_rpg::chargen::register_kinds(&mut db).expect("chargen kind registers once");
+    sf_rpg::loot::register_kinds(&mut db).expect("loot list kind registers once");
+    sf_rpg::visitors::register_kinds(&mut db).expect("visitor kind registers once");
     sf_rpg::tracked::register_kinds(&mut db).expect("quest steps kind registers once");
     sf_stats::page::register_kinds(&mut db).expect("sheet section kind registers once");
     sf_effects::page::register_kinds(&mut db).expect("book section kind registers once");
@@ -293,15 +295,21 @@ pub fn ensure_weather(profile: &mut Profile) -> bool {
 }
 
 /// Loads `<profiles>/<name>.toml`; the default profile falls back to
-/// [`default_profile`] when its file doesn't exist. The builtin mod is pinned
+/// [`default_profile`] when its file doesn't exist or holds nothing (a write that a crash or a full disk cut short: read as a list,
+/// it would start the game without its content). The builtin mod is pinned
 /// first ([`pin_builtin`]). Returns whether the profile came from a file.
 pub fn load_profile_named(user: &UserDirs, name: &str, install: &MorrowindInstall) -> Result<(Profile, bool), ProfileError> {
     let path = Profile::path_in(&user.profiles(), name);
     let (mut profile, from_file) =
-        if name == DEFAULT_PROFILE && !path.exists() { (default_profile(install), false) } else { (Profile::load(&path)?, true) };
+        if name == DEFAULT_PROFILE && (!path.exists() || holds_nothing(&path)) { (default_profile(install), false) } else { (Profile::load(&path)?, true) };
     pin_builtin(&mut profile);
     ensure_weather(&mut profile);
     Ok((profile, from_file))
+}
+
+/// Whether the file is there and has no text: empty, or the zeros a power cut leaves.
+fn holds_nothing(path: &Path) -> bool {
+    fs::read(path).is_ok_and(|bytes| bytes.iter().all(|b| *b == 0 || b.is_ascii_whitespace()))
 }
 
 /// Puts the builtin mod first in `profile` (enabling it if missing): it has

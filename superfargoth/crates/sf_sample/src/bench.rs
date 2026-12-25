@@ -12,12 +12,15 @@ use bevy::window::{ExitCondition, PresentMode, PrimaryWindow, WindowResolution};
 use bevy::winit::{UpdateMode, WinitSettings};
 use serde::Deserialize;
 use sf_camera_bevy::{CameraSystems, PlayerCamera};
+use sf_coords::WorldPos;
 use sf_devpanel_bevy::flip_ab;
 use sf_diag::flip_ab::AbSchedule;
 use sf_diag::{Gate, Measure, Scenario, ScenarioRun, Tolerance, Warmup};
 use sf_diag_bevy::{DiagReport, DiagSettings, DiagSystems, FlyThroughPose, FramePhasePlugin, SfDiagPlugin};
 use sf_mods::ModId;
 use sf_vfs::{Vfs, VfsPath};
+use sf_world_bevy::big_space::prelude::CellCoord;
+use sf_world_bevy::to_grid;
 
 /// Every file here is a benchmark.
 const FOLDER: &str = "benchmarks/";
@@ -163,10 +166,16 @@ pub(crate) fn add_view(app: &mut App) {
 }
 
 /// The player's camera flies the way of the file. The player stands where the level starts.
-fn follow(pose: Res<FlyThroughPose>, mut cameras: Query<&mut Transform, With<PlayerCamera>>) {
+fn follow(pose: Res<FlyThroughPose>, mut cameras: Query<(&mut Transform, Option<&mut CellCoord>), With<PlayerCamera>>) {
     let Some(pose) = pose.0 else { return };
-    for mut camera in &mut cameras {
+    for (mut camera, cell) in &mut cameras {
         *camera = Transform::from_translation(pose.position.as_vec3()).with_rotation(pose.rotation.as_quat());
+        // Where the origin floats, its place is counted from its own cell.
+        if let Some(mut cell) = cell {
+            let (own, at) = to_grid(WorldPos::from_f64(pose.position));
+            *cell = own;
+            camera.translation = at.translation;
+        }
     }
 }
 

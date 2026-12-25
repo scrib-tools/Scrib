@@ -922,7 +922,7 @@ fn a_persons_own_strength_and_skill_count_for_its_own_weapon() {
         tests_hit_fx::carries(&mut app, npc, &[own]);
     }
     app.world_mut().run_schedule(FixedUpdate);
-    let attack = |i: u64| app.world().resource::<combat::ModernRules>().0.stats[&CharacterId(i)].attack.clone().expect("it has a weapon");
+    let attack = |i: u64| app.world().resource::<combat::ModernRules>().0.stats[&CharacterId(i)].attack.expect("it has a weapon");
     let (dagger, long) = (attack(1), attack(2));
     assert!((dagger.str_term - 1.3).abs() < 1e-5 && (dagger.skill_term - 1.05).abs() < 1e-5, "{dagger:?}");
     assert!((long.str_term - 0.8).abs() < 1e-5 && (long.skill_term - 0.8).abs() < 1e-5, "{long:?}");

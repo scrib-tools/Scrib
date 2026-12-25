@@ -1,0 +1,17 @@
+// Who may come by while the player sleeps or waits (`sf.rpg.visitor`; superfargoth/docs/specs/rest.md "Visitors"). One more is
+// one more row, here or in a mod. `who`: a list of `sf.rpg.loot`, whose items are people or creatures; none: the region's own list
+// of the game's data. `chance`: of a hundred hours. `when`: `world.hour`, `world.inside`, `world.region`, `world.place`,
+// `player.level`. `away`: metres. Off in the game: `rest.visitors.enabled`.
+[
+  // 4 of a hundred hours is 28 of a hundred nights of eight hours: a guess.
+  define(kind: "sf.rpg.visitor", id: "mw.wild", value: (chance: 4.0, when: ["world.inside = 0"], away: (8.0, 14.0), hostile: true)),
+
+  // The test level `night-camp`: they come in every second hour of the dark, and nobody by day.
+  define(kind: "sf.rpg.visitor", id: "lab.night_camp", value: (
+    who: Some("lab.night_camp"), chance: 50.0, when: ["world.place is level/night-camp", "world.hour >= 20 or world.hour < 6"], away: (7.0, 12.0), hostile: true,
+  )),
+  define(kind: "sf.rpg.loot", id: "lab.night_camp", value: (entries: {
+    "crabs": (item: "mudcrab", count: (1, 2)),
+    "hound": (item: "nix-hound"),
+  })),
+]
