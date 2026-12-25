@@ -10786,6 +10786,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_upscale_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_app",
+ "bevy_asset",
+ "bevy_camera",
+ "bevy_core_pipeline",
+ "bevy_ecs",
+ "bevy_math",
+ "bevy_render",
+ "bevy_shader",
+ "bevy_tasks",
+ "bevy_time",
+ "log",
+ "sf_upscale",
+ "workspace-hack",
+]
+
+[[package]]
 name = "sf_vfs"
 version = "0.1.0"
 dependencies = [
