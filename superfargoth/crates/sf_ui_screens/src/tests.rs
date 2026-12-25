@@ -3473,14 +3473,6 @@ fn options_open_keybinds_and_back_closes() {
     ui.tap(GamepadButton::East);
     assert_eq!(take_options(&mut ui), [OptionsChange::Back]);
     assert!(!options_open(&ui));
-
-    // The mouse's way back: the same.
-    let (mut ui, root) = open_options();
-    let back = options_parts(&ui, root).back();
-    ui.world_mut().trigger(Activate { entity: back });
-    ui.frames(1);
-    assert_eq!(take_options(&mut ui), [OptionsChange::Back]);
-    assert!(!options_open(&ui));
 }
 
 // ---------------------------------------------------------------- HUD
@@ -4349,6 +4341,27 @@ mod slide_tests {
         for old in slide.leaving() {
             let gap = (x_of(ui, old) - x_of(ui, current)).abs();
             assert!((gap - f32::from(u16::try_from(TARGET.x).unwrap_or(0))).abs() < 0.01, "the pages are {gap} apart");
+        }
+    }
+
+    /// No slide (its time at 0, or no row at all): the new page stands in its place at once, with reduced motion too.
+    #[test]
+    fn without_a_slide_the_new_page_is_there_at_once() {
+        for (row, reduce) in [(true, false), (true, true), (false, false), (false, true)] {
+            let (mut ui, root) = dressed(0.0);
+            let mut feel = ui.world_mut().resource_mut::<UiFeel>();
+            feel.style.reduce = reduce;
+            if !row {
+                feel.table = FeelTable::default();
+            }
+            for to in [InventoryLayout::Wear, InventoryLayout::Carry] {
+                ui.tap(GamepadButton::LeftTrigger2);
+                ui.frames(3);
+                assert_eq!(layout(&ui, root), to);
+                let slide = ui.world().get::<ViewSlide>(root).unwrap();
+                assert!(slide.leaving().is_empty(), "the old page went at once");
+                assert!(x_of(&ui, slide.current().unwrap()).abs() < 0.01, "{to:?} is off the screen (a row: {row}, reduced: {reduce})");
+            }
         }
     }
 

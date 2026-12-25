@@ -32,6 +32,9 @@ use crate::list_screen::{ListDetail, Painter, SHARES, write_detail};
 use crate::widgets::{ScreenColors, classes, part, role, set_disabled, set_label, spawn_framed_button, text_px};
 use crate::{is_target, on_target, screen_of};
 
+/// How much larger than its own pixels the picture is drawn at most, as in the character creation, which shows the same ones.
+const PICTURE_MOST: f32 = 2.0; // tunables: const (layout proportion)
+
 /// One stat row, worded by the app.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LevelUpRow {
@@ -53,7 +56,7 @@ pub struct LevelUpScreenModel {
     pub rows: Vec<LevelUpRow>,
     /// How many rows the player picks.
     pub picks: u8,
-    /// A picture's path in the VFS, drawn at its own size at most. `None`, or one that is not there: no room taken.
+    /// A picture's path in the VFS, drawn at twice its own size at most. `None`, or one that is not there: no room taken.
     pub picture: Option<String>,
     pub confirm_label: String,
 }
@@ -205,13 +208,13 @@ impl LevelUpScreenParts {
     }
 }
 
-/// The node of a picture of `pixels` where one px of the interface is `scale` of the window's: never larger than its own pixels, in its
+/// The node of a picture of `pixels` where one px of the interface is `scale` of the window's: at most [`PICTURE_MOST`] times its own pixels, in its
 /// own shape. `None`: no room taken.
 fn picture_node(size: Option<(UVec2, f32)>) -> Node {
     let whole = Node { flex_shrink: 0.0, margin: UiRect::bottom(text_px(GAP[2])), ..Node::default() };
     let Some((pixels, scale)) = size.filter(|(p, _)| p.x > 0 && p.y > 0) else { return Node { display: Display::None, ..whole } };
     let pixels = pixels.as_vec2();
-    Node { width: Val::Percent(100.0), max_width: Val::Px(pixels.x / scale), aspect_ratio: Some(pixels.x / pixels.y), ..whole }
+    Node { width: Val::Percent(100.0), max_width: Val::Px(pixels.x * PICTURE_MOST / scale), aspect_ratio: Some(pixels.x / pixels.y), ..whole }
 }
 
 pub(crate) fn spawn_level_up_screen(mut commands: Commands, colors: Res<ScreenColors>, roots: Query<Entity, Added<LevelUpScreen>>) {

@@ -170,6 +170,13 @@ assist is ours (Stellar Blade's 0.5 s press-to-skill note in the research is abo
   so an early Guard still needs holding. Starting a move clears it. Test: `sf_action` `tests.rs`
   `early_buffer_latches_a_press_just_before_accept_only_when_on` (6 early: dropped at 0, fired at 9; 10 early: dropped).
 
+## As built (slower windups, 2026-12-25)
+
+`sf_combat::step` `windup_rate` runs a non-player's swing at `startup_rate` from its start to its first hit row, through `ActionClock.rate`
+(as the hit stop does; the lower of the two holds), so its motion and lunge slow down with it. The target is `Unit.foe`, the AI's
+(`NpcBrain.target`); the assists are the player's `CombatAssists`, the strengths `CombatData.assist` (live from `combat.assist.*`). A move
+without a hit row (a bow's draw) keeps its speed. Still without effect: `wide_parry` (no parry is built).
+
 ## As built (C28c, 2026-12-01)
 
 - `sf_combat_bevy::settings`: `records(table)` = `ui.setting` TOML on page `gameplay` (`sf.combat_difficulty`, a choice over
