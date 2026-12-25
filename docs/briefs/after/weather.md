@@ -4,6 +4,12 @@
 waits for one that drifts by. Look for: it is seen coming, passes, goes, and the ground is wet where it went. Switches: `weather.moving` (the weather travels),
 `weather.map.enabled` (the map, lower left). Both off in the game.
 
+**New in the afternoon: the weather follows the land** (owner's question; decided by the agents, owner to confirm). Same scene: rain falls on the west side of the
+new ridge in the east and little behind it; fog keeps low. Slider "What the ridge does to them" (`weather.patches.land`, 0 = nothing). In the game the heights come
+from the baked terrain; off with `weather.moving`. Numbers: `ground:` and `land:` in `bevyrrowind/base/weather/moving.ron`. How: `patches.md` "The land".
+Nobody has seen it. On the laptop, with `weather.moving` on: does the west of Red Mountain get more rain than its east (the wind blows east)? The page tool
+`weather map` still draws Morrowind flat (it reads no baked terrain).
+
 Branch `claude/after-weather`, in `claude/after` since the 25th, 11:40. Order: `climb.md` on `claude/orders`. CI never ran here. `main` 238dcb31e (batch 18) and `claude/ui` are in it.
 On that merge: workspace check clean, the lab's and the weather's tests green; one merge earlier (e2d9732f4) workspace clippy and 76 named tests.
 
@@ -13,12 +19,6 @@ As built: `superfargoth/docs/specs/weather/patches.md`.
 
 **The switch** `weather.moving` (console, live): patches over the camera and the map alike, people seek shelter, storms have their own lightning,
 rain wets the ground it passes over. Only tests have seen it.
-
-**New this run: the panel**, crate `sf_weathermap_bevy`, switch `weather.map.enabled` (Features panel under Debug, weather lab's panel, console).
-Lower left: the world from above with towns and the player's mark, now or `weather.map.ahead_h` hours ahead; under it the main weather, what drifts over
-you, what comes next within `weather.map.next_h`. Closed: no system runs. Open: one picture a second while the clock goes on. Added beside the weather
-in `mw_exterior_bevy/src/exterior.rs`; the towns come from `WeatherSetup::towns`. Tests: 6 in the crate (it opens, closes, costs nothing closed;
-hours ahead equal what comes; the next weather it names arrives).
 
 **New at noon: a talk brings a storm.** A line in a rule file: `effects: [Weather(kind: "mw_weather/patch_thunderstorm", radius_m: 1500, minutes: 240, grow_minutes: 30)]`, over the
 player; `WeatherEnds("mw_weather/patch_thunderstorm")` lets it go. Console: `weather.park mw_weather/patch_rain 4`, `weather.let_go mw_weather/patch_rain`. Seen only while

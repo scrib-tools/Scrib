@@ -26,6 +26,8 @@ pub struct MainWeather {
     pub drift_jitter_deg: f32,
     /// How long the main wind takes to wander, game hours.
     pub drift_hours: f32,
+    /// How the land's shape is measured for [`PatchKind::ground`].
+    pub land: LandScale,
 }
 
 impl Default for MainWeather {
@@ -36,8 +38,51 @@ impl Default for MainWeather {
             drift_deg: 15.0,                     // tunables: const (record default)
             drift_jitter_deg: 60.0,              // tunables: const (record default)
             drift_hours: 36.0,                   // tunables: const (record default)
+            land: LandScale::default(),
         }
     }
+}
+
+/// How the land's shape is measured: what counts as a mountain, a valley and far inland in this world. Meters.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LandScale {
+    /// A rise of the ground along the wind that counts in full, and a ridge upwind that shelters in full.
+    pub climb_m: f32,
+    /// How far upwind slopes and ridges count, less and less.
+    pub reach_m: f32,
+    /// A valley this deep under the land around it holds fog in full.
+    pub valley_m: f32,
+    /// How far around the land is looked at for that.
+    pub valley_reach_m: f32,
+    /// The way over land after which a patch from the sea has lost what it loses.
+    pub inland_m: f32,
+}
+
+impl Default for LandScale {
+    fn default() -> Self {
+        Self {
+            climb_m: 150.0,        // tunables: const (record default)
+            reach_m: 1500.0,       // tunables: const (record default)
+            valley_m: 60.0,        // tunables: const (record default)
+            valley_reach_m: 600.0, // tunables: const (record default)
+            inland_m: 4000.0,      // tunables: const (record default)
+        }
+    }
+}
+
+/// How much the land changes a kind of patch, each 0 (not at all, the default) to 1. They need a raster with heights.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GroundEffect {
+    /// Stronger, and born more often, where the wind climbs.
+    pub climb: f32,
+    /// Weaker behind a ridge.
+    pub shadow: f32,
+    /// Stronger in valleys, weaker on summits.
+    pub valley: f32,
+    /// Weaker far inland from the sea it comes from.
+    pub inland: f32,
 }
 
 /// A main weather of the whole world (fair, damp, stormy). It says how much likelier each preset
@@ -96,6 +141,8 @@ pub struct PatchKind {
     pub fade: f32,
     /// Range of its strength at its height, 0..1.
     pub strength: [f32; 2],
+    /// What the land under it does to it.
+    pub ground: GroundEffect,
 }
 
 impl Default for PatchKind {
@@ -113,6 +160,7 @@ impl Default for PatchKind {
             life_hours: [5.0, 10.0],           // tunables: const (record default)
             fade: 0.25,                        // tunables: const (record default)
             strength: [0.9, 1.0],              // tunables: const (record default)
+            ground: GroundEffect::default(),
         }
     }
 }
@@ -127,11 +175,13 @@ pub struct PatchScale {
     pub size: f32,
     /// On their speed.
     pub speed: f32,
+    /// On what the land does to them ([`PatchKind::ground`]); 0: they drift as over a plain.
+    pub ground: f32,
 }
 
 impl Default for PatchScale {
     fn default() -> Self {
-        Self { amount: 1.0, size: 1.0, speed: 1.0 } // tunables: const (identity: the records unchanged)
+        Self { amount: 1.0, size: 1.0, speed: 1.0, ground: 1.0 } // tunables: const (identity: the records unchanged)
     }
 }
 
@@ -141,6 +191,10 @@ impl PatchScale {
             amount: k.amount * self.amount.max(0.0),
             radius_m: k.radius_m.map(|r| r * self.size.max(0.0)),
             speed_m_per_hour: k.speed_m_per_hour.map(|v| v * self.speed.max(0.0)),
+            ground: {
+                let (g, by) = (k.ground, self.ground.max(0.0));
+                GroundEffect { climb: g.climb * by, shadow: g.shadow * by, valley: g.valley * by, inland: g.inland * by }
+            },
             ..k.clone()
         }
     }
