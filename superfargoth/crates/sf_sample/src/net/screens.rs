@@ -9,7 +9,7 @@ use sf_menu_bevy::leave::ToFrontEnd;
 use sf_menu_bevy::pause::PauseMenuSystems;
 use sf_net::PlayerId;
 use sf_net::wire::tidy_name;
-use sf_net_bevy::{NearGames, Person, Session, look_away, look_near, own_address};
+use sf_net_bevy::{NearGames, Person, Session, look_away, look_near};
 use sf_save_bevy::SaveSession;
 use sf_ui::Localizer;
 use sf_ui_bevy::UiLocalizer;

@@ -303,6 +303,11 @@ impl Run {
     }
 }
 
+/// The files below `folder` but the list of hosts.
+fn saves(folder: &std::path::Path) -> Vec<String> {
+    files(folder).iter().filter(|f| !f.ends_with("hosts.txt")).map(|f| f.display().to_string()).collect()
+}
+
 /// Both by the menus alone; the visit is not saved, and the way there is kept.
 #[test]
 fn one_opens_the_game_from_the_pause_and_the_other_joins_from_the_main_menu() {
@@ -332,7 +337,7 @@ fn one_opens_the_game_from_the_pause_and_the_other_joins_from_the_main_menu() {
     both(&mut ann, &mut ben, 30);
     assert_eq!((ben.phase(), ben.session()), (AppPhase::Frontend, Session::Alone));
     assert!(ann.others().is_empty());
-    assert!(files(away.path()).is_empty(), "the visit would be what Continue leads to");
+    assert_eq!(saves(away.path()), [""; 0], "the visit would be what Continue leads to");
     ben.choose("join");
     assert!(ben.rows().contains(&address), "{:?}", ben.rows());
     assert_eq!(std::fs::read_to_string(away.path().join("hosts.txt")).expect("kept"), format!("{address}\n"));
@@ -343,7 +348,7 @@ fn one_opens_the_game_from_the_pause_and_the_other_joins_from_the_main_menu() {
     assert_eq!((ben.phase(), ben.session()), (AppPhase::InGame, Session::Alone));
     ben.tap(KeyCode::F5);
     ben.frames(10);
-    assert_eq!(files(away.path()).len(), 1);
+    assert_eq!(saves(away.path()).len(), 1);
 }
 
 /// Who gets no answer is back at the window, which says why; a word that is no address does not leave it.
