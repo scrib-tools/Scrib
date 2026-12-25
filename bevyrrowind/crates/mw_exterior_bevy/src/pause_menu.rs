@@ -858,12 +858,12 @@ pub(crate) mod tests {
     fn a_stuck_player_reaches_the_way_out_and_a_dead_one_does_not() {
         use mw_player_bevy::unstuck::FreePlayer;
         use sf_action::{ActionState, CharacterId, CharacterParams, RuleKey, SeatState, TargetId};
-        let mut app = app_with_rows();
-        // A slow machine: more than one fixed tick a frame, which is what lets go of old messages.
-        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(50)));
         // Counted as they come, as the game reads them.
         #[derive(Resource, Default)]
         struct Asked(usize);
+        let mut app = app_with_rows();
+        // A slow machine: more than one fixed tick a frame, which is what lets go of old messages.
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(50)));
         app.init_resource::<Asked>().add_systems(Last, |mut free: MessageReader<FreePlayer>, mut asked: ResMut<Asked>| asked.0 += free.read().count());
         let asked = |app: &mut App| std::mem::take(&mut app.world_mut().resource_mut::<Asked>().0);
         let ask = |app: &mut App| {
