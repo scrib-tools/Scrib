@@ -1,18 +1,22 @@
 # water-below: what floats and rises under water (lane water, branch `claude/after-water-below`)
 
-**For the owner:** the page `docs/reviews/sheet-under-water-2026-12-25.html` (three amounts, three questions). Nothing new to see in the game yet.
+**For the owner:** the page `docs/reviews/sheet-under-water-2026-12-25.html` (three amounts, three questions), not answered yet. Nothing new to see in the game: the engine can now draw particles
+inside water, but nothing asks for one yet.
 
-## State, 25 December, 16:10 Bangkok
-- **No code.** Researched, page made, spec written: `superfargoth/docs/specs/water-below-life.md`. Only documents changed; nothing compiled or tested.
-- U1 to U4 (colour and light by depth, surface from below, waterline) are built. Missing of the row: bubbles and specks.
-- The session stopped because its context was full, not because something blocks.
+## State, 25 December
+- **Slice 1 of `superfargoth/docs/specs/water-below-life.md` is built:** the word `in_water: true` in an effect file. Such a particle dims with its own depth, the water hides it by its distance, over the
+  surface it is not drawn, and it plays only while the eye is under water. No switch: no file says the word.
+- Where: `sf_fx/src/def.rs`; `sf_fx_bevy/src/{effects,pool,standing}.rs`, `shaders/water_update.wgsl`; `EyeMedium` in `sf_render_order_bevy/src/medium.rs`, written by `tell_eye` in `sf_water_bevy/src/medium.rs`.
+- Tested on the merge with `claude/after`: `sf_fx` whole (23), `sf_fx_bevy` whole (16), `sf_water_bevy` `medium` (8), and the three picture tests of `water_tests.rs` on llvmpipe (colour against the reference,
+  a bubble stops under the surface, nothing plays with the eye over the water). Clippy of the workspace, `mw_assets` and the older picture tests: still running at this commit. CI never ran. No look, no cost.
 
-## Next, for the run that goes on here
-1. Slice 1 of the spec, then 2 and 3. They need no answer of the owner. Files: `sf_fx/src/def.rs`; `sf_fx_bevy/src/{effects,pool,standing}.rs` and `shaders/update.wgsl`; `sf_render_order_bevy/src/medium.rs`;
-   `sf_water_bevy/src/medium.rs`; then `sf_water_fx_bevy/src/below.rs` (new) and, as the pattern for the host, `mw_environment_bevy/src/wading.rs`.
-2. Merge into `claude/after` after each slice, by 18:30. Then `water-seam` (J7, J8) if there is time; `water-rivers` is not begun.
-- Read the spec, not the sources again: reading them filled this session.
-- First: `apt-get install mesa-vulkan-drivers libwayland-dev libxkbcommon-dev libasound2-dev libudev-dev pkg-config`.
+## Next
+1. Slice 2, `drift`: `below` in the record `sf.fx.water` (`sf_fx/src/water.rs`, beside `wade`), `sf_water_fx_bevy/src/below.rs` (new), an effect file `water_specks.ron` in `bevyrrowind/base/records/fx/`, the
+   switch `fx.below.enabled` (off in the game; on in `level-source-sea` with a row on `source-sea.kit.ron`). Ask only while `EyeMedium` is there: a request over water is dropped, not kept for later.
+   A particle that rises stops at the surface when `PlayFx::ground` is the surface with its up pointing down.
+2. Slice 3, breath and plunge; the pattern for the host is `mw_environment_bevy/src/wading.rs`. Slice 4, plumes under falls.
+3. Then `water-seam` (J7, J8); `water-rivers` is not begun.
+- Read the spec, not the sources again. First: `apt-get install mesa-vulkan-drivers libwayland-dev libxkbcommon-dev libasound2-dev libudev-dev pkg-config`. A cold test build takes about 15 minutes.
 
 ## For the laptop
 Nothing yet.
