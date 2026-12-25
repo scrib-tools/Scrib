@@ -11,6 +11,8 @@ doctest = false
 [dependencies]
 blake3.workspace = true
 semver.workspace = true
+# 7z and zip downloads (`archive.rs`): only what reads.
+sevenz-rust2.workspace = true
 serde.workspace = true
 sf_records.workspace = true
 # `tunables/<name>.toml` files become `sf.tunable` records (`NativeRecords`).
@@ -18,8 +20,10 @@ sf_tunables.workspace = true
 sf_vfs.workspace = true
 thiserror.workspace = true
 toml.workspace = true
+zip.workspace = true
 
 [dev-dependencies]
+sf_damage.workspace = true
 tempfile.workspace = true
 
 [lints]

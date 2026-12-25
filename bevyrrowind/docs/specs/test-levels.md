@@ -55,6 +55,7 @@ navmesh only where something walks (`level::needs_nav`: actors or spawns other t
 |---|---|---|
 | `flat-slopes` | 80 m floor; 10/20/30/40° ramps (2 m rise) onto a 2 m plateau; stairs 0.15/0.30 (12), 0.18/0.28 (10), 0.25/0.22 (8) with landings; a 2 m post | `level-flat-slopes` |
 | `cloud-lab` | 8 km plate, 50 m marker towers every km; clouds old/new key, cloud type keys | `level-cloud-lab` |
+| `foot-shapes` | flat ground under held snow (`cover`), five rows of prints (`prints`: boot, bare foot, paw, claw, hoof), three people walking beside them | `level-foot-shapes` |
 | `weather-lab` | 8 km plate with marker towers and climates of its own (`climates`: `weather-lab.climates.ron`); rain, storms and fog drift over it, a button jumps to the next | `level-weather-lab` |
 | `ledges` | boxes 0.3/0.5/0.9/1.2/1.6/2.0/2.5 m (1 × 1.5 m); thin 0.3 m walls at 0.9/1.2 m vs a deep 1.2 m block (vault vs mantle); 1 m platforms with 1/2/3/4 m gaps; a 0.3 m beam (top 1 m, 8 m long); a 3.5 m wall; a pole | `level-ledges` |
 | `coast-lab` | the coast test level (`water-seams.md` J1): terrain land (sand/rock/grass layer records) 400 m 1:40 beach turning round a rocky headland, sea at 0 m from the west, shore window on the beach, lake at 5 m and a 12 m river network to its mouth in the window (cameras mouth, upstream, along-beach, headland, under, open-sea, overview; kit: shore, sea wind, river show) | `level-coast` |
@@ -283,6 +284,12 @@ owner's kept clips (superfargoth `locomotion.md` "Turns, starts, stops and pivot
 - Key: Alt+5 is the tunable `anim.turn.on` (off: the turn as it was, the body turned over Morrowind's turn loop).
 - Reachability: `level::turns_tests::every_turn_clip_plays_in_the_scene_and_none_with_the_toggle_off` through the game's plugins
   (`level/live.rs`, the headless run shared with the street) over the last bake: run `bevyrrowind bake` first.
+
+## Gait lab (BG-38, 2026-12-25; awaiting owner, ANIM-20)
+
+Scene `level-gait-lab` (`levels/gait-lab.ron` + `.kit.ron`): 560 m of flat ground, the player in third person. Panel, no keys: the moves
+(`anim.gait.new_loops`: Morrowind's or the new loops) and the pace, walk, jog or sprint (`level/gait_lab.rs` edits the tick's command). For
+any later set of gait clips too. Proof: `level/gait_lab_tests.rs`.
 
 ## Settle steps (2026-12-25; awaiting owner, ANIM-24)
 
@@ -776,7 +783,14 @@ air are `records/heat.ron`, live in a dev build. Panel: on / off, camera, streng
 
 Scene `level-human` (`levels/human.ron` + `.kit.ron`): three people of the model `made-up` side by side, `character.human.enabled` on.
 `level/human.rs`, for any level with the word `humans`: a `Human` at each place. The kit's rows act on the first: `human.shape.<name>`,
-`human.face.<name>`; one more slider is one more row. Panel: shown or not, camera, leg length, weight, jaw, open mouth. Proof: `level/human_tests.rs`.
+`human.face.<name>`; one more slider is one more row. They walk on the spot: `level/human_moves.rs` reads
+`human/moves.ron` (Quaternius `Walk_Loop`, `Idle_Loop` on the pack's own skeleton, Git LFS, no install needed). Panel: shown or not, what they do, camera, leg length, weight, jaw, open mouth. Proof: `level/human_tests.rs`.
+
+## Looks level (2026-12-25; awaiting owner, LOOKS-1)
+
+Scene `level-looks` (`levels/looks.ron` + `.kit.ron`): skin, an ear, eyes and hair in a dark room under a lamp that goes round;
+`character.looks.enabled` and `.full` on. `level/body_parts.rs`, for any level with the word `body_parts`: a piece with a look of
+`framework/human/looks.ron`, live in a dev build. Panel: on / off, fine detail, camera, lamp. Proof: `level/body_parts_tests.rs`.
 
 ## Sun glare level (2026-12-25; awaiting owner, GLARE-1)
 

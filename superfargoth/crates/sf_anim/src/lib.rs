@@ -49,6 +49,7 @@ mod socket;
 mod source;
 pub mod spring;
 pub mod steps;
+mod symmetric;
 pub mod tint;
 mod twist_share;
 mod warp;
@@ -94,6 +95,7 @@ pub use rig::{
 pub use skeleton::{
     JointMask, LodRules, NO_PARENT, SKELETON_FORMAT, Skeleton, SkeletonError, SkeletonId, SkeletonRules, SourceJoint, guess_tag, tag,
 };
+pub use symmetric::{Symmetric, SymmetricError, symmetric_frame_clip};
 pub use socket::{JointTracks, SocketTrack, sample_joint_tracks, sample_socket_track};
 pub use twist_share::{Bound, TwistShare};
 pub use warp::{RootChain, RootPath, RootPose, WarpPlan, WarpProfile, WarpRefused, WarpWaypoint};
@@ -178,6 +180,11 @@ mod pose_seq_tests;
 #[cfg(test)]
 mod rig_tests;
 #[cfg(test)]
+mod symmetric_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tint_tests;
+
+#[cfg(all(test, feature = "gltf", feature = "bvh"))]
+mod tests_damage;

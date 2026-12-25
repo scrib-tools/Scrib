@@ -4,6 +4,7 @@
 // feels), `combat.lean.enabled` and `combat.lean.rate_deg_s` (for a sheet in combat/ with a `lean`), `combat.ranged.*` (`sf_combat`: whether anything is thrown and what of it stays) and `quests.hud.*` (`sf_rpg_ui`: the line that says what a job asks for),
 // `dialogue.options.max`, `dialogue.recency_window_s` and `dialogue.memory.*` (`sf_rpg`: choices under a line, what people remember); any of theirs can be set here.
 [
+  define(kind: "sf.tunable", id: "ai.memory.enabled", value: (value: "true", source: "people here remember what they see you do")),
   define(kind: "sf.tunable", id: "sample.body.height_m", value: (value: "1.8", source: "guess: an adult")),
   define(kind: "sf.tunable", id: "sample.body.radius_m", value: (value: "0.3", source: "guess: an adult's shoulders")),
   define(kind: "sf.tunable", id: "sample.move.walk_mps", value: (value: "1.6", source: "guess: the framework's gait table")),

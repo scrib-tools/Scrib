@@ -1,0 +1,47 @@
+# What floats and rises under water: specks, breath, plunge, plume (row `water-below`)
+
+Status: researched and specified 2026-12-25, no code. Everything else of U1-U4 is built (`water-underwater.md`). Closes that spec's "Later: bubbles and particles".
+
+## Owner
+- 2026-11-15 (`water-underwater.md` "Reference for the look"): Abyssal Garden, among it "drifting particles and bubbles".
+- Page with three amounts: `docs/reviews/sheet-under-water-2026-12-25.html`, no answer yet. Every option needs slices 1 to 4; only numbers in files differ. Not before
+  the answer: breath that quickens with little air, bubbles of others, trails of hands and feet, streams from the bed.
+
+## Industry comparison (code opened 2026-12-25)
+| Source | What it does | We take |
+|---|---|---|
+| Half-Life 2, `source-sdk-2013` 20709ee, `client/c_baseplayer.cpp` `CreateWaterEffects`, `fx_water.cpp` `UpdateAlpha` | only fully under; 32 specks/s in a cube of ±128 units, its middle 128 units ahead; a birth above the surface is moved below it; life 2-4 s, opacity `sin(pi t/T)`; "FIXME: tint by the water's fog" | the rate as a start, births ahead, the surface as a limit; the fog done right. Its licence is not ours: no code |
+| Quake III, `ioq3` 2d3151f, `cg_effects.c` `CG_BubbleTrail` | one bubble each 32 units of a path, life 1-1.25 s, scale and fade | the format's `PerMetre` says it |
+| Tidewater 4811ba4 (MIT), `src/fx/MarineSnow.js` | 12 000 specks in an 8 m box wrapped round the eye, 3-8 mm, sway with the swell, faded at the box's edge and under the surface, light `exp(-sigma_t depth)`; opaque discs, so the post fogs each | light by the speck's own depth, sizes, edge fade |
+| Abyssal Garden (MIT), `vsSnow`/`fsSnow` | 44 m box, 12-57 mm, twinkle, `exp(-sigma d)` to the eye | option C's numbers |
+
+Plume depth: search results (papers not openable here) give a bubble cloud `H ~ V D / U_t` (impact speed, jet width, a bubble's rise speed). Unread: a `Guess` until somebody opens the
+Journal of Fluid Mechanics paper "Liquid inertia versus bubble cloud buoyancy in circular plunging jet experiments".
+
+## Reuse check
+- **Ours, enough:** effect files (`sf_fx`, `sf_fx_bevy`: GPU, budget, hot reload). Rise = `gravity` below 0 with `drag` (end speed `9.81 g / drag`), zigzag = `sway`. The surface = the plane of
+  `PlayFx::ground` with its up pointing DOWN: `loose_update.wgsl` then lays a rising bubble against the underside for `lies_s`, and it is gone. No new word for that; it needs a test.
+- **Ours, missing:** under water a particle takes the AIR's fog (`TranslucentFog`) and full daylight; the post fogs only what is opaque (`water-translucents.md`). hanabi cannot bind the medium's texture without a slot.
+- Tidewater's wrapped box as a pass of its own: not needed until a count over `fx.max_particles` is wanted.
+
+## Design
+1. **Word `in_water: bool`** in `EmitterDef`, off by default; `check` refuses it with `Glow`, and `StandingFx` refuses it as it does `Landing`. It picks a shader variant; other files keep theirs.
+   In the update stage, per particle, from three more properties (`sigma_t` rgb and surface level; surface light rgb and `Kd` scale; eye from the anchor):
+   `c = colour * exp(-sigma_t Kd z) * T + L * (1 - T)`, `T = exp(-sigma_t d)`; `d` = its way to the eye, `z` = its depth, `L` = the post's in-scatter (`view_medium_texels`). Additive: `T` only.
+   Above the level its size is 0. Its fog params are `NO_FOG`. `L` is unexposed, like lit colour (`shown.x` = 1 nit). Mind `run.numbers.lit(lit)`: it folds the light into the colour keys first.
+2. **`EyeMedium`**, a main-world resource in `sf_render_order_bevy` (`Option`: `sigma_t`, `L`, `Kd` scale, level). `sf_water_bevy/src/medium.rs` writes it where `UnderwaterUniform::new` gets its
+   inputs (`camera_body`, `surface_sun`, `view_ambient`), only while `post_on`. `None`: an effect all of whose emitters are `in_water` is not started, and what runs is stopped. So above water nothing runs.
+3. **Who asks:** `sf_water_fx_bevy/src/below.rs`, fed by the host as `WadingFeet` is: `Divers { rules, list: key, mouth, velocity, surface }`. Rules: `below` in the record `sf.fx.water`:
+   `breath (every_s from-to, effect)`, `plunge` (steps by energy, as `splash`, played downward at the entry), `drift (effect, ahead_m)` round the eye, `plume (effect)` at each `FallSpray`'s foot.
+4. **Switch** `fx.below.enabled`, off in the game, on in `level-source-sea` with a row on its panel.
+
+## Slices
+1. Word, variant, `EyeMedium`, its writer. Tests: CPU twin exact at three depths and distances (against `sf_water::underwater_colour`); shader text of files without the word unchanged; GPU count: nothing above
+   the level, a rising card stops at a plane that faces down.
+2. `drift`: file `water_specks.ron`, followed eye. Test: starts on diving, stops on surfacing.
+3. `breath` and `plunge`: files `breath_bubbles.ron`, `plunge_bubbles.ron`; the player only, from the drawn head. Test over the real records.
+4. `plume` under falls, as deep as the pool lets it.
+5. After the answer: the owner's amounts, and what is listed under "Owner".
+
+## Tunables
+`fx.below.enabled` (bool, off, Guess). Every other number is data in the record and the effect files. No cost is measured.

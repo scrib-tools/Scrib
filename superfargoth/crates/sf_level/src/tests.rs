@@ -1,6 +1,6 @@
 use glam::Vec3;
 
-use crate::{HeatPlace, HumanPlace, Level, LevelError, LevelShore, Material, Shape, WornItem};
+use crate::{HeatPlace, HumanPlace, Level, LevelCover, LevelError, LevelPrints, LevelShore, Material, Shape, WornItem};
 
 const SAMPLE: &str = r#"
 (
@@ -374,6 +374,35 @@ fn surface_weather_and_no_shelter_default_off_and_parse() {
     assert!(set.surface_weather && set.objects[0].no_shelter);
 }
 
+/// A level may ask for snow or ash that lies from the start; it needs ground of its own to lie on.
+#[test]
+fn a_level_asks_for_lying_snow_or_ash() {
+    let with = |level: &str| {
+        Level::parse(&format!("(name: \"s\", cameras: [(name: \"c\", eye: (0.0, 2.0, 5.0), target: (0.0, 0.0, 0.0))], objects: [(shape: Ground(size: (10.0, 10.0)))]{level})"))
+    };
+    assert_eq!(with("").expect("plain parses").cover, None);
+    let level = with(", climates: \"made-up\", cover: (ash: 0.5)").expect("ash parses");
+    assert_eq!(level.cover, Some(LevelCover { snow: 0.0, ash: 0.5 }));
+    for bad in ["climates: \"made-up\", cover: (snow: 1.5)", "climates: \"made-up\", cover: ()", "cover: (snow: 1.0)"] {
+        assert!(matches!(with(&format!(", {bad}")), Err(LevelError::Invalid { problems, .. }) if problems.len() == 1), "{bad}");
+    }
+}
+
+/// A line of steps: left and right in turn, on their own sides of the way it goes, to the line's end.
+#[test]
+fn a_line_of_prints_steps_left_and_right() {
+    let line = LevelPrints { shape: "flipper".into(), from: glam::Vec2::new(1.0, 3.0), to: glam::Vec2::new(1.0, 1.0), step: 0.5, apart: 0.2, size: 1.0 };
+    let steps: Vec<_> = line.steps().collect();
+    assert_eq!(steps.len(), 5);
+    // It goes north: its left is west.
+    assert!(steps.iter().enumerate().all(|(i, s)| s.left == (i % 2 == 0) && s.left == (s.at.x < 1.0) && s.forward.y < -0.99));
+    assert!((steps[4].at.y - 1.0).abs() < 1e-5);
+    assert_eq!(line.problem(), None);
+    for bad in [LevelPrints { step: 0.0, ..line.clone() }, LevelPrints { to: line.from, ..line.clone() }, LevelPrints { shape: " ".into(), ..line.clone() }, LevelPrints { step: 0.001, ..line.clone() }] {
+        assert!(bad.problem().is_some(), "{bad:?}");
+    }
+}
+
 /// A box may name the use that holds it and its holder; anything else is refused.
 #[test]
 fn a_held_box_parses_and_a_wrong_one_is_refused() {
@@ -467,12 +496,12 @@ fn hot_places_parse_with_defaults_and_are_checked() {
 fn people_parse_with_defaults_and_are_checked() {
     let with = |list: &str| Level::parse(&SAMPLE.replace("objects:", &format!("humans: [{list}],\n    objects:")));
     assert_eq!(Level::parse(SAMPLE).unwrap().humans, []);
-    let humans = with(r#"(model: "zz_body", at: (1.0, 0.0, -2.0)), (model: "zz_body", at: (0.0, 0.0, 4.0), yaw: 30.0, shape: [("zz_arms", 1.5)], face: [("zz_grin", 0.5)])"#).expect("parses").humans;
+    let humans = with(r#"(model: "zz_body", at: (1.0, 0.0, -2.0)), (model: "zz_body", at: (0.0, 0.0, 4.0), yaw: 30.0, does: "zz_dance", shape: [("zz_arms", 1.5)], face: [("zz_grin", 0.5)], worn: ["zz_hat"])"#).expect("parses").humans;
     assert_eq!(humans, [
-        HumanPlace { model: "zz_body".to_owned(), at: Vec3::new(1.0, 0.0, -2.0), yaw: 0.0, shape: vec![], face: vec![] },
-        HumanPlace { model: "zz_body".to_owned(), at: Vec3::new(0.0, 0.0, 4.0), yaw: 30.0, shape: vec![("zz_arms".to_owned(), 1.5)], face: vec![("zz_grin".to_owned(), 0.5)] },
+        HumanPlace { model: "zz_body".to_owned(), at: Vec3::new(1.0, 0.0, -2.0), yaw: 0.0, does: None, shape: vec![], face: vec![], worn: vec![] },
+        HumanPlace { model: "zz_body".to_owned(), at: Vec3::new(0.0, 0.0, 4.0), yaw: 30.0, does: Some("zz_dance".to_owned()), shape: vec![("zz_arms".to_owned(), 1.5)], face: vec![("zz_grin".to_owned(), 0.5)], worn: vec!["zz_hat".to_owned()] },
     ]);
-    for bad in [r#"model: " ""#, r#"model: "a", yaw: NaN"#, r#"model: "a", shape: [("", 1.0)]"#, r#"model: "a", face: [("b", inf)]"#] {
+    for bad in [r#"model: " ""#, r#"model: "a", yaw: NaN"#, r#"model: "a", does: " ""#, r#"model: "a", shape: [("", 1.0)]"#, r#"model: "a", face: [("b", inf)]"#] {
         assert!(matches!(with(&format!("({bad}, at: (0.0, 0.0, 0.0))")), Err(LevelError::Invalid { .. })), "{bad}");
     }
     assert!(matches!(with(r#"(model: "a")"#), Err(LevelError::Parse(_))), "no place");

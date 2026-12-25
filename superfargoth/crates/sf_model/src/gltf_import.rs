@@ -47,10 +47,10 @@ impl ModelImporter for GltfImporter {
     fn import(&self, path: &str, bytes: &[u8]) -> Result<Model, ImportError> {
         let err = |message: String| ImportError { path: path.to_owned(), message };
         let gltf = parse_gltf(bytes).map_err(err)?;
-        let mut buffers = Vec::new();
+        let mut buffers: Vec<&[u8]> = Vec::new();
         for buffer in gltf.document.buffers() {
             match buffer.source() {
-                BufferSource::Bin => buffers.push(gltf.blob.clone().ok_or_else(|| err("missing BIN chunk".into()))?),
+                BufferSource::Bin => buffers.push(gltf.blob.as_deref().ok_or_else(|| err("missing BIN chunk".into()))?),
                 BufferSource::Uri(uri) => return Err(err(format!("external buffer {uri:?}: ship a .glb instead"))),
             }
         }
@@ -68,8 +68,7 @@ impl ModelImporter for GltfImporter {
             .animations()
             .flat_map(|a| a.channels().map(|c| c.target().node().index()).collect::<Vec<_>>())
             .collect();
-        let scene = gltf.document.default_scene().or_else(|| gltf.document.scenes().next());
-        let Some(scene) = scene else { return Ok(model) };
+        let Some(scene) = sf_gltf::first_scene(&gltf) else { return Ok(model) };
         let mut stack: Vec<(gltf::Node<'_>, Option<u32>)> = scene.nodes().map(|n| (n, None)).collect::<Vec<_>>().into_iter().rev().collect();
         // glTF node index → model node index, and skinned meshes whose
         // palettes wait for every joint node to exist.
@@ -98,7 +97,7 @@ impl ModelImporter for GltfImporter {
                     if primitive.mode() != Mode::Triangles {
                         continue;
                     }
-                    let reader = primitive.reader(|b| buffers.get(b.index()).map(Vec::as_slice));
+                    let reader = primitive.reader(|b| buffers.get(b.index()).copied());
                     let Some(positions) = reader.read_positions() else { continue };
                     let positions: Vec<[f32; 3]> = positions.collect();
                     let count = u32::try_from(positions.len()).map_err(|_| err("too many vertices".into()))?;
@@ -146,14 +145,17 @@ impl ModelImporter for GltfImporter {
 }
 
 const MESHOPT: &str = "EXT_meshopt_compression";
+/// Bytes one packed byte can become: a block of 256 elements says "all alike" with two bits for each of their bytes.
+const MESHOPT_MOST: usize = 1024; // tunables: const (file layout)
 const QUANTIZED: &str = "KHR_mesh_quantization";
 
 /// Parses a glTF/GLB, decoding the two extensions this importer supports
 /// itself (`EXT_meshopt_compression`, `KHR_mesh_quantization`) first.
 fn parse_gltf(bytes: &[u8]) -> Result<gltf::Gltf, String> {
     if !mentions(bytes, MESHOPT.as_bytes()) && !mentions(bytes, QUANTIZED.as_bytes()) {
-        return gltf::Gltf::from_slice(bytes).map_err(|e| e.to_string());
+        return sf_gltf::open(bytes, sf_gltf::Part::Scene);
     }
+    sf_gltf::check_header(bytes)?;
     let (json, bin) = if bytes.starts_with(b"glTF") {
         let glb = gltf::binary::Glb::from_slice(bytes).map_err(|e| e.to_string())?;
         (glb.json.into_owned(), glb.bin.map(std::borrow::Cow::into_owned))
@@ -164,10 +166,10 @@ fn parse_gltf(bytes: &[u8]) -> Result<gltf::Gltf, String> {
     let uses_meshopt = named_extension(&root, "extensionsUsed", MESHOPT) || named_extension(&root, "extensionsRequired", MESHOPT);
     let uses_quantised = named_extension(&root, "extensionsUsed", QUANTIZED) || named_extension(&root, "extensionsRequired", QUANTIZED);
     if !uses_meshopt && !uses_quantised {
-        return gltf::Gltf::from_slice(bytes).map_err(|e| e.to_string());
+        return sf_gltf::open(bytes, sf_gltf::Part::Scene);
     }
     let glb = rewrite_compressed(root, bin.as_deref())?;
-    gltf::Gltf::from_slice(&glb).map_err(|e| e.to_string())
+    sf_gltf::open(&glb, sf_gltf::Part::Scene)
 }
 
 /// Naive byte substring search (the extension names only appear in JSON text).
@@ -295,6 +297,11 @@ fn decode_meshopt_view(ext: &gltf::json::Value, view: &gltf::json::Value, encode
         return Err(format!("{MESHOPT} filter {filter:?} is not supported (only unfiltered streams)"));
     }
     let count = usize_field(ext, "count").ok_or_else(|| format!("{MESHOPT}: missing count"))?;
+    // The decoder makes room for all of them first.
+    let stride = usize_field(ext, "byteStride").or_else(|| usize_field(view, "byteStride")).unwrap_or(0);
+    if count.checked_mul(stride).is_none_or(|n| n / MESHOPT_MOST > encoded.len()) {
+        return Err(format!("{MESHOPT}: it promises more elements than it has bytes for"));
+    }
     match ext.get("mode").and_then(gltf::json::Value::as_str).unwrap_or("ATTRIBUTES") {
         "ATTRIBUTES" => {
             let stride = usize_field(ext, "byteStride").ok_or_else(|| format!("{MESHOPT}: ATTRIBUTES needs byteStride"))?;
@@ -348,6 +355,9 @@ fn decode_vertex_stream(encoded: &[u8], stride: usize, count: usize) -> Result<V
 }
 
 fn decode_index_stream(encoded: &[u8], stride: usize, count: usize) -> Result<Vec<u8>, String> {
+    if !count.is_multiple_of(3) {
+        return Err(format!("{MESHOPT}: {count} indices are no whole triangles"));
+    }
     match stride {
         2 => {
             let indices: Vec<u16> = meshopt::decode_index_buffer(encoded, count).map_err(|e| format!("{MESHOPT}: {e}"))?;
@@ -471,7 +481,12 @@ fn dequantised_bytes(source: &[u8], accessor: &str, layout: AccessorLayout) -> R
         5122 | 5123 => 2,
         _ => 4,
     };
-    let required = if count == 0 { offset } else { offset + (count - 1) * stride + components * component_size };
+    let element = components * component_size;
+    if stride < element {
+        return Err(format!("accessor {accessor}: byteStride {stride} is less than one element"));
+    }
+    let required = count.checked_sub(1).map_or(Some(offset), |n| n.checked_mul(stride)?.checked_add(offset)?.checked_add(element));
+    let required = required.unwrap_or(usize::MAX);
     if source.len() < required {
         return Err(format!(
             "accessor {accessor}: needs {required} bytes, bufferView has {}",
@@ -536,8 +551,8 @@ fn dequantise_component(raw: f32, component: u64, normalized: bool) -> f32 {
 }
 
 /// A skin's palette: joint nodes (as model node indices) and inverse binds.
-fn skin_joints(skin: &gltf::Skin<'_>, buffers: &[Vec<u8>], node_map: &HashMap<usize, u32>) -> Result<Vec<SkinJoint>, String> {
-    let reader = skin.reader(|b| buffers.get(b.index()).map(Vec::as_slice));
+fn skin_joints(skin: &gltf::Skin<'_>, buffers: &[&[u8]], node_map: &HashMap<usize, u32>) -> Result<Vec<SkinJoint>, String> {
+    let reader = skin.reader(|b| buffers.get(b.index()).copied());
     let inverse_binds: Vec<[[f32; 4]; 4]> = reader.read_inverse_bind_matrices().map(Iterator::collect).unwrap_or_default();
     let mut joints = Vec::new();
     for (i, joint) in skin.joints().enumerate() {
@@ -643,12 +658,16 @@ fn resolve_uri(model_path: &str, uri: &str) -> String {
 }
 
 #[cfg(test)]
+#[path = "tests_damage.rs"]
+mod tests_damage;
+
+#[cfg(test)]
 #[allow(clippy::float_cmp)] // Imported values must match the file exactly.
 mod tests {
     use super::*;
 
     /// A minimal GLB: one node with a triangle and one material.
-    fn triangle_glb() -> Vec<u8> {
+    pub(super) fn triangle_glb() -> Vec<u8> {
         let mut bin = Vec::new();
         for v in [0.0f32, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0] {
             bin.extend(v.to_le_bytes());
@@ -678,7 +697,7 @@ mod tests {
     }
 
     /// Packs a JSON chunk and a BIN chunk into a GLB.
-    fn glb(json: &str, bin: Vec<u8>) -> Vec<u8> {
+    pub(super) fn glb(json: &str, bin: Vec<u8>) -> Vec<u8> {
         let mut json = json.as_bytes().to_vec();
         while !json.len().is_multiple_of(4) {
             json.push(b' ');
@@ -716,7 +735,7 @@ mod tests {
     }
 
     /// A two-joint skinned triangle with a sparse morph target.
-    fn skinned_glb() -> Vec<u8> {
+    pub(super) fn skinned_glb() -> Vec<u8> {
         let mut bin = Vec::new();
         let f32s = |bin: &mut Vec<u8>, values: &[f32]| bin.extend(values.iter().flat_map(|v| v.to_le_bytes()));
         f32s(&mut bin, &[0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 2.0, 0.0]); // 0: positions
@@ -844,7 +863,7 @@ mod tests {
     /// A cube quantised to normalised `i16` and meshopt-compressed, the way
     /// gltfpack / glTF-Transform write a `KHR_mesh_quantization` GLB (Swash
     /// `tools/assets/lib/glb.mjs:29-35`).
-    fn quantised_cube_glb(filter: Option<&str>, extra_required: Option<&str>) -> Vec<u8> {
+    pub(super) fn quantised_cube_glb(filter: Option<&str>, extra_required: Option<&str>) -> Vec<u8> {
         let corners = cube_corners();
         let mut positions = [[0u8; 8]; 8];
         let mut normals = [[0u8; 8]; 8];

@@ -49,12 +49,16 @@ pub mod ai_lab_data;
 pub mod burning;
 pub mod cloud_lab;
 pub mod weather_lab;
+mod cover;
+mod prints;
+pub mod body_parts;
 pub mod day;
 pub mod cloth;
 pub mod effects;
 pub mod heat;
 pub mod human;
 pub mod wildlife;
+pub mod ride;
 pub mod movers;
 pub mod nav;
 mod pack;
@@ -66,6 +70,7 @@ pub mod screen_edges_lab;
 mod sun_glare_tests;
 pub mod shadow_lab;
 pub mod talk_lab;
+pub mod gait_lab;
 pub mod grip_lab;
 pub mod held;
 pub mod object_use_lab;
@@ -380,6 +385,7 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     if setup.level.name == talk_lab::LEVEL {
         talk_lab::add(app);
     }
+    gait_lab::add(app, &setup.level);
     if setup.level.name == grip_lab::LEVEL {
         grip_lab::add(app);
     }
@@ -444,6 +450,7 @@ pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
         // After the viewer's `setup` (its commands applied): it creates the worldspace root.
         .init_resource::<FocusBodies>()
         .add_systems(OnEnter(WorldAlive), (spawn, spawn_lights).chain().after(crate::exterior::WorldSetup))
+        .init_resource::<LampTurn>()
         .add_systems(Update, orbit_lights)
         .add_systems(Last, report_ready);
     hold(app);
@@ -455,8 +462,10 @@ fn placed(app: &mut App, setup: &LevelSetup) {
     let (level, worldspace) = (&setup.level, &setup.worldspace);
     effects::add(app, level, worldspace);
     heat::add(app, level, worldspace);
+    body_parts::add(app, level, worldspace);
     human::add(app, level, worldspace);
     wildlife::add(app, level, worldspace);
+    ride::add(app, level, worldspace);
     burning::add(app, level, worldspace);
     cloth::add(app, level, worldspace);
     movers::add(app, level, worldspace);
@@ -611,10 +620,21 @@ fn spawn_lights(mut commands: Commands, mut registry: ResMut<WorldspaceRegistry>
     info!("level {}: {} lights ({:?}, radius {} m, orbit {} deg/s)", level.name, positions.len(), rig.layout, rig.radius, rig.orbit);
 }
 
+/// Whether the rig's lights stand still, and for how many seconds they have gone round.
+#[derive(Resource, Default)]
+pub(crate) struct LampTurn {
+    pub stopped: bool,
+    for_s: f32,
+}
+
 /// Orbiting rig lights (`orbit` deg/s): carried torches, for the cost of moving shadowed lights.
-fn orbit_lights(time: Res<Time>, level: Res<ActiveLevel>, mut lights: Query<(&LabLight, &mut CellCoord, &mut Transform)>) {
+fn orbit_lights(time: Res<Time>, mut turn: ResMut<LampTurn>, level: Res<ActiveLevel>, mut lights: Query<(&LabLight, &mut CellCoord, &mut Transform)>) {
     let Some(rig) = level.0.level.lights.as_ref().filter(|r| r.orbit != 0.0) else { return };
-    let positions = rig.positions(time.elapsed_secs());
+    if turn.stopped {
+        return;
+    }
+    turn.for_s += time.delta_secs();
+    let positions = rig.positions(turn.for_s);
     for (light, mut cell, mut transform) in &mut lights {
         if let Some(at) = positions.get(light.0) {
             let (c, t) = to_grid(WorldPos::from_f64(at.as_dvec3()));

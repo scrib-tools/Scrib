@@ -1,3 +1,4 @@
+// spec: superfargoth/docs/specs/foot-steps.md
 // Settle steps (docs/specs/test-levels.md "Settle steps", visual-checks anim.md ANIM-24): four NPCs on a bare floor go a short
 // way and stop, over and over, each at its own speed and heading. Meters, y up, x east, z south; yaw 0 faces north (-z), 180
 // south, 90 west, 270 east. The camera looks north: three cross the picture from side to side, so a slide shows, the fourth

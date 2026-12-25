@@ -13,6 +13,7 @@ bevy_app = { workspace = true, features = ["std"] }
 bevy_ecs = { workspace = true, features = ["std"] }
 glam.workspace = true
 sf_buoyancy_bevy.workspace = true
+sf_controller.workspace = true
 sf_coords.workspace = true
 sf_physics.workspace = true
 sf_physics_bevy.workspace = true
