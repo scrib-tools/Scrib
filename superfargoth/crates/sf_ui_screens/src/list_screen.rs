@@ -23,6 +23,7 @@ use sf_ui_inventory::{ItemInfo, PictureSubject, Verdict};
 use crate::carry::change_words;
 use crate::inventory::{ItemPicture, PictureRank};
 use crate::kit::{self, FullScreen, GAP, Row};
+use crate::scroll_mark::Section;
 use crate::widgets::{ScreenColors, StatBar, breaks_as_measured, breaks_words, classes, label, part, part_as, role, set_label, show, spawn_bar, text_px};
 use crate::{is_target, on_target, screen_of};
 
@@ -389,7 +390,7 @@ pub(crate) fn write_detail(
     }
     for block in &detail.blocks {
         let node = Node { flex_direction: FlexDirection::Column, flex_shrink: 0.0, margin: UiRect::top(gap(2)), row_gap: gap(1), max_width: kit::reading_width().max_width, ..Node::default() };
-        let holder = c.spawn((part("sf-list-block"), node, ChildOf(parent))).id();
+        let holder = c.spawn((part("sf-list-block"), Section, node, ChildOf(parent))).id();
         if !block.title.is_empty() {
             c.spawn((kit::small_text("sf-list-heading", block.title.clone(), colors), ChildOf(holder)));
         }
