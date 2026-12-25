@@ -132,7 +132,9 @@ mod tests {
             settings: defaults(),
         });
         let mut app = App::new();
-        app.add_plugins((TunablesPlugin, CrashPlugin, bevy_log::LogPlugin { custom_layer: log_layer, ..Default::default() }));
+        // This test's lines only: the log is the process's, and a line of a test beside it would push one of the two out.
+        let filter = format!("off,{}=warn", module_path!());
+        app.add_plugins((TunablesPlugin, CrashPlugin, bevy_log::LogPlugin { filter, custom_layer: log_layer, ..Default::default() }));
         let mut set = |name: &str, value: &str| {
             app.world_mut().write_message(SetTunable::new(name, value, SetBy::Console));
             app.update();

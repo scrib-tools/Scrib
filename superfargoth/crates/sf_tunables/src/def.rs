@@ -290,6 +290,12 @@ impl<T: Type> Def<T> {
     }
 }
 
+/// The names, lowercase, of those of `defs` that a bake uses ([`Lifetime::Bake`]).
+pub fn baked_names<'a>(defs: impl IntoIterator<Item = &'a dyn AnyDef>) -> std::collections::BTreeSet<String> {
+    let baked = defs.into_iter().filter(|d| d.spec().meta.lifetime == Lifetime::Bake);
+    baked.map(|d| d.name().to_ascii_lowercase()).collect()
+}
+
 /// Any [`Def`], for a crate's `TUNABLES: &[&dyn AnyDef]` list.
 pub trait AnyDef: Sync {
     fn name(&self) -> &'static str;

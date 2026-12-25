@@ -99,6 +99,11 @@ pub struct BuildConfig {
     pub cell_height: f32,
     /// Cells per tile side; a tile spans `tile_cells × cell_size` meters.
     pub tile_cells: u16,
+    /// Distance between the points where a polygon's surface height is measured, meters.
+    pub detail_spacing: f32,
+    /// Farthest that surface may be off the voxels at such a point before the point is kept, meters.
+    /// One polygon keeps at most as many as the backend's format holds; past that it may be further off.
+    pub detail_error: f32,
 }
 
 impl BuildConfig {
@@ -158,6 +163,16 @@ impl BuildConfig {
             return Err(NavError::InvalidConfig(format!(
                 "agent class {}: radius {} m, height {} m, climb {} m or slope {} degrees out of range",
                 c.id.0, c.radius, c.height, c.max_climb, c.max_slope_deg
+            )));
+        }
+        // Closer than a voxel measures the same one again.
+        if !(positive(self.detail_spacing)
+            && self.detail_spacing >= self.cell_size
+            && not_negative(self.detail_error))
+        {
+            return Err(NavError::InvalidConfig(format!(
+                "agent class {}: surface heights every {} m (at least a cell, {} m) within {} m",
+                c.id.0, self.detail_spacing, self.cell_size, self.detail_error
             )));
         }
         // In f32 first: `border_cells` can't count past its own type.

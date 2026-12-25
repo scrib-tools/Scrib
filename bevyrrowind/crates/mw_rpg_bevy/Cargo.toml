@@ -12,6 +12,8 @@ doctest = false
 [dependencies]
 # Sub-crates, as the framework's plugin crates take them (superfargoth ARCHITECTURE §8b rule 6).
 bevy_app = { workspace = true, features = ["std"] }
+# The script gauges (`mwscript/*`); already in the graph through `mw_walkers_bevy`.
+sf_diag_bevy.workspace = true
 # How a spell asks for its particle effects (`cast::fx`): the message and the records, no renderer.
 sf_fx = { workspace = true, features = ["bevy"] }
 # A flying spell's model, ball and light (`cast::bolt_look`); all already in the graph through `mw_actors_bevy`.

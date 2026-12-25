@@ -282,7 +282,7 @@ impl Report {
 
         let gates: Vec<GateResult> = gates
             .iter()
-            .map(|gate| gate.evaluate(recorder, stats.as_ref(), &counters))
+            .map(|gate| gate.evaluate_among(gates, recorder, stats.as_ref(), &counters))
             .collect();
         let passed = gates.iter().all(|g| g.passed);
 

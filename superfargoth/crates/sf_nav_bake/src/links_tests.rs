@@ -80,6 +80,8 @@ fn bake(t: &Tunables) -> LinkReport {
         cell_size: 0.2,
         cell_height: 0.1,
         tile_cells: 40,
+        detail_spacing: 1.2,
+        detail_error: 0.1,
     };
     let area = AreaDef {
         id: GROUND,

@@ -92,13 +92,14 @@ impl Plugin for ConsoleWiring {
 }
 
 /// Vanilla console functions the result runner can't run (they need the world, not the RPG
-/// state): `ToggleCollision` / `TCL` and `CenterOnCell` / `COC`. Console commands, so they win
-/// over the `MWScript` fallback and complete like the other commands.
+/// state): `ToggleCollision` and `CenterOnCell`. Console commands, so they win over the `MWScript`
+/// fallback and complete like the other commands. Morrowind's short forms and its names for what the
+/// framework's console does are records ([`console_names`]).
 fn register_cheats(app: &mut App) {
     app.add_systems(Update, feed_no_clip_look);
+    sf_stats_bevy::add_god_command(app, sf_stats_bevy::sf_stats::StatOwner::Player(mw_game_core::player::HOST_KEY));
     app.add_console_command(
         CommandSpec::new("togglecollision")
-            .alias("tcl")
             .help("No-clip for the player (ToggleCollision): fly where the camera looks, through geometry, no gravity"),
         |inv| {
             let text = toggle_collision(inv.ctx)?;
@@ -108,7 +109,6 @@ fn register_cheats(app: &mut App) {
     );
     app.add_console_command(
         CommandSpec::new("centeroncell")
-            .alias("coc")
             .help(
                 "Travels to a cell (CenterOnCell): an interior by name (its first door's arrival marker), \
                  an exterior by cell or region name, or grid `x y` (the square's centre, on the ground)",
@@ -373,6 +373,13 @@ fn center_on_cell(world: &mut World, cell: &str) -> Result<String, String> {
     Ok(text)
 }
 
+/// The names for commands in `db` (`sf.console.alias` records: `bevyrrowind/base/records/console_aliases.ron`, any mod's), for
+/// [`sf_console_bevy::set_console_aliases`].
+pub fn console_names(db: &sf_records::RecordDb) -> Vec<(String, String)> {
+    use sf_console_bevy::sf_console::AliasRecord;
+    db.iter::<AliasRecord>().map(|(id, record)| (id.as_str().to_owned(), record.runs.clone())).collect()
+}
+
 /// Lines no command or variable claims run as `MWScript` through the dialogue's result runner
 /// ([`mw_rpg_bevy::dialogue::Rpg::run_console`]); console commands always win.
 fn register_mwscript(app: &mut App) {
@@ -417,22 +424,26 @@ fn mwscript_names() -> Vec<String> {
 /// [`ConsolePlugin`] and [`LiveAb`]; `ssao` and `contactshadows` need the quality tunables,
 /// `sf_sky_bevy::ShadowQualityPlugin`).
 fn register(app: &mut App) {
+    // tunables: not in the catalog (console switch, starts as the live scene's value: a stored one would be overwritten)
     let gi =app.add_console_var(VarSpec::bool(GI_VAR, false).help(
         "Dynamic probe GI (sf_gi_bevy), live; starts on where the GI runs (High/Ultra raster, interior start), off and fixed without it (--off gi)",
     ));
     app.add_feature_switch(&GI_SWITCH);
     let gain = sf_gi_bevy::GiVolume::default();
     let gi_intensity = app.add_console_var(
+        // tunables: not in the catalog (console switch, starts as the live scene's value: a stored one would be overwritten)
         VarSpec::float(GI_INTENSITY_VAR, f64::from(gain.intensity))
             .float_range(0.0, 16.0)
             .help("GI gain: multiplier on the probe irradiance (1 = the traced bounce as is; try 1-4), live on every GI volume; starts as the live volume's"),
     );
     let gi_ambient = app.add_console_var(
+        // tunables: not in the catalog (console switch, starts as the live scene's value: a stored one would be overwritten)
         VarSpec::float(GI_AMBIENT_VAR, f64::from(gain.ambient_scale))
             .float_range(0.0, 4.0)
             .help("Flat ambient kept inside the GI volume (0 = the probes replace it, 1 = full ambient on top), live on every GI volume; starts as the live volume's"),
     );
     let reflectance = app.add_console_var(
+        // tunables: not in the catalog (console switch, starts as the live scene's value: a stored one would be overwritten)
         VarSpec::float(TERRAIN_REFLECTANCE_VAR, f64::from(sf_terrain_bevy::DEFAULT_REFLECTANCE))
             .float_range(0.0, 1.0)
             .help("Terrain reflectance, Bevy scale (F0 = 0.16 x r^2; 0.5 = F0 0.04, 0 = no specular), live; wet ground still mixes toward water; starts as the terrain's (RO-16: try 0.2-0.4)"),
@@ -785,6 +796,12 @@ pub(crate) mod tests {
         register(&mut app);
         register_mwscript(&mut app);
         register_cheats(&mut app);
+        // `ai.run` comes with the game's `AiPlugin`.
+        sf_ai_bevy::think::add(&mut app);
+        let shipped = console_names(mw_environment_bevy::shadow_tunables::base_records());
+        assert!(shipped.iter().any(|(name, _)| name == "coe"), "the shipped names: {shipped:?}");
+        let refused = sf_console_bevy::set_console_aliases(app.world_mut(), shipped);
+        assert_eq!(refused, Vec::<String>::new(), "every shipped name runs something of this console");
         app
     }
 
@@ -802,6 +819,73 @@ pub(crate) mod tests {
         assert!(app.world().get::<NoClip>(e).is_none());
         assert_eq!(app.world().get::<ActionBody>(e).unwrap().loco.mode, sf_controller::MoverMode::Ground);
         assert!(app.world().resource::<DevConsole>().complete("toggleco").candidates.contains(&"togglecollision".to_owned()));
+    }
+
+    #[test]
+    fn tfow_flips_the_maps_cover() {
+        let mut app = app();
+        app.world_mut().resource_mut::<Tunables>().register_all(sf_map::TUNABLES).unwrap();
+        let on = |app: &App| {
+            let t = app.world().resource::<Tunables>();
+            t.flag(t.id("map.cover.enabled").unwrap())
+        };
+        assert!(on(&app));
+        run(&mut app, "tfow");
+        assert!(!on(&app), "{:?}", log(&app));
+        assert!(log(&app).iter().any(|l| l.starts_with("map.cover.enabled")), "it says what it did: {:?}", log(&app));
+        run(&mut app, "ToggleFogOfWar");
+        assert!(on(&app), "{:?}", log(&app));
+    }
+
+    #[test]
+    fn tgm_keeps_the_players_health() {
+        use sf_stats_bevy::sf_stats::{CauseKind, Inputs, Rebase, Role, Settle, Sheet, StatDef, StatIdx, StatKind, StatOp, StatOwner, StatTable, TestModel};
+        use sf_stats_bevy::{SfStatsPlugin, StatCommand, StatRules, StatTableRes, Stats};
+        let mut app = app();
+        app.add_plugins(SfStatsPlugin).insert_resource(bevy_time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(50)));
+        let kind = StatKind::Pool { depleted_below: 1.0, rebase: Rebase::KeepCurrent };
+        let vigour = StatDef { key: "vigour".into(), kind, group: "test".into(), public: false, label: String::new() };
+        let table = StatTable::new(vec![vigour], &[(Role::Health, "vigour".into())]).unwrap();
+        let rules = TestModel::default().rules();
+        let mut sheet = Sheet::new(&table);
+        sheet.settle(&table, &rules, &Inputs::default(), Settle::NewCharacter);
+        let player = StatOwner::Player(mw_game_core::player::HOST_KEY);
+        app.insert_resource(StatTableRes(std::sync::Arc::new(table))).insert_resource(StatRules(std::sync::Arc::new(rules)));
+        let e = app.world_mut().spawn(Stats::new(player, sheet, Inputs::default())).id();
+        let health = StatIdx(0);
+        let set = |app: &mut App, kind, value| {
+            app.world_mut().write_message(StatCommand::new(player, kind, vec![StatOp::PoolSetCurrent { pool: health, value }]));
+            app.update();
+            app.world().get::<Stats>(e).unwrap().view(&app.world().resource::<StatTableRes>().0).current(health)
+        };
+        app.update();
+        assert_eq!(set(&mut app, CauseKind::Debug, 30.0).to_bits(), 30f32.to_bits());
+        run(&mut app, "tgm");
+        assert!(log(&app).iter().any(|l| l.starts_with("god mode: on")), "{:?}", log(&app));
+        assert_eq!(set(&mut app, CauseKind::Script, 0.0).to_bits(), 30f32.to_bits());
+        run(&mut app, "ToggleGodMode");
+        assert!(log(&app).iter().any(|l| l == "god mode: off"), "{:?}", log(&app));
+        assert_eq!(set(&mut app, CauseKind::Script, 0.0).to_bits(), 0f32.to_bits());
+    }
+
+    #[test]
+    fn tai_stops_everybodys_thinking() {
+        let mut app = app();
+        app.insert_resource(bevy_time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(50)));
+        app.update();
+        let thinks = |app: &App| app.world().resource::<sf_ai_bevy::AiThinking>().0;
+        assert!(thinks(&app));
+        run(&mut app, "tai");
+        app.update();
+        assert!(log(&app).iter().any(|l| l.starts_with("AI: off")), "{:?}", log(&app));
+        assert!(!thinks(&app));
+        run(&mut app, "ToggleAI");
+        app.update();
+        assert!(log(&app).iter().any(|l| l == "AI: on"), "{:?}", log(&app));
+        assert!(thinks(&app));
+        run(&mut app, "tai off");
+        app.update();
+        assert!(!thinks(&app));
     }
 
     #[test]
@@ -885,7 +969,7 @@ pub(crate) mod tests {
             let travels = app.world().resource::<Messages<sf_world_bevy::StartTravel>>();
             travels.get_cursor().read(travels).last().cloned().unwrap_or_else(|| panic!("{line}: {:?}", log(app)))
         };
-        for (line, (x, y)) in [("coc balmora", (-3.0, -2.0)), ("COC -2 -9", (-2.0, -9.0))] {
+        for (line, (x, y)) in [("coc balmora", (-3.0, -2.0)), ("COC -2 -9", (-2.0, -9.0)), ("coe -2 -9", (-2.0, -9.0)), ("CenterOnExterior -3, -2", (-3.0, -2.0))] {
             let sent = travel(&mut app, line);
             assert_eq!((sent.traveler, sent.to.worldspace.as_str()), (cam, mw_world::ids::EXTERIOR), "{line}");
             let centre = mw_world::convert::world_pos([x * 8192.0 + 4096.0, y * 8192.0 + 4096.0, 0.0]);
@@ -902,11 +986,19 @@ pub(crate) mod tests {
     fn mwscript_lines_run_on_the_player_and_commands_still_win() {
         use sf_records::{RecordDb, RecordId};
         let mut app = app();
-        app.insert_resource(mw_rpg_bevy::dialogue::Rpg::new(std::sync::Arc::new(RecordDb::new())).unwrap());
+        let flag = RecordId::new("zz_flag");
+        let mut db = RecordDb::new();
+        mw_records::register_kinds(&mut db).unwrap();
+        let source = db.add_source("made_up_mod", &[]);
+        db.define(source, flag.clone(), tes3::esp::GlobalVariable { id: "zz_flag".into(), ..Default::default() }).unwrap();
+        app.insert_resource(mw_rpg_bevy::dialogue::Rpg::new(std::sync::Arc::new(db)).unwrap());
         run(&mut app, "player->AddItem gold_001 5");
         run(&mut app, "AddItem \"gold_001\" 2");
         let gold = RecordId::new("gold_001");
         assert_eq!(app.world().resource::<mw_rpg_bevy::dialogue::Rpg>().state.pc.loadout.count(&gold), 7, "{:?}", log(&app));
+        // `set <name> to <value>`: a script's global goes to the script, a variable of ours stays ours.
+        run(&mut app, "set zz_flag to 3");
+        assert_eq!(app.world().resource::<mw_rpg_bevy::dialogue::Rpg>().state.globals.get(&flag), Some(&3.0), "{:?}", log(&app));
         run(&mut app, "FooBar 1");
         // `off` is a console command: it wins over MWScript.
         run(&mut app, "off terrain");

@@ -16,6 +16,7 @@
 //! - Footsteps: animated movers near the listener step on their clips' `SoundGen` text keys (the
 //!   graph's `footstep` events); movers without an animator fall back to a `StrideTimer`. The
 //!   sound follows the vanilla boots weight rule (`Footwear`).
+//! - A shooter's clips ([`clip_sounds`]): the `Sound: <id>` keys of its moves, the pull and the release of a shot.
 //! - Interior beds: vanilla interiors get their ambience from sound activators (positional, the
 //!   emitters above); the `AmbienceLayers` "cell" bed table for the modern preset is a follow-up.
 //!
@@ -28,6 +29,7 @@
 //!   straight to Done).
 //! - Boots: an NPC's footsteps follow the boots it wears (`mw_actors` auto-equip, weight class).
 
+mod clip_sounds;
 mod impacts;
 mod music;
 mod script_sound;
@@ -107,6 +109,7 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, vfs: &Arc<Vfs>) {
                 swing_door_sounds.after(sf_interaction_bevy::DoorSystems::Default),
                 add_footsteps,
                 anim_footsteps,
+                clip_sounds::anim_sounds.run_if(on_message::<AnimEvent>),
                 footsteps,
                 emitter_census,
             )
@@ -747,7 +750,12 @@ pub mod voices {
             env.loading.remove(&path);
             env.decoding.push((path, AsyncComputeTaskPool::get().spawn(async move { decode(&source) })));
         }
-        env.loading.retain(|_, h| !server.load_state(h.id()).is_failed());
+        // A broken file is known as one without loudness: not read and logged again at its next line.
+        let broken: Vec<String> = env.loading.iter().filter(|(_, h)| server.load_state(h.id()).is_failed()).map(|(path, _)| path.clone()).collect();
+        for path in broken {
+            env.loading.remove(&path);
+            env.ready.insert(path, Arc::default());
+        }
         let mut done = Vec::new();
         env.decoding.retain_mut(|(path, task)| match block_on(poll_once(task)) {
             Some(result) => {
@@ -1027,3 +1035,5 @@ mod tests {
 
 #[cfg(test)]
 mod step_tests;
+#[cfg(test)]
+mod clip_sounds_tests;

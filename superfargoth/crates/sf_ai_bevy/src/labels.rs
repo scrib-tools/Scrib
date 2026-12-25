@@ -323,6 +323,7 @@ pub fn world_height(px_at_1080: f32, distance_m: f32, fov_rad: f32) -> f32 {
 /// Registers the `ai.labels` console variable, [`AiLabelSettings`] bound to the `ai.labels.*`
 /// tunables, and [`AiLabelNames`] (the default unless the game inserted one).
 pub(crate) fn add(app: &mut App) {
+    // tunables: not in the catalog (console switch of a debug overlay, for one session)
     let var = app.add_console_var(VarSpec::bool("ai.labels", false).help("Draw what every nearby NPC is doing, where and why"));
     app.insert_resource(AiLabelVar(var)).init_resource::<AiLabelSettings>().init_resource::<AiLabelNames>();
     let _range = app.add_tunable(&LABELS_RANGE_M).bind_resource(|s: &mut AiLabelSettings, v| s.range_m = v);

@@ -115,7 +115,7 @@ fn aim_shots<G: GroundProbe + Resource>(
                     hurt: HurtShape::from_capsule(m.params.radius, m.params.height),
                 });
                 let world = |from, dir, max| ground.as_ref()?.probe_one(ProbeQuery::ray(from, dir, max)).map(|h| h.distance);
-                aim_point(pose.eye, pose.rotation * Vec3::NEG_Z, settings.muzzle(body), settings.trace_max_m, world, fighters.chain(walkers))
+                aim_point(pose.eye, pose.aim * Vec3::NEG_Z, settings.muzzle(body), settings.trace_max_m, world, fighters.chain(walkers))
             })
         };
         input.sampler.set_aim(aim);

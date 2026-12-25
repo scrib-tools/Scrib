@@ -41,10 +41,33 @@ pub fn by_eye<H: Copy>(
     owner: impl FnOnce(BodyId) -> Option<H>,
     characters: &[AimBody<H>],
 ) -> Option<(H, f32)> {
-    let origin = eye.offset(dir * arm);
-    let mut best: Option<(Option<H>, f32)> = world
-        .and_then(|w| w.probe(AIM_LAYERS).cast(&ProbeQuery::ray(origin, dir, max)))
-        .map(|(body, hit)| (owner(body), hit.distance));
+    let (met, distance) = first_met(world, AIM_LAYERS, eye.offset(dir * arm), dir, max, characters)?;
+    let handle = match met {
+        Met::Character(handle) => handle,
+        Met::Body(body) => owner(body)?,
+    };
+    Some((handle, distance))
+}
+
+/// What a line meets first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Met<H> {
+    Character(H),
+    Body(BodyId),
+}
+
+/// The nearest of `world`'s bodies on `layers` and the `characters` along `dir` (normalized) from `origin`, within `max`
+/// metres, and how far it is.
+#[must_use]
+pub fn first_met<H: Copy>(
+    world: Option<&PhysicsWorld>,
+    layers: Layer,
+    origin: WorldPos,
+    dir: Vec3,
+    max: f32,
+    characters: &[AimBody<H>],
+) -> Option<(Met<H>, f32)> {
+    let mut best = world.and_then(|w| w.probe(layers).cast(&ProbeQuery::ray(origin, dir, max))).map(|(body, hit)| (Met::Body(body), hit.distance));
     for c in characters {
         let base = origin.delta_f32(c.feet);
         let r = c.radius.max(0.05);
@@ -54,10 +77,10 @@ pub fn by_eye<H: Copy>(
             && t <= max
             && best.is_none_or(|(_, bt)| t < bt)
         {
-            best = Some((Some(c.handle), t));
+            best = Some((Met::Character(c.handle), t));
         }
     }
-    best.and_then(|(h, t)| Some((h?, t)))
+    best
 }
 
 /// Distance along `dir` (normalized, from the origin) to the capsule around the segment `lo`-`hi` of radius `r`: the

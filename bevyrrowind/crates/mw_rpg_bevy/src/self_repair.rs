@@ -34,14 +34,17 @@ use sf_stats_bevy::sf_stats::{CauseKind, StatOp, StatOwner};
 use sf_stats_bevy::{StatCommand, StatTick, Stats};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, def};
+use sf_ui_bevy::ScreenStackRes;
 use sf_ui_bevy::motion::UiFeelEvent;
-use sf_ui_screens::{InventoryOutcome, ScreenSystems};
+use sf_ui_screens::{InventoryOutcome, ScreenSystems, SheetRowChosen};
 
 use crate::alchemy::percent;
 use crate::dialogue::{Rpg, gmst_text};
 use crate::fight_gate::FightGate;
 use crate::inventory::ItemRecords;
+use crate::self_repair_screen::SELF_REPAIR;
 use crate::stats::MwStats;
+use crate::window_work::{WindowWork, came};
 
 /// Salt bit of a repair's rolls, apart from a brew's, a drink's and a meal's.
 const REPAIR_SEED_SALT: u64 = 1 << 60; // tunables: const (seed layout)
@@ -157,15 +160,32 @@ pub fn add(app: &mut App) {
         .add_message::<RepairEvent>()
         .add_message::<UiFeelEvent>()
         .add_message::<StatCommand>()
+        .add_message::<SheetRowChosen>()
+        .configure_sets(Update, WindowWork::SelfRepair.run_if(at_work))
         .add_systems(
             Update,
             (open_session, apply_requests)
                 .chain()
                 .after(crate::item_use::apply_item_use)
                 .after(ScreenSystems::Input)
-                .before(crate::inventory_ui::sync_open),
+                .before(crate::inventory_ui::sync_open)
+                .in_set(WindowWork::SelfRepair),
         );
     let _ = app.add_tunable(&ENABLED).bind_resource(|s: &mut SelfRepairSettings, v| s.enabled = v);
+}
+
+/// Whether the window's systems, the screen's too, have something to do: a session or its screen is there, or something came
+/// for them ([`crate::window_work`]).
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn at_work(
+    session: Res<RepairSession>,
+    stack: Option<Res<ScreenStackRes>>,
+    mut asks: MessageReader<RepairOpen>,
+    mut chosen: MessageReader<SheetRowChosen>,
+    mut requests: MessageReader<RepairRequest>,
+) -> bool {
+    let asked = came(&mut asks) | came(&mut chosen) | came(&mut requests);
+    asked || session.open.is_some() || stack.is_some_and(|s| s.0.is_open(SELF_REPAIR))
 }
 
 /// Who may start repairing: `item_use` asks it when the player uses a tool.
@@ -194,7 +214,7 @@ impl RepairDoor<'_, '_> {
 
 /// A [`RepairOpen`] of the host player starts a session; one that is open goes on (Use repeats while held).
 #[allow(clippy::needless_pass_by_value)] // system parameters
-fn open_session(mut asks: MessageReader<RepairOpen>, rpg: Option<Res<Rpg>>, mut session: ResMut<RepairSession>) {
+pub(crate) fn open_session(mut asks: MessageReader<RepairOpen>, rpg: Option<Res<Rpg>>, mut session: ResMut<RepairSession>) {
     let Some(rpg) = rpg else { return asks.clear() };
     for ask in asks.read().filter(|a| a.player == PlayerId::HOST) {
         if session.open.is_none()
