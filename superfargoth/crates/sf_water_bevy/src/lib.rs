@@ -900,6 +900,7 @@ impl Plugin for WaterPlugin {
             app.add_plugins(RenderOrderPlugin);
         }
         load_shader_library!(app, "shaders/water_local_swell.wesl");
+        load_shader_library!(app, "shaders/water_crest_light.wesl");
         load_shader_library!(app, "shaders/water_thin_film.wesl");
         load_shader_library!(app, "shaders/water_common.wesl");
         load_shader_library!(app, "shaders/water_shore.wesl");
