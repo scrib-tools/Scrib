@@ -557,6 +557,24 @@ fn the_builtin_records_carry_the_concern_rows() {
     assert!(feeds.feed("change.snuffed").is_some());
 }
 
+/// Every call-out of the game can be meant, and somebody has words for it: a voice of Morrowind's or a line of the pack with its text.
+#[test]
+fn every_shipped_call_out_has_a_voice_or_a_line() {
+    use sf_rpg::rules::Concept;
+    let db = base_record_db();
+    let (_, pack) = mw_rpg::checks::PackTexts::builtin().pack().expect("the shipped files compile");
+    let mut seen = 0;
+    for (id, def) in db.iter::<sf_ai::CalloutDef>() {
+        def.check().unwrap_or_else(|e| panic!("{id}: {e}"));
+        let voiced = mw_rpg::VOICE_CONCEPTS.iter().any(|(_, c)| *c == def.say.as_str());
+        let mut lines = pack.rules.iter().filter(|r| r.concept == Concept::Named(def.say.clone())).filter_map(|r| r.line.as_ref()).peekable();
+        assert!(voiced || lines.peek().is_some(), "{id}: nobody has words for {}", def.say);
+        assert!(lines.all(|l| pack.text(&l.response).is_some_and(|t| !t.is_empty())), "{id}: a line without its text");
+        seen += 1;
+    }
+    assert!(seen > 0, "the call-outs are read");
+}
+
 /// The option pages' order comes from the framework's record file through the profile's mod load; a mod's file moves a page
 /// and places one of its own.
 #[test]

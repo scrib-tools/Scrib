@@ -5,14 +5,17 @@
 //   below     Hurt: said by the blow that takes health under this share. `within_m`, FriendDown: how far off one still says it.
 // The first shout of a fight, `bark.attack`, and of a flight, `bark.flee`, are the engine's own and need only a rule.
 [
-  // Chance 0: silent until somebody wants more talk.
-  define(kind: "sf.ai.callout", id: "sample/suspects", value: (on: Suspects, say: "bark.suspects", urgency: Reaction, after_s: 0.5, again_s: 20.0, chance: 0.0)),
-  define(kind: "sf.ai.callout", id: "sample/lost", value: (on: Loses, say: "bark.lost", urgency: Alarm, after_s: 1.0, again_s: 20.0)),
-  define(kind: "sf.ai.callout", id: "sample/found", value: (on: Finds, say: "bark.found", urgency: Combat, again_s: 20.0)),
-  define(kind: "sf.ai.callout", id: "sample/gave_up", value: (on: GivesUp, say: "bark.gave_up", urgency: Reaction, after_s: 0.5, again_s: 20.0)),
-  define(kind: "sf.ai.callout", id: "sample/hurt", value: (on: Hurt, say: "bark.hurt", urgency: Combat, below: Some(0.35), again_s: 20.0)),
-  define(kind: "sf.ai.callout", id: "sample/friend_down", value: (on: FriendDown, say: "bark.friend_down", urgency: Combat, again_s: 20.0, within_m: 20.0)),
-  define(kind: "sf.ai.callout", id: "sample/foe_down", value: (on: FoeDown, say: "bark.foe_down", urgency: Combat, again_s: 20.0, chance: 0.0)),
+  // Talkative (owner, 2026-12-25, option C): a word on every suspicion and a cry at blows, the same one again after 8 s at the earliest.
+  define(kind: "sf.ai.callout", id: "sample/suspects", value: (on: Suspects, say: "bark.suspects", urgency: Reaction, after_s: 0.5, again_s: 8.0)),
+  define(kind: "sf.ai.callout", id: "sample/lost", value: (on: Loses, say: "bark.lost", urgency: Alarm, after_s: 1.0, again_s: 8.0)),
+  define(kind: "sf.ai.callout", id: "sample/found", value: (on: Finds, say: "bark.found", urgency: Combat, again_s: 8.0)),
+  define(kind: "sf.ai.callout", id: "sample/gave_up", value: (on: GivesUp, say: "bark.gave_up", urgency: Reaction, after_s: 0.5, again_s: 8.0)),
+  // Any blow; the one that hurts badly is the more urgent and is said instead.
+  define(kind: "sf.ai.callout", id: "sample/hit", value: (on: Hurt, say: "bark.hit", urgency: Reaction, again_s: 8.0)),
+  define(kind: "sf.ai.callout", id: "sample/hurt", value: (on: Hurt, say: "bark.hurt", urgency: Combat, below: Some(0.35), again_s: 8.0)),
+  define(kind: "sf.ai.callout", id: "sample/friend_down", value: (on: FriendDown, say: "bark.friend_down", urgency: Combat, again_s: 8.0, within_m: 20.0)),
+  // Chance 0: silent until somebody wants it; the owner's option does not have it.
+  define(kind: "sf.ai.callout", id: "sample/foe_down", value: (on: FoeDown, say: "bark.foe_down", urgency: Combat, again_s: 8.0, chance: 0.0)),
 
   define(kind: "sf.dialogue.rule", id: "brute/attack", value: (
     concept: Named("bark.attack"), criteria: ["speaker.id is sample/brute"], line: Some((topic: "bark", response: "brute-attack")),
@@ -31,6 +34,9 @@
   )),
   define(kind: "sf.dialogue.rule", id: "brute/gave_up", value: (
     concept: Named("bark.gave_up"), criteria: ["speaker.id is sample/brute"], line: Some((topic: "bark", response: "brute-gave-up")),
+  )),
+  define(kind: "sf.dialogue.rule", id: "brute/hit", value: (
+    concept: Named("bark.hit"), criteria: ["speaker.id is sample/brute"], line: Some((topic: "bark", response: "brute-hit")),
   )),
   define(kind: "sf.dialogue.rule", id: "brute/hurt", value: (
     concept: Named("bark.hurt"), criteria: ["speaker.id is sample/brute"], line: Some((topic: "bark", response: "brute-hurt")),
@@ -58,6 +64,9 @@
   )),
   define(kind: "sf.dialogue.rule", id: "flinger/gave_up", value: (
     concept: Named("bark.gave_up"), criteria: ["speaker.id is sample/flinger"], line: Some((topic: "bark", response: "flinger-gave-up")),
+  )),
+  define(kind: "sf.dialogue.rule", id: "flinger/hit", value: (
+    concept: Named("bark.hit"), criteria: ["speaker.id is sample/flinger"], line: Some((topic: "bark", response: "flinger-hit")),
   )),
   define(kind: "sf.dialogue.rule", id: "flinger/hurt", value: (
     concept: Named("bark.hurt"), criteria: ["speaker.id is sample/flinger"], line: Some((topic: "bark", response: "flinger-hurt")),

@@ -340,7 +340,7 @@ clips for at a pick and on the way in, not while it sits (`SeatListsRead`). `amb
 (`StartErrand`, `WalkerErrand`, `MannerismRun`, `UseAlign`, `AiLinkCrossed`, ...) has a run condition for it; new ones get one too
 and a line in `drive_tests.rs` `what_waits_for_a_cause_does_not_run`, which reads each system's last run (the ones that would run there without their condition).
 
-- **Call-outs** (`superfargoth/crates/sf_ai_bevy/src/callouts.rs`): records `sf.ai.callout` say when a hunter speaks (loses, finds, gives up, is hurt, a friend falls); it only sends `BarkCue`s, after `decide_combat`. Switch `ai.callouts.enabled`: off, on in the sample.
+- **Call-outs** (`superfargoth/crates/sf_ai_bevy/src/callouts.rs`): records `sf.ai.callout` say when a hunter speaks (loses, finds, gives up, is hurt, a friend falls); it only sends `BarkCue`s, after `decide_combat`. Read with the concern rows (`load_concern_feeds`). Switch `ai.callouts.enabled`: off, on in the sample. Morrowind: `bevyrrowind/base/records/callouts.ron`; what it has no voice for is a subtitle from `base/dialogue/callouts.ron`.
 
 ## Bevy features used
 Resources and console commands only; gizmos behind feature `debug`. No Bevy navmesh crate (surveyed in the spec).

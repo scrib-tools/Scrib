@@ -140,8 +140,8 @@ impl Rpg {
     pub(crate) fn bark_said(&mut self, line: &BarkLine, sheets: &dyn mw_rpg::MwSheets) -> Option<(String, bool)> {
         let base = self.content.actors.get(&line.speaker)?.facts.id.clone();
         let Some(info) = self.content.dialogue.info(&line.line.response).cloned() else {
-            // A pack line (quick replies, DQ-39c): its text, no voice, no result script.
-            return self.content.replies.text(&line.line.response).map(|t| (t.to_owned(), false));
+            // A pack line (a quick reply's, a call-out's): its text, no voice, no result script.
+            return self.content.dialogue.pack_text(&line.line.response).map(|t| (t.to_owned(), false));
         };
         let ctx = ConversationCtx { player: line.listener, speaker: line.speaker, speaker_base: base, choice: Some(0) };
         let (subtitle, effects) = {

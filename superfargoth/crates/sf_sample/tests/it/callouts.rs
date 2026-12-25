@@ -114,11 +114,15 @@ fn it_says_that_it_lost_you_and_found_you_and_the_words_go() {
 }
 
 #[test]
-fn badly_hurt_it_says_so_and_the_other_says_that_it_fell() {
+fn a_blow_hurts_a_bad_one_more_and_the_other_says_that_it_fell() {
     let mut run = yard(true);
     run.move_to(SEEN);
     run.hears(480);
     let one = run.creature(LEFT);
+    let whole = run.health(one);
+    let said = run.strikes(one, |r| r.health(one) < whole);
+    assert!(said.contains(&"Ow!".to_owned()), "{said:?}, {} left of {whole}", run.health(one));
+    run.hears(240);
     run.weaken(one, 25.0);
     let said = run.strikes(one, |r| r.health(one) < 21.0);
     assert!(said.contains(&"That hurt badly!".to_owned()), "{said:?}, {} left", run.health(one));

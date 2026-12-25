@@ -1,0 +1,65 @@
+// What people say in a fight and on a search where Morrowind has no voice for it (superfargoth call-outs.md): subtitles without a voice
+// (owner, 2026-12-25). When is said in `records/callouts.ron`, which concept is its `say`. One more line is one more rule and its label; one of
+// the rules that fit is drawn. Creatures say nothing here. The lines are our own writing. The switch: `ai.callouts.enabled`.
+(
+    rules: [
+        (
+            id: "callout.suspects.1",
+            concept: Named("bark.suspects"),
+            criteria: ["speaker.npc == 1"],
+            line: Some((topic: "callouts", response: "callout.suspects.1")),
+        ),
+        (
+            id: "callout.suspects.2",
+            concept: Named("bark.suspects"),
+            criteria: ["speaker.npc == 1"],
+            line: Some((topic: "callouts", response: "callout.suspects.2")),
+        ),
+        (
+            id: "callout.lost.1",
+            concept: Named("bark.lost"),
+            criteria: ["speaker.npc == 1"],
+            line: Some((topic: "callouts", response: "callout.lost.1")),
+        ),
+        (
+            id: "callout.lost.2",
+            concept: Named("bark.lost"),
+            criteria: ["speaker.npc == 1"],
+            line: Some((topic: "callouts", response: "callout.lost.2")),
+        ),
+        (
+            id: "callout.gave_up.1",
+            concept: Named("bark.gave_up"),
+            criteria: ["speaker.npc == 1"],
+            line: Some((topic: "callouts", response: "callout.gave_up.1")),
+        ),
+        (
+            id: "callout.gave_up.2",
+            concept: Named("bark.gave_up"),
+            criteria: ["speaker.npc == 1"],
+            line: Some((topic: "callouts", response: "callout.gave_up.2")),
+        ),
+        (
+            id: "callout.friend_down.1",
+            concept: Named("bark.friend_down"),
+            criteria: ["speaker.npc == 1"],
+            line: Some((topic: "callouts", response: "callout.friend_down.1")),
+        ),
+        (
+            id: "callout.friend_down.2",
+            concept: Named("bark.friend_down"),
+            criteria: ["speaker.npc == 1"],
+            line: Some((topic: "callouts", response: "callout.friend_down.2")),
+        ),
+    ],
+    labels: {
+        "callout.suspects.1": "Who goes there?",
+        "callout.suspects.2": "I heard something.",
+        "callout.lost.1": "Where did they go?",
+        "callout.lost.2": "They were right here.",
+        "callout.gave_up.1": "Whoever it was, they are gone.",
+        "callout.gave_up.2": "No one here. I have looked long enough.",
+        "callout.friend_down.1": "They have killed one of us!",
+        "callout.friend_down.2": "You will pay for that!",
+    },
+)

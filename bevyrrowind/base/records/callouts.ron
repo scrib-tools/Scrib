@@ -1,0 +1,15 @@
+// When people say something in a fight and on a search (`sf.ai.callout`; superfargoth call-outs.md), talkative (owner, 2026-12-25, option C):
+// a word on every suspicion and a cry at blows, the same one again after 8 s at the earliest. Off until the owner heard it: `ai.callouts.enabled`.
+// `bark.hit` and `bark.attack` are Morrowind's own voices; the words of the others are in `dialogue/callouts.ron`. `bark.attack` at first sight and
+// `bark.flee` come without a row. One more call-out is one more row here and, without a voice, a rule there.
+//   on        Suspects, Loses, Finds, GivesUp, Hurt, FriendDown, FoeDown.
+//   after_s   the state must have lasted this long; `again_s`: until the same one says it again; `chance`: 0 to 1.
+//   below     Hurt: said by the blow that takes health under this share. `within_m`, FriendDown: how far off one still says it.
+[
+  define(kind: "sf.ai.callout", id: "suspects", value: (on: Suspects, say: "bark.suspects", urgency: Reaction, after_s: 0.5, again_s: 8.0)),
+  define(kind: "sf.ai.callout", id: "lost", value: (on: Loses, say: "bark.lost", urgency: Alarm, after_s: 1.0, again_s: 8.0)),
+  define(kind: "sf.ai.callout", id: "found", value: (on: Finds, say: "bark.attack", urgency: Combat, again_s: 8.0)),
+  define(kind: "sf.ai.callout", id: "gave_up", value: (on: GivesUp, say: "bark.gave_up", urgency: Reaction, after_s: 0.5, again_s: 8.0)),
+  define(kind: "sf.ai.callout", id: "hit", value: (on: Hurt, say: "bark.hit", urgency: Reaction, again_s: 8.0)),
+  define(kind: "sf.ai.callout", id: "friend_down", value: (on: FriendDown, say: "bark.friend_down", urgency: Combat, again_s: 8.0, within_m: 20.0)),
+]

@@ -210,6 +210,20 @@ fn attack_flee_and_thief_cues_pick_their_voice_info_with_choice_zero() {
     assert_eq!(v.local(k, &id("barked")), Some(1.0), "result script set the speaker's local");
 }
 
+/// What Morrowind has no voice for (`dialogue/callouts.ron`) is a subtitle, and the speaker is free again at once.
+#[test]
+fn a_call_out_without_a_voice_is_a_subtitle() {
+    let (mut app, _, k) = app(true);
+    cue(&mut app, k, "bark.lost", BarkUrgency::Alarm);
+    tick(&mut app);
+    let said = lines(&mut app);
+    assert!(said.len() == 1 && said[0].1.starts_with("callout.lost."), "{said:?}");
+    let shown = toasts(&app);
+    let words = app.world().resource::<Rpg>().content.dialogue.pack_text(&id(&said[0].1)).map(str::to_owned);
+    assert!(words.is_some() && shown.last() == words.as_ref(), "{shown:?}");
+    assert_eq!(app.world().resource::<BarkQueue>().playing(), 0);
+}
+
 #[test]
 fn an_unknown_speaker_or_a_far_player_gets_no_line() {
     let (mut app, _, k) = app(true);
