@@ -30,4 +30,7 @@ Nobody has seen any of it; no cost is measured. Everything is off in the game, o
 `CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0` saves disk and time.
 
 ## Tested
-Not run yet: the first build of the game crates was still going when this was pushed (see the next commit).
+By name, all green: `mw_environment_bevy` `storm` (7), `mw_exterior_bevy` `storm open_sea` (9); clippy of both with all targets; both censuses, wiki refs. Not run: the app, a window, CI,
+the water crates' own tests (no water code changed). The gap of sun is worked out on the CPU twin of the cloud shadow map: from the camera, 8 % of the sea ahead is in the sun as it opens, 1 to 20 % over
+the first two and a quarter minutes, and half to four fifths is dark (at the level's middle it opened 80 % sunlit, so the camera stands at -1000, -1000). The game's clouds start drifting while it loads, so the
+patch may stand elsewhere: sliders "Cloud cover" and "Cloud speed".

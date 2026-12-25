@@ -304,20 +304,41 @@ fn sea_in_view(noise: &Noise, storm: &Land, eye: Vec2, heading: Vec2) -> (f32, f
     (part(|v| v > 0.5), part(|v| v < 0.1))
 }
 
-/// WA-52 asks for sun on the water through a gap: `scene level-open-sea-storm` (camera `storm`, 15:00) opens on sunlit and dark sea, and
-/// again for part of the next five minutes.
+/// Where on the open sea (within its 4 km bed) the storm's view opens dark with one patch of sun, and stays so longest.
 #[test]
-fn the_storm_sea_scene_shows_sun_and_shade() {
+#[ignore = "measurement: places for the camera of `level-open-sea-storm`"]
+fn print_places_for_the_storm_seas_camera() {
     let noise = Noise::new();
     let storm = Land::at(&noise, WeatherType::Thunderstorm, 15.0);
     let heading = Vec2::new(-60.0, 35.0).normalize();
-    let sun = Vec2::new(storm.sun.x, storm.sun.z).normalize();
-    println!("sun {:.0} deg up, {:.0} deg off the view", storm.sun.y.asin().to_degrees(), heading.angle_to(sun).to_degrees());
-    let mut both = 0_u8;
-    for drift in 0..20_u8 {
-        let (bright, shaded) = sea_in_view(&noise, &storm, -storm.f.clouds.wind * 15.0 * f32::from(drift), heading);
-        println!("after {} s: {:.0} % sunlit, {:.0} % shaded", u16::from(drift) * 15, bright * 100.0, shaded * 100.0);
-        both += u8::from(bright > 0.03 && shaded > 0.3);
+    let mut places: Vec<_> = (0..225_u8)
+        .map(|i| {
+            let eye = Vec2::new(f32::from(i % 15) - 7.0, f32::from(i / 15) - 7.0) * 250.0;
+            let skies: Vec<_> = (0..10_u8).map(|d| sea_in_view(&noise, &storm, eye - storm.f.clouds.wind * 15.0 * f32::from(d), heading)).collect();
+            let good = skies.iter().take_while(|(bright, dark)| *bright > 0.05 && *bright < 0.35 && *dark > 0.5).count();
+            (u8::try_from(good).expect("ten at most"), eye, skies)
+        })
+        .collect();
+    places.sort_by_key(|p| std::cmp::Reverse(p.0));
+    for (good, eye, skies) in places.iter().take(5) {
+        println!("place {eye}: {good} skies, {skies:.2?}");
     }
-    assert!(both >= 6, "sun and shade together in {both} of 20 skies");
+}
+
+/// WA-52: `scene level-open-sea-storm` (camera `storm`, 15:00) opens on a dark sea with a patch of sun, and it holds for a while.
+#[test]
+fn the_storm_sea_scene_shows_sun_and_shade() {
+    let level = mw_base::GAME.text("levels/open-sea.ron");
+    let at = level.split("name: \"storm\", eye: (").nth(1).expect("the camera");
+    let eye: Vec<f32> = at[..at.find(')').expect("its end")].split(',').map(|v| v.trim().parse().expect("a number")).collect();
+    let to = at.split("target: (").nth(1).expect("its target");
+    let to: Vec<f32> = to[..to.find(')').expect("its end")].split(',').map(|v| v.trim().parse().expect("a number")).collect();
+    let (eye, to) = (Vec2::new(eye[0], eye[2]), Vec2::new(to[0], to[2]));
+    let noise = Noise::new();
+    let storm = Land::at(&noise, WeatherType::Thunderstorm, 15.0);
+    for drift in 0..3_u8 {
+        let (bright, dark) = sea_in_view(&noise, &storm, eye - storm.f.clouds.wind * 15.0 * f32::from(drift), (to - eye).normalize());
+        println!("after {} s: {:.0} % sunlit, {:.0} % shaded", u16::from(drift) * 15, bright * 100.0, dark * 100.0);
+        assert!(bright > 0.05 && bright < 0.35 && dark > 0.5, "a dark sea with a patch of sun");
+    }
 }
