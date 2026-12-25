@@ -13,6 +13,8 @@ In the game: console `fx.wading.enabled true`, then walk into any water.
 ## Tested
 25th, green: `sf_fx` and `sf_water_fx_bevy` whole; in `mw_environment_bevy` the wading and falling-in tests and the corpses'; in `mw_exterior_bevy` the wading level, the effects gallery, the fire level; clippy of the five crates; the censuses; hakari. Not run: CI, `cargo deny`, the app, a window.
 
+On the merge that went into `claude/after`: `cargo check --workspace --all-targets` clean, the named tests of the two game crates green again; clippy not run again there.
+
 ## Nobody has seen
 - Any of it on a screen; no milliseconds. Whether 26 drops for a step and 14 for a push are too many or too few.
 - Real creatures: their legs count if their graph names them as carrying (`support`); a rat's or a guar's were not looked at.
