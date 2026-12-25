@@ -784,7 +784,7 @@ pub(crate) fn start_particles(
     nodes: Query<&NifNode>,
     animations: Res<Assets<NifAnimation>>,
     (standard, assets): (Res<Assets<StandardMaterial>>, Res<AssetServer>),
-    mut gpu: crate::gpu_particles::Gpu,
+    mut gpu: gpu_particles::Gpu,
     (fog, medium): (Res<TranslucentFog>, Res<TranslucentMedium>),
     mut buffers: ResMut<ParticleBuffers>,
     mut materials: ResMut<Assets<ParticleMaterial>>,
