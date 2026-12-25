@@ -146,6 +146,23 @@ pub enum CarryEnd {
     Lost(BodyId),
 }
 
+/// What is put down is lowered no faster than this, m/s.
+const LOWERED_MPS: f32 = 1.5; // tunables: const (a landing, with its bounce, stays under the 3 m/s from which an impact counts)
+/// Nobody lowers a thing for longer, s: over an edge it falls.
+const LOWERED_S: f32 = 1.5; // tunables: const (from the eyes to the floor and a little more)
+/// A fall that slows by this in a step has met something, m/s.
+const LANDED_MPS: f32 = 0.1; // tunables: const (gravity alone only speeds it up)
+
+/// A thing on its way down from the hand ([`Carrier::put_down`]).
+#[derive(Clone, Copy, Debug)]
+struct Lowered {
+    body: BodyId,
+    /// Its vertical speed as the step began, m/s.
+    falls: f32,
+    /// Time left, s.
+    left: f32,
+}
+
 #[derive(Clone, Copy, Debug)]
 struct Rel {
     pos: Vec3,
@@ -192,6 +209,7 @@ pub struct Carrier {
     /// Dropped or thrown bodies still overlapping [`Self::holder_body`]: their pair stays
     /// excluded until they clear it (physics-fix-plan.md slice 11).
     clearing: Vec<BodyId>,
+    lowered: Option<Lowered>,
 }
 
 fn forward(rot: Quat) -> Vec3 {
@@ -212,7 +230,7 @@ fn yaw_of(rot: Quat) -> Quat {
 
 impl Carrier {
     pub fn new(limits: HolderLimits) -> Self {
-        Self { limits, params: CarryParams::default(), holder_body: None, views: [None, None], grab: None, clearing: Vec::new() }
+        Self { limits, params: CarryParams::default(), holder_body: None, views: [None, None], grab: None, clearing: Vec::new(), lowered: None }
     }
 
     /// Sets the holder's own body (its character capsule; `None`: none). The held body and the
@@ -346,6 +364,8 @@ impl Carrier {
             return GrabResult::Nothing;
         };
         let Some(mode) = self.limits.mode_for(mass) else { return GrabResult::TooHeavy { body, mass } };
+        // Another thing on its way down is still lowered.
+        self.lowered = self.lowered.filter(|l| l.body != body);
         world.release(body);
         world.wake(body);
         let Some(pose) = world.pose(body) else { return GrabResult::Nothing };
@@ -478,6 +498,7 @@ impl Carrier {
 
     /// Before a fixed step that ends at `time`: the hand moves to the view at that time.
     pub fn before_step(&mut self, world: &mut PhysicsWorld, time: f64) -> Option<CarryEnd> {
+        self.lower(world);
         let g = self.grab.as_ref()?;
         if !world.contains(g.body) {
             let body = g.body;
@@ -507,6 +528,7 @@ impl Carrier {
     pub fn after_step(&mut self, world: &mut PhysicsWorld) -> Option<CarryEnd> {
         self.clear_released(world);
         let dt = world.params().dt();
+        self.lowered = self.lowered.filter(|l| l.left > 0.0 && world.velocity(l.body).is_some_and(|v| v.0.y < l.falls + LANDED_MPS));
         let break_distance = self.params.break_distance;
         let break_time = self.params.break_time;
         let g = self.grab.as_mut()?;
@@ -549,6 +571,7 @@ impl Carrier {
 
     /// Lets go: the body keeps its velocity (attached: the hand's, from its last two steps).
     pub fn drop(&mut self, world: &mut PhysicsWorld) -> Option<BodyId> {
+        self.lowered = None;
         let body = self.grab.as_ref()?.body;
         let velocity = self.attached_velocity(world);
         self.end(world);
@@ -556,6 +579,27 @@ impl Carrier {
             world.set_velocity(body, v, Vec3::ZERO);
         }
         Some(body)
+    }
+
+    /// Puts it down: lowered to what is below, not let fall, so that what a fall breaks stays whole. A dragged one is let go.
+    pub fn put_down(&mut self, world: &mut PhysicsWorld) -> Option<BodyId> {
+        let carried = self.mode() == Some(GrabMode::Carry);
+        let body = self.drop(world)?;
+        self.lowered = carried.then_some(Lowered { body, falls: 0.0, left: LOWERED_S });
+        Some(body)
+    }
+
+    /// Before a step: what is put down goes no faster than a hand would lower it.
+    fn lower(&mut self, world: &mut PhysicsWorld) {
+        let Some(l) = &mut self.lowered else { return };
+        let Some((v, spin)) = world.velocity(l.body).filter(|_| world.layer(l.body) != Some(Layer::HELD)) else {
+            self.lowered = None;
+            return;
+        };
+        let v = v.clamp_length_max(LOWERED_MPS);
+        world.set_velocity(l.body, v, spin);
+        l.falls = v.y;
+        l.left -= world.params().dt();
     }
 
     /// An attached body's velocity over its last two steps, m/s.

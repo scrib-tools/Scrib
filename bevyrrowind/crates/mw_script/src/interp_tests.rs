@@ -212,6 +212,11 @@ impl Host for Recorder {
         self.stats.then(|| self.log.push(format!("disabled {target:?}")))?;
         Some(true)
     }
+    /// Answers `GetButtonPressed` (1) when `stats` is on, like `crime`.
+    fn button_pressed(&mut self) -> Option<i32> {
+        self.stats.then(|| self.log.push("button_pressed".into()))?;
+        Some(1)
+    }
     /// Answers the calls that move an object and the reads of where it is (4) when `stats` is on, like `crime`.
     fn move_object(&mut self, target: &Target, call: crate::MoveCall) -> Option<()> {
         self.stats.then(|| self.log.push(format!("{} {call:?}", who(target))))
@@ -737,6 +742,17 @@ Enable";
     assert_eq!(result(text).log, ["unhandled Disable", "unhandled GetDisabled", "unhandled Enable"]);
 }
 
+/// `GetButtonPressed` reads what its host method says; a host without it reports it.
+#[test]
+fn get_button_pressed_asks_the_host() {
+    let text = "set state to GetButtonPressed";
+    let mut host = Recorder { stats: true, ..recorder() };
+    run_as(text, SourceKind::DialogueResult, &mut host).unwrap();
+    assert_eq!(host.log, ["button_pressed"]);
+    assert!((host.speaker["state"].1 - 1.0).abs() < f64::EPSILON);
+    assert_eq!(result(text).log, ["unhandled GetButtonPressed"]);
+}
+
 /// The calls that turn and slide an object, and the reads of where it is, reach their host methods with their axis and
 /// number; a host without them reports each; without an axis nothing is asked.
 #[test]
@@ -782,7 +798,7 @@ fn first_unbound_names_the_call_that_does_not_run() {
         crate::first_unbound(&parsed.script, table)
     };
     assert_eq!(of("if ( OnActivate == 1 )\nActivate\nShowRestMenu\nendif"), None);
-    assert_eq!(of("if ( OnActivate == 1 )\nif ( GetButtonPressed == 1 )\nActivate\nendif\nendif").as_deref(), Some("GetButtonPressed"));
+    assert_eq!(of("if ( OnActivate == 1 )\nif ( GetWeaponDrawn == 1 )\nActivate\nendif\nendif").as_deref(), Some("GetWeaponDrawn"));
     assert_eq!(of("if ( MenuMode )\nLock 10\nendif\nOnRepair").as_deref(), Some("Lock"), "the first in the text");
     assert_eq!(of("\"dq_door\"->Activate").as_deref(), Some("dq_door->Activate"));
     assert_eq!(of("if ( OnActivate == 1 )\nRotate Z 10\nendif").as_deref(), Some("Rotate"), "no host moves things yet");

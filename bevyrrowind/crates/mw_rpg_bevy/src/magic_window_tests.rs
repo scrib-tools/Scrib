@@ -6,7 +6,7 @@ use std::time::Duration;
 use bevy_app::App;
 use bevy_ecs::prelude::*;
 use bevy_time::{Time, TimePlugin, TimeUpdateStrategy, Virtual};
-use mw_effects::MwModernEffectRules;
+use mw_effects::{MagnitudeUnit, MwModernEffectRules};
 use mw_game_core::player::HOST_KEY;
 use sf_effects_bevy::sf_effects::{CastModel, CastPlan, CastQuery, EffectOp, EffectRules};
 use sf_effects_bevy::{EffectCommand, EffectRulesRes};
@@ -141,6 +141,21 @@ fn cost_and_chance_show_and_chance_only_below_certain() {
         let bare: String = row(&mut app, HEAL_SPELL).value.chars().filter(|c| !matches!(c, '\u{2068}' | '\u{2069}')).collect();
         assert_eq!(bare, value);
     }
+}
+
+/// BG-409: not everything is counted in points.
+#[test]
+fn a_strength_is_told_in_its_own_unit() {
+    let app = playing();
+    let l = &app.world().resource::<UiLocalizer>().0;
+    let told = |unit, low, high| super::unmarked(super::magnitude_text(Some(l), unit, low, high));
+    assert_eq!(told(MagnitudeUnit::Points, 1.0, 1.0), "1 point");
+    assert_eq!(told(MagnitudeUnit::Percent, 20.0, 20.0), "20 %");
+    assert_eq!(told(MagnitudeUnit::Percent, 10.0, 25.0), "10 to 25 %");
+    assert_eq!(told(MagnitudeUnit::Feet, 10.0, 100.0), "3 to 30.5 m");
+    assert_eq!(told(MagnitudeUnit::Levels, 1.0, 1.0), "1 level");
+    assert_eq!(told(MagnitudeUnit::Levels, 5.0, 5.0), "5 levels");
+    assert_eq!(told(MagnitudeUnit::TimesIntelligence, 5.0, 20.0), "0.5 to 2 times Intelligence");
 }
 
 #[test]

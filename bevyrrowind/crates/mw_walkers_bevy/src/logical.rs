@@ -516,7 +516,7 @@ pub fn add(app: &mut App) {
     app.add_systems(
             FixedUpdate,
             (
-                enter_tier0.after(AiAllocSystems::Allocate).before(AiLogicalSystems::Hold),
+                enter_tier0.in_set(sf_ai_bevy::AiThinkSystems).after(AiAllocSystems::Allocate).before(AiLogicalSystems::Hold),
                 (
                     note_served,
                     step_tier0,

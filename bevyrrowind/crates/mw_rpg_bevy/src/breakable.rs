@@ -314,7 +314,7 @@ fn spill(world: &mut World, b: &sf_interaction::Destroyed, how: Removal, spot: O
         let stacks = rpg.state.inventories.remove(&key).map(|c| c.loadout.inventory().stacks().to_vec()).unwrap_or_default();
         (stacks, rpg.state.put_in.0.remove(&key).unwrap_or_default())
     };
-    let kept = |s: &ItemStack| put_in.contains(&s.item) || missed(world, &db, host, s);
+    let kept = |s: &ItemStack| put_in.contains(&s.item) || missed(world, &db, &s.item, &s.attrs);
     let loose = spill_stacks(&db, &stacks, b.seed, b.overkill, owned, kept, &params);
     let mut placed = Vec::with_capacity(loose.len());
     let mut theirs = Vec::new();
@@ -459,14 +459,16 @@ pub(crate) fn spawn_live(world: &mut World, ws: &WorldspaceId, placed: Vec<Place
     });
 }
 
-/// Whether the player would miss `stack` whoever put it there (module docs, "Kept").
-fn missed(world: &World, db: &RecordDb, host: SpillHost, stack: &ItemStack) -> bool {
+/// Whether the player would miss a piece of `item` that says `attrs`, whoever put it there (module docs, "Kept"). A shot asks it too
+/// (`crate::shot_stick`).
+pub(crate) fn missed(world: &World, db: &RecordDb, item: &RecordId, attrs: &Attrs) -> bool {
+    let named = world.get_resource::<SpillHost>().copied().unwrap_or_default().named;
     let own = |k: &RecordId| ![ATTR_HEALTH, ATTR_CHARGE, ATTR_RESTOCK].contains(&k.as_str());
-    let made = || world.get_resource::<CreatedRecords>().is_some_and(|c| c.is_made(&stack.item));
-    stack.attrs.iter().any(|(k, _)| own(k))
+    let made = || world.get_resource::<CreatedRecords>().is_some_and(|c| c.is_made(item));
+    attrs.iter().any(|(k, _)| own(k))
         || made()
-        || base_script(db, &stack.item).is_some()
-        || (!is_gold(&stack.item) && (host.named)(world, &stack.item))
+        || base_script(db, item).is_some()
+        || (!is_gold(item) && named(world, item))
 }
 
 /// One stack a broken container leaves on the floor.

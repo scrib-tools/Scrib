@@ -36,6 +36,7 @@ use smallvec::SmallVec;
 
 use crate::rest::RestEnded;
 use crate::stats::MwStats;
+use crate::window_work::{WindowWork, came};
 
 /// The level-up screen's id, also the HUD mark's id.
 pub const LEVEL_UP: &str = "level_up";
@@ -106,9 +107,27 @@ pub fn add(app: &mut App) {
                 .chain()
                 .in_set(LevelUpSystems::Offer)
                 .before(ScreenSystems::Spawn),
-            (host_level_up.run_if(resource_exists::<ScreenStackRes>), apply_choice).chain().after(ScreenSystems::Input).before(ScreenSystems::Sync),
+            (host_level_up.run_if(resource_exists::<ScreenStackRes>), apply_choice)
+                .chain()
+                .after(ScreenSystems::Input)
+                .before(ScreenSystems::Sync)
+                .in_set(WindowWork::LevelUp)
+                .run_if(at_work),
         ),
     );
+}
+
+/// Whether the screen is there, or picks came ([`crate::window_work`]). Picks are applied without a screen stack too; what the
+/// screen says waits for one.
+#[allow(clippy::needless_pass_by_value)] // system parameters
+fn at_work(
+    stack: Option<Res<ScreenStackRes>>,
+    screens: Query<(), With<LevelUpScreen>>,
+    mut events: MessageReader<LevelUpScreenEvent>,
+    mut chosen: MessageReader<LevelUpChosen>,
+) -> bool {
+    let answered = stack.is_some() && came(&mut events);
+    came(&mut chosen) || answered || !screens.is_empty()
 }
 
 /// Dev and test scenes: fills the player's level tally (progress to `iLevelUpTotal`, Strength's tally 5, Endurance's

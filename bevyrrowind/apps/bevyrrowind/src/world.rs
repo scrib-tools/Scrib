@@ -94,9 +94,9 @@ pub(crate) fn view(install: &MorrowindInstall, dir: &str, mut flags: crate::View
     let (vfs, mut content) = mw_boot_bevy::load(install, false)?;
     let vfs = with_guide_mods(flags.delight(install, vfs)?, path).map_err(|e| format!("world:{dir}: {e}"))?;
     println!("content loaded in {:.2} s", started.elapsed().as_secs_f32());
-    // The exterior worldspace with the given camera (the `Interior` start only carries them: `exterior_options`
+    // The exterior worldspace with the given camera (the `Placed` start only carries them: `exterior_options`
     // would read the content's ground for a place).
-    let start = crate::StreamStart::Interior { worldspace: ext, eye, target };
+    let start = crate::StreamStart::Placed { worldspace: ext, eye, target };
     let mut options = flags.exterior_options(install, &content.db, format!("Bevyrrowind - world {dir}"), start)?;
     // The shore bake reads the content's coast: the generated world has open water only (neutral optics), plus its
     // guide's lakes and rivers (`water.json`, GW-3).

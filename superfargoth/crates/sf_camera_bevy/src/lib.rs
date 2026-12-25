@@ -243,6 +243,8 @@ pub struct CameraPose {
     pub eye: WorldPos,
     /// Final rotation, shake included (camera -Z forward).
     pub rotation: Quat,
+    /// The rotation without the tilt of a blow taken ([`PlayerCamera::set_tilt`]): where shots aim.
+    pub aim: Quat,
     /// The framing look before shake.
     pub look: Look,
     pub view: ViewChoice,
@@ -315,6 +317,8 @@ pub struct PlayerCamera {
     shake: TraumaShake,
     /// First-person view kick (C29 hit feel); applied in first person only.
     kick: ViewKick,
+    /// The next frame's tilt of a blow taken, radians: pitch (up), roll ([`Self::set_tilt`]); applied in first person only.
+    tilt: (f32, f32),
     /// The ease onto a [`CameraFrame`].
     frame: FrameRig,
     frame_near: f32,
@@ -351,6 +355,7 @@ impl PlayerCamera {
             first_person: FirstPersonLook::new(),
             shake: TraumaShake::new(0x5f3c_a2b1),
             kick: ViewKick::default(),
+            tilt: (0.0, 0.0),
             frame: FrameRig::default(),
             frame_near: 0.0,
             pose: None,
@@ -451,6 +456,12 @@ impl PlayerCamera {
     /// feel). Shown only while the view is first person; presentation, never in the look.
     pub fn add_kick(&mut self, deg: f32, secs: f32) {
         self.kick.add(deg, secs);
+    }
+
+    /// Tilts the first-person view for its next frame: `pitch` up, `roll` counter-clockwise, radians, scaled by the shake
+    /// setting. Presentation: neither the look nor [`CameraPose::aim`] has it.
+    pub fn set_tilt(&mut self, pitch: f32, roll: f32) {
+        self.tilt = (pitch, roll);
     }
 
     /// The shake trauma left (0..1).
@@ -770,6 +781,11 @@ fn update_rig<G: GroundProbe + Resource>(
         let kick = cam.kick.update(&cam.settings, dt);
         let kick = if cam.settings.view == ViewChoice::FirstPerson { kick } else { Quat::IDENTITY };
         let rotation = look.rotation() * Quat::from_rotation_x(feel.pitch) * Quat::from_rotation_z(feel.roll) * cam.shake.update(&p.shake, &cam.settings, dt) * kick;
+        let aim = rotation;
+        let tilt = std::mem::take(&mut cam.tilt);
+        let (pitch, roll) = if cam.settings.view == ViewChoice::FirstPerson { tilt } else { (0.0, 0.0) };
+        let by = cam.settings.shake_scale();
+        let rotation = if (pitch, roll) == (0.0, 0.0) { rotation } else { rotation * Quat::from_rotation_x(pitch * by) * Quat::from_rotation_z(roll * by) };
         let wanted = frame.map(|f| {
             let fov = sf_camera::feel::widened(cam.settings.fov_world.to_radians(), cam.fov_widening());
             let (eye, rotation) = frame_pose(&f.rect, frame_distance(&f.rect, f.fill, fov, f.aspect));
@@ -794,6 +810,7 @@ fn update_rig<G: GroundProbe + Resource>(
         cam.pose = Some(CameraPose {
             eye,
             rotation,
+            aim: if cam.frame.weight() > 0.0 { rotation } else { aim },
             look,
             view,
             mode,

@@ -573,6 +573,8 @@ fn build_tile_from_triangles() {
         cell_size: 1.0,
         cell_height: 0.1,
         tile_cells: 4,
+        detail_spacing: 6.0,
+        detail_error: 0.1,
     };
     let (mut verts, mut tris, mut areas) = (vec![], vec![], vec![]);
     quad(
@@ -826,6 +828,8 @@ fn serde_round_trips() {
         cell_size: 0.5,
         cell_height: 0.1,
         tile_cells: 128,
+        detail_spacing: 3.0,
+        detail_error: 0.1,
     };
     round_trip(&cfg, true);
     let volume = AreaVolume {
