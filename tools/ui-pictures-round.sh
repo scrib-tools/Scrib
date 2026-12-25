@@ -12,11 +12,14 @@ turn="bash bevyrrowind/tools/cargo_turn.sh"
 # One target folder: the two builds follow each other; what they built then runs side by side.
 $turn build -p mw_boot_bevy --example ui_pictures > "$S"/build.log 2>&1 || { grep -A5 '^error' "$S"/build.log | head -40; exit 1; }
 $turn test -p sf_ui_screens --no-run > "$S"/testbuild.log 2>&1 || { grep -A5 '^error' "$S"/testbuild.log | head -40; exit 1; }
+$turn test -p mw_boot_bevy --lib --no-run > "$S"/themebuild.log 2>&1 || { grep -A5 '^error' "$S"/themebuild.log | head -40; exit 1; }
 rm -rf "$S/ui/quiet"
 target/debug/examples/ui_pictures "$S"/ui --theme quiet > "$S"/draw.log 2>&1 & drawing=$!
+$turn test -p mw_boot_bevy --lib ui_theme > "$S"/theme.log 2>&1 & theme=$!
 $turn test -p sf_ui_screens > "$S"/test.log 2>&1; green=$?
+wait $theme || green=1
 wait $drawing; drawn=$?
-grep -E '^(error|test result|test .*FAILED)|panicked' "$S"/test.log | head -20
+grep -E '^(error|test result|test .*FAILED)|panicked' "$S"/test.log "$S"/theme.log | head -20
 grep -E 'screens in|panicked' "$S"/draw.log
 [ $green = 0 ] && [ $drawn = 0 ] || { echo 'STOPPED: red tests or missing pictures, no page, nothing pushed'; exit 1; }
 P=docs/reviews/ui-pictures-2026-12-25.html
