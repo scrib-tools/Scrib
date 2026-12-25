@@ -8,9 +8,9 @@ use zip::write::SimpleFileOptions;
 
 use crate::{ModRepository, add_archives, add_mods, is_numbered};
 
-const LAMP: &str = "id = \"lamp\"\nname = \"Lamp\"\nversion = \"1.0.0\"\n[content]\nassets = [\"assets\"]\n";
+pub(crate) const LAMP: &str = "id = \"lamp\"\nname = \"Lamp\"\nversion = \"1.0.0\"\n[content]\nassets = [\"assets\"]\n";
 
-fn zip(path: &Path, files: &[(&str, &str)]) {
+pub(crate) fn zip(path: &Path, files: &[(&str, &str)]) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     let mut zip = zip::ZipWriter::new(fs::File::create(path).unwrap());
     for (name, text) in files {
@@ -77,12 +77,15 @@ fn a_part_is_numbered() {
 /// The mod [`LAMP`] with `assets/lamp.txt`, packed by `sevenz-rust2` 0.27 (LZMA2).
 const LAMP_7Z: &str = "377abcaf271c0004e68a502057000000000000006b0000000000000023fe65740100496964203d20226c616d70220a6e616d65203d20224c616d70220a76657273696f6e203d2022312e302e30220a5b636f6e74656e745d0a617373657473203d205b22617373657473225d0a000100046c69676874000104060002094e090a01090cdee833174f4500070b0200012121011601212101160c4a0500080a01cf7950b7f75c1a6b000005021133006d006f0064002e0074006f006d006c0000006100730073006500740073002f006c0061006d0070002e0074007800740000000000";
 
+pub(crate) fn lamp_7z() -> Vec<u8> {
+    (0..LAMP_7Z.len()).step_by(2).map(|i| u8::from_str_radix(&LAMP_7Z[i..i + 2], 16).unwrap()).collect()
+}
+
 #[test]
 fn a_7z_is_read_too() {
     let dir = tempfile::tempdir().unwrap();
-    let bytes: Vec<u8> = (0..LAMP_7Z.len()).step_by(2).map(|i| u8::from_str_radix(&LAMP_7Z[i..i + 2], 16).unwrap()).collect();
     let (file, mods) = (dir.path().join("Lamp.7Z"), dir.path().join("mods"));
-    fs::write(&file, bytes).unwrap();
+    fs::write(&file, lamp_7z()).unwrap();
     assert_eq!(add_mods(&file, &mods, &[]).unwrap().added, ["Lamp"]);
     assert_eq!(fs::read_to_string(mods.join("Lamp/mod.toml")).unwrap(), LAMP);
     assert_eq!(fs::read_to_string(mods.join("Lamp/assets/lamp.txt")).unwrap(), "light");

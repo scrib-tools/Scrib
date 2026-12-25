@@ -1,0 +1,10 @@
+// Tufts of needles from a conifer: smaller, straighter and twice as fast as a leaf (2.4 m/s). The rest as in leaf_fall.ron.
+[define(kind: "sf.fx.effect", id: "needle_fall", value: (max_distance_m: 220, emitters: [(
+  spawn: Rate(1), shape: Box(half: (1, 1, 1)), speed: (0.0, 0.2), life_s: (10, 12),
+  gravity: 0.6, drag: 2.5, wind: 0.5,
+  size_m: [(0.0, 0.045)], grow_s: 0.2, fade_s: 1.0,
+  color: [(0.0, (0.2, 0.11, 0.035, 1.0))],
+  facing: Tumble, tall: 1.6, start_deg: (0, 180), spin_deg_s: 220,
+  sway: Some((aside_m: 0.08, every_s: 0.8, tilt_deg: 20)), lies_s: (7, 9),
+  texture: Some("framework/fx/needles.png"), light: Lit, capacity: 128,
+)]))]

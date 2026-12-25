@@ -19,9 +19,9 @@ use bevy_render::renderer::RenderQueue;
 use bevy_render::texture::GpuImage;
 use bevy_transform::components::GlobalTransform;
 use sf_diag_bevy::DiagCounters;
-use sf_surface::view::{CellSites, CellWindow, WINDOW_CELLS, fill_texels};
+use sf_surface::view::{CellSites, CellWindow, WINDOW_CELLS, fill_moss, fill_texels};
 use sf_surface::{CELL_M, cell_of};
-use sf_weather_bevy::{WeatherSite, WorldSurface};
+use sf_weather_bevy::{WeatherRecords, WeatherSite, WorldSurface};
 
 use crate::{
     SurfaceGpu, SurfaceOrigin, SurfaceSettings, SurfaceStats, SurfaceUniform, SurfaceWeatherCamera,
@@ -30,6 +30,8 @@ use crate::{
 /// One rectangle of the cell texture.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CellWrite {
+    /// 0: wet, puddle, snow, ash; 1: R how mossy (moss.md).
+    pub layer: u32,
     pub texel: UVec2,
     pub size: UVec2,
     /// RGBA8, row-major.
@@ -47,6 +49,8 @@ pub(crate) struct WindowState {
     generation: Option<u64>,
     /// Per-channel maxima of the uploaded texels (layer flags).
     max: [u8; 4],
+    /// The most of the uploaded moss; `None`: moss off, its layer not kept.
+    moss: Option<u8>,
 }
 
 /// The active surface-weather camera: its render-space position.
@@ -65,6 +69,7 @@ pub(crate) fn camera_position(
 pub(crate) fn update_cells(
     surface: Option<Res<WorldSurface>>,
     site: Option<Res<WeatherSite>>,
+    records: Option<Res<WeatherRecords>>,
     origin: Res<SurfaceOrigin>,
     settings: Res<SurfaceSettings>,
     cameras: Query<(&Camera, &GlobalTransform), With<SurfaceWeatherCamera>>,
@@ -85,11 +90,14 @@ pub(crate) fn update_cells(
     let o = origin.0.to_f64();
     let world = DVec2::new(o.x + f64::from(cam.x), o.z + f64::from(cam.z));
     let mut strips = window_state.window.recenter(cell_of(world));
-    let full = window_state.generation != Some(surface.generation());
+    // `moss::update` ran: its look is in the uniform while moss is on.
+    let records = records.filter(|_| uniform.moss[0].x > 0.0);
+    let full = window_state.generation != Some(surface.generation()) || window_state.moss.is_some() != records.is_some();
     if full {
         strips = window_state.window.rect().into_iter().collect();
         window_state.generation = Some(surface.generation());
         window_state.max = [0; 4];
+        window_state.moss = records.is_some().then_some(0);
     }
     let grid = surface.grid();
     let uniform_site: &[_] = site.as_deref().map_or(&[], |s| s.climates.as_slice());
@@ -104,7 +112,14 @@ pub(crate) fn update_cells(
                 *m = (*m).max(v);
             }
             texels += u64::from(r.size.x * r.size.y);
+            if let Some(records) = &records {
+                let mut row = Vec::new();
+                let most = fill_moss(|c| records.0.climate_record(c).moss, sites, r, &mut row);
+                window_state.moss = window_state.moss.max(Some(most));
+                writes.0.push(CellWrite { layer: 1, texel: r.texel, size: r.size, data: row.into_iter().flat_map(|v| [v, 0, 0, 0]).collect() });
+            }
             writes.0.push(CellWrite {
+                layer: 0,
                 texel: r.texel,
                 size: r.size,
                 data,
@@ -120,6 +135,9 @@ pub(crate) fn update_cells(
     let t = min.rem_euclid(bevy_math::IVec2::splat(WINDOW_CELLS));
     uniform.cells = IVec4::new(t.x, t.y, WINDOW_CELLS, 0);
     uniform.flags = settings.flags(window_state.max);
+    if settings.layer && window_state.moss.is_some_and(|m| m > 0) {
+        uniform.flags |= crate::FLAG_MOSS;
+    }
     if texels > 0 {
         stats.cell_texels += texels;
         stats.full_uploads += u64::from(full);
@@ -166,7 +184,7 @@ pub(crate) fn write_cells(
                 origin: Origin3d {
                     x: w.texel.x,
                     y: w.texel.y,
-                    z: 0,
+                    z: w.layer,
                 },
                 aspect: TextureAspect::All,
             },
