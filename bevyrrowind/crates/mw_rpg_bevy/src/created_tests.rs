@@ -354,7 +354,7 @@ fn content_with_the_id_of_a_made_spell_does_not_replace_it() {
     let mut app = magic_app();
     let id = RecordId::new(HEAL_SPELL);
     let count = sources(&app).len();
-    crate::effects::show_made_spells(app.world_mut(), &[(id.clone(), mercy("Small Mercy", 4))]);
+    crate::effects::show_made_spells(app.world_mut(), &[(id.clone(), mercy("Small Mercy", 4))], Vec::new());
     assert_eq!((sources(&app).len(), sources(&app).get(&id).unwrap().cost), (count, Some(3.0)));
 }
 

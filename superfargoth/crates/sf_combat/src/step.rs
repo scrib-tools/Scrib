@@ -205,8 +205,10 @@ fn ahead<'a, 'u>(units: &'a [Unit<'u>], ai: usize, def: crate::LeanDef) -> Optio
 
 /// The smallest lean with which `u`'s move `spec` meets the body of `d`: the blade over the hit windows, turned about
 /// the trunk's pivot, against `d`'s hurt shape in the pose it has now, each blade pose where `d` will be by then if it goes on
-/// as it goes now, no nearer than the two bodies let it ([`led`]). The lunge before the window is taken as done: `d` is no further away than the blade reaches. Nothing
-/// meets it: the lean that comes closest.
+/// as it goes now, no nearer than the two bodies let it ([`led`]). First with the lunge taken as done (`d` no further away than
+/// the blade reaches): upright there is upright. A lean there is solved again for how far apart the two really will be, `u`'s
+/// own way counted (a lunge that runs on through the window, or none at all), and that one is taken if it strikes. Nothing
+/// strikes: the lean that comes closest with the lunge done.
 fn solve_lean(ctx: &CombatCtx<'_>, u: &Unit<'_>, spec: &MoveSpec, def: crate::LeanDef, d: &Unit<'_>) -> f32 {
     let w = u.fighter.weapon;
     // The blade's two ends, and how long from now, s.
@@ -225,16 +227,18 @@ fn solve_lean(ctx: &CombatCtx<'_>, u: &Unit<'_>, spec: &MoveSpec, def: crate::Le
     let flat = |v: Vec3| Vec3::new(v.x, 0.0, v.z).length();
     let reach = blades.iter().map(|(p, q, _)| flat(*p).max(flat(*q))).fold(0.0, f32::max);
     #[allow(clippy::cast_precision_loss)]
-    let velocity = Some((d.body.pos - d.body.prev_pos) * TICK_HZ as f32).filter(|v| v.length() < TELEPORT_MPS).unwrap_or_default();
+    let velocity = |b: &Body| Some((b.pos - b.prev_pos) * TICK_HZ as f32).filter(|v| v.length() < TELEPORT_MPS).unwrap_or_default();
+    // A lunge goes along the ground; a stair under one's own feet is no jump.
+    let (own, other) = (velocity(&u.body).with_y(0.0), velocity(&d.body));
     // Bodies meet at their movers' width, not at the slimmer hurt shapes'.
     let touch = (u.fighter.hurt.radius + d.fighter.hurt.radius) / HurtShape::RADIUS_SCALE;
-    // `d` in `u`'s root space, `ahead` seconds from now.
-    let at = |ahead: f32| {
-        let to = led(d.body.pos - u.body.pos, velocity * ahead, touch);
-        let near = Quat::from_rotation_y(-u.body.yaw) * Vec3::new(to.x, 0.0, to.z) * (reach / flat(to).max(1e-3)).min(1.0);
-        near.with_y(to.y)
+    let facing = Quat::from_rotation_y(-u.body.yaw);
+    // `d` in `u`'s root space, `ahead` seconds from now: with the lunge done, and as the two really go.
+    let lunged = |ahead: f32| {
+        let to = led(d.body.pos - u.body.pos, other * ahead, touch);
+        (facing * to.with_y(0.0) * (reach / flat(to).max(1e-3)).min(1.0)).with_y(to.y)
     };
-    let blades: SmallVec<[(Vec3, Vec3, Vec3); 32]> = blades.into_iter().map(|(p, q, ahead)| (p, q, at(ahead))).collect();
+    let going = |ahead: f32| facing * led(d.body.pos - u.body.pos, (other - own) * ahead, touch);
     let yaw = d.body.yaw - u.body.yaw;
     // The limbs around `d`'s own feet: the blade comes to them.
     let limbs = ctx.sockets.limbs(d.fighter.moveset).map(|set| {
@@ -253,8 +257,16 @@ fn solve_lean(ctx: &CombatCtx<'_>, u: &Unit<'_>, spec: &MoveSpec, def: crate::Le
         None => d.fighter.hurt.gap(Vec3::ZERO, yaw, p, q, w.radius),
     };
     let height = u.fighter.hurt.top.y + u.fighter.hurt.radius;
-    let nearest = |lean: f32| blades.iter().map(|(p, q, at)| gap(def.bend(*p, lean, height) - *at, def.bend(*q, lean, height) - *at)).fold(f32::INFINITY, f32::min);
-    def.least(w.radius * LEAN_DEPTH, nearest)
+    let nearest = |at: &dyn Fn(f32) -> Vec3, lean: f32| {
+        blades.iter().map(|&(p, q, ahead)| (p, q, at(ahead))).map(|(p, q, at)| gap(def.bend(p, lean, height) - at, def.bend(q, lean, height) - at)).fold(f32::INFINITY, f32::min)
+    };
+    let solve = |at: &dyn Fn(f32) -> Vec3| def.least(w.radius * LEAN_DEPTH, |lean| nearest(at, lean));
+    let guess = solve(&lunged);
+    if guess == 0.0 {
+        return 0.0;
+    }
+    let real = solve(&going);
+    if nearest(&going, real) <= 0.0 { real } else { guess }
 }
 
 /// Where a body at `from` (seen from another at the origin) is after it went on by `way`: at `touch` m between the two it is

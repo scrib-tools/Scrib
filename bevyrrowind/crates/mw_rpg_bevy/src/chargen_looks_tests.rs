@@ -6,7 +6,7 @@ use std::sync::Arc;
 use mw_actors::Look::{Hair, Head};
 use mw_actors::{MwActors, PartModel, wearable_id};
 use mw_game_core::player::PlayerAvatar;
-use sf_character::Person;
+use sf_character::{Person, ShapeWeights};
 use sf_character_bevy::Character;
 use sf_records::{RecordFormat, apply_record_file};
 use sf_ui_screens::ChargenPart;
@@ -82,18 +82,18 @@ pub(crate) fn app_over(db: Arc<RecordDb>) -> (App, Entity) {
     (app, avatar)
 }
 
-fn open_screen(app: &mut App, new_game: bool) -> Entity {
+pub(crate) fn open_screen(app: &mut App, new_game: bool) -> Entity {
     app.world_mut().write_message(OpenChargen { new_game, show: None });
     app.update();
     app.world_mut().query_filtered::<Entity, With<ChargenHost>>().single(app.world()).unwrap()
 }
 
-fn send(app: &mut App, screen: Entity, intent: ChargenIntent) {
+pub(crate) fn send(app: &mut App, screen: Entity, intent: ChargenIntent) {
     app.world_mut().write_message(ChargenScreenEvent { screen, intent });
     app.update();
 }
 
-fn tab(app: &App, screen: Entity, step: &str) -> usize {
+pub(crate) fn tab(app: &App, screen: Entity, step: &str) -> usize {
     app.world().get::<ChargenHost>(screen).unwrap().flow.steps.iter().position(|s| s.id == step).unwrap_or_else(|| panic!("no step {step}"))
 }
 
@@ -157,7 +157,7 @@ fn a_head_is_called_by_its_number() {
 /// covers is the game's own answer.
 struct Names(MwActors);
 
-fn names(db: Arc<RecordDb>) -> sf_character_bevy::Characters {
+pub(crate) fn names(db: Arc<RecordDb>) -> sf_character_bevy::Characters {
     let actors = MwActors::with_probe(db, Arc::new(sf_vfs::Vfs::builder().build()), Box::new(|_| Some(PartModel::new(true))));
     sf_character_bevy::Characters::new(Arc::new(Names(actors)))
 }
@@ -365,8 +365,10 @@ fn a_step_is_framed_by_its_row_or_the_whole_body() {
     let row = |id: &str, slot: &str, fov: f32| format!("define(kind: \"inv.framing\", id: \"{id}\", value: (slots: [\"{slot}\"], offset: (0.0, 1.0, 1.0), aim: (0.0, 1.0, 0.0), fov_deg: {fov:?})),");
     let text = format!("[{}{}{}]", row("near", "chargen_nose", 20.0), row("all", "chargen", 30.0), row("hat", "hat", 40.0));
     assert!(apply_record_file(&mut db, src, &text, RecordFormat::Ron).unwrap().errors.is_empty());
-    let fovs = |step| crate::chargen_figure::rows(&db, step).iter().map(|f| f.fov_deg).collect::<Vec<_>>();
+    let fovs = |step: Option<&str>| crate::chargen_figure::rows(&db, step.as_slice()).iter().map(|f| f.fov_deg).collect::<Vec<_>>();
     assert_eq!((fovs(Some("nose")), fovs(Some("class")), fovs(None)), (vec![20.0, 30.0], vec![30.0], vec![30.0]));
+    let part = crate::chargen_figure::rows(&db, &["nose_tip", "nose"]).iter().map(|f| f.fov_deg).collect::<Vec<_>>();
+    assert_eq!(part, [20.0, 30.0], "a part without a row of its own has its step's");
 }
 
 #[test]

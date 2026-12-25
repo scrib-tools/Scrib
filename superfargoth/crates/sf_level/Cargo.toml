@@ -19,6 +19,7 @@ thiserror.workspace = true
 workspace = true
 
 [dev-dependencies]
+sf_damage.workspace = true
 # The headless course runner (tests/course.rs): mover and context probes on a level's statics.
 sf_controller.workspace = true
 sf_coords.workspace = true

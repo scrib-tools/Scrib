@@ -27,7 +27,7 @@ fn scene(on: bool) -> (Level, App) {
         .insert_resource(WindField::new(sf_wind_bevy::sf_wind::Wind::default(), sf_wind_bevy::sf_wind::WindSettings::default()))
         .init_resource::<sf_sky_bevy::WeatherState>()
         .add_plugins(SurfaceWeatherPlugin)
-        .insert_resource(CoverLayers([Some(look), None]));
+        .insert_resource(CoverLayers([Some(look), None, None]));
     crate::foot_shapes::add(&mut app, &Arc::new(base_record_db()));
     add(&mut app, &level);
     app.world_mut().spawn((Camera::default(), SurfaceWeatherCamera, GlobalTransform::from_translation(level.cameras[0].eye)));
