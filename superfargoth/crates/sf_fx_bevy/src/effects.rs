@@ -10,7 +10,7 @@ use bevy_asset::Handle;
 use bevy_hanabi::prelude::*;
 use bevy_hanabi::{BoxedModifier, Modifier, RenderContext, RenderModifier, ShaderWriter, SlotDimension};
 use bevy_image::Image;
-use bevy_math::{Mat4, Quat, Vec3, Vec4};
+use bevy_math::{Mat4, Quat, Vec2, Vec3, Vec4};
 use bevy_reflect::Reflect;
 use sf_fx::{Blend, EmitterDef, Facing, Light, MAX_CAPACITY, MAX_COLOR_KEYS, MAX_KEYS, On, Shape};
 
@@ -41,6 +41,8 @@ pub(crate) struct Variant {
     pub book: Option<bool>,
     /// Born where falling things land: it reads their map ([`sf_render_order_bevy::Landing`]).
     pub lands: bool,
+    /// Turns any way, swings or lies down: it carries how it is turned ([`Loose`]).
+    pub loose: bool,
     pub capacity: u32,
     /// Many emitters share an instance ([`Seats`]).
     pub shared: bool,
@@ -50,7 +52,7 @@ impl Variant {
     pub(crate) fn of(def: &EmitterDef) -> Self {
         let rich = def.erode.is_some() || def.core.is_some() || def.cover.is_some() || def.flipbook.is_some();
         let blend = if rich { Blend::Blend } else { def.blend };
-        Self { blend, facing: def.facing, textured: def.texture.is_some(), soft: def.soft_m > 0.0, rich, book: def.flipbook.map(|f| f.lit && def.light == Light::Lit), lands: def.shape.lands(), capacity: class(def.capacity), shared: false }
+        Self { blend, facing: def.facing, textured: def.texture.is_some(), soft: def.soft_m > 0.0, rich, book: def.flipbook.map(|f| f.lit && def.light == Light::Lit), lands: def.shape.lands(), loose: def.facing == Facing::Tumble || def.sway.is_some() || def.lies_s.1 > 0.0, capacity: class(def.capacity), shared: false }
     }
 
     /// For emitters like `def` that share it, `particles` in all.
@@ -65,7 +67,7 @@ impl Variant {
             [Facing::Camera, Facing::Velocity].into_iter().flat_map(move |facing| {
                 [(false, false), (true, false), (false, true), (true, true)]
                     .into_iter()
-                    .flat_map(move |(textured, soft)| CLASSES.into_iter().map(move |capacity| Self { blend, facing, textured, soft, rich: false, book: None, lands: false, capacity, shared: false }))
+                    .flat_map(move |(textured, soft)| CLASSES.into_iter().map(move |capacity| Self { blend, facing, textured, soft, rich: false, book: None, lands: false, loose: false, capacity, shared: false }))
             })
         })
     }
@@ -75,7 +77,7 @@ impl Variant {
     pub(crate) fn more() -> impl Iterator<Item = Self> {
         let blends = || Self::all().filter(|v| v.blend == Blend::Blend && v.capacity == CLASSES[0]);
         let upright = move |rich| blends().filter(|v| v.facing == Facing::Camera).map(move |v| Self { facing: Facing::Upright, rich, ..v });
-        blends().map(|v| Self { rich: true, ..v }).chain(upright(false)).chain(upright(true))
+        blends().map(|v| Self { rich: true, ..v }).chain(upright(false)).chain(upright(true)).chain(blends().filter(|v| v.facing == Facing::Camera).flat_map(|v| [v, Self { rich: true, ..v }]).map(|v| Self { facing: Facing::Tumble, loose: true, ..v }))
     }
 
     /// Its sheet says how it is lit from each side.
@@ -91,7 +93,7 @@ impl Variant {
     /// stands still.
     pub(crate) fn asset(self) -> EffectAsset {
         let mut module = Module::default();
-        for (name, v) in (Numbers { rich: self.rich.then(Rich::default), key: self.lit_book().then_some([Vec3::ZERO; 2]), lean: self.upright().then_some(Vec3::ZERO), ..Numbers::default() }).slots() {
+        for (name, v) in (Numbers { rich: self.rich.then(Rich::default), key: self.lit_book().then_some([Vec3::ZERO; 2]), lean: self.upright().then_some(Vec3::ZERO), loose: self.loose.then(Loose::default), ..Numbers::default() }).slots() {
             module.add_property(name, v.into());
         }
         if self.lands {
@@ -115,19 +117,19 @@ impl Variant {
             module.add_texture_slot("landing", SlotDimension::D2);
             1 + usize::from(self.textured) + usize::from(self.soft)
         });
-        let look = Look { add: self.blend == Blend::Add, facing: self.facing, textured: self.textured, soft: self.soft, rich: self.rich, book: self.book };
+        let look = Look { add: self.blend == Blend::Add, facing: self.facing, textured: self.textured, soft: self.soft, rich: self.rich, book: self.book, loose: self.loose };
         let alpha = match (self.rich, look.add) {
             (true, _) => AlphaMode::Premultiply,
             (_, true) => AlphaMode::Add,
             _ => AlphaMode::Blend,
         };
         EffectAsset::new(self.capacity, SpawnerSettings::rate(0.0.into()).with_starts_active(false), module)
-            .with_name(format!("fx {:?} {:?}{}{}{}{}{}{} {}", self.blend, self.facing, if self.textured { " textured" } else { "" }, if self.soft { " soft" } else { "" }, if self.rich { " rich" } else { "" }, match self.book { Some(true) => " lit book", Some(false) => " book", None => "" }, if self.lands { " lands" } else { "" }, if self.shared { " shared" } else { "" }, self.capacity))
+            .with_name(format!("fx {:?} {:?}{}{}{}{}{}{}{} {}", self.blend, self.facing, if self.textured { " textured" } else { "" }, if self.soft { " soft" } else { "" }, if self.rich { " rich" } else { "" }, match self.book { Some(true) => " lit book", Some(false) => " book", None => "" }, if self.lands { " lands" } else { "" }, if self.loose { " loose" } else { "" }, if self.shared { " shared" } else { "" }, self.capacity))
             .with_simulation_space(SimulationSpace::Local)
             .with_simulation_condition(if self.shared { SimulationCondition::WhenVisible } else { SimulationCondition::Always })
             .with_alpha_mode(alpha)
-            .init(Motion { init: true, shared: self.shared, rich: self.rich, upright: self.upright(), book: self.book, landing })
-            .update(Motion { init: false, shared: self.shared, rich: self.rich, upright: self.upright(), book: self.book, landing })
+            .init(Motion { init: true, loose: self.loose, shared: self.shared, rich: self.rich, upright: self.upright(), book: self.book, landing })
+            .update(Motion { init: false, loose: self.loose, shared: self.shared, rich: self.rich, upright: self.upright(), book: self.book, landing })
             .render(look)
     }
 
@@ -162,11 +164,17 @@ const UPRIGHT: &[Attribute] = &[Attribute::F32X3_2];
 /// What a card lit from the sides carries: the way to its light; the light's share of all that reaches it, a channel each.
 const KEY: &[Attribute] = &[Attribute::F32X3_3, Attribute::F32_0, Attribute::F32_1, Attribute::F32_2];
 
-fn attributes(rich: bool, upright: bool, lit_book: bool) -> Cow<'static, [Attribute]> {
-    match (rich, upright) {
-        (false, false) => Cow::Borrowed(ATTRIBUTES),
-        _ => [ATTRIBUTES, if rich { RICH } else { &[] }, if upright { UPRIGHT } else { &[] }, if lit_book { KEY } else { &[] }].concat().into(),
+/// What one that turns any way, swings or lies down does: the way of its level axis and how far it is tipped about it, radians; its own
+/// chance and how far through its life it lay down (below 0: not yet); which way its card faces.
+const LOOSE: &[Attribute] = &[Attribute::F32X2_2, Attribute::F32X2_3, Attribute::AXIS_Z];
+
+/// What every one carries, and what those of `more` do that count.
+fn attributes(more: [(bool, &'static [Attribute]); 4]) -> Cow<'static, [Attribute]> {
+    if more.iter().all(|(counts, _)| !counts) {
+        return Cow::Borrowed(ATTRIBUTES);
     }
+    let more = more.into_iter().filter(|(counts, _)| *counts).flat_map(|(_, of)| of);
+    ATTRIBUTES.iter().chain(more).copied().collect()
 }
 
 /// How particles are born, and how they move.
@@ -174,6 +182,7 @@ fn attributes(rich: bool, upright: bool, lit_book: bool) -> Cow<'static, [Attrib
 #[allow(clippy::struct_excessive_bools)] // each picks a piece of the shader
 struct Motion {
     init: bool,
+    loose: bool,
     shared: bool,
     rich: bool,
     upright: bool,
@@ -188,7 +197,7 @@ impl Modifier for Motion {
     }
 
     fn attributes(&self) -> Cow<'_, [Attribute]> {
-        attributes(self.rich, self.upright, self.book == Some(true))
+        attributes([(self.rich, RICH), (self.upright, UPRIGHT), (self.book == Some(true), KEY), (self.loose, LOOSE)])
     }
 
     fn boxed_clone(&self) -> BoxedModifier {
@@ -233,7 +242,10 @@ impl Modifier for Motion {
             (Some(true), false) => include_str!("shaders/key_update.wgsl"),
             _ => "",
         };
-        to.main_code += &main.replace("WORDS\n", &[&words, stands, key].concat()).replace("SEAT\n", &seat.replace("SEATS", &SEATS.to_string())).replace("LANDING\n", &landing);
+        to.main_code += &main.replace("WORDS\n", &[words.as_str(), stands, key, if self.loose && self.init { include_str!("shaders/loose_init.wgsl") } else { "" }].concat())
+            .replace("LOOSE\n", if self.loose { include_str!("shaders/loose_update.wgsl") } else { "" })
+            // On the ground its size and colour stay what they were.
+            .replace("THROUGH", if self.loose { "select(clamp(particle.age / particle.lifetime, 0.0, 1.0), particle.f32x2_3.y, lies)" } else { "clamp(particle.age / particle.lifetime, 0.0, 1.0)" }).replace("SEAT\n", &seat.replace("SEATS", &SEATS.to_string())).replace("LANDING\n", &landing);
         Ok(())
     }
 }
@@ -258,6 +270,7 @@ struct Look {
     soft: bool,
     rich: bool,
     book: Option<bool>,
+    loose: bool,
 }
 
 impl Modifier for Look {
@@ -278,7 +291,7 @@ impl Modifier for Look {
     }
 
     fn attributes(&self) -> Cow<'_, [Attribute]> {
-        attributes(self.rich, self.facing == Facing::Upright, self.book == Some(true))
+        attributes([(self.rich, RICH), (self.facing == Facing::Upright, UPRIGHT), (self.book == Some(true), KEY), (self.loose, LOOSE)])
     }
 
     fn boxed_clone(&self) -> BoxedModifier {
@@ -299,6 +312,7 @@ impl RenderModifier for Look {
         let facing = match (self.facing, self.rich) {
             (Facing::Camera, _) => include_str!("shaders/facing_camera.wgsl"),
             (Facing::Upright, _) => include_str!("shaders/facing_upright.wgsl"),
+            (Facing::Tumble, _) => include_str!("shaders/facing_tumble.wgsl"),
             (Facing::Velocity, true) => include_str!("shaders/facing_velocity.wgsl"),
             (Facing::Velocity, false) => concat!(include_str!("shaders/facing_velocity.wgsl"), include_str!("shaders/streak_fog.wgsl")),
         };
@@ -316,7 +330,7 @@ impl RenderModifier for Look {
         } else if self.rich {
             to.render_extra += include_str!("shaders/rich_lib.wgsl");
             let picture = if self.textured { "textureSample(material_texture_1, material_sampler_1, uv)" } else { "vec4(1.0, 1.0, 1.0, max(1.0 - dot(uv * 2.0 - 1.0, uv * 2.0 - 1.0), 0.0))" };
-            to.fragment_code += &include_str!("shaders/fragment_rich.wgsl").replace("PICTURE", picture).replace("TALL", if self.facing == Facing::Upright { "particle.f32x4_1.w" } else { "1.0" });
+            to.fragment_code += &include_str!("shaders/fragment_rich.wgsl").replace("PICTURE", picture).replace("TALL", if matches!(self.facing, Facing::Upright | Facing::Tumble) { "particle.f32x4_1.w" } else { "1.0" });
         } else {
             to.fragment_code += if self.textured { include_str!("shaders/fragment_texture.wgsl") } else { include_str!("shaders/fragment_round.wgsl") };
         }
@@ -360,7 +374,7 @@ pub(crate) struct Numbers {
     pub born: Vec4,
     /// The air: its velocity as far as the particles go with it, m/s, and its drag, 1/s.
     pub air: Vec4,
-    /// Nits, brightness on screen, stretch in seconds (upright: height in widths), share of gravity.
+    /// Nits, brightness on screen, stretch in seconds (upright, tumbling: height in widths), share of gravity.
     pub shown: Vec4,
     /// The keys: their times, their values.
     pub size: [Vec4; 2],
@@ -378,6 +392,8 @@ pub(crate) struct Numbers {
     pub fog: Vec4,
     /// Of an upright card: how far its tip leans, metres ([`Self::in_wind`]).
     pub lean: Option<Vec3>,
+    /// Of a [`Variant::loose`] one.
+    pub loose: Option<Loose>,
     /// Of a [`Variant::rich`] card.
     pub rich: Option<Rich>,
     /// Of a card lit from the sides: the way to its light, and that light's share of all ([`Key`]).
@@ -391,6 +407,28 @@ pub(crate) struct Key {
     pub way: Vec3,
     /// A channel each, 0 to 1.
     pub share: Vec3,
+}
+
+/// `sway` and `lies_s` as properties, and the ground.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Loose {
+    /// Metres to each side, seconds there and back, how far it tips at the ends, radians.
+    pub sway: Vec3,
+    /// How long it lies, seconds from, to; (0, 0): there is no ground.
+    pub rest: Vec2,
+    /// The ground: up from it, how far along that from the anchor it is.
+    pub ground: Vec4,
+}
+
+impl Loose {
+    fn of(def: &EmitterDef, size: f32) -> Self {
+        let sway = def.sway.map_or(Vec3::Y, |s| Vec3::new(s.aside_m * size, s.every_s, s.tilt_deg.to_radians()));
+        Self { sway, ..Self::default() }
+    }
+
+    fn slots(&self) -> [(&'static str, Vec4); 3] {
+        [("sway", self.sway.extend(0.0)), ("rest", self.rest.extend(0.0).extend(0.0)), ("ground", self.ground)]
+    }
 }
 
 /// `erode`, `core` and `cover` as properties.
@@ -428,7 +466,7 @@ impl Numbers {
     pub(crate) fn of(def: &EmitterDef, dir: Vec3, tint: Vec3, size: f32) -> Self {
         let shape = match def.shape {
             Shape::Point => Vec4::ZERO,
-            Shape::Sphere { radius } => Vec4::new(radius * size, 0.0, 0.0, 0.0),
+            Shape::Sphere { radius } => (Vec3::splat(radius) * size).extend(0.0),
             Shape::Disc { radius } => Vec4::new(radius * size, 0.0, 0.0, 1.0),
             Shape::Cone { radius, angle_deg } => Vec4::new(radius * size, angle_deg.to_radians(), 0.0, 2.0),
             Shape::Landing { half_m, on, angle_deg } => {
@@ -460,7 +498,7 @@ impl Numbers {
             shape,
             born: Vec4::new(def.speed.0 * size, def.speed.1 * size, def.life_s.0, def.life_s.1),
             air: Vec4::new(0.0, 0.0, 0.0, def.drag),
-            shown: Vec4::new(nits, on_screen, if upright { def.tall } else { def.stretch_s }, def.gravity),
+            shown: Vec4::new(nits, on_screen, if matches!(def.facing, Facing::Upright | Facing::Tumble) { def.tall } else { def.stretch_s }, def.gravity),
             size: [Vec4::from_array(sizes.map(|k| k.0)), Vec4::from_array(sizes.map(|k| k.1)) * size],
             color_t: [times(0), times(4)],
             color: colors.map(|(_, c)| Vec4::from_array(c) * tint.extend(1.0)),
@@ -469,10 +507,27 @@ impl Numbers {
             card: Vec4::new(def.grow_s, def.fade_s, def.soft_m * size, f32::from(u8::from(def.core.is_some()))),
             angle: Vec4::new(def.start_deg.0, def.start_deg.1, def.spin_deg_s, 0.0) * DEGREE,
             lean: upright.then_some(Vec3::ZERO),
+            loose: Variant::of(def).loose.then(|| Loose::of(def, size)),
             rich: Variant::of(def).rich.then(|| Rich::of(def, size)).map(|r| Rich { core: r.core * tint.extend(1.0), ..r }),
             key: Variant::of(def).lit_book().then_some([Vec3::ZERO; 2]),
             ..Self::default()
         }
+    }
+
+    /// Born in this half size instead of the one its file says, where that is a ball or a box.
+    pub(crate) fn spread(mut self, def: &EmitterDef, half: Option<Vec3>) -> Self {
+        if let (Some(half), Shape::Sphere { .. } | Shape::Box { .. }) = (half, def.shape) {
+            self.shape = half.extend(self.shape.w);
+        }
+        self
+    }
+
+    /// Over the ground through `at` (from the anchor), `up` from it: what of `def` lies down does so there.
+    pub(crate) fn over(mut self, def: &EmitterDef, ground: Option<(Vec3, Vec3)>) -> Self {
+        if let (Some(loose), Some((at, up))) = (&mut self.loose, ground) {
+            (loose.rest, loose.ground) = (def.lies_s.into(), up.extend(up.dot(at)));
+        }
+        self
     }
 
     /// In air that moves at `wind`, m/s: what of `def` goes with it, and how far it leans.
@@ -525,6 +580,7 @@ impl Numbers {
         ]
         .into_iter()
         .chain(self.lean.map(|v| ("lean", v.extend(0.0))))
+        .chain(self.loose.map(|l| l.slots()).into_iter().flatten())
         .chain(self.rich.map(|r| r.slots()).into_iter().flatten())
         .chain(self.key.map(|[way, share]| [("key_way", way.extend(0.0)), ("key", share.extend(0.0))]).into_iter().flatten())
     }

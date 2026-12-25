@@ -213,6 +213,16 @@ item-bomb = Fizz bomb
 
 # Behind the loading screen.
 loading = Loading
+
+# What people remember of you (records/deeds.ron). { $teller }: who told them.
+person-cora = Cora
+person-dora = Dora
+person-emil = Emil
+goat-cora = That is my goat. It gives good milk.
+goat-stranger = Good day.
+goat-saw = I saw you kill my goat.
+goat-heard = { $teller } says you killed a goat.
+
 # Playing together (the feature `net`).
 net-open = Others can join you now, on port { $port }.
 net-closed = Nobody can join you: another program uses port { $port }. Start again with another one: --host <port>

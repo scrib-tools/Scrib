@@ -154,11 +154,11 @@ pub trait AnimRules: Send + Sync {
 }
 
 /// `rules` without the target-rig rules ([`ClipRules::pelvis_fit`],
-/// [`ClipRules::mirror`], [`ClipRules::foot_lock`], [`ClipRules::pose_match`]): the source cook of a retargeted clip
+/// [`ClipRules::mirror`], [`ClipRules::foot_lock`], [`ClipRules::pose_match`], [`ClipRules::symmetric`]): the source cook of a retargeted clip
 /// ([`AnimRules::retargeted`]), which [`retarget_product`] fits and mirrors
 /// on the target.
 pub fn source_rules(rules: &ClipRules) -> ClipRules {
-    ClipRules { pelvis_fit: None, mirror: None, foot_lock: None, pose_match: None, ..rules.clone() }
+    ClipRules { pelvis_fit: None, mirror: None, foot_lock: None, pose_match: None, symmetric: None, ..rules.clone() }
 }
 
 /// The `anim.retarget` product of `clip` (an `anim.cook` product on the
@@ -187,6 +187,9 @@ pub fn retarget_product(
     let (mut out, report) = retargeter.clip_post(clip, root, Some(profile), rules, poses, settings).map_err(|e| e.to_string())?;
     if let Some(Err(e)) = &report.pelvis_fit {
         return Err(format!("pelvis fit: {e}"));
+    }
+    if let Some(Err(e)) = &report.symmetric {
+        return Err(format!("symmetric: {e}"));
     }
     if let Some(Err(e)) = &report.mirror {
         return Err(format!("mirror: {e}"));
@@ -528,7 +531,8 @@ impl Step for AnimRetargetStep {
         // 9: the fit measures the pelvis height on that top joint too (the hips, not a biped's `Spine`).
         // 10: target-rig rule `ClipRules::foot_lock` (`foot_lock.rs`; keyed when set): a rejected clip fails.
         // 11: the foot lock's contacts are low and slow (BG-200: a travelling clip's swing foot is free).
-        // Unchanged for `ClipRules::pose_match` (`pose_match.rs`; keyed when set): clips without it cook as before.
+        // Unchanged for `ClipRules::pose_match` (`pose_match.rs`) and `ClipRules::symmetric` (`symmetric.rs`), each keyed
+        // when set: clips without them cook as before.
         11
     }
     fn plan(&self, subject: &str, cx: &mut PlanCx) -> Result<(), BakeError> {
@@ -552,6 +556,9 @@ impl Step for AnimRetargetStep {
         }
         if let Some(m) = &rules.mirror {
             cx.param("mirror", bytes_of(m));
+        }
+        if let Some(s) = &rules.symmetric {
+            cx.param("symmetric", bytes_of(s));
         }
         if let Some(lock) = &rules.foot_lock {
             cx.param("foot_lock", bytes_of(lock));
