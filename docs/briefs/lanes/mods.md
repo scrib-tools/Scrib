@@ -13,3 +13,9 @@ Rows: `mod-install` (a zip with odd folders inside: find the data root as Mod Or
 5. No zip or 7z reading was found in our crates; Graphic Herbalism is a 7z.
 Tests with made-up folders of these shapes. Real files come after the owner's yes to the ten mods.
 6. BTB's Game Improvements has numbered folders too (`00 Core` with four esp, `01 Rational Names Addendum/MWSE/...`): three of the ten mods seen so far. **The owner said yes to all ten**, they are being downloaded; the results of reading the real files follow in this file.
+
+**Laptop, 25th 16:35, the real files read (17 of 18; the game was not run):**
+- Numbered folders are the rule, not the exception: Morrowind Optimization Patch, Tamriel Rebuilt, Tamriel Data, Graphic Herbalism, BTB. **Your first row, before all others.**
+- `.omwaddon` is not taken as a content file (26 pages of the Expanded Vanilla list name one): the same format as `.esp`, accept it. OpenMW Lua (80 pages) stays off (owner: parked): say it in the list.
+- Ashfall needs OAAB_Data: a missing master must be named in plain words, with the file's name.
+- Graphic Herbalism: its plants would never look picked, a model with several states is shown in one fixed state. A finding for `docs/bugs.md`, not tonight's work.
