@@ -1,0 +1,20 @@
+[package]
+name = "sf_arrivals_bevy"
+description = "A per-frame byte budget for loaded assets: a loader waits at the gate before it hands its asset over, so a burst of finished loads reaches the renderer over several frames"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+# Resource (the gate the loaders share).
+bevy_ecs = { workspace = true, features = ["std"] }
+workspace-hack.workspace = true
+
+[dev-dependencies]
+futures-lite.workspace = true
+
+[lints]
+workspace = true

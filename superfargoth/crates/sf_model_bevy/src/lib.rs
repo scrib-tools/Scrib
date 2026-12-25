@@ -44,8 +44,9 @@ pub struct SfModelPlugin;
 
 impl Plugin for SfModelPlugin {
     fn build(&self, app: &mut App) {
+        let gate = app.world_mut().get_resource_or_init::<sf_arrivals_bevy::ArrivalGate>().clone();
         app.init_asset::<CookedModelAsset>()
-            .register_asset_loader(SfMeshLoader)
+            .register_asset_loader(SfMeshLoader { gate })
             .add_systems(PostUpdate, sync_morph_weights);
     }
 }

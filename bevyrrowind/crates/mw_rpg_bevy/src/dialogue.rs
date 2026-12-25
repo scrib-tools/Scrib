@@ -136,6 +136,7 @@ mod script_text_tests;
 #[cfg(test)]
 mod script_rest_tests;
 mod script_lines;
+mod script_reads;
 mod script_uses;
 #[cfg(test)]
 mod script_uses_tests;
@@ -410,6 +411,8 @@ pub struct Rpg {
     stat_commands: Vec<StatCommand>,
     /// Spells bought and not in the player's book yet ([`services::teach_spells`]; not saved).
     paid_spells: Vec<services::PaidSpell>,
+    /// Spells scripts gave and took since the last fixed tick ([`services::teach_spells`]; not saved).
+    spell_orders: Vec<script_reads::SpellOrder>,
     /// AI package pushes scripts made (`MA2c2`), sent as [`ScriptAiPush`] messages by
     /// `send_ai_pushes`; the walkers stack them on the next fixed tick.
     ai_pushes: Vec<ScriptAiPush>,
@@ -641,6 +644,9 @@ impl MwView for View<'_> {
         if function == FilterFunction::Alarmed && self.c.alarmed.contains(&ctx.speaker) {
             return Some(1.0);
         }
+        if let Some(value) = self.person_condition(ctx, function) {
+            return Some(value);
+        }
         mw_rpg::sheet_function(self.sheets, &self.c.records, ctx, self.speaker(ctx)?, function)
     }
 }
@@ -663,6 +669,14 @@ impl MwWorld for View<'_> {
         let speaker = |t: &Target| if *t == Target::Player { Some(None) } else { self.target(ctx, t).map(Some) };
         let lines = &self.c.script_lines;
         speaker(target).is_none_or(|who| lines.done(who) && (lines.0.is_none() || said.iter().all(|t| speaker(t) != Some(who))))
+    }
+
+    fn roll(&self, sides: u32) -> Option<u32> {
+        Some(self.throw(sides))
+    }
+
+    fn ask(&self, ctx: &ConversationCtx, target: &Target, call: &mw_script::AskCall) -> Option<f64> {
+        self.answer(ctx, target, call)
     }
 
     fn deaths(&self, base: &RecordId) -> i32 {
@@ -887,6 +901,7 @@ impl Rpg {
             events: Vec::new(),
             stat_commands: Vec::new(),
             paid_spells: Vec::new(),
+            spell_orders: Vec::new(),
             ai_pushes: Vec::new(),
             world_effects: Vec::new(),
             fights: Vec::new(),
@@ -1201,6 +1216,7 @@ impl Rpg {
                 | ResultEffect::Stats { target, .. }
                 | ResultEffect::Ai { target, .. }
                 | ResultEffect::SetEnabled { target, .. }
+                | ResultEffect::Spell { target, .. }
                 | ResultEffect::Say { target, .. } = &mut effect
                 && *target == Target::Speaker
             {
@@ -1476,6 +1492,7 @@ impl Rpg {
             ResultEffect::Activate { placement, verb } => self.script_uses.activations.push((placement, verb)),
             ResultEffect::ShowRestMenu { bed } => self.script_uses.rest = Some(bed),
             ResultEffect::ForceGreeting { target } => self.script_uses.ask_greeting(target_key(self, &target)),
+            ResultEffect::Spell { target, spell, learn } => self.order_spell(ctx, &target, spell, learn),
             ResultEffect::SetEnabled { target, on } => self.set_enabled(target_key(self, &target), on),
             // `View` names nothing a script can move yet, so none comes (D-doors slice 3).
             ResultEffect::MoveObject { placement, pose } => debug!("result scripts: {placement:032x} moved to {pose:?}: not in the game yet"),
