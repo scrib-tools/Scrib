@@ -7,6 +7,7 @@ use std::sync::Arc;
 use bevy_ecs::prelude::*;
 use bevy_log::warn;
 use mw_crime::{MwCellKey, MwPrisonMarker, MwResolvedBy, clean, jurisdiction_id, lock_from_content, trap_from_content};
+use sf_coords::WorldPos;
 use sf_crime::{ObjectLaw, Owner, Ownership, PlaceView, StandardLockRules};
 use sf_crime_bevy::{CrimeHostSettings, ObjectLaws};
 use sf_ids::ActorKey;
@@ -31,7 +32,7 @@ pub struct GivenLaw {
     pub worldspace: WorldspaceId,
     /// A jurisdiction by its short name (`mw_crime::MwJurisdictionDef::short`).
     pub authority: String,
-    pub jail: PlaceView,
+    pub jail: WorldPos,
     pub evidence: Option<PlacementId>,
 }
 
@@ -60,10 +61,11 @@ pub fn give(world: &mut World, things: &[(PlacementId, GivenThing)], law: Option
         return;
     }
     let place = clean(law.worldspace.as_str());
+    let jail = PlaceView { worldspace: Some(law.worldspace.clone()), pos: law.jail };
     let mut map = world.resource_mut::<MwJurisdictions>();
     let map = Arc::make_mut(&mut map.0);
     map.cells.insert(MwCellKey::Interior(place.clone()), (authority.clone(), MwResolvedBy::CellRow));
-    map.prison_markers.push((authority, MwPrisonMarker { place: law.jail.clone(), prison: Some(place.clone()) }));
+    map.prison_markers.push((authority, MwPrisonMarker { place: jail, prison: Some(place.clone()) }));
     if let Some(chest) = law.evidence {
         let mut content = world.resource_mut::<MwCrimeContent>();
         content.never_take.insert(chest);
@@ -74,7 +76,6 @@ pub fn give(world: &mut World, things: &[(PlacementId, GivenThing)], law: Option
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sf_coords::WorldPos;
     use sf_crime::JurisdictionRules;
 
     #[test]
@@ -84,7 +85,7 @@ mod tests {
         let here = WorldspaceId::new("level/made-up");
         let jail = PlaceView { worldspace: Some(here.clone()), pos: WorldPos::ORIGIN };
         let thing = GivenThing { owner: Some(ActorKey(9)), lock: Some(20), key: Some("Made_Up_Key".into()), trap: Some("made_up_sting".into()) };
-        let law = |authority: &str| GivenLaw { worldspace: here.clone(), authority: authority.into(), jail: jail.clone(), evidence: Some(evidence) };
+        let law = |authority: &str| GivenLaw { worldspace: here.clone(), authority: authority.into(), jail: jail.pos, evidence: Some(evidence) };
 
         give(app.world_mut(), &[(chest, thing)], Some(&law("telvanni")));
         let laws = app.world().resource::<ObjectLaws>().get(chest).cloned().expect("the chest has its law");

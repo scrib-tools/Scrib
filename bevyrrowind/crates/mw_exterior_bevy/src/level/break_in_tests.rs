@@ -27,9 +27,9 @@ fn the_house_is_the_traders_its_chest_is_locked_and_the_pen_is_the_jail() {
     assert_eq!(chest.lock, Some(10));
     let ws = worldspace(LEVEL);
     let law = law::law(&level, &ws).expect("a law");
-    assert_eq!((law.jail.worldspace.as_ref(), law.evidence), (Some(&ws), Some(id("evidence"))));
+    assert_eq!((&law.worldspace, law.evidence), (&ws, Some(id("evidence"))));
     let pen = level.objects.iter().find(|o| o.name.as_deref() == Some("pen-north")).expect("the pen");
-    assert!((law.jail.pos.to_f64().x - f64::from(pen.at.x)).abs() < 1e-3, "in the pen");
+    assert!((law.jail.to_f64().x - f64::from(pen.at.x)).abs() < 1e-3, "in the pen");
     assert!(level.player_items.iter().any(|(item, n)| item.starts_with("pick_") && *n > 0), "a pick to open it with");
 }
 
