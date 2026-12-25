@@ -350,6 +350,7 @@ struct ActiveLevel(LevelSetup);
 
 /// Adds the level to the viewer; call after `WorldIndexSource` is inserted and after the game's
 /// navmesh (`mw_walkers_bevy::nav::add`): the level's tiles are built from `store` into it (slice `AI47b`).
+#[allow(clippy::too_many_lines)] // a line for each thing a level can have
 pub fn add(app: &mut App, setup: LevelSetup, store: &sf_bake::Store) {
     let base = app.world().resource::<WorldIndexSource>().0.clone();
     // Only a level something walks in needs its navmesh (an 8 km cloud lab built ~600 tiles for
