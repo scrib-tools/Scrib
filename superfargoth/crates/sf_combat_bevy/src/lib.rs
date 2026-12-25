@@ -419,12 +419,15 @@ fn gate<R: CombatRules + Resource>(
     }
 }
 
+/// What slows a foe's windup: the assists of a player, whom an AI fights.
+type Helps = (Option<&'static settings::CombatAssists>, Option<&'static npc::NpcBrain>);
+
 #[allow(clippy::needless_pass_by_value, clippy::too_many_arguments, clippy::too_many_lines)] // system parameters
 fn step<R: CombatRules + Resource>(
     tick: Res<ActionTick>,
     mut data: ResMut<CombatData>,
     rules: Res<R>,
-    mut fighters: Query<(Entity, &mut Combatant, &mut ActionCharacter, &ActionBody, Has<PlayerControls>, Option<&settings::CombatAssists>, Option<&npc::NpcBrain>)>,
+    mut fighters: Query<(Entity, &mut Combatant, &mut ActionCharacter, &ActionBody, Has<PlayerControls>, Helps)>,
     names: Query<&Name>,
     mut hits: MessageWriter<HitLanded>,
     mut deaths: MessageWriter<CombatantDied>,
@@ -442,7 +445,7 @@ fn step<R: CombatRules + Resource>(
     flashes.write_batch(rows.iter().filter(|(_, _, c, ..)| c.output.refusals.iter().any(|r| r.reason == Refused::Gate)).map(|(who, ..)| StaminaFlash { who: *who }));
     let mut units: Vec<Unit<'_>> = rows
         .iter_mut()
-        .map(|(_, combatant, character, body, player, assists, brain)| {
+        .map(|(_, combatant, character, body, player, (assists, brain))| {
             let (pos, yaw) = (body.loco.position, body.loco.motion.yaw);
             let (prev_pos, prev_yaw) = combatant.last.unwrap_or((pos, yaw));
             let body = Body { pos: anchor.delta_f32(pos), yaw, prev_pos: anchor.delta_f32(prev_pos), prev_yaw };
