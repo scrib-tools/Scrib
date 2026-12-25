@@ -1,5 +1,5 @@
 //! A pick by questionnaire (record [`QUESTIONS_RECORD`]): questions with one answer for each `leaning`, a tally of the leanings
-//! the answers stood for, and the first row of `results` that fits the tally. No words of its own, no game.
+//! the answers stood for, and the first row of `results` that fits the tally. No words of its own, no game. One can go back a question ([`Asking::back`]; ours).
 //!
 //! The walk through the questions (answers in an order of their own each time, tallies from zero when it is entered again)
 //! is ported from `OpenMW` @ `00c983a732bc910914db6693f82f9d4a0664ba89`, `apps/openmw/mwgui/charactercreation.cpp`
@@ -106,8 +106,8 @@ pub struct Asking {
     leanings: Vec<String>,
     shuffled: bool,
     seed: u64,
-    at: usize,
-    tallies: BTreeMap<String, u32>,
+    /// The places that were answered, from the first question on.
+    given: Vec<usize>,
 }
 
 impl Asking {
@@ -115,27 +115,38 @@ impl Asking {
     /// answers for another seed.
     #[must_use]
     pub fn new(record: &Questionnaire, questions: Vec<Question>, seed: u64) -> Self {
-        Self { questions, leanings: record.leanings.clone(), shuffled: record.shuffled, seed, at: 0, tallies: BTreeMap::new() }
+        Self { questions, leanings: record.leanings.clone(), shuffled: record.shuffled, seed, given: Vec::new() }
     }
 
     /// The open question, from 0; the number of questions when all are answered.
     #[must_use]
     pub fn at(&self) -> usize {
-        self.at
+        self.given.len()
+    }
+
+    /// How many questions there are.
+    #[must_use]
+    pub fn count(&self) -> usize {
+        self.questions.len()
     }
 
     /// The open question; none when all are answered.
     #[must_use]
     pub fn question(&self) -> Option<&Question> {
-        self.questions.get(self.at)
+        self.questions.get(self.at())
     }
 
     /// The places of the open question's answers in the order they are shown.
     #[must_use]
     pub fn order(&self) -> Vec<usize> {
-        let mut order: Vec<usize> = (0..self.question().map_or(0, |q| q.answers.len())).collect();
+        self.order_of(self.at())
+    }
+
+    /// The same each time for the same question: one who goes back finds it as it was.
+    fn order_of(&self, question: usize) -> Vec<usize> {
+        let mut order: Vec<usize> = (0..self.questions.get(question).map_or(0, |q| q.answers.len())).collect();
         if self.shuffled {
-            let mut roll = splitmix64(self.seed ^ splitmix64(self.at as u64));
+            let mut roll = splitmix64(self.seed ^ splitmix64(question as u64));
             for i in (1..order.len()).rev() {
                 order.swap(i, usize::try_from(roll % (i as u64 + 1)).unwrap_or(0));
                 roll = splitmix64(roll);
@@ -153,16 +164,31 @@ impl Asking {
 
     /// The answer shown at `place` is taken and the next question opens. Whether there was one.
     pub fn answer(&mut self, place: usize) -> bool {
-        let Some(leaning) = self.order().get(place).and_then(|i| self.leanings.get(*i)) else { return false };
-        *self.tallies.entry(leaning.clone()).or_default() += 1;
-        self.at += 1;
-        true
+        let there = place < self.order().len();
+        if there {
+            self.given.push(place);
+        }
+        there
+    }
+
+    /// The question before the open one opens again and its answer no longer counts. The place of that answer; none in the first.
+    pub fn back(&mut self) -> Option<usize> {
+        self.given.pop()
     }
 
     /// The tallies once every question is answered.
     #[must_use]
-    pub fn finished(&self) -> Option<&BTreeMap<String, u32>> {
-        (self.at >= self.questions.len()).then_some(&self.tallies)
+    pub fn finished(&self) -> Option<BTreeMap<String, u32>> {
+        if self.at() < self.count() {
+            return None;
+        }
+        let mut tallies = BTreeMap::new();
+        for (question, place) in self.given.iter().enumerate() {
+            if let Some(leaning) = self.order_of(question).get(*place).and_then(|i| self.leanings.get(*i)) {
+                *tallies.entry(leaning.clone()).or_default() += 1;
+            }
+        }
+        Some(tallies)
     }
 }
 
@@ -216,7 +242,7 @@ mod tests {
             assert!(asking.answer(place));
         }
         assert!(asking.question().is_none() && !asking.answer(0), "nothing after the last");
-        record.result(asking.finished().unwrap()).to_owned()
+        record.result(&asking.finished().unwrap()).to_owned()
     }
 
     #[test]
@@ -228,6 +254,32 @@ mod tests {
             assert_eq!(walk(&record, seed, [1, 0, 1]), "fox");
             assert_eq!(walk(&record, seed, [2, 1, 1]), "gull");
             assert_eq!(walk(&record, seed, [0, 1, 2]), "newt", "no row fits");
+        }
+    }
+
+    #[test]
+    fn an_answer_changed_by_going_back_counts_as_if_given_at_once() {
+        let record = record();
+        for seed in 0..20 {
+            let place = |asking: &Asking, leaning| asking.order().iter().position(|i| *i == leaning).unwrap();
+            let mut asking = Asking::new(&record, asked(&record), seed);
+            assert_eq!((asking.back(), asking.at(), asking.count()), (None, 0, 3), "nothing before the first");
+            let mut seen = Vec::new();
+            for leaning in [0, 2, 2] {
+                seen.push((asking.answers().join("|"), place(&asking, leaning)));
+                assert!(asking.answer(place(&asking, leaning)));
+            }
+            // From the end to the second question, each as it was.
+            for at in [2, 1] {
+                assert_eq!(asking.back(), Some(seen[at].1));
+                assert_eq!((asking.at(), asking.answers().join("|")), (at, seen[at].0.clone()));
+                assert!(asking.finished().is_none());
+            }
+            for leaning in [1, 1] {
+                assert!(asking.answer(place(&asking, leaning)));
+            }
+            assert_eq!(record.result(&asking.finished().unwrap()), walk(&record, seed, [0, 1, 1]));
+            assert_eq!(asking.finished().unwrap(), [("cat".to_owned(), 1), ("dog".to_owned(), 2)].into());
         }
     }
 

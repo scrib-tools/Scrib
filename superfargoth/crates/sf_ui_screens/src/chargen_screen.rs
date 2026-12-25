@@ -32,7 +32,7 @@ use bevy_text::{EditableText, Justify, TextColor, TextLayout};
 use bevy_time::{Real, Time};
 use bevy_ui::prelude::*;
 use bevy_ui::widget::NodeImageMode;
-use bevy_ui_widgets::{Activate, ScrollArea, TextInput};
+use bevy_ui_widgets::{Activate, ScrollArea, ScrollIntoView, TextInput};
 use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_ui::turn::LAST;
 use sf_ui_bevy::{ScreenStackRes, UiAction, UiActionEvent, UiFocusable, UiNavEvent, UiOwnsFocus, UiScreenRoot};
@@ -539,6 +539,7 @@ pub(crate) fn spawn_chargen_screen(mut commands: Commands, colors: Res<ScreenCol
         };
         let left = commands.spawn((part("sf-chargen-list"), style, ChildOf(screen.body))).id();
         let entries = kit::list(&mut commands, left, "sf-chargen-entries", 1.0);
+        commands.entity(entries).insert(Entries);
         let style = Node { flex_direction: FlexDirection::Column, row_gap: text_px(GAP[1]), max_height: Val::Percent(FOOT_MOST), overflow: Overflow::scroll_y(), ..whole() };
         let foot = commands.spawn((part("sf-chargen-foot"), style, ScrollArea, ChildOf(left))).id();
         let style = Node { flex_wrap: FlexWrap::Wrap, column_gap: text_px(GAP[1]), row_gap: text_px(GAP[1]), display: Display::None, ..whole() };
@@ -840,6 +841,36 @@ pub(crate) fn sync_chargen_screen(
             && focus.get() != Some(target)
         {
             focus.set(target, FocusCause::Navigated);
+        }
+    }
+}
+
+/// On the list of a step's entries.
+#[derive(Component)]
+pub(crate) struct Entries;
+
+/// Run condition of [`keep_pick_whole`]: the list was laid out anew.
+pub(crate) fn entries_laid_out(lists: Query<(), (With<Entries>, Changed<ComputedNode>)>) -> bool {
+    !lists.is_empty()
+}
+
+/// The list or what it holds has another height (what stands under it came or grew, the text got larger) → the pick is in sight whole.
+/// `scroll_to_focus` looks once for each entry the focus comes to, and not at a pick the focus is not on.
+pub(crate) fn keep_pick_whole(
+    mut commands: Commands,
+    screens: Query<(&ChargenScreen, &ChargenScreenParts)>,
+    laid: Query<&ComputedNode>,
+    mut seen: Local<Option<(Entity, f32, f32)>>,
+) {
+    for (screen, parts) in &screens {
+        let list = parts.entries.parent();
+        let pick = screen.picked().and_then(|o| parts.entry(screen.tab, ChargenPart::Option(o)));
+        let (Ok(node), Some(pick)) = (laid.get(list), pick) else { continue };
+        let now = Some((list, node.size().y, node.content_size().y));
+        // Not laid out yet: the list changes once more when it is.
+        if *seen != now && laid.get(pick).is_ok_and(|n| n.size().y > 0.0) {
+            commands.trigger(ScrollIntoView { entity: pick });
+            *seen = now;
         }
     }
 }
