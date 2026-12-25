@@ -328,7 +328,6 @@ pub(crate) fn spawn_keybinds(
         c.spawn((part("sf-keybinds-header-press"), share(SHARES[2]), ChildOf(header)));
         c.spawn((part("sf-keybinds-header-reset"), share(SHARES[3]), ChildOf(header)));
         let rows = kit::list(c, table, "sf-keybinds-rows", 1.0);
-        let mark = crate::scroll_mark::spawn(c, rows, &colors);
 
         let foot = Node { flex_shrink: 0.0, align_items: AlignItems::Center, column_gap: text_px(GAP[2]), ..Node::default() };
         let foot = c.spawn((part("sf-keybinds-foot"), foot, ChildOf(table))).id();
@@ -372,7 +371,7 @@ pub(crate) fn spawn_keybinds(
         let names = ["sf-keybinds-confirm", "sf-keybinds-confirm-text", "sf-keybinds-confirm-choices"];
         let question = Question::spawn(c, root, names, answers, &colors);
         c.entity(root).insert(KeybindsParts {
-            rows: KeyedChildren::new(rows).with_mark(mark),
+            rows: KeyedChildren::new(rows),
             shown: HashMap::new(),
             columns: [0, 0],
             headings,

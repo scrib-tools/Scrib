@@ -1249,13 +1249,12 @@ pub(crate) fn spawn_options(
         let side = c.spawn((part("sf-options-side"), side, ChildOf(screen.body))).id();
         // It scrolls; `scroll_to_focus` keeps the focused row in view.
         let rows = kit::list(c, side, "sf-options-rows", 1.0);
-        let mark = crate::scroll_mark::spawn(c, rows, &colors);
         let pane = spawn_pane(c, screen.body, &colors);
         let ([reset, apply, revert], apply_key) = spawn_acts(c, side, &labels, &colors);
         let [question, keep] = spawn_questions(c, root, &labels, &colors);
         commands.entity(root).insert(OptionsParts {
             tabs: KeyedChildren::new(tabs),
-            rows: KeyedChildren::new(rows).with_mark(mark),
+            rows: KeyedChildren::new(rows),
             row_parts: HashMap::new(),
             shown: HashMap::new(),
             active_tab: None,

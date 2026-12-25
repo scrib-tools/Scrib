@@ -339,12 +339,13 @@ fn keybinds_fill_the_screen_and_its_rows_scroll() {
     assert!(ui.world().get::<bevy_ui_widgets::ScrollArea>(rows).is_some());
 }
 
-/// How much of the list in sight its mark shows, percent; `None` while the mark is hidden.
+/// Where the mark of the list `list` begins and how long it is, percent; `None` while there is none to see.
 fn mark_of(ui: &mut Ui, root: Entity, list: &str) -> Option<(f32, f32)> {
-    ui.frames(3);
+    ui.frames(4);
     let list = with_class(ui, root, list)[0];
     let marks: Vec<Entity> = ui.world().get::<Children>(list).unwrap().iter().filter(|e| ui.world().get::<scroll_mark::ScrollMark>(*e).is_some()).collect();
-    let [mark] = marks[..] else { panic!("one mark, not {}", marks.len()) };
+    assert!(marks.len() < 2, "{} marks", marks.len());
+    let mark = *marks.first()?;
     let node = ui.world().get::<Node>(mark).unwrap();
     let (Val::Percent(top), Val::Percent(height)) = (node.top, node.height) else { return None };
     (node.display == Display::Flex).then_some((top, height))
