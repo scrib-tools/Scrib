@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Three projects: what we could take</title>
+<style>
+:root{--bg:#faf8f4;--fg:#24211c;--mut:#6d665a;--line:#ddd5c6;--acc:#8a5a14;--card:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#15130f;--fg:#e8e2d6;--mut:#a39a89;--line:#39342b;--acc:#d9a65a;--card:#1d1a15}}
+body{background:var(--bg);color:var(--fg);font:16px/1.55 Georgia,serif;margin:0}
+main{max-width:940px;margin:0 auto;padding:36px 20px 70px}
+h1{font-size:30px;margin:0 0 6px}h2{font-size:21px;margin:38px 0 10px;color:var(--acc)}
+p{max-width:70ch}.mut{color:var(--mut)}a{color:var(--acc)}
+.wrap{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:15px;background:var(--card)}
+th,td{text-align:left;vertical-align:top;padding:9px 11px;border-bottom:1px solid var(--line)}th{color:var(--mut);font-weight:normal}
+td:first-child{min-width:190px;font-weight:bold}td:last-child{white-space:nowrap}
+</style></head><body><main>
+<h1>Three projects: what we could take</h1>
+<p class="mut">25 December 2026. RedGem's code was read, not run. The two remasters are closed: only their pages, posts and video descriptions could be read, nothing was downloaded. "Today" was checked in our newest shared code.</p>
+
+<h2>What they are</h2>
+<div class="wrap"><table>
+<tr><th>Project</th><th>What it is</th><th>May we take from it?</th></tr>
+<tr><td><a href="https://github.com/carlosdanielpohlod/redgem">RedGem</a></td><td>A small 3D engine with its own editor, written in C++, games scripted in Ruby. One author, about 11 weeks old, version 1.0 on 22 December.</td><td>Code: yes (MIT)<br>Models: no, some may<br>not be passed on</td></tr>
+<tr><td><a href="https://www.neogen-gaming.com/morrowind-remaster/">NeoGen Morrowind</a></td><td>One closed file placed beside the original game. It hooks the old engine and reworks the game's own textures and models while it runs.</td><td>Ideas only</td></tr>
+<tr><td><a href="https://www.neogen-gaming.com/skyrim-remaster/">NeoGen Skyrim</a></td><td>The same approach for Skyrim SE, released on 24 December. No mod list, no credits.</td><td>Ideas only</td></tr>
+</table></div>
+<p>For Skyrim features whose code we want, Community Shaders is the open source to use (GPL-3.0 with exceptions).</p>
+
+<h2>Small: could still be built today</h2>
+<div class="wrap"><table>
+<tr><th>Idea</th><th>Today</th><th>What it gives</th><th>From</th></tr>
+<tr><td>Leaves and needles falling from trees in the wind</td><td>None. Leaves only sway on the tree.</td><td>Woods look alive. Fits the new particle system.</td><td>both remasters</td></tr>
+<tr><td>Footprints with a shape: paw, claw, boot</td><td>Every print is an oval, in snow and ash.</td><td>You see who walked there. Mud could follow.</td><td>both remasters</td></tr>
+<tr><td>Feeding broken files to our readers in tests</td><td>No such automatic test found.</td><td>A damaged mod should not crash the game.</td><td>RedGem</td></tr>
+<tr><td>Sounds behind a wall get quieter</td><td>Speech heard by people has this; what the player hears does not.</td><td>Rooms feel separate. Muffling needs another sound library and is large.</td><td>RedGem</td></tr>
+</table></div>
+
+<h2>Medium: the next ones</h2>
+<div class="wrap"><table>
+<tr><th>Idea</th><th>Today</th><th>What it gives</th><th>From</th></tr>
+<tr><td>Hair that catches light like hair</td><td>None, set aside in our character plan.</td><td>Better hair on every person. Code can be ported from Community Shaders.</td><td>Skyrim</td></tr>
+<tr><td>Grass mods the player has installed</td><td>Planned, not built. We draw our own grass.</td><td>Players keep their grass mod. We may read their copy, never ship one.</td><td>Morrowind</td></tr>
+<tr><td>Moss on top of stones in wet places</td><td>Only snow and ash settle on surfaces like this.</td><td>Detail without new textures.</td><td>Skyrim</td></tr>
+<tr><td>Archers and mages take cover</td><td>They keep their distance, guard and dodge, but never use cover.</td><td>Smarter fights at range.</td><td>Morrowind</td></tr>
+<tr><td>Checking a mod's content without playing</td><td>We report files that do not load, not dialogue nobody can reach or missing translations.</td><td>Modders find mistakes early.</td><td>RedGem</td></tr>
+<tr><td>Rounder heads and bodies</td><td>Seams are smoothed, no polygons added.</td><td>Old bodies lose their corners.</td><td>Morrowind</td></tr>
+</table></div>
+
+<h2>Large: not today</h2>
+<div class="wrap"><table>
+<tr><th>Idea</th><th>Today</th><th>What it gives</th><th>From</th></tr>
+<tr><td>Relief worked out from the old textures</td><td>Relief comes only from texture packs.</td><td>Depth on everything without a pack. They do not say how they do it.</td><td>both remasters</td></tr>
+<tr><td>Fur and strands of hair</td><td>None.</td><td>Khajiit and wolves. In their own Skyrim version a player reports that it does not show.</td><td>both remasters</td></tr>
+<tr><td>Better sky light under porches and trees</td><td>Ours works from the height of the ground.</td><td>Softer shade below roofs.</td><td>RedGem</td></tr>
+</table></div>
+
+<h2>Already ours</h2>
+<p>Fog and light shafts, many lamps at once, snow cover and trails, grass that parts, rain rings on water, eyes adjusting to light, less work for people out of sight, preparing shaders ahead of play, rivers that flow around rocks, scripted play tests. This compares features, not pictures.</p>
+
+<h2>Doubts about the two remasters</h2>
+<p>The publisher is anonymous and gives no source. By the author's own post, Nexus took the uploads down within an hour and asked for the source. Their feature list for Skyrim reads much like Community Shaders; whether its code is inside was not checked. I advise against running either file on your machine.</p>
+</main></body></html>
