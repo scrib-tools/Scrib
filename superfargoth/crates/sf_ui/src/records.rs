@@ -18,6 +18,7 @@ pub const SCREEN_KIND: &str = "ui.screen";
 pub const SLOT_KIND: &str = "ui.slot";
 pub const COLUMN_KIND: &str = "ui.column";
 pub const THEME_KIND: &str = "ui.theme";
+pub const FRAMES_KIND: &str = "ui.frames";
 pub const PRESET_KIND: &str = "ui.preset";
 pub const SETTING_KIND: &str = "ui.setting";
 /// Setting presets (graphics Low..Ultra); `ui.preset` is the layout preset.
@@ -49,13 +50,15 @@ pub fn register_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
     db.register_serde::<SettingPresetDef>(SETTING_PRESET_KIND)?;
     crate::hud_layout::register_hud_kinds(db)?;
     crate::setup::register_setup_kind(db)?;
+    crate::talk_layout::register_talk_layout_kind(db)?;
     crate::backdrop::register_backdrop_kind(db)
 }
 
-/// Registers only the kinds that say how the UI looks (`ui.theme`, `ui.preset`): for a game that takes those from its mods
+/// Registers only the kinds that say how the UI looks (`ui.theme`, `ui.frames`, `ui.preset`): for a game that takes those from its mods
 /// and builds its screens and settings itself ([`crate::UiRegistry::set_looks`]).
 pub fn register_look_kinds(db: &mut RecordDb) -> Result<(), RecordError> {
     db.register_serde::<ThemeDef>(THEME_KIND)?;
+    db.register_serde::<FramesDef>(FRAMES_KIND)?;
     db.register_serde::<PresetDef>(PRESET_KIND)
 }
 
@@ -221,7 +224,8 @@ pub struct ThemeDef {
     pub name: String,
     /// VFS path of the theme stylesheet (`ui/themes/<id>/theme.css`).
     pub stylesheet: String,
-    /// More sheets of this theme, after [`Self::stylesheet`] and in this order: a theme may keep one file per screen.
+    /// More sheets of this theme, after [`Self::stylesheet`] and in this order: a theme may keep one file per screen. In a path [`FRAMES_IN_PATH`]
+    /// stands for the frame set in use ([`FramesDef`]); without a set that sheet is left out.
     #[serde(default)]
     pub sheets: Vec<String>,
     /// The theme this one changes: its sheets apply first, then this one's, so a rule here replaces a rule there of the same
@@ -249,6 +253,31 @@ pub struct ThemeDef {
     /// Accessibility sub-sheets by token set (`high_contrast`, `deuteranopia`).
     #[serde(default)]
     pub variants: BTreeMap<String, String>,
+}
+
+impl ThemeDef {
+    /// [`Self::sheets`] with the frame set `frames` in use, empty for none.
+    pub fn sheets_with(&self, frames: &str) -> impl Iterator<Item = String> {
+        self.sheets.iter().filter(move |path| !frames.is_empty() || !path.contains(FRAMES_IN_PATH)).map(move |path| path.replace(FRAMES_IN_PATH, frames))
+    }
+}
+
+/// What stands for the id of the frame set in use in a path of [`ThemeDef::sheets`].
+pub const FRAMES_IN_PATH: &str = "{frames}";
+
+/// `ui.frames`: a set of pictures around windows, boxes and buttons, picked apart from the theme (ui.md "Frame sets").
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FramesDef {
+    /// Fluent key of the display name; without a string for it, the name itself.
+    pub name: String,
+    /// VFS folder of the pieces, by the names the game gives them. The game makes the set's sheet from it.
+    pub folder: String,
+    /// The set with the highest is in use until the player picks one; the later of two equals.
+    #[serde(default)]
+    pub prefer: i32,
+    /// The set also draws the focused line.
+    #[serde(default)]
+    pub strip: bool,
 }
 
 /// `ui.preset`: a layout preset over the shared view-models.

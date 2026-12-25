@@ -6,7 +6,7 @@ use sf_bake::Digest;
 use crate::{Blend, CompiledGraph, Condition, GRAPH_FORMAT, NodeKind, Op};
 
 /// The format number and the digest of [`EVERYTHING`]'s bytes after it.
-const PINNED: (u32, &str) = (23, "c714afc26f331af4");
+const PINNED: (u32, &str) = (25, "9808d76a6b85c3d5");
 
 const RAISE: &str = "the compiled graph format changed. A graph baked before would not decode, or would decode wrongly, and \
     every character would stand without animation: raise GRAPH_FORMAT (compiled.rs) by one, give the fixture here the new \
@@ -14,7 +14,7 @@ const RAISE: &str = "the compiled graph format changed. A graph baked before wou
 
 const EVERYTHING: &str = r#"(
   name: "g", skeleton: (7), joint_count: 2, root_joint: 1,
-  params: [(name: "f", ty: Float, default: (1.0, 2.0)), (name: "b", ty: Bool, default: (1.0, 0.0)), (name: "v", ty: Vec2, default: (0.5, 0.25)), (name: "t", ty: Trigger, default: (0.0, 0.0))],
+  params: [(name: "f", ty: Float, default: (1.0, 2.0), switch: None), (name: "b", ty: Bool, default: (1.0, 0.0), switch: Some("x.on")), (name: "v", ty: Vec2, default: (0.5, 0.25), switch: None), (name: "t", ty: Trigger, default: (0.0, 0.0), switch: None)],
   clips: [(reference: "a", product: (step: "s", subject: "c"), duration: 1.5, additive: true, provenance: (source: "x", license: "y", redistributable: false))],
   resolutions: [(name: "a", missing: ["m"], slot: Some(0))],
   masks: [[0.5, 1.0]],
@@ -27,10 +27,10 @@ const EVERYTHING: &str = r#"(
     (name: "additive", subtree_end: 3, additive: true, kind: Additive(base: 0, additive: 0, weight: Const(1.0), mask: Some(0))),
     (name: "layers", subtree_end: 4, additive: false, kind: Layers(base: 0, layers: [(node: 1, mode: Override, mask: None, weight: Const(1.0)), (node: 2, mode: Additive, mask: Some(0), weight: Const(0.5))])),
     (name: "machine", subtree_end: 5, additive: false, kind: StateMachine((states: [(name: "s", node: 0)], initial: 0, transitions: [
-      (from: None, to: 0, blend: Inertialize(0.1), interruptible: true, when: [IsTrue(Param(1, 0)), IsFalse(Param(1, 0)), Greater(Param(0, 0), 1.0), Less(Param(0, 0), 2.0), Trigger(3)]),
-      (from: Some(0), to: 0, blend: Crossfade(0.2), interruptible: false, when: [Event(0), PhaseAtLeast(0.5), TimeLeft(0.25), Finished, StateTime(1.0)]),
-      (from: Some(0), to: 0, blend: Join(0), interruptible: true, when: []),
-      (from: Some(0), to: 0, blend: Cut, interruptible: true, when: [])]))),
+      (from: None, to: 0, blend: Inertialize(0.1), interruptible: true, at: None, when: [IsTrue(Param(1, 0)), IsFalse(Param(1, 0)), Greater(Param(0, 0), 1.0), Less(Param(0, 0), 2.0), Trigger(3)]),
+      (from: Some(0), to: 0, blend: Crossfade(0.2), interruptible: false, at: Some(0.25), when: [Event(0), PhaseAtLeast(0.5), PhaseNear(0.0, 0.1), WayFits(node: 0, share: 0.3), TimeLeft(0.25), Finished, StateTime(1.0)]),
+      (from: Some(0), to: 0, blend: Join(0), interruptible: true, at: None, when: []),
+      (from: Some(0), to: 0, blend: Cut, interruptible: true, at: None, when: [])]))),
     (name: "rate", subtree_end: 6, additive: false, kind: RateScale(input: 0, rate: Const(1.5))),
     (name: "mirror", subtree_end: 7, additive: false, kind: Mirror(input: 0, weight: Const(1.0))),
     (name: "pose", subtree_end: 8, additive: false, kind: PoseInput(slot: 0)),
@@ -111,9 +111,11 @@ fn condition(c: &Condition) -> usize {
         Condition::Trigger(_) => 4,
         Condition::Event(_) => 5,
         Condition::PhaseAtLeast(_) => 6,
-        Condition::TimeLeft(_) => 7,
-        Condition::Finished => 8,
-        Condition::StateTime(_) => 9,
+        Condition::PhaseNear(..) => 7,
+        Condition::WayFits { .. } => 8,
+        Condition::TimeLeft(_) => 9,
+        Condition::Finished => 10,
+        Condition::StateTime(_) => 11,
     }
 }
 
@@ -132,7 +134,7 @@ fn a_changed_format_has_a_new_number() {
     assert!(g.nodes.iter().map(|n| node(&n.kind)).eq(0..9), "the fixture has every node, in the order of the enum");
     assert!(g.ops.iter().map(|o| op(&o.op)).eq(0..14), "and every op");
     let NodeKind::StateMachine(m) = &g.nodes[4].kind else { panic!("the machine") };
-    assert!(m.transitions.iter().flat_map(|t| &t.when).map(condition).eq(0..10), "and every condition");
+    assert!(m.transitions.iter().flat_map(|t| &t.when).map(condition).eq(0..12), "and every condition");
     assert!(m.transitions.iter().map(|t| blend(t.blend)).eq(0..4), "and every blend");
     let digest = Digest::of(&g.to_bytes()[8..]).hex();
     assert_eq!((GRAPH_FORMAT, &digest[..16]), PINNED, "{RAISE}");

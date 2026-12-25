@@ -1,0 +1,44 @@
+// How skin, eyes and hair answer to light (docs/specs/skin-eyes-hair.md). One more look is one more row; a character's part names it.
+// Colours are linear red, green, blue. All values are guesses until somebody has looked at them.
+{
+    "skin": Skin((
+        // Over the part's own colour or picture; none: as it is.
+        tone: None,
+        roughness: 0.55,
+        // How far light travels under the skin: 1 is a pale person's, in life about 1 to 3 mm for red.
+        scatter: 1.0,
+        // The oily second shine: its roughness, and its share.
+        oil: (0.32, 0.25),
+        // Thickness (mm) where light may come through, and how much of it does.
+        through: (2.5, 0.5),
+        // Pores: how many to a centimetre, and how deep they look.
+        pores: (14.0, 0.12),
+        // How round the cheaper arm takes everything to be, 0 flat to 1 a fingertip.
+        roundness: 0.25,
+    )),
+    "eye-brown": Eye((
+        // Middle and radius of the iris in the part's texture coordinates, and how deep it lies behind the front (a share of its radius).
+        // Measured on the clear outer surface of the ready-made human's eye: 5.23 mm at 43.4 mm for a whole step, 2.95 mm deep.
+        middle: (0.5, 0.5), radius: 0.122, depth: 0.56,
+        iris: (0.16, 0.07, 0.03), white: (0.72, 0.66, 0.62),
+        // Shares of the iris: the pupil, the dark ring.
+        pupil: 0.5, ring: 0.16,
+        fibres: 0.45, bowl: 0.6, wetness: 0.92,
+    )),
+    "eye-blue": Eye((
+        middle: (0.5, 0.5), radius: 0.122, depth: 0.56,
+        iris: (0.12, 0.24, 0.38), white: (0.72, 0.66, 0.62),
+        pupil: 0.48, ring: 0.18,
+        fibres: 0.6, bowl: 0.6, wetness: 0.92,
+    )),
+    "hair": Hair((
+        tone: None,
+        // Which way a strand runs in the texture coordinates.
+        along: V,
+        roughness: 0.35,
+        // Where the two shines sit along the strand, and how sharp they are.
+        shifts: (-0.08, 0.12), sharpness: 60.0,
+        // How strongly light from behind comes through, and how uneven the strands are.
+        through: 0.6, uneven: 0.12,
+    )),
+}

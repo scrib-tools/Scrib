@@ -61,7 +61,7 @@ use sf_ui_screens::{
 };
 use tes3::esp::{FilterComparison, FilterFunction, FilterType, FilterValue, GlobalValue, GlobalVariable, Npc, Script};
 use sf_world::PlacementId;
-use sf_world_bevy::{StreamCell, WorldOverlay};
+use sf_world_bevy::{WorldOverlay, WorldPosOf};
 use bevy_ecs::system::SystemParam;
 use mw_game_core::player::HOST_KEY;
 use mw_stats::{MwGmst, MwTable};
@@ -69,6 +69,7 @@ use sf_rpg::PlayerKey;
 use sf_rpg::rules::{FactPath, FactValue};
 use sf_stats_bevy::sf_stats::{CauseKind, Rules, Sheet, StatOwner};
 use sf_stats_bevy::{StatCommand, StatIndex, StatRules, StatTick, Stats};
+use sf_tunables_bevy::rest::when;
 
 use sf_effects_bevy::sf_effects::SourceClass;
 use sf_effects_bevy::{EffectTableRes, Effects, SourceTableRes};
@@ -136,6 +137,7 @@ mod script_text_tests;
 #[cfg(test)]
 mod script_rest_tests;
 mod script_lines;
+mod script_reads;
 mod script_uses;
 #[cfg(test)]
 mod script_uses_tests;
@@ -148,6 +150,8 @@ pub mod spellmaking;
 pub mod spellmaking_screen;
 #[cfg(test)]
 mod sheet_change_tests;
+#[cfg(test)]
+mod speaker_cell_tests;
 #[cfg(test)]
 mod standing_tests;
 mod talk_camera;
@@ -410,6 +414,8 @@ pub struct Rpg {
     stat_commands: Vec<StatCommand>,
     /// Spells bought and not in the player's book yet ([`services::teach_spells`]; not saved).
     paid_spells: Vec<services::PaidSpell>,
+    /// Spells scripts gave and took since the last fixed tick ([`services::teach_spells`]; not saved).
+    spell_orders: Vec<script_reads::SpellOrder>,
     /// AI package pushes scripts made (`MA2c2`), sent as [`ScriptAiPush`] messages by
     /// `send_ai_pushes`; the walkers stack them on the next fixed tick.
     ai_pushes: Vec<ScriptAiPush>,
@@ -641,6 +647,9 @@ impl MwView for View<'_> {
         if function == FilterFunction::Alarmed && self.c.alarmed.contains(&ctx.speaker) {
             return Some(1.0);
         }
+        if let Some(value) = self.person_condition(ctx, function) {
+            return Some(value);
+        }
         mw_rpg::sheet_function(self.sheets, &self.c.records, ctx, self.speaker(ctx)?, function)
     }
 }
@@ -663,6 +672,14 @@ impl MwWorld for View<'_> {
         let speaker = |t: &Target| if *t == Target::Player { Some(None) } else { self.target(ctx, t).map(Some) };
         let lines = &self.c.script_lines;
         speaker(target).is_none_or(|who| lines.done(who) && (lines.0.is_none() || said.iter().all(|t| speaker(t) != Some(who))))
+    }
+
+    fn roll(&self, sides: u32) -> Option<u32> {
+        Some(self.throw(sides))
+    }
+
+    fn ask(&self, ctx: &ConversationCtx, target: &Target, call: &mw_script::AskCall) -> Option<f64> {
+        self.answer(ctx, target, call)
     }
 
     fn deaths(&self, base: &RecordId) -> i32 {
@@ -887,6 +904,7 @@ impl Rpg {
             events: Vec::new(),
             stat_commands: Vec::new(),
             paid_spells: Vec::new(),
+            spell_orders: Vec::new(),
             ai_pushes: Vec::new(),
             world_effects: Vec::new(),
             fights: Vec::new(),
@@ -1201,6 +1219,7 @@ impl Rpg {
                 | ResultEffect::Stats { target, .. }
                 | ResultEffect::Ai { target, .. }
                 | ResultEffect::SetEnabled { target, .. }
+                | ResultEffect::Spell { target, .. }
                 | ResultEffect::Say { target, .. } = &mut effect
                 && *target == Target::Speaker
             {
@@ -1476,6 +1495,7 @@ impl Rpg {
             ResultEffect::Activate { placement, verb } => self.script_uses.activations.push((placement, verb)),
             ResultEffect::ShowRestMenu { bed } => self.script_uses.rest = Some(bed),
             ResultEffect::ForceGreeting { target } => self.script_uses.ask_greeting(target_key(self, &target)),
+            ResultEffect::Spell { target, spell, learn } => self.order_spell(ctx, &target, spell, learn),
             ResultEffect::SetEnabled { target, on } => self.set_enabled(target_key(self, &target), on),
             // `View` names nothing a script can move yet, so none comes (D-doors slice 3).
             ResultEffect::MoveObject { placement, pose } => debug!("result scripts: {placement:032x} moved to {pose:?}: not in the game yet"),
@@ -1696,11 +1716,16 @@ pub fn add(app: &mut App, db: Option<Arc<RecordDb>>, open_ui: Option<String>, vf
                 walk_away::close_when_apart,
                 end_closed_talk,
                 keep_journal_seen,
-                (questions::take_answers, show_events.in_set(ScriptSaysSent), questions::show).chain(),
+                (
+                    questions::take_answers,
+                    show_events.in_set(ScriptSaysSent).run_if(when(|rpg: Res<Rpg>| rpg.has_events())),
+                    questions::show,
+                )
+                    .chain(),
                 send_stat_commands,
                 services::teach_spells,
                 (send_ai_pushes, checks::send_world_effects).chain(),
-                services::relist_services,
+                services::relist_services.run_if(when(|rpg: Res<Rpg>| !rpg.lists.is_empty())),
                 services::send_service_events,
                 services::advance_sky,
                 free_camera_lock,
@@ -1872,20 +1897,15 @@ impl MwSheets for WorldSheets<'_> {
     }
 }
 
-/// The speaker's cell name for the `Cell` filter: the interior's name, or the exterior cell's
-/// name at the streaming cell's grid (empty in the wilderness).
-fn cell_name(rpg: &Rpg, e: Entity, parents: &Query<&ChildOf>, cells: &Query<&StreamCell>) -> String {
-    let mut current = e;
-    loop {
-        if let Ok(cell) = cells.get(current) {
-            if cell.worldspace == mw_world::ids::exterior() {
-                return rpg.exterior_name((cell.cell.x, cell.cell.y)).unwrap_or_default().to_owned();
-            }
-            return cell.worldspace.as_str().to_owned();
-        }
-        let Ok(parent) = parents.get(current) else { return String::new() };
-        current = parent.parent();
+/// The speaker's cell name for the `Cell` filter: the interior's name, or outside the name of the exterior square it
+/// stands on (empty in the wilderness). BG-337: from its place, as [`crate::place`] does it for the player; the streaming
+/// cell is another grid.
+fn cell_name(rpg: &Rpg, e: Entity, places: &WorldPosOf) -> String {
+    let Some(at) = places.location(e) else { return String::new() };
+    if at.worldspace == mw_world::ids::exterior() {
+        return rpg.exterior_name(mw_world::convert::grid_at(at.pos)).unwrap_or_default().to_owned();
     }
+    at.worldspace.as_str().to_owned()
 }
 
 /// Characters that appear get their record's name; NPCs become talkable.
@@ -1894,12 +1914,11 @@ fn track_actors(
     mut commands: Commands,
     mut rpg: ResMut<Rpg>,
     fresh: Query<(Entity, &Character, Option<&CharacterPlacement>), (Added<Character>, Without<mw_game_core::player::PlayerAvatar>)>,
-    parents: Query<&ChildOf>,
-    cells: Query<&StreamCell>,
+    places: WorldPosOf,
 ) {
     for (e, character, placement) in &fresh {
         let Character::Record { id, .. } = character else { continue };
-        let cell = cell_name(&rpg, e, &parents, &cells);
+        let cell = cell_name(&rpg, e, &places);
         // The console's `find` and `prid` go by name, creatures too.
         commands.entity(e).try_insert(Name::new(id.as_str().to_owned()));
         if rpg.add_actor(key(e, placement), id, &cell) {

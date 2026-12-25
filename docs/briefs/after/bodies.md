@@ -1,0 +1,41 @@
+# Handoff: `bodies` (branches `claude/after-bodies-stumble`, `claude/after-bodies-knockdown`, from `claude/after`)
+
+**For the owner, to try:**
+1. Scene `level-stumble-lab`, switch "People catch themselves with steps": five people pushed harder from left to right step, stumble, or fall. Page: `docs/reviews/sheet-stumble-2026-12-25.html`.
+2. Scene `level-knockdown-lab`, switch "Harder blows keep people down longer": people knocked down from four sides, and harder from left to right; two animals behind.
+   Page with three ways and two questions: `docs/reviews/sheet-knockdown-2026-12-25.html`.
+Both are on in their scene, off in the game. Nobody has seen either. No cost measured. CI never ran.
+
+**Researched:** stumble partly (two sources), knockdown (three code sources; other hosts were blocked). Specs: `superfargoth/docs/specs/{stumble,knockdown}.md`.
+
+## `bodies-knockdown`
+- Rule `sf_ragdoll/src/rise.rs`: seconds down from the blow, different per person; the way up whose first pose lies most like the body.
+- `sf_anim_graph/src/exits.rs`: reads the ways up out of the graph file. One more way needs: a state in the graph and its clip.
+- `sf_physics_bevy` `ragdoll.rs`, `knockdown.rs`: the engine's own ragdoll uses both; switch `body.down.enabled`.
+- Game: `mw_walkers_bevy` `knockdown` hands over the graph's ways instead of one named clip; `mw_delirium_bevy` `start` takes the time down for walkers.
+  People already chose their way up in Delirium, so there the switch changes only the time; the choice by side is new for the engine's ragdoll.
+- Tests green before the merge: `sf_ragdoll` `rise::` (4), `sf_anim_graph` `exits::` (1), `sf_physics_bevy` `ragdoll::` and `stumble::` (13), `mw_walkers_bevy` `physics::` (24);
+  clippy of these, `mw_delirium_bevy` and `mw_devtools_bevy`; wiki and census checks. Not run: the tests of `mw_delirium_bevy` and `mw_devtools_bevy`, the rest of
+  `mw_walkers_bevy` (the script refuses the whole), `cargo deny`, hakari (no manifest changed).
+
+- After the merge: the whole game compiles (`check -p bevyrrowind`), the level files parse (`mw_exterior_bevy` `level::tests::`, 9).
+- MERGED into `claude/after`: `claude/after-bodies-stumble`, `claude/after-bodies-knockdown` (b41fa18c7).
+
+## Not in it
+- **Fighters and the player:** combat's own knockdown and get-up; its numbers are lane `combat`'s. The player waits for the pages' questions.
+- Knocked out until something ends it (OpenMW: fatigue under zero): the engine can hold a body down (`Sensed::can_get_up`), nobody asks for it.
+- Animals have one way up or none in their graph; without one they rise from a made-up lying pose, as before.
+
+## Next
+1. The owner's answers as tunable values. 2. `bodies-crowd`: ORCA is `sf_controller/src/avoid.rs`, blocking `sf_physics_bevy/src/body_block.rs`; `Shove` is the way in; a walker
+that runs into somebody sends one. 3. `hit-host`: `hit-host-draft.md` in this folder, not started.
+
+## For the laptop
+- `bevyrrowind scene level-stumble-lab`: do the feet step or slide sideways and backward? Does the right one get up?
+- `bevyrrowind scene level-knockdown-lab`: does everybody in the front row fall at 250 N s, and is one of them flipped over on the way up? Do the two guars fall and rise?
+
+## Lines for others
+- CHANGELOG: "2026-12-25: pushed people catch themselves with steps or fall (off, `body.stumble.enabled`; scene `level-stumble-lab`)."
+- CHANGELOG: "2026-12-25: a harder blow keeps a body down longer, and it gets up from the side it lies on (off, `body.down.enabled`; scene `level-knockdown-lab`)."
+- ROADMAP 3.2: stumble step and time down built, off; D5's hit-specific reactions still open.
+- `tools/tunables-catalog.mjs --check` fails on `claude/after` for `character.human.enabled` (`sf_human/src/settings.rs`): the human lane's line in `CATALOG`.

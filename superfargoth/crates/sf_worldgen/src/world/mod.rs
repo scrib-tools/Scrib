@@ -7,16 +7,18 @@
 //! Stages: sketch fields -> uplift against erosion ([`ground`]) -> troughs and hard beds ([`sketch`]) -> scarps and
 //! shelves ([`crate::cliffs`]) -> faults, talus and the rock map ([`crate::placed`]) -> climate and classes ->
 //! rocks and plants ([`scatter`], when the recipe names a species file). The grass file ([`cover`]) is checked and
-//! copied; it grows at run time.
+//! copied; it grows at run time. Ground shaped by hand since the last bake is laid on the new one ([`sculpt`]).
 //!
 //! Every file is a function of the texts, the values and the seed; run times go to `timings.json` alone, which
 //! `world.json` does not hash.
 
 pub mod cover;
+pub mod materials;
 pub mod ground;
 pub mod recipe;
 pub mod models;
 pub mod scatter;
+pub mod sculpt;
 pub mod sketch;
 
 use std::collections::BTreeMap;
@@ -147,6 +149,9 @@ pub struct WorldStats {
     pub erosion: ground::GroundReport,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scatter: Option<scatter::ScatterStats>,
+    /// What was shaped by hand and laid on the new ground.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sculpt: Option<sculpt::SculptStats>,
 }
 
 /// Slope at sample `i` of a `w` wide field, deg.
@@ -172,6 +177,8 @@ pub fn run_world(req: &WorldRequest) -> Result<WorldReport> {
     };
     let text = std::fs::read_to_string(&req.recipe)?;
     let r = WorldRecipe::parse_toml(&text)?;
+    // First: a world whose hand work would be lost is told before minutes of work.
+    let hand = sculpt::Sculpt::read(&req.out)?;
     let seed = req.seed.unwrap_or(r.seed);
     let groups = ["world.", "cliffs.", "place.", "geology.", "climate.", "scatter."];
     if let Some((k, _)) = r.values.iter().map(|(k, v)| (k, *v)).chain(req.sets.iter().map(|(k, v)| (k, *v))).find(|(k, _)| !groups.iter().any(|g| k.starts_with(g))) {
@@ -192,6 +199,10 @@ pub fn run_world(req: &WorldRequest) -> Result<WorldReport> {
     let species = r.species.as_ref().map(|name| species_text(&req.recipe.with_file_name(name), &r, &req.sets)).transpose()?;
     let cover = r.cover.as_ref().map(|name| std::fs::read_to_string(req.recipe.with_file_name(name))).transpose()?;
     let cover = cover.map(|text| cover::CoverFile::parse_toml(&text).map(|_| text)).transpose()?;
+    let materials = r.materials.as_ref().map(|name| std::fs::read_to_string(req.recipe.with_file_name(name))).transpose()?;
+    let materials = materials.map(|text| materials::MaterialsFile::parse_toml(&text).map(|_| text)).transpose()?;
+    let bridges = r.bridges.as_ref().map(|name| std::fs::read_to_string(req.recipe.with_file_name(name))).transpose()?;
+    let bridges = bridges.map(|text| crate::bridges::BridgesFile::parse_toml(&text).map(|_| text)).transpose()?;
     if species.is_none() && r.values.keys().chain(req.sets.iter().map(|(k, _)| k)).any(|k| k.starts_with("scatter.")) {
         return Err(Error::Invalid("world recipe: a scatter value without a species file".into()));
     }
@@ -264,6 +275,9 @@ pub fn run_world(req: &WorldRequest) -> Result<WorldReport> {
     if pr.new_wet + pr.new_dry + pr.sea_moved > 0 {
         return Err(Error::Invalid(format!("world: the faults moved the coast: {} {} {}", pr.new_wet, pr.new_dry, pr.sea_moved)));
     }
+    let generated = to_f32(&placed.heights);
+    // Everything below is worked out from the ground as the hand left it.
+    let sculpted = hand.map(|s| s.lay_on(&f, &mut placed.heights));
     guide.heights = to_f32(&placed.heights);
     // The fault pass maps its own faces alone; scarps, beds, trough walls and eroded cliffs are cliffs too.
     for i in (0..placed.heights.len()).filter(|&i| placed.heights[i] >= r.sea_level_m) {
@@ -312,6 +326,7 @@ pub fn run_world(req: &WorldRequest) -> Result<WorldReport> {
         class_shares: by_id(&climate.classes, &mut climate.class_names.iter()),
         erosion,
         scatter: None,
+        sculpt: sculpted,
     };
     let start = r.start_m.and_then(|s| {
         let far = |i: usize| (f.at(i)[0] - s[0]).hypot(f.at(i)[1] - s[1]);
@@ -321,8 +336,7 @@ pub fn run_world(req: &WorldRequest) -> Result<WorldReport> {
 
     let out = &req.out;
     std::fs::create_dir_all(out)?;
-    let raw: Vec<u8> = guide.heights.iter().flat_map(|z| z.to_le_bytes()).collect();
-    std::fs::write(out.join("heights.f32"), raw)?;
+    sculpt::write(out, &f, &generated, &guide.heights)?;
     let json = |name: &str, v: &serde_json::Value| -> Result<()> { Ok(std::fs::write(out.join(name), serde_json::to_string_pretty(v)?)?) };
     json("meta.json", &serde_json::json!({
         "format": 1, "dims": [f.w, f.h], "sample_spacing_m": f.spacing_m, "sea_level_m": r.sea_level_m,
@@ -345,6 +359,30 @@ pub fn run_world(req: &WorldRequest) -> Result<WorldReport> {
     names.extend(product_files(out, "geology", "geology.json")?);
     names.extend(product_files(out, "climate", "climate.json")?);
     lap("write");
+    match &materials {
+        Some(text) => {
+            std::fs::write(out.join(materials::FILE), text)?;
+            names.push(materials::FILE.into());
+            // Before the scatter: its inputs hash names the layers. A bare world gets them with its water and fields.
+            if !req.bare {
+                materials::bake(out, seed)?;
+                names.extend(["layers.json", "layers.u16"].map(String::from));
+                lap("materials");
+            }
+        }
+        None => materials::clear(out)?,
+    }
+    match &bridges {
+        Some(text) => {
+            std::fs::write(out.join(crate::bridges::FILE), text)?;
+            names.push(crate::bridges::FILE.into());
+        }
+        // An earlier bake's: this world has none now.
+        None => match std::fs::remove_file(out.join(crate::bridges::FILE)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+            _ => {}
+        },
+    }
     if let Some(text) = &species {
         std::fs::write(out.join(scatter::SPECIES_FILE), text)?;
         names.push(scatter::SPECIES_FILE.into());
@@ -415,3 +453,5 @@ fn hash_files(dir: &Path, names: Vec<String>) -> Result<(BTreeMap<String, String
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_sculpt;

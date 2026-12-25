@@ -130,6 +130,42 @@ fn blit(dst: &mut Rgba8, src: &Rgba8, x: u32, y: u32) {
     }
 }
 
+/// `img` at most `width` x `height`: a longer side keeps its first half of that, then the same mirrored, so that a tile of it shows no seam.
+#[must_use]
+pub fn shortened(img: &Rgba8, width: u32, height: u32) -> Rgba8 {
+    let from = |at: u32, full: u32, most: u32| if full > most && at >= most / 2 { most - 1 - at } else { at };
+    resampled(img, img.width.min(width), img.height.min(height), |x, y| (from(x, img.width, width), from(y, img.height, height)))
+}
+
+/// `img` with every pixel `by` x `by` large, so that a linear sampler keeps its edges sharp.
+#[must_use]
+pub fn enlarged(img: &Rgba8, by: u32) -> Rgba8 {
+    resampled(img, img.width * by, img.height * by, |x, y| (x / by, y / by))
+}
+
+/// `img` as large as `width` x `height`, every pixel the nearest of its own.
+#[must_use]
+pub fn stretched(img: &Rgba8, width: u32, height: u32) -> Rgba8 {
+    resampled(img, width, height, |x, y| (x * img.width / width, y * img.height / height))
+}
+
+/// `img` side by side with itself until it is `width` x `height`; what is over is cut.
+#[must_use]
+pub fn repeated(img: &Rgba8, width: u32, height: u32) -> Rgba8 {
+    resampled(img, width, height, |x, y| (x % img.width, y % img.height))
+}
+
+/// A picture whose pixel (x, y) is `src`'s at `from(x, y)`.
+fn resampled(src: &Rgba8, width: u32, height: u32, from: impl Fn(u32, u32) -> (u32, u32)) -> Rgba8 {
+    let mut rgba = Vec::with_capacity(width as usize * height as usize * 4);
+    for (x, y) in (0..height).flat_map(|y| (0..width).map(move |x| (x, y))) {
+        let (sx, sy) = from(x, y);
+        let at = (sy as usize * src.width as usize + sx as usize) * 4;
+        rgba.extend_from_slice(&src.rgba[at..at + 4]);
+    }
+    Rgba8 { width, height, rgba }
+}
+
 /// `img` as PNG bytes.
 pub fn encode_png(img: &Rgba8) -> Result<Vec<u8>, String> {
     let mut out = std::io::Cursor::new(Vec::new());
@@ -244,6 +280,18 @@ mod tests {
         let mut p = pieces(false);
         p.left.rgba.pop();
         assert!(pack(&p).unwrap_err().starts_with("left edge: 95 bytes"));
+    }
+
+    #[test]
+    fn ui_frames_a_long_edge_is_mirrored_and_a_short_one_stays() {
+        let edge = Rgba8 { width: 6, height: 1, rgba: (0..6).flat_map(|x| [x, 0, 0, 255]).collect() };
+        let reds = |img: &Rgba8| img.rgba.iter().step_by(4).copied().collect::<Vec<_>>();
+        let short = shortened(&edge, 4, 8);
+        assert_eq!((short.width, short.height, reds(&short)), (4, 1, vec![0, 1, 1, 0]));
+        assert_eq!(shortened(&edge, 6, 1), edge);
+        let large = enlarged(&short, 2);
+        assert_eq!((large.width, large.height), (8, 2));
+        assert_eq!(reds(&large)[..8], [0, 0, 1, 1, 1, 1, 0, 0]);
     }
 
     #[test]

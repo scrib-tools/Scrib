@@ -13,6 +13,7 @@ use std::sync::OnceLock;
 use bevy_app::prelude::*;
 pub use sf_devpanel_bevy::run_tunables::TUNABLES_META;
 use sf_devpanel_bevy::run_tunables::RunTunables;
+use sf_tunables_bevy::catalog::TunableList;
 use sf_tunables_bevy::{Catalog, TunablesAppExt};
 pub use sf_tunables_bevy::catalog::{non_default_label, run_overrides};
 pub use sf_tunables_bevy::overrides::OverrideSet;
@@ -36,15 +37,23 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_cloth::push", sf_cloth::PUSH_TUNABLES),
     ("sf_cloth::parts", sf_cloth::PARTS_TUNABLES),
     ("sf_heat", sf_heat::TUNABLES),
+    ("sf_mount", sf_mount::settings::TUNABLES),
+    ("sf_human", sf_human::TUNABLES),
+    ("sf_skin_bevy", sf_skin_bevy::TUNABLES),
     ("sf_wildlife", sf_wildlife::settings::TUNABLES),
     ("sf_effects", sf_effects::TUNABLES),
+    ("sf_reactions_bevy", sf_reactions_bevy::TUNABLES),
     ("sf_audio", sf_audio::TUNABLES),
     ("mw_assets", mw_assets::TUNABLES),
     ("sf_character_bevy", sf_character_bevy::TUNABLES),
     ("sf_app_bevy::executors", sf_app_bevy::executors::TUNABLES),
+    ("sf_tunables_bevy::rest", sf_tunables_bevy::rest::TUNABLES),
     ("sf_world", sf_world::TUNABLES),
     ("sf_physics", sf_physics_bevy::sf_physics::TUNABLES),
     ("sf_physics_bevy::body_block", sf_physics_bevy::body_block::TUNABLES),
+    ("sf_controller::balance", sf_controller::balance::TUNABLES),
+    ("sf_physics_bevy::stream", sf_physics_bevy::stream::TUNABLES),
+    ("sf_physics_bevy::knockdown", sf_physics_bevy::knockdown::TUNABLES),
     ("sf_water_bevy", mw_environment_bevy::water::WATER_TUNABLES),
     ("sf_water_fx_bevy", mw_environment_bevy::water::WATER_SPRAY_TUNABLES),
     ("mw_water::sea_state", mw_environment_bevy::water::SEA_STATE_TUNABLES),
@@ -79,7 +88,9 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_weather_bevy", sf_weather_bevy::TUNABLES),
     ("sf_weathermap_bevy", sf_weathermap_bevy::TUNABLES),
     ("sf_sky::exposure", sf_sky_bevy::sf_sky::exposure::TUNABLES),
+    ("sf_sky::face_light", sf_sky_bevy::sf_sky::face_light::TUNABLES),
     ("sf_sky::fill", sf_sky_bevy::sf_sky::fill::TUNABLES),
+    ("sf_sky::glare", sf_sky_bevy::sf_sky::glare::TUNABLES),
     ("sf_sky::lamp_cache", sf_sky_bevy::sf_sky::lamp_cache::TUNABLES),
     ("sf_sky::local_shadows", sf_sky_bevy::sf_sky::local_shadows::TUNABLES),
     ("sf_sky::shadow_atlas", sf_sky_bevy::sf_sky::shadow_atlas::TUNABLES),
@@ -104,6 +115,8 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_controller::body_turn", mw_walkers_bevy::walkers::TURN_TUNABLES),
     ("sf_anim_graph::foot", mw_walkers_bevy::walkers::FOOT_TUNABLES),
     ("sf_anim_graph::body", mw_walkers_bevy::walkers::BODY_TUNABLES),
+    ("sf_anim_bevy::param_switch", mw_walkers_bevy::walkers::SWITCH_TUNABLES),
+    ("sf_anim_graph::foot_steps", mw_walkers_bevy::walkers::STEP_TUNABLES),
     ("sf_anim_graph::join", mw_walkers_bevy::walkers::JOIN_TUNABLES),
     ("sf_controller::swim", mw_environment_bevy::swim::SPEED_TUNABLES),
     ("sf_action::swim", mw_environment_bevy::swim::STROKE_TUNABLES),
@@ -118,6 +131,8 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_ai_bevy::fighter", sf_ai_bevy::fighter::FIGHTER_TUNABLES),
     ("sf_ai_bevy::link_cross", sf_ai_bevy::link_cross::TUNABLES),
     ("sf_ai_bevy::flight", sf_ai_bevy::flight::FLIGHT_TUNABLES),
+    ("sf_ai_bevy::callouts", sf_ai_bevy::callouts::CALLOUT_TUNABLES),
+    ("sf_ai_bevy::memory", sf_ai_bevy::memory::MEMORY_TUNABLES),
     ("sf_anim::tint", sf_anim::tint::TUNABLES),
     ("sf_anim::foot_lock", sf_anim::foot_lock::TUNABLES),
     ("sf_ai_bevy::discovery", sf_ai_bevy::discovery::DISCOVER_TUNABLES),
@@ -222,6 +237,7 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
     ("sf_camera::feel", sf_camera_bevy::FEEL_TUNABLES),
     ("sf_camera::edges", sf_camera_bevy::EDGE_TUNABLES),
     ("sf_action::view", sf_action_bevy::VIEW_FACING_TUNABLES),
+    ("sf_action::freerun", sf_action_bevy::FREERUN_TUNABLES),
     ("sf_action::input", sf_action_bevy::INPUT_TUNABLES),
     ("sf_travel", sf_travel::TUNABLES),
     ("sf_map", sf_map::TUNABLES),
@@ -241,6 +257,11 @@ pub const CATALOG: &[(&str, &[&dyn AnyDef])] = &[
 pub fn catalog() -> Catalog {
     let live = crate::live_switches::LIVE.iter().map(|row| row.def as &'static dyn AnyDef);
     Catalog::new(CATALOG).with("mw_devtools_bevy::live_switches", live)
+}
+
+/// [`catalog`] and `more`, the lists of crates above this one.
+pub fn catalog_with(more: &[TunableList]) -> Catalog {
+    more.iter().fold(catalog(), |all, (krate, defs)| all.with(krate, defs.iter().copied()))
 }
 
 /// [`catalog`] in a fresh store (defaults only): the source of `bevyrrowind tunables --md` / `--json`.
@@ -315,8 +336,8 @@ pub fn store_with(sets: &[OverrideSet]) -> Result<sf_tunables::Tunables, String>
     catalog().store_with(sets)
 }
 
-/// The run's overrides over this game's catalog ([`RunTunables`]).
-pub(super) fn add(app: &mut App, sets: Vec<OverrideSet>, bench: bool) {
+/// The run's overrides over this game's catalog and `more`, the lists of crates above this one ([`RunTunables`]).
+pub(super) fn add(app: &mut App, sets: Vec<OverrideSet>, bench: bool, more: &[TunableList]) {
     // What the start before the game reads, in an app of its own: the player's file may name it, so every app that reads the file knows it.
     use mw_rpg_bevy::player_options::{PROGRESS_TUNABLES, SETUP_TUNABLES, START_TUNABLES};
     for known in [SETUP_TUNABLES, START_TUNABLES, PROGRESS_TUNABLES] {
@@ -325,7 +346,7 @@ pub(super) fn add(app: &mut App, sets: Vec<OverrideSet>, bench: bool) {
     app.add_plugins(RunTunables {
         sets,
         bench,
-        catalog: catalog(),
+        catalog: catalog_with(more),
         listed_in: "mw_devtools_bevy::perf::tunables::CATALOG",
         names_from: "`bevyrrowind tunables --md`",
     });
@@ -477,7 +498,7 @@ mod tests {
         let user = temp("start", "ui.setup.start_page = true\nui.setup.mods_settle_s = 2.0\nui.setup.known_after_s = 9.0\n");
         let mut app = App::new();
         app.add_plugins(sf_tunables_bevy::TunablesPlugin);
-        add(&mut app, run_overrides(&[], &[], false, Some(&user)).unwrap(), false);
+        add(&mut app, run_overrides(&[], &[], false, Some(&user)).unwrap(), false, &[]);
         app.finish();
         assert!(app.world().resource::<OverrideRefusals>().0.is_empty());
         let tunables = app.world().resource::<Tunables>();

@@ -166,3 +166,14 @@ fn the_panel_starts_the_attacker_and_the_ward_burns_it() {
     yard.cast("ember_dart");
     assert!(yard.pool(yard.foe, Role::Health) < well, "a bolt hurts whose sheet is on its dressed character");
 }
+
+/// The panel's row begins a spell while the words are on, and says so while they are off.
+#[test]
+fn the_panel_opens_the_window_for_a_spell_from_words() {
+    let mut yard = yard();
+    let said = press(yard.app.world_mut(), "make", None).expect("the row runs");
+    assert!(format!("{said:?}").contains("make a spell"), "{said:?}");
+    yard.app.world_mut().resource_mut::<sf_effects_bevy::WordsEnabled>().0 = false;
+    let said = press(yard.app.world_mut(), "make", None).expect("the row runs");
+    assert!(format!("{said:?}").contains("switch on"), "{said:?}");
+}

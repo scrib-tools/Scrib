@@ -42,6 +42,7 @@ mod cells;
 pub mod deform;
 pub mod cover;
 mod exposure;
+pub mod prints;
 mod probe;
 pub mod puddle;
 pub mod kickup;
@@ -62,6 +63,8 @@ mod deform_tests;
 mod shelter_offset_tests;
 #[cfg(test)]
 mod probe_tests;
+#[cfg(test)]
+mod prints_tests;
 #[cfg(test)]
 mod sky_visibility_tests;
 
@@ -87,6 +90,7 @@ pub use cells::{CellWrite, CellWrites};
 pub use cover::{CoverLayers, CoverSource};
 pub use deform::{DEFORM_SUBVIEW, DeformGap, DeformGaps, DeformGround, DeformSettings, Deformer, NoDeform};
 pub use kickup::{KickupSettings, KickupStats};
+pub use prints::{FootShape, PrintFrame, PrintMark, PrintSettings, PrintShapes};
 pub use sky_visibility::{SkyTerrain, SkyVisibilitySettings, SkyVisibilityWanted};
 pub use shelter_slices::{SHELTER_CASTERS_PER_FRAME, ShelterSlicing};
 pub use shelter::{CANOPY_SUBVIEW, FAR_CANOPY_SUBVIEW, FAR_SHELTER_SUBVIEW, NoSurfaceShelter, SHELTER_SUBVIEW, ShelterFoliage, UNDERSIDE_SUBVIEW};
@@ -162,6 +166,10 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &puddle::PUDDLE_FLOOD_START_M,
     &puddle::PUDDLE_FILTER_M,
     &puddle::WET_GROUND_FILM,
+    &prints::PRINTS_ENABLED,
+    &prints::PRINTS_MEMORY,
+    &prints::PRINTS_RELIEF,
+    &prints::PRINTS_SCALE,
     &sky_visibility::SKY_ENABLED,
     &sky_visibility::SKY_STRENGTH,
     &sky_visibility::SKY_FLOOR,
@@ -378,6 +386,7 @@ impl Plugin for SurfaceWeatherPlugin {
                     cells::update_cells,
                     cover::update_cover,
                     trail::update_trails,
+                    prints::update_prints,
                     deform::update_deform,
                     debug_view,
                     shelter::update_shelter,
@@ -399,6 +408,7 @@ impl Plugin for SurfaceWeatherPlugin {
         exposure::build(app);
         sky_visibility::build(app);
         puddle::build(app);
+        prints::build(app);
         shelter_slices::build(app);
         sf_sky_bevy::sun_view::add_sun_view::<shelter::ShelterFrame>(app);
         sf_sky_bevy::sun_view::add_sun_view::<shelter::CanopyFrame>(app);
@@ -414,9 +424,10 @@ impl Plugin for SurfaceWeatherPlugin {
         let render_app = app.sub_app_mut(RenderApp);
         render_app
             .init_resource::<cells::PendingCellWrites>()
-            .add_systems(ExtractSchedule, (cells::extract_writes, deform::extract_lod_distance, (trail::extract, trail::publish_views, exposure::extract, sky_visibility::extract, render::extract_view).chain()));
+            .add_systems(ExtractSchedule, (cells::extract_writes, deform::extract_lod_distance, (trail::extract, trail::publish_views, prints::extract, exposure::extract, sky_visibility::extract, render::extract_view).chain()));
         render::build(render_app);
         trail::build(app);
+        prints::build_render(app);
     }
 }
 

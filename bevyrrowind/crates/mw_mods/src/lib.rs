@@ -55,7 +55,7 @@ use tes3::esp::{FileType, TES3Object};
 
 mod folder;
 
-use folder::ModFolder;
+use folder::ModPart;
 
 /// The adapter's name (`ModManifest::adapter` of its synthesized mods).
 pub const ADAPTER: &str = "morrowind";
@@ -166,6 +166,7 @@ fn base_kinds() -> RecordDb {
     sf_ui::backdrop::register_backdrop_kind(&mut db).expect("menu background kind registers once");
     mw_interaction::break_class::register_kinds(&mut db).expect("breakable kinds register once");
     sf_ui::register_hud_kinds(&mut db).expect("HUD kinds register once");
+    sf_ui::talk_layout::register_talk_layout_kind(&mut db).expect("talk layout kind registers once");
     sf_ui::register_look_kinds(&mut db).expect("theme and preset kinds register once");
     sf_ui::setup::register_setup_kind(&mut db).expect("setup step kind registers once");
     sf_ui::register_screen_kind(&mut db).expect("screen kind registers once");
@@ -175,6 +176,8 @@ fn base_kinds() -> RecordDb {
     mw_world::changes::register_kinds(&mut db).expect("placement change kind registers once");
     mw_world::start::register_kinds(&mut db).expect("start place kind registers once");
     mw_world::item_surfaces::register_kinds(&mut db).expect("item surface kind registers once");
+    mw_weather::sf_surface::print::register_kinds(&mut db).expect("print shape kind registers once");
+    mw_world::foot_prints::register_kinds(&mut db).expect("print rule kind registers once");
     sf_controller::register_surface_kinds(&mut db).expect("texture surface kind registers once");
     sf_world::terrain_blend::register_kinds(&mut db).expect("terrain blend kind registers once");
     register_map_kinds(&mut db).expect("map kinds register once");
@@ -192,16 +195,17 @@ fn base_kinds() -> RecordDb {
     register_hit_feel_kind(&mut db).expect("hit feel kind registers once");
     sf_fx::register_kinds(&mut db).expect("effect kind registers once");
     sf_cloth::register_kinds(&mut db).expect("cloth kind registers once");
+    sf_human::measures::register_kinds(&mut db).expect("human kinds register once");
+    sf_human::faces::register_face_kinds(&mut db).expect("face kind registers once");
+    sf_human::races::register_race_kinds(&mut db).expect("race kinds register once");
     sf_heat::register_kinds(&mut db).expect("hot air kind registers once");
     mw_world::light_heat::register_kinds(&mut db).expect("light heat kind registers once");
     sf_audio::register_kinds(&mut db).expect("audio kinds register once");
     db
 }
 
-/// Modern formats and the legacy ones they replace (`mw_assets::TEXTURE_ALTERNATES`,
-/// the glTF importer); see [`ContentAdapter::modern_alternates`].
-pub const MODERN_ALTERNATES: &[(&str, &[&str])] =
-    &[("ktx2", &["dds", "tga", "bmp"]), ("png", &["dds", "tga", "bmp"]), ("glb", &["nif"]), ("gltf", &["nif"])];
+/// The list behind [`ContentAdapter::modern_alternates`].
+pub use mw_vfs::MODERN_ALTERNATES;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -520,6 +524,56 @@ impl MwAdapter {
     }
 }
 
+impl MwAdapter {
+    /// The mods of one `part` of the folder `shown`: one per content file, and one of what they share. `before`: those of the parts before it.
+    fn part_mods(&self, part: &ModPart, shown: &str, before: &[ModManifest], issues: &mut Vec<ModIssue>) -> Vec<ModManifest> {
+        let after = self.after.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let made = |id: ModId, name: &str, description: String| {
+            let mut manifest = ModManifest::synthesized(id, name, Version::new(0, 0, 0));
+            manifest.description = description;
+            manifest.root = Some(part.root.clone());
+            manifest.load_after.clone_from(&after);
+            manifest.texture = self.textures.get(&manifest.id).cloned().unwrap_or_default();
+            manifest
+        };
+        let mut mods = Vec::new();
+        let whole = part.name.as_ref().map_or_else(|| shown.to_owned(), |name| format!("{shown}: {name}"));
+        let shared = if part.plugins.len() == 1 { None } else { mod_id_for(&whole).ok().map(|id| made(id, &whole, format!("files of {whole}"))) };
+        for name in &part.plugins {
+            let Ok(mut id) = mod_id_for(name) else { continue };
+            // The same file in two parts is a choice between them. The first keeps the id: it is the one other files name as their master.
+            let rival = part.name.as_ref().filter(|_| before.iter().any(|m| m.id == id));
+            let rivals: Vec<ModId> = rival.map(|_| before.iter().filter(|m| m.content.records.contains(name)).map(|m| m.id.clone()).collect()).unwrap_or_default();
+            if let Some(Ok(own)) = rival.map(|part| mod_id_for(&format!("{name}-{part}"))) {
+                id = own;
+            }
+            let mut manifest = made(id, name, format!("content file {name}"));
+            match read_masters(&part.root.join(&part.data).join(name)) {
+                Ok((_, masters)) => declare_order(&mut manifest, &masters, issues),
+                Err(e) => {
+                    let message = format!("{name}: unreadable header: {e}");
+                    issues.push(ModIssue::new(Some(&manifest.id), IssueKind::Adapter { adapter: ADAPTER.into(), message }));
+                }
+            }
+            if let Some(part) = &part.name {
+                manifest.name = format!("{name} ({part})");
+            }
+            manifest.conflicts.extend(rivals.into_iter().map(|id| (id, VersionReq::STAR)));
+            manifest.content.records.push(name.clone());
+            match &shared {
+                Some(shared) => _ = manifest.dependencies.insert(shared.id.clone(), VersionReq::STAR),
+                None => manifest.content.assets.push(part.data.clone()),
+            }
+            mods.push(manifest);
+        }
+        if let Some(mut shared) = shared {
+            shared.content.assets.push(part.data.clone());
+            mods.insert(0, shared);
+        }
+        mods
+    }
+}
+
 /// Puts the masters and [`mw_records::KNOWN_ORDER`] of the content file `manifest` is named after into it.
 fn declare_order(manifest: &mut ModManifest, masters: &[String], issues: &mut Vec<ModIssue>) {
     let name = manifest.name.clone();
@@ -614,6 +668,7 @@ impl ContentAdapter for MwAdapter {
             weather.content.records.push(mw_weather::CLOUD_RECORDS.into());
             weather.content.records.push(mw_weather::MOVING_RECORDS.into());
             weather.content.records.push(mw_weather::LEVEL_CLIMATES.into());
+            weather.content.records.push(mw_weather::WORLD_CLIMATES.into());
         }
         let mut mods: Vec<ModManifest> = std::iter::once(builtin).chain(plugins).chain([data, weather]).collect();
         for manifest in &mut mods {
@@ -625,39 +680,34 @@ impl ContentAdapter for MwAdapter {
     }
 
     fn folder_mods(&self, folder: &Path, issues: &mut Vec<ModIssue>) -> Vec<ModManifest> {
-        let Some(found) = ModFolder::find(folder) else { return Vec::new() };
-        let shown = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let after = self.after.lock().unwrap_or_else(PoisonError::into_inner).clone();
-        let made = |name: &str, description: String| {
-            let mut manifest = ModManifest::synthesized(mod_id_for(name).ok()?, name, Version::new(0, 0, 0));
-            manifest.description = description;
-            manifest.root = Some(folder.to_path_buf());
-            manifest.load_after.clone_from(&after);
-            manifest.texture = self.textures.get(&manifest.id).cloned().unwrap_or_default();
-            Some(manifest)
+        let parts = folder::parts(folder);
+        let unused = |of: Option<&ModId>, dir: &Path, skip: &[&Path]| -> Vec<ModIssue> {
+            let kind = |(what, files): (&str, usize)| IssueKind::NotUsed { what: what.into(), files };
+            folder::unused(dir, skip).into_iter().map(|u| ModIssue::new(of, kind(u))).collect()
         };
-        let mut mods = Vec::new();
-        let shared = if found.plugins.len() == 1 { None } else { made(&shown, format!("files of {shown}")) };
-        for name in &found.plugins {
-            let Some(mut manifest) = made(name, format!("content file {name}")) else { continue };
-            match read_masters(&folder.join(&found.data).join(name)) {
-                Ok((_, masters)) => declare_order(&mut manifest, &masters, issues),
-                Err(e) => {
-                    let message = format!("{name}: unreadable header: {e}");
-                    issues.push(ModIssue::new(Some(&manifest.id), IssueKind::Adapter { adapter: ADAPTER.into(), message }));
-                }
-            }
-            manifest.content.records.push(name.clone());
-            match &shared {
-                Some(shared) => _ = manifest.dependencies.insert(shared.id.clone(), VersionReq::STAR),
-                None => manifest.content.assets.push(found.data.clone()),
-            }
-            mods.push(manifest);
+        if parts.is_empty() {
+            issues.extend(unused(None, folder, &[]));
+            return Vec::new();
         }
-        if let Some(mut shared) = shared {
-            shared.content.assets.push(found.data);
-            mods.insert(0, shared);
+        let shown = folder.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let mut mods: Vec<ModManifest> = Vec::new();
+        for (i, part) in parts.iter().enumerate() {
+            let mut own = self.part_mods(part, &shown, &mods, issues);
+            let before = |m: &ModManifest| own.iter().any(|o| m.dependencies.contains_key(&o.id));
+            // By number, unless a part before it needs this one.
+            let after: Vec<ModId> = if mods.iter().any(before) { Vec::new() } else { mods.iter().map(|m| m.id.clone()).collect() };
+            for m in &mut own {
+                m.choice = i > 0;
+                m.load_after.extend(after.iter().filter(|id| !m.conflicts.contains_key(id)).cloned());
+            }
+            if let Some(first) = own.first().filter(|_| part.name.is_some()) {
+                issues.extend(unused(Some(&first.id), &part.root, &[]));
+            }
+            mods.append(&mut own);
         }
+        // Beside the parts, or all of a mod without any: on the first.
+        let roots: Vec<&Path> = parts.iter().filter(|p| p.name.is_some()).map(|p| p.root.as_path()).collect();
+        issues.extend(unused(mods.first().map(|m| &m.id), folder, &roots));
         self.folders.lock().unwrap_or_else(PoisonError::into_inner).insert(folder.to_path_buf());
         mods
     }
@@ -735,6 +785,9 @@ impl ContentAdapter for MwAdapter {
         mw_world::start::register_kinds(db).expect("start place kind registers once");
         // What an item is made of, by its class or its id (`mw.item.surface`; any mod may add or patch them, audio.md "Impacts").
         mw_world::item_surfaces::register_kinds(db).expect("item surface kind registers once");
+        // Prints in snow and ash: the shapes (`sf.surface.print`) and who leaves which (`mw.foot.print`; any mod may add or patch them, foot-shapes.md).
+        mw_weather::sf_surface::print::register_kinds(db).expect("print shape kind registers once");
+        mw_world::foot_prints::register_kinds(db).expect("print rule kind registers once");
         // What a model is made of, by a word in its textures' names (`sf.surface.texture`; any mod may add or patch them, audio.md "Impacts").
         sf_controller::register_surface_kinds(db).expect("texture surface kind registers once");
         // What breaks, as what (`mw.break.class` / `.object` / `.whole`; any mod may add or patch them, interaction-adapter.md "Breakables").
@@ -767,6 +820,8 @@ impl ContentAdapter for MwAdapter {
         sf_ui::backdrop::register_backdrop_kind(db).expect("menu background kind registers once");
         // The HUD's parts and arrangements (`ui.hud_part`, `ui.hud_layout`; any mod may add or patch them, ui.md "HUD layout").
         sf_ui::register_hud_kinds(db).expect("HUD kinds register once");
+        // How a conversation stands on the screen (`ui.talk_layout`; any mod may add or patch them, talk-layout.md).
+        sf_ui::talk_layout::register_talk_layout_kind(db).expect("talk layout kind registers once");
         // Themes and layout presets of the UI (`ui.theme`, `ui.preset`; any mod may add or patch them, ui.md "Themes from mods").
         sf_ui::register_look_kinds(db).expect("theme and preset kinds register once");
         sf_ui::setup::register_setup_kind(db).expect("setup step kind registers once");
@@ -776,6 +831,11 @@ impl ContentAdapter for MwAdapter {
         sf_fx::register_kinds(db).expect("effect kind registers once");
         // Kinds of cloth (`sf.cloth.kind`, a file each in `records/cloth/`; any mod may add or patch them, cloth.md).
         sf_cloth::register_kinds(db).expect("cloth kind registers once");
+        // The human's sliders and ready people, how old heads and bodies are read, and the peoples' build and skin (`sf.human.*`; any mod may
+        // add or patch them, human-measures.md, human-faces.md, human-races.md).
+        sf_human::measures::register_kinds(db).expect("human kinds register once");
+        sf_human::faces::register_face_kinds(db).expect("face kind registers once");
+        sf_human::races::register_race_kinds(db).expect("race kinds register once");
         // Hot air that bends the picture (`sf.heat.source`; any mod may add or patch them, heat-haze.md).
         sf_heat::register_kinds(db).expect("hot air kind registers once");
         // Which placed fires have it (`mw.light.heat`; any mod may add or patch them, heat-haze.md).

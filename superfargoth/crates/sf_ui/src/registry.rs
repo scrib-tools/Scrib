@@ -7,7 +7,7 @@ use indexmap::IndexMap;
 use sf_records::{Op, RecordDb, SourceId, paths_overlap};
 
 use crate::ids::{ColumnId, ListId, ModId, PresetId, ScreenId, SettingKey, SlotId, ThemeId};
-use crate::records::{
+use crate::records::{FramesDef, 
     ColumnDef, MenuEntryDef, OptionPageDef, PresetDef, ScreenDef, SettingDef, SettingKind, SettingPresetDef, SlotContribution,
     ThemeDef,
 };
@@ -172,6 +172,7 @@ pub struct UiRegistry {
     slots: BTreeMap<SlotId, Vec<Def<String, SlotContribution>>>,
     columns: BTreeMap<ListId, Vec<Def<ColumnId, ColumnDef>>>,
     themes: IndexMap<ThemeId, Def<ThemeId, ThemeDef>>,
+    frames: IndexMap<String, Def<String, FramesDef>>,
     presets: IndexMap<PresetId, Def<PresetId, PresetDef>>,
     settings: IndexMap<SettingKey, Def<SettingKey, SettingDef>>,
     setting_presets: IndexMap<String, Def<String, SettingPresetDef>>,
@@ -246,6 +247,7 @@ impl UiRegistry {
             }
             reg.themes.insert(d.id.clone(), d);
         }
+        reg.frames = collect::<FramesDef, _>(db, String::from).into_iter().map(|d| (d.id.clone(), d)).collect();
         conflicts.extend(reg.themes.values().filter_map(|t| reg.base_conflict(t)));
 
         let offered: BTreeSet<&SlotId> = reg.screens.values().flat_map(|s| &s.def.slots).collect();
@@ -466,10 +468,11 @@ impl UiRegistry {
         self.menu_entries.extend(other.menu_entries.clone());
     }
 
-    /// Takes `other`'s themes and presets instead of its own: for a host that builds its screens itself and gets the looks
+    /// Takes `other`'s themes, frame sets and presets instead of its own: for a host that builds its screens itself and gets the looks
     /// from the loaded mods' records, at the start and after a record reload.
     pub fn set_looks(&mut self, other: UiRegistry) {
         self.themes = other.themes;
+        self.frames = other.frames;
         self.presets = other.presets;
     }
 
@@ -532,6 +535,16 @@ impl UiRegistry {
 
     pub fn themes(&self) -> impl Iterator<Item = &Def<ThemeId, ThemeDef>> {
         self.themes.values()
+    }
+
+    /// The frame sets (`ui.frames`), in load order.
+    pub fn frame_sets(&self) -> impl Iterator<Item = &Def<String, FramesDef>> {
+        self.frames.values()
+    }
+
+    /// The frame set in use for a pick: itself, else the one with the highest [`FramesDef::prefer`]. `None`: there are no sets.
+    pub fn frames_for(&self, pick: &str) -> Option<&Def<String, FramesDef>> {
+        self.frames.get(pick).or_else(|| self.frames.values().max_by_key(|f| f.def.prefer))
     }
 
     /// The theme and those it is based on ([`ThemeDef::based_on`]), itself last: the order their sheets apply in. Empty for an

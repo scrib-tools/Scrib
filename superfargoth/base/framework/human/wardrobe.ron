@@ -1,0 +1,28 @@
+// What a ready-made human can put on, cut from the body itself, and how every garment is fitted (docs/specs/human-dress.md).
+// One more garment is one more row; `over` names parts of parts.ron or groups of the model. Lengths in metres.
+(
+    fit: (
+        // Everything stays at least this far from the skin or from the garment under it; a point that was farther off may come as near as `keep`.
+        gap: 0.003, keep: 0.010,
+        // Skin deeper than this under a garment is not cut away; nor is any this near to an open edge.
+        cover: 0.03, margin: 0.02,
+        // How deep something may poke through and still be found.
+        reach: 0.10,
+        // From the first distance off the skin a point follows its neighbours, at the second as far as `follow` says; asked `rounds` times.
+        loose: (0.02, 0.08), follow: 0.8, rounds: 30,
+        // How often the guard looks again after it lifted something.
+        lifts: 20,
+    ),
+    garments: [
+        (name: "shirt", layer: 100, look: (color: (0.20, 0.27, 0.32), roughness: 0.9),
+            shell: (over: ["torso", "left_arm", "right_arm"], off: 0.012)),
+        (name: "trousers", layer: 90, look: (color: (0.16, 0.12, 0.09), roughness: 0.9),
+            shell: (over: ["seat", "left_leg", "right_leg"], off: 0.010, between: Some((0.05, 1.0)))),
+        (name: "boots", layer: 95, look: (color: (0.09, 0.06, 0.04), roughness: 0.7),
+            shell: (over: ["left_leg", "left_foot", "right_leg", "right_foot"], off: 0.018, between: Some((-0.1, 0.51)))),
+        (name: "cuirass", layer: 150, look: (color: (0.40, 0.39, 0.37), roughness: 0.35),
+            shell: (over: ["torso"], off: 0.030, plate: true)),
+        (name: "hair", layer: 60, look: (color: (0.05, 0.03, 0.02), roughness: 0.6),
+            shell: (over: ["scalp"], off: 0.015, between: Some((1.58, 2.0)))),
+    ],
+)

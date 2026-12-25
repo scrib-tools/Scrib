@@ -161,6 +161,33 @@ pub struct LightRest {
     pub lit: bool,
 }
 
+/// Lights or puts out a registered light, by something other than a use (fire that reaches it, water): written before
+/// `InteractionSystems::Apply` of the next tick, told as a [`LightChanged`] with its `cause`.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SetLight {
+    pub placement: PlacementId,
+    pub lit: bool,
+    pub culprit: Option<sf_interaction::UserKey>,
+    pub cause: Option<TagId>,
+}
+
+/// Runs in `InteractionSystems::Apply`, behind the registers.
+#[allow(clippy::needless_pass_by_value)]
+pub(crate) fn set_lights(
+    mut asked: MessageReader<SetLight>,
+    tick: Res<InteractionTick>,
+    mut lights: ResMut<Lights>,
+    mut tags: ResMut<InteractionStateTags>,
+    mut gameplay: ResMut<GameplayLights>,
+    mut out: MessageWriter<LightChanged>,
+) {
+    for a in asked.read() {
+        if let Some(changed) = set_lit(a.placement, a.lit, a.culprit, tick.0, &mut lights, &mut tags, &mut gameplay) {
+            out.write(LightChanged(changed, a.cause));
+        }
+    }
+}
+
 /// Where [`light_default`] runs: `Update`, after `ActivationSystems::Default`.
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct LightSystems;

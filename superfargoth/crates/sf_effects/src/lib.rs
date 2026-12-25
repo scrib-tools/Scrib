@@ -19,6 +19,7 @@
 //! Magic as files (magic.md): tags ([`Tagged`]), `needs` ([`Conditions`]), and spells as sentences of words ([`MagicTables`],
 //! [`compile`]); [`Trigger`]s ([`fire`], [`every`]) release one source from another, and
 //! [`run_cast`] keeps the time of a cast.
+//! What magic does to things and places: [`WorldRules`].
 //! Worn items: [`worn_ops`]; casting an item and its charge come later. What moves an item's meters: [`item`].
 
 pub use sf_records::RecordId;
@@ -28,6 +29,7 @@ mod book;
 mod casting;
 mod data;
 mod def;
+mod draft;
 mod facts;
 pub mod item;
 mod op;
@@ -40,6 +42,7 @@ mod step;
 mod tags;
 mod trigger;
 mod words;
+mod world;
 mod worn;
 
 pub use active::{
@@ -81,7 +84,9 @@ pub use settings::{
 };
 pub use tags::{Carried, SILENCED, Tagged};
 pub use trigger::{Released, Toward, Trigger, TriggerClock, TriggerEnv, TriggerFact, When, every, fire, refuse_rings};
-pub use words::{Words, compile};
+pub use draft::{Grammar, SpellDraft};
+pub use words::{At, SentenceError, Words, compile};
+pub use world::{GROUND, GivesOff, Harms, Pulse, REACTION_RECORD, ReactionData, STATE_RECORD, Spills, StateData, THING_RECORD, ThingData, Ticked, WorldRules, WorldStates, pulse_op};
 pub use worn::{WornSource, worn_ops};
 
 #[cfg(test)]
@@ -104,6 +109,8 @@ mod tests_casting;
 mod tests_trigger;
 #[cfg(test)]
 mod tests_words;
+#[cfg(test)]
+mod tests_world;
 #[cfg(test)]
 mod tests_ops;
 #[cfg(test)]

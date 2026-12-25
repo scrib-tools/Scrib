@@ -115,6 +115,10 @@ pub struct WorldRecipe {
     pub species: Option<String>,
     /// The grass file, beside the recipe ([`super::cover`]); none: no grass.
     pub cover: Option<String>,
+    /// What the ground is made of, beside the recipe ([`super::materials`]); none: one look everywhere.
+    pub materials: Option<String>,
+    /// What carries roads over water, beside the recipe ([`crate::bridges`]); none: a road stops at a river.
+    pub bridges: Option<String>,
     /// Where a player might start (moved to the nearest gentle dry ground).
     pub start_m: Option<[f64; 2]>,
     /// Declared values by full name (`world.*`, `cliffs.*`, `place.*`, `geology.*`, `climate.*`, `scatter.*`).

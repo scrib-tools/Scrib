@@ -21,6 +21,8 @@ bevy_reflect.workspace = true
 bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
 futures-lite.workspace = true
 serde.workspace = true
+# The per-frame byte budget a loaded model waits for.
+sf_arrivals_bevy.workspace = true
 sf_bake.workspace = true
 sf_model.workspace = true
 thiserror.workspace = true

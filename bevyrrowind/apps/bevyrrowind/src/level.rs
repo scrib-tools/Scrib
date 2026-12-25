@@ -32,7 +32,7 @@ pub(crate) fn options(install: &MorrowindInstall, name: &str, mut flags: crate::
         level.cameras.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join(", ")
     );
     let (vfs, content) = mw_boot_bevy::load(install, false)?;
-    let mut vfs = flags.delight(install, vfs)?;
+    let mut vfs = flags.delight(install, vfs, &content.db)?;
     // The texture-stream lab's charts: generated once into the cache, a loose top layer of the VFS (the
     // game's default asset source), so they load and stream like any game texture (textures.md S4d).
     if level.name == texture_stream_lab::NAME {

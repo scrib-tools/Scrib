@@ -44,6 +44,7 @@ use crate::place::PlayerCell;
 /// Salt of a night's rolls, apart from the other users of the clock.
 const NIGHT_SALT: u64 = 0x4E49_4748_5453; // tunables: const (seed layout: "NIGHTS")
 
+// spec: superfargoth/docs/specs/rest.md
 /// `rest.visitors.enabled`: somebody can break off a rest.
 pub const ENABLED: Def<bool> = def!(bool "rest.visitors.enabled" = false)
     .help("Somebody may come by while the player sleeps or waits and break it off (records `sf.rpg.visitor`); off: nobody comes")

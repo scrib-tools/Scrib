@@ -149,7 +149,8 @@ impl Group {
             return;
         }
         self.middle = from.midpoint(to);
-        self.bounds = around(self.def(), taken().map(|at| at.w).fold(0.0, f32::max), wind, from - self.middle, to - self.middle);
+        let size = taken().map(|at| at.w).fold(0.0, f32::max);
+        self.bounds = around(self.def(), size, self.def().shape.reach_m() * size, wind, from - self.middle, to - self.middle);
         self.moved = false;
     }
 }
@@ -488,7 +489,8 @@ pub(crate) fn stand(
             wrote = true;
         }
         let lit = lights.on(group.def(), middle, 0.5 * group.bounds.half_extents.length(), eye.pos);
-        let numbers = Numbers { place: group.middle, fog: around.fog.params, ..Numbers::of(group.def(), Vec3::Y, Vec3::ONE, 1.0).lit(lit).in_wind(group.def(), wind) };
+        let key = lights.key(group.def(), lit, middle, 0.5 * group.bounds.half_extents.length(), eye.pos);
+        let numbers = Numbers { place: group.middle, fog: around.fog.params, ..Numbers::of(group.def(), Vec3::Y, Vec3::ONE, 1.0).lit(lit).keyed(key).in_wind(group.def(), wind) };
         if numbers != group.numbers {
             numbers.write(properties.reborrow());
             group.numbers = numbers;
@@ -533,7 +535,7 @@ fn stream(per_s: f32) -> SpawnerSettings {
 
 /// Births a second of one emitter: no more than its capacity has room for, over time.
 fn stream_rate(def: &EmitterDef) -> f32 {
-    def.steady() / f32::midpoint(def.life_s.0, def.life_s.1).max(1e-3)
+    def.steady() / def.mean_s().max(1e-3)
 }
 
 /// How many the emitters of `fresh` have alive, had they always burnt: the same for each.

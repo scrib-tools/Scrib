@@ -1,0 +1,33 @@
+// Synthetic test level (docs/specs/test-levels.md): magic changes the world (superfargoth magic.md "The world reacts"; visual check
+// CB-REACTS). Meters, y up, x east, z south; spawn yaw in degrees, 0 faces -z. The player drops under the camera (spawn `start`) and
+// knows a fire, a water and a frost bolt. What burns, freezes and dries: `records/world_reacts.ron`; it meets the objects by their
+// `tags`. The crates stand 0.5 m apart, under the reach of a burning one. Open sky: the panel lets it rain.
+// Open with `bevyrrowind scene level-world-reacts`.
+(
+    name: "world-reacts",
+    description: "30 m floor; six wooden crates in a row 8 m ahead, a stone block beside them, a puddle on the way, a dummy on the left, one on the right who comes at you when the panel says so",
+    weather: Some("clear"),
+    player_known: ["ember_dart", "water_dart", "frost_dart"],
+    // The sword of the one who comes at you.
+    player_held: ["iron longsword"],
+    cameras: [
+        (name: "row", eye: (0.0, 1.6, 6.0), target: (0.0, 0.8, -2.0)),
+        (name: "side", eye: (-9.0, 2.5, 4.0), target: (0.0, 0.5, -1.0)),
+    ],
+    spawns: [
+        (name: "start", at: (0.0, 0.0, 6.0)),
+        (name: "dummy-1", at: (-7.5, 0.0, 0.0), yaw: 180.0),
+        (name: "sparring-2", at: (8.5, 0.0, 0.0), yaw: 180.0),
+    ],
+    objects: [
+        (name: "floor", shape: Ground(size: (30.0, 30.0))),
+        (name: "crate-1", shape: Box(size: (1.0, 1.0, 1.0)), at: (-3.75, 0.0, -2.0), material: Orange, surface: Some("wood"), tags: ["material.wood"]),
+        (name: "crate-2", shape: Box(size: (1.0, 1.0, 1.0)), at: (-2.25, 0.0, -2.0), material: Orange, surface: Some("wood"), tags: ["material.wood"]),
+        (name: "crate-3", shape: Box(size: (1.0, 1.0, 1.0)), at: (-0.75, 0.0, -2.0), material: Orange, surface: Some("wood"), tags: ["material.wood"]),
+        (name: "crate-4", shape: Box(size: (1.0, 1.0, 1.0)), at: (0.75, 0.0, -2.0), material: Orange, surface: Some("wood"), tags: ["material.wood"]),
+        (name: "crate-5", shape: Box(size: (1.0, 1.0, 1.0)), at: (2.25, 0.0, -2.0), material: Orange, surface: Some("wood"), tags: ["material.wood"]),
+        (name: "crate-6", shape: Box(size: (1.0, 1.0, 1.0)), at: (3.75, 0.0, -2.0), material: Orange, surface: Some("wood"), tags: ["material.wood"]),
+        (name: "stone", shape: Box(size: (1.0, 1.0, 1.0)), at: (5.25, 0.0, -2.0), material: Grey, surface: Some("stone"), tags: ["material.stone"]),
+        (name: "puddle", shape: Cylinder(radius: 1.5, height: 0.02), at: (3.5, 0.0, 2.0), material: Blue, collide: false, tags: ["place.ground", "state.wet.standing"]),
+    ],
+)

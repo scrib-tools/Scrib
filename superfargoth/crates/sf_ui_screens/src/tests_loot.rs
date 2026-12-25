@@ -198,10 +198,10 @@ fn the_line_of_keys_says_what_the_keys_do() {
     ui.world_mut().insert_resource(LegendShown(true));
     let bread = stack_named(&ui, root, ContainerSide::Container, "bread");
     focus_on(&mut ui, root, ContainerSide::Container, bread);
-    assert_eq!(footer(&ui, root), ["Take", "How many?", "Take all", "Other side", "Back"]);
+    assert_eq!(footer(&ui, root), ["Take", "How many?", "Take all", "Switch side", "Back"]);
     let blade = stack_named(&ui, root, ContainerSide::Container, "blade 901");
     focus_on(&mut ui, root, ContainerSide::Container, blade);
-    assert_eq!(footer(&ui, root), ["Take", "Take all", "Other side", "Back"], "one piece is not counted");
+    assert_eq!(footer(&ui, root), ["Take", "Take all", "Switch side", "Back"], "one piece is not counted");
     ui.tap(GamepadButton::RightTrigger);
     assert_eq!(footer(&ui, root)[0], "Put");
     let click = |ui: &mut Ui, action: UiAction| {
@@ -213,7 +213,7 @@ fn the_line_of_keys_says_what_the_keys_do() {
     };
     click(&mut ui, UiAction::Context2);
     assert!(matches!(take_container(&mut ui)[..], [ContainerIntent::TakeAll { .. }]));
-    assert_eq!(footer(&ui, root).iter().filter(|w| *w == "Take all" || *w == "Other side").count(), 0, "nothing left to take");
+    assert_eq!(footer(&ui, root).iter().filter(|w| *w == "Take all" || *w == "Switch side").count(), 0, "nothing left to take");
     click(&mut ui, UiAction::Back);
     assert!(!ui.world().resource::<ScreenStackRes>().0.is_open("container"));
 }

@@ -19,7 +19,7 @@ lock-free index. `Vfs::read` `:195`, `resolve_preferring` `:210`. Changed layers
 (`apply_record_file`, `file.rs`; `register_serde`, or `register` then `add_serde_codec`), patched by field path (`PatchOp`, `patch.rs:14`), so the conflict report separates real
 conflicts from disjoint-field merges (`report.rs`).
 
-**Mods.** `ContentAdapter` (`sf_mods/src/adapter.rs:19`) synthesizes manifests and record loaders for legacy formats.
+**Mods.** `ContentAdapter` (`sf_mods/src/adapter.rs:19`) synthesizes manifests and record loaders for legacy formats. Downloads: `add_mods` (`sf_mods/src/list.rs`) takes a folder, zip or 7z; a part of one is a mod with `choice`, off until switched on; `IssueKind::NotUsed` says what does nothing here (`mod-install.md`).
 `ModRepository::scan`, `Profile`, `resolve_load_order` (`order.rs:37`, keeps profile order where constraints allow), then
 `load_profile` (`load.rs:179`) mounts the VFS, applies records and returns `LoadedProfile` with a `ModReport`. Manifest:
 `ModManifest` (`manifest.rs:53`). Host-side game wiring: `mw_boot_bevy/src/mods.rs`, hot reload `hot_reload.rs`.
@@ -40,6 +40,10 @@ folder are labelled `<mod id>:<file>`; the bake knows no stat for them and hashe
   compiled in; dev builds watch them, so an edited or a new file shows in the running game.
 - `mw_nif`: `parse` (`lib.rs:163`) and `convert` (`:171`) NIF to engine-neutral `sf_model::Model` (Y up, meters, properties
   inherited, controllers to tracks). `mw_bake::to_model` (`importer.rs:207`) adapts it for the bake.
+- Damaged videos and textures: `sf_video/src/bink.rs` `check_header` and `sf_texture/src/level_cap.rs` (`level_entries`,
+  `check_descriptor`) hold a file's counts and sizes against the file before anything is reserved.
+- A mod's `.glb` at a `.nif`'s path is cooked under the `.nif`'s name (`sf_model/src/steps.rs` `ModelSwaps`, `mw_bake/src/lib.rs`
+  `model_swaps`); collision and attach points stay the `.nif`'s, and what moves or is worn stays whole.
 - Damaged models: `mw_nif/src/damage.rs` refuses loops of nodes, controllers or extra data, graphs too deep or repeated too
   often, and an object count the file has no bytes for (`ModelError::Damaged`). Keys and controller times that are no numbers
   are dropped (`anim.rs`). Text keys with wild times are left out (`kf.rs`). The player's combat and rule files fall

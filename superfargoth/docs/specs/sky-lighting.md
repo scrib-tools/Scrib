@@ -148,6 +148,11 @@ and `bevy_fast_clouds` (0.19) are M6 cloud candidates.
 sun math is ~150 lines with tests, so we own it.
 
 
+### Clouds in the environment map (2026-12-25, off: `sky.clouds.env.enabled`)
+Its own spec since 2026-12-25: `clouds-in-sky-light.md` (other engines, design, what it leaves out). In short: Bevy's cube knows no clouds; the low
+ones are marched into a layer and blended over it before each filtering, and the flat deck light then leaves the surfaces that cube lights.
+Drawn test (llvmpipe, no haze, default sun, full cover), light from above in nits: clear 2786 / 4482 / 7374, under the deck 3738 / 3371 / 3399.
+
 ## Night sky and drawn bodies (S2/S3, nightsky 2026-10-13)
 
 What is *lit* stays physical; what is *drawn* is artistic where games are.
@@ -219,6 +224,9 @@ What is *lit* stays physical; what is *drawn* is artistic where games are.
 - **Cost** (1440p, RTX 4060 laptop, sky-filled view): night pass 0.26 ms at night (stars + full Masser; shared machine), 0.08 ms at noon (stars off). The three star layers are most of it; a cheaper faint layer is the lever if needed.
 
 Moved to [history](archive/sky-lighting-history.md#environment-map-refresh-lights1-2026-10-20).
+
+### Glare over silhouettes (off: `sky.sun_glare.enabled`)
+The glow round the sun goes over what stands before it: its own spec, `sun-glare.md`.
 
 ## Data model (`sf_sky`)
 

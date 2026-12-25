@@ -217,13 +217,13 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 - Status: **FAIL 2026-12-07** (owner, main d167125b, from the free camera after 35 s as the player): "that's not very good". The NPC pulled the chair out, then "was standing there, useless" (log: walk given up); sat on the stool (the eased sit-down "wasn't very satisfying either"); the bench was marked sat and left within 10 ms; from 10 s after the free camera the NPC was dormant and ignored the prayer stool, bed, bed edge and counter. Player prompts not tried. The headless proofs did not run the game's walking, navigation or dormancy. Diagnosis on `wt/pose-live`; re-check after it.
 
 ### IN-REST: Rest and wait (`owner_launch.sh scene level-pose-lab`; the pause menu, or a bed)
-- Do: walk in the open, Esc, pick Rest / Wait (no key). Pick Wait, 3 hours. Then use a bed's Sleep and pick Rest, 8 hours. Chair: sitting offers no Wait yet (not built). Jump and open the menu in the air; swim and open it.
+- Do: walk in the open, Esc, pick Rest or wait (no key). Pick Wait, 3 hours. Then use a bed's Sleep and pick Rest, 8 hours. Chair: sitting offers no Wait yet (not built). Jump and open the menu in the air; swim and open it.
 - See: the screen shows the hour and an hours control; the fade passes the time (the clock jumps by the hours); health and magicka rise after a sleep, only fatigue after a wait; in the air or in water a refusal line with OK only.
 - Reachable (headless): `mw_rpg_bevy` `rest_tests` (refusals, bed request, clock, stats); the place's no-sleep rule: IN-REST-2.
-- Ask (yes/no): (1) Does the pause menu's Rest / Wait open the screen and the fade pass the hours? (2) After a sleep are you healed, after a wait not? (3) Are water and air refused with a clear line?
+- Ask (yes/no): (1) Does the pause menu's Rest or wait open the screen and the fade pass the hours? (2) After a sleep are you healed, after a wait not? (3) Are water and air refused with a clear line?
 
 ### IN-REST-2: Wait only where sleeping is illegal (`owner_launch.sh view "Balmora, Guild of Mages"`)
-- Do: Esc, Rest / Wait. Then walk out the door into Balmora, Esc, Rest / Wait again.
+- Do: Esc, Rest or wait. Then walk out the door into Balmora, Esc, Rest or wait again.
 - See: inside the guild only Wait is offered (the note: "You cannot sleep here. You can only wait."); outside Rest is back. A bed in such a place still offers Rest (OpenMW).
 - Reachable (headless, real install): `mw_rpg_bevy` `place_tests::real_no_sleep_interiors_reach_the_rest_rule_and_the_dialogue` (736 of 1328 interiors carry the flag; standing in the guild gives Wait only); the door and outdoor squares: `place_tests` (synthetic cells), `sf_world_bevy` `place::tests`.
 - Ask (yes/no): (1) In the guild, only Wait? (2) Outside, Rest again?
@@ -248,7 +248,14 @@ Open visual checks: smart objects, activation, furniture use, doors (IN). Index 
 
 ### IN-NIGHT: something breaks off a night outside (`cargo dev scene level-night-camp`, 21:00, visitors switched on)
 - Kind: test scene (`levels/night-camp.ron`, kit `night-camp.kit.ron`), awaiting owner. Built: while the player sleeps somebody may come (`records/visitors.ron`): the sleep ends at that hour, a line says so, they stand 7 to 12 m off and attack. Off in the game (`rest.visitors.enabled`); the panel (Insert) has the switch and how often.
-- Do: pause menu, Rest / Wait, rest eight hours. Fight or run. Again; then with the switch off.
+- Do: pause menu, Rest or wait, rest eight hours. Fight or run. Again; then with the switch off.
 - Ask (yes/no): (1) Do you see what woke you, and have time to draw your weapon? (2) Is it clear that your sleep was broken off, and what time it is? (3) With the switch off, do you sleep until morning?
 - Log: `visitors: ... after N h`.
 - Reachable (headless): `mw_rpg_bevy` `visitors_tests` (made-up creatures). Not tried: a real body from this placement, over an install.
+
+### RIDE-1: Get on an animal and ride it (`owner_launch.sh scene level-ride`; superfargoth mounts.md)
+- Kind: test scene `level-ride` (10:00, clear); it turns `mounts.enabled` on, which stays off in the game. Two block animals, a ditch, a grey block with a ramp, hills, a wall.
+- Do: walk to one, `E` at "Ride"; stick to go, tap sprint for a faster gait, sneak for a slower one, jump over the ditch; up the yellow ramp to the edge; `E` to get off.
+- Questions: (1) Does it feel like an animal with weight? (2) Over the ditch on a jump, stopped before it without? (3) Does it always stop at the edge? (4) On and off without a jerk?
+- Log: `level: 2 mounts`, no `level:` error. Known: the rider stands in the saddle, there is no sitting pose yet; every number is a guess.
+- Reachable (headless): `mw_exterior_bevy` `level/ride_tests.rs`. Not proven: the look, a real card, the keys on a real device. Status: awaiting owner.

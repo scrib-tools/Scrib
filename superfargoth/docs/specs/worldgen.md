@@ -349,6 +349,9 @@ one TOML recipe and a seed give a guide v1 folder: `meta.json`, `heights.f32`, `
   is copied to `scatter_species.toml` (recipe or `--set` `scatter.*` values written in). `bake` reads `water.json`,
   sites, roads, stamps when present, plus a caller's `Exclusion` (closure + digest). Same inputs: `scatter/` is read.
   `scrib-worldgen world-scatter <dir>` runs it again on a finished folder. Reader: `WorldScatter::load(dir)`, `place`.
+- **Ground:** `materials = "<file>"` says what the ground is made of ([worldgen-ground.md](worldgen-ground.md)); `scrib-worldgen world-ground <dir>`
+  writes it once water, roads and fields are in.
+- **Shaped by hand:** what somebody changed in `heights.f32` stays over a new bake ([worldgen-sculpt.md](worldgen-sculpt.md)).
 - **Cliff map:** the fault pass marks its own faces alone (0.05 % of land); a sketch world marks all ground of
   `world.cliff_deg` (50) or more. Rocks also read the slope themselves, so talus did not depend on it.
 - **Trees per ha:** dry classes after Brandt et al. 2020 (abstract, by search), temperate rainforest in 230-540 (Andrews
@@ -371,7 +374,9 @@ one TOML recipe and a seed give a guide v1 folder: `meta.json`, `heights.f32`, `
   leave at the map's edge. The start moves to the nearest dry, gentle ground.
 - **Places** (WG-G3; `sites.md` P1b, P1c): one `sites.toml` names the hamlets and says which farms, workplaces and ruins
   Magna Urbis may add. Houses are stand-ins (`buildings.rs`, looks from the table's `[[kit]]`), solid, class
-  `WORLD_HOUSES`; a game's own models later take the same file. Bridges are not drawn yet (known: `worldgen_roads.rs`).
+  `WORLD_HOUSES`; a game's own models later take the same file.
+- **Bridges** (WG-BR1, `worldgen-bridges.md`): `bridges.toml`, named by the recipe, says which kinds; worked out at load on the shown
+  ground from `roads.json` and `water.json`, as solid boxes; the ribbon ends where a deck begins.
 - **Fields** (`worldgen-landuse.md` LU1a-d, LU2a, c, d): crops, orchards and walls as stand-ins, plants kept out.
 
 ## Open questions

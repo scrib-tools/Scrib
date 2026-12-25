@@ -56,12 +56,15 @@
 //!
 //! - LF-3 (a day that does things): [`place`], kinds of place and their offers, and the choice among them; [`doing`], the
 //!   directive of a `Do` window, which carries the choice and chooses again when it is over.
+//! - `AI13`, `AI43` (memory core): [`memory`], who knows of which deed, how sure and from whom, and what two people tell each
+//!   other when they meet; dialogue reads it through [`memory::Recall`].
 //!
 //! The console command `ai.trace` and BRP live in `sf_ai_bevy` (AI3): actor references and the
 //! console context are the shell's.
 
 pub mod alloc;
 pub mod ambient;
+pub mod callout;
 pub mod combat;
 pub mod concern;
 pub mod concern_feed;
@@ -79,6 +82,7 @@ pub mod ids;
 pub mod light;
 pub mod link_cross;
 pub mod logical;
+pub mod memory;
 pub mod moves;
 pub mod notice;
 pub mod perception;
@@ -100,6 +104,7 @@ pub use alloc::{
     AllocConfig, AllocInput, AllocStats, Allocation, Allocator, CpuTier, Pin, Tier, TierCaps, TierChange,
     decide_due, first_decide_after,
 };
+pub use callout::{CALLOUT_KIND, CallOn, CalloutDef, Watch};
 pub use combat::{
     COMBAT_DRIVE, CombatInputs, CombatMethod, FLEE_DRIVE, combat_method, engageable,
     AttackAnswer, CombatConfig, CombatTarget, Hostile, HostileReason, Hostilities, TargetCandidate, answer_attack,
@@ -203,6 +208,8 @@ mod tests_alloc;
 #[cfg(test)]
 mod tests_ambient;
 #[cfg(test)]
+mod tests_callout;
+#[cfg(test)]
 mod tests_combat;
 #[cfg(test)]
 mod tests_concern;
@@ -234,6 +241,8 @@ mod tests_htn;
 mod tests_light;
 #[cfg(test)]
 mod tests_logical;
+#[cfg(test)]
+mod tests_memory;
 #[cfg(test)]
 mod tests_notify;
 #[cfg(test)]

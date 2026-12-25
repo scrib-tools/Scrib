@@ -17,6 +17,31 @@ Slices 2-6 built, off. (D) = the agents' choice, owner to confirm. `H/` = `bevy_
   - [PYROLUX](https://github.com/kai777123/godot-4-free-fire-vfx/blob/2576f34/addons/pyrolux_fx/shaders/pyrolux_tongue.gdshader) (MIT): tongues without a texture, on their root, leaning with the wind, colour a pixel from heat. Here `Upright`, `lean`, `core`.
   - [Valve SpriteCard](https://github.com/ValveSoftware/source-sdk-2013/blob/20709ee/src/materialsystem/stdshaders/spritecard.cpp) (behaviour only): add over blend, cards that turn only round the vertical. Here `cover`, `Upright`.
 
+- **Flames and smoke from a sheet** (read 2026-12-25; talks and blogs of makers are blocked in the cloud, so code only):
+  - Frames blended along motion vectors: Unity [VFXCommonOutput.hlsl](https://github.com/Unity-Technologies/Graphics/blob/master/Packages/com.unity.visualeffectgraph/Shaders/VFXCommonOutput.hlsl)
+    `GetFlipbookMotionVectors`: this frame moved by its way times the part gone, the next one back by the rest. Here the same.
+  - Smoke lit by how much light gets through from six sides: Unity [SixWayLighting.hlsl](https://github.com/Unity-Technologies/Graphics/blob/master/Packages/com.unity.render-pipelines.core/ShaderLibrary/SixWayLighting.hlsl).
+    Here four sides are in the sheet, front and back are reckoned from the cover: one page of four channels instead of two.
+  - Before that: Valve's [spritecard](https://github.com/ValveSoftware/source-sdk-2013/blob/master/src/materialsystem/stdshaders/spritecard_ps2x.fxc) lays two frames over each other
+    (`ANIMBLEND`), which shows both at once; `book_tests.rs` measures that difference.
+  - The flame in the simulation: Mantaflow [fire.cpp](https://github.com/blender/blender/blob/main/extern/mantaflow/preprocessed/plugin/fire.cpp) (`KnProcessBurn`): a reaction falls while fuel burns, the flame is its root.
+
+## Flames and smoke from a sheet (built 2026-12-25)
+**Owner**, 2026-12-25, 11:55: "flames and smoke and so on should look realistic yes. right now it looks like shit". That fixes the design (no page of options): the noise-eaten
+cards of 2026-12-24 give way to pictures of a simulated fire.
+- **Reuse check.** Sheets of others: none with motion vectors and a licence we could open. [MotionFrame](https://github.com/aki-null/MotionFrame) (GPL-3.0) guesses ways from
+  finished pictures; we have the fluid's own velocity, which is exact. hanabi's `FlipbookModifier` has neither ways nor sides. So: `superfargoth/tools/fluid_sheet` (Python,
+  one file; what it simulates is a JSON file each) and one word in our own card shader.
+- **Word** `flipbook: (columns: 8, rows: 8, per_s: 30, motion: 0.1, lit: false)` with `texture`; not with `erode`. `per_s: 0` or absent: once over its life. `motion` is printed by the tool.
+- **Sheet**: linear numbers. Page 1: R light, G cover, B and A the way to the next frame. Page 2 (`lit`): light from the right, the left, above, below.
+- **Colour**: `color` where the flame is weak, `core` where it is strong; `cover` times G is what it hides.
+- **Lit from where the light stands**: `Lights::key` sums sun, moon and lamps to one way and its share of all light; the rest comes from all round. Only sheets with `lit` carry it.
+- A card starts at a frame of its own and half of them are mirrored, so few cards in a loop of 2 s do not read as one.
+- **Smaller copies** (mip levels, `levels.rs`), made as the sheet arrives, each frame halved on its own and ways and sides weighed by what is seen; read by how many
+  texels a pixel covers. PNG has no levels, and a tool's plain averages would mix neighbours and slow the edges.
+- **The candle** is drawn, not simulated (`kind: wick`): at that calm our grid gave a spike, and a drop that sways is what a wick's flame is.
+- Left: more than one light at a time, the look and the cost.
+
 ## File
 (D) Own RON, record kind `sf.fx.effect` (readable, patchable), a file each in `records/fx/` (`sf_mods/src/adapter.rs:149`).
 ```ron

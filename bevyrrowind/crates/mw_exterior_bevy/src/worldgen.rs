@@ -51,7 +51,7 @@ use sf_rockgen::Libraries;
 use sf_rockgen_bevy::{RockDebug, RockLodSettings, RockMaterial, RockMaterialSettings, RockSpawner, RockgenPlugin};
 use sf_scenekit_bevy::KitAppExt;
 use sf_scenekit_bevy::sf_scenekit::KitValue;
-use sf_scatter_bevy::{ScatterLayer, ScatterPlugin, StandinSpawner, beside_models, gate};
+use sf_scatter_bevy::{PlantBatch, ScatterLayer, ScatterPlugin, StandinSpawner, beside_models, gate};
 use sf_tunables_bevy::Tunables;
 use sf_worldgen::standin::StandinLook;
 
@@ -75,6 +75,8 @@ pub const WORLD_READOUT: &str = "worldgen.world";
 pub struct WorldgenSetup {
     /// The terrain tiles (for the exterior worldspace).
     pub tiles: Arc<dyn TerrainTiles>,
+    /// The ground's height at world X, Z, as [`crate::strike_land`] reads it.
+    pub ground: crate::worldgen_roads::GroundHeight,
     /// The start line: `worldgen world: <dir>, <w>x<h> @ <s> m, ...`.
     pub label: String,
     /// Added to every cloud base, meters ([`CLOUD_BASE_LIFT_M`] unless the app chose another).
@@ -311,6 +313,8 @@ const SOLID_STANDINS: &[PlacementClass] = &[SCATTER_PLANTS[0], WORLD_HOUSES];
 fn add_standins(app: &mut App, looks: HashMap<VfsPath, StandinLook>) {
     mw_walkers_bevy::physics::add_plant_shapes(app, SOLID_STANDINS, looks.clone());
     app.add_plugins(ScatterPlugin)
+        // As the near trees of a forest: a lamp's shadow cache does not follow a batch that still fills.
+        .register_required_components::<PlantBatch, sf_world_bevy::NotLampShadowCaster>()
         .insert_resource(StandinLooks(looks))
         .add_systems(Startup, register_standin_spawners.after(crate::exterior::SpawnersSetup))
         .add_systems(PostStartup, gate_scatter.after(PhysicsHooked));

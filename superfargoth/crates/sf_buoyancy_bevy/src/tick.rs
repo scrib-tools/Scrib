@@ -7,7 +7,7 @@ use std::ops::DerefMut;
 use glam::Vec3;
 use sf_coords::WorldPos;
 use sf_physics::{BodyId, BodyKind, PhysicsWorld};
-use sf_water::buoyancy::{PontoonInput, angular_factor, pontoon_impulse, submerged_share};
+use sf_water::buoyancy::{HullDrag, PontoonInput, angular_factor, pontoon_impulse, submerged_share};
 use sf_water::{WaterQuery, WaterSample};
 use sf_world::WorldspaceId;
 
@@ -18,6 +18,12 @@ pub(crate) struct Cx<'a> {
     pub ws: &'a WorldspaceId,
     pub settings: &'a BuoyancySettings,
     pub focus: Option<WorldPos>,
+}
+
+impl Cx<'_> {
+    fn sample(&self, hull: bool, at: WorldPos) -> Option<WaterSample> {
+        if hull { self.water.sample_round_hull(self.ws, at) } else { self.water.sample(self.ws, at) }
+    }
 }
 
 /// A body in water, ranked by the budget.
@@ -126,7 +132,7 @@ fn in_water(world: &PhysicsWorld, cx: &Cx<'_>, b: &mut FloatBody, stats: &mut Bu
     let centre = pose.pos.offset(pose.rotation * com);
     if !(b.wet || b.frozen) {
         stats.probes += 1;
-        let near = cx.water.sample(cx.ws, centre).is_some_and(|s| s.height - centre.to_f64().y >= -f64::from(radius));
+        let near = cx.sample(b.hull, centre).is_some_and(|s| s.height - centre.to_f64().y >= -f64::from(radius));
         if !near {
             return None;
         }
@@ -152,7 +158,13 @@ fn float(world: &mut PhysicsWorld, cx: &Cx<'_>, b: &mut FloatBody, dt: f32, g: f
     scratch.points.extend(b.pontoons.iter().map(|p| pose.pos.offset(pose.rotation * p.center)));
     scratch.samples.clear();
     scratch.samples.resize(b.pontoons.len(), None);
-    cx.water.sample_many(cx.ws, &scratch.points, &mut scratch.samples);
+    if b.hull {
+        for (at, sample) in scratch.points.iter().zip(&mut scratch.samples) {
+            *sample = cx.sample(true, *at);
+        }
+    } else {
+        cx.water.sample_many(cx.ws, &scratch.points, &mut scratch.samples);
+    }
     stats.samples += u32::try_from(b.pontoons.len()).unwrap_or(u32::MAX);
 
     // The velocity it moved at over the last step. Rapier integrates gravity in substeps, so a body
@@ -181,6 +193,10 @@ fn float(world: &mut PhysicsWorld, cx: &Cx<'_>, b: &mut FloatBody, dt: f32, g: f
         return None;
     }
     let density = b.density.unwrap_or(mass / volume);
+    let hull = b.glide.and_then(|(ahead, across)| {
+        let toward = (pose.rotation * Vec3::NEG_Z).with_y(0.0).try_normalize()?;
+        Some(HullDrag { toward, ahead, across })
+    });
     scratch.shares.clear();
     let (mut wet, mut pushed) = (false, false);
     // The wet pontoons' volume-weighted centre (offset from the COM), surface height and water vy.
@@ -194,7 +210,7 @@ fn float(world: &mut PhysicsWorld, cx: &Cx<'_>, b: &mut FloatBody, dt: f32, g: f
         let depth = (sample.height - at.to_f64().y) as f32;
         let arm: Vec3 = world_com.delta_f32(*at);
         let v_rel = lin + spin.cross(arm) - sample.velocity;
-        let input = PontoonInput { volume: p.volume, radius: p.radius, mass: mass * p.volume / volume, body_density: density, depth, v_rel };
+        let input = PontoonInput { volume: p.volume, radius: p.radius, mass: mass * p.volume / volume, body_density: density, depth, v_rel, hull };
         let out = pontoon_impulse(&cx.settings.maths, &input, g, dt);
         scratch.shares.push((p.volume, out.fraction));
         if out.fraction > 0.0 {

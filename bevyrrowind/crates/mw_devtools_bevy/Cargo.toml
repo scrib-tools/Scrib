@@ -111,10 +111,15 @@ sf_cloth.workspace = true
 sf_fx.workspace = true
 sf_gi_bevy.workspace = true
 sf_heat.workspace = true
+sf_mount.workspace = true
+sf_human.workspace = true
+sf_skin_bevy.workspace = true
 sf_wildlife.workspace = true
 sf_lamp_place_bevy.workspace = true
 sf_lod_bevy.workspace = true
 sf_physics_bevy = { workspace = true }
+# perf/tunables.rs CATALOG: `magic.world.*`.
+sf_reactions_bevy.workspace = true
 sf_records.workspace = true
 # perf/tunables.rs CATALOG: the rockgen boulder, material and LOD lists.
 sf_rockgen.workspace = true

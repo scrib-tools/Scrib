@@ -29,7 +29,7 @@ Skyrim's Wait menu also runs 1-24 hours (source of the default `rest.max_hours`)
    clock and the AI's skip; no fade, as in tests: at once), the player's sheet gets `StatOp::Rest { hours, sleep }`, and
    `RestEnded` follows. Sleep restores health and magicka (`0.1 x Endurance`, `0.15 x Intelligence` per hour) and
    fatigue; Wait only fatigue (`mw_stats` `derived.rs` `rest`).
-5. `RestEnded` asks for an autosave (`AutosaveTrigger::Rest`, `save.autosave.on_rest`; `mw_saves_bevy`).
+5. `RestEnded` asks for an autosave, unless somebody broke the rest off (`AutosaveTrigger::Rest`, `save.autosave.on_rest`; `mw_saves_bevy`).
 
 ## Tunables
 
@@ -70,6 +70,31 @@ Somebody may come by and break off a sleep. Off in the game: `rest.visitors.enab
 - **Game** (`mw_rpg_bevy/src/visitors.rs`): facts, a region's own list by the player's level, the placement (kept by saves), the fight.
 - Tunables: `rest.visitors.often` (1), `rest.visitors.radius_m` (0.6 m), `rest.visitors.step_m` (0.8 m), all guesses.
 - Not built: a place under water is not refused; a visitor who is spared stays for good.
+
+### Industry comparison (researched 2026-12-25, after the first slice)
+
+Read in the source of open rebuilds; the odds for eight hours are worked out from it.
+- **Morrowind** (OpenMW `6b464b5`, `mwgui/waitdialog.cpp:195-220`, `:262`; defaults in `opencs/model/world/defaultgmsts.cpp:1799`): sleep outdoors
+  only, one roll a sleep, `rollDice(h) < 0.25 h`: 25 of a hundred; always at 70 % of the hours, so never in a sleep of three hours or
+  less. `1..=iNumberCreatures` (1) of the region's list, 220 units (about 3 m) in front, another side if a wall is between. **It saves before the sleep.**
+- **Daggerfall** (Daggerfall Unity `509126a`, `PlayerEntity.cs:485`, `:547`, `FormulaHelper.cs:1904`): 12 rolls in each 144 minutes, 1 in 24 by night
+  and 1 in 36 by day in the wild, about 80 and 65 of a hundred; settlements by night only, dungeons only once alarmed, never while
+  swimming; at least 10 m away outdoors (8 m in a dungeon).
+- **Baldur's Gate, Icewind Dale** (GemRB `ca0f85f`, `core/Map.cpp:2922`): each area has a chance by day and one by night, a list, a cap; one
+  roll a rest; the count follows the party's level in Baldur's Gate; each creature has its own line and sound.
+
+What it says about ours: 4 of a hundred hours is 28 of a hundred nights of eight hours, close to Morrowind's 25 (no longer a guess); per
+area, by day or night and by level are conditions of the record; 8 to 14 m is Daggerfall's distance, not Morrowind's. Corrected: a rest that was
+broken off asks for no autosave, which would keep the attack as the last save. Still different: Morrowind's 24 hours are 25 of a
+hundred, ours 62, since every hour rolls.
+
+### Reuse check
+
+No crate for it; the draw is `sf_rpg::loot`'s streams and conditions, the place `sf_player_bevy::stand`. Code of the three above is not ported.
+
+### Owner
+
+Page with three ways and three questions: `docs/reviews/sheet-night-visitors-2026-12-25.html`. **Not answered yet.** Until then: no new behaviour.
 
 ## Not built
 

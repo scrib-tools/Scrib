@@ -1,0 +1,38 @@
+[package]
+name = "sf_burning_things_bevy"
+description = "Usable objects in the world that reacts (fire-and-things.md): what burns breaks, a verb sets alight or puts out, a lamp's light is a state, a lit lamp that breaks sets fire to what is near"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+bevy_app = { workspace = true, features = ["std"] }
+bevy_ecs = { workspace = true, features = ["std"] }
+bevy_camera.workspace = true
+bevy_transform = { workspace = true, features = ["std", "bevy-support"] }
+glam.workspace = true
+sf_coords.workspace = true
+sf_effects.workspace = true
+# With `physics`, as the workspace has it: the order with the pieces of what breaks.
+sf_interaction_bevy.workspace = true
+sf_interaction.workspace = true
+sf_reactions_bevy.workspace = true
+sf_world.workspace = true
+sf_world_bevy.workspace = true
+workspace-hack.workspace = true
+
+[dev-dependencies]
+bevy_math.workspace = true
+bevy_time = { workspace = true, features = ["std"] }
+sf_controller.workspace = true
+sf_effects_bevy.workspace = true
+sf_records.workspace = true
+sf_script_bevy.workspace = true
+sf_tunables_bevy.workspace = true
+
+[lints]
+workspace = true
