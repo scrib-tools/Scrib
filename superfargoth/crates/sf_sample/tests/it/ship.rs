@@ -85,17 +85,17 @@ fn one_raises_the_anchor_lets_the_sail_down_turns_it_and_steers_by_hand() {
     let mut run = Run::new(Content::load("ship").expect("it loads"));
     run.frames(120);
     assert_eq!(run.helm(), Controls { sails: vec![Trim::default()], wheel: 0.0, anchor: 1.0 }, "at anchor, the sail rolled up");
-    assert_eq!(run.prompt(), Some(("E", "Take")), "one starts behind the wheel");
+    assert_eq!(run.prompt(), Some(("E", "Take Wheel")), "one starts behind the wheel");
     run.tap(KeyCode::KeyE);
-    assert_eq!(run.prompt(), Some(("E", "Let go of")));
+    assert_eq!(run.prompt(), Some(("E", "Let go of Wheel")));
     run.until(&[KeyCode::KeyD], 30, |_| false);
     let wheel = run.helm().wheel;
     assert!(wheel > 0.2, "D steers to the right: {wheel}");
     run.tap(KeyCode::KeyE);
-    assert_eq!(run.prompt(), Some(("E", "Take")));
+    assert_eq!(run.prompt(), Some(("E", "Take Wheel")));
 
     let over_the_bow = std::f32::consts::PI;
-    for (at, verb, key, frames) in [(Vec3::new(0.0, 3.45, -7.6), "Raise or drop", KeyCode::KeyW, 360), (Vec3::new(-2.0, 3.45, -3.2), "Lower or raise", KeyCode::KeyW, 240), (Vec3::new(2.0, 3.45, -3.2), "Turn", KeyCode::KeyA, 60)] {
+    for (at, verb, key, frames) in [(Vec3::new(0.0, 3.45, -7.6), "Raise or drop Anchor", KeyCode::KeyW, 360), (Vec3::new(-2.0, 3.45, -3.2), "Lower or raise Sail", KeyCode::KeyW, 240), (Vec3::new(2.0, 3.45, -3.2), "Turn Sail", KeyCode::KeyA, 60)] {
         run.aboard(at, over_the_bow);
         assert_eq!(run.prompt(), Some(("E", verb)), "at {at}");
         run.tap(KeyCode::KeyE);
