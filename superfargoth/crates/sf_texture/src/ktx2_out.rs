@@ -136,9 +136,10 @@ pub fn is_block_aligned(width: u32, height: u32) -> bool {
     width > 0 && height > 0 && width.is_multiple_of(4) && height.is_multiple_of(4)
 }
 
-/// Bytes of one level of this size in `format`: whole 4x4 blocks, a partial block rounded up.
+/// Bytes of one level of this size in `format`: whole 4x4 blocks, a partial block rounded up. `usize::MAX` for more than
+/// it can count, a size only a damaged file has.
 pub fn level_len(format: BlockFormat, width: u32, height: u32) -> usize {
-    width.div_ceil(4) as usize * height.div_ceil(4) as usize * format.block_bytes()
+    (width.div_ceil(4) as usize).saturating_mul(height.div_ceil(4) as usize).saturating_mul(format.block_bytes())
 }
 
 /// Bytes of one BC7 level of this size.
