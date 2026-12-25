@@ -7,6 +7,7 @@
 mod deltas;
 mod evaluate;
 mod file;
+pub mod measures;
 mod model;
 mod rig;
 pub mod sample;

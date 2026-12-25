@@ -1,0 +1,135 @@
+// The ready-made human in words a person understands (`superfargoth/docs/specs/human-measures.md`, code `sf_human::measures`).
+//
+// One more slider needs a row here or in a mod: what it changes, what it holds. One more thing to measure: a `sf.human.measure`. One more ready
+// person: a `sf.human.preset`. Then the sliders are fitted again (`cargo run -p sf_human --release --example human_sliders -- <model>`); a person needs no fitting.
+// What the player reads belongs to the game's text files, by id.
+//
+// "Spread" = one standard deviation among people, both sexes counted alike. ANSUR II = the US Army's survey of 2012 (4,082 men, 1,986 women, 17 to 58 years).
+[
+  // Who the people are. The names are those of the converted model: one mix for each row of its bone lengths, its body and its face shapes, each a
+  // standard normal number (README_BODY.md of the model). `farthest`: Guess; a random person lies about 16 from the average.
+  define(kind: "sf.human.population", id: "people", value: (numbers: ["skeleton_*", "body_*", "face_*"], bodies: 1200, farthest: 8.0)),
+
+  // Points of the face: the model's own 68 (data/landmarks/head_sparse_68.txt, Google GNM, Apache-2.0, commit 69a73d4), by place in the group `head`.
+  define(kind: "sf.human.point", id: "cheek.right", value: On(group: "head", at: [(10085, 0.084), (10084, 0.057), (9845, 0.859)])),
+  define(kind: "sf.human.point", id: "cheek.left", value: On(group: "head", at: [(3717, 0.859), (3956, 0.057), (3957, 0.084)])),
+  define(kind: "sf.human.point", id: "jaw.right", value: On(group: "head", at: [(6846, 0.866), (6849, 0.102), (8028, 0.031)])),
+  define(kind: "sf.human.point", id: "jaw.left", value: On(group: "head", at: [(1900, 0.031), (721, 0.102), (718, 0.866)])),
+  define(kind: "sf.human.point", id: "chin", value: On(group: "head", at: [(9975, 0.156), (12257, 0.138), (12258, 0.706)])),
+  define(kind: "sf.human.point", id: "brow.right", value: On(group: "head", at: [(7093, 0.226), (7090, 0.351), (7671, 0.423)])),
+  define(kind: "sf.human.point", id: "brow.left", value: On(group: "head", at: [(1543, 0.423), (962, 0.351), (965, 0.226)])),
+  define(kind: "sf.human.point", id: "nose.root", value: On(group: "head", at: [(12319, 0.995), (9970, 0.005)])),
+  define(kind: "sf.human.point", id: "nose.tip", value: On(group: "head", at: [(12296, 0.997), (10055, 0.003)])),
+  define(kind: "sf.human.point", id: "nostril.right", value: On(group: "head", at: [(10105, 0.995), (10106, 0.003), (9931, 0.002)])),
+  define(kind: "sf.human.point", id: "nose.base", value: On(group: "head", at: [(12298, 0.998), (10219, 0.002)])),
+  define(kind: "sf.human.point", id: "nostril.left", value: On(group: "head", at: [(3803, 0.002), (3978, 0.003), (3977, 0.995)])),
+  define(kind: "sf.human.point", id: "eye.right.outer", value: On(group: "head", at: [(7426, 0.992), (7425, 0.002), (6708, 0.006)])),
+  define(kind: "sf.human.point", id: "eye.right.above", value: On(group: "head", at: [(7288, 0.996), (7289, 0.002), (7290, 0.003)])),
+  define(kind: "sf.human.point", id: "eye.right.inner", value: On(group: "head", at: [(11028, 0.008), (11027, 0.974), (6758, 0.017)])),
+  define(kind: "sf.human.point", id: "eye.right.below", value: On(group: "head", at: [(6722, 0.002), (7307, 0.994), (7308, 0.004)])),
+  define(kind: "sf.human.point", id: "eye.left.inner", value: On(group: "head", at: [(630, 0.017), (4899, 0.974), (4900, 0.008)])),
+  define(kind: "sf.human.point", id: "eye.left.above", value: On(group: "head", at: [(1162, 0.003), (1161, 0.002), (1160, 0.996)])),
+  define(kind: "sf.human.point", id: "eye.left.outer", value: On(group: "head", at: [(580, 0.006), (1297, 0.002), (1298, 0.992)])),
+  define(kind: "sf.human.point", id: "eye.left.below", value: On(group: "head", at: [(1180, 0.004), (1179, 0.994), (594, 0.002)])),
+  define(kind: "sf.human.point", id: "mouth.right", value: On(group: "head", at: [(10683, 0.409), (10653, 0.584), (10652, 0.006)])),
+  define(kind: "sf.human.point", id: "lip.above", value: On(group: "head", at: [(10711, 0.002), (12276, 0.998)])),
+  define(kind: "sf.human.point", id: "mouth.left", value: On(group: "head", at: [(4524, 0.006), (4525, 0.584), (4555, 0.409)])),
+  define(kind: "sf.human.point", id: "lip.below", value: On(group: "head", at: [(12270, 1.000)])),
+
+  // The body. A joint is a point by its own name. Ranges of `average`: wide enough for any sound human model, too narrow for a wrong point.
+  define(kind: "sf.human.measure", id: "body.height", value: (unit: Metre, average: (1.5, 1.9), of: [Extent(Up)])),
+  define(kind: "sf.human.measure", id: "body.weight", value: (unit: Kilogram, average: (45, 105), of: [Volume(surface: "skin", density: 980)])),
+  define(kind: "sf.human.measure", id: "body.shoulders", value: (unit: Metre, average: (0.25, 0.48), of: [Path(through: ["left_arm", "right_arm"])])),
+  define(kind: "sf.human.measure", id: "body.legs", value: (unit: Metre, average: (0.65, 1.0), of: [
+    Path(through: ["left_leg", "left_knee", "left_foot"]), Path(through: ["right_leg", "right_knee", "right_foot"])])),
+  define(kind: "sf.human.measure", id: "body.arms", value: (unit: Metre, average: (0.4, 0.7), of: [
+    Path(through: ["left_arm", "left_elbow", "left_hand"]), Path(through: ["right_arm", "right_elbow", "right_hand"])])),
+  define(kind: "sf.human.measure", id: "body.neck", value: (unit: Metre, average: (0.27, 0.48), of: [
+    Girth(from: "neck", to: "head", between: (0.2, 0.9), pick: Narrowest, joints: ["neck", "head"])])),
+  define(kind: "sf.human.measure", id: "body.chest", value: (unit: Metre, average: (0.75, 1.2), of: [
+    Girth(from: "hips", to: "neck", between: (0.55, 0.8), pick: Widest, joints: ["spine_1", "spine_2", "spine_3", "left_shoulder", "right_shoulder"])])),
+  define(kind: "sf.human.measure", id: "body.waist", value: (unit: Metre, average: (0.55, 1.1), of: [
+    Girth(from: "hips", to: "neck", between: (0.1, 0.5), pick: Narrowest, joints: ["hips", "spine_1", "spine_2", "spine_3"])])),
+  define(kind: "sf.human.measure", id: "body.hips", value: (unit: Metre, average: (0.75, 1.25), of: [
+    Girth(from: "hips", to: "spine_2", between: (-1.0, 0.2), pick: Widest, joints: ["hips", "spine_1", "left_leg", "right_leg"])])),
+  define(kind: "sf.human.measure", id: "body.upper_arm", value: (unit: Metre, average: (0.2, 0.42), of: [
+    Girth(from: "left_arm", to: "left_elbow", between: (0.4, 0.7), pick: Widest, joints: ["left_arm"]),
+    Girth(from: "right_arm", to: "right_elbow", between: (0.4, 0.7), pick: Widest, joints: ["right_arm"])])),
+  define(kind: "sf.human.measure", id: "body.thigh", value: (unit: Metre, average: (0.4, 0.75), of: [
+    Girth(from: "left_leg", to: "left_knee", between: (0.3, 0.6), pick: Widest, joints: ["left_leg"]),
+    Girth(from: "right_leg", to: "right_knee", between: (0.3, 0.6), pick: Widest, joints: ["right_leg"])])),
+  define(kind: "sf.human.measure", id: "body.calf", value: (unit: Metre, average: (0.28, 0.48), of: [
+    Girth(from: "left_knee", to: "left_foot", between: (0.15, 0.5), pick: Widest, joints: ["left_knee"]),
+    Girth(from: "right_knee", to: "right_foot", between: (0.15, 0.5), pick: Widest, joints: ["right_knee"])])),
+
+  // The face. `head.*` is measured and never held by a slider of the face: a longer nose may lengthen the face.
+  define(kind: "sf.human.measure", id: "head.length", value: (unit: Metre, average: (0.085, 0.15), of: [Path(through: ["chin", "nose.root"], along: Up)])),
+  define(kind: "sf.human.measure", id: "face.jaw.width", value: (unit: Metre, average: (0.07, 0.15), of: [Path(through: ["jaw.right", "jaw.left"])])),
+  define(kind: "sf.human.measure", id: "face.cheeks.width", value: (unit: Metre, average: (0.1, 0.17), of: [Path(through: ["cheek.right", "cheek.left"])])),
+  define(kind: "sf.human.measure", id: "face.chin.height", value: (unit: Metre, average: (0.015, 0.07), of: [Path(through: ["chin", "lip.below"], along: Up)])),
+  define(kind: "sf.human.measure", id: "face.chin.forward", value: (unit: Metre, average: (-0.05, 0.05), of: [Path(through: ["nose.root", "chin"], along: Forward)])),
+  define(kind: "sf.human.measure", id: "face.nose.width", value: (unit: Metre, average: (0.015, 0.05), of: [Path(through: ["nostril.right", "nostril.left"])])),
+  define(kind: "sf.human.measure", id: "face.nose.length", value: (unit: Metre, average: (0.03, 0.075), of: [Path(through: ["nose.base", "nose.root"], along: Up)])),
+  define(kind: "sf.human.measure", id: "face.nose.forward", value: (unit: Metre, average: (0.003, 0.04), of: [Path(through: ["nose.base", "nose.tip"], along: Forward)])),
+  define(kind: "sf.human.measure", id: "face.mouth.width", value: (unit: Metre, average: (0.03, 0.075), of: [Path(through: ["mouth.right", "mouth.left"])])),
+  define(kind: "sf.human.measure", id: "face.lips.height", value: (unit: Metre, average: (0.006, 0.04), of: [Path(through: ["lip.below", "lip.above"], along: Up)])),
+  define(kind: "sf.human.measure", id: "face.brow.height", value: (unit: Metre, average: (0.003, 0.04), of: [
+    Path(through: ["eye.left.above", "brow.left"], along: Up), Path(through: ["eye.right.above", "brow.right"], along: Up)])),
+  define(kind: "sf.human.measure", id: "face.eyes.width", value: (unit: Metre, average: (0.018, 0.045), of: [
+    Path(through: ["eye.left.inner", "eye.left.outer"]), Path(through: ["eye.right.inner", "eye.right.outer"])])),
+  define(kind: "sf.human.measure", id: "face.eyes.open", value: (unit: Metre, average: (0.003, 0.02), of: [
+    Path(through: ["eye.left.below", "eye.left.above"], along: Up), Path(through: ["eye.right.below", "eye.right.above"], along: Up)])),
+  define(kind: "sf.human.measure", id: "face.eyes.apart", value: (unit: Metre, average: (0.02, 0.05), of: [Path(through: ["eye.right.inner", "eye.left.inner"])])),
+
+  // Sliders of the body. What is not held follows as it does among people. Ranges in spreads: 3 holds nearly everybody.
+  define(kind: "sf.human.slider", id: "height", value: (page: "body", changes: { "body.height": 1 }, uses: ["skeleton_*", "body_*"], range: (-3, 3))),
+  define(kind: "sf.human.slider", id: "weight", value: (page: "body", changes: { "body.weight": 1 },
+    holds: ["body.height", "body.shoulders", "body.legs", "body.arms"], uses: ["body_*", "face_*"], range: (-2, 3))),
+  define(kind: "sf.human.slider", id: "shoulders", value: (page: "body", changes: { "body.shoulders": 1 },
+    holds: ["body.height", "body.weight", "body.hips", "body.legs", "body.arms"], uses: ["skeleton_*", "body_*"], range: (-3, 3))),
+  define(kind: "sf.human.slider", id: "hips", value: (page: "body", changes: { "body.hips": 1 },
+    holds: ["body.height", "body.weight", "body.shoulders", "body.legs", "body.arms"], uses: ["skeleton_*", "body_*"], range: (-3, 3))),
+  define(kind: "sf.human.slider", id: "legs", value: (page: "body", changes: { "body.legs": 1 },
+    holds: ["body.height", "body.weight", "body.shoulders", "body.arms"], uses: ["skeleton_*", "body_*"], range: (-3, 3))),
+  // Same height and weight, less waist: ANSUR II gives waist -0.4, calf +0.2, shoulders +0.07 for one step. Arm, chest and neck: Guess (no tape tells muscle from fat).
+  define(kind: "sf.human.slider", id: "muscle", value: (page: "body",
+    changes: { "body.waist": -0.4, "body.chest": 0.25, "body.upper_arm": 0.3, "body.calf": 0.2, "body.neck": 0.15, "body.shoulders": 0.07 },
+    holds: ["body.height", "body.weight", "body.legs", "body.arms"], uses: ["skeleton_*", "body_*"], range: (-3, 3))),
+  // -1 a typical woman, 1 a typical man of the same height, weight and age: half the difference in ANSUR II (least squares).
+  define(kind: "sf.human.slider", id: "build", value: (page: "body",
+    changes: { "body.shoulders": 0.44, "body.chest": 0.16, "body.waist": -0.05, "body.hips": -0.58, "body.upper_arm": 0.3, "body.thigh": -0.42, "body.calf": -0.15,
+      "body.neck": 0.6, "face.cheeks.width": 0.38, "face.jaw.width": 0.34, "head.length": 0.33 },
+    holds: ["body.height", "body.weight"], uses: ["skeleton_*", "body_*", "face_*"], range: (-2, 2))),
+  // One step is ten years, 0 the average of the survey (about 28): ANSUR II, least squares, same height. Skin and hair show age too: not here.
+  define(kind: "sf.human.slider", id: "age", value: (page: "body",
+    changes: { "body.weight": 0.22, "body.chest": 0.33, "body.waist": 0.38, "body.hips": 0.24, "body.upper_arm": 0.21, "body.thigh": 0.17, "body.calf": 0.12, "body.neck": 0.19,
+      "face.jaw.width": 0.23, "face.cheeks.width": 0.09, "head.length": 0.08 },
+    holds: ["body.height", "body.shoulders", "body.legs", "body.arms"], uses: ["skeleton_*", "body_*", "face_*"], range: (-1, 4))),
+
+  // Sliders of the face: each holds all other measures of the face.
+  define(kind: "sf.human.slider", id: "jaw_width", value: (page: "face", changes: { "face.jaw.width": 1 }, holds: ["face.*"], uses: ["face_*"], range: (-3, 3))),
+  define(kind: "sf.human.slider", id: "cheeks_width", value: (page: "face", changes: { "face.cheeks.width": 1 }, holds: ["face.*"], uses: ["face_*"], range: (-3, 3))),
+  define(kind: "sf.human.slider", id: "chin_height", value: (page: "face", changes: { "face.chin.height": 1 }, holds: ["face.*"], uses: ["face_*"], range: (-3, 3))),
+  define(kind: "sf.human.slider", id: "chin_forward", value: (page: "face", changes: { "face.chin.forward": 1 }, holds: ["face.*"], uses: ["face_*"], range: (-3, 3))),
+  define(kind: "sf.human.slider", id: "nose_width", value: (page: "face", changes: { "face.nose.width": 1 }, holds: ["face.*"], uses: ["face_*"], range: (-3, 3))),
+  define(kind: "sf.human.slider", id: "nose_length", value: (page: "face", changes: { "face.nose.length": 1 }, holds: ["face.*"], uses: ["face_*"], range: (-3, 3))),
+  define(kind: "sf.human.slider", id: "nose_forward", value: (page: "face", changes: { "face.nose.forward": 1 }, holds: ["face.*"], uses: ["face_*"], range: (-3, 3))),
+  define(kind: "sf.human.slider", id: "mouth_width", value: (page: "face", changes: { "face.mouth.width": 1 }, holds: ["face.*"], uses: ["face_*"], range: (-3, 3))),
+  define(kind: "sf.human.slider", id: "lips_height", value: (page: "face", changes: { "face.lips.height": 1 }, holds: ["face.*"], uses: ["face_*"], range: (-3, 3))),
+  define(kind: "sf.human.slider", id: "brow_height", value: (page: "face", changes: { "face.brow.height": 1 }, holds: ["face.*"], uses: ["face_*"], range: (-3, 3))),
+  define(kind: "sf.human.slider", id: "eyes_width", value: (page: "face", changes: { "face.eyes.width": 1 }, holds: ["face.*"], uses: ["face_*"], range: (-3, 3))),
+  define(kind: "sf.human.slider", id: "eyes_open", value: (page: "face", changes: { "face.eyes.open": 1 }, holds: ["face.*"], uses: ["face_*"], range: (-3, 3))),
+  define(kind: "sf.human.slider", id: "eyes_apart", value: (page: "face", changes: { "face.eyes.apart": 1 }, holds: ["face.*"], uses: ["face_*"], range: (-3, 3))),
+
+  // Ten people to start from (Guess: made from the words, nobody has looked at them yet).
+  define(kind: "sf.human.preset", id: "hunter", value: (weights: { "height": 0.5, "muscle": 1, "weight": -0.5, "build": 1, "jaw_width": 0.5, "cheeks_width": 0.8, "nose_length": 0.5, "eyes_open": -0.8 })),
+  define(kind: "sf.human.preset", id: "smith", value: (weights: { "height": 0.3, "muscle": 2, "weight": 1.2, "shoulders": 1, "build": 1.2, "age": 1, "jaw_width": 1.4, "chin_height": 0.6, "nose_width": 1, "brow_height": -0.8 })),
+  define(kind: "sf.human.preset", id: "scholar", value: (weights: { "height": 0.2, "muscle": -1, "weight": -0.6, "build": 0.8, "age": 1.5, "jaw_width": -1, "nose_length": 1.2, "nose_forward": 0.8, "lips_height": -0.8, "eyes_apart": -0.4 })),
+  define(kind: "sf.human.preset", id: "innkeeper", value: (weights: { "height": -0.4, "weight": 2, "muscle": -0.8, "build": 1, "age": 2.5, "cheeks_width": 1.2, "nose_width": 1.2, "mouth_width": 0.8 })),
+  define(kind: "sf.human.preset", id: "old_soldier", value: (weights: { "height": 0.6, "weight": 0.4, "muscle": 0.8, "build": 1.3, "age": 3.5, "jaw_width": 0.8, "chin_forward": 0.6, "lips_height": -1.2, "eyes_open": -1, "brow_height": -0.6 })),
+  define(kind: "sf.human.preset", id: "scout", value: (weights: { "height": -0.2, "weight": -0.8, "muscle": 0.8, "build": -1, "legs": 0.8, "cheeks_width": 0.6, "chin_height": -0.4, "eyes_width": 0.6, "nose_length": -0.4 })),
+  define(kind: "sf.human.preset", id: "guard", value: (weights: { "height": 1.2, "weight": 0.6, "muscle": 1.4, "build": -0.8, "shoulders": 0.8, "jaw_width": 0.8, "chin_height": 0.6, "mouth_width": 0.4, "brow_height": -0.4 })),
+  define(kind: "sf.human.preset", id: "singer", value: (weights: { "height": -0.3, "weight": 0.3, "muscle": -0.4, "build": -1.1, "hips": 0.6, "lips_height": 1.4, "eyes_width": 1, "eyes_open": 0.8, "nose_width": -0.6, "jaw_width": -0.6 })),
+  define(kind: "sf.human.preset", id: "farmer", value: (weights: { "height": -0.8, "weight": 1.2, "muscle": 0.6, "build": -1, "age": 1.5, "hips": 0.5, "cheeks_width": 1, "nose_forward": -0.6, "mouth_width": 0.8 })),
+  define(kind: "sf.human.preset", id: "grandmother", value: (weights: { "height": -1.4, "weight": 0.6, "muscle": -1, "build": -1, "age": 3.8, "chin_forward": 0.8, "lips_height": -1.4, "eyes_open": -0.6, "nose_length": 0.8 })),
+]
