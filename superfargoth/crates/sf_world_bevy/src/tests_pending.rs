@@ -26,17 +26,17 @@ use crate::tests::{plate, settle, ws};
 /// Cell `A` (x and z 0..128 m): holds the indexed `item`.
 const CELL_A: IVec3 = IVec3::new(1, 1, 1);
 /// Anchor x inside `A`.
-const IN_A_X: f64 = 60.0;
+pub(crate) const IN_A_X: f64 = 60.0;
 /// Anchor x with no content within any ring.
-const AWAY_X: f64 = 5000.0;
+pub(crate) const AWAY_X: f64 = 5000.0;
 /// Cooked, and used by no indexed placement: loads only when a queued spawn asks for it.
-const SPILL: &str = "spill.mdl";
+pub(crate) const SPILL: &str = "spill.mdl";
 /// The indexed placement's model.
-const PLATE: &str = "plate.mdl";
+pub(crate) const PLATE: &str = "plate.mdl";
 
 /// A model user's tag: one per spawned placement.
 #[derive(Component)]
-struct Spilled(PlacementId);
+pub(crate) struct Spilled(pub(crate) PlacementId);
 
 /// Spawns one tagged entity per placement; needs its model when it has one (the default).
 struct ModelSpawner;
@@ -52,12 +52,12 @@ fn path(model: &str) -> VfsPath {
     VfsPath::new(model).unwrap()
 }
 
-fn at_x(x: f64) -> WorldPos {
+pub(crate) fn at_x(x: f64) -> WorldPos {
     WorldPos::from_f64(DVec3::new(x, 0.0, 60.0))
 }
 
 /// A dynamic placement at `x` on the anchors' line, with `model`.
-fn item(key: &str, x: f64, model: Option<&str>) -> IndexedPlacement {
+pub(crate) fn item(key: &str, x: f64, model: Option<&str>) -> IndexedPlacement {
     IndexedPlacement {
         placement: Placement {
             id: PlacementId::from_key("test", key.as_bytes()),
@@ -75,6 +75,17 @@ fn item(key: &str, x: f64, model: Option<&str>) -> IndexedPlacement {
 /// R2 at 100 m), [`ModelSpawner`] for dynamic placements, `plate.mdl` and `spill.mdl` cooked.
 /// The anchors start at `gameplay_x` / `visual_x`; returns the app, the visual and gameplay anchors.
 fn one_cell(dir: &std::path::Path, config: StreamingConfig, gameplay_x: f64, visual_x: f64) -> (App, Entity, Entity) {
+    cell_of(dir, config, vec![item("item", IN_A_X, Some(PLATE)).placement], gameplay_x, visual_x)
+}
+
+/// [`one_cell`] holding `placements` instead.
+pub(crate) fn cell_of(
+    dir: &std::path::Path,
+    config: StreamingConfig,
+    placements: Vec<Placement>,
+    gameplay_x: f64,
+    visual_x: f64,
+) -> (App, Entity, Entity) {
     let store = Store::open(dir).unwrap();
     let cooked = cook(&plate(), &CookSettings::default()).unwrap().to_bytes();
     let mut manifest = Manifest::default();
@@ -83,7 +94,7 @@ fn one_cell(dir: &std::path::Path, config: StreamingConfig, gameplay_x: f64, vis
     }
     let models = |_: &VfsPath| Some(ModelInfo { min: Vec3::splat(-0.3), max: Vec3::splat(0.3), bytes: 50_000, lod_distance: 0.0 });
     let params = IndexParams { far_min_radius: f32::MAX, ..IndexParams::default() };
-    let (pages, _) = sf_world::build_pages(&params, vec![item("item", IN_A_X, Some(PLATE)).placement], &models);
+    let (pages, _) = sf_world::build_pages(&params, placements, &models);
     let directory = sf_world::build_directory(ws(), &params, &pages);
     let mut index = MemoryIndex::new();
     index.insert(&sf_world::WorldIndex { directory, pages, stats: sf_world::IndexStats::default() });

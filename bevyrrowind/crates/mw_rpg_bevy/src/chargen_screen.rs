@@ -21,6 +21,7 @@ use bevy_ecs::prelude::*;
 use bevy_log::{info, warn};
 use mw_game_core::player::HOST_KEY;
 use mw_rpg::checks::stat_name;
+use sf_character::ShapeWeights;
 use sf_records::{RecordDb, RecordId};
 use sf_rpg::chargen::{ChargenChoices, ChargenFlow, ChargenShow, ChargenStep, ChargenWalk, StepKind, StepSource, WalkStep, Way};
 use sf_stats_bevy::Stats;
@@ -60,7 +61,7 @@ pub struct OpenChargen {
 }
 
 /// The player confirmed a character; the screen has closed.
-#[derive(Message, Clone, Debug, PartialEq, Eq)]
+#[derive(Message, Clone, Debug, PartialEq)]
 pub struct ChargenConfirmed {
     pub identity: PlayerIdentity,
     pub new_game: bool,
@@ -77,6 +78,8 @@ pub struct ChargenHost {
     /// Per step: option id and view.
     pub(crate) options: Vec<Vec<(String, ChargenOptionView)>>,
     new_game: bool,
+    /// The shape of the character's body and face; no step asks for it, so it stays theirs. A new game's has none.
+    shape: ShapeWeights,
     /// Names suggested so far.
     suggested: usize,
     /// The character the picks make, once there is one (a blank name does not matter).
@@ -291,7 +294,12 @@ impl ChargenHost {
                 choices.set(id, "-");
             }
         }
-        self.character = identity_of(db, &self.flow, &choices).ok();
+        self.character = self.identity(db, &choices).ok();
+    }
+
+    /// The character `choices` make, in their shape.
+    fn identity(&self, db: &RecordDb, choices: &ChargenChoices) -> Result<PlayerIdentity, String> {
+        Ok(PlayerIdentity { shape: self.shape.clone(), ..identity_of(db, &self.flow, choices)? })
     }
 }
 
@@ -414,7 +422,8 @@ fn open(world: &mut World) {
             offered.retain(|(id, _)| Some(RecordId::new(id)) == own || !created.is_made(&RecordId::new(id)));
         }
     }
-    let host = ChargenHost { flow, choices, options, new_game: ask.new_game, suggested: 0, character: None, walk, refused: None, ways, aside: None };
+    let shape = identity.map(|i| i.shape).unwrap_or_default();
+    let host = ChargenHost { flow, choices, options, new_game: ask.new_game, shape, suggested: 0, character: None, walk, refused: None, ways, aside: None };
     let root = world.spawn(UiScreenRoot(CHARGEN.into())).id();
     show(world, &stats, root, host);
     let pushed = world.resource_scope(|world, mut stack: Mut<ScreenStackRes>| stack.0.push(&world.resource::<UiRegistryRes>().0, CHARGEN).map(|_| ()));
@@ -464,7 +473,7 @@ pub(crate) fn show(world: &mut World, stats: &MwStats, root: Entity, mut host: C
 /// The picks → [`ChargenConfirmed`], and the screen closes. `false`: they are no character.
 pub(crate) fn confirm(world: &mut World, stats: &MwStats, host: &ChargenHost) -> bool {
     let stats = &host.with_made(stats);
-    match identity_of(&stats.db, &host.flow, &host.choices) {
+    match host.identity(&stats.db, &host.choices) {
         Ok(mut identity) => {
             let name = identity.name.trim().to_owned();
             identity.name = name;

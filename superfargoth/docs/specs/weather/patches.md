@@ -111,6 +111,22 @@ and by `map.wgsl` (binding 5) from the same bytes, so the sky overhead, the map,
   `assignRainfall` (Red Blob Games: moisture carried from cell to cell, lost where the ground is high). Reused as ideas, no code taken: a transform per wind suits
   neither a shader nor a wind that turns, and moisture passed from cell to cell has no storms in it. No shipped game was found that documents this.
 
+## Every world (as built, 2026-12-25)
+
+**Owner** (25 December, 12:15): "do we apply that to each world's geography (like Vvardenfell)?" That fixes the design: every world, not one.
+
+- **A generated world** (`scene world-walk`, any folder with `climate/`) brings its own climates and heights: `sf_weather::ClassClimates` turns its classes
+  into a raster (most common class per square, half water or more is sea, mean height over the sea). Until now such a world had the regions, the baked
+  heights and the lightning targets of the game's own island under it.
+- **Which class has which climate** is a text file (`bevyrrowind/base/weather/world-classes.ron`, records in `world-climates.ron`), read through the VFS. A class
+  it does not name takes `other` and the console says so. The chances are guesses in the order of the classes' yearly rain.
+- **Not done:** a world's own wind. `climate.wind_toward_deg` steers the world's making, the main weather's `drift_deg` the patches; both blow about
+  east today. Trees and houses of a generated world are no lightning targets. A folder without `climate/` keeps the regions.
+- **Industry comparison** (opened 2026-12-25): Minecraft Bedrock, `Mojang/bedrock-samples` `behavior_pack/biomes/taiga.biome.json`: temperature, `downfall` and snow
+  stand in the biome's file. Veloren `server/src/weather/sim.rs`: the humidity of the generated land under a cell moves pressure and rain. Cataclysm-DDA
+  `src/weather_gen.cpp`, `data/json/weather_type.json`: a base humidity in the generator's data, conditions per weather in a file. All three let the made land decide, two by data.
+- **Reuse check:** `ClimateRaster`, `set_heights` and the climate records are ours and unchanged; `sf_worldgen::ClimateMap` had the classes. No code taken.
+
 ## The weather map
 
 One Bevy-free function samples the field at a time; both views use it.

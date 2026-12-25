@@ -53,6 +53,10 @@ const EYE_OFFSET_M: [f64; 2] = [3000.0, 11000.0];
 // tunables: const (a framing default: where a debug view starts; `--camera` overrides it)
 const EYE_HEIGHT_M: f64 = 400.0;
 
+/// The terrain level that lightning and the weather read: samples 4 m apart, as in the baked land.
+const STRIKE_LEVEL: u8 = 3; // tunables: const (co-op peers must read the same heights)
+
+#[allow(clippy::too_many_lines)] // One line over: the view is put together here, step after step.
 pub(crate) fn view(install: &MorrowindInstall, dir: &str, mut flags: crate::ViewFlags) -> crate::Result {
     let started = Instant::now();
     let path = Path::new(dir);
@@ -97,15 +101,12 @@ pub(crate) fn view(install: &MorrowindInstall, dir: &str, mut flags: crate::View
     // The exterior worldspace with the given camera (the `Placed` start only carries them: `exterior_options`
     // would read the content's ground for a place).
     let start = crate::StreamStart::Placed { worldspace: ext, eye, target };
+    let forced = flags.weather.clone();
     let mut options = flags.exterior_options(install, &content.db, format!("Bevyrrowind - world {dir}"), start)?;
-    // The shore bake reads the content's coast: the generated world has open water only (neutral optics), plus its
-    // guide's lakes and rivers (`water.json`, GW-3).
-    let guide_water = sf_worldgen::water::GuideWater::read(path).map_err(|e| format!("world:{dir}: water.json: {e}"))?;
-    options.water = WaterInputs::default().with_guide_water(guide_water);
-    if let Some(w) = &mut options.weather {
-        w.load_sounds(&content.db, &vfs);
-    }
-    let base = with_exterior_layers(tiles, &options.store, &options.manifest, &mw_world::ids::exterior(), dir)?;
+    lay_guide_under(&mut options, path, tiles.guide(), (&content.db, &vfs), forced.as_ref())?;
+    let named = sf_vfs::VfsPath::new(mw_worldgen::ground_materials::PATH).ok().and_then(|p| vfs.read(&p).ok()).unwrap_or_default();
+    let named = String::from_utf8(named).map_err(|e| format!("{}: {e}", mw_worldgen::ground_materials::PATH))?;
+    let base = with_exterior_layers(tiles, &options.store, &options.manifest, &mw_world::ids::exterior(), dir, &named)?;
     // The shown world starts at the console's `worldgen.sharp` default (0 = sharp operators off, owner 2026-11-22);
     // `base` keeps the full sharp profile, so the live rebuild reaches `worldgen.sharp 1` / `2` as before.
     let tiles = Arc::new(base.with_params(shown));
@@ -153,8 +154,10 @@ pub(crate) fn view(install: &MorrowindInstall, dir: &str, mut flags: crate::View
         (t, Arc::new(move || summary(&report.timings())))
     };
     let cover = sf_worldgen::world::cover::WorldCover::load(path).map_err(|e| format!("world:{dir}: {e}"))?.map(Arc::new);
+    let ground = tiles.clone();
     options.worldgen = Some(WorldgenSetup {
         tiles,
+        ground: Arc::new(move |x, z| f64::from(ground.height(x, z, STRIKE_LEVEL))),
         label,
         cloud_base_lift_m: lift,
         timings: Arc::new(move || summary(&report.timings())),
@@ -165,6 +168,42 @@ pub(crate) fn view(install: &MorrowindInstall, dir: &str, mut flags: crate::View
         cover,
     });
     mw_exterior_bevy::exterior::run(Arc::new(vfs), options)
+}
+
+/// The world's own water and climates in `options`, instead of the content's.
+fn lay_guide_under(
+    options: &mut mw_exterior_bevy::exterior::ExteriorOptions,
+    path: &Path,
+    guide: &sf_worldgen::guide::Guide,
+    (db, vfs): (&RecordDb, &sf_vfs::Vfs),
+    forced: Option<&sf_records::RecordId>,
+) -> Result<(), String> {
+    // The shore bake reads the content's coast: the generated world has open water only (neutral optics), plus its
+    // guide's lakes and rivers (`water.json`, GW-3).
+    let guide_water = sf_worldgen::water::GuideWater::read(path).map_err(|e| format!("world:{}: water.json: {e}", path.display()))?;
+    options.water = WaterInputs::default().with_guide_water(guide_water);
+    if let Some(w) = &mut options.weather {
+        w.load_sounds(db, vfs);
+        own_climates(w, path, guide, vfs, forced, options.day * 24.0 + options.hour);
+    }
+    Ok(())
+}
+
+/// Lays the folder's own climates under the weather, and says on the console what came of it.
+fn own_climates(
+    weather: &mut mw_environment_bevy::weather::WeatherSetup,
+    dir: &Path,
+    guide: &sf_worldgen::guide::Guide,
+    vfs: &sf_vfs::Vfs,
+    forced: Option<&sf_records::RecordId>,
+    hours: f64,
+) {
+    let listed = sf_vfs::VfsPath::new(mw_weather::WORLD_CLASSES).ok().and_then(|p| vfs.read(&p).ok()).unwrap_or_default();
+    match mw_environment_bevy::world_climates::lay(weather, dir, guide, &String::from_utf8_lossy(&listed), forced, hours) {
+        Ok(Some(said)) => println!("world climates: {said}"),
+        Ok(None) => println!("world climates: none in this folder; the weather is the game's regions'"),
+        Err(e) => eprintln!("warning: world:{}: climates: {e}; the weather is the game's regions'", dir.display()),
+    }
 }
 
 /// The start line of [`WorldgenSetup::label`].
@@ -225,6 +264,7 @@ fn with_exterior_layers(
     manifest: &Manifest,
     ext: &sf_world::WorldspaceId,
     dir: &str,
+    named: &str,
 ) -> Result<Arc<GuideTiles>, String> {
     let baked = Arc::new(sf_terrain::bake::BakedTerrain::new(store.clone(), manifest, ext.clone()));
     let table = match baked.layer_table() {
@@ -239,12 +279,22 @@ fn with_exterior_layers(
         }
     };
     let arrays: sf_worldgen::tiles::LayerArraysFn = Arc::new(move |size, cap| baked.layers_capped(size, cap));
-    let (t, missing) = tiles.with_params(*tiles.params()).with_layer_arrays(&table, arrays).map_err(|e| format!("world:{dir}: {e}"))?;
+    // A world's own ground (`worldgen-ground.md`) names materials; the game says which of its layers stands for each.
+    let world = sf_worldgen::world::scatter::name(Path::new(dir)).ok().flatten().unwrap_or_default();
+    let grounds = mw_worldgen::ground_materials::parse(named).unwrap_or_else(|e| {
+        eprintln!("warning: world:{dir}: {e}; its ground keeps plain colours");
+        mw_worldgen::ground_materials::GroundMaterials::default()
+    });
+    let tiles = tiles
+        .with_params(*tiles.params())
+        .with_layer_names(&|material| grounds.layer(&world, material, &table))
+        .map_err(|e| format!("world:{dir}: {e}"))?;
+    let (t, missing) = tiles.with_layer_arrays(&table, arrays).map_err(|e| format!("world:{dir}: {e}"))?;
     match t.layers() {
         Some(l) => {
             let g = &l.layers().global;
             println!(
-                "worldgen layers: {} palette layers ({} not in the bake: grey), global {}x{} @ {:.2} m, {} stamp grids, \
+                "worldgen layers: {} palette layers ({} not in the bake: plain colour), global {}x{} @ {:.2} m, {} stamp grids, \
                  layer table {} layers; GPU field {:.1} MiB",
                 l.ids().len(),
                 missing.len(),
@@ -259,7 +309,7 @@ fn with_exterior_layers(
                 eprintln!("warning: world:{dir}: layers not in the bake's table: {missing:?}");
             }
         }
-        None => println!("worldgen layers: none in {dir} (run `bevyrrowind worldgen-layers --guide {dir}`); fallback look"),
+        None => println!("worldgen layers: none in {dir} (a made-up world: `scrib-worldgen world-ground {dir}`; else `bevyrrowind worldgen-layers --guide {dir}`); fallback look"),
     }
     Ok(Arc::new(t))
 }

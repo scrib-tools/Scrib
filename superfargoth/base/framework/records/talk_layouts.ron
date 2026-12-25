@@ -1,0 +1,13 @@
+// How a conversation stands on the screen (superfargoth/docs/specs/talk-layout.md); the player picks one in Options, Interface.
+// One more layout is one more `define` here or in a mod. Every part (Name, Words, Answers, Goodbye) stands in exactly one box.
+// left, top, width, height: percent of the screen above the line of keys. person: where the camera leaves the person, percent
+// of the width (50 is the middle). shares: the room of the words against the answers, in a box that holds both.
+[
+  // The person at the left, everything else in one framed column at the right.
+  define(kind: "ui.talk_layout", id: "column", value: (
+    label: "talk-layout-column", order: 10, person: 29,
+    boxes: [
+      (left: 57, top: 5, width: 38, height: 93, ground: Framed, parts: [Name, Words, Answers, Goodbye], shares: (1.0, 1.15)),
+    ],
+  )),
+]
