@@ -131,6 +131,13 @@ SOFTWARE.
   results) beside it, `bevyrrowind/base/records/chargen.ron` and `chargen_questions.ron` (that table as data);
   `superfargoth/crates/sf_ui/src/turn.rs` (the slider that turns the figure, `race.cpp`).
 
+## OpenMW (combat formulas)
+
+- Source: https://gitlab.com/OpenMW/openmw, commit `4e718b5`: `apps/openmw/mwmechanics/{combat,creaturestats,actors,character,difficultyscaling}.cpp`,
+  `apps/openmw/mwclass/{npc,creature}.cpp`, `files/data-mw/scripts/omw/combat/{common,local}.lua`.
+- Licence: GPL-3.0, as below. Holder: the OpenMW contributors.
+- Ported into: `bevyrrowind/crates/mw_combat/src/classic.rs` (each function names its source).
+
 ## OpenMW (eating an ingredient)
 
 - Source: https://github.com/OpenMW/openmw, tag openmw-0.49.0, commit `675146bd`: `apps/openmw/mwclass/ingredient.cpp`

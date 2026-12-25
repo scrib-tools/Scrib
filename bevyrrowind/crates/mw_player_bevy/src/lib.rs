@@ -1704,6 +1704,8 @@ mod tests_first_fights;
 #[cfg(test)]
 mod tests_combat;
 #[cfg(test)]
+mod tests_combat_person;
+#[cfg(test)]
 mod tests_hit_fx;
 #[cfg(test)]
 mod tests_guarded;
