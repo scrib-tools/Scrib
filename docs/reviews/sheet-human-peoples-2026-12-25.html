@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Elves, orcs, cats and lizards: decision sheet (2026-12-25)</title>
+<style>:root{--bg:#f5f3ee;--ink:#23211d;--mute:#6b665c;--line:#cfc9bc;--acc:#8a4b1f;--skin:#c99b7c}
+@media(prefers-color-scheme:dark){:root{--bg:#171614;--ink:#e6e1d6;--mute:#a09a8c;--line:#3a3731;--acc:#d79a63}}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Georgia,serif}main{max-width:900px;margin:auto;padding:32px 20px 80px}
+h1{font-size:32px;line-height:1.2;margin:0 0 12px}h2{font-size:22px;margin:40px 0 8px}a{color:var(--acc)}.rec{border-left:4px solid var(--acc);padding:4px 16px;margin:20px 0}
+.row{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}@media(max-width:640px){.row{grid-template-columns:1fr}}li{margin:10px 0}
+svg{width:100%;max-width:420px;height:auto}label{display:grid;grid-template-columns:90px 1fr;gap:10px;align-items:center;max-width:420px}</style></head><body><main>
+<h1>Elves, orcs, cats and lizards</h1>
+<p>The new adjustable person was learned from adult humans. Pointed ears, tusks, a heavy brow and a muzzle are not in it. This page asks how each people gets them. Nothing here is built yet.</p>
+<svg id="s" viewBox="0 0 300 220" role="img" aria-label="A head whose ears, brow and tusks change"></svg>
+<label>Ears <input id="e" type="range" min="0" max="100" value="70"></label><label>Brow <input id="b" type="range" min="0" max="100" value="20"></label><label>Tusks <input id="t" type="range" min="0" max="100" value="0"></label>
+<h2>Three ways</h2><div class="row">
+<div><h3>A. Pull the human</h3><p>Ears, brow, jaw and muzzle are all pulled out of the one human head. Any amount in between works, so half-elves are free. A long muzzle may stretch the skin's picture and the mouth's movements; this must be tried.</p></div>
+<div><h3>B. Pull, and add parts</h3><p>Elves and orcs are pulled from the human head, orc tusks are small teeth of their own. Cats and lizards get heads of their own on the same body. Those heads must come from somewhere, and need their own way to talk and blink.</p></div>
+<div><h3>C. A head for each people</h3><p>Every people has its own head. The most freedom for each, by far the most work, and the face sliders must be made again for each.</p></div></div>
+<div class="rec"><p><b>We recommend B</b>, with one cheap trial first: one muzzle pulled out of the human head. If it holds while the mouth moves, cats and lizards can go the way of A.</p></div>
+<h2>How others do it</h2><ul>
+<li>Skyrim's data gives each head part a model of its own and files of shapes for race and character creation: both ways together (<a href="https://raw.githubusercontent.com/TES5Edit/TES5Edit/dev-4.1.6/Core/wbDefinitionsTES5.pas">its data as the modders' tool reads it</a>).</li>
+<li>World of Warcraft switches parts of the model on and off, with groups for ears, tails, noses, horns and swapped heads (<a href="https://raw.githubusercontent.com/Kruithne/wow.export/main/src/js/3D/GeosetMapper.js">list in an export tool</a>).</li>
+<li>Morrowind has a separate head model for each head (<a href="https://raw.githubusercontent.com/OpenMW/openmw/master/apps/openmw/mwrender/npcanimation.cpp">OpenMW's code</a>).</li>
+<li>MakeHuman pulls pointed ears out of its human with a short list of moved points, free for any use (<a href="https://raw.githubusercontent.com/makehumancommunity/makehuman/master/makehuman/data/targets/ears/l-ear-shape-pointed.target">the file</a>). Its points are not ours, so it is a pattern to follow, not a file to load.</li></ul>
+<p>We found no maker who shows a human head pulled into a muzzle, and none who says why not.</p>
+<h2>Questions</h2><ol><li>A, B or C? (B if you say nothing)</li><li>How long are elf ears: short points close to the head, or long ones that stand off as in the picture? (Morrowind's length, measured on the old heads, if you say nothing)</li></ol>
+<script>const g=i=>+document.getElementById(i).value/100;function draw(){const e=g('e'),b=g('b'),t=g('t');const ear=k=>`<path d="M${150+k*52} 92 Q${150+k*(66+e*10)} ${84-e*8} ${150+k*(64+e*48)} ${76-e*46} Q${150+k*(76+e*8)} ${104-e*2} ${150+k*52} 126Z" fill="var(--skin)" stroke="var(--ink)"/>`;
+const tusk=k=>`<path d="M${150+k*15} 160 l${k*3} ${-t*26} l${k*6} ${t*26}Z" fill="#f3ead2" stroke="var(--ink)" opacity="${t>0?1:0}"/>`;
+s.innerHTML=ear(1)+ear(-1)+`<path d="M96 96 Q98 24 150 24 Q202 24 204 96 Q204 150 ${176+b*10} 184 Q150 ${204+b*4} ${124-b*10} 184 Q96 150 96 96Z" fill="var(--skin)" stroke="var(--ink)"/><path d="M112 ${88+b*6} Q130 ${78+b*10} 144 ${88+b*8} M156 ${88+b*8} Q170 ${78+b*10} 188 ${88+b*6}" fill="none" stroke="var(--ink)" stroke-width="${3+b*9}"/><circle cx="129" cy="104" r="5"/><circle cx="171" cy="104" r="5"/><path d="M150 108 L143 138 H156" fill="none" stroke="var(--ink)"/><path d="M130 160 Q150 168 170 160" fill="none" stroke="var(--ink)" stroke-width="3"/>`+tusk(1)+tusk(-1)}
+for(const i of ['e','b','t'])document.getElementById(i).oninput=draw;draw();</script></main></body></html>
