@@ -70,5 +70,10 @@ sends `BarkCue`s, chance from actor, record and tick, never a global die. Presen
    loads those has it, live reload included. `base/records/callouts.ron`: `Hurt` says `bark.hit` and `Finds` `bark.attack`, Morrowind's own voices. `Suspects`, `Loses`, `GivesUp` and `FriendDown` have
    none: two lines each in `base/dialogue/callouts.ron`, NPCs only, shown as subtitles. "Again after 8 s" holds per person; `barks.speaker_gap_s` (4) and `barks.concept_gap_s` (6) stay above it.
 
+## Open
+A cry at any blow (`Hurt` without `below`) silences the more urgent word for a bad wound, a friend's fall or a find for `barks.speaker_gap_s`: the queue's gap and a line being
+said do not look at the urgency (`BarkQueue::gates`, `sf_rpg/src/barks/mod.rs`). Seen in the sample on 2026-12-25, where "Ow!" left "That hurt badly!" out. Wanted: a more urgent cue cuts its own
+speaker's lesser line. It changes every bark of every game, so it needs its own slice and tests.
+
 ## Not in it
 Answers between fighters, calls that change what others do (a cry for help the AI hears), music.

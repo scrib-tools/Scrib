@@ -10,9 +10,10 @@ Row `call-outs` of `NEXT.md`, branch `claude/after-call-outs`, from `claude/afte
 
 **In Morrowind** (off): switch on `ai.callouts.enabled` (console, or "Shouts in fights and searches"), then hide from a guard you fight. A subtitle such as "Where did they go?"; found again, its own battle voice; struck, its own cry. When: `bevyrrowind/base/records/callouts.ron`; the words without a voice: `bevyrrowind/base/dialogue/callouts.ron`.
 
-**Next:** 1. Merge this branch into `claude/after`. 2. The owner's look at the sample's level `callouts`, then in Morrowind. 3. `barks.occluded_mul` is 1 in Morrowind until walls were heard; set it to the framework's 0.5 after that.
+**Next:** 0. The fault under "Known", first line. 1. Merge this branch into `claude/after`. 2. The owner's look at the sample's level `callouts`, then in Morrowind. 3. `barks.occluded_mul` is 1 in Morrowind until walls were heard; set it to the framework's 0.5 after that.
 
 **Known**
+- **"Ow!" can swallow "That hurt badly!"**, and any other word of the same person within 2 s (4 s in Morrowind): the queue's gap does not look at the urgency. Repair: spec, "Open". Until then `chance` of `sample/hit` turns the cries down.
 - The words show through walls: one who speaks near you behind a wall gives its place away.
 - `barks.tick_budget_ms` (0.2 ms of wall clock) puts a line off on a slow machine; after 1.5 s it is dropped.
 - The brutes hit each other when both strike at you; then "That hurt badly!" comes without a blow of yours.

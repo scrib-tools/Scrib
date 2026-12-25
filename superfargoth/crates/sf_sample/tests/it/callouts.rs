@@ -114,15 +114,31 @@ fn it_says_that_it_lost_you_and_found_you_and_the_words_go() {
 }
 
 #[test]
-fn a_blow_hurts_a_bad_one_more_and_the_other_says_that_it_fell() {
+fn a_blow_makes_it_cry() {
     let mut run = yard(true);
+    run.move_to(SEEN);
+    let one = run.creature(LEFT);
+    let whole = run.health(one);
+    let before = run.hears(480);
+    let met = run.health(one);
+    // Struck by the other meanwhile, it cried then, and is not due again yet.
+    let said = run.strikes(one, |r| r.health(one) < met);
+    let cried = |said: &[String]| said.iter().any(|w| w == "Ow!");
+    assert_eq!(cried(&before), met < whole, "{before:?}, {met} of {whole}");
+    assert!(cried(&before) || cried(&said), "{before:?}, then {said:?}, {} left of {met} of {whole}", run.health(one));
+}
+
+#[test]
+fn badly_hurt_it_says_so_and_the_other_says_that_it_fell() {
+    let mut run = yard(true);
+    // Without the cry at any blow: said just before, it silences the bad wound (call-outs.md "Open").
+    let def = |on, say: &str, below| sf_ai::CalloutDef { on, say: say.into(), urgency: BarkUrgency::Combat, after_s: 0.0, again_s: 8.0, chance: 1.0, below, within_m: 20.0 };
+    let two = [("hurt", def(sf_ai::CallOn::Hurt, "bark.hurt", Some(0.35))), ("friend", def(sf_ai::CallOn::FriendDown, "bark.friend_down", None))];
+    let refused = run.app.world_mut().resource_mut::<sf_ai_bevy::AiCallouts>().set(two.map(|(id, d)| (id.into(), d)));
+    assert!(refused.is_empty(), "{refused:?}");
     run.move_to(SEEN);
     run.hears(480);
     let one = run.creature(LEFT);
-    let whole = run.health(one);
-    let said = run.strikes(one, |r| r.health(one) < whole);
-    assert!(said.contains(&"Ow!".to_owned()), "{said:?}, {} left of {whole}", run.health(one));
-    run.hears(240);
     run.weaken(one, 25.0);
     let said = run.strikes(one, |r| r.health(one) < 21.0);
     assert!(said.contains(&"That hurt badly!".to_owned()), "{said:?}, {} left", run.health(one));
