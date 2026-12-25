@@ -7,6 +7,7 @@ a new game copies. ROADMAP: SAMPLE-1.
 `cargo run -p sf_sample` opens on the main menu, for `levels/start.ron`; `cargo run -p sf_sample <level>` plays `levels/<level>.ron` at once.
 `cargo run -p sf_sample -- --mod <folder> [level]` plays a folder of one's own over it: the [starter guide](../starter-guide.md) builds one, step by step.
 `cargo run -p sf_sample -- [--mod <folder>] <path>.ron` goes into a level's file, another game's too ("Another game's level").
+`cargo run -p sf_sample -- <world folder>` goes into a generated world ("A generated world").
 `cargo run --release -p sf_sample -- [--mod <folder>] --bench <name>` measures `benchmarks/<name>.ron` ("Benchmark").
 Both take `--set <name>=<value>` and `--tunables <file.toml>`. F3 shows the frame times, Ctrl+F3 the feature switches and what each costs, backquote or F1 the
 console (`ab <tunable> <A>,<B>` measures a live value); not while a benchmark runs (`src/dev.rs`).
@@ -30,12 +31,23 @@ level by `sf_level_bevy::points`; prompt: `sf_ui_screens`' HUD, styled by `sf_ui
 `CharacterRpg` (inventory; the hand is an equipment slot), `sf_world`'s `PlacementOverlay` (what was taken, what lies where),
 `sf_ui_screens`' `SheetScreen` for the list. Jobs: `sf_rpg`'s quests, `sf_ui_screens`' quest line. No new system.
 
+## A generated world
+
+- A level called by a word that is a folder with a `world.json` is that world, on the command line or as a benchmark's `level`; relative paths
+  start where a level file's do. `src/world.rs` makes the level that goes with it: empty, with the folder's name and the recipe's start, looking to the summit.
+- The engine opens it (`sf_world_host_bevy`): the ground streams in cells, drawn and solid; the origin floats with the camera; `worldgen.filter`,
+  `.octaves` and `.sharp` change it while it runs.
+- What the sample puts into the world stands free, its place counted from zero. In a world `adopt` puts the player, the camera and the items
+  under the root, also those that come later (a load, a death, an item put down). The player waits for ground below the feet.
+- **Not there yet:** rocks, plants, water, roads, people, creatures and chests (a world folder names none, and `adopt` does not know them). The
+  ground needs Bevy's render plugins, so a test runs it without a graphics card, not without them.
+
 ## Where it lives (decided by the agents, owner to confirm)
 
 - `superfargoth/crates/sf_sample`: a library and a thin `main`, so that tests build the same app.
 - Its content is `base/` in the crate (`base/sample` beside a shipped exe).
 - The character is a grey capsule with a box for a face: the repo has no licensed humanoid.
-- No streaming: one small level at the origin. The level stands under a worldspace's root (`sf_world_bevy::WorldspacePlugin`), built by the engine's
+- A level does not stream: it is small and stands at the origin (a generated world does, "A generated world"). The level stands under a worldspace's root (`sf_world_bevy::WorldspacePlugin`), built by the engine's
   level host; its floating origin stays at the root's middle, so all places are plain world metres. The characters, the items and the camera are outside
   the root, on the shared render layer; the camera, the sun and a lit lamp have both layers. `big_space` does the transforms, not Bevy's `TransformPlugin`.
 - A `dynamic` box of a level is a prop: the character pushes it by walking into it, and one with `interact` is used where it is now. Where a prop

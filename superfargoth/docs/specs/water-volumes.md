@@ -3,7 +3,11 @@
 Design 2026-12-19 (owner: swim "in an altitude body of water", breathe "in a pipe/ship underwater", reference
 [MWSE Water Volumes](https://github.com/StormAtronach/MWSE-water-volumes), MIT, clone `D:/Gamedev/MWSE-water-volumes`).
 Part of the one-water design (`water-seams.md`): volumes are inputs of the water level map and shapes of the CPU query.
-Nothing built. Builder: DeepSeek; `engineer` for V2-V3.
+Built 2026-12-25: V1, V4 but its `carry`, V5 as a level of its own; V2's own mesh for every volume. Not built: V2's raster, V3. As
+built (decided by the agents, owner to confirm): `sf_water/src/volume.rs` is our own maths, no port. There is no `WaterShape::Volume`:
+`WorldspaceWater::add_volume(body, volume, current)` stands beside `add_network`, dry rooms are `DryVolumes` behind `DrySpaces`. The
+order: dry, then the highest volume over or round the point against whatever the map's waters answer; the higher surface wins, or
+the higher priority. The switch is `water.volume.enabled`; the map and foam (`cover`) leave volumes out.
 
 ## What the reference does *[read]*
 

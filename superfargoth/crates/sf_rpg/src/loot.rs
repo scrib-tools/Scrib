@@ -381,7 +381,7 @@ fn mix(mut z: u64) -> u64 {
 }
 
 /// A splitmix64 stream.
-struct Stream(u64);
+pub(crate) struct Stream(pub(crate) u64);
 
 impl Stream {
     fn next(&mut self) -> u64 {
@@ -401,7 +401,7 @@ impl Stream {
     }
 
     /// 0 to under 100.
-    fn percent(&mut self) -> f32 {
+    pub(crate) fn percent(&mut self) -> f32 {
         // tunables: const (maths: thousandths of a percent, exact in an f32)
         let steps = u32::try_from(self.below(100_000)).unwrap_or_default();
         #[expect(clippy::cast_precision_loss, reason = "below 2^24")]

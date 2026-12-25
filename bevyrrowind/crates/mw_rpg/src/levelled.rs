@@ -20,7 +20,7 @@
 //!   named, like a plain entry), the restocking refill itself (only the first fill).
 
 use sf_records::{RecordDb, RecordId};
-use tes3::esp::{LeveledItem, LeveledItemFlags};
+use tes3::esp::{LeveledCreature, LeveledCreatureFlags, LeveledItem, LeveledItemFlags};
 
 use crate::persuasion::splitmix64;
 
@@ -61,15 +61,32 @@ impl LevelledRoll {
 /// The item a roll of `LEVI` `list` gives at `player_level` (nested lists resolved), or `None`
 /// (chance none, no eligible entry, or not a list's id: then the id itself).
 pub fn levelled_item(db: &RecordDb, list: &RecordId, player_level: u16, roll: &mut LevelledRoll) -> Option<RecordId> {
+    levelled(list, player_level, roll, |id| {
+        let list = db.get::<LeveledItem>(id)?;
+        Some((list.chance_none, list.leveled_item_flags.contains(LeveledItemFlags::CALCULATE_FROM_ALL_LEVELS), list.items.as_slice()))
+    })
+}
+
+/// [`levelled_item`] for a list of creatures (`LEVC`), by the same rule (`getLevelledItem` serves both).
+pub fn levelled_creature(db: &RecordDb, list: &RecordId, player_level: u16, roll: &mut LevelledRoll) -> Option<RecordId> {
+    levelled(list, player_level, roll, |id| {
+        let list = db.get::<LeveledCreature>(id)?;
+        Some((list.chance_none, list.leveled_creature_flags.contains(LeveledCreatureFlags::CALCULATE_FROM_ALL_LEVELS), list.creatures.as_slice()))
+    })
+}
+
+/// A list: its chance of nothing, whether every level up to the player's counts, its entries with their levels.
+type Entries<'a> = (u8, bool, &'a [(String, u16)]);
+
+fn levelled<'a>(list: &RecordId, player_level: u16, roll: &mut LevelledRoll, entries: impl Fn(&RecordId) -> Option<Entries<'a>>) -> Option<RecordId> {
     let mut id = list.clone();
     for _ in 0..MAX_DEPTH {
-        let Some(list) = db.get::<LeveledItem>(&id) else { return Some(id) };
-        if roll.roll0to99() < list.chance_none {
+        let Some((chance_none, all, items)) = entries(&id) else { return Some(id) };
+        if roll.roll0to99() < chance_none {
             return None;
         }
-        let eligible = || list.items.iter().filter(|(_, level)| *level <= player_level);
+        let eligible = || items.iter().filter(|(_, level)| *level <= player_level);
         let highest = eligible().map(|(_, level)| *level).max()?;
-        let all = list.leveled_item_flags.contains(LeveledItemFlags::CALCULATE_FROM_ALL_LEVELS);
         let candidates: Vec<&str> = eligible().filter(|(_, level)| all || *level == highest).map(|(item, _)| item.as_str()).collect();
         id = RecordId::new(candidates[roll.dice(candidates.len())]);
     }
