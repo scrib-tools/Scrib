@@ -92,6 +92,8 @@ use sf_character_bevy::CharacterBody;
 use sf_controller_bevy::{Dormant, Held};
 use sf_interaction_bevy::HeldProp;
 use sf_controller_bevy::Mover;
+use sf_controller::balance::Footing;
+use sf_physics_bevy::stumble::{Footings, LostBalance, Shove, Stumbling};
 use sf_physics_bevy::{BodyProxies, ImpactOnCharacter, Ragdoll, RagdollFailed, RagdollGotUp, RagdollMode, RagdollSource, RagdollStats, clip_root_body};
 use sf_ragdoll::{RAGDOLL_COOK, RagdollDef, RagdollPolicy};
 use sf_records::RecordDb;
@@ -417,7 +419,7 @@ pub type TakeRagdoll = dyn Fn(&PhysicsTakeover, &mut Commands) -> bool + Send + 
 /// pushing its own takeover; a powered-ragdoll knockdown is never asked: its ragdoll takes the impact itself).
 /// One impact per character per frame, except on a held body: there every impact (one per contact start on its body
 /// proxies, character-shapes.md S3) is a further push, with the struck proxy's joint.
-#[allow(clippy::needless_pass_by_value, clippy::type_complexity)]
+#[allow(clippy::needless_pass_by_value, clippy::type_complexity, clippy::too_many_arguments)]
 pub(crate) fn knockdown(
     mut impacts: MessageReader<ImpactOnCharacter>,
     characters: Query<(&CharacterBody, Has<Mover>, Has<Held>, Has<KnockedDown>, Option<&BodyProxies>, Has<ActionBody>)>,
@@ -425,10 +427,18 @@ pub(crate) fn knockdown(
     pos_of: WorldPosOf,
     source: Res<RagdollSource>,
     takeover: Option<Res<RagdollTakeover>>,
+    (footings, feet, mut shoves, mut lost): (Footings, Query<(&Mover, Option<&Stumbling>)>, Option<ResMut<Messages<Shove>>>, Option<MessageReader<LostBalance>>),
     mut commands: Commands,
 ) {
     let mut seen = Vec::new();
-    for hit in impacts.read() {
+    // Who ran out of steps goes down as from a blow, whatever the push was.
+    let fallen: Vec<ImpactOnCharacter> = lost.iter_mut().flat_map(|l| l.read().copied().collect::<Vec<_>>()).filter_map(|l| {
+        let (mover, _) = feet.get(l.entity).ok()?;
+        let point = mover.loco.position.offset(Vec3::Y * (0.7 * mover.params.height)); // tunables: const (the chest)
+        Some(ImpactOnCharacter { entity: l.entity, by: None, impulse: l.push.length().max(KNOCKDOWN_IMPULSE), point, direction: l.push.normalize_or_zero(), shape: None })
+    }).collect();
+    let falls = fallen.len();
+    for (i, hit) in fallen.iter().chain(impacts.read()).enumerate() {
         if hit.impulse < HIT_REACT_IMPULSE || seen.contains(&hit.entity) {
             continue;
         }
@@ -436,7 +446,15 @@ pub(crate) fn knockdown(
         if knocked {
             continue;
         }
+        // A push the body can take: its feet answer (stumble.md), the trunk only gives way.
+        let push = hit.direction * hit.impulse;
+        let footing = (i >= falls && mover && !held).then(|| feet.get(hit.entity).ok().and_then(|(m, now)| footings.ask(m, now, push))).flatten();
+        let caught = footing.is_some_and(|f| f != Footing::Falls);
+        if caught && let Some(shoves) = shoves.as_deref_mut() {
+            shoves.write(Shove { entity: hit.entity, push });
+        }
         if !action
+            && !caught
             && let Some(take) = takeover.as_deref()
         {
             let impulse = hit.direction * hit.impulse;
@@ -455,7 +473,7 @@ pub(crate) fn knockdown(
         }
         let Ok((mut animator, local, global)) = bodies.get_mut(body.body) else { continue };
         seen.push(hit.entity);
-        if hit.impulse < KNOCKDOWN_IMPULSE || action {
+        if hit.impulse < KNOCKDOWN_IMPULSE || action || caught {
             // Into the model frame: the body's world rotation and scale.
             let Some(origin) = pos_of.get(body.body) else { continue };
             let (scale, rotation, _) = global.to_scale_rotation_translation();
