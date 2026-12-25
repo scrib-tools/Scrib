@@ -40,8 +40,10 @@ No test swims in the sample's sea.
 **To try it:** `cargo run -p sf_sample -- bevyrrowind/base/levels/beach-lab.ron`; in the game `level-beach-lab`, `level-coast-lab`, `level-swash-lab`: nothing should differ.
 1. Does the surf run up the sample's beach near (-12, 46), by the pier? 2. Is the game's coast lab as before, where the river meets the square?
 
-**Tests (Linux):** `sf_shore_host_bevy` 5, `sf_water_host_bevy` 5, `sf_sample` `it` 139, `mw_exterior_bevy` `level::` 268: none fails. Censuses, tunables catalog and wiki refs clean. Clippy and `cargo hakari`: running
-when this was written. Not run: `cargo deny`, the ignored tests, a window: no test covers the sample's drawn shore, only that `shore` is no longer left out.
+**Tests (Linux):** `sf_shore_host_bevy` 5, `sf_water_host_bevy` 5, `sf_sample` `it` 139, `mw_exterior_bevy` `level::` 268: none fails. Censuses, tunables catalog and wiki refs clean. Clippy (these four) and `cargo hakari` clean.
+The sample's window ran `beach-lab` for four minutes on a software renderer: the solver started, no shader error, no crash; nobody judged the picture. Not run: `cargo deny`, the ignored tests, the game itself.
+**Merging:** clean with `origin/main` 238dcb31e. With `origin/claude/ui` the same 11 files as above. With `origin/claude/after-hosts` 11: `level.rs`, `loading_screen.rs`, `pause_menu.rs` (`mw_exterior_bevy`),
+`bench.rs`, `items.rs`, `lib.rs`, `menu.rs`, `view.rs`, `tests/it/main.rs` (`sf_sample`), `sf_ui/src/registry.rs`, `tools/tunables-baseline.json`.
 
 ## Next
 5. `weather`, the same way.
