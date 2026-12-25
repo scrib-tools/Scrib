@@ -1069,6 +1069,24 @@ pub fn fragment_tails(
 #[derive(Component, Clone, Copy, Debug)]
 pub struct ReaderTail;
 
+/// Keeps the tails unseen (`PostUpdate`). Whatever writes [`TextColor`]s in that schedule goes before it.
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ReaderTailSystems;
+
+type InkedTail = (With<ReaderTail>, Changed<TextColor>);
+
+/// Run condition of [`hide_tails`]: an open book at rest starts nothing.
+pub(crate) fn tails_inked(tails: Query<(), InkedTail>) -> bool {
+    !tails.is_empty()
+}
+
+/// A theme's sheet gives its colour to every span of a page, the unseen ones too: they lose it again.
+pub(crate) fn hide_tails(mut tails: Query<&mut TextColor, InkedTail>) {
+    for mut color in &mut tails {
+        color.set_if_neq(TextColor(Color::NONE));
+    }
+}
+
 /// Spawns `paragraph` as one `Text` with a `TextSpan` per run and an
 /// `InlineImage` per inline image, styled exactly as the measurer lays it
 /// out, then `tail` the same way but transparent ([`ReaderTail`]). Returns

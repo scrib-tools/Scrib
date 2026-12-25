@@ -179,7 +179,7 @@ pub(super) fn spawn(commands: &mut Commands, screen: Entity, layout: JournalLayo
 
     let row = |gap| Node { flex_wrap: FlexWrap::Wrap, flex_shrink: 0.0, column_gap: Val::Px(gap), ..Node::default() };
     let filters = commands.spawn((part("sf-journal-filters"), row(4.0), ChildOf(index))).id();
-    spawn_filters(commands, filters, labels, colors);
+    let filter_buttons = spawn_filters(commands, filters, labels, colors);
     let letters_box = commands.spawn((part("sf-journal-letters"), Node { display: Display::None, ..row(2.0) }, ChildOf(index))).id();
     let list = commands
         .spawn((
@@ -219,6 +219,7 @@ pub(super) fn spawn(commands: &mut Commands, screen: Entity, layout: JournalLayo
         prev,
         next,
         filters,
+        filter_buttons,
         letters: KeyedChildren::new(letters_box),
         letters_box,
         rows: KeyedChildren::new(list),

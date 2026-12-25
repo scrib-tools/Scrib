@@ -117,7 +117,7 @@ pub use profile::{
 };
 pub use reader::{
     FragmentCtx, ReaderAction, ReaderBody, ReaderButton, ReaderEvent, ReaderFragment, ReaderLabels,
-    ReaderLayout, ReaderState, ReaderTail, RichReader, UiPart, WHEEL_LINE, fragment_tails,
+    ReaderLayout, ReaderState, ReaderTail, ReaderTailSystems, RichReader, UiPart, WHEEL_LINE, fragment_tails,
     spawn_page, spawn_paragraph,
 };
 pub use router::{
@@ -409,6 +409,7 @@ impl Plugin for UiTextPlugin {
             .add_message::<UiActionEvent>()
             .add_message::<bevy_input::mouse::MouseWheel>()
             .add_observer(reader::on_reader_button)
+            .add_systems(PostUpdate, reader::hide_tails.run_if(reader::tails_inked).in_set(ReaderTailSystems))
             .add_observer(notify::on_message_box_button)
             .configure_sets(
                 Update,
