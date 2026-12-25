@@ -13,7 +13,7 @@ use mw_script::functions::Function;
 use mw_script::interp::{CrimeFn, Host, Interpreter, Locals, MessageArg};
 use mw_script::{
     AskCall,
-    AiCall, Env, FunctionTable, MemberLookup, MoveCall, PlaceRead, Parsed, SourceKind, StatCall, WorldRead, parse_and_resolve,
+    AiCall, Env, FunctionTable, MemberLookup, MoveCall, PlaceCall, PlaceRead, Parsed, SourceKind, StatCall, WorldRead, parse_and_resolve,
 };
 use mw_ui::message::MessageArg as UiArg;
 use sf_records::RecordId;
@@ -392,6 +392,11 @@ impl Host for RunHost<'_> {
 
     fn move_object(&mut self, target: &AstTarget, call: MoveCall) -> Option<()> {
         self.run.move_object(&api::target(target), call)
+    }
+
+    fn place(&mut self, target: &AstTarget, to: PlaceCall) -> Option<()> {
+        self.run.place(&api::target(target), to);
+        Some(())
     }
 
     fn placed(&mut self, target: &AstTarget, read: PlaceRead, axis: Axis) -> Option<f64> {
