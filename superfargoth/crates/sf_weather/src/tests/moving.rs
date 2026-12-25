@@ -438,11 +438,13 @@ fn climates_are_drawn_as_letters() {
         corner: (-150.0, -100.0),
         legend: letters.into_iter().map(|(l, c)| (l, id(c).as_str().to_owned())).collect(),
         squares: rows.map(str::to_owned).to_vec(),
+        border_m: 40.0,
         relief: None,
     };
     let r = drawn([('w', "west"), ('e', "east")], ["wwe", " w"]).raster(&b).unwrap();
     assert_eq!((r.squares(), r.bounds().0), ((3, 2), DVec2::new(-150.0, -100.0)));
     assert_eq!((r.climate(0, 0), r.climate(2, 0)), (b.climate(&id("west")), b.climate(&id("east"))));
+    assert_eq!((r.site_at(DVec2::new(21.0, -50.0)).len(), r.site_at(DVec2::new(35.0, -50.0)).len()), (1, 2), "one climate goes over into the next in the drawing's own band");
     assert!(r.is_land(DVec2::new(0.0, 50.0)) && !r.is_land(DVec2::new(-100.0, 50.0)) && !r.is_land(DVec2::new(100.0, 50.0)));
     assert!(drawn([('w', "west"), ('e', "east")], ["wx", "w"]).raster(&b).is_err_and(|e| e.contains("'x'")), "a letter nobody explains");
     assert!(drawn([('w', "west"), ('e', "nowhere")], ["w", "w"]).raster(&b).is_err_and(|e| e.contains("nowhere")), "a climate nobody has");

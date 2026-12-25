@@ -1,5 +1,5 @@
 // A whole quest in one file: Finn's sister is locked in a yard, and the thief behind it has the key. Two people, a foe, a key, a
-// door, the steps and every line. Its words are in l10n/en/sample.ftl ("The yard"), its places in levels/start.ron (`yard-`).
+// door, the steps, a choice at the end that both people remember, and every line. Its words are in l10n/en/sample.ftl ("The yard"), its places in levels/start.ron (`yard-`).
 // One more like it is a file like this one. The kinds of record: people.ron, creatures.ron, loot.ron, items.ron, objects.ron, jobs.ron.
 [
   // Who is in it.
@@ -48,11 +48,12 @@
     verb: "unlock", def: Some("sample/yard_door"), adds: { "yard_unlocked": UntilRemoved },
   )),
 
-  // The steps, and what moves the quest on by itself. The key put down again is to be fetched again.
+  // The steps, and what moves the quest on by itself. It ends at 40 (Finn has the truth) or at 50 (the lie, paid by Gwen). The key put down again is to be fetched again.
   define(kind: "sf.quest.steps", id: "yard", value: (steps: [
     (from: 10, text: "job-yard-key"),
     (from: 20, text: "job-yard-door"),
     (from: 30, text: "job-yard-tell"),
+    (from: 35, text: "job-yard-gwen"),
   ])),
   define(kind: "sf.dialogue.rule", id: "yard/has-key", value: (
     concept: Named("quest.next"), criteria: ["quest.yard.stage = 10", "player.item.sample/yard_key >= 1"],
@@ -71,7 +72,8 @@
     effects: [Stage(quest: "yard", stage: 30)],
   )),
 
-  // Finn asks each time until one says yes. Who has freed her already is paid at once.
+  // Finn asks each time until one says yes. Who has freed her already can answer at once: with the truth, which he pays, or with
+  // the lie Gwen asks for, which she pays.
   define(kind: "sf.dialogue.rule", id: "yard/ask", value: (
     concept: Greeting, criteria: ["speaker.id is sample/finn", "quest.yard.stage = 0"],
     line: Some((topic: "greeting", response: "finn-ask")), options: Some("yard"),
@@ -84,8 +86,12 @@
     concept: Named("option.yard"), priority: 2, criteria: ["memory.world.gwen_free = 1"],
     line: Some((topic: "greeting", response: "finn-free")), then: Some((concept: "yard/pay", who: Speaker)),
   )),
+  define(kind: "sf.dialogue.rule", id: "yard/lie", value: (
+    concept: Named("option.yard"), priority: 1, criteria: ["memory.world.gwen_free = 1"],
+    line: Some((topic: "greeting", response: "finn-lie")), then: Some((concept: "yard/lied", who: Speaker)),
+  )),
   define(kind: "sf.dialogue.rule", id: "yard/no", value: (
-    concept: Named("option.yard"), priority: 1, criteria: ["quest.yard.stage = 0"],
+    concept: Named("option.yard"), criteria: ["quest.yard.stage = 0"],
     line: Some((topic: "greeting", response: "finn-no")), then: Some((concept: "yard/declined", who: Speaker)),
   )),
   define(kind: "sf.dialogue.rule", id: "yard/begin", value: (
@@ -111,12 +117,20 @@
     concept: Named("yard/pay"), line: Some((topic: "greeting", response: "finn-pay")),
     effects: [Item(item: "sample/pearl", count: 5), Stage(quest: "yard", stage: 40, finish: true)],
   )),
+  define(kind: "sf.dialogue.rule", id: "yard/lied", value: (
+    concept: Named("yard/lied"), line: Some((topic: "greeting", response: "finn-lied")),
+    effects: [Stage(quest: "yard", stage: 35)],
+  )),
   define(kind: "sf.dialogue.rule", id: "yard/after", value: (
     concept: Greeting, criteria: ["speaker.id is sample/finn", "quest.yard.stage = 40"],
     line: Some((topic: "greeting", response: "finn-after")),
   )),
+  define(kind: "sf.dialogue.rule", id: "yard/after-lie", value: (
+    concept: Greeting, criteria: ["speaker.id is sample/finn", "quest.yard.stage >= 35", "quest.yard.stage != 40"],
+    line: Some((topic: "greeting", response: "finn-after-lie")),
+  )),
 
-  // Gwen can be reached only through the door: a wall is between, else.
+  // Gwen can be reached only through the door: a wall is between, else. She asks for the lie, pays for it once, and remembers.
   define(kind: "sf.dialogue.rule", id: "gwen/free", value: (
     concept: Greeting, criteria: ["speaker.id is sample/gwen"], priority: 1, once: Some(World),
     line: Some((topic: "greeting", response: "gwen-free")),
@@ -124,5 +138,18 @@
   )),
   define(kind: "sf.dialogue.rule", id: "gwen/again", value: (
     concept: Greeting, criteria: ["speaker.id is sample/gwen"], line: Some((topic: "greeting", response: "gwen-again")),
+  )),
+  define(kind: "sf.dialogue.rule", id: "gwen/pay", value: (
+    concept: Greeting, criteria: ["speaker.id is sample/gwen", "quest.yard.stage = 35"], priority: 1,
+    line: Some((topic: "greeting", response: "gwen-pay")),
+    effects: [Item(item: "sample/blade", count: 1), Stage(quest: "yard", stage: 50, finish: true)],
+  )),
+  define(kind: "sf.dialogue.rule", id: "gwen/after-truth", value: (
+    concept: Greeting, criteria: ["speaker.id is sample/gwen", "quest.yard.stage = 40"], priority: 1,
+    line: Some((topic: "greeting", response: "gwen-after-truth")),
+  )),
+  define(kind: "sf.dialogue.rule", id: "gwen/after-lie", value: (
+    concept: Greeting, criteria: ["speaker.id is sample/gwen", "quest.yard.stage = 50"], priority: 1,
+    line: Some((topic: "greeting", response: "gwen-after-lie")),
   )),
 ]

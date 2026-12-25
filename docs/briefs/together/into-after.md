@@ -1,26 +1,29 @@
-# `claude/together` against `claude/after` (lane together, 25 December, 09:15 UTC)
+# `claude/together` against `claude/after` (lane together, 25 December, 11:50 UTC)
 
-**Nothing in it is needed urgently.** The repairs this branch held (weather shader, water volumes, lints of the generated world's start) came into
-`claude/after` by other hands; its forms are kept here. f3576d1b1 is `claude/after` of about 09:04 UTC plus three stricter tests (ground cover settings,
-the sample's story as a save holds it, creation windows at rest) and this lane's ledger lines. To take them: `git merge --no-ff origin/claude/together`.
+**Everything of this branch is in `claude/after`** (af3672bf7, pushed 11:45 UTC). Nothing is left to take.
 
-## Red on `claude/after`, open
-**`mw_boot_bevy` `ui_theme::sizes_tests::golden_windows_on_the_smallest`**: fails every time (two runs of two, on Linux), 12 faults, all in the crafting
-window at 1280x720, text 150 %, interface 150 %, long words. `docs/briefs/after/ui-words.md` named it for lane `climb`; nobody has repaired it.
-- Likely cause, read from the code and not proven: two lanes together. The amount, Make and its note stand under the list and never shrink
-  (`craft_screen.rs`, `column_with_end` and `make_line`); the golden look gives every framed part more padding (`themes/golden/theme.css`). At this size
-  the end takes the whole column: the list above is squeezed until it cuts its lines, and the note still runs 24 px out of the column.
-- To decide: what gives way. For example the note moves into the list that scrolls, so that only the amount and Make stay in sight.
+## Repaired, for tonight's cut
+Red in `ci/after15` and `ci/b20c`:
+- `sf_sample` `dev::the_list_has_every_tunable_of_a_run`: the sample's list lacked the knockdown, the shape memory and, new since those runs, typing with a pad.
+  983c97b14 (another lane, the same minutes) named the first two, but with it **the sample no longer compiled when built alone** (`cargo run -p sf_sample`): the knockdown's module
+  needs the feature `ragdoll`, which only a build together with the game switches on. Now `sf_physics_bevy::KNOCKDOWN_TUNABLES` is always there, empty without ragdolls.
+- `mw_boot_bevy` `a_frame_set_may_draw_the_strip`: Windows' path separators. The other lane's repair is kept. Only a Windows run proves it.
 
-## Checked on Linux, 0 failed but the one above
-- Clippy of the whole workspace, warnings as errors, on f3576d1b1. The tunables, catalog, camera, content and wiki checks are ok.
-- By name, on the merge before it: `mw_boot_bevy` first start, setup, screens, themes (70, 1 failed); `mw_rpg_bevy` options and menus (37); `sf_sample` menu, levels, gossip (23).
-- One merge earlier: the game program (53), the made-up village baked and played (1), `mw_mods` (32). So the unknown record kind `sf.human.face_fit`, which turned
-  tests (1) and (2) of `ci/after12` red, is cured.
-- **Not run:** Windows, the rest of the workspace's tests, `deny`, `hakari`, a window.
+A cut from before af3672bf7 lacks this.
 
-## Still open on f3576d1b1
-`design-census`: `level knockdown-lab` and `body.down.enabled` name no spec (lane bodies).
+## Checked on Linux
+- On af3672bf7: clippy of the workspace, all targets, warnings as errors; `sf_sample` `dev::` and `menu::` (19); design, catalog, tunables, content and wiki checks. 0 failed.
+- On f4319eb7b (10:31 UTC): all of `mw_boot_bevy` (97), `mw_rpg_bevy` (844), `sf_ui_screens` (485). `golden_windows_on_the_smallest` is green there: repaired by 2cda3d6b6.
+- **Not run:** Windows, the other crates' tests, the `dev` clippy, `deny`, `hakari`, the game.
 
-## Between branches that were not in yet at 08:05 UTC
-Small, keep both sides: `after-hands` with `after-world-reacts` (`sf_reactions_bevy/src/lib.rs`, the condition that wakes the reactions: it needs both `told_one` and `bathed`).
+## Not in `claude/after` at 11:49 UTC
+Conflicts, for their lanes:
+- `after-call-outs` with gossip aloud (`after-minds`): in `mw_rpg_bevy` `dialogue/exchanges.rs`, `sf_sample` `save.rs` and `talk.rs`, `sf_ui_screens` `talk_host.rs`. Both sides stay: `BarkSettings` beside
+  `ExchangeSettings`; loading a save calls `chat::hush` and `shouts::reset`. To decide: `exchanges.rs` has two ways to say who hears.
+- `after-bodies-crowd`: the same list repair a third time. Take `claude/after`'s.
+- `after-moss`: not looked at.
+
+No conflict, work still outside: `broken-files`, `hands`, `human-dress`, `magic-words`, `net-spike`, `night-camp`, `pad-all`, `quest-commands`, `ranged-cover`, `ride-seat`, `step-sounds`, `weather`, `world-reacts`.
+Their last commits call `quest-commands`, `ranged-cover` and `step-sounds` not compiled yet, `hands` still testing.
+
+At 11:07 UTC every branch then open except `call-outs` and `human-looks` compiled together in one tree, all gates green, on the build machine only.
