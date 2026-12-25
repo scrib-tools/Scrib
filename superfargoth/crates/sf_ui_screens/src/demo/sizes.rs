@@ -55,6 +55,8 @@ const MORE_SCREENS: &str = r#"[
   define(kind: "ui.screen", id: "kit", value: (layer: Menu, pause: WhileOpen, implementation: Template("kit"))),
   define(kind: "ui.screen", id: "setup", value: (layer: Menu, pause: WhileOpen, implementation: Template("setup"))),
   define(kind: "ui.screen", id: "reading", value: (layer: Menu, pause: WhileOpen, implementation: Template("reading"))),
+  // content: code (the engine's own message box, which each game's records place: the demo is a game of its own)
+  define(kind: "ui.screen", id: "sf.message_box", value: (layer: Modal, input: "modal", implementation: Template("message_box"))),
   define(kind: "ui.setting", id: "ui.size.text", value: (label: "Text size", page: "interface", kind: Float(default: 100, min: 75, max: 150, step: 25))),
 ]"#;
 
@@ -1209,7 +1211,8 @@ fn loading(w: &mut World, long: bool) -> Entity {
 
 fn message_box(w: &mut World, long: bool) -> Entity {
     let config = w.get_resource::<MessageBoxConfig>().cloned().unwrap_or_default();
-    let buttons = (0..4).map(|i| if long && i == 2 { LONG_WORD.into() } else { pick(long, "Yes", LONG_BUTTON) }).collect();
+    let plain = ["Leave it", "Take it along", "Break it", "Look again"];
+    let buttons = plain.iter().enumerate().map(|(i, word)| if long && i == 2 { LONG_WORD.into() } else { pick(long, word, LONG_BUTTON) }).collect();
     w.resource_mut::<MessageBoxes>().show(pick(long, "Leave it here?", &description()), buttons, &config);
     w.spawn_empty().id()
 }
