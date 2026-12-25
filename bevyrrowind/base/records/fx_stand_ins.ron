@@ -28,13 +28,19 @@
   )),
   // Fire pits, braziers and hearths.
   define(kind: "sf.fx.stand_in", id: "fires", value: (
-    pictures: ["textures/tx_firealpha10.*", "textures/tx_firealpha00a.*"],
+    pictures: ["textures/tx_firealpha10.*", "textures/tx_firealpha00a.*", "textures/tx_firealpha00.*"],
     play: [
       (effect: "torch_flame", height_m: 0.55),
       (from_m: 0.8, effect: "campfire", height_m: 0.9),
     ],
   )),
-  // Chimneys. The other smoke, `tx_smokealpha00`, is in too many kinds of model (spells, creatures) and keeps its own.
+  // The sparks and the smoke that stand beside a flame in the same model (test `every_fire_and_smoke_by_model`): the new flames bring
+  // their own. The steam of creatures has the same picture but moves with their bones, and those always keep theirs.
+  define(kind: "sf.fx.stand_in", id: "fire_company", value: (
+    pictures: ["textures/tx_firespark00.*", "textures/tx_fireash00.*", "textures/tx_smokealpha00.*"],
+    play: [(effect: "none", height_m: 1.0)],
+  )),
+  // Chimneys.
   define(kind: "sf.fx.stand_in", id: "chimneys", value: (
     pictures: ["textures/tx_smokealpha00a.*"],
     play: [(from_m: 2.0, effect: "smoke_column", height_m: 5.0)],
