@@ -109,6 +109,7 @@ pub struct Content {
     /// that ends in `/` is a folder: every record file below it, by path; files of other types in it
     /// are ignored. A file an earlier entry already named is not applied again, so
     /// `["records/first.ron", "records/"]` puts one file before the rest.
+    /// A mod's `tunables/*.toml` files need no entry; they apply after these.
     #[serde(default)]
     pub records: Vec<String>,
     /// Script entry points, run in order at context start. Must live under

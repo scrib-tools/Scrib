@@ -149,3 +149,19 @@ fn every_kf_imports() {
     assert!(failures.is_empty(), "{failures:?}");
     assert!(empty.len() * 20 < kfs.len(), "most KFs have groups: {empty:?}");
 }
+
+/// The sounds of the clips that shoot, and how far each is from the cut between the draw and the loose (`Max Attack`): one
+/// right on it would be in both parts (`mw_graphs::attack_part`) and be heard twice.
+#[test]
+#[ignore = "measurement: the sound keys of the shooting clips, needs an install"]
+fn sounds_of_the_shooting_clips() {
+    let Some(vfs) = vfs() else { return };
+    let animation = Animation::from_kf(&read(&vfs, "meshes/xbase_anim.kf")).unwrap();
+    for g in animation.groups().iter().filter(|g| ["BowAndArrow", "Crossbow", "ThrowWeapon"].contains(&g.name.as_str())) {
+        let cut = g.events.iter().find(|e| e.name == events::ATTACK_CHARGE && e.payload == "shoot").and_then(|e| e.end);
+        println!("{}: draw and loose part at {cut:?} s", g.name);
+        for e in g.events.iter().filter(|e| e.name == events::SOUND) {
+            println!("  {:.3} s {}, {:.3} s after the cut", e.time, e.payload, cut.map_or(f32::NAN, |c| e.time - c));
+        }
+    }
+}

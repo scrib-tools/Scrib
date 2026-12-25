@@ -183,3 +183,27 @@ fn a_disk_fault_is_not_the_answer_for_good() {
     std::fs::write(&file, bytes).unwrap();
     assert!(live.tile(&key(0)).unwrap().built);
 }
+
+/// A file of the live store that is cut, garbled or gone costs one build, now or at a later run.
+#[test]
+fn a_broken_file_of_a_kept_tile_is_made_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let products = bake(&dir, &[0.0], std::iter::empty());
+    let first = builder(&dir, &products).tile(&key(0)).unwrap();
+    let hex = first.digest.hex();
+    let file = dir.path().join("live/objects").join(&hex[..2]).join(&hex[2..]);
+    let whole = std::fs::read(&file).unwrap();
+    // Still readable, other bytes: a stored-raw object with one of them turned.
+    let mut turned = vec![0];
+    turned.extend_from_slice(&first.bytes);
+    *turned.last_mut().unwrap() ^= 1;
+    for (what, bytes) in [("cut", &whole[..whole.len() / 2]), ("empty", &[][..]), ("other bytes", &turned)] {
+        std::fs::write(&file, bytes).unwrap();
+        let live = builder(&dir, &products);
+        for built in [true, false] {
+            let tile = live.tile(&key(0)).unwrap();
+            assert_eq!((tile.built, tile.digest, &tile.bytes), (built, first.digest, &first.bytes), "{what}");
+        }
+        assert!(!builder(&dir, &products).tile(&key(0)).unwrap().built, "{what}: whole for the next run");
+    }
+}

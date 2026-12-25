@@ -207,7 +207,7 @@ fn shipped_rock_regimes_cover_the_class_table_with_built_classes() {
 /// every context its units list, weighted by its count x the region's geology unit share; the file stays valid.
 #[test]
 fn learned_rock_models_become_entries_weighted_by_unit_share() {
-    use sf_worldgen::scatter_species::{RockContext, RockEntry};
+    use sf_worldgen::scatter_species::{EntryPlace, RockContext, RockEntry};
     let m = mosaic();
     let geo = geology_table();
     let models = |l: &Learned, unit: &str| -> Vec<(RockContext, RockEntry)> {
@@ -217,7 +217,7 @@ fn learned_rock_models_become_entries_weighted_by_unit_share() {
             .flat_map(|(c, v)| v.iter().filter(|e| matches!(e, RockEntry::Model { .. })).map(|e| (*c, e.clone())))
             .collect()
     };
-    let entry = |weight: f64| RockEntry::Model { model: "terrain_rock_b".into(), axis_m: 6.0, scale_min: 2.0, scale_max: 2.0, weight };
+    let entry = |weight: f64| RockEntry::Model { model: "terrain_rock_b".into(), axis_m: 6.0, scale_min: 2.0, scale_max: 2.0, weight, place: EntryPlace::default() };
     // A named region: Bitter Coast = alluvium 0.85, coastal_basalt 0.15; 5 references.
     let mut named = regions();
     named.legend[1].name = "Bitter Coast Region".into();

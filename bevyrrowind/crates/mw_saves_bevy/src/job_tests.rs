@@ -3,6 +3,7 @@
 //! A second job: its records with [`Content`], its story with [`Game`].
 
 mod game;
+mod questions;
 
 use game::{Content, Game, If, Records};
 use mw_rpg_bevy::inventory::GOLD;

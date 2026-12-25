@@ -30,6 +30,7 @@ use sf_stats::StatOp;
 use crate::activation::UseVerb;
 use crate::barter::gold_as_001;
 use crate::filter::ActorFacts;
+use crate::questions::Asker;
 use crate::script_ai::{AiPush, MwAi, NoAi, fights, pushes_to};
 use crate::script_pose::ScriptPose;
 use crate::script_stats::StatOverlay;
@@ -109,6 +110,9 @@ pub enum GameOp {
     MessageBox {
         text: String,
         buttons: Vec<String>,
+        /// Whose `GetButtonPressed` hears the button ([`crate::questions`]); `None` without buttons, and from a dialogue
+        /// result or the console.
+        asker: Option<Asker>,
     },
     /// `PlaySound`: a sound record id (2D, at the listener).
     PlaySound(RecordId),
@@ -583,13 +587,17 @@ impl<'a> GameRun<'a> {
 
     /// Formats as `OpenMW` (`mw_ui::message::message_box_from_args`: values first, then as many
     /// buttons as there are quoted strings among the rest, at most 10). Text defines
-    /// (`^PCName`) are left for the host, as `OpenMW` expands them after formatting.
-    pub fn message_box(&mut self, format: &str, args: &[MessageArg]) {
+    /// (`^PCName`) are left for the host, as `OpenMW` expands them after formatting. With buttons, `asker` hears the answer.
+    /// `true`: it has buttons.
+    pub fn message_box(&mut self, format: &str, args: &[MessageArg], asker: Option<Asker>) -> bool {
         let message = message_box_from_args(format, args);
+        let asks = message.is_modal();
         self.ops.push(GameOp::MessageBox {
             text: message.text,
             buttons: message.buttons,
+            asker: asker.filter(|_| asks),
         });
+        asks
     }
 
     pub fn play_sound(&mut self, sound: RecordId) {

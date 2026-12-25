@@ -43,6 +43,8 @@ pub mod views;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_budget;
 
 /// The math types of [`Keyframe`] and [`Pose`].
 pub use glam;
@@ -56,7 +58,7 @@ pub use report::{
     CounterSummary, Culprit, FrameSummary, Hitch, HitchTable, MAX_HITCHES, MAX_SPIKES,
     REPORT_FORMAT, Regression, Report, RunPhase, Spike, Tolerance, WarmupSummary, default_hitch_ms,
 };
-pub use scenario::{Measure, Phase, Scenario, ScenarioRun, Step, Warmup};
+pub use scenario::{LevelBudget, Measure, Phase, Scenario, ScenarioRun, Step, Warmup};
 pub use stats::{Stat, Stats, percentile_sorted};
 
 /// Errors from loading, validating, or writing diagnostics data.

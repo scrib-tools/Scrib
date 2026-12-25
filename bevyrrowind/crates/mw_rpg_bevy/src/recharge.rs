@@ -39,6 +39,7 @@ use crate::inventory::ItemRecords;
 use crate::item_magic::ItemMagic;
 use crate::magic_window::{number, say};
 use crate::stats::MwStats;
+use crate::window_work::{WindowWork, came};
 use crate::worn::Enchantments;
 
 /// The window's screen id (`records/screens.ron`).
@@ -94,14 +95,9 @@ pub fn add(app: &mut App) {
         .add_message::<RechargeOpen>()
         .add_message::<RechargeRequest>()
         .add_message::<Recharged>()
+        .add_message::<SheetRowChosen>()
         .add_message::<PlaySound>()
         .add_message::<StatCommand>();
-    let ready = resource_exists::<UiRegistryRes>
-        .and_then(resource_exists::<ScreenStackRes>)
-        .and_then(resource_exists::<Rpg>)
-        .and_then(resource_exists::<ItemRecords>)
-        .and_then(resource_exists::<Enchantments>)
-        .and_then(resource_exists::<Readied>);
     app.add_systems(
         Update,
         (open, pick, apply_recharges, tell, refresh)
@@ -110,8 +106,26 @@ pub fn add(app: &mut App) {
             .after(crate::item_use::apply_item_use)
             .before(crate::inventory_ui::sync_open)
             .before(ScreenSystems::Sync)
-            .run_if(ready),
+            .in_set(WindowWork::Recharge)
+            .run_if(at_work),
     );
+}
+
+/// Whether the group has something to do: the list or its gem is there, or something came for it
+/// ([`crate::window_work`]). Without what the systems read, nothing runs and no message counts as read.
+#[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
+fn at_work(
+    (stack, registry, rpg): (Option<Res<ScreenStackRes>>, Option<Res<UiRegistryRes>>, Option<Res<Rpg>>),
+    (records, magic, readied): (Option<Res<ItemRecords>>, Option<Res<Enchantments>>, Option<Res<Readied>>),
+    session: Res<Session>,
+    mut asks: MessageReader<RechargeOpen>,
+    mut chosen: MessageReader<SheetRowChosen>,
+    mut requests: MessageReader<RechargeRequest>,
+    mut done: MessageReader<Recharged>,
+) -> bool {
+    let (Some(stack), Some(_), Some(_), Some(_), Some(_), Some(_)) = (stack, registry, rpg, records, magic, readied) else { return false };
+    let asked = came(&mut asks) | came(&mut chosen) | came(&mut requests) | came(&mut done);
+    asked || session.gem.is_some() || stack.0.is_open(RECHARGE)
 }
 
 /// Who may start: `item_use` asks it when the player uses a gem.

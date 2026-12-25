@@ -8,8 +8,8 @@
 //!   applies only where its def is registered fresh.
 //! - **Mod layer.** Bevyrrowind's own values above framework defaults (census "two truths": the lamp
 //!   fade band) are `sf.tunable` records of the builtin mod (`bevyrrowind/base/records/`, slice T5b):
-//!   [`register`] applies the shipped ones ([`base_records`]), the exterior re-applies the loaded
-//!   profile's ([`apply_mod_records`]), so a mod's record wins.
+//!   [`register`] applies the shipped ones ([`base_records`]), the exterior puts the loaded
+//!   profile's in their place ([`apply_mod_records`]), so a mod's record wins.
 //! - **Preset layer.** The viewers' base preset (the High lamp budget); the exterior's graphics preset
 //!   (`mw_exterior_bevy::quality_presets`, `sf.graphics_preset`) rewrites the layer for its level.
 //! - **Command line.** `--point-shadows` and `--sun-cascades` (and `BEVYRROWIND_SUN_CASCADES`, a
@@ -73,12 +73,13 @@ pub fn base_records() -> &'static RecordDb {
     DB.get_or_init(mw_mods::base_record_db)
 }
 
-/// Writes `db`'s `sf.tunable` records at the `Mod` layer, replacing what the layer held (load order:
-/// the later mod wins). Returns the refused ones (unknown names, bad values).
+/// Writes `db`'s `sf.tunable` records at the `Mod` layer in place of the records written there before (load
+/// order: the later mod wins). One for a tunable that a later plugin registers waits for it. Returns the refused
+/// ones, those included.
 pub fn apply_mod_records(tunables: &mut Tunables, db: &RecordDb) -> Vec<String> {
-    tunables.clear_layer(SetBy::Mod);
     let values = sf_tunables_bevy::presets::mod_values(db);
-    sf_tunables_bevy::sf_tunables::presets::apply_mod_values(tunables, values.iter().map(|(n, r, m)| (n.as_str(), r, m.as_str())))
+    let records = values.iter().map(|(n, r, m)| (n.as_str(), r, m));
+    sf_tunables_bevy::sf_tunables::presets::reload_mod_values(tunables, records, &[]).refused
 }
 
 /// Bevyrrowind's lamp shadow fade band, m: the builtin mod's `shadow.lamp.fade_m` (over the
@@ -115,8 +116,7 @@ pub fn register(
     app.register_tunables(ALIASES).register_tunables(sf_sky_bevy::SHADOW_BUDGET_TUNABLES).register_tunables(q::TUNABLES);
     let mut tunables = app.world_mut().resource_mut::<Tunables>();
     let t = &mut *tunables;
-    // The shipped `sf.tunable` records; a name another plugin registers later is the host's to apply
-    // (the exterior re-applies the profile's records once everything registered).
+    // The shipped `sf.tunable` records; one for a tunable another plugin registers later waits for it.
     let _later = apply_mod_records(t, base_records());
     set_layer(t, &POINT_SHADOWS, preset.0, SetBy::Preset, "base preset (High)");
     set_layer(t, &sf_sky_bevy::LAMP_MAP_SIZE, preset.1, SetBy::Preset, "base preset (High)");
