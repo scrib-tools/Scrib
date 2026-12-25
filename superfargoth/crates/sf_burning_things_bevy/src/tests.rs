@@ -82,6 +82,7 @@ fn app(on: bool) -> App {
             seen.lights.extend(l.read().map(|l| (l.0.lit, l.1)));
         });
     let mut vocabulary = Vocabulary::default();
+    vocabulary.materials.extend(["reed".to_owned(), "iron".to_owned()]);
     vocabulary.add_verb("snuff", sf_interaction::data::VerbData { label: "Snuff".into(), ..Default::default() });
     rebuild_interaction_data(app.world_mut(), &db, &vocabulary);
     app.update();
@@ -253,7 +254,7 @@ fn objects_of_the_index_burn_by_what_their_def_is_made_of() {
     index(&mut app, LANTERN, "lantern", -1.2);
     assert!(!stands(&app, FIRST), "switched off there is none");
     switch(&mut app, true);
-    assert!(stands(&app, FIRST) && !stands(&app, SECOND) && stands(&app, LANTERN), "iron does not react");
+    assert_eq!([FIRST, SECOND, LANTERN].map(|id| stands(&app, id)), [true, false, true], "iron does not react; listed: {:?}", app.world().resource::<stand::Listed>());
     assert!(tagged(&app, LANTERN, "state.wick"), "a lamp that is lit");
     used(&mut app, FIRST, "heat");
     assert!(tagged(&app, FIRST, "state.glowing"));

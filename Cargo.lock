@@ -8996,6 +8996,7 @@ name = "sf_burning_things_bevy"
 version = "0.1.0"
 dependencies = [
  "bevy_app",
+ "bevy_camera",
  "bevy_ecs",
  "bevy_math",
  "bevy_time",

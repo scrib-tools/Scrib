@@ -101,7 +101,7 @@ pub(crate) fn stand(world: &mut World, mut was_on: Local<bool>, mut ours: Local<
     if !on {
         if anew {
             let all: Vec<Entity> = ours.iter(world).map(|(e, _)| e).collect();
-            all.into_iter().for_each(|e| drop(world.despawn(e)));
+            all.into_iter().for_each(|e| _ = world.despawn(e));
         }
         return;
     }
@@ -175,7 +175,7 @@ fn place(world: &mut World, id: PlacementId, entry: &Entry, own: Vec<Tag>, body:
 /// The world is left for good: what stood in it is gone with it.
 pub fn forget_world(world: &mut World) {
     let ours: Vec<Entity> = world.query_filtered::<Entity, With<Stood>>().iter(world).collect();
-    ours.into_iter().for_each(|e| drop(world.despawn(e)));
+    ours.into_iter().for_each(|e| _ = world.despawn(e));
     if let Some(mut listed) = world.get_resource_mut::<Listed>() {
         *listed = Listed::default();
     }
