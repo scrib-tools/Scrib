@@ -479,7 +479,7 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         far_shelter: shelter::shelter_handle(&mut images),
         far_canopy: shelter::shelter_handle(&mut images),
         noise: images.add(noise_image()),
-        cover: images.add(cover::cover_image(&cover::pack(&[None, None]))),
+        cover: images.add(cover::cover_image(&cover::pack(&[None, None, None]))),
     });
     shelter::spawn_anchor(&mut commands);
 }

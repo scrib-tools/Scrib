@@ -203,7 +203,7 @@ impl ChargenFlow {
         if let Some(wide) = self.windows.iter().find(|w| matches!(w.layout, WindowLayout::Portrait { turned: 1000.., .. })) {
             return Some(format!("the picture of the window {:?} opens past the slider's end", wide.id));
         }
-        let unasked = self.steps.iter().find(|s| s.required && s.kind != StepKind::Review && s.default.is_none() && !asked().any(|a| a.id == s.id));
+        let unasked = self.steps.iter().find(|s| s.required && s.kind.is_answered() && s.default.is_none() && !asked().any(|a| a.id == s.id));
         unasked.map(|s| format!("no window asks for {:?}, which is required and has no default", s.id))
     }
 }
@@ -285,6 +285,35 @@ pub struct ChargenStep {
     /// braces for what the host knows of it ([`Self::picture_files`]).
     #[serde(default)]
     pub pictures: Vec<String>,
+    /// What a [`StepKind::Shape`] offers.
+    #[serde(default)]
+    pub shape: Option<ShapeStep>,
+}
+
+/// The sliders and parts of a [`StepKind::Shape`], by the names the host's people have.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ShapeStep {
+    /// The sliders in front, in order.
+    pub front: Vec<String>,
+    /// The parts whose sliders open one at a time: a slider's page and the Fluent id of its title.
+    pub pages: Vec<(String, String)>,
+    /// The pages a second person moves.
+    #[serde(default)]
+    pub mixes: Vec<String>,
+    /// How much of a second person there is once one is chosen, percent.
+    #[serde(default = "first_mix")]
+    pub first_mix: u8,
+    /// The host's model of the person on the screen; its stand-in without one.
+    #[serde(default)]
+    pub model: Option<String>,
+    /// What the person on the screen wears, by the names the host has for that model.
+    #[serde(default)]
+    pub worn: Vec<String>,
+}
+
+fn first_mix() -> u8 {
+    40
 }
 
 impl ChargenStep {
@@ -315,6 +344,16 @@ pub enum StepKind {
     PickOne,
     /// Shows what was picked; takes no pick.
     Review,
+    /// The shape of the character's body and face ([`ChargenStep::shape`]). The host keeps it: it is no pick of [`ChargenChoices`].
+    Shape,
+}
+
+impl StepKind {
+    /// Its answer is a pick of [`ChargenChoices`], so it can be missing.
+    #[must_use]
+    pub fn is_answered(self) -> bool {
+        !matches!(self, Self::Review | Self::Shape)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -360,7 +399,7 @@ impl ChargenChoices {
     pub fn missing<'a>(&self, flow: &'a ChargenFlow) -> Vec<&'a str> {
         flow.steps
             .iter()
-            .filter(|s| s.required && s.kind != StepKind::Review && self.get(&s.id).is_none_or(|v| v.trim().is_empty()))
+            .filter(|s| s.required && s.kind.is_answered() && self.get(&s.id).is_none_or(|v| v.trim().is_empty()))
             .map(|s| s.id.as_str())
             .collect()
     }
@@ -429,6 +468,17 @@ mod tests {
         assert!(choices.missing(&flow).is_empty());
         assert_eq!(choices.of_host(&flow, "nom"), Some("Ash"));
         assert_eq!(choices.of_host(&flow, "other"), None);
+    }
+
+    #[test]
+    fn a_chargen_step_that_shapes_is_never_missing_and_the_windows_leave_it_out() {
+        let step = r#"(id: "frame", title: "t-frame", kind: shape, required: true, shape: Some((front: ["reach"], pages: [("mask", "t-mask")], mixes: ["mask"]))),"#;
+        let windows = r#"], windows: [(id: "all", title: Text("t"), steps: [(id: "moniker"), (id: "keepsake")])], grants: ["#;
+        let flow = parse(&FILE.replace("(id: \"summary\"", &format!("{step} (id: \"summary\"")).replace("], grants: [", windows));
+        let shape = ShapeStep { front: vec!["reach".into()], pages: vec![("mask".into(), "t-mask".into())], mixes: vec!["mask".into()], first_mix: 40, model: None, worn: Vec::new() };
+        assert_eq!((flow.steps[3].kind, flow.steps[3].shape.as_ref()), (StepKind::Shape, Some(&shape)));
+        assert_eq!(ChargenChoices::defaults(&flow).missing(&flow), ["moniker"]);
+        assert_eq!(flow.windows_problem(), None);
     }
 
     #[test]
@@ -525,7 +575,7 @@ mod tests {
     #[test]
     fn a_chargen_step_names_its_picture_files_in_order_and_leaves_out_what_nobody_knows() {
         let pictures = ["hats/{id}.png", "{shelf}/{id}.png", "hats/{odd.png", "{lost}.png", "plain.png"].map(str::to_owned).into();
-        let step = ChargenStep { id: "hat".into(), title: "t-hat".into(), question: None, kind: StepKind::PickOne, source: None, default: None, required: false, pictures };
+        let step = ChargenStep { id: "hat".into(), title: "t-hat".into(), question: None, kind: StepKind::PickOne, source: None, default: None, required: false, pictures, shape: None };
         let files: Vec<String> = step.picture_files(&[("id", "bowler"), ("shelf", "top"), ("lost", "")]).collect();
         assert_eq!(files, ["hats/bowler.png", "top/bowler.png", "plain.png"]);
     }
