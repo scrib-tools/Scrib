@@ -145,7 +145,7 @@ fn the_new_lamp_lights() {
 #[test]
 fn all_changes_go_together() {
     let folder = changed(&[1, 2, 3, 4, 5, 6, 7]);
-    let words = |n: &str| blocks_in(&part(n), FOLDER).into_iter().find(|b| b.path.as_deref().is_some_and(|p| p.ends_with(".ftl"))).expect("words");
+    let words = |n: &str| blocks_in(&part(n), FOLDER).into_iter().find(|b| b.path.as_deref().is_some_and(|p| p.contains("l10n/"))).expect("words");
     let (ann, olga) = (words("Change 4:"), words("Change 6:"));
     write(folder.path(), &[(ann.path.expect("a path"), ann.text + &olga.text)]);
     let content = Content::load_mod(folder.path(), "start").expect("it loads");
