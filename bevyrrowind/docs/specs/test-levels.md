@@ -284,6 +284,12 @@ owner's kept clips (superfargoth `locomotion.md` "Turns, starts, stops and pivot
 - Reachability: `level::turns_tests::every_turn_clip_plays_in_the_scene_and_none_with_the_toggle_off` through the game's plugins
   (`level/live.rs`, the headless run shared with the street) over the last bake: run `bevyrrowind bake` first.
 
+## Settle steps (2026-12-25; awaiting owner, ANIM-24)
+
+`levels/steps.ron` + `.kit.ron`, scene `level-steps` (cameras `row`, `feet`): four NPCs go a short way and stop, over and over, at 1.0, 1.7 and 1.4 m/s
+and at a run, one of them stopping turned off its way; the player is free on the same floor. The scene's flags set `anim.steps.on`; the panel has the
+switch and the sliders, no key. Reachability: `level/foot_steps_tests.rs`.
+
 ## Body lab (2026-12-08; ANIM-23, PASS)
 
 `levels/body-lab.ron` + `.kit.ron`, scene `level-body-lab`, owner check ANIM-23: how the player's body sits over its feet (superfargoth `locomotion.md` "Hips, lean
