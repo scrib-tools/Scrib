@@ -65,11 +65,13 @@ blake3 = { version = "1" }
 bstr = { version = "1", default-features = false, features = ["serde", "std"] }
 bytemuck = { version = "1", default-features = false, features = ["aarch64_simd", "derive", "extern_crate_alloc", "min_const_generics", "must_cast", "wasm_simd"] }
 byteorder = { version = "1" }
+cipher = { version = "0.4", default-features = false, features = ["zeroize"] }
 concurrent-queue = { version = "2" }
 constant_time_eq = { version = "0.6", default-features = false, features = ["std"] }
 crc32fast = { version = "1" }
 crossbeam-channel = { version = "0.5" }
 crossbeam-utils = { version = "0.8" }
+crypto-common = { version = "0.1", default-features = false, features = ["getrandom"] }
 derive_more = { version = "2", features = ["add", "add_assign", "as_ref", "constructor", "debug", "deref", "deref_mut", "display", "from", "into", "is_variant", "try_unwrap", "unwrap"] }
 disqualified = { version = "1", default-features = false, features = ["alloc"] }
 downcast-rs = { version = "2", default-features = false, features = ["std", "sync"] }
