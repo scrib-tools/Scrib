@@ -6,3 +6,5 @@
 Goal: The open lines of `docs/bugs.md` that a player meets are fixed, each with a test that failed before.
 Read: `docs/bugs.md` (by section, never whole at once), `docs/ledger/<system>.md` before each repair. No design page: these are repairs. Order: crash, lost data, a quest or a person stuck, something looks broken, the rest. A line that needs the real game goes to the laptop section. Many are fixed already: check in the code first and strike them with the commit.
 Rows: Branch `claude/after-bugs`, one commit per bug, merged into `claude/after` every hour. Never tune one fight or one place.
+
+**17:30, first of all: BG-587, people greet a dead player.** Read on the laptop: `greeting.rs`, `mannerism.rs`, `head_track.rs`, `post.rs` read the wrong `Dead` on the player; the repair is the health check `sf_ai_bevy::combat::Fallen` that BG-323 already uses, plus one test per file that failed before. It is yours, the laptop leaves it alone. In `claude/after` by 18:45, it goes into the owner build of 19:00.
