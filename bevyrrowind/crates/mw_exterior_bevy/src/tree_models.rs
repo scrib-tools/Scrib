@@ -50,6 +50,11 @@ pub struct TreeKinds {
 }
 
 impl TreeKinds {
+    /// By kind: the species it is one of.
+    pub fn species_of(&self) -> impl Iterator<Item = usize> {
+        self.variants.kinds().iter().map(|(species, _)| *species)
+    }
+
     /// The forest of `trees`, whose `Instance::species` names one of the species this was loaded for.
     #[must_use]
     pub fn forest(&self, trees: impl InstanceSource + 'static) -> CanopyForest {
