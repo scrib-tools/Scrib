@@ -391,6 +391,27 @@ fn an_unknown_verb_is_an_issue_and_a_failure_only_where_the_step_is_required() {
     assert_eq!(*harbour.start("game").state(), SetupState::Failed { step: "gulls".into(), reason, usable: false, skip: false });
 }
 
+/// What the work is compared with does not read: said at once, not taken for work never done, and looked at again on "try again".
+#[test]
+fn a_check_that_fails_says_why_and_try_again_looks_again() {
+    let harbour = Harbour::new();
+    let (torn, bound) = (Arc::new(AtomicBool::new(true)), Arc::new(AtomicU32::new(0)));
+    let (list, count) = (torn.clone(), bound.clone());
+    let check = move |_: &_| if list.load(SeqCst) { Err(SetupReason::Said("line 3 is torn".into())) } else { Ok(SetupCheck::Done) };
+    let action = move |_: &_, _: &_| {
+        count.fetch_add(1, SeqCst);
+        Ok(())
+    };
+    let mut run = SetupRun::start(SetupPlan { verbs: SetupVerbs::default().with("mend", check, action), ..harbour.plan("game") });
+    assert!(matches!(run.state(), SetupState::Failed { reason: SetupReason::Said(words), usable: false, skip: false, .. } if words == "line 3 is torn"), "{:?}", run.state());
+    run.try_again();
+    assert!(matches!(settled(&mut run), SetupState::Failed { .. }), "still torn");
+    torn.store(false, SeqCst);
+    run.try_again();
+    assert_eq!(settled(&mut run), SetupState::Finished { complete: true });
+    assert_eq!(bound.load(SeqCst), 0, "no work for it");
+}
+
 #[test]
 fn an_unreadable_choices_file_is_told_and_kept() {
     let harbour = Harbour::new();
