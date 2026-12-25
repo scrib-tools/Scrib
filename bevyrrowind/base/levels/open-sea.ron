@@ -1,3 +1,4 @@
+// spec: superfargoth/docs/specs/storm-sea.md
 // The open sea (scene `level-open-sea`, check WA-47; storm sea slice 1, BG-325): nothing but deep water to the horizon,
 // for the whitecaps. Places are (x east, z south), heights y, metres. Fixed clear weather and hour.
 //

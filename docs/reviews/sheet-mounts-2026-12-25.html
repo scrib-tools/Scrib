@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Riding an animal: decision sheet (2026-12-25)</title>
+<style>
+:root{color-scheme:light dark;--ink:#1b1d1f;--muted:#5f666c;--line:#d5d9dc;--bg:#f6f7f8;--card:#fff;--accent:#1f5f8b;--pick:#2f5d3a}
+@media (prefers-color-scheme:dark){:root{--ink:#e6e9eb;--muted:#9aa3aa;--line:#3a4147;--bg:#15181a;--card:#1e2225;--accent:#8cc0e6;--pick:#8fc79c}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,sans-serif}main{max-width:860px;margin:0 auto;padding:36px 20px 60px}
+h1{font-size:28px;margin:0 0 10px}h2{font-size:20px;margin:34px 0 10px}h3{font-size:17px;margin:0}p,li{max-width:70ch}a{color:var(--accent)}.note{color:var(--muted);font-size:14.5px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px 16px}.pick{border:2px solid var(--pick)}
+svg{width:100%;height:auto}label{display:block}input{width:100%;min-height:32px;accent-color:var(--accent)}
+</style></head><body><main>
+<h1>Riding an animal</h1>
+<p>You walk up to an animal, get on from the nearer side and push the stick where you want to go. It turns towards it, tightly at a walk, in a wide arc at a gallop. Each tap on sprint makes it one step faster. You jump a ditch, get off wherever there is room, and later whistle for it.</p>
+<p>You already chose the steering on 25 November: like the horses of Red Dead Redemption 2. <b>What is open is how much of a mind of its own the animal has.</b></p>
+<p><b style="color:var(--pick)">We recommend B.</b> You never fall off a cliff by accident, and it never takes the reins from you otherwise.</p>
+<h2>Try it: how wide it turns</h2><p class="note">Seen from above, a half turn at each pace. First guesses for a horse-sized animal, not yet ridden.</p>
+<svg viewBox="0 0 400 190" role="img" aria-label="Turning arc at the chosen pace"><path id="p" fill="none" stroke="var(--accent)" stroke-width="4"/><circle cx="40" cy="175" r="5" fill="var(--ink)"/><text id="t" x="390" y="24" text-anchor="end" fill="var(--ink)"></text></svg>
+<label>Pace <input id="g" type="range" min="0" max="3" step="1" value="1"></label>
+<h2>The three ways</h2><div class="grid">
+<div class="card"><h3>A: it only obeys</h3><p>It goes wherever you push, over a cliff too.</p><p class="note">Cost: least. Risk: feels like a motorbike, and one wrong push kills you both.</p></div>
+<div class="card pick"><h3>B: it has sense</h3><p>It stops before a deep drop by itself, keeps its pace when you let go of sprint, and slows down step by step. You jump a ditch by asking for it.</p><p class="note">Cost: small, the rules are built. Risk: it may stop where you wanted to go down.</p></div>
+<div class="card"><h3>C: a living animal</h3><p>As B, and it tires, fears enemies, can throw you off, and trusts you more the longer you ride it.</p><p class="note">Cost: most, with clips we do not have. Risk: a chore when you only want to travel.</p></div></div>
+<h2>How others do it</h2><ul>
+<li><b>Veloren</b>, an open online world: your keys simply become the animal's, and animals with a will of their own do not take them. Getting off puts you in free space, or on the ground below. (<a href="https://github.com/veloren/veloren/blob/master/common/systems/src/mount.rs">riding</a>, <a href="https://github.com/veloren/veloren/blob/master/common/src/mounting.rs">getting on and off</a>)</li>
+<li><b>Luanti</b>'s boats: left and right keys turn the vehicle, whatever way you look. We do not do that. (<a href="https://github.com/luanti-org/minetest_game/blob/master/mods/boats/init.lua">code</a>)</li>
+<li><b>Horse Riding Simulator</b>, a Godot project: the rider walks to the nearer side of the saddle and gets on from there. (<a href="https://github.com/Lakshman-YT/Horse-Riding-Simulator">its description</a>)</li></ul>
+<p class="note">Rockstar's own talk about the horses of Red Dead Redemption 2 could not be opened from this machine, so nothing here is quoted from it. The rider will sit in a simple pose at first: we found no riding animations.</p>
+<h2>Two questions</h2><p><b>1. A, B or C?</b> Without an answer: B.</p><p><b>2. How do you whistle?</b> A key of its own, or a long press on use when nothing is in front of you. Without an answer: a button on the test scene's panel only, no new key.</p>
+<script>const G=[['Walk',1.8,110],['Trot',4,90],['Canter',7,65],['Gallop',12,45]],$=i=>document.getElementById(i);function d(){const[n,v,w]=G[$('g').value],r=v/(w*Math.PI/180),k=5;$('p').setAttribute('d',`M40 175V${165-0} A${r*k} ${r*k} 0 0 1 ${40+2*r*k} 165V175`);$('t').textContent=`${n}: ${v} m/s, turns within ${(2*r).toFixed(1)} m`}$('g').oninput=d;d()</script>
+</main></body></html>
