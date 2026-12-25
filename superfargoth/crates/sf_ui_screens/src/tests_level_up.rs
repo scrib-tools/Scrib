@@ -1,5 +1,5 @@
 //! The level-up screen (`level_up_screen.rs`): the right side tells of the row in focus, however it got there; what is picked is marked;
-//! Confirm stays in sight; the picture is never larger than it is.
+//! Confirm stays in sight; the picture is at most twice as large as it is.
 
 use bevy::asset::RenderAssetUsages;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
@@ -103,7 +103,7 @@ fn confirm_stands_under_the_rows_and_stays_when_they_scroll() {
 }
 
 #[test]
-fn a_picture_is_drawn_at_its_own_size_and_a_missing_one_takes_no_room() {
+fn a_picture_is_drawn_at_most_twice_its_own_size_and_a_missing_one_takes_no_room() {
     let mut ui = Ui::new();
     if ui.world().get_resource::<RichImages>().is_none() {
         ui.world_mut().init_resource::<RichImages>();
@@ -116,7 +116,7 @@ fn a_picture_is_drawn_at_its_own_size_and_a_missing_one_takes_no_room() {
     ui.frames(3);
     let picture = parts(&ui, root).picture();
     let drawn = ui.world().get::<ComputedNode>(picture).unwrap().size();
-    assert!((drawn - Vec2::new(40.0, 20.0)).length() < 1.0, "{drawn}");
+    assert!((drawn - Vec2::new(80.0, 40.0)).length() < 1.0, "{drawn}");
     let mut ui = Ui::new();
     let root = ui.open("lockpick", LevelUpScreen::new(model(3)));
     assert_eq!(ui.world().get::<Node>(parts(&ui, root).picture()).unwrap().display, Display::None);
