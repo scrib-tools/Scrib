@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-25 Interface pass, HUD (`claude/ui-hud`): a journey or load that keeps the screen black for more than a second says "Loading <place>" with a bar; the HUD and what people say go with the black. Headless; not seen by the owner.
 - 2026-12-25 Interface pass, menu: every list that is longer than its place shows a thin mark and ends at its last row; the first start stands on the grid of the other screens; keys are named in one look everywhere. Looked at in pictures by an agent, not by the owner.
 - 2026-12-25 Interface pass, person (`claude/ui-person`): rest, level up and the character sheet fill the screen in the quiet style; the hours of a rest go with the mouse too; every attribute and skill says what it does, how far the next point is and its value without effects; a ready level can be taken from the sheet. Headless and in pictures; not seen by the owner.
 - 2026-12-25 Interface pass, menu: every screen has the same sounds (moving, choosing, going back, a refusal) and comes in with one short glide, none with "Reduce motion"; both are `ui.feel` rows a file can change. Headless.
