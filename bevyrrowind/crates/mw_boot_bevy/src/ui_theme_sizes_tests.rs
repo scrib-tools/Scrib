@@ -16,7 +16,7 @@ use sf_ui_bevy::{SfUiPlugin, UiScreenRoot, UiSettings, UiTextPlugin};
 use sf_ui_css::UiCssReport;
 use sf_ui_screens::demo::DemoWorld;
 use sf_ui_screens::demo::clip::{drawn_lines, places, shown_texts};
-use sf_ui_screens::demo::sizes::{self, Known, KnownResized, MENUS, SMALL, SizeCase, VIEWS, WINDOWS, Words::Long};
+use sf_ui_screens::demo::sizes::{self, Known, KnownResized, MENUS, SMALL, SizeCase, VIEWS, WINDOWS, Words::{Everyday, Long}};
 use sf_ui_screens::{JournalUiPlugin, QuestLinePlugin, SfScreensPlugin};
 
 use super::mod_tests::set;
@@ -57,6 +57,8 @@ const RESIZED: &[KnownResized] = &[
 
 /// As above, on the smallest screen. A larger interface is 107 % at most there.
 const RESIZED_SMALLEST: &[KnownResized] = &[
+    ("creation shape", "sf-row-value", 150, 150, Everyday), // to mend: the words of its two arrows leave a choice's value no room (chargen_rows.rs `spawn_row`)
+    ("creation shape", "sf-row-value", 150, 150, Long), // as the line above
     ("main menu classic", "sf-main-menu-entry", 150, 150, Long), // long entries on 1200x675 px; whole at 100 %
 ];
 

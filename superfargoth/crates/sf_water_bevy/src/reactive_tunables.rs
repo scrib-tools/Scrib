@@ -1,6 +1,7 @@
 //! The reacting water's tunables and the settings they fill ([`crate::reactive`]).
 
 use bevy_ecs::prelude::Resource;
+use bevy_math::{Vec2, Vec3};
 use sf_tunables::{def, Def, Group, Source, Unit};
 
 /// `water.reactive`.
@@ -137,6 +138,14 @@ pub const WATER_REACTIVE_FOAM_FULL_MPS: Def<f32> = def!(float "water.reactive.fo
     .source(Source::Guess)
     .group(Group::Water);
 
+/// `water.reactive.foam_current`.
+pub const WATER_REACTIVE_FOAM_CURRENT: Def<f32> = def!(float "water.reactive.foam_current" = 0.0)
+    .range(0.0, 20.0)
+    .unit(Unit::None)
+    .help("Reacting water: how fast a strong current makes foam round who stands in it, per second (0 = no more than water.reactive.foam gives; 4 = as round a post)")
+    .source(Source::Guess)
+    .group(Group::Water);
+
 /// `water.reactive.clear_m`.
 pub const WATER_REACTIVE_CLEAR_M: Def<f32> = def!(float "water.reactive.clear_m" = 2.0)
     .range(0.1, 10.0)
@@ -173,6 +182,7 @@ pub struct WaterReactiveSettings {
     pub foam: f32,
     pub foam_start_mps: f32,
     pub foam_full_mps: f32,
+    pub foam_current: f32,
     pub clear_m: f32,
     pub held_lift: f32,
 }
@@ -197,8 +207,45 @@ impl Default for WaterReactiveSettings {
             foam: WATER_REACTIVE_FOAM.default_value(),
             foam_start_mps: WATER_REACTIVE_FOAM_START_MPS.default_value(),
             foam_full_mps: WATER_REACTIVE_FOAM_FULL_MPS.default_value(),
+            foam_current: WATER_REACTIVE_FOAM_CURRENT.default_value(),
             clear_m: WATER_REACTIVE_CLEAR_M.default_value(),
             held_lift: WATER_REACTIVE_HELD_LIFT.default_value(),
         }
+    }
+}
+
+impl WaterReactiveSettings {
+    /// How fast a body moving at `velocity` in water that runs at `current` makes foam, per second: by its speed against the water,
+    /// or, where that is the current's work and not its own (it stands or goes upstream), by [`Self::foam_current`] if that is more.
+    #[must_use]
+    pub fn foam_rate(&self, velocity: Vec3, current: Vec2) -> f32 {
+        let against = (Vec2::new(velocity.x, velocity.z) - current).length();
+        let full = self.foam_full_mps.max(self.foam_start_mps + 1e-3);
+        let share = |mps: f32| ((mps - self.foam_start_mps) / (full - self.foam_start_mps)).clamp(0.0, 1.0);
+        (self.foam * share(against.max(-velocity.y))).max(self.foam_current * share(against.min(current.length())))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_current_foams_round_who_stands_in_it_and_not_round_what_it_carries() {
+        let (river, slow) = (Vec2::new(2.0, 0.0), Vec2::new(0.5, 0.0));
+        let off = WaterReactiveSettings { foam_current: 0.0, ..WaterReactiveSettings::default() };
+        let on = WaterReactiveSettings { foam_current: 4.0, ..off };
+        let stands = Vec3::ZERO;
+        assert!(on.foam_rate(stands, river) > 1.5 * off.foam_rate(stands, river) && off.foam_rate(stands, river) > 0.0);
+        assert!(on.foam_rate(Vec3::new(-1.0, 0.0, 0.0), river) >= on.foam_rate(stands, river), "upstream: no less");
+        for s in [on, off] {
+            assert!(s.foam_rate(stands, slow).abs() < 1e-6, "a slow river");
+            assert!(s.foam_rate(Vec3::new(2.0, 0.0, 0.0), river).abs() < 1e-6, "carried along");
+        }
+        // Still water: whoever runs through it foams as before.
+        let runs = Vec3::new(4.0, 0.0, 0.0);
+        assert!((on.foam_rate(runs, Vec2::ZERO) - off.foam_rate(runs, Vec2::ZERO)).abs() < 1e-6 && off.foam_rate(runs, Vec2::ZERO) > 0.0);
+        // A fall straight down foams by its speed, in any water.
+        assert!(off.foam_rate(Vec3::new(0.0, -5.0, 0.0), Vec2::ZERO) > 0.0);
     }
 }

@@ -13,6 +13,6 @@ mod tests;
 
 pub use old::{OldBody, OldBodyError, OldJoint, OldPart};
 pub use page::{RaceRow, page};
-pub use record::{RACE_RECORDS, Race, RaceRule, Region, SkinTones, apply_race_records, race_rule_of, register_race_kinds};
+pub use record::{RACE_RECORDS, Race, RaceMember, RaceRule, Races, Region, SkinTones, apply_race_records, race_rule_of, register_race_kinds};
 pub use solve::{Built, RaceFitter, RaceWish, Reached};
-pub use tones::{ReadTones, read_tones, skin_factors, tone_spread};
+pub use tones::{ReadTones, Tint, read_tones, skin_factors, tint, tone_spread};
