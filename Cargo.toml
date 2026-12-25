@@ -157,6 +157,9 @@ navmesh-rs = { version = "=0.2.6", default-features = false, features = ["libm",
 postcard = { version = "1", default-features = false, features = ["use-std"] }
 rayon = "1.12"
 # Playing together (net.md "Crate decision"): messages, and UDP under them. sf_net_bevy only.
+# Downloaded mods in rar (`sf_mods`): Apache-2.0, a young reader; without what writes, repairs or unlocks. UnRAR's own code does not fit the GPL.
+# Held at 0.13.1: from 0.13.2 on it pulls `chrono` on Windows, unmaintained (RUSTSEC-2026-0543), which `deny.toml` refuses.
+rars = { version = "=0.13.1", default-features = false }
 renet = "=2.0.1"
 renet_netcode = "=2.0.1"
 # Same version Bevy 0.20 uses (bevy_asset, bevy_reflect): one copy in the tree. Graph assets (sf_anim_graph).
