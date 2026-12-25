@@ -1877,6 +1877,17 @@
             flags: ["--weather", "clear"],
             checks: ["ANIM-22"],
         ),
+        // ---- Settle steps (levels/steps.ron; controls levels/steps.kit.ron) ----
+        (
+            name: "level-steps",
+            level: "steps",
+            camera: "row",
+            hour: 12.0,
+            description: "Settle steps: four NPCs walk a short way and stop, over and over, at 1.0, 1.7 and 1.4 m/s and at a run; F11 takes the player onto the same floor. Insert opens the panel: the steps on or off, their time and lift. Cameras row, feet",
+            look_for: "when somebody stops, no foot slides on the ground: one after the other is lifted and set down in the stance",
+            flags: ["--weather", "clear", "--set", "anim.steps.on=true"],
+            checks: ["ANIM-24"],
+        ),
         // ---- First-person look (levels/first-person.ron; controls levels/first-person.kit.ron; FP-4) ----
         (
             name: "level-first-person",
@@ -2039,6 +2050,15 @@
             look_for: "a thrown thing that hits the guard costs him health and he turns on the player; one that misses, is held against him or lies on the ground does nothing to him; the player is not hurt by their own throw",
             flags: ["--weather", "clear", "--set", "interact.impact.hurts_people=true"],
             checks: ["IN-THROW"],
+        ),
+        (
+            name: "level-stumble-lab",
+            level: "stumble-lab",
+            hour: 12.0,
+            flags: ["--weather", "clear", "--set", "body.stumble.enabled=true"],
+            description: "Stumble lab: five people in a row, each pushed every 4 s, harder from left to right: stand, step, stumble, fall (cameras row, side)",
+            look_for: "the left one only gives way, the next take steps, the right one falls and gets up",
+            checks: ["PH-STUMBLE"],
         ),
         (
             name: "level-shapes-bench",
