@@ -1053,7 +1053,7 @@ impl Plugin for InteractionPlugin {
                     step,
                     // The three registers start only when something came, went, moved or is put at rest.
                     (door::register, light::register, destroy::register).chain().run_if(any_registered),
-                    light::set_lights.run_if(on_message::<light::SetLight>),
+                    light::set_lights.run_if(on_message::<SetLight>),
                 )
                     .chain()
                     .in_set(InteractionSystems::Apply),
