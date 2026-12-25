@@ -2,7 +2,7 @@
 **For the owner:** scene `world-walk` (Skerry Sound), panel (Insert), switch "Grass" (`groundcover.blades.enabled`, off by default). The world must be baked again first, with the command in the scene's text. Look for:
 meadow on the low ground, moss and ferns under the trees, short tufts on the fells; none in water, on roads or on cliffs. The dry world: the same command with `redstep_tableland`.
 
-Branch `claude/after-world-grass`, from `claude/after` cb6ad2d88. CI never ran.
+Branch `claude/after-world-grass`, from `claude/after` cb6ad2d88. In `claude/after`. CI never ran; clippy of the crates it touches and the tests `world::` (13), `groundcover` (31), `terrain_ground` (7) are green.
 
 ## Built
 - One text file per world, `<world>.cover.toml` beside its species file (format: `sf_worldgen/src/world/cover.rs`): looks, kinds of grass, and rows "climate class + rock gives these kinds, so dense". The recipe names it (`cover = "..."`);
