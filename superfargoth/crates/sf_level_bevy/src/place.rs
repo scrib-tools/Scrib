@@ -41,6 +41,14 @@ pub struct LevelProp {
     pub interact: Option<String>,
 }
 
+/// Which of the level's objects this entity is, and its body: for whoever changes a standing level.
+#[derive(Component, Clone, Debug)]
+pub struct LevelPart {
+    pub index: usize,
+    pub worldspace: WorldspaceId,
+    pub body: Option<BodyId>,
+}
+
 /// The bodies that stand in no cell, so nothing else takes them out: each object that is not a prop, and the land.
 #[derive(Resource, Debug, Default)]
 pub struct FixedBodies(Vec<(WorldspaceId, BodyId)>);
@@ -116,14 +124,27 @@ fn lower(positions: &mut [[f32; 3]], by_m: f32) {
 impl LevelHost<'_, '_> {
     /// Every object of `level`, in the worldspace `ws`; in the level's order.
     pub fn place(&mut self, level: &Level, ws: &WorldspaceId) -> Vec<PlacedObject> {
+        let mut hooks = points(level).into_iter().peekable();
+        self.stand(level.objects.iter().enumerate().map(|(index, object)| (index, object, hooks.next_if(|p| p.index == index))), ws)
+    }
+
+    /// Object number `index` of a level that stands in `ws`, alone: a new one, or one changed whose old entity and body are
+    /// gone. None for an object that names an interaction def: its point is indexed with the whole level.
+    pub fn place_one(&mut self, index: usize, object: &Object, ws: &WorldspaceId) -> Option<PlacedObject> {
+        if object.interact.is_some() {
+            return None;
+        }
+        self.stand(std::iter::once((index, object, None)), ws).pop()
+    }
+
+    /// Builds `objects`, each with its number and its interaction point.
+    fn stand<'o>(&mut self, objects: impl Iterator<Item = (usize, &'o Object, Option<Point>)>, ws: &WorldspaceId) -> Vec<PlacedObject> {
         let entry = self.registry.ensure(&mut self.commands, ws);
         let mut brush = Paint::new(self.meshes.as_deref_mut(), self.materials.as_deref_mut(), self.images.as_deref_mut());
         let mut unnamed = Surfaces::default();
         let names = &mut self.surfaces.as_deref_mut().unwrap_or(&mut unnamed).0;
-        let (mut placed, mut fixed) = (Vec::with_capacity(level.objects.len()), Vec::new());
-        let mut hooks = points(level).into_iter().peekable();
-        for (index, object) in level.objects.iter().enumerate() {
-            let point = hooks.next_if(|p| p.index == index);
+        let (mut placed, mut fixed) = (Vec::with_capacity(objects.size_hint().0), Vec::new());
+        for (index, object, point) in objects {
             let mut data = object.mesh();
             let triangles = data.indices.len() / 3;
             let at = WorldPos::from_f64(object.at.as_dvec3());
@@ -149,6 +170,7 @@ impl LevelHost<'_, '_> {
                     RenderLayers::layer(entry.layer),
                     ChildOf(entry.root),
                     PhysicsBody { worldspace: ws.clone(), id },
+                    LevelPart { index, worldspace: ws.clone(), body: Some(id) },
                 ));
                 if let Some(brush) = &mut brush {
                     spawned.insert(brush.draw(&data, object.material));
@@ -175,7 +197,8 @@ impl LevelHost<'_, '_> {
                     fixed.push((ws.clone(), id));
                 }
             }
-            let mut spawned = self.commands.spawn((Name::new(name.clone()), LevelObject, cell, transform, RenderLayers::layer(entry.layer), ChildOf(entry.root)));
+            let part = LevelPart { index, worldspace: ws.clone(), body };
+            let mut spawned = self.commands.spawn((Name::new(name.clone()), LevelObject, part, cell, transform, RenderLayers::layer(entry.layer), ChildOf(entry.root)));
             if let Some(brush) = &mut brush {
                 spawned.insert(brush.draw(&data, object.material));
             }
@@ -233,6 +256,16 @@ impl LevelHost<'_, '_> {
 /// The land's pieces: the ground, then each rock, in world metres.
 pub fn pieces(land: &Land) -> impl Iterator<Item = (String, Material, MeshData)> + '_ {
     std::iter::once(("land".to_owned(), land.material, land.mesh())).chain(land.rocks.iter().enumerate().map(|(i, r)| (format!("rock {i}"), land.rock_material, land.rock_mesh(r))))
+}
+
+/// Takes `body` of a standing level out of its worldspace, and off the list of [`take_down`].
+pub fn remove_body(world: &mut World, ws: &WorldspaceId, body: BodyId) {
+    if let Some(mut fixed) = world.get_resource_mut::<FixedBodies>() {
+        fixed.0.retain(|(of, id)| (of, id) != (ws, &body));
+    }
+    if let Some(bodies) = world.get_resource_mut::<Physics>().as_mut().and_then(|p| p.world_mut(ws)) {
+        bodies.remove(body);
+    }
 }
 
 /// What [`LevelHost`] cannot do without.

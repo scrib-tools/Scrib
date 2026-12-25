@@ -1228,6 +1228,15 @@
             checks: ["CLO-1"],
         ),
         (
+            name: "level-heat-haze",
+            level: "heat-haze",
+            hour: 12.0,
+            description: "Greybox for heat haze at noon: hot air over four orange boxes in front of a barred wall, a post before the largest, a 30 m hot slab seen at a flat angle (cameras: plumes, post, slab; Insert kit panel: on / off, strength, speed)",
+            look_for: "the bars behind the hot air shimmer, the post in front of it does not; over the slab the feet of the far poles shimmer more than their heads; no edge where the haze begins or ends",
+            flags: ["--weather", "clear", "--set", "heat.enabled=true"],
+            checks: ["HAZE-1"],
+        ),
+        (
             name: "level-inventory",
             level: "inventory",
             hour: 12.0,

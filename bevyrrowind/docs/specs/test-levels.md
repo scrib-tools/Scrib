@@ -753,3 +753,9 @@ Scene `level-cloth-lab` (`levels/cloth-lab.ron` + `.kit.ron`): one row before a 
 wall, a sail, a booth with a lamp behind its cloth, and the same flag in a corner whose two walls stand before the wind. Cloths, wind and shelters
 are lines of the level file, for any level (superfargoth test-levels.md "Cloth and wind"). Panel: on / off, camera, strength, how many hang; wind
 speed, gustiness, direction, back to the level's own. Proof: `level/cloth_tests.rs`.
+
+## Heat haze level (HH-2, 2026-12-25; awaiting owner, HAZE-1)
+
+Scene `level-heat-haze` (`levels/heat-haze.ron` + `.kit.ron`): four plumes before a barred wall, a post before the largest, a 30 m hot slab
+seen at a flat angle; `heat.enabled` on. `level/heat.rs`, for any level with the word `heat`: a `HeatSource` at each place. The kinds of hot
+air are `records/heat.ron`, live in a dev build. Panel: on / off, camera, strength, speed. Proof: `level/heat_tests.rs`.

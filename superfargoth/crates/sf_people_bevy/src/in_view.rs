@@ -20,9 +20,9 @@
 //! [`InViewSystems::Mark`], both before `AiAllocSystems::Allocate`, so this tick's tiers read
 //! this tick's marks. The marker is inserted or removed only on change.
 //!
-//! **Pins** (`MA20b`): the dialogue partner's `AiPin(Pin::Dialogue)` is written by `mw_rpg_bevy`
+//! **Pins** (`MA20b`): the dialogue partner's `AiPin(Pin::Dialogue)` is written by the game
 //! when a talk session opens (and removed when it closes), in the same sets' place: before
-//! `AiAllocSystems::Allocate`. [`crate::greeting`] holds that partner still, facing the player. Combat and scripted pins follow when those run in game.
+//! `AiAllocSystems::Allocate`. Combat and scripted pins follow when those run in game.
 
 use bevy_app::{App, FixedUpdate};
 use bevy_camera::{PerspectiveProjection, Projection};
@@ -34,12 +34,13 @@ use sf_camera_bevy::PlayerCamera;
 use sf_controller_bevy::{Dormant, Mover};
 use sf_coords::WorldPos;
 use sf_tunables_bevy::TunablesAppExt;
+use sf_world::{Location, WorldspaceId};
 use sf_tunables_bevy::sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 
 // --- Tunables ---------------------------------------------------------------------------------
 
-/// `mw.ai.view.margin_m`: [`ViewRules::margin_m`].
-pub const MARGIN_M: Def<f32> = def!(float "mw.ai.view.margin_m" = 2.0)
+/// `ai.view.margin_m`: [`ViewRules::margin_m`].
+pub const MARGIN_M: Def<f32> = def!(float "ai.view.margin_m" = 2.0)
     .range(0.0, 20.0)
     .unit(Unit::Meters)
     .help("How far outside the view frustum an actor still counts as in view (the camera turns onto it soon)")
@@ -48,10 +49,10 @@ pub const MARGIN_M: Def<f32> = def!(float "mw.ai.view.margin_m" = 2.0)
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
 
-/// `mw.ai.view.max_m`: [`ViewRules::max_m`]. 60 m: past sight's lose range (36 m), so every actor
+/// `ai.view.max_m`: [`ViewRules::max_m`]. 60 m: past sight's lose range (36 m), so every actor
 /// that can still see the player ranks as in view, and about where a dense town's Full cap (48 at
 /// the Floor tier) runs out; the allocator's tiers are cap-ranked, with no band distance to match.
-pub const MAX_M: Def<f32> = def!(float "mw.ai.view.max_m" = 60.0)
+pub const MAX_M: Def<f32> = def!(float "ai.view.max_m" = 60.0)
     .range(5.0, 500.0)
     .unit(Unit::Meters)
     .help("Farthest an actor counts as in view (an in-view actor ranks before every unseen one)")
@@ -60,7 +61,7 @@ pub const MAX_M: Def<f32> = def!(float "mw.ai.view.max_m" = 60.0)
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
 
-/// The in-view tunables (`mw.ai.view.*`).
+/// The in-view tunables (`ai.view.*`).
 pub const TUNABLES: &[&dyn AnyDef] = &[&MARGIN_M, &MAX_M];
 
 // --- Test (Bevy-free) -------------------------------------------------------------------------
@@ -140,6 +141,32 @@ pub fn actor_sphere(mover: &Mover) -> (WorldPos, f32) {
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub struct AiViewer(pub View);
 
+/// One player's view this tick, in the worldspace its viewer stands in.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WorldView {
+    pub worldspace: WorldspaceId,
+    pub view: View,
+}
+
+/// The views of `viewers`, all in `worldspace`.
+pub fn views_in<'v>(viewers: impl IntoIterator<Item = &'v AiViewer>, worldspace: &WorldspaceId) -> Vec<WorldView> {
+    viewers.into_iter().map(|v| WorldView { worldspace: worldspace.clone(), view: v.0 }).collect()
+}
+
+/// Whether any of `views` in `at`'s worldspace [`sees`] a body of `radius_m` standing at `at`
+/// (the sphere centred `radius_m` above the feet point): [`ViewsEnv`]'s `seen_by_any`, also the
+/// door crossing's view test (`AI12e2`).
+pub fn seen_at(views: &[WorldView], rules: ViewRules, at: &Location, radius_m: f32) -> bool {
+    let centre = at.pos.offset(Vec3::Y * radius_m);
+    views.iter().filter(|v| v.worldspace == at.worldspace).any(|v| sees(&v.view, centre, radius_m, rules))
+}
+
+/// The radius the view test gives a mover's body: [`actor_sphere`]'s (half its height, or its
+/// capsule radius when wider). Feed it to [`ViewsEnv::body_radius`].
+pub fn body_radius_m(mover: &Mover) -> f32 {
+    actor_sphere(mover).1
+}
+
 /// The live [`ViewRules`], bound to [`TUNABLES`].
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct InViewSettings {
@@ -176,7 +203,7 @@ pub enum InViewSystems {
     Mark,
 }
 
-/// Adds the settings, [`TUNABLES`] and the two systems (called by `walkers::add`).
+/// Adds the settings, [`TUNABLES`] and the two systems (called by the game).
 pub fn add(app: &mut App) {
     app.init_resource::<InViewSettings>();
     let _margin = app.add_tunable(&MARGIN_M).bind_resource(|s: &mut InViewSettings, v| s.rules.margin_m = v);

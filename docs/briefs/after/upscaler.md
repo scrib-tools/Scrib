@@ -1,5 +1,7 @@
 # Upscaler for every graphics card: state (branch `claude/after-upscaler`, after version 1)
 
+**In `claude/after` since 25 December, 11:25 Bangkok**; what ran on the merge: `moves.md`. Next for this lane: `claude/after-parkour` (designed, a draft, nothing built).
+
 **For the owner:** scene `level-upscale`, panel with Insert: "Upscaler" on fsr. Are fences, wires and leaves calm, and does the runner leave no trail behind the fence?
 
 Lane: people. Row `upscaler` of `NEXT.md`. Spec: `superfargoth/docs/specs/upscaler.md`, section "Work"; as built: just below its table.

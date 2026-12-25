@@ -18,7 +18,7 @@
 //! - **Clock** ([`use_clip`]): the use's clip family is a clip of the body's graph (`slot_clips`, by name); its
 //!   events are the marks. No clip: the runtime warns once and attaches at once (never a silent fallback), unless a
 //!   [`StandIn`] runs the use: its timeline is the clock and no clip plays ([`crate::stand_in`]).
-//! - **Hands** ([`walker_hands`], walkers; the player body's feed is `mw_player_bevy::grip`): each hand's
+//! - **Hands** ([`walker_hands`], walkers; the player body's feed is the player's own feed): each hand's
 //!   `UseHands` target into the graph's `hand_l`/`hand_r` IK slots and `hand_ik_*` weights, turned into character
 //!   space with the frame drawn now when the target is fixed in the world (a grip on a resting or tracked prop, a
 //!   put-down's destination: `UseHands::fixed`), else with the frame the bones were sampled in. A target past
@@ -93,7 +93,7 @@ use sf_interaction_bevy::{HandPoseMiss, HolderBody, HolderBones, PropPlacement, 
 use crate::stand_in::StandIn;
 
 /// The skeleton family of the pack's humanoid bodies (`sf.anim.hand_frame` record id in the base mod's
-/// `object_use.ron`): a data name, as [`crate::slot_use::NPC_USER_TAG`].
+/// `object_use.ron`): a data name.
 pub const HUMANOID_FAMILY: &str = "humanoid";
 
 /// Where a holder's use frames are anchored and the frame its bones were last sampled in (module docs).
@@ -357,12 +357,12 @@ impl HeldHost {
     }
 
     /// The use whose clip plays on ([`Self::following`]).
-    pub(crate) fn plays_on_for(&self) -> Option<&RecordId> {
+    pub fn plays_on_for(&self) -> Option<&RecordId> {
         self.use_id.as_ref().filter(|_| self.following)
     }
 
     /// Ends a put-down's clip that plays on.
-    pub(crate) fn cut_follow_through(&mut self) {
+    pub fn cut_follow_through(&mut self) {
         if std::mem::take(&mut self.following) {
             self.clip = None;
         }
@@ -489,8 +489,8 @@ pub fn drive_clip(settings: Res<InteractionSettings>, data: Res<ObjectUseData>, 
         match (wanted, host.playing) {
             (Some((clip, at)), playing) if playing.is_none_or(|(_, on)| on != clip) => {
                 let name = match host.layer {
-                    UseLayer::Upper => mw_graphs::names::slots::UPPER,
-                    UseLayer::Full => mw_graphs::names::slots::FULL,
+                    UseLayer::Upper => crate::names::slots::UPPER,
+                    UseLayer::Full => crate::names::slots::FULL,
                 };
                 let Some(slot) = asset.graph.slot(name) else {
                     warn_once!("held prop: the graph has no {name} montage slot");
@@ -634,12 +634,12 @@ pub fn place(
 }
 
 /// The bodies this host draws from their mover: an NPC of the game's AI, and one whose moves a script plays.
-type OnMover = Or<(With<crate::walkers::Walker>, With<crate::walkers::Scripted>)>;
+type OnMover = Or<(With<crate::Person>, With<crate::Scripted>)>;
 
 /// The walkers' host: an NPC's drawn body (its mover's drawn root and body scale) for [`HeldDrawn`], on every
 /// walker the link gave a [`HeldHost`] (IN9).
 #[allow(clippy::type_complexity)]
-pub(crate) fn walker_drawn(
+pub fn walker_drawn(
     mut commands: Commands,
     mut bodies: Query<(Entity, &sf_controller_bevy::Mover, Option<&mut HeldDrawn>), (OnMover, With<HeldHost>)>,
 ) {
@@ -694,7 +694,7 @@ type LettingGo = [Option<(Vec3, Quat, Option<Trs>, sf_anim::spring::Spring<f32>)
 /// (BG-245). Its world-fixed targets (the reach, the put-down) are fed, led by its clip ([`ClipHand`]), and the
 /// other hand's grip on the carried prop.
 #[allow(clippy::needless_pass_by_value, clippy::type_complexity)] // system parameters
-pub(crate) fn walker_hands(
+pub fn walker_hands(
     (settings, data, time): (Res<InteractionSettings>, Option<Res<ObjectUseData>>, Res<Time>),
     bodies: Query<
         (Entity, &sf_controller_bevy::Mover, Option<&UseHands>, Option<&UseSpace>, Option<&ActiveUse>, &HeldHost),
@@ -705,7 +705,7 @@ pub(crate) fn walker_hands(
     mut rest: Local<RestArms>,
     mut letting_go: Local<bevy_ecs::entity::EntityHashMap<LettingGo>>,
 ) {
-    use mw_graphs::names::{ik, params};
+    use crate::names::{ik, params};
     letting_go.retain(|e, _| bodies.contains(*e));
     let (halflife, dt) = (settings.0.use_let_go_halflife_s, time.delta_secs());
     let share = settings.0.use_body_reach_share;
@@ -784,7 +784,7 @@ pub type Arms = [Option<(Vec3, f32)>; 2];
 /// [`RestArms`].
 #[must_use]
 pub fn rest_arms(a: &Animator) -> Arms {
-    use mw_graphs::names::ik;
+    use crate::names::ik;
     let rest = a.asset.skeleton.rest_model();
     let p = |j: u16| rest.get(usize::from(j)).map(|m| Vec3::from(m.translation));
     let arm = |slot: &str| {
@@ -804,7 +804,7 @@ pub fn rest_arms(a: &Animator) -> Arms {
     out
 }
 
-/// [`rest_arms`] once per animation asset (its skeleton and graph; a system's `Local`, as `mw_player_bevy::grip`
+/// [`rest_arms`] once per animation asset (its skeleton and graph; a system's `Local`, as the player's own feed
 /// keeps its palm axes): the rest pose is allocated the first time a body of that asset asks, never per frame. Keyed
 /// by the asset's address; each entry keeps a `Weak` of it, so the address is never reused while the entry lives,
 /// and entries whose asset is gone are dropped when a new one is added.
@@ -893,7 +893,7 @@ pub fn carrying_side(u: &ObjectUse, right_handed: bool) -> usize {
 }
 
 /// `u`'s grip for the hand on `side`.
-pub(crate) fn grip_of(u: &ObjectUse, side: usize) -> Option<&sf_interaction_bevy::sf_interaction::object_use::UseGrip> {
+pub fn grip_of(u: &ObjectUse, side: usize) -> Option<&sf_interaction_bevy::sf_interaction::object_use::UseGrip> {
     u.grips.iter().find(|g| match g.hand {
         GripHand::Main => true,
         GripHand::Left => side == LEFT,
@@ -979,7 +979,15 @@ pub fn start_use(
     true
 }
 
-type EndBody<'a> = (&'a Holder, Has<crate::walkers::Walker>, Has<Releasing>, Option<&'a UseSpace>);
+/// A let-go with the body's destination pose (exact, at rest), waiting for the release (the carrier lets go in
+/// `PhysicsSystems::Carry`).
+#[derive(Component, Clone, Copy, Debug)]
+pub struct PendingPlace {
+    pub body: BodyId,
+    pub at: WorldTransform,
+}
+
+type EndBody<'a> = (&'a Holder, Has<crate::Person>, Has<Releasing>, Option<&'a UseSpace>);
 
 /// A use that ended on its own lets go of the carried prop: dropped with the use's velocity (the hand's ×
 /// `interact.use.drop_velocity_mul`), released at rest; `stow` is not built for carried props (dropped). A
@@ -1010,7 +1018,7 @@ pub fn ends(
             // Set exactly on the destination once let go (`npc_hold::place_released`).
             UseOutcome::Placed => {
                 if let (Some(body), Some(space)) = (holder.carrier.held(), space) {
-                    commands.entity(end.holder).insert(crate::npc_hold::PendingPlace { body, at: space.to_world(&end.prop_world) });
+                    commands.entity(end.holder).insert(PendingPlace { body, at: space.to_world(&end.prop_world) });
                 }
                 Vec3::ZERO
             }
