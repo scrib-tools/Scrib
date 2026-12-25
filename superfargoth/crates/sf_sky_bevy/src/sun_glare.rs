@@ -247,9 +247,11 @@ fn drawn_size(resolution: Option<&MainPassResolutionOverride>, target: UVec2) ->
     resolution.map_or(target, |r| r.0.min(target)).max(UVec2::ONE)
 }
 
+type PrepareItem = (Entity, &'static SunGlare, &'static ExtractedCamera, Option<&'static MainPassResolutionOverride>, Has<Settled>);
+
 fn prepare(
     mut commands: Commands,
-    views: Query<(Entity, &SunGlare, &ExtractedCamera, Option<&MainPassResolutionOverride>, Has<Settled>)>,
+    views: Query<PrepareItem>,
     device: Res<RenderDevice>,
     queue: Res<RenderQueue>,
 ) {

@@ -19,18 +19,15 @@ fn the_low_sun_stands_in_every_picture_of_the_scene() {
     assert!(!glare::ENABLED.default_value(), "off in the game");
     let settings = SkySettings::default();
     let lens = sf_sky_bevy::sf_sky::glam::camera::rh::proj::directx::perspective_infinite_reverse(70.0_f32.to_radians(), 16.0 / 9.0, 0.1);
-    // An equinox and the day a new game begins (late summer).
-    for day in [80.0, 227.0] {
-        let sun = settings.evaluate(&SkyClock::at(day, 19.0, &settings.calendar), &Weather::default()).sun;
-        eprintln!("day {day}: {:.1} degrees up, toward {}", sun.elevation.to_degrees(), sun.direction);
-        if day > 200.0 {
-            assert!(sun.under_deck() > 0.0 && sun.elevation.to_degrees() > 1.0, "it is up");
-            for camera in &level.cameras {
-                let toward = Transform::from_translation(camera.eye).looking_at(camera.target, Vec3::Y).rotation.inverse() * sun.direction;
-                let at = glare::in_picture(&lens, toward).expect("before the camera");
-                assert!(at.abs().max_element() < 0.6, "{}: the sun at {at}", camera.name);
-            }
-        }
+    // `view`'s default `--day`, and the scene names no other.
+    assert!(!scene.contains("\"--day\""));
+    let sun = settings.evaluate(&SkyClock::at(172.0, 19.0, &settings.calendar), &Weather::default()).sun;
+    eprintln!("{:.1} degrees up, toward {}", sun.elevation.to_degrees(), sun.direction);
+    assert!(sun.under_deck() > 0.0 && (2.0..12.0).contains(&sun.elevation.to_degrees()), "it is up, and low");
+    for camera in &level.cameras {
+        let toward = Transform::from_translation(camera.eye).looking_at(camera.target, Vec3::Y).rotation.inverse() * sun.direction;
+        let at = glare::in_picture(&lens, toward).expect("before the camera");
+        assert!(at.abs().max_element() < 0.3, "{}: the sun at {at}", camera.name);
     }
 }
 
