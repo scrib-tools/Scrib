@@ -16,6 +16,7 @@ use sf_stats_bevy::Stats;
 use sf_stats_bevy::sf_stats::{CauseKind, StatOp, StatOwner};
 use sf_stats_bevy::StatCommand;
 use sf_tunables_bevy::Tunables;
+use sf_ui_bevy::Toasts;
 use smallvec::smallvec;
 
 use crate::level_up::{LevelUpAsk, LevelUpChosen, LevelUpOffered, LevelUpState};
@@ -93,6 +94,24 @@ fn level_up_ready_follows_the_tally_and_the_menu_offers_it_by_default() {
     assert_eq!(ask(&mut app, OfferTrigger::Asked), [OfferTrigger::Asked]);
 }
 
+/// "Level up from the menu" is of no use on the level-up screen itself; what else was told stays.
+#[test]
+fn the_word_that_a_level_is_ready_goes_when_the_level_up_is_offered() {
+    let mut app = unstarted();
+    app.init_resource::<Toasts>();
+    app.update();
+    app.world_mut().resource_mut::<Toasts>().push("Taken");
+    fill_tally(&mut app);
+    let told = |app: &App| app.world().resource::<Toasts>().queue().visible().iter().map(|t| t.text.clone()).collect::<Vec<_>>();
+    assert_eq!(told(&app).len(), 2, "{:?}", told(&app));
+    assert_eq!(ask(&mut app, OfferTrigger::Menu), [OfferTrigger::Menu]);
+    app.world_mut().write_message(LevelUpOffered(OfferTrigger::Menu));
+    app.update();
+    assert_eq!(told(&app), ["Taken"]);
+    app.update();
+    assert_eq!(told(&app), ["Taken"], "and is not told again for the same level");
+}
+
 #[test]
 fn level_up_offer_override_moves_it_to_sleep() {
     let mut app = app();
@@ -163,4 +182,5 @@ fn a_class_without_a_picture_of_its_own_shows_none() {
     assert_eq!(of("Weaver").as_deref(), Some("textures/levelup/weaver.dds"));
     assert_eq!(of("Warrior").as_deref(), Some("textures/levelup/warrior.dds"));
     assert_eq!(of("Potter"), None);
+    assert_eq!(of(""), None, "no character was made");
 }
