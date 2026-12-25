@@ -36,7 +36,8 @@ Counts: call sites in the original, `scripting-adapter.md` "The corpus"; "?" = n
   a thing leaves its place and stands at the new one, loaded or not (`mw_walkers_bevy/src/hidden.rs` `Moved`).
 - Limits: somebody the player talks to goes when the talk ends, and a save made before that has them at the old place;
   a wandering person may still walk about their old spot (OpenMW starts the wandering anew: not checked here); `GetPos` in
-  the same run reads the old place. No ground check of our own at the new place.
+  the same run reads the old place. No ground check of our own at the new place. In a world square with no content at all
+  a person gets no body (such a square is never streamed; seen in a test).
 
 ## Next (hosts read, nothing built)
 1. `Lock` / `Unlock`: `CrimeCommand::Lock` / `Unlock` in `sf_crime_bevy/src/host.rs` do the work; `mw_crime_bevy` depends on
@@ -50,10 +51,12 @@ Counts: call sites in the original, `scripting-adapter.md` "The corpus"; "?" = n
 5. `quest-effects`: `Cast`, catching a disease, `AddToLev*`; the 86 effects without a kind are listed in
    `docs/research/realdata/2-scripts-dialogue-effects.md`. 6. `quest-host`.
 
-## Tests, 2026-12-25 17:16, on `claude/after` merged at 085ff7377
-`mw_rpg_bevy` whole: 843 green. `mw_saves_bevy` whole: 107 green. Clippy of both with `--all-targets`: clean. CI never ran.
-MERGED: claude/after-quest-commands (first and second slice).
+## Tests, 2026-12-25 18:42 (third slice, before its merge)
+`mw_rpg` 215 and `mw_rpg_bevy` 858 green, whole. `mw_walkers_bevy`: only `hidden`, `follow_doors`, `link_cross` (25 green).
+`mw_script` whole: not run (the test script takes three crates). Clippy of the four with `--all-targets`: clean. CI never ran.
+MERGED: claude/after-quest-commands (first to third slice).
 
 ## For the laptop
 Nothing open: the count of missing commands and conditions is answered (`docs/research/realdata/2-scripts-dialogue-effects.md`).
 To see it: talk to anyone in Seyda Neen, close, talk again; the second greeting should no longer be a stranger's.
+Third slice: console `player->PositionCell 0 0 0 0 "Seyda Neen, Arrille's Tradehouse"` should fade and put you inside.

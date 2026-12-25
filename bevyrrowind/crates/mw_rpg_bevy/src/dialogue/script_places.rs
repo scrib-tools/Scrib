@@ -68,7 +68,7 @@ impl Rpg {
         let Some((now, mut placement)) = self
             .content
             .target(ctx, target, &self.script_locals)
-            .and_then(|key| self.held(PlacementId(key.0)))
+            .and_then(|key| self.placement_of_id(PlacementId(key.0)))
         else {
             debug!("scripts: Position: {target:?} is nowhere");
             return;
@@ -80,7 +80,7 @@ impl Rpg {
     }
 
     /// The space `id` is in and its placement: as this tick or play left it, else its record's.
-    fn held(&self, id: PlacementId) -> Option<(WorldspaceId, Placement)> {
+    fn placement_of_id(&self, id: PlacementId) -> Option<(WorldspaceId, Placement)> {
         if let Some(moved) = self.placed.iter().rev().find(|(_, p)| p.id == id) {
             return Some(moved.clone());
         }

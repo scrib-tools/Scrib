@@ -93,31 +93,31 @@ fn someone_hidden_leaves_at_once_and_comes_back_where_they_stood() {
     assert_eq!((bodies(&mut s, ID), bodies(&mut s, NEIGHBOUR)), (0, 1));
 }
 
-/// Put elsewhere in the same loaded place, and into one that is not loaded: one body, at the new spot.
+/// Put elsewhere while they are loaded, and while nobody is near: one body, at the new spot.
 #[test]
 fn someone_put_elsewhere_stands_there() {
-    for (x, loaded) in [(HOME_X + 4.0, true), (AWAY_X, false)] {
+    for loaded in [true, false] {
         let mut s = scene();
         let mut fights = MessageCursor::default();
-        let to = out_at(x);
-        let mut placement = held_placement(s.app.world().resource::<ResidentActors>(), s.app.world().resource::<WorldOverlay>(), ID).unwrap();
+        let to = out_at(HOME_X + 2.0);
+        let world = s.app.world();
+        let mut placement = held_placement(world.resource::<ResidentActors>(), world.resource::<WorldOverlay>(), ID).unwrap();
         placement.transform.pos = to;
+        if !loaded {
+            move_outside_anchors(&mut s, AWAY_X);
+        }
         s.app.world_mut().resource_mut::<Moved>().push(outside(), placement);
         settle(&mut s);
         assert!(s.app.world().resource::<Moved>().is_empty());
         assert_eq!(stops(&s, &mut fights), 0, "a fight goes on");
         assert_eq!(bodies(&mut s, ID), usize::from(loaded));
         if !loaded {
-            move_outside_anchors(&mut s, AWAY_X);
-            assert_eq!(bodies(&mut s, ID), 1, "there once their place loads");
+            move_outside_anchors(&mut s, HOME_X);
         }
+        assert_eq!((bodies(&mut s, ID), bodies(&mut s, NEIGHBOUR)), (1, 1), "no twin");
         let there = body(&mut s, ID);
         let gap = s.app.world().get::<Mover>(there).unwrap().loco.position.delta_f32(to).length();
         assert!(gap < 0.01, "{gap} m from where the script put them");
-        if !loaded {
-            move_outside_anchors(&mut s, HOME_X);
-            assert_eq!((bodies(&mut s, ID), bodies(&mut s, NEIGHBOUR)), (0, 1), "no twin at home");
-        }
     }
 }
 

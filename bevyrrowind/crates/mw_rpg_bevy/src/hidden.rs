@@ -47,6 +47,7 @@ pub struct PlacementRoot(pub PlacementId);
 
 pub(crate) fn add(app: &mut App) {
     app.init_resource::<Toggled>()
+        .init_resource::<Moved>()
         .insert_resource(HideWaits(Arc::new(talks_with)))
         .add_systems(PostStartup, hook_roots)
         .add_systems(FixedLast, hand_over.before(settle_moved).run_if(resource_exists::<Rpg>));
