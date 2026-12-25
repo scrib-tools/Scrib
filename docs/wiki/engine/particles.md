@@ -33,6 +33,9 @@ used objects ask too, each **off** by a switch of its own.
   (`height_m` in `gpu_particles.rs`) and names a record's effect, played as high as the emitter was (`StandingFx::size`), or `none`. It also takes emitters the format
   has no word for, but none born along nodes or moving in the model. Shipped: only the made-up models of `level-fire`. Which pictures the real models have:
   `cargo test -p mw_assets --test emitters_install every_emitter_of_the_models -- --ignored --nocapture` with an install.
+- **A sheet of frames** (`flipbook`; `Flipbook` in `superfargoth/crates/sf_fx/src/def.rs`, `superfargoth/crates/sf_fx_bevy/src/shaders/fragment_book.wgsl`): light, cover and the way to the next frame as
+  numbers, so 30 frames a second look like more; with `lit` a second page says how much light gets through from each side, and `Lights::key` (`pool.rs`) from where it comes.
+  Torch, campfire and smoke have one, made by `superfargoth/tools/fluid_sheet/fluid_sheet.py`. One more needs: a JSON file there, its picture, a line in an effect file.
 - **Where rain lands** (`shape: Landing(..)`): births read the rain's shelter map, its picture and matrix in `Landing`
   (`superfargoth/crates/sf_render_order_bevy/src/landing.rs`, written by `superfargoth/crates/sf_precip_bevy/src/occlusion.rs`): the ground, water, edges, below edges
   (`superfargoth/crates/sf_fx_bevy/src/shaders/landing_init.wgsl`). None until the map held still for two frames. What moves is not in the map: skinned meshes, a
@@ -52,6 +55,11 @@ used objects ask too, each **off** by a switch of its own.
 - **Upright cards** (`facing: Upright`, `shaders/facing_upright.wgsl`): stand on their place along the world's up, `tall` widths high, turned to the
   eye round themselves alone. `lean` (seconds): the tip goes wind × `lean` aside, the card gets no longer. The wind is the one `wind` uses
   (`Weather::wind`, one for all seats of an instance); with `lean` above 0 an instance's properties are written whenever it changes.
+- **Leaves, shards** (any of these: `Variant::loose`, attributes of their own, files without them carry nothing). `facing: Tumble`: the card turns any
+  way, not to the eye; `start_deg` tips it over from lying flat, `spin_deg_s` tips it on about a level axis of its own (`shaders/loose_update.wgsl`). `sway: (aside_m, every_s, tilt_deg)`: it
+  swings aside on its way and tips back at the ends. `lies_s: (from, to)`: it comes to rest on the ground that who asks tells (`PlayFx::ground`, a plane;
+  none told: it falls through) and lies there so long; size and colour stay as they were, `fade_s` ends it. `PlayFx::spread`: the half size of a `Sphere` or
+  `Box` told by who asks, the cards keep theirs. A `StandingFx` knows no ground and no spread.
 - **Light on `Lit` ones**, one sum per instance on the CPU: sun, moon, sky (`light_of`) and the point lights in reach (`lamp_light`, both
   `superfargoth/crates/sf_render_order_bevy/src/light.rs`). The sky's part is `SkyIrradiance` (same file), which
   `sf_sky_bevy` writes each frame from `SkyState::sky_irradiance`; the water's and the shore's spray read it too. Only without a told sky is it a

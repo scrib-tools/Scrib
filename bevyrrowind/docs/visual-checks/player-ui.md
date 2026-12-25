@@ -494,6 +494,7 @@ Load ask before loading another? Is the wording plain? Reached headless: `contin
 - Do: in third person talk to the trader; again with a wall behind you, and standing very close; then in first person. Switch the row while talking.
 - Questions (yes/no): 1. Does the person stand in the clear middle, with nothing of your own back before them? 2. Is the way in and out
   calm? 3. In first person, does the look settle on them without a jerk?
+  4. In the game: talk from behind to someone who sits (Arrille). Do you see their face?
 - Proof: `sf_camera` `tests_talk`, `sf_camera_bevy` `tests_talk` (both views, walls, back again), `mw_rpg_bevy` `talk_camera` (the open talk screen).
 - Status: awaiting owner. Source: dialogue-presentation.md "As built: the first shot".
 
@@ -704,6 +705,14 @@ Questions are in `inventory.kit.ron` (INV-W5). The pack has two helmets, two pai
 - Look for: under the name a thin bar in the text's colour and "NN/100"; both move at once; after Goodbye only part of it lasts. Off: no gap.
 - Reach: `mw_rpg_bevy` `admire_moves_the_standing_at_once`, `a_good_deal_moves_it` (made-up records); `mw_exterior_bevy` `the_talk_lab_kit_sends_each_lab_command_and_confirms_it` (the switch is on the panel).
 - Questions: (1) Is it clear without a word that this is how much the person likes you? (2) Does it move at once after Admire, a bribe and a deal? (3) Is it quiet enough, and easy to read? (4) Do you want it on in the game?
+- Not seen by the builder.
+
+### DJ-20: a light on the person talked to (`bevyrrowind scene level-talk-night`, camera `talk`, midnight, clear)
+- Kind: test scene, awaiting owner (2026-12-25). On in this scene, off in the game (`light.face.enabled`).
+- Do: F11, walk to Arrille, talk. Insert: "Light on who you talk to, in the dark" switches it during the talk, the slider makes it brighter.
+- Look for: a soft warm light on the face from beside the camera; it comes and goes softly; the ground behind stays as it was. By day there is none.
+- Reach: `sf_sky_bevy` `face_light::tests`, `mw_rpg_bevy` `the_camera_has_the_speaker_while_the_talk_is_open`, `mw_exterior_bevy` `the_talk_lab_kit_sends_each_lab_command_and_confirms_it`.
+- Questions: (1) Can you read the face with it, and does the night still look like night? (2) Does it come and go softly? (3) Is what stands behind the person left as it was?
 - Not seen by the builder.
 
 ### UI-START: the start page (`cargo run -p sf_ui_screens --example start_page`)

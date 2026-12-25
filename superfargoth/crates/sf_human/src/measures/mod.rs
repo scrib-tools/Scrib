@@ -11,7 +11,7 @@ mod shaping;
 pub(crate) mod solve;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use book::{
     Axis, Book, HUMAN_RECORDS, Measure, Pick, Point, Population, Preset, Reading, Slider, Unit,

@@ -316,3 +316,19 @@ fn gear_made_in_play_wears_as_the_contents_does() {
     f.hit(f.foe, f.player, GuardResult::Held, (12.0, 0.0, 0.0));
     assert_eq!(f.worn(MwSlot::CarriedLeft), Some(38), "the blow's whole 12");
 }
+
+/// A blade at 40 of 100 is worth 0.4 of its damage in the hand; worn down in a fight, less (80 points at 0.1 cost 8).
+#[test]
+#[allow(clippy::cast_precision_loss)] // condition points
+fn the_weapon_in_hand_is_worth_its_condition() {
+    let share = |f: &Fight| f.app.world().get::<HeldCondition>(f.player).expect("a weapon in hand").share;
+    let mut f = Fight::new(&[(SWORD, 40)]);
+    f.app.world_mut().run_schedule(FixedUpdate);
+    assert!((share(&f) - 0.4).abs() < 1e-6, "{}", share(&f));
+    let (player, foe) = (f.player, f.foe);
+    f.hit(player, foe, GuardResult::Unguarded, (80.0, 80.0, 0.0));
+    f.app.world_mut().run_schedule(FixedUpdate);
+    let left = f.app.world().resource::<Rpg>();
+    let left = Piece::at(&left.state.pc, left.records(), MwSlot::CarriedRight).unwrap().condition;
+    assert!(left < 40 && (share(&f) - left as f32 / 100.0).abs() < 1e-6, "{left}: {}", share(&f));
+}

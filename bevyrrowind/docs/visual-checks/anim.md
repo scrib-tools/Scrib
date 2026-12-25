@@ -246,6 +246,15 @@ leaning or sitting does (a little movement, no jitter)? yes/no, or name the one 
 the hold starts or when they stand up? (name it, or no) (3) Do the bar user's forearms stay on the counter (not in it)?
 yes/no. Reachable: `level::life_actions_reach_tests` (all four stations land on their boxes from the real bake). **Owner 2026-12-03 re-check 2: PASS.** (1) yes, they hold still. (2) no pop. (3) not answered. Still no walk-in (needs the walk stop clips, BG-200).
 
+### ANIM-20: walk, jog and sprint, the new moves against Morrowind's (`owner_launch.sh scene level-gait-lab`)
+- Kind: test scene `level-gait-lab` (after a `bevyrrowind bake` with the `scrib-motiongen` library holding `generated/loco3/`; without it the first row changes nothing), noon, camera `start`, you in third person on flat ground.
+- Panel only (Insert, pad L3+R3; `levels/gait-lab.kit.ron`), no keys. "Moves": Morrowind's (the game now) or the new ones (`anim.gait.new_loops`, off by default). "Pace": what moving does, walk, jog or sprint; here it decides, not the sprint button.
+- Do: unarmed, pick a pace, close the panel, move; then the other moves at the same pace. Look from behind and from the side.
+- **FAIL (owner 2026-12-07), the same new clips against the November loops:** "elbows very high and far away from the body, the running is very stiff and the walking is feminine for a male character" (`docs/reviews/loco-session-postmortem-2026-12-07.md`). The clips have not changed since. New here: they stand against Morrowind's.
+- Reachable (headless): `mw_exterior_bevy` `level::gait_lab::tests` (rows bound, the switch moves, each pace gives its command and speed). That the new clips play needs the bake: not tested in the scene.
+- Ask (yes/no): (1) With the new moves, does the body face where you go, and do the feet stay put on the ground? (2) With the new moves, do the arms and the back look natural (elbows close to the body, not stiff)? (3) Are the new moves better than Morrowind's at walk, jog and sprint (if only at some, which)?
+- Status: awaiting owner (2026-12-25), against Morrowind's moves.
+
 ### ANIM-21: raw turns, starts, stops and pivot (`clip-preview --browse "<repo>/animation packs/generated/pivots1"`)
 - Kind: raw takes, 3 per move, before any wiring; the viewer locks no feet.
 - **Owner 2026-12-07: 18 keep, 1 maybe, 5 reject** (`verdicts.toml` in the pack folder). Keep: turn.left.180 00 02, turn.left.90 00 01 02, turn.right.180 01 02, turn.right.90 00 02, walk.pivot.180 00 01, walk.start 00 01, walk.stop.left 00 02, walk.stop.right 00 01 02. Maybe: turn.left.180 01. Reject: turn.right.180 00, turn.right.90 01, walk.pivot.180 02, walk.start 02, walk.stop.left 01.
@@ -272,3 +281,11 @@ yes/no. Reachable: `level::life_actions_reach_tests` (all four stations land on 
 - Reachable (headless): `mw_player_bevy` `tests_body_lab`. Measured: `mw_graphs` `slope_walk::hips_over_the_feet`, `slope_walk::sway`.
 - Ask (yes/no): (1) Up and down the ramp and stairs: with `Alt+5` on, does the walk look less crouched, with the feet still on the ground? (2) Does the body bob more than you like at a walk uphill? (3) Start, stop and turn at a jog: with `Alt+6` on, does the body lean into it without looking drunk or stiff? (4) Do the controls feel exactly the same on and off?
 - **PASS (owner 2026-12-08), hips and lean:** "I think it's alright for both. The hips is not very noticeable but I think it works." Both are on by default since. Seen on the player only, not yet on NPCs.
+
+### ANIM-24: a body that stops steps, it does not slide (`owner_launch.sh scene level-steps`)
+- Kind: test scene `level-steps` (dev build, after a `bevyrrowind bake`), noon, cameras `row` and `feet`, F11 for the player on the same floor. Panel (Insert): `Step into the stance` on / off (`anim.steps.on`; on in this scene, off in the game), time of a step, lift, how near a foot stays.
+- Built: when somebody stops, each foot stays where it stands; one that is more than 8 cm off its place is lifted and set there, one after the other, 0.28 s each. The same after a small turn or a push. Everybody has it, the player too.
+- Do: half a minute on the four people's feet as they stop; the switch off, and on again; then F11 and walk, run and stop yourself.
+- Reachable: the ways, speeds, stops and panel rows by `mw_exterior_bevy` `level::foot_steps_tests` (files alone); that every NPC settles by steps needs the install and the bake (same file, skips without them; never run yet).
+- Ask (yes/no): (1) With the steps on, do the feet stay put on the ground when somebody stops, and step into place one after the other? (2) Does the step after the stop look like a person settling, not like a stamp or a limp? (3) Does your own character still stop as directly as before?
+- Status: awaiting owner (2026-12-25). Not seen in the game.

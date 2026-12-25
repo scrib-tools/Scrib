@@ -40,18 +40,33 @@ fn the_engines_layouts_are_usable() {
 /// The column: name, words, topics and goodbye below each other in one box, away from the person, all with room.
 #[test]
 fn the_column_leaves_the_person_free() {
-    let mut ui = Ui::new();
+    column_fits(Ui::new(), "the test's screen");
+}
+
+/// The same on the smallest and a 4K screen, up to the largest text and interface a player can set.
+#[test]
+fn the_column_fits_every_screen_and_text_size() {
+    for size in [UVec2::new(1280, 720), UVec2::new(3840, 2160)] {
+        for sizes in demo::sizes::SIZES {
+            let mut ui = Ui::sized(size, |_| {});
+            sizes.choose(&mut ui.app);
+            column_fits(ui, &format!("{size}, {sizes:?}"));
+        }
+    }
+}
+
+fn column_fits(mut ui: Ui, on: &str) {
     ui.world_mut().resource_mut::<TalkLayouts>().set_records(&records(""));
     let root = open_dialogue(&mut ui);
     ui.frames(3);
     let [column] = boxes(&mut ui)[..] else { panic!("one box") };
     let (column, screen) = (rect(&ui, column), rect(&ui, root));
-    assert!(column.min.x > screen.min.x + 0.5 * screen.width() && column.max.x < screen.max.x && column.max.y < screen.max.y, "{column:?} of {screen:?}");
+    assert!(column.min.x > screen.min.x + 0.5 * screen.width() && column.max.x < screen.max.x && column.max.y < screen.max.y, "{on}: {column:?} of {screen:?}");
     let mut below = column.min.y;
     for part in TalkPart::ALL {
         let at = rect(&ui, dialogue(&ui, root).1.placed(part));
-        assert!(at.min.y >= below - 0.5 && at.height() > 20.0 && at.max.y <= column.max.y + 0.5, "{part:?}: {at:?} in {column:?}");
-        assert!(at.min.x >= column.min.x && at.max.x <= column.max.x + 0.5, "{part:?}: {at:?} in {column:?}");
+        assert!(at.min.y >= below - 0.5 && at.height() > 20.0 && at.max.y <= column.max.y + 0.5, "{on}: {part:?}: {at:?} in {column:?}");
+        assert!(at.min.x >= column.min.x && at.max.x <= column.max.x + 0.5, "{on}: {part:?}: {at:?} in {column:?}");
         below = at.max.y;
     }
 }

@@ -262,6 +262,18 @@ impl Vfs {
         original.into_iter().chain(alts).max_by_key(|(rank, _)| *rank).map(|((s, _), p)| (p, s))
     }
 
+    /// Every file with the extension `replaced` whose place a file of the same name in one of the `alternates` formats takes
+    /// ([`Vfs::resolve_preferring`]), with that file: (replaced, instead), by path.
+    pub fn replacements(&self, replaced: &str, alternates: &[&str]) -> Vec<(VfsPath, VfsPath)> {
+        // From the alternates, for they are few and a game's old files many.
+        let modern = self.index.keys().filter(|p| p.extension().is_some_and(|e| alternates.contains(&e)));
+        let old: std::collections::BTreeSet<VfsPath> = modern.map(|p| p.with_extension(replaced)).filter(|p| self.contains(p)).collect();
+        old.into_iter()
+            .filter_map(|p| self.resolve_preferring(&p, alternates).map(|(by, _)| (p, by)))
+            .filter(|(p, by)| p != by)
+            .collect()
+    }
+
     /// Number of mounted sources; the next mounted one gets this index.
     pub fn source_count(&self) -> usize {
         self.sources.len()

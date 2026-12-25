@@ -18,7 +18,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use mw_script::{AiCall, CrimeFn, MoveCall, PlaceRead, StatCall, WorldRead};
+use mw_script::{AiCall, AskCall, AskFn, CrimeFn, MoveCall, PlaceRead, StatCall, WorldRead};
 use mw_script::ast::{Axis, Ident, Target as AstTarget, VarRef, VarType};
 use mw_script::interp::store;
 use mw_ui::message::{MessageArg, message_box_from_args};
@@ -164,6 +164,9 @@ pub enum GameOp {
     /// `Enable` (`on`) or `Disable`: `target` is back in the world, or out of it with its state kept. Never the player or
     /// an inventory item, and only when that changes something.
     SetEnabled { target: Target, on: bool },
+    /// `AddSpell` (`learn`) or `RemoveSpell`: into or out of `target`'s book. A disease, a curse or an ability starts or
+    /// ends with it. Whether there is such a spell is the host's to check.
+    Spell { target: Target, spell: RecordId, learn: bool },
     /// A script turned or slid `placement` to `pose` ([`MoveCall`]). Absolute, and only when that changes something: of
     /// several in a tick the last one holds.
     MoveObject { placement: u128, pose: ScriptPose },
@@ -279,6 +282,18 @@ pub trait MwWorld {
         0.0
     }
 
+    /// `Random`: a whole number below `sides` (at least 1), another at each call. Default: `None` (no dice).
+    fn roll(&self, sides: u32) -> Option<u32> {
+        let _ = sides;
+        None
+    }
+
+    /// One of the other reads of [`AskFn`]. Default: `None` (not known).
+    fn ask(&self, ctx: &ConversationCtx, target: &Target, call: &AskCall) -> Option<f64> {
+        let _ = (ctx, target, call);
+        None
+    }
+
     /// The actor `target` names (`None`: the player, or no such actor). Default: the speaker.
     fn actor(&self, ctx: &ConversationCtx, target: &Target) -> Option<ActorKey> {
         (*target == Target::Speaker).then_some(ctx.speaker)
@@ -345,6 +360,8 @@ pub struct Overlay {
     deaths_seen: Vec<Target>,
     /// Who this run showed (`true`) or hid. By key: an object and its own name are the same one.
     enabled: HashMap<ActorKey, bool>,
+    /// Spells this run gave (`true`) or took.
+    spells: HashMap<(Target, RecordId), bool>,
     /// Where this run moved things to, by placement: an object and its own name are the same one.
     poses: HashMap<u128, ScriptPose>,
 }
@@ -736,6 +753,30 @@ impl<'a> GameRun<'a> {
     fn pose_of(&self, target: &Target) -> Option<(u128, ScriptPose, ScriptPose)> {
         let (placement, now, start) = self.view.env.script_pose(self.view.ctx, target)?;
         Some((placement, self.overlay.poses.get(&placement).copied().unwrap_or(now), start))
+    }
+
+    /// An [`AskCall`] on `target`: the world's answer over this run's own spells, or a [`GameOp::Spell`]. `None`: not known.
+    pub fn ask(&mut self, target: &Target, call: &AskCall) -> Option<f64> {
+        let spell = || (target.clone(), rid(&call.ids[0]));
+        match call.function {
+            AskFn::Random => {
+                // `OpenMW` ends the script over a negative number; 0 reads 0.
+                let sides = u32::try_from(mw_script::interp::to_int(call.value)).ok().filter(|&n| n > 0);
+                sides.map_or(Some(0.0), |n| self.view.env.roll(n).map(f64::from))
+            }
+            AskFn::AddSpell | AskFn::RemoveSpell => {
+                let learn = call.function == AskFn::AddSpell;
+                let key = spell();
+                // A carried thing has no book.
+                if !matches!(target, Target::Stack { .. }) && !key.1.as_str().is_empty() {
+                    self.ops.push(GameOp::Spell { target: key.0.clone(), spell: key.1.clone(), learn });
+                    self.writes().spells.insert(key, learn);
+                }
+                Some(0.0)
+            }
+            AskFn::HasSpell if let Some(&known) = self.overlay.spells.get(&spell()) => Some(f64::from(u8::from(known))),
+            _ => self.view.env.ask(self.view.ctx, target, call),
+        }
     }
 
     /// `ShowMap`: appends its [`GameOp::ShowMap`]; `false` (and no op) for an empty prefix, which

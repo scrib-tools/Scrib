@@ -83,6 +83,10 @@ pub struct Sense {
     /// What the carried load allows (inventory.md "Weight", INV7): the game's adapter grades it.
     /// Default: no limit.
     pub limit: crate::MoveLimit,
+    /// A wall beside the body that may be run on: asked for in the air with the free run on.
+    pub wall: Option<crate::WallSense>,
+    /// No room to stand up here: asked for while a drive keeps the body low.
+    pub low_ceiling: bool,
 }
 
 /// A swimming body, as the shell senses it.
@@ -272,6 +276,10 @@ pub struct ActionOutput {
     pub clock: (ClockTime, ClockTime),
     pub events: Vec<ActionEvent>,
     pub refusals: Vec<Refusal>,
+    /// A drive keeps the body this low for the mover step, as a share of its own height (a slide).
+    pub body_height: Option<f32>,
+    /// A drive's vertical speed for the mover step, m/s: set instead of falling (a wall run).
+    pub rise: Option<f32>,
 }
 
 /// A Warp move's pose at the end of a tick.
@@ -310,6 +318,8 @@ impl ActionOutput {
         self.warp = None;
         self.clip = None;
         self.takeover = None;
+        self.body_height = None;
+        self.rise = None;
         self.events.clear();
         self.refusals.clear();
     }
@@ -330,6 +340,7 @@ struct Facts {
     mode: Mode,
     focus: Option<Focus>,
     obstacle: Option<Obstacle>,
+    wall: bool,
     body_height: f32,
     moveset: Option<MovesetKey>,
     /// The stick's side of the lock target (locked and the stick active).
@@ -408,6 +419,9 @@ impl Facts {
                 _ => return Err(Refused::Probe),
             }
         }
+        if e.probe == Some(ProbeNeed::Wall) && !self.wall {
+            return Err(Refused::Probe);
+        }
         Ok(())
     }
 }
@@ -462,6 +476,7 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
         mode_refused.insert(ActionClass::Sprint);
     }
     update_mode(&mut state.mode.mode, cmd, stick_active, mode_refused, swimming);
+    let down = state.freerun.command(&p.freerun, cmd, sense, state.mode.mode);
 
     // 2. Clock.
     state.clock.advance();
@@ -475,6 +490,12 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
     let gates_of = |cur: Option<usize>, state: &ActionState| {
         cur.map_or(Gates { ended: true, ..Gates::OPEN }, |i| {
             let r = rules.at(i);
+            if r.rule.drive.is_some() {
+                // Its exit and its `breaks` end it, never the clip or the stick; nothing does under a low ceiling.
+                let cancel = if sense.low_ceiling { ClassSet::EMPTY } else { ClassSet::of(&r.rule.breaks) };
+                let accept = if sense.low_ceiling { ClassSet::EMPTY } else { ClassSet::ALL };
+                return Gates { accept, cancel, unrestricted: false, ended: false };
+            }
             if stood(r, state.clock.elapsed) { Gates { ended: true, ..Gates::OPEN } } else { gates(r, ctx.slots, state.clock.elapsed) }
         })
     };
@@ -488,9 +509,13 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
     let held = seated || cur.is_some_and(|i| rules.at(i).rule.owner == Owner::Physics);
     let g = gates_of(cur, state);
     let g = if held { Gates { accept: ClassSet::EMPTY, ..g } } else { g };
-    let pressed = if held { ClassSet::EMPTY } else { cmd.buttons.pressed.intersection(ClassSet::LATCHABLE) };
+    let mut pressed = if held { ClassSet::EMPTY } else { cmd.buttons.pressed.intersection(ClassSet::LATCHABLE) };
+    if down && !held {
+        pressed.insert(ActionClass::Down);
+    }
+    let on_wall = state.freerun.wall().is_some();
     for c in pressed.iter() {
-        if c == ActionClass::Jump && !sense.grounded && !coyote && !swimming {
+        if c == ActionClass::Jump && !sense.grounded && !coyote && !swimming && !on_wall {
             state.timers.jump_pressed = Some(tick);
         } else if g.accept.contains(c) {
             state.buffer.latched.insert(c);
@@ -528,6 +553,7 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
         mode: state.mode.mode,
         focus: sense.focus,
         obstacle: sense.obstacle,
+        wall: sense.wall.is_some_and(|w| !state.freerun.ran_on(w.normal)),
         body_height: p.height,
         moveset: state.mode.moveset,
         lock_side: lock_dir(sense).filter(|_| stick_active).and_then(|d| StickSide::of(d, stick)),
@@ -571,6 +597,7 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
                     ExitOn::Stand => stand && !fresh,
                     ExitOn::Arrived => approach.is_some_and(|a| a.arrived(i)) && !fresh,
                     ExitOn::HandBack => sense.handed_back && !fresh,
+                    ExitOn::Spent => state.freerun.spent() && !fresh,
                     ExitOn::Released { after } => let_go && state.clock.elapsed >= *after,
                 });
                 // An automatic move lasts while its entry holds.
@@ -589,10 +616,19 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
         // An offer fires where an Interact press would, without latching.
         let offering = offer.is_some() && cancel.contains(ActionClass::Interact);
         let exit_target = exit.and_then(|(_, to)| to);
+        // The stick walks out of a clip's tail, never out of a drive.
+        let drives = cur.is_some_and(|i| rules.at(i).rule.drive.is_some());
 
         let mut winner = None;
         for &i in rules.priority() {
             let r = rules.at(i);
+            if r.rule.drive.is_some() && !p.freerun.enabled {
+                continue;
+            }
+            // A drive that started this tick outranks what comes after it: a roll out of a landing is not that landing.
+            if Some(i) == cur && drives && !open && started.contains(&i) {
+                break;
+            }
             let by = r.classes.intersection(firing);
             let requested = !by.is_empty() || (offering && r.rule.entry.offered);
             // The current move restarts once it is over (ended, exited or lapsed), or earlier when
@@ -600,7 +636,7 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
             if (Some(i) == cur && !open && !requested) || started.contains(&i) || state.timers.redo.iter().any(|&(k, _)| k == r.key) {
                 continue;
             }
-            let other = forced(r) || exit_target == Some(i) || (auto_ok && (automatic(r) || r.rule.entry.auto_in.contains(&facts.mode)));
+            let other = forced(r) || exit_target == Some(i) || (auto_ok && ((automatic(r) && (open || !drives)) || r.rule.entry.auto_in.contains(&facts.mode)));
             if !(requested || other) {
                 continue;
             }
@@ -673,6 +709,15 @@ pub fn step(ctx: &StepCtx<'_>, state: &mut ActionState, cmd: &Command, sense: &S
     if let Some(walk) = approach::intent(ctx, state, cur, sense, facts.mode) {
         out.intent = walk;
     }
+    let driven = cur.is_some_and(|i| rules.at(i).rule.drive.is_some());
+    if facts.landed && !driven && -facts.vspeed >= p.freerun.stumble_mps {
+        state.freerun.stumble();
+    }
+    state.freerun.build(&p.freerun, cmd, sense, state.mode.mode, stick_active, p.gaits.get(Gait::Sprint).forward * p.profile(Mode::FreeRun).speed_scale);
+    if state.mode.mode == Mode::FreeRun && out.steers {
+        state.freerun.quicken(&p.freerun, &mut out.intent);
+    }
+    state.freerun.drive(p, cur.map(|i| rules.at(i)), cmd, sense, out);
     if state.clock.rate < RATE_ONE {
         out.intent.desired_velocity *= f32::from(state.clock.rate) / f32::from(RATE_ONE);
     }
@@ -1141,6 +1186,7 @@ fn start(
     state.clock = ActionClock { rate: state.clock.rate, ..ActionClock::default() };
     state.buffer = InputBuffer::default();
     state.warp = warp;
+    state.freerun.start(r, sense);
     if r.classes.contains(ActionClass::Jump) {
         state.timers.jump_pressed = None;
     }

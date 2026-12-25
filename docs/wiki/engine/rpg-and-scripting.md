@@ -142,6 +142,8 @@ the console. The sandboxed Luau runtime exists in the framework and is parked.
 - **Magic as files, off in the game** (`magic.words.enabled`; the host's half: `mw_rpg_bevy/src/cast/words.rs`, tables: `read_words` in
   `mw_rpg_bevy/src/effects.rs`, content: `base/records/magic_words.ron`; `superfargoth/docs/specs/magic.md` M1; `sf_effects/src/data.rs`): records
   `sf.effects.effect`, `.word`, `.spell`; `MagicTables::build` reads them, leaves bad ones out and names them (`MagicIssue`).
+  How it is cast can be a word too (`Word::Casts`, behind the first word). `SpellDraft` (`sf_effects/src/draft.rs`) puts a sentence together word by word: what fits next and why not
+  (`SentenceError`), what each word costs; no window uses it yet.
   A spell is a sentence of words that `compile` (`sf_effects/src/words.rs`) makes into `SourceDef`s; limits `magic.words.*`
   (`WordLimits`). Tags: `EffectDef::grants` and `Effects::tags`, asked by `has_tag`; `needs` asks them at the landing
   (`sf_effects/src/facts.rs`). `run_casts` and

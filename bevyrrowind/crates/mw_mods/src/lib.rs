@@ -176,6 +176,8 @@ fn base_kinds() -> RecordDb {
     mw_world::changes::register_kinds(&mut db).expect("placement change kind registers once");
     mw_world::start::register_kinds(&mut db).expect("start place kind registers once");
     mw_world::item_surfaces::register_kinds(&mut db).expect("item surface kind registers once");
+    mw_weather::sf_surface::print::register_kinds(&mut db).expect("print shape kind registers once");
+    mw_world::foot_prints::register_kinds(&mut db).expect("print rule kind registers once");
     sf_controller::register_surface_kinds(&mut db).expect("texture surface kind registers once");
     sf_world::terrain_blend::register_kinds(&mut db).expect("terrain blend kind registers once");
     register_map_kinds(&mut db).expect("map kinds register once");
@@ -194,16 +196,16 @@ fn base_kinds() -> RecordDb {
     sf_fx::register_kinds(&mut db).expect("effect kind registers once");
     sf_cloth::register_kinds(&mut db).expect("cloth kind registers once");
     sf_human::measures::register_kinds(&mut db).expect("human kinds register once");
+    sf_human::faces::register_face_kinds(&mut db).expect("face kind registers once");
+    sf_human::races::register_race_kinds(&mut db).expect("race kinds register once");
     sf_heat::register_kinds(&mut db).expect("hot air kind registers once");
     mw_world::light_heat::register_kinds(&mut db).expect("light heat kind registers once");
     sf_audio::register_kinds(&mut db).expect("audio kinds register once");
     db
 }
 
-/// Modern formats and the legacy ones they replace (`mw_assets::TEXTURE_ALTERNATES`,
-/// the glTF importer); see [`ContentAdapter::modern_alternates`].
-pub const MODERN_ALTERNATES: &[(&str, &[&str])] =
-    &[("ktx2", &["dds", "tga", "bmp"]), ("png", &["dds", "tga", "bmp"]), ("glb", &["nif"]), ("gltf", &["nif"])];
+/// The list behind [`ContentAdapter::modern_alternates`].
+pub use mw_vfs::MODERN_ALTERNATES;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -738,6 +740,9 @@ impl ContentAdapter for MwAdapter {
         mw_world::start::register_kinds(db).expect("start place kind registers once");
         // What an item is made of, by its class or its id (`mw.item.surface`; any mod may add or patch them, audio.md "Impacts").
         mw_world::item_surfaces::register_kinds(db).expect("item surface kind registers once");
+        // Prints in snow and ash: the shapes (`sf.surface.print`) and who leaves which (`mw.foot.print`; any mod may add or patch them, foot-shapes.md).
+        mw_weather::sf_surface::print::register_kinds(db).expect("print shape kind registers once");
+        mw_world::foot_prints::register_kinds(db).expect("print rule kind registers once");
         // What a model is made of, by a word in its textures' names (`sf.surface.texture`; any mod may add or patch them, audio.md "Impacts").
         sf_controller::register_surface_kinds(db).expect("texture surface kind registers once");
         // What breaks, as what (`mw.break.class` / `.object` / `.whole`; any mod may add or patch them, interaction-adapter.md "Breakables").
@@ -781,8 +786,11 @@ impl ContentAdapter for MwAdapter {
         sf_fx::register_kinds(db).expect("effect kind registers once");
         // Kinds of cloth (`sf.cloth.kind`, a file each in `records/cloth/`; any mod may add or patch them, cloth.md).
         sf_cloth::register_kinds(db).expect("cloth kind registers once");
-        // The human's sliders and ready people (`sf.human.*`; any mod may add or patch them, human-measures.md).
+        // The human's sliders and ready people, how old heads and bodies are read, and the peoples' build and skin (`sf.human.*`; any mod may
+        // add or patch them, human-measures.md, human-faces.md, human-races.md).
         sf_human::measures::register_kinds(db).expect("human kinds register once");
+        sf_human::faces::register_face_kinds(db).expect("face kind registers once");
+        sf_human::races::register_race_kinds(db).expect("race kinds register once");
         // Hot air that bends the picture (`sf.heat.source`; any mod may add or patch them, heat-haze.md).
         sf_heat::register_kinds(db).expect("hot air kind registers once");
         // Which placed fires have it (`mw.light.heat`; any mod may add or patch them, heat-haze.md).

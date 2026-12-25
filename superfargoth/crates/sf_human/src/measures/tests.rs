@@ -5,7 +5,7 @@ use crate::sample::made_up;
 use crate::{Deltas, HumanModel, HumanShape, Shape, ShapeKind, evaluate};
 
 /// The made-up human with six numbers, none of which is a slider by itself: each changes several things.
-fn model() -> HumanModel {
+pub(crate) fn model() -> HumanModel {
     let mut m = made_up();
     // Arms are what is left and right of the trunk.
     let arm = |p: [f32; 3]| {
@@ -80,7 +80,7 @@ const RECORDS: &str = r#"[
   define(kind: "sf.human.preset", id: "giant", value: (weights: { "tall": 2.5, "heavy": 1.5 })),
 ]"#;
 
-fn book(more: &str) -> Book {
+pub(crate) fn book(more: &str) -> Book {
     let mut db = RecordDb::new();
     register_kinds(&mut db).unwrap();
     let source = db.add_source("test", &[]);
