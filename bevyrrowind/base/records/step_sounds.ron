@@ -7,9 +7,8 @@
 // of each layer plays, the one that fits best (the ground counts more than the footwear, that more than the speed), and the layers
 // sound together. `sounds`: SOUN ids or `sf.audio.cue` ids; []: this layer is silent.
 //
-// Rows with a ground are heard while `audio.step.enabled` is on (off in the game). The sounds were chosen by measurement on the laptop
-// (25 December 2026, docs/briefs/lanes/sounds-chosen.md on `claude/orders`), nobody has listened yet; their files: `sounds.ron`. A run from
-// 3 m/s is a Guess.
+// Rows with a ground are heard while `audio.step.enabled` is on. The sounds are the owner's choice (25 December 2026), their files:
+// `sounds.ron`; metal and a run from 3 m/s are Guesses.
 [
   // By the boots alone: every ground without a row of its own, and all there is while the switch is off. The ids are those of
   // OpenMW 6b464b5f, apps/openmw/mwclass/npc.cpp `getSoundIdFromSndGen` and mwmechanics/character.cpp `DefaultLand`.
@@ -56,13 +55,13 @@
   define(kind: "sf.audio.step", id: "hard_run_medium_right", value: (events: ["right"], grounds: ["default", "wood", "stone", "metal", "glass"], wears: Some("medium"), from_mps: 3.0, sounds: ["step_hard_run_medium_right"])),
   define(kind: "sf.audio.step", id: "hard_run_heavy_left", value: (events: ["left"], grounds: ["default", "wood", "stone", "metal", "glass"], wears: Some("heavy"), from_mps: 3.0, sounds: ["step_hard_run_heavy_left"])),
   define(kind: "sf.audio.step", id: "hard_run_heavy_right", value: (events: ["right"], grounds: ["default", "wood", "stone", "metal", "glass"], wears: Some("heavy"), from_mps: 3.0, sounds: ["step_hard_run_heavy_right"])),
-  define(kind: "sf.audio.cue", id: "land_hard_bare", value: (sounds: ["scrib_foot_land_br"], pitch: (0.95, 1.05), volume: (0.757, 0.926))),
+  define(kind: "sf.audio.cue", id: "land_hard_bare", value: (sounds: ["scrib_foot_land_br", "DefaultLand"], levels: [1.0, 0.78], pitch: (0.95, 1.05), volume: (0.757, 0.926))),
   define(kind: "sf.audio.step", id: "hard_land_bare", value: (events: ["land"], grounds: ["default", "wood", "stone", "metal", "glass"], wears: Some("bare"), sounds: ["land_hard_bare"])),
-  define(kind: "sf.audio.cue", id: "land_hard_light", value: (sounds: ["scrib_foot_land_lt"], pitch: (0.95, 1.05), volume: (0.818, 1.000))),
+  define(kind: "sf.audio.cue", id: "land_hard_light", value: (sounds: ["scrib_foot_land_lt", "DefaultLand"], levels: [1.0, 0.81], pitch: (0.95, 1.05), volume: (0.818, 1.000))),
   define(kind: "sf.audio.step", id: "hard_land_light", value: (events: ["land"], grounds: ["default", "wood", "stone", "metal", "glass"], wears: Some("light"), sounds: ["land_hard_light"])),
-  define(kind: "sf.audio.cue", id: "land_hard_medium", value: (sounds: ["scrib_foot_land_md"], pitch: (0.95, 1.05), volume: (0.667, 0.815))),
+  define(kind: "sf.audio.cue", id: "land_hard_medium", value: (sounds: ["scrib_foot_land_md", "DefaultLand"], levels: [1.0, 1.11], pitch: (0.95, 1.05), volume: (0.667, 0.815))),
   define(kind: "sf.audio.step", id: "hard_land_medium", value: (events: ["land"], grounds: ["default", "wood", "stone", "metal", "glass"], wears: Some("medium"), sounds: ["land_hard_medium"])),
-  define(kind: "sf.audio.cue", id: "land_hard_heavy", value: (sounds: ["scrib_foot_land_hv"], pitch: (0.95, 1.05), volume: (0.740, 0.904))),
+  define(kind: "sf.audio.cue", id: "land_hard_heavy", value: (sounds: ["scrib_foot_land_hv", "DefaultLand"], levels: [1.0, 1.12], pitch: (0.95, 1.05), volume: (0.740, 0.904))),
   define(kind: "sf.audio.step", id: "hard_land_heavy", value: (events: ["land"], grounds: ["default", "wood", "stone", "metal", "glass"], wears: Some("heavy"), sounds: ["land_hard_heavy"])),
 
   // Soft ground: the land, and what is laid on it.
@@ -98,7 +97,7 @@
   define(kind: "sf.audio.step", id: "soft_run_medium_right", value: (events: ["right"], grounds: ["ground", "earth", "grass", "sand", "mud", "snow", "ash", "straw", "cloth"], wears: Some("medium"), from_mps: 3.0, sounds: ["step_soft_run_medium_right"])),
   define(kind: "sf.audio.step", id: "soft_run_heavy_left", value: (events: ["left"], grounds: ["ground", "earth", "grass", "sand", "mud", "snow", "ash", "straw", "cloth"], wears: Some("heavy"), from_mps: 3.0, sounds: ["step_soft_run_heavy_left"])),
   define(kind: "sf.audio.step", id: "soft_run_heavy_right", value: (events: ["right"], grounds: ["ground", "earth", "grass", "sand", "mud", "snow", "ash", "straw", "cloth"], wears: Some("heavy"), from_mps: 3.0, sounds: ["step_soft_run_heavy_right"])),
-  define(kind: "sf.audio.cue", id: "land_soft", value: (sounds: ["scrib_foot_dirtfoot_land", "scrib_foot_dirtfoot_land_md1"], pitch: (0.95, 1.05), volume: (4.874, 5.957))),
+  define(kind: "sf.audio.cue", id: "land_soft", value: (sounds: ["scrib_foot_dirtfoot_land", "scrib_foot_dirtfoot_land_md1", "scrib_foot_dirtfoot_land_hv1"], levels: [1.0, 1.0, 0.72], pitch: (0.95, 1.05), volume: (4.874, 5.957))),
   define(kind: "sf.audio.step", id: "soft_land", value: (events: ["land"], grounds: ["ground", "earth", "grass", "sand", "mud", "snow", "ash", "straw", "cloth"], sounds: ["land_soft"])),
 
   // What the ground adds to the boots. Metal is a Guess made of the boots' own sound at another pitch: nothing was chosen for it.
@@ -108,8 +107,8 @@
   define(kind: "sf.audio.step", id: "ground_metal", value: (events: ["left", "right", "land"], grounds: ["metal"], layer: "ground", sounds: ["step_ground_metal"])),
 
   // Water: feet in it, a fall into it, a stroke.
-  define(kind: "sf.audio.cue", id: "step_water", value: (sounds: ["FootWaterLeft", "FootWaterRight"], pitch: (0.95, 1.05), volume: (0.574, 0.702))),
-  define(kind: "sf.audio.cue", id: "splash_body", value: (sounds: ["scrib_envrn_splash_lrg"], pitch: (0.95, 1.05), volume: (0.675, 0.825))),
+  define(kind: "sf.audio.cue", id: "step_water", value: (sounds: ["FootWaterLeft", "FootWaterRight", "DefaultLandWater"], levels: [1.0, 1.0, 0.87], pitch: (0.95, 1.05), volume: (0.574, 0.702))),
+  define(kind: "sf.audio.cue", id: "splash_body", value: (sounds: ["scrib_envrn_splash_lrg", "scrib_envrn_splash_lrg2"], levels: [1.0, 0.97], pitch: (0.95, 1.05), volume: (0.675, 0.825))),
   define(kind: "sf.audio.cue", id: "swim_stroke", value: (sounds: ["Swim Left", "Swim Right"], pitch: (0.95, 1.05), volume: (0.645, 0.788))),
   define(kind: "sf.audio.step", id: "water", value: (events: ["left", "right"], grounds: ["water"], sounds: ["step_water"])),
   define(kind: "sf.audio.step", id: "water_land", value: (events: ["land"], grounds: ["water"], sounds: ["splash_body"])),

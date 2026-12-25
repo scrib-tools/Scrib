@@ -1,6 +1,6 @@
 # Event sounds: locks, traps, chests, raised skills
 
-Status 2026-12-25 (lane `sound`): slice 1 built, off, heard by nobody yet. Part of [audio.md](audio.md). Switch `audio.event.enabled`; scene
+Status 2026-12-25 (lane `sound`): slice 1 built, on in Morrowind (its own override); the owner heard the sounds on a page, not in the game. Part of [audio.md](audio.md). Switch `audio.event.enabled`; scene
 `level-break-in`, panel row "Locks and chests are heard".
 
 ## Goal
@@ -22,11 +22,12 @@ Bevy and the crates of audio.md "Backend" play sounds, none maps game events. In
 `LockAttempted`, `ContainerOpened`, `StatMessage`), cues (`sf.audio.cue`), `PlaySound`. Ideas only from the sources above.
 
 ## Owner
-Page: `docs/reviews/sheet-event-sounds-2026-12-25.html`, not answered yet. Built is what each way needs, with the original's own sounds.
+Page: `docs/reviews/sheet-event-sounds-2026-12-25.html`, not answered as such. 25 December 2026, 19:20, after listening to the page of sounds: "all the sounds seem very good. I think we can generally use both for diversity no?". So:
+both sounds for what repeats, the first alone for a signal (a lock that opens), on in the game.
 
 ## Design
 Record `sf.audio.event`, the id is the event: `cue` (on anything) and `on` (a word of the thing to a cue; `none` is silent). The host gives a
-thing's words, the closest first: the id of its record, then its kind (`door`, `container`). Events: `locked`, `opened`, `lock.opened`,
+thing's words, the closest first: the id of its record, for a door the sound it opens with, then its kind (`door`, `container`). Events: `locked`, `opened`, `lock.opened`,
 `lock.failed`, `lock.tool_broken`, `lock.impossible`, `lock.jammed`, `lock.forced`, `lock.struck`, `trap.disarmed`, `trap.sprung`,
 `skill.raised` (not positional; several in one frame once).
 

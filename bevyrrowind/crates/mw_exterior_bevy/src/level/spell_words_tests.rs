@@ -175,5 +175,5 @@ fn the_panel_opens_the_window_for_a_spell_from_words() {
     assert!(format!("{said:?}").contains("make a spell"), "{said:?}");
     yard.app.world_mut().resource_mut::<sf_effects_bevy::WordsEnabled>().0 = false;
     let said = press(yard.app.world_mut(), "make", None).expect("the row runs");
-    assert!(format!("{said:?}").contains("switch on"), "{said:?}");
+    assert!(format!("{said:?}").contains("magic-words-off"), "{said:?}");
 }
