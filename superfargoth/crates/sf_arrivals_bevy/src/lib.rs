@@ -155,7 +155,7 @@ mod tests {
     }
 
     /// Polls those still waiting; the indices let in.
-    fn let_in(waiting: &mut Vec<Option<Pin<Box<Admission>>>>) -> Vec<usize> {
+    fn let_in(waiting: &mut [Option<Pin<Box<Admission>>>]) -> Vec<usize> {
         let mut got = Vec::new();
         for (i, w) in waiting.iter_mut().enumerate() {
             if w.as_mut().is_some_and(ready) {
