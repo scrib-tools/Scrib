@@ -4,7 +4,6 @@
 /* The person stands behind the screen; the boxes of the layout have the ground (`ui.talk_layout` records). */
 .sf-dialogue {
     background-color: transparent;
-    background-image: none;
 }
 
 .sf-dialogue-box.framed,
