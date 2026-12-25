@@ -54,7 +54,7 @@ pub use frame::{
 };
 pub use precip_wind::{CALM_MPS, DIRECTION_TAU_S, DROP_HEIGHT_M, PrecipWindFilter, SPEED_TAU_S, TURN_MIN_MPS, UNCAPPED_DEG, calm_onset, drop_drift, tilt_deg};
 pub use map::{ClimateRaster, ClimateRow, MAP_EPSILON, MAP_LAYERS, MAP_SIZE, MAP_WGSL, MapGpuGeometry, MapTexel, MapUpdate, Site, WeatherMap, resolve_rects, row};
-pub use moving::{MAIN_KIND, MainWeather, PATCH_KIND, PatchKind, PatchPart, REGIME_KIND, Regime};
+pub use moving::{MAIN_KIND, MainWeather, PATCH_KIND, PatchKind, PatchPart, PatchScale, REGIME_KIND, Regime};
 pub use drawing::ClimateDrawing;
 pub use patch::{LivePatch, PatchEvent};
 pub use regime::MovingRecords;

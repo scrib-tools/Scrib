@@ -680,7 +680,7 @@ pub struct StrikeGround<'a> {
 
 /// A strike called by a spell, a quest or a test: at `at` (world X, Z), hitting exactly the altitude `altitude`, or
 /// seeking the highest place around when `None`. Its looks and its cloud base are those of the weather of `climate` at
-/// `time` (the default lightning where that weather has none).
+/// `time`, or of the storm that drifts over `at` (the default lightning where that weather has none).
 #[allow(clippy::too_many_arguments)]
 pub fn called_strike(
     book: &WeatherBook,
@@ -692,7 +692,8 @@ pub fn called_strike(
     (at, altitude): (DVec2, Option<f32>),
     seed: u64,
 ) -> LightningStrike {
-    let blend = state.blend(book, climate, time);
+    // The storm it comes from may be one that drifts over the place.
+    let blend = state.blend_at(book, &state.site_under_patches(book, &[(climate, 1.0)], at, time), time);
     let l = strike_rate(book, &blend).1.and_then(|p| book.p(p).record.lightning.clone()).unwrap_or_default();
     let cloud_base_m = cloud_base(book, &blend) + ground.cloud_base_lift_m;
     let foot = match altitude {

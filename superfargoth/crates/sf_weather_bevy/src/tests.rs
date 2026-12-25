@@ -665,7 +665,7 @@ fn the_valley_switch_follows_its_tunable_and_survives_a_reload() {
 /// once; a hot reload's new book and another world's map keep the switch.
 #[test]
 fn the_moving_weather_follows_its_tunable_at_the_camera() {
-    use sf_weather::{MainWeather, MovingRecords, PatchKind, PrecipKind, PrecipTerm};
+    use sf_weather::{MainWeather, MovingRecords, PatchKind, PatchScale, PrecipKind, PrecipTerm};
     let mut book = WeatherBook::new(
         [
             (id("clear"), WeatherPreset::default()),
@@ -721,7 +721,19 @@ fn the_moving_weather_follows_its_tunable_at_the_camera() {
     app.insert_resource(other);
     app.update();
     let w = app.world();
-    assert!(w.resource::<WeatherRecords>().0.moves_over(w.resource::<WorldWeatherMap>().map.raster()), "another world's map");
+    assert!(w.resource::<WeatherRecords>().0.moves_over(w.resource::<WorldWeatherMap>().map.raster(), PatchScale::default()), "another world's map");
+
+    // A slider on the patches resolves them anew, once.
+    let row = w.resource::<WeatherRecords>().0.patch_rows().next().unwrap();
+    let per_day = |app: &App| app.world().resource::<WeatherRecords>().0.patches_per_day(row);
+    let before = per_day(&app);
+    app.world_mut().write_message(sf_tunables_bevy::SetTunable::new("weather.patches.amount", "2", sf_tunables_bevy::SetBy::Console));
+    app.update();
+    app.update();
+    assert!((per_day(&app) - 2.0 * before).abs() < 1e-6 * before, "{before} a day, then {}", per_day(&app));
+    let still = Arc::as_ptr(&app.world().resource::<WeatherRecords>().0);
+    app.update();
+    assert_eq!(Arc::as_ptr(&app.world().resource::<WeatherRecords>().0), still, "nothing is resolved again while nothing changes");
 
     turn(&mut app, "false");
     assert!(!on(&app));

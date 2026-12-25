@@ -44,7 +44,7 @@ use bevy_platform::time::Instant;
 use sf_atmos_bevy::sf_atmos::{CloudWeather, FogBanks, FogLayer, FogSettings};
 use sf_diag_bevy::DiagCounters;
 use sf_sky_bevy::{GameClock, SkyConfig, SkySystems};
-use sf_weather::{ClimateIx, ClimateRaster, MAP_SIZE, Site, WeatherBook, WeatherFrame, WeatherInput, WeatherMap, WeatherState, evaluate_into};
+use sf_weather::{ClimateIx, ClimateRaster, MAP_SIZE, PatchScale, Site, WeatherBook, WeatherFrame, WeatherInput, WeatherMap, WeatherState, evaluate_into};
 use sf_wind_bevy::WindField;
 use sf_wind_bevy::sf_wind::WindSourceId;
 use sf_tunables::{AnyDef, Def, Group, Lifetime, Source, Unit, def};
@@ -124,9 +124,36 @@ pub const MOVING: Def<bool> = def!(bool "weather.moving" = false)
     .group(Group::Sky)
     .lifetime(Lifetime::Live);
 
+/// `weather.patches.amount` ([`MOVING`]): x how much of the time a place lies under drifting weather.
+pub const PATCH_AMOUNT: Def<f32> = def!(float "weather.patches.amount" = 1.0)
+    .range(0.0, 4.0)
+    .unit(Unit::Ratio)
+    .help("How often rain, storms and fog drift by (1 = as the weather records say, 0 = never); another value draws other weather")
+    .source(Source::Reference("identity: the weather records unchanged"))
+    .group(Group::Sky)
+    .lifetime(Lifetime::Live);
+
+/// `weather.patches.size` ([`MOVING`]): x the radius of the drifting patches; larger ones are fewer.
+pub const PATCH_SIZE: Def<f32> = def!(float "weather.patches.size" = 1.0)
+    .range(0.5, 4.0)
+    .unit(Unit::Ratio)
+    .help("Size of the rain, storms and fog that drift by (1 = as the weather records say); larger ones are fewer, so it rains as often")
+    .source(Source::Reference("identity: the weather records unchanged"))
+    .group(Group::Sky)
+    .lifetime(Lifetime::Live);
+
+/// `weather.patches.speed` ([`MOVING`]): x the speed of the drifting patches.
+pub const PATCH_SPEED: Def<f32> = def!(float "weather.patches.speed" = 1.0)
+    .range(0.0, 4.0)
+    .unit(Unit::Ratio)
+    .help("How fast rain, storms and fog drift by (1 = as the weather records say, 0 = they stand)")
+    .source(Source::Reference("identity: the weather records unchanged"))
+    .group(Group::Sky)
+    .lifetime(Lifetime::Live);
+
 /// This crate's tunables (the game catalog lists them).
 pub const TUNABLES: &[&dyn AnyDef] = &[
-    &HAZE_SCALE, &FOG_SCALE, &FOG_PRECIP_LOCAL, &FOG_PRECIP_REACH, &FOG_VALLEY, &MOVING,
+    &HAZE_SCALE, &FOG_SCALE, &FOG_PRECIP_LOCAL, &FOG_PRECIP_REACH, &FOG_VALLEY, &MOVING, &PATCH_AMOUNT, &PATCH_SIZE, &PATCH_SPEED,
     &BOLT_BRIGHTNESS, &BOLT_PX, &BOLT_NEAR, &BOLT_FAR, &CLOUD_GLOW, &CLOUD_GLOW_REACH, &FLASH_MAX, &MAX_FLASHES, &REDUCED, &REDUCED_LEVEL, &REDUCED_FLASHES,
 ];
 
@@ -141,6 +168,8 @@ pub struct WeatherLookScale {
     pub valley: bool,
     /// [`MOVING`].
     pub moving: bool,
+    /// [`PATCH_AMOUNT`], [`PATCH_SIZE`], [`PATCH_SPEED`].
+    pub patches: PatchScale,
 }
 
 impl Default for WeatherLookScale {
@@ -152,6 +181,7 @@ impl Default for WeatherLookScale {
             precip_reach_m: FOG_PRECIP_REACH.default_value(),
             valley: FOG_VALLEY.default_value(),
             moving: MOVING.default_value(),
+            patches: PatchScale { amount: PATCH_AMOUNT.default_value(), size: PATCH_SIZE.default_value(), speed: PATCH_SPEED.default_value() },
         }
     }
 }
@@ -352,6 +382,9 @@ impl Plugin for WeatherPlugin {
         let _bound = app.add_tunable(&FOG_PRECIP_REACH).bind_resource(|s: &mut WeatherLookScale, v| s.precip_reach_m = v);
         let _bound = app.add_tunable(&FOG_VALLEY).bind_resource(|s: &mut WeatherLookScale, v| s.valley = v);
         let _bound = app.add_tunable(&MOVING).bind_resource(|s: &mut WeatherLookScale, v| s.moving = v);
+        let _bound = app.add_tunable(&PATCH_AMOUNT).bind_resource(|s: &mut WeatherLookScale, v| s.patches.amount = v);
+        let _bound = app.add_tunable(&PATCH_SIZE).bind_resource(|s: &mut WeatherLookScale, v| s.patches.size = v);
+        let _bound = app.add_tunable(&PATCH_SPEED).bind_resource(|s: &mut WeatherLookScale, v| s.patches.speed = v);
         lightning::add_tunables(app);
     }
 }
@@ -364,14 +397,16 @@ fn valley_switch(scale: Res<WeatherLookScale>, mut records: ResMut<WeatherRecord
 }
 
 /// Turns the book's travelling weather on for the map's world, or off ([`MOVING`]); compared every frame, as a hot reload
-/// brings a new book and another world another map.
+/// brings a new book and another world another map. A slider on the patches ([`PATCH_SIZE`]) resolves them anew.
 fn moving_switch(scale: Res<WeatherLookScale>, map: Option<Res<WorldWeatherMap>>, mut records: ResMut<WeatherRecords>) {
     let wanted = scale.moving && records.0.moving_records().main.is_some();
     let raster = map.as_deref().filter(|_| wanted).map(|m| m.map.raster());
-    let done = raster.map_or(!records.0.is_moving(), |r| records.0.moves_over(r));
+    let done = raster.map_or(!records.0.is_moving(), |r| records.0.moves_over(r, scale.patches));
     if !done {
         // What is wrong in the records stands in the book's warnings, which the map page's tool prints.
-        Arc::make_mut(&mut records.0).set_moving(raster);
+        let book = Arc::make_mut(&mut records.0);
+        book.set_patch_scale(scale.patches);
+        book.set_moving(raster);
     }
 }
 

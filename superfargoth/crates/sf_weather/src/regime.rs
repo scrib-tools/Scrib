@@ -20,7 +20,7 @@ use smallvec::SmallVec;
 use crate::book::{BookClimate, ClimateIx, Clock, PresetIx, WeatherBook};
 use crate::hash::{self, salt};
 use crate::map::{ClimateRaster, Site};
-use crate::moving::{MainWeather, PatchKind, Regime};
+use crate::moving::{MainWeather, PatchKind, PatchScale, Regime};
 use crate::patch::{LivePatch, PatchEvent, Windows, add_patches, lerp, over};
 use crate::records::Climate;
 use crate::state::{Blend, CHANNELS, CLOUDS, CUES, FOG, PRECIP, SKY, WIND, WeatherState, Weights, pick};
@@ -98,6 +98,8 @@ pub(crate) struct Moving {
     /// Climates with their squares of land.
     land: Vec<(ClimateIx, Vec<u32>)>,
     raster: ClimateRaster,
+    /// What the kinds were scaled by.
+    scale: PatchScale,
 }
 
 impl WeatherBook {
@@ -108,6 +110,12 @@ impl WeatherBook {
 
     pub fn moving_records(&self) -> &MovingRecords {
         &self.moving_records
+    }
+
+    /// Factors on the patch kinds' records, from the next [`WeatherBook::set_moving`] on. Other factors draw other patches:
+    /// those under way do not grow or hurry, the sky is another one.
+    pub fn set_patch_scale(&mut self, scale: PatchScale) {
+        self.patch_scale = scale;
     }
 
     /// Turns the travelling weather on for the world of `raster`, or off (`None`: every climate on
@@ -169,6 +177,7 @@ impl WeatherBook {
         let mut kinds: Vec<BookKind> = Vec::new();
         let mut rows = Vec::new();
         for (id, k) in &records.patches {
+            let k = &self.patch_scale.of(k);
             let Some(preset) = self.preset(&k.preset) else {
                 warnings.push(format!("patch kind {id}: unknown preset {}", k.preset));
                 continue;
@@ -222,16 +231,16 @@ impl WeatherBook {
                 self.warnings.push(w);
             }
         }
-        self.moving = Some(Arc::new(Moving { main: main.clone(), clock, regimes, kinds, first_row, rank, land, raster: raster.clone() }));
+        self.moving = Some(Arc::new(Moving { main: main.clone(), clock, regimes, kinds, first_row, rank, land, raster: raster.clone(), scale: self.patch_scale }));
     }
 
     pub fn is_moving(&self) -> bool {
         self.moving.is_some()
     }
 
-    /// Whether the travelling weather is on for the world of `raster`.
-    pub fn moves_over(&self, raster: &ClimateRaster) -> bool {
-        self.moving.as_ref().is_some_and(|m| m.raster.same_as(raster))
+    /// Whether the travelling weather is on for the world of `raster` with patches scaled by `scale`.
+    pub fn moves_over(&self, raster: &ClimateRaster, scale: PatchScale) -> bool {
+        self.moving.as_ref().is_some_and(|m| m.scale == scale && m.raster.same_as(raster))
     }
 
     /// The patch kinds as climates that always have their preset: rows of the weather map's table,

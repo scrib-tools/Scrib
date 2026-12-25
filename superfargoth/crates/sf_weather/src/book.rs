@@ -8,6 +8,7 @@ use std::sync::Arc;
 use sf_records::{RecordDb, RecordId};
 
 use crate::hash;
+use crate::moving::PatchScale;
 use crate::regime::{Moving, MovingRecords};
 use crate::records::{Climate, CloudForm, CloudGenus, CloudTerms, PrecipKind, SkyTerms, WeatherPreset};
 
@@ -140,6 +141,7 @@ pub struct WeatherBook {
     /// The records of weather that travels, and what they became for one world ([`WeatherBook::set_moving`]).
     pub(crate) moving_records: MovingRecords,
     pub(crate) moving: Option<Arc<Moving>>,
+    pub(crate) patch_scale: PatchScale,
 }
 
 fn ix(i: usize) -> u32 {

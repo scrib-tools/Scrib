@@ -117,6 +117,35 @@ impl Default for PatchKind {
     }
 }
 
+/// Factors on every patch kind of a world, over what its records say: for a slider while the weather is judged, or a
+/// player's setting. All 1 is the records unchanged.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PatchScale {
+    /// On how much of the time a place lies under patches ([`PatchKind::amount`]).
+    pub amount: f32,
+    /// On their radius. Larger patches are fewer, so that it rains as often as before.
+    pub size: f32,
+    /// On their speed.
+    pub speed: f32,
+}
+
+impl Default for PatchScale {
+    fn default() -> Self {
+        Self { amount: 1.0, size: 1.0, speed: 1.0 } // tunables: const (identity: the records unchanged)
+    }
+}
+
+impl PatchScale {
+    pub(crate) fn of(&self, k: &PatchKind) -> PatchKind {
+        PatchKind {
+            amount: k.amount * self.amount.max(0.0),
+            radius_m: k.radius_m.map(|r| r * self.size.max(0.0)),
+            speed_m_per_hour: k.speed_m_per_hour.map(|v| v * self.speed.max(0.0)),
+            ..k.clone()
+        }
+    }
+}
+
 impl PatchKind {
     /// Whether it brings blend channel `ch`.
     pub(crate) fn brings(&self, ch: usize) -> bool {

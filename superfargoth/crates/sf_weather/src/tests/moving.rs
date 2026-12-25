@@ -372,8 +372,19 @@ fn a_storm_that_drifts_brings_its_own_lightning() {
     println!("{rate:.1} strikes an hour per storm, its preset says {per_hour}; {storm_hours} storms");
     assert!((0.6..1.2).contains(&(rate / per_hour)), "{rate} of {per_hour}");
 
-    // Weather a script holds keeps the storm's lightning away with the storm.
+    // A strike called under it comes from it, whatever the climate there has; the fair land beside it lends its own clouds.
     let e = storms[0];
+    let east = b.climate(&id("east")).unwrap();
+    let called = |at: DVec2, t: f64| called_strike(&b, &s, &StrikeGround::default(), east, DVec2::ZERO, t, (at, Some(0.0)), 1);
+    let site = s.site_under_patches(&b, &[(east, 1.0)], e.target, e.mid);
+    let under = crate::frame::cloud_base(&b, &s.blend_at(&b, &site, e.mid));
+    let alone = crate::frame::cloud_base(&b, &s.blend(&b, east, e.mid));
+    println!("cloud base under the storm {under}, of the climate {alone}");
+    assert!((called(e.target, e.mid).cloud_base_m - under).abs() < 1e-3);
+    assert!(called(e.target, e.mid).thunder.is_some() && called(DVec2::splat(1.0e6), e.mid).thunder.is_none(), "the storm's own thunder");
+    assert!((called(DVec2::splat(1.0e6), e.mid).cloud_base_m - alone).abs() < 1e-3);
+
+    // Weather a script holds keeps the storm's lightning away with the storm.
     let mut held = s.clone();
     for c in ["west", "east", "north"] {
         held.force(&id(c), &id("clear"), e.birth() - 5.0, Some(0.1), Some(1.0e4));
@@ -474,4 +485,36 @@ fn the_cost_of_a_picture() {
         picture.paint(&b, &s, f64::from(i) * 3.0, 12.0, None, &mut out);
     }
     println!("{:.2} ms a picture of {:?}", t0.elapsed().as_secs_f64() * 1000.0 / 50.0, picture.size());
+}
+
+/// The factors on every kind: larger patches are fewer and it is wet as often, a double amount are twice as many, the speed is their own.
+#[test]
+fn the_patches_follow_their_scale() {
+    let (b, r) = island();
+    let s = WeatherState::new(5);
+    let scaled = |scale: PatchScale| {
+        let mut b = b.clone();
+        b.set_patch_scale(scale);
+        assert_eq!(b.moves_over(&r, scale), scale == PatchScale::default(), "asks for a new resolve only when the scale is another");
+        assert!(b.set_moving(Some(&r)) && b.moves_over(&r, scale));
+        b
+    };
+    let row = b.patch_rows().next().unwrap();
+    let per_day = |b: &WeatherBook| b.patches_per_day(row);
+    assert_eq!(s.patches_between(&scaled(PatchScale::default()), 0.0, 30.0 * DAY), s.patches_between(&b, 0.0, 30.0 * DAY), "all 1: the records");
+
+    let twice = scaled(PatchScale { amount: 2.0, ..Default::default() });
+    assert!((per_day(&twice) / per_day(&b) - 2.0).abs() < 1e-6);
+    let none = scaled(PatchScale { amount: 0.0, ..Default::default() });
+    assert!(s.patches_between(&none, 0.0, 30.0 * DAY).is_empty());
+
+    let large = scaled(PatchScale { size: 2.0, ..Default::default() });
+    let ratio = per_day(&b) / per_day(&large);
+    assert!((2.0..=5.0).contains(&ratio), "double radius, about a quarter as many: {ratio}");
+    let radii = b.moving_records().patches[0].1.radius_m.map(|r| f64::from(r) * 2.0);
+    assert!(s.patches_between(&large, 0.0, 60.0 * DAY).iter().filter(|e| e.row == row).all(|e| (radii[0]..=radii[1]).contains(&e.radius)));
+
+    let still = scaled(PatchScale { speed: 0.0, ..Default::default() });
+    let stand = s.patches_between(&still, 0.0, 60.0 * DAY);
+    assert!(!stand.is_empty() && stand.iter().all(|e| e.velocity.length() < 1e-9));
 }
