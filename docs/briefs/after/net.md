@@ -16,7 +16,7 @@ Do the legs fit the way they go? The other one is the sample's figure in a colou
 - `sf_coords`: a position from the wire outside the grid is a read error, no panic. `sf_action_bevy`: public set `ListOthers`.
 
 ## What ran
-- By name: `sf_ui_screens` whole, `sf_net_bevy` 7, `sf_sample` with the feature `net::`, `menu::`, `pause::`, `start::`; clippy `-D warnings` with the feature and `mw_rpg_bevy`; the census scripts.
+- On 25 December, before the last merges: `mw_rpg_bevy` whole (856), `sf_sample` whole with the feature (202). By name: `sf_ui_screens` whole, `sf_net_bevy` 7, `sf_sample` with the feature `net::`, `menu::`, `pause::`, `start::`; clippy `-D warnings` with the feature and `mw_rpg_bevy`; the census scripts.
 - Earlier: real runs of two processes on one machine, read from the logs only (walking, jumping, coming back; before the menus).
 - Not run: CI, two computers, Windows, a rough line (delay, loss) over a socket; nobody has seen the two windows drawn.
 
