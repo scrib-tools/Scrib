@@ -1,8 +1,8 @@
 # Quests, dialogue and the rules behind them (lane `quests`)
 
 **To try it:** nothing to look at, no scene and no switch. More of the original's scripts and lines now do what they say: random
-answers and events, spells and diseases a script gives or takes, lines that ask for your sex, race or illness. Not
-seen in the game. CI never ran.
+answers and events, spells and diseases a script gives or takes, lines that ask for your sex, race or illness, and people
+who know you once you have talked. Not seen in the game. CI never ran.
 
 ## Works (branch `claude/after-quest-commands`, first slice)
 - Script commands: `Random`, `GetSquareRoot`, `GetInterior`, `GetRace`, `GetDisposition`, `SameFaction`, `GetFactionReaction`,
@@ -40,9 +40,9 @@ Counts: call sites in the original, `scripting-adapter.md` "The corpus"; "?" = n
 5. `quest-effects`: `Cast`, catching a disease, `AddToLev*`; the 86 effects without a kind are listed in
    `docs/research/realdata/2-scripts-dialogue-effects.md`. 6. `quest-host`.
 
-## Tests, 2026-12-25 14:58, on `claude/after` f49eb1427
-`mw_rpg_bevy` whole: 831 green, none red. `mw_script`, `mw_rpg` whole and clippy of the three: green shortly before the last merge.
-MERGED: claude/after-quest-commands (first slice).
+## Tests, 2026-12-25 17:16, on `claude/after` merged at 085ff7377
+`mw_rpg_bevy` whole: 843 green. `mw_saves_bevy` whole: 107 green. Clippy of both with `--all-targets`: clean. CI never ran.
+MERGED: claude/after-quest-commands (first and second slice).
 
 ## For the laptop
 Nothing open: the count of missing commands and conditions is answered (`docs/research/realdata/2-scripts-dialogue-effects.md`).
