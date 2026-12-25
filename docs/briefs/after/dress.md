@@ -19,7 +19,9 @@ Researched: yes. Spec `superfargoth/docs/specs/human-dress.md`. Off in the game 
 On a fresh cloud machine first `git lfs pull --include "bevyrrowind/assets/animation/quaternius/**"` (else nobody walks in the scene's test) and
 `apt-get install libwayland-dev libxkbcommon-dev libasound2-dev libudev-dev`, or nothing with Bevy's window compiles.
 
-**Next**
+- `level/human_tests.rs`: the walking test gave each person's limit to whoever a query named first; it now pairs them by place. The disk of a cloud machine fills up: `CARGO_INCREMENTAL=0`.
+
+**Next** (this session's room is used up: a fresh one goes on here)
 1. A garment as a file (`.sfgarment`, as `file.rs` does for a model), read by `HumanLibrary` from the models' folder. `Garment` needs pictures, one for each piece (`OldPart::picture` has them; the look has only
    a colour): a surface for each picture in `figure_model`, and `sf_human_bevy/src/make.rs` finds a garment's look by the material's name.
 2. The adapter: an example in `mw_bake` beside `old_bodies.rs`, whose `old_body` and `old_part` already read a race and a part from the install; `lay` takes just those. One shirt, one cuirass.
