@@ -40,6 +40,7 @@ const TUNABLES: &[TunableList] = &[
     ("sf_ai_bevy::fighter", sf_ai_bevy::fighter::FIGHTER_TUNABLES),
     ("sf_ai_bevy::memory", sf_ai_bevy::memory::MEMORY_TUNABLES),
     ("sf_controller::balance", sf_controller::balance::TUNABLES),
+    ("sf_controller::brush", sf_controller::brush::TUNABLES),
     ("sf_ai_bevy::flight", sf_ai_bevy::flight::FLIGHT_TUNABLES),
     ("sf_ai_bevy::callouts", sf_ai_bevy::callouts::CALLOUT_TUNABLES),
     ("sf_ai_bevy::discovery", sf_ai_bevy::discovery::DISCOVER_TUNABLES),

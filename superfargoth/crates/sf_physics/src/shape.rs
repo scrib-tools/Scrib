@@ -70,6 +70,11 @@ impl MeshShape {
             .is_some_and(|back| back.time_of_impact <= any + 1e-5)
     }
 
+    /// Triangles held: the mesh and its cached scaled copies, each a full copy.
+    pub fn held_triangles(&self) -> usize {
+        self.triangle_count() * (1 + self.scaled_count())
+    }
+
     pub fn triangle_count(&self) -> usize {
         self.shape.as_trimesh().map_or(0, TriMesh::num_triangles)
     }
