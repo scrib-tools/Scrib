@@ -18,8 +18,9 @@ pub struct Wardrobe {
 #[serde(deny_unknown_fields)]
 pub struct GarmentRow {
     pub name: String,
-    /// The models it is cut for: groups have other names on another.
-    pub model: String,
+    /// The one model it is cut for; none: any that has the parts it lies over.
+    #[serde(default)]
+    pub model: Option<String>,
     pub layer: u8,
     pub look: SurfaceLook,
     pub shell: Shell,
@@ -57,7 +58,7 @@ impl Wardrobe {
     /// The garments called `name` for this model, made. None: there is no such row.
     #[must_use]
     pub fn garment(&self, model: &HumanModel, name: &str) -> Option<Result<Garment, FitError>> {
-        let row = self.garments.iter().find(|g| g.name == name && g.model == model.name)?;
+        let row = self.garments.iter().find(|g| g.name == name && g.model.as_ref().is_none_or(|m| *m == model.name))?;
         Some(shell(model, &row.name, row.layer, row.look, &row.shell))
     }
 }
