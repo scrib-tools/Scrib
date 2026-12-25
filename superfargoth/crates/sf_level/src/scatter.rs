@@ -4,6 +4,9 @@
 use glam::DVec2;
 use serde::{Deserialize, Serialize};
 
+/// Trees per hectare a level may ask for: one on each square metre, far past any forest. The host lays a grid of them.
+const MOST_PER_HA: f32 = 10_000.0; // tunables: const (safety capacity of the format)
+
 /// Trees over the whole land.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -44,6 +47,9 @@ pub struct ScatterSpecies {
     /// Metres every one of its models is made to stand high at scale 1; none: a model keeps its own size.
     #[serde(default)]
     pub fit_height: Option<f32>,
+    /// What comes loose from its crown in the wind: the id of a `sf.fx.shed` record; none: nothing.
+    #[serde(default)]
+    pub sheds: Option<String>,
 }
 
 /// One of a species' models.
@@ -95,6 +101,8 @@ impl Scatter {
         let mut out = Vec::new();
         if !positive(self.per_ha) {
             out.push("scatter: per_ha must be > 0".to_owned());
+        } else if self.per_ha > MOST_PER_HA {
+            out.push(format!("scatter: per_ha {} is too many trees ({MOST_PER_HA} at most)", self.per_ha));
         }
         if !(positive(self.scale.0) && self.scale.1.is_finite() && self.scale.0 <= self.scale.1) {
             out.push("scatter: scale needs 0 < smallest <= largest".to_owned());

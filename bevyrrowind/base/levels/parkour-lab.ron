@@ -1,0 +1,53 @@
+// Synthetic test level (docs/specs/test-levels.md "Parkour lab"; superfargoth parkour.md, check MOVE-PK): four lanes side by side,
+// each for one move, all run north (-z) from the same line. One more lane is objects here.
+//   green    a beam 1.2 m up           slide under it
+//   blue     gaps of 3, 4.5, 5.5 m     long jump (a plain one falls short of the last)
+//   orange   a ramp up, 4 m down       roll out of the landing
+//   purple   a 9 m gap beside a wall   run along the wall
+// Controls: `parkour-lab.kit.ron` (Insert). Proven by `level/parkour_lab_tests.rs`.
+// Meters, y up, x east, z south; `at` = footprint center at the bottom.
+(
+    name: "parkour-lab",
+    description: "four lanes: a beam 1.2 m up, gaps of 3, 4.5 and 5.5 m, a 4 m drop, a 9 m gap beside a long wall",
+    hour: Some(10.0),
+    weather: Some("clear"),
+    cameras: [
+        (name: "start", eye: (0.0, 1.7, 30.0), target: (0.0, 1.2, 0.0)),
+        (name: "overview", eye: (0.0, 18.0, 34.0), target: (0.0, 0.0, -4.0)),
+    ],
+    spawns: [
+        (name: "start", at: (0.0, 0.0, 28.0)),
+        (name: "slide", at: (-15.0, 0.0, 26.0)),
+        (name: "gaps", at: (-5.0, 0.0, 26.0)),
+        // Between the gaps, for one gap at a time.
+        (name: "gaps-middle", at: (-5.0, 1.0, 4.5)),
+        (name: "gaps-last", at: (-5.0, 1.0, -9.0)),
+        (name: "drop", at: (5.0, 0.0, 26.0)),
+        (name: "wall", at: (15.4, 0.0, 26.0)),
+    ],
+    objects: [
+        (name: "floor", shape: Ground(size: (60.0, 100.0))),
+
+        // Slide: posts at the sides, the beam 3 m deep.
+        (name: "beam", shape: Box(size: (6.0, 1.5, 3.0)), at: (-15.0, 1.2, 0.0), material: Green),
+        (name: "beam-post-w", shape: Box(size: (0.4, 1.2, 3.0)), at: (-17.8, 0.0, 0.0), material: Green),
+        (name: "beam-post-e", shape: Box(size: (0.4, 1.2, 3.0)), at: (-12.2, 0.0, 0.0), material: Green),
+
+        // Gaps: 1 m high, 4 m wide; the way up is a ramp.
+        (name: "gaps-ramp", shape: Ramp(width: 4.0, rise: 1.0, angle: 15.0), at: (-5.0, 0.0, 19.866), material: Blue),
+        (name: "gaps-0", shape: Box(size: (4.0, 1.0, 10.0)), at: (-5.0, 0.0, 13.0), material: Blue),
+        (name: "gaps-1", shape: Box(size: (4.0, 1.0, 9.0)), at: (-5.0, 0.0, 0.5), material: Blue),
+        (name: "gaps-2", shape: Box(size: (4.0, 1.0, 9.0)), at: (-5.0, 0.0, -13.0), material: Blue),
+        (name: "gaps-3", shape: Box(size: (4.0, 1.0, 9.0)), at: (-5.0, 0.0, -27.5), material: Blue),
+
+        // Drop.
+        (name: "drop-ramp", shape: Ramp(width: 4.0, rise: 4.0, angle: 20.0), at: (5.0, 0.0, 14.505), material: Orange),
+        (name: "drop-top", shape: Box(size: (4.0, 4.0, 10.0)), at: (5.0, 0.0, 4.01), material: Orange),
+
+        // Wall: its face at x = 16, beside both platforms and the gap between them.
+        (name: "wall-ramp", shape: Ramp(width: 4.0, rise: 1.0, angle: 15.0), at: (14.0, 0.0, 19.866), material: Purple),
+        (name: "wall-from", shape: Box(size: (4.0, 1.0, 14.0)), at: (14.0, 0.0, 11.0), material: Purple),
+        (name: "wall-to", shape: Box(size: (4.0, 1.0, 14.0)), at: (14.0, 0.0, -12.0), material: Purple),
+        (name: "wall", shape: Box(size: (0.5, 6.0, 37.0)), at: (16.25, 0.0, -0.5), material: Grey),
+    ],
+)

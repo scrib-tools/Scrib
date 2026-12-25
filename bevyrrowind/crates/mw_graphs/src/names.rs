@@ -87,6 +87,10 @@ pub mod params {
     /// Humanoids with the strafe slots: the body faces something other than its
     /// travel (locked on), so walk and run play the 8-way strafe loops.
     pub const STRAFING: &str = "strafing";
+    /// Humanoids, Float: metres gone since the body stood, for the first step of the walk's own clip (foot-steps.md).
+    pub const WAY_GONE: &str = "way_gone";
+    /// Humanoids, Float: minus the metres left to the stop, for the last step; far below zero while the body does not brake.
+    pub const WAY_LEFT: &str = "way_left";
     /// Humanoids, 0..1: left / right hand IK onto the [`super::ik::HAND_L`] /
     /// [`super::ik::HAND_R`] targets (a mantle's grip on the lip, action.md B2b). 0 leaves the
     /// arm animated.

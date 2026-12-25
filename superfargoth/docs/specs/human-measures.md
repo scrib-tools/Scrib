@@ -41,7 +41,8 @@ Opened 2026-12-25, by commit:
 5. **Limit.** `limit(person)`: each slider to its range; then the sliders of one page together to `farthest` from the average, pulled back alike. So no two harmless sliders add up to a body
    that cannot exist. Lengths come from the sliders' products, no model is needed.
 
-The result (`.sliders.ron`, beside the cooked model) is made once, off the game, and names the records it came from: `is_for` says when it is old.
+The result (`.sliders.ron`, beside the cooked model) is made once, off the game, and names the records it came from: `is_for` says when it is old, `fits` whether it was made from this very body (points, joints, shapes), whatever the records say.
+`HumanLibrary` reads it with the model, refuses the one of another body (its shapes would turn at random), and passes every person through `limit`; `Human::shape` keeps what was asked.
 
 ## Records (`superfargoth/base/framework/records/human.ron`)
 | Kind | What |
