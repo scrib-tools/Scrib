@@ -1054,7 +1054,7 @@ mod tests {
     #[test]
     fn the_particle_materials_of_models_that_are_gone_are_given_back() {
         let mut app = App::new();
-        app.add_plugins((bevy::app::TaskPoolPlugin::default(), AssetPlugin::default())).init_asset::<ShaderBuffer>();
+        app.add_plugins((TaskPoolPlugin::default(), AssetPlugin::default())).init_asset::<ShaderBuffer>();
         let server = app.world().resource::<AssetServer>().clone();
         let mut buffers = ParticleBuffers::from_world(app.world_mut());
         let (mut standard, mut made) = (Assets::<StandardMaterial>::default(), Assets::<ParticleMaterial>::default());
