@@ -61,6 +61,7 @@ impl<'a> Surface<'a> {
         Some((height, normal))
     }
 
+    #[allow(clippy::many_single_char_names)]
     fn place(&self, triangle: usize, q: Vec3, distance: f32) -> Place {
         let vertices = self.triangles[triangle];
         let [a, b, c] = vertices.map(|i| self.positions[i as usize]);
@@ -83,7 +84,9 @@ pub(super) fn smooth_normals(positions: &[Vec3], triangles: &[[u32; 3]]) -> Vec<
     let mut out = vec![Vec3::ZERO; positions.len()];
     for t in triangles {
         let [a, b, c] = t.map(|i| positions[i as usize]);
-        t.iter().for_each(|&i| out[i as usize] += (b - a).cross(c - a));
+        for &i in t {
+            out[i as usize] += (b - a).cross(c - a);
+        }
     }
     out.into_iter().map(|n| n.normalize_or(Vec3::Y)).collect()
 }

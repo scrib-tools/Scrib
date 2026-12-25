@@ -53,11 +53,15 @@ pub fn wear(model: &HumanModel, person: &EvaluatedHuman, garments: &[Arc<BoundGa
         if bound.cut.len() != positions.len() {
             return Err(FitError::Model(bound.garment.name.clone()));
         }
-        out.cut.iter_mut().zip(&bound.cut).for_each(|(all, one)| *all |= one);
+        for (all, one) in out.cut.iter_mut().zip(&bound.cut) {
+            *all |= one;
+        }
         let mut points = carry(bound, &positions, &normals, settings);
         for plate in &bound.plates {
             let change = bound.plate(plate, &points);
-            plate.iter().for_each(|&p| points[p as usize] = change.point(bound.rest[p as usize]));
+            for &p in plate {
+                points[p as usize] = change.point(bound.rest[p as usize]);
+            }
         }
         let floor: Vec<f32> = bound.heights.iter().map(|h| h.clamp(settings.gap, settings.keep.max(settings.gap))).collect();
         // Everything under it at once: lifted off one, it must not sink into the other.
@@ -118,7 +122,9 @@ fn carry(bound: &BoundGarment, positions: &[Vec3], normals: &[Vec3], settings: &
 /// vertices between them. A plate is lifted as a whole while that helps.
 pub(super) fn guard(points: &mut [Vec3], triangles: &[[u32; 3]], plates: &[Vec<u32>], below: &[Below<'_>], settings: &FitSettings) {
     let mut rim = vec![false; points.len()];
-    open_edges(triangles).iter().flatten().for_each(|&p| rim[p as usize] = true);
+    for &p in open_edges(triangles).iter().flatten() {
+        rim[p as usize] = true;
+    }
     for round in 0..settings.lifts {
         let before = points.to_vec();
         let mut lifted = false;
@@ -140,7 +146,9 @@ pub(super) fn guard(points: &mut [Vec3], triangles: &[[u32; 3]], plates: &[Vec<u
         if round + LAST < settings.lifts {
             for plate in plates {
                 let change = super::plates::Affine::fit(plate.iter().map(|&p| (before[p as usize], points[p as usize])));
-                plate.iter().for_each(|&p| points[p as usize] = change.point(before[p as usize]));
+                for &p in plate {
+                    points[p as usize] = change.point(before[p as usize]);
+                }
             }
         }
     }
@@ -170,7 +178,9 @@ fn lift_triangles(points: &mut [Vec3], triangles: &[[u32; 3]], below: &Below<'_>
             lifted = true;
         }
     }
-    points.iter_mut().zip(lifts).for_each(|(p, l)| *p += l);
+    for (p, l) in points.iter_mut().zip(lifts) {
+        *p += l;
+    }
     lifted
 }
 

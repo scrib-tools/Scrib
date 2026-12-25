@@ -56,7 +56,9 @@ fn fine(mut m: HumanModel) -> HumanModel {
         for s in &mut m.shapes {
             let mut moved = vec![[0.0; 3]; old];
             s.vertices.add_to(&mut moved, 1.0);
-            pairs.iter().for_each(|&[a, b]| moved.push(std::array::from_fn(|c| f32::midpoint(moved[a][c], moved[b][c]))));
+            for &[a, b] in &pairs {
+                moved.push(std::array::from_fn(|c| f32::midpoint(moved[a][c], moved[b][c])));
+            }
             s.vertices = Deltas::whole(&moved, 0.0);
         }
         m.mirror = Vec::new();
@@ -112,7 +114,9 @@ fn faults(model: &HumanModel, body: &EvaluatedHuman, worn: &Worn, settings: &Fit
             points[p as usize] = pose(g.positions[v].into(), &g.bound.skin[v]);
         }
         let mut rim = vec![false; points.len()];
-        open_edges(&g.bound.triangles).iter().flatten().for_each(|&p| rim[p as usize] = true);
+        for &p in open_edges(&g.bound.triangles).iter().flatten() {
+            rim[p as usize] = true;
+        }
         let cloth_normals = smooth_normals(&points, &g.bound.triangles);
         let cloth = Surface::new(&points, &cloth_normals, &g.bound.triangles).unwrap();
         through += pokes(&Below { surface: &below, under: &g.bound.under, floor: Vec::new() }, &cloth, &rim, settings.reach).iter().filter(|(v, ..)| !worn.cut[*v] && at(positions[*v])).count();
@@ -151,8 +155,8 @@ fn clothes_bend_with_the_limbs() {
         let body = evaluate(&model, &shape);
         let worn = wear(&model, &body, &bound, &settings).unwrap();
         // Around the bent joints: at hip and shoulder the made-up limbs stick in the trunk and in each other.
-        let bent = ["left_elbow", "right_knee"].map(|j| Vec3::from(body.joints[usize::from(model.joint(j).unwrap())]));
-        let at = |p: Vec3| bent.iter().any(|j| p.distance(*j) < 0.22);
+        let joints = ["left_elbow", "right_knee"].map(|j| Vec3::from(body.joints[usize::from(model.joint(j).unwrap())]));
+        let at = |p: Vec3| joints.iter().any(|j| p.distance(*j) < 0.22);
         assert_eq!(faults(&model, &body, &worn, &settings, bend, at).0, 0, "{who}");
     }
 }

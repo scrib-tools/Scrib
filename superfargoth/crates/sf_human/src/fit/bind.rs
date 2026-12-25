@@ -51,10 +51,10 @@ pub fn bind(model: &HumanModel, garment: &Arc<Garment>, settings: &FitSettings) 
     let (point, mut rest) = points(garment);
     let triangles: Vec<[u32; 3]> = garment.triangles.iter().map(|t| t.map(|v| point[v as usize])).filter(|t| t[0] != t[1] && t[1] != t[2] && t[2] != t[0]).collect();
     let mut plates: Vec<Vec<u32>> = garment.plates.iter().map(|p| p.iter().map(|&v| point[v as usize]).collect()).collect();
-    plates.iter_mut().for_each(|p| {
+    for p in &mut plates {
         p.sort_unstable();
         p.dedup();
-    });
+    }
     // One that was made with skin in it is put right first; the skin under it is then known.
     let floor = vec![settings.gap; rest.len()];
     let near = under(&rest, &triangles, &body, settings.reach.max(settings.cover)).ok_or_else(empty)?;
@@ -100,7 +100,9 @@ fn over(model: &HumanModel, garment: &Garment) -> Result<Vec<[u32; 3]>, FitError
         if vertices.is_empty() {
             return Err(FitError::Group { garment: garment.name.clone(), group: group.clone() });
         }
-        vertices.iter().for_each(|&v| on[v as usize] = true);
+        for &v in vertices {
+            on[v as usize] = true;
+        }
     }
     let all = model.surfaces.iter().flat_map(|s| &s.triangles).map(|t| model.vertices_of(*t));
     Ok(all.map(|t| t.map(|v| u32::try_from(v).unwrap_or(u32::MAX))).filter(|t| t.iter().all(|&v| on[v as usize])).collect())
@@ -166,7 +168,9 @@ fn cut(model: &HumanModel, under: &[bool], rest: &[Vec3], triangles: &[[u32; 3]]
     let inner = out.clone();
     for t in model.surfaces.iter().flat_map(|s| &s.triangles).map(|t| model.vertices_of(*t)) {
         if t.iter().any(|&v| !inner[v]) {
-            t.iter().for_each(|&v| out[v] = false);
+            for v in t {
+                out[v] = false;
+            }
         }
     }
     out
@@ -187,11 +191,15 @@ fn skin(model: &HumanModel, template: &EvaluatedHuman, body: Vec<[u32; 3]>, rest
     for plate in plates {
         let mut sums: HashMap<u16, f32> = HashMap::new();
         for s in plate.iter().map(|&p| &cloth.skin[p as usize]) {
-            s.joints.iter().zip(s.weights).for_each(|(&j, w)| *sums.entry(j).or_default() += w);
+            for (&j, w) in s.joints.iter().zip(s.weights) {
+                *sums.entry(j).or_default() += w;
+            }
         }
         // Stiff: it moves with one joint, the one that moves most of it.
         if let Some((&joint, _)) = sums.iter().max_by(|a, b| a.1.total_cmp(b.1).then(b.0.cmp(a.0))) {
-            plate.iter().for_each(|&p| cloth.skin[p as usize] = SkinVertex { joints: [joint, 0, 0, 0], weights: [1.0, 0.0, 0.0, 0.0] });
+            for &p in plate {
+                cloth.skin[p as usize] = SkinVertex { joints: [joint, 0, 0, 0], weights: [1.0, 0.0, 0.0, 0.0] };
+            }
         }
     }
     point.iter().map(|&p| cloth.skin[p as usize]).collect()

@@ -32,7 +32,9 @@ pub fn shell(model: &HumanModel, name: &str, layer: u8, look: SurfaceLook, cut: 
         if vertices.is_empty() {
             return Err(FitError::Group { garment: name.to_owned(), group: group.clone() });
         }
-        vertices.iter().for_each(|&v| on[v as usize] = true);
+        for &v in vertices {
+            on[v as usize] = true;
+        }
     }
     let within = |v: usize| cut.between.is_none_or(|(low, high)| (low..=high).contains(&person.positions[v][1]));
     let mut out = Garment {
