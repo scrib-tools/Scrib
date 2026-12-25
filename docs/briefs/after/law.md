@@ -24,6 +24,9 @@ A level file says whose a thing is, its lock, key and trap, and whose law holds,
 (`sf_level/src/law.rs`; the game's side `mw_crime_bevy/src/given.rs`, `level/law.rs`). First level that joins all steps: `break-in`, check LW-10.
 No sheet: a format and a test scene under the existing specs `crime.md`, `crime-locks.md`.
 
+Tests (Linux, 25th 15:15): `sf_level` 50, `mw_crime_bevy` 76, `mw_exterior_bevy` `level::` 314 (15 need the game's files or measure); clippy on these, the
+sample and the game. CI never ran on it. A fresh cloud session first needs `apt-get install libwayland-dev libasound2-dev libudev-dev libxkbcommon-dev libxkbcommon-x11-dev`.
+
 ## Next, in this order
 1. `noticed`: a fourth state "searched for" on the eye. Needs `COMMON.md` 12 first (three opened sources, a page with options); scene: `break-in`.
 2. `law-witness`: liking drops for who saw it (BG-376); assaults and murders of a second player (BG-382).
