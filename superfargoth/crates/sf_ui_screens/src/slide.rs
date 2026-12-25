@@ -268,7 +268,7 @@ pub(crate) fn spawn_header(commands: &mut Commands, root: Entity, colors: &Scree
         ))
         .id();
     let head = row;
-    // The same room at both sides keeps the names in the middle.
+    // The same room at both sides keeps the names in the middle; where the load needs more, the empty side gives it.
     let side = Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), min_width: Val::Px(0.0), ..Node::default() };
     commands.spawn((part("sf-inventory-head-side"), side.clone(), Pickable::IGNORE, ChildOf(head)));
     let names = Node { flex_shrink: 0.0, align_items: AlignItems::Center, column_gap: text_px(GAP[2]), ..Node::default() };
@@ -279,6 +279,7 @@ pub(crate) fn spawn_header(commands: &mut Commands, root: Entity, colors: &Scree
         align_items: AlignItems::Center,
         column_gap: text_px(GAP[2]),
         row_gap: text_px(GAP[0]),
+        min_width: Val::Auto,
         ..side
     };
     let load = commands.spawn((part("sf-inventory-load"), load, Pickable::IGNORE, ChildOf(head))).id();

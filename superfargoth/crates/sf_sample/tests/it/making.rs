@@ -332,10 +332,10 @@ fn what_is_in_the_hand_is_thrown_in_and_made_without_the_window() {
     assert_eq!(run.prompt(), Some(("E", "Craft at Pot")), "it takes no barb, so the window opens as ever");
     run.hold("sample/rootle");
     assert_eq!(run.prompt(), Some(("E", "Throw in at Pot")));
-    assert_eq!(run.told(KeyCode::KeyE), "In there: Rootle");
+    assert_eq!(run.told(KeyCode::KeyE), "Added: Rootle");
     assert_eq!(run.prompt(), Some(("E", "Mix what is in at Pot")));
     run.hold("sample/emberleaf");
-    assert_eq!(run.told(KeyCode::KeyE), "In there: Rootle, Emberleaf");
+    assert_eq!(run.told(KeyCode::KeyE), "Added: Rootle, Emberleaf");
     let left = |run: &Run, item: &str| run.pieces(item).iter().map(|(n, _)| n).sum::<u32>();
     assert_eq!((left(&run, "sample/rootle"), left(&run, "sample/emberleaf")), (5, 5));
 
@@ -347,7 +347,7 @@ fn what_is_in_the_hand_is_thrown_in_and_made_without_the_window() {
     run.frames(30);
     assert_eq!(run.prompt(), Some(("E", "Mix what is in at Pot")));
     run.hold("sample/slowsalt");
-    assert_eq!(run.told(KeyCode::KeyE), "In there: Rootle, Emberleaf, Slow salt");
+    assert_eq!(run.told(KeyCode::KeyE), "Added: Rootle, Emberleaf, Slow salt");
     assert_eq!(run.told(KeyCode::KeyE), "You made: Glazed emberroot (2)");
     assert_eq!(left(&run, "sample/emberroot"), 2);
     assert_eq!(run.app.world().resource::<Book>().0.pages().count(), 1);
@@ -379,14 +379,14 @@ fn what_lies_near_the_pot_goes_in_with_one_press() {
     // A load brings back what went in since.
     assert_eq!(run.told(KeyCode::F5), "Saved");
     let has = run.has();
-    assert_eq!(run.told(KeyCode::KeyE), "In there: Rootle, Emberleaf", "the nearest first, not the first put down");
+    assert_eq!(run.told(KeyCode::KeyE), "Added: Rootle, Emberleaf", "the nearest first, not the first put down");
     assert_eq!((run.lies(), run.has() == has, run.prompt()), (rest.map(str::to_owned).to_vec(), true, Some(("E", "Mix what is in at Pot"))));
     assert_eq!(run.told(KeyCode::F9), "Loaded");
     run.frames(30);
     assert_eq!((run.lies(), run.prompt()), (all.map(str::to_owned).to_vec(), Some(("E", "Throw in what lies by Pot"))));
 
     // Another run has what is in and what is gone; then it is mixed.
-    assert_eq!(run.told(KeyCode::KeyE), "In there: Rootle, Emberleaf");
+    assert_eq!(run.told(KeyCode::KeyE), "Added: Rootle, Emberleaf");
     assert_eq!(run.told(KeyCode::F5), "Saved");
     let mut next = Run::at_home(folder.path(), Content::load("making").expect("it loads"));
     assert_eq!(next.told(KeyCode::F9), "Loaded");
@@ -408,7 +408,7 @@ fn a_made_thing_with_powers_that_lies_near_is_not_thrown_in() {
     run.walk_to(KeyCode::KeyD, "Craft at Bench");
     run.lay_down("sample/barb", KeyCode::KeyS, "Barb");
     run.walk_to(KeyCode::KeyD, "Throw in what lies by Bench");
-    assert_eq!(run.told(KeyCode::KeyE), "In there: Barb");
+    assert_eq!(run.told(KeyCode::KeyE), "Added: Barb");
     assert_eq!(run.lies(), ["sample/arrow", "sample/warmpage"]);
 }
 
