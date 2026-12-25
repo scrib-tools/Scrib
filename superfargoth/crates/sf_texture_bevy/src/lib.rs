@@ -33,7 +33,7 @@ use bevy_log::{info, warn};
 use bevy_reflect::TypePath;
 use bevy_time::{Real, Time};
 use futures_lite::AsyncReadExt;
-use sf_texture::level_cap::{CapError, CapPlan, HEADER_LEN, Layout, level_index_len, level_size, trim};
+use sf_texture::level_cap::{CapError, CapPlan, HEADER_LEN, Layout, check_descriptor, level_index_len, level_size, trim};
 
 /// Loads KTX2 levels from the cap down (see the crate docs). `cap`: largest side of level 0 in
 /// texels, `None` for the full chain.
@@ -169,6 +169,7 @@ impl AssetLoader for CappedKtx2Loader {
         let floor = self.stream.as_ref().map(|(floor, _)| *floor);
         let (bytes, plan, streamable) = read_for_stream(reader, self.cap, floor).await?;
         self.counters.record(&plan);
+        check_descriptor(&bytes)?;
         let mut trimmed = VecReader::new(bytes);
         let mut image = self.inner.load(&mut trimmed, settings, load_context).await.map_err(CappedKtx2Error::Image)?;
         if let (Some(file), Some((_, catalog))) = (streamable, &self.stream) {
@@ -223,8 +224,11 @@ pub async fn read_for_stream(
     let read_len = usize::try_from(read_len).map_err(|_| CapError::Truncated)?;
     let start = bytes.len();
     if read_len > start {
-        bytes.resize(read_len, 0);
-        reader.read_exact(&mut bytes[start..]).await?;
+        // The length is the file's word: the room grows with what is really there.
+        (&mut *reader).take((read_len - start) as u64).read_to_end(&mut bytes).await?;
+        if bytes.len() < read_len {
+            return Err(CapError::Truncated.into());
+        }
     }
     let trimmed = trim(&bytes, &layout, &plan)?;
     Ok((trimmed, plan, streamable))
