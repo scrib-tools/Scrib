@@ -369,6 +369,8 @@ Reachable: `mw_combat` `tests::roll::the_sword_rolls_by_load_class`; `sf_action_
 
 ## CB-REACTS: the world reacts to magic (magic.md "The world reacts")
 
+- **IN-FIRE** `bevyrrowind scene level-fire-things` (20:00, clear, camera `row`): set a crate alight with the use key, put it out with Water Dart,
+  snuff and light the lamps, break the lit lamp on the ground. Reachable: `fire_things_tests.rs`. Questions: the panel (Insert).
 - `bevyrrowind scene level-world-reacts` (14:00, clear, camera `row`; the scene turns `magic.world.enabled`, the words, the bolts and the particles on; all stay off in the game).
 - Do: X casts, the next-spell key or the magic window picks. Ember Dart on a crate, wait; Water Dart on one that burns; Frost Dart on the floor, walk over it; stand beside a fire until you burn, step into the puddle; on the panel (Insert) let the one on the right come and strike them with Frost Dart; then rain; "Everything as at the start" begins again.
 - Known: ice and wet ground show by particles only, no surface changes its look; a burnt crate stays whole; no sounds of their own; states are not in saves.

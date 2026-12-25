@@ -1,0 +1,44 @@
+// Who leaves which print in snow and ash (`mw.foot.print`): `shape` is a `sf.surface.print` record (`records/foot_prints/`), "" is only the
+// plain oval; `size` is these feet against the shape's own size (1 if left out). The id says whose feet, the first that is there counts:
+//   people:    `item.<id>` of the boots or shoes they wear, then `item` for any; with bare feet `race.<id>`, then `race` for any;
+//   creatures: `creature.<id>`, then `mesh.<its model's file name>`, which its kin share. None: only the plain oval.
+// The models and how large they stand are read from the game's files (docs/research/realdata/3-clips.md section 5); the sizes of the feet are
+// guesses from that. A dev build takes a saved file at once.
+[
+  define(kind: "mw.foot.print", id: "item", value: (shape: "print/boot")),
+  define(kind: "mw.foot.print", id: "race", value: (shape: "print/bare")),
+  define(kind: "mw.foot.print", id: "race.khajiit", value: (shape: "print/paw", size: 1.8)),
+  define(kind: "mw.foot.print", id: "race.argonian", value: (shape: "print/claw", size: 1.1)),
+
+  define(kind: "mw.foot.print", id: "mesh.guar", value: (shape: "print/claw", size: 2.2)),
+  define(kind: "mw.foot.print", id: "mesh.guar_withpack", value: (shape: "print/claw", size: 2.2)),
+  define(kind: "mw.foot.print", id: "mesh.guar_white", value: (shape: "print/claw", size: 2.2)),
+  define(kind: "mw.foot.print", id: "mesh.duskyalit", value: (shape: "print/claw", size: 2.0)),
+  define(kind: "mw.foot.print", id: "mesh.leastkagouti", value: (shape: "print/claw", size: 2.2)),
+  define(kind: "mw.foot.print", id: "mesh.durzog", value: (shape: "print/claw", size: 1.6)),
+  define(kind: "mw.foot.print", id: "mesh.durzog_collar", value: (shape: "print/claw", size: 1.6)),
+  define(kind: "mw.foot.print", id: "mesh.clannfear", value: (shape: "print/claw", size: 1.4)),
+  define(kind: "mw.foot.print", id: "mesh.daedroth", value: (shape: "print/claw", size: 1.3)),
+  define(kind: "mw.foot.print", id: "mesh.scamp_fetch", value: (shape: "print/claw", size: 0.8)),
+
+  define(kind: "mw.foot.print", id: "mesh.nixhound", value: (shape: "print/paw", size: 1.3)),
+  define(kind: "mw.foot.print", id: "mesh.rust rat", value: (shape: "print/paw", size: 0.6)),
+  define(kind: "mw.foot.print", id: "mesh.packrat", value: (shape: "print/paw", size: 0.7)),
+  define(kind: "mw.foot.print", id: "mesh.wolf_black", value: (shape: "print/paw")),
+  define(kind: "mw.foot.print", id: "mesh.wolf_red", value: (shape: "print/paw")),
+  define(kind: "mw.foot.print", id: "mesh.wolf_white", value: (shape: "print/paw")),
+  define(kind: "mw.foot.print", id: "mesh.undeadwolf_2", value: (shape: "print/paw")),
+  define(kind: "mw.foot.print", id: "mesh.bear_black_larger", value: (shape: "print/paw", size: 2.0)),
+  define(kind: "mw.foot.print", id: "mesh.bear_brown_larger", value: (shape: "print/paw", size: 2.0)),
+  define(kind: "mw.foot.print", id: "mesh.bear_blond_larger", value: (shape: "print/paw", size: 2.0)),
+
+  define(kind: "mw.foot.print", id: "mesh.mount", value: (shape: "print/hoof")),
+  define(kind: "mw.foot.print", id: "mesh.icemraider", value: (shape: "print/hoof")),
+
+  define(kind: "mw.foot.print", id: "mesh.skeleton", value: (shape: "print/bare")),
+  define(kind: "mw.foot.print", id: "mesh.bonewalker", value: (shape: "print/bare")),
+  define(kind: "mw.foot.print", id: "mesh.greatbonewalker", value: (shape: "print/bare", size: 1.2)),
+  define(kind: "mw.foot.print", id: "mesh.iceminion", value: (shape: "print/bare", size: 0.7)),
+  define(kind: "mw.foot.print", id: "mesh.clannfear_daddy", value: (shape: "print/bare", size: 1.7)),
+  define(kind: "mw.foot.print", id: "mesh.dremora", value: (shape: "print/boot")),
+]
