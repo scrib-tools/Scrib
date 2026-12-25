@@ -1327,6 +1327,16 @@
             spec: "superfargoth/docs/specs/parametric-human.md",
         ),
         (
+            name: "level-human-races",
+            level: "human-races",
+            hour: 12.0,
+            description: "Two made-up peoples, three persons of each, with the build and skin of their people (cameras: all, near; Insert kit panel: people shown, of which people the left one is and who of them, leg length, skin reacts to light). The figures are square tubes, only there to test",
+            look_for: "two peoples told apart at once, persons of one people alike but not the same, hands and feet of their own tone, nothing blinks",
+            flags: ["--weather", "clear", "--set", "character.human.enabled=true", "--set", "character.looks.enabled=true", "--set", "character.looks.full=true"],
+            checks: ["HUM-3"],
+            spec: "superfargoth/docs/specs/human-races.md",
+        ),
+        (
             name: "level-looks",
             level: "looks",
             description: "Skin, eyes and hair under one lamp that goes round, in a dark room: balls of skin as round as a head, a fist and a finger, an ear, eyes ten times and once life size, a head of hair, two locks (cameras: all, skin, ear, large eyes, true eyes, hair; Insert kit panel: on / off, fine detail, natural or painted skin, lamp)",

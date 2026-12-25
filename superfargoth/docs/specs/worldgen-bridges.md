@@ -7,8 +7,10 @@ it. This makes the deck: from the road's crossing, the shown ground and the wate
 
 - 2026-12-25, 09:40: "we need to go as fast as possible ... cram as many features ... Same for world generation etc." The
   order's row 2 (`docs/briefs/lanes/world.md` on `claude/orders`) asks for "Roads and places in it".
-- The look is open: page `docs/reviews/sheet-bridges-2026-12-25.html` (three ways, two questions), no answer yet. Built until
-  then: what every way needs, and the plainest kind (planks on posts) as a stand-in.
+- 2026-12-25, evening, on the page `docs/reviews/sheet-bridges-2026-12-25.html`: **way C**, by road and river: planks for a path, stone for a
+  big road over a wide river; railings only where a fall would hurt.
+- Decided by the agents, owner to confirm: "a big road" is `highway` or `main`, "wide" is 8 m of water or more, everything between is timber; a fall
+  hurts from 3 m on. All four are numbers in the file.
 
 ## Industry comparison (sources opened 2026-12-25; epicgames.com, 80.lv and wikipedia.org were not reachable)
 
@@ -40,9 +42,14 @@ No source on a shipped game's bridges could be opened in this run: said here, no
    more. Boxes stay inside a unit look, scaled by the placement.
 5. **Two decks in each other** (streets that cross on the brook): one is built when the ends of the other are within `share_m` of its ends on
    both banks; the greater road's, then the wider, then the shorter. The other street stops at the banks. Further apart: both are built, and lie in each other.
-6. **Later**: stone arches (a piece with a hole), a game's own models per piece, fords.
+6. **Stone.** A row with an `arch` table stands on arches instead of posts: as many as the water needs at `span_m` each at most, with a pier
+   between two. An arch is a ring of leaning boxes along half an ellipse, its feet under the water's level, its top under the deck; masonry fills what is
+   between ring and deck, set back a little so the ring shows, and the banks up to the first arch. The deck's `clear_m` then counts from the ring. The
+   railing is a solid wall. No new mesh: boxes, as everything here.
+7. **Later**: a game's own models per piece, fords.
 
 ## Tests
 
 A made-up river across a flat and a sloped road: the deck clears the water, meets both banks, has no step a walker cannot take, posts end in the
-bed; the ribbon ends where the deck begins; a crossing without water gets no deck; of two decks in each other one is built. On the baked worlds: how many decks, how many too steep.
+bed; the ribbon ends where the deck begins; a crossing without water gets no deck; of two decks in each other one is built. Stone: under each arch the
+water is open, piers and banks reach the bed, no hole between ring and deck, a wide river gets more arches; a track never gets stone. On the baked worlds: how many decks, how many too steep.
