@@ -2,7 +2,7 @@
 //! vertex displacement (W6b), in the prepass view bind group.
 //!
 //! A view with a [`SurfaceWeatherView`] component gets [`MeshPipelineViewLayoutKey::SURFACE_WEATHER`]
-//! (and the `SURFACE_WEATHER` shader def, main pass only): bindings 43-53 and 57 of the mesh view bind
+//! (and the `SURFACE_WEATHER` shader def, main pass only): bindings 43-53, 57 and 58 of the mesh view bind
 //! group hold the surface weather uniform, the cell window, the shelter depth map, the noise
 //! atlas, a filtering sampler, a non-filtering one (the shelter gather) and the canopy depth
 //! map (leaf casters only; they shelter partially), then the cover layer array (snow and ash
@@ -51,6 +51,8 @@ pub const SURFACE_WEATHER_TRAIL_BINDING: u32 = 52;
 pub const SURFACE_WEATHER_TRAIL_PREVIOUS_BINDING: u32 = 53;
 /// The sky visibility map (O1): an unfilterable 2D texture, read by `apply_pbr_lighting`.
 pub const SURFACE_WEATHER_SKY_BINDING: u32 = 57;
+/// The fine ring of shaped prints: a filterable 2D texture, sampled with the filtering sampler (47).
+pub const SURFACE_WEATHER_PRINTS_BINDING: u32 = 58;
 // 54-56 are the point shadow atlas's; both sets sit in one layout on the High preset.
 const _: () = assert!(
     SURFACE_WEATHER_TRAIL_PREVIOUS_BINDING < super::point_shadow_atlas::POINT_SHADOW_ATLAS_STATIC_BINDING
@@ -61,7 +63,8 @@ const _: () = assert!(
 /// texture, an unfilterable-float 2D shelter depth texture (`Depth32Float` is fine), a filterable
 /// 2D noise texture, a filtering sampler (cells, noise), a non-filtering one (shelter, canopy),
 /// an unfilterable-float 2D canopy depth texture, a filterable 2D array (the cover layers) and
-/// its filtering sampler, a filterable 2D trail ring and last frame's ring, and the sky visibility map.
+/// its filtering sampler, a filterable 2D trail ring and last frame's ring, the sky visibility map
+/// and a filterable 2D ring of shaped prints.
 #[derive(Clone)]
 pub struct SurfaceWeatherBindings {
     pub uniform: Buffer,
@@ -76,6 +79,7 @@ pub struct SurfaceWeatherBindings {
     pub trail: TextureView,
     pub trail_previous: TextureView,
     pub sky: TextureView,
+    pub prints: TextureView,
 }
 
 /// On a render-world view entity: the view's lit materials apply surface weather.
@@ -90,7 +94,7 @@ pub struct SurfaceWeatherPrepassBindGroups {
     pub no_motion_vectors: BindGroup,
 }
 
-/// Appends the layout entries (bindings 43-53 and 57, vertex and fragment).
+/// Appends the layout entries (bindings 43-53, 57 and 58, vertex and fragment).
 pub(crate) fn surface_weather_layout_entries(
     entries: DynamicBindGroupLayoutEntries,
 ) -> DynamicBindGroupLayoutEntries {
@@ -109,6 +113,8 @@ pub(crate) fn surface_weather_layout_entries(
         (SURFACE_WEATHER_TRAIL_PREVIOUS_BINDING, texture_2d(TextureSampleType::Float { filterable: true }).visibility(vf)),
         (SURFACE_WEATHER_SKY_BINDING, texture_2d(TextureSampleType::Float { filterable: false }).visibility(vf)),
     ))
+    // The tuple above is at its limit.
+    .extend_with_indices(((SURFACE_WEATHER_PRINTS_BINDING, texture_2d(TextureSampleType::Float { filterable: true }).visibility(vf)),))
 }
 
 /// Appends the bind group entries matching [`surface_weather_layout_entries`].
@@ -130,4 +136,5 @@ pub(crate) fn surface_weather_bind_entries<'a>(
         (SURFACE_WEATHER_TRAIL_PREVIOUS_BINDING, &sw.trail_previous),
         (SURFACE_WEATHER_SKY_BINDING, &sw.sky),
     ))
+    .extend_with_indices(((SURFACE_WEATHER_PRINTS_BINDING, &sw.prints),))
 }
