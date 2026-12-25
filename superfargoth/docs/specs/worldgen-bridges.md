@@ -34,8 +34,8 @@ No source on a shipped game's bridges could be opened in this run: said here, no
    length, posts, railing, colours. One more kind of bridge needs: a row.
 2. **Where the deck runs.** The water on the crossing's line (rivers by width, lakes, the sea) plus `abutment_m` each side; the ribbon gets
    that shorter stretch, so the track runs up to the deck.
-3. **Height.** Ends on the shown ground. Between them a straight line plus a parabola, as low as clears the water by `clear_m` and
-   the ground everywhere; never steeper than `grade_max`. What cannot be both is counted and named, not hidden.
+3. **Height.** Ends on the shown ground. Between them a straight line plus a parabola, as low as clears the middle of the water by `clear_m`, its edges
+   just so, and the ground everywhere; never steeper than `grade_max`. What cannot be both is counted and named, not hidden.
 4. **Pieces**: boards (tilted boxes), post pairs from the deck into the bed, railing on both sides where the fall is `rail_from_m` or
    more. Boxes stay inside a unit look, scaled by the placement.
 5. **Later**: stone arches (a piece with a hole), a game's own models per piece, fords.
