@@ -198,7 +198,7 @@ pub(crate) fn add(app: &mut App) {
         .init_resource::<NoisePropagation>()
         .configure_sets(
             FixedUpdate,
-            AiPerceptionSystems::Hearing.after(AiPerceptionSystems::Sight).before(ControllerSystems::Drive),
+            AiPerceptionSystems::Hearing.in_set(crate::AiThinkSystems).after(AiPerceptionSystems::Sight).before(ControllerSystems::Drive),
         )
         .add_systems(FixedUpdate, hear_noise.in_set(AiPerceptionSystems::Hearing).run_if(crate::rest::any::<NoiseEvent>));
 }

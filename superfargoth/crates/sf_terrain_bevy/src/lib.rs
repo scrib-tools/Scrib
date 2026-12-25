@@ -67,7 +67,7 @@ use sf_terrain::gpu_fill::{FillKind, FillRequest};
 use sf_terrain::{
     BLOCKS, BlockBounds, LayerId, LayerMap, LayerTable, ResidentTile, TerrainHeights, TileCoord, global_coords,
 };
-use sf_tunables::{AnyDef, Def, Group, Lifetime, Source, Unit, def};
+use sf_tunables::{AnyDef, Category, Def, Effect, FeatureSwitch, Group, Lifetime, Scope, Source, Unit, def};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_world::{GateQuanta, GateSource, SelectGate, WorldspaceId};
 
@@ -380,7 +380,15 @@ pub const TERRAIN_HEX_ROT_STRENGTH: Def<f32> = def!(float "terrain.hex_tiling.ro
 pub const TERRAIN_DETAIL_ENABLED: Def<bool> = def!(bool "terrain.detail.enabled" = false)
     .help("Ground relief: the CDLOD detail levels (0.25 m down to 1.6 cm, within ~24 m) displace by the layers' height channels (off: flat ground, every amplitude 0, and no levels finer than cdlod::DETAIL_FULL_LOD, the cost before relief)")
     .source(Source::Owner("2026-12-15: optional, off by default until the owner benchmarks it; technique: Frostbite relief as geometry at a constant screen-space triangle width (owner 2026-12-14, no terrain POM)"))
+    .scope(Scope::Player)
     .lifetime(Lifetime::Live);
+
+/// The player's switch on [`TERRAIN_DETAIL_ENABLED`]. The app registers it with the tunable's binding.
+pub const TERRAIN_RELIEF: FeatureSwitch = FeatureSwitch::new(&TERRAIN_DETAIL_ENABLED)
+    .label("Ground relief")
+    .category(Category::Effects)
+    .effect(Effect::Skips)
+    .at(file!(), line!());
 
 /// `terrain.detail.displacement_m`: [`TerrainSettings::detail_displacement_m`]. A layer's own amplitude (its
 /// `sf.terrain.layer_shading` record, else the adapter's baked one) wins over it.
@@ -429,13 +437,13 @@ pub const TERRAIN_SAND_LOOK: Def<&'static str> = def!(choice "terrain.sand_look.
     .lifetime(Lifetime::Live);
 
 /// `terrain.sand_look.ripple_steps`: relaxation steps of the sand's ripple envelope bake, wind field then wave field.
-/// A bake value: the maps are made once, when the terrain first needs them.
+/// The maps are made once a run, when the terrain first needs them; nothing of them is kept.
 pub const TERRAIN_SAND_RIPPLE_STEPS: Def<u32> = def!(count "terrain.sand_look.ripple_steps" = 1300)
     .range(100, 4000)
     .unit(Unit::Count)
     .help("Relaxation steps of the sand ripples' baked envelope (wind field first, then the waves'): more = smoother ripples, a longer first load")
     .source(Source::Reference("Swash 3ff9796 src/sand/SandMaps.ts WAVE_STEPS"))
-    .lifetime(Lifetime::Bake);
+    .lifetime(Lifetime::Restart);
 
 /// `terrain.sand_look.wind_steps`: of those, the steps that relax the wind's ripples before the waves' take over.
 pub const TERRAIN_SAND_WIND_STEPS: Def<u32> = def!(count "terrain.sand_look.wind_steps" = 420)
@@ -443,7 +451,7 @@ pub const TERRAIN_SAND_WIND_STEPS: Def<u32> = def!(count "terrain.sand_look.wind
     .unit(Unit::Count)
     .help("Of the ripple bake's relaxation steps, those spent on the wind's ripples before the waves' (more = the wind's pattern reaches further into the waves')")
     .source(Source::Reference("Swash 3ff9796 src/sand/SandMaps.ts WIND_STEPS"))
-    .lifetime(Lifetime::Bake);
+    .lifetime(Lifetime::Restart);
 
 /// The sand look of sand layers ([`TERRAIN_SAND_LOOK`], `P_GROUND_SAND.z`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

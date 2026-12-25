@@ -99,6 +99,17 @@ pub const CORRIDOR_FAR_RETRY_S: Def<f32> = def!(float "ai.nav.corridor.far_retry
     .net(Net::Gameplay)
     .lifetime(Lifetime::Live);
 
+/// `ai.nav.corridor.wait_queue_m`: [`NavCorridorSettings::wait_queue_m`]. Three people with one goal, 1.5 m apart, avoidance on:
+/// the second stood 2.4 m behind the first (`people_behind_the_first_at_a_tile_being_built_wait_too`).
+pub const CORRIDOR_WAIT_QUEUE_M: Def<f32> = def!(float "ai.nav.corridor.wait_queue_m" = 4.0)
+    .range(0.0, 50.0)
+    .unit(Unit::Meters)
+    .help("Who is held up this near the end of a way that leads on over a navmesh tile being built waits for the tile, as in a queue")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .net(Net::Gameplay)
+    .lifetime(Lifetime::Live);
+
 /// `ai.nav.link.reach_m`: how near its start (XZ) a body has reached a link.
 pub const LINK_REACH_M: Def<f32> = def!(float "ai.nav.link.reach_m" = 0.4)
     .range(0.05, 5.0)
@@ -188,6 +199,7 @@ pub const TUNABLES: &[&dyn AnyDef] = &[
     &CORRIDOR_REPAIR_DRIFT_M,
     &CORRIDOR_REPAIR_NODES,
     &CORRIDOR_FAR_RETRY_S,
+    &CORRIDOR_WAIT_QUEUE_M,
     &LINK_REACH_M,
     &LINK_COST_VAULT_M,
     &LINK_COST_MANTLE_M,
@@ -204,6 +216,8 @@ pub struct NavCorridorSettings {
     pub config: CorridorConfig,
     /// How long between two paths asked for because the mesh changed elsewhere than near the last answer's end, seconds.
     pub far_retry_s: f32,
+    /// How near the end of a short way somebody counts as standing at the tile being built there: others may stand in between.
+    pub wait_queue_m: f32,
     /// How near its start a link is reached, meters.
     pub link_reach_m: f32,
     /// Extra walk meters by kind of link, on top of the walker's own ([`NavCorridor::filter`]).
@@ -225,6 +239,7 @@ impl Default for NavCorridorSettings {
                 repair_nodes: CORRIDOR_REPAIR_NODES.default_value(),
             },
             far_retry_s: CORRIDOR_FAR_RETRY_S.default_value(),
+            wait_queue_m: CORRIDOR_WAIT_QUEUE_M.default_value(),
             link_reach_m: LINK_REACH_M.default_value(),
             link_costs: LinkCosts::default()
                 .with_kind(TraverseKind::Vault, LINK_COST_VAULT_M.default_value())
@@ -311,8 +326,9 @@ struct LastAnswer {
     changed: Change,
     /// They were compared with the ring since the answer.
     checked: bool,
-    /// The body stands at the end of the path it gave.
-    at_end: bool,
+    /// The body is at the end of the path it gave, or so near ([`NavCorridorSettings::wait_queue_m`]) that it may stand
+    /// behind others there.
+    near_end: bool,
 }
 
 impl LastAnswer {
@@ -494,11 +510,12 @@ impl NavCorridor {
         self.last.waiting || (self.last.near_builds() && self.falls_short().is_some())
     }
 
-    /// Whether it stands where the way ends for now ([`Self::awaits_tiles`]): no way yet, or at the end of the short one.
+    /// Whether it stands where the way ends for now ([`Self::awaits_tiles`]): no way yet, or at the end of the short one,
+    /// others perhaps before it.
     /// Somebody on the way there is no such case: what holds them up is not the missing tile.
     #[must_use]
     pub fn stands_for_tiles(&self) -> bool {
-        self.last.waiting || (self.last.at_end && self.awaits_tiles())
+        self.last.waiting || (self.last.near_end && self.awaits_tiles())
     }
 
     /// Whether what the last answer hung on is another now, so a new request may answer better.
@@ -651,6 +668,9 @@ impl Plugin for NavCorridorPlugin {
         let _far = app
             .add_tunable(&CORRIDOR_FAR_RETRY_S)
             .bind_resource(|s: &mut NavCorridorSettings, v| s.far_retry_s = v);
+        let _queue = app
+            .add_tunable(&CORRIDOR_WAIT_QUEUE_M)
+            .bind_resource(|s: &mut NavCorridorSettings, v| s.wait_queue_m = v);
         let _reach = app
             .add_tunable(&LINK_REACH_M)
             .bind_resource(|s: &mut NavCorridorSettings, v| s.link_reach_m = v);
@@ -823,7 +843,7 @@ pub fn step_corridor(
     // build that ended there is asked about at once, wherever the body is: it may never get to the end.
     let end = c.target().pos.delta_f32(body.position);
     let at_end = c.corners().is_empty() || end.x.hypot(end.z) <= nav.follower.arrival_radius;
-    nav.last.at_end = at_end;
+    nav.last.near_end = at_end || end.x.hypot(end.z) <= settings.wait_queue_m;
     let may_lead_on = c.status() == PathStatus::Partial && (build_ended || (at_end && rearmed));
     let needs_replan = c.needs_replan() || may_lead_on;
     let stop_at_end = c.stop_at_end() || at_link.is_some();

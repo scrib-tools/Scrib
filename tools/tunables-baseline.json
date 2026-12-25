@@ -1,10 +1,10 @@
 {
   "about": "Per-crate ratchet of tools/tunables-census.mjs --check: a crate's T count may only go down. Rewrite with --update-baseline only when counts went down (a migration slice).",
   "totals": {
-    "rows": 4590,
-    "T": 1172,
-    "C": 2700,
-    "?": 718
+    "rows": 4613,
+    "T": 1171,
+    "C": 2723,
+    "?": 719
   },
   "crates": {
     "bevyrrowind": {
@@ -137,12 +137,6 @@
       "T": 0,
       "?": 6,
       "C": 3,
-      "tunables": []
-    },
-    "mw_controls_bevy": {
-      "T": 0,
-      "?": 0,
-      "C": 1,
       "tunables": []
     },
     "mw_crafting": {
@@ -385,13 +379,13 @@
     "mw_rpg_bevy": {
       "T": 0,
       "?": 12,
-      "C": 38,
+      "C": 36,
       "tunables": []
     },
     "mw_saves_bevy": {
       "T": 0,
       "?": 1,
-      "C": 9,
+      "C": 10,
       "tunables": []
     },
     "mw_script": {
@@ -879,7 +873,7 @@
     "sf_combat": {
       "T": 8,
       "?": 5,
-      "C": 38,
+      "C": 39,
       "tunables": [
         "src/rules.rs MIN_STABILITY",
         "src/rules.rs StandardRules.guard_regen",
@@ -893,7 +887,7 @@
     },
     "sf_combat_bevy": {
       "T": 3,
-      "?": 3,
+      "?": 4,
       "C": 8,
       "tunables": [
         "src/lock.rs LockConfig.eye_height",
@@ -910,7 +904,7 @@
     "sf_console_bevy": {
       "T": 6,
       "?": 3,
-      "C": 0,
+      "C": 1,
       "tunables": [
         "src/overlay/inspect.rs MAX_ITEMS",
         "src/overlay/inspect.rs MAX_VALUE",
@@ -923,7 +917,7 @@
     "sf_controller": {
       "T": 37,
       "?": 3,
-      "C": 9,
+      "C": 13,
       "tunables": [
         "src/avoid.rs AvoidParams.idle_speed",
         "src/avoid.rs AvoidParams.margin",
@@ -1001,7 +995,7 @@
     "sf_diag": {
       "T": 14,
       "?": 3,
-      "C": 7,
+      "C": 8,
       "tunables": [
         "src/ab.rs EXACT_MAX",
         "src/ab.rs HITCH_RATIO",
@@ -1193,7 +1187,7 @@
     "sf_map": {
       "T": 0,
       "?": 0,
-      "C": 4,
+      "C": 5,
       "tunables": []
     },
     "sf_map_bake": {
@@ -1258,15 +1252,14 @@
     "sf_nav_bevy": {
       "T": 0,
       "?": 8,
-      "C": 5,
+      "C": 7,
       "tunables": []
     },
     "sf_nav_recast": {
-      "T": 9,
-      "?": 4,
+      "T": 8,
+      "?": 3,
       "C": 7,
       "tunables": [
-        "src/build.rs DETAIL_SAMPLE_MAX_ERROR_CELLS",
         "src/build.rs MAX_EDGE_LEN_M",
         "src/build.rs MAX_SIMPLIFICATION_ERROR",
         "src/build.rs MERGE_REGION_AREA",
@@ -1280,7 +1273,7 @@
     "sf_physics": {
       "T": 41,
       "?": 2,
-      "C": 4,
+      "C": 9,
       "tunables": [
         "src/body.rs ITEM_DAMPING",
         "src/body.rs PhysicsParams.contact_force_threshold",
@@ -1360,16 +1353,22 @@
       "C": 6,
       "tunables": []
     },
+    "sf_player_bevy": {
+      "T": 0,
+      "?": 0,
+      "C": 3,
+      "tunables": []
+    },
     "sf_playtest": {
       "T": 0,
       "?": 0,
-      "C": 25,
+      "C": 29,
       "tunables": []
     },
     "sf_playtest_bevy": {
       "T": 0,
       "?": 0,
-      "C": 13,
+      "C": 14,
       "tunables": []
     },
     "sf_precip_bevy": {
@@ -1473,8 +1472,8 @@
     },
     "sf_sample": {
       "T": 0,
-      "?": 2,
-      "C": 5,
+      "?": 3,
+      "C": 6,
       "tunables": []
     },
     "sf_save": {
@@ -2199,7 +2198,7 @@
     "sf_worldgen": {
       "T": 0,
       "?": 13,
-      "C": 192,
+      "C": 193,
       "tunables": []
     }
   }

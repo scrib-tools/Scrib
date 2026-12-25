@@ -61,6 +61,9 @@ fn run() -> Result<AppExit, Box<dyn Error>> {
     }
     let (styles, window) = (content.styles(), content.window());
     let mut game = SamplePlugin::new(content)?.saving_in(user_folder()).seeded(seed());
+    for warning in game.warnings() {
+        eprintln!("{warning}");
+    }
     if level.is_none() {
         game = game.with_menu();
     }

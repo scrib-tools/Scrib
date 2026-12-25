@@ -223,30 +223,25 @@ pub struct FeelTuning {
 
 impl Default for FeelTuning {
     fn default() -> Self {
+        Self::from_values(Def::default_value)
+    }
+}
+
+impl FeelTuning {
+    /// From the tunables' live values.
+    pub fn from_values(read: impl Fn(&Def<f32>) -> f32) -> Self {
         Self {
-            stop: [
-                STOP_SMALL.default_value(),
-                STOP_MEDIUM.default_value(),
-                STOP_LARGE.default_value(),
-            ],
-            weight_light: WEIGHT_LIGHT.default_value(),
-            weight_heavy: WEIGHT_HEAVY.default_value(),
-            weight_unarmed: WEIGHT_UNARMED.default_value(),
-            guarded_scale: GUARDED_SCALE.default_value(),
-            stop_max_s: STOP_MAX.default_value(),
-            trauma: [
-                TRAUMA_SMALL.default_value(),
-                TRAUMA_MEDIUM.default_value(),
-                TRAUMA_LARGE.default_value(),
-            ],
-            defender_scale: DEFENDER_SCALE.default_value(),
-            kick_deg: KICK_DEG.default_value(),
-            kick_s: KICK_S.default_value(),
-            rumble: Rumble {
-                strong: RUMBLE_STRONG.default_value(),
-                weak: RUMBLE_WEAK.default_value(),
-                secs: RUMBLE_S.default_value(),
-            },
+            stop: [read(&STOP_SMALL), read(&STOP_MEDIUM), read(&STOP_LARGE)],
+            weight_light: read(&WEIGHT_LIGHT),
+            weight_heavy: read(&WEIGHT_HEAVY),
+            weight_unarmed: read(&WEIGHT_UNARMED),
+            guarded_scale: read(&GUARDED_SCALE),
+            stop_max_s: read(&STOP_MAX),
+            trauma: [read(&TRAUMA_SMALL), read(&TRAUMA_MEDIUM), read(&TRAUMA_LARGE)],
+            defender_scale: read(&DEFENDER_SCALE),
+            kick_deg: read(&KICK_DEG),
+            kick_s: read(&KICK_S),
+            rumble: Rumble { strong: read(&RUMBLE_STRONG), weak: read(&RUMBLE_WEAK), secs: read(&RUMBLE_S) },
         }
     }
 }

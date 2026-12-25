@@ -14,6 +14,7 @@ mod host;
 mod items;
 mod job;
 mod menu;
+mod meters;
 mod options;
 mod playtest;
 mod save;

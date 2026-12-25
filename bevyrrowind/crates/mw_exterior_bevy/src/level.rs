@@ -137,6 +137,8 @@ mod archer_tests;
 #[cfg(test)]
 mod archery_tests;
 #[cfg(test)]
+mod sparring_heights_tests;
+#[cfg(test)]
 mod spell_words_tests;
 #[cfg(test)]
 mod open_sea_tests;
@@ -470,6 +472,12 @@ fn spawn(mut host: LevelHost, level: Res<ActiveLevel>, aims: Option<ResMut<Focus
             aims.insert(ws, body, FocusBody { placement: point.placement, record: point.def.as_str().to_owned(), fallback: p.name.clone() });
         }
         mark(&mut host.commands.entity(p.entity), &level.objects[p.index], p.kind);
+        if p.kind != PlacedAs::Prop
+            && let Some(id) = p.body
+        {
+            // The console's click finds it by its body: its mesh is the renderer's alone.
+            host.commands.entity(p.entity).insert(mw_player_bevy::console_pick::BodyVisual { worldspace: ws.clone(), id });
+        }
     }
     let root = host.registry.ensure(&mut host.commands, ws).root;
     spawn_dummies(&mut host.commands, level, root);

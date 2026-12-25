@@ -35,6 +35,7 @@ No script can check the first five. Reread them before you write a plan or a bri
 | `tools/wiki-check.mjs refs` (CI) | a wiki code path that no longer exists; `drift` lists stale pages at session start | none |
 | `tools/review_gate.mjs` (hook) | a review before the owner's look, or a second one per branch or session | a line `REVIEW-GATE: <reason>` |
 | `tools/{tunables,content}-census.mjs --check` (CI) | more hardcoded tunables or content | none |
+| `tools/tunables-catalog.mjs --check` (CI) | a declared tunable missing from `CATALOG` | a comment `// tunables: not in the catalog (reason)` |
 | `bevyrrowind/tools/worktree.sh` | worktrees | none |
 
 ## The repo
@@ -204,6 +205,10 @@ Several sessions may work in the same working tree.
    `git commit`.
 5. **Don't revert changes you didn't make:** check `.sessions/` and adapt.
 6. **No coordinator sessions** that relay between sessions or open them. The owner talks to each working session.
+7. **Every cloud lane always has work** (owner 2026-12-24). A lane that is done takes the first free row of `docs/briefs/lanes/NEXT.md` (branch
+   `claude/orders`); whoever coordinates keeps five rows free there and starts quiet lanes at once: `node tools/lanes.mjs`, told at every session start.
+8. **A general reviewer** (owner 2026-12-24; `direction.md` there) checks every four hours that we build the right engine: no nitpicks, the
+   architecture, the engine and Morrowind split. Its STOP and CHANGE lines come before a lane's next row; they never overrule the owner.
 
 ## Tests and visual checks
 

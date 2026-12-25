@@ -34,6 +34,7 @@ sf_death_bevy.workspace = true
 # The benchmark (`--bench`).
 sf_diag.workspace = true
 sf_diag_bevy.workspace = true
+sf_effects.workspace = true
 sf_ids.workspace = true
 sf_interaction_bevy.workspace = true
 sf_level.workspace = true

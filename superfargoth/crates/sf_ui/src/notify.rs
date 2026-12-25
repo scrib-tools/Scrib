@@ -138,6 +138,15 @@ impl MessageBoxQueue {
         true
     }
 
+    /// Drops every box without an answer (what asked is gone: a load, the
+    /// world left). Ids go on, so a late answer never meets a newer box.
+    pub fn clear(&mut self) {
+        if !self.queue.is_empty() {
+            self.queue.clear();
+            self.version += 1;
+        }
+    }
+
     /// Changes whenever [`current`](Self::current) does.
     pub fn version(&self) -> u64 {
         self.version

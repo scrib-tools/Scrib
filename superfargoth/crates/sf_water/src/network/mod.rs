@@ -80,7 +80,7 @@ pub const NETWORK_CELL_M: Def<f64> = def!("water.network.cell_m" = 1.0_f64)
     .help("Simulated inland water: smallest cell, used along every shore and in narrow rivers")
     .source(Source::Guess)
     .scope(Scope::Dev)
-    .lifetime(Lifetime::Restart)
+    .lifetime(Lifetime::Bake)
     .group(Group::Water);
 
 /// `water.network.coarser`: [`NetworkSettings::coarser`].
@@ -90,7 +90,7 @@ pub const NETWORK_COARSER: Def<u32> = def!("water.network.coarser" = 4_u32)
     .help("Simulated inland water: how many times a cell may double in size far from the shore")
     .source(Source::Guess)
     .scope(Scope::Dev)
-    .lifetime(Lifetime::Restart)
+    .lifetime(Lifetime::Bake)
     .group(Group::Water);
 
 /// `water.network.to_shore`: [`NetworkSettings::to_shore`].
@@ -100,7 +100,7 @@ pub const NETWORK_TO_SHORE: Def<u32> = def!("water.network.to_shore" = 3_u32)
     .help("Simulated inland water: cells of one size between the shore and the next bigger size")
     .source(Source::Guess)
     .scope(Scope::Dev)
-    .lifetime(Lifetime::Restart)
+    .lifetime(Lifetime::Bake)
     .group(Group::Water);
 
 /// `water.network.manning_n`: [`NetworkSettings::manning`].
@@ -110,7 +110,7 @@ pub const NETWORK_MANNING_N: Def<f64> = def!("water.network.manning_n" = 0.035_f
     .help("Simulated inland water: Manning roughness n of the bed, s/m^(1/3) (higher = slower, deeper)")
     .source(Source::Guess)
     .scope(Scope::Dev)
-    .lifetime(Lifetime::Restart)
+    .lifetime(Lifetime::Bake)
     .group(Group::Water);
 
 /// `water.network.film_m`: [`NetworkSettings::film_m`].
@@ -120,7 +120,7 @@ pub const NETWORK_FILM_M: Def<f64> = def!("water.network.film_m" = 0.02_f64)
     .help("Simulated inland water: ground under less water than this counts as dry")
     .source(Source::Guess)
     .scope(Scope::Dev)
-    .lifetime(Lifetime::Restart)
+    .lifetime(Lifetime::Bake)
     .group(Group::Water);
 
 /// `water.network.courant`: [`NetworkSettings::courant`].
@@ -130,7 +130,7 @@ pub const NETWORK_COURANT: Def<f64> = def!("water.network.courant" = 0.7_f64)
     .help("Simulated inland water: how often a cell's water is exchanged in one step (higher = rests sooner, may swing)")
     .source(Source::Guess)
     .scope(Scope::Dev)
-    .lifetime(Lifetime::Restart)
+    .lifetime(Lifetime::Bake)
     .group(Group::Water);
 
 /// `water.network.rest_m_per_min`: [`NetworkSettings::rest_m_per_min`].
@@ -140,7 +140,7 @@ pub const NETWORK_REST_M_PER_MIN: Def<f64> = def!("water.network.rest_m_per_min"
     .help("Simulated inland water: at rest once the mean level moves less than this in a minute, metres")
     .source(Source::Guess)
     .scope(Scope::Dev)
-    .lifetime(Lifetime::Restart)
+    .lifetime(Lifetime::Bake)
     .group(Group::Water);
 
 /// `water.network.rest_share`: [`NetworkSettings::rest_share`].
@@ -150,7 +150,7 @@ pub const NETWORK_REST_SHARE: Def<f64> = def!("water.network.rest_share" = 0.99_
     .help("Simulated inland water: share of the wet area that must be at rest (a steep lip may go on trembling)")
     .source(Source::Guess)
     .scope(Scope::Dev)
-    .lifetime(Lifetime::Restart)
+    .lifetime(Lifetime::Bake)
     .group(Group::Water);
 
 /// `water.network.rest_outflow`: [`NetworkSettings::rest_outflow`].
@@ -160,7 +160,7 @@ pub const NETWORK_REST_OUTFLOW: Def<f64> = def!("water.network.rest_outflow" = 0
     .help("Simulated inland water: at rest once what leaves equals what comes in, within this share")
     .source(Source::Guess)
     .scope(Scope::Dev)
-    .lifetime(Lifetime::Restart)
+    .lifetime(Lifetime::Bake)
     .group(Group::Water);
 
 /// `water.network.tile_m`: the side of the pieces a network's surface is drawn in ([`NetworkMesh::tiles`]). Not the solve's: changing it solves nothing again.
@@ -179,7 +179,7 @@ pub const NETWORK_SEARCH_CELLS: Def<u32> = def!("water.network.search_cells" = 4
     .help("Simulated inland water: how many of its smallest cells a spring's way to the sea, or a lake, is looked for in before it is left out (4 million: 1 km2 at 0.5 m)")
     .source(Source::Guess)
     .scope(Scope::Dev)
-    .lifetime(Lifetime::Restart)
+    .lifetime(Lifetime::Bake)
     .group(Group::Water);
 
 /// `water.network.steps`: [`NetworkSettings::steps`].
@@ -189,7 +189,7 @@ pub const NETWORK_STEPS: Def<u32> = def!("water.network.steps" = 2000_u32)
     .help("Simulated inland water: most steps a network gets before it is reported as not settled")
     .source(Source::Guess)
     .scope(Scope::Dev)
-    .lifetime(Lifetime::Restart)
+    .lifetime(Lifetime::Bake)
     .group(Group::Water);
 
 /// `water.network.coarse_starts`: [`NetworkSettings::coarse_starts`].
@@ -199,7 +199,7 @@ pub const NETWORK_COARSE_STARTS: Def<u32> = def!("water.network.coarse_starts" =
     .help("Simulated inland water: how many times it is first run on cells twice as big, for a start near rest (0: at once on the smallest cells; the same water, slower)")
     .source(Source::Guess)
     .scope(Scope::Dev)
-    .lifetime(Lifetime::Restart)
+    .lifetime(Lifetime::Bake)
     .group(Group::Water);
 
 /// `water.fall.min_drop_m`: [`NetworkSettings::fall_drop_m`].
@@ -209,7 +209,7 @@ pub const FALL_MIN_DROP_M: Def<f64> = def!("water.fall.min_drop_m" = 2.0_f64)
     .help("Simulated inland water: water that drops more than this, steeply, leaves the ground as a fall")
     .source(Source::Owner("2026-11-26: falls at drops > 2 m"))
     .scope(Scope::Dev)
-    .lifetime(Lifetime::Restart)
+    .lifetime(Lifetime::Bake)
     .group(Group::Water);
 
 /// `water.fall.min_grade`: [`NetworkSettings::fall_grade`].
@@ -219,7 +219,7 @@ pub const FALL_MIN_GRADE: Def<f64> = def!("water.fall.min_grade" = 0.5_f64)
     .help("Simulated inland water: how steep the ground must go down for a fall, metres down per metre along")
     .source(Source::Guess)
     .scope(Scope::Dev)
-    .lifetime(Lifetime::Restart)
+    .lifetime(Lifetime::Bake)
     .group(Group::Water);
 
 /// `water.fall.drowned_m`: [`NetworkSettings::fall_drowned_m`].
@@ -229,7 +229,7 @@ pub const FALL_DROWNED_M: Def<f64> = def!("water.fall.drowned_m" = 1.5_f64)
     .help("Simulated inland water: a fall ends once the water below has risen to less than this under the water above")
     .source(Source::Guess)
     .scope(Scope::Dev)
-    .lifetime(Lifetime::Restart)
+    .lifetime(Lifetime::Bake)
     .group(Group::Water);
 
 #[derive(Clone, Copy, Debug, PartialEq)]

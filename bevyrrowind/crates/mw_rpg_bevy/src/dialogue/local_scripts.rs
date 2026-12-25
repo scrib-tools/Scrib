@@ -535,7 +535,7 @@ pub(super) struct LocalScripts {
     /// (absent: not synced since a clear or load).
     stacks: HashMap<u128, Held>,
     /// Stack instances removed since the last [`Self::publish`].
-    gone: Vec<LocalKey>,
+    pub(super) gone: Vec<LocalKey>,
     /// The centre and radius the instances were last synced to.
     synced: Option<(RegionCell, u32)>,
     /// `mw.script.active_radius`, in cells.
@@ -705,6 +705,11 @@ impl LocalScripts {
         };
         let ty = set.get(&script)?.locals.iter().find(|l| l.name.key.eq_ignore_ascii_case(name))?.ty;
         Some((ty, value.unwrap_or(0.0)))
+    }
+
+    /// The lower-cased id of the script `key`'s instance runs, live or parked.
+    pub(super) fn script(&self, key: LocalKey) -> Option<&str> {
+        self.instances.get(key).map(|i| i.script.as_str()).or_else(|| Some(self.parked.get(&key)?.script.as_str()))
     }
 
     /// Has `key` an instance, live or parked?

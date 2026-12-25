@@ -1,0 +1,27 @@
+# Morrowind's own models for the plants and rocks of a generated world (`view world:<folder>`), by the world's name; a
+# world without a table keeps its stand-ins and the rock library. Read by `mw_worldgen::scatter_models`; the format is
+# `sf_worldgen::world::models`. A mod's own `worldgen/scatter_models.toml` replaces this file.
+#
+# `species`: a species of the world's species file -> records whose model it is. `rocks`: a rock class -> records that lie
+# among its rocks (how often: `scatter.rock.pack_model_share`). `weight` (1 when left out): against the other rows. One more
+# model is one more row. A record that is not there is named in the log; its plants stay stand-ins, its rocks the library's.
+# A model keeps the scales and the seat the game's own map gives its record; `scale` is the range of one the map never uses.
+#
+# Skerry Sound is of one family, the West Gash: the region whose trees, shrub and rocks this repository all has names of
+# (trees, chokeweed: `bevyrrowind/worldgen/town-gardens.toml`, a census; rocks: `superfargoth/docs/research/
+# rock-typology-2026-11-27.md`; their records are unchecked: `docs/visual-checks/rendering.md` misses two mesh paths of that name).
+# A species without a name of that family keeps its stand-in: conifers, dwarf and berry shrub, fern, heath, tussock, reed.
+
+[world."Skerry Sound"]
+scale = [0.6, 1.6] # Guess
+
+[world."Skerry Sound".species]
+pale_broadleaf = [{ model = "flora_tree_wg_02", weight = 2 }, { model = "flora_tree_wg_07" }]
+round_broadleaf = [{ model = "flora_tree_wg_07" }]
+shore_broadleaf = [{ model = "flora_tree_wg_02" }]
+tall_shrub = [{ model = "flora_chokeweed_02" }]
+
+[world."Skerry Sound".rocks]
+block = [{ model = "terrain_rock_wg_01" }, { model = "terrain_rock_wg_05" }]
+jagged = [{ model = "terrain_rock_wg_05" }]
+bedded = [{ model = "terrain_rock_wg_01" }]

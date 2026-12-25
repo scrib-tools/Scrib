@@ -121,6 +121,10 @@ pub struct Lying(pub Placement);
 #[derive(Component)]
 pub struct Held(pub Vec3);
 
+/// What is written on the pieces that lie in the world after somebody had them (`src/meters.rs`), for the next who takes them.
+#[derive(Resource, Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Laid(pub BTreeMap<PlacementId, Attrs>);
+
 /// The items the level's text places, before any change.
 #[derive(Resource)]
 pub(crate) struct Authored(Vec<IndexedPlacement>);
@@ -163,6 +167,7 @@ pub(crate) fn add(app: &mut App, level: &Level, items: Items) {
     app.insert_resource(Authored(authored.collect()))
         .insert_resource(items)
         .init_resource::<Belongings>()
+        .init_resource::<Laid>()
         .init_resource::<WorldOverlay>()
         .add_systems(FixedUpdate, put_down.after(InteractionSystems::Focus).before(InteractionSystems::Activate))
         .add_systems(
@@ -172,14 +177,15 @@ pub(crate) fn add(app: &mut App, level: &Level, items: Items) {
 }
 
 /// A used item leaves the world and goes into the inventory.
-fn take(mut uses: MessageReader<UseApproved>, lying: Query<&Lying>, usables: Res<Usables>, mut overlay: ResMut<WorldOverlay>, mut has: ResMut<Belongings>) {
+fn take(mut uses: MessageReader<UseApproved>, lying: Query<&Lying>, usables: Res<Usables>, mut overlay: ResMut<WorldOverlay>, mut has: ResMut<Belongings>, mut laid: ResMut<Laid>) {
     for used in uses.read().filter(|u| u.verb == Some(TagId::of(TAKE))) {
         let id = PlacementId(used.activation.target.0);
         let there = lying.iter().any(|l| l.0.id == id) && !overlay.0.read().unwrap_or_else(PoisonError::into_inner).is_removed(id);
         let Some(item) = usables.0.iter().find(|u| u.placement == id).and_then(|u| u.item.clone()).filter(|_| there) else { continue };
-        let add = RpgCommand::AddItem { holder: Holder::Player(PlayerId::HOST), item, count: 1, attrs: Attrs::new() };
+        let add = RpgCommand::AddItem { holder: Holder::Player(PlayerId::HOST), item, count: 1, attrs: laid.0.get(&id).cloned().unwrap_or_default() };
         match has.0.apply(add) {
             Ok(_) => {
+                laid.0.remove(&id);
                 overlay.0.write().unwrap_or_else(PoisonError::into_inner).remove(id);
                 overlay.set_changed();
             }
@@ -203,13 +209,14 @@ fn put_down(
     physics: Res<Physics>,
     mut overlay: ResMut<WorldOverlay>,
     mut has: ResMut<Belongings>,
+    mut laid: ResMut<Laid>,
 ) {
     let Some(ws) = &active.0 else { return };
     for (character, body, user) in &players {
         if !character.command.buttons.pressed.contains(ActionClass::Interact) || !puts_down(&focus, user, &has) {
             continue;
         }
-        let Some((stack, id)) = has.held().map(|s| (s.id, s.item.clone())) else { continue };
+        let Some((stack, id, attrs)) = has.held().map(|s| (s.id, s.item.clone(), s.attrs.clone())) else { continue };
         let (Some(item), Some(world)) = (items.0.get(&id), physics.world(ws)) else { continue };
         let (at, yaw) = (body.loco.position, body.loco.motion.yaw);
         // No room anywhere round the character: it stays in the hand.
@@ -219,7 +226,10 @@ fn put_down(
             let id = overlay.spawn(ws.clone(), there.clone());
             Some(Placement { id, ..there })
         });
-        if down.is_some() {
+        if let Some(down) = down {
+            if !attrs.is_empty() {
+                laid.0.insert(down.id, attrs);
+            }
             overlay.set_changed();
         }
     }
@@ -301,7 +311,7 @@ pub(crate) fn solid(physics: &mut Physics, ws: &WorldspaceId, shape: &Shape, pos
 }
 
 /// The held item rides on the character, whichever body they have, at its record's offset.
-fn carry(mut commands: Commands, has: Res<Belongings>, items: Res<Items>, players: Query<Entity, With<Player>>, held: Query<(Entity, &Look), With<Held>>) {
+pub(crate) fn carry(mut commands: Commands, has: Res<Belongings>, items: Res<Items>, players: Query<Entity, With<Player>>, held: Query<(Entity, &Look), With<Held>>) {
     let item = has.held().and_then(|s| items.0.get(&s.item));
     let look = item.map(Look::of);
     if held.iter().next().map(|(_, l)| l) == look.as_ref() {

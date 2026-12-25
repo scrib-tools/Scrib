@@ -176,6 +176,21 @@ pub enum ShapeRef {
     Sphere(f32),
     /// A `body.cook` shape (items): hulls and primitives with their mass properties.
     Body(Arc<crate::cook::BodyShape>),
+    /// A [`Self::Body`] built for one scale: many bodies of one thing share its hulls instead of building them again.
+    Built(BuiltShape),
+}
+
+/// The engine shape of a `body.cook` shape at one placement scale ([`ShapeRef::Built`]).
+#[derive(Clone)]
+pub struct BuiltShape {
+    shape: SharedShape,
+    scale: Vec3,
+}
+
+impl BuiltShape {
+    pub fn new(body: &Arc<crate::cook::BodyShape>, scale: Vec3) -> Self {
+        Self { shape: ShapeRef::Body(body.clone()).shared(scale), scale }
+    }
 }
 
 impl ShapeRef {
@@ -199,6 +214,10 @@ impl ShapeRef {
             Self::Sphere(r) => SharedShape::ball(r * scale.max_element()),
             // `body.cook` guarantees a valid part; a 1 cm ball stands in otherwise.
             Self::Body(b) => b.shared(scale).unwrap_or_else(|| SharedShape::ball(0.005)),
+            Self::Built(b) => {
+                debug_assert!(b.scale.to_array().map(f32::to_bits) == scale.to_array().map(f32::to_bits), "built for {}, placed at {scale}", b.scale);
+                b.shape.clone()
+            }
         }
     }
 }
