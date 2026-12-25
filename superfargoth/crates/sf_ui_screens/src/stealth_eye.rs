@@ -218,7 +218,8 @@ fn wanted(view: Res<StealthEyeView>) -> bool {
 #[allow(clippy::needless_pass_by_value)] // system parameters
 fn sync(
     mut commands: Commands,
-    (view, settings, time, colors, feel): (Res<StealthEyeView>, Res<StealthEyeSettings>, Res<Time>, Res<ScreenColors>, Option<Res<UiFeel>>),
+    (view, settings, time, colors): (Res<StealthEyeView>, Res<StealthEyeSettings>, Res<Time>, Res<ScreenColors>),
+    feel: Option<Res<UiFeel>>,
     mut huds: Query<(Entity, Option<&mut StealthEyeParts>), With<HudScreen>>,
     mut nodes: Query<&mut Node>,
     mut places: Query<&mut UiTransform>,
