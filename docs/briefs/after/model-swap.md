@@ -32,7 +32,10 @@ name. So cells, far field and saves name the model as before. One list for the w
 
 **Limits.** Without a bake the old shape shows. A `.glb` that does not parse: the bake names it and the `.nif` is drawn. A name with no `.nif` is no swap: the record must name the `.glb`.
 
-**Tested:** see the last line. **Not tested:** real models, the real game, CI.
+**Tested** (25 December, on the merge with `claude/after`): clippy of `sf_vfs`, `sf_model`, `mw_vfs`, `mw_mods`, `mw_bake`, `mw_boot_bevy`; all tests of `mw_vfs`,
+`mw_mods`, `mw_bake`, except `the_climb_and_use_slots_cook_from_the_bundled_pack` (its clip pack is a Git LFS file this machine lacks); of `sf_vfs` and
+`sf_model` the named ones. **Not tested:** real models, the real game, CI.
+**Repaired on the way:** 17 tests of `mw_mods` were red in `claude/after`, and the game would have refused `human_faces.ron`: its record kind was not registered (lane `climb`'s row).
 
 ## For the laptop
 Put `m/misc_com_bucket_01`, `f/furn_de_table_02`, `f/furn_de_bookshelf_02` from `D:/Gamedev/scrib-remake/out/meshes` in as above and bake. Does the bake say
