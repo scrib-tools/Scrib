@@ -26,7 +26,7 @@ use crate::keybinds::{KeybindCell, KeybindsParts};
 use crate::labels::ScreenLabels;
 use crate::widgets::{ScreenColors, classes, part, role, show, text_px};
 use crate::{
-    ChargenPart, ChargenScreen, ComposeScreen, ContainerScreen, CraftScreen, DeathScreen, DialogueScreen, InventoryScreen, JournalUi,
+    ChargenPart, ChargenRowKind, ChargenScreen, ComposeScreen, ContainerScreen, CraftScreen, DeathScreen, DialogueScreen, InventoryScreen, JournalUi,
     KeybindsScreen, LevelUpPart, LevelUpScreen, ListScreen, MainMenuScreen, MapScreen, OptionsScreen, PauseMenuScreen, RestScreen,
     SaveLoadScreen, ServiceLabels, ServiceListScreen, SheetScreen, StartPage, StartView, SweetSpotScreen, TradeScreen, screen_of,
 };
@@ -220,6 +220,8 @@ fn legend_of(root: Entity, on_pad: bool, screens: &Screens, labels: &ScreenLabel
             Some(ChargenPart::Confirm) => (s.model.ready, &l.select),
             // On the pick, in the field and on its button Confirm goes on; from the last field it only leaves the field.
             Some(ChargenPart::Option(_) | ChargenPart::Text | ChargenPart::Next) => (s.has_next(), &s.model.next_label),
+            // A slider has nothing to confirm.
+            Some(ChargenPart::Row(i)) => (s.row(i).is_some_and(|r| !matches!(r.kind, ChargenRowKind::Slider { .. })), &l.select),
             other => (other.is_some(), &l.select),
         };
         say(live, UiAction::Confirm, does);

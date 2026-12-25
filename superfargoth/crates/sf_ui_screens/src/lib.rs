@@ -67,6 +67,7 @@
 mod carry;
 pub mod chargen_screen;
 pub mod chargen_figure;
+pub mod chargen_rows;
 pub mod chargen_windows;
 pub mod compose_screen;
 pub mod container;
@@ -156,6 +157,7 @@ pub use chargen_screen::{
     ChargenBody, ChargenIntent, ChargenOptionView, ChargenPart, ChargenScreen, ChargenScreenEvent, ChargenScreenModel, ChargenScreenParts, ChargenTab,
 };
 pub use chargen_figure::ChargenTurnPace;
+pub use chargen_rows::{ChargenRow, ChargenRowKind};
 pub use chargen_windows::{
     ChargenFigure, ChargenLink, ChargenWindowPart, ChargenWindowsEvent, ChargenWindowsIntent, ChargenWindowsModel, ChargenWindowsPart, ChargenWindowsParts, ChargenWindowsScreen,
 };
@@ -322,6 +324,8 @@ impl Plugin for SfScreensPlugin {
             .add_observer(hud_edit::on_hud_edit_gone)
             .add_observer(map_screen::on_map_right_press)
             .add_observer(chargen_screen::on_chargen_screen_part)
+            .add_observer(chargen_rows::on_row_arrow)
+            .add_observer(chargen_rows::on_row_slider)
             .add_observer(chargen_windows::on_chargen_windows_part)
             .add_observer(chargen_windows::on_chargen_windows_press)
             .add_observer(chargen_figure::on_chargen_slider)

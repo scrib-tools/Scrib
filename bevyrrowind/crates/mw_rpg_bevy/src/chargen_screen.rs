@@ -518,6 +518,8 @@ fn host(world: &mut World) {
                 confirm(world, &stats, &host);
                 continue;
             }
+            // No step of the host shows rows yet.
+            ChargenIntent::Step { .. } | ChargenIntent::Slide { .. } | ChargenIntent::Press { .. } => continue,
         }
         show(world, &stats, event.screen, host);
     }

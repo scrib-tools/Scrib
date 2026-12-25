@@ -8,11 +8,8 @@ first person that starts afresh, every slider within its range; a creation step 
 **Nobody has seen:** anything.
 
 **Next, in this order, a commit each** (design: `superfargoth/docs/specs/human-creator.md`, "Design (way C)", "Built so far"):
-1. **Screen** (`sf_ui_screens`): `ChargenBody::Rows` in `chargen_screen.rs`, its rows in a new `chargen_rows.rs`. Places that match on the body: `order`, `chosen`,
-   `navigate` (East and West on a row change it; `chargen_screen_input` gives TabPrev and TabNext to `step_tab` already), `activate`, `sync_chargen_screen` (the `entries.sync`
-   closure and the `match body` after it), and `legend.rs:218`, whose Confirm word is by `ChargenPart`. Entries are keyed by `(step, part)`: give a row's part its place, and a page
-   another key, or a page's rows keep the old kind of node. A slider: `spawn_slider` + own marker, an observer like `on_chargen_slider`, the thumb by `thumb_left`.
-   Tests: `tests_chargen.rs` (`typing_ui`, `intents`, `ui.tap`), the mouse as in `tests_chargen_figure.rs:134`, `demo/sizes.rs:295` a case, `tests_idle.rs:117` a row.
+1. **Screen** (`sf_ui_screens`): built. The host fills `ChargenBody::Rows { page, rows }` (another part's sliders: another `page`) and answers `ChargenIntent::Step`, `Slide`, `Press`
+   (ignored in `mw_rpg_bevy` so far) with a new model: a choice's and a slider's `value` are its words, the slider itself has moved already.
 2. **Host** (`mw_rpg_bevy/src/chargen_screen.rs`): `open` takes the step out always; it should only while `HumanSettings::enabled` is not on, and for the windows. `ChargenHost::shape` becomes a `Shaping`;
    `identity` and `follow_picks` read it. The book: `Book::from_records(&stats.db)`. The test records of `chargen_looks_tests.rs` (`db`) need `sf_human::measures::register_kinds`
    and `apply_default_records`; `chargen_screen_tests.rs` counts the steps of the shipped flow (7 and the list of counts).
