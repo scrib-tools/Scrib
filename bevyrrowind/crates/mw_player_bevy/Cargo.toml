@@ -81,6 +81,8 @@ sf_coords.workspace = true
 sf_held_page_bevy.workspace = true
 sf_interaction_bevy.workspace = true
 # A walker at a navmesh link (`link_bodies.rs`).
+# The focus ray meets a mount, which has no body in the physics world.
+sf_mount_bevy.workspace = true
 sf_nav.workspace = true
 sf_nav_bevy.workspace = true
 sf_physics.workspace = true
