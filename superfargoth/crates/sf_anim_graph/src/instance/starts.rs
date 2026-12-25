@@ -97,6 +97,7 @@ impl GraphInstance {
         // A mirror above would swap the feet found here.
         let mirrored = |(k, node): (usize, &crate::compiled::Node)| matches!(node.kind, NodeKind::Mirror { .. }) && node.subtree_end as usize > n && k < n;
         st.fresh
+            && !st.placed
             && def.looping
             && !self.strode
             && self.feet.iter().any(|f| f.down)
