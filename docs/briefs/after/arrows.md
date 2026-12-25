@@ -26,7 +26,9 @@ The player, when hit, shows no arrow: in first person one in the head would hang
 
 ## Next
 **2026-12-25, 10:15 (Bangkok):** holds `main` 238dcb31e (batch 18) and `claude/after-hosts` d72684023, and with it the interface pass (`claude/ui` 53395c495). Four conflicts, all both sides kept: `sf_audio` and `sf_combat` `lib.rs`, ledger `combat-feel.md`, wiki `audio.md`.
-`cargo check` with tests is clean for `sf_sample`, `mw_player_bevy`, `mw_rpg_bevy`, `mw_audio_bevy`; tests were still running when this was written.
+Run on it, Linux: `sf_audio` 59, `sf_combat` 138 + 113 (4 ignored), `sf_shots_bevy` 8, `mw_player_bevy` 320 (9 ignored), shots, archers and bolts of `mw_rpg_bevy` 120, `level::arch*` of `mw_exterior_bevy` 12 (1 needs an install): green; clippy on those (not `mw_exterior_bevy`), censuses, catalog, wiki refs: clean.
+**Red:** `sf_sample` 132 of 133 (2 ignored): `playtest::the_job_is_done_with_a_death_by_rule`, 5 of 5 runs: after a load the main menu closes on tick 195 in one play and 196 in the other. The fault `hosts.md` "Open" names (3 of 5 there), so it came with that merge or before; cause not looked for.
+Not run: the rest of `mw_rpg_bevy` and `mw_exterior_bevy`, `sf_combat_bevy`, `sf_audio_bevy`, `cargo hakari`, `cargo deny`, CI.
 **At 16:00** (`AFTER-V1.md` 3): into `claude/after`, after `water-host` and `sample-world`; no new slice then.
 1. **The shot host is done**, all five steps. `cargo run -p sf_sample fling`: a creature throws at you; what misses lies there, E picks it up. All files (`combat/`, `tactics/`, `levels/fling.ron`, its records); `src/shots.rs` is the sample's answer to the engine.
    Nobody has seen it. Not tested there: bounces, a hit on something that moves, shots in bodies, the cap. About half its throws miss at 8 m (`skill: 0.3`). Thrown into a void, a thing rests at the kill height.
