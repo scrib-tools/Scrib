@@ -189,7 +189,7 @@ fn every_switch_of_the_clothes_reaches_the_figure() {
     let mut app = show(true);
     until(&mut app, "nobody is shown", |w| first(w).shape().is_some());
     let kit = app.world().resource::<ActiveKit>().kit.clone();
-    let wardrobe = Arc::clone(app.world().resource::<sf_human_bevy::HumanLibrary>().wardrobe());
+    let wardrobe = Arc::clone(app.world().resource::<HumanLibrary>().wardrobe());
     for worn in level().humans.iter().flat_map(|h| &h.worn) {
         assert!(wardrobe.garments.iter().any(|g| g.name == *worn), "{worn}");
     }

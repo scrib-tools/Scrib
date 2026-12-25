@@ -71,7 +71,7 @@ impl Likeness {
     }
 }
 
-pub(super) fn source(fitter: &Fitter, old: &OldHead, marks: &Marks, fitted: Option<&FittedHead>) -> String {
+pub(super) fn source(fitter: &Fitter, old: &OldHead, marks: &Marks, by_others: Option<&FittedHead>) -> String {
     let mut hash = blake3::Hasher::new();
     let numbers = old.positions.iter().flatten().chain(old.uvs.iter().flatten());
     for n in numbers.chain(fitter.model.positions.iter().flatten()) {
@@ -80,7 +80,7 @@ pub(super) fn source(fitter: &Fitter, old: &OldHead, marks: &Marks, fitted: Opti
     for n in old.triangles.iter().flatten() {
         hash.update(&n.to_le_bytes());
     }
-    for n in fitted.iter().flat_map(|f| f.0.iter().flatten()) {
+    for n in by_others.iter().flat_map(|f| f.0.iter().flatten()) {
         hash.update(&n.to_le_bytes());
     }
     hash.update(old.picture.as_ref().map_or(&[], |p| &p.rgba));
