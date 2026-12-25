@@ -15,8 +15,7 @@ Kit(
       "Does the skin look alive with the switch on, and like paint with it off?",
       "Do the eyes look wet and deep, also from the side?",
       "Does the light on the hair run in bands across the strands?",
-      "Skin set to painted: warmer and brighter, but still skin and not wax?",
-      "Is anything too strong: too red, too shiny, too bright?",
+      "Is anything too strong, also with Skin set to painted: too red, too shiny, like wax?",
     ]),
   ],
 )
