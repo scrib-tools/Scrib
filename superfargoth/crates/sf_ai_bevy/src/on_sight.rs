@@ -5,8 +5,8 @@
 //!   takes it off, before [`AiOnSightSystems`]. The dead carry none.
 //! - **Noticing**: a target an actor has no concern about never raises its awareness that far, so the host also puts it on
 //!   watch ([`crate::AiWatchful`]).
-//! - **Left out**: who is hostile to the target already (its first reason stays), and who is in flight from it
-//!   ([`crate::flight`]).
+//! - **Left out**: who is hostile to the target already (its first reason stays), who is in flight from it
+//!   ([`crate::flight`]), and a target that has fallen ([`Fallen`]).
 //! - **Order**: after [`AiPerceptionSystems::Damage`], before [`AiCombatSystems`]: noticed and hostile on the same tick.
 //! - Tunables: none (the awareness and combat ones apply).
 
@@ -14,7 +14,7 @@ use bevy_app::{App, FixedUpdate};
 use bevy_ecs::prelude::*;
 use sf_ai::{AwarenessBand, HostileReason, PerceptTarget};
 
-use crate::combat::{AiCombatConfig, AiCombatSystems, AiHostilities};
+use crate::combat::{AiCombatConfig, AiCombatSystems, AiHostilities, Fallen};
 use crate::flight::AiFlight;
 use crate::perception::AiAwareness;
 use crate::sight::{AiPerceptClock, AiPerceptionSystems};
@@ -44,10 +44,12 @@ pub fn hostile_on_sight(
     cfg: Res<AiCombatConfig>,
     mut book: ResMut<AiHostilities>,
     actors: Query<(&AiActor, &AiAwareness, &AiFightsOnSight, Option<&AiFlight>)>,
+    fallen: Fallen,
 ) {
+    let fallen = fallen.targets();
     for (actor, meter, &AiFightsOnSight(target), flight) in &actors {
         let flees = flight.is_some_and(|f| f.flees(target));
-        if !flees && meter.0.band(target) == AwarenessBand::Alerted && !book.hostile(actor.0, target) {
+        if !flees && !fallen.contains(&target) && meter.0.band(target) == AwarenessBand::Alerted && !book.hostile(actor.0, target) {
             let _ = book.entry(actor.0).add(target, HostileReason::Rating, clock.clock(), &cfg.0);
         }
     }
