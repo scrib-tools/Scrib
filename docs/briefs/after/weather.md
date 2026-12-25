@@ -1,4 +1,7 @@
-# After V1, the weather map: state (2026-12-25, noon, Bangkok)
+# After V1, the weather map: state (2026-12-25, afternoon, Bangkok)
+
+**MERGED into `claude/after`:** `after-weather`, `ui-magic`, `lane-climb` (all of lane climb). Researched: `patches.md`, "The land" and "Every world". CI never ran on it.
+The cost check (`feature-cost-census --check`) is red there for `water.join.look` and `weather.precip.enabled`: on by default, no measured cost; not touched here.
 
 **For the owner, to try:** `scene level-weather-lab`, panel (Insert): "Let one stand here for four hours" brings a storm over you, "Go to when the next one comes"
 waits for one that drifts by. Look for: it is seen coming, passes, goes, and the ground is wet where it went. Switches: `weather.moving` (the weather travels),
