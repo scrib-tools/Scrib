@@ -1282,7 +1282,7 @@ mod tests {
 
     #[test]
     fn new_attack_parts_come_with_a_new_version_of_the_groups() {
-        assert_eq!((AnimGroupsStep.version(), mw_graphs::ATTACK_SUBPARTS.join(" ")), (4, "strike small medium large antic over draw hold loose".into()));
+        assert_eq!((AnimGroupsStep.version(), mw_graphs::ATTACK_SUBPARTS.join(" ")), (5, "strike small medium large antic over draw hold loose".into()));
     }
 
     #[test]
