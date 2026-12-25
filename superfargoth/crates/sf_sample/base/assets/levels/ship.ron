@@ -1,3 +1,4 @@
+// spec: superfargoth/docs/specs/ships.md
 // A ship on the open sea: `cargo run -p sf_sample ship`. One starts on its deck. Spec: superfargoth/docs/specs/ships.md. Format: start.ron.
 // One more ship is one more entry of `ships`; its own frame: the bow toward -z, the origin at the keel's middle.
 (

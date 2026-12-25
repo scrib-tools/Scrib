@@ -182,6 +182,8 @@ pub struct FloatBody {
     /// The body's density, kg/m3; `None` = simulated mass over pontoon volume. Hosts give one:
     /// simulated masses are clamped (`PhysicsParams::mass_range`).
     pub density: Option<f32>,
+    /// It is a hull with dry rooms of its own: they keep no water off it ([`WaterQuery::sample_round_hull`]).
+    pub hull: bool,
     /// A force reached it awake (the sleep rule keeps it awake while the water moves).
     floated: bool,
     /// Some pontoon was in the water last tick.
@@ -198,7 +200,7 @@ pub struct FloatBody {
 impl FloatBody {
     #[must_use]
     pub fn new(id: BodyId, pontoons: Vec<Pontoon>, density: Option<f32>) -> Self {
-        Self { id, pontoons, density, floated: false, wet: false, frozen: false, hold: 0.0, last: None }
+        Self { id, pontoons, density, hull: false, floated: false, wet: false, frozen: false, hold: 0.0, last: None }
     }
 
     /// Its pontoons from the body's collider ([`PhysicsWorld::pontoons`]); `None` for a body that

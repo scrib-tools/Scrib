@@ -109,6 +109,11 @@ pub trait WaterQuery {
             *o = self.sample(ws, *p);
         }
     }
+    /// The water round a hull, as if the dry spaces that move were not there: they are the hull's own rooms, and what it
+    /// pushes away is what carries it.
+    fn sample_round_hull(&self, ws: &WorldspaceId, at: WorldPos) -> Option<WaterSample> {
+        self.sample(ws, at)
+    }
     fn immersion(&self, ws: &WorldspaceId, capsule: Capsule) -> Immersion {
         let (lo, hi) = if capsule.a.delta(capsule.b).y >= 0.0 {
             (capsule.a, capsule.b)
@@ -649,7 +654,16 @@ impl WorldspaceWater {
     /// the map with the sea (`surface_at`).
     #[must_use]
     pub fn sample(&self, at: WorldPos) -> Option<WaterSample> {
-        if [&self.dry_spaces, &self.moving_dry].into_iter().flatten().any(|d| d.is_dry(at)) {
+        if self.moving_dry.as_ref().is_some_and(|d| d.is_dry(at)) {
+            return None;
+        }
+        self.sample_round_hull(at)
+    }
+
+    /// [`WaterQuery::sample_round_hull`].
+    #[must_use]
+    pub fn sample_round_hull(&self, at: WorldPos) -> Option<WaterSample> {
+        if self.dry_spaces.as_ref().is_some_and(|d| d.is_dry(at)) {
             return None;
         }
         let p = at.to_f64();
@@ -887,5 +901,9 @@ impl WaterWorld {
 impl WaterQuery for WaterWorld {
     fn sample(&self, ws: &WorldspaceId, at: WorldPos) -> Option<WaterSample> {
         self.worldspaces.get(ws)?.sample(at)
+    }
+
+    fn sample_round_hull(&self, ws: &WorldspaceId, at: WorldPos) -> Option<WaterSample> {
+        self.worldspaces.get(ws)?.sample_round_hull(at)
     }
 }

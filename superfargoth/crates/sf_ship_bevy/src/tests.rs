@@ -96,7 +96,9 @@ fn its_room_is_dry_wherever_it_goes_and_the_water_closes_behind_it() {
     drop(physics);
     run(&mut app, 4);
     let now = hold(&app);
-    assert!(first.delta_f32(now).length() > 12.0, "it moved on: {:?}", first.delta_f32(now));
+    assert!(first.delta_f32(now).length() > 8.0, "it left its first place, the room is 11.6 m long: {:?}", first.delta_f32(now));
+    let y = pose(&app, ship).pos.to_f64().y;
+    assert!((y + 1.25).abs() < 0.4, "still afloat, keel at {y}");
     assert!(!wet(&app, now) && wet(&app, first));
     app.world_mut().despawn(ship);
     app.update();

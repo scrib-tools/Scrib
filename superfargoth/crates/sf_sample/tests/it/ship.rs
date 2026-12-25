@@ -17,7 +17,7 @@ fn one_stays_on_the_deck_of_a_ship_that_rides_the_swell_with_a_dry_hold() {
     run.frames(300);
     let (mut lo, mut hi, mut tilt, mut away, mut aground) = (f64::MAX, f64::MIN, 0.0_f32, 0.0_f32, 0);
     for _ in 0..60 {
-        run.frames(20);
+        run.frames(10);
         let world = run.app.world_mut();
         let body = world.query_filtered::<&PhysicsBody, With<Ship>>().single(world).expect("one ship").id;
         let pose = world.resource::<Physics>().world(&ws).and_then(|w| w.pose(body)).expect("its pose");

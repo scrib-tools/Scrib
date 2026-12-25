@@ -52,7 +52,9 @@ pub fn launch(physics: &mut Physics, ws: &WorldspaceId, def: &ShipDef, pose: Wor
     let desc = BodyDesc::new(BodyKind::Dynamic { asleep: false }, pose, ShapeRef::Body(Arc::new(shape)), Layer::VESSEL);
     let id: BodyId = physics.insert(ws, &BodyDesc { mass: Some(def.mass_kg), ..desc });
     let pontoons = def.cells().iter().map(|c| Pontoon { center: c.center, radius: c.radius, volume: c.volume }).collect();
-    let floater = Floater { worldspace: ws.clone(), bodies: vec![FloatBody::new(id, pontoons, Some(def.density()))] };
+    let mut body = FloatBody::new(id, pontoons, Some(def.density()));
+    body.hull = true;
+    let floater = Floater { worldspace: ws.clone(), bodies: vec![body] };
     Ok((Ship { def: Arc::new(def.clone()) }, floater, PhysicsBody { worldspace: ws.clone(), id }))
 }
 
