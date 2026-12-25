@@ -354,6 +354,7 @@ UP-1 | awaiting owner | [rendering](visual-checks/rendering.md) | FSR for every 
 FX-1 | awaiting owner | [rendering](visual-checks/rendering.md) | Every particle effect from the files on its own stand: what it reads as, size, light, how it ends (scene level-particles, 2026-12-22)
 FX-2 | awaiting owner | [rendering](visual-checks/rendering.md) | Torches, a fire, chimney smoke: the old way and on the graphics card, by a switch (scene level-fire, 2026-12-24)
 CLO-1 | awaiting owner | [rendering](visual-checks/rendering.md) | Cloth in the wind: flag, banner, tent wall, sail, lamp behind cloth, a sheltered flag (scene level-cloth-lab, 2026-12-24)
+ENV-CLOUDS-1 | awaiting owner | [rendering](visual-checks/rendering.md) | Clouds in the light and reflections from the sky: metal, water and white blocks, switch on the panel (scene level-env-clouds, 2026-12-25)
 GLARE-1 | awaiting owner | [rendering](visual-checks/rendering.md) | The low sun bleeds over a bare tree, a roof and pillars, not over a wall that hides it; strength and reach (scene level-sun-glare, 2026-12-25)
 WILD-1 | awaiting owner | [rendering](visual-checks/rendering.md) | Wild animals round a pond as plain blocks: they wander, drink, flee from the player and the hunter (scene level-wildlife, 2026-12-25)
 HAZE-1 | awaiting owner | [rendering](visual-checks/rendering.md) | Heat haze: plumes before a barred wall, a post in front of one, a hot slab at a flat angle; strength and speed (scene level-heat-haze, 2026-12-25)
