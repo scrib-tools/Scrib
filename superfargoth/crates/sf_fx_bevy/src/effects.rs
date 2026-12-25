@@ -37,6 +37,8 @@ pub(crate) struct Variant {
     /// Says `erode`, `core` or `cover`: one shader draws all three, so files that mix them need no more of them. Always premultiplied,
     /// `blend` is then only the `cover` it stands for.
     pub rich: bool,
+    /// Its picture is a sheet of frames ([`sf_fx::Flipbook`]), always `rich`; `Some(true)`: with a page of light from the sides.
+    pub book: Option<bool>,
     /// Born where falling things land: it reads their map ([`sf_render_order_bevy::Landing`]).
     pub lands: bool,
     pub capacity: u32,
@@ -46,9 +48,9 @@ pub(crate) struct Variant {
 
 impl Variant {
     pub(crate) fn of(def: &EmitterDef) -> Self {
-        let rich = def.erode.is_some() || def.core.is_some() || def.cover.is_some();
+        let rich = def.erode.is_some() || def.core.is_some() || def.cover.is_some() || def.flipbook.is_some();
         let blend = if rich { Blend::Blend } else { def.blend };
-        Self { blend, facing: def.facing, textured: def.texture.is_some(), soft: def.soft_m > 0.0, rich, lands: def.shape.lands(), capacity: class(def.capacity), shared: false }
+        Self { blend, facing: def.facing, textured: def.texture.is_some(), soft: def.soft_m > 0.0, rich, book: def.flipbook.map(|f| f.lit && def.light == Light::Lit), lands: def.shape.lands(), capacity: class(def.capacity), shared: false }
     }
 
     /// For emitters like `def` that share it, `particles` in all.
@@ -63,7 +65,7 @@ impl Variant {
             [Facing::Camera, Facing::Velocity].into_iter().flat_map(move |facing| {
                 [(false, false), (true, false), (false, true), (true, true)]
                     .into_iter()
-                    .flat_map(move |(textured, soft)| CLASSES.into_iter().map(move |capacity| Self { blend, facing, textured, soft, rich: false, lands: false, capacity, shared: false }))
+                    .flat_map(move |(textured, soft)| CLASSES.into_iter().map(move |capacity| Self { blend, facing, textured, soft, rich: false, book: None, lands: false, capacity, shared: false }))
             })
         })
     }
@@ -76,6 +78,11 @@ impl Variant {
         blends().map(|v| Self { rich: true, ..v }).chain(upright(false)).chain(upright(true))
     }
 
+    /// Its sheet says how it is lit from each side.
+    pub(crate) fn lit_book(self) -> bool {
+        self.book == Some(true)
+    }
+
     fn upright(self) -> bool {
         self.facing == Facing::Upright
     }
@@ -84,7 +91,7 @@ impl Variant {
     /// stands still.
     pub(crate) fn asset(self) -> EffectAsset {
         let mut module = Module::default();
-        for (name, v) in (Numbers { rich: self.rich.then(Rich::default), lean: self.upright().then_some(Vec3::ZERO), ..Numbers::default() }).slots() {
+        for (name, v) in (Numbers { rich: self.rich.then(Rich::default), key: self.lit_book().then_some([Vec3::ZERO; 2]), lean: self.upright().then_some(Vec3::ZERO), ..Numbers::default() }).slots() {
             module.add_property(name, v.into());
         }
         if self.lands {
@@ -108,19 +115,19 @@ impl Variant {
             module.add_texture_slot("landing", SlotDimension::D2);
             1 + usize::from(self.textured) + usize::from(self.soft)
         });
-        let look = Look { add: self.blend == Blend::Add, facing: self.facing, textured: self.textured, soft: self.soft, rich: self.rich };
+        let look = Look { add: self.blend == Blend::Add, facing: self.facing, textured: self.textured, soft: self.soft, rich: self.rich, book: self.book };
         let alpha = match (self.rich, look.add) {
             (true, _) => AlphaMode::Premultiply,
             (_, true) => AlphaMode::Add,
             _ => AlphaMode::Blend,
         };
         EffectAsset::new(self.capacity, SpawnerSettings::rate(0.0.into()).with_starts_active(false), module)
-            .with_name(format!("fx {:?} {:?}{}{}{}{}{} {}", self.blend, self.facing, if self.textured { " textured" } else { "" }, if self.soft { " soft" } else { "" }, if self.rich { " rich" } else { "" }, if self.lands { " lands" } else { "" }, if self.shared { " shared" } else { "" }, self.capacity))
+            .with_name(format!("fx {:?} {:?}{}{}{}{}{}{} {}", self.blend, self.facing, if self.textured { " textured" } else { "" }, if self.soft { " soft" } else { "" }, if self.rich { " rich" } else { "" }, match self.book { Some(true) => " lit book", Some(false) => " book", None => "" }, if self.lands { " lands" } else { "" }, if self.shared { " shared" } else { "" }, self.capacity))
             .with_simulation_space(SimulationSpace::Local)
             .with_simulation_condition(if self.shared { SimulationCondition::WhenVisible } else { SimulationCondition::Always })
             .with_alpha_mode(alpha)
-            .init(Motion { init: true, shared: self.shared, rich: self.rich, upright: self.upright(), landing })
-            .update(Motion { init: false, shared: self.shared, rich: self.rich, upright: self.upright(), landing })
+            .init(Motion { init: true, shared: self.shared, rich: self.rich, upright: self.upright(), book: self.book, landing })
+            .update(Motion { init: false, shared: self.shared, rich: self.rich, upright: self.upright(), book: self.book, landing })
             .render(look)
     }
 
@@ -152,10 +159,13 @@ const RICH: &[Attribute] = &[Attribute::F32X4_3, Attribute::F32X3_0, Attribute::
 /// What an upright one does: how far its tip leans, metres.
 const UPRIGHT: &[Attribute] = &[Attribute::F32X3_2];
 
-fn attributes(rich: bool, upright: bool) -> Cow<'static, [Attribute]> {
+/// What a card lit from the sides carries: the way to its light; the light's share of all that reaches it, a channel each.
+const KEY: &[Attribute] = &[Attribute::F32X3_3, Attribute::F32_0, Attribute::F32_1, Attribute::F32_2];
+
+fn attributes(rich: bool, upright: bool, lit_book: bool) -> Cow<'static, [Attribute]> {
     match (rich, upright) {
         (false, false) => Cow::Borrowed(ATTRIBUTES),
-        _ => [ATTRIBUTES, if rich { RICH } else { &[] }, if upright { UPRIGHT } else { &[] }].concat().into(),
+        _ => [ATTRIBUTES, if rich { RICH } else { &[] }, if upright { UPRIGHT } else { &[] }, if lit_book { KEY } else { &[] }].concat().into(),
     }
 }
 
@@ -167,6 +177,7 @@ struct Motion {
     shared: bool,
     rich: bool,
     upright: bool,
+    book: Option<bool>,
     /// The texture slot of the map of where things land, for what is born there.
     landing: Option<usize>,
 }
@@ -177,7 +188,7 @@ impl Modifier for Motion {
     }
 
     fn attributes(&self) -> Cow<'_, [Attribute]> {
-        attributes(self.rich, self.upright)
+        attributes(self.rich, self.upright, self.book == Some(true))
     }
 
     fn boxed_clone(&self) -> BoxedModifier {
@@ -215,7 +226,14 @@ impl Modifier for Motion {
             (true, true) => include_str!("shaders/upright_init.wgsl"),
             (true, false) => include_str!("shaders/upright_update.wgsl"),
         };
-        to.main_code += &main.replace("WORDS\n", &[words, stands].concat()).replace("SEAT\n", &seat.replace("SEATS", &SEATS.to_string())).replace("LANDING\n", &landing);
+        // A sheet's numbers stand where the noise's would; they do not grow with the card.
+        let words = if self.book.is_some() { words.replace("vec4(s.erode.xy * sized, s.erode.zw)", "s.erode") } else { words.to_owned() };
+        let key = match (self.book, self.init) {
+            (Some(true), true) => include_str!("shaders/key_init.wgsl"),
+            (Some(true), false) => include_str!("shaders/key_update.wgsl"),
+            _ => "",
+        };
+        to.main_code += &main.replace("WORDS\n", &[&words, stands, key].concat()).replace("SEAT\n", &seat.replace("SEATS", &SEATS.to_string())).replace("LANDING\n", &landing);
         Ok(())
     }
 }
@@ -239,6 +257,7 @@ struct Look {
     textured: bool,
     soft: bool,
     rich: bool,
+    book: Option<bool>,
 }
 
 impl Modifier for Look {
@@ -259,7 +278,7 @@ impl Modifier for Look {
     }
 
     fn attributes(&self) -> Cow<'_, [Attribute]> {
-        attributes(self.rich, self.facing == Facing::Upright)
+        attributes(self.rich, self.facing == Facing::Upright, self.book == Some(true))
     }
 
     fn boxed_clone(&self) -> BoxedModifier {
@@ -284,7 +303,17 @@ impl RenderModifier for Look {
             (Facing::Velocity, false) => concat!(include_str!("shaders/facing_velocity.wgsl"), include_str!("shaders/streak_fog.wgsl")),
         };
         to.vertex_code += &include_str!("shaders/vertex.wgsl").replace("FACING", facing);
-        if self.rich {
+        if let Some(lit) = self.book {
+            to.render_extra += include_str!("shaders/book_lib.wgsl");
+            let lights = if !lit {
+                ""
+            } else if self.facing == Facing::Camera {
+                concat!(include_str!("shaders/book_turned.wgsl"), include_str!("shaders/book_lit.wgsl"))
+            } else {
+                concat!("    let aside = vec2(1.0, 0.0);\n", include_str!("shaders/book_lit.wgsl"))
+            };
+            to.fragment_code += &include_str!("shaders/fragment_book.wgsl").replace("PAGES", if lit { "2.0" } else { "1.0" }).replace("LIGHTS\n", lights);
+        } else if self.rich {
             to.render_extra += include_str!("shaders/rich_lib.wgsl");
             let picture = if self.textured { "textureSample(material_texture_1, material_sampler_1, uv)" } else { "vec4(1.0, 1.0, 1.0, max(1.0 - dot(uv * 2.0 - 1.0, uv * 2.0 - 1.0), 0.0))" };
             to.fragment_code += &include_str!("shaders/fragment_rich.wgsl").replace("PICTURE", picture).replace("TALL", if self.facing == Facing::Upright { "particle.f32x4_1.w" } else { "1.0" });
@@ -351,6 +380,17 @@ pub(crate) struct Numbers {
     pub lean: Option<Vec3>,
     /// Of a [`Variant::rich`] card.
     pub rich: Option<Rich>,
+    /// Of a card lit from the sides: the way to its light, and that light's share of all ([`Key`]).
+    pub key: Option<[Vec3; 2]>,
+}
+
+/// Of all the light that reaches a place, what comes from one side.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Key {
+    /// Unit, toward it; zero: from nowhere in particular.
+    pub way: Vec3,
+    /// A channel each, 0 to 1.
+    pub share: Vec3,
 }
 
 /// `erode`, `core` and `cover` as properties.
@@ -363,8 +403,10 @@ pub(crate) struct Rich {
 }
 
 impl Rich {
+    #[allow(clippy::cast_precision_loss)] // frames
     fn of(def: &EmitterDef, size: f32) -> Self {
-        let erode = def.erode.map_or(Vec4::ZERO, |e| Vec4::new(e.cell_m * size, e.rise_m_s * size, e.bend, e.feather));
+        let book = |f: sf_fx::Flipbook| Vec4::new(f.columns as f32, f.rows as f32, f.per_s, f.motion);
+        let erode = def.flipbook.map(book).unwrap_or_else(|| def.erode.map_or(Vec4::ZERO, |e| Vec4::new(e.cell_m * size, e.rise_m_s * size, e.bend, e.feather)));
         let cover = def.cover.unwrap_or(if def.blend == Blend::Add { 0.0 } else { 1.0 });
         Self { erode, core: Vec3::from_array(def.core.unwrap_or_default()).extend(cover) }
     }
@@ -428,6 +470,7 @@ impl Numbers {
             angle: Vec4::new(def.start_deg.0, def.start_deg.1, def.spin_deg_s, 0.0) * DEGREE,
             lean: upright.then_some(Vec3::ZERO),
             rich: Variant::of(def).rich.then(|| Rich::of(def, size)).map(|r| Rich { core: r.core * tint.extend(1.0), ..r }),
+            key: Variant::of(def).lit_book().then_some([Vec3::ZERO; 2]),
             ..Self::default()
         }
     }
@@ -443,6 +486,12 @@ impl Numbers {
     pub(crate) fn lit(mut self, light: Vec3) -> Self {
         self.color = self.color.map(|c| c * light.extend(1.0));
         self.rich = self.rich.map(|r| Rich { core: r.core * light.extend(1.0), ..r });
+        self
+    }
+
+    /// So much of it from one side; nothing for a card that is not lit from its sides.
+    pub(crate) fn keyed(mut self, key: Key) -> Self {
+        self.key = self.key.map(|_| [key.way, key.share]);
         self
     }
 
@@ -477,6 +526,7 @@ impl Numbers {
         .into_iter()
         .chain(self.lean.map(|v| ("lean", v.extend(0.0))))
         .chain(self.rich.map(|r| r.slots()).into_iter().flatten())
+        .chain(self.key.map(|[way, share]| [("key_way", way.extend(0.0)), ("key", share.extend(0.0))]).into_iter().flatten())
     }
 
     pub(crate) fn properties(&self) -> EffectProperties {

@@ -103,6 +103,9 @@ pub struct EmitterDef {
     /// How much it covers what is behind it, whatever `blend` says: 0 adds its light, 1 lies over it, between them it does both.
     #[serde(default)]
     pub cover: Option<f32>,
+    /// `texture` is a sheet of frames that play on the card ([`Flipbook`]); takes the place of `erode`.
+    #[serde(default)]
+    pub flipbook: Option<Flipbook>,
     /// The most particles alive at once.
     #[serde(default = "default_capacity")]
     pub capacity: u32,
@@ -211,6 +214,26 @@ pub struct Erode {
     pub feather: f32,
 }
 
+/// A sheet of frames, in rows from the top left, as `superfargoth/tools/fluid_sheet` makes them; no colours but numbers. Its upper page:
+/// R the light of the flame (`color` where it is weak, `core` where it is strong), G how much it covers, B and A the way to the next
+/// frame, right and up (0.5: none). A frame goes over into the next along that way. Half of the cards show it mirrored.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Flipbook {
+    pub columns: u32,
+    pub rows: u32,
+    /// Frames a second, round and round, each card from a frame of its own; 0: once through over its life.
+    #[serde(default)]
+    pub per_s: f32,
+    /// The longest way in the sheet, in widths of a frame.
+    #[serde(default)]
+    pub motion: f32,
+    /// It has a lower page: how much light gets through from the right, the left, above and below. With [`Light::Lit`] the sun and the
+    /// lamps then light the card from where they stand.
+    #[serde(default)]
+    pub lit: bool,
+}
+
 /// Which way a card is turned.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Facing {
@@ -304,6 +327,10 @@ impl EmitterDef {
         for (name, v) in [("drag", self.drag), ("wind", self.wind), ("stretch_s", self.stretch_s), ("grow_s", self.grow_s), ("fade_s", self.fade_s), ("soft_m", self.soft_m), ("lean", self.lean)] {
             at_least_0(name, v);
         }
+        if let Some(f) = self.flipbook {
+            at_least_0("flipbook per_s", f.per_s);
+            at_least_0("flipbook motion", f.motion);
+        }
         at_least_0("life_s", self.life_s.0);
         at_least_0("life_s", self.life_s.1);
         match self.shape {
@@ -379,6 +406,17 @@ impl EmitterDef {
             && !(cell_m.is_finite() && cell_m > 0.0)
         {
             wrong.push(format!("erode cell_m {cell_m} must be above 0"));
+        }
+        if let Some(f) = self.flipbook {
+            if f.columns == 0 || f.rows == 0 {
+                wrong.push(format!("flipbook of {} x {} frames", f.columns, f.rows));
+            }
+            if self.texture.is_none() {
+                wrong.push("flipbook needs a texture".to_owned());
+            }
+            if self.erode.is_some() {
+                wrong.push("flipbook and erode are both said, it takes one".to_owned());
+            }
         }
         if !(self.tall.is_finite() && self.tall > 0.0) {
             wrong.push(format!("tall {} must be above 0", self.tall));

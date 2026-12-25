@@ -350,3 +350,20 @@ fn a_stand_in_goes_by_picture_and_height() {
         assert_eq!(read(&[&text]).1.len(), 1, "{wrong}");
     }
 }
+
+#[test]
+fn a_flipbook_needs_its_sheet_and_no_noise() {
+    let book = crate::Flipbook { columns: 8, rows: 8, per_s: 30.0, motion: 0.1, lit: false };
+    let of = |e: EmitterDef| EffectDef { max_distance_m: 10.0, emitters: vec![e] }.check();
+    let sheet = || Some("sheet.png".to_owned());
+    assert_eq!(of(EmitterDef { flipbook: Some(book), texture: sheet(), ..emitter(Spawn::Burst(1)) }), Ok(()));
+    let noise = Some(crate::Erode { cell_m: 0.1, rise_m_s: 0.0, bend: 0.0, feather: 0.0 });
+    for (wrong, says) in [
+        (EmitterDef { flipbook: Some(book), ..emitter(Spawn::Burst(1)) }, "needs a texture"),
+        (EmitterDef { flipbook: Some(book), texture: sheet(), erode: noise, ..emitter(Spawn::Burst(1)) }, "takes one"),
+        (EmitterDef { flipbook: Some(crate::Flipbook { rows: 0, ..book }), texture: sheet(), ..emitter(Spawn::Burst(1)) }, "8 x 0"),
+        (EmitterDef { flipbook: Some(crate::Flipbook { motion: f32::NAN, ..book }), texture: sheet(), ..emitter(Spawn::Burst(1)) }, "motion"),
+    ] {
+        assert!(of(wrong).unwrap_err().contains(says), "{says}");
+    }
+}
