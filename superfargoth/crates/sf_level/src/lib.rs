@@ -27,6 +27,7 @@ use serde::{Deserialize, Serialize};
 mod cloth;
 mod effects;
 mod heat;
+mod ships;
 mod volumes;
 mod land;
 #[cfg(test)]
@@ -46,6 +47,7 @@ mod tests;
 pub use cloth::{LevelCloth, LevelShelter, LevelWind};
 pub use effects::{EffectStands, StandingEffect};
 pub use heat::HeatPlace;
+pub use ships::LevelShip;
 pub use volumes::{LevelVolume, VolumeForm};
 pub use land::{CoursePoint, Drain, Land, LandShape, LandWater, Rock, Spring, Wave};
 pub use lights::{Interior, LightLayout, LightRig};
@@ -148,6 +150,9 @@ pub struct Level {
     /// Closed shapes with no water in them, whatever water is round them. Empty: none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dry: Vec<LevelVolume>,
+    /// Ships afloat in the level's water. Empty: none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ships: Vec<LevelShip>,
     /// An open sea at the level's edge with its swell (see [`LevelSea`]); `None`: no sea. Not with `water`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sea: Option<LevelSea>,
@@ -731,6 +736,14 @@ impl Level {
             }
             if !(c.eye.is_finite() && c.target.is_finite()) || c.eye.distance(c.target) < 1e-3 {
                 out.push(format!("camera {:?}: eye and target must be finite and apart", c.name));
+            }
+        }
+        for s in &self.ships {
+            if !names.insert(("ship", s.name.to_ascii_lowercase())) {
+                out.push(format!("ship {:?} defined twice", s.name));
+            }
+            if let Some(p) = s.problem() {
+                out.push(format!("ship {:?}: {p}", s.name));
             }
         }
         for s in &self.spawns {
