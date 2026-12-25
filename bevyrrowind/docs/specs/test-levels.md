@@ -274,6 +274,12 @@ every half hour (a minute at the game's own speed): `ai/labs/climb-lab.ron` name
 takes the ramp or gives up, and a fighter, who stands where its shortest way is a climb. One more top is an object and a line in the hours.
 Proof: `level/climb_lab_tests.rs`, on the level's own tiles; the cast's records need an install (`#[ignore]`d there).
 
+## Parkour lab (parkour.md PK0, 2026-12-25; awaiting owner, MOVE-PK)
+
+Scene `level-parkour` (`levels/parkour-lab.ron` + `.kit.ron`, no keys): four lanes north from one line: a beam 1.2 m up (green, slide),
+gaps of 3, 4.5 and 5.5 m (blue, long jump), a 4 m drop (orange, roll), a 9 m gap beside a long wall (purple, wall run). The scene turns
+`move.freerun.enabled` on. Proof: `level/parkour_lab_tests.rs`, one run down each lane on the level's own bodies.
+
 ## Turns in place (2026-12-08; awaiting owner, ANIM-22)
 
 `levels/turns.ron` + `.kit.ron`, scene `level-turns` (cameras `row`, `feet`), owner check ANIM-22: NPCs turning on their spot with the

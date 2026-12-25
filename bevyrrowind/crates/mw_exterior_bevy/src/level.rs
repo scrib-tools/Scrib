@@ -114,6 +114,8 @@ mod village_tests;
 #[cfg(test)]
 mod climb_lab_tests;
 #[cfg(test)]
+mod parkour_lab_tests;
+#[cfg(test)]
 mod ridge_patch_tests;
 pub mod storm_light;
 pub mod lightning;
