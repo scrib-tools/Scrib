@@ -33,12 +33,15 @@ bitflags! {
         /// the world, characters, sensors or each other, so the mover's sweeps and
         /// pushes never see them.
         const BODY_PROXY = 1 << 10;
+        /// A big moving thing that is ground for whoever is aboard (a ship's hull): part of [`Layer::WORLD`] for every sweep, but
+        /// characters put no force on it. It keeps its given mass, however large.
+        const VESSEL = 1 << 11;
     }
 }
 
 impl Layer {
-    /// Fixed world geometry.
-    pub const WORLD: Self = Self::STATIC.union(Self::TERRAIN);
+    /// What one stands on and walks against: fixed world geometry, and vessels.
+    pub const WORLD: Self = Self::STATIC.union(Self::TERRAIN).union(Self::VESSEL);
     /// Everything the solver moves.
     pub const MOVING: Self =
         Self::DEBRIS.union(Self::PROP).union(Self::RAGDOLL).union(Self::HELD).union(Self::PROJECTILE).union(Self::POWERED);
@@ -58,7 +61,9 @@ impl Layer {
         let mut out = Self::empty();
         for layer in self.iter() {
             out |= match layer {
-                Self::STATIC | Self::TERRAIN | Self::CHARACTER => Self::MOVING | Self::SENSOR,
+                Self::STATIC | Self::TERRAIN => Self::MOVING | Self::SENSOR | Self::VESSEL,
+                Self::CHARACTER => Self::MOVING | Self::SENSOR,
+                Self::VESSEL => Self::WORLD | Self::MOVING | Self::SENSOR,
                 Self::SENSOR => Self::all().difference(Self::SENSOR).difference(Self::BODY_PROXY),
                 Self::BODY_PROXY => Self::MOVING,
                 _ => Self::WORLD | Self::MOVING | Self::CHARACTER | Self::SENSOR | Self::BODY_PROXY,

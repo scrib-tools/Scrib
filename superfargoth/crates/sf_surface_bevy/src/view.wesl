@@ -1,5 +1,5 @@
 // Surface weather on the view (`sf_surface_bevy::view`; surface-weather.md "Shader
-// integration"): the mesh-view bindings 43-53 and 57 that the vendored bevy_pbr patch "SW" adds to
+// integration"): the mesh-view bindings 43-53, 57 and 58 that the vendored bevy_pbr patch "SW" adds to
 // views with a `bevy_pbr::SurfaceWeatherView` (render/surface_weather.rs; numbers checked by a
 // test), and the entry points every lit material calls under `@if(SURFACE_WEATHER)`:
 // `apply_surface_weather_standard` from bevy_pbr's `render/pbr.wesl`, `apply_surface_weather`
@@ -41,6 +41,8 @@ import sf_surface_bevy::layer::{
 // Sky visibility at reduced resolution (gi.md O1; `sky_visibility.wesl`): R 0..1, G view depth (m) of
 // the prepass's points; B, A the same of the refractive layer (water, BG-279).
 @group(0) @binding(57) var surface_sky: texture_2d<f32>;
+// The fine ring of shaped prints (foot-shapes.md, `prints.rs`; 1x1 until one is near).
+@group(0) @binding(58) var surface_prints: texture_2d<f32>;
 
 /// The share of the sky's light that reaches the fragment at `frag_coord`, for `apply_pbr_lighting`:
 /// the sky it sees (four texels of the reduced map, weighted by how close their view depth is to the
@@ -132,7 +134,7 @@ fn surface_press_then(xz: vec2<f32>) -> vec3<f32> {
 /// The layer on the view's resources. Returns the standing water (0..1): what lies under it has no
 /// occlusion of its own.
 fn apply_surface_weather(pbr: ptr<function, PbrInput>, s: SurfaceInput) -> f32 {
-    return apply_surface_layer(pbr, s, surface_uniform, surface_cells, surface_sampler, surface_shelter, surface_shelter_sampler, surface_noise, surface_far_shelter, surface_cover, surface_cover_sampler, surface_trail);
+    return apply_surface_layer(pbr, s, surface_uniform, surface_cells, surface_sampler, surface_shelter, surface_shelter_sampler, surface_noise, surface_far_shelter, surface_cover, surface_cover_sampler, surface_trail, surface_prints);
 }
 
 /// A layer input for `pbr` of class `surface_class`: porosity from the material (Lagarde's

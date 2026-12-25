@@ -29,6 +29,7 @@ pub mod deform;
 mod grid;
 pub mod kickup;
 pub mod layer;
+pub mod print;
 pub mod probe;
 mod rained;
 mod save;

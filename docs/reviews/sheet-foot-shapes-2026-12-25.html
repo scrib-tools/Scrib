@@ -1,0 +1,36 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Prints that show who walked</title>
+<style>:root{color-scheme:light dark}body{font:17px/1.55 system-ui,sans-serif;max-width:900px;margin:2rem auto;padding:0 1rem}h1{font-size:1.7rem}canvas{width:100%;border:1px solid #8886;border-radius:8px;display:block}button{font:inherit;padding:.4rem .9rem;margin:.6rem .4rem .6rem 0;border:1px solid #888;border-radius:6px;background:none;color:inherit;cursor:pointer}button[aria-pressed=true]{background:#3a5f7a;color:#fff}</style></head><body>
+<h1>Prints that show who walked: how clear, and in mud too?</h1>
+<p>25 December 2026. Two questions.</p>
+<h2>What you get</h2>
+<p>In snow and ash, every foot leaves its own print: boot tread, bare foot, paw, claw or hoof, left and right. You can see what passed here and which way it went. New snow fills the prints again. Each shape is a small file, so a new creature can bring its own.</p>
+<h2>The options</h2>
+<p>A rough drawing, not the game. From the top: boot, bare foot, paw, claw, hoof.</p>
+<div><button data-o="0">A: Soft</button><button data-o="1">B: Clear</button><button data-o="2">C: Tracker</button></div>
+<canvas id="c" width="900" height="470" role="img" aria-label="Five rows of prints in snow"></canvas>
+<ul>
+<li><b>A: soft.</b> The outline is right, toes and tread are only hinted at. Calm, close to real powder snow. Risk: from standing height a paw and a boot look much alike.</li>
+<li><b>B: clear.</b> Toes, claws and tread can be told apart at your feet, and blur a few metres away.</li>
+<li><b>C: tracker.</b> Prints are pressed about a fifth larger and deeper than life, so you can follow a trail without bending down. Best for hunting. Risk: small feet look too big.</li>
+</ul>
+<p>All three should cost about the same, because only size and strength change. Nothing is measured yet.</p>
+<h2>How others do it</h2>
+<ul>
+<li><a href="https://github.com/1001Bits/dynamic-terrain-deformation/blob/94cbd27/src/FootprintProfiles.h">Dynamic Terrain Deformation</a>, a Fallout 4 mod: six kinds of print, chosen by the creature. Claws are pressed a quarter longer and a fifth deeper than boots.</li>
+<li><a href="https://github.com/kirbycope/snow-deformation/blob/1fd29fb/addons/snow_deformation/shaders/snow_update.glsl">Snow Deformation</a>, for the Godot engine: plain ovals with a crumbly edge and a raised rim, and a depth of its own for heel and toe.</li>
+</ul>
+<p>The makers' talks on the snow of big games could not be opened from here, so nothing is said about them.</p>
+<h2>Recommendation</h2>
+<p><b>B</b>, and mud as the next step.</p>
+<h2>The questions</h2>
+<ol><li><b>A, B or C?</b></li><li><b>Should wet ground take prints too?</b> They would show in mud after rain and fade as it dries. Our suggestion: yes, on earth and sand, not on grass or stone.</li></ol>
+<p>It stays off in the game until you have seen it.</p>
+<script>
+const c=document.getElementById('c'),x=c.getContext('2d'),B=[...document.querySelectorAll('[data-o]')];
+const S=[[[-.55,0,.4,.6],[.35,0,.6,.8],[.1,0,.08,.8,1],[.4,0,.08,.9,1],[.7,0,.08,.7,1]],[[-.6,0,.35,.5],[0,.25,.45,.35],[.4,0,.35,.75],[.88,-.5,.13,.25],[.95,-.1,.1,.15],[.9,.2,.09,.14],[.82,.45,.08,.13],[.7,.68,.08,.12]],[[-.3,0,.45,.6],[.35,-.65,.25,.22],[.65,-.23,.27,.22],[.65,.23,.27,.22],[.35,.65,.25,.22]],[[-.4,0,.4,.35],[.3,-.55,.6,.14],[.45,0,.65,.15],[.3,.55,.6,.14]],[[.05,-.42,.75,.33],[.05,.42,.75,.33]]],Z=[[42,17],[36,15],[26,24],[42,30],[22,18]];
+function draw(o){B.forEach((b,i)=>b.setAttribute('aria-pressed',i===o));x.fillStyle='#e4ebf1';x.fillRect(0,0,900,470);const k=o===2?1.2:1,a=[.16,.42,.55][o],bl=[5,1.5,.8][o];
+S.forEach((s,r)=>{for(let i=0;i<9;i++){const l=i%2?1:-1;x.save();x.translate(60+i*97,50+r*92+l*17);x.scale(k,k*l);const[h,w]=Z[r];
+x.filter=`blur(${o?3:5}px)`;x.fillStyle=`rgba(110,135,160,${o===2?.5:.38})`;x.beginPath();x.ellipse(0,0,h*1.05,w*1.05,0,0,7);x.fill();x.filter=`blur(${bl}px)`;
+for(const p of s){x.fillStyle=p[4]?`rgba(228,235,241,${a})`:`rgba(60,85,115,${a})`;x.beginPath();p[4]?x.rect((p[0]-p[2])*h,(p[1]-p[3])*w,2*p[2]*h,2*p[3]*w):x.ellipse(p[0]*h,p[1]*w,p[2]*h,p[3]*w,0,0,7);x.fill()}x.restore()}})}
+B.forEach((b,i)=>b.onclick=()=>draw(i));draw(1);
+</script></body></html>

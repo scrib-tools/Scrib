@@ -1300,8 +1300,8 @@ impl PhysicsWorld {
 
 /// The simulated mass of a dynamic body (kg): `given`, else the shape's volume × [`PhysicsParams::density`]; clamped
 /// to [`PhysicsParams::mass_range`], except ragdoll bodies, which keep their cooked mass (a guar's torso is far over
-/// the item range).
+/// the item range), and vessels.
 pub(crate) fn simulated_mass(p: &PhysicsParams, shape: &SharedShape, given: Option<f32>, layer: Layer) -> f32 {
     let mass = given.unwrap_or_else(|| shape.mass_properties(p.density).mass());
-    if layer.contains(Layer::RAGDOLL) { mass.max(0.01) } else { mass.clamp(p.mass_range.0, p.mass_range.1) }
+    if layer.intersects(Layer::RAGDOLL | Layer::VESSEL) { mass.max(0.01) } else { mass.clamp(p.mass_range.0, p.mass_range.1) }
 }

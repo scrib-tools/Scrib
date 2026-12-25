@@ -213,3 +213,13 @@ fn a_broken_file_falls_back_to_the_layer_below() {
     assert!(refused[0].starts_with("n.txt (zz bad) left out: "), "{refused:?}");
     assert_eq!(vfs.read_parsed(&p("none.txt"), number), (None, vec![]));
 }
+
+#[test]
+fn a_file_of_a_modern_format_takes_an_old_ones_place_by_load_order() {
+    let base = MemSource::new("base").with("m/chair.old", "").with("m/lamp.old", "").with("m/early.new", "").with("m/alone.new", "");
+    let modded = MemSource::new("mod").with("m/chair.new", "").with("m/early.old", "").with("m/lamp.newer", "").with("m/lamp.new", "");
+    let vfs = Vfs::builder().mount(base).mount(modded).build();
+    let pairs = vfs.replacements("old", &["newer", "new"]);
+    let pairs: Vec<(&str, &str)> = pairs.iter().map(|(old, by)| (old.as_str(), by.as_str())).collect();
+    assert_eq!(pairs, [("m/chair.old", "m/chair.new"), ("m/lamp.old", "m/lamp.newer")], "a later old file keeps its place");
+}
