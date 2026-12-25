@@ -46,3 +46,4 @@ this look and it changes no play. The scene has no flames: boxes mark what is ho
 ## Lines for the coordinator
 - ROADMAP: heat haze `[~]`, HH-1, HH-2a and HH-2b built, off, HAZE-1 awaiting owner. CHANGELOG: heat haze in the game, off (`heat.enabled`); level
   `level-heat-haze`.
+- Merge tried at d7826d96b: `main` clean; `claude/ui` 2 conflicts, `mw_fx_bevy/src/lib.rs` and `docs/ledger/particles.md`.
