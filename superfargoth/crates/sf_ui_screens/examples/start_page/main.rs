@@ -13,7 +13,7 @@ use sf_scenekit_bevy::sf_scenekit::{Kit, KitValue, OPEN_KEY};
 use sf_scenekit_bevy::{ActiveKit, KitAppExt, KitToast, ScenekitPlugin};
 use sf_tunables_bevy::{SetBy, Tunables, TunablesPlugin};
 use sf_ui_bevy::{ScreenStackRes, SfUiPlugin, UiRegistryRes, UiScreenRoot, UiTextPlugin};
-use sf_ui_screens::{ScreenSystems, SfScreensPlugin, StartAct, StartPage, StartPageEvent, demo};
+use sf_ui_screens::{LegendShown, ScreenSystems, SfScreensPlugin, StartAct, StartPage, StartPageEvent, demo};
 
 use harbour::{Harbour, Reply, Scene};
 
@@ -49,6 +49,7 @@ fn scene(app: &mut App) -> Result<(), String> {
         .insert_resource(UiRegistryRes(registry))
         .insert_resource(stack)
         .insert_resource(InputFocusVisible(true))
+        .insert_resource(LegendShown(true))
         .insert_resource(ActiveKit { scene: "start_page".into(), kit })
         .insert_resource(Shown { n: 0, names, harbour: Harbour::new(scene, 0) })
         .kit_options("start_page.states", |world| world.resource::<Shown>().names.clone())

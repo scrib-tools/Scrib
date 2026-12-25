@@ -1195,7 +1195,6 @@ start-prepare = Prepare
 start-cancel = Cancel
 start-details = Details
 start-quit = Quit
-start-back = Back
 start-again = Prepare again
 start-retry = Try again
 start-leave = Leave for later

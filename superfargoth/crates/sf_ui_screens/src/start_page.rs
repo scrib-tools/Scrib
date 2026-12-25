@@ -5,8 +5,8 @@
 //! - **Details:** the game's folders, each with the button for another one; every part with its state, size and clock, why it failed, and its buttons.
 //! - **Mods:** every mod with its switch, its place and its details. The page only asks: the host changes the list and the rows follow.
 //! - **The large button** is Play while the game can start as it is, else Prepare. It has the focus until the player moves it.
-//! - **Up and down** go from line to line of buttons, **left and right** along one; past the first and the last line they scroll.
-//! - **Back** goes home. On the home page it does nothing.
+//! - **Up and down** go from line to line of buttons, **left and right** along one; past the first and the last line, and where there is no button, they scroll.
+//! - **Back** goes home, by its key or a click on the line of keys. On the home page it does nothing and is not named.
 //!
 //! A button is known by what it does and to which part or mod, so the focus stays on it when rows come, go or move.
 //! `start_page_view.rs` has the systems and the names of the nodes.
@@ -85,7 +85,6 @@ pub enum StartAct {
     Cancel,
     Details,
     Quit,
-    Back,
     /// Prepare this part again.
     Again(PartId),
     Leave(PartId),
@@ -220,7 +219,7 @@ impl StartPageModel {
 
     pub(crate) fn off(&self, act: &StartAct) -> bool {
         match act {
-            StartAct::Quit | StartAct::Back | StartAct::Details | StartAct::Mods | StartAct::OpenFolder | StartAct::About(_) => false,
+            StartAct::Quit | StartAct::Details | StartAct::Mods | StartAct::OpenFolder | StartAct::About(_) => false,
             StartAct::Cancel => self.run.is_some_and(|r| r.stopping),
             StartAct::Leave(_) | StartAct::TakeBack(_) => self.busy || self.run.is_some_and(|r| r.stopping),
             // The mods stay as the work under way found them.
@@ -240,7 +239,6 @@ impl StartPageModel {
             StartAct::Cancel => &labels.cancel,
             StartAct::Details | StartAct::About(_) => &labels.details,
             StartAct::Quit => &labels.quit,
-            StartAct::Back => &labels.back,
             StartAct::Again(part) if self.parts.iter().any(|p| p.state == PartState::Failed && PartId::of(p) == *part) => &labels.retry,
             StartAct::Again(_) => &labels.again,
             StartAct::Leave(_) => &labels.leave,
@@ -344,11 +342,8 @@ impl StartPage {
     pub(crate) fn top(&self) -> Vec<StartAct> {
         match self.view {
             StartView::Home => Vec::new(),
-            StartView::Details => {
-                let main = self.model.main_acts().into_iter().filter(|a| *a != StartAct::Play);
-                [StartAct::Back].into_iter().chain(main).collect()
-            }
-            StartView::Mods => vec![StartAct::Back, StartAct::AddMods, StartAct::OpenFolder],
+            StartView::Details => self.model.main_acts().into_iter().filter(|a| *a != StartAct::Play).collect(),
+            StartView::Mods => vec![StartAct::AddMods, StartAct::OpenFolder],
         }
     }
 
@@ -427,7 +422,13 @@ impl StartPage {
     /// One step (module docs); up (-1) or down (1) where the rows are to scroll instead.
     pub fn navigate(&mut self, direction: CompassOctant) -> Option<f32> {
         let lines = self.lines();
-        let (n, m) = self.focus.as_ref().and_then(|f| Self::at(&lines, f))?;
+        let Some((n, m)) = self.focus.as_ref().and_then(|f| Self::at(&lines, f)) else {
+            return match direction {
+                CompassOctant::North => Some(-1.0),
+                CompassOctant::South => Some(1.0),
+                _ => None,
+            };
+        };
         let in_line = |n: usize| lines.get(n).map(|line| line[m.min(line.len() - 1)].clone());
         let to = match direction {
             CompassOctant::North if n == 0 => return Some(-1.0),
@@ -461,10 +462,6 @@ impl StartPage {
             }
             StartAct::About(id) => {
                 self.about = Some(id).filter(|id| self.about.as_ref() != Some(id));
-                return None;
-            }
-            StartAct::Back => {
-                self.back();
                 return None;
             }
             StartAct::Play => StartIntent::Play,

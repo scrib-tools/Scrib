@@ -1,6 +1,6 @@
 //! The start page's systems (`start_page.rs`): its nodes, model to nodes, input.
 //!
-//! Parts: `sf-start` (the opaque root), `-page`, `-title`, `-version`, `-status`, `-percent`, `-bar`, `-bar-fill`, `-note`, `-top`, `-body`,
+//! Parts: `sf-start` (the opaque root, on `kit::full_screen`, whose title it uses), `-page`, `-version` (in the head), `-status`, `-run` with `-bar`, `-bar-fill` and `-percent`, `-note`, `-top`, `-body`,
 //! `-foot`, `-menu`, `-button`, `-play` (the large one), `-part` with `-part-head`, `-part-name`, `-part-state`, `-part-size`, `-part-clock`,
 //! `-part-cause`, `-part-without`, `-part-buttons`; `-mod` with `-mod-head`, `-mod-name`, `-mod-mark`,
 //! `-mod-buttons`, `-mod-problems`, `-mod-details`; `-folder` with `-folder-head`, `-folder-name`, `-folder-mark` (empty),
@@ -20,21 +20,20 @@ use sf_ui::setup_parts::{PartNow, PartState};
 use sf_ui_bevy::{ScreenStackRes, UiAction, UiActionEvent, UiNavEvent, UiScreenRoot};
 
 use crate::keyed::KeyedChildren;
+use crate::kit::{self, GAP};
+use crate::scroll_mark::WholeLines;
 use crate::setup_labels::SetupLabels;
 use crate::setup_screen::SetupFolder;
 use crate::start_labels::{StartLabels, clock};
 use crate::start_mods::{StartMod, StartMods};
 use crate::start_page::{PartId, StartAct, StartPage, StartPageEvent, StartPageModel, StartRow, StartView};
-use crate::widgets::{ScreenColors, WINDOW_MAX_WIDTH, breaks_words, column, framed_button, label, line, part, part_as, relabel, role, scroll_box, set_disabled, set_label, show, text_px};
+use crate::widgets::{ScreenColors, breaks_words, classes, column, framed_button, label, line, part, part_as, relabel, role, scroll_box, set_disabled, set_label, show, text_px};
 use crate::{is_target, on_target, screen_of};
 
 /// The page's width at the text size 100 %; the theme may restyle it.
 const PAGE_WIDTH: f32 = 900.0; // tunables: const (UI layout width, px)
 /// The least width of a button of the home page.
 const MENU_WIDTH: f32 = 300.0; // tunables: const (UI layout width, px)
-/// The title, the percentage and the large button, by the size of the other texts; the theme may restyle them.
-const TITLE: f32 = 2.5; // tunables: const (type scale)
-const LARGE: f32 = 1.5; // tunables: const (type scale)
 /// What one press scrolls where there is no more to focus, in lines of 1 rem.
 const SCROLL_LINES: f32 = 4.0; // tunables: const (UI layout, lines)
 
@@ -86,12 +85,12 @@ struct Seen {
 /// The page's nodes.
 #[derive(Component, Debug)]
 pub struct StartPageParts {
-    page: Entity,
     title: Entity,
     version: Entity,
     status: Entity,
     percent: Entity,
-    bar: Entity,
+    /// The bar and its number.
+    run: Entity,
     fill: Entity,
     body: Entity,
     top: KeyedChildren<StartAct>,
@@ -125,9 +124,17 @@ impl StartPageParts {
 }
 
 /// A text that is hidden while it says nothing ([`say`]).
-fn text(commands: &mut Commands, parent: Entity, name: &'static str, scale: f32, colors: &ScreenColors) -> Entity {
-    let node = Node { display: Display::None, flex_shrink: 0.0, max_width: Val::Percent(100.0), ..Node::default() };
-    commands.spawn((label(name, "", colors), breaks_words(), node, ChildOf(parent))).insert(colors.font(scale)).id()
+fn text(commands: &mut Commands, parent: Entity, name: &'static str, colors: &ScreenColors) -> Entity {
+    commands.spawn((label(name, "", colors), breaks_words(), hidden(), ChildOf(parent))).id()
+}
+
+/// See [`text`]; a side note.
+fn small(commands: &mut Commands, parent: Entity, name: &'static str, colors: &ScreenColors) -> Entity {
+    commands.spawn((kit::small_text(name, "", colors), hidden(), ChildOf(parent))).id()
+}
+
+fn hidden() -> Node {
+    Node { display: Display::None, flex_shrink: 0.0, max_width: Val::Percent(100.0), ..Node::default() }
 }
 
 /// Writes a [`text`], also one spawned in this frame.
@@ -143,39 +150,34 @@ fn say(commands: &mut Commands, entity: Entity, words: String, color: Color) {
 
 /// A line of buttons, more lines where they have no room.
 fn buttons() -> Node {
-    Node { flex_wrap: FlexWrap::Wrap, row_gap: Val::Px(8.0), ..line() }
+    Node { flex_wrap: FlexWrap::Wrap, row_gap: text_px(GAP[1]), column_gap: text_px(GAP[1]), ..line() }
 }
 
 pub(crate) fn spawn_start_page(mut commands: Commands, colors: Res<ScreenColors>, roots: Query<Entity, Added<StartPage>>) {
     for root in &roots {
-        let all = Node {
-            position_type: PositionType::Absolute,
-            width: Val::Percent(100.0),
-            height: Val::Percent(100.0),
-            justify_content: JustifyContent::Center,
-            padding: UiRect::axes(Val::Px(0.0), Val::Vh(3.0)),
-            ..Node::default()
-        };
-        commands.entity(root).insert((part("sf-start"), all, BackgroundColor(colors.panel.with_alpha(1.0))));
-        let page = Node { width: text_px(PAGE_WIDTH), max_width: WINDOW_MAX_WIDTH, height: Val::Percent(100.0), ..column(16.0) };
-        let page = commands.spawn((part("sf-start-page"), page, ChildOf(root))).id();
-        let title = text(&mut commands, page, "sf-start-title", TITLE, &colors);
-        let version = text(&mut commands, page, "sf-start-version", 1.0, &colors);
-        let status = text(&mut commands, page, "sf-start-status", 1.0, &colors);
-        let percent = text(&mut commands, page, "sf-start-percent", TITLE, &colors);
-        let bar = Node { display: Display::None, height: Val::Px(14.0), flex_shrink: 0.0, overflow: Overflow::clip(), ..Node::default() };
-        let bar = commands.spawn((part_as("sf-start-bar", role::BOX), bar, BackgroundColor(colors.bar_track), ChildOf(page))).id();
+        let frame = kit::full_screen(&mut commands, root, "sf-start", "", &colors);
+        // Nothing lies behind the first screen: its ground hides the window whole, also without a theme.
+        commands.entity(root).insert(BackgroundColor(colors.panel.with_alpha(1.0)));
+        let title = frame.title;
+        let version = small(&mut commands, frame.head, "sf-start-version", &colors);
+        let page = Node { width: text_px(PAGE_WIDTH), max_width: Val::Percent(100.0), min_height: Val::Px(0.0), ..column(GAP[1] * 2.0) };
+        let page = commands.spawn((part("sf-start-page"), page, ChildOf(frame.body))).id();
+        let status = text(&mut commands, page, "sf-start-status", &colors);
+        let run = commands.spawn((part("sf-start-run"), Node { display: Display::None, column_gap: text_px(GAP[2]), flex_shrink: 0.0, ..line() }, ChildOf(page))).id();
+        let bar = Node { height: Val::Px(14.0), flex_grow: 1.0, overflow: Overflow::clip(), ..Node::default() };
+        let bar = commands.spawn((part_as("sf-start-bar", role::BOX), bar, BackgroundColor(colors.bar_track), ChildOf(run))).id();
+        let percent = text(&mut commands, run, "sf-start-percent", &colors);
         let fill = Node { position_type: PositionType::Absolute, left: Val::Px(0.0), top: Val::Px(0.0), width: Val::Percent(0.0), height: Val::Percent(100.0), ..Node::default() };
         let fill = commands.spawn((part("sf-start-bar-fill"), fill, BackgroundColor(colors.bar_fill), ChildOf(bar))).id();
-        let note = text(&mut commands, page, "sf-start-note", 1.0, &colors);
+        let note = small(&mut commands, page, "sf-start-note", &colors);
         let top = commands.spawn((part("sf-start-top"), buttons(), ChildOf(page))).id();
-        let body = Node { flex_grow: 0.0, flex_basis: Val::Auto, ..scroll_box() };
-        let body = commands.spawn((part("sf-start-body"), Node { row_gap: Val::Px(8.0), ..body }, ScrollArea, ScrollPosition::default(), ChildOf(page))).id();
+        let body = Node { flex_grow: 0.0, flex_basis: Val::Auto, min_height: Val::Px(0.0), row_gap: text_px(GAP[1] * 2.0), padding: UiRect::right(text_px(GAP[1] * 2.0)), ..scroll_box() };
+        let body = commands.spawn((part("sf-start-body"), body, ScrollArea, WholeLines::default(), ScrollPosition::default(), ChildOf(page))).id();
         let foot = commands.spawn((part("sf-start-foot"), buttons(), ChildOf(page))).id();
-        let menu = Node { align_items: AlignItems::Center, flex_shrink: 0.0, ..column(8.0) };
+        let menu = Node { align_items: AlignItems::Start, flex_shrink: 0.0, ..column(GAP[1]) };
         let menu = commands.spawn((part("sf-start-menu"), menu, ChildOf(page))).id();
         commands.entity(root).insert(StartPageParts {
-            page, title, version, status, percent, bar, fill, note, body, nodes: HashMap::new(), seen: None, follow: false,
+            title, version, status, percent, run, fill, note, body, nodes: HashMap::new(), seen: None, follow: false,
             top: KeyedChildren::new(top), menu: KeyedChildren::new(menu), foot: KeyedChildren::new(foot), rows: KeyedChildren::new(body),
         });
     }
@@ -195,12 +197,12 @@ fn write_acts(commands: &mut Commands, line: &mut KeyedChildren<StartAct>, acts:
             min_width: if menu { text_px(MENU_WIDTH) } else { Val::Auto },
             justify_content: JustifyContent::Center,
             flex_shrink: 0.0,
-            padding: if large { UiRect::axes(Val::Px(24.0), Val::Px(14.0)) } else { UiRect::axes(Val::Px(12.0), Val::Px(6.0)) },
+            padding: if large { UiRect::axes(text_px(GAP[2]), text_px(GAP[1])) } else { UiRect::axes(text_px(GAP[1] * 2.0), text_px(GAP[0])) },
             ..Node::default()
         };
         let entity = commands.spawn((framed_button(name, "", colors), act.clone())).insert(node).id();
         if large {
-            let font = colors.font(LARGE);
+            let font = colors.font(kit::TITLE);
             commands.queue(move |world: &mut World| {
                 if let Some(words) = world.get::<Children>(entity).and_then(|c| c.first().copied()) {
                     world.entity_mut(words).insert(font);
@@ -219,13 +221,14 @@ fn write_acts(commands: &mut Commands, line: &mut KeyedChildren<StartAct>, acts:
 }
 
 fn spawn_part(commands: &mut Commands, colors: &ScreenColors) -> (Entity, PartRow) {
-    let root = Node { padding: UiRect::all(Val::Px(8.0)), flex_shrink: 0.0, ..column(4.0) };
-    let root = commands.spawn((part_as("sf-start-part", role::BOX), root)).id();
-    let head = commands.spawn((part("sf-start-part-head"), Node { column_gap: Val::Px(20.0), ..buttons() }, ChildOf(root))).id();
-    let name = text(commands, head, "sf-start-part-name", 1.0, colors);
+    let root = Node { flex_shrink: 0.0, ..column(GAP[0]) };
+    let root = commands.spawn((part("sf-start-part"), root)).id();
+    let head = commands.spawn((part("sf-start-part-head"), Node { column_gap: text_px(GAP[2]), ..buttons() }, ChildOf(root))).id();
+    let name = text(commands, head, "sf-start-part-name", colors);
     commands.entity(name).entry::<Node>().and_modify(|mut node| node.flex_grow = 1.0);
-    let [state, size, clock] = ["sf-start-part-state", "sf-start-part-size", "sf-start-part-clock"].map(|name| text(commands, head, name, 1.0, colors));
-    let [cause, without] = ["sf-start-part-cause", "sf-start-part-without"].map(|name| text(commands, root, name, 1.0, colors));
+    let state = text(commands, head, "sf-start-part-state", colors);
+    let [size, clock] = ["sf-start-part-size", "sf-start-part-clock"].map(|name| small(commands, head, name, colors));
+    let [cause, without] = ["sf-start-part-cause", "sf-start-part-without"].map(|name| small(commands, root, name, colors));
     let acts = commands.spawn((part("sf-start-part-buttons"), buttons(), ChildOf(root))).id();
     (root, PartRow { name, state, size, clock, cause, without, acts: KeyedChildren::new(acts) })
 }
@@ -250,6 +253,7 @@ fn write_part(commands: &mut Commands, row: &mut PartRow, now: &PartNow, screen:
     ] {
         say(commands, entity, words, color);
     }
+    commands.entity(row.state).insert(classes("sf-start-part-state", &[("better", now.state == PartState::Ready), ("worse", now.state == PartState::Failed)]));
     let acts = if screen.view() == StartView::Details { screen.model.part_acts(now) } else { Vec::new() };
     write_acts(commands, &mut row.acts, &acts, &screen.model, labels, colors, false);
 }
@@ -261,14 +265,14 @@ const FOLDER_NAMES: PlainNames =
     ["sf-start-folder", "sf-start-folder-head", "sf-start-folder-name", "sf-start-folder-mark", "sf-start-folder-buttons", "sf-start-folder-path", "sf-start-folder-lacks"];
 
 fn spawn_plain(commands: &mut Commands, [all, head, name, mark, acts, first, second]: PlainNames, colors: &ScreenColors) -> (Entity, PlainRow) {
-    let root = Node { padding: UiRect::all(Val::Px(8.0)), flex_shrink: 0.0, ..column(4.0) };
-    let root = commands.spawn((part_as(all, role::BOX), root)).id();
-    let head = commands.spawn((part(head), Node { column_gap: Val::Px(20.0), ..buttons() }, ChildOf(root))).id();
-    let name = text(commands, head, name, 1.0, colors);
+    let root = Node { flex_shrink: 0.0, ..column(GAP[0]) };
+    let root = commands.spawn((part(all), root)).id();
+    let head = commands.spawn((part(head), Node { column_gap: text_px(GAP[2]), ..buttons() }, ChildOf(root))).id();
+    let name = text(commands, head, name, colors);
     commands.entity(name).entry::<Node>().and_modify(|mut node| node.flex_grow = 1.0);
-    let mark = text(commands, head, mark, 1.0, colors);
+    let mark = small(commands, head, mark, colors);
     let acts = commands.spawn((part(acts), Node { flex_shrink: 1.0, ..buttons() }, ChildOf(head))).id();
-    let under = [first, second].map(|name| text(commands, root, name, 1.0, colors));
+    let under = [first, second].map(|name| small(commands, root, name, colors));
     (root, PlainRow { name, mark, under, acts: KeyedChildren::new(acts) })
 }
 
@@ -291,6 +295,7 @@ fn write_mod(commands: &mut Commands, row: &mut PlainRow, now: &StartMod, screen
     ] {
         say(commands, entity, words, color);
     }
+    commands.entity(row.mark).insert(classes("sf-start-mod-mark", &[(role::SMALL, true), ("worse", now.missing)]));
     write_acts(commands, &mut row.acts, &StartMods::acts(now), &screen.model, labels, colors, false);
 }
 
@@ -331,6 +336,10 @@ pub(crate) fn sync_start_page(
         {
             focus.set(target, FocusCause::Navigated);
         }
+        // A page without a button: what had the focus is gone, and nothing is pressed.
+        if is_target(&stack, root) && screen.focus().is_none() && focus.get().is_some() {
+            focus.clear();
+        }
     }
 }
 
@@ -357,7 +366,8 @@ fn write_page(commands: &mut Commands, screen: &StartPage, parts: &mut StartPage
     ] {
         say(commands, entity, words, color);
     }
-    if let Ok(mut bar) = nodes.get_mut(parts.bar) {
+    commands.entity(parts.status).insert(classes("sf-start-status", &[("worse", status.bad)]));
+    if let Ok(mut bar) = nodes.get_mut(parts.run) {
         show(&mut bar, model.run.is_some());
     }
     if let (Some(run), Ok(mut fill)) = (model.run, nodes.get_mut(parts.fill)) {
@@ -366,14 +376,7 @@ fn write_page(commands: &mut Commands, screen: &StartPage, parts: &mut StartPage
             fill.width = width;
         }
     }
-    // Home stands in the middle; the rows of the other pages take what is left.
-    if let Ok(mut page) = nodes.get_mut(parts.page) {
-        let to = if home { JustifyContent::Center } else { JustifyContent::Start };
-        if page.justify_content != to {
-            page.justify_content = to;
-        }
-    }
-    for (entity, on) in [(parts.body, !home || screen.parts().next().is_some()), (parts.top.parent(), !home), (parts.menu.parent(), home), (parts.foot.parent(), !screen.foot().is_empty())] {
+    for (entity, on) in [(parts.body, !home || screen.parts().next().is_some()), (parts.top.parent(), !screen.top().is_empty()), (parts.menu.parent(), home), (parts.foot.parent(), !screen.foot().is_empty())] {
         if let Ok(mut node) = nodes.get_mut(entity) {
             show(&mut node, on);
         }

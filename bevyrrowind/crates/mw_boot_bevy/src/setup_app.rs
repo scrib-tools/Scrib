@@ -12,10 +12,10 @@ use bevy_enhanced_input::prelude::EnhancedInputPlugin;
 use bevy_log::warn;
 use mw_install::MorrowindInstall;
 use sf_tunables_bevy::overrides::OverrideSet;
-use sf_tunables_bevy::{Tunables, TunablesPlugin};
+use sf_tunables_bevy::{Tunables, TunablesAppExt, TunablesPlugin};
 use sf_ui::setup::{Folders, SetupPlan, SetupRun};
 use sf_ui_bevy::{ScreenStackRes, SfUiPlugin, UiLocalizer, UiRegistryRes, UiScreenRoot, UiTextPlugin};
-use sf_ui_screens::{SetupDriver, SetupEvent, SetupPlugin, SetupScreen, SfScreensPlugin, StartDriver, StartEnd, StartModHost, StartPage, StartRunPlugin};
+use sf_ui_screens::{LegendShown, SetupDriver, SetupEvent, SetupPlugin, SetupScreen, SfScreensPlugin, StartDriver, StartEnd, StartModHost, StartPage, StartRunPlugin};
 use sf_vfs::{DirSource, Vfs};
 
 use crate::first_start::{FOLDER_STEP, values_over};
@@ -94,6 +94,8 @@ fn under(app: &mut App, plugin: impl Plugin, strings: UiLocalizer, own: &[Overri
         .insert_resource(strings)
         .insert_resource(ended.clone());
     ui_theme::add(app, &db);
+    // The line of keys, as in the game: without it the mouse has no way back.
+    let _ = app.add_tunable(&sf_ui::legend::ENABLED).bind_resource(|s: &mut LegendShown, v| s.0 = v);
     values_over(&mut app.world_mut().resource_mut::<Tunables>(), &db, own);
     ended
 }

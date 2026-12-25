@@ -206,7 +206,7 @@ fn each_state_of_a_part_has_its_row() {
     });
     assert_eq!(row(&mut ui, root, "tar"), ["Tar", "Running"], "no buttons while work runs");
     assert_eq!(row(&mut ui, root, "buoys"), ["Buoys", "Waiting"]);
-    assert_eq!(page(&ui, root).lines(), [vec![StartAct::Back, StartAct::Cancel], vec![StartAct::TakeBack(of("lamps"))]], "what is left can be taken back while the rest runs");
+    assert_eq!(page(&ui, root).lines(), [vec![StartAct::Cancel], vec![StartAct::TakeBack(of("lamps"))]], "what is left can be taken back while the rest runs");
 }
 
 #[test]
@@ -217,7 +217,7 @@ fn a_part_is_left_for_later_and_taken_back_on_its_row() {
     }
     focused(&ui, root, &StartAct::Details);
     enter(&mut ui);
-    focused(&ui, root, &StartAct::Back);
+    focused(&ui, root, &StartAct::Prepare);
     for code in [KeyCode::ArrowDown, KeyCode::ArrowDown] {
         press(&mut ui, code);
     }
@@ -244,9 +244,8 @@ fn a_folder_has_its_row_over_the_parts_and_another_one_is_asked_for_there() {
     let (mut ui, root) = open(StartPageModel { folders: vec![quay("/games/quay", &[])], ..harbour(true, vec![part("knots", PartState::Ready)]) });
     assert!(!said(&mut ui, root).contains("The quay"), "not at home");
     click(&mut ui, root, &StartAct::Details);
-    assert_eq!(page(&ui, root).lines(), [vec![StartAct::Back], vec![folder.clone()], vec![StartAct::Again(of("knots"))]]);
+    assert_eq!(page(&ui, root).lines(), [vec![folder.clone()], vec![StartAct::Again(of("knots"))]]);
     assert_eq!(row(&mut ui, root, "quay"), ["The quay", "Another folder", "/games/quay"]);
-    press(&mut ui, KeyCode::ArrowDown);
     focused(&ui, root, &folder);
     enter(&mut ui);
     assert_eq!(asked(&mut ui), [StartIntent::ChangeFolder("quay".into())]);
@@ -313,7 +312,7 @@ fn a_mod_shows_its_marks_and_what_is_wrong_with_it() {
     mods.rows[2] = StartMod { about: "A finer net.".into(), loses_to: vec!["Net 1".into()], ..mods.rows[2].clone() };
     let (mut ui, root) = open(StartPageModel { mods, ..harbour(true, Vec::new()) });
     click(&mut ui, root, &StartAct::Mods);
-    focused(&ui, root, &StartAct::Back);
+    focused(&ui, root, &StartAct::AddMods);
     let wrong = ["Net 0", "New", "On", "Up", "Down", "Details", "Needs: Rope, Tar", "Conflicts with: Old net", "net.toml cannot be read"];
     assert_eq!(row(&mut ui, root, "net0"), wrong);
     assert_eq!(row(&mut ui, root, "net1"), ["Net 1", "Not in the folder", "Off", "Up", "Down", "Details"], "off, so what it lacks harms nothing");
@@ -324,7 +323,7 @@ fn a_mod_shows_its_marks_and_what_is_wrong_with_it() {
     enter(&mut ui);
     assert_eq!(row(&mut ui, root, "net2").len(), 5, "closed again");
     let all = said(&mut ui, root);
-    assert!(all.starts_with("Mods\nIf two mods have the same file, the lower one wins.\nBack\nAdd mods\nOpen mods folder\nNet 0"), "{all}");
+    assert!(all.starts_with("Mods\nIf two mods have the same file, the lower one wins.\nAdd mods\nOpen mods folder\nNet 0"), "{all}");
     assert!(all.ends_with("Reload\nUndo changes\nSave\nSave and play"), "{all}");
     assert_eq!(asked(&mut ui), [], "the page changed nothing and asked for nothing");
 }
@@ -393,6 +392,29 @@ fn the_mods_are_switched_saved_and_undone_by_the_host() {
     click(&mut ui, root, &StartAct::Switch("net0".into()));
     click(&mut ui, root, &StartAct::Save);
     assert_eq!(asked(&mut ui), []);
+}
+
+/// All is ready and nothing can be done one by one: the rows are only read.
+#[test]
+fn a_page_without_a_button_scrolls_and_back_leaves_it() {
+    let parts = (0..60).map(|n| part(&format!("knot{n}"), PartState::Ready)).collect();
+    let (mut ui, root) = open(StartPageModel { part_by_part: false, ..harbour(true, parts) });
+    click(&mut ui, root, &StartAct::Details);
+    assert!(page(&ui, root).lines().is_empty() && page(&ui, root).focus().is_none());
+    assert_eq!(ui.focus(), None);
+    let first = ui.world().get::<StartPageParts>(root).unwrap().row(&StartRow::Part(of("knot0"))).unwrap();
+    let body = ui.world().get::<ChildOf>(first).unwrap().parent();
+    let at = |ui: &Ui| ui.world().get::<ScrollPosition>(body).unwrap().y;
+    press(&mut ui, KeyCode::ArrowDown);
+    ui.frames(2);
+    let down = at(&ui);
+    press(&mut ui, KeyCode::ArrowUp);
+    ui.frames(2);
+    assert!(down > 0.0 && at(&ui) < down, "{down} {}", at(&ui));
+    enter(&mut ui);
+    assert_eq!(asked(&mut ui), []);
+    ui.tap(GamepadButton::East);
+    focused(&ui, root, &StartAct::Details);
 }
 
 #[test]

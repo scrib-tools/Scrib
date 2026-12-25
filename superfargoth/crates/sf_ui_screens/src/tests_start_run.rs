@@ -315,7 +315,7 @@ fn a_new_good_folder_is_looked_at_with_its_mods_and_what_was_not_saved_stays() {
     press(&mut ui, root, &StartAct::Mods);
     press(&mut ui, root, &StartAct::Switch("lamp".into()));
     press(&mut ui, root, &StartAct::Up("rope".into()));
-    press(&mut ui, root, &StartAct::Back);
+    ui.tap(GamepadButton::East);
     press(&mut ui, root, &StartAct::Details);
     // Other than what the nets were mended for.
     *harbour.made.lock().unwrap() = Some("nets of the other harbour".into());
@@ -329,7 +329,7 @@ fn a_new_good_folder_is_looked_at_with_its_mods_and_what_was_not_saved_stays() {
     assert!(model.play && model.mods.changed && model.mods.prepare);
     assert_eq!(mods(&ui, root), [("rope".into(), true), ("lamp".into(), false)]);
     assert_eq!(fs::read_to_string(harbour.profile()).unwrap(), before, "only Save writes");
-    press(&mut ui, root, &StartAct::Back);
+    ui.tap(GamepadButton::East);
     press(&mut ui, root, &StartAct::Mods);
     press(&mut ui, root, &StartAct::Undo);
     assert_eq!(mods(&ui, root), [("lamp".into(), true), ("rope".into(), true)]);

@@ -934,7 +934,7 @@ fn start(w: &mut World, long: bool, run: bool, pressed: &[StartAct]) -> Entity {
     if long {
         let mut labels = w.resource_mut::<StartLabels>();
         let l = &mut *labels;
-        for word in [&mut l.play, &mut l.prepare, &mut l.cancel, &mut l.details, &mut l.back, &mut l.again, &mut l.retry, &mut l.leave, &mut l.take_back, &mut l.other_folder, &mut l.missing, &mut l.failed, &mut l.mods, &mut l.add_mods, &mut l.open_folder, &mut l.reload, &mut l.undo, &mut l.save, &mut l.save_and_play, &mut l.on, &mut l.off, &mut l.up, &mut l.down, &mut l.mod_new] {
+        for word in [&mut l.play, &mut l.prepare, &mut l.cancel, &mut l.details, &mut l.again, &mut l.retry, &mut l.leave, &mut l.take_back, &mut l.other_folder, &mut l.missing, &mut l.failed, &mut l.mods, &mut l.add_mods, &mut l.open_folder, &mut l.reload, &mut l.undo, &mut l.save, &mut l.save_and_play, &mut l.on, &mut l.off, &mut l.up, &mut l.down, &mut l.mod_new] {
             *word = LONG_BUTTON.into();
         }
         l.quit = LONG_WORD.into();

@@ -263,7 +263,6 @@ stock_words!(StartLabels {
     cancel: "start-cancel",
     details: "start-details",
     quit: "start-quit",
-    back: "start-back",
     again: "start-again",
     retry: "start-retry",
     leave: "start-leave",
