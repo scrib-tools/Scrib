@@ -142,6 +142,38 @@ fn a_dynamic_caster_draws_over_a_copy_and_a_parked_one_costs_nothing() {
     assert!(core.stats().live_fill < f32::EPSILON);
 }
 
+/// Movers held: a mover is drawn once where it is first seen and again only when what lies under it changes; let go, it
+/// is drawn where it is now. A moving light is not held.
+#[test]
+fn held_movers_are_drawn_once_and_a_moving_light_goes_on() {
+    let mut core = LocalShadows::new(SIZES);
+    let mut l = lamp(1, 1.0);
+    settle_all(&mut core, &[l]);
+    core.set_hold_movers(true);
+    let mut at = 100;
+    let mut walk = |core: &mut LocalShadows, l: &mut LightInput| {
+        (0..20)
+            .map(|_| {
+                at += 1;
+                l.faces[0].dynamics = casters(at, 1);
+                let plans = core.plan(&[*l], None);
+                confirm(core, &plans);
+                assert!(plan_of(&plans, 1).live_rects[0].is_some(), "it keeps a shadow");
+                core.stats().dynamic_draws
+            })
+            .sum::<u32>()
+    };
+    assert_eq!(walk(&mut core, &mut l), 1, "once, when it comes");
+    l.faces[0].statics.hash = 2;
+    assert!((1..=2).contains(&walk(&mut core, &mut l)), "again over the changed wall");
+    assert_eq!(walk(&mut core, &mut l), 0);
+    core.set_hold_movers(false);
+    assert_eq!(walk(&mut core, &mut l), 20, "let go: every frame");
+    core.set_hold_movers(true);
+    l.moving = true;
+    assert!(walk(&mut core, &mut l) >= 20, "a moving light is drawn every frame");
+}
+
 #[test]
 fn a_carried_lamp_put_down_ends_with_one_static_draw_and_no_live_tile() {
     let mut core = LocalShadows::new(SIZES);

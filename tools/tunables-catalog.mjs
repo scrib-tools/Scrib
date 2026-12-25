@@ -10,7 +10,7 @@
 //   node tools/tunables-catalog.mjs --list        the catalogued names, sorted (`bevyrrowind tunables --json` has the same)
 //
 // How: a small reader of Rust, no line patterns. It follows `mod` from each crate's root, expands `macro_rules!`, and
-// evaluates `CATALOG` (`mw_devtools_bevy/src/perf/tunables.rs`) and `live_switches::LIVE`, the two lists `catalog_defs`
+// evaluates `CATALOG` (`mw_devtools_bevy/src/perf/tunables.rs`) and `live_switches::LIVE`, the two lists `catalog`
 // chains, through `use`, `pub use` (globs, renames), slices, arrays, struct fields and indexes. Declared = every
 // `def!(..)` and `sf_tunables::Def::new(..)` left after expansion, wherever it stands. The two are compared by name (the
 // store has one namespace; a game's copy of a def carries the framework's name). An entry it cannot evaluate is an error.
@@ -669,7 +669,7 @@ function analyse(read, dirs) {
   };
   const catalog = place(CATALOG), live = place(LIVE), above = place(ABOVE);
   if (roots.has(ABOVE.crate) && !above) error(ABOVE.crate, `${ABOVE.path.join("::")} is not there: this script's roots must match \`quality_presets::start_store\``);
-  for (const [root, item] of [[CATALOG, catalog], [LIVE, live]]) if (!item) error(root.crate, `${root.path.join("::")} is not there: this script's roots must match \`catalog_defs\``);
+  for (const [root, item] of [[CATALOG, catalog], [LIVE, live]]) if (!item) error(root.crate, `${root.path.join("::")} is not there: this script's roots must match \`catalog\``);
   const entries = (item) => { const v = valueOf(item); if (v.k !== "list") { error(`${item.mod.file}:${item.line}`, v.why ?? "not a list"); return []; } return v.of; };
   for (const held of [catalog, above].filter(Boolean)) {
     entries(held).forEach((e, n) => {

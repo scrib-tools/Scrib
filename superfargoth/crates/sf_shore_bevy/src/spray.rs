@@ -559,6 +559,7 @@ pub struct SprayInputs<'a> {
 pub struct SprayTargets<'a> {
     pub color_view: &'a wgpu::TextureView,
     pub color_format: TextureFormat,
+    /// The pixels the view covers from the target's corner: the whole target, or an upscaler's smaller picture.
     pub width: u32,
     pub height: u32,
     pub depth_scene_view: &'a wgpu::TextureView,
@@ -1161,6 +1162,8 @@ impl SprayGpu {
             occlusion_query_set: None,
             multiview_mask: None,
         });
+        // The view's own part of the target (smaller than it under an upscaler).
+        pass.set_viewport(0.0, 0.0, size[0], size[1], 0.0, 1.0);
         if let Some(sv) = &shade_view {
             let shadow = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("spray.shadow"),

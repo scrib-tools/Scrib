@@ -778,7 +778,7 @@ fn sand_look_links_in_the_terrain_material_and_the_bake_validates() {
     for (base, weather) in [(LOW, &[][..]), (HIGH, &[][..]), (HIGH, &["SURFACE_WEATHER"][..])] {
         let defs = with(&with(base, &["GROUND_WINDOW", "SAND_LOOK"]), weather);
         let wgsl = compile("sf_terrain_bevy::shaders::terrain", &defs).unwrap_or_else(|e| panic!("{e}"));
-        for name in ["sand_look", "sand_state_at", "sand_far_state", "sand_surface", "sand_shade", "sand_shadeFilm", "sand_wetting", "sand_moistAlbedo"] {
+        for name in ["sand_look", "sand_state_at", "sand_far_state", "sand_surface", "sand_shade", "sand_shadeFilm", "sand_wetting", "sand_moistAlbedo", "sand_submerged_at", "ground_water_at"] {
             assert!(body(&wgsl, name).is_some(), "{name} not linked with {defs:?}");
         }
         let frag = body(&wgsl, "fragment").expect("fragment");
