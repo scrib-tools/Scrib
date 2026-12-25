@@ -6425,6 +6425,7 @@ dependencies = [
  "sf_effects_bevy",
  "sf_fx",
  "sf_held_page_bevy",
+ "sf_human_bevy",
  "sf_interaction_bevy",
  "sf_item_pictures_bevy",
  "sf_map",
@@ -9924,6 +9925,7 @@ dependencies = [
  "sf_model",
  "sf_tunables_bevy",
  "tempfile",
+ "sf_view_bevy",
  "workspace-hack",
 ]
 
@@ -11387,6 +11389,7 @@ dependencies = [
  "bevy_ui_render",
  "log",
  "sf_character_bevy",
+ "sf_human_bevy",
  "sf_picture_bevy",
  "sf_texture_bevy",
  "sf_tunables",
