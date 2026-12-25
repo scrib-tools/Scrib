@@ -6,6 +6,7 @@ use bevy_ecs::system::RunSystemOnce;
 use bevy_time::{Fixed, Time, TimePlugin, TimeUpdateStrategy};
 use sf_effects_bevy::SourceTableRes;
 use sf_effects_bevy::sf_effects::Range;
+use sf_tunables_bevy::{SetBy, SetTunable, TunablesPlugin};
 use sf_ui_screens::ComposeOption;
 
 use super::*;
@@ -15,7 +16,7 @@ use crate::effects::test_records::words_db;
 fn app() -> App {
     let db = words_db(&[]);
     let mut app = App::new();
-    app.add_plugins(TimePlugin)
+    app.add_plugins((TimePlugin, TunablesPlugin))
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)))
         .insert_resource(Time::<Fixed>::from_hz(60.0));
     crate::alchemy_screen_tests::real_ui(&mut app);
@@ -24,9 +25,9 @@ fn app() -> App {
     crate::stats::add(&mut app, Some(db));
     app.insert_resource(UiRegistryRes(mw_boot_bevy::ui_screens::screens()));
     app.finish();
-    // The game's switches, without the tunables behind them.
-    app.insert_resource(WordsEnabled(true));
-    app.world_mut().resource_mut::<crate::cast::bolts::BoltSettings>().enabled = true;
+    for id in ["magic.words.enabled", "magic.bolt.enabled"] {
+        app.world_mut().write_message(SetTunable::new(id, "true".to_owned(), SetBy::Console));
+    }
     ticks(&mut app);
     assert!(!is_open(&app));
     assert_eq!(open(app.world_mut()), "make a spell");
