@@ -1,6 +1,7 @@
 //! Nearest points and rays on a mesh whose vertices have smooth normals pointing out.
 
-use std::collections::HashMap;
+use std::cell::OnceCell;
+use std::collections::{HashMap, HashSet};
 
 use glam::Vec3;
 use parry3d::query::Ray;
@@ -11,10 +12,15 @@ pub(super) struct Surface<'a> {
     pub positions: &'a [Vec3],
     pub normals: &'a [Vec3],
     pub triangles: &'a [[u32; 3]],
+    /// Its open edges, once somebody asks, the lower vertex first; and `[v, v]` for each vertex on one.
+    open: OnceCell<HashSet<[u32; 2]>>,
 }
 
 // tunables: const (numeric: how far beside an edge a ray is tried again, m)
 const BESIDE: f32 = 1e-5;
+
+// tunables: const (numeric: a corner's share of a place below which the place lies on the edge across from it)
+const ON_EDGE: f32 = 1e-3;
 
 /// A place on a triangle.
 #[derive(Clone, Copy, Debug)]
@@ -36,7 +42,7 @@ impl<'a> Surface<'a> {
             return None;
         }
         let mesh = TriMesh::new(positions.to_vec(), triangles.to_vec()).ok()?;
-        Some(Self { mesh, positions, normals, triangles })
+        Some(Self { mesh, positions, normals, triangles, open: OnceCell::new() })
     }
 
     pub fn closest(&self, p: Vec3, reach: f32) -> Option<Place> {
@@ -57,14 +63,27 @@ impl<'a> Surface<'a> {
         Some(self.place(triangle as usize, from + to * hit.time_of_impact, hit.time_of_impact))
     }
 
-    /// How far `p` lies outside, along the normal at the nearest place.
+    /// How far `p` lies outside, along the normal at the nearest place. None too for what lies beside the surface, past an open edge:
+    /// it is neither over nor under it, however far away the edge is.
     pub fn height(&self, p: Vec3, reach: f32) -> Option<(f32, Vec3)> {
         let at = self.closest(p, reach)?;
         let normal = at.of(self.normals).normalize_or_zero();
         let away = p - at.of(self.positions);
+        if self.on_open_edge(&at) {
+            let up = away.dot(normal);
+            return (up * up >= (away - normal * up).length_squared()).then_some((up, normal));
+        }
         // The distance keeps its size where the nearest place is an edge.
         let height = if away.dot(normal) < 0.0 { -away.length() } else { away.length() };
         Some((height, normal))
+    }
+
+    fn on_open_edge(&self, at: &Place) -> bool {
+        let mut on = at.vertices.iter().zip(at.weights).filter(|(_, w)| *w > ON_EDGE).map(|(&v, _)| v);
+        let (Some(a), b, None) = (on.next(), on.next(), on.next()) else { return false };
+        let b = b.unwrap_or(a);
+        let open = self.open.get_or_init(|| open_edges(self.triangles).into_iter().flat_map(|[a, b]| [[a, b], [a, a], [b, b]]).collect());
+        open.contains(&[a.min(b), a.max(b)])
     }
 
     #[allow(clippy::many_single_char_names)]
@@ -120,6 +139,22 @@ pub(super) fn off_edges(p: Vec3, edges: &[[u32; 2]], positions: &[Vec3], margin:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Over a square there is a height, and none beside it, a little lower or not.
+    #[test]
+    fn beside_an_open_edge_there_is_no_height() {
+        let positions = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]].map(|[x, y]| Vec3::new(x, y, 0.0));
+        let surface = Surface::new(&positions, &[Vec3::Z; 4], &[[0, 1, 2], [0, 2, 3]]).unwrap();
+        let height = |x, y, z| surface.height(Vec3::new(x, y, z), 0.5).map(|h| h.0);
+        for (x, y) in [(0.5, 0.5), (0.7, 0.3), (1.0, 0.5), (1.0, 1.0)] {
+            for z in [0.1, -0.1] {
+                assert!(height(x, y, z).is_some_and(|h| (h - z).abs() < 1e-5), "{x} {y} {z}");
+            }
+        }
+        for (x, y) in [(1.2, 0.5), (0.5, -0.2), (1.2, 1.2)] {
+            assert_eq!((height(x, y, 0.01), height(x, y, -0.01)), (None, None), "{x} {y}");
+        }
+    }
 
     /// A square of four triangles around its middle: rays name the triangle they meet, and none slips through between two.
     #[test]
