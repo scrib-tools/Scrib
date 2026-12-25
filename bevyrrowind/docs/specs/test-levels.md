@@ -766,6 +766,12 @@ Scene `level-heat-haze` (`levels/heat-haze.ron` + `.kit.ron`): four plumes befor
 seen at a flat angle; `heat.enabled` on. `level/heat.rs`, for any level with the word `heat`: a `HeatSource` at each place. The kinds of hot
 air are `records/heat.ron`, live in a dev build. Panel: on / off, camera, strength, speed. Proof: `level/heat_tests.rs`.
 
+## Looks level (2026-12-25; awaiting owner, LOOKS-1)
+
+Scene `level-looks` (`levels/looks.ron` + `.kit.ron`): skin, an ear, eyes and hair in a dark room under a lamp that goes round;
+`character.looks.enabled` and `.full` on. `level/body_parts.rs`, for any level with the word `body_parts`: a piece with a look of
+`framework/human/looks.ron`, live in a dev build. Panel: on / off, fine detail, camera, lamp. Proof: `level/body_parts_tests.rs`.
+
 ## Sun glare level (2026-12-25; awaiting owner, GLARE-1)
 
 Scene `level-sun-glare` (`levels/sun-glare.ron` + `.kit.ron`): the sun of 19:00 behind a bare tree, on a roof's ridge, between pillars, behind a

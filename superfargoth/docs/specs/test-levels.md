@@ -231,6 +231,9 @@ leaves out ([sample](sample.md), "Another game's level").
 - `heat` (`[HeatPlace]`, 2026-12-25, heat haze level): `heat: [(source: "campfire", at: (0.0, 0.3, 0.0), size: 2.0)]`, hot air of the host's
   record `source` (a plume's foot, or the middle of a layer's surface with `area`, its half sides, turned by `yaw`). Left out: size 1, no
   area, no turn. Validation: a source, a finite place, size > 0, area 0 or more.
+- `body_parts` (`[BodyPartPlace]`, 2026-12-25, looks level): `body_parts: [(form: Ball(radius: 0.1), look: "skin", at: (0.0, 1.5, 0.0), color: (0.8, 0.6, 0.5))]`,
+  a smooth made-up piece of a body with a look of the host's (skin-eyes-hair.md), its middle at `at`. Forms: `Ball`, `Eye(radius)`,
+  `Lock(radius, length)`, `Disc(radius, thick)`. Left out: no turn, white. Validation: a look, a finite place, sizes > 0.
 
 ## Water (WL-S, 2026-11-29, water lab; built WL-1)
 

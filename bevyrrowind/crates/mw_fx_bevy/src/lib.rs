@@ -9,6 +9,8 @@
 //!   folder: which parts of which models are cloth (`sf_cloth_world_bevy`).
 //! - [`GameHeatPlugin`]: heat haze (`docs/specs/heat-haze.md`; `sf.heat.source`, `heat.ron`), and over the fires of the world: [`FireLight`].
 //!   Off until `heat.enabled` is on.
+//! - [`GameLooksPlugin`]: skin, eyes and hair (`docs/specs/skin-eyes-hair.md`), from the file `framework/human/looks.ron` instead of records.
+//!   Off until `character.looks.enabled` is on.
 //!
 //! The first two take the wind of the game's field.
 
@@ -27,12 +29,14 @@ use sf_sky_bevy::MovesInPlace;
 use sf_sky_bevy::lamp_cache::LampShadowMobility;
 
 mod heat;
+mod looks;
 #[cfg(test)]
 mod cloth_tests;
 #[cfg(test)]
 mod tests;
 
 pub use heat::{FireLight, GameHeatPlugin};
+pub use looks::GameLooksPlugin;
 
 /// Plays the effects of these records (`None`: the builtin mod's). After the renderer's plugins.
 pub struct GameFxPlugin(pub Option<Arc<RecordDb>>);

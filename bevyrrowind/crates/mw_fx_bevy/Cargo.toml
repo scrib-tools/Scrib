@@ -28,8 +28,12 @@ sf_cloth_world_bevy.workspace = true
 sf_fx_bevy.workspace = true
 sf_heat_bevy.workspace = true
 sf_records.workspace = true
+# Skin, eyes and hair (`looks.rs`).
+sf_skin_bevy.workspace = true
 # The marks that keep cloth's shadows moving.
 sf_sky_bevy.workspace = true
+# The looks are read where a mod's file wins.
+sf_vfs.workspace = true
 workspace-hack.workspace = true
 
 [dev-dependencies]
