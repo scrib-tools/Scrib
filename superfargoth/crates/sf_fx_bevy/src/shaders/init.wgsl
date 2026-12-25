@@ -12,7 +12,7 @@ SEAT
     if (s.shape.w < 0.5) {
         let up = 2.0 * frand() - 1.0;
         way = ring * sqrt(max(1.0 - up * up, 0.0)) + vec3(0.0, up, 0.0);
-        at = way * s.shape.x * pow(frand(), 1.0 / 3.0);
+        at = way * s.shape.xyz * pow(frand(), 1.0 / 3.0);
     } else if (s.shape.w < 1.5) {
         way = ring;
         at = ring * s.shape.x * sqrt(frand());

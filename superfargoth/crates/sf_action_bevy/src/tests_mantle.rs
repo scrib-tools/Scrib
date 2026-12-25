@@ -48,7 +48,7 @@ fn course_box(min: Vec3, max: Vec3) -> Course {
 }
 
 /// Boxes (`min`, `max`) on the plane.
-fn course_boxes(boxes: &[(Vec3, Vec3)]) -> Course {
+pub(crate) fn course_boxes(boxes: &[(Vec3, Vec3)]) -> Course {
     let mut statics = StaticWorld::new(WorldPos::ORIGIN);
     for &(min, max) in boxes {
         let h = (max - min) / 2.0;

@@ -65,7 +65,8 @@ fn only_who_says_a_word_pays_for_it() {
 #[test]
 #[ignore = "needs a GPU adapter"]
 fn every_shader_of_the_new_words_draws() {
-    let variants: Vec<Variant> = Variant::more().collect();
+    // Those that turn any way are not seen from here: `loose_tests`.
+    let variants: Vec<Variant> = Variant::more().filter(|v| !v.loose).collect();
     let def = |v: &Variant| {
         let plain = EmitterDef { facing: v.facing, texture: v.textured.then(|| "half.png".to_owned()), soft_m: if v.soft { 0.5 } else { 0.0 }, ..card(Spawn::Rate(20.0), GREEN, 2.0) };
         let rich = EmitterDef { erode: Some(Erode { bend: 0.0, ..ERODE }), core: Some([0.0, 1.0, 0.2]), cover: Some(0.5), ..plain.clone() };

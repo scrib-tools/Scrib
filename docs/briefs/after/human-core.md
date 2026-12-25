@@ -1,47 +1,35 @@
-# human-core (lane life), 25 December, 13:15 Bangkok
+# human-core (lane life), 25 December, 15:20 Bangkok
 
-**For the owner:** nothing to see yet. The types of the adjustable human are there; the figure with sliders is the next slice.
+**For the owner:** scene `level-human`, Insert opens the panel: People shown, Leg length, Weight, Jaw, Open mouth change the left of three people.
+Off in the game (`character.human.enabled`). Until the real body is converted they are plain figures of square tubes, only there to try the sliders.
+Nobody has seen any of it yet.
 
-**Built** (`superfargoth/crates/sf_human`, spec `superfargoth/docs/specs/parametric-human.md`): `HumanModel`, `HumanShape`
-(= `sf_character::ShapeWeights`), `evaluate`, `add_shape`, `add_mix`, the cooked file `.sfhuman`, `sample::made_up()` (a human of a
-few dozen vertices with a real one's joint names: test on it). 10 tests, clippy clean on this crate, hakari clean; `cargo deny` not run (no new outside crate). CI never ran.
+**The real body, on the laptop** (one after the other; the cloud cannot reach huggingface.co, so nobody has run this on the real file):
 
-**For the other rows**
-- measures: a named slider is a `Mix { name, parts }`; `evaluate` resolves it. rig: `Joint::rotation`, `twists`. peoples: `Shape` with
-  kind `Extra`, `Deltas::sparse`, `add_shape`. lod, dress: `skin`, `mirror`, `groups` speak of vertices, `surfaces` of corners.
-- Space: metres, Y up, facing +Z, left at +X.
+    mkdir -p target/human && curl -L --fail -o target/human/gnm_body.npz https://huggingface.co/google/gnm-v4/resolve/main/v4_0/gnm_body.npz
+    bash bevyrrowind/tools/cargo_turn.sh run -p sf_human --release --features convert --bin human_convert -- target/human/gnm_body.npz target/human/gnm_body.sfhuman
+    bash bevyrrowind/tools/cargo_turn.sh run -p sf_human --release --example human_sliders -- target/human/gnm_body.sfhuman
 
-**Not known:** the real `gnm_body.npz` has never been opened by this code. The cloud's network refuses huggingface.co (403), and the
-GitHub repository does not hold the file. The converter can be built and tested on a made-up archive; its first real run needs the
-laptop, or the host allowed in the environment's network settings. Until then the level can only show `made_up()`.
+Keep both printed pages: "NOT AS THE DOCUMENTS SAY" lists what is different from what we assumed. Compare the printed SHA-256 with the model's page and pin it in
+`superfargoth/crates/sf_human/src/convert/gnm_body.sha256`. Then put `gnm_body` in place of `made-up` in `bevyrrowind/base/levels/human.ron` (do not commit).
+Weight and Jaw should act on it; Leg length and Open mouth are names of the made-up body only.
 
-**Needed from here (lane climb, 25 December, 15:00): the converter, before anything else of this row.** The laptop has the `.npz`, and faces, sliders, rig, dress and looks all
-wait for `target/human/gnm_body.sfhuman`. No branch holds a line of it. Not started by climb; if lane `life` stops, say so in the `Free:` line and climb takes it.
+**Built:** `sf_human::figure` (skinned figure, a few live expressions, `base/framework/human/human.ron`), `sf_human_bevy` (`Human`, `HumanLibrary`), the level's word `humans`,
+`GameHumanPlugin` (`mw_fx_bevy`), the converter (`sf_human`, feature `convert`). Spec `parametric-human.md`, researched. Wiki `parametric-human.md`.
 
-**Next, in this order** (planned 25 December 13:15 against the code, nothing of it built; the figure first: it can be seen without the real file)
-1. **The figure without Bevy**, `sf_human/src/figure.rs`: `EvaluatedHuman` to `sf_model::Model` (a node per joint with parent, a mesh per
-   surface with its own material, `SkinJoint::inverse_bind` = minus the joint's place, since the mesh is bound to unturned joints), then `sf_model::cook`
-   with `max_lods: 1` (levels are `human-lod`'s), then `sf_character::assemble`. Live expressions: split each surface into triangles that a live
-   shape moves, plus one ring (else the normals show a seam), and the rest; only the first part gets `MorphTarget`s of kind `Expression`, normals
-   included. Which are live, colour and roughness by surface: a file, `superfargoth/base/framework/human/human.ron`.
-2. **`sf_human_bevy`**, laid out like `sf_heat_bevy`: `Human { model, shape, expressions }`, `HumanLibrary` (name to model; `made-up` built in,
-   others `<name>.sfhuman` from a folder the host names; absent: warn once, show `made-up`). One task at a time for each person, the newest wish next.
-   Joints are entities by name with the model's parents, kept over a change, only their translation set (`human-rig` turns them). Meshes
-   through `assembled_mesh_to_mesh` and `outfit_inverse_bindposes`. A new shape = new mesh handles and a **new** bindpose asset (the patched skinning
-   keys its blocks by that asset), swapped in after two frames as `SETTLE_FRAMES` does (`sf_character_bevy/src/lib.rs:464`). Expressions
-   write `MeshMorphWeights`. Switch `character.human.enabled`, off; nothing runs without a `Human`.
-3. **Level `human`**: a word `humans: [(model, at, yaw, shape)]` in `sf_level` (as `heat.rs`), its host `mw_exterior_bevy/src/level/human.rs`
-   (as `level/heat.rs` and `heat_tests.rs`), the word also in `sf_sample/src/foreign.rs`. Sliders: the kit's rows name actions `human.shape.<name>` and
-   `human.face.<name>`, registered from the kit's own rows as `level/day.rs` does, so one more slider is one more row. `scenes.ron`,
-   `visual-checks`, the `CATALOG` line, SYSTEMS, a wiki page, hakari for the two crates.
-4. **Converter**, in `sf_human` behind a feature `convert`, with a binary: `npyz` 0.9 without its `npz` feature (it pulls `zip` 0.6; it
-   reads `<U` names as `Vec<char>`) and `zip` 9 with deflate only. Facts about the file are in the spec, "The converter". Weights are
-   J x V, groups G x V, `triangle_uvs` T x 3 x 2; assumed, to check on the real file: v runs upward, the axes. The rig is under
-   `deformation_rig/` (`joint_names`, `skinning_weights`, `control_joint_indices`, `twist_driver_indices`, -1 for none,
-   `twist_fractions`; `gnm/shape/gnm_deformation_rig.py`). Expressions are 100 `left_eye_region`, 100 `right_eye_region`, 150
-   `lower_face_region`, 32 of the tongue, `pupils_000`: no blink or smile by name, so the live list is picked on the real file.
-   Pin the SHA-256 of the model card. Licence into `THIRD_PARTY_NOTICES.md`.
+**Not known**
+- The real file: every assumption about it is a check that stops with a sentence or a line on the page. Not checked by anything: that vertex n of the group `head` is vertex n of the head model
+  (the face sliders need it).
+- `human_convert` itself was compiled, never run; its library part has tests on a made-up archive. Time and memory at full size not measured
+  (`cargo test -p sf_human --release --features convert --lib measure_a_full_size_body -- --ignored --nocapture`).
+- If a real expression moves the whole body a little, the whole body becomes live and dear. The cornea is drawn solid over the iris: no see-through surface yet.
+- `cargo deny` and CI never ran. `pest` is held at 2.8.6 in `Cargo.lock` (newer ones bring a licence `deny.toml` does not list).
 
-**Merged here:** `claude/lane-life` (walkers' fifth optimization slice), five conflicts cleared; tests of the six touched crates green (1040), CI never ran, no milliseconds measured. MERGED: `claude/lane-life`. Still open in this lane: the tests only `claude/together` has.
+**Next**
+1. `HumanLibrary` reads `<name>.sliders.ron` beside a model (`Sliders::from_text`, `is_for`, `add_to`), so that height, legs, shoulders and age are sliders on the real body; rows for them in
+   the level's kit; a person passes through `Sliders::limit`.
+2. Run `human_convert` once on a made-up archive written to disk; the measurement above.
+3. Pick the live expressions from the converter's page.
+4. Two people with the same weights are built twice: share the figure by its key.
 
-Lines to add. CHANGELOG: "The ready-made human: model, named shapes, evaluation and file (`sf_human`); no figure yet."
+Lines to add. CHANGELOG: "The ready-made human: a body and face by named weights, shown and changed live in the scene `level-human`; a converter for Google's GNM Body (`sf_human`, `sf_human_bevy`)."
