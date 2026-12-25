@@ -31,8 +31,8 @@ mod instance;
 mod powered;
 mod react;
 mod shapes;
-#[cfg(feature = "bake")]
 pub mod rise;
+#[cfg(feature = "bake")]
 pub mod steps;
 
 use glam::{Affine3A, Quat, Vec3};
