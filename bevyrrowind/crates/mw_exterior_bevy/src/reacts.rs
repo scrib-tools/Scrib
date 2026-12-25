@@ -1,13 +1,15 @@
 //! What of this game's world reacts to magic besides its bodies (`sf_reactions_bevy`; bodies and bolts: `mw_rpg_bevy::cast::world`).
 //!
-//! - **A level's objects** ([`of`]): one with `tags` is a carrier of them. Things of the bake have none yet.
+//! - **A level's objects** ([`of`]): one with `tags` is a carrier of them.
+//! - **The game's own** ([`bodies`]): crates, furniture and lights of the bake, by the material of their def (`sf.effects.thing`).
 //! - **What can be used** ([`thing`]): one with a def too burns, breaks and is lit as its records say (`sf_burning_things_bevy`).
 //! - **Rain** ([`rain`]): what falls and wets the ground, however the weather came. Kept while the camera is indoors, as the
 //!   weather is; a roof keeps it off.
 //! - **Kit action** `start_over`: a test level's button that puts everything back as at the start.
 
 use bevy::prelude::*;
-use sf_burning_things_bevy::{BurningThingsPlugin, Thing};
+use mw_interaction_bevy::ResidentFurniture;
+use sf_burning_things_bevy::{Bodies, Body, BurningThingsPlugin, Thing};
 use sf_effects_bevy::sf_effects::Tag;
 use sf_level::Object;
 use sf_level_bevy::place::PlacedAs;
@@ -16,18 +18,32 @@ use sf_reactions_bevy::{Rain, Reacts, StartOver};
 use sf_scenekit_bevy::KitAppExt;
 use sf_weather_bevy::sf_weather::SurfaceChannel;
 use sf_weather_bevy::{CurrentWeather, WeatherRecords};
+use sf_world::PlacementId;
 
 /// The least height of a carrier: ground has none of its own, and feet hover a little over it.
 // tunables: const (error handling: feet hover a little over the ground they stand on)
 const LEAST_HEIGHT_M: f32 = 0.25;
 
 pub fn add(app: &mut App) {
-    app.add_plugins(BurningThingsPlugin);
+    app.add_plugins(BurningThingsPlugin).insert_resource(Bodies(bodies));
     app.init_resource::<Rain>().add_systems(FixedPreUpdate, rain);
     app.add_message::<StartOver>().kit_action("start_over", |world, _| {
         world.write_message(StartOver);
         "As at the start".to_owned()
     });
+}
+
+/// How big the game's objects are: their visuals, else the size the index knows (a static that is part of its cell's batch).
+fn bodies(world: &mut World, ids: &[PlacementId]) -> Vec<Option<Body>> {
+    let live = mw_interaction_bevy::debris::live_boxes(world, ids);
+    let resident = world.get_resource::<ResidentFurniture>();
+    let known = |id: &PlacementId| {
+        let extent = resident?.extent(*id).filter(|e| e.radius_m > 0.0)?;
+        // The box of that half diagonal, on the object's origin.
+        Some(Body { on: None, middle: Vec3::ZERO, half: Vec3::splat(extent.radius_m * extent.scale / 3f32.sqrt()) })
+    };
+    let seen = |(id, live): (&PlacementId, Option<(Entity, Vec3, Vec3)>)| live.map(|(on, middle, half)| Body { on: Some(on), middle, half }).or_else(|| known(id));
+    ids.iter().zip(live).map(seen).collect()
 }
 
 /// The carrier `object` is, placed as `kind`; `None`: it has no tags. As wide as its footprint's longer side.
