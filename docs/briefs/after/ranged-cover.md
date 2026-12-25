@@ -14,15 +14,19 @@ SHEET FOR THE OWNER: docs/reviews/sheet-ranged-cover-2026-12-25.html
 
 **Not proven:** any of it on screen; the game's own bows and people.
 
-**Seen in the test's trace, not repaired:** while it hides and draws, an archer's feet sway up to about 2 m to and fro around its place (x 5.4 to 7.8 in the
-one-archer test) instead of coming to rest. Cause not looked for: the sideways steer near the place (`STRAFE_M`, `arrive`) is the first suspect. Before the scene.
+**The owner's answer (25th, evening): B**, each alone behind something near; easy to flush out; driven out three times: stand and fight. Built so already;
+`seldom` had one move, now three.
+
+**The swaying is repaired:** it ran until 0.45 m from its place and coasted past. Now it walks the last steps and brakes (`step_to`, `sf_ai_bevy/src/cover.rs`).
+In the test the farthest it strays from a place it had reached went from 0.89 m to 0.20 m (0.20 m is where the test begins to count). The price: one
+archer alone goes to and fro a little less often in 30 s; four archers shoot as often as before (9 or 10 each in 45 s).
+Same steer elsewhere, not touched: `arrive` (`sf_ai_bevy/src/fighter.rs`) moves every fighter to its ring and searchers to their point, so they may sway too. Not measured.
 
 **Direction review, 17:50, finding 2:** archers' cover has no level host yet. `level/cover.rs` is another thing, lying snow and ash; it names no `mw_*` type
 at all, so it can move beside the weather or level plugin as it is.
 
 **Left of slice 2**
-1. The swaying above.
-2. The scene. A sparring partner does not take cover (it has no `AiCombat`): use `actors:` with `ai: true, hostile: true, cover: Some("glad")`.
+1. The scene `level-cover-yard`. A sparring partner does not take cover (it has no `AiCombat`): use `actors:` with `ai: true, hostile: true, cover: Some("glad")`.
    Their bow: the spawn's `carries` reaches only sparring partners today (`level.rs` `spawn_dummies`); give it to level actors too (`EquippedHeld`, `Quiver`).
    An actor with a place shoots out of its store (`mw_rpg_bevy/src/shot.rs` `sync_quivers`, `let_go`), so the arrows must be in the store as well.
    Switches: `combat.ranged.enabled`, `mw.combat.ranged.npc.enabled`, `ai.cover.enabled`. Then the reachable check and the visual-checks entry.
