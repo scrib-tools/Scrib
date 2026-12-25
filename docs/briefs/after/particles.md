@@ -8,6 +8,9 @@ not run: the rest of `mw_exterior_bevy` (all of `level::` at once passed 110 s w
 
 **MERGED: claude/after-particles** (25th, 17:10): the candle's own flame, smaller copies for far flames, hot air on `level-fire`. Green: `sf_fx_bevy` whole on the merge (its 29 drawn
 tests and clippy just before the last merges), the fire level's five tests. Not run: the rest of `mw_exterior_bevy`, CI, `cargo deny`. No look, no milliseconds.
+25th, 18:25 (Bangkok), on `claude/after` 0a89c66e3: green are `mw_fx_bevy`, `sf_fx`, `sf_fx_bevy` with its 31 drawn tests (llvmpipe), and all of `mw_exterior_bevy` `level::` but two: the
+spellmaker's room (its test did not know the switch for typing with the pad: repaired here) and `level::human` `all_walk...` (needs the Git LFS clips, which the cloud has not).
+Also repaired: the sample's list of tunables lacked `physics.shapes.*` and `body.down.*` (red on `ci/after15` and `ci/b20c`).
 Wading (`wading.md`) has its research, spec and page; the page has no answer yet.
 
 **To test: realistic fire and smoke** (25th; owner's order of 11:55). `scene level-fire`, Insert, "New flames and smoke in place of the old" (old / new, live). Torch, fire, brazier, candle,

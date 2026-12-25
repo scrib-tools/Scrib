@@ -61,8 +61,8 @@ sf_mods.workspace = true
 sf_net = { workspace = true, optional = true }
 sf_net_bevy = { workspace = true, optional = true }
 sf_physics.workspace = true
-# `CharacterCapsule`: doors stop for the character.
-sf_physics_bevy = { workspace = true, features = ["controller"] }
+# `CharacterCapsule`: doors stop for the character. `ragdoll`: the workspace's builds have it on anyway, so the tunables' list is the same alone.
+sf_physics_bevy = { workspace = true, features = ["controller", "ragdoll"] }
 sf_menu_bevy.workspace = true
 sf_model.workspace = true
 sf_model_bevy.workspace = true
