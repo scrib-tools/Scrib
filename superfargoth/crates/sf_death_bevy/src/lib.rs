@@ -19,6 +19,7 @@
 //! - **Revive.** The cycle ends when the dead body is gone (a load or a new game respawned the
 //!   player, Unreal's `RestartPlayer` pattern) or its health is above 0 again: saves are allowed,
 //!   input and the view as they were come back.
+//! - **The death screen** opens from this and closes with it: [`DeathWindow`] (`screen.rs`).
 
 use bevy_app::{App, Plugin, Update};
 use bevy_ecs::prelude::*;
@@ -33,8 +34,11 @@ use sf_save_bevy::{LoadDone, LoadRequest, SaveConfig, SaveGate, SaveSession, Sav
 use sf_tunables::{AnyDef, Def, Lifetime, Net, Scope, Source, Unit, def};
 use sf_tunables_bevy::TunablesAppExt;
 
+mod screen;
 #[cfg(test)]
 mod tests;
+
+pub use screen::{DEATH_SCREEN, DeathWindow, death_screen_waits, load_chosen};
 
 /// The [`SaveGate`] refusal held while the player is dead.
 pub const DEAD_REFUSAL: &str = "the player is dead";
