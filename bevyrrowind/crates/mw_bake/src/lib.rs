@@ -35,6 +35,7 @@ pub mod interact;
 pub mod lamps;
 pub mod map;
 pub mod finish;
+pub mod formats;
 mod importer;
 mod inputs;
 pub mod nav;

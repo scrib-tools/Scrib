@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{FitError, FitSettings, Garment, Shell, shell};
+use super::{FitError, LaySettings, FitSettings, Garment, Shell, shell::shell};
 use crate::{HumanModel, SurfaceLook};
 
 /// The framework's own is [`Wardrobe::PATH`]; a mod's file of that path takes its place.
@@ -11,6 +11,8 @@ use crate::{HumanModel, SurfaceLook};
 #[serde(deny_unknown_fields)]
 pub struct Wardrobe {
     pub fit: FitSettings,
+    /// How garments made for another body are laid onto the model.
+    pub lay: LaySettings,
     pub garments: Vec<GarmentRow>,
 }
 
@@ -22,6 +24,12 @@ pub struct GarmentRow {
     #[serde(default)]
     pub model: Option<String>,
     pub layer: u8,
+    /// [`Garment::kind`].
+    #[serde(default)]
+    pub kind: String,
+    /// [`Garment::flattens`].
+    #[serde(default)]
+    pub flattens: Vec<String>,
     pub look: SurfaceLook,
     pub shell: Shell,
 }
@@ -47,6 +55,10 @@ impl Wardrobe {
         if lengths.iter().any(|l| !l.is_finite() || *l < 0.0) || f.reach == 0.0 {
             return Err(WardrobeError::Number("the lengths of `fit` are numbers from 0, and `reach` is more than 0"));
         }
+        let l = &out.lay;
+        if ![l.size.0, l.size.1, l.short, l.crease].iter().all(|n| n.is_finite() && *n > 0.0) || l.size.0 > l.size.1 {
+            return Err(WardrobeError::Number("the numbers of `lay` are more than 0, and `size` goes from small to large"));
+        }
         Ok(out)
     }
 
@@ -59,6 +71,6 @@ impl Wardrobe {
     #[must_use]
     pub fn garment(&self, model: &HumanModel, name: &str) -> Option<Result<Garment, FitError>> {
         let row = self.garments.iter().find(|g| g.name == name && g.model.as_ref().is_none_or(|m| *m == model.name))?;
-        Some(shell(model, &row.name, row.layer, row.look, &row.shell))
+        Some(shell(model, row))
     }
 }
