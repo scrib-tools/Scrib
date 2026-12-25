@@ -33,7 +33,7 @@ use crate::journal::{JournalIntent, JournalPanel};
 use crate::reading::{Paper, spawn_reading};
 use crate::{
     ChargenBody, ChargenFigure, ChargenLink, ChargenOptionView, ChargenScreen, ChargenScreenModel, ChargenTab, ChargenWindowPart, ChargenWindowsModel, ChargenWindowsScreen, ComposeOption, ComposeQuestion, ComposeRow,
-    ComposeScreen, ComposeScreenModel, ComposeTotal, ComposeValue, CraftItemView, CraftScreen, CraftScreenModel, CraftSlotView,
+    ComposeScreen, ComposeScreenModel, ComposeTotal, ComposeValue, CraftItemView, CraftPageView, CraftScreen, CraftScreenModel, CraftSlotView,
     DeathScreen, DeathScreenModel, DialogueScreen,
     HudEditScreen, HudMarks, HudScreen, InventoryLayout, InventoryScreen, JournalUi, KeybindsScreen, LevelUpRow, LevelUpScreen,
     LevelUpScreenModel, DetailBlock, DetailLine, ListDetail, ListGroup, ListPicture, ListRow, ListScreen, ListScreenModel, LoadingModel, LoadingScreen, MainMenuScreen, MapLabel, MapScreen, OptionKind, OptionsModel, OptionsScreen,
@@ -585,7 +585,8 @@ fn craft(w: &mut World, long: bool, count: usize) -> Entity {
     };
     let line = |i: usize| DetailLine { picture: picture(false), name: name(long, i, "Warm"), about: pick(long, "5 points, for 10 s", LONG_NAME), ..DetailLine::default() };
     let of = |n| ListDetail { blocks: vec![DetailBlock { title: button("Effects"), lines: (0..n).map(line).collect() }], ..ListDetail::default() };
-    let item = |i: usize| CraftItemView { key: i as u64, picture: picture(true), name: name(long, i, "Herb"), value: (i + 1).to_string(), detail: of(4), matches: i % 5 == 1 };
+    let item = |i: usize| CraftItemView { key: i as u64, picture: picture(true), name: name(long, i, "Herb"), value: (i + 1).to_string(), detail: of(4), matches: i % 5 == 1, taste: i.is_multiple_of(2) };
+    let page = |i: usize| CraftPageView { key: i as u64, name: name(long, i, "Stew"), text: name(long, i + 1, "Herb, Root"), ready: i != 1 };
     let used = count.min(2);
     let slot = |i: usize| CraftSlotView {
         picture: picture(false).filter(|_| i < used),
@@ -599,6 +600,9 @@ fn craft(w: &mut World, long: bool, count: usize) -> Entity {
         matches_title: button("Go together"),
         items_title: button("Carried"),
         items: (0..count).map(item).collect(),
+        taste_label: button("Taste"),
+        pages_title: button("Notebook"),
+        pages: (0..count.min(6)).map(page).collect(),
         no_items: pick(long, "You carry nothing for this.", LONG_NAME),
         slots_title: button("In the pot"),
         slots: (0..4).map(slot).collect(),

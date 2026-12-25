@@ -48,16 +48,20 @@ use mw_boot_bevy::hot_reload::LiveRecords;
 use sf_app_bevy::AppPhase;
 use sf_app_bevy::bevy_state::prelude::NextState;
 use sf_console_bevy::ConsoleOpen;
+use sf_player_bevy::Standstill;
 use sf_records::RecordDb;
 use sf_tunables_bevy::{FeatureSwitches, Presets, Tunables};
 use sf_ui::{Layer, SettingValue, SettingsStore, UiRegistry};
-use mw_controls_bevy::Control;
 use sf_ui_bevy::{Device, InputMode, ScreenStackRes, UiAction, UiActionEvent, UiKeymap, UiLocalizer, UiRegistryRes, UiScreenRoot, UiSettingsStore, UiSystems};
 use sf_ui_screens::{
-    HudEditScreen, OptionsChange, OptionsEvent, OptionsModel, OptionsScreen, PauseChoice, PauseMenuEvent, PauseMenuModel, PauseMenuScreen, SaveLoadMode,
+    HudEditScreen, OptionsChange, OptionsEvent, OptionsScreen, PauseChoice, PauseMenuEvent, PauseMenuModel, PauseMenuScreen, SaveLoadMode,
     ScreenSystems,
 };
 
+pub use sf_ui_screens::open_options::OPTIONS_SCREEN as OPTIONS;
+use sf_ui_screens::open_options::{open_keybinds, open_options};
+
+use mw_controls_bevy::Control;
 use mw_player_bevy::PlayerMode;
 use mw_saves_bevy::OpenSaveLoad;
 
@@ -65,8 +69,6 @@ use mw_saves_bevy::OpenSaveLoad;
 pub const HUD: &str = mw_player_bevy::hud::HUD_SCREEN;
 /// The pause menu's screen id.
 pub const PAUSE: &str = "pause";
-/// The options screen's id.
-pub const OPTIONS: &str = "options";
 /// The options' action that opens the HUD's edit mode.
 pub const HUD_LAYOUT: &str = "ui.hud.arrange";
 /// The options' action that frees a stuck player.
@@ -238,9 +240,6 @@ fn host_pause_menu(
     mut commands: Commands,
     mut choices: MessageReader<PauseMenuEvent>,
     mut stack: ResMut<ScreenStackRes>,
-    registry: Res<UiRegistryRes>,
-    store: Option<Res<UiSettingsStore>>,
-    localizer: Option<Res<UiLocalizer>>,
     mut out: crate::leave::WayOut,
     mut open_saves: MessageWriter<OpenSaveLoad>,
     mut open_rest: MessageWriter<mw_rpg_bevy::rest::RestOpen>,
@@ -271,7 +270,7 @@ fn host_pause_menu(
                     warn!("pause menu: no app phases, no main menu to return to");
                 }
             }
-            PauseChoice::Options => open_options(&mut commands, &mut stack, &registry, store.as_deref(), localizer.as_deref(), sf_ui::PHASE_IN_GAME),
+            PauseChoice::Options => commands.run_system_cached_with(open_options, sf_ui::PHASE_IN_GAME),
             // Resume: the screen has closed itself.
             PauseChoice::Resume => {}
             // Rest / Wait: the menu closes, then the rest screen opens as the bed's Sleep would (anywhere: the
@@ -372,27 +371,6 @@ fn host_death_main_menu(
     }
 }
 
-/// Opens the options screen on top (its Back returns to the menu under it), unless it is open.
-/// The pause menu and the main menu (`main_menu.rs`) both open it here; `phase` says which, for the rows' conditions.
-pub(crate) fn open_options(
-    commands: &mut Commands,
-    stack: &mut ScreenStackRes,
-    registry: &UiRegistryRes,
-    store: Option<&UiSettingsStore>,
-    localizer: Option<&UiLocalizer>,
-    phase: &str,
-) {
-    if stack.0.is_open(OPTIONS) {
-        return;
-    }
-    let mut model = OptionsModel::from_settings(&registry.0, store.map(|s| &s.0), localizer.map(|l| &l.0));
-    model.set_condition_context(Some(phase), None);
-    commands.spawn((UiScreenRoot(OPTIONS.into()), OptionsScreen::new(model)));
-    if let Err(e) = stack.0.push(&registry.0, OPTIONS) {
-        warn!("options: {e:?}");
-    }
-}
-
 /// The settings store of every `ui.setting` in `registry`, with the values `profile` saved.
 pub(crate) fn settings_store(registry: &UiRegistry, profile: Option<&sf_mods::Profile>) -> UiSettingsStore {
     let mut store = SettingsStore::new(registry);
@@ -420,8 +398,6 @@ fn host_options(
     mut commands: Commands,
     mut events: MessageReader<OptionsEvent>,
     mut store: Option<ResMut<UiSettingsStore>>,
-    mut stack: ResMut<ScreenStackRes>,
-    registry: Res<UiRegistryRes>,
     mut tunables: Option<ResMut<Tunables>>,
     (presets, switches): (Option<Res<Presets>>, Option<Res<FeatureSwitches>>),
 ) {
@@ -490,7 +466,7 @@ fn host_options(
                 }
                 info!("options: reset {}", keys.join(", "));
             }
-            OptionsChange::OpenKeybinds => mw_controls_bevy::open_keybinds(&mut commands, &mut stack, &registry),
+            OptionsChange::OpenKeybinds => commands.run_system_cached_with(open_keybinds, None),
         }
     }
 }
@@ -502,19 +478,9 @@ fn host_options(
 pub(crate) fn pause_time(
     stack: Res<ScreenStackRes>,
     loading: Query<(), With<sf_ui_screens::LoadingScreen>>,
-    mut time: ResMut<Time<Virtual>>,
-    mut was: Local<bool>,
+    mut game: Standstill,
 ) {
-    let pauses = stack.0.pauses_game() || !loading.is_empty();
-    if pauses == *was {
-        return;
-    }
-    *was = pauses;
-    if pauses {
-        time.pause();
-    } else {
-        time.unpause();
-    }
+    game.set(stack.0.pauses_game() || !loading.is_empty());
 }
 
 #[cfg(test)]

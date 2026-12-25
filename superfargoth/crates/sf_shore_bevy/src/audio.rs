@@ -164,7 +164,8 @@ pub(crate) fn drive_shore_audio(
     if stale {
         // D3: the map rebuilds from the (shifted) bed in the grid's current frame when the grid moves.
         let dx = rt.grid_frame.size / setup.cells as f32;
-        *maps = Some((Arc::clone(setup), rt.grid_gen, shore_map_from_bed(&rt.grid_bed, setup.cells, &rt.grid_frame, dx)));
+        let map = rt.heard.clone().unwrap_or_else(|| shore_map_from_bed(&rt.grid_bed, setup.cells, &rt.grid_frame, dx));
+        *maps = Some((Arc::clone(setup), rt.grid_gen, map));
     }
     let map = &mut maps.as_mut().expect("built above").2;
     // S5: world space (render space + the floating origin), as the grid frame is.

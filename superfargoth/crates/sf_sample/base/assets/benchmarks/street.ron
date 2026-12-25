@@ -1,0 +1,9 @@
+// The town as the player sees it from the street, standing still: `cargo run --release -p sf_sample -- --bench street`. Only a
+// benchmark that stands can compare two values of a number: add `--ab sample.camera.distance_m=3,8`, and it changes between them.
+// How long: a guess, as in town.ron. With `--ab` the comparison says how long.
+(
+    level: "town",
+    resolution: Some((1920, 1080)),
+    warmup: (seconds: 5.0, frames: 120),
+    measure: (kind: "duration", seconds: 30.0),
+)

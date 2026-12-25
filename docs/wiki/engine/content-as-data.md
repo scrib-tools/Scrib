@@ -37,6 +37,7 @@ Records live in `bevyrrowind/base/records/` unless another path is given.
 | Which moveset and which draw and sheathe clips a held weapon type plays | none (a table; one more class = one more row) | `bevyrrowind/base/combat/weapon_classes.ron` |
 | The framework's move rules (locomotion, mantles, sitting) | none (a file each) | `superfargoth/base/framework/rules/{base,traversal,seat}.ron` |
 | A test level, its scene kit, the scene list | none (a file each) | `bevyrrowind/base/levels/<name>.ron`, `<name>.kit.ron`, `bevyrrowind/base/scenes.ron` (listed from the folder) |
+| A big level out of repeated pieces; a benchmark of the sample | none (`repeat:` in the level; a file) | any level file; `superfargoth/crates/sf_sample/base/assets/benchmarks/<name>.ron` |
 | The bake's lamp emitter overrides and texture pack profiles | none (a file each; a mod's `bake/lamp_emitters.ron` replaces the builtin, `scrib/lamp_emitters.ron` adds to it) | `bevyrrowind/base/bake/{lamp_emitters,texture_profiles}.ron` |
 | What stands on which options page, in what order and group; what players do not see | `ui.option_page` | `bevyrrowind/base/records/option_pages.ron` (the framework's: `superfargoth/base/framework/records/option_pages.ron`) |
 | The Display page's rows and the window sizes it offers | `ui.setting`, `ui.window_sizes` | `superfargoth/base/framework/ui/display.ron` (a mod replaces the file) |
@@ -64,6 +65,7 @@ Records live in `bevyrrowind/base/records/` unless another path is given.
 | What a surface sounds like when something of it hits something, or slides | `sf.audio.impact` | `impact_sounds.ron` |
 | What an item is made of, by its class or its id | `mw.item.surface` | `item_surfaces.ron` |
 | Which objects break, into what, how much they hold; one object more (`mw.break.object`) or one kept whole | `mw.break.class`, `.object`, `.whole` | `breakables.ron` |
+| What a thing is for making (traits), where things are thrown together, what comes out, what it can do, a recipe page (`sf_crafting`; the sample's: `sf_sample/base/assets/records/making.ron`, with its tables, `sample.table`) | `sf.craft.traits`, `.way`, `.outcome`, `.power`, `.page` | `superfargoth/docs/specs/crafting.md` "Record formats" |
 | A feel number of a system | `sf.tunable` over a declared tunable | the base game: `tunables.ron`; a mod: a line `name = value  # why` in its `tunables/<anything>.toml` (no manifest entry; spec `tunables.md`); your own values: `<user data>/mods/my-tunables/tunables/my/<system>.toml`, written by a dev run with every tunable commented out (baked values only in a mod, then bake). All live when saved in a dev build |
 
 How an object moves when used (lever, button, bell): `motions` of its `sf.interact.def` (`base/records/touch.ron`).

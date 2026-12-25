@@ -1,0 +1,57 @@
+// The level of benchmarks/town.ron: about as many things as a small place in an open world has (a guess). Nobody designed it: each
+// `repeat` lays out its parts `count` times, in columns and rows round `at` (format: superfargoth/docs/specs/test-levels.md, "Repeats").
+(
+    name: "town",
+    description: "Streets of houses with doors, lamps and chests, lanterns, boxes, pillars, ramps and stairs, items, people and creatures, to be measured",
+    hour: Some(18.5),
+    cameras: [(name: "overview", eye: (0.0, 60.0, 190.0), target: (0.0, 0.0, 0.0))],
+    // No creature sees as far as here, so nobody dies while it is measured.
+    spawns: [(name: "start", at: (3.0, 0.2, 3.0), yaw: 0.0)],
+    objects: [
+        (name: "ground", shape: Ground(size: (400.0, 400.0)), at: (0.0, 0.0, 0.0), material: Floor),
+    ],
+    repeat: [
+        // 64 houses, one in each block; the streets between them are 40 m apart.
+        (name: "house", count: (8, 8), spacing: (40.0, 40.0), stray: 4.0, turned: true, seed: 1,
+            objects: [
+                (name: "back", shape: Box(size: (8.0, 2.8, 0.2)), at: (0.0, 0.0, -3.0), material: Grey),
+                (name: "left", shape: Box(size: (0.2, 2.8, 5.8)), at: (-3.9, 0.0, 0.0), material: Grey),
+                (name: "right", shape: Box(size: (0.2, 2.8, 5.8)), at: (3.9, 0.0, 0.0), material: Grey),
+                (name: "front-left", shape: Box(size: (3.4, 2.8, 0.2)), at: (-2.3, 0.0, 3.0), material: Grey),
+                (name: "front-right", shape: Box(size: (3.4, 2.8, 0.2)), at: (2.3, 0.0, 3.0), material: Grey),
+                (name: "lintel", shape: Box(size: (1.2, 0.6, 0.2)), at: (0.0, 2.2, 3.0), material: Grey),
+                (name: "roof", shape: Box(size: (8.6, 0.3, 6.8)), at: (0.0, 2.8, 0.0), material: Red),
+                (name: "door", shape: Box(size: (1.2, 2.2, 0.1)), at: (0.0, 0.0, 3.0), material: Dark, interact: Some("sample/door")),
+                (name: "lamp", shape: Box(size: (0.4, 1.2, 0.4)), at: (3.2, 0.0, -2.4), material: Yellow, interact: Some("sample/lamp")),
+            ],
+            placed: [
+                (id: "sample/chest", at: (-2.8, 0.0, -2.3), yaw: 180.0),
+                (id: "sample/plank", at: (1.0, 0.0, -1.0), yaw: 30.0),
+            ]),
+        // 49 lanterns at the crossings, lit.
+        (name: "lantern", count: (7, 7), spacing: (40.0, 40.0),
+            objects: [(name: "post", shape: Box(size: (0.3, 2.0, 0.3)), at: (0.0, 0.0, 0.0), material: Yellow, interact: Some("sample/lantern"))]),
+        // 900 boxes and 400 pillars, anywhere.
+        (name: "box", count: (20, 20), spacing: (19.0, 19.0), stray: 6.0, turned: true, seed: 2,
+            objects: [
+                (shape: Box(size: (1.2, 1.2, 1.2)), at: (0.0, 0.0, 0.0), yaw: 20.0, material: Orange),
+                (shape: Box(size: (0.8, 0.8, 0.8)), at: (1.3, 0.0, 0.2), yaw: 50.0, material: Grey),
+            ]),
+        (name: "block", count: (10, 10), spacing: (38.0, 38.0), stray: 8.0, turned: true, seed: 3,
+            objects: [(shape: Box(size: (3.0, 2.0, 1.5)), at: (0.0, 0.0, 0.0), yaw: 10.0, material: Blue)]),
+        (name: "pillar", count: (20, 20), spacing: (19.0, 19.0), at: (5.0, 0.0, 5.0), stray: 4.0, seed: 4,
+            objects: [(shape: Cylinder(radius: 0.4, height: 5.0), at: (0.0, 0.0, 0.0), material: Green)]),
+        // 25 ramps and 25 stairs.
+        (name: "climb", count: (5, 5), spacing: (70.0, 70.0), at: (12.0, 0.0, 12.0), stray: 6.0, turned: true, seed: 5,
+            objects: [
+                (shape: Ramp(width: 3.0, rise: 1.5, angle: 20.0), at: (-4.0, 0.0, 0.0), material: Yellow),
+                (shape: Stairs(width: 3.0, steps: 10, rise: 0.15, run: 0.3), at: (4.0, 0.0, 0.0), material: Purple),
+            ]),
+        // 144 stones, 72 people, 36 posts, 16 brutes.
+        (name: "stone", count: (12, 12), spacing: (30.0, 30.0), stray: 10.0, turned: true, seed: 6, placed: [(id: "sample/stone", at: (0.0, 0.0, 0.0))]),
+        (name: "people", count: (6, 6), spacing: (40.0, 40.0), at: (10.0, 0.0, 20.0), stray: 3.0, turned: true, seed: 7,
+            placed: [(id: "sample/ann", at: (0.0, 0.0, 0.0)), (id: "sample/ben", at: (0.0, 0.0, 1.6), yaw: 180.0)]),
+        (name: "post", count: (6, 6), spacing: (60.0, 60.0), at: (0.0, 0.0, 8.0), stray: 3.0, turned: true, seed: 8, placed: [(id: "sample/post", at: (0.0, 0.0, 0.0))]),
+        (name: "brute", count: (4, 4), spacing: (80.0, 80.0), stray: 6.0, turned: true, seed: 9, placed: [(id: "sample/brute", at: (0.0, 0.0, 0.0))]),
+    ],
+)

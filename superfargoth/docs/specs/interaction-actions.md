@@ -166,6 +166,7 @@ only (`FocusCandidates.held` now only freezes). 5 new shell tests in `tests_focu
 
 ## As built (IN47c, 2026-11-29)
 
+(Since 2026-12-24 the contexts, `ListControl`, `InteractButtons` and `InteractLatch` are the engine's: `sf_player_bevy/src/interact.rs`.)
 `mw_controls_bevy`: `Control::UseSecondary` (`use_secondary`: `Q`, DPadRight), LockOn on middle mouse + R3 only; Use
 and Use Secondary carry a Hold/Toggle cell (`PressMode::Hold`) bound without the toggle condition, since the gesture
 reads the mode. Own keymap context `interact_list` (`ListControl`: scroll = wheel, next/previous = arrows + DPadDown/Up,
