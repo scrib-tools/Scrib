@@ -10,6 +10,9 @@
 [
   define(kind: "sample.body", id: "sample/player", value: (model: "models/person.glb", graph: "animation/person.animgraph.ron", paint: ["M_Main"], root: Some("root"), others: true)),
   define(kind: "sample.body", id: "sample/ann", value: (model: "models/person.glb", graph: "animation/person.animgraph.ron", paint: ["M_Main"], root: Some("root"))),
+  define(kind: "sample.body", id: "sample/cora", value: (model: "models/person.glb", graph: "animation/person.animgraph.ron", paint: ["M_Main"], root: Some("root"))),
+  define(kind: "sample.body", id: "sample/dora", value: (model: "models/person.glb", graph: "animation/person.animgraph.ron", paint: ["M_Main"], root: Some("root"))),
+  define(kind: "sample.body", id: "sample/emil", value: (model: "models/person.glb", graph: "animation/person.animgraph.ron", paint: ["M_Main"], root: Some("root"))),
   define(kind: "sample.body", id: "sample/ben", value: (model: "models/person.glb", graph: "animation/person.animgraph.ron", paint: ["M_Main"], root: Some("root"))),
   define(kind: "sample.body", id: "sample/brute", value: (model: "models/person.glb", graph: "animation/person.animgraph.ron", paint: ["M_Main"], root: Some("root"))),
   define(kind: "sample.body", id: "sample/flinger", value: (model: "models/person.glb", graph: "animation/person.animgraph.ron", paint: ["M_Main"], root: Some("root"))),

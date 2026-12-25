@@ -202,37 +202,18 @@
     // Walk. Unarmed and spell stances play Morrowind's clips (owner 2026-12-09). The generated walk / jog / sprint are the
     // `.gait` nodes: to play them, name `walk.none` and `walk.spell.lower` here again, and the same two under Run.
     // The `.set` nodes play Morrowind's, and `gait.new` while the switch `anim.gait.new_loops` is on (not while locked on).
+    // Blends, not state machines: a skeleton without walk clips of its own has nothing for a first state (BG-588).
     "gait.new": BlendSpace1D(x: "speed", samples: [
       (clip: "loco.new.walk.cycle", at: 1.6), (clip: "loco.new.jog.cycle", at: 4.5), (clip: "loco.new.sprint.cycle", at: 7.0),
     ], smoothing: 0.05, sync: (group: "gait"), rate_clamp: (0.8, 1.25)),
-    "walk.none.set": StateMachine(
-      states: [(name: "own", node: "walk.none.directional"), (name: "new", node: "gait.new")],
-      transitions: [
-        (from: "own", to: "new", when: [IsTrue("new_loops"), IsFalse("strafing")], blend: Inertialize(0.2)),
-        (from: "new", to: "own", when: [IsFalse("new_loops")], blend: Inertialize(0.2)),
-        (from: "new", to: "own", when: [IsTrue("strafing")], blend: Inertialize(0.2)),
-      ]),
-    "walk.spell.lower.set": StateMachine(
-      states: [(name: "own", node: "walk.spell.lower.directional"), (name: "new", node: "gait.new")],
-      transitions: [
-        (from: "own", to: "new", when: [IsTrue("new_loops"), IsFalse("strafing")], blend: Inertialize(0.2)),
-        (from: "new", to: "own", when: [IsFalse("new_loops")], blend: Inertialize(0.2)),
-        (from: "new", to: "own", when: [IsTrue("strafing")], blend: Inertialize(0.2)),
-      ]),
-    "run.none.set": StateMachine(
-      states: [(name: "own", node: "run.none.directional"), (name: "new", node: "gait.new")],
-      transitions: [
-        (from: "own", to: "new", when: [IsTrue("new_loops"), IsFalse("strafing")], blend: Inertialize(0.2)),
-        (from: "new", to: "own", when: [IsFalse("new_loops")], blend: Inertialize(0.2)),
-        (from: "new", to: "own", when: [IsTrue("strafing")], blend: Inertialize(0.2)),
-      ]),
-    "run.spell.lower.set": StateMachine(
-      states: [(name: "own", node: "run.spell.lower.directional"), (name: "new", node: "gait.new")],
-      transitions: [
-        (from: "own", to: "new", when: [IsTrue("new_loops"), IsFalse("strafing")], blend: Inertialize(0.2)),
-        (from: "new", to: "own", when: [IsFalse("new_loops")], blend: Inertialize(0.2)),
-        (from: "new", to: "own", when: [IsTrue("strafing")], blend: Inertialize(0.2)),
-      ]),
+    "walk.none.set": Blend(a: "walk.none.directional", b: "walk.none.new", alpha: "new_loops", smoothing: 0.2),
+    "walk.none.new": Blend(a: "gait.new", b: "walk.none.directional", alpha: "strafing", smoothing: 0.2),
+    "walk.spell.lower.set": Blend(a: "walk.spell.lower.directional", b: "walk.spell.lower.new", alpha: "new_loops", smoothing: 0.2),
+    "walk.spell.lower.new": Blend(a: "gait.new", b: "walk.spell.lower.directional", alpha: "strafing", smoothing: 0.2),
+    "run.none.set": Blend(a: "run.none.directional", b: "run.none.new", alpha: "new_loops", smoothing: 0.2),
+    "run.none.new": Blend(a: "gait.new", b: "run.none.directional", alpha: "strafing", smoothing: 0.2),
+    "run.spell.lower.set": Blend(a: "run.spell.lower.directional", b: "run.spell.lower.new", alpha: "new_loops", smoothing: 0.2),
+    "run.spell.lower.new": Blend(a: "gait.new", b: "run.spell.lower.directional", alpha: "strafing", smoothing: 0.2),
     "walk": Switch(on: "stance", blend: Inertialize(0.25), cases: {"none": "walk.none.set", "hh": "walk.hh", "1h": "walk.1h", "2c": "walk.2c", "2w": "walk.2w", "crossbow": "walk.crossbow", "spell": "walk.spell"}),
     // The walk's way in and way out around its loop, each played by the way the body goes (foot-steps.md "Design of 3"). Only
     // of the stances (0 none, 2 1h, 3 2c, 4 2w) whose standing pose they begin or end in
