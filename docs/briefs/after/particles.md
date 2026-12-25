@@ -2,6 +2,7 @@
 
 **MERGED: claude/after-particles** (25th, BG-577). To test: `scene level-fire`, Weather to Rain, midday and 19:00. Smoke, splashes and mist should be lit like the ground beside them, not brown. No switch, it is a repair. Colour not judged by anyone: the told sky is rather blue (noon, clear: 5200, 10900, 23000 lx in red, green, blue).
 
+**MERGED: claude/after-particles into claude/after at 223b9c328** (realistic fire and smoke, first version).
 Tested 25th, green: `sf_fx`, `sf_fx_bevy` with all 25 drawn tests (llvmpipe), `mw_assets` particles, `mw_mods`, in `mw_exterior_bevy` the fire level, the effect stands, the weather pick;
 not run: the rest of `mw_exterior_bevy` (all of `level::` at once passed 110 s without an end), CI, `cargo deny`, hakari (no manifest changed). The running game was never started: no look, no milliseconds.
 
