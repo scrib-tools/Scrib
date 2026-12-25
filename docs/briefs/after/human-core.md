@@ -48,8 +48,9 @@ Lines to add. CHANGELOG: "The ready-made human: a body and face by named weights
 
 MERGED: claude/after-human-core into claude/after.
 
-25th, 19:16 Bangkok, on 900416189 (Linux): clippy of `sf_human` with `convert`, all 18 tests of `sf_human_bevy`. All of `mw_boot_bevy` (the setup screen with BG-590 and BG-593 in it): 92 passed, 6 failed,
-all six `sizes_tests::*_small*`, one fault: the page "creation shape" cuts a choice's value. `claude/after-pad-all` holds the repair (`chargen_rows.rs`, 919095708), not in `claude/after` at that time.
+25th, 20:43 Bangkok, on 374c07116 (`claude/after` after the last cut; Linux): all tests of `sf_human` (85), `sf_human_bevy` (22), `mw_boot_bevy` (98) and the scene's (`mw_exterior_bevy` `level::human`, 9, with the real clips) passed.
+huggingface.co still answered 403 at 19:42. Test the four crates in one cargo command (`-p` each, `--lib`): `sf_human_bevy` alone builds a second Bevy.
 
-25th, 19:47 Bangkok, face sliders on the real body. Wrong: the 24 face points were vertex numbers of Google's separate head model, but the body's group `head` holds the same vertices in another order (and eight points had weights adding to 0.999 or 1.001: up to 1.6 mm at head height).
-Proven on `gnm_body.npz` against `gnm_head.npz`: all 66 vertices lie within 0.0001 mm of their twins, with the same neighbours, the same 46 groups, the same moves in all 383 expressions, left mirrors right; `human_sliders`: 28 sliders, nothing left out (before: 18, 35 lines left out). Not proven: the look; a head fitted elsewhere (`.fitted.obj`) and marks like `head#1234` still count in the head model's order; `neck_girth` reaches 0.11 of its step.
+Red on that commit, not this lane's feature:
+- `come_back_tests` (2 tests): the new saved part `sf/wildlife` had no data in `play`. Repaired on `claude/after-human-core`; the part does come back.
+- `level::foot_steps_tests::the_panel_has_the_switch_and_its_sliders_and_no_key`: does not know the slider `fit`. Repaired by lane `moves`: 272f2a85d on `claude/after-moves-start-stop`.
