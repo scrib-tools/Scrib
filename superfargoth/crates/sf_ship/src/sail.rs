@@ -149,10 +149,13 @@ impl Sail {
         let area = self.area_m2 * unit(trim.set).max(0.0);
         let apparent = motion.wind - motion.at(self.at);
         let force = plate(AIR, area, apparent, motion.rotation * self.normal(trim));
+        if forgiving <= 0.0 {
+            return Push { at: self.at, force };
+        }
         let ahead = motion.ahead();
         // By the true wind, so that it fades with the ship's own way and never outruns a well set sail.
         let way = motion.velocity.dot(ahead).max(0.0);
-        let least = forgiving.clamp(0.0, 1.0) * 0.5 * AIR * PLATE * area * (motion.wind.length() - way).max(0.0).powi(2);
+        let least = forgiving.min(1.0) * 0.5 * AIR * PLATE * area * (motion.wind.length() - way).max(0.0).powi(2);
         Push { at: self.at, force: force + ahead * (least - force.dot(ahead)).max(0.0) }
     }
 }

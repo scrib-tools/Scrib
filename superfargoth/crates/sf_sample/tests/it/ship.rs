@@ -2,7 +2,7 @@
 
 use bevy::prelude::*;
 use sf_physics_bevy::{Physics, PhysicsBody};
-use sf_ship_bevy::Ship;
+use sf_ship_bevy::{Helm, Ship};
 use sf_water::WaterQuery;
 use sf_water_host_bevy::Water;
 
@@ -34,6 +34,19 @@ fn one_stays_on_the_deck_of_a_ship_under_sail_on_the_swell_with_a_dry_hold() {
     println!("keel {lo:.2} .. {hi:.2} m, most tilt {:.1} degrees, feet off the deck by {away:.3} m, on the ground {aground} of 60", tilt.to_degrees());
     let (first, last) = (went[0], went[went.len() - 1]);
     let (sailed, slid) = (first.0.delta_f32(last.0).with_y(0.0).length(), (last.1 - first.1).with_y(0.0).length());
+    let bow = |run: &mut Run| {
+        let world = run.app.world_mut();
+        let body = world.query_filtered::<&PhysicsBody, With<Ship>>().single(world).expect("one ship").id;
+        let pose = world.resource::<Physics>().world(&ws).and_then(|w| w.pose(body)).expect("its pose");
+        (pose.rotation * Vec3::NEG_Z).with_y(0.0)
+    };
+    let before = bow(&mut run);
+    let world = run.app.world_mut();
+    world.query::<&mut Helm>().single_mut(world).expect("one helm").controls.wheel = 1.0;
+    run.frames(600);
+    let turned = before.cross(bow(&mut run)).y.atan2(before.dot(bow(&mut run)));
+    println!("the wheel turned it by {:.1} degrees in 10 s", turned.to_degrees());
+    assert!(turned < -0.1, "to the right: {turned}");
     println!("sailed {sailed:.1} m in 10 s, slid {slid:.2} m on the deck");
     assert!(sailed > 10.0, "it makes way: {sailed} m");
     assert!(slid < 1.0, "one stands where one stood on the deck: {slid} m");

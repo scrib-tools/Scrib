@@ -34,7 +34,7 @@ fn barge() -> ShipDef {
         glide: Glide { ahead: 0.05, across: 1.0 },
         sails: vec![Sail { at: Vec3::new(0.0, 4.0, -1.0), area_m2: 200.0, swing_deg: 60.0, yard: Vec3::ZERO, drawn_m2: 0.0 }],
         forgiving: 0.0,
-        rudder: Some(Rudder { at: Vec3::new(0.0, 0.5, 6.0), area_m2: 3.0, swing_deg: 35.0 }),
+        rudder: Some(Rudder { at: Vec3::new(0.0, 0.5, 6.0), area_m2: 8.0, swing_deg: 35.0 }),
         anchor: Some(Anchor { at: Vec3::new(0.0, 1.0, -6.0), chain_m: 40.0, slack_m: 4.0, holds_n: 200_000.0 }),
     }
 }
@@ -120,7 +120,7 @@ fn too_heavy_it_sinks() {
 fn sailing(off: f32, yard: f32, set: f32) -> (App, Entity) {
     let (mut app, ship) = afloat(&barge(), -1.25, Quat::IDENTITY);
     app.insert_resource(ShipWind(Quat::from_rotation_y(off) * Vec3::NEG_Z * 10.0));
-    app.world_mut().get_mut::<Helm>(ship).expect("its helm").controls = sf_ship::Controls { sails: vec![Trim { set, yard }], wheel: 0.0, anchor: 0.0 };
+    app.world_mut().get_mut::<Helm>(ship).expect("its helm").controls = Controls { sails: vec![Trim { set, yard }], wheel: 0.0, anchor: 0.0 };
     (app, ship)
 }
 
@@ -170,7 +170,7 @@ fn the_wheel_turns_it_to_its_side_and_only_with_way_on() {
 fn its_anchor_holds_it_against_the_wind_and_lets_go_when_up() {
     let (mut app, ship) = sailing(0.0, 0.0, 1.0);
     let bed = WorldTransform { pos: WorldPos::from_f64(glam::DVec3::new(0.0, -20.5, 0.0)), rotation: Quat::IDENTITY, scale: Vec3::ONE };
-    let bed = BodyDesc::new(BodyKind::Static, bed, ShapeRef::Box(Vec3::new(500.0, 0.5, 500.0)), Layer::STATIC);
+    let bed = BodyDesc::fixed(bed, ShapeRef::Box(Vec3::new(500.0, 0.5, 500.0)), Layer::STATIC);
     app.world_mut().resource_mut::<Physics>().insert(&ws(), &bed);
     run(&mut app, 10);
     app.world_mut().get_mut::<Helm>(ship).expect("its helm").controls.anchor = 1.0;

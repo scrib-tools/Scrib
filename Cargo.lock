@@ -10935,6 +10935,7 @@ dependencies = [
  "bevy_time",
  "glam 0.33.12",
  "sf_buoyancy_bevy",
+ "sf_controller",
  "sf_coords",
  "sf_physics",
  "sf_physics_bevy",

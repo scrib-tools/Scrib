@@ -1,5 +1,7 @@
 //! Sails, rudder and anchor by themselves.
 
+#![allow(clippy::float_cmp)] // what must be exactly nothing, or exactly mirrored
+
 use std::f32::consts::PI;
 
 use super::*;
@@ -25,7 +27,7 @@ fn a_sail_pulls_best_at_half_the_winds_angle_and_not_at_all_dead_against_it() {
         let at = |angle: f32| ahead(angle / (0.5 * PI), 1.0, &wind(off), 0.0);
         let best = at(0.5 * off);
         assert!(best > at(0.5 * off - 0.2) && best > at(0.5 * off + 0.2), "wind {off}");
-        assert!((best / full - 0.5 * (1.0 + off.cos())).abs() < 1e-3);
+        assert!((best / full - f32::midpoint(1.0, off.cos())).abs() < 1e-3);
         assert!((ahead(-0.5 * off / (0.5 * PI), 1.0, &wind(-off), 0.0) - best).abs() < 0.1, "left mirrors right");
     }
     assert!((-10_i16..=10).all(|i| ahead(f32::from(i) / 10.0, 1.0, &wind(PI), 0.0) < 1e-2));
