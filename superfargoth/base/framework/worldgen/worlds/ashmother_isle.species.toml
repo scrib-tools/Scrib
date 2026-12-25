@@ -1,0 +1,324 @@
+# Plants and rocks of Ashmother Isle (made up).
+# Format: sf_worldgen::scatter_species. One more plant needs: one more [[species]] table. A hat is
+# [none below, full from, full to, none above]. `look` is the plain stand-in drawn until the plant has a model. Every
+# number without a source is a Guess: nobody has judged the look.
+
+[params]
+"scatter.calib_tiles_max" = { v = 120, unit = "count", min = 50, max = 4000, source = "Guess" }
+"scatter.dominance" = { v = 3, unit = "ratio", min = 1, max = 16, source = "Guess" }
+
+[columns]
+parent_per_ha = { unit = "1/ha", min = 0, max = 100, source = "Guess" }
+cluster_sigma_m = { unit = "m", min = 2, max = 40, source = "Guess" }
+offspring_mean = { unit = "count", min = 1, max = 60, source = "Guess" }
+background_fraction = { unit = "ratio", min = 0, max = 0.5, source = "Guess" }
+rank = { unit = "ratio", min = 0, max = 1, source = "Guess" }
+size_shape = { unit = "ratio", min = 0.5, max = 6, source = "Guess" }
+size_min_m = { unit = "m", min = 0.2, max = 40, source = "Guess" }
+size_max_m = { unit = "m", min = 0.2, max = 40, source = "Guess" }
+crown_a_m = { unit = "m", min = 0, max = 5, source = "Guess" }
+crown_b = { unit = "ratio", min = 0, max = 0.5, source = "Guess" }
+crown_k = { unit = "ratio", min = 0.3, max = 1.2, source = "Guess" }
+shade_tolerance = { unit = "ratio", min = 0, max = 1, source = "Guess" }
+footprint_ratio = { unit = "ratio", min = 0, max = 0.5, source = "Guess" }
+align = { unit = "ratio", min = 0, max = 1, source = "Guess" }
+tilt_jitter_deg = { unit = "deg", min = 0, max = 30, source = "Guess" }
+field_stone_per_ha = { unit = "1/ha", min = 0, max = 500, source = "Guess" }
+rockfall = { unit = "ratio", min = 0, max = 4, source = "Guess" }
+hat_temperature_c = { unit = "C", min = -30, max = 50, source = "Guess" }
+hat_moisture = { unit = "ratio", min = -1, max = 2, source = "Guess" }
+hat_slope_deg = { unit = "deg", min = 0, max = 90, source = "Guess" }
+hat_altitude_m = { unit = "m", min = -100, max = 9000, source = "Guess" }
+hat_water_distance_m = { unit = "m", min = 0, max = 5000, source = "Guess" }
+
+# Trees per hectare. savanna: as the redstep file's shrubland row (Brandt et al. 2020, arid to semi-arid, U). The forests:
+# worldgen-scatter.md "Counts per biome class".
+[classes."desert"]
+stems_per_ha = { v = 1, unit = "1/ha", min = 0, max = 3.3, source = "Reference(Brandt et al. 2020 Nature 587, hyper-arid 0.7 +- 2.6 per ha, U)" }
+[classes."savanna"]
+stems_per_ha = { v = 25, unit = "1/ha", min = 0, max = 60, source = "Reference(Brandt et al. 2020 Nature 587, semi-arid 30.1 +- 29 per ha, U)" }
+[classes."seasonal forest"]
+stems_per_ha = { v = 120, unit = "1/ha", min = 60, max = 500, source = "Guess" }
+[classes."temperate forest"]
+stems_per_ha = { v = 150, unit = "1/ha", min = 100, max = 600, source = "Guess" }
+[classes."temperate rainforest"]
+stems_per_ha = { v = 100, unit = "1/ha", min = 100, max = 540, source = "Guess" }
+[classes."rainforest"]
+stems_per_ha = { v = 120, unit = "1/ha", min = 100, max = 700, source = "Guess" }
+
+# The big tree of the wet side.
+[[species]]
+name = "broad_canopy"
+layer = "canopy"
+look = { shape = "ellipsoid", color = [0.16, 0.32, 0.13], trunk = 0.09, crown_from = 0.4 }
+size_law = "weibull"
+classes = ["rainforest", "temperate rainforest", "temperate forest"]
+size_min_m = 6
+size_max_m = 30
+size_shape = 2
+crown_a_m = 0.6
+crown_b = 0.12
+parent_per_ha = 4
+cluster_sigma_m = 14
+offspring_mean = 11
+background_fraction = 0.06
+rank = 0.7
+shade_tolerance = 0.5
+tilt_jitter_deg = 4
+hat_slope_deg = [0, 0, 36, 48]
+
+# Lighter woods between the wet side and the grass; drops its leaves in the dry months.
+[[species]]
+name = "lantern_tree"
+layer = "canopy"
+look = { shape = "ellipsoid", color = [0.38, 0.45, 0.17], trunk = 0.08, crown_from = 0.3 }
+size_law = "weibull"
+classes = ["seasonal forest", "temperate forest"]
+size_min_m = 4
+size_max_m = 16
+size_shape = 2
+crown_a_m = 0.7
+crown_b = 0.2
+parent_per_ha = 5
+cluster_sigma_m = 12
+offspring_mean = 9
+background_fraction = 0.12
+rank = 0.4
+shade_tolerance = 0.3
+tilt_jitter_deg = 4
+hat_slope_deg = [0, 0, 34, 46]
+
+# Single trees of the grassland.
+[[species]]
+name = "umbrella_thorn"
+layer = "canopy"
+look = { shape = "ellipsoid", color = [0.42, 0.44, 0.22], trunk = 0.04, crown_from = 0.72 }
+size_law = "weibull"
+classes = ["savanna", "desert"]
+size_min_m = 3
+size_max_m = 9
+size_shape = 2
+crown_a_m = 0.8
+crown_b = 0.36
+parent_per_ha = 2
+cluster_sigma_m = 22
+offspring_mean = 5
+background_fraction = 0.5
+shade_tolerance = 0.1
+tilt_jitter_deg = 4
+hat_slope_deg = [0, 0, 16, 28]
+
+# Along the shore and the brooks.
+[[species]]
+name = "feather_palm"
+layer = "canopy"
+look = { shape = "ellipsoid", color = [0.36, 0.50, 0.20], trunk = 0.07, crown_from = 0.78 }
+size_law = "weibull"
+size_min_m = 5
+size_max_m = 16
+size_shape = 2.5
+crown_a_m = 0.9
+crown_b = 0.09
+parent_per_ha = 6
+cluster_sigma_m = 8
+offspring_mean = 9
+background_fraction = 0
+rank = 0.2
+shade_tolerance = 0.2
+tilt_jitter_deg = 4
+hat_slope_deg = [0, 0, 14, 26]
+hat_altitude_m = [0.5, 1, 40, 120]
+hat_water_distance_m = [0, 0, 60, 160]
+
+# Under the wet woods.
+[[species]]
+name = "tree_fern"
+layer = "understorey"
+look = { shape = "ellipsoid", color = [0.24, 0.42, 0.16], trunk = 0.1, crown_from = 0.6 }
+size_law = "weibull"
+classes = ["rainforest", "temperate rainforest", "seasonal forest"]
+size_min_m = 1
+size_max_m = 4.5
+size_shape = 1.6
+crown_a_m = 0.5
+crown_b = 0.3
+parent_per_ha = 7
+cluster_sigma_m = 6
+offspring_mean = 10
+background_fraction = 0.2
+shade_tolerance = 0.8
+tilt_jitter_deg = 8
+hat_slope_deg = [0, 0, 34, 46]
+
+# Edges and clearings.
+[[species]]
+name = "broad_shrub"
+layer = "understorey"
+look = { shape = "ellipsoid", color = [0.30, 0.42, 0.18] }
+size_law = "reverse_j"
+classes = ["seasonal forest", "temperate forest", "savanna"]
+size_min_m = 0.5
+size_max_m = 2.5
+size_shape = 1.2
+crown_a_m = 0.35
+crown_b = 0.3
+parent_per_ha = 5
+cluster_sigma_m = 6
+offspring_mean = 9
+background_fraction = 0.3
+shade_tolerance = 0.4
+tilt_jitter_deg = 8
+hat_slope_deg = [0, 0, 32, 45]
+
+# Dry slopes.
+[[species]]
+name = "grey_scrub"
+layer = "understorey"
+look = { shape = "ellipsoid", color = [0.45, 0.44, 0.32] }
+size_law = "reverse_j"
+classes = ["savanna", "desert"]
+size_min_m = 0.3
+size_max_m = 1.6
+size_shape = 1.2
+crown_a_m = 0.25
+crown_b = 0.35
+parent_per_ha = 5
+cluster_sigma_m = 7
+offspring_mean = 8
+background_fraction = 0.4
+shade_tolerance = 0.1
+tilt_jitter_deg = 8
+hat_slope_deg = [0, 0, 33, 45]
+
+# The grass of the apron.
+[[species]]
+name = "tall_grass"
+layer = "ground"
+look = { shape = "tuft", color = [0.62, 0.58, 0.28] }
+size_law = "weibull"
+classes = ["savanna", "seasonal forest"]
+size_min_m = 0.4
+size_max_m = 1.4
+size_shape = 2.5
+crown_a_m = 0.12
+crown_b = 0.3
+parent_per_ha = 30
+cluster_sigma_m = 5
+offspring_mean = 14
+background_fraction = 0.3
+shade_tolerance = 0.2
+footprint_ratio = 0
+align = 0.5
+tilt_jitter_deg = 8
+hat_slope_deg = [0, 0, 28, 40]
+
+# Under the trees.
+[[species]]
+name = "ground_fern"
+layer = "ground"
+look = { shape = "tuft", color = [0.28, 0.44, 0.18] }
+size_law = "weibull"
+classes = ["rainforest", "temperate rainforest", "seasonal forest", "temperate forest"]
+size_min_m = 0.3
+size_max_m = 1.0
+size_shape = 2.5
+crown_a_m = 0.15
+crown_b = 0.4
+parent_per_ha = 30
+cluster_sigma_m = 5
+offspring_mean = 12
+background_fraction = 0.2
+shade_tolerance = 0.9
+footprint_ratio = 0
+align = 0.4
+tilt_jitter_deg = 8
+hat_slope_deg = [0, 0, 38, 50]
+
+# The first to grow on fresh ash.
+[[species]]
+name = "ash_cushion"
+layer = "ground"
+look = { shape = "ellipsoid", color = [0.50, 0.56, 0.38] }
+size_law = "weibull"
+classes = ["desert", "savanna"]
+size_min_m = 0.2
+size_max_m = 0.6
+size_shape = 2
+crown_a_m = 0.1
+crown_b = 0.5
+parent_per_ha = 20
+cluster_sigma_m = 4
+offspring_mean = 10
+background_fraction = 0.3
+shade_tolerance = 0.05
+footprint_ratio = 0
+align = 0.8
+tilt_jitter_deg = 8
+hat_slope_deg = [0, 0, 36, 46]
+
+# At the water line.
+[[species]]
+name = "shore_reed"
+layer = "ground"
+look = { shape = "tuft", color = [0.45, 0.52, 0.26] }
+size_law = "weibull"
+size_min_m = 0.8
+size_max_m = 2.4
+size_shape = 3
+crown_a_m = 0.12
+crown_b = 0.1
+parent_per_ha = 40
+cluster_sigma_m = 3
+offspring_mean = 40
+background_fraction = 0
+shade_tolerance = 0.2
+footprint_ratio = 0
+align = 0.5
+tilt_jitter_deg = 8
+hat_slope_deg = [0, 0, 8, 18]
+hat_water_distance_m = [0, 0, 8, 25]
+
+[rock_regimes]
+"tundra" = "frost"
+"taiga" = "frost"
+"desert" = "arid"
+"cold desert" = "arid"
+"shrubland" = "semi-arid"
+"grassland" = "semi-arid"
+"savanna" = "semi-arid"
+"woodland" = "temperate"
+"temperate forest" = "temperate"
+"seasonal forest" = "temperate"
+"temperate rainforest" = "wet"
+"rainforest" = "wet"
+
+# Longest axis of the blocks under cliffs, of the blocks standing out of the ground, and of loose stones.
+[rocks.talus]
+size_min_m = 0.4
+size_max_m = 12
+[rocks.outcrop]
+size_min_m = 1
+size_max_m = 16
+[rocks.field]
+size_min_m = 0.3
+size_max_m = 3
+
+[rock_units.basalt]
+field_stone_per_ha = 30
+rockfall = 1.4
+talus = [{ kind = "class", class = "talus", weight = 2 }, { kind = "class", class = "column_segment", weight = 1 }]
+outcrop = [{ kind = "class", class = "columnar", weight = 2 }, { kind = "class", class = "block", weight = 1 }]
+field = [{ kind = "class", class = "jagged", weight = 1 }, { kind = "class", class = "crust_plate", weight = 1 }, { kind = "class", class = "bomb", weight = 1 }]
+
+[rock_units.tuff]
+field_stone_per_ha = 14
+rockfall = 0.6
+talus = [{ kind = "class", class = "soft_block", weight = 2 }, { kind = "class", class = "block", weight = 1 }]
+outcrop = [{ kind = "class", class = "bedded", weight = 1 }, { kind = "class", class = "tafoni", weight = 1 }]
+field = [{ kind = "class", class = "soft_block", weight = 1 }, { kind = "class", class = "bomb", weight = 1 }]
+
+[rock_units.ash]
+field_stone_per_ha = 45
+rockfall = 0.2
+talus = [{ kind = "class", class = "cobble", weight = 1 }]
+field = [{ kind = "class", class = "bomb", weight = 2 }, { kind = "class", class = "cobble", weight = 1 }]

@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-25 Made-up worlds (`claude/after-world`, tools in scrib-worldgen `claude/lane-world`): rivers and lakes with beds and banks, hamlets with streets and plain houses, farms, ruins, tracks and fields, all from text files with one command (`tools/bake-world.sh`); a check proves the water. Headless; not seen by the owner.
 - 2026-12-25 Relay: a new character starts with empty hands (owner); a mod's flow can still give a weapon. Headless.
 - 2026-12-25 Relay: people strike with the weapon they really hold, with their own Strength and skill (before: a flat 10 whatever they held); Normal and Story have the framework's numbers again, the milder ones are taken back (owner). Headless.
 - 2026-12-25 Relay: loading a save while a guard arrests you no longer makes that guard attack in the loaded game (BG-573, found by reading talk, jail, sitting and carrying for version 1).

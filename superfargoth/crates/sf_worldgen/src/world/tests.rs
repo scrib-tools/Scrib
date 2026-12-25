@@ -60,7 +60,7 @@ fn bake(name: &str, recipe: &str, seed: u64, threads: usize) -> (PathBuf, WorldR
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("small.toml"), recipe).unwrap();
     std::fs::write(dir.join("rocks.toml"), GEOLOGY).unwrap();
-    let req = WorldRequest { recipe: dir.join("small.toml"), seed: Some(seed), out: dir.join("out"), sets: Vec::new() };
+    let req = WorldRequest { recipe: dir.join("small.toml"), seed: Some(seed), out: dir.join("out"), sets: Vec::new(), bare: false };
     let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
     (dir.join("out"), pool.install(|| run_world(&req)).unwrap())
 }
@@ -138,5 +138,5 @@ fn shipped_recipes_hold() {
             n += 1;
         }
     }
-    assert_eq!(n, 2);
+    assert!(n >= 3, "{n} worlds");
 }
