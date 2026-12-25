@@ -1,8 +1,9 @@
-# Ships (lane `ship`, branch `claude/after-ship-sail`)
+# Ships (lane `ship`, branch `claude/after-ship-crew`)
 
-**To see it:** `cargo run -p sf_sample ship` (the engine's sample, made-up content). One starts on the deck of a wooden ship on a swell. No switch: without a ship in
-the level nothing of it runs, and no level of Morrowind has one. It is under sail from the start. Look for: does it make way at a good pace, does it lean without lying down, does one stay on the deck, can one walk while it sails?
-Nobody can steer it yet: that is the next row.
+**To see it:** `cargo run -p sf_sample ship` (the engine's sample, made-up content). One starts behind the wheel of a wooden ship at anchor on a swell. E takes a
+place, the walking keys work it, E or a jump lets go. At the bow the anchor (W raises, S drops), left of the mast the sail's height (W lowers it, S raises it), right of
+the mast its angle (A, D), aft the wheel (A, D). No switch: without a ship in the level nothing of it runs, and no level of Morrowind has one.
+Look for: is it clear what each place does, do they answer at a good pace, does it make way, does it lean without lying down, does one stay on the deck?
 Researched: spec `superfargoth/docs/specs/ships.md`, page `docs/reviews/sheet-ships-2026-12-25.html` (three ways to sail, two questions, no answer yet).
 
 ## Works (row `ship-float`)
@@ -21,7 +22,12 @@ Researched: spec `superfargoth/docs/specs/ships.md`, page `docs/reviews/sheet-sh
   under sail, at most 8.5 degrees of lean, 48 degrees of turning in 10 s at full wheel, one stands within 3 cm of one's place on the deck). Clippy of the six crates, `mw_environment_bevy` compiles.
   Not run: the whole suites of `sf_water`, `sf_buoyancy_bevy`, `sf_level` and the sample, `cargo deny`, `cargo hakari` (`sf_ship_bevy` got the dependency `sf_controller`), CI.
 
+- Row `ship-crew`: `stations` in the level file, `sf_ship_bevy::crew`, and four kinds of use in the sample's `records/objects.ron`. One more place needs an entry in the level
+  file. Tests, Linux, 25 December: @@TESTS@@
+
 ## Known, not done
+- The prompt does not say which way to push, and no picture on the screen shows how far the sail is down or the anchor up: one sees it on the sail and the turning gear.
+- People of the game do not man a station yet; `Station::work` takes numbers, so they can.
 - The numbers of the ship in `ship.ron` (sail area, glide, rudder) are guesses that sail well in a test; nobody has felt them.
 - The sea is still DRAWN inside the hull: only the query knows the room is dry. That is V3 of `water-volumes.md` (cut the drawn sea by the dry rooms); `set_moving_dry` has them.
 - `ships` holds the whole ship in the level file; a record kind, so that levels share one ship, is a small step.
@@ -29,13 +35,13 @@ Researched: spec `superfargoth/docs/specs/ships.md`, page `docs/reviews/sheet-sh
 - Not saved. No splash, wake or sound. Nobody has seen it, no cost is measured.
 
 ## Next
-1. `ship-crew`, branch `claude/after-ship-crew`: wheel, ropes, anchor as things to use. What was read in the code for it: spec, "Crew".
+1. `ship-aboard`, branch `claude/after-ship-aboard` (IN11c3a: ride with pitch and roll; a ladder on the hull to climb back by; a person who stands on deck).
 2. The drawn sea out of the hull (V3 of `water-volumes.md`).
-3. `ship-aboard` (IN11c3a: ride with pitch and roll; a ladder on the hull).
 
 ## Lines for the shared files
 - CHANGELOG: Ships float: a hull from a level file rides the waves, its hold stays dry, one stands on its deck (`cargo run -p sf_sample ship`).
 - CHANGELOG: Ships sail: sail, keel, rudder and anchor are values in the level file, the sea's wind pushes them.
+- CHANGELOG: Ships are worked by hand: anchor, sail and wheel are places on deck (`cargo run -p sf_sample ship`).
 - SYSTEMS: a row "Ships": ships.md, `sf_ship`, `sf_ship_bevy`.
 
-MERGED: `claude/after-ship-float`, `claude/after-ship-sail`. The next run takes `claude/after-ship-crew`.
+MERGED: `claude/after-ship-float`, `claude/after-ship-sail`, `claude/after-ship-crew`. The next run takes `claude/after-ship-aboard`.

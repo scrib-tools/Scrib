@@ -4,6 +4,8 @@
 //! What stands on [`Helm`] sails it: before each step the pushes of its sails, rudder and anchor (`sf_ship::sail`) in the wind
 //! [`ShipWind`], which the host writes.
 //!
+//! [`crew`]: its stations worked by hand.
+//!
 //! The hull is on [`Layer::VESSEL`]: one stands on it as on the ground, and puts no force on it.
 //! The host adds `BuoyancyPlugin<Water>` and orders its water step before the physics.
 
@@ -24,8 +26,11 @@ use sf_water::{WaterQuery, DryVolumes, Placement, RecordId, Volume, VolumeShape}
 use sf_water_host_bevy::Water;
 use sf_world::WorldspaceId;
 
+pub mod crew;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_crew;
 
 /// A ship afloat; its body and pose are its [`PhysicsBody`]'s.
 #[derive(Component, Clone, Debug)]
@@ -75,7 +80,7 @@ pub fn launch(physics: &mut Physics, ws: &WorldspaceId, def: &ShipDef, pose: Wor
     if let Some(problem) = def.problem() {
         return Err(problem.to_owned());
     }
-    let hulls: Vec<_> = def.parts.iter().map(sf_ship::Part::corners).collect();
+    let hulls: Vec<_> = def.parts.iter().chain(def.stations.iter().map(|s| &s.place)).map(sf_ship::Part::corners).collect();
     let shape = fit_authored(&hulls, &FitSettings::default()).map_err(|e| e.to_string())?;
     let desc = BodyDesc::new(BodyKind::Dynamic { asleep: false }, pose, ShapeRef::Body(Arc::new(shape)), Layer::VESSEL);
     let id: BodyId = physics.insert(ws, &BodyDesc { mass: Some(def.mass_kg), ..desc });
