@@ -7,8 +7,8 @@
 mod colours;
 mod likeness;
 mod old;
-mod page;
-mod picture;
+pub(crate) mod page;
+pub(crate) mod picture;
 mod rule;
 mod solve;
 

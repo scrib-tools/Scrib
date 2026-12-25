@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Making a spell from words: decision sheet (2026-12-25)</title>
+<style>
+:root{--bg:#f5f3ee;--ink:#23211d;--mute:#6b665c;--line:#cfc9bc;--acc:#8a4b1f}
+@media(prefers-color-scheme:dark){:root{--bg:#171614;--ink:#e6e1d6;--mute:#a09a8c;--line:#3a3731;--acc:#d79a63}}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Georgia,serif}
+main{max-width:900px;margin:auto;padding:32px 20px 80px}
+h1{font-size:32px;line-height:1.2;margin:0 0 12px}h2{font-size:22px;margin:40px 0 8px}
+a{color:var(--acc)}.mute{color:var(--mute)}.rec{border-left:4px solid var(--acc);padding:4px 16px;margin:20px 0}
+#game{background:#12110f;color:#ddd6c6;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;padding:24px}
+#game h3{font-size:15px;font-weight:normal;color:#a69f8e;margin:12px 0 4px}
+#game button{font:inherit;font-size:16px;background:none;color:inherit;border:0;border-bottom:1px solid #3a362f;display:block;width:100%;text-align:left;padding:6px 4px;cursor:pointer}
+#game button[aria-disabled=true]{color:#777064}#game button:focus-visible{outline:2px solid #d79a63}
+#note{min-height:3em;color:#d79a63}
+table{border-collapse:collapse;width:100%;font-size:16px}td,th{text-align:left;vertical-align:top;border-top:1px solid var(--line);padding:8px 10px 8px 0}
+.wide{overflow-x:auto}li{margin:10px 0}
+@media(max-width:640px){#game{grid-template-columns:minmax(0,1fr)}}
+</style></head><body><main>
+<h1>Making a spell from words</h1>
+<p>You decided on 23 December that a spell is a sentence of words: how it travels, what it does, what changes it. Four finished spells of that kind can be cast today. This page asks how the player puts words together.</p>
+<div class="rec"><p><b>We recommend A: one window with the words you know on the left, your spell in the middle and its cost on the right.</b> A word that does not fit now is dim, and says why.</p></div>
+<h2>Try it</h2>
+<p class="mute">A drawing of way A, not the game. The words and numbers are examples. Press a word to add it, press it in the spell to take it out.</p>
+<div id="game"><div id="words"></div><div><h3>Your spell</h3><div id="spell"></div></div><div><h3>Cost</h3><div id="cost"></div><p id="note" aria-live="polite"></p></div></div>
+<h2>The three ways</h2>
+<div class="wide"><table>
+<tr><th></th><th>Feels like</th><th>Cost</th><th>Risk</th></tr>
+<tr><td><b>A. One window</b></td><td>Writing a short sentence. Everything is in view, and you can change your mind at any point.</td><td>Small. It uses the window that the spellmakers already have.</td><td>With forty words the list gets long and will need its groups folded.</td></tr>
+<tr><td><b>B. Step by step</b></td><td>Three questions: how does it travel, what does it do, what changes it. Then a name.</td><td>Medium. A window of its own.</td><td>Easy the first time, slow the tenth time. Spells that set off a second spell do not fit the steps well.</td></tr>
+<tr><td><b>C. Words on a table</b></td><td>Tiles you move around on a workbench, joined where they fit.</td><td>Large. New drawing and new controls for the gamepad.</td><td>Looks best, but moving tiles with a gamepad is slow.</td></tr>
+</table></div>
+<h2>How it is cast</h2>
+<p>This is a word too: at once, gathered first, or held. In our first numbers a gathered spell hits harder but can be broken by a heavy blow, and a held one repeats weakly while you hold the button until you are hit. Without such a word the spell leaves at once.</p>
+<h2>How others do it</h2>
+<ul>
+<li><b>Ars Nouveau</b> (a Minecraft mod) lists its words under Form, Effect and Augment. After every change it tests which words could come next, shows the cost against your mana, and will not save a spell that does not work. <a href="https://github.com/baileyholl/Ars-Nouveau/blob/main/src/main/java/com/hollingsworth/arsnouveau/client/gui/book/GuiSpellBook.java">Code of its spell book</a>.</li>
+<li><b>Morrowind</b>, in its free rebuild, lets you pick effects, set their numbers, name the spell and pay in gold. It refuses with one reason at a time. <a href="https://github.com/OpenMW/openmw/blob/master/apps/openmw/mwgui/spellcreationdialog.cpp">Code of its spellmaking window</a>.</li>
+<li><b>Spell Engine</b> (Minecraft) makes the way of casting a property of each spell, as you asked for here. <a href="https://github.com/ZsoltMolnarrr/SpellEngine/blob/1.21.1/common/src/main/java/net/spell_engine/api/spell/Spell.java">Its spell format</a>.</li>
+</ul>
+<p class="mute">We wanted to read the makers of Tyranny, Noita and Mages of Mystralia as well. Their pages could not be opened from here, so nothing on this page rests on them.</p>
+<h2>Three questions</h2>
+<ol>
+<li><b>Which way: A, B or C?</b> We recommend A.</li>
+<li><b>Where can a spell be made?</b> Anywhere from the magic window, or only at a spellmaker or an altar? We recommend anywhere outside a fight, because finding the words is already the reward.</li>
+<li><b>Does making one cost anything?</b> Nothing, or gold? We recommend nothing, so that players try things out. Casting costs magicka either way.</li>
+</ol>
+<p class="mute">Until you answer we build only what every way needs: the words, the rules and the cost, and a test scene.</p>
+<script>
+const W=[["Bolt","t",0,1.5],["Touch","t",0,1],["Self","t",0,1],["Gathered","c",0,1.25],["Held","c",0,.4],["Flame","d",6,1],["Mend","d",2,1],["Stronger","m",0,1.6],["Wide","m",0,1.5]],
+G={t:"How it travels",c:"How it is cast",d:"What it does",m:"What changes it"};let s=[];
+const k=i=>W[i][1],q=x=>document.getElementById(x);
+function why(i){if(k(i)=="t")return"";if(!s.length)return"Choose how it travels first.";if(k(i)=="m"&&!s.some(j=>k(j)=="d"))return"Choose what it does first.";if(s.length>=8&&k(i)!="c")return"A spell has at most 8 words.";return""}
+function add(i){const w=why(i);if(w){draw(w);return}const at=s.findIndex(j=>k(j)==k(i));if(k(i)=="t")at<0?s.unshift(i):s[at]=i;else if(k(i)=="c")at<0?s.splice(1,0,i):s[at]=i;else s.push(i);draw("")}
+function cost(){let t=0,p=0;for(const i of s){if(k(i)=="d"){t+=p;p=W[i][2]}else if(k(i)=="m")p*=W[i][3]}t+=p;for(const i of s)if(k(i)=="t"||k(i)=="c")t*=W[i][3];return Math.round(t)}
+function btn(p,t,off,f){const b=document.createElement("button");b.textContent=t;if(off)b.setAttribute("aria-disabled","true");b.onclick=f;p.append(b)}
+function draw(n){const w=q("words"),p=q("spell");w.textContent=p.textContent="";for(const g in G){const h=document.createElement("h3");h.textContent=G[g];w.append(h);W.forEach((x,i)=>x[1]==g&&btn(w,x[0],why(i),()=>add(i)))}
+s.forEach((i,at)=>btn(p,W[i][0],0,()=>{if(!at)s=[];else{s.splice(at,1);if(!s.some(j=>k(j)=="d"))s=s.filter(j=>k(j)!="m")}draw("")}));if(!s.length)p.textContent="No words yet";q("cost").textContent=cost()+" magicka";q("note").textContent=n||(s.some(i=>k(i)=="d")?"Ready.":"Choose what it does.")}
+s=[0,5];draw("");
+</script></main></body></html>

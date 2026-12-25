@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sailing a ship: decision sheet (2026-12-25)</title>
+<style>
+:root{color-scheme:light dark;--ink:#1b1d1f;--muted:#5f666c;--line:#d5d9dc;--bg:#f6f7f8;--card:#fff;--accent:#1f5f8b;--pick:#2f5d3a}
+@media (prefers-color-scheme:dark){:root{--ink:#e6e9eb;--muted:#9aa3aa;--line:#3a4147;--bg:#15181a;--card:#1e2225;--accent:#8cc0e6;--pick:#8fc79c}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,sans-serif}main{max-width:860px;margin:0 auto;padding:36px 20px 60px}
+h1{font-size:28px;margin:0 0 10px}h2{font-size:20px;margin:34px 0 10px}h3{font-size:17px;margin:0}p{max-width:70ch}a{color:var(--accent)}.note{color:var(--muted);font-size:14.5px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px}.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px 16px}.pick{border:2px solid var(--pick)}
+svg{width:100%;height:auto}label{display:block}input{width:100%;min-height:32px;accent-color:var(--accent)}
+</style></head><body><main>
+<h1>Sailing a ship</h1>
+<p>You raise the anchor, let the sails down, turn them into the wind and steer. The ship rides the real waves and you walk its deck while it rolls. <b>What you choose here is how much the ship asks of its crew.</b></p>
+<p><b style="color:var(--pick)">We recommend B.</b> It is closest to what you asked for, and one person can still sail the small ship.</p>
+<h2>Try it</h2><p class="note">Seen from above; the wind blows from the top. A sketch of option B, not the game's own numbers.</p>
+<svg viewBox="0 0 400 220" role="img" aria-label="Ship from above with its sail and speed"><path d="M200 8v34m-7-9 7 9 7-9" stroke="var(--accent)" fill="none" stroke-width="3"/><g id="s"><path d="M200 70Q226 110 214 165H186Q174 110 200 70Z" fill="#8a6a45"/><line id="l" x1="160" y1="118" x2="240" y2="118" stroke="var(--ink)" stroke-width="5"/></g><text id="t" x="200" y="210" text-anchor="middle" fill="var(--ink)"></text></svg>
+<label>Heading <input id="h" type="range" min="0" max="180" value="120"></label><label>Sail angle <input id="a" type="range" min="-60" max="60" value="20"></label>
+<h2>The three ways</h2><div class="grid">
+<div class="card"><h3>A: wheel only</h3><p>You steer; sails and anchor look after themselves.</p><p class="note">Cost: least. Risk: a boat ride, nothing for friends to do.</p></div>
+<div class="card pick"><h3>B: everything by hand, forgiving</h3><p>Anchor, sail height, sail angle and wheel are places on deck. A badly set sail is slow, never a disaster. Against the wind the ship still creeps.</p><p class="note">Cost: medium. Risk: alone you run to and fro, which is the fun of it.</p></div>
+<div class="card"><h3>C: a sailor's ship</h3><p>As B, but against the wind you must zigzag, and too much sail in a gale lays the ship over.</p><p class="note">Cost: most tuning. Risk: hard for people who never sailed.</p></div></div>
+<h2>How others do it</h2><ul>
+<li><b>Crest</b>, a sea many Unity games use: points along the hull are pushed up by the waves, and turning also leans the boat. (<a href="https://github.com/wave-harmonic/crest/blob/master/crest/Assets/Crest/Crest/Scripts/Interaction/BoatProbes.cs">its code</a>)</li>
+<li><b>Jolt</b>, a physics engine used in shipped games: weight low in the hull keeps the boat upright, and it is driven and steered at the stern only while that is in the water. (<a href="https://github.com/jrouwe/JoltPhysics/blob/master/Samples/Tests/Water/BoatTest.cpp">its code</a>)</li>
+<li><b>SailingSim</b>: a rough model is enough for a game; you can zigzag, get stuck facing the wind and drift backwards. (<a href="https://github.com/nsmoly/SailingSim">project</a>)</li></ul>
+<p class="note">Rare's own talk about Sea of Thieves could not be opened from this machine, so nothing here is quoted from it.</p>
+<h2>Two questions</h2><p><b>1. A, B or C?</b> Without an answer: B.</p><p><b>2. May a ship sink?</b> Holes, bailing and planks would be a later piece of work. Without an answer: not yet.</p>
+<script>const $=i=>document.getElementById(i);function d(){const h=+$('h').value,a=+$('a').value;$('s').setAttribute('transform',`rotate(${h} 200 118)`);$('l').setAttribute('transform',`rotate(${a} 200 118)`);const r=Math.PI/180,w=Math.abs(Math.cos((h+a)*r)),f=Math.max(.1,w*Math.max(0,Math.cos((180-h)*r*.6)));$('t').textContent='Speed: '+Math.round(f*100)+' %'}$('h').oninput=$('a').oninput=d;d()</script>
+</main></body></html>
