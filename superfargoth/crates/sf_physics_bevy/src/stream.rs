@@ -41,6 +41,8 @@ use sf_coords::{WorldPos, WorldTransform};
 use sf_physics::{BodyDesc, BodyId, BodyKind, BodyShape, HeightShape, Layer, MeshShape, PhysicsWorld, ShapeRef, SurfaceId};
 use sf_terrain_bevy::TerrainHeightsMap;
 use sf_terrain_bevy::sf_terrain::{TerrainHeights, WorldRect};
+use sf_tunables::{AnyDef, Def, Lifetime, Scope, Source, Unit, def};
+use sf_tunables_bevy::Tunables;
 use sf_world::{IndexedPlacement, Level, Location, Partition, Placement, PlacementId, PlacementOverlay, RecordRef, ResetClass, Scheduler, WorldspaceId};
 use sf_world_bevy::{ActivateCx, ActiveWorldspace, LoadedModel, OverlayReset, PlacementSpawner, PlacementSpawners, Rehomed, SpawnCx, Streaming, WorldOverlay};
 
@@ -175,6 +177,22 @@ impl ItemMotion {
     }
 }
 
+/// Collision meshes kept for a way back, counted in triangles: what a mesh holds grows with them.
+pub const UNUSED_TRIANGLES: Def<u32> = def!(u32 "physics.shapes.unused_triangles" = 1_000_000, range 0..=50_000_000)
+    .unit(Unit::Count)
+    .help("Triangles of collision meshes kept for models no body uses now; over it the ones longest unused go and are read again when needed")
+    .source(Source::Guess)
+    .scope(Scope::Dev)
+    .lifetime(Lifetime::Live);
+
+/// This module's tunables (a game's catalog lists them).
+pub const TUNABLES: &[&dyn AnyDef] = &[&UNUSED_TRIANGLES];
+
+fn kept_triangles(tunables: Option<&Tunables>) -> usize {
+    let kept = tunables.and_then(|t| t.id_of(&UNUSED_TRIANGLES).ok().map(|id| t.read(id)));
+    kept.unwrap_or(UNUSED_TRIANGLES.default_value()) as usize
+}
+
 /// Shape cache key prefix of body shapes (mesh shapes use the bare model path).
 const BODY: &str = "body:";
 /// Shape cache key prefix of `support.cook` meshes.
@@ -186,6 +204,16 @@ type Chunks = Vec<(IVec2, Option<Arc<HeightShape>>)>;
 enum ShapeState {
     Loading(Task<Option<ShapeRef>>),
     Ready(Option<ShapeRef>),
+}
+
+impl ShapeState {
+    /// The triangles of a mesh that only the cache holds; `None`: in use, still loading or no mesh.
+    fn unused_triangles(&self) -> Option<usize> {
+        match self {
+            Self::Ready(Some(ShapeRef::Mesh(m))) if Arc::strong_count(m) == 1 => Some(m.held_triangles()),
+            _ => None,
+        }
+    }
 }
 
 struct Pending {
@@ -235,6 +263,10 @@ pub struct PhysicsStreaming {
     order: VecDeque<Key>,
     waiting: HashMap<String, Vec<Key>>,
     shapes: HashMap<String, ShapeState>,
+    /// When a body last took each mesh shape ([`Self::clock`]), and whether one left since the last look.
+    used: HashMap<String, u64>,
+    clock: u64,
+    left: bool,
     /// Scaled copies being built, by model + scale.
     scaling: HashMap<String, Task<()>>,
     pub(crate) placed: HashMap<Key, BodyId>,
@@ -280,6 +312,34 @@ struct Terrain {
 impl PhysicsStreaming {
     pub fn pending_count(&self) -> usize {
         self.pending.len() + self.terrain.building.len()
+    }
+
+    /// Collision meshes held, and the triangles of those no body uses.
+    pub fn shape_counts(&self) -> (usize, usize) {
+        (self.shapes.len(), self.shapes.values().filter_map(ShapeState::unused_triangles).sum())
+    }
+
+    /// Drops the meshes longest without a new body until those no body uses hold at most `keep` triangles. A dropped
+    /// one is read again on the task pool when its model comes back.
+    fn trim_shapes(&mut self, keep: usize) {
+        let mut unused: Vec<(u64, usize, String)> = self
+            .shapes
+            .iter()
+            .filter_map(|(model, state)| Some((self.used.get(model).copied().unwrap_or(0), state.unused_triangles()?, model.clone())))
+            .collect();
+        let mut held: usize = unused.iter().map(|u| u.1).sum();
+        if held <= keep {
+            return;
+        }
+        unused.sort_unstable();
+        for (_, triangles, model) in unused {
+            if held <= keep {
+                break;
+            }
+            held -= triangles;
+            self.used.remove(&model);
+            self.shapes.remove(&model);
+        }
     }
 
     pub fn terrain_count(&self) -> usize {
@@ -757,6 +817,7 @@ fn remove_placed(world: &mut World, key: &Key) {
     s.moved_ms.remove(key);
     s.item_cells.remove(key);
     let Some(id) = s.placed.remove(key) else { return };
+    s.left = true;
     s.rides.left(key);
     if let Some(mut physics) = world.get_resource_mut::<Physics>()
         && let Some(w) = physics.worlds.get_mut(&key.0)
@@ -814,6 +875,7 @@ pub(crate) fn apply_inserts(
     mut stats: ResMut<PhysicsStats>,
     world_streaming: Option<Res<Streaming>>,
     kinematic: Res<KinematicPlacements>,
+    tunables: Option<Res<Tunables>>,
 ) {
     let scheduler = world_streaming.as_deref().map(Streaming::scheduler);
     let s = &mut *streaming;
@@ -839,6 +901,10 @@ pub(crate) fn apply_inserts(
         false
     });
     if s.order.is_empty() {
+        // Only with nothing queued: a queued body may be about to take a shape nobody else holds.
+        if std::mem::take(&mut s.left) {
+            s.trim_shapes(kept_triangles(tunables.as_deref()));
+        }
         return;
     }
     let started = Instant::now();
@@ -950,6 +1016,10 @@ pub(crate) fn apply_inserts(
                     }
                 };
                 let removed = s.pending.remove(&key);
+                if !item && let Some(p) = &removed {
+                    s.clock += 1;
+                    s.used.insert(p.shape.clone(), s.clock);
+                }
                 let t = Instant::now();
                 let id = physics.insert(&key.0, &desc);
                 let ride = removed.as_ref().and_then(|p| p.ride);

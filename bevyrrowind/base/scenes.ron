@@ -2124,6 +2124,7 @@
         (
             name: "level-knockdown-lab",
             level: "knockdown-lab",
+            spec: "superfargoth/docs/specs/knockdown.md",
             hour: 12.0,
             flags: ["--weather", "clear", "--set", "body.down.enabled=true"],
             description: "Knockdown lab: people knocked down from four sides, people knocked down harder from left to right, two animals (cameras sides, harder, animals)",

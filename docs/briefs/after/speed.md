@@ -20,7 +20,17 @@ Not covered: `.dds` and `.tga` (Bevy's loader), the far field's and precombines'
 ## For the laptop
 - Balmora walk, Medium: `ab stream.arrivals.paced false,true`, then `ab stream.reveal.spread false,true` (p99, frames over 25 ms).
 - Balmora walk, Medium, camera still: `ab app.idle.rest false,true` (expected: under the noise; it says whether more of it in `Update` is worth anything).
+- BG-574: one play of the four places for 20 minutes; do `physics/worlds`, `physics/shapes`, `gpu.memory:` and the process's memory climb together, or only the last?
 - Look once: walking fast across cells with the spread on, does anything pop that did not before?
+
+## Memory (`speed-memory`, BG-574: first slice, the cause is NOT found yet)
+Repaired, found by reading the code: the physics world of every place left behind was kept for ever (BG-34); every collision mesh ever
+loaded was kept for ever. Now the empty world of a place that streamed out goes, and meshes no body uses stay under
+`physics.shapes.unused_triangles` (1,000,000, a guess, live; 50,000,000 = as before). Counters `physics/worlds`, `physics/shapes`.
+Proof: `sf_physics_bevy` `release_tests.rs`. Both grow with NEW places, so neither explains BG-574, which grew over the same four places.
+Next: `apt-get install heaptrack`, run a `long_life` test (`sf_world_bevy`, `mw_exterior_bevy`, `mw_player_bevy`, `sf_audio_bevy`) with N and
+2N rounds, compare what is still held per call site. Those tests count things, not bytes.
+Read, bounded by content, left alone: `OutfitCache` (256 unused outfits; its `materials` are never dropped), `HeldModelCache`, `CookedMaterials`.
 
 ## Next
 `speed-idle` (BG-565), begun: the switch `app.idle.rest` (`sf_tunables_bevy::rest::when`) and its first users. **Go on in `PostUpdate` and
@@ -29,11 +39,14 @@ the multithreaded executor of `PostUpdate` and `PreUpdate` it is 0.52 us (`docs/
 system with one or two inputs saves nothing in `Update`. Ours that ran and changed nothing in `PostUpdate` on 12-23
 (`bevyrrowind/docs/research/still-world-2026-12-23.md`, look first what was done since): `sf_water_bevy` 15, `sf_character_bevy` 15, `mw_player_bevy` 12,
 `mw_exterior_bevy` 12, `sf_surface_bevy` 9, `sf_ui_bevy` 7, `mw_walkers_bevy` 7.
-Then `speed-memory` (BG-574), `speed-warm` (W4b3, W5), `speed-buffers` (F4b, F5): not begun.
+Then `speed-warm` (W4b3, W5), `speed-buffers` (F4b, F5): not begun.
 
 Cloud machine: `apt-get install libwayland-dev libxkbcommon-dev libasound2-dev libudev-dev` first; the tests of `sf_texture_bevy` link on
 Linux only with `cargo_turn.sh rustc -p sf_texture_bevy --lib --profile test -- -C link-arg=-lstdc++`.
-Seen, not ours: `tools/tunables-catalog.mjs --check` fails on `claude/after`, `character.human.enabled` (`sf_human`) is not in `CATALOG`.
+
+## Lines for `docs/bugs.md`
+BG-34 fixed 2026-12-25, tests `release_tests.rs`. BG-574 stays open: see "Memory".
 
 ## Lines for the ledger (streaming)
+2026-12-25 | Physics worlds and unused collision meshes given back (BG-34) | headless counts only | on; no memory measured in the game | `docs/wiki/engine/streaming.md`
 2026-12-25 | Arrival gate for loads and spread reveal of near cells, both opt-in | headless counts only | built, off; waits for `ab` on the laptop | `docs/wiki/engine/streaming.md`
