@@ -12,10 +12,11 @@ use sf_combat::lead::Ballistics;
 use sf_combat::npc::Tactics;
 use sf_combat::projectile::{Impacts, ProjectileSpec};
 use sf_combat::tokens::TokenKind;
-use sf_combat::{CompiledSheet, StandardCombat};
+use sf_combat::CompiledSheet;
 use sf_combat_bevy::npc::{NpcBrain, NpcFightPlugin, TacticsBook, TokenLedger};
 use sf_combat_bevy::npc_shot::Launcher;
-use sf_combat_bevy::{CombatData, CombatSystems, Combatant, SfCombatPlugin};
+use sf_combat_bevy::projectile::SfProjectilePlugin;
+use sf_combat_bevy::{CombatData, CombatSystems, Combatant, SfCombatPlugin, StandardCombat};
 use sf_coords::WorldPos;
 use sf_ids::ActorKey;
 use sf_nav_bevy::NavCorridor;
@@ -76,7 +77,7 @@ fn yard(blocks: &[Block]) -> (App, Entity) {
     app.insert_resource(ActionRules { rules: rules.build().unwrap(), slots: Box::new(sheet.fill(base)) })
         .insert_resource(data)
         .init_resource::<StandardCombat>()
-        .add_plugins((SfCombatPlugin::<StandardCombat>::default(), NpcFightPlugin, AiSightPlugin::<Boxes>::default(), AiConcernPlugin::<Boxes>::default()))
+        .add_plugins((SfCombatPlugin::<StandardCombat>::default(), SfProjectilePlugin::<Boxes>::default(), NpcFightPlugin, AiSightPlugin::<Boxes>::default(), AiConcernPlugin::<Boxes>::default()))
         .configure_sets(FixedUpdate, AiPerceptionSystems::Sight.after(CombatSystems::Apply));
     app.world_mut().resource_mut::<TacticsBook>().insert(&sheet, Tactics::from_ron(TABLE).unwrap());
     app.insert_resource(Sheet(sheet));
@@ -161,7 +162,7 @@ fn watch(app: &mut App, all: &[Entity], ticks: u32, mut each: impl FnMut(&App, u
 #[test]
 fn the_real_brain_goes_behind_the_wall_and_shoots_from_beside_it() {
     let (mut app, _) = yard(&[block(9.0, 8.0, 11.5, 8.4, 2.5)]);
-    let e = archer(&mut app, 2, Vec3::new(8.0, 0.0, 12.0));
+    let e = archer(&mut app, 2, Vec3::new(7.0, 0.0, 12.0));
     let (mut rounds, mut was, mut left, mut drew) = (0, None, None, false);
     watch(&mut app, &[e], 1800, |_, _, n| {
         let hides = n.phase == Some(CoverPhase::Hidden);
@@ -177,4 +178,50 @@ fn the_real_brain_goes_behind_the_wall_and_shoots_from_beside_it() {
         (was, drew) = (n.phase, n.draws);
     });
     assert!(rounds >= 3, "{rounds} times out and back in 30 s");
+}
+
+/// Two walls, four archers, two tokens: each gets its turn, and no two have the same place.
+#[test]
+fn four_archers_share_the_walls_and_the_tokens() {
+    let (mut app, _) = yard(&[block(5.0, 8.0, 7.5, 8.4, 2.5), block(14.0, 8.0, 16.5, 8.4, 2.5)]);
+    let all: Vec<Entity> = [(2, 9.0), (3, 10.3), (4, 11.7), (5, 13.0)].map(|(id, x)| archer(&mut app, id, Vec3::new(x, 0.0, 12.0))).to_vec();
+    let (mut shots, mut hid, mut tokens) = ([0; 4], [false; 4], [false; 4]);
+    let mut last = [None; 4];
+    watch(&mut app, &all, 2700, |app, i, n| {
+        shots[i] += u32::from(n.shot != last[i]);
+        last[i] = n.shot;
+        hid[i] |= n.phase == Some(CoverPhase::Hidden);
+        tokens[i] = n.token;
+        if i + 1 < tokens.len() {
+            return;
+        }
+        assert!(tokens.iter().filter(|t| **t).count() <= 2, "{tokens:?}");
+        let places: Vec<_> = all.iter().filter_map(|e| app.world().get::<AiCover>(*e)?.place()).collect();
+        for (k, a) in places.iter().enumerate() {
+            assert!(places[..k].iter().all(|b| a.hide.delta_f32(b.hide).length() >= 1.0), "one place for two");
+        }
+    });
+    println!("shots {shots:?}, hid {hid:?}");
+    assert!(shots.iter().all(|s| *s >= 2), "each in its turn: {shots:?}");
+    assert!(hid.iter().filter(|h| **h).count() >= 2, "{hid:?}");
+}
+
+/// The foe goes behind a house while the archer hides: it comes out, looks, and goes where it last saw it.
+#[test]
+fn a_foe_that_is_gone_is_looked_for_out_of_cover() {
+    let (mut app, foe) = yard(&[block(9.0, 8.0, 11.5, 8.4, 2.5), block(1.0, 1.0, 5.0, 5.0, 3.0)]);
+    let e = archer(&mut app, 2, Vec3::new(7.0, 0.0, 12.0));
+    let hidden = (0..900).any(|_| {
+        app.update();
+        now(&app, e).phase == Some(CoverPhase::Hidden)
+    });
+    assert!(hidden, "{:?}", now(&app, e));
+    app.world_mut().get_mut::<ActionBody>(foe).unwrap().teleport(WorldPos::ORIGIN.offset(Vec3::new(3.0, 0.0, 0.5)), 0.0);
+    let (mut searched, mut left) = (false, false);
+    watch(&mut app, &[e], 1500, |app, _, n| {
+        searched |= n.method == Some(CombatMethod::Search);
+        let placed = app.world().get::<AiCover>(e).is_some_and(|c| c.place().is_some());
+        left |= searched && !placed && feet(app, e).distance(FOE) < 4.0;
+    });
+    assert!(searched && left, "searched {searched}, went there {left}");
 }
