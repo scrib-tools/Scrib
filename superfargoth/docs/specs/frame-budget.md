@@ -171,35 +171,51 @@ line (or a `perf suite` line for restart-only work), named in the commit that tu
 enables it, or any `sg.*` level at High or Medium does, or a base mod override does. Opt-in work may land unmeasured; work with no
 switch cannot pass.
 
-**Enforcement.** (1) Budgets as data: per-scenario, per-preset bench files (`exterior_balmora.high.json`, `.medium.json`) with
-`max_counter` gates (`superfargoth/crates/sf_diag/src/gate.rs:48`) on `render/<pass>/elapsed_gpu` and `stage/main/<stage>`.
-(2) A census with a ratchet, `tools/feature-cost-census.mjs --check`, shaped like `tools/tunables-census.mjs --check`: every
-`def!(bool ...)`/`def!(choice ...)` that is on by default (133 `def!(bool` today) needs a cost ledger line or
-`// cost: none (<reason>)`; CI fails when the count without one grows past `tools/feature-cost-baseline.json`. CI needs no GPU.
+**Enforcement** (built 2026-12-23, never run on a graphics card). (1) Budgets as data: `bevyrrowind/benchmarks/budget.high.json` and
+`budget.medium.json`, one `max_sum` gate per line of §2 (the sum of its passes' medians) plus the floors of §1. A scenario names them
+(`"budgets": { "high": "budget.high.json", .. }`: `exterior_balmora`, `_walk`, `exterior_seyda_neen`), and a run gets those of the
+`sf.graphics_preset` it ends at, beside the scenario's own gates; `custom` gets none. One file per preset, not per scenario and preset
+as first planned, so a budget line stands once. A pass that reports nothing counts as 0 and is named; a line with no timer at all
+fails. One `max_rest` gate holds every timed GPU pass that no line names to §2's "small passes" budget and names the five largest, so a new
+pass cannot hide (a timer inside another timer counts twice there). No gate: the untimed line. The budgets are targets, so today's runs fail several of them.
+(2) `node tools/feature-cost-census.mjs --check`, in the `policy` job: a `def!(bool ..)` / `def!(choice ..)` that is on in the game (its
+default, the base mod, or a Medium or High preset) needs a line in `docs/ledger/` with its full name and a number of ms, or
+`// cost: none (<reason>)` at its declaration. The 108 of 2026-12-23 without one are named in `tools/feature-cost-baseline.json`, which
+may only shrink. The job only reports it until version 1 (2026-12-25), so that branches begun earlier still merge.
 
 ## 6. The nightly check
 
 A nightly check is a benchmark that runs by itself at night while nobody uses the laptop, and tells the next session if the frame
 got slower. **No build, no second checkout.**
 
-- **Start**: a Windows Task Scheduler entry (daily, night, "start only if idle", AC only: the default `DisallowStartIfOnBatteries`;
-  *not* `StopOnIdleEnd`, since a game window holding the display awake reads as "not idle",
-  [Task idle conditions](https://learn.microsoft.com/en-us/windows/win32/taskschd/task-idle-conditions)) calls
-  `bevyrrowind/tools/nightly_bench.sh` (new; not created here).
-- **What it benches**: the profiling exe already built (`target/profiling/bevyrrowind.exe`), copied to a private name. Its commit and
-  dirty count are in every summary's provenance already. Same SHA-256 as last night: nothing to do. A dirty exe is benched and
-  marked "includes uncommitted work".
-- **Runs**: `perf suite nightly_<date> balmora balmora_walk seyda_neen`, High and Medium arms, 1 run each + warm-ups: ~10 min, 8 windows.
-- **Skips the night** when the GPU or machine is busy: the harness's quiet checks (bench lock, no cargo/rustc/bevyrrowind/ovid, GPU
-  ≤ 15 %, CPU ≤ 20 %; `bevyrrowind/docs/perf.md` "Quiet machine") with `--max-wait-min`; it never measures busy.
-- **Results**: `target/perf/nightly_<date>/`, one row per scenario and preset in `target/perf/nightly/history.csv`.
-- **Regression**: a Δ over 0.5 ms (median, a thread, or a §2 line) against the last good night is confirmed in the same night by
-  last night's exe and this one interleaved (ABAB), then appended to `docs/bugs.md` "Diagnostics, perf, gates" with both exes'
-  commits as the suspect range, and written to `.sessions/NIGHTLY.md`, which a second SessionStart hook (beside
-  `tools/wiki-check.mjs drift --brief`, `.claude/settings.json`) prints at every session start.
-- **Missing**: the script and the scheduler entry; per-arm exe in `perf suite` (until then two interleaved invocations); per-preset
-  gate files; a 0.5 ms absolute tolerance (`sf_diag/src/report.rs` `Tolerance` defaults to 10 % and 0.25 ms); the scenario list
-  as data (today Rust, `bevyrrowind/apps/bevyrrowind/src/perf/cli.rs:30-120`).
+**As built** (2026-12-23, `bevyrrowind/tools/nightly_bench.mjs`; its rules pass on a made-up launcher, never run on the laptop):
+
+- **Start** (left to the owner, nothing creates it): a Windows Task Scheduler entry, daily at night, that runs
+  `node bevyrrowind/tools/nightly_bench.mjs` in the repo root. Start only if idle; AC only (the default
+  `DisallowStartIfOnBatteries`); *not* `StopOnIdleEnd`, since a game window holding the display awake reads as "not idle"
+  ([Task idle conditions](https://learn.microsoft.com/en-us/windows/win32/taskschd/task-idle-conditions)). By hand first: `--dry-run`, then a night.
+- **What it benches**: the profiling exe already built, copied beside itself as `nightly-<hash>.exe` (the DLSS files are there). Same
+  SHA-256 as a night with all six results: nothing to do. The commit is the one checked out when the exe was written (reflog), a
+  hint: the exe does not say it. The count of uncommitted files is taken at night, not at the build.
+- **Runs**: `perf suite nightly_<time> balmora balmora_walk seyda_neen`, arms high and medium at their own upscalers, 1 run each + one
+  warm-up: 7 windows. Up to 4 more to confirm.
+- **Never over somebody's work**: the suite's quiet checks with `--max-wait-min 10` and the new `--stop-when-busy`: still busy, no
+  window opens and the suite ends. Without that switch the suite starts anyway and flags the run. `--retries 0`: a lost focus ends the
+  night, in the warm-up too. Another bench's lock skips it, and is asked again before each confirming run. The keyboard and mouse are not read: the entry's "only if idle" is what guards the start.
+- **Results**: `target/perf/nightly_<time>/`; one row per scenario and preset in `target/perf/nightly/history.csv` (median, p99, main,
+  render, timed GPU, every §2 line). A run the suite dropped or could not check gives no row. Another GPU driver, upscaler or window
+  size starts a new baseline instead of an alarm.
+- **Regression**: over 0.5 ms (median, a thread, the timed GPU or a §2 line; p99 is only recorded) against the last good night. The
+  worst case runs again, old and new exe in turn (old, new, old, new). Slower in both pairs and over 0.5 ms in the mean: one line in
+  `docs/bugs.md` "Diagnostics, perf, gates" with both commits, and that night becomes the baseline. Else the old baseline stays;
+  when the confirming was disturbed, the next night benches the same exe again, against the program before it, and what was
+  suspected goes first. An old exe that is gone, or fails twice, confirms nothing: that night is the new baseline for every case it
+  concerned. A night that measured only some cases is `partial`, said by `--brief` and run again.
+- **Told**: `.sessions/NIGHTLY.md`. `--brief` prints its first line unless all is well, for a second SessionStart hook beside
+  `tools/wiki-check.mjs drift --brief` (`.claude/settings.json`; not added, the owner's to decide).
+- **Not covered**: a loss that creeps in by less than 0.5 ms a night (read the history); a second fault hidden behind the worst case
+  (listed in `NIGHTLY.md`, not run again); a locked screen (BG-225).
+- **Missing**: the scenario list as data (today Rust, `bevyrrowind/apps/bevyrrowind/src/perf/cli.rs:30-120`).
 - **Later**: the plain engine sample (no Morrowind data) becomes the first nightly scene; the Morrowind scenes become a second tier.
 
 ## 7. The values audit

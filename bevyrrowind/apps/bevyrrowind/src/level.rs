@@ -41,7 +41,7 @@ pub(crate) fn options(install: &MorrowindInstall, name: &str, mut flags: crate::
     }
     println!("content loaded in {:.2} s", started.elapsed().as_secs_f32());
     let ws = worldspace(&level.name);
-    let start = crate::StreamStart::Interior { worldspace: ws.clone(), eye: camera.eye.as_dvec3(), target: camera.target.as_dvec3() };
+    let start = crate::StreamStart::Placed { worldspace: ws.clone(), eye: camera.eye.as_dvec3(), target: camera.target.as_dvec3() };
     // The level's own hour and weather (anim-lab: clear noon) unless the command line sets them.
     flags.hour = flags.hour.or(level.hour);
     if flags.weather.is_none()

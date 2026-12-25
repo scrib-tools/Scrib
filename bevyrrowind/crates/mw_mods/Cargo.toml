@@ -30,6 +30,8 @@ sf_ai.workspace = true
 sf_calendar.workspace = true
 # The `sf.challenge.kind` / `.slot` record kinds (minigames as data, crime-locks.md "The pick seam"; Bevy-free).
 sf_crime.workspace = true
+# The dev console's names from files (`sf.console.alias`).
+sf_console.workspace = true
 # The `sf.combat.projectile` record kind (how a bolt flies; Bevy-free).
 sf_combat.workspace = true
 # The `sf.effects.book_section` record kind (the magic window's groups; Bevy-free).

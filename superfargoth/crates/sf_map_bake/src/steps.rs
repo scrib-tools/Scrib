@@ -16,7 +16,7 @@ use std::time::Instant;
 
 use glam::Vec2;
 use sf_bake::{BakeError, Baker, Digest, PlanCx, ProductKey, RunCx, Step};
-use sf_map::{MapLayerId, Rect2, TILE_PX, TileId};
+use sf_map::{MapLayerId, Rect2, RevealGrid, TILE_PX, TileId};
 use sf_records::RecordId;
 use sf_texture::ktx2_out::{Bc7Quality, encode_bc7, write_ktx2_bc7};
 
@@ -158,10 +158,7 @@ impl MapBake {
             return Err(BakeError::Other(format!("{} regions do not fit a u16 raster", regions.len())));
         }
         let ids: Vec<String> = regions.iter().map(|r| r.id.as_str().to_owned()).collect();
-        let cell_m = layer.reveal_cell_m.unwrap_or(self.params.reveal_cell_m);
-        let size = layer.bounds_m.size();
-        // The grid `RevealGrid::new` makes for the same bounds and cell size.
-        let (w, h) = (((size.x / cell_m).ceil() as u32).max(1), ((size.y / cell_m).ceil() as u32).max(1));
+        let (cell_m, w, h) = RevealGrid::dims(&layer.bounds_m, layer.reveal_cell_m.unwrap_or(self.params.reveal_cell_m));
         let mut cells = Vec::with_capacity(w as usize * h as usize);
         if ids.is_empty() {
             cells.resize(w as usize * h as usize, 0);

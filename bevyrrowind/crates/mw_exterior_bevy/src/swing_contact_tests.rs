@@ -488,7 +488,7 @@ fn run_on(real: &Real, on: Option<&Target>, class: ActionClass, dist: f32, first
             data.sockets.insert_rig(sheet.key, limbs.clone(), []);
         }
         if let Some(def) = target.lean {
-            data.lean_rate = sf_combat::lean::RATE.default_value().to_radians();
+            data.lean = sf_combat::LeanRules { rate: sf_combat::lean::RATE.default_value().to_radians(), to_target: true, by_view: false };
             let mut own = real.sheet.clone();
             own.lean = Some(def);
             data.movesets.insert(own);

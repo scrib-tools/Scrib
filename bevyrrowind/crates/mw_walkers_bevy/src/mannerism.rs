@@ -450,7 +450,7 @@ pub(crate) fn add(app: &mut App) {
                 drive_mannerisms,
             )
                 .chain().in_set(HostSystems::Gesture).run_if(resource_exists::<ObjectUseData>),
-            hold.in_set(ControllerSystems::Drive)
+            hold.in_set(sf_ai_bevy::AiThinkSystems).in_set(ControllerSystems::Drive)
                 .after(crate::reaction::ReactionSystems::Apply)
                 .before(crate::greeting::GreetSystems::Hold)
                 .run_if(any_with_component::<MannerismRun>),

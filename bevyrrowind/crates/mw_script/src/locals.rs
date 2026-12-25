@@ -272,7 +272,11 @@ impl LocalInstances {
         let mut before = Vec::new();
         for (&key, inst) in &mut self.instances {
             let version = host.version();
-            if inst.paused || inst.rest.holds(version) {
+            if inst.paused {
+                continue;
+            }
+            if inst.rest.holds(version) {
+                host.note_rest();
                 continue;
             }
             let Some(script) = set.get(&inst.script) else {
