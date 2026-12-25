@@ -2,6 +2,7 @@
 
 One line per finished session, newest first (moved verbatim from the ROADMAP "Recent" section 2026-10-25). Not read at session start. Older history: `archive/`.
 
+- 2026-12-25 Relay: loading a save while a guard arrests you no longer makes that guard attack in the loaded game (BG-573, found by reading talk, jail, sitting and carrying for version 1).
 - 2026-12-25 Relay: a typing mistake in the mod list is named with its file and line at the start instead of looking like a first start (BG-571); the console's `ab` can measure while the camera moves (`diag.ab.moving`).
 - 2026-12-25 Relay: the new interface costs no measurable frame time in the street; milestone 4 played whole with enemies who climb and drop after you, now on in the game (BG-572); the test player finds a numbered answer again.
 - 2026-12-25 Relay: every screen of the interface pass opened and closed in the real game (trial build 3b); Magic crashed on the build before it and opens now; an enemy below a ledge never comes up, the built switch mends it (BG-572).
