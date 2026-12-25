@@ -4,7 +4,7 @@
 Look for: "Set alight" on a crate, it burns, falls apart after about 8 s and lights the next; Water Dart puts out crates and lamps; the lit lamp on the ground,
 broken with the club, sets the crate beside it on fire. Nobody has seen it yet.
 
-**State: see "Checks" below.** Spec: `superfargoth/docs/specs/fire-and-things.md`, slices 1 and 2. CI never ran.
+**State:** compiles, off in the game. Spec: `superfargoth/docs/specs/fire-and-things.md`, slices 1 and 2. CI never ran.
 
 ## What was built
 - `sf_burning_things_bevy` (new): `Thing(PlacementId)` ties a carrier (`Reacts`) to a usable object; tags for verbs, wear, `meets`, lamps, spilling.
@@ -13,12 +13,15 @@ broken with the club, sets the crate beside it on fire. Nobody has seen it yet.
 - Content only in files: `records/fire_things.ron`, `levels/fire-things*.ron`. One more thing that burns needs a def and an object, no Rust.
 
 ## Checks
-CHECKS
+Green (25th, 15:19): clippy `--all-targets` of the eight crates touched; all tests of `sf_effects`, `sf_reactions_bevy`, `sf_burning_things_bevy`;
+`level::` of `mw_exterior_bevy` (313); hakari, tunables and content census, catalog, wiki refs. **Not run:** the tests of `sf_interaction`,
+`sf_interaction_bevy`, `sf_level_bevy` (its new `broken.rs` has none) and `mw_interaction_bevy` (the limit of three crates an hour), `cargo deny`,
+the other modules of the game crates. The headless test covers verbs, states and records of the scene, not the prompt or the club on the lamp.
 
 ## Known gaps
 - A level's broken crate vanishes with its flames: no pieces fly (`DebrisSets` is filled only for the game's `breakables.ron`).
 - "Put out all fires" does not bring back what broke. States are not saved.
-- `after-world-reacts` (items) changes the same `step` and `world_reacts.ron`: one conflict is likely in `anything_to_do`; keep both conditions.
+- If not merged yet: `after-world-reacts` (items) changes the same `step` and `world_reacts.ron`: one conflict is likely in `anything_to_do`; keep both conditions.
 
 ## What the code has (read, not run)
 | Stage | Built, and in the game | Missing |
