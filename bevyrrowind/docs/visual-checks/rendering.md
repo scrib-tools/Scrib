@@ -511,3 +511,11 @@ Status: **step 1 confirmed by owner 2026-10-19** (no flame/glow shadow blobs in 
   beside it? (3) Over the slab, do the feet of the red poles shimmer more than their heads? (4) Right strength and speed at 1x?
 - Log: `level: 5 hot places`, no `heat haze:` warning, no shader error. Cost: console, camera still: `ab heat.enabled false,true`.
 - Reachable (headless): `mw_exterior_bevy` `level/heat_tests.rs`. Not proven: the look, a real card. Status: awaiting owner.
+
+### ENV-CLOUDS-1: Clouds in the light and reflections from the sky (2026-12-25)
+- Kind: test scene. Run: `bevyrrowind scene level-env-clouds` (13:00, cloudy, camera `metal`; the scene turns `sky.clouds.env.enabled` on, it stays
+  off in the game). A metal block and pillar, white and dark blocks, still water.
+- Do: Insert: the switch on / off; Go to camera `water`, `white`; Extra flat light under clouds.
+- Questions: (1) With the switch on, do metal and water show the clouds overhead? (2) Do they stay calm, no flicker, no visible edges? (3) Is the
+  ground about as bright as such a sky should make it?
+- Log: no shader error. Cost: `ab sky.clouds.env.enabled false,true`, camera still (GPU spans `clouds_env`, `clouds_env_apply`). Status: awaiting owner.

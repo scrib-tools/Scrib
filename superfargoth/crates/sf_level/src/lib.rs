@@ -634,6 +634,8 @@ pub enum Material {
     Blue,
     Red,
     Purple,
+    /// Polished metal, without the grid: it shows the light and the reflections of what stands around.
+    Metal,
 }
 
 impl Material {
@@ -650,7 +652,20 @@ impl Material {
             Self::Blue => [0.22, 0.42, 0.80],
             Self::Red => [0.75, 0.18, 0.16],
             Self::Purple => [0.52, 0.30, 0.70],
+            Self::Metal => [0.92, 0.92, 0.90],
         }
+    }
+
+    /// Whether it is bare metal.
+    #[must_use]
+    pub fn is_metal(self) -> bool {
+        matches!(self, Self::Metal)
+    }
+
+    /// How rough it is (perceptual, `[0, 1]`).
+    #[must_use]
+    pub fn roughness(self) -> f32 {
+        if self.is_metal() { 0.08 } else { 0.85 }
     }
 }
 
