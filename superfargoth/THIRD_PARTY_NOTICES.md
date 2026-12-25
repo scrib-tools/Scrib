@@ -338,6 +338,13 @@ SOFTWARE.
   which we altered: the `superfargoth patch` hunks carry upstream pull request #320 (commit `7372b438f`), which links
   imported modules in a fixed order.
 
+## infinitier_bik_decoder (vendored, altered)
+
+- Source: infinitier_bik_decoder 0.1.0 (crates.io; https://github.com/ufoscout/infinitier), a port of FFmpeg's Bink decoder.
+- Licence: GPL-3.0-or-later (our own licence text, `LICENSE`). Holder: Francesco Cina.
+- Used in: `crates/sf_video` (video.md), through the copy in `vendor/infinitier_bik_decoder`, which we altered: the
+  `superfargoth patch` hunk in `src/video.rs` refuses a block outside its plane.
+
 ## navmesh-rs / recastnavigation (vendored, altered)
 
 - Source: navmesh-rs 0.2.6 (crates.io; https://github.com/Tavrin/navmesh-rs), a translation of recastnavigation

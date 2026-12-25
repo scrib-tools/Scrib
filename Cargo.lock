@@ -4338,8 +4338,6 @@ dependencies = [
 [[package]]
 name = "infinitier_bik_decoder"
 version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "750bd26c7ea60cd4e5bbea11cdb1373b87ea45f2bba818c49327454187dcc51e"
 dependencies = [
  "bitflags 2.13.2",
  "hound",
