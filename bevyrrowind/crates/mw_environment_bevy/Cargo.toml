@@ -59,6 +59,8 @@ schemars = { version = "1.2", optional = true }
 serde = { workspace = true, optional = true }
 # Action bodies (the player's) the water makes swim and carries (`swim`); already in the app's graph.
 sf_action_bevy.workspace = true
+# The drawn feet of whoever wades (`wading`).
+sf_anim_bevy.workspace = true
 sf_atmos_bevy.workspace = true
 sf_audio.workspace = true
 # Floaters over the game's water (`float`, buoyancy BY-6).
@@ -67,6 +69,7 @@ sf_bake.workspace = true
 sf_buoyancy_bevy.workspace = true
 sf_character_bevy.workspace = true
 # Movers the water makes swim and carries (`swim`, FL-5c); already in the app's graph.
+sf_controller.workspace = true
 sf_controller_bevy.workspace = true
 sf_coords.workspace = true
 # The effect keys that change swimming and breath (`swim`); already in the app's graph.
@@ -108,7 +111,6 @@ semver.workspace = true
 sf_mods.workspace = true
 # The floating-corpse test (BY-7): the fixture biped, a compiled walk graph, its rig, as sf_physics_bevy's R0 test.
 sf_anim.workspace = true
-sf_anim_bevy.workspace = true
 sf_anim_graph = { workspace = true }
 sf_bake.workspace = true
 # TUN-W: the swim stroke binding's test builds an `ActionCharacter`.

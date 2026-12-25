@@ -203,6 +203,7 @@ fn a_row_is_reached_as_it_is_seen_and_a_stuck_highlight_ends_it() {
     assert_eq!(first("Load", 1).0, Some(Key::To(Way::Down)));
     assert_eq!(first("Load", 3).0, Some(Key::To(Way::Up)));
     assert_eq!(first("Load", 2).0, Some(Key::Confirm));
+    assert_eq!(first("load", 2).0, Some(Key::Confirm), "`2. Load`, though it has a number and other letters at once");
     assert_eq!(first("Nothing", 2), (None, Progress::Going));
     assert!(matches!(first("Quit", 2).1, Progress::Failed(_)));
     let mut stuck = choose("no");

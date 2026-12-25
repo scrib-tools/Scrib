@@ -111,6 +111,10 @@
     value: "1",
     source: "decision: 2026-12-22: guards who notice a wanted player faster have not had their look (BG-378; framework default 2)",
   )),
+  define(kind: "sf.tunable", id: "ai.nav.link.fighters", value: (
+    value: "true",
+    source: "decision: 2026-12-25: a foe below a ledge never came up (BG-572); played from New Game to the second smuggler with it, no frame time at rest",
+  )),
   define(kind: "sf.tunable", id: "ai.perception.partial_gain", value: (
     value: "0",
     source: "decision: 2026-12-22: seeing a covered body by its shoulder has not had its look (BG-378; framework default 0.5)",

@@ -29,7 +29,7 @@ fn level() -> Level {
     crate::level::find(LEVEL).expect("the level loads").1
 }
 
-fn library(more: &str) -> Library {
+pub(in crate::level) fn library(more: &str) -> Library {
     let mut db = base_record_db();
     if !more.is_empty() {
         let source = db.add_source("other", &[]);
