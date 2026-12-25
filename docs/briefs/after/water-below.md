@@ -7,8 +7,10 @@ inside water, but nothing asks for one yet.
 - **Slice 1 of `superfargoth/docs/specs/water-below-life.md` is built:** the word `in_water: true` in an effect file. Such a particle dims with its own depth, the water hides it by its distance, over the
   surface it is not drawn, and it plays only while the eye is under water. No switch: no file says the word.
 - Where: `sf_fx/src/def.rs`; `sf_fx_bevy/src/{effects,pool,standing}.rs`, `shaders/water_update.wgsl`; `EyeMedium` in `sf_render_order_bevy/src/medium.rs`, written by `tell_eye` in `sf_water_bevy/src/medium.rs`.
-- Tested on the merge with `claude/after`: `sf_fx` whole (23), `sf_fx_bevy` whole (16), `sf_water_bevy` `medium` (8), and the three picture tests of `water_tests.rs` on llvmpipe (colour against the reference,
-  a bubble stops under the surface, nothing plays with the eye over the water). Clippy of the workspace, `mw_assets` and the older picture tests: still running at this commit. CI never ran. No look, no cost.
+- MERGED: `claude/after-water-below`, slice 1.
+- Tested: `sf_fx` whole (23), `sf_fx_bevy` whole (16) and all 32 of its ignored picture tests on llvmpipe, three of them new in `water_tests.rs` (colour against the reference, a bubble stops under the
+  surface, nothing plays with the eye over the water), `sf_water_bevy` by `medium` (8), `mw_assets` whole. Clippy of the whole workspace on a later merge: clean; on the last one `cargo check` of the
+  crates it brought. CI never ran. Nobody has seen it, no cost is measured.
 
 ## Next
 1. Slice 2, `drift`: `below` in the record `sf.fx.water` (`sf_fx/src/water.rs`, beside `wade`), `sf_water_fx_bevy/src/below.rs` (new), an effect file `water_specks.ron` in `bevyrrowind/base/records/fx/`, the
