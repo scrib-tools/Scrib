@@ -1,0 +1,35 @@
+// Synthetic test level (docs/specs/test-levels.md): two equal lamps by day, one under a roof without walls and one in the
+// open, each over the same table, post and crate. A lamp in the sun needs no shadow map (nobody sees its shadows); the one
+// under the roof does (local-shadows.md 3.8).
+// Meters, y up, x east, z south; `at` = footprint center at the bottom.
+(
+    name: "lamp-porch",
+    description: "two equal lamps by day over the same table, post and crate: one under a roof on four posts, one in the open",
+    cameras: [
+        (name: "both", eye: (0.0, 2.2, 11.0), target: (0.0, 1.0, 0.0)),
+        (name: "porch", eye: (6.0, 1.7, 5.0), target: (6.0, 0.6, 0.0)),
+        (name: "open", eye: (-6.0, 1.7, 5.0), target: (-6.0, 0.6, 0.0)),
+    ],
+    spawns: [
+        (name: "start", at: (0.0, 0.0, 9.0)),
+    ],
+    objects: [
+        (name: "ground", shape: Ground(size: (80.0, 80.0))),
+
+        // The porch: a roof 3.6 m up on four posts, wide enough that the noon sun stays outside.
+        (name: "roof", shape: Box(size: (9.0, 0.2, 9.0)), at: (6.0, 3.6, 0.0), material: Grey),
+        (name: "roof-post-nw", shape: Box(size: (0.2, 3.6, 0.2)), at: (1.7, 0.0, -4.3), material: Grey),
+        (name: "roof-post-ne", shape: Box(size: (0.2, 3.6, 0.2)), at: (10.3, 0.0, -4.3), material: Grey),
+        (name: "roof-post-sw", shape: Box(size: (0.2, 3.6, 0.2)), at: (1.7, 0.0, 4.3), material: Grey),
+        (name: "roof-post-se", shape: Box(size: (0.2, 3.6, 0.2)), at: (10.3, 0.0, 4.3), material: Grey),
+
+        (name: "porch-table", shape: Box(size: (1.2, 0.8, 0.7)), at: (7.4, 0.0, 0.0), material: Orange),
+        (name: "porch-post", shape: Cylinder(radius: 0.08, height: 1.6), at: (4.9, 0.0, 0.8), material: White),
+        (name: "porch-crate", shape: Box(size: (0.6, 0.6, 0.6)), at: (6.0, 0.0, -1.6), material: Blue),
+
+        (name: "open-table", shape: Box(size: (1.2, 0.8, 0.7)), at: (-4.6, 0.0, 0.0), material: Orange),
+        (name: "open-post", shape: Cylinder(radius: 0.08, height: 1.6), at: (-7.1, 0.0, 0.8), material: White),
+        (name: "open-crate", shape: Box(size: (0.6, 0.6, 0.6)), at: (-6.0, 0.0, -1.6), material: Blue),
+    ],
+    lights: Some((count: 2, layout: Ring(radius: 6.0), at: (0.0, 2.6, 0.0), radius: 5.0)),
+)
