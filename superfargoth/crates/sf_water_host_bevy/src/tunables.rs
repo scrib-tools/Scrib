@@ -1,8 +1,10 @@
 //! The tunables of the drawn water (`sf_water_bevy`, the looks of `sf_water`), bound live into its settings.
 
 use bevy_app::App;
+use bevy_math::Vec2;
 use sf_tunables_bevy::sf_tunables::AnyDef;
-use sf_water_bevy::WaterReflections;
+use sf_water::{ShoreSettings, WindInput};
+use sf_water_bevy::{WaterReflections, WaterWind};
 
 /// Every list [`bind`] registers.
 pub const LISTS: &[&[&dyn AnyDef]] = &[
@@ -328,4 +330,61 @@ pub fn bind_foam_field(app: &mut App) {
     let _slope = app.add_tunable(&f::WATER_FOAM_CONTACT_SLOPE).bind_resource(|s: &mut F, v| s.contact_slope = v);
     let _moves = app.add_tunable(&f::WATER_FOAM_CONTACT_FULL_MPS).bind_resource(|s: &mut F, v| s.rates.contact_full_mps = v);
     let _map = app.add_tunable(&sf_water_bevy::water_map::WATER_MAP_REFRESH_S).bind_resource(|s: &mut F, v| s.map_refresh_s = v);
+}
+
+/// The shore product's tunables (TUN-W), registered so the console and `--set` reach them: the surf
+/// shape (`water.surf.*`) and the shore foam band (`water.shore.foam_full_breaking`) are baked into the
+/// shore field, so they are read here once (Restart); the breaker foam (`water.surf_foam.*`) is uploaded
+/// every frame from [`sf_water_bevy::WaterSurfFoam`], so it is also bound live.
+pub fn bind_shore(app: &mut App, s: &mut ShoreSettings) {
+    use sf_tunables_bevy::TunablesAppExt;
+    use sf_water::shore as sh;
+    type F = sf_water_bevy::WaterSurfFoam;
+    let mut read = |def: &sf_tunables_bevy::sf_tunables::Def<f32>| {
+        let id = app.add_tunable(def).id();
+        app.world().resource::<sf_tunables_bevy::Tunables>().read(id)
+    };
+    s.surf_shape.height_gain = read(&sh::SURF_HEIGHT_GAIN);
+    s.surf_shape.break_crest_min_m = read(&sh::SURF_BREAK_CREST_MIN_M);
+    s.surf_shape.break_sharpness = read(&sh::SURF_BREAK_SHARPNESS);
+    s.surf_shape.gap_cell_m = read(&sh::SURF_GAP_CELL_M);
+    s.foam_full_breaking = read(&sh::SHORE_FOAM_FULL_BREAKING);
+    let f = &mut s.surf_foam;
+    f.bore_decay_rad = read(&sh::SURF_FOAM_BORE_DECAY_RAD);
+    f.front_rad = read(&sh::SURF_FOAM_FRONT_RAD);
+    f.lace_cell_m = read(&sh::SURF_FOAM_LACE_CELL_M);
+    f.lace_aged = read(&sh::SURF_FOAM_LACE_AGED);
+    f.albedo_aged = read(&sh::SURF_FOAM_ALBEDO_AGED);
+    f.aged_tint = read(&sh::SURF_FOAM_AGED_TINT);
+    f.aged_opacity = read(&sh::SURF_FOAM_AGED_OPACITY);
+    f.bump_m = read(&sh::SURF_FOAM_BUMP_M);
+    f.swash_residue_rad = read(&sh::SURF_FOAM_SWASH_RESIDUE_RAD);
+    f.swash_spread = read(&sh::SURF_FOAM_SWASH_SPREAD);
+    let _decay = app.add_tunable(&sh::SURF_FOAM_BORE_DECAY_RAD).bind_resource(|r: &mut F, v| r.0.bore_decay_rad = v);
+    let _front = app.add_tunable(&sh::SURF_FOAM_FRONT_RAD).bind_resource(|r: &mut F, v| r.0.front_rad = v);
+    let _cell = app.add_tunable(&sh::SURF_FOAM_LACE_CELL_M).bind_resource(|r: &mut F, v| r.0.lace_cell_m = v);
+    let _lace = app.add_tunable(&sh::SURF_FOAM_LACE_AGED).bind_resource(|r: &mut F, v| r.0.lace_aged = v);
+    let _albedo = app.add_tunable(&sh::SURF_FOAM_ALBEDO_AGED).bind_resource(|r: &mut F, v| r.0.albedo_aged = v);
+    let _tint = app.add_tunable(&sh::SURF_FOAM_AGED_TINT).bind_resource(|r: &mut F, v| r.0.aged_tint = v);
+    let _opacity = app.add_tunable(&sh::SURF_FOAM_AGED_OPACITY).bind_resource(|r: &mut F, v| r.0.aged_opacity = v);
+    let _bump = app.add_tunable(&sh::SURF_FOAM_BUMP_M).bind_resource(|r: &mut F, v| r.0.bump_m = v);
+    let _residue = app.add_tunable(&sh::SURF_FOAM_SWASH_RESIDUE_RAD).bind_resource(|r: &mut F, v| r.0.swash_residue_rad = v);
+    let _spread = app.add_tunable(&sh::SURF_FOAM_SWASH_SPREAD).bind_resource(|r: &mut F, v| r.0.swash_spread = v);
+}
+
+/// `water.sea_wind_mps` pins the sea's wind toward `toward` when above 0, else `pinned` (the command line's, or none: the
+/// weather's). A level's own wind (`own`) is its starting point at the preset layer; the command line or the console wins.
+pub fn bind_sea_wind(app: &mut App, toward: Vec2, pinned: Option<WindInput>, own: Option<WindInput>) {
+    use sf_tunables_bevy::TunablesAppExt;
+    let id = app
+        .add_tunable(&sf_water::sea_wind::SEA_WIND_MPS)
+        .bind_resource(move |w: &mut WaterWind, v| {
+            if let Some(sea) = w.sea.as_mut() {
+                sea.fixed = if v > 0.0 { Some(WindInput { speed: v, toward }) } else { pinned };
+            }
+        })
+        .id();
+    if let Some(own) = own {
+        let _ = app.world_mut().resource_mut::<sf_tunables_bevy::Tunables>().0.write(id, own.speed, sf_tunables_bevy::SetBy::Preset);
+    }
 }

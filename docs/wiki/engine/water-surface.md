@@ -8,8 +8,8 @@ The water surface drawn by `WaterPlugin`: GPU FFT ocean, clipmap, debug views, c
 
 **Host** (`superfargoth/crates/sf_water_host_bevy/src/lib.rs`, both games): `add` = the query (`Water`) and the active worldspace's still pool (`Pools`),
 no renderer needed; `add_step` = its fixed step, only for water that moves; `add_drawn::<Camera>` = `WaterPlugin`, the live tunables (`tunables.rs`), the
-camera's medium, the cover feed, the sky's light. A game hands in its pools (level, look, extent), `HomeWorldspace`, `SeaPlace`, `WaterOrigin`. The sea, its
-bed, the shore bake and the optics are still the game's.
+camera's medium, the cover feed, the sky's light. A game hands in its pools (level, look, extent), `HomeWorldspace`, `WaterOrigin`,
+its sea (`add_sea`) and the wet mask of its shore (`add_shore`). The optics by region and the bed of streamed terrain are still the game's.
 
 **Water**: `WaterPlugin` (`sf_water_bevy/src/lib.rs:280`). The host supplies `OceanSpectrum`, `WaterFrame`, `WaterLook`,
 `WaterShoreInput`, `WaterRegionsInput`, `WaterQuality` and marks `WaterCamera`, `OceanSurface`, `WaterSurface`. GPU FFT
@@ -30,7 +30,7 @@ and the CPU query) adds three Gerstner trains rolling in along the baked shorewa
 sea state (W-GERSTNER; the shore field is `Rgba16Float`: distance, openness, direction), shoaling over the local bed slope β = depth / shore distance baked from the adapter's depths (W-GERSTNER-DEPTH, `ShoreField::bed_slope`, `shore.rs`: a second `R16Float` texture, clamped 0.02-0.3, the 1:20 `beach_slope` where unknown).  The shore foam band follows the local breaking energy (`ShoreWave::breaking`, W-FOAM-GATE), so calm and enclosed water has none. The sea follows the weather's 10 m mean
 wind (W-WIND, `sf_water/src/sea_wind.rs`): low-passed (30 s) and blended between two `h0` sets of one seed (6 s transitions, new
 `h0` on a worker thread), the CPU twin and shore waves blended alike; the exterior copies `WindField` into `WaterWind`. Morrowind wiring:
-`mw_environment_bevy/src/water.rs:141` (`add`; fixed-tick `step_sea`, then the host's `step`; `spawn_ocean`, `bed`, `shore_done`); `mw_water` gives bodies (sea at 0,
+`mw_environment_bevy/src/water.rs:141` (`add`: its numbers, optics by region and terrain `bed`; the sea itself is the host's `sf_water_host_bevy/src/sea.rs`: `add_sea` with fixed-tick `step_sea` before `step` and `spawn_ocean`, `add_shore` with the bake's thread; a level file's `sea`: `level.rs` `sea_of`); `mw_water` gives bodies (sea at 0,
 interiors at `WHGT`), optics by region (`optics::*`), `SEA_FETCH_M` 20 km, shore settings. The live shore square
 (Swash port, `sf_shore`) replaces the query inside its cut: a coarse `surface` mip (`shore.readback_texels`) is read
 back each frame into `ShoreLevel` (`sf_shore::ShoreSurface`: height, depth, tilt normal, and from B1 the flow

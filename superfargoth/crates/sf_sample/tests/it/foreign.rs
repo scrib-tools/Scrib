@@ -102,3 +102,38 @@ fn another_game_s_pool_is_swum_in_and_has_its_surface() {
     let visit = folder(&[("assets/benchmarks/pool.ron", &walk(utf8(&file)))]);
     assert_eq!(Content::load_benchmark(Some(visit.path()), "pool").expect("it loads").level.name, "water-lab");
 }
+
+/// The other game's beach: its sea has a swell, a shore and the sand for a bed.
+#[test]
+fn another_game_s_sea_has_its_swell_its_bed_and_its_shore() {
+    use sf_water::{WaterKind, WaterQuery};
+    use sf_water_host_bevy::Water;
+    let file = river().with_file_name("beach-lab.ron");
+    let content = Content::load(utf8(&file)).expect("it loads");
+    assert!(!content.left_out.iter().any(|l| l.contains("`sea`")), "{:#?}", content.left_out);
+    let ws = sf_world::WorldspaceId::new(&content.level.name);
+    let mut run = Run::new(content);
+    let at = |x: f32, z: f32| WorldPos::new(IVec3::ZERO, Vec3::new(x, 0.0, z));
+    // Offshore the surface moves with the swell, over the land's bed.
+    let (mut lo, mut hi) = (f64::MAX, f64::MIN);
+    for _ in 0..40 {
+        run.frames(20);
+        let sea = run.app.world().resource::<Water>().world.sample(&ws, at(-110.0, 0.0)).expect("sea offshore");
+        assert!(sea.kind == WaterKind::Ocean && sea.depth.is_finite() && sea.depth > 8.0, "{sea:?}");
+        (lo, hi) = (lo.min(sea.height), hi.max(sea.height));
+    }
+    assert!(hi - lo > 0.2, "a swell: {lo:.2} .. {hi:.2}");
+    // The shore is worked out beside the game (a thread: real time, not frames).
+    let has_shore = |run: &Run| run.app.world().resource::<Water>().world.get(&ws).is_some_and(|w| w.shore().is_some());
+    for _ in 0..600 {
+        if has_shore(&run) {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        run.frames(1);
+    }
+    assert!(has_shore(&run), "no shore");
+    assert!(run.app.world().resource::<Water>().world.sample(&ws, at(20.0, 10.0)).is_none(), "the sand is dry");
+    let world = run.app.world_mut();
+    assert_eq!(world.query::<&sf_water_bevy::OceanSurface>().iter(world).count(), 1, "one sea is drawn");
+}

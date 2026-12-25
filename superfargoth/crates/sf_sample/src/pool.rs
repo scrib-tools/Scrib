@@ -1,8 +1,9 @@
-//! Water (a level's `water`): the engine's swimming and breath (`sf_swim_bevy`) on it. The sample's own part: where the water is, who
+//! Water (a level's `water` or `sea`): the engine's swimming and breath (`sf_swim_bevy`) on it. The sample's own part: where the water is, who
 //! drowns and who sinks (`sample.swimmer`, `records/swimming.ron`; without a record one swims and needs no air), what drowning does to
-//! health, and the breath on the HUD. The query and the drawn pool are the engine's (`sf_water_host_bevy`). A level without water runs none of this.
+//! health, and the breath on the HUD. The query, the drawn pool and the sea with its shore are the engine's (`sf_water_host_bevy`). A level without water runs none of this.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -12,18 +13,23 @@ use sf_combat::{Side, Tier};
 use sf_combat_bevy::{CombatData, CombatSystems, Combatant, CombatantDied};
 use sf_controller_bevy::ControllerSystems;
 use sf_level::Level;
+use sf_physics_bevy::PhysicsSystems;
 use sf_records::{RecordDb, RecordId};
 use sf_swim_bevy::breath::Breath;
 use sf_swim_bevy::{BreathPlugin, Drowning, Drowns, Sinks, SwimPlugin, breath, swim};
 use sf_tunables_bevy::TunablesAppExt;
 use sf_ui_bevy::UiLocalizer;
 use sf_ui_screens::HudBar;
-use sf_water::{WaterBody, WaterKind, WaterShape, WaterWorld, WaveTerms, WorldspaceWater};
-use sf_water_host_bevy::{Pool, Pools, Water, WaterLook};
+use sf_water::{Cascades, DefaultWaterSource, SeaWind, SeaWindSettings, ShoreSettings, WaterBody, WaterKind, WaterShape, WaterWorld, WaveTerms, WorldspaceWater};
+use sf_water_host_bevy::level::{LandBed, sea_of};
+use sf_water_host_bevy::{Pool, Pools, Sea, Water, WaterHostSystems, WaterLook, sea_parts, tunables};
 use sf_world::WorldspaceId;
 
 use crate::fight::{Creature, PLAYER, Placed};
 use crate::Player;
+
+/// The waves of the sample's sea: any number, the same at every start.
+const SEA_SEED: u32 = 1; // tunables: const (a seed)
 
 /// The record kind of how one is in water.
 pub const SWIMMER_KIND: &str = "sample.swimmer";
@@ -57,19 +63,9 @@ fn ground(level: &Level) -> (Vec2, Vec2) {
     })
 }
 
-/// Needs the engine's combat and action plugins.
-pub(crate) fn add(app: &mut App, level: &Level, records: &RecordDb) {
-    for list in sf_water_host_bevy::tunables::LISTS {
-        app.register_tunables(list);
-    }
-    let Some(water) = level.water else {
-        // Known all the same: a value in the records for one is no mistake.
-        app.register_tunables(swim::TUNABLES).register_tunables(swim::SPEED_TUNABLES).register_tunables(swim::STROKE_TUNABLES);
-        app.register_tunables(breath::TUNABLES);
-        return;
-    };
+/// The level's still pool, as wide as its ground.
+fn still(app: &mut App, level: &Level, id: WorldspaceId, height: f32) {
     let (lo, hi) = ground(level);
-    let id = WorldspaceId::new(&level.name);
     // An outline, not `Bounds`: who falls off the level falls, and does not swim beside it.
     let outline = [(lo.x, lo.y), (hi.x, lo.y), (hi.x, hi.y), (lo.x, hi.y)].map(|(x, z)| Vec2::new(x, z).as_dvec2()).to_vec();
     let body = WaterBody {
@@ -77,7 +73,7 @@ pub(crate) fn add(app: &mut App, level: &Level, records: &RecordDb) {
         worldspace: id.clone(),
         kind: WaterKind::Pool,
         shape: WaterShape::Polygon { outline, holes: Vec::new() },
-        level: water.level.into(),
+        level: height.into(),
         priority: 0,
         optics: None,
         waves: WaveTerms::FLAT,
@@ -86,8 +82,52 @@ pub(crate) fn add(app: &mut App, level: &Level, records: &RecordDb) {
     let mut world = WaterWorld::new();
     world.insert(id.clone(), WorldspaceWater::new(vec![body]));
     // As wide as the outline, no wider: it is seen where it is felt.
-    let drawn = Pool { level: water.level, look: WaterLook::default(), bounds: Some([lo, hi]) };
+    let drawn = Pool { level: height, look: WaterLook::default(), bounds: Some([lo, hi]) };
     sf_water_host_bevy::add(app, world, Pools::new([(id, drawn)].into_iter().collect()));
+}
+
+/// The level's sea under its own wind, on the shore and the bed of its land.
+fn sea(app: &mut App, level: &Level, id: &WorldspaceId) {
+    let Some((input, mask)) = sea_of(level, id) else { return };
+    let (params, bodies) = sea_parts(&DefaultWaterSource, &input.place(), input.wind);
+    let mut settings = ShoreSettings::default();
+    tunables::bind_shore(app, &mut settings);
+    let sea = Sea { place: input.place(), params, cascades: Cascades::default(), seed: SEA_SEED, shore: settings };
+    let mut water = sea.water(bodies);
+    if level.land.is_some() {
+        water.set_bed(Some(Arc::new(LandBed(Arc::new(level.clone())))));
+    }
+    let mut world = WaterWorld::new();
+    world.insert(id.clone(), water);
+    sf_water_host_bevy::add(app, world, Pools::default());
+    sf_water_host_bevy::add_step(app);
+    app.configure_sets(FixedUpdate, WaterHostSystems::Step.before(PhysicsSystems::Step));
+    tunables::bind_sea_wind(app, input.wind.toward, None, Some(input.wind));
+    let wind = SeaWind::new(input.wind, SeaWindSettings::default()).with_fixed(Some(input.wind));
+    sf_water_host_bevy::add_sea(app, sea, Some(wind));
+    if let Some(mask) = mask {
+        sf_water_host_bevy::add_shore(app, Arc::new(mask), settings, None);
+    }
+}
+
+/// Needs the engine's combat and action plugins.
+pub(crate) fn add(app: &mut App, level: &Level, records: &RecordDb) {
+    for list in tunables::LISTS {
+        app.register_tunables(list);
+    }
+    app.register_tunables(sf_water::TUNABLES);
+    if level.water.is_none() && level.sea.is_none() {
+        // Known all the same: a value in the records for one is no mistake.
+        app.register_tunables(swim::TUNABLES).register_tunables(swim::SPEED_TUNABLES).register_tunables(swim::STROKE_TUNABLES);
+        app.register_tunables(breath::TUNABLES);
+        return;
+    }
+    let id = WorldspaceId::new(&level.name);
+    if let Some(water) = level.water {
+        still(app, level, id, water.level);
+    } else {
+        sea(app, level, &id);
+    }
     app.insert_resource(Swimmers(records.iter::<Swimmer>().map(|(id, s)| (id.clone(), *s)).collect()))
         .configure_sets(FixedUpdate, ControllerSystems::Drive.after(ActionSystems::Move))
         .add_plugins((SwimPlugin::<Water>::default(), BreathPlugin::<Water>::default()))

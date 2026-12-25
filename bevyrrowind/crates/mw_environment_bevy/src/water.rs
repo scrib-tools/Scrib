@@ -13,26 +13,22 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, AtomicU8, Ordering};
 use std::sync::Arc;
-use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use bevy_app::{App, FixedUpdate, PostUpdate, Update};
-use bevy_camera::visibility::{RenderLayers, Visibility};
 use bevy_ecs::prelude::*;
-use bevy_log::{error, info};
+use bevy_log::info;
 use bevy_math::Vec2;
-use bevy_time::{Fixed, Time};
-use bevy_transform::components::Transform;
+use bevy_time::Time;
 use mw_water::{optics, optics_records, MwWaterSource, WaterIni};
 use mw_world::ids;
 use sf_records::RecordDb;
 use sf_terrain_bevy::{TerrainHeightsMap, TerrainOrigin, TerrainSystems};
-use sf_water::{BedHeights, Cascades, OpticsMap, SeaWind, SeaWindSettings, ShoreField, ShoreSettings, ShoreWaves, WaterSource, WaterWorld, WaveTwin, WetMask, WindInput, WorldspaceWater, TWIN_RESOLUTION};
-use sf_water_bevy::{OceanSpectrum, OceanSurface, WaterFrame, WaterLook, WaterQuality, WaterReflections, WaterRegionsInput, WaterShoreInput, WaterSystems};
+use sf_water::{BedHeights, Cascades, OpticsMap, SeaWind, SeaWindSettings, ShoreSettings, WaterWorld, WetMask, WindInput};
+use sf_water_bevy::{OceanSpectrum, WaterFrame, WaterLook, WaterQuality, WaterReflections, WaterRegionsInput, WaterSystems};
 use sf_world::{Worldspace, WorldspaceId};
 #[cfg(test)]
 use sf_world_bevy::ActiveWorldspace;
-use sf_world_bevy::WorldspaceRegistry;
 use tes3::esp::{Cell, GameSetting, GameSettingValue, Landscape};
 
 use mw_game_core::exterior::ExteriorCamera;
@@ -127,9 +123,11 @@ const DEFAULT_WIND: f32 = 7.0;
 pub const SEED: u32 = 0x5EA0_0001;
 
 /// The engine's host of the water (`sf_water_host_bevy`): the query and its clock, the pools, the cameras, the frame.
+pub use sf_water_host_bevy::level::SeaInput;
 pub use sf_water_host_bevy::{SeaPlace, Water, add_interiors};
-use sf_water_host_bevy::{HomeWorldspace, Pool, Pools, WaterHostSystems, WaterOrigin};
 pub(crate) use sf_water_host_bevy::step;
+pub(crate) use sf_water_host_bevy::tunables::{bind_sea_wind, bind_shore};
+use sf_water_host_bevy::{Sea, ShoreOptics, HomeWorldspace, Pool, Pools, WaterHostSystems, WaterOrigin};
 #[cfg(test)]
 pub(crate) use sf_water_host_bevy::tunables::{bind_caustics, bind_clipmap, bind_flow, bind_foam, bind_gate, bind_lens, bind_level_map, bind_medium, bind_passes, bind_reactive, bind_shafts, bind_whitecaps};
 #[cfg(test)]
@@ -164,16 +162,6 @@ pub struct WaterInputs {
     foam_files: Vec<String>,
     /// The sea when it is not the exterior's: a test level's own ([`Self::with_sea`]).
     sea: Option<SeaInput>,
-}
-
-/// A sea in another worldspace than the exterior (a synthetic level's `sea`): where, its rest level and its own wind.
-#[derive(Clone, Debug, PartialEq)]
-pub struct SeaInput {
-    pub worldspace: WorldspaceId,
-    /// World Y of the rest surface, metres.
-    pub level: f32,
-    /// The wind that raises its swell (`water.sea_wind_mps` starts at its speed, at the preset layer).
-    pub wind: WindInput,
 }
 
 /// The pictures the foam can be cut from (FO-1): every `.png` of [`sf_water_bevy::foam::FOAM_DIR`] in the files, a mod's
@@ -320,13 +308,6 @@ pub fn set_game_settings(tunables: &mut sf_tunables_bevy::Tunables, db: &RecordD
     crate::breath::set_game_settings(tunables, settings);
 }
 
-/// The shore bake running on a worker thread (water-adapter.md: ~1 s, gate ≤ 10 s cold), with the
-/// optics map re-derived from its openness (swamp only on enclosed water, WA-10 item 4).
-#[derive(Resource)]
-struct ShoreBake(Option<(JoinHandle<ShoreProduct>, Instant)>);
-
-/// The shore bake's products: the field and the optics map from its openness.
-type ShoreProduct = (ShoreField, Option<OpticsMap>);
 /// Exterior cell bounds and `REGN` names by cell grid.
 type CellRegions = ((i32, i32, i32, i32), HashMap<(i32, i32), String>);
 
@@ -341,46 +322,6 @@ pub fn bind_quality(app: &mut App) -> WaterQuality {
     let _bound = app.add_tunable(&WATER_QUALITY).bind_resource(|q: &mut WaterQuality, v| *q = water_quality(v));
     let _cascades = app.add_tunable(&sf_water_bevy::WATER_CASCADES).bind_resource(|c: &mut sf_water_bevy::WaterCascades, v| c.0 = v);
     tier
-}
-
-/// The shore product's tunables (TUN-W), registered so the console and `--set` reach them: the surf
-/// shape (`water.surf.*`) and the shore foam band (`water.shore.foam_full_breaking`) are baked into the
-/// shore field, so they are read here once (Restart); the breaker foam (`water.surf_foam.*`) is uploaded
-/// every frame from [`sf_water_bevy::WaterSurfFoam`], so it is also bound live.
-pub(crate) fn shore_tunables(app: &mut App, s: &mut ShoreSettings) {
-    use sf_tunables_bevy::TunablesAppExt;
-    use sf_water::shore as sh;
-    type F = sf_water_bevy::WaterSurfFoam;
-    let mut read = |def: &sf_tunables_bevy::sf_tunables::Def<f32>| {
-        let id = app.add_tunable(def).id();
-        app.world().resource::<sf_tunables_bevy::Tunables>().read(id)
-    };
-    s.surf_shape.height_gain = read(&sh::SURF_HEIGHT_GAIN);
-    s.surf_shape.break_crest_min_m = read(&sh::SURF_BREAK_CREST_MIN_M);
-    s.surf_shape.break_sharpness = read(&sh::SURF_BREAK_SHARPNESS);
-    s.surf_shape.gap_cell_m = read(&sh::SURF_GAP_CELL_M);
-    s.foam_full_breaking = read(&sh::SHORE_FOAM_FULL_BREAKING);
-    let f = &mut s.surf_foam;
-    f.bore_decay_rad = read(&sh::SURF_FOAM_BORE_DECAY_RAD);
-    f.front_rad = read(&sh::SURF_FOAM_FRONT_RAD);
-    f.lace_cell_m = read(&sh::SURF_FOAM_LACE_CELL_M);
-    f.lace_aged = read(&sh::SURF_FOAM_LACE_AGED);
-    f.albedo_aged = read(&sh::SURF_FOAM_ALBEDO_AGED);
-    f.aged_tint = read(&sh::SURF_FOAM_AGED_TINT);
-    f.aged_opacity = read(&sh::SURF_FOAM_AGED_OPACITY);
-    f.bump_m = read(&sh::SURF_FOAM_BUMP_M);
-    f.swash_residue_rad = read(&sh::SURF_FOAM_SWASH_RESIDUE_RAD);
-    f.swash_spread = read(&sh::SURF_FOAM_SWASH_SPREAD);
-    let _decay = app.add_tunable(&sh::SURF_FOAM_BORE_DECAY_RAD).bind_resource(|r: &mut F, v| r.0.bore_decay_rad = v);
-    let _front = app.add_tunable(&sh::SURF_FOAM_FRONT_RAD).bind_resource(|r: &mut F, v| r.0.front_rad = v);
-    let _cell = app.add_tunable(&sh::SURF_FOAM_LACE_CELL_M).bind_resource(|r: &mut F, v| r.0.lace_cell_m = v);
-    let _lace = app.add_tunable(&sh::SURF_FOAM_LACE_AGED).bind_resource(|r: &mut F, v| r.0.lace_aged = v);
-    let _albedo = app.add_tunable(&sh::SURF_FOAM_ALBEDO_AGED).bind_resource(|r: &mut F, v| r.0.albedo_aged = v);
-    let _tint = app.add_tunable(&sh::SURF_FOAM_AGED_TINT).bind_resource(|r: &mut F, v| r.0.aged_tint = v);
-    let _opacity = app.add_tunable(&sh::SURF_FOAM_AGED_OPACITY).bind_resource(|r: &mut F, v| r.0.aged_opacity = v);
-    let _bump = app.add_tunable(&sh::SURF_FOAM_BUMP_M).bind_resource(|r: &mut F, v| r.0.bump_m = v);
-    let _residue = app.add_tunable(&sh::SURF_FOAM_SWASH_RESIDUE_RAD).bind_resource(|r: &mut F, v| r.0.swash_residue_rad = v);
-    let _spread = app.add_tunable(&sh::SURF_FOAM_SWASH_SPREAD).bind_resource(|r: &mut F, v| r.0.swash_spread = v);
 }
 
 /// `water.swamp_enclosed_below` (WA-10), read once for the shore bake's optics map.
@@ -478,17 +419,15 @@ pub fn add(
     };
     let exterior = ids::exterior();
     // The one sea: the exterior's at 0, or a level's own (`WaterInputs::with_sea`).
-    let place = inputs.sea.as_ref().map_or_else(|| SeaPlace { worldspace: exterior.clone(), level: 0.0 }, |s| SeaPlace { worldspace: s.worldspace.clone(), level: s.level });
+    let place = inputs.sea.as_ref().map_or_else(|| SeaPlace { worldspace: exterior.clone(), level: 0.0 }, SeaInput::place);
     let own_wind = inputs.sea.as_ref().map(|s| s.wind);
-    let source = MwWaterSource;
     let toward = own_wind.map_or(Vec2::new(0.6, 0.8), |w| w.toward);
     let (params, mut bodies) = sea_parts(&place, WindInput { speed: fixed.or(own_wind.map(|w| w.speed)).unwrap_or(DEFAULT_WIND), toward });
     // W-WIND: the weather's 10 m wind drives the sea (the exterior copies `WindField` into
     // `WaterWind::weather`); the command-line wind pins it, else `water.sea_wind_mps` when above 0.
     let pinned = fixed.map(|_| params.wind);
-    let sea = sea_wind.then(|| SeaWind::new(params.wind, SeaWindSettings::default()).with_fixed(pinned.or(own_wind.map(|_| params.wind))));
+    let follows = sea_wind.then(|| SeaWind::new(params.wind, SeaWindSettings::default()).with_fixed(pinned.or(own_wind.map(|_| params.wind))));
     bind_sea_wind(app, toward, pinned, own_wind.filter(|_| fixed.is_none()));
-    let cascades = Cascades::default();
     // FL-5a: a generated world's lakes and rivers answer the query too (the meshes are `worldgen_water::add`'s).
     // FL-4b: the river joins are resolved once; the query and the mesh bake share the splines.
     let guide_settings = crate::worldgen_water::settings(app);
@@ -499,18 +438,15 @@ pub fn add(
         bodies.extend(crate::worldgen_water::guide_bodies(guide, &resolved, guide_settings.ribbon_chunk));
         resolved
     });
-    let mut water = WorldspaceWater::new(bodies);
-    water.set_waves(Some(WaveTwin::new(&params, &cascades, SEED, 1, TWIN_RESOLUTION)));
     let mut world = WaterWorld::new();
-    world.insert(place.worldspace.clone(), water);
     // Optics table in `mw_water::optics_index` order (sea, coastal, swamp, ash, north, interior).
     let records = optics_records(&WaterIni::default());
     let look_of = |id: &str| records.iter().find(|(r, _)| *r == id).map_or_else(WaterLook::default, |(_, o)| WaterLook::from_optics(o));
     let look = look_of(optics::SEA);
     let looks: Vec<WaterLook> = records.iter().map(|(_, o)| WaterLook::from_optics(o)).collect();
-    let levels = add_interiors(&mut world, &source, worldspaces, &place.worldspace);
+    let levels = add_interiors(&mut world, &MwWaterSource, worldspaces, &place.worldspace);
     let mut settings = mw_water::shore_settings();
-    shore_tunables(app, &mut settings);
+    bind_shore(app, &mut settings);
     if !shore_normals {
         settings.normal_floor = 0.0;
     }
@@ -519,34 +455,30 @@ pub fn add(
     if !shore_waves {
         settings.shore_waves = 0.0;
     }
+    let sea = Sea { place, params, cascades: Cascades::default(), seed: SEED, shore: settings };
     // The CPU query lifts its surface with the same shore waves as the GPU (W-GERSTNER).
-    let shore_pair = ShoreWaves::new(&params, &cascades, &settings);
-    if let Some(ws) = world.get_mut(&place.worldspace) {
-        ws.set_shore_waves(Some(shore_pair));
-    }
-    let spectrum = OceanSpectrum { params, cascades: cascades.clone(), seed: SEED, transition: None };
-    let sea_sync = SeaSync { spectrum: spectrum.clone(), settings, shore: [shore_pair; 2] };
+    world.insert(sea.place.worldspace.clone(), sea.water(bodies));
     let enclosed_below = enclosed_below(app);
     let cells = inputs.cells;
     // The shore and the rivers' beds (RF-1) read the same ground.
     let ground = inputs.mask.map(Arc::new);
-    let bake = ground.clone().map(|mut mask| {
+    let mask = ground.clone().map(|mut mask| {
         if !shore_depth {
             Arc::make_mut(&mut mask).depth = None;
         }
-        let handle = std::thread::Builder::new()
-            .name("water-shore-bake".into())
-            .spawn(move || {
-                let field = ShoreField::bake(&mask, settings);
-                // Swamp optics only where the water is enclosed (WA-10 item 4).
-                let map = cells.map(|(bounds, regions)| {
-                    let open = mw_water::cell_openness(&field);
-                    mw_water::optics_map(bounds, |x, y| regions.get(&(x, y)).cloned(), |x, y| open.get(&(x, y)).copied(), enclosed_below)
-                });
-                (field, map)
-            })
-            .expect("spawn the shore bake thread");
-        (handle, Instant::now())
+        mask
+    });
+    // Swamp optics only where the water is enclosed (WA-10 item 4).
+    let by_area = cells.map(|(bounds, regions)| -> ShoreOptics {
+        Box::new(move |field| {
+            let open = mw_water::cell_openness(field);
+            let map = mw_water::optics_map(bounds, |x, y| regions.get(&(x, y)).cloned(), |x, y| open.get(&(x, y)).copied(), enclosed_below);
+            let swamp = mw_water::optics_index(optics::SWAMP);
+            #[allow(clippy::naive_bytecount)] // once per run, a few thousand cells
+            let count = map.index.iter().filter(|&&i| i == swamp).count();
+            info!("water: optics map from shore openness, {count} enclosed swamp cells");
+            Some(map)
+        })
     });
     crate::worldgen_water::add(app, inputs.guide.zip(resolved), look_of(crate::worldgen_water::LOOK), guide_settings, ground);
     let tier = bind_quality(app);
@@ -560,56 +492,29 @@ pub fn add(
     bind_spray(app);
     app.insert_resource(HomeWorldspace(exterior)).init_resource::<WaterOrigin>()
         .add_plugins(sf_water_fx_bevy::WaterFxPlugin)
-        .insert_resource(spectrum)
-        .insert_resource(WaterWind { weather: None, sea })
-        .insert_resource(sea_sync)
         .insert_resource(look)
         .insert_resource(tier)
         .insert_resource(WaterReflections { sspr, ..WaterReflections::default() })
-        .insert_resource(sf_water_bevy::WaterSurfFoam(settings.surf_foam)).insert_resource(sf_water_bevy::foam::WaterFoamFiles(inputs.foam_files))
-        .insert_resource(WaterRegionsInput { map: inputs.regions.map(Arc::new), looks })
-        .insert_resource(ShoreBake(bake))
-        .insert_resource(place)
-        .add_systems(FixedUpdate, step_sea.before(step));
+        .insert_resource(sf_water_bevy::foam::WaterFoamFiles(inputs.foam_files))
+        .insert_resource(WaterRegionsInput { map: inputs.regions.map(Arc::new), looks });
+    sf_water_host_bevy::add_sea(app, sea, follows);
+    if let Some(mask) = mask {
+        sf_water_host_bevy::add_shore(app, mask, settings, by_area);
+    }
     crate::swim::add(app, inputs.swim_height_scale);
     crate::breath::add(app, crate::breath::BreathGmsts { hold_s: inputs.hold_breath, damage_per_s: inputs.suffocation, swim_height_scale: inputs.swim_height_scale });
     crate::float::add(app, inputs.items);
-    app.add_systems(Update, (spawn_ocean, bed, shore_done))
+    app.add_systems(Update, bed)
         .add_systems(PostUpdate, follow_origin.after(TerrainSystems::Update).before(WaterHostSystems::Frame).before(WaterSystems::Medium))
         .add_systems(PostUpdate, underwater_switch.run_if(resource_exists_and_changed::<mw_game_core::perf::Off>).before(WaterSystems::Medium));
     crate::reactive_bodies::add(app);
-}
-
-/// `water.sea_wind_mps` pins the sea's wind toward `toward` when above 0, else `pinned` (the command line's, or none: the
-/// weather's). A level's own wind (`own`) is its starting point at the preset layer; the command line or the console wins.
-pub(crate) fn bind_sea_wind(app: &mut App, toward: Vec2, pinned: Option<WindInput>, own: Option<WindInput>) {
-    use sf_tunables_bevy::TunablesAppExt;
-    let id = app
-        .add_tunable(&sf_water::sea_wind::SEA_WIND_MPS)
-        .bind_resource(move |w: &mut WaterWind, v| {
-            if let Some(sea) = w.sea.as_mut() {
-                sea.fixed = if v > 0.0 { Some(WindInput { speed: v, toward }) } else { pinned };
-            }
-        })
-        .id();
-    if let Some(own) = own {
-        let _ = app.world_mut().resource_mut::<sf_tunables_bevy::Tunables>().0.write(id, own.speed, sf_tunables_bevy::SetBy::Preset);
-    }
 }
 
 /// The sea's spectrum at `wind` and its body (the game's ocean at the place's level), as [`add`] makes them; tests build the
 /// same sea.
 #[must_use]
 pub fn sea_parts(place: &SeaPlace, wind: WindInput) -> (sf_water::SpectrumParams, Vec<sf_water::WaterBody>) {
-    let source = MwWaterSource;
-    let mut params = source.ocean_spectrum(&place.worldspace);
-    params.wind = wind;
-    let mut ws = Worldspace::new(place.worldspace.as_str());
-    ws.has_terrain = true;
-    ws.sea_level = Some(place.level);
-    let mut bodies = Vec::new();
-    source.bodies(&place.worldspace, &ws, &mut bodies);
-    (params, bodies)
+    sf_water_host_bevy::sea_parts(&MwWaterSource, place, wind)
 }
 
 /// The game's shore settings before the tunables (`mw_water::shore_settings`).
@@ -629,92 +534,6 @@ pub(crate) fn flooded_interior(name: &str, level: f32) -> (WorldspaceId, WaterWo
     let levels = add_interiors(&mut world, &MwWaterSource, &[(id.clone(), ws)].into_iter().collect(), &ids::exterior());
     assert_eq!(levels.len(), 1, "the interior is flooded");
     (id, world)
-}
-
-/// Hands the finished shore bake to the GPU waves and the CPU query, and its openness-aware optics
-/// map to the surface and the underwater post (both read `WaterRegionsInput`).
-fn shore_done(place: Res<SeaPlace>, mut bake: ResMut<ShoreBake>, mut water: ResMut<Water>, mut shore: ResMut<WaterShoreInput>, mut regions: ResMut<WaterRegionsInput>) {
-    if !bake.0.as_ref().is_some_and(|(h, _)| h.is_finished()) {
-        return;
-    }
-    let Some((handle, started)) = bake.0.take() else { return };
-    let Ok((field, map)) = handle.join() else {
-        error!("water: the shore bake panicked; waves stay unattenuated");
-        return;
-    };
-    if let Some(map) = map {
-        let swamp = mw_water::optics_index(optics::SWAMP);
-        #[allow(clippy::naive_bytecount)] // once per run, a few thousand cells
-        let count = map.index.iter().filter(|&&i| i == swamp).count();
-        info!("water: optics map from shore openness, {count} enclosed swamp cells");
-        regions.map = Some(Arc::new(map));
-    }
-    let s = field.stats;
-    info!(
-        "water: shore field {}x{} at {:.2} m in {:.2} s ({} wet texels, {} components, {} open)",
-        field.width,
-        field.height,
-        field.texel,
-        started.elapsed().as_secs_f32(),
-        s.wet_texels,
-        s.components,
-        s.open_components
-    );
-    if let Some([p10, p50, p90]) = field.bed_slope_percentiles(field.settings.swell_ramp) {
-        info!("water: shore bed slope in the wave band p10 {p10:.3} p50 {p50:.3} p90 {p90:.3}");
-    } else {
-        info!("water: shore bed slope uniform {:.3} (no bathymetry)", field.settings.beach_slope);
-    }
-    let field = Arc::new(field);
-    if let Some(ws) = water.world.get_mut(&place.worldspace) {
-        ws.set_shore(Some(field.clone()));
-    }
-    shore.field = Some(field);
-}
-
-/// The CPU query's copy of the GPU sea state (W-WIND): rebuilt when [`OceanSpectrum`] changes,
-/// blended at the twin's own time like the GPU.
-#[derive(Resource)]
-pub(crate) struct SeaSync {
-    spectrum: OceanSpectrum,
-    settings: ShoreSettings,
-    /// Shore waves of the transition's `from` and of the sea state.
-    shore: [ShoreWaves; 2],
-}
-
-/// The sea's twin and shore waves follow the GPU's sea state and transition (W-WIND), before the query's [`step`].
-fn step_sea(place: Res<SeaPlace>, time: Res<Time<Fixed>>, spectrum: Res<OceanSpectrum>, shore: Res<WaterShoreInput>, mut sync: ResMut<SeaSync>, mut water: ResMut<Water>) {
-    let t = time.elapsed_secs_f64();
-    let exterior = &place.worldspace;
-    let settings = shore.field.as_ref().map_or(sync.settings, |f| f.settings);
-    if sync.spectrum != *spectrum || sync.settings != settings {
-        let s = &*spectrum;
-        let from = s.from_params().unwrap_or(s.params);
-        let to = ShoreWaves::new(&s.params, &s.cascades, &settings);
-        sync.shore = [s.from_params().map_or(to, |p| ShoreWaves::new(&p, &s.cascades, &settings)), to];
-        sync.spectrum = s.clone();
-        sync.settings = settings;
-        if let Some(ws) = water.world.get_mut(exterior) {
-            ws.set_waves(Some(WaveTwin::blended(&from, &s.params, &s.cascades, s.seed, 1, TWIN_RESOLUTION)));
-        }
-    }
-    let w = spectrum.weight(t);
-    let [from, to] = sync.shore;
-    if let Some(ws) = water.world.get_mut(exterior) {
-        if let Some(twin) = ws.waves_mut() {
-            twin.set_mix(w);
-        }
-        ws.set_shore_waves(Some(ShoreWaves::blend(&from, &to, w)));
-    }
-}
-
-/// The ocean once the exterior's root exists; again for each new world ([`despawn_world`]).
-fn spawn_ocean(mut commands: Commands, place: Res<SeaPlace>, registry: Res<WorldspaceRegistry>, oceans: Query<(), With<OceanSurface>>) {
-    if !oceans.is_empty() {
-        return;
-    }
-    let Some(entry) = registry.get(&place.worldspace) else { return };
-    commands.spawn((OceanSurface, Transform::IDENTITY, Visibility::Visible, RenderLayers::layer(entry.layer)));
 }
 
 /// Leaving the world (menus.md "App phases", F2a): the engine's surfaces and the generated bodies go; the next world spawns its own.

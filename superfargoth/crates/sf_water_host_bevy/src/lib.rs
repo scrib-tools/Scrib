@@ -1,13 +1,14 @@
-//! The Bevy host of a world's still water (`docs/specs/water.md`): the CPU query and its clock ([`Water`]), the drawn pool of the
+//! The Bevy host of a world's water (`docs/specs/water.md`): the CPU query and its clock ([`Water`]), the drawn pool of the
 //! active worldspace ([`Pools`]), and what the renderer asks for each frame.
 //!
 //! - [`add`]: felt, without a renderer: the query for swimmers and floaters, and the pool's surface entity.
 //! - [`add_step`]: the fixed step, for water that moves with time (waves). A still pool needs none.
+//! - [`add_sea`], [`add_shore`]: the one sea, its wind and its shore ([`level`]: as a level file says it).
 //! - [`add_drawn`]: seen: `sf_water_bevy`, its tunables, the camera, its medium, the ground cover and the sky's light.
 //!
 //! **What the game hands in:** its water ([`add_interiors`] makes the pools of worldspaces with a level), a look and an extent for each
-//! pool, its camera's component, [`HomeWorldspace`] if it means a place while none is active, [`SeaPlace`] if it has a sea, and
-//! [`WaterOrigin`] if its render origin moves. The game still makes the sea itself, its bed and its shore.
+//! pool, its camera's component, [`HomeWorldspace`] if it means a place while none is active, a [`Sea`] if it has one, and
+//! [`WaterOrigin`] if its render origin moves.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -26,12 +27,15 @@ use sf_water_bevy::{OceanSurface, WaterCamera, WaterFrame, WaterMediums, WaterPl
 use sf_world::{Worldspace, WorldspaceId};
 use sf_world_bevy::{ActiveWorldspace, WorldspaceRegistry};
 
+pub mod level;
 mod light;
+mod sea;
 #[cfg(test)]
 mod tests;
 pub mod tunables;
 
 pub use light::{add_light_transmittance, sky_light_transmittance};
+pub use sea::{Sea, ShoreOptics, add_sea, add_shore, sea_parts};
 pub use sf_swim_bevy::HomeWorldspace;
 pub use sf_water_bevy::WaterLook;
 
