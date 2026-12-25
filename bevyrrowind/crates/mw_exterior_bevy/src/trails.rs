@@ -192,7 +192,7 @@ pub(crate) fn terrain_ground(heights: TerrainHeights) -> DeformGround {
 /// camera, a deformer): a snapshot (`TerrainHeights` is a map of
 /// shared tiles, a few dozen `Arc`s; no runtime edits in this game) the hook reads, since a hook
 /// can't borrow the world. Before `SurfaceSystems`, after the terrain's update.
-#[allow(clippy::needless_pass_by_value)]
+#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
 pub(crate) fn refresh_ground(
     deform: Option<Res<DeformSettings>>,
     settings: Res<SurfaceSettings>,

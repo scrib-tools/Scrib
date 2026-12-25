@@ -90,7 +90,7 @@ fn marks_of(asset: Arc<AnimAsset>, on: bool) -> (Vec<PrintMark>, usize) {
     add(&mut app, &Arc::new(db));
     let body = app.world_mut().spawn((Transform::IDENTITY, GlobalTransform::IDENTITY, Animator::new(asset), AnimLod::forced(AnimTier::A0))).id();
     let key = OutfitCacheKey { skeleton: "made_up".into(), outfit: OutfitKey(0), lod: 0, shape: 0, bodies: SmoothBodies::default(), roles: false };
-    let dressed = CharacterBody { body, skeleton: "made_up".into(), key, outfit: Default::default(), meshes: vec![], cloth_joints: vec![] };
+    let dressed = CharacterBody { body, skeleton: "made_up".into(), key, outfit: Arc::default(), meshes: vec![], cloth_joints: vec![] };
     app.world_mut().spawn((Character::Record { kind: "NPC_".into(), id: RecordId::new("ann"), state: CharacterState::default() }, dressed));
     let (mut marks, mut stamps) = (Vec::new(), 0);
     for _ in 0..120 {

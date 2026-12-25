@@ -25,7 +25,7 @@ pub fn rule_of<'a>(db: &'a RecordDb, rules: &EquipRules, kind: &str, id: &Record
     }
     let race = match &state.person {
         Some(person) => person.race.as_str().to_owned(),
-        None => db.get::<Npc>(id)?.race.to_string(),
+        None => db.get::<Npc>(id)?.race.clone(),
     };
     rule(format!("race.{race}")).or_else(|| rule("race".to_owned()))
 }
