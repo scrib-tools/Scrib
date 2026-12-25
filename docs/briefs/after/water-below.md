@@ -9,7 +9,9 @@ It is your answer B of 25 December. In the game it is off: console `fx.below.ena
   `swim_bubbles`, `plunge_bubbles`, `fall_bubbles`). One more needs a file.
 - Engine: `sf_fx/src/below.rs` (rules, `Diver`), `sf_water_fx_bevy/src/below.rs` (`BelowPlugin`, `Divers`). Morrowind's feed: `mw_environment_bevy/src/below.rs`.
 - Nobody has seen it, no graphics card here, no milliseconds measured. Every number is a guess.
-TESTS
+- Tests (Linux, 25 December; CI never ran): `sf_fx` whole (30), `sf_water_fx_bevy` whole (14), `mw_environment_bevy` whole (139), `mw_exterior_bevy` `level::source_sea` (3), clippy of the first
+  three with all targets. Clippy of `mw_exterior_bevy` not run (one test and data changed there), nor `cargo deny`, `cargo hakari` (one dev-dependency and one moved from dev, both ours).
+- **Not in `claude/after`:** the merged state was still compiling at 20:10, the last moment for it. MERGED: nothing of slices 2 to 4 yet. Whether the last merge (51 commits of others) compiles was still being checked.
 
 ## Known
 - Things and corpses that fall in take no air down: only bodies the swim rule holds do (`InWater`).
