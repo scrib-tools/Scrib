@@ -3,14 +3,15 @@
 // 1.2 m wide corridor with a corner (walls 0.6 m from the eye), a 1.0 m wall to vault and a 1.6 m block to mantle, then stairs up to
 // a 4 m platform that steps down in drops of 2, 1 and 1 m (the platform's edge is a 4 m drop). Colours band the heights as in `ledges`.
 // Meters, y up, x east, z south; `at` = footprint center at the bottom; yaw 0 faces north (-z), -90 climbs east.
-// Open with `bevyrrowind scene level-first-person`, then F11 drops the player under the camera (facing north), Tab = first person.
+// Open with `bevyrrowind scene level-first-person`: it names no camera, so it starts as the player, in first person (`player_view`), facing north.
 (
     name: "first-person",
     description: "First-person look: open floor, a hill, stairs, a narrow corridor with a corner, a vault wall and a mantle block, a 1.9 m beam, drops of 1, 2, 4 and 8 m",
     hour: Some(12.0),
     weather: Some("clear"),
+    player_view: Some(FirstPerson),
     cameras: [
-        // F11 puts the player under this camera, so it stands at the start looking along the course.
+        // The player starts under this camera, so it stands at the start looking along the course.
         (name: "start", eye: (0.0, 1.7, 18.0), target: (0.0, 1.7, 0.0)),
         (name: "overview", eye: (16.0, 38.0, 34.0), target: (16.0, 0.0, -22.0)),
         (name: "corridor", eye: (0.0, 6.0, -19.0), target: (0.0, 0.0, -29.0)),

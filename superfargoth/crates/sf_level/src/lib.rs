@@ -84,6 +84,9 @@ pub struct Level {
     /// first is the one readied. Empty: the player's own, as they have them.
     #[serde(default)]
     pub player_known: Vec<String>,
+    /// The view the player's camera starts in (they can still switch it). Left out: the host's own.
+    #[serde(default)]
+    pub player_view: Option<PlayerView>,
     /// Parametric point lights (the light-cost lab, see [`LightRig`]).
     #[serde(default)]
     pub lights: Option<LightRig>,
@@ -120,6 +123,13 @@ pub struct Level {
     /// (`sf_terrain`); the host decides how a terrain level collides.
     #[serde(default)]
     pub land_draw: LandDraw,
+}
+
+/// The view a level's player starts in ([`Level::player_view`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PlayerView {
+    FirstPerson,
+    ThirdPerson,
 }
 
 /// How a level's [`Land`] is drawn by the host.

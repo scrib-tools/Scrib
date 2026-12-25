@@ -20,15 +20,19 @@ The searches named no opened source for books or journals of other games: cdproj
 
 Second try, 25th 05:15: gamerguides.com and en.uesp.net are closed to this session as well.
 
-## State (25th, 05:50 Bangkok)
+## State (25th, 08:00 Bangkok): in `claude/ui`, no row of this part is open
+- Green on the merge of that hour: books, journal, line of keys, scroll mark, first-person scene, clip test. Not run: CI, the whole suites, the game itself.
+- The next run of this lane: `claude/after-particles` (its handoff there), from 16:00 only its way home (`AFTER-V1.md` 3).
 - The owner's point "the books' side panel goes": done, in `claude/ui`.
 - The demo table has `book`, `note`, `note long`, `journal quests`, `journal topics`: pictures and clip test show them. The clip test no longer counts the unseen start of
   the next page that the reader draws below a page (`ReaderTail`).
 - Tests: see the commit. No CI run of its own; nobody has seen it in the game.
 - Try it: J in play; use any book or note. Pictures: `ui_pictures -- /tmp/ui --theme quiet --screen book` (`note`, `journal`).
 - A long quest name could lose its last line at one exact width (measured at the exact width, drawn at the rounded one): its rows are not rounded now, as the notices.
-- Red in `mw_boot_bevy` `ui_theme::sizes_tests` on the merged `claude/ui` (e06abc0f1), not from here: `gaps`: two `creation window lists` lines in the lists of known faults are
-  mended and must go (`ui_theme_sizes_tests.rs`:42, :59). `menu`: the modern main menu's long title spills at 150 % text in `quiet`.
-- Seen in the pictures, still open: the last topic of a long list is cut in half at the lower edge.
-- Next: (1) that half line: `scroll_mark::spawn` on the journal's list, as the talk has it (mind `KeyedChildren`, which orders the list's children). (2) Pictures of the old look (`--theme morrowind`): its art needs the install, its paddings were taken from OpenMW's numbers and are unseen.
-  (3) Titles as large as the kit's: one size is measured per page today (`SheetProbe`), so a book's own title is drawn as large as its text.
+- The list of quests and topics shows that it goes on: the kit's mark, on every long list by itself. On paper the mark is ink: it was light on light.
+- At 150 % text the line of keys covered the foot of the book: its room grows with the text now.
+- BG-569: `level-first-person` opens as the player on the ground, in first person (Tab switches). Its scene names no camera any more; the view is a new word
+  of the level file, `player_view` (`sf_level_bevy/src/view.rs`), for any game and any level. `level-screen-edges` and `level-sneak-eye` still open as a flying
+  view (F11), and could do the same with the same two lines.
+- Next: (1) Pictures of the old look (`--theme morrowind`): its art needs the install, its paddings were taken from OpenMW's numbers and are unseen.
+  (2) Titles as large as the kit's: one size is measured per page today (`SheetProbe`), so a book's own title is drawn as large as its text.
