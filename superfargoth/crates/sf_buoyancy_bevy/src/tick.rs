@@ -7,7 +7,7 @@ use std::ops::DerefMut;
 use glam::Vec3;
 use sf_coords::WorldPos;
 use sf_physics::{BodyId, BodyKind, PhysicsWorld};
-use sf_water::buoyancy::{PontoonInput, angular_factor, pontoon_impulse, submerged_share};
+use sf_water::buoyancy::{HullDrag, PontoonInput, angular_factor, pontoon_impulse, submerged_share};
 use sf_water::{WaterQuery, WaterSample};
 use sf_world::WorldspaceId;
 
@@ -193,6 +193,10 @@ fn float(world: &mut PhysicsWorld, cx: &Cx<'_>, b: &mut FloatBody, dt: f32, g: f
         return None;
     }
     let density = b.density.unwrap_or(mass / volume);
+    let hull = b.glide.and_then(|(ahead, across)| {
+        let toward = (pose.rotation * Vec3::NEG_Z).with_y(0.0).try_normalize()?;
+        Some(HullDrag { toward, ahead, across })
+    });
     scratch.shares.clear();
     let (mut wet, mut pushed) = (false, false);
     // The wet pontoons' volume-weighted centre (offset from the COM), surface height and water vy.
@@ -206,7 +210,7 @@ fn float(world: &mut PhysicsWorld, cx: &Cx<'_>, b: &mut FloatBody, dt: f32, g: f
         let depth = (sample.height - at.to_f64().y) as f32;
         let arm: Vec3 = world_com.delta_f32(*at);
         let v_rel = lin + spin.cross(arm) - sample.velocity;
-        let input = PontoonInput { volume: p.volume, radius: p.radius, mass: mass * p.volume / volume, body_density: density, depth, v_rel };
+        let input = PontoonInput { volume: p.volume, radius: p.radius, mass: mass * p.volume / volume, body_density: density, depth, v_rel, hull };
         let out = pontoon_impulse(&cx.settings.maths, &input, g, dt);
         scratch.shares.push((p.volume, out.fraction));
         if out.fraction > 0.0 {
