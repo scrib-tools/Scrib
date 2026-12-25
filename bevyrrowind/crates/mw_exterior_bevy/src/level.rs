@@ -589,23 +589,17 @@ fn spawn_lights(mut commands: Commands, mut registry: ResMut<WorldspaceRegistry>
     info!("level {}: {} lights ({:?}, radius {} m, orbit {} deg/s)", level.name, positions.len(), rig.layout, rig.radius, rig.orbit);
 }
 
-/// Whether the rig's lights go round, and for how many seconds they have.
-#[derive(Resource)]
+/// Whether the rig's lights stand still, and for how many seconds they have gone round.
+#[derive(Resource, Default)]
 pub(crate) struct LampTurn {
-    pub on: bool,
+    pub stopped: bool,
     for_s: f32,
-}
-
-impl Default for LampTurn {
-    fn default() -> Self {
-        Self { on: true, for_s: 0.0 }
-    }
 }
 
 /// Orbiting rig lights (`orbit` deg/s): carried torches, for the cost of moving shadowed lights.
 fn orbit_lights(time: Res<Time>, mut turn: ResMut<LampTurn>, level: Res<ActiveLevel>, mut lights: Query<(&LabLight, &mut CellCoord, &mut Transform)>) {
     let Some(rig) = level.0.level.lights.as_ref().filter(|r| r.orbit != 0.0) else { return };
-    if !turn.on {
+    if turn.stopped {
         return;
     }
     turn.for_s += time.delta_secs();

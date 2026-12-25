@@ -29,10 +29,10 @@ pub fn add(app: &mut App, level: &Level, worldspace: &WorldspaceId) {
     app.init_resource::<LampTurn>()
         .kit_action("lamps-turn", |world, value| {
             let mut turn = world.resource_mut::<LampTurn>();
-            turn.on = if let Some(KitValue::Bool(on)) = value { on } else { !turn.on };
+            turn.stopped = if let Some(KitValue::Bool(on)) = value { !on } else { !turn.stopped };
             String::new()
         })
-        .kit_value("lamps-turn", |world| Some(KitValue::Bool(world.get_resource::<LampTurn>()?.on)));
+        .kit_value("lamps-turn", |world| Some(KitValue::Bool(!world.get_resource::<LampTurn>()?.stopped)));
 }
 
 fn spawn(

@@ -112,7 +112,7 @@ fn every_pipeline_builds_and_skin_reddens_past_the_edge_of_the_light() {
             let x = (32.0 + cos * RADIUS_M * px_per_m) as usize;
             picture[32][x]
         };
-        let (lit, past) = (at(0.7), at(-0.08));
+        let (lit, past) = (at(0.7), at(-0.04));
         println!("on {enabled}, full {full}: lit {lit}, just past the edge {past}");
         assert!(lit.min_element() > 0.02, "lit");
         assert!(picture.iter().flatten().all(|c| c.is_finite()));
