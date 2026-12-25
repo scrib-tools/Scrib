@@ -6410,6 +6410,7 @@ dependencies = [
  "sf_map_bevy",
  "sf_model",
  "sf_model_bevy",
+ "sf_people_bevy",
  "sf_physics_bevy",
  "sf_picture_bevy",
  "sf_player_bevy",
@@ -8803,6 +8804,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_arrivals_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy_ecs",
+ "futures-lite",
+ "workspace-hack",
+]
+
+[[package]]
 name = "sf_atmos"
 version = "0.1.0"
 dependencies = [
@@ -9721,6 +9731,7 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "glam 0.33.12",
+ "parry3d",
  "postcard",
  "ron",
  "serde",
@@ -9729,7 +9740,31 @@ dependencies = [
  "sf_character",
  "sf_model",
  "sf_records",
+ "sf_tunables",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "sf_human_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_app",
+ "bevy_asset",
+ "bevy_camera",
+ "bevy_color",
+ "bevy_ecs",
+ "bevy_log",
+ "bevy_math",
+ "bevy_mesh",
+ "bevy_pbr",
+ "bevy_tasks",
+ "bevy_transform",
+ "futures-lite",
+ "sf_character_bevy",
+ "sf_human",
+ "sf_tunables_bevy",
+ "workspace-hack",
 ]
 
 [[package]]
@@ -10059,6 +10094,7 @@ dependencies = [
  "bevy_transform",
  "futures-lite",
  "serde",
+ "sf_arrivals_bevy",
  "sf_bake",
  "sf_model",
  "tempfile",
@@ -10997,6 +11033,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf_skin_bevy"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "bevy_app",
+ "bevy_asset",
+ "bevy_color",
+ "bevy_ecs",
+ "bevy_image",
+ "bevy_log",
+ "bevy_material",
+ "bevy_math",
+ "bevy_mesh",
+ "bevy_pbr",
+ "bevy_reflect",
+ "bevy_render",
+ "bevy_shader",
+ "naga",
+ "ron",
+ "serde",
+ "sf_base",
+ "sf_tunables",
+ "sf_tunables_bevy",
+ "thiserror 2.0.21",
+ "wesl",
+ "workspace-hack",
+]
+
+[[package]]
 name = "sf_sky"
 version = "0.1.0"
 dependencies = [
@@ -11146,9 +11211,11 @@ dependencies = [
  "bevy_shader",
  "bevy_time",
  "bevy_transform",
+ "futures-lite",
  "naga",
  "sf_coords",
  "sf_diag_bevy",
+ "sf_records",
  "sf_render_order_bevy",
  "sf_sky_bevy",
  "sf_surface",
@@ -11158,6 +11225,7 @@ dependencies = [
  "sf_weather_bevy",
  "sf_wind_bevy",
  "wesl",
+ "wgpu",
  "workspace-hack",
 ]
 
@@ -11270,6 +11338,7 @@ dependencies = [
  "bevy_time",
  "bevy_transform",
  "futures-lite",
+ "sf_arrivals_bevy",
  "sf_texture",
  "sf_view_bevy",
  "wgpu-types",
@@ -11909,6 +11978,7 @@ dependencies = [
  "log",
  "naga",
  "postcard",
+ "sf_arrivals_bevy",
  "sf_bake",
  "sf_coords",
  "sf_diag_bevy",
