@@ -45,7 +45,8 @@ pub(crate) fn open(dir: &Path) -> Result<(Level, WorldFolder), String> {
         "(name: {name:?}, cameras: [(name: \"start\", eye: ({}, {}, {}), target: ({}, {}, {}))], spawns: [(name: \"start\", at: ({x}, {y}, {z}), yaw: {yaw})])",
         eye.x, eye.y, eye.z, summit.x, summit.y, summit.z
     );
-    Ok((Level::parse(&level).map_err(|e| format!("{}: {e}", dir.display()))?, folder))
+    // Not `Level::parse`: it refuses a file without objects, and here the ground is the world's.
+    Ok((ron::from_str(&level).map_err(|e| format!("{}: {e}", dir.display()))?, folder))
 }
 
 /// The world's ground, streamed, and the floating origin.
