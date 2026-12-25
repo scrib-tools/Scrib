@@ -14,3 +14,9 @@
 .sf-list-value {
     color: var(--quiet-muted);
 }
+
+/* The two steps beside a value (`compose_screen.rs`) and beside an amount (`craft_screen.rs`): bare signs, so the value has the room. */
+.sf-compose-step,
+.sf-craft-step {
+    min-width: 40px;
+}
