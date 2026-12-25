@@ -920,6 +920,8 @@ struct History {
 #[derive(Resource, Default)]
 struct CloudHistory(HashMap<Entity, History>);
 
+type EnvMarch = (Arc<EnvLayer>, Vec<(u32, BindGroup)>);
+
 #[derive(Component)]
 struct CloudView {
     /// Colour, distance, and the colour up to the nearest surface (`CloudNearEdges`).
@@ -933,7 +935,7 @@ struct CloudView {
     atmosphere: BindGroup,
     density: BindGroup,
     /// The environment map's clouds while they are on: the camera's layer, and this frame's faces with their `density` group.
-    env: Option<(Arc<EnvLayer>, Vec<(u32, BindGroup)>)>,
+    env: Option<EnvMarch>,
     resolve: BindGroup,
     composite: BindGroup,
     samples: u32,
@@ -1084,7 +1086,7 @@ fn atmosphere_compute_group(
     device: &RenderDevice,
     cache: &PipelineCache,
     layout: &BindGroupLayoutDescriptor,
-    uniforms: [bevy_render::render_resource::BindingResource<'_>; 5],
+    uniforms: [BindingResource<'_>; 5],
     luts: &AtmosphereTextures,
     (medium_sampler, atmosphere_sampler): (&ScatteringMediumSampler, &AtmosphereSampler),
 ) -> BindGroup {
@@ -1114,7 +1116,7 @@ pub(crate) fn atmosphere_group(
     device: &RenderDevice,
     cache: &PipelineCache,
     (label, layout): (&'static str, &BindGroupLayoutDescriptor),
-    uniforms: [bevy_render::render_resource::BindingResource<'_>; 5],
+    uniforms: [BindingResource<'_>; 5],
     luts: &AtmosphereTextures,
     (medium_sampler, atmosphere_sampler): (&ScatteringMediumSampler, &AtmosphereSampler),
     depth_view: &bevy_render::render_resource::TextureView,
