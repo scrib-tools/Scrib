@@ -20,7 +20,8 @@
 //! transforms) and register the `baked://` asset source before
 //! `AssetPlugin` (`sf_model_bevy::baked_source`).
 
-pub mod casters;
+pub mod arrivals;
+mod casters;
 mod catalog_warm;
 pub mod coords;
 mod compile_pool;
@@ -59,6 +60,7 @@ pub use reveal::{RevealAsk, RevealCheck, RevealGate, RevealHolds, RevealInputs, 
 pub use park::WorldspaceParking;
 pub use place::{PlayerPlace, PlayerPlaceSource};
 pub use origin::{PHASE_PERIODS, WorldOrigin, WorldOriginBuffer, WorldOriginSystems, WorldOriginUniform};
+pub use arrivals::ArrivalPacing;
 pub use casters::{BatchedStaticCasters, CasterCell, IndexedCasterBatch, NotLampShadowCaster, StaticCastersChanged, StaticCastersPlugin, StaticCastersReport};
 /// The key [`BatchedStaticCasters`] and [`WorldOrigin`] name worldspaces by.
 pub use sf_world::WorldspaceId;
@@ -197,7 +199,7 @@ impl Plugin for WorldStreamingPlugin {
             .add_message::<StartTravel>()
             .add_message::<StartBlackout>()
             .add_message::<TravelArrived>()
-            .add_plugins((origin::WorldOriginPlugin, StaticCastersPlugin))
+            .add_plugins((origin::WorldOriginPlugin, StaticCastersPlugin, arrivals::ArrivalPacingPlugin))
             .configure_sets(Update, (StreamingSystems::Drive, StreamingSystems::Transition).chain())
             .add_systems(Update, stream::drive_streaming.in_set(StreamingSystems::Drive))
             // Live view distance (T5c): chains spawned under an older `LodScreen` re-ranged in place.
@@ -341,3 +343,6 @@ mod tests_pending;
 // A long life of borders, doors and loads: nothing the streaming holds grows (lane solid, row 1).
 #[cfg(test)]
 mod long_life_tests;
+// Loads and reveals spread over frames (`stream.arrivals.*`, `stream.reveal.*`).
+#[cfg(test)]
+mod tests_arrivals;
