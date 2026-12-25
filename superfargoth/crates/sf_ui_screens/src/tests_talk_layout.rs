@@ -20,9 +20,9 @@ fn records(more: &str) -> RecordDb {
     db
 }
 
-fn rect(ui: &Ui, e: Entity) -> bevy::math::Rect {
-    let (node, at) = (ui.world().get::<ComputedNode>(e).unwrap(), ui.world().get::<bevy::ui::UiGlobalTransform>(e).unwrap());
-    bevy::math::Rect::from_center_size(at.translation, node.size())
+fn rect(ui: &Ui, e: Entity) -> Rect {
+    let (node, at) = (ui.world().get::<ComputedNode>(e).unwrap(), ui.world().get::<UiGlobalTransform>(e).unwrap());
+    Rect::from_center_size(at.translation, node.size())
 }
 
 fn boxes(ui: &mut Ui) -> Vec<Entity> {
@@ -70,7 +70,9 @@ fn one_more_layout_is_a_file_and_switches_an_open_talk() {
     let parts = |ui: &Ui| TalkPart::ALL.map(|p| dialogue(ui, root).1.placed(p));
     let (before, focus) = (parts(&ui), ui.focus());
     assert!(ui.world().resource::<TalkLayouts>().person() < 0.0, "the person at the left");
-    ui.world_mut().write_message(sf_tunables_bevy::SetTunable::new("ui.dialogue.layout", "harbour", sf_tunables_bevy::SetBy::Console));
+    let mut tunables = ui.world_mut().resource_mut::<sf_tunables_bevy::Tunables>();
+    let id = tunables.id("ui.dialogue.layout").expect("the screens register it");
+    tunables.set_text(id, "harbour").unwrap();
     ui.frames(4);
     assert_eq!((parts(&ui), ui.focus()), (before, focus));
     assert_eq!(ui.world().resource::<TalkLayouts>().person(), 0.5);
