@@ -132,6 +132,7 @@ sf_rockgen.workspace = true
 sf_rockgen_bevy.workspace = true
 sf_scatter_bevy.workspace = true
 # What a level's objects are made of, and rain on them (`reacts.rs`).
+sf_burning_things_bevy.workspace = true
 sf_reactions_bevy.workspace = true
 sf_save_bevy.workspace = true
 # The teardown ends a trip under way; already in the graph through `mw_rpg_bevy`.

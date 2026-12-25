@@ -18,8 +18,8 @@ impl CombatRules for StandardCombat {
     fn can_start(&self, who: &Fighter, class: ActionClass) -> bool {
         self.0.can_start(who, class)
     }
-    fn cost(&self, who: &Fighter, base: f32, strength: f32) -> PoolDelta {
-        self.0.cost(who, base, strength)
+    fn cost(&self, who: &Fighter, paid: sf_combat::Paid, base: f32, strength: f32) -> PoolDelta {
+        self.0.cost(who, paid, base, strength)
     }
     fn regen(&self, who: &Fighter, state: RegenState) -> PoolDelta {
         self.0.regen(who, state)

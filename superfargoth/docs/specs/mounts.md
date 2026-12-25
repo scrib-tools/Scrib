@@ -1,6 +1,6 @@
 # Mounts: get on an animal and ride it
 
-Status 2026-12-25: spec; slice 1 (`sf_mount`, the rules without Bevy) built, nothing to see yet. Replaces section 8 of
+Status 2026-12-25: `sf_mount` (rules) and `sf_mount_bevy` (body, getting on and off, plain stand-in) built; no scene yet. Replaces section 8 of
 [interaction-vehicles.md](interaction-vehicles.md) where they differ; decks and ships stay there and in [ships.md](ships.md).
 
 ## Industry comparison
@@ -8,7 +8,7 @@ Status 2026-12-25: spec; slice 1 (`sf_mount`, the rules without Bevy) built, not
 | Source opened 2026-12-25 | How it does it | Ours |
 |---|---|---|
 | Veloren, [systems/src/mount.rs](https://github.com/veloren/veloren/blob/master/common/systems/src/mount.rs) | Each tick the rider's inputs become the mount's, and the rider is put at the mount's place plus an offset of both bodies, with its velocity. A creature with a will of its own takes no inputs | The same: `Reins` from the rider's command, the rider carried at the saddle. Shyness is the only will |
-| Veloren, [mounting.rs](https://github.com/veloren/veloren/blob/master/common/src/mounting.rs) | A link with create, persist, delete: refused when either is taken or the rider is dead; ends with either; the rider is put in free space, else on the ground below | The claim of `sf_interaction` is the link; sides tried in order, none free: stays on |
+| Veloren, [mounting.rs](https://github.com/veloren/veloren/blob/master/common/src/mounting.rs) | A link with create, persist, delete: refused when either is taken or the rider is dead; ends with either; the rider is put in free space, else on the ground below | One rider per mount, ends with either; sides tried in order, none free: stays on |
 | Veloren, [states/utils.rs](https://github.com/veloren/veloren/blob/master/common/src/states/utils.rs) `base_ori_rate` | One turn rate per kind of body, not per speed | A turn rate per gait: the faster, the wider the arc |
 | Luanti, [boats/init.lua](https://github.com/luanti-org/minetest_game/blob/master/mods/boats/init.lua) | Keys turn the vehicle left and right, whatever the camera does | Not taken: the stick is a direction, as the owner chose |
 | [Horse Riding Simulator](https://github.com/Lakshman-YT/Horse-Riding-Simulator) (Godot, its description; no code there was read) | The rider walks to the nearer saddle point; left or right mounting by where one stands | Sides from the file, the nearer free one |
@@ -40,7 +40,10 @@ Game Developer, Wikipedia. Nothing here is quoted from them. Open them first whe
 - **`sf_mount`** (no Bevy): `Ride::step` (reins to a wish for the mover), `dares` (the fastest it goes on over the ground ahead), `seat`, `get_off`.
   - A tap on sprint climbs one gait; held, it keeps one above the cruise; let alone it falls back one gait per `settle` and stands.
   - It stops `shy` before a drop deeper than `drop`; the rider jumps a ditch by the jump key, from `jumps_from` upwards.
-- **`sf_mount_bevy`** (next): the mount's body, on the fixed tick, before the rider is carried. The rider keeps its body, its camera and its claim.
+- **`sf_mount_bevy`**: an entity with a `Mount` has a mover of its own, stepped in `ActionSystems::Command`; its rider is `Carried` at the saddle, so it keeps its body and its camera.
+  - Getting on is the verb `ride` of the record `mount/<kind>`. The link is the pair `Riding` / `Mount::rider`, not a claim: a claim is measured from where its object stood and would end as the mount moves.
+  - The use key again: it stops, then the rider gets off on the first free side; none free: it stays on. A hit throws the rider off at the mount's speed. (Decided by the agents, owner to confirm.)
+  - One that stands without a rider is not stepped; one whose ground is not loaded waits.
 - Existing keys only: use (on and off), stick, sprint (faster), sneak (slower), jump. The whistle needs a key or a place in a menu: the owner's pick (page, question 2).
 - Nothing runs without a mount in the world. Switch `mounts.enabled`, off in the game, on in its scene.
 - Net: input as `Reins`, state is plain data, the mount is host state like any character.
@@ -48,7 +51,7 @@ Game Developer, Wikipedia. Nothing here is quoted from them. Open them first whe
 ## Slices
 
 1. `sf_mount`: the rules. **Built**, 7 tests.
-2. `ride-seat` + `ride-steer`: `sf_mount_bevy`, the scene `level-ride` (hills, a ditch, a cliff, a wall), get on and off, ride; saved: a rider loads standing beside its mount, the mount where it stood.
+2. `ride-seat` + `ride-steer`: `sf_mount_bevy` **built**, 4 tests; open: the scene `level-ride` (hills, a ditch, a cliff, a wall), get on and off, ride; saved: a rider loads standing beside its mount, the mount where it stood.
 3. The rider sits: pose, hands, feet by IK; the body leans with the ground from its front and hind feet.
 4. `ride-call`: whistle, it comes round obstacles (navmesh) and waits; follows a road.
 5. Legs that follow the ground, stamina, throwing the rider off (only if the owner picks C).
