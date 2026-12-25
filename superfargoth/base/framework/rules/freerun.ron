@@ -54,7 +54,7 @@
         slots: ["air.jump", "air.fall"],
         entry: (classes: [Jump], states: [AirRising, AirFalling], from: [Rule("wall.run")]),
         launch: Some(JumpHeight),
-        drive: Some(Glide(off_wall: 4.0, steer_deg: 60.0, time: Some(3.0))),
+        drive: Some(Glide(off_wall: 4.0, steer_deg: 20.0, time: Some(3.0))),
         breaks: [Move],
         exits: [(on: Touchdown, to: Loco), (on: Spent, to: Loco)],
     ),
