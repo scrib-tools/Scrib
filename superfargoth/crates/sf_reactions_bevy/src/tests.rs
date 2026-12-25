@@ -26,7 +26,7 @@ const CONTENT: &str = r#"[
   define(kind: "sf.effects.state", id: "numb", value: (tag: "state.numb", lasts_s: 1.0, pace: 0.5)),
   define(kind: "sf.effects.reaction", id: "light", value: (on: ["heat"], has: ["fuel"], lacks: ["state"], gives: "glowing")),
   define(kind: "sf.effects.reaction", id: "singe", value: (on: ["heat"], has: ["body"], lacks: ["state"], gives: "ablaze")),
-  define(kind: "sf.effects.reaction", id: "douse", value: (on: ["water", "weather.rain"], takes: ["state.glowing"], gives: "damp")),
+  define(kind: "sf.effects.reaction", id: "douse", value: (on: ["water", "weather.rain", "place.water"], takes: ["state.glowing"], gives: "damp")),
   define(kind: "sf.effects.reaction", id: "glaze", value: (on: ["cold"], has: ["place.ground"], takes: ["state.damp"], gives: "glazed")),
   define(kind: "sf.effects.reaction", id: "numb", value: (on: ["cold"], has: ["body"], gives: "numb")),
 ]"#;
@@ -153,6 +153,25 @@ fn a_burning_body_is_hurt_by_its_pulse_until_it_stands_in_the_pond() {
     assert_eq!(on(&app, e), ["damp"]);
     wait(&mut app, 2.0);
     assert_eq!(app.world().resource::<Released>().0, 2, "no more harm");
+}
+
+#[test]
+fn whoever_is_in_the_water_does_not_burn_there() {
+    let mut app = app(true);
+    let e = body(&mut app, 0.0);
+    let ashore = body(&mut app, 20.0);
+    strike(&mut app, "heat", 0.0);
+    strike(&mut app, "heat", 20.0);
+    app.insert_resource(Bathed([e].into_iter().collect()));
+    wait(&mut app, 0.05);
+    assert_eq!((on(&app, e), on(&app, ashore)), (vec!["damp".to_owned()], vec!["ablaze".to_owned()]));
+    strike(&mut app, "heat", 0.0);
+    assert_eq!(on(&app, e), ["damp"], "not lit again");
+    wait(&mut app, 3.0);
+    assert_eq!(on(&app, e), ["damp"], "wet for as long as it is in there");
+    app.insert_resource(Bathed::default());
+    wait(&mut app, 2.2);
+    assert_eq!(on(&app, e), Vec::<String>::new(), "it dries");
 }
 
 #[derive(Resource, Default)]

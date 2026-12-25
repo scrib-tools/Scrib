@@ -1,4 +1,4 @@
-//! The world reacts to magic (`superfargoth/docs/specs/magic.md` "The world reacts"): the Bevy side of
+//! The world reacts to magic (`superfargoth/docs/specs/reacting-world.md`): the Bevy side of
 //! [`sf_effects::WorldRules`]. Which state meets which is content; here is only who is reached.
 //!
 //! - **Carriers** ([`Reacts`]): a thing, a character's body, a place on the ground. The host says what each is made of.
@@ -12,6 +12,7 @@
 //! - **Grip** ([`hold`]): a body on the ground within a slippery patch gets its [`MoverParams::grip`], and 1 again after.
 //! - **Pace** ([`hold`]): a body moves as fast as the states it carries let it ([`MoverParams::pace`]).
 //! - **Rain** ([`Rain`]): every `magic.world.rain_every_s`, `weather.rain` meets the carriers it would change, if nothing is over them.
+//! - **Water** ([`Bathed`]): whoever stands or swims in it is met by `place.water`, while that would change something.
 //! - **Seen**: a state's `fx` is a [`StandingFx`] on a child of the carrier.
 //! - **Off** (`magic.world.enabled`), new rules or [`StartOver`]: every carrier is as at the start, patches are gone. States are
 //!   not saved.
@@ -26,6 +27,7 @@ use std::marker::PhantomData;
 
 use bevy_app::prelude::*;
 use bevy_camera::visibility::Visibility;
+use bevy_ecs::entity::EntityIndexSet;
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
 use bevy_math::{Quat, Vec3};
@@ -51,6 +53,8 @@ pub use settings::{ENABLED, PATCHES_MAX, RAIN_EVERY_S, ReactionSettings, SKY_M, 
 
 /// The tag that arrives with rain; like [`GROUND`] a word between the code and the records.
 pub const RAIN: &str = "weather.rain";
+/// The tag that arrives at whoever is in the water.
+pub const WATER: &str = "place.water";
 
 /// How high over the ground a patch still counts, meters.
 // tunables: const (error handling: feet hover a little over the ground they stand on)
@@ -117,6 +121,10 @@ pub struct StartOver;
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rain(pub f32);
 
+/// The carriers that are in the world's water, however deep. The host's: written only when it changes, that wakes the step.
+#[derive(Resource, Clone, Debug, Default, PartialEq, Eq)]
+pub struct Bathed(pub EntityIndexSet);
+
 /// The states and reactions of the content. The host's.
 #[derive(Resource, Clone, Debug, Default, PartialEq)]
 pub struct WorldRulesRes(pub WorldRules);
@@ -176,6 +184,7 @@ impl<G: GroundProbe + Resource> Plugin for SfReactionsPlugin<G> {
             .init_resource::<ActiveWorldspace>()
             .init_resource::<Awake>()
             .init_resource::<Rain>()
+            .init_resource::<Bathed>()
             .add_message::<Stimulus>()
             .add_message::<StartOver>()
             .add_message::<EffectCommand>()
@@ -194,11 +203,11 @@ impl<G: GroundProbe + Resource> Plugin for SfReactionsPlugin<G> {
 fn anything_to_do(
     (settings, rules, active): (Res<ReactionSettings>, Res<WorldRulesRes>, Res<ActiveWorldspace>),
     awake: Res<Awake>,
-    rain: Res<Rain>,
+    (rain, bathed): (Res<Rain>, Res<Bathed>),
     (stimuli, over): (Res<Messages<Stimulus>>, Res<Messages<StartOver>>),
 ) -> bool {
     let told = settings.is_changed() || rules.is_changed() || !over.is_empty();
-    told || settings.enabled && (active.is_changed() || !awake.carriers.is_empty() || awake.ground || rain.0 > 0.0 || !stimuli.is_empty())
+    told || settings.enabled && (active.is_changed() || !awake.carriers.is_empty() || awake.ground || bathed.is_changed() || rain.0 > 0.0 || !stimuli.is_empty())
 }
 
 #[allow(clippy::needless_pass_by_value)] // system parameters
@@ -295,6 +304,7 @@ struct Says<'w, 's> {
     settings: Res<'w, ReactionSettings>,
     rules: Res<'w, WorldRulesRes>,
     rain: Res<'w, Rain>,
+    bathed: Res<'w, Bathed>,
     time: Res<'w, Time>,
     tick: Option<Res<'w, StatTick>>,
     stimuli: MessageReader<'w, 's, Stimulus>,
@@ -432,6 +442,18 @@ fn step<G: GroundProbe + Resource>(
             if rules.meet(&mut carrying.states, tags) {
                 changed.insert(entity);
             }
+            if rules.is_busy(&carrying.states) {
+                awake.carriers.insert(entity);
+            }
+        }
+    }
+    // After what arrives, so nobody is alight in the water. One of whom nothing changes is not awake for it.
+    let water = [Tag::new(WATER)];
+    for bather in &says.bathed.0 {
+        let Ok((entity, _, mut carrying, _)) = carriers.get_mut(*bather) else { continue };
+        if places.here(entity) && rules.would_change(&carrying.states, &water) {
+            rules.meet(&mut carrying.states, &water);
+            changed.insert(entity);
             if rules.is_busy(&carrying.states) {
                 awake.carriers.insert(entity);
             }
