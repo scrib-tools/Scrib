@@ -13,9 +13,14 @@ pub struct Picture {
 }
 
 impl Picture {
+    /// Whether it has all its rows.
+    pub(crate) fn whole(&self) -> bool {
+        self.width > 0 && self.height > 0 && self.rgba.len() as u64 == u64::from(self.width) * u64::from(self.height) * 4
+    }
+
     /// The texel at a place, linear; the picture repeats past its edges.
     #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss, reason = "inside the picture by then")]
-    pub(super) fn linear(&self, uv: Vec2) -> [f32; 3] {
+    pub(crate) fn linear(&self, uv: Vec2) -> [f32; 3] {
         let pixel = |t: f32, size: u32| ((t - t.floor()) * size as f32).min(size as f32 - 1.0) as usize;
         let i = (pixel(uv.y, self.height) * self.width as usize + pixel(uv.x, self.width)) * 4;
         [0, 1, 2].map(|c| to_linear(f32::from(self.rgba[i + c]) / 255.0))
@@ -59,8 +64,7 @@ impl OldHead {
         if !self.uvs.is_empty() && self.uvs.len() != count {
             return Err(OldHeadError::Broken("picture places"));
         }
-        let whole = |p: &Picture| p.width > 0 && p.height > 0 && p.rgba.len() as u64 == u64::from(p.width) * u64::from(p.height) * 4;
-        if self.picture.as_ref().is_some_and(|p| !whole(p)) {
+        if self.picture.as_ref().is_some_and(|p| !p.whole()) {
             return Err(OldHeadError::Broken("picture's rows"));
         }
         let area: f32 = self.triangles.iter().map(|t| cross(&t.map(|i| Vec3::from_array(self.positions[i as usize]))).length()).sum();

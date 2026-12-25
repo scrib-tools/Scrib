@@ -89,8 +89,9 @@ sf_world = { workspace = true }
 tes3 = { workspace = true, features = ["esp"] }
 
 [dev-dependencies]
-# examples/old_faces.rs: old heads to the ready-made human.
+# examples/old_faces.rs, old_bodies.rs: old heads and bodies to the ready-made human.
 sf_human.workspace = true
+sf_base.workspace = true
 # `textures` tests: the old BC1-BC3 decoder the framework decode is checked against (pure Rust, MIT).
 texpresso = "2"
 tempfile.workspace = true

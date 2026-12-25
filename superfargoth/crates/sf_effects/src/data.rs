@@ -129,6 +129,23 @@ pub enum Word {
         #[serde(default)]
         cooldown_s: f32,
     },
+    /// How the spell is cast, right behind its first word; `what` changes every part.
+    Casts {
+        casting: Casting,
+        #[serde(default)]
+        what: Vec<Change>,
+    },
+}
+
+impl Word {
+    /// What it changes of other words' numbers.
+    #[must_use]
+    pub fn changes(&self) -> &[Change] {
+        match self {
+            Self::Changes { what, .. } | Self::Casts { what, .. } => what,
+            Self::Travels { .. } | Self::Does { .. } | Self::Then { .. } => &[],
+        }
+    }
 }
 
 /// How a spell gets to whom it strikes.
@@ -373,10 +390,8 @@ fn check_word(data: &WordData, effects: &EffectTable, stats: &StatTable) -> Resu
             }
             check_arg(effect, known(effect)?, arg.as_ref(), stats)
         }
-        Word::Changes { what, .. } => what.iter().try_for_each(|change| {
-            not_below_0("times", change.times)?;
-            if change.plus.is_finite() { Ok(()) } else { Err(format!("plus: must be a number, not {}", change.plus)) }
-        }),
+        Word::Changes { what, .. } => what.iter().try_for_each(check_change),
+        Word::Casts { casting, what } => check_casting(casting).and_then(|()| what.iter().try_for_each(check_change)),
         Word::Then { effect, duration_s, on, to, when, chance, cooldown_s } => {
             over_0("duration_s", *duration_s)?;
             not_below_0("cooldown_s", *cooldown_s)?;
@@ -393,6 +408,11 @@ fn check_word(data: &WordData, effects: &EffectTable, stats: &StatTable) -> Resu
             Conditions::parse(when, Some(stats)).map(|_| ()).map_err(|e| format!("when{e}"))
         }
     }
+}
+
+fn check_change(change: &Change) -> Result<(), String> {
+    not_below_0("times", change.times)?;
+    if change.plus.is_finite() { Ok(()) } else { Err(format!("plus: must be a number, not {}", change.plus)) }
 }
 
 /// The argument of a `Does` word is of the kind its effect asks for.
